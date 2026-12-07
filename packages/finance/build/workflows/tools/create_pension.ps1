@@ -37,13 +37,8 @@ FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'debit_account_name',''), 
         "=Debit account '{{ `$('Start').item.json.debit_account_name }}' resolves to {{ `$('Resolve Debit Account').item.json.debit_hits }} matches. Candidates: {{ JSON.stringify(`$('Resolve Debit Account').item.json.debit_candidates) }}. Ask the user the exact cash account for the contribution (or omit the contribution)."
 
     # Typisierte Eigentuemer-Person aufloesen (Name -> Slug via core.fn_resolve_person; leer=Haushalt).
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(440, 360) 'owner_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(660, 360) `
-        "={{ !!`$('Start').item.json.owner_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(880, 480) `
-        "=The owner person '{{ `$('Start').item.json.owner_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member, or leave empty for a joint/household provision."
+    $pg = New-PersonGate -Field 'owner_person' -Label 'owner person' -Pos @(440, 360) -ErrPos @(880, 480) `
+        -Hint 'Ask which household member, or leave empty for a joint/household provision.'
 
     $wg = New-FnWriteGate -Fn 'finance.fn_create_pension' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Create pension (atomic)' `
@@ -111,7 +106,7 @@ FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'debit_account_name',''), 
         'Dry run = fn_create_pension mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (current_value oder Beitrag negativ, Beitrag ohne Abbuchungskonto) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
     $nodes = @($trig, $checkDup, $ifExists, $errExists, $resDebit, $ifDebit, $errDebit,
-               $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $ifWriteOk, $errWrite, $ret, $stickyFn, $stickyOk,
+               $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $ifWriteOk, $errWrite, $ret, $stickyFn, $stickyOk,
                $stickyDry)
 
     $conns = [ordered]@{

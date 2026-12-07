@@ -11,9 +11,8 @@ function Build-EstateSetContact {
     $resolve = Build-Pg 'Resolve Contact' @(220, 0) `
         "=SELECT id, hit_count, candidates FROM estate.fn_resolve_contact((`$1::jsonb)->>'name', NULLIF((`$1::jsonb)->>'role',''));" `
         ([ordered]@{ name = '$(''Start'').item.json.name'; role = '$(''Start'').item.json.role' })
-    $ifBad = Build-If 'Contact unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-    $errBad = Build-ToolError 'Contact ambiguous' @(660, 200) `
-        "=The contact '{{ `$('Start').item.json.name }}' resolves to {{ `$('Resolve Contact').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Contact').item.json.candidates) }}. Ask which one (add the role), or check the name."
+    $rg = New-ResolveGate -Entity 'Contact' -ResolveName 'Resolve Contact' -Label 'The contact' -Field 'name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask which one (add the role), or check the name.'
 
     # Nur genannte Felder erscheinen (-If); der Hinweis "unveraendert" steht als Note darunter.
     $S = "`$('Start').item.json"
@@ -43,12 +42,9 @@ function Build-EstateSetContact {
         (New-HitlLine 'estate.label.notes'        "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'core.note.unchanged_fields')
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Set rejected' -RejectPos @(2420, 200)
+
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the set_contact action'
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Set rejected' @(2420, 200) "={{ `$('Set contact (atomic)').item.json.reason }}"
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('contact_id', "={{ `$('Set contact (atomic)').item.json.contact_id }}", 'number')
@@ -59,8 +55,8 @@ function Build-EstateSetContact {
     $stickyFn = Build-Sticky 'set_ (partiell) + adults_only' @(1980, -260) `
         'estate.fn_set_contact (partielles UPDATE)' `
         'Resolve (Name + optional Rolle) -> Contact unique? VOR dem Gate. estate.fn_set_contact updated partiell (COALESCE); adults_only-DB-Backstop; not-found = RAISE. updated_at pflegt der Touch-Trigger.' 220 480
-    $nodes = @($trig, $resolve, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
-               $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    $nodes = @($trig, $resolve, $rg.If, $rg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved,
+               $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Resolve Contact' ) ) }
         'Resolve Contact'        = @{ main = @( ,@( E 'Contact unique?' ) ) }

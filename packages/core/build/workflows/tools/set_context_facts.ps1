@@ -146,12 +146,8 @@ function New-ContextFactsToolGraph {
     # (Sprache bleibt per Chat/CLI setzbar, Laufzeit-Fallback = Owner-Sprache).
     $W = "`$('Set context facts (atomic)').first().json"
     $ifLang = Build-If 'Language missing?' @(1320, -120) "={{ ($W.language_missing || []).length }}" '0' 'gt' 'number'
-    $pickItems = [ordered]@{
-        parameters = [ordered]@{ mode = 'runOnceForAllItems'
-            jsCode = "return ($W.language_missing || []).map(pid => ({ json: { person_id: String(pid) } }));" }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1540, -220)
-        id = (New-Id); name = 'Language picker items'
-    }
+    $pickItems = New-CodeNode 'Language picker items' @(1540, -220) -Mode runOnceForAllItems -ModeFirst `
+        "return ($W.language_missing || []).map(pid => ({ json: { person_id: String(pid) } }));"
     $pickerId = Get-RequiredWorkflowId 'core.sub_send_language_picker' 'Build-SetContextFacts'
     $sendPicker = Build-CallWorkflow 'Send language picker' @(1760, -220) $pickerId 'core.sub_send_language_picker' `
         ([ordered]@{ person_id = "={{ `$json.person_id }}"; chat_id = $OWNER_CHAT_ID })

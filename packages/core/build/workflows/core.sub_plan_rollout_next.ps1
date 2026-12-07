@@ -29,7 +29,7 @@ return list.filter(m => Array.isArray(m.buttons) && m.buttons.length > 0).map(m 
   doc: Array.isArray(m.lines) ? m.lines : null
 }) }));
 "@
-    $split = [ordered]@{ parameters = [ordered]@{ jsCode = $splitJs }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-440, 0); id = (New-Id); name = 'Split messages'; onError = 'continueRegularOutput' }
+    $split = New-CodeNode 'Split messages' @(-440, 0) $splitJs -OnError continueRegularOutput
 
     $keysExpr = Get-UiKeysSql $script:UiRenderKeys
     $load = Build-Pg 'Load texts' @(-220, 0) `
@@ -46,7 +46,7 @@ const buttons = (m.buttons || []).map(b => ({ text: U.fill(U.t(b.text_key), b.pa
 return { json: { chat_id: m.chat_id, text, buttons, latches: (m.latches && m.latches.length) ? m.latches : (m.latch ? [m.latch] : []),
   memory_agent: String(m.memory_agent || ''), msg: m.msg || [], picture: (m.picture && m.picture.domain) ? String(m.picture.domain) : '' } };
 '@
-    $build = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForEachItem'; jsCode = $buildJs }; type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(0, 0); id = (New-Id); name = 'Build message'; onError = 'continueRegularOutput' }
+    $build = New-CodeNode 'Build message' @(0, 0) $buildJs -Mode runOnceForEachItem -ModeFirst -OnError continueRegularOutput
 
     # Bild zuerst (nur Schritt 1, wenn die Registry-fn Zeilen geliefert hat): sent true = Foto(s) und die Folge-Zeile sind raus, dann nichts als Text.
     $ifPicture = Build-If 'Picture step?' @(110, 0) '={{ String($json.picture || "") !== "" }}' 'true' 'equals' 'boolean'

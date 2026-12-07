@@ -21,10 +21,7 @@ function Build-PaperlessGetDocument {
 const e = pErr($('Get document').first().json) || { ok: false, error: 'paperless_error', hint: 'Unexpected answer from Paperless. Do not retry; tell the user.' };
 return [{ json: e }];
 '@
-    $fail = [ordered]@{
-        parameters = [ordered]@{ jsCode = $failJs; mode = 'runOnceForAllItems' }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1400, 180); id = (New-Id); name = 'Document failed'
-    }
+    $fail = New-CodeNode 'Document failed' @(1400, 180) $failJs -Mode runOnceForAllItems
 
     $shapeJs = "const BASE = $($script:PaperlessBaseJs);`n" + $script:PaperlessNamesJs + @"
 
@@ -43,10 +40,7 @@ if (d.original_file_name) o.file_name = d.original_file_name;
 return [{ json: Object.assign({ ok: true, untrusted: UNTRUSTED }, o,
   o.truncated ? { note: 'The text was cut after ' + CAP + ' characters. For a question about the full document use ask_documents with this document_id.' } : {}) }];
 '@
-    $shape = [ordered]@{
-        parameters = [ordered]@{ jsCode = $shapeJs; mode = 'runOnceForAllItems' }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(2000, 0); id = (New-Id); name = 'Shape document'
-    }
+    $shape = New-CodeNode 'Shape document' @(2000, 0) $shapeJs -Mode runOnceForAllItems
 
     $sticky = Build-Sticky 'Doc: Überblick' @(0, -420) 'agent.paperless.tool_get_document — ein Dokument lesen (read-only)' (@'
 Wird NUR ueber den Core-Vermittler agent.sub_dispatch_tool gerufen (Service paperless:get_document; Paket aktiv + nur Erwachsene prueft core.fn_resolve_service). Eingang: args (JSON) + chat_id (ungenutzt).

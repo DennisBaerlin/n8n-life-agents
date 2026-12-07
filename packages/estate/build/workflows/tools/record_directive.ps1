@@ -13,13 +13,8 @@ function Build-EstateRecordDirective {
                             'storage_place_name','location_note','authorized_person','notes')
 
     # Person aufloesen (optional; leer = gemeinschaftliche Haushalts-Urkunde -> owner_person_id NULL).
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(220, 180) 'owner_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(440, 180) `
-        "={{ !!`$('Start').item.json.owner_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(660, 320) `
-        "=The person '{{ `$('Start').item.json.owner_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member, or leave empty for a joint/household document (Berliner Testament)."
+    $pg = New-PersonGate -Field 'owner_person' -Label 'person' -Pos @(220, 180) -ErrPos @(660, 320) `
+        -Hint 'Ask which household member, or leave empty for a joint/household document (Berliner Testament).'
 
     # HITL-Summary: doc_type/doc_status/form menschenlesbar als Enum-Keys.
     $S  = "`$('Start').item.json"
@@ -72,7 +67,7 @@ function Build-EstateRecordDirective {
         'estate.fn_record_directive (atomar, UPSERT auf owner_person_id+doc_type)' `
         'Schreibt estate.fn_record_directive atomar: UPSERT auf UNIQUE NULLS NOT DISTINCT (owner_person_id, doc_type) -> genau EIN Eintrag je (Person|Haushalt, Typ); Re-Record aktualisiert (created=false). owner_person_id leer = Haushalts-Urkunde (NULL). storage_place_name löst die fn intern auf (0/>1 -> {ok:false}). adults_only-DB-Backstop (Kind -> {ok:false} ohne Write). doc_status IMMER übernommen, Rest partiell (COALESCE). "Entfernen" = doc_status does_not_exist (kein delete_directive). updated_at pflegt der Touch-Trigger.' 240 520
 
-    $nodes = @($trig, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
+    $nodes = @($trig, $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
                $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
     $conns = [ordered]@{
         'Start'                     = @{ main = @( ,@( E 'Resolve Person' ) ) }

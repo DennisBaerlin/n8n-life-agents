@@ -11,10 +11,8 @@ function Build-BookDividend {
         "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'depot_name', ARRAY['stocks_depot','crypto_depot']);" `
         ([ordered]@{ depot_name = '$(''Start'').item.json.depot_name' })
 
-    $ifDepot = Build-If 'Depot unique?' @(440, 0) "={{ `$json.hit_count }}" '1' 'equals' 'number'
-
-    $errDepot = Build-ToolError 'Depot ambiguous' @(660, 200) `
-        "=Depot '{{ `$('Start').item.json.depot_name }}' resolves to {{ `$('Resolve Depot').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Depot').item.json.candidates) }}. Ask the user which exact depot to use."
+    $rg = New-ResolveGate -Entity 'Depot' -ResolveName 'Resolve Depot' -Label 'Depot' -Field 'depot_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact depot to use.'
 
     # settlement_currency = Waehrung des Verrechnungskontos (dorthin fliesst die Dividende) fuer die Formatierung im HITL-Summary.
     $getSettle = Build-Pg 'Get Settlement Account' @(660, 0) `
@@ -53,17 +51,9 @@ function Build-BookDividend {
         (New-HitlLine 'core.label.date'                   "`$('Dry run').item.json.r.effective.transaction_date" -Kind date)   # DB-Default heute (Probelauf)
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(2200, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(2420, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(2200, 0) -RejectName 'Dividend rejected' -RejectPos @(3080, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2640, 200) 'the book_dividend action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(2860, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Dividend rejected' @(3080, 240) `
-        "={{ `$('Book dividend (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(3080, 0) @(
         ,@('ok','true','boolean')
@@ -84,9 +74,9 @@ function Build-BookDividend {
         'fn-Rückgabe {ok:false, reason}' `
         'Nicht-positiver Dividendenbetrag liefert die fn als {ok:false, reason} -> Dividend rejected reicht reason an den Agenten (weiche Rückfrage, kein RAISE/Owner-Alert). Nur ok=true bucht wirklich. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 200 380
 
-    $nodes = @($trig, $resDepot, $ifDepot, $errDepot, $getSettle, $resHolding, $ifHolding, $errHolding) + $wg.Nodes + @(
-               $summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyBalance, $stickyOk)
+    $nodes = @($trig, $resDepot, $rg.If, $rg.Err, $getSettle, $resHolding, $ifHolding, $errHolding) + $wg.Nodes + @(
+               $summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyBalance, $stickyOk)
 
     $conns = [ordered]@{
         'Start'                   = @{ main = @( ,@( E 'Resolve Depot' ) ) }

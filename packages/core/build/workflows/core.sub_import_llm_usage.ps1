@@ -54,11 +54,7 @@ for (const it of items) { const r = parse(it.json.r); imported += Number(r.impor
 if (failed) { return [{ json: { ok: false, reason: 'gateway_unreachable', imported, skipped } }]; }
 return [{ json: { ok: true, pages: items.length, imported, skipped } }];
 '@
-    $sum = [ordered]@{
-        parameters = [ordered]@{ jsCode = $sumJs; mode = 'runOnceForAllItems' }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(40, 0)
-        id = (New-Id); name = 'Summarize'
-    }
+    $sum = New-CodeNode 'Summarize' @(40, 0) $sumJs -Mode runOnceForAllItems
 
     $sticky = Build-Sticky 'Überblick' @(-860, -380) -Header 'Ablauf' `
         'core.sub_import_llm_usage — Gateway-Mitschrift nach core.llm_usage übernehmen' `

@@ -26,12 +26,9 @@ function Build-RecordPlanWish {
         (New-HitlLine 'core.label.wish'    "$S.wish_text")
         (New-HitlNote -Key 'core.note.plan_wish_owner_decides')
     )
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(880, 0) $GateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-    $ifApproved = Build-If 'Approved?' @(1100, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(880, 0) -RejectName 'Wish rejected' -RejectPos @(1760, 200)
+
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1320, 200) 'the record_plan_wish action'
-    $ifWriteOk = Build-If 'Write ok?' @(1540, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errWrite = Build-ToolError 'Wish rejected' @(1760, 200) "={{ `$('Record wish (atomic)').item.json.reason }}"
     $ret = Build-Return @(1760, 0) @(
         ,@('ok','true','boolean')
         ,@('wish_id', "={{ `$('Record wish (atomic)').item.json.wish_id }}", 'number')
@@ -40,7 +37,7 @@ function Build-RecordPlanWish {
     $sticky = Build-Sticky 'Doc Wunsch an den Owner' @(120, -340) `
         'HITL owner_info + agent.fn_record_plan_wish (atomar, 1 INSERT)' `
         'Dry run = agent.fn_record_plan_wish mit denselben Werten, immer zurückgerollt (core.fn_dry_run). ok:false (nicht Partner/unbekannt, kein aktiver Haushalts-Plan der Domain, leer, über 2000 Zeichen) -> Dry run rejected: KEINE Karte, reason an den Berater. ok:true -> Karte (Version aus dem Probelauf, Wortlaut, Hinweis "der Owner entscheidet"). Gate-Stufe owner_info (approval_matrix core): das Mitglied bestätigt, danach bekommt der Owner die Info mit dem Wortlaut in seiner Sprache = die Benachrichtigung. Write: INSERT agent.advisor_plan_wishes (plan_id = aktive Version, Wortlaut getrimmt in Originalsprache, CHECK nicht leer/<= 2000 als Backstop). Der Plan selbst bleibt unverändert.' 320 520
-    $nodes = @($trig) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $sticky)
+    $nodes = @($trig) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $sticky)
     $conns = [ordered]@{
         'Start'                  = @{ main = @( ,@( E 'Dry run' ) ) }
         'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }

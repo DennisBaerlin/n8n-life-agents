@@ -15,11 +15,8 @@
 function Build-CronGuideOnboardingNudge {
     $trig = Build-ScheduleTrigger @(-1320, 0) -ScheduleKey 'onboarding_nudge'
 
-    $gate = Build-Pg 'Cron enabled?' @(-1100, 0) `
-        "=SELECT core.fn_package_active('core') AND COALESCE(core.fn_config_get('core','cron_enable','onboarding_nudge') = 'true', false) AS enabled" `
-        $null
-    $ifEnabled = Build-If 'Cron on?' @(-880, 0) '={{ $json.enabled }}' 'true' 'equals' 'boolean'
-    $off = Build-NoOp 'Disabled' @(-880, 200)
+    $cg = New-CronGate -Package 'core' -CronKey 'onboarding_nudge' -OnEnabled 'Find nudges' -AsExpression `
+        -GatePos @(-1100, 0) -IfPos @(-880, 0) -OffPos @(-880, 200)
 
     # Menue-Reihenfolge build-time (Haushalt zuerst, dann $OnboardingPackageOrder) -> eine SQL-Konstante.
     $order = @('core') + @($OnboardingPackageOrder | ForEach-Object { [string]$_.Package })
@@ -71,11 +68,8 @@ return list.map(n => ({ json: {
         'Nachfassen bei liegengebliebenem Einrichten (Roter Faden, deterministisch, kein LLM)' `
         'Täglich 10:30 (schedule.onboarding_nudge, im Erinnerungs-Fenster general.reminders_from..until). F9-Gate: core aktiv UND cron_enable.onboarding_nudge (Konsolen-Notschalter für ALLE; jede Person schaltet sich selbst per [Nicht mehr erinnern] = rem:off:onboarding_nudge ab -> agent.reminder_prefs, core.fn_reminder_allowed). Find nudges = core.fn_onboarding_nudges_due (MATERIALIZED, ein Aufruf): je verbundener Person mit offenem Abschnitt in einem für sie offenen Bereich (Owner alles, Mitglied nur persönliche Bereiche und erst nach dem Haushalt) Stufe 1 nach >= 3 Tagen Stillstand, Stufe 2 (letzte) nach >= 10 Tagen und >= 7 Tage nach Stufe 1, dann Ruhe; ein neu geöffneter Abschnitt (Paket installiert) re-armt. Latch source onboarding_nudge in core.notification_state, höchstens eine Karte je Person und Lauf. Reihenfolge = Menü-Reihenfolge (build-time, p.order). Split nudges -> Load card texts (Sprache der Person, Abschnitts-/Bereichsname über doc-Keys) -> Send nudge: [Weiter] = onboarding:<pkg>:<key> (gleicher Einstieg wie der Menü-Knopf, Owner-Arm bzw. Mitglieder-Registry) + [Nicht mehr erinnern]. Send onError=continue: ein Telegram-Fehler einer Person stoppt die anderen nicht.' 420 760
 
-    $nodes = @($trig, $gate, $ifEnabled, $off, $find, $split, $texts, $send, $sticky)
-    $conns = [ordered]@{
-        'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
-        'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
-        'Cron on?'                    = @{ main = @( @( E 'Find nudges' ), @( E 'Disabled' ) ) }
+    $nodes = @($trig) + $cg.Nodes + @($find, $split, $texts, $send, $sticky)
+    $conns = $cg.Connections + [ordered]@{
         'Find nudges'                 = @{ main = @( ,@( E 'Split nudges' ) ) }
         'Split nudges'                = @{ main = @( ,@( E 'Load card texts' ) ) }
         'Load card texts'             = @{ main = @( ,@( E 'Send nudge' ) ) }

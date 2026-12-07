@@ -15,10 +15,8 @@ function Build-CreateRecurringPayment {
         "=SELECT id, hit_count, candidates, currency, label FROM finance.fn_resolve_account((`$1::jsonb)->>'account_name');" `
         ([ordered]@{ account_name = '$(''Start'').item.json.account_name' })
 
-    $ifAcct = Build-If 'Account unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errAcct = Build-ToolError 'Account ambiguous' @(660, 200) `
-        "=Account '{{ `$('Start').item.json.account_name }}' resolves to {{ `$('Resolve Account').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Account').item.json.candidates) }}. Ask the user which exact account."
+    $rg = New-ResolveGate -Entity 'Account' -ResolveName 'Resolve Account' -Label 'Account' -Field 'account_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact account.'
 
     $wg = New-FnWriteGate -Fn 'finance.fn_create_recurring_payment' -DryPos @(660, 0) -WritePos @(1980, 0) `
         -WriteName 'Create recurring payment (atomic)' `
@@ -46,19 +44,11 @@ function Build-CreateRecurringPayment {
     $summary = New-HitlSummary -Kind create -Pos @(1320, 0) -Title 'finance.hitl.create_recurring_payment' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity recurring_payment -S (Get-WritePayloadExpr) -D @{
         Ccy = "`$('Resolve Account').item.json.currency"; AccountLabel = "`$('Resolve Account').item.json.label" })
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Recurring rejected' -RejectPos @(2420, 240)
 
     $cancelBranch = New-HandoffCancelBranch -Pos @(1980, 240) -Action 'the create_recurring_payment action'
 
     # Write: Vorzeichen aus direction; INSERT via Helper.
-
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Recurring rejected' @(2420, 240) `
-        "={{ `$('Create recurring payment (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
@@ -81,8 +71,8 @@ function Build-CreateRecurringPayment {
         'core.fn_dry_run (DB ist das Gesetz)' `
         'Dry run = fn_create_recurring_payment mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (ungültige direction, amount kleiner/gleich 0) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
-    $nodes = @($trig, $resAcct, $ifAcct, $errAcct) + $wg.Nodes + @($summary, $reqApproval,
-               $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $ifWriteOk, $errWrite, $ret, $stickyGen, $stickyOk,
+    $nodes = @($trig, $resAcct, $rg.If, $rg.Err) + $wg.Nodes + @($summary, $at.Request,
+               $at.Approved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $at.WriteOk, $at.Reject, $ret, $stickyGen, $stickyOk,
                $stickyDry)
 
     $conns = [ordered]@{

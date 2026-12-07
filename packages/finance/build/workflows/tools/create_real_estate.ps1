@@ -19,13 +19,8 @@ function Build-CreateRealEstate {
         "=An active real-estate asset named '{{ `$('Start').item.json.name }}' already exists. I will NOT create a duplicate. Use a different name or the dedicated update tool."
 
     # Typisierte Eigentuemer-Person aufloesen (Name -> Slug via core.fn_resolve_person; leer=Haushalt).
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(220, 180) 'owner_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(440, 180) `
-        "={{ !!`$('Start').item.json.owner_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(660, 320) `
-        "=The owner person '{{ `$('Start').item.json.owner_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member, or leave empty for a joint/household asset."
+    $pg = New-PersonGate -Field 'owner_person' -Label 'owner person' -Pos @(220, 180) -ErrPos @(660, 320) `
+        -Hint 'Ask which household member, or leave empty for a joint/household asset.'
 
     $wg = New-FnWriteGate -Fn 'finance.fn_create_real_estate' -DryPos @(660, 0) -WritePos @(1980, 0) `
         -WriteName 'Create real estate (atomic)' `
@@ -48,20 +43,12 @@ function Build-CreateRealEstate {
     $summary = New-HitlSummary -Kind create -Pos @(1320, 0) -Title 'finance.hitl.create_real_estate' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity real_estate -S (Get-WritePayloadExpr) -D @{
         Person = "$P.full_name" })
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(1760, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1540, 0) -RejectName 'Create rejected' -RejectPos @(2420, 240)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(1980, 200) 'the create_real_estate action'
 
 
     # Die fn lehnt z. B. einen unbekannten Status mit {ok:false} ab -> nie "angelegt" melden.
-    $ifWriteOk = Build-If 'Write ok?' @(2200, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Create rejected' @(2420, 240) `
-        "={{ `$('Create real estate (atomic)').item.json.reason }}"
-
     $ret = Build-Return @(2420, 0) @(
         ,@('ok','true','boolean')
         ,@('real_estate_id', "={{ `$json.real_estate_id }}", 'number')
@@ -76,7 +63,7 @@ function Build-CreateRealEstate {
         'core.fn_dry_run (DB ist das Gesetz)' `
         'Dry run = fn_create_real_estate mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (unbekannter Status und weitere korrigierbare Ablehnungen) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
-    $nodes = @($trig, $checkDup, $ifExists, $errExists, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDoc,
+    $nodes = @($trig, $checkDup, $ifExists, $errExists, $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled, $at.WriteOk, $at.Reject, $ret, $stickyDoc,
                $stickyDry)
 
     $conns = [ordered]@{

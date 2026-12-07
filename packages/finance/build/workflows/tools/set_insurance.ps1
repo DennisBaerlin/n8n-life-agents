@@ -15,10 +15,8 @@ function Build-SetInsurance {
         "=SELECT id, hit_count, candidates FROM finance.fn_resolve_insurance((`$1::jsonb)->>'insurance_name', NULL);" `
         ([ordered]@{ insurance_name = '$(''Start'').item.json.insurance_name' })
 
-    $ifIns = Build-If 'Insurance unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errIns = Build-ToolError 'Insurance ambiguous' @(660, 200) `
-        "=Insurance '{{ `$('Start').item.json.insurance_name }}' resolves to {{ `$('Resolve Insurance').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Insurance').item.json.candidates) }}. Ask the user which exact policy."
+    $rg = New-ResolveGate -Entity 'Insurance' -ResolveName 'Resolve Insurance' -Label 'Insurance' -Field 'insurance_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact policy.'
 
     # Aktuelle Werte fuer die Karte (alt->neu): Beitrag/Rhythmus aus dem heute gueltigen Glied der Beitrags-Kette (die
     # Police traegt keine Kopie), Jahreswert abgeleitet (fn_annual_equivalent), Status von der Police.
@@ -36,13 +34,8 @@ function Build-SetInsurance {
     $errFields = Build-ToolError 'Invalid values' @(1320, -240) "={{ `$('Preview Rate').item.json.reason }}"
 
     # Optionalen Versicherungsnehmer-Wechsel aufloesen (Name -> Slug; leer = unveraendert).
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(1100, 360) 'policyholder_person'
-
-    $ifPersonBad = Build-If 'Person invalid?' @(1320, 360) `
-        "={{ !!`$('Start').item.json.policyholder_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-
-    $errPerson = Build-ToolError 'Person unresolved' @(1540, 480) `
-        "=The policyholder '{{ `$('Start').item.json.policyholder_person }}' could not be uniquely resolved ({{ `$('Resolve Person').item.json.hit_count }} match(es)). Candidates: {{ JSON.stringify(`$('Resolve Person').item.json.candidates) }}. Ask which household member."
+    $pg = New-PersonGate -Field 'policyholder_person' -Label 'policyholder' -Pos @(1100, 360) -ErrPos @(1540, 480) `
+        -Hint 'Ask which household member.'
 
     # Abbuchungskonto nur zum Nachtragen eines Beitrags an einer Police ohne Beitrag (leer = kein Konto; ob es gebraucht
     # wird, entscheidet der Probelauf).
@@ -145,7 +138,7 @@ function Build-SetInsurance {
         'fn-Rückgabe {ok:false, reason}' `
         'Nicht-positiver/unstimmiger Beitrag, Rhythmus ohne Betrag, Split-Guards -> {ok:false, reason} -> Update rejected reicht reason an den Agenten (weiche Rückfrage, kein RAISE/Owner-Alert). Nur ok=true ändert wirklich. Normalerweise fängt schon der Probelauf diese Fälle vor der Karte ab; hier landet nur, was sich zwischen Karte und Tipp geändert hat.' 200 400
 
-    $nodes = @($trig, $resIns, $ifIns, $errIns, $readCur, $preview, $ifFields, $errFields, $resPerson, $ifPersonBad, $errPerson, $resAcc, $ifAcc, $errAcc) + $wg.Nodes + @($summary, $reqApproval,
+    $nodes = @($trig, $resIns, $rg.If, $rg.Err, $readCur, $preview, $ifFields, $errFields, $pg.Resolve, $pg.If, $pg.Err, $resAcc, $ifAcc, $errAcc) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyGen, $stickyOk)
 
     $conns = [ordered]@{

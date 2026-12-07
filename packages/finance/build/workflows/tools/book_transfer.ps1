@@ -11,19 +11,15 @@ function Build-BookTransfer {
         "=SELECT id, hit_count, candidates, currency, label FROM finance.fn_resolve_account((`$1::jsonb)->>'from_account_name');" `
         ([ordered]@{ from_account_name = '$(''Start'').item.json.from_account_name' })
 
-    $ifFrom = Build-If 'From unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
-
-    $errFrom = Build-ToolError 'From ambiguous' @(660, 200) `
-        "=Source account '{{ `$('Start').item.json.from_account_name }}' resolves to {{ `$('Resolve From').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve From').item.json.candidates) }}. Ask the user which exact account."
+    $rgFrom = New-ResolveGate -Entity 'From' -ResolveName 'Resolve From' -Label 'Source account' -Field 'from_account_name' `
+        -IfPos @(440, 0) -ErrPos @(660, 200) -Hint 'Ask the user which exact account.'
 
     $resTo = Build-Pg 'Resolve To' @(660, 0) `
         "=SELECT id, hit_count, candidates, currency, label FROM finance.fn_resolve_account((`$1::jsonb)->>'to_account_name');" `
         ([ordered]@{ to_account_name = '$(''Start'').item.json.to_account_name' })
 
-    $ifTo = Build-If 'To unique?' @(880, 0) "={{ `$json.hit_count }}" '1'
-
-    $errTo = Build-ToolError 'To ambiguous' @(1100, 200) `
-        "=Target account '{{ `$('Start').item.json.to_account_name }}' resolves to {{ `$('Resolve To').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve To').item.json.candidates) }}. Ask the user which exact account."
+    $rgTo = New-ResolveGate -Entity 'To' -ResolveName 'Resolve To' -Label 'Target account' -Field 'to_account_name' `
+        -IfPos @(880, 0) -ErrPos @(1100, 200) -Hint 'Ask the user which exact account.'
 
     # Der Write bucht Soll- + Haben-Buchung in einer Transaktion.
     # reserve_breach (Soll-/from-Bein) als DB-gerenderte NOTE durchreichen (COALESCE -> nie NULL, null-sicher).
@@ -55,17 +51,9 @@ function Build-BookTransfer {
         (New-HitlLine 'core.label.date'                   "`$('Dry run').item.json.r.effective.transaction_date" -Kind date)   # DB-Default heute (Probelauf)
     )
 
-    $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
-        ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
-
-    $ifApproved = Build-If 'Approved?' @(2200, 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    $at = New-ApprovalTail -WriteName $wg.WriteName -Pos @(1980, 0) -RejectName 'Transfer rejected' -RejectPos @(2860, 200)
 
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(2420, 200) 'the book_transfer action'
-
-    $ifWriteOk = Build-If 'Write ok?' @(2640, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-
-    $errWrite = Build-ToolError 'Transfer rejected' @(2860, 200) `
-        "={{ `$('Create transfer (atomic)').item.json.reason }}"
 
     $ret = Build-Return @(2860, 0) @(
         ,@('ok','true','boolean')
@@ -89,9 +77,9 @@ function Build-BookTransfer {
         'fn-Rückgabe {ok:false, reason}' `
         'Gleiches Quell-/Zielkonto, amount<=0, Cross-Currency ohne gültiges to_amount ODER Datum im Startbetrag eines Kontos liefert die fn als {ok:false, reason} -> Transfer rejected reicht reason an den Agenten (weiche Rückfrage, kein RAISE/Owner-Alert). Nur ok=true bucht wirklich. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 220 400
 
-    $nodes = @($trig, $resFrom, $ifFrom, $errFrom, $resTo, $ifTo, $errTo) + $wg.Nodes + @(
-               $summary, $reqApproval, $ifApproved, $retCancelled,
-               $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyBalance, $stickyOk)
+    $nodes = @($trig, $resFrom, $rgFrom.If, $rgFrom.Err, $resTo, $rgTo.If, $rgTo.Err) + $wg.Nodes + @(
+               $summary, $at.Request, $at.Approved, $retCancelled,
+               $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyBalance, $stickyOk)
 
     $conns = [ordered]@{
         'Start'                    = @{ main = @( ,@( E 'Resolve From' ) ) }

@@ -25,11 +25,8 @@ function Build-CronScoreJobs {
     $trig = Build-ScheduleTrigger @(-1780, 0) -ScheduleKey 'score_jobs'
 
     # --- F9 Cron-Gating: nur wenn career aktiv und cron_enable.score_jobs (Notschalter; je Person filtert Enumerate persons) -> sonst No-op (fail-closed).
-    $gate = Build-Pg 'Cron enabled?' @(-1560, 0) `
-        "=SELECT core.fn_package_active('career') AND COALESCE(core.fn_config_get('career','cron_enable','score_jobs') = 'true', false) AS enabled" `
-        $null
-    $ifEnabled = Build-If 'Cron on?' @(-1340, 0) '={{ $json.enabled }}' 'true' 'equals' 'boolean'
-    $off = Build-NoOp 'Disabled' @(-1120, 200)
+    $cg = New-CronGate -Package 'career' -CronKey 'score_jobs' -OnEnabled 'Load model config' -AsExpression `
+        -GatePos @(-1560, 0) -IfPos @(-1340, 0) -OffPos @(-1120, 200)
 
     # --- Scorer-Modell (model.job_scorer) bei jedem Lauf aus core.config — vor der Personen-Enumeration (deren SQL
     #     hat keine Eingangs-Bezuege); der Scorer-HTTP-Knoten liest es je Person per .first().
@@ -129,11 +126,7 @@ return [{ json: { ba_url, adzuna_url, jsearch_url,
   known: $json.known || {}, sources_enabled: $json.sources_enabled || {},
   person_id: $json.person_id, chat_id: $json.chat_id } }];
 '@
-    $buildQuery = [ordered]@{
-        parameters = [ordered]@{ jsCode = $buildQueryJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-460, 0)
-        id = (New-Id); name = 'Build query'
-    }
+    $buildQuery = New-CodeNode 'Build query' @(-460, 0) $buildQueryJs
 
     # --- Fetch BA (keyless, X-API-Key = oeffentliche Konstante, kein Credential). onError continue + retry.
     $fetchBa = [ordered]@{
@@ -261,11 +254,7 @@ return [{ json: { postings: indexed,
   profile: bq.profile || '', profile_skills: bq.profile_skills || [], preferences: bq.preferences || '', planning: bq.planning || {},
   threshold: bq.threshold, max_per_run: bq.max_per_run, person_id: bq.person_id, chat_id: bq.chat_id } }];
 '@
-    $normalize = [ordered]@{
-        parameters = [ordered]@{ jsCode = $normalizeJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-20, 0)
-        id = (New-Id); name = 'Normalize postings'
-    }
+    $normalize = New-CodeNode 'Normalize postings' @(-20, 0) $normalizeJs
     $ifNew = Build-If 'Any new?' @(200, 0) '={{ $json.postings.length > 0 }}' 'true' 'equals' 'boolean'
 
     # --- Gebatchter Cheap-Scorer: ein Claude-Call (geteilter Baustein New-AnthropicMessagesNode, Denk-Tiefe
@@ -335,11 +324,7 @@ return scored.map(p => ({ json: {
   raw: p.raw || {}
 } }));
 '@
-    $apply = [ordered]@{
-        parameters = [ordered]@{ jsCode = $applyJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(640, 0)
-        id = (New-Id); name = 'Apply scores'
-    }
+    $apply = New-CodeNode 'Apply scores' @(640, 0) $applyJs
 
     # --- Je Posting upserten (career.fn_record_job_match, source/board/external_id + score + person_id vom Cron vertraut).
     #     Liefert job_match_id fuer die Karten-callback_data. Laeuft per-Item (n8n: ein Node, N Items -> N Aufrufe).
@@ -398,17 +383,11 @@ return scored.map(p => ({ json: {
         'Send card = Sub agent.career.sub_send_job_card je Treffer an die EIGENE chat_id (Texte in der Sprache der Person)' `
         'Der Sub rendert die Karte (Textkatalog: Kopf, "via <board>" nur bei jsearch, Feedback-Hinweis, Abschalten-Knopf in der Sprache der Person; die Scorer-Begründung schreibt das Modell schon in dieser Sprache, language_label aus Enumerate persons). Buttons: 👍 -> job:up:<job_match_id>, 👎 -> job:down:<job_match_id> (dynamisch; der Orchestrator dispatcht den job:-Prefix generisch an career.fn_handle_job_feedback -> status interested/dismissed, Eigentümer-Check person_id=sender). Abschalten -> rem:off:score_jobs (nur die eigenen Karten der Person; Knopf in agent.career.sub_send_job_card). chat_id = $(Apply scores).item.json.chat_id (per Person, NICHT __OWNER_CHAT_ID__). Der Karten-TEXT zeigt "🔗 via <board>" NUR wenn ein Board offengelegt ist (jsearch -> "via LinkedIn"); adzuna-Treffer (auch StepStone-Inhalte) tragen KEIN Board-Label (Adzuna verrät es nicht). Die optionale Freitext-Grund-Einladung steht im Karten-TEXT -> Advisor ordnet den Grund der zuletzt bewerteten Stelle zu -> set_career_preferences (HITL owner_only).' 340 640
 
-    $nodes = @($trig, $gate, $ifEnabled, $off, $loadModel, $enumerate, $loop, $done, $ifCriteria, $buildQuery,
+    $nodes = @($trig) + $cg.Nodes + @($loadModel, $enumerate, $loop, $done, $ifCriteria, $buildQuery,
                $fetchBa, $fetchAdz, $fetchJs, $normalize, $ifNew, $score, $apply, $record, $ifSurface, $card,
                $stOverview, $stSources, $stCap, $stCard)
 
-    $conns = [ordered]@{
-        'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
-        'Cron enabled?'   = @{ main = @( ,@( E 'Cron on?' ) ) }
-        'Cron on?'        = @{ main = @(
-            @( E 'Load model config' ),
-            @( E 'Disabled' )
-        ) }
+    $conns = $cg.Connections + [ordered]@{
         'Load model config' = @{ main = @( ,@( E 'Enumerate persons' ) ) }
         'Enumerate persons' = @{ main = @( ,@( E 'Loop persons' ) ) }
         'Loop persons'    = @{ main = @(

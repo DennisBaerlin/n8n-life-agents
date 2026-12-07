@@ -13,11 +13,8 @@ function Build-EstateCronRemindCaseTasks {
     $trig = Build-ScheduleTrigger @(-1100, 0) -ScheduleKey 'remind_case_tasks'
 
     # F9-Gate: nur wenn Paket aktiv und cron_enable -> sonst No-op (fail-closed).
-    $gate = Build-Pg 'Cron enabled?' @(-880, 0) `
-        "=SELECT core.fn_package_active('estate') AND COALESCE(core.fn_config_get('estate','cron_enable','remind_case_tasks') = 'true', false) AS enabled" `
-        $null
-    $ifEnabled = Build-If 'Cron on?' @(-660, 0) '={{ $json.enabled }}' 'true' 'equals' 'boolean'
-    $off = Build-NoOp 'Disabled' @(-440, 200)
+    $cg = New-CronGate -Package 'estate' -CronKey 'remind_case_tasks' -OnEnabled 'Collect due tasks' -AsExpression `
+        -GatePos @(-880, 0) -IfPos @(-660, 0) -OffPos @(-440, 200)
 
     # Faellige/ueberfaellige offene Tasks offener Faelle einsammeln + je Task latchen (Cooldown 3 Tage).
     # MATERIALIZED -> fn_should_notify laeuft genau 1x je faelliger Task (Latch-Seiteneffekt deterministisch).
@@ -90,14 +87,8 @@ return [{ json: { count: tasks.length, top_id: String(tasks[0].id), message: hea
         'agent.estate.cron_remind_case_tasks — täglicher Fristen-Reminder (always-on)' `
         'Schedule (schedule.remind_case_tasks, Default 10:00) -> Cron enabled? (fn_package_active(estate) AND cron_enable.remind_case_tasks; Default true always-on, KEIN Chat-Toggle) -> Collect due tasks (offene fällige/überfällige Tasks offener Fälle, 3-Tage-Vorlauf; je Task Latch core.fn_should_notify Cooldown 3 Tage -> kein tägliches Spam, überfällige werden periodisch neu erinnert) -> Build reminder (EINE aggregierte Karte, dringlichste zuerst; Vorlagen-Aufgaben mit Katalog-Titel estate.task.<key>.title, manuelle und fan_out-Aufgaben ohne Sonderfall-Zeile mit gespeichertem Titel; Texte + Knöpfe in Owner-Sprache aus derselben Collect-Anweisung wie der Latch, core.fn_ui_texts_for; Datum per Intl) -> Anything due? -> Send (est:-Buttons für die OBERSTE Aufgabe: est:done/est:skip -> core.callback_handlers est -> estate.fn_handle_case_task_callback, owner-first). No-op ohne offenen Fall/ohne fällige Tasks. KEINE monitor_triggers-Zeilen (Cron-vs-Trigger-Gesetz). Cred estate_rw.' 340 720
 
-    $nodes = @($trig, $gate, $ifEnabled, $off, $collect, $build, $ifAny, $quiet, $send, $stickyOverview)
-    $conns = [ordered]@{
-        'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
-        'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
-        'Cron on?'                    = @{ main = @(
-            @( E 'Collect due tasks' ),
-            @( E 'Disabled' )
-        ) }
+    $nodes = @($trig) + $cg.Nodes + @($collect, $build, $ifAny, $quiet, $send, $stickyOverview)
+    $conns = $cg.Connections + [ordered]@{
         'Collect due tasks'           = @{ main = @( ,@( E 'Build reminder' ) ) }
         'Build reminder'              = @{ main = @( ,@( E 'Anything due?' ) ) }
         'Anything due?'               = @{ main = @(

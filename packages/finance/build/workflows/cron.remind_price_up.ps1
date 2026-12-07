@@ -10,10 +10,8 @@ function Build-CronRemindPriceUp {
 
     $trig = Build-ScheduleTrigger @(-900, 0) -ScheduleKey 'remind_price_up'
 
-    $gate = Build-Pg 'Cron enabled?' @(-720, 0) `
-        "SELECT core.fn_package_active('finance') AND COALESCE(core.fn_config_get('finance','cron_enable','remind_price_up') = 'true', false) AS enabled"
-    $gateIf = Build-If 'Cron on?' @(-540, 0) "={{ `$json.enabled }}" 'true' 'equals' 'boolean'
-    $gateOff = Build-NoOp 'Disabled' @(-540, 200)
+    $cg = New-CronGate -Package 'finance' -CronKey 'remind_price_up' -OnEnabled 'Find due' `
+        -GatePos @(-720, 0) -IfPos @(-540, 0) -OffPos @(-540, 200)
 
     # footer_key: die Fusszeile "Erinnerungen verwalten: /reminders" steht in der Karte der offenen Frage (DB-Spezifikation);
     # cron_toggle_lint Regel (c) findet den Key hier im Workflow.
@@ -26,11 +24,7 @@ let list = [];
 try { list = JSON.parse($input.first().json.items || '[]'); } catch (e) { list = []; }
 return (Array.isArray(list) ? list : []).filter((m) => m && m.chat_id).map((m) => ({ json: { chat_id: String(m.chat_id) } }));
 '@
-    $split = [ordered]@{
-        parameters = [ordered]@{ jsCode = $splitJs }
-        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-180, 0)
-        id = (New-Id); name = 'Split chats'
-    }
+    $split = New-CodeNode 'Split chats' @(-180, 0) $splitJs
 
     # Je Chat: core.fn_next_chat_prompt oeffnet die eben angelegte wartende Frage und sendet sie (send_next); die Busy-Sperre
     # beim Anlegen stellt sicher, dass es genau diese ist.
@@ -53,11 +47,8 @@ return (Array.isArray(list) ? list : []).filter((m) => m && m.chat_id).map((m) =
         'Offene Frage: dieselbe Mechanik wie im Gespräch' `
         'Send prompt ruft core.sub_send_chat_prompt (core:send_chat_prompt) mit send_next je Chat. Knöpfe q:<id>:<key>; der Tipp läuft über core.fn_answer_chat_prompt an finance.fn_prompt_answer_price_up: [Ja, Betrag ändern] schreibt den neuen Betrag wie die Plan-Anpassung des Monats-Checks, [Nein, Betrag lassen] schreibt nichts (kein KI-Lauf). Ist der Chat beschäftigt, legt die Auswahl nichts an; eine einzelne offene Frage lässt die Meldung dahinter warten. Antwortet der Bot auf etwas anderes, verliert die Meldung ihre Knöpfe (on_reply supersede). Als Bild-Karte (card.picture, core.sub_send_chat_prompt) mit Knopf Als Text zeigen; Abschalten: Knopf am Bild (nur Owner) bzw. Fußzeile der Text-Fassung, /reminders, Schalter cron_enable.remind_price_up (Haushalt).' 300 420
 
-    $nodes = @($trig, $gate, $gateIf, $gateOff, $due, $split, $send, $stickyOverview, $stickySend)
-    $conns = [ordered]@{
-        'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
-        'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
-        'Cron on?'                    = @{ main = @( @( E 'Find due' ), @( E 'Disabled' ) ) }
+    $nodes = @($trig) + $cg.Nodes + @($due, $split, $send, $stickyOverview, $stickySend)
+    $conns = $cg.Connections + [ordered]@{
         'Find due'                    = @{ main = @( ,@( E 'Split chats' ) ) }
         'Split chats'                 = @{ main = @( ,@( E 'Send prompt' ) ) }
     }

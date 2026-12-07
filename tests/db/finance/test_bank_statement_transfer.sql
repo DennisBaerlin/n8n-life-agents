@@ -20,8 +20,8 @@ BEGIN
     ps2 := pe + 1;
     pe2 := (date_trunc('month', pe + 1) + interval '1 month - 1 day')::date;
     -- ---------- Setup ----------
-    v_a := (finance.fn_create_account('{"name":"__t_bt_a__","account_type":"cash","currency":"EUR","account_number":"DE11520513735120710131"}'::jsonb)->>'account_id')::int;
-    v_b := (finance.fn_create_account('{"name":"__t_bt_b__","account_type":"cash","currency":"EUR","account_number":"DE81520513735120710132"}'::jsonb)->>'account_id')::int;
+    v_a := (finance.fn_create_account('{"name":"__t_bt_a__","account_type":"cash","currency":"EUR","account_number":"DE25000000000000000004"}'::jsonb)->>'account_id')::int;
+    v_b := (finance.fn_create_account('{"name":"__t_bt_b__","account_type":"cash","currency":"EUR","account_number":"DE46000000000000000014"}'::jsonb)->>'account_id')::int;
     v_depot := (finance.fn_create_account(jsonb_build_object('name', '__t_bt_depot__', 'account_type', 'stocks_depot',
                    'currency', 'EUR', 'settlement_id', v_a, 'account_number', 'DEPOT-4711'))->>'account_id')::int;
     INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_a, 1000, ps - 20, 'other'), (v_b, 1000, ps - 20, 'other');
@@ -44,12 +44,12 @@ BEGIN
     v_sa := jsonb_build_object('account_name', '__t_bt_a__', 'currency', 'EUR', 'period_start', ps, 'period_end', pe,
         'opening_balance', 1000, 'closing_balance', 1000 - 200 - 100 - 50 - 70 - 30 - 120,
         'lines', jsonb_build_array(
-            jsonb_build_object('date', ps + 3, 'amount', -200, 'counterparty', 'Ich', 'counterparty_iban', 'DE81 5205 1373 5120 7101 32', 'purpose', 'Umbuchung'),
-            jsonb_build_object('date', ps + 9, 'amount', -100, 'counterparty', 'Ich', 'counterparty_iban', 'DE81520513735120710132', 'purpose', 'Sparrate'),
+            jsonb_build_object('date', ps + 3, 'amount', -200, 'counterparty', 'Ich', 'counterparty_iban', 'DE46 0000 0000 0000 0000 14', 'purpose', 'Umbuchung'),
+            jsonb_build_object('date', ps + 9, 'amount', -100, 'counterparty', 'Ich', 'counterparty_iban', 'DE46000000000000000014', 'purpose', 'Sparrate'),
             jsonb_build_object('date', ps + 5, 'amount', -50, 'counterparty', 'Depot', 'counterparty_iban', 'depot-4711', 'purpose', 'Depot'),
-            jsonb_build_object('date', ps + 13, 'amount', -70, 'counterparty', 'Ich', 'counterparty_iban', 'DE81520513735120710132', 'purpose', 'Rest'),
+            jsonb_build_object('date', ps + 13, 'amount', -70, 'counterparty', 'Ich', 'counterparty_iban', 'DE46000000000000000014', 'purpose', 'Rest'),
             jsonb_build_object('date', ps + 18, 'amount', -30, 'counterparty', 'REWE', 'purpose', 'Einkauf'),
-            jsonb_build_object('date', pe, 'amount', -120, 'counterparty', 'Ich', 'counterparty_iban', 'DE81520513735120710132', 'purpose', 'Monatsende')));
+            jsonb_build_object('date', pe, 'amount', -120, 'counterparty', 'Ich', 'counterparty_iban', 'DE46000000000000000014', 'purpose', 'Monatsende')));
 
     -- ---------- T1: Auszug A zuerst ----------
     v_prep := finance.fn_statement_prepare(v_sa);
@@ -83,9 +83,9 @@ BEGIN
     v_sb := jsonb_build_object('account_name', '__t_bt_b__', 'currency', 'EUR', 'period_start', ps, 'period_end', pe,
         'opening_balance', 1000, 'closing_balance', 1000 + 200 + 100 + 75,
         'lines', jsonb_build_array(
-            jsonb_build_object('date', ps + 4, 'amount', 200, 'counterparty', 'Ich', 'counterparty_iban', 'DE11520513735120710131', 'purpose', 'Umbuchung'),
-            jsonb_build_object('date', ps + 10, 'amount', 100, 'counterparty', 'Ich', 'counterparty_iban', 'DE11520513735120710131', 'purpose', 'Sparrate'),
-            jsonb_build_object('date', ps + 13, 'amount', 75, 'counterparty', 'Ich', 'counterparty_iban', 'DE11520513735120710131', 'purpose', 'Hand')));
+            jsonb_build_object('date', ps + 4, 'amount', 200, 'counterparty', 'Ich', 'counterparty_iban', 'DE25000000000000000004', 'purpose', 'Umbuchung'),
+            jsonb_build_object('date', ps + 10, 'amount', 100, 'counterparty', 'Ich', 'counterparty_iban', 'DE25000000000000000004', 'purpose', 'Sparrate'),
+            jsonb_build_object('date', ps + 13, 'amount', 75, 'counterparty', 'Ich', 'counterparty_iban', 'DE25000000000000000004', 'purpose', 'Hand')));
     v_prep := finance.fn_statement_prepare(v_sb);
     IF (v_prep->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [T2 prepare B]: %', v_prep; END IF;
     IF jsonb_array_length(v_prep->'matched') <> 0 OR jsonb_array_length(v_prep->'already_booked') <> 3 THEN
@@ -110,7 +110,7 @@ BEGIN
     v_res := finance.fn_statement_prepare(jsonb_build_object('account_name', '__t_bt_b__', 'currency', 'EUR',
         'period_start', ps2, 'period_end', pe2, 'opening_balance', 1375, 'closing_balance', 1495,
         'lines', jsonb_build_array(jsonb_build_object('date', pe + 2, 'amount', 120, 'counterparty', 'Ich',
-                                                      'counterparty_iban', 'DE11520513735120710131'))));
+                                                      'counterparty_iban', 'DE25000000000000000004'))));
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR jsonb_array_length(v_res->'matched') <> 0
        OR jsonb_array_length(v_res->'already_booked') <> 1 OR (v_res->>'lump')::numeric <> 0 THEN
         RAISE EXCEPTION 'FAIL [T3 Folgemonat trifft das verschobene Bein]: %', v_res;
@@ -156,7 +156,7 @@ BEGIN
     -- liegt der Abgleich von B mehr als 5 Tage nach der Zeile, ist es kein Unterwegs mehr -> blocked partner_reconciled
     v_res := finance.fn_statement_prepare(v_sa || jsonb_build_object('closing_balance', (v_sa->>'closing_balance')::numeric - 10,
                  'lines', (v_sa->'lines') || jsonb_build_array(jsonb_build_object('date', ps + 1, 'amount', -10,
-                     'counterparty', 'Ich', 'counterparty_iban', 'DE81520513735120710132'))));
+                     'counterparty', 'Ich', 'counterparty_iban', 'DE46000000000000000014'))));
     IF (SELECT b->>'reason' FROM jsonb_array_elements(v_res->'blocked') b WHERE (b->>'amount')::numeric = -10) IS DISTINCT FROM 'partner_reconciled' THEN
         RAISE EXCEPTION 'FAIL [T5e alt + abgeglichen -> partner_reconciled]: %', v_res->'blocked';
     END IF;

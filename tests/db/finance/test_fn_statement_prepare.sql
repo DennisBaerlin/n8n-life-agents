@@ -54,8 +54,8 @@ DECLARE
     v_note JSONB;
 BEGIN
     PERFORM finance.fn_create_account(jsonb_build_object('name', '__t_sp_ins_giro__', 'account_type', 'cash', 'currency', 'EUR',
-                 'account_number', 'DE02120300000000202051', 'opening_balance', 1000, 'opening_balance_date', (T - 40)::text));
-    v_stmt := jsonb_build_object('account_number', 'DE02120300000000202051', 'currency', 'EUR',
+                 'account_number', 'DE09000000000000000001', 'opening_balance', 1000, 'opening_balance_date', (T - 40)::text));
+    v_stmt := jsonb_build_object('account_number', 'DE09000000000000000001', 'currency', 'EUR',
         'period_start', (T - 30)::text, 'period_end', (T - 1)::text, 'opening_balance', 1000, 'closing_balance', 900,
         'lines', jsonb_build_array(jsonb_build_object('date', (T - 20)::text, 'amount', -100, 'counterparty', 'Laden Test',
                                                       'counterparty_iban', '', 'creditor_id', '', 'mandate_ref', '', 'purpose', 'Einkauf')));
@@ -160,11 +160,11 @@ BEGIN
     r := finance.fn_add_recurring_payment(a, 2400, 'Lohn Beispielfirma', 1::smallint, 'month'::finance.schedule_unit, 25::smallint,
              ps, ps, NULL, NULL, NULL);
     INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source)
-    VALUES (r, 'counterparty_iban', 'DE02120300000000202051', 'user');
+    VALUES (r, 'counterparty_iban', 'DE09000000000000000001', 'user');
     v_stmt := jsonb_build_object('account_name', '__t_spx_giro__', 'currency', 'EUR', 'period_start', ps, 'period_end', pe,
         'opening_balance', 500, 'closing_balance', 4700, 'lines', jsonb_build_array(
             jsonb_build_object('date', (ps + 24)::text, 'amount', 4200, 'counterparty', 'Arbeitgeber Muster',
-                               'counterparty_iban', 'DE02 1203 0000 0000 2020 51', 'purpose', 'Bezuege')));
+                               'counterparty_iban', 'DE09 0000 0000 0000 0000 01', 'purpose', 'Bezuege')));
     v_prep := finance.fn_statement_prepare(v_stmt);
     IF (v_prep->>'ok')::boolean IS DISTINCT FROM true
        OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'matched') m
@@ -188,14 +188,14 @@ BEGIN
     r := finance.fn_add_recurring_payment(a, 2400, 'Lohn Beispielfirma', 1::smallint, 'month'::finance.schedule_unit, 25::smallint,
              (ps - interval '2 months')::date, (ps - interval '2 months')::date, NULL, NULL, NULL);
     INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source)
-    VALUES (r, 'counterparty_iban', 'DE02120300000000202051', 'user');
+    VALUES (r, 'counterparty_iban', 'DE09000000000000000001', 'user');
     v_res := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', r,
                  'due_date', (ps - interval '1 month' + interval '24 days')::date, 'amount', 2472));
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Vormonat: %', v_res; END IF;
     v_stmt := jsonb_build_object('account_name', '__t_spx_giro2__', 'currency', 'EUR', 'period_start', ps, 'period_end', pe,
         'opening_balance', 2972, 'closing_balance', 5444, 'lines', jsonb_build_array(
             jsonb_build_object('date', (ps + 24)::text, 'amount', 2472, 'counterparty', 'Arbeitgeber Muster',
-                               'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Bezuege')));
+                               'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Bezuege')));
     v_prep := finance.fn_statement_prepare(v_stmt);
     IF (v_prep->>'ok')::boolean IS DISTINCT FROM true OR jsonb_array_length(v_prep->'plan_adjustments') <> 1 THEN
         RAISE EXCEPTION 'SETUP Plan-Anpassung erwartet: %', v_prep;
@@ -214,14 +214,14 @@ BEGIN
     r := finance.fn_add_recurring_payment(a, 2400, 'Lohn Beispielfirma', 1::smallint, 'month'::finance.schedule_unit, 25::smallint,
              (ps - interval '2 months')::date, (ps - interval '2 months')::date, NULL, NULL, NULL);
     INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source)
-    VALUES (r, 'counterparty_iban', 'DE02120300000000202051', 'user');
+    VALUES (r, 'counterparty_iban', 'DE09000000000000000001', 'user');
     v_res := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', r,
                  'due_date', (ps - interval '1 month' + interval '24 days')::date, 'amount', 3700));
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Vormonat 3700: %', v_res; END IF;
     v_prep := finance.fn_statement_prepare(v_stmt || jsonb_build_object('account_name', '__t_spx_giro3__',
                   'opening_balance', 4200, 'closing_balance', 7900, 'lines', jsonb_build_array(
                       jsonb_build_object('date', (ps + 24)::text, 'amount', 3700, 'counterparty', 'Arbeitgeber Muster',
-                                         'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Bezuege'))));
+                                         'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Bezuege'))));
     IF (v_prep->>'ok')::boolean IS DISTINCT FROM true
        OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'matched') m
                       WHERE (m->>'recurring_payment_id')::int = r AND m->>'stage' = 'C')

@@ -18,8 +18,8 @@ DECLARE
   v_res JSONB; v_prep JSONB; v_stmt JSONB; v_lines JSONB; v_closing NUMERIC; v_m JSONB; v_cnt INT;
 BEGIN
   -- ---------- Setup ----------
-  v_giro := (finance.fn_create_account('{"name":"__t_bs_giro__","account_type":"cash","currency":"EUR","account_number":"DE11 5205 1373 5120 7101 31"}'::jsonb)->>'account_id')::int;
-  v_tg   := (finance.fn_create_account('{"name":"__t_bs_tg__","account_type":"cash","currency":"EUR","account_number":"DE81520513735120710132"}'::jsonb)->>'account_id')::int;
+  v_giro := (finance.fn_create_account('{"name":"__t_bs_giro__","account_type":"cash","currency":"EUR","account_number":"DE25 0000 0000 0000 0000 04"}'::jsonb)->>'account_id')::int;
+  v_tg   := (finance.fn_create_account('{"name":"__t_bs_tg__","account_type":"cash","currency":"EUR","account_number":"DE46000000000000000014"}'::jsonb)->>'account_id')::int;
   v_depot := (finance.fn_create_account(jsonb_build_object('name','__t_bs_depot__','account_type','stocks_depot',
                 'currency','EUR','settlement_id', v_giro))->>'account_id')::int;
 
@@ -55,8 +55,8 @@ BEGIN
   v_lines := jsonb_build_array(
     jsonb_build_object('date', ps + 2,  'amount', -850,   'counterparty', 'Hausverwaltung Mueller', 'purpose', 'Miete August'),
     jsonb_build_object('date', ps + 5,  'amount', -100,   'counterparty', 'Trade Republic', 'purpose', 'Sparplan __t_bs_etf__'),
-    jsonb_build_object('date', ps + 10, 'amount', -300,   'counterparty', 'Ich', 'counterparty_iban', 'DE81 5205 1373 5120 7101 32', 'purpose', 'Umbuchung'),
-    jsonb_build_object('date', ps + 15, 'amount', -92,    'counterparty', 'Stadtwerke', 'counterparty_iban', 'DE44500105175407324931',
+    jsonb_build_object('date', ps + 10, 'amount', -300,   'counterparty', 'Ich', 'counterparty_iban', 'DE46 0000 0000 0000 0000 14', 'purpose', 'Umbuchung'),
+    jsonb_build_object('date', ps + 15, 'amount', -92,    'counterparty', 'Stadtwerke', 'counterparty_iban', 'DE95000000000000000005',
                        'creditor_id', 'DE98ZZZ09999999999', 'mandate_ref', 'STROM-4711', 'purpose', 'Abschlag'),
     jsonb_build_object('date', ps + 16, 'amount', -29.99, 'counterparty', 'VODAFONE GMBH', 'creditor_id', 'DE21ZZZ00000012345',
                        'mandate_ref', 'VF-1', 'purpose', 'Rechnung'),
@@ -64,7 +64,7 @@ BEGIN
     jsonb_build_object('date', ps + 22, 'amount', -60,    'counterparty', 'ARAL', 'purpose', 'Tanken'),
     jsonb_build_object('date', ps + 27, 'amount', 3000,   'counterparty', 'ACME GmbH', 'counterparty_iban', 'DE89370400440532013000', 'purpose', 'Lohn'));
   v_closing := 1000 - 850 - 100 - 300 - 92 - 29.99 - 40.10 - 60 + 3000;   -- 2527.91
-  v_stmt := jsonb_build_object('account_number', 'de11 5205 1373 5120 7101 31', 'currency', 'EUR',
+  v_stmt := jsonb_build_object('account_number', 'de25 0000 0000 0000 0000 04', 'currency', 'EUR',
               'period_start', ps, 'period_end', pe, 'opening_balance', 1000, 'closing_balance', v_closing, 'lines', v_lines);
 
   -- ---------- Fehlerpfade ----------
@@ -171,9 +171,9 @@ DECLARE
   pe DATE := (date_trunc('month', CURRENT_DATE - 60) + interval '1 month - 1 day')::date;
   v_a INT; v_res JSONB; v_stmt JSONB;
 BEGIN
-  v_a := (finance.fn_create_account('{"name":"__t_bs_drift__","account_type":"cash","currency":"EUR","account_number":"DE54520513735120710133"}'::jsonb)->>'account_id')::int;
+  v_a := (finance.fn_create_account('{"name":"__t_bs_drift__","account_type":"cash","currency":"EUR","account_number":"DE19000000000000000015"}'::jsonb)->>'account_id')::int;
   INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_a, 500, ps - 20, 'other');
-  v_stmt := jsonb_build_object('account_number', 'DE54520513735120710133', 'currency', 'EUR', 'period_start', ps,
+  v_stmt := jsonb_build_object('account_number', 'DE19000000000000000015', 'currency', 'EUR', 'period_start', ps,
               'period_end', pe, 'opening_balance', 450, 'closing_balance', 400,
               'lines', jsonb_build_array(jsonb_build_object('date', ps + 3, 'amount', -50, 'counterparty', 'REWE')));
   v_res := finance.fn_statement_prepare(v_stmt);
@@ -198,7 +198,7 @@ DECLARE
   m2 DATE := (date_trunc('month', CURRENT_DATE - 100) + interval '1 month')::date;
   v_a INT; r_fit INT; r_miete INT; r_zeit INT; v_res JSONB; v_prep JSONB; v_stmt JSONB;
 BEGIN
-  v_a := (finance.fn_create_account('{"name":"__t_bs_review__","account_type":"cash","currency":"EUR","account_number":"DE48520513735120710144"}'::jsonb)->>'account_id')::int;
+  v_a := (finance.fn_create_account('{"name":"__t_bs_review__","account_type":"cash","currency":"EUR","account_number":"DE89000000000000000016"}'::jsonb)->>'account_id')::int;
   r_fit   := finance.fn_add_recurring_payment(v_a, -30, 'Fitnessstudio', 1::smallint, 'month'::finance.schedule_unit, 5::smallint,
                (ps - interval '2 months')::date, (ps - interval '2 months')::date, NULL, NULL, NULL);
   r_miete := finance.fn_add_recurring_payment(v_a, -500, 'Miete', 1::smallint, 'month'::finance.schedule_unit, (-1)::smallint,
@@ -219,7 +219,7 @@ BEGIN
              'amount', 500, 'transaction_date', pe + 2));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP miete nachher: %', v_res; END IF;
 
-  v_stmt := jsonb_build_object('account_number', 'DE48520513735120710144', 'currency', 'EUR', 'period_start', ps,
+  v_stmt := jsonb_build_object('account_number', 'DE89000000000000000016', 'currency', 'EUR', 'period_start', ps,
     'period_end', pe, 'opening_balance', 1965, 'closing_balance', 1965 - 35 - 500 - 200 - 35 - 500,
     'lines', jsonb_build_array(
       jsonb_build_object('date', ps + 4,  'amount', -35,  'counterparty', 'FitX', 'creditor_id', 'DE11ZZZ00000000001', 'mandate_ref', 'FIT-1'),
@@ -259,7 +259,7 @@ DO $$
 DECLARE
   ps DATE := date_trunc('month', CURRENT_DATE - 60)::date;
   pe DATE := (date_trunc('month', CURRENT_DATE - 60) + interval '1 month - 1 day')::date;
-  v_iban TEXT := 'DE02100123450000000561';
+  v_iban TEXT := 'DE62000000000000000017';
   v_a INT; v_res JSONB; v_stmt JSONB; v_next JSONB;
 BEGIN
   v_stmt := jsonb_build_object('account_number', v_iban, 'currency', 'EUR', 'period_start', ps,

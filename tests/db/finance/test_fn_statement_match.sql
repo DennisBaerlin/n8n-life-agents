@@ -144,10 +144,10 @@ BEGIN
   v_tx2 := finance.fn_add_recurring_payment(v_acc, -37.40, '__smh Abo Muster__', 1::smallint, 'month'::finance.schedule_unit,
              NULL::smallint, t - 12, t - 12, NULL, NULL, NULL);
   INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source)
-  VALUES (v_tx2, 'counterparty_iban', 'DE02120300000000202051', 'user');
+  VALUES (v_tx2, 'counterparty_iban', 'DE09000000000000000001', 'user');
   v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
            jsonb_build_object('date', (t - 14)::text, 'amount', -37.40, 'counterparty', 'Buchhandlung Muster'),
-           jsonb_build_object('date', (t - 12)::text, 'amount', -37.40, 'counterparty', 'Verlag', 'counterparty_iban', 'DE02 1203 0000 0000 2020 51')));
+           jsonb_build_object('date', (t - 12)::text, 'amount', -37.40, 'counterparty', 'Verlag', 'counterparty_iban', 'DE09 0000 0000 0000 0000 01')));
   IF jsonb_array_length(v_m->'matched') <> 2
      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_m->'matched') x WHERE (x->>'line_idx')::int = 1 AND (x->>'transaction_id')::int = v_tx)
      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_m->'matched') x WHERE (x->>'line_idx')::int = 2 AND x->>'stage' = 'A') THEN
@@ -175,12 +175,12 @@ BEGIN
   v_sal := finance.fn_add_recurring_payment(v_acc, 2400, '__smx Lohn Beispielfirma__', 1::smallint, 'month'::finance.schedule_unit,
              NULL::smallint, t - 25, t - 25, NULL, NULL, NULL);
   INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source)
-  VALUES (v_sal, 'counterparty_iban', 'DE02120300000000202051', 'user');
+  VALUES (v_sal, 'counterparty_iban', 'DE09000000000000000001', 'user');
 
   -- (X1) 2400 + 1800 = 4200 (175 %) mit Schluessel -> Stufe C auf das Gehalts-Vorkommen, nichts im Rest
   v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
            jsonb_build_object('date', (t - 24)::text, 'amount', 4200, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02 1203 0000 0000 2020 51', 'purpose', 'Bezuege')));
+                              'counterparty_iban', 'DE09 0000 0000 0000 0000 01', 'purpose', 'Bezuege')));
   IF (v_m->'matched'->0->>'recurring_payment_id')::int IS DISTINCT FROM v_sal OR v_m->'matched'->0->>'stage' IS DISTINCT FROM 'C'
      OR (v_m->'matched'->0->>'amount')::numeric IS DISTINCT FROM 4200 OR (v_m->>'unmatched_in')::numeric IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'FAIL [X1 Gehalt plus Sonderzahlung ueber 150 %% trifft das Gehalt]: %', v_m; END IF;
@@ -188,21 +188,21 @@ BEGIN
   -- (X2) ohne Schluessel (fremde IBAN) bleibt die Obergrenze: kein Treffer
   v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
            jsonb_build_object('date', (t - 24)::text, 'amount', 4200, 'counterparty', 'Jemand Anderes',
-                              'counterparty_iban', 'DE75512108001245126199', 'purpose', 'Bezuege')));
+                              'counterparty_iban', 'DE78000000000000000020', 'purpose', 'Bezuege')));
   IF jsonb_array_length(v_m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [X2 ohne Schluessel]: %', v_m; END IF;
 
   -- (X3) Untergrenze bleibt: 1000 (42 %) vom Schluessel trifft nicht
   v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
            jsonb_build_object('date', (t - 24)::text, 'amount', 1000, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Bezuege')));
+                              'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Bezuege')));
   IF jsonb_array_length(v_m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [X3 Untergrenze]: %', v_m; END IF;
 
   -- (X4) Gehalt und Sonderzahlung auf zwei Zeilen: das Gehalt nimmt die Zeile mit der kleineren Abweichung
   v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
            jsonb_build_object('date', (t - 24)::text, 'amount', 5000, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Praemie'),
+                              'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Praemie'),
            jsonb_build_object('date', (t - 24)::text, 'amount', 2400, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Bezuege')));
+                              'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Bezuege')));
   IF jsonb_array_length(v_m->'matched') <> 1 OR (v_m->'matched'->0->>'line_idx')::int IS DISTINCT FROM 2
      OR (v_m->>'unmatched_in')::numeric IS DISTINCT FROM 5000 THEN
     RAISE EXCEPTION 'FAIL [X4 zwei Zeilen: Gehalt = kleinere Abweichung]: %', v_m; END IF;
@@ -223,16 +223,16 @@ BEGIN
   v_exp := finance.fn_add_recurring_payment(v_acc, 40, '__smx Zuschuss Beispiel__', 1::smallint, 'month'::finance.schedule_unit,
              NULL::smallint, t - 8, t - 8, NULL, NULL, NULL);
   INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source)
-  VALUES (v_exp, 'counterparty_iban', 'DE02120300000000202051', 'user');
+  VALUES (v_exp, 'counterparty_iban', 'DE09000000000000000001', 'user');
   v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
            jsonb_build_object('date', (t - 8)::text, 'amount', 2400, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Bezuege')));
+                              'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Bezuege')));
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_m->'matched') x WHERE (x->>'recurring_payment_id')::int = v_exp) THEN
     RAISE EXCEPTION 'FAIL [X6 kleinere Kette mit gleichem Schluessel bleibt bei 150 %%]: %', v_m; END IF;
   -- die groesste Kette des Absenders behaelt den Treffer ohne Obergrenze
   v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
            jsonb_build_object('date', (t - 24)::text, 'amount', 4200, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Bezuege')));
+                              'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Bezuege')));
   IF (v_m->'matched'->0->>'recurring_payment_id')::int IS DISTINCT FROM v_sal THEN
     RAISE EXCEPTION 'FAIL [X6b groesste Kette behaelt den Treffer]: %', v_m; END IF;
   DELETE FROM finance.recurring_payment_keys WHERE recurring_payment_id = v_exp;
@@ -243,9 +243,9 @@ BEGIN
              'description', 'Abfindung Beispiel', 'transaction_date', (t - 24)::text));
   v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
            jsonb_build_object('date', (t - 24)::text, 'amount', 2400, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Bezuege'),
+                              'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Bezuege'),
            jsonb_build_object('date', (t - 24)::text, 'amount', 9000, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Abfindung')));
+                              'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Abfindung')));
   IF jsonb_array_length(v_m->'matched') <> 2 OR (v_m->>'unmatched_in')::numeric IS DISTINCT FROM 0
      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_m->'matched') x WHERE (x->>'line_idx')::int = 2 AND x->>'kind' = 'booked')
      OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_m->'matched') x WHERE (x->>'line_idx')::int = 1
@@ -258,10 +258,10 @@ BEGIN
   v_exp := finance.fn_add_recurring_payment(v_exp, 3000, '__smx Lohn Partner__', 1::smallint, 'month'::finance.schedule_unit,
              NULL::smallint, t - 25, t - 25, NULL, NULL, NULL);
   INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source)
-  VALUES (v_exp, 'counterparty_iban', 'DE02120300000000202051', 'user');
+  VALUES (v_exp, 'counterparty_iban', 'DE09000000000000000001', 'user');
   v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
            jsonb_build_object('date', (t - 24)::text, 'amount', 4200, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Bezuege')));
+                              'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Bezuege')));
   IF (v_m->'matched'->0->>'recurring_payment_id')::int IS DISTINCT FROM v_sal THEN
     RAISE EXCEPTION 'FAIL [X8 Kette auf anderem Konto sperrt nicht]: %', v_m; END IF;
 
@@ -270,10 +270,10 @@ BEGIN
   v_exp := finance.fn_add_recurring_payment(v_acc, 3000, '__smx Weihnachtsgeld Beispiel__', 1::smallint, 'year'::finance.schedule_unit,
              NULL::smallint, t - 23, t - 23, NULL, NULL, NULL);
   INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source)
-  VALUES (v_exp, 'counterparty_iban', 'DE02120300000000202051', 'user');
+  VALUES (v_exp, 'counterparty_iban', 'DE09000000000000000001', 'user');
   v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
            jsonb_build_object('date', (t - 24)::text, 'amount', 7000, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Bezuege')));
+                              'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Bezuege')));
   IF (v_m->'matched'->0->>'recurring_payment_id')::int IS DISTINCT FROM v_sal THEN
     RAISE EXCEPTION 'FAIL [X9 Jahres-Kette nimmt das Gehalt nicht]: %', v_m; END IF;
   DELETE FROM finance.recurring_payment_keys WHERE recurring_payment_id = v_exp;
@@ -282,7 +282,7 @@ BEGIN
   -- (X10) exakter Treffer ohne IBAN (Stufe B) geht vor: die Praemien-Zeile mit IBAN nimmt dem Gehalt die Zeile nicht
   v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
            jsonb_build_object('date', (t - 24)::text, 'amount', 5000, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Praemie'),
+                              'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Praemie'),
            jsonb_build_object('date', (t - 24)::text, 'amount', 2400, 'counterparty', 'Arbeitgeber Muster', 'purpose', 'Lohn')));
   IF jsonb_array_length(v_m->'matched') <> 1 OR (v_m->'matched'->0->>'line_idx')::int IS DISTINCT FROM 2 THEN
     RAISE EXCEPTION 'FAIL [X10 Stufe B vor Stufe C]: %', v_m; END IF;
@@ -290,7 +290,7 @@ BEGIN
   -- (X11) Vorkommen nach dem Auszugsende bekommt keine Zeile ueber 150 % (das Gehalt kommt erst im naechsten Auszug)
   v_m := finance.fn_statement_match(v_acc, t - 60, t - 27, jsonb_build_array(
            jsonb_build_object('date', (t - 29)::text, 'amount', 5000, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Erstattung')));
+                              'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Erstattung')));
   IF jsonb_array_length(v_m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [X11 Faelligkeit nach period_end]: %', v_m; END IF;
   RAISE NOTICE 'PASS [Stufe C: Monatswert, nur eigenes Konto, nach Stufe B, bis period_end]';
 END $$;
@@ -307,19 +307,19 @@ BEGIN
   v_sal := finance.fn_add_recurring_payment(v_acc, 2400, '__smy Lohn Beispielfirma__', 1::smallint, 'month'::finance.schedule_unit,
              NULL::smallint, DATE '2026-03-01', DATE '2026-03-01', NULL, NULL, NULL);
   INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source)
-  VALUES (v_sal, 'counterparty_iban', 'DE02120300000000202051', 'user');
+  VALUES (v_sal, 'counterparty_iban', 'DE09000000000000000001', 'user');
   v_new := (finance.fn_split_recurring_payment(v_sal, DATE '2026-04-15', 2600, NULL, NULL, NULL, NULL, NULL, NULL)
             ->>'recurring_payment_id')::int;
   IF v_new IS NULL OR v_new = v_sal THEN RAISE EXCEPTION 'SETUP split: %', v_new; END IF;
   v_all := finance.fn_add_recurring_payment(v_acc, 40, '__smy Zuschuss Beispiel__', 1::smallint, 'month'::finance.schedule_unit,
              NULL::smallint, DATE '2026-05-15', DATE '2026-05-15', NULL, NULL, NULL);
   INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source)
-  VALUES (v_all, 'counterparty_iban', 'DE02120300000000202051', 'user');
+  VALUES (v_all, 'counterparty_iban', 'DE09000000000000000001', 'user');
 
   -- (Y1) 2600 am Zuschuss-Termin, Gehalt 14 Tage entfernt: kein Treffer
   v_m := finance.fn_statement_match(v_acc, DATE '2026-04-30', DATE '2026-05-31', jsonb_build_array(
            jsonb_build_object('date', '2026-05-15', 'amount', 2600, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE02120300000000202051', 'purpose', 'Bezuege')));
+                              'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Bezuege')));
   IF jsonb_array_length(v_m->'matched') <> 0 THEN
     RAISE EXCEPTION 'FAIL [Y1 Split-Kette mit Schluessel am alten Glied sperrt den Zuschuss]: %', v_m; END IF;
 
@@ -338,7 +338,7 @@ BEGIN
   VALUES (v_all, 'sepa_mandate', 'DE00ZZZ00000000006|SMY-2', 'user');
   v_m := finance.fn_statement_match(v_acc, DATE '2026-04-30', DATE '2026-05-31', jsonb_build_array(
            jsonb_build_object('date', '2026-05-20', 'amount', 9000, 'counterparty', 'Arbeitgeber Muster',
-                              'counterparty_iban', 'DE75512108001245126199', 'creditor_id', 'DE00ZZZ00000000006',
+                              'counterparty_iban', 'DE78000000000000000020', 'creditor_id', 'DE00ZZZ00000000006',
                               'mandate_ref', 'SMY-2', 'purpose', 'Bezuege')));
   IF jsonb_array_length(v_m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [Y3 Mandat-Treffer ist kein Stufe-C-Schluessel]: %', v_m; END IF;
   RAISE NOTICE 'PASS [Stufe C: Split-Kette zaehlt ueber ihr aktives Glied, nur mit Gegen-IBAN]';

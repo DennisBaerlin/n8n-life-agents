@@ -74,7 +74,7 @@ BEGIN
     ON CONFLICT (person_id) DO NOTHING;
   v_giro := (finance.fn_create_account('{"name":"__snap_giro__","account_type":"cash","currency":"EUR","opening_balance":5000}'::jsonb)->>'account_id')::int;
   v_tg   := (finance.fn_create_account('{"name":"__snap_tg__","account_type":"cash","currency":"EUR","opening_balance":800}'::jsonb)->>'account_id')::int;
-  UPDATE finance.accounts SET account_number = 'DE28500105174400000007', notes = '__snap_note_account__' WHERE id = v_giro;
+  UPDATE finance.accounts SET account_number = 'DE79000000000000000002', notes = '__snap_note_account__' WHERE id = v_giro;
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__snap_closed__', 'cash', 'EUR', 'closed') RETURNING id INTO v_closed;
   INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id)
     VALUES ('__snap_depot__', 'stocks_depot', 'EUR', 'active', v_giro) RETURNING id INTO v_depot;
@@ -237,7 +237,7 @@ BEGIN
   -- ===== 4) Keine Nummern, keine notes, keine technischen Spalten — befuellt, also waeren sie sonst da =====
   IF v_txt ~ '"[a-z_]*(_number|iban)"\s*:' OR v_txt ~ '"notes"\s*:' THEN
     RAISE EXCEPTION 'FAIL [4a] Nummern-/notes-Schluessel: %', v_txt; END IF;
-  IF v_txt ~ '(DE28500105174400000007|POL-SNAP|VERTRAG-SNAP|__snap_note_)' THEN
+  IF v_txt ~ '(DE79000000000000000002|POL-SNAP|VERTRAG-SNAP|__snap_note_)' THEN
     RAISE EXCEPTION 'FAIL [4b] Nummer oder Notiz als Wert: %', v_txt; END IF;
   IF v_txt ~ '"(holding_id|current_rp_id|head_rp_id|recurring_payment_id)"\s*:' THEN
     RAISE EXCEPTION 'FAIL [4c] technische Spalte: %', v_txt; END IF;

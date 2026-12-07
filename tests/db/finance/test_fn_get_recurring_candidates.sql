@@ -27,9 +27,9 @@ $$;
 DO $$
 DECLARE
     T      DATE := core.fn_today();
-    c_job  CONSTANT TEXT := 'DE02120300000000202051';
+    c_job  CONSTANT TEXT := 'DE09000000000000000001';
     c_v1   CONSTANT TEXT := 'DE89370400440532013000';
-    c_v2   CONSTANT TEXT := 'DE02500105170137075030';
+    c_v2   CONSTANT TEXT := 'DE68000000000000000006';
     v_acct INT;
     v_rp   INT;
     v_lines JSONB := '[]'::jsonb;

@@ -16,7 +16,7 @@
 --   Status-Kaskade ueber alle Glieder der Beitrags-Kette: status in ('paused','paid_out') -> 'paused' (Beitrag verlaesst
 --   den Cashflow); status='active' -> 'active'; ist der Beitrag beendet (fn_close_pension), entsteht eine Folge-Zeile ab
 --   heute (fn_reopen_recurring_payment). status='active' + Beitrag im selben Aufruf: erst reaktivieren, dann der Beitrag.
---   Namen: eine Umbenennung fuehrt 'AV-Beitrag <Name>' an der Beitrags-Kette mit.
+--   Namen: die Beitrags-Kette zeigt den Vorsorge-Namen ueber fn_recurring_label, eine Umbenennung braucht dort nichts.
 --   Eingabe jsonb: pension_id (im n8n via fn_resolve_pension aufgeloest), name, provider,
 --   contract_number, owner_person_id (Slug; leer=unveraendert), current_value, value_updated_at, guaranteed_monthly_pension,
 --   retirement_start_date, status ('active'|'paused'|'paid_out'), notes, contribution_amount, effective_from,
@@ -172,9 +172,6 @@ BEGIN
             notes                      = COALESCE(NULLIF(p->>'notes', ''), notes)
         WHERE id = v_id;
 
-        -- Namenskopie 'AV-Beitrag <Name>' an der Beitrags-Kette mitfuehren (fn_rename_owned_recurring)
-        PERFORM finance.fn_rename_owned_recurring(v_rp, 'AV-Beitrag', v_pen.name, NULLIF(p->>'name', ''));
-
         -- Status-Kaskade auf die ganze Beitrags-Kette: nach einer geplanten Aenderung laeuft neben dem Kopf noch das
         -- heutige Glied, nur den Kopf zu pausieren liesse den Beitrag weiter faellig werden.
         IF v_status IS NOT NULL AND v_rp IS NOT NULL THEN
@@ -198,7 +195,7 @@ BEGIN
             v_eff := finance.fn_schedule_first_occurrence(v_eff, COALESCE(v_interval, 1::smallint),
                          COALESCE(v_unit, 'month'::finance.schedule_unit), NULL, NULL);
             v_rp := finance.fn_add_recurring_payment(
-                v_acct, -v_contrib, left('AV-Beitrag ' || COALESCE(NULLIF(p->>'name', ''), v_pen.name), 100),
+                v_acct, -v_contrib, NULL,
                 COALESCE(v_interval, 1::smallint), COALESCE(v_unit, 'month'::finance.schedule_unit), NULL, v_eff,
                 finance.fn_recurring_valid_from(v_acct, v_eff), NULL, NULL, NULL);
             UPDATE finance.pension SET recurring_payment_id = v_rp WHERE id = v_id;

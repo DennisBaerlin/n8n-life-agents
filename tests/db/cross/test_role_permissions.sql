@@ -246,6 +246,36 @@ BEGIN
   END;
   RAISE NOTICE 'PASS [finance_ro -> account_funding_overview/standing_order_overview/account_everyday_spending/fn_savings_goal_pace/fn_account_outlook-Vorschlag/fn_advisor_snapshot: kein permission denied]';
 
+  -- ===== (2-rl) Anzeige-Name einer Zahlungs-Zeile: finance.fn_recurring_label und die Views mit name_kind =====
+  -- Agent-Frei-SQL (finance_ro) und Tool-Lesepfade (finance_rw) lesen Bezugsname + Art ueber Besitzer-Tabellen und
+  -- core.fn_ui_tpl; ohne Rechte darauf: permission denied beim Lesen der Views.
+  DECLARE v_rp INT; v_lbl JSONB; v_kind TEXT; v_src JSONB; BEGIN
+    v_rp := (finance.fn_create_insurance(jsonb_build_object('name', '__rp_rl_ins__', 'premium_amount', 5, 'schedule_unit', 'month',
+              'first_payment_date', (CURRENT_DATE - 3)::text,
+              'debit_account_id', (SELECT id FROM finance.accounts WHERE name = '__rp_adv_src__')))->>'recurring_payment_id')::int;
+    FOREACH v_out IN ARRAY ARRAY['finance_ro', 'finance_rw'] LOOP
+      BEGIN
+        EXECUTE format('SET LOCAL ROLE %I', v_out);
+        v_lbl := finance.fn_recurring_label(v_rp);
+        SELECT x.name_kind INTO v_kind FROM (SELECT id, name_kind FROM finance.active_recurring_payments
+                                             UNION ALL SELECT id, name_kind FROM finance.upcoming_recurring_payments) x WHERE x.id = v_rp;
+        RESET ROLE;
+      EXCEPTION WHEN OTHERS THEN
+        RESET ROLE;
+        RAISE EXCEPTION 'FAIL [% -> fn_recurring_label/active_recurring_payments.name_kind]: %', v_out, SQLERRM;
+      END;
+      IF v_lbl->>'value' IS DISTINCT FROM 'finance.recurring_name.insurance' OR v_kind IS DISTINCT FROM 'insurance' THEN
+        RAISE EXCEPTION 'FAIL [% -> fn_recurring_label]: % / %', v_out, v_lbl, v_kind; END IF;
+    END LOOP;
+    -- Tool-Lesepfad book_recurring_occurrence: Bezugsname + Art unter finance_rw
+    SET LOCAL ROLE finance_rw;
+    v_src := finance.fn_recurring_label_source(v_rp);
+    RESET ROLE;
+    IF v_src IS DISTINCT FROM '{"art": "insurance", "name": "__rp_rl_ins__"}'::jsonb THEN
+      RAISE EXCEPTION 'FAIL [finance_rw -> fn_recurring_label_source]: %', v_src; END IF;
+  END;
+  RAISE NOTICE 'PASS [finance_ro/finance_rw -> fn_recurring_label + name_kind, finance_rw -> fn_recurring_label_source]';
+
   -- ===== (2-mr) Instandhaltungsruecklage: Empfehlung liest core.fn_config_get =====
   -- finance_rw (Tools: create/set_real_estate, create/set_savings_goal), finance_ro (Agent-Frei-SQL) und core_ro
   -- (Monitor-Frei-SQL / Trigger-Auswertung ueber read_surface) lesen die View + die Helfer ohne permission denied.
@@ -618,33 +648,6 @@ BEGIN
     END;
   END LOOP;
   RAISE NOTICE 'PASS [Paket-Rollen -> core.fn_ui_texts_for (Empfaenger-Texte der Crons/Gates)]';
-
-  -- ===== (3b5) Gespeicherte Namen in Owner-Sprache: <pkg>_rw -> core.fn_owner_ui_text, <pkg>_ro nicht =====
-  -- finance.fn_create_account benennt die Gebuehren-Zeile unter finance_rw; ohne Grant: permission denied beim Anlegen.
-  FOR v_out IN
-    SELECT r.rolname FROM pg_roles r
-     WHERE r.rolname IN ('finance_rw', 'estate_rw', 'career_rw', 'paperless_rw')
-     ORDER BY r.rolname
-  LOOP
-    BEGIN
-      EXECUTE format('SET LOCAL ROLE %I', v_out);
-      IF core.fn_owner_ui_text('finance.recurring_name.account_fee', '{"name":"__probe__"}') IS NULL THEN
-        RAISE EXCEPTION 'kein Text geliefert'; END IF;
-      RESET ROLE;
-    EXCEPTION WHEN OTHERS THEN
-      RESET ROLE;
-      RAISE EXCEPTION 'FAIL [% -> core.fn_owner_ui_text]: %', v_out, SQLERRM;
-    END;
-  END LOOP;
-  FOR v_out IN
-    SELECT r.rolname FROM pg_roles r
-     WHERE r.rolname IN ('finance_ro', 'estate_ro', 'career_ro', 'paperless_ro')
-     ORDER BY r.rolname
-  LOOP
-    IF has_function_privilege(v_out, 'core.fn_owner_ui_text(text, jsonb)', 'EXECUTE') THEN
-      RAISE EXCEPTION 'FAIL [% -> core.fn_owner_ui_text]: Lese-Rolle darf das Schreib-Fenster nicht', v_out; END IF;
-  END LOOP;
-  RAISE NOTICE 'PASS [Paket-Rollen -> core.fn_owner_ui_text (nur _rw)]';
 
   -- ===== (3c) core_ro -> core.fn_onboarding_status =====
   -- Der Guide zeigt die frische Onboarding-Checkliste ueber die kombinierte Core-fn (statt eines rohen
@@ -1894,7 +1897,7 @@ DECLARE
                                  'fn_should_notify', 'fn_notify_resolve', 'fn_notify_told', 'fn_proactive_claim', 'fn_package_installed_at', 'fn_mark_told', 'fn_handoff_done_stamps', 'fn_handoff_done_ids', 'fn_dry_run', 'fn_reminder_allowed', 'fn_notify_forget_before',
                                  'fn_handoff_task_check', 'fn_complete_handoff_task', 'fn_cancel_handoff_task',
                                  'fn_defer_handoff_task', 'fn_handoff_position', 'fn_reopen_handoff_task',
-                                 'fn_proactive_has_room', 'fn_queue_package_prompt', 'fn_chat_prompt_items', 'fn_owner_ui_text'];
+                                 'fn_proactive_has_room', 'fn_queue_package_prompt', 'fn_chat_prompt_items'];
   v_n int := 0;
 BEGIN
   FOR v_pkg IN

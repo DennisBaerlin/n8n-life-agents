@@ -312,4 +312,21 @@ BEGIN
 
   RAISE NOTICE 'PASS handoff + Backfill';
 END $$;
+
+-- Kette ohne gespeicherten Namen (Sparziel-Rate): Name und Zeile tragen Art + Bezugsname als tpl
+DO $$
+DECLARE v_a int; v_b int; v_rp int; v_item jsonb; v_lbl jsonb;
+BEGIN
+  SELECT id INTO v_a FROM finance.accounts WHERE name = '__bt_a__';
+  SELECT id INTO v_b FROM finance.accounts WHERE name = '__bt_b__';
+  v_rp := pg_temp.mk(NULL, v_a, v_b);
+  INSERT INTO finance.savings_goals (name, target_amount, target_date, recurring_payment_id)
+    VALUES ('__bt_goal__', 1000, core.fn_today() + 300, v_rp);
+  PERFORM finance.fn_bank_note_recorded(v_rp, 'bank_setup');
+  v_item := finance.fn_bank_todo_item(pg_temp.tid(v_rp));
+  v_lbl := core.fn_ui_tpl('finance.recurring_name.savings_goal', jsonb_build_object('name', '__bt_goal__'));
+  IF v_item->'name' IS DISTINCT FROM v_lbl OR v_item->'line'->0->'params'->'name' IS DISTINCT FROM v_lbl THEN
+    RAISE EXCEPTION 'FAIL [Name ohne gespeicherten Namen]: %', v_item; END IF;
+  RAISE NOTICE 'PASS Name ohne gespeicherten Namen';
+END $$;
 ROLLBACK;

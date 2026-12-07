@@ -16,7 +16,7 @@
 --     - status in ('cancelled','expired') -> Kette endet zum Kuendigungsdatum (Fallback bisheriges Ende / heute); 'paused'
 --       nur, wenn dieses Datum erreicht ist -- eine Kuendigung zum kuenftigen Vertragsende laesst die Beitraege bis dahin
 --       laufen. status='active' -> noch laufende Glieder wieder 'active'.
---     - Umbenennung fuehrt 'Versicherung <Name>' an allen Gliedern mit (fn_rename_owned_recurring).
+--     - Umbenennung braucht an der Kette nichts: die Anzeige liest den Namen der Versicherung (fn_recurring_label).
 --   Eingabe jsonb: insurance_id (im n8n via fn_resolve_insurance aufgeloest), name, insurance_company, policy_number,
 --   policyholder_person_id (Slug; leer=unveraendert), premium_amount, annual_premium, schedule_interval, schedule_unit,
 --   schedule_day_of_month, effective_from, valid_to, status, notes, debit_account_id (nur beim Nachtragen), insurance_type/beneficiary/coverage_amount/
@@ -142,7 +142,7 @@ BEGIN
         v_first := finance.fn_schedule_first_occurrence(v_first, (v_fields->>'schedule_interval')::smallint,
                        (v_fields->>'schedule_unit')::finance.schedule_unit, v_dom, NULL);
         v_head := finance.fn_add_recurring_payment(
-            v_acct, -v_per, left('Versicherung ' || v_ins.name, 100),
+            v_acct, -v_per, NULL,
             (v_fields->>'schedule_interval')::smallint, (v_fields->>'schedule_unit')::finance.schedule_unit, v_dom, v_first,
             finance.fn_recurring_valid_from(v_acct, v_ins.valid_from), NULL, NULL, NULL);
         UPDATE finance.insurances SET recurring_payment_id = v_head WHERE id = v_id;
@@ -178,7 +178,6 @@ BEGIN
     WHERE id = v_id;
 
     IF v_head IS NOT NULL THEN
-        PERFORM finance.fn_rename_owned_recurring(v_head, 'Versicherung', v_ins.name, NULLIF(p->>'name', ''));
 
         -- Vertragsende an der Kette: der Kopf traegt es (auch Verlaengerung), fruehere Glieder werden nur gekuerzt.
         v_end := CASE WHEN v_status IN ('cancelled', 'expired')

@@ -83,7 +83,9 @@ BEGIN
 
     -- groesste Einnahme auf dieses Konto (Einnahme-rp oder Transfer-Ziel), naechstes offenes Vorkommen nach heute.
     -- Quelle = fn_recurring_due_open (kennt Status/Gueltigkeit; ein erst kuenftig startendes Gehalt zaehlt mit).
-    SELECT o.due_date, r.name, r.id INTO v_inc_date, v_inc_name, v_inc_rp
+    -- Kette ohne gespeicherten Namen (z. B. Sparziel-Rate in den Topf): Bezugsname, ein Konto mit Zeichen
+    SELECT o.due_date, (SELECT COALESCE(r.name, s->>'label', s->>'name') FROM finance.fn_recurring_label_source(r.id) s), r.id
+      INTO v_inc_date, v_inc_name, v_inc_rp
     FROM finance.fn_recurring_due_open(v_today + 1, v_today + 400) o
     JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
     WHERE (r.account_id = p_account_id AND r.amount > 0 AND r.target_account_id IS NULL) OR r.target_account_id = p_account_id

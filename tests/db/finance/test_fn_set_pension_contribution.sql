@@ -51,7 +51,8 @@ BEGIN
        OR (v_res->>'first_due')::date < v_t
        OR (SELECT amount FROM finance.recurring_payments WHERE id = v_rp) IS DISTINCT FROM -150
        OR (SELECT amount FROM finance.recurring_payments WHERE id = v_head) IS DISTINCT FROM -220
-       OR (SELECT name FROM finance.recurring_payments WHERE id = v_head) IS DISTINCT FROM 'AV-Beitrag __spc_pen__' THEN
+       OR (SELECT name FROM finance.recurring_payments WHERE id = v_head) IS NOT NULL
+       OR finance.fn_recurring_label(v_head)->'params'->>'name' IS DISTINCT FROM '__spc_pen__' THEN
       RAISE EXCEPTION 'FAIL C2 neues Glied: %', v_res; END IF;
     v_n := v_n + 1;
     RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback';
@@ -135,7 +136,8 @@ BEGIN
        OR (v_res->>'monthly_contribution')::numeric IS DISTINCT FROM 90
        OR (SELECT amount FROM finance.recurring_payments WHERE id = v_head) IS DISTINCT FROM -90
        OR (SELECT account_id FROM finance.recurring_payments WHERE id = v_head) IS DISTINCT FROM v_giro
-       OR (SELECT name FROM finance.recurring_payments WHERE id = v_head) IS DISTINCT FROM 'AV-Beitrag __spc_pen__'
+       OR (SELECT name FROM finance.recurring_payments WHERE id = v_head) IS NOT NULL
+       OR finance.fn_recurring_label(v_head)->'params'->>'name' IS DISTINCT FROM '__spc_pen__'
        OR (SELECT min(u.due_date) FROM finance.fn_upcoming_payments(v_t - 60, v_t + 200) u WHERE u.recurring_payment_id = v_head) IS DISTINCT FROM v_t + 20 THEN
       RAISE EXCEPTION 'FAIL C7 erster Beitrag: %', v_res; END IF;
     v_n := v_n + 1;
@@ -215,7 +217,7 @@ BEGIN
     v_res := finance.fn_set_pension(jsonb_build_object('pension_id',v_pen,'contribution_amount',300,'effective_from',v_t + 100));
     v_res := finance.fn_close_pension(jsonb_build_object('pension_name','__spc_pen__'));
     IF (v_res->>'action') IS DISTINCT FROM 'deleted' OR EXISTS (SELECT 1 FROM finance.pension WHERE id = v_pen)
-       OR EXISTS (SELECT 1 FROM finance.recurring_payments WHERE name = 'AV-Beitrag __spc_pen__') THEN
+       OR EXISTS (SELECT 1 FROM finance.recurring_payments WHERE id = v_rp OR predecessor_id = v_rp) THEN
       RAISE EXCEPTION 'FAIL C13b loeschen mit Kette: %', v_res; END IF;
     v_n := v_n + 1;
     RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback';

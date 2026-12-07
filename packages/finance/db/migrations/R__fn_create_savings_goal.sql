@@ -332,7 +332,7 @@ BEGIN
     --     aufs Haben-Bein -> Fortschritt = Topf-Anteil).
     IF v_rate > 0 AND v_plan_id IS NULL THEN
         v_rp_id := finance.fn_add_recurring_payment(
-            v_acct, -v_rate, left('Sparrate ' || v_name, 100),
+            v_acct, -v_rate, NULL,
             1::smallint, 'month'::finance.schedule_unit, v_dom, v_first,
             GREATEST(finance.fn_recurring_valid_from(v_acct, v_first), finance.fn_recurring_valid_from(v_reserve, v_first)), NULL, NULL, NULL);
         UPDATE finance.savings_goals SET recurring_payment_id = v_rp_id WHERE id = v_goal_id;

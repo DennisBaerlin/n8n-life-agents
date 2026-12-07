@@ -945,7 +945,8 @@ and sends it, the model only picks the key and writes at most one sentence after
   (`agent.fn_ui_texts_for` for the sender).
 - **Handler contract** `<pkg>.fn_list_card_<key>(p jsonb {person_id}) RETURNS jsonb`: SECURITY DEFINER read window like
   §3.12 (`core.fn_is_free_sql_session()` → `forbidden`, own role check), every text a typed reference, amounts
-  `core.fn_ui_money` in the row's currency, dates `core.fn_ui_date`, raw names plain. Helpers `core.fn_list_parts`,
+  `core.fn_ui_money` in the row's currency, dates `core.fn_ui_date`, raw names plain; a row name built from a kind (e.g.
+  `finance.fn_recurring_label`) is typed and rendered per reader. Helpers `core.fn_list_parts`,
   `core.fn_list_group`, `core.fn_list_count` (`_one`/`_other` keys), `core.fn_list_card_result` (envelope, single group
   without heading, „(ohne Kinder)“ note).
 - **List card v1** (fixture `tests/fixtures/list_card_v1.json`; field names shared with the image template `list`):
@@ -955,7 +956,7 @@ and sends it, the model only picks the key and writes at most one sentence after
   "card": { "title": <tpl>, "headline": <tpl>, "headline_note": <tpl>|null, "sum": <money>|null, "sum_note": <tpl>|null,
             "groups": [ { "key": "…", "label": <tpl>|null, "sum": <money>|null, "sum_note": <tpl>|null,
                           "count": n, "kid": false,
-                          "rows": [ { "symbol": "🚗", "name": "<raw>", "value": <money>|<tpl>|null, "note": <tpl>|null,
+                          "rows": [ { "symbol": "🚗", "name": "<raw>"|<text>|<tpl>, "value": <money>|<tpl>|null, "note": <tpl>|null,
                                       "detail": [ <typed>|"<raw>", … ]|null, "flag": { "text": <tpl>, "tone": "warn|alert" }|null,
                                       "progress": { "pct": 0..100 }|null, "kid": false } ] } ],
             "more": <tpl>|null, "stamp": <date> } }

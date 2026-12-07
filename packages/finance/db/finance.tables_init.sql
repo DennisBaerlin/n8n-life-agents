@@ -1233,6 +1233,11 @@ CREATE TABLE IF NOT EXISTS finance.recurring_payments (
     notes                 text,
     created_at            timestamptz NOT NULL DEFAULT now()
 );
+-- name NULL = Anzeige-Name aus Art + Bezugsname (finance.fn_recurring_label), Regeln: Sperre finance_recurring_label_guard
+-- am Dateiende.
+ALTER TABLE finance.recurring_payments ALTER COLUMN name DROP NOT NULL;
+COMMENT ON COLUMN finance.recurring_payments.name IS
+    'Nutzer-Name einer freistehenden Zahlung oder Gebuehren-Kette; NULL = Anzeige aus Art + Bezugsname (fn_recurring_label). An Besitzer-Ketten nur ein geerbter Altname.';
 
 -- monthly_equivalent auf die zentrale fn_monthly_equivalent umstellen (Bestands-DBs).
 -- Eine GENERATED-Expression ist nicht in-place aenderbar -> DROP+ADD der Spalte; abhaengige Views
@@ -3401,3 +3406,142 @@ COMMENT ON TABLE finance.networth_snapshots IS 'Snapshot (Ausnahme c): Vermoegen
 COMMENT ON COLUMN finance.networth_snapshots.value_eur IS 'Snapshot (Ausnahme c): EUR-Wert zum captured_at, unrund (Summe der networth_items-Teile; gerundet wird beim Aggregieren wie in networth_by_asset_class). NULL = Waehrung ohne jeden Kurs.';
 COMMENT ON COLUMN finance.networth_snapshots.owner_person_id IS 'Snapshot (Ausnahme c): Eigentuemer-Slug zum captured_at, ohne FK (bleibt nach Entfernen der Person). NULL = Haushalt.';
 COMMENT ON COLUMN finance.networth_snapshots.captured_at IS 'Provenienz (Ausnahme c): letzter Lauf des Tages, der den Stand geschrieben hat.';
+
+-- ============================================================
+-- Zahlungs-Zeilen ohne festen Namen (Sperre finance_recurring_label_guard)
+--   Besitzer- und Gebuehren-Ketten tragen name NULL; die Anzeige baut den Namen aus Art + Bezugsname in der Sprache des
+--   Lesers (finance.fn_recurring_label, R__). Am Dateiende, weil die Helfer alle Besitzer-Tabellen lesen; Trigger-gekoppelt
+--   und darum im Init statt R__ (das Init committet je Anweisung, R__ laeuft erst danach). Rueckfuellungen alter Namen
+--   gehoeren vor die Trigger. Tests: tests/db/finance/test_fn_recurring_label.sql, test_label_registry.sql.
+-- ============================================================
+
+-- fn_recurring_owner (READ, STABLE -- wem gehoert eine Dauerzahlung?)
+--   'insurance' | 'loan' | 'pension' | 'savings_goal' | 'savings_plan' | NULL (freistehend oder Gebuehren-Kette). Besitzer
+--   zeigen auf den Kopf der Vorgaenger-Kette -> jedes Glied wird ueber den Kopf erkannt. Konsumenten u. a.
+--   fn_delete_recurring_payment, fn_set_recurring_payment (Entitaets-Zahlung nur ueber das Tool der Entitaet),
+--   fn_recurring_name_check und die Sperre unten.
+--   Eingabe: p_rp_id. Rueckgabe: text.
+CREATE OR REPLACE FUNCTION finance.fn_recurring_owner(p_rp_id int)
+RETURNS text
+LANGUAGE sql
+STABLE
+AS $$
+    WITH h AS (SELECT finance.fn_recurring_lineage_head(p_rp_id) AS id)
+    SELECT CASE
+        WHEN EXISTS (SELECT 1 FROM finance.insurances    WHERE recurring_payment_id = (SELECT id FROM h)) THEN 'insurance'
+        WHEN EXISTS (SELECT 1 FROM finance.loans         WHERE recurring_payment_id = (SELECT id FROM h)) THEN 'loan'
+        WHEN EXISTS (SELECT 1 FROM finance.pension       WHERE recurring_payment_id = (SELECT id FROM h)) THEN 'pension'
+        WHEN EXISTS (SELECT 1 FROM finance.savings_goals WHERE recurring_payment_id = (SELECT id FROM h)) THEN 'savings_goal'
+        WHEN EXISTS (SELECT 1 FROM finance.savings_plans WHERE recurring_payment_id = (SELECT id FROM h)) THEN 'savings_plan'
+        ELSE NULL END;
+$$;
+
+-- fn_recurring_label_source (READ, STABLE -- woraus baut die Anzeige den Namen einer Zahlungs-Zeile?)
+--   Besitzer (Reihenfolge wie fn_recurring_owner) oder Konto, dessen Gebuehr die Kette ist (Depot -> depot_fee).
+--   Eingabe: p_rp_id (beliebiges Glied). Rueckgabe: {art, name, label?} mit art = Suffix des Text-Keys
+--   finance.recurring_name.<art>, name = aktueller Bezugsname (Vergleich, Tokens) und bei Gebuehren-Ketten label = Konto mit
+--   Zeichen (finance.fn_account_label, fuer jede Anzeige) | NULL (keine Quelle, unbekannte id).
+CREATE OR REPLACE FUNCTION finance.fn_recurring_label_source(p_rp_id int)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+AS $$
+    WITH h AS (SELECT finance.fn_recurring_lineage_head(p_rp_id) AS id)
+    SELECT COALESCE(
+        (SELECT jsonb_build_object('art', 'insurance', 'name', x.name) FROM finance.insurances x
+          WHERE x.recurring_payment_id = (SELECT id FROM h) ORDER BY x.id LIMIT 1),
+        (SELECT jsonb_build_object('art', 'loan', 'name', x.name) FROM finance.loans x
+          WHERE x.recurring_payment_id = (SELECT id FROM h) ORDER BY x.id LIMIT 1),
+        (SELECT jsonb_build_object('art', 'pension', 'name', x.name) FROM finance.pension x
+          WHERE x.recurring_payment_id = (SELECT id FROM h) ORDER BY x.id LIMIT 1),
+        (SELECT jsonb_build_object('art', 'savings_goal', 'name', x.name) FROM finance.savings_goals x
+          WHERE x.recurring_payment_id = (SELECT id FROM h) ORDER BY x.id LIMIT 1),
+        (SELECT jsonb_build_object('art', 'savings_plan', 'name', x.name) FROM finance.savings_plans x
+          WHERE x.recurring_payment_id = (SELECT id FROM h) ORDER BY x.id LIMIT 1),
+        (SELECT jsonb_build_object('art', CASE WHEN a.account_type IN ('stocks_depot', 'crypto_depot') THEN 'depot_fee'
+                                               ELSE 'account_fee' END, 'name', a.name,
+                                  'label', finance.fn_account_label(a.emoji, a.account_type, a.name))
+           FROM finance.accounts a WHERE a.fee_recurring_payment_id = (SELECT id FROM h) ORDER BY a.id LIMIT 1));
+$$;
+
+-- fn_recurring_label_guard (TRIGGER-fn der Sperre finance_recurring_label_guard, verzoegert bis zum Commit, weil die
+--   Erzeuger erst die Zahlungs-Zeile und danach den Besitzer schreiben). Je Ereignis werden die beruehrten Ketten
+--   im Zustand beim Commit geprueft:
+--   - recurring_label_no_source: ein Glied traegt name NULL, die Kette hat weder Besitzer noch Gebuehren-Konto.
+--   - recurring_label_owner_named: an einer Besitzer-Kette entsteht ein Name oder ein Name aendert sich in einen anderen
+--     Text; erlaubt sind nur ein vom Vorgaenger geerbter Name (Split, Reopen) und NULL. Ebenso, wenn ein Besitzer eine
+--     Kette mit Namen uebernimmt, ausser beim Nachziehen auf ein neueres Glied derselben Kette
+--     (fn_repoint_recurring_owners). Freie Namen bleiben freistehenden Zahlungen und Gebuehren-Ketten vorbehalten.
+--   Ein Abzug mit session_replication_role = replica (Restore) feuert nicht; das folgende Apply stellt um.
+CREATE OR REPLACE FUNCTION finance.fn_recurring_label_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_col  text := CASE TG_TABLE_NAME WHEN 'recurring_payments' THEN 'id'
+                                      WHEN 'accounts' THEN 'fee_recurring_payment_id'
+                                      ELSE 'recurring_payment_id' END;
+    v_new  int;
+    v_old  int;
+    v_rp   int;
+    v_name text;
+    v_pred int;
+BEGIN
+    IF TG_OP <> 'DELETE' THEN v_new := (to_jsonb(NEW)->>v_col)::int; END IF;
+    IF TG_OP <> 'INSERT' THEN v_old := (to_jsonb(OLD)->>v_col)::int; END IF;
+
+    IF TG_TABLE_NAME = 'recurring_payments' THEN
+        -- Stand beim Commit: Split und Reopen setzen predecessor_id erst nach dem INSERT.
+        SELECT r.name, r.predecessor_id INTO v_name, v_pred FROM finance.recurring_payments r WHERE r.id = NEW.id;
+        -- Zeile inzwischen geloescht oder erneut geaendert: das spaetere Ereignis prueft den neueren Stand.
+        IF FOUND AND v_name IS NOT DISTINCT FROM NEW.name AND NEW.name IS NOT NULL
+           AND finance.fn_recurring_owner(NEW.id) IS NOT NULL
+           AND (CASE WHEN TG_OP = 'INSERT'   -- Klammer: plpgsql beendet die IF-Bedingung sonst am THEN des CASE
+                    THEN NOT EXISTS (SELECT 1 FROM finance.recurring_payments p
+                                      WHERE p.id = v_pred AND p.name = NEW.name)
+                    ELSE NEW.name IS DISTINCT FROM OLD.name END) THEN
+            RAISE EXCEPTION USING ERRCODE = 'check_violation',
+                MESSAGE = format('recurring_label_owner_named: recurring payment %s belongs to a %s and cannot carry its own name',
+                                 NEW.id, finance.fn_recurring_owner(NEW.id));
+        END IF;
+    ELSIF TG_TABLE_NAME <> 'accounts' AND v_new IS NOT NULL AND v_new IS DISTINCT FROM v_old
+          AND EXISTS (SELECT 1 FROM finance.recurring_payments r
+                       WHERE r.id IN (SELECT finance.fn_recurring_lineage(v_new)) AND r.name IS NOT NULL)
+          AND (v_old IS NULL OR v_old NOT IN (SELECT finance.fn_recurring_lineage(v_new))) THEN
+        RAISE EXCEPTION USING ERRCODE = 'check_violation',
+            MESSAGE = format('recurring_label_owner_named: %s takes over recurring payment %s which carries its own name',
+                             TG_TABLE_NAME, v_new);
+    END IF;
+
+    FOREACH v_rp IN ARRAY ARRAY[v_new, v_old] LOOP
+        CONTINUE WHEN v_rp IS NULL;
+        IF EXISTS (SELECT 1 FROM finance.recurring_payments r
+                    WHERE r.id IN (SELECT finance.fn_recurring_lineage(v_rp)) AND r.name IS NULL)
+           AND finance.fn_recurring_label_source(v_rp) IS NULL THEN
+            RAISE EXCEPTION USING ERRCODE = 'check_violation',
+                MESSAGE = format('recurring_label_no_source: recurring payment %s has no name and neither an owner nor a fee account', v_rp);
+        END IF;
+    END LOOP;
+    RETURN NULL;
+END;
+$$;
+
+DO $$
+DECLARE
+    v_tbl text;
+BEGIN
+    DROP TRIGGER IF EXISTS finance_recurring_label_guard ON finance.recurring_payments;
+    CREATE CONSTRAINT TRIGGER finance_recurring_label_guard
+        AFTER INSERT OR UPDATE OF name, predecessor_id ON finance.recurring_payments
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION finance.fn_recurring_label_guard();
+    FOREACH v_tbl IN ARRAY ARRAY['loans', 'insurances', 'pension', 'savings_goals', 'savings_plans'] LOOP
+        EXECUTE format('DROP TRIGGER IF EXISTS finance_recurring_label_guard ON finance.%I', v_tbl);
+        EXECUTE format('CREATE CONSTRAINT TRIGGER finance_recurring_label_guard
+                            AFTER INSERT OR UPDATE OF recurring_payment_id OR DELETE ON finance.%I
+                            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION finance.fn_recurring_label_guard()', v_tbl);
+    END LOOP;
+    DROP TRIGGER IF EXISTS finance_recurring_label_guard ON finance.accounts;
+    CREATE CONSTRAINT TRIGGER finance_recurring_label_guard
+        AFTER UPDATE OF fee_recurring_payment_id OR DELETE ON finance.accounts
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION finance.fn_recurring_label_guard();
+END $$;

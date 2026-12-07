@@ -30,9 +30,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT id, hit_count, candidates FROM finance.fn_resolve_recurring_payment(($1::jsonb)->>'recurring_payment_name', TRUE);",
+        "query": "=SELECT id, hit_count, candidates FROM finance.fn_resolve_recurring_payment(($1::jsonb)->>'recurring_payment_name', TRUE, ($1::jsonb)->>'chat_id');",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ recurring_payment_name: $('Start').item.json.recurring_payment_name }) }}"
+          "queryReplacement": "={{ JSON.stringify({ recurring_payment_name: $('Start').item.json.recurring_payment_name, chat_id: String($('Start').item.json.chat_id || '') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -114,7 +114,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency FROM finance.fn_recurring_due_open(CURRENT_DATE) o JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id JOIN finance.accounts a ON a.id = rp.account_id WHERE o.recurring_payment_id = (($1::jsonb)->>'id')::int ORDER BY o.due_date LIMIT 1;",
+        "query": "=SELECT o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, src->>'art' AS name_kind, COALESCE(src->>'label', src->>'name') AS name_src, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency FROM finance.fn_recurring_due_open(CURRENT_DATE) o JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id JOIN finance.accounts a ON a.id = rp.account_id LEFT JOIN LATERAL finance.fn_recurring_label_source(rp.id) src ON rp.name IS NULL WHERE o.recurring_payment_id = (($1::jsonb)->>'id')::int ORDER BY o.due_date LIMIT 1;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ id: $('Resolve Payment').item.json.id }) }}"
         }
@@ -327,7 +327,7 @@
             {
               "id": "bb8c1df3-9b95-5a52-9278-037031789fef",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.book_recurring_occurrence', card_kind: 'book', lines: [ { label: 'finance.label.item', kind: 'text', value: ($('Find occurrence').item.json.name) }, { label: 'finance.label.account', kind: 'text', value: ($('Find occurrence').item.json.account_label) }, { label: 'finance.label.due_on', kind: 'date', value: ($('Find occurrence').item.json.due_date) }, { label: 'finance.label.planned', kind: 'money', value: (Math.abs($('Find occurrence').item.json.plan_amount)), currency: ($('Find occurrence').item.json.currency) }, { label: 'finance.label.actual_book', kind: 'money', value: (Math.abs($('Start').item.json.actual_amount)), currency: ($('Find occurrence').item.json.currency) }, (((Math.abs(Math.abs($('Start').item.json.actual_amount) - Math.abs($('Find occurrence').item.json.plan_amount)) / Math.abs($('Find occurrence').item.json.plan_amount)) > 0.05) ? { kind: 'note', value: 'finance.note.deviation_planned' } : null) ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.book_recurring_occurrence', card_kind: 'book', lines: [ (($('Find occurrence').item.json.name) ? { label: 'finance.label.item', kind: 'text', value: ($('Find occurrence').item.json.name) } : null), ((!$('Find occurrence').item.json.name) ? { label: 'finance.label.item', kind: 'tpl', value: (({ loan: 'finance.recurring_name.loan', insurance: 'finance.recurring_name.insurance', pension: 'finance.recurring_name.pension', savings_goal: 'finance.recurring_name.savings_goal', savings_plan: 'finance.recurring_name.savings_plan', account_fee: 'finance.recurring_name.account_fee', depot_fee: 'finance.recurring_name.depot_fee' })[$('Find occurrence').item.json.name_kind]), params: { name: ($('Find occurrence').item.json.name_src) } } : null), { label: 'finance.label.account', kind: 'text', value: ($('Find occurrence').item.json.account_label) }, { label: 'finance.label.due_on', kind: 'date', value: ($('Find occurrence').item.json.due_date) }, { label: 'finance.label.planned', kind: 'money', value: (Math.abs($('Find occurrence').item.json.plan_amount)), currency: ($('Find occurrence').item.json.currency) }, { label: 'finance.label.actual_book', kind: 'money', value: (Math.abs($('Start').item.json.actual_amount)), currency: ($('Find occurrence').item.json.currency) }, (((Math.abs(Math.abs($('Start').item.json.actual_amount) - Math.abs($('Find occurrence').item.json.plan_amount)) / Math.abs($('Find occurrence').item.json.plan_amount)) > 0.05) ? { kind: 'note', value: 'finance.note.deviation_planned' } : null) ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]

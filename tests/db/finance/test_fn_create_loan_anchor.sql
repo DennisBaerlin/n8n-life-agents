@@ -44,7 +44,7 @@ BEGIN
 
   -- (2) dieselben Raten mit rohem und verankertem Anker
   SELECT finance.fn_recurring_segments(r.id) INTO v_seg FROM finance.recurring_payments r
-   WHERE r.name = (SELECT r2.name FROM finance.loans l JOIN finance.recurring_payments r2 ON r2.id = l.recurring_payment_id
+   WHERE r.id = (SELECT l.recurring_payment_id FROM finance.loans l
                     WHERE l.name = '__t_lanc_kredit');
   SELECT * INTO v_new FROM finance.fn_loan_simulate(8000, 3, v_seg, NULL, CURRENT_DATE + 1200, CURRENT_DATE);
   SELECT * INTO v_raw FROM finance.fn_loan_simulate(8000, 3,

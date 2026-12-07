@@ -50,15 +50,18 @@ BEGIN
         RAISE EXCEPTION 'fn_clear_e2e_data GUARD: % Sentinel-Konten > Obergrenze % — Abbruch', v_n, v_max;
     END IF;
 
-    -- Recurring-Payments: referenziert von Sentinel-Stammdaten oder von/auf ein Sentinel-Konto.
-    SELECT COALESCE(array_agg(DISTINCT rp_id), ARRAY[]::int[]) INTO v_rp FROM (
+    -- Recurring-Payments: referenziert von Sentinel-Stammdaten oder von/auf ein Sentinel-Konto, je ganze Vorgaenger-Kette
+    -- (ein namenloses Glied ohne Besitzer lehnt die Sperre finance_recurring_label_guard am Commit ab).
+    SELECT COALESCE(array_agg(DISTINCT l.id), ARRAY[]::int[]) INTO v_rp
+      FROM (
         SELECT recurring_payment_id AS rp_id FROM finance.insurances    WHERE name LIKE v_pat AND recurring_payment_id IS NOT NULL
         UNION SELECT recurring_payment_id    FROM finance.loans         WHERE name LIKE v_pat AND recurring_payment_id IS NOT NULL
         UNION SELECT recurring_payment_id    FROM finance.savings_goals  WHERE (name LIKE v_pat OR real_estate_id IN (SELECT id FROM finance.real_estate WHERE name LIKE v_pat)) AND recurring_payment_id IS NOT NULL
         UNION SELECT recurring_payment_id    FROM finance.savings_plans  WHERE name LIKE v_pat AND recurring_payment_id IS NOT NULL
         UNION SELECT recurring_payment_id    FROM finance.pension        WHERE name LIKE v_pat AND recurring_payment_id IS NOT NULL
         UNION SELECT id                      FROM finance.recurring_payments WHERE account_id = ANY(v_acct) OR target_account_id = ANY(v_acct)
-    ) s;
+      ) s
+      CROSS JOIN LATERAL finance.fn_recurring_lineage(s.rp_id) l(id);
 
     -- Loeschreihenfolge (FK-sicher; alles sentinel-/account-scoped):
     -- 1. Transaktionen der Sentinel-Konten (oder via Sentinel-Holding/-Loan referenziert)

@@ -367,3 +367,27 @@ BEGIN
   RAISE NOTICE 'PASS [Stufe T traegt den Anzeigenamen]';
 END $$;
 ROLLBACK;
+
+-- Kette ohne gespeicherten Namen (Versicherung): Stufe B nimmt die Tokens aus dem Bezugsnamen, die Zuordnung traegt ihn
+BEGIN;
+DO $$
+DECLARE
+  t date := CURRENT_DATE; v_acc int; v_rp int; v_m jsonb;
+BEGIN
+  v_acc := (finance.fn_create_account('{"name":"__smn_giro__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  v_rp := (finance.fn_create_insurance(jsonb_build_object('name', '__smn Hausrat Kranich__', 'premium_amount', 29.90,
+            'schedule_unit', 'month', 'first_payment_date', (t - 25)::text, 'debit_account_id', v_acc))->>'recurring_payment_id')::int;
+  IF (SELECT name FROM finance.recurring_payments WHERE id = v_rp) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [namenlos Setup]: Kette traegt einen Namen'; END IF;
+  v_m := finance.fn_statement_match(v_acc, t - 30, t, jsonb_build_array(
+           jsonb_build_object('date', (t - 25)::text, 'amount', -31, 'counterparty', 'Hausrat Kranich AG', 'purpose', 'Beitrag')));
+  IF (v_m->'matched'->0->>'recurring_payment_id')::int IS DISTINCT FROM v_rp OR v_m->'matched'->0->>'stage' IS DISTINCT FROM 'B'
+     OR v_m->'matched'->0->>'name' IS DISTINCT FROM '__smn Hausrat Kranich__' THEN
+    RAISE EXCEPTION 'FAIL [namenlos Stufe B ueber den Bezugsnamen]: %', v_m; END IF;
+  -- derselbe Bezugsname im Bekannt-Filter (fn_recurring_known (d), Trennzeichen wie Stufe B)
+  IF (finance.fn_recurring_known(jsonb_build_object('account_id', v_acc, 'sign', -1, 'amount', 31, 'name', 'Hausrat Kranich AG'))->>'known')::boolean
+     IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'FAIL [namenlos recurring_known]'; END IF;
+  RAISE NOTICE 'PASS [Kette ohne Namen: Stufe B und Bekannt-Filter ueber den Bezugsnamen]';
+END $$;
+ROLLBACK;

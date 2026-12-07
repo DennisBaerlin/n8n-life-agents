@@ -100,7 +100,7 @@ END $$;
 
 -- ============================================================
 -- fn_bank_todo_item (READ) -- Anzeige-Zeile eines Bank-Punkts aus der Kette (Betrag, Rhythmus, Start, Ende nie gespeichert)
---   Rueckgabe: {id, head, event, source, kind, bank|null, holder_person_id|null, holder_name|null, holder_role|null, name,
+--   Rueckgabe: {id, head, event, source, kind, bank|null, holder_person_id|null, holder_name|null, holder_role|null, name (Text|tpl),
 --   line:[tpl...]}. Inhaber = owner_person_id des Quell-Kontos, beim Sparplan des Depots (wie fn_bank_end_due).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_bank_todo_item(p_id int)
@@ -112,7 +112,7 @@ BEGIN
         'id', t.id, 'head', t.head_id, 'event', t.event, 'source', t.source, 'kind', k.kind,
         'bank', NULLIF(btrim(CASE WHEN k.kind = 'savings_plan' THEN dep.bank ELSE src.bank END), ''),
         'holder_person_id', p.person_id, 'holder_name', split_part(p.full_name, ' ', 1), 'holder_role', p.role,
-        'name', COALESCE(sp.name, h.name),
+        'name', nm.v,
         'line', jsonb_build_array(
             core.fn_ui_tpl(CASE t.event || ':' || k.kind
                 WHEN 'setup:standing_order'  THEN 'finance.bank_todo.line_setup_standing_order'
@@ -121,7 +121,7 @@ BEGIN
                 WHEN 'change:savings_plan'   THEN 'finance.bank_todo.line_change_savings_plan'
                 WHEN 'stop:standing_order'   THEN 'finance.bank_todo.line_stop_standing_order'
                 ELSE 'finance.bank_todo.line_stop_savings_plan' END,
-                jsonb_build_object('name', COALESCE(sp.name, h.name), 'amount', core.fn_ui_money(abs(h.amount), src.currency))),
+                jsonb_build_object('name', nm.v, 'amount', core.fn_ui_money(abs(h.amount), src.currency))),
             CASE WHEN cardinality(h.schedule_days_of_month) > 0 THEN core.fn_ui_tpl('finance.bank_todo.rhythm_days',
                      jsonb_build_object('days', array_to_string(h.schedule_days_of_month, ', ')))
                  WHEN h.schedule_unit = 'month' AND COALESCE(h.schedule_interval, 1) = 1 AND h.schedule_day_of_month > 0 THEN
@@ -152,6 +152,7 @@ BEGIN
       LEFT JOIN LATERAL (SELECT s.name, s.depot_id FROM finance.savings_plans s
                           WHERE s.recurring_payment_id = t.head_id ORDER BY s.id LIMIT 1) sp ON true
       LEFT JOIN finance.accounts dep ON dep.id = sp.depot_id
+      CROSS JOIN LATERAL (SELECT COALESCE(to_jsonb(sp.name), finance.fn_recurring_label_value(t.head_id)) AS v) nm
       LEFT JOIN core.fn_household_persons() p
              ON p.person_id = CASE WHEN k.kind = 'savings_plan' THEN dep.owner_person_id ELSE src.owner_person_id END
      WHERE t.id = p_id;

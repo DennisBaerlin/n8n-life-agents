@@ -140,6 +140,15 @@ BEGIN
     VALUES ('__be_goal__', 1000, v_today + 300, v_rp) RETURNING id INTO v_goal;
   v_row := pg_temp.due_row(v_rp);
   IF v_row->>'goal' IS DISTINCT FROM '__be_goal__' THEN RAISE EXCEPTION 'FAIL [11 goal]: %', v_row; END IF;
+  -- [11b] Kette ohne gespeicherten Namen: name = Art + Bezugsname als tpl (der Workflow laedt die Keys ueber doc)
+  v_rp2 := pg_temp.mk(NULL, v_cash, v_tgt, v_l, 'bank');
+  INSERT INTO finance.savings_goals (name, target_amount, target_date, recurring_payment_id)
+    VALUES ('__be_goal2__', 1000, v_today + 300, v_rp2);
+  v_row := pg_temp.due_row(v_rp2);
+  IF v_row->'name' IS DISTINCT FROM core.fn_ui_tpl('finance.recurring_name.savings_goal', jsonb_build_object('name', '__be_goal2__')) THEN
+    RAISE EXCEPTION 'FAIL [11b Name aus der Art]: %', v_row; END IF;
+  DELETE FROM finance.savings_goals WHERE recurring_payment_id = v_rp2;
+  DELETE FROM finance.recurring_payments WHERE id = v_rp2;
   RAISE NOTICE 'PASS [11] Sparziel';
 
   -- [13] Leer gekuerzter Kopf [x,x): kein Termin, keine Erinnerung (der Kuerzende sah die Karte)
@@ -258,6 +267,9 @@ BEGIN
     RAISE EXCEPTION 'FAIL [10 Quelle finance:prices]'; END IF;
   INSERT INTO core.package_registry (package, version, status) VALUES ('finance','0.1.0','active')
     ON CONFLICT (package) DO UPDATE SET status = 'active';
+  -- TRUNCATE verweigert Tabellen mit offenen verzoegerten Trigger-Ereignissen (Sperre finance_recurring_label_guard):
+  -- vorher ausloesen; nur noch freistehende Zeilen mit Namen sind uebrig.
+  SET CONSTRAINTS finance.finance_recurring_label_guard IMMEDIATE;
   PERFORM core.fn_reset_user_data('RESET');
   IF EXISTS (SELECT 1 FROM core.notification_state WHERE source IN ('finance:bank_end', 'finance:prices')) THEN
     RAISE EXCEPTION 'FAIL [10 Reset]'; END IF;

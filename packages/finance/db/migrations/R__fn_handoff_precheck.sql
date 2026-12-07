@@ -74,9 +74,12 @@ BEGIN
             SELECT count(*), COALESCE(jsonb_agg(jsonb_build_object('id', sp.id, 'name', sp.name) ORDER BY sp.id), '[]'::jsonb)
               INTO v_n, v_c FROM finance.savings_plans sp WHERE sp.status = 'active' AND strpos(lower(sp.name), v_q) > 0;
         ELSIF p_type = 'recurring_payment' THEN
-            SELECT count(*), COALESCE(jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name) ORDER BY r.id), '[]'::jsonb)
+            -- Kette ohne gespeicherten Namen (Kredit, Versicherung ...): Bezugsname, Art als kind wie im Resolver
+            SELECT count(*), COALESCE(jsonb_agg(jsonb_build_object('id', r.id, 'name', COALESCE(r.name, src->>'name'), 'kind', src->>'art')
+                                      ORDER BY r.id), '[]'::jsonb)
               INTO v_n, v_c FROM finance.recurring_payments r
-             WHERE strpos(lower(r.name), v_q) > 0
+              LEFT JOIN LATERAL finance.fn_recurring_label_source(r.id) src ON r.name IS NULL
+             WHERE strpos(lower(COALESCE(r.name, src->>'name')), v_q) > 0
                AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments s WHERE s.predecessor_id = r.id);
         ELSIF p_type = 'pension' THEN
             SELECT count(*), COALESCE(jsonb_agg(jsonb_build_object('id', pe.id, 'name', pe.name) ORDER BY pe.id), '[]'::jsonb)

@@ -342,6 +342,7 @@ BEGIN
   ('finance_rw', 'finance.fn_record_networth_snapshot'),
   ('finance_rw', 'finance.fn_recurring_current'),
   ('finance_rw', 'finance.fn_recurring_due_open'),
+  ('finance_rw', 'finance.fn_recurring_label_source'),
   ('finance_rw', 'finance.fn_recurring_lineage'),
   ('finance_rw', 'finance.fn_reopen_handoff_task'),
   ('finance_rw', 'finance.fn_replace_holding_lots'),

@@ -149,11 +149,11 @@ BEGIN
      OR (SELECT amount::text || '|' || schedule_unit FROM finance.recurring_payments WHERE id = (v_res->>'recurring_payment_id')::int)
         IS DISTINCT FROM '-115.00|year' THEN
     RAISE EXCEPTION 'FAIL set_insurance [rhythmus mit betrag]: got %', v_res; END IF;
-  -- Umbenennung fuehrt 'Versicherung <Name>' an allen Gliedern mit
+  -- Umbenennung: alle Glieder bleiben namenlos und zeigen den neuen Namen der Versicherung
   SELECT finance.fn_set_insurance(jsonb_build_object('insurance_id', v_id, 'name', '__test_set_ins_neu__')) INTO v_res;
   IF EXISTS (SELECT 1 FROM finance.recurring_payments WHERE id IN (SELECT finance.fn_recurring_lineage(v_rp))
-             AND name <> 'Versicherung __test_set_ins_neu__') THEN
-    RAISE EXCEPTION 'FAIL set_insurance [rename]: Namenskopie nicht mitgefuehrt'; END IF;
+             AND (name IS NOT NULL OR finance.fn_recurring_label(id)->'params'->>'name' IS DISTINCT FROM '__test_set_ins_neu__')) THEN
+    RAISE EXCEPTION 'FAIL set_insurance [rename]: Anzeige folgt dem neuen Namen nicht'; END IF;
   RAISE NOTICE 'PASS set_insurance [Vertragsende an der Kette, kuenftige Kuendigung pausiert nicht, Rhythmus nur mit Betrag, Umbenennung]';
 
 END $$;
@@ -195,9 +195,10 @@ BEGIN
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'premium_amount')::numeric IS DISTINCT FROM 12.00
      OR (v_res->>'annual_premium')::numeric IS DISTINCT FROM 144.00 OR v_res->>'effective_from' IS DISTINCT FROM '2026-02-01' THEN
     RAISE EXCEPTION 'FAIL set_insurance [nachtragen]: ok, 12 je Abbuchung, 144 im Jahr, ab 2026-02-01 erwartet, got %', v_res; END IF;
-  IF (SELECT rp.amount::text || '|' || rp.schedule_unit || '|' || rp.first_payment_date || '|' || rp.account_id || '|' || rp.name
+  IF (SELECT rp.amount::text || '|' || rp.schedule_unit || '|' || rp.first_payment_date || '|' || rp.account_id || '|' || COALESCE(rp.name, '-')
+             || '|' || (finance.fn_recurring_label(rp.id)->'params'->>'name')
       FROM finance.insurances i JOIN finance.recurring_payments rp ON rp.id = i.recurring_payment_id WHERE i.id = v_id)
-     IS DISTINCT FROM '-12.00|month|2026-02-01|' || v_acct || '|Versicherung __test_set_ins_nach__'
+     IS DISTINCT FROM '-12.00|month|2026-02-01|' || v_acct || '|-|__test_set_ins_nach__'
      OR (v_res->>'recurring_payment_id')::int IS DISTINCT FROM (SELECT recurring_payment_id FROM finance.insurances WHERE id = v_id) THEN
     RAISE EXCEPTION 'FAIL set_insurance [nachtragen]: Kette -12 monatlich ab 2026-02-01 am Konto erwartet'; END IF;
   -- Konto an einer bestehenden Kette -> ok:false (wuerde sonst still verworfen, die Karte zeigte es)

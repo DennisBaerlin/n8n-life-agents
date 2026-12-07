@@ -46,7 +46,9 @@ BEGIN
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, (p->>'due_date')::date);
-    SELECT account_id, target_account_id, amount, name INTO v_acct, v_target, v_amount, v_name
+    -- Kette ohne gespeicherten Namen (Versicherung, Vorsorge, Gebuehr ...): der Bezugsname (fn_recurring_label_source).
+    SELECT account_id, target_account_id, amount, COALESCE(name, finance.fn_recurring_label_source(id)->>'name')
+      INTO v_acct, v_target, v_amount, v_name
     FROM finance.recurring_payments WHERE id = v_rp_id;
     IF v_acct IS NULL THEN
         RAISE EXCEPTION 'Recurring payment % not found.', v_rp_id;

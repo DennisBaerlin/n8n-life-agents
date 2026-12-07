@@ -34,10 +34,10 @@ return (Array.isArray(list) ? list : []).map(m => ({ json: m }));
         'finance.dialog.bank_end_line_savings_plan', 'finance.dialog.bank_end_line_savings_plan_generic',
         'core.reminders.btn_off') + $script:UiRenderKeys)
     # chat_id leer (Owner-Sammel-Nachricht) = Owner-Sprache. Die Nachricht reist in der Zeile mit, damit Build message
-    # nicht ueber Item-Paarung an sie kommen muss.
+    # nicht ueber Item-Paarung an sie kommen muss; als doc liefert sie die Keys der Zeilen-Namen (tpl) mit.
     $texts = Build-Pg 'Load texts' @(0, 0) `
         ("=SELECT core.fn_ui_texts_for(jsonb_strip_nulls(jsonb_build_object('chat_id', NULLIF((`$1::jsonb)->>'chat_id', ''), " +
-         "'keys', to_jsonb($keys)))) AS ui, (`$1::jsonb)->'msg' AS msg;") `
+         "'keys', to_jsonb($keys), 'doc', (`$1::jsonb)->'msg'->'items'))) AS ui, (`$1::jsonb)->'msg' AS msg;") `
         ([ordered]@{
             chat_id = "((`$json.chat_id === null || `$json.chat_id === undefined) ? '' : String(`$json.chat_id))"
             msg     = '$json'

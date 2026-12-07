@@ -12,7 +12,7 @@
 --   frischen Kredit stecken sie in der Eroeffnungs-/Auszahlungsbuchung -> {ok:false}. Guards: Datum nicht in der Zukunft
 --   und nicht nach dem Eroeffnungs-Stichtag, Betrag nicht unter der Eroeffnungs-Restschuld.
 --   Laufzeit: term_end_date (Laufzeitende), interest_rate_fixed_until; Spiegel von CHECK finance_loans_term_end_chk.
---   Namen: eine Umbenennung fuehrt 'Kreditrate <Name>' (Raten-Kette, fn_rename_owned_recurring) und das Kreditkonto
+--   Namen: die Raten-Kette zeigt den Kreditnamen ueber fn_recurring_label; eine Umbenennung fuehrt das Kreditkonto
 --   'Kredit <Name>' mit.
 --   Status-Kaskade: paused/paid_off/refinanced -> alle noch laufenden Glieder der Kette 'paused'; active -> 'active'.
 --   Nicht abgebildet: der mehrschrittige Umschuldungs-Flow (neues Konto + Settlement-Buchung + neuer Kredit).
@@ -192,7 +192,7 @@ BEGIN
     -- Rate / Abbuchungstag: neue Kette bzw. Aenderung ueber die Kette (Historie)
     IF v_rp IS NULL AND v_annuity IS NOT NULL THEN
         v_rp := finance.fn_add_recurring_payment(
-            v_loan.debit_account_id, -v_annuity, left('Kreditrate ' || COALESCE(NULLIF(p->>'name', ''), v_loan.name), 100),
+            v_loan.debit_account_id, -v_annuity, NULL,
             1::smallint, 'month'::finance.schedule_unit, v_dom, v_eff_from,
             GREATEST(finance.fn_recurring_valid_from(v_loan.debit_account_id, v_eff_from),
                      finance.fn_recurring_valid_from(v_loan.loan_account_id, v_eff_from)),
@@ -221,9 +221,8 @@ BEGIN
         notes                     = COALESCE(NULLIF(p->>'notes', ''), notes)
     WHERE id = v_id;
 
-    -- Namenskopien mitfuehren (Raten-Kette + Kreditkonto); Kreditgeber-Kopie am Kreditkonto (accounts.bank, Kuerzel der
+    -- Namenskopie am Kreditkonto mitfuehren; Kreditgeber-Kopie am Kreditkonto (accounts.bank, Kuerzel der
     -- Mini-App) nur, solange sie noch die alte Kopie ist
-    PERFORM finance.fn_rename_owned_recurring(v_rp, 'Kreditrate', v_loan.name, v_name);
     IF v_name IS DISTINCT FROM v_loan.name THEN
         UPDATE finance.accounts SET name = left('Kredit ' || v_name, 100)
          WHERE id = v_loan.loan_account_id AND name = 'Kredit ' || v_loan.name;

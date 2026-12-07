@@ -66,7 +66,7 @@ BEGIN
                     WHERE k.key_type = 'counterparty_iban' AND k.key_value IS DISTINCT FROM v_iban
                       AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(r.id))))
              OR (finance.fn_amount_within_tolerance(v_amt, x.e) AND EXISTS (
-                    SELECT 1 FROM regexp_split_to_table(lower(r.name), '[\s,.;:/()_+&-]+') tok
+                    SELECT 1 FROM regexp_split_to_table(lower(COALESCE(r.name, finance.fn_recurring_label_source(r.id)->>'name')), '[\s,.;:/()_+&-]+') tok
                     WHERE length(tok) >= 4 AND position(tok IN v_txt) > 0)) )) THEN
         RETURN jsonb_build_object('known', true);
     END IF;
@@ -84,7 +84,7 @@ BEGIN
             AND (CASE WHEN v_shared THEN finance.fn_amount_within_tolerance(v_amt, r.amount)
                       ELSE v_amt BETWEEN abs(r.amount) * 0.5 AND abs(r.amount) * 1.5 END))
          OR (finance.fn_amount_within_tolerance(v_amt, r.amount) AND EXISTS (
-                SELECT 1 FROM regexp_split_to_table(lower(r.name), '[\s,.;:/()_+&-]+') tok
+                SELECT 1 FROM regexp_split_to_table(lower(COALESCE(r.name, finance.fn_recurring_label_source(r.id)->>'name')), '[\s,.;:/()_+&-]+') tok
                 WHERE length(tok) >= 4 AND position(tok IN v_txt) > 0)) )
     ORDER BY r.id LIMIT 1;
     RETURN jsonb_strip_nulls(jsonb_build_object('known', false, 'elsewhere', v_else));

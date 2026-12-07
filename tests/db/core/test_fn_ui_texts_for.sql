@@ -72,6 +72,14 @@ BEGIN
   IF r->>'language_label' IS DISTINCT FROM (r->>'lang') || COALESCE(' (' || (r->>'language') || ')', '') OR r->>'lang' IS DISTINCT FROM 'de' THEN
     RAISE EXCEPTION 'FAIL ui_texts_for [language_label: %]', r; END IF;
 
+  -- all_langs: zusaetzlich by_lang je Katalog-Sprache (nur p.keys, Fallback wie t); ohne Flag bleibt die Form oben
+  r := agent.fn_ui_texts_for(jsonb_build_object('chat_id', '222', 'all_langs', true,
+         'keys', jsonb_build_array('core.zz.a', 'core.zz.only_en')));
+  IF r->'by_lang'->'de'->>'core.zz.a' IS DISTINCT FROM 'DE:core.zz.a' OR r->'by_lang'->'ko'->>'core.zz.a' IS DISTINCT FROM 'KO:core.zz.a'
+     OR r->'by_lang'->'ko'->>'core.zz.only_en' IS DISTINCT FROM 'EN only' OR r->'t'->>'core.zz.a' IS DISTINCT FROM 'EN:core.zz.a'
+     OR (SELECT count(*) FROM jsonb_object_keys(r->'by_lang')) IS DISTINCT FROM (SELECT count(*) FROM core.ui_languages) THEN
+    RAISE EXCEPTION 'FAIL ui_texts_for [all_langs: %]', r; END IF;
+
   -- Wrapper: dasselbe Ergebnis, SECURITY DEFINER mit gepinntem search_path (pg_temp zuletzt), kein PUBLIC-EXECUTE
   IF core.fn_ui_texts_for(jsonb_build_object('chat_id', '222', 'keys', jsonb_build_array('core.zz.a')))
      IS DISTINCT FROM agent.fn_ui_texts_for(jsonb_build_object('chat_id', '222', 'keys', jsonb_build_array('core.zz.a'))) THEN
@@ -83,7 +91,7 @@ BEGIN
   IF has_function_privilege('public', 'core.fn_ui_texts_for(jsonb)', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAIL ui_texts_for [PUBLIC darf den Wrapper ausfuehren]'; END IF;
 
-  RAISE NOTICE 'PASS fn_ui_texts_for [Mitglied/Owner/kaputte chat_id -> Owner, Keys aus doc, Fallback, Form, Wrapper-Haertung]';
+  RAISE NOTICE 'PASS fn_ui_texts_for [Mitglied/Owner/kaputte chat_id -> Owner, Keys aus doc, Fallback, Form, all_langs, Wrapper-Haertung]';
 END $$;
 
 ROLLBACK;

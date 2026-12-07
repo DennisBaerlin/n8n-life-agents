@@ -52,7 +52,7 @@ BEGIN
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, (p->>'due_date')::date);
-    SELECT account_id, target_account_id, amount, name
+    SELECT account_id, target_account_id, amount, COALESCE(name, finance.fn_recurring_label_source(id)->>'name')
       INTO v_from, v_to, v_amount, v_name
       FROM finance.recurring_payments WHERE id = v_rp_id;
     IF v_from IS NULL THEN

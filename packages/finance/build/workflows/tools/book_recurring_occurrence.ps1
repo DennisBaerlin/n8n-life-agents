@@ -12,8 +12,9 @@ function Build-BookRecurringOccurrence {
 
     # Aktive Zahlung aufloesen (nur status='active' = die laufende Zeile).
     $resRp = Build-Pg 'Resolve Payment' @(220, 0) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_recurring_payment((`$1::jsonb)->>'recurring_payment_name', TRUE);" `
-        ([ordered]@{ recurring_payment_name = '$(''Start'').item.json.recurring_payment_name' })
+        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_recurring_payment((`$1::jsonb)->>'recurring_payment_name', TRUE, (`$1::jsonb)->>'chat_id');" `
+        ([ordered]@{ recurring_payment_name = '$(''Start'').item.json.recurring_payment_name'
+                     chat_id                = "String(`$('Start').item.json.chat_id || '')" })
 
     $ifRp = Build-If 'Payment unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
 
@@ -22,7 +23,7 @@ function Build-BookRecurringOccurrence {
 
     # Offenes Vorkommen + Plan-Felder fuer die Summary (frueheste offene Faelligkeit).
     $findOcc = Build-Pg 'Find occurrence' @(660, 0) `
-        "=SELECT o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency FROM finance.fn_recurring_due_open(CURRENT_DATE) o JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id JOIN finance.accounts a ON a.id = rp.account_id WHERE o.recurring_payment_id = ((`$1::jsonb)->>'id')::int ORDER BY o.due_date LIMIT 1;" `
+        "=SELECT o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, src->>'art' AS name_kind, COALESCE(src->>'label', src->>'name') AS name_src, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency FROM finance.fn_recurring_due_open(CURRENT_DATE) o JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id JOIN finance.accounts a ON a.id = rp.account_id LEFT JOIN LATERAL finance.fn_recurring_label_source(rp.id) src ON rp.name IS NULL WHERE o.recurring_payment_id = ((`$1::jsonb)->>'id')::int ORDER BY o.due_date LIMIT 1;" `
         ([ordered]@{ id = '$(''Resolve Payment'').item.json.id' })
 
     $ifOcc = Build-If 'Occurrence open?' @(880, 0) "={{ !!`$json.due_date }}" 'true' 'equals' 'boolean'
@@ -43,8 +44,14 @@ function Build-BookRecurringOccurrence {
     # Abweichungs-Warnung ab 5 %. plan_amount ist vorzeichenbehaftet -> abs(). Betraege in der Konto-Waehrung (Find occurrence).
     $S = "`$('Start').item.json"
     $O = "`$('Find occurrence').item.json"
+    $RecurringNameKeyJs = "({ loan: 'finance.recurring_name.loan', insurance: 'finance.recurring_name.insurance', " +
+        "pension: 'finance.recurring_name.pension', savings_goal: 'finance.recurring_name.savings_goal', " +
+        "savings_plan: 'finance.recurring_name.savings_plan', account_fee: 'finance.recurring_name.account_fee', " +
+        "depot_fee: 'finance.recurring_name.depot_fee' })"
     $summary = New-HitlSummary -Kind book -Pos @(1760, 0) -Title 'finance.hitl.book_recurring_occurrence' -LinesExpr $wg.CardLinesExpr -Lines @(
-        (New-HitlLine 'finance.label.item'          "$O.name")
+        # Kette ohne gespeicherten Namen (Kredit, Versicherung ...): Art + Bezugsname, Key je Art als Literal (Gate laedt ihn)
+        (New-HitlLine 'finance.label.item'          "$O.name" -If "$O.name")
+        (New-HitlLine 'finance.label.item'          "$RecurringNameKeyJs[$O.name_kind]" -Kind tpl -Params @{ name = "$O.name_src" } -If "!$O.name")
         (New-HitlLine 'finance.label.account'       "$O.account_label")
         (New-HitlLine 'finance.label.due_on'        "$O.due_date" -Kind date)
         (New-HitlLine 'finance.label.planned'       "Math.abs($O.plan_amount)" -Kind money -Currency "$O.currency")

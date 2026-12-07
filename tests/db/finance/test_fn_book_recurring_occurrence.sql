@@ -205,4 +205,18 @@ BEGIN
   RAISE NOTICE 'PASS [Text anderer Betrag nennt beide Werte]';
 END $$;
 
+-- Kette ohne gespeicherten Namen (Versicherung): der Buchungstext traegt den Bezugsnamen, nie NULL.
+DO $$
+DECLARE v_acct int; v_rp int; v_res jsonb; v_desc text;
+BEGIN
+  v_acct := (finance.fn_create_account('{"name":"__zbro_ins_giro__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  v_rp := (finance.fn_create_insurance(jsonb_build_object('name', '__zbro_ins__', 'premium_amount', 7, 'schedule_unit', 'month',
+      'first_payment_date', '2026-03-01', 'debit_account_id', v_acct))->>'recurring_payment_id')::int;
+  v_res := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', '2026-03-01'));
+  SELECT description INTO v_desc FROM finance.transactions WHERE id = (v_res->>'transaction_id')::int;
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_desc IS NULL OR v_desc NOT LIKE '__zbro_ins__ (Recurring%' THEN
+    RAISE EXCEPTION 'FAIL [Text ohne gespeicherten Namen]: % / %', v_res, v_desc; END IF;
+  RAISE NOTICE 'PASS [Text ohne gespeicherten Namen nennt den Bezugsnamen]';
+END $$;
+
 ROLLBACK;

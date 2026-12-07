@@ -134,7 +134,8 @@ BEGIN
   v_a := (v_r->>'account_id')::int; v_fee := (v_r->>'fee_recurring_payment_id')::int;
   v_blk := finance.fn_get_account_close_blockers(v_a);
   IF (v_blk->>'blocked')::boolean OR (v_blk->'fee_ends'->>'recurring_payment_id')::int IS DISTINCT FROM v_fee
-     OR v_blk->'fee_ends'->>'name' IS DISTINCT FROM (SELECT name FROM finance.recurring_payments WHERE id = v_fee) THEN
+     OR v_blk->'fee_ends'->'name' IS DISTINCT FROM core.fn_ui_tpl('finance.recurring_name.account_fee', jsonb_build_object('name',
+          (SELECT finance.fn_account_label(a.emoji, a.account_type, a.name) FROM finance.accounts a WHERE a.name = '__test_close_fee__'))) THEN
     RAISE EXCEPTION 'FAIL fn_close_account [Gebuehr: kein Blocker, fee_ends]: %', v_blk; END IF;
   v_r := finance.fn_close_account(jsonb_build_object('account_id', v_a, 'closure_date', (core.fn_today() + 40)::text));
   IF (v_r->>'ok')::boolean IS DISTINCT FROM true
@@ -171,7 +172,8 @@ BEGIN
   v_a := (v_r->>'account_id')::int; v_fee := (v_r->>'fee_recurring_payment_id')::int;
   v_blk := finance.fn_get_account_close_blockers(v_a);
   IF NOT (v_blk->>'blocked')::boolean OR v_blk ? 'fee_ends'
-     OR v_blk->'blockers'->0->'names' IS DISTINCT FROM jsonb_build_array((SELECT name FROM finance.recurring_payments WHERE id = v_fee)) THEN
+     OR v_blk->'blockers'->0->'names' IS DISTINCT FROM jsonb_build_array((SELECT finance.fn_account_label(a.emoji, a.account_type, a.name)
+                                                           FROM finance.accounts a WHERE a.id = v_a) || ' (account fee)') THEN
     RAISE EXCEPTION 'FAIL fn_close_account [offene Gebuehren-Rate sperrt]: %', v_blk; END IF;
   RAISE NOTICE 'PASS fn_close_account [Gebuehr endet mit dem Konto]';
 END $$;

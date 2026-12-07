@@ -71,6 +71,11 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_b->'blockers') e
                  WHERE e->>'kind' = 'loans' AND e->'names' ? '__test_cb_kredit__') THEN
     RAISE EXCEPTION 'FAIL blockers [Kredit]: erwartet loans mit __test_cb_kredit__, got %', v_b; END IF;
+  -- die Raten-Kette speichert keinen Namen: Bezugsname mit Art, nie still weggelassen
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_b->'blockers') e
+                 WHERE e->>'kind' = 'recurring_payments' AND e->'names' ? '__test_cb_kredit__ (loan)')
+     OR v_b->>'reason' NOT LIKE '%recurring payment(s) still use it: %__test_cb_kredit__ (loan)%' THEN
+    RAISE EXCEPTION 'FAIL blockers [Kredit-Rate ohne gespeicherten Namen]: %', v_b; END IF;
   RAISE NOTICE 'PASS blockers [Belastungskonto eines aktiven Kredits -> blockiert]';
 
   -- TEST 6: beendeter Dauerauftrag mit noch offener (ungebuchter) Rate im Erinnerungsfenster -> blockiert

@@ -22,7 +22,7 @@ $keyOps = @('->>', '->', '#>>', '#>', '?')
 $textTypes = @('text', 'varchar', 'character', 'char', 'bpchar', 'name')
 $passAllFns = @('coalesce', 'format', 'concat', 'concat_ws', 'greatest', 'least')
 $passFirstFns = @('left', 'right', 'substr', 'substring', 'trim', 'btrim', 'ltrim', 'rtrim', 'upper', 'lower', 'initcap', 'nullif', 'lpad', 'rpad')
-$frozenTextFns = @('fn_ui_text', 'fn_owner_ui_text')
+$frozenTextFns = @('fn_ui_text')
 $groupWords = @('in', 'values', 'and', 'or', 'not', 'then', 'else', 'when', 'select', 'exists', 'any', 'all', 'case', 'return', 'returning', 'over', 'filter', 'as', 'from', 'where', 'on', 'using', 'set', 'with', 'into', 'is', 'like', 'ilike', 'between')
 
 function Test-SinkText([string]$S) { return ($S -replace '%%|%-?\d*[sIL]', '') -match '[A-Za-zÄÖÜäöüß]' }

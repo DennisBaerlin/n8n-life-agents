@@ -68,7 +68,7 @@ BEGIN
         UPDATE finance.price_up_notices SET status = 'wrong', answered_at = now(), answered_by = v_who->>'person_id'
          WHERE id = v_n.id;
         RETURN jsonb_build_object('ok', true, 'then', 'none',
-            'append', core.fn_ui_text('finance.price_up.append_wrong', v_lang, jsonb_build_object('name', v_item->>'name')));
+            'append', core.fn_ui_text('finance.price_up.append_wrong', v_lang, jsonb_build_object('name', v_item->'name')));
     END IF;
     IF v_key <> 'take' THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'unknown_option', 'toast', core.fn_ui_text('core.toast.prompt_outdated', v_lang));
@@ -85,7 +85,7 @@ BEGIN
        AND (SELECT a.owner_person_id FROM finance.accounts a WHERE a.id = v_rp.account_id) IS DISTINCT FROM v_who->>'person_id' THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'not_allowed', 'toast', core.fn_ui_text('core.toast.owner_only', v_lang));
     END IF;
-    v_params := jsonb_build_object('name', v_rp.name, 'per', core.fn_ui_tpl(v_per, '{}'::jsonb),
+    v_params := jsonb_build_object('name', finance.fn_recurring_label_value(v_head), 'per', core.fn_ui_tpl(v_per, '{}'::jsonb),
                     'new', core.fn_ui_money(v_new, (SELECT a.currency FROM finance.accounts a WHERE a.id = v_rp.account_id)));
 
     v_member := COALESCE((SELECT split_part(pp.full_name, ' ', 1) FROM agent.persons pp WHERE pp.person_id = v_who->>'person_id'), '');

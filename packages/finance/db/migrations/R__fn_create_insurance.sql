@@ -102,7 +102,7 @@ BEGIN
     -- Beitrags-Kette via gemeinsamen Helper (eine Quelle fuer den Insert); Betrag je Abbuchung roh.
     IF v_per IS NOT NULL THEN
         v_rp_id := finance.fn_add_recurring_payment(
-            v_acct, -v_per, left('Versicherung ' || (p->>'name'), 100),
+            v_acct, -v_per, NULL,
             v_interval, v_unit, v_dom, v_first, finance.fn_recurring_valid_from(v_acct, v_from), NULL, NULL, NULL);
     END IF;
 

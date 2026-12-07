@@ -31,7 +31,7 @@ function listPicture(res, U, opts) {
   var join = function (parts) { return parts.filter(function (p) { return p; }).join(' · '); };
   var sumWord = function (sumNote) { return join([U.fill(U.t('core.list.sum'), { sum: '' }).trim() + (sumNote ? ' ' + v(sumNote) : '')]); };
   var row = function (r) {
-    var o = { symbol: r.symbol || '', name: String(r.name || ''), detail: join((Array.isArray(r.detail) ? r.detail : []).map(v)),
+    var o = { symbol: r.symbol || '', name: v(r.name), detail: join((Array.isArray(r.detail) ? r.detail : []).map(v)),
               value: v(r.value), note: v(r.note) };
     if (r.flag) o.flag = { text: v(r.flag.text), tone: r.flag.tone === 'alert' ? 'alert' : 'warn' };
     if (r.kid) o.kid = true;

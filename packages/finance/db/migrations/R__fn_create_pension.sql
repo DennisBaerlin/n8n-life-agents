@@ -115,7 +115,7 @@ BEGIN
     IF v_contrib IS NOT NULL AND v_contrib > 0 THEN
         v_first := finance.fn_schedule_first_occurrence(COALESCE(v_first, core.fn_today()), v_interval, v_unit, v_dom, NULL);
         v_rp_id := finance.fn_add_recurring_payment(
-            v_debit, -v_contrib, left('AV-Beitrag ' || (p->>'name'), 100),
+            v_debit, -v_contrib, NULL,
             v_interval, v_unit, v_dom,
             v_first,
             finance.fn_recurring_valid_from(v_debit, v_first), NULL, NULL, NULL);

@@ -43,7 +43,7 @@ BEGIN
   r := finance.fn_list_card_recurring(jsonb_build_object('person_id', v_owner));
   IF (r->>'ok') IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'FAIL [0] %', r; END IF;
 
-  SELECT array_agg(x->>'name' ORDER BY x->>'name') INTO v_names
+  SELECT array_agg(COALESCE(x->'name'->'params'->>'name', x->'name'->>'value') ORDER BY COALESCE(x->'name'->'params'->>'name', x->'name'->>'value')) INTO v_names
     FROM jsonb_array_elements(r->'card'->'groups') g2, jsonb_array_elements(g2->'rows') x;
   SELECT array_agg(n ORDER BY n) INTO v_want FROM (
       SELECT rc.name AS n FROM finance.recurring_cashflow_classified rc
@@ -59,30 +59,33 @@ BEGIN
   RAISE NOTICE 'PASS [1] Bestand';
 
   SELECT gg INTO g FROM jsonb_array_elements(r->'card'->'groups') gg WHERE gg->>'key' = 'paused';
-  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(g->'rows') x WHERE x->>'name' = '__lcr_pause__') OR g->'sum' <> 'null'::jsonb THEN RAISE EXCEPTION 'FAIL [2] paused: %', g; END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(g->'rows') x WHERE COALESCE(x->'name'->'params'->>'name', x->'name'->>'value') = '__lcr_pause__') OR g->'sum' <> 'null'::jsonb THEN RAISE EXCEPTION 'FAIL [2] paused: %', g; END IF;
   SELECT gg INTO g FROM jsonb_array_elements(r->'card'->'groups') gg WHERE gg->>'key' = 'transfer';
-  SELECT x INTO v_row FROM jsonb_array_elements(g->'rows') x WHERE x->>'name' = '__lcr_umbuchung__';
+  SELECT x INTO v_row FROM jsonb_array_elements(g->'rows') x WHERE COALESCE(x->'name'->'params'->>'name', x->'name'->>'value') = '__lcr_umbuchung__';
   IF v_row IS NULL OR v_row->>'symbol' IS DISTINCT FROM (SELECT finance.fn_account_emoji(emoji, account_type) FROM finance.accounts WHERE id = v_spar)
      OR g->'sum' <> 'null'::jsonb THEN
     RAISE EXCEPTION 'FAIL [2] transfer: %', g;
   END IF;
-  SELECT x INTO v_row FROM jsonb_array_elements(r->'card'->'groups') gg, jsonb_array_elements(gg->'rows') x WHERE x->>'name' LIKE '%lcr_haftpflicht%';
+  SELECT x INTO v_row FROM jsonb_array_elements(r->'card'->'groups') gg, jsonb_array_elements(gg->'rows') x WHERE COALESCE(x->'name'->'params'->>'name', x->'name'->>'value') LIKE '%lcr_haftpflicht%';
   IF v_row->>'symbol' IS DISTINCT FROM finance.fn_list_symbol('recurring', 'insurance') THEN RAISE EXCEPTION 'FAIL [2] Versicherung: %', v_row; END IF;
+  -- Zeilen-Name einer Besitzer-Kette: Art + Bezugsname, gerendert je Leser
+  IF v_row->'name' IS DISTINCT FROM core.fn_ui_tpl('finance.recurring_name.insurance', jsonb_build_object('name', '__lcr_haftpflicht__')) THEN
+    RAISE EXCEPTION 'FAIL [2] Versicherung Name: %', v_row->'name'; END IF;
   -- Eltern -> Kind (Fixture: Dauerauftrag Girokonto Jonas -> Taschengeld Lea) steht unter consumption
   SELECT gg INTO g FROM jsonb_array_elements(r->'card'->'groups') gg WHERE gg->>'key' = 'consumption';
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(g->'rows') x
-                   JOIN finance.recurring_payments rp ON rp.name = x->>'name' AND rp.target_account_id = v_lea) THEN
+                   JOIN finance.recurring_payments rp ON rp.name = COALESCE(x->'name'->'params'->>'name', x->'name'->>'value') AND rp.target_account_id = v_lea) THEN
     RAISE EXCEPTION 'FAIL [2] Eltern->Kind nicht unter consumption: %', g;
   END IF;
   SELECT gg INTO g FROM jsonb_array_elements(r->'card'->'groups') gg WHERE gg->>'key' = 'income';
   IF g->'rows'->0->>'symbol' IS DISTINCT FROM finance.fn_list_symbol('recurring', 'income') THEN RAISE EXCEPTION 'FAIL [2] income: %', g; END IF;
   RAISE NOTICE 'PASS [2] Gruppen + Zeichen';
 
-  SELECT x INTO v_row FROM jsonb_array_elements(r->'card'->'groups') gg, jsonb_array_elements(gg->'rows') x WHERE x->>'name' = '__lcr_umbuchung__';
+  SELECT x INTO v_row FROM jsonb_array_elements(r->'card'->'groups') gg, jsonb_array_elements(gg->'rows') x WHERE COALESCE(x->'name'->'params'->>'name', x->'name'->>'value') = '__lcr_umbuchung__';
   IF (v_row->'value'->>'value')::numeric <> 75 OR v_row->'note'->>'value' IS DISTINCT FROM 'finance.app.goals.rhythm_month_day' THEN
     RAISE EXCEPTION 'FAIL [3] Zeile: %', v_row;
   END IF;
-  SELECT x INTO v_row FROM jsonb_array_elements(r->'card'->'groups') gg, jsonb_array_elements(gg->'rows') x WHERE x->>'name' = '__lcr_spaeter__';
+  SELECT x INTO v_row FROM jsonb_array_elements(r->'card'->'groups') gg, jsonb_array_elements(gg->'rows') x WHERE COALESCE(x->'name'->'params'->>'name', x->'name'->>'value') = '__lcr_spaeter__';
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_row->'detail') d WHERE d->>'value' = 'core.list.from') THEN
     RAISE EXCEPTION 'FAIL [3] spaeter ohne „ab“: %', v_row;
   END IF;

@@ -34,7 +34,8 @@ DECLARE
 BEGIN
     IF p_type = 'recurring_payment' THEN
         v_rp := finance.fn_handoff_rp_latest(p_id);
-        SELECT jsonb_build_object('name', r.name, 'currency', a.currency, 'amount', abs(r.amount),
+        SELECT jsonb_build_object('name', COALESCE(r.name, finance.fn_recurring_label_source(r.id)->>'name'),
+                                  'currency', a.currency, 'amount', abs(r.amount),
                                   'day', r.schedule_day_of_month, 'valid_to', finance.fn_recurring_last_valid_day(r.id),
                                   'status', r.status, 'account', a.name, 'to_account', t.name,
                                   -- Anzeige (bisher -> neu); account/to_account bleiben der Abgleich-Wert gegen das Soll

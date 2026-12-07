@@ -58,8 +58,8 @@ function build(limit) {
       const sum = g.sum ? ' · ' + U.fill(U.t('core.list.sum'), { sum: g.sum }) + (g.sum_note ? ' ' + v(g.sum_note) : '') : '';
       lines.push({ kind: 'label', text: v(g.label) + sum });
     }
-    for (const r of rows) { lines.push({ kind: 'item', symbol: r.symbol, name: r.name, value: v(r.value), note: v(r.note), flag: r.flag ? v(r.flag.text) : '' }); last = String(r.name).trim(); }
-    const det = rows.map((r) => { const d = detailText(r); return d ? String(r.name) + ': ' + d : ''; }).filter(Boolean);
+    for (const r of rows) { lines.push({ kind: 'item', symbol: r.symbol, name: v(r.name), value: v(r.value), note: v(r.note), flag: r.flag ? v(r.flag.text) : '' }); last = v(r.name).trim(); }
+    const det = rows.map((r) => { const d = detailText(r); return d ? v(r.name) + ': ' + d : ''; }).filter(Boolean);
     if (det.length && total === 1) lines.push({ kind: 'text', text: detailText(rows[0]) });
     else if (det.length) lines.push({ kind: 'expand', title: U.t('core.list.details'), text: det.join('\n') });
   }

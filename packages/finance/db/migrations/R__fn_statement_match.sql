@@ -95,7 +95,8 @@ BEGIN
         WHERE (o.l->>'date')::date > p_cut
     ),
     occ AS (
-        SELECT 'r:' || r.id || ':' || o.due_date AS ckey, r.id AS rp_id, o.due_date AS due, r.name,
+        -- Kette ohne gespeicherten Namen (Kredit, Versicherung ...): Bezugsname (Konto mit Zeichen), auch fuer die Tokens der Stufe B
+        SELECT 'r:' || r.id || ':' || o.due_date AS ckey, r.id AS rp_id, o.due_date AS due, (SELECT COALESCE(r.name, s->>'label', s->>'name') FROM finance.fn_recurring_label_source(r.id) s) AS name,
                CASE WHEN r.account_id = p_account_id THEN 'source' ELSE 'target' END AS side,
                CASE WHEN r.account_id = p_account_id
                     THEN COALESCE(finance.fn_recurring_occurrence_amount(r.id, o.due_date), r.amount)
@@ -131,7 +132,7 @@ BEGIN
         -- Stufe 0: schon gebuchte Dauerauftrags-/Zinsbuchung dieses Kontos
         SELECT l.idx, '0'::text AS stage, 'booked' AS kind, 't:' || t.id AS ckey, t.recurring_payment_id AS rp_id,
                t.recurring_due_date AS due, t.interest_period_end AS ipe, t.id AS tx_id, l.d, l.amt, t.amount AS expected,
-               COALESCE(r.name, t.description) AS name, NULL::text AS side, abs(l.d - t.transaction_date) AS ddiff,
+               COALESCE(r.name, (SELECT COALESCE(s->>'label', s->>'name') FROM finance.fn_recurring_label_source(r.id) s), t.description) AS name, NULL::text AS side, abs(l.d - t.transaction_date) AS ddiff,
                NULL::text AS learn_mandate, NULL::text AS learn_iban, t.transaction_date AS tx_date,
                NULL::uuid AS group_id, NULL::int AS other_id
         FROM lines l

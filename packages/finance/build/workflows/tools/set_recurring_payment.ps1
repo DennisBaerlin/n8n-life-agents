@@ -11,8 +11,9 @@ function Build-SetRecurringPayment {
     # Resolve ueber alle Status (active_only=false): findet auch pausierte (resume) und nach Split
     # mehrere gleichnamige -> Ambiguitaet zeigt Kandidaten (status/valid_from/valid_to) zum Auswaehlen.
     $resRp = Build-Pg 'Resolve Payment' @(220, 0) `
-        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_recurring_payment((`$1::jsonb)->>'payment_name', FALSE);" `
-        ([ordered]@{ payment_name = '$(''Start'').item.json.payment_name' })
+        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_recurring_payment((`$1::jsonb)->>'payment_name', FALSE, (`$1::jsonb)->>'chat_id');" `
+        ([ordered]@{ payment_name = '$(''Start'').item.json.payment_name'
+                     chat_id      = "String(`$('Start').item.json.chat_id || '')" })
 
     $ifRp = Build-If 'Payment unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
 

@@ -12,7 +12,7 @@
 --   active/paused und valid_to offen oder in der Zukunft, auch kuenftige und pausierte -- oder schon beendet
 --   sind, aber noch eine offene Rate im Erinnerungsfenster haben; sonst greift spaeter der Closed-Konto-Trigger).
 --   Ausnahme: die eigene Gebuehr des Kontos (Kette von accounts.fee_recurring_payment_id) sperrt nicht, solange keine Rate
---   offen ist -- fn_close_account beendet sie mit; sie steht als fee_ends {recurring_payment_id (Kopf), name} in der
+--   offen ist -- fn_close_account beendet sie mit; sie steht als fee_ends {recurring_payment_id (Kopf), name (fn_recurring_label_value)} in der
 --   Rueckgabe (Zeile der Schliess-Karte). Eine offene Rate der Gebuehr sperrt wie bei jeder Zahlung.
 --   Rueckgabe: {blocked, blockers:[{kind, ...details}], reason (EN, fuer den Nutzer erklaerbar; NULL ohne Blocker),
 --   fee_ends (nur mit laufender eigener Gebuehr)}.
@@ -68,7 +68,10 @@ BEGIN
         v_blockers := v_blockers || jsonb_build_object('kind', 'loans', 'names', v_names);
     END IF;
 
-    SELECT jsonb_agg(name ORDER BY name) INTO v_names FROM finance.recurring_payments r
+    -- Kette ohne gespeicherten Namen: Bezugsname (Konto mit Zeichen) mit Art (englisch, fuer reason/Modell), z. B. "Haus (loan)"
+    SELECT jsonb_agg(n.v ORDER BY n.v) INTO v_names FROM finance.recurring_payments r
+    CROSS JOIN LATERAL (SELECT COALESCE(r.name, (SELECT COALESCE(s->>'label', s->>'name') || ' (' || replace(s->>'art', '_', ' ') || ')'
+                                                   FROM finance.fn_recurring_label_source(r.id) s)) AS v) n
     WHERE (r.account_id = p_account_id OR r.target_account_id = p_account_id
            OR (r.id IN (SELECT finance.fn_recurring_lineage(v_fee)) AND v_fee_open))
       AND (v_fee IS NULL OR v_fee_open OR r.id NOT IN (SELECT finance.fn_recurring_lineage(v_fee)))
@@ -98,7 +101,7 @@ BEGIN
                 FROM jsonb_array_elements(v_blockers) e)
             || '.' END)
         || CASE WHEN v_fee_run AND NOT COALESCE(v_fee_open, false) THEN jsonb_build_object('fee_ends', jsonb_build_object(
-               'recurring_payment_id', v_fee, 'name', (SELECT name FROM finance.recurring_payments WHERE id = v_fee)))
+               'recurring_payment_id', v_fee, 'name', finance.fn_recurring_label_value(v_fee)))
                 ELSE '{}'::jsonb END;
 END;
 $$;

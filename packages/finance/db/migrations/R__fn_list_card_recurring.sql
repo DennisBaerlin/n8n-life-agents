@@ -8,7 +8,8 @@
 --   Gruppen: income · consumption · loan · saving (inkl. saving_internal) · transfer (eigene Konten) · paused. Spaeter
 --   startende Ketten stehen in ihrer Gruppe (dieselben Regeln: Kredit-, Spar-Bindung, Kind, Ziel-Konto; Einmal-Zahlungen nie),
 --   zaehlen aber in keine Summe. Pausierte: je Kette ein Glied (fn_recurring_effective).
---   Zeile: Zeichen (Versicherungs-Beitrag 🛡️, Umbuchung oder Sparen mit Ziel-Konto = Zeichen des Ziel-Kontos, Einnahme 💶, sonst 💸 —
+--   Zeile: Name = finance.fn_recurring_label (Text oder tpl je Art), sortiert nach diesem Namen in der Sprache des Lesers;
+--   Zeichen (Versicherungs-Beitrag 🛡️, Umbuchung oder Sparen mit Ziel-Konto = Zeichen des Ziel-Kontos, Einnahme 💶, sonst 💸 —
 --   finance.fn_list_symbol), Betrag je Ausfuehrung positiv in Kontowaehrung, Zusatz = Rhythmus aus
 --   finance.fn_app_order_line; Einzelheiten „ab“ (spaeter startend), Quellkonto, „auf“ Ziel-Konto, „bis“ Ende.
 --   Gruppen-Summe im Monat wie die Monatsrechnung (Sparen = saving_eur, saving_internal 0; sonst monthly_equivalent_eur; nicht
@@ -31,6 +32,7 @@ DECLARE
     v_spend  numeric;
     v_gap    boolean;
     v_g      record;
+    v_lang   text;
 BEGIN
     IF core.fn_is_free_sql_session() THEN
         RETURN jsonb_build_object('ok', false, 'code', 'forbidden');
@@ -41,6 +43,8 @@ BEGIN
     IF NOT core.fn_app_sees_household(p ->> 'person_id') THEN
         RETURN jsonb_build_object('ok', false, 'code', 'forbidden');
     END IF;
+    -- Reihenfolge nach dem angezeigten Namen in der Sprache des Lesers.
+    v_lang := agent.fn_person_lang(p ->> 'person_id') ->> 'lang';
 
     FOR v_g IN
         WITH kids AS (SELECT person_id FROM core.fn_household_persons() WHERE role = 'child'),
@@ -79,7 +83,7 @@ BEGIN
                AND (a.owner_person_id IS NULL OR a.owner_person_id NOT IN (SELECT person_id FROM kids))
         ),
         rws AS (
-            SELECT c.grp, c.name, c.eur, c.fx_gap, c.starts_on,
+            SELECT c.grp, finance.fn_recurring_label_text(c.id, v_lang) AS name, c.eur, c.fx_gap, c.starts_on,
                    jsonb_build_object(
                        'symbol', CASE WHEN EXISTS (SELECT 1 FROM finance.insurances i
                                                     WHERE i.recurring_payment_id = COALESCE(finance.fn_recurring_lineage_head(c.id), c.id))
@@ -88,7 +92,7 @@ BEGIN
                                       THEN finance.fn_account_emoji(ta.emoji, ta.account_type)
                                       WHEN c.amount > 0 THEN finance.fn_list_symbol('recurring', 'income')
                                       ELSE finance.fn_list_symbol('recurring', 'expense') END,
-                       'name', c.name,
+                       'name', finance.fn_recurring_label(c.id),
                        'value', core.fn_ui_money(abs(c.amount), a.currency),
                        'note', finance.fn_app_order_line(c.id) -> 'params' -> 'rhythm',
                        'detail', core.fn_list_parts(

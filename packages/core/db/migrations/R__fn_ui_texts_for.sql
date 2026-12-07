@@ -9,8 +9,10 @@
 --   Nie ein RAISE beim Empfaenger: nicht-numerische/ueberlange/unbekannte chat_id oder ein kaputtes Dokument ->
 --   Owner bzw. nur p.keys (fail-open-Gates und Crons haengen daran). Liefert nie eine chat_id/Person.
 --   Plain INVOKER (core_ro + Haupt-Credential lesen agent+core direkt; core.fn_hitl_texts baut darauf auf).
---   p: {chat_id?, keys?: [text], doc?: jsonb}
---   Rueckgabe: {lang, locale, language (Eigenname), language_label ("ko (한국어)", Prompt-Label), t:{key:text}}
+--   p: {chat_id?, keys?: [text], doc?: jsonb, all_langs?: true}
+--   Rueckgabe: {lang, locale, language (Eigenname), language_label ("ko (한국어)", Prompt-Label), t:{key:text}}; mit
+--   all_langs zusaetzlich by_lang:{<code>: {key:text}} fuer jede Katalog-Sprache (nur p.keys; Namensvergleich mit einem
+--   Text, den der Nutzer in irgendeiner Sprache tippt, z. B. finance.fn_resolve_recurring_payment).
 --   Tests: tests/db/core/test_fn_ui_texts_for.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_ui_texts_for(p jsonb)
@@ -75,7 +77,11 @@ BEGIN
         'language', v_name,                                   -- Eigenname der Sprache
         -- Die eine Adresse fuer das Prompt-Label der Sprach-Anweisung ("write in ko (한국어)"); ohne Namen nur der Code
         'language_label', (v_l->>'lang') || COALESCE(' (' || v_name || ')', ''),
-        't',        core.fn_ui_texts(v_l->>'lang', v_keys));
+        't',        core.fn_ui_texts(v_l->>'lang', v_keys))
+        || CASE WHEN p->'all_langs' = 'true'::jsonb AND jsonb_typeof(p->'keys') = 'array' THEN jsonb_build_object('by_lang',
+               (SELECT COALESCE(jsonb_object_agg(l.code, core.fn_ui_texts(l.code, ARRAY(SELECT jsonb_array_elements_text(p->'keys')))),
+                                '{}'::jsonb)
+                  FROM core.ui_languages l)) ELSE '{}'::jsonb END;
 END;
 $$;
 

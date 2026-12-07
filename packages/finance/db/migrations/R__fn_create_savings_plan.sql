@@ -154,7 +154,7 @@ BEGIN
     v_rp_id := finance.fn_add_recurring_payment(
         v_settle_id,
         -v_amount,
-        'Sparplan ' || (p->>'name'),
+        NULL,
         v_interval,
         v_unit,
         v_dom,

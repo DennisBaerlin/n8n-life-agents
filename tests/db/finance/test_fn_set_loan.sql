@@ -94,14 +94,14 @@ BEGIN
     RAISE EXCEPTION 'FAIL set_loan [neg rate]: erwartet ok=false, got %', v_res; END IF;
   RAISE NOTICE 'PASS set_loan [neg rate -> ok:false]';
 
-  -- TEST 6: Umbenennung fuehrt 'Kreditrate <Name>' (alle Glieder) und das Kreditkonto 'Kredit <Name>' mit
+  -- TEST 6: Umbenennung: die Raten-Glieder bleiben namenlos und zeigen den neuen Kreditnamen; das Kreditkonto 'Kredit <Name>' folgt
   SELECT finance.fn_set_loan(jsonb_build_object('loan_id', v_loan, 'name', '__test_sl_neu__')) INTO v_res;
   IF EXISTS (SELECT 1 FROM finance.recurring_payments WHERE id IN (SELECT finance.fn_recurring_lineage(v_rp))
-             AND name <> 'Kreditrate __test_sl_neu__')
+             AND (name IS NOT NULL OR finance.fn_recurring_label(id)->'params'->>'name' IS DISTINCT FROM '__test_sl_neu__'))
      OR (SELECT a.name FROM finance.accounts a JOIN finance.loans l ON l.loan_account_id = a.id WHERE l.id = v_loan)
         IS DISTINCT FROM 'Kredit __test_sl_neu__' THEN
-    RAISE EXCEPTION 'FAIL set_loan [rename]: Namenskopien nicht mitgefuehrt'; END IF;
-  RAISE NOTICE 'PASS set_loan [Umbenennung -> Kreditrate + Kreditkonto]';
+    RAISE EXCEPTION 'FAIL set_loan [rename]: Anzeige oder Kreditkonto folgt dem neuen Namen nicht'; END IF;
+  RAISE NOTICE 'PASS set_loan [Umbenennung -> Anzeige der Raten + Kreditkonto]';
 
   -- TEST 7: Kredit ohne Rate -> active ohne Rate ok:false; Rate ohne ersten Termin ok:false; mit Termin -> neue Kette, aktiv
   SELECT finance.fn_create_loan(jsonb_build_object(
@@ -119,8 +119,9 @@ BEGIN
     'effective_from', (core.fn_today() + 10)::text)) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true
      OR (SELECT status::text FROM finance.loans WHERE id = v_loan2) IS DISTINCT FROM 'active'
-     OR (SELECT name || '|' || amount || '|' || status FROM finance.recurring_payments WHERE id = (v_res->>'recurring_payment_id')::int)
-        IS DISTINCT FROM 'Kreditrate __test_sl_paused__|-200.00|active' THEN
+     OR (SELECT COALESCE(name, '-') || '|' || amount || '|' || status || '|' || (finance.fn_recurring_label(id)->'params'->>'name')
+           FROM finance.recurring_payments WHERE id = (v_res->>'recurring_payment_id')::int)
+        IS DISTINCT FROM '-|-200.00|active|__test_sl_paused__' THEN
     RAISE EXCEPTION 'FAIL set_loan [neue Kette]: got %', v_res; END IF;
   RAISE NOTICE 'PASS set_loan [ohne Rate: active -> ok:false, Rate ohne Termin -> ok:false, mit Termin -> Kette + aktiv]';
 

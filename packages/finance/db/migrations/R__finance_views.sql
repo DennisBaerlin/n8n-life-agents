@@ -53,12 +53,19 @@ DROP VIEW IF EXISTS finance.balance_drift_check CASCADE;
 -- gesetzt, amount Quell-seitig negativ). Fuer Cashflow-Aggregate nicht diese View summieren -> die
 -- transfer-bereinigten `monthly_cashflow_overview`/`_summary` nutzen (Doppelzaehl-Schutz).
 -- rhythm = Klartext-Rhythmus (fn_schedule_label): amount gilt je Ausfuehrung, monthly_equivalent je Monat.
+-- name = Nutzer-Name oder, wenn keiner gespeichert ist, Bezugsname (Kredit, Versicherung ... bzw. Konto der Gebuehr);
+-- name_kind = dann die Art (Suffix von finance.recurring_name.<art>), NULL bei Nutzer-Name. Gleich in
+-- upcoming_recurring_payments und recurring_cashflow_classified; Anzeige-Text nur ueber finance.fn_recurring_label.
 -- ============================================================
 CREATE VIEW finance.active_recurring_payments AS
-SELECT *,
-       finance.fn_recurring_last_valid_day(id) AS last_valid_day,  -- inklusives Ende der Kette; valid_to ist exklusiv und je Glied
-       finance.fn_schedule_label(schedule_unit, schedule_interval, schedule_day_of_month, schedule_days_of_month) AS rhythm
-FROM finance.recurring_payments
+SELECT r.id, COALESCE(r.name, src->>'name')::varchar(100) AS name, r.account_id, r.target_account_id, r.amount,
+       r.schedule_interval, r.schedule_unit, r.schedule_day_of_month, r.schedule_days_of_month, r.first_payment_date,
+       r.valid_from, r.valid_to, r.monthly_equivalent, r.status, r.notes, r.created_at, r.predecessor_id, r.executed_by,
+       finance.fn_recurring_last_valid_day(r.id) AS last_valid_day,  -- inklusives Ende der Kette; valid_to ist exklusiv und je Glied
+       finance.fn_schedule_label(r.schedule_unit, r.schedule_interval, r.schedule_day_of_month, r.schedule_days_of_month) AS rhythm,
+       CASE WHEN r.name IS NULL THEN src->>'art' END AS name_kind
+FROM finance.recurring_payments r
+LEFT JOIN LATERAL finance.fn_recurring_label_source(r.id) src ON r.name IS NULL
 WHERE status = 'active'
   AND valid_from <= current_date
   AND (valid_to IS NULL OR valid_to > current_date);
@@ -72,12 +79,16 @@ WHERE status = 'active'
 -- schon?" (fn_recurring_name_check, Buchhalter, Berater).
 -- ============================================================
 CREATE VIEW finance.upcoming_recurring_payments AS
-SELECT *,
-       finance.fn_recurring_starts_on(id) AS starts_on,   -- erster Termin, nicht der Geltungsbeginn
-       finance.fn_recurring_last_valid_day(id) AS last_valid_day,
-       finance.fn_schedule_label(schedule_unit, schedule_interval, schedule_day_of_month, schedule_days_of_month) AS rhythm,
-       finance.fn_recurring_starts_within_cycle(valid_from, schedule_interval, schedule_unit, current_date) AS counted_in_cashflow
+SELECT r.id, COALESCE(r.name, src->>'name')::varchar(100) AS name, r.account_id, r.target_account_id, r.amount,
+       r.schedule_interval, r.schedule_unit, r.schedule_day_of_month, r.schedule_days_of_month, r.first_payment_date,
+       r.valid_from, r.valid_to, r.monthly_equivalent, r.status, r.notes, r.created_at, r.predecessor_id, r.executed_by,
+       finance.fn_recurring_starts_on(r.id) AS starts_on,   -- erster Termin, nicht der Geltungsbeginn
+       finance.fn_recurring_last_valid_day(r.id) AS last_valid_day,
+       finance.fn_schedule_label(r.schedule_unit, r.schedule_interval, r.schedule_day_of_month, r.schedule_days_of_month) AS rhythm,
+       finance.fn_recurring_starts_within_cycle(r.valid_from, r.schedule_interval, r.schedule_unit, current_date) AS counted_in_cashflow,
+       CASE WHEN r.name IS NULL THEN src->>'art' END AS name_kind
 FROM finance.recurring_payments r
+LEFT JOIN LATERAL finance.fn_recurring_label_source(r.id) src ON r.name IS NULL
 WHERE status = 'active'
   AND valid_from > current_date
   AND (valid_to IS NULL OR valid_to > valid_from)
@@ -252,7 +263,7 @@ classed AS (
     LEFT JOIN saving_out so ON so.acct = b.account_id
 )
 SELECT c.id,
-       c.name,
+       COALESCE(c.name, (finance.fn_recurring_label_source(c.id))->>'name')::varchar(100) AS name,
        c.amount,
        c.schedule_interval,
        c.schedule_unit,
@@ -279,7 +290,8 @@ SELECT c.id,
             THEN round(c.monthly_equivalent_eur * (1 - c.internal_share), 2) ELSE 0 END    AS saving_eur,
        ((c.monthly_equivalent <> 0 AND c.monthly_equivalent_eur IS NULL)
         OR (c.cashflow_class = 'loan' AND c.loan_interest_native > 0 AND c.loan_interest_eur IS NULL)) AS fx_gap,
-       CASE WHEN c.valid_from > current_date THEN finance.fn_recurring_starts_on(c.id) END AS starts_on
+       CASE WHEN c.valid_from > current_date THEN finance.fn_recurring_starts_on(c.id) END AS starts_on,
+       CASE WHEN c.name IS NULL THEN (finance.fn_recurring_label_source(c.id))->>'art' END AS name_kind
 FROM classed c;
 
 -- ============================================================
@@ -293,7 +305,8 @@ FROM classed c;
 CREATE VIEW finance.monthly_cashflow_overview AS
 SELECT id, name, amount, schedule_interval, schedule_unit, schedule_days_of_month, monthly_equivalent, account_id, account_name,
        status, valid_from, valid_to, currency, monthly_equivalent_eur, last_valid_day,
-       target_account_id, cashflow_class, income_eur, consumption_eur, principal_eur, saving_eur, fx_gap, starts_on, account_label
+       target_account_id, cashflow_class, income_eur, consumption_eur, principal_eur, saving_eur, fx_gap, starts_on, account_label,
+       name_kind
 FROM finance.recurring_cashflow_classified
 WHERE cashflow_class <> 'transfer';
 
@@ -817,7 +830,8 @@ SELECT
     c.principal_eur,
     c.saving_eur,
     c.fx_gap,
-    c.starts_on
+    c.starts_on,
+    c.name_kind
 FROM finance.recurring_cashflow_classified c
 LEFT JOIN core.fn_household_persons() srcp ON srcp.person_id = c.account_owner_person_id
 LEFT JOIN finance.accounts ta ON ta.id = c.target_account_id

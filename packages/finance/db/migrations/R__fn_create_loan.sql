@@ -252,7 +252,7 @@ BEGIN
         v_from := COALESCE(v_disb, v_today);
         v_from := GREATEST(finance.fn_recurring_valid_from(v_debit, v_from), finance.fn_recurring_valid_from(v_loan_acc, v_from));
         v_rp_id := finance.fn_add_recurring_payment(
-            v_debit, -v_annuity, left('Kreditrate ' || (p->>'name'), 100),
+            v_debit, -v_annuity, NULL,
             1::smallint, 'month'::finance.schedule_unit, v_dom, v_first, v_from, NULL, NULL, NULL);
     END IF;
 

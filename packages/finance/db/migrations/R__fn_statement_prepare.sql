@@ -1053,7 +1053,7 @@ BEGIN
             AND NOT (v_printed_file AND COALESCE(l->>'kind', '') IN ('interest_line', 'legacy_return'))) u;
 
     -- ---------- 4. fehlende Zahlungen, unbekannte Mandate ----------
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('recurring_payment_id', o.recurring_payment_id, 'name', r.name,
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('recurring_payment_id', o.recurring_payment_id, 'name', (SELECT COALESCE(r.name, s->>'label', s->>'name') FROM finance.fn_recurring_label_source(r.id) s),
                'due_date', o.due_date,
                'amount', CASE WHEN r.account_id = v_acct.id
                               THEN COALESCE(finance.fn_recurring_occurrence_amount(r.id, o.due_date), r.amount)
@@ -1062,7 +1062,7 @@ BEGIN
                         AND NOT EXISTS (SELECT 1 FROM finance.bank_statements b, jsonb_array_elements(b.skipped) s
                                         WHERE (s->>'recurring_payment_id')::int IN (SELECT finance.fn_recurring_lineage(r.id)))
                        THEN '{"never_seen": true}'::jsonb ELSE '{}'::jsonb END
-               ORDER BY o.due_date, r.name), '[]'::jsonb)
+               ORDER BY o.due_date, COALESCE(r.name, finance.fn_recurring_label_source(r.id)->>'name')), '[]'::jsonb)   -- ohne Namen: Bezugsname
     INTO v_missing
     FROM finance.fn_reconcile_open_due(v_acct.id, v_pe) o   -- dieselbe Menge, die der Abgleich ueberspringt (eine Adresse)
     JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id

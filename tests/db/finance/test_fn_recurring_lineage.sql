@@ -18,7 +18,6 @@ DECLARE
   v_rp2   INT;
   v_due   DATE := CURRENT_DATE + 3;
   v_ids   INT[];
-  v_cnt   INT;
 BEGIN
   SELECT (finance.fn_create_account(jsonb_build_object('name','__test_lin_giro__','account_type','cash',
     'currency','EUR'))->>'account_id')::int INTO v_giro;
@@ -78,12 +77,10 @@ BEGIN
   IF (v_res->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL lineage [doppelt]: %', v_res; END IF;
   RAISE NOTICE 'PASS lineage [altes Vorkommen bucht als Kreditrate, stempelt seine rp, kein Doppel]';
 
-  -- 5. Resolver: das abgeloeste Glied ist kein Kandidat -> der Name ist eindeutig (der Kopf)
-  SELECT hit_count INTO v_cnt FROM finance.fn_resolve_recurring_payment('__test_lin_kredit__', FALSE);
-  IF (SELECT id FROM finance.fn_resolve_recurring_payment((SELECT name FROM finance.recurring_payments WHERE id = v_rp2), FALSE))
-     IS DISTINCT FROM v_rp2 THEN
+  -- 5. Resolver: das abgeloeste Glied ist kein Kandidat -> der Bezugsname ist eindeutig (der Kopf)
+  IF (SELECT id FROM finance.fn_resolve_recurring_payment('__test_lin_kredit__', FALSE)) IS DISTINCT FROM v_rp2 THEN
     RAISE EXCEPTION 'FAIL lineage [Resolver]: erwartet Kopf %, got %', v_rp2,
-      (SELECT candidates FROM finance.fn_resolve_recurring_payment((SELECT name FROM finance.recurring_payments WHERE id = v_rp2), FALSE)); END IF;
+      (SELECT candidates FROM finance.fn_resolve_recurring_payment('__test_lin_kredit__', FALSE)); END IF;
   RAISE NOTICE 'PASS lineage [Resolver loest auf den Kopf auf]';
 
   -- 6. DB-Gesetz: zweiter Nachfolger derselben rp -> unique_violation; Mittelglied loeschen -> FK-Fehler

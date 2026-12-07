@@ -57,9 +57,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT id, hit_count, candidates FROM finance.fn_resolve_recurring_payment(($1::jsonb)->>'payment_name', FALSE);",
+        "query": "=SELECT id, hit_count, candidates FROM finance.fn_resolve_recurring_payment(($1::jsonb)->>'payment_name', FALSE, ($1::jsonb)->>'chat_id');",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ payment_name: $('Start').item.json.payment_name }) }}"
+          "queryReplacement": "={{ JSON.stringify({ payment_name: $('Start').item.json.payment_name, chat_id: String($('Start').item.json.chat_id || '') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",

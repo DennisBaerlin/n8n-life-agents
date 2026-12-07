@@ -9,13 +9,14 @@
 --   Ende beide vom Kopf der Kette (eine geplante Betragsaenderung ist kein Ende): last_valid_day = letzter gueltiger Tag
 --   (fn_recurring_last_valid_day), last_execution = letzter echter Termin (fn_recurring_last_due). Bewusst kein valid_to:
 --   roh gelesen wird es als letzter Termin missverstanden (exklusives Ende).
+--   name/name_kind wie in active_recurring_payments (Bezugsname + Art, wenn die Kette keinen Namen speichert).
 --   Bewusst eigene Datei (R__v_*, sortiert nach R__fn_*) und nur Tabellen + Funktionen (Muster R__v_savings_plan_overview).
 -- ============================================================
 DROP VIEW IF EXISTS finance.standing_order_overview CASCADE;
 CREATE VIEW finance.standing_order_overview AS
 SELECT o.rp_id                                  AS recurring_payment_id,
        o.kind,
-       r.name,
+       coalesce(r.name, src->>'name')::varchar(100) AS name,
        sa.name                                  AS from_account,
        ta.name                                  AS to_account,
        sa.currency,
@@ -29,8 +30,10 @@ SELECT o.rp_id                                  AS recurring_payment_id,
        -- bank | manual | unknown (fn_transfer_executed_by, vom Kopf der Kette; Debit-Zeilen ohne Ziel: unknown)
        finance.fn_transfer_executed_by(o.head_id)     AS executed_by,
        finance.fn_account_label(sa.emoji, sa.account_type, sa.name) AS from_account_label,
-       finance.fn_account_label(ta.emoji, ta.account_type, ta.name) AS to_account_label
+       finance.fn_account_label(ta.emoji, ta.account_type, ta.name) AS to_account_label,
+       CASE WHEN r.name IS NULL THEN src->>'art' END AS name_kind
 FROM finance.fn_standing_orders() o
 JOIN finance.recurring_payments r ON r.id = o.rp_id
 JOIN finance.accounts sa ON sa.id = r.account_id
-LEFT JOIN finance.accounts ta ON ta.id = r.target_account_id;
+LEFT JOIN finance.accounts ta ON ta.id = r.target_account_id
+LEFT JOIN LATERAL finance.fn_recurring_label_source(r.id) src ON r.name IS NULL;

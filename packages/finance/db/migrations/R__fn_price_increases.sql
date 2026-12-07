@@ -18,7 +18,7 @@
 --   annual = Jahreswert der Differenz (fn_annual_equivalent, Takt der Kette); per = month | quarter | year | week | term
 --   (Textbaustein "im Monat" usw.; term = anderer Takt, "je Abbuchung").
 --   Eingabe p: {} (reserviert; Stichtag ist heute).
---   Rueckgabe {ok:true, items:[{root_id, head_id, account_id, currency, name, amount_old, amount_new, diff, annual, per,
+--   Rueckgabe {ok:true, items:[{root_id, head_id, account_id, currency, name (fn_recurring_label_value), amount_old, amount_new, diff, annual, per,
 --   due_date, account_label (Anzeigename mit Konto-Zeichen, fn_account_label), recipient_person_id}]} nach Jahreswert in EUR absteigend.
 --   Tests: tests/db/finance/test_fn_price_increases.sql
 -- ============================================================
@@ -70,7 +70,7 @@ BEGIN
           FROM chg c JOIN occ o ON o.head = c.head
          GROUP BY c.head, c.a1, c.k
     ), cand AS (
-        SELECT pr.*, rp.name, rp.account_id, rp.schedule_unit, rp.schedule_interval, rp.schedule_days_of_month,
+        SELECT pr.*, rp.account_id, rp.schedule_unit, rp.schedule_interval, rp.schedule_days_of_month,
                a.currency, a.owner_person_id,
                -- Konto immer mit seinem Zeichen (Owner-Regel): Anzeigename aus finance.fn_account_label
                finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label,
@@ -100,7 +100,7 @@ BEGIN
       FROM (
         SELECT jsonb_build_object(
                    'root_id', c.root, 'head_id', c.head, 'account_id', c.account_id, 'currency', c.currency,
-                   'name', c.name, 'amount_old', c.a2, 'amount_new', c.a1, 'diff', c.a1 - c.a2,
+                   'name', finance.fn_recurring_label_value(c.head), 'amount_old', c.a2, 'amount_new', c.a1, 'diff', c.a1 - c.a2,
                    'annual', abs(finance.fn_annual_equivalent(c.a1 - c.a2, c.schedule_interval, c.schedule_unit,
                                                               COALESCE(cardinality(c.schedule_days_of_month), 1))),
                    'per', finance.fn_period_per(c.schedule_unit::text, c.schedule_interval, c.schedule_days_of_month),

@@ -559,12 +559,12 @@ BEGIN
         ), ranked AS (
             SELECT head, d, skipped, row_number() OVER (PARTITION BY head ORDER BY d DESC, skipped) AS rn FROM ev
         )
-        SELECT k.head, rp.name, rp.amount, a.currency, max(k.d) AS last_due
+        SELECT k.head, finance.fn_recurring_label_value(k.head) AS name, rp.amount, a.currency, max(k.d) AS last_due
         FROM ranked k
         JOIN finance.recurring_payments rp ON rp.id = k.head
         JOIN finance.accounts a ON a.id = rp.account_id
         WHERE k.rn <= 2
-        GROUP BY k.head, rp.name, rp.amount, a.currency
+        GROUP BY k.head, rp.amount, a.currency
         HAVING count(*) = 2 AND bool_and(k.skipped)
     LOOP
         -- Satzwahl: ein Auftrag, den der Nutzer selbst einrichten muss und der nie lief, ist nicht "gekuendigt",

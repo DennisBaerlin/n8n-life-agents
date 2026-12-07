@@ -162,7 +162,7 @@ END $$ LANGUAGE plpgsql;
 CREATE OR REPLACE FUNCTION finance.fn_fee(p jsonb) RETURNS void AS $$
 BEGIN
     PERFORM finance.fn_add_recurring_payment(1, -5,
-        left(core.fn_owner_ui_text('finance.recurring_name.account_fee', jsonb_build_object('name', p->>'name')), 100));
+        left(core.fn_ui_text('finance.recurring_name.account_fee', 'de', jsonb_build_object('name', p->>'name')), 100));
 END $$ LANGUAGE plpgsql;
 '@ }
     @{ id = 'insert-values-ohne-umlaut'; want = 1; sql = @'

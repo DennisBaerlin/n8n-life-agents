@@ -20,7 +20,7 @@
 --     fee_amount (optional, positiver Betrag je Abbuchung, Text wie genannt oder Zahl), fee_unit (Pflicht mit Betrag,
 --     day/week/month/year, nie angenommen), fee_interval (optional -> 1), fee_day_of_month (Pflicht bei month/year),
 --     fee_first_date (optional, erster Abbuchungstag; leer = naechster passender Tag ab heute)
---   Gebuehr (Pruefung fn_account_fee_fields): eigene Ausgabe-Zeile (Name aus finance.recurring_name.account_fee bzw. .depot_fee in Owner-Sprache, core.fn_owner_ui_text) vom Konto, beim Depot vom
+--   Gebuehr (Pruefung fn_account_fee_fields): eigene Ausgabe-Zeile (ohne gespeicherten Namen, Anzeige fn_recurring_label: Kontogebuehr bzw. Depotgebuehr + Kontoname) vom Konto, beim Depot vom
 --   Verrechnungskonto (Depots buchen nie); Anker fn_schedule_first_occurrence, valid_from fn_recurring_valid_from; das Konto
 --   verweist per fee_recurring_payment_id darauf.
 --   Eroeffnungssaldo: eigene Buchung category='other' zum Stichtag (kein 'reconciliation', kein
@@ -354,11 +354,7 @@ BEGIN
         v_fee_first := finance.fn_schedule_first_occurrence(COALESCE(NULLIF(p->>'fee_first_date', '')::date, core.fn_today()),
                            (v_fee_f->>'interval')::int, (v_fee_f->>'unit')::finance.schedule_unit, (v_fee_f->>'dom')::smallint, NULL);
         v_fee_rp := finance.fn_add_recurring_payment(
-            v_fee_acct, -(v_fee_f->>'amount')::numeric,
-            -- gespeicherter Name in Owner-Sprache; DEFINER-Fenster, weil finance_rw Textkatalog und Personen-Sprache nicht liest
-            left(core.fn_owner_ui_text(CASE WHEN v_acct_type IN ('stocks_depot', 'crypto_depot') THEN 'finance.recurring_name.depot_fee'
-                                            ELSE 'finance.recurring_name.account_fee' END,
-                                       jsonb_build_object('name', p->>'name')), 100),
+            v_fee_acct, -(v_fee_f->>'amount')::numeric, NULL,   -- Name zeigt fn_recurring_label aus dem Konto
             (v_fee_f->>'interval')::smallint, (v_fee_f->>'unit')::finance.schedule_unit, (v_fee_f->>'dom')::smallint, v_fee_first,
             finance.fn_recurring_valid_from(v_fee_acct, v_fee_first), NULL, NULL, NULL);
         UPDATE finance.accounts SET fee_recurring_payment_id = v_fee_rp WHERE id = v_account_id;

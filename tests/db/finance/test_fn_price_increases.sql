@@ -151,4 +151,32 @@ BEGIN
     RAISE EXCEPTION 'FAIL [Kinder-Konto -> Owner]: %', v_res; END IF;
   RAISE NOTICE 'PASS fn_price_increases [Wechselpunkt, Schwellen, schwankend, Rabatt-Monat, fruehere Stufe, beendet, Hand, Einnahme, Jahr, selbst eingetragen, alt, gemeldet/Nachfrage, Empfaenger, Konto-Angabe, Reihenfolge]';
 END $$;
+
+-- Kette ohne gespeicherten Namen (Versicherung): name = Art + Bezugsname als tpl, Karte und Bild tragen ihn als Parameter
+DO $$
+DECLARE
+  t date := CURRENT_DATE;
+  v_acc int; v_stmt int; v_rp int; v_it jsonb; v_card jsonb; v_lbl jsonb;
+BEGIN
+  v_acc := (finance.fn_create_account(jsonb_build_object('name', '__t_pu_giro2__', 'account_type', 'cash', 'currency', 'EUR',
+              'opening_balance', '5000', 'opening_balance_date', to_char(t - 400, 'YYYY-MM-DD')))->>'account_id')::int;
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
+                                       line_count, matched_count, unmatched_out, unmatched_in)
+  VALUES (v_acc, t - 40, t - 5, 0, 0, 'EUR', 0, 0, 0, 0) RETURNING id INTO v_stmt;
+  v_rp := (finance.fn_create_insurance(jsonb_build_object('name', '__t_pu_glasbruch__', 'premium_amount', 29.90,
+              'schedule_unit', 'month', 'first_payment_date', to_char(t - 150, 'YYYY-MM-DD'), 'debit_account_id', v_acc))
+           ->>'recurring_payment_id')::int;
+  PERFORM finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', t - 90));
+  PERFORM finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', t - 60, 'amount', 34.90));
+  UPDATE finance.transactions SET bank_statement_id = v_stmt WHERE recurring_payment_id = v_rp;
+  SELECT i INTO v_it FROM jsonb_array_elements(finance.fn_price_increases('{}'::jsonb)->'items') i WHERE (i->>'head_id')::int = v_rp;
+  v_lbl := core.fn_ui_tpl('finance.recurring_name.insurance', jsonb_build_object('name', '__t_pu_glasbruch__'));
+  IF v_it IS NULL OR v_it->'name' IS DISTINCT FROM v_lbl THEN RAISE EXCEPTION 'FAIL [Name aus der Art]: %', v_it; END IF;
+  v_card := finance.fn_price_up_card(v_it, NULL);
+  IF v_card->'card'->'lines'->0->'params'->'name'->'params'->'name' IS DISTINCT FROM v_lbl
+     OR v_card->'card'->'picture'->'data'->'rows'->0->'name' IS DISTINCT FROM v_lbl
+     OR v_card->'card'->'picture'->'caption'->'params'->'name' IS DISTINCT FROM v_lbl THEN
+    RAISE EXCEPTION 'FAIL [Karte und Bild mit Name aus der Art]: %', v_card; END IF;
+  RAISE NOTICE 'PASS fn_price_increases [Kette ohne gespeicherten Namen: Art + Bezugsname in Meldung, Karte und Bild]';
+END $$;
 ROLLBACK;

@@ -466,9 +466,6 @@ BEGIN
         notes         = COALESCE(NULLIF(p->>'notes', ''), notes)
     WHERE id = v_id;
 
-    -- Namenskopie 'Sparrate <Name>' an der Raten-Kette mitfuehren (fn_rename_owned_recurring).
-    PERFORM finance.fn_rename_owned_recurring(v_row.recurring_payment_id, 'Sparrate', v_row.name, NULLIF(p->>'name', ''));
-
     SELECT r.target_account_id INTO v_pot_before FROM finance.recurring_payments r WHERE r.id = v_row.recurring_payment_id;
     IF v_row.recurring_payment_id IS NOT NULL THEN
         IF v_reserve IS NOT NULL THEN
@@ -516,7 +513,7 @@ BEGIN
             FROM finance.fn_schedule_occurrences(core.fn_today(), 1, 'month', v_dom, NULL, core.fn_today(), core.fn_today() + 62) d;
         END IF;
         v_new_rp := finance.fn_add_recurring_payment(
-            v_new_acct, -v_rate, left('Sparrate ' || COALESCE(NULLIF(p->>'name', ''), v_row.name), 100),
+            v_new_acct, -v_rate, NULL,
             1::smallint, 'month'::finance.schedule_unit, v_dom, v_first,
             finance.fn_recurring_valid_from(v_new_acct, v_first), NULL, NULL, NULL);
         UPDATE finance.recurring_payments SET target_account_id = v_new_pot WHERE id = v_new_rp;

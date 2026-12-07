@@ -123,7 +123,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT core.fn_ui_texts_for(jsonb_strip_nulls(jsonb_build_object('chat_id', NULLIF(($1::jsonb)->>'chat_id', ''), 'keys', to_jsonb(ARRAY['finance.dialog.bank_end_intro','finance.dialog.bank_end_howto','finance.dialog.bank_end_goal','finance.dialog.bank_end_line_standing_order','finance.dialog.bank_end_line_standing_order_generic','finance.dialog.bank_end_line_standing_order_unsure','finance.dialog.bank_end_line_standing_order_unsure_generic','finance.dialog.bank_end_line_savings_plan','finance.dialog.bank_end_line_savings_plan_generic','core.reminders.btn_off','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[])))) AS ui, ($1::jsonb)->'msg' AS msg;",
+        "query": "=SELECT core.fn_ui_texts_for(jsonb_strip_nulls(jsonb_build_object('chat_id', NULLIF(($1::jsonb)->>'chat_id', ''), 'keys', to_jsonb(ARRAY['finance.dialog.bank_end_intro','finance.dialog.bank_end_howto','finance.dialog.bank_end_goal','finance.dialog.bank_end_line_standing_order','finance.dialog.bank_end_line_standing_order_generic','finance.dialog.bank_end_line_standing_order_unsure','finance.dialog.bank_end_line_standing_order_unsure_generic','finance.dialog.bank_end_line_savings_plan','finance.dialog.bank_end_line_savings_plan_generic','core.reminders.btn_off','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]), 'doc', ($1::jsonb)->'msg'->'items'))) AS ui, ($1::jsonb)->'msg' AS msg;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ chat_id: (($json.chat_id === null || $json.chat_id === undefined) ? '' : String($json.chat_id)), msg: $json }) }}"
         }

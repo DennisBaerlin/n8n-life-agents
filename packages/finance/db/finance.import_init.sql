@@ -27,6 +27,7 @@
 --                      schedule_day_of_month, retirement_start_date, ...
 --   recurring_payment: name*, direction* (income|expense), amount*, account* (Name),
 --                      schedule_unit*, first_payment_date*, schedule_interval/day, valid_from/to
+--   recurring_transfer: Dauerauftrags-Vorschlag zwischen zwei eigenen Konten, nur aus fn_import_stage_recurring
 --   real_estate:       name*, current_value*, owner_person, notes, value_updated_at
 --   savings_goal:      name*, target_amount*, account* (Name), reserve_account* (Name, Sparkonto/Topf, ≠ account),
 --                      first_payment_date (def naechster Abbuchungstag ab heute), beneficiary_person,

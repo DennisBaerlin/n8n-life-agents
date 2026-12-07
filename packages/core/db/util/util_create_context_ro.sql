@@ -7,9 +7,8 @@
 --   `finance_ro` (dessen Name fuer den Finance-Agenten reserviert ist). Minimal-privilegiert:
 --   nur EXECUTE auf core.fn_fetch_context (DEFINER), Read-Only-Transaktionen, Statement-Timeout.
 --
---   Kein Passwort hier (kein Secret im Repo). Nach diesem Skript einmalig setzen:
---     ALTER ROLE context_ro PASSWORD '<starkes-passwort>';
---   und dasselbe Passwort in der neuen n8n-Postgres-Credential hinterlegen.
+--   Kein Passwort hier (kein Secret im Repo): provisioning/lib/bootstrap_owner.sh setzt es und hinterlegt es in der
+--   n8n-Postgres-Credential.
 -- ============================================================
 
 DO $$ BEGIN
@@ -31,6 +30,6 @@ REVOKE SELECT ON agent.core_contexts FROM context_ro;
 -- Identity-Resolver, die context_ro nicht direkt sehen darf). USAGE auf Schema core noetig, um die Function
 -- aufzurufen (kein Tabellen-SELECT -> D10 bleibt dicht: USAGE erlaubt nur die granteten Funktionen, nicht das
 -- Lesen von core-Tabellen). Die fn REVOKEt PUBLIC -> hier explizit EXECUTE an die load_context-Rolle (laeuft
--- nach der R__-Phase, fn existiert). Signatur 2-Arg (per_user, p_chat_id Default NULL via core:V013).
+-- nach der R__-Phase, fn existiert). Signatur 2-Arg (p_name, p_chat_id Default NULL).
 GRANT USAGE ON SCHEMA core TO context_ro;
 GRANT EXECUTE ON FUNCTION core.fn_fetch_context(text, text) TO context_ro;

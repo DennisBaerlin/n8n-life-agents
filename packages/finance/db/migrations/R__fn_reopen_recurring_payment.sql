@@ -45,7 +45,6 @@ BEGIN
         SELECT max(s.due_date) FROM finance.recurring_payment_skips s
         WHERE s.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(p_rp_id))
     ) x;
-    v_from := COALESCE(v_from, p_from);
 
     v_new_id := finance.fn_add_recurring_payment(
         v_old.account_id, v_old.amount, v_old.name, v_old.schedule_interval, v_old.schedule_unit,

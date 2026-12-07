@@ -63,7 +63,7 @@ DECLARE
     v_roles    text;
 BEGIN
     -- Person einmal aus der chat_id aufloesen (p_chat_id konstant ueber alle Pakete); nicht-numerisch/NULL -> NULL.
-    IF p_chat_id ~ '^[0-9]+$' THEN
+    IF p_chat_id ~ '^[0-9]{1,18}$' THEN
         SELECT s->>'person_id', CASE WHEN (s->>'found')::boolean THEN s->>'role' END INTO v_pid, v_role
         FROM (SELECT agent.fn_resolve_sender(p_chat_id::bigint) AS s) x;
     END IF;

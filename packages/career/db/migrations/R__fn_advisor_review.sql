@@ -1,6 +1,6 @@
 -- ============================================================
 -- career.fn_advisor_review (READ)
---   Review-fn der Career-Advisor-Domaene im generischen Engine-Vertrag fn(text,jsonb)->jsonb { alerts:[…], digest:{…} }:
+--   Review-fn der Career-Advisor-Domaene im generischen Engine-Vertrag fn(text,text,jsonb)->jsonb { alerts:[…], digest:{…} }:
 --   der Core-Wrapper core.fn_advisor_review_evaluate dispatcht hierher, latcht je alert ueber metric_key
 --   (geteilte core.notification_state, source='advisor:career:<pid>', ohne Person 'advisor:career') und reicht den
 --   digest ungelatcht durch.

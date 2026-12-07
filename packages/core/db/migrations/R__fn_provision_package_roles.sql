@@ -230,10 +230,11 @@ BEGIN
     END IF;
     IF to_regprocedure('core.fn_handoff_register(text,text)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_handoff_register(text, text) TO %I, %I', v_rw, v_ro);
-    END IF;    -- Onboarding-Schnittstelle: Read (kombiniert core+package) an beide Rollen; der
+    END IF;
+    -- Onboarding-Schnittstelle: Read (kombiniert core+package) an beide Rollen; der
     -- INVOKER-Write nur an _rw (das _ro-Profil ist default_transaction_read_only -> kann ohnehin nicht schreiben).
     IF to_regprocedure('core.fn_onboarding_status(text, text)') IS NOT NULL THEN
-        EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_onboarding_status(text, text) TO %I, %I', v_rw, v_ro);   -- (text, text): p_chat_id, core:V016 droppt die 1-Arg-Form
+        EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_onboarding_status(text, text) TO %I, %I', v_rw, v_ro);   -- (text, text): p_package, p_chat_id
     END IF;
     IF to_regprocedure('core.fn_set_onboarding_section(jsonb)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_set_onboarding_section(jsonb) TO %I', v_rw);

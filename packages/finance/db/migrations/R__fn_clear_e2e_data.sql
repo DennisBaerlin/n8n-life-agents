@@ -106,7 +106,7 @@ BEGIN
 
     -- 8b. Import-Staging-Rows, deren Payload den Sentinel traegt (payload-weiter Match)
     DELETE FROM finance.import_staging WHERE payload::text LIKE v_pat_any;  GET DIAGNOSTICS v_stg = ROW_COUNT;
-    DELETE FROM finance.setup_session WHERE chat_id LIKE 'test_%';
+    DELETE FROM finance.setup_session WHERE starts_with(chat_id, 'test_');
     -- 8c. Kurs-Fixtures der Berater-Faelle (Zeile ohne Namen: der Marker steht in source)
     DELETE FROM finance.fx_rates WHERE source LIKE v_pat;  GET DIAGNOSTICS v_fx = ROW_COUNT;
 

@@ -186,7 +186,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_s jsonb;
 BEGIN
-    IF COALESCE(p_chat_id, '') !~ '^[0-9]{1,18}$' THEN RETURN '[]'::jsonb; END IF;
+    IF NOT core.fn_chat_id_numeric(p_chat_id) THEN RETURN '[]'::jsonb; END IF;
     v_s := agent.fn_resolve_sender(p_chat_id::bigint);
     IF v_s->>'role' IS NULL OR v_s->>'role' NOT IN ('owner', 'partner') THEN RETURN '[]'::jsonb; END IF;
     RETURN finance.fn_bank_todo_group(COALESCE((

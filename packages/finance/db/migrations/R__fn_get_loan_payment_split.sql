@@ -25,16 +25,16 @@
 --   Rueckgabe: {ok:true, payment_amount (gegeben oder abgeleitet), remaining_debt (vor der Rate), interest_portion,
 --   principal_amount, matched_due_date, booking_date, recurring_payment_id (nur bei Zuordnung)} | korrigierbar
 --   {ok:false, reason, ...betraege: payment/interest/principal = payment_amount/interest_portion/principal_amount,
---   remaining_debt} (Rate <= 0, keine faellige Rate, Tilgung < 0 oder > Rate, Unterzahlung,
+--   remaining_debt} (Rate <= 0, unlesbare payment_amount/principal_amount (fn_resolve_numeric_inputs), keine faellige Rate, Tilgung < 0 oder > Rate, Unterzahlung,
 --   Ueberzahlung inkl. payoff_amount, code 'already_booked', code 'invalid_date'). RAISE nur bei not-found.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_get_loan_payment_split(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_loan_id    INT     := (p->>'loan_id')::int;
-    v_payment    NUMERIC := NULLIF(p->>'payment_amount', '')::numeric;
+    v_payment    NUMERIC := finance.fn_parse_numeric_or_null(p->>'payment_amount', false);
     v_date       DATE;
-    v_principal  NUMERIC := NULLIF(p->>'principal_amount', '')::numeric;
+    v_principal  NUMERIC := finance.fn_parse_numeric_or_null(p->>'principal_amount', false);
     v_due        DATE;
     v_stamp_rp   INT     := NULLIF(p->>'recurring_payment_id', '')::int;
     v_loan       finance.loans%ROWTYPE;
@@ -44,7 +44,12 @@ DECLARE
     v_def_rp     INT;
     v_dates      JSONB;
     v_extra      BOOLEAN := false;
+    v_nums       JSONB;
 BEGIN
+    -- unlesbare Rate/Tilgung -> {ok:false}; die HITL-Vorschau ruft diese fn direkt mit der Tool-Eingabe
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['payment_amount', 'principal_amount']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- relative Datumsangaben ("yesterday", "-3 days") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p, ARRAY['payment_date', 'due_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;

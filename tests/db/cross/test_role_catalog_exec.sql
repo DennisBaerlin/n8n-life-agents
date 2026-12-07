@@ -150,6 +150,7 @@ BEGIN
   ('estate_rw', 'core.fn_ui_texts_for'),
   ('estate_rw', 'estate.fn_cancel_case'),
   ('estate_rw', 'estate.fn_case_task_title_parts'),
+  ('estate_rw', 'estate.fn_case_tasks_due'),
   ('estate_rw', 'estate.fn_confirm_review'),
   ('estate_rw', 'estate.fn_create_case'),
   ('estate_rw', 'estate.fn_create_case_task'),

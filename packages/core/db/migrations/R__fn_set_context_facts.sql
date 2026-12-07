@@ -170,7 +170,7 @@ BEGIN
         IF v_in ? 'persons' THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'persons is a household-only shape key');
         END IF;
-        IF p->>'chat_id' ~ '^[0-9]{1,18}$' THEN
+        IF core.fn_chat_id_numeric(p->>'chat_id') THEN
             v_target_pid := agent.fn_resolve_sender((p->>'chat_id')::bigint) ->> 'person_id';
         END IF;
         IF v_target_pid IS NULL THEN
@@ -233,8 +233,8 @@ BEGIN
             IF NOT (v_e ? 'person_id') THEN
                 SELECT count(*), min(pp->>'person_id') INTO v_cnt, v_match
                   FROM jsonb_array_elements(v_persons) pp
-                 WHERE lower(trim(pp->>'first_name')) = lower(trim(v_e->>'first_name'))
-                   AND lower(trim(pp->>'last_name'))  = lower(trim(v_e->>'last_name'));
+                 WHERE core.fn_text_same(pp->>'first_name', v_e->>'first_name')
+                   AND core.fn_text_same(pp->>'last_name', v_e->>'last_name');
                 -- Gleicher Name, anderes Geburtsdatum: Korrektur ODER Namensvetter — nicht raten (eine stille Dublette
                 -- oder ein ueberschriebenes Geburtsdatum waeren beide falsch) -> die Person per person_id ansprechen.
                 IF v_cnt = 1 AND v_e ? 'birth_date' AND EXISTS (

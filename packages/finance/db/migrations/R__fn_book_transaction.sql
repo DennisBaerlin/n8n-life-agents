@@ -16,7 +16,7 @@
 --   account_balance (neuer Saldo, nach dem Trigger gelesen), effective, card_lines (moegliche Doppelbuchung)}; bei
 --   Outflow zusaetzlich reserve_breach, wenn die Belastung den Saldo unter die fuer Sparziele reservierte Summe drueckt.
 --   ok:false ohne Write und ohne RAISE: {reason} bei ungueltiger direction, Kategorie ausserhalb der Allowlist,
---   amount <= 0, fee als inflow, interest als outflow (Strafzins = fee) oder Depot-/Kreditkonto
+--   amount <= 0 oder unlesbar (Text ueber fn_parse_numeric_or_null), fee als inflow, interest als outflow (Strafzins = fee) oder Depot-/Kreditkonto
 --   (finance.fn_bookable_account_reason; Backstop trg_finance_reject_account_type_txn); {code:'before_opening', reason}
 --   bei Buchungsdatum im Startbetrag des Kontos (fn_opening_balance_reason) und {code:'reconciled', reason} bei
 --   Buchungsdatum <= letzter Saldo-Abgleich (fn_reconciled_reason), beide gegen Doppelzaehlung, reason nennt den
@@ -26,7 +26,9 @@ CREATE OR REPLACE FUNCTION finance.fn_book_transaction(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_account INT     := (p->>'account_id')::int;
-    v_amount  NUMERIC := (p->>'amount')::numeric;
+    -- Schalter false: ohne Tausenderpunkt-Heuristik liest der Parser jede cast-gueltige Eingabe wie der Cast
+    -- ("10.005" bleibt 10.005 und rundet auf 10.01); unlesbar -> NULL -> {ok:false} unten.
+    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
     v_dir     TEXT    := p->>'direction';
     v_cat_raw TEXT    := COALESCE(NULLIF(p->>'category',''), 'other');
     v_cat     finance.transaction_category;

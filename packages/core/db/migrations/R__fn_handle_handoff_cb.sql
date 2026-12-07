@@ -45,7 +45,7 @@ DECLARE
     v_tasks  jsonb;
     v_reg    jsonb;
 BEGIN
-    v_pid  := core.fn_handoff_person(CASE WHEN v_chat ~ '^[0-9]{1,18}$' THEN v_chat END);
+    v_pid  := core.fn_handoff_person(CASE WHEN core.fn_chat_id_numeric(v_chat) THEN v_chat END);
     v_lang := agent.fn_person_lang(v_pid)->>'lang';
 
     IF COALESCE(p->>'chat_type', '') <> 'private' THEN

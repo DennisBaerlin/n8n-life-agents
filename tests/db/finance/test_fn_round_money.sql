@@ -1,7 +1,7 @@
 -- tests/db/finance/test_fn_round_money.sql
 -- fn_round_money(p_amount, p_currency): Betrag auf die Nachkommastellen der Waehrung runden (finance.currencies.minor_unit).
--- Wertetabelle: 2-stellige Waehrung = round(x, 2) (Gleichheit zum alten Inline-Runden), 0-/3-stellige Waehrung als Soll,
--- unbekannte Waehrung und NULL-Waehrung = 2 Stellen (alter Ersatzwert), NULL-Betrag bleibt NULL.
+-- Wertetabelle: 2-stellige Waehrung = round(x, 2) (gleich round(x, 2)), 0-/3-stellige Waehrung als Soll,
+-- unbekannte Waehrung und NULL-Waehrung = 2 Stellen (Ersatzwert), NULL-Betrag bleibt NULL.
 BEGIN;
 
 DO $$
@@ -31,14 +31,14 @@ BEGIN
     IF v_got IS DISTINCT FROM r.want THEN
       RAISE EXCEPTION 'FAIL fn_round_money [%]: got % want %', r.label, v_got, r.want;
     END IF;
-    -- Gleichheit zum alten Inline-Runden: jede 2-stellige oder unbekannte Waehrung rundet wie round(x, 2).
+    -- jede 2-stellige oder unbekannte Waehrung rundet wie round(x, 2).
     IF left(r.label, 1) IN ('G', 'U') AND v_got IS DISTINCT FROM round(r.amount, 2) THEN
       RAISE EXCEPTION 'FAIL fn_round_money [% gleich round(x,2)]: got % want %', r.label, v_got, round(r.amount, 2);
     END IF;
   END LOOP;
   RAISE NOTICE 'PASS fn_round_money [Wertetabelle 12 Zeilen]';
 
-  -- Gleichheit zur bisherigen Quelle der Aufrufer (Konto -> Waehrung -> minor_unit) fuer jede registrierte Waehrung.
+  -- Jede registrierte Waehrung rundet wie round(x, minor_unit).
   FOR r IN SELECT c.code, c.minor_unit FROM finance.currencies c LOOP
     IF finance.fn_round_money(1.23456, r.code) IS DISTINCT FROM round(1.23456, r.minor_unit) THEN
       RAISE EXCEPTION 'FAIL fn_round_money [Quelle %]: got % want %', r.code,

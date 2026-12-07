@@ -47,7 +47,8 @@
 --   neuer Verrechnungskonto-Saldo, nach den Triggern gelesen; group_id = Handle der Uebernahme-Gruppe (sonst NULL);
 --   settlement_change = Saldo nachher - vorher, DB-Delta: Bestandsuebernahme 0, normaler Kauf -Kaufbetrag).
 --   ok:false ohne Write und ohne RAISE ({reason}; das Tool reicht reason an den Agenten): ohne Ticker/ISIN, Depot-Typ-
---   Mismatch (mit depot_type), nicht-positive Werte, negative order_fee, cost_basis_total unlesbar/<= 0/<= order_fee
+--   Mismatch (mit depot_type), nicht-positive oder unlesbare shares/Kurs (unlesbarer Kurs auch neben cost_basis_total),
+--   unlesbare oder negative order_fee, cost_basis_total unlesbar/<= 0/<= order_fee
 --   (echter Kauf) oder abweichend vom price_per_share, Stueckzahl/Betrag-Regel fn_trade_amount_reason, Kurswaehrung (s. o.),
 --   {code:'already_booked'} (Sparplan-Ausfuehrung schon gebucht), {code:'reconciled'}, {code:'invalid_date'}.
 --   Ist die resultierende Holding ungetaggt (asset_class IS NULL -- neu ohne Tag oder bestehend
@@ -90,11 +91,11 @@ DECLARE
     v_isin       TEXT              := NULLIF(p->>'isin', '');  -- NULL for crypto (no ISIN)
     v_symbol     TEXT              := finance.fn_holding_symbol(p->>'symbol', p->>'isin');  -- ohne Ticker = ISIN (Depotauszug druckt oft nur die ISIN)
     v_name       TEXT              := COALESCE(NULLIF(btrim(p->>'name'), ''), v_symbol);  -- ohne Bezeichnung (Krypto-Import) = Kennung; name ist NOT NULL
-    v_shares     NUMERIC           := (p->>'shares')::numeric;
+    v_shares     NUMERIC           := finance.fn_parse_numeric_or_null(p->>'shares', false);  -- unlesbar -> NULL -> {ok:false}
     -- freie Tool-Eingabe ("540,20"); unlesbar -> NULL -> {ok:false}. 0 = nicht genannt (Tool-Default bei cost_basis_total;
     -- ein Kurs 0 ist ohnehin ungueltig und wird unten als "nicht positiv" abgelehnt).
     v_price      NUMERIC           := NULLIF(finance.fn_parse_numeric_or_null(p->>'price_per_share', false), 0);
-    v_fee        NUMERIC           := COALESCE(NULLIF(p->>'order_fee', '')::numeric, 0);
+    v_fee        NUMERIC           := COALESCE(finance.fn_parse_numeric_or_null(p->>'order_fee', false), 0);
     v_date       DATE;
     v_due        DATE;
     v_reason     TEXT;
@@ -126,7 +127,7 @@ DECLARE
     v_total      NUMERIC;          -- cost_basis_total (Gesamt-Einstand einer Uebernahme), geparst
     v_group      UUID;             -- Handle der Uebernahme-Gruppe (Import haengt weitere Tranchen an)
 BEGIN
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'due_date']);
+    v_dates := finance.fn_resolve_inputs(p, ARRAY['transaction_date', 'due_date'], ARRAY['order_fee', 'price_per_share']);   -- unlesbarer Kurs -> {ok:false}, nie still abgeleitet
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());   -- leer = heute (DB-Default)
@@ -138,7 +139,7 @@ BEGIN
     END IF;
     IF v_shares IS NULL OR v_shares <= 0 THEN
         RETURN jsonb_build_object('ok', false,
-            'reason', 'Share count must be a positive number, got ' || COALESCE(v_shares::text, 'null') || '.');
+            'reason', 'Share count must be a positive number, got ' || COALESCE(p->>'shares', 'null') || '.');
     END IF;
     -- Mit Gesamtbetrag ("10 Stueck fuer insgesamt 1.000 EUR"): Stueckpreis rechnet die DB.
     -- Der Probelauf gibt den Stueckpreis als effective.price_per_share an Karte und echten Write weiter; der Write

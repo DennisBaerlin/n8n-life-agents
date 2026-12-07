@@ -77,7 +77,7 @@ BEGIN
     -- Guard wie fn_fetch_context), nie LLM. Unaufgeloest auf per_user -> fail-closed {ok:false} (kein Write).
     v_per_user := core.fn_package_is_per_user(v_pkg);   -- die eine Regel (R__fn_package_is_per_user)
     IF v_per_user THEN
-        IF v_chat ~ '^[0-9]{1,18}$' THEN
+        IF core.fn_chat_id_numeric(v_chat) THEN
             v_pid := agent.fn_resolve_sender(v_chat::bigint) ->> 'person_id';
         END IF;
         IF v_pid IS NULL THEN

@@ -134,6 +134,14 @@ BEGIN
     RAISE EXCEPTION 'FAIL fn_book_dividend [nach Abgleich]: erwartet ok=true, got %', v_result; END IF;
   RAISE NOTICE 'PASS fn_book_dividend [Kontotyp, unlesbare Eingaben, Abgleich, Startbetrag -> ok:false ohne Buchung]';
 
+  -- Punkt bleibt Dezimalzeichen (Schalter false): drei Nachkommastellen sind kein Tausenderpunkt.
+  SELECT finance.fn_book_dividend(jsonb_build_object('account_id', v_settle_id, 'amount', '10.005', 'holding_id', v_holding_id,
+           'transaction_date', (CURRENT_DATE - 2)::text)) INTO v_result;
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM true
+     OR (SELECT t.amount FROM finance.transactions t WHERE t.id = (v_result->>'transaction_id')::int) NOT BETWEEN 10 AND 10.01 THEN
+    RAISE EXCEPTION 'FAIL fn_book_dividend [drei Nachkommastellen]: erwartet rund 10, got %', v_result; END IF;
+  RAISE NOTICE 'PASS fn_book_dividend [10.005 bleibt rund 10]';
+
 END $$;
 
 ROLLBACK;

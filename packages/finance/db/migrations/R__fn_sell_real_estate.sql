@@ -7,7 +7,7 @@
 --   abgeloest; sie bleiben bestehen und das Tool gibt eine kompakte linked_loans-Liste (Name + aktuelle Restschuld)
 --   zurueck, damit das LLM dem Nutzer einen konkreten Hinweis geben kann (separat via settle_loan abloesen).
 --   Korrigierbar (kein RAISE): nicht gefunden / mehrdeutig (code not_found | ambiguous, candidates), bereits
---   verkauft, sale_price <= 0, Erloes-Konto ist Depot- oder Kreditkonto (fn_bookable_account_reason),
+--   verkauft, sale_price <= 0 oder unlesbar (fn_resolve_numeric_inputs), Erloes-Konto ist Depot- oder Kreditkonto (fn_bookable_account_reason),
 --   nicht aufloesbares Datum (code invalid_date) -> {ok:false, reason}.
 --   Eingabe jsonb: real_estate_name, proceeds_account_id (n8n-resolved), sale_date (optional, leer = heute; auch relativ),
 --   sale_price.
@@ -21,7 +21,7 @@ DECLARE
     v_name      TEXT := p->>'real_estate_name';
     v_acct      INT  := (p->>'proceeds_account_id')::int;
     v_date      DATE;
-    v_price     NUMERIC := NULLIF(p->>'sale_price', '')::numeric;
+    v_price     NUMERIC := finance.fn_parse_numeric_or_null(p->>'sale_price', false);
     v_resolve   RECORD;
     v_re        finance.real_estate%ROWTYPE;
     v_tx        INT;
@@ -30,7 +30,11 @@ DECLARE
     v_note      TEXT;
     v_dates     JSONB;
     v_reserve   JSONB;
+    v_nums      JSONB;
 BEGIN
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['sale_price']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- relative Datumsangabe ("last friday") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p, ARRAY['sale_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;

@@ -19,7 +19,7 @@ DECLARE
     v_source text := p_pkg || ':told_owner';
 BEGIN
     PERFORM core.fn_notify_resolve(v_source, p_key);
-    IF COALESCE(p_chat_id, '') ~ '^[0-9]{1,18}$'
+    IF core.fn_chat_id_numeric(p_chat_id)
        AND agent.fn_resolve_sender(p_chat_id::bigint)->>'role' = 'owner' THEN
         PERFORM core.fn_should_notify(v_source, p_key, interval '3 days');
     END IF;

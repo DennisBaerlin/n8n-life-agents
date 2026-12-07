@@ -7,8 +7,8 @@
 --   Eingabe jsonb: account_id, period_end (Pflicht, sonst RAISE), value_date (optional, Default period_end),
 --   amount (optional Override = Nutzer-Ist; fehlt -> DB-berechnet via fn_interest_amount_due(account_id, period_end)).
 --   Rueckgabe: ok:true -> {ok:true, transaction_id, amount, account_balance (Post-State)}.
---   ok:false ohne RAISE: {reason} bei nicht zins-faehigem Kontotyp (fn_interest_eligible_account_type) oder
---   Betrag <= 0 / 0-Vorschlag;
+--   ok:false ohne RAISE: {reason} bei unlesbarem amount (fn_resolve_numeric_inputs), nicht zins-faehigem Kontotyp
+--   (fn_interest_eligible_account_type) oder Betrag <= 0 / 0-Vorschlag;
 --   {code:'already_booked'} wenn fuer (account_id, period_end) schon eine Zins-Tx existiert;
 --   {code:'reconciled'} wenn value_date <= letzter Saldo-Abgleich (fn_reconciled_reason).
 --   RAISE bei unbekanntem Konto.
@@ -19,13 +19,17 @@ DECLARE
     v_acct     INT  := (p->>'account_id')::int;
     v_value    DATE := (p->>'value_date')::date;
     v_pend     DATE := (p->>'period_end')::date;
-    v_override NUMERIC := NULLIF(p->>'amount', '')::numeric;
+    v_override NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
     v_amount   NUMERIC;
     v_acct_type finance.account_type;
     v_tx       INT;
     v_bal      NUMERIC;
     v_reason   TEXT;
+    v_nums     JSONB;
 BEGIN
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['amount']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     SELECT account_type INTO v_acct_type FROM finance.accounts WHERE id = v_acct;
     IF v_acct_type IS NULL THEN
         RAISE EXCEPTION 'Account % not found.', v_acct;

@@ -30,7 +30,7 @@ BEGIN
     IF v_state->>'state' = 'tracked' THEN
         RETURN jsonb_build_object('ok', true, 'mode', 'book', 'account_name', v_state->'wallet_account'->>'name');
     END IF;
-    IF v_chat ~ '^[0-9]{1,18}$' THEN v_s := agent.fn_resolve_sender(v_chat::bigint); END IF;
+    IF core.fn_chat_id_numeric(v_chat) THEN v_s := agent.fn_resolve_sender(v_chat::bigint); END IF;
     IF v_s->>'person_id' IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'The sender is not a known household member and there is no cash wallet - book nothing.');
     END IF;
@@ -76,7 +76,7 @@ DECLARE
     v_s jsonb;
     v_w record;
 BEGIN
-    IF COALESCE(p_chat_id, '') ~ '^[0-9]{1,18}$' THEN v_s := agent.fn_resolve_sender(p_chat_id::bigint); END IF;
+    IF core.fn_chat_id_numeric(p_chat_id) THEN v_s := agent.fn_resolve_sender(p_chat_id::bigint); END IF;
     SELECT a.id, a.name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS label INTO v_w
       FROM finance.accounts a
      WHERE a.account_type = 'wallet' AND a.status = 'active'

@@ -33,7 +33,8 @@
 --   Fortsetzen -> bank_change; leer bei until_free_money, Name/Notiz, executed_by manual).
 --   Seiteneffekt des Bank-Hinweises: offener Bank-Punkt in finance.bank_todos (fn_bank_note_recorded, auch bei
 --   until_free_money ohne Kartenzeile), bei bank_stop zusaetzlich der Merker finance:bank_end (fn_bank_stop_note_told).
---   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, entitaets-besessen, amount<=0, ungueltiger executed_by
+--   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, entitaets-besessen, amount<=0 oder unlesbar
+--   (fn_resolve_numeric_inputs), ungueltiger executed_by
 --   oder an einem Nicht-Uebertrag, until_free_money zusammen mit amount/valid_to, Ablehnung von fn_transfer_free_end,
 --   ungueltiger schedule_day_of_month (fn_schedule_dom_reason),
 --   Split-Guards des Helfers inkl. last_booked und day_before_start, neuer Tag an einem Glied mit Nachfolger: code has_successor)
@@ -45,7 +46,7 @@ CREATE OR REPLACE FUNCTION finance.fn_set_recurring_payment(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_id       INT      := (p->>'recurring_payment_id')::int;
-    v_amount   NUMERIC  := NULLIF(p->>'amount', '')::numeric;   -- positiver Magnitude-Betrag
+    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p->>'amount', false);   -- positiver Magnitude-Betrag
     v_from     DATE;                                         -- Stichtag fuer den Split
     v_status   finance.payment_status := NULLIF(p->>'status', '')::finance.payment_status;
     v_to       DATE;                                         -- inklusive Eingabe -> exklusiv gespeichert
@@ -65,11 +66,16 @@ DECLARE
     v_vf       DATE;
     v_prev_id  INT;
     v_day_moves BOOLEAN;
+    v_nums     JSONB;
 BEGIN
     -- Vereinbarte Plan-Aufgabe (Uebergabe Berater -> Buchhalter): pruefen, schreiben, abschliessen in einer Transaktion
     IF NULLIF(btrim(COALESCE(p->>'handoff_task_id', '')), '') IS NOT NULL THEN
         RETURN finance.fn_with_handoff('finance.fn_set_recurring_payment(jsonb)'::regprocedure, p);
     END IF;
+    -- unlesbarer Betrag -> {ok:false}; sonst bliebe der alte Betrag still stehen (leer = unveraendert)
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['amount']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- relative Datumsangaben ("in 1 month") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p, ARRAY['valid_from', 'valid_to']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;

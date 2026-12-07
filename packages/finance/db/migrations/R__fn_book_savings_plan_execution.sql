@@ -11,7 +11,7 @@
 --   konkrete Vorkommen, das der Auszug zugeordnet hat) + transaction_date (Ist-Datum, Default due_date); der
 --   Kontoauszug-Pfad vermeidet, dass ein aelteres, noch offenes Vorkommen getroffen wird; Plan ueber den Kettenkopf.
 --   Rueckgabe: ok:true -> {ok:true, holding_id, buy_tx_id, due_date, total_cost, plan_amount, variance (Abweichung in %
---   zum Planbetrag, informativ), effective}. ok:false ohne Write: {reason} bei shares/price <= 0, rp ohne Sparplan,
+--   zum Planbetrag, informativ), effective}. ok:false ohne Write: {reason} bei shares/price <= 0 oder unlesbar, order_fee unlesbar, rp ohne Sparplan,
 --   Plan nicht gefunden/mehrdeutig/nicht aktiv, kein offenes Vorkommen (aus fn_savings_plan_next_execution
 --   durchgereicht), oder jede Ablehnung von fn_book_stock_buy (z. B. Depot-Typ-Mismatch); {code:'invalid_date'}.
 --   Die null_tag-Note aus fn_book_stock_buy wird nicht durchgereicht (diese fn baut ihren eigenen Return; der
@@ -21,9 +21,9 @@ CREATE OR REPLACE FUNCTION finance.fn_book_savings_plan_execution(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_plan_name TEXT    := p->>'savings_plan_name';
-    v_shares    NUMERIC := (p->>'shares')::numeric;
-    v_price     NUMERIC := (p->>'price_per_share')::numeric;
-    v_fee       NUMERIC := COALESCE(NULLIF(p->>'order_fee', '')::numeric, 0);
+    v_shares    NUMERIC := finance.fn_parse_numeric_or_null(p->>'shares', false);            -- unlesbar -> NULL -> {ok:false}
+    v_price     NUMERIC := finance.fn_parse_numeric_or_null(p->>'price_per_share', false);
+    v_fee       NUMERIC := COALESCE(finance.fn_parse_numeric_or_null(p->>'order_fee', false), 0);
     v_plan      finance.savings_plans%ROWTYPE;
     v_next      JSONB;
     v_plan_amt  NUMERIC;
@@ -35,18 +35,22 @@ DECLARE
     v_rp_in     INT     := NULLIF(p->>'recurring_payment_id', '')::int;
     v_tx_date   DATE;
     v_dates     JSONB;
+    v_nums      JSONB;
 BEGIN
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['order_fee']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- due_date kommt aus dem DB-Lookup (Vorkommen-Identitaet), nie vom LLM -> nicht aufgeloest.
     v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     IF v_shares IS NULL OR v_shares <= 0 THEN
         RETURN jsonb_build_object('ok', false,
-            'reason', 'Shares must be a positive number, got ' || COALESCE(v_shares::text, 'null') || '.');
+            'reason', 'Shares must be a positive number, got ' || COALESCE(p->>'shares', 'null') || '.');
     END IF;
     IF v_price IS NULL OR v_price <= 0 THEN
         RETURN jsonb_build_object('ok', false,
-            'reason', 'Price per share must be a positive number, got ' || COALESCE(v_price::text, 'null') || '.');
+            'reason', 'Price per share must be a positive number, got ' || COALESCE(p->>'price_per_share', 'null') || '.');
     END IF;
 
     -- Plan aufloesen + offenes Vorkommen ueber die Kette (eine Quelle mit der HITL-Karte; {ok:false} wird

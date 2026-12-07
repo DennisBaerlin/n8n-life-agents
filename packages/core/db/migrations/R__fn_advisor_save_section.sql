@@ -124,7 +124,7 @@ BEGIN
     v_perm  := COALESCE(v_perm, 'owner_only');
 
     -- per_user -> Ziel-Person == Sender (own_user_only), aus der chat_id (Numerik-Guard, nie LLM).
-    IF v_scope = 'per_user' AND p->>'chat_id' ~ '^[0-9]{1,18}$' THEN
+    IF v_scope = 'per_user' AND core.fn_chat_id_numeric(p->>'chat_id') THEN
         v_pid := agent.fn_resolve_sender((p->>'chat_id')::bigint) ->> 'person_id';
     END IF;
     -- per_user fail-closed (das echte Gate fuer unaufgeloeste Sender, vor Permission und Write).
@@ -472,7 +472,7 @@ BEGIN
                CASE WHEN v_checked->(i::int - 1)->>'blocked_code' IS NOT NULL THEN 'deferred' ELSE 'open' END,
                v_checked->(i::int - 1)->>'blocked_code',
                (SELECT (o->>'id')::int FROM jsonb_array_elements(v_ops) o
-                 WHERE NOT o ? 'resolved_at' AND lower(btrim(o->>'text')) = lower(btrim(t->>'rest')) LIMIT 1)
+                 WHERE NOT o ? 'resolved_at' AND core.fn_text_same(o->>'text', t->>'rest') LIMIT 1)
         FROM jsonb_array_elements(v_tasks) WITH ORDINALITY AS x(t, i) ORDER BY i
         RETURNING id
     )

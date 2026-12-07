@@ -12,7 +12,7 @@
 --   (opt bei monatlichem Beitrag, sonst Pflicht), notes.
 --   Rueckgabe: Erfolg -> {ok:true, pension_id, recurring_payment_id, effective {aufgeloeste Datumsfelder +
 --   first_payment_date bei Beitrag + gespeichertes value_updated_at bei current_value}}; unaufloesbares Datum -> code invalid_date. Korrigierbar (unbekannter
---   pension_type/Rhythmus, Buchungstag, current_value<0, contribution<0, contribution ohne bzw. auf nicht buchbares
+--   pension_type/Rhythmus, Buchungstag, unlesbare Zahl (fn_resolve_numeric_inputs), current_value<0, contribution<0, contribution ohne bzw. auf nicht buchbares
 --   debit_account [Depot/Kredit], nicht-monatlicher Beitrag ohne first_payment_date [code missing_required], gesetzliche Rente mit Monatsrente/Wert oder als zweite aktive der Person)
 --   -> {ok:false, reason}. Namens-Regel fn_entity_name_report: Dublette derselben Art -> {ok:false, code:'duplicate_name', candidates, existing_names, suggested_name}; ein anderes Haushaltsmitglied hat denselben Eintrag mit Personen-Zusatz -> code name_needs_person + suggested_name.
 --   ok:true traegt zusaetzlich existing_names, similar_names und card_lines (aehnlicher Name -> finance.note.similar_entry).
@@ -24,8 +24,8 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_type       finance.pension_type;   -- Cast erst nach dem Enum-Guard
     v_reason     TEXT;
-    v_current    NUMERIC  := NULLIF(p->>'current_value','')::numeric;
-    v_contrib    NUMERIC  := NULLIF(p->>'contribution_amount','')::numeric;
+    v_current    NUMERIC  := finance.fn_parse_numeric_or_null(p->>'current_value', false);
+    v_contrib    NUMERIC  := finance.fn_parse_numeric_or_null(p->>'contribution_amount', false);
     v_debit      INT      := NULLIF(p->>'debit_account_id','')::int;
     v_dom        SMALLINT := NULLIF(p->>'schedule_day_of_month','')::smallint;
     v_first      DATE;
@@ -36,11 +36,15 @@ DECLARE
     v_dates      JSONB;
     v_names      JSONB;   -- fn_entity_name_report
     v_reject     JSONB;
+    v_nums       JSONB;
 BEGIN
     -- Vereinbarte Plan-Aufgabe (Uebergabe Berater -> Buchhalter): pruefen, schreiben, abschliessen in einer Transaktion
     IF NULLIF(btrim(COALESCE(p->>'handoff_task_id', '')), '') IS NOT NULL THEN
         RETURN finance.fn_with_handoff('finance.fn_create_pension(jsonb)'::regprocedure, p);
     END IF;
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['current_value', 'contribution_amount', 'guaranteed_monthly_pension']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- relative Datumsangaben ("in 2 weeks") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p, ARRAY['first_payment_date', 'value_updated_at', 'retirement_start_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
@@ -132,7 +136,7 @@ BEGIN
         NULLIF(p->>'owner_person_id',''),   -- typisierter Eigentuemer (Slug, im Tool aufgeloest); NULL=Haushalt.
         v_current,
         COALESCE(NULLIF(p->>'value_updated_at','')::date, CASE WHEN v_current IS NOT NULL THEN core.fn_today() END),
-        NULLIF(p->>'guaranteed_monthly_pension','')::numeric,
+        finance.fn_parse_numeric_or_null(p->>'guaranteed_monthly_pension', false),
         NULLIF(p->>'retirement_start_date','')::date,
         v_rp_id,
         'active',

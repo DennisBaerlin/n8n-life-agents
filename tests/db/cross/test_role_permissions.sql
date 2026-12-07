@@ -619,6 +619,33 @@ BEGIN
   END LOOP;
   RAISE NOTICE 'PASS [Paket-Rollen -> core.fn_ui_texts_for (Empfaenger-Texte der Crons/Gates)]';
 
+  -- ===== (3b5) Gespeicherte Namen in Owner-Sprache: <pkg>_rw -> core.fn_owner_ui_text, <pkg>_ro nicht =====
+  -- finance.fn_create_account benennt die Gebuehren-Zeile unter finance_rw; ohne Grant: permission denied beim Anlegen.
+  FOR v_out IN
+    SELECT r.rolname FROM pg_roles r
+     WHERE r.rolname IN ('finance_rw', 'estate_rw', 'career_rw', 'paperless_rw')
+     ORDER BY r.rolname
+  LOOP
+    BEGIN
+      EXECUTE format('SET LOCAL ROLE %I', v_out);
+      IF core.fn_owner_ui_text('finance.recurring_name.account_fee', '{"name":"__probe__"}') IS NULL THEN
+        RAISE EXCEPTION 'kein Text geliefert'; END IF;
+      RESET ROLE;
+    EXCEPTION WHEN OTHERS THEN
+      RESET ROLE;
+      RAISE EXCEPTION 'FAIL [% -> core.fn_owner_ui_text]: %', v_out, SQLERRM;
+    END;
+  END LOOP;
+  FOR v_out IN
+    SELECT r.rolname FROM pg_roles r
+     WHERE r.rolname IN ('finance_ro', 'estate_ro', 'career_ro', 'paperless_ro')
+     ORDER BY r.rolname
+  LOOP
+    IF has_function_privilege(v_out, 'core.fn_owner_ui_text(text, jsonb)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'FAIL [% -> core.fn_owner_ui_text]: Lese-Rolle darf das Schreib-Fenster nicht', v_out; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [Paket-Rollen -> core.fn_owner_ui_text (nur _rw)]';
+
   -- ===== (3c) core_ro -> core.fn_onboarding_status =====
   -- Der Guide zeigt die frische Onboarding-Checkliste ueber die kombinierte Core-fn (statt eines rohen
   -- UNION ueber agent.guide_onboarding_state + finance.onboarding_state) -> „ein Fakt, eine Adresse".
@@ -1867,7 +1894,7 @@ DECLARE
                                  'fn_should_notify', 'fn_notify_resolve', 'fn_notify_told', 'fn_proactive_claim', 'fn_package_installed_at', 'fn_mark_told', 'fn_handoff_done_stamps', 'fn_handoff_done_ids', 'fn_dry_run', 'fn_reminder_allowed', 'fn_notify_forget_before',
                                  'fn_handoff_task_check', 'fn_complete_handoff_task', 'fn_cancel_handoff_task',
                                  'fn_defer_handoff_task', 'fn_handoff_position', 'fn_reopen_handoff_task',
-                                 'fn_proactive_has_room', 'fn_queue_package_prompt', 'fn_chat_prompt_items'];
+                                 'fn_proactive_has_room', 'fn_queue_package_prompt', 'fn_chat_prompt_items', 'fn_owner_ui_text'];
   v_n int := 0;
 BEGIN
   FOR v_pkg IN

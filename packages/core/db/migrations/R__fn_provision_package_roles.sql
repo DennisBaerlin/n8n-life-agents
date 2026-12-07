@@ -297,6 +297,10 @@ BEGIN
     IF to_regprocedure('core.fn_ui_texts_for(jsonb)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_ui_texts_for(jsonb) TO %I, %I', v_rw, v_ro);
     END IF;
+    -- Gespeicherte Namen in Owner-Sprache (z. B. Gebuehren-Zeile aus finance.fn_create_account): nur _rw, nur Schreibpfade.
+    IF to_regprocedure('core.fn_owner_ui_text(text, jsonb)') IS NOT NULL THEN
+        EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_owner_ui_text(text, jsonb) TO %I', v_rw);
+    END IF;
     -- Schreib-Permission-Fenster: die Paket-Write-fns (z. B. estate.fn_record_* unter estate_rw) pruefen
     -- den deklarativen write_permission-Backstop (adults_only/owner_only) ueber dieses DEFINER-Fenster,
     -- das agent-Primitiv agent.fn_check_write_permission ist fuer enge Rollen unerreichbar.

@@ -1553,6 +1553,8 @@
   "finance.advisor.plan_gaps_reserve": "Your plan includes an emergency fund, but none has been set up yet. Tell me how much you want to put aside, and I will set it up.",
   "finance.advisor.btn_plan_resume": "Continue the plan",
   "finance.advisor.btn_plan_resume_done": "Plan continued",
+  "finance.recurring_name.account_fee": "Account fee {name}",
+  "finance.recurring_name.depot_fee": "Custody account fee {name}",
   "finance.advisor.list_join": "{a}, {b}",
   "finance.advisor.fx_rate_stale_manual": "The exchange rate for {currency} that you entered by hand on {date} is now {days} days old. Is it still right? Then you do not need to do anything, otherwise just send me the new one.",
   "finance.dialog.price_gap_stale_manual": "📉 The price for {name} that you entered by hand on {date} is now {days} days old. Is it still right? Then you do not need to do anything, otherwise just send me the new one.",

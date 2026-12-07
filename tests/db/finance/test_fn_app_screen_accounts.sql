@@ -14,6 +14,7 @@
 --   [5] Gast ohne Daten: ein leerer Abschnitt; probe empty
 --   [6] probe: Banner nur alert/warn, Ziel accounts, Ziel-Geld-Luecke nur alert; Frei-SQL / kaputte Eingabe
 --   [7] fn_app_accounts_listed: die eine Regel (Haushalt ohne Kinder-Konten, sonst eigene)
+--   [10] Zahlungs-Zeile ohne gespeicherten Namen: Art + Bezugsname (Vorlage) in „Gehen ab“ und als naechste Einnahme
 BEGIN;
 \ir ../../util/util_app_household.sql
 
@@ -285,6 +286,42 @@ BEGIN
         (SELECT s FROM jsonb_array_elements(v->'sections') s WHERE s->'title'->'params'->'account'->>'name' = 'Girokonto Jonas'); END IF;
   END LOOP;
   RAISE NOTICE 'PASS [9] Puffer-Zeile nur bei Konten mit Puffer, mit Link „Puffer aendern“';
+END $$;
+
+-- [10] Zahlungs-Zeile ohne gespeicherten Namen (Sparziel-Rate vom Sparkonto aufs Girokonto, groesser als das Gehalt): Art +
+--      Bezugsname als Vorlage, die App rendert sie in der Sprache des Lesers -- in „Gehen ab“ des Sparkontos und als naechste
+--      Einnahme in der Bruecke des Girokontos (Vorlage als Parameter); nirgends ein leerer Name
+DO $$
+DECLARE
+  v jsonb; v_rp int; v_lbl jsonb;
+  v_giro int := (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_giro_jonas');
+  v_spar int := (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_sparkonto');
+BEGIN
+  -- am 28.: liegt an jedem Tag im Fenster von „Gehen ab“ (siehe [2d])
+  INSERT INTO finance.recurring_payments (account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+  VALUES (v_spar, v_giro, -4800, 'month', 28, (date_trunc('month', current_date) + interval '27 days')::date, current_date - 30)
+    RETURNING id INTO v_rp;
+  INSERT INTO finance.savings_goals (name, target_amount, target_date, recurring_payment_id)
+    VALUES ('__asa_moebel__', 30000, current_date + 400, v_rp);
+  v_lbl := core.fn_ui_tpl('finance.recurring_name.savings_goal', jsonb_build_object('name', '__asa_moebel__'));
+  v := finance.fn_app_screen_accounts(jsonb_build_object('person_id', 'fxh_jonas', 'params', '{}'::jsonb));
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'sections') s, jsonb_array_elements(s->'items') it,
+                               jsonb_array_elements(COALESCE(it->'details', '[]'::jsonb)) d
+                 WHERE s->'title'->'params'->'account'->>'name' = 'Sparkonto Zins' AND d->'label' = v_lbl) THEN
+    RAISE EXCEPTION 'FAIL [10a] Sparkonto: Abgang ohne gespeicherten Namen als Art + Bezugsname, got %',
+      (SELECT s FROM jsonb_array_elements(v->'sections') s WHERE s->'title'->'params'->'account'->>'name' = 'Sparkonto Zins'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'sections') s, jsonb_array_elements(s->'items') it,
+                               jsonb_array_elements(COALESCE(it->'details', '[]'::jsonb)) d
+                 WHERE s->'title'->'params'->'account'->>'name' = 'Girokonto Jonas'
+                   AND d->'label' = core.fn_ui_tpl('finance.app.accounts.b_income', jsonb_build_object('name', v_lbl))) THEN
+    RAISE EXCEPTION 'FAIL [10b] Girokonto: naechste Einnahme mit Art + Bezugsname, got %',
+      (SELECT s FROM jsonb_array_elements(v->'sections') s WHERE s->'title'->'params'->'account'->>'name' = 'Girokonto Jonas'); END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v->'sections') s, jsonb_array_elements(s->'items') it,
+                           jsonb_array_elements(COALESCE(it->'details', '[]'::jsonb)) d
+             WHERE jsonb_typeof(d->'label') = 'null' OR d->>'label' = ''
+                OR d->'label'->'params'->'name' = 'null'::jsonb OR d->'label'->'params'->>'name' = '') THEN
+    RAISE EXCEPTION 'FAIL [10c] leerer Zeilen-Name im Aufklappen, got %', v; END IF;
+  RAISE NOTICE 'PASS [10] Zahlungs-Zeile ohne gespeicherten Namen: Art + Bezugsname in Liste und Bruecke, nie leer';
 END $$;
 
 -- [8] Frei-SQL-Rollen: kein EXECUTE; selbst MIT Test-Grant -> forbidden (Muster test_fn_app_screen_overview)

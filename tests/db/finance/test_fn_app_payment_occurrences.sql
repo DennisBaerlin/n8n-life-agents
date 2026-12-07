@@ -20,7 +20,7 @@ BEGIN
            ('__apo_a_to_kid__', v_a, v_kid, -20, 'month', t + 4, t + 4),
            ('Spar Kind', v_kid, v_b, -5, 'month', t + 6, t + 6);
   INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from)
-    VALUES ('Sparplan Welt ETF Kind', v_kid, -10, 'month', t + 2, t + 2) RETURNING id INTO v_rp;
+    VALUES (NULL, v_kid, -10, 'month', t + 2, t + 2) RETURNING id INTO v_rp;
   INSERT INTO finance.savings_plans (name, depot_id, symbol, security_name, recurring_payment_id, beneficiary_person_id)
     VALUES ('Welt ETF Kind', v_dep, 'APO1', 'Welt ETF', v_rp, 'apo_kid');
 
@@ -31,6 +31,13 @@ BEGIN
   IF NOT (v->'rows' @> jsonb_build_array(jsonb_build_object('label', '__apo_a_to_b__', 'amount', 150, 'cur', 'EUR')))
      OR (v->>'fx_gap')::boolean THEN
     RAISE EXCEPTION 'FAIL [2] Ziel: Eingang +150 (fehlte bisher), got %', v; END IF;
+  -- Kette ohne gespeicherten Namen (Versicherung): Art + Bezugsname als Vorlage, die App rendert sie in der Sprache des Lesers
+  PERFORM finance.fn_create_insurance(jsonb_build_object('name', '__apo_ins__', 'premium_amount', 12, 'schedule_unit', 'month',
+      'first_payment_date', t + 5, 'debit_account_id', v_a));
+  v := finance.fn_app_payment_occurrences(v_a, t, t + 30, true, 'owner');
+  IF NOT (v->'rows' @> jsonb_build_array(jsonb_build_object(
+            'label', core.fn_ui_tpl('finance.recurring_name.insurance', jsonb_build_object('name', '__apo_ins__')), 'amount', -12))) THEN
+    RAISE EXCEPTION 'FAIL [3] Versicherung ohne gespeicherten Namen: Art + Bezugsname, got %', v; END IF;
 
   -- Kind-Sicht auf das eigene Konto: Sparplan mit Plan-Namen, Eingang vom verborgenen Konto neutral, Auftrag an verborgenes Konto „Haushalt"
   v := finance.fn_app_payment_occurrences(v_kid, t, t + 30, false, 'apo_kid');
@@ -41,6 +48,6 @@ BEGIN
   IF NOT (v->'rows' @> jsonb_build_array(jsonb_build_object('label', 'Spar Kind', 'amount', -5))) THEN
     RAISE EXCEPTION 'FAIL [6] eigener Auftrag an verborgenes Konto mit eigenem Namen, ohne Ziel-Namen, got %', v; END IF;
   IF v::text LIKE '%__apo_%' THEN RAISE EXCEPTION 'FAIL [7] Kind sieht fremde Namen: %', v; END IF;
-  RAISE NOTICE 'PASS [1-7] Quelle/Ziel eines Uebertrags, Plan-Name, Zero-Trust';
+  RAISE NOTICE 'PASS [1-7] Quelle/Ziel eines Uebertrags, Name aus der Art, Plan-Name, Zero-Trust';
 END $$;
 ROLLBACK;

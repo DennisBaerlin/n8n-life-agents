@@ -251,7 +251,9 @@ BEGIN
                                           SELECT 1 FROM finance.recurring_payments r JOIN finance.accounts sa ON sa.id = r.account_id
                                            WHERE r.id = (v_o->>'next_income_rp_id')::int
                                              AND (sa.id = v_acc.id OR sa.owner_person_id IS NOT DISTINCT FROM v_pid))
-                                      THEN core.fn_ui_tpl('finance.app.accounts.b_income', jsonb_build_object('name', v_o->>'next_income_name'))
+                                      -- Name aus der Art (Kette ohne gespeicherten Namen) als Vorlage im Parameter
+                                      THEN core.fn_ui_tpl('finance.app.accounts.b_income', jsonb_build_object(
+                                               'name', finance.fn_recurring_label_value((v_o->>'next_income_rp_id')::int)))
                                       ELSE core.fn_ui_tpl('finance.app.accounts.b_income_anon') END,
                         'value', core.fn_ui_tpl('finance.app.accounts.d_payment', jsonb_build_object(
                                      'date', core.fn_ui_date((v_o->>'next_income_date')::date),

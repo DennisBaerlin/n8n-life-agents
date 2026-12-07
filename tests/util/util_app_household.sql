@@ -109,6 +109,8 @@ BEGIN
          (v_mira, t - 34, t - 5, 8000, 8000, 'EUR', 0, 0, 0, 0, t - 35, 0, NULL);
 
   -- ---------- Dauerauftraege und Zahlungen (naechster Termin ab heute) ----------
+  -- Zeilen eines Sparziels oder Sparplans speichern keinen Namen (Anzeige: finance.fn_recurring_label, Sperre
+  -- finance_recurring_label_guard)
   -- Giro Jonas
   INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
   VALUES ('Gehalt Jonas', v_giro, 3300, 'month', -1, (date_trunc('month', t) + interval '1 month - 1 day')::date, t - 30),
@@ -142,7 +144,7 @@ BEGIN
   INSERT INTO finance.real_estate (name, current_value, living_area_m2, year_built) VALUES ('Wohnung', 340000, 74, 2004)
     RETURNING id INTO v_home;
   INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
-  VALUES ('Wohnungsrücklage', v_giro, v_spar, -85, 'month', 1, (date_trunc('month', t) + interval '1 month')::date, t - 30)
+  VALUES (NULL, v_giro, v_spar, -85, 'month', 1, (date_trunc('month', t) + interval '1 month')::date, t - 30)
     RETURNING id INTO v_rp;
   INSERT INTO finance.savings_goals (name, kind, real_estate_id, recurring_payment_id) VALUES ('Wohnungsrücklage', 'maintenance_reserve', v_home, v_rp)
     RETURNING id INTO v_g;
@@ -160,7 +162,7 @@ BEGIN
   INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, kind) VALUES (v_g, v_spar, 650, 'manual');
   INSERT INTO pg_temp.app_fx VALUES ('goal_washer', v_g::text);
   INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
-  VALUES ('Sparrate Fahrrad', v_giro, v_spar, -100, 'month', 1, (date_trunc('month', t) + interval '1 month')::date, t - 30)
+  VALUES (NULL, v_giro, v_spar, -100, 'month', 1, (date_trunc('month', t) + interval '1 month')::date, t - 30)
     RETURNING id INTO v_rp;
   INSERT INTO finance.savings_goals (name, target_amount, target_date, recurring_payment_id, beneficiary_person_id)
     VALUES ('Fahrrad Mira', 2600, (t + interval '6 months')::date, v_rp, 'fxh_mira') RETURNING id INTO v_g;
@@ -187,7 +189,7 @@ BEGIN
 
   -- ---------- Sparplaene (Abbuchungskonto = Konto der Raten-rp) + Kinder-Ziele ----------
   INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_interval, schedule_unit, schedule_days_of_month, first_payment_date, valid_from)
-  VALUES ('Sparplan ETF World', v_bcash, -600, 1, 'month', '{4,11,18,25}', t, t - 30) RETURNING id INTO v_rp;
+  VALUES (NULL, v_bcash, -600, 1, 'month', '{4,11,18,25}', t, t - 30) RETURNING id INTO v_rp;
   INSERT INTO finance.savings_plans (name, depot_id, symbol, isin, security_name, recurring_payment_id, beneficiary_person_id)
     VALUES ('ETF World Jonas', v_depot, 'FXHW1', 'FXH00000001', 'ETF World', v_rp, 'fxh_jonas') RETURNING id INTO v_g;
   INSERT INTO pg_temp.app_fx VALUES ('plan_jonas', v_g::text);
@@ -197,12 +199,12 @@ BEGIN
   INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, kind) VALUES (v_g, v_dlea, 2300, 'sparplan_buy');
   INSERT INTO pg_temp.app_fx VALUES ('goal_lea', v_g::text);
   INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_interval, schedule_unit, schedule_days_of_month, first_payment_date, valid_from)
-  VALUES ('Sparplan ETF World Lea', v_lea, -40, 1, 'month', '{4,11,18,25}', t, t - 30) RETURNING id INTO v_rp;
+  VALUES (NULL, v_lea, -40, 1, 'month', '{4,11,18,25}', t, t - 30) RETURNING id INTO v_rp;
   INSERT INTO finance.savings_plans (name, depot_id, symbol, isin, security_name, recurring_payment_id, savings_goal_id, beneficiary_person_id)
     VALUES ('ETF World Lea', v_dlea, 'FXHWL', 'FXH00000002', 'ETF World', v_rp, v_g, 'fxh_lea');
   INSERT INTO pg_temp.app_fx SELECT 'plan_lea_world', id::text FROM finance.savings_plans WHERE recurring_payment_id = v_rp;
   INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
-  VALUES ('Sparplan Einzelaktie Lea', v_lea, -40, 'month', 9,
+  VALUES (NULL, v_lea, -40, 'month', 9,
           CASE WHEN extract(day FROM t) <= 9 THEN date_trunc('month', t)::date + 8 ELSE (date_trunc('month', t) + interval '1 month')::date + 8 END, t - 30)
     RETURNING id INTO v_rp;
   INSERT INTO finance.savings_plans (name, depot_id, symbol, isin, security_name, recurring_payment_id, savings_goal_id, beneficiary_person_id)
@@ -214,7 +216,7 @@ BEGIN
   INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, kind) VALUES (v_g, v_dtom, 1200, 'sparplan_buy');
   INSERT INTO pg_temp.app_fx VALUES ('goal_tom', v_g::text);
   INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
-  VALUES ('Sparplan ETF World Tom', v_tom, -30, 'month', 2,
+  VALUES (NULL, v_tom, -30, 'month', 2,
           CASE WHEN extract(day FROM t) <= 2 THEN date_trunc('month', t)::date + 1 ELSE (date_trunc('month', t) + interval '1 month')::date + 1 END, t - 30)
     RETURNING id INTO v_rp;
   INSERT INTO finance.savings_plans (name, depot_id, symbol, isin, security_name, recurring_payment_id, savings_goal_id, beneficiary_person_id)

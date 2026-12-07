@@ -266,9 +266,9 @@ if (Test-Rule 'W6e') {
 
 # --- W6f: toter Code (fn nur noch von Tests gehalten) und ungetestete R__fn_ ----------------------------------------------
 if (Test-Rule 'W6f') {
-    $word = [regex]'[A-Za-z_]\w*'
     $used = New-Object System.Collections.Generic.HashSet[string]([System.StringComparer]::OrdinalIgnoreCase)
-    function Add-Words([string]$Text) { foreach ($m in $word.Matches($Text)) { [void]$used.Add($m.Value) } }
+    # UnionWith statt einer Schleife je Wort: Millionen Woerter.
+    function Add-Words([string]$Text) { $used.UnionWith([string[]][regex]::Split($Text, '\W+')) }
     # Anlegen, Loeschen, Rechte: nennen die fn, rufen sie aber nicht.
     function Remove-SqlDdl([string]$Sql) {
         $s = $Sql -replace '(?i)\b(CREATE(\s+OR\s+REPLACE)?|DROP|ALTER|COMMENT\s+ON)\s+(FUNCTION|PROCEDURE)\s+(IF\s+EXISTS\s+)?[\w.]+', ' '

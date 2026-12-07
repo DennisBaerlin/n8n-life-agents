@@ -240,7 +240,7 @@
   "estate.dialog.case_task_due": "기한 {date}",
   "estate.dialog.case_tasks_more": "맨 위 할 일은 여기서 바로 완료 처리할 수 있어요. 나머지는 준비되면 알려 주세요.",
   "estate.dialog.line_done": "{task} 완료",
-  "estate.dialog.line_not_applicable": "해당 없음으로 표시함: {task}",
+  "estate.dialog.line_not_applicable": "뺐음: {task}",
   "estate.dialog.btn_done": "첫 번째 할 일 완료",
   "estate.dialog.btn_done_done": "첫 번째 할 일 완료함",
   "estate.dialog.btn_not_applicable": "첫 번째 할 일 빼기",

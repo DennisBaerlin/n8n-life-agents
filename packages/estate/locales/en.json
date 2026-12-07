@@ -240,7 +240,7 @@
   "estate.dialog.case_task_due": "due {date}",
   "estate.dialog.case_tasks_more": "You can tick off the top task right here; tell me about the others when you're ready.",
   "estate.dialog.line_done": "{task}: done",
-  "estate.dialog.line_not_applicable": "Marked as not applicable: {task}",
+  "estate.dialog.line_not_applicable": "Dropped: {task}",
   "estate.dialog.btn_done": "First task done",
   "estate.dialog.btn_done_done": "First task done",
   "estate.dialog.btn_not_applicable": "Drop first task",

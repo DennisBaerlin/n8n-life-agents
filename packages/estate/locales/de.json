@@ -240,7 +240,7 @@
   "estate.dialog.case_task_due": "fällig {date}",
   "estate.dialog.case_tasks_more": "Die oberste Aufgabe kannst du direkt abhaken; die weiteren sage mir, wenn du soweit bist.",
   "estate.dialog.line_done": "{task} erledigt",
-  "estate.dialog.line_not_applicable": "Als nicht zutreffend markiert: {task}",
+  "estate.dialog.line_not_applicable": "Gestrichen: {task}",
   "estate.dialog.btn_done": "Erste Aufgabe erledigt",
   "estate.dialog.btn_done_done": "Erste Aufgabe erledigt",
   "estate.dialog.btn_not_applicable": "Erste Aufgabe streichen",

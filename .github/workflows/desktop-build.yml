@@ -170,8 +170,6 @@ jobs:
           if ($f.Count -ne 1) { throw "Erwartet genau eine Datei in $dir, gefunden $($f.Count)" }
           New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/out" | Out-Null
           Copy-Item $f[0].FullName "$env:RUNNER_TEMP/out/$env:ASSET"
-          $hash = (Get-FileHash "$env:RUNNER_TEMP/out/$env:ASSET" -Algorithm SHA256).Hash.ToLowerInvariant()
-          [System.IO.File]::WriteAllText("$env:RUNNER_TEMP/out/$env:ASSET.sha256", "$hash  $env:ASSET`n")
           Get-ChildItem "$env:RUNNER_TEMP/out" | Format-Table Name, Length
 
       - name: Hochladen

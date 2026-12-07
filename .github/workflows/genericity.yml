@@ -909,8 +909,9 @@ jobs:
           set -euo pipefail
           m="$LA_PROJECT-master"; log="$RUNNER_TEMP/tgmock/mock_telegram.jsonl"
           q() { docker exec "$LA_PROJECT-postgres" psql -U postgres -d n8n -tAc "$1" | tr -d '[:space:]'; }
-          # hand-injected: Release-Quelle und Bot-Adresse zeigen auf die Mocks; die Tick-Schleife des master hat diese Umgebung nicht
-          upd() { docker exec -e PROVISION_GH_API=http://127.0.0.1:8093 -e PROVISION_REPO_SLUG=owner/repo -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 "$m" lifeagents update "$@"; }
+          # Der Hand-Tick ignoriert den Pause-Merker (Pfad ins Leere), den dieser Schritt fuer die Schleife legt.
+          # hand-injected: Release-Quelle und Bot-Adresse zeigen auf die Mocks; die Tick-Schleife des master hat diese Umgebung nicht.
+          upd() { docker exec -e PROVISION_GH_API=http://127.0.0.1:8093 -e PROVISION_REPO_SLUG=owner/repo -e LIFEAGENTS_TELEGRAM_API=http://127.0.0.1:8089 -e UPDATE_TICK_PAUSE_FILE=/nonexistent "$m" lifeagents update "$@"; }
           test "$(docker exec "$m" lifeagents version)" = v9.0.0
           q "DELETE FROM core.notification_state WHERE source='release_update'; DELETE FROM core.update_requests" >/dev/null
           : > "$log"
@@ -921,15 +922,15 @@ jobs:
           owner="$(q "SELECT pp->>'telegram_user_id' FROM agent.core_contexts c, jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons','[]'::jsonb)) pp WHERE c.name='family' AND pp->>'role'='owner' LIMIT 1")"
           [[ "$owner" =~ ^[0-9]+$ ]]
           # Die Tick-Schleife des master hat die Mock-Umgebung nicht: ein Tick von ihr nahm den Auftrag gegen das echte GitHub
-          # (superseded) oder hielt die Update-Sperre. Darum ruht sie vom Tipp bis zum eigenen Tick, per Link-Tausch wie
-          # Suspend-/Resume-TestStackTick (scripts/lib/test_stack.ps1, Begruendung dort): die Schleife ruft die CLI nur, wenn
-          # /usr/local/bin/lifeagents ausfuehrbar ist. Ein Schritt, der den Test von -x bis zum Start ueberholt, faengt das
-          # zweite Warten ab. Fortsetzen immer (trap), auch wenn der Schritt scheitert.
-          cli=/usr/local/lib/lifeagents/bin/lifeagents
+          # (superseded) oder hielt die Update-Sperre. Darum ruht sie vom Tipp bis zum eigenen Tick, per Pause-Merker wie
+          # Suspend-/Resume-TestStackTick (scripts/lib/test_stack.ps1, Begruendung dort): liegt er da, kehrt `update --tick`
+          # sofort zurueck. Ein Schritt, der den Test vor dem Merker ueberholt, faengt das zweite Warten ab. Fortsetzen immer
+          # (trap), auch wenn der Schritt scheitert.
+          pause=/run/lifeagents/tick.pause
           busy="pgrep -f '^[^ ]*bash [^ ]*lifeagents update --(tick|run-requested|check)' >/dev/null"
-          resume() { docker exec "$m" sh -c "ln -sf $cli /usr/local/bin/lifeagents; rm -f /usr/local/sbin/lifeagents" || true; }
+          resume() { docker exec "$m" rm -f "$pause" || true; }
           trap resume EXIT
-          docker exec "$m" sh -c "mkdir -p /usr/local/sbin; ln -sf $cli /usr/local/sbin/lifeagents; rm -f /usr/local/bin/lifeagents"
+          docker exec "$m" sh -c "mkdir -p /run/lifeagents; : > $pause"
           for _ in 1 2; do
             docker exec "$m" sh -c "i=0; while $busy && [ \$i -lt 240 ]; do sleep 0.5; i=\$((i+1)); done; [ \$i -lt 240 ]" \
               || { echo "FAIL Tick der Schleife endet nicht"; exit 1; }

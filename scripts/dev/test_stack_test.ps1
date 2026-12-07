@@ -237,13 +237,15 @@ foreach ($s in @('runtime_test', 'reachability_test', 'release_fetch_test', 'bot
 
 # --- Suiten im laufenden Verbund: Tick pausieren, Wegwerf-Einheiten neben dem echten Gateway --------------------------------
 # Die Tick-Schleife des master (compose.yml) ruft jede Minute `lifeagents update --tick` und konkurriert mit den Suiten um
-# Auftraege und die Update-Sperre. Sie ruft die CLI nur, wenn /usr/local/bin/lifeagents ausfuehrbar ist; der Runner ruft die CLI aber
-# selbst direkt auf (`command -v lifeagents`), ein `chmod a-x` bremste also auch ihn. Darum Link-Tausch: die CLI liegt waehrend der
-# Pause unter /usr/local/sbin (steht vor /usr/local/bin im PATH), /usr/local/bin/lifeagents fehlt der Schleife.
+# Auftraege und die Update-Sperre. Die Pause ist ein Merker (UPDATE_TICK_PAUSE_FILE, update_runner.sh), den nur `update --tick` prueft:
+# der Runner, der die CLI selbst aufruft, laeuft unberuehrt (ein `chmod a-x` oder Link-Tausch der CLI bremste auch ihn).
 $tickOff = Get-TestStackTickScript -Action pause
 $tickOn = Get-TestStackTickScript -Action resume
-Assert-That ($tickOff -match 'ln -sf /usr/local/lib/lifeagents/bin/lifeagents /usr/local/sbin/lifeagents' -and $tickOff -match 'rm -f /usr/local/bin/lifeagents') 'Tick: pausieren = CLI nach /usr/local/sbin (im PATH), /usr/local/bin/lifeagents weg'
-Assert-That ($tickOn -match 'ln -sf /usr/local/lib/lifeagents/bin/lifeagents /usr/local/bin/lifeagents' -and $tickOn -match 'rm -f /usr/local/sbin/lifeagents') 'Tick: fortsetzen = Link des Abbilds zurueck, sbin-Link weg'
+$pauseFile = [regex]::Match((Get-Content (Join-Path $PSScriptRoot '..\..\provisioning\lib\update_runner.sh') -Raw), 'UPDATE_TICK_PAUSE_FILE="\$\{UPDATE_TICK_PAUSE_FILE:-([^}]+)\}"').Groups[1].Value
+Assert-That ($pauseFile -ne '') 'Tick: update_runner.sh nennt den Pause-Merker (UPDATE_TICK_PAUSE_FILE)'
+Assert-That ($tickOff -match [regex]::Escape(": > $pauseFile") -and $tickOn -match [regex]::Escape("rm -f $pauseFile")) 'Tick: pausieren legt, fortsetzen loescht den Merker, den update_runner.sh prueft (eine Adresse)'
+Assert-That (($tickOff + $tickOn) -notmatch 'usr/local/(sbin|bin)|ln -sf|chmod') 'Tick: kein Link-Tausch und kein chmod der CLI mehr'
+Assert-That ((Get-Content (Join-Path $PSScriptRoot '..\..\.github\workflows\genericity.yml') -Raw) -notmatch 'usr/local/sbin') 'Tick: auch die Genericity-Pipeline tauscht keinen CLI-Link mehr (Pause-Merker)'
 # Die Schleife im master (PID 1) traegt den Text `lifeagents update --tick` in ihrer eigenen Befehlszeile: ein unverankertes `pgrep -f`
 # fand sie immer und die Pause lief in die Zeitgrenze. Das Muster beginnt darum am Anfang der Befehlszeile (bash <pfad>/lifeagents update).
 Assert-That ($tickOff -match [regex]::Escape("pgrep -f '^[^ ]*bash [^ ]*lifeagents update --(tick|run-requested|check)'")) 'Tick: wartet nur auf echte Schritte (am Anfang der Befehlszeile verankert), nicht auf die Schleife selbst'

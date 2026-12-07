@@ -625,17 +625,17 @@ function Assert-TestSuiteStateRuntime {
     [void](Get-TestN8nRuntime -State $State)
 }
 
-# Get-TestStackTickScript -Action pause|resume -- sh-Text. Die Schleife im master (compose.yml) ruft `lifeagents update --tick` nur,
-# wenn /usr/local/bin/lifeagents ausfuehrbar ist. Ein `chmod a-x` (so pausiert heartbeat_e2e.sh, das die CLI nie selbst ruft) bremste
-# auch den Runner, der die CLI direkt ausfuehrt (`command -v lifeagents`, update_runner.sh) -> Link-Tausch: waehrend der Pause liegt die
-# CLI unter /usr/local/sbin (steht vor /usr/local/bin im PATH), /usr/local/bin/lifeagents fehlt der Schleife. Beim Pausieren wartet das Skript auf einen schon laufenden Schritt der
-# Schleife; das Muster ist am Anfang der Befehlszeile verankert, weil die Schleife (PID 1) den Text selbst in ihrer Befehlszeile traegt.
+# Get-TestStackTickScript -Action pause|resume -- sh-Text. Die Schleife im master (compose.yml) ruft `lifeagents update --tick` jede
+# Minute; liegt der Pause-Merker (UPDATE_TICK_PAUSE_FILE, update_runner.sh) da, kehrt der Tick sofort zurueck. Nur --tick prueft ihn: der
+# Runner, der die CLI direkt ausfuehrt, und jeder andere Arm laufen unberuehrt (ein `chmod a-x` oder ein Link-Tausch der CLI bremste auch sie).
+# Beim Pausieren legt das Skript zuerst den Merker und wartet dann auf einen schon laufenden Schritt der Schleife; das Muster ist am
+# Anfang der Befehlszeile verankert, weil die Schleife (PID 1) den Text selbst in ihrer Befehlszeile traegt.
 function Get-TestStackTickScript {
     param([Parameter(Mandatory)][string]$Action)
-    $cli = '/usr/local/lib/lifeagents/bin/lifeagents'
+    $pause = '/run/lifeagents/tick.pause'
     switch ($Action) {
-        'pause' { return "mkdir -p /usr/local/sbin; ln -sf $cli /usr/local/sbin/lifeagents; rm -f /usr/local/bin/lifeagents; i=0; while pgrep -f '^[^ ]*bash [^ ]*lifeagents update --(tick|run-requested|check)' >/dev/null && [ `$i -lt 240 ]; do sleep 0.5; i=`$((i+1)); done; [ `$i -lt 240 ]" }
-        'resume' { return "ln -sf $cli /usr/local/bin/lifeagents; rm -f /usr/local/sbin/lifeagents" }
+        'pause' { return "mkdir -p /run/lifeagents; : > $pause; i=0; while pgrep -f '^[^ ]*bash [^ ]*lifeagents update --(tick|run-requested|check)' >/dev/null && [ `$i -lt 240 ]; do sleep 0.5; i=`$((i+1)); done; [ `$i -lt 240 ]" }
+        'resume' { return "rm -f $pause" }
         default { throw "Tick-Aktion '$Action' unbekannt (pause oder resume)." }
     }
 }
@@ -644,7 +644,7 @@ function Get-TestStackTickArgs {
     if (-not $Master) { throw 'Tick: master-Container fehlt.' }
     return @('exec', $Master, 'sh', '-c', (Get-TestStackTickScript -Action $Action))
 }
-# Suspend-/Resume-TestStackTick -Master <p>-master -- Resume gehoert in ein finally; ein vergessenes Resume heilt der naechste -Reset (die CLI liegt im Volume rt_tree). Die Pause ist ein einziger
+# Suspend-/Resume-TestStackTick -Master <p>-master -- Resume gehoert in ein finally; ein vergessener Merker endet spaetestens mit der Neuanlage des master (/run ist nicht persistent). Die Pause ist ein einziger
 # Schalter je master, ohne Besitzer und Zaehler: zwei Suiten gleichzeitig auf demselben Verbund stuenden sich im Weg (die zweite
 # setzt die erste fort). Je Verbund eine Suite zur Zeit, parallele Suiten bekommen je einen eigenen Verbund.
 function Suspend-TestStackTick([Parameter(Mandatory)][string]$Master) {

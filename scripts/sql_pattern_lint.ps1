@@ -366,6 +366,31 @@ if (Test-Rule 'W6i') {
     }
 }
 
+# --- W6l: Aufrufer verzweigen auf code, Menschen lesen reason --------------------------------------------------------------
+if (Test-Rule 'W6l') {
+    $hint = "Ablehnung ohne 'code' und 'reason' -> jsonb_build_object('ok', false, 'code', '<slug>', 'reason', <Text>)"
+    foreach ($file in $sqlFiles) {
+        foreach ($m in [regex]::Matches($file.mask, '(?i)\bjsonb?_build_object\s*\(')) {
+            $open = $m.Index + $m.Length - 1
+            $close = Find-Close $file.mask $open
+            $parts = Split-Top $file.mask ($open + 1) $close
+            $keys = @{}
+            for ($i = 0; $i + 1 -lt $parts.Count; $i += 2) {
+                $keys[$file.code.Substring($parts[$i].start, $parts[$i].end - $parts[$i].start).Trim().Trim("'")] =
+                    $file.code.Substring($parts[$i + 1].start, $parts[$i + 1].end - $parts[$i + 1].start).Trim()
+            }
+            if ($keys['ok'] -ne 'false' -or ($keys.ContainsKey('code') -and $keys.ContainsKey('reason'))) { continue }
+            # An eine fremde Ablehnung angehaengt: code und reason kommen von dort.
+            if (-not $keys.ContainsKey('code') -and -not $keys.ContainsKey('reason') -and
+                ($file.mask.Substring(0, $m.Index) -match '\|\|\s*$' -or $file.mask.Substring($close + 1) -match '^\s*\|\|')) { continue }
+            Add-Finding 'W6l' $file $m.Index $hint
+        }
+        foreach ($m in [regex]::Matches($file.code, "'\{(?:[^']|'')*""ok""\s*:\s*false(?:[^']|'')*\}'")) {
+            if ($m.Value -notmatch '"code"\s*:' -or $m.Value -notmatch '"reason"\s*:') { Add-Finding 'W6l' $file $m.Index $hint }
+        }
+    }
+}
+
 # --- Abschluss -------------------------------------------------------------------------------------------------------
 $total = 0; foreach ($k in $counts.Keys) { $total += $counts[$k] }
 if ($total -eq 0) { Write-Host "sql_pattern_lint: OK ($($sqlFiles.Count) SQL-Dateien)" -ForegroundColor Green }

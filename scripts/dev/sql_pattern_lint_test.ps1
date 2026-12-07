@@ -125,5 +125,14 @@ Test-Case 'W6i' 'REVOKE FROM PUBLIC ist gruen' @{ $fnPath = $definer + 'REVOKE A
 Test-Case 'W6i' 'DEFINER nach dem Rumpf, REVOKE EXECUTE ist gruen' @{ $fnPath = "CREATE FUNCTION x.fn_x() RETURNS int AS `$`$ SELECT 1 `$`$ LANGUAGE sql SECURITY DEFINER;`nREVOKE EXECUTE ON FUNCTION x.fn_x() FROM PUBLIC, context_ro;" } $false
 Test-Case 'W6i' 'INVOKER ohne REVOKE ist gruen' @{ $fnPath = (New-Fn '-- SECURITY DEFINER nur im Kommentar') } $false
 
+# --- W6l: Ablehnung traegt code und reason -------------------------------------------------------------------------------
+Test-Body 'W6l' 'Nur reason ist rot' "RETURN jsonb_build_object('ok', false, 'reason', 'x');" $true "[W6l] ${fnRel}:4"
+Test-Body 'W6l' 'Nur code ist rot' "RETURN jsonb_build_object('ok', false, 'code', 'x');" $true
+Test-Body 'W6l' 'Ohne beides ist rot' "RETURN jsonb_build_object('ok', false);" $true
+Test-Body 'W6l' 'jsonb-Literal ohne code ist rot' "RETURN '{`"ok`": false, `"reason`": `"x`"}'::jsonb;" $true
+Test-Body 'W6l' 'code und reason sind gruen' "RETURN jsonb_build_object('ok', false, 'code', 'x', 'reason', format('a %s', v_b), 'n', 1);" $false
+Test-Body 'W6l' 'Weitergereichte Ablehnung ohne eigene Felder ist gruen' "RETURN v_chk || jsonb_build_object('ok', false);" $false
+Test-Body 'W6l' 'Erfolg ist gruen' "RETURN jsonb_build_object('ok', true, 'reason', 'x');" $false
+
 if ($fails -eq 0) { Write-Host 'sql_pattern_lint_test: alle Faelle bestanden' }
 exit ([Math]::Min($fails, 255))

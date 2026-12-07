@@ -137,6 +137,10 @@ Test-Case 'W6j' 'Positions-Spalte aus ORDINALITY, row_number und VALUES ist grue
             'v := (SELECT jsonb_agg(h.x ORDER BY h.rn) FROM (SELECT d.x, row_number() OVER (ORDER BY d.x, d.id) AS rn FROM x.d d) h);'
             "v := (SELECT jsonb_agg(v.x ORDER BY o) FROM (VALUES (1, 'a'), (2, 'b')) v(o, x));"
         ) -join "`n")) } $false
+Test-Case 'W6j' 'Cursor-Schleife: LOOP beendet die Sortierung' @{ $appPath = (New-Screen "FOR r IN SELECT a.name FROM x.a a ORDER BY a.name, a.id LOOP`nv := r.name;`nEND LOOP;") } $false
+Test-Case 'W6j' 'Feste UNION-ALL-Liste mit Positionszahl ist gruen' @{ $appPath = (New-Screen "v := (SELECT jsonb_agg(x.d ORDER BY x.o) FROM (`nSELECT -1 AS o, 'a' AS d WHERE v_a IS NOT DISTINCT FROM 1`nUNION ALL SELECT 2, (SELECT t.n FROM x.t t WHERE t.id = 1)) x);") } $false
+Test-Case 'W6j' 'Positionszahl vor mehrzeiligen Zweigen ist rot' @{ $appPath = (New-Screen "v := (SELECT jsonb_agg(x.d ORDER BY x.o) FROM (`nSELECT 1 AS o, t.n AS d FROM x.t t`nUNION ALL SELECT 2, 'b') x);") } $true
+Test-Case 'W6j' 'Umbenanntes row_number ist gruen' @{ $appPath = (New-Screen "v := (SELECT jsonb_agg(x.d ORDER BY x.o, x.k) FROM (`nSELECT 1 AS o, s.rn AS k, s.n AS d FROM (SELECT t.n, row_number() OVER (ORDER BY t.n, t.id) AS rn FROM x.t t) s) x);") } $false
 Test-Case 'W6j' 'Dieselbe Sortierung ausserhalb eines App-Bildschirms ist gruen' @{ $fnPath = (New-Fn 'v := (SELECT jsonb_agg(d.name ORDER BY d.name) FROM x.d d);') } $false
 
 # --- W6m: App-Bildschirm rechnet Summen und Rundungen selbst -------------------------------------------------------------

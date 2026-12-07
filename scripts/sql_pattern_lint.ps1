@@ -374,7 +374,7 @@ if (Test-Rule 'W6j') {
             for ($i = $m.Index + $m.Length; $i -lt $file.mask.Length; $i++) {
                 $c = $file.mask[$i]
                 if ($c -eq '(') { $d++ } elseif ($c -eq ')') { if ($d -eq 0) { break }; $d-- }
-                elseif ($d -eq 0 -and ($c -eq ';' -or $file.mask.Substring($i) -match '^(?i)\s(LIMIT|OFFSET|ROWS|RANGE|FOR|UNION|INTO)\b')) { break }
+                elseif ($d -eq 0 -and ($c -eq ';' -or $file.mask.Substring($i) -match '^(?i)\s(LIMIT|OFFSET|ROWS|RANGE|FOR|UNION|INTO|LOOP)\b')) { break }
             }
             $last = (Split-Top $file.mask ($m.Index + $m.Length) $i)[-1]
             $key = ($file.code.Substring($last.start, $last.end - $last.start) -replace '(?i)\s+(ASC|DESC|NULLS\s+(FIRST|LAST))\b', '').Trim()
@@ -386,6 +386,21 @@ if (Test-Rule 'W6j') {
             if ($key -match '^([\w]+\.)?\w+$' -and ($body -match "(?i)WITH\s+ORDINALITY\s+(AS\s+)?\w+\s*\([^)]*\b$name\s*\)" -or
                     $body -match "(?i)\brow_number\s*\(\s*\)\s*OVER\s*\((?:[^()]|\([^()]*\))*\)\s+AS\s+$name\b" -or
                     $body -match "(?i)\)\s*\)\s*(AS\s+)?\w+\s*\(\s*$name\s*,")) { continue }
+            $rowNumbers = @([regex]::Matches($body, '(?i)\brow_number\s*\(\s*\)\s*OVER\s*\((?:[^()]|\([^()]*\))*\)\s+AS\s+(\w+)') | ForEach-Object { $_.Groups[1].Value })
+            if ($rowNumbers.Count -and $body -match "(?i)\b\w+\.($($rowNumbers -join '|'))\s+AS\s+$name\b") { continue }
+            # Feste Liste: "SELECT <Zahl> AS name ... UNION ALL SELECT <Zahl> ..." ohne FROM je Zweig liefert hoechstens eine Zeile
+            # je Zweig. Gleiche Zahlen in zwei Zweigen erkennt der Lint nicht.
+            $qual = [regex]::Match($key, '^(\w+)\.\w+$').Groups[1].Value
+            $source = [regex]::Match($file.mask.Substring($i), '(?i)\bFROM\s*\(')
+            if ($qual -and $source.Success) {
+                $open = $i + $source.Index + $source.Length - 1
+                $close = Find-Close $file.mask $open
+                $list = $file.mask.Substring($open + 1, $close - $open - 1)
+                $top = $list
+                while ($top -match '\([^()]*\)') { $top = $top -replace '\([^()]*\)', ' ' }
+                if ($file.mask.Substring($close + 1) -match "(?i)^\s*(AS\s+)?$qual\b" -and $list -match "(?i)^\s*SELECT\s+-?\d+\s+AS\s+$name\b" -and
+                    $top -match '(?i)\bUNION\s+ALL\b' -and ($top -replace '(?i)\bDISTINCT\s+FROM\b', ' ') -notmatch '(?i)\bFROM\b') { continue }
+            }
             Add-Finding 'W6j' $file $m.Index "ORDER BY endet auf '$key' -> als letzten Schluessel die id (oder die Positions-Spalte) anhaengen"
         }
     }

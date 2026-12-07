@@ -1,0 +1,22 @@
+{
+  "_comment": "Orte, deren Punkte Quelle und Version tragen (scripts/lib/doc_lint_gotcha.ps1). Die Liste erweitert den Pruefumfang, sie nimmt nichts aus. 'unpinned' = Software ohne Versions-Pin: Quelle Pflicht, keine Version.",
+  "unpinned": ["bash", "Caddy", "Docker", "git", "prek", "Telegram"],
+  "places": [
+    { "file": "packages/CLAUDE.md", "section": "Build-Gotchas" },
+    { "file": "packages/CLAUDE.md", "section": "n8n-Versionshinweise" },
+    { "file": "docs/reference/packages.md", "section": "Build-Gotchas" },
+    { "file": ".claude/rules/powershell.md", "lead": "BOM nie per String-Vergleich" },
+    { "file": ".claude/rules/powershell.md", "lead": "Typografische Anführungszeichen" },
+    { "file": ".claude/rules/powershell.md", "lead": "Fallen unter pwsh" },
+    { "file": ".claude/rules/sql.md", "lead": "GENERATED-Spalten" },
+    { "file": ".claude/rules/sql.md", "lead": "Neue Spalte in bestehender Tabelle" },
+    { "file": ".claude/rules/sql.md", "lead": "Views in" },
+    { "file": ".claude/rules/sql.md", "lead": "Constraints vor Triggern" },
+    { "file": "scripts/CLAUDE.md", "lead": "Befehle für einen anderen Worktree" },
+    { "file": "scripts/CLAUDE.md", "lead": "Worktree kopieren" },
+    { "file": "scripts/CLAUDE.md", "lead": "prek-Ablage" },
+    { "file": "scripts/CLAUDE.md", "lead": "git-Pathspec" },
+    { "file": "scripts/CLAUDE.md", "lead": "Container nur mit" },
+    { "file": "scripts/CLAUDE.md", "lead": "Laufende Executions nie per Roh-SQL" }
+  ]
+}

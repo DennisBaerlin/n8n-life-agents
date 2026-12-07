@@ -168,8 +168,7 @@ DO $$
 DECLARE v_out TEXT;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'context_ro') THEN
-    RAISE NOTICE 'SKIP [context_ro fetch]: Rolle context_ro nicht vorhanden';
-    RETURN;
+    RAISE EXCEPTION 'FAIL [context_ro fetch]: Rolle context_ro fehlt in der Test-DB, die Pruefung liefe leer';
   END IF;
   BEGIN
     SET LOCAL ROLE context_ro;
@@ -268,8 +267,7 @@ DO $$
 DECLARE v_out TEXT;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'context_ro') THEN
-    RAISE NOTICE 'SKIP [context_ro 2-arg]: Rolle context_ro nicht vorhanden';
-    RETURN;
+    RAISE EXCEPTION 'FAIL [context_ro 2-arg]: Rolle context_ro fehlt in der Test-DB, die Pruefung liefe leer';
   END IF;
   BEGIN
     SET LOCAL ROLE context_ro;

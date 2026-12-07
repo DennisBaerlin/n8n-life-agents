@@ -170,7 +170,6 @@ BEGIN
   -- agent.advisor_plans muss scheitern (Isolation); der Advisor liest die Plaene nur ueber die
   -- publizierte SECURITY-DEFINER-Read-fn core.fn_advisor_read_plan
   -- (EXECUTE-GRANT via core.fn_provision_package_roles). Schreiben bleibt verwehrt.
-  -- (Nur sinnvoll, wenn finance_ro paket-provisioniert ist, sonst SKIP.)
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'finance_ro')
      AND has_function_privilege('finance_ro', 'core.fn_advisor_read_plan(text, text)', 'EXECUTE') THEN
     SET LOCAL ROLE finance_ro;
@@ -193,7 +192,7 @@ BEGIN
     RESET ROLE;
     RAISE NOTICE 'PASS advisor_plans [finance_ro: direkt verwehrt, Read-fn ja, INSERT nein]';
   ELSE
-    RAISE NOTICE 'SKIP advisor_plans [finance_ro nicht paket-provisioniert auf dieser DB]';
+    RAISE EXCEPTION 'FAIL advisor_plans [finance_ro nicht paket-provisioniert auf dieser DB: die Isolations-Pruefung liefe leer]';
   END IF;
 
   -- ===== Compose-on-Publish (section_data -> metadata.facts; Facts-Key-Merge) =====

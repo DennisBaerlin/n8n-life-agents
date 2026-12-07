@@ -45,8 +45,7 @@ try {
 $root = '/opt/bot_profile_photo_test'
 $r = Invoke-Native docker @('exec', $Container, 'sh', '-c', "rm -rf $root && mkdir -p $root")
 if ($r.Code -ne 0) { throw "Test-Verzeichnis im Container nicht anlegbar: $($r.Output -join ' | ')" }
-$pairs = @(@('provisioning', 'provisioning'), @('tests\mock_telegram', 'mock_telegram'))
-if (Test-Path (Join-Path $RepoRoot 'packages\core\build\bot_profile')) { $pairs += , @('packages\core\build\bot_profile', 'bot_profile') }
+$pairs = @(@('provisioning', 'provisioning'), @('tests\mock_telegram', 'mock_telegram'), @('packages\core\build\bot_profile', 'bot_profile'))
 foreach ($pair in $pairs) {
     $r = Invoke-Native docker @('cp', (Join-Path $RepoRoot $pair[0]), "${Container}:$root/$($pair[1])")
     if ($r.Code -ne 0) { throw "docker cp $($pair[0]) fehlgeschlagen: $($r.Output -join ' | ')" }

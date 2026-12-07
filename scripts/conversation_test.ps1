@@ -341,6 +341,7 @@ foreach ($tc in $cases) {
         Clear-ChatSessionMemory -Container $Container -SessionId "$uid"   # einmal je Fall: Runden bauen aufeinander auf
     } catch {
         Write-Host "    [FAIL] Setup: $($_.Exception.Message)" -ForegroundColor Red
+        Write-CaseAbort -ErrorRecord $_ -CaseId "$($tc.id)"
         $res.setup_error = $_.Exception.Message; $failed++; $results += [pscustomobject]$res
         # eine halb gelaufene Vorbereitung nicht liegen lassen: dieselben Aufraeum-Schritte wie nach den Runden
         if (Test-HasField $tc 'setup_sql') { [void](Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-q', '-c', 'SELECT agent.fn_clear_e2e_data();')) }
@@ -356,7 +357,7 @@ foreach ($tc in $cases) {
             $failed++; $script:stopRun = $true; break
         }
         try { $rd = Invoke-Round $tc $turn $n $uid $res.rounds }
-        catch { Write-Host "    [FAIL] Runde ${n}: $($_.Exception.Message)" -ForegroundColor Red; $failed++; break }
+        catch { Write-Host "    [FAIL] Runde ${n}: $($_.Exception.Message)" -ForegroundColor Red; Write-CaseAbort -ErrorRecord $_ -CaseId "$($tc.id)"; $failed++; break }
         $res.rounds += $rd
         $script:runCost += $rd.usage.cost_usd
         # Zeitueberschreitung: die Execution laeuft evtl. weiter und wuerde die naechste Runde mit ihren Ausgaben vermischen.
@@ -449,10 +450,13 @@ foreach ($r in $results) {
     }
 }
 [System.IO.File]::WriteAllText("$base.md", $md.ToString(), $Utf8NoBom)
+# Vor Aufzeichnung und Schlusszeile: beide tragen die Fehlerzahl, auf die sich der Exit-Code stuetzt.
+$failed += Assert-ForceAbortFired $ForceAbortId
 [System.IO.File]::WriteAllText("$base.json", (ConvertTo-Json -InputObject ([pscustomobject]@{ mode = $mode; started = $runStart.ToUniversalTime().ToString('o'); failures = $failed; cases = $results }) -Depth 14), $Utf8NoBom)
 
 Write-Host ""
 Write-Host ("-" * 64)
+Write-AbortedCases
 $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
 $verdict = if ($failed -eq 0) { 'bestanden' } else { 'FAIL' }   # run_free_gates liest die letzte Zeile mit einem dieser Woerter
 Write-Host "$($cases.Count) Fall/Faelle gespielt, $failed Fehler -- $verdict." -ForegroundColor $color
@@ -461,6 +465,5 @@ Write-Host "              $base.json" -ForegroundColor Cyan
 # Ohne Rubric-Runde bleibt ein vorhandenes Bundle (z. B. von n8n_test) unangetastet; mit -Real ersetzt es dieser Lauf.
 if ($judgeBundle.Count -gt 0) { Write-JudgeBundle -Entries $judgeBundle -RepoRoot $RepoRoot -Suite "conversation_test-$mode" }
 Write-LlmCostReport -Usage $allUsage -Label "conversation_test-$mode" -RepoRoot $RepoRoot
-$failed += Assert-ForceAbortFired $ForceAbortId
 Write-Host ""
 exit $failed

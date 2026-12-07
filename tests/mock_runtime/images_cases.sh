@@ -2,7 +2,7 @@
 # Eingebunden von cases.sh nach dem Abschnitt IK (nutzt ik_compose und die Pfad-Variablen von images keep).
 # Eigene docker-Attrappe mit Abbild-Zustand (Zeilen "<ref> <id>"): `image inspect [-f {{.Id}}] <ref>`, `image rm <ref>` (ohne -f;
 # STUB_INUSE = Refs, die ein Container nutzt -> Docker lehnt ab). Wie echtes Docker: rm einer Ref entfernt nur diese Ref.
-# real-path-test: tests/mock_runtime/images_real.sh (dieselbe Funktion gegen echtes Docker)
+# real-path-test: none (das Aufraeumen gegen echtes Docker laeuft in keinem Gate; die Attrappe bildet nur nach, dass rm einer Ref die uebrigen stehen laesst)
 # shellcheck shell=bash disable=SC2016,SC2034,SC2329  # ${LA_MASTER_IMAGE…} ist Text der compose-Datei; Pfad-Variablen liest images_cli.sh; Attrappen ruft der Lib-Code
 mkdir -p "$W/ipbin"
 cat > "$W/ipbin/docker" <<'STUB'

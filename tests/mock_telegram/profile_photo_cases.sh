@@ -217,7 +217,7 @@ if [ -r "$REPO_IMG" ]; then
   reset_case 0; cp "$REPO_IMG" "$IMG"; run
   eq 'bild: Mock nimmt die echte Datei an' 1 "$(calls setMyProfilePhoto)"
 else
-  skip 'bild' 'packages/core/build/bot_profile/bot_profile.jpg fehlt noch'
+  fail 'bild' 'packages/core/build/bot_profile/bot_profile.jpg fehlt im Test-Baum (der Treiber kopiert es mit)'
 fi
 if [ -d "$INSTALLED/packages" ]; then
   # Der Install-Lauf des Substrats hatte den echten Test-Bot-Schluessel: der Schalter muss ihn vom Bild ferngehalten haben.

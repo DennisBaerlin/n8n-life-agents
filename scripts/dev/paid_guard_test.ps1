@@ -86,7 +86,15 @@ foreach ($f in $paid) {
     $finals = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TryStatementAst] -and $n.Finally }, $true))
     if ($text -match 'Get-TestN8nConnection') { Assert-That (@($finals | Where-Object { $_.Finally.Extent.Text -match 'Invoke-PaidRunCleanup' }).Count -gt 0) "$($f.Name): Aufraeumen im finally-Block" }
     else { Assert-That ($finals.Count -gt 0) "$($f.Name): finally-Block (Kostenbericht beim Abbruch)" }
+    # Ein Kindprozess mit einer Suite laeuft sonst mit deren eigenem Standard statt der Grenze dieses Laufs.
+    foreach ($m in [regex]::Matches($text, '(?m)^[^#\r\n]*-NoProfile[^\r\n]*-File[^\r\n]*$')) {
+        Assert-That ($m.Value -match '-MaxCostUsd') "$($f.Name): Kindprozess bekommt die Kostengrenze mit"
+    }
 }
+# conversation_test: ein Abbruch im Fall wird namentlich gemeldet, und die Abbruch-Pruefung zaehlt vor Aufzeichnung und Schlusszeile.
+$ct = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\conversation_test.ps1'), $Utf8NoBom)
+Assert-That (([regex]::Matches($ct, 'Write-CaseAbort -ErrorRecord')).Count -ge 2 -and $ct -match '(?m)^Write-AbortedCases') 'conversation_test: Setup- und Runden-Abbruch rufen Write-CaseAbort, die Liste steht vor der Schlusszeile'
+Assert-That ($ct.IndexOf('Assert-ForceAbortFired $ForceAbortId') -gt 0 -and $ct.IndexOf('Assert-ForceAbortFired $ForceAbortId') -lt $ct.IndexOf('failures = $failed')) 'conversation_test: Abbruch-Pruefung vor Aufzeichnung und Schlusszeile'
 
 # --- 4. Urteile des Bewerters bleiben erhalten (lib/judge_record.ps1) --------------------------------------------
 Write-Host "Bewerter-Urteile"

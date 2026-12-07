@@ -76,11 +76,13 @@ function objectPicture(S, U, opts) {
     });
     return out;
   };
+  // Mehrere Bilder: Marke „Bild i von n“ im Kopf, unter jedem Bild vor dem letzten die Zeile core.hitl.caption_part (die
+  // Knoepfe kommen erst am letzten; der Satz stimmt auch, wenn statt des naechsten Bilds die Text-Fassung folgt).
   var image = function (part, i, n, compact) {
-    var d = Object.assign({}, base, { sections: sections(part), notes: i === n ? notes : [], stamp: stamp,
-                                      more: n > 1 ? U.fill(U.t('core.list.picture_of'), { i: i, n: n }) : '' });
+    var d = Object.assign({}, base, { sections: sections(part), notes: i === n ? notes : [], stamp: stamp, more: '',
+                                      part: n > 1 ? U.fill(U.t('core.list.picture_of'), { i: i, n: n }) : '' });
     if (compact) d.compact = true;
-    return { template: 'object', data: d };
+    return { template: 'object', data: d, caption: i < n ? U.t('core.hitl.caption_part') : '' };
   };
   var cands = [[image(flat, 1, 1, false)], [image(flat, 1, 1, true)]];
   for (var n = 2; n <= Math.min(Math.max(1, Number(o.maxImages) || 1), flat.length); n++) {

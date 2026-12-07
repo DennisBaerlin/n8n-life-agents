@@ -80,9 +80,10 @@ return { json: {
     $cfg = Build-Pg 'Read cards config' @(700, -820) `
         ("=SELECT core.fn_config_require('core', 'cards', 'theme') AS theme, " +
          "core.fn_config_require('core', 'cards', 'paint_budget_ms') AS budget_ms;") ([ordered]@{}) -ContinueOnError
-    $paintJs = @'
+    $sequenceJs = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\cards\picture_sequence.js'), [System.Text.UTF8Encoding]::new($false))
+    $paintJs = $sequenceJs + @'
 const R = $('Read cards config').first().json;
-const P = $('Build prompt').first().json.pic || {};
+const P =$('Build prompt').first().json.pic || {};
 let png = null;
 if (!R.error && R.theme && Number(R.budget_ms) > 0) {
   try {
@@ -92,6 +93,8 @@ if (!R.error && R.theme && Number(R.budget_ms) > 0) {
     if (res.statusCode === 200) png = Buffer.from(res.body).toString('base64');
   } catch (e) { png = null; }
 }
+// ein Bild: keine Marke „Bild i von n“ (sonst Text-Fassung)
+if (png && checkPictureSequence([P], [String(P.caption || '')])) png = null;
 return [{ json: { png } }];
 '@
     $paint = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'; jsCode = $paintJs }; type = 'n8n-nodes-base.code'; typeVersion = 2

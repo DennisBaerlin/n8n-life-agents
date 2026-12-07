@@ -265,7 +265,10 @@ $suite['hk17'] = @('Mehrere Bilder, das letzte abgelehnt -> Text-Fassung mit Kno
     Set-Fail 'method=sendPhoto&code=400&markup=1'
     try { Start-Card 'hk17' -Summary $sum; $m = Wait-Card 0 'sendMessage' } finally { Set-Fail 'method=sendPhoto&off=1' }
     if (-not $m) { return 'keine Text-Fassung' }
-    if (@(Get-Sent 'sendPhoto' | Where-Object { -not $_.body.reply_markup }).Count -lt 1) { 'kein Bild vor dem abgelehnten (Fall prueft nichts)' }
+    # Jedes Bild vor dem letzten traegt die Zeile core.hitl.caption_part; sie stimmt auch, wenn statt des naechsten Bilds die Text-Fassung kommt.
+    $before = @(Get-Sent 'sendPhoto' | Where-Object { -not $_.body.reply_markup })
+    if ($before.Count -lt 1) { 'kein Bild vor dem abgelehnten (Fall prueft nichts)' }
+    elseif (@($before | Where-Object { [string]$_.body.caption -ne 'Die Karte geht im nächsten Bild weiter.' }).Count) { "Zeile unter Bild 1..n-1: $(($before | ForEach-Object { [string]$_.body.caption }) -join ' | ')" }
     if ((Get-Choices $m) -ne 'ae|d') { "Knoepfe $(Get-Choices $m)" }
     if (-not ([string]$m.body.text).Contains('Wert 28')) { 'Text-Fassung unvollstaendig' }
     $id = Get-GateId; Invoke-Tap $m 'a'; Get-ReturnProblem $id 'approved' $true

@@ -29,11 +29,12 @@ Paperless-Dokumente darf außerdem nur ein **erwachsenes** Haushaltsmitglied abf
 
 ## Bestätigungsstufen im Haushalt
 
-Jede Änderung an deinen Daten — eine neue Buchung, ein geändertes Konto, ein gelöschter Eintrag — muss erst per Knopfdruck (Inline-Button in Telegram) bestätigt werden, bevor sie wirklich gespeichert wird (Bestätigungs-Gate). Bei mehreren Haushaltsmitgliedern gibt es dabei drei Stufen, abgestuft nach Risiko:
+Jede Änderung an deinen Daten — eine neue Buchung, ein geändertes Konto, ein gelöschter Eintrag — muss erst per Knopfdruck (Inline-Button in Telegram) bestätigt werden, bevor sie wirklich gespeichert wird (Bestätigungs-Gate). Bei mehreren Haushaltsmitgliedern gibt es dabei vier Stufen, abgestuft nach Risiko:
 
 - **Nur der Owner** darf es überhaupt anstoßen (z. B. Berater-Pläne ändern) — andere Mitglieder werden hart blockiert.
 - **Vier-Augen-Prinzip:** ein Mitglied stößt es an, der Owner muss zusätzlich zustimmen (z. B. ein Konto ändern oder löschen).
 - **Owner wird informiert:** ein Mitglied bestätigt selbst, der Owner bekommt nur eine Nachricht (z. B. eine neue Buchung anlegen).
+- **Nur du selbst:** eigene Angaben über dich, zum Beispiel einen Eintrag in deinem Profil, bestätigst du allein. Der Owner bekommt dazu keine Nachricht.
 
 ```
 Erika: Bitte lösch das Konto "Tagesgeld".
@@ -48,7 +49,7 @@ Wichtig: Eine einfache Textantwort entscheidet eine wartende Karte **nicht**. Wi
 
 ## Wer darf welche Knöpfe drücken?
 
-Auch die Karten, die der Assistent von sich aus schickt, haben Knöpfe: Job-Vorschläge des Karriere-Coachs mit 👍/👎, im Ernstfall die Aufgaben-Erinnerungen des Nachlass-Beraters mit „Erledigt/Entfällt". Diese Knöpfe an den **eigenen** Karten darf jedes eingeladene Haushaltsmitglied selbst bedienen — die Job-Bewertung nur an der eigenen Karte, eine Notfall-Aufgabe jeder Erwachsene im Haushalt (damit der überlebende Partner im Ernstfall nicht blockiert ist; ein Kind ist von diesen Erwachsenen-Aktionen ausgeschlossen). Die **Verwaltungsknöpfe des Owners** dagegen — Einladungen bestätigen oder ablehnen, jemanden sperren, die Erinnerungs-Automatik an- und ausschalten — bleiben allein beim Owner und sind für Mitglieder gar nicht erreichbar. Wer getippt hat, ermittelt das System dabei immer selbst neu; es verlässt sich nie auf eine mitgeschickte Angabe — so kann niemand einen fremden Knopf in fremdem Namen auslösen.
+Auch die Karten, die der Assistent von sich aus schickt, haben Knöpfe: Job-Vorschläge des Karriere-Coachs mit 👍/👎, im Ernstfall die Aufgaben-Erinnerungen des Nachlass-Beraters mit „Erste Aufgabe erledigt" und „Erste Aufgabe: betrifft uns nicht" (beide gelten für die oberste Aufgabe auf der Karte). Diese Knöpfe an den **eigenen** Karten darf jedes eingeladene Haushaltsmitglied selbst bedienen — die Job-Bewertung nur an der eigenen Karte, eine Notfall-Aufgabe jeder Erwachsene im Haushalt (damit der überlebende Partner im Ernstfall nicht blockiert ist; ein Kind ist von diesen Erwachsenen-Aktionen ausgeschlossen). Die **Verwaltungsknöpfe des Owners** dagegen — Anfragen freigeben oder ablehnen, jemanden sperren, die Erinnerungs-Automatik an- und ausschalten — bleiben allein beim Owner und sind für Mitglieder gar nicht erreichbar. Wer getippt hat, ermittelt das System dabei immer selbst neu; es verlässt sich nie auf eine mitgeschickte Angabe — so kann niemand einen fremden Knopf in fremdem Namen auslösen.
 
 ## Alles oder nichts beim Speichern
 

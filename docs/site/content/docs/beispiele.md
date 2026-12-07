@@ -50,7 +50,7 @@ Bot: (Bild) Import
 
      Depot-Position: …
 
-     Alles-oder-nichts: bei Fehlern wird NICHTS gebucht.
+     Bei einem Fehler wird nichts gespeichert, auch kein Teil.
      [✅ Buchen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]
 
@@ -70,9 +70,9 @@ Ob ein Kurs gefunden wurde, sagt der Bot nach jedem Kauf, jeder Korrektur, jedem
 Bot: 📉 Für S&P 500 (Testbroker Depot) finde ich keinen Kurs (abgefragt: SPX5).
 
      Gefunden: SPX5.DE – Beispiel S&P 500 UCITS ETF, GER, aktuell 12,40 €. Als Kursquelle übernehmen?
-     [✅ Übernehmen]  [Nicht jetzt]
+     [✅ Diesen Kurs nutzen]  [In 7 Tagen erinnern]
 
-Erika: [tippt ✅ Übernehmen]
+Erika: [tippt ✅ Diesen Kurs nutzen]
 
 Bot: Kursquelle für S&P 500 ist jetzt SPX5.DE. Aktueller Kurs: 12,40 € (Stand 27.10.2026).
 ```
@@ -178,9 +178,9 @@ Max: Sag mir Bescheid, wenn der Ölpreis unter 60 Euro
 Bot: Verstanden: Ölpreis in Euro pro Barrel, Alarm bei
      Unterschreiten von 60,00 €, Prüfung einmal täglich.
      (Bild) Neue Überwachung anlegen
-     • Bezeichnung: Ölpreis-Alarm
-     • Aktueller Wert: 64,20 €
-     • Schwelle: 60,00 € (unterschritten)
+     • Label: Ölpreis-Alarm
+     • Bedingung: unter 60,00 €
+     • Prüfrhythmus: täglich
      [✅ Anlegen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]
 
@@ -232,12 +232,13 @@ Bot: Danke! Als Nächstes: dein monatliches Netto-Einkommen?
 
 ## Job-Match-Karte mit Feedback
 
-Der werktägliche Stellen-Scan des Karriere-Coachs (`agent.career_advisor`) schickt passende Treffer als Karte mit 👍/👎 — ein Daumen-runter mit Begründung schärft künftige Treffer.
+Der werktägliche Stellen-Scan des Karriere-Coachs (`agent.career_advisor`) schickt passende Treffer als Karte mit 👍/👎 und dem Knopf „Job-Vorschläge abschalten“ — ein Daumen-runter mit Begründung schärft künftige Treffer.
 
 ```
-Bot: ✨ Passende Stelle (4/4): Data Analyst (m/w/d)
-     bei Beispiel GmbH, Leipzig
-     [👍]  [👎]
+Bot: ✨ Passende Stelle (4/4):
+     Data Analyst (m/w/d) – Beispiel GmbH
+     📍 Leipzig
+     [👍]  [👎]  [Job-Vorschläge abschalten]
 
 Max: [tippt 👎]
 
@@ -268,7 +269,7 @@ Erika: Stimmt. Trag schon mal ein: Mein Testament liegt notariell
        vor, im Zentralen Testamentsregister eingetragen, im Ordner
        „Vorsorge" im Arbeitszimmer.
 
-Bot: (Bild) Vorsorge-Dokument eintragen
+Bot: (Bild) Vorsorge-Dokument erfassen
      • Typ: Testament
      • Form: notariell
      • Register: Zentrales Testamentsregister (ZTR)

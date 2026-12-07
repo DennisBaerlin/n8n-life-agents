@@ -268,7 +268,7 @@ Bot: (Bild) Import
 
      Depot-Position: …
 
-     Alles-oder-nichts: bei Fehlern wird NICHTS gebucht.
+     Bei einem Fehler wird nichts gespeichert, auch kein Teil.
      [✅ Buchen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]
 
@@ -284,9 +284,9 @@ Bot: 2 Depot-Positionen übernommen. Kurs gefunden: VWCE 98,10 € (Stand heute)
 <pre tabindex="0"><code>Bot: 📉 Für S&amp;P 500 (Testbroker Depot) finde ich keinen Kurs (abgefragt: SPX5).
 
      Gefunden: SPX5.DE – Beispiel S&amp;P 500 UCITS ETF, GER, aktuell 12,40 €. Als Kursquelle übernehmen?
-     [✅ Übernehmen]  [Nicht jetzt]
+     [✅ Diesen Kurs nutzen]  [In 7 Tagen erinnern]
 
-Erika: [tippt ✅ Übernehmen]
+Erika: [tippt ✅ Diesen Kurs nutzen]
 
 Bot: Kursquelle für S&amp;P 500 ist jetzt SPX5.DE. Aktueller Kurs: 12,40 € (Stand 27.10.2026).
 </code></pre><p>Vorgeschlagen wird nur eine Notierung, deren Kurs zum bisherigen Kurs bzw. zum Einstand passt. Findet Yahoo über die ISIN nichts Passendes, sucht der Bot per Websuche nach dem Börsen-Kürzel und prüft jeden Fund, bevor er ihn anbietet. Ohne Tipp meldet er sich nach 7 Tagen wieder; abschalten lässt sich der Kurs-Check unter <code>/reminders</code>.</p>
@@ -360,9 +360,9 @@ Bot: Ziel: 6.000,00 € bis 31.12.2027. Aktueller Stand: 2.100,00 €.
 Bot: Verstanden: Ölpreis in Euro pro Barrel, Alarm bei
      Unterschreiten von 60,00 €, Prüfung einmal täglich.
      (Bild) Neue Überwachung anlegen
-     • Bezeichnung: Ölpreis-Alarm
-     • Aktueller Wert: 64,20 €
-     • Schwelle: 60,00 € (unterschritten)
+     • Label: Ölpreis-Alarm
+     • Bedingung: unter 60,00 €
+     • Prüfrhythmus: täglich
      [✅ Anlegen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]
 
@@ -405,10 +405,11 @@ Erika: 12.03.1985
 
 Bot: Danke! Als Nächstes: dein monatliches Netto-Einkommen?
 </code></pre><h2 id="job-match-karte-mit-feedback">Job-Match-Karte mit Feedback</h2>
-<p>Der werktägliche Stellen-Scan des Karriere-Coachs (<code>agent.career_advisor</code>) schickt passende Treffer als Karte mit 👍/👎 — ein Daumen-runter mit Begründung schärft künftige Treffer.</p>
-<pre tabindex="0"><code>Bot: ✨ Passende Stelle (4/4): Data Analyst (m/w/d)
-     bei Beispiel GmbH, Leipzig
-     [👍]  [👎]
+<p>Der werktägliche Stellen-Scan des Karriere-Coachs (<code>agent.career_advisor</code>) schickt passende Treffer als Karte mit 👍/👎 und dem Knopf „Job-Vorschläge abschalten“ — ein Daumen-runter mit Begründung schärft künftige Treffer.</p>
+<pre tabindex="0"><code>Bot: ✨ Passende Stelle (4/4):
+     Data Analyst (m/w/d) – Beispiel GmbH
+     📍 Leipzig
+     [👍]  [👎]  [Job-Vorschläge abschalten]
 
 Max: [tippt 👎]
 
@@ -434,7 +435,7 @@ Erika: Stimmt. Trag schon mal ein: Mein Testament liegt notariell
        vor, im Zentralen Testamentsregister eingetragen, im Ordner
        „Vorsorge&#34; im Arbeitszimmer.
 
-Bot: (Bild) Vorsorge-Dokument eintragen
+Bot: (Bild) Vorsorge-Dokument erfassen
      • Typ: Testament
      • Form: notariell
      • Register: Zentrales Testamentsregister (ZTR)

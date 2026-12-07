@@ -1,8 +1,9 @@
 ﻿#Requires -Version 7.6
-# Test von Scan (c) und (d) in scripts/ui_literal_lint.ps1: je Fall eine Wegwerf-Datei, Aufruf mit -ShellFile bzw. -SqlFile,
+# Test von Scan (c), (d) und (e) in scripts/ui_literal_lint.ps1: je Fall eine Wegwerf-Datei, Aufruf mit -ShellFile, -SqlFile bzw. -SinkFile,
 # erwartete Trefferzahl. (c) Rot muessen feste Woerter in text=/caption= und in Helfer-Argumenten werden (auch englisch,
 # auch ueber Variable, printf oder ${x:-Text}); gruen bleiben Katalog-Lookups, Protokoll-Zeilen, Kommentare, Here-Docs.
 # (d) Rot: neue deutsche Literale und Nutzertext-Spalten in Init-/V__-SQL; gruen: Schluessel, Codes, Kommentare, COMMENT ON.
+# (e) Rot: feste Texte (jede Sprache) und Katalog-Texte, die in einen Namen oder Buchungstext fliessen; gruen: Arten, Nutzer-Werte.
 # Aufruf: .\scripts\dev\ui_literal_lint_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -113,6 +114,152 @@ $$ LANGUAGE plpgsql;
 INSERT INTO c (content) VALUES ($ctx$Ein Text für alle Personen$ctx$);
 '@ }
 )
+# Scan (e), Zeilen-Senken (-SinkFile): ein Literal mit Buchstaben in Ergebnis-Position eines Namens oder Buchungstexts ist rot,
+# in jeder Sprache und ohne Umlaut. Jede Probe bringt die Stub-fns mit, ueber die der Text in die Senke fliesst.
+$stubAdd = @'
+CREATE OR REPLACE FUNCTION finance.fn_add_recurring_payment(p_account int, p_amount numeric, p_name text) RETURNS int AS $$
+BEGIN
+    INSERT INTO finance.recurring_payments (account_id, amount, name) VALUES (p_account, p_amount, p_name);
+    RETURN 1;
+END $$ LANGUAGE plpgsql;
+'@
+$stubJson = @'
+CREATE OR REPLACE FUNCTION finance.fn_book_x(p jsonb) RETURNS jsonb AS $$
+BEGIN
+    INSERT INTO finance.transactions (account_id, description) VALUES ((p->>'account_id')::int, p->>'description');
+    RETURN '{}';
+END $$ LANGUAGE plpgsql;
+CREATE OR REPLACE FUNCTION finance.fn_create_account(p jsonb) RETURNS jsonb AS $$
+BEGIN
+    INSERT INTO finance.accounts (name, account_type) VALUES (NULLIF(btrim(p->>'name'), ''), (p->>'account_type')::text);
+    RETURN '{}';
+END $$ LANGUAGE plpgsql;
+'@
+$sinkCases = @(
+    @{ id = 'parameter-benannt'; want = 1; sql = $stubAdd + @'
+CREATE OR REPLACE FUNCTION finance.fn_create_loan(p jsonb) RETURNS void AS $$
+BEGIN
+    PERFORM finance.fn_add_recurring_payment(p_account => 1, p_amount => -5, p_name => left('Kreditrate ' || (p->>'name'), 100));
+END $$ LANGUAGE plpgsql;
+'@ }
+    @{ id = 'parameter-positional'; want = 1; sql = $stubAdd + @'
+CREATE OR REPLACE FUNCTION finance.fn_create_plan(p jsonb) RETURNS void AS $$
+BEGIN
+    PERFORM finance.fn_add_recurring_payment(1, -5, 'Sparplan ' || (p->>'name'));
+END $$ LANGUAGE plpgsql;
+'@ }
+    @{ id = 'parameter-ueber-zwei-fns'; want = 1; sql = $stubAdd + @'
+CREATE OR REPLACE FUNCTION finance.fn_mid(p_label text) RETURNS void AS $$
+BEGIN
+    PERFORM finance.fn_add_recurring_payment(1, -5, p_label);
+END $$ LANGUAGE plpgsql;
+CREATE OR REPLACE FUNCTION finance.fn_top(p jsonb) RETURNS void AS $$
+BEGIN
+    PERFORM finance.fn_mid('Tilgung ' || (p->>'name'));
+END $$ LANGUAGE plpgsql;
+'@ }
+    @{ id = 'katalog-text-eingefroren'; want = 1; sql = $stubAdd + @'
+CREATE OR REPLACE FUNCTION finance.fn_fee(p jsonb) RETURNS void AS $$
+BEGIN
+    PERFORM finance.fn_add_recurring_payment(1, -5,
+        left(core.fn_owner_ui_text('finance.recurring_name.account_fee', jsonb_build_object('name', p->>'name')), 100));
+END $$ LANGUAGE plpgsql;
+'@ }
+    @{ id = 'insert-values-ohne-umlaut'; want = 1; sql = @'
+INSERT INTO finance.transactions (account_id, amount, description) VALUES (1, -480, 'Gartenzaun Anzahlung');
+'@ }
+    @{ id = 'insert-select'; want = 1; sql = @'
+INSERT INTO finance.transactions (account_id, description) SELECT a.id, 'Zins ' || a.name FROM finance.accounts a;
+'@ }
+    @{ id = 'on-conflict-update'; want = 1; sql = @'
+INSERT INTO finance.accounts (id, name) VALUES (1, NULL) ON CONFLICT (id) DO UPDATE SET name = 'Abtrag ' || excluded.id;
+'@ }
+    @{ id = 'variablen'; want = 2; sql = @'
+CREATE OR REPLACE FUNCTION finance.fn_v(p jsonb) RETURNS void AS $$
+DECLARE
+    v_desc text;
+    v_d2   text;
+BEGIN
+    v_desc := 'Zinsgutschrift ' || (p->>'period');
+    SELECT 'Kauf ' || h.symbol INTO v_d2 FROM finance.depot_holdings h WHERE h.id = 1;
+    INSERT INTO finance.transactions (account_id, description) VALUES (1, v_desc);
+    INSERT INTO finance.transactions (account_id, description) VALUES (1, v_d2);
+END $$ LANGUAGE plpgsql;
+'@ }
+    @{ id = 'update-set'; want = 1; sql = @'
+UPDATE finance.recurring_payments rp SET name = 'Abtrag ' || l.name, amount = 1 FROM finance.loans l WHERE l.recurring_payment_id = rp.id;
+'@ }
+    @{ id = 'konto-und-sparziel-direkt'; want = 2; sql = @'
+INSERT INTO finance.accounts (name, account_type) VALUES ('Kredit Glasdach', 'loan');
+INSERT INTO finance.savings_goals (name, kind) VALUES ('Notreserve', 'emergency_reserve');
+'@ }
+    @{ id = 'schluessel-senke'; want = 1; sql = $stubJson + @'
+CREATE OR REPLACE FUNCTION finance.fn_apply(p jsonb) RETURNS void AS $$
+BEGIN
+    PERFORM finance.fn_book_x(jsonb_build_object('account_id', 1, 'description', 'Zinsen laut Auszug', 'kind', 'interest'));
+END $$ LANGUAGE plpgsql;
+'@ }
+    @{ id = 'schluessel-ueber-variable'; want = 1; sql = $stubJson + @'
+CREATE OR REPLACE FUNCTION finance.fn_apply2(p jsonb) RETURNS void AS $$
+DECLARE v_pay jsonb;
+BEGIN
+    v_pay := jsonb_build_object('account_id', 1, 'description', 'Abtrag ' || (p->>'name'));
+    PERFORM finance.fn_book_x(v_pay);
+END $$ LANGUAGE plpgsql;
+'@ }
+    @{ id = 'karten-vorschlag'; want = 1; sql = $stubJson + @'
+CREATE OR REPLACE FUNCTION finance.fn_setup(p jsonb) RETURNS jsonb AS $$
+BEGIN
+    RETURN jsonb_build_object('card', jsonb_build_object('tool', 'tool_create_account', 'params',
+        jsonb_build_object('name', (p->>'bank') || ' Wertpapiere', 'account_type', 'stocks_depot')));
+END $$ LANGUAGE plpgsql;
+'@ }
+    @{ id = 'coalesce-ersatztext'; want = 1; sql = @'
+CREATE OR REPLACE FUNCTION finance.fn_c(p jsonb) RETURNS void AS $$
+BEGIN
+    INSERT INTO finance.transactions (account_id, description) VALUES (1, COALESCE(NULLIF(p->>'description', ''), 'Ausgabe'));
+END $$ LANGUAGE plpgsql;
+'@ }
+    @{ id = 'format-text'; want = 1; sql = @'
+CREATE OR REPLACE FUNCTION finance.fn_f(p jsonb) RETURNS void AS $$
+BEGIN
+    INSERT INTO finance.transactions (account_id, description) VALUES (1, format('Kreditrate %s', p->>'name'));
+END $$ LANGUAGE plpgsql;
+'@ }
+    @{ id = 'englisch-und-klein'; want = 2; sql = @'
+INSERT INTO finance.transactions (account_id, description) VALUES (1, 'Loan installment');
+INSERT INTO finance.recurring_payments (account_id, name) VALUES (1, 'abtrag');
+'@ }
+    @{ id = 'case-ergebnis'; want = 1; sql = @'
+CREATE OR REPLACE FUNCTION finance.fn_k(p jsonb) RETURNS void AS $$
+BEGIN
+    INSERT INTO finance.transactions (account_id, description)
+    VALUES (1, CASE WHEN p->>'kind' = 'sell' THEN 'Verkauf ' || (p->>'name') ELSE p->>'name' END);
+END $$ LANGUAGE plpgsql;
+'@ }
+    @{ id = 'workflow-payload'; want = 1; sql = $stubJson; wf = @'
+{ "name": "agent.finance.tool_book_x", "nodes": [ { "name": "Book", "type": "n8n-nodes-base.postgres", "parameters": {
+  "operation": "executeQuery", "query": "=SELECT finance.fn_book_x($1::jsonb) AS r;",
+  "options": { "queryReplacement": "={{ JSON.stringify({ account_id: $('Start').item.json.id, description: \"Dividende \" + ($('Start').item.json.isin ? $('Start').item.json.isin : $('Start').item.json.symbol), note: \"egal\" }) }}" } } } ] }
+'@ }
+    @{ id = 'gruen-werte-und-steuerung'; want = 0; sql = $stubJson + @'
+CREATE OR REPLACE FUNCTION finance.fn_g(p jsonb) RETURNS void AS $$
+DECLARE v_dir text := 'outflow';
+BEGIN
+    -- Kreditrate im Kommentar zaehlt nicht
+    INSERT INTO finance.transactions (account_id, description, label_kind, category) VALUES (1, NULL, 'loan_installment', 'other');
+    INSERT INTO finance.transactions (account_id, description) VALUES (1, NULLIF(btrim(p->>'description'), ''));
+    INSERT INTO finance.transactions (account_id, description) VALUES (1, CASE v_dir WHEN 'outflow' THEN p->>'purpose' END);
+    INSERT INTO finance.transactions (account_id, description) VALUES (1, to_char(now(), 'DD.MM.YYYY'));
+    INSERT INTO finance.transactions (account_id, description) VALUES (1, format('%s / %s', p->>'a', p->>'b'));
+    INSERT INTO finance.transactions (account_id, description) VALUES (1, '');
+    PERFORM core.fn_ui_tpl('finance.tx_label.loan_installment', jsonb_build_object('name', p->>'name'));
+    PERFORM finance.fn_book_x(jsonb_build_object('account_id', 1, 'description', p->>'description', 'kind', 'Kauf'));
+    IF p->>'x' = 'Abtrag' THEN RAISE EXCEPTION 'nicht erlaubt'; END IF;
+END $$ LANGUAGE plpgsql;
+COMMENT ON COLUMN finance.transactions.description IS 'Buchungstext, z. B. Kreditrate';
+'@ }
+)
 $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('ull_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir | Out-Null
 try {
@@ -128,8 +275,15 @@ try {
         $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -SqlFile $f
         if ($LASTEXITCODE -ne $c.want) { Fail "$($c.id): erwartet $($c.want) Treffer, war $LASTEXITCODE ($($out -join ' | '))" }
     }
+    foreach ($c in $sinkCases) {
+        $files = @(Join-Path $dir "sink-$($c.id).sql")
+        [System.IO.File]::WriteAllText($files[0], ($c.sql -replace "`r`n", "`n") + "`n", $u8)
+        if ($c.wf) { $files += Join-Path $dir "sink-$($c.id).json"; [System.IO.File]::WriteAllText($files[1], $c.wf, $u8) }
+        $out = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -SinkFile ($files -join ',')
+        if ($LASTEXITCODE -ne $c.want) { Fail "$($c.id): erwartet $($c.want) Treffer, war $LASTEXITCODE ($($out -join ' | '))" }
+    }
 } finally { Remove-Item -Recurse -Force $dir }
 
-if ($fails -eq 0) { Write-Host "PASS ui_literal_lint_test ($($cases.Count) Shell-Faelle, $($sqlCases.Count) SQL-Faelle)" -ForegroundColor Green }
+if ($fails -eq 0) { Write-Host "PASS ui_literal_lint_test ($($cases.Count) Shell-Faelle, $($sqlCases.Count) SQL-Faelle, $($sinkCases.Count) Senken-Faelle)" -ForegroundColor Green }
 else { Write-Host "ui_literal_lint_test: $fails rot" -ForegroundColor Red }
 exit $fails

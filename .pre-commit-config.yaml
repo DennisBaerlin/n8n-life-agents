@@ -301,7 +301,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ui_literal_lint.ps1
         pass_filenames: false
-        files: ^(packages/|provisioning/|scripts/(ui_literal_lint\.ps1|build/ui_literal_allowlist\.json)$)
+        files: ^(packages/|provisioning/|scripts/(ui_literal_lint\.ps1|lib/ui_literal_sinks\.ps1|build/ui_literal_allowlist\.json)$)
         stages: [manual]
 
       - id: ui-token-lint
@@ -1713,4 +1713,4 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ui_literal_lint_test.ps1
         pass_filenames: false
-        files: ^scripts/(ui_literal_lint|dev/ui_literal_lint_test)\.ps1$
+        files: ^scripts/(ui_literal_lint|lib/ui_literal_sinks|dev/ui_literal_lint_test)\.ps1$

@@ -29,6 +29,8 @@
 #       (fn-Ruempfe nach AS/DO zaehlen als Code; COMMENT ON ... IS nicht). Zusaetzlich zur deutschen Signatur: jedes Wort, das
 #       per INSERT (VALUES, SELECT oder SELECT aus VALUES) in einer Nutzertext-Spalte ($userTextColumns) landet, auch ohne
 #       deutsche Signatur und in jeder Sprache (reine Kleinbuchstaben-Schluessel ausgenommen). Ort = Pfad.
+#   (e) Zeilen-Senken: fester Text in einem Namen oder Buchungstext (Regeln am Abschnitt). Nur mit -Sinks/-SinkFile, als Bericht
+#       ohne Allowlist, bis der Bestand null ist; dann Teil des Standard-Laufs. Ort = Pfad bzw. "<workflow> / <node>" [Senke].
 # Treffer (a)/(b)/(d) = Literal mit deutscher Signatur (Umlaut/ß oder ein typisches deutsches Funktionswort) und mindestens
 # einem Wort aus >= 3 Buchstaben; Katalog-Keys, englische Gruende/Codes und Identifier fallen so heraus.
 # Selbst-Asserts laufen vor jedem Scan, Scope-Selbst-Asserts (kein Workflow, keine R__-/Init-Datei, Helfer-Senke nicht erkannt)
@@ -36,9 +38,11 @@
 # Aufruf: .\scripts\ui_literal_lint.ps1 [-Verbose] [-Baseline]
 #         .\scripts\ui_literal_lint.ps1 -ShellFile a.sh,b.sh   (nur Scan (c) dieser Dateien, ohne Allowlist; Test-Einstieg)
 #         .\scripts\ui_literal_lint.ps1 -SqlFile a.sql,b.sql   (nur Scan (d), ebenso)
+#         .\scripts\ui_literal_lint.ps1 -SinkFile a.sql,b.json (nur Scan (e) dieser Dateien, .json = gebauter Workflow, ebenso)
+#         .\scripts\ui_literal_lint.ps1 -Sinks                 (Scan (e) ueber den Baum: Bestandsbericht, ca. 4 Min.)
 # -Baseline: druckt die gefundenen (where,literal,count) als JSON-Geruest (reason:'TODO').
-# Exit-Code = Anzahl Fehler (-ShellFile/-SqlFile: Anzahl Treffer; -Baseline: 0). Kein LLM, kein Netz, kein Substrat.
-param([switch]$Baseline, [switch]$Verbose, [string[]]$ShellFile, [string[]]$SqlFile)
+# Exit-Code = Anzahl Fehler (-ShellFile/-SqlFile/-SinkFile/-Sinks: Anzahl Treffer; -Baseline: 0). Kein LLM, kein Netz, kein Substrat.
+param([switch]$Baseline, [switch]$Verbose, [string[]]$ShellFile, [string[]]$SqlFile, [string[]]$SinkFile, [switch]$Sinks)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
@@ -152,10 +156,10 @@ function Get-SqlItems([string]$Mask, [int]$From, [switch]$SelectList) {
         elseif ($c -eq [char]1) { $e = $Mask.IndexOf([char]1, $i + 1); $lits.Add([int]$Mask.Substring($i + 1, $e - $i - 1)); $i = $e }
         elseif ($d -ne 0) { continue }
         elseif ($c -eq ';') { break }
-        elseif ($c -eq ',') { $items.Add(@{ lits = $lits; text = $Mask.Substring($start, $i - $start) }); $lits = New-Object System.Collections.Generic.List[int]; $start = $i + 1 }
+        elseif ($c -eq ',') { $items.Add(@{ lits = $lits; text = $Mask.Substring($start, $i - $start); from = $start; to = $i }); $lits = New-Object System.Collections.Generic.List[int]; $start = $i + 1 }
         elseif ($SelectList -and [char]::IsLetter($c) -and -not [char]::IsLetterOrDigit($Mask[$i - 1]) -and $Mask[$i - 1] -ne '_' -and $Mask[$i - 1] -ne '.' -and $selectStopRx.Match($Mask, $i).Success) { break }
     }
-    $items.Add(@{ lits = $lits; text = $Mask.Substring($start, $i - $start) })
+    $items.Add(@{ lits = $lits; text = $Mask.Substring($start, $i - $start); from = $start; to = $i })
     return @{ items = $items; end = $i }
 }
 # Tupel einer VALUES-Liste ab $From: Liste der Tupel (je Element wie oben) und das Ende.
@@ -232,6 +236,9 @@ function Get-SqlFileFindings([string]$Sql) {
         if ((Test-GermanText $val) -or ($inColumn.ContainsKey($ix) -and $val -match '[A-Za-zÄÖÜäöüß]{3,}' -and $val -cnotmatch '^[a-z0-9_.:-]+$')) { $val }
     }
 }
+
+# --- Scan (e): Zeilen-Senken (Namen und Buchungstexte) -> scripts/lib/ui_literal_sinks.ps1 -----------------------------
+. (Join-Path $PSScriptRoot 'lib/ui_literal_sinks.ps1')
 
 # --- Scan (c): bash ---------------------------------------------------------------------------------------------
 # Index des schliessenden Zeichens ab $i (hinter dem Oeffner); kind sq|dq|bt|paren|brace|top. Unterminiert -> Laenge.
@@ -544,7 +551,55 @@ $sqlSelf = @(
 $sqlGot = (@(Get-SqlFileFindings $sqlSelf) -join ' # ')
 $sqlWant = "Call the bank # Bitte prüfen, `nzweite Zeile # nicht erlaubt # Ein langer Text für alle # Monats-Check (Kontoauszug) # Ask the notary"
 if ($sqlGot -cne $sqlWant) { Fail "Selbst-Assert (sql-Datei): erwartet [$sqlWant], gefunden [$sqlGot] -- Erkennung defekt" }
+$sinkSelf = New-SinkFile 'selftest.sql' (@(
+    "CREATE FUNCTION finance.fn_s(p_name text) RETURNS void AS `$`$ BEGIN INSERT INTO finance.recurring_payments (name) VALUES (p_name); END `$`$ LANGUAGE plpgsql;"
+    "CREATE FUNCTION finance.fn_t(p jsonb) RETURNS void AS `$`$ BEGIN INSERT INTO finance.transactions (description) VALUES (p->>'description'); END `$`$ LANGUAGE plpgsql;"
+    "CREATE FUNCTION finance.fn_u(p jsonb) RETURNS void AS `$`$"
+    "DECLARE v text;"
+    "BEGIN"
+    "    v := 'Rate ' || (p->>'n');"
+    "    PERFORM finance.fn_s(p_name => v);"
+    "    PERFORM finance.fn_t(jsonb_build_object('description', CASE WHEN p->>'k' = 'Kauf' THEN 'Buy' ELSE to_char(now(), 'MM.YYYY') END));"
+    "    PERFORM finance.fn_s(format('%s', p->>'n'));"
+    "END `$`$ LANGUAGE plpgsql;"
+) -join "`n")
+$sinkSelfRes = Invoke-SinkScan @($sinkSelf) @()
+$sinkGot = (@($sinkSelfRes.hits.Values | ForEach-Object { "$($_.lit) [$($_.where -replace '^.*\[|\]$', '')]" }) | Sort-Object) -join ' # '
+$sinkWant = 'Buy [transactions.description] # Rate  [recurring_payments.name]'
+if ($sinkGot -cne $sinkWant) { Fail "Selbst-Assert (Senken): erwartet [$sinkWant], gefunden [$sinkGot] -- Erkennung defekt" }
 if ($fails -gt 0) { Write-Host "ui_literal_lint: $fails Fehler (Selbst-Asserts)" -ForegroundColor Red; exit ([Math]::Min($fails, 255)) }
+
+# Scan (e) ueber Dateien: .sql als SQL, .json als gebauter Workflow. Ausgabe je Fund "<Ort> [<Senke>]: <Literal>".
+function Invoke-SinkFiles([string[]]$SqlPaths, [string[]]$WfPaths) {
+    $files = @(foreach ($p in $SqlPaths) { New-SinkFile ($p.Substring($RepoRoot.Length).TrimStart('\', '/').Replace('\', '/')) ([System.IO.File]::ReadAllText($p, $u8)) })
+    $wfs = @(foreach ($p in $WfPaths) {
+        $raw = [System.IO.File]::ReadAllText($p, $u8)
+        if ($raw -notmatch 'n8n-nodes-base\.postgres' -or $raw -notmatch 'JSON\.stringify') { continue }
+        $j = $raw | ConvertFrom-Json; if ($j.nodes) { @{ rel = $p; json = $j } }
+    })
+    $res = Invoke-SinkScan $files $wfs
+    foreach ($h in ($res.hits.Values | Sort-Object { $_.where }, { $_.lit })) { Write-Host "  $($h.where): $($h.lit)" }
+    return $res
+}
+if ($SinkFile) {
+    $all = @($SinkFile -split ',' | ForEach-Object { (Resolve-Path $_).Path })
+    $RepoRoot = ''
+    $res = Invoke-SinkFiles @($all | Where-Object { $_ -like '*.sql' }) @($all | Where-Object { $_ -like '*.json' })
+    exit ([Math]::Min($res.hits.Count, 255))
+}
+if ($Sinks) {
+    $sqlPaths = @(Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\*.sql')) + @(Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\migrations\*.sql')) | ForEach-Object { $_.FullName }
+    $wfPaths = @(Get-ChildItem (Join-Path $RepoRoot 'packages\*\workflows\*.json') | ForEach-Object { $_.FullName })
+    $res = Invoke-SinkFiles $sqlPaths $wfPaths
+    $fi = $res.fnInfo
+    if (-not ($fi['fn_add_recurring_payment'] -and $fi['fn_add_recurring_payment'].sp.Count)) { Fail 'Scope-Selbst-Assert (Senken): fn_add_recurring_payment ohne Parameter-Senke -- Scan (e) tot (Umbenennung?)' }
+    if (-not ($fi['fn_book_transaction'] -and @($fi['fn_book_transaction'].sk.Values | Where-Object { $_.ContainsKey('description') }).Count)) { Fail 'Scope-Selbst-Assert (Senken): fn_book_transaction ohne Schluessel description -- Scan (e) tot' }
+    if (-not ($fi['fn_create_account'] -and @($fi['fn_create_account'].sk.Values | Where-Object { $_.ContainsKey('name') }).Count)) { Fail 'Scope-Selbst-Assert (Senken): fn_create_account ohne Schluessel name -- Scan (e) tot' }
+    $init = (@(Get-ChildItem (Join-Path $RepoRoot 'packages\*\db\*.sql') | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) }) -join "`n")
+    foreach ($t in $labelSinks.Keys) { if ($init -notmatch "(?i)CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+finance\.$t\b") { Fail "Scope-Selbst-Assert (Senken): Tabelle finance.$t in keiner Init-Datei -- Senken-Liste veraltet" } }
+    Write-Host "ui_literal_lint -Sinks: $($res.hits.Count) feste Text(e) in Zeilen-Senken ($($sqlPaths.Count) SQL-Dateien, $($wfPaths.Count) Workflows)" -ForegroundColor $(if ($res.hits.Count -or $fails) { 'Yellow' } else { 'Green' })
+    exit ([Math]::Min($res.hits.Count + $fails, 255))
+}
 
 if ($SqlFile) {
     $hits = 0

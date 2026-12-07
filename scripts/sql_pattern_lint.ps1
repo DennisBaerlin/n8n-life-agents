@@ -236,6 +236,34 @@ if (Test-Rule 'W6d') {
     }
 }
 
+# --- W6e: eine Ablehnung kommt als {ok:false} beim Aufrufer an: nicht verwerfen, nicht werfen ---------------------------
+if (Test-Rule 'W6e') {
+    $jsonbFns = @{}
+    foreach ($file in $sqlFiles) {
+        foreach ($fn in $file.functions) { if ($fn.head -match '(?i)\bRETURNS\s+jsonb?\b') { $jsonbFns["$($fn.schema).$($fn.name)"] = $true } }
+    }
+    # Werkzeug-fns: von einem tool_-Workflow aufgerufen.
+    $toolFns = @{}
+    foreach ($wf in @(Get-ChildItem (Join-Path $Root 'packages\*\workflows\*.json') -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '\.tool_' })) {
+        foreach ($m in [regex]::Matches([System.IO.File]::ReadAllText($wf.FullName, $u8), '\b([a-z][a-z0-9_]*\.fn_\w+)\s*\(')) { $toolFns[$m.Groups[1].Value] = $true }
+    }
+    foreach ($file in $sqlFiles) {
+        foreach ($m in [regex]::Matches($file.mask, '(?i)\bPERFORM\s+([a-z_]\w*\.\w+)\s*\(')) {
+            $callee = $m.Groups[1].Value.ToLowerInvariant()
+            if ($jsonbFns.ContainsKey($callee)) { Add-Finding 'W6e' $file $m.Index "PERFORM verwirft das Ergebnis von $callee -> zuweisen und {ok:false} weiterreichen" }
+        }
+        foreach ($fn in $file.functions) {
+            if (-not $toolFns.ContainsKey("$($fn.schema).$($fn.name)")) { continue }
+            foreach ($m in [regex]::Matches($file.mask.Substring($fn.start, $fn.end - $fn.start), '(?i)\bRAISE\s+EXCEPTION\b[^;]*;')) {
+                $stmt = $file.code.Substring($fn.start + $m.Index, $m.Length)
+                # Eigene Codes faengt die fn selbst; config_-Fehler sollen abbrechen (kein Ersatzwert im Code).
+                if ($stmt -match "(?i)ERRCODE\s*=\s*'LA\d" -or $stmt -match "(?i)^RAISE\s+EXCEPTION\s+'config_") { continue }
+                Add-Finding 'W6e' $file ($fn.start + $m.Index) "RAISE in der Werkzeug-fn $($fn.name) -> jsonb {ok:false, code, reason} zurueckgeben"
+            }
+        }
+    }
+}
+
 # --- Abschluss -------------------------------------------------------------------------------------------------------
 $total = 0; foreach ($k in $counts.Keys) { $total += $counts[$k] }
 if ($total -eq 0) { Write-Host "sql_pattern_lint: OK ($($sqlFiles.Count) SQL-Dateien)" -ForegroundColor Green }

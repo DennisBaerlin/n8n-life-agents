@@ -72,5 +72,17 @@ Test-Body 'W6d' 'to_char mit Locale-Zeichen D ist rot' "v_t := to_char(v_x, 'FM9
 Test-Body 'W6d' 'to_char mit Gruppen-Zeichen G ist rot' "v_t := to_char(round(v_x, 0), 'FM999G999');" $true
 Test-Body 'W6d' 'to_char mit Punkt und Datumsformat ist gruen' "v_t := to_char(v_x, 'FM990.00') || to_char(v_d, 'DD.MM.YYYY Day');" $false
 
+# --- W6e: verworfenes {ok:false} und RAISE in Werkzeug-fns -------------------------------------------------------------
+$calleePath = 'packages\x\db\migrations\R__fn_y.sql'
+$callee = New-Fn "RETURN jsonb_build_object('ok', true);" 'x.fn_y(p jsonb) RETURNS jsonb'
+$toolWf = 'packages\x\workflows\1-agent.x.tool_x.json'
+$toolJson = '{ "name": "tool.x", "nodes": [ { "type": "n8n-nodes-base.postgres", "parameters": { "query": "SELECT x.fn_x($1::jsonb)" } } ] }'
+Test-Case 'W6e' 'PERFORM auf jsonb-fn ist rot' @{ $fnPath = (New-Fn 'PERFORM x.fn_y(p);'); $calleePath = $callee } $true "[W6e] ${fnRel}:4"
+Test-Case 'W6e' 'PERFORM auf void-fn ist gruen' @{ $fnPath = (New-Fn 'PERFORM x.fn_z(p);'); $calleePath = (New-Fn 'NULL;' 'x.fn_z(p jsonb) RETURNS void') } $false
+Test-Case 'W6e' 'Ergebnis ausgewertet ist gruen' @{ $fnPath = (New-Fn 'v_r := x.fn_y(p);'); $calleePath = $callee } $false
+Test-Case 'W6e' 'RAISE in Werkzeug-fn ist rot' @{ $fnPath = (New-Fn "RAISE EXCEPTION 'amount missing';"); $toolWf = $toolJson } $true
+Test-Case 'W6e' 'RAISE ausserhalb eines Werkzeugs ist gruen' @{ $fnPath = (New-Fn "RAISE EXCEPTION 'guard';") } $false
+Test-Case 'W6e' 'Eigener ERRCODE, Weiterwurf, config_ und NOTICE sind gruen' @{ $fnPath = (New-Fn "RAISE EXCEPTION USING ERRCODE = 'LA001';`nRAISE;`nRAISE EXCEPTION 'config_invalid: x';`nRAISE NOTICE 'a';"); $toolWf = $toolJson } $false
+
 if ($fails -eq 0) { Write-Host 'sql_pattern_lint_test: alle Faelle bestanden' }
 exit ([Math]::Min($fails, 255))

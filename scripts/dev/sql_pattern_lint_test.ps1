@@ -117,5 +117,13 @@ Test-Case 'W6h' 'In einem DO-Block ohne IF ist rot' @{ $initPath = "DO `$`$ BEGI
 Test-Case 'W6h' 'Nur bei Abweichung (IF) ist gruen' @{ $initPath = "DO `$`$ BEGIN`nIF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 't_chk') THEN`n$swap`nEND IF;`nEND `$`$;" } $false
 Test-Case 'W6h' 'Reines Aufraeumen und neuer Constraint sind gruen' @{ $initPath = "ALTER TABLE x.t DROP CONSTRAINT IF EXISTS t_alt;`nIF true THEN END IF;`nALTER TABLE x.t ADD CONSTRAINT t_neu CHECK (n > 0);" } $false
 
+# --- W6i: SECURITY DEFINER ohne REVOKE FROM PUBLIC ---------------------------------------------------------------------
+$definer = New-Fn 'RETURN NULL;' -Attr 'SECURITY DEFINER'
+Test-Case 'W6i' 'DEFINER ohne REVOKE ist rot' @{ $fnPath = $definer } $true "[W6i] ${fnRel}:1"
+Test-Case 'W6i' 'REVOKE nur fuer eine andere Rolle ist rot' @{ $fnPath = $definer + 'REVOKE ALL ON FUNCTION x.fn_x(jsonb) FROM context_ro;' } $true
+Test-Case 'W6i' 'REVOKE FROM PUBLIC ist gruen' @{ $fnPath = $definer + 'REVOKE ALL ON FUNCTION x.fn_x(jsonb) FROM public;' } $false
+Test-Case 'W6i' 'DEFINER nach dem Rumpf, REVOKE EXECUTE ist gruen' @{ $fnPath = "CREATE FUNCTION x.fn_x() RETURNS int AS `$`$ SELECT 1 `$`$ LANGUAGE sql SECURITY DEFINER;`nREVOKE EXECUTE ON FUNCTION x.fn_x() FROM PUBLIC, context_ro;" } $false
+Test-Case 'W6i' 'INVOKER ohne REVOKE ist gruen' @{ $fnPath = (New-Fn '-- SECURITY DEFINER nur im Kommentar') } $false
+
 if ($fails -eq 0) { Write-Host 'sql_pattern_lint_test: alle Faelle bestanden' }
 exit ([Math]::Min($fails, 255))

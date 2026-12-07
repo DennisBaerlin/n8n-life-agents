@@ -353,6 +353,19 @@ if (Test-Rule 'W6h') {
     }
 }
 
+# --- W6i: eine DEFINER-fn ist ohne REVOKE fuer jede Rolle ausfuehrbar ----------------------------------------------------
+if (Test-Rule 'W6i') {
+    foreach ($file in $sqlFiles) {
+        foreach ($fn in $file.functions) {
+            if ($fn.head -notmatch '(?i)\bSECURITY\s+DEFINER\b') { continue }
+            $full = if ($fn.schema) { "$($fn.schema)\.$($fn.name)" } else { $fn.name }
+            if ($file.mask -notmatch "(?i)\bREVOKE\s+(ALL|EXECUTE)(\s+PRIVILEGES)?\s+ON\s+FUNCTION\s+$full\b[^;]*\bFROM\b[^;]*\bPUBLIC\b") {
+                Add-Finding 'W6i' $file $fn.start "SECURITY DEFINER ohne 'REVOKE ALL ON FUNCTION $($fn.schema).$($fn.name)(...) FROM PUBLIC' in derselben Datei"
+            }
+        }
+    }
+}
+
 # --- Abschluss -------------------------------------------------------------------------------------------------------
 $total = 0; foreach ($k in $counts.Keys) { $total += $counts[$k] }
 if ($total -eq 0) { Write-Host "sql_pattern_lint: OK ($($sqlFiles.Count) SQL-Dateien)" -ForegroundColor Green }

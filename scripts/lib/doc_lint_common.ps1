@@ -15,7 +15,7 @@ function Get-DocTree([string]$Root) {
     if (Test-Path (Join-Path $Root '.git')) {
         $files = @(git -C $Root -c core.quotepath=false ls-files)
         if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) { throw "doc_lint: git ls-files liefert nichts fuer $Root." }
-        $files = @($files | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf })
+        $files = @($files | Where-Object { [System.IO.File]::Exists([System.IO.Path]::Combine($Root, $_)) })
     } else {
         $files = @(Get-ChildItem -LiteralPath $Root -Recurse -File -Force |
             ForEach-Object { $_.FullName.Substring($Root.Length + 1).Replace('\', '/') })

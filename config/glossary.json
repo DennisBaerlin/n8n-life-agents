@@ -1,0 +1,6 @@
+{
+  "_comment": "Ein Ding, ein Wort: die Woerter unter 'not' stehen weder im Textkatalog noch auf der Site (scripts/lib/doc_lint_facts.ps1, Get-GlossaryIssues). 'use' ist das Wort, das stattdessen gilt.",
+  "terms": [
+    { "use": "dein Assistent", "lang": "de", "not": ["der Bot", "den Bot", "dem Bot", "des Bots"] }
+  ]
+}

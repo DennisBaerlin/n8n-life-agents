@@ -14,9 +14,7 @@ $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $nodeImage = "node:$((Get-RuntimePins $repo).Node)-alpine"
 $vec = [System.IO.File]::ReadAllText((Join-Path $repo 'tests\util\date_placeholder_vectors.json'), $Utf8NoBom) | ConvertFrom-Json
 $failed = 0
-function Assert-That([bool]$Cond, [string]$Name) {
-    if ($Cond) { Write-Host "  [PASS] $Name" -ForegroundColor Green } else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
-}
+. (Join-Path $PSScriptRoot '..\lib\test_common.ps1')   # Assert-That
 function ConvertTo-Day([string]$s) { [datetime]::ParseExact($s, 'yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) }
 
 Write-Host "PowerShell"

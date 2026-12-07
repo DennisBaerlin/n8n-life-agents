@@ -100,8 +100,19 @@ test('zu viele Felder: Stufen normal, kompakt, 2 bis 4 Bilder; nichts geht verlo
     assert.deepEqual(imgs.flatMap((x) => x.data.sections.flatMap((s) => s.fields.map((f) => f.value))), Array.from({ length: 16 }, (_, i) => 'Wert ' + (i + 1)));
     assert.deepEqual(imgs.map((x) => x.data.notes.length), imgs.map((_, i) => (i === imgs.length - 1 ? 1 : 0)));
   }
-  assert.equal(c[2][0].data.more, 'Bild 1 von 2');
   assert.equal(objectPicture(sum(lines), U, { maxImages: 1, stamp: 'x' }).candidates.length, 2);
+});
+
+test('mehrere Bilder: Marke „Bild i von n“ im Kopf, Fuss ohne Zaehler, Zeile „geht im naechsten Bild weiter“ an jedem Bild vor dem letzten', () => {
+  const lines = Array.from({ length: 16 }, (_, i) => line('zz.label.a', 'Wert ' + (i + 1)));
+  const c = objectPicture(sum(lines), U, OPT).candidates;
+  for (const one of [c[0][0], c[1][0]]) {
+    assert.equal(one.data.part, '', 'ein Bild traegt keine Marke');
+    assert.equal(one.caption, '', 'ein Bild: die Zeile setzt das Gate (Satz zum ersten Knopf)');
+  }
+  for (const imgs of c) for (const x of imgs) assert.equal(x.data.more, '', 'kein Zaehler im Fuss');
+  assert.deepEqual(c[3].map((x) => x.data.part), ['Bild 1 von 3', 'Bild 2 von 3', 'Bild 3 von 3']);
+  assert.deepEqual(c[3].map((x) => x.caption), ['Die Karte geht im nächsten Bild weiter.', 'Die Karte geht im nächsten Bild weiter.', '']);
 });
 
 test('Teilung mitten in einem Abschnitt: das Band steht auf beiden Bildern', () => {

@@ -142,6 +142,27 @@ Test-Case 'Waechter nur im Kommentar des Verteilers ist rot' @{
     $G = 'pwsh -File "$d/lib/disp.ps1"'; $V = "# 'guard.ps1'`n`$g = 1"
     $H = $script; $T = $gateTest; $C = $wired
 } $true 'steht in keinem Kommando' -Bare
+# (I) Ein eingetragenes Hook-Skript liest stdin ausdruecklich als UTF-8.
+$raw = '$x = [Console]::In.ReadToEnd()'
+$utf8Read = '$x = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd()'
+Test-Case 'Hook liest stdin in der Konsolen-Codepage: rot' @{ $S = $registered; $H = $raw } $true 'guard.ps1:1: liest stdin'
+Test-Case 'Hook liest stdin als UTF-8: gruen' @{ $S = $registered; $H = "[Console]::InputEncoding | Out-Null`n$utf8Read" } $false ''
+Test-Case 'Hook verwirft stdin nur: gruen' @{ $S = $registered; $H = '$null = [Console]::In.ReadToEnd()' } $false ''
+Test-Case 'rohes Lesen nur im Kommentar: gruen' @{ $S = $registered; $H = "# $raw`n$utf8Read" } $false ''
+$DG = 'scripts/dev/stop.ps1'   # lint-ignore: erfundene Datei im Wegwerf-Baum
+Test-Case 'eingetragenes Skript ausserhalb von hooks liest roh: rot' @{ $S = New-Settings "$ps `"`$CLAUDE_PROJECT_DIR/$DG`""; $DG = $raw } $true 'stop.ps1:1: liest stdin' -Bare
+Test-Case 'Bibliothek eines Hooks liest roh: rot' @{
+    $S = $registered; $C = $wired
+    $H = ". (Join-Path `$PSScriptRoot 'lib\win.ps1')"
+    $T = "$testBody, '.claude\hooks\lib\win.ps1'"
+    '.claude/hooks/lib/win.ps1' = $raw
+} $true 'win.ps1:1: liest stdin' -Bare
+Test-Case 'Waechter nur hinter dem Verteiler liest roh als Rueckfall: gruen' @{
+    $S = New-Settings "source `"`$CLAUDE_PROJECT_DIR/$G`" shell"
+    $G = 'pwsh -File "$d/lib/disp.ps1"'; $V = "`$g = @('guard.ps1')"
+    $H = $raw; $T = $gateTest; $C = $wired
+} $false '' -Bare
+
 # (H) git init/config in Tests und Hooks erst nach geleerter git-Umgebung.
 $GT = 'scripts/dev/repo_test.ps1'   # lint-ignore: erfundene Datei im Wegwerf-Baum
 $clear = ". (Join-Path `$PSScriptRoot '..\lib\git_sandbox.ps1')`nClear-GitEnvironment"

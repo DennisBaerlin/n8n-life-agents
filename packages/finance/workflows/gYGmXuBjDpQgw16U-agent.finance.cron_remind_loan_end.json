@@ -207,7 +207,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const R = $('Read cards config').first().json;\nconst ready = !R.error && !!R.theme && Number(R.budget_ms) > 0;\nconst helpers = this.helpers;\nconst start = Date.now();\nconst out = [];\nconst items = $input.all();\nfor (let i = 0; i < items.length; i++) {\n  const j = items[i].json;\n  let png = null;\n  const left = Number(R.budget_ms) - (Date.now() - start);\n  if (ready && j.pic && left > 0) {\n    try {\n      const res = await helpers.httpRequest({ method: 'POST', url: 'http://127.0.0.1:8085/render', timeout: Math.max(1, Math.round(i === 0 ? left : Math.min(left, 8500))),\n        headers: { 'content-type': 'application/json' }, json: false, encoding: 'arraybuffer', returnFullResponse: true, ignoreHttpStatusErrors: true,\n        body: JSON.stringify({ template: 'progress', theme: R.theme === 'dark' ? 'dark' : 'light', lang: j.lang, data: j.pic }) });\n      if (res.statusCode === 200) png = Buffer.from(res.body).toString('base64');\n    } catch (e) { png = null; }\n  }\n  out.push({ json: { png, caption: j.caption || '', btn_text: j.btn_text || '' }, pairedItem: { item: i } });\n}\nreturn out;"
+        "jsCode": "// Waechter einer Bild-Folge (docs/reference/ui.md *Bild-Karten*), vor dem Senden in jeder Stelle, die den Bild-Maler ruft\n// (Pflicht: tests/cards/picture_sequence.test.mjs). Reines Skript ohne Import wie list_picture.js.\n//   checkPictureSequence(specs, texts, U) -> '' (gut) | 'part_missing' | 'part_single' | 'caption_missing'\n//     specs = die Bilder [{template, data}] in Sende-Reihenfolge, texts = die Zeile unter jedem Bild (gleich lang).\n//     Mehrere Bilder: jedes traegt data.part = core.list.picture_of {i, n}; jedes vor dem letzten eine Zeile darunter\n//     (sonst wirkt ein Folge-Bild wie die alte Karte noch einmal). Ein Bild: keine Marke.\n//     Ohne U (Sende-Stelle ohne Textkatalog, core.sub_hitl_send) prueft er statt des Wortlauts, dass jede Marke da und\n//     verschieden ist; den Wortlaut prueft dann der Test der Zuordnung (tests/cards/object_picture.test.mjs).\nfunction checkPictureSequence(specs, texts, U) {\n  var list = Array.isArray(specs) ? specs : [];\n  var n = list.length;\n  var part = function (s) { return String((s && s.data && s.data.part) || ''); };\n  if (n === 1) return part(list[0]) ? 'part_single' : '';\n  var seen = {};\n  for (var k = 0; k < n; k++) {\n    var p = part(list[k]);\n    var want = U ? U.fill(U.t('core.list.picture_of'), { i: k + 1, n: n }) : null;\n    if (!p || (want !== null && p !== want) || seen[p]) return 'part_missing';\n    seen[p] = true;\n  }\n  if (!Array.isArray(texts) || texts.length !== n) return 'caption_missing';\n  for (var j = 0; j < n - 1; j++) if (!String(texts[j] || '').trim()) return 'caption_missing';\n  return '';\n}\nconst R = $('Read cards config').first().json;\nconst ready = !R.error && !!R.theme && Number(R.budget_ms) > 0;\nconst helpers = this.helpers;\nconst start = Date.now();\nconst out = [];\nconst items = $input.all();\nfor (let i = 0; i < items.length; i++) {\n  const j = items[i].json;\n  let png = null;\n  const left = Number(R.budget_ms) - (Date.now() - start);\n  if (ready && j.pic && left > 0) {\n    try {\n      const res = await helpers.httpRequest({ method: 'POST', url: 'http://127.0.0.1:8085/render', timeout: Math.max(1, Math.round(i === 0 ? left : Math.min(left, 8500))),\n        headers: { 'content-type': 'application/json' }, json: false, encoding: 'arraybuffer', returnFullResponse: true, ignoreHttpStatusErrors: true,\n        body: JSON.stringify({ template: 'progress', theme: R.theme === 'dark' ? 'dark' : 'light', lang: j.lang, data: j.pic }) });\n      if (res.statusCode === 200) png = Buffer.from(res.body).toString('base64');\n    } catch (e) { png = null; }\n  }\n  // je Kredit ein Bild: keine Marke „Bild i von n“ (sonst Text)\n  if (png && checkPictureSequence([{ template: 'progress', data: j.pic }], [j.caption || ''])) png = null;\n  out.push({ json: { png, caption: j.caption || '', btn_text: j.btn_text || '' }, pairedItem: { item: i } });\n}\nreturn out;"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -296,8 +296,8 @@
           },
           "conditions": [
             {
-              "id": "46dc741f-d337-5f75-99f2-85f96502563d",
-              "leftValue": "={{ (Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\")) }}",
+              "id": "b8222175-46ef-5d34-8f71-bc87f0defede",
+              "leftValue": "={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -315,8 +315,122 @@
         1300,
         -100
       ],
-      "id": "e2e7e2e2-3693-54e1-a7d0-ddd861cee634",
-      "name": "Photo rejected?"
+      "id": "3629a214-b1ba-5b0b-a91d-5b714fa741e6",
+      "name": "Photo sent?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f43138a8-d5d9-5413-8f1c-629c8b691270",
+              "leftValue": "={{ !((Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\\d\\d$/.test(String(($json.body || {}).code || \"\"))) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1500,
+        60
+      ],
+      "id": "0e77ee1e-c61a-5db0-95e3-2947bd00f49b",
+      "name": "Retry photo?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "await new Promise((r) => setTimeout(r, 1500));\nreturn $input.all().map((it, i) => ({ json: it.json, pairedItem: { item: i } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        60
+      ],
+      "id": "9b53f576-cd56-5eed-9266-9da5a6428984",
+      "name": "Pause before retry"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8090/__telegram/sendPhoto",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify(({ chat_id: String($('Build message').item.json.chat_id), photo: $('Paint picture').item.json.png, caption: String($('Paint picture').item.json.caption || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'), buttons: ([[{ text: $('Build message').item.json.btn_ask, data: $('Build message').item.json.ask_data }], [{ text: $('Paint picture').item.json.btn_text, data: 'loan:text:' + String($('Build message').item.json.loan_id) }], [{ text: $('Build message').item.json.btn_off, data: 'cron_off:remind_loan_end' }]]) || null })) }}",
+        "options": {
+          "timeout": 17000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1900,
+        60
+      ],
+      "id": "e6a9a065-571f-5755-ae7e-8421087acf8c",
+      "name": "Send photo again",
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "__CRED_TELEGRAM_RELAY__",
+          "name": "Telegram relay (gateway)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e4a2cf3e-1c0e-56b8-a6ba-49e310a09e98",
+              "leftValue": "={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2100,
+        60
+      ],
+      "id": "8d57ddf2-9485-5969-a5ab-5b923c351a87",
+      "name": "Photo sent again?"
     },
     {
       "parameters": {
@@ -448,7 +562,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Bild statt Text, Text als Ersatz**\n\nPaint picture malt die Vorlage progress (packages/core/build/cards/progress.mjs) über den Bild-Maler 127.0.0.1:8085: Kopf mit dem frei werdenden Betrag, Feld-Reihe (nur wenn die DB fields liefert, Monatsnamen nur mit field_dates), darunter bei einer größeren letzten Rate eine Zeile mit Betrag, ob das Geld reicht, und der Marke „fehlt Geld“ nur bei fehlendem Geld. Send photo schickt das Bild geschützt über das Telegram-Relay des Gateways (New-TelegramSendPhotoNode) mit genau einer Zeile darunter (finance.dialog.loan_end_cap_*) und drei Knöpfen: Berater-Knopf und Abschalten wie im Text, dazwischen „Als Text zeigen“ (loan:text:<loan_id> -> Registry-Handler finance.fn_handle_loan_text_cb -> derselbe Wortlaut aus fn_loan_runoff_message, frisch gerechnet). Kein Bild (Maler fehlt, Zeitlimit, Einstellung cards.* fehlt), Foto abgelehnt (Photo rejected?: Gateway-Prüfung oder Telegram mit 4xx) oder Gateway ohne Antwort -> Send owner mit dem Text. Ein Zeitlimit oder ein 5xx von Telegram kann zugestellt sein -> kein Text, damit nie beides im Chat steht.",
+        "content": "## DB-Automatik\n**Bild statt Text, Text als Ersatz**\n\nPaint picture malt die Vorlage progress (packages/core/build/cards/progress.mjs) über den Bild-Maler 127.0.0.1:8085: Kopf mit dem frei werdenden Betrag, Feld-Reihe (nur wenn die DB fields liefert, Monatsnamen nur mit field_dates), darunter bei einer größeren letzten Rate eine Zeile mit Betrag, ob das Geld reicht, und der Marke „fehlt Geld“ nur bei fehlendem Geld. Send photo schickt das Bild geschützt über das Telegram-Relay des Gateways (New-TelegramSendPhotoNode) mit genau einer Zeile darunter (finance.dialog.loan_end_cap_*) und drei Knöpfen: Berater-Knopf und Abschalten wie im Text, dazwischen „Als Text zeigen“ (loan:text:<loan_id> -> Registry-Handler finance.fn_handle_loan_text_cb -> derselbe Wortlaut aus fn_loan_runoff_message, frisch gerechnet). Kein Bild (Maler fehlt, Zeitlimit, Einstellung cards.* fehlt), Foto nicht gesendet (das Relay meldet nicht ok:true, auch nach einem zweiten Versuch 1,5 s später; bei sicherem Nein, 4xx, ohne) -> Send owner mit dem Text. Kam das Foto trotz Fehlermeldung an, steht die Nachricht doppelt da.",
         "height": 340,
         "width": 560,
         "color": 4
@@ -634,48 +748,113 @@
         ]
       ]
     },
-    "Send photo": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Photo rejected?",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Send owner",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Photo rejected?": {
-      "main": [
-        [
-          {
-            "index": 0,
-            "node": "Send owner",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Note turn",
-            "type": "main"
-          }
-        ]
-      ]
-    },
     "Send owner": {
       "main": [
         [
           {
             "index": 0,
             "node": "Note turn",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send photo": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Photo sent?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Pause before retry",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Photo sent?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Note turn",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Retry photo?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Retry photo?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Pause before retry",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Send owner",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Pause before retry": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send photo again",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send photo again": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Photo sent again?",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Send owner",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Photo sent again?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Note turn",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Send owner",
             "type": "main"
           }
         ]

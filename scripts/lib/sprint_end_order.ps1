@@ -69,7 +69,7 @@ function Get-SprintOrderStartBlock($ToolInput, [string]$StandText, $LeadSince, [
         return "$($script:SprintOrderTag): Der Stand (.claude/plans/leitung-stand.md) hat keine lesbare Zeile 'Sprint: S<n>'; ohne sie lässt sich nicht prüfen, ob der Start zum laufenden Sprint gehört. Nächster Schritt: die Zeile im Stand ergänzen (Vorlage docs/reference/sessions.md *Stand-Datei*), dann erneut starten."
     }
     $stand = ConvertFrom-SprintEndStand $StandText
-    if ($stand.Uebergabe -and $LeadSince -and $LeadSince -lt $stand.Uebergabe) {
+    if ($stand.Uebergabe -and $LeadSince -and -not (Test-SprintEndNewLead $stand $LeadSince)) {
         return "$($script:SprintOrderTag): Die Übergabe läuft: Der frische Stand für Sprint S$current ist geschrieben ('Übergabe: $($stand.Uebergabe.ToString('yyyy-MM-dd HH:mm'))'), diese Leitung ist die alte. $($script:SprintOrderFlow) Nächster Schritt: Schritt 8 und 9 der Checkliste (Übergabe-Memory, register_sub_session.ps1 -Handover; Prüfung: $Check); Sessions für S$current startet die frische Leitung, die der Owner mit 'du bist die Leitung' startet."
     }
     $foreign = Get-ForeignSprint @(Get-SprintOrderStartLabels $ToolInput) $current

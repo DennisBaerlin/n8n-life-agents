@@ -214,6 +214,28 @@ Assert-That '-Clear -All laesst die Leitungs-Datei stehen (Zeile 1 unveraendert)
 $null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -Clear -All -MainRoot $fake
 Assert-That '-Clear -All zweimal: no-starts nur einmal' (@([System.IO.File]::ReadAllLines($leadFile) | Where-Object { $_ -eq 'no-starts' }).Count -eq 1)
 
+# Die Schreibzeit der Leitungs-Datei sagt, seit wann die Leitung angemeldet ist: Ein Nachtrag oder die erneute Anmeldung derselben
+# Session darf die alte Leitung im Uebergabe-Fenster nicht zur neuen machen.
+Write-Host 'register_sub_session behaelt die Anmelde-Zeit der Leitung:'
+$since = (Get-Date).AddDays(-2)
+function Reset-Lead { [System.IO.File]::WriteAllLines($leadFile, [string[]]@('local_1ead')); (Get-Item -LiteralPath $leadFile).LastWriteTime = $since }
+function Test-SinceKept { [Math]::Abs(((Get-Item -LiteralPath $leadFile).LastWriteTime - $since).TotalSeconds) -lt 2 }
+$savedId = $env:CLAUDE_CODE_HOST_SESSION_ID
+Reset-Lead
+$null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -Clear -All -MainRoot $fake
+Assert-That '-Clear -All haengt no-starts an, Anmelde-Zeit bleibt' ((Test-SinceKept) -and @([System.IO.File]::ReadAllLines($leadFile)) -contains 'no-starts')
+Reset-Lead
+$null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -NoStarts -MainRoot $fake
+Assert-That '-NoStarts: Anmelde-Zeit bleibt' ((Test-SinceKept) -and @([System.IO.File]::ReadAllLines($leadFile)) -contains 'no-starts')
+Reset-Lead
+$env:CLAUDE_CODE_HOST_SESSION_ID = 'local_1ead'
+$null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -Lead -MainRoot $fake
+Assert-That '-Lead derselben Session: Anmelde-Zeit bleibt' (Test-SinceKept)
+$env:CLAUDE_CODE_HOST_SESSION_ID = 'local_2ead'
+$null = & pwsh -NoProfile -ExecutionPolicy Bypass -File $reg -Lead -MainRoot $fake
+Assert-That '-Lead einer anderen Session: neue Anmelde-Zeit' ((-not (Test-SinceKept)) -and @([System.IO.File]::ReadAllLines($leadFile))[0] -eq 'local_2ead')
+$env:CLAUDE_CODE_HOST_SESSION_ID = $savedId
+
 Write-Host 'Owner-Vermerk "sprintende" (Ausweg bei nicht lesbarer Quelle):'
 . (Join-Path $repo 'scripts\lib\owner_vermerk.ps1')
 $vm = Join-Path $repo 'scripts\dev\owner_vermerk.ps1'

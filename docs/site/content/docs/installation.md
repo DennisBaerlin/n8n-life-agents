@@ -9,7 +9,7 @@ Es gibt zwei gleichwertige Wege. Der Bot kann danach in beiden dasselbe. Die Fra
 - **Ja, ich habe einen eigenen Linux-Server** (am besten eine virtuelle Maschine) und etwas Technik-Wissen: **Einrichter für Linux.** Ein Befehl im Terminal startet ihn, die Fragen beantwortest du in einem Fragebogen im Browser deines Laptops. Ins Internet kommt der Bot per Tunnel (empfohlen) oder FritzBox-Freigabe. Anleitung: [Auf einem Linux-Server](linux.html).
 - **Nein, ich habe einen Mac oder Windows-PC**, der durchlaufen kann, und kein Technik-Wissen: **Start-App.** Datei laden, App öffnen, die Fragen kommen im Fenster. Ins Internet kommt der Bot per Tunnel (empfohlen) oder FritzBox-Freigabe. Anleitung: [Installation mit der Start-App](start-app.html).
 
-Diese Seite sammelt, was für beide Wege gilt: was du vorher brauchst, wie der Bot ins Internet kommt, wie du Telegram verbindest, wie du Funktionen dazunimmst und welche Befehle es danach gibt. Den Ablauf der Einrichtung selbst beschreiben die Seiten der beiden Wege. Der Bot läuft auf beiden in Docker. Die Einrichtung bringt das **Grundsystem** mit (Telegram-Bot, Hilfe, Einrichtungs-Assistent, Erinnerungen); die Fach-Funktionen — Finanzen, Karriere, Nachlass, Dokumente — wählst du **einzeln** dazu (siehe [„Funktionen hinzufügen"](#funktionen-hinzufügen)). Wie Telegram deinen Rechner erreicht, ist eine der Fragen (siehe [„Erreichbarkeit"](#erreichbarkeit)): am einfachsten über einen **Tunnel**, den die Einrichtung selbst einrichtet.
+Diese Seite sammelt, was für beide Wege gilt: was du vorher brauchst, wie der Bot ins Internet kommt, wie du Telegram verbindest, wie du Funktionen dazunimmst und welche Befehle es danach gibt. Den Ablauf der Einrichtung selbst beschreiben die Seiten der beiden Wege. Der Bot läuft auf beiden in Docker. Die Einrichtung bringt das **Grundsystem** mit (Telegram-Bot, Hilfe, Einrichtungs-Assistent, Erinnerungen); die Fach-Funktionen — Finanzen, Karriere, Nachlass, Dokumente — wählst du **einzeln** dazu (siehe [„Funktionen hinzufügen"](#funktionen-dazunehmen)). Wie Telegram deinen Rechner erreicht, ist eine der Fragen (siehe [„Erreichbarkeit"](#erreichbarkeit)): am einfachsten über einen **Tunnel**, den die Einrichtung selbst einrichtet.
 
 ## Bevor du startest
 
@@ -30,7 +30,7 @@ Das Projekt selbst ist kostenlos (MIT-Lizenz) und braucht kein GitHub-Konto. Lau
 
 Auf beiden Wegen kommen **alle Fragen zuerst**, in einem Fragebogen (auf dem Linux-Server im Browser deines Laptops, bei der Start-App im Fenster): Weg ins Internet, Angaben über dich, Telegram-Bot, Anthropic- und (optional) Google-Schlüssel, welche Funktionen du willst und wohin gesichert wird. Vor jeder Frage erklärt ein kurzer Text, wofür die Angabe gebraucht wird, wo du sie bekommst und was passiert, wenn du sie überspringst. **Pflicht** sind Vorname, Nachname, Geburtsdatum, das Telegram-Bot-Token und der Anthropic-Schlüssel — ohne sie kann der Bot nicht mit dir sprechen. Jede Antwort wird sofort gespeichert: Brichst du ab, verlierst du nichts und machst beim nächsten Mal dort weiter.
 
-Nach der letzten Frage zeigt eine **Übersicht** alle Antworten (Geheimes nur als „gesetzt"). Erst mit deinem Ja geht die Installation los, vorher kannst du einzelne Angaben ändern oder abbrechen. Etwas später ändern oder nachtragen (z. B. ein neues Bot-Token) geht jederzeit mit `lifeagents reconfigure`.
+Nach der letzten Frage zeigt eine **Übersicht** alle Antworten (Geheimes nur als „gesetzt"). Erst mit deinem Ja geht die Installation los, vorher kannst du einzelne Angaben ändern oder abbrechen. Etwas später ändern oder nachtragen (z. B. ein neues Bot-Token) geht jederzeit mit `lifeagents reconfigure`; nur den Weg ins Internet kannst du nicht mehr wechseln.
 
 Hast du den Tunnel gewählt, richtet die Installation Tailscale ein und zeigt dir den Anmelde-Link (siehe [„Weg 1: Tunnel"](#tunnel)). Zum Schluss kommt der [Telegram-Schritt](#mit-telegram-verbinden).
 
@@ -39,24 +39,32 @@ Hast du den Tunnel gewählt, richtet die Installation Tailscale ein und zeigt di
 Ein einziger Durchlauf richtet alles ein:
 
 - **PostgreSQL 17** (die Datenbank) — die Hauptversion bleibt fest.
-- **n8n 2.49.9** (die Workflow-Engine, auf der Orchestrator und alle Agenten laufen).
+- **n8n 2.49.9** (das Programm im Hintergrund, siehe [unten](#n8n-zugang)).
 - Beim **Tunnel**: **Tailscale**. Es lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch.
 - Beim **FritzBox-Weg** bringt der Verbund seinen eigenen Türsteher (HTTPS-Zugang) mit; er lässt nach außen ausschließlich den Telegram-Nachrichtenweg durch und sperrt alles andere.
 - Das komplette **Datenbank-Schema** samt Grunddaten (Modell-Liste, zentrale Einstellungen, die englischen Verhaltens-Anweisungen der Agenten — keine persönlichen Daten).
-- Die **Owner-Einrichtung:** dein n8n-Zugang wird angelegt, ein interner Zugriffsschlüssel erzeugt, Lese-Rollen für die Datenbank eingerichtet und der Telegram-Bot vorbereitet.
+- **Deine Einrichtung als Besitzer:** das Programm im Hintergrund wird eingerichtet, die Verbindung zu deinen gespeicherten Daten wird eingerichtet und der Telegram-Bot wird vorbereitet.
 - Die **Workflows des Grundsystems** (Orchestrator, Hilfe, Einrichtungs-Assistent, Erinnerungen, Werkzeuge) werden eingespielt und aktiviert.
-- Die Betriebs-Befehlszeile **`lifeagents`** (siehe [unten](#betrieb-danach-die-lifeagents-befehlszeile)).
+- Das Hilfsprogramm **`lifeagents`** für später (siehe [unten](#befehle)).
 - Die **Fach-Funktionen** (Finanzen, Karriere, Nachlass & Vorsorge, Dokumente) sind eigene Pakete. Welche davon gleich mitkommen sollen, fragt der Fragebogen bei der Erstinstallation — als Auswahl-Liste mit einem Satz je Funktion; „Nur Grundsystem" heißt: später. Das Grundsystem läuft auch ganz ohne sie: Fragst du den Bot nach etwas aus einem nicht installierten Bereich, sagt er dir freundlich, dass die Funktion fehlt, und (dir als Besitzer) mit welchem Befehl du sie nachinstallierst.
 
-## Funktionen hinzufügen
+## Das Programm im Hintergrund {#n8n-zugang}
 
-Die Fach-Funktionen sind eigene **Pakete** (mehr dazu unter [Pakete](pakete.html)). Hast du bei der Installation „Nur Grundsystem" gewählt oder willst du später mehr, installierst du sie, wann du willst — einzeln oder mehrere auf einmal:
+Im Alltag musst du dazu nichts tun: Im Hintergrund arbeitet n8n, das Programm, auf dem alle Funktionen deines Assistenten laufen. Alles Alltägliche erledigst du im Chat mit deinem Assistenten.
+
+Das Konto samt Passwort für n8n legt die Einrichtung selbst an, sowohl mit der Start-App als auch auf einem Linux-Server. Dieses Passwort wird dir nicht angezeigt, und für dich ist kein Zugang zu n8n vorgesehen, weil du dort nichts einstellen musst.
+
+## Funktionen hinzufügen {#funktionen-dazunehmen}
+
+Die Fach-Funktionen sind eigene **Pakete** (mehr dazu unter [Pakete](pakete.html)). Hast du bei der Installation „Nur Grundsystem" gewählt oder willst du später mehr, installierst du sie, wann du willst — einzeln oder mehrere auf einmal. Tippe den Befehl im Textfenster ein (so geht das: [So gibst du einen Befehl ein](#befehle)):
 
 ```bash
 lifeagents package install
 ```
 
 Es öffnet sich eine Auswahl-Liste (Leertaste markiert, Enter startet). Danach läuft es wie bei der Erstinstallation: **erst alle Fragen** der gewählten Pakete — zum Beispiel die Zugänge für die Job-Suche oder dein Bundesland für Fristen im Nachlass-Bereich, jeweils mit Erklärung —, dann die **Übersicht vor dem Installieren** (prüfen, einzeln ändern oder abbrechen), dann eine Zeile je Paket (✓ fertig / ✗ Problem) und zum Schluss eine Zusammenfassung. Dein Bot kennt die neue Funktion sofort; `/help` und das Telegram-Befehlsmenü passen sich automatisch an. Ein Paket lässt sich später vorübergehend ausschalten (`lifeagents package deactivate`) oder wieder entfernen (`lifeagents package uninstall`).
+
+**Ausgeschaltet oder nicht fertig eingerichtet?** Eine ausgeschaltete Funktion schaltest du mit `lifeagents package activate` wieder ein. Ist eine Funktion nicht fertig eingerichtet, holst du das mit `lifeagents package install` nach. Beide Befehle zeigen dir eine Auswahl-Liste.
 
 **Updates behalten deine Auswahl:** `lifeagents update` aktualisiert genau das Grundsystem und die Pakete, die du installiert hast — ein entferntes Paket kommt nicht zurück, ein ausgeschaltetes bleibt aus, und Einstellungen, die du selbst geändert hast, bleiben erhalten.
 
@@ -66,7 +74,7 @@ Es öffnet sich eine Auswahl-Liste (Leertaste markiert, Enter startet). Danach l
 
 **Zeitzone des Haushalts:** Erinnerungen, Zeitpläne und „heute“ (zum Beispiel das Buchungsdatum, wenn du keins nennst) richten sich nach der Zeitzone **Europe/Berlin**, nicht nach der Uhr des Servers. Viele Container-Vorlagen laufen auf UTC; dort lagen Erinnerungen bisher ein bis zwei Stunden später, und kurz nach Mitternacht galt noch der Vortag. Bestehende Installationen stellen beim nächsten `lifeagents update` automatisch um. Wer woanders wohnt, setzt beim Installieren `HOUSEHOLD_TIMEZONE` (z. B. `HOUSEHOLD_TIMEZONE=Europe/Vienna` in der `--unattended`-Datei). Der Wert wird gespeichert und bleibt bei jedem Update erhalten.
 
-**Jedes Update sichert vorher:** Wechselt ein Update die Version (eine neue Version des Projekts oder von n8n, Node.js bzw. PostgreSQL), wartet der Installer kurz laufende Agenten-Schritte ab, hält n8n an und legt eine **verschlüsselte Sicherung der ganzen Datenbank** unter `/var/backups/lifeagents/` an (die letzten zwei bleiben liegen). Erst danach wird getauscht; bei einer neuen n8n-Version stellt n8n seine Tabellen um, das kann einige Minuten dauern. Offene Bestätigungen bleiben erhalten. Bricht das Update ab, setzt ein erneutes `lifeagents update` mit derselben Sicherung fort, und `lifeagents doctor` weist darauf hin. Willst du zurück zur vorherigen Version, holt `lifeagents rollback` die Daten von vor dem Update zurück und spielt den vorherigen Stand ein (fragt vorher nach, weil alles seit der Sicherung verloren geht). Erneut dieselbe Version einspielen (z. B. `lifeagents reconfigure`) sichert nicht.
+**Jedes Update sichert vorher:** Wechselt ein Update die Version (eine neue Version des Projekts oder von n8n, Node.js bzw. PostgreSQL), wartet der Installer kurz laufende Agenten-Schritte ab, hält n8n an und legt eine **verschlüsselte Sicherung der ganzen Datenbank** an. Sie liegt auf dem Rechner, auf dem dein Assistent läuft; die letzten zwei Sicherungen bleiben liegen. Erst danach wird getauscht; bei einer neuen n8n-Version stellt n8n seine Tabellen um, das kann einige Minuten dauern. Offene Bestätigungen bleiben erhalten. Bricht das Update ab, setzt ein erneutes `lifeagents update` mit derselben Sicherung fort, und `lifeagents doctor` weist darauf hin. Willst du zurück zur vorherigen Version, holt `lifeagents rollback` die Daten von vor dem Update zurück und spielt den vorherigen Stand ein (fragt vorher nach, weil alles seit der Sicherung verloren geht). Erneut dieselbe Version einspielen (z. B. `lifeagents reconfigure`) sichert nicht.
 
 ## Erreichbarkeit
 
@@ -77,7 +85,7 @@ Damit Telegram deinem Bot Nachrichten schicken kann, muss dein Rechner **von au�
 | **Tunnel (Tailscale)**, empfohlen | jeden Anschluss, auch ohne eigene IPv4-Adresse (DS-Lite) | ein kostenloses Tailscale-Konto, sonst nichts |
 | **FritzBox** | FritzBox mit eigener IPv4-Adresse, ohne fremdes Konto | zwei MyFRITZ!-Freigaben in der FritzBox; Port 80 und 443 müssen noch frei sein |
 
-Ändern geht später jederzeit: `lifeagents reconfigure core` → „Weg ins Internet“. Hast du früher mit `install.sh` installiert und einen eigenen Reverse Proxy mit eigener Domain, gilt der Hinweis unter [Reverse Proxy (bestehende Installationen)](#reverse-proxy).
+Den Weg legst du bei der Einrichtung fest. Später wechseln geht nicht. Beim FritzBox-Weg kannst du nur die Internet-Adresse ändern (siehe [FritzBox einrichten](fritzbox.html)). Hast du früher mit `install.sh` installiert und einen eigenen Reverse Proxy mit eigener Domain, gilt der Hinweis unter [Reverse Proxy (bestehende Installationen)](#reverse-proxy).
 
 ### Weg 1: Tunnel (empfohlen) {#tunnel}
 
@@ -98,7 +106,7 @@ Wählst du **Über meine FritzBox**, prüft die Einrichtung zuerst, ob dein Ansc
 
 ## Reverse Proxy (bestehende Installationen) {#reverse-proxy}
 
-Die neue Einrichtung bietet keinen eigenen Reverse Proxy an: Den Türsteher bringt sie mit (Tunnel oder FritzBox-Weg). Dieser Abschnitt gilt nur für eine **bestehende Installation**, die früher mit `install.sh` und einem eigenen Reverse Proxy (zum Beispiel Caddy) eingerichtet wurde. Der Proxy ist der „Türsteher“ zwischen Internet und deinem Server: Er nimmt die verschlüsselten HTTPS-Verbindungen von Telegram an und reicht **nur** die Telegram-Pfade an n8n weiter. Die n8n-Oberfläche bleibt so privat.
+Die neue Einrichtung bietet keinen eigenen Reverse Proxy an: Den Türsteher bringt sie mit (Tunnel oder FritzBox-Weg). Dieser Abschnitt gilt nur für eine **bestehende Installation**, die früher mit `install.sh` und einem eigenen Reverse Proxy (zum Beispiel Caddy) eingerichtet wurde. Eine solche Installation läuft weiter, bekommt aber keine Updates mehr. Das kannst du tun: auf einen frischen Rechner umziehen, deine Daten kommen mit (siehe [Neuer Rechner](sicherung.html#neuer-rechner)). Der Proxy ist der „Türsteher“ zwischen Internet und deinem Server: Er nimmt die verschlüsselten HTTPS-Verbindungen von Telegram an und reicht **nur** die Telegram-Pfade an n8n weiter. Die n8n-Oberfläche bleibt so privat.
 
 - Leite **ausschließlich** diese Adress-Pfade an n8n weiter, alles andere soll der Proxy abweisen:
   - `/webhook/*`, `/webhook-waiting/*`, `/webhook-waiting-telegram`
@@ -106,7 +114,7 @@ Die neue Einrichtung bietet keinen eigenen Reverse Proxy an: Den Türsteher brin
 - Reiche die Header `X-Forwarded-For`, `X-Forwarded-Host` und `X-Forwarded-Proto` an n8n durch (Caddy macht das automatisch).
 - Sorge für ein gültiges HTTPS-Zertifikat (zum Beispiel Let's Encrypt) auf deiner Domain.
 
-Die fertige Konfiguration für deinen Proxy zeigt `lifeagents proxy show` (sie liegt auch in `/etc/lifeagents/reverse-proxy.caddyfile`); steht dein Proxy auf einem anderen Rechner, stellst du mit `lifeagents proxy set <IP>` um. Läuft der Bot nach einer Änderung nicht, prüft `lifeagents doctor`.
+Die fertige Konfiguration für deinen Proxy zeigt `lifeagents proxy show` (sie liegt auch in `/etc/lifeagents/reverse-proxy.caddyfile`); steht dein Proxy auf einem anderen Rechner, stellst du mit `lifeagents proxy set <IP>` um. Datei und Umstell-Befehl gibt es nur bei diesen alten Installationen. Läuft der Bot nach einer Änderung nicht, prüft `lifeagents doctor`.
 
 ## FritzBox einrichten
 
@@ -146,9 +154,17 @@ Die Abschluss-Übersicht im Terminal endet mit einem kurzen Fahrplan — dasselb
 
 Was eingeladene Haushaltsmitglieder tun, steht auf [Erste Schritte](erste-schritte.html).
 
+## So gibst du einen Befehl ein {#befehle}
+
+Befehle tippst du in ein Textfenster, nicht in den Chat. Die Programme deines Assistenten laufen auf deinem Rechner in „Docker“ (einer Art abgeschlossener Kiste); darum steht vor jedem Befehl ein kurzer Vorsatz. Auf dieser Seite stehen alle Befehle ohne ihn, tippe ihn immer davor. Der Vorsatz heißt `docker exec -it lifeagents-master`; aus `lifeagents reconfigure core` wird also `docker exec -it lifeagents-master lifeagents reconfigure core`.
+
+- **Start-App auf dem Mac:** Öffne das Programm „Terminal“ (suche es mit der Lupe oben rechts) und tippe `docker exec -it lifeagents-master lifeagents doctor`. Das ist die Prüfung, die du bei Problemen brauchst.
+- **Start-App auf dem Windows-PC:** Öffne das Startmenü, tippe „PowerShell“ und öffne das Programm. Dort tippst du denselben Befehl: `docker exec -it lifeagents-master lifeagents doctor`.
+- **Einrichter für Linux (eigener Server):** Tippe den Befehl im Terminal deines Servers (dort, wo du den Einrichter gestartet hast). Gehört dein Konto nicht zu den Verwaltern, setze `sudo` davor: `sudo docker exec -it lifeagents-master lifeagents doctor`. `sudo` gibt dir für diesen einen Befehl die nötigen Rechte.
+
 ## Betrieb danach: die `lifeagents`-Befehlszeile
 
-Nach der Installation steht dir auf der Maschine eine kleine Befehlszeile (CLI) für den laufenden Betrieb zur Verfügung. **Du musst dir die Befehle nicht merken:** tippst du nur `lifeagents` (ohne alles), öffnet sich ein Menü, durch das du mit den **Pfeiltasten** navigierst und mit **Enter** auswählst — und lässt du bei einem Befehl das Argument weg (z. B. den Paketnamen bei `package install`), bietet dir die CLI eine Auswahl-Liste an; bei Mehrfachwahl markierst du Einträge mit der **Leertaste**. In Skripten und ohne Terminal verhält sich alles exakt wie eine klassische CLI (kein Menü). Die Tabelle hier ist nur der grobe Überblick — die **vollständige, immer aktuelle Referenz** (alle Befehle, Unterbefehle und Optionen) zeigt dir `lifeagents help` und je Bereich `lifeagents <befehl> help` direkt auf der Maschine; diese Hilfe-Ausgabe wird automatisch gegen den Code geprüft und kann nicht veralten:
+Nach der Installation steht dir auf der Maschine eine kleine Befehlszeile (das Programm `lifeagents`, das du im Textfenster bedienst) für den laufenden Betrieb zur Verfügung. **Du musst dir die Befehle nicht merken:** tippst du nur `lifeagents` (ohne alles), öffnet sich ein Menü, durch das du mit den **Pfeiltasten** navigierst und mit **Enter** auswählst — und lässt du bei einem Befehl den Namen weg (z. B. den Paketnamen bei `package install`), bietet dir die Befehlszeile eine Auswahl-Liste an; bei Mehrfachwahl markierst du Einträge mit der **Leertaste**. In Skripten und ohne Terminal verhält sich alles exakt wie ein gewöhnliches Befehlszeilen-Programm (kein Menü). Die Tabelle hier ist nur der grobe Überblick — die **vollständige, immer aktuelle Referenz** (alle Befehle, Unterbefehle und Optionen) zeigt dir `lifeagents help` und je Bereich `lifeagents <befehl> help` direkt auf der Maschine; diese Hilfe-Ausgabe wird automatisch gegen den Code geprüft und kann nicht veralten:
 
 | Befehl | Wofür |
 |---|---|
@@ -156,7 +172,7 @@ Nach der Installation steht dir auf der Maschine eine kleine Befehlszeile (CLI) 
 | `lifeagents update` | Holt die neueste Version, spielt sie ein und wendet nötige Datenbank-Änderungen automatisch mit an — für das Grundsystem und genau die Pakete, die du installiert hast. Führt eine neue Version neue Einstellungen ein, fragt das Update genau diese einmalig nach — bereits Beantwortetes nie wieder. Dasselbe passiert, wenn du in der Update-Karte im Chat auf **Jetzt aktualisieren** tippst. |
 | `lifeagents rollback` | Nach einem gescheiterten Update zurück zur vorherigen Version: holt die Daten aus der Sicherung von direkt vor dem Update zurück und spielt den vorherigen Stand ein. Fragt vorher nach, denn was seit der Sicherung gespeichert wurde, geht verloren. Mehr unter [Wenn ein Update fehlschlägt](update-hilfe.html). |
 | `lifeagents package …` | Fach-Pakete wie Finanzen oder Karriere anzeigen, nachinstallieren oder entfernen; ohne Paketnamen öffnet sich eine Auswahl-Liste (bei `install` mit Leertasten-Mehrfachwahl, erst alle Fragen, dann eine Übersicht zum Prüfen, dann die Installation); `reconfigure` trägt übersprungene Zugangsdaten eines Pakets (z. B. die Job-Quellen des Karriere-Pakets) später nach (mehr dazu unter [Pakete](pakete.html)). |
-| `lifeagents reconfigure` | Angaben nach der Installation ändern oder nachtragen — mit Auswahl-Liste: **Grundsystem** (Weg ins Internet samt Internet-Adresse, Telegram-Bot-Token, Anthropic- und Google-Schlüssel; Enter behält den bisherigen Wert) oder die Zugangsdaten eines Pakets. Danach richtet es alles neu ein, wie ein Update ohne Download. „Unverändert neu anwenden" repariert z. B. eine verlorene Telegram-Verbindung. |
+| `lifeagents reconfigure` | Angaben nach der Installation ändern oder nachtragen — mit Auswahl-Liste: **Grundsystem** (Telegram-Bot-Token, Anthropic- und Google-Schlüssel, beim FritzBox-Weg auch die Internet-Adresse; Enter behält den bisherigen Wert) oder die Zugangsdaten eines Pakets. Danach richtet es alles neu ein, wie ein Update ohne Download. „Unverändert neu anwenden" repariert z. B. eine verlorene Telegram-Verbindung. |
 | `lifeagents config …` | Zentrale Einstellungen ansehen oder ändern, z. B. welches Modell ein Agent nutzt oder ob ein Zeitplan aktiv ist. `list` zeigt je Paket alle Einstellungen mit einem Satz, was sie bewirken, und markiert selbst geänderte Werte mit `*` (sie überleben Updates); `set` zeigt diesen Satz vor der Eingabe noch einmal und prüft den neuen Wert (ein falscher Zeitplan oder eine Zahl außerhalb des erlaubten Bereichs wird mit Erklärung abgelehnt); `reset` holt den Standardwert zurück. Jede Änderung wirkt ohne Neuinstallation: ein geänderter Zeitplan sofort, z. B. `lifeagents config set schedule score_jobs '0 11 * * 1-5'` (werktags 11 Uhr), ein anderes KI-Modell beim nächsten Einsatz, z. B. `lifeagents config set model web_search claude-haiku-latest`. |
 | `lifeagents proxy show` | Zeigt, wie dein Assistent von außen erreichbar ist (Tunnel oder FritzBox-Weg); verändert nichts. |
 | `lifeagents household …` | Haushaltsmitglieder einladen, verbinden, entfernen oder sperren. |
@@ -165,6 +181,30 @@ Nach der Installation steht dir auf der Maschine eine kleine Befehlszeile (CLI) 
 | Entfernen | Nicht über `lifeagents`: Auf dem Linux-Server `bash setup.sh --uninstall` (siehe [Entfernen](linux.html#entfernen)), mit der Start-App der Menüpunkt **Deinstallieren**. Daten werden nur nach Rückfrage gelöscht. |
 | `lifeagents version` | Zeigt, welche Version gerade installiert ist. |
 | `lifeagents help` | Die vollständige Befehls-Referenz (je Bereich: `lifeagents <befehl> help`). |
+
+## KI-Schlüssel ersetzen {#ki-key-tauschen}
+
+Nimmt Anthropic den KI-Schlüssel nicht mehr an (zum Beispiel, weil du ihn gelöscht hast), macht dein Assistent Pause und sagt es im Chat. Mit einem neuen Schlüssel geht es weiter:
+
+1. Lege bei Anthropic einen neuen Schlüssel an (öffne `platform.claude.com/settings/keys`, melde dich an und tippe auf **Create Key**, das heißt „Schlüssel erstellen“) und kopiere ihn gleich. Anthropic zeigt den Schlüssel nur einmal an.
+2. Gib im Textfenster `lifeagents reconfigure core` ein (so geht das: [So gibst du einen Befehl ein](#befehle)).
+3. Wähle mit den Pfeiltasten **Angaben ändern …** und drücke **Enter**. Wähle dann **Anthropic-API-Schlüssel** und füge den neuen Schlüssel ein.
+4. Wähle **Fertig — speichern und anwenden**. Dein Assistent richtet sich neu ein, das dauert einige Minuten.
+5. Tippe im Chat in der Nachricht, mit der dein Assistent die Pause gemeldet hat, auf **Anleitung zum Schlüssel** und unter der Anleitung auf **Erledigt – KI prüfen**. Dein Assistent prüft sofort, ob er wieder antworten kann.
+
+Den alten Schlüssel kannst du bei Anthropic danach löschen.
+
+## Sprachnachrichten einrichten {#sprachnachrichten}
+
+Damit dein Assistent Sprachnachrichten versteht, braucht er einen Schlüssel von Google, und zwar im bezahlten Tarif, nicht in der kostenlosen Stufe. Nur dann nutzt Google deine Daten laut Google nicht zum Training. So richtest du das ein:
+
+1. Öffne `aistudio.google.com` und melde dich mit deinem Google-Konto an. Tippe auf **Get API key**, dann auf **Create API key** (das heißt „Schlüssel erstellen“) und kopiere den Schlüssel.
+2. Schalte bei Google für den neuen Schlüssel die Abrechnung ein (Google nennt den Bereich dazu „Projekt“). Das ist der bezahlte Tarif, Google rechnet dann nach Verbrauch mit dir ab.
+3. Gib im Textfenster `lifeagents reconfigure core` ein (so geht das: [So gibst du einen Befehl ein](#befehle)).
+4. Wähle mit den Pfeiltasten **Angaben ändern …** und drücke **Enter**. Wähle dann **Google-API-Schlüssel** und füge den Schlüssel ein.
+5. Wähle **Fertig — speichern und anwenden**. Nach einigen Minuten versteht dein Assistent Sprachnachrichten. Sprachnachrichten von vorher müssen noch einmal geschickt werden.
+
+Klappt es trotz eingetragenem Schlüssel nicht, prüfe bei Google den bezahlten Tarif und trag den Schlüssel mit denselben Schritten neu ein.
 
 ## Etwas stimmt nicht?
 

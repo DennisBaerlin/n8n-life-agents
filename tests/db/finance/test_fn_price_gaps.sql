@@ -106,6 +106,20 @@ BEGIN
     RAISE EXCEPTION 'FAIL [5 feed zurueck]: feed_down=% latch=%', r->>'feed_down', v_state; END IF;
   RAISE NOTICE 'PASS fn_price_gaps [Feed-Ausfall erkannt + nach erstem frischen Kurs re-armt]';
 
+  -- (5b) alte Hand-Kurse: kein Feed-Ausfall (kein Abruf fiel aus), je Luecke manual=true; Feed-Kurs manual=false
+  DELETE FROM finance.market_prices;
+  INSERT INTO finance.market_prices (symbol, price, currency, as_of, source) VALUES
+    ('PGA', 50, 'EUR', current_date - core.fn_config_require('finance', 'finance', 'manual_rate_stale_days')::int - 1, finance.fn_manual_rate_source()),
+    ('PGB', 44, 'EUR', current_date - core.fn_config_require('finance', 'finance', 'manual_rate_stale_days')::int - 1, finance.fn_manual_rate_source()),
+    ('PGC', 30, 'EUR', current_date - v_days - 3, 'yahoo');
+  r := finance.fn_price_gaps();
+  IF (r->>'feed_down')::boolean
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'gaps') x WHERE x->>'symbol' = 'PGA' AND x->>'status' = 'stale' AND (x->>'manual')::boolean
+                   AND (x->>'age_days')::int = core.fn_config_require('finance', 'finance', 'manual_rate_stale_days')::int + 1)
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'gaps') x WHERE x->>'symbol' = 'PGC' AND NOT (x->>'manual')::boolean) THEN
+    RAISE EXCEPTION 'FAIL [5b Hand-Kurs]: %', r; END IF;
+  RAISE NOTICE 'PASS fn_price_gaps [alter Hand-Kurs: kein Feed-Ausfall, manual=true]';
+
   -- (6) Rollen-Perspektive finance_rw (Kurs-Cron-Credential)
   SET LOCAL ROLE finance_rw;
   r := finance.fn_price_gaps();

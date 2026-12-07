@@ -6,13 +6,11 @@
 # identische Fakten) und waehlt die Personas selbst. Die Personas werden per Index
 # auf zwei Modell-Lanes verteilt (gerade -> Lane A, ungerade -> Lane B). Die Lane-Modelle
 # kommen zur Laufzeit aus core.config (model.panel_a / model.panel_b, Load model config), Default Claude Sonnet + Claude
-# Opus = zwei Modell-Stufen -> zwei unabhaengige Meinungen. Rueckgabe: Array {role, model, opinion}; kein Synthesizer im Tool,
+# Opus = zwei Modell-Stufen -> zwei unabhaengige Meinungen (Wechsel: lifeagents config set model panel_a <key>). Rueckgabe: Array {role, model, opinion}; kein Synthesizer im Tool,
 # der (staerkere) Advisor synthetisiert selbst und benennt Dissens explizit.
 # Lanes laufen sequentiell (kein Merge-Node-Risiko); jede Lane onError continue ->
 # faellt eine aus, liefert die andere trotzdem.
 function Build-ExpertPanel {
-    # Lane-Modelle zur Laufzeit (model.panel_a / model.panel_b), Default Claude Sonnet + Claude Opus (zwei Modell-Stufen =
-    # zwei unabhaengige Meinungen). Wechsel: lifeagents config set model panel_a <key>.
     $trig = Build-Trigger @('question', 'dossier', 'personas')
 
     # Personas parsen + auf Lanes verteilen + Lane-Prompts bauen (deterministisch, kein LLM)

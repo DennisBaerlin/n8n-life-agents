@@ -11,7 +11,7 @@
 #   * taps           — Bestaetigungs-Fragen: Tipp simulieren (Invoke-HitlResume), Folge-Frage/Ergebnis-Zeile pruefen.
 #   * expect_sql     — nach dem Lauf: [{sql, expect}], die erste Ergebniszeile muss genau expect sein (z. B. was gemerkt wurde).
 #   * tg_fail        — Bot-API-Methode, die waehrend des Falls scheitert (Mock-Schalter /__fail); der Versuch steht trotzdem im Log.
-#   * tg_fail_code   — HTTP-Status dieses Scheiterns (Standard 400 = sicher abgelehnt; 504 = Ausgang unklar).
+#   * tg_fail_code   — HTTP-Status dieses Scheiterns (Standard 400 = sicher abgelehnt, kein zweiter Versuch; 5xx/504 = zweiter Versuch, dann Ersatz).
 #   * pause_timers   — true: waehrend des Falls ruhen die Zeitgeber (Verbund: die Tick-Schleife), die sonst seed_sql ueberschreiben.
 #   * harness / harness_body / harness_actor — statt des Crons einen Test-Eingang (Webhook) ausloesen; actor = wer den Schritt ausloest.
 #   * mock_llm_scenario — Mock-LLM-Szenario nur fuer diesen Fall.

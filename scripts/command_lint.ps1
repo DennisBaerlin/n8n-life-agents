@@ -116,4 +116,4 @@ foreach ($l in $langs) {
 
 if ($fails -eq 0) { Write-Host "command_lint: OK ($($registered.Count) Befehl(e) registriert, Router + /help-Doku konsistent)" -ForegroundColor Green }
 else { Write-Host "command_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

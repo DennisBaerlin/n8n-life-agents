@@ -4,6 +4,8 @@ title: "Finanzberater"
 
 Neben dem [Buchhalter](buchhalter.html), der bucht und verwaltet, gibt es einen zweiten Finanz-Agenten: den Finanzberater. Er interviewt dich zu deinen Zielen, denkt strategisch mit, recherchiert und pflegt einen schriftlichen Finanzplan. Was er **nicht** tut: buchen. Das ist bewusst so gebaut, nicht nur eine Regel im Prompt.
 
+**Keine Beratung durch Fachleute:** Der Finanzberater gibt dir Empfehlungen und beantwortet Fragen wie „lohnt sich das?“, ersetzt aber keine Finanz- oder Anlageberatung durch Fachleute. Bei Entscheidungen mit viel Geld oder langer Wirkung (Kredit, Anlage, Altersvorsorge) sprich zusätzlich mit einer Beratungsstelle oder einer unabhängigen Honorarberatung. Dieser Hinweis steht auch im Chat unter `/help`.
+
 ## Bucht nie (technisch erzwungen)
 
 Der Finanzberater bekommt keine Werkzeuge (Tools) in die Hand, mit denen er Kontostände oder Buchungen verändern könnte. Er liest deine Finanzdaten und formuliert daraus einen Plan. Dauerhaft speichert er nur Plan-Abschnitte, die Veröffentlichung des fertigen Plans und Mess-Punkte für den Monitor. Bei deinen Daten gibt es genau zwei Ausnahmen: Er ordnet deine Depot-Positionen den Bausteinen deines Plans zu (siehe unten), und er trägt fehlende Mindestdaten des Plans selbst ein, nämlich ein Geld-Konto, ein regelmäßiges Einkommen oder eine regelmäßige Ausgabe (siehe unten, „Damit ein Plan sinnvoll wird“). Für alles brauchst du jedes Mal zu bestätigen, über das Bestätigungs-Gate (siehe [Chatten & Bestätigen](chatten-bestaetigen.html)). Was ihr im Gespräch vereinbart, etwa ein neues Sparziel, merkt er sich zum Eintragen vor (siehe [Vereinbartes eintragen](#vereinbartes-eintragen)); eingetragen wird es danach mit eigener Bestätigung.
@@ -104,7 +106,9 @@ Bei „Lohnt sich das?"-Fragen sucht der Finanzberater aktuelle Informationen im
 
 ## Meldet sich nur bei echten Neuigkeiten
 
-Der Finanzberater spammt dich nicht. Er meldet sich proaktiv nur, wenn sich etwas **neu** von deinem Plan entfernt hat (Abweichungs-Check), und fasst dir in regelmäßigem Abstand einen kompakten Überblick zusammen (Quartals-Digest). Konkrete Schwellenwerte aus dem Plan — etwa „bei Kurs X nachkaufen" oder „in sechs Monaten die Rentenentscheidung neu prüfen" — kann er als Mess-Punkt an den [Monitor](monitor-guide.html) übergeben, der sie dauerhaft im Hintergrund beobachtet. Ändern oder löschen kannst du einen solchen Mess-Punkt danach nur noch über den Monitor selbst.
+Der Finanzberater spammt dich nicht. Er meldet sich proaktiv nur, wenn sich etwas **neu** von deinem Plan entfernt hat (Abweichungs-Check), und fasst dir in regelmäßigem Abstand einen kompakten Überblick zusammen (Quartals-Digest). Konkrete Schwellenwerte aus dem Plan — etwa „bei Kurs X nachkaufen" oder „in sechs Monaten die Rentenentscheidung neu prüfen" — kann er als Mess-Punkt an den [Monitor](monitor-guide.html) übergeben, der sie dauerhaft im Hintergrund beobachtet.
+
+Zwei Hinweise kommen dabei von selbst, jeweils einmal je Lage: Reicht das Geld auf einem Konto, von dem Sparpläne abgehen, absehbar nicht mehr, schickt er eine Karte mit dem Verlauf als Bild, dem Tag, ab dem es fehlt, und dem Betrag, der im Monat fehlt; **Lösungen zeigen** holt den Berater mit Vorschlägen dazu. Hat dein veröffentlichter Plan noch Lücken (etwa ein Abschnitt, der nie besprochen wurde, oder ein fehlendes Notgroschen-Ziel), erinnert er dich mit dem Knopf **Plan weiter ausfüllen** daran; **Plan-Hinweise abschalten** stellt solche Erinnerungen ab. Ändern oder löschen kannst du einen solchen Mess-Punkt danach nur noch über den Monitor selbst.
 
 Fehlt für ein Konto der Wechselkurs, sagt er bei einem Sparziel nicht „hinter Plan“. Er nennt das Konto einmal und schreibt beim Ziel „mindestens“.
 

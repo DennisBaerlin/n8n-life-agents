@@ -7,7 +7,7 @@
 # Fehlt die Bibliothek oder wirft die Pruefung -> deny (fail-closed); andere Werkzeuge und Dateien ausserhalb der Vorschau-Ordner
 # laufen ohne Pruefung durch. Test: scripts/dev/preview_review_stamp_test.ps1. ASCII-only + Compact-JSON (OEM-Codepage).
 param([string]$HookInput)   # direkt gestartet: stdin
-$inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
+$inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd() }
 try { $j = $inp | ConvertFrom-Json } catch { exit 0 }
 $tool = [string]$j.tool_name
 if ($tool -notmatch '^(SendUserFile|AskUserQuestion|mcp__claude-artifacts__publish_files)$') { exit 0 }

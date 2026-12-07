@@ -67,6 +67,21 @@
               "name": "emoji"
             },
             {
+              "name": "fee_amount"
+            },
+            {
+              "name": "fee_unit"
+            },
+            {
+              "name": "fee_interval"
+            },
+            {
+              "name": "fee_day_of_month"
+            },
+            {
+              "name": "fee_first_date"
+            },
+            {
               "name": "chat_id"
             }
           ]
@@ -431,7 +446,7 @@
         "operation": "executeQuery",
         "query": "=SELECT core.fn_dry_run('finance.fn_create_account(jsonb)'::regprocedure, $1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ name: $('Start').item.json.name, account_type: $('Start').item.json.account_type, bank: $('Start').item.json.bank, account_number: $('Start').item.json.account_number, settlement_id: $('Resolve Settlement').item.json.id, owner_person_id: $('Resolve Person').item.json.person_id, currency: $('Start').item.json.currency, opening_balance: $('Start').item.json.opening_balance, opening_balance_date: $('Start').item.json.opening_balance_date, interest_rate: $('Start').item.json.interest_rate, interest_credit_unit: $('Start').item.json.interest_credit_unit, interest_credit_interval: $('Start').item.json.interest_credit_interval, interest_credit_day_of_month: $('Start').item.json.interest_credit_day_of_month, interest_day_count_convention: $('Start').item.json.interest_day_count_convention, interest_posting_day_of_month: $('Start').item.json.interest_posting_day_of_month, interest_auto_post: $('Start').item.json.interest_auto_post, interest_valid_from: $('Start').item.json.interest_valid_from, fixed_deposit_maturity_date: $('Start').item.json.fixed_deposit_maturity_date, fixed_deposit_auto_renew: $('Start').item.json.fixed_deposit_auto_renew, emoji: $('Start').item.json.emoji }) }}"
+          "queryReplacement": "={{ JSON.stringify({ name: $('Start').item.json.name, account_type: $('Start').item.json.account_type, bank: $('Start').item.json.bank, account_number: $('Start').item.json.account_number, settlement_id: $('Resolve Settlement').item.json.id, owner_person_id: $('Resolve Person').item.json.person_id, currency: $('Start').item.json.currency, opening_balance: $('Start').item.json.opening_balance, opening_balance_date: $('Start').item.json.opening_balance_date, interest_rate: $('Start').item.json.interest_rate, interest_credit_unit: $('Start').item.json.interest_credit_unit, interest_credit_interval: $('Start').item.json.interest_credit_interval, interest_credit_day_of_month: $('Start').item.json.interest_credit_day_of_month, interest_day_count_convention: $('Start').item.json.interest_day_count_convention, interest_posting_day_of_month: $('Start').item.json.interest_posting_day_of_month, interest_auto_post: $('Start').item.json.interest_auto_post, interest_valid_from: $('Start').item.json.interest_valid_from, fixed_deposit_maturity_date: $('Start').item.json.fixed_deposit_maturity_date, fixed_deposit_auto_renew: $('Start').item.json.fixed_deposit_auto_renew, emoji: $('Start').item.json.emoji, fee_amount: $('Start').item.json.fee_amount, fee_unit: $('Start').item.json.fee_unit, fee_interval: $('Start').item.json.fee_interval, fee_day_of_month: $('Start').item.json.fee_day_of_month, fee_first_date: $('Start').item.json.fee_first_date }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -533,7 +548,7 @@
         "operation": "executeQuery",
         "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'account_id' AS account_id, (r->>'interest_added')::boolean AS interest_added, (r->>'balance')::numeric AS balance, r->>'label' AS label FROM finance.fn_create_account(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ name: $('Start').item.json.name, account_type: $('Start').item.json.account_type, bank: $('Start').item.json.bank, account_number: $('Start').item.json.account_number, settlement_id: $('Resolve Settlement').item.json.id, owner_person_id: $('Resolve Person').item.json.person_id, currency: $('Start').item.json.currency, opening_balance: $('Start').item.json.opening_balance, opening_balance_date: $('Start').item.json.opening_balance_date, interest_rate: $('Start').item.json.interest_rate, interest_credit_unit: $('Start').item.json.interest_credit_unit, interest_credit_interval: $('Start').item.json.interest_credit_interval, interest_credit_day_of_month: $('Start').item.json.interest_credit_day_of_month, interest_day_count_convention: $('Start').item.json.interest_day_count_convention, interest_posting_day_of_month: $('Start').item.json.interest_posting_day_of_month, interest_auto_post: $('Start').item.json.interest_auto_post, interest_valid_from: $('Start').item.json.interest_valid_from, fixed_deposit_maturity_date: $('Start').item.json.fixed_deposit_maturity_date, fixed_deposit_auto_renew: $('Start').item.json.fixed_deposit_auto_renew, emoji: $('Start').item.json.emoji, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ name: $('Start').item.json.name, account_type: $('Start').item.json.account_type, bank: $('Start').item.json.bank, account_number: $('Start').item.json.account_number, settlement_id: $('Resolve Settlement').item.json.id, owner_person_id: $('Resolve Person').item.json.person_id, currency: $('Start').item.json.currency, opening_balance: $('Start').item.json.opening_balance, opening_balance_date: $('Start').item.json.opening_balance_date, interest_rate: $('Start').item.json.interest_rate, interest_credit_unit: $('Start').item.json.interest_credit_unit, interest_credit_interval: $('Start').item.json.interest_credit_interval, interest_credit_day_of_month: $('Start').item.json.interest_credit_day_of_month, interest_day_count_convention: $('Start').item.json.interest_day_count_convention, interest_posting_day_of_month: $('Start').item.json.interest_posting_day_of_month, interest_auto_post: $('Start').item.json.interest_auto_post, interest_valid_from: $('Start').item.json.interest_valid_from, fixed_deposit_maturity_date: $('Start').item.json.fixed_deposit_maturity_date, fixed_deposit_auto_renew: $('Start').item.json.fixed_deposit_auto_renew, emoji: $('Start').item.json.emoji, fee_amount: $('Start').item.json.fee_amount, fee_unit: $('Start').item.json.fee_unit, fee_interval: $('Start').item.json.fee_interval, fee_day_of_month: $('Start').item.json.fee_day_of_month, fee_first_date: $('Start').item.json.fee_first_date, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -876,7 +891,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**core.fn_dry_run (DB ist das Gesetz)**\n\nDry run = fn_create_account mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (Name schon vergeben – ohne Groß-/Kleinschreibung, typübergreifend, mit candidates; IBAN schon vergeben; Festgeld ohne Zins/Fälligkeit; Zins ohne Rhythmus bzw. Tag unpassend zum Rhythmus (fn_interest_schedule_reason); ungültige Währung, Depot-Währung ungleich Verrechnungskonto, Typ loan, Eröffnungssaldo oder Stichtag auf einem Depot, Stichtag kein YYYY-MM-DD, in der Zukunft oder ohne Saldo) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).",
+        "content": "## DB-Automatik\n**core.fn_dry_run (DB ist das Gesetz)**\n\nDry run = fn_create_account mit denselben Werten wie der echte Write, immer zurückgerollt. Eine genannte Gebühr (fee_*) legt die fn als eigene Ausgabe-Zeile an (Depot: vom Verrechnungskonto) und zeigt sie als Kartenzeile (card_lines, finance.hitl.line.account_fee); Rhythmus und Tag nimmt sie nie an. Ablehnung ok:false (Name schon vergeben – ohne Groß-/Kleinschreibung, typübergreifend, mit candidates; IBAN schon vergeben; Festgeld ohne Zins/Fälligkeit; Zins ohne Rhythmus bzw. Tag unpassend zum Rhythmus (fn_interest_schedule_reason); ungültige Währung, Depot-Währung ungleich Verrechnungskonto, Typ loan, Eröffnungssaldo oder Stichtag auf einem Depot, Stichtag kein YYYY-MM-DD, in der Zukunft oder ohne Saldo) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).",
         "height": 220,
         "width": 440,
         "color": 4

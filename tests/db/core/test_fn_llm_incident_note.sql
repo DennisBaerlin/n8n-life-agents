@@ -117,10 +117,12 @@ BEGIN
   r := core.fn_llm_incident_note(jsonb_build_object('code','spend_limit','source','orchestrator','chat_id','7701','update', upd_a));
   IF jsonb_array_length(r->'reply_buttons') <> 1 OR position('R=' in r->>'reply_text') > 0 THEN RAISE EXCEPTION 'FAIL [7 ohne Datum]: %', r; END IF;
 
-  -- (8) Schluessel: keine Knoepfe
+  -- (8) Schluessel: ein Knopf mit der Anleitung (llm:guide:<id>, der Text sagt, wo der Schluessel ersetzt wird)
   UPDATE core.llm_incidents SET closed_at = now(), close_reason = 'recovered' WHERE closed_at IS NULL;
   r := core.fn_llm_incident_note(jsonb_build_object('code','auth','source','orchestrator','chat_id','7701'));
-  IF r->>'kind' <> 'auth' OR COALESCE(jsonb_array_length(r->'reply_buttons'), 0) <> 0 THEN RAISE EXCEPTION 'FAIL [8 auth]: %', r; END IF;
+  IF r->>'kind' <> 'auth' OR jsonb_array_length(r->'reply_buttons') <> 1
+     OR r#>>'{reply_buttons,0,0,data}' <> 'llm:guide:' || (r->>'incident_id')
+     OR r#>>'{reply_buttons,0,0,text}' <> 'core.llm_pause.btn_key' THEN RAISE EXCEPTION 'FAIL [8 auth]: %', r; END IF;
 
   -- (9) Merken: Befehl nicht, Sprachnachricht als voice, Foto als file; hoechstens 10 je Absender (aelteste fallen raus)
   DELETE FROM agent.llm_held_messages;

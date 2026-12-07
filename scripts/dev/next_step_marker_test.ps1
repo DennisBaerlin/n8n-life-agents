@@ -15,9 +15,7 @@ $CRED_TELEGRAM = @{ id = 'x'; name = 'x' }
 . (Join-Path $repo 'scripts\build\lib\build_helpers.ps1')
 . (Join-Path $repo 'scripts\lib\judge_prompt.ps1')
 $failed = 0
-function Assert-That([bool]$Cond, [string]$Name) {
-    if ($Cond) { Write-Host "  [PASS] $Name" -ForegroundColor Green } else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
-}
+. (Join-Path $PSScriptRoot '..\lib\test_common.ps1')   # Assert-That
 
 Write-Host "Trennen der Markerzeile"
 $s = Split-NextStepMarker "Gern! Als Naechstes die Haushalts-Einrichtung.`nNEXT_STEP"

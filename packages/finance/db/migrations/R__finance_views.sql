@@ -724,7 +724,7 @@ WHERE i.status = 'active'
 -- ============================================================
 CREATE VIEW finance.depot_holdings_overview AS
 WITH latest_price AS (
-    SELECT DISTINCT ON (mp.symbol) mp.symbol, mp.price, mp.currency AS price_currency, mp.as_of
+    SELECT DISTINCT ON (mp.symbol) mp.symbol, mp.price, mp.currency AS price_currency, mp.as_of, mp.source
     FROM finance.market_prices mp
     ORDER BY mp.symbol, mp.as_of DESC
 )
@@ -759,9 +759,9 @@ SELECT
     -- asset_class fuer den Anlageklassen-Schritt des Beraters (ungetaggte/unmapped Positionen benennen).
     lp.price_currency,
     h.asset_class,
-    -- ok | stale | missing aus finance.fn_price_status (Init-Helfer,
+    -- ok | stale | missing aus finance.fn_price_status (Init-Helfer, Hand-Kurs mit eigener Frist;
     -- dieselbe Regel wie fn_holding_price_status/fn_advisor_review) -> der Agent sagt "Kurs fehlt/veraltet".
-    finance.fn_price_status(lp.as_of)                   AS price_status,
+    finance.fn_price_status(lp.as_of, lp.source)        AS price_status,
     -- Der juengste Kurs selbst (in price_currency) fuer die Anzeige
     -- "Kurs 148,60 $" bei Fremdwaehrung, statt ihn aus market_value / shares zurueckzurechnen.
     lp.price                                            AS latest_price

@@ -12,8 +12,8 @@
 --                  Core-first-Gate) -> Vorname + installierte Funktionen + naechster Schritt + 2 Core-Knoepfe.
 --         'back' = Haushalt erledigt/uebersprungen -> kurzer Text, keine Knoepfe.
 --   Installiert = core.package_registry status 'active' (Name aus dem Katalog, Fallback Paket-id; core zuerst);
---   'inactive' wird mit dem Einschalt-Befehl genannt; 'installing' (abgebrochen) zaehlt nicht.
---   Vorname = family.metadata.facts.persons[] role 'owner' (fehlt -> generische Anrede).
+--   'inactive' wird beim Namen genannt, wie man es einschaltet steht auf der Doku-Seite; 'installing' (abgebrochen) zaehlt nicht.
+--   Vorname = core.fn_owner_first_name() (family.metadata.facts.persons[] role 'owner'; fehlt -> generische Anrede).
 --   Knopf-Vertrag (fest): [onboarding:core:household, help:overview] — beide Core = immer gueltig; workflow_lint prueft
 --     die Orchestrator-Knoepfe gegen genau diese callback_data-Liste (Anzahl/Reihenfolge der n8n-Knoepfe ist build-time
 --     fest, nur Text/Data sind Ausdruecke); die Knopf-Texte kommen in derselben Sprache mit.
@@ -45,11 +45,7 @@ BEGIN
         WHEN EXISTS (SELECT 1 FROM core.ui_languages WHERE code = btrim(p_lang)) THEN btrim(p_lang)
         ELSE 'en' END;
 
-    SELECT NULLIF(btrim(pp->>'first_name'), '') INTO v_first
-    FROM agent.core_contexts c
-         CROSS JOIN LATERAL jsonb_array_elements(COALESCE(c.metadata->'facts'->'persons', '[]'::jsonb)) pp
-    WHERE c.name = 'family' AND pp->>'role' = 'owner'
-    LIMIT 1;
+    v_first := core.fn_owner_first_name();
 
     v_new := EXISTS (SELECT 1 FROM agent.guide_onboarding_state WHERE status = 'unknown');
     v_has_pkg := EXISTS (SELECT 1 FROM core.package_registry WHERE status IN ('active', 'inactive') AND package <> 'core');
@@ -66,7 +62,7 @@ BEGIN
            || COALESCE((SELECT ', ' || string_agg(n.name, ', ' ORDER BY n.name)
                         FROM n WHERE n.status = 'active' AND n.package <> 'core'), ''),
            (SELECT string_agg(core.fn_ui_text('core.welcome.inactive_item', v_lang,
-                                  jsonb_build_object('name', n.name, 'package', n.package)), '; ' ORDER BY n.name)
+                                  jsonb_build_object('name', n.name)), '; ' ORDER BY n.name)
             FROM n WHERE n.status = 'inactive' AND n.package <> 'core')
       INTO v_active, v_inactive;
 

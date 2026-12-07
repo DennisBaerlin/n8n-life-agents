@@ -15,7 +15,8 @@
 --       Auszug des Partnerkontos oder eine manuell bestaetigte Abbuchung) und von Hand gebuchte Einzelbuchungen
 --       — werden nicht erneut gebucht.
 --   Stufen (Paar Zeile x Kandidat, Vorzeichen muss stimmen):
---     0 = gebuchte Buchung: gleicher Betrag, Buchungsdatum +-5 Tage. Liegt das Buchungsdatum nach period_end, nur wenn
+--     0 = gebuchte Buchung: gleicher Betrag (Zeile mit transfer_fee: auch Dauerauftrags-Transfer ohne Gebuehr-Bein =
+--         Zeile + Gebuehr, expected <> amount), Buchungsdatum +-5 Tage. Liegt das Buchungsdatum nach period_end, nur wenn
 --         die Buchung (alle Beine der group_id) aufs Zeilendatum verschiebbar ist (kein Bein-Konto dort abgeglichen):
 --         fn_apply_bank_statement verschiebt sie, sonst zaehlte sie zusaetzlich im Rest.
 --     0 (Handbuchung) = von Hand gebuchte Einzelbuchung dieses Kontos (fn_book_transaction: Kategorie other|fee|interest,
@@ -137,7 +138,13 @@ BEGIN
         JOIN finance.transactions t ON t.account_id = p_account_id
              AND (t.recurring_payment_id IS NOT NULL OR t.interest_period_end IS NOT NULL)
              AND t.transaction_date > p_cut AND t.transaction_date <= p_period_end + 5
-             AND t.amount = l.amt AND abs(l.d - t.transaction_date) <= 5
+             AND abs(l.d - t.transaction_date) <= 5
+             -- Auszahlung mit Gebuehr (Profil), deren Dauerauftrags-Transfer der Auszug des Partnerkontos ohne Gebuehr
+             -- gebucht hat: Buchung = Zeile + Gebuehr (expected <> amount, die Prepare bucht die Gebuehr nach)
+             AND (t.amount = l.amt
+                  OR (l.tfee > 0 AND t.category::text = 'transfer' AND t.amount = l.amt + l.tfee
+                      AND NOT EXISTS (SELECT 1 FROM finance.transactions f
+                                      WHERE f.group_id = t.group_id AND f.account_id = p_account_id AND f.category::text = 'fee')))
              -- Broker-CSV: ein Wertpapierkauf trifft nur einen gebuchten Kauf derselben Position, Geldzeilen nie einen Kauf
              AND (l.kind IS NULL
                   OR (l.kind IN ('cash', 'fee', 'interest') AND t.category::text <> 'buy')

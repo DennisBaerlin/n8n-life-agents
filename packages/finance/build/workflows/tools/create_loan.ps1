@@ -84,7 +84,6 @@ FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'disbursement_account_name
     # Betraege in EUR-Konvention (Kredit-Stammwerte werden in EUR erfasst);
     # leere Daten -> '—' uebernimmt das Gate.
     # Zeilen aus der geteilten Felddefinition (../hitl_lines.ps1, dieselbe wie die Import-Karte).
-    $S = "`$('Start').item.json"
     $P = "`$('Resolve Person').item.json"
     $summary = New-HitlSummary -Kind create -Pos @(1760, 0) -Title 'finance.hitl.create_loan' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity loan -S (Get-WritePayloadExpr) -D @{
         Person = "$P.full_name"; RealEstate = "`$('Check duplicate name').item.json.real_estate_name"
@@ -93,7 +92,6 @@ FROM finance.fn_resolve_account(NULLIF((`$1::jsonb)->>'disbursement_account_name
         BalFixed = "`$('Dry run').item.json.r.balance_at_fixed_until"; BalTermEnd = "`$('Dry run').item.json.r.balance_at_term_end"
         DebitLabel = "`$('Resolve Debit Account').item.json.label"; DisbursementLabel = "`$('Resolve Disbursement Account').item.json.disbursement_label" })
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

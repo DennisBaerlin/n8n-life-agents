@@ -57,4 +57,4 @@ if (-not (Test-Path $boot) -or -not [System.IO.File]::ReadAllText($boot, $u8).Co
 }
 
 if ($fails) { Write-Host "ci_tempo_lint: $fails Fehler" -ForegroundColor Red } else { Write-Host 'ci_tempo_lint: gruen' -ForegroundColor Green }
-exit $fails
+exit ([Math]::Min($fails, 255))

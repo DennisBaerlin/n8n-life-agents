@@ -168,7 +168,8 @@ test('acht Konten: Ankuendigung, zwei Bilder mit Teil-Kopf, Knoepfe nur am letzt
   assert.ok(!o.announce.text.includes('..'), 'kein doppelter Punkt');
   assert.deepEqual(o.announce.button, { text: T['core.list.all_text'], data: 'docs:text:statements' });
   const sent = calls.filter((c) => !c.data.groups[0].rows.some((r) => r.flag));
-  assert.equal(sent[0].data.headline_note, fill('core.list.picture_of', { i: 1, n: 2 }));
+  assert.deepEqual(sent.map((c) => c.data.part), [fill('core.list.picture_of', { i: 1, n: 2 }), fill('core.list.picture_of', { i: 2, n: 2 })]);
+  assert.deepEqual(sent.map((c) => c.data.headline_note), ['', ''], 'Zaehler nur in der Marke');
   assert.equal(o.photos[0].buttons, null);
   assert.deepEqual(o.photos[1].buttons, [[{ text: T['core.list.all_text'], data: 'docs:text:statements' }], offBtn('reconcile_accounts')]);
   assert.deepEqual(o.photos.flatMap((p) => p.ids), accs.map((a) => a.id));

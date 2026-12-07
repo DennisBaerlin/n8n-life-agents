@@ -33,7 +33,7 @@ $fails = 0
 function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails++ }
 
 foreach ($e in (Test-ConfigReadScanner)) { Fail $e }
-if ($fails -gt 0) { Write-Host "config_fallback_lint: $fails Fehler (Selbst-Asserts)" -ForegroundColor Red; exit $fails }
+if ($fails -gt 0) { Write-Host "config_fallback_lint: $fails Fehler (Selbst-Asserts)" -ForegroundColor Red; exit ([Math]::Min($fails, 255)) }
 
 $manifest = Get-ConfigManifest $Root
 if ($manifest.Count -eq 0) { Fail 'keine Manifest-Config gelesen -- Scan tot (Pfad?)' }
@@ -120,4 +120,4 @@ foreach ($k in (Sort-Ordinal @($allow.Keys))) { if (-not $findings.ContainsKey($
 if ($Verbose) { foreach ($r in $reads) { Write-Host "  $($r.where): $($r.label) = $(if ($null -ne $r.fallback) { $r.fallback } else { '-' })$(if ($r.required) { ' (Pflicht)' })" -ForegroundColor DarkGray } }
 if ($fails -eq 0) { Write-Host "config_fallback_lint: OK ($($reads.Count) Lese-Stellen aus $($scan.sqlCount) SQL-Dateien + $($scan.wfCount) Workflows, $($manifest.Count) Manifest-Keys, $($allow.Count) begruendete Ausnahmen)" -ForegroundColor Green }
 else { Write-Host "config_fallback_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

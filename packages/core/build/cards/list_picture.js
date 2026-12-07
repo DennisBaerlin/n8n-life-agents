@@ -76,24 +76,26 @@ function listPicture(res, U, opts) {
       var sum = s.g.sum || (cs && cs.sum);
       var sumNote = s.g.sum ? s.g.sum_note : (cs && cs.note);
       // Kopf = die Gruppe: oben ihr Name, gross ihre Summe; bei Teilen die Summe der ganzen Gruppe, gesagt als
-      // „alle {n} zusammen“ samt Zeitraum (ui.md Regeln 4 und 6). Darunter die ganze Liste und die Zaehlung.
-      var where = join([label ? title : '', s.parts > 1 ? U.fill(U.t('core.list.part_of'), { i: s.i, n: s.parts }) : '',
-                        U.fill(U.t('core.list.picture_of'), { i: k + 1, n: specs.length }), s.g.kid ? U.t('core.list.kid_excluded') : '']);
-      // caption = die eine Zeile unter diesem Bild (pictureMessages): Gruppe, Teil, Summe wie im Band („zusammen …“), ohne den
-      // Zaehler „Bild i von n“, der schon im Bild steht.
+      // „alle {n} zusammen“ samt Zeitraum (ui.md Regeln 4 und 6). Darunter die ganze Liste und der Teil der Gruppe; die
+      // Zaehlung der Folge steht in der Marke (part). Traegt eine einzige Gruppe alle Bilder, waeren Teil und Bild dieselbe
+      // Zahl: dann nur die Marke, und die Zeile darunter sagt „Bild i von n“ (gleiches Wort wie die Marke).
+      var picture = U.fill(U.t('core.list.picture_of'), { i: k + 1, n: specs.length });
+      var partOf = s.parts > 1 && groups.length > 1 ? U.fill(U.t('core.list.part_of'), { i: s.i, n: s.parts }) : '';
+      var where = join([label ? title : '', partOf, s.g.kid ? U.t('core.list.kid_excluded') : '']);
+      // caption = die eine Zeile unter diesem Bild (pictureMessages): Gruppe, Teil, Summe wie im Band („zusammen …“).
       // Eigene Gruppen-Summe: „zusammen {sum}“ + Zeitraum; Summe der Karte (cs): ihre Notiz beginnt schon mit „zusammen“
       // (card.sum_note), darum Betrag + Notiz. Teile nennen „alle {n} zusammen“, die Karten-Notiz dann nicht noch einmal.
       var capSum = !sum ? (s.g.kid ? U.t('core.list.kid_excluded') : '')
         : s.parts > 1 ? U.fill(U.t('core.list.all_sum'), { n: s.g.count || s.g.rows.length }) + ' ' + v(sum) + (s.g.sum && sumNote ? ' ' + v(sumNote) : '')
         : s.g.sum ? U.fill(U.t('core.list.sum'), { sum: sum }) + (sumNote ? ' ' + v(sumNote) : '')
         : v(sum) + (sumNote ? ' ' + v(sumNote) : '');
-      var caption = join([label || title, s.parts > 1 ? U.fill(U.t('core.list.part_of'), { i: s.i, n: s.parts }) : '', capSum]);
+      var caption = join([label || title, partOf || (s.parts > 1 ? picture : ''), capSum]);
       return { template: 'list', caption: caption, data: {
         title: label || title,
         headline: sum ? v(sum) : '',
         headline_note: !sum ? '' : s.parts > 1 ? U.fill(U.t('core.list.all_sum'), { n: s.g.count || s.g.rows.length }) + (s.g.sum && sumNote ? ' ' + v(sumNote) : '')
                                  : (s.g.sum ? sumWord(sumNote) : v(sumNote)),
-        subline: where,
+        subline: where, part: picture,
         groups: [{ label: '', sum: '', rows: s.rows.map(row) }],
         more: k === specs.length - 1 ? v(card.more) : '', stamp: stamp } };
     });
@@ -130,7 +132,7 @@ async function pickPictures(cands, paint) {
 //   - fehlt Eintraegen etwas: am (letzten) Bild ersetzt card.picture_question die Zeile.
 // Knopf-Daten list:<pkg>:<list>
 // (core.fn_handle_list_cb). Texte kommen roh; escapt wird im Sende-Knoten (New-TelegramSendPhotoNode, parse_mode HTML).
-//   pictureMessages(res, U, opts, paint, now) -> { text: reason } | { announce: {text, button} | null, photos: [{png, text, button}] }
+//   pictureMessages(res, U, opts, paint, now) -> { text: reason } | { announce: {text, button} | null, photos: [{png, text, button}], specs }
 //     opts: { maxImages, minRows, maxRows, budgetMs, stepMs, pkg, list }; paint(spec, timeoutMs) -> {ok, png?, reason?}; now() -> Millisekunden.
 //   Mal-Budget: der erste Aufruf darf das ganze Budget nutzen (Kaltstart des Mal-Prozesses), jeder weitere hoechstens stepMs;
 //   aufgebraucht -> { text: 'budget' }.
@@ -166,5 +168,5 @@ async function pictureMessages(res, U, opts, paint, now) {
   });
   var announce = n > 1 ? { text: U.fill(U.t('core.list.pictures_follow'), { line: headLine, n: n }),
                            button: { text: U.t('core.list.all_text'), data: data } } : null;
-  return { announce: announce, photos: photos };
+  return { announce: announce, photos: photos, specs: specs };
 }

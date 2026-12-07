@@ -25,7 +25,7 @@
 # Linie ist scripts/lib/answer_guard.ps1 Regel 3 (zaehlt nur erkannte begrenzte Wachen als lebend).
 # Test: scripts/dev/wait_bound_hook_test.ps1. ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet (Monitor|ScheduleWakeup): stdin
-$inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [Console]::In.ReadToEnd() }
+$inp = if ($PSBoundParameters.ContainsKey('HookInput')) { $HookInput } else { [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd() }
 
 function Write-Deny([string]$Reason) {
   $out = @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = $Reason } } | ConvertTo-Json -Compress -Depth 5

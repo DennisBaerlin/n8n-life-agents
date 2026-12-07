@@ -45,6 +45,15 @@ if ($modes -gt 1) { throw 'Nur ein Modus je Aufruf (-Lead, -NoStarts, -Clear, -H
 if ($All -and -not $Clear) { throw '-All gehoert nur zu -Clear.' }
 if ($Id -and ($Lead -or $NoStarts -or $Handover)) { throw '-Id gehoert nur zu -Clear oder allein (Eintragen), nicht zu -Lead, -NoStarts oder -Handover.' }
 
+# Die Schreibzeit der Leitungs-Datei sagt, seit wann die Leitung angemeldet ist (Test-SprintEndNewLead, scripts/lib/sprint_end.ps1):
+# Ein Nachtrag oder die erneute Anmeldung derselben Session behaelt sie, sonst gaelte die alte Leitung nach "Uebergabe:" als die neue.
+function Write-LeadFile([string[]]$Lines) {
+    $since = $null
+    if ((Test-Path -LiteralPath $leadFile) -and @([System.IO.File]::ReadAllLines($leadFile, $Utf8NoBom))[0] -eq $Lines[0]) { $since = [System.IO.File]::GetLastWriteTimeUtc($leadFile) }
+    [System.IO.File]::WriteAllLines($leadFile, $Lines, $Utf8NoBom)
+    if ($since) { [System.IO.File]::SetLastWriteTimeUtc($leadFile, $since) }
+}
+
 if ($Clear) {
     if ($All -and $Id) { throw '-Clear: entweder -Id <local_...> (eine Session) oder -All (alle), nicht beides.' }
     if (-not $All -and -not $Id) { throw '-Clear verlangt -Id <local_...> (nur diese Unter-Session) oder -All (das ganze Register, Sprint-Ende).' }
@@ -63,7 +72,7 @@ if ($Clear) {
     if (Test-Path $leadFile) {
         # no-starts: Ohne Unter-Session im Register sperrte enforce_lead_start_first.ps1 sonst die Unteragenten der Leitung (z. B. die Datenschutz-Pruefung).
         $lines = @([System.IO.File]::ReadAllLines($leadFile, $Utf8NoBom))
-        if ($lines -notcontains 'no-starts') { [System.IO.File]::WriteAllLines($leadFile, [string[]]($lines + 'no-starts'), $Utf8NoBom) }
+        if ($lines -notcontains 'no-starts') { Write-LeadFile ($lines + 'no-starts') }
     }
     Write-Host 'Unter-Sessions ausgetragen; die Leitung bleibt eingetragen (-Handover am Ende der Checkliste, ein neuer Sprint beginnt mit -Lead).' -ForegroundColor Green
     exit 0
@@ -80,14 +89,14 @@ if ($Handover) {
 if ($Lead) {
     $self = $env:CLAUDE_CODE_HOST_SESSION_ID
     if ($self -notmatch '^local_[0-9a-f-]+$') { throw "Keine Session-Kennung in CLAUDE_CODE_HOST_SESSION_ID ('$self'); nur aus einer Claude-Session aufrufen." }
-    [System.IO.File]::WriteAllLines($leadFile, [string[]]@($self), $Utf8NoBom)
+    Write-LeadFile @($self)
     Write-Host "Leitung eingetragen: $self" -ForegroundColor Green
     exit 0
 }
 if ($NoStarts) {
     if (-not (Test-Path $leadFile)) { throw 'Keine Leitung eingetragen (erst -Lead).' }
     $lines = @([System.IO.File]::ReadAllLines($leadFile, $Utf8NoBom))
-    if ($lines -notcontains 'no-starts') { [System.IO.File]::WriteAllLines($leadFile, [string[]]($lines + 'no-starts'), $Utf8NoBom) }
+    if ($lines -notcontains 'no-starts') { Write-LeadFile ($lines + 'no-starts') }
     Write-Host 'Leitung ohne Unter-Sessions: Unteragenten frei.' -ForegroundColor Green
     exit 0
 }

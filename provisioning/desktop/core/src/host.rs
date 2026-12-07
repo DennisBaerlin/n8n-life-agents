@@ -357,15 +357,24 @@ impl Host for RealHost {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         let tmp = format!("{path}.tmp");
-        std::fs::write(&tmp, content).map_err(|e| e.to_string())?;
-        // Nur für diesen Nutzer lesbar: Die Env-Datei trägt das Datenbank-Passwort. Windows: das Profil-Verzeichnis
-        // (LOCALAPPDATA) ist ohnehin nur für den Nutzer freigegeben.
+        // Rest eines abgebrochenen Laufs; ein dort liegender Verweis wird nur selbst entfernt, nicht sein Ziel.
+        let _ = std::fs::remove_file(&tmp);
+        // Neu anlegen (nie einer vorhandenen Datei folgen) und von Anfang an nur für diesen Nutzer lesbar: Env-Datei
+        // (Datenbank-Passwort) und Notfallblatt wären sonst bis zum Setzen der Rechte für andere lesbar. Windows: das
+        // Profil-Verzeichnis ist ohnehin nur für den Nutzer freigegeben.
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
         }
-        std::fs::rename(&tmp, p).map_err(|e| e.to_string())
+        let done =
+            opts.open(&tmp).and_then(|mut f| std::io::Write::write_all(&mut f, content.as_bytes())).and_then(|()| std::fs::rename(&tmp, p));
+        if done.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        done.map_err(|e| e.to_string())
     }
     fn remove_file(&self, path: &str) -> Result<(), String> {
         match std::fs::remove_file(path) {
@@ -848,6 +857,27 @@ mod tests {
             .unwrap();
         assert_eq!(seen, vec!["eins", "zwei"]);
         assert_eq!((out.code, out.stdout.as_str(), out.stderr.as_str()), (3, "eins\nzwei\n", "fehler\n"));
+    }
+
+    /// Die Zwischendatei entsteht neu und sofort nur für den Nutzer lesbar: Ein dort abgelegter Verweis lenkt den Inhalt
+    /// (Notfallblatt, Datenbank-Passwort) nicht in eine fremde Datei um.
+    #[cfg(unix)]
+    #[test]
+    fn write_file_never_writes_through_a_planted_tmp_link() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("la_host_write_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("blatt.txt");
+        let other = dir.join("fremd.txt");
+        std::fs::write(&other, "fremd").unwrap();
+        std::os::unix::fs::symlink(&other, dir.join("blatt.txt.tmp")).unwrap();
+        RealHost.write_file(target.to_str().unwrap(), "geheim").unwrap();
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        let (written, untouched) = (std::fs::read_to_string(&target).unwrap(), std::fs::read_to_string(&other).unwrap());
+        let is_link = std::fs::symlink_metadata(&target).unwrap().file_type().is_symlink();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((written.as_str(), untouched.as_str(), mode, is_link), ("geheim", "fremd", 0o600, false));
     }
 
     #[test]

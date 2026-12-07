@@ -67,13 +67,6 @@ function Invoke-Gate([string]$HooksDir, [string]$Payload, [string]$Mode = 'shell
     return $out
 }
 
-# Wie in der App: Ohne Vorgabe liest pwsh unter Git-Bash in der OEM-Codepage der Konsole. Die Umlaut-Faelle erzwingen sie (nur
-# Windows), sonst hinge ihr Urteil an der Konsole, aus der der Test laeuft.
-function Invoke-InOemConsole([scriptblock]$Body) {
-    if (-not $IsWindows) { return (& $Body) }
-    $prev = [Console]::InputEncoding
-    try { [Console]::InputEncoding = [System.Text.Encoding]::GetEncoding(850); return (& $Body) } finally { [Console]::InputEncoding = $prev }
-}
 try {
     # Attrappen-Ordner: echtes Tor, Verteiler meldet nur "FULL:<modus>" (= volle Pruefung angestossen).
     $stub = Join-Path $tmp 'stub'

@@ -134,8 +134,11 @@ BEGIN
   IF r->>'reason' IS DISTINCT FROM 'owner_only' THEN RAISE EXCEPTION 'FAIL [Mitglied] %', r; END IF;
   r := core.fn_handle_plan_cb('{"data":"plan:watch:finance:3","chat_id":"111","chat_type":"private"}');
   IF r->>'reason' IS DISTINCT FROM 'nothing_new' THEN RAISE EXCEPTION 'FAIL [leer] %', r; END IF;
+  -- drift ohne Alarm: Pruefung ohne Punkte vorgeben (die echte Finanz-Pruefung meldet am leeren Plan die Plan-Luecken)
+  EXECUTE $f$CREATE OR REPLACE FUNCTION core.fn_advisor_review_read(p_domain text, p_person_id text DEFAULT NULL, p_observations jsonb DEFAULT '{}'::jsonb, p_include_accepted boolean DEFAULT false) RETURNS jsonb LANGUAGE sql AS $b$
+    SELECT '{"alerts": []}'::jsonb $b$;$f$;
   r := core.fn_handle_plan_cb('{"data":"plan:drift:finance","chat_id":"111","chat_type":"private"}');
-  IF r->>'reason' IS DISTINCT FROM 'nothing_new' THEN RAISE EXCEPTION 'FAIL [fn fehlt] %', r; END IF;
+  IF r->>'reason' IS DISTINCT FROM 'nothing_new' THEN RAISE EXCEPTION 'FAIL [drift leer] %', r; END IF;
   r := core.fn_handle_plan_cb('{"data":"plan:review:finance","chat_id":"111","chat_type":"private"}');
   IF (r->>'ok')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [review unbekannt] %', r; END IF;
   INSERT INTO agent.hitl_pending (chat_id, execution_id, expires_at) VALUES (111, 'cb1', now() + interval '5 minutes');

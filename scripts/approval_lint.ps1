@@ -74,4 +74,4 @@ foreach ($tool in $matrix.Keys) {
 
 if ($fails -eq 0) { Write-Host "approval_lint: OK ($($matrix.Count) Gate-Aufrufer, alle approval_tier konsistent)" -ForegroundColor Green }
 else { Write-Host "approval_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

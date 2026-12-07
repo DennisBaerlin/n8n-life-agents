@@ -123,7 +123,7 @@ return out.length ? out : [{ json: { output: NO_ANSWER } }];
   const pkg = $('Start').item.json.package;
   const name = s.pkg_name || pkg;
   const k = !r.is_owner ? 'core.dispatch.unavailable' : (r.reason === 'inactive' ? 'core.dispatch.inactive' : (r.reason === 'incomplete' ? 'core.dispatch.incomplete' : 'core.dispatch.not_installed'));
-  return String(T[k] || k).split('{name}').join(name).split('{package}').join(pkg);
+  return String(T[k] || k).split('{name}').join(name);
 })() }}
 '@
     $notAvail = Build-Set 'Not available' @(-220, 420) @(

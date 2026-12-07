@@ -3,7 +3,7 @@
 --   H1 Owner uebernimmt -> Dauerauftrag mit gespeicherten Werten, Zeile committed + id, gekuerzt, Text aus der angelegten
 --   Zeile; H2 Doppeltipp -> schon uebernommen, kein zweiter; H3 Mitglied eigener Chat -> angelegt + owner_notice;
 --   H4 Mitglied fremder Chat / Kind / Gruppenchat -> not_allowed, nichts; H5 abgelaufen -> keep_text; H6 alte Fassung ->
---   ueberholt; H7 nein -> declined; H8 Anlege-fn lehnt ab -> declined + Text; H9 inzwischen bekannt -> declined;
+--   ueberholt; H7 nein -> declined + Grabstein (H7b, System-Ablehnungen H8b/H9b ohne); H8 Anlege-fn lehnt ab -> declined + Text; H9 inzwischen bekannt -> declined;
 --   H10 Unsinn in data -> nie RAISE; H11 Uebertrag zwischen eigenen Konten (executed_by bank, kein Bank-Punkt);
 --   H12 abgelaufener Stapel; H13/H14 Cashflow-Hinweis unter dem ✓-Text, nur einmal (Latch), beim Mitglied auch im
 --   owner_notice (H3); H15 Spar-Deckungs-Zeile.
@@ -134,6 +134,14 @@ BEGIN
     IF pg_temp.cb('ok', v_c, 2, '7601')->>'reason' <> 'already_declined' THEN
         RAISE EXCEPTION 'FAIL [H7 danach schon abgelehnt]';
     END IF;
+    -- H7b das Nein gilt dauerhaft: Grabstein mit den Merkmalen der Stapelzeile
+    IF NOT EXISTS (SELECT 1 FROM finance.recurring_suggestion_dismissals d
+                   JOIN finance.import_staging s ON s.id = v_c
+                   WHERE d.account_id = v_acct AND d.entity_type = s.entity_type AND d.direction = 'expense'
+                     AND d.name = s.payload->>'name' AND d.counterparty_iban = s.payload->>'counterparty_iban'
+                     AND d.amount = abs((s.payload->>'amount')::numeric)) THEN
+        RAISE EXCEPTION 'FAIL [H7b Grabstein]: %', (SELECT jsonb_agg(to_jsonb(d)) FROM finance.recurring_suggestion_dismissals d);
+    END IF;
 
     -- H5 aufgeraeumt
     DELETE FROM finance.import_staging WHERE id = v_c;
@@ -156,6 +164,11 @@ BEGIN
     v_r := pg_temp.cb('ok', v_e, 1, '7601');
     IF v_r->>'reason' <> 'already_known' OR (SELECT status FROM finance.import_staging WHERE id = v_e) <> 'declined' THEN
         RAISE EXCEPTION 'FAIL [H9 schon bekannt]: %', v_r;
+    END IF;
+
+    -- H8b/H9b Ablehnungen des Systems schreiben keinen Grabstein
+    IF EXISTS (SELECT 1 FROM finance.recurring_suggestion_dismissals WHERE name IN ('Kaputt Test', 'Wohnung Test')) THEN
+        RAISE EXCEPTION 'FAIL [H8b/H9b kein Grabstein fuer System-Ablehnung]';
     END IF;
 
     -- H10 Unsinn

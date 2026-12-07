@@ -217,7 +217,7 @@ foreach ($sc in $segCases) {
         Fail "Selbst-Assert (Segment): '$($sc.c)' -> erwartet [$(@($sc.want) -join ', ')], gefunden [$($got -join ', ')] -- Engine-Erkennung defekt"
     }
 }
-if ($fails -gt 0) { Write-Host "core_literal_lint: $fails Fehler (Selbst-Asserts)" -ForegroundColor Red; exit $fails }
+if ($fails -gt 0) { Write-Host "core_literal_lint: $fails Fehler (Selbst-Asserts)" -ForegroundColor Red; exit ([Math]::Min($fails, 255)) }
 
 $found = @{}   # "relfile|literal" -> count
 function Add-Found([string]$Rel, [string]$Val) {
@@ -249,7 +249,7 @@ if ($Baseline) {
 
 # --- Allowlist laden + Selbstkonsistenz pruefen ---
 $alPath = Join-Path $RepoRoot 'scripts\build\core_literal_allowlist.json'
-if (-not (Test-Path $alPath)) { Fail "Allowlist fehlt: $alPath (mit -Baseline erzeugen + Begruendungen eintragen)"; Write-Host "core_literal_lint: $fails Fehler" -ForegroundColor Red; exit $fails }
+if (-not (Test-Path $alPath)) { Fail "Allowlist fehlt: $alPath (mit -Baseline erzeugen + Begruendungen eintragen)"; Write-Host "core_literal_lint: $fails Fehler" -ForegroundColor Red; exit ([Math]::Min($fails, 255)) }
 $al = [System.IO.File]::ReadAllText($alPath, $u8) | ConvertFrom-Json
 $allow = @{}
 foreach ($e in $al.allow) {
@@ -280,4 +280,4 @@ foreach ($key in ($allow.Keys | Sort-Object)) {
 if ($Verbose) { foreach ($k in ($found.Keys | Sort-Object)) { Write-Host "  $k = $($found[$k])" -ForegroundColor DarkGray } }
 if ($fails -eq 0) { Write-Host "core_literal_lint: OK ($($found.Count) allowlistete Paket-Literal-Stelle(n), kein neues)" -ForegroundColor Green }
 else { Write-Host "core_literal_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

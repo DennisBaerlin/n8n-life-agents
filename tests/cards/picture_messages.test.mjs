@@ -59,11 +59,11 @@ test('mehrere Bilder: Ankuendigung mit Alles als Text-Liste, Bild i von n, Knopf
   assert.deepEqual(m.photos[1].button, { text: 'Alles als Text-Liste', data: 'list:finance:accounts' });
 });
 
-test('geteilte Gruppe: Teil i von n in der Zeile, damit zwei Bilder derselben Gruppe unterscheidbar sind', async () => {
+test('eine Gruppe auf zwei Bildern: Bild i von n in der Zeile (gleiches Wort wie die Marke), damit die Bilder unterscheidbar sind', async () => {
   const m = await pictureMessages(res([group('finance.list.group.goals', rows(14, 'A'))]), U, opts, okPaint);
   assert.equal(m.photos.length, 2);
-  assert.match(m.photos[0].text, new RegExp('^' + T['finance.list.group.goals'] + ' · Teil 1 von 2 · alle 14 zusammen 26\\.544,13\\s€$'));
-  assert.match(m.photos[1].text, /· Teil 2 von 2 · alle 14 zusammen/);
+  assert.match(m.photos[0].text, new RegExp('^' + T['finance.list.group.goals'] + ' · Bild 1 von 2 · alle 14 zusammen 26\\.544,13\\s€$'));
+  assert.match(m.photos[1].text, /· Bild 2 von 2 · alle 14 zusammen/);
 });
 
 test('Summe der Karte unter einem Gruppen-Bild: „zusammen“ nur einmal', async () => {

@@ -7,7 +7,8 @@
 # (Vergangenheitsform des Knopfs aus dem Katalog oder die Ergebnis-Zeile des Handlers); was darueber hinaus kommt, sendet der Aufrufer als neue Nachricht.
 # Gerufen ueber New-MarkTappedCallNode (feuert und wartet nicht: ein haengender Telegram-Send darf weder die Quittung noch
 # die Antwort aufhalten). Eingang: message_json = callback_query.message als JSON-Text, data = callback_data,
-# append = Ergebnis-Zeile des Handlers (leer = Vergangenheitsform, core.fn_tap_line), mode = choice (Zeile) | plain (nur Knoepfe weg, z. B. veralteter Knopf).
+# append = Ergebnis-Zeile des Handlers (leer = Vergangenheitsform, core.fn_tap_line), mode = choice (Zeile) | plain (nur Knoepfe weg, z. B. veralteter Knopf)
+# | replace (Foto: die Zeile ersetzt die Bildunterschrift, „Als Text zeigen“ an einer Frage - die Frage steht dann nur in der Text-Fassung; Text-Nachricht wie choice).
 # Knopf-Ausgang der festen Orchestrator-Arme (Callback action: confirm/reject/block/unblock/cron/help/onboarding/learn).
 # Abgelehnt (DB-Ergebnis ok:false, unbekannte learn-Aktion, veralteter bzw. unbekannter Onboarding-Knopf) heisst veralteter Knopf ->
 # plain (nur Knoepfe weg); block/unblock/help/Onboarding-Abschnitt haben kein Ablehnungs-Ergebnis -> Auswahl-Zeile.
@@ -71,7 +72,7 @@ const kb = Array.isArray((m.reply_markup || {}).inline_keyboard) ? m.reply_marku
 
 let tl = {};
 try { tl = ($('Tap line').first().json || {}).r || {}; if (typeof tl === 'string') tl = JSON.parse(tl); } catch (e) { tl = {}; }
-const mode = String(S.mode || 'choice') === 'plain' ? 'plain' : 'choice';
+const mode = ['plain', 'replace'].includes(String(S.mode || '')) ? String(S.mode) : 'choice';
 const own = String(S.append || '').trim();
 const line = (mode === 'plain' ? '' : (own || String((tl && tl.line) || '').trim())).slice(0, 1000);
 const tail = line ? '\n\n' + C.esc(line) : '';
@@ -87,8 +88,10 @@ if (html.length > 4096) {
 // naechsten Bot-Antwort als offen (on_reply supersede), wer weiter antworten will, schreibt.
 const capPhoto = !isText && typeof m.caption === 'string';
 const vis = (s) => s.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, 'x').length;
-let cap = capPhoto ? C.fromEntities(m.caption, m.caption_entities) + tail : '';
-if (capPhoto && vis(cap) > 1024) {
+// replace: nur die Zeile (ohne Leerzeile davor) statt Bildunterschrift + Zeile; ohne Zeile bleibt es beim Anhaengen
+const swap = capPhoto && mode === 'replace' && line.length > 0;
+let cap = swap ? C.esc(line) : (capPhoto ? C.fromEntities(m.caption, m.caption_entities) + tail : '');
+if (capPhoto && !swap && vis(cap) > 1024) {
   let plain = String(m.caption); let cut = '';
   while (plain.length > 0 && vis(C.esc(plain) + cut + tail) > 1024) { plain = plain.slice(0, Math.max(0, plain.length - 50)).replace(/\s+\S*$/, ''); cut = ' …'; }
   cap = C.esc(plain) + cut + tail;
@@ -114,7 +117,7 @@ return { json: { due, kind: isText ? 'text' : 'caption', chat_id: chat, message_
         ('Owner-Standard: nach jedem Tipp zeigt die alte Nachricht die Auswahl, die Antwort kommt als neue Nachricht darunter. Diese Stelle macht den ersten Teil für jeden Knopf: Orchestrator (feste Äste, Registry-Knöpfe, offene Frage). ' +
          'Start (message_json = die getippte Nachricht aus callback_query.message, data = callback_data, append = Ergebnis-Zeile des Handlers, mode) -> Build mark: Text samt Formatierung aus den Telegram-Entities (gemeinsamer Renderer Get-CardRenderJs), darunter die Zeile; ohne eigene Zeile die Vergangenheitsform des getippten Knopfs aus Tap line (core.fn_tap_line: Katalog-Text <key>_done zum Knopftext aus reply_markup, sonst „Gewählt: <Knopftext>“); mode plain = keine Zeile (veralteter Knopf). Zu lang für Telegram (4096) -> ohne Formatierung, am Ende gekürzt. ' +
          'Mark due? nur bei einer Text-Nachricht oder einem Foto mit Unterschrift, das noch Knöpfe hat (ohne Knöpfe ist sie schon markiert: Doppeltipp) -> Edit tapped message (editMessageText ohne Tastatur: Telegram nimmt die Knöpfe weg). ' +
-         'Nicht fatal: ein gescheiterter Edit kostet nur die Anzeige. Der Aufrufer wartet nicht (New-MarkTappedCallNode), damit ein hängender Send weder Quittung noch Antwort aufhält. Foto (Bild-Karten: Listen, Kredit, Frage mit Bild): Caption? -> Edit tapped caption (Bildunterschrift + Zeile über das Telegram-Relay, höchstens 1024 sichtbare Zeichen, Knöpfe weg).') 460 600
+         'Nicht fatal: ein gescheiterter Edit kostet nur die Anzeige. Der Aufrufer wartet nicht (New-MarkTappedCallNode), damit ein hängender Send weder Quittung noch Antwort aufhält. Foto (Bild-Karten: Listen, Kredit, Frage mit Bild): Caption? -> Edit tapped caption (Bildunterschrift + Zeile über das Telegram-Relay, höchstens 1024 sichtbare Zeichen, Knöpfe weg; mode replace: nur die Zeile, „Als Text zeigen“ an einer Frage, damit die Frage nur in der Text-Fassung steht).') 460 600
 
     $nodes = @($trig, $tap, $build, $ifDue, $ifCap, $edit, $editCap, $sticky)
     $conns = [ordered]@{

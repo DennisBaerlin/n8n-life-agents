@@ -1,7 +1,7 @@
 -- ============================================================
 -- finance.fn_app_screen_goals(p jsonb) — Mini-App-Bildschirm „Ziele" (READ, View-Modell v1)
 --   Handler der Registry app_screens (docs/package-contract.md §3.12, Design-Regeln dort), Muster
---   finance.fn_app_screen_overview. UX-Gesamtkonzept 2026-10-31 §5.3: „Kommen wir mit dem Sparen voran, und was laeuft
+--   finance.fn_app_screen_overview. Frage der Seite: „Kommen wir mit dem Sparen voran, und was laeuft
 --   automatisch?" Je Abschnitt EINE Frage; eine Zeile gehoert nur hinein, wenn sie genau diese Frage beantwortet:
 --   Abschnitt finance.app.goals.section_reserves: Frage: Sind die Ruecklagen voll, und wird genug zurueckgelegt?
 --   Abschnitt finance.app.goals.section_goals: Frage: Wie weit ist jedes Sparziel, und woher kommt seine Rate?
@@ -23,7 +23,7 @@
 --     dazu" = Summe fn_savings_goal_sources.monthly_eur der sichtbaren aktiven Ziele inkl. Ruecklagen (entfaellt bei 0 oder
 --     fx-Luecke und wenn sie = „zusammen … im Monat" der Sparplaene waere). Ruecklagen und Sparziele tragen ihre Summe als
 --     section.value (Renderer: „zusammen"), nur wenn der andere Abschnitt Geld traegt (sonst = Hero), ab 2 Zeilen und
---     ohne fx-Luecke (Owner-Abnahme 2026-10-31). Keine
+--     ohne fx-Luecke. Keine
 --     Doppelzaehlung: Instandhaltung hat per Form-CHECK keinen Zielbetrag, die Notreserve ist aus der Ziel-Liste ausgeschlossen.
 --   1 Ruecklagen (Notreserve nur fuer Haushalts-Betrachter, Zero-Trust; Reihenfolge gelb -> uebrige -> volle Notreserve):
 --     Notreserve: Wert gedeckt, „Ziel x" + Balken + warn „nicht voll" solange unvollstaendig; voll -> „Ziel x erreicht",
@@ -55,7 +55,7 @@
 --     eigenem Depot, Konten/Depots mit owner_person_id = ich (IS NOT DISTINCT FROM: ein Haushaltskonto ohne Besitzer ist
 --     verborgen). Ein fremdes Konto heisst neutral „Haushaltskonto"; ein fremdes Depot gibt keine Pille und keinen Betrag.
 --   params.probe = true -> {ok, empty, banners}: Banner „hinter Plan" je sichtbarem Ziel mit Pille (behind ohne
---     fx-Luecke), target = goals. Kein Notreserve-Banner (Dauerzustand, Owner D3 2026-10-31). Konto-Hinweise kommen
+--     fx-Luecke), target = goals. Kein Notreserve-Banner (Dauerzustand). Konto-Hinweise kommen
 --     vom probe des Bildschirms Konten — ausser fuer Deckungs-Konten (fn_funding_accounts), die der Konten-Tab dieser
 --     Person nicht zeigt (finance.fn_app_accounts_listed; Kinder-Konten in der Haushalts-Sicht): fuer sie hier derselbe
 --     Banner wie dort (fn_account_low_state mit p_alert_only, Satz + Umbuchungs-Vorschlag fn_app_low_state_banner),
@@ -309,7 +309,7 @@ BEGIN
                'gap', gp.row_gap,
                'pill', gp.pill,
                -- Balken = Fortschritt zum Zielbetrag: auf Kurs neutral (Akzent), sonst die Farbe der Pille; erreicht -> voll
-               -- (Owner-Abnahme 2026-10-31: jedes Ziel traegt seinen Balken)
+               -- (jedes Ziel traegt seinen Balken)
                'progress', CASE WHEN gp.pace = 'reached' THEN jsonb_build_object('pct', 100, 'state', 'neutral')
                                 WHEN gp.progress_percent IS NOT NULL THEN jsonb_build_object(
                                'pct', round(LEAST(GREATEST(gp.progress_percent, 0), 100), 1),
@@ -417,7 +417,7 @@ BEGIN
                'pill', CASE WHEN m.property_status = 'active' AND m.gap_monthly_eur > 0
                             THEN jsonb_build_object('state', 'warn', 'icon', 'alert',
                                      'text', core.fn_ui_tpl('finance.app.goals.reserve_low')) END,
-               -- kein Balken: eine Ruecklage hat kein Betragsziel (Owner-Entscheid 2026-10-30)
+               -- kein Balken: eine Ruecklage hat kein Betragsziel
                'progress', NULL,
                'target', NULL,
                'details', CASE WHEN m.property_status = 'active' AND m.gap_monthly_eur > 0
@@ -554,8 +554,8 @@ BEGIN
                AND NOT (v_hh AND hp.role IS NOT DISTINCT FROM 'child')
                AND (v_hh OR (sg.beneficiary_person_id = v_pid AND sg.kind <> 'emergency_reserve'))) x;
 
-    -- Sparziele immer (mit Leer-Text), alles Weitere nur mit Eintraegen. Summe „zusammen“ je Abschnitt (Owner-Abnahme
-    -- 2026-10-31: einheitlich mit den Sparplaenen) nur ab 2 Zeilen, nie gleich dem Hero, nie mit Kurs-Luecke (P5)
+    -- Sparziele immer (mit Leer-Text), alles Weitere nur mit Eintraegen. Summe „zusammen“ je Abschnitt (einheitlich
+    -- mit den Sparplaenen) nur ab 2 Zeilen, nie gleich dem Hero, nie mit Kurs-Luecke
     IF jsonb_array_length(v_reserves) > 0 THEN
         v_sections := v_sections || jsonb_build_object(
             'title', core.fn_ui_tpl('finance.app.goals.section_reserves'),

@@ -29,7 +29,8 @@
 --     3 Gehen ab / 4 Kommen rein — bis zum 15. „noch im <Monat>“ (Rest des laufenden Monats ab heute), danach „im
 --       <Monat>“ (naechster voller Monat) (Owner-Entscheide 2026-10-31/11-01: jede Monatszahlung genau einmal, Ein- und
 --       Ausgaenge vergleichbar, am Monatsanfang der laufende Monat), Summe + Anzahl (ohne Zahlung „0 · keine Zahlungen“), Aufklappen =
---       Einzelposten (finance.fn_app_payment_rows, gedeckelt); nie eine Netto-Summe, kein Abschnittswert.
+--       Einzelposten (finance.fn_app_payment_rows, gedeckelt); nie eine Netto-Summe, kein Abschnittswert. Die erste
+--       Liste mit Posten traegt den Kalender bis Ende des naechsten Monats (finance.fn_app_account_calendar).
 --   Reihenfolge nach Kontoart (Owner-Abnahme 2026-10-31): Girokonten (Geld-Konto mit Vorschau und Abgaengen, oder ohne
 --   Auszug mit Abgaengen) ->
 --   Tagesgeld/Spar-/Verrechnungskonten -> Festgeld -> P2P; darin gemeinsame vor eigenen Konten, dann Name. Ein Problem
@@ -74,6 +75,7 @@ DECLARE
     v_pill     jsonb;
     v_rank     int;
     v_n        int;
+    v_cal_done boolean;
     v_sum      numeric;
     v_banner   jsonb;
     v_sugg     jsonb;
@@ -302,11 +304,14 @@ BEGIN
         END IF;
 
         -- 3 Gehen ab / 4 Kommen rein (getrennt, nie netto) — immer, ohne Zahlung „0 · keine Zahlungen“
+        --   Kalender (finance.fn_app_account_calendar) einmal je Konto, unter der ersten aufgeklappten Liste mit Posten:
+        --   „Gehen ab“, bei einem Konto nur mit Eingaengen „Kommen rein“; ohne Posten nichts zum Aufklappen, also kein Link
+        v_cal_done := false;
         FOR v_n IN 0..1 LOOP
             SELECT COALESCE(jsonb_agg(x), '[]'::jsonb), COALESCE(sum((x->>'amount')::numeric), 0) INTO v_det, v_sum
               FROM jsonb_array_elements(v_occ->'rows') x
              WHERE CASE WHEN v_n = 0 THEN (x->>'amount')::numeric < 0 ELSE (x->>'amount')::numeric > 0 END;
-            v_items := v_items || jsonb_build_object(
+            v_items := v_items || (jsonb_build_object(
                 'label', core.fn_ui_tpl(CASE WHEN v_n = 0 AND v_rest THEN 'finance.app.accounts.out_month_rest'
                                              WHEN v_n = 0 THEN 'finance.app.accounts.out_month'
                                              WHEN v_rest THEN 'finance.app.accounts.in_month_rest'
@@ -323,7 +328,11 @@ BEGIN
                 'value', core.fn_ui_money(v_sum, v_cur, v_n = 1 AND v_sum <> 0),
                 'gap', (v_occ->>'fx_gap')::boolean, 'pill', NULL, 'progress', NULL, 'target', NULL,
                 'details', CASE WHEN jsonb_array_length(v_det) = 0 THEN '[]'::jsonb
-                                ELSE finance.fn_app_payment_rows(jsonb_build_object('rows', v_det)) END);
+                                ELSE finance.fn_app_payment_rows(jsonb_build_object('rows', v_det)) END)
+                || CASE WHEN NOT v_cal_done AND jsonb_array_length(v_det) > 0
+                        THEN jsonb_build_object('calendar', finance.fn_app_account_calendar(v_acc.id, v_ls, v_hh, v_pid))
+                        ELSE '{}'::jsonb END);
+            v_cal_done := v_cal_done OR jsonb_array_length(v_det) > 0;
         END LOOP;
 
         -- Sortierung: Kontoart, gemeinsame Konten vor eigenen, Name

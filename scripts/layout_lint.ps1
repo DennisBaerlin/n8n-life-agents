@@ -232,7 +232,7 @@ if (@(Get-L9Gaps 'p' @() @()).Count -ne 0)                                      
 if ($st -gt 0) {
     Fail "Selbst-Assert fehlgeschlagen ($st) -- Praedikat-/Extraktions-Logik defekt, Scan abgebrochen."
     Write-Host "layout_lint: $fails Fehler (Selbst-Assert)." -ForegroundColor Red
-    exit $fails
+    exit ([Math]::Min($fails, 255))
 }
 
 # L8 Dateizeilen mit Mojibake: Liste "pfad:zeile".
@@ -244,13 +244,14 @@ if ($MojibakeFile) {
     foreach ($f in @($MojibakeFile | ForEach-Object { $_ -split ',' } | Where-Object { $_ })) {
         foreach ($h in (Get-L8Hits $f $f)) { Fail "L8: Mojibake in $h" }
     }
-    exit $fails
+    exit ([Math]::Min($fails, 255))
 }
 
 # =====================================================================================================
 # Getrackte Datei-Liste + Paketnamen (L2/L3-Alternation zur Laufzeit)
 # =====================================================================================================
 $tracked = @(git -C $RepoRoot ls-files)
+if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] layout_lint: git ls-files nicht lesbar (Exit $LASTEXITCODE); ohne Dateiliste keine Pruefung." -ForegroundColor Red; exit 1 }
 $pkgNames = @($tracked | Where-Object { $_ -match '^packages/[^/]+/' } | ForEach-Object { ($_ -split '/')[1] } | Sort-Object -Unique)
 
 # =====================================================================================================
@@ -415,7 +416,9 @@ foreach ($rel in ($tracked | Where-Object { $_ -match '^(packages/[^/]+/db|tests
 # =====================================================================================================
 # L8 -- kein Mojibake in getrackten Textdateien
 # =====================================================================================================
-foreach ($e in @(git -C $RepoRoot -c core.quotepath=false ls-files --eol)) {
+$eolLines = @(git -C $RepoRoot -c core.quotepath=false ls-files --eol)
+if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] layout_lint: git ls-files nicht lesbar (Exit $LASTEXITCODE); ohne Dateiliste keine Pruefung." -ForegroundColor Red; exit 1 }
+foreach ($e in $eolLines) {
     if ($e -match '^i/-text') { continue }                                          # Binaerdatei laut git
     $rel = ($e -split "`t", 2)[1]
     if (-not (Test-InFileScope $rel)) { continue }
@@ -452,4 +455,4 @@ if ($Verbose) { foreach ($k in ($found.Keys | Sort-Object)) { Write-Host "  L4 $
 Write-Host ""
 if ($fails -eq 0) { Write-Host "layout_lint: OK (L1-L9 konsistent; $($tracked.Count) getrackte Pfade, $($pkgNames.Count) Pakete, $($found.Count) allowlistete Retired-Root-Stelle(n))." -ForegroundColor Green }
 else              { Write-Host "layout_lint: $fails Fehler -- Layout/Struktur gegen die Invarianten abgleichen." -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

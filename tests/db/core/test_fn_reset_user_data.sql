@@ -64,7 +64,7 @@ DECLARE
     -- Stammdaten und Einstellungen aus Manifest/Seed, kein Nutzer-Inhalt
     'agent.ai_models', 'core.advisors', 'core.app_screens', 'core.callback_handlers', 'core.chat_lists', 'core.config', 'core.context_renderers',
     'core.context_scopes', 'core.context_validators',
-    'core.cron_labels', 'core.help_catalog', 'core.monitor_acquisition_methods', 'core.package_registry', 'core.prompt_kinds',
+    'core.cron_labels', 'core.help_catalog', 'core.monitor_acquisition_methods', 'core.package_registry', 'core.prompt_kinds', 'core.rate_providers',
     'core.schema_version', 'core.services', 'core.ui_languages', 'core.ui_personas', 'core.ui_texts',
     -- Schluessel der Installation
     'core.app_secret', 'core.backup_key',

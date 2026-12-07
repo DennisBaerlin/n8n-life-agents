@@ -31,6 +31,8 @@ UPDATE_LOG_DIR="${UPDATE_LOG_DIR:-/var/lib/lifeagents/log}"
 update_cli() {
   # Aeussere Zeitgrenze um den ganzen Tick (UPDATE_TICK_TIMEOUT_S): der Tick laeuft als zweiter Prozess unter _ur_step, mit ihm
   #   lifeagents_version_heal und die docker-Aufrufe zwischen den Schritten (haengt Docker selbst, stuende der Tick sonst).
+  # Pause-Merker (Tests, Suspend-TestStackTick): nur die Schleife (--tick) ruht; Runner, Check und Hand-Update laufen weiter.
+  if [ "${1:-}" = --tick ] && [ -e "$UPDATE_TICK_PAUSE_FILE" ]; then return 0; fi
   if [ "${1:-}" = --tick ] && [ -z "${LA_TICK_INNER:-}" ]; then
     export LA_TICK_INNER=1; _ur_step "$UPDATE_TICK_TIMEOUT_S" update --tick; return 0
   fi
@@ -570,6 +572,8 @@ _ur_swap_continue() {
 #   Ein neuer langer Schritt bekommt vorher `heartbeat_record loop busy` mit seiner Zeitgrenze und danach `loop ok`, sonst meldet der Waechter
 #   (core.cron_heartbeat_watch) nach 15 Minuten eine stehende Schleife.
 UPDATE_TICK_STATE="${UPDATE_TICK_STATE:-/var/lib/lifeagents/update-tick.state}"
+# Pause-Merker: liegt die Datei da, tut `update --tick` nichts (update_cli). Unter /run, damit ein vergessener Merker mit der Neuanlage des master endet.
+UPDATE_TICK_PAUSE_FILE="${UPDATE_TICK_PAUSE_FILE:-/run/lifeagents/tick.pause}"
 UPDATE_CHECK_EVERY_S="${UPDATE_CHECK_EVERY_S:-7200}"   # Release-Check alle 2 h
 UPDATE_CHECK_RETRY_S="${UPDATE_CHECK_RETRY_S:-900}"    # Neuversuch nach einem Check ohne Entscheidung (GitHub anonym: 60 Abfragen/h)
 BACKUP_RETRY_EVERY_S="${BACKUP_RETRY_EVERY_S:-3600}"   # Abstand der Sicherungs-Laeufe (stuendlich)

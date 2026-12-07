@@ -8,7 +8,7 @@
 # deny statt ask: 'ask' wird unter bypassPermissions in der VS-Code-Erweiterung still durchgewinkt (GH #77212).
 # Fehlt permission_mode in der Eingabe -> fail-open (kein Block). ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 $ErrorActionPreference = 'Stop'
-$raw = [Console]::In.ReadToEnd()
+$raw = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd()
 try { $j = $raw | ConvertFrom-Json } catch { exit 0 }
 if ([string]$j.permission_mode -ne 'bypassPermissions') { exit 0 }
 $reason = 'KOORDINATION IM BYPASS-MODUS GESPERRT: Diese Session laeuft mit "Bypass permissions". Andere Sessions halten Nachrichten an/von ihr zur Freigabe fest, bis sie ablaufen - die Abstimmung kommt nie an. Claude kann den Modus nicht selbst umstellen. ANHALTEN und den Owner bitten, diese Session auf "Auto" umzustellen (Shift+Tab bzw. Modus-Auswahl in VS Code); danach ListAgents/SendMessage wiederholen (Skill /coordinate Schritt 1).'

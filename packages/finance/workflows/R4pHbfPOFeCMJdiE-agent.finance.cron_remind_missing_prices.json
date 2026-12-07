@@ -626,7 +626,7 @@
         "resource": "message",
         "operation": "sendAndWait",
         "chatId": "__OWNER_CHAT_ID__",
-        "message": "={{ ($json.text_card).replace(/[_*`[]/g, '\\\\$&') }}",
+        "message": "={{ ($('Accept?').first(0).json.text_card).replace(/[_*`[]/g, '\\\\$&') }}",
         "approvalOptions": {
           "values": {
             "approvalType": "double",
@@ -966,7 +966,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**fn_price_gap_claim direkt vor dem Versand**\n\nClaim gap = core.fn_should_notify(finance:prices, holding_id, 7 Tage): erste Meldung sofort, dann höchstens alle 7 Tage, solange die Lücke besteht. Gesetzt wird er je Position erst in ihrer Schleifen-Runde: eine nicht angetippte Karte verschluckt so keine spätere (die Karte wartet höchstens 8 h, dann weiter wie \"Nicht jetzt\"). Bewusst kein fn_notify_reconcile (advisor-only, kein Paket-Grant).",
+        "content": "## DB-Automatik\n**fn_price_gap_claim direkt vor dem Versand**\n\nClaim gap = core.fn_should_notify(finance:prices, holding_id, 7 Tage): erste Meldung sofort, dann höchstens alle 7 Tage, solange die Lücke besteht. Gesetzt wird er je Position erst in ihrer Schleifen-Runde: eine nicht angetippte Karte verschluckt so keine spätere (die Karte wartet höchstens 8 h, dann still weiter mit der nächsten Lücke). Bewusst kein fn_notify_reconcile (advisor-only, kein Paket-Grant).",
         "height": 300,
         "width": 400,
         "color": 4
@@ -998,7 +998,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**fn_apply_price_symbol + Sofort-Kurs**\n\nDer Tipp ist das HITL. Apply symbol = finance.fn_apply_price_symbol: Guard zuerst (Lücke noch offen, Feed-Symbol noch das der Karte, sonst code already_resolved -> \"nichts überschrieben\"), dann fn_set_holding mit provider_symbol + quote_currency (immer, auch EUR). Danach Refresh market prices (alwaysOutputData; den Wechselkurs jeder Feed-Währung hält cron_refresh_fx_rates schon vor) -> Read new price (fn_holding_price_status, aggregiert -> immer ein Item) -> Ergebnis-Zeile mit Kurs und Datum. Nicht jetzt / kein Tipp in 8 h -> nur Hinweis \"in 7 Tagen wieder\".",
+        "content": "## DB-Automatik\n**fn_apply_price_symbol + Sofort-Kurs**\n\nDer Tipp ist das HITL. Apply symbol = finance.fn_apply_price_symbol: Guard zuerst (Lücke noch offen, Feed-Symbol noch das der Karte, sonst code already_resolved -> \"nichts überschrieben\"), dann fn_set_holding mit provider_symbol + quote_currency (immer, auch EUR). Danach Refresh market prices (alwaysOutputData; den Wechselkurs jeder Feed-Währung hält cron_refresh_fx_rates schon vor) -> Read new price (fn_holding_price_status, aggregiert -> immer ein Item) -> Ergebnis-Zeile mit Kurs und Datum. Nicht jetzt -> Hinweis \"in 7 Tagen wieder\". Kein Tipp in 8 h -> Tapped? = false: keine Nachricht, nächste Lücke (der Latch gilt trotzdem).",
         "height": 340,
         "width": 440,
         "color": 4
@@ -1183,6 +1183,38 @@
           "name": "Telegram account"
         }
       }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7bdfdf70-4809-53a6-8b82-965ab3aebefc",
+              "leftValue": "={{ !!$json.data && $json.stale_tap === undefined }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1300,
+        -220
+      ],
+      "id": "34aacee6-88fd-59eb-b8a0-2da056f22166",
+      "name": "Tapped?"
     },
     {
       "parameters": {
@@ -1757,7 +1789,7 @@
         [
           {
             "index": 0,
-            "node": "Ask price symbol (tap check)",
+            "node": "Tapped?",
             "type": "main"
           }
         ]
@@ -1792,6 +1824,24 @@
           {
             "index": 0,
             "node": "Ask price symbol",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Tapped?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Ask price symbol (tap check)",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Loop Over Items",
             "type": "main"
           }
         ]

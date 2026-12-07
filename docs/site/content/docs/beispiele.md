@@ -251,7 +251,7 @@ Bot: Verstanden, ich merke mir: möglichst reisearme Stellen.
      Das fließt in die nächsten Treffer mit ein.
 ```
 
-## Vorsorge-Register: Lücken sehen und schließen
+## Notfall-Register: Lücken sehen und schließen
 
 Der Nachlass-Berater (`agent.estate_advisor`) führt das Notfall-Register des Haushalts. Er stützt sich immer auf das, was schon erfasst ist, benennt offene Lücken von selbst (nur bei Erwachsenen) und speichert erst nach deiner Bestätigung — niemals Passwörter, nur den Fundort.
 
@@ -270,7 +270,7 @@ Erika: Stimmt. Trag schon mal ein: Mein Testament liegt notariell
        vor, im Zentralen Testamentsregister eingetragen, im Ordner
        „Vorsorge" im Arbeitszimmer.
 
-Bot: (Bild) Vorsorge-Dokument erfassen
+Bot: (Bild) Vorsorge-Dokument anlegen
      • Typ: Testament
      • Form: notariell
      • Register: Zentrales Testamentsregister (ZTR)
@@ -280,7 +280,7 @@ Bot: (Bild) Vorsorge-Dokument erfassen
 
 Erika: [tippt ✅ Anlegen]
 
-Bot: Eingetragen. Offen bleibt jetzt noch die Vorsorgevollmacht —
+Bot: Angelegt. Offen bleibt jetzt noch die Vorsorgevollmacht —
      sag Bescheid, wenn du sie hast.
 ```
 

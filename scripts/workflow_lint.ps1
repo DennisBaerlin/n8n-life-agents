@@ -42,7 +42,7 @@
 #       ein "}}" im Beschreibungstext beendet den Ausdruck vorzeitig (z. B. ein JSON-Beispiel in einer Tool-Beschreibung).
 #       Ausgenommen nur Code-Nodes (eigenes jsCode).
 #   (4c) kein "prototype" in n8n-Ausdruecken (n8n 2.x sperrt es zur Laufzeit).
-#   (6) jeder Telegram-Send (ausser resource file/callback) hat appendAttribution=false und retryOnFail (sendMessageDraft ausgenommen).
+#   (6) jeder Telegram-Send (ausser resource file/callback) hat appendAttribution=false und retryOnFail (sendMessageDraft ausgenommen; ohne retryOnFail nur mit onError); retryOnFail heisst maxTries 2..5.
 #   (7) dynamischer Telegram-Text ({{ }}) escapt _ * ` [ (Ausnahmen $tgEscapeAllow/$tgEscapeAllowLike, HTML-Plain-Fallback); kein
 #       leeres parse_mode.
 #   (8) Connections: jede Quelle/jedes Ziel ist ein Node; main = Array von Arrays (n8n-Import-Form).
@@ -355,7 +355,7 @@ function Test-RawMoneyDate([string]$Text) {
 
 $ORCH_ID = 'A6iPk9ezRzKzLbTj'
 $vNodeRef = @(); $vChatCond = @(); $vChatExpr = @(); $vExprProto = @(); $vCodeShape = @(); $vSrcBind = @(); $vWebhookPath = @()
-$vTgAttr = @(); $vTgRetry = @(); $vTgEscape = @(); $vConnRef = @(); $vConnShape = @(); $vCronTestRun = @(); $vTgFmt = @(); $vNoSticky = @(); $vTgApprover = @(); $vStaleTap = @(); $vHitlStruct = @(); $vUmlaut = @(); $vTgWaitLimit = @(); $vTgEmptyParse = @(); $vTgPhotoProtect = @(); $vTgCaptionEdit = @()
+$vTgAttr = @(); $vTgRetry = @(); $vRetryRange = @(); $vTgEscape = @(); $vConnRef = @(); $vConnShape = @(); $vCronTestRun = @(); $vTgFmt = @(); $vNoSticky = @(); $vTgApprover = @(); $vStaleTap = @(); $vHitlStruct = @(); $vUmlaut = @(); $vTgWaitLimit = @(); $vTgEmptyParse = @(); $vTgPhotoProtect = @(); $vTgCaptionEdit = @()
 # Bildunterschrift bearbeiten (Relay editMessageCaption) nur in den Workflows der offenen Frage mit Bild: der Knopf-Ausgang und der
 # Versand mit veralteten Knoepfen; die uebrigen Bild-Karten bleiben nach einem Tipp bewusst unveraendert (Owner-Entscheid).
 $CaptionEditWorkflows = @('core.sub_mark_tapped', 'core.sub_send_chat_prompt')
@@ -442,6 +442,12 @@ foreach ($wfFile in (Get-AllWfFiles)) {
             $vCodeShape += "$($w.name) :: $($n.name)"
         }
 
+        # n8n klemmt maxTries mit retryOnFail auf 2..5 (workflow-execute getRetryParams): ein Wert darunter verspricht
+        # einen Einzelversuch, den es nicht gibt. Genau ein Versuch = ohne retryOnFail.
+        if ($n.retryOnFail -eq $true -and $null -ne $n.maxTries -and ([int]$n.maxTries -lt 2 -or [int]$n.maxTries -gt 5)) {
+            $vRetryRange += "$($w.name) :: $($n.name)"
+        }
+
         if (Test-CaptionEditViolation $w.name $n) { $vTgCaptionEdit += "$($w.name) :: $($n.name)" }
 
         # (6) Telegram-Sends: appendAttribution=false (sendAndWait: options, sonst additionalFields)
@@ -462,7 +468,7 @@ foreach ($wfFile in (Get-AllWfFiles)) {
             if ("$($n.parameters.operation)" -eq 'sendPhoto') { $vTgPhotoProtect += $key }
             $attr = if ($isSAW) { $n.parameters.options.appendAttribution } else { $n.parameters.additionalFields.appendAttribution }
             if ($attr -ne $false -and -not $isDraft) { $vTgAttr += $key }
-            if ($n.retryOnFail -ne $true -and -not $isDraft) { $vTgRetry += $key }
+            if ($n.retryOnFail -ne $true -and -not $isDraft -and -not $n.onError) { $vTgRetry += $key }
             $txt = if ($isSAW) { "$($n.parameters.message)" } elseif ($isDoc) { "$($n.parameters.additionalFields.caption)" } else { "$($n.parameters.text)" }
             # Der Plain-Fallback sendet parse_mode='HTML' mit &/</> als Entities; Legacy-Markdown-Entities
             # sind dort bedeutungslos, Escaping gegenstandslos -> ausgenommen. Ein leeres parse_mode ist verboten:
@@ -572,7 +578,7 @@ foreach ($wfFile in (Get-AllWfFiles)) {
     }
 }
 
-foreach ($v in ($vChatCond + $vChatExpr + $vExprProto + $vCodeShape + $vNodeRef + $vSrcBind + $vTgAttr + $vTgRetry + $vTgEscape + $vConnRef + $vConnShape + $vTgFmt + $vNoSticky + $vTgApprover + $vStaleTap + $vHitlStruct + $vUmlaut + $vTgWaitLimit + $vTgEmptyParse + $vTgPhotoProtect + $vCronTestRun + $vWebhookPath | Sort-Object -Unique)) {
+foreach ($v in ($vChatCond + $vChatExpr + $vExprProto + $vCodeShape + $vNodeRef + $vSrcBind + $vTgAttr + $vTgRetry + $vRetryRange + $vTgEscape + $vConnRef + $vConnShape + $vTgFmt + $vNoSticky + $vTgApprover + $vStaleTap + $vHitlStruct + $vUmlaut + $vTgWaitLimit + $vTgEmptyParse + $vTgPhotoProtect + $vCronTestRun + $vWebhookPath | Sort-Object -Unique)) {
     Write-Host "    OFFENDER: $v" -ForegroundColor Yellow
 }
 Check 'Stickies: jeder Workflow traegt >= 1 Sticky-Note (Workflows sind die Doku)' { $vNoSticky.Count -eq 0 }
@@ -584,7 +590,8 @@ Check 'Code-Nodes: runOnceForEachItem returnt Einzel-Item (kein Array)' { $vCode
 Check 'Knoten-Bezug: $(''X'').first()/last()/all() ohne Nummer nur bei genau einem Weg von X (sonst .first(0))' { $vNodeRef.Count -eq 0 }
 Check 'Produktive Webhooks: Pfad ist ein Deploy-Platzhalter __<NAME>_PATH__ (New-WebhookNode)' { $vWebhookPath.Count -eq 0 }
 Check 'Telegram: appendAttribution=false an JEDEM Send'                 { $vTgAttr.Count -eq 0 }
-Check 'Telegram: retryOnFail an JEDEM Send'                             { $vTgRetry.Count -eq 0 }
+Check 'Telegram: retryOnFail an jedem Send (ohne nur mit onError = bewusster Fehlerpfad)' { $vTgRetry.Count -eq 0 }
+Check 'Retry: maxTries 2..5, sobald retryOnFail an ist (n8n klemmt; ein Versuch = ohne retryOnFail)' { $vRetryRange.Count -eq 0 }
 Check 'Telegram: dynamischer Text escapt Markdown-Entities (_ * ` [)'   { $vTgEscape.Count -eq 0 }
 Check 'Telegram/Summary: Betraege/Daten formatiert (Fmt-MoneyJs/Fmt-DateJs)' { $vTgFmt.Count -eq 0 }
 Check 'HITL-Summary strukturiert (New-HitlSummary, je Empfaenger-Sprache gerendert)' { $vHitlStruct.Count -eq 0 }

@@ -34,9 +34,8 @@ function Build-TranscribeTelegramVoice {
         position = @(-200, 0)
         id = (New-Id)
         name = 'Get Telegram voice file'
-        # onError -> Fehler-Ausgang [1] (Voice unavailable). maxTries=1 ist erzwungen: retryOnFail x onError=Continue
-        # ist in n8n defekt (GH #10763); retryOnFail bleibt fuers Retry-Gesetz von workflow_lint.
-        retryOnFail = $true; maxTries = 1; waitBetweenTries = 3000
+        # Zwei Versuche (n8n-Minimum mit retryOnFail), danach Fehler-Ausgang [1] (Voice unavailable).
+        retryOnFail = $true; maxTries = 2; waitBetweenTries = 3000
         onError = 'continueErrorOutput'
         credentials = @{ telegramApi = $CRED_TELEGRAM }
     }
@@ -101,7 +100,7 @@ function Build-TranscribeTelegramVoice {
     $sticky = Build-Sticky 'Doc: Telegram-Voice-Transkription' @(-660, -300) `
         -Header 'Ablauf' `
         'agent.tool_transcribe_telegram_voice (Baustein, KEIN LLM-Agent)' `
-        'Eingang file_id (Telegram voice ODER audio -- Orchestrator reicht message.voice.file_id bzw. message.audio.file_id durch). Load core.config -> Get Telegram voice file (Download) -> Which transcription model (core.config transcription.provider): google -> Transcribe via Gemini (Gemini-Audio, binary, gemini-2.5-flash; der EINZIGE verbliebene Google-Sprachmodell-Aufruf, Google-Schlüssel optional) -> Extract transcript (Gemini liefert den Text verschachtelt in content.parts[].text; getrimmt) -> Transcript present? -> Return { ok, text }; leeres Transkript (stille Aufnahme) -> Transcript empty { ok:false, error:voice_empty } (kein Ausfall: der Orchestrator bittet um Wiederholung, keine Owner-Meldung). FEHLERWEG: Download-Fehler, Transkriptions-Fehler (z. B. kein Google-Schlüssel) und unbekannter Anbieter (Switch-Fallback) -> Voice unavailable { ok:false, error:voice_unavailable, reason } (onError=continueErrorOutput, Download maxTries=1 wegen GH #10763) -> der Orchestrator antwortet freundlich + Owner-Info 1x/Tag. Einziger Anbieter ist google; jeder andere Wert in transcription.provider endet als unbekannter Anbieter. DUAL-USE: inline per executeWorkflow (Orchestrator) ODER als Agent-Tool bindbar (gleicher executeWorkflowTrigger-Eingang).' 300 560
+        'Eingang file_id (Telegram voice ODER audio -- Orchestrator reicht message.voice.file_id bzw. message.audio.file_id durch). Load core.config -> Get Telegram voice file (Download) -> Which transcription model (core.config transcription.provider): google -> Transcribe via Gemini (Gemini-Audio, binary, gemini-2.5-flash; der EINZIGE verbliebene Google-Sprachmodell-Aufruf, Google-Schlüssel optional) -> Extract transcript (Gemini liefert den Text verschachtelt in content.parts[].text; getrimmt) -> Transcript present? -> Return { ok, text }; leeres Transkript (stille Aufnahme) -> Transcript empty { ok:false, error:voice_empty } (kein Ausfall: der Orchestrator bittet um Wiederholung, keine Owner-Meldung). FEHLERWEG: Download-Fehler, Transkriptions-Fehler (z. B. kein Google-Schlüssel) und unbekannter Anbieter (Switch-Fallback) -> Voice unavailable { ok:false, error:voice_unavailable, reason } (onError=continueErrorOutput, Download mit zwei Versuchen) -> der Orchestrator antwortet freundlich + Owner-Info 1x/Tag. Einziger Anbieter ist google; jeder andere Wert in transcription.provider endet als unbekannter Anbieter. DUAL-USE: inline per executeWorkflow (Orchestrator) ODER als Agent-Tool bindbar (gleicher executeWorkflowTrigger-Eingang).' 300 560
 
     $nodes = @($trig, $loadCfg, $getFile, $switch, $transcribe, $extract, $hasText, $empty, $ret, $unavailable, $sticky)
 

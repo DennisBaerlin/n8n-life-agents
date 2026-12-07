@@ -136,9 +136,6 @@
       ],
       "id": "dc5f3ebb-e27e-5995-8bd1-3dcf0ce1bbe1",
       "name": "Send",
-      "retryOnFail": true,
-      "maxTries": 1,
-      "waitBetweenTries": 2000,
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",

@@ -4,6 +4,7 @@
 # damit Build-Pg/Build-* die Script-Scope-Creds ($CRED_POSTGRES/$CRED_TELEGRAM) sehen.
 
 . (Join-Path $PSScriptRoot 'file_cache.ps1')
+. (Join-Path $PSScriptRoot 'def_helpers.ps1')
 . (Join-Path $PSScriptRoot '..\..\lib\next_step_marker.ps1')   # Muster der Markerzeile NEXT_STEP, vom Relay-Baustein und vom Direkt-Test geteilt
 . (Join-Path $PSScriptRoot '..\..\lib\choices_marker.ps1')   # Markerzeile CHOICES (Antwort-Knoepfe): Muster und Grenzen, mit dem Direkt-Test geteilt
 
@@ -321,20 +322,7 @@ function Build-Err {
 # $Assignments is an array of @(name, value, type) tuples, one tuple per line (two on one line get nested, Save-WorkflowFile throws); -Name fuer einen zweiten Erfolgs-Ausgang im selben Workflow
 function Build-Return {
     param([int[]]$Pos, [array]$Assignments, [string]$Name = 'Return')
-    $list = @($Assignments | ForEach-Object {
-        [ordered]@{ id = (New-Id); name = $_[0]; value = $_[1]; type = $_[2] }
-    })
-    [ordered]@{
-        parameters = [ordered]@{
-            assignments = @{ assignments = $list }
-            options = @{}
-        }
-        type = 'n8n-nodes-base.set'
-        typeVersion = 3.4
-        position = $Pos
-        id = (New-Id)
-        name = $Name
-    }
+    Build-Set $Name $Pos $Assignments
 }
 
 # Connection edge helper
@@ -1263,6 +1251,15 @@ function Add-ServiceTools {
     @{ Nodes = $nodes; Connections = $conns }
 }
 
+# Wiederholungen eines Knotens nach dem, was n8n wirklich tut (workflow-execute getRetryParams, 2.49.9): mit retryOnFail
+# klemmt n8n maxTries auf 2..5, auch bei onError=continue. Genau ein Versuch heisst deshalb: kein retryOnFail.
+function Set-NodeRetry {
+    param([Parameter(Mandatory)]$Node, [Parameter(Mandatory)][int]$MaxTries)
+    if ($MaxTries -eq 1) { foreach ($k in 'retryOnFail', 'maxTries', 'waitBetweenTries') { $Node.Remove($k) }; return $Node }
+    if ($MaxTries -lt 2 -or $MaxTries -gt 5) { throw "Set-NodeRetry: '$($Node.name)' -MaxTries $MaxTries liegt ausserhalb 1..5 (n8n klemmt auf 2..5; 1 = ohne Wiederholung)." }
+    return $Node
+}
+
 # Regulaerer Telegram-Send (sendMessage, keine Buttons) — Form 1:1 aus core.sub_error_notify.
 #   -ParseMode: 'Markdown' | 'HTML' setzt additionalFields.parse_mode explizit. Nicht gesetzt = n8n-Default (Markdown).
 #     Es gibt kein Plain: n8n (GenericFunctions.addAdditionalFields) macht aus einem leeren parse_mode still
@@ -1292,7 +1289,7 @@ function New-TelegramSendNode {
         credentials = @{ telegramApi = $CRED_TELEGRAM }
     }
     if ($OnError) { $node['onError'] = $OnError }
-    $node
+    Set-NodeRetry $node $MaxTries
 }
 
 # New-TelegramRelayChain — ein Weg fuer jede Agent-Antwort an den Chat (Orchestrator-Relay, Paket-Befehle, Onboarding-
@@ -1422,13 +1419,13 @@ function New-TelegramSendAndWaitNode {
         $params.options['limitWaitTime'] = [ordered]@{ values = [ordered]@{
             limitType = 'afterTimeInterval'; resumeAmount = $LimitWaitMinutes; resumeUnit = 'minutes' } }
     }
-    [ordered]@{
+    Set-NodeRetry ([ordered]@{
         parameters = $params
         type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
         id = (New-Id); name = $Name
         retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
         credentials = @{ telegramApi = $CRED_TELEGRAM }; webhookId = (New-Id)
-    }
+    }) $MaxTries
 }
 
 # Stale-Tap-Schutz fuer mehrere Bestaetigungs-Fragen nacheinander in einer Execution (Cron-Dialoge, Schleifen).
@@ -1502,12 +1499,12 @@ function New-TelegramInlineKeyboardSendNode {
         credentials = @{ telegramApi = $CRED_TELEGRAM }
     }
     if ($OnError) { $node['onError'] = $OnError }
-    $node
+    Set-NodeRetry $node $MaxTries
 }
 
 # Vorschlag mit einem Knopf (naechster Schritt, core.fn_get_next_step) — Gegenstueck zu New-TelegramRelayChain:
 # Text als HTML-Plain (& < > escapt wie die Relay-Kette; parse_mode HTML, weil n8n ein leeres parse_mode still zu Markdown
-# macht), Primary retryOnFail:true + maxTries:1 + onError continueErrorOutput (Retry x onError=Continue ist defekt, GH #10763).
+# macht), Primary genau ein Versuch (-MaxTries 1) + onError continueErrorOutput: die Wiederholung ist der Fallback.
 # Der Fehler-Ausgang [1] gehoert dem Aufrufer: dort die normale Relay-Kette ohne Knopf, damit der Text immer ankommt.
 # -TextJs = JS-Ausdruck (nur .first()), -ButtonTextExpr/-ButtonDataExpr = ={{ }}-Ausdruecke fuer Beschriftung und callback_data.
 function New-TelegramKeyboardSendWithFallback {
@@ -1631,7 +1628,7 @@ function New-TelegramAnswerCallbackNode {
           [int]$MaxTries = 3, [int]$WaitBetweenTries = 2000)
     $add = [ordered]@{}
     if ($Text) { $add['text'] = $Text }
-    [ordered]@{
+    Set-NodeRetry ([ordered]@{
         parameters = [ordered]@{
             resource = 'callback'; operation = 'answerQuery'
             queryId = $QueryIdExpr
@@ -1641,7 +1638,7 @@ function New-TelegramAnswerCallbackNode {
         id = (New-Id); name = $Name
         retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
         credentials = @{ telegramApi = $CRED_TELEGRAM }
-    }
+    }) $MaxTries
 }
 
 # Telegram sendDocument (resource 'message'/operation 'sendDocument'): schickt eine Datei aus dem Binary
@@ -1661,7 +1658,7 @@ function New-TelegramSendDocumentNode {
         $addl['caption'] = (Resolve-TgTextExpr $Caption $false)   # Ausdruck (Katalog-Text) -> zentral escapt
         $addl['parse_mode'] = 'Markdown'
     }
-    [ordered]@{
+    Set-NodeRetry ([ordered]@{
         parameters = [ordered]@{
             resource           = 'message'
             operation          = 'sendDocument'
@@ -1674,7 +1671,7 @@ function New-TelegramSendDocumentNode {
         id = (New-Id); name = $Name
         retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
         credentials = @{ telegramApi = $CRED_TELEGRAM }
-    }
+    }) $MaxTries
 }
 
 # ============================================================

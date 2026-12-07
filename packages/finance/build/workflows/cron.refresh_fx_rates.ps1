@@ -56,7 +56,7 @@ function Build-CronRefreshFxRates {
     $fetchHist = Build-Http 'Fetch ECB history' @(1200, -80) `
         "=https://api.frankfurter.dev/v2/rates?from={{ $H.from }}&to={{ $H.to }}&base=EUR&providers=ecb"
     # Antwort als Text: eine JSON-Liste wuerde n8n in ein Item je Zeile (rund 35 000) zerlegen. Fehler -> leer, kein Alert.
-    # Kein retryOnFail: zusammen mit onError continue wiederholt n8n nicht (GH #10763); der naechste Lauf versucht es.
+    # Kein retryOnFail: der naechste Lauf versucht es.
     $fetchHist['parameters']['options'] = [ordered]@{ timeout = 60000; response = [ordered]@{ response = [ordered]@{ responseFormat = 'text' } } }
     $fetchHist['onError'] = 'continueRegularOutput'
     $fetchHist.Remove('retryOnFail'); $fetchHist.Remove('maxTries'); $fetchHist.Remove('waitBetweenTries')

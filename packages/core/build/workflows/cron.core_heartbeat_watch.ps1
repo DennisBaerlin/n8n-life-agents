@@ -30,7 +30,7 @@ return list.map(m => ({ json: { key: String(m.key), chat_id: String(m.chat_id), 
         id = (New-Id); name = 'Split messages'
     }
 
-    # MaxTries 1 + continueErrorOutput: Retry x onError=Continue ist in n8n defekt (GH #10763); die Wiederholung macht der
+    # Genau ein Versuch (-MaxTries 1), dann Fehler-Ausgang: die Wiederholung macht der
     # naechste Lauf nach dem Sende-Abstand aus fn_heartbeat_finish.
     $send = New-TelegramSendNode 'Send' @(0, 0) "={{ `$json.text }}" -ChatIdExpr "={{ String(`$json.chat_id) }}" `
         -OnError 'continueErrorOutput' -MaxTries 1

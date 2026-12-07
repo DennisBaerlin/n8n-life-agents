@@ -331,9 +331,6 @@
       ],
       "id": "a37fda20-003a-5b32-838f-3127c06eb84a",
       "name": "Send alerts",
-      "retryOnFail": true,
-      "maxTries": 1,
-      "waitBetweenTries": 2000,
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",

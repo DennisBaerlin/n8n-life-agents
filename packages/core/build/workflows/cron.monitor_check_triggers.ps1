@@ -142,7 +142,7 @@ return [{ json: { message: L.join('\n') } }];
 
     # Deterministischer Text mit DB-Werten (Trigger-Labels!) -> zentrales Escape via Helper
     # (ein Label mit '_' haette den Alert vorher gecrasht — Gotcha "can't parse entities").
-    # MaxTries 1: Retry mit continueErrorOutput ist in n8n defekt (GH #10763); der naechste Heartbeat ist die Wiederholung.
+    # Genau ein Versuch (-MaxTries 1), dann Fehler-Ausgang: der naechste Heartbeat ist die Wiederholung.
     $send = New-TelegramSendNode 'Send alerts' @(1080, 0) '={{ $json.message }}' -OnError 'continueErrorOutput' -MaxTries 1 `
         -DisableNotification "={{ `$('Evaluate (atomic)').first().json.in_window !== true }}"
 

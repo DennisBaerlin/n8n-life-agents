@@ -349,9 +349,6 @@
       ],
       "id": "a986cade-5988-5944-81a1-cf4a88ebbb7b",
       "name": "Send announce",
-      "retryOnFail": true,
-      "maxTries": 1,
-      "waitBetweenTries": 2000,
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",

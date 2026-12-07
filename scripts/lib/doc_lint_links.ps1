@@ -1,8 +1,8 @@
 #Requires -Version 7.6
 # Hilfe-Link-Ziele: jeder Link auf die Doku-Site trifft eine gebaute Seite und ihren Anker. Dot-sourcen.
 # Get-DocLinkIssues <Root> -> Meldungen (leer = alles trifft). Test: scripts/dev/doc_lint_links_test.ps1.
-# Quellen: {docs_url}/... in packages/*/locales, relative Links in docs/site/content, volle Adressen in README/CONTRIBUTING/
-# AGENTS sowie in Shell-, JS- und Rust-Texten unter provisioning/ und packages/.
+# Quellen: {docs_url}/... in packages/*/locales, relative Links in docs/site/content, volle Adressen dort, in README/
+# CONTRIBUTING/AGENTS und in Code- und Textdateien unter provisioning/ und packages/.
 # Ziel und Anker kommen aus dem gebauten Ergebnis docs/site/public (kein Nachbau der Hugo-Slug-Regel; dass public/ zur
 # Quelle passt, prueft build_site.ps1 -Verify).
 # Die Basis-Adresse steht nur in packages/core/manifest.json (general.docs_base_url); ein Literal im Code ist ein Fund.

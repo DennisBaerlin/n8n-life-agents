@@ -1,20 +1,21 @@
 #Requires -Version 7.6
 # Doku nennt nur Existierendes: jede Funktion Get-<Regel>Issues <Root> liefert Meldungen (leer = ok). Dot-sourcen.
 # Test: scripts/dev/doc_lint_facts_test.ps1. Korpus und Datei-Zugriff: doc_lint_common.ps1.
-#   Get-DocFactIssues    alle Doku-Regeln (Aufrufer: doc_lint)
+#   Get-DocFactIssues    alle Doku-Regeln (vorgesehen fuer doc_lint)
 #     CliVerb            `lifeagents <verb> [<unter>]` steht im Verteiler (case-Zweige von lifeagents.tpl, den CLI-Bibliotheken und dem Rechner-Befehl in setup.sh)
-#     Name               *_lint, *_test, *.sh, Verb-Noun und fn_* in Doku und Code-Kommentaren gibt es im Repo
+#     Name               *_lint, *_test, *.sh, Verb-Noun und fn_* in Doku und Code-Kommentaren gibt es im Repo (Verb-Noun auch als PowerShell-Befehl)
 #     TextKey            Text-Schluessel `<pkg>.<bereich>.<name>` gibt es im Katalog, als Einstellung oder als Workflow
 #     ButtonName         ein in „…“ genannter Knopf (Site, deutscher Katalog) ist eine Beschriftung aus dem Katalog (kurzer Wert)
-#     SectionRef         Paragraf-Verweise nennen ihre Datei oder ihren Skill, und die Ueberschrift gibt es
+#     SectionRef         Paragraf-Verweise nennen Datei oder Skill (ohne: nur Ueberschrift der eigenen Datei, mit Punkt nur im
+#                        Paket-Vertrag), und die Ueberschrift gibt es
 #     RuntimePath        /etc/lifeagents, /var, /opt: der Pfad kommt unter provisioning/ vor
 #     HookStage          genannte Gate-Stufe = stages in .pre-commit-config.yaml
 #     OpenItem           keine Offen-Marke in der Doku
 #     List               von Hand gefuehrte Listen = ihre Quelle ($script:DocListChecks)
 #     DuplicateSentence  derselbe Satz (ab 12 Woertern) steht in nur einer Datei
 #     JsonComment        "_comment" in JSON ohne Herkunft/Verlauf (Regel aus comment_lint.ps1)
-#   Get-LocaleFactIssues Katalog-Regeln (Aufrufer: locale_lint)
-#     DuplicateText      derselbe Text (ab 4 Woertern) hat in einem Paket nur einen Schluessel
+#   Get-LocaleFactIssues Katalog-Regeln (vorgesehen fuer locale_lint)
+#     DuplicateText      derselbe Text (ab 4 Woertern) hat im deutschen Katalog eines Pakets nur einen Schluessel
 #     ColorWord          keine Farbwoerter im Katalog
 #     Glossary           die in config/glossary.json gesperrten Woerter stehen weder im Katalog noch auf der Site
 . (Join-Path $PSScriptRoot 'doc_lint_common.ps1')
@@ -176,7 +177,7 @@ function Get-DeadNames([string]$Line, $Names) {
     foreach ($m in [regex]::Matches($Line, '(?<![\w$-])fn_[a-z0-9_]*[a-z0-9](?![\w*<{])')) {
         if (-not $Names.fns.Contains($m.Value) -and -not $Names.files.Contains($m.Value)) { $m.Value }
     }
-    # Ausserhalb von Code nur Namen mit zwei Wortteilen: "Start-App" ist ein deutsches Wort, kein Befehl.
+    # Ausserhalb von Code nur Namen, deren Noun zwei Wortteile hat: "Start-App" ist ein deutsches Wort, kein Befehl.
     $spans = @([regex]::Matches($Line, '`[^`]+`'))
     foreach ($m in [regex]::Matches($Line, "(?<![\w`$-])(?:$($script:PsVerbs))-[A-Z]\w*(?![\w-])")) {
         $code = @($spans | Where-Object { $m.Index -gt $_.Index -and $m.Index -lt $_.Index + $_.Length }).Count -gt 0
@@ -259,7 +260,7 @@ function Get-ButtonNameIssues([string]$Root) {
     $patterns = @()
     foreach ($c in $catalogs) {
         foreach ($k in $c.Keys.Keys) {
-            # Beschriftung = kurzer Wert ohne Satzende; Knoepfe heissen nicht alle btn_* (next, show_text, accept_*).
+            # Beschriftung = kurzer Wert ohne Schlusspunkt; Knoepfe heissen nicht alle btn_* (next, show_text, accept_*).
             $raw = $c.Keys[$k].Trim()
             if ($raw.Contains("`n") -or $raw.EndsWith('.') -or ($raw -split '\s+').Count -gt 6) { continue }
             $v = ConvertTo-ButtonName $raw
@@ -410,7 +411,7 @@ function Get-HookStageIssues([string]$Root) {
             foreach ($c in [regex]::Matches($line, $claim)) {
                 $hook = $named | Where-Object { $_.End -le $c.Index -and $c.Index - $_.End -le 40 } | Select-Object -Last 1
                 if (-not $hook) { continue }
-                # Satzzeichen oder 'bzw.' dazwischen: die Aussage meint etwas anderes als diesen Haken.
+                # Semikolon, schliessende Klammer, Satzpunkt oder 'bzw.' dazwischen: die Aussage meint etwas anderes als diesen Haken.
                 if ($c.Index -gt $hook.End -and $line.Substring($hook.End, $c.Index - $hook.End) -match '[;)]|\.\s|\bbzw\b') { continue }
                 $stage = $c.Groups['s'].Value.ToLowerInvariant() -replace '^(commit|push)$', 'pre-$1'
                 if ($hooks[$hook.Id] -notcontains $stage) {

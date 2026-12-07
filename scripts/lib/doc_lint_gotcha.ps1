@@ -12,7 +12,7 @@
 
 $script:GotchaMarker = '\[(?<sw>[A-Za-z][\w.+-]*(?: [A-Z][\w.+-]*)?)(?: (?<ver>\d+(?:\.\d+)*))? · (?<src>[^\]\[]+)\]'
 
-# Listenpunkte einer Datei: { Line, Heading, Text } (Text = Punkt samt Folgezeilen, ohne HTML-Kommentare).
+# Listenpunkte einer Datei: { Line, Heading, Text } (Text = Punkt samt Folgezeilen).
 function Get-GotchaPoints([string[]]$Lines) {
     $heading = ''; $point = $null
     for ($i = 0; $i -lt $Lines.Count; $i++) {

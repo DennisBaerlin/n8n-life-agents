@@ -365,4 +365,4 @@ foreach ($ln in $allowLists.Keys) {
 }
 if ($pending) { Write-Host "account_label_lint: $pending Stelle(n) mit Folgeplan offen (Liste followup)." -ForegroundColor Yellow }
 if ($fails -eq 0) { Write-Host "account_label_lint: OK ($($sqlFiles.Count + $psFiles.Count) Dateien geprüft)" }
-exit $fails
+exit ([Math]::Min($fails, 255))

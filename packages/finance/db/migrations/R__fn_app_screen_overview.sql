@@ -14,6 +14,7 @@
 --   Abschnitt finance.app.overview.section_liquid: Frage: Woran kommen wir kurzfristig?
 --   Abschnitt finance.app.overview.section_bound: Frage: Was steckt langfristig fest?
 --   Abschnitt finance.app.overview.section_debts: Frage: Was schulden wir?
+--   Abschnitt finance.app.overview.section_history: Frage: Wie hat sich unser Vermoegen entwickelt?
 --   Abschnitt finance.app.overview.section_kids: Frage: Was gehoert den Kindern?
 --   ZERO-TRUST-SICHTBARKEIT: die Rolle loest der Handler selbst auf (core.fn_app_sees_household), nie der Aufrufer.
 --     Allow-List: owner/partner sehen den Haushalt; jede andere oder unbekannte Rolle nur owner_person_id = ich
@@ -56,6 +57,7 @@ DECLARE
     v_debt_it  jsonb;
     v_kids     jsonb;
     v_sections jsonb;
+    v_hist     jsonb;
     v_empty    jsonb := core.fn_ui_tpl('finance.app.overview.empty');
     v_bookval  boolean;   -- eine sichtbare Depot-Position ohne Kurs zaehlt zum Kaufwert (Transparenz 2026-10-30)
     v_curs     text[];    -- Waehrungen der eingerechneten Objekte (Quellen-Hinweis, finance.fn_app_fx_footer)
@@ -241,6 +243,14 @@ BEGIN
             'title', core.fn_ui_tpl('finance.app.overview.section_debts'),
             'value', NULL,
             'empty', v_empty, 'items', v_debt_it);
+    END IF;
+    -- Verlauf: eine Zeile mit Linie, dieselbe Sicht und derselbe Kopf-Wert, ohne Kinder (finance.fn_app_networth_history);
+    -- NULL = kein Abschnitt
+    v_hist := finance.fn_app_networth_history(v_pid, v_hh, v_total, v_gap);
+    IF v_hist IS NOT NULL THEN
+        v_sections := v_sections || jsonb_build_object(
+            'title', core.fn_ui_tpl('finance.app.overview.section_history'),
+            'value', NULL, 'empty', v_empty, 'items', jsonb_build_array(v_hist));
     END IF;
     IF jsonb_array_length(v_kids) > 0 THEN
         -- „zusammen“ wie bei den anderen Abschnitten (Owner-Abnahme 2026-10-31): ab 2 Kindern, ohne Kurs-Luecke, nie = Hero

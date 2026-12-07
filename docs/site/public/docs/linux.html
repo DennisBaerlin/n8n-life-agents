@@ -246,7 +246,7 @@
 <p><strong>Die Prüfsumme von Hand prüfen (freiwillig):</strong> Zu jedem Release gehört eine Liste mit den Prüfsummen der Dateien (SHA256, ein digitaler Fingerabdruck). Willst du vor dem Start wissen, ob die Datei vollständig und unverändert angekommen ist, lade die Liste und vergleiche:</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>curl -fsSL https://github.com/DennisBaerlin/n8n-life-agents/releases/latest/download/SHA256SUMS -o SHA256SUMS
 </span></span><span style="display:flex;"><span>sha256sum -c SHA256SUMS --ignore-missing
-</span></span></code></pre></div><p><em>Erwartet:</em> Eine Zeile <code>setup.sh: OK</code>. Steht dort <code>FAILED</code>, starte die Datei nicht, sondern lade sie neu. Die Prüfsumme erkennt einen beschädigten Download. Dass ein Release echt vom Projekt kommt, prüft dein Assistent später bei jedem Update selbst über die digitale Unterschrift (siehe <a href="installation.html#funktionen-hinzuf%C3%BCgen">Installation</a>).</p>
+</span></span></code></pre></div><p><em>Erwartet:</em> Eine Zeile <code>setup.sh: OK</code>. Steht dort <code>FAILED</code>, starte die Datei nicht, sondern lade sie neu. Die Prüfsumme erkennt einen beschädigten Download. Dass ein Release echt vom Projekt kommt, prüft dein Assistent später bei jedem Update selbst über die digitale Unterschrift (siehe <a href="installation.html#funktionen-dazunehmen">Installation</a>).</p>
 <p>Danach passiert Folgendes:</p>
 <ol>
 <li>Der Einrichter <strong>prüft deinen Server</strong>, bevor er etwas ändert: Betriebssystem, Rechte, Docker.</li>
@@ -301,7 +301,7 @@ Der Link gilt 10 Minuten. Einen neuen Link gibt es mit: lifeagents wizard-url
 <p>Der Bot besteht aus mehreren Teilen, die in Docker laufen. Ein <strong>Steuer-Programm</strong> (der Container <code>lifeagents-master</code>) hält sie zusammen: Es startet und stoppt sie und spielt Updates ein. Dafür bekommt es den <strong>Docker-Anschluss des Servers</strong> (den „Socket“), und <strong>wer Docker steuern darf, hat auf dem Server praktisch Administrator-Rechte (root)</strong>. Das ist bei jedem Programm so, das Docker verwaltet.</p>
 <p>Für dich heißt das:</p>
 <ul>
-<li>Du vertraust dem Steuer-Programm wie einem Administrator deines Servers. Updates spielt es nur ein, wenn sie digital vom Projekt unterschrieben sind (siehe <a href="installation.html#funktionen-hinzuf%C3%BCgen">Installation</a>).</li>
+<li>Du vertraust dem Steuer-Programm wie einem Administrator deines Servers. Updates spielt es nur ein, wenn sie digital vom Projekt unterschrieben sind (siehe <a href="installation.html#funktionen-dazunehmen">Installation</a>).</li>
 <li>Beim Abbau entfernt der Einrichter nur, was er selbst angelegt hat. Andere Docker-Programme auf demselben Server, zum Beispiel Paperless, bleiben unberührt.</li>
 <li>Wie das Steuer-Programm zusammenspielt, steht unter <a href="so-funktionierts.html">So funktioniert’s</a>.</li>
 </ul>

@@ -36,7 +36,6 @@ function Build-ClosePension {
         (New-HitlNote -KeyExpr "($D.action === 'closed' ? 'finance.note.close_pension_soft' : 'finance.note.close_pension_hard')")
     )
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

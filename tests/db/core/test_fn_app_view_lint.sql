@@ -6,7 +6,8 @@
 --   [5] L5 Details > 8                     [6] L6 doppelter Fakt (benannte Zeile/Detailzeile, egal welcher Text-Key),
 --                                              tpl-Label kein Anker, 0 zaehlt nicht
 --   [7] L7 warn ohne Betrag/Datum, month zaehlt, undated-Key frei   [8] L8 Summe trotz gap
---   [9] kaputte Form -> shape statt Exception (auch footer ohne https-Link)   [10] kein EXECUTE fuer PUBLIC
+--   [9] kaputte Form -> shape statt Exception (auch footer ohne https-Link, Linie chart, Kalender calendar)
+--   [10] kein EXECUTE fuer PUBLIC
 -- Self-contained (BEGIN..ROLLBACK), rein (keine Tabellen).
 BEGIN;
 
@@ -207,6 +208,36 @@ BEGIN
   r := pg_temp.lint(pg_temp.view(jsonb_build_array(jsonb_build_object('title', pg_temp.t('x.app.s.section',
          '{"account":{"kind":"account","symbol":"🏦","name":7}}'::jsonb), 'empty', pg_temp.t('x.app.s.empty'), 'items', '[]'::jsonb)), 9999));
   IF r <> 'shape@sections[0].title' THEN RAISE EXCEPTION 'FAIL [9h] kaputter Konto-Wert im Titel -> shape, got %', r; END IF;
+  -- Linie (chart): points [{x, y}] mit Zahlen 0..100, from/to je {label, value}; kaputt -> shape an der Zeile.chart
+  DECLARE
+    v_ch jsonb := jsonb_build_object('points', '[{"x":0,"y":0},{"x":100,"y":100}]'::jsonb,
+                    'from', jsonb_build_object('label', core.fn_ui_date(DATE '2026-01-05'), 'value', pg_temp.m(800)),
+                    'to', jsonb_build_object('label', pg_temp.t('x.app.s.today'), 'value', pg_temp.m(1000)));
+    v_cal jsonb := jsonb_build_object('open', pg_temp.t('x.app.s.open'), 'back', pg_temp.t('x.app.s.back'), 'mark_text', NULL,
+                    'months', jsonb_build_array(jsonb_build_object('month', pg_temp.t('x.app.s.month'), 'offset', 3, 'length', 30,
+                      'today', 6, 'mark', '{"day":24,"state":"alert"}'::jsonb,
+                      'days', jsonb_build_array(jsonb_build_object('day', 24, 'date', core.fn_ui_date(DATE '2026-04-24'),
+                                'in', NULL, 'out', core.fn_ui_num(-61, 0, true),
+                                'rows', jsonb_build_array(jsonb_build_object('label', 'Strom', 'value', core.fn_ui_money(-60.5, 'EUR', true))))))));
+  BEGIN
+    r := pg_temp.lint(pg_temp.view(jsonb_build_array(pg_temp.sec(jsonb_build_array(
+           pg_temp.it('"A"', pg_temp.m(1)) || jsonb_build_object('chart', v_ch),
+           pg_temp.it('"B"', pg_temp.m(2)) || jsonb_build_object('calendar', v_cal),
+           pg_temp.it('"C"', pg_temp.m(3)) || '{"chart": null, "calendar": null}'::jsonb))), 9999));
+    IF r <> '' THEN RAISE EXCEPTION 'FAIL [9i] gueltige Linie/Kalender melden, got %', r; END IF;
+    r := pg_temp.lint(pg_temp.view(jsonb_build_array(pg_temp.sec(jsonb_build_array(
+           pg_temp.it('"A"', pg_temp.m(1)) || jsonb_build_object('chart', jsonb_set(v_ch, '{points,1,y}', '140')),
+           pg_temp.it('"B"', pg_temp.m(2)) || jsonb_build_object('chart', v_ch - 'to'),
+           pg_temp.it('"C"', pg_temp.m(3)) || '{"chart": [1, 2]}'::jsonb,
+           pg_temp.it('"D"', pg_temp.m(4)) || jsonb_build_object('calendar', jsonb_set(v_cal, '{months,0,offset}', '7')),
+           pg_temp.it('"E"', pg_temp.m(5)) || jsonb_build_object('calendar', jsonb_set(v_cal, '{months,0,days,0,day}', '31')),
+           pg_temp.it('"F"', pg_temp.m(6)) || jsonb_build_object('calendar', jsonb_set(v_cal, '{months,0,days,0,rows}', '"x"')),
+           pg_temp.it('"G"', pg_temp.m(7)) || jsonb_build_object('calendar', v_cal - 'months')))), 9999));
+    IF r <> 'shape@sections[0].items[0].chart shape@sections[0].items[1].chart shape@sections[0].items[2].chart '
+            'shape@sections[0].items[3].calendar shape@sections[0].items[4].calendar shape@sections[0].items[5].calendar '
+            'shape@sections[0].items[6].calendar' THEN
+      RAISE EXCEPTION 'FAIL [9j] kaputte Linie/Kalender -> shape am Feld, got %', r; END IF;
+  END;
   RAISE NOTICE 'PASS [9] shape';
 
   -- [10] kein EXECUTE fuer PUBLIC

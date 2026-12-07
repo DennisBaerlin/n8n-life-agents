@@ -268,7 +268,7 @@ Bot: (Bild) Import
 
      Depot-Position: …
 
-     Alles-oder-nichts: bei Fehlern wird NICHTS gebucht.
+     Bei einem Fehler wird nichts gespeichert, auch kein Teil.
      [✅ Buchen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]
 
@@ -284,9 +284,9 @@ Bot: 2 Depot-Positionen übernommen. Kurs gefunden: VWCE 98,10 € (Stand heute)
 <pre tabindex="0"><code>Bot: 📉 Für S&amp;P 500 (Testbroker Depot) finde ich keinen Kurs (abgefragt: SPX5).
 
      Gefunden: SPX5.DE – Beispiel S&amp;P 500 UCITS ETF, GER, aktuell 12,40 €. Als Kursquelle übernehmen?
-     [✅ Übernehmen]  [Nicht jetzt]
+     [✅ Diesen Kurs nutzen]  [In 7 Tagen erinnern]
 
-Erika: [tippt ✅ Übernehmen]
+Erika: [tippt ✅ Diesen Kurs nutzen]
 
 Bot: Kursquelle für S&amp;P 500 ist jetzt SPX5.DE. Aktueller Kurs: 12,40 € (Stand 27.10.2026).
 </code></pre><p>Vorgeschlagen wird nur eine Notierung, deren Kurs zum bisherigen Kurs bzw. zum Einstand passt. Findet Yahoo über die ISIN nichts Passendes, sucht der Bot per Websuche nach dem Börsen-Kürzel und prüft jeden Fund, bevor er ihn anbietet. Ohne Tipp meldet er sich nach 7 Tagen wieder; abschalten lässt sich der Kurs-Check unter <code>/reminders</code>.</p>
@@ -359,10 +359,11 @@ Bot: Ziel: 6.000,00 € bis 31.12.2027. Aktueller Stand: 2.100,00 €.
 
 Bot: Verstanden: Ölpreis in Euro pro Barrel, Alarm bei
      Unterschreiten von 60,00 €, Prüfung einmal täglich.
+     Aktueller Testwert: 64,00 €.
      (Bild) Neue Überwachung anlegen
-     • Bezeichnung: Ölpreis-Alarm
-     • Aktueller Wert: 64,20 €
-     • Schwelle: 60,00 € (unterschritten)
+     • Label: Ölpreis-Alarm
+     • Bedingung: unter 60,00 €
+     • Prüfrhythmus: täglich
      [✅ Anlegen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]
 
@@ -405,10 +406,11 @@ Erika: 12.03.1985
 
 Bot: Danke! Als Nächstes: dein monatliches Netto-Einkommen?
 </code></pre><h2 id="job-match-karte-mit-feedback">Job-Match-Karte mit Feedback</h2>
-<p>Der werktägliche Stellen-Scan des Karriere-Coachs (<code>agent.career_advisor</code>) schickt passende Treffer als Karte mit 👍/👎 — ein Daumen-runter mit Begründung schärft künftige Treffer.</p>
-<pre tabindex="0"><code>Bot: ✨ Passende Stelle (4/4): Data Analyst (m/w/d)
-     bei Beispiel GmbH, Leipzig
-     [👍]  [👎]
+<p>Der werktägliche Stellen-Scan des Karriere-Coachs (<code>agent.career_advisor</code>) schickt passende Treffer als Karte mit 👍/👎 und dem Knopf „Job-Vorschläge abschalten“ — ein Daumen-runter mit Begründung schärft künftige Treffer.</p>
+<pre tabindex="0"><code>Bot: ✨ Passende Stelle (4/4):
+     Data Analyst (m/w/d) – Beispiel GmbH
+     📍 Leipzig
+     [👍]  [👎]  [Job-Vorschläge abschalten]
 
 Max: [tippt 👎]
 
@@ -418,7 +420,7 @@ Max: Zu viel Reisetätigkeit
 
 Bot: Verstanden, ich merke mir: möglichst reisearme Stellen.
      Das fließt in die nächsten Treffer mit ein.
-</code></pre><h2 id="vorsorge-register-lücken-sehen-und-schließen">Vorsorge-Register: Lücken sehen und schließen</h2>
+</code></pre><h2 id="notfall-register-lücken-sehen-und-schließen">Notfall-Register: Lücken sehen und schließen</h2>
 <p>Der Nachlass-Berater (<code>agent.estate_advisor</code>) führt das Notfall-Register des Haushalts. Er stützt sich immer auf das, was schon erfasst ist, benennt offene Lücken von selbst (nur bei Erwachsenen) und speichert erst nach deiner Bestätigung — niemals Passwörter, nur den Fundort.</p>
 <pre tabindex="0"><code>Erika: Welche Vorsorge-Dokumente fehlen uns eigentlich noch?
 
@@ -434,7 +436,7 @@ Erika: Stimmt. Trag schon mal ein: Mein Testament liegt notariell
        vor, im Zentralen Testamentsregister eingetragen, im Ordner
        „Vorsorge&#34; im Arbeitszimmer.
 
-Bot: (Bild) Vorsorge-Dokument eintragen
+Bot: (Bild) Vorsorge-Dokument anlegen
      • Typ: Testament
      • Form: notariell
      • Register: Zentrales Testamentsregister (ZTR)
@@ -444,7 +446,7 @@ Bot: (Bild) Vorsorge-Dokument eintragen
 
 Erika: [tippt ✅ Anlegen]
 
-Bot: Eingetragen. Offen bleibt jetzt noch die Vorsorgevollmacht —
+Bot: Angelegt. Offen bleibt jetzt noch die Vorsorgevollmacht —
      sag Bescheid, wenn du sie hast.
 </code></pre><h2 id="im-ernstfall-begleitet-werden">Im Ernstfall begleitet werden</h2>
 <p>Stirbt ein Mensch im Haushalt oder wird er handlungsunfähig, wechselt der Nachlass-Berater in den Ereignisfall-Modus: erst Mitgefühl, dann <strong>eine</strong> nächste Aufgabe — mit Fristen, die die Datenbank taggenau berechnet (nie das Sprachmodell). Direkt erreichbar ist er dafür auch über den Befehl <code>/notfall</code>.</p>

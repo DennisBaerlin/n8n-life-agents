@@ -4,7 +4,8 @@
  "data": {
   "title": "Monats-Check",
   "headline": "5 von 9 Konten",
-  "headline_note": "Bild 1 von 2",
+  "headline_note": "",
+  "part": "Bild 1 von 2",
   "subline": "Bitte schick mir hier im Chat:",
   "sum": "",
   "groups": [

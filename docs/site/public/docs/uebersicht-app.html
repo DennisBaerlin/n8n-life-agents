@@ -256,6 +256,7 @@
 <li>Aufgeklappt zeigt jede dieser Zeilen, woraus sie besteht: die einzelnen Konten, Depots, Immobilien oder Verträge mit ihrem Wert, der größte zuerst.</li>
 <li>Neben einer dieser Überschriften steht „zusammen …“, sobald der Abschnitt mehrere Zeilen hat und die Summe nicht schon dieselbe Zahl wie oben ist.</li>
 <li><strong>Schulden:</strong> die Kredite als positiver Betrag (dieselbe Zahl wie auf der Seite Kredite). Ein Tipp darauf öffnet die Seite Kredite. Ist ein Konto überzogen, steht es hier als „Überzogene Konten“.</li>
+<li><strong>Verlauf:</strong> „Vermögen seit 05.10.“ mit der Veränderung bis heute (etwa „+3.565,25 €“). Aufgeklappt zeigt eine Linie, wie sich das Vermögen Haushalt Tag für Tag entwickelt hat, an beiden Enden Datum und Betrag. Die Zahl dafür hält der Bot einmal am Tag fest; der Abschnitt erscheint, sobald das mindestens zwei Wochen lang geschehen ist, und reicht höchstens ein Jahr zurück. Fehlt an einem Tag ein Wechselkurs, fehlt dieser Tag in der Linie; fehlt heute einer, steht kein Verlauf da. Das Vermögen der Kinder zählt nicht mit; ein Kind sieht den Verlauf seines eigenen Vermögens.</li>
 <li><strong>Vermögen der Kinder:</strong> für jedes Kind sein eigenes Vermögen, neben der Überschrift „zusammen …“ (ab zwei Kindern). Aufgeklappt siehst du, woraus es besteht (Konten, Wertpapiere usw.).</li>
 </ul>
 <h3 id="konten">Konten</h3>
@@ -272,6 +273,7 @@
 </ul>
 </li>
 <li><strong>Gehen ab …</strong> und <strong>Kommen rein …:</strong> die Summe der Zahlungen und wie viele es sind, ohne Zahlungen „0,00 € · keine Zahlungen“. Bis zum 15. eines Monats zeigt die Seite, was in diesem Monat noch kommt („Gehen ab noch im November“), danach den ganzen nächsten Monat („Gehen ab im Dezember“). So steht jede Monatszahlung genau einmal da, und Ein- und Ausgänge lassen sich vergleichen. Aufgeklappt steht jede Zahlung mit Datum und Betrag; wiederholt sich dieselbe Zahlung (etwa ein Sparplan an vier festen Tagen), steht sie einmal da („4× 50 € · 02.11. – 23.11.“). Bei mehr als acht Zahlungen stehen die ersten sieben einzeln und der Rest als „weitere … Zahlungen“. Eine Umbuchung zwischen zwei eigenen Konten steht bei beiden: beim einen als Abgang, beim anderen als Eingang (+).</li>
+<li><strong>Im Kalender ansehen ›:</strong> steht aufgeklappt unter der Liste „Gehen ab …“ (bei einem Konto nur mit Eingängen unter „Kommen rein …“). Ein Tipp zeigt in derselben Karte ein Monatsraster bis Ende des nächsten Monats: in jedem Tag, was zusammen reingeht und rausgeht, ohne Cent. Ein Tipp auf einen Tag zeigt darunter die einzelnen Zahlungen mit Cent. Liegt der tiefste Stand des Kontos unter dem Puffer, markiert ein roter Balken diesen Tag, in diesem Monat steht darunter „Tiefster Stand am 24.11.“. Bei einem Konto mit Kontoauszug beginnt das Raster am Tag nach dem letzten Auszug, so steht eine noch offene Zahlung an ihrem Tag. „‹ Zurück zur Liste“ führt zurück.</li>
 </ul>
 <h3 id="ziele">Ziele</h3>
 <p>Die Seite beantwortet: Kommen wir mit dem Sparen voran, und was läuft automatisch? Eine Markierung steht nur da, wenn du etwas tun kannst; läuft alles nach Plan, ist die Zeile ruhig. Kontostände, freies Geld und Daueraufträge stehen auf der Seite Konten.</p>
@@ -401,6 +403,18 @@
 			<tr>
 					<td><code>lifeagents config set finance funding_alert_months 3</code></td>
 					<td>Rot „Lücke ab …“ und ein Hinweis auf der Startseite, wenn das Geld schon innerhalb so vieler Monate fehlt.</td>
+			</tr>
+			<tr>
+					<td><code>lifeagents config set finance app_history_days 365</code></td>
+					<td>So viele Tage zurück reicht die Linie „Verlauf“ auf der Startseite höchstens.</td>
+			</tr>
+			<tr>
+					<td><code>lifeagents config set finance app_history_min_days 14</code></td>
+					<td>Ab so vielen Tagen mit festgehaltenem Vermögen zeigt die Startseite den Verlauf.</td>
+			</tr>
+			<tr>
+					<td><code>lifeagents config set finance app_calendar_months 2</code></td>
+					<td>So viele Monate zeigt der Kalender je Konto auf der Seite Konten, der laufende Monat zählt mit.</td>
 			</tr>
 	</tbody>
 </table>

@@ -99,7 +99,7 @@ _owner_post() {
 _owner_login() {
   local jar="$1" resp code
   resp="$(_owner_post "$jar" /rest/login \
-            "$(jq -nc --arg e "$OWNER_EMAIL" --arg p "$OWNER_PLAINTEXT" '{emailOrLdapLoginId:$e, password:$p}')")"
+            "$(LA_C_P="$OWNER_PLAINTEXT" jq -nc --arg e "$OWNER_EMAIL" '{emailOrLdapLoginId:$e, password:env.LA_C_P}')")"
   code="$(printf '%s' "$resp" | tail -n1)"
   [ "$code" = "200" ]
 }
@@ -110,8 +110,8 @@ _owner_login() {
 _owner_setup() {
   local jar="$1" resp code body
   resp="$(_owner_post "$jar" /rest/owner/setup \
-            "$(jq -nc --arg e "$OWNER_EMAIL" --arg f "$OWNER_FIRST" --arg l "$OWNER_LAST" --arg p "$OWNER_PLAINTEXT" \
-                 '{email:$e, firstName:$f, lastName:$l, password:$p}')")"
+            "$(LA_C_P="$OWNER_PLAINTEXT" jq -nc --arg e "$OWNER_EMAIL" --arg f "$OWNER_FIRST" --arg l "$OWNER_LAST" \
+                 '{email:$e, firstName:$f, lastName:$l, password:env.LA_C_P}')")"
   code="$(printf '%s' "$resp" | tail -n1)"
   if [ "$code" = "200" ] || [ "$code" = "201" ]; then
     ok "n8n-Owner via /rest/owner/setup eingerichtet (${OWNER_EMAIL})."

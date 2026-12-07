@@ -10,7 +10,7 @@
 function Build-FinanceSetOnboardingSection {
     $CRED_POSTGRES = $CRED_FINANCE_RW   # funktions-lokal (Dynamic-Scope -> Build-Pg sieht es)
 
-    $trig = Build-Trigger @('section_key', 'status', 'chat_id')
+    $trig = Build-Trigger @('section_key', 'status')
 
     # package='finance' hartkodiert (nie $fromAI; 'finance' -> finance.onboarding_state).
     $set = Build-Pg 'Set section' @(220, 0) `

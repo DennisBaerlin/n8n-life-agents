@@ -550,6 +550,10 @@ BEGIN
   RAISE NOTICE 'PASS [core_ro -> agent.fn_chat_style (DEFINER-Fenster) + core.fn_daypart]';
 
   -- ===== (3b2) Textkatalog: core_ro -> core.fn_hitl_texts / core.fn_ui_texts =====
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+    ('core.test_role_owner', 'de', 'Frag {owner}.', 'core'),
+    ('core.test_role_owner.fallback', 'de', 'Frag den Haushalt.', 'core')
+  ON CONFLICT (key, lang) DO NOTHING;
   -- Das HITL-Gate holt seine Texte ('Render texts') unter core_ro; ein fehlender Grant blockte jeden Write
   -- (fail-closed). Plain-INVOKER-fns -> role_test_lint sieht sie nicht, daher hier ausdruecklich verankert.
   BEGIN
@@ -557,6 +561,8 @@ BEGIN
     SELECT (core.fn_hitl_texts(jsonb_build_object('summary', jsonb_build_object('title','core.x'),
                                                   'chat_id', '777'))->'owner'->>'lang') INTO v_out;
     PERFORM core.fn_ui_texts('de', ARRAY['core.hitl.part']);
+    -- {owner}-Text: fn_ui_texts liest den Vornamen (agent.core_contexts) unter core_ro (Fixture-Key, kein Echt-Wortlaut)
+    SELECT core.fn_ui_texts('de', ARRAY['core.test_role_owner']) ->> 'core.test_role_owner' INTO v_out2;
     RESET ROLE;
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
@@ -564,6 +570,8 @@ BEGIN
   END;
   IF v_out IS NULL THEN
     RAISE EXCEPTION 'FAIL [core_ro -> core.fn_hitl_texts]: keine Owner-Sprache geliefert'; END IF;
+  IF v_out2 IS NULL OR position('{owner}' IN v_out2) > 0 THEN
+    RAISE EXCEPTION 'FAIL [core_ro -> core.fn_ui_texts]: {owner} nicht aufgeloest: %', v_out2; END IF;
   RAISE NOTICE 'PASS [core_ro -> core.fn_hitl_texts + fn_ui_texts (Gate-Textpfad)]';
 
   -- ===== (3b3) Sprach-Picker: core_ro -> core.fn_ui_text + agent.fn_person_lang (core.sub_send_language_picker) =====
@@ -618,6 +626,33 @@ BEGIN
     END;
   END LOOP;
   RAISE NOTICE 'PASS [Paket-Rollen -> core.fn_ui_texts_for (Empfaenger-Texte der Crons/Gates)]';
+
+  -- ===== (3b5) Gespeicherte Namen in Owner-Sprache: <pkg>_rw -> core.fn_owner_ui_text, <pkg>_ro nicht =====
+  -- finance.fn_create_account benennt die Gebuehren-Zeile unter finance_rw; ohne Grant: permission denied beim Anlegen.
+  FOR v_out IN
+    SELECT r.rolname FROM pg_roles r
+     WHERE r.rolname IN ('finance_rw', 'estate_rw', 'career_rw', 'paperless_rw')
+     ORDER BY r.rolname
+  LOOP
+    BEGIN
+      EXECUTE format('SET LOCAL ROLE %I', v_out);
+      IF core.fn_owner_ui_text('finance.recurring_name.account_fee', '{"name":"__probe__"}') IS NULL THEN
+        RAISE EXCEPTION 'kein Text geliefert'; END IF;
+      RESET ROLE;
+    EXCEPTION WHEN OTHERS THEN
+      RESET ROLE;
+      RAISE EXCEPTION 'FAIL [% -> core.fn_owner_ui_text]: %', v_out, SQLERRM;
+    END;
+  END LOOP;
+  FOR v_out IN
+    SELECT r.rolname FROM pg_roles r
+     WHERE r.rolname IN ('finance_ro', 'estate_ro', 'career_ro', 'paperless_ro')
+     ORDER BY r.rolname
+  LOOP
+    IF has_function_privilege(v_out, 'core.fn_owner_ui_text(text, jsonb)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'FAIL [% -> core.fn_owner_ui_text]: Lese-Rolle darf das Schreib-Fenster nicht', v_out; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [Paket-Rollen -> core.fn_owner_ui_text (nur _rw)]';
 
   -- ===== (3c) core_ro -> core.fn_onboarding_status =====
   -- Der Guide zeigt die frische Onboarding-Checkliste ueber die kombinierte Core-fn (statt eines rohen
@@ -1867,7 +1902,7 @@ DECLARE
                                  'fn_should_notify', 'fn_notify_resolve', 'fn_notify_told', 'fn_proactive_claim', 'fn_package_installed_at', 'fn_mark_told', 'fn_handoff_done_stamps', 'fn_handoff_done_ids', 'fn_dry_run', 'fn_reminder_allowed', 'fn_notify_forget_before',
                                  'fn_handoff_task_check', 'fn_complete_handoff_task', 'fn_cancel_handoff_task',
                                  'fn_defer_handoff_task', 'fn_handoff_position', 'fn_reopen_handoff_task',
-                                 'fn_proactive_has_room', 'fn_queue_package_prompt', 'fn_chat_prompt_items'];
+                                 'fn_proactive_has_room', 'fn_queue_package_prompt', 'fn_chat_prompt_items', 'fn_owner_ui_text'];
   v_n int := 0;
 BEGIN
   FOR v_pkg IN
@@ -1944,6 +1979,20 @@ BEGIN
     END LOOP;
   END LOOP;
   RAISE NOTICE 'PASS [Listen: Verteiler und Listen-fns fuer keine Leser-Rolle ausfuehrbar]';
+END $$;
+
+-- ===== Wechselkurs-Anbieter (§3.14): core.fn_currency_rate ruft fremde Anbieter-fns per EXECUTE; nur das DEFINER-Fenster
+-- core.fn_get_llm_cost_report (Besitzer) ruft sie, keine Rolle darf sie direkt ausfuehren. =====
+DO $$
+DECLARE v_role text;
+BEGIN
+  FOREACH v_role IN ARRAY ARRAY['core_ro', 'context_ro', 'finance_ro', 'finance_rw', 'career_ro', 'estate_ro'] LOOP
+    CONTINUE WHEN NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role);
+    IF has_function_privilege(v_role, 'core.fn_currency_rate(text,text)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'FAIL [Kurs: % darf core.fn_currency_rate ausfuehren]', v_role;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [Kurs: core.fn_currency_rate fuer keine Leser-Rolle ausfuehrbar]';
 END $$;
 
 -- ===== Gebundene Fenster unter der echten Rolle =====

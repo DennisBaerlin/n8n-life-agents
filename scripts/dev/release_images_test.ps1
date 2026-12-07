@@ -227,5 +227,9 @@ $masterBlock = [regex]::Match($real, '(?ms)^  master:\r?\n(.*?)(?=^  \S|^\S)').G
 $shm = [regex]::Match($masterBlock, '(?m)^    shm_size:\s*(\d+)m\s*$')
 Check 'compose.yml: master hat shm_size 256m..512m (die Sicherung legt Dump + Tarball in /dev/shm, Docker-Standard 64m)' ($shm.Success -and [int]$shm.Groups[1].Value -ge 256 -and [int]$shm.Groups[1].Value -le 512)
 
+$releaseYml = [System.IO.File]::ReadAllText((Join-Path $repoRoot '.github\workflows\release.yml'), $u8)
+$desktopYml = [System.IO.File]::ReadAllText((Join-Path $repoRoot '.github\workflows\desktop-build.yml'), $u8)
+Check 'CI: kein .sha256-Sidecar neben den App-Dateien (die eine Pruefsumme ist die unterschriebene SHA256SUMS)' (($releaseYml + $desktopYml) -notmatch '\.sha256\b')
+
 Write-Host ("{0} ok, {1} Fehler" -f $passed, $failed) -ForegroundColor $(if ($failed) { 'Red' } else { 'Green' })
 exit $failed

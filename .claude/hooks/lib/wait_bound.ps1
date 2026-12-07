@@ -153,10 +153,27 @@ function Get-WaitFixCommand([string]$Cmd, [string]$Root) {
     return "& '$wb' -MaxMinutes 12 -Command '$body'"
 }
 
+# Ende einer Hintergrund-Aufgabe laut ihrer Ausgabedatei: Die App schreibt das Protokoll verspaetet (Sekunden bis Minuten), die Meldung
+# "completed" fehlt dann noch, und die Sperre hielte eine beendete Wache fuer lebend. Die Ausgabedatei endet dagegen sofort mit
+# "[exited with code N]" bzw. "[killed]". Gezaehlt nur: Datei <Aufgaben-ID>.output, letzte Zeile genau so, geschrieben zwischen Start und
+# $NowUtc. Jeder Zweifel (Datei fehlt, nicht lesbar, anderes Ende): die Aufgabe gilt weiter als lebend.
+function Test-WaitTaskOutputEnded($Task, [datetime]$NowUtc) {
+    if (-not $Task.OutPath -or -not $Task.OutId -or -not $Task.Started) { return $false }
+    try {
+        $f = [System.IO.FileInfo]::new([string]$Task.OutPath)
+        if ($f.Name -ne "$($Task.OutId).output" -or -not $f.Exists) { return $false }
+        if ($f.LastWriteTimeUtc -lt $Task.Started.AddSeconds(-5) -or $f.LastWriteTimeUtc -gt $NowUtc.AddSeconds(5)) { return $false }
+        $s = [System.IO.FileStream]::new($f.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]'ReadWrite, Delete')
+        try { [void]$s.Seek([Math]::Max(0L, $s.Length - 256), [System.IO.SeekOrigin]::Begin); $tail = [System.IO.StreamReader]::new($s).ReadToEnd() } finally { $s.Dispose() }
+        return ($tail.TrimEnd() -cmatch '(?:^|\n)\[(?:exited with code -?\d+|killed)\]$')
+    } catch { return $false }
+}
+
 # Lebende Hintergrund-Aufgaben dieser Session ueber das ganze Protokoll (die Leitung kann sie in einem frueheren Zug gestartet haben).
 # Gestartet: tool_use mit input.run_in_background = true, Monitor oder ScheduleWakeup; ein Agent auch ohne Flag, wenn sein Ergebnis
 # "Async agent launched" meldet (die App startet Unteragenten asynchron und weckt den Zug per Notification), sonst gilt er als erledigt. Erledigt: <task-notification> mit derselben
-# <tool-use-id> (oder <task-id>) und Status completed/failed/killed, oder TaskStop mit der task_id aus dem Start-Ergebnis.
+# <tool-use-id> (oder <task-id>) und Status completed/failed/killed, TaskStop mit der task_id aus dem Start-Ergebnis, oder das Ende in
+# der Ausgabedatei (Test-WaitTaskOutputEnded).
 # ScheduleWakeup meldet nichts zurueck und gilt darum nur bis Zeitpunkt + delaySeconds (+2 Min); ohne lesbaren Zeitpunkt bleibt er lebend.
 # Rueckgabe: @( @{ Id; Name; TaskIds; Command (Bash/PowerShell); Delay (ScheduleWakeup, Sekunden); Started, Until (UTC oder $null) } ).
 # Eine begrenzte Wache (Kind 'bounded') gilt hoechstens 17 min nach dem Start, auch wenn ihre Notification fehlt: ihre eigene Uhr beendet
@@ -198,7 +215,7 @@ function Get-LiveBackgroundTasks([string[]]$Lines, [datetime]$Now = (Get-Date)) 
                     }
                     $started = if ($ts) { $ts.ToUniversalTime() } else { $null }
                     $due = if ($b.name -eq 'ScheduleWakeup' -and $until) { $until.AddSeconds(-120) } else { $until }
-                    $tasks[[string]$b.id] = @{ Id = [string]$b.id; Name = [string]$b.name; TaskIds = @(); Done = $false; Started = $started; Until = $until; Due = $due; HasResult = $false; AsyncCheck = ($b.name -eq 'Agent' -and -not $bg); Command = $cmdText; Delay = $delay }
+                    $tasks[[string]$b.id] = @{ Id = [string]$b.id; Name = [string]$b.name; TaskIds = @(); Done = $false; Started = $started; Until = $until; Due = $due; HasResult = $false; AsyncCheck = ($b.name -eq 'Agent' -and -not $bg); Command = $cmdText; Delay = $delay; OutPath = ''; OutId = '' }
                     $ids += [string]$b.id
                 }
             }
@@ -237,13 +254,18 @@ function Get-LiveBackgroundTasks([string[]]$Lines, [datetime]$Now = (Get-Date)) 
                 $r = $j.toolUseResult
                 if ($r -and $r -isnot [string]) {
                     foreach ($p in 'backgroundTaskId', 'agentId', 'taskId') { if ($r.PSObject.Properties[$p]) { $tasks[[string]$b.tool_use_id].TaskIds += [string]$r.$p } }
+                    if ($r.PSObject.Properties['backgroundTaskId'] -and $r.PSObject.Properties['backgroundOutputPath']) {
+                        $tasks[[string]$b.tool_use_id].OutId = [string]$r.backgroundTaskId
+                        $tasks[[string]$b.tool_use_id].OutPath = [string]$r.backgroundOutputPath
+                    }
                 }
             }
         }
     }
     $nowUtc = $Now.ToUniversalTime()
     return @($tasks.Values | Where-Object {
-            -not $_.Done -and -not (@($_.TaskIds | Where-Object { $stopped -contains $_ }).Count) -and (-not $_.Until -or $_.Until -gt $nowUtc)
+            -not $_.Done -and -not (@($_.TaskIds | Where-Object { $stopped -contains $_ }).Count) -and (-not $_.Until -or $_.Until -gt $nowUtc) -and
+            -not (Test-WaitTaskOutputEnded $_ $nowUtc)
         })
 }
 

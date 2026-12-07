@@ -8,9 +8,7 @@ $ErrorActionPreference = 'Stop'
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 . (Join-Path $PSScriptRoot 'test_n8n_state.ps1')
 $failed = 0
-function Assert-That([bool]$Cond, [string]$Name) {
-    if ($Cond) { Write-Host "  [PASS] $Name" -ForegroundColor Green } else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
-}
+. (Join-Path $PSScriptRoot '..\lib\test_common.ps1')   # Assert-That
 function Get-Chat([string]$Json) { Resolve-TestCaseChatId -Case ($Json | ConvertFrom-Json) }
 $owner = [long]$script:TestOwnerTelegramUid
 

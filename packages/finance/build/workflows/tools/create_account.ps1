@@ -5,7 +5,8 @@
 function Build-CreateAccount {
     # Enge Paket-Schreibrolle (finance_rw) statt Owner-Cred; Build-Pg liest $CRED_POSTGRES per Dynamic-Scope.
     $CRED_POSTGRES = $CRED_FINANCE_RW
-    $trig = Build-Trigger @('name','account_type','bank','account_number','settlement_account_name','owner_person','currency','opening_balance','opening_balance_date','interest_rate','interest_credit_unit','interest_credit_interval','interest_credit_day_of_month','interest_day_count_convention','interest_posting_day_of_month','interest_auto_post','interest_valid_from','fixed_deposit_maturity_date','fixed_deposit_auto_renew','emoji')
+    $trig = Build-Trigger @('name','account_type','bank','account_number','settlement_account_name','owner_person','currency','opening_balance','opening_balance_date','interest_rate','interest_credit_unit','interest_credit_interval','interest_credit_day_of_month','interest_day_count_convention','interest_posting_day_of_month','interest_auto_post','interest_valid_from','fixed_deposit_maturity_date','fixed_deposit_auto_renew','emoji',
+                         'fee_amount','fee_unit','fee_interval','fee_day_of_month','fee_first_date')  # Gebuehr (fn_account_fee_fields)
 
     # Vorab-Spiegel der korrigierbaren fn_create_account-Ablehnungen (die fn ist das Gesetz; hier nur, damit der
     # Nutzer keine Karte bestaetigt, die danach scheitert): Typ loan (Kredite nur ueber tool_create_loan) und ein
@@ -95,6 +96,11 @@ function Build-CreateAccount {
             fixed_deposit_maturity_date   = '$(''Start'').item.json.fixed_deposit_maturity_date'
             fixed_deposit_auto_renew      = '$(''Start'').item.json.fixed_deposit_auto_renew'
             emoji                         = '$(''Start'').item.json.emoji'
+            fee_amount                    = '$(''Start'').item.json.fee_amount'          # roh wie genannt, Vorzeichen setzt die fn
+            fee_unit                      = '$(''Start'').item.json.fee_unit'
+            fee_interval                  = '$(''Start'').item.json.fee_interval'
+            fee_day_of_month              = '$(''Start'').item.json.fee_day_of_month'
+            fee_first_date                = '$(''Start'').item.json.fee_first_date'
         })
 
     # --- HITL approval gate (before the write) ---
@@ -156,7 +162,7 @@ function Build-CreateAccount {
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(900, -220) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Dry run = fn_create_account mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (Name schon vergeben – ohne Groß-/Kleinschreibung, typübergreifend, mit candidates; IBAN schon vergeben; Festgeld ohne Zins/Fälligkeit; Zins ohne Rhythmus bzw. Tag unpassend zum Rhythmus (fn_interest_schedule_reason); ungültige Währung, Depot-Währung ungleich Verrechnungskonto, Typ loan, Eröffnungssaldo oder Stichtag auf einem Depot, Stichtag kein YYYY-MM-DD, in der Zukunft oder ohne Saldo) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
+        'Dry run = fn_create_account mit denselben Werten wie der echte Write, immer zurückgerollt. Eine genannte Gebühr (fee_*) legt die fn als eigene Ausgabe-Zeile an (Depot: vom Verrechnungskonto) und zeigt sie als Kartenzeile (card_lines, finance.hitl.line.account_fee); Rhythmus und Tag nimmt sie nie an. Ablehnung ok:false (Name schon vergeben – ohne Groß-/Kleinschreibung, typübergreifend, mit candidates; IBAN schon vergeben; Festgeld ohne Zins/Fälligkeit; Zins ohne Rhythmus bzw. Tag unpassend zum Rhythmus (fn_interest_schedule_reason); ungültige Währung, Depot-Währung ungleich Verrechnungskonto, Typ loan, Eröffnungssaldo oder Stichtag auf einem Depot, Stichtag kein YYYY-MM-DD, in der Zukunft oder ohne Saldo) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
     $nodes = @($trig, $ifTypeBlocked, $errType, $resSettle, $ifSettleProvided, $ifSettleOk, $errSettle, $ifDepotType, $errDepotNoSettle,
                $resPerson, $ifPersonBad, $errPerson, $resInt) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret,

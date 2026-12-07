@@ -525,7 +525,7 @@
   },
   {
     "id": "ri23d",
-    "expect_texts": ["The household owner sets up this area"],
+    "expect_texts": ["Erika sets up this area"],
     "name": "Mitglied Lena tappt den Haushalts-Abschnitt (onboarding:core:household) -> Toast 'richtet der Owner ein', kein Guide-Lauf",
     "kind": "node_ran",
     "update": "callback",
@@ -808,7 +808,7 @@
     "hitl_pending": { "expired": false, "own_card": false },
     "expected_node": "Reply card open",
     "expected_not_node": "Orchestrator agent",
-    "expect_texts": ["Freigabe durch den Haushalts-Owner"],
+    "expect_texts": ["Freigabe durch Erika"],
     "forbid_texts": ["Tippe dort"],
     "notes": "own_card=false = die offene Karte liegt bei jemand anderem (z. B. Owner-Stufe einer Mitglieds-Anfrage); der Absender hat nichts zu tippen -> core.orch.card_waiting statt core.orch.card_open."
   },
@@ -1068,7 +1068,7 @@
     "text": "/costs",
     "expected_node": "Send cost report",
     "expect_texts": ["KI-Kosten (Claude)"],
-    "forbid_texts": ["core.cost.", "Nur der Haushalts-Owner", "konnte gerade nicht geladen werden"],
+    "forbid_texts": ["core.cost.", "Das darf nur", "konnte gerade nicht geladen werden"],
     "notes": "Command router [costs] -> core.sub_send_cost_report: Read role -> Owner? -> Import LLM usage (Sub core.sub_import_llm_usage: Abruf am Gateway 127.0.0.1:8090/__usage + Import) -> Read report (core.fn_get_llm_cost_report unter core_ro) -> Send cost report (HTML). Die Mock-Laeufe der Faelle davor erzeugen Gateway-Zeilen; ohne Zeilen kaeme core.cost.empty (enthaelt den Titel ebenfalls)."
   },
   {
@@ -1080,7 +1080,7 @@
     "from_uid": 880055200,
     "text": "/kosten",
     "expected_node": "Send cost report",
-    "expect_texts": ["Only the household owner can do this"],
+    "expect_texts": ["Only Erika can do this"],
     "forbid_texts": ["AI costs", "core.cost."],
     "notes": "Owner-Gate in der DB (core.fn_get_llm_cost_report -> owner_only); der Sub ueberspringt Abruf + Import fuer Nicht-Owner (Owner? false -> Read report)."
   },

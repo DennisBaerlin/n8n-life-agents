@@ -52,7 +52,6 @@ function Build-BookInterest {
         (New-HitlLine 'finance.label.book_amount'        "($S.actual_amount ? $S.actual_amount : $O.computed)" -Kind money -Currency "$O.currency")
     )
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

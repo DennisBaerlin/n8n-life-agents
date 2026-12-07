@@ -242,4 +242,4 @@ foreach ($k in ($found.Keys | Sort-Object)) {
 }
 foreach ($k in ($allow.Keys | Sort-Object)) { if (-not $found.ContainsKey($k)) { Fail "allowlist-ORPHAN '$k' -- nicht (mehr) vorhanden, Eintrag entfernen" } }
 if ($fails -eq 0) { Write-Host "threshold_literal_lint: OK ($($files.Count) SQL-Dateien, $($found.Count) Stellen, alle begruendet)" -ForegroundColor Green }
-exit $fails
+exit ([Math]::Min($fails, 255))

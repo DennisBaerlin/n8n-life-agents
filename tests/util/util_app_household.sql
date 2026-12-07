@@ -44,6 +44,7 @@
 --   Wohnungsruecklage (Instandhaltung) · goal_emergency Notreserve (fehlen 5.000) · goal_lea / goal_tom Kinder-Depots
 --   plan_jonas (4x monatlich) · plan_lea_world (4x) + plan_lea_share (1x) -> goal_lea · plan_tom (1x) -> goal_tom
 --   home  Wohnung (Immobilie der Wohnungsruecklage)
+--   networth_snapshots  Tagesstaende heute, heute-15 (95 %), heute-30 (90 %); fremde Tagesstaende vorher geloescht
 BEGIN;
 
 CREATE TEMP TABLE IF NOT EXISTS app_fx (key text PRIMARY KEY, id text NOT NULL) ON COMMIT DROP;
@@ -249,5 +250,14 @@ BEGIN
     ('acc_clearing', v_clear::text), ('acc_depot_jonas', v_depot::text), ('acc_crypto', v_crypto::text),
     ('acc_cash_lea', v_lea::text), ('acc_depot_lea', v_dlea::text), ('acc_cash_tom', v_tom::text), ('acc_depot_tom', v_dtom::text),
     ('acc_savings_mira', v_mira::text), ('acc_depot_mira', v_dmira::text);
+
+  -- ---------- Vermoegens-Tagesstaende (Abschnitt „Verlauf“): heute + zwei fruehere Tage mit 90 % / 95 % ----------
+  -- Kurs-Luecke (Depot Mira) traegt sich mit: Haushalts-Sicht ohne Verlauf, Kinder mit eigenem Verlauf
+  DELETE FROM finance.networth_snapshots;
+  PERFORM finance.fn_record_networth_snapshot();
+  INSERT INTO finance.networth_snapshots (snapshot_date, item_kind, item_id, bucket, asset_class, owner_person_id, value_eur, has_fx_gap)
+  SELECT t - k.days, s.item_kind, s.item_id, s.bucket, s.asset_class, s.owner_person_id, round(s.value_eur * k.f, 2), s.has_fx_gap
+    FROM finance.networth_snapshots s CROSS JOIN (VALUES (30, 0.90), (15, 0.95)) k(days, f)
+   WHERE s.snapshot_date = t;
 END
 $fx$;

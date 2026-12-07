@@ -18,7 +18,8 @@
 --        info), ausser ihr Key steht in p_undated_keys (echte Handlungsaufforderung ohne Zahl, z. B. „Kurs fehlt“)
 --     L8 section.value nicht null, obwohl eine Zeile gap:true traegt (Summe waere unvollstaendig)
 --     shape  kaputte Form (View kein Objekt, sections/items/details kein Array, Element kein Objekt, Betrag keine
---            Zahl, footer weder null noch {text, link{text, url https://…}}) mit Pfad; nie eine Exception, die uebrigen
+--            Zahl, footer weder null noch {text, link{text, url https://…}}, chart ohne points {x,y} in 0..100 oder ohne
+--            from/to, calendar ohne months {offset 0..6, length 28..31, days [{day im Monat, rows []}]}) mit Pfad; nie eine Exception, die uebrigen
 --            Regeln laufen weiter. Konto-Wert (kind account) ohne symbol/name als Text oder badge weder Text noch null ->
 --            shape an der Zeile bzw. am Abschnitts-Titel
 --   path: 0-basiert wie im JSON, z. B. sections[2].items[0].pill
@@ -143,6 +144,30 @@ BEGIN
             ELSIF jsonb_typeof(v_it->'details') = 'array'
                   AND (SELECT count(*) FROM jsonb_array_elements(v_it->'details') d(e) WHERE NOT COALESCE(d.e ? 'kind', false)) > 8 THEN
                 rule := 'L5'; path := v_ip || '.details'; RETURN NEXT;
+            END IF;
+            -- Linie: der Renderer rechnet Prozent in Pixel um, ein Wert ausserhalb 0..100 laege ausserhalb der Flaeche
+            IF jsonb_typeof(COALESCE(v_it->'chart', 'null'::jsonb)) <> 'null'
+               AND (jsonb_typeof(v_it->'chart') <> 'object'
+                    OR jsonb_typeof(v_it->'chart'->'points') IS DISTINCT FROM 'array'
+                    OR jsonb_path_exists(v_it->'chart', 'lax $.points[*] ? (!(@.x.type() == "number" && @.y.type() == "number"
+                                                              && @.x >= 0 && @.x <= 100 && @.y >= 0 && @.y <= 100))')
+                    OR jsonb_typeof(v_it->'chart'->'from') IS DISTINCT FROM 'object' OR NOT (v_it->'chart'->'from' ?& ARRAY['label', 'value'])
+                    OR jsonb_typeof(v_it->'chart'->'to') IS DISTINCT FROM 'object' OR NOT (v_it->'chart'->'to' ?& ARRAY['label', 'value'])) THEN
+                rule := 'shape'; path := v_ip || '.chart'; RETURN NEXT;
+            END IF;
+            -- Kalender: Raster aus offset/length, Tage darin, Zahlungen als Liste
+            IF jsonb_typeof(COALESCE(v_it->'calendar', 'null'::jsonb)) <> 'null'
+               AND (jsonb_typeof(v_it->'calendar') <> 'object'
+                    OR jsonb_typeof(v_it->'calendar'->'months') IS DISTINCT FROM 'array'
+                    OR jsonb_path_exists(v_it->'calendar', 'lax $.months[*] ? (!(@.offset.type() == "number" && @.offset >= 0 && @.offset <= 6
+                                                              && @.length.type() == "number" && @.length >= 28 && @.length <= 31
+                                                              && @.days.type() == "array"))')
+                    OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_it->'calendar'->'months') m(e)
+                                CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(m.e->'days') = 'array' THEN m.e->'days' ELSE '[]'::jsonb END) d(e)
+                                WHERE jsonb_typeof(d.e->'day') IS DISTINCT FROM 'number' OR jsonb_typeof(d.e->'rows') IS DISTINCT FROM 'array'
+                                   OR (d.e->>'day')::numeric < 1
+                                   OR (jsonb_typeof(m.e->'length') = 'number' AND (d.e->>'day')::numeric > (m.e->>'length')::numeric))) THEN
+                rule := 'shape'; path := v_ip || '.calendar'; RETURN NEXT;
             END IF;
 
             -- L6-Fakten: benannte Zeile (roher String oder Konto-Wert = ein Ding der Daten: Konto, Ziel, Position)

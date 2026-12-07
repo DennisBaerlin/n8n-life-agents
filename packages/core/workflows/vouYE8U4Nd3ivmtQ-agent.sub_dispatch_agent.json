@@ -345,7 +345,7 @@
             {
               "id": "6bc40090-9f00-5b41-8b4e-492274ca6486",
               "name": "output",
-              "value": "={{ (() => {\n  const s = $('Package status').item.json || {};\n  const r = s.r || {};\n  const T = s.t || {};\n  const pkg = $('Start').item.json.package;\n  const name = s.pkg_name || pkg;\n  const k = !r.is_owner ? 'core.dispatch.unavailable' : (r.reason === 'inactive' ? 'core.dispatch.inactive' : (r.reason === 'incomplete' ? 'core.dispatch.incomplete' : 'core.dispatch.not_installed'));\n  return String(T[k] || k).split('{name}').join(name).split('{package}').join(pkg);\n})() }}",
+              "value": "={{ (() => {\n  const s = $('Package status').item.json || {};\n  const r = s.r || {};\n  const T = s.t || {};\n  const pkg = $('Start').item.json.package;\n  const name = s.pkg_name || pkg;\n  const k = !r.is_owner ? 'core.dispatch.unavailable' : (r.reason === 'inactive' ? 'core.dispatch.inactive' : (r.reason === 'incomplete' ? 'core.dispatch.incomplete' : 'core.dispatch.not_installed'));\n  return String(T[k] || k).split('{name}').join(name);\n})() }}",
               "type": "string"
             }
           ]

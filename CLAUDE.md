@@ -44,7 +44,7 @@ Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.or
 - Benennung folgt dem etablierten Standard (z. B. Flyway `V__`/`R__`); Surgical Changes, KISS; YAGNI begrenzt nur den Ausbaugrad, nicht Standards oder Bestands-Muster.
 - Generiertes nur per Generator: `packages/<pkg>/workflows/` via `build.ps1`, `docs/site/public/` via `build_site.ps1`, `docs/fn_catalog.md` via `gen_fn_catalog.ps1`.
 - Jeder Workflow erklärt sich über Sticky-Notes (deutsch, `Build-Sticky`: Überblick + nicht offensichtliche Stellen); bei jeder Graph-Änderung gegenlesen.
-- Ein Fakt, eine Adresse: ableitbare Repo-Fakten (Listen, Counts, ID-Ranges) nicht in Doku spiegeln (`doc_lint`). Eine neue Regel ersetzt, was ihr widerspricht, statt angehängt zu werden.
+- Ein Fakt, eine Adresse (`docs/reference/sources-of-truth.md`): Repo-Fakten (Listen, Counts, ID-Ranges) nie in Doku spiegeln (`doc_lint`). Neue Regel ersetzt Widersprechendes statt anzuhängen.
 - Oberfläche → `/ui-task`. Die Mini-App nur mit Owner-Zustimmung und eigenem Plan, kein Umbau (Hook `enforce_app_window`).
 
 ## Sprachpolitik
@@ -73,7 +73,7 @@ n8n 2.49.9 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine I
 ## Scripts
 
 - Scripts-Only: n8n-API- und DB-Operationen nur über `scripts/`, nicht `Invoke-RestMethod`/`psql`/`curl` ad hoc. Routine-Skripte fährt Claude selbst; frisches System → `scripts/setup_dev_env.ps1`.
-- `.ps1` nur über das PowerShell-Tool (Bash matcht falsche Hook-Namespaces), ohne `2>&1`. Mehrzeilige Commit-Messages: Datei → `git commit -F`.
+- `.ps1` nur über das PowerShell-Tool (Bash matcht falsche Hook-Namespaces), ohne `2>&1`. Commit: `scripts/dev/commit_checked.ps1 <Datei>`.
 - Eigene Test-Container je Session/Worktree: `$env:N8NTEST_CONTAINER`/`N8NTEST_PORT` und `$env:DBTEST_CONTAINER`/`DBTEST_PG_PORT` in jedem Aufruf setzen (auch `git push`); geteilte Defaults und fremde Container nicht abreißen.
 - `.claude/settings.local.json` → `docs/reference/sessions.md` *Berechtigungs-Regeln*.
 

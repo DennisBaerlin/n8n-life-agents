@@ -1,11 +1,15 @@
 -- ============================================================
--- finance.fn_advisor_alert_prompt(p_alert, p_chat) — ein Waechter-Punkt „Konto knapp“ als offene Frage mit Bild (READ)
+-- finance.fn_advisor_alert_prompt(p_alert, p_chat) — Berater-Punkt als offene Frage (Konto knapp, Spar-Deckung, Plan-Luecken) (READ)
 --   Registry-fn core.advisors.alert_prompt_fn (Manifest advisors.finance.alert_prompt_fn), gerufen von
---   core.fn_advisor_alert_prompts. Nur Punkte kind = account_coverage mit picture_values (finance.fn_advisor_review, roh und
---   typisiert aus demselben fn_account_outlook wie der Satz); sonst NULL (der Punkt bleibt Zeile der Sammel-Meldung).
+--   core.fn_advisor_alert_prompts. Nur Punkte kind = account_coverage (roh und typisiert aus demselben fn_account_outlook
+--   wie der Satz) oder savings_funding (fn_advisor_funding_alerts) mit picture_values; sonst NULL (der Punkt bleibt Zeile
+--   der Sammel-Meldung). Dazu plan_gaps mit plan_button (fn_advisor_plan_gap_alerts): Karte ohne Bild, Knoepfe [Plan weiter
+--   ausfuellen plan:finance, Plan-Hinweise abschalten]. Alle teilen die Frage-Art account_short (Berater-Punkt ohne
+--   Antwort-Optionen, Knoepfe ueber extra_buttons); Bild und Loesungen-Thema folgen der Art.
 --   Rueckgabe {kind:'account_short', card:{lines (Text-Fassung = die Saetze des Punkts, msg), picture
---   (finance.fn_account_short_picture), extra_buttons [Lösungen zeigen plan:ask:finance:account_short:<konto>,
---   Plan-Hinweise abschalten cron_off:drift_check]}, options:[], payload:{metric_key, account_id, label}}.
+--   (finance.fn_account_short_picture), extra_buttons [Lösungen zeigen plan:ask:finance:<account_short|savings_funding>:<konto>,
+--   Plan-Hinweise abschalten cron_off:drift_check]}, options:[], payload:{metric_key, account_id, label}};
+--   bei plan_gaps entfallen picture und account_id.
 --   Familie: finance.fn_account_short_values(p_o) — picture_values aus einem fn_account_outlook-Ergebnis (Aufrufer fn_advisor_review).
 --   Familie: finance.fn_account_short_picture(p_kind, p_v) — Bild-Spezifikation {template progress, data, caption} mit
 --     typisierten Werten (gerendert beim Senden in core.fn_render_prompt): p_kind account_coverage (p_v = picture_values:
@@ -122,22 +126,39 @@ LANGUAGE plpgsql STABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
-    v_pv jsonb := p_alert->'picture_values';
+    v_pv    jsonb := p_alert->'picture_values';
+    v_lines jsonb := COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', CASE WHEN i = 1 THEN 'warning' ELSE 'text' END,
+                                                                   'key', m->>'value', 'params', COALESCE(m->'params', '{}'::jsonb)) ORDER BY i)
+                                 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_alert->'msg') = 'array' THEN p_alert->'msg' ELSE '[]'::jsonb END)
+                                      WITH ORDINALITY AS x(m, i)
+                                WHERE m->>'kind' = 'tpl' AND NULLIF(m->>'value', '') IS NOT NULL), '[]'::jsonb);
 BEGIN
-    IF p_alert->>'kind' IS DISTINCT FROM 'account_coverage' OR jsonb_typeof(v_pv) IS DISTINCT FROM 'object'
+    -- Plan-Luecken: Karte ohne Bild mit dem Plan-Knopf (plan:finance = derselbe Weg wie der Plan-Knopf im Menue;
+    -- plan:resume ginge nur bei offenem Entwurf); nur Notreserve -> NULL (ihr Weg ist der Buchhalter, kein Knopf)
+    IF p_alert->>'kind' = 'plan_gaps' THEN
+        IF COALESCE((p_alert->>'plan_button')::boolean, false) IS FALSE THEN
+            RETURN NULL;
+        END IF;
+        RETURN jsonb_build_object('kind', 'account_short',
+            'card', jsonb_build_object('lines', v_lines,
+                'extra_buttons', jsonb_build_array(
+                    jsonb_build_object('label_key', 'finance.advisor.btn_plan_resume', 'data', 'plan:finance'),
+                    jsonb_build_object('label_key', 'core.advisor.btn_off', 'data', 'cron_off:drift_check'))),
+            'options', '[]'::jsonb,
+            'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'label', 'plan gaps'));
+    END IF;
+    IF p_alert->>'kind' NOT IN ('account_coverage', 'savings_funding') OR jsonb_typeof(v_pv) IS DISTINCT FROM 'object'
        OR COALESCE(v_pv->>'account_id', '') !~ '^[0-9]{1,9}$' THEN
         RETURN NULL;
     END IF;
     RETURN jsonb_build_object('kind', 'account_short',
         'card', jsonb_build_object(
-            'lines', COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', CASE WHEN i = 1 THEN 'warning' ELSE 'text' END,
-                                                                   'key', m->>'value', 'params', COALESCE(m->'params', '{}'::jsonb)) ORDER BY i)
-                                 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p_alert->'msg') = 'array' THEN p_alert->'msg' ELSE '[]'::jsonb END)
-                                      WITH ORDINALITY AS x(m, i)
-                                WHERE m->>'kind' = 'tpl' AND NULLIF(m->>'value', '') IS NOT NULL), '[]'::jsonb),
-            'picture', finance.fn_account_short_picture('account_coverage', v_pv),
+            'lines', v_lines,
+            'picture', finance.fn_account_short_picture(p_alert->>'kind', v_pv),
             'extra_buttons', jsonb_build_array(
-                jsonb_build_object('label_key', 'finance.account_short.btn_what', 'data', 'plan:ask:finance:account_short:' || (v_pv->>'account_id')),
+                jsonb_build_object('label_key', 'finance.account_short.btn_what', 'data', 'plan:ask:finance:'
+                    || CASE p_alert->>'kind' WHEN 'savings_funding' THEN 'savings_funding' ELSE 'account_short' END
+                    || ':' || (v_pv->>'account_id')),
                 jsonb_build_object('label_key', 'core.advisor.btn_off', 'data', 'cron_off:drift_check'))),
         'options', '[]'::jsonb,
         'payload', jsonb_build_object('metric_key', p_alert->>'metric_key', 'account_id', (v_pv->>'account_id')::int,

@@ -26,7 +26,7 @@ function Write-Deny([string]$Reason) {
 $ti = $null
 try {
     . (Join-Path $PSScriptRoot '..\lib\lead_start_text.ps1')   # Test-LeadStartText
-    if (-not $Json) { $Json = [Console]::In.ReadToEnd() }
+    if (-not $Json) { $Json = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd() }
     $ti = ($Json | ConvertFrom-Json).tool_input
     $texts = foreach ($k in 'prompt', 'background', 'title', 'name') { if ($ti -and $ti.PSObject.Properties[$k]) { [string]$ti.$k } }
     if (Test-LeadStartText ($texts -join "`n")) {

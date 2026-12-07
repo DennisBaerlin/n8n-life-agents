@@ -9,9 +9,7 @@ $gates = Join-Path $repo 'scripts\dev\run_free_gates.ps1'
 $env:N8NTEST_CONTAINER = 'rfg-filter-test'; $env:N8NTEST_PORT = '1'; $env:N8NTEST_STACK_PORTS = '57510-57519'
 $env:DBTEST_CONTAINER = 'rfg-filter-test-db'; $env:DBTEST_PG_PORT = '1'
 $failed = 0
-function Assert-That([bool]$Cond, [string]$Name) {
-    if ($Cond) { Write-Host "  [PASS] $Name" -ForegroundColor Green } else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
-}
+. (Join-Path $PSScriptRoot '..\lib\test_common.ps1')   # Assert-That
 # ConvertFrom-Json zaehlt ein Array auf; ein Einzelelement kaeme als Skalar, darum @().
 function ConvertFrom-JsonList([string]$t) { $o = $t.Trim() | ConvertFrom-Json; @($o) }
 function Get-Plan([hashtable]$Splat) { ConvertFrom-JsonList (& $gates -ListPlan @Splat | Out-String) }

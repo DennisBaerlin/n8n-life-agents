@@ -46,7 +46,6 @@ function Build-CreateRecurringPayment {
     $summary = New-HitlSummary -Kind create -Pos @(1320, 0) -Title 'finance.hitl.create_recurring_payment' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity recurring_payment -S (Get-WritePayloadExpr) -D @{
         Ccy = "`$('Resolve Account').item.json.currency"; AccountLabel = "`$('Resolve Account').item.json.label" })
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1540, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

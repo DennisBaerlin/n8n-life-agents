@@ -6,7 +6,7 @@
 # Hat der Gateway seit Beginn der Pause schon einen Erfolg gesehen (GET /__llm_status), zaehlt das ohne eigene Anfrage;
 # sonst eine winzige Anfrage an Claude (Router-Modell, max_tokens 1, kein Wiederholen). core.fn_llm_probe_result schliesst
 # die Pause oder plant die naechste Nachschau und baut die Nachrichten; core.sub_send_messages sendet sie.
-# Aufrufer: core.cron_llm_probe (trigger cron) und der Orchestrator nach dem Knopf [Erledigt – jetzt nachschauen] (button).
+# Aufrufer: core.cron_llm_probe (trigger cron) und der Orchestrator nach dem Knopf [Erledigt – KI prüfen] (button).
 function Build-CoreSubLlmProbe {
     $trig = Build-Trigger @('trigger') @(-1320, 0)
 

@@ -5,10 +5,9 @@
 # Kopf von provisioning/llm_gateway/server.js): der Gateway setzt protect_content fest (docs/reference/ui.md *Bild-Karten*).
 # Falle (die eine Adresse dafuer): der n8n-Telegram-Knoten 2.49.8 verwirft protect_content bei sendPhoto still (die Option
 # ist nur bei sendRichMessage sichtbar) -> workflow_lint verbietet den nativen sendPhoto. -PhotoJs = PNG als base64, -CaptionJs = Plain-Text (hier escapt, parse_mode HTML im Gateway),
-# -ButtonsJs = Knopf-Reihen [[{text, data}]] (hoechstens 4 zu 2) oder null. Kein Retry (ein zweites Foto waere doppelt). Ausgang [0] = der Gateway
-# hat geantwortet (fullResponse+neverError: {statusCode, body}), [1] = keine Antwort (Gateway weg; das Zeitlimit hier, 17 s, liegt ueber dem Upload-Limit des Gateways, 15 s, damit dessen 504 vorher ankommt).
-# Den Ersatz-Text nur bei sicher nicht zugestelltem Foto senden: [1] oder New-PhotoRejectedIf. Ein Zeitlimit (504) oder ein 5xx von
-# Telegram kann trotzdem angekommen sein -> kein Text, sonst stuende dieselbe Nachricht doppelt im Chat.
+# -ButtonsJs = Knopf-Reihen [[{text, data}]] (hoechstens 4 zu 2) oder null. Ausgang [0] = der Gateway hat geantwortet
+# (fullResponse+neverError: {statusCode, body}), [1] = keine Antwort (Gateway weg; das Zeitlimit hier, 17 s, liegt ueber dem
+# Upload-Limit des Gateways, 15 s, damit dessen 504 vorher ankommt). Workflows bauen ihn nur ueber New-TelegramPhotoSendChain.
 function New-TelegramSendPhotoNode {
     param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][string]$ChatIdJs,
           [Parameter(Mandatory)][string]$PhotoJs, [Parameter(Mandatory)][string]$CaptionJs, [string]$ButtonsJs = 'null')
@@ -50,11 +49,40 @@ function New-TelegramEditCaptionNode {
     }
 }
 
-# Hinter Ausgang [0] von New-TelegramSendPhotoNode: true = das Foto ist sicher nicht im Chat -> Ersatz-Text; false = gesendet oder
-# unklar. Abgelehnt heisst: der Gateway selbst antwortet 4xx (Pruefung vor dem Senden), oder Telegram hat mit 4xx abgelehnt. Falle:
-# der Gateway reicht Telegrams Status nicht durch, sondern antwortet dann 502 mit body.code = 'upstream_<telegram-status>'
-# (answer in provisioning/llm_gateway/server.js); nur upstream_4xx ist sicher abgelehnt, upstream_5xx und 504 bleiben unklar.
-function New-PhotoRejectedIf {
-    param([Parameter(Mandatory)][string]$Name, [Parameter(Mandatory)][int[]]$Pos)
-    Build-If $Name $Pos '={{ (Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\d\d$/.test(String(($json.body || {}).code || "")) }}' 'true' 'equals' 'boolean'
+# Der eine Sende-Baustein fuer jedes Foto: Send photo -> Photo sent? -> (nein) Retry photo? -> Pause before retry (1,5 s) ->
+# Send photo again -> Photo sent again?. Zugestellt gilt nur, was der Gateway mit 200 und body.ok === true beantwortet; jede andere
+# Antwort (5xx, 504, upstream_*, keine Antwort) ist gescheitert und geht nach einem zweiten Versuch an -OnFailed (Text-Fassung des
+# Aufrufers), sonst bliebe die Nachricht still weg (eine Karte wartete auf einen Tipp, den niemand sehen kann). Kein zweiter Versuch,
+# wenn sicher abgelehnt: der Gateway selbst mit 4xx (Pruefung vor dem Senden) oder Telegram mit 4xx (Falle: der Gateway meldet
+# Telegrams Status als 502 mit body.code = 'upstream_<status>', answer in provisioning/llm_gateway/server.js). Bewusst in Kauf
+# genommen: ein 504 oder 5xx kann doch zugestellt sein -> dann steht die Nachricht doppelt da, beide mit denselben Knoepfen; das ist
+# harmloser als eine verlorene. -ItemJs = Ausdruck fuer das Item am Eingang von Send photo (der zweite Versuch sieht nur die
+# Fehlerantwort, darum ersetzt er dort jedes $json); die Pause gibt pairedItem ausdruecklich weiter (der n8n-Wait-Knoten reicht die
+# Eingangs-Items samt alter pairedItem durch, ein .item dahinter zeigte bei mehreren Items auf das falsche). Rueckgabe
+# @{ Nodes; Connections }; -OnSent bekommt die Antwort des Gateways ($json.body.result.message_id).
+function New-TelegramPhotoSendChain {
+    param([Parameter(Mandatory)][int[]]$Pos, [Parameter(Mandatory)][string]$ChatIdJs, [Parameter(Mandatory)][string]$PhotoJs,
+          [Parameter(Mandatory)][string]$CaptionJs, [string]$ButtonsJs = 'null', [Parameter(Mandatory)][string]$ItemJs,
+          [Parameter(Mandatory)][string]$OnSent, [Parameter(Mandatory)][string]$OnFailed)
+    $again = { param($js) [regex]::Replace($js, '\$json\b', { $ItemJs }) }   # Evaluator: -replace laese $' in $ItemJs als Rueckverweis
+    $x = $Pos[0]; $y = $Pos[1]
+    $sentJs = '={{ Number($json.statusCode) === 200 && ($json.body || {}).ok === true }}'
+    $send = New-TelegramSendPhotoNode 'Send photo' @($x, $y) -ChatIdJs $ChatIdJs -PhotoJs $PhotoJs -CaptionJs $CaptionJs -ButtonsJs $ButtonsJs
+    $sent = Build-If 'Photo sent?' @(($x + 200), $y) $sentJs 'true' 'equals' 'boolean'
+    $retry = Build-If 'Retry photo?' @(($x + 400), ($y + 160)) '={{ !((Number($json.statusCode) >= 400 && Number($json.statusCode) < 500) || /^upstream_4\d\d$/.test(String(($json.body || {}).code || ""))) }}' 'true' 'equals' 'boolean'
+    $pause = [ordered]@{ parameters = [ordered]@{ mode = 'runOnceForAllItems'
+            jsCode = "await new Promise((r) => setTimeout(r, 1500));`nreturn `$input.all().map((it, i) => ({ json: it.json, pairedItem: { item: i } }));" }
+        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(($x + 600), ($y + 160)); id = (New-Id); name = 'Pause before retry' }
+    $send2 = New-TelegramSendPhotoNode 'Send photo again' @(($x + 800), ($y + 160)) -ChatIdJs (& $again $ChatIdJs) -PhotoJs (& $again $PhotoJs) `
+        -CaptionJs (& $again $CaptionJs) -ButtonsJs (& $again $ButtonsJs)
+    $sent2 = Build-If 'Photo sent again?' @(($x + 1000), ($y + 160)) $sentJs 'true' 'equals' 'boolean'
+    $conns = [ordered]@{
+        'Send photo'         = @{ main = @( @( E 'Photo sent?' ), @( E 'Pause before retry' ) ) }
+        'Photo sent?'        = @{ main = @( @( E $OnSent ), @( E 'Retry photo?' ) ) }
+        'Retry photo?'       = @{ main = @( @( E 'Pause before retry' ), @( E $OnFailed ) ) }
+        'Pause before retry' = @{ main = @( ,@( E 'Send photo again' ) ) }
+        'Send photo again'   = @{ main = @( @( E 'Photo sent again?' ), @( E $OnFailed ) ) }
+        'Photo sent again?'  = @{ main = @( @( E $OnSent ), @( E $OnFailed ) ) }
+    }
+    @{ Nodes = @($send, $sent, $retry, $pause, $send2, $sent2); Connections = $conns }
 }

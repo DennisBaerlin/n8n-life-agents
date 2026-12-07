@@ -22,7 +22,8 @@ function Build-CoreSubSendCostReport {
         'core.cost.by_model', 'core.cost.col_7', 'core.cost.col_30', 'core.cost.other', 'core.cost.kinds',
         'core.cost.kind.input', 'core.cost.kind.cache_write', 'core.cost.kind.cache_read', 'core.cost.kind.output',
         'core.cost.kind.web_search', 'core.cost.kind.keepalive', 'core.cost.insights', 'core.cost.cold_starts',
-        'core.cost.top_day', 'core.cost.cache_hit', 'core.cost.unpriced', 'core.cost.footer', 'core.cost.empty',
+        'core.cost.top_day', 'core.cost.cache_hit', 'core.cost.unpriced', 'core.cost.footer', 'core.cost.converted',
+        'core.cost.empty',
         'core.cost.load_failed', 'core.toast.owner_only'
     )
 
@@ -97,6 +98,14 @@ let l7 = tx('core.cost.d7', { total: usd(P7.total_usd), avg: usd(P7.avg_per_day_
 if (typeof P7.change_pct === 'number') { l7 += ' · ' + tx('core.cost.change', { pct: (P7.change_pct > 0 ? '+' : '') + P7.change_pct }); }
 lines.push(esc(l7));
 lines.push(esc(tx('core.cost.d30', { total: usd(P30.total_usd), projected: usd(P30.projected_month_usd) })));
+// Zweite Waehrung (nur mit Kurs: rep.converted aus core.fn_currency_rate; die DB hat gerechnet, hier nur Format + Name)
+const CV = rep.converted || null;
+const money = (v, cur) => Number(v || 0).toLocaleString(loc, { style: 'currency', currency: cur, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let curName = '';
+if (CV) {
+  try { curName = new Intl.DisplayNames([loc], { type: 'currency' }).of(CV.currency) || CV.currency; } catch (e) { curName = CV.currency; }
+  lines.push(esc(tx('core.cost.converted', { currency: curName, date: day(CV.as_of), d7: money(CV.d7_total, CV.currency), d30: money(CV.d30_total, CV.currency), projected: money(CV.projected_month, CV.currency) })));
+}
 if (Number(P30.days_covered) < 30) { lines.push('<i>' + esc(tx('core.cost.coverage', { date: day(rep.data_since), days: P30.days_covered })) + '</i>'); }
 // Tabellen in <pre> (Festbreite, Handy ~32 Zeichen): Name 15, 7 Tage 7, 30 Tage 8, je ein fester Abstand dazwischen
 // (sonst kleben grosse Betraege aneinander)
@@ -147,7 +156,7 @@ return [{ json: { text: lines.join(NL), chat_id: chat } }];
 
     $sticky = Build-Sticky 'Überblick' @(-860, -420) -Header 'Ablauf' `
         'core.sub_send_cost_report — /costs + /kosten: KI-Kosten der letzten 7 und 30 Tage (deterministisch, kein LLM)' `
-        'Start (chat_id) -> Read texts (Texte + Locale in der Sprache des Betrachters über core.fn_ui_texts + Sprach-Kette, dazu alle Anzeige-Namen <pkg>.wf.<kurzname>; core_ro, fail-open) -> Read role (Rolle des Absenders) -> Owner? (nur der Owner löst Abruf + Import aus; ein Mitglied geht direkt zu Read report und bekommt dort den Owner-only-Hinweis) -> Import LLM usage (Sub core.sub_import_llm_usage: holt die Mitschrift am lokalen LLM-Gateway und spielt sie idempotent in core.llm_usage ein, derselbe Weg wie der Nacht-Cron core.cron_import_llm_usage; Gateway nicht erreichbar -> onError=continue, weiter mit dem DB-Stand) -> Read report (core.fn_get_llm_cost_report, einmal, core_ro: Owner-Gate in der DB, alle Beträge aus agent.ai_models.pricing_usd_per_mtok, Tage in Haushalts-Zeitzone, Kaltstarts, teuerster Tag, Cache-Trefferquote) -> Build message (nur Formatierung: Intl-Zahlen/-Daten im Locale, Tabellen je Assistent und Modell als <pre>, Kostenarten in Prozent, Auffälligkeiten; jeder DB-Wert HTML-escapt; Mitglied -> core.toast.owner_only, Lesefehler -> core.cost.load_failed, noch keine Daten -> core.cost.empty) -> Send cost report (ein HTML-Send; feste, kurze Form, daher keine Relay-Kette). Die Gateway-Mitschrift kennt den Workflow über eine konstante Kennzeile in der System-Nachricht (Add-LlmWorkflowTag) bzw. den Header x-lifeagents-workflow; der Gateway entfernt beides vor dem Weiterleiten.' 420 820
+        'Start (chat_id) -> Read texts (Texte + Locale in der Sprache des Betrachters über core.fn_ui_texts + Sprach-Kette, dazu alle Anzeige-Namen <pkg>.wf.<kurzname>; core_ro, fail-open) -> Read role (Rolle des Absenders) -> Owner? (nur der Owner löst Abruf + Import aus; ein Mitglied geht direkt zu Read report und bekommt dort den Owner-only-Hinweis) -> Import LLM usage (Sub core.sub_import_llm_usage: holt die Mitschrift am lokalen LLM-Gateway und spielt sie idempotent in core.llm_usage ein, derselbe Weg wie der Nacht-Cron core.cron_import_llm_usage; Gateway nicht erreichbar -> onError=continue, weiter mit dem DB-Stand) -> Read report (core.fn_get_llm_cost_report, einmal, core_ro: Owner-Gate in der DB, alle Beträge aus agent.ai_models.pricing_usd_per_mtok, Tage in Haushalts-Zeitzone, Kaltstarts, teuerster Tag, Cache-Trefferquote; mit Kurs zusätzlich der Block converted: die Summen in der Anzeige-Währung core.config cost.display_currency, gerechnet von core.fn_currency_rate, ohne Anbieter oder Kurs fehlt er) -> Build message (nur Formatierung: Intl-Zahlen/-Daten im Locale, eine Zeile mit der Anzeige-Währung samt Kurs-Datum, nur wenn converted da ist, Tabellen je Assistent und Modell als <pre>, Kostenarten in Prozent, Auffälligkeiten; jeder DB-Wert HTML-escapt; Mitglied -> core.toast.owner_only, Lesefehler -> core.cost.load_failed, noch keine Daten -> core.cost.empty) -> Send cost report (ein HTML-Send; feste, kurze Form, daher keine Relay-Kette). Die Gateway-Mitschrift kennt den Workflow über eine konstante Kennzeile in der System-Nachricht (Add-LlmWorkflowTag) bzw. den Header x-lifeagents-workflow; der Gateway entfernt beides vor dem Weiterleiten.' 420 820
 
     $nodes = @($start, $readTexts, $readRole, $ifOwner, $import, $report, $build, $send, $sticky)
     $conns = [ordered]@{

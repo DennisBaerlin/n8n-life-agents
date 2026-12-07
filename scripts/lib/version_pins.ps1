@@ -43,11 +43,18 @@ function Get-VersionPatterns {
 
 function Get-VersionPinFiles([string]$Root) {
     $prose = @(); $code = @()
+    # In einem Repo zaehlt nur, was git kennt (auch frisch gestagt): eine ignorierte Notiz machte das Gate sonst nur lokal rot.
+    # Ein git-Aufruf statt eines Verzeichnislaufs je Ordner (node_modules und Bau-Ordner kosteten Sekunden je Commit).
+    # Die Wegwerf-Baeume des Tests sind kein Repo: dort der Dateibaum.
+    if (Test-Path (Join-Path $Root '.git')) {
+        $all = @(git -C $Root -c core.quotepath=false ls-files)
+        if ($LASTEXITCODE -ne 0 -or $all.Count -eq 0) { throw "Versions-Pruefung: git ls-files liefert nichts fuer $Root." }
+    } else {
+        $all = @(Get-ChildItem -LiteralPath $Root -File -Force -Recurse | ForEach-Object { $_.FullName.Substring($Root.Length + 1).Replace('\', '/') })
+    }
     function Add-Files($Dir, $Filter, [switch]$Recurse) {
-        $p = Join-Path $Root $Dir
-        if (-not (Test-Path $p)) { return }
-        Get-ChildItem -LiteralPath $p -File -Force -Recurse:$Recurse | Where-Object { $_.Name -match $Filter } |
-            ForEach-Object { $_.FullName.Substring($Root.Length + 1).Replace('\', '/') }
+        $pre = if ($Dir -eq '.') { '' } else { "$Dir/" }
+        $all | Where-Object { $_.StartsWith($pre, [StringComparison]::Ordinal) -and ($Recurse -or $_.IndexOf('/', $pre.Length) -lt 0) -and ($_.Substring($_.LastIndexOf('/') + 1) -match $Filter) }
     }
     $prose += Add-Files '.' '\.md$'
     $prose += Add-Files 'docs' '\.md$' | Where-Object { $_ -ne 'docs/fn_catalog.md' }
@@ -67,15 +74,9 @@ function Get-VersionPinFiles([string]$Root) {
     $skip = @('scripts/contract_lint.ps1', 'scripts/lib/version_pins.ps1', 'scripts/dev/version_pin_lint_test.ps1',
               'scripts/dev/test_stack_test.ps1', 'provisioning/compose/compose.yml', 'provisioning/compose/master.Dockerfile')
     $code = @($code | Where-Object { $skip -notcontains $_ })
-    # In einem Repo zaehlt nur, was git kennt (auch frisch gestagt): eine ignorierte Notiz machte das Gate sonst nur lokal rot.
-    # Die Wegwerf-Baeume des Tests sind kein Repo.
-    if (Test-Path (Join-Path $Root '.git')) {
-        $tracked = New-Object 'System.Collections.Generic.HashSet[string]'
-        foreach ($f in @(git -C $Root -c core.quotepath=false ls-files)) { [void]$tracked.Add($f) }
-        if ($tracked.Count -eq 0) { throw "Versions-Pruefung: git ls-files liefert nichts fuer $Root." }
-        $prose = @($prose | Where-Object { $tracked.Contains($_) })
-        $code = @($code | Where-Object { $tracked.Contains($_) })
-    }
+    # Im Index, aber im Arbeitsbaum geloescht: nichts zu lesen.
+    $prose = @($prose | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf })
+    $code = @($code | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf })
     return @{ prose = @($prose | Sort-Object -Unique); code = @($code | Sort-Object -Unique) }
 }
 

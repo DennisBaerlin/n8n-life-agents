@@ -22,7 +22,7 @@ try {
     $active = [bool]$Active
     $memoFile = $Memo
     if (-not $Force) {
-        $in = [Console]::In.ReadToEnd() | ConvertFrom-Json
+        $in = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd() | ConvertFrom-Json
         $active = ($in.stop_hook_active -eq $true)
         $path = [string]$in.transcript_path
         $gcd = (& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null)

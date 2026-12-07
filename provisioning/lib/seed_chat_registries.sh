@@ -1,4 +1,4 @@
-# seed_chat_registries.sh — Seeder der Chat-Registries der Pakete (Listen im Chat, Arten der offenen Frage).
+# seed_chat_registries.sh — Seeder der Registries der Pakete (Listen im Chat, Wechselkurs-Anbieter, Arten der offenen Frage).
 # Gesourct von seed_data.sh (eigene Datei, damit seed_data.sh unter seiner Groessen-Decke bleibt); nutzt dessen Helfer
 # (_seed_skip_pkg, _seed_keys, _sql_str, warn) und REPO_ROOT. Aufgerufen in seed_data() in der Seed-Reihenfolge.
 # Kein _seed_reconcile hier: seed_reconcile_lint liest dessen Aufrufe nur in seed_data.sh (beide Seeder ersetzen bzw. raeumen selbst).
@@ -32,6 +32,28 @@ _seed_chat_lists() {
       printf 'DO $as$ BEGIN IF to_regprocedure(%s) IS NULL THEN RAISE WARNING %s; END IF; END $as$;\n' \
         "$(_sql_str "$fn(jsonb)")" "$(_sql_str "chat_list $key -> $fn(jsonb) nicht gefunden (Manifest-Typo/Apply-Order?)")"
     done
+  done
+}
+
+# --- (4e2) core.rate_providers — Wechselkurs-Anbieter der Pakete (docs/package-contract.md §3.14) -------------------
+# Ein Paket mit Kursen deklariert im manifest.json einen "rate_providers"-Block { "rate_fn": "<pkg>.<fn>" } (Signatur
+# (text, text, date) -> TABLE(rate, as_of)); der Host ersetzt die Zeile des Pakets (Muster _seed_chat_lists). core.fn_currency_rate
+# ruft rate_fn dynamisch auf (to_regprocedure-Guard + fn_package_active). Boundary wie _seed_callback_handlers: rate_fn im
+# eigenen Paket-Schema.
+_seed_rate_providers() {
+  local mf pkg fn
+  for mf in "$REPO_ROOT"/packages/*/manifest.json; do
+    [ -f "$mf" ] || continue
+    pkg="$(jq -r '.name // empty' "$mf")"
+    _seed_skip_pkg "$pkg" && continue
+    printf 'DELETE FROM core.rate_providers WHERE package = %s;\n' "$(_sql_str "$pkg")"
+    fn="$(jq -r '(.rate_providers.rate_fn // empty)' "$mf")"
+    [ -n "$fn" ] || continue
+    case "$fn" in "$pkg".*) : ;; *) warn "rate_providers ($pkg): rate_fn '$fn' zeigt nicht ins Paket-Schema '$pkg' — uebersprungen (Boundary)."; continue ;; esac
+    printf 'INSERT INTO core.rate_providers (package, rate_fn) VALUES (%s, %s)\n' "$(_sql_str "$pkg")" "$(_sql_str "$fn")"
+    printf 'ON CONFLICT (package) DO UPDATE SET rate_fn=EXCLUDED.rate_fn, updated_at=now();\n'
+    # shellcheck disable=SC2016  # $as$ ist ein literales SQL-Dollar-Quote-Tag, keine Shell-Expansion.
+    printf 'DO $as$ BEGIN IF to_regprocedure(%s) IS NULL THEN RAISE WARNING %s; END IF; END $as$;\n'       "$(_sql_str "$fn(text,text,date)")" "$(_sql_str "rate_providers $pkg -> $fn(text,text,date) nicht gefunden (Manifest-Typo/Apply-Order?)")"
   done
 }
 

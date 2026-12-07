@@ -99,6 +99,37 @@ BEGIN
   IF r->'owner'->>'lang' IS DISTINCT FROM 'de' THEN
     RAISE EXCEPTION 'FAIL hitl_texts [NULL-Payload: %]', r; END IF;
 
+  -- ---------- {owner} in den Karten-Texten: der Weg des Gates (Rolle core_ro) ----------
+  -- 'Compose messages' fuellt nur eigene Parameter; ein roher {owner} staende als Luecke auf der Karte. Darum muss das
+  -- Buendel selbst den Vornamen tragen, ohne Haushaltsdaten den Ersatztext. Die Test-DB traegt keinen Katalog: die Zeilen
+  -- hier haben die Form der Katalog-Texte (den Wortlaut prueft tests/cards/hitl_compose.test.mjs am echten Katalog).
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+    ('core.hitl.caption_member', 'de', 'Ja von {owner}, dann {verb}.', 'core'),
+    ('core.hitl.caption_member.fallback', 'de', 'Ja vom Haushalt, dann {verb}.', 'core'),
+    ('core.hitl.out_member_sent', 'de', 'An {owner} geschickt', 'core'),
+    ('core.hitl.out_member_sent.fallback', 'de', 'An den Haushalt geschickt', 'core'),
+    ('core.hitl.caption_member', 'en', 'Yes from {owner}, then {verb}.', 'core'),
+    ('core.hitl.caption_member.fallback', 'en', 'Yes from the household, then {verb}.', 'core'),
+    ('core.hitl.out_member_sent', 'en', 'Sent to {owner}', 'core'),
+    ('core.hitl.out_member_sent.fallback', 'en', 'Sent to the household', 'core')
+  ON CONFLICT (key, lang) DO UPDATE SET text = EXCLUDED.text;
+  SET LOCAL ROLE core_ro;
+  r := core.fn_hitl_texts(jsonb_build_object('summary', s, 'chat_id', '222'));
+  RESET ROLE;
+  IF r->'owner'->'t'->>'core.hitl.caption_member' IS DISTINCT FROM 'Ja von Owner, dann {verb}.'
+     OR r->'owner'->'t'->>'core.hitl.out_member_sent' IS DISTINCT FROM 'An Owner geschickt' THEN
+    RAISE EXCEPTION 'FAIL hitl_texts [Vorname nicht in den Karten-Texten: %]', r->'owner'->'t'->>'core.hitl.caption_member'; END IF;
+  DELETE FROM agent.core_contexts WHERE name = 'family';
+  SET LOCAL ROLE core_ro;
+  r := core.fn_hitl_texts(jsonb_build_object('summary', s, 'chat_id', '222'));
+  RESET ROLE;
+  -- ohne Haushaltsdaten gilt die Standardsprache; der Ersatztext kommt in ihr
+  IF r->'owner'->'t'->>'core.hitl.caption_member' IS DISTINCT FROM
+        (CASE r->'owner'->>'lang' WHEN 'de' THEN 'Ja vom Haushalt, dann {verb}.' ELSE 'Yes from the household, then {verb}.' END)
+     OR r->'owner'->'t'->>'core.hitl.out_member_sent' IS DISTINCT FROM
+        (CASE r->'owner'->>'lang' WHEN 'de' THEN 'An den Haushalt geschickt' ELSE 'Sent to the household' END) THEN
+    RAISE EXCEPTION 'FAIL hitl_texts [kein Ersatztext ohne Haushaltsdaten: %]', r->'owner'->'t'->>'core.hitl.caption_member'; END IF;
+
   RAISE NOTICE 'PASS fn_hitl_texts [Owner/Member-Sprache, Keys, Enum-Normalisierung, keine chat_id, robust]';
 END $$;
 

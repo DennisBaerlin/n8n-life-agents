@@ -1320,6 +1320,12 @@ eq K.erster-tick-alles 'run check cli backup auto --scheduled' "$(tr '\n' ' ' < 
 : > "$W/tick.log"; ( BACKUP_AUTO_AT=0000 update_tick )
 eq K.einmal-am-tag 'run' "$(tr '\n' ' ' < "$W/tick.log" | sed 's/ $//')"
 case "$(read_env_value "$UPDATE_TICK_STATE" LAST_TICK)" in ''|*[!0-9]*) fail K.lebenszeichen "LAST_TICK fehlt" ;; *) pass K.lebenszeichen ;; esac
+# Pause-Merker (Suspend-TestStackTick): liegt er da, tut `update --tick` nichts (kein Schritt, kein Lebenszeichen); ohne ihn laeuft der Tick.
+( UPDATE_TICK_PAUSE_FILE="$W/tick.pause"; : > "$UPDATE_TICK_PAUSE_FILE"; unset LA_TICK_INNER
+  : > "$W/tick.log"; rm -f "$UPDATE_TICK_STATE"; update_cli --tick
+  printf '%s|%s' "$(cat "$W/tick.log")" "$(read_env_value "$UPDATE_TICK_STATE" LAST_TICK 2>/dev/null)" > "$W/pause.res"
+  rm -f "$UPDATE_TICK_PAUSE_FILE"; update_cli --tick; printf '|%s' "$(cat "$W/tick.log")" >> "$W/pause.res" )
+eq K.pause-merker-haelt-tick-an '||cli update --tick' "$(tr '\n' ' ' < "$W/pause.res" | sed 's/ $//')"
 # Vertragsaenderung: der Check laeuft im Intervall (UPDATE_CHECK_EVERY_S), nicht mehr ab einer Uhrzeit. BACKUP_AUTO_AT=2400
 # bleibt gesetzt -> deckt weiter "Sicherung nicht vor der Uhrzeit" ab.
 rm -f "$UPDATE_TICK_STATE"; : > "$W/tick.log"; env_upsert "$UPDATE_TICK_STATE" LAST_CHECK "$(date -u +%s)"
@@ -2395,15 +2401,15 @@ cl_report() (   # cl_report -> das p, das _ur_report an die DB gibt (cli|cli_tty
 )
 eq CL.runner-verbund 'docker exec -i la-x-master lifeagents|docker exec -it la-x-master lifeagents' "$(cl_report)"
 # ---------------------------------------------------------------------------- HL: Halt-Nachricht, wenn eine Pflichtangabe fehlt
-# Unbeaufsichtigtes Update haelt an: Telegram-Text aus dem Katalog in der Owner-Sprache, Befehl aus rt_master_cli_hint
-# (reconfigure fragt nach -> -it), "an deinen Daten", kein "Server".
+# Unbeaufsichtigtes Update haelt an: Telegram-Text aus dem Katalog in der Owner-Sprache, ohne Befehl, mit Link auf den
+# Hilfe-Abschnitt; der Befehl aus rt_master_cli_hint (reconfigure fragt nach -> -it) steht nur im Protokoll.
 hl_case() (   # hl_case <lang> -> der Telegram-Text
   LA_PROJECT=la-x
   _pkg_dir() { printf '%s' "$ROOT/packages"; }
   backup_kit_lang() { printf '%s' "$HL_LANG"; }; HL_LANG="$1"   # Owner-Sprache aus der DB: eigene Faelle in tests/backup
   LIFEAGENTS_DIR="$W/hl"; rm -rf "$LIFEAGENTS_DIR"; mkdir -p "$LIFEAGENTS_DIR"; LIFEAGENTS_UPDATE_REQUESTED=0
   notify_owner_telegram() { printf '%s' "$1" > "$W/hl.msg"; return 0; }; rm -f "$W/hl.msg"
-  ( _hold_update_for_missing_keys ANTHROPIC_API_KEY 'Anthropic-Schlüssel' ) >/dev/null 2>&1
+  ( _hold_update_for_missing_keys ANTHROPIC_API_KEY 'Anthropic-Schlüssel' ) >"$W/hl.log" 2>&1
   cat "$W/hl.msg" 2>/dev/null
 )
 hl_has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "fehlt '$3' in: $2" ;; esac; }
@@ -2411,11 +2417,12 @@ hl_not() { case "$2" in *"$3"*) fail "$1" "unerwartet '$3' in: $2" ;; *) pass "$
 HLD="$(hl_case de)"; HLE="$(hl_case en)"
 hl_has HL.verbund-daten "$HLD" 'An deinen Daten wurde nichts geändert'
 hl_has HL.verbund-angabe "$HLD" 'Anthropic-Schlüssel'
-hl_has HL.verbund-befehl "$HLD" $'\ndocker exec -it la-x-master lifeagents reconfigure\n'
+hl_has HL.verbund-befehl-im-protokoll "$(cat "$W/hl.log")" 'docker exec -it la-x-master lifeagents reconfigure'
+hl_not HL.verbund-kein-befehl-im-chat "$HLD" 'lifeagents'
 hl_not HL.verbund-kein-server "$HLD" 'Server'
 hl_not HL.verbund-kein-sudo "$HLD" 'sudo'
-hl_has HL.verbund-ort "$HLD" 'PowerShell'
-hl_has HL.verbund-englisch "$HLE" 'docker exec -it la-x-master lifeagents reconfigure'
+hl_has HL.verbund-hilfe-link "$HLD" 'update-hilfe.html#held'
+hl_has HL.verbund-englisch "$HLE" 'How to add the setting'
 hl_not HL.verbund-englisch-kein-deutsch "$HLE" 'wartet'
 
 # ---------------------------------------------------------------------------- RH: Rueckweg-Hinweis im Verbund

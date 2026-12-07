@@ -7,7 +7,7 @@
 --          + naechster Schritt + 2 Core-Knoepfe (immer gueltig, auch ohne Pakete).
 --   back = Haushalt erledigt -> kurzer Text, keine Knoepfe.
 --   Installiert = core.package_registry status 'active' (Paketname aus dem Katalog <pkg>.package.name, Fallback
---   Paket-id); 'inactive' wird mit dem Einschalt-Befehl genannt; 'installing' (abgebrochen) zaehlt nicht.
+--   Paket-id); 'inactive' wird beim Namen genannt (der Einschalt-Befehl steht auf der Doku-Seite, nicht im Chat); 'installing' (abgebrochen) zaehlt nicht.
 --   Alle Texte aus core.ui_texts in p_lang (NULL -> Owner-Sprache; Key fehlt -> en). Die Fixture-Texte tragen
 --   Sprach-Marker (DE/KO/EN), damit die Tests den Wortlaut des echten Katalogs nicht spiegeln.
 BEGIN;
@@ -26,7 +26,7 @@ BEGIN
       ('core.welcome.intro',           'intro'),
       ('core.welcome.installed',       'installed {list}'),
       ('core.welcome.inactive',        'inactive {list}'),
-      ('core.welcome.inactive_item',   '{name} activate {package}'),
+      ('core.welcome.inactive_item',   '{name} off'),
       ('core.welcome.household_first', 'household first'),
       ('core.welcome.setup',           'setup'),
       ('core.welcome.setup_known',     'setup known'),
@@ -111,8 +111,8 @@ BEGIN
   IF position('DE:installed DE:Core, DE:Finance' IN r->>'text') = 0 THEN
     RAISE EXCEPTION 'FAIL (2) aktive Pakete nicht gelistet: %', r->>'text';
   END IF;
-  IF position('DE:inactive DE:DE:Career activate career' IN r->>'text') = 0 THEN
-    RAISE EXCEPTION 'FAIL (2) ausgeschaltetes Paket ohne Einschalt-Befehl: %', r->>'text';
+  IF position('DE:inactive DE:DE:Career off' IN r->>'text') = 0 THEN
+    RAISE EXCEPTION 'FAIL (2) ausgeschaltetes Paket nicht genannt: %', r->>'text';
   END IF;
   IF position('Estate' IN r->>'text') > 0 THEN
     RAISE EXCEPTION 'FAIL (2) installing-Paket faelschlich genannt: %', r->>'text';

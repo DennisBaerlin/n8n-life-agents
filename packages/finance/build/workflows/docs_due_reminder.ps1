@@ -37,7 +37,8 @@ FROM m;
         ([ordered]@{}) -Cred $CredRo -ContinueOnError
 
     $listPictureJs = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages/core/build/cards/list_picture.js'), [System.Text.UTF8Encoding]::new($false))
-    $paintJs = (Get-UiRenderLibJs) + $listPictureJs + @'
+    $sequenceJs = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages/core/build/cards/picture_sequence.js'), [System.Text.UTF8Encoding]::new($false))
+    $paintJs = (Get-UiRenderLibJs) + $listPictureJs + $sequenceJs + @'
 
 // Ausgang {form:'text', text} | {form:'pictures', announce, photos:[{png, text, buttons, ids}], text}. text = Ersatz-Text (immer gebaut).
 const F = $('Find due').first().json;
@@ -101,14 +102,14 @@ for (const cand of plan.candidates) {
   const parts = cand.map((s) => { const k = s.data.groups.reduce((x, g) => x + g.rows.length, 0); const p = rows.slice(at, at + k); at += k; return p; });
   const multi = cand.length > 1;
   const specs = cand.map((s, i) => ({ template: 'list', data: Object.assign({}, s.data, multi
-    ? { title, headline: U.fill(U.t(m.head_part_key), { k: parts[i].length, n }), headline_note: U.fill(U.t('core.list.picture_of'), { i: i + 1, n: cand.length }), subline: note, sum: '' }
+    ? { title, headline: U.fill(U.t(m.head_part_key), { k: parts[i].length, n }), headline_note: '', part: U.fill(U.t('core.list.picture_of'), { i: i + 1, n: cand.length }), subline: note, sum: '' }
     : { title, headline: head, headline_note: '', subline: note }) }));
   const imgs = [];
   let failed = null;
   for (const s of specs) { const r = await paint(s); if (!r.ok) { failed = r.reason; break; } imgs.push(r.png); }
   if (failed === 'too_tall') continue;
   if (failed) { if (chosen) break; return asText(failed); }
-  chosen = { cand, parts, imgs, multi };
+  chosen = { cand, parts, imgs, multi, specs };
   const probe = await probeOk(specs.map((s, i) => ({ template: 'list', data: Object.assign({}, s.data, { groups: [{ label: '', sum: '', rows: parts[i].map(probeRow) }] }) })));
   if (probe !== 'too_tall') break;   // passt, oder Budget/Maler-Fehler: das zuletzt passende Bild bleibt
 }
@@ -117,6 +118,8 @@ const k = chosen.imgs.length;
 const photos = chosen.imgs.map((png, i) => ({ png, ids: chosen.parts[i].map((r) => r.id),
   text: k === 1 ? cap : U.fill(U.t(m.cap_part_keys[partArt(chosen.parts[i])]), { i: i + 1, n: k }),
   buttons: i === k - 1 ? btns(k > 1) : null }));
+const bad = checkPictureSequence(chosen.specs, photos.map((p) => p.text), U);
+if (bad) return asText(bad);
 const announce = k > 1 ? { text: U.fill(U.t('core.list.pictures_follow'), { line: cap.replace(/\.$/, ''), n: k }),
                            button: { text: U.t('core.list.all_text'), data: m.text_data } } : null;
 return [{ json: { form: 'pictures', announce, photos, text } }];
@@ -127,16 +130,16 @@ return [{ json: { form: 'pictures', announce, photos, text } }];
     $chain = New-ListPhotoChain -PaintName 'Paint pictures' -ChatIdJs "'__OWNER_CHAT_ID__'" -X ($X + 1540) -Y -300 `
         -DoneTarget 'Sent' -FailTarget 'Send text'
     $sent = Build-NoOp 'Sent' @(($X + 2420), -500)
-    # Ersatz-Text: kein Bild, Foto abgelehnt oder Gateway ohne Antwort (nie bei unklarem Ausgang, New-ListPhotoChain)
+    # Ersatz-Text: kein Bild oder Foto auch im zweiten Versuch nicht gesendet (New-ListPhotoChain)
     $send = New-TelegramInlineKeyboardSendNode 'Send text' @(($X + 1540), 100) "={{ `$('Paint pictures').first().json.text }}" `
         @( @{ Text = "={{ `$('Find due').first().json.ui.t['core.reminders.btn_off'] }}"; Data = "cron_off:$offKey" } )
 
-    $sticky = Build-Sticky 'Bild-Karte' @(($X + 880), -900) 'Bild statt Text, Text als Ersatz (nie beides)' `
+    $sticky = Build-Sticky 'Bild-Karte' @(($X + 880), -900) 'Bild statt Text, Text als Ersatz' `
         ('Find due liest den ganzen Inhalt aus finance.fn_docs_due_message (Zeilen mit Zeichen und Name, Kopf, Satz unter dem Bild, Text-Fassung als Text-Verweise) und alle Texte in der Owner-Sprache; die Zahlen und die Art (Auszug, Umsatz-Datei, gemischt) entscheidet die fn. ' +
-         'Paint pictures malt alles, bevor etwas gesendet wird (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms): ein Eintrag = Vorlage progress, 2 bis cards.list_max_rows = ein Listen-Bild, mehr = gleich große Teile über listPicture (Kopf „k von n“, „Bild i von n“, je Bild ein Satz nach Art der Zeilen). ' +
+         'Paint pictures malt alles, bevor etwas gesendet wird (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms): ein Eintrag = Vorlage progress, 2 bis cards.list_max_rows = ein Listen-Bild, mehr = gleich große Teile über listPicture (Kopf „k von n“, Marke „Bild i von n“, je Bild ein Satz nach Art der Zeilen; checkPictureSequence aus picture_sequence.js prüft die Folge vor dem Senden, sonst Text).' +
          'Höhen-Probe ab zwei Einträgen (bei einem gibt es keinen Ausweich-Kandidaten): Jedes Bild wird zusätzlich in der höchsten Fassung gemalt, die es beim späteren Austausch zeigen kann (Marke „fehlt noch“ in jeder Zeile, je Zeile die längere Unterzeile offen oder erledigt); passt sie nicht, gilt der nächste Kandidat mit mehr Bildern, sonst bleibt der zuletzt passende. ' +
          'Senden über New-ListPhotoChain: Ankündigung mit „Alles als Text-Liste“ nur bei mehreren Bildern, dann geschützte Fotos; „Als Text zeigen“ (docs:text:<kind> -> finance.fn_handle_docs_text_cb) und Abschalten nur am letzten Bild. ' +
-         'Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt, zu viele Einträge), Foto sicher abgelehnt oder Gateway ohne Antwort -> Send text: Text-Fassung aus fn_docs_due_message mit Abschalt-Knopf. Ein Zeitlimit oder 5xx von Telegram kann zugestellt sein -> kein Text.') 520 560
+         'Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt, zu viele Einträge) oder Foto nicht gesendet (das Relay meldet nicht ok:true, auch nach einem zweiten Versuch 1,5 s später; bei sicherem Nein, 4xx, ohne) -> Send text: Text-Fassung aus fn_docs_due_message mit Abschalt-Knopf. Kam ein Foto trotz Fehlermeldung an, steht die Erinnerung doppelt da.') 520 560
 
     $nodes = @($find, $ifAny, $budget.Pg, $budget.If, $budgetNo, $none, $cfg, $paint, $ifPics) + $chain.Nodes + @($sent, $send, $sticky)
     $conns = [ordered]@{

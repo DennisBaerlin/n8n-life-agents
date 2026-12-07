@@ -47,7 +47,6 @@ function Build-BookSavingsPlanExecution {
         (New-HitlNote -Key 'finance.note.deviation_target' -If "((Math.abs($cost - $P.plan_amount) / $P.plan_amount) > 0.05)")
     )
 
-    $gateId = $GateId
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').item.json.chat_id }}" })
 

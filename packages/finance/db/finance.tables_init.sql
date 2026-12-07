@@ -1350,6 +1350,17 @@ END $$;
 COMMENT ON COLUMN finance.recurring_payments.executed_by IS
     'Nutzerangabe zu einem Uebertrag: bank = Dauerauftrag bei der Bank, manual = der Nutzer ueberweist selbst, NULL = nicht angegeben. Nicht ableitbar, kein Buchungsschalter. Aufgeloest (mit Kontoart-Standard) nur ueber finance.fn_transfer_executed_by.';
 
+-- Konto-/Depotgebuehr: eigene Ausgabe-Zeile, das Konto verweist auf den Kopf ihrer Kette (fn_create_account legt beide an,
+-- fn_repoint_recurring_owners zieht den Verweis nach einem Split nach, fn_close_account beendet die Kette). Die Spalte steht
+-- hier statt bei accounts, weil der FK die erst hier angelegte Tabelle recurring_payments braucht.
+ALTER TABLE finance.accounts ADD COLUMN IF NOT EXISTS fee_recurring_payment_id int;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_accounts_fee_recurring_payment_fk') THEN
+        ALTER TABLE finance.accounts ADD CONSTRAINT finance_accounts_fee_recurring_payment_fk
+            FOREIGN KEY (fee_recurring_payment_id) REFERENCES finance.recurring_payments(id) ON DELETE SET NULL;
+    END IF;
+END $$;
+
 -- fn_recurring_lineage: ids aller Glieder der Kette von p_rp_id (Vorgaenger und Nachfolger, inkl. sich selbst).
 -- Eine Adresse fuer "gehoert dieses Vorkommen zu einem Sparplan/Kredit/..." (Besitzer zeigen auf den Kopf),
 -- Historie ueber alle Glieder und Doppel-Pruefung ueber die Kette. Im Init (nicht R__), weil Views
@@ -1648,6 +1659,33 @@ CREATE TABLE IF NOT EXISTS finance.price_up_notices (
     CONSTRAINT price_up_notices_answer_check CHECK ((status <> 'asked') = (answered_at IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_price_up_notices_person ON finance.price_up_notices (person_id, asked_at);
+
+-- ============================================================
+-- RECURRING SUGGESTION DISMISSALS (Grabstein: ein "Nein" zu einem erkannten Dauerauftrag gilt dauerhaft)
+-- Geschrieben nur bei einem Nein des Nutzers (fn_handle_recurring_suggestion_cb Verb no, auch die Gruppen-Antwort "Keine" ueber denselben Weg), nie bei
+-- einer Ablehnung des Systems. fn_import_stage_recurring legt einen passenden Kandidaten nicht mehr in den Stapel
+-- (fn_recurring_dismissed: Merkmale wie der Stapel-Abgleich, Betrag im Band fn_amount_within_tolerance); ein deutlich
+-- anderer Betrag wird wieder vorgeschlagen (Muster: Ablehnung je Schluessel + Betragsband). Provenienz (Ausnahme (c)):
+-- die Merkmale sind der Stand beim Nein, kein Band in Spalten.
+-- direction wie im Stapel-Payload (income|expense; NULL bei Transfers).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS finance.recurring_suggestion_dismissals (
+    id                serial PRIMARY KEY,
+    account_id        int           NOT NULL REFERENCES finance.accounts(id) ON DELETE CASCADE,
+    entity_type       text          NOT NULL CHECK (entity_type IN ('recurring_payment', 'recurring_transfer')),
+    direction         text          CHECK (direction IN ('income', 'expense')),
+    counterparty_iban text,
+    creditor_id       text,
+    mandate_ref       text,
+    series            text,
+    name              text,
+    amount            numeric(12,2) NOT NULL CHECK (amount > 0),
+    dismissed_at      timestamptz   NOT NULL DEFAULT now(),
+    CONSTRAINT recurring_suggestion_dismissals_feature_check
+        CHECK (num_nonnulls(counterparty_iban, mandate_ref, series, name) >= 1),
+    CONSTRAINT recurring_suggestion_dismissals_key UNIQUE NULLS NOT DISTINCT
+        (account_id, entity_type, direction, counterparty_iban, creditor_id, mandate_ref, series, name, amount)
+);
 
 -- ============================================================
 -- INTEREST SKIPS (Zins-Faelligkeits-Scheduler)
@@ -3166,20 +3204,36 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
            END;
 $$;
 
+-- fn_manual_rate_source (READ, IMMUTABLE) -- Kennung eines vom Nutzer genannten Kurses in fx_rates.source und
+--   market_prices.source (fn_set_manual_fx_rate, fn_set_manual_price). Bewusst nicht 'manual': das ist der Spalten-Standard
+--   von fx_rates und steht auch an Bestandszeilen ohne Quelle, die weiter der Feed-Regel folgen.
+CREATE OR REPLACE FUNCTION finance.fn_manual_rate_source()
+RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT 'user'::text $$;
+
+-- fn_price_status(as_of, source): wie oben; ein Hand-Kurs (source = fn_manual_rate_source()) wird erst nach
+--   finance.manual_rate_stale_days stale, weil ihn niemand taeglich erneuert. Die Ein-Argument-Form gilt fuer Feed-Kurse.
 -- plpgsql (late-bound): core.fn_config_require ist eine core-R__ -> beim Init-Apply nicht zwingend schon da.
-CREATE OR REPLACE FUNCTION finance.fn_price_status(p_as_of date)
+CREATE OR REPLACE FUNCTION finance.fn_price_status(p_as_of date, p_source text)
 RETURNS text LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_days NUMERIC;
 BEGIN
     IF p_as_of IS NULL THEN
         RETURN 'missing';
     END IF;
-    IF (current_date - p_as_of)
-       > core.fn_config_require('core', 'advisor', 'price_stale_days')::numeric THEN
+    -- Eigene Variable: plpgsql beendet die IF-Bedingung am ersten THEN, auch an dem eines CASE.
+    v_days := CASE WHEN p_source = finance.fn_manual_rate_source()
+                   THEN core.fn_config_require('finance', 'finance', 'manual_rate_stale_days')::numeric
+                   ELSE core.fn_config_require('core', 'advisor', 'price_stale_days')::numeric END;
+    IF (current_date - p_as_of) > v_days THEN
         RETURN 'stale';
     END IF;
     RETURN 'ok';
 END;
 $$;
+
+CREATE OR REPLACE FUNCTION finance.fn_price_status(p_as_of date)
+RETURNS text LANGUAGE sql STABLE AS $$ SELECT finance.fn_price_status(p_as_of, NULL::text) $$;
 
 -- ============================================================
 -- RESTSCHULD-VORSCHAU -- Lese-Helfer ueber die Raten-Kette, im Init (loan_overview nutzt sie;

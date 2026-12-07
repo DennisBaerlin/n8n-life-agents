@@ -82,12 +82,8 @@ function Build-AgentOrchestrator {
         'core.orch.card_open', 'core.orch.card_waiting', 'core.orch.card_note_saved', 'core.orch.card_note_entry', 'core.orch.relay_empty', 'core.orch.step_limit', 'core.orch.handover_open', 'core.orch.handover_part',
         'core.welcome.member', 'core.welcome.btn_household', 'core.welcome.btn_help', 'core.next_step.example_neutral'
     )
-    # Ersatztext, wenn der Router nur 'REACT <MOOD>' sagt, die Reaktion aber ausbleibt (Aus-Schalter, fn-Fehler): nie
-    # Stille. Get-UiKeysSql prueft jeden Key gegen den Katalog -> nur aufnehmen, wenn er dort steht (ohne ihn sagt
-    # der Router nie REACT, der Weg ist unerreichbar).
-    $catalogDe = ([System.IO.File]::ReadAllText((Join-Path $RepoRoot 'packages\core\locales\de.json'), (New-Object System.Text.UTF8Encoding($false))) | ConvertFrom-Json)
-    $reactFallbackKey = if ($catalogDe.PSObject.Properties.Name -contains 'core.orch.react_fallback') { 'core.orch.react_fallback' } else { '' }
-    if ($reactFallbackKey) { $senderKeys += $reactFallbackKey }
+    # Ersatztext, wenn der Router nur 'REACT <MOOD>' sagt, die Reaktion aber ausbleibt (Aus-Schalter, fn-Fehler): nie Stille.
+    $senderKeys += 'core.orch.react_fallback'
     $ownerKeys = @(
         'core.orch.invite_request', 'core.orch.invite_request_unnamed', 'core.orch.btn_confirm', 'core.orch.btn_reject',
         'core.orch.unknown_user', 'core.orch.btn_block', 'core.orch.voice_owner_note', 'core.orch.reason_unknown', 'core.orch.reason_provider_missing',
@@ -1419,7 +1415,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     # nicht an 'Has text?' vorbei) nur, wenn die Reaktion fehlt -> Ersatztext statt Stille.
     $frameJs = "((`$('Claim expression').first().json.frame_r || {}).text || '')"
     $relayTextJs = "(($frameJs ? $frameJs + '\n\n' : '') + (`$('Relay final').first().json.body || ''))"
-    $relayFallbackJs = if ($reactFallbackKey) { "(`$('Resolve sender').first().json.t || {})['$reactFallbackKey']" } else { "(`$('Resolve sender').first().json.t || {})['core.orch.relay_empty']" }
+    $relayFallbackJs = "(`$('Resolve sender').first().json.t || {})['core.orch.react_fallback']"
     $relayChain = New-TelegramRelayChain 'Send a text message' @(1660, -160) $relayTextJs -FallbackJs $relayFallbackJs `
         -ChatIdExpr "={{ `$('Trigger normalize').first().json.message.chat.id }}" -DoneTo 'Router memory signal'
 

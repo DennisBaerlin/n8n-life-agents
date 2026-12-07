@@ -29,6 +29,7 @@ if ($Root) {
 } else {
     $top = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
     $paths = @(git -C $top ls-files '*.ps1' | ForEach-Object { Join-Path $top $_ })
+    if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] secret_stdin_lint: git ls-files nicht lesbar (Exit $LASTEXITCODE); ohne Dateiliste keine Pruefung." -ForegroundColor Red; exit 1 }
 }
 
 # Ein Programm ist, was nicht wie ein PowerShell-Befehl heisst; ein Aufruf ueber eine Variable (`& $gpg`) hat keinen Namen.
@@ -59,4 +60,4 @@ foreach ($p in $paths) {
 }
 if ($fails -eq 0) { Write-Host "secret_stdin_lint: OK ($n Datei(en))" -ForegroundColor Green }
 else { Write-Host "secret_stdin_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

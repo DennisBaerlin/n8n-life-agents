@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\lib\answer_guard.ps1')
 
 try {
-    if (-not $Json) { $Json = [Console]::In.ReadToEnd() }
+    if (-not $Json) { $Json = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd() }
     $in = $Json | ConvertFrom-Json
     $ti = $in.tool_input
     $texts = @()

@@ -28,6 +28,7 @@ if ($Root) {
 } else {
     $top = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
     $paths = @(git -C $top ls-files '*.ps1' | ForEach-Object { Join-Path $top $_ })
+    if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] ps_glue_lint: git ls-files nicht lesbar (Exit $LASTEXITCODE); ohne Dateiliste keine Pruefung." -ForegroundColor Red; exit 1 }
 }
 
 # Zwei Durchgaenge: erst die Funktionsnamen des Repos sammeln, dann die Kommentare lesen. Als Fund zaehlt nur ein Befehl, den es
@@ -63,4 +64,4 @@ foreach ($f in $parsed) {
 $n = $parsed.Count
 if ($fails -eq 0) { Write-Host "ps_glue_lint: OK ($n Datei(en))" -ForegroundColor Green }
 else { Write-Host "ps_glue_lint: $fails Fehler" -ForegroundColor Red }
-exit $fails
+exit ([Math]::Min($fails, 255))

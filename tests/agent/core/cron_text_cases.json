@@ -63,7 +63,7 @@
   {
     "kind": "cron_text",
     "id": "ctk22",
-    "name": "Konto knapp aus dem Waechter (ko) als Bild-Frage: Konto mit Kontoauszug faellt durch eine geplante Abbuchung unter den Puffer -> ein geschuetztes Foto (Vorlage progress) mit Lösungen zeigen (plan:ask), Plan-Hinweise abschalten, Als Text zeigen; keine Sammel-Meldung, weil der Punkt abgetrennt ist. Vor dem Anlegen des Kontos merkt ein Evaluate-Lauf alle schon bestehenden Punkte des Test-Haushalts als gemeldet (sonst kaemen sie als Sammel-Meldung dazu); der Tages-Platz wird danach freigeraeumt. Abtrennen, busy und Erstlauf: tests/db/core/test_fn_advisor_alert_prompts.sql",
+    "name": "Konto knapp aus dem Waechter (ko) als Bild-Frage: Konto mit Kontoauszug faellt durch eine geplante Abbuchung unter den Puffer -> ein geschuetztes Foto (Vorlage progress) mit Lösungen zeigen (plan:ask), Als Text zeigen, Plan-Hinweise abschalten (ui.md *Frage mit Bild*); keine Sammel-Meldung, weil der Punkt abgetrennt ist. Vor dem Anlegen des Kontos merkt ein Evaluate-Lauf alle schon bestehenden Punkte des Test-Haushalts als gemeldet (sonst kaemen sie als Sammel-Meldung dazu); der Tages-Platz wird danach freigeraeumt. Abtrennen, busy und Erstlauf: tests/db/core/test_fn_advisor_alert_prompts.sql",
     "workflow": "agent.advisor.cron_drift_check",
     "schedule_key": "drift_check",
     "cron_enable": "drift_check",
@@ -89,16 +89,16 @@
     "expect_keys": [],
     "expect_buttons": [
       "finance.account_short.btn_what",
-      "core.advisor.btn_off",
-      "core.list.show_text"
+      "core.list.show_text",
+      "core.advisor.btn_off"
     ],
     "expect_photos": {
       "count": 1,
       "texts": 0,
       "data": [
         "plan:ask:finance:account_short:",
-        "cron_off:drift_check",
-        "q:"
+        "q:",
+        "cron_off:drift_check"
       ]
     },
     "expect_sql": [

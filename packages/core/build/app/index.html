@@ -232,6 +232,33 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
 /* Veraenderung (Gewinn/Rendite) ist Information, kein Urteil: Pfeil + Text in Textfarbe, keine Pille */
 .trend { display: inline-flex; align-items: center; gap: 3px; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .trend .ic { width: 13px; height: 13px; }
+.chart svg { display: block; width: 100%; height: auto; margin: 4px 0 2px; overflow: visible; }
+.chart-base { stroke: var(--sep); stroke-width: 1; }
+.chart-line { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart-dot { fill: var(--text); }
+.chart-ax { display: flex; justify-content: space-between; gap: 12px; color: var(--hint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.chart-ax > span:last-child { text-align: right; }
+.cal { margin: 10px 0 0; padding: 8px 0 0; border-top: 1px dashed var(--sep); font-size: 14px; }
+.cal[hidden] { display: none; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.cal-nav { min-width: 44px; min-height: 44px; border: 0; background: none; font: inherit; font-size: 20px; color: var(--active); cursor: pointer; }
+.cal-nav:disabled { color: var(--hint); cursor: default; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
+.cal-wd { color: var(--hint); font-size: 12px; padding: 2px 0; }
+.cal-day { min-height: 46px; padding: 3px 0; border: 1px solid var(--hint); border-radius: 8px; background: none; font: inherit; color: var(--text);
+  display: flex; flex-direction: column; align-items: center; gap: 1px; position: relative; overflow: hidden; cursor: pointer; }
+.cal-day[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--active); border-color: var(--active); }
+.cal-n { font-size: 12px; color: var(--hint); }
+.cal-day.today .cal-n { font-weight: 700; color: var(--text); }
+.cal-amt { font-size: 10px; line-height: 1.1; font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; }
+.cal-mark { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--st); }
+.cal-legend { margin-top: 8px; }
+.mark-bar.cal-key { background: var(--st); }
+.cal-note { color: var(--hint); font-size: 12.5px; margin-top: 4px; }
+.cal-dayinfo { margin-top: 8px; color: var(--hint); }
+.cal-dayinfo.picked { color: var(--text); }
+.cal-dayhead { font-weight: 600; margin-bottom: 2px; }
+.cal-none { color: var(--hint); }
 
 .center { display: flex; flex-direction: column; align-items: center; gap: 18px; margin-top: 30vh; text-align: center; }
 .big { font-size: 40px; line-height: 1; }
@@ -695,18 +722,22 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
   function item(it, R) {
     const li = el('li', it.marked === true ? 'item marked' : 'item');
     const go = isTarget(it.target);
-    const det = !go && Array.isArray(it.details) && it.details.length > 0;
+    const chart = it.chart && typeof it.chart === 'object' && Array.isArray(it.chart.points) ? it.chart : null;
+    const calData = it.calendar && typeof it.calendar === 'object' && Array.isArray(it.calendar.months) ? it.calendar : null;
+    const det = !go && ((Array.isArray(it.details) && it.details.length > 0) || !!chart);
     // Erste Detailzeile kind 'info' erklaert die Pille: Info-Zeichen an beiden, Maus-Hinweis an der Pille
     const infoText = det && it.details[0] && it.details[0].kind === 'info' ? txt(R, it.details[0].label) : null;
     const row = el((go || det) ? 'button' : 'div', det ? 'row toggle' : 'row');
     if (go) { row.type = 'button'; row.addEventListener('click', () => open(it.target)); }
     let list = null;
+    let cal = null;
     if (det) {
       row.type = 'button';
       list = el('ul', 'details');
       list.id = 'det-' + (++detSeq);
       list.hidden = true;
-      it.details.forEach((d) => {
+      if (chart) list.appendChild(lineChart(chart, R));
+      (Array.isArray(it.details) ? it.details : []).forEach((d) => {
         if (!d || typeof d !== 'object') return;
         const kv = el('li', 'kv');
         const da = acct(R, d.label);
@@ -726,12 +757,28 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
           list.appendChild(more);
         }
       });
+      // item.calendar (optional): Link als letzte Zeile der Liste; das Raster ersetzt die Liste in derselben Karte
+      if (calData) {
+        cal = calendar(calData, R);
+        cal.hidden = true;
+        const li2 = el('li', 'kv');
+        const go2 = el('button', 'ask', txt(R, calData.open));
+        go2.type = 'button';
+        li2.appendChild(go2);
+        list.appendChild(li2);
+        const back2 = el('button', 'ask', txt(R, calData.back));
+        back2.type = 'button';
+        cal.appendChild(back2);
+        go2.addEventListener('click', () => { list.hidden = true; cal.hidden = false; back2.focus(); });
+        back2.addEventListener('click', () => { cal.hidden = true; list.hidden = false; go2.focus(); });
+      }
       row.setAttribute('aria-expanded', 'false');
       row.setAttribute('aria-controls', list.id);
       row.addEventListener('click', () => {
-        const openNow = list.hidden;
+        const openNow = list.hidden && (!cal || cal.hidden);
         app.setAttribute('aria-live', 'off');
         list.hidden = !openNow;
+        if (cal) cal.hidden = true;
         row.setAttribute('aria-expanded', openNow ? 'true' : 'false');
         setTimeout(() => app.setAttribute('aria-live', 'polite'), 0);
       });
@@ -758,7 +805,135 @@ button.acc-sym::after { content: ""; position: absolute; inset: -4px; }
     } else li.appendChild(row);
     if (it.progress && typeof it.progress === 'object') li.appendChild(bar(it.progress));
     if (list) li.appendChild(list);
+    if (cal) li.appendChild(cal);
     return li;
+  }
+  // item.chart: Punkte in Prozent (x Zeitraum, y zwischen Tief und Hoch) aus der DB; hier nur Prozent -> Pixel
+  function lineChart(c, R) {
+    const W = 300, H = 110, PAD = 6;
+    const px = (q) => (Math.max(0, Math.min(100, Number(q.x) || 0)) * W / 100).toFixed(1);
+    const py = (q) => (H - PAD - Math.max(0, Math.min(100, Number(q.y) || 0)) * (H - 2 * PAD) / 100).toFixed(1);
+    const pts = c.points.filter((q) => q && typeof q === 'object');
+    const li = el('li', 'chart');
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('role', 'img');
+    const end = (e) => (e && typeof e === 'object' ? txt(R, e.label) + ' ' + R.val(e.value) : '');
+    svg.setAttribute('aria-label', end(c.from) + ' – ' + end(c.to));
+    const base = document.createElementNS(SVG, 'line');
+    base.setAttribute('x1', '0'); base.setAttribute('x2', String(W));
+    base.setAttribute('y1', String(H - PAD)); base.setAttribute('y2', String(H - PAD));
+    base.setAttribute('class', 'chart-base');
+    svg.appendChild(base);
+    const line = document.createElementNS(SVG, 'polyline');
+    line.setAttribute('points', pts.map((q) => px(q) + ',' + py(q)).join(' '));
+    line.setAttribute('class', 'chart-line');
+    svg.appendChild(line);
+    if (pts.length) {
+      const dot = document.createElementNS(SVG, 'circle');
+      dot.setAttribute('cx', px(pts[pts.length - 1])); dot.setAttribute('cy', py(pts[pts.length - 1])); dot.setAttribute('r', '3.5');
+      dot.setAttribute('class', 'chart-dot');
+      svg.appendChild(dot);
+    }
+    li.appendChild(svg);
+    const ax = el('div', 'chart-ax');
+    [c.from, c.to].forEach((e) => {
+      const s = el('span');
+      if (e && typeof e === 'object') { s.appendChild(el('span', null, txt(R, e.label))); s.appendChild(el('br')); s.appendChild(el('span', null, R.val(e.value))); }
+      ax.appendChild(s);
+    });
+    li.appendChild(ax);
+    return li;
+  }
+  // item.calendar: ein Monat sichtbar, Pfeile wechseln; Woche ab Montag (offset aus der DB), Wochentage per Intl.
+  // Tagessummen ohne Cent kommen fertig aus der DB; ein Tipp auf einen Tag zeigt seine Zahlungen darunter.
+  function calendar(c, R) {
+    const box = el('div', 'cal');
+    const months = c.months.filter((m) => m && typeof m === 'object');
+    let cur = 0;
+    const head = el('div', 'cal-head');
+    const prev = el('button', 'cal-nav', '‹');
+    const next = el('button', 'cal-nav', '›');
+    prev.type = next.type = 'button';
+    if (c.prev) prev.setAttribute('aria-label', txt(R, c.prev));
+    if (c.next) next.setAttribute('aria-label', txt(R, c.next));
+    const title = el('b', 'cal-title');
+    head.appendChild(prev); head.appendChild(title); head.appendChild(next);
+    box.appendChild(head);
+    const grid = el('div', 'cal-grid');
+    box.appendChild(grid);
+    const legend = c.mark_text ? el('div', 'kv cal-legend') : null;
+    if (legend) {
+      const k = el('span', 'kv-k');
+      k.appendChild(el('span', 'mark-bar cal-key'));
+      k.appendChild(document.createTextNode(txt(R, c.mark_text)));
+      legend.appendChild(k);
+      box.appendChild(legend);
+    }
+    if (c.note) box.appendChild(el('div', 'cal-note', txt(R, c.note)));
+    const info = el('div', 'cal-dayinfo', c.hint ? txt(R, c.hint) : '');
+    info.setAttribute('aria-live', 'polite');
+    box.appendChild(info);
+    const wd = [];
+    try {
+      const f = new Intl.DateTimeFormat(R.loc, { weekday: 'short', timeZone: 'UTC' });
+      for (let k = 0; k < 7; k++) wd.push(f.format(new Date(Date.UTC(2024, 0, 1 + k))));   // 01.01.2024 = Montag
+    } catch (e) { for (let k = 0; k < 7; k++) wd.push(''); }
+    function show(day, m, d) {
+      clear(info);
+      info.classList.add('picked');
+      const iso = (m.month && m.month.value ? m.month.value : '') + '-' + String(day).padStart(2, '0');
+      info.appendChild(el('div', 'cal-dayhead', R.val({ kind: 'date', value: iso })));
+      if (!d || !Array.isArray(d.rows) || !d.rows.length) { info.appendChild(el('div', 'cal-none', txt(R, c.empty_day))); return; }
+      d.rows.forEach((r) => {
+        if (!r || typeof r !== 'object') return;
+        const kv = el('div', 'kv');
+        kv.appendChild(el('span', 'kv-k', txt(R, r.label)));
+        if (!R.isEmpty(r.value)) kv.appendChild(el('span', 'kv-v', txt(R, r.value)));
+        info.appendChild(kv);
+      });
+    }
+    function render() {
+      const m = months[cur];
+      clear(grid);
+      title.textContent = m && m.month ? R.val(m.month) : '';
+      prev.disabled = cur <= 0;
+      next.disabled = cur >= months.length - 1;
+      wd.forEach((w) => grid.appendChild(el('div', 'cal-wd', w)));
+      if (!m) return;
+      const off = Math.max(0, Math.min(6, Number(m.offset) || 0));
+      for (let k = 0; k < off; k++) grid.appendChild(el('div'));
+      const byDay = {};
+      (Array.isArray(m.days) ? m.days : []).forEach((d) => { if (d && typeof d === 'object') byDay[d.day] = d; });
+      const len = Math.max(28, Math.min(31, Number(m.length) || 30));
+      for (let day = 1; day <= len; day++) {
+        const d = byDay[day];
+        const b = el('button', 'cal-day' + (m.today === day ? ' today' : ''));
+        b.type = 'button';
+        b.setAttribute('aria-pressed', 'false');
+        if (m.today === day) b.setAttribute('aria-current', 'date');
+        b.appendChild(el('span', 'cal-n', String(day)));
+        if (d && !R.isEmpty(d.in)) b.appendChild(el('span', 'cal-amt', R.val(d.in)));
+        if (d && !R.isEmpty(d.out)) b.appendChild(el('span', 'cal-amt', R.val(d.out)));
+        if (m.mark && typeof m.mark === 'object' && m.mark.day === day) b.appendChild(el('i', 'cal-mark st-' + stateOf(m.mark.state)));
+        b.addEventListener('click', () => {
+          grid.querySelectorAll('.cal-day[aria-pressed="true"]').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+          b.setAttribute('aria-pressed', 'true');
+          show(day, m, d);
+        });
+        grid.appendChild(b);
+      }
+      if (legend) {
+        // Die Legende erklaert den Balken, steht also nur im Monat, der ihn zeigt
+        const mk = m.mark && typeof m.mark === 'object' ? m.mark : null;
+        legend.hidden = !mk;
+        if (mk) legend.firstChild.firstChild.className = 'mark-bar cal-key st-' + stateOf(mk.state);
+      }
+    }
+    prev.addEventListener('click', () => { if (cur > 0) { cur--; render(); } });
+    next.addEventListener('click', () => { if (cur < months.length - 1) { cur++; render(); } });
+    render();
+    return box;
   }
   function pill(p, R, infoText) {
     const s = el('span', 'pill st-' + stateOf(p.state));

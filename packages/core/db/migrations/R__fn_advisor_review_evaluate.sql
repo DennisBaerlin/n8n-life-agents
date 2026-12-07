@@ -38,10 +38,12 @@
 --   Budget: Ist etwas neu, belegt die fn vor dem ersten Merker den Slot des Owners (die Nachricht geht in den Owner-Chat):
 --   Waechter 'advisor_drift' normal (mehrere Domains = eine Nachricht), eigener Review-Cron 'advisor:<domain>' priority.
 --   Kein Platz -> { ok, send:false, deferred:true, alerts:[], first_run:false, digest }, keine Merker.
---   Rueckgabe jsonb: { ok, send:boolean, alerts:[…neue Breaches, je _latched:[{source,key}]…], first_run:boolean, digest:{…} }
+--   Rueckgabe jsonb: { ok, send:boolean, alerts:[…neue Breaches, je _latched:[{source,key}]…], first_run:boolean,
+--     first_run_latched:[{source,key}], digest:{…} }
 --     send=true gdw mindestens ein Breach neu ist (Latch-Uebergang) -> der Drift-Cron schickt nur dann.
 --     first_run=true beim ersten Lauf je (domain, person) mit neuen Alarmen (Merker '__first_run__' derselben source,
---     der Reconcile behaelt ihn). _latched braucht core.fn_advisor_alerts_cap.
+--     der Reconcile behaelt ihn); first_run_latched = [{source,key}] dieses in diesem Lauf gesetzten Erst-Merkers, sonst [].
+--     _latched braucht core.fn_advisor_alerts_cap; beide Listen nimmt core.fn_advisor_reset_unsent nach einem Sendefehler zurueck.
 --     digest reicht die fn unveraendert durch (der Quartals-Cron liest ihn ohne Latch ueber core.fn_advisor_review_read).
 --     ok:false, error = 'unknown_advisor_domain' | 'review_fn_missing' (send:false, alerts:[]).
 -- ============================================================
@@ -170,6 +172,8 @@ BEGIN
         'send',   jsonb_array_length(v_new) > 0,
         'alerts', v_new,
         'first_run', v_first_run,
+        'first_run_latched', CASE WHEN v_first_run
+            THEN jsonb_build_array(jsonb_build_object('source', v_source, 'key', '__first_run__')) ELSE '[]'::jsonb END,
         'digest', v_digest);
 END;
 $$;

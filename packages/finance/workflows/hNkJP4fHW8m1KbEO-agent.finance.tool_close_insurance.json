@@ -27,7 +27,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT i.insurance_company, ip.full_name AS policyholder, finance.fn_annual_equivalent(abs(rc.amount), rc.schedule_interval, rc.schedule_unit, COALESCE(cardinality(rc.schedule_days_of_month), 1)) AS annual_premium, i.status::text AS ins_status, (SELECT COUNT(*)::int FROM finance.transactions t WHERE t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(i.recurring_payment_id))) AS tx_count FROM finance.insurances i LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(i.recurring_payment_id, current_date) LEFT JOIN core.fn_household_persons() ip ON ip.person_id = i.policyholder_person_id WHERE i.name ILIKE (($1::jsonb)->>'insurance_name') LIMIT 1;",
+        "query": "=SELECT id, hit_count, candidates FROM finance.fn_resolve_insurance(($1::jsonb)->>'insurance_name', FALSE);",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ insurance_name: $('Start').item.json.insurance_name }) }}"
         }
@@ -38,15 +38,14 @@
         220,
         0
       ],
-      "id": "fa08c0d0-c581-5b6e-bb56-f6bfefd540dd",
-      "name": "Read Insurance",
+      "id": "4845c911-c3e9-5257-be35-cca124ff0bfd",
+      "name": "Resolve Insurance",
       "credentials": {
         "postgres": {
           "id": "__CRED_POSTGRES_FINANCE_RW__",
           "name": "Postgres finance_rw (read-write)"
         }
-      },
-      "alwaysOutputData": true
+      }
     },
     {
       "parameters": {
@@ -58,11 +57,11 @@
           },
           "conditions": [
             {
-              "id": "03c21a03-65e4-587d-97c3-25e2d10e2163",
-              "leftValue": "={{ $json.tx_count !== undefined && $json.tx_count !== null }}",
-              "rightValue": true,
+              "id": "dee21d40-5f25-5db9-912f-cd6178d0c357",
+              "leftValue": "={{ $json.hit_count }}",
+              "rightValue": 1,
               "operator": {
-                "type": "boolean",
+                "type": "number",
                 "operation": "equals"
               }
             }
@@ -74,26 +73,26 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        330,
-        -160
+        440,
+        0
       ],
-      "id": "d5b5fef8-65c3-5fc1-8271-983f8e67a651",
-      "name": "Insurance found?"
+      "id": "236c8ac7-d6b6-5d33-999e-e317dd53bfc2",
+      "name": "Insurance unique?"
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "87ea6283-1510-5688-9532-b4e765e9bf5d",
+              "id": "30975bf8-80b5-5135-92fb-e01bc5307a26",
               "name": "ok",
               "value": "false",
               "type": "boolean"
             },
             {
-              "id": "9b1e4be5-500b-5fb6-a61a-646eeacee1b6",
+              "id": "c300807a-66f2-53a1-9d96-f6da37f61e5e",
               "name": "error",
-              "value": "=No insurance named '{{ $('Start').item.json.insurance_name }}' exists. List the insurances via postgres_select on finance.active_insurances and ask the user which one to close.",
+              "value": "=Insurance '{{ $('Start').item.json.insurance_name }}' resolves to {{ $('Resolve Insurance').item.json.hit_count }} matches. Candidates: {{ JSON.stringify($('Resolve Insurance').item.json.candidates) }}. Ask the user which exact policy.",
               "type": "string"
             }
           ]
@@ -103,11 +102,34 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        440,
-        240
+        660,
+        200
       ],
-      "id": "84eda533-bfc9-5f37-9334-01931098b76a",
-      "name": "Insurance not found"
+      "id": "986bd668-f2bd-5c28-ade7-3958d49bbaa0",
+      "name": "Insurance ambiguous"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT i.insurance_company, ip.full_name AS policyholder, finance.fn_annual_equivalent(abs(rc.amount), rc.schedule_interval, rc.schedule_unit, COALESCE(cardinality(rc.schedule_days_of_month), 1)) AS annual_premium, i.status::text AS ins_status FROM finance.insurances i LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(i.recurring_payment_id, current_date) LEFT JOIN core.fn_household_persons() ip ON ip.person_id = i.policyholder_person_id WHERE i.id = (($1::jsonb)->>'id')::int;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ id: $('Resolve Insurance').item.json.id }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        0
+      ],
+      "id": "fa08c0d0-c581-5b6e-bb56-f6bfefd540dd",
+      "name": "Read Insurance",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
     },
     {
       "parameters": {
@@ -120,7 +142,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        440,
+        880,
         0
       ],
       "id": "77c2146e-7871-5200-9e6e-fad966079c93",
@@ -158,7 +180,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        660,
+        1100,
         0
       ],
       "id": "fcce4af6-8e05-527b-ae32-191315a2fcda",
@@ -205,7 +227,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        880,
+        1320,
         200
       ],
       "id": "f8ed5e02-f30f-50c4-8636-5347fd8ce590",
@@ -222,7 +244,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        1760,
+        2200,
         0
       ],
       "id": "f5a2eb42-0219-531d-bb4c-828fd0e94784",
@@ -241,7 +263,7 @@
             {
               "id": "8e5157be-bbf6-59a0-bd82-23e65d061aa1",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.close_insurance', title_params: { title: ({ kind: 'key', value: (($('Read Insurance').item.json.tx_count > 0 ? 'finance.hitl.close_insurance_close' : 'finance.hitl.close_insurance_delete')) }) }, card_kind: (($('Read Insurance').item.json.tx_count > 0 ? 'end' : 'delete')), lines: [ { label: 'finance.label.insurance', kind: 'text', value: ($('Start').item.json.insurance_name) }, (((!((x) => x === null || x === undefined || x === \"\" || (Array.isArray(x) && x.length === 0))($('Read Insurance').item.json.insurance_company))) ? { label: 'finance.label.company', kind: 'text', value: ($('Read Insurance').item.json.insurance_company) } : null), { label: 'finance.label.policyholder', kind: 'tpl', value: (($('Read Insurance').item.json.policyholder ? 'finance.tpl.plain' : 'finance.value.household')), params: { value: ($('Read Insurance').item.json.policyholder) } }, (((!((x) => x === null || x === undefined || x === \"\" || (Array.isArray(x) && x.length === 0))($('Read Insurance').item.json.annual_premium))) ? { label: 'finance.label.annual_contribution', kind: 'money', value: ($('Read Insurance').item.json.annual_premium), currency: ('EUR') } : null), { label: 'core.label.status', kind: 'enum', value: ($('Read Insurance').item.json.ins_status), enum: 'finance.enum.insurance_status' }, { label: 'finance.label.booked_payments', kind: 'text', value: ($('Read Insurance').item.json.tx_count) }, { kind: 'note', value: (($('Read Insurance').item.json.tx_count > 0 ? 'finance.note.close_insurance_soft' : 'finance.note.close_insurance_hard')) } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.close_insurance', title_params: { title: ({ kind: 'key', value: (($('Dry run').item.json.r.action === 'closed' ? 'finance.hitl.close_insurance_close' : 'finance.hitl.close_insurance_delete')) }) }, card_kind: (($('Dry run').item.json.r.action === 'closed' ? 'end' : 'delete')), lines: [ { label: 'finance.label.insurance', kind: 'text', value: ($('Start').item.json.insurance_name) }, (((!((x) => x === null || x === undefined || x === \"\" || (Array.isArray(x) && x.length === 0))($('Read Insurance').item.json.insurance_company))) ? { label: 'finance.label.company', kind: 'text', value: ($('Read Insurance').item.json.insurance_company) } : null), { label: 'finance.label.policyholder', kind: 'tpl', value: (($('Read Insurance').item.json.policyholder ? 'finance.tpl.plain' : 'finance.value.household')), params: { value: ($('Read Insurance').item.json.policyholder) } }, (((!((x) => x === null || x === undefined || x === \"\" || (Array.isArray(x) && x.length === 0))($('Read Insurance').item.json.annual_premium))) ? { label: 'finance.label.annual_contribution', kind: 'money', value: ($('Read Insurance').item.json.annual_premium), currency: ('EUR') } : null), { label: 'core.label.status', kind: 'enum', value: ($('Read Insurance').item.json.ins_status), enum: 'finance.enum.insurance_status' }, { label: 'finance.label.booked_payments', kind: 'text', value: ($('Dry run').item.json.r.tx_count) }, { kind: 'note', value: (($('Dry run').item.json.r.action === 'closed' ? 'finance.note.close_insurance_soft' : 'finance.note.close_insurance_hard')) } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]
@@ -251,7 +273,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1100,
+        1540,
         0
       ],
       "id": "5e0a0fe9-ad21-5574-b825-5d5e13c69043",
@@ -283,7 +305,7 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        1320,
+        1760,
         0
       ],
       "id": "6d6877ce-974e-5342-abd1-ca993ebb4839",
@@ -316,7 +338,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1540,
+        1980,
         0
       ],
       "id": "d1ff77e9-9ca3-50d0-8a95-cac6449a9d77",
@@ -363,7 +385,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1760,
+        2200,
         240
       ],
       "id": "3c18673b-0582-5d73-b064-6eaa569d4e63",
@@ -395,7 +417,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1980,
+        2420,
         0
       ],
       "id": "3afcad2e-4ca1-51a5-89b5-aebfe3728e4a",
@@ -424,7 +446,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2200,
+        2640,
         240
       ],
       "id": "f0ab40b7-4048-574a-957a-613a72b8a397",
@@ -459,7 +481,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2200,
+        2640,
         0
       ],
       "id": "45a11207-30ff-5664-b715-a5cd84aa5ed9",
@@ -467,7 +489,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Smart-Close-Guard: tx_count entscheidet**\n\nfn zählt Transaktionen über die ganze Beitrags-Kette (fn_recurring_lineage; nach einer Beitragsänderung mehrere Glieder). tx_count=0: Hard-DELETE finance.insurances, dann die ganze Kette in einem Statement (FK-Reihenfolge!); action=deleted. tx_count>0: Soft-Close — insurance.status=cancelled, alle laufenden Glieder enden heute (fn_end_recurring_chain: paused + valid_to); das Vertragsende steht nur an der Kette (WP2); action=closed. Nicht gefunden/mehrdeutig -> {ok:false} mit Kandidaten.",
+        "content": "## DB-Automatik\n**Smart-Close-Guard: tx_count entscheidet**\n\nfn zählt Transaktionen über die ganze Beitrags-Kette (fn_recurring_lineage; nach einer Beitragsänderung mehrere Glieder). tx_count=0: Hard-DELETE finance.insurances, dann die ganze Kette in einem Statement (FK-Reihenfolge!); action=deleted. tx_count>0: Soft-Close — insurance.status=cancelled, alle laufenden Glieder enden heute (fn_end_recurring_chain: paused + valid_to); das Vertragsende steht nur an der Kette (WP2); action=closed. Die Karte liest action und tx_count aus dem Probelauf. Nicht gefunden/mehrdeutig -> {ok:false} mit Kandidaten (fängt vorher Insurance unique?).",
         "height": 240,
         "width": 480,
         "color": 4
@@ -475,7 +497,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1760,
+        2200,
         -260
       ],
       "id": "9af45d9b-b7c7-523c-9576-f37db385ed26",
@@ -483,7 +505,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**core.fn_dry_run (DB ist das Gesetz)**\n\nDry run = fn_close_insurance mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (korrigierbare Ablehnungen der fn; Versicherung nicht gefunden -> schon vorher Insurance not found als Tool-Fehler, mehrdeutig kommt als Exception) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).",
+        "content": "## DB-Automatik\n**core.fn_dry_run (DB ist das Gesetz)**\n\nDry run = fn_close_insurance mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (korrigierbare Ablehnungen der fn; nicht gefunden oder mehrdeutig endet schon vorher an Insurance unique? als Tool-Fehler mit Kandidaten, über denselben Auflöser fn_resolve_insurance wie die fn) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).",
         "height": 220,
         "width": 440,
         "color": 4
@@ -491,7 +513,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        440,
+        880,
         -220
       ],
       "id": "1594c0e5-5a4e-5de7-9a3e-7107c34f7791",
@@ -504,7 +526,36 @@
         [
           {
             "index": 0,
+            "node": "Resolve Insurance",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Resolve Insurance": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Insurance unique?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Insurance unique?": {
+      "main": [
+        [
+          {
+            "index": 0,
             "node": "Read Insurance",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Insurance ambiguous",
             "type": "main"
           }
         ]
@@ -515,25 +566,7 @@
         [
           {
             "index": 0,
-            "node": "Insurance found?",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Insurance found?": {
-      "main": [
-        [
-          {
-            "index": 0,
             "node": "Dry run",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Insurance not found",
             "type": "main"
           }
         ]

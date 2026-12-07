@@ -15,7 +15,8 @@
 --     nicht aufloesbares Datum -> code invalid_date.
 --   Eingabe jsonb: loan_name, debit_account_id (n8n-resolved), settlement_date (optional; leer = heute, auch relativ),
 --     settlement_amount (optional; default = Restschuld).
---   RUECKGABE: {ok:true, settlement_tx_id, principal_tx_id, remaining_debt, interest, effective}.
+--   RUECKGABE: {ok:true, settlement_tx_id, principal_tx_id, remaining_debt (Post-State, nach der Abloesung),
+--     settled_debt (abgeloeste Restschuld), settlement_amount (abgebuchte Summe, auch der Default), interest, effective}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_settle_loan(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -27,6 +28,7 @@ DECLARE
     v_resolve  RECORD;
     v_loan     finance.loans%ROWTYPE;
     v_rest     NUMERIC;
+    v_after    NUMERIC;
     v_interest NUMERIC;
     v_giro_tx  INT;
     v_prin_tx  INT;
@@ -104,9 +106,12 @@ BEGIN
     --    settled_from -> Void stellt ihn exakt wieder her, inkl. vorher pausiert und vertraglichem Raten-Ende).
     PERFORM finance.fn_mark_loan_paid_off(v_loan.id, v_date);
 
+    SELECT GREATEST(-b.balance, 0) INTO v_after
+    FROM finance.account_balances b WHERE b.account_id = v_loan.loan_account_id;
+
     RETURN jsonb_build_object('ok', true,
         'settlement_tx_id', v_giro_tx, 'principal_tx_id', v_prin_tx,
-        'remaining_debt', v_rest, 'interest', v_interest,
+        'remaining_debt', v_after, 'settled_debt', v_rest, 'settlement_amount', v_amount, 'interest', v_interest,
         'effective', (v_dates->'resolved') || jsonb_build_object('settlement_date', v_date));
 END;
 $$;

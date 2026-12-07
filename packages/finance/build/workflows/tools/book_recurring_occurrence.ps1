@@ -40,16 +40,17 @@ function Build-BookRecurringOccurrence {
             amount               = '$(''Start'').item.json.actual_amount'
         })
 
-    # Abweichungs-Warnung ab 5 %. plan_amount ist vorzeichenbehaftet -> abs(). Betraege in der Konto-Waehrung (Find occurrence).
-    $S = "`$('Start').item.json"
+    # Plan-Betrag, Ist-Betrag und Abweichung in Prozent (variance) aus dem Probelauf; amount/plan_amount sind
+    # vorzeichenbehaftet, die Karte zeigt die Magnitude. Beträge in der Konto-Währung (Find occurrence).
     $O = "`$('Find occurrence').item.json"
+    $D = "`$('Dry run').item.json.r"
     $summary = New-HitlSummary -Kind book -Pos @(1760, 0) -Title 'finance.hitl.book_recurring_occurrence' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.item'          "$O.name")
         (New-HitlLine 'finance.label.account'       "$O.account_label")
         (New-HitlLine 'finance.label.due_on'        "$O.due_date" -Kind date)
-        (New-HitlLine 'finance.label.planned'       "Math.abs($O.plan_amount)" -Kind money -Currency "$O.currency")
-        (New-HitlLine 'finance.label.actual_book'   "Math.abs($S.actual_amount)" -Kind money -Currency "$O.currency")
-        (New-HitlNote -Key 'finance.note.deviation_planned' -If "(Math.abs(Math.abs($S.actual_amount) - Math.abs($O.plan_amount)) / Math.abs($O.plan_amount)) > 0.05")
+        (New-HitlLine 'finance.label.planned'       "Math.abs($D.plan_amount)" -Kind money -Currency "$O.currency")
+        (New-HitlLine 'finance.label.actual_book'   "Math.abs($D.amount)" -Kind money -Currency "$O.currency")
+        (New-HitlNote -Key 'finance.note.deviation_planned' -If "($D.variance > 5)")
     )
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
@@ -73,15 +74,15 @@ function Build-BookRecurringOccurrence {
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(1100, -260) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Dry run = fn_book_recurring_occurrence mit denselben Werten, immer zurückgerollt. ok:false (amount<=0, Transfer-Anpassung, Vorkommen bereits gebucht) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 260 460
+        'Dry run = fn_book_recurring_occurrence mit denselben Werten, immer zurückgerollt. ok:false (amount<=0, Vorkommen bereits gebucht, Buchungstag vor dem letzten Saldo-Abgleich) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte mit Plan-Betrag, Ist-Betrag und Abweichung (plan_amount, amount, variance) aus dem Probelauf; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 260 460
 
     $stickyOv = Build-Sticky 'Doc book_recurring_occurrence' @(2420, -260) `
         'fn_book_recurring_occurrence: amount-Override + Auto-Verschwinden' `
-        'Bucht das offene Vorkommen mit dem ANGEPASSTEN Ist-Betrag (sign(rp.amount)*abs(amount) -> Richtung Einnahme/Ausgabe bleibt, Abweichung in der description). Saldo via Trigger. Die Tx trägt recurring_payment_id+due_date -> das Vorkommen verschwindet beim nächsten Cron-Lauf automatisch aus fn_recurring_due_open. Transfers (target_account_id) lehnt die fn beim Override ab ({ok:false}); amount<=0 -> {ok:false}.' 260 520
+        'Bucht das offene Vorkommen mit dem ANGEPASSTEN Ist-Betrag (sign(rp.amount)*abs(amount) -> Richtung Einnahme/Ausgabe bleibt, Abweichung in der description). Saldo via Trigger. Die Tx trägt recurring_payment_id+due_date -> das Vorkommen verschwindet beim nächsten Cron-Lauf automatisch aus fn_recurring_due_open. Transfers (target_account_id) bucht die fn zweibeinig mit dem Ist-Betrag (fn_book_recurring_transfer), Kreditraten über fn_book_loan_payment; amount<=0 -> {ok:false}.' 260 520
 
     $stickyOk = Build-Sticky 'Doc Write ok? (korrigierbare Ablehnung)' @(2860, -260) `
         'fn-Rückgabe {ok:false, reason}' `
-        'amount<=0, Transfer-Anpassung oder bereits gebucht -> {ok:false, reason} (kein RAISE, kein Owner-Alert) -> Build-ToolError -> freundliche Rückfrage. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 220 420
+        'amount<=0, bereits gebucht oder vor dem letzten Saldo-Abgleich -> {ok:false, reason} (kein RAISE, kein Owner-Alert) -> Build-ToolError -> freundliche Rückfrage. Normalerweise fängt schon der Probelauf das vor der Karte ab.' 220 420
 
     $nodes = @($trig, $resRp, $ifRp, $errRp, $findOcc, $ifOcc, $errOcc) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv, $stickyOk)

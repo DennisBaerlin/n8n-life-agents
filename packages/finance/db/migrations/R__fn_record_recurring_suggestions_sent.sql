@@ -4,8 +4,10 @@
 --   sent_version = version (nur, wenn die Fassung noch dieselbe ist und die Zeile dem Chat gehoert); rejected[] = Zeilen,
 --   deren Probelauf ablehnte -> declined mit Grund (validation_error). Eine nicht gesendete Zeile (z. B. Telegram 429)
 --   bleibt ungestempelt und geht beim naechsten Aufruf erneut.
---   Eingabe p: {chat_id*, sent:[{id, version}], rejected:[{id, reason}]}.
---   RUECKGABE: {ok:true, stamped, declined}.
+--   Eingabe p: {chat_id*, sent:[{id, version}], rejected:[{id, reason}], offered:[{id, version}] (optional: alle Zeilen,
+--   deren Versand der Aufruf versucht hat)}.
+--   RUECKGABE: {ok:true, stamped, declined, failed (offered ohne Eintrag in sent; ohne offered 0), open (offene
+--   Vorschlaege des Chats nach dem Stempeln, fn_recurring_suggestion_counts)}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_record_recurring_suggestions_sent(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE AS $$
@@ -24,6 +26,10 @@ BEGIN
     FROM jsonb_array_elements(COALESCE(p->'rejected', '[]'::jsonb)) e
     WHERE s.id = (e->>'id')::int AND s.origin = 'recurring_suggestion' AND s.chat_id = v_chat AND s.status = 'staged';
     GET DIAGNOSTICS v_de = ROW_COUNT;
-    RETURN jsonb_build_object('ok', true, 'stamped', v_st, 'declined', v_de);
+    RETURN jsonb_build_object('ok', true, 'stamped', v_st, 'declined', v_de,
+        'failed', (SELECT count(*) FROM jsonb_array_elements(COALESCE(p->'offered', '[]'::jsonb)) o
+                   WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(p->'sent', '[]'::jsonb)) e
+                                     WHERE e->>'id' = o->>'id')),
+        'open', (finance.fn_recurring_suggestion_counts(v_chat)->>'open')::int);
 END;
 $$;

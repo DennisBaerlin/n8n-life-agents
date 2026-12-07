@@ -9,10 +9,9 @@ function Build-SetLoan {
                            'interest_rate_fixed_until','term_end_date','monthly_annuity','schedule_day_of_month',
                            'effective_from','original_amount','disbursement_date','status','notes')
 
-    # Resolve ueber alle Status (auch paused/refinanced -> reaktivieren/markieren moeglich); inline,
-    # da fn_resolve_loan nur active liefert.
+    # p_active_only FALSE = alle Status: ein pausierter oder umgeschuldeter Kredit bleibt änderbar (reaktivieren, markieren).
     $resLoan = Build-Pg 'Resolve Loan' @(220, 0) `
-        "=SELECT (CASE WHEN count(*) = 1 THEN min(id) END)::int AS id, count(*)::int AS hit_count, COALESCE(jsonb_agg(jsonb_build_object('id', id, 'name', name, 'lender', lender, 'status', status) ORDER BY id), '[]'::jsonb) AS candidates FROM finance.loans WHERE name = (`$1::jsonb)->>'loan_name';" `
+        "=SELECT loan_id AS id, hit_count, candidates FROM finance.fn_resolve_loan((`$1::jsonb)->>'loan_name', FALSE);" `
         ([ordered]@{ loan_name = '$(''Start'').item.json.loan_name' })
 
     $ifLoan = Build-If 'Loan unique?' @(440, 0) "={{ `$json.hit_count }}" '1'

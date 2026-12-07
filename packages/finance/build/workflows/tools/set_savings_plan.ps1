@@ -5,16 +5,22 @@
 function Build-SetSavingsPlan {
     # Enge Paket-Schreibrolle (finance_rw) statt Owner-Cred; Build-Pg liest $CRED_POSTGRES per Dynamic-Scope.
     $CRED_POSTGRES = $CRED_FINANCE_RW
-    $trig = Build-Trigger @('savings_plan_name','new_amount','schedule_unit','schedule_interval','status','valid_from','notes','beneficiary_person','asset_class','depot_execution_days','valid_to','handoff_task_id')
+    $trig = Build-Trigger @('savings_plan_name','new_amount','schedule_unit','schedule_interval','status','valid_from','notes','beneficiary_person','asset_class','depot_execution_days','valid_to','handoff_task_id') @(-660, 0)
 
-    # Aktuelle Werte fuer informativen HITL-Summary
-    $readCur = Build-Pg 'Read Current' @(220, 0) `
-        "=SELECT sp.symbol, sp.security_name, ABS(rp.amount) AS current_amount, (SELECT a.currency FROM finance.accounts a WHERE a.id = rp.account_id) AS currency, sp.status::text AS plan_status FROM finance.savings_plans sp JOIN finance.recurring_payments rp ON rp.id = sp.recurring_payment_id WHERE sp.name ILIKE ((`$1::jsonb)->>'savings_plan_name') LIMIT 1;" `
+    # Derselbe Resolver mit denselben Argumenten wie in der Write-fn: Karte und Write treffen dieselbe Zeile.
+    $resPlan = Build-Pg 'Resolve Savings Plan' @(-440, 0) `
+        "=SELECT id, hit_count, candidates FROM finance.fn_resolve_savings_plan((`$1::jsonb)->>'savings_plan_name', FALSE);" `
         ([ordered]@{ savings_plan_name = '$(''Start'').item.json.savings_plan_name' })
-    # Unbekannter Name -> Tool-Fehler statt stillem Ende (New-RequiredRowGate, Muster close_savings_plan).
-    $found = New-RequiredRowGate -Read $readCur -KeyField 'plan_status' -IfName 'Savings Plan found?' -ErrName 'Savings Plan not found' `
-        -IfPos @(330, -160) -ErrPos @(440, -320) `
-        -NotFoundExpr "=No savings plan named '{{ `$('Start').item.json.savings_plan_name }}' exists. List them via postgres_select on finance.savings_plans and ask the user which one is meant."
+
+    $ifUnique = Build-If 'Savings Plan unique?' @(-220, 0) "={{ `$json.hit_count }}" '1'
+
+    $errAmbiguous = Build-ToolError 'Savings Plan ambiguous' @(0, -200) `
+        "=Savings plan '{{ `$('Start').item.json.savings_plan_name }}' resolves to {{ `$('Resolve Savings Plan').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Savings Plan').item.json.candidates) }}. Ask the user which exact plan."
+
+    # Aktuelle Werte für die Karte (alt -> neu)
+    $readCur = Build-Pg 'Read Current' @(220, 0) `
+        "=SELECT sp.symbol, sp.security_name, ABS(rp.amount) AS current_amount, (SELECT a.currency FROM finance.accounts a WHERE a.id = rp.account_id) AS currency, sp.status::text AS plan_status FROM finance.savings_plans sp LEFT JOIN finance.recurring_payments rp ON rp.id = sp.recurring_payment_id WHERE sp.id = ((`$1::jsonb)->>'id')::int;" `
+        ([ordered]@{ id = '$(''Resolve Savings Plan'').item.json.id' })
 
     # Optionale beguenstigte Person aufloesen (Name -> Slug; leer = unveraendert).
     $resPerson = Build-ResolvePerson 'Resolve Person' @(220, 360) 'beneficiary_person'
@@ -104,7 +110,7 @@ function Build-SetSavingsPlan {
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(440, -220) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Dry run = fn_set_savings_plan mit denselben Werten, immer zurückgerollt. ok:false (Betrag <= 0, Stichtag <= valid_from, Anlageklasse im falschen Format, Rhythmus passt nicht zum Depot-Kalender bzw. Kalender unbekannt, Ende-Ablehnungen siehe Künftiges Ende; ein unbekannter Name endet schon vorher am Found?-Gate) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 400
+        'Dry run = fn_set_savings_plan mit denselben Werten, immer zurückgerollt. ok:false (Betrag <= 0, Stichtag <= valid_from, Anlageklasse im falschen Format, Rhythmus passt nicht zum Depot-Kalender bzw. Kalender unbekannt, Ende-Ablehnungen siehe Künftiges Ende; ein unbekannter oder mehrdeutiger Name endet schon vorher an Savings Plan unique? als Tool-Fehler mit Kandidaten, über denselben Auflöser fn_resolve_savings_plan(name, FALSE) wie die fn) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 400
 
     $stickyFn = Build-Sticky 'fn_set_savings_plan: Split vs. In-Place + Anlageklasse' @(1760, -240) `
         'Betrag/Kadenz = Validity-Split; Status/Notiz/Anlageklasse = In-Place' `
@@ -114,16 +120,17 @@ function Build-SetSavingsPlan {
         'Ende an der Raten-Kette, Erinnerung kommt vom Bank-Ende-Cron' `
         'valid_to = letzter gültiger Tag (inklusiv). Die fn setzt das Ende am Kopf der Kette (Status unverändert; erinnert wird nur ein aktiver Plan) und lehnt ab: zusammen mit Betrag/Rhythmus/Tagen/Status (end_separately; der Agent bietet dann zwei Karten nacheinander an), Ende <= heute (end_not_future), Plan schon beendet (plan_ended, erst reaktivieren), keine offene Ausführung des Kopfs vor dem Ende, auch Ende vor einer geplanten Änderung (no_execution_before_end, frühestes Ende im reason). Monat ohne Jahr (1-12) oder YYYY-MM rechnet die fn auf das Monatsende. Kartenzeile Letzte Ausführung = last_execution aus dem Probelauf (fn_recurring_last_due, nie vom Modell); dazu die Spar-Deckung nur als Bericht. Viele Broker kennen kein Enddatum: Bank-Hinweis bank_stop_until sagt das, agent.finance.cron_remind_bank_end erinnert 3 Tage nach der letzten Ausführung (Zusatzzeile nur, wenn diese Erinnerung an ist und die letzte Ausführung noch kommt).' 300 300
 
-    $nodes = @($trig, $readCur, $found.If, $found.Err, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2],
+    $nodes = @($trig, $resPlan, $ifUnique, $errAmbiguous, $readCur, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2],
                $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn, $stickyEnd)
 
     $conns = [ordered]@{
-        'Start'                  = @{ main = @( ,@( E 'Read Current' ) ) }
-        'Read Current'           = @{ main = @( ,@( E 'Savings Plan found?' ) ) }
-        'Savings Plan found?'    = @{ main = @(
-            @( E 'Resolve Person' ),
-            @( E 'Savings Plan not found' )
+        'Start'                  = @{ main = @( ,@( E 'Resolve Savings Plan' ) ) }
+        'Resolve Savings Plan'   = @{ main = @( ,@( E 'Savings Plan unique?' ) ) }
+        'Savings Plan unique?'   = @{ main = @(
+            @( E 'Read Current' ),
+            @( E 'Savings Plan ambiguous' )
         ) }
+        'Read Current'           = @{ main = @( ,@( E 'Resolve Person' ) ) }
         'Resolve Person'         = @{ main = @( ,@( E 'Person invalid?' ) ) }
         'Person invalid?'        = @{ main = @(
             @( E 'Person unresolved' ),

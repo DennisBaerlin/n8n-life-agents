@@ -27,7 +27,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT sp.symbol, sp.security_name, sp.status::text AS plan_status, ABS(rp.amount) AS plan_amount, (SELECT a.currency FROM finance.accounts a WHERE a.id = rp.account_id) AS currency, (SELECT COUNT(*)::int FROM finance.transactions t WHERE t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(sp.recurring_payment_id))) AS tx_count FROM finance.savings_plans sp JOIN finance.recurring_payments rp ON rp.id = sp.recurring_payment_id WHERE sp.name ILIKE (($1::jsonb)->>'savings_plan_name') LIMIT 1;",
+        "query": "=SELECT id, hit_count, candidates FROM finance.fn_resolve_savings_plan(($1::jsonb)->>'savings_plan_name', FALSE);",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ savings_plan_name: $('Start').item.json.savings_plan_name }) }}"
         }
@@ -38,15 +38,14 @@
         220,
         0
       ],
-      "id": "4102633a-b9fe-5a91-a072-e10902428997",
-      "name": "Read Plan",
+      "id": "a4ecf944-758f-5f2b-a108-b6fef0b913ec",
+      "name": "Resolve Savings Plan",
       "credentials": {
         "postgres": {
           "id": "__CRED_POSTGRES_FINANCE_RW__",
           "name": "Postgres finance_rw (read-write)"
         }
-      },
-      "alwaysOutputData": true
+      }
     },
     {
       "parameters": {
@@ -58,11 +57,11 @@
           },
           "conditions": [
             {
-              "id": "2d0b872b-3c39-517e-b3b1-91cff3e34bff",
-              "leftValue": "={{ $json.plan_status !== undefined && $json.plan_status !== null }}",
-              "rightValue": true,
+              "id": "3c226ce5-0ed7-5ece-b0cf-d79bb69a6ab5",
+              "leftValue": "={{ $json.hit_count }}",
+              "rightValue": 1,
               "operator": {
-                "type": "boolean",
+                "type": "number",
                 "operation": "equals"
               }
             }
@@ -74,26 +73,26 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        330,
-        -160
+        440,
+        0
       ],
-      "id": "762d36fa-8e9b-5073-a88b-81ac03b98780",
-      "name": "Savings Plan found?"
+      "id": "6cf0796a-f88a-5e4e-b1d9-732bc44257c6",
+      "name": "Savings Plan unique?"
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
             {
-              "id": "d603d53f-2907-506a-9f92-24a708f1de5f",
+              "id": "979542a7-78cf-5652-b3de-4b51c0a307d7",
               "name": "ok",
               "value": "false",
               "type": "boolean"
             },
             {
-              "id": "f3b61da2-39d5-5afc-95cf-d6bf85668798",
+              "id": "7189105c-8144-5a72-8173-409a639b7fb5",
               "name": "error",
-              "value": "=No savings plan named '{{ $('Start').item.json.savings_plan_name }}' exists. List them via postgres_select on finance.savings_plans and ask the user which one is meant.",
+              "value": "=Savings plan '{{ $('Start').item.json.savings_plan_name }}' resolves to {{ $('Resolve Savings Plan').item.json.hit_count }} matches. Candidates: {{ JSON.stringify($('Resolve Savings Plan').item.json.candidates) }}. Ask the user which exact plan.",
               "type": "string"
             }
           ]
@@ -103,11 +102,34 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        440,
-        240
+        660,
+        200
       ],
-      "id": "de79d498-c772-51d0-993e-b8d98cd97095",
-      "name": "Savings Plan not found"
+      "id": "04f75028-fa69-5d38-80a7-dbb48c0eeb40",
+      "name": "Savings Plan ambiguous"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT sp.symbol, sp.security_name, sp.status::text AS plan_status, ABS(rp.amount) AS plan_amount, (SELECT a.currency FROM finance.accounts a WHERE a.id = rp.account_id) AS currency FROM finance.savings_plans sp LEFT JOIN finance.recurring_payments rp ON rp.id = sp.recurring_payment_id WHERE sp.id = (($1::jsonb)->>'id')::int;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ id: $('Resolve Savings Plan').item.json.id }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        660,
+        0
+      ],
+      "id": "4102633a-b9fe-5a91-a072-e10902428997",
+      "name": "Read Plan",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
     },
     {
       "parameters": {
@@ -120,7 +142,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        440,
+        880,
         0
       ],
       "id": "df2ac1e9-0cb1-503b-b77d-4ea99d135286",
@@ -158,7 +180,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        660,
+        1100,
         0
       ],
       "id": "c5fe7ef8-20ca-51f4-a87b-9114ec29f341",
@@ -205,7 +227,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        880,
+        1320,
         200
       ],
       "id": "c6e1572b-33d6-590d-b126-0aa16cda2e19",
@@ -222,7 +244,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        1760,
+        2200,
         0
       ],
       "id": "745f5d7e-5f88-51f5-af7f-ee9003e2537c",
@@ -241,7 +263,7 @@
             {
               "id": "aaf3ee60-371c-5db0-b5b9-8020d4bb34cd",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.close_savings_plan', title_params: { title: ({ kind: 'key', value: (($('Read Plan').item.json.tx_count > 0 ? 'finance.hitl.close_savings_plan_close' : 'finance.hitl.close_savings_plan_delete')) }) }, card_kind: (($('Read Plan').item.json.tx_count > 0 ? 'end' : 'delete')), lines: [ { label: 'finance.label.plan', kind: 'text', value: ($('Start').item.json.savings_plan_name) }, { label: 'finance.label.security', kind: 'tpl', value: (($('Read Plan').item.json.security_name ? 'finance.tpl.symbol_name' : 'finance.tpl.plain')), params: { name: ($('Read Plan').item.json.security_name), symbol: ($('Read Plan').item.json.symbol), value: ($('Read Plan').item.json.symbol) } }, { label: 'finance.label.monthly_amount', kind: 'money', value: ($('Read Plan').item.json.plan_amount), currency: ($('Read Plan').item.json.currency) }, { label: 'core.label.status', kind: 'enum', value: ($('Read Plan').item.json.plan_status), enum: 'finance.enum.status' }, { label: 'finance.label.booked_executions', kind: 'text', value: ($('Read Plan').item.json.tx_count) }, { kind: 'note', value: (($('Read Plan').item.json.tx_count > 0 ? 'finance.note.close_plan_soft' : 'finance.note.close_plan_hard')) } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.close_savings_plan', title_params: { title: ({ kind: 'key', value: (($('Dry run').item.json.r.action === 'closed' ? 'finance.hitl.close_savings_plan_close' : 'finance.hitl.close_savings_plan_delete')) }) }, card_kind: (($('Dry run').item.json.r.action === 'closed' ? 'end' : 'delete')), lines: [ { label: 'finance.label.plan', kind: 'text', value: ($('Start').item.json.savings_plan_name) }, { label: 'finance.label.security', kind: 'tpl', value: (($('Read Plan').item.json.security_name ? 'finance.tpl.symbol_name' : 'finance.tpl.plain')), params: { name: ($('Read Plan').item.json.security_name), symbol: ($('Read Plan').item.json.symbol), value: ($('Read Plan').item.json.symbol) } }, { label: 'finance.label.monthly_amount', kind: 'money', value: ($('Read Plan').item.json.plan_amount), currency: ($('Read Plan').item.json.currency) }, { label: 'core.label.status', kind: 'enum', value: ($('Read Plan').item.json.plan_status), enum: 'finance.enum.status' }, { label: 'finance.label.booked_executions', kind: 'text', value: ($('Dry run').item.json.r.tx_count) }, { kind: 'note', value: (($('Dry run').item.json.r.action === 'closed' ? 'finance.note.close_plan_soft' : 'finance.note.close_plan_hard')) } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]
@@ -251,7 +273,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1100,
+        1540,
         0
       ],
       "id": "a1f3d2b0-bb4f-5671-be57-0abbbea9c9b6",
@@ -283,7 +305,7 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        1320,
+        1760,
         0
       ],
       "id": "cf7ffee2-19ee-503a-878d-25cfec15eb64",
@@ -316,7 +338,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1540,
+        1980,
         0
       ],
       "id": "e61acef2-dfe2-5286-a41a-bd4fa684f155",
@@ -363,7 +385,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1760,
+        2200,
         240
       ],
       "id": "9efd93a5-86b3-5694-9fcc-36112d2bf97f",
@@ -395,7 +417,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1980,
+        2420,
         0
       ],
       "id": "5d921e60-b197-5a27-9766-bbd0230161f2",
@@ -424,7 +446,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2200,
+        2640,
         240
       ],
       "id": "9f3273b4-1762-58a6-b2b4-6bce7ca2266f",
@@ -459,7 +481,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2200,
+        2640,
         0
       ],
       "id": "3b6649b7-eaf2-5a2d-b849-de92fa664ed2",
@@ -467,7 +489,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Smart-Close-Guard: tx_count entscheidet**\n\nfn und Karte (Read Plan) zählen Transaktionen über die ganze Vorgänger-Kette des Plans (fn_recurring_lineage; nach einer Betragsänderung liegt die Historie auf der alten Zeile). tx_count=0: Hard-DELETE finance.savings_plans, dann alle Ketten-rps; action=deleted. tx_count>0: Soft-Close — alle noch laufenden Ketten-Glieder enden heute (fn_end_recurring_chain, status=paused); plan.status=paused; action=closed. Beide Wege liefern card_lines mit dem Hinweis, den Sparplan auch beim Broker zu beenden (der Bot ändert dort nichts, eine spätere Erinnerung kommt nicht). RAISE EXCEPTION bei Plan-nicht-gefunden.",
+        "content": "## DB-Automatik\n**Smart-Close-Guard: tx_count entscheidet**\n\nfn zählt Transaktionen über die ganze Vorgänger-Kette des Plans (fn_recurring_lineage; nach einer Betragsänderung liegt die Historie auf der alten Zeile); die Karte liest action und tx_count aus dem Probelauf. tx_count=0: Hard-DELETE finance.savings_plans, dann alle Ketten-rps; action=deleted. tx_count>0: Soft-Close — alle noch laufenden Ketten-Glieder enden heute (fn_end_recurring_chain, status=paused); plan.status=paused; action=closed. Beide Wege liefern card_lines mit dem Hinweis, den Sparplan auch beim Broker zu beenden (der Bot ändert dort nichts, eine spätere Erinnerung kommt nicht). Nicht gefunden/mehrdeutig -> {ok:false} mit Kandidaten (fängt vorher Savings Plan unique?).",
         "height": 240,
         "width": 480,
         "color": 4
@@ -475,7 +497,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1760,
+        2200,
         -260
       ],
       "id": "49206f5e-8139-5dc0-aa81-6101205b176a",
@@ -483,7 +505,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**core.fn_dry_run (DB ist das Gesetz)**\n\nDry run = fn_close_savings_plan mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (korrigierbare Ablehnungen der fn; Plan mehrdeutig kommt als Exception, nicht gefunden fängt vorher das Found?-Gate) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).",
+        "content": "## DB-Automatik\n**core.fn_dry_run (DB ist das Gesetz)**\n\nDry run = fn_close_savings_plan mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (korrigierbare Ablehnungen der fn; nicht gefunden oder mehrdeutig endet schon vorher an Savings Plan unique? als Tool-Fehler mit Kandidaten, über denselben Auflöser fn_resolve_savings_plan wie die fn) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).",
         "height": 220,
         "width": 440,
         "color": 4
@@ -491,7 +513,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        440,
+        880,
         -220
       ],
       "id": "28836a5a-bfdd-5a4d-9343-dca8a3c5256e",
@@ -504,7 +526,36 @@
         [
           {
             "index": 0,
+            "node": "Resolve Savings Plan",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Resolve Savings Plan": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Savings Plan unique?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Savings Plan unique?": {
+      "main": [
+        [
+          {
+            "index": 0,
             "node": "Read Plan",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Savings Plan ambiguous",
             "type": "main"
           }
         ]
@@ -515,25 +566,7 @@
         [
           {
             "index": 0,
-            "node": "Savings Plan found?",
-            "type": "main"
-          }
-        ]
-      ]
-    },
-    "Savings Plan found?": {
-      "main": [
-        [
-          {
-            "index": 0,
             "node": "Dry run",
-            "type": "main"
-          }
-        ],
-        [
-          {
-            "index": 0,
-            "node": "Savings Plan not found",
             "type": "main"
           }
         ]

@@ -112,7 +112,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=WITH ev AS MATERIALIZED (SELECT core.fn_advisor_review_evaluate('estate', NULL, '{}'::jsonb) AS r), cap AS MATERIALIZED (SELECT core.fn_advisor_alerts_cap(ev.r->'alerts', COALESCE((ev.r->>'first_run')::boolean, false)) AS c FROM ev) SELECT ev.r::text AS r, cap.c::text AS cap, core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb(ARRAY['estate.advisor.review_intro','core.reminders.btn_off','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]), 'doc', cap.c))::text AS ui FROM ev, cap",
+        "query": "=WITH ev AS MATERIALIZED (SELECT core.fn_advisor_review_evaluate('estate', NULL, '{}'::jsonb) AS r), cap AS MATERIALIZED (SELECT core.fn_advisor_alerts_cap(ev.r->'alerts', COALESCE((ev.r->>'first_run')::boolean, false)) AS c FROM ev) SELECT ev.r::text AS r, cap.c::text AS cap, core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb(ARRAY['estate.advisor.review_intro','core.reminders.btn_off','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]), 'doc', cap.c))::text AS ui, (COALESCE(cap.c->'latched', '[]'::jsonb) || COALESCE(ev.r->'first_run_latched', '[]'::jsonb))::text AS unsent FROM ev, cap",
         "options": {}
       },
       "type": "n8n-nodes-base.postgres",
@@ -442,7 +442,44 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT core.fn_advisor_reset_unsent($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ latched: JSON.parse($('Evaluate review').first().json.unsent || '[]') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        840,
+        200
+      ],
+      "id": "c0e06120-b4c6-5894-bcce-4683a4ba1a3d",
+      "name": "Reset unsent",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
       }
+    },
+    {
+      "parameters": {
+        "errorMessage": "Estate review could not be delivered; its points were re-armed and will be reported again on the next run."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1060,
+        200
+      ],
+      "id": "cfe6f235-5778-5aaf-b4ab-5d2964b09385",
+      "name": "Send failed"
     },
     {
       "parameters": {
@@ -475,6 +512,22 @@
       ],
       "id": "727a25a0-f084-5b1c-a403-fdf5ca41d381",
       "name": "Doc Engine"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Sendefehler: Hinweis geht nicht verloren**\n\nScheitert Send review nach den Wiederholungen, nimmt Reset unsent (core.fn_advisor_reset_unsent) genau die Merker zurück, die dieser Lauf für die Meldung gesetzt hat (Spalte unsent aus Evaluate review: behaltene Punkte aus core.fn_advisor_alerts_cap + Erst-Merker). Der nächste Lauf meldet dieselben Punkte erneut. Danach endet der Lauf als Fehler (Send failed) für den Owner-Alarm. Der Tages-Slot bleibt belegt. Meldet Telegram einen Fehler trotz Zustellung, kann der Hinweis doppelt kommen.",
+        "height": 340,
+        "width": 300,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        780,
+        380
+      ],
+      "id": "99a0c623-66ce-56bf-9abb-8f4cb4afb4eb",
+      "name": "Doc Sendefehler"
     },
     {
       "parameters": {
@@ -610,6 +663,29 @@
           {
             "index": 0,
             "node": "Send review",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Send review": {
+      "main": [
+        [],
+        [
+          {
+            "index": 0,
+            "node": "Reset unsent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Reset unsent": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send failed",
             "type": "main"
           }
         ]

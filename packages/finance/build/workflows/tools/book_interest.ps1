@@ -42,14 +42,14 @@ function Build-BookInterest {
             amount     = '$(''Start'').item.json.actual_amount'
         })
 
-    # Gebuchter Betrag = Override falls genannt, sonst Vorschlag; Waehrung = Konto-Waehrung.
-    $S = "`$('Start').item.json"
+    # Gebuchter Betrag = effective.amount des Probelaufs (Override oder berechnet); New-FnWriteGate gibt genau ihn in den
+    # Write, auch wenn sich der Saldo zwischen Karte und Tipp ändert. Währung = Konto-Währung.
     $O = "`$('Find occurrence').item.json"
     $summary = New-HitlSummary -Kind book -Pos @(1760, 0) -Title 'finance.hitl.book_interest' -TitleParams @{ account = "$O.account_label" } -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.credit_date'        "$O.value_date" -Kind date)
         (New-HitlLine 'finance.label.period_end'         "$O.period_end" -Kind date)
         (New-HitlLine 'finance.label.suggested_computed' "$O.computed" -Kind money -Currency "$O.currency")
-        (New-HitlLine 'finance.label.book_amount'        "($S.actual_amount ? $S.actual_amount : $O.computed)" -Kind money -Currency "$O.currency")
+        (New-HitlLine 'finance.label.book_amount'        "`$('Dry run').item.json.r.effective.amount" -Kind money -Currency "$O.currency")
     )
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `
@@ -73,11 +73,11 @@ function Build-BookInterest {
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(1100, -260) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Dry run = fn_book_interest_occurrence mit denselben Werten, immer zurückgerollt. ok:false (amount<=0, auch ein berechneter 0-Vorschlag bei Nullsaldo; Periode bereits gebucht) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 260 460
+        'Dry run = fn_book_interest_occurrence mit denselben Werten, immer zurückgerollt. ok:false (amount<=0, auch ein berechneter 0-Vorschlag bei Nullsaldo; Periode bereits gebucht) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; der Betrag der Karte ist effective.amount des Probelaufs und geht unverändert in den Write. Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 260 460
 
     $stickyOv = Build-Sticky 'Doc book_interest' @(2420, -260) `
         'fn_book_interest_occurrence: DB-berechnet ODER Override' `
-        'Bucht die Zinsgutschrift (category=interest): transaction_date=value_date (Gutschrift-Datum, bei Arrears im Folgemonat), interest_period_end=period_end (abgedeckte Vorperiode). Ohne actual_amount rechnet die DB (basis zum period_end x am period_end gültiger Satz x day-count-Anteil — NIE das LLM); mit actual_amount = Nutzer-Override. Saldo via Trigger. Idempotenz je (Konto, period_end); amount<=0 -> {ok:false}.' 260 560
+        'Bucht die Zinsgutschrift (category=interest): transaction_date=value_date (Gutschrift-Datum, bei Arrears im Folgemonat), interest_period_end=period_end (abgedeckte Vorperiode). Ohne actual_amount rechnet die DB (basis zum period_end x am period_end gültiger Satz x day-count-Anteil — NIE das LLM); mit actual_amount = Nutzer-Override (auch eine genannte 0 ist ein Override und wird abgelehnt, nur ein leeres Feld rechnet). Saldo via Trigger. Idempotenz je (Konto, period_end); amount<=0 -> {ok:false}.' 260 560
 
     $stickyOk = Build-Sticky 'Doc Write ok? (korrigierbare Ablehnung)' @(2860, -260) `
         'fn-Rückgabe {ok:false, reason}' `

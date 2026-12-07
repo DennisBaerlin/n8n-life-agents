@@ -28,7 +28,8 @@
 --     Soft-Close haengt an eine offene Risiko-Entscheidung (letzter Eintrag accept in savings_goal_risk_decisions) einen
 --     revoke an; Hard-DELETE nimmt die Eintraege per CASCADE mit.
 --   Eingabe jsonb: savings_goal_name, outcome (opt, Default 'cancelled'; anderer Wert -> {ok:false}), force (opt bool, Default false).
---   Rueckgabe: {ok:true, action:'deleted'|'closed', status, tx_count} | {ok:false, reason, current_amount} (Restreserve)
+--   Rueckgabe: {ok:true, action:'deleted'|'closed', status, tx_count, reserve_left (vor dem Schliessen lag noch Reserve
+--   ueber der Cent-Toleranz auf dem Ziel; steuert den Karten-Hinweis)} | {ok:false, reason, current_amount} (Restreserve)
 --   | {ok:false, code:'not_found'|'ambiguous', reason, candidates}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_close_savings_goal(p jsonb)
@@ -42,6 +43,7 @@ DECLARE
     v_resolve   RECORD;
     v_tx_count  INT;
     v_current   NUMERIC;
+    v_left      BOOLEAN;
     v_chain     INT[];
 BEGIN
     -- ein Tippfehler ("complete") galt sonst still als 'cancelled': Zuordnungen frei, Rate beendet
@@ -64,12 +66,14 @@ BEGIN
     SELECT * INTO v_goal FROM finance.savings_goals WHERE id = v_resolve.id;
     v_status := CASE WHEN v_completed THEN 'completed' ELSE 'cancelled' END::finance.goal_status;
 
+    SELECT current_amount INTO v_current FROM finance.savings_goal_progress WHERE id = v_goal.id;
+    v_current := COALESCE(v_current, 0);
+    v_left    := abs(v_current) > 0.01;
+
     -- Erfuellt-Gate: completed nur wenn die Reserve ~0 ist (real ausgegeben) oder force. Sonst {ok:false}
     -- (kein stilles Auto-Freigeben des reservierten, aber noch nicht verwendeten Betrags).
     IF v_completed AND NOT v_force THEN
-        SELECT current_amount INTO v_current FROM finance.savings_goal_progress WHERE id = v_goal.id;
-        v_current := COALESCE(v_current, 0);
-        IF abs(v_current) > 0.01 THEN
+        IF v_left THEN
             RETURN jsonb_build_object('ok', false,
                 'reason', 'Goal "' || v_goal.name || '" still holds a reserve of '
                        || to_char(v_current, 'FM999999990D00') || ' that has not been spent. Withdraw/spend it '
@@ -95,7 +99,7 @@ BEGIN
         DELETE FROM finance.savings_goals WHERE id = v_goal.id;
         DELETE FROM finance.recurring_payments WHERE id = ANY(v_chain);
 
-        RETURN jsonb_build_object('ok', true, 'action', 'deleted', 'status', v_status::text, 'tx_count', 0);
+        RETURN jsonb_build_object('ok', true, 'action', 'deleted', 'status', v_status::text, 'tx_count', 0, 'reserve_left', v_left);
     ELSE
         -- Soft-Close: Ziel auf completed/cancelled + RP beenden
         UPDATE finance.savings_goals
@@ -119,7 +123,7 @@ BEGIN
             INSERT INTO finance.savings_goal_risk_decisions (savings_goal_id, event) VALUES (v_goal.id, 'revoke');
         END IF;
 
-        RETURN jsonb_build_object('ok', true, 'action', 'closed', 'status', v_status::text, 'tx_count', v_tx_count);
+        RETURN jsonb_build_object('ok', true, 'action', 'closed', 'status', v_status::text, 'tx_count', v_tx_count, 'reserve_left', v_left);
     END IF;
 END;
 $$;

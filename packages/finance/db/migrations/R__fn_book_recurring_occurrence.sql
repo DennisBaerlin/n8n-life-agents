@@ -13,9 +13,9 @@
 --   fn_book_recurring_transfer (zwei Beine; nimmt amount + transaction_date mit).
 --   Kredit-Delegation: gehoert die rp-Kette einem Kredit (loans.recurring_payment_id), bucht die fn ueber
 --   fn_book_loan_payment (Giro-Abbuchung + Tilgung, rp-Stempel auf dem Giro-Bein).
---   Rueckgabe: ok:true -> {ok:true, transaction_id, amount, plan_amount, effective}; Kredit zusaetzlich
---   interest_portion, principal_amount, remaining_debt, loan_status (transaction_id = Giro-Bein); Transfer: Return
---   von fn_book_recurring_transfer.
+--   Rueckgabe: ok:true -> {ok:true, transaction_id, amount, plan_amount, variance (Abweichung der Magnituden in % des
+--   Plan-Betrags, zwei Stellen, informativ), effective}; Kredit zusaetzlich interest_portion, principal_amount,
+--   remaining_debt, loan_status (transaction_id = Giro-Bein); Transfer: Return von fn_book_recurring_transfer + variance.
 --   ok:false ohne RAISE: {code:'already_booked'} (schon ein Tx fuer (rp_id, Faelligkeit)); {code:'reconciled'}
 --   (Buchungsdatum <= letzter Saldo-Abgleich des Kontos, fn_reconciled_reason; der Abgleich enthaelt die Bewegung
 --   schon -> sonst Doppelzaehlung); {code:'invalid_date'}; {reason} bei amount <= 0 oder Konto ohne freie Buchung
@@ -40,6 +40,7 @@ DECLARE
     v_loan_res JSONB;
     v_reason   TEXT;
     v_dates    JSONB;
+    v_res      JSONB;
 BEGIN
     -- due_date kommt aus dem DB-Lookup (Vorkommen-Identitaet), nie vom LLM -> nicht aufgeloest.
     v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date']);
@@ -54,7 +55,12 @@ BEGIN
 
     -- Interner Transfer -> zwei-beinig (Soll/Haben) buchen; eigene Idempotenz/Sperren/Return-Shape.
     IF v_target IS NOT NULL THEN
-        RETURN finance.fn_book_recurring_transfer(p);
+        v_res := finance.fn_book_recurring_transfer(p);
+        IF (v_res->>'ok')::boolean IS TRUE THEN
+            v_res := v_res || jsonb_build_object('variance',
+                ROUND(abs(abs((v_res->>'amount')::numeric) - abs(v_amount)) / NULLIF(abs(v_amount), 0) * 100, 2));
+        END IF;
+        RETURN v_res;
     END IF;
 
     -- Idempotenz vor dem amount-Guard, damit ein bereits gebuchtes Vorkommen die "already booked"-Meldung
@@ -97,6 +103,7 @@ BEGIN
             'transaction_id',   (v_loan_res->>'loan_payment_tx_id')::int,
             'amount',           -v_book_amt,
             'plan_amount',      v_amount,
+            'variance',         ROUND(abs(v_book_amt - abs(v_amount)) / NULLIF(abs(v_amount), 0) * 100, 2),
             'interest_portion', (v_loan_res->>'interest_portion')::numeric,
             'principal_amount', (v_loan_res->>'principal_amount')::numeric,
             'remaining_debt',   (v_loan_res->>'remaining_debt')::numeric,
@@ -138,6 +145,8 @@ BEGIN
     END IF;
 
     RETURN jsonb_build_object('ok', true, 'transaction_id', v_tx,
-        'amount', v_book_amt, 'plan_amount', v_amount, 'effective', v_dates->'resolved');
+        'amount', v_book_amt, 'plan_amount', v_amount,
+        'variance', ROUND(abs(abs(v_book_amt) - abs(v_amount)) / NULLIF(abs(v_amount), 0) * 100, 2),
+        'effective', v_dates->'resolved');
 END;
 $$;

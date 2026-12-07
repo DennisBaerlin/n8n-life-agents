@@ -129,7 +129,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->'updated' AS updated FROM finance.fn_set_asset_classes(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->'updated' AS updated, jsonb_array_length(r->'updated') AS updated_count FROM finance.fn_set_asset_classes(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ assignments: (() => { try { return JSON.parse($('Start').item.json.assignments); } catch (e) { return '__invalid_json__'; } })(), _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
@@ -358,7 +358,7 @@
             {
               "id": "1c5b06ab-ef6a-5957-838a-08b8ef5f71d4",
               "name": "count",
-              "value": "={{ ($json.updated || []).length }}",
+              "value": "={{ $json.updated_count }}",
               "type": "number"
             },
             {

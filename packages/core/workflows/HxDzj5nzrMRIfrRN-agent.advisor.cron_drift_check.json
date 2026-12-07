@@ -112,7 +112,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=WITH adv AS (\n  SELECT a.domain, a.plan_context, COALESCE(cs.scope, 'household') AS scope\n  FROM core.advisors a\n  LEFT JOIN core.context_scopes cs ON cs.context_name = a.plan_context\n  WHERE NOT a.own_review_cron\n),\npids AS (\n  SELECT a.domain, p.person_id,\n         (SELECT split_part(ap.full_name, ' ', 1) FROM agent.persons ap WHERE ap.person_id = p.person_id) AS person_name\n  FROM adv a\n  CROSS JOIN LATERAL (\n    SELECT person_id FROM agent.fn_context_persons(a.plan_context) WHERE a.scope = 'per_user'\n    UNION ALL\n    SELECT NULL::text WHERE a.scope <> 'per_user'\n  ) p\n),\nev AS MATERIALIZED (\n  SELECT domain, person_name, core.fn_advisor_review_evaluate(domain, person_id, '{}'::jsonb) AS r FROM pids\n),\nagg AS (\n  SELECT COALESCE(jsonb_agg(al || jsonb_build_object('person_name', ev.person_name, 'domain', ev.domain)), '[]'::jsonb) AS alerts,\n         COALESCE(bool_or((ev.r->>'first_run')::boolean), false) AS first_run\n  FROM ev CROSS JOIN LATERAL jsonb_array_elements(ev.r->'alerts') al\n),\nsp AS MATERIALIZED (\n  SELECT core.fn_advisor_alert_prompts(agg.alerts, agg.first_run) AS s, agg.first_run FROM agg\n),\ncap AS MATERIALIZED (\n  SELECT core.fn_advisor_alerts_cap(sp.s->'alerts', sp.first_run) AS c, sp.first_run, sp.s->'prompts' AS prompts FROM sp\n)\nSELECT (cap.c->'alerts')::text AS alerts, cap.first_run, (cap.c->'more_line')::text AS more_line, cap.prompts::text AS prompts,\n       core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb(ARRAY['core.advisor.drift_title','core.advisor.first_run_intro','core.advisor.drift_cta','core.advisor.btn_what_now','core.advisor.footer_off','core.advisor.btn_off','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]), 'doc', cap.c))::text AS ui\nFROM cap;",
+        "query": "=WITH adv AS (\n  SELECT a.domain, a.plan_context, COALESCE(cs.scope, 'household') AS scope\n  FROM core.advisors a\n  LEFT JOIN core.context_scopes cs ON cs.context_name = a.plan_context\n  WHERE NOT a.own_review_cron\n),\npids AS (\n  SELECT a.domain, p.person_id,\n         (SELECT split_part(ap.full_name, ' ', 1) FROM agent.persons ap WHERE ap.person_id = p.person_id) AS person_name\n  FROM adv a\n  CROSS JOIN LATERAL (\n    SELECT person_id FROM agent.fn_context_persons(a.plan_context) WHERE a.scope = 'per_user'\n    UNION ALL\n    SELECT NULL::text WHERE a.scope <> 'per_user'\n  ) p\n),\nev AS MATERIALIZED (\n  SELECT domain, person_name, core.fn_advisor_review_evaluate(domain, person_id, '{}'::jsonb) AS r FROM pids\n),\nagg AS (\n  SELECT COALESCE(jsonb_agg(al || jsonb_build_object('person_name', ev.person_name, 'domain', ev.domain)), '[]'::jsonb) AS alerts,\n         COALESCE(bool_or((ev.r->>'first_run')::boolean), false) AS first_run\n  FROM ev CROSS JOIN LATERAL jsonb_array_elements(ev.r->'alerts') al\n),\nsp AS MATERIALIZED (\n  SELECT core.fn_advisor_alert_prompts(agg.alerts, agg.first_run) AS s, agg.first_run FROM agg\n),\ncap AS MATERIALIZED (\n  SELECT core.fn_advisor_alerts_cap(sp.s->'alerts', sp.first_run) AS c, sp.first_run, sp.s->'prompts' AS prompts FROM sp\n)\nSELECT (cap.c->'alerts')::text AS alerts, cap.first_run, (cap.c->'more_line')::text AS more_line, cap.prompts::text AS prompts,\n       core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb(ARRAY['core.advisor.drift_title','core.advisor.first_run_intro','core.advisor.drift_cta','core.advisor.btn_what_now','core.advisor.footer_off','core.advisor.btn_off','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]), 'doc', cap.c))::text AS ui,\n       ((cap.c->'latched') || (SELECT COALESCE(jsonb_agg(fl), '[]'::jsonb) FROM ev\n                               CROSS JOIN LATERAL jsonb_array_elements(COALESCE(ev.r->'first_run_latched', '[]'::jsonb)) fl))::text AS unsent\nFROM cap;",
         "options": {}
       },
       "type": "n8n-nodes-base.postgres",
@@ -554,7 +554,8 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -611,6 +612,58 @@
           "name": "Postgres account"
         }
       }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT core.fn_advisor_reset_unsent($1::jsonb) AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ latched: JSON.parse($('Evaluate advisors').first().json.unsent || '[]') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        840,
+        200
+      ],
+      "id": "854611c3-7ee1-57f8-9cec-96c426fbe9ed",
+      "name": "Reset unsent",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "errorMessage": "Advisor check-in could not be delivered; its points were re-armed and will be reported again on the next run."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1060,
+        200
+      ],
+      "id": "43e2bc30-e1a3-53cc-8caa-43f51a243285",
+      "name": "Send failed"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Sendefehler: Hinweis geht nicht verloren**\n\nScheitert Send drift nach den Wiederholungen, nimmt Reset unsent (core.fn_advisor_reset_unsent) genau die Merker zurück, die dieser Lauf für die Sammel-Meldung gesetzt hat (Spalte unsent aus Evaluate: behaltene Punkte aus core.fn_advisor_alerts_cap + Erst-Merker). Der nächste Lauf meldet dieselben Punkte erneut. Danach endet der Lauf als Fehler (Send failed) für den Owner-Alarm. Der Tages-Slot bleibt belegt; Note turn läuft nur nach erfolgreichem Senden. Meldet Telegram einen Fehler trotz Zustellung, kann der Hinweis doppelt kommen.",
+        "height": 340,
+        "width": 300,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        780,
+        380
+      ],
+      "id": "832137be-cc8c-551e-b297-1d4511129767",
+      "name": "Doc Sendefehler"
     },
     {
       "parameters": {
@@ -851,6 +904,24 @@
           {
             "index": 0,
             "node": "Note turn",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Reset unsent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Reset unsent": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send failed",
             "type": "main"
           }
         ]

@@ -26,6 +26,9 @@ BEGIN
     RAISE EXCEPTION 'FAIL [book]: erwartet ok=true, got %', v_result;
   END IF;
   v_tx := (v_result->>'transaction_id')::int;
+  IF (v_result->>'variance')::numeric IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'FAIL [book]: variance 0 erwartet (Plan-Betrag gebucht), got %', v_result;
+  END IF;
 
   IF NOT EXISTS (
     SELECT 1 FROM finance.transactions
@@ -88,6 +91,11 @@ BEGIN
                  WHERE id = (v_result->>'transaction_id')::int AND amount = -180 AND recurring_payment_id = v_rp) THEN
     RAISE EXCEPTION 'FAIL [adjust expense]: erwartet Tx amount=-180';
   END IF;
+  -- variance = Abweichung der Magnituden in Prozent des Plans (180 gegen 200 -> 10.00); die Karte liest sie aus dem Probelauf.
+  IF (v_result->>'variance')::numeric IS DISTINCT FROM 10.00 OR (v_result->>'amount')::numeric IS DISTINCT FROM -180
+     OR (v_result->>'plan_amount')::numeric IS DISTINCT FROM -200 THEN
+    RAISE EXCEPTION 'FAIL [adjust expense]: erwartet variance=10.00 amount=-180 plan_amount=-200, got %', v_result;
+  END IF;
   RAISE NOTICE 'PASS [adjust expense -> -180]';
 
   -- (2) Einnahme (signed +3000): mit amount=2800 -> bucht +2800
@@ -134,6 +142,9 @@ BEGIN
      OR (SELECT amount FROM finance.transactions WHERE id = (v_result->>'credit_tx_id')::int) IS DISTINCT FROM 90.00 THEN
     RAISE EXCEPTION 'FAIL [transfer+amount]: erwartet Beine -90/+90, got %', v_result;
   END IF;
+  IF (v_result->>'variance')::numeric IS DISTINCT FROM 10.00 THEN
+    RAISE EXCEPTION 'FAIL [transfer+amount]: variance 10.00 erwartet (90 gegen 100), got %', v_result;
+  END IF;
   RAISE NOTICE 'PASS [transfer+amount -> zwei Beine -90/+90]';
 
 END $$;
@@ -167,6 +178,8 @@ BEGIN
      OR (v_res->>'principal_amount')::numeric IS DISTINCT FROM 400
      OR (v_res->>'amount')::numeric IS DISTINCT FROM -1000 THEN
     RAISE EXCEPTION 'FAIL [loan-delegation return]: erwartet remaining 199600 / Zins 600 / Tilgung 400 / amount -1000, got %', v_res; END IF;
+  IF (v_res->>'variance')::numeric IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'FAIL [loan-delegation return]: variance 0 erwartet (geplante Rate), got %', v_res; END IF;
   IF EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(CURRENT_DATE) WHERE recurring_payment_id = v_rp AND due_date = v_due) THEN
     RAISE EXCEPTION 'FAIL [loan-delegation]: Vorkommen nach Buchung noch offen'; END IF;
   RAISE NOTICE 'PASS [Kreditrate ueber Erinnerung -> Tilgung gebucht, Restschuld 199600]';

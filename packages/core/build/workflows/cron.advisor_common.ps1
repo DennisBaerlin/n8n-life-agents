@@ -1,13 +1,13 @@
 ﻿#Requires -Version 7.6
 # Geteilter Bau-Helfer der generischen Core-Advisor-Engine-Crons. Dot-gesourct von build.ps1.
 # Die zwei Crons (agent.advisor.cron_drift_check + agent.advisor.cron_review) teilen denselben Schwanz:
-#   F9-Gate -> iterate core.advisors via core.fn_advisor_review_evaluate -> Build message (Code, det.)
+#   F9-Gate -> Evaluate (iteriert core.advisors) -> Build message (Code, det.)
 #   -> Anything to report? -> Phrase (model.advisor_review, onError continue) -> Choose text -> Telegram.
 # Faktorisiert, damit die zwei Cron-Builder nicht driften; der Phrasing-Schwanz
 # (Load model config + Phrase + Umschalter + Choose text) ist der geteilte
 # New-AdvisorPhrasingTail (lib/build_helpers.ps1), den auch der estate-Jahres-Review nutzt.
-# Unterschied der beiden Crons = nur (a) Cadence/Enable-Key, (b) die Evaluate-Query, (c) die Build-JS,
-# (d) der Send-Node-Name.
+# Unterschied der beiden Crons = (a) Cadence/Enable-Key, (b) die Evaluate-Query, (c) die Build-JS,
+# (d) der Send-Node-Name, (e) die Schalter (-Silent, -WhatNow, -AlertPrompts, -ResetUnsent).
 #
 # Generisch: der Cron kennt keine finance-Felder, er rendert die paket-gelieferte Struktur (alert.msg / digest.lines)
 #   mit dem geteilten Renderer in Owner-Sprache, das LLM formuliert in dieser Sprache um. Ein weiterer Advisor
@@ -67,7 +67,8 @@ function New-AdvisorCron {
         [Parameter(Mandatory)][string]$StickyBody,      # Ueberblicks-Sticky-Text (cron-spezifisch)
         [switch]$Silent,                                # Nachricht ohne Ton (Rueckblick)
         [switch]$WhatNow,                               # Knopf core.advisor.btn_what_now + Eintrag ins Gespraechs-Gedaechtnis (Build message liefert what_now_domain, note_msg, btn_what_now)
-        [switch]$AlertPrompts                           # Eval-SQL liefert Spalte prompts (core.fn_advisor_alert_prompts): eigener Versand-Zweig je Frage
+        [switch]$AlertPrompts,                          # Eval-SQL liefert Spalte prompts (core.fn_advisor_alert_prompts): eigener Versand-Zweig je Frage
+        [switch]$ResetUnsent                            # Eval-SQL liefert Spalte unsent (frisch gesetzte Merker der Sammel-Meldung): Sendefehler nimmt sie zurueck
     )
     $trig = Build-ScheduleTrigger @(-1100, 0) -ScheduleKey $ScheduleKey
 
@@ -109,15 +110,32 @@ function New-AdvisorCron {
     $buttons = @( @{ Text = "={{ `$('Build message').first().json.btn_off }}"; Data = "cron_off:$ScheduleKey" } )
     if ($WhatNow) { $buttons = @( @{ Text = "={{ `$('Build message').first().json.btn_what_now }}"; Data = "={{ 'plan:drift:' + `$('Build message').first().json.what_now_domain }}" } ) + $buttons }
     $silentArg = if ($Silent) { $true } else { $null }
+    # -ResetUnsent: Fehler-Ausgang erst nach den normalen Wiederholungen des Helpers (main[1] -> Reset unsent).
+    $onErrorArg = if ($ResetUnsent) { 'continueErrorOutput' } else { '' }
     $send = New-TelegramInlineKeyboardSendNode $SendNodeName @(620, 0) `
         "={{ `$json.message + '\n\n' + `$('Build message').first().json.footer }}" `
-        $buttons -DisableNotification $silentArg
+        $buttons -DisableNotification $silentArg -OnError $onErrorArg
     # Nach dem Senden in beide Gedaechtnisse (Berater + Router), damit eine freie Antwort die Meldung kennt; nie der vom Modell umformulierte Text.
     $note = Build-Pg 'Note turn' @(840, 0) `
         ("=WITH t AS (SELECT core.fn_person_chat_id(agent.fn_owner_person_id())::text AS chat_id, a.advisor_agent AS agent FROM core.advisors a WHERE a.domain = (`$1::jsonb)->>'domain') " +
          "SELECT agent.fn_note_proactive_turn(jsonb_build_object('chat_id', t.chat_id, 'agent', t.agent, 'msg', (`$1::jsonb)->'msg')) AS a, " +
          "agent.fn_note_proactive_turn(jsonb_build_object('chat_id', t.chat_id, 'agent', 'orchestrator', 'via', t.agent, 'msg', (`$1::jsonb)->'msg')) AS b FROM t WHERE t.agent IS NOT NULL;") `
         ([ordered]@{ domain = "`$('Build message').first().json.what_now_domain"; msg = "`$('Build message').first().json.note_msg" }) -ContinueOnError
+
+    # Sendefehler: Merker zuruecknehmen (der naechste Lauf meldet erneut), dann als Fehler enden (Owner-Alarm wie gewohnt).
+    # Note turn haengt nur am Erfolgs-Ausgang: ein gescheiterter Send kommt nie ins Gedaechtnis.
+    $resetNodes = @()
+    if ($ResetUnsent) {
+        $reset = Build-Pg 'Reset unsent' @(840, 200) `
+            '=SELECT core.fn_advisor_reset_unsent($1::jsonb) AS r;' `
+            ([ordered]@{ latched = "JSON.parse(`$('Evaluate advisors').first().json.unsent || '[]')" })
+        $sendFailed = Build-Err 'Send failed' @(1060, 200) `
+            'Advisor check-in could not be delivered; its points were re-armed and will be reported again on the next run.'
+        $stickySend = Build-Sticky 'Doc Sendefehler' @(780, 380) `
+            'Sendefehler: Hinweis geht nicht verloren' `
+            "Scheitert $SendNodeName nach den Wiederholungen, nimmt Reset unsent (core.fn_advisor_reset_unsent) genau die Merker zurück, die dieser Lauf für die Sammel-Meldung gesetzt hat (Spalte unsent aus Evaluate: behaltene Punkte aus core.fn_advisor_alerts_cap + Erst-Merker). Der nächste Lauf meldet dieselben Punkte erneut. Danach endet der Lauf als Fehler (Send failed) für den Owner-Alarm. Der Tages-Slot bleibt belegt; Note turn läuft nur nach erfolgreichem Senden. Meldet Telegram einen Fehler trotz Zustellung, kann der Hinweis doppelt kommen." 340 300
+        $resetNodes = @($reset, $sendFailed, $stickySend)
+    }
 
     $stickyOverview = Build-Sticky 'Überblick' @(-1140, -360) `
         'Generische Core-Advisor-Engine (Latch entscheidet DB, LLM nur Phrasing)' `
@@ -154,7 +172,7 @@ return (Array.isArray(list) ? list : []).filter((p) => p && p.chat_id && p.promp
     }
 
     $nodes = @($trig, $gate, $ifEnabled, $off, $tail.LoadNode, $evaluate, $build, $ifReport, $quiet) + $promptNodes +
-             @($tail.Nodes) + @($send, $stickyOverview, $stickyEval) + $(if ($WhatNow) { ,$note } else { @() })
+             @($tail.Nodes) + @($send, $stickyOverview, $stickyEval) + $(if ($WhatNow) { ,$note } else { @() }) + $resetNodes
     $conns = [ordered]@{
         'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
         'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
@@ -179,5 +197,11 @@ return (Array.isArray(list) ? list : []).filter((p) => p && p.chat_id && p.promp
         $conns['Alert prompt sent?']  = @{ main = @( @( E 'Note alert prompt' ), @() ) }
     }
     if ($WhatNow) { $conns[$SendNodeName] = @{ main = @( ,@( E 'Note turn' ) ) } }
+    if ($ResetUnsent) {
+        # main[0] = Erfolg, main[1] = Fehler-Ausgang von continueErrorOutput
+        $okArr = @(if ($WhatNow) { E 'Note turn' })
+        $conns[$SendNodeName] = @{ main = @( ,$okArr ) + @( ,@( E 'Reset unsent' ) ) }
+        $conns['Reset unsent'] = @{ main = @( ,@( E 'Send failed' ) ) }
+    }
     return Build-Workflow $WorkflowName $nodes $conns
 }

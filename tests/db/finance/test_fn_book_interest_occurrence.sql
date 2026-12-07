@@ -29,6 +29,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL [book computed]: Zins-Tx (transaction_date/interest_period_end) nicht korrekt';
   END IF;
   IF (v_res->>'account_balance')::numeric IS DISTINCT FROM 10400.00 THEN RAISE EXCEPTION 'FAIL [book computed]: Saldo 10400 erwartet, got %', v_res->>'account_balance'; END IF;
+  -- effective.amount traegt den berechneten Betrag: der Write nach der Karte bucht genau ihn (New-FnWriteGate).
+  IF (v_res->'effective'->>'amount')::numeric IS DISTINCT FROM 400.00 THEN RAISE EXCEPTION 'FAIL [book computed]: effective.amount 400.00 erwartet, got %', v_res->'effective'; END IF;
   RAISE NOTICE 'PASS [book computed -> 400.00, Saldo 10400]';
 
   -- ===== Idempotenz auf period_end: zweite Buchung fuer dieselbe Periode (auch anderes value_date) -> {ok:false} =====
@@ -65,6 +67,7 @@ BEGIN
     'account_id', v_acct, 'value_date', '2026-03-01', 'period_end', '2026-03-01', 'amount', 12.50)) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'amount')::numeric IS DISTINCT FROM 12.50 THEN
     RAISE EXCEPTION 'FAIL [override]: erwartet ok=true amount=12.50, got %', v_res; END IF;
+  IF (v_res->'effective'->>'amount')::numeric IS DISTINCT FROM 12.50 THEN RAISE EXCEPTION 'FAIL [override]: effective.amount 12.50 erwartet, got %', v_res->'effective'; END IF;
   RAISE NOTICE 'PASS [override -> 12.50]';
 
   -- ===== amount<=0 (Override 0) -> {ok:false}, kein Write =====

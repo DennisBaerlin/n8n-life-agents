@@ -33,8 +33,12 @@ BEGIN
     'loan_name','__test_sl_full__','debit_account_id',v_debit,'settlement_date',CURRENT_DATE::text)) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'FAIL settle_loan [full]: erwartet ok=true, got %', v_res; END IF;
-  IF (v_res->>'remaining_debt')::numeric IS DISTINCT FROM 10000 THEN
-    RAISE EXCEPTION 'FAIL settle_loan [remaining_debt]: erwartet 10000, got %', v_res->>'remaining_debt'; END IF;
+  -- Post-State: remaining_debt ist der Stand nach der Abloesung; die abgeloeste Schuld steht in settled_debt.
+  IF (v_res->>'remaining_debt')::numeric IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'FAIL settle_loan [remaining_debt]: erwartet 0 (nach der Abloesung), got %', v_res->>'remaining_debt'; END IF;
+  IF (v_res->>'settled_debt')::numeric IS DISTINCT FROM 10000 OR (v_res->>'settlement_amount')::numeric IS DISTINCT FROM 10000
+     OR (v_res->>'interest')::numeric IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'FAIL settle_loan [full return]: erwartet settled_debt=10000 settlement_amount=10000 interest=0, got %', v_res; END IF;
   SELECT finance.fn_get_balance(v_loanacc) INTO v_lbal;
   IF v_lbal IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL settle_loan [loan-bal]: erwartet 0, got %', v_lbal; END IF;
   SELECT finance.fn_get_balance(v_debit) INTO v_giro;
@@ -60,6 +64,9 @@ BEGIN
     'loan_name','__test_sl_interest__','debit_account_id',v_debit,'settlement_amount','10100','settlement_date',CURRENT_DATE::text)) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'interest')::numeric IS DISTINCT FROM 100 THEN
     RAISE EXCEPTION 'FAIL settle_loan [interest]: erwartet ok=true interest=100, got %', v_res; END IF;
+  IF (v_res->>'settled_debt')::numeric IS DISTINCT FROM 10000 OR (v_res->>'settlement_amount')::numeric IS DISTINCT FROM 10100
+     OR (v_res->>'remaining_debt')::numeric IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'FAIL settle_loan [interest return]: erwartet settled_debt=10000 settlement_amount=10100 remaining_debt=0, got %', v_res; END IF;
   SELECT finance.fn_get_balance(v_lacc2) INTO v_lbal;
   IF v_lbal IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL settle_loan [interest loan-bal]: erwartet 0, got %', v_lbal; END IF;
   RAISE NOTICE 'PASS settle_loan [interest: interest=100, Saldo 0]';

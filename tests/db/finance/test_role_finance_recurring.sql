@@ -221,6 +221,14 @@ BEGIN
   RESET ROLE;
   IF (r->>'ok')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [savings_plan_next_execution nach Buchung]: %', r; END IF;
 
+  -- fn_resolve_savings_plan (Lese-fn der Karten): Name -> id, genau ein Treffer
+  SET LOCAL ROLE finance_rw;
+  r := (SELECT to_jsonb(t) FROM finance.fn_resolve_savings_plan('__role_sp_etf__', FALSE) t);
+  RESET ROLE;
+  IF (r->>'id')::int IS DISTINCT FROM v_plan OR (r->>'hit_count')::int IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'FAIL [resolve_savings_plan finance_rw]: % (erwartet id %)', r, v_plan; END IF;
+  RAISE NOTICE 'PASS fn_resolve_savings_plan (finance_rw)';
+
   -- fn_set_savings_plan: neuer Betrag ab Stichtag = Split, plan.recurring_payment_id zeigt auf die neue Zeile (-100)
   SET LOCAL ROLE finance_rw;
   r := core.fn_dry_run('finance.fn_set_savings_plan(jsonb)'::regprocedure, jsonb_build_object(

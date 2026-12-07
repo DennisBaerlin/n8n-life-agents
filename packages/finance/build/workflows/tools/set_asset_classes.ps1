@@ -15,7 +15,7 @@ function Build-SetAssetClasses {
     # und falsches Key-Format ohne Karte ab und liefert die Kartenzeilen (Name, Depot, alt -> neu).
     $wg = New-FnWriteGate -Fn 'finance.fn_set_asset_classes' -DryPos @(220, 0) -WritePos @(1320, 0) `
         -WriteName 'Set asset classes (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->'updated' AS updated" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->'updated' AS updated, jsonb_array_length(r->'updated') AS updated_count" `
         -Params ([ordered]@{ assignments = (Get-GuardedJsonExpr 'JSON.parse($(''Start'').item.json.assignments)') })
 
     $summary = New-HitlSummary -Kind change -Pos @(660, 0) -Title 'finance.hitl.set_asset_classes' -LinesExpr $wg.CardLinesExpr
@@ -34,7 +34,7 @@ function Build-SetAssetClasses {
 
     $ret = Build-Return @(1760, 0) @(
         ,@('ok', 'true', 'boolean')
-        ,@('count', "={{ (`$json.updated || []).length }}", 'number')
+        ,@('count', "={{ `$json.updated_count }}", 'number')
         ,@('updated', "={{ `$json.updated || [] }}", 'array')
     )
 

@@ -305,4 +305,31 @@ BEGIN
   RAISE NOTICE 'PASS close [13 " completed " -> completed]';
 END $$;
 
+-- (14) reserve_left fuer die Karte (Hinweis "es liegt noch Geld auf dem Ziel"): TRUE nur bei Restreserve ueber der
+--      Cent-Toleranz, gemessen vor dem Schliessen; auch der Hard-DELETE-Zweig liefert das Feld.
+DO $$
+DECLARE v_res JSONB; v_g INT; v_a INT;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__csg14 konto__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.savings_goals (name, target_amount, target_date) VALUES ('__csg14 rest__', 1000, current_date + 200) RETURNING id INTO v_g;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id, group_id)
+  VALUES (v_a, 300, CURRENT_DATE - 5, 'transfer', v_g, gen_random_uuid());
+  v_res := finance.fn_close_savings_goal(jsonb_build_object('savings_goal_name', '__csg14 rest__', 'outcome', 'completed', 'force', true));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'reserve_left')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'FAIL close [14 Restreserve 300 -> reserve_left true]: %', v_res; END IF;
+
+  INSERT INTO finance.savings_goals (name, target_amount, target_date) VALUES ('__csg14 cent__', 1000, current_date + 200) RETURNING id INTO v_g;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id, group_id)
+  VALUES (v_a, 0.01, CURRENT_DATE - 5, 'transfer', v_g, gen_random_uuid());
+  v_res := finance.fn_close_savings_goal(jsonb_build_object('savings_goal_name', '__csg14 cent__', 'outcome', 'completed'));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'reserve_left')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL close [14 Rest 0.01 -> reserve_left false]: %', v_res; END IF;
+
+  INSERT INTO finance.savings_goals (name, target_amount, target_date) VALUES ('__csg14 leer__', 1000, current_date + 200) RETURNING id INTO v_g;
+  v_res := finance.fn_close_savings_goal(jsonb_build_object('savings_goal_name', '__csg14 leer__'));
+  IF v_res->>'action' IS DISTINCT FROM 'deleted' OR (v_res->>'reserve_left')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL close [14 Hard-DELETE -> reserve_left false]: %', v_res; END IF;
+  RAISE NOTICE 'PASS close [14 reserve_left: Rest -> true, Cent-Toleranz und leeres Ziel -> false]';
+END $$;
+
 ROLLBACK;

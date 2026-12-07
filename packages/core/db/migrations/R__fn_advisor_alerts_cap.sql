@@ -3,8 +3,9 @@
 --   Sortiert die Alarme einer Nachricht ueber alle Domains und Personen (priority DESC, fehlend = 50, dann Eingang) und
 --   behaelt 3 Punkte, wenn ein Lauf der Nachricht first_run ist, sonst 5. Gekuerzte Punkte verlieren ihre in diesem Lauf
 --   frisch gesetzten Merker (_latched aus core.fn_advisor_review_evaluate) und gelten am naechsten Lauf wieder als neu.
---   Eingaben: p_alerts (jsonb-Array), p_first_run. Rueckgabe: {alerts:[ohne _latched], more_count, more_line} mit
---   more_line = fertiges tpl der Hinweiszeile (Einzahl/Mehrzahl waehlt die DB), NULL ohne Rest.
+--   Eingaben: p_alerts (jsonb-Array), p_first_run. Rueckgabe: {alerts:[ohne _latched], latched, more_count, more_line} mit
+--   latched = [{source,key}] der behaltenen Punkte (scheitert der Versand, nimmt core.fn_advisor_reset_unsent sie zurueck)
+--   und more_line = fertiges tpl der Hinweiszeile (Einzahl/Mehrzahl waehlt die DB), NULL ohne Rest.
 --   Seiteneffekt: core.fn_notify_resolve je gekuerztem Merker. SECURITY INVOKER wie der Evaluate-Aufrufer (Haupt-RW-Cron).
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_advisor_alerts_cap(p_alerts jsonb, p_first_run boolean DEFAULT FALSE)
@@ -16,6 +17,7 @@ AS $$
 DECLARE
     v_limit int := CASE WHEN p_first_run THEN 3 ELSE 5 END;
     v_kept  jsonb := '[]'::jsonb;
+    v_kept_latched jsonb := '[]'::jsonb;
     v_more  int := 0;
     r       record;
     v_lat   jsonb;
@@ -27,6 +29,7 @@ BEGIN
     LOOP
         IF r.rn <= v_limit THEN
             v_kept := v_kept || (r.a - '_latched');
+            v_kept_latched := v_kept_latched || COALESCE(r.a->'_latched', '[]'::jsonb);
         ELSE
             v_more := v_more + 1;
             FOR v_lat IN SELECT * FROM jsonb_array_elements(COALESCE(r.a->'_latched', '[]'::jsonb)) LOOP
@@ -34,7 +37,7 @@ BEGIN
             END LOOP;
         END IF;
     END LOOP;
-    RETURN jsonb_build_object('alerts', v_kept, 'more_count', v_more,
+    RETURN jsonb_build_object('alerts', v_kept, 'latched', v_kept_latched, 'more_count', v_more,
         'more_line', CASE WHEN v_more > 0 THEN core.fn_ui_tpl(
             CASE WHEN v_more = 1 THEN 'core.advisor.more_one' ELSE 'core.advisor.more_count' END,
             jsonb_build_object('n', core.fn_ui_num(v_more))) END);

@@ -327,7 +327,7 @@
             {
               "id": "bb8c1df3-9b95-5a52-9278-037031789fef",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.book_recurring_occurrence', card_kind: 'book', lines: [ { label: 'finance.label.item', kind: 'text', value: ($('Find occurrence').item.json.name) }, { label: 'finance.label.account', kind: 'text', value: ($('Find occurrence').item.json.account_label) }, { label: 'finance.label.due_on', kind: 'date', value: ($('Find occurrence').item.json.due_date) }, { label: 'finance.label.planned', kind: 'money', value: (Math.abs($('Find occurrence').item.json.plan_amount)), currency: ($('Find occurrence').item.json.currency) }, { label: 'finance.label.actual_book', kind: 'money', value: (Math.abs($('Start').item.json.actual_amount)), currency: ($('Find occurrence').item.json.currency) }, (((Math.abs(Math.abs($('Start').item.json.actual_amount) - Math.abs($('Find occurrence').item.json.plan_amount)) / Math.abs($('Find occurrence').item.json.plan_amount)) > 0.05) ? { kind: 'note', value: 'finance.note.deviation_planned' } : null) ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'finance.hitl.book_recurring_occurrence', card_kind: 'book', lines: [ { label: 'finance.label.item', kind: 'text', value: ($('Find occurrence').item.json.name) }, { label: 'finance.label.account', kind: 'text', value: ($('Find occurrence').item.json.account_label) }, { label: 'finance.label.due_on', kind: 'date', value: ($('Find occurrence').item.json.due_date) }, { label: 'finance.label.planned', kind: 'money', value: (Math.abs($('Dry run').item.json.r.plan_amount)), currency: ($('Find occurrence').item.json.currency) }, { label: 'finance.label.actual_book', kind: 'money', value: (Math.abs($('Dry run').item.json.r.amount)), currency: ($('Find occurrence').item.json.currency) }, ((($('Dry run').item.json.r.variance > 5)) ? { kind: 'note', value: 'finance.note.deviation_planned' } : null) ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]
@@ -559,7 +559,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**core.fn_dry_run (DB ist das Gesetz)**\n\nDry run = fn_book_recurring_occurrence mit denselben Werten, immer zurückgerollt. ok:false (amount<=0, Transfer-Anpassung, Vorkommen bereits gebucht) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).",
+        "content": "## DB-Automatik\n**core.fn_dry_run (DB ist das Gesetz)**\n\nDry run = fn_book_recurring_occurrence mit denselben Werten, immer zurückgerollt. ok:false (amount<=0, Vorkommen bereits gebucht, Buchungstag vor dem letzten Saldo-Abgleich) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte mit Plan-Betrag, Ist-Betrag und Abweichung (plan_amount, amount, variance) aus dem Probelauf; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).",
         "height": 260,
         "width": 460,
         "color": 4
@@ -575,7 +575,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**fn_book_recurring_occurrence: amount-Override + Auto-Verschwinden**\n\nBucht das offene Vorkommen mit dem ANGEPASSTEN Ist-Betrag (sign(rp.amount)*abs(amount) -> Richtung Einnahme/Ausgabe bleibt, Abweichung in der description). Saldo via Trigger. Die Tx trägt recurring_payment_id+due_date -> das Vorkommen verschwindet beim nächsten Cron-Lauf automatisch aus fn_recurring_due_open. Transfers (target_account_id) lehnt die fn beim Override ab ({ok:false}); amount<=0 -> {ok:false}.",
+        "content": "## DB-Automatik\n**fn_book_recurring_occurrence: amount-Override + Auto-Verschwinden**\n\nBucht das offene Vorkommen mit dem ANGEPASSTEN Ist-Betrag (sign(rp.amount)*abs(amount) -> Richtung Einnahme/Ausgabe bleibt, Abweichung in der description). Saldo via Trigger. Die Tx trägt recurring_payment_id+due_date -> das Vorkommen verschwindet beim nächsten Cron-Lauf automatisch aus fn_recurring_due_open. Transfers (target_account_id) bucht die fn zweibeinig mit dem Ist-Betrag (fn_book_recurring_transfer), Kreditraten über fn_book_loan_payment; amount<=0 -> {ok:false}.",
         "height": 260,
         "width": 520,
         "color": 4
@@ -591,7 +591,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**fn-Rückgabe {ok:false, reason}**\n\namount<=0, Transfer-Anpassung oder bereits gebucht -> {ok:false, reason} (kein RAISE, kein Owner-Alert) -> Build-ToolError -> freundliche Rückfrage. Normalerweise fängt schon der Probelauf das vor der Karte ab.",
+        "content": "## DB-Automatik\n**fn-Rückgabe {ok:false, reason}**\n\namount<=0, bereits gebucht oder vor dem letzten Saldo-Abgleich -> {ok:false, reason} (kein RAISE, kein Owner-Alert) -> Build-ToolError -> freundliche Rückfrage. Normalerweise fängt schon der Probelauf das vor der Karte ab.",
         "height": 220,
         "width": 420,
         "color": 4

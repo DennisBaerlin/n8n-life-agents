@@ -37,8 +37,17 @@ BEGIN
     IF (v_r->>'stamped')::int <> 0 OR (SELECT sent_version FROM finance.import_staging WHERE id = v_a) <> 1 THEN
         RAISE EXCEPTION 'FAIL [idempotent]: %', v_r;
     END IF;
-    IF (finance.fn_record_recurring_suggestions_sent('{}'::jsonb)->>'ok')::boolean IS DISTINCT FROM true THEN
-        RAISE EXCEPTION 'FAIL [leer]';
+    v_r := finance.fn_record_recurring_suggestions_sent('{}'::jsonb);
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'failed')::int IS DISTINCT FROM 0 OR (v_r->>'open')::int IS DISTINCT FROM 0 THEN
+        RAISE EXCEPTION 'FAIL [leer]: %', v_r;
+    END IF;
+    -- offered = alle angebotenen Zeilen des Aufrufs: failed zaehlt die davon nicht gesendeten, open den Stand danach
+    -- (A und C offen, D abgelehnt).
+    v_r := finance.fn_record_recurring_suggestions_sent(jsonb_build_object('chat_id', '7901',
+               'offered', jsonb_build_array(jsonb_build_object('id', v_c, 'version', 2), jsonb_build_object('id', v_a, 'version', 1)),
+               'sent', jsonb_build_array(jsonb_build_object('id', v_c, 'version', 2))));
+    IF (v_r->>'stamped')::int <> 1 OR (v_r->>'failed')::int IS DISTINCT FROM 1 OR (v_r->>'open')::int IS DISTINCT FROM 2 THEN
+        RAISE EXCEPTION 'FAIL [failed/open]: erwartet stamped=1 failed=1 open=2, got %', v_r;
     END IF;
     BEGIN
         UPDATE finance.import_staging SET status = 'verworfen' WHERE id = v_a;

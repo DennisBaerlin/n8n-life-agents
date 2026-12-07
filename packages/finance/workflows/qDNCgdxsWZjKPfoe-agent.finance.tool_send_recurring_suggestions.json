@@ -24,7 +24,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=WITH g AS MATERIALIZED (SELECT finance.fn_queue_recurring_group(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id')) AS g) SELECT (CASE WHEN (g.g->>'queued')::boolean THEN jsonb_build_object('items', '[]'::jsonb, 'rejected', '[]'::jsonb, 'more', g.g->'more', 'open_count', g.g->'open_count', 'group', g.g->'count') ELSE g.g->'queue' END)::text AS r FROM g;",
+        "query": "=WITH g AS MATERIALIZED (SELECT finance.fn_queue_recurring_group(jsonb_build_object('chat_id', ($1::jsonb)->>'chat_id')) AS g) SELECT (CASE WHEN (g.g->>'queued')::boolean THEN jsonb_build_object('items', '[]'::jsonb, 'rejected', '[]'::jsonb, 'more', g.g->'more', 'group', g.g->'count') ELSE g.g->'queue' END)::text AS r FROM g;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').item.json.chat_id || '') }) }}"
         }
@@ -141,7 +141,7 @@
     },
     {
       "parameters": {
-        "jsCode": "let q = {};\ntry { q = JSON.parse($('Read queue').first().json.r || '{}'); } catch (e) { q = {}; }\nconst msgs = $('Split messages').all();\nconst sent = [];\nif ($('Send suggestion').isExecuted) {\n  for (const it of $('Send suggestion').all()) {\n    if (it.json && it.json.error) continue;\n    const p = it.pairedItem;\n    const idx = Array.isArray(p) ? (p[0] || {}).item : (p || {}).item;\n    const m = msgs[typeof idx === 'number' ? idx : -1];\n    if (m && m.json && m.json.id) sent.push({ id: m.json.id, version: m.json.version });\n  }\n}\nreturn [{ json: { sent, rejected: Array.isArray(q.rejected) ? q.rejected : [], more: q.more || 0, group: Number(q.group) || 0,\n  open_count: q.open_count || 0, tried: msgs.filter((m) => !m.json.nothing).length } }];"
+        "jsCode": "let q = {};\ntry { q = JSON.parse($('Read queue').first().json.r || '{}'); } catch (e) { q = {}; }\nconst msgs = $('Split messages').all();\nconst offered = msgs.filter((m) => m.json && m.json.id).map((m) => ({ id: m.json.id, version: m.json.version }));\nconst sent = [];\nif ($('Send suggestion').isExecuted) {\n  for (const it of $('Send suggestion').all()) {\n    if (it.json && it.json.error) continue;\n    const p = it.pairedItem;\n    const idx = Array.isArray(p) ? (p[0] || {}).item : (p || {}).item;\n    const m = msgs[typeof idx === 'number' ? idx : -1];\n    if (m && m.json && m.json.id) sent.push({ id: m.json.id, version: m.json.version });\n  }\n}\nreturn [{ json: { sent, offered, rejected: Array.isArray(q.rejected) ? q.rejected : [], more: q.more || 0, group: Number(q.group) || 0 } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -157,7 +157,7 @@
         "operation": "executeQuery",
         "query": "=SELECT finance.fn_record_recurring_suggestions_sent($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), sent: $('Collect results').first().json.sent, rejected: $('Collect results').first().json.rejected }) }}"
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), sent: $('Collect results').first().json.sent, offered: $('Collect results').first().json.offered, rejected: $('Collect results').first().json.rejected }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -188,19 +188,19 @@
             {
               "id": "d9fe5271-eb44-52e1-a756-8d9b27c245e7",
               "name": "sent",
-              "value": "={{ $('Collect results').first().json.sent.length + $('Collect results').first().json.group }}",
+              "value": "={{ $('Collect results').first().json.group > 0 ? $('Collect results').first().json.group : $('Record sent').first().json.r.stamped }}",
               "type": "number"
             },
             {
               "id": "c5bcaf69-46d4-54e6-bf03-64db6e010222",
               "name": "failed",
-              "value": "={{ $('Collect results').first().json.tried - $('Collect results').first().json.sent.length }}",
+              "value": "={{ $('Record sent').first().json.r.failed }}",
               "type": "number"
             },
             {
               "id": "60cae8b1-fc7d-5685-8e6e-bc3c29476c4a",
               "name": "open_count",
-              "value": "={{ $('Collect results').first().json.open_count - $('Collect results').first().json.rejected.length }}",
+              "value": "={{ $('Record sent').first().json.r.open }}",
               "type": "number"
             },
             {
@@ -212,7 +212,7 @@
             {
               "id": "53eff624-943e-5b61-a20f-e954fb64e2ce",
               "name": "note",
-              "value": "={{ $('Collect results').first().json.group > 0 ? 'The ' + $('Collect results').first().json.group + ' suggestions go out as one picture with the buttons add all / decide one by one / add none right after your reply. Do not repeat or list them; reply with at most one short sentence, no offer and no question' + ($('Collect results').first().json.more > 0 ? ' and say that ' + $('Collect results').first().json.more + ' more follow when the user asks for the open suggestions.' : '.') : $('Collect results').first().json.sent.length > 0 ? 'The suggestions were already sent as separate messages with the buttons add / do not add. Do not repeat or list them; reply with at most one short sentence, no offer and no question' + ($('Collect results').first().json.more > 0 ? ' and say that ' + $('Collect results').first().json.more + ' more follow when the user asks for the open suggestions.' : '.') + ($('Collect results').first().json.tried > $('Collect results').first().json.sent.length ? ' Some could not be sent right now; they go out on the next call.' : '') : ($('Collect results').first().json.open_count - $('Collect results').first().json.rejected.length > 0 ? 'All open suggestions are already above in the chat with their buttons. Reply with exactly one short sentence saying so, no offer and no question.' : 'There are no open suggestions. Reply with exactly one short sentence saying so, no offer and no question.') }}",
+              "value": "={{ $('Collect results').first().json.group > 0 ? 'The ' + $('Collect results').first().json.group + ' suggestions go out as one picture with the buttons add all / decide one by one / add none right after your reply. Do not repeat or list them; reply with at most one short sentence, no offer and no question' + ($('Collect results').first().json.more > 0 ? ' and say that ' + $('Collect results').first().json.more + ' more follow when the user asks for the open suggestions.' : '.') : $('Record sent').first().json.r.stamped > 0 ? 'The suggestions were already sent as separate messages with the buttons add / do not add. Do not repeat or list them; reply with at most one short sentence, no offer and no question' + ($('Collect results').first().json.more > 0 ? ' and say that ' + $('Collect results').first().json.more + ' more follow when the user asks for the open suggestions.' : '.') + ($('Record sent').first().json.r.failed > 0 ? ' Some could not be sent right now; they go out on the next call.' : '') : ($('Record sent').first().json.r.open > 0 ? 'All open suggestions are already above in the chat with their buttons. Reply with exactly one short sentence saying so, no offer and no question.' : 'There are no open suggestions. Reply with exactly one short sentence saying so, no offer and no question.') }}",
               "type": "string"
             }
           ]
@@ -230,7 +230,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Dauerauftrags-Vorschläge als Knopf-Nachrichten (schreibt keine Domänen-Daten)**\n\nRead queue = finance.fn_queue_recurring_group: ab 2 offenen Vorschlägen eine offene Frage mit Listen-Bild (Art recurring_group, Knöpfe Alle / Einzeln / Keine / Als Text zeigen; der Orchestrator sendet sie am Laufende per send_next, gestempelt beim Anlegen), sonst oder bei offener/wartender Frage im Chat die Einzel-Nachrichten wie folgt. Queue finance.fn_get_recurring_suggestion_queue: offene, noch nicht gesendete Vorschläge des Chats, sichere zuerst, dann nach Betrag, höchstens 10 je Aufruf (more = Rest); Kinder bekommen nichts. Je Zeile prüft ein Probelauf der Anlege-fn (core.fn_dry_run); lehnt er ab, geht die Zeile nicht raus (rejected -> declined). Der Text kommt fertig aus der DB in der Sprache des Empfängers, die Knöpfe tragen nur rsug:ok|no:<id>:<version>. Collect results ordnet die Sende-Ergebnisse per pairedItem zu; Record sent stempelt einmal (sent_version), ein Sende-Fehler bleibt offen und geht beim nächsten Aufruf. Angelegt wird erst per Knopf (finance.fn_handle_recurring_suggestion_cb): Werte aus der DB, nie vom Modell.",
+        "content": "## DB-Automatik\n**Dauerauftrags-Vorschläge als Knopf-Nachrichten (schreibt keine Domänen-Daten)**\n\nRead queue = finance.fn_queue_recurring_group: ab 2 offenen Vorschlägen eine offene Frage mit Listen-Bild (Art recurring_group, Knöpfe Alle / Einzeln / Keine / Als Text zeigen; der Orchestrator sendet sie am Laufende per send_next, gestempelt beim Anlegen), sonst oder bei offener/wartender Frage im Chat die Einzel-Nachrichten wie folgt. Queue finance.fn_get_recurring_suggestion_queue: offene, noch nicht gesendete Vorschläge des Chats, sichere zuerst, dann nach Betrag, höchstens 10 je Aufruf (more = Rest); Kinder bekommen nichts. Je Zeile prüft ein Probelauf der Anlege-fn (core.fn_dry_run); lehnt er ab, geht die Zeile nicht raus (rejected -> declined). Der Text kommt fertig aus der DB in der Sprache des Empfängers, die Knöpfe tragen nur rsug:ok|no:<id>:<version>. Collect results ordnet die Sende-Ergebnisse per pairedItem zu (sent) und reicht alle angebotenen Zeilen mit (offered); Record sent stempelt einmal (sent_version) und zählt für die Antwort: stamped, failed (angeboten, nicht gesendet) und open (offen danach). Ein Sende-Fehler bleibt offen und geht beim nächsten Aufruf. Angelegt wird erst per Knopf (finance.fn_handle_recurring_suggestion_cb): Werte aus der DB, nie vom Modell.",
         "height": 300,
         "width": 560,
         "color": 4

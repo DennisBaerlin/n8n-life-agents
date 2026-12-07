@@ -6,7 +6,8 @@
 --   "gebucht" ist damit aus finance.transactions ableitbar (keine eigene Status-Tabelle).
 --   Eingabe jsonb: account_id, period_end (Pflicht, sonst RAISE), value_date (optional, Default period_end),
 --   amount (optional Override = Nutzer-Ist; fehlt -> DB-berechnet via fn_interest_amount_due(account_id, period_end)).
---   Rueckgabe: ok:true -> {ok:true, transaction_id, amount, account_balance (Post-State)}.
+--   Rueckgabe: ok:true -> {ok:true, transaction_id, amount, account_balance (Post-State), effective:{amount}}
+--   (effective.amount = gebuchter Betrag, berechnet oder Override: der Probelauf pinnt ihn fuer den Write nach der Karte).
 --   ok:false ohne RAISE: {reason} bei nicht zins-faehigem Kontotyp (fn_interest_eligible_account_type) oder
 --   Betrag <= 0 / 0-Vorschlag;
 --   {code:'already_booked'} wenn fuer (account_id, period_end) schon eine Zins-Tx existiert;
@@ -74,6 +75,7 @@ BEGIN
 
     SELECT balance INTO v_bal FROM finance.account_balances WHERE account_id = v_acct;
 
-    RETURN jsonb_build_object('ok', true, 'transaction_id', v_tx, 'amount', v_amount, 'account_balance', v_bal);
+    RETURN jsonb_build_object('ok', true, 'transaction_id', v_tx, 'amount', v_amount, 'account_balance', v_bal,
+        'effective', jsonb_build_object('amount', v_amount));
 END;
 $$;

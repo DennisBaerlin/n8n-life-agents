@@ -23,9 +23,10 @@ function Build-BookSavingsPlanExecution {
     # Alles in der Waehrung des Verrechnungskontos (= Depot-Waehrung, fn_create_account erzwingt die Gleichheit); Read Plan liest sie mit.
     $S = "`$('Start').item.json"
     $P = "`$('Read Plan').item.json"
-    $cost = "($S.shares * $S.price_per_share + ($S.order_fee || 0))"
+    $D = "`$('Dry run').item.json.r"
 
-    # Read Plan bleibt neben dem Probelauf: er liefert die Kartenwerte.
+    # Read Plan bleibt neben dem Probelauf: er liefert Wertpapier, Soll-Betrag und Währung; Ist-Kosten (total_cost) und
+    # Abweichung in Prozent (variance) rechnet die Buchungs-fn im Probelauf.
     $wg = New-FnWriteGate -Fn 'finance.fn_book_savings_plan_execution' -DryPos @(440, 0) -WritePos @(1760, 0) `
         -WriteName 'Book execution (atomic)' `
         -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'holding_id')::int AS holding_id, (r->>'buy_tx_id')::int AS buy_tx_id, r->>'due_date' AS due_date, (r->>'total_cost')::numeric AS total_cost, (r->>'plan_amount')::numeric AS plan_amount, (r->>'variance')::numeric AS variance" `
@@ -43,8 +44,8 @@ function Build-BookSavingsPlanExecution {
         (New-HitlLine 'finance.label.shares_pieces' "$S.shares" -Kind number -Digits -1)
         (New-HitlLine 'finance.label.price'         "$S.price_per_share" -Kind money -Currency "$P.currency")
         (New-HitlLine 'finance.label.order_fee'     "($S.order_fee || 0)" -Kind money -Currency "$P.currency")
-        (New-HitlLine 'finance.label.actual_cost'   "(Math.round($cost * 100) / 100)" -Kind money -Currency "$P.currency")
-        (New-HitlNote -Key 'finance.note.deviation_target' -If "((Math.abs($cost - $P.plan_amount) / $P.plan_amount) > 0.05)")
+        (New-HitlLine 'finance.label.actual_cost'   "$D.total_cost" -Kind money -Currency "$P.currency")
+        (New-HitlNote -Key 'finance.note.deviation_target' -If "($D.variance > 5)")
     )
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `
@@ -86,7 +87,7 @@ function Build-BookSavingsPlanExecution {
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(500, -320) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Nach Read Plan läuft fn_book_savings_plan_execution mit denselben Werten als Probelauf, immer zurückgerollt. ok:false (Stückzahl/Kurs nicht positiv, Depot lehnt den Kauf ab) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 460
+        'Nach Read Plan läuft fn_book_savings_plan_execution mit denselben Werten als Probelauf, immer zurückgerollt. ok:false (Stückzahl/Kurs nicht positiv, Depot lehnt den Kauf ab) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte mit Ist-Kosten (total_cost) und Abweichung (variance) aus dem Probelauf; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 460
 
     $stickyFn = Build-Sticky 'fn_book_savings_plan_execution: Cron-Verknüpfung' @(1760, -260) `
         'fn: auto-due_date + rp_id-Stempel' `
@@ -94,7 +95,7 @@ function Build-BookSavingsPlanExecution {
 
     $stickyOk = Build-Sticky 'Execution open? / Write ok? (korrigierbare Ablehnung)' @(2200, -240) `
         'fn-Rückgabe {ok:false, reason}' `
-        'Execution open? (vor der Karte): Plan nicht gefunden/mehrdeutig/nicht aktiv oder kein offenes Vorkommen (bereits gebucht oder noch nicht fällig) -> ToolError, keine Bestätigung. Dry run ok? (vor der Karte): shares<=0/price<=0 oder Depot-Ablehnung -> Dry run rejected, keine Karte. Write ok? (nach der Karte): dieselben Fälle erneut, falls sich seit der Karte etwas geändert hat -> {ok:false, reason}. Abweichung > 5 % wird in der Summary als Warnung angezeigt (kein harter Block).' 220 480
+        'Execution open? (vor der Karte): Plan nicht gefunden/mehrdeutig/nicht aktiv oder kein offenes Vorkommen (bereits gebucht oder noch nicht fällig) -> ToolError, keine Bestätigung. Dry run ok? (vor der Karte): shares<=0/price<=0 oder Depot-Ablehnung -> Dry run rejected, keine Karte. Write ok? (nach der Karte): dieselben Fälle erneut, falls sich seit der Karte etwas geändert hat -> {ok:false, reason}. Abweichung > 5 % (variance aus dem Probelauf) wird in der Summary als Warnung angezeigt (kein harter Block).' 220 480
 
     $nodes = @($trig, $readPlan, $ifOpen, $errOpen) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
                $ifWriteOk, $errWrite, $callPriceRefresh, $priceStatus, $ret, $stickyDry, $stickyFn, $stickyOk)

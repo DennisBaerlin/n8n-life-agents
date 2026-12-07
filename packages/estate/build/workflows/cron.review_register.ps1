@@ -38,11 +38,13 @@ function Build-EstateCronReviewRegister {
     # (n8n-Pg-Node-Quirk, Muster cron.advisor_review.ps1).
     # Die Texte (Owner-Sprache; feste Keys + alle tpl-Keys der Alerts) kommen in derselben Anweisung
     # wie der Latch (MATERIALIZED) — ein Ladefehler rollt den Latch mit zurueck.
+    # unsent = die in diesem Lauf frisch gesetzten Merker der Meldung (behaltene Punkte + Erst-Merker) fuer Reset unsent.
     $keys = Get-UiKeysSql (@('estate.advisor.review_intro', 'core.reminders.btn_off') + $script:UiRenderKeys)
     $evaluate = Build-Pg 'Evaluate review' @(-440, 0) `
         ("=WITH ev AS MATERIALIZED (SELECT core.fn_advisor_review_evaluate('estate', NULL, '{}'::jsonb) AS r), " +
          "cap AS MATERIALIZED (SELECT core.fn_advisor_alerts_cap(ev.r->'alerts', COALESCE((ev.r->>'first_run')::boolean, false)) AS c FROM ev) " +
-         "SELECT ev.r::text AS r, cap.c::text AS cap, core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb($keys), 'doc', cap.c))::text AS ui FROM ev, cap") `
+         "SELECT ev.r::text AS r, cap.c::text AS cap, core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb($keys), 'doc', cap.c))::text AS ui, " +
+         "(COALESCE(cap.c->'latched', '[]'::jsonb) || COALESCE(ev.r->'first_run_latched', '[]'::jsonb))::text AS unsent FROM ev, cap") `
         $null
 
     # Deterministischer Message-Text (Fallback + LLM-Input) — Code, kein LLM. Nur bei send=true (neuer Breach)
@@ -77,9 +79,20 @@ return [{ json: { det_text: U.t('estate.advisor.review_intro') + '\n\n' + parts.
 
     # Nudge an den Owner mit [Abschalt-Knopf core.reminders.btn_off] (Haushalts-Erinnerung in cron_labels.list,
     # Abmelden an der Nachricht selbst; cron_off:review_register -> core.fn_set_cron_enable, wieder an in /reminders).
-    # Text escapt der Helper.
+    # Text escapt der Helper. Fehler-Ausgang erst nach den normalen Wiederholungen des Helpers (main[1] -> Reset unsent).
     $send = New-TelegramInlineKeyboardSendNode 'Send review' @(620, 0) "={{ `$json.message }}" `
-        @( @{ Text = "={{ `$('Build message').first().json.btn_off }}"; Data = 'cron_off:review_register' } )
+        @( @{ Text = "={{ `$('Build message').first().json.btn_off }}"; Data = 'cron_off:review_register' } ) `
+        -OnError 'continueErrorOutput'
+
+    # Sendefehler: Merker zuruecknehmen (der naechste Lauf meldet erneut), dann als Fehler enden (Owner-Alarm wie gewohnt).
+    $reset = Build-Pg 'Reset unsent' @(840, 200) `
+        '=SELECT core.fn_advisor_reset_unsent($1::jsonb) AS r;' `
+        ([ordered]@{ latched = "JSON.parse(`$('Evaluate review').first().json.unsent || '[]')" })
+    $sendFailed = Build-Err 'Send failed' @(1060, 200) `
+        'Estate review could not be delivered; its points were re-armed and will be reported again on the next run.'
+    $stickySend = Build-Sticky 'Doc Sendefehler' @(780, 380) `
+        'Sendefehler: Hinweis geht nicht verloren' `
+        'Scheitert Send review nach den Wiederholungen, nimmt Reset unsent (core.fn_advisor_reset_unsent) genau die Merker zurück, die dieser Lauf für die Meldung gesetzt hat (Spalte unsent aus Evaluate review: behaltene Punkte aus core.fn_advisor_alerts_cap + Erst-Merker). Der nächste Lauf meldet dieselben Punkte erneut. Danach endet der Lauf als Fehler (Send failed) für den Owner-Alarm. Der Tages-Slot bleibt belegt. Meldet Telegram einen Fehler trotz Zustellung, kann der Hinweis doppelt kommen.' 340 300
 
     $stickyOverview = Build-Sticky 'Überblick' @(-1140, -360) `
         'agent.estate.cron_review_register — monatlicher Jahres-Review (always-on, Latch-selbst-still)' `
@@ -90,7 +103,7 @@ return [{ json: { det_text: U.t('estate.advisor.review_intro') + '\n\n' + parts.
         'estate.fn_advisor_review meldet: (A) Register-Staleness je Erwachsenem (person_records.last_reviewed_at älter als advisor.estate_review_days; fn_confirm_review re-armt), (B) fehlende Vorsorge-Dokumente je Erwachsenem (v_directive_gaps, essential+recommended), (C) finance-Nachlass-Feld-Gaps [Singleton, GUARDED via estate.fn_gap_report doppel-guard -> finance absent = kein Alert, kein Crash). Jeder Alert trägt msg (Text-Struktur mit Katalog-Schlüsseln) -> der Cron kennt keine estate-Felder, rendert sie in der Sprache des Owners und fügt sie zusammen; das LLM formuliert um. household -> estate_overview hat KEINE context_scopes-Zeile -> agent.fn_context_persons leer -> person_id NULL (byte-gleich advisor:estate). RAISE-FREI (eine Exception kippt sonst auch den finance-/career-Lauf des geteilten Drift-Crons).' 360 780
 
     $nodes = @($trig, $gate, $ifEnabled, $off, $tail.LoadNode, $evaluate, $build, $ifReport, $quiet) +
-             @($tail.Nodes) + @($send, $stickyOverview, $stickyEngine)
+             @($tail.Nodes) + @($send, $reset, $sendFailed, $stickyOverview, $stickyEngine, $stickySend)
     $conns = [ordered]@{
         'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
         'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
@@ -106,6 +119,9 @@ return [{ json: { det_text: U.t('estate.advisor.review_intro') + '\n\n' + parts.
             @( E 'Quiet run' )
         ) }
         'Choose text'                 = @{ main = @( ,@( E 'Send review' ) ) }
+        # main[0] = Erfolg (Ende), main[1] = Fehler-Ausgang von continueErrorOutput
+        'Send review'                 = @{ main = @( @(), @( E 'Reset unsent' ) ) }
+        'Reset unsent'                = @{ main = @( ,@( E 'Send failed' ) ) }
     }
     foreach ($k in $tail.Connections.Keys) { $conns[$k] = $tail.Connections[$k] }
     return Build-Workflow 'agent.estate.cron_review_register' $nodes $conns

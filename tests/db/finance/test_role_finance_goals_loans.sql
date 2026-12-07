@@ -348,7 +348,8 @@ BEGIN
   r := finance.fn_settle_loan(jsonb_build_object(
          'loan_name','__rl_stl_loan__','debit_account_id',v_debit,'settlement_date',CURRENT_DATE::text));
   RESET ROLE;
-  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'remaining_debt')::numeric IS DISTINCT FROM 10000
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'settled_debt')::numeric IS DISTINCT FROM 10000
+     OR (r->>'remaining_debt')::numeric IS DISTINCT FROM 0
      OR (SELECT status::text FROM finance.loans WHERE id = v_loan) IS DISTINCT FROM 'paid_off'
      OR finance.fn_get_balance(v_lacc) IS DISTINCT FROM 0 OR finance.fn_get_balance(v_debit) IS DISTINCT FROM -10000 THEN
     RAISE EXCEPTION 'FAIL [settle_loan Write finance_rw]: %', r; END IF;

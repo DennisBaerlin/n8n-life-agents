@@ -15,6 +15,8 @@ function Build-CronAdvisorDriftCheck {
     # alerts werden ueber (Domain x Person) flachgezogen (jsonb_agg = je Element eine eigene Zeile, kein Collapse).
     # Textkatalog: die Texte (Owner-Sprache; Keys = die festen + alle tpl-Keys der Alerts) kommen in derselben
     # Anweisung wie der Latch — ein Ladefehler rollt den Latch zurueck (nie "gemeldet", ohne verschickt zu sein).
+    # unsent = die in diesem Lauf frisch gesetzten Merker der Sammel-Meldung (behaltene Punkte + Erst-Merker); scheitert
+    # Send drift, nimmt Reset unsent genau sie zurueck (-ResetUnsent in New-AdvisorCron).
     $cte = Get-AdvisorFanoutCte
     $keys = Get-UiKeysSql (@('core.advisor.drift_title', 'core.advisor.first_run_intro', 'core.advisor.drift_cta', 'core.advisor.btn_what_now') + $script:AdvisorChromeKeys + $script:UiRenderKeys)
     $evalSql = @"
@@ -34,7 +36,9 @@ cap AS MATERIALIZED (
   SELECT core.fn_advisor_alerts_cap(sp.s->'alerts', sp.first_run) AS c, sp.first_run, sp.s->'prompts' AS prompts FROM sp
 )
 SELECT (cap.c->'alerts')::text AS alerts, cap.first_run, (cap.c->'more_line')::text AS more_line, cap.prompts::text AS prompts,
-       core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb($keys), 'doc', cap.c))::text AS ui
+       core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb($keys), 'doc', cap.c))::text AS ui,
+       ((cap.c->'latched') || (SELECT COALESCE(jsonb_agg(fl), '[]'::jsonb) FROM ev
+                               CROSS JOIN LATERAL jsonb_array_elements(COALESCE(ev.r->'first_run_latched', '[]'::jsonb)) fl))::text AS unsent
 FROM cap;
 "@
 
@@ -70,5 +74,5 @@ return [{ json: Object.assign({ det_text: L.join('\n'), report: true, what_now_d
         -BuildJs       $buildJs `
         -SendNodeName  'Send drift' `
         -StickyBody    ($sticky + ' Der Knopf core.advisor.btn_what_now startet den Berater der Domäne des ersten Punkts (plan:drift); Note turn trägt die Meldung ins Gedächtnis ein. Eigene Frage: Evaluate trennt vor der Kappung höchstens einen Punkt ab (core.fn_advisor_alert_prompts, Paket-fn core.advisors.alert_prompt_fn, z. B. Konto knapp als Bild-Frage); Split alert prompts -> Send alert prompt (core.sub_send_chat_prompt) läuft vor der Sammel-Meldung und unabhängig von ihr; Note alert prompt nur, wenn genau diese Frage hinausging. Erstlauf, offene oder wartende Frage im Chat oder Ablehnung: der Punkt bleibt Zeile der Sammel-Meldung.') `
-        -WhatNow -AlertPrompts
+        -WhatNow -AlertPrompts -ResetUnsent
 }

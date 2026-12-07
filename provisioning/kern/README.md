@@ -1,6 +1,6 @@
 # provisioning/kern – Laufzeit ohne n8n (Etappe C0: Paket career)
 
-Eigener Dienst (Node 24, einziges Fremd-Paket ist der PostgreSQL-Treiber), der den Agenten eines Pakets ohne n8n ausführt. Der n8n-Verteiler `agent.sub_dispatch_agent` gibt einen Lauf an den Kern, wenn der Schalter `runtime.<paket>` in `core.config` auf `kern` steht; der Rückweg ist der Schalter auf `n8n`. Router, Telegram-Eingang, Zeitpläne und alle anderen Pakete bleiben in n8n.
+Eigener Dienst (Node 24, einziges Fremd-Paket ist der PostgreSQL-Treiber), der den Agenten eines Pakets ohne n8n ausführt. Der n8n-Verteiler `agent.sub_dispatch_agent` gibt einen Lauf an den Kern, wenn `runtime.kern_packages` in `core.config` das Paket nennt; der Rückweg ist, es aus der Liste zu nehmen. Router, Telegram-Eingang, Zeitpläne und alle anderen Pakete bleiben in n8n.
 
 ## Aufbau
 
@@ -9,15 +9,24 @@ Eigener Dienst (Node 24, einziges Fremd-Paket ist der PostgreSQL-Treiber), der d
 - `src/n8n_shim.mjs` führt die erzeugten Ausdrücke aus (Knoten-Zugriff `$`, `$fromAI`, `$json`, `$now`).
 - `src/agent.mjs` ist ein Lauf: Gate-Kette (Aufruf-Tiefe, Paket aktiv, Haushalts-Onboarding), Modell aus `core.config`, Prompt aus `agent.core_contexts`, Gedächtnis in derselben Tabelle wie der n8n-Agent, Werkzeug-Schleife (`src/llm.mjs`).
 - `src/hitl.mjs` ist das Bestätigungs-Gate mit allen Stufen der `approval_matrix`. Zustand und Entscheidung liegen in `agent.hitl_cards`; der Kern schreibt nur nach `agent.fn_close_hitl_card` mit Ausgang `approved`.
-- `src/tools/index.mjs` hält, was nicht aus einem Ablauf erzeugt wird: Werkzeuge anderer Pakete (`services`) und Schritte von Hand für einzelne Knoten (`custom`). Was einem Agenten noch fehlt, nennt `missingParts` (`src/agent.mjs`).
-- `src/server.mjs`: `POST /agent/run` (Eingang aus n8n), `POST /hitl/wake` (Weck-Adresse einer Karte), `GET /health`.
+- Werkzeuge anderer Pakete (Dokumenten-Suche des Pakets paperless) laufen über den erzeugten Werkzeug-Verteiler `agent.sub_dispatch_tool`: dieselbe Prüfung `core.fn_resolve_service`, das Ziel kommt als n8n-ID aus `core.services` und wird über `workflowIds` der Agent-Definition aufgelöst.
+- `src/tools/index.mjs` hält Schritte von Hand für Knoten, die der Generator nicht übersetzt (`custom`). Was einem Agenten noch fehlt, nennt `missingParts` (`src/agent.mjs`).
+- `src/main.mjs` startet den Dienst (Umgebung im Kopf der Datei) und lädt nur Agenten ohne offene Teile.
+- `src/server.mjs` (Port 8095, nur 127.0.0.1): `POST /agent/run` (Eingang aus n8n), `POST /hitl/wake` (Weck-Adresse einer Karte), `GET /health`.
 - `src/db.mjs`: je Datenbank-Rolle eine eigene Anmeldung (`<pkg>_ro`, `context_ro`), weil die Datenbank die Frei-SQL-Sitzung am Anmelde-Namen erkennt.
 
 ## Bei uns anders als der n8n-Agent
 
 - Karte nur als Text-Fassung; das Bild malt weiter nur das n8n-Gate.
 - Das Gedächtnis hält Frage und Antwort als Text, keine Werkzeug-Runden.
+- Excel-Dateien liest der Kern nicht (`src/tools/index.mjs`); der Berater ruft das Datei-Werkzeug nie mit `accept=table`.
 - Eine wartende Karte lebt im Arbeitsspeicher des Kerns. Startet der Kern während des Wartens neu, läuft die Karte ab und nichts wird geschrieben.
+
+## Naht in n8n und Rückweg
+
+`agent.sub_dispatch_agent` liest die Liste in einem eigenen Knoten (`Runtime switch`); scheitert das Lesen, bleibt der Lauf bei n8n. Nimmt der Kern die Verbindung nicht an, läuft der Agent in n8n. Jede andere Störung endet als `kern_failed` ohne zweiten Lauf, damit eine bestätigte Karte nie doppelt schreibt. Umschalten: `lifeagents config set runtime kern_packages career`, zurück: `lifeagents config reset runtime kern_packages`. In die Liste gehören nur Pakete aus `$KernPackages` (`scripts/dev/build_kern.ps1`).
+
+Noch nicht verdrahtet: Der Dienst steht in keinem Compose-Verbund. Bis dahin bleibt der Wert überall `none`.
 
 ## Test
 

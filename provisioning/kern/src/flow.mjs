@@ -39,7 +39,7 @@ async function withTries(node, fn) {
   return { error: { message: String(last && last.message) } };
 }
 
-// deps: {db, llm, tg, hitl, workflows (Name -> Graph), custom (Schlüssel "<ablauf>#<knoten>" -> Funktion), timeZone}
+// deps: {db, llm, tg, hitl, workflows (Name -> Graph), workflowIds (n8n-ID -> Name), credentials (Platzhalter -> {name, value}), custom (Schlüssel "<ablauf>#<knoten>" -> Funktion), timeZone}
 // ctx:  {runId, chatId} des Agenten-Laufs. start: Start-Daten des Ablaufs.
 export async function runFlow(name, start, ctx, deps) {
   const graph = deps.workflows[name];
@@ -95,12 +95,15 @@ export async function runFlow(name, start, ctx, deps) {
       case 'call': {
         const inputs = {};
         for (const [k, v] of Object.entries(node.inputs)) inputs[k] = val(v, json, index);
+        // Ziel als Ausdruck = n8n-ID aus der Datenbank (Werkzeug-Verteiler); nur Abläufe der Agent-Definition sind erreichbar.
+        const target = typeof node.workflow === 'function' ? (deps.workflowIds || {})[val(node.workflow, json, index)] : node.workflow;
         const run = async () => {
-          if (node.workflow === 'agent.tool_human_approval') {
+          if (!target) throw new Error('unknown workflow id');
+          if (target === 'agent.tool_human_approval') {
             return [await deps.hitl.approve({ runId: ctx.runId, chatId: inputs.chat_id, tier: inputs.approval_tier, summary: inputs.summary })];
           }
-          const hook = deps.custom[`call:${node.workflow}`];
-          return hook ? [await hook(inputs, ctx, deps)] : runFlow(node.workflow, inputs, ctx, deps);
+          const hook = deps.custom[`call:${target}`];
+          return hook ? [await hook(inputs, ctx, deps)] : runFlow(target, inputs, ctx, deps);
         };
         if (!node.wait) { run().catch(() => null); return [json]; }   // ohne Warten: Fehler dort stören diesen Ablauf nicht
         const r = await withTries(node, run);
@@ -111,10 +114,22 @@ export async function runFlow(name, start, ctx, deps) {
         return [await withTries(node, async () => {
           if (node.credential === 'anthropicApi') return deps.llm.messages(body, name);
           const headers = Object.fromEntries(node.headers.map(([k, v]) => [k, val(v, json, index)]));
-          const res = await fetch(val(node.url, json, index), { method: node.method, headers: { 'content-type': 'application/json', ...headers },
+          if (node.credentialId) {
+            // Wortlaut wie n8n ohne hinterlegte Credential: die Abläufe erkennen den Fall am Wort "credential".
+            const cred = (deps.credentials || {})[node.credentialId];
+            if (!cred) throw new Error('Credential is not set up');
+            headers[cred.name] = cred.value;
+          }
+          const url = new URL(val(node.url, json, index));
+          for (const [k, v] of node.query || []) url.searchParams.set(k, String(val(v, json, index)));
+          const res = await fetch(url, { method: node.method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
             body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(node.timeout || 30000) });
-          if (!res.ok) throw new Error(`http_${res.status}`);
-          return res.json();
+          if (!res.ok && !node.neverError) throw new Error(`http_${res.status}`);
+          if (!node.full) return res.json();
+          const text = await res.text();
+          let parsed = text;
+          if (node.format !== 'text' && /json/i.test(res.headers.get('content-type') || '')) { try { parsed = JSON.parse(text); } catch { /* bleibt Text */ } }
+          return { statusCode: res.status, headers: Object.fromEntries(res.headers), body: parsed };
         })];
       }
       case 'llm': {

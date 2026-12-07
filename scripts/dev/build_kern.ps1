@@ -1,7 +1,7 @@
 #Requires -Version 7.6
 # build_kern.ps1 -- erzeugt die generierten Quellen des Dienstes provisioning/kern (Laufzeit ohne n8n) aus den gebauten Abläufen:
 #   src/gen/hitl_compose.gen.mjs      Karten-Renderer des Bestätigungs-Gates (Knoten 'Compose messages' in agent.tool_human_approval)
-#   src/gen/agents/<agent>.gen.mjs    je Agent eines Pakets mit Laufzeit-Schalter (Manifest .config.runtime): Einstellungen,
+#   src/gen/agents/<agent>.gen.mjs    je Agent eines Pakets aus $KernPackages: Einstellungen,
 #                                     Lese-Abfragen, Prompt-Zusammenbau, Werkzeuge (Beschreibung, Felder, Eingaben) und die
 #                                     Abläufe der Werkzeuge samt ihrer Unter-Abläufe als Graph
 # So nutzen n8n und Kern dieselben Texte, Abfragen und Karten; eine zweite Fassung von Hand liefe auseinander.
@@ -116,12 +116,20 @@ function Get-GraphJs($Workflow) {
             }
             '^n8n-nodes-base\.executeWorkflow$' {
                 $inputs = foreach ($prop in $p.workflowInputs.value.PSObject.Properties) { (ConvertTo-Js $prop.Name) + ': ' + (ConvertTo-JsValue $prop.Value) }
-                "{ type: 'call', workflow: " + (ConvertTo-Js ([string]$p.workflowId.cachedResultName)) + ', inputs: { ' + ($inputs -join ', ') + ' }, wait: ' +
+                # Ziel als Ausdruck (Werkzeug-Verteiler): der Kern löst die n8n-ID über workflowIds der Agent-Definition auf.
+                $target = $p.workflowId.cachedResultName ? (ConvertTo-Js ([string]$p.workflowId.cachedResultName)) : (ConvertTo-JsValue $p.workflowId.value)
+                "{ type: 'call', workflow: " + $target + ', inputs: { ' + ($inputs -join ', ') + ' }, wait: ' +
                     (ConvertTo-Js ($p.options.waitForSubWorkflow -ne $false)) + (& $common $n) + ' }'; break
             }
             '^n8n-nodes-base\.httpRequest$' {
                 $headers = foreach ($h in @($p.headerParameters.parameters)) { '[' + (ConvertTo-Js $h.name) + ', ' + (ConvertTo-JsValue $h.value) + ']' }
-                "{ type: 'http', method: " + (ConvertTo-Js ([string]$p.method)) + ', url: ' + (ConvertTo-JsValue $p.url) + ', headers: [' + ($headers -join ', ') + '], body: ' +
+                $query = foreach ($q in @($p.queryParameters.parameters)) { '[' + (ConvertTo-Js $q.name) + ', ' + (ConvertTo-JsValue $q.value) + ']' }
+                $resp = $p.options.response.response
+                # credentialId = Platzhalter der n8n-Credential; den Kopf dazu stellt der Kern (credentials im Dienst-Start).
+                $credId = $p.genericAuthType ? [string]$n.credentials.($p.genericAuthType).id : $null
+                "{ type: 'http', method: " + (ConvertTo-Js ([string]($p.method ?? 'GET'))) + ', url: ' + (ConvertTo-JsValue $p.url) + ', headers: [' + ($headers -join ', ') + '], query: [' + ($query -join ', ') +
+                    '], full: ' + (ConvertTo-Js ($resp.fullResponse -eq $true)) + ', neverError: ' + (ConvertTo-Js ($resp.neverError -eq $true)) + ', format: ' + (ConvertTo-Js $resp.responseFormat) +
+                    ', credentialId: ' + (ConvertTo-Js $credId) + ', body: ' +
                     ($p.jsonBody ? (ConvertTo-JsValue $p.jsonBody) : 'null') + ', credential: ' + (ConvertTo-Js $p.nodeCredentialType) + ', timeout: ' + (ConvertTo-Js $p.options.timeout) + (& $common $n) + ' }'; break
             }
             '^n8n-nodes-base\.telegram$' {
@@ -154,9 +162,18 @@ function Get-GraphJs($Workflow) {
     }
     "{`n      nodes: {`n" + ($nodes -join ",`n") + " },`n      next: {`n" + ($next -join ",`n") + ' } }'
 }
-# Alle Abläufe, die von $Names aus per Unter-Ablauf erreichbar sind. Das Bestätigungs-Gate und der Werkzeug-Verteiler sind im
-# Kern eigene Bausteine (src/hitl.mjs, src/tools/index.mjs) und werden nicht übersetzt.
-$Native = @('agent.tool_human_approval', 'agent.sub_dispatch_tool')
+# Alle Abläufe, die von $Names aus per Unter-Ablauf erreichbar sind. Das Bestätigungs-Gate ist im Kern ein eigener Baustein
+# (src/hitl.mjs) und wird nicht übersetzt.
+$Native = @('agent.tool_human_approval')
+# Dienste anderer Pakete ("<paket>:<dienst>" -> Ablauf-Name) aus den Manifesten: der Werkzeug-Verteiler nennt sein Ziel erst zur
+# Laufzeit per ID, darum kommen die Abläufe der genutzten Dienste über diese Tabelle in den Graphen.
+$ServiceWorkflows = @{}
+foreach ($mf in Get-ChildItem (Join-Path $RepoRoot 'packages') -Filter manifest.json -Recurse -Depth 1) {
+    $m = [System.IO.File]::ReadAllText($mf.FullName, $Utf8NoBom) | ConvertFrom-Json -Depth 64
+    if ($m.provides.services -is [System.Management.Automation.PSCustomObject]) {
+        foreach ($svc in $m.provides.services.PSObject.Properties) { if ($svc.Value.workflow) { $ServiceWorkflows["$($mf.Directory.Name):$($svc.Name)"] = [string]$svc.Value.workflow } }
+    }
+}
 function Get-WorkflowsJs([string[]]$Names) {
     $done = [ordered]@{}; $queue = [System.Collections.Generic.Queue[string]]::new()
     foreach ($n in $Names) { $queue.Enqueue($n) }
@@ -165,7 +182,7 @@ function Get-WorkflowsJs([string[]]$Names) {
         if ($done.Contains($name) -or $name -in $Native) { continue }
         $wf = Read-Workflow $name
         $done[$name] = '    ' + (ConvertTo-Js $name) + ': ' + (Get-GraphJs $wf)
-        foreach ($c in @($wf.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.executeWorkflow' })) { $queue.Enqueue([string]$c.parameters.workflowId.cachedResultName) }
+        foreach ($c in @($wf.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.executeWorkflow' -and $_.parameters.workflowId.cachedResultName })) { $queue.Enqueue([string]$c.parameters.workflowId.cachedResultName) }
     }
     $done.Values -join ",`n"
 }
@@ -188,10 +205,12 @@ function Get-ToolJs($Node) {
     '    { ' + ($parts -join ",`n      ") + ' }'
 }
 
+# Pakete, deren Agenten der Kern ausführen kann (Etappen des Umzugs). Nur sie dürfen in core.config runtime.kern_packages stehen.
+$KernPackages = @('career')
 foreach ($manifestFile in Get-ChildItem (Join-Path $RepoRoot 'packages') -Filter manifest.json -Recurse -Depth 1) {
     $manifest = [System.IO.File]::ReadAllText($manifestFile.FullName, $Utf8NoBom) | ConvertFrom-Json -Depth 64
-    if (-not $manifest.config.runtime) { continue }
     $pkg = $manifestFile.Directory.Name
+    if ($pkg -notin $KernPackages) { continue }
     foreach ($agent in $manifest.provides.agents) {
         $wfName = "agent.$($agent.name)"
         $wf = Read-Workflow $wfName
@@ -209,15 +228,24 @@ foreach ($manifestFile in Get-ChildItem (Join-Path $RepoRoot 'packages') -Filter
         $redirect = @($wf.nodes | Where-Object { $_.name -eq 'Core onboarding required' })[0].parameters.assignments.assignments | Where-Object { $_.name -eq 'output' }
         $reads = foreach ($n in (& $byType 'n8n-nodes-base.postgres')) { '    ' + (ConvertTo-Js $n.name) + ': ' + (Get-PgNodeJs $n) }
         $tools = foreach ($n in @($wf.nodes | Where-Object { $_.type -match '\.(toolWorkflow|postgresTool)$' })) { Get-ToolJs $n }
+        $toolFlows = @($wf.nodes | Where-Object { $_.type -match '\.toolWorkflow$' })
+        $serviceIds = [ordered]@{}; $serviceFlows = @()
+        foreach ($t in $toolFlows) {
+            $svc = [string]$t.parameters.workflowInputs.value.service
+            if (-not $svc) { continue }
+            if (-not $ServiceWorkflows.ContainsKey($svc)) { throw "${wfName}: Dienst $svc steht in keinem Manifest (provides.services)" }
+            $serviceFlows += $ServiceWorkflows[$svc]; $serviceIds[[string](Read-Workflow $ServiceWorkflows[$svc]).id] = $ServiceWorkflows[$svc]
+        }
         $Outputs["agents/$($agent.name).gen.mjs"] = (@(
                 "// GENERIERT von scripts/dev/build_kern.ps1 aus dem gebauten Ablauf $wfName und den Abläufen seiner Werkzeuge."
                 "// Nie von Hand ändern: Quelle sind die Build-Definitionen des Pakets $pkg (packages/$pkg/build/workflows)."
                 'export default {'
-                "  name: $(ConvertTo-Js $agent.name), workflow: $(ConvertTo-Js $wfName), package: $(ConvertTo-Js $pkg), start: $(ConvertTo-Js $start),"
+                "  name: $(ConvertTo-Js $agent.name), id: $(ConvertTo-Js ([string]$wf.id)), workflow: $(ConvertTo-Js $wfName), package: $(ConvertTo-Js $pkg), start: $(ConvertTo-Js $start),"
                 "  maxIterations: $([int]$agentNode.parameters.options.maxIterations),"
                 "  memory: { table: $(ConvertTo-Js $memory.parameters.tableName), window: $([int]$memory.parameters.contextWindowLength) },"
                 "  model: { configKey: $(ConvertTo-Js $modelKey), maxTokens: $([int]$lm.parameters.options.maxTokensToSample), effort: $(ConvertTo-Js $lm.parameters.options.effort) },"
                 "  context: { args: $(ConvertTo-Js $ctxCall), pg: $(Get-PgNodeJs $loadContext[0]) },"
+                "  workflowIds: $(ConvertTo-Js $serviceIds),"
                 "  systemPrompt: $(ConvertTo-JsValue $input.value),"
                 "  coreOnboardingText: $(ConvertTo-JsValue $redirect.value),"
                 '  reads: {'
@@ -227,7 +255,7 @@ foreach ($manifestFile in Get-ChildItem (Join-Path $RepoRoot 'packages') -Filter
                 ($tools -join ",`n")
                 '  ],'
                 '  workflows: {'
-                (Get-WorkflowsJs @($wf.nodes | Where-Object { $_.type -match '\.toolWorkflow$' } | ForEach-Object { [string]$_.parameters.workflowId.cachedResultName }))
+                (Get-WorkflowsJs (@($toolFlows | ForEach-Object { [string]$_.parameters.workflowId.cachedResultName }) + $serviceFlows))
                 '  },'
                 '};'
             ) -join "`n") -replace "`r`n", "`n"

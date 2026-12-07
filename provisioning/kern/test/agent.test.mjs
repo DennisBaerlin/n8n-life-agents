@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { makeAgentRunner, missingParts } from '../src/agent.mjs';
 import { makeHitl } from '../src/hitl.mjs';
 import { makeServer } from '../src/server.mjs';
-import { custom, services } from '../src/tools/index.mjs';
+import { custom } from '../src/tools/index.mjs';
 import careerAdvisor from '../src/gen/agents/career_advisor.gen.mjs';
 import { OWNER, PARTNER, lastCard, llmRequests, setup, tgCalls, until } from './helpers.mjs';
 
@@ -31,8 +31,8 @@ const step = (result, tool) => result.steps.find((s) => s.tool === tool);
 before(async () => {
   env = await setup(SCENARIOS);
   hitl = makeHitl({ db: env.db, tg: env.tg, ownerChatId: OWNER });
-  runner = makeAgentRunner({ db: env.db, llm: env.llm, tg: env.tg, hitl, services, custom });
-  server = makeServer({ runner, hitl, agents: new Map([['career_advisor', careerAdvisor], ['PlIL7Ut6tQDSBzyw', careerAdvisor]]) });
+  runner = makeAgentRunner({ db: env.db, llm: env.llm, tg: env.tg, hitl, custom });
+  server = makeServer({ runner, hitl, agents: new Map([[careerAdvisor.name, careerAdvisor], [careerAdvisor.id, careerAdvisor]]) });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
 });
@@ -91,7 +91,7 @@ test('B: Owner bricht ab -> nichts gespeichert, das Modell bekommt die Abbruch-M
 
 test('C: niemand tippt -> Karte läuft ab, nichts gespeichert, ein später Tipp bewirkt nichts', async () => {
   const quickHitl = makeHitl({ db: env.db, tg: env.tg, ownerChatId: OWNER, waitMs: 200 });
-  const quick = makeAgentRunner({ db: env.db, llm: env.llm, tg: env.tg, hitl: quickHitl, services, custom });
+  const quick = makeAgentRunner({ db: env.db, llm: env.llm, tg: env.tg, hitl: quickHitl, custom });
   const sent = tgCalls('sendMessage').length;
   const result = await ask('C', OWNER, quick);
   const card = lastCard(sent, OWNER);
@@ -177,10 +177,6 @@ test('Karte ohne Wartenden (Kern neu gestartet): der Tipp wird vermerkt, aber ni
   assert.equal(hitl.wake('kern-lost', 'owner'), false);
 });
 
-test('Vollständigkeit: was dem Kern für den Berater noch fehlt, ist benannt', () => {
-  // Zielbild der Etappe: leere Liste. Bis dahin hält diese Liste fest, was der Kern noch nicht kann.
-  assert.deepEqual(missingParts(careerAdvisor, { services, custom }), [
-    'service paperless:search_documents', 'service paperless:get_document', 'service paperless:ask_documents',
-    'agent.tool_fetch_telegram_file#Read sheet (extractFromFile)',
-  ]);
+test('Vollständigkeit: dem Kern fehlt für den Berater kein Baustein', () => {
+  assert.deepEqual(missingParts(careerAdvisor, { custom }), []);
 });

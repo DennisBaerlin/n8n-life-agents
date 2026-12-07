@@ -9,7 +9,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeAgentRunner } from '../src/agent.mjs';
 import { makeHitl } from '../src/hitl.mjs';
-import { custom, services } from '../src/tools/index.mjs';
+import { custom } from '../src/tools/index.mjs';
 import careerAdvisor from '../src/gen/agents/career_advisor.gen.mjs';
 import { OWNER, REPO, lastCard, setup, sleep, tgCalls } from './helpers.mjs';
 
@@ -40,7 +40,7 @@ let env; let runner; let stopTapping = false; const bundle = [];
 before(async () => {
   env = await setup(null, { llmPort: 8098, tgPort: 8099 });
   const hitl = makeHitl({ db: env.db, tg: env.tg, ownerChatId: OWNER, waitMs: 5000 });
-  runner = makeAgentRunner({ db: env.db, llm: env.llm, tg: env.tg, hitl, services, custom });
+  runner = makeAgentRunner({ db: env.db, llm: env.llm, tg: env.tg, hitl, custom });
   // Lehnt jede neue Karte ab, wie der Routing-Lauf der n8n-Suiten.
   (async () => {
     const seen = new Set();

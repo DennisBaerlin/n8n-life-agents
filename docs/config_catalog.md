@@ -187,6 +187,12 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `sticker_cooldown_hours` | `4` | integer 0..168 | Höchstens ein Sticker je Person in so vielen Stunden (0 = ohne Pause). | packages/core/db/migrations/R__fn_claim_persona_sticker.sql |
 | `stickers_enabled` | `true` | boolean | Gezeichnete Sticker vor manchen Antworten schicken (true/false). | packages/core/db/migrations/R__fn_claim_persona_sticker.sql |
 
+### core / runtime
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `kern_packages` | `none` | text | Pakete, deren Berater im neuen eigenen Dienst (kern) statt in n8n läuft; none = keines (im Test). | agent.sub_dispatch_agent / Runtime switch |
+
 ### core / schedule
 
 | Key | Standard | Typ | Bedeutung | Leser |

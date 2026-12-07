@@ -34,18 +34,11 @@ async function memoryWrite(db, { table }, sessionId, userText, answer) {
 }
 
 // Werkzeuge eines Agenten: Lese-Werkzeuge (Postgres) laufen direkt aus der Definition, Ablauf-Werkzeuge über den
-// Ablauf-Läufer (src/flow.mjs), Werkzeuge anderer Pakete (agent.sub_dispatch_tool) über services["<paket>:<dienst>"].
-const DISPATCH = 'agent.sub_dispatch_tool';
-const serviceOf = (tool) => makeScope().value(tool.inputs.service);
-// Was dem Kern für diesen Agenten noch fehlt: Dienste anderer Pakete ohne Baustein und Knoten ohne Übersetzung.
-export function missingParts(def, { services = {}, custom = {} } = {}) {
-  return [
-    ...def.tools.filter((t) => t.workflow === DISPATCH && !services[serviceOf(t)]).map((t) => `service ${serviceOf(t)}`),
-    ...untranslated(def.workflows, custom),
-  ];
-}
+// Ablauf-Läufer (src/flow.mjs); dazu zählen die Werkzeuge anderer Pakete, die der erzeugte Werkzeug-Verteiler vermittelt.
+// Was dem Kern für diesen Agenten noch fehlt: Knoten ohne Übersetzung und ohne Schritt von Hand.
+export function missingParts(def, { custom = {} } = {}) { return untranslated(def.workflows, custom); }
 function buildTools(def, start, deps) {
-  return def.tools.filter((tool) => tool.workflow !== DISPATCH || deps.services[serviceOf(tool)]).map((tool) => {
+  return def.tools.map((tool) => {
     const properties = {}; const required = [];
     for (const f of tool.fields) { properties[f.name] = { type: f.type, description: f.description }; if (f.required) required.push(f.name); }
     return {
@@ -60,16 +53,15 @@ function buildTools(def, start, deps) {
         // Start-Daten des Werkzeug-Ablaufs = seine Eingaben, wie der Agent sie bindet (Modell-Felder, feste Werte, chat_id).
         const toolStart = {};
         for (const [key, v] of Object.entries(tool.inputs)) toolStart[key] = scope.value(v);
-        if (tool.workflow === DISPATCH) return deps.services[toolStart.service](toolStart, ctx, deps);
-        const items = await runFlow(tool.workflow, toolStart, ctx, { ...deps, workflows: def.workflows });
+        const items = await runFlow(tool.workflow, toolStart, ctx, { ...deps, workflows: def.workflows, workflowIds: def.workflowIds });
         return items.length === 1 ? items[0] : items;
       },
     };
   });
 }
 
-export function makeAgentRunner({ db, llm, hitl, tg, services = {}, custom = {}, timeZone = 'Europe/Berlin' }) {
-  const deps = { db, llm, hitl, tg, services, custom, timeZone };
+export function makeAgentRunner({ db, llm, hitl, tg, credentials = {}, custom = {}, timeZone = 'Europe/Berlin' }) {
+  const deps = { db, llm, hitl, tg, credentials, custom, timeZone };
 
   async function run(def, { task, chat_id: chatId, call_depth: callDepth }) {
     if ((Number(callDepth) || 0) >= 2) return { ok: false, error: 'max_call_depth' };

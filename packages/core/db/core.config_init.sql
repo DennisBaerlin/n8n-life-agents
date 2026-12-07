@@ -97,6 +97,16 @@ ALTER TABLE core.config ADD CONSTRAINT config_bounds_check CHECK (
     ((minimum IS NULL AND maximum IS NULL) OR value_type IN ('integer', 'number'))
     AND (minimum IS NULL OR maximum IS NULL OR minimum <= maximum));
 
+-- category='runtime', key='kern_packages': Pakete, deren Agent im Dienst provisioning/kern statt in n8n antwortet, als Liste
+-- mit Komma ('none' = keines, kein Paket heißt so). Leser ist die Naht in agent.sub_dispatch_agent. Eigener CHECK statt eines neuen value_type: die
+-- Form gilt für genau diese Kategorie, und ein Tippfehler (Leerzeichen, Großbuchstabe) soll an der Eingabe scheitern,
+-- statt dass das Paket still bei n8n bleibt.
+ALTER TABLE core.config DROP CONSTRAINT IF EXISTS config_runtime_value_check;
+ALTER TABLE core.config ADD CONSTRAINT config_runtime_value_check CHECK (
+    category <> 'runtime'
+    OR (value ~ '^[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*$'
+        AND (default_value IS NULL OR default_value ~ '^[a-z][a-z0-9_]*(,[a-z][a-z0-9_]*)*$')));
+
 -- model_ref / model_default_ref: value bzw. default_value, aber nur bei category='model' (sonst
 -- NULL). PG kennt keinen Fremdschluessel mit WHERE — die generierten Spalten machen ihn moeglich: darauf je ein
 -- FK -> agent.ai_models(model_key) ON DELETE RESTRICT (ein genutztes Modell ist nicht loeschbar, ein Wert kann nie

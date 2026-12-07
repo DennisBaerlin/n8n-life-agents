@@ -1,6 +1,6 @@
 // server.mjs: HTTP-Eingang des Kerns, nur im Verbund unter 127.0.0.1 erreichbar (kein Zugang von außen, wie der Vorschalt-Dienst).
 //   POST /agent/run   {workflow_id | agent, task, chat_id, call_depth} -> Rückgabe des Agenten ({output} | {ok:false, ...})
-//                     Aufrufer ist die Naht in agent.sub_dispatch_agent, wenn der Schalter runtime.<paket> auf kern steht.
+//                     Aufrufer ist die Naht in agent.sub_dispatch_agent, wenn runtime.kern_packages das Paket nennt.
 //   POST /hitl/wake   ?run=<lauf>&stage=<stufe>  weckt eine wartende Karte (resume_url der Karte, gerufen von core.sub_hitl_tap);
 //                     trägt keine Wahl, der Wartende liest sie aus der Datenbank.
 //   GET  /health      {ok, agents}

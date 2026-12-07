@@ -257,6 +257,135 @@
     },
     {
       "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT (($1::jsonb)->>'package') = ANY (string_to_array(core.fn_config_require('core', 'runtime', 'kern_packages'), ',')) AS in_kern;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ package: String($('Start').item.json.package || '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -330,
+        100
+      ],
+      "id": "e4142f83-808f-58bc-b0c5-9ce35d74a691",
+      "name": "Runtime switch",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "79190688-758e-52df-8856-1df02af3c867",
+              "leftValue": "={{ $json.in_kern === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -220,
+        100
+      ],
+      "id": "0a03109c-2d28-58b6-b97e-d7b209e613d7",
+      "name": "Runs in kern?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8095/agent/run",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow_id: $('Start').item.json.workflow_id, task: $('Start').item.json.task, chat_id: String($('Start').item.json.chat_id || ''), call_depth: String($('Start').item.json.call_depth || '1') }) }}",
+        "options": {
+          "timeout": 1800000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        100
+      ],
+      "id": "a79b0d1b-45d6-5c79-84e6-ce7721e2a7ab",
+      "name": "Run in kern",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "27bcc7eb-788d-5d4b-89a5-9b52468da45e",
+              "leftValue": "={{ !JSON.stringify($json.error || '').includes('ECONNREFUSED') }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        100
+      ],
+      "id": "b7f1a09a-1692-5442-aa2f-392f6cda9a6f",
+      "name": "Kern answered?"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const b = $json.body;\nreturn { json: (b && typeof b === 'object' && !Array.isArray(b)) ? b : { ok: false, error: 'kern_failed' } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        100
+      ],
+      "id": "e23464bb-6b2b-5119-9746-e07075134d7d",
+      "name": "Kern result"
+    },
+    {
+      "parameters": {
         "workflowId": {
           "__rl": true,
           "value": "={{ $('Start').item.json.workflow_id }}",
@@ -314,7 +443,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Agent-Ergebnis unveraendert durchreichen. Nur wenn KEIN Text (output) kam — Eingangs-Gate des Agenten\n// ({ok:false,error}), Laufzeitfehler (onError -> {error}) — einen freundlichen Text ergaenzen, damit der\n// Telegram-Relay (liest .output) und das Router-Modell nie leer ausgehen.\n// Der Text kommt aus dem Textkatalog (core.dispatch.no_answer, Sprache des Absenders, geladen in 'Package status').\n// Ergebnis aus 'Run agent' selbst (davor liegt 'Close thinking lease', dessen Ausgabe die DB-Antwort ist).\nconst T = ($('Package status').first().json || {}).t || {};\nconst NO_ANSWER = T['core.dispatch.no_answer'] || 'core.dispatch.no_answer';\nconst EMPTY_OK = String($('Start').first().json.empty_ok || '') === 'true';\nconst out = [];\nfor (const item of $('Run agent').all()) {\n  const j = item.json || {};\n  if (typeof j.output === 'string' && j.output.trim() !== '') { out.push({ json: j }); continue; }\n  // Berater (empty_ok): eine leere Antwort ohne Fehler ist gewollt (Karte vorgeschlagen); der Orchestrator sendet die Karte\n  // am Laufende bzw. den festen Hinweis, wenn keine kam. Ein Fehler-Objekt bekommt weiter den freundlichen Text.\n  if (EMPTY_OK && typeof j.output === 'string' && !j.error && j.ok !== false) { out.push({ json: Object.assign({}, j, { output: '' }) }); continue; }\n  out.push({ json: Object.assign({}, j, { output: NO_ANSWER }) });\n}\nreturn out.length ? out : [{ json: { output: NO_ANSWER } }];",
+        "jsCode": "// Agent-Ergebnis unveraendert durchreichen. Nur wenn KEIN Text (output) kam — Eingangs-Gate des Agenten\n// ({ok:false,error}), Laufzeitfehler (onError -> {error}) — einen freundlichen Text ergaenzen, damit der\n// Telegram-Relay (liest .output) und das Router-Modell nie leer ausgehen.\n// Der Text kommt aus dem Textkatalog (core.dispatch.no_answer, Sprache des Absenders, geladen in 'Package status').\n// Ergebnis aus 'Run agent' selbst (davor liegt 'Close thinking lease', dessen Ausgabe die DB-Antwort ist); lief der Agent\n// im Kern, aus 'Kern result'. Nach einem Rueckfall sind beide gelaufen, dann zaehlt 'Run agent'.\nconst T = ($('Package status').first().json || {}).t || {};\nconst NO_ANSWER = T['core.dispatch.no_answer'] || 'core.dispatch.no_answer';\nconst EMPTY_OK = String($('Start').first().json.empty_ok || '') === 'true';\nconst out = [];\nfor (const item of ($('Run agent').isExecuted ? $('Run agent') : $('Kern result')).all()) {\n  const j = item.json || {};\n  if (typeof j.output === 'string' && j.output.trim() !== '') { out.push({ json: j }); continue; }\n  // Berater (empty_ok): eine leere Antwort ohne Fehler ist gewollt (Karte vorgeschlagen); der Orchestrator sendet die Karte\n  // am Laufende bzw. den festen Hinweis, wenn keine kam. Ein Fehler-Objekt bekommt weiter den freundlichen Text.\n  if (EMPTY_OK && typeof j.output === 'string' && !j.error && j.ok !== false) { out.push({ json: Object.assign({}, j, { output: '' }) }); continue; }\n  out.push({ json: Object.assign({}, j, { output: NO_ANSWER }) });\n}\nreturn out.length ? out : [{ json: { output: NO_ANSWER } }];",
         "mode": "runOnceForAllItems"
       },
       "type": "n8n-nodes-base.code",
@@ -363,7 +492,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**agent.sub_dispatch_agent — Core-Vermittler zu Paket-Agenten**\n\nDer Verteiler (agent.orchestrator.main_route) ruft Paket-Agenten und den Haushalts-Knopf (agent.guide, package core) NUR hierueber. Der Fehler-Durchlass an Run agent ist tragend: ohne ihn stuerzt der Knoten ab, sobald der Agent auf eine Freigabe wartet. Grund: n8n aktiviert einen Workflow nur, wenn alle FEST eingetragenen Execute-Workflow-Ziele existieren -> ohne installiertes Paket war der Bot taub.\n\n**Eingaben (fest vom Aufrufer, Build-Zeit):** workflow_id, package + task, chat_id, call_depth, empty_ok, thinking ('loop' = Paket-Befehle/-Onboarding-Tipps ohne eigene Anzeige; leer = KI-Weg, dort zeigt der Orchestrator die Anzeige). Anzeigename + Hinweise aus dem Textkatalog in der Sprache des Absenders (Package status).\n**Ablauf:** core.fn_package_status -> aktiv? [thinking='loop' + privater Chat: Open thinking lease (agent.thinking_lease) -> Show thinking (core.sub_show_thinking, fire-and-forget, Erneuerung alle 5 s)] + Run agent (AUSDRUCKS-ID = keine Aktivierungspruefung) -> Close thinking lease (Schalter weg + Draft-Fenster abwarten, VOR der Rückgabe = vor der Antwort; ohne Schalter No-op) -> Ensure output. Sonst Not available: Owner sieht `lifeagents package install|activate <pkg>`, Mitglieder \"nicht verfügbar\".\n**Kinder-Sicht:** feste Eingabe audience (Manifest provides.agents[].audience, fehlt = adults). Audience ok? laesst bei all jeden durch, sonst nur, wenn core.fn_sender_sees_household(chat_id) true ist (owner/partner, Regel der Mini-App); sonst Household only = {ok:false, error:household_only, output = core.dispatch.household_only} ohne Agent-Lauf. Fail-closed: ein DB-Fehler im Package status sperrt hier auch Erwachsene.\n**Rueckgabe:** immer ein Item mit .output (Relays + Router-Modell lesen es). Ensure output fuellt ein fehlendes oder leeres .output mit core.dispatch.no_answer; Ausnahme empty_ok='true' (der Aufrufer setzt es fuer Berater): eine leere Antwort ohne Fehler bleibt leer, weil der Berater eine Karte vorgeschlagen hat (der Orchestrator sendet sie am Laufende, sonst den festen Hinweis).\n**Anti-Loop:** Sub, kein Agent; call_depth nur durchgereicht. Naht-Lint: kein Core-Workflow traegt eine literale Paket-Workflow-ID.",
+        "content": "## Ablauf\n**agent.sub_dispatch_agent — Core-Vermittler zu Paket-Agenten**\n\nDer Verteiler (agent.orchestrator.main_route) ruft Paket-Agenten und den Haushalts-Knopf (agent.guide, package core) NUR hierueber. Der Fehler-Durchlass an Run agent ist tragend: ohne ihn stuerzt der Knoten ab, sobald der Agent auf eine Freigabe wartet. Grund: n8n aktiviert einen Workflow nur, wenn alle FEST eingetragenen Execute-Workflow-Ziele existieren -> ohne installiertes Paket war der Bot taub.\n\n**Eingaben (fest vom Aufrufer, Build-Zeit):** workflow_id, package + task, chat_id, call_depth, empty_ok, thinking ('loop' = Paket-Befehle/-Onboarding-Tipps ohne eigene Anzeige; leer = KI-Weg, dort zeigt der Orchestrator die Anzeige). Anzeigename + Hinweise aus dem Textkatalog in der Sprache des Absenders (Package status).\n**Ablauf:** core.fn_package_status -> aktiv? [thinking='loop' + privater Chat: Open thinking lease (agent.thinking_lease) -> Show thinking (core.sub_show_thinking, fire-and-forget, Erneuerung alle 5 s)] + Run agent (AUSDRUCKS-ID = keine Aktivierungspruefung) -> Close thinking lease (Schalter weg + Draft-Fenster abwarten, VOR der Rückgabe = vor der Antwort; ohne Schalter No-op) -> Ensure output. Sonst Not available: Owner sieht `lifeagents package install|activate <pkg>`, Mitglieder \"nicht verfügbar\".\n**Kinder-Sicht:** feste Eingabe audience (Manifest provides.agents[].audience, fehlt = adults). Audience ok? laesst bei all jeden durch, sonst nur, wenn core.fn_sender_sees_household(chat_id) true ist (owner/partner, Regel der Mini-App); sonst Household only = {ok:false, error:household_only, output = core.dispatch.household_only} ohne Agent-Lauf. Fail-closed: ein DB-Fehler im Package status sperrt hier auch Erwachsene.\n**Laufzeit-Schalter:** Runtime switch liest core.config runtime.kern_packages (Paket-Liste mit Komma; Lesefehler = n8n). Runs in kern? leitet nur um, wenn das Paket darin steht: Run in kern ruft den Dienst provisioning/kern (POST 127.0.0.1:8095/agent/run, wartet bis 30 Minuten, weil ein Lauf auf Karten warten kann) -> Kern answered? -> Kern result -> Close thinking lease. Nimmt der Kern die Verbindung nicht an (ECONNREFUSED), laeuft stattdessen Run agent; jede andere Stoerung endet als kern_failed ohne zweiten Lauf (eine bestaetigte Karte darf nie doppelt schreiben). Rueckweg: lifeagents config reset runtime kern_packages.\n**Rueckgabe:** immer ein Item mit .output (Relays + Router-Modell lesen es). Ensure output fuellt ein fehlendes oder leeres .output mit core.dispatch.no_answer; Ausnahme empty_ok='true' (der Aufrufer setzt es fuer Berater): eine leere Antwort ohne Fehler bleibt leer, weil der Berater eine Karte vorgeschlagen hat (der Orchestrator sendet sie am Laufende, sonst den festen Hinweis).\n**Anti-Loop:** Sub, kein Agent; call_depth nur durchgereicht. Naht-Lint: kein Core-Workflow traegt eine literale Paket-Workflow-ID.",
         "height": 300,
         "width": 520,
         "color": 4
@@ -429,7 +558,7 @@
           },
           {
             "index": 0,
-            "node": "Run agent",
+            "node": "Runtime switch",
             "type": "main"
           }
         ],
@@ -437,6 +566,75 @@
           {
             "index": 0,
             "node": "Household only",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Runtime switch": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Runs in kern?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Runs in kern?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Run in kern",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Run agent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Run in kern": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Kern answered?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Kern answered?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Kern result",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Run agent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Kern result": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Close thinking lease",
             "type": "main"
           }
         ]

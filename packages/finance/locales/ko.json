@@ -1553,8 +1553,6 @@
   "finance.advisor.plan_gaps_reserve": "계획에는 비상금이 있지만 아직 만들어지지 않았어요. 얼마를 모아 둘지 알려 주시면 만들어 드릴게요.",
   "finance.advisor.btn_plan_resume": "계획 계속 작성하기",
   "finance.advisor.btn_plan_resume_done": "계획 계속 작성함",
-  "finance.recurring_name.account_fee": "{name} 계좌 수수료",
-  "finance.recurring_name.depot_fee": "{name} 증권 계좌 수수료",
   "finance.advisor.list_join": "{a}, {b}",
   "finance.advisor.fx_rate_stale_manual": "{date}에 직접 입력하신 {currency} 환율이 이제 {days}일 지났어요. 아직 맞나요? 그렇다면 하실 일은 없고, 아니면 새 환율을 보내 주세요.",
   "finance.dialog.price_gap_stale_manual": "📉 {date}에 직접 입력하신 {name}의 시세가 이제 {days}일 지났어요. 아직 맞나요? 그렇다면 하실 일은 없고, 아니면 새 시세를 보내 주세요.",

@@ -129,7 +129,69 @@
           "id": "__CRED_POSTGRES_FINANCE_RW__",
           "name": "Postgres finance_rw (read-write)"
         }
-      }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "10656257-1980-50bb-b572-c4bc8bf5f469",
+              "leftValue": "={{ $json.plan_status !== undefined && $json.plan_status !== null }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        770,
+        -160
+      ],
+      "id": "07710fbc-4a9b-57e6-89da-1849f8c455b0",
+      "name": "Plan found?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2905b9fb-7317-52c7-a259-f3fcfcd48b3a",
+              "name": "ok",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "d2ca700e-651a-5472-bec5-0f85ca4e0b44",
+              "name": "error",
+              "value": "=The savings plan could not be read (it may have just been removed). Call the tool again.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        240
+      ],
+      "id": "7b5b6048-ff32-531f-a6cf-7baa2b1e038d",
+      "name": "Plan not found"
     },
     {
       "parameters": {
@@ -566,7 +628,25 @@
         [
           {
             "index": 0,
+            "node": "Plan found?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Plan found?": {
+      "main": [
+        [
+          {
+            "index": 0,
             "node": "Dry run",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Plan not found",
             "type": "main"
           }
         ]

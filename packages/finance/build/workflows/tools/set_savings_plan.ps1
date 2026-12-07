@@ -19,6 +19,10 @@ function Build-SetSavingsPlan {
     $readCur = Build-Pg 'Read Current' @(220, 0) `
         "=SELECT sp.symbol, sp.security_name, ABS(rp.amount) AS current_amount, (SELECT a.currency FROM finance.accounts a WHERE a.id = rp.account_id) AS currency, sp.status::text AS plan_status FROM finance.savings_plans sp LEFT JOIN finance.recurring_payments rp ON rp.id = sp.recurring_payment_id WHERE sp.id = ((`$1::jsonb)->>'id')::int;" `
         ([ordered]@{ id = '$(''Resolve Savings Plan'').item.json.id' })
+    # Zwischen Resolve und Read kann die Zeile verschwinden -> Tool-Fehler statt stillem Ende (New-RequiredRowGate).
+    $found = New-RequiredRowGate -Read $readCur -KeyField 'plan_status' -IfName 'Plan found?' -ErrName 'Plan not found' `
+        -IfPos @(330, -160) -ErrPos @(440, -200) `
+        -NotFoundExpr '=The savings plan could not be read (it may have just been removed). Call the tool again.'
 
     # Optionale beguenstigte Person aufloesen (Name -> Slug; leer = unveraendert).
     $pg = New-PersonGate -Field 'beneficiary_person' -Label 'beneficiary' -Pos @(220, 360) -ErrPos @(660, 480) `
@@ -105,7 +109,7 @@ function Build-SetSavingsPlan {
         'Ende an der Raten-Kette, Erinnerung kommt vom Bank-Ende-Cron' `
         'valid_to = letzter gültiger Tag (inklusiv). Die fn setzt das Ende am Kopf der Kette (Status unverändert; erinnert wird nur ein aktiver Plan) und lehnt ab: zusammen mit Betrag/Rhythmus/Tagen/Status (end_separately; der Agent bietet dann zwei Karten nacheinander an), Ende <= heute (end_not_future), Plan schon beendet (plan_ended, erst reaktivieren), keine offene Ausführung des Kopfs vor dem Ende, auch Ende vor einer geplanten Änderung (no_execution_before_end, frühestes Ende im reason). Monat ohne Jahr (1-12) oder YYYY-MM rechnet die fn auf das Monatsende. Kartenzeile Letzte Ausführung = last_execution aus dem Probelauf (fn_recurring_last_due, nie vom Modell); dazu die Spar-Deckung nur als Bericht. Viele Broker kennen kein Enddatum: Bank-Hinweis bank_stop_until sagt das, agent.finance.cron_remind_bank_end erinnert 3 Tage nach der letzten Ausführung (Zusatzzeile nur, wenn diese Erinnerung an ist und die letzte Ausführung noch kommt).' 300 300
 
-    $nodes = @($trig, $resPlan, $rg.If, $rg.Err, $readCur, $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2],
+    $nodes = @($trig, $resPlan, $rg.If, $rg.Err, $readCur, $found.If, $found.Err, $pg.Resolve, $pg.If, $pg.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2],
                $at.WriteOk, $at.Reject, $ret, $stickyDry, $stickyFn, $stickyEnd)
 
     $conns = [ordered]@{
@@ -115,7 +119,11 @@ function Build-SetSavingsPlan {
             @( E 'Read Current' ),
             @( E 'Savings Plan ambiguous' )
         ) }
-        'Read Current'           = @{ main = @( ,@( E 'Resolve Person' ) ) }
+        'Read Current'           = @{ main = @( ,@( E 'Plan found?' ) ) }
+        'Plan found?' = @{ main = @(
+            @( E 'Resolve Person' ),
+            @( E 'Plan not found' )
+        ) }
         'Resolve Person'         = @{ main = @( ,@( E 'Person invalid?' ) ) }
         'Person invalid?'        = @{ main = @(
             @( E 'Person unresolved' ),

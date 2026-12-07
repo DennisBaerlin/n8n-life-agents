@@ -18,6 +18,10 @@ function Build-CloseSavingsGoal {
     $readGoal = Build-Pg 'Read Goal' @(660, 0) `
         "=SELECT g.target_amount, g.target_date::text AS target_date, g.status::text AS goal_status, COALESCE((SELECT current_amount FROM finance.savings_goal_progress p WHERE p.id = g.id), 0) AS current_amount FROM finance.savings_goals g WHERE g.id = ((`$1::jsonb)->>'id')::int;" `
         ([ordered]@{ id = '$(''Resolve Savings Goal'').item.json.id' })
+    # Zwischen Resolve und Read kann die Zeile verschwinden -> Tool-Fehler statt stillem Ende (New-RequiredRowGate).
+    $found = New-RequiredRowGate -Read $readGoal -KeyField 'goal_status' -IfName 'Goal found?' -ErrName 'Goal not found' `
+        -IfPos @(770, -160) -ErrPos @(880, 240) `
+        -NotFoundExpr '=The savings goal could not be read (it may have just been removed). Call the tool again.'
 
     $wg = New-FnWriteGate -Fn 'finance.fn_close_savings_goal' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Close goal (atomic)' `
@@ -68,7 +72,7 @@ function Build-CloseSavingsGoal {
         'core.fn_dry_run (DB ist das Gesetz)' `
         'Dry run = fn_close_savings_goal mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (outcome=completed bei Restreserve ohne force, unbekanntes outcome; nicht gefunden oder mehrdeutig endet schon vorher an Savings Goal unique? als Tool-Fehler mit Kandidaten, über denselben Auflöser fn_resolve_savings_goal wie die fn) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
-    $nodes = @($trig, $resGoal, $rg.If, $rg.Err, $readGoal) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+    $nodes = @($trig, $resGoal, $rg.If, $rg.Err, $readGoal, $found.If, $found.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
                $at.WriteOk, $at.Reject, $ret, $stickyFn,
                $stickyDry)
 
@@ -79,7 +83,11 @@ function Build-CloseSavingsGoal {
             @( E 'Read Goal' ),
             @( E 'Savings Goal ambiguous' )
         ) }
-        'Read Goal'              = @{ main = @( ,@( E 'Dry run' ) ) }
+        'Read Goal'              = @{ main = @( ,@( E 'Goal found?' ) ) }
+        'Goal found?' = @{ main = @(
+            @( E 'Dry run' ),
+            @( E 'Goal not found' )
+        ) }
         'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }
         'Dry run ok?'            = @{ main = @(
             @( E 'Build Approval Summary' ),

@@ -135,7 +135,69 @@
           "id": "__CRED_POSTGRES_FINANCE_RW__",
           "name": "Postgres finance_rw (read-write)"
         }
-      }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ad38b79e-8ae1-5798-bf65-903344235af0",
+              "leftValue": "={{ $json.goal_status !== undefined && $json.goal_status !== null }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        770,
+        -160
+      ],
+      "id": "2e2f049a-3950-5894-b58b-c8a6a80b8de5",
+      "name": "Goal found?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "3f168aaf-ba12-5cb1-a9b3-4612be082b6f",
+              "name": "ok",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "ed2f7ad3-b316-5ee8-935e-7b6d72302519",
+              "name": "error",
+              "value": "=The savings goal could not be read (it may have just been removed). Call the tool again.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        880,
+        240
+      ],
+      "id": "c6663f79-53eb-5bf1-92a3-3701d8b721c3",
+      "name": "Goal not found"
     },
     {
       "parameters": {
@@ -578,7 +640,25 @@
         [
           {
             "index": 0,
+            "node": "Goal found?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Goal found?": {
+      "main": [
+        [
+          {
+            "index": 0,
             "node": "Dry run",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Goal not found",
             "type": "main"
           }
         ]

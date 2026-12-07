@@ -569,7 +569,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/derived_input_lint.ps1
         pass_filenames: false
-        files: ^(packages/[^/]+/(workflows/.*\.json|manifest\.json)|scripts/(derived_input_lint\.ps1|build/derived_input_allowlist\.json|build/lib/approval_matrix\.ps1))$
+        files: ^(packages/[^/]+/(workflows/.*\.json|manifest\.json)|scripts/(derived_input_lint\.ps1|build/derived_input_allowlist\.json|build/lib/(approval_matrix|file_cache)\.ps1))$
 
       - id: threshold-literal-lint
         priority: 10

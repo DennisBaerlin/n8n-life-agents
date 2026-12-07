@@ -19,6 +19,10 @@ function Build-CloseInsurance {
     $readIns = Build-Pg 'Read Insurance' @(660, 0) `
         "=SELECT i.insurance_company, ip.full_name AS policyholder, finance.fn_annual_equivalent(abs(rc.amount), rc.schedule_interval, rc.schedule_unit, COALESCE(cardinality(rc.schedule_days_of_month), 1)) AS annual_premium, i.status::text AS ins_status FROM finance.insurances i LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(i.recurring_payment_id, current_date) LEFT JOIN core.fn_household_persons() ip ON ip.person_id = i.policyholder_person_id WHERE i.id = ((`$1::jsonb)->>'id')::int;" `
         ([ordered]@{ id = '$(''Resolve Insurance'').item.json.id' })
+    # Zwischen Resolve und Read kann die Zeile verschwinden -> Tool-Fehler statt stillem Ende (New-RequiredRowGate).
+    $found = New-RequiredRowGate -Read $readIns -KeyField 'ins_status' -IfName 'Insurance found?' -ErrName 'Insurance not found' `
+        -IfPos @(770, -160) -ErrPos @(880, 240) `
+        -NotFoundExpr '=The policy could not be read (it may have just been removed). Call the tool again.'
 
     $wg = New-FnWriteGate -Fn 'finance.fn_close_insurance' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Close insurance (atomic)' `
@@ -59,7 +63,7 @@ function Build-CloseInsurance {
         'core.fn_dry_run (DB ist das Gesetz)' `
         'Dry run = fn_close_insurance mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (korrigierbare Ablehnungen der fn; nicht gefunden oder mehrdeutig endet schon vorher an Insurance unique? als Tool-Fehler mit Kandidaten, über denselben Auflöser fn_resolve_insurance wie die fn) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
-    $nodes = @($trig, $resIns, $rg.If, $rg.Err, $readIns) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+    $nodes = @($trig, $resIns, $rg.If, $rg.Err, $readIns, $found.If, $found.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
                $at.WriteOk, $at.Reject, $ret, $stickyFn,
                $stickyDry)
 
@@ -70,7 +74,11 @@ function Build-CloseInsurance {
             @( E 'Read Insurance' ),
             @( E 'Insurance ambiguous' )
         ) }
-        'Read Insurance'         = @{ main = @( ,@( E 'Dry run' ) ) }
+        'Read Insurance'         = @{ main = @( ,@( E 'Insurance found?' ) ) }
+        'Insurance found?' = @{ main = @(
+            @( E 'Dry run' ),
+            @( E 'Insurance not found' )
+        ) }
         'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }
         'Dry run ok?'            = @{ main = @(
             @( E 'Build Approval Summary' ),

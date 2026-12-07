@@ -18,6 +18,10 @@ function Build-CloseSavingsPlan {
     $readPlan = Build-Pg 'Read Plan' @(660, 0) `
         "=SELECT sp.symbol, sp.security_name, sp.status::text AS plan_status, ABS(rp.amount) AS plan_amount, (SELECT a.currency FROM finance.accounts a WHERE a.id = rp.account_id) AS currency FROM finance.savings_plans sp LEFT JOIN finance.recurring_payments rp ON rp.id = sp.recurring_payment_id WHERE sp.id = ((`$1::jsonb)->>'id')::int;" `
         ([ordered]@{ id = '$(''Resolve Savings Plan'').item.json.id' })
+    # Zwischen Resolve und Read kann die Zeile verschwinden -> Tool-Fehler statt stillem Ende (New-RequiredRowGate).
+    $found = New-RequiredRowGate -Read $readPlan -KeyField 'plan_status' -IfName 'Plan found?' -ErrName 'Plan not found' `
+        -IfPos @(770, -160) -ErrPos @(880, 240) `
+        -NotFoundExpr '=The savings plan could not be read (it may have just been removed). Call the tool again.'
 
     $wg = New-FnWriteGate -Fn 'finance.fn_close_savings_plan' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Close plan (atomic)' `
@@ -57,7 +61,7 @@ function Build-CloseSavingsPlan {
         'core.fn_dry_run (DB ist das Gesetz)' `
         'Dry run = fn_close_savings_plan mit denselben Werten wie der echte Write, immer zurückgerollt. Ablehnung ok:false (korrigierbare Ablehnungen der fn; nicht gefunden oder mehrdeutig endet schon vorher an Savings Plan unique? als Tool-Fehler mit Kandidaten, über denselben Auflöser fn_resolve_savings_plan wie die fn) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte; Hinweis-Zeilen der fn (card_lines) hängen unten an. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 220 440
 
-    $nodes = @($trig, $resPlan, $rg.If, $rg.Err, $readPlan) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
+    $nodes = @($trig, $resPlan, $rg.If, $rg.Err, $readPlan, $found.If, $found.Err) + $wg.Nodes + @($summary, $at.Request, $at.Approved, $retCancelled,
                $at.WriteOk, $at.Reject, $ret, $stickyFn,
                $stickyDry)
 
@@ -68,7 +72,11 @@ function Build-CloseSavingsPlan {
             @( E 'Read Plan' ),
             @( E 'Savings Plan ambiguous' )
         ) }
-        'Read Plan'              = @{ main = @( ,@( E 'Dry run' ) ) }
+        'Read Plan'              = @{ main = @( ,@( E 'Plan found?' ) ) }
+        'Plan found?' = @{ main = @(
+            @( E 'Dry run' ),
+            @( E 'Plan not found' )
+        ) }
         'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }
         'Dry run ok?'            = @{ main = @(
             @( E 'Build Approval Summary' ),

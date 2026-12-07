@@ -339,6 +339,20 @@ if (Test-Rule 'W6g') {
     }
 }
 
+# --- W6h: Inits laufen bei jedem Apply, DROP + ADD sperrt die Tabelle und prueft jede Zeile neu ---------------------------
+if (Test-Rule 'W6h') {
+    foreach ($file in $sqlFiles | Where-Object { $_.name -like '*_init.sql' }) {
+        foreach ($m in [regex]::Matches($file.mask, '(?i)\bDROP\s+CONSTRAINT\s+(?:IF\s+EXISTS\s+)?(\w+)')) {
+            if ($file.mask -notmatch "(?i)\bADD\s+CONSTRAINT\s+$($m.Groups[1].Value)\b") { continue }
+            $before = $file.mask.Substring(0, $m.Index)
+            # Block-IF ohne die DDL-Form "IF [NOT] EXISTS <name>".
+            $open = [regex]::Matches($before, '(?i)(?<!\bEND\s+)\bIF\b(?!\s+(NOT\s+)?EXISTS\s+[A-Za-z_"])').Count
+            if ($open -gt [regex]::Matches($before, '(?i)\bEND\s+IF\b').Count) { continue }
+            Add-Finding 'W6h' $file $m.Index "Constraint $($m.Groups[1].Value) wird bei jedem Apply neu gebaut -> nur bei abweichender Definition (IF ... pg_get_constraintdef) oder einmalig per V__"
+        }
+    }
+}
+
 # --- Abschluss -------------------------------------------------------------------------------------------------------
 $total = 0; foreach ($k in $counts.Keys) { $total += $counts[$k] }
 if ($total -eq 0) { Write-Host "sql_pattern_lint: OK ($($sqlFiles.Count) SQL-Dateien)" -ForegroundColor Green }

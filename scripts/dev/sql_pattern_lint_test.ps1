@@ -109,5 +109,13 @@ Test-Body 'W6g' 'Maskierter Unterstrich ist gruen' "IF v_x LIKE 'test\_%' AND v_
 Test-Body 'W6g' 'starts_with und Muster ohne Unterstrich sind gruen' "IF starts_with(v_x, 'test_') OR v_x LIKE 'abc%' THEN NULL; END IF;" $false
 Test-Body 'W6g' 'LIKE nur im Text ist gruen' "RAISE NOTICE 'x LIKE a_b';" $false
 
+# --- W6h: DROP + ADD CONSTRAINT bei jedem Apply ----------------------------------------------------------------------------
+$initPath = 'packages\x\db\x.tables_init.sql'
+$swap = "ALTER TABLE x.t DROP CONSTRAINT IF EXISTS t_chk;`nALTER TABLE x.t ADD CONSTRAINT t_chk CHECK (n > 0);"
+Test-Case 'W6h' 'Unbedingtes DROP und ADD ist rot' @{ $initPath = $swap } $true '[W6h] packages/x/db/x.tables_init.sql:1'
+Test-Case 'W6h' 'In einem DO-Block ohne IF ist rot' @{ $initPath = "DO `$`$ BEGIN`n$swap`nEND `$`$;" } $true
+Test-Case 'W6h' 'Nur bei Abweichung (IF) ist gruen' @{ $initPath = "DO `$`$ BEGIN`nIF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 't_chk') THEN`n$swap`nEND IF;`nEND `$`$;" } $false
+Test-Case 'W6h' 'Reines Aufraeumen und neuer Constraint sind gruen' @{ $initPath = "ALTER TABLE x.t DROP CONSTRAINT IF EXISTS t_alt;`nIF true THEN END IF;`nALTER TABLE x.t ADD CONSTRAINT t_neu CHECK (n > 0);" } $false
+
 if ($fails -eq 0) { Write-Host 'sql_pattern_lint_test: alle Faelle bestanden' }
 exit ([Math]::Min($fails, 255))

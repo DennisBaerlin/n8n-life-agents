@@ -13,7 +13,7 @@
 CREATE OR REPLACE FUNCTION finance.fn_book_dividend(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
-    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', true);
+    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
     v_account INT;
     v_holding INT;
     v_date    DATE;

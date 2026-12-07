@@ -65,7 +65,7 @@ BEGIN
            AND EXISTS (SELECT 1 FROM agent.handoff_tasks h
                         WHERE h.domain = p_domain AND h.status IN ('open', 'working')
                           AND (position(lower(nm) IN lower(h.text)) > 0
-                               OR EXISTS (SELECT 1 FROM jsonb_each_text(h.payload) v WHERE lower(btrim(v.value)) = lower(btrim(nm))))));
+                               OR EXISTS (SELECT 1 FROM jsonb_each_text(h.payload) v WHERE core.fn_text_same(v.value, nm)))));
 END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_advisor_handoff_mentions(text, text[]) FROM public;

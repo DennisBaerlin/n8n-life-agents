@@ -10,7 +10,7 @@
 --   Betraege nativ in der Kontowaehrung (currency im Return fuer Tool/Approval).
 --   Korrigierbar (kein Write) -> {ok:false, reason} ueber finance.fn_reconcile_blocker (eine Adresse mit Batch +
 --   Vorschau): Depot-/Kreditkonto; Stichtag in der Zukunft; Stichtag vor dem letzten Abgleich; vorher (ohne Sperre)
---   fehlender/leerer confirmed_balance; nicht aufloesbares Datum -> {ok:false, code:'invalid_date'}.
+--   fehlender/leerer/unlesbarer confirmed_balance (fn_resolve_numeric_inputs); nicht aufloesbares Datum -> {ok:false, code:'invalid_date'}.
 --   Offene Vorkommen: der bestaetigte Saldo enthaelt alle Bewegungen bis zum Stichtag. Offene
 --   Dauerauftrags-Vorkommen dieses Kontos (Quelle oder Transfer-Ziel) mit Faelligkeit <= Stichtag - 10 Tage und offene
 --   Zins-Vorkommen mit value_date <= Stichtag - 10 sind damit erledigt (passiert oder ausgefallen, der Saldo sagt es)
@@ -28,7 +28,7 @@ CREATE OR REPLACE FUNCTION finance.fn_reconcile_account(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_account   INT     := (p->>'account_id')::int;
-    v_confirmed NUMERIC := NULLIF(p->>'confirmed_balance', '')::numeric;
+    v_confirmed NUMERIC := finance.fn_parse_numeric_or_null(p->>'confirmed_balance', false);
     v_date      DATE;
     v_db_bal    NUMERIC;
     v_diff      NUMERIC;
@@ -40,7 +40,11 @@ DECLARE
     v_n         JSONB;
     v_skip_list JSONB;
     v_dates     JSONB;
+    v_nums      JSONB;
 BEGIN
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['confirmed_balance']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- relative Datumsangabe ("yesterday") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p, ARRAY['reconciliation_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;

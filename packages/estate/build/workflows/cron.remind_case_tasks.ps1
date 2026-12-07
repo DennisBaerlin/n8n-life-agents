@@ -32,11 +32,10 @@ function Build-EstateCronRemindCaseTasks {
   SELECT ct.id, ct.title, ct.due_date, ct.hardness, hp.full_name AS subject,
          -- Titel-Bausteine aus der einen Adresse (estate.fn_case_task_title_parts; der est:-Knopf nennt denselben Titel)
          tp->>'title_key' AS title_key, tp->>'title_suffix' AS title_suffix
-  FROM estate.case_tasks ct
-  JOIN estate.cases c ON c.id = ct.case_id AND c.status = 'open'
-  LEFT JOIN LATERAL (SELECT full_name FROM core.fn_household_persons() WHERE person_id = c.subject_person_id) hp ON true
+  -- Auswahl "faellig" aus der einen Adresse (estate.fn_case_tasks_due; dieselbe Auswahl pruefen die DB-Tests)
+  FROM estate.fn_case_tasks_due() ct
+  LEFT JOIN LATERAL (SELECT full_name FROM core.fn_household_persons() WHERE person_id = ct.subject_person_id) hp ON true
   LEFT JOIN LATERAL estate.fn_case_task_title_parts(ct.id) tp ON true
-  WHERE ct.status = 'open' AND ct.due_date IS NOT NULL AND ct.due_date <= CURRENT_DATE + 3
 ),
 latched AS MATERIALIZED (
   SELECT d.*, core.fn_should_notify('estate', 'case_task:' || d.id, INTERVAL '3 days') AS notify FROM due d
@@ -88,7 +87,7 @@ return [{ json: { count: tasks.length, top_id: String(tasks[0].id), message: hea
 
     $stickyOverview = Build-Sticky 'Überblick' @(-1140, -320) `
         'agent.estate.cron_remind_case_tasks — täglicher Fristen-Reminder (always-on)' `
-        'Schedule (schedule.remind_case_tasks, Default 10:00) -> Cron enabled? (fn_package_active(estate) AND cron_enable.remind_case_tasks; Default true always-on, KEIN Chat-Toggle) -> Collect due tasks (offene fällige/überfällige Tasks offener Fälle, 3-Tage-Vorlauf; je Task Latch core.fn_should_notify Cooldown 3 Tage -> kein tägliches Spam, überfällige werden periodisch neu erinnert) -> Build reminder (EINE aggregierte Karte, dringlichste zuerst; Vorlagen-Aufgaben mit Katalog-Titel estate.task.<key>.title, manuelle und fan_out-Aufgaben ohne Sonderfall-Zeile mit gespeichertem Titel; Texte + Knöpfe in Owner-Sprache aus derselben Collect-Anweisung wie der Latch, core.fn_ui_texts_for; Datum per Intl) -> Anything due? -> Send (est:-Buttons für die OBERSTE Aufgabe: est:done/est:skip -> core.callback_handlers est -> estate.fn_handle_case_task_callback, owner-first). No-op ohne offenen Fall/ohne fällige Tasks. KEINE monitor_triggers-Zeilen (Cron-vs-Trigger-Gesetz). Cred estate_rw.' 340 720
+        'Schedule (schedule.remind_case_tasks, Default 10:00) -> Cron enabled? (fn_package_active(estate) AND cron_enable.remind_case_tasks; Default true always-on, KEIN Chat-Toggle) -> Collect due tasks (Auswahl aus estate.fn_case_tasks_due: offene fällige/überfällige Tasks offener Fälle, 3-Tage-Vorlauf; je Task Latch core.fn_should_notify Cooldown 3 Tage -> kein tägliches Spam, überfällige werden periodisch neu erinnert) -> Build reminder (EINE aggregierte Karte, dringlichste zuerst; Vorlagen-Aufgaben mit Katalog-Titel estate.task.<key>.title, manuelle und fan_out-Aufgaben ohne Sonderfall-Zeile mit gespeichertem Titel; Texte + Knöpfe in Owner-Sprache aus derselben Collect-Anweisung wie der Latch, core.fn_ui_texts_for; Datum per Intl) -> Anything due? -> Send (est:-Buttons für die OBERSTE Aufgabe: est:done/est:skip -> core.callback_handlers est -> estate.fn_handle_case_task_callback, owner-first). No-op ohne offenen Fall/ohne fällige Tasks. KEINE monitor_triggers-Zeilen (Cron-vs-Trigger-Gesetz). Cred estate_rw.' 340 720
 
     $nodes = @($trig, $gate, $ifEnabled, $off, $collect, $build, $ifAny, $quiet, $send, $stickyOverview)
     $conns = [ordered]@{

@@ -14,7 +14,7 @@ DECLARE
     v_card jsonb;
     v_list text;
 BEGIN
-    IF COALESCE(p_chat_id, '') ~ '^[0-9]{1,18}$' THEN v_s := agent.fn_resolve_sender(p_chat_id::bigint); END IF;
+    IF core.fn_chat_id_numeric(p_chat_id) THEN v_s := agent.fn_resolve_sender(p_chat_id::bigint); END IF;
     IF v_s->>'person_id' IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'The sender is not a known household member.');
     END IF;

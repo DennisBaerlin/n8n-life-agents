@@ -25,7 +25,7 @@ DECLARE
     v_n     int;
     v_done  jsonb;
 BEGIN
-    IF v_chat ~ '^[0-9]{1,18}$' THEN v_s := agent.fn_resolve_sender(v_chat::bigint); END IF;
+    IF core.fn_chat_id_numeric(v_chat) THEN v_s := agent.fn_resolve_sender(v_chat::bigint); END IF;
     v_lang := agent.fn_person_lang(v_s->>'person_id')->>'lang';
     IF v_s->>'role' IS NULL OR v_s->>'role' NOT IN ('owner', 'partner') THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'not_allowed', 'toast', core.fn_ui_text('finance.bank_todo.toast_not_yours', v_lang));

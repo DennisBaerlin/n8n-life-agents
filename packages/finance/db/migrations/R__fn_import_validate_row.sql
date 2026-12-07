@@ -80,7 +80,7 @@ BEGIN
                  WHERE k IN ('opening_balance','interest_rate','annual_premium','premium_amount','coverage_amount','current_value',
                              'contribution_amount','guaranteed_monthly_pension','amount','target_amount',
                              'monthly_savings_rate','original_amount','current_balance','monthly_annuity',
-                             'shares','price_per_share','order_fee','reached_claim','projection','em_monthly')
+                             'shares','price_per_share','order_fee','reached_claim','projection','em_monthly','already_saved','earning_points','scenario_1pct','scenario_2pct')
     LOOP
         IF NULLIF(p->>v_key,'') IS NOT NULL THEN
             BEGIN PERFORM (p->>v_key)::numeric;

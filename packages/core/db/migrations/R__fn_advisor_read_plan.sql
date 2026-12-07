@@ -68,7 +68,7 @@ BEGIN
         IF core.fn_is_free_sql_session() THEN
             RETURN;
         END IF;
-        IF p_chat_id ~ '^[0-9]{1,18}$' THEN
+        IF core.fn_chat_id_numeric(p_chat_id) THEN
             v_pid := agent.fn_resolve_sender(p_chat_id::bigint) ->> 'person_id';
         END IF;
         IF v_pid IS NULL THEN

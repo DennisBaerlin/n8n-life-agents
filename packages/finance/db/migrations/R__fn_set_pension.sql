@@ -25,7 +25,7 @@
 --   effective (aufgeloeste relative Daten; mit current_value auch das gespeicherte value_updated_at)}; nur bei geaendertem oder erstem Beitrag zusaetzlich split, previous_id (nur Split),
 --   first_due (erster Termin mit dem neuen Beitrag), contribution_amount (je Abbuchung), monthly_contribution (Monatswert),
 --   previous_contribution_amount (Beitrag davor am Stichtag; fehlt beim ersten Beitrag).
---   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, current_value<0, unbekannter status/Rhythmus,
+--   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), current_value<0, unbekannter status/Rhythmus,
 --   gesetzliche Rente mit Monatsrente/Wert oder als zweite aktive der Person, Beitrag <= 0, Rhythmus/Stichtag ohne Beitrag,
 --   Konto ausser beim ersten Beitrag, Beitrag an einer nicht aktiven Vorsorge, erster Beitrag ohne effective_from/Konto
 --   oder auf ein nicht buchbares Konto, Stichtag vor einer geplanten Aenderung, Split-Guards) -> {ok:false}.
@@ -37,7 +37,7 @@ CREATE OR REPLACE FUNCTION finance.fn_set_pension(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_id       INT     := (p->>'pension_id')::int;
-    v_cv       NUMERIC := NULLIF(p->>'current_value', '')::numeric;
+    v_cv       NUMERIC := finance.fn_parse_numeric_or_null(p->>'current_value', false);
     v_status   finance.pension_status;   -- Cast erst nach dem Enum-Guard
     v_reason   TEXT    := COALESCE(finance.fn_enum_reason('finance.pension_status'::regtype, p->>'status', 'status'),
                                    finance.fn_enum_reason('finance.schedule_unit'::regtype, p->>'schedule_unit', 'schedule_unit'));
@@ -46,7 +46,7 @@ DECLARE
     v_dates    JSONB;
     v_reopen   JSONB;
     v_today    DATE    := core.fn_today();
-    v_contrib  NUMERIC := NULLIF(p->>'contribution_amount', '')::numeric;
+    v_contrib  NUMERIC := finance.fn_parse_numeric_or_null(p->>'contribution_amount', false);
     v_eff      DATE;
     v_interval SMALLINT;
     v_unit     finance.schedule_unit;
@@ -56,11 +56,16 @@ DECLARE
     v_added    BOOLEAN := false;
     v_chg      JSONB;
     v_post     JSONB   := '{}'::jsonb;
+    v_nums     JSONB;
 BEGIN
     -- Vereinbarte Plan-Aufgabe (Uebergabe Berater -> Buchhalter): pruefen, schreiben, abschliessen in einer Transaktion
     IF NULLIF(btrim(COALESCE(p->>'handoff_task_id', '')), '') IS NOT NULL THEN
         RETURN finance.fn_with_handoff('finance.fn_set_pension(jsonb)'::regprocedure, p);
     END IF;
+    -- unlesbare Zahl -> {ok:false}; sonst bliebe der alte Wert still stehen (leer = unveraendert)
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['current_value', 'contribution_amount', 'guaranteed_monthly_pension']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- relative Datumsangaben ("yesterday") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p, ARRAY['value_updated_at', 'retirement_start_date', 'effective_from']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
@@ -166,7 +171,7 @@ BEGIN
                                              THEN COALESCE(NULLIF(p->>'value_updated_at', '')::date, v_today)
                                              ELSE COALESCE(NULLIF(p->>'value_updated_at', '')::date, value_updated_at)
                                          END,
-            guaranteed_monthly_pension = COALESCE(NULLIF(p->>'guaranteed_monthly_pension', '')::numeric, guaranteed_monthly_pension),
+            guaranteed_monthly_pension = COALESCE(finance.fn_parse_numeric_or_null(p->>'guaranteed_monthly_pension', false), guaranteed_monthly_pension),
             retirement_start_date      = COALESCE(NULLIF(p->>'retirement_start_date', '')::date, retirement_start_date),
             status                     = COALESCE(v_status, status),
             notes                      = COALESCE(NULLIF(p->>'notes', ''), notes)

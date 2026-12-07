@@ -27,7 +27,7 @@ DECLARE
     v_role   text;
     v_list   jsonb;
 BEGIN
-    IF p_chat_id ~ '^[0-9]{1,18}$' THEN
+    IF core.fn_chat_id_numeric(p_chat_id) THEN
         v_sender := agent.fn_resolve_sender(p_chat_id::bigint);
     END IF;
     IF COALESCE((v_sender->>'found')::boolean, false) IS NOT TRUE THEN

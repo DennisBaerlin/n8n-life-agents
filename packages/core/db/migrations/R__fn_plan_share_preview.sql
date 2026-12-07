@@ -17,7 +17,7 @@ AS $$
 DECLARE
     v_names jsonb;
 BEGIN
-    IF p_chat_id IS NULL OR p_chat_id !~ '^[0-9]{1,18}$'
+    IF NOT core.fn_chat_id_numeric(p_chat_id)
        OR (agent.fn_resolve_sender(p_chat_id::bigint)->>'role') IS DISTINCT FROM 'owner'
        OR NOT EXISTS (SELECT 1 FROM core.fn_household_plan_active(p_domain) h WHERE h.version = p_version) THEN
         RETURN jsonb_build_object('shareable', false, 'names', '[]'::jsonb);

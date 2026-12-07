@@ -38,7 +38,7 @@ AS $$
 DECLARE
     v_pid TEXT;
 BEGIN
-    IF core.fn_is_free_sql_session() OR p_chat_id IS NULL OR p_chat_id !~ '^[0-9]{1,18}$' THEN
+    IF core.fn_is_free_sql_session() OR NOT core.fn_chat_id_numeric(p_chat_id) THEN
         RETURN;
     END IF;
     v_pid := agent.fn_resolve_sender(p_chat_id::bigint) ->> 'person_id';

@@ -22,21 +22,15 @@ CREATE FUNCTION pg_temp.case_sig(p_case bigint) RETURNS text LANGUAGE sql AS $f$
   WHERE t.case_id = p_case;
 $f$;
 
--- Erinnerungs-Auswahl: dasselbe Praedikat wie der Knoten "Collect due tasks" in
--- packages/estate/build/workflows/cron.remind_case_tasks.ps1 (offene Aufgabe eines offenen Falls, Frist bis heute + 3).
--- Die Auswahl lebt nur im Workflow, keine fn; aendert sich das Praedikat dort, muss es hier mit.
+-- Erinnerungs-Auswahl aus der einen Adresse estate.fn_case_tasks_due (dieselbe fn liest der Fristen-Reminder).
 CREATE FUNCTION pg_temp.due_sig(p_subject text) RETURNS text LANGUAGE sql AS $f$
   SELECT string_agg(coalesce(ct.template_key, '-') || '=' || ct.due_date, ',' ORDER BY ct.template_key, ct.due_date, ct.title)
-  FROM estate.case_tasks ct
-  JOIN estate.cases c ON c.id = ct.case_id AND c.status = 'open'
-  WHERE c.subject_person_id = p_subject
-    AND ct.status = 'open' AND ct.due_date IS NOT NULL AND ct.due_date <= CURRENT_DATE + 3;
+  FROM estate.fn_case_tasks_due() ct
+  WHERE ct.subject_person_id = p_subject;
 $f$;
 
 CREATE FUNCTION pg_temp.due_count(p_case bigint) RETURNS int LANGUAGE sql AS $f$
-  SELECT count(*)::int FROM estate.case_tasks ct
-  JOIN estate.cases c ON c.id = ct.case_id AND c.status = 'open'
-  WHERE ct.case_id = p_case AND ct.status = 'open' AND ct.due_date IS NOT NULL AND ct.due_date <= CURRENT_DATE + 3;
+  SELECT count(*)::int FROM estate.fn_case_tasks_due() ct WHERE ct.case_id = p_case;
 $f$;
 
 DO $$

@@ -48,7 +48,7 @@ BEGIN
 
     -- adults_only / own_user_only: eigener Resolve-Zweig. Numerik-Guard vor dem ::bigint-Cast (wie
     -- fn_sender_is_member): nicht-numerisch/leer/NULL = Test/Sentinel/Bootstrap -> durchlassen (kein Wurf).
-    IF p_chat_id IS NULL OR p_chat_id !~ '^[0-9]{1,18}$' THEN
+    IF NOT core.fn_chat_id_numeric(p_chat_id) THEN
         RETURN NULL;
     END IF;
     v_sender := agent.fn_resolve_sender(p_chat_id::bigint);

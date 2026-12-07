@@ -22,7 +22,7 @@ DECLARE
     v_meta    CONSTANT jsonb := '{"additional_kwargs":{},"response_metadata":{}}';
 BEGIN
     IF to_regclass('agent.orchestrator_chat_memory') IS NULL
-       OR v_chat !~ '^[0-9]{1,18}$'
+       OR NOT core.fn_chat_id_numeric(v_chat)
        OR v_agent !~ '^agent\.[a-z][a-z0-9_]*$'
        OR btrim(v_output) = '' THEN
         RETURN jsonb_build_object('ok', true, 'recorded', false);

@@ -70,7 +70,7 @@ BEGIN
     -- wie fn_check_write_permission; nicht-numerisch/NULL -> kein Resolver-Call -> NULL). Suffix nur wenn
     -- per_user und person_id aufgeloest; sonst physischer = Basis-Name (household/1-Arg).
     SELECT cs.scope INTO v_scope FROM core.context_scopes cs WHERE cs.context_name = p_name;
-    IF v_scope = 'per_user' AND p_chat_id ~ '^[0-9]{1,18}$' THEN
+    IF v_scope = 'per_user' AND core.fn_chat_id_numeric(p_chat_id) THEN
         v_pid := agent.fn_resolve_sender(p_chat_id::bigint) ->> 'person_id';
     END IF;
     v_physical := CASE WHEN v_scope = 'per_user' AND v_pid IS NOT NULL

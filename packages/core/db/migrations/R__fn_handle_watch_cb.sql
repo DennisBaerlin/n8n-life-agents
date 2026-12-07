@@ -20,7 +20,7 @@ DECLARE
     v_plan   record;
     v_key    text;
 BEGIN
-    IF v_chat ~ '^[0-9]{1,18}$' THEN v_sender := agent.fn_resolve_sender(v_chat::bigint); END IF;
+    IF core.fn_chat_id_numeric(v_chat) THEN v_sender := agent.fn_resolve_sender(v_chat::bigint); END IF;
     v_lang := agent.fn_person_lang(v_sender->>'person_id')->>'lang';
     IF v_data <> 'watch:on:' || v_domain || ':' || v_ver OR v_ver !~ '^[0-9]{1,9}$' OR NOT core.fn_household_plan_domain(v_domain) THEN
         RETURN jsonb_build_object('ok', false, 'toast', core.fn_ui_text('core.toast.area_unavailable', v_lang));

@@ -18,7 +18,7 @@ AS $$
 DECLARE
     v_sender jsonb;
 BEGIN
-    IF p_chat_id IS NULL OR p_chat_id !~ '^[0-9]{1,18}$' THEN
+    IF NOT core.fn_chat_id_numeric(p_chat_id) THEN
         RETURN false;
     END IF;
     v_sender := agent.fn_resolve_sender(p_chat_id::bigint);

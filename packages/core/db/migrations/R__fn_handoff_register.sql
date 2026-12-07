@@ -81,7 +81,7 @@ BEGIN
                        OR (t.topic IS NOT NULL AND NOT EXISTS (
                                SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(v_state->t.section_key->'topics') = 'array'
                                                                        THEN v_state->t.section_key->'topics' ELSE '[]'::jsonb END) x
-                                WHERE lower(btrim(x->>'topic')) = lower(btrim(t.topic))));
+                                WHERE core.fn_text_same(x->>'topic', t.topic)));
             v_kind := 'legacy';
         END IF;
 

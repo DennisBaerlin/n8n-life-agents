@@ -233,7 +233,7 @@
   "finance.app.overview.title": "Net worth",
   "finance.app.overview.d_fx_missing": "Exchange rate missing",
   "finance.app.overview.i_fx_missing": "An exchange rate is still missing for this asset, so it is not included here yet.",
-  "finance.app.overview.todo_fx_missing": "What you can do: wait until tomorrow. If the exchange rate is still missing, send it to me in the chat, e.g. ‘1 euro is 1.10 US dollars’.",
+  "finance.app.overview.todo_fx_missing": "What you can do: wait until tomorrow, then I fetch the exchange rate again. If it is still missing, send it to me in the chat, e.g. ‘1 euro is 1.10 US dollars’.",
   "finance.app.overview.ask_fx_missing": "The exchange rate for {account} is missing. Why is that?",
   "finance.app.accounts.ask_low": "My account {account} is getting tight. Which payment can I move?",
   "finance.app.accounts.ask_buffer": "I would like to change the buffer for {account}.",

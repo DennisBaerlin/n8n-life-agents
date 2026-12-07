@@ -145,8 +145,7 @@ BEGIN
     PERFORM finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id',v_rp,
       'due_date',(m0 - make_interval(months => k) + interval '19 days')::date));
   END LOOP;
-  PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id',v_rp,
-    'due_date',(m0 - interval '1 month' + interval '19 days')::date));
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp, ((m0 - interval '1 month' + interval '19 days')::date)::date) ON CONFLICT DO NOTHING;
   c0 := pg_temp.cnt('__test_dsh_g__', (m0 - interval '4 months')::date, (m0 + interval '8 months' - interval '1 day')::date);
   SELECT finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_rp,'schedule_day_of_month',25)) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL day_shift [gebucht spaeter, ok]: %', v_res; END IF;

@@ -21,8 +21,8 @@
 --   reserve_breach, wenn das Soll-Bein den Saldo unter die fuer Sparziele reservierte Summe drueckt.
 --   ok:false ohne Write und ohne RAISE: {reason} bei unlesbarem Betrag, from_amount <= 0, Konto == Konto,
 --   Cross-Currency ohne gueltiges to_amount (mit from_currency, to_currency, from_amount), Depot-/Kreditkonto
---   (fn_bookable_account_reason) oder einem am Buchungsdatum schon abgeglichenen Konto (fn_reconciled_reason; sonst
---   zaehlte das Bein dort doppelt); {code:'before_opening', reason} wenn ein Bein im Startbetrag seines Kontos liegt
+--   (fn_bookable_account_reason); {code:'reconciled', reason} bei einem am Buchungsdatum schon abgeglichenen Konto
+--   (fn_reconciled_reason; sonst zaehlte das Bein dort doppelt); {code:'before_opening', reason} wenn ein Bein im Startbetrag seines Kontos liegt
 --   (fn_opening_balance_reason; reason nennt Konto, Stichtag, naechsten Schritt; auch ueber
 --   fn_book_savings_goal_transfer; bei skip_opening_leg nur, wenn beide Beine im Startbetrag liegen);
 --   {code:'invalid_date'}.
@@ -95,7 +95,7 @@ BEGIN
     v_reason := COALESCE(CASE WHEN v_from_open IS NULL THEN finance.fn_reconciled_reason(v_from, v_date) END,
                          CASE WHEN v_to_open IS NULL THEN finance.fn_reconciled_reason(v_to, v_date) END);
     IF v_reason IS NOT NULL THEN
-        RETURN jsonb_build_object('ok', false, 'reason', v_reason);
+        RETURN jsonb_build_object('ok', false, 'code', 'reconciled', 'reason', v_reason);
     END IF;
 
     SELECT currency INTO v_from_ccy FROM finance.accounts WHERE id = v_from;

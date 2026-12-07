@@ -52,8 +52,7 @@ BEGIN
                   extract(day FROM ps + 5)::smallint, (ps - interval '1 month')::date, (ps - interval '1 month')::date, NULL, NULL, NULL);
     UPDATE finance.recurring_payments SET target_account_id = v_gg WHERE id = r_spar;
     -- Vormonat schon erledigt (sonst waere er "fehlend")
-    PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id', r_spar,
-                'due_date', ((ps + 5) - interval '1 month')::date));
+    INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (r_spar, (((ps + 5) - interval '1 month')::date)::date) ON CONFLICT DO NOTHING;
 
     v_grid := jsonb_build_array(
         jsonb_build_array('Test Person', '', '', 'Summary', ''),

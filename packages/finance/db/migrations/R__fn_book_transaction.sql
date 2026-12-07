@@ -11,7 +11,7 @@
 --   description (optional, sonst Auto), transaction_date (ISO oder relativ, core.fn_resolve_input_dates; leer =
 --   heute). Die Richtung bestimmt das Vorzeichen (outflow = -, inflow = +); der Saldo wird danach per
 --   trg_finance_balance_update gepflegt. Der Betrag wird vor dem Buchen auf die Waehrungseinheit des Kontos
---   gerundet (currencies.minor_unit), damit die Rueckgabe dem gespeicherten Wert entspricht.
+--   gerundet (fn_round_money), damit die Rueckgabe dem gespeicherten Wert entspricht.
 --   Rueckgabe: ok:true -> {ok:true, tx_id (= transaction_id), amount (signiert, gerundet wie gespeichert),
 --   account_balance (neuer Saldo, nach dem Trigger gelesen), effective, card_lines (moegliche Doppelbuchung)}; bei
 --   Outflow zusaetzlich reserve_breach, wenn die Belastung den Saldo unter die fuer Sparziele reservierte Summe drueckt.
@@ -66,9 +66,7 @@ BEGIN
     END IF;
 
     -- Rundung auf die Waehrungseinheit des Kontos vor dem Buchen -> Rueckgabe = gespeicherter Wert.
-    v_amount := ROUND(v_amount, COALESCE((SELECT c.minor_unit FROM finance.accounts a
-                                          JOIN finance.currencies c ON c.code = a.currency
-                                          WHERE a.id = v_account), 2));
+    v_amount := finance.fn_round_money(v_amount, (SELECT a.currency FROM finance.accounts a WHERE a.id = v_account));
     IF v_amount IS NULL OR v_amount <= 0 THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Amount must be a positive number, got ' || COALESCE((p->>'amount'), 'null') || '.');

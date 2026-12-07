@@ -26,8 +26,8 @@ BEGIN
       v_booked := v_t - 40;
       v_res := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id',v_rp,'due_date',v_booked));
       IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL A setup book: %', v_res; END IF;
-      PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id',o.recurring_payment_id,'due_date',o.due_date))
-        FROM finance.fn_recurring_due_open(v_t - 1) o WHERE o.recurring_payment_id = v_rp;
+      INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) SELECT o.recurring_payment_id, (o.due_date)::date
+        FROM finance.fn_recurring_due_open(v_t - 1) o WHERE o.recurring_payment_id = v_rp ON CONFLICT DO NOTHING;
       IF v_how = 'close' THEN
         v_res := finance.fn_close_pension(jsonb_build_object('pension_name','__prop_rvp_pen__'));
       ELSE
@@ -66,8 +66,8 @@ BEGIN
       'isin','IE00B3RBWM25','symbol','VWCE','security_name','Testfonds Welt','amount',150,'schedule_interval',1,'schedule_unit','month','first_payment_date',v_t - 40));
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL A setup plan: %', v_res; END IF;
     v_rp := (v_res->>'recurring_payment_id')::int;
-    PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id',o.recurring_payment_id,'due_date',o.due_date))
-      FROM finance.fn_recurring_due_open(v_t - 1) o WHERE o.recurring_payment_id = v_rp;
+    INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) SELECT o.recurring_payment_id, (o.due_date)::date
+      FROM finance.fn_recurring_due_open(v_t - 1) o WHERE o.recurring_payment_id = v_rp ON CONFLICT DO NOTHING;
     v_res := finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__prop_rvp_plan__','status','paused'));
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL A plan pause: %', v_res; END IF;
     IF EXISTS (SELECT 1 FROM finance.fn_upcoming_payments(v_t, v_t + 400) u WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp)))
@@ -96,8 +96,8 @@ BEGIN
         v_rp := (v_res->>'recurring_payment_id')::int;
         v_res := finance.fn_book_savings_plan_execution(jsonb_build_object('savings_plan_name','__prop_rvp_plan3__','shares',1.5,'price_per_share',100));
         IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL A3 setup book: %', v_res; END IF;
-        PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id',o.recurring_payment_id,'due_date',o.due_date))
-          FROM finance.fn_recurring_due_open(v_t - 1) o WHERE o.recurring_payment_id = v_rp;
+        INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) SELECT o.recurring_payment_id, (o.due_date)::date
+          FROM finance.fn_recurring_due_open(v_t - 1) o WHERE o.recurring_payment_id = v_rp ON CONFLICT DO NOTHING;
         IF v_planned THEN
           v_res := finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__prop_rvp_plan3__','new_amount',200,'valid_from',v_t + 100));
           IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL A3 setup planned change: %', v_res; END IF;

@@ -81,8 +81,7 @@ BEGIN
     'schedule_interval',1,'schedule_unit','month','first_payment_date',(CURRENT_DATE - 2)::text)) INTO v_res;
   v_rp1 := (v_res->>'recurring_payment_id')::int;
   PERFORM finance.fn_split_recurring_payment(v_rp1, CURRENT_DATE + 10, -100, NULL, NULL, NULL, NULL, NULL, NULL);
-  PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp1,
-    'due_date', (CURRENT_DATE - 2)::text));
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp1, ((CURRENT_DATE - 2)::text)::date) ON CONFLICT DO NOTHING;
   SELECT finance.fn_savings_plan_next_execution(jsonb_build_object('savings_plan_name','__test_spn_c__')) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'FAIL next_exec [uebersprungen]: erwartet ok:false, got %', v_res; END IF;

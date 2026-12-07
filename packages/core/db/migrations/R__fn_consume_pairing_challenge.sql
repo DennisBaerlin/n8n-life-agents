@@ -27,7 +27,7 @@
 --            | {ok:false, reason, fail_count, locked}   (Fehlversuch an offener Challenge)
 --            | {ok:false, blocked:true}                  (uid gesperrt)
 --            | {ok:false, reason}                        (telegram_user_id fehlt)
---            | {ok:false}                                (kein Match / nichts offen)
+--            | {ok:false, reason}                        (kein Match / nichts offen: 'no open pairing challenge')
 --   Invarianten-Tests: tests/db/core/test_fn_pairing_challenge.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_consume_pairing_challenge(p jsonb)
@@ -99,7 +99,7 @@ BEGIN
                                   'fail_count', v_fail, 'locked', v_fail >= 3);
     END IF;
 
-    RETURN jsonb_build_object('ok', false);
+    RETURN jsonb_build_object('ok', false, 'reason', 'no open pairing challenge');
 END;
 $$;
 

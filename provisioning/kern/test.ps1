@@ -16,6 +16,6 @@ if (-not (docker ps --filter "name=^$Container$" --format '{{.Names}}')) {
     throw "Test-Datenbank '$Container' läuft nicht. Zuerst: .\scripts\bootstrap_test_db.ps1"
 }
 
-$inner = 'cp -r /repo/provisioning/kern /tmp/kern && cd /tmp/kern && npm ci --no-audit --no-fund --silent && node --test'
+$inner = 'cp -r /repo/provisioning/kern /tmp/kern && cd /tmp/kern && npm ci --no-audit --no-fund --silent && node --test --test-concurrency=1'
 docker run --rm --network "container:$Container" -v "${RepoRoot}:/repo:ro" node:24-alpine sh -c $inner
 exit $LASTEXITCODE

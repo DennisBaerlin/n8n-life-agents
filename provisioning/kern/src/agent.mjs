@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { runLoop } from './llm.mjs';
 import { makeScope } from './n8n_shim.mjs';
+import { runFlow, untranslated } from './flow.mjs';
 
 // Tabelle wie der n8n-Knoten Postgres Chat Memory sie anlegt; der DDL-Wächter agent.fn_chat_memory_guard_ddl hängt den Trigger an.
 async function memoryRead(db, { table, window }, sessionId) {
@@ -32,47 +33,43 @@ async function memoryWrite(db, { table }, sessionId, userText, answer) {
   if (answer) await db.one(`INSERT INTO ${table} (session_id, message) VALUES ($1, $2::jsonb)`, [sessionId, row('ai', answer)]);
 }
 
-// Werkzeuge eines Agenten: Lese-Werkzeuge (Postgres) laufen direkt aus der Definition, Ablauf-Werkzeuge über impls
-// (Schlüssel = Name des Werkzeug-Ablaufs, bei Werkzeugen anderer Pakete "service:<paket>:<dienst>").
-export function implKey(tool, scope) {
-  return tool.workflow === 'agent.sub_dispatch_tool' ? `service:${scope.value(tool.inputs.service)}` : tool.workflow;
+// Werkzeuge eines Agenten: Lese-Werkzeuge (Postgres) laufen direkt aus der Definition, Ablauf-Werkzeuge über den
+// Ablauf-Läufer (src/flow.mjs), Werkzeuge anderer Pakete (agent.sub_dispatch_tool) über services["<paket>:<dienst>"].
+const DISPATCH = 'agent.sub_dispatch_tool';
+const serviceOf = (tool) => makeScope().value(tool.inputs.service);
+// Was dem Kern für diesen Agenten noch fehlt: Dienste anderer Pakete ohne Baustein und Knoten ohne Übersetzung.
+export function missingParts(def, { services = {}, custom = {} } = {}) {
+  return [
+    ...def.tools.filter((t) => t.workflow === DISPATCH && !services[serviceOf(t)]).map((t) => `service ${serviceOf(t)}`),
+    ...untranslated(def.workflows, custom),
+  ];
 }
-export function missingTools(def, impls) {
-  return def.tools.filter((t) => !t.pg && !impls[implKey(t, makeScope())]).map((t) => t.name);
-}
-function buildTools(def, impls, start, deps) {
-  return def.tools.filter((tool) => tool.pg || impls[implKey(tool, makeScope())]).map((tool) => {
+function buildTools(def, start, deps) {
+  return def.tools.filter((tool) => tool.workflow !== DISPATCH || deps.services[serviceOf(tool)]).map((tool) => {
     const properties = {}; const required = [];
     for (const f of tool.fields) { properties[f.name] = { type: f.type, description: f.description }; if (f.required) required.push(f.name); }
     return {
       name: tool.name, description: tool.description,
       input_schema: { type: 'object', properties, required, additionalProperties: false },
       async run(input, ctx) {
-        const agentScope = makeScope({ [def.start]: start }, input, deps.timeZone);
+        const scope = makeScope({ [def.start]: start }, input, deps.timeZone);
         if (tool.pg) {
-          const rows = await agentScope.pg(deps.db, { ...tool.pg, failOpen: true });
+          const rows = await scope.pg(deps.db, { ...tool.pg, failOpen: true });
           return rows.length === 1 && rows[0].error ? { error: rows[0].error } : rows;
         }
         // Start-Daten des Werkzeug-Ablaufs = seine Eingaben, wie der Agent sie bindet (Modell-Felder, feste Werte, chat_id).
         const toolStart = {};
-        for (const [key, v] of Object.entries(tool.inputs)) toolStart[key] = agentScope.value(v);
-        const scope = makeScope({ Start: toolStart }, {}, deps.timeZone);
-        const t = {
-          tool, scope, start: toolStart,
-          // Postgres-Knoten des Werkzeug-Ablaufs ausführen; das Ergebnis (erste Zeile) liegt danach unter dem Knoten-Namen.
-          pg: async (name) => scope.put(name, (await scope.pg(deps.db, tool.nodes[name]))[0]),
-          ret: (name, $json) => scope.set(tool.sets[name], $json),
-          // Karte der Stufe aus der approval_matrix; Inhalt aus dem Knoten Build Approval Summary.
-          approve: () => deps.hitl.approve({ runId: ctx.runId, chatId: toolStart.chat_id, tier: tool.tier, summary: scope.value(tool.summary) }),
-        };
-        return impls[implKey(tool, scope)](t, ctx);
+        for (const [key, v] of Object.entries(tool.inputs)) toolStart[key] = scope.value(v);
+        if (tool.workflow === DISPATCH) return deps.services[toolStart.service](toolStart, ctx, deps);
+        const items = await runFlow(tool.workflow, toolStart, ctx, { ...deps, workflows: def.workflows });
+        return items.length === 1 ? items[0] : items;
       },
     };
   });
 }
 
-export function makeAgentRunner({ db, llm, hitl, tg, impls = {}, timeZone = 'Europe/Berlin' }) {
-  const deps = { db, llm, hitl, tg, timeZone };
+export function makeAgentRunner({ db, llm, hitl, tg, services = {}, custom = {}, timeZone = 'Europe/Berlin' }) {
+  const deps = { db, llm, hitl, tg, services, custom, timeZone };
 
   async function run(def, { task, chat_id: chatId, call_depth: callDepth }) {
     if ((Number(callDepth) || 0) >= 2) return { ok: false, error: 'max_call_depth' };
@@ -95,7 +92,7 @@ export function makeAgentRunner({ db, llm, hitl, tg, impls = {}, timeZone = 'Eur
     const history = await memoryRead(db, def.memory, sessionId);
     const ctx = { runId: `kern-${randomUUID()}`, chatId, db, llm, tg, hitl };
     const loop = await runLoop({
-      llm, model: model.id, system, tools: buildTools(def, impls, start, deps), userText: String(task ?? ''), ctx, history,
+      llm, model: model.id, system, tools: buildTools(def, start, deps), userText: String(task ?? ''), ctx, history,
       effort: def.model.effort, workflow: def.workflow, maxIterations: def.maxIterations, maxTokens: def.model.maxTokens,
     });
     if (loop.exhausted) return { ok: false, error: 'max_iterations', steps: loop.steps };

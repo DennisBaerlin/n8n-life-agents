@@ -2,10 +2,10 @@
 # build_kern.ps1 -- erzeugt die generierten Quellen des Dienstes provisioning/kern (Laufzeit ohne n8n) aus den gebauten Abläufen:
 #   src/gen/hitl_compose.gen.mjs      Karten-Renderer des Bestätigungs-Gates (Knoten 'Compose messages' in agent.tool_human_approval)
 #   src/gen/agents/<agent>.gen.mjs    je Agent eines Pakets mit Laufzeit-Schalter (Manifest .config.runtime): Einstellungen,
-#                                     Lese-Abfragen, Prompt-Zusammenbau, Werkzeuge (Beschreibung, Felder, feste Eingaben,
-#                                     Karten-Stufe, Karten-Inhalt, Abfragen des Werkzeug-Ablaufs)
+#                                     Lese-Abfragen, Prompt-Zusammenbau, Werkzeuge (Beschreibung, Felder, Eingaben) und die
+#                                     Abläufe der Werkzeuge samt ihrer Unter-Abläufe als Graph
 # So nutzen n8n und Kern dieselben Texte, Abfragen und Karten; eine zweite Fassung von Hand liefe auseinander.
-# n8n-Ausdrücke ={{ ... }} werden zu Funktionen ($, $fromAI, $json, $now) => (...); diese vier stellt der Kern (src/n8n_shim.mjs).
+# n8n-Ausdrücke ={{ ... }} werden zu Funktionen ($, $fromAI, $json, $now, $workflow) => (...); die Werte stellt der Kern (src/n8n_shim.mjs).
 # Nach jedem build.ps1, der einen dieser Abläufe ändert, neu laufen lassen und die Dateien mit-committen.
 #   .\scripts\dev\build_kern.ps1            neu erzeugen
 #   .\scripts\dev\build_kern.ps1 -Verify    nur vergleichen (auch provisioning/kern/test/gen.test.mjs prüft das)
@@ -18,6 +18,7 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $GenDir = Join-Path $RepoRoot 'provisioning/kern/src/gen'
 $Outputs = [ordered]@{}   # relativer Pfad unter src/gen -> Inhalt
+$FN = '($, $fromAI, $json, $now, $workflow)'
 
 function Read-Workflow([string]$Name) {
     $hit = @(Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory | ForEach-Object {
@@ -32,13 +33,13 @@ function Get-Expr([string]$Value) { if ($Value -match '^=\{\{([\s\S]*)\}\}$') { 
 function ConvertTo-JsValue($Value) {
     if ($Value -isnot [string]) { return ConvertTo-Js $Value }
     $expr = Get-Expr $Value
-    if ($null -ne $expr) { return "(`$, `$fromAI, `$json, `$now) => ($expr)" }
+    if ($null -ne $expr) { return "$FN => ($expr)" }
     if ($Value.StartsWith('=')) {
         if (-not $Value.Contains('{{')) { return ConvertTo-Js $Value.Substring(1) }
         # Text mit eingebetteten Ausdrücken: n8n setzt jeden Ausdruck als Text ein.
         $pieces = [regex]::Split($Value.Substring(1), '\{\{([\s\S]*?)\}\}')
         $js = for ($i = 0; $i -lt $pieces.Count; $i++) { if ($i % 2) { "String($($pieces[$i].Trim()))" } else { ConvertTo-Js $pieces[$i] } }
-        return "(`$, `$fromAI, `$json, `$now) => ($($js -join ' + '))"
+        return "$FN => ($($js -join ' + '))"
     }
     ConvertTo-Js $Value
 }
@@ -82,6 +83,93 @@ $Outputs['hitl_compose.gen.mjs'] = (@(
 $loadContext = @((Read-Workflow 'agent.tool_load_context').nodes | Where-Object { $_.type -eq 'n8n-nodes-base.postgres' })
 if ($loadContext.Count -ne 1) { throw 'agent.tool_load_context: erwartet genau einen Postgres-Knoten' }
 
+# Ablauf als Graph für src/flow.mjs: je Knoten Art und Inhalt, je Knoten die Folge-Knoten je Ausgang. Übersetzt werden
+# Start, Postgres, Set, If (eine Bedingung), Code, Unter-Ablauf, HTTP, Telegram (Senden, Datei holen), LLM-Kette und NoOp;
+# jede andere Knoten-Art wird 'custom' und braucht im Kern einen Schritt von Hand (src/tools/index.mjs, Test "Vollständigkeit").
+function Get-GraphJs($Workflow) {
+    $common = { param($n) ', failOpen: ' + (ConvertTo-Js ($n.onError -eq 'continueRegularOutput')) + ', tries: ' + ($n.retryOnFail ? [int]$n.maxTries : 1) }
+    $nodes = foreach ($n in @($Workflow.nodes | Where-Object { $_.type -notmatch '\.(stickyNote|lmChatAnthropic|modelSelector)$' })) {
+        $p = $n.parameters
+        $body = switch -Regex ($n.type) {
+            '\.executeWorkflowTrigger$' { "{ type: 'start' }"; break }
+            '^n8n-nodes-base\.noOp$' { "{ type: 'noop' }"; break }
+            '^n8n-nodes-base\.postgres$' { (Get-PgNodeJs $n) -replace '^\{ ', "{ type: 'pg', "; break }
+            '^n8n-nodes-base\.set$' {
+                $fields = foreach ($a in $p.assignments.assignments) { '[' + (ConvertTo-Js $a.name) + ', ' + (ConvertTo-Js $a.type) + ', ' + (ConvertTo-JsValue $a.value) + ']' }
+                "{ type: 'set', fields: [" + ($fields -join ', ') + '] }'; break
+            }
+            '^n8n-nodes-base\.if$' {
+                $c = @($p.conditions.conditions)
+                if ($c.Count -ne 1) { "{ type: 'custom', kind: 'if' }" }
+                else { "{ type: 'if', left: " + (ConvertTo-JsValue $c[0].leftValue) + ', op: ' + (ConvertTo-Js $c[0].operator.operation) + ', right: ' + (ConvertTo-JsValue $c[0].rightValue) + ' }' }
+                break
+            }
+            '^n8n-nodes-base\.switch$' {
+                $rules = @($p.rules.values)
+                if (@($rules | Where-Object { @($_.conditions.conditions).Count -ne 1 }).Count) { "{ type: 'custom', kind: 'switch' }"; break }
+                $js = foreach ($r in $rules) { $c = $r.conditions.conditions[0]; '{ left: ' + (ConvertTo-JsValue $c.leftValue) + ', op: ' + (ConvertTo-Js $c.operator.operation) + ', right: ' + (ConvertTo-JsValue $c.rightValue) + ' }' }
+                "{ type: 'switch', rules: [" + ($js -join ', ') + '], fallback: ' + (ConvertTo-Js ($p.options.fallbackOutput -eq 'extra')) + ' }'; break
+            }
+            '^n8n-nodes-base\.code$' {
+                $mode = $p.mode -eq 'runOnceForEachItem' ? 'each' : 'all'
+                "{ type: 'code', mode: '$mode', run: async function (`$, `$json, `$input, items, `$now) {`n" + ($p.jsCode -replace "`r`n", "`n") + "`n} }"; break
+            }
+            '^n8n-nodes-base\.executeWorkflow$' {
+                $inputs = foreach ($prop in $p.workflowInputs.value.PSObject.Properties) { (ConvertTo-Js $prop.Name) + ': ' + (ConvertTo-JsValue $prop.Value) }
+                "{ type: 'call', workflow: " + (ConvertTo-Js ([string]$p.workflowId.cachedResultName)) + ', inputs: { ' + ($inputs -join ', ') + ' }, wait: ' +
+                    (ConvertTo-Js ($p.options.waitForSubWorkflow -ne $false)) + (& $common $n) + ' }'; break
+            }
+            '^n8n-nodes-base\.httpRequest$' {
+                $headers = foreach ($h in @($p.headerParameters.parameters)) { '[' + (ConvertTo-Js $h.name) + ', ' + (ConvertTo-JsValue $h.value) + ']' }
+                "{ type: 'http', method: " + (ConvertTo-Js ([string]$p.method)) + ', url: ' + (ConvertTo-JsValue $p.url) + ', headers: [' + ($headers -join ', ') + '], body: ' +
+                    ($p.jsonBody ? (ConvertTo-JsValue $p.jsonBody) : 'null') + ', credential: ' + (ConvertTo-Js $p.nodeCredentialType) + ', timeout: ' + (ConvertTo-Js $p.options.timeout) + (& $common $n) + ' }'; break
+            }
+            '^n8n-nodes-base\.telegram$' {
+                if ($p.resource -eq 'file') { "{ type: 'tgFile', fileId: " + (ConvertTo-JsValue $p.fileId) + (& $common $n) + ' }'; break }
+                if (($p.operation -and $p.operation -ne 'sendMessage') -or ($p.resource -and $p.resource -ne 'message')) { "{ type: 'custom', kind: 'telegram' }"; break }
+                $rows = foreach ($r in @($p.inlineKeyboard.rows)) {
+                    '[' + ((@($r.row.buttons) | ForEach-Object { '{ text: ' + (ConvertTo-JsValue $_.text) + ', data: ' + (ConvertTo-JsValue $_.additionalFields.callback_data) + ' }' }) -join ', ') + ']'
+                }
+                # markdown: n8n sendet ohne eigene Angabe als Markdown, die Texte sind dafür maskiert; der Kern sendet dieselbe Form.
+                "{ type: 'tgSend', chatId: " + (ConvertTo-JsValue $p.chatId) + ', text: ' + (ConvertTo-JsValue $p.text) + ', buttons: [' + ($rows -join ', ') + '], parseMode: ' +
+                    (ConvertTo-Js ($p.additionalFields.parse_mode ?? 'Markdown')) + (& $common $n) + ' }'; break
+            }
+            '\.chainLlm$' {
+                $selector = @($Workflow.nodes | Where-Object { $sel = $_; $_.type -match '\.modelSelector$' -and
+                        @($Workflow.connections.($sel.name).ai_languageModel | ForEach-Object { $_ } | Where-Object { $_.node -eq $n.name }).Count })[0]
+                $lm = @($Workflow.nodes | Where-Object { $l = $_; $_.type -match '\.lmChatAnthropic$' -and
+                        @($Workflow.connections.($l.name).ai_languageModel | ForEach-Object { $_ } | Where-Object { $_.node -eq $selector.name }).Count })[0]
+                if (-not $selector -or -not $lm) { "{ type: 'custom', kind: 'chainLlm' }"; break }
+                "{ type: 'llm', text: " + (ConvertTo-JsValue $p.text) + ', modelKey: ' + (ConvertTo-JsValue $selector.parameters.rules.rule[0].conditions.conditions[0].leftValue) +
+                    ', maxTokens: ' + [int]$lm.parameters.options.maxTokensToSample + ', effort: ' + (ConvertTo-Js $lm.parameters.options.effort) + (& $common $n) + ' }'; break
+            }
+            default { "{ type: 'custom', kind: " + (ConvertTo-Js ($n.type -replace '^.*\.', '')) + ' }' }
+        }
+        '        ' + (ConvertTo-Js $n.name) + ': ' + $body
+    }
+    $next = foreach ($prop in $Workflow.connections.PSObject.Properties) {
+        if (-not $prop.Value.main) { continue }
+        $outs = foreach ($branch in $prop.Value.main) { ConvertTo-Js @($branch | ForEach-Object { $_.node }) }
+        '        ' + (ConvertTo-Js $prop.Name) + ': [' + ($outs -join ', ') + ']'
+    }
+    "{`n      nodes: {`n" + ($nodes -join ",`n") + " },`n      next: {`n" + ($next -join ",`n") + ' } }'
+}
+# Alle Abläufe, die von $Names aus per Unter-Ablauf erreichbar sind. Das Bestätigungs-Gate und der Werkzeug-Verteiler sind im
+# Kern eigene Bausteine (src/hitl.mjs, src/tools/index.mjs) und werden nicht übersetzt.
+$Native = @('agent.tool_human_approval', 'agent.sub_dispatch_tool')
+function Get-WorkflowsJs([string[]]$Names) {
+    $done = [ordered]@{}; $queue = [System.Collections.Generic.Queue[string]]::new()
+    foreach ($n in $Names) { $queue.Enqueue($n) }
+    while ($queue.Count) {
+        $name = $queue.Dequeue()
+        if ($done.Contains($name) -or $name -in $Native) { continue }
+        $wf = Read-Workflow $name
+        $done[$name] = '    ' + (ConvertTo-Js $name) + ': ' + (Get-GraphJs $wf)
+        foreach ($c in @($wf.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.executeWorkflow' })) { $queue.Enqueue([string]$c.parameters.workflowId.cachedResultName) }
+    }
+    $done.Values -join ",`n"
+}
+
 function Get-ToolJs($Node) {
     $p = $Node.parameters
     $parts = [System.Collections.Generic.List[string]]::new()
@@ -97,25 +185,6 @@ function Get-ToolJs($Node) {
     $parts.Add('workflow: ' + (ConvertTo-Js $wfName))
     $inputs = foreach ($prop in $p.workflowInputs.value.PSObject.Properties) { (ConvertTo-Js $prop.Name) + ': ' + (ConvertTo-JsValue $prop.Value) }
     $parts.Add('inputs: { ' + ($inputs -join ', ') + ' }')
-    # Werkzeuge anderer Pakete laufen über agent.sub_dispatch_tool; ihr Karten-Inhalt gehört dem Ziel-Ablauf, nicht dem Verteiler.
-    if ($wfName -ne 'agent.sub_dispatch_tool') {
-        $tool = Read-Workflow $wfName
-        $approval = @($tool.nodes | Where-Object { $_.name -eq 'Request Approval' })
-        if ($approval.Count -eq 1) {
-            $parts.Add('tier: ' + (ConvertTo-Js ([string]$approval[0].parameters.workflowInputs.value.approval_tier)))
-            $summary = @($tool.nodes | Where-Object { $_.name -eq 'Build Approval Summary' })[0].parameters.assignments.assignments |
-                Where-Object { $_.name -eq 'summary' }
-            $parts.Add('summary: ' + (ConvertTo-JsValue $summary.value))
-        }
-        $pg = foreach ($n in @($tool.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.postgres' })) { (ConvertTo-Js $n.name) + ': ' + (Get-PgNodeJs $n) }
-        if ($pg) { $parts.Add("nodes: {`n        " + ($pg -join ",`n        ") + ' }') }
-        # Set-Knoten = Rückgaben des Werkzeugs (Erfolg, Ablehnung, Abbruch): je Feld [Name, Typ, Wert].
-        $sets = foreach ($n in @($tool.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.set' -and $_.name -ne 'Build Approval Summary' })) {
-            $fields = foreach ($a in $n.parameters.assignments.assignments) { '[' + (ConvertTo-Js $a.name) + ', ' + (ConvertTo-Js $a.type) + ', ' + (ConvertTo-JsValue $a.value) + ']' }
-            (ConvertTo-Js $n.name) + ': [' + ($fields -join ', ') + ']'
-        }
-        if ($sets) { $parts.Add("sets: {`n        " + ($sets -join ",`n        ") + ' }') }
-    }
     '    { ' + ($parts -join ",`n      ") + ' }'
 }
 
@@ -157,6 +226,9 @@ foreach ($manifestFile in Get-ChildItem (Join-Path $RepoRoot 'packages') -Filter
                 '  tools: ['
                 ($tools -join ",`n")
                 '  ],'
+                '  workflows: {'
+                (Get-WorkflowsJs @($wf.nodes | Where-Object { $_.type -match '\.toolWorkflow$' } | ForEach-Object { [string]$_.parameters.workflowId.cachedResultName }))
+                '  },'
                 '};'
             ) -join "`n") -replace "`r`n", "`n"
         $Outputs["agents/$($agent.name).gen.mjs"] += "`n"

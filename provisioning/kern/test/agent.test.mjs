@@ -2,10 +2,10 @@
 // Gate-Kette, Werkzeug mit Karte je Stufe, atomarer Write, Gedächtnis, HTTP-Eingang und Wecken der Karte.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeAgentRunner, missingTools } from '../src/agent.mjs';
+import { makeAgentRunner, missingParts } from '../src/agent.mjs';
 import { makeHitl } from '../src/hitl.mjs';
 import { makeServer } from '../src/server.mjs';
-import { impls } from '../src/tools/index.mjs';
+import { custom, services } from '../src/tools/index.mjs';
 import careerAdvisor from '../src/gen/agents/career_advisor.gen.mjs';
 import { OWNER, PARTNER, lastCard, llmRequests, setup, tgCalls, until } from './helpers.mjs';
 
@@ -31,7 +31,7 @@ const step = (result, tool) => result.steps.find((s) => s.tool === tool);
 before(async () => {
   env = await setup(SCENARIOS);
   hitl = makeHitl({ db: env.db, tg: env.tg, ownerChatId: OWNER });
-  runner = makeAgentRunner({ db: env.db, llm: env.llm, tg: env.tg, hitl, impls });
+  runner = makeAgentRunner({ db: env.db, llm: env.llm, tg: env.tg, hitl, services, custom });
   server = makeServer({ runner, hitl, agents: new Map([['career_advisor', careerAdvisor], ['PlIL7Ut6tQDSBzyw', careerAdvisor]]) });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -91,7 +91,7 @@ test('B: Owner bricht ab -> nichts gespeichert, das Modell bekommt die Abbruch-M
 
 test('C: niemand tippt -> Karte läuft ab, nichts gespeichert, ein später Tipp bewirkt nichts', async () => {
   const quickHitl = makeHitl({ db: env.db, tg: env.tg, ownerChatId: OWNER, waitMs: 200 });
-  const quick = makeAgentRunner({ db: env.db, llm: env.llm, tg: env.tg, hitl: quickHitl, impls });
+  const quick = makeAgentRunner({ db: env.db, llm: env.llm, tg: env.tg, hitl: quickHitl, services, custom });
   const sent = tgCalls('sendMessage').length;
   const result = await ask('C', OWNER, quick);
   const card = lastCard(sent, OWNER);
@@ -177,9 +177,10 @@ test('Karte ohne Wartenden (Kern neu gestartet): der Tipp wird vermerkt, aber ni
   assert.equal(hitl.wake('kern-lost', 'owner'), false);
 });
 
-test('Vollständigkeit: fehlende Werkzeuge des Beraters sind benannt', () => {
+test('Vollständigkeit: was dem Kern für den Berater noch fehlt, ist benannt', () => {
   // Zielbild der Etappe: leere Liste. Bis dahin hält diese Liste fest, was der Kern noch nicht kann.
-  assert.deepEqual(missingTools(careerAdvisor, impls), ['web_search', 'expert_panel', 'tool_propose_plan_topics', 'tool_record_check_findings',
-    'tool_publish_plan', 'tool_set_profile_facts', 'tool_extract_cv', 'tool_set_career_preferences', 'tool_set_onboarding_section',
-    'tool_search_documents', 'tool_get_document', 'tool_ask_documents']);
+  assert.deepEqual(missingParts(careerAdvisor, { services, custom }), [
+    'service paperless:search_documents', 'service paperless:get_document', 'service paperless:ask_documents',
+    'agent.tool_fetch_telegram_file#Read sheet (extractFromFile)',
+  ]);
 });

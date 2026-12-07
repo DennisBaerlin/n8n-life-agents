@@ -36,6 +36,7 @@ test('Agent career_advisor: Einstellungen, Werkzeuge, Beschreibungen und Karten-
     assert.equal(tool.description, node.parameters.description ?? node.parameters.toolDescription, node.name);
     if (!tool.workflow || tool.workflow === 'agent.sub_dispatch_tool') continue;
     const approval = workflow(tool.workflow).nodes.find((n) => n.name === 'Request Approval');
-    assert.equal(tool.tier, approval ? approval.parameters.workflowInputs.value.approval_tier : undefined, node.name);
+    const gate = careerAdvisor.workflows[tool.workflow].nodes['Request Approval'];
+    assert.equal(gate ? gate.inputs.approval_tier : undefined, approval ? approval.parameters.workflowInputs.value.approval_tier : undefined, node.name);
   }
 });

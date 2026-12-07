@@ -10,8 +10,7 @@ import { makeTelegram } from '../src/telegram.mjs';
 
 export const REPO = process.env.KERN_REPO || '/repo';
 export const OWNER = 900501; export const PARTNER = 900502; export const STRANGER = 900599;
-const LLM_PORT = 8088; const TG_PORT = 8089;
-const LLM_LOG = '/tmp/kern_mock_llm.jsonl'; const TG_LOG = '/tmp/kern_mock_tg.jsonl';
+let LLM_LOG = '/tmp/kern_mock_llm.jsonl'; let TG_LOG = '/tmp/kern_mock_tg.jsonl';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const lines = (file) => readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
@@ -37,8 +36,12 @@ export function lastCard(after, chatId) {
 }
 
 // Startet die Attrappen, legt den erfundenen Haushalt an (Owner und Partnerin) und schließt das Haushalts-Onboarding ab.
+// scenarios = Antworten der KI-Attrappe für diese Datei; null = die Szenarien des Repos (tests/mock_llm/scenarios*.json).
+// Jede Test-Datei nimmt eigene Ports: die Dateien laufen nacheinander im selben Netz, eine sterbende Attrappe der Vorgängerin
+// darf die Bereitschafts-Prüfung nicht beantworten.
 // Rückgabe {db, llm, tg, stop}; stop stellt den Stand der Datenbank wieder her.
-export async function setup(scenarios) {
+export async function setup(scenarios, { llmPort: LLM_PORT = 8088, tgPort: TG_PORT = 8089 } = {}) {
+  LLM_LOG = `/tmp/kern_mock_llm_${LLM_PORT}.jsonl`; TG_LOG = `/tmp/kern_mock_tg_${TG_PORT}.jsonl`;
   writeFileSync(LLM_LOG, ''); writeFileSync(TG_LOG, '');
   const children = [
     spawn('node', [`${REPO}/tests/mock_llm/server.js`], { stdio: 'ignore', env: { ...process.env,
@@ -47,8 +50,10 @@ export async function setup(scenarios) {
       N8NTEST_MOCK_TG_PORT: String(TG_PORT), N8NTEST_MOCK_TG_LOG: TG_LOG } }),
   ];
   await health(LLM_PORT); await health(TG_PORT);
-  const posted = await fetch(`http://127.0.0.1:${LLM_PORT}/__scenarios`, { method: 'POST', body: JSON.stringify(scenarios) });
-  assert.equal(posted.status, 200);
+  if (scenarios) {
+    const posted = await fetch(`http://127.0.0.1:${LLM_PORT}/__scenarios`, { method: 'POST', body: JSON.stringify(scenarios) });
+    assert.equal(posted.status, 200);
+  }
 
   const db = makeDb({ host: process.env.KERN_PG_HOST || '127.0.0.1', port: Number(process.env.KERN_PG_PORT || 5432),
     user: 'postgres', database: process.env.KERN_PG_DATABASE || 'lifeagents_dbtest' });
@@ -70,7 +75,7 @@ export async function setup(scenarios) {
       await db.one("DELETE FROM career.job_matches WHERE title LIKE 'Kern-Test %'");
       await db.one("DELETE FROM agent.hitl_cards WHERE execution_id LIKE 'kern-%'");
       await db.one("DELETE FROM agent.hitl_pending WHERE execution_id LIKE 'kern-%'");
-      await db.one('DELETE FROM agent.career_advisor_chat_memory WHERE session_id = ANY($1)', [[String(OWNER), String(PARTNER)]]).catch(() => null);
+      await db.one("DELETE FROM agent.career_advisor_chat_memory WHERE session_id = ANY($1) OR session_id LIKE 'test_cc%'", [[String(OWNER), String(PARTNER)]]).catch(() => null);
       await db.one("UPDATE agent.guide_onboarding_state SET status = 'unknown' WHERE section_key = ANY($1)", [opened.map((o) => o.section_key)]);
       if (registered.length) await db.one("DELETE FROM core.package_registry WHERE package = 'career'");
       if (familyBefore) await db.one("UPDATE agent.core_contexts SET metadata = $1::jsonb WHERE name = 'family'", [familyBefore.metadata]);

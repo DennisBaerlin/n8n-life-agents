@@ -14,10 +14,21 @@ export function makeTelegram({ baseUrl, token, fetchImpl = fetch, timeoutMs = 10
     return json.result;
   }
   return {
-    sendMessage: (chatId, text, replyMarkup) =>
-      call('sendMessage', { chat_id: chatId, text, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) }),
+    sendMessage: (chatId, text, replyMarkup, parseMode) =>
+      call('sendMessage', { chat_id: chatId, text, ...(replyMarkup ? { reply_markup: replyMarkup } : {}), ...(parseMode ? { parse_mode: parseMode } : {}) }),
     editMessageText: (chatId, messageId, text) =>
       call('editMessageText', { chat_id: chatId, message_id: messageId, text }),
+    // Datei holen wie der n8n-Telegram-Knoten (resource file): getFile, dann der Download. meta hat die Form der n8n-Binärdaten.
+    async getFile(fileId) {
+      const info = await call('getFile', { file_id: fileId });
+      const res = await fetchImpl(`${baseUrl}/file/bot${token}/${info.file_path}`, { signal: AbortSignal.timeout(60000) });
+      if (!res.ok) throw new Error(`telegram_download_${res.status}`);
+      const fileName = String(info.file_path || '').split('/').pop();
+      const ext = fileName.includes('.') ? fileName.split('.').pop().toLowerCase() : '';
+      const byExt = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf' };
+      return { path: info.file_path, buffer: Buffer.from(await res.arrayBuffer()),
+        meta: { fileName, fileExtension: ext, mimeType: byExt[ext] || '' } };
+    },
     answerCallbackQuery: (id, text) =>
       call('answerCallbackQuery', { callback_query_id: id, ...(text ? { text } : {}) }),
   };

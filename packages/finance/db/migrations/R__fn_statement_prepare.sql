@@ -667,9 +667,9 @@ BEGIN
         v_other := NULL;   -- je Runde neu (der Sparplan-Zweig setzt es nicht; nie den Wert der Vorrunde weitertragen)
         v_real_date := COALESCE((v_lines->((v_m->>'line_idx')::int - 1)->>'booking_date')::date, (v_m->>'line_date')::date);
         IF v_m->>'kind' = 'booked' THEN
-            -- Transfer-Gruppe ohne Gebuehr-Bein, die Zeile traegt die Gebuehr (Auszahlung, Partnerkonto zuerst importiert):
-            -- apply bucht die Gebuehr als eigene Buchung dieses Auszugs nach (nie in die Gruppe des Partner-Auszugs)
-            IF v_m->>'group_id' IS NOT NULL AND (v_m->>'amount')::numeric <> (v_m->>'expected')::numeric THEN
+            -- Transfer (Gruppe oder Dauerauftrag) ohne Gebuehr-Bein, die Zeile traegt sie (Partnerkonto zuerst importiert):
+            -- apply bucht sie als eigene Buchung dieses Auszugs nach, nie in die fremde Gruppe (expected <> amount nur hier)
+            IF (v_lines->((v_m->>'line_idx')::int - 1)->>'transfer_fee')::numeric > 0 AND (v_m->>'amount')::numeric <> (v_m->>'expected')::numeric THEN
                 v_m := v_m || jsonb_build_object('fee_add', (v_m->>'expected')::numeric - (v_m->>'amount')::numeric);
                 v_book_sum := v_book_sum - (v_m->>'fee_add')::numeric;
             END IF;

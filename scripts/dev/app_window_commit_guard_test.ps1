@@ -46,6 +46,8 @@ try {
     Write-SandboxFile '.gitignore' ".claude/`n"
     Write-SandboxFile 'packages/demo/locales/de.json' "{`n  `"demo.app.title`": `"Alt`",`n  `"demo.chat.hello`": `"Hallo`"`n}`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
     Write-SandboxFile 'packages/demo/manifest.json' "{`n  `"app_screens`": [`"a`"],`n  `"name`": `"demo`"`n}`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    $screens = "{`n  `"app_screens`": {`n    `"a`": { `"handler_fn`": `"demo.fn_app_screen_a`", `"ord`": ORD }`n  },`n  `"name`": `"NAME`"`n}`n"
+    Write-SandboxFile 'packages/demo2/manifest.json' $screens.Replace('ORD', '10').Replace('NAME', 'demo2')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
     Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'base')
 
     Write-SandboxFile 'packages/core/workflows/X-core.main_app_serve.json' "{`"v`":1}`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
@@ -85,6 +87,17 @@ try {
     Invoke-SandboxGit @('add', '-A')
     $null = Invoke-Guard
     Assert 'app_screens im Manifest: gesperrt' ($LASTEXITCODE -eq 1)
+    Reset-Index
+    # Der Diff (-U0) zeigt nur die Bildschirm-Zeile, die Kopfzeile app_screens steht nicht darin.
+    Write-SandboxFile 'packages/demo2/manifest.json' $screens.Replace('ORD', '20').Replace('NAME', 'demo2')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A')
+    $null = Invoke-Guard
+    Assert 'Bildschirm-Zeile unter app_screens: gesperrt' ($LASTEXITCODE -eq 1)
+    Reset-Index
+    Write-SandboxFile 'packages/demo2/manifest.json' $screens.Replace('ORD', '10').Replace('NAME', 'demo3')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A')
+    $null = Invoke-Guard
+    Assert 'andere Zeile im Manifest: frei' ($LASTEXITCODE -eq 0)
     Reset-Index
     Write-SandboxFile 'scripts/x.ps1' "1`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
     Invoke-SandboxGit @('add', '-A')

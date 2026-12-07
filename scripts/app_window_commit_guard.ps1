@@ -4,7 +4,8 @@
 # laeuft vor dem Befehl und sieht bei "git add -A; git commit" noch nichts Vorgemerktes; dieser Haken laeuft nach dem Vormerken
 # und sieht den echten Stand, auch nach einem Generator-Lauf.
 # App-Flaeche wie im Hook (dieselben Muster, scripts/dev/app_window_commit_guard_test.ps1 prueft die Gleichheit): build/app,
-# core.main_app_serve, fn_app_-Migrationen, Locale-Zeilen <pkg>.app.*, manifest app_screens. Merge-Commit: nur was sich
+# core.main_app_serve, fn_app_-Migrationen, Locale-Zeilen <pkg>.app.*, manifest app_screens samt Bildschirm-Zeilen (die
+# Bildschirm-Zeilen erkennt bisher nur dieser Haken). Merge-Commit: nur was sich
 # gegenueber beiden Eltern unterscheidet (aufgeloeste Konflikte).
 # Nur Claude-Sessions (CLAUDECODE=1): Commits des Owners im Terminal bleiben frei, wie beim Hook.
 # Fenster: .claude/app_grant.txt im Haupt-Checkout, Zeile 1 = UTC-Ende (scripts/grant_app_window.ps1, nur der Owner). Liest nur,
@@ -22,6 +23,8 @@ if (-not $RepoDir) { $RepoDir = (Get-Location).Path }
 $AppPath = '(packages[/\\][^/\\\s"'']+[/\\]build[/\\]app[/\\]|core\.main_app_serve|migrations[/\\][^/\\\s"'']*fn_app_)'
 $LocaleText = '[a-z_]+\.app\.'
 $ManifestText = 'app_screens'
+# Der Diff laeuft mit -U0: Aendert sich nur eine Bildschirm-Zeile, steht die Kopfzeile app_screens nicht darin.
+$ManifestScreenText = '"handler_fn"\s*:\s*"[a-z_]+\.fn_app_'
 
 function Invoke-Git([string[]]$GitArgs) {
     & git -C $RepoDir @GitArgs 2>$null
@@ -51,7 +54,7 @@ foreach ($b in $bases) {
     $a = @('diff', '--cached'); if ($b) { $a += $b }
     $sets += , @(Invoke-Git ($a + '--name-only') | Where-Object { $_ -match $AppPath })
     $lines = @(Invoke-Git ($a + @('-U0', '--', 'packages/*/locales/*.json', 'packages/*/manifest.json')))
-    $lineSets += , @($lines | Where-Object { $_ -match "^[+-]\s.*(`"$LocaleText|$ManifestText)" })
+    $lineSets += , @($lines | Where-Object { $_ -match "^[+-]\s.*(`"$LocaleText|$ManifestText|$ManifestScreenText)" })
 }
 # Schleifen statt Pipeline: Eine leere Teil-Liste kaeme in der Pipeline als $null-Element an und zaehlte als Treffer.
 $files = @(foreach ($f in $sets[0]) { if ($f -and ($sets.Count -eq 1 -or $sets[1] -contains $f)) { $f } })

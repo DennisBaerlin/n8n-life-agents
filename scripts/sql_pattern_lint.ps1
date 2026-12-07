@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# sql_pattern_lint.ps1 -- SQL-Muster, die still falsch rechnen oder ablehnen (Regeln W6a..W6i, W6l).
+# sql_pattern_lint.ps1 -- SQL-Muster, die still falsch rechnen oder ablehnen (Regeln W6a..W6j, W6l).
 # Scan: packages/*/db/migrations/R__*.sql und packages/*/db/*_init.sql (V__ sind eingefroren), ohne Kommentare; Text-Literale
 # nur, wo die Regel sie prueft. W6e liest zusaetzlich die tool_-Workflows, W6f die Aufrufer in packages/, provisioning/,
 # scripts/ und die Tests. Keine Ausnahmeliste, keine Zeilen-Marker: wo eine Form erlaubt ist, beschreibt die Regel sie messbar.
@@ -362,6 +362,31 @@ if (Test-Rule 'W6i') {
             if ($file.mask -notmatch "(?i)\bREVOKE\s+(ALL|EXECUTE)(\s+PRIVILEGES)?\s+ON\s+FUNCTION\s+$full\b[^;]*\bFROM\b[^;]*\bPUBLIC\b") {
                 Add-Finding 'W6i' $file $fn.start "SECURITY DEFINER ohne 'REVOKE ALL ON FUNCTION $($fn.schema).$($fn.name)(...) FROM PUBLIC' in derselben Datei"
             }
+        }
+    }
+}
+
+# --- W6j: gleiche Sortierwerte ordnet Postgres beliebig, die Zeilen der App springen ---------------------------------------
+if (Test-Rule 'W6j') {
+    foreach ($file in $sqlFiles | Where-Object { $_.name -like 'R__fn_app_screen_*' }) {
+        foreach ($m in [regex]::Matches($file.mask, '(?i)\bORDER\s+BY\b')) {
+            $d = 0
+            for ($i = $m.Index + $m.Length; $i -lt $file.mask.Length; $i++) {
+                $c = $file.mask[$i]
+                if ($c -eq '(') { $d++ } elseif ($c -eq ')') { if ($d -eq 0) { break }; $d-- }
+                elseif ($d -eq 0 -and ($c -eq ';' -or $file.mask.Substring($i) -match '^(?i)\s(LIMIT|OFFSET|ROWS|RANGE|FOR|UNION|INTO)\b')) { break }
+            }
+            $last = (Split-Top $file.mask ($m.Index + $m.Length) $i)[-1]
+            $key = ($file.code.Substring($last.start, $last.end - $last.start) -replace '(?i)\s+(ASC|DESC|NULLS\s+(FIRST|LAST))\b', '').Trim()
+            if ($key -match '(?i)^([\w]+\.)?(\w+_)?id$') { continue }
+            # Positions-Spalten sind je Menge eindeutig: WITH ORDINALITY, row_number(), VALUES-Liste mit Alias.
+            $fn = Get-FunctionAt $file $m.Index
+            $body = if ($fn) { $file.mask.Substring($fn.start, $fn.end - $fn.start) } else { $file.mask }
+            $name = [regex]::Escape(($key -replace '^\w+\.', ''))
+            if ($key -match '^([\w]+\.)?\w+$' -and ($body -match "(?i)WITH\s+ORDINALITY\s+(AS\s+)?\w+\s*\([^)]*\b$name\s*\)" -or
+                    $body -match "(?i)\brow_number\s*\(\s*\)\s*OVER\s*\((?:[^()]|\([^()]*\))*\)\s+AS\s+$name\b" -or
+                    $body -match "(?i)\)\s*\)\s*(AS\s+)?\w+\s*\(\s*$name\s*,")) { continue }
+            Add-Finding 'W6j' $file $m.Index "ORDER BY endet auf '$key' -> als letzten Schluessel die id (oder die Positions-Spalte) anhaengen"
         }
     }
 }

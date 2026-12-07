@@ -125,6 +125,20 @@ Test-Case 'W6i' 'REVOKE FROM PUBLIC ist gruen' @{ $fnPath = $definer + 'REVOKE A
 Test-Case 'W6i' 'DEFINER nach dem Rumpf, REVOKE EXECUTE ist gruen' @{ $fnPath = "CREATE FUNCTION x.fn_x() RETURNS int AS `$`$ SELECT 1 `$`$ LANGUAGE sql SECURITY DEFINER;`nREVOKE EXECUTE ON FUNCTION x.fn_x() FROM PUBLIC, context_ro;" } $false
 Test-Case 'W6i' 'INVOKER ohne REVOKE ist gruen' @{ $fnPath = (New-Fn '-- SECURITY DEFINER nur im Kommentar') } $false
 
+# --- W6j: Liste eines App-Bildschirms ohne eindeutigen letzten Sortier-Schluessel ---------------------------------------
+$appPath = 'packages\x\db\migrations\R__fn_app_screen_x.sql'
+$appRel = $appPath.Replace('\', '/')
+function New-Screen([string]$Body) { return New-Fn $Body 'x.fn_app_screen_x(p jsonb) RETURNS jsonb' }
+Test-Case 'W6j' 'Sortierung nur nach Name ist rot' @{ $appPath = (New-Screen 'v := (SELECT jsonb_agg(d.name ORDER BY d.name) FROM x.d d);') } $true "[W6j] ${appRel}:4"
+Test-Case 'W6j' 'id nicht an letzter Stelle ist rot' @{ $appPath = (New-Screen 'v := (SELECT jsonb_agg(d.name ORDER BY d.id, d.val DESC NULLS LAST) FILTER (WHERE true) FROM x.d d);') } $true
+Test-Case 'W6j' 'id als letzter Schluessel ist gruen' @{ $appPath = (New-Screen 'v := (SELECT jsonb_agg(d.name ORDER BY d.val DESC NULLS LAST, d.name, d.account_id) FROM x.d d);') } $false
+Test-Case 'W6j' 'Positions-Spalte aus ORDINALITY, row_number und VALUES ist gruen' @{ $appPath = (New-Screen (@(
+            'v := (SELECT jsonb_agg(t.e ORDER BY n) FROM jsonb_array_elements(p) WITH ORDINALITY AS t(e, n));'
+            'v := (SELECT jsonb_agg(h.x ORDER BY h.rn) FROM (SELECT d.x, row_number() OVER (ORDER BY d.x, d.id) AS rn FROM x.d d) h);'
+            "v := (SELECT jsonb_agg(v.x ORDER BY o) FROM (VALUES (1, 'a'), (2, 'b')) v(o, x));"
+        ) -join "`n")) } $false
+Test-Case 'W6j' 'Dieselbe Sortierung ausserhalb eines App-Bildschirms ist gruen' @{ $fnPath = (New-Fn 'v := (SELECT jsonb_agg(d.name ORDER BY d.name) FROM x.d d);') } $false
+
 # --- W6l: Ablehnung traegt code und reason -------------------------------------------------------------------------------
 Test-Body 'W6l' 'Nur reason ist rot' "RETURN jsonb_build_object('ok', false, 'reason', 'x');" $true "[W6l] ${fnRel}:4"
 Test-Body 'W6l' 'Nur code ist rot' "RETURN jsonb_build_object('ok', false, 'code', 'x');" $true

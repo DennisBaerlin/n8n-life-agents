@@ -276,7 +276,8 @@ $suite['hk20'] = @('Mitglied vor der Owner-Freigabe: sein Ausgang sagt nur, dass
     $id = Get-GateId; Invoke-Tap $m 'a'; $m2 = Wait-Card 1; if (-not $m2) { return 'keine Owner-Karte' }
     $caps = @(Wait-Until { $x = @(Get-Sent 'editMessageCaption' | ForEach-Object { [string]$_.body.caption }); if ($x.Count) { $x } } 12)
     $done = @('de', 'en', 'ko') | ForEach-Object { Get-LocaleText 'core' $_ 'core.hitl.btn_create_done' }
-    $sent = @('de', 'en', 'ko') | ForEach-Object { Get-LocaleText 'core' $_ 'core.hitl.out_member_sent' }
+    # die Karte traegt den Vornamen aus dem Test-Haushalt (Erika, Identitaets-Riegel in test_n8n_state.ps1)
+    $sent = @('de', 'en', 'ko') | ForEach-Object { (Get-LocaleText 'core' $_ 'core.hitl.out_member_sent').Replace('{owner}', 'Erika') }
     if (-not ($caps | Where-Object { $c = $_; $sent | Where-Object { $c.Contains($_) } })) { "Ausgang 'wird gefragt' fehlt: $($caps -join ' | ')" }
     if ($caps | Where-Object { $c = $_; $done | Where-Object { $c.Contains($_) } }) { 'Ausgang behauptet, es sei gespeichert' }
     Invoke-Tap $m2 'd'; Get-ReturnProblem $id 'owner_declined' $false

@@ -195,14 +195,14 @@ else fail run_partial "outcome=$o $(show "$(tg_all)")"; fi
 # 8 wartet auf eine Angabe -> held, genau Start + Halt-Meldung mit der fehlenden Angabe
 installed v9.9.8; reset_db; scenario held; tg_clear; id="$(request v9.9.10)"; cli --run-requested
 o="$(outcome "$id")"
-if [ "${o%%|*}" = held ] && [ "$(tg_n)" = 2 ] && tg_has 'ANTHROPIC_API_KEY' && tg_has 'lifeagents reconfigure'; then pass run_held
+if [ "${o%%|*}" = held ] && [ "$(tg_n)" = 2 ] && tg_has 'ANTHROPIC_API_KEY' && tg_has 'update-hilfe.html#held' && ! tg_has 'lifeagents reconfigure'; then pass run_held
 else fail run_held "outcome=$o sends=$(tg_n) $(show "$(tg_all)")"; fi
 
 # 9 mittendrin abgebrochen -> failed/workflows/changed + Wiederholen, Rueckweg, kein Problem melden, Detail nicht im Knopf
 installed v9.9.8; reset_db; scenario fail; tg_clear; id="$(request v9.9.10)"; cli --run-requested
 o="$(outcome "$id")"
 if [ "$o" = 'failed|workflows||true' ] || [ "$o" = 'failed|workflows|unknown|true' ]; then
-  if tg_has 'upd:retry:v9.9.10' && tg_has 'lifeagents rollback' && ! tg_has 'security/advisories' && tg_has 'Workflow-Import fehlgeschlagen' \
+  if tg_has 'upd:retry:v9.9.10' && tg_has 'Version vor dem Update zurückkehren' && tg_has 'update-hilfe.html#midway' && ! tg_has 'lifeagents rollback' && ! tg_has 'security/advisories' && tg_has 'Workflow-Import fehlgeschlagen' \
      && ! jq -r 'select(.method=="sendMessage") | .body' "$TGLOG" | grep -o 'reply_markup=[^&]*' | grep -q 'Workflow-Import'; then
     pass run_failed_midway; else fail run_failed_midway "$(show "$(tg_all)")"; fi
 else fail run_failed_midway "outcome=$o $(show "$OUT")"; fi
@@ -415,7 +415,7 @@ tg_clear; cli --run-requested; n2="$(tg_n)"
 sql "UPDATE core.update_requests SET finished_at = now() - interval '16 minutes' WHERE id = $id" >/dev/null
 tg_clear; cli --run-requested; n3="$(tg_n)"; all="$(tg_all)"; ed="$(tg_edits)"
 if [ "${o%%|*}" = succeeded ] && [ "$n1" = 1 ] && [ "$rs" = due ] && [ "$n2" = 0 ] && [ "$n3" = 1 ] \
-   && printf '%s' "$all" | grep -q 'lifeagents doctor' && ! printf '%s' "$ed" | grep -q '100 %'; then pass bot_not_ready_waits
+   && printf '%s' "$all" | grep -q 'update-hilfe.html#done-not-ready' && ! printf '%s' "$all" | grep -q 'lifeagents doctor' && ! printf '%s' "$ed" | grep -q '100 %'; then pass bot_not_ready_waits
 else fail bot_not_ready_waits "outcome=$o n1=$n1 state=$rs n2=$n2 n3=$n3 $(show "$all")"; fi
 
 # 24 Zustand eines fremden Auftrags wird nicht bearbeitet

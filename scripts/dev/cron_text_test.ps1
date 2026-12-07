@@ -152,6 +152,20 @@ if ($Id) { $cases = @($cases | Where-Object { $_.id -eq $Id }) }
 $cases = @(Select-TestShard -Items $cases -Shard $Shard)
 if ($cases.Count -eq 0) { throw "Keine cron_text-Faelle gefunden (Filter '$Id')." }
 $wfList = Get-N8nWorkflows
+$subSendId = ($wfList.data | Where-Object { $_.name -eq 'core.sub_send_chat_prompt' } | Select-Object -First 1).id
+$subSendNodes = @('Read prompt', 'Buttons', 'Send card 1', 'Send card 2', 'Send card 3', 'Send card 1+1', 'Send card 1+1+1', 'Send card plain')
+# Diagnose bei zu vielen Text-Sends: je Knoten "Name Laeufe x/Items" (Items ueber alle Ausgaenge), damit das CI-Protokoll zeigt,
+# an welchem Knoten sich ein Send verdoppelt; das CI-Artefakt enthaelt keine Execution-Daten.
+function Get-ExecNodeCounts([string]$ExecId, [string[]]$Nodes) {
+    try { $rd = (Get-ExecDetail $ExecId).data.resultData.runData } catch { return "nicht lesbar ($($_.Exception.Message))" }
+    @($Nodes | ForEach-Object {
+        if ($null -eq $rd.$_) { "$_ -" } else {
+            $runs = @($rd.$_); $items = 0
+            foreach ($r in $runs) { foreach ($o in @($r.data.main)) { $items += @($o | Where-Object { $null -ne $_ }).Count } }
+            "$_ $($runs.Count)x/$items"
+        }
+    }) -join ', '
+}
 
 # Schnellweg-Vorbereitung: Crons senden an die Owner-chat_id, die der Deploy beim Einspielen einsetzt
 # (__OWNER_CHAT_ID__ -> DB-Owner nach dem Pairing, sonst die .env). Der Schnellweg spielt je Fall nichts ein
@@ -218,6 +232,7 @@ try {
                 throw "Bild-Maler laesst sich nicht auf '$($c.card_renderer)' stellen"
             }
             Clear-MockRequestLogs -Container $Container
+            $ex = $null; $subMax = if ($subSendId) { Get-MaxExecId -WfId $subSendId -BridgeUrl $N8nUrl -ApiKey $ApiKey } else { 0 }
 
             if ($c.harness) {
                 $body = @{}; foreach ($p in $c.harness_body.PSObject.Properties) { $body[$p.Name] = $p.Value }
@@ -260,7 +275,18 @@ try {
                 $ph = @($sends | Where-Object { $_.method -eq 'sendPhoto' })
                 $tx = @($sends | Where-Object { $_.method -ne 'sendPhoto' })
                 if ($ph.Count -ne [int]$c.expect_photos.count) { $errs += "Fotos: $($ph.Count), erwartet $($c.expect_photos.count)" }
-                if ($tx.Count -ne [int]$c.expect_photos.texts) { $errs += "Text-Sends: $($tx.Count), erwartet $($c.expect_photos.texts)" }
+                if ($tx.Count -ne [int]$c.expect_photos.texts) {
+                    # die Sends selbst nennen: die Zahl allein laesst im CI-Protokoll offen, welcher Text zu viel kam (Testdaten sind erfunden)
+                    $seen = @($tx | ForEach-Object { $t = (Get-RequestText $_) -replace '\s+', ' '; "$($_.method): $($t.Substring(0, [math]::Min(160, $t.Length)))" })
+                    $errs += "Text-Sends: $($tx.Count), erwartet $($c.expect_photos.texts) [$($seen -join ' | ')]"
+                    if ($ex) { $errs += "  Cron-Execution $($ex[0].id): $(Get-ExecNodeCounts $ex[0].id @('Find due', 'Split chats', 'Send prompt'))" }
+                    if ($subSendId) {
+                        $subs = @()
+                        try { $subs = @((Invoke-N8nGet "executions?workflowId=$subSendId&limit=20").data | Where-Object { [int]$_.id -gt $subMax } | Sort-Object { [int]$_.id }) } catch { $errs += "  core.sub_send_chat_prompt: Liste nicht lesbar ($($_.Exception.Message))" }
+                        if ($subs.Count -eq 0) { $errs += '  core.sub_send_chat_prompt: keine gespeicherte Execution seit Fallbeginn' }
+                        foreach ($s in $subs) { $errs += "  core.sub_send_chat_prompt $($s.id) ($($s.status)): $(Get-ExecNodeCounts $s.id $subSendNodes)" }
+                    }
+                }
                 for ($pi = 0; $pi -lt $ph.Count; $pi++) {
                     $x = $ph[$pi]
                     if ("$($x.body.protect_content)" -ne 'true' -or $x.body.doc_png -ne $true) { $errs += "Foto ungeschuetzt oder kein PNG (protect_content=$($x.body.protect_content))" }

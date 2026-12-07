@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# sql_pattern_lint.ps1 -- SQL-Muster, die still falsch rechnen oder ablehnen (Regeln W6a..W6j, W6l).
+# sql_pattern_lint.ps1 -- SQL-Muster, die still falsch rechnen oder ablehnen (Regeln W6a..W6j, W6l, W6m).
 # Scan: packages/*/db/migrations/R__*.sql und packages/*/db/*_init.sql (V__ sind eingefroren), ohne Kommentare; Text-Literale
 # nur, wo die Regel sie prueft. W6e liest zusaetzlich die tool_-Workflows, W6f die Aufrufer in packages/, provisioning/,
 # scripts/ und die Tests. Keine Ausnahmeliste, keine Zeilen-Marker: wo eine Form erlaubt ist, beschreibt die Regel sie messbar.
@@ -412,6 +412,15 @@ if (Test-Rule 'W6l') {
         }
         foreach ($m in [regex]::Matches($file.code, "'\{(?:[^']|'')*""ok""\s*:\s*false(?:[^']|'')*\}'")) {
             if ($m.Value -notmatch '"code"\s*:' -or $m.Value -notmatch '"reason"\s*:') { Add-Finding 'W6l' $file $m.Index $hint }
+        }
+    }
+}
+
+# --- W6m: rechnet der Bildschirm selbst, nennt er eine andere Zahl als der Chat --------------------------------------------
+if (Test-Rule 'W6m') {
+    foreach ($file in $sqlFiles | Where-Object { $_.name -like 'R__fn_app_screen_*' }) {
+        foreach ($m in [regex]::Matches($file.mask, '(?i)(?<![\w.])(sum|round)\s*\(')) {
+            Add-Finding 'W6m' $file $m.Index "$($m.Groups[1].Value.ToLowerInvariant())() im App-Bildschirm -> die zustaendige fn oder View rechnen lassen"
         }
     }
 }

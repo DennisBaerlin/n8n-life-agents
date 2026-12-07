@@ -139,6 +139,15 @@ Test-Case 'W6j' 'Positions-Spalte aus ORDINALITY, row_number und VALUES ist grue
         ) -join "`n")) } $false
 Test-Case 'W6j' 'Dieselbe Sortierung ausserhalb eines App-Bildschirms ist gruen' @{ $fnPath = (New-Fn 'v := (SELECT jsonb_agg(d.name ORDER BY d.name) FROM x.d d);') } $false
 
+# --- W6m: App-Bildschirm rechnet Summen und Rundungen selbst -------------------------------------------------------------
+Test-Case 'W6m' 'sum() im Bildschirm ist rot' @{ $appPath = (New-Screen 'v := (SELECT sum(d.val) FROM x.d d);') } $true "[W6m] ${appRel}:4"
+Test-Case 'W6m' 'round() im Bildschirm ist rot' @{ $appPath = (New-Screen 'v := round(v_x / 12, 2);') } $true
+Test-Case 'W6m' 'Stimmiger Bildschirm: Summe aus der zustaendigen fn, Sortierung mit id' @{ $appPath = (New-Screen (@(
+            '-- sum(d.val) steht nur im Kommentar'
+            "v := jsonb_build_object('total', x.fn_total(p), 'note', 'round(1)', 'rows', (SELECT jsonb_agg(d.name ORDER BY d.name, d.id) FROM x.d d), 'n', x.fn_checksum(p));"
+        ) -join "`n")) } $false
+Test-Case 'W6m' 'Summe in der zustaendigen fn ist gruen' @{ $fnPath = (New-Fn 'v := (SELECT round(sum(d.val), 2) FROM x.d d);') } $false
+
 # --- W6l: Ablehnung traegt code und reason -------------------------------------------------------------------------------
 Test-Body 'W6l' 'Nur reason ist rot' "RETURN jsonb_build_object('ok', false, 'reason', 'x');" $true "[W6l] ${fnRel}:4"
 Test-Body 'W6l' 'Nur code ist rot' "RETURN jsonb_build_object('ok', false, 'code', 'x');" $true

@@ -36,7 +36,7 @@ for _ in $(seq 1 30); do [ "$(pair status | jq -r .connected)" = true ] && { ok=
 fin="$(pair finalize)"; echo "$fin"
 [ "$(jq -r .ok <<<"$fin")" = true ] || { echo "FAIL Abschluss"; exit 1; }
 [ "$(jq -r .welcome_sent <<<"$fin")" = true ] || { echo "FAIL Begruessung nicht gesendet"; exit 1; }
-grep -h '"method":"sendMessage"' "$TG_LOG" | grep -q "\"chat_id\":$CHAT" \
+grep -q "\"chat_id\":$CHAT" <<<"$(grep -h '"method":"sendMessage"' "$TG_LOG")" \
   || { echo "FAIL Begruessung kam nicht im Mock an"; exit 1; }
 # Zweite Meinung der Datenbank: kein Telegram-Knoten traegt mehr die Platzhalter-chat_id 0, die echte steht drin, alles veroeffentlicht.
 tg() { q "SELECT count(*) FROM public.workflow_entity w, jsonb_array_elements(w.nodes::jsonb) n WHERE n->>'type'='n8n-nodes-base.telegram' AND n->'parameters'->>'chatId'='$1'"; }

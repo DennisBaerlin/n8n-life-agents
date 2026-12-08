@@ -47,7 +47,7 @@ printf 'deadbeef' >> "$REL/$BADSHA_TAG/n8n-life-agents-$BADSHA_TAG.tar.gz"   # n
 # --- Mock starten (im Hintergrund, beim Ende weg) ---------------------------------------------------------------
 # Liegengebliebene Mocks eines abgebrochenen Laufs (gleicher Pfad) zuerst beenden — ps/pkill fehlen im Container.
 for d in /proc/[0-9]*; do
-  if tr '\0' ' ' < "$d/cmdline" 2>/dev/null | grep -q "^node .*mock_github/server\.js"; then kill "${d#/proc/}" 2>/dev/null || true; fi
+  if grep -q "^node .*mock_github/server\.js" <<<"$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)"; then kill "${d#/proc/}" 2>/dev/null || true; fi
 done
 sleep 0.2
 MOCK_GH_PORT="$PORT" MOCK_GH_SLUG="$SLUG" MOCK_GH_RELEASE_DIR="$REL" MOCK_GH_LATEST="$TAG" \
@@ -102,7 +102,7 @@ run() {
   fi
 }
 applied() { [ -f "$MARK" ] && grep -q "^$1|" "$MARK"; }
-has() { printf '%s' "$OUT" | grep -qF -e "$1"; }
+has() { grep -qF -e "$1" <<<"$OUT"; }
 show() { printf '%s' "$OUT" | tr '\r\n' '  ' | cut -c1-300; }
 
 # 1 oeffentlich: latest + Tag -> ok, nie ein Auth-Header, Asset ueber den Redirect
@@ -181,7 +181,7 @@ out1="$(bash -c '. "$ROOT/provisioning/lib/common.sh"; drop_legacy_repo_token "$
 # shellcheck disable=SC2016
 out2="$(bash -c '. "$ROOT/provisioning/lib/common.sh"; drop_legacy_repo_token "$1"' _ "$envf" 2>&1)"
 if ! grep -q '^GH_TOKEN=' "$envf" && grep -q '^INSTALL_PROFILE=release$' "$envf" && grep -q '^HOUSEHOLD_TIMEZONE=Europe/Berlin$' "$envf" \
-   && printf '%s' "$out1" | grep -q 'widerrufen' && [ -z "$out2" ] && ! printf '%s' "$out1" | grep -qF "$OLDTOK"; then
+   && grep -q 'widerrufen' <<<"$out1" && [ -z "$out2" ] && ! grep -qF "$OLDTOK" <<<"$out1"; then
   pass drop_legacy_token; else fail drop_legacy_token "out1=[$out1] out2=[$out2] file=[$(tr '\n' ' ' < "$envf")]"; fi
 
 # 15 Rueckweg: Tags vor RELEASE_HISTORY_START gibt es seit dem Repo-Neustart nirgends mehr oeffentlich -> der Handweg nennt

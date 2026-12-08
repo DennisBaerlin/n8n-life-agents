@@ -203,7 +203,7 @@ mock_telegram_up() {
   vm 'sudo docker exec lifeagents-master curl -sf http://127.0.0.1:8089/__health >/dev/null' || { echo "::error::Telegram-Attrappe antwortet nicht"; exit 1; }
   # Fragebogen-Prozess mit der Weiche neu starten: erst nur den node-Prozess des Fragebogens beenden (nicht die Schleife des master).
   vm 'sudo docker exec lifeagents-master sh -c '"'"'for d in /proc/[0-9]*; do
-      if tr "\0" " " < $d/cmdline 2>/dev/null | grep -q "^node /opt/lifeagents/provisioning/wizard/server.js $"; then kill "${d#/proc/}"; fi
+      case "$(tr "\0" " " < $d/cmdline 2>/dev/null)" in "node /opt/lifeagents/provisioning/wizard/server.js ") kill "${d#/proc/}" ;; esac
     done'"'"
   sleep 2
   # hand-injected: LIFEAGENTS_TELEGRAM_API zeigt die Bot-Aufrufe auf die Attrappe; compose.yml gibt die Weiche dem Fragebogen nicht mit (Test-Weiche SC_TEST_SWITCHES, lib/stack_core.sh)
@@ -280,7 +280,7 @@ step_verify() {
   echo "Workflows: $total"
   local min="${MIN_WORKFLOWS:-100}"
   [ "$total" -ge "$min" ] || { echo "::error::Workflows: $total (erwartet >= $min)"; exit 1; }
-  vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT count(*) FROM public.workflow_entity WHERE \"activeVersionId\" IS NULL' | tr -d '[:space:]'" | grep -qx 0 \
+  [ "$(vm "sudo docker exec lifeagents-postgres psql -U postgres -d n8n -tAc 'SELECT count(*) FROM public.workflow_entity WHERE \"activeVersionId\" IS NULL' | tr -d '[:space:]'")" = 0 ] \
     || { echo "::error::Unveroeffentlichte Workflows"; exit 1; }
   vm 'sudo docker ps -a --filter "label=io.lifeagents.install=lifeagents" --format "{{.Names}} {{.ID}}" | sort' > "$RUNNER_TEMP/ids.1"
   vm 'sha256sum /usr/local/bin/lifeagents /etc/systemd/system/lifeagents-stack.service' > "$RUNNER_TEMP/files.1"
@@ -310,8 +310,8 @@ step_uninstall() {
 # shellcheck disable=SC2016,SC2029  # die vm()-Befehle sind Text fuer die Shell in der VM: Variablen gehoeren dort aufgeloest, nicht hier
 set -euo pipefail
 test -z "$(sudo docker ps -aq)" || { echo "Container uebrig:"; sudo docker ps -a; exit 1; }
-if sudo docker volume ls -q | grep -q .; then echo "Volumes uebrig:"; sudo docker volume ls -q; exit 1; fi
-if sudo docker images -q | grep -q .; then echo "Abbilder uebrig:"; sudo docker images; exit 1; fi
+if [ -n "$(sudo docker volume ls -q)" ]; then echo "Volumes uebrig:"; sudo docker volume ls -q; exit 1; fi
+if [ -n "$(sudo docker images -q)" ]; then echo "Abbilder uebrig:"; sudo docker images; exit 1; fi
 if test -e /usr/local/bin/lifeagents || test -e /etc/systemd/system/lifeagents-stack.service; then echo "Befehl oder Einheit noch da"; exit 1; fi
 sudo docker version >/dev/null
 echo "Abbau sauber, Docker bleibt."

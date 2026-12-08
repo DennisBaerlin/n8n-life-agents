@@ -97,5 +97,14 @@ foreach ($d in $drivers) {
     if ($d[0] -in @('n8n_test.ps1', 'orch_test.ps1', 'e2e_test.ps1')) { Check "$($d[0]) waehlt Faelle ueber Select-SuiteCases (-Id als Liste)" ($txt.Contains('Select-SuiteCases') -and $txt.Contains('[string[]]$Id')) }
     if ($d[1]) { Check "$($d[0]) loest Datums-Platzhalter auf" ($txt.Contains('Resolve-DatePlaceholderDeep')) }
 }
+# Teil-Datei -> Haupt-Datei ihrer Suite: die Push-Empfehlung ordnet eine geaenderte Teil-Datei derselben Suite zu wie die Haupt-Datei.
+foreach ($pair in @(@('x_cases_loan.json', 'x_cases.json'), @('x_cases.json', 'x_cases.json'), @('x_e2e_cases.json', 'x_e2e_cases.json'),
+        @('x_e2e_cases_adjust.json', 'x_e2e_cases.json'), @('real_ingress_cases_docs.json', 'real_ingress_cases.json'), @('judge_labels.json', 'judge_labels.json'))) {
+    $got = Get-SuiteMainName $pair[0]
+    Check "Haupt-Datei von $($pair[0]) ist $($pair[1])" ($got -eq $pair[1]) "got '$got'"
+}
+$adv = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\llm_suite_advice.ps1'), $u)
+Check 'llm_suite_advice ordnet Teil-Dateien ueber Get-SuiteMainName zu' ($adv.Contains('Get-SuiteMainName') -and $adv.Contains('_cases(_[^/]+)?\.json$'))
+Check 'llm_suite_advice: Fall-Dateien freier Treiber und der Monitor-Probe fallen nicht in die Agent-Suite' ($adv.Contains('(infra|real_ingress|cron_text)_cases') -and $adv.Contains("'^monitor_probe_cases"))
 Write-Host ("suite_cases_test: {0} Fehler" -f $fails)
 exit $fails

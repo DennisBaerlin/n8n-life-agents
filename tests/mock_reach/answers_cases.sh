@@ -17,8 +17,8 @@ fails=0
 pass() { printf 'PASS %s\n' "$1"; }
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; fails=$((fails + 1)); }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "erwartet '$2', bekommen '$3'"; fi; }
-has() { if printf '%s' "$3" | grep -qF -- "$2"; then pass "$1"; else fail "$1" "'$2' fehlt"; fi; }
-hasnt() { if printf '%s' "$3" | grep -qF -- "$2"; then fail "$1" "'$2' steht drin"; else pass "$1"; fi; }
+has() { if grep -qF -- "$2" <<<"$3"; then pass "$1"; else fail "$1" "'$2' fehlt"; fi; }
+hasnt() { if grep -qF -- "$2" <<<"$3"; then fail "$1" "'$2' steht drin"; else pass "$1"; fi; }
 
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin" "$W/m"
@@ -38,7 +38,7 @@ case "$cfg" in
     reply '{"access_token":"test-fake-FAKEaccess","token_type":"Bearer","expires_in":3600}' 200 ;;
   *'url = "https://api.tailscale.com/api/v2/tailnet/-/keys"'*)
     [ "$mode" = no_key ] && reply '{"message":"requested tags are invalid or not permitted"}' 400
-    printf '%s' "$cfg" | grep -q 'Authorization: Bearer test-fake-FAKEaccess' || reply '{}' 401
+    grep -q 'Authorization: Bearer test-fake-FAKEaccess' <<<"$cfg" || reply '{}' 401
     reply '{"id":"kFake1","key":"tskey-FAKEminted"}' 200 ;;
   *) exit 6 ;;
 esac
@@ -78,7 +78,7 @@ has A_key_preauth '"preauthorized":true' "$C"
 has A_key_1h '"expirySeconds":3600' "$C"
 L="$(cat "$W/m/calls.log")"
 for v in FAKEsecret FAKEaccess FAKEminted FAKEbot FAKEanthropic; do hasnt "A_argv_no_$v" "$v" "$L"; done
-grep -c -- '-K -' "$W/m/calls.log" | grep -qx 2 && pass A_curl_config_stdin || fail A_curl_config_stdin "$L"
+[ "$(grep -c -- '-K -' "$W/m/calls.log")" = 2 ] && pass A_curl_config_stdin || fail A_curl_config_stdin "$L"
 O="$(cat "$W/out")"
 has A_mask_key '::add-mask::tskey-FAKEminted' "$O"
 has A_mask_access '::add-mask::test-fake-FAKEaccess' "$O"

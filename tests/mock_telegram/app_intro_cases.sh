@@ -35,6 +35,7 @@ printf '{"core.app.intro_caption":"Bereit"}\n' > "$W/core/locales/de.json"
 printf '{"core.app.intro_caption":"Ready"}\n' > "$W/core/locales/en.json"
 TOKEN='1000001:MARKERTOKENzz9'
 SQL="$W/sql.log"; PEND="$W/pending"
+# hand-injected: N8N_DB_NAME kommt im echten Weg aus der n8n-Env-Datei, die DB ist hier ein Stub.
 export LIFEAGENTS_TELEGRAM_API="http://127.0.0.1:$PORT" N8N_DB_NAME=testdb
 pg_su_psql() { printf '%s\n' "$*" >> "$SQL"; case "$*" in *fn_app_intro_pending*) cat "$PEND" ;; esac; }
 

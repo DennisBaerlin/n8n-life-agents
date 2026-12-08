@@ -17,6 +17,7 @@ DECLARE
   v_cc        JSONB;
   v_mt        JSONB;
   v_old_trig  INT;
+  v_blocked   BOOLEAN := false;
 BEGIN
   -- ============================================================
   -- Fixtures: Live-DB-Vorzustand (wie nach einem frischen Install: family-Skelett +
@@ -95,9 +96,11 @@ BEGIN
   -- direkter DELETE auf family bleibt geblockt (Protect-Trigger intakt)
   BEGIN
     DELETE FROM agent.core_contexts WHERE name = 'family';
-    RAISE EXCEPTION 'FAIL restore_filtered [DELETE-Protection: family loeschbar trotz Registry]';
-  EXCEPTION WHEN OTHERS THEN NULL;  -- erwartet: Trigger blockt
+  EXCEPTION WHEN OTHERS THEN v_blocked := true;  -- erwartet: Trigger blockt
   END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'FAIL restore_filtered [DELETE-Protection: family loeschbar trotz Registry]';
+  END IF;
 
   -- genau ein user-Trigger '__rt watch' (alter gewipt, neuer fresh-id) -> kein UNIQUE-Bruch
   IF (SELECT COUNT(*) FROM agent.monitor_triggers WHERE origin='user' AND label='__rt watch') <> 1 THEN

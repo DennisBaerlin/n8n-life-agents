@@ -79,12 +79,12 @@ if [ "$PHASE" != sleep ]; then
 n0="$(log_n)"; loop_stop
 if wait_for 420 "SELECT alert_stage FROM core.heartbeats WHERE signal = 'loop'" 1; then
   f="$(frag "$key")"
-  if [ -n "$f" ] && sent_since "$n0" | grep -qF -- "$f"; then pass "a_alert_$RT"; else fail "a_alert_$RT" "Text '$f' nicht im Mock ($(sent_since "$n0" | tail -n 2 | tr '\n' ' '))"; fi
+  if [ -n "$f" ] && grep -qF -- "$f" <<<"$(sent_since "$n0")"; then pass "a_alert_$RT"; else fail "a_alert_$RT" "Text '$f' nicht im Mock ($(sent_since "$n0" | tail -n 2 | tr '\n' ' '))"; fi
 else fail "a_alert_$RT" "keine Stufe 1 binnen 7 min ($(q "SELECT row_to_json(h) FROM core.heartbeats h WHERE signal = 'loop'"))"; fi
 n1="$(log_n)"; loop_start
 if wait_for 300 "SELECT alert_stage || '|' || (last_clear_at IS NOT NULL) FROM core.heartbeats WHERE signal = 'loop'" '0|true'; then
   f="$(frag "core.heartbeat.clear.loop.$RT")"
-  if [ -n "$f" ] && sent_since "$n1" | grep -qF -- "$f"; then pass "a_clear_$RT"; else fail "a_clear_$RT" "Entwarnung '$f' nicht im Mock"; fi
+  if [ -n "$f" ] && grep -qF -- "$f" <<<"$(sent_since "$n1")"; then pass "a_clear_$RT"; else fail "a_clear_$RT" "Entwarnung '$f' nicht im Mock"; fi
 else fail "a_clear_$RT" "keine Entwarnung binnen 5 min"; fi
 # Ursache vor Folge: danach steht kein Merker fuer Pruefung oder Sicherung.
 if [ "$(q "SELECT count(*) FROM core.notification_state WHERE source = 'heartbeat' AND key LIKE ANY (ARRAY['check:%', 'backup:%'])")" != 0 ]; then
@@ -111,7 +111,7 @@ ph waechter_lauf_1
 wait_for 150 "SELECT seen_at > '$s1'::timestamptz FROM core.heartbeat_observer" t || { woke=0; fail "b_sleep_$RT" "kein zweiter Waechter-Lauf binnen 150 s"; }
 ph waechter_lauf_2
 if [ "$woke" = 0 ]; then :
-elif [ "$(q "SELECT alert_stage FROM core.heartbeats WHERE signal = 'loop'")" = 0 ] && ! sent_since "$n2" | grep -qF -- "$(frag "$key")"; then
+elif [ "$(q "SELECT alert_stage FROM core.heartbeats WHERE signal = 'loop'")" = 0 ] && ! grep -qF -- "$(frag "$key")" <<<"$(sent_since "$n2")"; then
   pass "b_sleep_$RT"; else fail "b_sleep_$RT" "Meldung nach Schlaf ($(sent_since "$n2" | tail -n 2 | tr '\n' ' '))"; fi
 
 exit "$fails"

@@ -101,7 +101,7 @@ restore_orig() {
 bk_list() { bkh 'for f in lifeagents-backup-*.nla.enc; do [ ! -e "$f" ] || echo "$f"; done' || echo "HELFER-FEHLER-$RANDOM"; }
 new_backups() { bk_list | grep -vxF -f "$W/bk_before"; return 0; }
 # neu_seit <liste-vorher> -- rc 0 nur bei einer echten Sicherungs-Datei, die vorher nicht da war (die Helfer-Fehlerzeile zaehlt nie).
-neu_seit() { new_backups | grep '^lifeagents-backup-' | grep -qvxF -e "${1:-.}"; }
+neu_seit() { local l; l="$(new_backups | grep '^lifeagents-backup-')" || return 1; grep -qvxF -e "${1:-.}" <<<"$l"; }
 # hd_back -- gemerkten Sicherungs-Ordner wiederherstellen, Wegwerf-Ordner der F-Faelle entfernen.
 hd_back() { HD_SRC="$(hd_form "$HD0")"; hd_set "$HD0"; bkh 'rm -rf -- bk-faelle'; }
 # Zeilen des Falls E.schreiber-* (Gedaechtnis-Tabelle wie der Chat-Memory-Knoten sie anlegt, erfundene Konto- und Merker-Zeilen).
@@ -380,7 +380,7 @@ bg=$!
 while kill -0 "$bg" 2>/dev/null; do
   for p in /proc/[0-9]*; do
     [ "${p#/proc/}" = "$BASHPID" ] && continue
-    { tr '\0' '\n' < "$p/cmdline"; tr '\0' '\n' < "$p/environ"; } 2>/dev/null | grep -qiFf "$W/needles" && printf '%s\n' "${p#/proc/}" >> "$W/proc_hits"
+    grep -qiFf "$W/needles" <<<"$({ tr '\0' '\n' < "$p/cmdline"; tr '\0' '\n' < "$p/environ"; } 2>/dev/null)" && printf '%s\n' "${p#/proc/}" >> "$W/proc_hits"
   done
 done
 wait "$bg"; rc="$(cat "$W/rc.r4")"
@@ -444,7 +444,7 @@ ok_if P.hintergrund-startet '[ "$rc" -eq 0 ] && [ "$(js .ok)" = true ]' "rc=$rc 
 for _ in $(seq 1 240); do
   for p in /proc/[0-9]*; do
     [ "${p#/proc/}" = "$BASHPID" ] && continue
-    { tr '\0' '\n' < "$p/cmdline"; tr '\0' '\n' < "$p/environ"; } 2>/dev/null | grep -qiFf "$W/needles" && printf '%s\n' "${p#/proc/}" >> "$W/proc_hits2"
+    grep -qiFf "$W/needles" <<<"$({ tr '\0' '\n' < "$p/cmdline"; tr '\0' '\n' < "$p/environ"; } 2>/dev/null)" && printf '%s\n' "${p#/proc/}" >> "$W/proc_hits2"
   done
   [ "$(rs_state)" = running: ] || break
   sleep 0.5
@@ -874,12 +874,12 @@ dr_backup() {   # dr_backup <LAST_OK-Alter in s|-> <grund|-> <VERSION-Alter-Tage
     lifeagents_version_marker() { printf '%s' "$ver"; }
     _doctor_backup; echo "fail=$_fail" )
 }
-out="$(dr_backup 3600 - 30)"; ok_if F.doctor-heute-gruen 'printf "%s" "$out" | grep -q "^  \[ OK \] Letzte Sicherung: heute" && [ "$(printf "%s" "$out" | tail -n1)" = fail=0 ]' "$out"
-out="$(dr_backup $((3 * 86400)) - 30)"; ok_if F.doctor-veraltet-rot 'printf "%s" "$out" | grep -q "^  \[FAIL\] Letzte Sicherung: vor 3 Tagen — Verlauf: docker logs ${LA_PROJECT}-master" && [ "$(printf "%s" "$out" | tail -n1)" = fail=1 ]' "$out"
-out="$(dr_backup $((3 * 86400)) write 30)"; ok_if F.doctor-volles-ziel-rot 'printf "%s" "$out" | grep -q "^  \[FAIL\] Letzte Sicherung: vor 3 Tagen — in den Ordner lässt sich nicht schreiben" && [ "$(printf "%s" "$out" | tail -n1)" = fail=1 ]' "$out"
-out="$(dr_backup - - 0)"; ok_if F.doctor-frische-installation-gruen 'printf "%s" "$out" | grep -q "^  \[ OK \] Letzte Sicherung: noch keine erfasst" && [ "$(printf "%s" "$out" | tail -n1)" = fail=0 ]' "$out"
-out="$(DR_SIZE=$((45 * 1024 * 1024)) dr_backup 3600 - 30)"; ok_if F.doctor-grosse-sicherung-gelb 'printf "%s" "$out" | grep -q "Sicherung ist 45 MB groß" && [ "$(printf "%s" "$out" | tail -n1)" = fail=0 ]' "$out"
-out="$(dr_backup - - 5)"; ok_if F.doctor-nie-gesichert-nach-frist-rot 'printf "%s" "$out" | grep -q "^  \[FAIL\] Letzte Sicherung: noch keine" && [ "$(printf "%s" "$out" | tail -n1)" = fail=1 ]' "$out"
+out="$(dr_backup 3600 - 30)"; ok_if F.doctor-heute-gruen 'grep -q "^  \[ OK \] Letzte Sicherung: heute" <<<"$out" && [ "$(printf "%s" "$out" | tail -n1)" = fail=0 ]' "$out"
+out="$(dr_backup $((3 * 86400)) - 30)"; ok_if F.doctor-veraltet-rot 'grep -q "^  \[FAIL\] Letzte Sicherung: vor 3 Tagen — Verlauf: docker logs ${LA_PROJECT}-master" <<<"$out" && [ "$(printf "%s" "$out" | tail -n1)" = fail=1 ]' "$out"
+out="$(dr_backup $((3 * 86400)) write 30)"; ok_if F.doctor-volles-ziel-rot 'grep -q "^  \[FAIL\] Letzte Sicherung: vor 3 Tagen — in den Ordner lässt sich nicht schreiben" <<<"$out" && [ "$(printf "%s" "$out" | tail -n1)" = fail=1 ]' "$out"
+out="$(dr_backup - - 0)"; ok_if F.doctor-frische-installation-gruen 'grep -q "^  \[ OK \] Letzte Sicherung: noch keine erfasst" <<<"$out" && [ "$(printf "%s" "$out" | tail -n1)" = fail=0 ]' "$out"
+out="$(DR_SIZE=$((45 * 1024 * 1024)) dr_backup 3600 - 30)"; ok_if F.doctor-grosse-sicherung-gelb 'grep -q "Sicherung ist 45 MB groß" <<<"$out" && [ "$(printf "%s" "$out" | tail -n1)" = fail=0 ]' "$out"
+out="$(dr_backup - - 5)"; ok_if F.doctor-nie-gesichert-nach-frist-rot 'grep -q "^  \[FAIL\] Letzte Sicherung: noch keine" <<<"$out" && [ "$(printf "%s" "$out" | tail -n1)" = fail=1 ]' "$out"
 export PATH="$PATH_VOR_F"
 hd_back
 fi

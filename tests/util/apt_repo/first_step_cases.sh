@@ -22,7 +22,7 @@ printf '#!/bin/sh\necho STUB-SETUP-RAN\n' > /srv/stub-setup.sh
 cmd="$(printf '%s' "$cmd" | sed -E 's#https://github\.com/[^ ]+/setup\.sh#file:///srv/stub-setup.sh#')"
 mkdir -p /tmp/w && cd /tmp/w || exit 1
 out="$(bash -c "$cmd" 2>&1)"; rc=$?
-if [ "$rc" -eq 0 ] && printf '%s' "$out" | grep -q STUB-SETUP-RAN; then pass F_first_step_on_fresh_debian
+if [ "$rc" -eq 0 ] && grep -q STUB-SETUP-RAN <<<"$out"; then pass F_first_step_on_fresh_debian
 else fail F_first_step_on_fresh_debian "rc $rc: $(printf '%s' "$out" | tail -n3)"; fi
 # https muss auch gehen (ca-certificates), sonst scheitert der echte Download trotz curl.
 out="$(curl -fsS -o /dev/null https://github.com 2>&1)"; rc=$?

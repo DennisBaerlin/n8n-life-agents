@@ -26,7 +26,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL card_hints [1 anderer Typ -> kein Hinweis]: %', v_r; END IF;
 
   PERFORM finance.fn_create_account('{"name":"__ch Bank A__","account_type":"cash","bank":"__ch_bank__","account_number":"DE89370400440532013000"}'::jsonb);
-  v_r := finance.fn_create_account('{"name":"__ch Bank B__","account_type":"cash","bank":"__ch_bank__","account_number":"DE02120300000000202051"}'::jsonb);
+  v_r := finance.fn_create_account('{"name":"__ch Bank B__","account_type":"cash","bank":"__ch_bank__","account_number":"DE09000000000000000001"}'::jsonb);
   IF jsonb_array_length(COALESCE(v_r->'card_lines', '[]'::jsonb)) <> 0 THEN
     RAISE EXCEPTION 'FAIL card_hints [1 zwei verschiedene IBANs -> kein Hinweis]: %', v_r; END IF;
 

@@ -13,7 +13,7 @@ DECLARE
   t DATE := CURRENT_DATE;
   v_giro INT; v_tg INT; v_rp INT; v_handy INT; v_res JSONB; v_alerts JSONB;
 BEGIN
-  v_giro := (finance.fn_create_account('{"name":"__t_ol_giro__","account_type":"cash","currency":"EUR","account_number":"DE36520513735120710166"}'::jsonb)->>'account_id')::int;
+  v_giro := (finance.fn_create_account('{"name":"__t_ol_giro__","account_type":"cash","currency":"EUR","account_number":"DE35000000000000000018"}'::jsonb)->>'account_id')::int;
   v_tg   := (finance.fn_create_account('{"name":"__t_ol_tg__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
   INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_giro, 1000, t - 40, 'other'),
                                                                                          (v_tg, 5000, t - 40, 'other');

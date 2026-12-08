@@ -12,7 +12,7 @@ BEGIN
   IF NOT finance.fn_iban_valid('DE89370400440532013000') OR NOT finance.fn_iban_valid('de89 3704 0044 0532 0130 00')
      OR finance.fn_iban_valid('DE89370400440532013001') OR finance.fn_iban_valid('DE88370400440532013000')
      OR NOT finance.fn_iban_valid('7712345') OR NOT finance.fn_iban_valid('DE89 **** **** 3000')
-     OR NOT finance.fn_iban_valid('DE89XXXXXXXXXXXXXX3000') OR NOT finance.fn_iban_valid('GB82WEST12345698765432')
+     OR NOT finance.fn_iban_valid('DE89XXXXXXXXXXXXXX3000') OR NOT finance.fn_iban_valid('ZZ70TEST12345678000001')
      OR NOT finance.fn_iban_valid(NULL) THEN
     RAISE EXCEPTION 'FAIL fn_iban_valid [gueltig/Ziffer falsch/keine IBAN-Form/NULL]'; END IF;
 

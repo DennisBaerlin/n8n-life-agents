@@ -20,7 +20,7 @@ DECLARE
   ps date := DATE '2026-01-01'; pe date := DATE '2026-01-31';
   v_giro int; r_miete int; r_vers int; v_stmt jsonb; v_prep jsonb; v_res jsonb; v_lines jsonb; v_n jsonb;
 BEGIN
-  v_giro := (finance.fn_create_account('{"name":"__r2si_giro__","account_type":"cash","currency":"EUR","account_number":"DE11 5205 1373 5120 7101 31"}'::jsonb)->>'account_id')::int;
+  v_giro := (finance.fn_create_account('{"name":"__r2si_giro__","account_type":"cash","currency":"EUR","account_number":"DE25 0000 0000 0000 0000 04"}'::jsonb)->>'account_id')::int;
   r_miete := finance.fn_add_recurring_payment(v_giro, -900, 'Miete', 1::smallint, 'month'::finance.schedule_unit, 1::smallint,
                DATE '2025-11-01', DATE '2025-11-01', NULL, NULL, NULL);
   r_vers  := finance.fn_add_recurring_payment(v_giro, -120, 'Versicherung', 1::smallint, 'month'::finance.schedule_unit, 15::smallint,
@@ -33,7 +33,7 @@ BEGIN
     jsonb_build_object('date', '2026-01-02', 'amount', -900,   'counterparty', 'Hausverwaltung', 'purpose', 'Miete'),
     jsonb_build_object('date', '2026-01-10', 'amount', -45.10, 'counterparty', 'Markt', 'purpose', 'Einkauf'),
     jsonb_build_object('date', '2026-01-26', 'amount', -120,   'counterparty', 'Assekuranz', 'purpose', 'Beitrag'));
-  v_stmt := jsonb_build_object('account_number', 'DE11520513735120710131', 'currency', 'EUR', 'period_start', ps, 'period_end', pe,
+  v_stmt := jsonb_build_object('account_number', 'DE25000000000000000004', 'currency', 'EUR', 'period_start', ps, 'period_end', pe,
                                'opening_balance', 2000, 'closing_balance', 934.90, 'lines', v_lines);
 
   -- (2) zuerst: Grenze genau 10 Tage (nur Vorschau, kein Write)

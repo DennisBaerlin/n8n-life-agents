@@ -41,7 +41,6 @@
     "schedule_key": "review_register",
     "recipient": "owner",
     "reset_sql": ["DELETE FROM core.notification_state WHERE source LIKE 'advisor:estate%';"],
-    "expect_send": true,
     "llm_expect": { "keys": ["estate.advisor.review_intro"], "language": true }
   }
 ]

@@ -11,6 +11,8 @@ DECLARE
   v_loan_name    TEXT := '__test_loan_atomic__';
   v_count_before INT;
   v_count_after  INT;
+  -- Der Fehlschlag wird außerhalb des fangenden Blocks geprüft: Ein RAISE darin fiele in denselben Handler.
+  v_raised       BOOLEAN := false;
 BEGIN
 
   -- Voraussetzung: ein gültiges Debit-Konto (für spätere positive Tests)
@@ -34,15 +36,17 @@ BEGIN
         'interest_rate',             '3.0',
         'interest_rate_fixed_until', '2034-01-01',
         'monthly_annuity',           '500',
+        'first_payment_date',        '2024-02-01',
         'schedule_day_of_month',      '1',
         'debit_account_id',          999999   -- nicht existent → FK-Verletzung → Rollback
       )
     ) INTO v_result;
-    -- Wenn wir hier ankommen, wurde kein Fehler geworfen → Test schlägt fehl
-    RAISE EXCEPTION 'FAIL atomicity [1]: fn_create_loan hätte FK-Exception werfen sollen';
   EXCEPTION WHEN OTHERS THEN
-    NULL;  -- erwarteter Fehler gecatcht (Savepoint rollt Partial-Inserts zurück)
+    v_raised := true;  -- Savepoint rollt Partial-Inserts zurück
   END;
+  IF NOT v_raised THEN
+    RAISE EXCEPTION 'FAIL atomicity [1]: fn_create_loan hätte FK-Exception werfen sollen, got %', v_result;
+  END IF;
 
   SELECT COUNT(*) INTO v_count_after
   FROM finance.accounts WHERE name = 'Kredit ' || v_loan_name;
@@ -54,7 +58,7 @@ BEGIN
 
   RAISE NOTICE 'PASS fn_rollback_atomicity [1 FK-Verletzung]: kein Partial-State (count=% unverändert)', v_count_after;
 
-  -- TEST 2: fn_book_transaction mit ungültiger direction → Rollback auf Fn-Level
+  -- TEST 2: fn_book_transaction mit ungültiger direction → Ablehnung als Daten ({ok:false}), kein Write
   SELECT finance.fn_create_account(
     '{"name":"__test_atomic_acct__","account_type":"cash","currency":"EUR"}'::jsonb
   ) INTO v_result;
@@ -66,19 +70,17 @@ BEGIN
     SELECT COUNT(*) INTO v_tx_count_before
     FROM finance.transactions WHERE account_id = v_acct_id;
 
-    BEGIN
-      SELECT finance.fn_book_transaction(
-        jsonb_build_object(
-          'account_id',       v_acct_id,
-          'amount',           '100',
-          'direction',        'invalid_direction',  -- ungültig → RAISE in fn
-          'transaction_date', CURRENT_DATE::text
-        )
-      ) INTO v_result;
-      RAISE EXCEPTION 'FAIL atomicity [2]: fn_book_transaction hätte RAISE werfen sollen';
-    EXCEPTION WHEN OTHERS THEN
-      NULL;
-    END;
+    SELECT finance.fn_book_transaction(
+      jsonb_build_object(
+        'account_id',       v_acct_id,
+        'amount',           '100',
+        'direction',        'invalid_direction',
+        'transaction_date', CURRENT_DATE::text
+      )
+    ) INTO v_result;
+    IF (v_result->>'ok')::boolean IS DISTINCT FROM false THEN
+      RAISE EXCEPTION 'FAIL atomicity [2]: fn_book_transaction hätte ablehnen sollen, got %', v_result;
+    END IF;
 
     SELECT COUNT(*) INTO v_tx_count_after
     FROM finance.transactions WHERE account_id = v_acct_id;

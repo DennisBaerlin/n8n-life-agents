@@ -269,7 +269,7 @@ sux --yes --image "$IMG"
 CMD="$SUR/usr/local/bin/lifeagents"; UNIT="$SUR/etc/systemd/system/lifeagents-stack.service"
 FIRSTLOG="$(su_log)"
 [ -x "$CMD" ] && pass SU.befehl-da || fail SU.befehl-da "nicht ausfuehrbar/fehlt"
-head -3 "$CMD" 2>/dev/null | grep -q 'managed by lifeagents setup.sh' && pass SU.befehl-markierung || fail SU.befehl-markierung "ohne Markierung"
+grep -q 'managed by lifeagents setup.sh' <<<"$(head -3 "$CMD" 2>/dev/null)" && pass SU.befehl-markierung || fail SU.befehl-markierung "ohne Markierung"
 bash -n "$CMD" 2>/dev/null && pass SU.befehl-syntax || fail SU.befehl-syntax "bash -n"
 : > "$SUL"; STUB_LOG="$SUL" PATH="$SUB:$PATH" "$CMD" doctor </dev/null >/dev/null 2>&1
 eq SU.befehl-reicht-durch 'docker|exec|-i|lifeagents-master|lifeagents|doctor|' "$(grep '^docker|exec' "$SUL" | head -1)|"
@@ -289,7 +289,7 @@ su_has SU.einheit-typ "$(cat "$UNIT" 2>/dev/null)" 'Type=oneshot'
 su_has SU.einheit-bleibt-aktiv "$(cat "$UNIT" 2>/dev/null)" 'RemainAfterExit=yes'
 su_has SU.einheit-start "$(cat "$UNIT" 2>/dev/null)" 'ExecStart=/usr/local/bin/lifeagents boot-start'
 su_has SU.einheit-boot "$(cat "$UNIT" 2>/dev/null)" 'WantedBy=multi-user.target'
-head -1 "$UNIT" 2>/dev/null | grep -q 'managed by lifeagents setup.sh' && pass SU.einheit-markierung || fail SU.einheit-markierung "ohne Markierung"
+grep -q 'managed by lifeagents setup.sh' <<<"$(head -1 "$UNIT" 2>/dev/null)" && pass SU.einheit-markierung || fail SU.einheit-markierung "ohne Markierung"
 # Die Einheit wird sofort gestartet (enable --now): nur eine aktive Einheit (RemainAfterExit) startet mit, wenn Docker allein neu startet.
 su_has SU.einheit-aktiviert "$FIRSTLOG" 'systemctl|enable|--now|lifeagents-stack.service'
 

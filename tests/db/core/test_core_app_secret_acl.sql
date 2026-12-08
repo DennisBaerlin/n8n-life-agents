@@ -7,8 +7,10 @@ BEGIN;
 DO $$
 DECLARE v_role text;
 BEGIN
-  FOREACH v_role IN ARRAY ARRAY['finance_ro', 'finance_rw', 'context_ro', 'core_ro', 'career_ro', 'career_rw', 'estate_ro', 'estate_rw'] LOOP
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role) THEN CONTINUE; END IF;
+  FOREACH v_role IN ARRAY ARRAY['finance_ro', 'finance_rw', 'context_ro', 'core_ro', 'career_ro', 'career_rw', 'estate_ro', 'estate_rw', 'paperless_ro', 'paperless_rw'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_role) THEN
+      RAISE EXCEPTION 'FAIL acl [Rolle % fehlt in der Test-DB: die Pruefung liefe leer]', v_role;
+    END IF;
     IF has_table_privilege(v_role, 'core.app_secret', 'SELECT') THEN
       RAISE EXCEPTION 'FAIL acl [% kann core.app_secret lesen - Identitaets-Faelschung moeglich! REVOKE pruefen]', v_role;
     END IF;

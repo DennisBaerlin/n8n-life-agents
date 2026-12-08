@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # enable_mock_llm.ps1 — die KI-Attrappe im laufenden Test-Verbund scharf schalten
-# (Aufruf: .\scripts\dev\enable_mock_llm.ps1 [-Down] [-UpdateScenarios]). Operiert auf einem bereits
+# (Aufruf: .\scripts\dev\enable_mock_llm.ps1 [-Down]). Operiert auf einem bereits
 # hochgefahrenen Verbund (scripts/dev/bootstrap_test_stack.ps1) — kein Provisioning-Eingriff, kleiner Blast-Radius.
 #
 # Die Installation setzt das Gateway-Ziel fest auf die Attrappe (Test-Weiche LIFEAGENTS_LLM_UPSTREAM, scripts/lib/test_stack.ps1
@@ -16,13 +16,12 @@
 #
 # -Down: Attrappe entfernen, Gemini-host zurueck auf https://generativelanguage.googleapis.com, State-Block entfernen. Das
 #   Gateway-Ziel bleibt; Claude-Aufrufe scheitern dann (erfundener Schluessel, keine Kosten).
-# -UpdateScenarios: tests/mock_llm ist eingehaengt, der Stub liest scenarios.json und scenarios_<teil>.json pro Request frisch -> nichts zu tun.
+# Geaenderte Szenarien brauchen keinen Neustart: tests/mock_llm ist eingehaengt, der Stub liest scenarios.json und scenarios_<teil>.json je Anfrage frisch.
 #
 # Vorbedingung: laufender Verbund (.local/n8ntest_state.<container>.json). TEST_GOOGLE_API_KEY ist optional (nur fuer 3).
 # Exit-Code: 0 = ok; jeder Fehler wirft ($ErrorActionPreference = 'Stop') und bricht das Skript ab (Exit ungleich 0).
 param(
-    [switch]$Down,
-    [switch]$UpdateScenarios
+    [switch]$Down
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,8 +42,8 @@ if ([string]::IsNullOrWhiteSpace($ApiKey)) {
 $MockLog    = '/tmp/mock_llm.jsonl'
 $RealHost   = 'https://generativelanguage.googleapis.com'
 $StateFile  = Get-TestN8nStateFile
-# Bezugstag der Datums-Platzhalter ({{date:..}}) fuer Mock und Harness: der UTC-Tag des Starts; er gilt, bis der Mock neu startet
-# (-UpdateScenarios startet nicht neu). Harness liest ihn aus mock_llm.today im State (scripts/lib/date_placeholder.ps1).
+# Bezugstag der Datums-Platzhalter ({{date:..}}) fuer Mock und Harness: der UTC-Tag des Starts; er gilt, bis der Mock neu startet.
+# Der Harness liest ihn aus mock_llm.today im State (scripts/lib/date_placeholder.ps1).
 $MockToday  = [datetime]::UtcNow.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
 $Headers    = @{ 'X-N8N-API-KEY' = $ApiKey }
 $Target     = Get-TestN8nTarget -Container $Container
@@ -77,7 +76,6 @@ if ($GoogleKey) { $credId = Get-GeminiCredId }
 # --- Attrappe + Pruefung + Block (das Ziel steht seit der Installation) -----------------------------------------------
 $MockUrl = $script:TestStackMockSwitches.LIFEAGENTS_LLM_UPSTREAM
 $mockC   = "$($Target.Project)-mock-llm"
-if ($UpdateScenarios) { Write-Host "Die Szenarien sind in $mockC eingehaengt; der Stub liest scenarios.json und scenarios_<teil>.json pro Request frisch."; return }
 if ($Down) {
     [void](Invoke-Native docker @('rm', '-fv', $mockC))
     # Die Transkription geht danach wieder an Google (mit TEST_GOOGLE_API_KEY, den die Installation schon hat).

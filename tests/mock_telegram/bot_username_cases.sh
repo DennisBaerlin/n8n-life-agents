@@ -31,6 +31,7 @@ curl -sf "http://127.0.0.1:$PORT/__health" >/dev/null 2>&1 || { fail setup 'Mock
 
 TOKEN='1000001:MARKERTOKENzz9'
 SQL="$W/sql.log"
+# hand-injected: N8N_DB_NAME kommt im echten Weg aus der n8n-Env-Datei, die DB ist hier ein Stub.
 export LIFEAGENTS_TELEGRAM_API="http://127.0.0.1:$PORT" N8N_DB_NAME=testdb
 pg_su_psql() { printf '%s\n' "$*" >> "$SQL"; }
 

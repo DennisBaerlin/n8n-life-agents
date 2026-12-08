@@ -59,6 +59,13 @@ function Get-SuiteCases {
     return $out
 }
 
+# Get-SuiteMainName <Dateiname> -> der Name der Haupt-Datei der Suite: x_cases_<teil>.json wird x_cases.json, jeder andere Name bleibt.
+# Gegenstueck zu Get-SuiteCases fuer Leser, die nur den Namen einer geaenderten Datei kennen (scripts/llm_suite_advice.ps1).
+function Get-SuiteMainName([string]$Leaf) {
+    if ($Leaf -match '^(.+?_cases)_[^/\\]+\.json$') { return "$($Matches[1]).json" }
+    return $Leaf
+}
+
 # Select-SuiteCases -Cases <Get-SuiteCases> -Id <ids> -> genau die genannten Faelle in der Reihenfolge der Fall-Datei (nicht der -Id-Liste),
 # ohne Id alle. Eine unbekannte Id wirft mit allen fehlenden Namen, damit ein bezahlter Lauf vor dem ersten Fall abbricht. Komma-Strings
 # werden geteilt: pwsh -File (z. B. aus Bash) liefert "a,b" als ein Element.

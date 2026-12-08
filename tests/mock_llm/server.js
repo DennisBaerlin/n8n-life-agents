@@ -49,7 +49,7 @@ const SCENARIOS_FILE = process.env.MOCK_LLM_SCENARIOS || '/opt/mock_llm/scenario
 // Aufgezeichnete Anthropic-Fehlerantworten (anthropic_errors.json neben dieser Datei): Marker __mock_upstream_err_<name>__ im
 // Body (nur diese Anfrage) oder Schalter GET /__upstream_error?name=<name> (alle /v1/messages bis ?off=1) = Anbieter gesperrt
 // oder gestoert. Fehlt die Datei, bleiben beide wirkungslos (die Anfrage laeuft normal).
-const ERRORS_FILE = process.env.MOCK_LLM_ERRORS || require('path').join(__dirname, 'anthropic_errors.json');
+const ERRORS_FILE = require('path').join(__dirname, 'anthropic_errors.json');
 let upstreamErrorAll = null;
 function recordedError(name) {
   try { const all = JSON.parse(fs.readFileSync(ERRORS_FILE, 'utf8')); return all[name] && all[name].status ? all[name] : null; }

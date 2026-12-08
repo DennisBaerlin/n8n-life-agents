@@ -20,7 +20,7 @@ skip() { printf 'SKIP %s: %s\n' "$1" "$2"; }
 # eq <fall> <erwartet> <ist>
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "erwartet '$2', bekommen '$3'"; fi; }
 # has <fall> <muster> — die Ausgabe des letzten Laufs enthaelt <muster>
-has() { if printf '%s' "$OUT" | grep -qF "$2"; then pass "$1"; else fail "$1" "'$2' fehlt in: $OUT"; fi; }
+has() { if grep -qF "$2" <<<"$OUT"; then pass "$1"; else fail "$1" "'$2' fehlt in: $OUT"; fi; }
 
 # shellcheck source=/dev/null
 . "$ROOT/provisioning/lib/common.sh"
@@ -30,7 +30,7 @@ has() { if printf '%s' "$OUT" | grep -qF "$2"; then pass "$1"; else fail "$1" "'
 # --- Sandbox + Mock -------------------------------------------------------------------------------------------
 rm -rf "$W"; mkdir -p "$W/etc" "$W/tree/packages/core/build/bot_profile"
 for d in /proc/[0-9]*; do
-  if tr '\0' ' ' < "$d/cmdline" 2>/dev/null | grep -q "^node .*profile_photo_mock/server\.js"; then kill "${d#/proc/}" 2>/dev/null || true; fi
+  if grep -q "^node .*profile_photo_mock/server\.js" <<<"$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)"; then kill "${d#/proc/}" 2>/dev/null || true; fi
 done
 sleep 0.2
 MOCK_DIR="$W/profile_photo_mock"; mkdir -p "$MOCK_DIR"; cp "$ROOT/mock_telegram/server.js" "$MOCK_DIR/server.js"
@@ -217,7 +217,7 @@ if [ -r "$REPO_IMG" ]; then
   reset_case 0; cp "$REPO_IMG" "$IMG"; run
   eq 'bild: Mock nimmt die echte Datei an' 1 "$(calls setMyProfilePhoto)"
 else
-  skip 'bild' 'packages/core/build/bot_profile/bot_profile.jpg fehlt noch'
+  fail 'bild' 'packages/core/build/bot_profile/bot_profile.jpg fehlt im Test-Baum (der Treiber kopiert es mit)'
 fi
 if [ -d "$INSTALLED/packages" ]; then
   # Der Install-Lauf des Substrats hatte den echten Test-Bot-Schluessel: der Schalter muss ihn vom Bild ferngehalten haben.

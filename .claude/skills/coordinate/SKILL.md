@@ -27,7 +27,7 @@ Es gibt genau eine leitende Session mit Merge-Hoheit (`/leitung`); alle anderen 
 - Ernennt der Owner eine Session („du bist die Leitung“) und läuft keine Leitung, gilt das vor allem Folgenden: Sie folgt `/leitung`, eine bisherige Leitung übergibt an sie, samt Stand-Datei, Integrations-Branch, offenen Merges und laufenden Tests.
 - **Leitung erkennen:** Titel mit der Marke `[Leitung] <Thema>` (`/leitung` §1); keine andere Session trägt sie. Die bestehende Leitung ist immer die, die zuerst da war.
 - **Zweite Ernennung:** Zeigt `ListAgents` schon eine Session mit der Marke, wird die ernannte Session nicht Leitung. Sie erinnert den Owner an die Regel und legt ihm eine Karte mit zwei Wegen vor: (a) empfohlen: die Aufgabe per `SendMessage` an die bestehende Leitung übergeben, die sie als Paket oder als nächsten Sprint einplant; (b) bis zum Sprint-Ende pausieren und dann die nächste Leitung werden.
-- Wird die Leitung beendet, übergibt sie vorher ausdrücklich an eine andere Session.
+- Die Leitung bestimmt ihre Nachfolgerin nicht selbst: Die neue Leitung startet nur der Owner.
 
 ## 3. Pflichten der Leitung
 

@@ -34,7 +34,7 @@ Checkliste — was nicht zutrifft, kurz als „n/a" nennen:
 
 - **TDD Red:** neue oder geänderte `fn_*` → `tests/db/<pkg>/test_fn_*.sql` zuerst; Inner Loop `db_apply` → `db_test.ps1 -Filter '*<subject>*'`.
 - **Nachweis eines Fixes = der echte Weg:** Der rote Test läuft über den Weg, auf dem der Fehler passiert ist (Antwort an den Nutzer → E2E-/Golden-Case mit Bewerter), und ein Gegenlauf auf dem alten Stand muss rot sein. Eine erweiterte Attrappe (`tests/mock_*`) beweist nur die Attrappe; sie zählt allein dort, wo der echte Weg im Test nicht erreichbar ist, und das steht dann im Plan.
-- **Build & Deploy:** `build.ps1` → Stickies gegen den neuen Graphen gegenlesen. Test-Verbund und `infra_test` laufen auf GitHub (Charta 14); den kalten Nachweis für einen geänderten Install-Kern liefert `genericity` (`scripts/CLAUDE.md` *Schnappschuss vs. kalt*). LLM-Suiten nur im Owner-Fenster, sonst das exakte Kommando empfehlen.
+- **Build & Deploy:** `build.ps1` → Stickies gegen den neuen Graphen gegenlesen. Test-Verbund und `infra_test` laufen auf GitHub (Charta 14); den kalten Nachweis für einen geänderten Install-Kern liefert `genericity` (`scripts/CLAUDE.md` *Schnappschuss vs. kalt*). LLM-Suiten nur im Owner-Fenster (diese bezahlten Tests laufen weiter auf dem Rechner des Owners, nicht auf GitHub), sonst das exakte Kommando empfehlen.
 - **Doku:** CLAUDE.md-Familie nur Deltas (ein Fakt, eine Adresse); nutzer-sichtbare Änderung ⟹ `docs/site` (deutsch) + `README.md` (englisch, OSS-Doku wie `AGENTS.md`/`CONTRIBUTING.md`), dann `build_site.ps1`.
 
 ## 4. Review & Ship

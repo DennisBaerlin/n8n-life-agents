@@ -2,10 +2,10 @@
 # PreToolUse-Waechter (Bash|PowerShell|Edit|Write|NotebookEdit hinter lib/guard_dispatch.ps1, dazu direkt fuer set_session_title, set_pinned,
 # clear_session, archive_session): Die Leitung uebergibt nicht, solange die Sprint-Ende-Checkliste (/leitung Abschnitt 4) etwas offen hat.
 # Gesperrt ist nur ein SCHREIBWEG, Lesen bleibt frei:
-#   Stand/Tagebuch nach .local/leitung-stand-archiv/ (Schritt 7)  -> verlangt Schritt 1-6 und eine Sprint-Ende-Quelle
-#   Memory sprint-*-end-handover*.md (Schritt 8)                   -> verlangt Schritt 1-7
+#   Stand/Tagebuch nach .local/leitung-stand-archiv/ (Schritt 6)  -> verlangt Schritt 1-5 und eine Sprint-Ende-Quelle
+#   Memory sprint-*-end-handover*.md (Schritt 7)                   -> verlangt Schritt 1-6
 #   Uebergabe: Titel ohne [Leitung], set_pinned false, clear_session/archive_session auf sich, register_sub_session.ps1 -Handover,
-#   Schreibweg auf .claude/lead_session.txt                       -> verlangt Schritt 1-8
+#   Schreibweg auf .claude/lead_session.txt                       -> verlangt Schritt 1-7
 #   Schreibweg auf die Stand-Datei leitung-stand.md, der die Zeile "Sprint:" wechselt -> nur frischer Stand nach archiviertem Vorgaenger
 #   (ein Sprint zur Zeit, Logik und Meldung: scripts/lib/sprint_end_order.ps1)
 # Wer ist die Leitung: CLAUDE_CODE_HOST_SESSION_ID = Zeile 1 von .claude/lead_session.txt im Haupt-Checkout (-Clear loescht sie nicht,
@@ -70,12 +70,12 @@ if (-not $action) { exit 0 }
 . (Join-Path $repo 'scripts\lib\sprint_end_data.ps1')
 
 $what = switch ($action) {
-    'archiv' { 'Stand und Tagebuch archivieren (Schritt 7)' }
-    'memory' { 'Uebergabe-Memory schreiben (Schritt 8)' }
+    'archiv' { 'Stand und Tagebuch archivieren (Schritt 6)' }
+    'memory' { 'Uebergabe-Memory schreiben (Schritt 7)' }
     default { 'Uebergabe (Leitung abmelden, Titel, Sitzung leeren)' }
 }
 try {
-    $data = if ($DataScript) { & $DataScript } else { Get-SprintEndData $MainRoot $LeadId $self $null $null $true }
+    $data = if ($DataScript) { & $DataScript } else { Get-SprintEndData $MainRoot $LeadId $null $null $true }
     $block = Get-SprintEndBlock (Invoke-SprintEnd $data) $action
 } catch {
     Write-Deny ("SPRINT-ENDE-SPERRE: $what - die Pruefung ist nicht lesbar ($($_.Exception.Message)). Nicht umgehen; Pruefung von Hand: $check")

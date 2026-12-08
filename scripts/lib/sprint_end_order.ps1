@@ -1,14 +1,14 @@
 #Requires -Version 7.6
 # sprint_end_order.ps1 -- reine Logik der Sperre "ein Sprint zur Zeit, feste Abfolge" (Owner-Regel: keine zwei Sprints parallel).
-# Abfolge: Sprint laeuft -> Release (Tag) -> Sprint-Ende-Checkliste 1-8 (/leitung Abschnitt 4) -> Uebergabe -> frische Leitung beginnt
+# Abfolge: Sprint laeuft -> Release (Tag) -> Sprint-Ende-Checkliste 1-7 (/leitung Abschnitt 4) -> Uebergabe -> frische Leitung beginnt
 # den naechsten Sprint mit frischem Stand. Massstab ist die Zeile "Sprint: S<n>" des Stands (leitung-stand.md im Haupt-Checkout).
-# Nutzer: scripts/dev/lead_handover_guard.ps1 (start_session der Leitung), scripts/dev/new_brief.ps1 (Kuerzel, -Prozess),
+# Nutzer: scripts/dev/lead_handover_guard.ps1 (start_session der Leitung), scripts/dev/new_brief.ps1 (Kuerzel),
 # .claude/hooks/sprint_end_guard.ps1 (Schreibwege auf die Zeile "Sprint:"). Keine Datei-, Prozess- oder Netzzugriffe ausser
 # Read-SprintOrderText. Tests: scripts/dev/lead_handover_guard_test.ps1, scripts/dev/new_brief_test.ps1, scripts/dev/sprint_end_guard_test.ps1.
 . (Join-Path $PSScriptRoot 'sprint_end.ps1')   # ConvertFrom-SprintEndStand, $script:SprintEndShellVerbs
 
 $script:SprintOrderTag = 'EIN-SPRINT-SPERRE'
-$script:SprintOrderFlow = 'Abfolge: Sprint fertig bauen -> Release (Tag) -> Sprint-Ende-Checkliste 1-8 -> Übergabe -> die frische Leitung beginnt den nächsten Sprint mit frischem Stand. Es läuft immer nur ein Sprint.'
+$script:SprintOrderFlow = 'Abfolge: Sprint fertig bauen -> Release (Tag) -> Sprint-Ende-Checkliste 1-7 -> Übergabe -> die frische Leitung beginnt den nächsten Sprint mit frischem Stand. Es läuft immer nur ein Sprint.'
 # Sprint-Kennung in Titel, Name oder Kuerzel: s11-k5, S11, [S11]; nicht mitten in einem Wort (ps9, fs7) und nicht in einer laengeren Zahl.
 $script:SprintMentionRx = '(?i)(?<![a-z0-9])s(\d{1,3})(?![0-9])'
 
@@ -70,7 +70,7 @@ function Get-SprintOrderStartBlock($ToolInput, [string]$StandText, $LeadSince, [
     }
     $stand = ConvertFrom-SprintEndStand $StandText
     if ($stand.Uebergabe -and $LeadSince -and -not (Test-SprintEndNewLead $stand $LeadSince)) {
-        return "$($script:SprintOrderTag): Die Übergabe läuft: Der frische Stand für Sprint S$current ist geschrieben ('Übergabe: $($stand.Uebergabe.ToString('yyyy-MM-dd HH:mm'))'), diese Leitung ist die alte. $($script:SprintOrderFlow) Nächster Schritt: Schritt 8 und 9 der Checkliste (Übergabe-Memory, register_sub_session.ps1 -Handover; Prüfung: $Check); Sessions für S$current startet die frische Leitung, die der Owner mit 'du bist die Leitung' startet."
+        return "$($script:SprintOrderTag): Die Übergabe läuft: Der frische Stand für Sprint S$current ist geschrieben ('Übergabe: $($stand.Uebergabe.ToString('yyyy-MM-dd HH:mm'))'), diese Leitung ist die alte. $($script:SprintOrderFlow) Nächster Schritt: Schritt 7 und 8 der Checkliste (Übergabe-Memory, register_sub_session.ps1 -Handover; Prüfung: $Check); Sessions für S$current startet die frische Leitung, die der Owner mit 'du bist die Leitung' startet."
     }
     $foreign = Get-ForeignSprint @(Get-SprintOrderStartLabels $ToolInput) $current
     if ($null -ne $foreign) { return (Get-SprintOrderForeignMessage $foreign $current 'Dieser Session-Start' $Check) }
@@ -96,7 +96,7 @@ function Test-SprintOrderStandPath([string]$Path) {
 # Entscheidung fuer einen Schreibweg auf die Stand-Datei; '' = frei. CurrentText $null = Stand existiert nicht (archiviert).
 # NewText = Inhalt danach. ArchText = Text der ersten Datei aus "Vorgänger:" des neuen Inhalts ($null = fehlt).
 # Regel: Die Zeile "Sprint:" bleibt, solange der Sprint laeuft. Ein neuer Sprint S<n+1> beginnt nur mit frischem Stand, dessen
-# "Vorgänger:" auf den archivierten Stand von S<n> zeigt und der "Übergabe:" traegt (Schritt 7 der Checkliste).
+# "Vorgänger:" auf den archivierten Stand von S<n> zeigt und der "Übergabe:" traegt (Schritt 6 der Checkliste).
 function Get-SprintOrderStandBlock([string]$CurrentText, [string]$NewText, [string]$ArchText, [string]$Check) {
     $cur = Get-SprintOrderNumber $CurrentText
     $new = Get-SprintOrderNumber $NewText
@@ -108,7 +108,7 @@ function Get-SprintOrderStandBlock([string]$CurrentText, [string]$NewText, [stri
         return "$($script:SprintOrderTag): Die Zeile 'Sprint: S$cur' bleibt im Stand, solange Sprint S$cur läuft; ohne sie prüft keine Sperre mehr, welcher Sprint läuft. Nächster Schritt: die Zeile stehen lassen."
     }
     if ($null -eq $new) { return '' }   # neue Datei ohne Sprint-Zeile: kein Sprint-Wechsel
-    $tail = "Nächster Schritt: Sprint-Ende-Checkliste bis Schritt 7 (Stand und Tagebuch nach .local/leitung-stand-archiv/ verschieben), dann frischer Stand mit 'Sprint: S<n+1>', 'Vorgänger: <Archiv-Stand>, <Archiv-Tagebuch>' und 'Übergabe:'. Prüfung: $Check"
+    $tail = "Nächster Schritt: Sprint-Ende-Checkliste bis Schritt 6 (Stand und Tagebuch nach .local/leitung-stand-archiv/ verschieben), dann frischer Stand mit 'Sprint: S<n+1>', 'Vorgänger: <Archiv-Stand>, <Archiv-Tagebuch>' und 'Übergabe:'. Prüfung: $Check"
     if ($null -ne $cur) {
         return "$($script:SprintOrderTag): Die Zeile 'Sprint:' im Stand bleibt S$cur, solange Sprint S$cur läuft (gewollt: S$new). $flow $tail"
     }

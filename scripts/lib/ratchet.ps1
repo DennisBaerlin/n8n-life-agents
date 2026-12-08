@@ -98,12 +98,43 @@ function Get-RatchetRemovedCode([string[]]$DiffLines) {
     }
     return ($out -join "`n")
 }
-# Entfernte Regel-Zeilen der Root-CLAUDE.md aus git diff -U0: entfernt und nicht wieder eingefuegt, ohne Leerzeilen. Ein Umstellen
-# innerhalb der Datei ist so keine Entfernung; ein geaenderter Satz schon (die alte Fassung fehlt).
-function Get-RatchetRuleRemovals([string[]]$DiffLines) {
-    $gone = Get-RatchetRemovedCode $DiffLines
-    if (-not $gone) { return @() }
-    return @(($gone -split "`n") | ForEach-Object { $_.TrimEnd("`r") } | Where-Object { $_.Trim() })
+# Regel-Dateien: jede CLAUDE.md, Regeln, Skills,
+# Agenten und die Sperren (Hooks, ihre Verdrahtung in .claude/settings.json, die Charta-Sperren samt Vermerk und Owner-Maschine).
+# Lints, Tests und .pre-commit-config.yaml zaehlen nicht. Muster fuer Dateinamen aus git diff --name-only, Pfadangaben fuer git log.
+$script:RatchetRulePattern = '^((.*/)?CLAUDE\.md|\.claude/(rules|skills|agents|hooks)/.*|\.claude/settings\.json|scripts/(ratchet_guard|install_git_hooks)\.ps1|scripts/lib/(rule_guards|ratchet|owner_vermerk|owner_machine)\.ps1)$'
+$script:RatchetRulePathspecs = @(':(glob)**/CLAUDE.md', '.claude/rules', '.claude/skills', '.claude/agents', '.claude/hooks', '.claude/settings.json',
+    'scripts/ratchet_guard.ps1', 'scripts/install_git_hooks.ps1', 'scripts/lib/rule_guards.ps1', 'scripts/lib/ratchet.ps1',
+    'scripts/lib/owner_vermerk.ps1', 'scripts/lib/owner_machine.ps1')
+function Test-RatchetRuleFile([string]$Path) { return ($Path -match $script:RatchetRulePattern) }
+
+# Geaenderte Zeilen EINER Regel-Datei aus git diff -U0 (nur diese Datei): je Zeile "<datei> +<text>" bzw. "<datei> -<text>".
+# Kopfzeilen bis zum ersten Hunk zaehlen nicht; danach ist jede +/- Zeile Inhalt, auch "---" (Frontmatter) und "-- x".
+# Nicht gezaehlt: Leerzeilen, reine Leerraum-Aenderungen (auch CRLF) und Umstellen innerhalb der Datei (entfernt und gleich wieder
+# eingefuegt). Ein Satz, der in eine andere Datei wandert, zaehlt dort und hier. Binaerdatei: eine Zeile "binaer geaendert".
+function Get-RatchetRuleChanges([string]$File, [string[]]$DiffLines) {
+    $inHunk = $false; $plus = @(); $minus = @()
+    foreach ($l in $DiffLines) {
+        if ($l.StartsWith('@@')) { $inHunk = $true; continue }
+        if ($l.StartsWith('diff --git')) { $inHunk = $false; continue }
+        if (-not $inHunk) { if ($l -match '^Binary files ') { return @("$File binaer geaendert") }; continue }
+        $t = $l.TrimEnd("`r")
+        if ($t.StartsWith('+')) { $plus += $t.Substring(1) } elseif ($t.StartsWith('-')) { $minus += $t.Substring(1) }
+    }
+    $norm = { param($x) ($x -replace '\s+', ' ').Trim() }
+    $added = @{}; foreach ($x in $plus) { $k = & $norm $x; if ($k) { $added[$k] = 1 + [int]$added[$k] } }
+    $removed = @{}; foreach ($x in $minus) { $k = & $norm $x; if ($k) { $removed[$k] = 1 + [int]$removed[$k] } }
+    $out = @()
+    foreach ($x in $minus) {
+        $k = & $norm $x; if (-not $k) { continue }
+        if ([int]$added[$k] -gt 0) { $added[$k]--; continue }
+        $out += "$File -$x"
+    }
+    foreach ($x in $plus) {
+        $k = & $norm $x; if (-not $k) { continue }
+        if ([int]$removed[$k] -gt 0) { $removed[$k]--; continue }
+        $out += "$File +$x"
+    }
+    return $out
 }
 function Get-RatchetLintSources([string]$JsonPath) {
     if ($JsonPath -notmatch '^scripts/build/(.+)_allowlist\.json$') { return @() }

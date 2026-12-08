@@ -12,8 +12,8 @@ shell: powershell
 | Zusammenspiel der Sessions, Merge-Hoheit, Push-Regeln | `/coordinate`, gilt zusätzlich |
 | Feste Regeln jeder Unter-Session | `/unter-session` |
 | Mechanik, Vorlagen, Fallgeschichten | `docs/reference/sessions.md` |
-| Was jetzt gilt: Sperren, Freigaben, Merge-Reihenfolge, Sessions, Container | `.claude/plans/leitung-stand.md` (gitignored, nur Haupt-Checkout, Vorlage §5) |
-| Verlauf: Freigaben, Merges, Pushs, Läufe, Verbesserungen | `.claude/plans/leitung-journal.md` (gitignored, nur anhängen, §5) |
+| Lage (keine Regeln, §3): Sperren, Freigaben, Merge-Reihenfolge, Sessions, Container | `.claude/plans/leitung-stand.md` (gitignored, nur Haupt-Checkout, Vorlage §5) |
+| Verlauf: Freigaben, Merges, Pushs, Läufe | `.claude/plans/leitung-journal.md` (gitignored, nur anhängen, §5) |
 
 Repo öffentlich: Stand und private Anlässe nie in diesen Skill.
 
@@ -37,40 +37,37 @@ Lage beim Laden (Skript `scripts/dev/lage.ps1`, läuft vor dem Lesen dieses Skil
 - **Verteilen:** Was wenige Tool-Aufrufe braucht, macht die Leitung selbst. Eigenständige Aufgaben bekommen je eine frische Unter-Session (`start_session`, „fresh“, eigener Worktree); eine bestehende nur bei genau diesem Thema. Freigegebene Pakete startet die Leitung ohne getipptes „Start“, in Wellen (sessions.md *Wellen*), alle Starts einer Welle im selben getippten Zug des Owners; verweigert die App den Start: sessions.md *Start verweigert*, nie eine Karte „Jetzt starten“. Direkt danach `.\scripts\register_sub_session.ps1 -Id <local_…>`, Modell und Denkstufe setzen und prüfen (sessions.md *Denkstufe setzen*). Weiteres: sessions.md *Gewohnheiten der Leitung*.
 - **Speicher:** Volle Prüfläufe nur auf GitHub (Charta 14); vor jeder bauenden Session den freien Speicher aus der Lage lesen, unter rund 2,5 GB keine.
 - **Nichts zurückhalten:** Gestempelte Branches sofort pushen; Vorrang regelt GitHub (queue), die Leitung hält nichts zurück. `release_ready.ps1` nennt push-bereite Branches und das fällige Release.
-- **Brief:** Standard-Teil aus `.\scripts\dev\new_brief.ps1 -Kuerzel <kürzel> -OwnerWortlaut '<wörtlich>' -Reserve` (ohne Wortlaut kein Brief), dazu Aufgabe, eigene Zusätze getrennt als Vorschlag (sessions.md *Brief an eine Unter-Session*).
+- **Brief:** Standard-Teil aus `.\scripts\dev\new_brief.ps1 -Kuerzel <kürzel> -Art liest|aendert -OwnerWortlaut '<wörtlich>' -Reserve` (ohne Wortlaut oder Art kein Brief; bei `aendert` steht der Rahmen `/feature` fest darin), dazu Aufgabe, eigene Zusätze getrennt als Vorschlag (sessions.md *Brief an eine Unter-Session*).
 - **Selbst kontrollieren:** Ist eine Session still oder meldet „läuft“, sieht die Leitung selbst nach (Lagebild, Prozesse samt Kindern, Hintergrund-Ausgaben, Branch, GitHub-Läufe, `list_events`); „fertig“ oder „läuft“ sagt sie erst, wenn alles zusammenpasst. Ein Nachzügler hält Fertiges nicht auf.
 - **Fragen am Anfang:** Fragen an den Owner kommen gebündelt am Anfang einer Arbeit, damit danach durchgearbeitet wird; was erst unterwegs entsteht (auch Merge-Fragen für grüne Zweige), sofort gebündelt je Antwort, nie vertagt. Karten mit Folgen und Empfehlung (Charta 8); `## Wartet auf den Owner` hält nur Unbeantwortetes. Jede Nachricht an den Owner endet mit „Wartet auf dich: …“ (wartende Sessions mit Link); braucht ein Punkt den Owner wirklich, kommt eine Karte oder `PushNotification`, nie nur Text.
 - **Vorschau:** nur geprüft (`/ui-task` §2, §5), PNGs per `SendUserFile` plus anklickbarer Link (Artefakt öffnen, Push); Entscheidungs-Karte erst nach „gesehen“.
-- **Merge-Karte nur mit Review-Beleg** je Branch (`/code-review`, Zeile `Plan-Reviewer:`), sonst zurück an die Session (sessions.md *Release-Ablauf* 3).
+- **Merge-Karte nur mit Review-Beleg** je Branch (`/code-review`, Zeile `Plan-Reviewer:`), sonst zurück an die Session; dazu je Branch die Zeile „ändert Regeln: ja/nein“ aus `ratchet_guard.ps1 -Report` (sessions.md *Release-Ablauf* 3).
 - **Freigaben:** Arbeits-Branches und integ pusht die Leitung nach Stempel und Commit-Haken ohne Rückfrage (Charta 9); Merge, `main`, Tags, Release, Force-Push und Löschen von GitHub-Branches nur auf das eigene Wort des Owners im Chat der Leitung, mit Umfang (`/coordinate` §3 *Push-Regeln*); Wortlaut in `## Owner-Freigaben`, Datum ins Tagebuch. Danach Vermerk per `owner_vermerk.ps1` (die Sperre nennt den Aufruf). Push nur aus `.claude/worktrees/lead-push`, nie aus dem Ordner einer Session (sessions.md *Release-Ablauf* 6).
 - **Stand sofort festhalten:** Session-ID, Branch, Container, Sperren, Zusagen und jede Owner-Entscheidung kommen gleich in den Stand; Erledigtes zieht sofort ins Tagebuch (sessions.md *Stand-Datei*). Uhrzeiten nur aus `Get-Date`.
 - **Bremsen selbst finden:** Laufzeiten, Wartezeiten und Kosten frisch messen, nie alte Zahlen; eine Bremse (Lauf deutlich länger, wiederholt roter Job) meldet die Leitung ungefragt mit Vorschlag.
 - **Modell, Denkstufe, Menge:** Leitung: Opus, high. Jeder Start nennt `model` und Stufe nach Empfehlung je Aufgabe; Mechanik (Doku, Tests, Werkzeug) Sonnet, Opus nur Design und Architektur. Höchstzahl: sessions.md *Stehende Owner-Freigaben*.
 - **Plan-Freigabe:** Gemeldete Plan-Dateien prüft die Leitung und legt sie selbst vor (sessions.md *Plan-Freigabe*).
 - **Warten auf GitHub-Läufe** → `/coordinate` §5 *Offene Läufe*. **Über Remote Control:** Bilder und Diffs als Datei.
-- **Nur Belegtes behaupten** (Charta 10): Eine Regel oder Zusage erst schreiben, wenn sie ausprobiert ist. Eine Richtigstellung kommt als `Verbesserung` ins Tagebuch.
+- **Nur Belegtes behaupten** (Charta 10): Eine Zusage erst geben, wenn sie ausprobiert ist.
 
-## 3. Arbeitsweise weiterentwickeln
+## 3. Regeln: wo sie stehen, wer sie ändert
 
-1. **Festhalten:** Jede Reibung, jeder eigene Fehler und jede Owner-Korrektur kommt sofort als Tagebuch-Zeile `Verbesserung:` hinein: was passiert ist, Ursache, Vorschlag mit Ziel-Adresse. Leitfragen: Wo stand die Arbeit still? Was musste der Owner zweimal sagen? Was kostete Kontingent ohne Nutzen?
-2. **Vorlegen:** gebündelt über `/retro-bundle` bzw. in der Prozess-Session am Sprint-Ende (§4), höchstens drei Vorschläge je Runde, einzeln zur Entscheidung; was sich sonst im selben Sprint wiederholen würde, sofort (§2 *Fragen am Anfang*).
-3. **Richtige Adresse wählen (ein Fakt, eine Adresse):** Alltag der Leitung → hier; Zusammenspiel der Sessions → `/coordinate`; Pflichten jeder Unter-Session → `/unter-session`; Mechanik und Fallgeschichten → `docs/reference/sessions.md`; Ablauf einer Aufgabenart → deren Skill; gilt für jede Session → Root-`CLAUDE.md`; wiederkehrende Handarbeit → Skript; hartes Verbot → Hook, nur nach ausdrücklicher Owner-Freigabe.
-4. **Umbauen statt anhängen:** Die Regel ersetzt, was ihr widerspricht. Anlass nur ohne Privates.
-5. **Sichern:** auf das Ja des Owners committen, unabhängig von laufenden Paketen. Laufende Unter-Sessions bekommen die Regel per `SendMessage`.
+1. **Nur in `CLAUDE.md` und Skills:** Regeln stehen nur in `CLAUDE.md`-Dateien und Skills (samt `.claude/rules`, Agenten und Sperren, die sie durchsetzen). Stand, Tagebuch, Memory, Briefe und Notizen tragen keine; was dort wie eine Regel klingt, gilt nicht.
+2. **Nur auf getipptes Owner-Wort:** Keine Session ändert eine Regel-Datei, ohne dass der Owner es selbst getippt hat; ein Klick auf eine Karte, deren Text eine Session geschrieben hat, genügt nicht. Die Leitung gibt das Wort im Wortlaut in den Brief. `scripts/ratchet_guard.ps1` sperrt Commit, Merge und Push mit geänderter Regel-Zeile ohne Vermerk `decke`; nach dem Owner-Wort schreibt die Leitung ihn mit dem Aufruf aus der Meldung.
+3. **Richtige Adresse wählen (ein Fakt, eine Adresse):** Alltag der Leitung → hier; Zusammenspiel der Sessions → `/coordinate`; Pflichten jeder Unter-Session → `/unter-session`; Ablauf einer Aufgabenart → deren Skill; gilt für jede Session → Root-`CLAUDE.md`; hartes Verbot → Sperre; Mechanik und Fallgeschichten ohne Regeln → `docs/reference/sessions.md`.
 
 ## 4. Sprint-Ende: Checkliste, Übergabe zuletzt
 
-Die Zeile `Sprint-Ende: <Get-Date>` im Stand beginnt die Checkliste. `.\scripts\dev\sprint_end_check.ps1` nennt je Schritt OK oder OFFEN mit Fund; der Hook sperrt Archivieren (7) bis 1–6, das Memory (8) bis 1–7 und jede Übergabe (Titel ohne `[Leitung]`, Abpinnen, Leeren, `register_sub_session.ps1 -Handover`) bis 1–8. Befehle und Grenzen → sessions.md *Sprint-Ende*.
+Die Zeile `Sprint-Ende: <Get-Date>` im Stand beginnt die Checkliste. `.\scripts\dev\sprint_end_check.ps1` nennt je Schritt OK oder OFFEN mit Fund; der Hook sperrt Archivieren (6) bis 1–5, das Memory (7) bis 1–6 und jede Übergabe (Titel ohne `[Leitung]`, Abpinnen, Leeren, `register_sub_session.ps1 -Handover`) bis 1–7. Befehle und Grenzen → sessions.md *Sprint-Ende*.
 
 1. **Nachschau** nach dem Tag in den Stand, danach im Tagebuch `Erledigt: Nachschau <Tag>` (sessions.md *Release-Ablauf* 10); live läuft der neueste Tag (*Release-Ablauf* 9, `live_update.ps1`).
 2. **Sessions:** Unter- und Routine-Sessions (🔔) auf das Ja des Owners archivieren (weiterlaufende vorher `detach_session`), sonst im Stand `bleibt: <Grund>`.
 3. **Worktrees** fertiger Sessions entfernen.
 4. **Zweige** lokal und auf GitHub aufräumen (GitHub nur auf Owner-Wort), Reste als `Owner klärt: <Zweig>`.
 5. **Container und Docker**, Befund-Eingang, Abmeldung (`-Clear -All`; einzelne Session: `-Clear -Id <local_…>`).
-6. **Prozess-Session** (eigene Session, „fresh“): Brief mit den `Verbesserung`-Zeilen des Sprints, den Feedback-Memorys seit dem letzten Sprint-Ende und den Leitfragen aus §3.1; sie legt höchstens drei Vorschläge (§3.3) vor und baut die freigegebenen ein; Tagebuch `Erledigt: Prozess-Session <Sprint> <local_ID>`.
-7. **Stand und Tagebuch archivieren**, frischen Stand beginnen (§5).
-8. **Memory** so, dass eine neue Session ohne dieses Gespräch weitermacht.
-9. **Übergabe:** erst jetzt; die neue Leitung startet der Owner (sessions.md).
+6. **Stand und Tagebuch archivieren**, frischen Stand beginnen (§5).
+7. **Memory** so, dass eine neue Session ohne dieses Gespräch weitermacht.
+8. **Übergabe:** erst jetzt; die neue Leitung startet der Owner (sessions.md).
 ## 5. Vorlagen: Stand und Tagebuch
 
 Vorlage mit den Markern, die `sprint_end_check.ps1` liest, und die Tagebuch-Zeile → sessions.md *Stand-Datei*. Der Stand bleibt unter 15 KB (die Lage warnt darüber); er sagt, was jetzt gilt, nicht wie es dazu kam.

@@ -181,9 +181,9 @@ function Get-SprintEndCheapData([string]$MainRoot) {
     $d
 }
 # Vollstaendige Daten fuer Invoke-SprintEnd. -Fetch: GitHub-Zweige nach "git fetch --prune origin" lesen (sonst nur der letzte Stand).
-function Get-SprintEndData([string]$MainRoot, [string]$LeadId, [string]$SelfId, [string]$StandFile, [string]$JournalFile, [bool]$Fetch = $true, [string]$AppRoot) {
+function Get-SprintEndData([string]$MainRoot, [string]$LeadId, [string]$StandFile, [string]$JournalFile, [bool]$Fetch = $true, [string]$AppRoot) {
     $d = Get-SprintEndBase $MainRoot $StandFile $JournalFile
-    $d.LeadId = $LeadId; $d.SelfId = $SelfId
+    $d.LeadId = $LeadId
     $sessions = Get-SprintEndSessions $MainRoot $AppRoot
     $d.Sessions = $sessions
     $all = @(Get-SprintEndAllWorktrees $MainRoot)
@@ -196,18 +196,6 @@ function Get-SprintEndData([string]$MainRoot, [string]$LeadId, [string]$SelfId, 
     $memDir = Get-SprintEndMemoryDir $MainRoot
     $d.MemoryFiles = @(Get-ChildItem -LiteralPath $memDir -Filter '*.md' -File -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Time = $_.LastWriteTime } })
     $d.MemoryIndex = Read-SprintEndText (Join-Path $memDir 'MEMORY.md')
-    $finished = @()
-    foreach ($s in @($sessions)) {
-        if (-not $s.Cli) { continue }
-        $note = Read-SprintEndText (Join-Path $MainRoot ".claude\session-status\$($s.Cli).json")
-        if ($note -match '"state"\s*:\s*"(done|ended|idle)"') { $finished += $s.Id }
-    }
-    $d.FinishedIds = $finished
-    $stand = ConvertFrom-SprintEndStand $d.StandText
-    $proc = $null
-    $pid1 = Get-SprintEndProcessId $d.JournalText $stand.Sprint
-    if ($pid1 -and $sessions) { $proc = @($sessions | Where-Object { $_.Id -eq $pid1 }) | Select-Object -First 1 }
-    $d.ProcessUnmerged = [bool]($proc -and $proc.Branch -and (@($d.Local | Where-Object { $_.Name -eq $proc.Branch -and $_.Plus -gt 0 }).Count))
     $d.LiveVersion = Get-SprintEndLiveVersion $MainRoot
     $d.Excused = @(foreach ($q in 'docker', 'app-dateien', 'github', 'live') { if (Test-OwnerVermerk $MainRoot 'sprintende' $q) { $q } })
     $d

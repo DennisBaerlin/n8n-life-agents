@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# Test von scripts/dev/sprint_end_stop.ps1 (Stop-Hook der Leit-Session): Bei Sprint-Ende und offenem Schritt 7 oder 8 haelt er das
+# Test von scripts/dev/sprint_end_stop.ps1 (Stop-Hook der Leit-Session): Bei Sprint-Ende und offenem Schritt 6 oder 7 haelt er das
 # Zug-Ende an, sonst nie; nur die Leitung wird angehalten, hoechstens einmal je Zug. Der echte Hook laeuft mit erfundenen Daten
 # (Clixml) und erfundenen Hook-Eingaben. Kein Docker, kein Netz.
 # Usage: .\scripts\dev\sprint_end_stop_test.ps1    Exit-Code = Anzahl Fehler.
@@ -39,18 +39,18 @@ function Invoke-Stop([string]$Data, [string]$StopActive = 'false') {
 }
 Write-Host 'Stop-Hook der Leitung:'
 $o = Invoke-Stop (Save-Data $base 'laeuft')
-Assert-That 'Sprint-Ende laeuft, Schritt 7 offen: Zug-Ende angehalten, Schritt und Befehl genannt' ($o -match '"decision":"block"' -and $o -match 'Schritt 7' -and $o -match 'PRUEFE_HIER') "($o)"
+Assert-That 'Sprint-Ende laeuft, Schritt 6 offen: Zug-Ende angehalten, Schritt und Befehl genannt' ($o -match '"decision":"block"' -and $o -match 'Schritt 6' -and $o -match 'PRUEFE_HIER') "($o)"
 $o = Invoke-Stop (Save-Data $faellig 'faellig')
 Assert-That 'Tag da, Zeile Sprint-Ende fehlt (faellig): angehalten' ($o -match '"decision":"block"' -and $o -match 'Phase faellig')
 $o = Invoke-Stop (Save-Data $kein 'kein')
 Assert-That 'kein Sprint-Ende: nie angehalten' ($o -eq '')
 $o = Invoke-Stop (Save-Data $post 'post')
-Assert-That 'frischer Stand, Memory fehlt: angehalten wegen Schritt 8' ($o -match 'Schritt 8')
+Assert-That 'frischer Stand, Memory fehlt: angehalten wegen Schritt 7' ($o -match 'Schritt 7')
 $o = Invoke-Stop (Save-Data $postMem 'postmem')
-Assert-That 'Uebergabe fertig (Schritt 7 und 8 OK): nicht angehalten' ($o -eq '')
+Assert-That 'Uebergabe fertig (Schritt 6 und 7 OK): nicht angehalten' ($o -eq '')
 $oldLead = $post.Clone(); $oldLead.LeadSince = (T '2026-12-02 08:00')
 $o = Invoke-Stop (Save-Data $oldLead 'altlead')
-Assert-That 'alte Leitung im Uebergabe-Fenster (angemeldet vor Uebergabe:): angehalten' ($o -match 'Schritt 8') "($o)"
+Assert-That 'alte Leitung im Uebergabe-Fenster (angemeldet vor Uebergabe:): angehalten' ($o -match 'Schritt 7') "($o)"
 $newLead = $post.Clone(); $newLead.LeadSince = (T '2026-12-05 17:00')
 $o = Invoke-Stop (Save-Data $newLead 'neulead')
 Assert-That 'neue Leitung (angemeldet nach Uebergabe:): nicht angehalten' ($o -eq '') "($o)"

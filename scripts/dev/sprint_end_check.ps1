@@ -4,12 +4,12 @@
 # `git fetch --prune origin` (-NoFetch laesst es). Die Sperre .claude/hooks/sprint_end_guard.ps1 fragt dieselbe Pruefung, bevor die
 # Leitung archiviert, das Uebergabe-Memory schreibt oder sich uebergibt. Logik: scripts/lib/sprint_end.ps1, Quellen: sprint_end_data.ps1.
 #
-# Usage:  .\scripts\dev\sprint_end_check.ps1                  alle Schritte 1-8 (die Leitung der Sitzung)
-#         .\scripts\dev\sprint_end_check.ps1 -Upto 6          nur die Schritte 1 bis 6
+# Usage:  .\scripts\dev\sprint_end_check.ps1                  alle Schritte 1-7 (die Leitung der Sitzung)
+#         .\scripts\dev\sprint_end_check.ps1 -Upto 5          nur die Schritte 1 bis 5
 #         .\scripts\dev\sprint_end_check.ps1 -Leitung local_<id> -Stand <datei> -Tagebuch <datei>
 #                                                              einen alten Sprint pruefen (Stand und Tagebuch aus dem Archiv)
 # Exit-Code 0 = alle geprueften Schritte OK, 1 = mindestens einer OFFEN. Test: scripts/dev/sprint_end_check_test.ps1.
-param([int]$Upto = 8, [string]$Leitung, [string]$Stand, [string]$Tagebuch, [switch]$NoFetch)
+param([int]$Upto = 7, [string]$Leitung, [string]$Stand, [string]$Tagebuch, [switch]$NoFetch)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\sprint_end_data.ps1')
@@ -21,7 +21,7 @@ if (-not $lead) {
     $leadFile = Join-Path $main '.claude\lead_session.txt'
     if (Test-Path -LiteralPath $leadFile) { $lead = @([System.IO.File]::ReadAllLines($leadFile) | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0] }
 }
-$data = Get-SprintEndData $main $lead $env:CLAUDE_CODE_HOST_SESSION_ID $Stand $Tagebuch (-not $NoFetch)
+$data = Get-SprintEndData $main $lead $Stand $Tagebuch (-not $NoFetch)
 $report = Invoke-SprintEnd $data
 Format-SprintEndReport $report | ForEach-Object { Write-Host $_ -ForegroundColor $(if ($_ -like 'OFFEN*') { 'Yellow' } elseif ($_ -like 'OK*') { 'Green' } else { 'Gray' }) }
 $bad = @($report.Results | Where-Object { $_.Step -le $Upto -and -not $_.Ok })

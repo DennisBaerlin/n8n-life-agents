@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# Test der Sprint-Ende-Pruefung (scripts/lib/sprint_end.ps1): Phase, Schritte 1 bis 8, Sperr-Urteil, Stop-Grund und Meldung mit erfundenen
+# Test der Sprint-Ende-Pruefung (scripts/lib/sprint_end.ps1): Phase, Schritte 1 bis 7, Sperr-Urteil, Stop-Grund und Meldung mit erfundenen
 # Daten; dazu die reinen Helfer der Quellen (scripts/lib/sprint_end_data.ps1). Kein Docker, kein Netz, keine echten Dateien.
 # Usage: .\scripts\dev\sprint_end_check_test.ps1    Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
@@ -16,18 +16,17 @@ function S($id, $title, $spawned = 'local_lead', $arch = $true, $wt = '', $branc
 }
 
 $oldStand = "# Stand`nSprint: S7`nSprint-Start: 2026-12-01 22:21`nSprint-Ende: 2026-12-05 10:00`nVorgänger: .local/a.md, .local/a-journal.md`nNachschau fällig: 2026-12-05 12:00 (Release v0.53.0)`n"
-$journal = "- 2026-12-05 12:30 Erledigt: Nachschau v0.53.0 (nur lesend)`n- 2026-12-05 10:05 Erledigt: Prozess-Session S7 local_c0de`n"
-$proc = S 'local_c0de' 'Prozess-Session Sprint S7' 'local_lead' $true '' 'feat/proc' '2026-12-05 10:01'
+$journal = "- 2026-12-05 12:30 Erledigt: Nachschau v0.53.0 (nur lesend)`n"
 $tag = [pscustomobject]@{ Name = 'v0.53.0'; Time = (T '2026-12-04 12:00') }
 $emptyDocker = [pscustomobject]@{ Available = $true; StoppedOwn = @(); OrphanVolumes = 0; StaleImages = @(); WorktreeOrphans = @() }
 
-# Grundzustand "laeuft": alles bis auf Schritt 7 und 8 in Ordnung.
+# Grundzustand "laeuft": alles bis auf Schritt 6 und 7 in Ordnung.
 function New-Run([hashtable]$Over = @{}) {
     $d = @{
         StandText = $oldStand; JournalText = $journal; ArchStandText = ''; ArchJournalText = ''; ArchiveTime = $null
-        Tags = @($tag); Now = (T '2026-12-06 09:00'); LeadId = 'local_lead'; SelfId = 'local_lead'
-        Sessions = @((S 'local_lead' 'Leitung' '' $false), $proc); Worktrees = @(); Local = @(); Remote = @()
-        Docker = $emptyDocker; BefundErledigt = 0; MemoryFiles = @(); MemoryIndex = ''; FinishedIds = @(); ProcessUnmerged = $false; Excused = @()
+        Tags = @($tag); Now = (T '2026-12-06 09:00'); LeadId = 'local_lead'
+        Sessions = @((S 'local_lead' 'Leitung' '' $false)); Worktrees = @(); Local = @(); Remote = @()
+        Docker = $emptyDocker; BefundErledigt = 0; MemoryFiles = @(); MemoryIndex = ''; Excused = @()
         LiveVersion = 'v0.53.0'
     }
     foreach ($k in $Over.Keys) { $d[$k] = $Over[$k] }
@@ -108,16 +107,16 @@ Assert-That 'Live alt sperrt das Archiv (Schritt 1 offen)' ((Get-SprintEndBlock 
 
 Write-Host 'Schritt 2 Sessions:'
 $open = S 'local_w1' 'W1' 'local_lead' $false
-$r = Run @{ Sessions = @((S 'local_lead' 'Leitung' '' $false), $proc, $open) }
+$r = Run @{ Sessions = @((S 'local_lead' 'Leitung' '' $false), $open) }
 Assert-That 'unarchivierte Unter-Session: OFFEN mit Titel und ID' ((-not (Get-Step $r 2).Ok) -and (Get-Step $r 2).Open[0] -like "*W1*local_w1*")
-$r = Run @{ Sessions = @((S 'local_lead' 'Leitung' '' $false), $proc, $open); StandText = $oldStand + "- W1 local_w1: bleibt: wartet auf Merge`n" }
+$r = Run @{ Sessions = @((S 'local_lead' 'Leitung' '' $false), $open); StandText = $oldStand + "- W1 local_w1: bleibt: wartet auf Merge`n" }
 Assert-That 'Zeile "bleibt:" mit ihrer ID: OK' ((Get-Step $r 2).Ok)
-$r = Run @{ Sessions = @((S 'local_lead' 'Leitung' '' $false), $proc, (S 'local_r' ([char]::ConvertFromUtf32(0x1F514) + ' Wochenbericht') '' $false)) }
+$r = Run @{ Sessions = @((S 'local_lead' 'Leitung' '' $false), (S 'local_r' ([char]::ConvertFromUtf32(0x1F514) + ' Wochenbericht') '' $false)) }
 Assert-That 'Routine-Session (Glocke) unarchiviert: OFFEN' ((-not (Get-Step $r 2).Ok) -and (Get-Step $r 2).Open[0] -like 'Routine-Session*')
-$r = Run @{ Sessions = @((S 'local_lead' 'Leitung' '' $false), $proc, (S 'local_o' 'Owner-Chat' '' $false)) }
+$r = Run @{ Sessions = @((S 'local_lead' 'Leitung' '' $false), (S 'local_o' 'Owner-Chat' '' $false)) }
 Assert-That 'Session ohne Elternsession (vom Owner gestartet) zaehlt nicht' ((Get-Step $r 2).Ok)
-$r = Run @{ Sessions = @((S 'local_lead' 'Leitung' '' $false), (S 'local_c0de' 'Prozess' 'local_lead' $false '' '' '2026-12-05 10:01')); FinishedIds = @('local_c0de') }
-Assert-That 'Leitung selbst und Prozess-Session zaehlen nicht' ((Get-Step $r 2).Ok)
+$r = Run @{ Sessions = @((S 'local_lead' 'Leitung' '' $false)) }
+Assert-That 'Leitung selbst zaehlt nicht' ((Get-Step $r 2).Ok)
 $r = Run @{ Sessions = $null }
 Assert-That 'App-Dateien nicht lesbar: OFFEN (nie still OK)' ((-not (Get-Step $r 2).Ok) -and (-not (Get-Step $r 3).Ok))
 $r = Run @{ Sessions = $null; Excused = @('app-dateien') }
@@ -126,21 +125,15 @@ Assert-That 'App-Dateien nicht lesbar, Owner-Vermerk: durchgelassen' ((Get-Step 
 Write-Host 'Schritt 3 Worktrees:'
 $wtA = [pscustomobject]@{ Path = 'C:/r/.claude/worktrees/w1-abc'; Branch = 'feat/w1' }
 $sa = S 'local_w1' 'W1' 'local_lead' $true 'C:\r\.claude\worktrees\w1-abc' 'feat/w1'
-$r = Run @{ Worktrees = @($wtA); Sessions = @((S 'local_lead' 'L' '' $false), $proc, $sa) }
+$r = Run @{ Worktrees = @($wtA); Sessions = @((S 'local_lead' 'L' '' $false), $sa) }
 Assert-That 'Worktree einer archivierten Session: OFFEN' ((-not (Get-Step $r 3).Ok) -and (Get-Step $r 3).Open[0] -like '*w1-abc (Session archiviert)*')
 $r = Run @{ Worktrees = @($wtA) }
 Assert-That 'Worktree ohne Session: OFFEN' ((Get-Step $r 3).Open[0] -like '*keine Session*')
 $r = Run @{ Worktrees = @([pscustomobject]@{ Path = 'C:/r/.claude/worktrees/lead-push'; Branch = '' }) }
 Assert-That 'lead-push bleibt immer stehen' ((Get-Step $r 3).Ok)
 $sl = S 'local_w1' 'W1' 'local_lead' $false 'C:\r\.claude\worktrees\w1-abc' 'feat/w1'
-$r = Run @{ Worktrees = @($wtA); Sessions = @((S 'local_lead' 'L' '' $false), $proc, $sl) }
+$r = Run @{ Worktrees = @($wtA); Sessions = @((S 'local_lead' 'L' '' $false), $sl) }
 Assert-That 'Worktree einer laufenden Session: kein Befund bei Schritt 3' ((Get-Step $r 3).Ok)
-$wtP = [pscustomobject]@{ Path = 'C:/r/.claude/worktrees/proc-1'; Branch = 'feat/proc' }
-$procWt = S 'local_c0de' 'Prozess' 'local_lead' $true 'C:\r\.claude\worktrees\proc-1' 'feat/proc' '2026-12-05 10:01'
-$r = Run @{ Worktrees = @($wtP); Sessions = @((S 'local_lead' 'L' '' $false), $procWt); ProcessUnmerged = $true }
-Assert-That 'Worktree der Prozess-Session bis zum Merge: frei' ((Get-Step $r 3).Ok)
-$r = Run @{ Worktrees = @($wtP); Sessions = @((S 'local_lead' 'L' '' $false), $procWt); ProcessUnmerged = $false }
-Assert-That 'Worktree der Prozess-Session nach dem Merge: OFFEN' (-not (Get-Step $r 3).Ok)
 $r = Run @{ Worktrees = @($wtA); StandText = $oldStand + "w1-abc: bleibt: Probe`n" }
 Assert-That 'Worktree mit "bleibt:" im Stand: OK' ((Get-Step $r 3).Ok)
 
@@ -158,8 +151,6 @@ $r = Run @{ Local = @((B 'integ/s6' 0)) }
 Assert-That 'integ/* ganz in main: OFFEN "löschen"' (-not (Get-Step $r 4).Ok)
 $r = Run @{ Local = @((B 'main' 0), (B 'HEAD' 0)) }
 Assert-That 'main und HEAD sind nie ein Befund' ((Get-Step $r 4).Ok)
-$r = Run @{ Local = @((B 'feat/proc' 2)); Sessions = @((S 'local_lead' 'L' '' $false), $procWt); ProcessUnmerged = $true }
-Assert-That 'Zweig der Prozess-Session bis zum Merge: frei' ((Get-Step $r 4).Ok)
 $r = Run @{ Remote = @((B 'feat/old' 0)) }
 Assert-That 'Zweig auf GitHub ganz in main: OFFEN "löschen auf Owner-Wort"' ((Get-Step $r 4).Open[0] -like '*GitHub feat/old*auf Owner-Wort')
 $r = Run @{ Remote = $null }
@@ -178,59 +169,23 @@ Assert-That 'gestoppter Container, Volumes, altes Abbild, Container ohne Worktre
 $r = Run @{ BefundErledigt = 2 }
 Assert-That 'erledigt-Zeilen im Befund-Eingang: OFFEN' ((Get-Step $r 5).Open[0] -like '*2 erledigt-Zeile*')
 
-Write-Host 'Schritt 6 Prozess-Session:'
+Write-Host 'Schritt 6 und 7:'
 $r = Run
-Assert-That 'Zeile da, von der Leitung gestartet, nach Sprint-Start, archiviert: OK' ((Get-Step $r 6).Ok)
-$r = Run @{ JournalText = $journal -replace 'Prozess-Session S7 local_c0de', 'etwas' }
-Assert-That 'Zeile fehlt: OFFEN' ((Get-Step $r 6).Open[0] -like "*Erledigt: Prozess-Session S7*")
-$r = Run @{ JournalText = $journal -replace 'Prozess-Session S7', 'Prozess-Session S6' }
-Assert-That 'Zeile fuer einen anderen Sprint zaehlt nicht' (-not (Get-Step $r 6).Ok)
-$r = Run @{ SelfId = 'local_c0de' }
-Assert-That 'die ID ist die eigene Session: OFFEN' ((Get-Step $r 6).Open[0] -like '*eigene Session*')
-$r = Run @{ Sessions = @((S 'local_lead' 'L' '' $false), (S 'local_c0de' 'P' 'local_andere' $true '' '' '2026-12-05 10:01')) }
-Assert-That 'nicht von der Leitung gestartet: OFFEN' ((Get-Step $r 6).Open[0] -like '*nicht von der Leitung*')
-$r = Run @{ Sessions = @((S 'local_lead' 'L' '' $false), (S 'local_c0de' 'P' 'local_lead' $true '' '' '2026-12-01 10:00')) }
-Assert-That 'vor dem Sprint-Start gestartet: OFFEN' ((Get-Step $r 6).Open[0] -like '*vor dem Sprint-Start*')
-$r = Run @{ Sessions = @((S 'local_lead' 'L' '' $false), (S 'local_c0de' 'P' 'local_lead' $false '' '' '2026-12-05 10:01')) }
-Assert-That 'Session laeuft noch: OFFEN' ((Get-Step $r 6).Open[0] -like '*läuft noch*')
-$r = Run @{ Sessions = @((S 'local_lead' 'L' '' $false), (S 'local_c0de' 'P' 'local_lead' $false '' '' '2026-12-05 10:01')); FinishedIds = @('local_c0de') }
-Assert-That 'beendet (Status-Zettel done/idle) statt archiviert: OK' ((Get-Step $r 6).Ok)
-$r = Run @{ Sessions = @((S 'local_lead' 'L' '' $false)) }
-Assert-That 'ID ohne Session: OFFEN' ((Get-Step $r 6).Open[0] -like '*keine bekannte Session*')
-$r = Run @{ StandText = $oldStand + "Leitung S7: ``local_andere``, angepinnt`n" }
-Assert-That 'im laufenden Sprint gilt die Leitungs-Datei, nicht die Zeile im Stand: OK' ((Get-Step $r 6).Ok) ((Get-Step $r 6).Open -join ' | ')
-
-# Nach der Uebergabe steht in der Leitungs-Datei schon die neue Leitung; die Prozess-Session hat die abgebende gestartet.
-$oldLed = $oldStand + "Leitung S7: ``local_lead`` (vom Owner ernannt). Vorgaengerin S6: ``local_ur``.`n"
-$handed = Mx $post @{ ArchStandText = $oldLed; LeadId = 'local_neu'; SelfId = 'local_neu'; Sessions = @((S 'local_neu' 'Leitung neu' '' $false), (S 'local_lead' 'Leitung alt' '' $false), $proc) }
-$r = Run $handed
-Assert-That 'Uebergabe: Prozess-Session der abgebenden Leitung (Zeile im archivierten Stand) zaehlt' ((Get-Step $r 6).Ok) ((Get-Step $r 6).Open -join ' | ')
-$r = Run (Mx $handed @{ ArchStandText = $oldStand + "Leitung: local_lead`n" })
-Assert-That 'Uebergabe: Zeile "Leitung: local_..." ohne Sprint-Nummer und ohne Backticks zaehlt auch' ((Get-Step $r 6).Ok) ((Get-Step $r 6).Open -join ' | ')
-$r = Run (Mx $handed @{ Sessions = @((S 'local_neu' 'Leitung neu' '' $false), (S 'local_c0de' 'P' 'local_neu' $true '' '' '2026-12-05 10:01')) })
-Assert-That 'Uebergabe: von der neuen Leitung gestartet zaehlt nicht fuer den archivierten Sprint' ((-not (Get-Step $r 6).Ok) -and (Get-Step $r 6).Open[0] -like '*nicht von der Leitung*local_lead*') ((Get-Step $r 6).Open -join ' | ')
-$r = Run (Mx $handed @{ Sessions = @((S 'local_neu' 'Leitung neu' '' $false), (S 'local_c0de' 'P' 'local_fremd' $true '' '' '2026-12-05 10:01')) })
-Assert-That 'Uebergabe: von einer dritten Session gestartet: OFFEN' (-not (Get-Step $r 6).Ok)
-$r = Run (Mx $handed @{ ArchStandText = $oldStand })
-Assert-That 'Uebergabe ohne Zeile "Leitung:" im archivierten Stand: weiter streng gegen die Leitungs-Datei, Meldung nennt die Zeile' ((-not (Get-Step $r 6).Ok) -and (Get-Step $r 6).Open[0] -like '*nicht von der Leitung*Zeile*Leitung:*') ((Get-Step $r 6).Open -join ' | ')
-$r = Run (Mx $handed @{ ArchStandText = $oldStand + "Text: Leitung: local_lead`n" })
-Assert-That 'nur eine Zeile, die mit "Leitung" beginnt, benennt die Leitung' (-not (Get-Step $r 6).Ok)
-
-Write-Host 'Schritt 7 und 8:'
-$r = Run
-Assert-That 'Phase laeuft: Schritt 7 OFFEN, 8 OFFEN' ((-not (Get-Step $r 7).Ok) -and (-not (Get-Step $r 8).Ok))
+Assert-That 'Phase laeuft: Schritt 6 OFFEN, 7 OFFEN, kein Schritt 8' ((-not (Get-Step $r 6).Ok) -and (Get-Step $r 6).Title -eq 'Archiv' -and (-not (Get-Step $r 7).Ok) -and $r.Results.Count -eq 7)
+$r = Run @{ JournalText = "- 2026-12-05 12:30 Erledigt: Nachschau v0.53.0`n" }
+Assert-That 'ohne Tagebuch-Zeile einer Prozess-Session: Archiv frei' ((Get-SprintEndBlock $r 'archiv') -eq '')
 $r = Run $post
 Assert-That 'Uebergabe-Zustand mit Memory: alles OK' (-not @($r.Results | Where-Object { -not $_.Ok }).Count) ((Format-SprintEndReport $r) -join ' / ')
 $r = Run (Mx $post @{ MemoryFiles = @([pscustomobject]@{ Name = 'sprint-s7-end-handover.md'; Time = (T '2026-12-05 10:00') }) })
-Assert-That 'Memory aelter als das Archiv: OFFEN' (-not (Get-Step $r 8).Ok)
+Assert-That 'Memory aelter als das Archiv: OFFEN' (-not (Get-Step $r 7).Ok)
 $r = Run (Mx $post @{ MemoryIndex = '' })
-Assert-That 'Memory nicht in MEMORY.md: OFFEN' ((Get-Step $r 8).Open[0] -like '*MEMORY.md*')
+Assert-That 'Memory nicht in MEMORY.md: OFFEN' ((Get-Step $r 7).Open[0] -like '*MEMORY.md*')
 $r = Run (Mx $post @{ MemoryFiles = @() })
-Assert-That 'kein Memory: OFFEN' (-not (Get-Step $r 8).Ok)
+Assert-That 'kein Memory: OFFEN' (-not (Get-Step $r 7).Ok)
 
 Write-Host 'Sperr-Urteil je Handlung:'
 $r = Run
-Assert-That 'archiv in laeuft, Schritte 1-6 OK: frei' ((Get-SprintEndBlock $r 'archiv') -eq '')
+Assert-That 'archiv in laeuft, Schritte 1-5 OK: frei' ((Get-SprintEndBlock $r 'archiv') -eq '')
 $r = Run @{ Worktrees = @($wtA) }
 Assert-That 'archiv bei offenem Schritt 3: gesperrt, nennt Schritt und Fund' ((Get-SprintEndBlock $r 'archiv') -like 'Schritt 3 (Worktrees) offen:*w1-abc*')
 $r = Run @{ StandText = "Sprint: S7`nSprint-Start: 2026-12-01 22:21`n" }
@@ -238,11 +193,11 @@ Assert-That 'archiv in faellig (Sprint-Ende nicht begonnen): gesperrt' ((Get-Spr
 $r = Run @{ StandText = "Sprint: S7`nSprint-Start: 2026-12-05 11:00`n" }
 Assert-That 'archiv ohne jede Sprint-Ende-Quelle: gesperrt' ((Get-SprintEndBlock $r 'archiv') -like 'Sprint-Ende nicht erklärt*')
 $r = Run
-Assert-That 'memory in laeuft: gesperrt (erst nach Schritt 7)' ((Get-SprintEndBlock $r 'memory') -like 'erst nach Schritt 7*')
-Assert-That 'uebergabe in laeuft: gesperrt' ((Get-SprintEndBlock $r 'uebergabe') -like 'erst nach Schritt 7*')
+Assert-That 'memory in laeuft: gesperrt (erst nach Schritt 6)' ((Get-SprintEndBlock $r 'memory') -like 'erst nach Schritt 6*')
+Assert-That 'uebergabe in laeuft: gesperrt' ((Get-SprintEndBlock $r 'uebergabe') -like 'erst nach Schritt 6*')
 $r = Run (Mx $post @{ MemoryFiles = @() })
-Assert-That 'memory in uebergabe, Schritte 1-7 OK: frei' ((Get-SprintEndBlock $r 'memory') -eq '')
-Assert-That 'uebergabe ohne Memory: gesperrt, nennt Schritt 8' ((Get-SprintEndBlock $r 'uebergabe') -like 'Schritt 8*')
+Assert-That 'memory in uebergabe, Schritte 1-6 OK: frei' ((Get-SprintEndBlock $r 'memory') -eq '')
+Assert-That 'uebergabe ohne Memory: gesperrt, nennt Schritt 7' ((Get-SprintEndBlock $r 'uebergabe') -like 'Schritt 7*')
 $r = Run $post
 Assert-That 'uebergabe mit allem OK: frei' ((Get-SprintEndBlock $r 'uebergabe') -eq '')
 $r = Run (Mx $post @{ Worktrees = @($wtA) })
@@ -252,7 +207,7 @@ Write-Host 'Stop-Grund und Meldung:'
 $cmd = '& ''C:\x\sprint_end_check.ps1'''
 $r = Run
 $why = Get-SprintEndStopReason $r $cmd
-Assert-That 'Phase laeuft, Schritt 7 offen: Zug-Ende angehalten, Liste und Befehl' ($why -like 'SPRINT-ENDE OFFEN*Schritt 7*sprint_end_check.ps1*')
+Assert-That 'Phase laeuft, Schritt 6 offen: Zug-Ende angehalten, Liste und Befehl' ($why -like 'SPRINT-ENDE OFFEN*Schritt 6*sprint_end_check.ps1*')
 $r = Run @{ StandText = "Sprint: S7`nSprint-Start: 2026-12-01 22:21`n" }
 Assert-That 'Phase faellig: Zug-Ende angehalten' ((Get-SprintEndStopReason $r $cmd) -like 'SPRINT-ENDE OFFEN (Phase faellig)*')
 $r = Run @{ StandText = "Sprint: S7`nSprint-Start: 2026-12-05 11:00`n" }
@@ -260,7 +215,7 @@ Assert-That 'Phase kein: kein Anhalten' ((Get-SprintEndStopReason $r $cmd) -eq '
 $r = Run $post
 Assert-That 'Uebergabe fertig: kein Anhalten' ((Get-SprintEndStopReason $r $cmd) -eq '')
 $r = Run (Mx $post @{ MemoryFiles = @() })
-Assert-That 'Uebergabe ohne Memory: Zug-Ende angehalten (Schritt 8)' ((Get-SprintEndStopReason $r $cmd) -like '*Schritt 8*')
+Assert-That 'Uebergabe ohne Memory: Zug-Ende angehalten (Schritt 7)' ((Get-SprintEndStopReason $r $cmd) -like '*Schritt 7*')
 $stand = ConvertFrom-SprintEndStand "Sprint: S7`nSprint-Start: 2026-12-01 22:21`n"
 Assert-That 'Meldung "faellig" nennt Tag und Befehl' ((Get-SprintEndNotice $stand @($tag) $null $null $cmd) -like 'Sprint-Ende fällig*v0.53.0*sprint_end_check*')
 Assert-That 'Meldung bei laufendem Sprint ohne Tag: leer' ((Get-SprintEndNotice $stand @() $null $null $cmd) -eq '')
@@ -278,11 +233,11 @@ Assert-That 'noch keine neue Leitung (keine Leitungs-Datei): Meldung bleibt' ((&
 Assert-That 'neue Leitung angemeldet (nach Uebergabe:): keine Meldung' ((& $note (T '2026-12-05 17:00')) -eq '') "($(& $note (T '2026-12-05 17:00')))"
 Assert-That 'neue Leitung in derselben Minute wie Uebergabe: keine Meldung' ((& $note ((T '2026-12-05 11:05').AddSeconds(40))) -eq '')
 $stop = { param($since, $over) $d = New-Run (Mx $post $over); $d.LeadSince = $since; Get-SprintEndStopReason (Invoke-SprintEndCheap $d) $cmd }
-Assert-That 'alte Leitung ohne Memory: Zug-Ende weiter angehalten' ((& $stop (T '2026-12-02 08:00') @{ MemoryFiles = @() }) -like '*Schritt 8*')
+Assert-That 'alte Leitung ohne Memory: Zug-Ende weiter angehalten' ((& $stop (T '2026-12-02 08:00') @{ MemoryFiles = @() }) -like '*Schritt 7*')
 Assert-That 'neue Leitung, Memory inzwischen aufgeraeumt: kein Anhalten' ((& $stop (T '2026-12-05 17:00') @{ MemoryFiles = @() }) -eq '')
 Assert-That 'neue Leitung, naechstes Sprint-Ende faellig: wieder angehalten' ((& $stop (T '2026-12-05 17:00') @{ StandText = "Sprint: S8`nSprint-Start: 2026-12-01 22:21`nÜbergabe: 2026-12-01 22:21`n" }) -like 'SPRINT-ENDE OFFEN (Phase faellig)*')
 $d = New-Run (Mx $post @{ MemoryFiles = @() }); $d.LeadSince = (T '2026-12-05 17:00')
-Assert-That 'Sperre und Pruefung unveraendert: Uebergabe-Handlung ohne Memory bleibt gesperrt' ((Get-SprintEndBlock (Invoke-SprintEnd $d) 'uebergabe') -like 'Schritt 8*')
+Assert-That 'Sperre und Pruefung unveraendert: Uebergabe-Handlung ohne Memory bleibt gesperrt' ((Get-SprintEndBlock (Invoke-SprintEnd $d) 'uebergabe') -like 'Schritt 7*')
 
 Write-Host 'Helfer der Quellen:'
 Assert-That 'Memory-Ordner: Pfad des Haupt-Checkouts ohne Sonderzeichen' ((Split-Path (Get-SprintEndMemoryDir 'C:\_Repositories\n8n-life-agents') -Parent | Split-Path -Leaf) -eq 'C---Repositories-n8n-life-agents')

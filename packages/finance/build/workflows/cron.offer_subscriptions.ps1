@@ -32,7 +32,7 @@ return (Array.isArray(list) ? list : []).filter((m) => m && m.chat_id).map((m) =
         id = (New-Id); name = 'Split chats'
     }
 
-    # Je Chat: core.fn_next_chat_prompt oeffnet die eben angelegte wartende Frage und sendet sie (send_next); die Busy-Sperre
+    # Je Chat ein Lauf (Mode each: der Baustein nimmt genau einen Eintrag): core.fn_next_chat_prompt oeffnet die eben angelegte wartende Frage und sendet sie (send_next); die Busy-Sperre
     # beim Anlegen stellt sicher, dass es genau diese ist.
     $send = Build-CallWorkflow 'Send prompt' @(0, 0) $SendId $sendName ([ordered]@{
         chat_id         = '={{ $json.chat_id }}'
@@ -42,7 +42,7 @@ return (Array.isArray(list) ? list : []).filter((m) => m && m.chat_id).map((m) =
         note_text       = ''
         choice_json     = ''
         agent           = ''
-    })
+    }) -Mode each
     $send['onError'] = 'continueRegularOutput'
 
     $stickyOverview = Build-Sticky 'Überblick' @(-920, -420) -Header 'Ablauf' `
@@ -51,7 +51,7 @@ return (Array.isArray(list) ? list : []).filter((m) => m && m.chat_id).map((m) =
 
     $stickySend = Build-Sticky 'Senden und Knöpfe' @(-200, -420) `
         'Offene Frage: dieselbe Mechanik wie im Gespräch' `
-        'Send prompt ruft core.sub_send_chat_prompt (core:send_chat_prompt) mit send_next je Chat. Knöpfe q:<id>:<key>; der Tipp läuft über core.fn_answer_chat_prompt an finance.fn_prompt_answer_subscription_offer (kein KI-Lauf): [Ja] legt die Folge-Frage subscription_list an (Bild-Karte aus finance.fn_subscription_card, Knöpfe Spar-Tipps zeigen und Als Text zeigen, beantwortet von finance.fn_prompt_answer_subscription_list; bei leerem Überblick nur ein Satz, bei beschäftigtem Chat ein Hinweis und das Angebot bleibt offen), [Nein] merkt nur die Antwort. Antwortet der Bot auf etwas anderes, verliert die Frage ihre Knöpfe (on_reply supersede); ein zweites Angebot gibt es nie. Abschalten: Fußzeile der Frage, /reminders, Schalter cron_enable.offer_subscriptions (Haushalt).' 300 420
+        'Send prompt ruft core.sub_send_chat_prompt (core:send_chat_prompt) mit send_next, je Chat ein Lauf (Mode each). Knöpfe q:<id>:<key>; der Tipp läuft über core.fn_answer_chat_prompt an finance.fn_prompt_answer_subscription_offer (kein KI-Lauf): [Ja] legt die Folge-Frage subscription_list an (Bild-Karte aus finance.fn_subscription_card, Knöpfe Spar-Tipps zeigen und Als Text zeigen, beantwortet von finance.fn_prompt_answer_subscription_list; bei leerem Überblick nur ein Satz, bei beschäftigtem Chat ein Hinweis und das Angebot bleibt offen), [Nein] merkt nur die Antwort. Antwortet der Bot auf etwas anderes, verliert die Frage ihre Knöpfe (on_reply supersede); ein zweites Angebot gibt es nie. Abschalten: Fußzeile der Frage, /reminders, Schalter cron_enable.offer_subscriptions (Haushalt).' 300 420
 
     $nodes = @($trig, $gate, $gateIf, $gateOff, $due, $split, $send, $stickyOverview, $stickySend)
     $conns = [ordered]@{

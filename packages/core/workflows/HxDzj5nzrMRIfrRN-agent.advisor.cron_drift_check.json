@@ -224,7 +224,8 @@
           "attemptToConvertTypes": false,
           "convertFieldsToString": true
         },
-        "options": {}
+        "options": {},
+        "mode": "each"
       },
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,

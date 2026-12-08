@@ -100,9 +100,11 @@ function Get-RatchetRemovedCode([string[]]$DiffLines) {
 }
 # Regel-Dateien: jede CLAUDE.md, Regeln, Skills,
 # Agenten und die Sperren (Hooks, ihre Verdrahtung in .claude/settings.json, die Charta-Sperren samt Vermerk und Owner-Maschine).
+# Dazu docs/reference/sessions.md und ui.md: Sie tragen Regeln, der Rest des Ordners ist Mechanik, die mit dem Code geht.
 # Lints, Tests und .pre-commit-config.yaml zaehlen nicht. Muster fuer Dateinamen aus git diff --name-only, Pfadangaben fuer git log.
-$script:RatchetRulePattern = '^((.*/)?CLAUDE\.md|\.claude/(rules|skills|agents|hooks)/.*|\.claude/settings\.json|scripts/(ratchet_guard|install_git_hooks)\.ps1|scripts/lib/(rule_guards|ratchet|owner_vermerk|owner_machine)\.ps1)$'
+$script:RatchetRulePattern = '^((.*/)?CLAUDE\.md|\.claude/(rules|skills|agents|hooks)/.*|\.claude/settings\.json|docs/reference/(sessions|ui)\.md|scripts/(ratchet_guard|install_git_hooks)\.ps1|scripts/lib/(rule_guards|ratchet|owner_vermerk|owner_machine)\.ps1)$'
 $script:RatchetRulePathspecs = @(':(glob)**/CLAUDE.md', '.claude/rules', '.claude/skills', '.claude/agents', '.claude/hooks', '.claude/settings.json',
+    'docs/reference/sessions.md', 'docs/reference/ui.md',
     'scripts/ratchet_guard.ps1', 'scripts/install_git_hooks.ps1', 'scripts/lib/rule_guards.ps1', 'scripts/lib/ratchet.ps1',
     'scripts/lib/owner_vermerk.ps1', 'scripts/lib/owner_machine.ps1')
 function Test-RatchetRuleFile([string]$Path) { return ($Path -match $script:RatchetRulePattern) }

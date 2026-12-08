@@ -14,11 +14,11 @@ function Assert([string]$Name, [bool]$Ok, $Detail = '') {
 $u8 = [System.Text.UTF8Encoding]::new($false)
 $now = [datetime]::Parse('2026-03-02T12:00:00Z', [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime()
 function Run([string]$At) { [pscustomobject]@{ created_at = $At } }
-function Job([string]$Status) { [pscustomobject]@{ status = $Status } }
+function New-TestJob([string]$Status) { [pscustomobject]@{ status = $Status } }
 
 Write-Host '(1) GitHub-Teil'
 $s = Get-AuslastungGitHubSummary -WaitingCount 2 -WaitingRuns @((Run '2026-03-02T11:23:00Z'), (Run '2026-03-02T11:50:00Z')) -RunningCount 1 `
-    -Jobs @((Job 'in_progress'), (Job 'in_progress'), (Job 'queued'), (Job 'completed')) -NowUtc $now -Slots 40
+    -Jobs @((New-TestJob 'in_progress'), (New-TestJob 'in_progress'), (New-TestJob 'queued'), (New-TestJob 'completed')) -NowUtc $now -Slots 40
 $t = Format-AuslastungGitHub $s
 Assert 'Zeile mit Warten, Alter, Laufen, Plaetzen, Teil-Aufgaben' ($t -eq 'GitHub (dieses Repo): 2 Läufe warten (ältester seit 37 Min), 1 läuft, 2 von 40 Plätzen belegt, 1 Teil-Aufgabe wartet auf Platz') $t
 $s = Get-AuslastungGitHubSummary -WaitingCount 0 -WaitingRuns @() -RunningCount 3 -Jobs @() -NowUtc $now -Slots 40

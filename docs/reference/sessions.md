@@ -66,7 +66,7 @@ Höchstzahl: *Stehende Owner-Freigaben*. Arbeitend heißt: von der Leitung geste
 
 ## Auslastung
 
-GitHub und Rechner sollen nie brachliegen (Owner 07.12.). `lage.ps1 -Lead` zeigt dazu die Zeile `### Auslastung` (`scripts/dev/auslastung.ps1`: wartende und laufende GitHub-Läufe, belegte Plätze, freier Speicher, Platz für lesende und bauende Sessions). Sind Plätze frei, startet die Leitung bei jedem Blick darauf weitere freigegebene Arbeit (im Rahmen der *Stehenden Owner-Freigaben*) oder schneidet eine große Aufgabe in kleinere Pakete; unter der Speicher-Reserve startet sie keine bauende Session.
+`lage.ps1 -Lead` zeigt die Zeile `### Auslastung` (`scripts/dev/auslastung.ps1`: wartende und laufende GitHub-Läufe, belegte Plätze, freier Speicher, Platz für lesende und bauende Sessions).
 
 ## Substrat-Plätze
 

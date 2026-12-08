@@ -41,8 +41,11 @@ $r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'red'; 'gene
 Assert 'free-gates rot: nicht bereit' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('free-gates: red'))
 $r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'green'; 'genericity' = 'pending' } $all 'v1.0.0' $tip
 Assert 'genericity laeuft noch: nicht bereit' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('genericity: pending'))
-$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'green' } $all 'v1.0.0' $tip
+$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'green' } $all 'v1.0.0' $tip 'integ/s9a'
 Assert 'Lauf fehlt ganz: nicht bereit' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('genericity: none'))
+Assert 'Lauf fehlt: Meldung nennt den Start aller drei (-All)' (($r.Reasons -join ';').Contains('push_branch.ps1 -Branch integ/s9a -All'))
+$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green' } $all 'v1.0.0' $tip
+Assert 'Text-Sammel-Stand ohne grossen Lauf: nicht bereit, Zweig-Platzhalter' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('-Branch <integ> -All'))
 $r = Get-ReleaseReadiness @($app) $green $none 'v1.0.0' $tip
 Assert 'Ohne jeden Vermerk: nicht bereit' (-not $r.Ready)
 $site = New-Item2 'dddddddd44' 'feat/site' @('docs/site/content/_index.md')

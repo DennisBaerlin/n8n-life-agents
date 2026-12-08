@@ -1,5 +1,5 @@
 {
-  "_doc": "Welche Dateien welche free-gates-Suite betreffen (feat-Branches fahren nur die betroffenen; main, integ/* und Tags immer alle). Muster: ** = beliebig viele Ordner, * = innerhalb eines Ordners. all = jede Suite (Unterbau, Pakete, gemeinsame Treiber-Teile); suites.<name> = zusaetzlich zum Treiber-Skript der Suite (aus run_free_gates.ps1, implizit); none = keine Suite liest sie. Waechter: scripts/ci_suite_paths_lint.ps1 (jede getrackte Datei hat eine Zuordnung, jede Datei, die ein Treiber transitiv laedt, gehoert zu seiner Suite oder zu all).",
+  "_doc": "Welche Dateien welche free-gates-Suite betreffen (ein Probelauf auf einem feat-Branch faehrt nur die betroffenen, scripts/dev/integ_culprit.ps1 nennt damit die Kandidaten fuer einen roten Suiten-Job auf integ/*; main, integ/* und Tags fahren immer alle). Muster: ** = beliebig viele Ordner, * = innerhalb eines Ordners. all = jede Suite (Unterbau, Pakete, gemeinsame Treiber-Teile); suites.<name> = zusaetzlich zum Treiber-Skript der Suite (aus run_free_gates.ps1, implizit); none = keine Suite liest sie. Waechter: scripts/ci_suite_paths_lint.ps1 (jede getrackte Datei hat eine Zuordnung, jede Datei, die ein Treiber transitiv laedt, gehoert zu seiner Suite oder zu all).",
   "all": [
     "provisioning/**",
     "packages/**",

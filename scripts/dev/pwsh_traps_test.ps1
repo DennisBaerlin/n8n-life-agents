@@ -14,6 +14,7 @@
 #   (5) Native stderr bricht unter $ErrorActionPreference='Stop' nie ab (2>&1, 2>$null, ohne Umleitung): Invoke-Native und jedes
 #       'Continue' um native Aufrufe sind unnoetig.
 #   (6) Kulturabhaengige Vergleiche: String-StartsWith/IndexOf mit dem BOM-Zeichen, Sort-Object, Hashtable-Reihenfolge.
+#   (7) [math]::Max(0, <Kommazahl>) waehlt Max(int,int) und rundet die Kommazahl -> 0.0 als Untergrenze (scripts/lib/auslastung.ps1).
 # Aufruf: .\scripts\dev\pwsh_traps_test.ps1     Exit-Code = Anzahl roter Faelle. Nur Windows, kein Docker, kein Netz.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -151,6 +152,11 @@ try {
     $map = @{ b = 1; a = 2; c = 3; zz = 4; k = 5; x = 6 }
     $orders = foreach ($i in 1..4) { (& $pwsh -NoProfile -NonInteractive -Command '(@{ b = 1; a = 2; c = 3; zz = 4; k = 5; x = 6 }).Keys -join ","') }
     Check 'Falle: Hashtable-Reihenfolge wechselt von Prozess zu Prozess' (@($orders | Select-Object -Unique).Count -gt 1) "($($orders -join ' ; '))"
+
+    Write-Host '(7) [math]::Max mit ganzer Zahl vorn'
+    $half = 7.5
+    Check 'Falle: Max(0, 7.5) waehlt Max(int,int) und rundet' ([math]::Max(0, $half) -eq 8) "($([math]::Max(0, $half)))"
+    Check 'Get-AuslastungLocal-Weg: Max(0.0, 7.5) bleibt 7.5' ([math]::Max(0.0, $half) -eq 7.5)
 } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($fails -eq 0) { Write-Host 'PASS pwsh_traps_test' -ForegroundColor Green } else { Write-Host "FAIL pwsh_traps_test ($fails)" -ForegroundColor Red }

@@ -176,7 +176,7 @@ Passes 'merge --abort' (Test-MergeAbnahmeRule 'git merge --abort' $onInteg $reso
 $approved["abnahme|$('e' * 40)"] = $true
 Passes 'Merge mit Abnahme' (Test-MergeAbnahmeRule 'git merge feat/ui' $onInteg $resolve $changed $has)
 
-Write-Host '(5b) Merge nach integ nur mit gruenen GitHub-Laeufen'
+Write-Host '(5b) Merge nach integ nur mit gruenem ci-Lauf (der grosse Lauf kommt gebuendelt auf integ)'
 $gDb = 'f' * 40; $gUi = 'e' * 40; $gPr = '2' * 40
 $vermerk = @{}
 $hasG = { param($art, $ref) $vermerk.ContainsKey("$art|$ref") }.GetNewClosure()
@@ -187,24 +187,26 @@ function Green([string]$Cmd, [scriptblock]$Branch = $onInteg) {
     Test-IntegGreenRule $Cmd $Branch $resolve $hasG $getRuns $cfiles $pr $isContained
 }
 $ctx.Runs = New-GreenRuns $gDb
-Passes 'alle drei gruen' (Green 'git merge feat/db')
+Passes 'ci gruen (free-gates und genericity auch)' (Green 'git merge feat/db')
 $ctx.Runs = @((New-FakeRun 'free-gates' $gDb), (New-FakeRun 'genericity' $gDb))
 Blocks 'ci fehlt: Name und Zustand' (Green 'git merge feat/db') 'ci (kein Lauf)'
 $ctx.Runs = @((New-FakeRun 'ci' $gDb), (New-FakeRun 'free-gates' $gDb 'completed' 'failure'), (New-FakeRun 'genericity' $gDb))
-Blocks 'free-gates rot' (Green 'git merge feat/db') 'free-gates (nicht gruen)'
-$ctx.Runs = @((New-FakeRun 'ci' $gDb), (New-FakeRun 'free-gates' $gDb), (New-FakeRun 'genericity' $gDb 'in_progress' ''))
-Blocks 'genericity laeuft noch' (Green 'git merge feat/db') 'genericity (laeuft noch)'
+Passes 'free-gates rot zaehlt vor integ nicht' (Green 'git merge feat/db')
+$ctx.Runs = @((New-FakeRun 'ci' $gDb), (New-FakeRun 'genericity' $gDb 'in_progress' ''))
+Passes 'genericity laeuft noch, free-gates fehlt: egal' (Green 'git merge feat/db')
 $ctx.Runs = @((New-FakeRun 'ci' $gDb 'completed' 'skipped'), (New-FakeRun 'free-gates' $gDb), (New-FakeRun 'genericity' $gDb))
 Blocks 'uebersprungen ist nicht gruen' (Green 'git merge feat/db') 'ci (nicht gruen)'
-$ctx.Runs = @((New-FakeRun 'ci' $gDb), (New-FakeRun 'free-gates' $gDb 'completed' 'success' 'workflow_dispatch' 'free-gates [Auswahl] backup'), (New-FakeRun 'genericity' $gDb))
-Blocks 'Handstart mit Auswahl zaehlt nicht' (Green 'git merge feat/db') 'free-gates (kein Lauf)'
-$ctx.Runs = @((New-FakeRun 'ci' $gDb), (New-FakeRun 'free-gates' $gDb 'completed' 'success' 'workflow_dispatch' 'free-gates'), (New-FakeRun 'genericity' $gDb))
-Passes 'Handstart ohne Auswahl (Branch-Lauf) zaehlt' (Green 'git merge feat/db')
+$ctx.Runs = @((New-FakeRun 'ci' $gDb 'in_progress' ''))
+Blocks 'ci laeuft noch' (Green 'git merge feat/db') 'ci (laeuft noch)'
+$ctx.Runs = @((New-FakeRun 'ci' $gDb 'completed' 'success' 'workflow_dispatch' 'ci'))
+Passes 'Handstart von ci zaehlt' (Green 'git merge feat/db')
 $ctx.Runs = New-GreenRuns $gUi
 $r = Green 'git merge feat/db'
-Blocks 'Laeufe nur auf anderem Stand: alle drei genannt' $r 'ci (kein Lauf), free-gates (kein Lauf), genericity (kein Lauf)'
-Blocks 'Meldung: Handstart und Warten' $r 'gh workflow run <wf>.yml --ref feat/db'
-Blocks 'Meldung: voller Hash im Warte-Aufruf' $r "check_ci_status.ps1 -Wait <wf> -Sha $gDb"
+Blocks 'Laeufe nur auf anderem Stand: ci genannt' $r 'ci (kein Lauf)'
+Assert 'Meldung verlangt den grossen Lauf nicht' ($r -notmatch 'free-gates|genericity')
+Blocks 'Meldung: Handstart und Warten' $r 'gh workflow run ci.yml --ref feat/db'
+Blocks 'Meldung: voller Hash im Warte-Aufruf' $r "check_ci_status.ps1 -Wait ci -Sha $gDb"
+Blocks 'Meldung: grosser Lauf kommt auf integ' $r 'integ'
 Blocks 'Meldung: Vermerk-Aufruf' $r "-Art merge-ungeprueft -Ref '$gDb'"
 $ctx.Runs = @((New-FakeRun 'ci' $gDb 'completed' 'failure' 'pull_request' 'x' '2026-01-01T10:00:00Z'), (New-FakeRun 'ci' $gDb 'completed' 'success' 'pull_request' 'x' '2026-01-01T11:00:00Z'),
     (New-FakeRun 'free-gates' $gDb), (New-FakeRun 'genericity' $gDb))

@@ -2,8 +2,9 @@
 # lage.ps1 -- Lage beim Laden von /coordinate und /leitung, eingespielt per !`...` im Skill (laeuft vor dem Modell, ohne
 # PreToolUse-Hooks, deshalb nur lesend). Ohne -Lead: Groesse der Stand-Datei (Warnung ueber -WarnKb) plus die Abschnitte
 # `## Sperren` und `## Merge-Reihenfolge`. Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
-# Haupt-Checkouts, CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs und freien
-# Speicher (Warnung unter -MinFreeGb: dann kein neues lokales Substrat, keine weitere bauende Session, /leitung Abschnitt 2)
+# Haupt-Checkouts, CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs, die Auslastung
+# (scripts/dev/auslastung.ps1: GitHub wartet/laeuft/Plaetze, lokal frei und Platz fuer Sessions; Warnung unter -MinFreeGb: dann
+# kein neues lokales Substrat, keine weitere bauende Session, /leitung Abschnitt 2)
 # und der letzte Lauf der geplanten Aufgabe prozess-check (Warnung ab 8 Tagen oder ohne Abschluss; scripts/lib/routine_run.ps1) und die Wach-Sperre
 # (Warnung, wenn ihre Fehlerdatei .local/wait_guard_errors.log in den letzten 24 Stunden beschrieben wurde: der Hook ist ausgefallen, sonst sieht es niemand).
 # Vertrag: Exit-Code immer 0 -- ein Fehler-Exit bricht das Laden des ganzen Skills ab (Claude-Code-Doku "skills",
@@ -11,10 +12,10 @@
 #
 # Usage:  .\scripts\dev\lage.ps1            Sperren + Merge-Reihenfolge (jede Session)
 #         .\scripts\dev\lage.ps1 -Lead      volle Lage der Leitung
-#         Quellen-Parameter (-StandFile, -BefundFile, -WatchScript, -CiScript, -GitRoot, -FreeGb, -AppRoot, -TaskDir, -WaitLog) nur fuer den Test: scripts/dev/lage_test.ps1.
+#         Quellen-Parameter (-StandFile, -BefundFile, -WatchScript, -CiScript, -AuslastungScript, -GitRoot, -FreeGb, -AppRoot, -TaskDir, -WaitLog) nur fuer den Test: scripts/dev/lage_test.ps1.
 param(
     [switch]$Lead,
-    [string]$StandFile, [string]$BefundFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$AppRoot, [string]$TaskDir, [string]$WaitLog,
+    [string]$StandFile, [string]$BefundFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$AppRoot, [string]$TaskDir, [string]$WaitLog, [string]$AuslastungScript,
     [int]$WarnKb = 15, [int]$MaxLines = 40, [double]$MinFreeGb = 2.5, [double]$FreeGb = -1
 )
 
@@ -33,6 +34,7 @@ if (-not $GitRoot -and $main) { $GitRoot = $main }
 if (-not $WaitLog -and $main) { $WaitLog = Join-Path $main '.local\wait_guard_errors.log' }
 if (-not $WatchScript) { $WatchScript = Join-Path $PSScriptRoot 'session_watch.ps1' }
 if (-not $CiScript) { $CiScript = Join-Path $PSScriptRoot '..\check_ci_status.ps1' }
+if (-not $AuslastungScript) { $AuslastungScript = Join-Path $PSScriptRoot 'auslastung.ps1' }
 
 # Ueberschrift genau so oder mit Klammerzusatz (Vorlage /leitung Abschnitt 5); "## " in einem Code-Block ist keine Ueberschrift.
 function Get-Section([string[]]$lines, [string]$head) {
@@ -102,13 +104,8 @@ if ($Lead) {
             Write-Output ("WARNUNG: die Wach-Sperre (.claude/hooks/enforce_wait_bound.ps1) ist in den letzten 24 Stunden ausgefallen ({0} Zeilen in .local/wait_guard_errors.log), zuletzt: {1}" -f $wl.Count, $(if ($wl.Count) { $wl[-1] } else { '(leer)' }))
         }
     } catch { Write-Output "Wach-Sperre: Fehlerdatei nicht lesbar: $($_.Exception.Message)" }
-    Write-Output '### Freier Speicher'
-    try {
-        if ($FreeGb -lt 0) { $FreeGb = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB }
-        $mem = '{0:N1} GB frei' -f $FreeGb
-        if ($FreeGb -lt $MinFreeGb) { Write-Output "$mem -- WARNUNG: unter $MinFreeGb GB. Kein neues lokales Substrat, keine weitere bauende Session; Prueflaeufe auf GitHub." }
-        else { Write-Output $mem }
-    } catch { Write-Output "Speicher nicht lesbar: $($_.Exception.Message)" }
+    $ausArgs = @('-ReserveGb', "$MinFreeGb"); if ($FreeGb -ge 0) { $ausArgs += @('-FreeGb', "$FreeGb") }
+    Invoke-Part 'Auslastung' $AuslastungScript $ausArgs
     Invoke-Part 'Lagebild der Unter-Sessions' $WatchScript @('-Titles')
     Write-Output '### git status (Haupt-Checkout)'
     try {

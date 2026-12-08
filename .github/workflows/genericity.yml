@@ -8,7 +8,7 @@
 # are omitted -> skipped (non-fatal). Trigger ACTIVATION failure (telegram trigger, no valid token) is a
 # `warn`, not a `die`, in deploy_workflows.sh -> provision.sh still exits 0 + doctor stays green.
 #
-# Path-scoped to provisioning/, packages/ and this file.
+# Path-scoped to provisioning/, packages/ and this file, without CLAUDE.md files (developer docs).
 name: genericity
 
 on:
@@ -19,11 +19,13 @@ on:
       - 'provisioning/**'
       - 'packages/**'
       - '.github/workflows/genericity.yml'
+      - '!**/CLAUDE.md'   # Entwickler-Doku, kein Install liest sie (reiner Text-Zweig ohne grossen Lauf)
   pull_request:
     paths:
       - 'provisioning/**'
       - 'packages/**'
       - '.github/workflows/genericity.yml'
+      - '!**/CLAUDE.md'   # Entwickler-Doku, kein Install liest sie (reiner Text-Zweig ohne grossen Lauf)
 
 # Least privilege: this job only reads the tree + drives a local container.
 permissions:
@@ -31,15 +33,45 @@ permissions:
   packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 concurrency:
-  # Schwere Saetze: auf feat-Branches und PRs teilen sich alle Laeufe eines Workflows eine Gruppe und warten der Reihe nach
-  # (queue: max, FIFO). Zwei Saetze zugleich (je ~250 Platz-Minuten) ueberlaufen die 40 Plaetze. integ/*, main, Tags und PRs
-  # von integ/* oder nach main behalten ihre eigene Gruppe je Ref und laufen sofort. Nie abbrechen: queue verbietet cancel-in-progress, und ein neuer
-  # Lauf eines anderen Branches darf den laufenden nicht beenden. Waechter: scripts/ci_tempo_lint.ps1.
+  # Schwere Saetze: auf feat-Branches und PRs (gezielte Probelaeufe; der Regelweg prueft gebuendelt auf integ/*) teilen sich alle
+  # Laeufe eines Workflows eine Gruppe und warten (queue: max; eine Reihenfolge garantiert GitHub nicht). Zwei Saetze zugleich
+  # ueberlaufen die 40 Plaetze. integ/*, main, Tags und PRs von integ/* oder nach main behalten ihre eigene Gruppe je Ref und
+  # laufen sofort. Nie abbrechen: queue verbietet cancel-in-progress, und ein neuer Lauf eines anderen Branches darf den laufenden
+  # nicht beenden. Waechter: scripts/ci_tempo_lint.ps1.
   group: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/integ/') || startsWith(github.ref, 'refs/tags/') || startsWith(github.head_ref, 'integ/') || github.base_ref == 'main') && format('{0}-{1}', github.workflow, github.ref) || format('heavy-feat-{0}', github.workflow) }}
   cancel-in-progress: false
   queue: max
 
 jobs:
+  # Kein Doppel-Lauf auf main: hat genau dieser Stand schon einen gruenen vollen Lauf (meist auf integ/*, das main_push_guard
+  # vor dem main-Push verlangt), ueberspringen die Pruef-Jobs (uebersprungen zaehlt bei GitHub als Erfolg). linux-setup laeuft
+  # weiter: nur der main-Lauf fuellt den crane-Speicher fuer Arbeits-Zweige. Urteil Test-CiSeenGreen (scripts/lib/ci_wait.ps1);
+  # jeder Fehler (API, Token, Frist) heisst voller Lauf. Ohne if auf Job-Ebene: ein uebersprungenes seen risse alle mit.
+  # Waechter: scripts/ci_tempo_lint.ps1 (R).
+  seen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # Laeufe desselben Stands
+    outputs:
+      green: ${{ steps.seen.outputs.green }}
+    steps:
+      - name: Checkout
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stand schon gruen gesehen?
+        id: seen
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true   # Fehler = voller Lauf
+        timeout-minutes: 2
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/ci_seen_green.ps1 -Workflow genericity
+
   # Docker-Verbund (LIFEAGENTS_RUNTIME=compose, provisioning/compose/): dieselbe provision.sh im master-Container, kalt,
   # mit allen Paketen. Beweist: Wrapper-Naht (lib/runtime.sh) traegt die ganze Installation, das master-Image aus dem
   # Release-Weg (`git archive`, LF laut .gitattributes) laeuft, Zweitlauf legt keinen Container neu an, n8n uebersteht
@@ -49,6 +81,8 @@ jobs:
   # erscheint, nichts wird angemeldet), fritzbox = wan mit internem Zertifikat (*.localhost, keine ACME-Anfrage) samt
   # belegtem Port 80 vorher (nichts wird ueberschrieben). Beide pruefen die Pfad-Liste des Rands und die Tailnet-Sperre.
   compose-stack-cold:
+    needs: seen
+    if: needs.seen.outputs.green != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -518,6 +552,8 @@ jobs:
   # (heartbeat_e2e.sh Phase loop/sleep); restart = Schlaf und Neustart des Rechners. Ein Tausch vorher bringt dort nichts: er legt den
   # master ueber denselben Compose-Aufruf an wie `stack up` (lib/runtime.sh rt_master_recreate), also mit derselben Neustart-Regel.
   compose-stack-ops:
+    needs: seen
+    if: needs.seen.outputs.green != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -1441,8 +1477,8 @@ jobs:
 
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:
-    needs: [compose-stack-cold, compose-stack-ops, linux-setup]
-    if: always()
+    needs: [seen, compose-stack-cold, compose-stack-ops, linux-setup]
+    if: always() && needs.seen.outputs.green != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

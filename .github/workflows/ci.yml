@@ -18,11 +18,10 @@ permissions:
   packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 concurrency:
-  # Schwere Saetze: auf feat-Branches und PRs teilen sich alle Laeufe eines Workflows eine Gruppe und warten der Reihe nach
-  # (queue: max, FIFO). Zwei Saetze zugleich (je ~250 Platz-Minuten) ueberlaufen die 40 Plaetze. integ/*, main, Tags und PRs
-  # von integ/* oder nach main behalten ihre eigene Gruppe je Ref und laufen sofort. Nie abbrechen: queue verbietet cancel-in-progress, und ein neuer
-  # Lauf eines anderen Branches darf den laufenden nicht beenden. Waechter: scripts/ci_tempo_lint.ps1.
-  group: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/integ/') || startsWith(github.ref, 'refs/tags/') || startsWith(github.head_ref, 'integ/') || github.base_ref == 'main') && format('{0}-{1}', github.workflow, github.ref) || format('heavy-feat-{0}', github.workflow) }}
+  # Eigene Gruppe je Ref, keine gemeinsame Schlange: ci ist kurz und der einzige Lauf eines Arbeits-Zweigs vor dem Sammel-Zweig
+  # (free-gates und genericity laufen gebuendelt auf integ/*); fertige Zweige pruefen gleichzeitig, fehlen Plaetze, vergibt GitHub
+  # sie je Job. Ein zweiter Push desselben Zweigs wartet (queue: max), nie abbrechen. Waechter: scripts/ci_tempo_lint.ps1.
+  group: ${{ format('{0}-{1}', github.workflow, github.ref) }}
   cancel-in-progress: false
   queue: max
 

@@ -6,8 +6,7 @@
 #                 -> gesperrt. Nicht erkannt: git am, git apply, Datei-Kopien; deren Commit faengt scripts/app_window_commit_guard.ps1
 #                 nur fuer die Mini-App ab.
 #   R13 Gruen:    dieselben Befehle nach integ/*: der eingehende Commit (Merge-Kopf, bei cherry-pick der gepickte) braucht auf GitHub
-#                 je einen abgeschlossenen Lauf von ci, free-gates und genericity mit success (Handstart mit Auswahl zaehlt nicht),
-#                 sonst Owner-Vermerk merge-ungeprueft fuer genau diesen Commit. GitHub nicht erreichbar -> gesperrt. Schon in
+#                 einen abgeschlossenen ci-Lauf mit success (free-gates und genericity laufen gebuendelt auf integ/*), sonst Owner-Vermerk merge-ungeprueft fuer genau diesen Commit. GitHub nicht erreichbar -> gesperrt. Schon in
 #                 HEAD enthaltene Staende und Ziele ausser integ/* (main: main_push_guard) bleiben frei.
 #   R6 Gates:     --no-verify samt Abkuerzungen (commit/push/merge/pull/am/rebase), git commit -n, core.hooksPath umstellen (-c, config, Umgebung), SKIP=<hook> vor commit/push/merge/pull
 #                 -> immer gesperrt.
@@ -29,7 +28,9 @@
 
 $script:ProtectedMergeTarget = '^(main|master|integ(/.+)?)$'
 $script:IntegMergeTarget = '^integ(/.+)?$'
-$script:GreenWorkflows = @('ci', 'free-gates', 'genericity')
+# Vor integ nur der schnelle Lauf: free-gates und genericity laufen gebuendelt auf dem Sammel-Zweig (push_branch.ps1),
+# main_push_guard.ps1 verlangt sie dort vor main.
+$script:IntegIncomingWorkflows = @('ci')
 
 # Nutzer-Oberflaeche: was der Owner sieht. Alle Nutzer-Texte (Test-UiTextPath) und dazu Stile und Bilder von Mini-App, Wizard
 # und Desktop, App-Funktionen und die Doku-Site.
@@ -358,7 +359,7 @@ function Test-IntegGreenRule([string]$Command, [scriptblock]$CurrentBranch, [scr
             return "GRUEN-SPERRE: GitHub-Laeufe fuer $($it.Rev) ($short) nicht abrufbar ($($_.Exception.Message)); ohne Antwort kein Merge nach $($it.Target). Netz oder Token pruefen, erneut versuchen. Nur mit Owner-Wort: $(Get-OwnerVermerkHint 'merge-ungeprueft' $hash)"
         }
         $missing = @()
-        foreach ($wf in $script:GreenWorkflows) {
+        foreach ($wf in $script:IntegIncomingWorkflows) {
             $v = Get-CiWaitVerdict -Runs $runs -Workflow $wf -Sha $hash -IncludeBranchRuns
             if ($v.verdict -eq 'green') { continue }
             $state = switch ($v.verdict) { 'red' { 'nicht gruen' } 'pending' { 'laeuft noch' } default { 'kein Lauf' } }
@@ -366,7 +367,7 @@ function Test-IntegGreenRule([string]$Command, [scriptblock]$CurrentBranch, [scr
         }
         if (-not $missing.Count) { continue }
         $branch = if ($isPr -or "$($it.Rev)" -match '^[0-9a-f]{7,40}$') { '<branch>' } else { "$($it.Rev)" -replace '^origin/', '' }
-        return "GRUEN-SPERRE: $($it.Rev) ($short) hat auf GitHub nicht alle drei Laeufe gruen: $($missing -join ', '). Nach $($it.Target) kommt nur Gruenes. Weg: Branch pushen lassen (Leitung), fehlende Laeufe per ``gh workflow run <wf>.yml --ref $branch`` starten, abwarten mit ``scripts\check_ci_status.ps1 -Wait <wf> -Sha $hash`` im Hintergrund. Nur mit Owner-Wort: $(Get-OwnerVermerkHint 'merge-ungeprueft' $hash)"
+        return "GRUEN-SPERRE: $($it.Rev) ($short) hat auf GitHub keinen gruenen ci-Lauf: $($missing -join ', '). Nach $($it.Target) kommt nur, was ci gruen gesehen hat; der grosse Lauf folgt gebuendelt auf dem Sammel-Zweig. Weg: Branch pushen lassen (Leitung, startet ci), sonst ``gh workflow run ci.yml --ref $branch``, abwarten mit ``scripts\check_ci_status.ps1 -Wait ci -Sha $hash`` im Hintergrund. Nur mit Owner-Wort: $(Get-OwnerVermerkHint 'merge-ungeprueft' $hash)"
     }
     return $null
 }

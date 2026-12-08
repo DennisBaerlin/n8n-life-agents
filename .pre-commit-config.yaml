@@ -1548,7 +1548,23 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/push_branch_test.ps1
         pass_filenames: false
-        files: ^scripts/(dev/push_branch(_test)?|lib/(substrate_reservations|git_sandbox))\.ps1$
+        files: ^(scripts/(dev/push_branch(_test)?|lib/(substrate_reservations|git_sandbox|main_push))\.ps1|\.github/workflows/(ci|free-gates|genericity)\.yml)$
+
+      - id: integ-culprit-test
+        priority: 10
+        name: integ_culprit_test (candidate branches for a red job on integ - suite map, db paths, genericity filter; jobs without paths stay unclear; invented branches, no network, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/integ_culprit_test.ps1
+        pass_filenames: false
+        files: ^(scripts/(dev/integ_culprit(_test)?|lib/(integ_culprit|ci_suite_paths|main_push))\.ps1|config/ci_suite_paths\.json|\.github/workflows/genericity\.yml)$
+
+      - id: auslastung-test
+        priority: 10
+        name: auslastung_test (GitHub queue and runner use, free memory and room for reading or building sessions; always exit 0; test values, no network, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/auslastung_test.ps1
+        pass_filenames: false
+        files: ^scripts/(dev/auslastung(_test)?|lib/auslastung)\.ps1$
 
       - id: ratchet-guard
         priority: 10

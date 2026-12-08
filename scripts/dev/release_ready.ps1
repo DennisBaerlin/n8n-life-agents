@@ -72,7 +72,7 @@ function Get-CurrentReadiness {
     $root = $mainRoot
     $tov = ${function:Test-OwnerVermerk}   # Verweis: ein GetNewClosure-Block saehe die Funktion dieses Skripts nicht
     $has = { param($art, $r) & $tov $root $art $r }.GetNewClosure()
-    $res = Get-ReleaseReadiness $items $verdicts $has "$tag ($ref)" $tip
+    $res = Get-ReleaseReadiness $items $verdicts $has "$tag ($ref)" $tip ($ref -replace '^origin/', '')
     return @{ Decided = $true; Ready = $res.Ready; Line = $res.Line; Reasons = @($res.Reasons) }
 }
 

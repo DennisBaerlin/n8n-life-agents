@@ -36,12 +36,36 @@ function ConvertTo-PathRegex([string]$Glob) {
 }
 
 # Wuerde ein Push dieser Dateien den Workflow starten? paths: eine Datei passt; paths-ignore: eine Datei faellt nicht
-# unter die Ausnahmen. Ohne Filter immer.
+# unter die Ausnahmen. Ohne Filter immer. Ein Muster mit ! kehrt um, das letzte passende Muster entscheidet (wie GitHub).
 function Test-WorkflowTriggered($Filter, [string[]]$Files) {
-    $match = { param($file, $globs) [bool]($globs | Where-Object { $file -match (ConvertTo-PathRegex $_) }) }
+    $match = {
+        param($file, $globs)
+        $hit = $false
+        foreach ($g in $globs) {
+            $neg = $g.StartsWith('!')
+            if ($file -match (ConvertTo-PathRegex $g.TrimStart('!'))) { $hit = -not $neg }
+        }
+        return $hit
+    }
     if ($Filter.Paths.Count -gt 0) { return [bool]($Files | Where-Object { & $match $_ $Filter.Paths }) }
     if ($Filter.Ignore.Count -gt 0) { return [bool]($Files | Where-Object { -not (& $match $_ $Filter.Ignore) }) }
     return $true
+}
+
+# Workflows, die ein Push von $To auf main ausloesen wuerde (Diff gegen $From, push-Filter aus der Workflow-Datei im Stand $To).
+# Ohne $From gilt jeder als verlangt. Wirft bei unlesbarem Diff, fehlender Workflow-Datei oder Inline-Filter: der Aufrufer
+# entscheidet dann (Sperre: nicht pruefbar; push_branch.ps1: alle starten). Eine Rechnung fuer Verlangen und Starten.
+function Get-RequiredWorkflows([string]$RepoRoot, [string]$From, [string]$To, [string[]]$Workflows = @('ci', 'free-gates', 'genericity')) {
+    if (-not $From) { return $Workflows }
+    $files = @(& git -C $RepoRoot -c core.quotepath=off diff --name-only --no-renames $From $To)
+    if ($LASTEXITCODE -ne 0) { throw "git diff $From $To fehlgeschlagen" }
+    $need = @()
+    foreach ($wf in $Workflows) {
+        $text = (& git -C $RepoRoot show "${To}:.github/workflows/$wf.yml") -join "`n"
+        if ($LASTEXITCODE -ne 0) { throw "Workflow-Datei $wf.yml fehlt im Stand" }
+        if (Test-WorkflowTriggered (Get-WorkflowPushFilter $text) $files) { $need += $wf }
+    }
+    return $need
 }
 
 # Urteil fuer den Elternstand eines Pin-Commits: je Workflow entscheidet der juengste abgeschlossene Lauf, und gruen ist nur

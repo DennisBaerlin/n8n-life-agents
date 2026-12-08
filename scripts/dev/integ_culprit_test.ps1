@@ -1,0 +1,71 @@
+#Requires -Version 7.6
+# integ_culprit_test.ps1 -- Schuldigen-Kandidaten fuer rote Jobs auf integ/* (scripts/lib/integ_culprit.ps1) an erfundenen Zweigen,
+# einer erfundenen Suiten-Zuordnung und dem echten genericity-Filter. Kein Netz, kein Docker.
+# Usage: .\scripts\dev\integ_culprit_test.ps1    Exit-Code = Anzahl Fehlschlaege.
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot '..\lib\ci_suite_paths.ps1')
+. (Join-Path $PSScriptRoot '..\lib\main_push.ps1')
+. (Join-Path $PSScriptRoot '..\lib\integ_culprit.ps1')
+
+$script:fails = 0; $script:passes = 0
+function Assert([string]$Name, [bool]$Ok, $Detail = '') {
+    if ($Ok) { $script:passes++; Write-Host "  [PASS] $Name" -ForegroundColor Green }
+    else { $script:fails++; Write-Host "  [FAIL] $Name $($Detail | ConvertTo-Json -Compress -Depth 5)" -ForegroundColor Red }
+}
+
+$map = [pscustomobject]@{
+    all    = @('provisioning/**', 'packages/**', 'scripts/lib/**')
+    suites = [pscustomobject]@{ backup = @('tests/backup/**') }
+    none   = @('docs/**', '**/*.md', '.claude/**', 'scripts/*.ps1', 'tests/db/**')
+}
+$scripts = @{ backup = @('scripts/dev/backup_test.ps1'); infra = @('scripts/dev/infra_test.ps1') }  # lint-ignore: erfundene Treiber-Pfade
+$repo = git -C $PSScriptRoot rev-parse --show-toplevel
+$gen = Get-WorkflowPushFilter ([System.IO.File]::ReadAllText((Join-Path $repo '.github/workflows/genericity.yml')))
+
+function Item([string]$Label, [string[]]$Files) { [pscustomobject]@{ Label = $Label; Files = $Files } }
+function Job([string]$Wf, [string]$Name) { [pscustomobject]@{ Workflow = $Wf; Name = $Name } }
+$texte = Item 'feat/texte' @('docs/reference/x.md', '.claude/skills/a/SKILL.md')  # lint-ignore: erfundene Pfade
+$backup = Item 'feat/backup' @('tests/backup/x.ps1')  # lint-ignore: erfundener Pfad
+$infra = Item 'feat/infra' @('scripts/dev/infra_test.ps1')  # lint-ignore: erfundener Pfad
+$dbz = Item 'feat/db' @('tests/db/finance/test_fn_x.sql')  # lint-ignore: erfundener Pfad
+$pkg = Item 'feat/paket' @('packages/finance/db/migrations/R__fn_x.sql')  # lint-ignore: erfundener Pfad
+$items = @($texte, $backup, $infra, $dbz)
+
+Write-Host '(1) Suiten-Jobs'
+$r = Get-IntegCulprits $items @(Job 'free-gates' 'suite-compose (backup_3)') $map $scripts $gen
+Assert 'Suite eindeutig: nur der Zweig mit ihrer Datei' ((@($r[0].Candidates) -join ',') -eq 'feat/backup' -and -not $r[0].Unclear) $r
+Assert 'Gesamturteil nennt ihn' ((Get-IntegCulpritVerdict $r) -eq 'feat/backup')
+$r = Get-IntegCulprits $items @(Job 'free-gates' 'suite-compose (infra,backup_1)') $map $scripts $gen
+Assert 'Suite mehrdeutig: beide Zweige' ((@($r[0].Candidates) -join ',') -eq 'feat/backup,feat/infra') $r
+Assert 'mehrdeutig: kein Gesamturteil' ($null -eq (Get-IntegCulpritVerdict $r))
+$r = Get-IntegCulprits @($texte, $pkg) @(Job 'free-gates' 'suite-compose (backup_3)') $map $scripts $gen
+Assert 'all-Pfad betrifft jede Suite' ((@($r[0].Candidates) -join ',') -eq 'feat/paket') $r
+
+Write-Host '(2) db-Jobs ueber die feste Liste'
+$r = Get-IntegCulprits $items @(Job 'free-gates' 'db-month_end') $map $scripts $gen
+Assert 'db-Job: Zweig mit tests/db' ((@($r[0].Candidates) -join ',') -eq 'feat/db') $r
+$r = Get-IntegCulprits @($texte, $pkg) @(Job 'free-gates' 'db') $map $scripts $gen
+Assert 'db-Job: Migration eines Pakets' ((@($r[0].Candidates) -join ',') -eq 'feat/paket') $r
+
+Write-Host '(3) genericity ueber ihren Filter'
+$r = Get-IntegCulprits @($texte, $pkg, $infra) @(Job 'genericity' 'compose-stack-cold (lan)') $map $scripts $gen
+Assert 'genericity: nur der Paket-Zweig' ((@($r[0].Candidates) -join ',') -eq 'feat/paket') $r
+$r = Get-IntegCulprits @($texte, $pkg, $infra) @(Job 'genericity' 'job-budget') $map $scripts $gen
+Assert 'roter genericity job-budget: unklar, kein Kandidat' ($r[0].Unclear -and @($r[0].Candidates).Count -eq 0) $r
+
+Write-Host '(4) unklar'
+$r = Get-IntegCulprits $items @(Job 'ci' 'prek') $map $scripts $gen
+Assert 'roter ci-Job: unklar' ($r[0].Unclear -and -not @($r[0].Candidates).Count) $r
+$r = Get-IntegCulprits $items @(Job 'free-gates' 'backup-roundtrip') $map $scripts $gen
+Assert 'Job ohne Pfad-Zuordnung: unklar' $r[0].Unclear $r
+$r = Get-IntegCulprits @($texte) @(Job 'free-gates' 'suite-compose (backup_3)') $map $scripts $gen
+Assert 'kein Kandidat: unklar' ($r[0].Unclear -and -not @($r[0].Candidates).Count) $r
+$r = Get-IntegCulprits $items @((Job 'free-gates' 'suite-compose (backup_3)'), (Job 'ci' 'prek')) $map $scripts $gen
+Assert 'ein unklarer Job verhindert das Gesamturteil' ($null -eq (Get-IntegCulpritVerdict $r))
+$r = Get-IntegCulprits $items @((Job 'free-gates' 'suite-compose (backup_3)'), (Job 'free-gates' 'db')) $map $scripts $gen
+Assert 'zwei Jobs, zwei Zweige: kein Gesamturteil' ($null -eq (Get-IntegCulpritVerdict $r))
+Assert 'keine roten Jobs: kein Gesamturteil' ($null -eq (Get-IntegCulpritVerdict @()))
+
+Write-Host "integ_culprit_test: $($script:passes) bestanden, $($script:fails) fehlgeschlagen."
+exit $script:fails

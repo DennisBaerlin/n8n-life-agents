@@ -44,6 +44,20 @@ function Get-CiWaitVerdict {
     return [pscustomobject]@{ verdict = $(if ($ok) { 'green' } else { 'red' }); run = $run; branches = $branches }
 }
 
+# Test-CiSeenGreen: hat genau dieser Stand schon einen gruenen vollen Lauf dieses Workflows? Fuer den Job seen in free-gates.yml und
+# genericity.yml (scripts/ci_seen_green.ps1, nur beim Push auf main). Zaehlt nur abgeschlossene Laeufe, nie den eigenen ($OwnRunId),
+# nie Laeufe auf main (ein uebersprungener main-Lauf endet auch mit success und zaehlte sonst spaeter als geprueft), nie Teil-Laeufe
+# (Test-CiPartialRun: Auswahl, free-gates eines Arbeits-Zweigs). Der juengste dieser Laeufe entscheidet: ein spaeterer roter schlaegt
+# einen frueheren gruenen.
+function Test-CiSeenGreen {
+    param([object[]]$Runs, [Parameter(Mandatory)][string]$Workflow, [Parameter(Mandatory)][string]$Sha, [long]$OwnRunId)
+    $done = @($Runs | Where-Object {
+            $_ -and ("$($_.name)" -eq $Workflow -or "$($_.path)" -like "*/$Workflow.yml") -and "$($_.head_sha)".StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -and
+            [long]$_.id -ne $OwnRunId -and "$($_.head_branch)" -ne 'main' -and "$($_.status)" -eq 'completed' -and -not (Test-CiPartialRun $_)
+        } | Sort-Object { [datetime]$_.created_at } -Descending)
+    return ($done.Count -gt 0 -and "$($done[0].conclusion)" -eq 'success')
+}
+
 # Get-CiLatestMainRuns <Laeufe> -> je Workflow-Datei @{ Workflow; Run; Ok }: der juengste abgeschlossene Lauf auf main (release: auf
 # einem Tag v*), ohne Teil-Laeufe. Gruppiert nach der Datei (path), nicht nach name: mit run-name im Workflow traegt name den Titel
 # des Laufs, und der Lauf fiele aus seiner Gruppe. Ok auch bei skipped/neutral: die Ampel meldet Rot, nicht "nicht geprueft".

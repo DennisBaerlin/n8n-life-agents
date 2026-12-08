@@ -44,6 +44,15 @@ Assert-True 'paths: nur fremde Dateien starten nicht' (-not (Test-WorkflowTrigge
 Assert-True 'paths-ignore: nur Ausnahmen starten nicht' (-not (Test-WorkflowTriggered $fIgnore @('README.md', 'scripts/CLAUDE.md', 'docs/reference/sessions.md', '.claude/skills/x/SKILL.md')))
 Assert-True 'paths-ignore: eine andere Datei startet' (Test-WorkflowTriggered $fIgnore @('README.md', 'scripts/check_ci_status.ps1'))
 Assert-True 'paths-ignore: *.md gilt nur im Wurzelordner' (Test-WorkflowTriggered $fIgnore @('tests/fixtures/README.md'))
+$fNeg = Get-WorkflowPushFilter "on:`n  push:`n    paths:`n      - 'packages/**'`n      - '!**/CLAUDE.md'`njobs: {}`n"
+Assert-True 'paths mit !: ausgenommene Datei startet nicht' (-not (Test-WorkflowTriggered $fNeg @('packages/core/CLAUDE.md', 'docs/x.md')))  # lint-ignore: erfundene Pfade
+Assert-True 'paths mit !: andere Datei im Ordner startet' (Test-WorkflowTriggered $fNeg @('packages/core/CLAUDE.md', 'packages/core/contexts/x.md'))  # lint-ignore: erfundene Pfade
+$fNegI = Get-WorkflowPushFilter "on:`n  push:`n    paths-ignore:`n      - 'docs/**'`n      - '!docs/site/**'`njobs: {}`n"
+Assert-True 'paths-ignore mit !: wieder aufgenommene Datei startet' (Test-WorkflowTriggered $fNegI @('docs/site/x.md'))  # lint-ignore: erfundene Pfade
+Assert-True 'paths-ignore mit !: sonst ausgenommen' (-not (Test-WorkflowTriggered $fNegI @('docs/reference/x.md')))  # lint-ignore: erfundene Pfade
+$genText = [System.IO.File]::ReadAllText((Join-Path $repo '.github/workflows/genericity.yml'))
+Assert-True 'genericity (echte Datei): CLAUDE.md eines Pakets startet nicht' (-not (Test-WorkflowTriggered (Get-WorkflowPushFilter $genText) @('packages/core/CLAUDE.md')))
+Assert-True 'genericity (echte Datei): pull_request-Filter gleich' (-not (Test-WorkflowTriggered (Get-WorkflowPushFilter $genText 'pull_request') @('packages/core/CLAUDE.md')))
 
 function New-Run([string]$Name, [string]$Sha, [string]$Status = 'completed', [string]$Conclusion = 'success', [string]$At = '2026-01-01T10:00:00Z') {
     return [pscustomobject]@{ name = $Name; path = ".github/workflows/$Name.yml"; head_sha = $Sha; status = $Status
@@ -75,6 +84,10 @@ $p = @(Get-PinParentProblems $all @((New-Run 'ci' $shaA), (New-Run 'free-gates' 
 Assert-True 'nur laufender Lauf: kein abgeschlossener' ($p.Count -eq 1 -and $p[0] -eq 'free-gates: kein abgeschlossener Lauf') ($p -join ';')
 $p = @(Get-PinParentProblems $all (New-Runs ('b' * 40) $all) $shaA)
 Assert-True 'Laeufe auf anderem Stand zaehlen nicht' ($p.Count -eq 3) ($p -join ';')
+# main-Lauf des Elternstands mit uebersprungenen Pruef-Jobs (Job seen, Stand auf integ gruen gesehen): der Lauf endet mit success.
+$skipMain = @($all | ForEach-Object { $r = New-Run $_ $shaA 'completed' 'success' $later; $r.head_branch = 'main'; $r })
+$p = @(Get-PinParentProblems $all (@($older) + $skipMain) $shaA)
+Assert-True 'Elternstand gruen auf integ, main-Lauf uebersprungen (success): frei' ($p.Count -eq 0) ($p -join ';')
 
 Write-Host 'Handstart mit Suiten-Auswahl (free-gates.yml, Merker im run-name) zaehlt nie:'
 $part = New-Run 'free-gates' $shaA 'completed' 'success' $later

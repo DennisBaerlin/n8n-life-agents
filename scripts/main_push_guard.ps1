@@ -1,7 +1,8 @@
 ﻿#Requires -Version 7.6
 # main_push_guard.ps1 -- Sperre fuer den Push auf main: Der Stand braucht einen gruenen GitHub-Lauf jedes Workflows
 # (ci, free-gates, genericity), den dieser Push auf main ausloesen wuerde (Pfad-Filter aus .github/workflows/<name>.yml).
-# Gruen wird ein Stand ueber den Integrations-Branch: pushen, 'gh workflow run <name>.yml --ref <branch>' (ohne -f suites: ein
+# Gruen wird ein Stand ueber den Integrations-Branch: scripts/dev/push_branch.ps1 startet dort die ausgeloesten Workflows (-All
+# alle drei, fuer den Elternteil eines Pin-Commits), von Hand 'gh workflow run <name>.yml --ref <branch>' (ohne -f suites: ein
 # Handstart mit Suiten-Auswahl zaehlt nie), warten mit scripts/check_ci_status.ps1 -Wait. Regel: Skill /coordinate Abschnitt 3 *Push-Regeln*.
 # Ausnahme Pin-Commit: aendert der Stand gegenueber seinem einen Elternteil nur provisioning/compose/compose.yml, zaehlen
 # die Laeufe des Elternteils (der Pin entsteht erst aus dem gruenen Stand, docs/reference/provisioning.md *Docker-Verbund*),
@@ -58,25 +59,13 @@ if ($remoteMain) {
     if ($LASTEXITCODE -eq 0) { exit 0 }   # nichts Neues fuer main
 }
 
-# Geaenderte Dateien gegen das bekannte Remote-main; ohne diesen Stand gilt jeder Workflow als verlangt.
-function Get-RequiredWorkflows([string]$From, [string]$To) {
-    if (-not $From) { return $Workflows }
-    $files = @(& git -C $RepoRoot -c core.quotepath=off diff --name-only --no-renames $From $To)
-    if ($LASTEXITCODE -ne 0) { throw "git diff $From $To fehlgeschlagen" }
-    $need = @()
-    foreach ($wf in $Workflows) {
-        $text = (& git -C $RepoRoot show "${To}:.github/workflows/$wf.yml") -join "`n"
-        if ($LASTEXITCODE -ne 0) { throw "Workflow-Datei $wf.yml fehlt im Stand" }
-        if (Test-WorkflowTriggered (Get-WorkflowPushFilter $text) $files) { $need += $wf }
-    }
-    return $need
-}
 function Get-Runs([string]$Sha) {
     if ($RunsFile) { return @([System.IO.File]::ReadAllText($RunsFile, $u8) | ConvertFrom-Json) }
     return @(Get-WorkflowRuns "per_page=100&head_sha=$Sha")
 }
 
-$required = @(Get-RequiredWorkflows $remoteMain $tip)
+# Geaenderte Dateien gegen das bekannte Remote-main; ohne diesen Stand gilt jeder Workflow als verlangt.
+$required = @(Get-RequiredWorkflows $RepoRoot $remoteMain $tip $Workflows)
 if ($required.Count -eq 0) { Write-Host '  [OK] dieser Push loest keinen der Workflows aus' -ForegroundColor Green; exit 0 }
 $problems = @(Get-MainPushProblems $required (Get-Runs $tip) $tip)
 if ($problems.Count -eq 0) { Write-Host "  [OK] GitHub-Laeufe gruen: $($required -join ', ')" -ForegroundColor Green; exit 0 }

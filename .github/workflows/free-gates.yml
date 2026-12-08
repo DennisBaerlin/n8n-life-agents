@@ -46,10 +46,11 @@ permissions:
   packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 concurrency:
-  # Schwere Saetze: auf feat-Branches und PRs teilen sich alle Laeufe eines Workflows eine Gruppe und warten der Reihe nach
-  # (queue: max, FIFO). Zwei Saetze zugleich (je ~250 Platz-Minuten) ueberlaufen die 40 Plaetze. integ/*, main, Tags und PRs
-  # von integ/* oder nach main behalten ihre eigene Gruppe je Ref und laufen sofort. Nie abbrechen: queue verbietet cancel-in-progress, und ein neuer
-  # Lauf eines anderen Branches darf den laufenden nicht beenden. Waechter: scripts/ci_tempo_lint.ps1.
+  # Schwere Saetze: auf feat-Branches und PRs (gezielte Probelaeufe; der Regelweg prueft gebuendelt auf integ/*) teilen sich alle
+  # Laeufe eines Workflows eine Gruppe und warten (queue: max; eine Reihenfolge garantiert GitHub nicht). Zwei Saetze zugleich
+  # ueberlaufen die 40 Plaetze. integ/*, main, Tags und PRs von integ/* oder nach main behalten ihre eigene Gruppe je Ref und
+  # laufen sofort. Nie abbrechen: queue verbietet cancel-in-progress, und ein neuer Lauf eines anderen Branches darf den laufenden
+  # nicht beenden. Waechter: scripts/ci_tempo_lint.ps1.
   group: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/integ/') || startsWith(github.ref, 'refs/tags/') || startsWith(github.head_ref, 'integ/') || github.base_ref == 'main') && format('{0}-{1}-{2}', github.workflow, github.ref, inputs.suites) || format('heavy-feat-{0}', github.workflow) }}
   cancel-in-progress: false
   queue: max
@@ -61,11 +62,43 @@ env:
   DBTEST_PG_PORT: '5640'
 
 jobs:
-  # Job-Liste der Matrix: eigener Job, damit suite-compose sie neben stack-seed bekommt. Auf feat-Branches und PRs nur die Suiten,
-  # die der Branch seit dem Abzweig vom juengsten integ/* (sonst main) betrifft (scripts/ci_affected_suites.ps1, Zuordnung
+  # Kein Doppel-Lauf auf main: hat genau dieser Stand schon einen gruenen vollen Lauf (meist auf integ/*, das main_push_guard
+  # vor dem main-Push verlangt), ueberspringen die Pruef-Jobs (uebersprungen zaehlt bei GitHub als Erfolg). stack-seed laeuft
+  # weiter: nur der main-Lauf fuellt den Seed-Speicher fuer Arbeits-Zweige. Urteil Test-CiSeenGreen (scripts/lib/ci_wait.ps1);
+  # jeder Fehler (API, Token, Frist) heisst voller Lauf. Ohne if auf Job-Ebene: ein uebersprungenes seen risse alle mit.
+  # Waechter: scripts/ci_tempo_lint.ps1 (R).
+  seen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read   # Laeufe desselben Stands
+    outputs:
+      green: ${{ steps.seen.outputs.green }}
+    steps:
+      - name: Checkout
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stand schon gruen gesehen?
+        id: seen
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        continue-on-error: true   # Fehler = voller Lauf
+        timeout-minutes: 2
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/ci_seen_green.ps1 -Workflow free-gates
+
+  # Job-Liste der Matrix: eigener Job, damit suite-compose sie neben stack-seed bekommt. Auf feat-Branches und PRs (gezielter
+  # Probelauf; der Regelweg prueft gebuendelt auf integ/*) nur die Suiten, die der Branch seit dem Abzweig vom juengsten integ/*
+  # (sonst main) betrifft (scripts/ci_affected_suites.ps1, Zuordnung
   # config/ci_suite_paths.json, Waechter scripts/ci_suite_paths_lint.ps1); main, integ/* und Tags immer alle; ein Handstart mit
   # suites faehrt genau die Auswahl. Scheitert die Auswahl, faehrt der Lauf alles.
   plan:
+    needs: seen
+    if: needs.seen.outputs.green != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -218,8 +251,8 @@ jobs:
         run: bash scripts/ci/hub_mirror.sh status || true
   # Die Matrix auf dem Docker-Verbund (bootstrap_test_stack.ps1), sperrend.
   suite-compose:
-    needs: [plan, stack-seed]
-    if: needs.plan.outputs.any == 'true'
+    needs: [seen, plan, stack-seed]
+    if: needs.plan.outputs.any == 'true' && needs.seen.outputs.green != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -299,8 +332,8 @@ jobs:
   # Job statt Matrix-Eintrag: nach der Sicherung baut er den Verbund ein zweites Mal kalt auf und braucht mehr Zeit als ein
   # Stueck (timeout 75 statt 45 Min).
   backup-roundtrip:
-    needs: [plan, stack-seed]
-    if: needs.plan.outputs.roundtrip == 'true'
+    needs: [seen, plan, stack-seed]
+    if: needs.plan.outputs.roundtrip == 'true' && needs.seen.outputs.green != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -384,6 +417,8 @@ jobs:
   # ein Test oder eine fn, die an einem 1. oder zum Jahreswechsel kippt, faellt so vor dem Datum auf.
   db:
     name: ${{ matrix.date == 'real' && 'db' || format('db-{0}', matrix.date) }}
+    needs: seen
+    if: needs.seen.outputs.green != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -416,8 +451,8 @@ jobs:
 
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:
-    needs: [plan, stack-seed, suite-compose, backup-roundtrip, db]
-    if: always()
+    needs: [seen, plan, stack-seed, suite-compose, backup-roundtrip, db]
+    if: always() && needs.seen.outputs.green != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

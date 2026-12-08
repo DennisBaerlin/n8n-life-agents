@@ -24,6 +24,7 @@ function Save([string]$name, [string]$text) {
 function Run-Lage([hashtable]$opt) {
     $exe = (Get-Process -Id $PID).Path
     $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Script)
+    if ($opt.Lead -and -not $opt.ContainsKey('AuslastungScript')) { $opt.AuslastungScript = $script:fakeAuslastung }
     foreach ($k in $opt.Keys) {
         if ($opt[$k] -is [bool]) { if ($opt[$k]) { $argList += "-$k" } } else { $argList += "-$k"; $argList += "$($opt[$k])" }
     }
@@ -58,6 +59,7 @@ $befund = @"
 "@
 $watch = Save 'watch.ps1' "Write-Output 'LAGEBILD_TABELLE'; exit 3"
 $ci = Save 'ci.ps1' "Write-Output 'CI_ROT_HINWEIS'; exit 1"
+$script:fakeAuslastung = Save 'auslastung.ps1' "Write-Output ('AUSLASTUNG_ZEILE ' + (`$args -join ' ')); exit 0"
 $boom = Save 'boom.ps1' "throw 'kaputt'"
 
 try {
@@ -93,11 +95,14 @@ try {
     Check '13_abschnitt_gekappt' ($r.out -match 'Sperre 10' -and $r.out -notmatch 'Sperre 11\b' -and $r.out -match '70 weitere') $r
 
     $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $watch; CiScript = $ci; GitRoot = $root; FreeGb = 1.2 }
-    Check '15_speicher_warnung' ($r.code -eq 0 -and $r.out -match '1[.,]2 GB frei -- WARNUNG') $r
-    $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $watch; CiScript = $ci; GitRoot = $root; FreeGb = 6 }
-    Check '16_speicher_genug' ($r.out -match '6[.,]0 GB frei' -and $r.out -notmatch 'GB frei -- WARNUNG') $r
+    Check '15_auslastung_mit_reserve_und_speicher' ($r.code -eq 0 -and $r.out -match '### Auslastung\s+AUSLASTUNG_ZEILE -ReserveGb 2[.,]5 -FreeGb 1[.,]2' -and $r.out -notmatch '### Freier Speicher') $r
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $watch; CiScript = $ci; GitRoot = $root; MinFreeGb = 4 }
+    Check '16_auslastung_ohne_testwert_misst_selbst' ($r.out -match 'AUSLASTUNG_ZEILE -ReserveGb 4\s' -and $r.out -notmatch '-FreeGb') $r
     $r = Run-Lage @{ StandFile = $s; FreeGb = 1 }
-    Check '17_speicher_nur_mit_lead' ($r.out -notmatch 'GB frei') $r
+    Check '17_auslastung_nur_mit_lead' ($r.out -notmatch 'Auslastung') $r
+    $bad = Save 'auslastung_kaputt.ps1' "throw 'kaputt'"
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $watch; CiScript = $ci; GitRoot = $root; AuslastungScript = $bad }
+    Check '17b_auslastung_kaputt_kein_abbruch' ($r.code -eq 0 -and $r.out -match '### Auslastung' -and $r.out -match 'LAGEBILD_TABELLE') $r
 
     $sec = Save 'stand_sektionen.md' "## Sperren (was, seit wann)`n- AKTIVE_SPERRE`n## Sperren-Archiv`n- ARCHIV_SPERRE`n## Merge-Reihenfolge`n``````markdown`n## Sperren`n- IM_CODEBLOCK`n```````n- REIHE_EINS`n"
     $r = Run-Lage @{ StandFile = $sec }

@@ -175,5 +175,35 @@ $o2 = & (Get-Process -Id $PID).Path -NoProfile -File $ci -Wait ci,genericity -Ru
 Check '-RunId mit zwei Workflows: nicht entschieden (Exit 2)' ($LASTEXITCODE -eq 2 -and $o2 -match 'genau einen Workflow') $o2
 $src = [System.IO.File]::ReadAllText($ci)
 Check 'check_ci_status.ps1 laeuft -Wait als beaufsichtigtes Kind (Invoke-BoundedProcess, harte Frist = -MaxMinutes + 25 s)' ($src.Contains('Invoke-BoundedProcess') -and $src.Contains('$MaxMinutes * 60 + 25')) ''
+Write-Host 'Test-CiSeenGreen (main-Lauf ueberspringt, wenn der Stand schon gruen war):'
+function SeenRun([string]$Wf, [string]$Branch, [string]$Status, [string]$Conclusion, [string]$Created, [long]$Id, [string]$Event = 'push', [string]$Title = 'x') {
+    return [pscustomobject]@{ name = $Wf; path = ".github/workflows/$Wf.yml"; head_sha = $sha; status = $Status; conclusion = $Conclusion
+        created_at = $Created; id = $Id; head_branch = $Branch; event = $Event; display_title = $Title; pull_requests = @() }
+}
+$own = SeenRun 'free-gates' 'main' 'in_progress' '' '2026-01-01T12:00:00Z' 99
+$integOk = SeenRun 'free-gates' 'integ/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 10 'workflow_dispatch' 'free-gates'
+Check 'gruener integ-Lauf desselben Stands: gesehen' (Test-CiSeenGreen -Runs @($own, $integOk) -Workflow 'free-gates' -Sha $sha -OwnRunId 99) ''
+Check 'nur der eigene laufende Lauf: nicht gesehen' (-not (Test-CiSeenGreen -Runs @($own) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+$integRed = SeenRun 'free-gates' 'integ/s1' 'completed' 'failure' '2026-01-01T11:00:00Z' 11
+Check 'neuerer roter Sammel-Lauf schlaegt den gruenen' (-not (Test-CiSeenGreen -Runs @($own, $integOk, $integRed) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+$integRun = SeenRun 'free-gates' 'integ/s1' 'in_progress' '' '2026-01-01T11:30:00Z' 12
+Check 'laufender Wiederholungs-Lauf zaehlt nicht, der abgeschlossene gruene entscheidet' (Test-CiSeenGreen -Runs @($own, $integOk, $integRun) -Workflow 'free-gates' -Sha $sha -OwnRunId 99) ''
+$pick = SeenRun 'free-gates' 'integ/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 13 'workflow_dispatch' 'free-gates [Auswahl] backup'
+Check 'Handstart mit Auswahl: nicht gesehen' (-not (Test-CiSeenGreen -Runs @($own, $pick) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+$feat = SeenRun 'free-gates' 'feat/x' 'completed' 'success' '2026-01-01T10:00:00Z' 14 'workflow_dispatch' 'free-gates'
+Check 'Auswahl-Lauf eines Arbeits-Zweigs (free-gates): nicht gesehen' (-not (Test-CiSeenGreen -Runs @($own, $feat) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+$genFeat = SeenRun 'genericity' 'feat/x' 'completed' 'success' '2026-01-01T10:00:00Z' 15 'workflow_dispatch' 'genericity'
+Check 'voller genericity-Lauf eines Arbeits-Zweigs: gesehen' (Test-CiSeenGreen -Runs @($genFeat) -Workflow 'genericity' -Sha $sha -OwnRunId 99) ''
+$oldMain = SeenRun 'free-gates' 'main' 'completed' 'success' '2026-01-01T11:00:00Z' 16
+Check 'frueherer (uebersprungener) main-Lauf zaehlt nie' (-not (Test-CiSeenGreen -Runs @($own, $oldMain) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+$otherSha = SeenRun 'free-gates' 'integ/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 17; $otherSha.head_sha = $other
+Check 'gruener Lauf eines anderen Stands: nicht gesehen' (-not (Test-CiSeenGreen -Runs @($own, $otherSha) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+$otherWf = SeenRun 'genericity' 'integ/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 18
+Check 'gruener Lauf eines anderen Workflows: nicht gesehen' (-not (Test-CiSeenGreen -Runs @($own, $otherWf) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+$skipped = SeenRun 'free-gates' 'integ/s1' 'completed' 'skipped' '2026-01-01T10:00:00Z' 19
+Check 'uebersprungener Lauf ist kein Gruen' (-not (Test-CiSeenGreen -Runs @($own, $skipped) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+$seenScript = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\ci_seen_green.ps1'))
+Check 'ci_seen_green.ps1: jeder Fehler schreibt green=false (voller Lauf)' ($seenScript.Contains('catch') -and $seenScript.Contains("'green=false'")) ''
+
 if ($fails -eq 0) { Write-Host 'PASS ci_wait_test' -ForegroundColor Green } else { Write-Host "ci_wait_test: $fails Fehler" -ForegroundColor Red }
 exit $fails

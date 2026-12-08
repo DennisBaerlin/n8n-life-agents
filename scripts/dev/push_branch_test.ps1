@@ -73,9 +73,9 @@ try {
     Check '01_push_ok_exit_0' ($r.code -eq 0 -and (Remote-Has 'feat/probe')) $r
     $log = @(Get-ChildItem $logDir -Filter '*.log' -ErrorAction SilentlyContinue)
     Check '02_log_mit_voller_ausgabe' ($log.Count -eq 1 -and ([IO.File]::ReadAllText($log[0].FullName)) -match 'feat/probe' -and $r.out -match [regex]::Escape($log[0].Name)) $r
-    Check '03_laeufe_nach_erfolg' ($r.gh -match 'workflow run free-gates\.yml --ref feat/probe' -and $r.gh -match 'ci\.yml' -and $r.gh -match 'genericity\.yml') $r
+    Check '03_arbeits_zweig_startet_nur_ci' ($r.gh -match 'workflow run ci\.yml --ref feat/probe' -and $r.gh -notmatch 'free-gates|genericity' -and $r.out -match 'Sammel-Zweig') $r
     Check '04_eigene_container' ($r.out -match 'DBTEST_CONTAINER=push-feat-probe-dbtest' -and $r.out -match 'DBTEST_PG_PORT=55433' -and $r.out -match 'N8NTEST_CONTAINER=push-feat-probe-n8ntest') $r
-    Check '05_wait_befehl' ($r.out -match 'check_ci_status\.ps1 -Wait free-gates -Sha [0-9a-f]{7,}') $r
+    Check '05_wait_befehl' ($r.out -match 'check_ci_status\.ps1 -Wait ci -Sha [0-9a-f]{7,}') $r
     Check '06b_eigene_test_db_abgebaut' ($r.down -match 'push-feat-probe-dbtest -Down') $r
     Check '06c_db_port_wieder_frei' (-not ((Test-Path $res) -and ([IO.File]::ReadAllText($res)) -match 'push-feat-probe-dbtest')) $null
     $lp = Join-Path $repo '.claude\worktrees\lead-push'
@@ -177,6 +177,49 @@ try {
     Check '15_vorhandene_container_bleiben' ($r.out -match 'DBTEST_CONTAINER=eigen-dbtest' -and $r.out -match 'DBTEST_PG_PORT=55499' -and -not $r.down) $r
     $r = Run-Push $repo @('-Branch', 'feat/probe', '-NoRuns', '-KeepDb')
     Check '16_keepdb_behaelt' (-not $r.down) $r
+
+    # 17-23: Sammel-Zweig startet, was ein Push auf main ausloesen wuerde (echte Workflow-Dateien des Repos, Diff gegen origin/main)
+    $wfSrc = Join-Path $PSScriptRoot '..\..\.github\workflows'
+    $repo3 = Join-Path $root 'repo3'
+    New-Item -ItemType Directory -Force $repo3 | Out-Null
+    Initialize-GitSandbox $repo3
+    $script:sandbox = $repo3
+    foreach ($w in 'ci', 'free-gates', 'genericity') { Write-SandboxFile ".github/workflows/$w.yml" ([IO.File]::ReadAllText((Join-Path $wfSrc "$w.yml"))) }
+    Write-SandboxFile 'a.txt' "eins`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-qm', 'basis')
+    Invoke-SandboxGit @('remote', 'add', 'origin', $remote)
+    $base = "$(& git -C $repo3 rev-parse HEAD)".Trim()
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/main', $base)
+    function New-IntegBranch([string]$name, [string[]]$files) {
+        Invoke-SandboxGit @('checkout', '-q', '-b', $name, $base)
+        foreach ($f in $files) { Write-SandboxFile $f "x`n" }
+        Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-qm', $name)
+        Invoke-SandboxGit @('checkout', '-q', 'main')
+    }
+    function Get-Started($r) { @('ci', 'free-gates', 'genericity' | Where-Object { $r.gh -match "workflow run $_\.yml" }) -join ',' }
+    New-IntegBranch 'integ/text' @('docs/reference/x.md', 'packages/core/CLAUDE.md', '.claude/skills/a/SKILL.md', 'README.md')  # lint-ignore: erfundene Pfade im Wegwerf-Repo
+    New-IntegBranch 'integ/ctx' @('packages/core/contexts/x.md')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    New-IntegBranch 'integ/script' @('scripts/x.ps1')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    New-IntegBranch 'integ/prov' @('provisioning/x.sh')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    $r = Run-Push $repo3 @('-Branch', 'integ/text')
+    Check '17_integ_nur_text_startet_nur_ci' ((Get-Started $r) -eq 'ci' -and $r.code -eq 0) $r
+    $r = Run-Push $repo3 @('-Branch', 'integ/ctx')
+    Check '18_integ_contexts_startet_alle_drei' ((Get-Started $r) -eq 'ci,free-gates,genericity') $r
+    $r = Run-Push $repo3 @('-Branch', 'integ/script')
+    Check '19_integ_skript_startet_ci_und_free_gates' ((Get-Started $r) -eq 'ci,free-gates') $r
+    $r = Run-Push $repo3 @('-Branch', 'integ/prov')
+    Check '20_integ_provisioning_startet_alle_drei' ((Get-Started $r) -eq 'ci,free-gates,genericity') $r
+    $r = Run-Push $repo3 @('-Branch', 'integ/text', '-All')
+    Check '21_all_auf_text_stand_startet_alle_drei' ((Get-Started $r) -eq 'ci,free-gates,genericity') $r
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'integ/inline', $base)
+    Write-SandboxFile '.github/workflows/genericity.yml' ("on:`n  push:`n    paths: [packages/**]`n")
+    Write-SandboxFile 'docs/y.md' "x`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-qm', 'inline'); Invoke-SandboxGit @('checkout', '-q', 'main')
+    $r = Run-Push $repo3 @('-Branch', 'integ/inline')
+    Check '22_filter_unlesbar_startet_alle_drei_mit_grund' ((Get-Started $r) -eq 'ci,free-gates,genericity' -and $r.out -match 'Inline-Liste') $r
+    Invoke-SandboxGit @('update-ref', '-d', 'refs/remotes/origin/main')
+    $r = Run-Push $repo3 @('-Branch', 'integ/text')
+    Check '23_ohne_origin_main_startet_alle_drei_mit_grund' ((Get-Started $r) -eq 'ci,free-gates,genericity' -and $r.out -match 'origin/main') $r
 } finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }

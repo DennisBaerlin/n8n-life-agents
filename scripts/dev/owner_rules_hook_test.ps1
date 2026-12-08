@@ -76,10 +76,10 @@ function Get-WorkflowRuns([string]$Query, [string]$Workflow) {
     New-Item -ItemType Directory -Force (Split-Path $vp) | Out-Null
     [System.IO.File]::WriteAllText($vp, "Art: abnahme`nRef: $uiHead`nWortlaut: ja, passt`n")
     Test-Case 'Merge mit Abnahme, GitHub nicht erreichbar: gesperrt' $true 'git merge feat/ui' -Contains 'nicht abrufbar'
-    Set-FakeRuns @('ci', 'free-gates') $uiHead
-    Test-Case 'Merge mit Abnahme, genericity fehlt: gesperrt' $true 'git merge feat/ui' -Contains 'genericity (kein Lauf)'
-    Set-FakeRuns @('ci', 'free-gates', 'genericity') $uiHead
-    Test-Case 'Merge mit Abnahme und drei gruenen Laeufen: frei (Gegenprobe)' $false 'git merge feat/ui'
+    Set-FakeRuns @('free-gates', 'genericity') $uiHead
+    Test-Case 'Merge mit Abnahme, ci fehlt: gesperrt' $true 'git merge feat/ui' -Contains 'ci (kein Lauf)'
+    Set-FakeRuns @('ci') $uiHead
+    Test-Case 'Merge mit Abnahme und gruenem ci: frei (Gegenprobe)' $false 'git merge feat/ui'
 
     Write-Host '(3b) Gruen vor Merge nach integ'
     Set-FakeRuns @() $uiHead

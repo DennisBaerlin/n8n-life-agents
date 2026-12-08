@@ -23,10 +23,21 @@ try {
     # Je Fall: frische Kopie, eine Ersetzung in einer Datei, Lint muss rot werden.
     $cases = @(
         @{ Name = 'gemeinsame Gruppe fehlt';        File = 'free-gates.yml'; From = "format('heavy-feat-{0}', github.workflow)"; To = "format('{0}-{1}', github.workflow, github.ref)" }
-        @{ Name = 'integ nicht ausgenommen';        File = 'ci.yml';         From = " || startsWith(github.ref, 'refs/heads/integ/')"; To = '' }
+        @{ Name = 'integ nicht ausgenommen';        File = 'genericity.yml'; From = " || startsWith(github.ref, 'refs/heads/integ/')"; To = '' }
+        @{ Name = 'ci wieder in der Schlange';      File = 'ci.yml';         From = "group: `${{ format('{0}-{1}', github.workflow, github.ref) }}"; To = "group: `${{ format('heavy-feat-{0}', github.workflow) }}" }
+        @{ Name = 'ci-Gruppe nicht je Ref';         File = 'ci.yml';         From = "group: `${{ format('{0}-{1}', github.workflow, github.ref) }}"; To = "group: `${{ github.workflow }}" }
+        @{ Name = 'ci mit Vorab-Job';               File = 'ci.yml';         From = "`njobs:"; To = "`njobs:`n  seen:`n    runs-on: ubuntu-24.04" }
+        @{ Name = 'Vorab-Job fehlt';                File = 'genericity.yml'; From = "`n  seen:"; To = "`n  seen_off:" }
+        @{ Name = 'Vorab-Schritt nicht nur main-Push'; File = 'free-gates.yml'; From = "if: github.event_name == 'push' && github.ref == 'refs/heads/main'"; To = "if: github.event_name == 'push'" }
+        @{ Name = 'Vorab-Schritt kann rot werden';  File = 'genericity.yml'; From = '        continue-on-error: true   # Fehler = voller Lauf'; To = '' }
+        @{ Name = 'Pruef-Job ohne Bedingung';       File = 'free-gates.yml'; From = "needs.plan.outputs.roundtrip == 'true' && needs.seen.outputs.green != 'true'"; To = "needs.plan.outputs.roundtrip == 'true'" }
+        @{ Name = 'Pruef-Job ohne needs seen';      File = 'genericity.yml'; From = "    needs: seen`n    if: needs.seen.outputs.green != 'true'`n    runs-on: ubuntu-24.04`n    timeout-minutes: 40"; To = "    if: needs.seen.outputs.green != 'true'`n    runs-on: ubuntu-24.04`n    timeout-minutes: 40" }
+        @{ Name = 'job-budget prueft Uebersprungenes'; File = 'genericity.yml'; From = "if: always() && needs.seen.outputs.green != 'true'"; To = 'if: always()' }
+        @{ Name = 'Kommentar in Spalte 0 verdeckt Job'; File = 'genericity.yml'; From = "  job-budget:`n    needs: [seen, compose-stack-cold, compose-stack-ops, linux-setup]`n    if: always() && needs.seen.outputs.green != 'true'"; To = "# Abschnitt`n  job-budget:`n    needs: [seen, compose-stack-cold, compose-stack-ops, linux-setup]`n    if: always()" }
         @{ Name = 'PR nach main nicht ausgenommen'; File = 'free-gates.yml'; From = " || github.base_ref == 'main'"; To = '' }
         @{ Name = 'cancel-in-progress nicht false'; File = 'genericity.yml'; From = 'cancel-in-progress: false'; To = "cancel-in-progress: `${{ github.event_name == 'pull_request' }}" }
         @{ Name = 'queue: max fehlt';               File = 'ci.yml';         From = '  queue: max'; To = '' }
+        @{ Name = 'queue: max fehlt (gross)';       File = 'free-gates.yml'; From = '  queue: max'; To = '' }
         @{ Name = 'concurrency-Block fehlt';        File = 'genericity.yml'; From = "`nconcurrency:"; To = "`nconcurrency_off:" }
         @{ Name = 'Seed-Praefix ohne Release-Pruefung'; File = 'free-gates.yml'; From = 'if (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD_REF $env:GITHUB_BASE_REF)'; To = 'if ($false)' }
         @{ Name = 'restore-keys fest';              File = 'free-gates.yml'; From = 'restore-keys: ${{ steps.key.outputs.prefix }}'; To = 'restore-keys: stack-seed-' }

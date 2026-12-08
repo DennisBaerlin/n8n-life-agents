@@ -8,18 +8,21 @@
 # tragen. main und Tags laufen weiter ueber den Hook-Weg (main_push_guard, Release-Tag-Sperre).
 # Setzt eigene DBTEST_*/N8NTEST_* fuer den Pre-Push-db_test (gesetzte Werte bleiben; DB-Port ueber die Reservierung),
 # schreibt die Push-Ausgabe ungekuerzt in eine Log-Datei und startet die GitHub-Laeufe nur nach erfolgreichem Push.
+# Welche Laeufe: ein Arbeits-Zweig nur ci (der grosse Lauf kommt gebuendelt auf integ/*); integ/* jeden Workflow, den ein Push
+# des Stands auf main ausloesen wuerde (Get-RequiredWorkflows, dieselbe Rechnung wie main_push_guard.ps1; ein Handstart kennt
+# keinen Pfad-Filter, darum rechnet das Skript selbst), mindestens ci; Filter oder Diff unlesbar oder origin/main fehlt -> alle
+# drei, mit Grund. -All startet alle drei (Release-Stand: der Pin-Commit verlangt sie auf seinem Elternstand).
 # Einen selbst angelegten DB-Test-Container baut es danach ab (scripts/bootstrap_test_db.ps1 -Down, gibt auch den Port frei):
 # Der Pre-Push-db_test laesst ihn sonst stehen, und mehrere stehende Test-DBs fuellten den Speicher. -KeepDb behaelt ihn fuer
 # mehrere Pushs hintereinander (Wiederverwendung nach Schema-Hash).
 #
-# Usage:  .\scripts\dev\push_branch.ps1 -Branch integ/s5 [-Remote origin] [-NoRuns] [-KeepDb]
+# Usage:  .\scripts\dev\push_branch.ps1 -Branch integ/s5 [-Remote origin] [-All | -NoRuns] [-KeepDb]
 #         -RepoDir, -StampScript, -GhScript, -DbDownScript, -LogDir, -ReservationsFile, -InUsePorts nur fuer den Test (scripts/dev/push_branch_test.ps1).
 # Exit-Code 0 = gepusht (und Laeufe gestartet), 1 = Push gescheitert (Log nennt den Grund), 2 = verweigert, 3 = Lauf-Start gescheitert.
 param(
     [Parameter(Mandatory)][string]$Branch,
     [string]$Remote = 'origin',
-    [string[]]$Workflows = @('free-gates', 'ci', 'genericity'),
-    [switch]$NoRuns, [switch]$KeepDb,
+    [switch]$All, [switch]$NoRuns, [switch]$KeepDb,
     [string]$RepoDir, [string]$StampScript, [string]$GhScript, [string]$DbDownScript, [string]$LogDir, [string]$ReservationsFile, [string]$InUsePorts
 )
 
@@ -27,6 +30,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\substrate_reservations.ps1')
+. (Join-Path $PSScriptRoot '..\lib\main_push.ps1')
 
 # Haelt das Skript die Sperrdatei schon, gibt eine Verweigerung sie wieder frei.
 $script:heldLock = $null
@@ -155,6 +159,21 @@ Write-Output "Log: $logFile"
 if ($push.code -ne 0) { Write-Output "PUSH ROT (Exit $($push.code)); keine GitHub-Laeufe gestartet."; exit 1 }
 
 if ($NoRuns) { Write-Output 'Gepusht; Laeufe nicht gestartet (-NoRuns).'; exit 0 }
+$allWf = @('ci', 'free-gates', 'genericity')
+if ($All) { $Workflows = $allWf; $why = '-All' }
+elseif ($Branch -notmatch '^integ/') { $Workflows = @('ci'); $why = 'Arbeits-Zweig: free-gates und genericity laufen gebuendelt auf dem Sammel-Zweig' }
+else {
+    $om = Invoke-Native 'git' @('-C', $main, 'rev-parse', '--verify', '--quiet', "refs/remotes/$Remote/main^{commit}")
+    if ($om.code -ne 0 -or -not $om.out) { $Workflows = $allWf; $why = "$Remote/main fehlt lokal, Ausloeser nicht berechenbar: alle drei" }
+    else {
+        try {
+            $Workflows = @(Get-RequiredWorkflows $main "$($om.out[0])".Trim() $head $allWf)
+            $why = "Ausloeser laut Pfad-Filter gegen $Remote/main"
+            if ($Workflows -notcontains 'ci') { $Workflows = @('ci') + $Workflows }
+        } catch { $Workflows = $allWf; $why = "Ausloeser nicht berechenbar ($($_.Exception.Message)): alle drei" }
+    }
+}
+Write-Output "Laeufe: $($Workflows -join ', ') ($why)"
 $bad = 0
 foreach ($wf in $Workflows) {
     $r = if ($GhScript) { Invoke-Native (Get-Process -Id $PID).Path @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $GhScript, 'workflow', 'run', "$wf.yml", '--ref', $Branch) }

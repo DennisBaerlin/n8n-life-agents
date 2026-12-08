@@ -71,7 +71,8 @@
           "id": "__CRED_POSTGRES_WRITE__",
           "name": "Postgres account"
         }
-      }
+      },
+      "alwaysOutputData": true
     },
     {
       "parameters": {

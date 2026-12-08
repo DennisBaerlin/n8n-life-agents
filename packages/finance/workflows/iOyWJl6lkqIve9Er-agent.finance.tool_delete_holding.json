@@ -144,7 +144,8 @@
           "id": "__CRED_POSTGRES_FINANCE_RW__",
           "name": "Postgres finance_rw (read-write)"
         }
-      }
+      },
+      "alwaysOutputData": true
     },
     {
       "parameters": {
@@ -533,6 +534,67 @@
       ],
       "id": "0803c934-560b-52e1-ac9c-e0bb58a7a6b0",
       "name": "fn_delete_holding: Hard-DELETE-if-empty"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9b552d10-4b3f-590c-8943-8a51ff3bc04d",
+              "leftValue": "={{ $json.symbol !== undefined && $json.symbol !== null }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        330,
+        -160
+      ],
+      "id": "6e305265-c125-5f93-892a-00af80f6aebe",
+      "name": "Holding read?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f6cd62d4-f1c0-5b44-bc73-a1693aab0ba1",
+              "name": "ok",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "e6c4bee6-42ca-5d30-9518-35ee176548df",
+              "name": "error",
+              "value": "=The position could not be read (it may have just been removed). Call the tool again.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        440,
+        220
+      ],
+      "id": "5faa4de5-5fe9-5d88-927d-dacf6274cbae",
+      "name": "Holding gone"
     }
   ],
   "connections": {
@@ -581,7 +643,25 @@
         [
           {
             "index": 0,
+            "node": "Holding read?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Holding read?": {
+      "main": [
+        [
+          {
+            "index": 0,
             "node": "Dry run",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Holding gone",
             "type": "main"
           }
         ]

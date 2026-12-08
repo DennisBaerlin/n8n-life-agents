@@ -12,6 +12,8 @@ function Build-VoidBankStatement {
     $resolve = Build-Pg 'Read statement' @(220, 0) `
         "=SELECT a.id AS account_id, r.label AS account_label, a.name AS account_name, a.currency, r.hit_count, b.period_start::text AS period_start, b.period_end::text AS period_end, (SELECT count(*) FROM finance.transactions t WHERE t.bank_statement_id = b.id)::int AS bookings FROM finance.fn_resolve_account((`$1::jsonb)->>'account_name', NULL, TRUE) r LEFT JOIN finance.accounts a ON a.id = r.id LEFT JOIN LATERAL (SELECT * FROM finance.bank_statements s WHERE s.account_id = r.id ORDER BY s.period_end DESC LIMIT 1) b ON true;" `
         ([ordered]@{ account_name = '$(''Start'').item.json.account_name' })
+    # Heute immer eine Zeile; bliebe sie nach einer Query-Aenderung aus, faengt 'Statement found?' das leere Item ab.
+    $resolve['alwaysOutputData'] = $true
     $ifFound = Build-If 'Statement found?' @(440, 0) "={{ `$json.hit_count === 1 && !!`$json.period_end }}" 'true' 'equals' 'boolean'
     $err = Build-ToolError 'No statement' @(660, 200) `
         "={{ `$('Read statement').item.json.hit_count !== 1 ? 'No unique active account with this name - ask which account is meant.' : 'No imported statement exists for this account.' }}"

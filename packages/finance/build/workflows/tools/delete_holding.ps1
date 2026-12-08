@@ -23,8 +23,12 @@ function Build-DeleteHolding {
     $readH = Build-Pg 'Read Holding' @(220, 0) `
         "=SELECT h.symbol, h.name AS sec_name, h.shares, a.name AS depot_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS depot_label, (SELECT COUNT(*)::int FROM finance.transactions t WHERE t.holding_id = h.id) AS tx_count FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id WHERE h.id = ((`$1::jsonb)->>'holding_id')::int;" `
         ([ordered]@{ holding_id = '$(''Find Holding'').item.json.r.holding_id' })
+    # Zwischen Find und Read kann die Zeile verschwinden -> Tool-Fehler statt stillem Ende (New-RequiredRowGate).
+    $found = New-RequiredRowGate -Read $readH -KeyField 'symbol' -IfName 'Holding read?' -ErrName 'Holding gone' `
+        -IfPos @(330, -160) -ErrPos @(440, 220) `
+        -NotFoundExpr '=The position could not be read (it may have just been removed). Call the tool again.'
 
-    $wg = New-FnWriteGate -Fn 'finance.fn_delete_holding' -DryPos @(440, 0) -WritePos @(1760, 0) `
+    $wg =New-FnWriteGate -Fn 'finance.fn_delete_holding' -DryPos @(440, 0) -WritePos @(1760, 0) `
         -WriteName 'Delete holding (atomic)' `
         -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'action' AS action, (r->>'holding_id')::int AS holding_id" `
         -Params ([ordered]@{ holding_id = '$(''Find Holding'').item.json.r.holding_id' })
@@ -76,7 +80,11 @@ function Build-DeleteHolding {
             @( E 'Read Holding' ),
             @( E 'Holding not found' )
         ) }
-        'Read Holding'           = @{ main = @( ,@( E 'Dry run' ) ) }
+        'Read Holding'           = @{ main = @( ,@( E 'Holding read?' ) ) }
+        'Holding read?'          = @{ main = @(
+            @( E 'Dry run' ),
+            @( E 'Holding gone' )
+        ) }
         'Dry run'                = @{ main = @( ,@( E 'Dry run ok?' ) ) }
         'Dry run ok?'            = @{ main = @(
             @( E 'Build Approval Summary' ),
@@ -95,6 +103,7 @@ function Build-DeleteHolding {
         ) }
     }
 
+    $nodes += $found.If, $found.Err
     return Build-Workflow 'agent.finance.tool_delete_holding' $nodes $conns `
         @{ Category = 'securities' }
 }

@@ -10,6 +10,18 @@ function Build-CoreSubSendChatPrompt {
     # send_next: 'true' = faellige Frage senden, 'text' = die offene Frage ohne Bild erneut (Knopf Als Text zeigen, then:'text').
     $trig = Build-Trigger @('replied', 'run_started_at', 'send_next', 'note_text', 'choice_json', 'agent') @(-1100, 0)
 
+    # Read prompt und Build prompt lesen $('Start').first(): mehrere Eintraege in einem Lauf schickten die Frage des ersten Chats mehrfach
+    # und die der anderen nie. Darum laut abbrechen (ohne onError, vor jedem Zustandswechsel); wer je Chat sendet, ruft mit Mode each.
+    $one = [ordered]@{
+        parameters = [ordered]@{ jsCode = @'
+const n = $input.all().length;
+if (n !== 1) throw new Error('core.sub_send_chat_prompt: expects exactly one item per call, got ' + n + ' (call it with executeWorkflow mode each)');
+return $input.all();
+'@ }
+        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-990, 0)
+        id = (New-Id); name = 'One item'
+    }
+
     # core.fn_next_chat_prompt aendert den Zustand (queued -> open, Sweep) -> Schreib-Cred. Die Karte kommt aus core.fn_render_prompt
     # schon in der Sprache des Chats. Fehlt die fn oder scheitert sie -> onError continue: nichts gesendet, die Antwort davor kam.
     $read = Build-Pg 'Read prompt' @(-880, 0) `
@@ -146,16 +158,17 @@ return [{ json: { png } }];
          'Read prompt: core.fn_next_chat_prompt (nur bei send_next; agent = wer den Lauf beantwortet hat, ein pausierter Stapel kommt erst nach einem Lauf desselben Beraters; eine wartende Zeile wird offen und gesendet, eine offene nach einer Antwort dieses Laufs erneut, damit die offene Frage unten steht; eine Auswahl-Frage, deren Senden nie bestätigt wurde, ersetzt sie nach 10 Minuten, damit die Schlange weiterläuft). Die Karte (core.fn_render_prompt) kommt fertig übersetzt als Zeilen. ' +
          'Build prompt: der gemeinsame Renderer (Get-CardRenderJs) macht daraus Telegram-HTML und escapt jeden Wert. Hat der Berater Antwort-Knöpfe geschrieben (choice_json aus core.fn_create_choice_prompt), geht seine Antwort selbst mit den Knöpfen raus. ' +
          'Die getippte Karte markiert der gemeinsame Knopf-Ausgang core.sub_mark_tapped (Orchestrator), nicht diese Stelle. Reihenfolge: Rückfrage „Was soll anders sein?“ mit Eingabefeld (ForceReply) -> neue Karte; die Knopf-Form (1 bis 3 in einer Reihe oder je einer pro Reihe) wählt den passenden Send-Knoten, weil die n8n-Tastatur feste Plätze hat -> Record message (core.fn_chat_prompt_sent merkt die Nachricht) -> Clear stale buttons: alte Nachrichten mit veralteten Knöpfen ohne Knöpfe neu zeichnen. ' +
-         'Jeder Knoten onError continue: ein Fehler hier kostet nur die Karte, nie die Antwort davor. Result.sent sagt dem Orchestrator, ob etwas rausging (sonst sendet er bei leerer Berater-Antwort den festen Hinweis).') 420 620
+         'One item bricht laut ab, wenn mehr als ein Eintrag ankommt (je Chat ein Aufruf, executeWorkflow mode each). Sonst jeder Knoten onError continue: ein Fehler hier kostet nur die Karte, nie die Antwort davor. Result.sent sagt dem Orchestrator, ob etwas rausging (sonst sendet er bei leerer Berater-Antwort den festen Hinweis).') 420 620
 
     $stickyPic = Build-Sticky 'Frage mit Bild' @(560, -1120) 'Bild statt Text, Text als Ersatz' `
         ('Trägt die Karte ein Bild (card.picture, core.fn_render_prompt: Vorlage, gerenderte Daten, eine Zeile, Knöpfe Als Text zeigen und Abschalten): Read cards config -> Paint picture (Bild-Maler 127.0.0.1:8085, Budget cards.paint_budget_ms) -> Send photo (geschützt über das Telegram-Relay, Antwort-Knöpfe zu zweit je Reihe, höchstens 4 Reihen). ' +
          'Kein Bild (Maler fehlt, Zeitlimit, Einstellung fehlt) -> Buttons (Text-Fassung). Gesendet ist das Foto nur, wenn das Relay ok:true meldet (Photo sent?); jede andere Antwort bekommt nach 1,5 s einen zweiten Versuch (nicht bei sicherem Nein, 4xx), scheitert er -> Buttons (Text-Fassung). Kam das Foto trotz Fehlermeldung an, steht die Frage doppelt da. ' +
          'Record message merkt message_id und photo (core.fn_chat_prompt_sent): Knopf-Ausgang und veraltete Knöpfe nehmen dann die Bildunterschrift (Stale photo? -> Clear stale photo buttons, Relay editMessageCaption). Als Text zeigen (q:<id>:text) kommt mit send_next = text zurück (text_only): dieselbe offene Frage ohne Bild.') 420 420
-    $nodes = @($trig, $read, $build, $ifNote, $note, $ifSend, $ifPic, $cfg, $paint, $ifPainted) + $photo.Nodes + @($count) + $sends +
+    $nodes = @($trig, $one, $read, $build, $ifNote, $note, $ifSend, $ifPic, $cfg, $paint, $ifPainted) + $photo.Nodes + @($count) + $sends +
         @($record, $ifStale, $splitStale, $ifStalePhoto, $clearStale, $clearStaleCap, $result, $sticky, $stickyPic)
     $conns = [ordered]@{
-        'Start'            = @{ main = @( ,@( E 'Read prompt' ) ) }
+        'Start'            = @{ main = @( ,@( E 'One item' ) ) }
+        'One item'         = @{ main = @( ,@( E 'Read prompt' ) ) }
         'Read prompt'      = @{ main = @( ,@( E 'Build prompt' ) ) }
         'Build prompt'     = @{ main = @( ,@( E 'Note?' ) ) }
         'Note?'            = @{ main = @( @( E 'Send note' ), @( E 'Send?' ) ) }

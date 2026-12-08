@@ -142,7 +142,7 @@ return (Array.isArray(list) ? list : []).filter((p) => p && p.chat_id && p.promp
         $split = [ordered]@{ parameters = [ordered]@{ jsCode = $splitJs }; type = 'n8n-nodes-base.code'; typeVersion = 2
                              position = @(-220, -260); id = (New-Id); name = 'Split alert prompts' }
         $sendQ = Build-CallWorkflow 'Send alert prompt' @(0, -260) (Get-RequiredWorkflowId 'core.sub_send_chat_prompt' 'New-AdvisorCron') 'core.sub_send_chat_prompt' ([ordered]@{
-            chat_id = '={{ $json.chat_id }}'; replied = 'false'; run_started_at = ''; send_next = 'true'; note_text = ''; choice_json = ''; agent = '' })
+            chat_id = '={{ $json.chat_id }}'; replied = 'false'; run_started_at = ''; send_next = 'true'; note_text = ''; choice_json = ''; agent = '' }) -Mode each
         $sendQ['onError'] = 'continueRegularOutput'
         $ifSent = Build-If 'Alert prompt sent?' @(220, -260) "={{ `$json.sent === true && String(`$json.prompt_id || '') === String(`$('Split alert prompts').item.json.prompt_id) }}" 'true' 'equals' 'boolean'
         $noteQ = Build-Pg 'Note alert prompt' @(440, -260) `

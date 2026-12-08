@@ -131,7 +131,7 @@ BEGIN
         RETURN finance.fn_with_handoff('finance.fn_set_savings_goal(jsonb)'::regprocedure, p);
     END IF;
     -- relative Datumsangabe ("in 2 years") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}; unlesbare Zahl -> {ok:false}
-    v_dates := finance.fn_resolve_inputs(p, ARRAY['target_date'], ARRAY['target_amount', 'monthly_savings_rate', 'target_months']);
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['target_date']), ARRAY['target_amount', 'monthly_savings_rate', 'target_months']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_tdate := NULLIF(p->>'target_date', '')::date;

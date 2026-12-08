@@ -127,7 +127,7 @@ DECLARE
     v_total      NUMERIC;          -- cost_basis_total (Gesamt-Einstand einer Uebernahme), geparst
     v_group      UUID;             -- Handle der Uebernahme-Gruppe (Import haengt weitere Tranchen an)
 BEGIN
-    v_dates := finance.fn_resolve_inputs(p, ARRAY['transaction_date', 'due_date'], ARRAY['order_fee', 'price_per_share']);   -- unlesbarer Kurs -> {ok:false}, nie still abgeleitet
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'due_date']), ARRAY['order_fee', 'price_per_share']);   -- unlesbarer Kurs -> {ok:false}, nie still abgeleitet
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());   -- leer = heute (DB-Default)

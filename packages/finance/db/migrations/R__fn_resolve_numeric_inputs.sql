@@ -14,9 +14,10 @@
 --     IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
 --     p := v_nums->'p';
 --   IMMUTABLE, INVOKER, ohne Tabellenzugriff.
--- fn_resolve_inputs (READ HELPER) -- Zahlen und Datumsangaben eines Payloads in einem Schritt
---   Erst fn_resolve_numeric_inputs(p, p_numeric_keys), dann core.fn_resolve_input_dates(p, p_date_keys) auf dem Ergebnis.
---   Rueckgabe wie core.fn_resolve_input_dates ({ok:true, p, resolved} | {ok:false, ...}); die erste Ablehnung gewinnt.
+-- fn_resolve_inputs (READ HELPER) -- Zahl-Keys im Ergebnis von core.fn_resolve_input_dates lesbar machen
+--   Aufruf: finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY[<Datums-Keys>]), ARRAY[<Zahl-Keys>]). Der Datums-Aufruf
+--   steht woertlich beim Aufrufer, weil der Drift-Guard in tests/db/finance/test_fn_relative_dates.sql ihn dort sucht.
+--   Rueckgabe wie core.fn_resolve_input_dates ({ok:true, p, resolved} | {ok:false, ...}); eine Datums-Ablehnung gewinnt.
 -- Tests: tests/db/finance/test_fn_numeric_input_rejections_optional_b.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_resolve_numeric_inputs(p jsonb, p_keys text[])
@@ -45,12 +46,14 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION finance.fn_resolve_inputs(p jsonb, p_date_keys text[], p_numeric_keys text[])
-RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+CREATE OR REPLACE FUNCTION finance.fn_resolve_inputs(p_dates jsonb, p_numeric_keys text[])
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE
-    v_nums JSONB := finance.fn_resolve_numeric_inputs(p, p_numeric_keys);
+    v_nums JSONB;
 BEGIN
+    IF NOT (p_dates->>'ok')::boolean THEN RETURN p_dates; END IF;
+    v_nums := finance.fn_resolve_numeric_inputs(p_dates->'p', p_numeric_keys);
     IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
-    RETURN core.fn_resolve_input_dates(v_nums->'p', p_date_keys);
+    RETURN jsonb_set(p_dates, '{p}', v_nums->'p');
 END;
 $$;

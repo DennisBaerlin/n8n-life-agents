@@ -92,7 +92,7 @@ DECLARE
   v_t DATE := current_date;
   v_res JSONB; v_giro INT; v_pot INT; v_other INT; v_feed INT; v_goal INT; v_goal_rp INT; v_rate NUMERIC; v_case TEXT; v_n INT := 0;
   v_share NUMERIC; v_free_pot NUMERIC; v_free_giro NUMERIC; v_fund_pot JSONB; v_fund_giro JSONB; v_f JSONB;
-  v_other_share TEXT; v_other_acc TEXT; v_txt TEXT; o RECORD;
+  v_other_share TEXT; v_other_acc TEXT; v_txt TEXT; o RECORD; v_due NUMERIC;
 BEGIN
   SELECT (finance.fn_create_account('{"name":"__prop_pcc_sgiro__","account_type":"cash"}'::jsonb)->>'account_id')::int INTO v_giro;
   SELECT (finance.fn_create_account('{"name":"__prop_pcc_topf__","account_type":"cash"}'::jsonb)->>'account_id')::int INTO v_pot;
@@ -144,6 +144,11 @@ BEGIN
         RAISE EXCEPTION 'FAIL S setup [%]: Anteil des Ziels am Topf %', v_case, v_share; END IF;
       v_free_pot := finance.fn_account_free_balance(v_pot); v_free_giro := finance.fn_account_free_balance(v_giro);
       v_fund_pot := finance.fn_account_funding(v_pot); v_fund_giro := finance.fn_account_funding(v_giro);
+      -- balance der Deckung = Stand am Ende von heute (Tagesreihe): ein heute faelliger offener Termin der Kette zaehlt
+      -- vorher mit und faellt mit dem Schliessen weg (an einem 1. die erste Ziel-Rate)
+      SELECT COALESCE(sum(-u.amount), 0) INTO v_due FROM finance.fn_upcoming_payments(v_t, v_t) u
+       WHERE u.target_account_id = v_pot AND (u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_goal_rp))
+                                              OR u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_feed)));
       SELECT string_agg(s.account_id || '=' || s.share_native || '/' || s.goal_status, ',' ORDER BY s.account_id) INTO v_other_share
         FROM finance.savings_goal_account_share s WHERE s.goal_id = v_other;
       SELECT string_agg(r.account_id || '=' || r.share || '/' || r.is_pot, ',' ORDER BY r.account_id) INTO v_other_acc
@@ -179,20 +184,20 @@ BEGIN
          OR finance.fn_account_free_balance(v_giro) IS DISTINCT FROM v_free_giro THEN
         RAISE EXCEPTION 'FAIL [S3 %] freier Saldo Topf % -> % (Anteil %), Giro % -> %', v_case, v_free_pot, finance.fn_account_free_balance(v_pot),
           v_share, v_free_giro, finance.fn_account_free_balance(v_giro); END IF;
-      -- S4 Spar-Deckung: Ziel-Geld des Topfs sinkt genau um den Anteil, Monatsfluss genau um die Rate, Salden gleich
+      -- S4 Spar-Deckung: Ziel-Geld des Topfs sinkt genau um den Anteil, Monatsfluss genau um die Rate, Salden genau um v_due
       v_f := finance.fn_account_funding(v_pot);
       IF (v_fund_pot->>'reserved')::numeric - (v_f->>'reserved')::numeric IS DISTINCT FROM v_share
          OR (v_fund_pot->>'monthly_in')::numeric - (v_f->>'monthly_in')::numeric IS DISTINCT FROM v_rate
          OR (v_f->>'monthly_out')::numeric IS DISTINCT FROM (v_fund_pot->>'monthly_out')::numeric
-         OR (v_f->>'balance')::numeric IS DISTINCT FROM (v_fund_pot->>'balance')::numeric THEN
-        RAISE EXCEPTION 'FAIL [S4 %] Topf-Deckung vorher % nachher % (Anteil %, Rate %)', v_case,
-          v_fund_pot - 'drawdown', v_f - 'drawdown', v_share, v_rate; END IF;
+         OR (v_fund_pot->>'balance')::numeric - (v_f->>'balance')::numeric IS DISTINCT FROM v_due THEN
+        RAISE EXCEPTION 'FAIL [S4 %] Topf-Deckung vorher % nachher % (Anteil %, Rate %, heute faellig %)', v_case,
+          v_fund_pot - 'drawdown', v_f - 'drawdown', v_share, v_rate, v_due; END IF;
       v_f := finance.fn_account_funding(v_giro);
       IF (v_f->>'reserved')::numeric IS DISTINCT FROM (v_fund_giro->>'reserved')::numeric
          OR (v_f->>'monthly_out')::numeric - (v_fund_giro->>'monthly_out')::numeric IS DISTINCT FROM v_rate
          OR (v_f->>'monthly_in')::numeric IS DISTINCT FROM (v_fund_giro->>'monthly_in')::numeric
-         OR (v_f->>'balance')::numeric IS DISTINCT FROM (v_fund_giro->>'balance')::numeric THEN
-        RAISE EXCEPTION 'FAIL [S4 %] Giro-Deckung vorher % nachher % (Rate %)', v_case, v_fund_giro - 'drawdown', v_f - 'drawdown', v_rate; END IF;
+         OR (v_f->>'balance')::numeric - (v_fund_giro->>'balance')::numeric IS DISTINCT FROM v_due THEN
+        RAISE EXCEPTION 'FAIL [S4 %] Giro-Deckung vorher % nachher % (Rate %, heute faellig %)', v_case, v_fund_giro - 'drawdown', v_f - 'drawdown', v_rate, v_due; END IF;
 
       v_n := v_n + 1;
       RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback';

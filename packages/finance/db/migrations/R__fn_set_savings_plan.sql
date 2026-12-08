@@ -135,7 +135,7 @@ BEGIN
         p := jsonb_set(p, '{valid_to}', to_jsonb(((p->>'valid_to' || '-01')::date + interval '1 month' - interval '1 day')::date::text));
     END IF;
     -- relative Datumsangabe ("in 1 month") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
-    v_dates := finance.fn_resolve_inputs(p, ARRAY['valid_from', 'valid_to'], ARRAY['new_amount']);   -- unlesbarer Betrag -> {ok:false}
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['valid_from', 'valid_to']), ARRAY['new_amount']);   -- unlesbarer Betrag -> {ok:false}
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_from := COALESCE(NULLIF(p->>'valid_from', '')::date, core.fn_today());

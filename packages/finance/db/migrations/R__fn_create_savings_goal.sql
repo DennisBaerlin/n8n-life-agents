@@ -122,7 +122,7 @@ BEGIN
     END IF;
     -- relative Datumsangaben ("in 2 years") -> ISO, damit effective sie fest in den Write nach der Karte traegt
     -- (fn_savings_rate_schedule loest dieselben Keys fuer die Karte auf); nicht aufloesbar -> {ok:false, code:'invalid_date'}
-    v_dates := finance.fn_resolve_inputs(p, ARRAY['target_date', 'first_payment_date'], ARRAY['target_amount', 'monthly_savings_rate', 'already_saved', 'target_months']);
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['target_date', 'first_payment_date']), ARRAY['target_amount', 'monthly_savings_rate', 'already_saved', 'target_months']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     IF finance.fn_schedule_dom_reason(v_dom) IS NOT NULL THEN

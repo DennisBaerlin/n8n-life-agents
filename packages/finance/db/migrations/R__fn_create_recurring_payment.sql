@@ -20,7 +20,7 @@
 --   + optional savings_funding (fn_savings_funding_fold, Bericht ohne Frage: Spar-Deckung des Kontos nach dem Write,
 --   Einnahme wie Ausgabe, z. B. eine Zuwendung von aussen auf das Konto eines Sparplans). cashflow_coverage
 --   (fn_cashflow_coverage_fold) ist gelatcht: core.fn_should_notify meldet nur beim Uebergang, Erholung -> fn_notify_resolve.
---   Korrigierbar (direction/amount, schedule_unit unbekannt, Konto nicht buchbar [Depot/Kredit: die Faelligkeit bliebe
+--   Korrigierbar (direction, amount <= 0 oder unlesbar, schedule_unit unbekannt, Konto nicht buchbar [Depot/Kredit: die Faelligkeit bliebe
 --   sonst ewig offen], Buchungstag (fn_schedule_dom_reason)) -> {ok:false, reason} ohne Write; laufende/startende
 --   freistehende Zahlung gleichen Namens -> {ok:false, code:'duplicate_name', candidates} (fn_recurring_name_check);
 --   unaufloesbares Datum -> {ok:false, code:'invalid_date'}.
@@ -32,7 +32,8 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_account  INT      := (p->>'account_id')::int;
     v_dir      TEXT     := p->>'direction';
-    v_amount   NUMERIC  := (p->>'amount')::numeric;
+    -- Schalter false wie in fn_resolve_numeric_inputs; unlesbar -> {ok:false}
+    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p->>'amount', false);
     v_interval SMALLINT := COALESCE(NULLIF(p->>'schedule_interval','')::smallint, 1);
     v_unit     finance.schedule_unit;   -- Cast erst nach dem Enum-Guard
     v_reason   TEXT     := COALESCE(finance.fn_enum_reason('finance.schedule_unit'::regtype, p->>'schedule_unit', 'schedule_unit'),
@@ -83,13 +84,13 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', finance.fn_schedule_dom_reason(v_dom));
     END IF;
     -- Korrigierbare Input-Pruefungen -> {ok:false}.
-    IF v_dir NOT IN ('income','expense') THEN
+    IF v_dir IS NULL OR v_dir NOT IN ('income','expense') THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Direction must be income or expense, got ' || COALESCE(v_dir,'null') || '.');
     END IF;
     IF v_amount IS NULL OR v_amount <= 0 THEN
         RETURN jsonb_build_object('ok', false,
-            'reason', 'Amount must be a positive number, got ' || COALESCE(v_amount::text,'null') || '.');
+            'reason', 'Amount must be a positive number, got ' || COALESCE(p->>'amount','null') || '.');
     END IF;
 
     v_signed := CASE v_dir WHEN 'expense' THEN -v_amount ELSE v_amount END;

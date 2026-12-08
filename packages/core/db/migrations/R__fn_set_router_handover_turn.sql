@@ -32,7 +32,7 @@ DECLARE
     v_text    text;
 BEGIN
     IF to_regclass('agent.orchestrator_chat_memory') IS NULL
-       OR v_chat !~ '^[0-9]{1,18}$'
+       OR NOT core.fn_chat_id_numeric(v_chat)
        OR v_agent !~ '^agent\.[a-z][a-z0-9_]*$' OR v_from !~ '^agent\.[a-z][a-z0-9_]*$'
        OR COALESCE(p->>'raw', '') = '' OR btrim(COALESCE(p->>'from_output', ''), v_ws) = '' THEN
         RETURN v_no;

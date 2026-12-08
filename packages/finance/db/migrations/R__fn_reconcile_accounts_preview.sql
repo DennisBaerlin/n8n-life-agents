@@ -29,7 +29,6 @@ DECLARE
     v_cur   TEXT;
     v_conf  NUMERIC;
     v_date  DATE;
-    v_minor SMALLINT;
     v_reason TEXT;
     v_rows  JSONB := '[]'::jsonb;
     v_dates JSONB;
@@ -74,11 +73,9 @@ BEGIN
             RETURN jsonb_build_object('ok', false, 'reason', v_reason);
         END IF;
 
-        SELECT a.currency, c.minor_unit INTO v_cur, v_minor
-        FROM finance.accounts a JOIN finance.currencies c ON c.code = a.currency
-        WHERE a.id = v_id;
+        SELECT a.currency INTO v_cur FROM finance.accounts a WHERE a.id = v_id;
         v_bal  := finance.fn_get_balance_as_of(v_id, v_date);
-        v_conf := ROUND((v_acct->>'confirmed_balance')::numeric, COALESCE(v_minor, 2));
+        v_conf := finance.fn_round_money((v_acct->>'confirmed_balance')::numeric, v_cur);
 
         -- offene Vorkommen, die der Abgleich als erledigt markiert (dieselbe Menge wie fn_reconcile_account), ein Durchlauf
         SELECT count(*)::int, to_char(max(COALESCE(o.due_date, o.interest_period_end)), 'YYYY-MM-DD')

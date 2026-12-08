@@ -24,7 +24,7 @@ DECLARE
     v_lang text;
     v_m    jsonb;
 BEGIN
-    IF v_chat ~ '^[0-9]{1,18}$' THEN
+    IF core.fn_chat_id_numeric(v_chat) THEN
         v_lang := agent.fn_person_lang(agent.fn_resolve_sender(v_chat::bigint)->>'person_id')->>'lang';
     ELSE
         v_lang := agent.fn_person_lang(NULL)->>'lang';

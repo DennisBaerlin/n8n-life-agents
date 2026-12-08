@@ -12,7 +12,7 @@
 --     (Teilzahlung -> book_loan_payment) -> {ok:false, reason, remaining_debt}; Belastungskonto in anderer Waehrung als
 --     das Kreditkonto (fn_loan_debit_currency_reason) oder Depot-/Kreditkonto (fn_bookable_account_reason) ->
 --     {ok:false, reason}; Kredit nicht gefunden / mehrdeutig -> {ok:false, code:'not_found'|'ambiguous', candidates};
---     nicht aufloesbares Datum -> code invalid_date.
+--     nicht aufloesbares Datum -> code invalid_date; unlesbarer settlement_amount (fn_resolve_numeric_inputs) -> {ok:false, reason}.
 --   Eingabe jsonb: loan_name, debit_account_id (n8n-resolved), settlement_date (optional; leer = heute, auch relativ),
 --     settlement_amount (optional; default = Restschuld).
 --   RUECKGABE: {ok:true, settlement_tx_id, principal_tx_id, remaining_debt, interest, effective}.
@@ -23,7 +23,7 @@ DECLARE
     v_name     TEXT := p->>'loan_name';
     v_debit    INT  := (p->>'debit_account_id')::int;
     v_date     DATE;
-    v_amount   NUMERIC := NULLIF(p->>'settlement_amount', '')::numeric;
+    v_amount   NUMERIC := finance.fn_parse_numeric_or_null(p->>'settlement_amount', false);
     v_resolve  RECORD;
     v_loan     finance.loans%ROWTYPE;
     v_rest     NUMERIC;
@@ -33,7 +33,12 @@ DECLARE
     v_reason   TEXT;
     v_group    UUID := gen_random_uuid();
     v_dates    JSONB;
+    v_nums     JSONB;
 BEGIN
+    -- unlesbarer Betrag -> {ok:false}; sonst wuerde er still zur vollen Restschuld
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['settlement_amount']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- relative Datumsangabe ("yesterday") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}.
     -- Leer = heute in der Haushalts-Zeitzone (core.fn_today, nicht CURRENT_DATE = Server-Zeitzone).
     v_dates := core.fn_resolve_input_dates(p, ARRAY['settlement_date']);

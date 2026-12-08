@@ -27,7 +27,8 @@
 --     Karte), card_lines (Hinweise aus fn_book_transfer, z. B. moegliche Doppelbuchung; zieht der Topf um, der Bank-Hinweis
 --     fn_bank_note_recorded 'bank_change' fuer die Sparrate, legt/aendert den offenen Punkt in finance.bank_todos),
 --     savings_goal_reached?}.
---   ok:false ohne Write und ohne RAISE: {code?, reason, candidates?} bei amount <= 0, direction nicht im Enum,
+--   ok:false ohne Write und ohne RAISE: {code?, reason, candidates?} bei amount <= 0 oder unlesbar
+--     (fn_resolve_numeric_inputs, auch fuer reassign), direction nicht im Enum,
 --     Ziel nicht gefunden, not_found/ambiguous/depot_not_allowed (Kontoname), no_reserve, not_reserve,
 --     insufficient_share, missing_from/missing_to, use_relocate, invalid_reserve, from==to, oder einer Ablehnung des
 --     internen fn_book_transfer (z. B. Cross-Currency ohne to_amount).
@@ -41,7 +42,7 @@ DECLARE
     v_goal    INT  := NULLIF(p->>'savings_goal_id', '')::int;
     v_from    INT  := NULLIF(p->>'from_account_id', '')::int;
     v_to      INT  := NULLIF(p->>'to_account_id', '')::int;
-    v_amount  NUMERIC := NULLIF(p->>'amount', '')::numeric;
+    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
     v_dir     TEXT := p->>'direction';
     v_gname   TEXT;
     v_fname   TEXT;
@@ -61,7 +62,12 @@ DECLARE
     v_reason  TEXT;
     v_fccy    TEXT;
     v_tccy    TEXT;
+    v_nums    JSONB;
 BEGIN
+    -- vor dem reassign-Zweig: der bekommt p schon gelesen (amount leer = ganzer Anteil, unlesbar waere sonst still leer)
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['amount']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- Sparziel umziehen ohne Geldbewegung (auch ins Depot): eigener Zweig, eigene Rueckgabe.
     IF v_dir = 'reassign' THEN
         RETURN finance.fn_book_savings_goal_reassign(p);
@@ -70,7 +76,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Amount must be a positive number, got ' || COALESCE(v_amount::text, 'null') || '.');
     END IF;
-    IF v_dir NOT IN ('deposit', 'withdrawal', 'relocate') THEN
+    IF v_dir IS NULL OR v_dir NOT IN ('deposit', 'withdrawal', 'relocate') THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'direction must be one of deposit, withdrawal, relocate, reassign — got ' || COALESCE(v_dir, 'null') || '.');
     END IF;

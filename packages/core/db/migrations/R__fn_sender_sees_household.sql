@@ -6,7 +6,7 @@
 --   dieselbe Regel wie die Mini-App).
 --   Eingabe: p_chat_id = chat_id aus dem Agent-/Werkzeug-Start (produktiv die numerische telegram_user_id).
 --   Rueckgabe boolean, nie NULL:
---     '^[0-9]{1,18}$' -> fn_app_sees_household(person_id aus agent.fn_resolve_sender); unbekannt -> false;
+--     numerisch (core.fn_chat_id_numeric) -> fn_app_sees_household(person_id aus agent.fn_resolve_sender); unbekannt -> false;
 --     '^test_'        -> true (Test-Sentinel der Agent-Harnesses, deren chat_ids so heissen);
 --     alles andere (NULL, leer, negativ/Gruppe, ueberlang, Leerzeichen, Buchstaben) -> false.
 --   Bewusst anders als agent.fn_check_write_permission (adults_only laesst NULL/unbekannt durch: dort entscheidet danach
@@ -26,7 +26,7 @@ BEGIN
     IF p_chat_id ~ '^test_' THEN
         RETURN true;
     END IF;
-    IF p_chat_id IS NULL OR p_chat_id !~ '^[0-9]{1,18}$' THEN
+    IF NOT core.fn_chat_id_numeric(p_chat_id) THEN
         RETURN false;
     END IF;
     RETURN COALESCE(core.fn_app_sees_household(agent.fn_resolve_sender(p_chat_id::bigint)->>'person_id'), false);

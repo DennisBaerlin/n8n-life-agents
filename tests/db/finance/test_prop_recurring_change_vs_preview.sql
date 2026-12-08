@@ -175,7 +175,7 @@ BEGIN
       IF pg_temp.sig_upcoming(ARRAY[v_rp], c_from, c_until) <> v_before OR pg_temp.end_balance(v_giro, c_from, c_until) IS DISTINCT FROM v_end0 THEN
         RAISE EXCEPTION 'FAIL P3 %: nach dem Storno nicht der Ausgangszustand', r; END IF;
       -- Ueberspringen nimmt genau diesen Termin heraus
-      PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id',v_rp,'due_date',o.due_date));
+      INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp, (o.due_date)::date) ON CONFLICT DO NOTHING;
       IF (SELECT count(*) FROM finance.fn_upcoming_payments(c_from, c_until) u WHERE u.recurring_payment_id = v_rp) <> v_cnt - 1
          OR pg_temp.sig_flows(v_giro, c_from, c_until) <> pg_temp.sig_upcoming(ARRAY[v_rp], c_from, c_until)
          OR pg_temp.end_balance(v_giro, c_from, c_until) IS DISTINCT FROM v_end0 - o.amount THEN

@@ -27,7 +27,7 @@ DECLARE
     v_payload text;
     v_no     CONSTANT jsonb := '{"ok":true,"recorded":false}'::jsonb;
 BEGIN
-    IF v_chat !~ '^[0-9]{1,18}$' OR jsonb_typeof(v_msg) IS DISTINCT FROM 'array' OR jsonb_array_length(v_msg) = 0 THEN RETURN v_no; END IF;
+    IF NOT core.fn_chat_id_numeric(v_chat) OR jsonb_typeof(v_msg) IS DISTINCT FROM 'array' OR jsonb_array_length(v_msg) = 0 THEN RETURN v_no; END IF;
     IF EXISTS (
         SELECT 1 FROM jsonb_array_elements(v_msg) m
          WHERE m->>'kind' IS DISTINCT FROM 'tpl'

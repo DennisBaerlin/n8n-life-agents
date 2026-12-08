@@ -27,7 +27,7 @@
 --   schreibt dazu einen offenen Punkt in finance.bank_todos). Die Geldquellen-Frage ist gelatcht
 --   (core.fn_should_notify 'savings_funding:<konto>:<reicht-bis>').
 --   Korrigierbar (Depot nicht gefunden, Typ-Mismatch, Depot ohne Verrechnungskonto, weder Symbol noch ISIN, Duplikat,
---   amount<=0, asset_class-Format, Buchungstag (fn_schedule_dom_reason), Rhythmus passt nicht zum Depot-Kalender
+--   amount<=0 oder unlesbar, asset_class-Format, Buchungstag (fn_schedule_dom_reason), Rhythmus passt nicht zum Depot-Kalender
 --   (+ next_possible_date), Kalender unbekannt (needs_calendar)) -> {ok:false, reason} ohne Write (kein RAISE -> kein
 --   Owner-Alert); unaufloesbares Datum -> {ok:false, code:'invalid_date'}.
 --   handoff_task_id (optional): Eintrag einer vereinbarten Plan-Aufgabe -> finance.fn_with_handoff (Pruefung, Abschluss
@@ -40,7 +40,8 @@ DECLARE
     v_isin        TEXT              := NULLIF(p->>'isin', '');
     v_symbol      TEXT              := finance.fn_holding_symbol(p->>'symbol', p->>'isin');  -- ohne Ticker = ISIN (wie fn_book_stock_buy)
     v_sec_name    TEXT              := p->>'security_name';
-    v_amount      NUMERIC           := (p->>'amount')::numeric;
+    -- Schalter false wie in fn_resolve_numeric_inputs; unlesbar -> {ok:false}
+    v_amount      NUMERIC           := finance.fn_parse_numeric_or_null(p->>'amount', false);
     v_interval    SMALLINT          := COALESCE(NULLIF(p->>'schedule_interval', '')::smallint, 1);
     v_unit        finance.schedule_unit := (COALESCE(NULLIF(p->>'schedule_unit', ''), 'month'))::finance.schedule_unit;
     v_dom         SMALLINT          := NULLIF(p->>'schedule_day_of_month', '')::smallint;
@@ -74,7 +75,7 @@ BEGIN
     -- Input-Pruefungen -> {ok:false}
     IF v_amount IS NULL OR v_amount <= 0 THEN
         RETURN jsonb_build_object('ok', false,
-            'reason', 'Amount must be a positive number, got ' || COALESCE(v_amount::text, 'null') || '.');
+            'reason', 'Amount must be a positive number, got ' || COALESCE(p->>'amount', 'null') || '.');
     END IF;
     IF v_symbol IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'A savings plan needs a ticker symbol or an ISIN (crypto: the coin symbol).');

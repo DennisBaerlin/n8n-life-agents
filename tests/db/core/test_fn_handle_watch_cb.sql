@@ -25,5 +25,13 @@ BEGIN
   v := core.fn_handle_watch_cb('{"data":"watch:on:__w__:3","chat_id":"111"}');
   IF (v->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL ok %', v; END IF;
   IF (SELECT count(*) FROM core.config WHERE category = 'cron_enable' AND key IN ('drift_check', 'plan_review') AND value = 'true') <> 2 THEN RAISE EXCEPTION 'FAIL beide an'; END IF;
+  -- Lehnt ein Schalter ab (hier: Label von plan_review fehlt -> fn_set_cron_enable ok:false), bleibt keiner an und der
+  -- Knopf meldet es (kein stilles ok:true mit halbem Zustand).
+  UPDATE core.config SET value = 'false' WHERE category = 'cron_enable' AND key IN ('drift_check', 'plan_review');
+  DELETE FROM core.cron_labels WHERE cron_key = 'plan_review';
+  v := core.fn_handle_watch_cb('{"data":"watch:on:__w__:3","chat_id":"111"}');
+  IF (v->>'ok')::boolean IS NOT FALSE OR COALESCE(v->>'toast', '') = '' THEN RAISE EXCEPTION 'FAIL Schalter abgelehnt -> ok:false mit Hinweis erwartet, got %', v; END IF;
+  IF (SELECT count(*) FROM core.config WHERE category = 'cron_enable' AND key IN ('drift_check', 'plan_review') AND value = 'true') <> 0 THEN
+    RAISE EXCEPTION 'FAIL Schalter abgelehnt, aber einer blieb an'; END IF;
 END $$;
 ROLLBACK;

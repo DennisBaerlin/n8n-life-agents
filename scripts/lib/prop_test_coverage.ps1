@@ -1,19 +1,35 @@
 ﻿#Requires -Version 7.6
 # Bausteine von scripts/prop_test_lint.ps1 (dot-sourced, auch vom Selbsttest scripts/dev/prop_test_lint_test.ps1):
-# welche fn aendert eine Tabelle, aus der Termine, Fristen oder Betraege abgeleitet werden, und welche davon ruft ein
-# Eigenschafts-Test (tests/db/**/test_prop_*.sql) auf; dazu Get-FnDefinitionDuplicates (derselbe fn-Name in mehreren
-# SQL-Dateien, die nicht immer zusammen laufen). Alle Funktionen nehmen -Root, damit der Selbsttest sie in einem
-# Wegwerf-Baum fahren kann.
+# welche fn aendert (UPDATE, INSERT, DELETE) eine Tabelle, aus der Termine, Fristen oder Betraege abgeleitet werden, und
+# welche davon ruft ein Eigenschafts-Test (tests/db/**/test_prop_*.sql) auf; dazu Get-FnDefinitionDuplicates (derselbe
+# fn-Name in mehreren SQL-Dateien, die nicht immer zusammen laufen). Alle Funktionen nehmen -Root, damit der Selbsttest
+# sie in einem Wegwerf-Baum fahren kann.
 
-# Tabellen, deren Zeilen eine lesende Sicht in Termine, Fristen oder Summen umrechnet. Eine fn, die eine davon per
-# UPDATE aendert, kann fuer sich richtig schreiben und trotzdem die Vorschau verfaelschen.
+# Tabellen, deren Zeilen eine lesende Sicht in Termine, Fristen oder Summen umrechnet. Eine fn, die eine davon
+# aendert (UPDATE, INSERT, DELETE), kann fuer sich richtig schreiben und trotzdem die Vorschau verfaelschen.
 $script:PropWatchedTables = @(
     'finance.recurring_payments',
     'finance.savings_goals',
     'finance.loans',
     'finance.account_interest_rates',
-    'estate.cases'
+    'estate.cases',
+    'agent.monitor_triggers',
+    'finance.transactions',
+    'finance.depot_holdings',
+    'finance.accounts',
+    'finance.bank_statements',
+    'finance.insurances',
+    'finance.pension',
+    'finance.savings_plans',
+    'finance.real_estate',
+    'finance.bank_todos',
+    'finance.price_up_notices',
+    'estate.case_tasks',
+    'finance.recurring_payment_skips',
+    'finance.interest_skips',
+    'finance.savings_goal_reserve_entries'
 )
+$script:PropWriteVerbs = '(?:UPDATE\s+(?:ONLY\s+)?|INSERT\s+INTO\s+|DELETE\s+FROM\s+(?:ONLY\s+)?)'
 
 function Get-PropCodeText([string]$Sql) {
     # Zeilenkommentare zaehlen nicht: ein fn-Name oder UPDATE im Kopf-Kommentar ist kein Aufruf.
@@ -21,16 +37,26 @@ function Get-PropCodeText([string]$Sql) {
 }
 
 function Get-PropWatchedFns([string]$Root) {
+    # Zuordnung je Funktionsrumpf (Text von einem CREATE FUNCTION bis zum naechsten), nicht je Datei: ein Lese-Helfer in
+    # der Datei eines Schreibers gilt nicht als aendernd. Dynamisches SQL (EXECUTE format) erkennt der Abgleich nicht.
     $u8 = New-Object System.Text.UTF8Encoding($false)
     $out = @{}
     $pkgRoot = Join-Path $Root 'packages'
     if (-not (Test-Path $pkgRoot)) { return $out }
     foreach ($f in (Get-ChildItem -Path $pkgRoot -Recurse -File -Filter 'R__fn_*.sql' | Where-Object { $_.FullName -match '[\\/]db[\\/]migrations[\\/]' })) {
         $code = Get-PropCodeText ([System.IO.File]::ReadAllText($f.FullName, $u8))
-        $tables = @($script:PropWatchedTables | Where-Object { $code -match ('(?i)\bUPDATE\s+(ONLY\s+)?' + [regex]::Escape($_) + '\b') })
-        if ($tables.Count -eq 0) { continue }
-        foreach ($m in [regex]::Matches($code, '(?i)CREATE\s+(OR\s+REPLACE\s+)?FUNCTION\s+([a-z_]+\.fn_[a-z0-9_]+)\s*\(')) {
-            $out[$m.Groups[2].Value.ToLowerInvariant()] = ($tables -join ', ')
+        # Grenze ist jedes CREATE FUNCTION (auch ein Trigger-Helfer ohne fn_), gewertet werden nur fn_-Namen.
+        $heads = @([regex]::Matches($code, '(?i)CREATE\s+(OR\s+REPLACE\s+)?FUNCTION\s+([a-z_]+\.[a-z0-9_]+)\s*\('))
+        for ($i = 0; $i -lt $heads.Count; $i++) {
+            if ($heads[$i].Groups[2].Value -notmatch '(?i)\.fn_') { continue }
+            $end = if ($i + 1 -lt $heads.Count) { $heads[$i + 1].Index } else { $code.Length }
+            $body = $code.Substring($heads[$i].Index, $end - $heads[$i].Index)
+            $tables = @($script:PropWatchedTables | Where-Object { $body -match ('(?i)\b' + $script:PropWriteVerbs + [regex]::Escape($_) + '\b') })
+            if ($tables.Count -eq 0) { continue }
+            # Ueberladungen teilen sich einen Namen: ihre Tabellen zusammenfuehren.
+            $name = $heads[$i].Groups[2].Value.ToLowerInvariant()
+            $prev = if ($out.ContainsKey($name)) { @($out[$name] -split ', ') } else { @() }
+            $out[$name] = (@($prev + $tables | Select-Object -Unique) -join ', ')
         }
     }
     return $out

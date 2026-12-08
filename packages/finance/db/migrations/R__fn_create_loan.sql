@@ -41,7 +41,7 @@
 --   anfaengliche Tilgung; voraussichtliche Restschuld zum Zinsbindungs-/Laufzeitende bei gleichem Zins, ohne
 --   Sondertilgung), card_lines, effective {aufgeloeste Datumsfelder + first_payment_date (Anker); mit installment_count
 --   zusaetzlich installment_count, monthly_annuity, term_end_date}} | {ok:false, reason}
---   ohne Write (code invalid_date bei unaufloesbarem Datum): Buchungstag, Zinssatz fehlt/negativ/> 4 Nachkommastellen,
+--   ohne Write (code invalid_date bei unaufloesbarem Datum): unlesbare Zahl (fn_resolve_numeric_inputs), Buchungstag, Zinssatz fehlt/negativ/> 4 Nachkommastellen,
 --   Restschuld fehlt/<= 0/> original_amount, Betrag <= 0,
 --   Auszahlungsdatum in der Zukunft, Auszahlungskonto ohne Betrag/Datum oder bei laufendem Kredit, Laufzeitende vor
 --   Auszahlung oder vor dem Zinsbindungsende, Rate <= 0, Rate ohne first_payment_date, Rate unter dem Monatszins der
@@ -58,13 +58,13 @@ DECLARE
     v_loan_acc INT;
     v_loan_id  INT;
     v_rp_id    INT;
-    v_amount   NUMERIC  := NULLIF(p->>'original_amount', '')::numeric;
-    v_current  NUMERIC  := COALESCE(NULLIF(p->>'current_balance', '')::numeric, NULLIF(p->>'original_amount', '')::numeric);
+    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p->>'original_amount', false);
+    v_current  NUMERIC  := COALESCE(finance.fn_parse_numeric_or_null(p->>'current_balance', false), v_amount);
     v_disb     DATE;
-    v_irate    NUMERIC  := NULLIF(p->>'interest_rate', '')::numeric;
+    v_irate    NUMERIC  := finance.fn_parse_numeric_or_null(p->>'interest_rate', false);
     v_fixed    DATE;
     v_term_end DATE;
-    v_annuity  NUMERIC  := NULLIF(p->>'monthly_annuity', '')::numeric;
+    v_annuity  NUMERIC  := finance.fn_parse_numeric_or_null(p->>'monthly_annuity', false);
     v_dom      SMALLINT := NULLIF(p->>'schedule_day_of_month', '')::smallint;
     v_first    DATE;
     v_debit    INT      := (p->>'debit_account_id')::int;
@@ -85,7 +85,12 @@ DECLARE
     v_missing   TEXT[];
     v_labels    TEXT[];
     v_inst_end  DATE;
+    v_nums      JSONB;
 BEGIN
+    v_nums := finance.fn_resolve_numeric_inputs(p,
+                  ARRAY['original_amount', 'current_balance', 'interest_rate', 'monthly_annuity']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- relative Datumsangaben ("in 2 weeks", "+10 years") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p,
                    ARRAY['disbursement_date', 'interest_rate_fixed_until', 'term_end_date', 'first_payment_date']);
@@ -242,7 +247,7 @@ BEGIN
     SELECT l.name INTO v_sim FROM finance.loans l
       LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(l.recurring_payment_id, v_today)
      WHERE l.status IN ('active', 'paused') AND NULLIF(btrim(p->>'lender'), '') IS NOT NULL
-       AND lower(btrim(l.lender)) = lower(btrim(p->>'lender'))
+       AND core.fn_text_same(l.lender, p->>'lender')
        AND (l.original_amount = v_amount OR (v_amount IS NULL AND abs(rc.amount) = v_annuity))
      ORDER BY l.id LIMIT 1;
 

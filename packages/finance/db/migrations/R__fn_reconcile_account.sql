@@ -4,13 +4,13 @@
 --   fn_get_balance_as_of(Konto, Stichtag) -- nicht mit dem heutigen Saldo, sonst galt eine spaetere Buchung als
 --   Differenz -- und legt bei Differenz eine Korrekturbuchung (category='reconciliation') am Stichtag an; aktualisiert
 --   last_reconciled_balance/last_reconciled_at. Der bestaetigte Saldo wird auf die Waehrungseinheit des Kontos
---   gerundet (currencies.minor_unit), bevor verglichen/gespeichert wird.
+--   gerundet (fn_round_money), bevor verglichen/gespeichert wird.
 --   Eingabe jsonb: account_id, confirmed_balance (Pflicht), reconciliation_date (opt -> heute; relativ wie "yesterday"
 --   erlaubt), notes (opt).
 --   Betraege nativ in der Kontowaehrung (currency im Return fuer Tool/Approval).
 --   Korrigierbar (kein Write) -> {ok:false, reason} ueber finance.fn_reconcile_blocker (eine Adresse mit Batch +
 --   Vorschau): Depot-/Kreditkonto; Stichtag in der Zukunft; Stichtag vor dem letzten Abgleich; vorher (ohne Sperre)
---   fehlender/leerer confirmed_balance; nicht aufloesbares Datum -> {ok:false, code:'invalid_date'}.
+--   fehlender/leerer/unlesbarer confirmed_balance (fn_resolve_numeric_inputs); nicht aufloesbares Datum -> {ok:false, code:'invalid_date'}.
 --   Offene Vorkommen: der bestaetigte Saldo enthaelt alle Bewegungen bis zum Stichtag. Offene
 --   Dauerauftrags-Vorkommen dieses Kontos (Quelle oder Transfer-Ziel) mit Faelligkeit <= Stichtag - 10 Tage und offene
 --   Zins-Vorkommen mit value_date <= Stichtag - 10 sind damit erledigt (passiert oder ausgefallen, der Saldo sagt es)
@@ -28,20 +28,23 @@ CREATE OR REPLACE FUNCTION finance.fn_reconcile_account(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_account   INT     := (p->>'account_id')::int;
-    v_confirmed NUMERIC := NULLIF(p->>'confirmed_balance', '')::numeric;
+    v_confirmed NUMERIC := finance.fn_parse_numeric_or_null(p->>'confirmed_balance', false);
     v_date      DATE;
     v_db_bal    NUMERIC;
     v_diff      NUMERIC;
     v_tx_id     INT;
     v_currency  TEXT;
-    v_minor     SMALLINT;
     v_reason    TEXT;
     v_after     NUMERIC;
     v_skipped   INT := 0;
     v_n         JSONB;
     v_skip_list JSONB;
     v_dates     JSONB;
+    v_nums      JSONB;
 BEGIN
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['confirmed_balance']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- relative Datumsangabe ("yesterday") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p, ARRAY['reconciliation_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
@@ -64,11 +67,9 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', v_reason);
     END IF;
 
-    SELECT a.currency, c.minor_unit INTO v_currency, v_minor
-    FROM finance.accounts a JOIN finance.currencies c ON c.code = a.currency
-    WHERE a.id = v_account;
+    SELECT a.currency INTO v_currency FROM finance.accounts a WHERE a.id = v_account;
 
-    v_confirmed := ROUND(v_confirmed, COALESCE(v_minor, 2));
+    v_confirmed := finance.fn_round_money(v_confirmed, v_currency);
     v_db_bal    := finance.fn_get_balance_as_of(v_account, v_date);
     v_diff      := v_confirmed - v_db_bal;
 

@@ -30,7 +30,7 @@ DECLARE
     v_goal   INT     := NULLIF(p->>'savings_goal_id', '')::int;
     v_from   INT     := NULLIF(p->>'from_account_id', '')::int;
     v_to     INT     := NULLIF(p->>'to_account_id', '')::int;
-    v_amount NUMERIC := NULLIF(p->>'amount', '')::numeric;
+    v_amount NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);   -- unlesbar lehnt der Aufrufer schon ab
     v_gname  TEXT;
     v_res    RECORD;
     v_fname  TEXT; v_fccy TEXT; v_ftype finance.account_type; v_fdepot BOOLEAN;

@@ -37,7 +37,7 @@ BEGIN
     EXCEPTION WHEN OTHERS THEN
         v_version := NULL;
     END;
-    IF v_chat !~ '^[0-9]{1,18}$' OR (agent.fn_resolve_sender(v_chat::bigint)->>'role') IS DISTINCT FROM 'owner' THEN
+    IF NOT core.fn_chat_id_numeric(v_chat) OR (agent.fn_resolve_sender(v_chat::bigint)->>'role') IS DISTINCT FROM 'owner' THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'owner_only');
     END IF;
     SELECT * INTO v_plan FROM core.fn_household_plan_active(v_domain);

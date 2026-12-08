@@ -6,7 +6,9 @@
 --   Die zulaessige Form steht zusaetzlich als CHECK an agent.chat_prompts.chat_id (core.fn_chat_id_ok).
 --   Rueckgabe {found, person_id, role[, test:true]}.
 --   Familie: core.fn_chat_id_ok(p_chat_id) -> boolean (numerisch bis 18 Stellen oder Test-Sentinel).
---   Tests: tests/db/core/test_chat_prompts.sql
+--            core.fn_chat_id_numeric(p_chat_id) -> boolean (nur numerisch bis 18 Stellen, ohne Test-Sentinel; NULL/leer -> false,
+--            nie NULL). Die eine Adresse der strengen Chat-ID-Pruefung vor jedem ::bigint-Cast (19 Ziffern koennen bigint sprengen).
+--   Tests: tests/db/core/test_chat_prompts.sql, tests/db/core/test_fn_chat_id_numeric.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_chat_id_ok(p_chat_id text)
 RETURNS boolean
@@ -14,6 +16,14 @@ LANGUAGE sql IMMUTABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
     SELECT COALESCE(p_chat_id ~ '^([0-9]{1,18}|test_[A-Za-z0-9_-]{1,60})$', false);
+$$;
+
+CREATE OR REPLACE FUNCTION core.fn_chat_id_numeric(p_chat_id text)
+RETURNS boolean
+LANGUAGE sql IMMUTABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+    SELECT COALESCE(p_chat_id ~ '^[0-9]{1,18}$', false);
 $$;
 
 CREATE OR REPLACE FUNCTION core.fn_chat_person(p_chat_id text)
@@ -24,7 +34,7 @@ AS $$
 DECLARE
     v_pid text;
 BEGIN
-    IF COALESCE(p_chat_id, '') ~ '^[0-9]{1,18}$' THEN
+    IF core.fn_chat_id_numeric(p_chat_id) THEN
         RETURN agent.fn_resolve_sender(p_chat_id::bigint);
     END IF;
     IF core.fn_chat_id_ok(p_chat_id) THEN

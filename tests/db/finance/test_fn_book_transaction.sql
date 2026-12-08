@@ -103,6 +103,17 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS fn_book_transaction [bad direction -> ok:false]';
 
+  -- TEST 4b: direction fehlt -> {ok:false}, keine Buchung (NULL NOT IN griffe sonst nicht, das Vorzeichen fiele still auf Zufluss)
+  SELECT finance.fn_book_transaction(jsonb_build_object(
+    'account_id', v_acct_id, 'amount', '50', 'description', 'Ohne Richtung',
+    'transaction_date', CURRENT_DATE::text
+  )) INTO v_result;
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM false
+     OR EXISTS (SELECT 1 FROM finance.transactions WHERE account_id = v_acct_id AND description = 'Ohne Richtung') THEN
+    RAISE EXCEPTION 'FAIL fn_book_transaction [missing direction]: erwartet ok=false ohne Buchung, got %', v_result;
+  END IF;
+  RAISE NOTICE 'PASS fn_book_transaction [missing direction -> ok:false]';
+
   -- TEST 5: amount <= 0 -> {ok:false}
   SELECT finance.fn_book_transaction(jsonb_build_object(
     'account_id', v_acct_id, 'amount', '0', 'direction', 'inflow',

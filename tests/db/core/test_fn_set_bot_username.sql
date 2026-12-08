@@ -30,8 +30,8 @@ BEGIN
 
   -- Ungueltig: Daten-Ablehnung, Wert bleibt
   r := core.fn_set_bot_username('ab');
-  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'invalid_name' THEN
-    RAISE EXCEPTION 'FAIL: zu kurz: %', r; END IF;
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'invalid_name' OR COALESCE(r->>'reason', '') = '' THEN
+    RAISE EXCEPTION 'FAIL: zu kurz (code und reason erwartet): %', r; END IF;
   r := core.fn_set_bot_username(E'muster_bot\n');
   IF (r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL: Zeilenumbruch: %', r; END IF;
   r := core.fn_set_bot_username('muster bot');

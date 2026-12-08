@@ -23,7 +23,7 @@ DECLARE
     v_o     jsonb;
     l       text;
 BEGIN
-    IF v_key NOT IN ('all', 'each', 'none') THEN
+    IF v_key IS NULL OR v_key NOT IN ('all', 'each', 'none') THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'unknown_option');
     END IF;
     FOR it IN SELECT e FROM jsonb_array_elements(v_items) e LOOP

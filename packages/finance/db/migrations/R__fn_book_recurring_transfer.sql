@@ -15,7 +15,7 @@
 --   negativ wie rp.amount), plan_amount (laut Plan), effective}; amount/plan_amount/effective wie der Zahlungs-Pfad von
 --   fn_book_recurring_occurrence.
 --   ok:false ohne Write und ohne RAISE: {reason} bei kein-Transfer (target NULL), Konto ohne freie Buchung
---   (fn_bookable_account_reason), amount <= 0 oder fehlendem FX-Kurs; {code:'already_booked'} (hat Vorrang vor den
+--   (fn_bookable_account_reason), amount <= 0 oder unlesbar (fn_resolve_numeric_inputs) oder fehlendem FX-Kurs; {code:'already_booked'} (hat Vorrang vor den
 --   Pruefungen danach); {code:'before_opening', reason} je Bein-Konto (fn_opening_balance_reason; reason lenkt aufs
 --   Ueberspringen, z. B. umgezogener Sparziel-Topf mit einem Vorkommen vor dessen Stichtag); {code:'reconciled'} je
 --   Bein-Konto (Quelle und Ziel): Buchungsdatum <= letzter Abgleich (fn_reconciled_reason; ein abgeglichenes Ziel
@@ -29,7 +29,7 @@ DECLARE
     v_rp_id    INT  := (p->>'recurring_payment_id')::int;
     v_due      DATE := (p->>'due_date')::date;
     v_date     DATE;
-    v_override NUMERIC := NULLIF(p->>'amount', '')::numeric;
+    v_override NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
     v_from     INT;
     v_to       INT;
     v_amount   NUMERIC;
@@ -46,7 +46,11 @@ DECLARE
     v_reason   TEXT;
     v_group    UUID := gen_random_uuid();
     v_dates    JSONB;
+    v_nums     JSONB;
 BEGIN
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['amount']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- due_date kommt aus dem DB-Lookup (Vorkommen-Identitaet), nie vom LLM -> nicht aufgeloest.
     v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;

@@ -62,7 +62,7 @@
 --   finance.bank_todos, bank_stop setzt zusaetzlich den Merker finance:bank_end ueber fn_bank_stop_note_told) + optional
 --   savings_squeeze (fn_savings_squeeze_fold, nur bei Raten-Aenderung: neu gerechnet, angelegt, reaktiviert, Topf
 --   gewechselt, Beitraege gestoppt) (Post-State-Vertrag: kein Echo der Eingabe reserve_account_id). Korrigierbar
---   (target<=0, Zieldatum nicht in der Zukunft, reserve==funding, Reserve-Konto kein aktives saldo-basiertes Konto,
+--   (unlesbare Zahl (fn_resolve_numeric_inputs), target<=0, Zieldatum nicht in der Zukunft, reserve==funding, Reserve-Konto kein aktives saldo-basiertes Konto,
 --   Topf fuer eine neue Rate fehlt, Status completed/cancelled (-> close_savings_goal), Sparplan nicht gefunden/
 --   mehrdeutig, link eines schon an ein anderes Ziel gebundenen Plans (kein stilles Umhaengen), unlink eines
 --   nicht-gebundenen Plans, unbekannter status) -> {ok:false}. RAISE bei unbekannter goal_id und wenn das Reaktivieren
@@ -74,7 +74,7 @@ CREATE OR REPLACE FUNCTION finance.fn_set_savings_goal(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_id        INT     := (p->>'goal_id')::int;
-    v_target    NUMERIC := NULLIF(p->>'target_amount', '')::numeric;
+    v_target    NUMERIC := finance.fn_parse_numeric_or_null(p->>'target_amount', false);
     v_tdate     DATE;
     v_status    finance.goal_status;   -- Cast erst nach dem Enum-Guard
     v_reason    TEXT    := finance.fn_enum_reason('finance.goal_status'::regtype, p->>'status', 'status');
@@ -113,12 +113,12 @@ DECLARE
     v_old         JSONB;     -- fortgefuehrter Dauerauftrag (fn_goal_transfer_candidates)
     v_old_id      INT;
     v_dom         SMALLINT;
-    v_mrate       NUMERIC := NULLIF(p->>'monthly_savings_rate', '')::numeric;   -- nur Ruecklagen (Instandhaltung, Notreserve)
+    v_mrate       NUMERIC := finance.fn_parse_numeric_or_null(p->>'monthly_savings_rate', false);   -- nur Ruecklagen (Instandhaltung, Notreserve)
     v_rec        JSONB;
     v_chg         JSONB;     -- fn_change_owned_recurring
     v_rate_change NUMERIC;   -- neue Rate einer laufenden Ruecklagen-Rate
     v_kind        finance.savings_goal_kind;   -- wirksame Art (nach einer Umwidmung goal -> emergency_reserve)
-    v_tmonths     NUMERIC := NULLIF(p->>'target_months', '')::numeric;   -- nur Notreserve
+    v_tmonths     NUMERIC := finance.fn_parse_numeric_or_null(p->>'target_months', false);   -- nur Notreserve
     v_convert     BOOLEAN := false;
     v_risk_flag   TEXT    := lower(btrim(COALESCE(p->>'depot_risk_accepted', '')));   -- true = das bleibt so, false = erinnere mich wieder
     v_risk        RECORD;
@@ -130,8 +130,8 @@ BEGIN
     IF NULLIF(btrim(COALESCE(p->>'handoff_task_id', '')), '') IS NOT NULL THEN
         RETURN finance.fn_with_handoff('finance.fn_set_savings_goal(jsonb)'::regprocedure, p);
     END IF;
-    -- relative Datumsangabe ("in 2 years") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['target_date']);
+    -- relative Datumsangabe ("in 2 years") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}; unlesbare Zahl -> {ok:false}
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['target_date']), ARRAY['target_amount', 'monthly_savings_rate', 'target_months']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_tdate := NULLIF(p->>'target_date', '')::date;

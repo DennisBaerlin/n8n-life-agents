@@ -28,7 +28,7 @@
 --   execution = aufgeloeste Ausfuehrung (bank|manual|unknown, fn_transfer_executed_by) als eigenes Feld, bewusst nicht unter
 --   effective: New-FnWriteGate mischt effective in die Eingabe des echten Writes, ein abgeleitetes manual/unknown wuerde
 --   sonst fest gespeichert.
---   Korrigierbar (amount<=0 / Quelle==Ziel / Depot- oder Kreditkonto als Bein (fn_bookable_account_reason) /
+--   Korrigierbar (amount<=0 oder unlesbar / Quelle==Ziel / Depot- oder Kreditkonto als Bein (fn_bookable_account_reason) /
 --   until_free_money mit valid_to / ungueltiger executed_by / Buchungstag (fn_schedule_dom_reason) / Ablehnung von
 --   fn_transfer_free_end) -> {ok:false, reason} ohne Write; laufende/startende freistehende Zahlung gleichen Namens
 --   -> {ok:false, code:'duplicate_name', candidates} (fn_recurring_name_check); unaufloesbares Datum -> code invalid_date.
@@ -40,7 +40,8 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_from     INT      := (p->>'from_account_id')::int;
     v_to       INT      := (p->>'to_account_id')::int;
-    v_amount   NUMERIC  := (p->>'amount')::numeric;
+    -- Schalter false wie in fn_resolve_numeric_inputs; unlesbar -> {ok:false}
+    v_amount   NUMERIC  := finance.fn_parse_numeric_or_null(p->>'amount', false);
     v_interval SMALLINT := COALESCE(NULLIF(p->>'schedule_interval','')::smallint, 1);
     v_unit     finance.schedule_unit := (p->>'schedule_unit')::finance.schedule_unit;
     v_dom      SMALLINT := NULLIF(p->>'schedule_day_of_month','')::smallint;
@@ -79,7 +80,7 @@ BEGIN
     -- Korrigierbare Input-Pruefungen -> {ok:false} (kein RAISE).
     IF v_amount IS NULL OR v_amount <= 0 THEN
         RETURN jsonb_build_object('ok', false,
-            'reason', 'Transfer amount must be a positive number, got ' || COALESCE(v_amount::text,'null') || '.');
+            'reason', 'Transfer amount must be a positive number, got ' || COALESCE(p->>'amount','null') || '.');
     END IF;
     IF v_from = v_to THEN
         RETURN jsonb_build_object('ok', false,

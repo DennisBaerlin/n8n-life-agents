@@ -38,8 +38,8 @@ BEGIN
       'debit_account_id',v_giro,'first_payment_date',v_t - 40));
     v_pen := (v_res->>'pension_id')::int; v_rp := (v_res->>'recurring_payment_id')::int;
     PERFORM finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id',v_rp,'due_date',v_t - 40));
-    PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id',o.recurring_payment_id,'due_date',o.due_date))
-      FROM finance.fn_recurring_due_open(v_t - 1) o WHERE o.recurring_payment_id = v_rp;
+    INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) SELECT o.recurring_payment_id, (o.due_date)::date
+      FROM finance.fn_recurring_due_open(v_t - 1) o WHERE o.recurring_payment_id = v_rp ON CONFLICT DO NOTHING;
     v_res := finance.fn_set_pension(jsonb_build_object('pension_id',v_pen,'contribution_amount',220));
     v_head := (SELECT recurring_payment_id FROM finance.pension WHERE id = v_pen);
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'split')::boolean IS DISTINCT FROM true

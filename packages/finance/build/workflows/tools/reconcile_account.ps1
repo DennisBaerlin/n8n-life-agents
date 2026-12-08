@@ -28,6 +28,10 @@ function Build-ReconcileAccount {
             confirmed_balance   = '$(''Start'').item.json.confirmed_balance'
             reconciliation_date = '$(''Start'').item.json.reconciliation_date'
         })
+    # Zwischen Resolve und Read kann die Zeile verschwinden; ein leeres Item kaeme sonst durch 'Reconcilable?'.
+    $found = New-RequiredRowGate -Read $readBal -KeyField 'currency' -IfName 'Balance read?' -ErrName 'Account gone' `
+        -IfPos @(660, -200) -ErrPos @(770, 400) `
+        -NotFoundExpr '=The account could not be read (it may have just been removed). Call the tool again.'
 
     $ifOk = Build-If 'Reconcilable?' @(770, -160) "={{ !`$json.blocker }}" 'true' 'equals' 'boolean'
     $errBlocked = Build-ToolError 'Reconcile blocked' @(880, 240) "={{ `$('Read DB Balance').item.json.blocker }}"
@@ -104,7 +108,11 @@ function Build-ReconcileAccount {
             @( E 'Read DB Balance' ),
             @( E 'Account ambiguous' )
         ) }
-        'Read DB Balance'        = @{ main = @( ,@( E 'Reconcilable?' ) ) }
+        'Read DB Balance'        = @{ main = @( ,@( E 'Balance read?' ) ) }
+        'Balance read?'          = @{ main = @(
+            @( E 'Reconcilable?' ),
+            @( E 'Account gone' )
+        ) }
         'Reconcilable?'          = @{ main = @(
             @( E 'Dry run' ),
             @( E 'Reconcile blocked' )
@@ -127,6 +135,7 @@ function Build-ReconcileAccount {
         ) }
     }
 
+    $nodes += $found.If, $found.Err
     return Build-Workflow 'agent.finance.tool_reconcile_account' $nodes $conns `
         @{ Category = 'accounts' }
 }

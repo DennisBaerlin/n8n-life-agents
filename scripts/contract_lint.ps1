@@ -2985,11 +2985,27 @@ if ($saN.Count -ne 2 -or $saN[0].fn -ne 'foo' -or $saN[1].fn -ne 'baz') { $error
 
 # ---------------------------------------------------------------
 # (40) Lese-Knoten ohne Zeile: ein Postgres-Knoten eines Werkzeug-Workflows, der per FROM/WHERE einen Datensatz sucht (keine
-#      Aggregation, die immer eine Zeile liefert), braucht alwaysOutputData (New-RequiredRowGate setzt es). Ohne liefert n8n
-#      bei 0 Treffern kein Item, der Lauf endet still ("did not return a response") statt mit {ok:false}. Bestehende Knoten
+#      Aggregation der aeussersten Abfrage, die immer eine Zeile liefert), braucht alwaysOutputData (New-RequiredRowGate setzt
+#      es). Ohne liefert n8n bei 0 Treffern kein Item, der Lauf endet still ("did not return a response") statt mit {ok:false}. Bestehende Knoten
 #      stehen in scripts/build/read_gate_allowlist.json (Ratchet: Liste schrumpft nur, ein Eintrag ohne Treffer ist ein
 #      Fehler). Selbst-Asserts, darunter der Rueckbau des echten cancel_case-Workflows.
 # ---------------------------------------------------------------
+$rgAggRx = '(?i)\b(count|jsonb_agg|json_agg|bool_or|bool_and|array_agg|string_agg|sum|max|min)\s*'
+# Garantiert die aeusserste Abfrage eine Zeile? Unterabfragen zaehlen nicht (ihr Aggregat sagt nichts ueber die Zeilen
+# aussen), gruppierte und Fenster-Aggregate liefern bei 0 Treffern nichts. Funktions-Klammern werden zu {}.
+function Test-OuterAlwaysRow([string]$Q) {
+    $s = [regex]::Replace($Q, "(?s)\{\{.*?\}\}|'(?:[^']|'')*'|--[^\n]*|/\*.*?\*/", ' ')
+    $paren = [regex]'\(([^()]*)\)'
+    while ($paren.IsMatch($s)) {
+        $s = $paren.Replace($s, [System.Text.RegularExpressions.MatchEvaluator] { param($m)
+            if ($m.Groups[1].Value -match '(?i)^\s*(SELECT|WITH)\b') { ' _sub_ ' } else { '{' + $m.Groups[1].Value + '}' } })
+    }
+    if ($s -match '(?i)\bGROUP\s+BY\b|\bHAVING\b|\bOVER\b') { return $false }
+    if ($s -match ($rgAggRx + '\{')) { return $true }
+    # FROM in EXTRACT/substring steht innerhalb {} und ist keine Zeilenquelle.
+    while ($s -match '\{[^{}]*\}') { $s = $s -replace '\{[^{}]*\}', ' ' }
+    return $s -notmatch '(?i)(?<!\bDISTINCT\s+)\bFROM\b|\bWHERE\b'
+}
 function Get-ReadGateFindings($Wf) {
     $res = New-Object System.Collections.Generic.List[object]
     if ([string]$Wf.name -notmatch '\.tool_') { return , $res }
@@ -2997,7 +3013,7 @@ function Get-ReadGateFindings($Wf) {
         if ($n.type -ne 'n8n-nodes-base.postgres') { continue }
         $q = [string]$n.parameters.query
         if ($q -notmatch '(?is)\bFROM\s+[a-z_]+\.[a-z_]+\s' -or $q -notmatch '(?i)\bWHERE\b') { continue }
-        if ($q -match '(?i)\b(count|jsonb_agg|json_agg|bool_or|bool_and|array_agg|string_agg|sum|max|min)\s*\(') { continue }
+        if ($q -match ($rgAggRx + '\(') -and (Test-OuterAlwaysRow $q)) { continue }
         if (-not $n.alwaysOutputData) { $res.Add(@{ workflow = [string]$Wf.name; node = [string]$n.name }) }
     }
     return , $res
@@ -3034,6 +3050,11 @@ foreach ($sa in @(
     @{ n = 'ohne Gate';        w = (New-SaWf $saQ $false);                                        a = @();    want = 1 },
     @{ n = 'mit Gate';         w = (New-SaWf $saQ $true);                                         a = @();    want = 0 },
     @{ n = 'Aggregation';      w = (New-SaWf '=SELECT count(*) FROM s.t WHERE id = 1;' $false);   a = @();    want = 0 },
+    @{ n = 'Aggregat nur in Unterabfrage'; w = (New-SaWf '=SELECT t.a, (SELECT count(*) FROM s.u WHERE u.t_id = t.id) AS n FROM s.t t WHERE t.id = 1;' $false); a = @(); want = 1 },
+    @{ n = 'Aggregat in Funktion'; w = (New-SaWf '=SELECT coalesce(sum(a), 0) FROM s.t WHERE id = 1;' $false); a = @(); want = 0 },
+    @{ n = 'nur Unterabfragen';    w = (New-SaWf '=SELECT (SELECT count(*) FROM s.t WHERE id = 1) AS n, extract(epoch FROM now()) AS e;' $false); a = @(); want = 0 },
+    @{ n = 'gruppiert';            w = (New-SaWf '=SELECT a, count(*) FROM s.t WHERE id = 1 GROUP BY a;' $false); a = @(); want = 1 },
+    @{ n = 'Fensterfunktion';      w = (New-SaWf '=SELECT a, count(*) OVER () FROM s.t WHERE id = 1;' $false); a = @(); want = 1 },
     @{ n = 'ohne WHERE';       w = (New-SaWf '=SELECT a FROM s.t;' $false);                       a = @();    want = 0 },
     @{ n = 'Ausnahme gilt';    w = (New-SaWf $saQ $false);                                        a = $saAl;  want = 0 },
     @{ n = 'Ausnahme stale';   w = (New-SaWf $saQ $true);                                         a = $saAl;  want = 1 })) {

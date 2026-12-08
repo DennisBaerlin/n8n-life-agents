@@ -2990,6 +2990,7 @@
 - `finance.fn_rhythm_tpl(p_interval int, p_unit text) -> jsonb`
 - jsonb-Keys: --
 - Dieselbe Regel wie der Karten-Helfer Get-FinanceRhythmLine (hitl_lines.ps1): Intervall 1 oder 3/6/12 Monate -> ein Wort (finance.tpl.plain mit finance.enum.credit_rhythm: monatlich, vierteljaehrlich ...), sonst finance.tpl.every_unit („alle n <Einheit>“, finance.enum.schedule_unit). Gerendert beim Senden in der Sprache des Empfaengers. Eingabe: p_interval (NULL -> 1), p_unit (day/week/month/year). Rueckgabe: core.fn_ui_tpl-Objekt. Konsument: fn_create_account (Kartenzeile der Gebuehr). Tests: tests/db/finance/test_fn_create_account.sql (Block 14)
+
 ## finance.fn_round_money (READ HELPER) -- Betrag auf die Nachkommastellen seiner Waehrung runden
 - `finance.fn_round_money(p_amount numeric, p_currency text) -> numeric`
 - jsonb-Keys: --

@@ -41,7 +41,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const n = $input.all().length;\nif (n !== 1) throw new Error('core.sub_send_chat_prompt: genau ein Eintrag je Aufruf, bekommen ' + n + ' (Aufrufer mit executeWorkflow mode each)');\nreturn $input.all();"
+        "jsCode": "const n = $input.all().length;\nif (n !== 1) throw new Error('core.sub_send_chat_prompt: expects exactly one item per call, got ' + n + ' (call it with executeWorkflow mode each)');\nreturn $input.all();"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,

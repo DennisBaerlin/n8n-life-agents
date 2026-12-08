@@ -10,12 +10,12 @@ function Build-CoreSubSendChatPrompt {
     # send_next: 'true' = faellige Frage senden, 'text' = die offene Frage ohne Bild erneut (Knopf Als Text zeigen, then:'text').
     $trig = Build-Trigger @('replied', 'run_started_at', 'send_next', 'note_text', 'choice_json', 'agent') @(-1100, 0)
 
-    # Jeder Knoten unten liest $('Start').first(): mehrere Eintraege in einem Lauf schickten die Frage des ersten Chats mehrfach
+    # Read prompt und Build prompt lesen $('Start').first(): mehrere Eintraege in einem Lauf schickten die Frage des ersten Chats mehrfach
     # und die der anderen nie. Darum laut abbrechen (ohne onError, vor jedem Zustandswechsel); wer je Chat sendet, ruft mit Mode each.
     $one = [ordered]@{
         parameters = [ordered]@{ jsCode = @'
 const n = $input.all().length;
-if (n !== 1) throw new Error('core.sub_send_chat_prompt: genau ein Eintrag je Aufruf, bekommen ' + n + ' (Aufrufer mit executeWorkflow mode each)');
+if (n !== 1) throw new Error('core.sub_send_chat_prompt: expects exactly one item per call, got ' + n + ' (call it with executeWorkflow mode each)');
 return $input.all();
 '@ }
         type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(-990, 0)

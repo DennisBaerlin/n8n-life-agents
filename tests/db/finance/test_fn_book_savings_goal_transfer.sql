@@ -94,6 +94,12 @@ BEGIN
     'amount',50,'direction','frobnicate','transaction_date',current_date::text)) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [bad direction]: erwartet ok=false, got %', v_res; END IF;
   RAISE NOTICE 'PASS [direction nicht im Enum -> ok:false]';
+  -- direction fehlt -> {ok:false} (NULL NOT IN griffe sonst nicht, der Uebertrag liefe als relocate)
+  SELECT finance.fn_book_savings_goal_transfer(jsonb_build_object(
+    'savings_goal_id',v_goal,'from_account_id',v_giro,'to_account_id',v_topf1,
+    'amount',50,'transaction_date',current_date::text)) INTO v_res;
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [missing direction]: erwartet ok=false, got %', v_res; END IF;
+  RAISE NOTICE 'PASS [direction fehlt -> ok:false]';
 
   -- ===================================================================================
   -- TEST 6: from==to -> {ok:false}

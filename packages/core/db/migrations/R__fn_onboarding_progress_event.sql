@@ -55,7 +55,7 @@ BEGIN
     v_household := NOT EXISTS (SELECT 1 FROM agent.guide_onboarding_state WHERE status = 'unknown');
     v_have_areas := core.fn_has_personal_onboarding_areas();
 
-    IF v_chat ~ '^[0-9]{1,18}$' THEN
+    IF core.fn_chat_id_numeric(v_chat) THEN
         v_sender := agent.fn_resolve_sender(v_chat::bigint);
     END IF;
     IF COALESCE((v_sender->>'found')::boolean, false) IS NOT TRUE THEN

@@ -86,8 +86,7 @@ BEGIN
   RAISE NOTICE 'PASS [double book -> ok:false]';
 
   -- Uebersprungen -> nicht mehr offen: r11 hat 3; 06-01 skippen -> 2.
-  SELECT finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id', r11, 'due_date', '2026-06-01')) INTO v_result;
-  IF (v_result->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [skip]: %', v_result; END IF;
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (r11, ('2026-06-01')::date) ON CONFLICT DO NOTHING;
   SELECT count(*) INTO c FROM finance.fn_recurring_due_open(v_until) WHERE recurring_payment_id = r11;
   IF c <> 2 THEN RAISE EXCEPTION 'FAIL [Skipped]: erwartet 2 nach Skip 06-01, got %', c; END IF;
   RAISE NOTICE 'PASS [Skipped] = 2 (06-01 raus)';

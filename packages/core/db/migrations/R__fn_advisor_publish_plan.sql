@@ -98,7 +98,7 @@ BEGIN
     v_perm  := COALESCE(v_perm, 'owner_only');
 
     -- per_user -> Ziel-Person == Sender (own_user_only), aus der chat_id (Numerik-Guard, nie LLM).
-    IF v_scope = 'per_user' AND p->>'chat_id' ~ '^[0-9]+$' THEN
+    IF v_scope = 'per_user' AND core.fn_chat_id_numeric(p->>'chat_id') THEN
         v_pid := agent.fn_resolve_sender((p->>'chat_id')::bigint) ->> 'person_id';
     END IF;
     -- per_user fail-closed (das echte Gate fuer unaufgeloeste Sender, vor Permission und Write).

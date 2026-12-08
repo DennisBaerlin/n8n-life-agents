@@ -27,7 +27,8 @@
 --     + savings_goal_reached {current_amount, target_amount, note}, wenn eine Erhoehung das Ziel deckt (Event-Fold).
 --     + Depot-Erhoehung: card_lines (+ card_approve_key, effective.depot_risk_shown im Probelauf; depot_risk.reminder_month
 --       nach dem Stempel) aus fn_goal_depot_risk_fold (Sparziel kurz vor dem Termin im Depot = bewusste Entscheidung).
---   ok:false ohne Write und ohne RAISE -> {reason} (bei insufficient_free_balance mit code, free, balance): amount NULL/< 0 /
+--   ok:false ohne Write und ohne RAISE -> {reason} (bei insufficient_free_balance mit code, free, balance): amount NULL/< 0/
+--     unlesbar (fn_resolve_numeric_inputs) /
 --     Ziel nicht gefunden oder nicht aktiv / Konto nicht gefunden oder nicht zuordenbar (Kredit) / Depot fuer eine
 --     Instandhaltungsruecklage / kein Geld-Konto fuer die Notreserve (fn_emergency_reserve_account_ok: aktives
 --     Geld-Konto, kein Kinderkonto) / delta = 0 (no-op) / insufficient_free_balance.
@@ -37,7 +38,7 @@ RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_goal   INT     := NULLIF(p->>'savings_goal_id', '')::int;
     v_acct   INT     := NULLIF(p->>'account_id', '')::int;
-    v_amount NUMERIC := NULLIF(p->>'amount', '')::numeric;
+    v_amount NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
     v_gname  TEXT;
     v_target NUMERIC;
     v_gstatus TEXT;
@@ -54,7 +55,11 @@ DECLARE
     v_entry  INT;
     v_cur    NUMERIC;
     v_out    JSONB;
+    v_nums   JSONB;
 BEGIN
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['amount']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     IF v_amount IS NULL OR v_amount < 0 THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'amount must be a non-negative absolute amount, got ' || COALESCE(v_amount::text, 'null')

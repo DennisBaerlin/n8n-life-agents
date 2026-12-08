@@ -65,7 +65,7 @@ BEGIN
             'Write rejected (' || v_perm || '): only adult household members (owner/partner) may open an event case.');
     END IF;
 
-    IF v_type NOT IN ('death', 'incapacity') THEN
+    IF v_type IS NULL OR v_type NOT IN ('death', 'incapacity') THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'case_type must be death or incapacity.');
     END IF;
     IF v_subject IS NULL THEN
@@ -77,7 +77,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'subject person "' || v_subject || '" is not a known household member.');
     END IF;
 
-    IF v_chat ~ '^[0-9]+$' AND core.fn_person_chat_id(v_subject) = v_chat::bigint THEN
+    IF core.fn_chat_id_numeric(v_chat) AND core.fn_person_chat_id(v_subject) = v_chat::bigint THEN
         RETURN jsonb_build_object('ok', false, 'subject_is_sender', true,
             'reason', 'You cannot open an event case for yourself — the affected person (subject) must be a DIFFERENT household member (this is a v1 limitation).');
     END IF;

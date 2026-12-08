@@ -18,7 +18,7 @@ DECLARE
     v_chat  text := COALESCE(p->>'chat_id', '');
     v_agent text := COALESCE(p->>'agent', '');
 BEGIN
-    IF v_chat !~ '^[0-9]{1,18}$' THEN
+    IF NOT core.fn_chat_id_numeric(v_chat) THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'chat_id must be a private chat id');
     END IF;
     -- Leer = der Lauf bindet niemanden (gesperrt, oder eine Abgabe, die niemand uebernahm): auch eine fruehere Bindung gilt dann nicht mehr.

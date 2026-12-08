@@ -19,6 +19,10 @@
 --       die chat_id LLM-gesteuert. Der career_advisor liest seinen Plan ueber das gebundene read_plan-Werkzeug unter
 --       der Haupt-Credential ("strikt privat").
 --
+--   Paketgrenze (core.fn_session_package): eine Paket-Rolle (<pkg>_ro/_rw) liest nur Domains, deren Berater-Zeile
+--   (core.advisors.package) ihr eigenes Paket nennt; fremde Domain oder Domain ohne Berater-Zeile -> leere Menge.
+--   Haupt-Credential, core_* und Superuser sehen alle Domains.
+--
 --   Rueckgabe: Tabelle (domain, plan_name, status, version, interview_state, plan_md, updated_at) mit den operativ
 --   relevanten Zeilen (draft + active), keine superseded-Historie. interview_state kommt gerendert: ein Abschnitt
 --   mit Themen traegt content = seine Themen als "<Thema>: <Text>" in Reihenfolge (gespeichert ist dort kein
@@ -46,19 +50,25 @@ AS $$
 -- pruefen, aber R__fn_advisor_read_plan wird alphabetisch vor R__fn_resolve_sender applied -> "function does not
 -- exist". plpgsql verschiebt die Body-Pruefung auf den ersten Aufruf (alle R da).
 DECLARE
-    v_ctx   text;
-    v_scope text;
-    v_pid   text;
+    v_ctx    text;
+    v_scope  text;
+    v_pid    text;
+    v_pkg    text;
+    v_caller text := core.fn_session_package();
 BEGIN
     -- Domain -> Plan-Context (Registry/Fallback) -> scope.
-    v_ctx   := COALESCE((SELECT a.plan_context FROM core.advisors a WHERE a.domain = p_domain), p_domain || '_planning');
+    SELECT a.plan_context, a.package INTO v_ctx, v_pkg FROM core.advisors a WHERE a.domain = p_domain;
+    IF v_caller IS NOT NULL AND v_caller IS DISTINCT FROM v_pkg THEN
+        RETURN;
+    END IF;
+    v_ctx   := COALESCE(v_ctx, p_domain || '_planning');
     v_scope := COALESCE((SELECT cs.scope FROM core.context_scopes cs WHERE cs.context_name = v_ctx), 'household');
     -- Ziel-person_id: household -> NULL; per_user -> aufgeloester Sender, sonst nichts (fail-closed).
     IF v_scope = 'per_user' THEN
         IF core.fn_is_free_sql_session() THEN
             RETURN;
         END IF;
-        IF p_chat_id ~ '^[0-9]+$' THEN
+        IF core.fn_chat_id_numeric(p_chat_id) THEN
             v_pid := agent.fn_resolve_sender(p_chat_id::bigint) ->> 'person_id';
         END IF;
         IF v_pid IS NULL THEN

@@ -64,7 +64,7 @@ DECLARE
     v_lastd  int;
     v_staled int;
 BEGIN
-    IF v_chat !~ '^[0-9]{1,18}$' THEN
+    IF NOT core.fn_chat_id_numeric(v_chat) THEN
         RETURN jsonb_build_object('ok', true, 'kind', 'none', 'example', NULL, 'offer', false, 'role', NULL, 'sees_household', false);
     END IF;
     v_sender := agent.fn_resolve_sender(v_chat::bigint);

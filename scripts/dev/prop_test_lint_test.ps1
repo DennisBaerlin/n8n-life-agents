@@ -28,13 +28,13 @@ $tree = New-TestTree @{
     "$M/R__fn_set_a.sql"  = (Fn 'finance.fn_set_a'  'UPDATE finance.recurring_payments SET amount = 1 WHERE id = 1;')
     "$M/R__fn_set_b.sql"  = (Fn 'finance.fn_set_b'  'UPDATE finance.savings_goals SET target_date = NULL WHERE id = 1;')
     "$M/R__fn_read_c.sql" = (Fn 'finance.fn_read_c' 'PERFORM 1 FROM finance.recurring_payments;')
-    "$M/R__fn_set_d.sql"  = (Fn 'finance.fn_set_d'  'UPDATE finance.accounts SET name = NULL WHERE id = 1;')
+    "$M/R__fn_set_d.sql"  = (Fn 'finance.fn_set_d'  'UPDATE finance.currencies SET name = NULL WHERE code = ''X'';')
     "$TD/test_prop_a.sql" = "BEGIN;`nDO `$`$ BEGIN`n  PERFORM finance.fn_set_a('{}'::jsonb);`n  -- finance.fn_set_b( steht nur im Kommentar`nEND `$`$;`nROLLBACK;`n"
     "$TD/test_fn_set_b.sql" = "BEGIN;`nDO `$`$ BEGIN PERFORM finance.fn_set_b('{}'::jsonb); END `$`$;`nROLLBACK;`n"
 }
 try {
     $watched = Get-PropWatchedFns -Root $tree
-    Check 'aendernd = UPDATE auf eine beobachtete Tabelle im Code (Lese-fn, andere Tabelle und Kommentar zaehlen nicht)' ((@($watched.Keys | Sort-Object) -join ',') -eq 'finance.fn_set_a,finance.fn_set_b') (@($watched.Keys | Sort-Object) -join ',')
+    Check 'aendernd = Schreiben auf eine beobachtete Tabelle im Code (Lese-fn, andere Tabelle und Kommentar zaehlen nicht)' ((@($watched.Keys | Sort-Object) -join ',') -eq 'finance.fn_set_a,finance.fn_set_b') (@($watched.Keys | Sort-Object) -join ',')
 
     $tested = @(Get-PropTestedFns -Root $tree)
     Check 'getestet = Aufruf in test_prop_*.sql (Kommentar und test_fn_*.sql zaehlen nicht)' (($tested -join ',') -eq 'finance.fn_set_a') ($tested -join ',')
@@ -53,10 +53,26 @@ try {
     Check 'Eintrag fuer eine fn mit Test ist ein Fehler (Liste schrumpft nur)' ((@($r.Errors) -join '|') -match 'finance\.fn_set_a') (@($r.Errors) -join '|')
 
     $r = Compare-PropGap -Watched $watched -Tested $tested -Allow @{ 'finance.fn_set_b' = 'Grund'; 'finance.fn_read_c' = 'Grund' }
-    Check 'Eintrag fuer eine fn ohne beobachtetes UPDATE ist ein Fehler' ((@($r.Errors) -join '|') -match 'finance\.fn_read_c') (@($r.Errors) -join '|')
+    Check 'Eintrag fuer eine fn, die keine beobachtete Tabelle aendert, ist ein Fehler' ((@($r.Errors) -join '|') -match 'finance\.fn_read_c') (@($r.Errors) -join '|')
 
     [System.IO.File]::WriteAllText((New-Item -ItemType File -Force -Path (Join-Path $tree $AL)).FullName, '[{"fn":"finance.fn_set_b","reason":"Grund"}]', $u8)
     Check 'Lint liest die Ausnahmeliste: gruen' ((Invoke-Lint $tree) -eq 0)
+
+    # Anlegen und Loeschen zaehlen wie UPDATE; zugeordnet wird je Funktionsrumpf, nicht je Datei.
+    $mix = (Fn 'finance.fn_add_e' 'INSERT INTO finance.transactions (id) VALUES (1);') +
+        (Fn 'finance.fn_read_f' 'PERFORM 1 FROM finance.transactions;') +
+        (Fn 'finance.trg_touch_g' 'DELETE FROM finance.bank_todos WHERE id = 1;') +
+        (Fn 'finance.fn_drop_h' 'DELETE FROM ONLY estate.case_tasks WHERE id = 1;')
+    [System.IO.File]::WriteAllText((New-Item -ItemType File -Force -Path (Join-Path $tree "$M/R__fn_mix.sql")).FullName, $mix, $u8)
+    $watched = Get-PropWatchedFns -Root $tree
+    $names = @($watched.Keys | Sort-Object) -join ','
+    Check 'INSERT und DELETE zaehlen; Lese-fn derselben Datei und Trigger-Helfer ohne fn_ nicht' ($names -eq 'finance.fn_add_e,finance.fn_drop_h,finance.fn_set_a,finance.fn_set_b') $names
+    Check 'Trigger-Helfer begrenzt den Rumpf der fn davor' ($watched['finance.fn_add_e'] -eq 'finance.transactions') ([string]$watched['finance.fn_add_e'])
+    Check 'Lint: INSERT- und DELETE-Schreiber ohne Test sind rot' ((Invoke-Lint $tree) -eq 2)
+    $r = Compare-PropGap -Watched $watched -Tested $tested -Allow @{ 'finance.fn_set_b' = 'Grund'; 'finance.fn_add_e' = 'Grund'; 'finance.fn_drop_h' = 'Grund' }
+    Check 'INSERT- und DELETE-Schreiber mit Eintrag samt Grund: gruen' (@($r.Errors).Count -eq 0) (@($r.Errors) -join '|')
+    [System.IO.File]::WriteAllText((New-Item -ItemType File -Force -Path (Join-Path $tree "$TD/test_prop_e.sql")).FullName, "BEGIN;`nSELECT finance.fn_add_e('{}'::jsonb), finance.fn_drop_h('{}'::jsonb);`nROLLBACK;`n", $u8)
+    Check 'INSERT- und DELETE-Schreiber mit Eigenschafts-Test: gruen' ((Invoke-Lint $tree) -eq 0)
 
     Check 'ein Name je Datei: ohne Doppel kein Fund' (@(Get-FnDefinitionDuplicates -Root $tree).Count -eq 0)
     $D = 'packages/finance/db'

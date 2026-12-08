@@ -54,7 +54,7 @@
 --   No-change: genannter Rhythmus/Betrag gleich den gespeicherten Bedingungen (feste Tage =
 --   Nutzer-Rhythmus week/1 bzw. week/2) -> kein Split; ohne weitere Felder {ok:false, code:'no_change', rhythm,
 --   amount_per_execution, monthly_amount} (geprueft vor den Split-Vorbedingungen).
---   Korrigierbar (nicht gefunden, mehrdeutig (hit_count), new_amount<=0, Stichtag<=aktueller valid_from, ueberfaellige
+--   Korrigierbar (nicht gefunden, mehrdeutig (hit_count), new_amount<=0 oder unlesbar (fn_resolve_numeric_inputs), Stichtag<=aktueller valid_from, ueberfaellige
 --   Ausfuehrung (open_due_date), reine Tag-Verlegung bei schon gebuchter/uebersprungener alter Ausfuehrung des Uebergangsmonats
 --   oder im Anlagemonat (code day_shift_booked, first_free_date), depot_execution_days ohne Rhythmus, nicht aufloesbares Datum (code invalid_date),
 --   asset_class-Format, Ablehnungen von fn_resolve_plan_schedule/fn_split_recurring_payment/
@@ -81,7 +81,7 @@ CREATE OR REPLACE FUNCTION finance.fn_set_savings_plan(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_name      TEXT              := p->>'savings_plan_name';
-    v_amount    NUMERIC           := NULLIF(p->>'new_amount', '')::numeric;
+    v_amount    NUMERIC           := finance.fn_parse_numeric_or_null(p->>'new_amount', false);
     v_unit_new  finance.schedule_unit := NULLIF(p->>'schedule_unit', '')::finance.schedule_unit;
     v_interval_new SMALLINT       := NULLIF(p->>'schedule_interval', '')::smallint;
     v_status    finance.payment_status;   -- Cast erst nach der Pruefung (unbekannter Status -> ok:false)
@@ -135,7 +135,7 @@ BEGIN
         p := jsonb_set(p, '{valid_to}', to_jsonb(((p->>'valid_to' || '-01')::date + interval '1 month' - interval '1 day')::date::text));
     END IF;
     -- relative Datumsangabe ("in 1 month") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['valid_from', 'valid_to']);
+    v_dates := finance.fn_resolve_inputs(p, ARRAY['valid_from', 'valid_to'], ARRAY['new_amount']);   -- unlesbarer Betrag -> {ok:false}
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_from := COALESCE(NULLIF(p->>'valid_from', '')::date, core.fn_today());

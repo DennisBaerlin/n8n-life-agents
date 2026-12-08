@@ -23,7 +23,7 @@ DECLARE
     v_plan   record;
     v_id     int;
 BEGIN
-    IF v_chat ~ '^[0-9]{1,18}$' THEN
+    IF core.fn_chat_id_numeric(v_chat) THEN
         v_sender := agent.fn_resolve_sender(v_chat::bigint);
     END IF;
     IF COALESCE((v_sender->>'found')::boolean, false) IS NOT TRUE OR (v_sender->>'role') IS DISTINCT FROM 'partner' THEN

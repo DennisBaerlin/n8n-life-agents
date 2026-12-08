@@ -22,7 +22,7 @@
 --   RUECKGABE: {ok:true, loan_id, recurring_payment_id (Kopf), split, previous_id (nur bei Split), effective_from (nur
 --   bei Raten-/Tagesaenderung), balance_at_fixed_until, balance_at_term_end (voraussichtliche Restschuld, loan_overview),
 --   effective (aufgeloeste relative Daten)}.
---   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, neg. Zins, Rate<=0, aktiv ohne Rate, Rate ohne ersten Termin, unbekannter status, paid_off mit Restschuld -> code use_settle_tool (tool_settle_loan bucht die Abloese), wirksame Rate unter
+--   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), neg. Zins, Rate<=0, aktiv ohne Rate, Rate ohne ersten Termin, unbekannter status, paid_off mit Restschuld -> code use_settle_tool (tool_settle_loan bucht die Abloese), wirksame Rate unter
 --   dem Monatszins der Restschuld -> {interest, payment}, Ursprungswerte bei frischem Kredit / Datum in der Zukunft /
 --   Betrag unter der Eroeffnungs-Restschuld, Laufzeit-Widerspruch, Split-Guards, interest_rate mit zu vielen
 --   Nachkommastellen oder zu gross (fn_rate_precision_reason), ungueltiger schedule_day_of_month (fn_schedule_dom_reason),
@@ -33,11 +33,11 @@ CREATE OR REPLACE FUNCTION finance.fn_set_loan(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_id          INT      := (p->>'loan_id')::int;
-    v_irate       NUMERIC  := NULLIF(p->>'interest_rate', '')::numeric;
-    v_annuity     NUMERIC  := NULLIF(p->>'monthly_annuity', '')::numeric;
+    v_irate       NUMERIC  := finance.fn_parse_numeric_or_null(p->>'interest_rate', false);
+    v_annuity     NUMERIC  := finance.fn_parse_numeric_or_null(p->>'monthly_annuity', false);
     v_dom         SMALLINT := NULLIF(p->>'schedule_day_of_month', '')::smallint;
     v_eff_from    DATE;
-    v_amount      NUMERIC  := NULLIF(p->>'original_amount', '')::numeric;
+    v_amount      NUMERIC  := finance.fn_parse_numeric_or_null(p->>'original_amount', false);
     v_disb        DATE;
     v_status      finance.loan_status;   -- Cast erst nach dem Enum-Guard
     v_reason      TEXT     := finance.fn_enum_reason('finance.loan_status'::regtype, p->>'status', 'status');
@@ -56,7 +56,12 @@ DECLARE
     v_chg         JSONB    := '{}'::jsonb;
     v_ov          RECORD;
     v_dates       JSONB;
+    v_nums        JSONB;
 BEGIN
+    -- unlesbare Zahl -> {ok:false}; sonst bliebe der alte Wert still stehen (leer = unveraendert)
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['interest_rate', 'monthly_annuity', 'original_amount']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- relative Datumsangaben ("in 1 month", "+10 years") -> ISO; nicht aufloesbar -> {ok:false,
     -- code:'invalid_date'}. Vor der no_change-Pruefung: ein aufgeloestes Datum vergleicht wie ein ISO-Datum.
     v_dates := core.fn_resolve_input_dates(p,

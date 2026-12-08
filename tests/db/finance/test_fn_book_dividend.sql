@@ -11,6 +11,8 @@ DECLARE
   v_tx_id      INT;
   v_balance    NUMERIC;
   v_div_amount NUMERIC := 42.50;
+  v_cnt        INT;
+  v_open_id    INT;
 BEGIN
 
   -- Voraussetzungen: Settlement + Depot + Holding (via Kauf)
@@ -97,6 +99,48 @@ BEGIN
     RAISE EXCEPTION 'FAIL fn_book_dividend [amount<=0]: erwartet ok=false, got %', v_result;
   END IF;
   RAISE NOTICE 'PASS fn_book_dividend [amount<=0 -> ok:false]';
+
+  -- Korrigierbare Ablehnungen ohne Schreibvorgang: je Fall ok=false und keine neue Dividenden-Zeile.
+  SELECT count(*) INTO v_cnt FROM finance.transactions WHERE category = 'dividend';
+  SELECT finance.fn_book_dividend(jsonb_build_object('account_id', v_depot_id, 'amount', v_div_amount, 'holding_id', v_holding_id)) INTO v_result;
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM false OR COALESCE(v_result->>'reason', '') = '' THEN
+    RAISE EXCEPTION 'FAIL fn_book_dividend [Depot-Konto]: erwartet ok=false mit reason, got %', v_result; END IF;
+  SELECT finance.fn_book_dividend(jsonb_build_object('account_id', v_settle_id, 'amount', 'zwoelf', 'holding_id', v_holding_id)) INTO v_result;
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL fn_book_dividend [Betrag unlesbar]: erwartet ok=false, got %', v_result; END IF;
+  SELECT finance.fn_book_dividend(jsonb_build_object('account_id', 'kein-konto', 'amount', v_div_amount, 'holding_id', v_holding_id)) INTO v_result;
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL fn_book_dividend [account_id unlesbar]: erwartet ok=false, got %', v_result; END IF;
+  SELECT finance.fn_book_dividend(jsonb_build_object('account_id', v_settle_id, 'amount', v_div_amount, 'holding_id', 'keine-position')) INTO v_result;
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL fn_book_dividend [holding_id unlesbar]: erwartet ok=false, got %', v_result; END IF;
+  UPDATE finance.accounts SET last_reconciled_at = CURRENT_DATE - 3 WHERE id = v_settle_id;
+  SELECT finance.fn_book_dividend(jsonb_build_object('account_id', v_settle_id, 'amount', v_div_amount, 'holding_id', v_holding_id,
+           'transaction_date', (CURRENT_DATE - 4)::text)) INTO v_result;
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM false OR v_result->>'code' IS DISTINCT FROM 'reconciled' THEN
+    RAISE EXCEPTION 'FAIL fn_book_dividend [vor Abgleich]: erwartet ok=false code=reconciled, got %', v_result; END IF;
+  v_open_id := (finance.fn_create_account(jsonb_build_object('name', '__test_div_open__', 'account_type', 'cash', 'currency', 'EUR',
+                  'opening_balance', 4000, 'opening_balance_date', (CURRENT_DATE - 20)::text))->>'account_id')::int;
+  SELECT finance.fn_book_dividend(jsonb_build_object('account_id', v_open_id, 'amount', v_div_amount, 'holding_id', v_holding_id,
+           'transaction_date', (CURRENT_DATE - 21)::text)) INTO v_result;
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM false OR v_result->>'code' IS DISTINCT FROM 'before_opening' THEN
+    RAISE EXCEPTION 'FAIL fn_book_dividend [im Startbetrag]: erwartet ok=false code=before_opening, got %', v_result; END IF;
+  IF (SELECT count(*) FROM finance.transactions WHERE category = 'dividend') <> v_cnt THEN
+    RAISE EXCEPTION 'FAIL fn_book_dividend [Ablehnungen]: trotz ok=false wurde gebucht'; END IF;
+  -- nach dem Abgleich-Stichtag bleibt die Buchung frei
+  SELECT finance.fn_book_dividend(jsonb_build_object('account_id', v_settle_id, 'amount', v_div_amount, 'holding_id', v_holding_id,
+           'transaction_date', (CURRENT_DATE - 2)::text)) INTO v_result;
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'FAIL fn_book_dividend [nach Abgleich]: erwartet ok=true, got %', v_result; END IF;
+  RAISE NOTICE 'PASS fn_book_dividend [Kontotyp, unlesbare Eingaben, Abgleich, Startbetrag -> ok:false ohne Buchung]';
+
+  -- Punkt bleibt Dezimalzeichen (Schalter false): drei Nachkommastellen sind kein Tausenderpunkt.
+  SELECT finance.fn_book_dividend(jsonb_build_object('account_id', v_settle_id, 'amount', '10.005', 'holding_id', v_holding_id,
+           'transaction_date', (CURRENT_DATE - 2)::text)) INTO v_result;
+  IF (v_result->>'ok')::boolean IS DISTINCT FROM true
+     OR (SELECT t.amount FROM finance.transactions t WHERE t.id = (v_result->>'transaction_id')::int) NOT BETWEEN 10 AND 10.01 THEN
+    RAISE EXCEPTION 'FAIL fn_book_dividend [drei Nachkommastellen]: erwartet rund 10, got %', v_result; END IF;
+  RAISE NOTICE 'PASS fn_book_dividend [10.005 bleibt rund 10]';
 
 END $$;
 

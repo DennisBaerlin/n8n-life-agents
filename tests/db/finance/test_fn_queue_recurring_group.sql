@@ -145,6 +145,7 @@ BEGIN
        OR (SELECT count(*) FROM finance.recurring_suggestion_dismissals d WHERE d.account_id = v_acct) <> 3 THEN
         RAISE EXCEPTION 'FAIL [G6 none]: %', r; END IF;
     IF finance.fn_prompt_answer_recurring_group('{"key":"x"}')->>'reason' <> 'unknown_option' THEN RAISE EXCEPTION 'FAIL [G6 unbekannt]'; END IF;
+    IF finance.fn_prompt_answer_recurring_group('{}')->>'reason' IS DISTINCT FROM 'unknown_option' THEN RAISE EXCEPTION 'FAIL [G6 fehlt]'; END IF;
 
     -- G6b Einzeln entscheiden, wenn nichts mehr offen ist -> already_decided, kein reply
     r := finance.fn_prompt_answer_recurring_group(jsonb_build_object('key', 'each', 'chat_id', '7901', 'lang', 'de',

@@ -32,9 +32,9 @@ DECLARE
     v_rep    text;
 BEGIN
     IF COALESCE(p->>'smalltalk', '') NOT IN ('greeting', 'ping') THEN
-        RETURN v_chat ~ '^[0-9]{1,18}$' AND COALESCE(p->>'callback', '') <> '';
+        RETURN core.fn_chat_id_numeric(v_chat) AND COALESCE(p->>'callback', '') <> '';
     END IF;
-    IF v_chat !~ '^[0-9]{1,18}$' OR COALESCE(p->>'callback', '') = '' THEN
+    IF NOT core.fn_chat_id_numeric(v_chat) OR COALESCE(p->>'callback', '') = '' THEN
         RETURN false;
     END IF;
     v_sender := agent.fn_resolve_sender(v_chat::bigint);

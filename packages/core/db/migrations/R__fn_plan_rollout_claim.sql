@@ -20,7 +20,7 @@ DECLARE
     v_dom    text;
     v_res    jsonb;
 BEGIN
-    IF v_chat !~ '^[0-9]{1,18}$' THEN RETURN v_empty; END IF;
+    IF NOT core.fn_chat_id_numeric(v_chat) THEN RETURN v_empty; END IF;
     v_sender := agent.fn_resolve_sender(v_chat::bigint);
     v_pid := v_sender->>'person_id';
     IF v_pid IS NULL THEN RETURN v_empty; END IF;

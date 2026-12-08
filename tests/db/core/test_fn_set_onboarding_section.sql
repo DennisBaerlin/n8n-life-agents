@@ -131,4 +131,20 @@ BEGIN
   RAISE NOTICE 'PASS [S3.12]';
 END $$;
 
+-- Fehlender oder unbekannter Status ist eine korrigierbare Ablehnung, kein Wurf; ueberlange chat_id ebenso.
+DO $$
+DECLARE v JSONB;
+BEGIN
+  v := core.fn_set_onboarding_section('{"package":"finance","section_key":"accounts"}'::jsonb);
+  IF (v->>'ok')::boolean IS DISTINCT FROM false OR v->>'reason' NOT LIKE 'invalid status%' THEN
+    RAISE EXCEPTION 'FAIL [status fehlt -> invalid status erwartet], got %', v; END IF;
+  v := core.fn_set_onboarding_section('{"package":"finance","section_key":"accounts","status":"done"}'::jsonb);
+  IF (v->>'ok')::boolean IS DISTINCT FROM false OR v->>'reason' NOT LIKE 'invalid status%' THEN
+    RAISE EXCEPTION 'FAIL [status unbekannt -> invalid status erwartet], got %', v; END IF;
+  v := core.fn_set_onboarding_section('{"package":"career","section_key":"profile","status":"completed","chat_id":"99999999999999999999"}'::jsonb);
+  IF (v->>'ok')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL [ueberlange chat_id -> Ablehnung ohne Wurf erwartet], got %', v; END IF;
+  RAISE NOTICE 'PASS [Ablehnung Status/chat_id]';
+END $$;
+
 ROLLBACK;

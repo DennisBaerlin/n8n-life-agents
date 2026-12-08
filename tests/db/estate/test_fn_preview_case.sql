@@ -87,5 +87,13 @@ BEGIN
     RAISE EXCEPTION 'FAIL [S3.17] "Baden-Württemberg" abgelehnt, Ablehnung nennt nicht alle Slugs: %', v_r->>'reason';
   END IF;
   RAISE NOTICE 'PASS [S3.17]';
+
+  -- Fehlende Fall-Art ist eine korrigierbare Ablehnung, kein spaeterer Wurf.
+  v_r := estate.fn_preview_case(jsonb_build_object('chat_id','111','subject_person_id','hans',
+           'event_date',(CURRENT_DATE - 2)::text));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'reason' NOT LIKE 'case_type must be%' THEN
+    RAISE EXCEPTION 'FAIL [case_type fehlt -> Ablehnung erwartet], got %', v_r;
+  END IF;
+  RAISE NOTICE 'PASS [case_type fehlt]';
 END $$;
 ROLLBACK;

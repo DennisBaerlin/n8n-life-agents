@@ -62,7 +62,7 @@ BEGIN
     'first_payment_date','2031-01-15'));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL later day [B Anlage]: %', v_res; END IF;
   v_rp := (v_res->>'recurring_payment_id')::int;
-  PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', '2031-03-15'));
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp, ('2031-03-15')::date) ON CONFLICT DO NOTHING;
   SELECT count(*) INTO v_wr FROM finance.recurring_payments;
   v_res := finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name','__test_spl2_booked__','schedule_unit','month',
     'schedule_interval',1,'depot_execution_days','20','valid_from','2031-03-20'));

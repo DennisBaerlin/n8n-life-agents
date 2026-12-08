@@ -141,7 +141,7 @@ BEGIN
         UPDATE finance.import_staging
            SET payload = payload || jsonb_build_object('pension', v_exist, 'pension_id', v_exist_id)
         WHERE batch_id = v_batch AND entity_type = 'pension_statement' AND row_no >= v_first
-          AND lower(trim(payload->>'pension')) = lower(trim(v_srow.payload->>'name'));
+          AND core.fn_text_same(payload->>'pension', v_srow.payload->>'name');
         DELETE FROM finance.import_staging WHERE id = v_srow.id;
         v_staged := v_staged - 1;
     END LOOP;

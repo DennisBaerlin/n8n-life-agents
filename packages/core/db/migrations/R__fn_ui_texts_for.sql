@@ -29,7 +29,7 @@ BEGIN
 
     -- Empfaenger: nur eine plausible Telegram-id wird aufgeloest, alles andere -> Owner (person NULL)
     BEGIN
-        IF COALESCE(p->>'chat_id', '') ~ '^[0-9]{1,18}$' THEN
+        IF core.fn_chat_id_numeric(p->>'chat_id') THEN
             v_sender := agent.fn_resolve_sender((p->>'chat_id')::bigint);
             IF COALESCE((v_sender->>'found')::boolean, false) THEN
                 v_pid := v_sender->>'person_id';

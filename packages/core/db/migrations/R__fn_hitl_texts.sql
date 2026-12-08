@@ -49,7 +49,7 @@ DECLARE
 BEGIN
     v_owner := agent.fn_ui_texts_for(v_req);   -- ohne chat_id = Owner
 
-    IF COALESCE(p->>'chat_id', '') ~ '^[0-9]{1,18}$' THEN
+    IF core.fn_chat_id_numeric(p->>'chat_id') THEN
         v_sender := agent.fn_resolve_sender((p->>'chat_id')::bigint);
         IF COALESCE((v_sender->>'found')::boolean, false) AND v_sender->>'role' IS DISTINCT FROM 'owner' THEN
             -- Keys = die schon gesammelten des Owner-Buendels (fn_ui_texts liefert jeden angefragten Key, notfalls

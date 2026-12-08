@@ -14,7 +14,7 @@ AS $$
 DECLARE
     v_sender jsonb;
 BEGIN
-    IF COALESCE(p_chat_id, '') ~ '^[0-9]{1,18}$' THEN
+    IF core.fn_chat_id_numeric(p_chat_id) THEN
         v_sender := agent.fn_resolve_sender(p_chat_id::bigint);
         IF COALESCE((v_sender->>'found')::boolean, false) THEN
             RETURN v_sender->>'person_id';

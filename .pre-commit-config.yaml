@@ -331,7 +331,7 @@ repos:
 
       - id: prop-test-lint
         priority: 10
-        name: prop_test_lint (every fn that UPDATEs a table dates, deadlines or amounts are derived from is called in a tests/db test_prop_ file or sits on the shrink-only list; fail-closed)
+        name: prop_test_lint (every fn that updates, inserts into or deletes from a table dates, deadlines or amounts are derived from is called in a tests/db test_prop_ file or sits on the shrink-only list; fail-closed)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/prop_test_lint.ps1
         pass_filenames: false

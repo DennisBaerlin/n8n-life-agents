@@ -43,7 +43,7 @@ DECLARE
     v_sender     JSONB;
 BEGIN
     IF v_q IN ('ich', 'mich', 'mir', 'mein', 'meine', 'selbst', 'i', 'me', 'my', 'myself', '나', '저', '내', '제') THEN
-        IF COALESCE(p_chat_id, '') ~ '^[0-9]{1,18}$' AND NOT core.fn_is_free_sql_session() THEN
+        IF core.fn_chat_id_numeric(p_chat_id) AND NOT core.fn_is_free_sql_session() THEN
             v_sender := agent.fn_resolve_sender(p_chat_id::bigint);
         END IF;
         IF COALESCE((v_sender->>'found')::boolean, false) THEN

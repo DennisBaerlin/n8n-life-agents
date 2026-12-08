@@ -34,7 +34,7 @@ BEGIN
         RETURN jsonb_build_object('ok', true, 'data', v_data);
     END IF;
     v_base := left(v_data, length(v_data) - 5);
-    IF v_chat ~ '^[0-9]{1,18}$' THEN
+    IF core.fn_chat_id_numeric(v_chat) THEN
         v_sender := agent.fn_resolve_sender(v_chat::bigint);
     END IF;
     v_lang := agent.fn_person_lang(v_sender->>'person_id')->>'lang';

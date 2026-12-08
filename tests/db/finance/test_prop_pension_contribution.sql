@@ -36,8 +36,8 @@ BEGIN
         IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL Q setup book: %', v_res; END IF;
       END IF;
       IF v_done = 'booked+skipped' THEN
-        PERFORM finance.fn_skip_recurring_occurrence(jsonb_build_object('recurring_payment_id',o.recurring_payment_id,'due_date',o.due_date))
-          FROM finance.fn_recurring_due_open(v_t - 1) o WHERE o.recurring_payment_id = v_rp;
+        INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) SELECT o.recurring_payment_id, (o.due_date)::date
+          FROM finance.fn_recurring_due_open(v_t - 1) o WHERE o.recurring_payment_id = v_rp ON CONFLICT DO NOTHING;
       END IF;
       CREATE TEMP TABLE ppc_before ON COMMIT DROP AS SELECT * FROM pg_temp.snap(v_rp, v_t);
 

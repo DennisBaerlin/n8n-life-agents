@@ -109,7 +109,7 @@ BEGIN
     -- Karten-Hinweis (hohe Schwelle): aktive Versicherung bei derselben Gesellschaft mit gleichem Jahresbeitrag
     SELECT i.name INTO v_sim FROM finance.active_insurances i
      WHERE NULLIF(btrim(p->>'insurance_company'), '') IS NOT NULL
-       AND lower(btrim(i.insurance_company)) = lower(btrim(p->>'insurance_company'))
+       AND core.fn_text_same(i.insurance_company, p->>'insurance_company')
        AND i.annual_premium = v_annual
      ORDER BY i.id LIMIT 1;
 

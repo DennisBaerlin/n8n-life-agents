@@ -62,7 +62,7 @@
 --   Feldname des Einzel-Tools); Instandhaltung: monthly_savings_rate; + effective aus fn_goal_depot_risk_fold}}
 --   + Notreserve: emergency_reserve (fn_emergency_reserve_status ohne month_options)
 --   + optional savings_squeeze (fn_savings_squeeze_fold, gelatcht ueber core.fn_should_notify).
---   Korrigierbar (Topf fehlt/ungeeignet, Zielbetrag<=0, Startbestand<0 oder mehr als frei, weder Datum noch Rate,
+--   Korrigierbar (unlesbare Zahl (fn_resolve_numeric_inputs), Topf fehlt/ungeeignet, Zielbetrag<=0, Startbestand<0 oder mehr als frei, weder Datum noch Rate,
 --   Datum vor first_payment, Rate ohne Abbuchungskonto, Rate in ein Depot, Sparplan nicht gefunden/mehrdeutig/schon
 --   gebunden) -> {ok:false, reason} ohne Write (kein RAISE -> kein Owner-Alert). Namens-Regel fn_entity_name_report in allen
 --   Pfaden: Dublette -> code name_exists (+ candidates, existing_names, suggested_name), Personen-Zusatz eines Geschwisters
@@ -81,7 +81,7 @@ DECLARE
     v_date    DATE;
     v_acct    INT      := NULLIF(p->>'account_id', '')::int;
     v_reserve INT      := NULLIF(p->>'reserve_account_id', '')::int;   -- Ziel-Topf (Reserve-Konto)
-    v_saved   NUMERIC  := COALESCE(NULLIF(p->>'already_saved', '')::numeric, 0);
+    v_saved   NUMERIC  := COALESCE(finance.fn_parse_numeric_or_null(p->>'already_saved', false), 0);
     v_saved_eur NUMERIC;
     v_plan_id INT;
     v_plan_monthly NUMERIC;
@@ -111,7 +111,7 @@ DECLARE
     v_rec        JSONB;     -- Empfehlung nach II. BV (fn_savings_goal_funding.recommendation)
     v_kind       TEXT     := COALESCE(NULLIF(btrim(p->>'kind'), ''), 'goal');
     v_emerg      BOOLEAN;
-    v_tmonths    NUMERIC  := NULLIF(p->>'target_months', '')::numeric;
+    v_tmonths    NUMERIC  := finance.fn_parse_numeric_or_null(p->>'target_months', false);
     v_es         JSONB;     -- fn_emergency_reserve_status (Karte)
     v_names      JSONB;     -- fn_entity_name_report
     v_reject     JSONB;
@@ -122,7 +122,7 @@ BEGIN
     END IF;
     -- relative Datumsangaben ("in 2 years") -> ISO, damit effective sie fest in den Write nach der Karte traegt
     -- (fn_savings_rate_schedule loest dieselben Keys fuer die Karte auf); nicht aufloesbar -> {ok:false, code:'invalid_date'}
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['target_date', 'first_payment_date']);
+    v_dates := finance.fn_resolve_inputs(p, ARRAY['target_date', 'first_payment_date'], ARRAY['target_amount', 'monthly_savings_rate', 'already_saved', 'target_months']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     IF finance.fn_schedule_dom_reason(v_dom) IS NOT NULL THEN
@@ -143,7 +143,7 @@ BEGIN
         END IF;
         v_re_id := v_re.id;
         -- target_amount 0 = nicht gesetzt (das Tool-Feld ist eine Zahl mit Default 0)
-        IF COALESCE(NULLIF(p->>'target_amount', '')::numeric, 0) <> 0 OR NULLIF(p->>'target_date', '') IS NOT NULL THEN
+        IF COALESCE(finance.fn_parse_numeric_or_null(p->>'target_amount', false), 0) <> 0 OR NULLIF(p->>'target_date', '') IS NOT NULL THEN
             RETURN jsonb_build_object('ok', false,
                 'reason', 'A maintenance reserve has no target amount and no target date - it keeps running with a monthly '
                        || 'rate. Leave target_amount and target_date empty (or create a normal savings goal without real_estate_name).');
@@ -182,7 +182,7 @@ BEGIN
                 'reason', 'The emergency reserve has no target date, no savings plan and no property - it is money kept on cash/Tagesgeld accounts.');
         END IF;
         -- target_amount 0 = nicht gesetzt (das Tool-Feld ist eine Zahl mit Default 0)
-        IF (COALESCE(NULLIF(p->>'target_amount', '')::numeric, 0) <> 0) = (v_tmonths IS NOT NULL) THEN
+        IF (COALESCE(finance.fn_parse_numeric_or_null(p->>'target_amount', false), 0) <> 0) = (v_tmonths IS NOT NULL) THEN
             RETURN jsonb_build_object('ok', false, 'code', 'target_required',
                 'reason', 'Give the emergency reserve target either as a fixed amount (target_amount) or as months of expenses (target_months) - exactly one.');
         END IF;
@@ -296,7 +296,7 @@ BEGIN
 
     -- Karten-Hinweis (hohe Schwelle): aktives Sparziel mit gleichem Zielbetrag und gleichem Zieldatum
     SELECT g.name INTO v_sim FROM finance.savings_goals g
-     WHERE g.status = 'active' AND g.target_amount = NULLIF(p->>'target_amount', '')::numeric AND g.target_date = v_date
+     WHERE g.status = 'active' AND g.target_amount = finance.fn_parse_numeric_or_null(p->>'target_amount', false) AND g.target_date = v_date
      ORDER BY g.id LIMIT 1;
 
     -- 1. Sparziel (target_date = vom Helper aufgeloest, egal ob genannt oder berechnet)
@@ -306,7 +306,7 @@ BEGIN
     VALUES (
         v_name,
         NULLIF(p->>'goal_type', ''),
-        CASE WHEN v_re_id IS NULL THEN NULLIF(NULLIF(p->>'target_amount', '')::numeric, CASE WHEN v_emerg THEN 0 END) END,  -- Instandhaltung: NULL; Notreserve in Monaten: NULL (Form-CHECK)
+        CASE WHEN v_re_id IS NULL THEN NULLIF(finance.fn_parse_numeric_or_null(p->>'target_amount', false), CASE WHEN v_emerg THEN 0 END) END,  -- Instandhaltung: NULL; Notreserve in Monaten: NULL (Form-CHECK)
         v_date,
         'active',
         NULLIF(p->>'priority', '')::smallint,     -- Engpass-Reihung (kleiner = wichtiger; leer=NULL=unpriorisiert)

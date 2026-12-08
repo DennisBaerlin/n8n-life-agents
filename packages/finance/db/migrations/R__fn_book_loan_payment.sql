@@ -22,7 +22,8 @@
 --   Rueckgabe: ok:true -> {ok:true, loan_payment_tx_id, principal_tx_id, payment_amount (gebuchte Rate, bei leerer
 --   Eingabe DB-abgeleitet), interest_portion, principal_amount, remaining_debt (neue Restschuld nach der Tilgung),
 --   matched_due_date (gestempeltes Vorkommen oder null), loan_status, effective}.
---   ok:false ohne Write und ohne RAISE (Ueberzahlung, Unterzahlung, nicht-positive Rate, Belastungskonto ohne freie
+--   ok:false ohne Write und ohne RAISE (Ueberzahlung, Unterzahlung, nicht-positive Rate, unlesbare payment_amount/
+--   principal_amount (fn_resolve_numeric_inputs), Belastungskonto ohne freie
 --   Buchung oder in anderer Waehrung als das Kreditkonto per fn_loan_debit_currency_reason): {reason, ...betraege};
 --   {code:'already_booked'} wenn das Vorkommen schon gebucht ist; {code:'reconciled'} wenn das Buchungsdatum <= letzter
 --   Abgleich des Belastungskontos; {code:'invalid_date'}. Bei Ueberzahlung kommt die exakte Abloesesumme
@@ -34,7 +35,7 @@ DECLARE
     v_loan_id      INT     := (p->>'loan_id')::int;
     v_loan_acc     INT     := (p->>'loan_account_id')::int;
     v_debit_acc    INT     := (p->>'debit_account_id')::int;
-    v_payment      NUMERIC := NULLIF(p->>'payment_amount', '')::numeric;   -- leer = die faellige Rate (fn_get_loan_payment_split)
+    v_payment      NUMERIC := finance.fn_parse_numeric_or_null(p->>'payment_amount', false);   -- leer = die faellige Rate (fn_get_loan_payment_split)
     v_split        JSONB;
     v_interest     NUMERIC;
     v_principal    NUMERIC;
@@ -46,7 +47,12 @@ DECLARE
     v_reason       TEXT;
     v_group        UUID := gen_random_uuid();   -- Multi-Leg: Giro-Bein + principal-Bein teilen eine group_id
     v_dates        JSONB;
+    v_nums         JSONB;
 BEGIN
+    -- unlesbare Rate/Tilgung -> {ok:false}; sonst wuerde eine unlesbare Rate still zur faelligen Rate
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['payment_amount', 'principal_amount']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- relative Datumsangaben -> ISO, bevor fn_get_loan_payment_split sie liest; effective traegt sie fest in den
     -- Write nach der Karte.
     v_dates := core.fn_resolve_input_dates(p, ARRAY['payment_date', 'due_date', 'transaction_date']);

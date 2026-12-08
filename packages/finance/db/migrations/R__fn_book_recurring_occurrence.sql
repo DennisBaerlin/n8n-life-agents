@@ -18,7 +18,8 @@
 --   von fn_book_recurring_transfer.
 --   ok:false ohne RAISE: {code:'already_booked'} (schon ein Tx fuer (rp_id, Faelligkeit)); {code:'reconciled'}
 --   (Buchungsdatum <= letzter Saldo-Abgleich des Kontos, fn_reconciled_reason; der Abgleich enthaelt die Bewegung
---   schon -> sonst Doppelzaehlung); {code:'invalid_date'}; {reason} bei amount <= 0 oder Konto ohne freie Buchung
+--   schon -> sonst Doppelzaehlung); {code:'invalid_date'}; {reason} bei amount <= 0 oder unlesbar
+--   (fn_resolve_numeric_inputs, vor jeder Pruefung) oder Konto ohne freie Buchung
 --   (fn_bookable_account_reason). Unveraendert durchgereicht: ok:false von fn_book_loan_payment (Kredit) bzw.
 --   fn_book_recurring_transfer (Transfer, z. B. before_opening). RAISE bei unbekannter rp.
 -- ============================================================
@@ -28,7 +29,7 @@ DECLARE
     v_rp_id    INT  := (p->>'recurring_payment_id')::int;
     v_due      DATE := (p->>'due_date')::date;
     v_date     DATE;
-    v_override NUMERIC := NULLIF(p->>'amount', '')::numeric;
+    v_override NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
     v_acct     INT;
     v_target   INT;
     v_amount   NUMERIC;
@@ -40,7 +41,11 @@ DECLARE
     v_loan_res JSONB;
     v_reason   TEXT;
     v_dates    JSONB;
+    v_nums     JSONB;
 BEGIN
+    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['amount']);
+    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
+    p := v_nums->'p';
     -- due_date kommt aus dem DB-Lookup (Vorkommen-Identitaet), nie vom LLM -> nicht aufgeloest.
     v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;

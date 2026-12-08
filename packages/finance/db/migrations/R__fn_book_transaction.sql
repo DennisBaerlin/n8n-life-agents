@@ -11,12 +11,12 @@
 --   description (optional, sonst Auto), transaction_date (ISO oder relativ, core.fn_resolve_input_dates; leer =
 --   heute). Die Richtung bestimmt das Vorzeichen (outflow = -, inflow = +); der Saldo wird danach per
 --   trg_finance_balance_update gepflegt. Der Betrag wird vor dem Buchen auf die Waehrungseinheit des Kontos
---   gerundet (currencies.minor_unit), damit die Rueckgabe dem gespeicherten Wert entspricht.
+--   gerundet (fn_round_money), damit die Rueckgabe dem gespeicherten Wert entspricht.
 --   Rueckgabe: ok:true -> {ok:true, tx_id (= transaction_id), amount (signiert, gerundet wie gespeichert),
 --   account_balance (neuer Saldo, nach dem Trigger gelesen), effective, card_lines (moegliche Doppelbuchung)}; bei
 --   Outflow zusaetzlich reserve_breach, wenn die Belastung den Saldo unter die fuer Sparziele reservierte Summe drueckt.
 --   ok:false ohne Write und ohne RAISE: {reason} bei ungueltiger direction, Kategorie ausserhalb der Allowlist,
---   amount <= 0, fee als inflow, interest als outflow (Strafzins = fee) oder Depot-/Kreditkonto
+--   amount <= 0 oder unlesbar (Text ueber fn_parse_numeric_or_null), fee als inflow, interest als outflow (Strafzins = fee) oder Depot-/Kreditkonto
 --   (finance.fn_bookable_account_reason; Backstop trg_finance_reject_account_type_txn); {code:'before_opening', reason}
 --   bei Buchungsdatum im Startbetrag des Kontos (fn_opening_balance_reason) und {code:'reconciled', reason} bei
 --   Buchungsdatum <= letzter Saldo-Abgleich (fn_reconciled_reason), beide gegen Doppelzaehlung, reason nennt den
@@ -26,7 +26,9 @@ CREATE OR REPLACE FUNCTION finance.fn_book_transaction(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_account INT     := (p->>'account_id')::int;
-    v_amount  NUMERIC := (p->>'amount')::numeric;
+    -- Schalter false: ohne Tausenderpunkt-Heuristik liest der Parser jede cast-gueltige Eingabe wie der Cast
+    -- ("10.005" bleibt 10.005 und rundet auf 10.01); unlesbar -> NULL -> {ok:false} unten.
+    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
     v_dir     TEXT    := p->>'direction';
     v_cat_raw TEXT    := COALESCE(NULLIF(p->>'category',''), 'other');
     v_cat     finance.transaction_category;
@@ -45,7 +47,7 @@ BEGIN
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());   -- leer = heute (DB-Default)
 
-    IF v_dir NOT IN ('inflow','outflow') THEN
+    IF v_dir IS NULL OR v_dir NOT IN ('inflow','outflow') THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Direction must be inflow or outflow, got ' || COALESCE(v_dir, 'null') || '.');
     END IF;
@@ -66,9 +68,7 @@ BEGIN
     END IF;
 
     -- Rundung auf die Waehrungseinheit des Kontos vor dem Buchen -> Rueckgabe = gespeicherter Wert.
-    v_amount := ROUND(v_amount, COALESCE((SELECT c.minor_unit FROM finance.accounts a
-                                          JOIN finance.currencies c ON c.code = a.currency
-                                          WHERE a.id = v_account), 2));
+    v_amount := finance.fn_round_money(v_amount, (SELECT a.currency FROM finance.accounts a WHERE a.id = v_account));
     IF v_amount IS NULL OR v_amount <= 0 THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Amount must be a positive number, got ' || COALESCE((p->>'amount'), 'null') || '.');

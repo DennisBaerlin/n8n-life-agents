@@ -76,7 +76,7 @@ BEGIN
                 -- per_user (career) -> katalog-basiert + person-gefiltert; household (finance) -> unveraendert.
                 v_per_user := core.fn_package_is_per_user(p_package);   -- die eine Regel (R__fn_package_is_per_user)
                 IF v_per_user THEN
-                    IF p_chat_id ~ '^[0-9]+$' THEN
+                    IF core.fn_chat_id_numeric(p_chat_id) THEN
                         v_pid := agent.fn_resolve_sender(p_chat_id::bigint) ->> 'person_id';
                     END IF;
                     -- Katalog (DISTINCT je Sektion, Owner-geseedet) LEFT JOIN die Zeile der Person; fehlt sie ->
@@ -120,7 +120,7 @@ BEGIN
 
     -- Rolle des Fragenden (nie LLM, Numerik-Guard) -> das Core-first-Gate der Paket-Agenten antwortet
     -- einem Mitglied "der Haushalt wird noch eingerichtet" statt "schick /onboarding" (das darf nur der Owner).
-    IF p_chat_id ~ '^[0-9]{1,18}$' THEN
+    IF core.fn_chat_id_numeric(p_chat_id) THEN
         v_sender := agent.fn_resolve_sender(p_chat_id::bigint);
     END IF;
 

@@ -94,4 +94,46 @@ BEGIN
   RAISE NOTICE 'PASS [5] Frei-SQL-Sitzung -> per_user-Plan leer (chat_id nicht spoofbar)';
 END $$;
 RESET SESSION AUTHORIZATION;
+
+-- TEST 7: Paketgrenze. Eine Paket-Rolle liest nur Plaene der Domain ihres eigenen Pakets (core.advisors.package);
+-- eine Domain ohne Berater-Zeile bleibt fuer Paket-Rollen zu (fail-closed).
+DO $$
+BEGIN
+  INSERT INTO core.advisors (domain, plan_context, review_fn, advisor_agent, package) VALUES
+    ('finance', 'financial_planning', 'finance.fn_advisor_review', 'agent.finance_advisor', 'finance'),
+    ('career', 'career_planning', 'career.fn_advisor_review', 'agent.career_advisor', 'career')
+  ON CONFLICT (domain) DO UPDATE SET package = EXCLUDED.package, plan_context = EXCLUDED.plan_context;
+  INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, interview_state, plan_md)
+  VALUES ('finance', NULL, 'Fin Plan', 'active', 1, '{}'::jsonb, 'FIN PLAN MD');
+END $$;
+SET LOCAL SESSION AUTHORIZATION career_ro;
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM core.fn_advisor_read_plan('finance')) <> 0 THEN
+    RAISE EXCEPTION 'FAIL [7a] career_ro las den Finanzplan (Paketgrenze fehlt)'; END IF;
+  IF (SELECT count(*) FROM core.fn_advisor_read_plan('__rp_household__')) <> 0 THEN
+    RAISE EXCEPTION 'FAIL [7b] career_ro las eine Domain ohne Berater-Zeile'; END IF;
+  RAISE NOTICE 'PASS [7a/7b] fremde Paket-Rolle -> leere Menge';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION career_rw;
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM core.fn_advisor_read_plan('finance')) <> 0 THEN
+    RAISE EXCEPTION 'FAIL [7c] career_rw las den Finanzplan (Paketgrenze fehlt)'; END IF;
+  IF (SELECT plan_md FROM core.fn_advisor_read_plan('career', '111')) IS DISTINCT FROM 'ERIKA PLAN MD' THEN
+    RAISE EXCEPTION 'FAIL [7d] career_rw liest den eigenen Plan nicht mehr'; END IF;
+  RAISE NOTICE 'PASS [7c/7d] career_rw: fremder Plan zu, eigener Plan da';
+END $$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL SESSION AUTHORIZATION finance_ro;
+DO $$
+BEGIN
+  IF (SELECT plan_md FROM core.fn_advisor_read_plan('finance')) IS DISTINCT FROM 'FIN PLAN MD' THEN
+    RAISE EXCEPTION 'FAIL [7e] finance_ro liest den eigenen Haushalts-Plan nicht'; END IF;
+  IF (SELECT count(*) FROM core.fn_advisor_read_plan('career', '111')) <> 0 THEN
+    RAISE EXCEPTION 'FAIL [7f] finance_ro las einen Karriere-Plan'; END IF;
+  RAISE NOTICE 'PASS [7e/7f] finance_ro: eigener Plan da, fremder zu';
+END $$;
+RESET SESSION AUTHORIZATION;
 ROLLBACK;

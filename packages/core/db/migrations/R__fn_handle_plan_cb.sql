@@ -70,7 +70,7 @@ DECLARE
     v_fn     text;
     v_lock   text;
 BEGIN
-    IF v_chat ~ '^[0-9]{1,18}$' THEN
+    IF core.fn_chat_id_numeric(v_chat) THEN
         v_sender := agent.fn_resolve_sender(v_chat::bigint);
     END IF;
     v_role := v_sender->>'role';
@@ -100,14 +100,14 @@ BEGIN
             v_ver   := '';
             v_topic := split_part(v_data, ':', 4);
             v_ref   := split_part(v_data, ':', 5);
-            IF v_chat !~ '^[0-9]{1,18}$' OR v_domain !~ '^[a-z][a-z0-9_]*$' OR v_topic !~ '^[a-z_]+$' OR v_ref !~ '^[0-9]{1,9}$'
+            IF NOT core.fn_chat_id_numeric(v_chat) OR v_domain !~ '^[a-z][a-z0-9_]*$' OR v_topic !~ '^[a-z_]+$' OR v_ref !~ '^[0-9]{1,9}$'
                OR split_part(v_data, ':', 6) <> '' THEN
                 RETURN jsonb_build_object('ok', false, 'reason', 'unknown_plan', 'toast', core.fn_ui_text('core.toast.area_unavailable', v_lang));
             END IF;
             v_lock := 'ask:' || v_domain || ':' || v_topic || ':' || v_ref || ':' || v_chat;
         ELSE
             v_ver := split_part(v_data, ':', 4);
-            IF v_chat !~ '^[0-9]{1,18}$' OR v_domain = '' OR split_part(v_data, ':', 5) <> '' OR (v_ver <> '' AND v_ver !~ '^[0-9]{1,9}$') THEN
+            IF NOT core.fn_chat_id_numeric(v_chat) OR v_domain = '' OR split_part(v_data, ':', 5) <> '' OR (v_ver <> '' AND v_ver !~ '^[0-9]{1,9}$') THEN
                 RETURN jsonb_build_object('ok', false, 'reason', 'unknown_plan', 'toast', core.fn_ui_text('core.toast.area_unavailable', v_lang));
             END IF;
             v_lock := v_verb || ':' || v_domain || ':' || v_chat;
@@ -160,7 +160,7 @@ BEGIN
             SELECT jsonb_agg(jsonb_build_object('task_id', e->'task_id', 'kind', e->'kind', 'text', e->'text', 'section_key', e->'section_key', 'topic', e->'topic',
                        'plan_text', left(COALESCE(
                            (SELECT t->>'content' FROM jsonb_array_elements(sec.topics) t
-                             WHERE lower(btrim(t->>'topic')) = lower(btrim(e->>'topic')) LIMIT 1),
+                             WHERE core.fn_text_same(t->>'topic', e->>'topic') LIMIT 1),
                            (SELECT string_agg((t->>'topic') || ': ' || (t->>'content'), E'\n' ORDER BY i)
                               FROM jsonb_array_elements(sec.topics) WITH ORDINALITY AS x(t, i) WHERE jsonb_typeof(t) = 'object'),
                            sec.obj->>'content', sec.obj->>'legacy_content'), 600)) ORDER BY (e->>'task_id')::int)

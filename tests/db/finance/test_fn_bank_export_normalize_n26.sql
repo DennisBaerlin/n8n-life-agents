@@ -18,9 +18,9 @@ DECLARE
         -- 3: Ueberweisung an eine IBAN mit Leerzeichen
         '["2026-09-04","2026-09-04","Erika Muster","de89 3704 0044 0532 0130 00","Debit Transfer","Miete September","Hauptkonto","-500.00","","",""]'::jsonb,
         -- 4: Gutschrift
-        '["2026-09-05","2026-09-05","Testfirma GmbH","DE02120300000000202051","Credit Transfer","Gehalt September","Hauptkonto","2500.00","","",""]'::jsonb,
+        '["2026-09-05","2026-09-05","Testfirma GmbH","DE09000000000000000001","Credit Transfer","Gehalt September","Hauptkonto","2500.00","","",""]'::jsonb,
         -- 5: Lastschrift
-        '["2026-09-05","2026-09-05","Teststrom AG","DE02500105170137075030","Direct Debit","Abschlag 09","Hauptkonto","-45.50","","",""]'::jsonb,
+        '["2026-09-05","2026-09-05","Teststrom AG","DE68000000000000000006","Direct Debit","Abschlag 09","Hauptkonto","-45.50","","",""]'::jsonb,
         -- 6: MoneyBeam ohne Referenz
         '["2026-09-06","2026-09-06","Lisa Muster","DE02100100100006820101","MoneyBeam","","Hauptkonto","50","","",""]'::jsonb,
         -- 7: unbekannter Typ -> unknown, Geld zaehlt trotzdem

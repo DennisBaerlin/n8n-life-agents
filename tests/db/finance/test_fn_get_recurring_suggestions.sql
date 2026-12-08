@@ -36,10 +36,10 @@ DECLARE
     T      DATE := core.fn_today();
     v_hdr  JSONB := '["Booking Date","Value Date","Partner Name","Partner Iban","Type","Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"]';
     c_rent CONSTANT TEXT := 'DE89370400440532013000';
-    c_job  CONSTANT TEXT := 'DE02120300000000202051';
-    c_pay  CONSTANT TEXT := 'DE02500105170137075030';
+    c_job  CONSTANT TEXT := 'DE09000000000000000001';
+    c_pay  CONSTANT TEXT := 'DE68000000000000000006';
     c_tg   CONSTANT TEXT := 'DE02100100100006820101';
-    c_hh   CONSTANT TEXT := 'DE34200400000123456789';
+    c_hh   CONSTANT TEXT := 'DE08000000000000000019';
     v_rows JSONB := '[]'::jsonb;
     v_n26  INT; v_tg INT; v_lindenbank INT; v_rp INT;
     v_p    JSONB;

@@ -32,7 +32,7 @@ DECLARE
     v_res  JSONB; v_p JSONB; v_prep JSONB; v_app JSONB; v_s JSONB;
 BEGIN
     v_giro := (finance.fn_create_account(jsonb_build_object('name', '__t_bvs_giro__', 'account_type', 'cash', 'currency', 'EUR',
-                 'bank', 'Testbank', 'account_number', 'DE02120300000000202051',
+                 'bank', 'Testbank', 'account_number', 'DE09000000000000000001',
                  'opening_balance', 1000, 'opening_balance_date', (T - 20)::text))->>'account_id')::int;
     v_bv := (finance.fn_create_account(jsonb_build_object('name', '__t_bvs_bv__', 'account_type', 'cash', 'currency', 'EUR',
                  'bank', 'Bitvavo', 'opening_balance', 0, 'opening_balance_date', (T - 20)::text))->>'account_id')::int;
@@ -128,7 +128,7 @@ DECLARE
     v_res  JSONB; v_s JSONB; v_p JSONB; v_app JSONB;
 BEGIN
     v_giro := (finance.fn_create_account(jsonb_build_object('name', '__t_bvg_giro__', 'account_type', 'cash', 'currency', 'EUR',
-                 'bank', 'Testbank', 'account_number', 'DE02500105170137075030',
+                 'bank', 'Testbank', 'account_number', 'DE68000000000000000006',
                  'opening_balance', 1000, 'opening_balance_date', (T - 20)::text))->>'account_id')::int;
     v_bv := (finance.fn_create_account(jsonb_build_object('name', '__t_bvg_bv__', 'account_type', 'cash', 'currency', 'EUR',
                  'bank', 'Bitvavo', 'opening_balance', 0, 'opening_balance_date', (T - 20)::text))->>'account_id')::int;

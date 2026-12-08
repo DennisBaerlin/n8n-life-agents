@@ -39,10 +39,10 @@ BEGIN
     IF v_n26 IS NULL OR v_tg IS NULL OR v_gg IS NULL THEN RAISE EXCEPTION 'SETUP accounts'; END IF;
 
     v_rows := jsonb_build_array(
-        pg_temp.n26_row(T - 15, 'Testfirma GmbH', 'DE02120300000000202051', 'Credit Transfer', 'Gehalt', '2000.00'),
+        pg_temp.n26_row(T - 15, 'Testfirma GmbH', 'DE09000000000000000001', 'Credit Transfer', 'Gehalt', '2000.00'),
         pg_temp.n26_row(T - 12, 'Erika Muster', 'DE89 3704 0044 0532 0130 00', 'Debit Transfer', 'Sparen', '-300.00'),
         pg_temp.n26_row(T - 10, 'Baeckerei Test', '', 'Presentment', '', '-30'),
-        pg_temp.n26_row(T - 8, 'Bondora Capital OU', 'EE382200221020145685', 'Credit Transfer', 'Erika Muster', '200.00'),
+        pg_temp.n26_row(T - 8, 'Bondora Capital OU', 'ZZ70TEST12345678000001', 'Credit Transfer', 'Erika Muster', '200.00'),
         pg_temp.n26_row(T, 'Kiosk Heute', '', 'Presentment', '', '-10'),
         pg_temp.n26_row(T - 25, 'Vor dem Schnitt', '', 'Presentment', '', '-99'));
     -- Zeitraum heute-19..gestern: 2000 - 300 - 30 + 200 = 1870 -> Stand gestern 2870, heute -10 -> App zeigt 2860
@@ -141,7 +141,7 @@ BEGIN
     END IF;
     v_rows := jsonb_build_array(
         pg_temp.n26_row(T - 25, 'Vor dem Schnitt', '', 'Presentment', '', '-99'),
-        pg_temp.n26_row(T - 10, 'Testfirma GmbH', 'DE02120300000000202051', 'Credit Transfer', 'Gehalt', '500.00'),
+        pg_temp.n26_row(T - 10, 'Testfirma GmbH', 'DE09000000000000000001', 'Credit Transfer', 'Gehalt', '500.00'),
         pg_temp.n26_row(T - 5, 'Baeckerei Test', '', 'Presentment', '', '-40.00'));
     -- Export erklaert 1000 + 460 = 1460; die App zeigt 1435 (Karte -25 vorgemerkt, noch nicht im Export)
     v_p := jsonb_build_object('source', 'file', 'account_name', '__t_n26_pend__', 'closing_balance', '1435',

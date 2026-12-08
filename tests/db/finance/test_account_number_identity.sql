@@ -42,11 +42,11 @@ BEGIN
   RAISE NOTICE 'PASS (3) CHECK + UNIQUE als Backstop';
 
   -- (4)
-  v_res := finance.fn_create_account('{"name":"__t_ani_tg__","account_type":"cash","currency":"EUR","account_number":"DE11520513735120710131"}'::jsonb);
+  v_res := finance.fn_create_account('{"name":"__t_ani_tg__","account_type":"cash","currency":"EUR","account_number":"DE25000000000000000004"}'::jsonb);
   v_b := (v_res->>'account_id')::int;
   v_res := finance.fn_set_account(jsonb_build_object('account_id', v_b, 'account_number', 'DE02 1001 0010 0006 8201 01'));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL (4) set Kollision: %', v_res; END IF;
-  v_res := finance.fn_set_account(jsonb_build_object('account_id', v_b, 'account_number', 'de11 5205 1373 5120 7101 31'));
+  v_res := finance.fn_set_account(jsonb_build_object('account_id', v_b, 'account_number', 'de25 0000 0000 0000 0000 04'));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL (4) eigene Nummer: %', v_res; END IF;
   RAISE NOTICE 'PASS (4) set_account Kollision {ok:false}, eigene Nummer ok';
 
@@ -61,7 +61,7 @@ BEGIN
   SELECT * INTO r FROM finance.fn_resolve_account_by_number('DE36 0000 0000 0000 0000 00');
   IF r.id IS NOT NULL OR r.hit_count <> 0 THEN RAISE EXCEPTION 'FAIL (5) unbekannt: %', r; END IF;
   -- vollstaendige fremde IBAN mit denselben Endziffern -> kein Endziffern-Treffer
-  SELECT * INTO r FROM finance.fn_resolve_account_by_number('DE94 5001 0517 0000 0047 11');
+  SELECT * INTO r FROM finance.fn_resolve_account_by_number('DE06 0000 0000 0000 0047 11');
   IF r.id IS NOT NULL OR r.hit_count <> 0 THEN RAISE EXCEPTION 'FAIL (5) volle IBAN darf nicht per Endziffern treffen: %', r; END IF;
   RAISE NOTICE 'PASS (5) Aufloesung exakt + letzte 4 Stellen (nur maskiert) + unbekannt';
 
@@ -86,10 +86,10 @@ END $$;
 DO $$
 DECLARE v_res JSONB;
 BEGIN
-  PERFORM finance.fn_create_account('{"name":"__t_ani_imp__","account_type":"cash","currency":"EUR","account_number":"DE44500105175407324931"}'::jsonb);
+  PERFORM finance.fn_create_account('{"name":"__t_ani_imp__","account_type":"cash","currency":"EUR","account_number":"DE95000000000000000005"}'::jsonb);
   v_res := finance.fn_import_stage(jsonb_build_object('source', 'vision', 'rows', jsonb_build_array(
-    jsonb_build_object('entity_type','account','name','Girokonto 4931','account_type','cash',
-                       'account_number','DE44 5001 0517 5407 3249 31','opening_balance',100))));
+    jsonb_build_object('entity_type','account','name','Girokonto 0005','account_type','cash',
+                       'account_number','DE95 0000 0000 0000 0000 05','opening_balance',100))));
   IF (v_res->>'invalid')::int <> 1 OR (v_res->'errors'->0->>'error') NOT LIKE '%__t_ani_imp__%' THEN
     RAISE EXCEPTION 'FAIL (7) Import-Dublette per IBAN: %', v_res; END IF;
   RAISE NOTICE 'PASS (7) Import: IBAN schon vergeben -> Zeilenfehler nennt das bestehende Konto';

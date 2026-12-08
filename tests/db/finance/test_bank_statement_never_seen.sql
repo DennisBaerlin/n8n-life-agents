@@ -17,9 +17,9 @@ DECLARE
   v_giro INT; v_tg INT; v_tg2 INT; r_new INT; r_old INT; r_handy INT;
   v_res JSONB; v_prep JSONB; v_stmt JSONB; v_notes JSONB;
 BEGIN
-  v_giro := (finance.fn_create_account('{"name":"__t_ns_giro__","account_type":"cash","currency":"EUR","account_number":"DE11520513735120710131"}'::jsonb)->>'account_id')::int;
-  v_tg   := (finance.fn_create_account('{"name":"__t_ns_tg__","account_type":"cash","currency":"EUR","account_number":"DE81520513735120710132"}'::jsonb)->>'account_id')::int;
-  v_tg2  := (finance.fn_create_account('{"name":"__t_ns_tg2__","account_type":"cash","currency":"EUR","account_number":"DE81520513735120710133"}'::jsonb)->>'account_id')::int;
+  v_giro := (finance.fn_create_account('{"name":"__t_ns_giro__","account_type":"cash","currency":"EUR","account_number":"DE25000000000000000004"}'::jsonb)->>'account_id')::int;
+  v_tg   := (finance.fn_create_account('{"name":"__t_ns_tg__","account_type":"cash","currency":"EUR","account_number":"DE46000000000000000014"}'::jsonb)->>'account_id')::int;
+  v_tg2  := (finance.fn_create_account('{"name":"__t_ns_tg2__","account_type":"cash","currency":"EUR","account_number":"DE94000000000000000023"}'::jsonb)->>'account_id')::int;
   UPDATE finance.accounts SET bank = 'Lindenbank' WHERE id = v_giro;
 
   -- neu: alle zwei Wochen ab ps+1 (zwei Termine im Zeitraum, beide fehlen), nie gelaufen
@@ -42,7 +42,7 @@ BEGIN
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP reconcile: %', v_res; END IF;
 
   -- [1] Ziel-Konto zuerst: dessen Auszug ohne Zeilen fragt schon nach dem neuen Uebertrag
-  v_prep := finance.fn_statement_prepare(jsonb_build_object('account_number', 'DE81520513735120710132', 'currency', 'EUR',
+  v_prep := finance.fn_statement_prepare(jsonb_build_object('account_number', 'DE46000000000000000014', 'currency', 'EUR',
               'period_start', ps, 'period_end', pe, 'opening_balance', 0, 'closing_balance', 0, 'lines', '[]'::jsonb));
   IF (v_prep->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [1] prepare Ziel-Konto: %', v_prep; END IF;
   SELECT jsonb_agg(c) INTO v_notes FROM jsonb_array_elements(v_prep->'card_lines') c
@@ -54,7 +54,7 @@ BEGIN
 
   -- [2] Quell-Konto: zwei fehlende Termine der neuen Kette -> beide never_seen, eine Frage mit Bank und Name;
   --     die gelaufene Kette und die Lastschrift fehlen ohne never_seen
-  v_stmt := jsonb_build_object('account_number', 'DE11520513735120710131', 'currency', 'EUR',
+  v_stmt := jsonb_build_object('account_number', 'DE25000000000000000004', 'currency', 'EUR',
               'period_start', ps, 'period_end', pe, 'opening_balance', 1000, 'closing_balance', 1000, 'lines', '[]'::jsonb);
   v_prep := finance.fn_statement_prepare(v_stmt);
   IF (v_prep->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [2] prepare: %', v_prep; END IF;
@@ -86,7 +86,7 @@ BEGIN
   -- [4] Auszug buchen (Skips), Folge-Auszug: die neue Kette fehlt wieder, aber ohne never_seen und ohne Frage
   v_res := finance.fn_apply_bank_statement(v_stmt || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [4] apply: %', v_res; END IF;
-  v_prep := finance.fn_statement_prepare(jsonb_build_object('account_number', 'DE11520513735120710131', 'currency', 'EUR',
+  v_prep := finance.fn_statement_prepare(jsonb_build_object('account_number', 'DE25000000000000000004', 'currency', 'EUR',
               'period_start', ps2, 'period_end', pe2, 'opening_balance', 1000, 'closing_balance', 1000, 'lines', '[]'::jsonb));
   IF (v_prep->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [4] prepare 2: %', v_prep; END IF;
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'missing') x WHERE (x->>'recurring_payment_id')::int = r_new)

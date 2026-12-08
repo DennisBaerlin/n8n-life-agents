@@ -136,7 +136,7 @@ BEGIN
         RAISE EXCEPTION 'FAIL [Import wallet]'; END IF;
 
     -- ===== Ausschluss: IBAN-Lernen, Notreserve =====
-    IF EXISTS (SELECT 1 FROM finance.fn_resolve_account_by_number('DE02120300000000202051') x,
+    IF EXISTS (SELECT 1 FROM finance.fn_resolve_account_by_number('DE09000000000000000001') x,
                     jsonb_array_elements(x.candidates) c WHERE (c->>'id')::int = v_w) THEN
         RAISE EXCEPTION 'FAIL [IBAN-Lernen bietet wallet an]'; END IF;
     IF EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_emergency_reserve_candidates()) c WHERE c->>'name' = '__ct Bargeld Olli') THEN

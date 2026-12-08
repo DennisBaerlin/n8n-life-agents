@@ -24,7 +24,7 @@ Quellen, in dieser Reihenfolge:
 
 1. Die Befund-Liste aus den Args bzw. der Leitung (z. B. Bericht der Routine `live-findings`, ein privates Dokument im Konto des Owners — nie ins Repo kopieren, nur lesen und neu erfinden).
 2. Privates Backlog .local/BACKLOG.md im Haupt-Checkout (offene Fehler/Fehlrouten), `git log --oneline` des Bereichs seit dem letzten Abgleich (Fix-Commits ohne Test).
-3. Lesender Zugriff auf das Live-System nur, wenn die Leitung ihn freigegeben hat (Memory `live-system-read-permission`, Rezept `owner-instance-ssh-access`): Gespräche, Fehler-Alerts, Ausführungsfehler. Nie schreiben, nie Roh-Auszüge in Chat/Commit.
+3. Lesender Zugriff auf das Live-System nur, wenn die Leitung ihn freigegeben hat (Weg und Rezept: `/live-findings` *Harte Grenzen*): Gespräche, Fehler-Alerts, Ausführungsfehler. Nie schreiben, nie Roh-Auszüge in Chat/Commit.
 4. Fehlschläge der Gratis-Gates (CI-Ampel `scripts/check_ci_status.ps1`).
 
 Halte je Befund in einem Satz fest: Nutzer-Äußerung (sinngemäß), erwartetes Verhalten, tatsächliches Verhalten, betroffene Schicht (Routing / Prompt / Tool-Description / DB-Gesetz / Workflow). Erfundene Beispielwerte, nie Live-Werte, nie der Originaltext des Gesprächs.

@@ -12,7 +12,7 @@
 ## LLM-Test-Kosten: OWNER-ONLY
 
 - `n8n_test`, `orch_test`, `e2e_test`, `judge_eval`, `multiturn_test`, `monitor_probe`, `llm_pause_probe`, `conversation_test -Real` kosten API-Credits (Owner-Fenster, Root-`CLAUDE.md` *Scripts*); Claude empfiehlt die Suite mit dem exakten Kommando (Tabelle in der Referenz).
-- Empfehlung bei: Modellwechsel, Prompt-Refactor, geänderter Tool-Description, neuem Tool (Golden), Orchestrator-Routing. Keine bei DB-Fixes, Stickies, Skript-Refactoring, Doku, Migrationen. `db_test.ps1` und `infra_test.ps1` sind gratis — immer mitlaufen lassen.
+- Empfehlung bei: Modellwechsel, Prompt-Refactor, geänderter Tool-Description, neuem Tool (Golden), Orchestrator-Routing. Keine bei DB-Fixes, Stickies, Skript-Refactoring, Doku, Migrationen. `db_test.ps1` und `infra_test.ps1` sind gratis: lokal `db_test -Filter` für die eigenen Dateien, voll samt `infra_test` auf GitHub (Charta 14).
 - **Gezielt statt alles:** nur die Fälle, die der Diff berührt (mehrere Fälle in einem Lauf: `n8n_test -Id a,b` bzw. `orch_test`/`e2e_test`, ein Lauf = ein Judge-Bundle, `judge_eval` direkt danach; Fälle aus mehreren Läufen bewertet der Judge nicht zusammen, der nächste Lauf überschreibt das Bundle; unbekannte Id bricht vor dem ersten Fall ab; eine gefilterte Fall-Datei per `-CasesFile` nur für Fälle aus anderen Dateien); eine Suite, deren Oberfläche der Diff nicht ändert, läuft nicht. Vorher dem Owner Anzahl, Grund, grobe Kosten und das Ungeprüfte nennen. Volllauf nur mit begründetem Anlass und nach Rückfrage.
 
 ## Flakiness + Quarantäne
@@ -25,7 +25,7 @@
 
 DB-Gesetze und Rollen-Perspektiv-Pflicht → `.claude/rules/sql.md`.
 
-- Inner Loop: `db_test.ps1 -Filter '*<subject>*'` (Naming `fn_X → test_fn_X` ist die Change→Test-Map); die Voll-Suite fährt der Pre-Push-Hook; Schema-/Trigger-Querschnitt → einmal voll manuell.
+- Inner Loop: `db_test.ps1 -Filter '*<subject>*'` (Naming `fn_X → test_fn_X` ist die Change→Test-Map); die Voll-Suite läuft auf GitHub (Charta 14), auch bei Schema-/Trigger-Querschnitt.
 - Jede Datei self-contained (`BEGIN … DO $$ … RAISE EXCEPTION 'FAIL: …' … $$; ROLLBACK;`).
 - Datum in DB-Tests nur über die Server-Uhr verstellen (`db_test -Date`), nie `now()` überschreiben oder eine Zeit-Funktion in den Produktcode bauen.
 

@@ -58,7 +58,7 @@ Die Vorschau serviert die echte Seite `packages/core/build/app/index.html` mit d
 
 - `scripts/dev/lib/app_preview_data.json` hat die Form exakt wie die echten Handler-Antworten (`core.fn_app_screen` → `finance.fn_app_screen_<screen>`), Werte frei erfunden. Er soll alle Zustände abdecken, die die Handler erzeugen können.
 - Erzeugt deine Änderung einen neuen Zustand (neue Pille, neuer Abschnitt, neuer Hinweis), erweitere das Modell um genau diesen Fall — sonst sieht niemand ihn, auch nicht beim nächsten Umbau. Neue Katalog-Keys müssen im Katalog existieren (die Vorschau bricht bei unbekannten Keys ab; das ist gewollt, es fängt Tippfehler).
-- Nie echte Daten, auch nicht „leicht verändert“ (`tests/fixtures/README.md`). Echte Live-Formen nur lesend vom Live-System (Erlaubnis: Memory `live-system-read-permission`), Zahlen und Namen neu erfinden, die Eigenschaft (Zustand, Rundungsfall) behalten. `privacy_lint` prüft gegen die lokale Denylist.
+- Nie echte Daten, auch nicht „leicht verändert“ (`tests/fixtures/README.md`). Echte Live-Formen nur lesend vom Live-System (lesend zum Untersuchen dauerhaft erlaubt: `docs/reference/sessions.md` *Stehende Owner-Freigaben*; Weg: `scripts/live_read.ps1`), Zahlen und Namen neu erfinden, die Eigenschaft (Zustand, Rundungsfall) behalten. `privacy_lint` prüft gegen die lokale Denylist.
 
 ## 8. Danach: Doku-Bilder und Site
 

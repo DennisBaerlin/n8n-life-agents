@@ -8,6 +8,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 - `lib/*.sh` werden gesourct (kein Shebang, kein `set -e`); `fetch_release.sh` nur Runtime (`lifeagents update`/`reconfigure`), nie von `provision.sh`.
 - **Eine Betriebsart:** Docker-Verbund (`LIFEAGENTS_RUNTIME=compose`); `lib/runtime.sh` ist die einzige Datei mit `docker` (`contract_lint` 32/33) → Referenz *Docker-Verbund*. Eine klassische Installation (ohne Docker) hält `classic_install_guard` (`lib/common.sh`) vor jeder Änderung an: sie läuft weiter, bekommt aber keine Updates.
 - `templates/` mit `@@KEY@@`-Platzhaltern; `Caddyfile.tpl` liefert nur den Baustein der öffentlichen Pfade, den der Rand lädt (`reach_edge_public_write`). Das Release-Asset baut `git archive` (Pathspec = eine Quelle, `layout_lint` L6).
+- **Alte Installationen:** Rücksicht nur so weit, wie das System des Owners sie braucht.
 
 ## Harte Regeln (bash-Kern)
 
@@ -73,4 +74,4 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 
 ## Verifikation
 
-- Lokal: `bash -n` aller Skripte + CRLF-Check + Helfer-Smoke. Volle Abnahme kalt: `bootstrap_test_stack.ps1 -Down`, danach ohne Schalter (`-Reset` spielt einen Schnappschuss zurück und testet die Erstinstallations-Zweige nicht; CI `genericity` fährt kalt) → `doctor.sh` grün, `infra_test` grün, Zweitlauf no-op.
+- Lokal: `bash -n` aller Skripte + CRLF-Check + Helfer-Smoke. Volle Abnahme kalt läuft auf GitHub (Charta 14): `genericity` mit `doctor.sh` grün und Zweitlauf no-op, `infra_test` in `free-gates` (`bootstrap_test_stack.ps1 -Reset` spielt einen Schnappschuss zurück und testet die Erstinstallations-Zweige nicht).

@@ -1,11 +1,11 @@
 ---
 name: retro-bundle
-description: Wöchentliche Routine (Freitag) – bündelt Verbesserungs-Zeilen aus dem Tagebuch der Leitung und neue Feedback-Memorys nach Ursache, höchstens drei Vorschläge mit Empfehlung und Ziel-Adresse. Ändert nichts, Bericht als privates Artefakt. Nutzen für den Wochenlauf oder auf Zuruf „Retro bündeln“.
+description: Wöchentliche Routine (Freitag) – bündelt Aufgefallenes aus dem Tagebuch der Leitung und neue Feedback-Memorys nach Ursache, höchstens drei Vorschläge mit Empfehlung und Ziel-Adresse. Ändert nichts, Bericht als privates Artefakt. Nutzen für den Wochenlauf oder auf Zuruf „Retro bündeln“.
 ---
 
 # Retro-Bündel (`/retro-bundle`)
 
-Verbesserungs-Zeilen bleiben sonst unbearbeitet im Tagebuch der Leitung liegen. Diese Routine bündelt sie nach Ursache und macht daraus wenige entscheidbare Karten. Du liest und schlägst vor; Dateien änderst du nicht, nichts committen, kein `SendMessage` an andere Sessions außer der Anmeldung bei der Leitung (`/coordinate` §1).
+Fällt einer Session etwas auf, steht es als Zeile im Tagebuch der Leitung; Vorschläge gibt es am Sprint-Ende. Diese Routine bündelt die Zeilen nach Ursache zu wenigen entscheidbaren Karten für diese Vorschläge. Du liest und schlägst vor; Dateien änderst du nicht, nichts committen, kein `SendMessage` an andere Sessions außer der Anmeldung bei der Leitung (`/coordinate` §1).
 
 ## Harte Grenzen
 
@@ -15,13 +15,13 @@ Verbesserungs-Zeilen bleiben sonst unbearbeitet im Tagebuch der Leitung liegen. 
 
 ## Kosten-Politik
 
-Ein Sonnet-Unteragent (`Explore`) sammelt alle Verbesserungs-Zeilen und neuen Feedback-Memorys und listet je Zeile Datum, Ursache, Vorschlag und Ziel-Adresse wörtlich auf; den Memory-Ordner-Pfad (System-Prompt, Abschnitt *Memory*) im Prompt mitgeben. Gruppieren, Gegenprüfen, Auswahl und Bericht (Schritte 3–6) machst du selbst.
+Ein Sonnet-Unteragent (`Explore`) sammelt alle Zeilen zu Aufgefallenem und neuen Feedback-Memorys und listet je Zeile Datum, Ursache, Vorschlag und Ziel-Adresse wörtlich auf; den Memory-Ordner-Pfad (System-Prompt, Abschnitt *Memory*) im Prompt mitgeben. Gruppieren, Gegenprüfen, Auswahl und Bericht (Schritte 3–6) machst du selbst.
 
 ## Ablauf
 
 1. **Letzter Lauf:** Datum (ISO) im Titel des letzten Artefakts `Retro-Bündel …` (`Artifact`-Liste); fehlt es, 7 Tage nehmen. Karten des letzten Berichts merken (Schritt 5).
 2. **Sammeln:**
-   - Zeilen mit `Verbesserung:` im Tagebuch `.claude/plans/leitung-journal.md` im Haupt-Checkout (per `Select-String`, nie die ganze Datei lesen), Datum ≥ letzter Lauf. Worktrees haben keins. Fehlende Datei = 0 Zeilen; eine spätere `Erledigt`-Zeile zum selben Punkt macht ihn zum Streichkandidaten.
+   - Zeilen zu Aufgefallenem im Tagebuch `.claude/plans/leitung-journal.md` im Haupt-Checkout (`Select-String -NotMatch ' (Freigabe|Merge|Push|Lauf|Erledigt):'`; nie die ganze Datei lesen), Datum ≥ letzter Lauf. Worktrees haben keins. Fehlende Datei = 0 Zeilen; eine spätere `Erledigt`-Zeile zum selben Punkt macht ihn zum Streichkandidaten.
    - Memory: Einträge vom Typ `feedback` per Grep auf `type: feedback` im Projekt-Memory-Ordner finden (der Index `MEMORY.md` nennt Typ und Datum nicht); Datum = `metadata.modified` ≥ letzter Lauf (ISO, inklusive).
 3. **Bündeln:** gleiche Ursache = ein Bündel, auch bei verschiedenem Wortlaut und Quelle. Je Bündel: wie oft, welche Quellen, Ursache in einem Satz.
 4. **Schon erledigt?** Jedes Bündel gegen den heutigen Stand prüfen = `main` plus Branches, die in `leitung-stand.md` unter Merge-Reihenfolge stehen (Skill, Hook, Skript, Root-`CLAUDE.md`, per Grep). Steht die Regel schon auf `main`: Streichkandidat. Liegt sie in so einem Branch: Karte „Branch mergen“, nicht „Regel schreiben“.

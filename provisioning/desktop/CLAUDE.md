@@ -44,4 +44,4 @@ Alle Namen an einer Stelle: `core/src/contract.rs`. Die App erwartet:
 
 ## Handliste für echte Hardware
 
-CI prüft die App nur lesend und startet kein Docker. Die Schritte, die ein Mensch auf echtem Mac oder Windows macht, stehen in `.claude/skills/desktop-hardware-test/SKILL.md` (Skill nur für den Owner; Claude liest die Datei direkt). Docker im Hintergrund zu starten hat der Owner verworfen, nicht neu vorschlagen.
+CI prüft die App nur lesend und startet kein Docker. Die Schritte, die ein Mensch auf echtem Mac oder Windows macht, stehen in `.claude/skills/desktop-hardware-test/SKILL.md` (Skill nur für den Owner; Claude liest die Datei direkt). Docker im Hintergrund zu starten hat der Owner verworfen.

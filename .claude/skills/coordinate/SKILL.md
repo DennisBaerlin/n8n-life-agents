@@ -6,27 +6,27 @@ shell: powershell
 
 # Parallele Sessions koordinieren (`/coordinate`)
 
-Es gibt genau eine leitende Session mit Merge-Hoheit (`/leitung`); alle anderen arbeiten auf eigenen Branches und melden ihr Ergebnis. Mechanik, Vorlagen und Fallgeschichten: `docs/reference/sessions.md`.
+Es gibt genau eine leitende Session mit Merge-Hoheit (`/leitung`); alle anderen arbeiten auf eigenen Branches und melden ihr Ergebnis. Mechanik und Vorlagen: `docs/reference/sessions.md`.
 
 ## 1. Beim Start: Lage prüfen
 
 - **Bypass-Modus:** Eine Session mit „Bypass permissions“ kann sich mit den übrigen nicht austauschen → anhalten und den Owner bitten, auf „Auto“ zu wechseln, danach die Anmeldung wiederholen (`docs/reference/sessions.md` *Bypass-Modus*).
+- **Rechner-Einstellungen:** Keine Session fasst `~/.claude/settings.json` an.
 - **Stand-Datei:** `.claude/plans/leitung-stand.md` im Haupt-Checkout (gitignored) ist die eine Datei für alle Sessions; schreiben darf nur die Leitung. Jede Session hält sich an `## Sperren` und `## Merge-Reihenfolge`, hier beim Laden eingespielt (`scripts/dev/lage.ps1`, vor jedem Merge-Wunsch erneut von Hand). Zusagen zwischen Sessions gelten erst, wenn sie dort stehen. Fehlt die Datei, gibt es keine Leitung (§2).
 
 !`try { & '${CLAUDE_PROJECT_DIR}/scripts/dev/lage.ps1' } catch { 'Lage nicht geladen: .\scripts\dev\lage.ps1 von Hand' }`
 
 - `ListAgents` (deferred → per `ToolSearch` laden) + `ReadNotifications`.
 - **Geplante Aufgaben** (Routine-Skills wie `/backlog-care`, `/live-findings`, `/retro-bundle`) laufen als eigene Sessions und folgen diesem Abschnitt: Ihr erster Schritt ist die Anmeldung bei der Leitung (Aufgabe, berührte Dateien), bevor sie eine Datei berühren; Ihr letzter Schritt ist der gemeinsame Schlussschritt (`docs/reference/sessions.md` *Geplante Aufgaben*).
-- **Keine anderen Sessions** → du bist Leitung, sobald eine dazukommt. Weiter mit deiner Aufgabe.
+- **Keine anderen Sessions** → weiter mit deiner Aufgabe.
 - **Andere Sessions laufen** → bei der Leitung anmelden: Aufgabe, berührte Dateien, Worktree und Branch (Titel `[Leitung] <Thema>` in `ListAgents`). Ohne Leitung per `SendMessage` an alle: „Wer leitet? Woran arbeitest du, welche Dateien fasst du an?“ (Antwortpflicht §4).
 
 ## 2. Leitung bestimmen
 
-- **Eine Leitung zur Zeit:** Sprints von zwei bis drei Tagen laufen nacheinander; ein zweites großes Thema ist der nächste Sprint, keine zweite Leitung. Höchstens ein Integrations-Branch ist offen.
+- **Eine Leitung zur Zeit:** Sprints laufen nacheinander; ein zweites großes Thema ist der nächste Sprint, keine zweite Leitung. Höchstens ein Integrations-Branch ist offen.
 - Ernennt der Owner eine Session („du bist die Leitung“) und läuft keine Leitung, gilt das vor allem Folgenden: Sie folgt `/leitung`, eine bisherige Leitung übergibt an sie, samt Stand-Datei, Integrations-Branch, offenen Merges und laufenden Tests.
 - **Leitung erkennen:** Titel mit der Marke `[Leitung] <Thema>` (`/leitung` §1); keine andere Session trägt sie. Die bestehende Leitung ist immer die, die zuerst da war.
 - **Zweite Ernennung:** Zeigt `ListAgents` schon eine Session mit der Marke, wird die ernannte Session nicht Leitung. Sie erinnert den Owner an die Regel und legt ihm eine Karte mit zwei Wegen vor: (a) empfohlen: die Aufgabe per `SendMessage` an die bestehende Leitung übergeben, die sie als Paket oder als nächsten Sprint einplant; (b) bis zum Sprint-Ende pausieren und dann die nächste Leitung werden.
-- Gibt es keine und keine Stand-Datei, übernimmt die am längsten laufende Session (`ListAgents` → „started … ago“) und teilt das allen mit.
 - Wird die Leitung beendet, übergibt sie vorher ausdrücklich an eine andere Session.
 
 ## 3. Pflichten der Leitung
@@ -35,7 +35,6 @@ Es gibt genau eine leitende Session mit Merge-Hoheit (`/leitung`); alle anderen 
 - **Push-Regeln:** Auf `main` geht nur ein Stand, für den jeder der Workflows `ci`, `free-gates` und `genericity`, den dieser Push auslösen würde, auf GitHub grün ist (lokale Windows-Gates sehen Linux-Fehler nicht). Der erste Push ist deshalb immer der Integrations-Branch, auch nach einer Push-Sperre und für einen Fix auf rotem `main`; dort auf Grün warten (*Offene Läufe*, §5); Arbeits-Branches vorher nur `ci` (Sperre R13). Einzige Ausnahme ist der Pin-Commit direkt auf einem grünen Stand. Gepusht wird nur aus `.claude/worktrees/lead-push` (Sperre R12c in `scripts/lib/rule_guards.ps1`), Branches über `.\scripts\dev\push_branch.ps1` (Ordner und Lauf-Wahl: Skript-Kopf). Den Stand von `main` prüft `scripts/main_push_guard.ps1`; ist GitHub nicht abrufbar, pusht nur der Owner im Terminal. Das Owner-Wort zu Merge oder Push nennt den Umfang (welche Branches, welche Hashes); ein „Ja“ ohne Umfang gilt nur für das, was die Leitung ihm unmittelbar davor als Liste genannt hat. Ablauf und Push-Sperre: `docs/reference/sessions.md` *Release-Ablauf*.
 - **Geschützte `main` und `v*`-Tags** (Rulesets → `CONTRIBUTING.md` *Branch protection*): Push per Admin-Bypass der CI-Pflicht, danach die CI-Ampel prüfen (`scripts/check_ci_status.ps1`). Ein fehlerhafter Tag wird nicht verschoben → neue Patch-Version.
 - **Fremd-PRs:** nie auschecken, bevor der Diff gelesen und privacy-geprüft ist; Merge nur per Squash nach Bestätigung des Owners (`docs/reference/sessions.md` *Fremd-PRs*).
-- **Statusrunde** nur für vom Owner gestartete Sessions, alle 15 Minuten per `CronCreate`, nach dem Tag `CronDelete` (`docs/reference/sessions.md` *Statusrunde*).
 - **Release-Umfang:** Vor dem Zusammenführen fragt die Leitung den Owner, welche fertigen Arbeiten in das Release kommen; gebündelt mit den übrigen Entscheidungen (`/leitung` §2).
 - **Engpässe lösen:** Wartet eine Session auf eine andere, bringt die Leitung beide direkt zusammen. Substrat-Plätze verteilt und reserviert die Leitung (`docs/reference/sessions.md` *Substrat-Plätze*).
 - Danach: bezahlte Suiten im Owner-Fenster → Master-Image + Pin-Commit → Tag → Release-Nachschau → Sprint-Ende (`/leitung` §4).
@@ -54,7 +53,7 @@ Es gibt genau eine leitende Session mit Merge-Hoheit (`/leitung`); alle anderen 
 
 Startet die Leitung Unter-Sessions selbst (`start_session`, Desktop-App), kennt die App die Verwandtschaft. Die festen Pflichten der Unter-Session stehen in `/unter-session` (der Brief nennt den Skill); hier steht das Zusammenspiel.
 
-- **Keine Statusrunde:** Die App meldet der Leitung jedes Zug-Ende einer Unter-Session als Notiz; Überblick per `list_sessions {linked:true}`. Die Leitung verlässt sich darauf nicht allein, sondern sieht selbst nach (`/leitung` §2 *Selbst kontrollieren*).
+- **Notizen:** Die App meldet der Leitung jedes Zug-Ende einer Unter-Session als Notiz; Überblick per `list_sessions {linked:true}`. Die Leitung verlässt sich darauf nicht allein, sondern sieht selbst nach (`/leitung` §2 *Selbst kontrollieren*).
 - **Adressieren:** Nachrichten gehen per `SendMessage` an die `local_…`-ID (bleibt bei Umbenennung), nicht an den `name` aus `start_session`; der Stand hält ID und Titel jeder Session (`docs/reference/sessions.md` *Sessions ansprechen*).
 - **Zustellung prüfen:** Meldet `SendMessage` „queued“, ist die Nachricht nicht gelesen. Wer auf die Antwort angewiesen ist, prüft beim nächsten eigenen Zug per `list_events`, ob sie ankam, und legt Wichtiges zusätzlich als Datei in den Notizordner der Sitzungs-Gruppe.
 - **Kein Rundruf:** Eine gestartete Unter-Session kennt ihre Leitung aus dem Brief und fragt nicht alle Sessions an (§1 entfällt bis auf Bypass und Stand-Datei); mit Sessions, deren Dateien sie berührt, spricht sie sich direkt ab (§4).

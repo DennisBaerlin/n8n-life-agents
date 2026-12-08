@@ -111,4 +111,4 @@ Auf einer Vorschau-Seite (Reserve) liest du nach „fertig“ mit `read_comments
 - Bericht an die Leitung: Branch, Commit, Okay des Owners mit Datum, Runden, Meldungen des Prüf-Agenten, Laien-Stempel, was ungeprüft blieb.
 - Gab es eine Vorschau-Seite, sie zum Löschen vorschlagen: Der Owner bestätigt jedes `delete_artifact` selbst. `.local/ui_review/<kurzname>/` entfernen, Vorschau-Server stoppen.
 - Kein Push auf `main`, kein Tag. Die Leitung merged erst nach dem Okay.
-- Haben sich Farben geändert: Abgleich der privaten Design-Vorlage laut Memory `design-vorlage`.
+- Farben geändert: Design System „n8n-life-agents“ in Claude (privat) abgleichen.

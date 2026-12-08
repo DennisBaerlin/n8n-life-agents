@@ -23,7 +23,7 @@ Strikter DAG `orchestrator → agent.<x> → tool_* → human_approval`; kein `t
 
 ## Modell-/Kosten-Politik
 
-Alle Sprachmodelle sind Claude (Register `packages/core/seed/ai_models.json`); Denk-Tiefe (`effort`) je Verbraucher bewusst: Router low, Werkzeug-Agenten medium, Berater/Panel high (Opus). Direkte Aufrufe nur über `New-AnthropicMessagesNode`; keine Sampling-Parameter (5.5 lehnt `temperature` ab). `agent.finance` und die Vision-Auswertung bleiben auf Sonnet (Haiku verlor den Vergleich, nicht neu vorschlagen).
+Alle Sprachmodelle sind Claude (Register `packages/core/seed/ai_models.json`); Denk-Tiefe (`effort`) je Verbraucher bewusst: Router low, Werkzeug-Agenten medium, Berater/Panel high (Opus). Direkte Aufrufe nur über `New-AnthropicMessagesNode`; keine Sampling-Parameter (5.5 lehnt `temperature` ab). `agent.finance` und die Vision-Auswertung bleiben auf Sonnet (Haiku verlor den Vergleich).
 
 ## Agenten & Prompt-Design
 

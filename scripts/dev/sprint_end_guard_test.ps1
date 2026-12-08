@@ -20,13 +20,13 @@ function New-Session($id, $title, $spawned, $arch, $wt = '', $branch = '', $crea
     [pscustomobject]@{ Id = $id; Title = $title; SpawnedFrom = $spawned; Archived = $arch; Worktree = $wt; Branch = $branch; Created = (T $created); Cli = '' }
 }
 $oldStand = "Sprint: S7`nSprint-Start: 2026-12-01 22:21`nSprint-Ende: 2026-12-05 10:00`nVorgänger: a, b`nNachschau fällig: 2026-12-05 12:00 (Release v0.53.0)`n"
-$journal = "- 2026-12-05 12:30 Erledigt: Nachschau v0.53.0`n- 2026-12-05 10:05 Erledigt: Prozess-Session S7 local_c0de`n"
+$journal = "- 2026-12-05 12:30 Erledigt: Nachschau v0.53.0`n"
 $base = @{
     StandText = $oldStand; JournalText = $journal; ArchStandText = ''; ArchJournalText = ''; ArchiveTime = $null
-    Tags = @([pscustomobject]@{ Name = 'v0.53.0'; Time = (T '2026-12-04 12:00') }); Now = (T '2026-12-06 09:00'); LeadId = 'local_1ead'; SelfId = 'local_1ead'
+    Tags = @([pscustomobject]@{ Name = 'v0.53.0'; Time = (T '2026-12-04 12:00') }); Now = (T '2026-12-06 09:00'); LeadId = 'local_1ead'
     Sessions = @((New-Session 'local_1ead' 'L' '' $false), (New-Session 'local_c0de' 'P' 'local_1ead' $true)); Worktrees = @(); Local = @(); Remote = @()
     Docker = [pscustomobject]@{ Available = $true; StoppedOwn = @(); OrphanVolumes = 0; StaleImages = @(); WorktreeOrphans = @() }
-    BefundErledigt = 0; MemoryFiles = @(); MemoryIndex = ''; FinishedIds = @(); ProcessUnmerged = $false; Excused = @(); LiveVersion = 'v0.53.0'
+    BefundErledigt = 0; MemoryFiles = @(); MemoryIndex = ''; Excused = @(); LiveVersion = 'v0.53.0'
 }
 $post = $base.Clone()
 $post.StandText = "Sprint: S8`nSprint-Start: 2026-12-05 11:00`nVorgänger: a, b`nÜbergabe: 2026-12-05 11:05`n"
@@ -63,7 +63,7 @@ $cases = @(
     @('echo hallo > .local/leitung-stand-archiv/n.md', 'archiv'),
     @('[IO.File]::WriteAllText(".local/leitung-stand-archiv/n.md", "x")', 'archiv'),
     @('Get-Content .local/leitung-stand-archiv/2026-12-01-s6.md', ''),
-    @('cat .local/leitung-stand-archiv/2026-12-01-s6.md | Select-String Prozess', ''),
+    @('cat .local/leitung-stand-archiv/2026-12-01-s6.md | Select-String Sprint', ''),
     @('Get-ChildItem .local/leitung-stand-archiv', ''),
     @("Select-String -Path x.md -Pattern 'mv' -SimpleMatch leitung-stand-archiv", ''),
     @('ls .local/leitung-stand-archiv; git status', ''),
@@ -89,7 +89,7 @@ Assert-That 'clear_session und archive_session auf sich -> uebergabe, auf andere
 Write-Host 'Waechter (echter Hook):'
 $arch = @{ file_path = 'C:\r\.local\leitung-stand-archiv\2026-12-05.md'; content = 'x' }
 $o = Invoke-Guard 'Write' $arch $dOk
-Assert-That 'Archiv schreiben, Schritte 1-6 OK, Sprint-Ende erklaert: frei (kein Output)' ($o -eq '') "(Output: $o)"
+Assert-That 'Archiv schreiben, Schritte 1-5 OK, Sprint-Ende erklaert: frei (kein Output)' ($o -eq '') "(Output: $o)"
 $o = Invoke-Guard 'Write' $arch $dWt
 Assert-That 'Archiv schreiben bei offenem Worktree: gesperrt, nennt Schritt 3 und den Befehl' ((Denied $o) -and $o -match 'Schritt 3' -and $o -match 'sprint_end_check\.ps1') "(Output: $o)"
 $o = Invoke-Guard 'PowerShell' @{ command = 'Move-Item .claude\plans\leitung-stand.md .local\leitung-stand-archiv\x.md' } $dWt
@@ -104,12 +104,12 @@ $o = Invoke-Guard 'Write' $arch $dWt 'local_1ead' 'local_andere'
 Assert-That 'Leitung ist eine andere Session: nie gesperrt' ($o -eq '')
 $mem = @{ file_path = 'C:\m\p\memory\sprint-s7-end-handover.md'; content = 'x' }
 $o = Invoke-Guard 'Write' $mem $dOk
-Assert-That 'Memory in Phase laeuft (Schritt 7 offen): gesperrt, erst nach Schritt 7' ((Denied $o) -and $o -match 'Schritt 7')
+Assert-That 'Memory in Phase laeuft (Schritt 6 offen): gesperrt, erst nach Schritt 6' ((Denied $o) -and $o -match 'Schritt 6')
 $o = Invoke-Guard 'Write' $mem $dPostNoMem
-Assert-That 'Memory nach dem Archiv (Schritte 1-7 OK): frei' ($o -eq '') "(Output: $o)"
+Assert-That 'Memory nach dem Archiv (Schritte 1-6 OK): frei' ($o -eq '') "(Output: $o)"
 $title = @{ session_id = 'self'; title = 'Sprint S7 abgeschlossen' }
 $o = Invoke-Guard 'mcp__ccd_session_mgmt__set_session_title' $title $dPostNoMem
-Assert-That 'Titel ohne [Leitung] ohne Memory: gesperrt, nennt Schritt 8' ((Denied $o) -and $o -match 'Schritt 8')
+Assert-That 'Titel ohne [Leitung] ohne Memory: gesperrt, nennt Schritt 7' ((Denied $o) -and $o -match 'Schritt 7')
 $o = Invoke-Guard 'mcp__ccd_session_mgmt__set_session_title' $title $dPostMem
 Assert-That 'Titel ohne [Leitung] mit allem OK: frei' ($o -eq '') "(Output: $o)"
 $o = Invoke-Guard 'mcp__ccd_session_mgmt__set_session_title' @{ session_id = 'self'; title = '[Leitung] Sprint S8' } $dWt
@@ -148,7 +148,7 @@ function Invoke-Stand($Tool, $ToolInput, [string]$Self = 'local_1ead') {
 }
 $fresh = { param($sp, $vorg, $ueb) "# Stand`nSprint: $sp`nSprint-Start: 2026-12-10 12:00`n" + $(if ($vorg) { "Vorgänger: $vorg, .local/leitung-stand-archiv/j.md`n" }) + $(if ($ueb) { "Übergabe: 2026-12-10 12:00`n" }) }
 $o = Invoke-Stand 'Edit' @{ file_path = $standPath; old_string = 'Sprint: S10'; new_string = 'Sprint: S11' }
-Assert-That 'Edit Sprint S10 -> S11 im laufenden Stand: gesperrt, nennt Abfolge und naechsten Schritt' ((Denied $o) -and $o -match 'EIN-SPRINT-SPERRE' -and $o -match 'bleibt S10' -and $o -match 'Release' -and $o -match 'Schritt 7') "(Output: $o)"
+Assert-That 'Edit Sprint S10 -> S11 im laufenden Stand: gesperrt, nennt Abfolge und naechsten Schritt' ((Denied $o) -and $o -match 'EIN-SPRINT-SPERRE' -and $o -match 'bleibt S10' -and $o -match 'Release' -and $o -match 'Schritt 6') "(Output: $o)"
 $o = Invoke-Stand 'Edit' @{ file_path = $standPath; old_string = '# Stand'; new_string = '# Stand der Leitung' }
 Assert-That 'Edit einer anderen Zeile: frei' ($o -eq '') "(Output: $o)"
 $o = Invoke-Stand 'Edit' @{ file_path = $standPath; old_string = "Sprint: S10`n"; new_string = '' }
@@ -164,7 +164,7 @@ Assert-That 'Shell -replace auf die Zeile Sprint: gesperrt' (Denied $o) "(Output
 $o = Invoke-Stand 'PowerShell' @{ command = "Select-String -Path .claude\plans\leitung-stand.md -Pattern 'Sprint:'" }
 Assert-That 'Shell liest die Zeile Sprint: frei' ($o -eq '') "(Output: $o)"
 $o = Invoke-Stand 'PowerShell' @{ command = 'Move-Item .claude\plans\leitung-stand.md .local\leitung-stand-archiv\2026-12-10-s10.md' }
-Assert-That 'Stand ins Archiv verschieben (Schritte 1-6 gruen): frei' ($o -eq '') "(Output: $o)"
+Assert-That 'Stand ins Archiv verschieben (Schritte 1-5 gruen): frei' ($o -eq '') "(Output: $o)"
 $o = Invoke-Stand 'Edit' @{ file_path = $standPath; old_string = 'Sprint: S10'; new_string = 'Sprint: S11' } 'local_andere'
 Assert-That 'andere Session als die Leitung: nie gesperrt' ($o -eq '') "(Output: $o)"
 Remove-Item -LiteralPath $standPath

@@ -7,9 +7,10 @@
 # Umzug ist keine Anhebung: Ein Eintrag in scripts/build/<lint>_allowlist.json, dessen Texte derselbe Stand als Literale aus
 # dem Code des Lints entfernt (scripts/<lint>.ps1, scripts/lib/<lint>_*.ps1; nicht wieder eingefuegte Zeilen), zaehlt nicht;
 # eine neue Datei nur, wenn jeder ihrer Eintraege so umzieht (Leser: scripts/lib/lint_allowlist.ps1).
-# Regeln der Root-CLAUDE.md sind ebenfalls Grenzen: Eine geloeschte oder geaenderte Zeile (nicht leer, nicht an anderer Stelle derselben
-# Datei wieder eingefuegt) braucht einen Vermerk decke fuer "CLAUDE.md#<kennung der entfernten Zeilen>-entfernt". Anlass: Platz unter
-# der Byte-Grenze (doc_lint) wurde durch stilles Kuerzen fremder Regeln geschaffen. Neue Saetze bleiben frei.
+# Regeln sind ebenfalls Grenzen (/leitung Abschnitt 3): Jede neue, geaenderte oder geloeschte Zeile einer Regel-Datei (jede CLAUDE.md,
+# .claude/rules, Skills, Agenten, Sperren; Liste in scripts/lib/ratchet.ps1) braucht einen Vermerk decke fuer
+# "regeln#<kennung aller Regel-Zeilen dieses Commits>". Leerzeilen, Leerraum und Umstellen innerhalb einer Datei zaehlen nicht.
+# Jeder Lauf nennt "Regel-Dateien geaendert: ja/nein" (Zeile fuer die Merge-Karte).
 # Ohne Haupt-Checkout-Vermerke (CI) zaehlt jedes Wachstum.
 # -Outgoing prueft jeden Commit, den das Remote noch nicht kennt, einzeln gegen seine Eltern: So faellt auch auf, was ohne Haken entstand
 # (cherry-pick, rebase, Fast-Forward eines fremden Stands). Je Commit statt ueber die ganze Spanne, damit die Kennung zum Vermerk des
@@ -19,9 +20,10 @@
 # Usage:  .\scripts\ratchet_guard.ps1                     # vorgemerkter Stand gegen HEAD
 #         .\scripts\ratchet_guard.ps1 -Base main -Head HEAD
 #         .\scripts\ratchet_guard.ps1 -Outgoing [-Ref <ref>] [-Remote origin]   # vor dem Hochladen (prek pre-push)
+#         .\scripts\ratchet_guard.ps1 -Report -Base <basis> -Head <branch>   # Merge-Karte: jeden Commit des Branches einzeln, Zeile ja/nein
 #         -RepoDir/-MainRoot nur fuer den Test (scripts/dev/ratchet_guard_test.ps1).
-# Exit-Code 1 = mindestens eine Anhebung ohne Vermerk (Zahl in der Ausgabe), sonst 0.
-param([string]$Base = 'HEAD', [string]$Head, [switch]$Outgoing, [string]$Ref, [string]$Remote, [string]$RepoDir, [string]$MainRoot)
+# Exit-Code 1 = mindestens ein Fund (Anhebung oder Regel-Aenderung) ohne Vermerk (Zahl in der Ausgabe) oder ein nicht lesbarer Stand, sonst 0.
+param([string]$Base = 'HEAD', [string]$Head, [switch]$Outgoing, [switch]$Report, [string]$Ref, [string]$Remote, [string]$RepoDir, [string]$MainRoot)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -51,8 +53,8 @@ function Get-FileAt([string]$Rev, [string]$File) {
 $pattern = '^(scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json|tests/util/[^/]*allowlist[^/]*\.json)$'
 $script:moved = 0
 
-# Lockerungen von $From nach $To ('' = Index), ohne Vermerk-Pruefung. Je Fund: Ref (Vermerk), File, Key, Old, New; fuer Root-Regeln
-# Key = 'CLAUDE.md' und Lines = entfernte Zeilen. Nur geaenderte Dateien lesen: Eine gleiche Datei kann nicht lockern.
+# Lockerungen von $From nach $To ('' = Index), ohne Vermerk-Pruefung. Je Fund: Ref (Vermerk), File, Key, Old, New; fuer Regel-Dateien
+# ein Fund mit Key = 'regeln' und Lines = geaenderte Zeilen ("<datei> +<text>" / "<datei> -<text>"). Nur geaenderte Dateien lesen: Eine gleiche Datei kann nicht lockern.
 function Get-RatchetFindings([string]$From, [string]$To) {
     $range = if ($To) { @($From, $To) } else { @('--cached', $From) }
     $names = Invoke-Git (@('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames') + $range)
@@ -101,14 +103,18 @@ function Get-RatchetFindings([string]$From, [string]$To) {
             [pscustomobject]@{ Ref = $id; File = $f; Key = $it.Key; Old = $it.Old; New = $it.New; Lines = $null }
         }
     }
-    if ($changed -contains 'CLAUDE.md') {
-        $gone = @(Get-RatchetRuleRemovals @((Invoke-Git (@('diff', '-U0') + $range + @('--', 'CLAUDE.md'))) -split "`n"))
-        if ($gone.Count) { New-RuleFinding $gone }
-    }
+    # Je Regel-Datei ein eigener Diff: Ein Umstellen zaehlt nur innerhalb derselben Datei als Verschiebung. :(literal), damit [ oder *
+    # im Dateinamen kein Muster wird, das nichts trifft (leerer Diff = kein Fund).
+    $ruleLines = @(foreach ($f in @($changed | Where-Object { Test-RatchetRuleFile $_ })) {
+            $diff = Invoke-Git (@('-c', 'core.quotepath=off', 'diff', '-U0', '--no-renames', '--no-ext-diff', '--no-color') + $range + @('--', ":(literal)$f"))
+            if ($null -eq $diff) { Write-Host "  [FAIL] Diff von $f nicht lesbar (git-Fehler)" -ForegroundColor Red; exit 1 }
+            Get-RatchetRuleChanges $f @($diff -split "`n")
+        })
+    if ($ruleLines.Count) { New-RuleFinding $ruleLines }
 }
-# Eine Kennung fuer genau diese Entfernung: Ein Vermerk deckt nicht die naechste, andere Kuerzung.
+# Eine Kennung fuer genau diese Aenderung aller Regel-Dateien: Ein Vermerk deckt nicht die naechste, andere.
 function New-RuleFinding([string[]]$Lines) {
-    return [pscustomobject]@{ Ref = "CLAUDE.md#$(Get-RatchetKeyId ($Lines -join "`n"))-entfernt"; File = 'CLAUDE.md'; Key = 'CLAUDE.md'; Old = $null; New = $null; Lines = $Lines }
+    return [pscustomobject]@{ Ref = "regeln#$(Get-RatchetKeyId ($Lines -join "`n"))"; File = 'regeln'; Key = 'regeln'; Old = $null; New = $null; Lines = $Lines }
 }
 # Zwei Funde meinen dieselbe Stelle: gleicher Schluessel, ein neues Element gegenueber einem Wert darin, oder eine neue Datei gegenueber
 # jedem Eintrag darin.
@@ -133,7 +139,7 @@ function Get-MergeFindings([string[]]$Parents, [string]$To) {
                     }
                     $did = @($own["$p $q"] | Where-Object { Test-SameSpot $f $_ })
                     if ($f.Lines) {
-                        # Zeilenweise: erlaubt ist nur, was die andere Seite selbst entfernt hat.
+                        # Zeilenweise (Datei und Richtung gehoeren zur Zeile): erlaubt ist nur, was die andere Seite selbst eingebracht hat.
                         $gone = @($here | ForEach-Object { $_.Lines }); $cut = @($did | ForEach-Object { $_.Lines })
                         $lines = @($lines | Where-Object { ($gone -ccontains $_) -or ($cut -cnotcontains $_) })
                     } elseif (-not $here.Count -and $did.Count) { $excused = $true }
@@ -151,8 +157,8 @@ function Get-MergeFindings([string[]]$Parents, [string]$To) {
 }
 # Prueft jeden Commit aus $Revs (git-log-Auswahl) einzeln: gegen seinen Elternteil, einen Merge gegen alle.
 function Test-RatchetCommits([string[]]$Revs) {
-    # Nur Commits mit Bezug zu den Grenz-Dateien; --full-history zeigt auch Merges, die von beiden Eltern abweichen.
-    $log = Invoke-Git (@('log', '--full-history', '--reverse', '--diff-merges=off', '--format=%H %P') + $Revs + @('--', 'CLAUDE.md', 'scripts/build', 'tests/util'))
+    # Nur Commits mit Bezug zu den Grenz- und Regel-Dateien; --full-history zeigt auch Merges, die von beiden Eltern abweichen.
+    $log = Invoke-Git (@('log', '--full-history', '--reverse', '--diff-merges=off', '--format=%H %P') + $Revs + @('--', 'scripts/build', 'tests/util') + $script:RatchetRulePathspecs)
     if ($null -eq $log) { Write-Host '  [FAIL] Commits nicht lesbar' -ForegroundColor Red; exit 1 }
     foreach ($row in @($log -split "`n" | Where-Object { $_ })) {
         $ids = @($row -split ' ' | Where-Object { $_ })   # Wurzel-Commit: kein Elternteil, nichts zu vergleichen
@@ -171,21 +177,40 @@ function Get-IncomingHeads {
     return @(Get-ChildItem Env: | Where-Object { $_.Name -match '^GITHEAD_([0-9a-f]{40,64})$' } | ForEach-Object { $_.Name.Substring(8) })
 }
 
-$open = 0; $approved = 0; $seen = 0
+$open = 0; $approved = 0; $seen = 0; $ruleCount = 0; $ruleCommits = 0; $ruleOpen = 0
 function Show-Findings([object[]]$Found, [string]$Where) {
     foreach ($it in $Found) {
+        if ($it.Lines) { $script:ruleCount += $it.Lines.Count; $script:ruleCommits++ }
         if (Test-OwnerVermerk $MainRoot 'decke' $it.Ref) { $script:approved++; continue }
         $script:open++
         if ($it.Lines) {
-            Write-Host "  [FAIL] ${Where}Regel entfernt oder geaendert: CLAUDE.md ($($it.Lines.Count) Zeile(n))" -ForegroundColor Red
-            foreach ($l in $it.Lines) { $s = $l.Trim(); if ($s.Length -gt 90) { $s = $s.Substring(0, 90) + '...' }; Write-Host "         - $s" }
-            Write-Host "         Platz nie durch Kuerzen fremder Regeln schaffen, sondern melden. Nur auf Owner-Wort: $(Get-OwnerVermerkHint 'decke' $it.Ref)"
+            $script:ruleOpen++
+            Write-Host "  [FAIL] ${Where}Regel-Dateien geaendert ohne Owner-Wort ($($it.Lines.Count) Zeile(n))" -ForegroundColor Red
+            foreach ($l in $it.Lines) { $s = $l.Trim(); if ($s.Length -gt 110) { $s = $s.Substring(0, 110) + '...' }; Write-Host "         $s" }
+            Write-Host "         Regeln aendert eine Session nur, wenn der Owner es selbst getippt hat; sonst zuruecknehmen. Nach seinem Wort: $(Get-OwnerVermerkHint 'decke' $it.Ref)"
             continue
         }
         $what = if ($null -eq $it.Old) { 'neuer Eintrag' } elseif ($null -eq $it.New) { 'Grenze entfernt' } else { "steigt $($it.Old) -> $($it.New)" }
         Write-Host "  [FAIL] ${Where}Grenze/Ausnahme ${what}: $($it.File) -> $($it.Key)" -ForegroundColor Red
         Write-Host "         Erst die Ursache loesen (Datei teilen, Fund beheben). Nur auf Owner-Wort: $(Get-OwnerVermerkHint 'decke' $it.Ref)"
     }
+}
+
+# Zeile fuer die Merge-Karte ("aendert Regeln: ja/nein"); gezaehlt auch, was einen Vermerk hat.
+function Show-RuleSummary {
+    if ($script:ruleCommits) { Write-Host "Regel-Dateien geaendert: ja ($script:ruleCount Zeile(n), $script:ruleCommits Fund(e), davon $script:ruleOpen ohne Vermerk)" }
+    else { Write-Host 'Regel-Dateien geaendert: nein' }
+}
+
+if ($Report) {
+    # Jeden Commit von <basis>..<branch> einzeln: Ein Vergleich ueber die ganze Spanne haette eine Sammel-Kennung, die zu keinem Vermerk passt.
+    if (-not $Head) { Write-Host '  [FAIL] -Report braucht -Base <basis> und -Head <branch>' -ForegroundColor Red; exit 1 }
+    foreach ($r in @($Base, $Head)) { if (-not (Invoke-Git @('rev-parse', '--verify', '--quiet', "$r^{commit}"))) { Write-Host "  [FAIL] Stand '$r' nicht aufloesbar" -ForegroundColor Red; exit 1 } }
+    Test-RatchetCommits @("$Base..$Head")
+    Show-RuleSummary
+    if ($open) { Write-Host "ratchet_guard -Report: $open Fund(e) ohne Owner-Wort in $Base..$Head." -ForegroundColor Red }
+    else { Write-Host "ratchet_guard -Report: OK ($seen Commit(s) mit Bezug zu Grenz- oder Regel-Dateien, $approved mit Owner-Vermerk)" }
+    exit ([int]($open -gt 0))
 }
 
 if ($Outgoing) {
@@ -196,8 +221,9 @@ if ($Outgoing) {
     if ($Ref -match '^0+$') { exit 0 }   # Loeschen eines Branches macht keinen Commit oeffentlich
     if (-not (Invoke-Git @('rev-parse', '--verify', '--quiet', "$Ref^{commit}"))) { Write-Host "  [FAIL] Stand '$Ref' nicht aufloesbar" -ForegroundColor Red; exit 1 }
     Test-RatchetCommits @($Ref, '--not', "--remotes=$Remote")
-    if ($open) { Write-Host "ratchet_guard -Outgoing: $open Anhebung(en) ohne Owner-Wort in ausgehenden Commits (Owner-Charta: Grenzen nie anheben)." -ForegroundColor Red }
-    else { Write-Host "ratchet_guard -Outgoing: OK ($seen Commit(s) mit Bezug zu Grenz-Dateien, $approved mit Owner-Vermerk)" }
+    Show-RuleSummary
+    if ($open) { Write-Host "ratchet_guard -Outgoing: $open Fund(e) ohne Owner-Wort in ausgehenden Commits (Owner-Charta: Grenzen nie anheben, Regeln nur auf Owner-Wort)." -ForegroundColor Red }
+    else { Write-Host "ratchet_guard -Outgoing: OK ($seen Commit(s) mit Bezug zu Grenz- oder Regel-Dateien, $approved mit Owner-Vermerk)" }
     exit ([int]($open -gt 0))
 }
 
@@ -209,7 +235,8 @@ if ($heads.Count) {
 } else {
     Show-Findings @(Get-RatchetFindings $Base $Head) ''
 }
-if ($open) { Write-Host "ratchet_guard: $open Anhebung(en) ohne Owner-Wort (Owner-Charta: Grenzen nie anheben)." -ForegroundColor Red }
+Show-RuleSummary
+if ($open) { Write-Host "ratchet_guard: $open Fund(e) ohne Owner-Wort (Owner-Charta: Grenzen nie anheben, Regeln nur auf Owner-Wort)." -ForegroundColor Red }
 else { Write-Host "ratchet_guard: OK ($approved mit Owner-Vermerk, $script:moved aus Skript-Code umgezogen)" }
 # Exit-Codes zaehlen modulo 256: 256 Funde ergaeben sonst 0 = gruen.
 exit ([int]($open -gt 0))

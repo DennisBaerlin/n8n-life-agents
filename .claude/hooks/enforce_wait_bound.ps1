@@ -35,7 +35,7 @@ function Write-Deny([string]$Reason) {
 
 # Roh-Erkennung ohne JSON: wuerde dieser Aufruf eine Wache starten? Gilt, wenn das Lesen selbst scheitert.
 $rawWake = ($inp -match '"run_in_background"\s*:\s*true') -or ($inp -match '"tool_name"\s*:\s*"(Monitor|ScheduleWakeup)"')
-$FailMsg = 'WACH-SPERRE AUSGEFALLEN ({0}): Ohne Pruefung kein Start einer Wache. Das ist ein Hook-Fehler, nicht umgehen: der Prozess-Session melden (.claude/hooks/enforce_wait_bound.ps1).'
+$FailMsg = 'WACH-SPERRE AUSGEFALLEN ({0}): Ohne Pruefung kein Start einer Wache. Das ist ein Hook-Fehler, nicht umgehen: der Leitung melden (.claude/hooks/enforce_wait_bound.ps1).'
 try {
   # Leitung?
   $dirs = @(Split-Path $PSScriptRoot -Parent)

@@ -1,16 +1,15 @@
 ﻿#Requires -Version 7.6
 # sprint_end.ps1 -- reine Entscheidungslogik der Sprint-Ende-Pruefung (/leitung §4, docs/reference/sessions.md *Sprint-Ende*): Phase des
-# Stands, die Schritte 1 bis 8 und was eine Uebergabe-Handlung davon verlangt. Keine Datei-, Prozess- oder Netzzugriffe: Die Quellen
+# Stands, die Schritte 1 bis 7 und was eine Uebergabe-Handlung davon verlangt. Keine Datei-, Prozess- oder Netzzugriffe: Die Quellen
 # liest scripts/lib/sprint_end_data.ps1, der Test scripts/dev/sprint_end_check_test.ps1 fuettert erfundene Werte.
 # Nutzer: scripts/dev/sprint_end_check.ps1 (Bericht), .claude/hooks/sprint_end_guard.ps1 (Sperre), scripts/dev/sprint_end_stop.ps1
 # (Stop-Hook), scripts/dev/lage.ps1 und scripts/dev/release_ready.ps1 (Meldung "Sprint-Ende faellig").
 #
 # Marker im Stand (Vorlage /leitung §5): "Sprint: S7", "Sprint-Start: <yyyy-MM-dd HH:mm>", "Sprint-Ende: <..>" (die Leitung beginnt die
 # Checkliste), "Sprint läuft weiter: vX.Y.Z -- Owner: <Wortlaut>" (Hotfix-Tag mitten im Sprint), im frischen Stand "Vorgänger: <Stand>,
-# <Tagebuch>" und "Übergabe: <..>" (Schritt 7 getan), "Leitung <Sprint>: <local_ID>" (nach der Uebergabe liest Schritt 6 sie aus dem
-# archivierten Stand). Ausnahmen je Zeile im Stand: "bleibt: <Grund>" (Session, Worktree, Zweig), "Owner klärt: <Zweig>".
+# <Tagebuch>" und "Übergabe: <..>" (Schritt 6 getan). Ausnahmen je Zeile im Stand: "bleibt: <Grund>" (Session, Worktree, Zweig), "Owner klärt: <Zweig>".
 
-$script:SprintEndTitles = @('', 'Live-Update und Nachschau', 'Sessions', 'Worktrees', 'Zweige', 'Container und Docker', 'Prozess-Session', 'Archiv', 'Übergabe-Memory')
+$script:SprintEndTitles = @('', 'Live-Update und Nachschau', 'Sessions', 'Worktrees', 'Zweige', 'Container und Docker', 'Archiv', 'Übergabe-Memory')
 $script:SprintEndBell = [char]::ConvertFromUtf32(0x1F514)
 
 function Get-SprintEndField([string[]]$Lines, [string]$Key) {
@@ -122,10 +121,10 @@ function Test-SprintEndLive($LiveVersion, [object[]]$Tags, [string[]]$Excused) {
 }
 
 # Sessions = @{Id; Title; Archived; SpawnedFrom; Worktree; Branch; Created; Cli}, schon auf den Repo-Ordner gefiltert.
-function Test-SprintEndSessions([object[]]$Sessions, [string]$LeadId, [string]$ProcessId, [string]$StandText) {
+function Test-SprintEndSessions([object[]]$Sessions, [string]$LeadId, [string]$StandText) {
     $open = @()
     foreach ($s in $Sessions) {
-        if ($s.Archived -or $s.Id -eq $LeadId -or $s.Id -eq $ProcessId) { continue }
+        if ($s.Archived -or $s.Id -eq $LeadId) { continue }
         if ($s.Title -and $s.Title.StartsWith($script:SprintEndBell)) { $open += "Routine-Session '$($s.Title)' ($($s.Id)): archivieren"; continue }
         if (-not $s.SpawnedFrom) { continue }
         if (Test-SprintEndMark $StandText $s.Id '(?i)bleibt:') { continue }
@@ -135,14 +134,13 @@ function Test-SprintEndSessions([object[]]$Sessions, [string]$LeadId, [string]$P
 }
 
 # Worktrees = @{Path; Branch} unter .claude/worktrees (ohne Haupt-Checkout). lead-push bleibt immer stehen.
-function Test-SprintEndWorktrees([object[]]$Worktrees, [object[]]$Sessions, $Process, [bool]$ProcessUnmerged, [string]$StandText) {
+function Test-SprintEndWorktrees([object[]]$Worktrees, [object[]]$Sessions, [string]$StandText) {
     $open = @()
     foreach ($w in $Worktrees) {
         $leaf = Split-Path -Leaf ([string]$w.Path)
         if ($leaf -eq 'lead-push') { continue }
         $s = @($Sessions | Where-Object { $_.Worktree -and ([string]$_.Worktree).Replace('\', '/') -ieq ([string]$w.Path).Replace('\', '/') }) | Select-Object -First 1
         if ($s -and -not $s.Archived) { continue }
-        if ($s -and $Process -and $s.Id -eq $Process.Id -and $ProcessUnmerged) { continue }
         if (Test-SprintEndMark $StandText $leaf '(?i)bleibt:') { continue }
         $why = if ($s) { 'Session archiviert' } else { 'keine Session' }
         $open += "$leaf ($why): Status prüfen, dann git worktree remove"
@@ -151,12 +149,11 @@ function Test-SprintEndWorktrees([object[]]$Worktrees, [object[]]$Sessions, $Pro
 }
 
 # Zweige = @{Name; Plus} (Plus = Zeilen mit + aus git cherry main <zweig>); Name ohne origin/. $null = Quelle nicht lesbar.
-function Get-SprintEndBranchOpen([object[]]$Branches, [string]$Where, $ProcessBranch, [bool]$ProcessUnmerged, [string]$StandText) {
+function Get-SprintEndBranchOpen([object[]]$Branches, [string]$Where, [string]$StandText) {
     $open = @()
     foreach ($b in $Branches) {
         $n = [string]$b.Name
         if ($n -in @('main', 'HEAD')) { continue }
-        if ($ProcessBranch -and $n -eq $ProcessBranch -and $ProcessUnmerged) { continue }
         if ($n -like 'integ/*' -and $b.Plus -gt 0) { continue }
         if (Test-SprintEndMark $StandText $n '(?i)bleibt:') { continue }
         if ($b.Plus -eq 0) {
@@ -169,11 +166,11 @@ function Get-SprintEndBranchOpen([object[]]$Branches, [string]$Where, $ProcessBr
     $open
 }
 
-function Test-SprintEndBranches($Local, $Remote, $ProcessBranch, [bool]$ProcessUnmerged, [string]$StandText, [string[]]$Excused) {
+function Test-SprintEndBranches($Local, $Remote, [string]$StandText, [string[]]$Excused) {
     $open = @()
-    if ($null -eq $Local) { $open += 'lokale Zweige nicht lesbar (nicht prüfbar)' } else { $open += Get-SprintEndBranchOpen $Local 'lokal' $ProcessBranch $ProcessUnmerged $StandText }
+    if ($null -eq $Local) { $open += 'lokale Zweige nicht lesbar (nicht prüfbar)' } else { $open += Get-SprintEndBranchOpen $Local 'lokal' $StandText }
     if ($null -eq $Remote) { if ($Excused -notcontains 'github') { $open += 'Zweige auf GitHub nicht lesbar (git fetch --prune origin gescheitert, nicht prüfbar)' } }
-    else { $open += Get-SprintEndBranchOpen $Remote 'GitHub' $ProcessBranch $ProcessUnmerged $StandText }
+    else { $open += Get-SprintEndBranchOpen $Remote 'GitHub' $StandText }
     New-SprintEndResult 4 $open
 }
 
@@ -193,59 +190,28 @@ function Test-SprintEndDocker($Docker, [int]$BefundErledigt, [string[]]$Excused)
     New-SprintEndResult 5 $open
 }
 
-# Die Zeile "Erledigt: Prozess-Session <Sprint> <local_ID>" im Tagebuch; liefert die ID der letzten passenden Zeile oder $null.
-function Get-SprintEndProcessId([string]$JournalText, [string]$Sprint) {
-    $id = $null
-    foreach ($m in [regex]::Matches($JournalText, '(?m)^- .*Erledigt:\s*Prozess-Session\s+(?<s>\S+)\s+(?<id>local_[0-9a-f-]+)')) {
-        if (-not $Sprint -or $m.Groups['s'].Value -ieq $Sprint) { $id = $m.Groups['id'].Value }
-    }
-    return $id
-}
-
-# Die Leitung, die ein Stand nennt: erste Zeile "Leitung[ <Sprint>]: `local_...`" (Vorlage docs/reference/sessions.md *Stand-Datei*).
-function Get-SprintEndStandLead([string]$StandText) {
-    $m = [regex]::Match($StandText, '(?m)^Leitung(?:[ \t]+[^:\s]+)?:[ \t]*`?(?<id>local_[0-9A-Za-z-]+)')
-    if ($m.Success) { return $m.Groups['id'].Value }
-    return $null
-}
-
-function Test-SprintEndProcess([string]$JournalText, [string]$Sprint, $Start, [object[]]$Sessions, [string]$LeadId, [string]$SelfId, [string[]]$FinishedIds, [string]$NotLeadHint) {
-    $id = Get-SprintEndProcessId $JournalText $Sprint
-    if (-not $id) { return (New-SprintEndResult 6 @("im Tagebuch fehlt 'Erledigt: Prozess-Session $Sprint <local_ID>'")) }
-    $open = @()
-    $s = @($Sessions | Where-Object { $_.Id -eq $id }) | Select-Object -First 1
-    if ($id -eq $SelfId) { $open += "$id ist die eigene Session, nicht die Prozess-Session" }
-    elseif (-not $s) { $open += "$id ist keine bekannte Session" }
-    else {
-        if ($s.SpawnedFrom -ne $LeadId) { $open += "$id wurde nicht von der Leitung gestartet$NotLeadHint" }
-        if ($Start -and $s.Created -le $Start) { $open += "$id wurde vor dem Sprint-Start gestartet" }
-        if (-not ($s.Archived -or $FinishedIds -contains $id)) { $open += "$id läuft noch (nicht beendet oder archiviert)" }
-    }
-    New-SprintEndResult 6 $open
-}
-
 function Test-SprintEndArchive($Phase) {
     switch ($Phase.Phase) {
-        'uebergabe' { New-SprintEndResult 7 @() }
-        'laeuft' { New-SprintEndResult 7 @('Stand und Tagebuch sind noch nicht archiviert (frischer Stand mit "Vorgänger:" und "Übergabe:" fehlt)') }
-        default { New-SprintEndResult 7 @($Phase.Reason) }
+        'uebergabe' { New-SprintEndResult 6 @() }
+        'laeuft' { New-SprintEndResult 6 @('Stand und Tagebuch sind noch nicht archiviert (frischer Stand mit "Vorgänger:" und "Übergabe:" fehlt)') }
+        default { New-SprintEndResult 6 @($Phase.Reason) }
     }
 }
 
 # Dateien = @{Name; Time} im Memory-Ordner des Projekts; Index = Text von MEMORY.md.
 function Test-SprintEndMemory([object[]]$Files, [string]$IndexText, $ArchiveTime) {
-    if (-not $ArchiveTime) { return (New-SprintEndResult 8 @('erst nach Schritt 7')) }
+    if (-not $ArchiveTime) { return (New-SprintEndResult 7 @('erst nach Schritt 6')) }
     $f = @($Files | Where-Object { $_.Name -like 'sprint-*-end-handover*.md' -and $_.Time -gt $ArchiveTime })
-    if (-not $f.Count) { return (New-SprintEndResult 8 @('keine Datei sprint-*-end-handover*.md im Memory-Ordner, die jünger als das Archiv ist')) }
+    if (-not $f.Count) { return (New-SprintEndResult 7 @('keine Datei sprint-*-end-handover*.md im Memory-Ordner, die jünger als das Archiv ist')) }
     if (-not ($f | Where-Object { $IndexText.Contains($_.Name) -or $IndexText.Contains(($_.Name -replace '\.md$', '')) })) {
-        return (New-SprintEndResult 8 @("$($f[0].Name) steht nicht in MEMORY.md"))
+        return (New-SprintEndResult 7 @("$($f[0].Name) steht nicht in MEMORY.md"))
     }
-    New-SprintEndResult 8 @()
+    New-SprintEndResult 7 @()
 }
 
 # Alles zusammen. $D (Daten, siehe sprint_end_data.ps1): Stand, StandText, JournalText, Archived, ArchStandText, ArchJournalText,
-# ArchiveTime, Tags, Now, Sessions, LeadId, SelfId, Worktrees, Local, Remote, Docker, BefundErledigt, MemoryFiles, MemoryIndex,
-# FinishedIds, ProcessUnmerged, Excused, LiveVersion. Sessions $null = App-Dateien nicht lesbar, LiveVersion $null = Live nicht lesbar.
+# ArchiveTime, Tags, Now, Sessions, LeadId, Worktrees, Local, Remote, Docker, BefundErledigt, MemoryFiles, MemoryIndex, Excused,
+# LiveVersion. Sessions $null = App-Dateien nicht lesbar, LiveVersion $null = Live nicht lesbar.
 function Invoke-SprintEnd($D) {
     $stand = ConvertFrom-SprintEndStand $D.StandText
     $archived = if ($D.ArchStandText) { ConvertFrom-SprintEndStand $D.ArchStandText } else { $null }
@@ -253,12 +219,9 @@ function Invoke-SprintEnd($D) {
     $post = ($phase.Phase -eq 'uebergabe')
     $evStand = if ($post) { $D.ArchStandText } else { $D.StandText }
     $evJournal = if ($post) { $D.ArchJournalText } else { $D.JournalText }
-    $evSprint = if ($post) { $archived.Sprint } else { $stand.Sprint }
     $evStart = if ($post) { $archived.Start } else { $stand.Start }
     $exceptions = $D.StandText + "`n" + $D.ArchStandText
-    $procId = Get-SprintEndProcessId $evJournal $evSprint
     $sessions = $D.Sessions
-    $proc = if ($procId -and $sessions) { @($sessions | Where-Object { $_.Id -eq $procId }) | Select-Object -First 1 } else { $null }
     $results = @()
     $nach = Test-SprintEndNachschau $evStand $evJournal $D.Tags $evStart $D.Now
     $results += New-SprintEndResult 1 (@($nach.Open) + @(Test-SprintEndLive $D.LiveVersion $D.Tags $D.Excused))
@@ -267,27 +230,17 @@ function Invoke-SprintEnd($D) {
         $results += New-SprintEndResult 2 $appOpen
         $results += New-SprintEndResult 3 $appOpen
     } else {
-        $results += Test-SprintEndSessions $sessions $D.LeadId $procId $exceptions
-        $results += Test-SprintEndWorktrees $D.Worktrees $sessions $proc ([bool]$D.ProcessUnmerged) $exceptions
+        $results += Test-SprintEndSessions $sessions $D.LeadId $exceptions
+        $results += Test-SprintEndWorktrees $D.Worktrees $sessions $exceptions
     }
-    $procBranch = if ($proc) { $proc.Branch } else { $null }
-    $results += Test-SprintEndBranches $D.Local $D.Remote $procBranch ([bool]$D.ProcessUnmerged) $exceptions $D.Excused
+    $results += Test-SprintEndBranches $D.Local $D.Remote $exceptions $D.Excused
     $results += Test-SprintEndDocker $D.Docker ([int]$D.BefundErledigt) $D.Excused
-    # Nach der Uebergabe nennt die Leitungs-Datei schon die neue Leitung; die Prozess-Session des archivierten Sprints hat dessen Leitung
-    # gestartet, sie steht im archivierten Stand. Fehlt die Zeile dort, bleibt es beim Vergleich mit der Leitungs-Datei.
-    $procLead = $D.LeadId; $hint = ''
-    if ($post) {
-        $archLead = Get-SprintEndStandLead $D.ArchStandText
-        if ($archLead) { $procLead = $archLead; $hint = " des archivierten Sprints ($archLead)" }
-        else { $hint = ' (der archivierte Stand hat keine Zeile "Leitung: <local_ID>")' }
-    }
-    $results += Test-SprintEndProcess $evJournal $evSprint $evStart $sessions $procLead $D.SelfId $D.FinishedIds $hint
     $results += Test-SprintEndArchive $phase
     $results += Test-SprintEndMemory $D.MemoryFiles $D.MemoryIndex $(if ($post) { $D.ArchiveTime } else { $null })
     [pscustomobject]@{ Phase = $phase; Stand = $stand; Results = $results }
 }
 
-# Billige Fassung fuer den Stop-Hook und die Meldungen: nur Phase sowie Schritt 7 und 8 (kein Docker, kein Netz, keine App-Dateien).
+# Billige Fassung fuer den Stop-Hook und die Meldungen: nur Phase sowie Schritt 6 und 7 (kein Docker, kein Netz, keine App-Dateien).
 # $D braucht StandText, ArchStandText, ArchiveTime, Tags, MemoryFiles, MemoryIndex; LeadSince, soweit eine Leitung eingetragen ist.
 function Invoke-SprintEndCheap($D) {
     $stand = ConvertFrom-SprintEndStand $D.StandText
@@ -297,13 +250,13 @@ function Invoke-SprintEndCheap($D) {
     $results = @((Test-SprintEndArchive $phase), (Test-SprintEndMemory $D.MemoryFiles $D.MemoryIndex $(if ($post) { $D.ArchiveTime } else { $null })))
     [pscustomobject]@{ Phase = $phase; Stand = $stand; Results = $results; LeadSince = $D.LeadSince }
 }
-# Grund, warum eine Uebergabe-Handlung noch gesperrt ist; '' = frei. Aktion: archiv (Schritt 7), memory (Schritt 8), uebergabe (danach).
+# Grund, warum eine Uebergabe-Handlung noch gesperrt ist; '' = frei. Aktion: archiv (Schritt 6), memory (Schritt 7), uebergabe (danach).
 function Get-SprintEndBlock($Report, [string]$Action) {
-    $upto = switch ($Action) { 'archiv' { 6 } 'memory' { 7 } 'uebergabe' { 8 } default { 8 } }
+    $upto = switch ($Action) { 'archiv' { 5 } 'memory' { 6 } 'uebergabe' { 7 } default { 7 } }
     $p = $Report.Phase.Phase
     if ($Action -eq 'archiv' -and $p -notin @('laeuft', 'uebergabe')) { return "Sprint-Ende nicht erklärt: $($Report.Phase.Reason)" }
-    if ($Action -ne 'archiv' -and $p -ne 'uebergabe') { return "erst nach Schritt 7 (Archiv): $($Report.Phase.Reason)" }
-    $open = @($Report.Results | Where-Object { $_.Step -le $upto -and -not $_.Ok -and -not ($_.Step -eq 7 -and $Action -eq 'archiv') })
+    if ($Action -ne 'archiv' -and $p -ne 'uebergabe') { return "erst nach Schritt 6 (Archiv): $($Report.Phase.Reason)" }
+    $open = @($Report.Results | Where-Object { $_.Step -le $upto -and -not $_.Ok -and -not ($_.Step -eq 6 -and $Action -eq 'archiv') })
     if (-not $open.Count) { return '' }
     $o = $open[0]
     return "Schritt $($o.Step) ($($o.Title)) offen: $($o.Open -join '; ')"
@@ -329,13 +282,13 @@ function Get-SprintEndNotice($Stand, [object[]]$Tags, $Archived, $ArchiveTime, [
     }
 }
 
-# Stop-Hook: Grund, das Zug-Ende anzuhalten; leer = frei. Schritt 7 oder 8 offen in einer Phase mit Sprint-Ende; nach dem Archiv nur,
+# Stop-Hook: Grund, das Zug-Ende anzuhalten; leer = frei. Schritt 6 oder 7 offen in einer Phase mit Sprint-Ende; nach dem Archiv nur,
 # bis sich die neue Leitung angemeldet hat. Die Phase selbst bleibt: Pruefung und Sperre der Uebergabe-Handlungen urteilen unveraendert.
 function Get-SprintEndStopReason($Report, [string]$CheckCommand) {
     if ($Report.Phase.Phase -notin @('faellig', 'laeuft', 'uebergabe')) { return '' }
     if ($Report.Phase.Phase -eq 'uebergabe' -and (Test-SprintEndNewLead $Report.Stand $Report.LeadSince)) { return '' }
     $open = @($Report.Results | Where-Object { -not $_.Ok })
-    if (-not ($open | Where-Object { $_.Step -in @(7, 8) })) { return '' }
+    if (-not ($open | Where-Object { $_.Step -in @(6, 7) })) { return '' }
     $lines = @($open | ForEach-Object { "Schritt $($_.Step) $($_.Title): $($_.Open[0])" })
     return "SPRINT-ENDE OFFEN (Phase $($Report.Phase.Phase)): $($lines -join ' | '). Die Leitung übergibt, hört auf oder leert die Sitzung erst nach grüner Prüfung: $CheckCommand"
 }

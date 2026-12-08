@@ -9,20 +9,22 @@
 # *Brief an eine Unter-Session*).
 # Ein Brief, den die Uebergabe-Sperre (scripts/dev/lead_handover_guard.ps1) als "neue Leitung starten" liest, faellt schon hier
 # durch (gleiche Erkennung, scripts/lib/lead_start_text.ps1), vor jeder Reservierung: sonst erst beim Start, wenn der Owner wartet.
-# -Prozess <Sprint> setzt den festen Auftrag der Prozess-Session (docs/reference/sessions.md *Sprint-Ende* 6) als Aufgabe.
-# Ein Sprint zur Zeit: Nennt das Kuerzel (s11-k5) oder -Prozess einen anderen Sprint als die Zeile "Sprint:" des Stands, faellt der
-# Brief durch, vor jeder Reservierung (dieselbe Erkennung wie der Start-Waechter, scripts/lib/sprint_end_order.ps1). Ist dann kein
-# Stand lesbar: ebenfalls Abbruch (fail-closed).
+# -Art (Pflicht): "liest" oder "aendert". Bei aendert steht der Rahmen /feature fest im Brief (Text: $rahmen unten), bei liest
+# "kein Commit".
+# Ein Sprint zur Zeit: Nennt das Kuerzel (s11-k5) einen anderen Sprint als die Zeile "Sprint:" des Stands, faellt der Brief durch,
+# vor jeder Reservierung (dieselbe Erkennung wie der Start-Waechter, scripts/lib/sprint_end_order.ps1). Ist dann kein Stand lesbar:
+# ebenfalls Abbruch (fail-closed).
 #
-# Usage:  .\scripts\dev\new_brief.ps1 -Kuerzel ab -OwnerWortlaut '<Auftrag des Owners woertlich>' [-Aufgabe "<Text>"] [-Out <datei>] [-Reserve]
-#         .\scripts\dev\new_brief.ps1 -Kuerzel ps9 -OwnerWortlaut '<Wortlaut>' -Prozess S9 -Out <datei> -Reserve
+# Usage:  .\scripts\dev\new_brief.ps1 -Kuerzel ab -Art aendert -OwnerWortlaut '<Auftrag des Owners woertlich>' [-Aufgabe "<Text>"] [-Out <datei>] [-Reserve]
+#         .\scripts\dev\new_brief.ps1 -Kuerzel cd -Art liest -OwnerWortlaut '<Wortlaut>' -Aufgabe "<Text>"
 #         -LeadFile, -ReservationsFile, -InUsePorts, -Head, -StandFile nur fuer den Test (scripts/dev/new_brief_test.ps1).
-# Exit-Code 0 = Brief erzeugt; 1 = Fehlbedienung (Kuerzel, Owner-Wortlaut fehlt, Brief startet eine Leitung, anderer Sprint) oder kein freier Port.
+# Exit-Code 0 = Brief erzeugt; 1 = Fehlbedienung (Kuerzel, -Art oder Owner-Wortlaut fehlt, Brief startet eine Leitung, anderer Sprint) oder kein freier Port.
 param(
     [Parameter(Mandatory)][string]$Kuerzel,
-    [string]$Aufgabe = '<Aufgabe, Dateigruppe, woran "fertig" erkennbar ist, passender Skill als Rahmen>',
+    [string]$Aufgabe = '<Aufgabe, Dateigruppe, woran "fertig" erkennbar ist; Aufgaben-Skill (/test-task, /docs-task, /mini-app-task, /ui-task) als Ergaenzung>',
     [string]$OwnerWortlaut,
-    [string]$Prozess,
+    # Kein Mandatory/ValidateSet: ein fehlender Pflicht-Parameter fragt interaktiv nach und haengt im Hintergrund; hier Meldung + Exit 1.
+    [string]$Art,
     [string]$Out, [switch]$Reserve,
     [string]$LeadFile, [string]$ReservationsFile, [string]$InUsePorts, [string]$Head, [string]$StandFile
 )
@@ -38,22 +40,7 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 if ($Kuerzel -notmatch '^[a-z0-9][a-z0-9-]{1,15}$') { Write-Error "Kuerzel '$Kuerzel' ungueltig: 2-16 Zeichen a-z, 0-9, Bindestrich." ; exit 1 }
 # Owner-Charta: einen Owner-Auftrag nie im Brief verkleinern. Darum geht sein Wortlaut unveraendert mit, vor jeder Reservierung geprueft.
 if (-not $OwnerWortlaut -or -not $OwnerWortlaut.Trim()) { Write-Error 'Owner-Wortlaut fehlt (-OwnerWortlaut): der Auftrag des Owners geht woertlich in den Brief. Kein Brief erzeugt.'; exit 1 }
-if ($Prozess) {
-    if ($PSBoundParameters.ContainsKey('Aufgabe')) { Write-Error '-Prozess setzt den festen Auftrag; -Aufgabe nicht zusaetzlich angeben (sie fiele still weg). Kein Brief erzeugt.'; exit 1 }
-    if ($Prozess -notmatch '^S\d+$') { Write-Error "Prozess '$Prozess' ungueltig: Sprint wie S9."; exit 1 }
-    $p = $Prozess.ToLowerInvariant()
-    $Aufgabe = @"
-Prozess-Session zur Arbeitsweise, Sprint $Prozess. Du bist keine Leitung; Fragen und Vorschlaege gehen ueber sie.
-
-1. **Lesen:** alle Zeilen mit ``Verbesserung`` im Tagebuch der Leitung (``.claude/plans/leitung-journal.md`` im Haupt-Checkout), die Bewertung des vorigen Sprints (``prozess-*.md`` unter ``.claude/plans/``) und die Feedback-Memorys seit dem letzten Sprint-Ende. Leitfragen: Wo stand die Arbeit still? Was musste der Owner zweimal sagen? Was kostete Kontingent ohne Nutzen?
-2. **Buendeln** nach Ursache, nicht nach Zeile. Messbar machen, wo es geht (Zeit, Anzahl der Wiederholungen, Kosten), mit Quelle (Tagebuch-Zeile, Gespraechs-Protokoll).
-3. **Hoechstens drei Vorschlaege**, je mit Ziel-Adresse (Skill, Skript, Hook, ``docs/reference/sessions.md``, Satz in der Root-``CLAUDE.md``), Alltagsbeispiel und Empfehlung. Ein Hook oder eine Sperre nur, wenn sie Claude enger bindet; nichts, was eine Sperre gegen Claude lockert, auch nicht als Alternative. Groessen-Decken nie anheben.
-4. **Vorlegen:** Datei ``.claude/plans/$p/prozess-$p.md`` im eigenen Worktree plus kurze Nachricht; die Antworten des Owners kommen im Wortlaut zurueck.
-5. **Bauen** nur, was der Owner freigibt: eigener Branch, Tests rot/gruen, Commit-Haken, Datenschutz-Stempel, kein Push; dann Bericht mit Hash.
-
-Dateigruppe: nur Prozess-Dateien (``.claude/skills/``, ``.claude/hooks/``, ``scripts/dev/``, ``scripts/lib/``, ``docs/reference/sessions.md``); kein Paket-Code, keine Nutzer-Texte. Fertig: Vorschlaege vorgelegt, freigegebene gebaut und gemeldet, oder vom Owner abgelehnt.
-"@
-}
+if ($Art -notin @('liest', 'aendert')) { Write-Error "-Art fehlt oder ist ungueltig ('$Art'): 'liest' (liest nur, kein Commit) oder 'aendert' (Zyklus /feature). Kein Brief erzeugt."; exit 1 }
 $hit = Get-LeadStartMatch $Aufgabe
 if ($hit) { Write-Error "Auftrag liest sich wie ein Leitungs-Start ('$hit'): die Uebergabe-Sperre lehnt den Start ab. Den Skill-Verweis durch den Inhalt ersetzen. Kein Brief erzeugt."; exit 1 }
 # Der Owner-Wortlaut geht unveraendert mit (Charta 7): Trifft er, kann nur der Owner ihn anders fassen.
@@ -61,8 +48,8 @@ $hit = Get-LeadStartMatch $OwnerWortlaut
 if ($hit) { Write-Error "Owner-Wortlaut liest sich wie ein Leitungs-Start ('$hit'): die Uebergabe-Sperre lehnt den Start ab, und der Wortlaut bleibt unveraendert. Den Owner ueber die Karte fragen, wie die Session starten soll. Kein Brief erzeugt."; exit 1 }
 
 $main = Split-Path -Parent ((git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir).Trim())
-$sprintLabels = @($Kuerzel) + @(if ($Prozess) { $Prozess })
-if (@($sprintLabels | ForEach-Object { Get-SprintOrderMentions $_ }).Count) {
+$sprintLabels = @($Kuerzel)
+if (@(Get-SprintOrderMentions $Kuerzel).Count) {
     if (-not $StandFile) { $StandFile = Join-Path $main '.claude\plans\leitung-stand.md' }
     $current = Get-SprintOrderNumber (Read-SprintOrderText $StandFile)
     if ($null -eq $current) { Write-Error "$($script:SprintOrderTag): Kein Stand mit Zeile 'Sprint: S<n>' ($StandFile); ohne ihn laesst sich nicht pruefen, ob der Brief zum laufenden Sprint gehoert. Kein Brief erzeugt."; exit 1 }
@@ -93,12 +80,24 @@ if ($Reserve) {
     Add-SlotReservation -File $ReservationsFile -Container "n8nport-$n8nPort" -By $n8n
 }
 
+# Fester Rahmen je Art: der Zyklus aus /feature fuer jede aendernde Unter-Session, sonst nur lesen.
+$rahmen = if ($Art -eq 'aendert') {
+    @"
+- **Rahmen: ``/feature``** (fest, nicht weglassen): Plan-Datei mit Zeilen ``Plan-Reviewer:`` und ``Denkstufe:``, frischer Agent ``plan-reviewer`` wo ``/feature`` §2 ihn verlangt, Plan-Datei an die Leitung statt Plan-Karte, nach dem Owner-Ja Test zuerst, Bau, ``/code-review`` auf den Diff, Bericht mit Review-Beleg und Zeile ``aendert Regeln: ja/nein``. Aufgaben-Skills (``/test-task``, ``/docs-task``, ``/mini-app-task``, ``/ui-task``) ergaenzen den Rahmen.
+"@
+} else {
+    @"
+- **Rahmen: liest nur** -- keine Datei im Repo aendern, kein Commit; Ergebnis als Bericht an die Leitung oder Notiz im Notizordner.
+"@
+}
+
 $brief = @"
 # Brief: $Kuerzel
 
 Lade zuerst den Skill ``/unter-session``: Er traegt die festen Regeln fuer jede Unter-Session (Stand-Datei, Fragen ueber die Leitung, Privacy-Stempel, Bericht, kein Push).
 
 - **Ausgangs-Commit:** ``$Head`` (main). Zuerst ``git log -1``; steht der Worktree woanders: ``git merge --ff-only $Head`` oder die Abweichung melden.
+$($rahmen.TrimEnd())
 - **Leitung:** ``$leadId`` -- Nachrichten per ``SendMessage`` an diese ID.
 - **Eigene Container:** ``DBTEST_CONTAINER=$db``, ``DBTEST_PG_PORT=$dbPort``, ``N8NTEST_CONTAINER=$n8n``, `N8NTEST_PORT=$n8nPort`; in jedem Aufruf setzen, auch bei `git push`.
 - **Pruefen:** vor fertig lokal `db_test.ps1 -Filter` fuer die eigenen Dateien und `scripts/pre_push_check.ps1 -Branch` (ohne Docker-Teile); volle Laeufe (db_test ohne Filter, Test-Verbund, Suiten, Schema-Upgrade) nur ueber die Leitung auf GitHub (Push + Handstart). Lokal brechen sie ab (`scripts/lib/local_runs.ps1`).

@@ -2,8 +2,9 @@
 # ratchet_guard_test.ps1 -- scripts/ratchet_guard.ps1 + scripts/lib/ratchet.ps1: Anheben einer Decke, neuer Ausnahme-Eintrag,
 # hoeherer Zaehler und neue Ausnahmeliste sperren ohne Owner-Vermerk; Senken, Umsortieren und geaenderte Begruendungen nicht;
 # ein Vermerk gilt nur fuer genau seinen Eintrag. Ein Eintrag, der 1:1 aus entferntem Skript-Code umzieht, ist keine Anhebung;
-# ein versteckter neuer Eintrag beim Umzug schon. Eine geloeschte oder gekuerzte Zeile der Root-CLAUDE.md sperrt ohne Vermerk; neue
-# Saetze, Umstellen und Unter-CLAUDE.md nicht. Reine Vergleiche plus ein Wegwerf-Repo. Kein Docker, kein Netz.
+# ein versteckter neuer Eintrag beim Umzug schon. Jede neue, geaenderte oder geloeschte Zeile einer Regel-Datei (jede CLAUDE.md,
+# Skills, Hooks ...) sperrt ohne Vermerk; Umstellen innerhalb einer Datei, Leerraum und Lints nicht; -Report nennt ja/nein je Branch.
+# Reine Vergleiche plus ein Wegwerf-Repo. Kein Docker, kein Netz.
 # Usage: .\scripts\dev\ratchet_guard_test.ps1    Exit-Code = Anzahl Fehlschlaege.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -56,6 +57,12 @@ Assert 'Umzug: Text nur als Teilwort (upd_free2) = kein Umzug' (-not (Test-Ratch
 Assert 'Umzug: nackter Tabellen-Schluessel zaehlt' (Test-RatchetMoved $mk $lv "    upd_free = 'p/doctor.sh'")
 $rc = Get-RatchetRemovedCode @('--- a/x', "-    'a' = 'b'", "+    'a' = 'b'", "-    'c'")
 Assert 'Entfernt und wieder eingefuegt zaehlt nicht' ($rc -eq "    'c'")
+$rl = @(Get-RatchetRuleChanges 'a/SKILL.md' @('diff --git a/a/SKILL.md b/a/SKILL.md', '--- a/a/SKILL.md', '+++ b/a/SKILL.md', '@@ -1,0 +1,2 @@', '+---', '+-- Hinweis', '@@ -5 +6 @@', '--- alt', '+   '))
+Assert 'Regel-Zeilen: Kopf zaehlt nicht, ---/-- im Hunk schon, Leerzeile nicht' (($rl -join '|') -eq 'a/SKILL.md --- alt|a/SKILL.md +---|a/SKILL.md +-- Hinweis')
+$rl = @(Get-RatchetRuleChanges 'x/CLAUDE.md' @('@@ -1,2 +1,2 @@', "-Satz  eins.`r", '-Zwei.', '+Zwei.', '+Satz eins. '))
+Assert 'Regel-Zeilen: Umstellen und Leerraum/CRLF zaehlen nicht' ($rl.Count -eq 0)
+Assert 'Regel-Zeilen: Binaerdatei als eine Zeile' ((@(Get-RatchetRuleChanges 'b.png' @('diff --git a/b.png b/b.png', 'Binary files a/b.png and b/b.png differ')) -join '|') -eq 'b.png binaer geaendert')
+Assert 'Regel-Dateien: CLAUDE.md jeder Ebene, Skills, Hooks, Sperren; Lints und prek-Konfig nicht' ((Test-RatchetRuleFile 'CLAUDE.md') -and (Test-RatchetRuleFile 'packages/x/CLAUDE.md') -and (Test-RatchetRuleFile '.claude/skills/a/SKILL.md') -and (Test-RatchetRuleFile '.claude/hooks/lib/x.ps1') -and (Test-RatchetRuleFile '.claude/settings.json') -and (Test-RatchetRuleFile 'scripts/lib/owner_machine.ps1') -and -not (Test-RatchetRuleFile 'scripts/privacy_lint.ps1') -and -not (Test-RatchetRuleFile '.pre-commit-config.yaml') -and -not (Test-RatchetRuleFile 'docs/reference/sessions.md') -and -not (Test-RatchetRuleFile '.claude/settings.local.json'))  # lint-ignore: erfundene Pfade
 Assert 'Quellen einer Liste: nur ihr Lint' ((@(Get-RatchetLintSources 'scripts/build/privacy_lint_allowlist.json') -join ',') -eq 'scripts/privacy_lint.ps1,scripts/lib/privacy_lint_*.ps1' -and @(Get-RatchetLintSources 'tests/util/x_allowlist.json').Count -eq 0)  # lint-ignore: erfundener Pfad
 
 Write-Host '(2) Wegwerf-Repo: Sperre und Owner-Vermerk'
@@ -103,38 +110,110 @@ try {
     $out = & pwsh -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Base 'HEAD~1' -Head 'HEAD' *>&1 | Out-String
     Assert 'Commit-Vergleich -Base/-Head' ($LASTEXITCODE -eq 1 -and $out -match 'new_allowlist\.json')
 
-    Write-Host '(2b) Regeln der Root-CLAUDE.md'
+    Write-Host '(2b) Regel-Dateien: jede Zeile braucht das Owner-Wort'
+    # Vermerk fuer den vorgemerkten Stand schreiben (wie die Leitung nach dem Owner-Wort).
+    function Approve-Staged([string]$Wort = 'ja, so') {
+        $r = [regex]::Match((Invoke-Guard), 'regeln#k[0-9a-f]{12}').Value
+        if ($r) { & pwsh -NoProfile -File $writer -Art decke -Ref $r -MainRoot $sandbox -Wortlaut $Wort | Out-Null }
+        return $r
+    }
     $rules = "# Regeln`n`n1. Erste Regel.`n2. Zweite Regel, z. B. Flyway.`n3. Dritte Regel.`n"
     Write-SandboxFile 'CLAUDE.md' $rules
-    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'regeln')
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'neue Root-CLAUDE.md rot, nennt Zeile, Aufruf und ja-Zeile' ($LASTEXITCODE -eq 1 -and $out -match 'Regel-Dateien geaendert ohne Owner-Wort' -and $out -match 'CLAUDE\.md \+1\. Erste Regel\.' -and $out -match "-Art decke -Ref 'regeln#k[0-9a-f]{12}'" -and $out -match 'Regel-Dateien geaendert: ja')
+    $null = Approve-Staged
+    $out = Invoke-Guard
+    Assert 'mit Owner-Vermerk gruen, ja-Zeile bleibt' ($LASTEXITCODE -eq 0 -and $out -match 'Regel-Dateien geaendert: ja .*davon 0 ohne Vermerk')
+    Invoke-SandboxGit @('commit', '-q', '-m', 'regeln')
     Write-SandboxFile 'CLAUDE.md' ($rules + "4. Neue Regel.`n")
     Invoke-SandboxGit @('add', '.')
     $out = Invoke-Guard
-    Assert 'neuer Satz gruen' ($LASTEXITCODE -eq 0)
+    Assert 'neuer Satz rot' ($LASTEXITCODE -eq 1 -and $out -match '\+4\. Neue Regel')
     Write-SandboxFile 'CLAUDE.md' "# Regeln`n`n3. Dritte Regel.`n1. Erste Regel.`n2. Zweite Regel, z. B. Flyway.`n`n"
     Invoke-SandboxGit @('add', '.')
     $out = Invoke-Guard
-    Assert 'umgestellt und Leerzeile dazu gruen' ($LASTEXITCODE -eq 0)
+    Assert 'umgestellt und Leerzeile dazu gruen, ja-Zeile nein' ($LASTEXITCODE -eq 0 -and $out -match 'Regel-Dateien geaendert: nein')
     Write-SandboxFile 'CLAUDE.md' ($rules -replace ', z\. B\. Flyway', '')
     Invoke-SandboxGit @('add', '.')
     $out = Invoke-Guard
-    Assert 'gekuerzter Satz rot, nennt ihn und den Aufruf' ($LASTEXITCODE -eq 1 -and $out -match 'Regel entfernt oder geaendert' -and $out -match 'Zweite Regel, z\. B\. Flyway' -and $out -match "-Art decke -Ref 'CLAUDE\.md#k[0-9a-f]{12}-entfernt'")
-    $ref = [regex]::Match($out, "CLAUDE\.md#k[0-9a-f]{12}-entfernt").Value
-    & pwsh -NoProfile -File $writer -Art decke -Ref $ref -MainRoot $sandbox -Wortlaut 'ja, kuerzen' | Out-Null
+    Assert 'gekuerzter Satz rot, nennt alte und neue Fassung' ($LASTEXITCODE -eq 1 -and $out -match 'CLAUDE\.md -2\. Zweite Regel, z\. B\. Flyway\.' -and $out -match 'CLAUDE\.md \+2\. Zweite Regel\.')
+    $null = Approve-Staged 'ja, kuerzen'
     $out = Invoke-Guard
-    Assert 'mit Owner-Vermerk gruen' ($LASTEXITCODE -eq 0)
+    Assert 'Kuerzung mit Owner-Vermerk gruen' ($LASTEXITCODE -eq 0)
     Write-SandboxFile 'CLAUDE.md' ($rules -replace '3\. Dritte Regel\.\n', '')
     Invoke-SandboxGit @('add', '.')
     $out = Invoke-Guard
-    Assert 'Vermerk deckt keine andere Entfernung' ($LASTEXITCODE -eq 1 -and $out -match 'Dritte Regel')
+    Assert 'Vermerk deckt keine andere Aenderung' ($LASTEXITCODE -eq 1 -and $out -match 'Dritte Regel')
     Invoke-SandboxGit @('reset', '-q', '--hard')
     Write-SandboxFile 'docs/CLAUDE.md' 'Unter-Regel.'  # lint-ignore: erfundener Pfad im Wegwerf-Repo
-    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'sub')
-    Write-SandboxFile 'docs/CLAUDE.md' 'Anders.'  # lint-ignore: erfundener Pfad im Wegwerf-Repo
     Invoke-SandboxGit @('add', '.')
     $out = Invoke-Guard
-    Assert 'Unter-CLAUDE.md zaehlt nicht' ($LASTEXITCODE -eq 0)
+    Assert 'Unter-CLAUDE.md zaehlt' ($LASTEXITCODE -eq 1 -and $out -match 'docs/CLAUDE\.md \+Unter-Regel')
+    $null = Approve-Staged; Invoke-SandboxGit @('commit', '-q', '-m', 'sub')
+    $skill = "---`nname: demo`n---`n`n# Demo`n`n-- Hinweis`nA. Erster Satz.`nB. Zweiter Satz.`n"
+    Write-SandboxFile '.claude/skills/demo/SKILL.md' $skill
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard
+    Assert 'neuer Skill rot, Frontmatter zaehlt' ($LASTEXITCODE -eq 1 -and $out -match 'SKILL\.md \+---' -and $out -match 'SKILL\.md \+-- Hinweis')
+    $null = Approve-Staged; Invoke-SandboxGit @('commit', '-q', '-m', 'skill')
+    Write-SandboxFile '.claude/skills/demo/SKILL.md' ($skill -replace "A\. Erster Satz\.`nB\. Zweiter Satz\.", "B. Zweiter Satz.`nA. Erster Satz.")
+    Invoke-SandboxGit @('add', '.')
+    $null = Invoke-Guard; Assert 'Skill umgestellt gruen' ($LASTEXITCODE -eq 0)
+    Write-SandboxFile '.claude/skills/demo/SKILL.md' ($skill -replace "`n", "`r`n" -replace 'Erster Satz\.', 'Erster  Satz. ')
+    Invoke-SandboxGit @('add', '.')
+    $null = Invoke-Guard; Assert 'nur Leerraum und CRLF gruen' ($LASTEXITCODE -eq 0)
+    Write-SandboxFile '.claude/skills/demo/SKILL.md' ($skill -replace "-- Hinweis`n", '')
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard; Assert 'Zeile mit -- geloescht rot' ($LASTEXITCODE -eq 1 -and $out -match 'SKILL\.md --- Hinweis')
+    Write-SandboxFile '.claude/skills/demo/SKILL.md' ($skill -replace "^---`n", '')
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard; Assert 'Frontmatter-Zeile --- geloescht rot' ($LASTEXITCODE -eq 1 -and $out -match 'SKILL\.md ----')
     Invoke-SandboxGit @('reset', '-q', '--hard')
+    Write-SandboxFile '.claude/skills/demo/SKILL.md' ($skill -replace "B\. Zweiter Satz\.`n", '')
+    Write-SandboxFile '.claude/skills/other/SKILL.md' "B. Zweiter Satz.`n"
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard; Assert 'Satz in andere Regel-Datei verschoben rot, nennt beide' ($LASTEXITCODE -eq 1 -and $out -match 'demo/SKILL\.md -B\. Zweiter' -and $out -match 'other/SKILL\.md \+B\. Zweiter')
+    Invoke-SandboxGit @('reset', '-q', '--hard'); Remove-Item -Recurse -Force (Join-Path $sandbox '.claude/skills/other') -ErrorAction SilentlyContinue
+    Invoke-SandboxGit @('mv', '.claude/skills/demo/SKILL.md', '.claude/skills/demo/ALT.md')
+    $null = Invoke-Guard; Assert 'Regel-Datei umbenannt rot' ($LASTEXITCODE -eq 1)
+    Invoke-SandboxGit @('reset', '-q', '--hard')
+    [System.IO.File]::WriteAllBytes((Join-Path $sandbox '.claude/skills/demo/bild.png'), [byte[]](0, 1, 2, 0, 255))
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard; Assert 'Binaerdatei im Skill rot' ($LASTEXITCODE -eq 1 -and $out -match 'bild\.png binaer geaendert')
+    Invoke-SandboxGit @('reset', '-q', '--hard'); Remove-Item -Force (Join-Path $sandbox '.claude/skills/demo/bild.png') -ErrorAction SilentlyContinue
+    Write-SandboxFile '.claude/skills/demo/notiz[1].md' "Klammer-Regel.`n"
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard; Assert 'Regel-Datei mit [ im Namen rot (Pfad literal)' ($LASTEXITCODE -eq 1 -and $out -match 'Klammer-Regel')
+    Invoke-SandboxGit @('reset', '-q', '--hard')
+    Write-SandboxFile '.claude/hooks/demo_guard.ps1' "exit 0`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.')
+    $null = Invoke-Guard; Assert 'Sperre (Hook) rot' ($LASTEXITCODE -eq 1)
+    Invoke-SandboxGit @('reset', '-q', '--hard'); Remove-Item -Recurse -Force (Join-Path $sandbox '.claude/hooks') -ErrorAction SilentlyContinue
+    Write-SandboxFile 'scripts/demo2_lint.ps1' "exit 0`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Write-SandboxFile '.pre-commit-config.yaml' "repos: []`n"
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard; Assert 'Lint und prek-Konfig gruen, nein' ($LASTEXITCODE -eq 0 -and $out -match 'Regel-Dateien geaendert: nein')
+    Invoke-SandboxGit @('reset', '-q', '--hard'); Remove-Item -Force (Join-Path $sandbox 'scripts/demo2_lint.ps1'), (Join-Path $sandbox '.pre-commit-config.yaml') -ErrorAction SilentlyContinue  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+
+    Write-Host '(2c) -Report fuer die Merge-Karte: jeder Commit einzeln'
+    $baseRev = [string](& git -C $sandbox rev-parse HEAD)
+    foreach ($n in @('C', 'D')) {
+        Write-SandboxFile '.claude/skills/demo/SKILL.md' ([System.IO.File]::ReadAllText((Join-Path $sandbox '.claude/skills/demo/SKILL.md')) + "$n. Satz $n.`n")
+        Invoke-SandboxGit @('add', '.'); $null = Approve-Staged; Invoke-SandboxGit @('commit', '-q', '-m', "satz $n")
+    }
+    $out = & pwsh -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Report -Base $baseRev -Head 'HEAD' *>&1 | Out-String
+    Assert 'Report: zwei freigegebene Regel-Commits = ja, gruen' ($LASTEXITCODE -eq 0 -and $out -match 'Regel-Dateien geaendert: ja \(2 Zeile\(n\), 2 Fund\(e\), davon 0 ohne Vermerk\)')
+    Write-SandboxFile '.claude/skills/demo/SKILL.md' ([System.IO.File]::ReadAllText((Join-Path $sandbox '.claude/skills/demo/SKILL.md')) + "E. Satz E.`n")
+    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'satz E ohne Wort')
+    $out = & pwsh -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Report -Base $baseRev -Head 'HEAD' *>&1 | Out-String
+    Assert 'Report: ein Commit ohne Vermerk = rot, ja mit 1 ohne Vermerk' ($LASTEXITCODE -eq 1 -and $out -match 'davon 1 ohne Vermerk' -and $out -match 'E\. Satz E')
+    Invoke-SandboxGit @('reset', '-q', '--hard', 'HEAD~1')
+    Write-SandboxFile 'notiz.txt' 'x'; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'notiz')
+    $out = & pwsh -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Report -Base 'HEAD~1' -Head 'HEAD' *>&1 | Out-String
+    Assert 'Report: ohne Regel-Datei = nein' ($LASTEXITCODE -eq 0 -and $out -match 'Regel-Dateien geaendert: nein')
+    $out = & pwsh -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Report -Base 'HEAD~1' *>&1 | Out-String
+    Assert 'Report ohne -Head: rot' ($LASTEXITCODE -eq 1)
 
     Write-Host '(3) Umzug einer Inline-Liste in eine JSON-Datei'
     Write-SandboxFile 'scripts/demo_lint.ps1' "`$demoAllow = @('a.x', 'exec >`"`$f`" 2>&1')`n`$keep = 1`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
@@ -184,7 +263,7 @@ try {
     Invoke-SandboxGit @('remote', 'add', 'origin', $bare)
     Write-SandboxFile 'scripts/build/size_budget.json' $budget
     Write-SandboxFile 'CLAUDE.md' $rules
-    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'stand')
+    Invoke-SandboxGit @('add', '.'); $null = Approve-Staged; Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'stand')
     Invoke-SandboxGit @('push', '-q', 'origin', 'main')
     function Invoke-Outgoing([string]$Ref) { & pwsh -NoProfile -File $guard -RepoDir $sandbox -MainRoot $sandbox -Outgoing -Ref $Ref *>&1 | Out-String }
     # $Cap: Decke von a.ps1; ein Commit auf dem ausgecheckten Branch, Haken gibt es im Wegwerf-Repo keine.
@@ -247,7 +326,7 @@ try {
 
     # Root-CLAUDE.md geloescht, Decken-Datei geloescht, Vergleich nicht lesbar: nie gruen.
     Invoke-SandboxGit @('switch', '-q', '-c', 'x1', 'main'); Invoke-SandboxGit @('rm', '-q', 'CLAUDE.md')
-    $out = Invoke-Guard; Assert 'Root-CLAUDE.md geloescht: rot' ($LASTEXITCODE -eq 1 -and $out -match 'Regel entfernt')
+    $out = Invoke-Guard; Assert 'Root-CLAUDE.md geloescht: rot' ($LASTEXITCODE -eq 1 -and $out -match 'CLAUDE\.md -1\. Erste Regel')
     Invoke-SandboxGit @('reset', '-q', '--hard'); Invoke-SandboxGit @('rm', '-q', 'scripts/build/size_budget.json')
     $out = Invoke-Guard; Assert 'Decken-Datei geloescht: rot' ($LASTEXITCODE -eq 1 -and $out -match 'size_budget')
     Invoke-SandboxGit @('reset', '-q', '--hard')
@@ -259,12 +338,31 @@ try {
     foreach ($cut in @('2\. Zweite Regel, z\. B\. Flyway\.\n', '3\. Dritte Regel\.\n')) {
         Write-SandboxFile 'CLAUDE.md' ([System.IO.File]::ReadAllText((Join-Path $sandbox 'CLAUDE.md')) -replace $cut, '')
         Invoke-SandboxGit @('add', '.')
-        $ref = [regex]::Match((Invoke-Guard), "CLAUDE\.md#k[0-9a-f]{12}-entfernt").Value
+        $ref = [regex]::Match((Invoke-Guard), 'regeln#k[0-9a-f]{12}').Value
         Invoke-SandboxGit @('commit', '-q', '-m', 'kuerzen')
         if ($ref) { & pwsh -NoProfile -File $writer -Art decke -Ref $ref -MainRoot $sandbox -Wortlaut 'ja, kuerzen' | Out-Null }
     }
     $null = Invoke-Outgoing 'r1'; Assert 'zwei einzeln freigegebene Root-Kuerzungen in einem Push: gruen' ($LASTEXITCODE -eq 0)
     $null = Invoke-Outgoing 'main'; Assert 'nichts ausgehend: gruen' ($LASTEXITCODE -eq 0)
+
+    # Regel-Dateien ausgehend und im Merge: nur Unter-CLAUDE.md bzw. Skill geaendert, Commit ohne Commit-Haken (nur -Outgoing sieht ihn).
+    Invoke-SandboxGit @('switch', '-q', '-c', 'g1', 'main')
+    Write-SandboxFile 'packages/x/CLAUDE.md' "Paket-Regel.`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'paket-regel')
+    $out = Invoke-Outgoing 'g1'; Assert 'ausgehend: nur Unter-CLAUDE.md ohne Vermerk rot' ($LASTEXITCODE -eq 1 -and $out -match 'packages/x/CLAUDE\.md \+Paket-Regel')
+    Invoke-SandboxGit @('switch', '-q', '-c', 's1', 'main')
+    Write-SandboxFile '.claude/skills/neu/SKILL.md' "Neue Skill-Zeile.`n"
+    Invoke-SandboxGit @('add', '.'); $null = Approve-Staged; Invoke-SandboxGit @('commit', '-q', '-m', 'skill-zeile')
+    $null = Invoke-Outgoing 's1'; Assert 'ausgehend: freigegebene Skill-Zeile gruen' ($LASTEXITCODE -eq 0)
+    Invoke-SandboxGit @('switch', '-q', '-c', 's2', 'main'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'leer7')
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', 'sauber', 's1')
+    $out = Invoke-Outgoing 's2'; Assert 'sauberer Merge einer freigegebenen Skill-Zeile: gruen' ($LASTEXITCODE -eq 0 -and $out -match 'Regel-Dateien geaendert: ja')
+    Invoke-SandboxGit @('switch', '-q', '-c', 's3', 'main'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'leer8')
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '--no-commit', 's1')
+    Write-SandboxFile '.claude/skills/zwei/SKILL.md' "Neue Skill-Zeile.`n"
+    Invoke-SandboxGit @('add', '.')
+    $out = Invoke-Guard; Assert 'gleiche Zeile im Merge in zweiter Datei, nur eine freigegeben: rot' ($LASTEXITCODE -eq 1 -and $out -match 'zwei/SKILL\.md \+Neue Skill-Zeile' -and $out -notmatch 'neu/SKILL\.md \+Neue')
+    Invoke-SandboxGit @('merge', '--abort')
     # Erster Push eines frischen Repos: der Wurzel-Commit hat keinen Elternteil.
     Invoke-SandboxGit @('checkout', '-q', '--orphan', 'wurzel'); Invoke-SandboxGit @('commit', '-q', '-m', 'wurzel')
     $out = Invoke-Outgoing 'wurzel'; Assert 'Wurzel-Commit ausgehend: gruen' ($LASTEXITCODE -eq 0 -and $out -notmatch 'nicht lesbar')

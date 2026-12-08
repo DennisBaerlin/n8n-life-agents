@@ -1552,11 +1552,12 @@ repos:
 
       - id: ratchet-guard
         priority: 10
-        name: ratchet_guard (size ceilings and allowlists only shrink, rules in the root CLAUDE.md are not removed or changed; a raise, new entry or removed rule line needs an owner note written by the lead after the owner's word)
+        name: ratchet_guard (size ceilings and allowlists only shrink, rule files - every CLAUDE.md, rules, skills, agents, locks - change only on the owner's word; a raise, new entry or changed rule line needs an owner note written by the lead after the owner's word)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ratchet_guard.ps1
         pass_filenames: false
-        files: ^(scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json|tests/util/[^/]*allowlist[^/]*\.json|CLAUDE\.md)$
+        # Ohne files-Filter: die Liste der Regel-Dateien steht nur in scripts/lib/ratchet.ps1 (ein Fakt, eine Adresse).
+        always_run: true
         # Auch beim sauberen Merge (pre-merge-commit); ein Konflikt-Merge laeuft ueber pre-commit.
         stages: [pre-commit, pre-merge-commit]
 

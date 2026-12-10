@@ -27,3 +27,4 @@ trim_trailing_whitespace = false
 # Bash provisioning core + SQL: 2-space stays from [*]; nothing special, listed for clarity.
 [*.{sh,sql}]
 indent_size = 2
+# Probe 2c: a change outside text files.

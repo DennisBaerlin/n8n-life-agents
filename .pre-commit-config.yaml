@@ -1595,6 +1595,15 @@ repos:
         pass_filenames: false
         files: ^scripts/(ratchet_guard|lib/(ratchet|owner_vermerk|git_sandbox|owner_machine|devenv)|dev/(ratchet_guard_test|owner_vermerk))\.ps1$
 
+      - id: process-test
+        priority: 10
+        name: process_test (workflow file config/process.json - form, unique step ids, roles, skill names, protected zone against the tree, the hook entries and this filter; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/process_test.ps1
+        pass_filenames: false
+        # Geschuetzte Zone und Grenz-Dateien; ob der Filter jede getrackte davon trifft, prueft der Test selbst.
+        files: ^(config/(process\.json|standing-approvals\.md)$|\.claude/|\.pre-commit-config\.yaml$|\.github/(workflows/|CODEOWNERS$)|(.*/)?CLAUDE\.md$|docs/reference/(ui|sessions)\.md$|scripts/(main_push_guard|ratchet_guard|install_git_hooks)\.ps1$|scripts/dev/(answer_guard|lead_handover_guard|notify_command_guard|release_ready|sprint_end_stop|process_test)\.ps1$|scripts/lib/(local_runs|hook_runner|sprint_end|rule_guards|ratchet|owner_vermerk|owner_machine|process|ci_suite_paths)\.ps1$|scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json$|tests/util/[^/]*allowlist[^/]*\.json$)
+
       - id: app-window-commit-guard
         priority: 10
         name: app_window_commit_guard (a commit from a Claude session that touches the Mini App needs the open app window; sees the staged state, also after git add in the same command or a generator run)

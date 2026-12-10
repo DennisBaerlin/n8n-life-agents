@@ -1,0 +1,129 @@
+# Probe S12 (nur auf probe/*-Zweigen, nie auf main): Version nach einem Klick des Owners. Ein Push auf einen
+# Ausloese-Zweig startet den Lauf; die Umgebung probe-release haelt ihn an, bis der Owner "Approve and deploy" klickt
+# (ein Handstart per workflow_dispatch ginge nur, wenn diese Datei auf main laege).
+#   Variante a (probe/release-trigger-a): schreibt mit dem Ablauf-Schluessel, ohne jedes Sonderrecht (Regeln B, T).
+#   Variante b (probe/release-trigger-b): schreibt mit einem Deploy-Key, der nur als Secret der Umgebung vorliegt und in
+#   den Regeln BK, TK als einziger Akteur ausgenommen ist.
+# Jeder Schritt darf scheitern; das Ergebnis je Schritt steht in der Zusammenfassung. Unterschrift nur mit einem
+# Wegwerf-Testschluessel (ssh-keygen -Y), kein Herkunftsnachweis (waere ein dauerhafter oeffentlicher Eintrag).
+name: probe-release
+on:
+  push:
+    branches: ['probe/release-trigger-a', 'probe/release-trigger-b']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: probe-release
+    permissions:
+      contents: write        # Verweis-Commit, Marke, Release-Entwurf
+      pull-requests: write   # Ersatz-Anfrage, wenn der direkte Commit abgelehnt wird
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - id: v
+        run: |
+          case "$GITHUB_REF_NAME" in
+            probe/release-trigger-a) echo "variant=a" >> "$GITHUB_OUTPUT"; echo "base=probe/gate-base" >> "$GITHUB_OUTPUT" ;;
+            probe/release-trigger-b) echo "variant=b" >> "$GITHUB_OUTPUT"; echo "base=probe/gate-key-base" >> "$GITHUB_OUTPUT" ;;
+            *) echo "unbekannter Zweig" >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.v.outputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verweis-Commit vorbereiten
+        env:
+          VARIANT: ${{ steps.v.outputs.variant }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          printf 'probe image reference %s\n' "$GITHUB_SHA" > probe/release-ref.txt
+          git add probe/release-ref.txt
+          git commit -m "probe: release reference ($VARIANT)"
+      - name: Ziel fuer Variante a (Ablauf-Schluessel)
+        if: steps.v.outputs.variant == 'a'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+      - name: Ziel fuer Variante b (Deploy-Key)
+        if: steps.v.outputs.variant == 'b'
+        env:
+          DEPLOY_KEY: ${{ secrets.PROBE_DEPLOY_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/probe_deploy
+          chmod 600 ~/.ssh/probe_deploy
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          git remote set-url origin "git@github.com:${GITHUB_REPOSITORY}.git"
+          git config core.sshCommand 'ssh -i ~/.ssh/probe_deploy -o IdentitiesOnly=yes'
+      - name: (i) Verweis-Commit direkt auf den Basis-Zweig
+        id: commit
+        continue-on-error: true
+        env:
+          BASE: ${{ steps.v.outputs.base }}
+        run: git push origin "HEAD:refs/heads/$BASE"
+      - name: (ii) Marke
+        id: tag
+        continue-on-error: true
+        env:
+          VARIANT: ${{ steps.v.outputs.variant }}
+        run: |
+          git tag "probe-rel-${VARIANT}1"
+          git push origin "refs/tags/probe-rel-${VARIANT}1"
+      - name: Ersatz-Anfrage, wenn (i) abgelehnt wurde
+        id: pr
+        if: steps.commit.outcome == 'failure'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ steps.v.outputs.base }}
+          VARIANT: ${{ steps.v.outputs.variant }}
+        run: |
+          git push origin "HEAD:refs/heads/probe/release-ref-$VARIANT"
+          gh pr create -R "$GITHUB_REPOSITORY" --base "$BASE" --head "probe/release-ref-$VARIANT" \
+            --title "S12 probe: release reference ($VARIANT)" --body "Probe S12, Variante $VARIANT: Ersatz fuer den abgelehnten direkten Verweis-Commit."
+      - name: (iii) Release-Entwurf mit Unterschrift
+        id: draft
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGN_KEY: ${{ secrets.PROBE_SIGNING_KEY }}
+          BASE: ${{ steps.v.outputs.base }}
+          VARIANT: ${{ steps.v.outputs.variant }}
+        run: |
+          key=$(mktemp)
+          printf '%s\n' "$SIGN_KEY" > "$key"
+          chmod 600 "$key"
+          ssh-keygen -Y sign -f "$key" -n probe-release probe/release-ref.txt
+          rm -f "$key"
+          # Oeffentlicher Teil des Wegwerf-Testschluessels (nur fuer diese Probe erzeugt).
+          echo 'probe-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIET2kUViawJ2+OD7qKVTKzEFiO6BweiMGTbB47Z2sVaR probe-sign' > probe/allowed_signers
+          ssh-keygen -Y verify -f probe/allowed_signers -I probe-release -n probe-release \
+            -s probe/release-ref.txt.sig < probe/release-ref.txt
+          gh release create "probe-rel-${VARIANT}1" -R "$GITHUB_REPOSITORY" --draft --target "$BASE" \
+            --title "S12 probe ($VARIANT)" --notes "Probe S12, Variante $VARIANT. Wegwerf-Entwurf." \
+            probe/release-ref.txt probe/release-ref.txt.sig probe/allowed_signers
+      - name: Ergebnis
+        if: always()
+        env:
+          VARIANT: ${{ steps.v.outputs.variant }}
+          R_COMMIT: ${{ steps.commit.outcome }}
+          R_TAG: ${{ steps.tag.outcome }}
+          R_PR: ${{ steps.pr.outcome }}
+          R_DRAFT: ${{ steps.draft.outcome }}
+        run: |
+          {
+            echo "## Probe Version, Variante $VARIANT"
+            echo "| Schritt | Ergebnis |"
+            echo "|---|---|"
+            echo "| (i) Verweis-Commit direkt | $R_COMMIT |"
+            echo "| (ii) Marke | $R_TAG |"
+            echo "| Ersatz-Anfrage | ${R_PR:-nicht noetig} |"
+            echo "| (iii) Entwurf mit Unterschrift | $R_DRAFT |"
+          } >> "$GITHUB_STEP_SUMMARY"

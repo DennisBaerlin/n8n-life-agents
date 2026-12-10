@@ -1,0 +1,44 @@
+# Probe S12 (nur auf probe/*-Zweigen, nie auf main): Aendert eine Anfrage Regel-Dateien (in der Probe probe/rules/),
+# setzt dieser Ablauf das Etikett "aendert Regeln" und schreibt die geaenderten Regel-Zeilen in die Zusammenfassung seines
+# Checks. Nur `pull_request`: Fork-Laeufe bekommen ein Nur-Lese-Token, das Etikett fehlt dann (fuer die Probe ohne Belang).
+name: probe-rules-label
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  probe-rules:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write          # Etikett anlegen
+      pull-requests: write   # Etikett an die Anfrage haengen
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          label='ändert Regeln'
+          rules=$(git diff --name-only HEAD^1 HEAD -- probe/rules/)
+          if [ -z "$rules" ]; then
+            echo "Keine Regel-Datei geaendert." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh label create "$label" -R "$GITHUB_REPOSITORY" --color B60205 --force
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/labels" -f "labels[]=$label" > /dev/null
+          {
+            echo "## Ändert Regeln"
+            echo
+            echo '```diff'
+            git diff --unified=0 HEAD^1 HEAD -- probe/rules/ | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) '
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=ändert Regeln::$(printf '%s\n' "$rules" | wc -l) Regel-Datei(en) geaendert"

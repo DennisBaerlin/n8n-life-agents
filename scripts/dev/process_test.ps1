@@ -2,7 +2,7 @@
 # process_test.ps1 -- prueft die Ablauf-Datei config/process.json und ihren Leser scripts/lib/process.ps1: Form, eindeutige Kennungen,
 # Verweise (Rollen, Skills, Pakete), die geschuetzte Zone gegen den getrackten Baum, gegen die Hook-Eintraege in
 # .claude/settings.json und gegen den Dateifilter des Hakens process-test. Gegenfaelle laufen an verdorbenen Kopien.
-# Was ein Skript der Zone nachlaedt, gehoert zur Zone, ohne Ausnahmeliste. Gezählt wird, was geladen oder ausgeführt wird,
+# Was ein Skript der Zone nachlaedt, gehoert zur Zone, ohne Ausnahmeliste. Gezaehlt wird, was geladen oder ausgefuehrt wird,
 # nicht was nur gelesen oder genannt wird.
 # Usage: .\scripts\dev\process_test.ps1   Exit-Code = Anzahl roter Faelle. Kein Netz, kein Docker.
 $ErrorActionPreference = 'Stop'

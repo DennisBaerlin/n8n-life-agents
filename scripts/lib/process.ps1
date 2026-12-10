@@ -6,7 +6,7 @@
 #   Test-ProtectedPath 'scripts/CLAUDE.md'       # repo-relativer Pfad -> $true/$false
 # Fehlen Zone oder limit_files, wird geworfen: Ein leeres Ergebnis hiesse "nichts ist geschuetzt".
 
-. (Join-Path $PSScriptRoot 'ci_suite_paths.ps1')   # ConvertTo-CiGlobRegex: dieselben Muster wie config/ci_suite_paths.json
+. (Join-Path $PSScriptRoot 'glob.ps1')   # dieselben Muster wie config/ci_suite_paths.json
 
 function Get-ProcessDef([string]$Path = (Join-Path $PSScriptRoot '../../config/process.json')) {
     $def = [System.IO.File]::ReadAllText((Convert-Path -LiteralPath $Path), [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json
@@ -40,8 +40,9 @@ function Get-ProtectedRegex($Def = (Get-ProcessDef)) {
 function Test-ProtectedPath([string]$Path, $Def = (Get-ProcessDef)) {
     $raw = $Path -replace '\\', '/'
     $parts = @($raw -split '/' | Where-Object { $_ -ne '' -and $_ -ne '.' })
-    # Ein Name, der auf Punkt oder Leerzeichen endet (auch '..'), meint unter Windows eine andere Datei, als er zeigt: werfen.
-    if (-not $parts.Count -or [System.IO.Path]::IsPathRooted($raw) -or @($parts -match '[. ]$').Count) { throw "repo-relativer Pfad erwartet, nicht '$Path'" }
+    # Ein Name auf Punkt oder Leerzeichen am Ende (auch '..') oder mit ':' (Datenstrom) meint unter Windows eine andere Datei,
+    # als er zeigt: werfen.
+    if (-not $parts.Count -or [System.IO.Path]::IsPathRooted($raw) -or @($parts -match '[. ]$|:').Count) { throw "repo-relativer Pfad erwartet, nicht '$Path'" }
     $p = $parts -join '/'
     $z = Get-ProtectedRegex $Def
     return ($p -match $z.Include -and $p -notmatch $z.Exclude)

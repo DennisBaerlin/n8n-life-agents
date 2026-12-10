@@ -684,7 +684,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_suite_paths_lint_test.ps1
         pass_filenames: false
-        files: ^(config/ci_suite_paths\.json|scripts/(ci_suite_paths_lint|ci_affected_suites|lib/ci_suite_paths|dev/ci_suite_paths_lint_test|dev/run_free_gates)\.ps1)$
+        files: ^(config/ci_suite_paths\.json|scripts/(ci_suite_paths_lint|ci_affected_suites|lib/ci_suite_paths|lib/glob|dev/ci_suite_paths_lint_test|dev/run_free_gates)\.ps1)$
 
       - id: size-lint
         priority: 10
@@ -1556,7 +1556,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/integ_culprit_test.ps1
         pass_filenames: false
-        files: ^(scripts/(dev/integ_culprit(_test)?|lib/(integ_culprit|ci_suite_paths|main_push))\.ps1|config/ci_suite_paths\.json|\.github/workflows/genericity\.yml)$
+        files: ^(scripts/(dev/integ_culprit(_test)?|lib/(integ_culprit|ci_suite_paths|glob|main_push))\.ps1|config/ci_suite_paths\.json|\.github/workflows/genericity\.yml)$
 
       - id: auslastung-test
         priority: 10
@@ -1602,7 +1602,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/process_test.ps1
         pass_filenames: false
         # Geschuetzte Zone und Grenz-Dateien; ob der Filter jede getrackte davon trifft, prueft der Test selbst.
-        files: ^(config/(process\.json|standing-approvals\.md)$|\.claude/|\.pre-commit-config\.yaml$|\.github/(workflows/|CODEOWNERS$)|(.*/)?CLAUDE\.md$|docs/reference/(ui|sessions)\.md$|scripts/(main_push_guard|ratchet_guard|install_git_hooks)\.ps1$|scripts/dev/(answer_guard|lead_handover_guard|notify_command_guard|release_ready|sprint_end_stop|process_test)\.ps1$|scripts/lib/(local_runs|hook_runner|sprint_end|rule_guards|ratchet|owner_vermerk|owner_machine|process|ci_suite_paths)\.ps1$|scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json$|tests/util/[^/]*allowlist[^/]*\.json$)
+        files: ^(config/(process\.json|standing-approvals\.md)$|\.claude/|\.pre-commit-config\.yaml$|\.github/(workflows/|CODEOWNERS$)|(.*/)?CLAUDE\.md$|docs/reference/(ui|sessions)\.md$|scripts/(app_window_commit_guard|check_ci_status|install_git_hooks|main_push_guard|privacy_lint|privacy_outgoing|ratchet_guard|release_pin_guard)\.ps1$|scripts/dev/(answer_guard|lead_handover_guard|notify_command_guard|process_test|release_ready|sprint_end_stop)\.ps1$|scripts/lib/(answer_guard|bounded_process|ci_wait|devenv|docker_cleanup_select|dotenv|github_runs|glob|hook_runner|lead_start_text|lint_allowlist|live_read|local_runs|main_push|owner_machine|owner_vermerk|preview_review|process|ratchet|release_images|release_ready|rule_guards|session_status|sprint_end|sprint_end_data|sprint_end_order|substrate_reservations|test_capacity|ui_text_review|version_pins)\.ps1$|scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json$|tests/util/[^/]*allowlist[^/]*\.json$)
 
       - id: app-window-commit-guard
         priority: 10

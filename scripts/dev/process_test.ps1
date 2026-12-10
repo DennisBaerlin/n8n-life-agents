@@ -2,6 +2,8 @@
 # process_test.ps1 -- prueft die Ablauf-Datei config/process.json und ihren Leser scripts/lib/process.ps1: Form, eindeutige Kennungen,
 # Verweise (Rollen, Skills, Pakete), die geschuetzte Zone gegen den getrackten Baum, gegen die Hook-Eintraege in
 # .claude/settings.json und gegen den Dateifilter des Hakens process-test. Gegenfaelle laufen an verdorbenen Kopien.
+# Was ein Skript der Zone nachlaedt, gehoert zur Zone, ohne Ausnahmeliste. Gezählt wird, was geladen oder ausgeführt wird,
+# nicht was nur gelesen oder genannt wird.
 # Usage: .\scripts\dev\process_test.ps1   Exit-Code = Anzahl roter Faelle. Kein Netz, kein Docker.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -18,9 +20,119 @@ function Check([string]$Name, [bool]$Ok, $Detail) {
 # Sollwerte: Schritte je Phase und die Pakete, auf die until, open und removed_by zeigen duerfen.
 $PhaseCounts = [ordered]@{ sprint_start = 5; work = 10; release = 6; sprint_end = 7; special = 9; fallback = 8 }
 $Packages = 'A1', 'A2', 'A3', 'B1', 'C1', 'C2', 'D1', 'D2', 'D3', 'D4', 'E1', 'E2', 'E3', 'E4', 'F1', 'G1', 'H1', 'I1'
-$Groups = 'sprint', 'bau', 'prüfung', 'routine', 'besondere'
+$Groups = 'sprint', 'bau', 'pruefung', 'routine', 'besondere'
 $Announced = 'config/standing-approvals.md'
 $OpenVia = 'offen, C2'
+
+# Skripte, die ein Skript laedt oder ausfuehrt. Erkannt: Ziel von . und &, ein Skript als Befehl, Wert hinter -File, Argumente von
+# pwsh/bash/Start-Process (auch Pfade in einem -Command-Text), -FilePath von Start-Job/Invoke-Command. Variablen darin loesen sich
+# ueber Zuweisungen, Parameter-Vorgaben, foreach und die Aufrufe dateilokaler Funktionen auf, im Zweifel zu weit. Nicht erkennbar:
+# ein erst zur Laufzeit zusammengesetzter Dateiname ("$name.ps1"), ein Pfad aus der Pipeline ($_), Befehlstexte an einen Shell,
+# der in einer Variablen steht, oder an ProcessStartInfo, und in Shell-Skripten ein Pfad, der nur in einer Variablen steht.
+function Get-LoadedScripts([string]$File, [string]$Text, [string[]]$Scripts) {
+    $pathToken = '[\w$./\\{}:-]+\.(ps1|sh)\b'
+    # Pfad-Literal -> getrackte Skripte: zuerst relativ zum Ordner des Aufrufers, dann ab der Wurzel, sonst jede Datei, deren Pfad so endet.
+    # Haengt das Literal direkt an $PSScriptRoot, gilt genau der Ordner des Aufrufers. Sonst meint ein nackter Dateiname jede
+    # gleichnamige Datei: aus welchem Ordner geladen wird, zeigt er nicht.
+    $resolve = {
+        param([string]$literal, [bool]$anchored)
+        $l = $literal -replace '\\', '/' -replace '^.*\$(\(.*\)|\{[^}]*\}|[\w:]+)/', '' -replace '^/+', ''
+        if ($l -notmatch '\.(ps1|sh)$' -or $l -match '\s') { return }
+        # Ohne Gross-/Kleinschreibung: Windows laedt die Datei auch bei abweichender Schreibweise.
+        if (-not $anchored -and $l -notmatch '/') { return $Scripts | Where-Object { $_ -eq $l -or $_.EndsWith("/$l", [StringComparison]::OrdinalIgnoreCase) } }
+        $segs = [System.Collections.Generic.List[string]]::new()
+        foreach ($s in "$((Split-Path $File -Parent) -replace '\\', '/')/$l" -split '/') {
+            if ($s -eq '..') { if ($segs.Count) { $segs.RemoveAt($segs.Count - 1) } } elseif ($s -and $s -ne '.') { $segs.Add($s) }
+        }
+        $near = $segs -join '/'
+        if ($near -in $Scripts) { return $Scripts -eq $near }
+        if ($anchored) { return }
+        $plain = $l -replace '^(\.\./|\./)+', ''
+        if ($plain -in $Scripts) { return $Scripts -eq $plain }
+        $Scripts | Where-Object { $_.EndsWith("/$plain", [StringComparison]::OrdinalIgnoreCase) }
+    }
+    $found = @()
+    if ($File -like '*.sh') {
+        foreach ($line in $Text -split "`r?`n") {
+            # Interpreter als eigenes Wort (die Endung .sh zaehlt nicht), '.'-Laden oder ein Pfad dort, wo ein Befehl steht.
+            $start = '(^|&&|\|\||;|\bthen\b|\bdo\b|\bif\b|!)\s*'
+            if ($line -match '^\s*(#|(echo|printf)\b[^|&;]*$)' -or $line -notmatch "(?<![.\w-])(pwsh|powershell|bash|sh|source)(\.exe)?(?![\w.-])|$start\.\s|$start(exec\s+)?`"?(\.{1,2}/|\`$\{?\w+\}?/)[^\s`"]*\.(ps1|sh)\b") { continue }
+            foreach ($m in [regex]::Matches($line, $pathToken)) { $found += & $resolve $m.Value }
+        }
+    } else {
+        $tokens = $null; $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errors)
+        # Ohne Bereichs-Vorsatz: $script:lib und $lib sind dieselbe Variable.
+        $varName = { param($v) $v.VariablePath.UserPath -replace '^(script|global|local|private):', '' }
+        $values = @{}
+        foreach ($a in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+            foreach ($v in $a.Left.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) { $values[(& $varName $v)] += @($a.Right) }
+        }
+        foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] }, $true)) { $values[(& $varName $f.Variable)] += @($f.Condition) }
+        foreach ($p in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ParameterAst] }, $true)) { if ($p.DefaultValue) { $values[(& $varName $p.Name)] += @($p.DefaultValue) } }
+        $commands = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
+        foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+            $params = @($fn.Parameters) + @($fn.Body.ParamBlock.Parameters) | Where-Object { $_ }
+            foreach ($call in @($commands | Where-Object { $_.CommandElements[0].Extent.Text -eq $fn.Name })) {
+                foreach ($p in $params) { $values[(& $varName $p.Name)] += @($call.CommandElements | Select-Object -Skip 1) }
+            }
+        }
+        $todo = [System.Collections.Generic.Queue[object]]::new()
+        foreach ($c in $commands) {
+            $els = @($c.CommandElements)
+            if ($c.InvocationOperator -ne 'Unknown') { $todo.Enqueue($els[0]) }
+            $name = $els[0].Extent.Text
+            if ($name -match '\.(ps1|sh)[''"]?$') { $todo.Enqueue($els[0]) }
+            $shell = $name -match '^(pwsh|powershell|bash|sh)(\.exe)?$'
+            # Mit -File ist alles andere ein Argument des Ziels, also nur genannt.
+            if (($shell -and -not @($els | Where-Object { $_.Extent.Text -match '^[''"]?-File[''"]?$' }).Count) -or $name -eq 'Start-Process') { $els | Select-Object -Skip 1 | ForEach-Object { $todo.Enqueue($_) } }
+            for ($i = 0; $i -lt $els.Count - 1; $i++) {
+                $flag = $els[$i].Extent.Text
+                if ($flag -match '^[''"]?-File[''"]?$' -or ($flag -eq '-FilePath' -and $name -in 'Start-Job', 'Invoke-Command')) { $todo.Enqueue($els[$i + 1]) }
+                if ($shell -and $flag -match '^-(Command|c)$') {
+                    $texts = @($els[$i + 1].Extent.Text) + @($els[$i + 1].FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | ForEach-Object { $values[(& $varName $_)] } | Where-Object { $_ } | ForEach-Object { $_.Extent.Text })
+                    foreach ($m in [regex]::Matches($texts -join ' ', $pathToken)) { $found += & $resolve $m.Value }
+                }
+            }
+        }
+        foreach ($list in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ArrayLiteralAst] }, $true)) {
+            $els = @($list.Elements)
+            for ($i = 0; $i -lt $els.Count - 1; $i++) { if ($els[$i].Extent.Text -match '^[''"]-File[''"]$') { $todo.Enqueue($els[$i + 1]) } }
+        }
+        $seen = @{}
+        while ($todo.Count) {
+            $node = $todo.Dequeue()
+            foreach ($s in $node.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] }, $true)) {
+                $join = $s.Parent -as [System.Management.Automation.Language.CommandAst]
+                # Nur verankert, wenn nach $PSScriptRoot keine weitere Variable folgt.
+                $rest = $s.Value -replace '^\$(PSScriptRoot|\(\$PSScriptRoot\))[\\/]', ''
+                $anchored = $rest -notmatch '\$' -and ($rest -cne $s.Value -or ($join -and $join.CommandElements.Count -ge 3 -and
+                        $join.CommandElements[0].Extent.Text -eq 'Join-Path' -and $join.CommandElements[1].Extent.Text -eq '$PSScriptRoot' -and $join.CommandElements[2] -eq $s))
+                $found += & $resolve $s.Value $anchored
+            }
+            foreach ($v in $node.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+                $name = & $varName $v
+                # Ein Skriptblock in einer Variablen traegt seine Befehle selbst in $commands; seine Texte sind nur genannt.
+                if (-not $seen[$name]) { $seen[$name] = $true; foreach ($value in $values[$name]) { if ($value -and $value.Extent.Text -notmatch '^\{') { $todo.Enqueue($value) } } }
+            }
+        }
+    }
+    return @($found | Where-Object { $_ -and $_ -ne $File } | Sort-Object -Unique)
+}
+$script:loads = @{}
+function Get-FileLoads([string]$File, [string[]]$Scripts) {
+    if (-not $script:loads.ContainsKey($File)) { $script:loads[$File] = @(Get-LoadedScripts $File ([System.IO.File]::ReadAllText((Join-Path $Root $File), $u8)) $Scripts) }
+    return $script:loads[$File]
+}
+
+# Dateifilter des Hakens process-test; leer (= laeuft nicht), auch wenn ein exclude, ein Dateityp, eine andere Stufe oder ein
+# Filter ueber alle Haken ihn einengt.
+function Get-HookFilter([string]$PreCommit) {
+    $block = @([regex]::Split($PreCommit, '(?m)^(?=\s*- (?:id|repo):)') | Where-Object { $_ -match '^\s*- id:\s*process-test\s' })
+    if ($block.Count -ne 1 -or $PreCommit -match '(?m)^(exclude|files):' -or $block[0] -match '(?m)^\s*(exclude|exclude_types|types|types_or):') { return '' }
+    if ($block[0] -match '(?m)^\s*stages:(?!.*pre-commit)') { return '' }
+    return [regex]::Match($block[0], '(?m)^\s*files:[ \t]*([^\r\n]+?)\s*$').Groups[1].Value
+}
 
 # Alle Verstoesse als Texte; leer = die Datei ist in Ordnung.
 function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [string]$HookFilter) {
@@ -57,6 +169,7 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
     $inTree = { param($n) ".claude/skills/$n/SKILL.md" -cin $Tracked -or ".claude/agents/$n.md" -cin $Tracked }
     $names = @{}
     foreach ($k in $Def.skills) {
+        if ($k.name -cnotmatch '^[a-z0-9]+(-[a-z0-9]+)*$') { "Skill $($k.name): nur a-z, 0-9 und Bindestrich" }
         if ($names.ContainsKey($k.name)) { "Skill $($k.name): doppelter Name" }
         $names[$k.name] = $true
         if ($k.group -cnotin $Groups) { "Skill $($k.name): unbekannte Gruppe $($k.group)" }
@@ -91,10 +204,18 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
     if (-not $hookScripts.Count) { 'settings.json: kein Hook-Skript erkannt' }
     foreach ($h in $hookScripts) { if (-not (Test-ProtectedPath $h $Def)) { "settings.json ruft $h auf, das nicht in der Zone liegt" } }
 
+    # Was ein Skript der Zone laedt oder ausfuehrt, gehoert zur Zone. Ueber Ecken ergibt sich das von selbst: Das Geladene ist
+    # dann selbst ein Skript der Zone und wird hier mitgeprueft.
+    $z = Get-ProtectedRegex $Def
+    $zoneFiles = @(@($Tracked -match $z.Include) -notmatch $z.Exclude)
+    $scripts = @($Tracked -match '\.(ps1|sh)$')
+    foreach ($f in @($zoneFiles -match '\.(ps1|sh)$')) {
+        foreach ($l in (Get-FileLoads $f $scripts)) { if ($l -cnotin $zoneFiles) { "$f laedt $l, das nicht in der Zone liegt" } }
+    }
+
     # Der Haken muss bei jeder Datei der Zone anlaufen, sonst wirkt die Pruefung beim Commit nicht.
     $mustTrigger = @('config/process.json', 'scripts/lib/process.ps1', 'scripts/dev/process_test.ps1', '.claude/settings.json', $Announced)
-    $z = Get-ProtectedRegex $Def
-    $mustTrigger += @(@($Tracked -match $z.Include) -notmatch $z.Exclude)
+    $mustTrigger += $zoneFiles
     $mustTrigger += @($Tracked -cmatch (@($Def.limit_files | ForEach-Object { ConvertTo-CiGlobRegex $_ }) -join '|'))
     $missed = @($mustTrigger | Sort-Object -Unique | Where-Object { -not $HookFilter -or $_ -cnotmatch $HookFilter })
     if ($missed.Count) { "Haken process-test laeuft nicht bei: $(($missed | Select-Object -First 5) -join ', ')" }
@@ -104,8 +225,7 @@ $tracked = @(git -C $Root -c core.quotepath=off ls-files)
 if ($LASTEXITCODE -ne 0) { Write-Host '[FAIL] git ls-files nicht lesbar' -ForegroundColor Red; exit 1 }
 $settings = [System.IO.File]::ReadAllText((Join-Path $Root '.claude/settings.json'), $u8)
 $precommit = [System.IO.File]::ReadAllText((Join-Path $Root '.pre-commit-config.yaml'), $u8)
-$block = @([regex]::Split($precommit, '(?m)^(?=\s*- id:)') | Where-Object { $_ -match '^\s*- id:\s*process-test\s' })
-$filter = if ($block.Count -eq 1) { [regex]::Match($block[0], '(?m)^\s*files:[ \t]*([^\r\n]+?)\s*$').Groups[1].Value } else { '' }
+$filter = Get-HookFilter $precommit
 $file = Join-Path $Root 'config/process.json'
 
 # --- die echte Datei ----------------------------------------------------------------------------------------------
@@ -130,7 +250,7 @@ foreach ($p in 'CLAUDE.md', '.github/workflows/ci.yml', 'scripts/dev/answer_guar
 foreach ($p in 'scripts/dev/process_test.ps1', 'docs/reference/scripts.md', 'tests/mock_llm/server.js', 'README.md') {
     Check "frei $p" (-not (Test-ProtectedPath $p))
 }
-foreach ($p in (Join-Path $Root 'CLAUDE.md'), 'docs/../CLAUDE.md', 'CLAUDE.md.', 'CLAUDE.md ', '') {
+foreach ($p in (Join-Path $Root 'CLAUDE.md'), 'docs/../CLAUDE.md', 'CLAUDE.md.', 'CLAUDE.md ', 'CLAUDE.md::$DATA', '') {
     $threw = $false; try { Test-ProtectedPath $p | Out-Null } catch { $threw = $true }
     Check "kein_repo_pfad_wirft '$p'" $threw
 }
@@ -145,6 +265,62 @@ $copy = Get-ProcessDef; $copy.PSObject.Properties.Remove('limit_files')
 $threw = $false; try { Get-LimitFiles $copy | Out-Null } catch { $threw = $true }
 Check 'wirft ohne_limit_files' $threw
 
+# --- Erkennung des Nachladens -------------------------------------------------------------------------------------
+# Erfundene Skript-Texte an einem Platz unter scripts/, die Ziele sind echte Dateien.
+$scripts = @($tracked -match '\.(ps1|sh)$')
+$target = 'scripts/lib/dotenv.ps1'
+foreach ($case in @(
+        @{ n = 'dot_source'; t = '. (Join-Path $PSScriptRoot ''lib\dotenv.ps1'')' }
+        @{ n = 'dot_source_variable'; t = '$lib = Join-Path $repo ''scripts/lib/dotenv.ps1''; if (Test-Path $lib) { . $lib }' }
+        @{ n = 'aufruf'; t = '& "$PSScriptRoot\lib\dotenv.ps1" -x' }
+        @{ n = 'pwsh_file'; t = '$s = Join-Path $PSScriptRoot ''lib/dotenv.ps1''; $o = pwsh -NoProfile -File $s' }
+        @{ n = 'argument_liste'; t = '$a = @(''-NoProfile'', ''-File'', (Join-Path $PSScriptRoot ''lib/dotenv.ps1'')); & $exe @a' }
+        @{ n = 'schleife'; t = 'foreach ($f in ''lib/dotenv.ps1'') { . (Join-Path $PSScriptRoot $f) }' }
+        @{ n = 'parameter_vorgabe'; t = 'param([string]$Lib = (Join-Path $PSScriptRoot ''lib/dotenv.ps1'')) & $Lib' }
+        @{ n = 'bereichs_variable'; t = '$script:lib = Join-Path $PSScriptRoot ''lib/dotenv.ps1''; . $lib' }
+        @{ n = 'klammer_variable'; t = '. "$($PSScriptRoot)/lib/dotenv.ps1"' }
+        @{ n = 'bereich_im_pfad'; t = '. "$script:Root/scripts/lib/dotenv.ps1"' }
+        @{ n = 'nackter_name'; t = '$d = Join-Path $r ''scripts/lib''; . (Join-Path $d ''dotenv.ps1'')' }
+        @{ n = 'skript_als_befehl'; t = '.\lib\dotenv.ps1 -x' }
+        @{ n = 'command_text'; t = 'pwsh -NoProfile -Command ". ./lib/dotenv.ps1"' }
+        @{ n = 'start_job'; t = 'Start-Job -FilePath (Join-Path $PSScriptRoot ''lib/dotenv.ps1'')' }
+        @{ n = 'funktions_argument'; t = 'function Invoke-X($p) { pwsh -NoProfile -File $p }; Invoke-X (Join-Path $PSScriptRoot ''lib/dotenv.ps1'')' }
+        @{ n = 'command_variable'; t = '$cmd = ". ''./lib/dotenv.ps1''; 1"; pwsh -Command $cmd' }
+        @{ n = 'ordner_in_variable'; t = '. "$PSScriptRoot/$sub/dotenv.ps1"' }
+        @{ n = 'geschachtelte_klammer'; t = '. "$(Split-Path (Split-Path $PSScriptRoot))/scripts/lib/dotenv.ps1"' }
+        @{ n = 'andere_schreibweise'; t = '. (Join-Path $PSScriptRoot ''Lib\DotEnv.ps1'')' })) {
+    $got = @(Get-LoadedScripts 'scripts/beispiel*.ps1' $case.t $scripts)
+    Check "laden $($case.n)" ($got.Count -eq 1 -and $got[0] -ceq $target) $got
+}
+# Ein nackter Name, den es zweimal gibt, meint beide, auch wenn eine davon neben dem Aufrufer liegt (der Aufrufer selbst zaehlt nicht).
+$got = @(Get-LoadedScripts 'scripts/dev/release_ready.ps1' '. (Join-Path $lib ''release_ready.ps1'')' $scripts)
+Check 'laden gleicher_name_anderer_ordner' ($got.Count -eq 1 -and $got[0] -ceq 'scripts/lib/release_ready.ps1') $got
+$got = @(Get-LoadedScripts 'scripts/lib/rule_guards.ps1' '. (Join-Path $PSScriptRoot ''owner_vermerk.ps1''); . "$PSScriptRoot/owner_vermerk.ps1"' $scripts)
+Check 'laden nachbar_ist_eindeutig' ($got.Count -eq 1 -and $got[0] -ceq 'scripts/lib/owner_vermerk.ps1') $got
+foreach ($case in @(
+        @{ n = 'shell'; t = "# bash lib/glob.ps1`npwsh -NoProfile -File `"`$DIR/lib/dotenv.ps1`"" }
+        @{ n = 'shell_hinter_printf'; t = 'printf ''%s'' "$IN" | pwsh -File "$DIR/lib/dotenv.ps1"' }
+        @{ n = 'shell_direkt'; t = '"$DIR/lib/dotenv.ps1" --x' }
+        @{ n = 'shell_nach_und'; t = '[ -f x ] && . lib/dotenv.ps1' }
+        @{ n = 'shell_bedingung'; t = 'if ! "$DIR/lib/dotenv.ps1"; then exit 1; fi' })) {
+    $got = @(Get-LoadedScripts 'scripts/beispiel*.sh' $case.t $scripts)
+    Check "laden $($case.n)" ($got.Count -eq 1 -and $got[0] -ceq $target) $got
+}
+foreach ($message in 'echo "bitte provisioning/setup.sh starten"', 'echo "bitte mit bash lib/dotenv.ps1 starten"') {
+    $got = @(Get-LoadedScripts 'scripts/beispiel*.sh' $message $scripts)
+    Check "kein_laden shell_meldung '$message'" (-not $got.Count) $got
+}
+foreach ($case in @(
+        @{ n = 'meldungstext'; t = 'Write-Host "Bitte scripts\lib\dotenv.ps1 starten"' }
+        @{ n = 'nur_gelesen'; t = '$text = Get-Content (Join-Path $PSScriptRoot ''lib/dotenv.ps1'')' }
+        @{ n = 'nur_genannt'; t = '$names = @(''lib/dotenv.ps1'')' }
+        @{ n = 'kommentar'; t = '# . lib/dotenv.ps1' }
+        @{ n = 'skriptblock_meldung'; t = '$p = ''lib/dotenv.ps1''; $deny = { Write-Host $p }; & $deny' }
+        @{ n = 'argument_hinter_file'; t = '& pwsh -File (Join-Path $PSScriptRoot ''beispiel.txt'') -Target ''lib/dotenv.ps1''' })) {
+    $got = @(Get-LoadedScripts 'scripts/beispiel*.ps1' $case.t $scripts)
+    Check "kein_laden $($case.n)" (-not $got.Count) $got
+}
+
 # --- Abgleich mit der heutigen Sperre -----------------------------------------------------------------------------
 # Solange ratchet_guard eigene Listen fuehrt: Die Zone in config/process.json darf nicht enger sein, die Grenz-Dateien muessen gleich sein. Ausgenommen die Uebergangs-Dateien
 # (sessions.md, CLAUDE.md in Unterordnern): die nimmt ihr Paket hier heraus, bevor die Sperre nachzieht.
@@ -152,7 +328,7 @@ Check 'wirft ohne_limit_files' $threw
 $loose = @($tracked | Where-Object { (Test-RatchetRuleFile $_) -and $_ -cnotmatch '/CLAUDE\.md$|^docs/reference/sessions\.md$' -and -not (Test-ProtectedPath $_ $def) })
 Check 'zone_deckt_regel_dateien_der_sperre' (-not $loose.Count) $loose
 $guard = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $Root 'scripts/ratchet_guard.ps1'), $u8), '(?m)^\$pattern = ''([^'']+)''').Groups[1].Value
-$theirs = if ($guard) { @($tracked -cmatch $guard) } else { @() }
+$theirs = @(if ($guard) { $tracked -cmatch $guard })
 $ours = @($tracked | Where-Object { Test-CiGlob $_ (Get-LimitFiles) })
 Check 'grenz_dateien_wie_die_sperre' ($theirs.Count -and ($theirs -join "`n") -ceq ($ours -join "`n")) (Compare-Object $theirs $ours)
 
@@ -177,6 +353,7 @@ Test-Red 'phase_fehlt' 'Phase fallback fehlt' { param($d) $d.phases = @($d.phase
 Test-Red 'modell_ohne_denkstufe' 'nur zusammen' { param($d) $d.roles.check.PSObject.Properties.Remove('effort') }
 Test-Red 'open_ohne_paket' 'open nennt kein Paket' { param($d) (Step $d 'work.10').open = 'Z9' }
 Test-Red 'skill_ohne_praefix' 'ohne Gruppen-Praefix' { param($d) (Skill $d 'bau-weg').name = 'weg' }
+Test-Red 'skill_mit_umlaut' 'nur a-z' { param($d) (Skill $d 'bau-weg').name = 'bau-wäg' }
 Test-Red 'skill_doppelt' 'doppelter Name' { param($d) (Skill $d 'bau-app').name = 'bau-weg' }
 Test-Red 'today_fehlt' 'gibt es nicht im Baum' { param($d) (Skill $d 'bau-weg').today = @('gibt-es-nicht') }
 Test-Red 'retired_ohne_paket' 'removed_by nennt kein Paket' { param($d) $d.retired[0].removed_by = 'Z9' }
@@ -186,8 +363,18 @@ Test-Red 'announced_woanders' 'announced ist nur' { param($d) $d.protected_zone.
 Test-Red 'grenz_datei_fehlt' 'limit_files' { param($d) $d.limit_files += 'scripts/build/gibt*nicht.json' }
 Test-Red 'hook_ausserhalb_der_zone' 'nicht in der Zone' { param($d) $d.protected_zone.include = @($d.protected_zone.include | Where-Object path -NE 'scripts/dev/answer_guard.ps1') }
 Test-Red 'neuer_hook' 'ruft .*unbekannt\.ps1' { } -Settings ($settings -replace 'answer_guard\.ps1', 'unbekannt.ps1')
+Test-Red 'nachgeladenes_ausserhalb' 'laedt scripts/lib/answer_guard\.ps1' { param($d) $d.protected_zone.include = @($d.protected_zone.include | Where-Object path -NE 'scripts/lib/answer_guard.ps1') }
+Test-Red 'ueber_ecken_ausserhalb' 'live_read\.ps1 laedt scripts/lib/dotenv\.ps1' { param($d) $d.protected_zone.include = @($d.protected_zone.include | Where-Object path -NE 'scripts/lib/dotenv.ps1') }
 Test-Red 'haken_filter_zu_eng' 'laeuft nicht bei' { } -HookFilter '^config/process\.json$'
 Test-Red 'haken_fehlt' 'laeuft nicht bei' { } -HookFilter ''
+Test-Red 'haken_mit_exclude' 'laeuft nicht bei' { } -HookFilter (Get-HookFilter ($precommit -replace '(?m)^(\s*)- id: process-test', "`$0`n        exclude: ^\.claude/"))
+foreach ($line in 'stages: [manual]', 'types: [python]', 'exclude_types: [text]') {
+    Test-Red "haken_mit '$line'" 'laeuft nicht bei' { } -HookFilter (Get-HookFilter ($precommit -replace '(?m)^(\s*)- id: process-test', "`$0`n        $line"))
+}
+# Der Block endet auch am naechsten Repo: dessen Schluessel gehoeren nicht zum Haken.
+$next = "repos:`n  - repo: local`n    hooks:`n      - id: process-test`n        files: ^x`n  - repo: local`n    types: [python]`n"
+Check 'haken_block_endet_am_repo' ((Get-HookFilter $next) -ceq '^x') (Get-HookFilter $next)
+Test-Red 'exclude_fuer_alle_haken' 'laeuft nicht bei' { } -HookFilter (Get-HookFilter "exclude: ^\.claude/`n$precommit")
 
 Test-Red 'unbekanntes_modell' 'unbekanntes Modell' { param($d) $d.roles.check.model = 'gross' }
 Test-Red 'unbekannte_denkstufe' 'unbekannte Denkstufe' { param($d) $d.roles.check.effort = 'viel' }

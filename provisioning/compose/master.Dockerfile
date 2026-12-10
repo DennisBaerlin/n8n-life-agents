@@ -8,8 +8,9 @@
 FROM node:24-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS node
 FROM docker:cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS dockercli
 FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+# zlib1g steht ausdruecklich dabei: apt hebt eine Bibliothek des Grundbilds sonst nicht auf den Stand von bookworm-security.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends bash jq curl gnupg ca-certificates openssl util-linux procps iproute2 \
+ && apt-get install -y --no-install-recommends bash jq curl gnupg ca-certificates openssl util-linux procps iproute2 zlib1g \
  && rm -rf /var/lib/apt/lists/*
 # Node (glibc-Build, Hauptversion 24 = NODE_MAJOR-Pin) fuer die n8n-Korrektur, die DNS-Probe und den Wizard (wizard/server.js); Docker-CLI ist statisch.
 COPY --from=node /usr/local/bin/node /usr/local/bin/node

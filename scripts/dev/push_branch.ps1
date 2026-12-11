@@ -5,22 +5,21 @@
 # <git-dir>/push_branch.lock mit PID), die Push-Sperre liegt (.claude/no_push.txt in lead-push oder im Haupt-Checkout), der Stempel
 # der Modell-Pruefung oder der Laien-Pruefstempel fuer Nutzer-Texte fehlt (scripts/privacy_outgoing.ps1 -Check) oder das Ziel main bzw. ein Tag ist. Grund: Die Wachter in
 # .claude/hooks/ sehen nur den Befehlstext `git push`; dieses Skript pusht selbst und muss deren Pruefungen fuer Branches selbst
-# tragen. main und Tags laufen weiter ueber den Hook-Weg (main_push_guard, Release-Tag-Sperre).
+# tragen. Nach main fuehrt nur eine Anfrage; Tags gehen nicht ueber dieses Skript (docs/reference/sessions.md Release-Ablauf).
 # Setzt eigene DBTEST_*/N8NTEST_* fuer den Pre-Push-db_test (gesetzte Werte bleiben; DB-Port ueber die Reservierung),
 # schreibt die Push-Ausgabe ungekuerzt in eine Log-Datei und startet die GitHub-Laeufe nur nach erfolgreichem Push.
 # Hochladen und Laeufe starten nur ueber Claudes App-Kennung (scripts/lib/github_app.ps1): git bekommt das Installations-Token als
 # Kopfzeile und einen leeren Credential-Helfer, gh das Token als GH_TOKEN. Fehlt der App-Schluessel, verweigert das Skript (Exit 2);
 # einen Rueckfall auf den Owner-Zugang gibt es nicht. Ein GitHub-Remote per SSH wird verweigert (dort griffe der Schluessel des Owners).
 # Das Token steht in keiner Ausgabe und keinem Log (Hide-GitHubAppToken); ein Remote ausserhalb von github.com braucht kein Token.
-# Welche Laeufe: ein Arbeits-Zweig nur ci (der grosse Lauf kommt gebuendelt auf integ/*); integ/* jeden Workflow, den ein Push
-# des Stands auf main ausloesen wuerde (Get-RequiredWorkflows, dieselbe Rechnung wie main_push_guard.ps1; ein Handstart kennt
-# keinen Pfad-Filter, darum rechnet das Skript selbst), mindestens ci; Filter oder Diff unlesbar oder origin/main fehlt -> alle
-# drei, mit Grund. -All startet alle drei (Release-Stand: der Pin-Commit verlangt sie auf seinem Elternstand).
+# Welche Laeufe: jeder Zweig nur ci; den grossen Lauf (free-gates, genericity) bringt die Anfrage integ/* -> main. -All startet
+# auf einem Arbeits-Zweig alle drei; auf integ/* wird es verweigert, ein Handstart liefe dort neben der Anfrage her.
 # Einen selbst angelegten DB-Test-Container baut es danach ab (scripts/bootstrap_test_db.ps1 -Down, gibt auch den Port frei):
 # Der Pre-Push-db_test laesst ihn sonst stehen, und mehrere stehende Test-DBs fuellten den Speicher. -KeepDb behaelt ihn fuer
 # mehrere Pushs hintereinander (Wiederverwendung nach Schema-Hash).
 #
-# Usage:  .\scripts\dev\push_branch.ps1 -Branch integ/s5 [-Remote origin] [-All | -NoRuns] [-KeepDb]
+# Usage:  .\scripts\dev\push_branch.ps1 -Branch integ/s5 [-Remote origin] [-NoRuns] [-KeepDb]
+#         .\scripts\dev\push_branch.ps1 -Branch feat/thema -All
 #         -RepoDir, -StampScript, -GhScript, -DbDownScript, -LogDir, -ReservationsFile, -InUsePorts, -AppDir, -TokenScript nur fuer den Test
 #         (scripts/dev/push_branch_test.ps1; -TokenScript gibt statt der App ein erfundenes Token aus).
 # Exit-Code 0 = gepusht (und Laeufe gestartet), 1 = Push gescheitert (Log nennt den Grund), 2 = verweigert, 3 = Lauf-Start gescheitert.
@@ -36,7 +35,6 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\substrate_reservations.ps1')
-. (Join-Path $PSScriptRoot '..\lib\main_push.ps1')
 . (Join-Path $PSScriptRoot '..\lib\github_app.ps1')
 
 # Haelt das Skript die Sperrdatei schon, gibt eine Verweigerung sie wieder frei.
@@ -58,9 +56,10 @@ function Invoke-Native([string]$exe, [string[]]$argList, [System.Collections.IDi
 }
 
 if ($Branch -match '^(refs/heads/)?(main|master)$' -or $Branch -match '^(refs/tags/|v\d)') {
-    Stop-Refused "Ziel '$Branch': main und Tags nur ueber den Hook-Weg (git push im eigenen Aufruf, /coordinate Abschnitt 3)."
+    Stop-Refused "Ziel '$Branch': nach main fuehrt nur eine Anfrage, Tags gehen nicht ueber dieses Skript (docs/reference/sessions.md Release-Ablauf)."
 }
 $Branch = $Branch -replace '^refs/heads/', ''
+if ($All -and $Branch -match '^integ/') { Stop-Refused "-All auf '$Branch': Die grossen Laeufe startet die Anfrage nach main; ohne -All aufrufen." }
 if (-not $RepoDir) { $RepoDir = $PSScriptRoot }
 if (-not $StampScript) { $StampScript = Join-Path $PSScriptRoot '..\privacy_outgoing.ps1' }
 
@@ -195,20 +194,10 @@ Write-Output "Log: $logFile"
 if ($push.code -ne 0) { Write-Output "PUSH ROT (Exit $($push.code)); keine GitHub-Laeufe gestartet."; exit 1 }
 
 if ($NoRuns) { Write-Output 'Gepusht; Laeufe nicht gestartet (-NoRuns).'; exit 0 }
-$allWf = @('ci', 'free-gates', 'genericity')
-if ($All) { $Workflows = $allWf; $why = '-All' }
-elseif ($Branch -notmatch '^integ/') { $Workflows = @('ci'); $why = 'Arbeits-Zweig: free-gates und genericity laufen gebuendelt auf dem Sammel-Zweig' }
-else {
-    $om = Invoke-Native 'git' @('-C', $main, 'rev-parse', '--verify', '--quiet', "refs/remotes/$Remote/main^{commit}")
-    if ($om.code -ne 0 -or -not $om.out) { $Workflows = $allWf; $why = "$Remote/main fehlt lokal, Ausloeser nicht berechenbar: alle drei" }
-    else {
-        try {
-            $Workflows = @(Get-RequiredWorkflows $main "$($om.out[0])".Trim() $head $allWf)
-            $why = "Ausloeser laut Pfad-Filter gegen $Remote/main"
-            if ($Workflows -notcontains 'ci') { $Workflows = @('ci') + $Workflows }
-        } catch { $Workflows = $allWf; $why = "Ausloeser nicht berechenbar ($($_.Exception.Message)): alle drei" }
-    }
-}
+$Workflows = @('ci')
+if ($All) { $Workflows = @('ci', 'free-gates', 'genericity'); $why = '-All' }
+elseif ($Branch -match '^integ/') { $why = 'Sammel-Zweig: free-gates und genericity startet die Anfrage nach main' }
+else { $why = 'Arbeits-Zweig: free-gates und genericity laufen gebuendelt an der Anfrage Sammel-Zweig -> main' }
 Write-Output "Laeufe: $($Workflows -join ', ') ($why)"
 $bad = 0
 foreach ($wf in $Workflows) {

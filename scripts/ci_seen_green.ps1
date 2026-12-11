@@ -15,7 +15,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or $tree -notmatch '^[0-9a-f]{40,64}$') { throw "Baum von $env:GITHUB_SHA nicht lesbar" }
     # Juengste abgeschlossene Laeufe des Workflows: dort steht der Sammel-Zweig mit gleichem Baum; dazu die des Commits selbst.
     $runs = @(Get-WorkflowRuns "per_page=100&head_sha=$env:GITHUB_SHA") + @(Get-WorkflowRuns 'per_page=100&status=completed' -Workflow "$Workflow.yml")
-    if (Test-CiSeenGreen -Runs $runs -Workflow $Workflow -Sha $env:GITHUB_SHA -Tree $tree -OwnRunId ([long]$env:GITHUB_RUN_ID)) { $line = 'green=true' }
+    if (Test-CiSeenGreen -Runs $runs -Workflow $Workflow -Sha $env:GITHUB_SHA -Tree $tree -OwnRunId ([long]$env:GITHUB_RUN_ID) -FetchJobs { param($id) Get-WorkflowRunJobs $id }) { $line = 'green=true' }
     Write-Host "Stand $env:GITHUB_SHA (Baum $tree), $Workflow schon gruen gesehen: $($line -eq 'green=true')"
 } catch {
     Write-Host "::warning::Urteil nicht moeglich, voller Lauf: $($_.Exception.Message)"

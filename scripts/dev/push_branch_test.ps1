@@ -179,48 +179,19 @@ try {
     $r = Run-Push $repo @('-Branch', 'feat/probe', '-NoRuns', '-KeepDb')
     Check '16_keepdb_behaelt' (-not $r.down) $r
 
-    # 17-23: Sammel-Zweig startet, was ein Push auf main ausloesen wuerde (echte Workflow-Dateien des Repos, Diff gegen origin/main)
-    $wfSrc = Join-Path $PSScriptRoot '..\..\.github\workflows'
-    $repo3 = Join-Path $root 'repo3'
-    New-Item -ItemType Directory -Force $repo3 | Out-Null
-    Initialize-GitSandbox $repo3
-    $script:sandbox = $repo3
-    foreach ($w in 'ci', 'free-gates', 'genericity') { Write-SandboxFile ".github/workflows/$w.yml" ([IO.File]::ReadAllText((Join-Path $wfSrc "$w.yml"))) }
-    Write-SandboxFile 'a.txt' "eins`n"
-    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-qm', 'basis')
-    Invoke-SandboxGit @('remote', 'add', 'origin', $remote)
-    $base = "$(& git -C $repo3 rev-parse HEAD)".Trim()
-    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/main', $base)
-    function New-IntegBranch([string]$name, [string[]]$files) {
-        Invoke-SandboxGit @('checkout', '-q', '-b', $name, $base)
-        foreach ($f in $files) { Write-SandboxFile $f "x`n" }
-        Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-qm', $name)
-        Invoke-SandboxGit @('checkout', '-q', 'main')
-    }
+    # 17-21: Der Sammel-Zweig startet keine grossen Laeufe, die kommen aus der Anfrage nach main; -All nur auf einem Arbeits-Zweig.
     function Get-Started($r) { @('ci', 'free-gates', 'genericity' | Where-Object { $r.gh -match "workflow run $_\.yml" }) -join ',' }
-    New-IntegBranch 'integ/text' @('docs/reference/x.md', 'packages/core/CLAUDE.md', '.claude/skills/a/SKILL.md', 'README.md')  # lint-ignore: erfundene Pfade im Wegwerf-Repo
-    New-IntegBranch 'integ/ctx' @('packages/core/contexts/x.md')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
-    New-IntegBranch 'integ/script' @('scripts/x.ps1')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
-    New-IntegBranch 'integ/prov' @('provisioning/x.sh')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
-    $r = Run-Push $repo3 @('-Branch', 'integ/text')
-    Check '17_integ_nur_text_startet_nur_ci' ((Get-Started $r) -eq 'ci' -and $r.code -eq 0) $r
-    $r = Run-Push $repo3 @('-Branch', 'integ/ctx')
-    Check '18_integ_contexts_startet_alle_drei' ((Get-Started $r) -eq 'ci,free-gates,genericity') $r
-    $r = Run-Push $repo3 @('-Branch', 'integ/script')
-    Check '19_integ_skript_startet_ci_und_free_gates' ((Get-Started $r) -eq 'ci,free-gates') $r
-    $r = Run-Push $repo3 @('-Branch', 'integ/prov')
-    Check '20_integ_provisioning_startet_alle_drei' ((Get-Started $r) -eq 'ci,free-gates,genericity') $r
-    $r = Run-Push $repo3 @('-Branch', 'integ/text', '-All')
-    Check '21_all_auf_text_stand_startet_alle_drei' ((Get-Started $r) -eq 'ci,free-gates,genericity') $r
-    Invoke-SandboxGit @('checkout', '-q', '-b', 'integ/inline', $base)
-    Write-SandboxFile '.github/workflows/genericity.yml' ("on:`n  push:`n    paths: [packages/**]`n")
-    Write-SandboxFile 'docs/y.md' "x`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
-    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-qm', 'inline'); Invoke-SandboxGit @('checkout', '-q', 'main')
-    $r = Run-Push $repo3 @('-Branch', 'integ/inline')
-    Check '22_filter_unlesbar_startet_alle_drei_mit_grund' ((Get-Started $r) -eq 'ci,free-gates,genericity' -and $r.out -match 'Inline-Liste') $r
-    Invoke-SandboxGit @('update-ref', '-d', 'refs/remotes/origin/main')
-    $r = Run-Push $repo3 @('-Branch', 'integ/text')
-    Check '23_ohne_origin_main_startet_alle_drei_mit_grund' ((Get-Started $r) -eq 'ci,free-gates,genericity' -and $r.out -match 'origin/main') $r
+    Invoke-SandboxGit @('branch', 'integ/probe', 'feat/ohne-ordner') $repo
+    $r = Run-Push $repo @('-Branch', 'integ/probe')
+    Check '17_integ_startet_nur_ci' ($r.code -eq 0 -and (Remote-Has 'integ/probe') -and (Get-Started $r) -eq 'ci') $r
+    Check '18_integ_nennt_die_anfrage' ($r.out -match 'Anfrage nach main') $r
+    Invoke-SandboxGit @('branch', 'integ/alles', 'feat/ohne-ordner') $repo
+    $r = Run-Push $repo @('-Branch', 'refs/heads/integ/alles', '-All')
+    Check '19_all_auf_integ_verweigert_ohne_push' ($r.code -eq 2 -and $r.out -match 'Anfrage nach main' -and -not $r.gh -and -not $r.down -and -not (Remote-Has 'integ/alles')) $r
+    $r = Run-Push $repo @('-Branch', 'integ/alles', '-NoRuns')
+    Check '20_noruns_auf_integ_geht' ($r.code -eq 0 -and (Remote-Has 'integ/alles') -and -not $r.gh) $r
+    $r = Run-Push $repo @('-Branch', 'feat/ohne-ordner', '-All')
+    Check '21_all_auf_arbeits_zweig_startet_alle_drei' ($r.code -eq 0 -and (Get-Started $r) -eq 'ci,free-gates,genericity') $r
 
     # 24-30: GitHub-Remote nur ueber Claudes App-Kennung. Der Push geht per pushInsteadOf in das Wegwerf-Remote, das Skript sieht die
     # GitHub-Adresse. Ein Pre-Push-Haken schreibt, was git dabei sieht; das Token ist erfunden.

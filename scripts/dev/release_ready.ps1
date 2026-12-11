@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # release_ready.ps1 -- Waechter der Leitung gegen Zurueckhalten (eingeblendet bei jedem Zug der Leit-Session):
 #   Release bereit: Ist seit dem letzten Tag Nutzer-Sichtbares auf dem Integrations-Branch, jedes Stueck davon und der Kopf des
-#     Stands vom Owner abgenommen (Vermerk abnahme) und sind ci, free-gates und genericity auf dem Kopf gruen, sagt er "Release
+#     Stands vom Owner abgenommen (Vermerk abnahme) und sind ci, free-gates und genericity dort mit vollem Lauf gruen, sagt er "Release
 #     bereit: <Umfang> - dem Owner das Release vorschlagen", bis ein neuer Tag existiert. Fehlt nur die Abnahme des Kopfs, sagt er
 #     "Release fast bereit" und bittet um Vorher/Nachher des Gesamtstands. Unterbau-Aenderungen allein loesen ihn nie aus
 #     (Urteil: scripts/lib/release_ready.ps1, Pfadliste Test-UiSurfacePath wie die Abnahme-Sperre).
@@ -30,7 +30,6 @@ if ($Hook) {
     } catch { exit 0 }
 }
 . (Join-Path $PSScriptRoot '..\lib\release_ready.ps1')
-. (Join-Path $PSScriptRoot '..\lib\ci_wait.ps1')
 . (Join-Path $PSScriptRoot '..\lib\github_runs.ps1')
 
 $u8 = [System.Text.UTF8Encoding]::new($false)
@@ -63,10 +62,11 @@ function Get-CurrentReadiness {
     $commitFiles = { param($rev) @(Invoke-Git @('diff-tree', '--no-commit-id', '--name-only', '-r', '--root', $rev)) }
     $items = Get-ReleaseItems $lines $subject $changed $commitFiles
 
-    $verdicts = @{}
+    $tree = ([string](Invoke-Git @('rev-parse', '--verify', '--quiet', "$tip^{tree}"))).Trim()
     try {
-        $runs = @(Get-WorkflowRuns "per_page=100&head_sha=$tip")
-        foreach ($w in $script:ReleaseReadyWorkflows) { $verdicts[$w] = (Get-CiWaitVerdict -Runs $runs -Workflow $w -Sha $tip).verdict }
+        # Dazu die juengsten Laeufe der grossen Workflows: Dort steht der Handstart auf main mit demselben Baum.
+        $runs = @(Get-WorkflowRuns "per_page=100&head_sha=$tip") + @($script:CiGateMarkerJob.Keys | ForEach-Object { Get-WorkflowRuns 'per_page=100' -Workflow "$_.yml" })
+        $verdicts = Get-ReleaseVerdicts $runs $tip $tree { param($id) Get-WorkflowRunJobs $id }
     } catch { return @{ Decided = $false; Reasons = @("GitHub nicht abrufbar: $($_.Exception.Message)") } }
 
     $root = $mainRoot

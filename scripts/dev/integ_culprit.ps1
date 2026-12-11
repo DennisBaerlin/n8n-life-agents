@@ -94,7 +94,7 @@ foreach ($r in $results) {
 }
 $culprit = Get-IntegCulpritVerdict $results
 if ($culprit) {
-    Write-Host "Wahrscheinlich: $culprit. Zurueck an seine Session; neuer Sammel-Zweig ohne ihn (gleiche Hashes, Owner-Ja gilt weiter)." -ForegroundColor Cyan
+    Write-Host "Wahrscheinlich: $culprit. Zurueck an seine Session; neuer Sammel-Zweig ohne ihn (gleiche Hashes; das Owner-Ja zum Einspielen gilt weiter, die neue Anfrage braucht einen neuen Approve)." -ForegroundColor Cyan
     exit 0
 }
 $ids = @($jobs | Where-Object { $_.Run } | ForEach-Object { $_.Run } | Select-Object -Unique)

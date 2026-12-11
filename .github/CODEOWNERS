@@ -1,7 +1,7 @@
 # Code owners — who reviews security-, secrets-, and infrastructure-sensitive paths.
 # GitHub auto-requests these owners on any PR touching a matching path, also a PR from outside: the
-# security pass before a merge stays a conscious step. The rulesets do not enforce the review yet; that
-# becomes necessary as soon as anyone else gets write access.
+# security pass before a merge stays a conscious step. The main ruleset enforces it: nothing reaches
+# main without the owner's approval.
 # Syntax: <path-pattern>  <owner>   (last matching pattern wins). Docs: https://docs.github.com/articles/about-code-owners
 
 # Default owner for everything.

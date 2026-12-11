@@ -2,31 +2,46 @@
 # geaenderten Zeilen (Rechnung scripts/lib/rule_changes.ps1, Listen in config/process.json). Titel "ändert Regeln: N Dateien" (neutral)
 # oder "keine Regel-Datei" (success), failure nur, wenn die Rechnung selbst scheitert. Pflicht-Check der Regel fuer main.
 #
-# Sicherheit (pull_request_target laeuft mit Schreibrecht im Kontext von main, auch bei Anfragen von Forks):
-#  - Ablauf-Datei, Skript und Zonen-Liste kommen aus main: Checkout ohne ref = der Stand von main, nie der Kopf der Anfrage.
-#  - Von der Anfrage laeuft kein Code: nur git fetch und git diff (ohne externe Diff-Programme, ohne textconv).
-#  - Rechte nur contents: read und checks: write, keine Schluessel, persist-credentials: false (die Anfrage ist oeffentlich lesbar).
-#  - Werte der Anfrage gehen nur ueber env in den Schritt, nie in den Skript-Text (keine Einschleusung).
+# Ausloeser workflow_run auf ci (requested): pull_request_target sperrt GitHub in oeffentlichen Repos per Standard-Richtlinie. workflow_run
+# nimmt Ablauf-Datei und Checkout immer von main und laeuft mit Schreib-Token, auch wenn ci aus einem Fork kam. Darum:
+#  - Ablauf-Datei, Skript und Zonen-Liste kommen aus main: Checkout ohne ref. Handstart nur mit --ref main (if und Skript pruefen github.ref),
+#    gh workflow run rules.yml --ref main -f pr=<Nummer>, wenn kein ci-Lauf kam ([skip ci], Merge-Konflikt, Ziel nachtraeglich main).
+#  - Das Skript findet die Anfrage ueber den Kopf-Commit (workflow_run.head_sha setzt GitHub) in den offenen Anfragen auf main.
+#  - Von der Anfrage laeuft kein Code: nur git fetch und git diff (ohne externe Diff-Programme, ohne textconv), keine Artefakte.
+#  - Rechte nur contents: read, checks: write, pull-requests: read, keine Schluessel, persist-credentials: false.
+#  - Werte gehen nur ueber env in den Schritt, nie in den Skript-Text (keine Einschleusung).
+# Kein ci-Lauf = kein Check = der Pflicht-Check fehlt und main bleibt zu. Ein neuer Start von ci loest kein requested aus: dann diesen
+# Lauf neu starten. Mehrere Laeufe zum selben Kopf (Handstart, gleicher Kopf auch als Anfrage auf integ/*) legen denselben Check
+# doppelt an; ein Lauf, den ein neuer Push ueberholt, legt failure auf den alten Kopf. Beides harmlos: gewertet wird der neue Kopf.
+# Kein branches-ignore: [main]: workflow_run filtert den Kopf-Zweig, und eine Fork-Anfrage aus dem Zweig main fiele still heraus.
 name: rules
 
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] kein Code der Anfrage laeuft, Skript und Zonen-Liste aus main (Kopf)
-    types: [opened, synchronize, reopened]
-    branches: [main]
+  workflow_run: # zizmor: ignore[dangerous-triggers] kein Code der Anfrage laeuft, Ablauf-Datei, Skript und Zonen-Liste aus main
+    workflows: [ci]
+    types: [requested]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Nummer der Anfrage auf main (nur mit --ref main)
+        required: true
+        type: string
 
 permissions: {}
 
 concurrency:
-  group: rules-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: rules-${{ github.event.workflow_run.head_sha || inputs.pr }}
+  cancel-in-progress: false
 
 jobs:
   regeln-rechnen:
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
       checks: write
+      pull-requests: read
     steps:
       - name: Checkout (Stand von main)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,10 +53,11 @@ jobs:
         shell: pwsh
         env:
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_REF: ${{ github.ref }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ inputs.pr }}
           GH_TOKEN: ${{ github.token }}
         run: |
           . ./scripts/lib/rule_changes.ps1
-          $r = Invoke-RuleCheck -Repo $env:REPO -Number $env:PR_NUMBER -HeadSha $env:HEAD_SHA -Token $env:GH_TOKEN
-          if ($r.Conclusion -eq 'failure') { exit 1 }
+          $r = Invoke-RuleWorkflow -Repo $env:REPO -Ref $env:RUN_REF -HeadSha $env:HEAD_SHA -Number $env:PR_NUMBER -Token $env:GH_TOKEN
+          if (@($r | Where-Object { $_.Conclusion -eq 'failure' }).Count) { exit 1 }

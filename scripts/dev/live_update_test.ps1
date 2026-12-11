@@ -37,6 +37,25 @@ Assert-True 'Version lesend im master' ((Get-LiveVersionCommand 'lifeagents') -c
 Assert-True 'doctor im master' ((Get-LiveDoctorCommand 'lifeagents') -ceq 'docker exec lifeagents-master lifeagents doctor')
 Assert-True 'Projektname steuert den Container (Test-Verbund)' ((Get-LiveVersionCommand 'abc') -like '*abc-master*')
 
+Write-Host 'Release-Stand ohne Anmeldung (Attrappe)'
+$relSeen = @{ Uri = '' }
+function Get-Rel([int]$Status, [string]$Body = '{}') {
+    Get-LiveReleaseState 'v0.54.0' -Slug 'example/repo' -Rest { param($Uri) $relSeen.Uri = $Uri; [pscustomobject]@{ StatusCode = $Status; Content = $Body; Headers = @{} } }.GetNewClosure()
+}
+$s = Get-Rel 200 '{"tag_name":"v0.54.0","draft":false}'
+Assert-True 'veroeffentlicht: Zustand und Adresse mit dem Tag' ($s.State -ceq 'veroeffentlicht' -and $relSeen.Uri -ceq 'https://api.github.com/repos/example/repo/releases/tags/v0.54.0') "$($s.State) $($relSeen.Uri)"
+$s = Get-Rel 404
+Assert-True '404: noch nicht veroeffentlicht, Meldung sagt Entwurf und Job sign' ($s.State -ceq 'nicht-veroeffentlicht' -and $s.Text -like '*noch nicht veroeffentlicht*' -and $s.Text -like '*Entwurf*' -and $s.Text -like '*sign*' -and $s.Text -notlike '*nicht gefunden*') $s.Text
+$s = Get-Rel 200 '{"tag_name":"v0.54.0","draft":true}'
+Assert-True 'Entwurf sichtbar (Netz und doppelter Boden): wie 404' ($s.State -ceq 'nicht-veroeffentlicht') $s.State
+foreach ($code in 403, 429, 500, 502) {
+    $s = Get-Rel $code
+    Assert-True "HTTP ${code}: nicht lesbar, Meldung nennt den Status, nie 'nicht gefunden'" ($s.State -ceq 'nicht-lesbar' -and $s.Text -like "*$code*" -and $s.Text -notlike '*nicht gefunden*' -and $s.Text -notlike '*nicht veroeffentlicht*') $s.Text
+}
+$s = Get-LiveReleaseState 'v0.54.0' -Slug 'example/repo' -Rest { param($Uri) throw 'Netz weg' }
+Assert-True 'Netz weg: nicht lesbar, nicht "nicht veroeffentlicht"' ($s.State -ceq 'nicht-lesbar' -and $s.Text -notlike '*nicht veroeffentlicht*') $s.Text
+Assert-True 'Tag mit fremdem Text wirft vor dem Abruf' (Test-Throws { Get-LiveReleaseState 'v0.54.0/../../x' -Slug 'example/repo' -Rest { param($Uri) throw 'kein Abruf' } })
+
 Write-Host 'Ausgabe von lifeagents version'
 Assert-True 'Tag mit Zeilenende' ((ConvertFrom-LiveVersionOutput @("v0.54.0  ", '')) -ceq 'v0.54.0')
 Assert-True 'leere Zeilen davor' ((ConvertFrom-LiveVersionOutput @('', 'v0.54.0')) -ceq 'v0.54.0')
@@ -143,7 +162,7 @@ try {
     Clear-GitEnvironment
     $sandbox = Join-Path $tmp 'repo'; New-Item -ItemType Directory -Force $sandbox | Out-Null
     Initialize-GitSandbox $sandbox
-    foreach ($r in 'scripts/live_update.ps1', 'scripts/lib/live_update.ps1', 'scripts/lib/live_read.ps1', 'scripts/lib/dotenv.ps1') {
+    foreach ($r in 'scripts/live_update.ps1', 'scripts/lib/live_update.ps1', 'scripts/lib/live_read.ps1', 'scripts/lib/dotenv.ps1', 'scripts/lib/github_public.ps1', 'scripts/lib/github_app.ps1') {
         Write-SandboxFile $r ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..' $r)))
     }
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'Stand'); Invoke-SandboxGit @('tag', 'v0.0.1')
@@ -215,6 +234,7 @@ Assert-True 'Tag nicht im Repo: Exit 1, nichts gestartet' ($LASTEXITCODE -eq 1 -
 $text = (@([System.IO.File]::ReadAllLines((Resolve-Path $script).Path)) | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
 Assert-True 'Zugangswerte erscheinen in keiner Ausgabe' ($text -notmatch '\$acc\.(Host|User|Key)' -and $text -notmatch '\$r\.Err')
 Assert-True 'genau ein Update-Start, nur ueber Get-LiveUpdateCommand' (([regex]::Matches($text, 'Get-LiveUpdateCommand')).Count -eq 1 -and $text -notmatch 'lifeagents update')
+Assert-True 'Release-Pruefung ohne gh (kein Owner-Zugang noetig)' ($text -notmatch '(^|[\s;(&|])gh\s' -and $text -match 'Get-LiveReleaseState')
 Assert-True '-WaitOnly startet kein Update' ($text -match 'elseif \(-not \$WaitOnly\)')
 
 if ($failed -eq 0) { Write-Host 'OK: alle Pruefungen bestanden.' -ForegroundColor Green } else { Write-Host "$failed Pruefung(en) FEHLGESCHLAGEN." -ForegroundColor Red }

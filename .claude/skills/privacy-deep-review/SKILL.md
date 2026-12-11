@@ -35,8 +35,8 @@ Die Fleißarbeit trägt der Agent `privacy-reader`, Modus Bestand, mit Steckbrie
 Alles Neue seit dem gemerkten Stand:
 
 1. **Commits einzeln:** `git log -p --cc --remotes=origin --not <gemerkte Tips>`, also auch Werte, die ein späterer Commit wieder entfernt hat. Generierte Dateien (`packages/*/workflows/`, `docs/site/public/`, `docs/fn_catalog.md`) lässt du weg, ihre Quellen sind enthalten. Pathspec `:(exclude,glob)packages/*/workflows/**`: ohne `glob` fallen auch die Quellen unter `packages/*/build/workflows/` weg.
-2. **Neue Tags und Releases:** Tag-Texte; `gh release list` und `gh release view` für alles seit dem gemerkten Zeitpunkt.
-3. **Pull Requests und Issues:** `gh pr list --state all` und `gh issue list --state all`, begrenzt auf den Zeitraum, mit Titel, Text und Kommentaren.
+2. **Neue Tags und Releases:** Tag-Texte; `.\scripts\dev\github_public.ps1 -Path releases -All` für alles seit dem gemerkten Zeitpunkt (anonym, ohne Anmeldung; die Liste trägt Titel und Text je Release).
+3. **Pull Requests und Issues:** `.\scripts\dev\github_public.ps1 -Path 'issues?state=all&since=<Zeitpunkt>' -All` (Anfragen und Issues mit Titel und Text), dazu `-Path 'issues/comments?since=<Zeitpunkt>' -All` und `-Path 'pulls/comments?since=<Zeitpunkt>' -All` für die Kommentare, und je Anfrage der ersten Liste `-Path pulls/<Nr>/reviews -All` für die Review-Texte; `<Zeitpunkt>` als ISO-8601 in UTC.
 
 ### Monatlich (`monat`)
 

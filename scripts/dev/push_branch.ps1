@@ -14,6 +14,8 @@
 # Das Token steht in keiner Ausgabe und keinem Log (Hide-GitHubAppToken); ein Remote ausserhalb von github.com braucht kein Token.
 # Welche Laeufe: jeder Zweig nur ci; den grossen Lauf (free-gates, genericity) bringt die Anfrage integ/* -> main. -All startet
 # auf einem Arbeits-Zweig alle drei; auf integ/* wird es verweigert, ein Handstart liefe dort neben der Anfrage her.
+# Steht der Kopf schon auf GitHub, laedt git nichts hoch: `--porcelain` druckt dann keine Zeile <Kennung><Tab>... (sprachunabhaengig, anders
+# als der Text "Everything up-to-date"). Das Skript startet dann keinen Lauf, auch nicht mit -All, und nennt den Handstart.
 # Einen selbst angelegten DB-Test-Container baut es danach ab (scripts/bootstrap_test_db.ps1 -Down, gibt auch den Port frei):
 # Der Pre-Push-db_test laesst ihn sonst stehen, und mehrere stehende Test-DBs fuellten den Speicher. -KeepDb behaelt ihn fuer
 # mehrere Pushs hintereinander (Wiederverwendung nach Schema-Hash).
@@ -22,7 +24,7 @@
 #         .\scripts\dev\push_branch.ps1 -Branch feat/thema -All
 #         -RepoDir, -StampScript, -GhScript, -DbDownScript, -LogDir, -ReservationsFile, -InUsePorts, -AppDir, -TokenScript nur fuer den Test
 #         (scripts/dev/push_branch_test.ps1; -TokenScript gibt statt der App ein erfundenes Token aus).
-# Exit-Code 0 = gepusht (und Laeufe gestartet), 1 = Push gescheitert (Log nennt den Grund), 2 = verweigert, 3 = Lauf-Start gescheitert.
+# Exit-Code 0 = gepusht (und Laeufe gestartet) oder nichts hochzuladen (kein Lauf), 1 = Push gescheitert (Log nennt den Grund), 2 = verweigert, 3 = Lauf-Start gescheitert.
 param(
     [Parameter(Mandatory)][string]$Branch,
     [string]$Remote = 'origin',
@@ -174,7 +176,7 @@ $logFile = Join-Path $LogDir ('{0}-{1}.log' -f $slug, (Get-Date -Format 'yyyyMMd
 try {
     Write-Output "Push $Branch ($($head.Substring(0, 12))) aus $wt nach $Remote; $envLine"
     # Genau den geprueften Stand: Der Branch kann waehrend der minutenlangen Pre-Push-Laeufe weiterwachsen.
-    $push = Invoke-Native 'git' (@('-C', $wt) + $gitApp + @('push', $Remote, "${head}:refs/heads/$Branch")) $gitEnv
+    $push = Invoke-Native 'git' (@('-C', $wt) + $gitApp + @('push', '--porcelain', $Remote, "${head}:refs/heads/$Branch")) $gitEnv
     [IO.File]::WriteAllLines($logFile, [string[]](@("# git push $Remote $Branch", "# $envLine", "# Exit $($push.code)") + $push.out), $Utf8)
 } finally {
     Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue; $script:heldLock = $null
@@ -187,12 +189,17 @@ try {
     }
 }
 
-$key = @($push.out | Where-Object { $_ -match '->|rejected|error|fatal|FAIL|Failed|hook' })
+$key = @($push.out | Where-Object { $_ -match '->|rejected|error|fatal|FAIL|Failed|hook|^[ +*=!-]\t' })
 if (-not $key.Count) { $key = @($push.out | Select-Object -Last 10) }
 $key | Select-Object -Last 15 | ForEach-Object { Write-Output "  $_" }
 Write-Output "Log: $logFile"
 if ($push.code -ne 0) { Write-Output "PUSH ROT (Exit $($push.code)); keine GitHub-Laeufe gestartet."; exit 1 }
 
+# Hochgeladen heisst: mindestens eine Porcelain-Zeile mit Kennung (Leerzeichen, +, *, -) und Tab; eine Zeile des Pre-Push-Hakens hat keinen Tab.
+if (-not @($push.out | Where-Object { $_ -match '^[ +*-]\t' }).Count) {
+    Write-Output "Nichts hochgeladen ($Branch steht schon so auf $Remote); kein Lauf gestartet. Falls ein Lauf fehlt: .\scripts\dev\workflow_run.ps1 -Workflow ci -Ref $Branch"
+    exit 0
+}
 if ($NoRuns) { Write-Output 'Gepusht; Laeufe nicht gestartet (-NoRuns).'; exit 0 }
 $Workflows = @('ci')
 if ($All) { $Workflows = @('ci', 'free-gates', 'genericity'); $why = '-All' }

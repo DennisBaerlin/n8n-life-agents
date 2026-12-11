@@ -20,6 +20,38 @@ function Invoke-GitHubRepoApi([string]$PathAndQuery) {
         -Headers @{ Authorization = "Bearer $tok"; Accept = 'application/vnd.github+json'; 'User-Agent' = 'lifeagents-ci-check' }
 }
 
+# Get-PullRequestInfo <Nummer oder Adresse> -> @{ Base; HeadOid; Files } fuer die Merge-Sperre (scripts/lib/rule_guards.ps1), sonst $null.
+# Token der App (Invoke-GitHubRepoApi), nie gh: Die Sperre laeuft im Hook-Prozess ohne Anmeldung des Owners, und 60 anonyme Abrufe je Stunde
+# koennten sie lahmlegen. Nur eine Nummer oder die Adresse dieses Repos ergibt eine Abfrage; leere Auswahl und Zweigname loest gh im Ordner
+# des Befehls ueber den Upstream auf, den die Sperre nicht kennt (eine andere Anfrage geprueft als zusammengefuehrt). $null bei jedem Fehler,
+# jeder Luecke (Pfad-Zahl gegen changed_files, doppelter Pfad, anderer Kopf-Hash nach dem Blaettern) und nach 12 s: unvollstaendig ist nie frei.
+# -Api { param($pfad) } und -Slug nur fuer den Test.
+function Get-PullRequestInfo([string]$Selector, [scriptblock]$Api, [string]$Slug) {
+    try {
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        if (-not $Api) { $Api = { param($p) Invoke-GitHubRepoApi $p } }
+        if (-not $Slug) { $Slug = Get-GitHubRepoSlug $PSScriptRoot }
+        $s = "$Selector".Trim()
+        if ($s -match '^\d+$') { $n = $s }
+        elseif ($s -match '^https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/(\d+)/?$' -and "$($Matches[1])/$($Matches[2])" -ieq $Slug) { $n = $Matches[3] }
+        else { return $null }
+        $pr = & $Api "pulls/$n"
+        $head = "$($pr.head.sha)"; $base = "$($pr.base.ref)"; $count = "$($pr.changed_files)"
+        if (-not $base -or $head -notmatch '^[0-9a-f]{40}$' -or $count -notmatch '^\d+$') { return $null }
+        $paths = [System.Collections.Generic.List[string]]::new()
+        for ($page = 1; $page -le 30; $page++) {
+            if ($sw.Elapsed.TotalSeconds -gt 12) { return $null }
+            $f = @(& $Api "pulls/$n/files?per_page=100&page=$page")
+            foreach ($x in $f) { $paths.Add("$($x.filename)") }
+            if ($f.Count -lt 100) { break }
+        }
+        if ($paths.Count -ne [int]$count -or @($paths | Where-Object { -not $_ }).Count -or @($paths | Select-Object -Unique).Count -ne $paths.Count) { return $null }
+        $again = & $Api "pulls/$n"
+        if ("$($again.head.sha)" -ne $head) { return $null }
+        return @{ Base = $base; HeadOid = $head; Files = $paths.ToArray() }
+    } catch { return $null }
+}
+
 # Get-WorkflowRuns <query> [-Workflow <datei.yml>] -> Laeufe aller Workflows bzw. nur die eines Workflows (Dateiname).
 function Get-WorkflowRuns([string]$Query, [string]$Workflow) {
     $path = if ($Workflow) { "actions/workflows/$Workflow/runs" } else { 'actions/runs' }

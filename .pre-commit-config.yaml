@@ -1135,7 +1135,15 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/live_update_test.ps1
         pass_filenames: false
-        files: ^scripts/(live_update|lib/live_update|lib/live_read|dev/live_update_test)\.ps1$
+        files: ^scripts/(live_update|lib/live_update|lib/live_read|lib/github_public|dev/live_update_test)\.ps1$
+
+      - id: github-public-test
+        priority: 10
+        name: github_public_test (anonymous read of the public repo - path allow-list, paging, no Authorization header, exit codes; no script or skill reads GitHub through gh without a login; no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/github_public_test.ps1
+        pass_filenames: false
+        files: ^(scripts/.*\.ps1|\.claude/skills/.*\.md)$
 
       - id: probe-window-test
         priority: 10

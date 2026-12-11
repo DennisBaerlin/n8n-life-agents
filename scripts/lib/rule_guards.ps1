@@ -421,16 +421,10 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
         param($rev, $dir)
         if ($rev -match '\.\.') { & $diffNames @($rev) $dir } else { & $diffNames @("$rev^", $rev) $dir }
     }.GetNewClosure()
-    $prInfo = {
-        param($sel)
-        try {
-            $a = @('pr', 'view'); if ($sel) { $a += $sel }
-            $raw = (& gh @a --json 'baseRefName,headRefOid,files' 2>$null) -join "`n"
-            if ($LASTEXITCODE -ne 0 -or -not $raw) { return $null }
-            $j = $raw | ConvertFrom-Json
-            return @{ Base = [string]$j.baseRefName; HeadOid = [string]$j.headRefOid; Files = @($j.files | ForEach-Object { [string]$_.path }) }
-        } catch { return $null }
-    }.GetNewClosure()
+    # Anfrage-Daten ueber die App (Get-PullRequestInfo, github_runs.ps1), nicht ueber gh: Funktion als Verweis wie $gwr unten (im Closure sind die
+    # Funktionen dieser Datei nicht sichtbar). Fehlt sie oder scheitert der Abruf, bleibt $null und die Sperre sagt "nicht pruefbar".
+    $gpi = ${function:Get-PullRequestInfo}
+    $prInfo = { param($sel) if (-not $gpi) { return $null }; try { return (& $gpi $sel) } catch { return $null } }.GetNewClosure()
     # R1 und R13 fragen dieselbe PR-Info: einmal je Auswahl, nicht zweimal gh.
     $prMemo = @{}; $prInfoRaw = $prInfo
     $prInfo = { param($sel) $k = [string]$sel; if (-not $prMemo.ContainsKey($k)) { $prMemo[$k] = & $prInfoRaw $sel }; return $prMemo[$k] }.GetNewClosure()

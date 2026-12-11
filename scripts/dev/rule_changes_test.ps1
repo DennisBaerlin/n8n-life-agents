@@ -146,8 +146,17 @@ Check 'finden_kopf_nur_sha' ($err -match 'nicht lesbar') $err
 # Handstart: Kopf aus der API, nie aus der Eingabe; Ziel muss main sein.
 $got = Get-RulePullHead -Repo 'example/repo' -Number '7' -Get { param($Uri) if ($Uri -match '/pulls/7$') { New-FakePull 7 $sha 'main' } }
 Check 'handstart_kopf_aus_api' ($got -eq $sha) $got
-$err = try { Get-RulePullHead -Repo 'example/repo' -Number '9' -Get { param($Uri) New-FakePull 9 $sha 'integ/x' }; $null } catch { "$_" }
-Check 'handstart_ziel_nicht_main_wirft' ($err -match 'nicht offen auf main') $err
+# Nicht offen auf main (Ziel anderer Zweig, geschlossen, zusammengefuehrt) ist keine Anfrage, die der Pflicht-Check braucht: $null statt Wurf,
+# damit ein Handstart mit einer solchen Nummer den Lauf nicht rot und die CI-Ampel von main nicht rot faerbt.
+$got = Get-RulePullHead -Repo 'example/repo' -Number '9' -Get { param($Uri) New-FakePull 9 $sha 'integ/x' }
+Check 'handstart_ziel_nicht_main_ist_null' ($null -eq $got) $got
+$closed = New-FakePull 10 $sha 'main'; $closed.state = 'closed'
+$got = Get-RulePullHead -Repo 'example/repo' -Number '10' -Get { param($Uri) $closed }.GetNewClosure()
+Check 'handstart_geschlossene_anfrage_ist_null' ($null -eq $got) $got
+$err = try { Get-RulePullHead -Repo 'example/repo' -Number '7' -Get { param($Uri) throw '502 Bad Gateway' }; $null } catch { "$_" }
+Check 'handstart_api_fehler_wirft_weiter' ($err -match '502') $err
+$err = try { Get-RulePullHead -Repo 'example/repo' -Number '99999' -Get { param($Uri) throw '404 Not Found' }; $null } catch { "$_" }
+Check 'handstart_unbekannte_nummer_wirft_weiter' ($err -match '404') $err
 $err = try { Get-RulePullHead -Repo 'example/repo' -Number '7; rm' -Get $mixed; $null } catch { "$_" }
 Check 'handstart_nummer_nur_ziffern' ($err -match 'nicht lesbar') $err
 
@@ -157,6 +166,13 @@ $err = try { Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/feat/x' -
 Check 'lauf_nicht_von_main_wirft_ohne_post' ($err -match 'refs/heads/main' -and $script:posted.Count -eq 0) $err
 $r = @(Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -HeadSha $other -Get { param($Uri) @() } -Post $post)
 Check 'lauf_ohne_anfrage_kein_check' ($r.Count -eq 0 -and $script:posted.Count -eq 0) $r
+
+# Handstart mit geschlossener Anfrage: gruen mit klarer Meldung, kein Check; mit offener Anfrage rechnet er wie bisher; API-Fehler bleibt rot.
+$script:posted = @()
+$said = & { $x = @(Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -Number '10' -Get { param($Uri) $closed }.GetNewClosure() -Post $post); $x.Count } 6>&1 | Out-String
+Check 'handstart_geschlossen_kein_check_kein_wurf' ($script:posted.Count -eq 0 -and $said -match 'Anfrage 10 ist nicht \(mehr\) offen auf main' -and $said -match 'kein Check angelegt') $said
+$err = try { Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -Number '7' -Get { param($Uri) throw '502 Bad Gateway' } -Post $post; $null } catch { "$_" }
+Check 'handstart_api_fehler_laeuft_rot' ($err -match '502' -and $script:posted.Count -eq 0) $err
 
 # --- rules.yml: kein Code der Anfrage, enge Rechte -------------------------------------------------------------------------
 $wf = [System.IO.File]::ReadAllText((Join-Path $Root '.github/workflows/rules.yml'), $u8)

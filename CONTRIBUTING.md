@@ -286,15 +286,30 @@ flaky (e.g. the substrate is not running), it already exits 0 and will not block
 
 ## Branch protection
 
-`main` and the `v*` release tags are protected by repository rulesets, none of them with a bypass for anyone,
-not even the owner:
+`main` and the `v*` release tags are protected by repository rulesets. The only bypass belongs to the one deploy
+key of the release workflow (`config/process.json` `github_exceptions`); nobody else has one, not even the owner. It
+covers two rulesets only: the pull request with its required checks on `main`, and the creation of `v*` tags. Force-push
+and deletion of `main` and moving or deleting `v*` tags sit in rulesets without any bypass:
 
 - **`main`** only changes through a pull request with one approving review by a code owner. A new push dismisses
   the approval, and the most recent push needs its own approval. Pull requests are merged as merge commits, so the
   commits of an integration branch stay visible for history and for finding the culprit of a red run. The required
   checks are listed in `config/process.json` (`github_gate`); each is bound to the source GitHub Actions. No
-  force-push, no deletion.
-- **`v*` tags** cannot be created, moved or deleted. A broken release is never re-tagged; it gets a new patch version.
+  force-push, no deletion. The deploy key pushes the release pin commit only.
+- **`v*` tags** are created only by the deploy key and cannot be moved or deleted by anyone. A broken release is
+  never re-tagged; it gets a new patch version.
+
+## Releases
+
+A release starts with a manual run of [version.yml](.github/workflows/version.yml) on `main`. The job `uebersicht`
+shows the state, the release notes (`docs/releases/<tag>.md`) and the required runs on exactly this commit. The job
+`freigabe` waits for the owner's approval in the environment `release` (deployment branch `main` only), then builds
+the master image for amd64 and arm64, commits its pin, creates the annotated tag and pushes both in one atomic push
+with the deploy key, which exists only as a secret of that environment. The tag starts
+[release.yml](.github/workflows/release.yml): it builds a draft release with build provenance for the tarball and the
+installers (the image gets its provenance from `version.yml`, where it is built). Its job `sign` (environment `release-sign`, `v*` tags only) checks the draft against the
+tag, signs `SHA256SUMS` with the release key stored only as a secret of that environment and publishes. Installations
+verify the signature against `provisioning/keys/release-signing.gpg`.
 
 The check `regeln` comes from [rules.yml](.github/workflows/rules.yml) (`workflow_run` on `ci`, because GitHub
 blocks `pull_request_target` in public repositories by default): it runs the workflow, the script and the

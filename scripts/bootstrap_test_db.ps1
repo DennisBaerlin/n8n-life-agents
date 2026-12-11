@@ -106,7 +106,7 @@ function Get-FaketimeImageRef {
             $r = Invoke-Native docker @('pull','-q',$ref)
             if ($r.Code -eq 0) { return $ref }
             if ((Get-Date) -gt $deadline) {
-                throw "Test-Abbild fehlt im Spiegel: $($fake.MirrorRepo):$($fake.Tag) (Weg: gh workflow run mirror-images.yml --ref <branch>). $($r.Output -join ' ')"
+                throw "Test-Abbild fehlt im Spiegel: $($fake.MirrorRepo):$($fake.Tag) (Weg: .\scripts\dev\workflow_run.ps1 -Workflow mirror-images -Ref <branch>). $($r.Output -join ' ')"
             }
             Write-Host "Warte auf das Test-Abbild im Spiegel ($($fake.Tag), mirror-images.yml) ..."
             Start-Sleep -Seconds 30

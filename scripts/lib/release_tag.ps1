@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # release_tag.ps1 -- die eine Stelle fuer "stabiles Release oder Vorab-Release" beim Release-Bau (release.yml ueber
-# scripts/release_meta.ps1, scripts/sign_release.ps1, scripts/build_master_image.ps1). Ein Vorab-Tag (vX.Y.Z-<suffix>, z. B.
+# scripts/release_meta.ps1, Eingabe-Pruefung von version.yml in scripts/release_overview.ps1). Ein Vorab-Tag (vX.Y.Z-<suffix>, z. B.
 # v0.51.0-rc.1) wird auf GitHub als
 # prerelease angelegt und nie als latest markiert: /releases/latest, aus dem `lifeagents update`,
 # setup.sh-Einstieg und der Release-Check lesen, zeigt so weiter auf das letzte stabile Release. Die Kern-Seite (welche
@@ -18,7 +18,7 @@ function Get-ReleaseTagKind([string]$Tag) {
     throw "Ungueltiges Release-Tag '$Tag' (erwartet vX.Y.Z oder vX.Y.Z-<suffix>, z. B. v0.51.0 oder v0.51.0-rc.1)."
 }
 
-# Get-ReleaseCreateFlags <tag> -> Zusatz-Schalter fuer `gh release create`. Stabil: keine (latest setzt erst sign_release beim
+# Get-ReleaseCreateFlags <tag> -> Zusatz-Schalter fuer `gh release create`. Stabil: keine (latest setzt erst der Job sign beim
 # Veroeffentlichen des Entwurfs). Vorab: prerelease und ausdruecklich nicht latest.
 function Get-ReleaseCreateFlags([string]$Tag) {
     if ((Get-ReleaseTagKind $Tag) -eq 'prerelease') { return @('--prerelease', '--latest=false') }

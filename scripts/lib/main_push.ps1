@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # main_push.ps1 -- Urteil der main-Push-Sperre (scripts/main_push_guard.ps1), getrennt von git und Netz, damit
 # scripts/dev/main_push_guard_test.ps1 es an erfundenen Workflow-Texten und Lauf-Listen pruefen kann. Dot-sourcen;
-# braucht Get-CiWaitVerdict und Test-CiPartialRun aus ci_wait.ps1. Get-WorkflowPushFilter und ConvertTo-PathRegex nutzt auch
+# braucht Get-CiWaitVerdict aus ci_wait.ps1. Get-WorkflowPushFilter und ConvertTo-PathRegex nutzt auch
 # scripts/desktop_paths_lint.ps1.
 
 # Pfad-Filter eines Ausloesers (Standard push; auch pull_request) aus dem Text einer Workflow-Datei: @{ Paths; Ignore }. Die Filter stehen nur in der
@@ -68,29 +68,14 @@ function Get-RequiredWorkflows([string]$RepoRoot, [string]$From, [string]$To, [s
     return $need
 }
 
-# Urteil fuer den Elternstand eines Pin-Commits: je Workflow entscheidet der juengste abgeschlossene Lauf, und gruen ist nur
-# conclusion=success (cancelled, skipped, timed_out, failure sperren). Laeufe, die der main-Push des Elternstands gerade
-# gestartet hat, uebergeht es: der Elternstand war vor dem Push gruen, sonst haette ihn die Sperre nicht durchgelassen.
-# Zeilenform wie Get-MainPushProblems; leer = frei.
-function Get-PinParentProblems([string[]]$Required, [object[]]$Runs, [string]$Sha) {
-    $problems = @()
-    foreach ($wf in $Required) {
-        $done = @($Runs | Where-Object {
-                $_ -and ("$($_.name)" -eq $wf -or "$($_.path)" -like "*/$wf.yml") -and "$($_.head_sha)".StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -and "$($_.status)" -eq 'completed' -and -not (Test-CiPartialRun $_)
-            } | Sort-Object { [datetime]$_.created_at } -Descending)
-        if ($done.Count -eq 0) { $problems += "${wf}: kein abgeschlossener Lauf" }
-        elseif ("$($done[0].conclusion)" -ne 'success') { $problems += "${wf}: rot ($($done[0].conclusion))" }
-    }
-    return $problems
-}
-
 # Je verlangtem Workflow, der auf dem Stand nicht gruen ist, eine Zeile "<workflow>: <urteil>"; leer = frei.
-function Get-MainPushProblems([string[]]$Required, [object[]]$Runs, [string]$Sha) {
+# $FetchJobs (Jobs eines Laufs): nur ein voller Lauf zaehlt (Select-CiFullRun in ci_wait.ps1), ohne zaehlt jeder gruene.
+function Get-MainPushProblems([string[]]$Required, [object[]]$Runs, [string]$Sha, [scriptblock]$FetchJobs) {
     $problems = @()
     foreach ($wf in $Required) {
-        $v = Get-CiWaitVerdict -Runs $Runs -Workflow $wf -Sha $Sha
+        $v = Get-CiWaitVerdict -Runs $Runs -Workflow $wf -Sha $Sha -FetchJobs $FetchJobs
         if ($v.verdict -ne 'green') {
-            $word = switch ($v.verdict) { 'red' { 'rot' } 'pending' { 'laeuft noch' } default { 'kein Lauf' } }
+            $word = switch ($v.verdict) { 'red' { 'rot' } 'pending' { 'laeuft noch' } 'skipped' { 'Pruef-Teil uebersprungen' } default { 'kein Lauf' } }
             $problems += "${wf}: $word"
         }
     }

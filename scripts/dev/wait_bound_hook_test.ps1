@@ -122,7 +122,7 @@ Assert-Case 'Skript ausserhalb des Repos ohne Wartecode (Datei da)' $false (Bg $
 Write-Host 'Arbeit im Wecker: abgelehnt (der Starter braeche sie nach hoechstens 15 min ab)'
 Assert-Case 'watch_bounded mit bezahltem Lauf (Skript im Scratchpad)' $true ((Bg $ps "$wb -MaxMinutes 12 -Command '& ''C:\tmp\paid\run.ps1'''") -and $lastOut -match 'ARBEIT IM WECKER' -and $lastOut -match 'run_watched\.ps1' -and $lastOut -match 'Start-Sleep 700')
 Assert-Case 'watch_bounded mit Suite'                          $true (Bg $ps "$wb -Command '.\scripts\dev\run_free_gates.ps1 -Suites mr_estate'")
-Assert-Case 'watch_bounded mit Bau, doppelt gequotet'          $true (Bg $ps "$wb -Command `".\scripts\build_master_image.ps1 -Version v9.9.9`"")
+Assert-Case 'watch_bounded mit Bau, doppelt gequotet'          $true (Bg $ps "$wb -Command `".\scripts\build_site.ps1 -Out docs\site\public`"")
 Assert-Case 'watch_bounded ohne -Command'                      $true (Bg $ps "$wb -MaxMinutes 12")
 Assert-Case 'Gegenprobe: Arbeit direkt im Hintergrund bleibt frei' $false (Bg $ps "& 'C:\tmp\paid\run.ps1'")
 

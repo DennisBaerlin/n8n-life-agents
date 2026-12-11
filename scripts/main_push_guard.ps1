@@ -1,13 +1,10 @@
 ﻿#Requires -Version 7.6
 # main_push_guard.ps1 -- Sperre fuer den Push auf main: Der Stand braucht einen gruenen GitHub-Lauf jedes Workflows
 # (ci, free-gates, genericity), den dieser Push auf main ausloesen wuerde (Pfad-Filter aus .github/workflows/<name>.yml).
-# Gruen wird ein Stand ueber den Integrations-Branch: die Laeufe seiner Anfrage nach main, oder von Hand 'gh workflow run
-# <name>.yml --ref <branch>' (ohne -f suites: ein Handstart mit Suiten-Auswahl zaehlt nie), warten mit
+# Gruen wird ein Stand ueber den Integrations-Branch: die Laeufe seiner Anfrage nach main, oder von Hand
+# scripts/dev/workflow_run.ps1 -Workflow <name> -Ref <branch> (ohne Suiten-Auswahl: ein Handstart mit Auswahl zaehlt nie), warten mit
 # scripts/check_ci_status.ps1 -Wait. Regel: Skill /coordinate Abschnitt 3 *Push-Regeln*.
-# Ausnahme Pin-Commit: aendert der Stand gegenueber seinem einen Elternteil nur provisioning/compose/compose.yml, zaehlen
-# die Laeufe des Elternteils (der Pin entsteht erst aus dem gruenen Stand, docs/reference/provisioning.md *Docker-Verbund*),
-# und zwar jedes Workflows, den der Pin-Push ausloest; dort entscheidet je Workflow der juengste abgeschlossene Lauf (nur
-# success), Laeufe des main-Push, die noch laufen, zaehlen nicht.
+# Nur ein voller Lauf zaehlt (ein Lauf mit uebersprungenem Pruef-Teil nicht, Select-CiFullRun in scripts/lib/ci_wait.ps1).
 # Aufrufer: .claude/hooks/dev_cycle_guard.ps1 (git push). Gilt nur auf der Owner-Maschine und nur fuer ein GitHub-Remote;
 # ein Push des Owners im Terminal laeuft nicht durch den Hook.
 # Voraussetzung: Netz zu api.github.com und ein GitHub-Token im Git-Credential-Store (wie git push); fehlt eins, Exit 2.
@@ -33,7 +30,6 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . (Join-Path $PSScriptRoot 'lib\github_runs.ps1')
 $u8 = New-Object System.Text.UTF8Encoding($false)
 $Workflows = @('ci', 'free-gates', 'genericity')
-$PinFile = 'provisioning/compose/compose.yml'
 
 if (-not $Ref) { $Ref = if ($env:PRE_COMMIT_TO_REF) { $env:PRE_COMMIT_TO_REF } else { 'HEAD' } }
 if (-not $Remote) { $Remote = if ($env:PRE_COMMIT_REMOTE_NAME) { $env:PRE_COMMIT_REMOTE_NAME } else { 'origin' } }
@@ -67,21 +63,11 @@ function Get-Runs([string]$Sha) {
 # Geaenderte Dateien gegen das bekannte Remote-main; ohne diesen Stand gilt jeder Workflow als verlangt.
 $required = @(Get-RequiredWorkflows $RepoRoot $remoteMain $tip $Workflows)
 if ($required.Count -eq 0) { Write-Host '  [OK] dieser Push loest keinen der Workflows aus' -ForegroundColor Green; exit 0 }
-$problems = @(Get-MainPushProblems $required (Get-Runs $tip) $tip)
+# Aus der Test-Datei kommen keine Jobs: dort zaehlt jeder gruene Lauf.
+$fetchJobs = if ($RunsFile) { $null } else { { param($id) Get-WorkflowRunJobs $id } }
+$problems = @(Get-MainPushProblems $required (Get-Runs $tip) $tip $fetchJobs)
 if ($problems.Count -eq 0) { Write-Host "  [OK] GitHub-Laeufe gruen: $($required -join ', ')" -ForegroundColor Green; exit 0 }
 
-$parents = @(([string](& git -C $RepoRoot rev-list --parents -n 1 $tip)) -split '\s+' | Select-Object -Skip 1)
-if ($parents.Count -eq 1) {
-    $changed = @(& git -C $RepoRoot -c core.quotepath=off diff --name-only --no-renames $parents[0] $tip)
-    if ($changed.Count -eq 1 -and $changed[0] -eq $PinFile) {
-        # Dieselben Workflows wie fuer den Pin selbst: Ist der Elternteil schon Remote-main, waere sein eigener Diff leer.
-        $parentProblems = @(Get-PinParentProblems $required (Get-Runs $parents[0]) $parents[0])
-        if ($parentProblems.Count -eq 0) { Write-Host '  [OK] Pin-Commit auf gruenem Stand' -ForegroundColor Green; exit 0 }
-        $short = $parents[0].Substring(0, 8)
-        Write-Host "  [FAIL] Pin-Commit: Elternteil $short ohne gruene GitHub-Laeufe ($($parentProblems -join ', ')). Je Workflow 'gh workflow run <name>.yml --ref <branch auf $short>', warten mit scripts/check_ci_status.ps1 -Wait <name> -Sha $short. Nach main fuehrt eine Anfrage (docs/reference/sessions.md Release-Ablauf)." -ForegroundColor Red
-        exit 1
-    }
-}
 $short = $tip.Substring(0, 8)
 Write-Host "  [FAIL] Stand $short ohne gruene GitHub-Laeufe ($($problems -join ', ')). Nach main fuehrt nur eine Anfrage: Integrations-Branch hochladen und die Anfrage oeffnen (docs/reference/sessions.md Release-Ablauf); sie startet die Laeufe." -ForegroundColor Red
 exit 1

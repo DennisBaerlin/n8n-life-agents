@@ -22,7 +22,6 @@ $PhaseCounts = [ordered]@{ sprint_start = 5; work = 10; release = 6; sprint_end 
 $Packages = 'A1', 'A2', 'A3', 'B1', 'C1', 'C2', 'D1', 'D2', 'D3', 'D4', 'E1', 'E2', 'E3', 'E4', 'F1', 'G1', 'H1', 'I1'
 $Groups = 'sprint', 'bau', 'pruefung', 'routine', 'besondere'
 $Announced = 'config/standing-approvals.md'
-$OpenVia = 'offen, C2'
 
 # Skripte, die ein Skript laedt oder ausfuehrt. Erkannt: Ziel von . und &, ein Skript als Befehl, Wert hinter -File, Argumente von
 # pwsh/bash/Start-Process (auch Pfade in einem -Command-Text), -FilePath von Start-Job/Invoke-Command. Variablen darin loesen sich
@@ -161,7 +160,7 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
             $owner = 'owner' -cin @($s.stage)
             if ($owner -and -not @($s.owner_via | Where-Object { $_ }).Count) { "Schritt $($s.id): Stufe owner ohne owner_via" }
             if (-not $owner -and $s.PSObject.Properties['owner_via']) { "Schritt $($s.id): owner_via ohne Stufe owner" }
-            foreach ($v in $s.owner_via) { if ($v -cnotin $Def.owner_via -and $v -cne $OpenVia) { "Schritt $($s.id): unbekannter Weg $v" } }
+            foreach ($v in $s.owner_via) { if ($v -cnotin $Def.owner_via) { "Schritt $($s.id): unbekannter Weg $v" } }
             if ($s.PSObject.Properties['open'] -and $s.open -cnotin $Packages) { "Schritt $($s.id): open nennt kein Paket: $($s.open)" }
         }
     }
@@ -209,6 +208,25 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
             if ($have -and (-not $lvl -or "$($have.Value)" -eq $lvl)) { "app_permissions: $k = $($have.Value) steht in allowed und in never" }
         }
         foreach ($p in $app.allowed.PSObject.Properties) { if ("$($p.Value)" -cnotin 'read', 'write') { "app_permissions: $($p.Name) = $($p.Value), erlaubt sind read und write" } }
+    }
+    # Sonderrechte und Umgebungen bei GitHub: nur die Form (genau zwei Ausnahmen); den Vergleich mit GitHub baut D3.
+    $ex = $Def.github_exceptions
+    if (-not $ex -or $ex.deploy_keys -isnot [long] -or $ex.deploy_keys -lt 1) { 'github_exceptions: deploy_keys (Zahl ab 1) noetig' }
+    $bypass = @($ex.bypass | Where-Object { $_ })
+    if ($bypass.Count -ne 2) { "github_exceptions: $($bypass.Count) Sonderrechte statt genau 2" }
+    foreach ($b in $bypass) {
+        if (-not "$($b.ruleset)".Trim()) { 'github_exceptions: Sonderrecht ohne Regel' }
+        if ("$($b.actor)" -cne 'DeployKey') { "github_exceptions: Sonderrecht fuer $($b.actor), erlaubt ist nur DeployKey" }
+    }
+    if (@($bypass.ruleset | Sort-Object -Unique).Count -ne $bypass.Count) { 'github_exceptions: Regel doppelt' }
+    $envs = @($Def.github_environments | Where-Object { $_ })
+    if (-not $envs.Count) { 'github_environments: Liste fehlt oder ist leer' }
+    if (@($envs.name | Sort-Object -Unique).Count -ne $envs.Count) { 'github_environments: Umgebung doppelt' }
+    foreach ($e in $envs) {
+        if ("$($e.name)" -cnotmatch '^[a-z0-9-]+$') { "github_environments: Name $($e.name)" }
+        if (-not @($e.refs | Where-Object { $_ }).Count) { "github_environments $($e.name): refs fehlen (jede Umgebung nur fuer genannte Zweige oder Marken)" }
+        if ($null -eq $e.reviewer) { "github_environments $($e.name): reviewer fehlt (leer = ohne Freigabe)" }
+        foreach ($k in $e.secrets) { if ("$k" -cnotmatch '^[A-Z][A-Z0-9_]*$') { "github_environments $($e.name): Schluessel-Name $k" } }
     }
     foreach ($g in $Def.limit_files) { if (-not (& $anyFile $g)) { "limit_files $g`: keine Datei im Baum" } }
 
@@ -368,7 +386,7 @@ Test-Red 'ohne_rolle' 'ohne Rolle' { param($d) (Step $d 'work.1').PSObject.Prope
 Test-Red 'schritt_fehlt' '9 Schritte statt 10' { param($d) $w = $d.phases | Where-Object id -EQ 'work'; $w.steps = @($w.steps | Select-Object -Skip 1) }
 Test-Red 'phase_fehlt' 'Phase fallback fehlt' { param($d) $d.phases = @($d.phases | Where-Object id -NE 'fallback') }
 Test-Red 'modell_ohne_denkstufe' 'nur zusammen' { param($d) $d.roles.check.PSObject.Properties.Remove('effort') }
-Test-Red 'open_ohne_paket' 'open nennt kein Paket' { param($d) (Step $d 'release.3').open = 'Z9' }
+Test-Red 'open_ohne_paket' 'open nennt kein Paket' { param($d) (Step $d 'release.3') | Add-Member open 'Z9' -Force }
 Test-Red 'skill_ohne_praefix' 'ohne Gruppen-Praefix' { param($d) (Skill $d 'bau-weg').name = 'weg' }
 Test-Red 'skill_mit_umlaut' 'nur a-z' { param($d) (Skill $d 'bau-weg').name = 'bau-wäg' }
 Test-Red 'skill_doppelt' 'doppelter Name' { param($d) (Skill $d 'bau-app').name = 'bau-weg' }
@@ -413,6 +431,13 @@ Test-Red 'app_verbot_erlaubt' 'administration = write steht in allowed und in ne
 Test-Red 'app_secrets_erlaubt' 'secrets = read steht in allowed und in never' { param($d) $d.app_permissions.allowed | Add-Member secrets 'read' }
 Test-Red 'app_ohne_verbote' 'app, allowed und never' { param($d) $d.app_permissions.never = @() }
 Test-Red 'app_unbekannte_stufe' 'erlaubt sind read und write' { param($d) $d.app_permissions.allowed.contents = 'admin' }
+Test-Red 'ausnahme_dritte' 'statt genau 2' { param($d) $d.github_exceptions.bypass += [pscustomobject]@{ ruleset = 'main: no deletion'; actor = 'DeployKey' } }
+Test-Red 'ausnahme_fuer_owner' 'erlaubt ist nur DeployKey' { param($d) $d.github_exceptions.bypass[0].actor = 'RepositoryRole' }
+Test-Red 'ausnahme_regel_doppelt' 'Regel doppelt' { param($d) $d.github_exceptions.bypass[1].ruleset = $d.github_exceptions.bypass[0].ruleset }
+Test-Red 'ausnahme_ohne_keyzahl' 'deploy_keys' { param($d) $d.github_exceptions.PSObject.Properties.Remove('deploy_keys') }
+Test-Red 'umgebung_ohne_refs' 'refs fehlen' { param($d) $d.github_environments[0].refs = @() }
+Test-Red 'umgebung_doppelt' 'Umgebung doppelt' { param($d) $d.github_environments[1].name = $d.github_environments[0].name }
+Test-Red 'umgebung_ohne_reviewer' 'reviewer fehlt' { param($d) $d.github_environments[0].PSObject.Properties.Remove('reviewer') }
 
 # --- Tor: jeder Pflicht-Check hat eine Quelle im Baum ------------------------------------------------------------
 $wfText = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) }) -join "`n"
@@ -422,6 +447,16 @@ foreach ($g in $def.github_gate) {
     Check "tor_check_hat_quelle $g" $src
 }
 Check 'work10_ohne_open' (-not (Step $def 'work.10').PSObject.Properties['open']) $null
+# Der Weg zur Version steht: kein Schritt darf open C2 oder den Weg 'offen, C2' tragen.
+Check 'kein_schritt_offen_c2' (-not @($def.phases.steps | Where-Object { "$($_.open)" -ceq 'C2' -or 'offen, C2' -cin @($_.owner_via) }).Count) $null
+Check 'zurueckgehen_per_karte' ((@((Step $def 'fallback.bad_release').owner_via) -join ',') -ceq 'card') (Step $def 'fallback.bad_release')
+$envRelease = $def.github_environments | Where-Object name -EQ 'release'
+$envSign = $def.github_environments | Where-Object name -EQ 'release-sign'
+Check 'umgebung_release_nur_main_mit_owner' ((@($envRelease.refs) -join ',') -ceq 'main' -and (@($envRelease.reviewer) -join ',') -ceq 'owner') $envRelease
+Check 'umgebung_release_sign_nur_v' ((@($envSign.refs) -join ',') -ceq 'v*') $envSign
+# Jede Umgebung der Liste nutzt ein Ablauf (Test- und Seiten-Umgebungen ohne Schluessel fuer main oder v* stehen nicht in der Liste).
+$wfEnvs = @([regex]::Matches($wfText, '(?m)^\s+environment:\s*([a-z0-9-]+)\s*$') | ForEach-Object { $_.Groups[1].Value })
+Check 'umgebungen_der_liste_in_den_ablaeufen' (-not @($def.github_environments.name | Where-Object { $_ -cnotin $wfEnvs }).Count) $wfEnvs
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('process_test_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
 try {

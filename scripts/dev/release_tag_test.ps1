@@ -2,7 +2,8 @@
 # release_tag_test.ps1 -- Regressionstest der Vorab-Erkennung beim Release: scripts/lib/release_tag.ps1 (eine Stelle fuer
 # "Vorab ja/nein"; dazu der Installations-Hinweis im Release-Text, Get-ReleaseInstallNote), ihr Kommandozeilen-Eingang
 # scripts/release_meta.ps1 (Aufruf in .github/workflows/release.yml) und die
-# Verdrahtung in release.yml, scripts/sign_release.ps1 und scripts/build_master_image.ps1. Eigenschaft: ein Vorab-Tag wird nie
+# Verdrahtung in release.yml (Anlegen im Job build-release, Veroeffentlichen im Job sign) und die Eingabe-Pruefung von version.yml.
+# Eigenschaft: ein Vorab-Tag wird nie
 # latest, sonst zeigte /releases/latest darauf und jede Installation bekaeme es als Update.
 # Kein Netz, kein gh-Aufruf, kein Docker; alle Werte erfunden. prek startet ihn bei Aenderungen.
 # Usage:  .\scripts\dev\release_tag_test.ps1
@@ -78,13 +79,15 @@ Check 'release.yml holt die Schalter aus release_meta.ps1' ($yml -match 'release
 Check 'release.yml reicht sie an gh release create' ($yml -match '(?s)gh release create "\$\{TAG\}".*?"\$\{kind_flags\[@\]\}"')
 Check 'release.yml: Installations-Hinweis aus release_meta.ps1' ($yml -match 'release_meta\.ps1 -Tag "\$\{TAG\}" -What install-note')
 Check 'release.yml: kein eigener Installations-Text mehr' ($yml -notmatch 'printf .*Install \(as root')
-$sign = [IO.File]::ReadAllText((Join-Path $RepoRoot 'scripts\sign_release.ps1'), $u8)
-Check 'sign_release laedt den Helfer' ($sign -match "lib\\release_tag\.ps1")
-Check 'sign_release veroeffentlicht mit Get-ReleasePublishFlags' ($sign -match 'gh release edit \$Tag -R \$slug @\(Get-ReleasePublishFlags \$Tag\)')
-Check 'sign_release: kein festes --latest mehr' ($sign -notmatch '--draft=false --latest')
-Check 'sign_release: Tag-Pruefung ueber den Helfer (keine zweite Regex)' ($sign -notmatch [regex]::Escape("'^v\d+\.\d+\.\d+$'"))
-$bmi = [IO.File]::ReadAllText((Join-Path $RepoRoot 'scripts\build_master_image.ps1'), $u8)
-Check 'build_master_image prueft die Version ueber den Helfer' ($bmi -match 'Get-ReleaseTagKind \$Version' -and $bmi -notmatch [regex]::Escape("-notmatch '^v"))
+$r = Invoke-Meta @('-Tag', 'v0.51.0-rc.1', '-What', 'publish-flags')
+Check 'publish-flags vorab' ($r.Code -eq 0 -and ($r.Lines -join ' ') -eq '--draft=false --prerelease --latest=false') "Exit $($r.Code): $($r.Lines -join ' | ')"
+$r = Invoke-Meta @('-Tag', 'v0.51.0', '-What', 'publish-flags')
+Check 'publish-flags stabil' ($r.Code -eq 0 -and ($r.Lines -join ' ') -eq '--draft=false --latest') "Exit $($r.Code): $($r.Lines -join ' | ')"
+Check 'release.yml legt immer als Entwurf an' ($yml -match '(?s)gh release create "\$\{TAG\}".*?--draft \\')
+Check 'release.yml: Job sign veroeffentlicht mit publish-flags' ($yml -match 'release_meta\.ps1 -Tag "\$\{TAG\}" -What publish-flags\)' -and $yml -match 'gh release edit "\$\{TAG\}" -R "\$\{GITHUB_REPOSITORY\}" "\$\{publish\[@\]\}"')
+Check 'release.yml: kein festes --latest' ($yml -notmatch '--draft=false --latest')
+$ver = [IO.File]::ReadAllText((Join-Path $RepoRoot 'scripts\lib\release_overview.ps1'), $u8)
+Check 'version.yml prueft die Version ueber den Helfer (keine zweite Regex)' ($ver -match 'Get-ReleaseTagKind \$Version' -and $ver -notmatch [regex]::Escape("'^v"))
 
 Write-Host ''
 if ($failed) { Write-Host "release_tag_test: $failed Fehler" -ForegroundColor Red } else { Write-Host 'release_tag_test: alles gruen' -ForegroundColor Green }

@@ -4,7 +4,7 @@
 # Artifact/SendUserFile, ohne Befehl und mit Oeffnen in einem frueheren Zug (Gegenprobe) nicht. Regel 3: Warten angekuendigt oder
 # GitHub-Lauf aktiv (Attrappe) ohne lebende Hintergrund-Aufgabe der Session haelt an; mit lebender, auch aus frueherem Zug, nicht;
 # erledigte (Notification, TaskStop, abgelaufener Wecker) zaehlt nicht mehr; ein asynchron gestarteter Agent zaehlt auch ohne Flag.
-# Regel 4: echter Punkt unter "Wartet auf dich" ohne Karte/PushNotification im Zug haelt an, "nichts" nicht. Regel 5: sign_release oder
+# Regel 4: echter Punkt unter "Wartet auf dich" ohne Karte/PushNotification im Zug haelt an, "nichts" nicht. Regel 5:
 # `lifeagents update` als Owner-Block oder unter "Wartet auf dich" haelt an, ein Bericht ueber eigenes Ausfuehren nicht. Regel 6:
 # Owner-Befehl, Fenster oder Verweis auf einen Befehl ohne Block im Schlusstext haelt an, auch in der Korrekturrunde (hoechstens zweimal).
 # Erfundene Protokolle, kein Netz.
@@ -89,13 +89,11 @@ $outOk = & pwsh -NoProfile -ExecutionPolicy Bypass -File $hook -Json $jsonOk
 Assert 'Hook lehnt Push mit Befehl ab' ([string]$outBad -match '"permissionDecision":"deny"')
 Assert 'Hook still bei Karte ohne Befehl' (-not [string]$outOk)
 
-Write-Host '(5) Signieren und Live-Update macht die Leitung selbst'
-$sig = "& 'C:\r\scripts\sign_release.ps1' v0.52.0"
+Write-Host '(5) Live-Update macht die Leitung selbst'
 $push = @(@{ Name = 'PushNotification'; Action = '' })
-Assert 'sign_release als Owner-Block: angehalten' (@(Bad "Bitte signieren:`n`n${f}powershell`n$sig`n$f" $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 1)  # ps-edition: muster
 Assert 'lifeagents update als Owner-Block: angehalten' (@(Bad "Am Server:`n`n${f}powershell`nlifeagents update`n$f" $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 1)  # ps-edition: muster
 Assert 'Update unter Wartet auf dich: angehalten' (@(Bad "Release ist raus.`nWartet auf dich: lifeagents update auf deinem System starten" $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 1)
-Assert 'Bericht ueber eigenes Signieren: frei' (@(Bad 'Ich habe sign_release.ps1 v0.52.0 -NoPassphrase ausgefuehrt und danach lifeagents update auf dem Server gestartet.' | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 0)
+Assert 'Bericht ueber eigenes Live-Update: frei' (@(Bad 'Ich habe live_update.ps1 -Tag v0.52.0 gestartet, es fuehrt lifeagents update auf dem Server aus.' | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 0)
 Assert 'Wartet auf dich ohne Update: frei' (@(Bad 'Wartet auf dich: die Karte beantworten' $push | Where-Object { $_ -match 'macht die Leitung selbst' }).Count -eq 0)
 
 Write-Host '(2) Vorschau'

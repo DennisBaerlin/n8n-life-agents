@@ -59,7 +59,7 @@ if ($Preflight) {
         Write-Host "Spiegel: $($missing.Count) Pin(s) fehlen noch ($(@($missing | ForEach-Object { $_.Ref }) -join ', ')); warte auf mirror-images.yml ..."
         Start-Sleep -Seconds 30
     }
-    foreach ($m in $missing) { Write-Host "::error::Abbild fehlt im Spiegel: $($m.Ref) ($($m.Sources -join ', ')). Weg: gh workflow run mirror-images.yml --ref <branch>" }
+    foreach ($m in $missing) { Write-Host "::error::Abbild fehlt im Spiegel: $($m.Ref) ($($m.Sources -join ', ')). Weg: .\scripts\dev\workflow_run.ps1 -Workflow mirror-images -Ref <branch>" }
     exit $missing.Count
 }
 

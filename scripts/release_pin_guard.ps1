@@ -2,7 +2,7 @@
 # release_pin_guard.ps1 -- Sperre fuer Release-Tags (v*.*.*): der Pin des master-Images in provisioning/compose/compose.yml muss
 # zum Release-Baum des Tags passen, sonst ist der Tag veroeffentlicht und nicht mehr verschiebbar (neue Patch-Version noetig).
 # Pruefung ohne Register und ohne Docker: Test-MasterPinOffline (scripts/lib/release_images.ps1, dieselbe Herkunfts-Pruefung wie
-# sign_release.ps1, nur mit dem Elternteil des Pin-Commits statt des Image-Labels). Release-Ablauf: docs/reference/provisioning.md
+# version.yml vor dem Tag). Tags legt sonst nur version.yml an; diese Sperre faengt ein von Hand angelegtes v*-Tag ab. Release-Ablauf: docs/reference/provisioning.md
 # *Docker-Verbund* (Auslieferung des master-Images).
 # Aufrufer: .claude/hooks/dev_cycle_guard.ps1 (git tag v… und git push mit Tag) und prek pre-push (Hook release-pin).
 # Gilt nur auf der Owner-Maschine (scripts/lib/owner_machine.ps1): Beitraege von aussen und CI taggen keine Releases.
@@ -59,6 +59,6 @@ foreach ($t in $todo) {
     if ($iss.Count -eq 0) { Write-Host "  [OK] $($t.Name): Pin des master-Images passt zum Release-Baum" -ForegroundColor Green; continue }
     $bad++
     $shown = (@($iss | Select-Object -First 3) -join ' / ') + $(if ($iss.Count -gt 3) { " (+$($iss.Count - 3) weitere)" } else { '' })
-    Write-Host "  [FAIL] Release-Tag $($t.Name): master-Image-Pin passt nicht ($shown). Erst .\scripts\build_master_image.ps1 -Version $($t.Name), Pin-Commit, dann neu taggen (docs/reference/provisioning.md *Docker-Verbund*)" -ForegroundColor Red
+    Write-Host "  [FAIL] Release-Tag $($t.Name): master-Image-Pin passt nicht ($shown). Versionen legt nur der Lauf 'version' bei GitHub an (.github/workflows/version.yml, docs/reference/provisioning.md *Docker-Verbund*); das Tag lokal loeschen" -ForegroundColor Red
 }
 exit $(if ($bad) { 1 } else { 0 })

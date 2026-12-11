@@ -42,7 +42,7 @@ function Get-ExecutionPolicyHint {
         if ($policy -in 'RemoteSigned', 'Unrestricted', 'Bypass') { return $null }
         break
     }
-    return 'Windows sperrt hier PowerShell-Skripte im Terminal (z. B. sign_release, grant_owner_window). Der Owner fuehrt selbst aus: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned'
+    return 'Windows sperrt hier PowerShell-Skripte im Terminal (z. B. grant_owner_window, new_release_key). Der Owner fuehrt selbst aus: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned'
 }
 
 # $true, wenn die ;-getrennte Pfadliste den Ordner enthaelt (Gross-/Kleinschreibung und ein Backslash am Ende zaehlen nicht).

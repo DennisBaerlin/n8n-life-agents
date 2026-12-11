@@ -49,7 +49,7 @@ function Assert-LocalFullRunAllowed {
     $short = if ($reason) { " (Begruendung '$reason' zu kurz, mindestens $LocalFullRunMinReason Zeichen)" } else { '' }
     $paid = if ($PaidRun) { ' Bezahlter Lauf: Owner-Fenster ist zu, der Owner oeffnet es mit scripts/grant_owner_window.ps1.' } else { '' }
     throw ("Voller Lauf lokal gesperrt: $What laeuft auf GitHub. Weg: die Leitung pusht den Branch, dann Handstart " +
-           "(gh workflow run free-gates.yml bzw. ci.yml/genericity.yml --ref <branch>). Lokal erlaubt: db_test.ps1 -Filter fuer die " +
+           "(.\scripts\dev\workflow_run.ps1 -Workflow free-gates bzw. ci/genericity -Ref <branch>). Lokal erlaubt: db_test.ps1 -Filter fuer die " +
            "eigenen Dateien, die Commit-Haken und bezahlte Suiten im offenen Owner-Fenster. Ausnahme nur mit Owner-Wort: " +
            "`$env:LIFEAGENTS_LOCAL_FULL='<Begruendung>'$short.$paid")
 }

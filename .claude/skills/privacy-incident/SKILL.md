@@ -33,7 +33,7 @@ Der Weg richtet sich nach der Entscheidung des Owners:
 | Öffentlich, wenig sensibel | Bereinigung gebündelt im nächsten Release, ohne eigenen Commit, der darauf hinweist. Der Commit-Text bleibt neutral. |
 | Öffentlich, sensibel | Historie neu schreiben oder Repo-Neustart, danach GitHub-Support für die Caches. Forks und fremde Klone bleiben; das sagst du dem Owner ausdrücklich. |
 | In einer angewandten `V__`-Migration | Nur der Kommentar darf sich ändern, der ausführbare Teil bleibt byte-gleich. Bestands-Instanzen übernehmen die neue Prüfsumme per Hash-Vergleich in `packages/core/db/core.schema_version_init.sql`, mit einem eigenen Test unter `tests/db/core/`. |
-| Release-Text | `gh release edit` mit neutralem Text. Der Hook `dev_cycle_guard` prüft ihn vorab; ältere Fassungen können im Cache bleiben. |
+| Release-Text | `.\scripts\dev\release_text.ps1 -Tag <tag> -File <datei>` mit neutralem Text (prüft ihn vorab mit `privacy_lint` wie der Hook `dev_cycle_guard`). Kann die App nicht, ersetzt ihn der Owner auf der Release-Seite bei GitHub (Edit → Update release). Ältere Fassungen können im Cache bleiben. |
 
 ## Danach
 

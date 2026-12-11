@@ -193,6 +193,23 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
         if ($e.PSObject.Properties['until'] -and $e.until -cnotin $Packages) { "Zone $($e.path): until nennt kein Paket: $($e.until)" }
     }
     foreach ($g in $zone.exclude) { if (-not (& $anyFile $g)) { "Zone exclude $g`: keine Datei im Baum" } }
+    if (-not @($Def.knowledge | Where-Object { $_ }).Count) { 'knowledge: Liste fehlt oder ist leer' }
+    foreach ($g in $Def.knowledge) { if (-not (& $anyFile $g)) { "knowledge $g`: keine Datei im Baum" } }
+
+    # Tor bei GitHub und Rechte der App: nur die Form; den Vergleich mit GitHub baut D3.
+    $gate = @($Def.github_gate | Where-Object { $_ })
+    if (-not $gate.Count) { 'github_gate: Liste der Pflicht-Checks fehlt oder ist leer' }
+    if (@($gate | Sort-Object -Unique).Count -ne $gate.Count) { 'github_gate: doppelter Check' }
+    $app = $Def.app_permissions
+    if (-not $app -or -not "$($app.app)" -or -not $app.allowed -or -not @($app.never | Where-Object { $_ }).Count) { 'app_permissions: app, allowed und never noetig' }
+    else {
+        foreach ($n in $app.never) {
+            $k, $lvl = @("$n" -split ':\s*', 2)
+            $have = $app.allowed.PSObject.Properties[$k]
+            if ($have -and (-not $lvl -or "$($have.Value)" -eq $lvl)) { "app_permissions: $k = $($have.Value) steht in allowed und in never" }
+        }
+        foreach ($p in $app.allowed.PSObject.Properties) { if ("$($p.Value)" -cnotin 'read', 'write') { "app_permissions: $($p.Name) = $($p.Value), erlaubt sind read und write" } }
+    }
     foreach ($g in $Def.limit_files) { if (-not (& $anyFile $g)) { "limit_files $g`: keine Datei im Baum" } }
 
     # Jedes Skript, das ein Hook-Eintrag nennt, gehoert zur Zone: sonst liesse sich eine Sperre ausserhalb davon aendern.
@@ -351,7 +368,7 @@ Test-Red 'ohne_rolle' 'ohne Rolle' { param($d) (Step $d 'work.1').PSObject.Prope
 Test-Red 'schritt_fehlt' '9 Schritte statt 10' { param($d) $w = $d.phases | Where-Object id -EQ 'work'; $w.steps = @($w.steps | Select-Object -Skip 1) }
 Test-Red 'phase_fehlt' 'Phase fallback fehlt' { param($d) $d.phases = @($d.phases | Where-Object id -NE 'fallback') }
 Test-Red 'modell_ohne_denkstufe' 'nur zusammen' { param($d) $d.roles.check.PSObject.Properties.Remove('effort') }
-Test-Red 'open_ohne_paket' 'open nennt kein Paket' { param($d) (Step $d 'work.10').open = 'Z9' }
+Test-Red 'open_ohne_paket' 'open nennt kein Paket' { param($d) (Step $d 'release.3').open = 'Z9' }
 Test-Red 'skill_ohne_praefix' 'ohne Gruppen-Praefix' { param($d) (Skill $d 'bau-weg').name = 'weg' }
 Test-Red 'skill_mit_umlaut' 'nur a-z' { param($d) (Skill $d 'bau-weg').name = 'bau-wäg' }
 Test-Red 'skill_doppelt' 'doppelter Name' { param($d) (Skill $d 'bau-app').name = 'bau-weg' }
@@ -388,6 +405,23 @@ Test-Red 'retired_ohne_datei' 'retired gibt-es-nicht' { param($d) $d.retired[0].
 Test-Red 'exclude_ohne_datei' 'Zone exclude' { param($d) $d.protected_zone.exclude += 'gibt*nicht' }
 Test-Red 'announced_ist_da' 'announced entfernen' { } -Files ($tracked + 'config/standing-approvals.md')
 Test-Red 'kein_hook_skript' 'kein Hook-Skript' { } -Settings '{"hooks":{}}'
+Test-Red 'knowledge_leer' 'knowledge: Liste' { param($d) $d.knowledge = @() }
+Test-Red 'knowledge_ohne_datei' 'knowledge gibt' { param($d) $d.knowledge += 'gibt/**/nicht.md' }
+Test-Red 'gate_leer' 'github_gate: Liste' { param($d) $d.github_gate = @() }
+Test-Red 'gate_doppelt' 'doppelter Check' { param($d) $d.github_gate += 'prek' }
+Test-Red 'app_verbot_erlaubt' 'administration = write steht in allowed und in never' { param($d) $d.app_permissions.allowed.administration = 'write' }
+Test-Red 'app_secrets_erlaubt' 'secrets = read steht in allowed und in never' { param($d) $d.app_permissions.allowed | Add-Member secrets 'read' }
+Test-Red 'app_ohne_verbote' 'app, allowed und never' { param($d) $d.app_permissions.never = @() }
+Test-Red 'app_unbekannte_stufe' 'erlaubt sind read und write' { param($d) $d.app_permissions.allowed.contents = 'admin' }
+
+# --- Tor: jeder Pflicht-Check hat eine Quelle im Baum ------------------------------------------------------------
+$wfText = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) }) -join "`n"
+$ruleLib = [System.IO.File]::ReadAllText((Join-Path $Root 'scripts/lib/rule_changes.ps1'), $u8)
+foreach ($g in $def.github_gate) {
+    $src = $wfText -match "(?m)^  $([regex]::Escape($g)):\s*(#.*)?$" -or $ruleLib.Contains("name = '$g'")
+    Check "tor_check_hat_quelle $g" $src
+}
+Check 'work10_ohne_open' (-not (Step $def 'work.10').PSObject.Properties['open']) $null
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('process_test_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
 try {

@@ -202,7 +202,30 @@ $otherWf = SeenRun 'genericity' 'integ/s1' 'completed' 'success' '2026-01-01T10:
 Check 'gruener Lauf eines anderen Workflows: nicht gesehen' (-not (Test-CiSeenGreen -Runs @($own, $otherWf) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
 $skipped = SeenRun 'free-gates' 'integ/s1' 'completed' 'skipped' '2026-01-01T10:00:00Z' 19
 Check 'uebersprungener Lauf ist kein Gruen' (-not (Test-CiSeenGreen -Runs @($own, $skipped) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+Write-Host 'Test-CiSeenGreen -Tree (Merge-Commit auf main mit dem Inhalt des geprueften Sammel-Zweigs):'
+$tree = 'ccccccc3333333333333333333333333333333333'
+$merge = 'ddddddd4444444444444444444444444444444444'
+function TreeRun([string]$Sha, [string]$Tree, [string]$Branch, [string]$Conclusion, [string]$Created, [long]$Id, [string]$Event = 'pull_request') {
+    $r = SeenRun 'free-gates' $Branch 'completed' $Conclusion $Created $Id $Event 'Sammel-Zweig'
+    $r.head_sha = $Sha
+    $r | Add-Member -NotePropertyName head_commit -NotePropertyValue ([pscustomobject]@{ id = $Sha; tree_id = $Tree })
+    if ($Event -eq 'pull_request') { $r.pull_requests = @([pscustomobject]@{ base = [pscustomobject]@{ ref = 'main' } }) }
+    return $r
+}
+$prOk = TreeRun $sha $tree 'integ/s1' 'success' '2026-01-01T10:00:00Z' 30
+$ownMerge = TreeRun $merge $tree 'main' '' '2026-01-01T12:00:00Z' 31 'push'; $ownMerge.status = 'in_progress'
+Check 'gleicher Baum, anderer Commit (Anfrage gruen): gesehen' (Test-CiSeenGreen -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31) ''
+Check 'ohne -Tree zaehlt nur derselbe Commit' (-not (Test-CiSeenGreen -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -OwnRunId 31)) ''
+$prOtherTree = TreeRun $sha 'eeeeeee5555555555555555555555555555555555' 'integ/s1' 'success' '2026-01-01T10:00:00Z' 32
+Check 'anderer Baum: nicht gesehen' (-not (Test-CiSeenGreen -Runs @($ownMerge, $prOtherTree) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+$prRed = TreeRun $sha $tree 'integ/s1' 'failure' '2026-01-01T11:00:00Z' 33
+Check 'gleicher Baum: neuerer roter Lauf schlaegt den gruenen' (-not (Test-CiSeenGreen -Runs @($ownMerge, $prOk, $prRed) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+$mainSameTree = TreeRun 'fffffff6666666666666666666666666666666666' $tree 'main' 'success' '2026-01-01T11:00:00Z' 34 'push'
+Check 'gleicher Baum auf main zaehlt nie' (-not (Test-CiSeenGreen -Runs @($ownMerge, $mainSameTree) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+$noCommit = SeenRun 'free-gates' 'integ/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 35; $noCommit.head_sha = $other
+Check 'Lauf ohne head_commit: nur ueber den Commit' (-not (Test-CiSeenGreen -Runs @($ownMerge, $noCommit) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
 $seenScript = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\ci_seen_green.ps1'))
+Check 'ci_seen_green.ps1 fragt auch nach dem Baum (-Tree, Laeufe des Workflows)' ($seenScript.Contains('-Tree') -and $seenScript.Contains('-Workflow "$Workflow.yml"')) ''
 Check 'ci_seen_green.ps1: jeder Fehler schreibt green=false (voller Lauf)' ($seenScript.Contains('catch') -and $seenScript.Contains("'green=false'")) ''
 
 if ($fails -eq 0) { Write-Host 'PASS ci_wait_test' -ForegroundColor Green } else { Write-Host "ci_wait_test: $fails Fehler" -ForegroundColor Red }

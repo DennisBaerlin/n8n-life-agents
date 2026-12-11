@@ -8,6 +8,10 @@
 # tragen. main und Tags laufen weiter ueber den Hook-Weg (main_push_guard, Release-Tag-Sperre).
 # Setzt eigene DBTEST_*/N8NTEST_* fuer den Pre-Push-db_test (gesetzte Werte bleiben; DB-Port ueber die Reservierung),
 # schreibt die Push-Ausgabe ungekuerzt in eine Log-Datei und startet die GitHub-Laeufe nur nach erfolgreichem Push.
+# Hochladen und Laeufe starten nur ueber Claudes App-Kennung (scripts/lib/github_app.ps1): git bekommt das Installations-Token als
+# Kopfzeile und einen leeren Credential-Helfer, gh das Token als GH_TOKEN. Fehlt der App-Schluessel, verweigert das Skript (Exit 2);
+# einen Rueckfall auf den Owner-Zugang gibt es nicht. Ein GitHub-Remote per SSH wird verweigert (dort griffe der Schluessel des Owners).
+# Das Token steht in keiner Ausgabe und keinem Log (Hide-GitHubAppToken); ein Remote ausserhalb von github.com braucht kein Token.
 # Welche Laeufe: ein Arbeits-Zweig nur ci (der grosse Lauf kommt gebuendelt auf integ/*); integ/* jeden Workflow, den ein Push
 # des Stands auf main ausloesen wuerde (Get-RequiredWorkflows, dieselbe Rechnung wie main_push_guard.ps1; ein Handstart kennt
 # keinen Pfad-Filter, darum rechnet das Skript selbst), mindestens ci; Filter oder Diff unlesbar oder origin/main fehlt -> alle
@@ -17,13 +21,15 @@
 # mehrere Pushs hintereinander (Wiederverwendung nach Schema-Hash).
 #
 # Usage:  .\scripts\dev\push_branch.ps1 -Branch integ/s5 [-Remote origin] [-All | -NoRuns] [-KeepDb]
-#         -RepoDir, -StampScript, -GhScript, -DbDownScript, -LogDir, -ReservationsFile, -InUsePorts nur fuer den Test (scripts/dev/push_branch_test.ps1).
+#         -RepoDir, -StampScript, -GhScript, -DbDownScript, -LogDir, -ReservationsFile, -InUsePorts, -AppDir, -TokenScript nur fuer den Test
+#         (scripts/dev/push_branch_test.ps1; -TokenScript gibt statt der App ein erfundenes Token aus).
 # Exit-Code 0 = gepusht (und Laeufe gestartet), 1 = Push gescheitert (Log nennt den Grund), 2 = verweigert, 3 = Lauf-Start gescheitert.
 param(
     [Parameter(Mandatory)][string]$Branch,
     [string]$Remote = 'origin',
     [switch]$All, [switch]$NoRuns, [switch]$KeepDb,
-    [string]$RepoDir, [string]$StampScript, [string]$GhScript, [string]$DbDownScript, [string]$LogDir, [string]$ReservationsFile, [string]$InUsePorts
+    [string]$RepoDir, [string]$StampScript, [string]$GhScript, [string]$DbDownScript, [string]$LogDir, [string]$ReservationsFile, [string]$InUsePorts,
+    [string]$AppDir, [string]$TokenScript
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,6 +37,7 @@ $ErrorActionPreference = 'Stop'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\substrate_reservations.ps1')
 . (Join-Path $PSScriptRoot '..\lib\main_push.ps1')
+. (Join-Path $PSScriptRoot '..\lib\github_app.ps1')
 
 # Haelt das Skript die Sperrdatei schon, gibt eine Verweigerung sie wieder frei.
 $script:heldLock = $null
@@ -39,10 +46,15 @@ function Stop-Refused([string]$why) {
     Write-Output "VERWEIGERT: $why"; exit 2
 }
 
-# Native Aufrufe: git schreibt Fortschritt nach stderr; stdout und stderr kommen zusammen zurueck.
-function Invoke-Native([string]$exe, [string[]]$argList) {
-    $o = @(& $exe @argList 2>&1 | ForEach-Object { "$_" })
-    @{ out = $o; code = $LASTEXITCODE }
+# Native Aufrufe: git schreibt Fortschritt nach stderr; stdout und stderr kommen zusammen zurueck. $envs gilt nur fuer diesen Aufruf;
+# ist ein App-Token geholt, wird es aus jeder Zeile geschwaerzt.
+$script:appToken = $null
+function Invoke-Native([string]$exe, [string[]]$argList, [System.Collections.IDictionary]$envs) {
+    $saved = @{}
+    if ($envs) { foreach ($k in $envs.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $envs[$k] } }
+    try { $o = @(& $exe @argList 2>&1 | ForEach-Object { Hide-GitHubAppToken "$_" $script:appToken }); $c = $LASTEXITCODE }
+    finally { foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] } }
+    @{ out = $o; code = $c }
 }
 
 if ($Branch -match '^(refs/heads/)?(main|master)$' -or $Branch -match '^(refs/tags/|v\d)') {
@@ -115,6 +127,30 @@ try { $stamp = Invoke-Native (Get-Process -Id $PID).Path @('-NoProfile', '-Execu
 finally { Pop-Location }
 if ($stamp.code -ne 0) { Stop-Refused "Pruefstempel fehlt oder ist nicht pruefbar (Exit $($stamp.code)): $($stamp.out -join ' ') Datenschutz: /privacy-review; Nutzer-Texte: /ui-task (Laien-Pruefstempel)." }
 
+# Zugang ueber die App, vor dem Pre-Push-Lauf: fehlt er, soll niemand Minuten auf einen Push warten, der dann scheitert.
+$ru = Invoke-Native 'git' @('-C', $main, 'remote', 'get-url', $Remote)
+$remoteUrl = "$($ru.out | Select-Object -First 1)".Trim()
+if ($ru.code -ne 0 -or -not $remoteUrl) { Stop-Refused "Remote '$Remote' nicht lesbar." }
+# Hochgeladen wird an die Push-Adressen (pushurl, pushInsteadOf), nicht an die Abruf-Adresse: jede, die github.com nennt, muss https sein.
+$pu = Invoke-Native 'git' @('-C', $main, 'remote', 'get-url', '--push', '--all', $Remote)
+$pushUrls = @($pu.out | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+if ($pu.code -ne 0 -or -not $pushUrls.Count) { Stop-Refused "Push-Adresse von Remote '$Remote' nicht lesbar." }
+$gitApp = @(); $gitEnv = $null; $ghEnv = $null
+$ghUrls = @(@($pushUrls) + @($remoteUrl) | Where-Object { $_ -match 'github\.com' })
+if ($ghUrls.Count) {
+    $httpsRe = '^https://(?:[^@/]+@)?github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$'
+    foreach ($u in $ghUrls) { if ($u -notmatch $httpsRe) { Stop-Refused "Remote '$Remote' ($u): Hochladen nur per https ueber Claudes App-Kennung, nicht per SSH." } }
+    $null = $ghUrls[0] -match $httpsRe
+    $slug = "$($Matches[1])/$($Matches[2])"
+    try {
+        $script:appToken = if ($TokenScript) { "$(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $TokenScript)".Trim() }
+                           elseif ($AppDir) { Get-GitHubAppToken -Slug $slug -Dir $AppDir } else { Get-GitHubAppToken -Slug $slug }
+    } catch { Stop-Refused "Kein Zugang ueber Claudes App-Kennung: $($_.Exception.Message)" }
+    if (-not $script:appToken) { Stop-Refused 'Kein Zugang ueber Claudes App-Kennung: leeres Token.' }
+    $gitApp = @(Get-GitHubAppGitArgs); $gitEnv = Get-GitHubAppGitEnv $script:appToken
+    $ghEnv = [ordered]@{ GH_TOKEN = $script:appToken; GH_PROMPT_DISABLED = '1' }
+}
+
 $slug = (($Branch.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-'))
 if ($slug.Length -gt 24) { $slug = $slug.Substring(0, 24).Trim('-') }
 $inUse = if ($PSBoundParameters.ContainsKey('InUsePorts')) { @($InUsePorts -split ',' | Where-Object { $_.Trim() } | ForEach-Object { [int]$_ }) } else { @(Get-DockerHostPorts) }
@@ -139,7 +175,7 @@ $logFile = Join-Path $LogDir ('{0}-{1}.log' -f $slug, (Get-Date -Format 'yyyyMMd
 try {
     Write-Output "Push $Branch ($($head.Substring(0, 12))) aus $wt nach $Remote; $envLine"
     # Genau den geprueften Stand: Der Branch kann waehrend der minutenlangen Pre-Push-Laeufe weiterwachsen.
-    $push = Invoke-Native 'git' @('-C', $wt, 'push', $Remote, "${head}:refs/heads/$Branch")
+    $push = Invoke-Native 'git' (@('-C', $wt) + $gitApp + @('push', $Remote, "${head}:refs/heads/$Branch")) $gitEnv
     [IO.File]::WriteAllLines($logFile, [string[]](@("# git push $Remote $Branch", "# $envLine", "# Exit $($push.code)") + $push.out), $Utf8)
 } finally {
     Remove-Item -LiteralPath $lock -Force -ErrorAction SilentlyContinue; $script:heldLock = $null
@@ -176,8 +212,8 @@ else {
 Write-Output "Laeufe: $($Workflows -join ', ') ($why)"
 $bad = 0
 foreach ($wf in $Workflows) {
-    $r = if ($GhScript) { Invoke-Native (Get-Process -Id $PID).Path @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $GhScript, 'workflow', 'run', "$wf.yml", '--ref', $Branch) }
-         else { Invoke-Native 'gh' @('workflow', 'run', "$wf.yml", '--ref', $Branch) }
+    $r = if ($GhScript) { Invoke-Native (Get-Process -Id $PID).Path @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $GhScript, 'workflow', 'run', "$wf.yml", '--ref', $Branch) $ghEnv }
+         else { Invoke-Native 'gh' @('workflow', 'run', "$wf.yml", '--ref', $Branch) $ghEnv }
     if ($r.code -ne 0) { $bad++; Write-Output "Lauf $wf nicht gestartet: $($r.out -join ' ')" }
     else { Write-Output "Warten als Hintergrund-Befehl: .\scripts\check_ci_status.ps1 -Wait $wf -Sha $head" }
 }

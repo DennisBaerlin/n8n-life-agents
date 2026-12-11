@@ -1,0 +1,122 @@
+#Requires -Version 7.6
+# rule_changes.ps1 -- Rechnung hinter dem Check "regeln" einer Anfrage auf main (.github/workflows/rules.yml): welche geaenderten Dateien
+# zur geschuetzten Zone gehoeren und welche zum Wissen (config/process.json, protected_zone und knowledge), mit den geaenderten Zeilen
+# je Datei. Laeuft unter pull_request_target aus dem Stand von main: Skript, Zonen-Liste und Ablauf-Datei sind die des Hauptstands, von
+# der Anfrage wird nur gelesen (git fetch, git diff ohne externe Diff-Programme und ohne textconv), nie Code ausgefuehrt. Dot-sourcen.
+# Test: scripts/dev/rule_changes_test.ps1 (Rechnung ohne Netz); Invoke-RuleCheck ist der Netz- und git-Teil fuer den Ablauf.
+. (Join-Path $PSScriptRoot 'process.ps1')
+. (Join-Path $PSScriptRoot 'ci_required_run.ps1')   # Get-GitChangedFiles
+
+# 'zone' | 'knowledge' | $null. Zone geht vor (die Unter-CLAUDE.md sind bis F1 beides). Ein Pfad, den Test-ProtectedPath nicht lesen
+# kann (Punkt oder Leerzeichen am Ende, Doppelpunkt), zaehlt als Zone: im Zweifel sichtbar.
+function Get-RuleChangeClass([string]$Path, $Def) {
+    $p = $Path -replace '\\', '/'
+    $zone = try { Test-ProtectedPath $p $Def } catch { $true }
+    if ($zone) { return 'zone' }
+    foreach ($g in @($Def.knowledge | Where-Object { $_ })) { if ($p -match (ConvertTo-CiGlobRegex $g)) { return 'knowledge' } }
+    return $null
+}
+
+# Zeilen mit + oder - davor aus `git diff -U0` einer Datei, ohne die Kopfzeilen vor dem ersten @@ (eine geloeschte Zeile "-- x"
+# steht im Abschnitt als "--- x").
+function Get-RuleDiffLines([string[]]$DiffLines) {
+    $inHunk = $false
+    return @(foreach ($l in $DiffLines) { if ($l.StartsWith('@@')) { $inHunk = $true } elseif ($inHunk -and $l -match '^[+-]') { $l } })
+}
+
+# Geaenderte Zeilen je Datei aus `git diff -U0` mehrerer Dateien (ohne Farbe): Pfad -> Liste der Zeilen mit + oder - davor. Geloeschte
+# Dateien stehen unter ihrem alten Pfad; eine Datei ohne Textzeilen (binaer, nur Rechte) steht mit leerer Liste da. Gross/klein zaehlt.
+function ConvertFrom-RuleDiff([string[]]$DiffLines) {
+    $files = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal); $cur = $null; $old = $null; $inHunk = $false
+    foreach ($l in $DiffLines) {
+        if ($l -match '^diff --git a/(.+) b/(.+)$') { $cur = $Matches[2]; $old = $Matches[1]; $inHunk = $false; $files[$cur] = [System.Collections.Generic.List[string]]::new(); continue }
+        if ($null -eq $cur) { continue }
+        if ($l.StartsWith('@@')) { $inHunk = $true; continue }
+        if (-not $inHunk) {
+            if ($l -eq '+++ /dev/null' -and $old -ne $cur) { $lines = $files[$cur]; $files.Remove($cur); $cur = $old; $files[$cur] = $lines }
+            continue
+        }
+        if ($l -match '^[+-]') { $files[$cur].Add($l) }
+    }
+    return $files
+}
+
+# Bericht fuer den Check: @{ Conclusion; Title; Summary; Text; Zone; Knowledge }. neutral + "ändert Regeln: N Dateien" bei Zone,
+# sonst success + "keine Regel-Datei"; Wissen steht getrennt im Text. $Diff: Zeilen von `git diff -U0` oder schon Pfad -> Zeilen.
+# Je Datei hoechstens $MaxLines Zeilen, der Text hoechstens $MaxChars Zeichen (GitHub nimmt je Feld 65535).
+function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30, [int]$MaxChars = 60000) {
+    $diff = if ($Diff -is [System.Collections.IDictionary]) { $Diff } else { ConvertFrom-RuleDiff @($Diff) }
+    $zone = @(); $know = @(); $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $list = [string[]]@($Files | Where-Object { $_ } | ForEach-Object { "$_" -replace '\\', '/' } | Where-Object { $seen.Add($_) })
+    [Array]::Sort($list, [StringComparer]::Ordinal)
+    foreach ($f in $list) {
+        switch (Get-RuleChangeClass $f $Def) { 'zone' { $zone += $f } 'knowledge' { $know += $f } }
+    }
+    $block = {
+        param([string]$Head, [string[]]$List)
+        $out = @("## $Head ($($List.Count))", '')
+        foreach ($f in $List) {
+            $lines = @(if ($diff.Contains($f)) { $diff[$f] } else { @() })
+            $out += "### ``$f``"
+            if (-not $lines.Count) { $out += '_keine Textzeile (neu leer, binaer, nur Rechte oder umbenannt)_'; $out += ''; continue }
+            $out += '```diff'
+            $out += @($lines | Select-Object -First $MaxLines)
+            $out += '```'
+            if ($lines.Count -gt $MaxLines) { $out += "_... und $($lines.Count - $MaxLines) weitere Zeilen_" }
+            $out += ''
+        }
+        return , $out
+    }
+    $text = @()
+    if ($zone.Count) { $text += & $block 'Geschützte Zone' $zone }
+    if ($know.Count) { $text += & $block 'Wissen' $know }
+    $t = ($text -join "`n")
+    if ($t.Length -gt $MaxChars) { $t = $t.Substring(0, $MaxChars) + "`n`n_Liste gekürzt; vollständig im Reiter Files changed._" }
+    $title = if ($zone.Count) { "ändert Regeln: $($zone.Count) $(if ($zone.Count -eq 1) { 'Datei' } else { 'Dateien' })" } else { 'keine Regel-Datei' }
+    $summary = "Geschützte Zone: $($zone.Count) Datei(en). Wissen: $($know.Count) Datei(en). Gerechnet mit Zonen-Liste und Skript aus main; von der Anfrage läuft kein Code."
+    return [pscustomobject]@{
+        Conclusion = $(if ($zone.Count) { 'neutral' } else { 'success' })
+        Title = $title; Summary = $summary; Text = $t; Zone = $zone; Knowledge = $know
+    }
+}
+
+# Netz- und git-Teil fuer rules.yml: holt den Kopf der Anfrage, vergleicht ihn mit dem ausgecheckten main (merge-base, wie "Files
+# changed"), legt den Check "regeln" auf $HeadSha an. Scheitert die Rechnung, bekommt der Check failure mit dem Grund; scheitert das
+# Anlegen selbst, scheitert der Job und der Pflicht-Check fehlt (zu statt offen). $Post(uri, body) ersetzt im Test den Netz-Aufruf.
+function Invoke-RuleCheck {
+    param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$Number, [Parameter(Mandatory)][string]$HeadSha, [string]$Token, [scriptblock]$Post)
+    try {
+        if ($Number -notmatch '^\d+$' -or $HeadSha -notmatch '^[0-9a-f]{40}$') { throw "Anfrage $Number / Kopf $HeadSha nicht lesbar" }
+        $null = & git fetch --quiet --no-tags origin "+refs/pull/$Number/head:refs/remotes/pr/head"
+        if ($LASTEXITCODE -ne 0) { throw 'Kopf der Anfrage nicht holbar' }
+        $got = "$(& git rev-parse refs/remotes/pr/head)".Trim()
+        if ($got -ne $HeadSha) { throw "Kopf der Anfrage ist inzwischen $got statt $HeadSha (neuer Stand, eigener Lauf folgt)" }
+        $range = "HEAD...$HeadSha"
+        $c = Get-GitChangedFiles @($range)
+        if (-not $c.Ok) { throw "git diff $range gescheitert" }
+        # Zeilen je Regel-Datei einzeln (Pfad woertlich): kein Zuordnen ueber Kopfzeilen, die git fuer besondere Namen escaped.
+        $def = Get-ProcessDef
+        $diff = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+        foreach ($f in @($c.Files | Where-Object { Get-RuleChangeClass $_ $def })) {
+            $raw = @(& git --literal-pathspecs -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 $range -- $f)
+            if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $range fuer eine Datei gescheitert" }
+            $diff[$f] = Get-RuleDiffLines $raw
+        }
+        $r = Get-RuleChangeReport $c.Files $diff $def
+    } catch {
+        $r = [pscustomobject]@{ Conclusion = 'failure'; Title = 'Rechnung gescheitert'; Summary = "Die Regel-Dateien der Anfrage ließen sich nicht bestimmen: $($_.Exception.Message)"; Text = '' }
+    }
+    $body = @{ name = 'regeln'; head_sha = $HeadSha; status = 'completed'; conclusion = $r.Conclusion
+        output = @{ title = $r.Title; summary = $r.Summary; text = $r.Text } } | ConvertTo-Json -Depth 5 -Compress
+    if (-not $Post) {
+        $Post = {
+            param($Uri, $Json)
+            $h = @{ Authorization = "Bearer $Token"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28'; 'User-Agent' = 'lifeagents-rules' }
+            $null = Invoke-RestMethod -Method Post -Uri $Uri -Headers $h -Body ([System.Text.Encoding]::UTF8.GetBytes($Json)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 20
+        }
+    }
+    $null = & $Post "https://api.github.com/repos/$Repo/check-runs" $body
+    Write-Host "regeln: $($r.Conclusion) - $($r.Title)"
+    if ($r.Text) { Write-Host $r.Text }
+    return $r
+}

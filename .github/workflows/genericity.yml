@@ -8,7 +8,8 @@
 # are omitted -> skipped (non-fatal). Trigger ACTIVATION failure (telegram trigger, no valid token) is a
 # `warn`, not a `die`, in deploy_workflows.sh -> provision.sh still exits 0 + doctor stays green.
 #
-# Path-scoped to provisioning/, packages/ and this file, without CLAUDE.md files (developer docs).
+# Path-scoped to provisioning/, packages/ and this file, without CLAUDE.md files (developer docs): the filter sits on the push
+# trigger only; pull requests always start (the required check genericity-result must never hang) and apply it in seen/gate.
 name: genericity
 
 on:
@@ -21,11 +22,6 @@ on:
       - '.github/workflows/genericity.yml'
       - '!**/CLAUDE.md'   # Entwickler-Doku, kein Install liest sie (reiner Text-Zweig ohne grossen Lauf)
   pull_request:
-    paths:
-      - 'provisioning/**'
-      - 'packages/**'
-      - '.github/workflows/genericity.yml'
-      - '!**/CLAUDE.md'   # Entwickler-Doku, kein Install liest sie (reiner Text-Zweig ohne grossen Lauf)
 
 # Least privilege: this job only reads the tree + drives a local container.
 permissions:
@@ -56,12 +52,14 @@ jobs:
       actions: read   # Laeufe desselben Stands
     outputs:
       green: ${{ steps.seen.outputs.green }}
+      skip: ${{ steps.gate.outputs.skip }}
     steps:
       - name: Checkout
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2   # Anfrage: Merge-Probe mit beiden Eltern, ihr Unterschied zum Ziel = die geaenderten Dateien
       - name: Stand schon gruen gesehen?
         id: seen
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -71,6 +69,21 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/ci_seen_green.ps1 -Workflow genericity
+      # Anfrage: Die Laeufe starten ohne Pfad-Filter (ein Pflicht-Check darf nie haengen bleiben). Dieser Schritt entscheidet mit
+      # dem Filter des push-Ausloesers oben, ob der Pruef-Teil laeuft; sonst ueberspringen alle Jobs bewusst (skip=true). Jeder
+      # Fehler heisst Pruef-Teil (Get-CiRunGate, scripts/lib/ci_required_run.ps1).
+      - name: Pruef-Teil noetig?
+        id: gate
+        if: github.event_name == 'pull_request'
+        continue-on-error: true   # Fehler = Pruef-Teil laeuft
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          . ./scripts/lib/ci_required_run.ps1
+          $c = Get-GitChangedFiles @('HEAD^1', 'HEAD')
+          $g = Get-CiRunGate -EventName $env:GITHUB_EVENT_NAME -Files $c.Files -FilesOk $c.Ok -WorkflowYaml (Get-Content -Raw .github/workflows/genericity.yml)
+          $g.Why | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          "skip=$((-not $g.Run).ToString().ToLower())" | Add-Content $env:GITHUB_OUTPUT
 
   # Docker-Verbund (LIFEAGENTS_RUNTIME=compose, provisioning/compose/): dieselbe provision.sh im master-Container, kalt,
   # mit allen Paketen. Beweist: Wrapper-Naht (lib/runtime.sh) traegt die ganze Installation, das master-Image aus dem
@@ -82,7 +95,7 @@ jobs:
   # belegtem Port 80 vorher (nichts wird ueberschrieben). Beide pruefen die Pfad-Liste des Rands und die Tailnet-Sperre.
   compose-stack-cold:
     needs: seen
-    if: needs.seen.outputs.green != 'true'
+    if: needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -553,7 +566,7 @@ jobs:
   # master ueber denselben Compose-Aufruf an wie `stack up` (lib/runtime.sh rt_master_recreate), also mit derselben Neustart-Regel.
   compose-stack-ops:
     needs: seen
-    if: needs.seen.outputs.green != 'true'
+    if: needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -1267,6 +1280,8 @@ jobs:
   # Systemd-Einheit holt den Verbund nach einem Neustart von Docker zurueck. --answers: Fehlerfall (kaputte Datei) und
   # Erfolgsweg (setup.sh -> Kern `stack install` -> provision.sh, Telegram-Attrappe ueber SC_TEST_SWITCHES in lib/stack_core.sh).
   linux-setup:
+    needs: seen
+    if: needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -1478,7 +1493,7 @@ jobs:
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:
     needs: [seen, compose-stack-cold, compose-stack-ops, linux-setup]
-    if: always() && needs.seen.outputs.green != 'true'
+    if: always() && needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1495,3 +1510,26 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/ci_job_budget.ps1 -Self job-budget
+
+  # Sammel-Job: Pflicht-Check im Ruleset von main (Name fest). Gruen, wenn jeder Job gruen oder bewusst uebersprungen ist
+  # (Get-CiRequiredResult, scripts/lib/ci_required_run.ps1; Vorbild der Sammel-Job prek). genericity kennt keine Teil-Laeufe.
+  genericity-result:
+    needs: [seen, compose-stack-cold, compose-stack-ops, linux-setup, job-budget]
+    if: always() && needs.seen.outputs.green != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Alle Teile gruen oder bewusst uebersprungen
+        shell: pwsh
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          . ./scripts/lib/ci_required_run.ps1
+          $r = Get-CiRequiredResult -Needs ($env:NEEDS | ConvertFrom-Json)
+          $r.Lines | ForEach-Object { Write-Host $_ }
+          if (-not $r.Ok) { exit 1 }

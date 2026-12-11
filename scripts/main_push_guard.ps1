@@ -1,15 +1,15 @@
 ﻿#Requires -Version 7.6
 # main_push_guard.ps1 -- Sperre fuer den Push auf main: Der Stand braucht einen gruenen GitHub-Lauf jedes Workflows
 # (ci, free-gates, genericity), den dieser Push auf main ausloesen wuerde (Pfad-Filter aus .github/workflows/<name>.yml).
-# Gruen wird ein Stand ueber den Integrations-Branch: scripts/dev/push_branch.ps1 startet dort die ausgeloesten Workflows (-All
-# alle drei, fuer den Elternteil eines Pin-Commits), von Hand 'gh workflow run <name>.yml --ref <branch>' (ohne -f suites: ein
-# Handstart mit Suiten-Auswahl zaehlt nie), warten mit scripts/check_ci_status.ps1 -Wait. Regel: Skill /coordinate Abschnitt 3 *Push-Regeln*.
+# Gruen wird ein Stand ueber den Integrations-Branch: die Laeufe seiner Anfrage nach main, oder von Hand 'gh workflow run
+# <name>.yml --ref <branch>' (ohne -f suites: ein Handstart mit Suiten-Auswahl zaehlt nie), warten mit
+# scripts/check_ci_status.ps1 -Wait. Regel: Skill /coordinate Abschnitt 3 *Push-Regeln*.
 # Ausnahme Pin-Commit: aendert der Stand gegenueber seinem einen Elternteil nur provisioning/compose/compose.yml, zaehlen
 # die Laeufe des Elternteils (der Pin entsteht erst aus dem gruenen Stand, docs/reference/provisioning.md *Docker-Verbund*),
 # und zwar jedes Workflows, den der Pin-Push ausloest; dort entscheidet je Workflow der juengste abgeschlossene Lauf (nur
 # success), Laeufe des main-Push, die noch laufen, zaehlen nicht.
 # Aufrufer: .claude/hooks/dev_cycle_guard.ps1 (git push). Gilt nur auf der Owner-Maschine und nur fuer ein GitHub-Remote;
-# ein Push des Owners im Terminal laeuft nicht durch den Hook und bleibt frei (Ausweg, wenn GitHub nicht abrufbar ist).
+# ein Push des Owners im Terminal laeuft nicht durch den Hook.
 # Voraussetzung: Netz zu api.github.com und ein GitHub-Token im Git-Credential-Store (wie git push); fehlt eins, Exit 2.
 # Usage:
 #   .\scripts\main_push_guard.ps1 [-Ref <ref>] [-Remote <name>] [-DestRef <zielname>]
@@ -78,10 +78,10 @@ if ($parents.Count -eq 1) {
         $parentProblems = @(Get-PinParentProblems $required (Get-Runs $parents[0]) $parents[0])
         if ($parentProblems.Count -eq 0) { Write-Host '  [OK] Pin-Commit auf gruenem Stand' -ForegroundColor Green; exit 0 }
         $short = $parents[0].Substring(0, 8)
-        Write-Host "  [FAIL] Pin-Commit: Elternteil $short ohne gruene GitHub-Laeufe ($($parentProblems -join ', ')). Je Workflow 'gh workflow run <name>.yml --ref <branch auf $short>', warten mit scripts/check_ci_status.ps1 -Wait <name> -Sha $short" -ForegroundColor Red
+        Write-Host "  [FAIL] Pin-Commit: Elternteil $short ohne gruene GitHub-Laeufe ($($parentProblems -join ', ')). Je Workflow 'gh workflow run <name>.yml --ref <branch auf $short>', warten mit scripts/check_ci_status.ps1 -Wait <name> -Sha $short. Nach main fuehrt eine Anfrage (docs/reference/sessions.md Release-Ablauf)." -ForegroundColor Red
         exit 1
     }
 }
 $short = $tip.Substring(0, 8)
-Write-Host "  [FAIL] Stand $short ohne gruene GitHub-Laeufe ($($problems -join ', ')). Zuerst den Integrations-Branch pushen, je Workflow 'gh workflow run <name>.yml --ref <branch>', warten mit scripts/check_ci_status.ps1 -Wait <name> -Sha $short" -ForegroundColor Red
+Write-Host "  [FAIL] Stand $short ohne gruene GitHub-Laeufe ($($problems -join ', ')). Nach main fuehrt nur eine Anfrage: Integrations-Branch hochladen und die Anfrage oeffnen (docs/reference/sessions.md Release-Ablauf); sie startet die Laeufe." -ForegroundColor Red
 exit 1

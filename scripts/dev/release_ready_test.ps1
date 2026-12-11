@@ -43,9 +43,35 @@ $r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'green'; 'ge
 Assert 'genericity laeuft noch: nicht bereit' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('genericity: pending'))
 $r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'green' } $all 'v1.0.0' $tip 'integ/s9a'
 Assert 'Lauf fehlt ganz: nicht bereit' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('genericity: none'))
-Assert 'Lauf fehlt: Meldung nennt den Start aller drei (-All)' (($r.Reasons -join ';').Contains('push_branch.ps1 -Branch integ/s9a -All'))
+Assert 'Lauf fehlt: Meldung nennt die Anfrage, kein -All' (($r.Reasons -join ';').Contains('Anfrage integ/s9a -> main') -and -not ($r.Reasons -join ';').Contains('-All'))
 $r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green' } $all 'v1.0.0' $tip
-Assert 'Text-Sammel-Stand ohne grossen Lauf: nicht bereit, Zweig-Platzhalter' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('-Branch <integ> -All'))
+Assert 'Ohne Zweig-Namen: Platzhalter' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('Anfrage <integ> -> main'))
+$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'skipped'; 'genericity' = 'skipped' } $all 'v1.0.0' $tip 'integ/s9a'
+$why = $r.Reasons -join ';'
+Assert 'Pruef-Teil uebersprungen: nicht bereit, nennt den Handstart auf main' ((-not $r.Ready) -and $why.Contains('gh workflow run free-gates.yml --ref main') -and $why.Contains('gh workflow run genericity.yml --ref main'))
+Assert 'Handstart-Hinweis nennt den Ausweg, wenn main weiter ist' ($why.Contains('--ref integ/s9a'))
+
+function Run2([string]$Wf, [long]$Id, [string]$Sha, [string]$Branch, [string]$Event, [string]$Created) {
+    [pscustomobject]@{ name = $Wf; path = ".github/workflows/$Wf.yml"; id = $Id; head_sha = $Sha; head_branch = $Branch; event = $Event; status = 'completed'
+        conclusion = 'success'; created_at = $Created; display_title = $Wf; head_commit = [pscustomobject]@{ tree_id = 'baum1' }; pull_requests = @() }
+}
+$pr = @((Run2 'ci' 1 $tip 'integ/s9a' 'pull_request' '2026-01-01T10:00:00Z'), (Run2 'free-gates' 2 $tip 'integ/s9a' 'pull_request' '2026-01-01T10:00:00Z'), (Run2 'genericity' 3 $tip 'integ/s9a' 'pull_request' '2026-01-01T10:00:00Z'))
+$jobs = { param($id) $c = if ($id -in 2, 3) { 'skipped' } else { 'success' }; @([pscustomobject]@{ name = 'stack-seed'; conclusion = $c }, [pscustomobject]@{ name = 'linux-setup'; conclusion = $c }) }
+$v = Get-ReleaseVerdicts $pr $tip 'baum1' $jobs
+Assert 'Uebersprungener Anfrage-Lauf zaehlt fuers Release nicht als gruen' ($v['ci'] -eq 'green' -and $v['free-gates'] -eq 'skipped' -and $v['genericity'] -eq 'skipped') ($v | Out-String)
+$v = Get-ReleaseVerdicts $pr $tip 'baum1' { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'success' }, [pscustomobject]@{ name = 'linux-setup'; conclusion = 'success' }) }
+Assert 'Voller Anfrage-Lauf zaehlt' ($v['free-gates'] -eq 'green' -and $v['genericity'] -eq 'green') ($v | Out-String)
+$hand = @($pr) + @((Run2 'free-gates' 4 'aaaa000000' 'main' 'workflow_dispatch' '2026-01-01T12:00:00Z'), (Run2 'genericity' 5 'aaaa000000' 'main' 'workflow_dispatch' '2026-01-01T12:00:00Z'))
+$v = Get-ReleaseVerdicts $hand $tip 'baum1' $jobs
+Assert 'Handstart auf main mit gleichem Inhalt zaehlt' ($v['free-gates'] -eq 'green' -and $v['genericity'] -eq 'green') ($v | Out-String)
+$seenMain = @($pr) + @((Run2 'free-gates' 6 'aaaa000000' 'main' 'push' '2026-01-01T12:00:00Z'))
+$v = Get-ReleaseVerdicts $seenMain $tip 'baum1' $jobs
+Assert 'Gruener Push-Lauf auf main zaehlt nie (er ueberspringt schon Gesehenes)' ($v['free-gates'] -eq 'skipped') ($v | Out-String)
+$seenMain[-1].conclusion = 'failure'
+$v = Get-ReleaseVerdicts $seenMain $tip 'baum1' $jobs
+Assert 'Roter Push-Lauf auf main zaehlt' ($v['free-gates'] -eq 'red') ($v | Out-String)
+$v = Get-ReleaseVerdicts $hand $tip 'baum2' $jobs
+Assert 'Handstart auf main mit anderem Inhalt zaehlt nicht' ($v['free-gates'] -eq 'skipped') ($v | Out-String)
 $r = Get-ReleaseReadiness @($app) $green $none 'v1.0.0' $tip
 Assert 'Ohne jeden Vermerk: nicht bereit' (-not $r.Ready)
 $site = New-Item2 'dddddddd44' 'feat/site' @('docs/site/content/_index.md')

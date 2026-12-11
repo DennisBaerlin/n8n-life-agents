@@ -176,32 +176,35 @@ Check '-RunId mit zwei Workflows: nicht entschieden (Exit 2)' ($LASTEXITCODE -eq
 $src = [System.IO.File]::ReadAllText($ci)
 Check 'check_ci_status.ps1 laeuft -Wait als beaufsichtigtes Kind (Invoke-BoundedProcess, harte Frist = -MaxMinutes + 25 s)' ($src.Contains('Invoke-BoundedProcess') -and $src.Contains('$MaxMinutes * 60 + 25')) ''
 Write-Host 'Test-CiSeenGreen (main-Lauf ueberspringt, wenn der Stand schon gruen war):'
+function GateJobs([string]$Marker) { return { param($id) @([pscustomobject]@{ name = 'seen'; conclusion = 'success' }, [pscustomobject]@{ name = 'stack-seed'; conclusion = $Marker }, [pscustomobject]@{ name = 'linux-setup'; conclusion = $Marker }) }.GetNewClosure() }
+$full = GateJobs 'success'
+$gateSkipped = GateJobs 'skipped'
 function SeenRun([string]$Wf, [string]$Branch, [string]$Status, [string]$Conclusion, [string]$Created, [long]$Id, [string]$Event = 'push', [string]$Title = 'x') {
     return [pscustomobject]@{ name = $Wf; path = ".github/workflows/$Wf.yml"; head_sha = $sha; status = $Status; conclusion = $Conclusion
         created_at = $Created; id = $Id; head_branch = $Branch; event = $Event; display_title = $Title; pull_requests = @() }
 }
 $own = SeenRun 'free-gates' 'main' 'in_progress' '' '2026-01-01T12:00:00Z' 99
 $integOk = SeenRun 'free-gates' 'integ/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 10 'workflow_dispatch' 'free-gates'
-Check 'gruener integ-Lauf desselben Stands: gesehen' (Test-CiSeenGreen -Runs @($own, $integOk) -Workflow 'free-gates' -Sha $sha -OwnRunId 99) ''
-Check 'nur der eigene laufende Lauf: nicht gesehen' (-not (Test-CiSeenGreen -Runs @($own) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+Check 'gruener integ-Lauf desselben Stands: gesehen' (Test-CiSeenGreen -FetchJobs $full -Runs @($own, $integOk) -Workflow 'free-gates' -Sha $sha -OwnRunId 99) ''
+Check 'nur der eigene laufende Lauf: nicht gesehen' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($own) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
 $integRed = SeenRun 'free-gates' 'integ/s1' 'completed' 'failure' '2026-01-01T11:00:00Z' 11
-Check 'neuerer roter Sammel-Lauf schlaegt den gruenen' (-not (Test-CiSeenGreen -Runs @($own, $integOk, $integRed) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+Check 'neuerer roter Sammel-Lauf schlaegt den gruenen' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($own, $integOk, $integRed) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
 $integRun = SeenRun 'free-gates' 'integ/s1' 'in_progress' '' '2026-01-01T11:30:00Z' 12
-Check 'laufender Wiederholungs-Lauf zaehlt nicht, der abgeschlossene gruene entscheidet' (Test-CiSeenGreen -Runs @($own, $integOk, $integRun) -Workflow 'free-gates' -Sha $sha -OwnRunId 99) ''
+Check 'laufender Wiederholungs-Lauf zaehlt nicht, der abgeschlossene gruene entscheidet' (Test-CiSeenGreen -FetchJobs $full -Runs @($own, $integOk, $integRun) -Workflow 'free-gates' -Sha $sha -OwnRunId 99) ''
 $pick = SeenRun 'free-gates' 'integ/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 13 'workflow_dispatch' 'free-gates [Auswahl] backup'
-Check 'Handstart mit Auswahl: nicht gesehen' (-not (Test-CiSeenGreen -Runs @($own, $pick) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+Check 'Handstart mit Auswahl: nicht gesehen' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($own, $pick) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
 $feat = SeenRun 'free-gates' 'feat/x' 'completed' 'success' '2026-01-01T10:00:00Z' 14 'workflow_dispatch' 'free-gates'
-Check 'Auswahl-Lauf eines Arbeits-Zweigs (free-gates): nicht gesehen' (-not (Test-CiSeenGreen -Runs @($own, $feat) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+Check 'Auswahl-Lauf eines Arbeits-Zweigs (free-gates): nicht gesehen' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($own, $feat) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
 $genFeat = SeenRun 'genericity' 'feat/x' 'completed' 'success' '2026-01-01T10:00:00Z' 15 'workflow_dispatch' 'genericity'
-Check 'voller genericity-Lauf eines Arbeits-Zweigs: gesehen' (Test-CiSeenGreen -Runs @($genFeat) -Workflow 'genericity' -Sha $sha -OwnRunId 99) ''
+Check 'voller genericity-Lauf eines Arbeits-Zweigs: gesehen' (Test-CiSeenGreen -FetchJobs $full -Runs @($genFeat) -Workflow 'genericity' -Sha $sha -OwnRunId 99) ''
 $oldMain = SeenRun 'free-gates' 'main' 'completed' 'success' '2026-01-01T11:00:00Z' 16
-Check 'frueherer (uebersprungener) main-Lauf zaehlt nie' (-not (Test-CiSeenGreen -Runs @($own, $oldMain) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+Check 'frueherer (uebersprungener) main-Lauf zaehlt nie' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($own, $oldMain) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
 $otherSha = SeenRun 'free-gates' 'integ/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 17; $otherSha.head_sha = $other
-Check 'gruener Lauf eines anderen Stands: nicht gesehen' (-not (Test-CiSeenGreen -Runs @($own, $otherSha) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+Check 'gruener Lauf eines anderen Stands: nicht gesehen' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($own, $otherSha) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
 $otherWf = SeenRun 'genericity' 'integ/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 18
-Check 'gruener Lauf eines anderen Workflows: nicht gesehen' (-not (Test-CiSeenGreen -Runs @($own, $otherWf) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+Check 'gruener Lauf eines anderen Workflows: nicht gesehen' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($own, $otherWf) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
 $skipped = SeenRun 'free-gates' 'integ/s1' 'completed' 'skipped' '2026-01-01T10:00:00Z' 19
-Check 'uebersprungener Lauf ist kein Gruen' (-not (Test-CiSeenGreen -Runs @($own, $skipped) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
+Check 'uebersprungener Lauf ist kein Gruen' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($own, $skipped) -Workflow 'free-gates' -Sha $sha -OwnRunId 99)) ''
 Write-Host 'Test-CiSeenGreen -Tree (Merge-Commit auf main mit dem Inhalt des geprueften Sammel-Zweigs):'
 $tree = 'ccccccc3333333333333333333333333333333333'
 $merge = 'ddddddd4444444444444444444444444444444444'
@@ -214,18 +217,38 @@ function TreeRun([string]$Sha, [string]$Tree, [string]$Branch, [string]$Conclusi
 }
 $prOk = TreeRun $sha $tree 'integ/s1' 'success' '2026-01-01T10:00:00Z' 30
 $ownMerge = TreeRun $merge $tree 'main' '' '2026-01-01T12:00:00Z' 31 'push'; $ownMerge.status = 'in_progress'
-Check 'gleicher Baum, anderer Commit (Anfrage gruen): gesehen' (Test-CiSeenGreen -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31) ''
-Check 'ohne -Tree zaehlt nur derselbe Commit' (-not (Test-CiSeenGreen -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -OwnRunId 31)) ''
+Check 'gleicher Baum, anderer Commit (Anfrage gruen): gesehen' (Test-CiSeenGreen -FetchJobs $full -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31) ''
+Check 'ohne -Tree zaehlt nur derselbe Commit' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -OwnRunId 31)) ''
 $prOtherTree = TreeRun $sha 'eeeeeee5555555555555555555555555555555555' 'integ/s1' 'success' '2026-01-01T10:00:00Z' 32
-Check 'anderer Baum: nicht gesehen' (-not (Test-CiSeenGreen -Runs @($ownMerge, $prOtherTree) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+Check 'anderer Baum: nicht gesehen' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($ownMerge, $prOtherTree) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
 $prRed = TreeRun $sha $tree 'integ/s1' 'failure' '2026-01-01T11:00:00Z' 33
-Check 'gleicher Baum: neuerer roter Lauf schlaegt den gruenen' (-not (Test-CiSeenGreen -Runs @($ownMerge, $prOk, $prRed) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+Check 'gleicher Baum: neuerer roter Lauf schlaegt den gruenen' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($ownMerge, $prOk, $prRed) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
 $mainSameTree = TreeRun 'fffffff6666666666666666666666666666666666' $tree 'main' 'success' '2026-01-01T11:00:00Z' 34 'push'
-Check 'gleicher Baum auf main zaehlt nie' (-not (Test-CiSeenGreen -Runs @($ownMerge, $mainSameTree) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+Check 'gleicher Baum auf main zaehlt nie' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($ownMerge, $mainSameTree) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
 $noCommit = SeenRun 'free-gates' 'integ/s1' 'completed' 'success' '2026-01-01T10:00:00Z' 35; $noCommit.head_sha = $other
-Check 'Lauf ohne head_commit: nur ueber den Commit' (-not (Test-CiSeenGreen -Runs @($ownMerge, $noCommit) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+Check 'Lauf ohne head_commit: nur ueber den Commit' (-not (Test-CiSeenGreen -FetchJobs $full -Runs @($ownMerge, $noCommit) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+Write-Host 'Uebersprungener Pruef-Teil (Anfrage ohne Treffer im Pfad-Filter) ist kein voller Lauf:'
+Check 'uebersprungener Anfrage-Lauf: nicht gesehen' (-not (Test-CiSeenGreen -FetchJobs $gateSkipped -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+Check 'voller Anfrage-Lauf zaehlt weiter' (Test-CiSeenGreen -FetchJobs $full -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31) ''
+Check 'Jobs nicht lesbar: nicht voll' (-not (Test-CiSeenGreen -FetchJobs { param($id) throw 'API weg' } -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+Check 'Marken-Job fehlt in der Liste: nicht voll' (-not (Test-CiSeenGreen -FetchJobs { param($id) @([pscustomobject]@{ name = 'seen'; conclusion = 'success' }) } -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+Check 'ohne Abruf der Jobs: nicht voll' (-not (Test-CiSeenGreen -Runs @($ownMerge, $prOk) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+$prLate = TreeRun $sha $tree 'integ/s1' 'success' '2026-01-01T11:00:00Z' 36
+$only36 = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = $(if ($id -eq 36) { 'skipped' } else { 'success' }) }) }
+Check 'juengerer uebersprungener Lauf verdeckt den vollen nicht' (Test-CiSeenGreen -FetchJobs $only36 -Runs @($ownMerge, $prOk, $prLate) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31) ''
+Check 'juengerer uebersprungener Lauf macht aelteres Rot nicht gruen' (-not (Test-CiSeenGreen -FetchJobs $only36 -Runs @($ownMerge, (TreeRun $sha $tree 'integ/s1' 'failure' '2026-01-01T10:00:00Z' 37), $prLate) -Workflow 'free-gates' -Sha $merge -Tree $tree -OwnRunId 31)) ''
+$v = Get-CiWaitVerdict -Runs @($prOk) -Workflow 'free-gates' -Sha $sha -FetchJobs $gateSkipped
+Check 'Urteil mit -FetchJobs: skipped' ($v.verdict -eq 'skipped' -and $v.run.id -eq 30) $v.verdict
+$v = Get-CiWaitVerdict -Runs @($prOk) -Workflow 'free-gates' -Sha $sha
+Check 'Urteil ohne -FetchJobs bleibt gruen (Pflicht-Check, Warte-Modus)' ($v.verdict -eq 'green') $v.verdict
+$handMain = TreeRun $merge $tree 'main' 'success' '2026-01-01T13:00:00Z' 38 'workflow_dispatch'
+$only30 = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = $(if ($id -eq 30) { 'skipped' } else { 'success' }) }) }
+$v = Get-CiWaitVerdict -Runs @($prOk, $handMain) -Workflow 'free-gates' -Sha $sha -Tree $tree -FetchJobs $only30
+Check 'Handstart auf main mit gleichem Baum zaehlt fuer den Stand' ($v.verdict -eq 'green' -and $v.run.id -eq 38) $v.verdict
+Check 'Marken-Jobs je Workflow (Verdrahtung: ci_required_run_test)' ($script:CiGateMarkerJob.Count -eq 2 -and $script:CiGateMarkerJob['free-gates'] -eq 'stack-seed' -and $script:CiGateMarkerJob['genericity'] -eq 'linux-setup') ''
 $seenScript = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\ci_seen_green.ps1'))
 Check 'ci_seen_green.ps1 fragt auch nach dem Baum (-Tree, Laeufe des Workflows)' ($seenScript.Contains('-Tree') -and $seenScript.Contains('-Workflow "$Workflow.yml"')) ''
+Check 'ci_seen_green.ps1 reicht die Jobs der Laeufe herein' ($seenScript.Contains('-FetchJobs') -and $seenScript.Contains('Get-WorkflowRunJobs')) ''
 Check 'ci_seen_green.ps1: jeder Fehler schreibt green=false (voller Lauf)' ($seenScript.Contains('catch') -and $seenScript.Contains("'green=false'")) ''
 
 if ($fails -eq 0) { Write-Host 'PASS ci_wait_test' -ForegroundColor Green } else { Write-Host "ci_wait_test: $fails Fehler" -ForegroundColor Red }

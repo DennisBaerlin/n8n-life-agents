@@ -110,6 +110,11 @@ foreach ($wf in @(@{ Name = 'free-gates'; Text = $fg }, @{ Name = 'genericity'; 
         $seen -match 'skip: \$\{\{ steps\.gate\.outputs\.skip \}\}' -and $seen -match "Get-CiRunGate" -and $seen -match "workflows/$n\.yml" -and
         $seen -match "Get-GitChangedFiles @\('HEAD\^1', 'HEAD'\)" -and $seen -notmatch 'diff --name-only') $seen
     Check "${n}_checkout_auch_fuer_anfragen" ($seen -match "if: github.event_name == 'pull_request' \|\| \(github.event_name == 'push'" -and $seen -match 'fetch-depth: 2') $null
+    # Marken-Job von $script:CiGateMarkerJob (scripts/lib/ci_wait.ps1): faellt er genau mit dem Schritt gate aus, erkennt das Urteil den
+    # uebersprungenen Lauf; jede weitere Bedingung oder ein anderer Job-Name braeche das.
+    $marker = @{ 'free-gates' = 'stack-seed'; 'genericity' = 'linux-setup' }[$n]
+    $mbody = if ($jobs.Contains($marker)) { $jobs[$marker] -join "`n" } else { '' }
+    Check "${n}_marken_job_haengt_nur_am_gate" ($mbody -match "(?m)^    if: needs\.seen\.outputs\.skip != 'true'\s*$" -and $mbody -notmatch '(?m)^    name:') $mbody
     $result = "$n-result"
     Check "${n}_sammel_job_da" ($jobs.Contains($result)) @($jobs.Keys)
     if (-not $jobs.Contains($result)) { continue }

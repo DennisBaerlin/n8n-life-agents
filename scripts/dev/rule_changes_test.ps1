@@ -1,8 +1,8 @@
 #Requires -Version 7.6
 # rule_changes_test.ps1 -- prueft den Check "regeln" (scripts/lib/rule_changes.ps1, .github/workflows/rules.yml): Einordnung Zone /
 # Wissen / keins, geaenderte Zeilen je Datei aus git diff -U0 (Loeschung, Zeile mit "--" am Anfang, binaer), Titel und Ergebnis,
-# Kuerzung; Invoke-RuleCheck in einem Wegwerf-Repo mit erfundener Anfrage (Netz-Aufruf ersetzt); dazu, dass rules.yml keinen Code der
-# Anfrage ausfuehrt. Kein Netz, kein Docker.
+# Kuerzung; Invoke-RuleCheck in einem Wegwerf-Repo mit erfundener Anfrage (Netz-Aufruf ersetzt); Anfrage zum Kopf finden, Handstart,
+# Lauf nur von main; dazu, dass rules.yml (workflow_run auf ci) keinen Code der Anfrage ausfuehrt. Kein Netz, kein Docker.
 # Usage: .\scripts\dev\rule_changes_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -109,7 +109,10 @@ try {
         $bad = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha ('0' * 40) -Post $post
         $inj = Invoke-RuleCheck -Repo 'example/repo' -Number '7; rm' -HeadSha $head -Post $post
         $odd = Invoke-RuleCheck -Repo 'example/repo' -Number '8' -HeadSha $head8 -Post $post
+        $pulls = { param($Uri) @([pscustomobject]@{ number = 7; state = 'open'; head = [pscustomobject]@{ sha = $head }; base = [pscustomobject]@{ ref = 'main' } }) }
+        $flow = @(Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -HeadSha $head -Get $pulls -Post $post)
     } finally { Pop-Location }
+    Check 'lauf_findet_anfrage_und_legt_check_an' ($flow.Count -eq 1 -and $flow[0].Conclusion -eq 'neutral' -and $script:posted[-1].Body.head_sha -eq $head) $flow
     $b = $script:posted[0].Body
     Check 'check_auf_kopf_der_anfrage' ($script:posted[0].Uri -eq 'https://api.github.com/repos/example/repo/check-runs' -and $b.name -eq 'regeln' -and $b.head_sha -eq $head -and $b.status -eq 'completed') $b
     Check 'check_zaehlt_nur_zone' ($b.conclusion -eq 'neutral' -and $b.output.title -eq 'ändert Regeln: 1 Datei' -and $b.output.text -match '\+Regel neu') $b.output
@@ -121,15 +124,52 @@ try {
     Check 'kopf_nicht_ausgecheckt' ("$(& git -C $main rev-parse HEAD)".Trim() -ne $head) $null
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 
+# --- Anfrage zum Kopf finden (Netz-Aufruf ersetzt) -----------------------------------------------------------------------
+$sha = 'a' * 40; $other = 'b' * 40
+function New-FakePull([int]$N, [string]$Head, [string]$Base) { [pscustomobject]@{ number = $N; state = 'open'; head = [pscustomobject]@{ sha = $Head }; base = [pscustomobject]@{ ref = $Base } } }
+$script:asked = @()
+$mixed = { param($Uri) $script:asked += $Uri; @((New-FakePull 7 $sha 'main'), (New-FakePull 9 $sha 'integ/s12'), (New-FakePull 11 $other 'main')) }
+$got = Find-RulePullRequests -Repo 'example/repo' -HeadSha $sha -Get $mixed
+Check 'finden_nur_ziel_main_mit_gleichem_kopf' (($got -join ',') -eq '7') $got
+Check 'finden_fragt_offene_auf_main' ($script:asked.Count -eq 1 -and $script:asked[0] -match '^https://api\.github\.com/repos/example/repo/pulls\?state=open&base=main&per_page=100&page=1$') $script:asked
+$got = Find-RulePullRequests -Repo 'example/repo' -HeadSha $other -Get { param($Uri) @((New-FakePull 7 $sha 'main')) }
+Check 'finden_kein_treffer_leer' ($got.Count -eq 0) $got
+$script:asked = @()
+$paged = { param($Uri) $script:asked += $Uri; if ($Uri -match 'page=1$') { @(1..100 | ForEach-Object { New-FakePull $_ $other 'main' }) } else { @((New-FakePull 200 $sha 'main')) } }
+$got = Find-RulePullRequests -Repo 'example/repo' -HeadSha $sha -Get $paged
+Check 'finden_blaettert_bei_voller_seite' (($got -join ',') -eq '200' -and $script:asked.Count -eq 2 -and $script:asked[1] -match 'page=2$') $script:asked
+$err = try { Find-RulePullRequests -Repo 'example/repo' -HeadSha $sha -Get { param($Uri) throw '403 Forbidden' }; $null } catch { "$_" }
+Check 'finden_api_fehler_wirft' ($err -match '403') $err
+$err = try { Find-RulePullRequests -Repo 'example/repo' -HeadSha 'x; rm' -Get $mixed; $null } catch { "$_" }
+Check 'finden_kopf_nur_sha' ($err -match 'nicht lesbar') $err
+
+# Handstart: Kopf aus der API, nie aus der Eingabe; Ziel muss main sein.
+$got = Get-RulePullHead -Repo 'example/repo' -Number '7' -Get { param($Uri) if ($Uri -match '/pulls/7$') { New-FakePull 7 $sha 'main' } }
+Check 'handstart_kopf_aus_api' ($got -eq $sha) $got
+$err = try { Get-RulePullHead -Repo 'example/repo' -Number '9' -Get { param($Uri) New-FakePull 9 $sha 'integ/x' }; $null } catch { "$_" }
+Check 'handstart_ziel_nicht_main_wirft' ($err -match 'nicht offen auf main') $err
+$err = try { Get-RulePullHead -Repo 'example/repo' -Number '7; rm' -Get $mixed; $null } catch { "$_" }
+Check 'handstart_nummer_nur_ziffern' ($err -match 'nicht lesbar') $err
+
+# Lauf nur von main: sonst kaemen Skript und Zonen-Liste aus dem gewaehlten Zweig.
+$script:posted = @()
+$err = try { Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/feat/x' -HeadSha $sha -Get $mixed -Post $post; $null } catch { "$_" }
+Check 'lauf_nicht_von_main_wirft_ohne_post' ($err -match 'refs/heads/main' -and $script:posted.Count -eq 0) $err
+$r = @(Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -HeadSha $other -Get { param($Uri) @() } -Post $post)
+Check 'lauf_ohne_anfrage_kein_check' ($r.Count -eq 0 -and $script:posted.Count -eq 0) $r
+
 # --- rules.yml: kein Code der Anfrage, enge Rechte -------------------------------------------------------------------------
 $wf = [System.IO.File]::ReadAllText((Join-Path $Root '.github/workflows/rules.yml'), $u8)
-Check 'ausloeser_pull_request_target_auf_main' ($wf -match '(?m)^  pull_request_target:' -and $wf -match '(?m)^    branches: \[main\]') $null
+Check 'ausloeser_workflow_run_auf_ci_requested' ($wf -match '(?m)^  workflow_run:' -and $wf -match '(?m)^    workflows: \[ci\]\s*$' -and $wf -match '(?m)^    types: \[requested\]\s*$' -and
+    $wf -notmatch '(?m)^\s+pull_request_target:') $null
+Check 'job_nur_fuer_anfragen_und_handstart_von_main' ($wf -match [regex]::Escape("if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')")) $null
 Check 'workflow_ohne_rechte_job_nur_lesen_und_checks' ($wf -match '(?m)^permissions: \{\}' -and $wf -match '(?m)^      contents: read\s*$' -and $wf -match '(?m)^      checks: write\s*$' -and
-    @([regex]::Matches($wf, '(?m)^      [a-z-]+: (read|write)\b')).Count -eq 2) $null
+    $wf -match '(?m)^      pull-requests: read\s*$' -and @([regex]::Matches($wf, '(?m)^      [a-z-]+: (read|write)\b')).Count -eq 3) $null
 Check 'checkout_ohne_ref_und_ohne_zugang' ($wf -notmatch '(?m)^\s+ref:' -and $wf -match 'persist-credentials: false' -and @([regex]::Matches($wf, 'uses: ')).Count -eq 1) $null
 Check 'keine_schluessel' ($wf -notmatch 'secrets\.') $null
 $run = [regex]::Match($wf, '(?ms)^        run: \|\s*\n(.*)$').Groups[1].Value
-Check 'werte_der_anfrage_nur_ueber_env' ($run -and $run -notmatch '\$\{\{' -and $wf -match 'HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}') $run
+Check 'werte_der_anfrage_nur_ueber_env' ($run -and $run -notmatch '\$\{\{' -and $wf -match 'HEAD_SHA: \$\{\{ github\.event\.workflow_run\.head_sha \}\}' -and
+    $wf -match 'PR_NUMBER: \$\{\{ inputs\.pr \}\}' -and $wf -match 'RUN_REF: \$\{\{ github\.ref \}\}' -and $run -match 'Invoke-RuleWorkflow') $run
 Check 'job_name_regeln_rechnen' ($wf -match '(?m)^  regeln-rechnen:') $null
 $ignores = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml | Where-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) -match 'zizmor: ignore\[dangerous-triggers\]' })
 Check 'zizmor_vermerk_nur_hier_und_einmal' ($ignores.Count -eq 1 -and $ignores[0].Name -eq 'rules.yml' -and @([regex]::Matches($wf, 'zizmor: ignore')).Count -eq 1) @($ignores.Name)

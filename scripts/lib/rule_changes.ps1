@@ -4,7 +4,7 @@
 # je Datei. Laeuft unter workflow_run (ci einer Anfrage) oder als Handstart, beides nur aus dem Stand von main: Skript, Zonen-Liste und
 # Ablauf-Datei sind die des Hauptstands, von der Anfrage wird nur gelesen (git fetch, git diff ohne externe Diff-Programme und ohne
 # textconv), nie Code ausgefuehrt. Dot-sourcen. Test: scripts/dev/rule_changes_test.ps1 (ohne Netz); Invoke-RuleWorkflow ist der
-# Einstieg fuer den Ablauf, Invoke-RuleCheck der git-Teil je Anfrage.
+# Einstieg fuer den Ablauf, Invoke-RuleCheck rechnet und legt den Check je Anfrage an.
 . (Join-Path $PSScriptRoot 'process.ps1')
 . (Join-Path $PSScriptRoot 'ci_required_run.ps1')   # Get-GitChangedFiles
 
@@ -81,9 +81,10 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
     }
 }
 
-# Netz- und git-Teil fuer rules.yml: holt den Kopf der Anfrage, vergleicht ihn mit dem ausgecheckten main (merge-base, wie "Files
-# changed"), legt den Check "regeln" auf $HeadSha an. Scheitert die Rechnung, bekommt der Check failure mit dem Grund; scheitert das
-# Anlegen selbst, scheitert der Job und der Pflicht-Check fehlt (zu statt offen). $Post(uri, body) ersetzt im Test den Netz-Aufruf.
+# Netz- und git-Teil je Anfrage (Aufrufer: Invoke-RuleWorkflow): holt den Kopf der Anfrage, vergleicht ihn mit dem ausgecheckten main
+# (merge-base, wie "Files changed"), legt den Check "regeln" auf $HeadSha an. Scheitert die Rechnung, bekommt der Check failure mit dem
+# Grund; scheitert das Anlegen selbst, scheitert der Job und der Pflicht-Check fehlt (zu statt offen). $Post(uri, body) ersetzt im Test
+# den Netz-Aufruf.
 function Invoke-RuleCheck {
     param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$Number, [Parameter(Mandatory)][string]$HeadSha, [string]$Token, [scriptblock]$Post)
     try {

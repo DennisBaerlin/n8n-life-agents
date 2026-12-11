@@ -11,7 +11,9 @@
 #  - Rechte nur contents: read, checks: write, pull-requests: read, keine Schluessel, persist-credentials: false.
 #  - Werte gehen nur ueber env in den Schritt, nie in den Skript-Text (keine Einschleusung).
 # Kein ci-Lauf = kein Check = der Pflicht-Check fehlt und main bleibt zu. Ein neuer Start von ci loest kein requested aus: dann diesen
-# Lauf neu starten.
+# Lauf neu starten. Mehrere Laeufe zum selben Kopf (Handstart, gleicher Kopf auch als Anfrage auf integ/*) legen denselben Check
+# doppelt an; ein Lauf, den ein neuer Push ueberholt, legt failure auf den alten Kopf. Beides harmlos: gewertet wird der neue Kopf.
+# Kein branches-ignore: [main]: workflow_run filtert den Kopf-Zweig, und eine Fork-Anfrage aus dem Zweig main fiele still heraus.
 name: rules
 
 on:

@@ -54,7 +54,7 @@ function Test-WorkflowTriggered($Filter, [string[]]$Files) {
 
 # Workflows, die ein Push von $To auf main ausloesen wuerde (Diff gegen $From, push-Filter aus der Workflow-Datei im Stand $To).
 # Ohne $From gilt jeder als verlangt. Wirft bei unlesbarem Diff, fehlender Workflow-Datei oder Inline-Filter: der Aufrufer
-# entscheidet dann (Sperre: nicht pruefbar; push_branch.ps1: alle starten). Eine Rechnung fuer Verlangen und Starten.
+# entscheidet dann (Sperre: nicht pruefbar).
 function Get-RequiredWorkflows([string]$RepoRoot, [string]$From, [string]$To, [string[]]$Workflows = @('ci', 'free-gates', 'genericity')) {
     if (-not $From) { return $Workflows }
     $files = @(& git -C $RepoRoot -c core.quotepath=off diff --name-only --no-renames $From $To)

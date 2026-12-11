@@ -176,7 +176,7 @@ Passes 'merge --abort' (Test-MergeAbnahmeRule 'git merge --abort' $onInteg $reso
 $approved["abnahme|$('e' * 40)"] = $true
 Passes 'Merge mit Abnahme' (Test-MergeAbnahmeRule 'git merge feat/ui' $onInteg $resolve $changed $has)
 
-Write-Host '(5b) Merge nach integ nur mit gruenem ci-Lauf (der grosse Lauf kommt gebuendelt auf integ)'
+Write-Host '(5b) Merge nach integ nur mit gruenem ci-Lauf (der grosse Lauf kommt an der Anfrage integ -> main)'
 $gDb = 'f' * 40; $gUi = 'e' * 40; $gPr = '2' * 40
 $vermerk = @{}
 $hasG = { param($art, $ref) $vermerk.ContainsKey("$art|$ref") }.GetNewClosure()

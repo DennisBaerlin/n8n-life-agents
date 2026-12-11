@@ -113,7 +113,7 @@ Am Hauptstand: Pflicht-Checks laut `config/process.json` `github_gate`; `free-ga
 | Hooks `dev_cycle_guard`, `enforce_no_push`, `enforce_wait_bound` | erkennen `gh`-Befehle am Text | kein Zugriff |
 | `provisioning/`, Desktop-App | Release- und Abbild-Download | anonym, nicht am Rechner des Owners |
 
-Anmeldungen am Rechner (nur nachgesehen, ob es sie gibt): `ghcr.io` (Docker-Anmeldung im Windows-Anmeldespeicher, seit C2 ungenutzt: die Leitung meldet sie im Owner-Zug mit `docker logout ghcr.io` ab); Git für `github.com` über den Helfer `gh auth git-credential` in der Benutzer-`.gitconfig` samt `gh`-Anmeldung, dazu systemweit der Helfer `manager`. Einen Windows-Eintrag `git:https://github.com` gibt es nicht.
+Anmeldungen am Rechner (nur nachgesehen, ob es sie gibt): keine für GitHub. `gh` ist nicht angemeldet, die Benutzer-`.gitconfig` hat keinen Helfer für `github.com`, im Windows-Anmeldespeicher steht kein Eintrag für GitHub, und Docker hat keine Anmeldung für `ghcr.io`. Systemweit bleibt der Helfer `manager` ohne gespeicherten Eintrag. Lesen geht ohne Anmeldung (öffentliches Repo), alles andere über die App.
 
 ## Stehende Owner-Freigaben und -Entscheide
 

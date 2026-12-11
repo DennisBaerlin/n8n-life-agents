@@ -354,8 +354,8 @@ function Invoke-GitHubRepoApi([string]$PathAndQuery) {
     if (-not $script:fakeApi.ContainsKey($PathAndQuery)) { throw "404 $PathAndQuery" }
     $v = $script:fakeApi[$PathAndQuery]
     if ($v -is [scriptblock]) { return (& $v) }
-    # Invoke-RestMethod gibt eine JSON-Liste als EIN Objekt aus; ein return zaehlte sie auf und verdeckte die Falle
-    if ($v -is [System.Management.Automation.PSCustomObject] -and $v.PSObject.Properties['RestList']) { Write-Output -NoEnumerate $v.RestList; return }
+    # Invoke-RestMethod gibt eine JSON-Liste als ein einziges Objekt aus; ein return zaehlte sie auf und verdeckte die Falle
+    if ($v -is [System.Management.Automation.PSCustomObject] -and $v.PSObject.Properties['RestList']) { Write-Output -NoEnumerate -InputObject $v.RestList; return }
     return $v
 }
 function Set-FakePr([string]$Number, [string]$Base, [string]$Head, [string[]]$Paths, [object]$Changed = $null) {

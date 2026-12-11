@@ -1,7 +1,7 @@
 #Requires -Version 7.6
 # github_public.ps1 -- liest die oeffentliche REST-Schnittstelle dieses Repos ohne Anmeldung (Baustein scripts/lib/github_public.ps1) und gibt
-# das JSON aus: der Weg fuer Skills und pruefende Sessions, wo frueher `gh release/pr/issue list` stand. Nur lesen, nur Veroeffentlichtes
-# (Pfad-Liste im Baustein: releases, issues, pulls, commits/<sha>(/check-runs), actions/runs(/jobs), git/ref); Job-Protokolle gehen nicht
+# das JSON aus: der Weg fuer Skills und pruefende Sessions. Nur lesen, nur Veroeffentlichtes
+# (erlaubte Pfade: $script:GitHubPublicPath in scripts/lib/github_public.ps1); Job-Protokolle gehen nicht
 # anonym, dafuer workflow_run.ps1 -LogFailed. Grenze ohne Anmeldung: 60 Abrufe je Stunde; sinkt der Rest unter 10, steht eine Warnung dabei.
 # -All blaettert (per_page=100 haengt das Skript selbst an) und meldet Exit 1, wenn die Liste nicht vollstaendig zu lesen war.
 # Usage:

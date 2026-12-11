@@ -421,11 +421,11 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
         param($rev, $dir)
         if ($rev -match '\.\.') { & $diffNames @($rev) $dir } else { & $diffNames @("$rev^", $rev) $dir }
     }.GetNewClosure()
-    # Anfrage-Daten ueber die App (Get-PullRequestInfo, github_runs.ps1), nicht ueber gh: Funktion als Verweis wie $gwr unten (im Closure sind die
+    # Anfrage-Daten ueber die App (Get-PullRequestInfo, github_runs.ps1): Funktion als Verweis wie $gwr unten (im Closure sind die
     # Funktionen dieser Datei nicht sichtbar). Fehlt sie oder scheitert der Abruf, bleibt $null und die Sperre sagt "nicht pruefbar".
     $gpi = ${function:Get-PullRequestInfo}
     $prInfo = { param($sel) if (-not $gpi) { return $null }; try { return (& $gpi $sel) } catch { return $null } }.GetNewClosure()
-    # R1 und R13 fragen dieselbe PR-Info: einmal je Auswahl, nicht zweimal gh.
+    # R1 und R13 fragen dieselbe PR-Info: einmal je Auswahl, nicht zweimal die API.
     $prMemo = @{}; $prInfoRaw = $prInfo
     $prInfo = { param($sel) $k = [string]$sel; if (-not $prMemo.ContainsKey($k)) { $prMemo[$k] = & $prInfoRaw $sel }; return $prMemo[$k] }.GetNewClosure()
     $contained = {

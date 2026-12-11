@@ -2,7 +2,7 @@
 # github_public_test.ps1 -- Test von scripts/lib/github_public.ps1 (anonymer Abruf der oeffentlichen REST-Schnittstelle) und des
 # Einstiegs scripts/dev/github_public.ps1, ohne Netz: -Rest ersetzt den Abruf. Prueft die Pfad-Liste (nur Veroeffentlichtes, nur lesen),
 # 404 gegen Netzfehler, Blaettern ohne halbe Liste, dass nie eine Anmelde-Kopfzeile geschickt wird, den Einstieg (Exit-Codes, Datei) und
-# dass in scripts/ und in den Skills kein gh-Lesebefehl mehr steht (der Abruf ohne Anmeldung geht nur ueber diesen Baustein).
+# dass in scripts/ und in den Skills kein gh-Lesebefehl steht (der Abruf ohne Anmeldung geht nur ueber diesen Baustein).
 # Usage: .\scripts\dev\github_public_test.ps1   Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -102,7 +102,7 @@ try {
     Check 'wenige anonyme Abrufe uebrig: Warnung mit der Zahl' ($r.Code -eq 0 -and $r.Out -match 'noch 3 anonyme Abrufe') "(Exit $($r.Code)) $($r.Out)"
 } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 
-Write-Host 'Kein gh-Lesebefehl mehr in scripts/ und in den Skills:'
+Write-Host 'Kein gh-Lesebefehl in scripts/ und in den Skills:'
 $pattern = 'gh (release (list|view)|pr (list|view)|issue list|run view)'
 $hits = @(& git -C $repo grep -n -I -E $pattern -- 'scripts/**.ps1' '.claude/skills/**.md' ':(exclude,glob)scripts/dev/*_test.ps1')
 Check 'Skripte (ohne Tests) und Skills lesen nur ueber die Bausteine' ($hits.Count -eq 0) ($hits -join "`n")

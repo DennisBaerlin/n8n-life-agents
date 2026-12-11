@@ -401,7 +401,7 @@ $script:fakeApi = @{
 $i = Get-Pr '12'
 Assert '150 Dateien auf zwei Seiten: alle da' ($i -and @($i.Files).Count -eq 150)
 
-# Durch das Tor: kein gh, Abruf scheitert -> gesperrt (dieser Fall war mit gh nur "gesperrt, weil nicht angemeldet")
+# Durch das Tor: kein gh, Abruf scheitert -> gesperrt
 Clear-GitEnvironment
 $sb3 = Join-Path ([System.IO.Path]::GetTempPath()) ('rule_guards_pr_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $ghDir = Join-Path $sb3 'bin'; $ghLog = Join-Path $sb3 'gh_calls.txt'

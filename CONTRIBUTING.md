@@ -296,11 +296,14 @@ not even the owner:
   force-push, no deletion.
 - **`v*` tags** cannot be created, moved or deleted. A broken release is never re-tagged; it gets a new patch version.
 
-The check `regeln` comes from [rules.yml](.github/workflows/rules.yml) (`pull_request_target`): it runs the script
-and the protected-zone list from `main`, only fetches and diffs the pull request (no code of the pull request runs)
-and reports `neutral` with the title "ändert Regeln: N Dateien" and the changed lines of the protected zone and the
-knowledge files (`config/process.json` `protected_zone`, `knowledge`), `success` when no such file changes, and
-`failure` only when the computation itself fails (`scripts/lib/rule_changes.ps1`).
+The check `regeln` comes from [rules.yml](.github/workflows/rules.yml) (`workflow_run` on `ci`, because GitHub
+blocks `pull_request_target` in public repositories by default): it runs the workflow, the script and the
+protected-zone list from `main`, finds the pull request by its head commit, only fetches and diffs it (no code of
+the pull request runs) and reports `neutral` with the title "ändert Regeln: N Dateien" and the changed lines of
+the protected zone and the knowledge files (`config/process.json` `protected_zone`, `knowledge`), `success` when no
+such file changes, and `failure` only when the computation itself fails (`scripts/lib/rule_changes.ps1`). Without
+a `ci` run the required check is missing and `main` stays closed; a manual start runs only from `main`:
+`gh workflow run rules.yml --ref main -f pr=<number>`.
 
 The maintainer's Claude sessions reach GitHub only through the GitHub App `life-agents-claude`; its allowed and
 forbidden permissions are listed in `config/process.json` (`app_permissions`). Workflow runs from outside

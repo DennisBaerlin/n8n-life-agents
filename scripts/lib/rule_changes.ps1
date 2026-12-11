@@ -1,9 +1,10 @@
 #Requires -Version 7.6
 # rule_changes.ps1 -- Rechnung hinter dem Check "regeln" einer Anfrage auf main (.github/workflows/rules.yml): welche geaenderten Dateien
 # zur geschuetzten Zone gehoeren und welche zum Wissen (config/process.json, protected_zone und knowledge), mit den geaenderten Zeilen
-# je Datei. Laeuft unter pull_request_target aus dem Stand von main: Skript, Zonen-Liste und Ablauf-Datei sind die des Hauptstands, von
-# der Anfrage wird nur gelesen (git fetch, git diff ohne externe Diff-Programme und ohne textconv), nie Code ausgefuehrt. Dot-sourcen.
-# Test: scripts/dev/rule_changes_test.ps1 (Rechnung ohne Netz); Invoke-RuleCheck ist der Netz- und git-Teil fuer den Ablauf.
+# je Datei. Laeuft unter workflow_run (ci einer Anfrage) oder als Handstart, beides nur aus dem Stand von main: Skript, Zonen-Liste und
+# Ablauf-Datei sind die des Hauptstands, von der Anfrage wird nur gelesen (git fetch, git diff ohne externe Diff-Programme und ohne
+# textconv), nie Code ausgefuehrt. Dot-sourcen. Test: scripts/dev/rule_changes_test.ps1 (ohne Netz); Invoke-RuleWorkflow ist der
+# Einstieg fuer den Ablauf, Invoke-RuleCheck der git-Teil je Anfrage.
 . (Join-Path $PSScriptRoot 'process.ps1')
 . (Join-Path $PSScriptRoot 'ci_required_run.ps1')   # Get-GitChangedFiles
 
@@ -111,12 +112,58 @@ function Invoke-RuleCheck {
     if (-not $Post) {
         $Post = {
             param($Uri, $Json)
-            $h = @{ Authorization = "Bearer $Token"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28'; 'User-Agent' = 'lifeagents-rules' }
-            $null = Invoke-RestMethod -Method Post -Uri $Uri -Headers $h -Body ([System.Text.Encoding]::UTF8.GetBytes($Json)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 20
+            $null = Invoke-RestMethod -Method Post -Uri $Uri -Headers (Get-RuleApiHeaders $Token) -Body ([System.Text.Encoding]::UTF8.GetBytes($Json)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 20
         }
     }
     $null = & $Post "https://api.github.com/repos/$Repo/check-runs" $body
     Write-Host "regeln: $($r.Conclusion) - $($r.Title)"
     if ($r.Text) { Write-Host $r.Text }
     return $r
+}
+
+function Get-RuleApiHeaders([string]$Token) {
+    return @{ Authorization = "Bearer $Token"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28'; 'User-Agent' = 'lifeagents-rules' }
+}
+
+# Nummern der offenen Anfragen auf $Base mit Kopf $HeadSha. Der Lauf von ci kennt die Nummer nicht verlaesslich (pull_requests darf leer
+# sein, der Zweig-Filter von workflow_run prueft nur den Kopf-Zweig), darum ueber die Liste; sie enthaelt auch Anfragen aus Forks. ci laeuft
+# ohne Zweig-Filter, ein gleicher Kopf kann also zugleich auf integ/* zeigen. Ein API-Fehler wirft: Der Lauf wird rot statt still gruen.
+# $Get(uri) ersetzt im Test den Netz-Aufruf.
+function Find-RulePullRequests {
+    param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$HeadSha, [string]$Token, [string]$Base = 'main', [scriptblock]$Get)
+    if ($HeadSha -notmatch '^[0-9a-f]{40}$') { throw "Kopf $HeadSha nicht lesbar" }
+    if (-not $Get) { $Get = { param($Uri) Invoke-RestMethod -Uri $Uri -Headers (Get-RuleApiHeaders $Token) -TimeoutSec 20 } }
+    $found = [System.Collections.Generic.List[string]]::new()
+    for ($page = 1; ; $page++) {
+        $list = @(& $Get "https://api.github.com/repos/$Repo/pulls?state=open&base=$Base&per_page=100&page=$page")
+        foreach ($p in $list) { if ("$($p.head.sha)" -eq $HeadSha -and "$($p.base.ref)" -eq $Base) { $found.Add("$($p.number)") } }
+        if ($list.Count -lt 100) { break }
+    }
+    return , [string[]]$found
+}
+
+# Kopf einer Anfrage fuer den Handstart: aus der API, nie aus der Eingabe. Wirft, wenn die Anfrage nicht offen auf $Base zeigt.
+function Get-RulePullHead {
+    param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$Number, [string]$Token, [string]$Base = 'main', [scriptblock]$Get)
+    if ($Number -notmatch '^\d+$') { throw "Anfrage $Number nicht lesbar" }
+    if (-not $Get) { $Get = { param($Uri) Invoke-RestMethod -Uri $Uri -Headers (Get-RuleApiHeaders $Token) -TimeoutSec 20 } }
+    $p = & $Get "https://api.github.com/repos/$Repo/pulls/$Number"
+    if ("$($p.state)" -ne 'open' -or "$($p.base.ref)" -ne $Base) { throw "Anfrage $Number ist nicht offen auf $Base" }
+    return "$($p.head.sha)"
+}
+
+# Einstieg fuer rules.yml. $Ref ist github.ref des Laufs: Nur auf main sind Ablauf-Datei, Skript und Zonen-Liste die des Hauptstands (ein
+# Handstart mit --ref <Zweig> naehme sie aus dem Zweig). Mit $Number (Handstart) genau diese Anfrage, sonst alle offenen Anfragen auf
+# main mit Kopf $HeadSha (workflow_run); keine Anfrage = kein Check. Gibt die Berichte von Invoke-RuleCheck zurueck.
+function Invoke-RuleWorkflow {
+    param([Parameter(Mandatory)][string]$Repo, [string]$Ref, [string]$HeadSha, [string]$Number, [string]$Token, [scriptblock]$Get, [scriptblock]$Post)
+    if ($Ref -ne 'refs/heads/main') { throw "Lauf auf '$Ref' statt refs/heads/main: Skript und Zonen-Liste kaemen nicht aus main" }
+    $todo = if ($Number) {
+        @([pscustomobject]@{ Number = $Number; HeadSha = (Get-RulePullHead -Repo $Repo -Number $Number -Token $Token -Get $Get) })
+    } else {
+        $nums = Find-RulePullRequests -Repo $Repo -HeadSha $HeadSha -Token $Token -Get $Get
+        @(foreach ($n in $nums) { [pscustomobject]@{ Number = $n; HeadSha = $HeadSha } })
+    }
+    if (-not $todo.Count) { Write-Host "regeln: keine offene Anfrage auf main mit Kopf $HeadSha, kein Check"; return @() }
+    return @(foreach ($t in $todo) { Invoke-RuleCheck -Repo $Repo -Number $t.Number -HeadSha $t.HeadSha -Token $Token -Post $Post })
 }

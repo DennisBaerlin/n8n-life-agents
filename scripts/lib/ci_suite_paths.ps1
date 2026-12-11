@@ -4,24 +4,7 @@
 # Suite-Name = Grundname ohne Teil-Endung _<n> (backup_2 -> backup); das Treiber-Skript einer Suite gehoert immer zu ihr.
 
 $script:CiSuiteUtf8 = New-Object System.Text.UTF8Encoding($false)
-
-# ConvertTo-CiGlobRegex <muster> -- ** = beliebig viele Ordner (auch keiner), * = Zeichen ohne '/', sonst woertlich.
-function ConvertTo-CiGlobRegex([string]$Glob) {
-    $sb = New-Object System.Text.StringBuilder '^'
-    for ($i = 0; $i -lt $Glob.Length; $i++) {
-        $ch = $Glob[$i]
-        if ($ch -eq '*' -and $i + 1 -lt $Glob.Length -and $Glob[$i + 1] -eq '*') {
-            # "**/" am Anfang oder nach "/" darf auch null Ordner treffen.
-            if ($i + 2 -lt $Glob.Length -and $Glob[$i + 2] -eq '/') { [void]$sb.Append('(?:.*/)?'); $i += 2 } else { [void]$sb.Append('.*'); $i++ }
-        } elseif ($ch -eq '*') { [void]$sb.Append('[^/]*') }
-        else { [void]$sb.Append([regex]::Escape([string]$ch)) }
-    }
-    return $sb.Append('$').ToString()
-}
-function Test-CiGlob([string]$Path, [string[]]$Globs) {
-    foreach ($g in $Globs) { if ($Path -cmatch (ConvertTo-CiGlobRegex $g)) { return $true } }
-    return $false
-}
+. (Join-Path $PSScriptRoot 'glob.ps1')   # ConvertTo-CiGlobRegex, Test-CiGlob
 
 function Read-CiSuitePaths([string]$Root) {
     return [System.IO.File]::ReadAllText((Join-Path $Root 'config/ci_suite_paths.json'), $script:CiSuiteUtf8) | ConvertFrom-Json

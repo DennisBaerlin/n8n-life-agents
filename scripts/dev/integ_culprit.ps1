@@ -5,11 +5,15 @@
 # Kein eindeutiger Kandidat -> rote Jobs einmal wiederholen, dann halbieren (docs/reference/sessions.md *Release-Ablauf*).
 # Zweige = zweite Eltern der Merges auf der ersten Eltern-Linie seit -Base (direkte Commits zaehlen als eigener Eintrag).
 #
+# Zwei Eingaenge: -Branch (Handstart-Laeufe auf dem Sammel-Zweig) oder -RunId (Laeufe der Anfrage "Sammel-Zweig -> main"; Zweig und
+# Stand kommen aus den Laeufen, Get-IntegCulpritRunSource). Die Sammel-Jobs free-gates-result/genericity-result zaehlen nur allein.
+#
 # Usage:  .\scripts\dev\integ_culprit.ps1 -Branch integ/s11g [-Base origin/main] [-NoFetch]
-#         ... -RedJobs 'free-gates:db','genericity:compose-stack-cold (lan)'   rote Jobs von Hand statt von GitHub
-# Voraussetzung: Netz zu api.github.com und Token im Git-Credential-Store (wie git push), ausser mit -RedJobs.
+#         .\scripts\dev\integ_culprit.ps1 -RunId 123456789,123456790 [-Base origin/main] [-NoFetch]
+#         ... -RedJobs 'free-gates:db','genericity:compose-stack-cold (lan)'   rote Jobs von Hand statt von GitHub (nur mit -Branch)
+# Voraussetzung: Netz zu api.github.com und Claudes App-Schluessel (scripts/lib/github_app.ps1), ausser mit -RedJobs.
 # Exit 0 = genau ein Kandidat, 1 = keiner eindeutig (wiederholen/halbieren), 2 = nicht pruefbar (Stand, GitHub), 3 = kein roter Job.
-param([Parameter(Mandatory)][string]$Branch, [string]$Base = 'origin/main', [string[]]$RedJobs, [switch]$NoFetch)
+param([string]$Branch, [long[]]$RunId, [string]$Base = 'origin/main', [string[]]$RedJobs, [switch]$NoFetch)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -25,10 +29,18 @@ function Invoke-Git([string[]]$GitArgs) {
     $o = @(& git -C $repo -c core.quotepath=off @GitArgs 2>$null); if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') scheiterte" }; return $o
 }
 
+if ([bool]$Branch -eq [bool]$RunId) { Stop-Undecided 'genau eins von -Branch oder -RunId angeben' }
+if ($RunId -and $RedJobs) { Stop-Undecided '-RedJobs nur mit -Branch' }
+$prRuns = @()
+if ($RunId) {
+    try { $prRuns = @($RunId | ForEach-Object { Get-WorkflowRun $_ }); $src = Get-IntegCulpritRunSource $prRuns }
+    catch { Stop-Undecided "Laeufe $($RunId -join ', ') nicht verwendbar ($($_.Exception.Message))" }
+    $Branch = $src.Branch
+}
 if (-not $NoFetch) { & git -C $repo fetch --quiet origin 2>$null | Out-Null }
 $ref = if ($Branch -match '^origin/') { $Branch } else { "origin/$Branch" }
 try {
-    $tip = ([string]@(Invoke-Git @('rev-parse', '--verify', "$ref^{commit}"))[0]).Trim()
+    $tip = if ($RunId) { "$(@(Invoke-Git @('rev-parse', '--verify', "$($src.Tip)^{commit}"))[0])".Trim() } else { ([string]@(Invoke-Git @('rev-parse', '--verify', "$ref^{commit}"))[0]).Trim() }
     $items = @()
     foreach ($line in (Invoke-Git @('rev-list', '--first-parent', '--parents', "$Base..$tip"))) {
         $p = @(([string]$line).Trim() -split '\s+' | Where-Object { $_ })
@@ -49,6 +61,16 @@ if ($RedJobs) {
         if ($j -notmatch '^([a-z-]+):(.+)$') { Stop-Undecided "-RedJobs '$j': Form <workflow>:<job>" }
         $jobs += [pscustomobject]@{ Workflow = $Matches[1]; Name = $Matches[2].Trim(); Run = $null }
     }
+} elseif ($RunId) {
+    try {
+        foreach ($run in $prRuns) {
+            if ("$($run.status)" -ne 'completed' -or "$($run.conclusion)" -eq 'success') { continue }
+            $wf = [System.IO.Path]::GetFileNameWithoutExtension("$($run.path)")
+            foreach ($job in @(Get-WorkflowRunJobs ([long]$run.id))) {
+                if ("$($job.conclusion)" -in @('failure', 'timed_out', 'cancelled')) { $jobs += [pscustomobject]@{ Workflow = $wf; Name = [string]$job.name; Run = [long]$run.id } }
+            }
+        }
+    } catch { Stop-Undecided "Jobs der Laeufe nicht abrufbar ($($_.Exception.Message))" }
 } else {
     try {
         $runs = @(Get-WorkflowRuns "per_page=100&head_sha=$tip")

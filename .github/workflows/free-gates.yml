@@ -1,6 +1,7 @@
 # Freie Gates auf GitHub: faehrt die Suiten aus scripts/dev/run_free_gates.ps1 unter PowerShell 7 auf Linux-Runnern, auf dem
 # Docker-Verbund (suite-compose). Ein Runner je Stueck (kurze Suiten nacheinander auf einem Verbund,
-# lange in Teilen; Schnitt in run_free_gates.ps1); die Matrix kommt aus dem Skript (-ListJobs). Kein Required Check.
+# lange in Teilen; Schnitt in run_free_gates.ps1); die Matrix kommt aus dem Skript (-ListJobs). Pflicht-Check ist nur der Sammel-Job
+# free-gates-result.
 # Daneben eigene Jobs: backup-roundtrip (Docker-Verbund), db (scripts/db_test.ps1, auch mit verstelltem Datum) und job-budget.
 #
 # Sicherheit: Der Workflow laeuft bei PRs, auch von Forks, und startet privilegierte Container mit fremdem Code.
@@ -18,7 +19,8 @@ name: free-gates
 run-name: ${{ inputs.suites && format('free-gates [Auswahl] {0}', inputs.suites) || github.event.pull_request.title || github.event.head_commit.message || github.workflow }}
 
 # paths-ignore nur fuer Dateien, die keine Suite liest. Nie `**.md`: packages/*/contexts/*.md und der capabilities_catalog
-# werden in die DB geseedet, eine Aenderung dort ist eine Verhaltens-Aenderung.
+# werden in die DB geseedet, eine Aenderung dort ist eine Verhaltens-Aenderung. Der Filter steht nur am push-Ausloeser; Anfragen
+# starten immer und wenden ihn im Schritt seen/gate an.
 on:
   # Handstart mit Auswahl: gh workflow run free-gates.yml --ref <branch> -f suites=mr_estate,backup (backup = alle Teile backup_<n>).
   workflow_dispatch:
@@ -35,11 +37,6 @@ on:
       - 'docs/**'
       - '.claude/**'
   pull_request:
-    paths-ignore:
-      - '*.md'
-      - '**/CLAUDE.md'
-      - 'docs/**'
-      - '.claude/**'
 
 permissions:
   contents: read
@@ -75,12 +72,14 @@ jobs:
       actions: read   # Laeufe desselben Stands
     outputs:
       green: ${{ steps.seen.outputs.green }}
+      skip: ${{ steps.gate.outputs.skip }}
     steps:
       - name: Checkout
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2   # Anfrage: Merge-Probe mit beiden Eltern, ihr Unterschied zum Ziel = die geaenderten Dateien
       - name: Stand schon gruen gesehen?
         id: seen
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -90,6 +89,21 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/ci_seen_green.ps1 -Workflow free-gates
+      # Anfrage: Die Laeufe starten ohne Pfad-Filter (ein Pflicht-Check darf nie haengen bleiben). Dieser Schritt entscheidet mit
+      # dem Filter des push-Ausloesers oben, ob der Pruef-Teil laeuft; sonst ueberspringen alle Jobs bewusst (skip=true). Jeder
+      # Fehler heisst Pruef-Teil (Get-CiRunGate, scripts/lib/ci_required_run.ps1).
+      - name: Pruef-Teil noetig?
+        id: gate
+        if: github.event_name == 'pull_request'
+        continue-on-error: true   # Fehler = Pruef-Teil laeuft
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          . ./scripts/lib/ci_required_run.ps1
+          $c = Get-GitChangedFiles @('HEAD^1', 'HEAD')
+          $g = Get-CiRunGate -EventName $env:GITHUB_EVENT_NAME -Files $c.Files -FilesOk $c.Ok -WorkflowYaml (Get-Content -Raw .github/workflows/free-gates.yml)
+          $g.Why | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          "skip=$((-not $g.Run).ToString().ToLower())" | Add-Content $env:GITHUB_OUTPUT
 
   # Job-Liste der Matrix: eigener Job, damit suite-compose sie neben stack-seed bekommt. Auf feat-Branches und PRs (gezielter
   # Probelauf; der Regelweg prueft gebuendelt auf integ/*) nur die Suiten, die der Branch seit dem Abzweig vom juengsten integ/*
@@ -98,7 +112,7 @@ jobs:
   # suites faehrt genau die Auswahl. Scheitert die Auswahl, faehrt der Lauf alles.
   plan:
     needs: seen
-    if: needs.seen.outputs.green != 'true'
+    if: needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -147,6 +161,8 @@ jobs:
   # Paket ein (~1 Min statt ~4 Min Installation je Stueck). Cache ueber Laeufe: Schluessel = alle Eingaben der Installation.
   # Passt ein Paket doch nicht, merkt es der Schnappschuss-Schluessel im Bootstrap und installiert kalt (langsamer, nie falsch).
   stack-seed:
+    needs: seen
+    if: needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
@@ -252,7 +268,7 @@ jobs:
   # Die Matrix auf dem Docker-Verbund (bootstrap_test_stack.ps1), sperrend.
   suite-compose:
     needs: [seen, plan, stack-seed]
-    if: needs.plan.outputs.any == 'true' && needs.seen.outputs.green != 'true'
+    if: needs.plan.outputs.any == 'true' && needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -333,7 +349,7 @@ jobs:
   # Stueck (timeout 75 statt 45 Min).
   backup-roundtrip:
     needs: [seen, plan, stack-seed]
-    if: needs.plan.outputs.roundtrip == 'true' && needs.seen.outputs.green != 'true'
+    if: needs.plan.outputs.roundtrip == 'true' && needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -418,7 +434,7 @@ jobs:
   db:
     name: ${{ matrix.date == 'real' && 'db' || format('db-{0}', matrix.date) }}
     needs: seen
-    if: needs.seen.outputs.green != 'true'
+    if: needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -452,7 +468,7 @@ jobs:
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:
     needs: [seen, plan, stack-seed, suite-compose, backup-roundtrip, db]
-    if: always() && needs.seen.outputs.green != 'true'
+    if: always() && needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -469,3 +485,28 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/ci_job_budget.ps1 -Self job-budget
+
+  # Sammel-Job: Pflicht-Check im Ruleset von main. Gruen, wenn jeder Job gruen oder bewusst uebersprungen ist (Get-CiRequiredResult,
+  # scripts/lib/ci_required_run.ps1; Vorbild der Sammel-Job prek). Ein Teil-Lauf (Handstart mit Auswahl) heisst free-gates-teil und
+  # erfuellt die Pflicht so nie.
+  free-gates-result:
+    name: ${{ inputs.suites && 'free-gates-teil' || 'free-gates-result' }}
+    needs: [seen, plan, stack-seed, suite-compose, backup-roundtrip, db, job-budget]
+    if: always() && needs.seen.outputs.green != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Alle Teile gruen oder bewusst uebersprungen
+        shell: pwsh
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          . ./scripts/lib/ci_required_run.ps1
+          $r = Get-CiRequiredResult -Needs ($env:NEEDS | ConvertFrom-Json)
+          $r.Lines | ForEach-Object { Write-Host $_ }
+          if (-not $r.Ok) { exit 1 }

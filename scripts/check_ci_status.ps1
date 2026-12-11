@@ -1,8 +1,9 @@
 ﻿#Requires -Version 7.6
 # check_ci_status.ps1 — CI-Ampel: ist der letzte Lauf jedes GitHub-Workflows auf main (Release: der letzte Tag-Lauf)
 # gruen? Ein Handstart mit Suiten-Auswahl zaehlt nicht (Test-CiPartialRun, scripts/lib/ci_wait.ps1). Genutzt vom
-# SessionStart-Hook .claude/hooks/check_ci_status.ps1 (-Hook: knapper Kontext-Text, still bei gruen/Fehler) und manuell. Read-only gegen die GitHub-API; Token aus dem Git-Credential-Store (GCM,
-# derselbe Weg wie git push), nie interaktiv. Exit-Code ohne -Wait = Anzahl roter Workflows (Fehler beim Abfragen -> 0 + Hinweis).
+# SessionStart-Hook .claude/hooks/check_ci_status.ps1 (-Hook: knapper Kontext-Text, still bei gruen/Fehler) und manuell. Read-only gegen die GitHub-API
+# mit dem Token von Claudes App-Kennung (scripts/lib/github_app.ps1), nie interaktiv, nie ueber den Owner-Zugang; fehlt der App-Schluessel,
+# nennt die Meldung die Datei. Exit-Code ohne -Wait = Anzahl roter Workflows (Fehler beim Abfragen -> 0 + Hinweis).
 #
 # -Wait <workflow>[,<workflow>...] wartet auf die Laeufe dieser Workflows auf einem Stand (-Sha, sonst HEAD; der free-gates-Lauf eines
 # Arbeits-Branch zaehlt hier mit, nur der Handstart mit Auswahl nicht), alle in einem Zyklus. Als Hintergrund-Befehl gedacht: das Ende
@@ -93,7 +94,7 @@ foreach ($row in @(Get-CiLatestMainRuns $runs)) {
 if ($Hook -and $red.Count) {
     $parts = $red | ForEach-Object { "$($_.Workflow) ($($_.Run.conclusion), $($_.Run.head_sha.Substring(0,7)) '$($_.Title)', Run $(([long]$_.Run.id).ToString()))" }
     $ctx = 'CI ROT auf GitHub: ' + ($parts -join '; ') + '. Zuerst die Ursache klaeren und beheben, bevor neue Arbeit gepusht wird ' +
-           '(Logs: gh run view <Run> --log-failed, GH_TOKEN aus git credential fill). Dem Owner in einem Satz melden.'
+           '(Logs: gh run view <Run> --log-failed, GH_TOKEN = App-Token aus Get-GitHubAppToken in scripts/lib/github_app.ps1). Dem Owner in einem Satz melden.'
     Write-Output (@{ hookSpecificOutput = @{ hookEventName = 'SessionStart'; additionalContext = $ctx } } | ConvertTo-Json -Compress -Depth 5)
 }
 exit $red.Count

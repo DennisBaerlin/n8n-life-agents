@@ -1,6 +1,7 @@
 #Requires -Version 7.6
 # release_overview.ps1 -- Urteile des Jobs uebersicht in .github/workflows/version.yml, getrennt von git und Netz, damit
 # scripts/dev/release_overview_test.ps1 sie an erfundenen Laeufen prueft. Aufruf: scripts/release_overview.ps1. Dot-sourcen.
+# Die Meldungen liest der Owner auf der Lauf-Seite (Charta 1): Deutsch mit Umlauten, die Zusammenfassung nimmt er per Text-Vorschau ab.
 . (Join-Path $PSScriptRoot 'ci_wait.ps1')
 . (Join-Path $PSScriptRoot 'release_tag.ps1')
 
@@ -8,8 +9,8 @@
 # die Eingabe "Vorab" muss zur Form der Marke passen, damit ein Versehen nicht als stabile Version erscheint (oder umgekehrt).
 function Get-VersionInputProblems([string]$Version, [string]$Prerelease) {
     $p = @()
-    try { $kind = Get-ReleaseTagKind $Version } catch { return @($_.Exception.Message) }
-    if ($Prerelease -notin @('true', 'false')) { return @("Eingabe prerelease '$Prerelease' ist weder true noch false.") }
+    try { $kind = Get-ReleaseTagKind $Version } catch { return @("Die Versionsnummer '$Version' hat nicht die Form vX.Y.Z oder vX.Y.Z-rc.N.") }
+    if ($Prerelease -notin @('true', 'false')) { return @("Die Eingabe prerelease ist '$Prerelease', erlaubt sind nur true und false.") }
     if ($Prerelease -eq 'true' -and $kind -ne 'prerelease') { $p += "Vorab-Version verlangt, aber $Version hat keinen Suffix (z. B. $Version-rc.1)." }
     if ($Prerelease -eq 'false' -and $kind -ne 'stable') { $p += "Stabile Version verlangt, aber $Version hat einen Suffix (Vorab-Form)." }
     return $p
@@ -19,12 +20,21 @@ function Get-VersionInputProblems([string]$Version, [string]$Prerelease) {
 # Marke gibt es schon, $NotesExist docs/releases/<version>.md liegt im Stand.
 function Get-ReleaseStandProblems([string]$Version, [string]$Sha, [string]$Head, [bool]$TagExists, [bool]$NotesExist) {
     $p = @()
-    if ($TagExists) { $p += "Die Marke $Version gibt es schon; eine Marke wird nie verschoben, also neue Nummer." }
-    if (-not $Head) { $p += 'Kopf von main auf GitHub nicht lesbar.' }
-    elseif ($Head -ne $Sha) { $p += "Der Stand $Sha ist nicht der Kopf von main ($Head). Auf main neu starten." }
-    if (-not $NotesExist) { $p += "Versions-Text docs/releases/$Version.md fehlt (per Anfrage nach main bringen)." }
+    if ($TagExists) { $p += "Die Version $Version gibt es schon. Eine Version wird nie überschrieben, sie braucht eine neue Nummer." }
+    if (-not $Head) { $p += 'Der neueste Stand auf main war bei GitHub nicht abrufbar.' }
+    elseif ($Head -ne $Sha) { $p += 'Inzwischen gibt es einen neueren Stand auf main; der Lauf muss dort neu starten.' }
+    if (-not $NotesExist) { $p += "Der Beschreibungstext der Version fehlt noch; er muss zuerst in den Hauptstand (main) übernommen werden (Datei docs/releases/$Version.md)." }
     return $p
 }
+
+# Wort fuer ein Urteil aus Get-ReleaseVerdicts und Klartext-Name je Pruefung, so wie sie in Tabelle und Liste stehen.
+function Get-ReleaseVerdictWord([string]$Verdict) {
+    switch ($Verdict) {
+        'green' { 'grün' } 'red' { 'rot' } 'pending' { 'läuft noch' }
+        'skipped' { 'nur Teil-Lauf, zählt nicht' } default { 'noch nicht gestartet (startet die Leitung)' }
+    }
+}
+$script:ReleaseCheckLabel = @{ 'ci' = 'Grundprüfungen'; 'free-gates' = 'Tests im Testsystem'; 'genericity' = 'Frische Installation' }
 
 # Get-ReleaseRunRows -Runs -Sha -Tree -FetchJobs -> @{ Rows; Problems }. Je Workflow der festen Liste eine Zeile mit dem Urteil aus
 # Get-ReleaseVerdicts (ci_wait.ps1, dieselbe Rechnung wie release_ready.ps1) und dem Lauf, der es traegt. Jedes Urteil ausser green ist
@@ -34,32 +44,45 @@ function Get-ReleaseRunRows([object[]]$Runs, [string]$Sha, [string]$Tree, [scrip
     $verdicts = Get-ReleaseVerdicts $Runs $Sha $Tree $FetchJobs
     foreach ($wf in $verdicts.Keys) {
         $v = $verdicts[$wf]
-        $rows += [pscustomobject]@{ Workflow = $wf; Verdict = "$($v.verdict)"; Run = $v.run }
-        if ("$($v.verdict)" -ne 'green') {
-            $word = switch ("$($v.verdict)") {
-                'red' { 'rot' } 'pending' { 'laeuft noch' } 'skipped' { 'kein voller Lauf (Pruef-Teil uebersprungen)' } default { 'kein Lauf' }
-            }
-            $problems += "${wf}: $word"
-        }
+        $word = Get-ReleaseVerdictWord "$($v.verdict)"
+        $rows += [pscustomobject]@{ Workflow = $wf; Verdict = "$($v.verdict)"; Word = $word; Run = $v.run }
+        if ("$($v.verdict)" -ne 'green') { $problems += "Prüfung ${wf}: $word" }
     }
     return [pscustomobject]@{ Rows = $rows; Problems = $problems }
 }
 
-# Format-ReleaseOverview -> Markdown fuer die Zusammenfassung der Lauf-Seite (das sieht der Owner vor "Approve and deploy").
-# $Paid: Zeile zu den bezahlten Tests.
+# Format-ReleaseOverview -> Markdown fuer die Zusammenfassung der Lauf-Seite (das sieht der Owner vor "Approve and deploy"). Der erste
+# Satz sagt, ob er freigeben kann und was der Klick ausloest; mit Problemen laeuft der Job freigabe nicht (needs), es gibt nichts zu
+# klicken. Probleme der Pruef-Laeufe stehen nur in der Tabelle, die Liste nennt die uebrigen. $Paid: Satz zu den bezahlten Tests.
 function Format-ReleaseOverview([string]$Version, [string]$Sha, [object[]]$Rows, [string[]]$Problems, [string]$Paid) {
     $short = $Sha.Substring(0, [Math]::Min(12, $Sha.Length))
-    $out = @("## Version $Version auf main $short", '', 'Pflicht-Laeufe auf genau diesem Stand oder demselben Inhalt (je ein voller Lauf):', '',
-        '| Workflow | Urteil | Lauf | Zeit (UTC) |', '|---|---|---|---|')
-    foreach ($r in $Rows) {
-        $run = if ($r.Run) { "[#$([long]$r.Run.run_number)]($($r.Run.html_url))" } else { '-' }
-        # Invoke-RestMethod macht ISO-Zeiten zu DateTime (.claude/rules/powershell.md), erfundene Laeufe im Test bringen Text.
-        $u = if ($r.Run) { $r.Run.updated_at } else { $null }
-        $at = if ($u -is [datetime]) { $u.ToUniversalTime().ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } elseif ($u) { "$u" } else { '-' }
-        $out += "| $($r.Workflow) | $($r.Verdict) | $run | $at |"
+    $pre = try { (Get-ReleaseTagKind $Version) -eq 'prerelease' } catch { $false }
+    $runProblems = @($Rows | Where-Object { $_.Verdict -ne 'green' } | ForEach-Object { "Prüfung $($_.Workflow): $($_.Word)" })
+    $other = @($Problems | Where-Object { $_ -notin $runProblems })
+    if ($Problems.Count) {
+        $out = @("**Version $Version kann noch nicht freigegeben werden:** Es gibt diesmal nichts zu klicken, die Leitung meldet sich, sobald die Punkte unten erledigt sind, und startet den Lauf neu.",
+            '', '**Was fehlt:**', '') + @($other | ForEach-Object { "- $_" })
+        if ($runProblems.Count) {
+            $byWord = @($Rows | Where-Object { $_.Verdict -ne 'green' } | Group-Object Word | ForEach-Object { "$($_.Count) $($_.Name)" })
+            $out += "- Prüfungen: $($byWord -join ', '); Einzelheiten in der Tabelle unten."
+        }
+    } else {
+        # Einfache Quotes: „ und “ beenden in PowerShell einen Text in doppelten Quotes (.claude/rules/powershell.md).
+        $out = @("**Version $Version kann freigegeben werden:** " + 'Dein Klick oben auf „Review deployments“ und dann „Approve and deploy“ baut, unterschreibt und veröffentlicht die Version in einem Zug.')
+        if ($pre) { $out += @('', 'Es ist eine Vorab-Version: Sie wird nicht als neueste Version angeboten, Installationen holen sie nicht von selbst.') }
     }
-    $out += @('', "Bezahlte Tests: $Paid", '')
-    if ($Problems.Count) { $out += @('**Nicht freigabefaehig:**', '') + @($Problems | ForEach-Object { "- $_" }) }
-    else { $out += 'Alles gruen: Die Freigabe baut Abbild, Verweis-Commit, Marke und Release.' }
+    $out += @('', "Die Tabelle zeigt, ob jede Prüfung für den Stand $short einmal ganz durchgelaufen ist.", '')
+    if ($Rows.Count) {
+        $out += @('| Prüfung | Ergebnis | Lauf | Zeit (UTC, Weltzeit) |', '|---|---|---|---|')
+        foreach ($r in $Rows) {
+            $run = if ($r.Run) { "[Lauf #$([long]$r.Run.run_number)]($($r.Run.html_url))" } else { 'noch keiner' }
+            # Invoke-RestMethod macht ISO-Zeiten zu DateTime (.claude/rules/powershell.md), erfundene Laeufe im Test bringen Text.
+            $u = if ($r.Run) { $r.Run.updated_at } else { $null }
+            $at = if ($u -is [datetime]) { $u.ToUniversalTime().ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } elseif ($u) { "$u" } else { '-' }
+            $label = if ($script:ReleaseCheckLabel.ContainsKey($r.Workflow)) { "$($script:ReleaseCheckLabel[$r.Workflow]) ($($r.Workflow))" } else { $r.Workflow }
+            $out += "| $label | $($r.Word) | $run | $at |"
+        }
+    } else { $out += '(Die Läufe wurden nicht abgefragt, weil schon die Eingabe nicht passt.)' }
+    $out += @('', $Paid)
     return ($out -join "`n")
 }

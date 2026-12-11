@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# new_release_key.ps1 — einmalig im Terminal des Owners: den Release-Signierschluessel des Projekts erzeugen
+# new_release_key.ps1 — einmalig, von der Leitung gestartet: den Release-Signierschluessel des Projekts erzeugen
 # (Offline-Schluessel + gpgv, Muster Debian SecureApt).
 #
 # Was passiert:
@@ -10,8 +10,9 @@
 #      ihn aus dem Baum nach /etc/lifeagents, provision.sh install_release_keyring).
 #   3. Unterschrieben wird nur bei GitHub: Job sign in .github/workflows/release.yml liest den privaten Teil aus dem
 #      Umgebungs-Schluessel RELEASE_GPG_KEY der Umgebung release-sign. Jede Installation spielt nur unterschriebene Updates ein.
-# Danach: die neue Datei per Anfrage committen, den privaten Teil als RELEASE_GPG_KEY in release-sign eintragen (Owner im
-# Browser) und ihn danach aus dem gpg-Speicher dieses PCs entfernen; eine Kopie am Rechner bleibt nicht.
+# Danach: die neue Datei per Anfrage committen. Den privaten Teil legt die Leitung ohne ihn zu lesen in die Zwischenablage, der
+# Owner fuegt ihn im Browser als RELEASE_GPG_KEY in release-sign ein (Owner-Charta 16: am Rechner
+# tippt der Owner nichts); danach leert sie die Zwischenablage und entfernt den Schluessel aus dem gpg-Speicher, eine Kopie am Rechner bleibt nicht.
 # Voraussetzung: gpg (PATH oder Git for Windows). Existiert schon ein Schluessel (Datei oder gpg-Speicher), bricht das Skript mit throw ab.
 # Mit dem gpg aus Git for Windows wird vorab 'use-keyboxd' in common.conf des gpg-Home (GNUPGHOME, sonst %USERPROFILE%\.gnupg)
 # auskommentiert (keyboxd startet dort nicht).
@@ -75,7 +76,7 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $keyFile)) { throw 'Export des oeffe
 Write-Host ''
 Write-Host "Fertig. Fingerabdruck: $fpr" -ForegroundColor Green
 Write-Host '  Neu: provisioning/keys/release-signing.gpg — bitte committen.'
-Write-Host '  Den privaten Teil traegst du selbst bei GitHub ein: Umgebung release-sign, Schluessel RELEASE_GPG_KEY.' -ForegroundColor Yellow
-Write-Host "    Ausgeben im eigenen Terminal: & '$gpg' --export-secret-keys --armor $fpr"
-Write-Host "    Danach vom PC entfernen:      & '$gpg' --delete-secret-keys $fpr"
+Write-Host '  Privater Teil nach GitHub (Umgebung release-sign, Schluessel RELEASE_GPG_KEY): die Leitung legt ihn ungelesen in die' -ForegroundColor Yellow
+Write-Host "    Zwischenablage (& '$gpg' --export-secret-keys --armor $fpr | Set-Clipboard), der Owner fuegt ihn im Browser ein."
+Write-Host "    Danach: Zwischenablage leeren (Set-Clipboard -Value ' ') und vom PC entfernen (& '$gpg' --batch --yes --delete-secret-keys $fpr)."
 Write-Host '  Ohne diesen Eintrag unterschreibt der Job sign kein Update.'

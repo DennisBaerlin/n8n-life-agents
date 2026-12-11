@@ -33,7 +33,7 @@ if (-not $problems.Count) {
     $problems += @(Get-ReleaseStandProblems $Version $Sha $head $tagExists $notesExist)
     if ($notesExist) {
         & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'release_notes_check.ps1') -File $notes
-        if ($LASTEXITCODE -ne 0) { $problems += "docs/releases/$Version.md erfuellt die Regel der Update-Karte nicht (Meldung oben)." }
+        if ($LASTEXITCODE -ne 0) { $problems += "Der Text der Version (docs/releases/$Version.md) passt nicht zur Regel der Update-Karte (Einzelheiten im Protokoll des Jobs)." }
     }
     $tree = ([string](& git -C $RepoRoot rev-parse "$Sha^{tree}")).Trim()
     # Laeufe des Commits und die juengsten der Workflows mit Pruef-Teil: dort stehen die Laeufe der Anfrage mit demselben Baum.
@@ -42,7 +42,8 @@ if (-not $problems.Count) {
     $rows = @($res.Rows); $problems += @($res.Problems)
 }
 
-$text = Format-ReleaseOverview $Version $Sha $rows $problems 'keine Angabe'
+# Bezahlte Tests gehen erst mit Paket D2 in die Uebersicht ein (config/process.json release.2).
+$text = Format-ReleaseOverview $Version $Sha $rows $problems 'Bezahlte Tests gehören nicht zu dieser Prüfung (sie kommen mit Paket D2).'
 Write-Host $text
 if ($Summary) { Add-Content -LiteralPath $Summary -Value $text -Encoding utf8 }
 if ($problems.Count) { foreach ($p in $problems) { Write-Host "::error::$p" }; exit 1 }

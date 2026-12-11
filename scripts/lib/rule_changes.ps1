@@ -136,7 +136,8 @@ function Find-RulePullRequests {
     if (-not $Get) { $Get = { param($Uri) Invoke-RestMethod -Uri $Uri -Headers (Get-RuleApiHeaders $Token) -TimeoutSec 20 } }
     $found = [System.Collections.Generic.List[string]]::new()
     for ($page = 1; ; $page++) {
-        $list = @(& $Get "https://api.github.com/repos/$Repo/pulls?state=open&base=$Base&per_page=100&page=$page")
+        # Invoke-RestMethod gibt die JSON-Liste als EIN Objekt aus, @() allein zaehlte 1; die Pipe zaehlt auf (rule_changes_test)
+        $list = @(& $Get "https://api.github.com/repos/$Repo/pulls?state=open&base=$Base&per_page=100&page=$page" | ForEach-Object { $_ })
         foreach ($p in $list) { if ("$($p.head.sha)" -eq $HeadSha -and "$($p.base.ref)" -eq $Base) { $found.Add("$($p.number)") } }
         if ($list.Count -lt 100) { break }
     }

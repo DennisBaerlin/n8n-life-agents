@@ -138,6 +138,10 @@ $script:asked = @()
 $paged = { param($Uri) $script:asked += $Uri; if ($Uri -match 'page=1$') { @(1..100 | ForEach-Object { New-FakePull $_ $other 'main' }) } else { @((New-FakePull 200 $sha 'main')) } }
 $got = Find-RulePullRequests -Repo 'example/repo' -HeadSha $sha -Get $paged
 Check 'finden_blaettert_bei_voller_seite' (($got -join ',') -eq '200' -and $script:asked.Count -eq 2 -and $script:asked[1] -match 'page=2$') $script:asked
+# Invoke-RestMethod gibt eine JSON-Liste als EIN Objekt aus (Write-Output -NoEnumerate), die Attrappen oben zaehlen schon auf
+$restLike = { param($Uri) Write-Output -NoEnumerate @((New-FakePull 7 $sha 'main'), (New-FakePull 9 $sha 'integ/s12'), (New-FakePull 11 $other 'main')) }
+$got = Find-RulePullRequests -Repo 'example/repo' -HeadSha $sha -Get $restLike
+Check 'finden_liste_als_ein_objekt' (($got -join ',') -eq '7') $got
 $err = try { Find-RulePullRequests -Repo 'example/repo' -HeadSha $sha -Get { param($Uri) throw '403 Forbidden' }; $null } catch { "$_" }
 Check 'finden_api_fehler_wirft' ($err -match '403') $err
 $err = try { Find-RulePullRequests -Repo 'example/repo' -HeadSha 'x; rm' -Get $mixed; $null } catch { "$_" }

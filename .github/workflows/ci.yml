@@ -1,6 +1,6 @@
 # CI — the full enforcement point (the local commit hooks only see staged files). Runs every commit-stage hook over all files
 # plus the manual-stage hooks (heavy full checks that no longer run before a push) via the same runner OS as the developer's
-# machine (Windows; our domain linters are PowerShell and run in `pwsh`). main only gets what is green here (main_push_guard).
+# machine (Windows; our domain linters are PowerShell and run in `pwsh`). main only gets what is green here (required checks of the pull request, config/process.json github_gate).
 # Push-stage hooks (privacy stamp, release pin, LAN soft checks) stay local. Pinned prek + SHA-pinned actions (zizmor).
 # Downloads retry and are cached (scripts/ci_download.ps1, guard scripts/ci_download_lint.ps1).
 # Further jobs: gitleaks (full history), wizard, card-render, comment-lint (new comment lines), docker-checks, site-verify.

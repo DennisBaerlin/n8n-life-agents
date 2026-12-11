@@ -6,23 +6,8 @@
 
 . (Join-Path $PSScriptRoot 'rule_guards.ps1')
 
-# GitHub-Workflows, die fuer den Integrations-Stand gruen sein muessen: alle drei, auch auf einem reinen Text-Stand
-# (docs/reference/sessions.md Release-Ablauf).
-$script:ReleaseReadyWorkflows = @('ci', 'free-gates', 'genericity')
-
-# Urteil je Workflow fuer den Release-Stand, nur volle Laeufe (Select-CiFullRun, ci_wait.ps1). Wo ein Pruef-Teil uebersprungen werden
-# kann, zaehlt auch ein Commit mit demselben Baum: Der Handstart auf main nach dem Merge hat eine andere Commit-ID. Ein gruener
-# Push-Lauf auf main zaehlt dort nicht, er ueberspringt Pruef-Teile schon gesehener Staende bei gruenem Marken-Job.
-function Get-ReleaseVerdicts([object[]]$Runs, [string]$Tip, [string]$Tree, [scriptblock]$FetchJobs) {
-    $gatedRuns = @($Runs | Where-Object { -not ("$($_.event)" -eq 'push' -and "$($_.head_branch)" -eq 'main' -and "$($_.conclusion)" -eq 'success') })
-    $verdicts = @{}
-    foreach ($w in $script:ReleaseReadyWorkflows) {
-        $verdict = if ($script:CiGateMarkerJob.ContainsKey($w)) { Get-CiWaitVerdict -Runs $gatedRuns -Workflow $w -Sha $Tip -Tree $Tree -FetchJobs $FetchJobs }
-            else { Get-CiWaitVerdict -Runs $Runs -Workflow $w -Sha $Tip }
-        $verdicts[$w] = $verdict.verdict
-    }
-    return $verdicts
-}
+# Workflows und Urteil je Workflow: $CiReleaseWorkflows und Get-ReleaseVerdicts in ci_wait.ps1 (ueber rule_guards.ps1 geladen),
+# dieselbe Rechnung wie der Job uebersicht in version.yml.
 
 # Ein Eintrag je Commit der ersten Eltern-Linie seit dem Tag: ein Merge bringt den Stand seines zweiten Elters (die Abnahme gilt
 # dessen Commit, wie bei Test-MergeAbnahmeRule), ein direkter Commit sich selbst.
@@ -62,7 +47,7 @@ function Get-PushReadyLines([object[]]$Branches, [scriptblock]$UnknownToOrigin, 
 
 # $Verdicts: @{ <workflow> ='green'|'red'|'pending'|'none'|'skipped' }; $HasVermerk: { param($art, $ref) bool }; $Tip: Kopf des
 # Integrations-Stands. Er braucht die Abnahme selbst: Die Abnahme-Sperre prueft den Commit, der geholt wird, nicht dessen Teile.
-# $IntegBranch: Name in der Meldung zu fehlenden Laeufen.
+# $IntegBranch: Name in der Meldung zu fehlenden Laeufen; 'main', wenn der Stand schon zusammengefuehrt ist (dann Handstart statt Anfrage).
 # Rueckgabe: Ready, Line (Einblendung: bereit, oder es fehlt nur die Abnahme des Kopfs; sonst leer), Reasons (warum nicht).
 function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblock]$HasVermerk, [string]$Tag, [string]$Tip, [string]$IntegBranch = '<integ>') {
     $reasons = @()
@@ -72,16 +57,21 @@ function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblo
     $missing = @($ui | Where-Object { -not (& $HasVermerk 'abnahme' $_.Rev) })
     if ($missing.Count) { $reasons += 'Abnahme fehlt: ' + (($missing | ForEach-Object { "$($_.Label) ($(& $short $_.Rev))" }) -join ', ') }
     $noRun = $false; $skipped = @()
-    foreach ($w in $script:ReleaseReadyWorkflows) {
+    foreach ($w in $script:CiReleaseWorkflows) {
         $v = if ($Verdicts -and $Verdicts.ContainsKey($w)) { [string]$Verdicts[$w] } else { 'none' }
         if ($v -ne 'green') { $reasons += "GitHub-Lauf $w`: $v" }
         if ($v -eq 'none') { $noRun = $true }
         if ($v -eq 'skipped') { $skipped += $w }
     }
-    if ($noRun) { $reasons += "fehlende Laeufe: sie startet die Anfrage $IntegBranch -> main (docs/reference/sessions.md Release-Ablauf)" }
+    $start = { param($wfs, $ref) ($wfs | ForEach-Object { ".\scripts\dev\workflow_run.ps1 -Workflow $_ -Ref $ref" }) -join '; ' }
+    if ($noRun -and $IntegBranch -ne 'main') { $reasons += "fehlende Laeufe: sie startet die Anfrage $IntegBranch -> main (docs/reference/sessions.md Release-Ablauf)" }
+    if ($noRun -and $IntegBranch -eq 'main') {
+        $none = @($script:CiReleaseWorkflows | Where-Object { -not ($Verdicts -and $Verdicts.ContainsKey($_)) -or [string]$Verdicts[$_] -eq 'none' })
+        $reasons += 'fehlende Laeufe auf main, ohne Auswahl starten: ' + (& $start $none 'main')
+    }
     if ($skipped.Count) {
         $reasons += 'kein voller Lauf (Pruef-Teil uebersprungen oder Jobs nicht lesbar); nach dem Merge ohne Auswahl auf main starten: ' +
-            (($skipped | ForEach-Object { "gh workflow run $_.yml --ref main" }) -join '; ') + " (hat main inzwischen einen anderen Inhalt: --ref $IntegBranch)"
+            (& $start $skipped 'main') + $(if ($IntegBranch -ne 'main') { " (hat main inzwischen einen anderen Inhalt: -Ref $IntegBranch)" })
     }
     $onlyTip = $false
     if ($ui.Count -and -not ($Tip -and (& $HasVermerk 'abnahme' $Tip))) {

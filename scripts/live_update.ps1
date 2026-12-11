@@ -37,8 +37,8 @@ if ($Local) { $t = New-LiveTarget 'local' $Project }
 else {
     if (-not $WaitOnly) {
         $rel = & gh release view $Tag --json isDraft 2>$null
-        if ($LASTEXITCODE -ne 0) { Write-Fail "GitHub-Release $Tag nicht gefunden: erst Release-Lauf und Signatur (sign_release.ps1)."; exit 1 }
-        if (($rel | ConvertFrom-Json).isDraft) { Write-Fail "Release $Tag ist noch ein Entwurf: erst unterschreiben und veroeffentlichen (sign_release.ps1)."; exit 1 }
+        if ($LASTEXITCODE -ne 0) { Write-Fail "GitHub-Release $Tag nicht gefunden: erst Release-Lauf und Signatur (release.yml, Job sign)."; exit 1 }
+        if (($rel | ConvertFrom-Json).isDraft) { Write-Fail "Release $Tag ist noch ein Entwurf: erst den Job sign in release.yml abwarten (er laeuft ohne eigenen Klick)."; exit 1 }
     }
     $acc = Get-LiveAccess $main
     if (-not $acc) { Write-Fail 'LIVE_INSTANCE_HOST oder LIVE_INSTANCE_SSH_KEY fehlt in der .env des Haupt-Checkouts.'; exit 1 }

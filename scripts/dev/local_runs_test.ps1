@@ -16,7 +16,7 @@ function Get-Throw([scriptblock]$Do) { try { & $Do; return '' } catch { return $
 
 $m = Get-Throw { Assert-LocalFullRunAllowed -What 'db_test ueber alle Dateien' -EnvReason '' -EnvCi '' }
 Check 'ohne Ausnahme gesperrt' ($m -match 'Voller Lauf lokal gesperrt') $m
-Check 'Meldung nennt den Weg ueber GitHub (Leitung pusht, Handstart)' ($m -match 'Leitung pusht' -and $m -match 'gh workflow run') $m
+Check 'Meldung nennt den Weg ueber GitHub (Leitung pusht, Handstart)' ($m -match 'Leitung pusht' -and $m -match 'workflow_run\.ps1 -Workflow free-gates') $m
 Check 'Meldung nennt, was lokal erlaubt bleibt (auch bezahlte Suiten im Owner-Fenster)' ($m -match 'db_test\.ps1 -Filter' -and $m -match 'Owner-Fenster') $m
 Check 'Meldung nennt, was gestartet werden sollte' ($m -match 'db_test ueber alle Dateien') $m
 Check 'auf einem GitHub-Runner frei' ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -EnvReason '' -EnvCi 'true' }) -eq '') ''

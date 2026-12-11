@@ -1,8 +1,8 @@
 ﻿#Requires -Version 7.6
 # release_images.ps1 — eine Adresse fuer die Auslieferung des master-Images (Docker-Verbund): Release-Pathspec, die zwei Formen
 # der Pin-Zeile in provisioning/compose/compose.yml und der Blick ins Container-Register per HTTP (ohne Docker, ohne Anmeldung);
-# dazu die Herkunfts-Pruefungen im Git (Test-MasterRevision, Test-HeadIsRemoteMain, Test-MasterPinOffline), die Pruefung der
-# Release-Assets fuer sign_release (Test-ReleaseSums/-Compose/-Setup) und der Pin in provisioning/setup.sh (Get-/Set-SetupPin).
+# dazu die Herkunfts-Pruefungen im Git (Test-MasterRevision, Test-MasterPinOffline), Bau-Kontext (New-MasterBuildContext), die Pruefung der
+# Release-Assets vor der Unterschrift (Job sign in release.yml: Test-ReleaseSums/-Tarball/-Compose/-Setup) und der Pin in provisioning/setup.sh (Get-/Set-SetupPin).
 # Nutzer (Dot-Sourcing): per Grep nach release_images.ps1; layout_lint L6 liest nur $ReleasePathspec als Text.
 #
 # Pin-Zeile (x-images.master, Anker &img_master):
@@ -42,9 +42,32 @@ function Set-MasterPin([string]$ComposeText, [string]$Ref, [string]$Digest) {
     return $script:MasterPinLineRx.Replace($ComposeText, { param($mm) $mm.Groups['pre'].Value + $val }, 1)
 }
 
+# New-MasterBuildContext -RepoRoot -Rev <commit> -OutFile <tar> -> Baum-ID des Bau-Kontexts: der Release-Baum von Rev mit
+#   neutraler Pin-Zeile (temporaerer Index, das Arbeitsverzeichnis bleibt unberuehrt), mtime = Commit-Zeit. Nutzer: version.yml.
+function New-MasterBuildContext([string]$RepoRoot, [string]$Rev, [string]$OutFile) {
+    $git = { $o = & git -C $RepoRoot @args; if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') fehlgeschlagen." }; return $o }
+    $epoch = ([string](& $git log -1 --format=%ct $Rev)).Trim()
+    $neutral = Join-Path ([System.IO.Path]::GetTempPath()) ('master_ctx_' + [guid]::NewGuid().ToString('N'))
+    $prevIndex = $env:GIT_INDEX_FILE
+    try {
+        [System.IO.File]::WriteAllText($neutral, (Set-MasterPin ((& $git show "${Rev}:$MasterComposeRel") -join "`n")) + "`n", [System.Text.UTF8Encoding]::new($false))
+        $blob = ([string](& $git hash-object -w --no-filters $neutral)).Trim()
+        $env:GIT_INDEX_FILE = "$neutral.index"
+        $null = & $git read-tree $Rev
+        $null = & $git update-index --cacheinfo "100644,$blob,$MasterComposeRel"
+        $tree = ([string](& $git write-tree)).Trim()
+        $env:GIT_INDEX_FILE = $prevIndex
+        $null = & $git archive --format=tar "--mtime=@$epoch" -o $OutFile $tree @ReleasePathspec
+        return $tree
+    } finally {
+        $env:GIT_INDEX_FILE = $prevIndex
+        Remove-Item -LiteralPath $neutral, "$neutral.index" -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # --- Register (OCI Distribution API) ----------------------------------------------------------------------------------------
 # Lokales Test-Register (127.0.0.1/localhost) spricht http, alles andere https. Anonym: ein oeffentliches Paket muss so ladbar
-# sein, sonst scheitert jede Installation — genau das prueft sign_release.ps1 damit mit.
+# sein, sonst scheitert jede Installation — genau das prueft der Job sign in release.yml damit mit.
 $script:ManifestAccept = 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
 $script:IndexTypes = @('application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json')
 
@@ -160,7 +183,7 @@ function Test-MasterRevision([string]$RepoRoot, [string]$Revision, [string]$Tag)
     & git -C $RepoRoot merge-base --is-ancestor $Revision $Tag
     if ($LASTEXITCODE -ne 0) { $iss.Add("Image-Revision $Revision ist kein Vorfahr von $Tag."); return , $iss }
     $changed = @(& git -C $RepoRoot diff --name-only $Revision $Tag -- @ReleasePathspec | Where-Object { $_ })
-    foreach ($f in $changed) { if ($f -ne $MasterComposeRel) { $iss.Add("Seit dem Image-Bau geaendert: $f — Image neu bauen (build_master_image.ps1).") } }
+    foreach ($f in $changed) { if ($f -ne $MasterComposeRel) { $iss.Add("Seit dem Image-Bau geaendert: $f — Image neu bauen (neue Version ueber version.yml).") } }
     if ($changed -contains $MasterComposeRel) {
         $a = (& git -C $RepoRoot show "${Revision}:$MasterComposeRel") -join "`n"
         $b = (& git -C $RepoRoot show "${Tag}:$MasterComposeRel") -join "`n"
@@ -169,27 +192,11 @@ function Test-MasterRevision([string]$RepoRoot, [string]$Revision, [string]$Tag)
     return , $iss
 }
 
-# Test-HeadIsRemoteMain -RepoRoot [-RemoteRef origin/main] -> Abweichungen (leer = HEAD ist genau der Stand auf GitHub). Der
-#   Aufrufer holt vorher (git fetch). Ein Image aus einem nicht vorgezogenen Haupt-Checkout traegt eine alte Revision.
-#   Nutzer: build_master_image.ps1 (nur beim Bau fuers Standard-Register).
-function Test-HeadIsRemoteMain([string]$RepoRoot, [string]$RemoteRef = 'origin/main') {
-    $iss = New-Object System.Collections.Generic.List[string]
-    $head = [string](& git -C $RepoRoot rev-parse -q --verify 'HEAD^{commit}' 2>$null)
-    $remote = [string](& git -C $RepoRoot rev-parse -q --verify "$RemoteRef^{commit}" 2>$null)
-    if (-not $remote) { $iss.Add("$RemoteRef nicht aufloesbar (git fetch?)."); return , $iss }
-    if ($head -ne $remote) {
-        $behind = [string](& git -C $RepoRoot rev-list --count "HEAD..$RemoteRef" 2>$null)
-        $ahead = [string](& git -C $RepoRoot rev-list --count "$RemoteRef..HEAD" 2>$null)
-        $iss.Add("HEAD ist nicht $RemoteRef ($behind dahinter, $ahead voraus) — erst 'git merge --ff-only $RemoteRef', Ungepushtes erst pushen.")
-    }
-    return , $iss
-}
-
 # Test-MasterPinOffline -RepoRoot -Rev <commit/tag> -> Abweichungen (leer = Pin passt), ohne Register: die Revision ist dann
-#   nicht das Label, sondern der Elternteil des Commits, der den Digest der Pin-Zeile eingetragen hat (build_master_image.ps1
-#   baut aus HEAD, der Pin-Commit folgt direkt). Faengt einen Tag ohne Pin und einen veralteten Pin (Image aelter als der
-#   Release-Baum); dass das Image im Register liegt und das Label stimmt, prueft erst sign_release.ps1 (Test-ReleaseCompose).
-#   Nutzer: scripts/release_pin_guard.ps1 (Sperre beim Taggen und beim Tag-Push).
+#   nicht das Label, sondern der Elternteil des Commits, der den Digest der Pin-Zeile eingetragen hat (version.yml
+#   baut aus dem Kopf von main, der Pin-Commit folgt direkt). Faengt einen Tag ohne Pin und einen veralteten Pin (Image aelter als der
+#   Release-Baum); dass das Image im Register liegt und das Label stimmt, prueft erst der Job sign (Test-ReleaseCompose).
+#   Nutzer: version.yml (vor dem Hochladen der Marke), scripts/release_pin_guard.ps1 (Sperre beim Taggen und beim Tag-Push).
 function Test-MasterPinOffline([string]$RepoRoot, [string]$Rev) {
     $iss = New-Object System.Collections.Generic.List[string]
     $tip = [string](& git -C $RepoRoot rev-parse -q --verify "$Rev^{commit}" 2>$null)
@@ -205,13 +212,13 @@ function Test-MasterPinOffline([string]$RepoRoot, [string]$Rev) {
     return , $iss
 }
 
-# --- Release-Pruefung (sign_release.ps1)--------------------------------------------------------------------------------------
+# --- Release-Pruefung (Job sign)---------------------------------------------------------------------------------------------
 $ReleaseSumAssets = @('setup.sh', 'compose.yml', 'lifeagents.dmg', 'lifeagents-setup.exe')   # nach dem Tarball, Reihenfolge = release.yml
 
 # --- Pin in setup.sh (Linux-Einrichter) --------------------------------------------------------------------------------------
 # provisioning/setup.sh traegt im Baum immer MASTER_IMAGE_PIN='' (es liegt im master-Image, das nur die neutrale Form tragen
 # darf, siehe oben). Das Release-Asset setzt dort denselben <register>/<pfad>@sha256:<digest> ein wie die Pin-Zeile der
-# compose.yml desselben Tags (scripts/release_setup_asset.ps1); sign_release.ps1 prueft das Asset mit Test-ReleaseSetup.
+# compose.yml desselben Tags (scripts/release_setup_asset.ps1); der Job sign prueft das Asset mit Test-ReleaseSetup.
 $SetupRel = 'provisioning/setup.sh'
 $script:SetupPinLineRx = [regex]"(?m)^(?<pre>MASTER_IMAGE_PIN=')(?<val>[^'\r\n]*)(?<post>')[ \t]*(?=\r?$)"
 $script:SetupPinValRx = [regex]'^[a-z0-9.-]+(?::[0-9]+)?(?:/[a-z0-9._-]+)+@sha256:[0-9a-f]{64}$'
@@ -262,6 +269,57 @@ function Test-ReleaseSums([string]$Dir, [string]$Tarball) {
     return , $iss
 }
 
+# Get-TarExe -> tar fuer Windows-Pfade: unter Windows System32-tar (bsdtar). Im Commit-Haken steht GNU tar aus Git vorn im PATH und
+#   liest C:\... als Remote-Host "C" (Cannot connect to C). Unter Linux (Job sign) das tar im PATH.
+function Get-TarExe {
+    if ($env:SystemRoot -and (Test-Path (Join-Path $env:SystemRoot 'System32\tar.exe'))) { return (Join-Path $env:SystemRoot 'System32\tar.exe') }
+    return 'tar'
+}
+
+# Test-ReleaseTarball -RepoRoot -Tag -Dir -Tarball -> Abweichungen: der entpackte Tar-Strom ist byte-gleich mit `git archive` des
+#   Tags (gleiche Pathspec und Prefix wie release.yml; gzip-Bytes duerfen je git-Version abweichen, der Tar-Strom nicht). Sonst Datei
+#   fuer Datei per Blob-Hash: eine andere git-Version schreibt evtl. andere Tar-Header.
+function Test-ReleaseTarball([string]$RepoRoot, [string]$Tag, [string]$Dir, [string]$Tarball) {
+    $iss = New-Object System.Collections.Generic.List[string]
+    if (-not (Test-Path -LiteralPath (Join-Path $Dir $Tarball))) { $iss.Add("Asset $Tarball fehlt."); return , $iss }
+    $sha = { param($p) (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash }
+    $localTar = Join-Path $Dir 'local.tar'
+    & git -C $RepoRoot archive --format=tar "--prefix=n8n-life-agents-$Tag/" -o $localTar $Tag @ReleasePathspec
+    if ($LASTEXITCODE -ne 0) { $iss.Add("git archive $Tag fehlgeschlagen."); return , $iss }
+    $ciTar = Join-Path $Dir 'ci.tar'
+    $in = [System.IO.File]::OpenRead((Join-Path $Dir $Tarball))
+    try {
+        $gz = [System.IO.Compression.GZipStream]::new($in, [System.IO.Compression.CompressionMode]::Decompress)
+        $out = [System.IO.File]::Create($ciTar)
+        try { $gz.CopyTo($out) } finally { $out.Dispose(); $gz.Dispose() }
+    } finally { $in.Dispose() }
+    if ((& $sha $localTar) -eq (& $sha $ciTar)) { return , $iss }
+    $ex = Join-Path $Dir 'x'; $null = New-Item -ItemType Directory $ex -Force
+    & (Get-TarExe) -xf $ciTar -C $ex
+    if ($LASTEXITCODE -ne 0) { $iss.Add('Tarball des Releases nicht entpackbar.'); return , $iss }
+    $root = Join-Path $ex "n8n-life-agents-$Tag"
+    $want = @{}
+    foreach ($l in (& git -C $RepoRoot ls-tree -r $Tag -- @ReleasePathspec)) {
+        $parts = $l -split "`t", 2; $want[$parts[1]] = ($parts[0] -split ' ')[2]
+    }
+    # export-ignore (.gitattributes, z. B. provisioning/desktop/**) laesst git archive weg; Attribute aus dem Tag, in Bloecken.
+    $keys = @($want.Keys)
+    for ($i = 0; $i -lt $keys.Count; $i += 200) {
+        $chunk = $keys[$i..([Math]::Min($i + 199, $keys.Count - 1))]
+        foreach ($a in (& git -C $RepoRoot check-attr "--source=$Tag" export-ignore -- @chunk)) {
+            if ($a -match '^(.*): export-ignore: set$') { $want.Remove($Matches[1]) }
+        }
+    }
+    $have = @{}
+    foreach ($f in (Get-ChildItem -LiteralPath $root -Recurse -File)) {
+        $rel = $f.FullName.Substring($root.Length + 1) -replace '\\', '/'
+        $have[$rel] = ([string](& git -C $RepoRoot hash-object --no-filters $f.FullName)).Trim()
+    }
+    $diff = @($want.Keys | Where-Object { $have[$_] -ne $want[$_] }) + @($have.Keys | Where-Object { -not $want.ContainsKey($_) })
+    if ($diff.Count) { $iss.Add("Der Release-Inhalt weicht vom Tag ab (z. B. $(@($diff | Select-Object -First 5) -join ', ')).") }
+    return , $iss
+}
+
 # Test-ReleaseCompose -RepoRoot -Tag -ComposeFile -> @{ Problems; Report }: Asset = compose.yml des Tags (Blob), traegt den
 #   Release-Pin, das Image liegt anonym als Multi-Arch-Index im Register und ist der Release-Baum des Tags bis auf die Pin-Zeile.
 function Test-ReleaseCompose([string]$RepoRoot, [string]$Tag, [string]$ComposeFile) {
@@ -271,7 +329,7 @@ function Test-ReleaseCompose([string]$RepoRoot, [string]$Tag, [string]$ComposeFi
     if (-not $blobWant -or $blobWant.Trim() -ne $blobHave.Trim()) { $iss.Add("compose.yml im Release weicht von $MasterComposeRel des Tags ab."); return @{ Problems = $iss; Report = $null } }
     try { $pin = Get-MasterPin ([System.IO.File]::ReadAllText($ComposeFile, [System.Text.UTF8Encoding]::new($false))) }
     catch { $iss.Add($_.Exception.Message); return @{ Problems = $iss; Report = $null } }
-    if ($pin.Form -ne 'pinned') { $iss.Add('compose.yml traegt keinen Release-Pin des master-Images (build_master_image.ps1).'); return @{ Problems = $iss; Report = $null } }
+    if ($pin.Form -ne 'pinned') { $iss.Add('compose.yml traegt keinen Release-Pin des master-Images (version.yml traegt ihn ein).'); return @{ Problems = $iss; Report = $null } }
     $rep = Get-MasterImageReport -Ref $pin.Ref -Digest $pin.Digest
     foreach ($p in $rep.Problems) { $iss.Add("master-Image $($pin.Ref)@$($pin.Digest): $p") }
     if ($rep.Ok) { foreach ($p in (Test-MasterRevision $RepoRoot $rep.Revision $Tag)) { $iss.Add($p) } }

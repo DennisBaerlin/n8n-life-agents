@@ -39,8 +39,8 @@ concurrency:
   queue: max
 
 jobs:
-  # Kein Doppel-Lauf auf main: hat genau dieser Stand schon einen gruenen vollen Lauf (meist auf integ/*, das main_push_guard
-  # vor dem main-Push verlangt), ueberspringen die Pruef-Jobs (uebersprungen zaehlt bei GitHub als Erfolg). linux-setup laeuft
+  # Kein Doppel-Lauf auf main: hat genau dieser Stand schon einen gruenen vollen Lauf (meist die Anfrage integ/* -> main, deren
+  # Pflicht-Checks ihn verlangen), ueberspringen die Pruef-Jobs (uebersprungen zaehlt bei GitHub als Erfolg). linux-setup laeuft
   # weiter: nur der main-Lauf fuellt den crane-Speicher fuer Arbeits-Zweige. Urteil Test-CiSeenGreen (scripts/lib/ci_wait.ps1);
   # jeder Fehler (API, Token, Frist) heisst voller Lauf. Ohne if auf Job-Ebene: ein uebersprungenes seen risse alle mit.
   # Waechter: scripts/ci_tempo_lint.ps1 (R).

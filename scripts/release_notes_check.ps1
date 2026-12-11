@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
-# release_notes_check.ps1 - prueft die Tag-Nachricht eines Releases, bevor das Tag gesetzt wird (ein von CI abgelehntes
-# Tag verbraucht die Versionsnummer: Tags sind per Ruleset unverrueckbar). release.yml ruft dasselbe Skript auf, es ist
-# die einzige Fassung der Regel.
+# release_notes_check.ps1 - prueft den Text einer Version (docs/releases/<tag>.md, wird die Tag-Nachricht), bevor das Tag
+# entsteht (ein von CI abgelehntes Tag verbraucht die Versionsnummer: Tags sind per Ruleset unverrueckbar). Aufrufer: der Job
+# uebersicht in version.yml (scripts/release_overview.ps1) und release.yml; es ist die einzige Fassung der Regel.
 #
 # Regel (Gegenstueck zur Anzeige: core.fn_release_intro(body, lang), die Update-Karte im Chat):
 #   - Einleitungsabsatz (englisch, = Kurzfassung fuer 'en'): vorhanden, <= 300 Zeichen, ohne '<!--'.
@@ -15,7 +15,7 @@
 # tests/fixtures/release_notes/ (scripts/dev/release_notes_check_test.ps1) und inline in tests/db/core/test_fn_release_card.sql.
 #
 # Usage:
-#   .\scripts\release_notes_check.ps1 -File <tag-nachricht.md>          # vor `git tag -a --cleanup=whitespace -F <datei>`
+#   .\scripts\release_notes_check.ps1 -File docs/releases/v0.58.0.md   # vor der Anfrage mit dem Text der Version
 #   .\scripts\release_notes_check.ps1 -File <datei> -Print de           # nur die bereinigte Kurzfassung ausgeben (en = Intro)
 #   -Manifest <pfad> ersetzt das Core-Manifest als Sprachquelle (Default packages/core/manifest.json).
 # Exit-Code: 0 = in Ordnung, 1 = Regel verletzt (deutsche Meldung samt Beispiel).

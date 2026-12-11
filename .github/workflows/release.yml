@@ -1,8 +1,14 @@
-# Release-Artefakt-Action. Auf einen SemVer-Tag baut sie den getrackten Install-Baum als
-# reproduzierbares tar.gz und laedt es als Release-Asset hoch. Oeffentliches Repo: provisioning/lib/fetch_release.sh
-# laedt die Assets anonym (kein Token). Dazu der Linux-Einrichter als Asset `setup.sh` (provisioning/setup.sh mit dem Abbild-Pin der compose.yml)
-# und compose.yml. Liegt provisioning/keys/release-signing.gpg im Tag, entsteht nur ein Entwurf; veroeffentlicht wird nach
-# scripts/sign_release.ps1. Die Jobs desktop und desktop-assets haengen DMG, EXE, Herkunftsnachweis und SHA256SUMS an.
+# Release-Artefakt-Action. Die Marke v* legt nur version.yml nach dem Klick des Owners an (Deploy-Key, config/process.json
+# github_exceptions). Auf die Marke baut dieser Lauf den getrackten Install-Baum als reproduzierbares tar.gz und laedt es als
+# Release-Asset hoch. Oeffentliches Repo: provisioning/lib/fetch_release.sh laedt die Assets anonym (kein Token). Dazu der
+# Linux-Einrichter als Asset `setup.sh` (provisioning/setup.sh mit dem Abbild-Pin der compose.yml) und compose.yml. Das Release
+# entsteht als Entwurf; die Jobs desktop und desktop-assets haengen DMG, EXE, Herkunftsnachweis und SHA256SUMS an, der Job sign
+# prueft alles, unterschreibt SHA256SUMS und veroeffentlicht.
+#
+# Unterschrift bei GitHub (Abwaegung): In den Hauptstand kommt nichts ohne das Ja des Owners, und Marken v* entstehen nur hinter
+# seinem Klick in der Umgebung release. Der GPG-Schluessel liegt nur in der Umgebung release-sign, die nur Marken v* zulaesst, und
+# nur im env des Signier-Schritts; am Rechner liegt kein privater Schluessel, den eine Session lesen koennte. Grenze: Wer das
+# Owner-Konto hat, kann auch den oeffentlichen Schluessel im Repo tauschen.
 #
 # "Was kommt ins Release" = eine Wahrheit: die git-archive-Pathspec unten (provisioning packages
 # .gitattributes) — genau die Pfade, die provision.sh zur Laufzeit liest (REPO_ROOT/packages = Core-Paket +
@@ -26,8 +32,10 @@ jobs:
   build-release:
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # gh release create/upload braucht Schreibrecht auf Releases
-      packages: read    # Docker-Hub-Spiegel (.github/actions/hub-mirror)
+      contents: write       # gh release create/upload braucht Schreibrecht auf Releases
+      packages: read        # Docker-Hub-Spiegel (.github/actions/hub-mirror)
+      id-token: write       # Herkunftsnachweis (Sigstore-Zertifikat)
+      attestations: write   # Herkunftsnachweis speichern
     steps:
       - name: Checkout (Tag-Commit)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,13 +46,13 @@ jobs:
       - name: Docker Hub mirror (ghcr.io)
         uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
 
-      # Docker-Verbund: compose.yml muss am Tag den Release-Pin des master tragen (scripts/build_master_image.ps1 vor dem Tag,
+      # Docker-Verbund: compose.yml muss am Tag den Release-Pin des master tragen (version.yml traegt ihn vor der Marke ein,
       # Form in scripts/lib/release_images.ps1). Ohne Pin startete die App nicht, und ein Update im Verbund braeche ab.
       - name: master-Image-Pin vorhanden
         run: |
           set -euo pipefail
-          grep -Eq '^  master:[[:space:]]+&img_master[[:space:]]+\$\{LA_MASTER_IMAGE:-[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}\}[[:space:]]*$' provisioning/compose/compose.yml \
-            || { echo "::error::provisioning/compose/compose.yml traegt keinen Release-Pin des master-Images — vor dem Tag: .\\scripts\\build_master_image.ps1 -Version <tag>, Pin committen."; exit 1; }
+          grep -qE '^  master:[[:space:]]+&img_master[[:space:]]+\$\{LA_MASTER_IMAGE:-[a-z0-9.:/_-]+@sha256:[0-9a-f]{64}\}[[:space:]]*$' provisioning/compose/compose.yml \
+            || { echo "::error::provisioning/compose/compose.yml traegt keinen Release-Pin des master-Images — Versionen entstehen nur ueber version.yml."; exit 1; }
 
       - name: Build tar.gz
         env:
@@ -70,12 +78,18 @@ jobs:
           # Start-App traegt dieselbe compose.yml eingebaut). SHA256SUMS entsteht erst im Job desktop-assets, wenn auch
           # DMG und EXE vorliegen.
           # Linux-Einrichter: provisioning/setup.sh mit dem Abbild-Pin der compose.yml dieses Tags (der Baum traegt nur den Platzhalter,
-          # das master-Image die neutrale Form). sign_release.ps1 prueft das Asset gegen Tag-Datei + Pin (Test-ReleaseSetup).
+          # das master-Image die neutrale Form). Der Job sign prueft das Asset gegen Tag-Datei + Pin (Test-ReleaseSetup).
           pwsh -NoProfile -File scripts/release_setup_asset.ps1 -Out setup.sh
           cp provisioning/compose/compose.yml compose.yml
           echo "TARBALL=${TARBALL}" >> "$GITHUB_ENV"
           echo "--- Asset-Inhalt (Top-Ebene) ---"
           tar tzf "${TARBALL}" | sed "s|^n8n-life-agents-${TAG}/||" | cut -d/ -f1 | sort -u
+
+      # Herkunftsnachweis aus release.yml fuer dieses Tag; den des master-Abbilds schreibt version.yml, wo es gebaut wird.
+      - name: Herkunftsnachweis fuer das Archiv
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.TARBALL }}
 
       - name: Release anlegen + Assets hochladen (idempotent)
         env:
@@ -83,8 +97,8 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          # Release-Text = die Nachricht des annotierten Tags (`git tag -a`, englische Aenderungsliste — oeffentliches Repo,
-          # die Release-Seite zeigt, was sich geaendert hat), ueber die API gelesen (unabhaengig davon, wie der
+          # Release-Text = die Nachricht des annotierten Tags (version.yml nimmt docs/releases/<tag>.md, englische Aenderungsliste —
+          # oeffentliches Repo, die Release-Seite zeigt, was sich geaendert hat), ueber die API gelesen (unabhaengig davon, wie der
           # Checkout den Tag holt). Leichtgewichtiger Tag -> nur der Installations-Hinweis.
           obj="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --jq '.object.type + " " + .object.sha')"
           : > notes.md
@@ -92,13 +106,13 @@ jobs:
             gh api "repos/${GITHUB_REPOSITORY}/git/tags/${obj#* }" --jq '.message' > notes.md
           fi
           # Kurzfassungen fuer die Update-Karte im Chat (core.fn_release_intro): Einleitungsabsatz (englisch) plus ein
-          # summary:<lang>-Marker je Systemsprache. Dieselbe Regel wie vor dem Taggen (scripts/release_notes_check.ps1, die
-          # eine Fassung); laeuft vor dem Anhaengen des Installations-Hinweises, sonst sahe sie ihn hinter '---'.
+          # summary:<lang>-Marker je Systemsprache. Dieselbe Regel wie im Job uebersicht von version.yml (scripts/release_notes_check.ps1,
+          # die eine Fassung); laeuft vor dem Anhaengen des Installations-Hinweises, sonst sahe sie ihn hinter '---'.
           pwsh -NoProfile -File scripts/release_notes_check.ps1 -File notes.md || {
-            echo "::error::Die Tag-Nachricht erfuellt die Regel der Update-Karte nicht (Meldung oben). Annotiert taggen: git tag -a ${TAG} --cleanup=whitespace -F <datei>."
+            echo "::error::Die Tag-Nachricht erfuellt die Regel der Update-Karte nicht (Meldung oben); Quelle ist docs/releases/${TAG}.md."
             exit 1
           }
-          # Stabil oder Vorab (vX.Y.Z-<suffix>) entscheidet allein scripts/lib/release_tag.ps1 (auch sign_release.ps1): ein Vorab-Tag
+          # Stabil oder Vorab (vX.Y.Z-<suffix>) entscheidet allein scripts/lib/release_tag.ps1: ein Vorab-Tag
           # wird prerelease und nie latest, sonst boete /releases/latest es jeder Installation als Update an.
           note="$(pwsh -NoProfile -File scripts/release_meta.ps1 -Tag "${TAG}" -What install-note -Repo "${GITHUB_REPOSITORY}")"
           flags="$(pwsh -NoProfile -File scripts/release_meta.ps1 -Tag "${TAG}" -What create-flags)"
@@ -107,18 +121,12 @@ jobs:
           printf '\n---\n%s\n' "${note}" >> notes.md
           # Release ggf. anlegen (existiert bereits -> ueberspringen); Assets mit --clobber neu hoch
           # -> ein erneuter Lauf desselben Tags ist idempotent.
-          # Signierendes Projekt (provisioning/keys/release-signing.gpg im Tag): nur als Entwurf anlegen — Installationen mit
-          # Schluesselbund nehmen nur unterschriebene Releases an, und /releases/latest zeigt nie auf einen Entwurf.
-          # Veroeffentlicht wird erst nach der lokalen Unterschrift (scripts/sign_release.ps1 laedt SHA256SUMS.sig hoch).
-          draft=()
-          if [ -s provisioning/keys/release-signing.gpg ]; then
-            draft=(--draft)
-            echo "::notice::Release ${TAG} ist ein Entwurf — zum Veroeffentlichen lokal unterschreiben: .\\scripts\\sign_release.ps1 ${TAG}"
-          fi
+          # Immer als Entwurf: Installationen mit Schluesselbund nehmen nur unterschriebene Releases an, und /releases/latest zeigt
+          # nie auf einen Entwurf. Veroeffentlicht wird erst im Job sign (laedt SHA256SUMS.sig hoch).
           gh release create "${TAG}" \
             --title "${TAG}" \
             --notes-file notes.md \
-            "${draft[@]}" \
+            --draft \
             "${kind_flags[@]}" \
             --verify-tag || echo "Release ${TAG} existiert bereits — nur Assets aktualisieren."
           # Schon unterschrieben (SHA256SUMS.sig haengt am Release) -> nichts ueberschreiben: ein neu gebauter Tarball (andere
@@ -135,10 +143,9 @@ jobs:
   # Start-App: DMG (macOS arm64, Ad-hoc-Signatur) und Windows-Setup, gebaut im selben
   # Lauf aus dem Tag-Commit (die eingebaute compose.yml prueft desktop-build.yml gegen die Datei des Tags). Eigene Pruefkette:
   # DMG/EXE sind nicht reproduzierbar, darum bekommen sie einen Herkunftsnachweis von GitHub (attest-build-provenance:
-  # Workflow release.yml, dieses Tag), den sign_release.ps1 per `gh attestation verify` prueft, bevor die Liste
+  # Workflow release.yml, dieses Tag), den der Job sign per `gh attestation verify` prueft, bevor die Liste
   # unterschrieben wird. SHA256SUMS (Debian-SecureApt-Muster, je "<sha256>  <asset>") entsteht hier erst, wenn alle sechs
-  # Dateien da sind; unterschrieben wird sie nicht hier (ein Schluessel als Actions-Secret schuetzte nicht gegen ein
-  # gekapertes Konto), sondern lokal mit dem Offline-Schluessel: scripts/sign_release.ps1 <tag>.
+  # Dateien da sind; unterschrieben wird sie im Job sign.
   desktop:
     uses: ./.github/workflows/desktop-build.yml # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
 
@@ -182,8 +189,115 @@ jobs:
             n=$((n+1)); [ "$n" -lt 5 ] || exit 1; sleep $((n * 5))
           done
           cp desktop/lifeagents.dmg desktop/lifeagents-setup.exe sums/
-          # Reihenfolge = Erwartung in scripts/sign_release.ps1
+          # Reihenfolge = $ReleaseSumAssets in scripts/lib/release_images.ps1 (Test-ReleaseSums im Job sign)
           ( cd sums && sha256sum "${TARBALL}" setup.sh compose.yml lifeagents.dmg lifeagents-setup.exe ) > SHA256SUMS
           cat SHA256SUMS
           gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber \
             desktop/lifeagents.dmg desktop/lifeagents-setup.exe SHA256SUMS
+
+  # Pruefen, unterschreiben, veroeffentlichen. Die Umgebung release-sign laesst nur Marken v* zu und traegt den GPG-Schluessel;
+  # ohne eigene Freigabe, der Klick fiel schon in version.yml. Jede fehlgeschlagene Pruefung bricht ab, bevor der Schluessel geladen
+  # wird; dann bleibt das Release ein Entwurf.
+  sign:
+    needs: [build-release, desktop-assets]
+    runs-on: ubuntu-latest
+    environment: release-sign
+    permissions:
+      contents: write       # Entwurf lesen, SHA256SUMS.sig hochladen, veroeffentlichen
+      attestations: read    # gh attestation verify
+      packages: read        # Spiegel-Schritt
+    steps:
+      - name: Checkout (Tag-Commit, ganzer Verlauf)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0          # Herkunft des Abbilds (Test-MasterRevision) und main fuer die Stand-Pruefung
+          persist-credentials: false
+
+      # Ohne Docker-Aufruf (Manifeste per REST): ci_hub_lint sieht ueber release_images.ps1 den Asset-Namen setup.sh und verlangt den
+      # Schritt (Ueberschaetzen ist dort gewollt, er kostet Sekunden).
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+
+      - name: Marke liegt im Hauptstand
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::Der Commit der Marke ${GITHUB_REF_NAME} liegt nicht in main — nicht unterschreiben."; exit 1; }
+
+      # Alle Assets des Entwurfs (Tarball, SHA256SUMS, setup.sh, compose.yml, Installer); was fehlt, meldet Test-ReleaseSums.
+      - name: Entwurf laden
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/release"
+          n=0
+          until gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" -D "${RUNNER_TEMP}/release" --clobber; do
+            n=$((n+1)); [ "$n" -lt 5 ] || exit 1; sleep $((n * 5))
+          done
+
+      - name: Entwurf pruefen (Pruefsummen, Tar-Strom, setup.sh, compose.yml, Abbild, Herkunftsnachweise)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./scripts/lib/release_images.ps1
+          $repo = $env:GITHUB_REPOSITORY; $tag = $env:TAG
+          $work = Join-Path $env:RUNNER_TEMP 'release'
+          $tarball = "n8n-life-agents-$tag.tar.gz"
+          $iss = @(Test-ReleaseSums $work $tarball) + @(Test-ReleaseSetup $env:GITHUB_WORKSPACE $tag (Join-Path $work 'setup.sh')) + @(Test-ReleaseTarball $env:GITHUB_WORKSPACE $tag $work $tarball)
+          $rc = Test-ReleaseCompose $env:GITHUB_WORKSPACE $tag (Join-Path $work 'compose.yml')
+          $iss += @($rc.Problems)
+          $wf = "$repo/.github/workflows/release.yml"
+          foreach ($s in @($tarball, 'lifeagents.dmg', 'lifeagents-setup.exe' | ForEach-Object { Join-Path $work $_ })) {
+            gh attestation verify $s -R $repo --signer-workflow $wf --source-ref "refs/tags/$tag" *> $null
+            if ($LASTEXITCODE -ne 0) { $iss += "Kein gueltiger Herkunftsnachweis aus release.yml fuer $tag`: $s" }
+          }
+          if ($rc.Pin) {
+            $img = "oci://$($rc.Pin.Ref)@$($rc.Pin.Digest)"
+            gh attestation verify $img -R $repo --signer-workflow "$repo/.github/workflows/version.yml" --source-ref 'refs/heads/main' *> $null
+            if ($LASTEXITCODE -ne 0) { $iss += "Kein gueltiger Herkunftsnachweis aus version.yml fuer das Abbild: $img" }
+          }
+          $iss = @($iss | Where-Object { $_ })
+          if ($iss.Count) { $iss | ForEach-Object { Write-Host "::error::$_" }; throw 'Entwurf nicht in Ordnung — nicht unterschrieben.' }
+          Write-Host "Geprueft: Pruefsummen, Tar-Strom, setup.sh, compose.yml, Abbild $($rc.Pin.Ref)@$($rc.Pin.Digest) ($($rc.Report.Platforms -join ' + ')), Herkunftsnachweise."
+
+      # Nur dieser Schritt sieht den GPG-Schluessel: eigener, danach geloeschter gpg-Speicher. Gegengeprueft wird mit gpgv gegen
+      # provisioning/keys/release-signing.gpg, wie jede Installation (provisioning/lib/fetch_release.sh).
+      - name: SHA256SUMS unterschreiben und gegenpruefen
+        env:
+          RELEASE_GPG_KEY: ${{ secrets.RELEASE_GPG_KEY }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/release"
+          export GNUPGHOME; GNUPGHOME="$(mktemp -d)"
+          trap 'gpgconf --kill all >/dev/null 2>&1 || true; rm -rf "$GNUPGHOME"' EXIT
+          keyring="$GITHUB_WORKSPACE/provisioning/keys/release-signing.gpg"
+          fpr="$(gpg --batch --with-colons --show-keys "$keyring" | awk -F: '/^fpr:/ {print $10; exit}')"
+          printf '%s\n' "$RELEASE_GPG_KEY" | gpg --batch --quiet --import
+          gpg --batch --list-secret-keys "$fpr" >/dev/null || { echo "::error::Der Schluessel der Umgebung passt nicht zu provisioning/keys/release-signing.gpg."; exit 1; }
+          gpg --batch --yes --pinentry-mode loopback --passphrase '' --local-user "$fpr" --detach-sign --output "$work/SHA256SUMS.sig" "$work/SHA256SUMS"
+          mkdir -m 700 "$GNUPGHOME/verify"
+          gpgv --homedir "$GNUPGHOME/verify" --keyring "$keyring" "$work/SHA256SUMS.sig" "$work/SHA256SUMS"
+
+      - name: Unterschrift hochladen und veroeffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release upload "${TAG}" -R "${GITHUB_REPOSITORY}" "$RUNNER_TEMP/release/SHA256SUMS.sig" --clobber
+          # Erst in eine Variable: ein Fehler von release_meta.ps1 bricht dann ab (eine Prozess-Ersetzung verschluckte ihn, und
+          # gh release edit ohne Schalter liesse den Entwurf still stehen).
+          flags="$(pwsh -NoProfile -File scripts/release_meta.ps1 -Tag "${TAG}" -What publish-flags)"
+          mapfile -t publish <<< "${flags}"
+          [ "${#publish[@]}" -gt 0 ] && [ -n "${publish[0]}" ] || { echo "::error::Keine Schalter zum Veroeffentlichen."; exit 1; }
+          gh release edit "${TAG}" -R "${GITHUB_REPOSITORY}" "${publish[@]}"
+          echo "${TAG} ist unterschrieben und veroeffentlicht." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true

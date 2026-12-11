@@ -388,7 +388,7 @@ foreach ($site in $L6Sites) {
     }
     if (-not $matched) { Fail "L6: $($site.file): Pathspec-Liste nicht gefunden (Zeile verschoben/reformatiert = totes Gate)." }
 }
-# Release-Asset (release.yml) und Bau-Kontext des master-Images / sign_release.ps1 ($ReleasePathspec) muessen dieselbe Liste sein,
+# Release-Asset (release.yml) und Bau-Kontext des master-Images / Archiv-Pruefung im Job sign ($ReleasePathspec) muessen dieselbe Liste sein,
 # sonst enthielte das Image einen anderen Baum als der Tarball.
 $L6Same = foreach ($s in $L6Sites | Where-Object { $_.file -in '.github/workflows/release.yml', 'scripts/lib/release_images.ps1' }) {
     $hit = [System.IO.File]::ReadAllLines((Join-Path $RepoRoot ($s.file -replace '/', '\')), $u8) | ForEach-Object { ([regex]$s.rx).Match($_) } | Where-Object { $_.Success } | Select-Object -First 1

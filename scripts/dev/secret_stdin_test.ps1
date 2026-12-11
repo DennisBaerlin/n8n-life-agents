@@ -3,8 +3,7 @@
 # Eine Pipe (`$wert | & programm`) haengt ein Zeilenende an (unter Windows CRLF): ein so erzeugter gpg-Schluessel bekommt ein Passwort,
 # das niemand tippen kann. Der Lauf erzwingt die UTF-8-Konsole mit BOM und prueft:
 #   (A) Bytes, Exit-Code, Ausgabe, Argumente des Helfers; Gegenprobe, dass die Pipe die Bytes veraendert (sonst prueft der Test nichts),
-#   (B) gpg mit Wegwerf-GNUPGHOME: Schluessel mit und ohne Passwort erzeugen und unterschreiben (die Aufrufe von new_release_key.ps1
-#       und sign_release.ps1),
+#   (B) gpg mit Wegwerf-GNUPGHOME: Schluessel mit und ohne Passwort erzeugen und unterschreiben (die Aufrufe von new_release_key.ps1),
 #   (C) `git credential fill` liest die Eingabe (ein BOM vorn macht daraus "missing protocol field").
 # Nur Windows (Konsolen-Kodierung). Kein Docker, kein Netz; gpg und git aus Git for Windows.
 # Usage: .\scripts\dev\secret_stdin_test.ps1   Exit-Code = Anzahl fehlgeschlagener Pruefungen.
@@ -72,7 +71,7 @@ try {
     while ($up -and -not (Test-Path (Join-Path $up 'usr\bin\gpg.exe'))) { $up = Split-Path $up }
     if (-not $up) { throw 'gpg aus Git for Windows (usr\bin\gpg.exe) nicht gefunden.' }
     $gpg = Join-Path $up 'usr\bin\gpg.exe'
-    # Das gpg aus Git for Windows nimmt fuer --homedir nur die Form /c/... (Grund: ConvertTo-GpgPath in sign_release.ps1).
+    # Das gpg aus Git for Windows nimmt fuer --homedir nur die Form /c/... (C:\... haengt es an das Arbeitsverzeichnis an).
     function ConvertTo-MsysPath([string]$Path) { return '/' + $Path.Substring(0, 1).ToLowerInvariant() + ($Path.Substring(2) -replace '\\', '/') }
     $gpgconf = Join-Path (Split-Path $gpg) 'gpgconf.exe'
     $gpgHome = Join-Path $dir 'g'

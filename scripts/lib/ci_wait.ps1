@@ -2,7 +2,7 @@
 # ci_wait.ps1 -- Urteile ueber GitHub-Laeufe, getrennt vom Netz-Abruf, damit scripts/dev/ci_wait_test.ps1 sie an erfundenen
 # Lauf-Listen pruefen kann: Warte-Modus (-Wait) und Ampel (Get-CiLatestMainRuns) von scripts/check_ci_status.ps1, dazu
 # Get-CiWaitVerdict und Test-CiPartialRun fuer die main-Push-Sperre (scripts/lib/main_push.ps1), Select-CiFullRun (uebersprungener
-# Pruef-Teil) fuer den Job seen und scripts/lib/release_ready.ps1. Dot-sourcen.
+# Pruef-Teil) fuer den Job seen, Get-ReleaseVerdicts fuer scripts/lib/release_ready.ps1 und scripts/lib/release_overview.ps1. Dot-sourcen.
 
 # Teil-Lauf: ein Handstart mit Suiten-Auswahl (free-gates.yml setzt den run-name "free-gates [Auswahl] ...") prueft nicht den
 # ganzen Stand und zaehlt darum nie als Lauf des Workflows, weder gruen noch rot. Nur workflow_dispatch und Titel-Anfang: ein
@@ -69,9 +69,31 @@ function Get-CiWaitVerdict {
         $run = $pick.Run
     }
     if ("$($run.status)" -ne 'completed') { return [pscustomobject]@{ verdict = 'pending'; run = $run; branches = $branches } }
-    # Gruen ist nur success, wie in Get-PinParentProblems (main_push.ps1): ein uebersprungener oder neutraler Lauf hat den Stand nicht geprueft.
+    # Gruen ist nur success: ein uebersprungener oder neutraler Lauf hat den Stand nicht geprueft.
     $ok = "$($run.conclusion)" -eq 'success'
     return [pscustomobject]@{ verdict = $(if ($ok) { 'green' } else { 'red' }); run = $run; branches = $branches }
+}
+
+# Urteil eines Workflows fuer einen Versions-Stand (scripts/lib/release_ready.ps1, scripts/lib/release_overview.ps1): nur volle Laeufe
+# (Select-CiFullRun). Wo ein Pruef-Teil uebersprungen werden kann, zaehlt auch ein Commit mit demselben Baum (der Merge-Commit der Anfrage
+# hat eine andere ID als der gepruefte Sammel-Zweig); ein gruener Push-Lauf auf main zaehlt dort nicht, er ueberspringt Pruef-Teile schon
+# gesehener Staende bei gruenem Marken-Job.
+function Get-CiReleaseVerdict([object[]]$Runs, [string]$Workflow, [string]$Sha, [string]$Tree, [scriptblock]$FetchJobs) {
+    if (-not $script:CiGateMarkerJob.ContainsKey($Workflow)) { return Get-CiWaitVerdict -Runs $Runs -Workflow $Workflow -Sha $Sha }
+    $gated = @($Runs | Where-Object { -not ("$($_.event)" -eq 'push' -and "$($_.head_branch)" -eq 'main' -and "$($_.conclusion)" -eq 'success') })
+    return Get-CiWaitVerdict -Runs $gated -Workflow $Workflow -Sha $Sha -Tree $Tree -FetchJobs $FetchJobs
+}
+
+# Fuer eine Version immer alle drei, auch auf einem reinen Text-Stand: der Verweis-Commit von version.yml laege in keinem Diff seit
+# der letzten Marke, ein Pfad-Filter (Get-RequiredWorkflows, nur fuer main_push_guard) koennte ihn also nicht sehen.
+$script:CiReleaseWorkflows = @('ci', 'free-gates', 'genericity')
+
+# Get-ReleaseVerdicts -> [ordered]@{ <workflow> = Urteil von Get-CiReleaseVerdict (verdict, run) } je Workflow der festen Liste. Die eine
+# Rechnung fuer "darf dieser Stand eine Version werden": release_ready.ps1 (Leitung) und der Job uebersicht in version.yml.
+function Get-ReleaseVerdicts([object[]]$Runs, [string]$Tip, [string]$Tree, [scriptblock]$FetchJobs) {
+    $verdicts = [ordered]@{}
+    foreach ($w in $script:CiReleaseWorkflows) { $verdicts[$w] = Get-CiReleaseVerdict $Runs $w $Tip $Tree $FetchJobs }
+    return $verdicts
 }
 
 # Test-CiSeenGreen: hat dieser Stand schon einen gruenen vollen Lauf dieses Workflows? Fuer den Job seen in free-gates.yml und

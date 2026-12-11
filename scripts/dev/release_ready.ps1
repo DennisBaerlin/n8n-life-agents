@@ -12,10 +12,12 @@
 #   (Stempel-Pruefung und GitHub-Abruf dauern Sekunden, der Zug wartet nicht darauf).
 # -Refresh: rechnet neu (mit git fetch) und schreibt den Zwischenspeicher.
 #
+# Stand: der juengste origin/integ/*, der noch nicht in origin/main steckt, sonst origin/main (dort zaehlt die Abnahme des zweiten
+#   Elters eines Merge-Kopfs, und fehlende Laeufe nennt er als Handstart scripts/dev/workflow_run.ps1).
 # Usage:  .\scripts\dev\release_ready.ps1 [-Integ origin/integ/<name>] [-NoFetch]
 #         .\scripts\dev\release_ready.ps1 -Hook [-MaxAgeMin 10]
-# Exit (ohne -Hook/-Refresh): 0 release-bereit, 1 nicht (Gruende in der Ausgabe), 2 nicht entschieden (kein Integrations-Branch,
-# kein Tag, GitHub nicht abrufbar). Push-bereit-Zeilen stehen in jedem Fall in der Ausgabe. Test: scripts/dev/release_ready_test.ps1.
+# Exit (ohne -Hook/-Refresh): 0 release-bereit, 1 nicht (Gruende in der Ausgabe), 2 nicht entschieden (kein Tag,
+# GitHub nicht abrufbar). Push-bereit-Zeilen stehen in jedem Fall in der Ausgabe. Test: scripts/dev/release_ready_test.ps1.
 param([switch]$Hook, [switch]$Refresh, [string]$Integ, [switch]$NoFetch, [int]$MaxAgeMin = 10)
 
 $ErrorActionPreference = 'Stop'
@@ -49,8 +51,10 @@ function Get-CurrentReadiness {
     if (-not $ref) {
         $ref = Invoke-Git @('for-each-ref', '--sort=-committerdate', '--count=1', '--format=%(refname:short)', 'refs/remotes/origin/integ/')
         if ($ref) { $ref = ([string]$ref).Trim() }
+        # Schon zusammengefuehrt (GitHub loescht den Zweig danach) oder keiner da: der Stand ist origin/main, von dort startet version.yml.
+        if ($ref) { $null = Invoke-Git @('merge-base', '--is-ancestor', $ref, 'origin/main'); if ($LASTEXITCODE -eq 0) { $ref = $null } }
+        if (-not $ref) { $ref = 'origin/main' }
     }
-    if (-not $ref) { return @{ Decided = $false; Reasons = @('kein Integrations-Branch origin/integ/* gefunden') } }
     $tip = Invoke-Git @('rev-parse', '--verify', '--quiet', "$ref^{commit}")
     $tag = Invoke-Git @('for-each-ref', '--sort=-creatordate', '--count=1', '--format=%(refname:short)', 'refs/tags/v*')
     if (-not $tip -or -not $tag) { return @{ Decided = $false; Reasons = @("Stand $ref oder letzter Tag unbekannt") } }
@@ -66,12 +70,15 @@ function Get-CurrentReadiness {
     try {
         # Dazu die juengsten Laeufe der grossen Workflows: Dort steht der Handstart auf main mit demselben Baum.
         $runs = @(Get-WorkflowRuns "per_page=100&head_sha=$tip") + @($script:CiGateMarkerJob.Keys | ForEach-Object { Get-WorkflowRuns 'per_page=100' -Workflow "$_.yml" })
-        $verdicts = Get-ReleaseVerdicts $runs $tip $tree { param($id) Get-WorkflowRunJobs $id }
+        $full = Get-ReleaseVerdicts $runs $tip $tree { param($id) Get-WorkflowRunJobs $id }
+        $verdicts = @{}; foreach ($k in $full.Keys) { $verdicts[$k] = "$($full[$k].verdict)" }
     } catch { return @{ Decided = $false; Reasons = @("GitHub nicht abrufbar: $($_.Exception.Message)") } }
 
     $root = $mainRoot
     $tov = ${function:Test-OwnerVermerk}   # Verweis: ein GetNewClosure-Block saehe die Funktion dieses Skripts nicht
-    $has = { param($art, $r) & $tov $root $art $r }.GetNewClosure()
+    # Auf main ist der Kopf der Merge-Commit der Anfrage; abgenommen wurde dessen zweiter Elter (der Kopf des Sammel-Zweigs).
+    $tipAlt = if ($ref -eq 'origin/main') { ([string](Invoke-Git @('rev-parse', '--verify', '--quiet', "$tip^2"))).Trim() } else { '' }
+    $has = { param($art, $r) (& $tov $root $art $r) -or ($tipAlt -and $art -eq 'abnahme' -and $r -eq $tip -and (& $tov $root $art $tipAlt)) }.GetNewClosure()
     $res = Get-ReleaseReadiness $items $verdicts $has "$tag ($ref)" $tip ($ref -replace '^origin/', '')
     return @{ Decided = $true; Ready = $res.Ready; Line = $res.Line; Reasons = @($res.Reasons) }
 }

@@ -78,7 +78,14 @@ foreach ($wf in $Heavy) {
     $seen = @($jobs['seen'] | ForEach-Object { $_.Trim() })
     if ($jobs['seen'] | Where-Object { $_ -match '^    (if|needs):' }) { Fail "${wf}: seen ohne eigenes if/needs auf Job-Ebene (sonst uebersprungen, und alle Pruef-Jobs fielen mit)" }
     if ($seen -notcontains $SeenStepIf) { Fail "${wf}: der Schritt in seen laeuft nicht genau bei $SeenStepIf" }
-    if (-not ($seen | Where-Object { $_ -like 'continue-on-error: true*' })) { Fail "${wf}: der Schritt in seen braucht continue-on-error: true (Fehler = voller Lauf, nie rot)" }
+    # Genau der Schritt mit $SeenStepIf: seen hat weitere Schritte (gate fuer Anfragen), deren continue-on-error zaehlt hier nicht.
+    $at = [array]::IndexOf($seen, $SeenStepIf); $stepLines = @()
+    if ($at -ge 0) {
+        $from = $at; while ($from -gt 0 -and $seen[$from] -notmatch '^- ') { $from-- }
+        $to = $at + 1; while ($to -lt $seen.Count -and $seen[$to] -notmatch '^- ') { $to++ }
+        $stepLines = @($seen[$from..($to - 1)])
+    }
+    if (-not ($stepLines | Where-Object { $_ -like 'continue-on-error: true*' })) { Fail "${wf}: der Schritt in seen braucht continue-on-error: true (Fehler = voller Lauf, nie rot)" }
     if (-not ($seen | Where-Object { $_ -match '^actions: read(\s|$)' })) { Fail "${wf}: seen braucht permissions actions: read (Laeufe desselben Stands lesen)" }
     foreach ($name in $jobs.Keys) {
         if ($name -eq 'seen' -or $CacheFillers -contains $name) { continue }

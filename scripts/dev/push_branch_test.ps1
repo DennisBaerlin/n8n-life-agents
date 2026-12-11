@@ -48,8 +48,9 @@ function Run-Push([string]$repo, [string[]]$extra, [hashtable]$envs = @{}) {
     if (Test-Path $downLog) { Remove-Item $downLog }
     $exe = (Get-Process -Id $PID).Path
     $stamp = if ($extra -contains '-StampScript') { @() } else { @('-StampScript', $stampOk) }
-    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Script, '-RepoDir', $repo, '-Remote', 'origin') + $stamp + @(
-        '-GhScript', $gh, '-DbDownScript', $down, '-LogDir', $logDir, '-ReservationsFile', $res, '-InUsePorts', '55432') + $extra
+    $ghArg = if ($extra -contains '-GhScript') { @() } else { @('-GhScript', $gh) }
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Script, '-RepoDir', $repo, '-Remote', 'origin') + $stamp + $ghArg + @(
+        '-DbDownScript', $down, '-LogDir', $logDir, '-ReservationsFile', $res, '-InUsePorts', '55432') + $extra
     $saved = @{}
     foreach ($k in @('DBTEST_CONTAINER', 'DBTEST_PG_PORT', 'N8NTEST_CONTAINER', 'N8NTEST_PORT')) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); Set-Item "Env:$k" $null }
     foreach ($k in $envs.Keys) { Set-Item "Env:$k" $envs[$k] }
@@ -220,6 +221,70 @@ try {
     Invoke-SandboxGit @('update-ref', '-d', 'refs/remotes/origin/main')
     $r = Run-Push $repo3 @('-Branch', 'integ/text')
     Check '23_ohne_origin_main_startet_alle_drei_mit_grund' ((Get-Started $r) -eq 'ci,free-gates,genericity' -and $r.out -match 'origin/main') $r
+
+    # 24-30: GitHub-Remote nur ueber Claudes App-Kennung. Der Push geht per pushInsteadOf in das Wegwerf-Remote, das Skript sieht die
+    # GitHub-Adresse. Ein Pre-Push-Haken schreibt, was git dabei sieht; das Token ist erfunden.
+    $fake = 'ghs_' + ('Z' * 36)
+    $basic = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$fake"))
+    $tokenScript = Save (Join-Path $root 'token.ps1') "Write-Output '$fake'"
+    $noApp = Join-Path $root 'kein-app-ordner'; New-Item -ItemType Directory -Force $noApp | Out-Null
+    $seenFile = Join-Path $root 'hook_seen.txt'
+    $hooks = Join-Path $root 'hooks'; New-Item -ItemType Directory -Force $hooks | Out-Null
+    $seenSh = $seenFile -replace '\\', '/'
+    [IO.File]::WriteAllText((Join-Path $hooks 'pre-push'), "#!/bin/sh`nprintf 'LAST=[%s]\n' `"`$(git config --get-all credential.helper | tail -n 1)`" > '$seenSh'`nprintf 'KEY=[%s]\n' `"`$GIT_CONFIG_KEY_0`" >> '$seenSh'`nexit 0`n", $Utf8)
+    $ghTok = Save (Join-Path $root 'gh_tok.ps1') "Add-Content -LiteralPath '$ghLog' -Value ((`$args -join ' ') + ' TOKEN=' + [string](`$env:GH_TOKEN -eq '$fake')) -Encoding utf8; Write-Output `"lauf fuer `$env:GH_TOKEN`"; exit 0"
+    $remote4 = Join-Path $root 'remote4.git'
+    & git init -q --bare $remote4 *> $null
+    $repo4 = New-Repo 'repo4'
+    Invoke-SandboxGit @('remote', 'add', 'origin', 'https://github.com/example/probe.git') $repo4
+    Invoke-SandboxGit @('config', "url.$($remote4 -replace '\\', '/').pushInsteadOf", 'https://github.com/example/probe.git') $repo4
+    Invoke-SandboxGit @('config', 'credential.helper', 'store --file=nirgends') $repo4
+    Invoke-SandboxGit @('config', 'core.hooksPath', ($hooks -replace '\\', '/')) $repo4
+    function Remote4-Has([string]$branch) { & git -C $remote4 rev-parse --verify --quiet "refs/heads/$branch" *> $null; $LASTEXITCODE -eq 0 }
+
+    $r = Run-Push $repo4 @('-Branch', 'feat/probe', '-AppDir', $noApp)
+    Check '24_ohne_app_schluessel_verweigert' ($r.code -eq 2 -and $r.out -match 'App-Schluessel fehlt' -and -not $r.gh -and -not (Remote4-Has 'feat/probe')) $r
+    Check '25_verweigerung_vor_dem_pre_push_lauf' (-not (Test-Path $seenFile) -and -not $r.down) $r
+    Invoke-SandboxGit @('remote', 'set-url', 'origin', 'git@github.com:example/probe.git') $repo4
+    $r = Run-Push $repo4 @('-Branch', 'feat/probe', '-TokenScript', $tokenScript)
+    Check '26_github_per_ssh_verweigert' ($r.code -eq 2 -and $r.out -match 'nicht per SSH' -and -not (Remote4-Has 'feat/probe')) $r
+    Invoke-SandboxGit @('remote', 'set-url', 'origin', 'https://github.com/example/probe.git') $repo4
+    # 26b/26c: Abruf-Adresse https, hochgeladen wuerde aber per SSH (pushurl bzw. pushInsteadOf).
+    Invoke-SandboxGit @('config', 'remote.origin.pushurl', 'git@github.com:example/probe.git') $repo4
+    $r = Run-Push $repo4 @('-Branch', 'feat/probe', '-TokenScript', $tokenScript)
+    Check '26b_ssh_pushurl_verweigert' ($r.code -eq 2 -and $r.out -match 'git@github\.com:example/probe\.git\): .*nicht per SSH' -and -not (Remote4-Has 'feat/probe')) $r
+    Invoke-SandboxGit @('config', '--unset', 'remote.origin.pushurl') $repo4
+    Invoke-SandboxGit @('config', '--unset', "url.$($remote4 -replace '\\', '/').pushInsteadOf") $repo4
+    Invoke-SandboxGit @('config', 'url.ssh://git@github.com/.pushInsteadOf', 'https://github.com/') $repo4
+    $r = Run-Push $repo4 @('-Branch', 'feat/probe', '-TokenScript', $tokenScript)
+    Check '26c_ssh_pushinsteadof_verweigert' ($r.code -eq 2 -and $r.out -match 'ssh://git@github\.com/example/probe\.git\): .*nicht per SSH' -and -not (Remote4-Has 'feat/probe')) $r
+    Invoke-SandboxGit @('config', '--unset', 'url.ssh://git@github.com/.pushInsteadOf') $repo4
+    Invoke-SandboxGit @('config', "url.$($remote4 -replace '\\', '/').pushInsteadOf", 'https://github.com/example/probe.git') $repo4
+
+    $r = Run-Push $repo4 @('-Branch', 'feat/probe', '-TokenScript', $tokenScript, '-GhScript', $ghTok)
+    $seen = if (Test-Path $seenFile) { [IO.File]::ReadAllText($seenFile) } else { '' }
+    Check '27_push_ueber_app_geht' ($r.code -eq 0 -and (Remote4-Has 'feat/probe')) $r
+    Check '28_git_ohne_credential_helfer_mit_kopfzeile' ($seen -match 'LAST=\[\]' -and $seen -match 'KEY=\[http\.https://github\.com/\.extraheader\]') $seen
+    Check '29_gh_bekommt_das_app_token' ($r.gh -match 'workflow run ci\.yml --ref feat/probe TOKEN=True') $r
+    $logs = (@(Get-ChildItem $logDir -Filter '*.log') | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
+    Check '30_token_nie_in_ausgabe_oder_log' (-not $r.out.Contains($fake) -and -not $r.out.Contains($basic) -and -not $logs.Contains($fake) -and -not $logs.Contains($basic)) $r
+    $ghFail = Save (Join-Path $root 'gh_fail.ps1') "Write-Output `"abgelehnt fuer `$env:GH_TOKEN`"; exit 1"
+    $r = Run-Push $repo4 @('-Branch', 'feat/probe', '-TokenScript', $tokenScript, '-GhScript', $ghFail)
+    Check '30b_gh_fehler_geschwaerzt' ($r.code -eq 3 -and $r.out -match 'abgelehnt fuer \*\*\*' -and -not $r.out.Contains($fake)) $r
+
+    # 31: git bricht mit Fehler ab (Remote weiter, kein Fast-Forward): Token weder in Ausgabe noch Log.
+    $other4 = Join-Path $root 'other4'
+    & git clone -q $remote4 $other4 *> $null
+    $script:sandbox = $other4
+    Invoke-SandboxGit @('checkout', '-q', 'feat/probe') $other4
+    Write-SandboxFile 'e.txt' "fremd`n"; Invoke-SandboxGit @('add', '-A') $other4; Invoke-SandboxGit @('commit', '-qm', 'fremd') $other4
+    Invoke-SandboxGit @('push', '-q', 'origin', 'feat/probe') $other4
+    $script:sandbox = $repo4
+    Write-SandboxFile 'f.txt' "lokal`n"; Invoke-SandboxGit @('add', '-A') $repo4; Invoke-SandboxGit @('commit', '-qm', 'lokal') $repo4
+    Get-ChildItem $logDir -Filter '*.log' | Remove-Item
+    $r = Run-Push $repo4 @('-Branch', 'feat/probe', '-TokenScript', $tokenScript, '-GhScript', $ghTok)
+    $logs = (@(Get-ChildItem $logDir -Filter '*.log') | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
+    Check '31_git_fehler_ohne_token' ($r.code -eq 1 -and $logs -match 'rejected' -and -not $r.out.Contains($fake) -and -not $r.out.Contains($basic) -and -not $logs.Contains($fake) -and -not $logs.Contains($basic)) $r
 } finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }

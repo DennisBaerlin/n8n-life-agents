@@ -264,7 +264,7 @@ in output or the process list) against the substrate's real PostgreSQL,
 Telegram in a container. They are not
 gates either (they need the substrate); run the one matching the surface you touched, or all of them at once with `scripts/dev/run_free_gates.ps1` (merge/release state; `-Parallel` splits them across two substrates; `-ListSuites` prints the complete list, the suites above are only the most common ones).
 
-[.github/workflows/free-gates.yml](.github/workflows/free-gates.yml) runs the same suites plus `db_test` on GitHub: PowerShell 7 on Linux, on the Docker stack, one runner per slice of the suite groups (short suites share a stack, long ones run in parts; cut by `|` in `run_free_gates.ps1`, listed by `-ListJobs`; a slice stays below a fixed budget of estimated minutes). One job installs the stack once and every slice restores it from a cache (`scripts/dev/test_stack_seed.ps1`). Invented values instead of secrets. **On feature branches and pull requests** the run is lighter, and `main`, `integ/*` and tags always get the full, cold run: only the suites the branch touches since it left the newest `integ/*` branch run (`config/ci_suite_paths.json`, guarded by `scripts/ci_suite_paths_lint.ps1`), the stack is installed as an update over the newest older seed instead of cold (the job summary says `seed: Treffer`, `kalt` or `inkrementell`), and `free-gates` and `genericity` queue feature runs so two full sets never share the 40 runners (`scripts/ci_tempo_lint.ps1`). In the maintainers' flow a feature branch gets only `ci` (its own concurrency group, no queue); the full set runs once for all merged branches on the `integ/*` branch, and the run after the push to `main` skips its test jobs when that commit already passed (job `seen`). A closing `job-budget` job in `ci`, `free-gates` and `genericity` warns about long jobs and fails a run whose job runs far too long (limits in the head of `scripts/ci_job_budget.ps1`); `scripts/dev/gate_timing_report.ps1` compares the latest runs with their history. It starts on every push to `main` and every pull request, unless the change only touches root `*.md`, `**/CLAUDE.md`, `docs/**` or `.claude/**`; start it by hand with `gh workflow run free-gates.yml --ref <branch>`. It is not a required check. **Only a local run covers** the real Telegram test bot, the real Anthropic API (case (h) of `llm_gateway_test.ps1`) and the LLM-cost suites.
+[.github/workflows/free-gates.yml](.github/workflows/free-gates.yml) runs the same suites plus `db_test` on GitHub: PowerShell 7 on Linux, on the Docker stack, one runner per slice of the suite groups (short suites share a stack, long ones run in parts; cut by `|` in `run_free_gates.ps1`, listed by `-ListJobs`; a slice stays below a fixed budget of estimated minutes). One job installs the stack once and every slice restores it from a cache (`scripts/dev/test_stack_seed.ps1`). Invented values instead of secrets. **On feature branches and pull requests** the run is lighter, and `main`, `integ/*` and tags always get the full, cold run: only the suites the branch touches since it left the newest `integ/*` branch run (`config/ci_suite_paths.json`, guarded by `scripts/ci_suite_paths_lint.ps1`), the stack is installed as an update over the newest older seed instead of cold (the job summary says `seed: Treffer`, `kalt` or `inkrementell`), and `free-gates` and `genericity` queue feature runs so two full sets never share the 40 runners (`scripts/ci_tempo_lint.ps1`). In the maintainers' flow a feature branch gets only `ci` (its own concurrency group, no queue); the full set runs once for all merged branches on the `integ/*` branch, and the run after the push to `main` skips its test jobs when that commit, or a commit with the same tree (the merge commit of a pull request), already passed (job `seen`). A closing `job-budget` job in `ci`, `free-gates` and `genericity` warns about long jobs and fails a run whose job runs far too long (limits in the head of `scripts/ci_job_budget.ps1`); `scripts/dev/gate_timing_report.ps1` compares the latest runs with their history. It starts on every push to `main` unless the change only touches root `*.md`, `**/CLAUDE.md`, `docs/**` or `.claude/**`, and on every pull request to `main`; there the step `gate` of the job `seen` applies the same push filter and skips the test jobs (`scripts/lib/ci_required_run.ps1`), so a docs-only pull request runs nothing heavy and still reports. The closing job `free-gates-result` (in `genericity`: `genericity-result`) is the required check: green when every job passed or was skipped, red on any failure. A partial run by hand (`suites` set) reports it as `free-gates-teil`, so it never counts as the required check. Start it by hand with `gh workflow run free-gates.yml --ref <branch>`. **Only a local run covers** the real Telegram test bot, the real Anthropic API (case (h) of `llm_gateway_test.ps1`) and the LLM-cost suites.
 
 **No Docker Hub in CI.** Docker Hub limits anonymous pulls per runner address, so CI jobs never pull from it.
 [mirror-images.yml](.github/workflows/mirror-images.yml) is the only place that reaches it. It runs weekly, on a push that touches an
@@ -286,16 +286,28 @@ flaky (e.g. the substrate is not running), it already exits 0 and will not block
 
 ## Branch protection
 
-`main` and the `v*` release tags are protected by repository rulesets: no force-push, no deletion, no
-moving a tag. A ruleset bypass applies to *every* rule in that ruleset, so these hard locks live in their
-own rulesets **without** any bypass — not even the owner can rewrite `main` or move a release tag without
-deliberately switching the ruleset off. Only the CI requirement has an admin bypass: pull requests need
-the CI checks from [ci.yml](.github/workflows/ci.yml) to pass, while the maintainer pushes directly. A
-broken release is therefore never re-tagged; it gets a new patch version. Workflow runs from outside
-contributors wait for maintainer approval and, as fork `pull_request` runs, get no secrets and a
-read-only token. Pull requests are squash-merged, so one commit with a message written at merge time lands
-on `main`. Before a merge the maintainer also runs the privacy check that CI cannot run, because its list
-of real values stays on the maintainer's machine.
+`main` and the `v*` release tags are protected by repository rulesets, none of them with a bypass for anyone,
+not even the owner:
+
+- **`main`** only changes through a pull request with one approving review by a code owner. A new push dismisses
+  the approval, and the most recent push needs its own approval. Pull requests are merged as merge commits, so the
+  commits of an integration branch stay visible for history and for finding the culprit of a red run. The required
+  checks are listed in `config/process.json` (`github_gate`); each is bound to the source GitHub Actions. No
+  force-push, no deletion.
+- **`v*` tags** cannot be created, moved or deleted. A broken release is never re-tagged; it gets a new patch version.
+
+The check `regeln` comes from [rules.yml](.github/workflows/rules.yml) (`pull_request_target`): it runs the script
+and the protected-zone list from `main`, only fetches and diffs the pull request (no code of the pull request runs)
+and reports `neutral` with the title "ändert Regeln: N Dateien" and the changed lines of the protected zone and the
+knowledge files (`config/process.json` `protected_zone`, `knowledge`), `success` when no such file changes, and
+`failure` only when the computation itself fails (`scripts/lib/rule_changes.ps1`).
+
+The maintainer's Claude sessions reach GitHub only through the GitHub App `life-agents-claude`; its allowed and
+forbidden permissions are listed in `config/process.json` (`app_permissions`). Workflow runs from outside
+contributors wait for maintainer approval and, as fork `pull_request` runs, get no secrets and a read-only token.
+Before a merge the maintainer also runs the privacy check that CI cannot run, because its list of real values stays
+on the maintainer's machine; this also covers the title and description of a pull request, which end up in the
+merge commit.
 [.github/CODEOWNERS](.github/CODEOWNERS) documents who owns the sensitive paths (secrets / auth / build /
 db functions).
 

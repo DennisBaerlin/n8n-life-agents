@@ -44,15 +44,18 @@ function Get-CiWaitVerdict {
     return [pscustomobject]@{ verdict = $(if ($ok) { 'green' } else { 'red' }); run = $run; branches = $branches }
 }
 
-# Test-CiSeenGreen: hat genau dieser Stand schon einen gruenen vollen Lauf dieses Workflows? Fuer den Job seen in free-gates.yml und
-# genericity.yml (scripts/ci_seen_green.ps1, nur beim Push auf main). Zaehlt nur abgeschlossene Laeufe, nie den eigenen ($OwnRunId),
+# Test-CiSeenGreen: hat dieser Stand schon einen gruenen vollen Lauf dieses Workflows? Fuer den Job seen in free-gates.yml und
+# genericity.yml (scripts/ci_seen_green.ps1, nur beim Push auf main). Derselbe Stand ist derselbe Commit oder, mit -Tree, ein Commit mit
+# demselben Git-Baum (head_commit.tree_id des Laufs): Der Merge-Commit der Anfrage "Sammel-Zweig -> main" hat den Inhalt des
+# geprueften Sammel-Zweigs, aber eine neue ID. Zaehlt nur abgeschlossene Laeufe, nie den eigenen ($OwnRunId),
 # nie Laeufe auf main (ein uebersprungener main-Lauf endet auch mit success und zaehlte sonst spaeter als geprueft), nie Teil-Laeufe
 # (Test-CiPartialRun: Auswahl, free-gates eines Arbeits-Zweigs). Der juengste dieser Laeufe entscheidet: ein spaeterer roter schlaegt
 # einen frueheren gruenen.
 function Test-CiSeenGreen {
-    param([object[]]$Runs, [Parameter(Mandatory)][string]$Workflow, [Parameter(Mandatory)][string]$Sha, [long]$OwnRunId)
+    param([object[]]$Runs, [Parameter(Mandatory)][string]$Workflow, [Parameter(Mandatory)][string]$Sha, [string]$Tree, [long]$OwnRunId)
     $done = @($Runs | Where-Object {
-            $_ -and ("$($_.name)" -eq $Workflow -or "$($_.path)" -like "*/$Workflow.yml") -and "$($_.head_sha)".StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -and
+            $_ -and ("$($_.name)" -eq $Workflow -or "$($_.path)" -like "*/$Workflow.yml") -and
+            ("$($_.head_sha)".StartsWith($Sha, [StringComparison]::OrdinalIgnoreCase) -or ($Tree -and "$($_.head_commit.tree_id)" -eq $Tree)) -and
             [long]$_.id -ne $OwnRunId -and "$($_.head_branch)" -ne 'main' -and "$($_.status)" -eq 'completed' -and -not (Test-CiPartialRun $_)
         } | Sort-Object { [datetime]$_.created_at } -Descending)
     return ($done.Count -gt 0 -and "$($done[0].conclusion)" -eq 'success')

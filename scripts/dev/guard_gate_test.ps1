@@ -260,7 +260,7 @@ try {
     # enforce_owner_rules laedt die Charta-Sperren aus scripts/lib (Repo-Ordner ueber dem Hook-Ordner).
     New-Item -ItemType Directory -Force (Join-Path $real 'scripts\lib') | Out-Null
     # sprint_end_guard laedt scripts/lib/sprint_end.ps1 (Erkennung) und nach einem Treffer sprint_end_data.ps1 samt Bibliotheken.
-    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1', 'github_runs.ps1', 'sprint_end.ps1', 'sprint_end_data.ps1', 'docker_cleanup_select.ps1', 'version_pins.ps1') { Copy-Item (Join-Path $repo "scripts\lib\$l") (Join-Path $real 'scripts\lib\') }
+    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1', 'github_runs.ps1', 'github_app.ps1', 'sprint_end.ps1', 'sprint_end_data.ps1', 'docker_cleanup_select.ps1', 'version_pins.ps1') { Copy-Item (Join-Path $repo "scripts\lib\$l") (Join-Path $real 'scripts\lib\') }
     [System.IO.File]::WriteAllText((Join-Path $real '.claude\no_push.txt'), "x`n")
     $rh = Join-Path $real '.claude\hooks'
     # Jeder Fall muss ueber das echte Tor sperren; mit einem Tor, das alles ueberspringt, muss er durchrutschen (Gegenprobe:

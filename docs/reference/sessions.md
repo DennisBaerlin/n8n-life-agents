@@ -90,6 +90,31 @@ Das Parallel-Limit kommt aus `scripts/lib/test_capacity.ps1` (anzeigen und setze
 
 **Push-Sperre:** Soll nichts nach GitHub, setzt die Leitung `.\scripts\set_no_push.ps1 -On`, noch bevor ein Brief das Pushen erwähnt; aufheben kann nur der Owner im Terminal (`-Off`). Ist sie gesetzt, steht der Befehl `.\scripts\set_no_push.ps1 -Off` auf derselben Karte wie die Merge-/Release-Frage, damit das Ja nicht auf einen zweiten Klick wartet.
 
+## Hochladen über die App
+
+Claude erreicht GitHub nur über die App `life-agents-claude` (Rechte: `config/process.json` `app_permissions`). `scripts/lib/github_app.ps1` erzeugt aus dem Schlüssel `%USERPROFILE%\.lifeagents\claude-app.pem` und der App-ID in `claude-app.json` daneben ein Installations-Token, nur im Speicher und je Repo gecacht, bis es weniger als 5 Minuten gilt. Fehlt der Schlüssel, bricht jeder Aufruf mit Meldung ab; einen Rückfall auf den Owner-Zugang gibt es nicht. `push_branch.ps1` pusht mit `-c credential.helper=` (leert die Helfer-Liste samt dem `gh`-Helfer des Owners) und dem Token als `http.extraheader` über `GIT_CONFIG_*`, nie in der Befehlszeile; `gh` bekommt `GH_TOKEN`. Jede Ausgabe läuft durch `Hide-GitHubAppToken`. Ein Remote per SSH lehnt das Skript ab. Test ohne Netz und ohne echten Schlüssel: `scripts/dev/github_app_test.ps1`.
+
+Am Hauptstand: Pflicht-Checks laut `config/process.json` `github_gate`; `free-gates` und `genericity` starten bei jeder Anfrage auf `main`, der Schritt `gate` im Job `seen` überspringt die Prüf-Jobs nach den Pfad-Filtern ihres Push-Blocks (`scripts/lib/ci_required_run.ps1`), der Sammel-Job `<workflow>-result` wertet alle Jobs. Den Check `regeln` setzt `.github/workflows/rules.yml` mit Skript und Zonen-Liste aus `main` (`scripts/lib/rule_changes.ps1`). Ein Lauf mit gleichem Git-Baum zählt als gesehen (`Test-CiSeenGreen -Tree`). Rot an der Anfrage: `.\scripts\dev\integ_culprit.ps1 -RunId <Lauf-Nummer>[,<weitere>]`.
+
+**Inventar der GitHub-Zugriffe am Rechner** (Stand C1):
+
+| Stelle | Zugriff | Künftig |
+|---|---|---|
+| `scripts/dev/push_branch.ps1` | `git push`, `gh workflow run` | App-Token |
+| `scripts/lib/github_runs.ps1` und alle Nutzer (`check_ci_status`, `main_push_guard`, `answer_guard`, `rule_guards`, `gate_timing_report`, `auslastung`, `release_ready`, `session_watch`, `integ_culprit`) | REST lesend, Handstart | App-Token |
+| `scripts/ci_seen_green.ps1`, `scripts/ci_job_budget.ps1` | REST lesend | in der CI mit `GITHUB_TOKEN`, am Rechner nicht genutzt |
+| Hinweise `gh workflow run …` (`bootstrap_test_db`, `ci_images`, `local_runs`, Text der GRÜN-SPERRE in `rule_guards`, Skill `test-task`) und `gh run rerun`/`gh run watch` (Release-Ablauf, `watch_bounded`) | Handstart, lesend | App-Token als `GH_TOKEN` (`Get-GitHubAppToken`) |
+| `scripts/sign_release.ps1` | `gh release download/upload/edit`, `gh run list` | fällt mit C2 weg |
+| `scripts/build_master_image.ps1` | Anmeldung und Upload bei `ghcr.io` | fällt mit C2 weg |
+| `scripts/live_update.ps1` | `gh release view` | lesend ohne Anmeldung (öffentliches Repo) |
+| Skills `privacy-deep-review`, `session-hygiene` | `gh release list/view`, `gh pr list`, `gh issue list` | lesend ohne Anmeldung |
+| Skill `privacy-incident` | `gh release edit` | fällt mit C2 weg |
+| `scripts/ci_images.ps1 -Mirror/-Check` | `crane auth login ghcr.io` | nur in der CI |
+| Hooks `dev_cycle_guard`, `enforce_no_push`, `enforce_wait_bound` | erkennen `gh`-Befehle am Text | kein Zugriff |
+| `provisioning/`, Desktop-App | Release- und Abbild-Download | anonym, nicht am Rechner des Owners |
+
+Anmeldungen am Rechner (nur nachgesehen, ob es sie gibt): `ghcr.io` (Docker-Anmeldung im Windows-Anmeldespeicher, fällt mit C2 weg); Git für `github.com` über den Helfer `gh auth git-credential` in der Benutzer-`.gitconfig` samt `gh`-Anmeldung, dazu systemweit der Helfer `manager`. Einen Windows-Eintrag `git:https://github.com` gibt es nicht.
+
 ## Stehende Owner-Freigaben und -Entscheide
 
 Gelten, bis der Owner sie widerruft; was hier nicht steht, braucht sein Wort im Einzelfall.

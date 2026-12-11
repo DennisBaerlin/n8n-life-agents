@@ -107,7 +107,9 @@ foreach ($wf in 'ci', 'free-gates', 'genericity') {
     $jobs = @([regex]::Matches(($text -split '(?m)^jobs:\s*$', 2)[1], '(?m)^  ([a-z][a-z0-9-]*):\s*$') | ForEach-Object { $_.Groups[1].Value })
     $needs = [regex]::Match($text, '(?ms)^  job-budget:\s*$.*?^    needs:\s*\[([^\]]*)\]')
     $got = @($needs.Groups[1].Value -split '\s*,\s*' | Where-Object { $_ } | Sort-Object)
-    $want = @($jobs | Where-Object { $_ -ne 'job-budget' } | Sort-Object)
+    # Ausgenommen sind Jobs, die selbst auf job-budget warten (Sammel-Jobs <workflow>-result): Sie laufen danach, nicht davor.
+    $after = @($jobs | Where-Object { [regex]::IsMatch($text, ('(?ms)^  ' + [regex]::Escape($_) + ':\s*$(?:(?!^  \S).)*?^    needs:\s*\[[^\]]*\bjob-budget\b')) })
+    $want = @($jobs | Where-Object { $_ -ne 'job-budget' -and $after -notcontains $_ } | Sort-Object)
     Check "$wf.yml: job-budget wartet auf alle Jobs" ($needs.Success -and ($got -join ',') -ceq ($want -join ',')) "needs=$($got -join ',') jobs=$($want -join ',')"
 }
 

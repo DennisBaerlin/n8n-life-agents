@@ -67,5 +67,25 @@ $r = Get-IntegCulprits $items @((New-TestJob 'free-gates' 'suite-compose (backup
 Assert 'zwei Jobs, zwei Zweige: kein Gesamturteil' ($null -eq (Get-IntegCulpritVerdict $r))
 Assert 'keine roten Jobs: kein Gesamturteil' ($null -eq (Get-IntegCulpritVerdict @()))
 
+Write-Host '(5) Sammel-Jobs und Laeufe einer Anfrage'
+$r = Get-IntegCulprits $items @((New-TestJob 'free-gates' 'suite-compose (backup_3)'), (New-TestJob 'free-gates' 'free-gates-result')) $map $scripts $gen
+Assert 'Sammel-Job neben rotem Job zaehlt nicht' (@($r).Count -eq 1 -and (Get-IntegCulpritVerdict $r) -eq 'feat/backup') $r
+$r = Get-IntegCulprits $items @(New-TestJob 'genericity' 'genericity-result') $map $scripts $gen
+Assert 'Sammel-Job allein rot: unklar' (@($r).Count -eq 1 -and $r[0].Unclear -and -not @($r[0].Candidates).Count) $r
+$r = Get-IntegCulprits $items @((New-TestJob 'free-gates' 'suite-compose (backup_3)'), (New-TestJob 'free-gates' 'free-gates-teil')) $map $scripts $gen
+Assert 'Sammel-Job im Teil-Lauf neben rotem Job zaehlt nicht' (@($r).Count -eq 1 -and $r[0].Name -eq 'suite-compose (backup_3)') $r
+$r = Get-IntegCulprits $items @((New-TestJob 'free-gates' 'free-gates-result'), (New-TestJob 'genericity' 'compose-stack-cold (lan)')) $map $scripts $gen
+Assert 'Sammel-Job eines anderen Laufs bleibt' (@($r | Where-Object Name -EQ 'free-gates-result').Count -eq 1) $r
+$pr = { param($id, $sha, $ev = 'pull_request', $base = 'main') [pscustomobject]@{ id = $id; head_sha = $sha; head_branch = 'integ/s1'; event = $ev; pull_requests = @([pscustomobject]@{ base = [pscustomobject]@{ ref = $base } }) } }
+$src = Get-IntegCulpritRunSource @((& $pr 11 'aaa'), (& $pr 12 'aaa'))
+Assert 'Laeufe einer Anfrage: Kopf und Zweig' ($src.Tip -eq 'aaa' -and $src.Branch -eq 'integ/s1') $src
+foreach ($c in @(@{ n = 'verschiedene Staende'; r = @((& $pr 11 'aaa'), (& $pr 12 'bbb')); m = 'verschiedenen' },
+        @{ n = 'Handstart statt Anfrage'; r = @(& $pr 11 'aaa' 'workflow_dispatch'); m = 'keiner Anfrage' },
+        @{ n = 'Anfrage auf anderen Zweig'; r = @(& $pr 11 'aaa' 'pull_request' 'integ/s2'); m = 'keiner Anfrage' },
+        @{ n = 'keine Laeufe'; r = @(); m = 'keine Laeufe' })) {
+    $msg = try { Get-IntegCulpritRunSource $c.r | Out-Null; '' } catch { $_.Exception.Message }
+    Assert "Lauf-Eingang verweigert: $($c.n)" ($msg -match $c.m) $msg
+}
+
 Write-Host "integ_culprit_test: $($script:passes) bestanden, $($script:fails) fehlgeschlagen."
 exit $script:fails

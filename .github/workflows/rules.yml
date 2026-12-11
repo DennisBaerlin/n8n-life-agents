@@ -1,0 +1,47 @@
+# Check "regeln" an jeder Anfrage auf main: welche geaenderten Dateien zur geschuetzten Zone und welche zum Wissen gehoeren, mit den
+# geaenderten Zeilen (Rechnung scripts/lib/rule_changes.ps1, Listen in config/process.json). Titel "ändert Regeln: N Dateien" (neutral)
+# oder "keine Regel-Datei" (success), failure nur, wenn die Rechnung selbst scheitert. Pflicht-Check der Regel fuer main.
+#
+# Sicherheit (pull_request_target laeuft mit Schreibrecht im Kontext von main, auch bei Anfragen von Forks):
+#  - Ablauf-Datei, Skript und Zonen-Liste kommen aus main: Checkout ohne ref = der Stand von main, nie der Kopf der Anfrage.
+#  - Von der Anfrage laeuft kein Code: nur git fetch und git diff (ohne externe Diff-Programme, ohne textconv).
+#  - Rechte nur contents: read und checks: write, keine Schluessel, persist-credentials: false (die Anfrage ist oeffentlich lesbar).
+#  - Werte der Anfrage gehen nur ueber env in den Schritt, nie in den Skript-Text (keine Einschleusung).
+name: rules
+
+on:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] kein Code der Anfrage laeuft, Skript und Zonen-Liste aus main (Kopf)
+    types: [opened, synchronize, reopened]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: rules-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  regeln-rechnen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - name: Checkout (Stand von main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # merge-base mit dem Kopf der Anfrage
+
+      - name: Regel-Dateien der Anfrage
+        shell: pwsh
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . ./scripts/lib/rule_changes.ps1
+          $r = Invoke-RuleCheck -Repo $env:REPO -Number $env:PR_NUMBER -HeadSha $env:HEAD_SHA -Token $env:GH_TOKEN
+          if ($r.Conclusion -eq 'failure') { exit 1 }

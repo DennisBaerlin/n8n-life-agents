@@ -1,5 +1,5 @@
 {
-  "_doc": "Ablauf-Datei: jeder Schritt eines Sprints genau einmal, mit Stufe und Rolle; Modell und Denkstufe je Rolle, die als Session läuft; Höchstzahl gleichzeitiger Sessions; Namen der Skills; geschützte Zone; Grenz-Dateien. Leser: scripts/lib/process.ps1, Prüfung: scripts/dev/process_test.ps1. Stufen: gate = hartes Tor bei GitHub, lock = Sperre am Rechner, text = bewusst nur Text, evidence = Beleg der Technik, owner = Ja des Owners (Weg in owner_via: card = Erlauben-Karte der App, github = Ja bei GitHub, window = Owner- oder App-Fenster, chat = Worte im Chat, nur wo nichts freigegeben wird). open = Angabe ist noch nicht fest, das genannte Paket legt sie fest; 'offen, C2' in owner_via heißt dasselbe für den Weg. Muster: ** = beliebig viele Ordner, * = innerhalb eines Ordners. Geschützt ist, was ein include trifft und kein exclude; alles andere gehört nicht zur Zone. until = Übergangs-Eintrag, das genannte Paket nimmt ihn heraus. announced = die Datei gibt es noch nicht. today = heutiger Skill oder Agent; on_demand = startet nur auf Zuruf. retired = fällt weg, removed_by = das Paket, das es abbaut, calendar_only = steht nur im Kalender, nicht im Repo.",
+  "_doc": "Ablauf-Datei: jeder Schritt eines Sprints genau einmal, mit Stufe und Rolle; Modell und Denkstufe je Rolle, die als Session läuft; Höchstzahl gleichzeitiger Sessions; Namen der Skills; geschützte Zone; Grenz-Dateien. Leser: scripts/lib/process.ps1, Prüfung: scripts/dev/process_test.ps1. Stufen: gate = hartes Tor bei GitHub, lock = Sperre am Rechner, text = bewusst nur Text, evidence = Beleg der Technik, owner = Ja des Owners (Weg in owner_via: card = Erlauben-Karte der App, github = Ja bei GitHub, window = Owner- oder App-Fenster, chat = Worte im Chat, nur wo nichts freigegeben wird). open = Angabe ist noch nicht fest, das genannte Paket legt sie fest; 'offen, C2' in owner_via heißt dasselbe für den Weg. Muster: ** = beliebig viele Ordner, * = innerhalb eines Ordners. Geschützt ist, was ein include trifft und kein exclude; alles andere gehört nicht zur Zone. until = Übergangs-Eintrag, das genannte Paket nimmt ihn heraus. announced = die Datei gibt es noch nicht. today = heutiger Skill oder Agent; on_demand = startet nur auf Zuruf. retired = fällt weg, removed_by = das Paket, das es abbaut, calendar_only = steht nur im Kalender, nicht im Repo. knowledge = Wissen: Muster der Dateien, deren geänderte Zeilen der Check regeln getrennt von der Zone zeigt; was zugleich in der Zone liegt, zählt als Zone. github_gate = Pflicht-Checks der Regel für main bei GitHub, alle aus der Quelle GitHub Actions. app_permissions = Rechte von Claudes App-Kennung bei GitHub: allowed die erlaubten, never die festen Verbote; den Vergleich mit GitHub baut D3, bis dahin prüft process_test nur die Form.",
   "version": 1,
   "limits": { "max_sessions": 5 },
   "roles": {
@@ -52,7 +52,7 @@
           "text": "Einspielen in den Sammel-Zweig. Ein Skript prüft: alle Belege für diesen Stand da, nur Dateien aus dem Brief geändert, geschützte Zone unberührt. Ausnahme: Der Brief nennt die Datei der geschützten Zone." },
         { "id": "work.9", "stage": ["gate"], "role": ["tech"],
           "text": "Großer Lauf auf dem Sammel-Zweig." },
-        { "id": "work.10", "stage": ["gate", "owner"], "owner_via": ["github"], "role": ["owner"], "open": "C1",
+        { "id": "work.10", "stage": ["gate", "owner"], "owner_via": ["github"], "role": ["owner"],
           "text": "Dein Ja bei GitHub bringt den Sammel-Zweig in den Hauptstand." }
       ]
     },
@@ -214,6 +214,9 @@
       { "path": "scripts/lib/docker_cleanup_select.ps1" },
       { "path": "scripts/lib/dotenv.ps1" },
       { "path": "scripts/lib/github_runs.ps1" },
+      { "path": "scripts/lib/github_app.ps1" },
+      { "path": "scripts/lib/rule_changes.ps1" },
+      { "path": "scripts/lib/ci_required_run.ps1" },
       { "path": "scripts/lib/lead_start_text.ps1" },
       { "path": "scripts/lib/lint_allowlist.ps1" },
       { "path": "scripts/lib/live_read.ps1" },
@@ -236,6 +239,13 @@
       { "path": "*/**/CLAUDE.md", "until": "F1" }
     ],
     "exclude": ["scripts/dev/*_test.ps1", "tests/*/**"]
+  },
+  "knowledge": ["*/**/CLAUDE.md", "docs/reference/**"],
+  "github_gate": ["prek", "gitleaks", "free-gates-result", "genericity-result", "regeln"],
+  "app_permissions": {
+    "app": "life-agents-claude",
+    "allowed": { "contents": "write", "metadata": "read", "pull_requests": "write", "actions": "write", "workflows": "write", "administration": "read" },
+    "never": ["administration: write", "secrets", "checks: write", "statuses: write"]
   },
   "limit_files": ["scripts/build/size_budget.json", "scripts/build/*allowlist*.json", "tests/util/*allowlist*.json"]
 }

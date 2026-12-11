@@ -113,6 +113,25 @@ try {
     $r = Run-Push $repo @('-Branch', 'feat/probe')
     Check '09_tote_sperre_ignoriert' ($r.code -eq 0 -and -not (Test-Path $lock)) $r
 
+    # 09b: Kopf steht schon auf GitHub -> nichts hochgeladen, kein Lauf (auch nicht mit -All), Exit 0, Meldung nennt den Handstart
+    $r = Run-Push $repo @('-Branch', 'feat/probe')
+    Check '09b_nichts_hochzuladen_kein_lauf' ($r.code -eq 0 -and -not $r.gh -and $r.out -match 'Nichts hochgeladen' -and $r.out -match 'workflow_run\.ps1 -Workflow ci -Ref feat/probe') $r
+    $r = Run-Push $repo @('-Branch', 'feat/probe', '-All')
+    Check '09c_nichts_hochzuladen_auch_mit_all_kein_lauf' ($r.code -eq 0 -and -not $r.gh -and $r.out -match 'Nichts hochgeladen') $r
+    # 09d: Ausgabe eines Pre-Push-Hakens (auch eine Zeile mit Leerzeichen am Anfang) macht aus "aktuell" kein "hochgeladen";
+    # ein echter Push danach startet den Lauf wie bisher. Zeile mit Tab nur, wo git sie als Hochlade-Zeile schreibt.
+    $hk = Join-Path $root 'hooks09'; New-Item -ItemType Directory -Force $hk | Out-Null
+    [IO.File]::WriteAllText((Join-Path $hk 'pre-push'), "#!/bin/sh`necho ' eingerueckte Zeile des Hakens'`necho 'Haken sagt hallo'`nexit 0`n", $Utf8)
+    Invoke-SandboxGit @('config', 'core.hooksPath', ($hk -replace '\\', '/')) $repo
+    $r = Run-Push $repo @('-Branch', 'feat/probe')
+    Check '09d_haken_ausgabe_ohne_hochladen_kein_lauf' ($r.code -eq 0 -and -not $r.gh -and $r.out -match 'Nichts hochgeladen') $r
+    Write-SandboxFile 'e.txt' "neu`n"
+    Invoke-SandboxGit @('add', '-A') $repo
+    Invoke-SandboxGit @('commit', '-qm', 'neu') $repo
+    $r = Run-Push $repo @('-Branch', 'feat/probe')
+    Check '09e_neuer_commit_startet_ci' ($r.code -eq 0 -and $r.gh -match 'workflow run ci\.yml --ref feat/probe' -and $r.out -notmatch 'Nichts hochgeladen') $r
+    & git -C $repo config --unset core.hooksPath
+
     # 10: Stempel fehlt -> verweigert
     $r = Run-Push $repo @('-Branch', 'feat/probe', '-StampScript', $stampBad)
     Check '10_stempel_fehlt_verweigert' ($r.code -eq 2 -and $r.out -match 'Stempel' -and -not $r.gh) $r
@@ -190,7 +209,9 @@ try {
     Check '19_all_auf_integ_verweigert_ohne_push' ($r.code -eq 2 -and $r.out -match 'Anfrage nach main' -and -not $r.gh -and -not $r.down -and -not (Remote-Has 'integ/alles')) $r
     $r = Run-Push $repo @('-Branch', 'integ/alles', '-NoRuns')
     Check '20_noruns_auf_integ_geht' ($r.code -eq 0 -and (Remote-Has 'integ/alles') -and -not $r.gh) $r
-    $r = Run-Push $repo @('-Branch', 'feat/ohne-ordner', '-All')
+    # Ein Zweig, der auf GitHub noch fehlt: Auf einem schon hochgeladenen Kopf startet -All nichts (09c).
+    Invoke-SandboxGit @('branch', 'feat/alle-drei', 'feat/ohne-ordner') $repo
+    $r = Run-Push $repo @('-Branch', 'feat/alle-drei', '-All')
     Check '21_all_auf_arbeits_zweig_startet_alle_drei' ($r.code -eq 0 -and (Get-Started $r) -eq 'ci,free-gates,genericity') $r
 
     # 24-30: GitHub-Remote nur ueber Claudes App-Kennung. Der Push geht per pushInsteadOf in das Wegwerf-Remote, das Skript sieht die
@@ -240,6 +261,9 @@ try {
     $logs = (@(Get-ChildItem $logDir -Filter '*.log') | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
     Check '30_token_nie_in_ausgabe_oder_log' (-not $r.out.Contains($fake) -and -not $r.out.Contains($basic) -and -not $logs.Contains($fake) -and -not $logs.Contains($basic)) $r
     $ghFail = Save (Join-Path $root 'gh_fail.ps1') "Write-Output `"abgelehnt fuer `$env:GH_TOKEN`"; exit 1"
+    # Ein neuer Kopf: Auf einem schon hochgeladenen startet das Skript keinen Lauf (09b), das Ablehnen von gh waere nicht erreicht.
+    $script:sandbox = $repo4
+    Write-SandboxFile 'g.txt' "neu`n"; Invoke-SandboxGit @('add', '-A') $repo4; Invoke-SandboxGit @('commit', '-qm', 'neu') $repo4
     $r = Run-Push $repo4 @('-Branch', 'feat/probe', '-TokenScript', $tokenScript, '-GhScript', $ghFail)
     Check '30b_gh_fehler_geschwaerzt' ($r.code -eq 3 -and $r.out -match 'abgelehnt fuer \*\*\*' -and -not $r.out.Contains($fake)) $r
 

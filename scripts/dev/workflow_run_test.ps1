@@ -59,6 +59,52 @@ try {
     $r = Invoke-Run @('-RerunFailed', '12345') "throw ('abgelehnt, Kopfzeile Bearer ' + `$Token)"
     Check 'abgelehnt: Exit 1, Token nicht in der Ausgabe' ($r.Code -eq 1 -and -not $r.Out.Contains($fake)) "(Exit $($r.Code)) $($r.Out)"
 
+    Write-Host 'Protokolle gescheiterter Jobs (-LogFailed):'
+    $log2 = Join-Path $tmp 'calls.jsonl'
+    # Mehrere Abrufe: jeder Aufruf haengt eine Zeile an; die Antworten sind erfunden (Jobliste, Protokolle als Text).
+    $restLog = @'
+param($Method, $Uri, $Token, $Body)
+Add-Content -LiteralPath '__LOG2__' -Value (@{ m = $Method; u = $Uri; t = $Token; b = $Body } | ConvertTo-Json -Compress)
+if ($Uri -like '*/actions/runs/777/jobs*') { return [pscustomobject]@{ jobs = @([pscustomobject]@{ id = 11; name = 'Job A'; conclusion = 'failure' }, [pscustomobject]@{ id = 12; name = 'Job B'; conclusion = 'success' }, [pscustomobject]@{ id = 13; name = 'Job C'; conclusion = 'timed_out' }) } }
+if ($Uri -like '*/actions/runs/888/jobs*') { return [pscustomobject]@{ jobs = @([pscustomobject]@{ id = 21; name = 'Job X'; conclusion = 'success' }) } }
+if ($Uri -like '*/actions/jobs/11/logs') { return ((1..200 | ForEach-Object { "zeile A$_" }) -join "`n") }
+if ($Uri -like '*/actions/jobs/13/logs') { return "nur eine Zeile C, Kopfzeile Bearer $Token" }
+throw ('unerwartet ' + $Uri)
+'@ -replace '__LOG2__', $log2
+    function Invoke-LogRun([string[]]$ScriptArgs, [string]$Rest = $restLog) {
+        Remove-Item -LiteralPath $log2 -ErrorAction SilentlyContinue
+        $cmd = "& '$script' $($ScriptArgs -join ' ') -TokenScript '$tokenScript' -Rest ([scriptblock]::Create(@'`n$Rest`n'@)) *>&1; exit `$LASTEXITCODE"
+        $out = @(& $shell -NoProfile -NonInteractive -Command $cmd) -join "`n"
+        $calls = if (Test-Path $log2) { @([System.IO.File]::ReadAllLines($log2) | ForEach-Object { $_ | ConvertFrom-Json }) } else { @() }
+        return [pscustomobject]@{ Code = $LASTEXITCODE; Out = $out; Calls = $calls }
+    }
+    $r = Invoke-LogRun @('-LogFailed', '777')
+    Check 'Exit 0; erst die Jobliste des Laufs, dann nur die gescheiterten Jobs (11, 13), nur GET mit App-Token' ($r.Code -eq 0 -and $r.Calls.Count -eq 3 -and $r.Calls[0].u -like '*/actions/runs/777/jobs*' -and
+        $r.Calls[1].u -like '*/actions/jobs/11/logs' -and $r.Calls[2].u -like '*/actions/jobs/13/logs' -and -not @($r.Calls | Where-Object { $_.m -ne 'GET' -or $_.t -cne $fake -or $_.b }).Count) "(Exit $($r.Code)) $($r.Out) $($r.Calls | ConvertTo-Json -Compress)"
+    Check 'je Job eine Kopfzeile mit dem Namen; Job B (gruen) fehlt' ($r.Out -match 'Job A' -and $r.Out -match 'Job C' -and $r.Out -notmatch 'Job B') $r.Out
+    Check 'Standard: die letzten 80 Zeilen (A121..A200), nicht mehr' ($r.Out -match 'zeile A200' -and $r.Out -match 'zeile A121(\r?\n|$)' -and $r.Out -notmatch 'zeile A120(\r?\n|$)') $r.Out
+    Check 'Token im Protokoll wird geschwaerzt' (-not $r.Out.Contains($fake) -and $r.Out -match 'nur eine Zeile C') $r.Out
+    $r = Invoke-LogRun @('-LogFailed', '777', '-Lines', '5')
+    Check '-Lines 5: genau fuenf Zeilen von Job A' ($r.Out -match 'zeile A196(\r?\n|$)' -and $r.Out -notmatch 'zeile A195(\r?\n|$)') $r.Out
+    $r = Invoke-LogRun @('-LogFailed', '888')
+    Check 'kein gescheiterter Job: Exit 0, Hinweis, kein Protokoll-Abruf' ($r.Code -eq 0 -and $r.Calls.Count -eq 1 -and $r.Out -match 'Kein gescheiterter Job') "(Exit $($r.Code)) $($r.Out)"
+    $restOneBad = $restLog.Replace('if ($Uri -like ''*/actions/jobs/11/logs'')', 'if ($Uri -like ''*/actions/jobs/11/logs'') { throw ''Zeitueberschreitung'' }; if ($false)')
+    $r = Invoke-LogRun @('-LogFailed', '777') $restOneBad
+    Check 'Protokoll eines Jobs nicht lesbar: Job C wird trotzdem gelesen, Exit 1, der Fehler nennt Job A' ($r.Code -eq 1 -and $r.Calls.Count -eq 3 -and $r.Out -match 'Protokoll von Job Job A nicht lesbar' -and $r.Out -match 'nur eine Zeile C') "(Exit $($r.Code)) $($r.Out)"
+    $r = Invoke-LogRun @('-LogFailed', '777') "param(`$Method, `$Uri, `$Token, `$Body) throw ('abgelehnt, Kopfzeile Bearer ' + `$Token)"
+    Check 'GitHub lehnt ab: Exit 1, Token nicht in der Ausgabe' ($r.Code -eq 1 -and -not $r.Out.Contains($fake)) "(Exit $($r.Code)) $($r.Out)"
+    foreach ($case in @(
+            @('Lauf-Nummer keine Zahl', @('-LogFailed', "'1;x'")),
+            @('Protokolle zusammen mit Handstart', @('-LogFailed', '777', '-Workflow', 'ci')),
+            @('Protokolle zusammen mit Neustart', @('-LogFailed', '777', '-RerunFailed', '777')),
+            @('Protokolle mit Zweig', @('-LogFailed', '777', '-Ref', 'main')),
+            @('Protokolle mit Eingaben', @('-LogFailed', '777', '-Field', 'a=1')),
+            @('Zeilenzahl 0', @('-LogFailed', '777', '-Lines', '0')),
+            @('Zeilenzahl 501', @('-LogFailed', '777', '-Lines', '501')))) {
+        $r = Invoke-LogRun $case[1]
+        Check "Eingabe unbrauchbar: $($case[0]) (kein Abruf)" ($r.Code -ne 0 -and $r.Calls.Count -eq 0) "(Exit $($r.Code)) $($r.Out)"
+    }
+
     Write-Host 'Eingabe unbrauchbar (Exit 2, kein Abruf):'
     foreach ($case in @(
             @('Workflow mit Pfad', @('-Workflow', "'../x'")),
@@ -94,7 +140,7 @@ try {
     [System.IO.File]::WriteAllText($tokenScript, "'$fake'", [System.Text.UTF8Encoding]::new($false))
 
     Write-Host 'Kein Hinweis-Text empfiehlt gh workflow run oder gh run rerun:'
-    $hits = @(& git -C $repo grep -n -I -E 'gh (workflow run|run rerun)' -- 'scripts/**.ps1' ':(exclude,glob)scripts/dev/*_test.ps1')
+    $hits = @(& git -C $repo grep -n -I -E 'gh (workflow run|run rerun|run view)' -- 'scripts/**.ps1' ':(exclude,glob)scripts/dev/*_test.ps1')
     Check 'scripts/ ohne gh workflow run und gh run rerun (Tests ausgenommen: sie pruefen, dass Sperren den Befehl erkennen)' ($hits.Count -eq 0) ($hits -join ' | ')
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

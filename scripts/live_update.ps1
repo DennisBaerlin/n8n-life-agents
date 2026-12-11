@@ -9,7 +9,7 @@
 #   .\scripts\live_update.ps1 -Tag v0.54.0                  Update starten, Anlauf pruefen, warten (Standard 20 min), doctor
 #   .\scripts\live_update.ps1 -Tag v0.54.0 -WaitOnly        nur warten und doctor (nach Exit 3, startet kein zweites Update)
 #   Test statt Produktiv-System: -Local [-Project <name>] (lokaler Test-Verbund; ohne Release-Pruefung auf GitHub)
-# Voraussetzungen: git-Tag vorhanden, GitHub-Release veroeffentlicht (kein Entwurf; `gh`), master laeuft.
+# Voraussetzungen: git-Tag vorhanden, GitHub-Release veroeffentlicht (kein Entwurf; Abruf ohne Anmeldung, scripts/lib/github_public.ps1), master laeuft.
 # Exit-Code: 0 = Tag live und doctor ohne ROT; 1 = abgelehnt, Ziel nicht erreichbar, nicht angelaufen (kein Protokoll) oder laut
 # Protokoll abgebrochen; 2 = Tag live, doctor meldet ROT; 3 = Frist um, Tag noch nicht live (das Update laeuft im Container
 # weiter; danach -WaitOnly).
@@ -36,9 +36,8 @@ if ($LASTEXITCODE -ne 0) { Write-Fail "Tag $Tag gibt es im Repo nicht (git fetch
 if ($Local) { $t = New-LiveTarget 'local' $Project }
 else {
     if (-not $WaitOnly) {
-        $rel = & gh release view $Tag --json isDraft 2>$null
-        if ($LASTEXITCODE -ne 0) { Write-Fail "GitHub-Release $Tag nicht gefunden: erst Release-Lauf und Signatur (release.yml, Job sign)."; exit 1 }
-        if (($rel | ConvertFrom-Json).isDraft) { Write-Fail "Release $Tag ist noch ein Entwurf: erst den Job sign in release.yml abwarten (er laeuft ohne eigenen Klick)."; exit 1 }
+        $rel = Get-LiveReleaseState $Tag -Slug (Get-GitHubRepoSlug $main)
+        if ($rel.State -ne 'veroeffentlicht') { Write-Fail $rel.Text; exit 1 }
     }
     $acc = Get-LiveAccess $main
     if (-not $acc) { Write-Fail 'LIVE_INSTANCE_HOST oder LIVE_INSTANCE_SSH_KEY fehlt in der .env des Haupt-Checkouts.'; exit 1 }

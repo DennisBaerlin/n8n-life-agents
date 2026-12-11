@@ -346,6 +346,100 @@ try {
     if (Test-Path $sb2) { & git -C $sb2 worktree prune 2>$null; Remove-Item -Recurse -Force $sb2 -ErrorAction SilentlyContinue }
 }
 
+Write-Host '(7c) Anfrage-Daten der Merge-Sperre ueber die App (kein gh, Abruf scheitert = gesperrt)'
+# Attrappe statt GitHub (ueberdeckt Invoke-GitHubRepoApi aus github_runs.ps1): Pfad -> Antwort oder Skriptblock; unbekannt = 404-Wurf.
+$script:fakeApi = @{}; $script:apiCalls = [System.Collections.Generic.List[string]]::new()
+function Invoke-GitHubRepoApi([string]$PathAndQuery) {
+    $script:apiCalls.Add($PathAndQuery)
+    if (-not $script:fakeApi.ContainsKey($PathAndQuery)) { throw "404 $PathAndQuery" }
+    $v = $script:fakeApi[$PathAndQuery]
+    if ($v -is [scriptblock]) { return (& $v) }
+    return $v
+}
+function Set-FakePr([string]$Number, [string]$Base, [string]$Head, [string[]]$Paths, [object]$Changed = $null) {
+    $script:fakeApi = @{
+        "pulls/$Number" = @{ base = @{ ref = $Base }; head = @{ sha = $Head }; changed_files = $(if ($null -ne $Changed) { $Changed } else { $Paths.Count }) }
+        "pulls/$Number/files?per_page=100&page=1" = @($Paths | ForEach-Object { @{ filename = $_ } })
+    }
+    $script:apiCalls.Clear()
+}
+$slug7c = 'example/repo'
+$h40 = 'a' * 40
+function Get-Pr([string]$Selector) { Get-PullRequestInfo $Selector -Slug $slug7c }
+
+Set-FakePr '12' 'integ/s5' $h40 @('docs/site/content/x.md', 'scripts/y.ps1')  # lint-ignore: erfundene Pfade
+$i = Get-Pr '12'
+Assert 'vollstaendige Antwort: Ziel, Kopf-Hash, Dateien' ($i -and $i.Base -eq 'integ/s5' -and $i.HeadOid -eq $h40 -and @($i.Files).Count -eq 2 -and $i.Files[0] -eq 'docs/site/content/x.md')  # lint-ignore: erfundene Pfade
+$i = Get-Pr 'https://github.com/example/repo/pull/12'
+Assert 'Adresse dieses Repos geht wie die Nummer' ($i -and $i.HeadOid -eq $h40)
+$script:apiCalls.Clear()
+foreach ($bad in @('', 'feat/x', '#12', '12 --admin', 'https://github.com/andere/repo/pull/12', 'https://evil.example/example/repo/pull/12')) {
+    Assert "Auswahl '$bad' ergibt keine Abfrage und keine Daten (gesperrt)" ($null -eq (Get-Pr $bad) -and $script:apiCalls.Count -eq 0)
+}
+Set-FakePr '12' 'main' $h40 @('a.txt', 'b.txt', 'c.txt') 5
+Assert 'unvollstaendige Dateiliste (changed_files 5, 3 Pfade): kein Ergebnis' ($null -eq (Get-Pr '12'))
+Set-FakePr '12' 'main' $h40 @('a.txt', 'a.txt')
+Assert 'doppelter Pfad: kein Ergebnis' ($null -eq (Get-Pr '12'))
+Set-FakePr '12' 'main' 'kein-hash' @('a.txt')
+Assert 'Kopf-Hash unlesbar: kein Ergebnis' ($null -eq (Get-Pr '12'))
+Set-FakePr '12' '' $h40 @('a.txt')
+Assert 'Ziel-Zweig fehlt: kein Ergebnis' ($null -eq (Get-Pr '12'))
+Set-FakePr '12' 'main' $h40 @('a.txt')
+$n = 0; $script:fakeApi['pulls/12'] = { $script:n7c++; @{ base = @{ ref = 'main' }; head = @{ sha = $(if ($script:n7c -ge 2) { 'b' * 40 } else { $h40 }) }; changed_files = 1 } }.GetNewClosure()
+$script:n7c = 0
+Assert 'Kopf-Hash aendert sich waehrend des Blaetterns: kein Ergebnis' ($null -eq (Get-Pr '12'))
+Set-FakePr '12' 'main' $h40 @('a.txt'); $script:fakeApi.Remove('pulls/12/files?per_page=100&page=1')
+Assert 'Dateiliste nicht abrufbar (Wurf): kein Ergebnis' ($null -eq (Get-Pr '12'))
+$script:fakeApi = @{}
+Assert 'Anfrage nicht abrufbar (Wurf): kein Ergebnis' ($null -eq (Get-Pr '12'))
+# Mehr als eine Seite
+$script:fakeApi = @{
+    'pulls/12' = @{ base = @{ ref = 'main' }; head = @{ sha = $h40 }; changed_files = 150 }
+    'pulls/12/files?per_page=100&page=1' = @(1..100 | ForEach-Object { @{ filename = "d/f$_.txt" } })
+    'pulls/12/files?per_page=100&page=2' = @(101..150 | ForEach-Object { @{ filename = "d/f$_.txt" } })
+}
+$i = Get-Pr '12'
+Assert '150 Dateien auf zwei Seiten: alle da' ($i -and @($i.Files).Count -eq 150)
+
+# Durch das Tor: kein gh, Abruf scheitert -> gesperrt
+Clear-GitEnvironment
+$sb3 = Join-Path ([System.IO.Path]::GetTempPath()) ('rule_guards_pr_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$ghDir = Join-Path $sb3 'bin'; $ghLog = Join-Path $sb3 'gh_calls.txt'
+$prevPath = $env:PATH
+try {
+    New-Item -ItemType Directory -Force -Path $ghDir | Out-Null
+    $sandbox = $sb3
+    Initialize-GitSandbox $sb3
+    Invoke-SandboxGit @('config', 'user.email', 'test@example.test'); Invoke-SandboxGit @('config', 'user.name', 'Test')
+    Write-SandboxFile 'README.md' "x`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'base')
+    # gh-Attrappe: protokolliert jeden Aufruf und liefert eine gueltige Anfrage (mit gh liefe die Sperre damit durch)
+    [System.IO.File]::WriteAllText((Join-Path $ghDir 'gh.ps1'), "Add-Content -LiteralPath '$ghLog' -Value (`$args -join ' ')`n'{`"baseRefName`":`"feat/x`",`"headRefOid`":`"$h40`",`"files`":[{`"path`":`"scripts/y.ps1`"}]}'`n")  # lint-ignore: erfundene Pfade
+    $env:PATH = $ghDir + [System.IO.Path]::PathSeparator + $env:PATH
+    $script:fakeApi = @{}
+    $r = Invoke-RuleGuards 'gh pr merge 12 --squash' $sb3 'local_a' $sb3
+    Blocks 'Abruf scheitert: gesperrt mit "nicht pruefbar"' $r 'nicht pruefbar'
+    Assert 'die Sperre ruft kein gh' (-not (Test-Path $ghLog))
+    Set-FakePr '12' 'feat/x' $h40 @('scripts/y.ps1')  # lint-ignore: erfundener Pfad
+    Passes 'Abruf gelingt, Ziel Arbeits-Branch, keine UI-Datei: frei' (Invoke-RuleGuards 'gh pr merge 12 --squash' $sb3 'local_a' $sb3)
+    Assert 'gh auch dann nicht gerufen' (-not (Test-Path $ghLog))
+    Set-FakePr '12' 'integ/s5' $h40 @('packages/demo/locales/de.json')  # lint-ignore: erfundener Pfad
+    Blocks 'UI-Datei nach integ ohne Vermerk: ABNAHME-SPERRE wie bisher' (Invoke-RuleGuards 'gh pr merge 12' $sb3 'local_a' $sb3) 'ABNAHME-SPERRE'
+    Blocks 'ohne Nummer: gesperrt (nicht pruefbar)' (Invoke-RuleGuards 'gh pr merge --auto' $sb3 'local_a' $sb3) 'nicht pruefbar'
+    # R13 getrennt: Invoke-RuleGuards bricht nach der Abnahme-Regel ab, die Gruen-Regel braucht ein eigenes PrInfo ueber dieselbe Funktion
+    $script:fakeApi = @{ }
+    $prReal = { param($sel) Get-PullRequestInfo $sel -Slug $slug7c }
+    $branchOf = { 'feat/x' }; $resolveOf = { param($rev) $null }; $hasNone = { param($a, $r) $false }
+    Blocks 'Gruen-Sperre: Abruf scheitert -> nicht pruefbar' (Test-IntegGreenRule 'gh pr merge 12' $branchOf $resolveOf $hasNone { @() } { param($r) @() } $prReal { $false } $sb3) 'nicht pruefbar'
+    Set-FakePr '12' 'integ/s5' $h40 @('scripts/y.ps1')  # lint-ignore: erfundener Pfad
+    $script:fakeRuns = @()
+    Blocks 'Gruen-Sperre: Daten gelesen, kein gruener ci-Lauf -> GRUEN-SPERRE' (Test-IntegGreenRule 'gh pr merge 12' $branchOf $resolveOf $hasNone { @() } { param($r) @() } $prReal { $false } $sb3) 'GRUEN-SPERRE'
+} finally {
+    $env:PATH = $prevPath
+    if (Test-Path $sb3) { Remove-Item -Recurse -Force $sb3 -ErrorAction SilentlyContinue }
+}
+$codeLines = @([System.IO.File]::ReadAllLines((Join-Path $PSScriptRoot '..\lib\rule_guards.ps1')) | Where-Object { $_ -notmatch '^\s*#' })
+Assert 'rule_guards.ps1 ruft kein gh (nur das Wort der Befehls-Erkennung)' (-not @($codeLines | Where-Object { $_ -match '&\s*gh\b' }).Count)
+
 Write-Host ''
 Write-Host "rule_guards_test: $($script:passes) bestanden, $($script:fails) fehlgeschlagen."
 exit $script:fails

@@ -119,7 +119,7 @@ Check 'Lauf erscheint spaeter: wird nicht verpasst, Exit 0 zwischen 8 und 9 min'
 # roter Lauf: sofort Ende, auch wenn andere Workflows noch laufen oder fehlen
 $red = { param($s, $b) @((Run 'ci' $sha 'completed' 'success' '2026-01-01T10:00:00Z' 1), (Run 'genericity' $sha 'completed' 'failure' '2026-01-01T10:00:00Z' 2), (Run 'free-gates' $sha 'in_progress' '' '2026-01-01T10:00:00Z' 3)) }
 $res = Sim @('ci', 'genericity', 'free-gates', 'desktop') $red $none
-Check 'roter Lauf: Exit 1 sofort (keine Wartezeit), nennt Workflow und Lauf-Nummer' ($res.Exit -eq 1 -and (Mins) -eq 0 -and (Said) -match 'ROT: genericity' -and (Said) -match 'gh run view 2 ') "$($res.Exit) $(Mins) $(Said)"
+Check 'roter Lauf: Exit 1 sofort (keine Wartezeit), nennt Workflow und Lauf-Nummer' ($res.Exit -eq 1 -and (Mins) -eq 0 -and (Said) -match 'ROT: genericity' -and (Said) -match 'workflow_run\.ps1 -LogFailed 2\b') "$($res.Exit) $(Mins) $(Said)"
 
 # Hoechstdauer: nichts wird fertig -> Exit 3 nach genau der Frist, mit Zwischenstand je Workflow
 $pend = { param($s, $b) @(Run 'ci' $sha 'in_progress' '' '2026-01-01T10:00:00Z' 31) }
@@ -139,7 +139,7 @@ $two = { param($s, $b) @((Run 'free-gates' $sha 'completed' 'success' '2026-01-0
 $res = Sim @('free-gates') $two $none @{ Branch = 'integ/s1' }
 Check 'zwei Branches, gleicher Hash, -Branch integ/s1: der gruene Lauf dieses Branch' ($res.Exit -eq 0 -and (Said) -match 'Run 41') (Said)
 $res = Sim @('free-gates') $two $none @{ Branch = 'feat/y' }
-Check 'zwei Branches, gleicher Hash, -Branch feat/y: der rote Lauf dieses Branch' ($res.Exit -eq 1 -and (Said) -match 'Run 42|gh run view 42') (Said)
+Check 'zwei Branches, gleicher Hash, -Branch feat/y: der rote Lauf dieses Branch' ($res.Exit -eq 1 -and (Said) -match 'workflow_run\.ps1 -LogFailed 42\b' -and (Said) -notmatch 'gh run view') (Said)
 $res = Sim @('free-gates') $two $none
 Check 'zwei Branches ohne -Branch: der juengste zaehlt und eine Warnung nennt beide Branches' ($res.Exit -eq 1 -and (Said) -match 'WARNUNG' -and (Said) -match 'feat/y' -and (Said) -match 'integ/s1') (Said)
 $res = Sim @('free-gates') $two $none @{ Branch = 'nicht/da'; MaxMinutes = 4 }

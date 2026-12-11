@@ -214,7 +214,7 @@ function Invoke-CiWait {
         $red = @($state.Keys | Where-Object { $state[$_].Verdict -eq 'red' })
         if ($red.Count) {
             $r = $state[$red[0]].Run
-            & $Say ('ROT: {0} (Logs: gh run view {1} --log-failed)' -f ($red -join ', '), ([long]$r.id).ToString())
+            & $Say ('ROT: {0} (Logs: .\scripts\dev\workflow_run.ps1 -LogFailed {1})' -f ($red -join ', '), ([long]$r.id).ToString())
             return [pscustomobject]@{ Exit = 1; Verdicts = $state }
         }
         if (@($state.Keys | Where-Object { $state[$_].Verdict -ne 'green' }).Count -eq 0) {

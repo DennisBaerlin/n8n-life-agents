@@ -94,7 +94,7 @@ foreach ($row in @(Get-CiLatestMainRuns $runs)) {
 if ($Hook -and $red.Count) {
     $parts = $red | ForEach-Object { "$($_.Workflow) ($($_.Run.conclusion), $($_.Run.head_sha.Substring(0,7)) '$($_.Title)', Run $(([long]$_.Run.id).ToString()))" }
     $ctx = 'CI ROT auf GitHub: ' + ($parts -join '; ') + '. Zuerst die Ursache klaeren und beheben, bevor neue Arbeit gepusht wird ' +
-           '(Logs: gh run view <Run> --log-failed, GH_TOKEN = App-Token aus Get-GitHubAppToken in scripts/lib/github_app.ps1). Dem Owner in einem Satz melden.'
+           '(Logs: .\scripts\dev\workflow_run.ps1 -LogFailed <Run>). Dem Owner in einem Satz melden.'
     Write-Output (@{ hookSpecificOutput = @{ hookEventName = 'SessionStart'; additionalContext = $ctx } } | ConvertTo-Json -Compress -Depth 5)
 }
 exit $red.Count

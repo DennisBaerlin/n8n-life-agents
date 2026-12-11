@@ -143,13 +143,15 @@ function Find-RulePullRequests {
     return , [string[]]$found
 }
 
-# Kopf einer Anfrage fuer den Handstart: aus der API, nie aus der Eingabe. Wirft, wenn die Anfrage nicht offen auf $Base zeigt.
+# Kopf einer Anfrage fuer den Handstart: aus der API, nie aus der Eingabe. $null, wenn die Anfrage nicht offen auf $Base zeigt (geschlossen,
+# zusammengefuehrt, anderes Ziel): Der Pflicht-Check zaehlt nur an einer offenen Anfrage nach main, und ein roter Lauf dafuer faerbte die
+# CI-Ampel von main, obwohl am Hauptstand nichts kaputt ist. Eine ungueltige Nummer und jeder API-Fehler (auch 404) werfen weiter.
 function Get-RulePullHead {
     param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$Number, [string]$Token, [string]$Base = 'main', [scriptblock]$Get)
     if ($Number -notmatch '^\d+$') { throw "Anfrage $Number nicht lesbar" }
     if (-not $Get) { $Get = { param($Uri) Invoke-RestMethod -Uri $Uri -Headers (Get-RuleApiHeaders $Token) -TimeoutSec 20 } }
     $p = & $Get "https://api.github.com/repos/$Repo/pulls/$Number"
-    if ("$($p.state)" -ne 'open' -or "$($p.base.ref)" -ne $Base) { throw "Anfrage $Number ist nicht offen auf $Base" }
+    if ("$($p.state)" -ne 'open' -or "$($p.base.ref)" -ne $Base) { return $null }
     return "$($p.head.sha)"
 }
 
@@ -160,7 +162,9 @@ function Invoke-RuleWorkflow {
     param([Parameter(Mandatory)][string]$Repo, [string]$Ref, [string]$HeadSha, [string]$Number, [string]$Token, [scriptblock]$Get, [scriptblock]$Post)
     if ($Ref -ne 'refs/heads/main') { throw "Lauf auf '$Ref' statt refs/heads/main: Skript und Zonen-Liste kaemen nicht aus main" }
     $todo = if ($Number) {
-        @([pscustomobject]@{ Number = $Number; HeadSha = (Get-RulePullHead -Repo $Repo -Number $Number -Token $Token -Get $Get) })
+        $h = Get-RulePullHead -Repo $Repo -Number $Number -Token $Token -Get $Get
+        if (-not $h) { Write-Host "regeln: Anfrage $Number ist nicht (mehr) offen auf main (geschlossen oder schon zusammengefuehrt); kein Check angelegt, nichts zu pruefen."; return @() }
+        @([pscustomobject]@{ Number = $Number; HeadSha = $h })
     } else {
         $nums = Find-RulePullRequests -Repo $Repo -HeadSha $HeadSha -Token $Token -Get $Get
         @(foreach ($n in $nums) { [pscustomobject]@{ Number = $n; HeadSha = $HeadSha } })

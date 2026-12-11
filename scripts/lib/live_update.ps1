@@ -9,6 +9,7 @@
 # (nach der Uebergabe an den master-Wechsel endet der erste Prozess mit rc=0, das Update laeuft weiter).
 
 . (Join-Path $PSScriptRoot 'live_read.ps1')
+. (Join-Path $PSScriptRoot 'github_public.ps1')
 
 $script:LiveUpdateMaxMinutes = 30
 # Ordner der Update-Protokolle (provisioning/lib/update_runner.sh UPDATE_LOG_DIR): liegt auf einem Volume und ueberlebt den
@@ -18,6 +19,22 @@ $script:LiveUpdateLogDir = '/var/lib/lifeagents/log'
 # Release-Tag: vX.Y.Z, auch ein Vorab-Tag vX.Y.Z-rc.N. Nur dieses Format gelangt in einen Befehl auf dem Ziel.
 # \z statt $: $ passt auch vor einem abschliessenden Zeilenumbruch, der dann im ssh-Befehl landete.
 function Test-LiveUpdateTag([string]$Tag) { return ($Tag -cmatch '^v\d+\.\d+\.\d+(?:-rc\.\d+)?\z') }
+
+# Ist das Release zu $Tag veroeffentlicht? Anonym (github_public.ps1): Ein Entwurf ist von aussen nicht sichtbar, 404 heisst darum "noch nicht
+# veroeffentlicht" (Release-Lauf oder Signatur ausstehend), nie "gibt es nicht". Alles andere (Netz, 403/429 = anonyme Grenze, 5xx) ist
+# "nicht lesbar" mit dem Status: dann wird nichts behauptet. -> @{ State = veroeffentlicht | nicht-veroeffentlicht | nicht-lesbar; Text }.
+function Get-LiveReleaseState([string]$Tag, [string]$Slug, [scriptblock]$Rest) {
+    if (-not (Test-LiveUpdateTag $Tag)) { throw "Tag '$Tag' hat nicht das Format vX.Y.Z." }
+    $r = Invoke-GitHubPublic "releases/tags/$Tag" -Slug $Slug -Rest $Rest
+    $draft = $r.Ok -and ($r.Data.PSObject.Properties['draft'] -and $r.Data.draft -eq $true)
+    if ($r.Ok -and -not $draft) { return [pscustomobject]@{ State = 'veroeffentlicht'; Text = "Release $Tag ist veroeffentlicht." } }
+    if ($draft -or $r.Status -eq 404) {
+        return [pscustomobject]@{ State = 'nicht-veroeffentlicht'
+            Text = "GitHub-Release $Tag ist noch nicht veroeffentlicht (ein Entwurf ist von aussen nicht sichtbar): erst Release-Lauf und Signatur abwarten (release.yml, Job sign, er laeuft ohne eigenen Klick)." }
+    }
+    $why = if ($r.Status) { "HTTP $($r.Status)$(if ($r.Status -in 403, 429) { ', anonyme Grenze erreicht?' })" } else { $r.Reason }
+    return [pscustomobject]@{ State = 'nicht-lesbar'; Text = "Release-Stand von GitHub nicht lesbar ($why); in einigen Minuten erneut, bei Dauerfehler githubstatus.com ansehen." }
+}
 
 function Get-LiveUpdateLogPath([datetime]$Utc) {
     return "$script:LiveUpdateLogDir/update-$($Utc.ToString("yyyyMMdd'T'HHmmss'Z'", [cultureinfo]::InvariantCulture))-leitung.log"

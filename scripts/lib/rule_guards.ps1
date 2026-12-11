@@ -367,7 +367,7 @@ function Test-IntegGreenRule([string]$Command, [scriptblock]$CurrentBranch, [scr
         }
         if (-not $missing.Count) { continue }
         $branch = if ($isPr -or "$($it.Rev)" -match '^[0-9a-f]{7,40}$') { '<branch>' } else { "$($it.Rev)" -replace '^origin/', '' }
-        return "GRUEN-SPERRE: $($it.Rev) ($short) hat auf GitHub keinen gruenen ci-Lauf: $($missing -join ', '). Nach $($it.Target) kommt nur, was ci gruen gesehen hat; der grosse Lauf folgt gebuendelt an der Anfrage Sammel-Zweig -> main. Weg: Branch pushen lassen (Leitung, startet ci), sonst ``gh workflow run ci.yml --ref $branch``, abwarten mit ``scripts\check_ci_status.ps1 -Wait ci -Sha $hash`` im Hintergrund. Nur mit Owner-Wort: $(Get-OwnerVermerkHint 'merge-ungeprueft' $hash)"
+        return "GRUEN-SPERRE: $($it.Rev) ($short) hat auf GitHub keinen gruenen ci-Lauf: $($missing -join ', '). Nach $($it.Target) kommt nur, was ci gruen gesehen hat; der grosse Lauf folgt gebuendelt an der Anfrage Sammel-Zweig -> main. Weg: Branch pushen lassen (Leitung, startet ci), sonst ``.\scripts\dev\workflow_run.ps1 -Workflow ci -Ref $branch``, abwarten mit ``scripts\check_ci_status.ps1 -Wait ci -Sha $hash`` im Hintergrund. Nur mit Owner-Wort: $(Get-OwnerVermerkHint 'merge-ungeprueft' $hash)"
     }
     return $null
 }

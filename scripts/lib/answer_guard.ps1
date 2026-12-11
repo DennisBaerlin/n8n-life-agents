@@ -9,8 +9,8 @@
 # zaehlen nie als Wache (Erkennung: .claude/hooks/lib/wait_bound.ps1, dieselbe wie in der Start-Sperre .claude/hooks/enforce_wait_bound.ps1). (4) Steht unter "Wartet auf dich" ein echter Punkt (nicht "nichts"), schickt derselbe Zug eine Karte
 # (AskUserQuestion) oder PushNotification: Am Handy (Remote Control) loest reiner Text keine Benachrichtigung aus, die Frage bleibt
 # liegen. Die erste Meldung bleibt Pflicht; derselbe Punkt (normalisierter Text) verlangt in den Folgezuegen keine neue, bis er sich
-# aendert oder 2 Stunden um sind (Merker je Session, Datei $MemoFile; fehlt er oder ist er kaputt, gilt die strenge Regel). (5) Release signieren und das Live-Update spielt die Leitung selbst (docs/reference/sessions.md *Stehende Freigaben*):
-# steht sign_release.ps1 oder `lifeagents update` in einem ```powershell-Block oder unter "Wartet auf dich", haelt der Zug an.
+# aendert oder 2 Stunden um sind (Merker je Session, Datei $MemoFile; fehlt er oder ist er kaputt, gilt die strenge Regel). (5) Das Live-Update spielt die Leitung selbst (docs/reference/sessions.md *Release-Ablauf* 9):
+# steht `lifeagents update` in einem ```powershell-Block oder unter "Wartet auf dich", haelt der Zug an.
 # (6) Der Play-Knopf steht im Schlusstext: Text vor einem Werkzeug-Aufruf klappt die App ein. Ein powershell-Block mit Owner-Befehl
 # weiter oben im Zug, ein Fenster oder Befehl unter "Wartet auf dich" und ein Verweis auf einen frueheren Befehl ("steht darueber",
 # "von eben") brauchen den Block darum noch einmal nach dem letzten Werkzeug-Aufruf, in jedem Zug.
@@ -78,7 +78,7 @@ $script:AnswerTypeVerbRx = '(?i)\b(ab|ein)?tipp(e|en|st|t)\b'
 $script:AnswerTapRx = '(?i)\b(knopf|kn(ö|oe)pfe|button|taste)\b|\bauf\s+(`[^`]+`|„[^“]+“)\s+(an)?tipp'
 $script:AnswerQuotedRx = '`([^`\r\n]{3,})`|„([^“\r\n]{3,})“'
 # Regel 5: Schritte, die die Leitung selbst macht und nie dem Owner zum Selbermachen gibt.
-$script:AnswerSelfStepRx = '(?i)(sign_release(\.ps1)?|\blifeagents\s+update\b)'
+$script:AnswerSelfStepRx = '(?i)\blifeagents\s+update\b'
 # Karten und Handy-Nachrichten (AskUserQuestion, PushNotification) zeigen keinen Play-Knopf: Ein Befehl darin ist nur Text zum
 # Abtippen. Rueckgabe: Liste der Verstoesse (leer = in Ordnung). Hook: scripts/dev/notify_command_guard.ps1.
 function Test-NotifyText([string]$Text) {
@@ -234,7 +234,7 @@ function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @
     $ownerSteps = @($blocks) + @(if ($item.Success) { $item.Groups[1].Value + $item.Groups[2].Value })
     $self = @($ownerSteps | Where-Object { $_ -match $script:AnswerSelfStepRx } | ForEach-Object { [regex]::Match($_, $script:AnswerSelfStepRx).Value } | Select-Object -Unique)
     foreach ($s5 in $self) {
-        $out += "Owner-Schritt '$s5': Release signieren (Karte '<Tag> unterschreiben?', dann sign_release.ps1 <tag> -NoPassphrase) und das Live-Update (scripts\live_update.ps1 -Tag <tag>) macht die Leitung selbst (docs/reference/sessions.md *Release-Ablauf* 8 und 9); nicht dem Owner als Befehl oder Aufgabe geben."
+        $out += "Owner-Schritt '$s5': Das Live-Update (scripts\live_update.ps1 -Tag <tag>) macht die Leitung selbst (docs/reference/sessions.md *Release-Ablauf* 9); nicht dem Owner als Befehl oder Aufgabe geben."
     }
     if ($item.Success) {
         $what = ($item.Groups[1].Value + $item.Groups[2].Value).Trim()

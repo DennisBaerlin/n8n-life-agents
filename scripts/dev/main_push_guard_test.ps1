@@ -72,32 +72,29 @@ Assert-True 'rot und laufend werden genannt' ($p.Count -eq 2 -and ($p -join ';')
 $p = @(Get-MainPushProblems $all (New-Runs ('b' * 40) $all) $shaA)
 Assert-True 'Laeufe auf anderem Stand zaehlen nicht' ($p.Count -eq 3 -and $p[0] -eq 'ci: kein Lauf') ($p -join ';')
 
-Write-Host 'Urteil Elternstand des Pin-Commits (nur abgeschlossene Laeufe, nur success):'
-$older = New-Runs $shaA $all
-$p = @(Get-PinParentProblems $all (@($older) + @($all | ForEach-Object { New-Run $_ $shaA 'in_progress' '' $later })) $shaA)
-Assert-True 'gruen, juenger ein laufender Lauf: frei' ($p.Count -eq 0) ($p -join ';')
-$p = @(Get-PinParentProblems $all (@($older) + @(New-Run 'free-gates' $shaA 'completed' 'failure' $later)) $shaA)
-Assert-True 'gruen, juenger abgeschlossen rot: gesperrt' ($p.Count -eq 1 -and $p[0] -eq 'free-gates: rot (failure)') ($p -join ';')
 foreach ($end in 'cancelled', 'skipped', 'timed_out') {
-    $p = @(Get-PinParentProblems $all (@($older) + @(New-Run 'ci' $shaA 'completed' $end $later)) $shaA)
-    Assert-True "gruen, juenger abgeschlossen $end : gesperrt" ($p.Count -eq 1 -and $p[0] -eq "ci: rot ($end)") ($p -join ';')
+    $p = @(Get-MainPushProblems $all @((New-Run 'ci' $shaA 'completed' $end), (New-Run 'free-gates' $shaA), (New-Run 'genericity' $shaA)) $shaA)
+    Assert-True "abgeschlossen $end ist kein Gruen" ($p.Count -eq 1 -and $p[0] -eq 'ci: rot') ($p -join ';')
 }
-$p = @(Get-PinParentProblems $all @((New-Run 'ci' $shaA), (New-Run 'free-gates' $shaA 'in_progress' ''), (New-Run 'genericity' $shaA)) $shaA)
-Assert-True 'nur laufender Lauf: kein abgeschlossener' ($p.Count -eq 1 -and $p[0] -eq 'free-gates: kein abgeschlossener Lauf') ($p -join ';')
-$p = @(Get-PinParentProblems $all (New-Runs ('b' * 40) $all) $shaA)
-Assert-True 'Laeufe auf anderem Stand zaehlen nicht' ($p.Count -eq 3) ($p -join ';')
-# main-Lauf des Elternstands mit uebersprungenen Pruef-Jobs (Job seen, Stand auf integ gruen gesehen): der Lauf endet mit success.
-$skipMain = @($all | ForEach-Object { $r = New-Run $_ $shaA 'completed' 'success' $later; $r.head_branch = 'main'; $r })
-$p = @(Get-PinParentProblems $all (@($older) + $skipMain) $shaA)
-Assert-True 'Elternstand gruen auf integ, main-Lauf uebersprungen (success): frei' ($p.Count -eq 0) ($p -join ';')
+
+Write-Host 'Nur ein voller Lauf zaehlt (mit Jobs: Marken-Job des Pruef-Teils, Select-CiFullRun):'
+$fullJobs = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'success' }, [pscustomobject]@{ name = 'linux-setup'; conclusion = 'success' }) }
+$skipJobs = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'skipped' }, [pscustomobject]@{ name = 'linux-setup'; conclusion = 'skipped' }) }
+$mainRuns = @($all | ForEach-Object { $r = New-Run $_ $shaA; $r.head_branch = 'main'; $r })
+Assert-True 'volle Laeufe: frei' (@(Get-MainPushProblems $all $mainRuns $shaA $fullJobs).Count -eq 0)
+$p = @(Get-MainPushProblems $all $mainRuns $shaA $skipJobs)
+Assert-True 'Pruef-Teil uebersprungen: free-gates und genericity gesperrt, ci nicht' ($p.Count -eq 2 -and ($p -join ';') -eq 'free-gates: Pruef-Teil uebersprungen;genericity: Pruef-Teil uebersprungen') ($p -join ';')
+$p = @(Get-MainPushProblems $all $mainRuns $shaA { param($id) throw 'API weg' })
+Assert-True 'Jobs nicht lesbar: nicht voll' ($p.Count -eq 2) ($p -join ';')
+Assert-True 'ohne Jobs zaehlt der gruene Lauf (Test-Datei)' (@(Get-MainPushProblems $all $mainRuns $shaA).Count -eq 0)
 
 Write-Host 'Handstart mit Suiten-Auswahl (free-gates.yml, Merker im run-name) zaehlt nie:'
 $part = New-Run 'free-gates' $shaA 'completed' 'success' $later
 $part | Add-Member display_title 'free-gates [Auswahl] backup'; $part | Add-Member event 'workflow_dispatch'
 $p = @(Get-MainPushProblems $all @((New-Run 'ci' $shaA), $part, (New-Run 'genericity' $shaA)) $shaA)
 Assert-True 'nur Auswahl-Lauf gruen: gesperrt' ($p.Count -eq 1 -and $p[0] -eq 'free-gates: kein Lauf') ($p -join ';')
-$p = @(Get-PinParentProblems $all @((New-Run 'ci' $shaA), (New-Run 'free-gates' $shaA 'completed' 'failure'), $part, (New-Run 'genericity' $shaA)) $shaA)
-Assert-True 'Elternstand: juengerer Auswahl-Lauf ueberdeckt Rot nicht' ($p.Count -eq 1 -and $p[0] -eq 'free-gates: rot (failure)') ($p -join ';')
+$p = @(Get-MainPushProblems $all @((New-Run 'ci' $shaA), (New-Run 'free-gates' $shaA 'completed' 'failure'), $part, (New-Run 'genericity' $shaA)) $shaA)
+Assert-True 'juengerer Auswahl-Lauf ueberdeckt Rot nicht' ($p.Count -eq 1 -and $p[0] -eq 'free-gates: rot') ($p -join ';')
 
 $id = [guid]::NewGuid().ToString('N').Substring(0, 12)
 $sandbox = Join-Path $env:TEMP "main_push_guard_$id"
@@ -195,55 +192,19 @@ try {
     Set-Runs (New-Runs $scr @('ci', 'free-gates'))
     Assert-Exit 'ci + free-gates gruen, genericity nicht verlangt: Exit 0' 0 (Invoke-Guard (@('-Ref', 'skript') + $toMain))
 
-    Write-Host 'Skript, Pin-Commit:'
+    Write-Host 'Skript, Pin-Commit ohne Ausnahme (den schreibt version.yml bei GitHub):'
     $base = New-Scenario 'pin' @('provisioning\a.sh')
     Add-Content -LiteralPath (Join-Path $sandbox 'provisioning\compose\compose.yml') -Value '  pin: neu' -Encoding UTF8
     Invoke-SandboxGit @('commit', '-q', '-am', 'chore(release): pin master image')
     Set-Runs (New-Runs $base $all)
-    Assert-Exit 'Pin auf gruenem Stand: Exit 0' 0 (Invoke-Guard (@('-Ref', 'pin') + $toMain))
-    Set-Runs (New-Runs $base @('ci', 'free-gates'))
-    Assert-Exit 'Pin auf nicht gruenem Stand: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin') + $toMain))
-    Add-Content -LiteralPath (Join-Path $sandbox 'provisioning\compose\compose.yml') -Value '  pin: neuer' -Encoding UTF8
-    Add-Content -LiteralPath (Join-Path $sandbox 'provisioning\a.sh') -Value 'echo c' -Encoding UTF8
-    Invoke-SandboxGit @('commit', '-q', '-am', 'pin und mehr')
-    Set-Runs (New-Runs (Get-Sha 'HEAD~1') $all)
-    Assert-Exit 'Pin-Datei plus andere Datei: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin') + $toMain))
-
-    Write-Host 'Skript, Pin-Commit, Laeufe des main-Push auf dem Elternstand:'
-    $base2 = New-Scenario 'pin2' @('provisioning\a.sh')
-    Add-Content -LiteralPath (Join-Path $sandbox 'provisioning\compose\compose.yml') -Value '  pin: zwei' -Encoding UTF8
-    Invoke-SandboxGit @('commit', '-q', '-am', 'chore(release): pin master image')
-    $newerPending = @($all | ForEach-Object { New-Run $_ $base2 'in_progress' '' $later })
-    Set-Runs ((New-Runs $base2 $all) + $newerPending)
-    Assert-Exit 'gruene Laeufe, juengere laufen noch: Exit 0' 0 (Invoke-Guard (@('-Ref', 'pin2') + $toMain))
-    Set-Runs ((New-Runs $base2 $all) + @(New-Run 'free-gates' $base2 'completed' 'failure' $later))
-    Assert-Exit 'gruen, juengerer Lauf abgeschlossen rot: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin2') + $toMain))
-    Set-Runs ((New-Runs $base2 $all) + @(New-Run 'genericity' $base2 'completed' 'cancelled' $later))
-    Assert-Exit 'gruen, juengerer Lauf abgebrochen (cancelled): Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin2') + $toMain))
-    Set-Runs ((New-Runs $base2 $all) + @(New-Run 'ci' $base2 'completed' 'skipped' $later))
-    Assert-Exit 'gruen, juengerer Lauf uebersprungen (skipped): Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin2') + $toMain))
-    Set-Runs $newerPending
-    Assert-Exit 'nur laufende Laeufe, kein abgeschlossener: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin2') + $toMain))
-    Set-Runs ((New-Runs $base2 @('ci', 'genericity')) + $newerPending)
-    Assert-Exit 'ein Workflow nur laufend (free-gates): Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin2') + $toMain))
+    Assert-Exit 'Laeufe des Elternstands zaehlen nicht: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin') + $toMain))
+    $o = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $guard -Ref pin @toMain -RunsFile $runsFile) -join "`n"
+    Assert-True 'Meldung nennt den Stand selbst' ($o -match "Stand $((Get-Sha 'pin').Substring(0, 8)) ohne gruene GitHub-Laeufe") $o
+    Set-Runs (New-Runs (Get-Sha 'pin') $all)
+    Assert-Exit 'eigene gruene Laeufe: Exit 0' 0 (Invoke-Guard (@('-Ref', 'pin') + $toMain))
     Invoke-SandboxGit @('checkout', '-q', 'code')
     Set-Runs ((New-Runs $code $all) + @($all | ForEach-Object { New-Run $_ $code 'in_progress' '' $later }))
-    Assert-Exit 'kein Pin-Commit: gruen, juengerer laeuft noch bleibt gesperrt: Exit 1' 1 (Invoke-Guard (@('-Ref', 'code') + $toMain))
-
-    # Release-Ablauf: der Elternstand ist schon origin/main, sein Diff dagegen leer. Trotzdem zaehlt jeder Workflow des Pins.
-    Write-Host 'Skript, Pin-Commit auf dem veroeffentlichten main:'
-    $base3 = New-Scenario 'pin3' @('provisioning\a.sh')
-    Invoke-SandboxGit @('push', '-q', 'origin', 'pin3:main')
-    Add-Content -LiteralPath (Join-Path $sandbox 'provisioning\compose\compose.yml') -Value '  pin: drei' -Encoding UTF8
-    Invoke-SandboxGit @('commit', '-q', '-am', 'chore(release): pin master image')
-    Set-Runs (New-Runs $base3 @('ci'))
-    Assert-Exit 'Elternstand = origin/main, nur ci gruen: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin3') + $toMain))
-    Set-Runs ((New-Runs $base3 @('ci', 'genericity')) + @(New-Run 'free-gates' $base3 'completed' 'failure'))
-    Assert-Exit 'Elternstand = origin/main, free-gates rot: Exit 1' 1 (Invoke-Guard (@('-Ref', 'pin3') + $toMain))
-    $o = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $guard -Ref pin3 @toMain -RunsFile $runsFile) -join "`n"
-    Assert-True 'Meldung nennt den Elternstand und was ihm fehlt' ($o -match "Elternteil $($base3.Substring(0, 8)).*\(free-gates: rot \(failure\)\)") $o
-    Set-Runs (New-Runs $base3 $all)
-    Assert-Exit 'Elternstand = origin/main, alle drei gruen: Exit 0' 0 (Invoke-Guard (@('-Ref', 'pin3') + $toMain))
+    Assert-Exit 'gruen, juengerer laeuft noch bleibt gesperrt: Exit 1' 1 (Invoke-Guard (@('-Ref', 'code') + $toMain))
 
     Write-Host 'Hook:'
     Invoke-SandboxGit @('checkout', '-q', 'code')

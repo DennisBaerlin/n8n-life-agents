@@ -848,7 +848,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/secret_stdin_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(native_process|git_sandbox)|new_release_key|sign_release|dev/secret_stdin_test)\.ps1$
+        files: ^scripts/(lib/(native_process|git_sandbox)|new_release_key|dev/secret_stdin_test)\.ps1$
       - id: hook-filter-lint
         priority: 10
         # read-ok: scripts -- liest dort nur die *.ps1 des Hook-Umfelds.
@@ -1253,15 +1253,15 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_images_test.ps1
         pass_filenames: false
-        files: ^(scripts/(lib/release_images|build_master_image|sign_release|dev/release_images_test)\.ps1|provisioning/compose/(compose\.yml|master\.Dockerfile)|\.github/workflows/(genericity|release|desktop-build)\.yml)$
+        files: ^(scripts/(lib/release_images|dev/release_images_test)\.ps1|provisioning/compose/(compose\.yml|master\.Dockerfile)|\.github/workflows/(genericity|release|version|desktop-build)\.yml)$
 
       - id: release-tag-test
         priority: 10
-        name: release_tag_test (pre-release tag -> GitHub prerelease, never latest; install note; release.yml + sign_release wiring; no network)
+        name: release_tag_test (pre-release tag -> GitHub prerelease, never latest; install note; release.yml wiring incl. job sign; no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_tag_test.ps1
         pass_filenames: false
-        files: ^(scripts/(lib/release_tag|release_meta|sign_release|build_master_image|dev/release_tag_test)\.ps1|\.github/workflows/release\.yml)$
+        files: ^(scripts/(lib/release_tag|release_meta|dev/release_tag_test)\.ps1|\.github/workflows/release\.yml)$
 
       - id: apt-repo-test
         priority: 10
@@ -1626,7 +1626,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/process_test.ps1
         pass_filenames: false
         # Geschuetzte Zone und Grenz-Dateien; ob der Filter jede getrackte davon trifft, prueft der Test selbst.
-        files: ^(config/(process\.json|standing-approvals\.md)$|\.claude/|\.pre-commit-config\.yaml$|\.github/(workflows/|CODEOWNERS$)|(.*/)?CLAUDE\.md$|docs/reference/(ui|sessions)\.md$|scripts/(app_window_commit_guard|check_ci_status|install_git_hooks|main_push_guard|owner_fact_lint|preview_review_stamp|privacy_lint|privacy_outgoing|privacy_review_stamp|ratchet_guard|release_pin_guard|ui_text_review_stamp)\.ps1$|scripts/dev/(answer_guard|lead_handover_guard|notify_command_guard|process_test|release_ready|sprint_end_stop)\.ps1$|scripts/lib/(answer_guard|bounded_process|ci_required_run|ci_wait|devenv|docker_cleanup_select|dotenv|github_app|github_runs|glob|hook_runner|lead_start_text|lint_allowlist|live_read|local_runs|main_push|owner_machine|owner_vermerk|preview_review|process|ratchet|release_images|release_ready|rule_changes|rule_guards|session_status|sprint_end|sprint_end_data|sprint_end_order|substrate_reservations|test_capacity|ui_text_review|version_pins)\.ps1$|scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json$|tests/util/[^/]*allowlist[^/]*\.json$)
+        files: ^(config/(process\.json|standing-approvals\.md)$|\.claude/|\.pre-commit-config\.yaml$|\.github/(workflows/|CODEOWNERS$)|(.*/)?CLAUDE\.md$|docs/reference/(ui|sessions)\.md$|scripts/(app_window_commit_guard|check_ci_status|install_git_hooks|main_push_guard|owner_fact_lint|preview_review_stamp|privacy_lint|privacy_outgoing|privacy_review_stamp|ratchet_guard|release_notes_check|release_overview|release_pin_guard|ui_text_review_stamp)\.ps1$|scripts/dev/(answer_guard|lead_handover_guard|notify_command_guard|process_test|release_ready|sprint_end_stop)\.ps1$|scripts/lib/(answer_guard|bounded_process|ci_required_run|ci_wait|devenv|docker_cleanup_select|dotenv|github_app|github_runs|glob|hook_runner|lead_start_text|lint_allowlist|live_read|local_runs|main_push|owner_machine|owner_vermerk|preview_review|process|ratchet|release_images|release_overview|release_ready|release_tag|rule_changes|rule_guards|session_status|sprint_end|sprint_end_data|sprint_end_order|substrate_reservations|test_capacity|ui_text_review|version_pins)\.ps1$|scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json$|tests/util/[^/]*allowlist[^/]*\.json$)
 
       - id: app-window-commit-guard
         priority: 10
@@ -1748,6 +1748,30 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_ready_test.ps1
         pass_filenames: false
         files: ^scripts/(lib/(release_ready|rule_guards|owner_vermerk|ui_text_review|git_sandbox|ci_wait)|dev/release_ready(_test)?)\.ps1$
+
+      - id: release-overview-test
+        priority: 10
+        name: release_overview_test (version.yml job uebersicht - version input, stand is main's head, ci, free-gates and genericity each with a full green run on this stand or the same tree (a missing run is red, also on a text-only stand), summary; every job only on main, input only via env, deploy key only in the push step; invented runs, no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_overview_test.ps1
+        pass_filenames: false
+        files: ^(scripts/(release_overview|lib/(release_overview|ci_wait|release_tag|ci_workflow)|dev/release_overview_test)\.ps1|\.github/workflows/version\.yml)$
+
+      - id: workflow-run-test
+        priority: 10
+        name: workflow_run_test (manual workflow start and rerun of failed jobs through the app - input check, dispatch body, exit codes, token in no output, no fallback to the owner's access; no script recommends gh workflow run or gh run rerun; no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_run_test.ps1
+        pass_filenames: false
+        files: ^scripts/.*\.ps1$
+
+      - id: release-text-test
+        priority: 10
+        name: release_text_test (release text through the app - privacy_lint first, GET by tag then PATCH; no call on a finding, a bad tag or without the app key; token in no output; no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_text_test.ps1
+        pass_filenames: false
+        files: ^scripts/(dev/release_text(_test)?|lib/(github_app_cli|github_app|release_tag)|privacy_lint)\.ps1$
 
       - id: scheduled-task-check-test
         priority: 10

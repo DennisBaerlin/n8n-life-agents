@@ -204,7 +204,7 @@ $ctx.Runs = New-GreenRuns $gUi
 $r = Green 'git merge feat/db'
 Blocks 'Laeufe nur auf anderem Stand: ci genannt' $r 'ci (kein Lauf)'
 Assert 'Meldung verlangt den grossen Lauf nicht' ($r -notmatch 'free-gates|genericity')
-Blocks 'Meldung: Handstart und Warten' $r 'gh workflow run ci.yml --ref feat/db'
+Blocks 'Meldung: Handstart und Warten' $r 'workflow_run.ps1 -Workflow ci -Ref feat/db'
 Blocks 'Meldung: voller Hash im Warte-Aufruf' $r "check_ci_status.ps1 -Wait ci -Sha $gDb"
 Blocks 'Meldung: grosser Lauf kommt auf integ' $r 'integ'
 Blocks 'Meldung: Vermerk-Aufruf' $r "-Art merge-ungeprueft -Ref '$gDb'"

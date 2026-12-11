@@ -1,0 +1,191 @@
+# Neue Version nach einem Klick des Owners. Die Leitung startet den Lauf auf main (scripts/dev/workflow_run.ps1 -Workflow version
+# -Field version=<tag>,prerelease=<true|false>); der Job uebersicht zeigt auf der Lauf-Seite, welche Pflicht-Laeufe auf genau
+# diesem Stand wann gruen waren. Danach haelt die Umgebung release (Owner-Freigabe, nur Zweig main) den Job freigabe an, bis der Owner
+# "Review deployments" -> "Approve and deploy" klickt. Erst dann baut GitHub das master-Abbild, traegt den Pin ein und legt Verweis-Commit
+# und annotierte Marke per Deploy-Key an. Die Marke startet release.yml (Tarball, Installer, Herkunftsnachweise, Unterschrift im Job sign).
+#
+# Ein Job, ein Klick: Jeder Job mit der Umgebung release verlangt seine eigene Freigabe. Darum baut freigabe beide Plattformen selbst
+# (arm64 per QEMU), statt einen zweiten Job auf einem Arm-Laeufer zu brauchen, und pusht im selben Job.
+# Der Deploy-Key ist das einzige Sonderrecht an main und an Marken v* (config/process.json github_exceptions); er liegt nur als
+# Schluessel der Umgebung release und nur im env des Schritts, der pusht.
+# Die Eingabe version laeuft nur ueber env: und wird gegen scripts/lib/release_tag.ps1 geprueft (scripts/release_overview.ps1).
+name: version
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, z. B. v0.58.0 oder v0.58.0-rc.1'
+        required: true
+        type: string
+      prerelease:
+        description: 'Vorab-Version (Marke mit Suffix, nie latest)'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: version
+  cancel-in-progress: false
+
+jobs:
+  uebersicht:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read   # Laeufe und Jobs auf diesem Stand lesen
+      packages: read  # Spiegel-Schritt
+    steps:
+      - name: Checkout (Kopf von main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0          # Baum des Stands fuer den Vergleich gleicher Inhalte
+          persist-credentials: false
+
+      # Ohne Docker-Aufruf: ci_hub_lint sieht ueber release_tag.ps1 den Asset-Namen setup.sh und verlangt den Schritt (Ueberschaetzen
+      # ist dort gewollt, er kostet Sekunden).
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+
+      - name: Eingabe, Stand, Versions-Text und Pflicht-Laeufe
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: ./scripts/release_overview.ps1 -Version $env:VERSION -Prerelease $env:PRERELEASE -Sha $env:GITHUB_SHA -Summary $env:GITHUB_STEP_SUMMARY
+
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true
+
+  freigabe:
+    needs: uebersicht
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read     # gepusht wird mit dem Deploy-Key, nicht mit dem Job-Token
+      packages: write    # master-Abbild nach ghcr.io; Spiegel-Schritt liest
+      id-token: write    # Herkunftsnachweis des Abbilds (Sigstore-Zertifikat)
+      attestations: write
+    steps:
+      - name: Checkout (Kopf von main)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0          # Test-MasterPinOffline sucht den Pin-Commit im Verlauf
+          persist-credentials: false
+
+      - name: Docker Hub mirror (ghcr.io)
+        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
+
+      - name: Stand ist noch der Kopf von main
+        run: |
+          set -euo pipefail
+          head="$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)"
+          [ "$head" = "$GITHUB_SHA" ] || { echo "::error::main steht inzwischen auf ${head:-?}, nicht mehr auf ${GITHUB_SHA}. Neu starten."; exit 1; }
+
+      - name: arm64-Emulation (QEMU aus Ubuntu, kein Docker Hub)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-user-static
+          test -e /proc/sys/fs/binfmt_misc/qemu-aarch64 || { echo "::error::binfmt fuer arm64 nicht eingetragen."; exit 1; }
+
+      - name: Anmeldung ghcr.io (Job-Token)
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Bau-Kontext (Release-Baum mit neutraler Pin-Zeile)
+        shell: pwsh
+        run: |
+          . ./scripts/lib/release_images.ps1
+          $tree = New-MasterBuildContext $env:GITHUB_WORKSPACE $env:GITHUB_SHA (Join-Path $env:RUNNER_TEMP 'master-context.tar')
+          Write-Host "Bau-Kontext: Baum $tree (Stand $env:GITHUB_SHA)"
+
+      - name: master-Abbild bauen und hochladen (amd64, arm64)
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          . scripts/ci/net_retry.sh
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/master"
+          epoch="$(git log -1 --format=%ct "$GITHUB_SHA")"
+          refs=()
+          # rewrite-timestamp: Datei-Zeiten der Schichten = SOURCE_DATE_EPOCH (sonst haengen die Schicht-Digests an der Bau-Zeit).
+          for arch in amd64 arm64; do
+            build_one() {
+              docker buildx build --platform "linux/$arch" --provenance=false --sbom=false -f provisioning/compose/master.Dockerfile \
+                --build-arg "SOURCE_DATE_EPOCH=$epoch" --build-arg "RELEASE_TAG=$VERSION" \
+                --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=$VERSION" \
+                --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label 'org.opencontainers.image.licenses=MIT' \
+                --output "type=image,name=$image:$VERSION-$arch,push=true,rewrite-timestamp=true" \
+                --metadata-file "$RUNNER_TEMP/meta-$arch.json" - < "$RUNNER_TEMP/master-context.tar"
+            }
+            ci_net_retry "master-Abbild bauen und hochladen ($arch, Basis-Abbilder ueber den Spiegel)" build_one
+            refs+=("$image@$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/meta-$arch.json")")
+          done
+          docker buildx imagetools create -t "$image:$VERSION" "${refs[@]}"
+          digest="$(docker buildx imagetools inspect "$image:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+          echo "DIGEST=$digest" >> "$GITHUB_ENV"
+          echo "Index: $image@$digest"
+
+      # Hier entsteht das Abbild, also auch sein Nachweis; der Job sign in release.yml prueft ihn mit --signer-workflow version.yml.
+      - name: Herkunftsnachweis fuer das master-Abbild
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ env.DIGEST }}
+          push-to-registry: false
+
+      - name: Abbild anonym pruefen, Pin eintragen, Verweis-Commit und Marke
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./scripts/lib/release_images.ps1
+          $rep = Get-MasterImageReport -Ref $env:IMAGE -Digest $env:DIGEST
+          if (-not $rep.Ok) { throw "Abbild im Register nicht in Ordnung (Paket oeffentlich?): $($rep.Problems -join ' | ')" }
+          if ($rep.Revision -ne $env:GITHUB_SHA) { throw "Register meldet Revision $($rep.Revision), gebaut wurde $env:GITHUB_SHA." }
+          $u8 = [System.Text.UTF8Encoding]::new($false)
+          $cf = Join-Path $env:GITHUB_WORKSPACE $MasterComposeRel
+          [System.IO.File]::WriteAllText($cf, (Set-MasterPin ([System.IO.File]::ReadAllText($cf, $u8)) -Ref $env:IMAGE -Digest $env:DIGEST), $u8)
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -m "chore(release): pin master image for $env:VERSION" -- $MasterComposeRel
+          if ($LASTEXITCODE -ne 0) { throw 'Verweis-Commit fehlgeschlagen.' }
+          $pin = Test-MasterPinOffline $env:GITHUB_WORKSPACE HEAD
+          if ($pin.Count) { throw "Pin passt nicht zum Release-Baum: $($pin -join ' | ')" }
+          git tag -a $env:VERSION --cleanup=whitespace -F "docs/releases/$($env:VERSION).md"
+          if ($LASTEXITCODE -ne 0) { throw 'Marke nicht angelegt.' }
+          "Abbild: $env:IMAGE@$env:DIGEST ($($rep.Platforms -join ' + '), ~$($rep.SizeMb) MB)" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
+      # Nur dieser Schritt sieht den Deploy-Key. Host-Schluessel fest (docs.github.com "GitHub's SSH key fingerprints"), kein
+      # ssh-keyscan. --atomic: Commit auf main und Marke kommen zusammen oder gar nicht; ein inzwischen weitergerueckter main
+      # weist den Push ab (kein Vorspulen).
+      - name: Verweis-Commit und Marke hochladen (Deploy-Key)
+        env:
+          RELEASE_DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          d="$(mktemp -d)"
+          trap 'rm -rf "$d"' EXIT
+          ( umask 077; printf '%s\n' "$RELEASE_DEPLOY_KEY" > "$d/key" )
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$d/known_hosts"
+          GIT_SSH_COMMAND="ssh -i $d/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$d/known_hosts -o StrictHostKeyChecking=yes" \
+            git push --atomic "git@github.com:${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/main" "refs/tags/${VERSION}"
+          {
+            echo "Verweis-Commit $(git rev-parse HEAD) auf main, Marke ${VERSION}. Der Release-Lauf (release.yml) startet mit der Marke."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Docker Hub mirror state on failure
+        if: failure()
+        run: bash scripts/ci/hub_mirror.sh status || true

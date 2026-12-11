@@ -4,7 +4,7 @@
 #
 # Bau-Kontext = der Release-Baum, genau wie das Release-Asset (`git archive`, nur getrackte Dateien, LF laut .gitattributes):
 #   git archive --format=tar HEAD provisioning packages .gitattributes | docker build -f provisioning/compose/master.Dockerfile -t <name> -
-# Bau fuer amd64 + arm64 und Veroeffentlichung: scripts/build_master_image.ps1; den Digest traegt scripts/lib/release_images.ps1 in compose.yml ein.
+# Bau fuer amd64 + arm64 und Veroeffentlichung: .github/workflows/version.yml; den Digest traegt scripts/lib/release_images.ps1 in compose.yml ein.
 FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS node
 FROM docker:cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS dockercli
 FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
@@ -28,8 +28,8 @@ RUN printf '#!/bin/sh\nexec bash /opt/lifeagents/provisioning/compose/stack.sh "
 # io.lifeagents.core = Fassung des Kern-Vertrags ("v" der JSON-Zeilen). Ein Kern gibt nur an Abbilder mit diesem Etikett
 # weiter (lib/stack_core.sh sc_delegate); Abbilder ohne kennen `stack` nicht.
 LABEL io.lifeagents.core="1"
-# Release-Tag dieses Images (build_master_image.ps1 -Version). provision.sh schreibt ihn in VERSION; ein Lauf ohne Nummer liest
-# ihn ueber docker inspect nach (common.sh release_tag_resolve). Ohne -Version gebaut (dev) bricht ein Release-Lauf darum ab:
+# Release-Tag dieses Images (Build-Argument aus version.yml). provision.sh schreibt ihn in VERSION; ein Lauf ohne Nummer liest
+# ihn ueber docker inspect nach (common.sh release_tag_resolve). Ohne Release-Tag gebaut (dev) bricht ein Release-Lauf darum ab:
 # lokale Baue mit --build-arg RELEASE_TAG=dev-<rev>. Explizite Setzer (update_runner, upgrade_guard-Rueckweg) gehen vor.
 ARG RELEASE_TAG=dev
 ENV RELEASE_TAG=$RELEASE_TAG

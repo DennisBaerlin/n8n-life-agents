@@ -1,5 +1,5 @@
 {
-  "_doc": "Ablauf-Datei: jeder Schritt eines Sprints genau einmal, mit Stufe und Rolle; Modell und Denkstufe je Rolle, die als Session läuft; Höchstzahl gleichzeitiger Sessions; Namen der Skills; geschützte Zone; Grenz-Dateien. Leser: scripts/lib/process.ps1, Prüfung: scripts/dev/process_test.ps1. Stufen: gate = hartes Tor bei GitHub, lock = Sperre am Rechner, text = bewusst nur Text, evidence = Beleg der Technik, owner = Ja des Owners (Weg in owner_via: card = Erlauben-Karte der App, github = Ja bei GitHub, window = Owner- oder App-Fenster, chat = Worte im Chat, nur wo nichts freigegeben wird). open = Angabe ist noch nicht fest, das genannte Paket legt sie fest; 'offen, C2' in owner_via heißt dasselbe für den Weg. Muster: ** = beliebig viele Ordner, * = innerhalb eines Ordners. Geschützt ist, was ein include trifft und kein exclude; alles andere gehört nicht zur Zone. until = Übergangs-Eintrag, das genannte Paket nimmt ihn heraus. announced = die Datei gibt es noch nicht. today = heutiger Skill oder Agent; on_demand = startet nur auf Zuruf. retired = fällt weg, removed_by = das Paket, das es abbaut, calendar_only = steht nur im Kalender, nicht im Repo. knowledge = Wissen: Muster der Dateien, deren geänderte Zeilen der Check regeln getrennt von der Zone zeigt; was zugleich in der Zone liegt, zählt als Zone. github_gate = Pflicht-Checks der Regel für main bei GitHub, alle aus der Quelle GitHub Actions. app_permissions = Rechte von Claudes App-Kennung bei GitHub: allowed die erlaubten, never die festen Verbote; den Vergleich mit GitHub baut D3, bis dahin prüft process_test nur die Form.",
+  "_doc": "Ablauf-Datei: jeder Schritt eines Sprints genau einmal, mit Stufe und Rolle; Modell und Denkstufe je Rolle, die als Session läuft; Höchstzahl gleichzeitiger Sessions; Namen der Skills; geschützte Zone; Grenz-Dateien. Leser: scripts/lib/process.ps1, Prüfung: scripts/dev/process_test.ps1. Stufen: gate = hartes Tor bei GitHub, lock = Sperre am Rechner, text = bewusst nur Text, evidence = Beleg der Technik, owner = Ja des Owners (Weg in owner_via: card = Erlauben-Karte der App, github = Ja bei GitHub, window = Owner- oder App-Fenster, chat = Worte im Chat, nur wo nichts freigegeben wird). open = Angabe ist noch nicht fest, das genannte Paket legt sie fest. Muster: ** = beliebig viele Ordner, * = innerhalb eines Ordners. Geschützt ist, was ein include trifft und kein exclude; alles andere gehört nicht zur Zone. until = Übergangs-Eintrag, das genannte Paket nimmt ihn heraus. announced = die Datei gibt es noch nicht. today = heutiger Skill oder Agent; on_demand = startet nur auf Zuruf. retired = fällt weg, removed_by = das Paket, das es abbaut, calendar_only = steht nur im Kalender, nicht im Repo. knowledge = Wissen: Muster der Dateien, deren geänderte Zeilen der Check regeln getrennt von der Zone zeigt; was zugleich in der Zone liegt, zählt als Zone. github_gate = Pflicht-Checks der Regel für main bei GitHub, alle aus der Quelle GitHub Actions. app_permissions = Rechte von Claudes App-Kennung bei GitHub: allowed die erlaubten, never die festen Verbote; den Vergleich mit GitHub baut D3, bis dahin prüft process_test nur die Form. github_exceptions = die einzigen Sonderrechte an den Regeln bei GitHub: deploy_keys = so viele Deploy-Keys darf das Repo haben (ein Sonderrecht für den Typ Deploy-Key gilt für jeden), bypass = je Regel (Name bei GitHub) der Typ mit Sonderrecht. github_environments = Umgebungen der Abläufe: refs = welche Zweige oder Marken sie nutzen dürfen, reviewer = wer freigibt (leer = ohne Freigabe), secrets = Namen der Umgebungs-Schlüssel. Beide vergleicht D3 am Sprint-Ende mit GitHub.",
   "version": 1,
   "limits": { "max_sessions": 5 },
   "roles": {
@@ -61,16 +61,16 @@
       "steps": [
         { "id": "release.1", "stage": ["text"], "role": ["sprint_lead"],
           "text": "Die Sprint-Leitung schlägt die Version vor, sobald alles Sichtbare abgenommen und grün ist. Sie zeigt dir vorher, was in der Version steckt." },
-        { "id": "release.2", "stage": ["owner", "evidence"], "owner_via": ["window"], "role": ["owner", "tech"],
+        { "id": "release.2", "stage": ["owner", "evidence"], "owner_via": ["window"], "role": ["owner", "tech"], "open": "D2",
           "text": "Bezahlte Tests laufen im Owner-Fenster. Die Anfrage zur Version zeigt, welche Tests wann gelaufen sind." },
-        { "id": "release.3", "stage": ["gate", "owner"], "owner_via": ["github"], "role": ["owner"], "open": "C2",
+        { "id": "release.3", "stage": ["gate", "owner"], "owner_via": ["github"], "role": ["owner"],
           "text": "Ein Ja von dir bei GitHub deckt Abnahme, Versions-Marke und Unterschrift." },
-        { "id": "release.4", "stage": ["gate"], "role": ["tech"], "open": "C2",
+        { "id": "release.4", "stage": ["gate"], "role": ["tech"],
           "text": "Das Programm-Paket wird auf genau diesem Stand gebaut. Der Schlüssel für die Unterschrift liegt bei GitHub hinter deinem Klick." },
         { "id": "release.5", "stage": ["text", "evidence"], "role": ["sprint_lead", "tech"],
           "text": "Die Sprint-Leitung startet das Update auf dem echten System, danach läuft der Gesundheits-Check." },
         { "id": "release.6", "stage": ["text"], "role": ["sprint_lead"],
-          "text": "Vorab-Versionen bleiben wie heute." }
+          "text": "Vorab-Versionen gehen denselben Weg mit einem Klick. Sie werden nie die neueste Version." }
       ]
     },
     {
@@ -128,8 +128,8 @@
           "text": "Der große Lauf ist rot: Ein Skript nennt Verdächtige, der schuldige Zweig geht zurück, der Rest läuft neu." },
         { "id": "fallback.no", "stage": ["owner"], "owner_via": ["chat", "card"], "role": ["owner"],
           "text": "Du sagst Nein: „Nachbessern“ geht mit deinen Worten zurück an die Session. „Verwerfen“ heißt: Der Zweig wird aufbewahrt und nicht eingespielt, und du sagst, ob die Story ins Backlog geht oder gestrichen wird." },
-        { "id": "fallback.bad_release", "stage": ["owner", "text"], "owner_via": ["offen, C2"], "role": ["owner", "sprint_lead"],
-          "text": "Eine neue Version macht im echten System Fehler: Zurück auf die vorige Version. Der Befehl holt die Daten aus der Sicherung von direkt vor dem Update zurück. Was seitdem gespeichert wurde, geht verloren, deshalb entscheidest du darüber. Der Fehler wird ein Fund." },
+        { "id": "fallback.bad_release", "stage": ["owner", "text"], "owner_via": ["card"], "role": ["owner", "sprint_lead"],
+          "text": "Eine neue Version macht im echten System Fehler: Die Sprint-Leitung schlägt mit einer Erlauben-Karte vor, auf die vorige Version zurückzugehen, und nennt dabei, was seit dem Update gespeichert wurde. Der Befehl holt die Daten aus der Sicherung von direkt vor dem Update zurück; was seitdem gespeichert wurde, geht verloren. Auf dein Ja startet sie den Befehl auf dem echten System wie beim Update. Der Fehler wird ein Fund." },
         { "id": "fallback.privacy", "stage": ["lock", "owner"], "owner_via": ["chat"], "role": ["sprint_lead", "owner"],
           "text": "Etwas Persönliches ist öffentlich geworden: Eigener Skill, Hochlade-Sperre, du entscheidest den Weg." },
         { "id": "fallback.stuck", "stage": ["text"], "role": ["sprint_lead"],
@@ -224,6 +224,10 @@
       { "path": "scripts/lib/preview_review.ps1" },
       { "path": "scripts/lib/release_images.ps1" },
       { "path": "scripts/lib/release_ready.ps1" },
+      { "path": "scripts/lib/release_overview.ps1" },
+      { "path": "scripts/release_overview.ps1" },
+      { "path": "scripts/release_notes_check.ps1" },
+      { "path": "scripts/lib/release_tag.ps1" },
       { "path": "scripts/lib/session_status.ps1" },
       { "path": "scripts/lib/sprint_end_data.ps1" },
       { "path": "scripts/lib/sprint_end_order.ps1" },
@@ -247,5 +251,16 @@
     "allowed": { "contents": "write", "metadata": "read", "pull_requests": "write", "actions": "write", "workflows": "write", "administration": "read" },
     "never": ["administration: write", "secrets", "checks: write", "statuses: write"]
   },
+  "github_exceptions": {
+    "deploy_keys": 1,
+    "bypass": [
+      { "ruleset": "main: Tor (Anfrage, Owner-Freigabe, Pflicht-Checks)", "actor": "DeployKey" },
+      { "ruleset": "release tags v*: nur anlegen hinter dem Klick", "actor": "DeployKey" }
+    ]
+  },
+  "github_environments": [
+    { "name": "release", "refs": ["main"], "reviewer": ["owner"], "secrets": ["RELEASE_DEPLOY_KEY"] },
+    { "name": "release-sign", "refs": ["v*"], "reviewer": [], "secrets": ["RELEASE_GPG_KEY"] }
+  ],
   "limit_files": ["scripts/build/size_budget.json", "scripts/build/*allowlist*.json", "tests/util/*allowlist*.json"]
 }

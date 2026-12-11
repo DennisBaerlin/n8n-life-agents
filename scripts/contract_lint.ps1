@@ -2549,7 +2549,7 @@ foreach ($sa in @(
     if ($sa.got -ne $sa.want) { $errors.Add("COMPOSE-PINS SELBST-ASSERT '$($sa.n)': erwartet '$($sa.want)', gefunden '$($sa.got)' -- Check 33 ist defekt.") }
 }
 # Linux-Einrichter: im Baum nur der Platzhalter MASTER_IMAGE_PIN='' (das master-Image traegt die neutrale Form, den Pin setzt erst
-# das Release-Asset ein: scripts/release_setup_asset.ps1, geprueft von sign_release.ps1).
+# das Release-Asset ein: scripts/release_setup_asset.ps1, geprueft vom Job sign in release.yml).
 if (Test-Path $setupPath) {
     try { if ((Get-SetupPin ([System.IO.File]::ReadAllText($setupPath, $Utf8NoBom))) -ne '') { $errors.Add("COMPOSE-PINS: provisioning/setup.sh traegt im Baum einen Abbild-Pin -- erwartet MASTER_IMAGE_PIN='' (den Pin setzt das Release-Asset).") } }
     catch { $errors.Add("COMPOSE-PINS: provisioning/setup.sh: $($_.Exception.Message)") }

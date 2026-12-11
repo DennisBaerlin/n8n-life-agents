@@ -98,6 +98,6 @@ if ($culprit) {
     exit 0
 }
 $ids = @($jobs | Where-Object { $_.Run } | ForEach-Object { $_.Run } | Select-Object -Unique)
-$rerun = if ($ids.Count) { ($ids | ForEach-Object { "gh run rerun $_ --failed" }) -join '; ' } else { 'gh run rerun <run-id> --failed' }
+$rerun = if ($ids.Count) { ($ids | ForEach-Object { ".\scripts\dev\workflow_run.ps1 -RerunFailed $_" }) -join '; ' } else { '.\scripts\dev\workflow_run.ps1 -RerunFailed <lauf>' }
 Write-Host "Kein eindeutiger Kandidat: erst die roten Jobs einmal wiederholen ($rerun), bleibt es rot, halbieren (neuer Sammel-Zweig mit der Haelfte der Zweige)." -ForegroundColor Yellow
 exit 1

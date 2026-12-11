@@ -3,14 +3,15 @@
 # (Offline-Schluessel + gpgv, Muster Debian SecureApt).
 #
 # Was passiert:
-#   1. gpg (aus Git for Windows) erzeugt einen Ed25519-Signierschluessel mit Passwort (fragt dieses Skript ab, geht byte-genau
-#      per stdin an gpg — nie ins argv, nie per Pipe; scripts/lib/native_process.ps1). Der private Schluessel bleibt im gpg-Speicher dieses PCs.
+#   1. gpg (aus Git for Windows) erzeugt einen Ed25519-Signierschluessel ohne Passwort im gpg-Speicher dieses PCs: Job sign
+#      unterschreibt mit leerem Passwort, der Schutz ist der Umgebungs-Schluessel bei GitHub (kein zweites Geheimnis dort;
+#      das leere Passwort geht wie jedes per stdin an gpg, scripts/lib/native_process.ps1).
 #   2. Der oeffentliche Schluessel landet als Schluesselbund in provisioning/keys/release-signing.gpg (jede Einrichtung legt
 #      ihn aus dem Baum nach /etc/lifeagents, provision.sh install_release_keyring).
-#   3. Ab dem naechsten Release legt die CI das Release als Entwurf an; veroeffentlicht wird es erst nach
-#      .\scripts\sign_release.ps1 <tag>. Jede Installation spielt dann nur noch unterschriebene Updates ein.
-# Danach: die neue Datei committen (Leitung/Release-Ablauf) und den privaten Schluessel offline sichern
-# (USB-Stick oder Passwort-Manager, Befehl steht am Ende). Geht er verloren, lassen sich keine Updates mehr ausliefern.
+#   3. Unterschrieben wird nur bei GitHub: Job sign in .github/workflows/release.yml liest den privaten Teil aus dem
+#      Umgebungs-Schluessel RELEASE_GPG_KEY der Umgebung release-sign. Jede Installation spielt nur unterschriebene Updates ein.
+# Danach: die neue Datei per Anfrage committen, den privaten Teil als RELEASE_GPG_KEY in release-sign eintragen (Owner im
+# Browser) und ihn danach aus dem gpg-Speicher dieses PCs entfernen; eine Kopie am Rechner bleibt nicht.
 # Voraussetzung: gpg (PATH oder Git for Windows). Existiert schon ein Schluessel (Datei oder gpg-Speicher), bricht das Skript mit throw ab.
 # Mit dem gpg aus Git for Windows wird vorab 'use-keyboxd' in common.conf des gpg-Home (GNUPGHOME, sonst %USERPROFILE%\.gnupg)
 # auskommentiert (keyboxd startet dort nicht).
@@ -36,20 +37,10 @@ function Get-GpgExe {
     throw 'gpg nicht gefunden — Git for Windows bringt es mit (usr\bin\gpg.exe).'
 }
 
-function Read-Passphrase {
-    $a = Read-Host -AsSecureString 'Passwort fuer den Signierschluessel (mind. 12 Zeichen)'
-    $b = Read-Host -AsSecureString 'Passwort wiederholen'
-    $pa = [System.Net.NetworkCredential]::new('', $a).Password
-    $pb = [System.Net.NetworkCredential]::new('', $b).Password
-    if ($pa -cne $pb) { throw 'Die Passwoerter stimmen nicht ueberein.' }
-    if ($pa.Length -lt 12) { throw 'Das Passwort ist zu kurz (mindestens 12 Zeichen).' }
-    return $pa
-}
-
 $gpg = Get-GpgExe
 # gpg >= 2.4 legt in einem neuen Home 'use-keyboxd' in common.conf an. Das gpg aus Git for Windows startet keyboxd
 # ausserhalb der Git-Bash nicht ("error running '/usr/lib/gnupg/keyboxd'") -> Zeile
-# auskommentieren; gpg nutzt dann die Schluesseldatei pubring.kbx direkt (der klassische Weg, auch fuer sign_release.ps1).
+# auskommentieren; gpg nutzt dann die Schluesseldatei pubring.kbx direkt (der klassische Weg).
 $gpgHome = if ($env:GNUPGHOME) { $env:GNUPGHOME } else { Join-Path $env:USERPROFILE '.gnupg' }
 $commonConf = Join-Path $gpgHome 'common.conf'
 if ($gpg -like '*\Git\usr\bin\*' -and (Test-Path $commonConf)) {
@@ -71,10 +62,8 @@ $listRc = $LASTEXITCODE
 if ($listRc -eq 0) { throw "Im gpg-Speicher gibt es schon einen Schluessel '$uid' — anderen -Name waehlen oder den alten bewusst exportieren." }
 
 Write-Host "Erzeuge den Ed25519-Signierschluessel '$uid' ..." -ForegroundColor Cyan
-$pass = Read-Passphrase
-$genRc = Invoke-GpgPassphrase -Gpg $gpg -Passphrase $pass -Arguments @('--quick-generate-key', $uid, 'ed25519', 'sign', 'never')
+$genRc = Invoke-GpgPassphrase -Gpg $gpg -Passphrase '' -Arguments @('--quick-generate-key', $uid, 'ed25519', 'sign', 'never')
 if ($genRc -ne 0) { throw 'Schluessel-Erzeugung fehlgeschlagen.' }
-$pass = $null
 
 $fpr = ((& $gpg --batch --with-colons --list-keys $uid) | Where-Object { $_ -like 'fpr:*' } | Select-Object -First 1).Split(':')[9]
 if (-not $fpr) { throw 'Fingerabdruck des neuen Schluessels nicht lesbar.' }
@@ -86,6 +75,7 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $keyFile)) { throw 'Export des oeffe
 Write-Host ''
 Write-Host "Fertig. Fingerabdruck: $fpr" -ForegroundColor Green
 Write-Host '  Neu: provisioning/keys/release-signing.gpg — bitte committen.'
-Write-Host '  JETZT den privaten Schluessel offline sichern (USB-Stick/Passwort-Manager), z. B.:' -ForegroundColor Yellow
-Write-Host "    & '$gpg' --export-secret-keys --armor $fpr > E:\release-signing-private.asc"
-Write-Host '  Ohne diese Sicherung: ein verlorener PC = keine Updates mehr fuer alle Installationen.'
+Write-Host '  Den privaten Teil traegst du selbst bei GitHub ein: Umgebung release-sign, Schluessel RELEASE_GPG_KEY.' -ForegroundColor Yellow
+Write-Host "    Ausgeben im eigenen Terminal: & '$gpg' --export-secret-keys --armor $fpr"
+Write-Host "    Danach vom PC entfernen:      & '$gpg' --delete-secret-keys $fpr"
+Write-Host '  Ohne diesen Eintrag unterschreibt der Job sign kein Update.'

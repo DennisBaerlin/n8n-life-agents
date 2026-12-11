@@ -1,17 +1,19 @@
 ﻿#Requires -Version 7.6
 # release_images_test.ps1 -- Regressionstest fuer scripts/lib/release_images.ps1 (Pin-Zeile, Herkunft im Git, Blick ins Register).
-# Teil A (immer, ohne Netz/Docker): Get-/Set-MasterPin, Get-/Set-SetupPin (setup.sh), Test-MasterRevision, Test-HeadIsRemoteMain und
-#   Test-ReleaseSetup in einem Wegwerf-Repo, Test-ReleaseSums (SHA256SUMS) in einem Temp-Ordner; liest die echte compose.yml und setup.sh.
+# Teil A (immer, ohne Netz/Docker): Get-/Set-MasterPin, Get-/Set-SetupPin (setup.sh), Test-MasterRevision, New-MasterBuildContext,
+#   Test-ReleaseTarball und Test-ReleaseSetup in einem Wegwerf-Repo, Test-ReleaseSums (SHA256SUMS) in einem Temp-Ordner; liest die
+#   echte compose.yml und setup.sh.
 # Teil B (nur mit -Registry): kleine Test-Images in ein lokales Register (registry:2 auf 127.0.0.1) und Get-MasterImageReport
 #   dagegen: Multi-Arch mit Label = gruen; eine Plattform, ohne Label, falscher Digest = rot. Das Register startet der Aufrufer
 #   (Docker nur mit eigenem Vorsatz), z. B.:
 #     docker run -d --name release-test-registry -p 127.0.0.1:5099:5000 registry:2
 #     .\scripts\dev\release_images_test.ps1 -Registry 127.0.0.1:5099
 #     docker rm -fv release-test-registry
-# Teil C (nur mit -MasterImage <register/pfad@sha256:…>, ein mit build_master_image.ps1 -NoPin aus HEAD gebautes Image): die
-#   Pruefung von sign_release.ps1 (Test-ReleaseCompose) gegen lose Pin-Commits — gruen, Installer geaendert, falscher Digest,
+# Teil C (nur mit -MasterImage <register/pfad@sha256:…>, ein Multi-Arch-Index aus HEAD wie in version.yml gebaut: Bau-Kontext per
+#   New-MasterBuildContext, je Plattform docker build mit Label revision, docker buildx imagetools create, in ein lokales Register):
+#   die Pruefung des Jobs sign (Test-ReleaseCompose) gegen lose Pin-Commits — gruen, Installer geaendert, falscher Digest,
 #   Asset abweichend, ohne Pin. Legt nur lose Git-Objekte an (kein Branch, kein Tag).
-# Teil D (immer, ohne Docker): Release-Version im master-Abbild (RELEASE_TAG in master.Dockerfile, build_master_image.ps1 und
+# Teil D (immer, ohne Docker): Release-Version im master-Abbild (RELEASE_TAG in master.Dockerfile, version.yml und
 #   genericity.yml) und shm_size des master in compose.yml; liest diese Repo-Dateien.
 # Exit-Code = Anzahl Fehler.
 param([string]$Registry, [string]$MasterImage)
@@ -85,11 +87,22 @@ try {
     Check 'compose.yml mehr als die Pin-Zeile = rot' ((Test-MasterRevision $repo $r0 't-more').Count -eq 1)
     Check 'Revision kein Vorfahr = rot' ((Test-MasterRevision $repo (TGit rev-parse t-code).Trim() 't-more').Count -eq 1)
     Check 'Revision unbekannt = rot' ((Test-MasterRevision $repo ('0' * 40) 't-ok').Count -eq 1)
-    Check 'ohne origin/main = rot' ((Test-HeadIsRemoteMain $repo).Count -eq 1)
-    TGit update-ref refs/remotes/origin/main HEAD | Out-Null
-    Check 'HEAD = origin/main = gruen' ((Test-HeadIsRemoteMain $repo).Count -eq 0)
-    TGit update-ref refs/remotes/origin/main t-code | Out-Null
-    Check 'HEAD nicht origin/main = rot' ((Test-HeadIsRemoteMain $repo).Count -eq 1)
+    # Bau-Kontext (New-MasterBuildContext, version.yml): Release-Baum mit neutraler Pin-Zeile, Arbeitsbaum unberuehrt
+    $ctx = Join-Path $repo 'ctx.tar'
+    $ctxTree = New-MasterBuildContext $repo 't-ok' $ctx
+    $ctxCompose = (& git -C $repo show "${ctxTree}:$MasterComposeRel") -join "`n"
+    Check 'Bau-Kontext: Pin-Zeile neutral' ((Get-MasterPin $ctxCompose).Form -eq 'neutral')
+    Check 'Bau-Kontext: sonst gleicher Baum wie der Stand' (@(& git -C $repo diff --name-only 't-ok' $ctxTree).Count -eq 1)
+    $ctxList = @(& (Get-TarExe) -tf $ctx)
+    Check 'Bau-Kontext: nur der Release-Baum' (($ctxList -contains 'provisioning/a.sh') -and -not ($ctxList | Where-Object { $_ -like 'docs/*' }))
+    Check 'Bau-Kontext: Arbeitsbaum und Index unberuehrt' (-not (TGit status --porcelain -- $MasterComposeRel))
+    # Tar-Strom (Test-ReleaseTarball, Job sign): Archiv des Tags = gruen, Archiv eines anderen Stands unter demselben Namen = rot
+    $td = Join-Path $repo 'tarcheck'; New-Item -ItemType Directory -Force $td | Out-Null
+    TGit archive --format=tar.gz '--prefix=n8n-life-agents-t-ok/' -o (Join-Path $td 'ok.tar.gz') 't-ok' @ReleasePathspec | Out-Null
+    Check 'Tarball = git archive des Tags: gruen' ((Test-ReleaseTarball $repo 't-ok' $td 'ok.tar.gz').Count -eq 0) ((Test-ReleaseTarball $repo 't-ok' $td 'ok.tar.gz') -join '; ')
+    $td2 = Join-Path $repo 'tarcheck2'; New-Item -ItemType Directory -Force $td2 | Out-Null
+    TGit archive --format=tar.gz '--prefix=n8n-life-agents-t-ok/' -o (Join-Path $td2 'bad.tar.gz') 't-code' @ReleasePathspec | Out-Null
+    Check 'Tarball eines anderen Stands: rot, nennt die Datei' (((Test-ReleaseTarball $repo 't-ok' $td2 'bad.tar.gz') -join ' ') -match 'provisioning/a\.sh')
     # Asset setup.sh (Test-ReleaseSetup): Tag-Datei mit dem Pin der compose.yml desselben Tags
     TGit checkout -q -b setupside t-ok | Out-Null
     Put $SetupRel $sNeutral; TGit add -A | Out-Null; TGit commit -q -m setup | Out-Null; TGit tag t-setup | Out-Null
@@ -132,8 +145,8 @@ try {
 } finally { Remove-Item -LiteralPath $sd -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($MasterImage) {
-    # Ganze Kette gegen ein echtes, schon gebautes master-Image (build_master_image.ps1 -Registry <lokal> -NoPin auf HEAD):
-    # Pin-Commit als loses Objekt (commit-tree, kein Branch, keine Hooks), dann Test-ReleaseCompose wie sign_release.ps1.
+    # Ganze Kette gegen ein echtes, schon gebautes master-Image (aus HEAD, siehe Kopf Teil C):
+    # Pin-Commit als loses Objekt (commit-tree, kein Branch, keine Hooks), dann Test-ReleaseCompose wie der Job sign.
     Write-Host "C: Kette mit $MasterImage" -ForegroundColor Cyan
     $root = (& git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
     $mRef, $mDig = $MasterImage -split '@', 2
@@ -214,10 +227,10 @@ if ($Registry) {
 Write-Host 'D: Release-Version im master-Image (ohne sie bleibt VERSION = dev, der Release-Check schickt nie eine Karte)' -ForegroundColor Cyan
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $dockerfile = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'provisioning\compose\master.Dockerfile'), $u8)
-$buildPs1 = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'scripts\build_master_image.ps1'), $u8)
+$versionYml = [System.IO.File]::ReadAllText((Join-Path $repoRoot '.github\workflows\version.yml'), $u8)
 $genericity = [System.IO.File]::ReadAllText((Join-Path $repoRoot '.github\workflows\genericity.yml'), $u8)
 Check 'Dockerfile: ARG RELEASE_TAG=dev, dann ENV RELEASE_TAG=$RELEASE_TAG' ($dockerfile -match '(?ms)^ARG RELEASE_TAG=dev\s*$.*^ENV RELEASE_TAG=\$RELEASE_TAG\s*$')
-Check 'build_master_image.ps1 gibt RELEASE_TAG=$Version als Build-Argument mit' ($buildPs1 -match "'--build-arg',\s*`"RELEASE_TAG=\`$Version`"")
+Check 'version.yml gibt RELEASE_TAG=$VERSION als Build-Argument mit, fuer beide Plattformen' ($versionYml -match '--build-arg "RELEASE_TAG=\$VERSION"' -and $versionYml -match 'for arch in amd64 arm64')
 Check 'CI: kein von Hand eingespritztes RELEASE_TAG beim Installieren' ($genericity -notmatch 'docker exec -e RELEASE_TAG=')
 $ciBuilds = [regex]::Matches($genericity, 'docker build -q -f provisioning/compose/master\.Dockerfile[^\r\n]*')
 Check 'CI: alle drei master-Bauten (Installations-, Update- und Linux-Einrichter-Lauf) tragen das Build-Argument' ($ciBuilds.Count -eq 3 -and @($ciBuilds | Where-Object { $_.Value -match '--build-arg RELEASE_TAG=v\d+\.\d+\.\d+' }).Count -eq 3) "($($ciBuilds.Count) Bauten)"

@@ -254,18 +254,13 @@ try {
     try { $null = Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's8' -Paket 'gibtsnicht' } catch { $noFp = "$_" -match 'kein Fingerabdruck' }
     Assert-That $noFp '59_ohne_fingerabdruck_keine_stille_antwort'
 
-    # --- Add-SlotReservation mit Rueckgabewert ($true/$false): Attrappe im Skript-Bereich, danach die echte zurueck ---
-    # DB-Eintraege laufen ueber die echte Funktion ohne Rueckgabe: Add-DbPortReservation gaebe sonst ein Array statt des Ports.
-    $realAdd = ${function:Add-SlotReservation}
-    function Add-SlotReservation { param([string]$File, [string]$Container, [string]$By) if ($Container -notlike 'n8nport-*') { $null = & $realAdd -File $File -Container $Container -By $By; return }; return $false }
-    $refused = $false
-    try { $null = Add-SprintPorts $sandbox 's8-r1' @() } catch { $refused = "$_" -match 'andere Session' }
-    Assert-That ($refused -and [IO.File]::ReadAllText($res, $Utf8) -notmatch 's8-r1-dbtest') '60_n8n_name_fremd_gehalten_db_zurueck'
-    function Add-SlotReservation { param([string]$File, [string]$Container, [string]$By) $null = & $realAdd -File $File -Container $Container -By $By; if ($Container -like 'n8nport-*') { return $true } }
+    # --- Rueckgabewerte der Reservierungs-Funktionen ($true/$false) landen nicht im Ergebnis; fremder n8n-Port bleibt ---
+    $now = [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
+    [IO.File]::AppendAllText($res, "n8nport-5681|$now|fremd-n8ntest`n", $Utf8)
     $pr = Add-SprintPorts $sandbox 's8-r2' @()
-    Assert-That ($pr -is [System.Collections.Specialized.OrderedDictionary] -and $pr.n8n_port -ge 5681) '61_true_nicht_im_ergebnis'
+    Assert-That ($pr -is [System.Collections.Specialized.OrderedDictionary] -and $pr.db_port -is [int] -and $pr.n8n_port -is [int] -and $pr.n8n_port -ne 5681) '60_ergebnis_nur_ports'
+    Assert-That ([IO.File]::ReadAllText($res, $Utf8) -match 'n8nport-5681\|[^|]+\|fremd-n8ntest') '61_fremder_n8n_port_nach_eigener_wahl_unveraendert'
     Remove-SprintPorts $sandbox $pr
-    . (Join-Path $PSScriptRoot '..\lib\substrate_reservations.ps1')
 
     # --- Register nie im Repo ---
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path

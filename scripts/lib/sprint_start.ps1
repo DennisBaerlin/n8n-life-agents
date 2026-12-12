@@ -419,11 +419,9 @@ function Get-SprintBase([string]$Main, [string]$Sprint) {
     return [pscustomobject]@{ Branch = $branch; Commit = $commit }
 }
 
-# Freie Ports aus derselben Reservierungs-Liste wie scripts/dev/new_brief.ps1 (gleiche Bereiche); die Wahl steht doppelt, bis
-# new_brief.ps1 entfaellt. Zusammenlegen hiesse die geschuetzte substrate_reservations.ps1 aendern.
-# Lesen, Waehlen und Eintragen beider Ports unter der Sperre der Liste (der benannte Mutex ist je Thread wiedereintrittsfaehig, die
-# inneren Aufrufe nehmen ihn erneut), sodass kein anderer Eintrag zwischen Wahl und Eintrag dazukommt. Meldet Add-SlotReservation
-# $false (ein anderer Halter haelt den Namen), wird abgelehnt. Scheitert der n8n-Teil, faellt der schon eingetragene DB-Port heraus.
+# Beide Ports aus der Reservierungs-Liste (scripts/lib/substrate_reservations.ps1, wie new_brief.ps1): Jede Funktion waehlt und
+# traegt unter der Sperre der Liste ein und ersetzt keinen fremden Eintrag. Die aeussere Sperre (je Thread wiedereintrittsfaehig)
+# haelt beide Schritte zusammen. Scheitert der n8n-Teil, faellt der schon eingetragene DB-Port heraus.
 function Add-SprintPorts([string]$Main, [string]$Name, [int[]]$InUse) {
     $resFile = Join-Path $Main '.claude\substrate_reservations.txt'
     $db = "$Name-dbtest"; $n8n = "$Name-n8ntest"
@@ -431,13 +429,8 @@ function Add-SprintPorts([string]$Main, [string]$Name, [int[]]$InUse) {
         $dbPort = Add-DbPortReservation -File $resFile -By $db -InUse $InUse
         if (-not $dbPort) { throw 'Kein freier DB-Port in 55432..55471.' }
         try {
-            $res = @(Read-SlotReservations -File $resFile)
-            $takenN8n = @($res | Where-Object { $_.Container -like 'n8nport-*' -and $_.By -ne $n8n } | ForEach-Object { [int]($_.Container -replace '^n8nport-', '') })
-            $n8nPort = @(5681..5720 | Where-Object { $InUse -notcontains $_ -and $takenN8n -notcontains $_ })[0]
+            $n8nPort = Add-N8nPortReservation -File $resFile -By $n8n -InUse $InUse
             if (-not $n8nPort) { throw 'Kein freier n8n-Port in 5681..5720.' }
-            # Nur ein echtes $false lehnt ab: Gibt Add-SlotReservation nichts zurueck, waere -not (...) schon $true.
-            $n8nOk = Add-SlotReservation -File $resFile -Container "n8nport-$n8nPort" -By $n8n
-            if ($n8nOk -is [bool] -and -not $n8nOk) { throw "n8n-Port $n8nPort haelt inzwischen eine andere Session; erneut aufrufen." }
         } catch {
             $null = Remove-SlotReservation -File $resFile -Container (Get-DbPortEntryName $dbPort)
             throw

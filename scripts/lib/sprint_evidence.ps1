@@ -197,6 +197,11 @@ function Write-SprintEvidence {
     return (Use-SprintLock $pk.Main {
         $list = @(Get-SprintCodeEvidence $pk $Check)
         $same = @($list | Where-Object { $_.bis -ceq $head })[0]
+        # Ein zweiter Lauf am selben Stand ersetzt den Beleg nur ohne weniger Funde: Ein Pruef-Agent antwortet nicht jedes Mal gleich,
+        # und Funde verschwinden nur durch Ablehnen mit Grund oder einen Commit.
+        if ($same -and $rep.Funde -lt [int]$same.funde) {
+            throw "Am Stand $($head.Substring(0, 12)) meldete der Lauf davor $($same.funde) Funde, dieser $($rep.Funde): Funde verschwinden nicht durch einen zweiten Lauf. Am selben Stand Funde: $($same.funde) mit Abgelehnt: <Zahl> und Grund je Fund belegen, oder beheben, committen und neu pruefen; kein Beleg."
+        }
         $von = if ($same) { $same.von } else { (Get-SprintChainEnd $pk.Main $start $head $list).Commit }
         $prev = if ($von -cne $start) { @($list | Where-Object { $_.bis -ceq $von })[0] }
         $carried = if ($prev) { [int]$prev.offen } else { 0 }

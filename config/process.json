@@ -239,7 +239,7 @@
       { "path": "scripts/lib/ui_text_review.ps1" },
       { "path": "scripts/lib/version_pins.ps1" },
       { "path": "docs/reference/ui.md" },
-      { "path": "config/standing-approvals.md", "announced": true },
+      { "path": "config/standing-approvals.md" },
       { "path": ".github/workflows/**" },
       { "path": ".github/CODEOWNERS" },
       { "path": "docs/reference/sessions.md", "until": "E1" },

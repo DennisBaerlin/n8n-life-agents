@@ -427,7 +427,7 @@ Test-Red 'unbekannte_gruppe' 'unbekannte Gruppe' { param($d) (Skill $d 'bau-weg'
 Test-Red 'on_demand_fehlt' 'on_demand fehlt' { param($d) (Skill $d 'bau-weg').PSObject.Properties.Remove('on_demand') }
 Test-Red 'retired_ohne_datei' 'retired gibt-es-nicht' { param($d) $d.retired[0].today = 'gibt-es-nicht' }
 Test-Red 'exclude_ohne_datei' 'Zone exclude' { param($d) $d.protected_zone.exclude += 'gibt*nicht' }
-Test-Red 'announced_ist_da' 'announced entfernen' { } -Files ($tracked + 'config/standing-approvals.md')
+Test-Red 'announced_ist_da' 'announced entfernen' { param($d) $d.protected_zone.include | Where-Object path -EQ $Announced | Add-Member announced $true } -Files ($tracked + $Announced)
 Test-Red 'kein_hook_skript' 'kein Hook-Skript' { } -Settings '{"hooks":{}}'
 Test-Red 'knowledge_leer' 'knowledge: Liste' { param($d) $d.knowledge = @() }
 Test-Red 'knowledge_ohne_datei' 'knowledge gibt' { param($d) $d.knowledge += 'gibt/**/nicht.md' }

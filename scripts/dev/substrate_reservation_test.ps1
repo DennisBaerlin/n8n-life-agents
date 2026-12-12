@@ -28,15 +28,15 @@ $t0 = [datetime]::new(2026, 11, 6, 10, 0, 0, [DateTimeKind]::Utc)
 Write-Host 'Reservierungsliste:'
 Reset-File
 Assert-That 'ohne Datei: leer' (@(Read-SlotReservations -File $file -Now $t0).Count -eq 0)
-Add-SlotReservation -File $file -Container 'sub-a' -By 'leitung' -Now $t0
+[void](Add-SlotReservation -File $file -Container 'sub-a' -By 'leitung' -Now $t0)
 $r = @(Read-SlotReservations -File $file -Now $t0)
 Assert-That 'eintragen: eine Zeile' ($r.Count -eq 1 -and $r[0].Container -eq 'sub-a' -and $r[0].By -eq 'leitung')
 $bytes = [System.IO.File]::ReadAllBytes($file)
 Assert-That 'UTF-8 ohne BOM' (-not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF))
-Add-SlotReservation -File $file -Container 'sub-a' -By 'leitung' -Now $t0.AddMinutes(10)
+[void](Add-SlotReservation -File $file -Container 'sub-a' -By 'leitung' -Now $t0.AddMinutes(10))
 $r = @(Read-SlotReservations -File $file -Now $t0.AddMinutes(10))
 Assert-That 'doppelt eintragen: eine Zeile, Frist neu' ($r.Count -eq 1 -and $r[0].Since -eq $t0.AddMinutes(10))
-Add-SlotReservation -File $file -Container 'sub-b' -By 'leitung' -Now $t0.AddMinutes(10)
+[void](Add-SlotReservation -File $file -Container 'sub-b' -By 'leitung' -Now $t0.AddMinutes(10))
 Assert-That 'zweiter Container: zwei Zeilen' (@(Read-SlotReservations -File $file -Now $t0.AddMinutes(10)).Count -eq 2)
 Assert-That 'Frist: ein Minute vor Ablauf gueltig' (@(Read-SlotReservations -File $file -Now $t0.AddMinutes(10 + $SlotReservationTtlMin - 1)).Count -eq 2)
 Assert-That 'Frist: nach Ablauf verfallen' (@(Read-SlotReservations -File $file -Now $t0.AddMinutes(10 + $SlotReservationTtlMin + 1)).Count -eq 0)
@@ -46,6 +46,22 @@ Assert-That 'freigeben: nur der eine weg' ((@(Read-SlotReservations -File $file 
 Assert-That 'freigeben: unbekannter Container = kein Treffer' (-not (Remove-SlotReservation -File $file -Container 'gibt-es-nicht' -Now $t0.AddMinutes(10)))
 [System.IO.File]::AppendAllText($file, "kaputte zeile`r`n")
 Assert-That 'kaputte Zeile wird uebergangen' (@(Read-SlotReservations -File $file -Now $t0.AddMinutes(10)).Count -eq 1)
+Assert-That 'eintragen: eigener Halter erneuert = Treffer' ((Add-SlotReservation -File $file -Container 'sub-b' -By 'leitung' -Now $t0.AddMinutes(11)) -eq $true)
+Assert-That 'eintragen: fremder Halter ersetzt nicht (kein Treffer)' ((Add-SlotReservation -File $file -Container 'sub-b' -By 'andere' -Now $t0.AddMinutes(12)) -eq $false)
+$r = @(Read-SlotReservations -File $file -Now $t0.AddMinutes(12) | Where-Object Container -EQ 'sub-b')
+Assert-That 'eintragen: fremder Eintrag bleibt mit Halter und Frist' ($r.Count -eq 1 -and $r[0].By -eq 'leitung' -and $r[0].Since -eq $t0.AddMinutes(11))
+Assert-That 'eintragen: verfallener fremder Eintrag wird ersetzt' ((Add-SlotReservation -File $file -Container 'sub-b' -By 'andere' -Now $t0.AddMinutes(12 + $SlotReservationTtlMin)) -eq $true)
+
+Write-Host 'n8n-Ports:'
+Reset-File
+$pa = Add-N8nPortReservation -File $file -By 'aa-n8ntest' -InUse @(5681) -Now $t0
+Assert-That 'n8n: erster freier Port, belegter uebersprungen' ($pa -eq 5682)
+$pb = Add-N8nPortReservation -File $file -By 'bb-n8ntest' -InUse @(5681) -Now $t0
+Assert-That 'n8n: zweite Session bekommt den naechsten Port' ($pb -eq 5683)
+Assert-That 'n8n: beide Eintraege stehen mit ihrem Halter' (((@(Read-SlotReservations -File $file -Now $t0) | Sort-Object Container | ForEach-Object { "$($_.Container)=$($_.By)" }) -join ',') -eq 'n8nport-5682=aa-n8ntest,n8nport-5683=bb-n8ntest')
+Assert-That 'n8n: eigener Eintrag blockiert nicht (Frist neu)' ((Add-N8nPortReservation -File $file -By 'aa-n8ntest' -InUse @(5681) -Now $t0.AddMinutes(5)) -eq 5682)
+Assert-That 'n8n: kein freier Port = $null' ($null -eq (Add-N8nPortReservation -File $file -By 'cc-n8ntest' -InUse @(5681..5720) -Now $t0))
+Reset-File
 
 Write-Host 'Platz-Entscheidung (Max 2):'
 function Slot($running, $reservations, $own = 'me') {
@@ -378,7 +394,7 @@ $threw = $false; try { Wait-SubstrateSlot -Own 'me' -Max 2 -WaitMin 0 -Reservati
 Assert-That 'ein fremdes Substrat laeuft, Grenze 2: Platz frei, der eigene Name zaehlt nicht' (-not $threw)
 $msg = ''; try { Wait-SubstrateSlot -Own 'me' -Max 2 -WaitMin 0 -ReservationFile $file -GetRunning $run2 } catch { $msg = $_.Exception.Message }
 Assert-That 'me-b (run_free_gates -Parallel) zaehlt als eigener Platz: zwei fremde = voll, Abbruch nach der Wartezeit' ($msg -match 'Parallel-Limit' -and $msg -match 'me-b')
-Add-SlotReservation -File $file -Container 'other-r' -By 'leitung'
+[void](Add-SlotReservation -File $file -Container 'other-r' -By 'leitung')
 $threw = $false; try { Wait-SubstrateSlot -Own 'me' -Max 2 -WaitMin 0 -ReservationFile $file -GetRunning $run1 } catch { $threw = $true }
 Assert-That 'Reservierung fuer einen anderen belegt den zweiten Platz' $threw
 Reset-File

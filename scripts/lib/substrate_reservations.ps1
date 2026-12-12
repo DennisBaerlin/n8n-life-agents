@@ -73,14 +73,20 @@ function Write-SlotReservationFile([string]$File, $Reservations) {
     [System.IO.File]::WriteAllLines($File, $lines, (New-Object System.Text.UTF8Encoding($false)))
 }
 
-# Eintragen (oder Frist erneuern); verfallene Zeilen fallen dabei aus der Datei.
+# Eintragen (oder eigene Frist erneuern); verfallene Zeilen fallen dabei aus der Datei. -> $false, wenn ein anderer Halter den
+# Namen gueltig haelt: Sein Eintrag bleibt; still ersetzt bekaemen zwei Sessions denselben Port oder Platz.
 function Add-SlotReservation {
     param([string]$File = (Get-SlotReservationFile), [Parameter(Mandatory)][string]$Container, [string]$By = 'leitung', [datetime]$Now = [datetime]::UtcNow)
-    Use-SlotReservationLock {
-        $keep = @(Read-SlotReservations -File $File -Now $Now | Where-Object { $_.Container -ne $Container })
-        $keep += [pscustomobject]@{ Container = $Container; Since = $Now.ToUniversalTime(); By = ($By -replace '[|\r\n]', ' ') }
+    $by = $By -replace '[|\r\n]', ' '
+    $ok = Use-SlotReservationLock {
+        $all = @(Read-SlotReservations -File $File -Now $Now)
+        if (@($all | Where-Object { $_.Container -eq $Container -and $_.By -ne $by }).Count) { return $false }
+        $keep = @($all | Where-Object { $_.Container -ne $Container })
+        $keep += [pscustomobject]@{ Container = $Container; Since = $Now.ToUniversalTime(); By = $by }
         Write-SlotReservationFile $File $keep
+        $true
     }
+    return [bool]$ok
 }
 
 # Freigeben bzw. einloesen. Liefert $true, wenn eine gueltige Reservierung entfernt wurde.
@@ -355,8 +361,21 @@ function Add-DbPortReservation {
         $res = @(Read-SlotReservations -File $File -Now $Now)
         $p = if (-not $Port) { Find-FreeDbPort -Reservations $res -InUse $InUse -Own $By }
              elseif (Test-DbPortFree -Port $Port -Reservations $res -InUse $InUse -Own $By) { $Port }
-        if ($p) { Add-SlotReservation -File $File -Container (Get-DbPortEntryName $p) -By $By -Now $Now }
-        $p
+        if ($p -and (Add-SlotReservation -File $File -Container (Get-DbPortEntryName $p) -By $By -Now $Now)) { $p }
+    }
+    return $got
+}
+
+# Add-N8nPortReservation -By <halter> [-InUse <ports>] -> der reservierte n8n-Port aus 5681..5720, $null wenn keiner frei ist.
+# Waehlen und Eintragen unter derselben Sperre wie bei den DB-Ports; eigene Eintraege blockieren nicht (Frist neu).
+function Add-N8nPortReservation {
+    param([string]$File = (Get-SlotReservationFile), [Parameter(Mandatory)][string]$By, [int[]]$InUse = @(), [datetime]$Now = [datetime]::UtcNow)
+    $got = Use-SlotReservationLock {
+        $res = @(Read-SlotReservations -File $File -Now $Now)
+        $taken = @($res | Where-Object { $_.Container -like 'n8nport-*' -and $_.By -ne $By } | ForEach-Object { [int]($_.Container -replace '^n8nport-', '') })
+        $own = @($res | Where-Object { $_.Container -like 'n8nport-*' -and $_.By -eq $By } | ForEach-Object { [int]($_.Container -replace '^n8nport-', '') })
+        $p = @(@($own) + @(5681..5720) | Where-Object { $InUse -notcontains $_ -and $taken -notcontains $_ })[0]
+        if ($p -and (Add-SlotReservation -File $File -Container "n8nport-$p" -By $By -Now $Now)) { $p }
     }
     return $got
 }

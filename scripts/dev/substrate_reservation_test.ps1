@@ -66,6 +66,14 @@ $msg = ''; try { [void](Read-SlotReservations -File $file -Now $t0) } catch { $m
 Assert-That 'Sperre nicht erhalten: Abbruch statt still ohne Sperre weiter' ($msg -match 'Sperre')
 [void]$holder.EndInvoke($h); $holder.Dispose()
 Assert-That 'Sperre frei: Lesen geht wieder' (@(Read-SlotReservations -File $file -Now $t0).Count -ge 0)
+# Halter-Prozess endet, ohne freizugeben: Der Mutex ist danach verlassen, der naechste Aufruf muss durchlaufen. $keeper haelt
+# einen Griff offen; ohne ihn loescht Windows den Mutex mit dem letzten Griff und der Fall prueft nichts.
+$keeper = New-Object System.Threading.Mutex($false, $script:SlotReservationLockName)
+& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -Command "`$m = New-Object System.Threading.Mutex(`$false, '$($script:SlotReservationLockName)'); [void]`$m.WaitOne(); exit 0"
+$msg = ''; try { [void](Add-SlotReservation -File $file -Container 'nach-verlassen' -Now $t0) } catch { $msg = $_.Exception.Message }
+Assert-That 'Sperre verlassen (Halter-Prozess gestorben): Aufruf laeuft durch' ($msg -eq '' -and @(Read-SlotReservations -File $file -Now $t0 | Where-Object Container -EQ 'nach-verlassen').Count -eq 1)
+Assert-That 'Sperre verlassen: danach frei fuer den naechsten' (@(Read-SlotReservations -File $file -Now $t0).Count -ge 1)
+$keeper.Dispose()
 $script:SlotReservationLockName = 'Global\lifeagents-substrate-reservations'; $script:SlotReservationLockWaitMs = 10000
 
 Write-Host 'n8n-Ports:'

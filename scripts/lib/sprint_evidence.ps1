@@ -12,8 +12,9 @@
 #     freigabe-<sha12>.json                                 Ja des Owners zu genau dieser Fassung
 # Ein Beleg gilt fuer genau einen Stand (wie ein Pruefstempel je Commit): Belege einer Code-Pruefung bilden eine Kette von
 # start.commit des Briefs bis zum Kopf; aendert ein Commit danach Dateien dieser Pruefung, fehlt der Beleg fuer den neuen Stand.
-# Grenze: Schutz vor Vergessen, nicht vor Absicht. Die Session startet die Skripte, die hier schreiben; ob eine Pruefung wirklich
-# lief, sieht kein Skript, geprueft werden nur Stand und Zahlen ihres Ergebnis-Texts.
+# Die Session startet die Skripte, die hier schreiben; ob eine Pruefung wirklich lief, sieht kein Skript, geprueft werden nur Stand
+# und Zahlen ihres Ergebnis-Texts. Offene Funde wandern die Kette entlang: Ein Folge-Beleg traegt sie weiter, bis sein Ergebnis-Text
+# sie mit Erledigt: <Zahl> als behoben nennt; vergisst er die Zeile, bleiben sie offen und die Pruefung vor dem Einspielen lehnt ab.
 
 . (Join-Path $PSScriptRoot 'sprint_start.ps1')
 . (Join-Path $PSScriptRoot 'sprint_way.ps1')
@@ -42,6 +43,12 @@ function Get-SprintChanged([string]$Dir, [string]$From, [string]$To) {
     $z = @(((Invoke-SprintGit $Dir @('diff', '--name-status', '-z', '--no-renames', $From, $To)) -join "`n") -split "`0" | Where-Object { $_ -ne '' })
     $out = for ($i = 0; $i + 1 -lt $z.Count; $i += 2) { [pscustomobject]@{ Status = $z[$i].Substring(0, 1); Path = $z[$i + 1] } }
     return @($out)
+}
+
+# Ein Beleg kann auf einen Commit zeigen, den git nicht mehr kennt (Zweig neu geschrieben, alte Commits aufgeraeumt): zaehlt nicht.
+function Test-SprintCommit([string]$Dir, [string]$Commit) {
+    & git -C $Dir cat-file -e "$Commit^{commit}" 2>$null
+    return ($LASTEXITCODE -eq 0)
 }
 
 function Get-SprintDistance([string]$Dir, [string]$Commit) { return [int]("$(Invoke-SprintGit $Dir @('rev-list', '--count', $Commit))".Trim()) }
@@ -123,13 +130,15 @@ function Save-SprintPlan([string]$MainRoot, [string]$Sprint, [string]$Paket, [st
     return [pscustomobject]@{ Sha = $sha; Path = $pk.PlanPath; Lines = (Get-SprintPlanLines $text $def) }
 }
 
-# Ergebnis-Text einer Pruefung: je genau eine Zeile Stand:, Funde:, Abgelehnt:.
+# Ergebnis-Text einer Pruefung: je genau eine Zeile Stand:, Funde:, Abgelehnt:; hoechstens eine Zeile Erledigt: (offene Funde des
+# Belegs davor, die dieser Lauf als behoben gesehen hat; fehlt sie, 0).
 function Read-SprintCheckReport([string]$File) {
     if (-not $File -or -not [System.IO.File]::Exists($File)) { throw "Ergebnis-Text fehlt: $File" }
     $text = [System.IO.File]::ReadAllText($File, $SprintUtf8).Replace("`r`n", "`n")
     $get = {
-        param($Key, $Rx)
+        param($Key, $Rx, $Default)
         $m = @([regex]::Matches($text, "(?m)^${Key}:[ \t]*(\S+)[ \t]*$"))
+        if ($null -ne $Default -and -not $m.Count) { return $Default }
         if ($m.Count -ne 1) { throw "Ergebnis-Text braucht genau eine Zeile ""${Key}: ..."" (gefunden: $($m.Count)); kein Beleg." }
         $v = $m[0].Groups[1].Value
         if ($v -cnotmatch $Rx) { throw "Zeile ${Key}: '$v' ungueltig; kein Beleg." }
@@ -138,14 +147,15 @@ function Read-SprintCheckReport([string]$File) {
     $stand = (& $get 'Stand' '^[0-9a-fA-F]{12,64}$').ToLowerInvariant()
     $funde = [int](& $get 'Funde' '^[0-9]{1,4}$')
     $abg = [int](& $get 'Abgelehnt' '^[0-9]{1,4}$')
+    $done = [int](& $get 'Erledigt' '^[0-9]{1,4}$' '0')
     if ($abg -gt $funde) { throw "Abgelehnt ($abg) groesser als Funde ($funde); kein Beleg." }
-    return [pscustomobject]@{ Stand = $stand; Funde = $funde; Abgelehnt = $abg; Text = $text; Sha = (Get-SprintSha256Text $text) }
+    return [pscustomobject]@{ Stand = $stand; Funde = $funde; Abgelehnt = $abg; Erledigt = $done; Text = $text; Sha = (Get-SprintSha256Text $text) }
 }
 
 # Kette einer Code-Pruefung bis $Head: start.commit, dann jeder Beleg, dessen von schon erreicht ist und dessen bis Vorfahre von
 # $Head ist. Ende = der erreichte Punkt am naechsten zum Kopf; ohne Beleg start.commit.
 function Get-SprintChainEnd([string]$Main, [string]$Start, [string]$Head, [object[]]$Belege) {
-    $usable = @($Belege | Where-Object { $_ -and (Test-SprintAncestor $Main $_.bis $Head) })
+    $usable = @($Belege | Where-Object { $_ -and (Test-SprintCommit $Main $_.von) -and (Test-SprintCommit $Main $_.bis) -and (Test-SprintAncestor $Main $_.bis $Head) })
     $reach = [ordered]@{ $Start = $null }
     do {
         $more = $false
@@ -188,7 +198,11 @@ function Write-SprintEvidence {
         $list = @(Get-SprintCodeEvidence $pk $Check)
         $same = @($list | Where-Object { $_.bis -ceq $head })[0]
         $von = if ($same) { $same.von } else { (Get-SprintChainEnd $pk.Main $start $head $list).Commit }
-        $obj = $common + [ordered]@{ von = $von; bis = $head; funde = $rep.Funde; abgelehnt = $rep.Abgelehnt; offen = $rep.Funde - $rep.Abgelehnt; bericht_sha256 = $rep.Sha; geschrieben = (Get-SprintNow) }
+        $prev = if ($von -cne $start) { @($list | Where-Object { $_.bis -ceq $von })[0] }
+        $carried = if ($prev) { [int]$prev.offen } else { 0 }
+        if ($rep.Erledigt -gt $carried) { throw "Erledigt ($($rep.Erledigt)) groesser als die offenen Funde des Belegs davor ($carried); kein Beleg." }
+        $obj = $common + [ordered]@{ von = $von; bis = $head; funde = $rep.Funde; abgelehnt = $rep.Abgelehnt; offen_vorher = $carried; erledigt = $rep.Erledigt
+            offen = $carried - $rep.Erledigt + $rep.Funde - $rep.Abgelehnt; bericht_sha256 = $rep.Sha; geschrieben = (Get-SprintNow) }
         Write-SprintFile (Join-Path $pk.Dir "$Check-$head.md") $rep.Text
         Write-SprintJson (Join-Path $pk.Dir "$Check-$head.json") $obj
         [pscustomobject]$obj
@@ -295,7 +309,7 @@ function Get-SprintReport([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
             if ($pl.Count -gt 2) { $L.Add("- plan: $($pl.Count) Runden, mehr als zwei") }
             continue
         }
-        foreach ($b in @(Get-SprintCodeEvidence $pk $c)) { $any = $true; $L.Add("- $c $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)): Funde $($b.funde), abgelehnt $($b.abgelehnt), offen $($b.offen) ($($b.geschrieben))") }
+        foreach ($b in @(Get-SprintCodeEvidence $pk $c)) { $any = $true; $L.Add("- $c $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)): Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $($b.erledigt) von $($b.offen_vorher), offen $($b.offen) ($($b.geschrieben))") }
     }
     foreach ($f in @(Get-SprintEvidenceList $pk '^freigabe-[0-9a-f]{12}\.json\z')) { $any = $true; $L.Add("- Freigabe des Owners: Fassung $($f.plan_sha256.Substring(0, 12)) ($($f.geschrieben))") }
     if (-not $any) { $L.Add('keine') }

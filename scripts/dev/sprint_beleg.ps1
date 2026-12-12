@@ -4,6 +4,8 @@
 #   Stand: <Commit oder Plan-Fingerabdruck, mindestens 12 Zeichen>
 #   Funde: <Zahl>
 #   Abgelehnt: <Zahl>    (abgelehnte Funde, je mit Grund im Text)
+# und hoechstens eine Zeile Erledigt: <Zahl> (offene Funde des Belegs davor, die dieser Lauf als behoben gesehen hat; ohne die
+# Zeile bleiben sie offen).
 # Code-Pruefungen (code, sicht, paritaet; bezahlt nur als Form): Stand = sauberer Kopf des Arbeitsordners, in dem der Aufruf laeuft.
 # Der Beleg deckt den Bereich vom Ende der bisherigen Kette dieser Pruefung (am Anfang start.commit des Briefs) bis zum Kopf.
 # Pruefung plan: Stand = eine mit scripts/dev/sprint_weg.ps1 -Plan abgelegte Fassung; jede Runde ein eigener Beleg.
@@ -26,8 +28,8 @@ try {
     if ($Pruefung -ceq $SprintPlanCheck) {
         Write-Output "Beleg plan Runde $($b.runde): Fassung $($b.plan_sha256.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), offen $($b.offen)."
     } else {
-        Write-Output "Beleg ${Pruefung}: $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), offen $($b.offen)."
-        if ($b.offen) { Write-Output 'Offene Funde: einarbeiten, committen, Prüfung über die Änderung noch einmal laufen lassen und neu belegen.' }
+        Write-Output "Beleg ${Pruefung}: $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $($b.erledigt) von $($b.offen_vorher), offen $($b.offen)."
+        if ($b.offen) { Write-Output 'Offene Funde: einarbeiten, committen, Prüfung über die Änderung noch einmal laufen lassen und neu belegen; ihr Ergebnis-Text nennt die behobenen mit Erledigt: <Zahl>.' }
     }
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)

@@ -20,7 +20,7 @@ function Invoke-Check([string[]]$CliArgs) {
     return @{ Out = $out; Code = $LASTEXITCODE }
 }
 function Get-Head { return "$(& git -C $sandbox rev-parse HEAD)".Trim() }
-# Schreibt die Dateien, committet und prueft den Bereich dieses Commits.
+# -Remove loescht per git rm.
 function Test-Change([hashtable]$Files, [string[]]$Remove = @()) {
     $before = Get-Head
     foreach ($k in $Files.Keys) { Write-SandboxFile $k $Files[$k] }
@@ -54,6 +54,8 @@ try {
     Assert-That ($r.Code -eq 2 -and $r.Out -match "neu\.md:2 Ablauf-Wort 'nach Rückfrage'" -and $r.Out -match "neu\.md:3 Ablauf-Wort 'Leitung'") '06_fehltreffer_formen_dokumentiert'
     $r = Test-Change @{ 'docs/reference/kopf.md' = "# Kopf`n++ Die Leitung mergt.`n--- ein Trennstrich`n" }  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -eq 1 -and $r.Out -match "kopf\.md:2 Ablauf-Wort 'Leitung'") '07_zeile_wie_datei_kopf'
+    $r = Test-Change @{ 'docs/reference/neue seite.md' = "# Seite`nVor dem Hochladen fragt die Session.`n" }  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -eq 1 -and $r.Out -match "neue seite\.md:2 Ablauf-Wort 'Hochladen'") '07b_pfad_mit_leerzeichen'
     $r = Test-Change @{} @('docs/reference/kopf.md')  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -eq 0) '08_datei_geloescht'
     $r = Test-Change @{ 'docs/reference/werkzeug.md' = "# Werkzeug`nDer Bau laeuft mit build.ps1.`nDen Lauf startet die Leitung, danach prueft die Leitung.`nVor dem Mergen braucht es das Owner-Wort.`nDie Prüfung Code läuft vor dem Hochladen.`n" }  # lint-ignore: erfundener Pfad

@@ -30,7 +30,7 @@ try {
         Write-Output "Fingerabdruck: $($r.Sha)"
         if ($way.PlanCard -or $lineCard.Count) {
             $why = @($(if ($way.PlanCard) { "riskant ($($way.RiskyKinds -join ', '))" }) + $lineCard) -join '; '
-            Write-Output "Ja des Owners nötig ($why). Die Leitung zeigt den Plan; danach: .\scripts\dev\sprint_freigabe.ps1 -Sprint $Sprint -Paket $Paket -Plan $($r.Sha.Substring(0, 12))"
+            Write-Output "Ja des Owners nötig ($why). Die Leitung zeigt dem Owner den Plan; erst mit seinem Wortlaut: .\scripts\dev\sprint_freigabe.ps1 -Sprint $Sprint -Paket $Paket -Plan $($r.Sha.Substring(0, 12))"
         } else { Write-Output 'Ja des Owners: nicht nötig.' }
     } elseif ($way.Normal) {
         $cur = Get-SprintCurrentPlan $pk $def

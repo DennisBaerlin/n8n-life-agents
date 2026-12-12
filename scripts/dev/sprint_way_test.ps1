@@ -66,6 +66,20 @@ Assert-That ((Test-SprintPlanLineNone $l['Kosten']) -and -not (Test-SprintPlanLi
 $l = Get-SprintPlanLines "# P`nKosten: 2 Euro`n  Abweichung: eingerueckt zaehlt nicht`n" $def
 Assert-That (-not (Test-SprintPlanLineNone $l['Kosten']) -and $null -eq $l['Abweichung']) '23_zeile_fehlt_null'
 
+# --- Muster, die erst entstehende Dateien meinen ---
+$ov = @(
+    @('packages/core/build/workflows/tools/*.ps1', 'packages/*/build/workflows/tools/*.ps1', $true), @('packages/core/build/workflows/**', 'packages/*/build/workflows/agent.*.ps1', $true)
+    @('packages/**/manifest.json', 'packages/*/manifest.json', $true), @('a/**/b', 'a/b', $true), @('Packages/X/**', 'packages/*/manifest.json', $true)
+    @('docs/**', 'packages/*/manifest.json', $false), @('scripts/dev/*.ps1', 'scripts/dev/x/*.ps1', $false), @('scripts/dev/sprint_*.ps1', '.claude/hooks/**', $false)
+)
+$bad = @($ov | Where-Object { (Test-SprintGlobOverlap $_[0] $_[1]) -ne $_[2] } | ForEach-Object { "$($_[0]) ~ $($_[1])" })
+Assert-That (-not $bad.Count) '26b_muster_ueberlappung'
+if ($bad.Count) { Write-Host "         falsch: $($bad -join ', ')" }
+$w = Get-W @([pscustomobject]@{ Path = 'packages/core/build/workflows/tools/*.ps1'; Status = 'A'; Glob = $true })
+Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'ablaeufe,werkzeug') '26c_muster_fuer_neues_werkzeug'
+$w = Get-W @([pscustomobject]@{ Path = 'scripts/dev/sprint_*.ps1'; Status = 'A'; Glob = $true })
+Assert-That (-not $w.Normal) '26d_muster_ohne_zone_eintrag_kleiner_weg'
+
 # --- Ablauf-Datei ohne way ---
 $copy = $def | ConvertTo-Json -Depth 30 | ConvertFrom-Json
 $copy.PSObject.Properties.Remove('way')
@@ -83,7 +97,7 @@ try {
     $c = "$(& git -C $sandbox rev-parse HEAD)".Trim()
     $r = Resolve-SprintBriefFiles $sandbox $c @('scripts/dev/*.ps1', 'packages/core/build/workflows/tools/neu.ps1', 'packages/core/build/workflows/tools/alt.ps1', 'Scripts/dev/a.ps1')  # lint-ignore: erfundener Pfad
     $show = (@($r | ForEach-Object { "$($_.Status) $($_.Path)" }) -join '|')
-    Assert-That ($show -eq 'M scripts/dev/a.ps1|M scripts/dev/b.ps1|A packages/core/build/workflows/tools/neu.ps1|M packages/core/build/workflows/tools/alt.ps1|A Scripts/dev/a.ps1') '25_brief_muster_aufgeloest'
+    Assert-That ($show -eq 'M scripts/dev/a.ps1|M scripts/dev/b.ps1|A scripts/dev/*.ps1|A packages/core/build/workflows/tools/neu.ps1|M packages/core/build/workflows/tools/alt.ps1|A Scripts/dev/a.ps1') '25_brief_muster_aufgeloest'
     $w = Get-SprintWay $def $r
     $tool = @($w.Kinds | Where-Object Name -EQ 'werkzeug')[0]
     Assert-That ($w.Risky -and $tool -and ($tool.Files -join ',') -eq 'packages/core/build/workflows/tools/neu.ps1') '26_brief_neue_datei_ist_added'  # lint-ignore: erfundener Pfad

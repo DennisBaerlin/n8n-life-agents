@@ -3,8 +3,9 @@
 # Pruefungen mit Beleg-Pflicht, Plan-Karte. Eingabe: Dateien mit git-Status (A = neu angelegt, sonst geaendert oder geloescht).
 # Dot-sourcen. Aufrufer: scripts/lib/sprint_evidence.ps1, scripts/dev/sprint_weg.ps1. Test: scripts/dev/sprint_way_test.ps1.
 #
-# Bedeutung der Felder: _doc in config/process.json. Muster ohne Gross-/Kleinschreibung (-match) wie die Zone: Unter Windows meint
-# "Foo" dieselbe Datei, und eine Art zu viel kostet nur eine Pruefung, eine zu wenig liesse eine Aenderung ungeprueft durch.
+# Bedeutung der Felder: _doc in config/process.json. Arten und Oberflaechen ohne Gross-/Kleinschreibung (-match) wie die Zone:
+# Unter Windows meint "Foo" dieselbe Datei, und eine Art zu viel kostet nur eine Pruefung, eine zu wenig liesse eine Aenderung
+# ungeprueft durch. Muster des Briefs dagegen exakt (-cmatch): Fuer git ist "Foo" eine andere Datei, und "im Brief" soll eng sein.
 
 . (Join-Path $PSScriptRoot 'process.ps1')
 
@@ -25,20 +26,77 @@ function ConvertTo-SprintGlobRegex([object[]]$Globs) {
     return ($g -join '|')
 }
 
+# Muster als Automat: L = ein Zeichen, S = '*' (ohne '/'), D = '**', O = '**/' (zusammen mit dem folgenden L '/' ueberspringbar),
+# dieselbe Bedeutung wie ConvertTo-CiGlobRegex. Klein geschrieben, weil Arten ohne Gross-/Kleinschreibung gelten.
+function ConvertTo-SprintGlobNfa([string]$Glob) {
+    $g = $Glob.ToLowerInvariant(); $t = [System.Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $g.Length; $i++) {
+        if ($g[$i] -ceq '*' -and $i + 1 -lt $g.Length -and $g[$i + 1] -ceq '*') {
+            if ($i + 2 -lt $g.Length -and $g[$i + 2] -ceq '/') { $t.Add(@{ k = 'O' }); $t.Add(@{ k = 'L'; c = [char]'/' }); $i += 2 } else { $t.Add(@{ k = 'D' }); $i++ }
+        } elseif ($g[$i] -ceq '*') { $t.Add(@{ k = 'S' }) } else { $t.Add(@{ k = 'L'; c = $g[$i] }) }
+    }
+    return , $t.ToArray()
+}
+
+function Get-SprintNfaClosure([object[]]$T, [int]$I) {
+    $set = [System.Collections.Generic.HashSet[int]]::new(); $stack = [System.Collections.Generic.Stack[int]]::new(); $stack.Push($I)
+    while ($stack.Count) {
+        $x = $stack.Pop()
+        if (-not $set.Add($x) -or $x -ge $T.Count) { continue }
+        switch -CaseSensitive ($T[$x].k) { 'S' { $stack.Push($x + 1) } 'D' { $stack.Push($x + 1) } 'O' { $stack.Push($x + 1); $stack.Push($x + 2) } }
+    }
+    return , @($set)
+}
+
+function Get-SprintNfaStep([object[]]$T, [int]$I, [char]$C) {
+    if ($I -ge $T.Count) { return , @() }
+    switch -CaseSensitive ($T[$I].k) {
+        'L' { if ($T[$I].c -ceq $C) { return , @($I + 1) }; return , @() }
+        'S' { if ($C -cne '/') { return , @($I) }; return , @() }
+    }
+    return , @($I)
+}
+
+# Koennen zwei Muster dieselbe Datei treffen? Schnitt zweier Automaten ueber die Zeichen beider Muster, '/' und ein sonstiges Zeichen.
+function Test-SprintGlobOverlap([string]$A, [string]$B) {
+    $ta = ConvertTo-SprintGlobNfa $A; $tb = ConvertTo-SprintGlobNfa $B
+    $alpha = @(@($ta + $tb | Where-Object { $_.k -ceq 'L' } | ForEach-Object { [string]$_.c }) + @('/', [string][char]1) | Select-Object -Unique)
+    $seen = [System.Collections.Generic.HashSet[string]]::new(); $queue = [System.Collections.Generic.Queue[int[]]]::new()
+    foreach ($i in (Get-SprintNfaClosure $ta 0)) { foreach ($j in (Get-SprintNfaClosure $tb 0)) { $queue.Enqueue([int[]]@($i, $j)) } }
+    while ($queue.Count) {
+        $s = $queue.Dequeue()
+        if (-not $seen.Add("$($s[0]),$($s[1])")) { continue }
+        if ($s[0] -eq $ta.Count -and $s[1] -eq $tb.Count) { return $true }
+        foreach ($c in $alpha) {
+            foreach ($x in (Get-SprintNfaStep $ta $s[0] ([char]$c))) { foreach ($y in (Get-SprintNfaStep $tb $s[1] ([char]$c))) {
+                    foreach ($cx in (Get-SprintNfaClosure $ta $x)) { foreach ($cy in (Get-SprintNfaClosure $tb $y)) { $queue.Enqueue([int[]]@($cx, $cy)) } }
+                } }
+        }
+    }
+    return $false
+}
+
+# -Glob: $Path ist ein Muster des Briefs fuer erst entstehende Dateien; es trifft, wenn es mit einem Muster mit '*' ueberlappt (eine
+# vorhandene Datei, auch eine einzeln genannte, hat Resolve-SprintBriefFiles schon als geaendert aufgeloest).
+function Test-SprintMatch([string]$Path, [object[]]$Globs, [bool]$Glob) {
+    if (-not $Glob) { return ($Path -match (ConvertTo-SprintGlobRegex $Globs)) }
+    foreach ($g in @($Globs | Where-Object { "$_".Contains('*') })) { if (Test-SprintGlobOverlap $Path "$g") { return $true } }
+    return $false
+}
+
 # Trifft $Path die Art? -AnyStatus: Muster aus added auch fuer schon vorhandene Dateien (Umfang einer Pruefung, nicht Weg).
-function Test-SprintKind($Kind, [string]$Path, [bool]$Added, $Def, [switch]$AnyStatus) {
-    if ($Kind.PSObject.Properties['paths']) { return ($Path -match (ConvertTo-SprintGlobRegex $Kind.paths)) }
-    if ($Kind.PSObject.Properties['added']) { return (($Added -or $AnyStatus) -and $Path -match (ConvertTo-SprintGlobRegex $Kind.added)) }
+function Test-SprintKind($Kind, [string]$Path, [bool]$Added, $Def, [switch]$AnyStatus, [switch]$Glob) {
+    if ($Kind.PSObject.Properties['paths']) { return (Test-SprintMatch $Path $Kind.paths $Glob) }
+    if ($Kind.PSObject.Properties['added']) { return (($Added -or $AnyStatus) -and (Test-SprintMatch $Path $Kind.added $Glob)) }
     switch ("$($Kind.from)") {
-        'surfaces' { return ($Path -match (ConvertTo-SprintGlobRegex @($Def.surfaces | ForEach-Object { $_.paths }))) }
-        'protected_zone' { return (Test-ProtectedPath $Path $Def) }
+        'surfaces' { return (Test-SprintMatch $Path @($Def.surfaces | ForEach-Object { $_.paths }) $Glob) }
+        'protected_zone' { if ($Glob) { return (Test-SprintMatch $Path @((Get-ProtectedZone $Def).include.path) $true) }; return (Test-ProtectedPath $Path $Def) }
     }
     throw "Art $($Kind.name): unbekannte Quelle '$($Kind.from)'."
 }
 
-function Test-SprintStateTable([string]$Path, $Def) {
-    $rx = ConvertTo-SprintGlobRegex @($Def.surfaces | Where-Object { $_.PSObject.Properties['state_table'] -and $_.state_table } | ForEach-Object { $_.paths })
-    return ($Path -match $rx)
+function Test-SprintStateTable([string]$Path, $Def, [bool]$Glob) {
+    return (Test-SprintMatch $Path @($Def.surfaces | Where-Object { $_.PSObject.Properties['state_table'] -and $_.state_table } | ForEach-Object { $_.paths }) $Glob)
 }
 
 # $Files: Objekte mit Path und Status. Ergebnis: Kinds (Name, Risky, Files), Normal, Risky, RiskyKinds, StateTable, Checks
@@ -47,11 +105,11 @@ function Get-SprintWay($Def, [object[]]$Files) {
     $w = Get-SprintWayDef $Def
     $files = @($Files | Where-Object { $_ })
     $kinds = @(foreach ($k in $w.kinds) {
-            $hit = @($files | Where-Object { Test-SprintKind $k $_.Path ($_.Status -eq 'A') $Def } | ForEach-Object { $_.Path })
+            $hit = @($files | Where-Object { Test-SprintKind $k $_.Path ($_.Status -eq 'A') $Def -Glob:([bool]$_.Glob) } | ForEach-Object { $_.Path })
             if ($hit.Count) { [pscustomobject]@{ Name = "$($k.name)"; Risky = [bool]($k.PSObject.Properties['risky'] -and $k.risky); Files = $hit } }
         })
     $riskyKinds = @($kinds | Where-Object Risky | ForEach-Object Name)
-    $flags = @{ always = $true; risky = [bool]$riskyKinds.Count; state_table = [bool]@($files | Where-Object { Test-SprintStateTable $_.Path $Def }).Count }
+    $flags = @{ always = $true; risky = [bool]$riskyKinds.Count; state_table = [bool]@($files | Where-Object { Test-SprintStateTable $_.Path $Def ([bool]$_.Glob) }).Count }
     $names = @($kinds | ForEach-Object Name)
     $when = { param($List) foreach ($x in @($List)) { if ($(if ($flags.ContainsKey("$x")) { $flags["$x"] } else { $names -ccontains "$x" })) { return $true } }; return $false }
     return [pscustomobject]@{
@@ -75,8 +133,9 @@ function Test-SprintCheckFile($Def, [string]$Check, [string]$Path) {
     return $false
 }
 
-# Dateien des Briefs gegen einen Commit: Jede Datei, die ein Muster trifft, gilt als geaendert; ein Muster ohne Treffer als neu
-# angelegt (Status A), damit added (neuer Agent, neues Werkzeug, neues Paket) schon beim Start greift.
+# Dateien des Briefs gegen einen Commit: Jede Datei, die ein Muster trifft, gilt als geaendert; eine einzeln genannte Datei ohne
+# Treffer als neu angelegt (Status A). Ein Muster mit '*' kann dazu neue Dateien anlegen: Es kommt selbst als Eintrag mit Status A
+# und Glob dazu, damit added (neuer Agent, neues Werkzeug, neues Paket) schon beim Start greift.
 function Resolve-SprintBriefFiles([string]$RepoDir, [string]$Commit, [string[]]$Patterns) {
     $tree = @(& git -C $RepoDir -c core.quotepath=false ls-tree -r --name-only $Commit)
     if ($LASTEXITCODE -ne 0) { throw "git ls-tree $Commit fehlgeschlagen (Exit $LASTEXITCODE)." }
@@ -84,8 +143,9 @@ function Resolve-SprintBriefFiles([string]$RepoDir, [string]$Commit, [string[]]$
     $out = foreach ($p in @($Patterns | Where-Object { $_ })) {
         $rx = ConvertTo-CiGlobRegex $p
         $hits = @($tree -cmatch $rx)
-        if ($hits.Count) { foreach ($h in $hits) { if ($seen.Add($h)) { [pscustomobject]@{ Path = $h; Status = 'M' } } } }
-        elseif ($seen.Add($p)) { [pscustomobject]@{ Path = $p; Status = 'A' } }
+        foreach ($h in $hits) { if ($seen.Add($h)) { [pscustomobject]@{ Path = $h; Status = 'M'; Glob = $false } } }
+        $glob = $p.Contains('*')
+        if (($glob -or -not $hits.Count) -and $seen.Add($p)) { [pscustomobject]@{ Path = $p; Status = 'A'; Glob = $glob } }
     }
     return @($out)
 }

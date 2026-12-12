@@ -2,7 +2,8 @@
 # sprint_evidence_test.ps1 -- prueft Belege, Plan ablegen, Freigabe, Bericht und die Pruefung vor dem Einspielen
 # (scripts/lib/sprint_evidence.ps1, scripts/dev/sprint_weg.ps1, sprint_beleg.ps1, sprint_freigabe.ps1, sprint_bericht.ps1,
 # sprint_einspiel_check.ps1) in einem Wegwerf-Repo als Haupt-Checkout mit Arbeitsordnern je Paket. Leitung, Brief und Platz kommen
-# ueber die Funktionen aus scripts/lib/sprint_start.ps1; die Ablauf-Datei ist die echte. Kein Docker, kein Netz.
+# ueber die Funktionen aus scripts/lib/sprint_start.ps1; die Ablauf-Datei ist die echte, nur mit Hoechstzahl 2 (jedes Paket gibt seinen
+# Platz gleich wieder frei). Kein Docker, kein Netz.
 # Jeder ablehnende Fall verlangt den Grund an genau seinem Pruefpunkt: Schaltet man einen Pruefpunkt ab, wird sein Fall rot.
 # gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\sprint_evidence_test.ps1   Exit-Code = Anzahl roter Faelle.
@@ -38,7 +39,7 @@ function Add-Commit([string]$Wt, [hashtable]$Files) {
     Invoke-SandboxGit @('add', '-A') -Dir $Wt; Invoke-SandboxGit @('commit', '-q', '-m', 'aenderung') -Dir $Wt
     return (Get-Head $Wt)
 }
-# Paket mit Brief und Platz (D1), danach Platz frei (zaehlt nicht mehr gegen die Hoechstzahl; Brief und Abzweig bleiben).
+# Paket mit Brief und Platz, danach Platz frei (zaehlt nicht mehr gegen die Hoechstzahl; Brief und Abzweig bleiben).
 function New-Case([string]$P, [string[]]$Files, [string]$At) {
     $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket $P -Role 'work_design' -WortlautFile $wortFile -AufgabeFile $aufFile -Files $Files -ProcessFile $proc
     $slot = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket $P -ProcessFile $proc -InUse @()
@@ -47,13 +48,13 @@ function New-Case([string]$P, [string[]]$Files, [string]$At) {
     Invoke-SandboxGit @('worktree', 'add', '-q', '-b', "feat/$P", $wt, $(if ($At) { $At } else { $slot.Entry.start.commit }))
     return $wt
 }
-function New-Report([string]$Stand, [int]$Funde = 0, [int]$Abg = 0, [string]$Extra = '') {
+function New-Report([string]$Stand, [int]$Funde = 0, [int]$Abg = 0, [string]$Extra = '', [int]$Erledigt = -1) {
     $f = Join-Path $root ('rep-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.md')
-    [IO.File]::WriteAllText($f, "Ergebnis der Prüfung (erfunden)`n${Extra}Stand: $Stand`nFunde: $Funde`nAbgelehnt: $Abg`n", $Utf8)
+    [IO.File]::WriteAllText($f, "Ergebnis der Prüfung (erfunden)`n${Extra}Stand: $Stand`nFunde: $Funde`nAbgelehnt: $Abg`n" + $(if ($Erledigt -ge 0) { "Erledigt: $Erledigt`n" }), $Utf8)
     return $f
 }
-function Add-Beleg([string]$P, [string]$Check, [string]$Wt, [int]$Funde = 0, [int]$Abg = 0) {
-    return (Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket $P -Check $Check -ReportFile (New-Report (Get-Head $Wt) $Funde $Abg) -RepoDir $Wt)
+function Add-Beleg([string]$P, [string]$Check, [string]$Wt, [int]$Funde = 0, [int]$Abg = 0, [int]$Erledigt = -1) {
+    return (Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket $P -Check $Check -ReportFile (New-Report (Get-Head $Wt) $Funde $Abg '' $Erledigt) -RepoDir $Wt)
 }
 function New-PlanFile([string]$Body, [string]$Kosten = 'keine', [string]$Abw = 'keine') {
     $f = Join-Path $root ('plan-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.md')
@@ -136,17 +137,28 @@ try {
     $h1 = Add-Commit $wt @{ $TA = "# a2`n" }
     $b1 = Add-Beleg 'ke' 'code' $wt 2 0
     $null = Add-Commit $wt @{ $TA = "# a3`n" }
-    $b2 = Add-Beleg 'ke' 'code' $wt 0 0
-    Assert-That ($b1.bis -eq $h1 -and $b2.von -eq $h1 -and $b1.offen -eq 2) 'kette_von_ist_ende_davor'
+    $b2 = Add-Beleg 'ke' 'code' $wt 0 0 2
+    Assert-That ($b1.bis -eq $h1 -and $b2.von -eq $h1 -and $b1.offen -eq 2 -and $b2.offen_vorher -eq 2 -and $b2.offen -eq 0) 'kette_von_ist_ende_davor'
     Assert-Ok (Test-Merge 'ke') 'kette'
-    $b3 = Add-Beleg 'ke' 'code' $wt 0 0
-    Assert-That ($b3.von -eq $h1) 'kette_erneuter_lauf_gleicher_stand'
+    $b3 = Add-Beleg 'ke' 'code' $wt 0 0 2
+    Assert-That ($b3.von -eq $h1 -and $b3.offen -eq 0) 'kette_erneuter_lauf_gleicher_stand'
+    Assert-Throws { Add-Beleg 'ke' 'code' $wt 0 0 3 } 'Erledigt \(3\) groesser' 'kette_erledigt_zu_hoch'
+    $fake = Join-Path $sandbox ".claude\sprint\belege\$S\ke\code-$('ab' * 20).json"
+    [IO.File]::WriteAllText($fake, (@{ version = 1; check = 'code'; von = $h1; bis = ('ab' * 20); funde = 0; abgelehnt = 0; offen = 0 } | ConvertTo-Json), $Utf8)
+    Assert-Ok (Test-Merge 'ke') 'kette_beleg_auf_unbekannten_commit'
+
+    $wt = New-Case 'kv' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Beleg 'kv' 'code' $wt 2 0
+    $null = Add-Commit $wt @{ $TB = "# b2`n" }
+    $null = Add-Beleg 'kv' 'code' $wt 0 0
+    Assert-Rejected (Test-Merge 'kv') 'beleg code' '2 offene Funde' 'kette_ohne_erledigt_bleibt_offen'
 
     $wt = New-Case 'ko' @('scripts/dev/tool_*.ps1')
     $null = Add-Commit $wt @{ $TA = "# a2`n" }
     $null = Add-Beleg 'ko' 'code' $wt 2 0
     $null = Add-Commit $wt @{ $TA = "# a3`n" }
-    $null = Add-Beleg 'ko' 'code' $wt 1 0
+    $null = Add-Beleg 'ko' 'code' $wt 1 0 2
     Assert-Rejected (Test-Merge 'ko') 'beleg code' '1 offene Funde' 'kette_offen'
 
     $wt = New-Case 'fa' @('scripts/dev/tool_*.ps1')
@@ -280,6 +292,8 @@ try {
     Assert-Ok (Test-Merge 'sc') 'sicht_danach_nur_code'
 
     $wt = New-Case 'pw' @('packages/core/build/workflows/tools/*.ps1')
+    $r = Invoke-Cli 'sprint_weg' @('-Sprint', $S, '-Paket', 'pw', '-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Normaler Weg' -and $r.Out -match 'Riskant: ja \([^)]*werkzeug') 'weg_beim_start_neues_werkzeug_ueber_muster'
     $null = Add-Commit $wt @{ $NewTool = "# neu`n" }
     $null = Add-Beleg 'pw' 'code' $wt
     $sha = Save-Plan 'pw' 'Neues Werkzeug.'

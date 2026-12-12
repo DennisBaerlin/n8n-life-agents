@@ -38,8 +38,9 @@ function ConvertFrom-KnowledgeDiff([string[]]$Lines) {
             if ($l.StartsWith('\')) { continue }
             throw "Unerwartete Diff-Zeile in ${cur}: $l"
         }
-        if ($l.StartsWith('--- a/')) { $cur = $l.Substring(6) }
-        elseif ($l.StartsWith('+++ b/')) { $cur = $l.Substring(6) }
+        # Bei einem Pfad mit Leerzeichen haengt git an den Datei-Kopf einen Tabulator an.
+        if ($l.StartsWith('--- a/')) { $cur = $l.Substring(6).TrimEnd("`t") }
+        elseif ($l.StartsWith('+++ b/')) { $cur = $l.Substring(6).TrimEnd("`t") }
         elseif ($l -match '^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@') {
             if (-not $cur) { throw 'Diff ohne Datei-Kopf vor dem ersten Hunk.' }
             if (-not $files.Contains($cur)) { $files[$cur] = [pscustomobject]@{ Added = [System.Collections.Generic.List[object]]::new(); Removed = [System.Collections.Generic.List[string]]::new() } }
@@ -60,8 +61,8 @@ function Get-KnowledgeFindings {
     param([string]$RepoDir, [string]$Range, [switch]$Staged, $Def)
     if (-not $Def) { throw 'Get-KnowledgeFindings: Ablauf-Datei fehlt.' }
     if ([bool]$Range -eq [bool]$Staged) { throw 'Genau eines von -Range a..b und -Staged angeben.' }
-    # @(...) um das if: Es gibt ein Ein-Element-Feld als Text zurueck, und @sel zerlegte einen Text in Zeichen.
-    [string[]]$sel = @(if ($Staged) { '--cached' } else { $Range })
+    # [string[]]: Ein if gibt ein Ein-Element-Feld als Text zurueck, und @sel zerlegte einen Text in Zeichen.
+    [string[]]$sel = if ($Staged) { '--cached' } else { $Range }
     $diff = @(& git -C $RepoDir -c core.quotepath=false diff -U0 --no-renames --no-color --no-ext-diff @sel '--')
     if ($LASTEXITCODE -ne 0) { throw "git diff $($sel -join ' ') fehlgeschlagen (Exit $LASTEXITCODE)." }
     $out = [System.Collections.Generic.List[object]]::new()

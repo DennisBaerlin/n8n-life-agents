@@ -42,8 +42,8 @@ if (-not $problems.Count) {
     $rows = @($res.Rows); $problems += @($res.Problems)
 }
 
-# Bezahlte Tests gehen erst mit Paket D2 in die Uebersicht ein (config/process.json release.2).
-$text = Format-ReleaseOverview $Version $Sha $rows $problems 'Bezahlte Tests gehören nicht zu dieser Prüfung (sie kommen mit Paket D2).'
+# Bezahlte Tests fehlen hier noch; wer sie einhaengt, steht in config/process.json release.2 (open).
+$text = Format-ReleaseOverview $Version $Sha $rows $problems 'Bezahlte Tests zeigt diese Übersicht noch nicht.'
 Write-Host $text
 if ($Summary) { Add-Content -LiteralPath $Summary -Value $text -Encoding utf8 }
 if ($problems.Count) { foreach ($p in $problems) { Write-Host "::error::$p" }; exit 1 }

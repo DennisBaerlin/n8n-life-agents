@@ -1,0 +1,355 @@
+#Requires -Version 7.6
+# sprint_evidence_test.ps1 -- prueft Belege, Plan ablegen, Freigabe, Bericht und die Pruefung vor dem Einspielen
+# (scripts/lib/sprint_evidence.ps1, scripts/dev/sprint_weg.ps1, sprint_beleg.ps1, sprint_freigabe.ps1, sprint_bericht.ps1,
+# sprint_einspiel_check.ps1) in einem Wegwerf-Repo als Haupt-Checkout mit Arbeitsordnern je Paket. Leitung, Brief und Platz kommen
+# ueber die Funktionen aus scripts/lib/sprint_start.ps1; die Ablauf-Datei ist die echte, nur mit Hoechstzahl 2 (jedes Paket gibt seinen
+# Platz gleich wieder frei). Kein Docker, kein Netz.
+# Jeder ablehnende Fall verlangt den Grund an genau seinem Pruefpunkt: Schaltet man einen Pruefpunkt ab, wird sein Fall rot.
+# gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
+# Usage: .\scripts\dev\sprint_evidence_test.ps1 [-ProcessFile <datei>]   Exit-Code = Anzahl roter Faelle.
+#        -ProcessFile: Ablauf-Datei statt config/process.json, etwa eine Kopie mit way und surfaces, solange der Stand sie nicht traegt.
+param([string]$ProcessFile)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$script:failed = 0
+. (Join-Path $PSScriptRoot '..\lib\test_common.ps1')
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+. (Join-Path $PSScriptRoot '..\lib\sprint_evidence.ps1')
+$Utf8 = New-Object System.Text.UTF8Encoding($false)
+$Exe = (Get-Process -Id $PID).Path
+$Lead = 'local_aaaa0001'; $S = 's7'
+# Erfundene Pfade im Wegwerf-Repo.
+$TA = 'scripts/dev/tool_a.ps1'; $TB = 'scripts/dev/tool_b.ps1'; $Guide = 'docs/reference/leitfaden.md'  # lint-ignore: erfundene Pfade
+$Fn = 'packages/core/db/migrations/R__fn_demo.sql'; $Page = 'docs/site/content/seite.md'  # lint-ignore: erfundene Pfade
+$OldTool = 'packages/core/build/workflows/tools/alt.ps1'; $NewTool = 'packages/core/build/workflows/tools/neu.ps1'  # lint-ignore: erfundene Pfade
+
+function Invoke-Cli([string]$Name, [string[]]$CliArgs, [string]$Dir = $sandbox) {
+    Push-Location $Dir
+    try { $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "$Name.ps1") @CliArgs 2>&1 | Out-String } finally { Pop-Location }
+    return @{ Out = $out; Code = $LASTEXITCODE }
+}
+function Write-Into([string]$Dir, [hashtable]$Files) {
+    foreach ($k in $Files.Keys) {
+        $p = Join-Path $Dir $k
+        New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null
+        [IO.File]::WriteAllText($p, $Files[$k], $Utf8)
+    }
+}
+function Get-Head([string]$Dir) { return "$(& git -C $Dir rev-parse HEAD)".Trim() }
+function Add-Commit([string]$Wt, [hashtable]$Files) {
+    Write-Into $Wt $Files
+    Invoke-SandboxGit @('add', '-A') -Dir $Wt; Invoke-SandboxGit @('commit', '-q', '-m', 'aenderung') -Dir $Wt
+    return (Get-Head $Wt)
+}
+# Paket mit Brief und Platz, danach Platz frei (zaehlt nicht mehr gegen die Hoechstzahl; Brief und Abzweig bleiben).
+function New-Case([string]$P, [string[]]$Files, [string]$At) {
+    $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket $P -Role 'work_design' -WortlautFile $wortFile -AufgabeFile $aufFile -Files $Files -ProcessFile $proc
+    $slot = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket $P -ProcessFile $proc -InUse @()
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket $P -State 'fertig'
+    $wt = Join-Path $root "wt-$P"
+    Invoke-SandboxGit @('worktree', 'add', '-q', '-b', "feat/$P", $wt, $(if ($At) { $At } else { $slot.Entry.start.commit }))
+    return $wt
+}
+function New-Report([string]$Stand, [int]$Funde = 0, [int]$Abg = 0, [string]$Extra = '', [int]$Erledigt = -1) {
+    $f = Join-Path $root ('rep-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.md')
+    [IO.File]::WriteAllText($f, "Ergebnis der Prüfung (erfunden)`n${Extra}Stand: $Stand`nFunde: $Funde`nAbgelehnt: $Abg`n" + $(if ($Erledigt -ge 0) { "Erledigt: $Erledigt`n" }), $Utf8)
+    return $f
+}
+function Add-Beleg([string]$P, [string]$Check, [string]$Wt, [int]$Funde = 0, [int]$Abg = 0, [int]$Erledigt = -1) {
+    return (Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket $P -Check $Check -ReportFile (New-Report (Get-Head $Wt) $Funde $Abg '' $Erledigt) -RepoDir $Wt)
+}
+function New-PlanFile([string]$Body, [string]$Kosten = 'keine', [string]$Abw = 'keine') {
+    $f = Join-Path $root ('plan-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.md')
+    $t = "# Plan (erfunden)`n$Body`n"
+    if ($Kosten) { $t += "Kosten: $Kosten`n" }
+    if ($Abw) { $t += "Abweichung: $Abw`n" }
+    [IO.File]::WriteAllText($f, $t, $Utf8)
+    return $f
+}
+function Save-Plan([string]$P, [string]$Body, [string]$Kosten = 'keine') { return (Save-SprintPlan $sandbox $S $P (New-PlanFile $Body $Kosten)).Sha }
+function Add-PlanBeleg([string]$P, [string]$Sha, [int]$Funde = 0) {
+    return (Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket $P -Check 'plan' -ReportFile (New-Report $Sha.Substring(0, 12) $Funde 0))
+}
+# Ein Abbruch der Pruefung wird ein Ergebnis mit Punkt abbruch: So wird der Fall rot mit Namen, statt den Test zu beenden.
+function Test-Merge([string]$P) {
+    try { return (Test-SprintMerge $sandbox $S $P "feat/$P") }
+    catch { return [pscustomobject]@{ Ok = $false; Results = @([pscustomobject]@{ Ok = $false; Punkt = 'abbruch'; Grund = $_.Exception.Message }) } }
+}
+function Get-Fail($M, [string]$Punkt) { return @($M.Results | Where-Object { -not $_.Ok -and $_.Punkt -eq $Punkt })[0] }
+function Format-Fails($M) { return (@($M.Results | Where-Object { -not $_.Ok } | ForEach-Object { "$($_.Punkt): $($_.Grund)" }) -join ' | ') }
+function Assert-Ok($M, [string]$Name) { Assert-That ([bool]$M.Ok) $Name; if (-not $M.Ok) { Write-Host "         $(Format-Fails $M)" } }
+function Assert-Rejected($M, [string]$Punkt, [string]$Rx, [string]$Name) {
+    $f = Get-Fail $M $Punkt
+    Assert-That (-not $M.Ok -and $f -and $f.Grund -match $Rx) $Name
+    if (-not $f) { Write-Host "         erwartet $Punkt ~ $Rx; bekommen: $(Format-Fails $M)" }
+}
+function Assert-Throws([scriptblock]$Block, [string]$Rx, [string]$Name) {
+    $msg = $null
+    try { & $Block | Out-Null } catch { $msg = $_.Exception.Message }
+    Assert-That ($msg -and $msg -match $Rx) $Name
+    if (-not ($msg -and $msg -match $Rx)) { Write-Host "         Meldung: $msg" }
+}
+
+Clear-GitEnvironment
+$root = Join-Path ([IO.Path]::GetTempPath()) ('sprint_evidence_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$sandbox = Join-Path $root 'main'
+New-Item -ItemType Directory -Force $sandbox | Out-Null
+try {
+    Initialize-GitSandbox $sandbox
+    Write-SandboxFile '.gitignore' ".claude/`n"
+    Write-SandboxFile 'README.md' "erfunden`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'wurzel')
+    $rootCommit = Get-Head $sandbox
+    $def = [IO.File]::ReadAllText($(if ($ProcessFile) { (Resolve-Path -LiteralPath $ProcessFile).Path } else { Join-Path $PSScriptRoot '..\..\config\process.json' }), $Utf8) | ConvertFrom-Json -DateKind String
+    $def.limits.max_sessions = 2
+    Write-SandboxFile 'config/process.json' ($def | ConvertTo-Json -Depth 30)
+    $proc = Join-Path $sandbox 'config\process.json'
+    Write-Into $sandbox @{
+        $TA = "# a`n"; $TB = "# b`n"; 'scripts/lib/process.ps1' = "# zone`n"
+        $Fn = "-- demo`n"; $Page = "Seite`n"
+        $OldTool = "# alt`n"; $Guide = "Ein Leitfaden.`nZweite Zeile.`n"
+    }
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'start')
+    $null = Register-SprintLead $sandbox $Lead $S
+    $wortFile = Join-Path $root 'wort.md'; [IO.File]::WriteAllText($wortFile, "Baue es.`n", $Utf8)
+    $aufFile = Join-Path $root 'auf.md'; [IO.File]::WriteAllText($aufFile, "Aufgabe X.`n", $Utf8)
+
+    # --- kleiner Weg, Belege am Code ---
+    $wt = New-Case 'ok1' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $r = Invoke-Cli 'sprint_beleg' @('-Sprint', $S, '-Paket', 'ok1', '-Pruefung', 'code', '-Bericht', (New-Report (Get-Head $wt)), '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Beleg code') 'cli_beleg_geschrieben'
+    $m = Test-Merge 'ok1'
+    Assert-Ok $m 'ok_kleiner_weg'
+    Assert-That (-not $m.Way.Normal -and ($m.Way.Checks -join ',') -eq 'code') 'ok_kleiner_weg_nur_code'
+    $r = Invoke-Cli 'sprint_einspiel_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1', '-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Prüfung vor dem Einspielen: OK') 'cli_einspiel_ok'
+    $r = Invoke-Cli 'sprint_beleg' @('-Sprint', $S, '-Paket', 'ok1', '-Pruefung', 'gibtsnicht', '-Bericht', (New-Report (Get-Head $wt)), '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'unbekannt') 'cli_beleg_pruefung_unbekannt'
+
+    $wt = New-Case 'bf' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    Assert-Rejected (Test-Merge 'bf') 'beleg code' 'kein Beleg' 'beleg_fehlt'
+    $r = Invoke-Cli 'sprint_einspiel_check' @('-Sprint', $S, '-Paket', 'bf', '-Zweig', 'feat/bf', '-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'ABGELEHNT  beleg code' -and $r.Out -match 'Prüfung vor dem Einspielen: ABGELEHNT') 'cli_einspiel_abgelehnt'
+
+    $wt = New-Case 'ba' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Beleg 'ba' 'code' $wt
+    $null = Add-Commit $wt @{ $TB = "# b2`n" }
+    Assert-Rejected (Test-Merge 'ba') 'beleg code' 'danach geändert: scripts/dev/tool_b\.ps1' 'beleg_alt'
+
+    $wt = New-Case 'ke' @('scripts/dev/tool_*.ps1')
+    $h1 = Add-Commit $wt @{ $TA = "# a2`n" }
+    $b1 = Add-Beleg 'ke' 'code' $wt 2 0
+    $null = Add-Commit $wt @{ $TA = "# a3`n" }
+    $b2 = try { Add-Beleg 'ke' 'code' $wt 0 0 2 } catch { Write-Host "         $($_.Exception.Message)"; $null }
+    Assert-That ($b1.bis -eq $h1 -and $b2.von -eq $h1 -and $b1.offen -eq 2 -and $b2.offen_vorher -eq 2 -and $b2.offen -eq 0) 'kette_von_ist_ende_davor'
+    Assert-Ok (Test-Merge 'ke') 'kette'
+    $b3 = try { Add-Beleg 'ke' 'code' $wt 0 0 2 } catch { Write-Host "         $($_.Exception.Message)"; $null }
+    Assert-That ($b3.von -eq $h1 -and $b3.offen -eq 0) 'kette_erneuter_lauf_gleicher_stand'
+    Assert-Throws { Add-Beleg 'ke' 'code' $wt 0 0 3 } 'Erledigt \(3\) groesser' 'kette_erledigt_zu_hoch'
+    $fake = Join-Path $sandbox ".claude\sprint\belege\$S\ke\code-$('ab' * 20).json"
+    [IO.File]::WriteAllText($fake, (@{ version = 1; check = 'code'; von = $h1; bis = ('ab' * 20); funde = 0; abgelehnt = 0; offen = 0 } | ConvertTo-Json), $Utf8)
+    Assert-Ok (Test-Merge 'ke') 'kette_beleg_auf_unbekannten_commit'
+
+    $wt = New-Case 'kg' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Beleg 'kg' 'code' $wt 2 0
+    Assert-Throws { Add-Beleg 'kg' 'code' $wt 0 0 } 'Funde verschwinden nicht' 'kette_gleicher_stand_weniger_funde_abgelehnt'
+    Assert-Rejected (Test-Merge 'kg') 'beleg code' '2 offene Funde' 'kette_gleicher_stand_alter_beleg_bleibt'
+    $b = try { Add-Beleg 'kg' 'code' $wt 2 2 } catch { Write-Host "         $($_.Exception.Message)"; $null }
+    Assert-That ($b -and $b.offen -eq 0) 'kette_gleicher_stand_abgelehnt_mit_grund'
+    Assert-Ok (Test-Merge 'kg') 'kette_gleicher_stand_abgelehnt_geht'
+
+    $wt = New-Case 'kv' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Beleg 'kv' 'code' $wt 2 0
+    $null = Add-Commit $wt @{ $TB = "# b2`n" }
+    $null = Add-Beleg 'kv' 'code' $wt 0 0
+    Assert-Rejected (Test-Merge 'kv') 'beleg code' '2 offene Funde' 'kette_ohne_erledigt_bleibt_offen'
+
+    $wt = New-Case 'ko' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Beleg 'ko' 'code' $wt 2 0
+    $null = Add-Commit $wt @{ $TA = "# a3`n" }
+    $null = Add-Beleg 'ko' 'code' $wt 1 0 2
+    Assert-Rejected (Test-Merge 'ko') 'beleg code' '1 offene Funde' 'kette_offen'
+
+    $wt = New-Case 'fa' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Beleg 'fa' 'code' $wt 2 2
+    Assert-Ok (Test-Merge 'fa') 'fund_abgelehnt'
+
+    # --- Dateien, Zone, Brief, Abzweig ---
+    $wt = New-Case 'da' @($TA)
+    $null = Add-Commit $wt @{ $TA = "# a2`n"; $TB = "# b2`n" }
+    $null = Add-Beleg 'da' 'code' $wt
+    Assert-Rejected (Test-Merge 'da') 'dateien' 'nicht im Brief: scripts/dev/tool_b\.ps1' 'datei_ausserhalb'
+
+    $wt = New-Case 'zm' @('scripts/lib/*.ps1')
+    $null = Add-Commit $wt @{ 'scripts/lib/process.ps1' = "# zone2`n" }
+    $null = Add-Beleg 'zm' 'code' $wt
+    Assert-Rejected (Test-Merge 'zm') 'zone' 'scripts/lib/process\.ps1' 'zone_ueber_muster'
+
+    $wt = New-Case 'zb' @('scripts/lib/process.ps1')
+    $null = Add-Commit $wt @{ 'scripts/lib/process.ps1' = "# zone2`n" }
+    $null = Add-Beleg 'zb' 'code' $wt
+    $null = Save-Plan 'zb' 'Regel-Datei anpassen.'
+    $m = Test-Merge 'zb'
+    Assert-Ok $m 'zone_im_brief'
+    Assert-That (@($m.Way.Kinds.Name) -contains 'regeln') 'zone_im_brief_weg_regeln'
+
+    $wt = New-Case 'zl' @('config/process.json', 'scripts/lib/*.ps1')
+    $d2 = [IO.File]::ReadAllText((Join-Path $wt 'config\process.json'), $Utf8) | ConvertFrom-Json -DateKind String
+    $d2.protected_zone.include = @($d2.protected_zone.include | Where-Object { $_.path -ne 'scripts/lib/process.ps1' })
+    $null = Add-Commit $wt @{ 'config/process.json' = ($d2 | ConvertTo-Json -Depth 30); 'scripts/lib/process.ps1' = "# zone2`n" }
+    $m = Test-Merge 'zl'
+    $f = Get-Fail $m 'zone'
+    Assert-That ($f -and $f.Grund -match 'scripts/lib/process\.ps1' -and $f.Grund -notmatch 'config/process\.json') 'zone_liste_aus_main'
+
+    $wt = New-Case 'fp' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Beleg 'fp' 'code' $wt
+    $bp = Join-Path $sandbox ".claude\plans\$S\brief-fp.md"
+    $bd = Read-SprintBrief $bp; $bd.aufgabe = 'Aufgabe Y, nachtraeglich.'; Write-SprintBrief $bp $bd
+    $m = Test-Merge 'fp'
+    Assert-Rejected $m 'fingerabdruck' 'weicht' 'fingerabdruck'
+    Assert-That (-not (Get-Fail $m 'brief')) 'fingerabdruck_form_intakt'
+
+    $wt = New-Case 'bh' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Beleg 'bh' 'code' $wt
+    $bp = Join-Path $sandbox ".claude\plans\$S\brief-bh.md"
+    [IO.File]::WriteAllText($bp, [IO.File]::ReadAllText($bp, $Utf8).Replace('Bei Widerspruch gilt', 'Im Zweifel gilt'), $Utf8)
+    Assert-Rejected (Test-Merge 'bh') 'brief' 'von Hand' 'brief_hand'
+    Assert-Throws { Add-Beleg 'bh' 'code' $wt } 'von Hand' 'brief_hand_kein_beleg'
+
+    $wt = New-Case 'az' @('scripts/dev/tool_*.ps1') $rootCommit
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    Assert-Rejected (Test-Merge 'az') 'abzweig' 'kein Vorfahre' 'abzweig_fremd'
+    Assert-Throws { Add-Beleg 'az' 'code' $wt } 'kein Vorfahre' 'abzweig_fremd_kein_beleg'
+
+    # --- normaler Weg: Plan, Pruefung Plan, Freigabe ---
+    $wt = New-Case 'np' @('packages/core/db/**')
+    $null = Add-Commit $wt @{ $Fn = "-- demo2`n" }
+    $null = Add-Beleg 'np' 'code' $wt
+    $m = Test-Merge 'np'
+    Assert-Rejected $m 'plan' 'ohne abgelegten Plan' 'normal_ohne_plan'
+    Assert-That ($m.Way.Risky -and @($m.Way.RiskyKinds) -contains 'rechnen' -and @($m.Way.Checks) -contains 'plan') 'normal_rechnen_riskant'
+
+    $wt = New-Case 'rp' @('packages/core/db/**')
+    $null = Add-Commit $wt @{ $Fn = "-- demo2`n" }
+    $null = Add-Beleg 'rp' 'code' $wt
+    $sha = Save-Plan 'rp' 'Rechnen aendern.'
+    $null = Save-SprintApproval $sandbox $S 'rp' $sha.Substring(0, 12)
+    Assert-Rejected (Test-Merge 'rp') 'beleg plan' 'kein Beleg der Prüfung Plan' 'riskant_ohne_pruefung_plan'
+
+    $wt = New-Case 'pe' @('packages/core/db/**')
+    $null = Add-Commit $wt @{ $Fn = "-- demo2`n" }
+    $null = Add-Beleg 'pe' 'code' $wt
+    $v1 = Save-Plan 'pe' 'Fassung eins.'
+    $null = Add-PlanBeleg 'pe' $v1 3
+    $v2 = Save-Plan 'pe' 'Fassung zwei.'
+    $pb = Add-PlanBeleg 'pe' $v2 1
+    $v3 = Save-Plan 'pe' 'Fassung drei, Funde eingearbeitet.'
+    $r = Invoke-Cli 'sprint_freigabe' @('-Sprint', $S, '-Paket', 'pe', '-Plan', $v3.Substring(0, 12), '-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'riskant: rechnen') 'cli_freigabe'
+    Assert-That ($pb.runde -eq 2 -and $pb.offen -eq 1) 'pruefung_plan_runden'
+    Assert-Ok (Test-Merge 'pe') 'pruefung_plan_eingearbeitet'
+    Assert-Throws { Add-PlanBeleg 'pe' ('abcdef' * 10) } 'keine abgelegte Fassung' 'pruefung_plan_fremde_fassung'
+
+    $wt = New-Case 'rf' @('packages/core/db/**')
+    $null = Add-Commit $wt @{ $Fn = "-- demo2`n" }
+    $null = Add-Beleg 'rf' 'code' $wt
+    $sha = Save-Plan 'rf' 'Rechnen aendern.'
+    $null = Add-PlanBeleg 'rf' $sha
+    Assert-Rejected (Test-Merge 'rf') 'freigabe' 'Ja des Owners' 'riskant_ohne_freigabe'
+    $null = Save-SprintApproval $sandbox $S 'rf' $sha.Substring(0, 12)
+    Assert-Ok (Test-Merge 'rf') 'riskant_mit_freigabe'
+
+    $v2 = Save-Plan 'rf' 'Rechnen aendern, zweite Fassung.'
+    Assert-Rejected (Test-Merge 'rf') 'freigabe' $v2.Substring(0, 12) 'freigabe_alter_plan'
+    $r = Invoke-Cli 'sprint_freigabe' @('-Sprint', $S, '-Paket', 'rf', '-Plan', $sha.Substring(0, 12), '-MainRoot', $sandbox)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'andere Fassung') 'freigabe_nur_fuer_neueste_fassung'
+
+    $wt = New-Case 'kk' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Beleg 'kk' 'code' $wt
+    $r = Invoke-Cli 'sprint_weg' @('-Sprint', $S, '-Paket', 'kk', '-Plan', (New-PlanFile 'Teurer Lauf.' 'etwa 2 Euro'), '-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Ja des Owners nötig' -and $r.Out -match 'sprint_freigabe') 'plan_karte_bei_kosten'
+    Assert-Rejected (Test-Merge 'kk') 'freigabe' 'Kosten oder Abweichung' 'freigabe_wegen_kosten'
+    $r = Invoke-Cli 'sprint_weg' @('-Sprint', $S, '-Paket', 'kk', '-Plan', (New-PlanFile 'Ohne Zeilen.' '' ''), '-MainRoot', $sandbox)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Kosten:' -and $r.Out -match 'nichts abgelegt') 'plan_ohne_zeilen_abgelehnt'
+    $r = Invoke-Cli 'sprint_weg' @('-Sprint', $S, '-Paket', 'kk', '-Plan', (New-PlanFile 'Ohne Abweichung.' 'keine' ''), '-MainRoot', $sandbox)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Abweichung:') 'plan_ohne_abweichung_abgelehnt'
+    $r = Invoke-Cli 'sprint_weg' @('-Sprint', $S, '-Paket', 'kk', '-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Kleiner Weg') 'cli_weg_zeigen'
+
+    # --- Sichtbares und Paritaet ---
+    $wt = New-Case 'sf' @('docs/site/**')
+    $null = Add-Commit $wt @{ $Page = "Seite 2`n" }
+    $null = Add-Beleg 'sf' 'code' $wt
+    $null = Save-Plan 'sf' 'Seite aendern.'
+    Assert-Rejected (Test-Merge 'sf') 'beleg sicht' 'kein Beleg' 'sicht_fehlt'
+    $null = Add-Beleg 'sf' 'sicht' $wt
+    Assert-Ok (Test-Merge 'sf') 'sicht_ok'
+    $null = Add-Commit $wt @{ $Page = "Seite 3`n" }
+    $null = Add-Beleg 'sf' 'code' $wt
+    Assert-Rejected (Test-Merge 'sf') 'beleg sicht' 'danach geändert: docs/site' 'sicht_danach_oberflaeche'
+
+    $wt = New-Case 'sc' @('docs/site/**', 'scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $Page = "Seite 2`n" }
+    $null = Add-Beleg 'sc' 'code' $wt; $null = Add-Beleg 'sc' 'sicht' $wt
+    $null = Save-Plan 'sc' 'Seite und Werkzeug.'
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Beleg 'sc' 'code' $wt
+    Assert-Ok (Test-Merge 'sc') 'sicht_danach_nur_code'
+
+    $wt = New-Case 'pw' @('packages/core/build/workflows/tools/*.ps1')
+    $r = Invoke-Cli 'sprint_weg' @('-Sprint', $S, '-Paket', 'pw', '-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Normaler Weg' -and $r.Out -match 'Riskant: ja \([^)]*werkzeug') 'weg_beim_start_neues_werkzeug_ueber_muster'
+    $null = Add-Commit $wt @{ $NewTool = "# neu`n" }
+    $null = Add-Beleg 'pw' 'code' $wt
+    $sha = Save-Plan 'pw' 'Neues Werkzeug.'
+    $null = Add-PlanBeleg 'pw' $sha
+    $null = Save-SprintApproval $sandbox $S 'pw' $sha.Substring(0, 12)
+    $m = Test-Merge 'pw'
+    Assert-Rejected $m 'beleg paritaet' 'kein Beleg' 'paritaet_neues_werkzeug'
+    Assert-That (@($m.Results | Where-Object { -not $_.Ok }).Count -eq 1 -and @($m.Way.RiskyKinds) -contains 'werkzeug') 'paritaet_einziger_fund'
+
+    # --- Wissen ---
+    $wt = New-Case 'wn' @($Guide)
+    $null = Add-Commit $wt @{ $Guide = "Ein Leitfaden.`nZweite Zeile.`nVor dem Mergen fragt die Session den Owner.`n" }
+    $null = Add-Beleg 'wn' 'code' $wt
+    Assert-Rejected (Test-Merge 'wn') 'wissen' 'leitfaden\.md:3' 'wissen_neuer_satz'
+
+    # --- Beleg-Form ---
+    $wt = New-Case 'bs' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    Assert-Throws { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'bs' -Check 'code' -ReportFile (New-Report $rootCommit) -RepoDir $wt } 'nicht der Kopf' 'beleg_stand_falsch'
+    Write-Into $wt @{ $TB = "# ungespeichert`n" }
+    Assert-Throws { Add-Beleg 'bs' 'code' $wt } 'nicht sauber' 'beleg_baum_schmutzig'
+    Invoke-SandboxGit @('checkout', '--', $TB) -Dir $wt
+    $bad = Join-Path $root 'ohne.md'; [IO.File]::WriteAllText($bad, "Stand: $(Get-Head $wt)`nFunde: 1`n", $Utf8)
+    Assert-Throws { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'bs' -Check 'code' -ReportFile $bad -RepoDir $wt } 'Abgelehnt' 'beleg_zeile_fehlt'
+    Assert-Throws { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'bs' -Check 'code' -ReportFile (New-Report (Get-Head $wt) 1 2) -RepoDir $wt } 'groesser' 'beleg_mehr_abgelehnt_als_funde'
+    Assert-Throws { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'bs' -Check 'code' -ReportFile (New-Report (Get-Head $wt) 0 0 "Stand: $rootCommit`n") -RepoDir $wt } 'genau eine Zeile' 'beleg_stand_doppelt'
+    Assert-That (-not @(Get-ChildItem (Join-Path $sandbox ".claude\sprint\belege\$S\bs") -Filter *.json -ErrorAction SilentlyContinue).Count) 'beleg_form_nichts_geschrieben'
+
+    # --- Aufruf-Ort und Bericht ---
+    $r = Invoke-Cli 'sprint_einspiel_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1') $PSScriptRoot
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Nur aus dem Haupt-Checkout' -and $r.Out -notmatch 'Prüfung vor dem Einspielen') 'aus_arbeitsordner'
+    $offen = Join-Path $root 'offen.md'; [IO.File]::WriteAllText($offen, "Punkt OFFEN_Z.`n", $Utf8)
+    $r = Invoke-Cli 'sprint_bericht' @('-Sprint', $S, '-Paket', 'bf', '-Offen', $offen, '-MainRoot', $sandbox) (Join-Path $root 'wt-bf')
+    $lines = @($r.Out -split "`r?`n")
+    Assert-That ($r.Code -eq 0 -and $r.Out -match '## Vorschau, nicht die Prüfung der Leitung \(Code aus dem Arbeitsordner\)' -and $r.Out -match 'beleg code: würde abgelehnt') 'bericht_vorschau'
+    Assert-That (-not @($lines | Where-Object { $_ -match '^(OK|ABGELEHNT)\b|Prüfung vor dem Einspielen:' }).Count) 'bericht_ohne_ergebnis_der_leitung'
+    Assert-That ($r.Out -match 'aendert Regeln: nein' -and $r.Out -match 'M scripts/dev/tool_a\.ps1' -and $r.Out -match 'OFFEN_Z') 'bericht_inhalt'
+    $r = Invoke-Cli 'sprint_bericht' @('-Sprint', $S, '-Paket', 'zb', '-MainRoot', $sandbox) (Join-Path $root 'wt-zb')
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'aendert Regeln: ja \(scripts/lib/process\.ps1\)' -and $r.Out -match 'code [0-9a-f]{12}\.\.[0-9a-f]{12}: Funde 0') 'bericht_regeln_und_belege'
+} finally {
+    Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($script:failed) { Write-Host "sprint_evidence_test: $($script:failed) rot" -ForegroundColor Red } else { Write-Host 'sprint_evidence_test: gruen' -ForegroundColor Green }
+exit $script:failed

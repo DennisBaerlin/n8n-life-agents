@@ -1,5 +1,5 @@
 {
-  "_doc": "Ablauf-Datei: jeder Schritt eines Sprints genau einmal, mit Stufe und Rolle; Modell und Denkstufe je Rolle, die als Session läuft; Höchstzahl gleichzeitiger Sessions; Namen der Skills; geschützte Zone; Grenz-Dateien. Leser: scripts/lib/process.ps1, Prüfung: scripts/dev/process_test.ps1. Stufen: gate = hartes Tor bei GitHub, lock = Sperre am Rechner, text = bewusst nur Text, evidence = Beleg der Technik, owner = Ja des Owners (Weg in owner_via: card = Erlauben-Karte der App, github = Ja bei GitHub, window = Owner- oder App-Fenster, chat = Worte im Chat, nur wo nichts freigegeben wird). open = Angabe ist noch nicht fest, das genannte Paket legt sie fest. Muster: ** = beliebig viele Ordner, * = innerhalb eines Ordners. Geschützt ist, was ein include trifft und kein exclude; alles andere gehört nicht zur Zone. until = Übergangs-Eintrag, das genannte Paket nimmt ihn heraus. announced = die Datei gibt es noch nicht. today = heutiger Skill oder Agent; on_demand = startet nur auf Zuruf. retired = fällt weg, removed_by = das Paket, das es abbaut, calendar_only = steht nur im Kalender, nicht im Repo. knowledge = Wissen: Muster der Dateien, deren geänderte Zeilen der Check regeln getrennt von der Zone zeigt; was zugleich in der Zone liegt, zählt als Zone. github_gate = Pflicht-Checks der Regel für main bei GitHub, alle aus der Quelle GitHub Actions. app_permissions = Rechte von Claudes App-Kennung bei GitHub: allowed die erlaubten, never die festen Verbote; den Vergleich mit GitHub baut D3, bis dahin prüft process_test nur die Form. github_exceptions = die einzigen Sonderrechte an den Regeln bei GitHub: deploy_keys = so viele Deploy-Keys darf das Repo haben (ein Sonderrecht für den Typ Deploy-Key gilt für jeden), bypass = je Regel (Name bei GitHub) der Typ mit Sonderrecht. github_environments = Umgebungen der Abläufe: refs = welche Zweige oder Marken sie nutzen dürfen, reviewer = wer freigibt (leer = ohne Freigabe), secrets = Namen der Umgebungs-Schlüssel. github_packages = Pakete im Register, in die Abläufe dieses Repos schreiben: actions_access = Rolle des Repos unter „Manage Actions access“ (setzt der Owner; jeder Lauf mit packages: write erbt sie). Alle drei vergleicht D3 am Sprint-Ende mit GitHub.",
+  "_doc": "Ablauf-Datei: jeder Schritt eines Sprints genau einmal, mit Stufe und Rolle; Modell und Denkstufe je Rolle, die als Session läuft; Höchstzahl gleichzeitiger Sessions; Namen der Skills; geschützte Zone; Grenz-Dateien. Leser: scripts/lib/process.ps1, Prüfung: scripts/dev/process_test.ps1. Stufen: gate = hartes Tor bei GitHub, lock = Sperre am Rechner, text = bewusst nur Text, evidence = Beleg der Technik, owner = Ja des Owners (Weg in owner_via: card = Erlauben-Karte der App, github = Ja bei GitHub, window = Owner- oder App-Fenster, chat = Worte im Chat, nur wo nichts freigegeben wird). open = Angabe ist noch nicht fest, das genannte Paket legt sie fest. Muster: ** = beliebig viele Ordner, * = innerhalb eines Ordners. Geschützt ist, was ein include trifft und kein exclude; alles andere gehört nicht zur Zone. until = Übergangs-Eintrag, das genannte Paket nimmt ihn heraus. announced = die Datei gibt es noch nicht. today = heutiger Skill oder Agent; on_demand = startet nur auf Zuruf. retired = fällt weg, removed_by = das Paket, das es abbaut, calendar_only = steht nur im Kalender, nicht im Repo. knowledge = Wissen: Muster der Dateien, deren geänderte Zeilen der Check regeln getrennt von der Zone zeigt; was zugleich in der Zone liegt, zählt als Zone. github_gate = Pflicht-Checks der Regel für main bei GitHub, alle aus der Quelle GitHub Actions. app_permissions = Rechte von Claudes App-Kennung bei GitHub: allowed die erlaubten, never die festen Verbote; den Vergleich mit GitHub baut D3, bis dahin prüft process_test nur die Form. github_exceptions = die einzigen Sonderrechte an den Regeln bei GitHub: deploy_keys = so viele Deploy-Keys darf das Repo haben (ein Sonderrecht für den Typ Deploy-Key gilt für jeden), bypass = je Regel (Name bei GitHub) der Typ mit Sonderrecht. github_environments = Umgebungen der Abläufe: refs = welche Zweige oder Marken sie nutzen dürfen, reviewer = wer freigibt (leer = ohne Freigabe), secrets = Namen der Umgebungs-Schlüssel. github_packages = Pakete im Register, in die Abläufe dieses Repos schreiben: actions_access = Rolle des Repos unter „Manage Actions access“ (setzt der Owner; jeder Lauf mit packages: write erbt sie). Alle drei vergleicht D3 am Sprint-Ende mit GitHub. surfaces = Oberflächen, die Skill und Sperre beide lesen: paths je Oberfläche, state_table = Texte und Knöpfe, für die der Plan die Zustands-Tabelle trägt. way = Weg, Risiko und Beleg-Pflicht: kinds je Art von Änderung mit genau einem von paths (trifft jede geänderte Datei), added (nur neu angelegte Dateien) oder from (surfaces oder protected_zone); jede Art macht den Weg normal, risky = riskanter Plan. evidence = je Prüfung, wann ihr Beleg verlangt ist (when: always, risky, state_table oder der Name einer Art). plan_card = wann der Plan das Ja des Owners braucht und welche Plan-Zeilen dafür zählen. Leser: scripts/lib/sprint_way.ps1.",
   "version": 1,
   "limits": { "max_sessions": 5 },
   "roles": {
@@ -61,7 +61,7 @@
       "steps": [
         { "id": "release.1", "stage": ["text"], "role": ["sprint_lead"],
           "text": "Die Sprint-Leitung schlägt die Version vor, sobald alles Sichtbare abgenommen und grün ist. Sie zeigt dir vorher, was in der Version steckt." },
-        { "id": "release.2", "stage": ["owner", "evidence"], "owner_via": ["window"], "role": ["owner", "tech"], "open": "D2",
+        { "id": "release.2", "stage": ["owner", "evidence"], "owner_via": ["window"], "role": ["owner", "tech"], "open": "G1",
           "text": "Bezahlte Tests laufen im Owner-Fenster. Die Anfrage zur Version zeigt, welche Tests wann gelaufen sind." },
         { "id": "release.3", "stage": ["gate", "owner"], "owner_via": ["github"], "role": ["owner"],
           "text": "Ein Ja von dir bei GitHub deckt Abnahme, Versions-Marke und Unterschrift." },
@@ -268,5 +268,36 @@
   "github_packages": [
     { "name": "n8n-life-agents/master", "registry": "ghcr.io", "actions_access": "write" }
   ],
-  "limit_files": ["scripts/build/size_budget.json", "scripts/build/*allowlist*.json", "tests/util/*allowlist*.json"]
+  "limit_files": ["scripts/build/size_budget.json", "scripts/build/*allowlist*.json", "tests/util/*allowlist*.json"],
+  "surfaces": [
+    { "name": "textkatalog", "paths": ["packages/*/locales/*.json"], "state_table": true },
+    { "name": "karten", "paths": ["packages/core/build/cards/**"], "state_table": true },
+    { "name": "mini-app", "paths": ["packages/*/build/app/**"] },
+    { "name": "wizard", "paths": ["provisioning/wizard/ui/**", "provisioning/wizard/flow.js"] },
+    { "name": "start-app", "paths": ["provisioning/desktop/ui/**"] },
+    { "name": "installer-meldungen", "paths": ["provisioning/lib/*.sh"] },
+    { "name": "bot-profil", "paths": ["packages/core/build/bot_profile/**", "packages/core/build/stickers/**"] },
+    { "name": "doku-seite", "paths": ["docs/site/**"] },
+    { "name": "gestaltung", "paths": ["config/ui.*"] }
+  ],
+  "way": {
+    "kinds": [
+      { "name": "rechnen", "paths": ["packages/*/db/migrations/R__fn_*.sql"], "risky": true },
+      { "name": "datenbank", "paths": ["packages/*/db/**"], "risky": true },
+      { "name": "anmeldung", "paths": ["packages/core/db/**/*pairing*", "packages/core/db/migrations/R__fn_app_verify_init_data.sql", "scripts/build/lib/credentials.ps1", "provisioning/lib/inject_credentials.sh", "provisioning/lib/bootstrap_owner.sh", "provisioning/lib/reach.sh", "provisioning/lib/owner_connect.sh", "provisioning/lib/household_cli.sh", "provisioning/templates/Caddyfile.tpl", "provisioning/templates/n8n.env.tpl", "packages/core/build/workflows/orchestrator/callbacks.ps1", "packages/core/build/workflows/core.main_app_serve.ps1", "packages/core/build/workflows/tools/human_approval.ps1", "packages/core/build/workflows/tools/invite_household_member.ps1"], "risky": true },
+      { "name": "ablaeufe", "paths": ["packages/*/build/workflows/**", "packages/*/workflows/**", "scripts/build/**"] },
+      { "name": "agent", "added": ["packages/*/build/workflows/agent.*.ps1"], "risky": true },
+      { "name": "werkzeug", "added": ["packages/*/build/workflows/tools/*.ps1"], "risky": true },
+      { "name": "paket", "added": ["packages/*/manifest.json"] },
+      { "name": "sichtbares", "from": "surfaces" },
+      { "name": "regeln", "from": "protected_zone" }
+    ],
+    "evidence": [
+      { "check": "code", "when": ["always"] },
+      { "check": "plan", "when": ["risky", "state_table"] },
+      { "check": "sicht", "when": ["sichtbares"] },
+      { "check": "paritaet", "when": ["paket", "werkzeug"] }
+    ],
+    "plan_card": { "when": ["risky"], "lines": ["Kosten", "Abweichung"] }
+  }
 }

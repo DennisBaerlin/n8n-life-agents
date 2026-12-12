@@ -236,6 +236,56 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
     }
     foreach ($g in $Def.limit_files) { if (-not (& $anyFile $g)) { "limit_files $g`: keine Datei im Baum" } }
 
+    # Oberflaechen und Weg (Leser scripts/lib/sprint_way.ps1): Muster in paths treffen den Baum, added meint erst entstehende Dateien.
+    $surfaces = @($Def.surfaces | Where-Object { $_ })
+    if (-not $surfaces.Count) { 'surfaces: Liste fehlt oder ist leer' }
+    $seen = @{}
+    foreach ($s in $surfaces) {
+        if ("$($s.name)" -cnotmatch '^[a-z0-9]+(-[a-z0-9]+)*$') { "surfaces $($s.name): nur a-z, 0-9 und Bindestrich" }
+        if ($seen.ContainsKey("$($s.name)")) { "surfaces $($s.name): doppelter Name" }
+        $seen["$($s.name)"] = $true
+        if (-not @($s.paths | Where-Object { $_ }).Count) { "surfaces $($s.name): paths fehlen" }
+        foreach ($g in $s.paths) { if (-not (& $anyFile $g)) { "surfaces $($s.name) $g`: keine Datei im Baum" } }
+        if ($s.PSObject.Properties['state_table'] -and $s.state_table -isnot [bool]) { "surfaces $($s.name): state_table ist kein Wahrheitswert" }
+    }
+    $kinds = @($Def.way.kinds | Where-Object { $_ })
+    if (-not $kinds.Count) { 'way.kinds: Liste fehlt oder ist leer' }
+    $kindNames = @{}
+    foreach ($k in $kinds) {
+        if ("$($k.name)" -cnotmatch '^[a-z0-9]+(-[a-z0-9]+)*$') { "way $($k.name): nur a-z, 0-9 und Bindestrich" }
+        if ($kindNames.ContainsKey("$($k.name)")) { "way $($k.name): doppelter Name" }
+        $kindNames["$($k.name)"] = $true
+        $src = @('paths', 'added', 'from' | Where-Object { $k.PSObject.Properties[$_] })
+        if ($src.Count -ne 1) { "way $($k.name): genau eines von paths, added, from (hat $($src -join ', '))" }
+        if ($k.PSObject.Properties['paths']) {
+            if (-not @($k.paths | Where-Object { $_ }).Count) { "way $($k.name): paths leer" }
+            foreach ($g in $k.paths) { if (-not (& $anyFile $g)) { "way $($k.name) $g`: keine Datei im Baum" } }
+        }
+        if ($k.PSObject.Properties['added'] -and -not @($k.added | Where-Object { $_ }).Count) { "way $($k.name): added leer" }
+        if ($k.PSObject.Properties['from']) {
+            if ($k.from -cnotin 'surfaces', 'protected_zone') { "way $($k.name): from $($k.from), erlaubt sind surfaces und protected_zone" }
+            elseif (-not $Def.PSObject.Properties[$k.from]) { "way $($k.name): Quelle $($k.from) fehlt in der Ablauf-Datei" }
+        }
+        if ($k.PSObject.Properties['risky'] -and $k.risky -isnot [bool]) { "way $($k.name): risky ist kein Wahrheitswert" }
+    }
+    $whenOk = @('always', 'risky', 'state_table') + @($kindNames.Keys)
+    $checks = @{}
+    foreach ($e in @($Def.way.evidence | Where-Object { $_ })) {
+        if (-not "$($e.check)".Trim()) { 'way.evidence: Pruefung ohne Namen' }
+        if ($checks.ContainsKey("$($e.check)")) { "way.evidence $($e.check): doppelt" }
+        $checks["$($e.check)"] = $true
+        if (-not @($e.when | Where-Object { $_ }).Count) { "way.evidence $($e.check): when fehlt" }
+        foreach ($w in $e.when) { if ($w -cnotin $whenOk) { "way.evidence $($e.check): when $w ist weder always, risky, state_table noch eine Art" } }
+    }
+    if (-not $checks.Count) { 'way.evidence: Liste fehlt oder ist leer' }
+    $card = $Def.way.plan_card
+    if (-not $card) { 'way.plan_card fehlt' }
+    else {
+        if (-not @($card.when | Where-Object { $_ }).Count) { 'way.plan_card: when fehlt' }
+        foreach ($w in $card.when) { if ($w -cnotin $whenOk) { "way.plan_card: when $w ist weder always, risky, state_table noch eine Art" } }
+        if (-not @($card.lines | Where-Object { $_ }).Count) { 'way.plan_card: lines fehlen' }
+    }
+
     # Jedes Skript, das ein Hook-Eintrag nennt, gehoert zur Zone: sonst liesse sich eine Sperre ausserhalb davon aendern.
     $hookScripts = @(foreach ($event in ($Settings | ConvertFrom-Json).hooks.PSObject.Properties) {
             foreach ($command in $event.Value.hooks.command) {
@@ -446,6 +496,21 @@ Test-Red 'umgebung_doppelt' 'Umgebung doppelt' { param($d) $d.github_environment
 Test-Red 'umgebung_ohne_reviewer' 'reviewer fehlt' { param($d) $d.github_environments[0].PSObject.Properties.Remove('reviewer') }
 Test-Red 'paket_admin' 'erlaubt sind read und write' { param($d) $d.github_packages[0].actions_access = 'admin' }
 Test-Red 'pakete_fehlen' 'github_packages: Liste fehlt' { param($d) $d.PSObject.Properties.Remove('github_packages') }
+function Kind($d, [string]$Name) { $d.way.kinds | Where-Object name -EQ $Name }
+Test-Red 'oberflaechen_fehlen' 'surfaces: Liste fehlt' { param($d) $d.PSObject.Properties.Remove('surfaces') }
+Test-Red 'oberflaeche_ohne_datei' 'keine Datei im Baum' { param($d) $d.surfaces[0].paths = @('gibt/**/nicht.json') }
+Test-Red 'oberflaeche_doppelt' 'surfaces karten: doppelter Name' { param($d) $d.surfaces[0].name = 'karten' }
+Test-Red 'oberflaeche_state_table_text' 'kein Wahrheitswert' { param($d) $d.surfaces[0].state_table = 'ja' }
+Test-Red 'art_ohne_quelle' 'genau eines von paths' { param($d) (Kind $d 'rechnen').PSObject.Properties.Remove('paths') }
+Test-Red 'art_zwei_quellen' 'genau eines von paths' { param($d) (Kind $d 'sichtbares') | Add-Member paths @('docs/site/**') -Force }
+Test-Red 'art_pfad_ohne_datei' 'way anmeldung gibt' { param($d) (Kind $d 'anmeldung').paths += 'gibt/nicht.sh' }
+Test-Red 'art_from_unbekannt' 'erlaubt sind surfaces und protected_zone' { param($d) (Kind $d 'sichtbares').from = 'knowledge' }
+Test-Red 'art_from_quelle_fehlt' 'Quelle surfaces fehlt' { param($d) $d.PSObject.Properties.Remove('surfaces') }
+Test-Red 'art_doppelt' 'way rechnen: doppelter Name' { param($d) (Kind $d 'datenbank').name = 'rechnen' }
+Test-Red 'beleg_when_unbekannt' 'when immer ist weder' { param($d) $d.way.evidence[0].when = @('immer') }
+Test-Red 'beleg_doppelt' 'way.evidence code: doppelt' { param($d) $d.way.evidence[1].check = 'code' }
+Test-Red 'karte_when_unbekannt' 'way.plan_card: when teuer' { param($d) $d.way.plan_card.when = @('teuer') }
+Test-Red 'karte_ohne_zeilen' 'plan_card: lines fehlen' { param($d) $d.way.plan_card.lines = @() }
 
 # --- Tor: jeder Pflicht-Check hat eine Quelle im Baum ------------------------------------------------------------
 $wfText = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) }) -join "`n"

@@ -200,7 +200,8 @@ jobs:
   # wird; dann bleibt das Release ein Entwurf.
   sign:
     needs: [build-release, desktop-assets]
-    runs-on: ubuntu-latest
+    # Fest 24.04 wie freigabe in version.yml: gpg und gpgv sollen nicht wechseln, wenn GitHub das Abbild hinter latest tauscht
+    runs-on: ubuntu-24.04
     environment: release-sign
     permissions:
       contents: write       # Entwurf lesen, SHA256SUMS.sig hochladen, veroeffentlichen

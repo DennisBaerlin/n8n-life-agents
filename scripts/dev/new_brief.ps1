@@ -77,7 +77,9 @@ if (-not $n8nPort) { Write-Error 'Kein freier n8n-Port in 5681..5720.'; exit 1 }
 if ($Reserve) {
     $got = Add-DbPortReservation -File $ReservationsFile -By $db -Port $dbPort -InUse $inUse
     if (-not $got) { Write-Error "DB-Port $dbPort inzwischen belegt; Skript erneut starten."; exit 1 }
-    Add-SlotReservation -File $ReservationsFile -Container "n8nport-$n8nPort" -By $n8n
+    # Erst unter der Sperre steht fest, welcher n8n-Port frei ist; die Wahl oben ist nur die Anzeige ohne -Reserve.
+    $n8nPort = Add-N8nPortReservation -File $ReservationsFile -By $n8n -InUse $inUse
+    if (-not $n8nPort) { [void](Remove-SlotReservation -File $ReservationsFile -Container (Get-DbPortEntryName $dbPort)); Write-Error 'Kein freier n8n-Port in 5681..5720.'; exit 1 }
 }
 
 # Fester Rahmen je Art: der Zyklus aus /feature fuer jede aendernde Unter-Session, sonst nur lesen.

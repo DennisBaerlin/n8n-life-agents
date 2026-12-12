@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # github_public.ps1 -- Lesen der oeffentlichen REST-Schnittstelle dieses Repos ohne jede Anmeldung: der eine Baustein fuer alles, was ohne
-# Owner-Zugang und ohne App-Token reicht (Release-Stand, Anfragen, Issues, Kommentare, Pruefungen, Laeufe). Dot-sourcen; laedt
+# Owner-Zugang und ohne App-Token reicht (Release-Stand, Anfragen, Issues, Kommentare, Pruefungen, Laeufe, Regeln, Umgebungen). Dot-sourcen; laedt
 # scripts/lib/github_app.ps1 nur fuer Get-GitHubRepoSlug. Einstieg fuer Skills: scripts/dev/github_public.ps1. Test: scripts/dev/github_public_test.ps1.
 # Grenze ohne Anmeldung: 60 Abrufe je Stunde (X-RateLimit-Remaining kommt in jeder Antwort). Wo das eine Sperre lahmlegen koennte oder die
 # Antwort Anmeldung verlangt (Job-Protokolle), geht der Abruf ueber die App (scripts/lib/github_runs.ps1, scripts/dev/workflow_run.ps1).
@@ -9,7 +9,7 @@
 # Nur Veroeffentlichtes und nur lesen. Pfad unter repos/<slug>/, ohne Anfang-Schraegstrich; die Abfrage (nach ?) nur aus harmlosen Zeichen.
 # Nicht dabei: Protokolle (actions/.../logs), Inhalte (contents), Geheimnisse, alles ausserhalb dieses Repos.
 $script:GitHubPublicPath = '^(releases(/tags/[A-Za-z0-9._-]+|/latest|/\d+)?|issues(/\d+(/comments)?|/comments)?|pulls(/\d+(/files|/reviews|/comments|/commits)?|/comments)?|' +
-    'commits/[0-9a-fA-F]{4,40}(/check-runs|/status)?|actions/runs(/\d+(/jobs|/attempts/\d+(/jobs)?)?)?|git/refs?(/[A-Za-z0-9._-]+)*)\z'
+    'commits/[0-9a-fA-F]{4,40}(/check-runs|/status)?|actions/runs(/\d+(/jobs|/attempts/\d+(/jobs)?)?)?|git/refs?(/[A-Za-z0-9._-]+)*|rulesets(/\d+)?|environments(/[A-Za-z0-9._-]+)?)\z'
 $script:GitHubPublicQuery = '^[A-Za-z0-9_=&.:%,+-]*\z'
 
 function Test-GitHubPublicPath([string]$Path) {

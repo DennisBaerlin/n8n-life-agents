@@ -3,6 +3,7 @@
 # Worktree): der Weg, auf dem eine Arbeits-Session oder Routine einen Fund meldet. Format: scripts/lib/backlog.ps1.
 # Die Zeile liest spaeter jede Session: nie Werte aus Datenschutz-Funden (nur Anzahl, Art, Ort), keine Zugangsdaten,
 # keine Hostnamen. Mechanisch geprueft wird das nicht.
+# Voraussetzung: .local/BACKLOG.md existiert im Haupt-Checkout; angelegt wird es nie.
 #
 # Usage:  .\scripts\dev\backlog_add.ps1 -Quelle paket-x -Text 'Der Lauf bricht bei leerer Liste ab'
 #         .\scripts\dev\backlog_add.ps1 -Quelle live-befunde -Text '...' -Eilig schaden -Bericht '<Link oder Lauf>'
@@ -52,7 +53,8 @@ try {
     } else { $Datum = (Get-Date).ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture) }
 
     $file = if ($BacklogFile) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BacklogFile) } else { Get-BacklogFile }
-    $mark = if ($Eilig) { "$Art, eilig" } else { $Art }
+    # ValidateSet nimmt jede Schreibweise an und behaelt die getippte.
+    $mark = if ($Art -eq 'Story') { 'Story' } elseif ($Eilig) { 'Fund, eilig' } else { 'Fund' }
     $line = "- [$mark] $Datum | $source | $body"
     if (-not (Add-BacklogLine $file $line)) {
         Write-Output 'Nichts geschrieben: steht schon offen im Backlog.'

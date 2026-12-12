@@ -1,7 +1,7 @@
 #Requires -Version 7.6
 # backlog_test.ps1 -- prueft scripts/dev/backlog_add.ps1 und backlog_show.ps1 mit erfundenen Zeilen in Wegwerf-Ordnern und
 # einem Wegwerf-Repo samt Worktree. Kein Netz, kein Docker, kein echtes Backlog, kein echter Windows-Hinweis (Attrappe).
-# gate: manual (den Eintrag ins Commit-Gate traegt G1 ein, bis dahin von Hand starten)
+# gate: manual (noch nicht im Commit-Gate, bis dahin von Hand starten; mit dem Einhaengen entfaellt diese Zeile)
 # Usage: .\scripts\dev\backlog_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -169,9 +169,17 @@ try {
     $many = (1..7 | ForEach-Object { "- [Fund, eilig] 2026-01-0$_ | q | Fall $_" }) -join "`n"
     $long = "- [Fund, eilig] 2026-01-01 | q | " + ('c' * 2000)
     $r = Invoke-Script $Show @('-Urgent', '-BacklogFile', (New-Backlog 'viele.md' "$many`n"))
-    Check 'Start: hoechstens 5, Rest gezaehlt' ($r.out.Contains('Fall 5') -and -not $r.out.Contains('Fall 6') -and $r.out -match '2 weitere') $r.out
+    Check 'Start: die 5 juengsten, aeltere gezaehlt' ($r.out.Contains('Fall 7') -and $r.out.Contains('Fall 3') -and -not $r.out.Contains('Fall 2') -and $r.out -match '2 ältere') $r.out
     $r = Invoke-Script $Show @('-Urgent', '-BacklogFile', (New-Backlog 'lang.md' "$long`n"))
-    Check 'Start: ueberlange Zeile gekuerzt' ($r.out.Contains('c' * 100) -and -not $r.out.Contains('c' * 700)) $r.out
+    Check 'Start: ueberlange Zeile gekuerzt' ($r.out.Contains('c' * 100) -and -not $r.out.Contains('c' * 800)) $r.out
+    $f = New-Backlog 'laengste.md' ''
+    $null = Add-Line $f @('-Quelle', ('q' * 80), '-Text', ('t' * 400), '-Bericht', (('v' * 195) + 'ENDE'), '-Eilig', 'schaden')
+    $r = Invoke-Script $Show @('-Urgent', '-BacklogFile', $f)
+    Check 'Start: laengste schreibbare Zeile bleibt ganz' ($r.out.Contains('ENDE]')) $r.out
+    $f = New-Backlog 'klein.md' ''
+    $null = Add-Line $f @('-Quelle', 'q', '-Text', 'eins', '-Art', 'story', '-FertigWenn', 'es geht')
+    $null = Add-Line $f @('-Quelle', 'q', '-Text', 'zwei', '-Art', 'fund')
+    Check 'Art klein getippt: Zeile traegt die feste Schreibweise' ((Read-Text $f) -cmatch '(?m)^- \[Story\] ' -and (Read-Text $f) -cmatch '(?m)^- \[Fund\] ') (Read-Text $f)
 
     # --- Lesefehler ist nie still ---
     function Test-Unreadable([string]$Name, $Run) {

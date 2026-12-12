@@ -7,6 +7,7 @@
 #   - [Fund] 2026-01-31 | <Quelle> | <Text> [Bericht: <Verweis>]
 #   - [Fund, eilig] 2026-01-31 | <Quelle> | <Text>
 #   - [Story] 2026-01-31 | <Quelle> | <Text> Fertig ist es, wenn: <Satz>
+# `[Bericht: <Verweis>]` kann am Ende jeder der drei Formen stehen.
 # Offen ist, was dasteht: Erledigtes wird geloescht, `, eilig` faellt weg, sobald der Schaden gestoppt ist.
 
 $script:BacklogLineRx = '^- \[(?<art>Fund|Story)(?<urgent>, eilig)?\] (?<date>\d{4}-\d{2}-\d{2}) \| (?<source>[^|]+?) \| (?<rest>.+?)\s*$'

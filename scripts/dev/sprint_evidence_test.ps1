@@ -70,7 +70,11 @@ function Save-Plan([string]$P, [string]$Body, [string]$Kosten = 'keine') { retur
 function Add-PlanBeleg([string]$P, [string]$Sha, [int]$Funde = 0) {
     return (Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket $P -Check 'plan' -ReportFile (New-Report $Sha.Substring(0, 12) $Funde 0))
 }
-function Test-Merge([string]$P) { return (Test-SprintMerge $sandbox $S $P "feat/$P") }
+# Ein Abbruch der Pruefung wird ein Ergebnis mit Punkt abbruch: So wird der Fall rot mit Namen, statt den Test zu beenden.
+function Test-Merge([string]$P) {
+    try { return (Test-SprintMerge $sandbox $S $P "feat/$P") }
+    catch { return [pscustomobject]@{ Ok = $false; Results = @([pscustomobject]@{ Ok = $false; Punkt = 'abbruch'; Grund = $_.Exception.Message }) } }
+}
 function Get-Fail($M, [string]$Punkt) { return @($M.Results | Where-Object { -not $_.Ok -and $_.Punkt -eq $Punkt })[0] }
 function Format-Fails($M) { return (@($M.Results | Where-Object { -not $_.Ok } | ForEach-Object { "$($_.Punkt): $($_.Grund)" }) -join ' | ') }
 function Assert-Ok($M, [string]$Name) { Assert-That ([bool]$M.Ok) $Name; if (-not $M.Ok) { Write-Host "         $(Format-Fails $M)" } }
@@ -139,10 +143,10 @@ try {
     $h1 = Add-Commit $wt @{ $TA = "# a2`n" }
     $b1 = Add-Beleg 'ke' 'code' $wt 2 0
     $null = Add-Commit $wt @{ $TA = "# a3`n" }
-    $b2 = Add-Beleg 'ke' 'code' $wt 0 0 2
+    $b2 = try { Add-Beleg 'ke' 'code' $wt 0 0 2 } catch { Write-Host "         $($_.Exception.Message)"; $null }
     Assert-That ($b1.bis -eq $h1 -and $b2.von -eq $h1 -and $b1.offen -eq 2 -and $b2.offen_vorher -eq 2 -and $b2.offen -eq 0) 'kette_von_ist_ende_davor'
     Assert-Ok (Test-Merge 'ke') 'kette'
-    $b3 = Add-Beleg 'ke' 'code' $wt 0 0 2
+    $b3 = try { Add-Beleg 'ke' 'code' $wt 0 0 2 } catch { Write-Host "         $($_.Exception.Message)"; $null }
     Assert-That ($b3.von -eq $h1 -and $b3.offen -eq 0) 'kette_erneuter_lauf_gleicher_stand'
     Assert-Throws { Add-Beleg 'ke' 'code' $wt 0 0 3 } 'Erledigt \(3\) groesser' 'kette_erledigt_zu_hoch'
     $fake = Join-Path $sandbox ".claude\sprint\belege\$S\ke\code-$('ab' * 20).json"

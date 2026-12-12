@@ -153,6 +153,15 @@ try {
     [IO.File]::WriteAllText($fake, (@{ version = 1; check = 'code'; von = $h1; bis = ('ab' * 20); funde = 0; abgelehnt = 0; offen = 0 } | ConvertTo-Json), $Utf8)
     Assert-Ok (Test-Merge 'ke') 'kette_beleg_auf_unbekannten_commit'
 
+    $wt = New-Case 'kg' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Beleg 'kg' 'code' $wt 2 0
+    Assert-Throws { Add-Beleg 'kg' 'code' $wt 0 0 } 'Funde verschwinden nicht' 'kette_gleicher_stand_weniger_funde_abgelehnt'
+    Assert-Rejected (Test-Merge 'kg') 'beleg code' '2 offene Funde' 'kette_gleicher_stand_alter_beleg_bleibt'
+    $b = try { Add-Beleg 'kg' 'code' $wt 2 2 } catch { Write-Host "         $($_.Exception.Message)"; $null }
+    Assert-That ($b -and $b.offen -eq 0) 'kette_gleicher_stand_abgelehnt_mit_grund'
+    Assert-Ok (Test-Merge 'kg') 'kette_gleicher_stand_abgelehnt_geht'
+
     $wt = New-Case 'kv' @('scripts/dev/tool_*.ps1')
     $null = Add-Commit $wt @{ $TA = "# a2`n" }
     $null = Add-Beleg 'kv' 'code' $wt 2 0

@@ -41,7 +41,8 @@ function Get-PullRequestInfo([string]$Selector, [scriptblock]$Api, [string]$Slug
         $paths = [System.Collections.Generic.List[string]]::new()
         for ($page = 1; $page -le 30; $page++) {
             if ($sw.Elapsed.TotalSeconds -gt 12) { return $null }
-            $f = @(& $Api "pulls/$n/files?per_page=100&page=$page")
+            # Invoke-RestMethod gibt die JSON-Liste als EIN Objekt aus, @() allein zaehlte 1; die Pipe zaehlt auf (rule_guards_test 7c)
+            $f = @(& $Api "pulls/$n/files?per_page=100&page=$page" | ForEach-Object { $_ })
             foreach ($x in $f) { $paths.Add("$($x.filename)") }
             if ($f.Count -lt 100) { break }
         }

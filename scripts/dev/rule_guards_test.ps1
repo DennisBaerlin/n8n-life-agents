@@ -354,6 +354,8 @@ function Invoke-GitHubRepoApi([string]$PathAndQuery) {
     if (-not $script:fakeApi.ContainsKey($PathAndQuery)) { throw "404 $PathAndQuery" }
     $v = $script:fakeApi[$PathAndQuery]
     if ($v -is [scriptblock]) { return (& $v) }
+    # Invoke-RestMethod gibt eine JSON-Liste als ein einziges Objekt aus; ein return zaehlte sie auf und verdeckte die Falle
+    if ($v -is [System.Management.Automation.PSCustomObject] -and $v.PSObject.Properties['RestList']) { Write-Output -NoEnumerate -InputObject $v.RestList; return }
     return $v
 }
 function Set-FakePr([string]$Number, [string]$Base, [string]$Head, [string[]]$Paths, [object]$Changed = $null) {
@@ -378,6 +380,10 @@ foreach ($bad in @('', 'feat/x', '#12', '12 --admin', 'https://github.com/andere
 }
 Set-FakePr '12' 'main' $h40 @('a.txt', 'b.txt', 'c.txt') 5
 Assert 'unvollstaendige Dateiliste (changed_files 5, 3 Pfade): kein Ergebnis' ($null -eq (Get-Pr '12'))
+Set-FakePr '12' 'main' $h40 @('a.txt', 'b.txt')
+$script:fakeApi['pulls/12/files?per_page=100&page=1'] = [pscustomobject]@{ RestList = @(@{ filename = 'a.txt' }, @{ filename = 'b.txt' }) }
+$i = Get-Pr '12'
+Assert 'Dateiliste als ein Objekt wie von Invoke-RestMethod: beide Pfade gelesen' ($i -and @($i.Files).Count -eq 2 -and $i.Files[1] -eq 'b.txt')
 Set-FakePr '12' 'main' $h40 @('a.txt', 'a.txt')
 Assert 'doppelter Pfad: kein Ergebnis' ($null -eq (Get-Pr '12'))
 Set-FakePr '12' 'main' 'kein-hash' @('a.txt')

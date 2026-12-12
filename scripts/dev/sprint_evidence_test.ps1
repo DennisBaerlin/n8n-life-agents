@@ -6,7 +6,9 @@
 # Platz gleich wieder frei). Kein Docker, kein Netz.
 # Jeder ablehnende Fall verlangt den Grund an genau seinem Pruefpunkt: Schaltet man einen Pruefpunkt ab, wird sein Fall rot.
 # gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
-# Usage: .\scripts\dev\sprint_evidence_test.ps1   Exit-Code = Anzahl roter Faelle.
+# Usage: .\scripts\dev\sprint_evidence_test.ps1 [-ProcessFile <datei>]   Exit-Code = Anzahl roter Faelle.
+#        -ProcessFile: Ablauf-Datei statt config/process.json, etwa eine Kopie mit way und surfaces, solange der Stand sie nicht traegt.
+param([string]$ProcessFile)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $script:failed = 0
@@ -94,7 +96,7 @@ try {
     Write-SandboxFile 'README.md' "erfunden`n"
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'wurzel')
     $rootCommit = Get-Head $sandbox
-    $def = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\config\process.json'), $Utf8) | ConvertFrom-Json -DateKind String
+    $def = [IO.File]::ReadAllText($(if ($ProcessFile) { (Resolve-Path -LiteralPath $ProcessFile).Path } else { Join-Path $PSScriptRoot '..\..\config\process.json' }), $Utf8) | ConvertFrom-Json -DateKind String
     $def.limits.max_sessions = 2
     Write-SandboxFile 'config/process.json' ($def | ConvertTo-Json -Depth 30)
     $proc = Join-Path $sandbox 'config\process.json'

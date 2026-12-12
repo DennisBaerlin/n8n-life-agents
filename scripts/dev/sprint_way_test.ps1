@@ -3,14 +3,16 @@
 # normaler Weg je Art, riskant, added nur fuer neue Dateien, Beleg-Pflicht je when, Umfang einer Code-Pruefung, Plan-Zeilen und die
 # Aufloesung der Brief-Muster gegen einen Commit (Wegwerf-Repo). Kein Docker, kein Netz.
 # gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
-# Usage: .\scripts\dev\sprint_way_test.ps1   Exit-Code = Anzahl roter Faelle.
+# Usage: .\scripts\dev\sprint_way_test.ps1 [-ProcessFile <datei>]   Exit-Code = Anzahl roter Faelle.
+#        -ProcessFile: Ablauf-Datei statt config/process.json, etwa eine Kopie mit way und surfaces, solange der Stand sie nicht traegt.
+param([string]$ProcessFile)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $script:failed = 0
 . (Join-Path $PSScriptRoot '..\lib\test_common.ps1')
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
 . (Join-Path $PSScriptRoot '..\lib\sprint_way.ps1')
-$def = Get-ProcessDef
+$def = if ($ProcessFile) { Get-ProcessDef (Resolve-Path -LiteralPath $ProcessFile).Path } else { Get-ProcessDef }
 
 function F([string]$Path, [string]$Status = 'M') { return [pscustomobject]@{ Path = $Path; Status = $Status } }
 function Get-W([object[]]$Files) { return (Get-SprintWay $def $Files) }

@@ -17,8 +17,10 @@ param([string]$MemoryDir, [string]$StandFile)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-# "approve" fehlt bewusst: In den Notizen ist es der Knopf bei GitHub, kein Owner-Wort.
-$ApprovalRx = '(?i)frei(g[aei]b|gegeben)|\bgibt\b[^.]*\bfrei\b|erlaub|\bdarf(st)?\b|\bdürfen\b|owner[- ]?(wort(laut)?|ja|ok)\b|\b(nach|auf) (seinem|meinem) (wort|ja)\b|\b(nach|ohne) rückfrage\b|\b(owner(''s)?|explicit) approval\b|\bpermission\b(?! denied)|\ballow(s|ed)?\b'
+. (Join-Path $PSScriptRoot '..' 'lib' 'process_words.ps1')
+# "approve" fehlt bewusst: In den Notizen ist es der Knopf bei GitHub, kein Owner-Wort. Die Owner-Wendungen teilt sich die Liste mit
+# der Wissens-Pruefung ($OwnerPhraseRx).
+$ApprovalRx = '(?i)frei(g[aei]b|gegeben)|\bgibt\b[^.]*\bfrei\b|erlaub|\bdarf(st)?\b|\bdürfen\b|' + $OwnerPhraseRx + '|\bpermission\b(?! denied)|\ballow(s|ed)?\b'
 $RuleRx = '(?i)\bnie\b|\bniemals\b|\bimmer\b|\bmuss(t)?\b|\bmüss(en|t)\b|\bnever\b|\balways\b|how to apply|\*\*why\b|nicht (mehr |erneut |wieder )*(vorschlagen|fragen)'
 $SprintRx = '(?i)\bsprint[ -]?S?\d+\b'
 $HeaderRx = '^(Sprint|Sprint-Start|Sprint-Ende|Sprint läuft weiter|Vorgänger|Übergabe|Leitung( S\d+)?|bleibt|Owner klärt):\s*\S'

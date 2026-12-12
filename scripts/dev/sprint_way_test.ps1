@@ -1,0 +1,114 @@
+#Requires -Version 7.6
+# sprint_way_test.ps1 -- prueft den Weg eines Arbeitspakets (scripts/lib/sprint_way.ps1) gegen die echte Ablauf-Datei: kleiner und
+# normaler Weg je Art, riskant, added nur fuer neue Dateien, Beleg-Pflicht je when, Umfang einer Code-Pruefung, Plan-Zeilen und die
+# Aufloesung der Brief-Muster gegen einen Commit (Wegwerf-Repo). Kein Docker, kein Netz.
+# gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
+# Usage: .\scripts\dev\sprint_way_test.ps1 [-ProcessFile <datei>]   Exit-Code = Anzahl roter Faelle.
+#        -ProcessFile: Ablauf-Datei statt config/process.json, etwa eine Kopie mit way und surfaces, solange der Stand sie nicht traegt.
+param([string]$ProcessFile)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$script:failed = 0
+. (Join-Path $PSScriptRoot '..\lib\test_common.ps1')
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+. (Join-Path $PSScriptRoot '..\lib\sprint_way.ps1')
+$def = if ($ProcessFile) { Get-ProcessDef (Resolve-Path -LiteralPath $ProcessFile).Path } else { Get-ProcessDef }
+
+function F([string]$Path, [string]$Status = 'M') { return [pscustomobject]@{ Path = $Path; Status = $Status } }
+function Get-W([object[]]$Files) { return (Get-SprintWay $def $Files) }
+function Get-KindNames($W) { return (@($W.Kinds | ForEach-Object Name) -join ',') }
+
+# --- Weg je Art ---
+$w = Get-W @((F 'scripts/dev/neu.ps1' 'A'), (F 'docs/reference/scripts.md'))  # lint-ignore: erfundener Pfad
+Assert-That (-not $w.Normal -and -not $w.Risky -and ($w.Checks -join ',') -eq 'code' -and -not $w.PlanCard) '01_kleiner_weg'
+$w = Get-W @(F 'packages/finance/db/migrations/R__fn_demo.sql')  # lint-ignore: erfundener Pfad
+Assert-That ($w.Normal -and $w.Risky -and (Get-KindNames $w) -eq 'rechnen,datenbank' -and $w.PlanCard -and ($w.Checks -join ',') -eq 'code,plan') '02_rechnen_riskant'
+$w = Get-W @(F 'packages/finance/db/migrations/V100__demo.sql' 'A')  # lint-ignore: erfundener Pfad
+Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'datenbank') '03_datenbank'
+$w = Get-W @(F 'provisioning/templates/Caddyfile.tpl')
+Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'anmeldung') '04_anmeldung'
+$w = Get-W @(F 'packages/core/build/workflows/agent.orchestrator.ps1')
+Assert-That ($w.Normal -and -not $w.Risky -and (Get-KindNames $w) -eq 'ablaeufe' -and -not $w.PlanCard) '05_ablaeufe_nicht_riskant'
+$w = Get-W @(F 'packages/core/build/workflows/orchestrator/callbacks.ps1')
+Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'anmeldung,ablaeufe') '06_knopf_pruefung_riskant'
+$w = Get-W @(F 'packages/demo/build/workflows/agent.demo.ps1')  # lint-ignore: erfundener Pfad
+Assert-That (-not $w.Risky -and (Get-KindNames $w) -eq 'ablaeufe') '07_agent_geaendert_nicht_neu'
+$w = Get-W @(F 'packages/demo/build/workflows/agent.demo.ps1' 'A')  # lint-ignore: erfundener Pfad
+Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'ablaeufe,agent') '08_agent_neu_riskant'
+$w = Get-W @(F 'packages/demo/build/workflows/tools/neu.ps1' 'A')  # lint-ignore: erfundener Pfad
+Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'ablaeufe,werkzeug' -and ($w.Checks -join ',') -eq 'code,plan,paritaet') '09_werkzeug_neu'
+$w = Get-W @(F 'packages/demo/manifest.json' 'A')  # lint-ignore: erfundener Pfad
+Assert-That (-not $w.Risky -and (Get-KindNames $w) -eq 'paket' -and ($w.Checks -join ',') -eq 'code,paritaet') '10_paket_neu'
+$w = Get-W @(F 'packages/demo/manifest.json')  # lint-ignore: erfundener Pfad
+Assert-That (-not $w.Normal) '11_manifest_geaendert_kleiner_weg'
+$w = Get-W @(F 'packages/core/locales/de.json')
+Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and $w.StateTable -and ($w.Checks -join ',') -eq 'code,plan,sicht' -and -not $w.PlanCard) '12_textkatalog_zustands_tabelle'
+$w = Get-W @(F 'docs/site/content/seite.md')  # lint-ignore: erfundener Pfad
+Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and -not $w.StateTable -and ($w.Checks -join ',') -eq 'code,sicht') '13_doku_seite_ohne_zustands_tabelle'
+$w = Get-W @(F 'scripts/dev/answer_guard.ps1')
+Assert-That ((Get-KindNames $w) -eq 'regeln' -and -not $w.Risky) '14_regeln_aus_zone'
+$w = Get-W @(F 'scripts/dev/answer_guard_test.ps1')
+Assert-That (-not $w.Normal) '15_zone_ausnahme_test'
+$w = Get-W @(F 'Packages/Finance/DB/x.sql')  # lint-ignore: erfundener Pfad
+Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'datenbank') '16_gross_klein_egal'
+$w = Get-W @()
+Assert-That (-not $w.Normal -and ($w.Checks -join ',') -eq 'code') '17_leer'
+$txt = (Format-SprintWay (Get-W @(F 'packages/finance/db/migrations/R__fn_demo.sql'))) -join "`n"  # lint-ignore: erfundener Pfad
+Assert-That ($txt -match 'Normaler Weg' -and $txt -match 'rechnen \(riskant\)' -and $txt -match 'Riskant: ja \(rechnen, datenbank\)') '18_text'
+
+# --- Umfang einer Code-Pruefung ---
+Assert-That ((Test-SprintCheckFile $def 'code' 'irgendwas.txt') -and (Test-SprintCheckFile $def 'sicht' 'docs/site/x.md') -and -not (Test-SprintCheckFile $def 'sicht' 'scripts/x.ps1')) '19_umfang_code_sicht'  # lint-ignore: erfundener Pfad
+Assert-That ((Test-SprintCheckFile $def 'paritaet' 'packages/core/build/workflows/tools/alt.ps1') -and (Test-SprintCheckFile $def 'paritaet' 'packages/x/manifest.json') -and -not (Test-SprintCheckFile $def 'paritaet' 'docs/site/x.md')) '20_umfang_paritaet_auch_bestand'  # lint-ignore: erfundener Pfad
+$msg = $null; try { $null = Test-SprintCheckFile $def 'gibtsnicht' 'x' } catch { $msg = "$_" }
+Assert-That ($msg -match 'nicht in way.evidence') '21_umfang_unbekannte_pruefung'
+
+# --- Plan-Zeilen ---
+$l = Get-SprintPlanLines "# P`nKosten: keine (keine bezahlte Suite)`nAbweichung: etwas anders`n" $def
+Assert-That ((Test-SprintPlanLineNone $l['Kosten']) -and -not (Test-SprintPlanLineNone $l['Abweichung'])) '22_zeilen_keine_und_etwas'
+$l = Get-SprintPlanLines "# P`nKosten: 2 Euro`n  Abweichung: eingerueckt zaehlt nicht`n" $def
+Assert-That (-not (Test-SprintPlanLineNone $l['Kosten']) -and $null -eq $l['Abweichung']) '23_zeile_fehlt_null'
+
+# --- Muster, die erst entstehende Dateien meinen ---
+$ov = @(
+    @('packages/core/build/workflows/tools/*.ps1', 'packages/*/build/workflows/tools/*.ps1', $true), @('packages/core/build/workflows/**', 'packages/*/build/workflows/agent.*.ps1', $true)
+    @('packages/**/manifest.json', 'packages/*/manifest.json', $true), @('a/**/b', 'a/b', $true), @('Packages/X/**', 'packages/*/manifest.json', $true)
+    @('docs/**', 'packages/*/manifest.json', $false), @('scripts/dev/*.ps1', 'scripts/dev/x/*.ps1', $false), @('scripts/dev/sprint_*.ps1', '.claude/hooks/**', $false)
+    @('a/**/b', 'a/xb', $false), @('a/**/b', 'a/x/y/b', $true), @('**/x.md', 'dx.md', $false), @('**/x.md', 'x.md', $true)
+)
+$bad = @($ov | Where-Object { (Test-SprintGlobOverlap $_[0] $_[1]) -ne $_[2] } | ForEach-Object { "$($_[0]) ~ $($_[1])" })
+Assert-That (-not $bad.Count) '26b_muster_ueberlappung'
+if ($bad.Count) { Write-Host "         falsch: $($bad -join ', ')" }
+# Known wie in Resolve-SprintBriefFiles: die Dateien dieses Stands (vorhandene Werkzeuge und Skripte zaehlen nicht als neu).
+$repoKnown = [System.Collections.Generic.HashSet[string]]::new([string[]]@(& git -C (Join-Path $PSScriptRoot '..\..') -c core.quotepath=false ls-tree -r --name-only HEAD), [System.StringComparer]::OrdinalIgnoreCase)
+$w = Get-W @([pscustomobject]@{ Path = 'packages/core/build/workflows/tools/*.ps1'; Status = 'A'; Glob = $true; Known = $repoKnown })
+Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'ablaeufe,werkzeug') '26c_muster_fuer_neues_werkzeug'
+$w = Get-W @([pscustomobject]@{ Path = 'scripts/dev/sprint_*.ps1'; Status = 'A'; Glob = $true; Known = $repoKnown })
+Assert-That (-not $w.Normal) '26d_muster_ohne_zone_eintrag_kleiner_weg'
+$known = [System.Collections.Generic.HashSet[string]]::new([string[]]@('scripts/dev/alt_guard.ps1'), [System.StringComparer]::OrdinalIgnoreCase)  # lint-ignore: erfundener Pfad
+Assert-That ((Test-SprintMatch 'scripts/dev/*.ps1' @('scripts/dev/neu_guard.ps1') $true $known) -and -not (Test-SprintMatch 'scripts/dev/*.ps1' @('Scripts/dev/alt_guard.ps1') $true $known) -and -not (Test-SprintMatch 'docs/*.md' @('scripts/dev/neu_guard.ps1') $true $known)) '26e_einzelner_pfad_nur_wenn_neu'  # lint-ignore: erfundene Pfade
+
+# --- Ablauf-Datei ohne way ---
+$copy = $def | ConvertTo-Json -Depth 30 | ConvertFrom-Json
+$copy.PSObject.Properties.Remove('way')
+$msg = $null; try { $null = Get-SprintWay $copy @() } catch { $msg = "$_" }
+Assert-That ($msg -match 'ohne way') '24_ohne_way_laut'
+
+# --- Brief-Muster gegen einen Commit ---
+Clear-GitEnvironment
+$sandbox = Join-Path ([IO.Path]::GetTempPath()) ('sprint_way_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force $sandbox | Out-Null
+try {
+    Initialize-GitSandbox $sandbox
+    Write-SandboxFile 'scripts/dev/a.ps1' "a`n"; Write-SandboxFile 'scripts/dev/b.ps1' "b`n"; Write-SandboxFile 'packages/core/build/workflows/tools/alt.ps1' "x`n"  # lint-ignore: erfundener Pfad
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'start')
+    $c = "$(& git -C $sandbox rev-parse HEAD)".Trim()
+    $r = Resolve-SprintBriefFiles $sandbox $c @('scripts/dev/*.ps1', 'packages/core/build/workflows/tools/neu.ps1', 'packages/core/build/workflows/tools/alt.ps1', 'Scripts/dev/a.ps1')  # lint-ignore: erfundener Pfad
+    $show = (@($r | ForEach-Object { "$($_.Status) $($_.Path)" }) -join '|')
+    Assert-That ($show -eq 'M scripts/dev/a.ps1|M scripts/dev/b.ps1|A scripts/dev/*.ps1|A packages/core/build/workflows/tools/neu.ps1|M packages/core/build/workflows/tools/alt.ps1|A Scripts/dev/a.ps1') '25_brief_muster_aufgeloest'
+    $w = Get-SprintWay $def $r
+    $tool = @($w.Kinds | Where-Object Name -EQ 'werkzeug')[0]
+    Assert-That ($w.Risky -and $tool -and ($tool.Files -join ',') -eq 'packages/core/build/workflows/tools/neu.ps1') '26_brief_neue_datei_ist_added'  # lint-ignore: erfundener Pfad
+} finally { Remove-Item -LiteralPath $sandbox -Recurse -Force -ErrorAction SilentlyContinue }
+
+if ($script:failed) { Write-Host "sprint_way_test: $($script:failed) rot" -ForegroundColor Red } else { Write-Host 'sprint_way_test: gruen' -ForegroundColor Green }
+exit $script:failed

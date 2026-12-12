@@ -13,9 +13,12 @@
 # Sprint-Ende); Briefe .claude/plans/<sprint>/brief-<paket>.md.  comment-lint: ok Ablage-Pfad der Briefe, kein Plan-Verweis
 #
 # Schnittstelle Brief (die Pruefung vor dem Einspielen liest sie): Der ganze Text ist eine reine Funktion des Blocks mit der Kopfzeile
-# $SprintBriefFence (ConvertTo-SprintBriefText); Test-SprintBrief erzeugt ihn neu und vergleicht Byte fuer Byte, so faellt jede
-# Hand-Aenderung auf. Felder: files = repo-relative Muster wie in config/process.json (scripts/lib/glob.ps1); protected_files = die
-# einzeln (ohne * und ?) genannten Dateien der geschuetzten Zone, ein Muster oeffnet die Zone nie; start.commit = Abzweig, Bezug fuer
+# $SprintBriefFence (ConvertTo-SprintBriefText); Test-SprintBrief erzeugt ihn neu und vergleicht Byte fuer Byte, so faellt eine
+# einseitige Hand-Aenderung auf. Eine an Text und Block gleiche Aenderung (etwa am Owner-Wortlaut) faengt erst der Fingerabdruck:
+# Jedes Schreiben durch diese Skripte (Brief, Belegen) legt den sha256 des Briefs als brief_sha256 ins Register;
+# Test-SprintBriefUnchanged vergleicht (Aufrufer: das Belegen; die Pruefung vor dem Einspielen und die Sperren kommen dazu).
+# Felder: files = repo-relative Muster wie in config/process.json (scripts/lib/glob.ps1); protected_files = die einzeln
+# (ohne * und ?) genannten Dateien der geschuetzten Zone, ein Muster oeffnet die Zone nie; start.commit = Abzweig, Bezug fuer
 # "nur Dateien aus dem Brief" (git diff --name-only <start.commit>..<Zweig>); start ist bis zum Belegen null.
 
 . (Join-Path $PSScriptRoot 'process.ps1')
@@ -356,9 +359,11 @@ function New-SprintBrief {
         Write-SprintBrief $path $data
         if ($entry) {
             $entry.role = $Role; $entry.model = $r.model; $entry.effort = $r.effort
+            $entry | Add-Member -NotePropertyName brief_sha256 -NotePropertyValue (Get-SprintFileSha256 $path) -Force
         } else {
             $reg.pakete = @($reg.pakete) + [pscustomobject][ordered]@{
                 paket = $Paket; state = 'bereit'; brief = $rel; role = $Role; model = $r.model; effort = $r.effort; session = $null; start = $null
+                brief_sha256 = (Get-SprintFileSha256 $path)
                 bereit_at = (Get-SprintNow); belegt_at = $null; laeuft_at = $null; fertig_at = $null
             }
         }
@@ -367,10 +372,35 @@ function New-SprintBrief {
     })
 }
 
+# Liest mit FileShare Delete wie Read-SprintText.
+function Get-SprintFileSha256([string]$Path) {
+    $fs = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
+        [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete)
+    try { return [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($fs)).ToLowerInvariant() } finally { $fs.Dispose() }
+}
+
+function Test-SprintEntryUnchanged([string]$Main, $Entry) {
+    if (-not $Entry.PSObject.Properties['brief_sha256'] -or -not $Entry.brief_sha256) { throw "Paket $($Entry.paket) hat keinen Fingerabdruck im Register; Brief mit scripts/dev/sprint_brief.ps1 neu schreiben." }
+    $path = Join-Path $Main $Entry.brief
+    if (-not [System.IO.File]::Exists($path)) { return $false }
+    return ((Get-SprintFileSha256 $path) -ceq $Entry.brief_sha256)
+}
+
+# Stimmt der Brief Byte fuer Byte mit dem Stand ueberein, den die Skripte zuletzt geschrieben haben (nach dem Belegen: Stand beim
+# Belegen)? $false = geaendert oder geloescht. Kein Paket oder kein Fingerabdruck wirft: Das ist kein "unveraendert".
+function Test-SprintBriefUnchanged([string]$MainRoot, [string]$Sprint, [string]$Paket) {
+    if ($Sprint -cnotmatch '^s[0-9]{1,3}\z') { throw "Sprint '$Sprint' ungueltig (erwartet s<Zahl>)." }
+    $main = Get-SprintMainRoot $MainRoot
+    $entry = Get-SprintEntry (Read-SprintRegister $main $Sprint) $Paket
+    if (-not $entry) { throw "Paket $Paket steht nicht im Register von ${Sprint}: kein Fingerabdruck." }
+    return (Test-SprintEntryUnchanged $main $entry)
+}
+
 # --- Plaetze ---
 
 # Abzweig: der lokale Sammel-Zweig integ/<sprint>, wenn es ihn gibt, sonst main. Ein Sammel-Zweig ohne den Kopf von main waere ein
-# alter Stand: dann Ablehnung statt stiller Wahl.
+# alter Stand: dann Ablehnung statt stiller Wahl. Grenze: Verglichen wird das lokale main; hinkt es hinter GitHub her, merkt das
+# Skript es nicht (kein Abruf hier).
 function Get-SprintBase([string]$Main, [string]$Sprint) {
     $integ = "integ/$Sprint"
     $null = & git -C $Main rev-parse --verify --quiet "refs/heads/$integ" 2>$null
@@ -417,10 +447,12 @@ function Add-SprintPorts([string]$Main, [string]$Name, [int[]]$InUse) {
 # Gibt nur die eigenen Reservierungen frei: Nach Ablauf der Frist kann derselbe Port schon einer anderen Session gehoeren.
 function Remove-SprintPorts([string]$Main, $Start) {
     $resFile = Join-Path $Main '.claude\substrate_reservations.txt'
-    $res = @(Read-SlotReservations -File $resFile)
     $own = @(@{ c = (Get-DbPortEntryName ([int]$Start.db_port)); by = $Start.db_container }, @{ c = "n8nport-$($Start.n8n_port)"; by = $Start.n8n_container })
-    foreach ($o in $own) {
-        if (@($res | Where-Object { $_.Container -eq $o.c -and $_.By -eq $o.by }).Count) { $null = Remove-SlotReservation -File $resFile -Container $o.c }
+    Use-SlotReservationLock {
+        $res = @(Read-SlotReservations -File $resFile)
+        foreach ($o in $own) {
+            if (@($res | Where-Object { $_.Container -eq $o.c -and $_.By -eq $o.by }).Count) { $null = Remove-SlotReservation -File $resFile -Container $o.c }
+        }
     }
 }
 
@@ -446,17 +478,22 @@ function Add-SprintSlot {
         if ($busy.Count -ge $max) { throw "Höchstzahl erreicht: $($busy.Count) von $max Plätzen belegt ($(@($busy.label) -join ', ')). Erst ein Paket mit -Fertig freigeben." }
         $path = Join-Path $main $entry.brief
         if (-not (Test-SprintBrief $path)) { throw "Brief von Hand geändert oder unlesbar: $path. Mit scripts/dev/sprint_brief.ps1 neu schreiben." }
+        if (-not (Test-SprintEntryUnchanged $main $entry)) { throw "Fingerabdruck weicht ab: Brief nach dem Schreiben geändert ($path). Mit scripts/dev/sprint_brief.ps1 neu schreiben." }
         $base = Get-SprintBase $main $lead.sprint
         $ports = Add-SprintPorts $main "$($lead.sprint)-$Paket" $InUse
         $start = [ordered]@{ branch = $base.Branch; commit = $base.Commit }
         foreach ($k in $ports.Keys) { $start[$k] = $ports[$k] }
+        $briefBytes = [System.IO.File]::ReadAllBytes($path)
         try {
             $data = Read-SprintBrief $path
             $data.start = $start
             Write-SprintBrief $path $data
             $entry.state = 'belegt'; $entry.start = $start; $entry.belegt_at = (Get-SprintNow)
+            $entry | Add-Member -NotePropertyName brief_sha256 -NotePropertyValue (Get-SprintFileSha256 $path) -Force
             Write-SprintRegister $main $reg
         } catch {
+            # Brief ohne Start-Werte zurueck: Er nennte sonst Ports, deren Reservierung gleich entfaellt.
+            [System.IO.File]::WriteAllBytes($path, $briefBytes)
             Remove-SprintPorts $main $start
             throw
         }
@@ -502,6 +539,9 @@ function Get-SprintProposal {
     $reg = Read-SprintRegister $main $lead.sprint
     $busy = @(Get-SprintBusyAll $main)
     $free = [math]::Max(0, $max - $busy.Count)
-    $ready = @($reg.pakete | Where-Object { $_.state -eq 'bereit' } | Sort-Object -Property bereit_at -Stable)
+    # Aelteste zuerst, ordinal und stabil (Sort-Object ordnet kulturabhaengig, .claude/rules/powershell.md).
+    $ready = [object[]]@($reg.pakete | Where-Object { $_.state -eq 'bereit' })
+    $keys = [string[]]@(for ($i = 0; $i -lt $ready.Count; $i++) { '{0}|{1:D6}' -f $ready[$i].bereit_at, $i })
+    [System.Array]::Sort($keys, $ready, [System.StringComparer]::Ordinal)
     return [pscustomobject]@{ Max = $max; Busy = $busy; Free = $free; Next = @($ready | Select-Object -First $free); Waiting = [math]::Max(0, $ready.Count - $free) }
 }

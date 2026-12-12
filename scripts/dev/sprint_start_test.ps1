@@ -231,6 +231,29 @@ try {
     $d7 = Read-SprintBrief (Join-Path $sandbox '.claude\plans\s8\brief-p7.md')
     Assert-That ($r.Code -eq 0 -and $d7.start.n8n_port -ne 5681 -and [IO.File]::ReadAllText($res, $Utf8) -match 'n8nport-5681\|[^|]+\|fremd-n8ntest') '55_fremder_n8n_port_bleibt'
 
+    # --- Fingerabdruck beim Belegen: Test-SprintBrief prueft nur Text gegen Maschinenteil ---
+    $b7 = Join-Path $sandbox '.claude\plans\s8\brief-p7.md'
+    $b7Orig = [IO.File]::ReadAllBytes($b7)
+    $fpOk = $false; try { $fpOk = Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's8' -Paket 'p7' } catch { $fpOk = $false }
+    [IO.File]::WriteAllText($b7, ([regex]'Baue das Ding').Replace([IO.File]::ReadAllText($b7, $Utf8), 'Baue ein Ding', 1), $Utf8)
+    $one = $true; try { $one = Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's8' -Paket 'p7' } catch { $one = $true }
+    Assert-That ($fpOk -and -not $one -and (Get-Paket 'p7' 's8').brief_sha256 -match '^[0-9a-f]{64}\z') '56_fingerabdruck_einseitig_geaendert'
+    [IO.File]::WriteAllBytes($b7, $b7Orig)
+    $d7b = Read-SprintBrief $b7; $d7b.wortlaut = $d7b.wortlaut.Replace('Baue das Ding', 'Baue ein Ding'); Write-SprintBrief $b7 $d7b
+    $both = $true; try { $both = Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's8' -Paket 'p7' } catch { $both = $true }
+    Assert-That ((Test-SprintBrief $b7) -and -not $both) '57_fingerabdruck_beidseitig_geaendert'
+    [IO.File]::WriteAllBytes($b7, $b7Orig)
+    # Schon zwischen Brief und Belegen: eine beidseitig gleiche Aenderung darf nicht zum Bezug des Fingerabdrucks werden.
+    $null = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'p6', '-SessionId', $Lead) + $common)
+    $null = Invoke-Cli 'sprint_brief' (@('-Paket', 'p8', '-SessionId', $Lead) + $briefArgs + $common)
+    $b8 = Join-Path $sandbox '.claude\plans\s8\brief-p8.md'
+    $d8 = Read-SprintBrief $b8; $d8.wortlaut = $d8.wortlaut.Replace('Baue das Ding', 'Baue ein Ding'); Write-SprintBrief $b8 $d8
+    $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p8', '-SessionId', $Lead, '-InUsePorts', '') + $common)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Fingerabdruck' -and (Get-Paket 'p8' 's8').state -eq 'bereit') '58_vor_dem_belegen_beidseitig_geaendert'
+    $noFp = $false
+    try { $null = Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's8' -Paket 'gibtsnicht' } catch { $noFp = "$_" -match 'kein Fingerabdruck' }
+    Assert-That $noFp '59_ohne_fingerabdruck_keine_stille_antwort'
+
     # --- Register nie im Repo ---
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
     $null = & git -C $repoRoot check-ignore -q '.claude/sprint/s7.json'

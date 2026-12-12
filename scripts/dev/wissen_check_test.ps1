@@ -56,6 +56,10 @@ try {
     Assert-That ($r.Code -eq 1 -and $r.Out -match "kopf\.md:2 Ablauf-Wort 'Leitung'") '07_zeile_wie_datei_kopf'
     $r = Test-Change @{ 'docs/reference/neue seite.md' = "# Seite`nVor dem Hochladen fragt die Session.`n" }  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -eq 1 -and $r.Out -match "neue seite\.md:2 Ablauf-Wort 'Hochladen'") '07b_pfad_mit_leerzeichen'
+    Invoke-SandboxGit @('config', 'diff.mnemonicPrefix', 'true')
+    $r = Test-Change @{ 'docs/reference/neue seite.md' = "# Seite`nVor dem Hochladen fragt die Session.`nNach dem Mergen schliesst sie.`n" }  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -eq 1 -and $r.Out -match "neue seite\.md:3 Ablauf-Wort 'Mergen'") '07c_git_einstellung_mit_anderem_kopf'
+    Invoke-SandboxGit @('config', '--unset', 'diff.mnemonicPrefix')
     $r = Test-Change @{} @('docs/reference/kopf.md')  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -eq 0) '08_datei_geloescht'
     $r = Test-Change @{ 'docs/reference/werkzeug.md' = "# Werkzeug`nDer Bau laeuft mit build.ps1.`nDen Lauf startet die Leitung, danach prueft die Leitung.`nVor dem Mergen braucht es das Owner-Wort.`nDie Prüfung Code läuft vor dem Hochladen.`n" }  # lint-ignore: erfundener Pfad

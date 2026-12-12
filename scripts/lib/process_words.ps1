@@ -38,7 +38,8 @@ function ConvertFrom-KnowledgeDiff([string[]]$Lines) {
             if ($l.StartsWith('\')) { continue }
             throw "Unerwartete Diff-Zeile in ${cur}: $l"
         }
-        # Bei einem Pfad mit Leerzeichen haengt git an den Datei-Kopf einen Tabulator an.
+        # Bei einem Pfad mit Leerzeichen haengt git an den Datei-Kopf einen Tabulator an. a/ und b/ setzt der Aufruf fest (diff.noprefix
+        # oder diff.mnemonicPrefix in der git-Einstellung aenderten sie).
         if ($l.StartsWith('--- a/')) { $cur = $l.Substring(6).TrimEnd("`t") }
         elseif ($l.StartsWith('+++ b/')) { $cur = $l.Substring(6).TrimEnd("`t") }
         elseif ($l -match '^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@') {
@@ -63,7 +64,7 @@ function Get-KnowledgeFindings {
     if ([bool]$Range -eq [bool]$Staged) { throw 'Genau eines von -Range a..b und -Staged angeben.' }
     # [string[]]: Ein if gibt ein Ein-Element-Feld als Text zurueck, und @sel zerlegte einen Text in Zeichen.
     [string[]]$sel = if ($Staged) { '--cached' } else { $Range }
-    $diff = @(& git -C $RepoDir -c core.quotepath=false diff -U0 --no-renames --no-color --no-ext-diff @sel '--')
+    $diff = @(& git -C $RepoDir -c core.quotepath=false diff -U0 --no-renames --no-color --no-ext-diff '--src-prefix=a/' '--dst-prefix=b/' @sel '--')
     if ($LASTEXITCODE -ne 0) { throw "git diff $($sel -join ' ') fehlgeschlagen (Exit $LASTEXITCODE)." }
     $out = [System.Collections.Generic.List[object]]::new()
     $files = ConvertFrom-KnowledgeDiff $diff

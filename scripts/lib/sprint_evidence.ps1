@@ -309,7 +309,7 @@ function Get-SprintReport([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
             if ($pl.Count -gt 2) { $L.Add("- plan: $($pl.Count) Runden, mehr als zwei") }
             continue
         }
-        foreach ($b in @(Get-SprintCodeEvidence $pk $c)) { $any = $true; $L.Add("- $c $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)): Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $($b.erledigt) von $($b.offen_vorher), offen $($b.offen) ($($b.geschrieben))") }
+        foreach ($b in @(Get-SprintCodeEvidence $pk $c)) { $any = $true; $L.Add("- $c $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)): Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $([int]$b.erledigt) von $([int]$b.offen_vorher), offen $($b.offen) ($($b.geschrieben))") }
     }
     foreach ($f in @(Get-SprintEvidenceList $pk '^freigabe-[0-9a-f]{12}\.json\z')) { $any = $true; $L.Add("- Freigabe des Owners: Fassung $($f.plan_sha256.Substring(0, 12)) ($($f.geschrieben))") }
     if (-not $any) { $L.Add('keine') }

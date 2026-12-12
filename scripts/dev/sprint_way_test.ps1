@@ -73,14 +73,19 @@ $ov = @(
     @('packages/core/build/workflows/tools/*.ps1', 'packages/*/build/workflows/tools/*.ps1', $true), @('packages/core/build/workflows/**', 'packages/*/build/workflows/agent.*.ps1', $true)
     @('packages/**/manifest.json', 'packages/*/manifest.json', $true), @('a/**/b', 'a/b', $true), @('Packages/X/**', 'packages/*/manifest.json', $true)
     @('docs/**', 'packages/*/manifest.json', $false), @('scripts/dev/*.ps1', 'scripts/dev/x/*.ps1', $false), @('scripts/dev/sprint_*.ps1', '.claude/hooks/**', $false)
+    @('a/**/b', 'a/xb', $false), @('a/**/b', 'a/x/y/b', $true), @('**/x.md', 'dx.md', $false), @('**/x.md', 'x.md', $true)
 )
 $bad = @($ov | Where-Object { (Test-SprintGlobOverlap $_[0] $_[1]) -ne $_[2] } | ForEach-Object { "$($_[0]) ~ $($_[1])" })
 Assert-That (-not $bad.Count) '26b_muster_ueberlappung'
 if ($bad.Count) { Write-Host "         falsch: $($bad -join ', ')" }
-$w = Get-W @([pscustomobject]@{ Path = 'packages/core/build/workflows/tools/*.ps1'; Status = 'A'; Glob = $true })
+# Known wie in Resolve-SprintBriefFiles: die Dateien dieses Stands (vorhandene Werkzeuge und Skripte zaehlen nicht als neu).
+$repoKnown = [System.Collections.Generic.HashSet[string]]::new([string[]]@(& git -C (Join-Path $PSScriptRoot '..\..') -c core.quotepath=false ls-tree -r --name-only HEAD), [System.StringComparer]::OrdinalIgnoreCase)
+$w = Get-W @([pscustomobject]@{ Path = 'packages/core/build/workflows/tools/*.ps1'; Status = 'A'; Glob = $true; Known = $repoKnown })
 Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'ablaeufe,werkzeug') '26c_muster_fuer_neues_werkzeug'
-$w = Get-W @([pscustomobject]@{ Path = 'scripts/dev/sprint_*.ps1'; Status = 'A'; Glob = $true })
+$w = Get-W @([pscustomobject]@{ Path = 'scripts/dev/sprint_*.ps1'; Status = 'A'; Glob = $true; Known = $repoKnown })
 Assert-That (-not $w.Normal) '26d_muster_ohne_zone_eintrag_kleiner_weg'
+$known = [System.Collections.Generic.HashSet[string]]::new([string[]]@('scripts/dev/alt_guard.ps1'), [System.StringComparer]::OrdinalIgnoreCase)  # lint-ignore: erfundener Pfad
+Assert-That ((Test-SprintMatch 'scripts/dev/*.ps1' @('scripts/dev/neu_guard.ps1') $true $known) -and -not (Test-SprintMatch 'scripts/dev/*.ps1' @('Scripts/dev/alt_guard.ps1') $true $known) -and -not (Test-SprintMatch 'docs/*.md' @('scripts/dev/neu_guard.ps1') $true $known)) '26e_einzelner_pfad_nur_wenn_neu'  # lint-ignore: erfundene Pfade
 
 # --- Ablauf-Datei ohne way ---
 $copy = $def | ConvertTo-Json -Depth 30 | ConvertFrom-Json

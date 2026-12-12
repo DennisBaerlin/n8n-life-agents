@@ -1,6 +1,6 @@
 #Requires -Version 7.6
-# sprint_weg.ps1 -- Weg eines Arbeitspakets beim Start: aus den Dateien des Briefs (Muster gegen start.commit aufgeloest, ein Muster
-# ohne Treffer zaehlt als neu angelegte Datei) kleiner oder normaler Weg, riskant ja/nein, Pruefungen mit Beleg-Pflicht und ob der
+# sprint_weg.ps1 -- Weg eines Arbeitspakets beim Start: aus den Dateien des Briefs (Muster gegen start.commit aufgeloest; eine
+# einzeln genannte Datei ohne Treffer und jedes Muster mit '*' zaehlen auch als neu angelegt) kleiner oder normaler Weg, riskant ja/nein, Pruefungen mit Beleg-Pflicht und ob der
 # Plan das Ja des Owners braucht. Die Pruefung vor dem Einspielen rechnet den Weg aus den wirklich geaenderten Dateien neu.
 #   -Plan <datei>   legt den Plan ab: neueste Fassung neben den Brief (.claude/plans/<sprint>/plan-<paket>.md im Haupt-Checkout),  comment-lint: ok Ablage-Pfad, kein Plan-Verweis
 #                   jede Fassung unveraenderlich in den Beleg-Ordner; ohne die Zeilen aus way.plan_card.lines (Kosten:, Abweichung:) nichts.

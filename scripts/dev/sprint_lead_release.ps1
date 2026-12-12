@@ -1,8 +1,8 @@
 #Requires -Version 7.6
 # sprint_lead_release.ps1 -- traegt eine abgestuerzte Sprint-Leitung aus, damit sich eine neue anmelden kann.
-# Eigene Datei, damit genau auf ihr die Erlauben-Karte liegt (Frage-Regel der App, Eintrag durch Paket G1; bis dahin gilt dafuer das
-# Owner-Wort im Chat). Die Kennung muss die angemeldete sein: So trifft ein verspaeteter Aufruf nie eine inzwischen neue Leitung.
-# Bibliothek: scripts/lib/sprint_start.ps1. Bis G1 umstellt, bleibt .claude/lead_session.txt die eine Wahrheit ueber die Leitung.
+# Eigene Datei, damit genau auf ihr die Erlauben-Karte liegen kann (Frage-Regel in .claude/settings.json, dort noch nicht
+# eingetragen; bis dahin gilt dafuer das Owner-Wort im Chat). Die Kennung muss die angemeldete sein: So trifft ein verspaeteter Aufruf nie eine inzwischen neue Leitung.
+# Bibliothek, Ablage und Schnittstelle: scripts/lib/sprint_start.ps1.
 # Usage: .\scripts\dev\sprint_lead_release.ps1 -Id local_...
 #        -MainRoot nur fuer den Test (scripts/dev/sprint_start_test.ps1).
 # Exit-Code 0 = ausgetragen; 1 = keine oder eine andere Leitung angemeldet, Kennung ungueltig (Grund auf stderr).

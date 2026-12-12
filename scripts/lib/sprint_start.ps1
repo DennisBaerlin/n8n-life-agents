@@ -4,8 +4,9 @@
 # Dot-sourcen. Bedienung: scripts/dev/sprint_lead.ps1, sprint_lead_release.ps1, sprint_brief.ps1, sprint_slot.ps1.
 # Test: scripts/dev/sprint_start_test.ps1.
 #
-# Bis Paket G1 umstellt, bleibt .claude/lead_session.txt (scripts/register_sub_session.ps1) die eine Wahrheit ueber die Leitung.
-# lead.json und das Register hier dienen in S12 nur Probe und Test; kein Skript und keine Session verlaesst sich darauf.
+# .claude/lead_session.txt (scripts/register_sub_session.ps1) bleibt die eine Wahrheit ueber die Leitung, bis die Sperren auf diese
+# Anmeldung umgestellt sind; bis dahin dienen lead.json und das Register nur Probe und Test, kein Skript und keine Session
+# verlaesst sich darauf.
 #
 # Ablage im Haupt-Checkout, gitignored ueber .claude/*: .claude/sprint/lead.json (Kennung, Sprint, seit), .claude/sprint/<sprint>.json
 # (Register je Sprint: Paket, Zustand bereit|belegt|laeuft|fertig, Zeitstempel je Zustand als Rohdaten fuer die Messung am
@@ -39,33 +40,53 @@ function Get-SprintNow { return [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss
 # -DateKind String: ConvertFrom-Json machte ISO-Zeiten sonst zu DateTime, und der neu erzeugte Text wiche vom alten ab.
 function Read-SprintJson([string]$Path) {
     if (-not [System.IO.File]::Exists($Path)) { return $null }
-    return ([System.IO.File]::ReadAllText($Path, $SprintUtf8) | ConvertFrom-Json -DateKind String)
+    return ((Read-SprintText $Path) | ConvertFrom-Json -DateKind String)
 }
 
-# Atomar (temp + Rename): Ein Abbruch mitten im Schreiben hinterlaesst nie eine halbe Datei.
+# Liest mit FileShare Delete: Das atomare Ersetzen (Write-SprintFile) einer offenen Datei scheiterte sonst unter Windows mit
+# "Zugriff verweigert".
+function Read-SprintText([string]$Path) {
+    $fs = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
+        [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete)
+    try { $sr = [System.IO.StreamReader]::new($fs, $SprintUtf8); return $sr.ReadToEnd() } finally { $fs.Dispose() }
+}
+
+# Atomar (temp + Rename): Ein Abbruch mitten im Schreiben hinterlaesst nie eine halbe Datei. Haelt ein fremder Leser (Editor,
+# Virenscanner) das Ziel ohne FileShare Delete offen, scheitert das Ersetzen kurz: darum einige Versuche, dann der echte Fehler.
 function Write-SprintFile([string]$Path, [string]$Text) {
     $dir = Split-Path $Path -Parent
     if (-not [System.IO.Directory]::Exists($dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
     $tmp = "$Path.tmp"
     [System.IO.File]::WriteAllText($tmp, $Text, $SprintUtf8)
-    [System.IO.File]::Move($tmp, $Path, $true)
+    for ($i = 1; ; $i++) {
+        try { [System.IO.File]::Move($tmp, $Path, $true); return } catch {
+            $ex = $_.Exception
+            while ($ex.InnerException -and $ex -isnot [System.IO.IOException] -and $ex -isnot [System.UnauthorizedAccessException]) { $ex = $ex.InnerException }
+            if ($i -ge 20 -or ($ex -isnot [System.IO.IOException] -and $ex -isnot [System.UnauthorizedAccessException])) { throw }
+            Start-Sleep -Milliseconds 50
+        }
+    }
 }
 
-function Write-SprintJson([string]$Path, $Obj) { Write-SprintFile $Path (($Obj | ConvertTo-Json -Depth 20) + "`n") }
+# ConvertTo-Json bricht mit Environment.NewLine um (Windows CRLF): auf LF, sonst hinge der Text am Betriebssystem des Schreibers.
+function ConvertTo-SprintJsonText($Obj) { return (($Obj | ConvertTo-Json -Depth 20).Replace("`r`n", "`n")) }
 
-# Sperre des Registers: benannter Mutex je Haupt-Checkout (wie die Reservierungs-Liste, scripts/lib/substrate_reservations.ps1).
-# Stirbt der Halter, gibt das Betriebssystem den Mutex frei (verlassen oder, ohne weiteren Wartenden, ganz geloescht): Eine tote Sperre
-# blockiert nie. Damit sie nicht still uebergangen wird, liegt waehrend der Aktion die Merk-Datei register.busy mit der PID des Halters;
-# findet der naechste Halter sie, meldet er die tote Sperre laut. Eine Sperr-Datei allein (Hochlade-Skript) kennt dagegen
-# wiederverwendete PIDs, eine ungenaue Startzeit ausserhalb von Windows und den Wettlauf zweier Sessions um eine tote Datei.
-# Lebt der Halter, Ablehnung nach $SprintLockWaitMs. Die Aktion laeuft im Bereich des Aufrufers (dynamischer Bereich): darum tragen
-# die Variablen hier den Vorsatz lk.
+function Write-SprintJson([string]$Path, $Obj) { Write-SprintFile $Path ((ConvertTo-SprintJsonText $Obj) + "`n") }
+
+# Mutex-Name je Haupt-Checkout.
 function Get-SprintLockName([string]$Main) {
     $full = [System.IO.Path]::GetFullPath($Main).TrimEnd('\', '/').ToLowerInvariant()
     $hash = [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($full))
     return 'Global\lifeagents-sprint-' + [System.Convert]::ToHexString($hash).Substring(0, 16).ToLowerInvariant()
 }
 
+# Sperre des Registers: benannter Mutex (wie die Reservierungs-Liste, scripts/lib/substrate_reservations.ps1). Stirbt der Halter,
+# gibt das Betriebssystem den Mutex frei (verlassen oder, ohne weiteren Wartenden, ganz geloescht): Eine tote Sperre blockiert nie.
+# Damit sie nicht still uebergangen wird, liegt waehrend der Aktion die Merk-Datei register.busy mit der PID des Halters; findet der
+# naechste Halter sie, meldet er die tote Sperre laut. Eine Sperr-Datei mit PID allein (wie in scripts/dev/push_branch.ps1) kennt
+# dagegen wiederverwendete PIDs, eine ungenaue Startzeit ausserhalb von Windows und den Wettlauf zweier Sessions um eine tote Datei.
+# Lebt der Halter, Ablehnung nach $SprintLockWaitMs. Die Aktion laeuft im Bereich des Aufrufers (dynamischer Bereich): darum tragen
+# die Variablen hier den Vorsatz lk.
 function Use-SprintLock([string]$Main, [scriptblock]$Action) {
     $lkName = Get-SprintLockName $Main
     $lkMutex = New-Object System.Threading.Mutex($false, $lkName)
@@ -96,14 +117,14 @@ function Use-SprintLock([string]$Main, [scriptblock]$Action) {
 }
 
 function Assert-SprintSessionId([string]$Id) {
-    if ($Id -cnotmatch '^local_[0-9a-f-]+$') { throw "Unerwartete Session-Kennung '$Id' (erwartet local_...)." }
+    if ($Id -cnotmatch '^local_[0-9a-f-]+\z') { throw "Unerwartete Session-Kennung '$Id' (erwartet local_...)." }
 }
 
 # --- Sprint-Leitung ---
 
 function Get-SprintLead([string]$MainRoot) { return (Read-SprintJson (Join-Path (Get-SprintDir (Get-SprintMainRoot $MainRoot)) 'lead.json')) }
 
-# Abfrage fuer die Sperre "bis zur Anmeldung gebunden" (traegt G1 ein).
+# Abfrage fuer die kuenftige Sperre "bis zur Anmeldung gebunden" (noch kein Aufrufer).
 function Test-SprintLeadSession([string]$Id, [string]$MainRoot) {
     $l = Get-SprintLead $MainRoot
     return [bool]($l -and $Id -and $l.id -eq $Id)
@@ -115,9 +136,18 @@ function Get-SprintLeadFor([string]$Main, [string]$SessionId) {
     return $l
 }
 
+# Erste Zeile jeder Aktion unter der Sperre: Zwischen der Pruefung davor und der Sperre kann die Leitung ausgetragen und neu
+# angemeldet worden sein; ein verspaeteter Aufruf schriebe sonst fuer eine alte Leitung in ihren Sprint.
+function Assert-SprintLeadUnchanged([string]$Main, $Lead) {
+    $now = Get-SprintLead $Main
+    if (-not $now -or $now.id -ne $Lead.id -or $now.sprint -ne $Lead.sprint -or $now.since -ne $Lead.since) {
+        throw "Die Sprint-Leitung hat inzwischen gewechselt ($(if ($now) { "$($now.id), Sprint $($now.sprint)" } else { 'keine angemeldet' })); nichts geaendert."
+    }
+}
+
 function Register-SprintLead([string]$MainRoot, [string]$Id, [string]$Sprint) {
     Assert-SprintSessionId $Id
-    if ($Sprint -cnotmatch '^s[0-9]{1,3}$') { throw "Sprint '$Sprint' ungueltig (erwartet s<Zahl>, z. B. s13)." }
+    if ($Sprint -cnotmatch '^s[0-9]{1,3}\z') { throw "Sprint '$Sprint' ungueltig (erwartet s<Zahl>, z. B. s13)." }
     $main = Get-SprintMainRoot $MainRoot
     return (Use-SprintLock $main {
         $cur = Get-SprintLead $main
@@ -200,7 +230,7 @@ function Get-SprintAddonNames($Def) {
 
 function Get-SprintRole($Def, [string]$Role) {
     $names = @($Def.roles.PSObject.Properties.Name | Where-Object { $_ -like 'work_*' })
-    if ($Role -notin $names) { throw "Rolle '$Role' ungueltig; erlaubt: $($names -join ', ') (config/process.json)." }
+    if ($Role -cnotin $names) { throw "Rolle '$Role' ungueltig; erlaubt: $($names -join ', ') (config/process.json)." }
     $r = Get-ProcessRole $Role $Def
     if (-not $r.model -or -not $r.effort) { throw "Rolle '$Role' ohne Modell oder Denkstufe in der Ablauf-Datei." }
     return $r
@@ -261,12 +291,12 @@ function ConvertTo-SprintBriefText($Data) {
     $L.Add('')
     $L.Add('Diese Dateien gehören in diesem Sprint nur diesem Arbeitspaket. Einen Fehler darin behebst du sofort; liegt er in einer anderen Datei, meldest du ihn als Fund ins Backlog und änderst sie nicht. Ein Muster mit `*` öffnet die geschützte Zone nie; eine Datei der Zone gilt nur, wenn sie hier einzeln steht.')
     $L.Add(''); $L.Add('## Maschinenteil'); $L.Add('')
-    $L.Add($SprintBriefFence); $L.Add(($Data | ConvertTo-Json -Depth 20)); $L.Add('```')
+    $L.Add($SprintBriefFence); $L.Add((ConvertTo-SprintJsonText $Data)); $L.Add('```')
     return (($L -join "`n") + "`n")
 }
 
 function Read-SprintBrief([string]$Path) {
-    $lines = @([System.IO.File]::ReadAllText($Path, $SprintUtf8).Replace("`r`n", "`n") -split "`n")
+    $lines = @((Read-SprintText $Path).Replace("`r`n", "`n") -split "`n")
     $starts = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -ceq $SprintBriefFence) { $i } })
     if ($starts.Count -ne 1) { throw "Brief ohne genau einen Maschinenteil ($SprintBriefFence): $Path" }
     $end = -1
@@ -278,20 +308,20 @@ function Read-SprintBrief([string]$Path) {
 function Test-SprintBrief([string]$Path) {
     try {
         $data = Read-SprintBrief $Path
-        return ((ConvertTo-SprintBriefText $data) -ceq [System.IO.File]::ReadAllText($Path, $SprintUtf8))
+        return ((ConvertTo-SprintBriefText $data) -ceq (Read-SprintText $Path))
     } catch { return $false }
 }
 
 # Ueber JSON und zurueck, bevor der Text entsteht: So erzeugt Test-SprintBrief aus dem gelesenen Block denselben Text.
 function Write-SprintBrief([string]$Path, $Data) {
-    $norm = ($Data | ConvertTo-Json -Depth 20) | ConvertFrom-Json -DateKind String
+    $norm = (ConvertTo-SprintJsonText $Data) | ConvertFrom-Json -DateKind String
     Write-SprintFile $Path (ConvertTo-SprintBriefText $norm)
 }
 
 function New-SprintBrief {
     param([string]$MainRoot, [string]$SessionId, [string]$Paket, [string]$Role, [string]$WortlautFile, [string]$AufgabeFile,
         [string[]]$Files, [string[]]$Addons, [string]$ProcessFile, [string]$RepoRoot = (Join-Path $PSScriptRoot '..\..'))
-    if ($Paket -cnotmatch '^[a-z0-9][a-z0-9-]{0,11}$') { throw "Paket '$Paket' ungueltig: 1-12 Zeichen a-z, 0-9, Bindestrich." }
+    if ($Paket -cnotmatch '^[a-z0-9][a-z0-9-]{0,11}\z') { throw "Paket '$Paket' ungueltig: 1-12 Zeichen a-z, 0-9, Bindestrich." }
     $main = Get-SprintMainRoot $MainRoot
     $def = if ($ProcessFile) { Get-ProcessDef $ProcessFile } else { Get-ProcessDef }
     $lead = Get-SprintLeadFor $main $SessionId
@@ -302,7 +332,7 @@ function New-SprintBrief {
     if (-not $fileList.Count) { throw 'Dateien fehlen: Ein Brief nennt die Dateien seines Arbeitspakets.' }
     $allowed = Get-SprintAddonNames $def
     $addonList = @(@($Addons -split ',') | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
-    foreach ($a in $addonList) { if ($a -notin $allowed) { throw "Zusatz '$a' ungueltig; erlaubt: $($allowed -join ', ') (Gruppe bau der Ablauf-Datei ohne $SprintWaySkill)." } }
+    foreach ($a in $addonList) { if ($a -cnotin $allowed) { throw "Zusatz '$a' ungueltig; erlaubt: $($allowed -join ', ') (Gruppe bau der Ablauf-Datei ohne $SprintWaySkill)." } }
     $data = [ordered]@{
         version = 1; sprint = $lead.sprint; paket = $Paket; role = $Role; model = $r.model; effort = $r.effort; lead = $lead.id
         package_skill = (Get-SprintSkillShow $def $SprintPackageSkill $RepoRoot)
@@ -318,6 +348,7 @@ function New-SprintBrief {
     $rel = ".claude/plans/$($lead.sprint)/brief-$Paket.md"
     $path = Join-Path $main $rel
     return (Use-SprintLock $main {
+        Assert-SprintLeadUnchanged $main $lead
         $reg = Read-SprintRegister $main $lead.sprint
         $entry = Get-SprintEntry $reg $Paket
         if ($entry -and $entry.state -ne 'bereit') { throw "Paket $Paket ist schon $($entry.state); sein Brief bleibt, wie er ist." }
@@ -358,20 +389,29 @@ function Get-SprintBase([string]$Main, [string]$Sprint) {
     return [pscustomobject]@{ Branch = $branch; Commit = $commit }
 }
 
-# Freie Ports wie scripts/dev/new_brief.ps1 (dieselbe Reservierungs-Liste), gleich reserviert. Die Wahl steht doppelt, bis G1 new_brief.ps1
-# austraegt; zusammenlegen hiesse die geschuetzte substrate_reservations.ps1 aendern, die D1 nicht anfasst.
+# Freie Ports aus derselben Reservierungs-Liste wie scripts/dev/new_brief.ps1 (gleiche Bereiche); die Wahl steht doppelt, bis
+# new_brief.ps1 entfaellt. Zusammenlegen hiesse die geschuetzte substrate_reservations.ps1 aendern.
+# Lesen, Waehlen und Eintragen beider Ports unter der Sperre der Liste (der benannte Mutex ist je Thread wiedereintrittsfaehig, die
+# inneren Aufrufe nehmen ihn erneut): Add-SlotReservation ersetzt einen Eintrag gleichen Namens ohne Blick auf den Halter.
+# Scheitert der n8n-Teil, faellt der schon eingetragene DB-Port wieder heraus.
 function Add-SprintPorts([string]$Main, [string]$Name, [int[]]$InUse) {
     $resFile = Join-Path $Main '.claude\substrate_reservations.txt'
     $db = "$Name-dbtest"; $n8n = "$Name-n8ntest"
-    $res = @(Read-SlotReservations -File $resFile)
-    $dbPort = Find-FreeDbPort -Reservations $res -InUse $InUse -Own $db
-    if (-not $dbPort) { throw 'Kein freier DB-Port in 55432..55471.' }
-    $takenN8n = @($res | Where-Object { $_.Container -like 'n8nport-*' -and $_.By -ne $n8n } | ForEach-Object { [int]($_.Container -replace '^n8nport-', '') })
-    $n8nPort = @(5681..5720 | Where-Object { $InUse -notcontains $_ -and $takenN8n -notcontains $_ })[0]
-    if (-not $n8nPort) { throw 'Kein freier n8n-Port in 5681..5720.' }
-    if (-not (Add-DbPortReservation -File $resFile -By $db -Port $dbPort -InUse $InUse)) { throw "DB-Port $dbPort inzwischen belegt; erneut aufrufen." }
-    Add-SlotReservation -File $resFile -Container "n8nport-$n8nPort" -By $n8n
-    return [ordered]@{ db_container = $db; db_port = $dbPort; n8n_container = $n8n; n8n_port = $n8nPort }
+    return (Use-SlotReservationLock {
+        $dbPort = Add-DbPortReservation -File $resFile -By $db -InUse $InUse
+        if (-not $dbPort) { throw 'Kein freier DB-Port in 55432..55471.' }
+        try {
+            $res = @(Read-SlotReservations -File $resFile)
+            $takenN8n = @($res | Where-Object { $_.Container -like 'n8nport-*' -and $_.By -ne $n8n } | ForEach-Object { [int]($_.Container -replace '^n8nport-', '') })
+            $n8nPort = @(5681..5720 | Where-Object { $InUse -notcontains $_ -and $takenN8n -notcontains $_ })[0]
+            if (-not $n8nPort) { throw 'Kein freier n8n-Port in 5681..5720.' }
+            Add-SlotReservation -File $resFile -Container "n8nport-$n8nPort" -By $n8n
+        } catch {
+            $null = Remove-SlotReservation -File $resFile -Container (Get-DbPortEntryName $dbPort)
+            throw
+        }
+        [ordered]@{ db_container = $db; db_port = $dbPort; n8n_container = $n8n; n8n_port = $n8nPort }
+    })
 }
 
 # Gibt nur die eigenen Reservierungen frei: Nach Ablauf der Frist kann derselbe Port schon einer anderen Session gehoeren.
@@ -397,6 +437,7 @@ function Add-SprintSlot {
     $lead = Get-SprintLeadFor $main $SessionId
     $max = Get-SprintMax $def
     return (Use-SprintLock $main {
+        Assert-SprintLeadUnchanged $main $lead
         $reg = Read-SprintRegister $main $lead.sprint
         $entry = Get-SprintEntry $reg $Paket
         if (-not $entry) { throw "Paket $Paket hat keinen Brief (scripts/dev/sprint_brief.ps1)." }
@@ -431,8 +472,9 @@ function Set-SprintSlotState {
     $lead = Get-SprintLeadFor $main $SessionId
     if ($State -eq 'laeuft') { Assert-SprintSessionId $Id }
     if (-not $Sprint) { $Sprint = $lead.sprint }
-    if ($Sprint -cnotmatch '^s[0-9]{1,3}$') { throw "Sprint '$Sprint' ungueltig (erwartet s<Zahl>)." }
+    if ($Sprint -cnotmatch '^s[0-9]{1,3}\z') { throw "Sprint '$Sprint' ungueltig (erwartet s<Zahl>)." }
     return (Use-SprintLock $main {
+        Assert-SprintLeadUnchanged $main $lead
         $reg = Read-SprintRegister $main $Sprint
         $entry = Get-SprintEntry $reg $Paket
         if (-not $entry) { throw "Paket $Paket steht nicht im Register." }

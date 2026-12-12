@@ -1,9 +1,9 @@
 #Requires -Version 7.6
 # sprint_lead.ps1 -- Anmeldung der Sprint-Leitung: Ist schon eine andere Session angemeldet, wird die Anmeldung abgelehnt.
 # Bibliothek, Ablage und Schnittstelle: scripts/lib/sprint_start.ps1.
-# Bis Paket G1 umstellt, bleibt .claude/lead_session.txt (scripts/register_sub_session.ps1) die eine Wahrheit ueber die Leitung;
-# diese Anmeldung dient in S12 nur Probe und Test, kein Skript und keine Session verlaesst sich darauf.
-#   -Anmelden -Sprint s<n>  die aufrufende Session (CLAUDE_CODE_HOST_SESSION_ID) wird Leitung; dieselbe Session erneut: unveraendert.
+# Bis die Sperren auf diese Anmeldung umgestellt sind, bleibt .claude/lead_session.txt die Wahrheit (Naeheres in der Bibliothek).
+#   -Anmelden -Sprint s<n>  die aufrufende Session (CLAUDE_CODE_HOST_SESSION_ID) wird Leitung; dieselbe Session erneut: unveraendert
+#                           (gleicher Sprint; ein anderer Sprint wird abgelehnt).
 #   -Zeigen                 wer angemeldet ist.
 #   -Abmelden               nur die angemeldete Session selbst und nur ohne belegten Platz. Eine abgestuerzte Leitung traegt
 #                           scripts/dev/sprint_lead_release.ps1 aus.

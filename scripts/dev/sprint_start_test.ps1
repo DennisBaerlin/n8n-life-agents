@@ -2,7 +2,7 @@
 # sprint_start_test.ps1 -- prueft die Start-Skripte des Sprints (scripts/dev/sprint_lead.ps1, sprint_lead_release.ps1,
 # sprint_brief.ps1, sprint_slot.ps1, Bibliothek scripts/lib/sprint_start.ps1) in einem Wegwerf-Repo mit eigener Ablauf-Datei
 # (Hoechstzahl 2). Kein Docker, kein Netz; belegte Ports kommen ueber -InUsePorts.
-# gate: manual (Verdrahtung in .pre-commit-config.yaml mit Paket G1, Datei der geschuetzten Zone)
+# gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\sprint_start_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -18,9 +18,9 @@ function Invoke-Cli([string]$Name, [string[]]$CliArgs) {
     $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "$Name.ps1") @CliArgs 2>&1 | Out-String
     return @{ Out = $out; Code = $LASTEXITCODE }
 }
-function Get-Register { return [IO.File]::ReadAllText((Join-Path $sandbox '.claude\sprint\s7.json'), $Utf8) | ConvertFrom-Json -DateKind String }
+function Get-Register([string]$S = 's7') { return [IO.File]::ReadAllText((Join-Path $sandbox ".claude\sprint\$S.json"), $Utf8) | ConvertFrom-Json -DateKind String }
 function New-OldEntry([string]$P, [string]$S) { return [ordered]@{ paket = $P; state = $S; brief = ''; role = 'work_design'; model = 'opus'; effort = 'high'; session = $null; start = $null; bereit_at = '2030-01-01T00:00:00Z'; belegt_at = $null; laeuft_at = $null; fertig_at = $null } }
-function Get-Paket([string]$P) { return @((Get-Register).pakete | Where-Object paket -EQ $P)[0] }
+function Get-Paket([string]$P, [string]$S = 's7') { return @((Get-Register $S).pakete | Where-Object paket -EQ $P)[0] }
 
 Clear-GitEnvironment
 $root = Join-Path ([IO.Path]::GetTempPath()) ('sprint_start_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -204,6 +204,32 @@ try {
     $r = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'alt1', '-Sprint', 's6', '-SessionId', $Lead) + $common)
     $r2 = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p6', '-SessionId', $Lead, '-InUsePorts', '') + $common)
     Assert-That ($r.Code -eq 0 -and $r2.Code -eq 0) '49_frueheren_platz_freigeben'
+
+    # --- Namen genau, Zeilenenden, Leitungswechsel ---
+    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'q8', '-SessionId', $Lead, '-Rolle', 'WORK_DESIGN', '-WortlautDatei', $wortFile, '-AufgabeDatei', $aufFile, '-Dateien', 'x.ps1') + $common)
+    Assert-That ($r.Code -ne 0 -and -not (Test-Path (Join-Path $sandbox '.claude\plans\s8\brief-q8.md'))) '50_rolle_gross_geschrieben'
+    $nlOk = $false
+    try { $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket "q8`n" -Role 'work_design' -WortlautFile $wortFile -AufgabeFile $aufFile -Files 'x.ps1' -ProcessFile $proc } catch { $nlOk = "$_" -match 'ungueltig' }
+    Assert-That $nlOk '51_paket_mit_zeilenende_abgelehnt'
+    Assert-That (-not ([IO.File]::ReadAllText((Join-Path $sandbox '.claude\plans\s8\brief-p6.md'), $Utf8).Contains("`r"))) '52_brief_nur_lf'
+    $cur = Get-SprintLead $sandbox
+    $stale = [pscustomobject]@{ id = $cur.id; sprint = $cur.sprint; since = '2030-01-01T00:00:00Z' }
+    $staleOk = $false
+    try { Assert-SprintLeadUnchanged $sandbox $stale } catch { $staleOk = "$_" -match 'gewechselt' }
+    $curOk = $true
+    try { Assert-SprintLeadUnchanged $sandbox $cur } catch { $curOk = $false }
+    Assert-That ($staleOk -and $curOk) '53_leitungswechsel_unter_der_sperre'
+
+    # --- Ports: fremde n8n-Reservierung bleibt, ohne n8n-Port faellt der DB-Port zurueck ---
+    $null = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'alt2', '-Sprint', 's6', '-SessionId', $Lead) + $common)
+    $null = Invoke-Cli 'sprint_brief' (@('-Paket', 'p7', '-SessionId', $Lead) + $briefArgs + $common)
+    $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p7', '-SessionId', $Lead, '-InUsePorts', ((5681..5720) -join ',')) + $common)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Kein freier n8n-Port' -and [IO.File]::ReadAllText($res, $Utf8) -notmatch 's8-p7-dbtest' -and (Get-Paket 'p7' 's8').state -eq 'bereit') '54_ohne_n8n_port_db_port_zurueck'
+    $now = [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
+    [IO.File]::AppendAllText($res, "n8nport-5681|$now|fremd-n8ntest`n", $Utf8)
+    $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p7', '-SessionId', $Lead, '-InUsePorts', '') + $common)
+    $d7 = Read-SprintBrief (Join-Path $sandbox '.claude\plans\s8\brief-p7.md')
+    Assert-That ($r.Code -eq 0 -and $d7.start.n8n_port -ne 5681 -and [IO.File]::ReadAllText($res, $Utf8) -match 'n8nport-5681\|[^|]+\|fremd-n8ntest') '55_fremder_n8n_port_bleibt'
 
     # --- Register nie im Repo ---
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path

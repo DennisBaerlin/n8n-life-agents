@@ -228,6 +228,12 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
         if ($null -eq $e.reviewer) { "github_environments $($e.name): reviewer fehlt (leer = ohne Freigabe)" }
         foreach ($k in $e.secrets) { if ("$k" -cnotmatch '^[A-Z][A-Z0-9_]*$') { "github_environments $($e.name): Schluessel-Name $k" } }
     }
+    $pkgs = @($Def.github_packages | Where-Object { $_ })
+    if (-not $pkgs.Count) { 'github_packages: Liste fehlt oder ist leer' }
+    foreach ($p in $pkgs) {
+        if (-not "$($p.name)".Trim() -or -not "$($p.registry)".Trim()) { 'github_packages: Paket ohne Name oder Register' }
+        if ("$($p.actions_access)" -cnotin 'read', 'write') { "github_packages $($p.name): actions_access = $($p.actions_access), erlaubt sind read und write" }
+    }
     foreach ($g in $Def.limit_files) { if (-not (& $anyFile $g)) { "limit_files $g`: keine Datei im Baum" } }
 
     # Jedes Skript, das ein Hook-Eintrag nennt, gehoert zur Zone: sonst liesse sich eine Sperre ausserhalb davon aendern.
@@ -438,6 +444,8 @@ Test-Red 'ausnahme_ohne_keyzahl' 'deploy_keys' { param($d) $d.github_exceptions.
 Test-Red 'umgebung_ohne_refs' 'refs fehlen' { param($d) $d.github_environments[0].refs = @() }
 Test-Red 'umgebung_doppelt' 'Umgebung doppelt' { param($d) $d.github_environments[1].name = $d.github_environments[0].name }
 Test-Red 'umgebung_ohne_reviewer' 'reviewer fehlt' { param($d) $d.github_environments[0].PSObject.Properties.Remove('reviewer') }
+Test-Red 'paket_admin' 'erlaubt sind read und write' { param($d) $d.github_packages[0].actions_access = 'admin' }
+Test-Red 'pakete_fehlen' 'github_packages: Liste fehlt' { param($d) $d.PSObject.Properties.Remove('github_packages') }
 
 # --- Tor: jeder Pflicht-Check hat eine Quelle im Baum ------------------------------------------------------------
 $wfText = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) }) -join "`n"

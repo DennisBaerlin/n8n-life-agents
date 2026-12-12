@@ -25,13 +25,19 @@ function Get-SlotReservationFile {
 }
 
 # Alle Dateizugriffe unter einem benannten Mutex: mehrere Sessions schreiben gleichzeitig (Reservieren, Einloesen).
+# Ohne Sperre nach der Wartezeit bricht der Aufruf ab: still weiter waehlten zwei Sessions denselben Port. Ein verlassener Mutex
+# (Halter-Prozess gestorben) gilt als erhalten. Name und Wartezeit setzt nur der Test um.
+$SlotReservationLockName = 'Global\lifeagents-substrate-reservations'
+$SlotReservationLockWaitMs = 10000
 function Use-SlotReservationLock([scriptblock]$Action) {
-    $mutex = New-Object System.Threading.Mutex($false, 'Global\lifeagents-substrate-reservations')
+    $mutex = New-Object System.Threading.Mutex($false, $SlotReservationLockName)
+    $held = $false
     try {
-        [void]$mutex.WaitOne(10000)
+        try { $held = $mutex.WaitOne($SlotReservationLockWaitMs) } catch [System.Threading.AbandonedMutexException] { $held = $true }
+        if (-not $held) { throw "Sperre der Reservierungs-Liste nach $SlotReservationLockWaitMs ms nicht erhalten; eine andere Session haelt sie. Aufruf wiederholen." }
         return (& $Action)
     } finally {
-        try { $mutex.ReleaseMutex() } catch { $null = $_ }   # nicht erworben (Timeout): nichts freizugeben
+        if ($held) { $mutex.ReleaseMutex() }
         $mutex.Dispose()
     }
 }
@@ -73,14 +79,16 @@ function Write-SlotReservationFile([string]$File, $Reservations) {
     [System.IO.File]::WriteAllLines($File, $lines, (New-Object System.Text.UTF8Encoding($false)))
 }
 
-# Eintragen (oder eigene Frist erneuern); verfallene Zeilen fallen dabei aus der Datei. -> $false, wenn ein anderer Halter den
-# Namen gueltig haelt: Sein Eintrag bleibt; still ersetzt bekaemen zwei Sessions denselben Port oder Platz.
+# Eintragen (oder Frist erneuern); verfallene Zeilen fallen dabei aus der Datei. -> $true, wenn eingetragen.
+# Ein Platz gehoert dem Container im Namen; By ist nur Beschriftung, darum darf die wartende Session die Zusage der Leitung selbst
+# erneuern. -Exclusive (Port-Eintraege): Haelt ein anderer Halter den Namen gueltig, bleibt sein Eintrag und es kommt $false;
+# still ersetzt bekaemen zwei Sessions denselben Port.
 function Add-SlotReservation {
-    param([string]$File = (Get-SlotReservationFile), [Parameter(Mandatory)][string]$Container, [string]$By = 'leitung', [datetime]$Now = [datetime]::UtcNow)
+    param([string]$File = (Get-SlotReservationFile), [Parameter(Mandatory)][string]$Container, [string]$By = 'leitung', [switch]$Exclusive, [datetime]$Now = [datetime]::UtcNow)
     $by = $By -replace '[|\r\n]', ' '
     $ok = Use-SlotReservationLock {
         $all = @(Read-SlotReservations -File $File -Now $Now)
-        if (@($all | Where-Object { $_.Container -eq $Container -and $_.By -ne $by }).Count) { return $false }
+        if ($Exclusive -and @($all | Where-Object { $_.Container -eq $Container -and $_.By -ne $by }).Count) { return $false }
         $keep = @($all | Where-Object { $_.Container -ne $Container })
         $keep += [pscustomobject]@{ Container = $Container; Since = $Now.ToUniversalTime(); By = $by }
         Write-SlotReservationFile $File $keep
@@ -361,7 +369,7 @@ function Add-DbPortReservation {
         $res = @(Read-SlotReservations -File $File -Now $Now)
         $p = if (-not $Port) { Find-FreeDbPort -Reservations $res -InUse $InUse -Own $By }
              elseif (Test-DbPortFree -Port $Port -Reservations $res -InUse $InUse -Own $By) { $Port }
-        if ($p -and (Add-SlotReservation -File $File -Container (Get-DbPortEntryName $p) -By $By -Now $Now)) { $p }
+        if ($p -and (Add-SlotReservation -File $File -Container (Get-DbPortEntryName $p) -By $By -Exclusive -Now $Now)) { $p }
     }
     return $got
 }
@@ -375,7 +383,7 @@ function Add-N8nPortReservation {
         $taken = @($res | Where-Object { $_.Container -like 'n8nport-*' -and $_.By -ne $By } | ForEach-Object { [int]($_.Container -replace '^n8nport-', '') })
         $own = @($res | Where-Object { $_.Container -like 'n8nport-*' -and $_.By -eq $By } | ForEach-Object { [int]($_.Container -replace '^n8nport-', '') })
         $p = @(@($own) + @(5681..5720) | Where-Object { $InUse -notcontains $_ -and $taken -notcontains $_ })[0]
-        if ($p -and (Add-SlotReservation -File $File -Container "n8nport-$p" -By $By -Now $Now)) { $p }
+        if ($p -and (Add-SlotReservation -File $File -Container "n8nport-$p" -By $By -Exclusive -Now $Now)) { $p }
     }
     return $got
 }

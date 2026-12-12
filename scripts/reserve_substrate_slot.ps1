@@ -67,7 +67,7 @@ if ($FreeDbPort -or $DbPort) {
 if ($Container) {
     if ($Container -notmatch $namePattern) { throw "Unerwarteter Container-Name '$Container' (erlaubt: Buchstaben, Ziffern, _ . -)." }
     if (-not $By) { $By = if ($env:CLAUDE_CODE_HOST_SESSION_ID) { $env:CLAUDE_CODE_HOST_SESSION_ID } else { $env:USERNAME } }
-    if (-not (Add-SlotReservation -File $ListFile -Container $Container -By $By)) { throw "Platz fuer $Container ist von einer anderen Session reserviert (-List zeigt sie)." }
+    [void](Add-SlotReservation -File $ListFile -Container $Container -By $By)
     Write-Host ("Platz fuer {0} reserviert (von {1}); verfaellt nach {2} Min, wenn der Container nicht startet." -f $Container, $By, $SlotReservationTtlMin) -ForegroundColor Green
     exit 0
 }

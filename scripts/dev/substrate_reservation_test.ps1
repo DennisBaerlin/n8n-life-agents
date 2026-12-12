@@ -47,10 +47,26 @@ Assert-That 'freigeben: unbekannter Container = kein Treffer' (-not (Remove-Slot
 [System.IO.File]::AppendAllText($file, "kaputte zeile`r`n")
 Assert-That 'kaputte Zeile wird uebergangen' (@(Read-SlotReservations -File $file -Now $t0.AddMinutes(10)).Count -eq 1)
 Assert-That 'eintragen: eigener Halter erneuert = Treffer' ((Add-SlotReservation -File $file -Container 'sub-b' -By 'leitung' -Now $t0.AddMinutes(11)) -eq $true)
-Assert-That 'eintragen: fremder Halter ersetzt nicht (kein Treffer)' ((Add-SlotReservation -File $file -Container 'sub-b' -By 'andere' -Now $t0.AddMinutes(12)) -eq $false)
-$r = @(Read-SlotReservations -File $file -Now $t0.AddMinutes(12) | Where-Object Container -EQ 'sub-b')
-Assert-That 'eintragen: fremder Eintrag bleibt mit Halter und Frist' ($r.Count -eq 1 -and $r[0].By -eq 'leitung' -and $r[0].Since -eq $t0.AddMinutes(11))
-Assert-That 'eintragen: verfallener fremder Eintrag wird ersetzt' ((Add-SlotReservation -File $file -Container 'sub-b' -By 'andere' -Now $t0.AddMinutes(12 + $SlotReservationTtlMin)) -eq $true)
+Assert-That 'Platz: anderer Halter erneuert (Zusage der Leitung, die Session traegt selbst ein)' ((Add-SlotReservation -File $file -Container 'sub-b' -By 'session' -Now $t0.AddMinutes(12)) -eq $true)
+Assert-That 'Platz: Halter und Frist neu' ((@(Read-SlotReservations -File $file -Now $t0.AddMinutes(12) | Where-Object Container -EQ 'sub-b') | ForEach-Object { "$($_.By)@$($_.Since.Minute)" }) -join ',' -eq 'session@12')
+[void](Add-SlotReservation -File $file -Container 'dbport-59100' -By 'leitung' -Exclusive -Now $t0.AddMinutes(11))
+Assert-That 'exklusiv: fremder Halter ersetzt nicht (kein Treffer)' ((Add-SlotReservation -File $file -Container 'dbport-59100' -By 'andere' -Exclusive -Now $t0.AddMinutes(12)) -eq $false)
+$r = @(Read-SlotReservations -File $file -Now $t0.AddMinutes(12) | Where-Object Container -EQ 'dbport-59100')
+Assert-That 'exklusiv: fremder Eintrag bleibt mit Halter und Frist' ($r.Count -eq 1 -and $r[0].By -eq 'leitung' -and $r[0].Since -eq $t0.AddMinutes(11))
+Assert-That 'exklusiv: eigener Halter erneuert' ((Add-SlotReservation -File $file -Container 'dbport-59100' -By 'leitung' -Exclusive -Now $t0.AddMinutes(13)) -eq $true)
+Assert-That 'exklusiv: verfallener fremder Eintrag wird ersetzt' ((Add-SlotReservation -File $file -Container 'dbport-59100' -By 'andere' -Exclusive -Now $t0.AddMinutes(13 + $SlotReservationTtlMin)) -eq $true)
+
+Write-Host 'Sperre der Liste:'
+$script:SlotReservationLockName = 'Local\lifeagents-substrate-reservations-test-' + [guid]::NewGuid().ToString('N')
+$script:SlotReservationLockWaitMs = 300
+$holder = [powershell]::Create().AddScript({ param($n) $m = New-Object System.Threading.Mutex($false, $n); [void]$m.WaitOne(); Start-Sleep -Seconds 3; $m.ReleaseMutex(); $m.Dispose() }).AddArgument($script:SlotReservationLockName)
+$h = $holder.BeginInvoke()
+$waited = 0; while ($waited -lt 50) { $probe = New-Object System.Threading.Mutex($false, $script:SlotReservationLockName); $free = $probe.WaitOne(0); if ($free) { $probe.ReleaseMutex() }; $probe.Dispose(); if (-not $free) { break }; Start-Sleep -Milliseconds 20; $waited++ }
+$msg = ''; try { [void](Read-SlotReservations -File $file -Now $t0) } catch { $msg = $_.Exception.Message }
+Assert-That 'Sperre nicht erhalten: Abbruch statt still ohne Sperre weiter' ($msg -match 'Sperre')
+[void]$holder.EndInvoke($h); $holder.Dispose()
+Assert-That 'Sperre frei: Lesen geht wieder' (@(Read-SlotReservations -File $file -Now $t0).Count -ge 0)
+$script:SlotReservationLockName = 'Global\lifeagents-substrate-reservations'; $script:SlotReservationLockWaitMs = 10000
 
 Write-Host 'n8n-Ports:'
 Reset-File

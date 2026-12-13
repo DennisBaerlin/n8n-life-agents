@@ -6,7 +6,7 @@
 # Die Liste waechst nur: ein frueherer Wert bleibt gesperrt, auch wenn er auf der Instanz nicht mehr steht.
 # Ausgaben nennen nie einen Wert, nur Anzahlen je Art. Zu haeufige Woerter nimmt .local/privacy_denylist.exclude.txt heraus
 # (je Zeile ein Begriff, '#' = Kommentar, Gross-/Kleinschreibung egal).
-# Ablauf: wochenweise im Skill /live-findings und in der Tiefenpruefung (Skill /privacy-deep-review).
+# Ablauf: wochenweise im Skill /routine-live-findings und in der Tiefenpruefung (Skill /privacy-deep-review).
 #
 # Usage (Zugang zum Produktiv-System aus der .env des Haupt-Checkouts: LIVE_INSTANCE_HOST/_USER/_SSH_KEY):
 #   .\scripts\refresh_privacy_denylist.ps1 -Preview     # nichts schreiben, nur Treffer im getrackten Baum als Datei:Zeile melden

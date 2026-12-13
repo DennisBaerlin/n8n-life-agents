@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# rule_changes.ps1 -- Rechnung hinter dem Check "regeln" einer Anfrage auf main (.github/workflows/rules.yml): welche geaenderten Dateien
+# rule_changes.ps1 -- Rechnung hinter dem Check "rule-changes" einer Anfrage auf main (.github/workflows/rules.yml): welche geaenderten Dateien
 # zur geschuetzten Zone gehoeren und welche zum Wissen (config/process.json, protected_zone und knowledge), mit den geaenderten Zeilen
 # je Datei. Laeuft unter workflow_run (ci einer Anfrage) oder als Handstart, beides nur aus dem Stand von main: Skript, Zonen-Liste und
 # Ablauf-Datei sind die des Hauptstands, von der Anfrage wird nur gelesen (git fetch, git diff ohne externe Diff-Programme und ohne
@@ -42,8 +42,8 @@ function ConvertFrom-RuleDiff([string[]]$DiffLines) {
     return $files
 }
 
-# Bericht fuer den Check: @{ Conclusion; Title; Summary; Text; Zone; Knowledge }. neutral + "ändert Regeln: N Dateien" bei Zone,
-# sonst success + "keine Regel-Datei"; Wissen steht getrennt im Text. $Diff: Zeilen von `git diff -U0` oder schon Pfad -> Zeilen.
+# Bericht fuer den Check: @{ Conclusion; Title; Summary; Text; Zone; Knowledge }. neutral + "changes rules: N files" bei Zone,
+# sonst success + "no rule file"; Wissen steht getrennt im Text. $Diff: Zeilen von `git diff -U0` oder schon Pfad -> Zeilen.
 # Je Datei hoechstens $MaxLines Zeilen, der Text hoechstens $MaxChars Zeichen (GitHub nimmt je Feld 65535).
 function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30, [int]$MaxChars = 60000) {
     $diff = if ($Diff -is [System.Collections.IDictionary]) { $Diff } else { ConvertFrom-RuleDiff @($Diff) }
@@ -59,22 +59,22 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
         foreach ($f in $List) {
             $lines = @(if ($diff.Contains($f)) { $diff[$f] } else { @() })
             $out += "### ``$f``"
-            if (-not $lines.Count) { $out += '_keine Textzeile (neu leer, binaer, nur Rechte oder umbenannt)_'; $out += ''; continue }
+            if (-not $lines.Count) { $out += '_no text line (new and empty, binary, mode only or renamed)_'; $out += ''; continue }
             $out += '```diff'
             $out += @($lines | Select-Object -First $MaxLines)
             $out += '```'
-            if ($lines.Count -gt $MaxLines) { $out += "_... und $($lines.Count - $MaxLines) weitere Zeilen_" }
+            if ($lines.Count -gt $MaxLines) { $out += "_... and $($lines.Count - $MaxLines) more lines_" }
             $out += ''
         }
         return , $out
     }
     $text = @()
-    if ($zone.Count) { $text += & $block 'Geschützte Zone' $zone }
-    if ($know.Count) { $text += & $block 'Wissen' $know }
+    if ($zone.Count) { $text += & $block 'Protected zone' $zone }
+    if ($know.Count) { $text += & $block 'Knowledge' $know }
     $t = ($text -join "`n")
-    if ($t.Length -gt $MaxChars) { $t = $t.Substring(0, $MaxChars) + "`n`n_Liste gekürzt; vollständig im Reiter Files changed._" }
-    $title = if ($zone.Count) { "ändert Regeln: $($zone.Count) $(if ($zone.Count -eq 1) { 'Datei' } else { 'Dateien' })" } else { 'keine Regel-Datei' }
-    $summary = "Geschützte Zone: $($zone.Count) Datei(en). Wissen: $($know.Count) Datei(en). Gerechnet mit Zonen-Liste und Skript aus main; von der Anfrage läuft kein Code."
+    if ($t.Length -gt $MaxChars) { $t = $t.Substring(0, $MaxChars) + "`n`n_List shortened; the full list is in the Files changed tab._" }
+    $title = if ($zone.Count) { "changes rules: $($zone.Count) $(if ($zone.Count -eq 1) { 'file' } else { 'files' })" } else { 'no rule file' }
+    $summary = "Protected zone: $($zone.Count) file(s). Knowledge: $($know.Count) file(s). Computed with the zone list and script from main; no code from the pull request runs."
     return [pscustomobject]@{
         Conclusion = $(if ($zone.Count) { 'neutral' } else { 'success' })
         Title = $title; Summary = $summary; Text = $t; Zone = $zone; Knowledge = $know
@@ -82,33 +82,33 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
 }
 
 # Netz- und git-Teil je Anfrage (Aufrufer: Invoke-RuleWorkflow): holt den Kopf der Anfrage, vergleicht ihn mit dem ausgecheckten main
-# (merge-base, wie "Files changed"), legt den Check "regeln" auf $HeadSha an. Scheitert die Rechnung, bekommt der Check failure mit dem
+# (merge-base, wie "Files changed"), legt den Check "rule-changes" auf $HeadSha an. Scheitert die Rechnung, bekommt der Check failure mit dem
 # Grund; scheitert das Anlegen selbst, scheitert der Job und der Pflicht-Check fehlt (zu statt offen). $Post(uri, body) ersetzt im Test
 # den Netz-Aufruf.
 function Invoke-RuleCheck {
     param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$Number, [Parameter(Mandatory)][string]$HeadSha, [string]$Token, [scriptblock]$Post)
     try {
-        if ($Number -notmatch '^\d+$' -or $HeadSha -notmatch '^[0-9a-f]{40}$') { throw "Anfrage $Number / Kopf $HeadSha nicht lesbar" }
+        if ($Number -notmatch '^\d+$' -or $HeadSha -notmatch '^[0-9a-f]{40}$') { throw "Pull request $Number / head $HeadSha not readable" }
         $null = & git fetch --quiet --no-tags origin "+refs/pull/$Number/head:refs/remotes/pr/head"
-        if ($LASTEXITCODE -ne 0) { throw 'Kopf der Anfrage nicht holbar' }
+        if ($LASTEXITCODE -ne 0) { throw 'Head of the pull request cannot be fetched' }
         $got = "$(& git rev-parse refs/remotes/pr/head)".Trim()
-        if ($got -ne $HeadSha) { throw "Kopf der Anfrage ist inzwischen $got statt $HeadSha (neuer Stand, eigener Lauf folgt)" }
+        if ($got -ne $HeadSha) { throw "Head of the pull request is now $got instead of $HeadSha (newer state, its own run follows)" }
         $range = "HEAD...$HeadSha"
         $c = Get-GitChangedFiles @($range)
-        if (-not $c.Ok) { throw "git diff $range gescheitert" }
+        if (-not $c.Ok) { throw "git diff $range failed" }
         # Zeilen je Regel-Datei einzeln (Pfad woertlich): kein Zuordnen ueber Kopfzeilen, die git fuer besondere Namen escaped.
         $def = Get-ProcessDef
         $diff = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
         foreach ($f in @($c.Files | Where-Object { Get-RuleChangeClass $_ $def })) {
             $raw = @(& git --literal-pathspecs -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 $range -- $f)
-            if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $range fuer eine Datei gescheitert" }
+            if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $range failed for one file" }
             $diff[$f] = Get-RuleDiffLines $raw
         }
         $r = Get-RuleChangeReport $c.Files $diff $def
     } catch {
-        $r = [pscustomobject]@{ Conclusion = 'failure'; Title = 'Rechnung gescheitert'; Summary = "Die Regel-Dateien der Anfrage ließen sich nicht bestimmen: $($_.Exception.Message)"; Text = '' }
+        $r = [pscustomobject]@{ Conclusion = 'failure'; Title = 'computation failed'; Summary = "Could not determine the rule files of the pull request: $($_.Exception.Message)"; Text = '' }
     }
-    $body = @{ name = 'regeln'; head_sha = $HeadSha; status = 'completed'; conclusion = $r.Conclusion
+    $body = @{ name = 'rule-changes'; head_sha = $HeadSha; status = 'completed'; conclusion = $r.Conclusion
         output = @{ title = $r.Title; summary = $r.Summary; text = $r.Text } } | ConvertTo-Json -Depth 5 -Compress
     if (-not $Post) {
         $Post = {
@@ -117,7 +117,7 @@ function Invoke-RuleCheck {
         }
     }
     $null = & $Post "https://api.github.com/repos/$Repo/check-runs" $body
-    Write-Host "regeln: $($r.Conclusion) - $($r.Title)"
+    Write-Host "rule-changes: $($r.Conclusion) - $($r.Title)"
     if ($r.Text) { Write-Host $r.Text }
     return $r
 }
@@ -132,7 +132,7 @@ function Get-RuleApiHeaders([string]$Token) {
 # $Get(uri) ersetzt im Test den Netz-Aufruf.
 function Find-RulePullRequests {
     param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$HeadSha, [string]$Token, [string]$Base = 'main', [scriptblock]$Get)
-    if ($HeadSha -notmatch '^[0-9a-f]{40}$') { throw "Kopf $HeadSha nicht lesbar" }
+    if ($HeadSha -notmatch '^[0-9a-f]{40}$') { throw "Head $HeadSha not readable" }
     if (-not $Get) { $Get = { param($Uri) Invoke-RestMethod -Uri $Uri -Headers (Get-RuleApiHeaders $Token) -TimeoutSec 20 } }
     $found = [System.Collections.Generic.List[string]]::new()
     for ($page = 1; ; $page++) {
@@ -149,7 +149,7 @@ function Find-RulePullRequests {
 # CI-Ampel von main, obwohl am Hauptstand nichts kaputt ist. Eine ungueltige Nummer und jeder API-Fehler (auch 404) werfen weiter.
 function Get-RulePullHead {
     param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$Number, [string]$Token, [string]$Base = 'main', [scriptblock]$Get)
-    if ($Number -notmatch '^\d+$') { throw "Anfrage $Number nicht lesbar" }
+    if ($Number -notmatch '^\d+$') { throw "Pull request $Number not readable" }
     if (-not $Get) { $Get = { param($Uri) Invoke-RestMethod -Uri $Uri -Headers (Get-RuleApiHeaders $Token) -TimeoutSec 20 } }
     $p = & $Get "https://api.github.com/repos/$Repo/pulls/$Number"
     if ("$($p.state)" -ne 'open' -or "$($p.base.ref)" -ne $Base) { return $null }
@@ -161,15 +161,15 @@ function Get-RulePullHead {
 # main mit Kopf $HeadSha (workflow_run); keine Anfrage = kein Check. Gibt die Berichte von Invoke-RuleCheck zurueck.
 function Invoke-RuleWorkflow {
     param([Parameter(Mandatory)][string]$Repo, [string]$Ref, [string]$HeadSha, [string]$Number, [string]$Token, [scriptblock]$Get, [scriptblock]$Post)
-    if ($Ref -ne 'refs/heads/main') { throw "Lauf auf '$Ref' statt refs/heads/main: Skript und Zonen-Liste kaemen nicht aus main" }
+    if ($Ref -ne 'refs/heads/main') { throw "Run on '$Ref' instead of refs/heads/main: script and zone list would not come from main" }
     $todo = if ($Number) {
         $h = Get-RulePullHead -Repo $Repo -Number $Number -Token $Token -Get $Get
-        if (-not $h) { Write-Host "regeln: Anfrage $Number ist nicht (mehr) offen auf main (geschlossen oder schon zusammengefuehrt); kein Check angelegt, nichts zu pruefen."; return @() }
+        if (-not $h) { Write-Host "rule-changes: pull request $Number is no longer open on main (closed or already merged); no check created, nothing to check."; return @() }
         @([pscustomobject]@{ Number = $Number; HeadSha = $h })
     } else {
         $nums = Find-RulePullRequests -Repo $Repo -HeadSha $HeadSha -Token $Token -Get $Get
         @(foreach ($n in $nums) { [pscustomobject]@{ Number = $n; HeadSha = $HeadSha } })
     }
-    if (-not $todo.Count) { Write-Host "regeln: keine offene Anfrage auf main mit Kopf $HeadSha, kein Check"; return @() }
+    if (-not $todo.Count) { Write-Host "rule-changes: no open pull request on main with head $HeadSha, no check"; return @() }
     return @(foreach ($t in $todo) { Invoke-RuleCheck -Repo $Repo -Number $t.Number -HeadSha $t.HeadSha -Token $Token -Post $Post })
 }

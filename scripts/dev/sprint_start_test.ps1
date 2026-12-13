@@ -20,7 +20,7 @@ function Invoke-Cli([string]$Name, [string[]]$CliArgs) {
 }
 function Get-Register([string]$S = 's7') { return [IO.File]::ReadAllText((Join-Path $sandbox ".claude\sprint\$S.json"), $Utf8) | ConvertFrom-Json -DateKind String }
 function New-OldEntry([string]$P, [string]$S) { return [ordered]@{ paket = $P; state = $S; brief = ''; role = 'work_design'; model = 'opus'; effort = 'high'; session = $null; start = $null; bereit_at = '2030-01-01T00:00:00Z'; belegt_at = $null; laeuft_at = $null; fertig_at = $null } }
-function Get-Paket([string]$P, [string]$S = 's7') { return @((Get-Register $S).pakete | Where-Object paket -EQ $P)[0] }
+function Get-TestPackage([string]$P, [string]$S = 's7') { return @((Get-Register $S).pakete | Where-Object paket -EQ $P)[0] }
 
 Clear-GitEnvironment
 $root = Join-Path ([IO.Path]::GetTempPath()) ('sprint_start_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -40,10 +40,10 @@ try {
     $common = @('-MainRoot', $sandbox, '-ProcessFile', $proc)
 
     # Wortlaut mit typografischen Anfuehrungszeichen, Dollar, Backticks und Ueberschrift: muss Byte fuer Byte im Brief stehen.
-    $wort = "Start dieser Session, getippt am 01.01.2030:`n" + [char]0x201E + 'Baue das Ding mit $geld und `code`.' + [char]0x201C + "`n## keine Ueberschrift`n"
-    $wortFile = Join-Path $root 'wort.md'; [IO.File]::WriteAllText($wortFile, $wort.Replace("`n", "`r`n"), $Utf8)
-    $aufFile = Join-Path $root 'auf.md'; [IO.File]::WriteAllText($aufFile, "Baue AUFGABE_X.`nFertig, wenn: FERTIG_Y.`n", $Utf8)
-    $briefArgs = @('-Rolle', 'work_design', '-WortlautDatei', $wortFile, '-AufgabeDatei', $aufFile, '-Dateien', 'scripts/dev/neu_*.ps1,CLAUDE.md,scripts/lib/*.ps1', '-Zusatz', 'bau-oberflaeche')
+    $wording = "Start dieser Session, getippt am 01.01.2030:`n" + [char]0x201E + 'Baue das Ding mit $geld und `code`.' + [char]0x201C + "`n## keine Ueberschrift`n"
+    $wordingFile = Join-Path $root 'wort.md'; [IO.File]::WriteAllText($wordingFile, $wording.Replace("`n", "`r`n"), $Utf8)
+    $taskFile = Join-Path $root 'auf.md'; [IO.File]::WriteAllText($taskFile, "Baue AUFGABE_X.`nFertig, wenn: FERTIG_Y.`n", $Utf8)
+    $briefArgs = @('-Rolle', 'work_design', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', 'scripts/dev/neu_*.ps1,CLAUDE.md,scripts/lib/*.ps1', '-Zusatz', 'build-ui')
 
     # --- Anmeldung der Sprint-Leitung ---
     $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'p1', '-SessionId', $Lead) + $briefArgs + $common)
@@ -69,28 +69,28 @@ try {
     $briefPath = Join-Path $sandbox '.claude\plans\s7\brief-p1.md'
     Assert-That ($r.Code -eq 0 -and (Test-Path $briefPath)) '08_brief_geschrieben'
     $text = if (Test-Path $briefPath) { [IO.File]::ReadAllText($briefPath, $Utf8) } else { '' }
-    $wortLf = $wort.TrimEnd("`n")
-    Assert-That ($text.Contains($wortLf)) '09_wortlaut_unveraendert'
+    $wordingLf = $wording.TrimEnd("`n")
+    Assert-That ($text.Contains($wordingLf)) '09_wortlaut_unveraendert'
     Assert-That ($text -match 'Bei Widerspruch gilt die geschützte Zone\.') '10_satz_geschuetzte_zone'
     Assert-That ($text -match 'gehören in diesem Sprint nur diesem Arbeitspaket') '11_satz_besitz'
     Assert-That ($text -match 'Modell opus, Denkstufe high') '12_modell_denkstufe_aus_rolle'
     $steps = @(($def.phases | Where-Object id -EQ 'work').steps)
     Assert-That (@($steps | Where-Object { -not $text.Contains($_.text) }).Count -eq 0 -and $steps.Count -gt 0) '13_weg_aus_ablauf_datei'
     Assert-That ($text -match 'AUFGABE_X' -and $text -match 'FERTIG_Y') '14_aufgabe'
-    Assert-That ($text -match 'ui-task' -and $text -match 'bau-oberflaeche') '15_zusatz_mit_heutigem_namen'
+    Assert-That ($text -match 'ui-task' -and $text -match 'build-ui') '15_zusatz_mit_heutigem_namen'
     $data = Read-SprintBrief $briefPath
-    Assert-That ($data.wortlaut -eq $wortLf -and $data.model -eq 'opus' -and $data.effort -eq 'high' -and $null -eq $data.start) '16_maschinenteil'
+    Assert-That ($data.wortlaut -eq $wordingLf -and $data.model -eq 'opus' -and $data.effort -eq 'high' -and $null -eq $data.start) '16_maschinenteil'
     Assert-That ((@($data.protected_files) -join ',') -eq 'CLAUDE.md') '17_zone_nur_einzeln_genannt'
-    Assert-That ((Test-SprintBrief $briefPath) -and (Get-Paket 'p1').state -eq 'bereit') '18_brief_intakt_und_bereit'
+    Assert-That ((Test-SprintBrief $briefPath) -and (Get-TestPackage 'p1').state -eq 'bereit') '18_brief_intakt_und_bereit'
 
     $bad = @(
-        @{ n = '19a_ohne_wortlaut'; a = @('-Rolle', 'work_design', '-AufgabeDatei', $aufFile, '-Dateien', 'x.ps1') },
-        @{ n = '19b_ohne_aufgabe'; a = @('-Rolle', 'work_design', '-WortlautDatei', $wortFile, '-Dateien', 'x.ps1') },
-        @{ n = '19c_ohne_dateien'; a = @('-Rolle', 'work_design', '-WortlautDatei', $wortFile, '-AufgabeDatei', $aufFile) },
-        @{ n = '19d_rolle_unbekannt'; a = @('-Rolle', 'check', '-WortlautDatei', $wortFile, '-AufgabeDatei', $aufFile, '-Dateien', 'x.ps1') },
-        @{ n = '19e_zusatz_unbekannt'; a = @('-Rolle', 'work_design', '-WortlautDatei', $wortFile, '-AufgabeDatei', $aufFile, '-Dateien', 'x.ps1', '-Zusatz', 'bau-gibtsnicht') },
-        @{ n = '19f_weg_als_zusatz'; a = @('-Rolle', 'work_design', '-WortlautDatei', $wortFile, '-AufgabeDatei', $aufFile, '-Dateien', 'x.ps1', '-Zusatz', 'bau-weg') },
-        @{ n = '19g_pfad_ausserhalb'; a = @('-Rolle', 'work_design', '-WortlautDatei', $wortFile, '-AufgabeDatei', $aufFile, '-Dateien', '../x.ps1') }
+        @{ n = '19a_ohne_wortlaut'; a = @('-Rolle', 'work_design', '-AufgabeDatei', $taskFile, '-Dateien', 'x.ps1') },
+        @{ n = '19b_ohne_aufgabe'; a = @('-Rolle', 'work_design', '-WortlautDatei', $wordingFile, '-Dateien', 'x.ps1') },
+        @{ n = '19c_ohne_dateien'; a = @('-Rolle', 'work_design', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile) },
+        @{ n = '19d_rolle_unbekannt'; a = @('-Rolle', 'check', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', 'x.ps1') },
+        @{ n = '19e_zusatz_unbekannt'; a = @('-Rolle', 'work_design', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', 'x.ps1', '-Zusatz', 'build-missing') },
+        @{ n = '19f_weg_als_zusatz'; a = @('-Rolle', 'work_design', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', 'x.ps1', '-Zusatz', 'build-feature') },
+        @{ n = '19g_pfad_ausserhalb'; a = @('-Rolle', 'work_design', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', '../x.ps1') }
     )
     foreach ($b in $bad) {
         $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'q9', '-SessionId', $Lead) + $b.a + $common)
@@ -99,7 +99,7 @@ try {
     $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'Q9', '-SessionId', $Lead) + $briefArgs + $common)
     Assert-That ($r.Code -ne 0 -and -not (Test-Path (Join-Path $sandbox '.claude\plans\s7\brief-Q9.md'))) '19h_paket_gross_geschrieben'
     $fenceFile = Join-Path $root 'fence.md'; [IO.File]::WriteAllText($fenceFile, "vorher`n" + $SprintBriefFence + "`nnachher`n", $Utf8)
-    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'q9', '-SessionId', $Lead, '-Rolle', 'work_design', '-WortlautDatei', $fenceFile, '-AufgabeDatei', $aufFile, '-Dateien', 'x.ps1') + $common)
+    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'q9', '-SessionId', $Lead, '-Rolle', 'work_design', '-WortlautDatei', $fenceFile, '-AufgabeDatei', $taskFile, '-Dateien', 'x.ps1') + $common)
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'Kopfzeile') '20_wortlaut_mit_kopfzeile_abgelehnt'
     $foreign = Join-Path $sandbox '.claude\plans\s7\brief-hand.md'; [IO.File]::WriteAllText($foreign, "von Hand`n", $Utf8)
     $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'hand', '-SessionId', $Lead) + $briefArgs + $common)
@@ -125,32 +125,32 @@ try {
     $d1 = Read-SprintBrief $briefPath
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'model: opus' -and $r.Out -match 'effort: high' -and $r.Out -match 'source_branch: main') '26_belegen_nennt_start_werte'
     Assert-That ($d1.start.branch -eq 'main' -and $d1.start.commit -eq $mainHead -and $d1.start.db_port -eq 55433 -and $d1.start.n8n_port -eq 5682 -and (Test-SprintBrief $briefPath)) '27_brief_mit_start_und_intakt'
-    Assert-That ((Get-Paket 'p1').state -eq 'belegt' -and [IO.File]::ReadAllText($res, $Utf8) -match 'dbport-55433' -and [IO.File]::ReadAllText($res, $Utf8) -match 'n8nport-5682') '28_belegt_und_ports_reserviert'
+    Assert-That ((Get-TestPackage 'p1').state -eq 'belegt' -and [IO.File]::ReadAllText($res, $Utf8) -match 'dbport-55433' -and [IO.File]::ReadAllText($res, $Utf8) -match 'n8nport-5682') '28_belegt_und_ports_reserviert'
     $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'p1', '-SessionId', $Lead) + $briefArgs + $common)
     Assert-That ($r.Code -ne 0) '29_belegter_brief_nicht_neu'
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p2', '-SessionId', $Lead, '-InUsePorts', '') + $common)
     Assert-That ($r.Code -eq 0) '30_zweiter_platz'
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p3', '-SessionId', $Lead, '-InUsePorts', '') + $common)
-    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Höchstzahl' -and (Get-Paket 'p3').state -eq 'bereit') '31_hoechstzahl_lehnt_ab'
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Höchstzahl' -and (Get-TestPackage 'p3').state -eq 'bereit') '31_hoechstzahl_lehnt_ab'
     $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-SessionId', $Lead) + $common)
     # Fall 31 warf innerhalb der Sperre: ein normales Ende, keine tote Sperre.
-    Assert-That ($r.Code -eq 0 -and $r.Out -notmatch 'Tote Sperre' -and (Get-Paket 'p1').state -eq 'laeuft' -and (Get-Paket 'p1').session -eq 'local_cccc0003') '32_laeuft_ohne_falschmeldung'
+    Assert-That ($r.Code -eq 0 -and $r.Out -notmatch 'Tote Sperre' -and (Get-TestPackage 'p1').state -eq 'laeuft' -and (Get-TestPackage 'p1').session -eq 'local_cccc0003') '32_laeuft_ohne_falschmeldung'
     $r = Invoke-Cli 'sprint_lead' (@('-Abmelden', '-SessionId', $Lead, '-MainRoot', $sandbox))
     Assert-That ($r.Code -ne 0 -and (Get-SprintLead $sandbox)) '33_abmelden_mit_belegtem_platz_abgelehnt'
     $r = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'p1', '-SessionId', $Lead) + $common)
-    Assert-That ($r.Code -eq 0 -and (Get-Paket 'p1').state -eq 'fertig' -and [IO.File]::ReadAllText($res, $Utf8) -notmatch 'dbport-55433') '34_fertig_gibt_frei'
+    Assert-That ($r.Code -eq 0 -and (Get-TestPackage 'p1').state -eq 'fertig' -and [IO.File]::ReadAllText($res, $Utf8) -notmatch 'dbport-55433') '34_fertig_gibt_frei'
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p3', '-SessionId', $Lead, '-InUsePorts', '') + $common)
     Assert-That ($r.Code -eq 0) '35_nach_fertig_wieder_platz'
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p1', '-SessionId', $Other, '-InUsePorts', '') + $common)
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'nicht als Sprint-Leitung') '36_nicht_leitung_kein_platz'
-    $p1 = Get-Paket 'p1'
+    $p1 = Get-TestPackage 'p1'
     Assert-That ($p1.bereit_at -and $p1.belegt_at -and $p1.laeuft_at -and $p1.fertig_at) '37_zeitstempel_fuer_d3'
 
     # --- Abzweig vom Sammel-Zweig ---
     # Nach Ablauf der Frist kann der Port von p3 einer anderen Session gehoeren: -Fertig laesst deren Reservierung stehen.
     [IO.File]::WriteAllText($res, ([IO.File]::ReadAllText($res, $Utf8) -replace 's7-p3-dbtest', 'fremd-dbtest'), $Utf8)
     foreach ($p in 'p2', 'p3') { $null = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', $p, '-SessionId', $Lead) + $common) }
-    Assert-That ([IO.File]::ReadAllText($res, $Utf8) -match 'fremd-dbtest' -and (Get-Paket 'p3').state -eq 'fertig') '37b_fremde_reservierung_bleibt'
+    Assert-That ([IO.File]::ReadAllText($res, $Utf8) -match 'fremd-dbtest' -and (Get-TestPackage 'p3').state -eq 'fertig') '37b_fremde_reservierung_bleibt'
     Invoke-SandboxGit @('branch', 'integ/s7')
     Invoke-SandboxGit @('checkout', '-q', 'integ/s7'); Write-SandboxFile 'a.txt' "a`n"; Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'integ')
     Invoke-SandboxGit @('checkout', '-q', 'main')
@@ -162,7 +162,7 @@ try {
     Write-SandboxFile 'b.txt' "b`n"; Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'main weiter')
     $null = Invoke-Cli 'sprint_brief' (@('-Paket', 'p5', '-SessionId', $Lead) + $briefArgs + $common)
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p5', '-SessionId', $Lead, '-InUsePorts', '') + $common)
-    Assert-That ($r.Code -ne 0 -and $r.Out -match 'enthält den Kopf von main nicht' -and (Get-Paket 'p5').state -eq 'bereit') '39_sammel_zweig_hinter_main_abgelehnt'
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'enthält den Kopf von main nicht' -and (Get-TestPackage 'p5').state -eq 'bereit') '39_sammel_zweig_hinter_main_abgelehnt'
 
     # --- Sperre des Registers: ein zweiter Prozess haelt den Mutex, lebend und dann beendet ---
     $holdScript = Join-Path $root 'hold.ps1'; $flag = Join-Path $root 'held.txt'
@@ -175,12 +175,12 @@ try {
     $until = [datetime]::UtcNow.AddSeconds(30)
     while (-not (Test-Path $flag) -and [datetime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 100 }
     $r = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'p4', '-SessionId', $Lead) + $common)
-    Assert-That ((Test-Path $flag) -and $r.Code -ne 0 -and $r.Out -match 'Register gesperrt' -and (Get-Paket 'p4').state -eq 'belegt') '40_lebende_sperre_blockiert'
+    Assert-That ((Test-Path $flag) -and $r.Code -ne 0 -and $r.Out -match 'Register gesperrt' -and (Get-TestPackage 'p4').state -eq 'belegt') '40_lebende_sperre_blockiert'
     $holder.Kill(); $holder.WaitForExit()
     $r = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'p4', '-SessionId', $Lead) + $common)
-    Assert-That ($r.Code -eq 0 -and $r.Out -match "Tote Sperre .*PID $($holder.Id)" -and (Get-Paket 'p4').state -eq 'fertig') '41_tote_sperre_uebernommen_und_gemeldet'
+    Assert-That ($r.Code -eq 0 -and $r.Out -match "Tote Sperre .*PID $($holder.Id)" -and (Get-TestPackage 'p4').state -eq 'fertig') '41_tote_sperre_uebernommen_und_gemeldet'
     $r = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'p5', '-SessionId', $Lead) + $common)
-    Assert-That ($r.Code -eq 0 -and $r.Out -notmatch 'Tote Sperre' -and (Get-Paket 'p5').state -eq 'fertig') '42_danach_wieder_normal'
+    Assert-That ($r.Code -eq 0 -and $r.Out -notmatch 'Tote Sperre' -and (Get-TestPackage 'p5').state -eq 'fertig') '42_danach_wieder_normal'
 
     # --- Fremde Leitung austragen ---
     $r = Invoke-Cli 'sprint_lead_release' (@('-Id', $Other, '-MainRoot', $sandbox))
@@ -206,10 +206,10 @@ try {
     Assert-That ($r.Code -eq 0 -and $r2.Code -eq 0) '49_frueheren_platz_freigeben'
 
     # --- Namen genau, Zeilenenden, Leitungswechsel ---
-    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'q8', '-SessionId', $Lead, '-Rolle', 'WORK_DESIGN', '-WortlautDatei', $wortFile, '-AufgabeDatei', $aufFile, '-Dateien', 'x.ps1') + $common)
+    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'q8', '-SessionId', $Lead, '-Rolle', 'WORK_DESIGN', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', 'x.ps1') + $common)
     Assert-That ($r.Code -ne 0 -and -not (Test-Path (Join-Path $sandbox '.claude\plans\s8\brief-q8.md'))) '50_rolle_gross_geschrieben'
     $nlOk = $false
-    try { $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket "q8`n" -Role 'work_design' -WortlautFile $wortFile -AufgabeFile $aufFile -Files 'x.ps1' -ProcessFile $proc } catch { $nlOk = "$_" -match 'ungueltig' }
+    try { $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket "q8`n" -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files 'x.ps1' -ProcessFile $proc } catch { $nlOk = "$_" -match 'ungueltig' }
     Assert-That $nlOk '51_paket_mit_zeilenende_abgelehnt'
     Assert-That (-not ([IO.File]::ReadAllText((Join-Path $sandbox '.claude\plans\s8\brief-p6.md'), $Utf8).Contains("`r"))) '52_brief_nur_lf'
     $cur = Get-SprintLead $sandbox
@@ -224,7 +224,7 @@ try {
     $null = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'alt2', '-Sprint', 's6', '-SessionId', $Lead) + $common)
     $null = Invoke-Cli 'sprint_brief' (@('-Paket', 'p7', '-SessionId', $Lead) + $briefArgs + $common)
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p7', '-SessionId', $Lead, '-InUsePorts', ((5681..5720) -join ',')) + $common)
-    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Kein freier n8n-Port' -and [IO.File]::ReadAllText($res, $Utf8) -notmatch 's8-p7-dbtest' -and (Get-Paket 'p7' 's8').state -eq 'bereit') '54_ohne_n8n_port_db_port_zurueck'
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Kein freier n8n-Port' -and [IO.File]::ReadAllText($res, $Utf8) -notmatch 's8-p7-dbtest' -and (Get-TestPackage 'p7' 's8').state -eq 'bereit') '54_ohne_n8n_port_db_port_zurueck'
     $now = [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture)
     [IO.File]::AppendAllText($res, "n8nport-5681|$now|fremd-n8ntest`n", $Utf8)
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p7', '-SessionId', $Lead, '-InUsePorts', '') + $common)
@@ -237,7 +237,7 @@ try {
     $fpOk = $false; try { $fpOk = Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's8' -Paket 'p7' } catch { $fpOk = $false }
     [IO.File]::WriteAllText($b7, ([regex]'Baue das Ding').Replace([IO.File]::ReadAllText($b7, $Utf8), 'Baue ein Ding', 1), $Utf8)
     $one = $true; try { $one = Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's8' -Paket 'p7' } catch { $one = $true }
-    Assert-That ($fpOk -and -not $one -and (Get-Paket 'p7' 's8').brief_sha256 -match '^[0-9a-f]{64}\z') '56_fingerabdruck_einseitig_geaendert'
+    Assert-That ($fpOk -and -not $one -and (Get-TestPackage 'p7' 's8').brief_sha256 -match '^[0-9a-f]{64}\z') '56_fingerabdruck_einseitig_geaendert'
     [IO.File]::WriteAllBytes($b7, $b7Orig)
     $d7b = Read-SprintBrief $b7; $d7b.wortlaut = $d7b.wortlaut.Replace('Baue das Ding', 'Baue ein Ding'); Write-SprintBrief $b7 $d7b
     $both = $true; try { $both = Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's8' -Paket 'p7' } catch { $both = $true }
@@ -249,7 +249,7 @@ try {
     $b8 = Join-Path $sandbox '.claude\plans\s8\brief-p8.md'
     $d8 = Read-SprintBrief $b8; $d8.wortlaut = $d8.wortlaut.Replace('Baue das Ding', 'Baue ein Ding'); Write-SprintBrief $b8 $d8
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p8', '-SessionId', $Lead, '-InUsePorts', '') + $common)
-    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Fingerabdruck' -and (Get-Paket 'p8' 's8').state -eq 'bereit') '58_vor_dem_belegen_beidseitig_geaendert'
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Fingerabdruck' -and (Get-TestPackage 'p8' 's8').state -eq 'bereit') '58_vor_dem_belegen_beidseitig_geaendert'
     $noFp = $false
     try { $null = Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's8' -Paket 'gibtsnicht' } catch { $noFp = "$_" -match 'kein Fingerabdruck' }
     Assert-That $noFp '59_ohne_fingerabdruck_keine_stille_antwort'

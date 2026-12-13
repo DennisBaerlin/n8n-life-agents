@@ -2,7 +2,7 @@
 # sprint_way.ps1 -- Weg eines Arbeitspakets aus config/process.json (surfaces, way): kleiner oder normaler Weg, riskant ja/nein,
 # Pruefungen mit Beleg-Pflicht, Plan-Karte. Eingabe: Dateien mit git-Status (A = neu angelegt, sonst geaendert oder geloescht); beim
 # Start dazu Muster des Briefs fuer erst entstehende Dateien (Glob, aus Resolve-SprintBriefFiles).
-# Dot-sourcen. Aufrufer: scripts/lib/sprint_evidence.ps1, scripts/dev/sprint_weg.ps1. Test: scripts/dev/sprint_way_test.ps1.
+# Dot-sourcen. Aufrufer: scripts/lib/sprint_evidence.ps1, scripts/dev/sprint_way.ps1. Test: scripts/dev/sprint_way_test.ps1.
 #
 # Bedeutung der Felder: _doc in config/process.json. Arten und Oberflaechen ohne Gross-/Kleinschreibung (-match) wie die Zone:
 # Unter Windows meint "Foo" dieselbe Datei, und eine Art zu viel kostet nur eine Pruefung, eine zu wenig liesse eine Aenderung
@@ -177,7 +177,7 @@ function Test-SprintPlanLineNone([string]$Value) { return ($Value -match '^(?i)k
 function Format-SprintWay($Way) {
     $L = [System.Collections.Generic.List[string]]::new()
     if ($Way.Normal) {
-        $L.Add('Normaler Weg (Plan ablegen mit scripts/dev/sprint_weg.ps1 -Plan), ausgelöst durch:')
+        $L.Add('Normaler Weg (Plan ablegen mit scripts/dev/sprint_way.ps1 -Plan), ausgelöst durch:')
         foreach ($k in $Way.Kinds) { $L.Add("- $($k.Name)$(if ($k.Risky) { ' (riskant)' }): $(@($k.Files | Select-Object -First 5) -join ', ')$(if ($k.Files.Count -gt 5) { " und $($k.Files.Count - 5) weitere" })") }
     } else { $L.Add('Kleiner Weg: keine Datei einer Art aus way.kinds.') }
     $L.Add("Riskant: $(if ($Way.Risky) { "ja ($($Way.RiskyKinds -join ', '))" } else { 'nein' })")

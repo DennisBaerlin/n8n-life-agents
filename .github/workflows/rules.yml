@@ -1,6 +1,6 @@
-# Check "regeln" an jeder Anfrage auf main: welche geaenderten Dateien zur geschuetzten Zone und welche zum Wissen gehoeren, mit den
-# geaenderten Zeilen (Rechnung scripts/lib/rule_changes.ps1, Listen in config/process.json). Titel "ändert Regeln: N Dateien" (neutral)
-# oder "keine Regel-Datei" (success), failure nur, wenn die Rechnung selbst scheitert. Pflicht-Check der Regel fuer main.
+# Check "rule-changes" an jeder Anfrage auf main: welche geaenderten Dateien zur geschuetzten Zone und welche zum Wissen gehoeren, mit den
+# geaenderten Zeilen (Rechnung scripts/lib/rule_changes.ps1, Listen in config/process.json). Titel "changes rules: N files" (neutral)
+# oder "no rule file" (success), failure nur, wenn die Rechnung selbst scheitert. Pflicht-Check der Regel fuer main.
 #
 # Ausloeser workflow_run auf ci (requested): pull_request_target sperrt GitHub in oeffentlichen Repos per Standard-Richtlinie. workflow_run
 # nimmt Ablauf-Datei und Checkout immer von main und laeuft mit Schreib-Token, auch wenn ci aus einem Fork kam. Darum:
@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       pr:
-        description: Nummer der Anfrage auf main (nur mit --ref main)
+        description: Number of the pull request on main (only with --ref main)
         required: true
         type: string
 
@@ -34,7 +34,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  regeln-rechnen:
+  compute-rule-changes:
     if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -43,13 +43,13 @@ jobs:
       checks: write
       pull-requests: read
     steps:
-      - name: Checkout (Stand von main)
+      - name: Checkout (state of main)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0   # merge-base mit dem Kopf der Anfrage
 
-      - name: Regel-Dateien der Anfrage
+      - name: Rule files of the pull request
         shell: pwsh
         env:
           REPO: ${{ github.repository }}

@@ -49,7 +49,7 @@ function Test-MemoryNote([System.IO.FileInfo]$Note) {
     }
 }
 
-function Test-Stand([System.IO.FileInfo]$File) {
+function Test-StateFile([System.IO.FileInfo]$File) {
     $lines = [System.IO.File]::ReadAllLines($File.FullName)
     $name = $File.Name
     $section = $null
@@ -98,7 +98,7 @@ if ($MemoryDir) {
     foreach ($n in $notes) { Test-MemoryNote $n }
 }
 if ($StandFile) {
-    if (Test-Path -LiteralPath $StandFile -PathType Leaf) { Test-Stand (Get-Item -LiteralPath $StandFile) }
+    if (Test-Path -LiteralPath $StandFile -PathType Leaf) { Test-StateFile (Get-Item -LiteralPath $StandFile) }
     else { $missing.Add("Datei nicht gefunden: $StandFile") }
 }
 

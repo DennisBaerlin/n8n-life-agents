@@ -1,7 +1,7 @@
 #Requires -Version 7.6
 # sprint_evidence.ps1 -- Belege der Pruefungen eines Arbeitspakets, abgelegter Plan, Freigabe des Owners, Pruefung vor dem
-# Einspielen und Bericht. Dot-sourcen. Bedienung: scripts/dev/sprint_weg.ps1, sprint_beleg.ps1, sprint_freigabe.ps1,
-# sprint_bericht.ps1, sprint_einspiel_check.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
+# Einspielen und Bericht. Dot-sourcen. Bedienung: scripts/dev/sprint_way.ps1, sprint_evidence.ps1, sprint_approval.ps1,
+# sprint_report.ps1, sprint_merge_check.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
 #
 # Alles liegt im Haupt-Checkout (gitignored ueber .claude/*), gelesen wird immer von dort, gleich von wo der Aufruf kommt:
 #   .claude/plans/<sprint>/plan-<paket>.md                  neueste abgelegte Fassung des Plans  comment-lint: ok Ablage-Pfad, kein Plan-Verweis
@@ -20,8 +20,9 @@
 . (Join-Path $PSScriptRoot 'sprint_way.ps1')
 . (Join-Path $PSScriptRoot 'process_words.ps1')
 
-# Pruefungen, die nur die Beleg-Form kennen (noch kein Schritt in way.evidence verlangt sie).
-$SprintFormOnlyChecks = @('bezahlt')
+# Pruefungen, die nur die Beleg-Form kennen (noch kein Schritt in way.evidence verlangt sie). recherche: Ob ein Plan neue Technik
+# bringt, erkennt kein Datei-Muster; ein when in way.evidence wuerde den Beleg immer oder nie verlangen.
+$SprintFormOnlyChecks = @('bezahlt', 'recherche')
 
 # --- git ---
 
@@ -177,7 +178,7 @@ function Write-SprintEvidence {
     $common = [ordered]@{ version = 1; sprint = $Sprint; paket = $Paket; check = $Check }
     if ($Check -ceq $SprintPlanCheck) {
         $ver = @(Get-SprintPlanVersions $pk | Where-Object { $_.Sha.StartsWith($rep.Stand) })
-        if ($ver.Count -ne 1) { throw "Stand $($rep.Stand) nennt keine abgelegte Fassung des Plans (scripts/dev/sprint_weg.ps1 -Plan); kein Beleg." }
+        if ($ver.Count -ne 1) { throw "Stand $($rep.Stand) nennt keine abgelegte Fassung des Plans (scripts/dev/sprint_way.ps1 -Plan); kein Beleg." }
         return (Use-SprintLock $pk.Main {
             $runde = @(Get-SprintPlanEvidence $pk).Count + 1
             $name = "plan-$($ver[0].Sha.Substring(0, 12))-$runde"
@@ -220,7 +221,7 @@ function Save-SprintApproval([string]$MainRoot, [string]$Sprint, [string]$Paket,
     $pk = Get-SprintPackage $MainRoot $Sprint $Paket -Strict
     $def = Get-SprintMainDef $pk.Main
     $cur = Get-SprintCurrentPlan $pk $def
-    if (-not $cur -or -not $cur.Filed) { throw "Kein abgelegter Plan für $Sprint-$Paket (scripts/dev/sprint_weg.ps1 -Plan)." }
+    if (-not $cur -or -not $cur.Filed) { throw "Kein abgelegter Plan für $Sprint-$Paket (scripts/dev/sprint_way.ps1 -Plan)." }
     if (-not $cur.Sha.StartsWith($Plan)) { throw "Der abgelegte Plan ist inzwischen eine andere Fassung ($($cur.Sha.Substring(0, 12))); nichts festgehalten." }
     $way = Get-SprintWay $def (Resolve-SprintBriefFiles $pk.Main $pk.Brief.start.commit @($pk.Brief.files))
     $gruende = @($way.RiskyKinds | ForEach-Object { "riskant: $_" }) + @($cur.Lines.GetEnumerator() | Where-Object { -not (Test-SprintPlanLineNone "$($_.Value)") } | ForEach-Object { "$($_.Key): $($_.Value)" })

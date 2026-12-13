@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # release_notes_check.ps1 - prueft den Text einer Version (docs/releases/<tag>.md, wird die Tag-Nachricht), bevor das Tag
 # entsteht (ein von CI abgelehntes Tag verbraucht die Versionsnummer: Tags sind per Ruleset unverrueckbar). Aufrufer: der Job
-# uebersicht in version.yml (scripts/release_overview.ps1) und release.yml; es ist die einzige Fassung der Regel.
+# overview in version.yml (scripts/release_overview.ps1) und release.yml; es ist die einzige Fassung der Regel.
 #
 # Regel (Gegenstueck zur Anzeige: core.fn_release_intro(body, lang), die Update-Karte im Chat):
 #   - Einleitungsabsatz (englisch, = Kurzfassung fuer 'en'): vorhanden, <= 300 Zeichen, ohne '<!--'.

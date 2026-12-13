@@ -186,6 +186,8 @@
       { "path": "scripts/dev/notify_command_guard.ps1" },
       { "path": "scripts/dev/release_ready.ps1" },
       { "path": "scripts/dev/sprint_end_stop.ps1" },
+      { "path": "scripts/dev/backlog_show.ps1" },
+      { "path": "scripts/lib/backlog.ps1" },
       { "path": "scripts/main_push_guard.ps1" },
       { "path": "scripts/ratchet_guard.ps1" },
       { "path": "scripts/install_git_hooks.ps1" },

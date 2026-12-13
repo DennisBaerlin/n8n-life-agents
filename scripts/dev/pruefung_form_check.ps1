@@ -13,11 +13,12 @@
 #
 # Mit -Ergebnis <datei> -Pruefung <name>: Kopf wie sprint_beleg.ps1 ihn liest (Read-SprintCheckReport), darunter die Zeile
 # "Meldungen:", dann je Meldung eine Zeile "- ..." (Leerzeilen zaehlen nicht) oder allein "Keine Meldung.", dann nur noch Schluss-
-# Zeilen ($Trailers). Jede andere Zeile ist rot, damit keine Meldung ungezaehlt bleibt. Endung einer Meldung: keine = offen,
+# Zeilen ($Trailers). Ueber "Meldungen:" steht nur der Kopf, ein Code-Block ist rot. Jede andere Zeile ist rot, damit keine Meldung
+# ungezaehlt bleibt; ohne Meldung steht dort allein "Keine Meldung.". Endung einer Meldung: keine = offen,
 # "-> begründet: <Grund>" = abgelehnt, "-> behoben" = erledigt (Folge-Lauf, nicht bei plan: jede Runde prueft die neue Fassung),
 # "-> Wahl: <Empfehlung>" = offen, nur bei sicht. Es zaehlt der erste Pfeil nach einem Leerzeichen mit gueltiger Endung (ein Pfeil im
-# Grund bleibt Text, wie in ui_text_review.ps1; eine zitierte Endung wie '-> behoben' auch); steht nach dem letzten Pfeil nur ein
-# Zustandswort ohne gueltige Form, ist die Zeile rot. Schluss-Zeilen stehen je in einer Zeile. Funde =
+# Grund bleibt Text, wie in ui_text_review.ps1; ein Pfeil in Anfuehrungszeichen oder Backticks auch); beginnt der Text nach dem
+# letzten Pfeil mit einem Zustandswort ohne gueltige Form ("-> begründet weil"), ist die Zeile rot. Schluss-Zeilen stehen je in einer Zeile. Funde =
 # Meldungen ohne behoben, Abgelehnt = begruendet, Erledigt = behoben; der Kopf muss genau das sagen (die Session zaehlt nicht, Charta 5).
 #
 # Usage: .\scripts\dev\pruefung_form_check.ps1 [-Root <baum>]
@@ -43,6 +44,9 @@ $Arrow = '(?:->|→)'
 # Schluss-Zeilen der Ergebnis-Formen in den Pruef-Skills (Abschnitt Ergebnis); nach der ersten steht keine Meldung mehr.
 $Trailers = '^(Nicht geprüft|Geprüft|Trifft nicht zu|Nicht gelesen|Für den Weg|Nicht gefunden):'
 $StateWord = '(?i)^(behoben|begr(ü|ue)ndet|wahl|erledigt|abgelehnt|offen)\s*:?\s*\.?$'
+# Zitat-Spannen: '...', "...", `...` und deutsche Anfuehrung; die typografischen Zeichen ueber Codes, im Literal beendeten sie den String.
+$Close = [string][char]0x201C + [char]0x201D
+$QuoteSpan = "'[^']*'|" + '"[^"]*"|`[^`]*`|' + [char]0x201E + "[^$Close]*[$Close]"
 
 function Exit-Count([int]$N) { exit ([Math]::Min($N, 125)) }
 
@@ -79,6 +83,10 @@ function Test-ResultFile([string]$File, [string]$Check) {
     $lines = @(([System.IO.File]::ReadAllText($File, $Utf8)) -split '\r?\n')
     $at = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^Meldungen:\s*$') { $i } })
     if ($at.Count -ne 1) { Write-Output "Zeile 'Meldungen:' fehlt oder steht doppelt ($($at.Count)): darunter steht je Meldung eine Zeile '- ...'."; Exit-Count 1 }
+    if (@($lines | Where-Object { $_ -match '^\s*```' }).Count) { Write-Output "Ergebnis-Datei ohne Code-Block: Die Zeilen mit ``````text im Skill zeigen nur die Form."; Exit-Count 1 }
+    for ($i = 0; $i -lt $at[0]; $i++) {
+        if ($lines[$i].Trim() -and $lines[$i] -cnotmatch '^(Stand|Funde|Abgelehnt|Erledigt):') { $fails.Add("Zeile $($i + 1): steht über 'Meldungen:'; dort steht nur der Kopf (Stand, Funde, Abgelehnt, Erledigt), jede Meldung darunter.") }
+    }
     $open = 0; $rejected = 0; $done = 0; $none = $false; $closed = $false
     for ($i = $at[0] + 1; $i -lt $lines.Count; $i++) {
         $l = $lines[$i]; $no = $i + 1
@@ -87,15 +95,18 @@ function Test-ResultFile([string]$File, [string]$Check) {
         if ($closed) { $fails.Add("Zeile ${no}: steht nach dem Schluss (Zeilen wie 'Nicht geprüft:'); jede Meldung gehört über den Schluss, jede Schluss-Zeile steht in einer Zeile."); continue }
         if ($l -cmatch '^Keine Meldung\.\s*$') { $none = $true; continue }
         if ($l -notmatch '^- ') { $fails.Add("Zeile ${no}: gehört zu keiner Meldung; unter 'Meldungen:' steht je Meldung eine Zeile '- ...' (keine Gruppen-Überschrift, kein Umbruch)."); continue }
-        $m = [regex]::Match($l, "(?<=\s)$Arrow\s*(behoben\s*$|begr(ü|ue)ndet:\s*\S.*$|Wahl:\s*\S.*$)")
+        # Zitate gleich lang unkenntlich machen: Ein Pfeil in Anfuehrungszeichen oder Backticks ist Text, die Stellen bleiben gleich.
+        $masked = [regex]::Replace($l, $QuoteSpan, { param($q) '_' * $q.Value.Length })
+        $m = [regex]::Match($masked, "(?<=\s)$Arrow\s*(behoben\s*$|begr(ü|ue)ndet:\s*\S.*$|Wahl:\s*\S.*$)")
         if (-not $m.Success) {
-            $last = [regex]::Match($l, "(?<=\s)$Arrow(?!.*$Arrow)\s*(.*)$")
-            if ($last.Success -and $last.Groups[1].Value.Trim() -match $StateWord) {
-                $fails.Add("Zeile ${no}: Endung '$($last.Groups[1].Value.Trim())' gibt es nicht; erlaubt sind keine (offen), '-> begründet: <Grund>', '-> behoben' (Folge-Lauf) und bei sicht '-> Wahl: <Empfehlung>'.")
+            $last = [regex]::Match($masked, "(?<=\s)$Arrow(?!.*$Arrow)\s*(.*)$")
+            $tail = if ($last.Success) { $l.Substring($last.Groups[1].Index).Trim() } else { '' }
+            if ($tail -match $StateWord -or $tail -match '(?i)^(behoben|begr(ü|ue)ndet)\b') {
+                $fails.Add("Zeile ${no}: Endung '$tail' gibt es nicht; erlaubt sind keine (offen), '-> begründet: <Grund>', '-> behoben' (Folge-Lauf) und bei sicht '-> Wahl: <Empfehlung>'.")
             }
             $open++; continue
         }
-        $end = $m.Groups[1].Value
+        $end = $l.Substring($m.Groups[1].Index)
         if ($end -cmatch '^behoben') {
             if ($Check -ceq 'plan') { $fails.Add("Zeile ${no}: '-> behoben' gibt es bei plan nicht; die nächste Runde prüft die neue Fassung und meldet neu."); $open++ }
             else { $done++ }
@@ -126,7 +137,8 @@ try {
 $checks = @($def.skills | Where-Object { "$($_.group)" -ceq 'pruefung' })
 $ids = @($checks | ForEach-Object { "$($_.name)" -replace '^pruefung-', '' })
 
-if ($Ergebnis) {
+if ($Ergebnis -or $PSBoundParameters.ContainsKey('Ergebnis') -or $PSBoundParameters.ContainsKey('Pruefung')) {
+    if (-not $Ergebnis) { [Console]::Error.WriteLine('-Ergebnis ist leer: Ohne Ergebnis-Datei prüft das Skript nichts.'); exit 126 }
     if ($ids -cnotcontains $Pruefung) { [Console]::Error.WriteLine("-Ergebnis braucht -Pruefung <name>, bekannt: $($ids -join ', ')."); exit 126 }
     Test-ResultFile $Ergebnis $Pruefung
 }

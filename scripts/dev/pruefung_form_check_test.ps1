@@ -204,6 +204,14 @@ try {
     Push-Location $rel
     try { $null = & $Script -Ergebnis 'e.md' -Pruefung 'code'; $code = $LASTEXITCODE } finally { Pop-Location }
     Assert-That ($code -eq 0) 'ergebnis_27_relativer_pfad'
+    Test-Result 'ergebnis_28_meldung_ueber_dem_block' "$Stand`nFunde: 0`nAbgelehnt: 0`n- versteckt · oben`nMeldungen:`nKeine Meldung.`n" $false 'über .Meldungen:.'
+    Test-Result 'ergebnis_29_zitat_ueber_den_pfeil' "$Stand`nFunde: 1`nAbgelehnt: 0`nMeldungen:`n- Skill nennt 'Endung -> begründet: <Grund>' falsch`n- Skill nennt ``Endung -> behoben`` nicht`n" $false 'richtig ist Funde: 2, Abgelehnt: 0, Erledigt: 0'
+    Test-Result 'ergebnis_30_begruendet_ohne_doppelpunkt' "$Stand`nFunde: 1`nAbgelehnt: 1`nMeldungen:`n- x.ps1:2 · falsch -> begründet weil y`n" $false 'Endung'
+    Test-Result 'ergebnis_31_code_block' "``````text`n$Stand`nFunde: 0`nAbgelehnt: 0`nMeldungen:`nKeine Meldung.`n``````n" $false 'ohne Code-Block'
+    $r = Invoke-Form @('-Ergebnis', '', '-Pruefung', 'code')
+    Assert-That ($r.Code -eq 126) 'ergebnis_32_leeres_ergebnis_fehlbedienung'
+    $r = Invoke-Form @('-Pruefung', 'code')
+    Assert-That ($r.Code -eq 126) 'ergebnis_33_pruefung_ohne_ergebnis_fehlbedienung'
     Test-Result 'ergebnis_23_keine_meldung_neben_meldung' "$Stand`nFunde: 1`nAbgelehnt: 0`nMeldungen:`nKeine Meldung.`n- a.ps1:3 · rechnet falsch`n" $false 'Keine Meldung'
 } finally {
     Remove-Item -Recurse -Force $Temp -ErrorAction SilentlyContinue

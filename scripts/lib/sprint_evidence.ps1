@@ -20,8 +20,9 @@
 . (Join-Path $PSScriptRoot 'sprint_way.ps1')
 . (Join-Path $PSScriptRoot 'process_words.ps1')
 
-# Pruefungen, die nur die Beleg-Form kennen (noch kein Schritt in way.evidence verlangt sie).
-$SprintFormOnlyChecks = @('bezahlt')
+# Pruefungen, die nur die Beleg-Form kennen (noch kein Schritt in way.evidence verlangt sie). recherche: Ob ein Plan neue Technik
+# bringt, erkennt kein Datei-Muster; ein when in way.evidence wuerde den Beleg immer oder nie verlangen.
+$SprintFormOnlyChecks = @('bezahlt', 'recherche')
 
 # --- git ---
 

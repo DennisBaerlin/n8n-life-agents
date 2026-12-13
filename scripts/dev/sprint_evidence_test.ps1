@@ -142,6 +142,12 @@ try {
     $r = Invoke-Cli 'sprint_beleg' @('-Sprint', $S, '-Paket', 'ok1', '-Pruefung', 'gibtsnicht', '-Bericht', (New-Report (Get-Head $wt)), '-MainRoot', $sandbox) $wt
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'unbekannt') 'cli_beleg_pruefung_unbekannt'
     Assert-That (@(Get-DiaryRows).Count -eq 1) 'tagebuch_kein_beleg_keine_zeile'
+    # Recherche: Beleg nur als Form (kein Datei-Muster erkennt neue Technik); schreibbar, aber von keinem Schritt verlangt.
+    $r = Invoke-Cli 'sprint_beleg' @('-Sprint', $S, '-Paket', 'ok1', '-Pruefung', 'recherche', '-Bericht', (New-Report (Get-Head $wt)), '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Beleg recherche' -and (Test-Path -LiteralPath (Get-EvidenceFile 'ok1' "recherche-$okHead"))) 'cli_beleg_recherche_nur_form'
+    $m = Test-Merge 'ok1'
+    Assert-Ok $m 'recherche_nicht_verlangt'
+    Assert-That (($m.Way.Checks -join ',') -eq 'code') 'recherche_nicht_in_den_pruefungen_des_wegs'
 
     $wt = New-Case 'bf' @('scripts/dev/tool_*.ps1')
     $null = Add-Commit $wt @{ $TA = "# a2`n" }

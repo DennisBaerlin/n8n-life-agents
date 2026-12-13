@@ -1,0 +1,49 @@
+---
+name: pruefung-code
+description: Prüfung Code – nach jedem Bau: Logikfehler über /code-review, dazu der Diff gegen Story, Plan und den festen Punkt (sagt eine geänderte Zeile einer Session, wie sie sich verhalten soll?); Ergebnis in fester Form, Beleg über sprint_beleg.ps1. Args = leer oder der Bereich.
+---
+
+# Prüfung Code (`/pruefung-code`)
+
+Wann: nach jedem Bau, vor der Fertig-Meldung; nach dem Einarbeiten noch einmal über die Änderung.
+
+## Liest
+
+Ausführer: `/code-review` (eingebaut, Logikfehler) und `code-check` (Sonnet, nur lesen: Story, Plan, fester Punkt), beide ohne die Herleitung.
+
+- Bereich: vom Ende der Beleg-Kette bis `HEAD`, Arbeitsordner sauber. Ende der Kette ist am Anfang der Ausgangs-Commit des Briefs, danach der Stand `bis` des letzten Belegs `code` (Ausgabe von `sprint_beleg.ps1`).
+- Für `code-check`: `git diff <von>..HEAD` als Datei im Scratchpad, Pfad des Briefs mit der Story, Pfad der Plan-Datei; gibt es keinen Plan (Pflicht ist er nur auf riskantem Weg und bei einer Zustands-Tabelle), dann `Plan: keiner`. Er liest selbst `config/process.json` (`protected_zone`) und die Dateien des Diffs.
+
+## Prüfliste
+
+Nur Richtigkeit, kein Stil.
+
+1. Logikfehler im Diff: `/code-review high` mit dem eigenen Zweig als Ziel.
+2. `code-check`: Der Diff erfüllt das „Fertig ist es, wenn“ der Story.
+3. `code-check`: Der Diff baut, was der Plan sagt. Kein Plan-Schritt fehlt, und nichts ist gebaut, was der Plan nicht nennt. Bei `Plan: keiner` entfällt der Punkt und steht unter `Nicht geprüft:`; Punkt 2 und 4 bleiben Pflicht.
+4. `code-check`, fester Punkt: Sagt eine geänderte Zeile einer Session, wie sie sich verhalten soll? Außerhalb der geschützten Zone ist jede solche Zeile ein Fund, auch in Kommentaren, Test-Notizen und Wissens-Dateien. Das ergänzt `scripts/dev/wissen_check.ps1`, das nur Ablauf-Wörter findet.
+
+## Ergebnis
+
+Den Kopf schreibt die Session, die Meldungen liefern die Ausführer:
+
+```text
+Stand: <Commit HEAD>
+Funde: <Zahl>
+Abgelehnt: <Zahl>
+Erledigt: <Zahl>
+Meldungen:
+- code-review|code-check · Datei:Zeile · was nicht stimmt · kleinste Änderung
+Nicht geprüft: <was entfiel, etwa Punkt 3 bei Plan: keiner>
+```
+
+Ohne Meldung steht unter `Meldungen:` die Zeile `Keine Meldung.`. Die Zahlen im Kopf sind genau die Zeilen darunter: `Funde` = Meldungen ohne `-> behoben`, `Abgelehnt` = mit `-> begründet: <Grund>`, `Erledigt` = mit `-> behoben` (ohne Folge-Lauf entfällt die Zeile). Eine Meldung ohne Endung ist offen. `-> behoben` steht nur im Folge-Lauf an einer offenen Meldung des Belegs davor; was dort noch offen ist, steht nicht noch einmal da.
+
+## Beleg
+
+Im Arbeitspaket, alles committet:
+
+1. `.\scripts\dev\pruefung_form_check.ps1 -Ergebnis <ergebnis-datei> -Pruefung code`: Passt der Kopf nicht zu den Zeilen, nennt es die richtigen Zahlen.
+2. `.\scripts\dev\sprint_beleg.ps1 -Sprint <s> -Paket <p> -Pruefung code -Bericht <ergebnis-datei>`.
+
+Offene Meldungen: einarbeiten (bei einer Änderung an `fn_*` zuerst der Test), committen, die Prüfung über die Änderung noch einmal, neuer Beleg mit `Erledigt:`. Ohne Arbeitspaket im Register gibt es keinen Beleg; dann steht das Ergebnis im Bericht an die Leitung.

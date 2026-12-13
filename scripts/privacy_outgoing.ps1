@@ -143,7 +143,7 @@ if ($Check) {
     . (Join-Path $PSScriptRoot 'lib\ui_text_review.ps1')
     $uncovered = @(Get-UiTextUncovered $RepoRoot $MainRoot $revs $tip)
     if ($uncovered.Count -gt 0) {
-        Write-Host "  [FAIL] Kein Laien-Pruefstempel fuer Nutzer-Texte in $($uncovered -join ', '). Skill /ui-task (Bot-Texte): build_text_review.ps1, Agent ui-review, ui_text_review_stamp.ps1" -ForegroundColor Red
+        Write-Host "  [FAIL] Kein Laien-Pruefstempel fuer Nutzer-Texte in $($uncovered -join ', '). Skill /ui-task (Bot-Texte): build_text_review.ps1, /pruefung-sicht, ui_text_review_stamp.ps1" -ForegroundColor Red
     }
     $stampDir = Join-Path $MainRoot '.local\privacy_review_stamps'
     $privacyOk = Test-Path (Join-Path $stampDir "$hash.json")

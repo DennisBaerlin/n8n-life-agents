@@ -5,19 +5,22 @@
 # Ohne -Ergebnis: Jeder Eintrag in config/process.json skills mit group pruefung hat einen Skill (.claude/skills/<name>/, sonst der erste
 # Eintrag aus today, der ein Skill-Ordner ist: privacy-review und arch-challenge behalten ihren Namen, bis ihre Aufrufer umziehen) mit je
 # genau einem nicht leeren Abschnitt ## Liest, ## Prüfliste, ## Ergebnis, ## Beleg. Pruefliste mit nummeriertem Punkt; Ergebnis nennt
-# Stand:, Funde:, Abgelehnt:, Meldungen:; Beleg nennt pruefung_form_check.ps1 -Ergebnis und sprint_beleg.ps1 -Pruefung <name> (name
-# aus way.evidence oder $SprintFormOnlyChecks, je Name ein Skill) oder ein vorhandenes scripts/*_stamp.ps1. Ausfuehrer in beide
-# Richtungen: Liest hat eine Zeile "Ausführer:" mit Agenten in Backticks oder /code-review; jeder dort genannte Agent nennt den Pfad
-# eines Pruef-Skills, der ihn als Ausfuehrer fuehrt, und hat keine eigene Pruefliste (keine nummerierte Zeile).
+# Stand:, Funde:, Abgelehnt:, Meldungen:; Beleg nennt pruefung_form_check.ps1 -Ergebnis <datei> -Pruefung <eigene Pruefung> und
+# sprint_beleg.ps1 -Pruefung <eigene Pruefung> (aus way.evidence oder $SprintFormOnlyChecks) oder ein vorhandenes scripts/*_stamp.ps1.
+# Eigene Pruefung = Skill-Name in process.json ohne "pruefung-". Ausfuehrer in beide Richtungen: Liest hat eine Zeile "Ausführer:"
+# mit Agenten in Backticks oder /code-review; jeder dort genannte Agent nennt den Pfad eines Pruef-Skills, der ihn als Ausfuehrer
+# fuehrt, und hat keine eigene Pruefliste (keine nummerierte Zeile).
 #
-# Mit -Ergebnis <datei>: Kopf wie sprint_beleg.ps1 ihn liest (Read-SprintCheckReport), darunter die Zeile "Meldungen:" und je
-# Meldung eine Zeile "- ...". Endung einer Meldung: keine = offen, "-> begründet: <Grund>" = abgelehnt, "-> behoben" = erledigt
-# (nur im Folge-Lauf), "-> Wahl: <Empfehlung>" = offen, nur mit -Pruefung sicht. Funde = Meldungen ohne behoben, Abgelehnt =
-# begruendet, Erledigt = behoben; der Kopf muss genau das sagen (die Session zaehlt nicht, Charta 5). Ein Pfeil mitten im Text bleibt
-# Text: Als Endung gilt nur, was nach dem letzten Pfeil mit einem Zustandswort beginnt.
+# Mit -Ergebnis <datei> -Pruefung <name>: Kopf wie sprint_beleg.ps1 ihn liest (Read-SprintCheckReport), darunter die Zeile
+# "Meldungen:", dann je Meldung eine Zeile "- ..." (Leerzeilen zaehlen nicht) oder allein "Keine Meldung.", dann nur noch Schluss-
+# Zeilen ($Trailers). Jede andere Zeile ist rot, damit keine Meldung ungezaehlt bleibt. Endung einer Meldung: keine = offen,
+# "-> begründet: <Grund>" = abgelehnt, "-> behoben" = erledigt (Folge-Lauf, nicht bei plan: jede Runde prueft die neue Fassung),
+# "-> Wahl: <Empfehlung>" = offen, nur bei sicht. Es zaehlt der erste Pfeil mit gueltiger Endung (ein Pfeil im Grund bleibt Text,
+# wie in ui_text_review.ps1); steht nach dem letzten Pfeil nur ein Zustandswort ohne gueltige Form, ist die Zeile rot. Funde =
+# Meldungen ohne behoben, Abgelehnt = begruendet, Erledigt = behoben; der Kopf muss genau das sagen (die Session zaehlt nicht, Charta 5).
 #
 # Usage: .\scripts\dev\pruefung_form_check.ps1 [-Root <baum>]
-#        .\scripts\dev\pruefung_form_check.ps1 -Ergebnis <datei> [-Pruefung <name>]
+#        .\scripts\dev\pruefung_form_check.ps1 -Ergebnis <datei> -Pruefung <eigene Pruefung>
 #        -Root nur fuer den Test (scripts/dev/pruefung_form_check_test.ps1).
 # Nur lesen, kein git, kein Netz, kein Docker.
 # Exit-Code 0 = in Ordnung; sonst Zahl der Funde (hoechstens 125); 126 = Fehlbedienung.
@@ -31,6 +34,9 @@ $Parts = @('Liest', 'Prüfliste', 'Ergebnis', 'Beleg')
 # Ausfuehrer ohne Repo-Zugriff: liest den Skill nicht, die Session gibt Pruefliste und Ergebnis-Form im Auftrag mit.
 $NoRepoAgents = @{ 'web-research' = 'nur WebSearch und WebFetch, damit Suchanfragen nichts aus dem Repo tragen' }
 $Arrow = '(?:->|→)'
+# Schluss-Zeilen der Ergebnis-Formen in den Pruef-Skills (Abschnitt Ergebnis); nach der ersten steht keine Meldung mehr.
+$Trailers = '^(Nicht geprüft|Geprüft|Trifft nicht zu|Nicht gelesen|Für den Weg|Nicht gefunden):'
+$StateWord = '(?i)^(behoben|begr(ü|ue)ndet|wahl|erledigt|abgelehnt|offen)\s*:?\s*\.?$'
 
 function Exit-Count([int]$N) { exit ([Math]::Min($N, 125)) }
 
@@ -67,16 +73,32 @@ function Test-ResultFile([string]$File, [string]$Check) {
     $lines = @(([System.IO.File]::ReadAllText($File, $Utf8)) -split '\r?\n')
     $at = @(for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^Meldungen:\s*$') { $i } })
     if ($at.Count -ne 1) { Write-Output "Zeile 'Meldungen:' fehlt oder steht doppelt ($($at.Count)): darunter steht je Meldung eine Zeile '- ...'."; Exit-Count 1 }
-    $open = 0; $rejected = 0; $done = 0
-    for ($i = $at[0] + 1; $i -lt $lines.Count -and $lines[$i] -match '^- '; $i++) {
-        $m = [regex]::Match($lines[$i], "$Arrow(?!.*$Arrow)\s*(.*)$")
-        $tail = if ($m.Success) { $m.Groups[1].Value.Trim() } else { '' }
-        if (-not $m.Success -or $tail -notmatch '^(?i)(behoben|begr(ü|ue)ndet|wahl|erledigt|abgelehnt|offen)\b') { $open++; continue }
-        if ($tail -cmatch '^behoben$') { $done++ }
-        elseif ($tail -cmatch '^begr(ü|ue)ndet:\s*\S') { $rejected++ }
-        elseif ($tail -cmatch '^Wahl:\s*\S' -and $Check -ceq 'sicht') { $open++ }
-        else { $fails.Add("Zeile $($i + 1): Endung '$tail' gibt es nicht; erlaubt sind keine (offen), '-> begründet: <Grund>', '-> behoben' (Folge-Lauf) und bei Sicht '-> Wahl: <Empfehlung>'.") }
+    $open = 0; $rejected = 0; $done = 0; $none = $false; $closed = $false
+    for ($i = $at[0] + 1; $i -lt $lines.Count; $i++) {
+        $l = $lines[$i]; $no = $i + 1
+        if (-not $l.Trim()) { continue }
+        if ($l -cmatch $Trailers) { $closed = $true; continue }
+        if ($closed) { $fails.Add("Zeile ${no}: steht nach dem Schluss (Zeilen wie 'Nicht geprüft:'); jede Meldung gehört über den Schluss."); continue }
+        if ($l -cmatch '^Keine Meldung\.\s*$') { $none = $true; continue }
+        if ($l -notmatch '^- ') { $fails.Add("Zeile ${no}: gehört zu keiner Meldung; unter 'Meldungen:' steht je Meldung eine Zeile '- ...' (keine Gruppen-Überschrift, kein Umbruch)."); continue }
+        $m = [regex]::Match($l, "$Arrow\s*(behoben\s*$|begr(ü|ue)ndet:\s*\S.*$|Wahl:\s*\S.*$)")
+        if (-not $m.Success) {
+            $last = [regex]::Match($l, "$Arrow(?!.*$Arrow)\s*(.*)$")
+            if ($last.Success -and $last.Groups[1].Value.Trim() -match $StateWord) {
+                $fails.Add("Zeile ${no}: Endung '$($last.Groups[1].Value.Trim())' gibt es nicht; erlaubt sind keine (offen), '-> begründet: <Grund>', '-> behoben' (Folge-Lauf) und bei sicht '-> Wahl: <Empfehlung>'.")
+            }
+            $open++; continue
+        }
+        $end = $m.Groups[1].Value
+        if ($end -cmatch '^behoben') {
+            if ($Check -ceq 'plan') { $fails.Add("Zeile ${no}: '-> behoben' gibt es bei plan nicht; die nächste Runde prüft die neue Fassung und meldet neu."); $open++ }
+            else { $done++ }
+        }
+        elseif ($end -cmatch '^begr') { $rejected++ }
+        elseif ($Check -ceq 'sicht') { $open++ }
+        else { $fails.Add("Zeile ${no}: '-> Wahl:' gibt es nur bei sicht; sonst keine Endung (offen) oder '-> begründet: <Grund>'."); $open++ }
     }
+    if ($none -and ($open + $rejected + $done)) { $fails.Add("'Keine Meldung.' steht neben Meldungen; sie steht nur allein unter 'Meldungen:'.") }
     $funde = $open + $rejected
     if ($head.Funde -ne $funde -or $head.Abgelehnt -ne $rejected -or $head.Erledigt -ne $done) {
         $fails.Add("Kopf passt nicht zu den Zeilen: richtig ist Funde: $funde, Abgelehnt: $rejected, Erledigt: $done (Kopf: $($head.Funde), $($head.Abgelehnt), $($head.Erledigt)).")
@@ -86,8 +108,6 @@ function Test-ResultFile([string]$File, [string]$Check) {
     Exit-Count $fails.Count
 }
 
-if ($Ergebnis) { Test-ResultFile $Ergebnis $Pruefung }
-
 try {
     if (-not $Root) { $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path }
     $def = Get-ProcessDef (Join-Path $Root 'config\process.json')
@@ -96,13 +116,19 @@ try {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 126
 }
+$checks = @($def.skills | Where-Object { "$($_.group)" -ceq 'pruefung' })
+$ids = @($checks | ForEach-Object { "$($_.name)" -replace '^pruefung-', '' })
+
+if ($Ergebnis) {
+    if ($ids -cnotcontains $Pruefung) { [Console]::Error.WriteLine("-Ergebnis braucht -Pruefung <name>, bekannt: $($ids -join ', ')."); exit 126 }
+    Test-ResultFile $Ergebnis $Pruefung
+}
+
 $fails = [System.Collections.Generic.List[string]]::new()
 $agentDir = Join-Path $Root '.claude\agents'
-$checks = @($def.skills | Where-Object { "$($_.group)" -ceq 'pruefung' })
 if (-not $checks.Count) { $fails.Add('config/process.json: keine Prüfung (skills mit group pruefung).') }
 
 $found = @()   # je Pruefung: Name, Skill, Agenten
-$belegBy = @{}
 foreach ($c in $checks) {
     $id = "$($c.name)" -replace '^pruefung-', ''
     $skill = @(@("$($c.name)") + @($c.today | ForEach-Object { "$_" }) | Where-Object { [System.IO.File]::Exists((Join-Path $Root ".claude\skills\$_\SKILL.md")) })[0]
@@ -126,13 +152,13 @@ foreach ($c in $checks) {
 
     $beleg = & $part 'Beleg'
     if ($beleg.Trim()) {
-        if ($beleg -notmatch 'scripts[\\/]dev[\\/]pruefung_form_check\.ps1 -Ergebnis') { $fails.Add("${tag}: Beleg nennt nicht scripts/dev/pruefung_form_check.ps1 -Ergebnis (Kopf gegen Zeilen vor dem Beleg).") }
-        $names = @([regex]::Matches($beleg, '-Pruefung\s+([a-z]+)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+        if ($beleg -notmatch "scripts[\\/]dev[\\/]pruefung_form_check\.ps1 -Ergebnis \S+ -Pruefung $id\b") { $fails.Add("${tag}: Beleg nennt nicht scripts/dev/pruefung_form_check.ps1 -Ergebnis <datei> -Pruefung $id (Kopf gegen Zeilen vor dem Beleg).") }
+        # Nur der Name am Aufruf von sprint_beleg.ps1 zaehlt; -Pruefung am Form-Check ist ein anderer Aufruf.
+        $names = @([regex]::Matches($beleg, 'sprint_beleg\.ps1[^`\r\n]*?-Pruefung\s+([a-z]+)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
         $stamps = @([regex]::Matches($beleg, 'scripts[\\/]([a-z_]+_stamp\.ps1)') | Where-Object { [System.IO.File]::Exists((Join-Path $Root "scripts\$($_.Groups[1].Value)")) })
         foreach ($n in $names) {
-            if ($known -cnotcontains $n) { $fails.Add("${tag}: Beleg-Prüfung '$n' kennt die Technik nicht (bekannt: $($known -join ', ')).") }
-            elseif ($belegBy.ContainsKey($n)) { $fails.Add("${tag}: Beleg -Pruefung $n nennen auch $($belegBy[$n]).") }
-            else { $belegBy[$n] = $tag }
+            if ($n -cne $id) { $fails.Add("${tag}: Beleg nennt sprint_beleg.ps1 -Pruefung $n; diese Prüfung heißt $id.") }
+            elseif ($known -cnotcontains $n) { $fails.Add("${tag}: Beleg-Prüfung '$n' kennt die Technik nicht (bekannt: $($known -join ', ')).") }
         }
         if (-not ($beleg -match 'scripts[\\/]dev[\\/]sprint_beleg\.ps1' -and $names.Count) -and -not $stamps.Count) {
             $fails.Add("${tag}: Beleg nennt weder scripts/dev/sprint_beleg.ps1 mit -Pruefung <name> noch ein vorhandenes scripts/*_stamp.ps1.")

@@ -30,7 +30,7 @@ function Write-TreeFile([string]$Root, [string]$Rel, [string]$Text) {
     [IO.File]::WriteAllText($p, $Text, $Utf8)
 }
 
-function Get-SkillText([string]$Name, $C) {
+function Get-SkillText([string]$Name, [string]$Id, $C) {
     $exec = (@($C.Agents | ForEach-Object { "``$_``" }) + @($(if ($C.CodeReview) { '`/code-review`' }))) -join ' und '
     $beleg = if ($C.Stamp) { '`scripts/privacy_review_stamp.ps1` setzt den Stempel.' } else { "``scripts/dev/sprint_beleg.ps1 -Sprint <s> -Paket <p> -Pruefung $($C.Beleg) -Bericht <datei>``." }
     return @"
@@ -63,7 +63,7 @@ Meldungen:
 
 ## Beleg
 
-Zuerst ``scripts/dev/pruefung_form_check.ps1 -Ergebnis <datei>``, dann $beleg
+Zuerst ``scripts/dev/pruefung_form_check.ps1 -Ergebnis <datei> -Pruefung $Id``, dann $beleg
 "@
 }
 
@@ -78,7 +78,7 @@ function New-Tree([string]$Name) {
     Write-TreeFile $root 'scripts/privacy_review_stamp.ps1' "# Platzhalter`n"
     foreach ($k in $Checks.Keys) {
         $c = $Checks[$k]
-        Write-TreeFile $root ".claude/skills/$($c.Skill)/SKILL.md" (Get-SkillText $c.Skill $c)
+        Write-TreeFile $root ".claude/skills/$($c.Skill)/SKILL.md" (Get-SkillText $c.Skill $k $c)
         foreach ($a in $c.Agents) { Write-TreeFile $root ".claude/agents/$a.md" (Get-AgentText $a $c.Skill) }
     }
     return $root
@@ -106,10 +106,10 @@ function Test-Tree([string]$Name, [scriptblock]$Change, [bool]$Green, [string]$P
 
 function Remove-Section([string]$Text, [string]$Head) { return ($Text -replace "(?s)## $Head\r?\n.*?(?=\r?\n## |\z)", '') }
 
-function Test-Result([string]$Name, [string]$Text, [bool]$Green, [string]$Pattern, [string]$Pruefung) {
+function Test-Result([string]$Name, [string]$Text, [bool]$Green, [string]$Pattern, [string]$Pruefung = 'code') {
     $f = Join-Path $Temp "$Name.md"
     [IO.File]::WriteAllText($f, $Text, $Utf8)
-    $cli = @('-Ergebnis', $f) + @($(if ($Pruefung) { '-Pruefung', $Pruefung }))
+    $cli = @('-Ergebnis', $f, '-Pruefung', $Pruefung)
     $r = Invoke-Form $cli
     $ok = if ($Green) { $r.Code -eq 0 -and (-not $Pattern -or $r.Out -match $Pattern) } else { $r.Code -gt 0 -and $r.Out -match $Pattern }
     Assert-That $ok $Name
@@ -135,15 +135,18 @@ try {
     Test-Tree 'form_07_pruefliste_ohne_nummer' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '(?m)^\d+\. ', '- ' } } $false 'Prüfliste ohne nummerierten Punkt'
     Test-Tree 'form_08_ergebnis_ohne_abgelehnt' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace 'Abgelehnt: <Zahl>', '' } } $false "Ergebnis nennt 'Abgelehnt:' nicht"
     Test-Tree 'form_09_ergebnis_ohne_meldungen' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace 'Meldungen:', 'Liste:' } } $false "Ergebnis nennt 'Meldungen:' nicht"
-    Test-Tree 'form_10_beleg_pruefung_unbekannt' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '-Pruefung plan', '-Pruefung planung' } } $false "Prüfung 'planung' kennt die Technik nicht"
-    Test-Tree 'form_11_beleg_pruefung_doppelt' { param($t) Edit-TreeFile $t '.claude/skills/pruefung-paritaet/SKILL.md' { param($x) $x -replace '-Pruefung paritaet', '-Pruefung plan' } } $false "Beleg -Pruefung plan nennen auch"
+    Test-Tree 'form_10_beleg_pruefung_unbekannt' { param($t) Edit-TreeFile $t '.claude/skills/privacy-review/SKILL.md' { param($x) $x -replace '`scripts/privacy_review_stamp\.ps1` setzt den Stempel\.', '`scripts/dev/sprint_beleg.ps1 -Pruefung datenschutz -Bericht <datei>`.' } } $false "Prüfung 'datenschutz' kennt die Technik nicht"
+    Test-Tree 'form_11_beleg_fremde_pruefung' { param($t) Edit-TreeFile $t '.claude/skills/pruefung-paritaet/SKILL.md' { param($x) $x -replace '-Pruefung paritaet', '-Pruefung plan' } } $false 'paritaet \(pruefung-paritaet\): Beleg nennt'
     Test-Tree 'form_12_beleg_ohne_ergebnis_pruefung' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace 'pruefung_form_check\.ps1 -Ergebnis', 'pruefung_form_check.ps1' } } $false 'Beleg nennt nicht scripts/dev/pruefung_form_check.ps1 -Ergebnis'
+    Test-Tree 'form_25_sprint_beleg_fremd_formcheck_richtig' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace 'sprint_beleg\.ps1 (.*?)-Pruefung plan', 'sprint_beleg.ps1 $1-Pruefung code' } } $false 'sprint_beleg.ps1 -Pruefung code; diese Prüfung heißt plan'
+    Test-Tree 'form_26_formcheck_ohne_pruefung' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '-Ergebnis <datei> -Pruefung plan', '-Ergebnis <datei>' } } $false 'Beleg nennt nicht scripts/dev/pruefung_form_check.ps1 -Ergebnis <datei> -Pruefung plan'
+    Test-Tree 'form_27_formcheck_fremde_pruefung' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '-Ergebnis <datei> -Pruefung plan', '-Ergebnis <datei> -Pruefung sicht' } } $false 'Beleg nennt nicht scripts/dev/pruefung_form_check.ps1 -Ergebnis <datei> -Pruefung plan'
     Test-Tree 'form_13_beleg_stempel_fehlt' { param($t) Remove-Item (Join-Path $t 'scripts/privacy_review_stamp.ps1') } $false 'datenschutz \(privacy-review\): Beleg nennt weder'
     Test-Tree 'form_14_beleg_ohne_befehl' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '(?s)dann `scripts/dev/sprint_beleg\.ps1.*?`\.', 'dann nichts.' } } $false 'Beleg nennt weder'
     Test-Tree 'form_15_skill_fehlt' { param($t) Remove-Item -Recurse (Join-Path $t '.claude/skills/privacy-review') } $false 'datenschutz: kein Skill'
     Test-Tree 'form_16_name_vor_today' {
         param($t)
-        Write-TreeFile $t '.claude/skills/pruefung-datenschutz/SKILL.md' ((Get-SkillText 'pruefung-datenschutz' $Checks.datenschutz))
+        Write-TreeFile $t '.claude/skills/pruefung-datenschutz/SKILL.md' ((Get-SkillText 'pruefung-datenschutz' 'datenschutz' $Checks.datenschutz))
         Edit-TreeFile $t '.claude/agents/privacy-reader.md' { param($x) $x -replace 'privacy-review', 'pruefung-datenschutz' }
         Edit-TreeFile $t '.claude/skills/privacy-review/SKILL.md' { param($x) Remove-Section $x 'Beleg' }
     } $true ''
@@ -170,8 +173,20 @@ try {
     Test-Result 'ergebnis_10_ohne_meldungen_zeile' ($ok -replace 'Meldungen:', 'Liste:') $false "Zeile 'Meldungen:' fehlt"
     Test-Result 'ergebnis_11_kopf_doppelt' ("$Stand`n" + $ok) $false 'Stand'
     Test-Result 'ergebnis_12_keine_meldung' "$Stand`nFunde: 0`nAbgelehnt: 0`nMeldungen:`nKeine Meldung.`n" $true ''
-    $r = Invoke-Form @('-Ergebnis', (Join-Path $Temp 'gibtsnicht.md'))
+    $r = Invoke-Form @('-Ergebnis', (Join-Path $Temp 'gibtsnicht.md'), '-Pruefung', 'code')
     Assert-That ($r.Code -eq 126) 'ergebnis_13_datei_fehlt_fehlbedienung'
+    $r = Invoke-Form @('-Ergebnis', (Join-Path $Temp 'ergebnis_01_passt.md'))
+    Assert-That ($r.Code -eq 126) 'ergebnis_14_ohne_pruefung_fehlbedienung'
+    $r = Invoke-Form @('-Ergebnis', (Join-Path $Temp 'ergebnis_01_passt.md'), '-Pruefung', 'planung')
+    Assert-That ($r.Code -eq 126) 'ergebnis_15_pruefung_unbekannt_fehlbedienung'
+    Test-Result 'ergebnis_16_behoben_im_plan' ($ok -replace 'Erledigt: 1\n', '') $false "'-> behoben' gibt es bei plan nicht" 'plan'
+    Test-Result 'ergebnis_17_leerzeile_zaehlt_weiter' "$Stand`nFunde: 0`nAbgelehnt: 0`nMeldungen:`n`n- a.ps1:3 · rechnet falsch`n" $false 'richtig ist Funde: 1'
+    Test-Result 'ergebnis_18_fremde_zeile_im_block' "$Stand`nFunde: 1`nAbgelehnt: 0`nMeldungen:`nÄnderung`n- a.ps1:3 · rechnet falsch`n" $false 'gehört zu keiner Meldung'
+    Test-Result 'ergebnis_19_meldung_nach_schluss' ($ok + "- d.ps1:4 · noch einer`n") $false 'nach dem Schluss'
+    Test-Result 'ergebnis_20_pfeil_im_grund' "$Stand`nFunde: 1`nAbgelehnt: 1`nMeldungen:`n- x.ps1:2 · falsch -> begründet: Pfad a -> b ist Absicht`n" $true ''
+    Test-Result 'ergebnis_21_zustandswort_im_text' "$Stand`nFunde: 1`nAbgelehnt: 0`nMeldungen:`n- x.ps1:2 · Knopf -> Wahl der Kategorie fehlt`n" $true ''
+    Test-Result 'ergebnis_22_behoben_in_recherche' $ok $true '' 'recherche'
+    Test-Result 'ergebnis_23_keine_meldung_neben_meldung' "$Stand`nFunde: 1`nAbgelehnt: 0`nMeldungen:`nKeine Meldung.`n- a.ps1:3 · rechnet falsch`n" $false 'Keine Meldung'
 } finally {
     Remove-Item -Recurse -Force $Temp -ErrorAction SilentlyContinue
 }

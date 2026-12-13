@@ -346,10 +346,13 @@ function Get-WatchedNames($Def, [string[]]$Tracked, [hashtable]$Workflows) {
         $values = @($lines -cmatch '^name:' -replace '^name:')
         foreach ($job in Get-WorkflowJobBlocks $lines) {
             @{ n = $job.Name; at = "$($w.Key) Job" }
-            $child = [regex]::Match(($job.Block | Select-Object -Skip 1 | Where-Object { $_.Trim() } | Select-Object -First 1), '^ *').Value
+            $child = [regex]::Match(($job.Block | Select-Object -Skip 1 | Where-Object { $_ -notmatch '^\s*(#.*)?$' } | Select-Object -First 1), '^ *').Value
             $values += @($job.Block -cmatch "^${child}name:" -replace '^\s*name:')
         }
         foreach ($v in $values) {
+            # Ein YAML-Kommentar am Zeilenende gehoert nicht zum Namen; in Anfuehrungszeichen ist # ein Zeichen des Namens.
+            $v = $v.Trim()
+            $v = if ($v -match '^(?:''(?:[^'']|'''')*''|"(?:[^"\\]|\\.)*")') { $Matches[0] } else { $v -replace '(^|\s+)#.*$' }
             # Ein Ausdruck traegt die Namen als Zeichenketten; der Text daneben ist selbst ein Name. {0} ist ein Platzhalter.
             $names = @([regex]::Matches($v, '\$\{\{.*?\}\}') | ForEach-Object { [regex]::Matches($_.Value, "'([^']*)'") } | ForEach-Object { $_.Groups[1].Value -replace '\{\d+\}' })
             $names += ($v -replace '\$\{\{.*?\}\}').Trim().Trim('"', "'")
@@ -394,10 +397,16 @@ Test-NameRed 'name_umlaut' 'Name prüfen .*nur a-z' -Files '.claude/skills/prüf
 Test-NameRed 'name_gate_mit_leerzeichen' 'Name alle checks .*nur a-z' { param($d) $d.github_gate += 'alle checks' }
 # (b) deutscher Wortstamm, je Art von Stelle
 Test-NameRed 'stamm_skript' "Name neue_pruefung .*Wortstamm 'pruefung'" -Files 'scripts/dev/neue_pruefung.ps1'
-Test-NameRed 'stamm_skill' "Name routine-kosten-neu .*Wortstamm 'kosten'" -Files '.claude/skills/routine-kosten-neu/SKILL.md'
+Test-NameRed 'stamm_skill' "Name kosten-neu .*Wortstamm 'kosten'" -Files '.claude/skills/kosten-neu/SKILL.md'
 Test-NameRed 'stamm_job' "Name sperre-freigabe \(neu\.yml Job\).*Wortstamm 'freigabe'" -Flows @{ 'neu.yml' = "jobs:`n  sperre-freigabe:`n    runs-on: x`n" }
 Test-NameRed 'stamm_check_name' "Name paket-teil .*Wortstamm 'paket'" -Flows @{ 'neu.yml' = "jobs:`n  a:`n    name: `${{ inputs.x && 'paket-teil' || 'a' }}`n" }
 Test-NameRed 'stamm_workflow_datei' "Name doku \(\.github/workflows\).*Wortstamm 'doku'" -Flows @{ 'doku.yml' = "jobs:`n" }
+Test-NameRed 'stamm_job_name_nach_kommentar' "Name paket-x .*Wortstamm 'paket'" -Flows @{ 'neu.yml' = "jobs:`n  a:`n      # tiefer eingerueckt`n    name: paket-x`n" }
+$commented = @(Get-NameProblems (Get-ProcessDef) $tracked ($workflows + @{ 'neu.yml' = "name: ci # noetig`njobs:`n" }))
+Check 'name_mit_kommentar_gruen' (-not $commented.Count) $commented
+Test-NameRed 'name_mit_quote_im_namen' "Name a''s paket .*nur a-z" -Flows @{ 'neu.yml' = "name: 'a''s paket'`njobs:`n" }
+$bare = @(Get-NameProblems (Get-ProcessDef) $tracked ($workflows + @{ 'neu.yml' = "name: # folgt`njobs:`n" }))
+Check 'name_nur_kommentar_gruen' (-not $bare.Count) $bare
 Test-NameRed 'bestand_nur_ueber_die_liste' "Name lage \(.*Wortstamm 'lage'" { param($d) $d.names.legacy = @($d.names.legacy | Where-Object { $_ -cne 'lage' }) }
 Test-NameRed 'bestand_gewachsen' 'neue_pruefung ist neu; die Liste darf nur kuerzer' { param($d) $d.names.legacy += 'neue_pruefung' }
 Test-NameRed 'names_fehlt' 'blocked_stems noetig' { param($d) $d.PSObject.Properties.Remove('names') }

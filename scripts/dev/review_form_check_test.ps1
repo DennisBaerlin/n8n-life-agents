@@ -12,7 +12,7 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 $Exe = (Get-Process -Id $PID).Path
 $Script = Join-Path $PSScriptRoot 'review_form_check.ps1'
 $Proc = Join-Path $PSScriptRoot '..\..\config\process.json'
-$Temp = Join-Path ([IO.Path]::GetTempPath()) ('pruefung_form_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$Temp = Join-Path ([IO.Path]::GetTempPath()) ('review_form_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 
 # Pruefung -> Skill-Ordner, Ausfuehrer, Beleg. Datenschutz und Recherche liegen wie im Repo unter ihrem heutigen Namen (today).
 $Checks = [ordered]@{
@@ -138,7 +138,7 @@ try {
     Test-Tree 'form_10_beleg_pruefung_unbekannt' { param($t) Edit-TreeFile $t '.claude/skills/privacy-review/SKILL.md' { param($x) $x -replace '`scripts/privacy_review_stamp\.ps1` setzt den Stempel\.', '`scripts/dev/sprint_evidence.ps1 -Pruefung datenschutz -Bericht <datei>`.' } } $false "Prüfung 'datenschutz' kennt die Technik nicht"
     Test-Tree 'form_11_beleg_fremde_pruefung' { param($t) Edit-TreeFile $t '.claude/skills/review-parity/SKILL.md' { param($x) $x -replace '-Pruefung paritaet', '-Pruefung plan' } } $false 'paritaet \(review-parity\): Beleg nennt'
     Test-Tree 'form_12_beleg_ohne_ergebnis_pruefung' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace 'review_form_check\.ps1 -Ergebnis', 'review_form_check.ps1' } } $false 'Beleg nennt nicht scripts/dev/review_form_check.ps1 -Ergebnis'
-    Test-Tree 'form_25_sprint_beleg_fremd_formcheck_richtig' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace 'sprint_evidence\.ps1 (.*?)-Pruefung plan', 'sprint_evidence.ps1 $1-Pruefung code' } } $false 'sprint_evidence.ps1 -Pruefung code; diese Prüfung heißt plan'
+    Test-Tree 'form_25_sprint_evidence_fremd_formcheck_richtig' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace 'sprint_evidence\.ps1 (.*?)-Pruefung plan', 'sprint_evidence.ps1 $1-Pruefung code' } } $false 'sprint_evidence.ps1 -Pruefung code; diese Prüfung heißt plan'
     Test-Tree 'form_26_formcheck_ohne_pruefung' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '-Ergebnis <datei> -Pruefung plan', '-Ergebnis <datei>' } } $false 'Beleg nennt nicht scripts/dev/review_form_check.ps1 -Ergebnis <datei> -Pruefung plan'
     Test-Tree 'form_28_formcheck_pruefung_gross' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '-Ergebnis <datei> -Pruefung plan', '-Ergebnis <datei> -Pruefung Plan' } } $false 'Beleg nennt nicht scripts/dev/review_form_check.ps1 -Ergebnis <datei> -Pruefung plan'
     Test-Tree 'form_29_ausfuehrer_mit_skill_verweis' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '(?m)^(Ausführer: .*)$', '$1, Freigabe über `/feature`' } } $true ''

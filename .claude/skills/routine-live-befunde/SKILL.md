@@ -1,11 +1,11 @@
 ---
-name: live-findings
+name: routine-live-befunde
 description: Wöchentliche Routine – liest nur lesend auf dem Live-System Gespräche, Fehler-Alerts und n8n-Fehler der letzten 7 Tage, listet Fehlrouten, Abbrüche und Rückfragen, schlägt Backlog-Punkte vor. Bericht als privates Artefakt. Nutzen für den Wochenlauf oder auf Zuruf „was ist live aufgefallen“.
 ---
 
-# Befunde der Woche (`/live-findings`)
+# Befunde der Woche (`/routine-live-befunde`)
 
-Grundsatz „Agenten schlagen vor, der Nutzer bestätigt“: Du liest und berichtest, du änderst nichts. Der Owner verbessert diesen Skill, wenn der Bericht nicht passt.
+Rahmen (Grenzen, Bericht, letzter Schritt): `/routine-rahmen`. Grundsatz „Agenten schlagen vor, der Nutzer bestätigt“: Du liest und berichtest, du änderst nichts. Der Owner verbessert diesen Skill, wenn der Bericht nicht passt.
 
 ## Harte Grenzen
 
@@ -42,8 +42,12 @@ Zeitraum = letzte 7 Tage bis jetzt. Fakten sammeln, dann auswerten.
    - **Fehlrouten:** der Router (Orchestrator) schickt an den falschen Spezialisten, oder ein Spezialist antwortet „dafür gibt es kein Tool“ / „not yet available“, obwohl ein anderer Agent es kann.
    - **Abbrüche:** Bestätigungskarte nie getippt oder abgelehnt (`cancelled`), Antwort fehlt, `max_call_depth`, Timeout, Wiederholung derselben Frage.
    - **Rückfragen:** der Bot fragt nach etwas, das er selbst hätte nachschlagen oder vorschlagen können (Grundsatz „Agenten denken mit“); der Nutzer korrigiert den Bot.
-6. **Kosten-Ausreißer** nur erwähnen, wenn sie zu einem Fund passen (Details macht `/cost-report`).
+6. **Kosten-Ausreißer** nur erwähnen, wenn sie zu einem Fund passen (Details macht `/routine-kosten`).
 7. **Privacy-Liste auffrischen:** `.\scripts\refresh_privacy_denylist.ps1` (nur lesend, schreibt nur nach `.local/`, nennt nie Werte). Eine Treffer-Meldung des Skripts gehört als Fund in den Bericht, nur mit Datei und Zeile.
+
+## Nach einer neuen Version
+
+Erschien im Zeitraum eine Version (`.\scripts\dev\github_public.ps1 -Path releases`), nennt das Kurzfazit sie, und Fehlerläufe und Alarme seit dem Update stehen getrennt von den älteren. Ein Fehler, der seitdem Schaden macht, ist eilig.
 
 ## Bericht
 
@@ -52,7 +56,11 @@ Privates Artefakt, Titel `Befunde KW <nn>`, einfache deutsche Sprache (Fachbegri
 1. **Kurzfazit** (3 Sätze: läuft es, was ist neu, was ist dringend).
 2. **Zahlen:** Gespräche, Fehlerläufe je Workflow, liegengebliebene Karten.
 3. **Funde** als Tabelle: Art (Fehlroute/Abbruch/Rückfrage/Fehler), wo, was, Folge für den Nutzer. Ein Fund, der ein neuer Testfall werden sollte, trägt die Markierung Testfall und nennt in einem Satz die zu prüfende Eigenschaft. Live-Werte bleiben im privaten Bericht; der Owner gibt markierte Funde für `/test-task` frei, und weiter geht nur dieser eine Satz zur Eigenschaft.
-4. **Backlog-Vorschläge:** je Vorschlag Problem, Beleg (Anzahl/Tage, ohne private Werte), grobe Lösungsrichtung, Dringlichkeit. Aufnehmen ins private Backlog tut eine Session auf das Wort des Owners. Das Artefakt ist eine statische Seite ohne Knopf: Schreibe am Ende den Satz, den der Owner in einer neuen Sitzung im Repo sagt (z. B. „Nimm die Vorschläge 1 und 3 aus dem Bericht Befunde KW <nn> ins Backlog auf“), und nummeriere die Vorschläge, damit er einzelne auswählen kann. Nie „mit deinem OK passiert X“ als Knopf-Ersatz schreiben.
+4. **Backlog-Vorschläge:** je Vorschlag Problem, Beleg (Anzahl/Tage, ohne private Werte), grobe Lösungsrichtung, Dringlichkeit. Die einzelnen Vorschläge nimmt eine Session erst auf das Wort des Owners ins private Backlog; die eine Zeile aus dem letzten Schritt verweist nur auf den Bericht. Das Artefakt ist eine statische Seite ohne Knopf: Schreibe am Ende den Satz, den der Owner in einer neuen Sitzung im Repo sagt (z. B. „Nimm die Vorschläge 1 und 3 aus dem Bericht Befunde KW <nn> ins Backlog auf“), und nummeriere die Vorschläge, damit er einzelne auswählen kann. Nie „mit deinem OK passiert X“ als Knopf-Ersatz schreiben.
 5. **Nicht geprüft** (was fehlte oder nicht erreichbar war), ehrlich.
 
 Link zum Artefakt als Ergebnis ausgeben; keine Zahlen oder Gesprächsinhalte in die Chat-Antwort kopieren, die Kurzfassung genügt.
+
+## Befund
+
+Mindestens ein Fehler oder eine fehlgeschlagene Ausführung, oder mindestens ein Backlog-Vorschlag. Der Kern nennt die Zahl der Fehlerläufe, die Zahl der Vorschläge und das Dringlichste.

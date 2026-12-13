@@ -1,15 +1,15 @@
 ---
-name: cost-report
+name: routine-kosten
 description: Monatliche Routine am 1. – KI-Kostenbericht des Vormonats mit der Rechenmechanik von /costs, Cache-Trefferquote und Trend. Nur lesend auf dem Live-System, Bericht als privates Artefakt. Nutzen für den geplanten Lauf oder auf Zuruf „was hat die KI im Monat gekostet“.
 ---
 
-# KI-Kostenbericht (`/cost-report`)
+# KI-Kostenbericht (`/routine-kosten`)
 
-Der Telegram-Befehl `/costs` zeigt 7 und 30 Tage. Diese Routine liefert volle Kalendermonate mit Trend und Cache-Trefferquote. Gerechnet wird mit derselben Formel wie `core.fn_get_llm_cost_report` (`packages/core/db/migrations/R__fn_get_llm_cost_report.sql`; den Kopf lesen, falls sie sich geändert hat — die fn ist die Wahrheit, dieser Skill folgt ihr).
+Rahmen (Grenzen, Bericht, letzter Schritt): `/routine-rahmen`. Der Telegram-Befehl `/costs` zeigt 7 und 30 Tage. Diese Routine liefert volle Kalendermonate mit Trend und Cache-Trefferquote. Gerechnet wird mit derselben Formel wie `core.fn_get_llm_cost_report` (`packages/core/db/migrations/R__fn_get_llm_cost_report.sql`; den Kopf lesen, falls sie sich geändert hat — die fn ist die Wahrheit, dieser Skill folgt ihr).
 
 ## Harte Grenzen
 
-- **Nur lesend**, wie bei `/live-findings`: Zugang aus der `.env` des Haupt-Checkouts (`LIVE_INSTANCE_*`; `DEV_INSTANCE_*` ist die Entwickler-Instanz und hier tabu, fehlt `LIVE_INSTANCE_*`, den Owner bitten), lesende Zugriffe zum Untersuchen erlaubt der Owner dauerhaft (`docs/reference/sessions.md` *Stehende Owner-Freigaben*). SQL und Mitschrift laufen über `.\scripts\live_read.ps1` (`-SqlFile <datei>`, `-Usage`), das vorher prüft, dass der Verbund läuft, und jede SQL-Sitzung mit `SET default_transaction_read_only = on;` beginnt. Kein Import (`core.fn_import_llm_usage` schreibt) und keine Änderung am System.
+- **Nur lesend**, wie bei `/routine-live-befunde`: Zugang aus der `.env` des Haupt-Checkouts (`LIVE_INSTANCE_*`; `DEV_INSTANCE_*` ist die Entwickler-Instanz und hier tabu, fehlt `LIVE_INSTANCE_*`, den Owner bitten), lesende Zugriffe zum Untersuchen erlaubt der Owner dauerhaft (`docs/reference/sessions.md` *Stehende Owner-Freigaben*). SQL und Mitschrift laufen über `.\scripts\live_read.ps1` (`-SqlFile <datei>`, `-Usage`), das vorher prüft, dass der Verbund läuft, und jede SQL-Sitzung mit `SET default_transaction_read_only = on;` beginnt. Kein Import (`core.fn_import_llm_usage` schreibt) und keine Änderung am System.
 - Der Bericht ist privat (Beträge): nie ins Repo, nur privates Artefakt/Dokument im Konto des Owners. Host und Zugangsdaten nie in den Bericht.
 
 ## Kosten-Politik
@@ -31,3 +31,7 @@ Die Fleißarbeit macht ein Sonnet-Unteragent (`Explore`): Datenstand prüfen, SQ
 ## Bericht
 
 Privates Artefakt `KI-Kosten <Monat Jahr>`, einfache deutsche Sprache. Aufbau: Kurzfazit (Gesamtkosten, Trend in einem Satz) · Tabelle je Workflow (M, M-1, Änderung) · Tabelle je Modell · Kostenarten in Prozent · Cache-Trefferquote und Kaltstarts · Vorschläge · Datenstand und Lücken. Link ausgeben, die Zahlen nicht in die Chat-Antwort kopieren.
+
+## Befund
+
+Kosten mehr als 20 % über dem Vormonat, eine deutlich gesunkene Cache-Trefferquote oder ein anderer auffälliger Ausreißer. Ist alles im üblichen Rahmen, gibt es keinen Befund.

@@ -112,20 +112,37 @@ function Get-SprintCloseRunPoints([datetime]$Since, [object[]]$Have, $Measure, [
         else {
             $runs = Select-SprintCloseRuns (Get-GitHubPublicItems $old.Data)
             foreach ($name in $short) {
-                foreach ($r in @($runs | Where-Object { [System.IO.Path]::GetFileNameWithoutExtension("$($_.path)") -ceq $name } | Select-Object -First $Measure.compare_max)) { $candidates.Add($r) }
+                $mine = @($runs | Where-Object { [System.IO.Path]::GetFileNameWithoutExtension("$($_.path)") -ceq $name -and -not (Test-CiPartialRun $_) })
+                foreach ($r in @($mine | Select-Object -First $Measure.compare_max)) { $candidates.Add($r) }
             }
         }
     }
 
-    $todo = @($candidates | Where-Object { -not $known.Contains("$($_.id).$($_.run_attempt)") })
+    # Die Liste nennt nur den letzten Versuch: Fruehere (meist der rote, den jemand neu gestartet hat) kommen einzeln dazu.
+    $todo = @(foreach ($r in $candidates) {
+            for ($n = 1; $n -le [int]$r.run_attempt; $n++) {
+                if (-not $known.Contains("$($r.id).$n")) { [pscustomobject]@{ Id = $r.id; Attempt = $n; Run = $(if ($n -eq [int]$r.run_attempt) { $r }) } }
+            }
+        })
     for ($i = 0; $i -lt $todo.Count; $i++) {
         if ($out.Remaining -ge 0 -and $out.Remaining -le $SprintCloseReserve) { $out.Missing += $todo.Count - $i; break }
-        $jobs = Invoke-GitHubPublic "actions/runs/$($todo[$i].id)/jobs?per_page=100" -Slug $Slug -Rest $Rest
+        $run = $todo[$i].Run
+        $path = "actions/runs/$($todo[$i].Id)"
+        if (-not $run) {
+            $path = "$path/attempts/$($todo[$i].Attempt)"
+            $earlier = Invoke-GitHubPublic $path -Slug $Slug -Rest $Rest
+            $out.Remaining = $earlier.Remaining
+            if (-not $earlier.Ok) { $out.Missing++; continue }
+            # Abgebrochene Versuche haben keine Dauer, die etwas sagt.
+            $run = @(Select-SprintCloseRuns @($earlier.Data))[0]
+            if (-not $run) { continue }
+        }
+        $jobs = Invoke-GitHubPublic "$path/jobs?per_page=100" -Slug $Slug -Rest $Rest
         $out.Remaining = $jobs.Remaining
         $list = if ($jobs.Ok) { Get-GitHubPublicItems $jobs.Data } else { $null }
         # Eine halbe Job-Liste ergaebe falsche Zeiten: der Lauf bleibt offen.
         if ($null -eq $list -or [int]$jobs.Data.total_count -gt @($list).Count) { $out.Missing++; continue }
-        $out.Points.Add((ConvertTo-SprintCloseRunPoint $todo[$i] @($list)))
+        $out.Points.Add((ConvertTo-SprintCloseRunPoint $run @($list)))
     }
     return $out
 }
@@ -176,6 +193,17 @@ function Get-SprintCloseMergedRef([string]$Main, [string]$Commit, [string]$Sprin
     return ''
 }
 
+# Dateien der eigenen Commits eines Pakets. Was die Session aus integ oder main hereingemergt hat, liegt nicht auf der ersten
+# Eltern-Linie und zaehlt nicht. -> Objekte mit Path und Status wie Get-SprintChanged.
+function Get-SprintCloseOwnFiles([string]$Main, [string]$Start, [string]$Head) {
+    $seen = [ordered]@{}
+    foreach ($line in (Invoke-SprintGit $Main @('log', '--first-parent', '--no-merges', '--no-renames', '--format=', '--name-status', "$Start..$Head"))) {
+        if ("$line" -cnotmatch "^([A-Z])`t(.+)$") { continue }
+        if ($Matches[1] -ceq 'A' -or -not $seen.Contains($Matches[2])) { $seen[$Matches[2]] = $Matches[1] }
+    }
+    foreach ($path in $seen.Keys) { [pscustomobject]@{ Path = $path; Status = $seen[$path] } }
+}
+
 # Zeit zwischen abgelegtem Plan und dem Ja des Owners zur letzten freigegebenen Fassung; $null ohne beides.
 function Get-SprintCloseOwnerWait([string]$Dir) {
     $approvals = @(foreach ($f in [System.IO.Directory]::GetFiles($Dir, 'freigabe-*.json')) { Read-SprintJson $f })
@@ -207,10 +235,12 @@ function Get-SprintClosePackagePoints([string]$Main, $Def, [object[]]$Have) {
             $code = @($names | Where-Object { $_ -cmatch '^code-[0-9a-f]{40}\.json\z' } | ForEach-Object { Read-SprintJson (Join-Path $evidence $_) } | Sort-Object { "$($_.geschrieben)" })
             if (-not $code.Count) { if ($pk.state -eq 'fertig') { $out.Incomplete.Add("$label`: ohne Code-Beleg") }; continue }
             $first = "$($code[0].bis)"; $last = "$($code[-1].bis)"; $start = "$($pk.start.commit)"
-            if (-not (Test-SprintCommit $Main $last)) { $out.Incomplete.Add("$label`: Stand des Belegs ist nicht mehr da"); continue }
+            if (@($start, $first, $last | Where-Object { -not (Test-SprintCommit $Main $_) }).Count) { $out.Incomplete.Add("$label`: Start oder Stand eines Belegs ist nicht mehr da"); continue }
             $ref = Get-SprintCloseMergedRef $Main $last $sprint
             if (-not $ref) { continue }
             if ($last -ceq $start) { $out.Incomplete.Add("$label`: ohne eigene Commits"); continue }
+            # Vor "fertig" kann die Session weiterarbeiten: Ein angehaengter Punkt fror dann halbe Zahlen ein.
+            if ($pk.state -ne 'fertig') { $out.Incomplete.Add("$label`: eingespielt, aber nicht fertig gemeldet"); continue }
             $missing = @('bereit_at', 'belegt_at', 'laeuft_at' | Where-Object { -not $pk.$_ })
             if ($missing.Count) { $out.Incomplete.Add("$label`: ohne $($missing -join ', ')"); continue }
 
@@ -219,13 +249,13 @@ function Get-SprintClosePackagePoints([string]$Main, $Def, [object[]]$Have) {
             $running = ConvertTo-GateUtc $pk.laeuft_at
             $wait = Get-GateSeconds $pk.bereit_at $pk.belegt_at
             if (-not $merged -or $merged -lt $running -or $wait -lt 0) { $out.Incomplete.Add("$label`: Zeiten widersprechen sich"); continue }
-            $way = Get-SprintWay $Def (Get-SprintChanged $Main $start $last)
+            $way = Get-SprintWay $Def (Get-SprintCloseOwnFiles $Main $start $last)
             $out.Points.Add([ordered]@{
                     v = 1; kind = 'package'; key = $label; at = (ConvertTo-SprintCloseStamp $merged); sprint = $sprint; package = "$($pk.paket)"; role = "$($pk.role)"; model = "$($pk.model)"
                     way = $(if ($way.Risky) { 'risky' } elseif ($way.Normal) { 'normal' } else { 'small' })
                     areas = @($way.Kinds | ForEach-Object { $_.Name })
                     package_seconds = [int]($merged - $running).TotalSeconds; slot_wait_seconds = $wait; check_rounds = $names.Count
-                    fix_commits = [int]"$(Invoke-SprintGit $Main @('rev-list', '--count', '--no-merges', "$first..$last"))".Trim()
+                    fix_commits = [int]"$(Invoke-SprintGit $Main @('rev-list', '--count', '--no-merges', '--first-parent', "$first..$last"))".Trim()
                     owner_wait_seconds = (Get-SprintCloseOwnerWait $evidence)
                     merged_at_source = $(if ($line) { 'diary' } else { 'commit' })
                 })

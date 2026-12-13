@@ -33,15 +33,16 @@ function Get-SprintCloseMeasureProblems($Measure) {
     if (-not $Measure.worse) { return }
     Get-SprintCloseFieldProblems $Measure.worse @($SprintCloseWorseShape.Keys) 'sprint_end_measure.worse'
     foreach ($key in $SprintCloseWorseShape.Keys) {
+        if (-not $Measure.worse.PSObject.Properties[$key]) { continue }   # fehlt: oben schon gemeldet
         $value = $Measure.worse.$key
-        if ($null -eq $value) { continue }
         $parts = $SprintCloseWorseShape[$key]
         if (-not $parts.Count) {
             if (-not (Test-SprintCloseCount $value)) { "sprint_end_measure.worse.$key`: ganze Zahl ab 0 erwartet" }
             continue
         }
+        if ($null -eq $value) { "sprint_end_measure.worse.$key`: fehlt der Wert"; continue }
         Get-SprintCloseFieldProblems $value $parts "sprint_end_measure.worse.$key"
-        foreach ($part in $parts) { if ($null -ne $value.$part -and -not (Test-SprintCloseCount $value.$part)) { "sprint_end_measure.worse.$key.$part`: ganze Zahl ab 0 erwartet" } }
+        foreach ($part in $parts) { if ($value.PSObject.Properties[$part] -and -not (Test-SprintCloseCount $value.$part)) { "sprint_end_measure.worse.$key.$part`: ganze Zahl ab 0 erwartet" } }
     }
 }
 

@@ -27,6 +27,12 @@ function Format-SprintCloseValue([double]$Value, [string]$Unit) {
     return "$([math]::Floor($s / 3600)) h $([math]::Floor(($s % 3600) / 60)) min"
 }
 
+# Die Ausgabe nennt die Werte; die Backlog-Zeile bleibt ohne sie gleich, damit ein offener Fund nicht je Aufruf neu dazukommt.
+function Add-SprintCloseFinding($State, [string]$Name, [string]$Values) {
+    $State.Findings.Add("Tempo: $Name $Values")
+    $State.Records.Add("Tempo: $Name schlechter als erlaubt (Werte in numbers.txt im Sprint-Archiv)")
+}
+
 # Eine Zahl vergleichen: Zeile nach $State.Lines, Fund nach $State.Findings. -Share: die Werte sind 0 oder 1, verglichen wird der Anteil.
 function Add-SprintCloseRow($State, [string]$Name, [object[]]$Before, [object[]]$Current, $Rule, [string]$Unit, [switch]$Share, [string]$Why) {
     if (-not $Current.Count -and -not $Before.Count) { return }
@@ -38,7 +44,7 @@ function Add-SprintCloseRow($State, [string]$Name, [object[]]$Before, [object[]]
     if ($Before.Count -lt $State.Measure.min_points -or $Current.Count -lt $State.Measure.min_points_current) { $State.Lines.Add("$text - zu wenig Vergleich"); return }
     $diff = $new - $old
     $State.Lines.Add("$text, Unterschied $(if ($diff -lt 0) { '-' } else { '+' })$(Format-SprintCloseValue ([math]::Abs($diff)) $Unit)")
-    if (Test-SprintCloseWorse $old $new $Rule) { $State.Findings.Add("Tempo: $Name $(Format-SprintCloseValue $new $Unit) statt $(Format-SprintCloseValue $old $Unit)") }
+    if (Test-SprintCloseWorse $old $new $Rule) { Add-SprintCloseFinding $State $Name "$(Format-SprintCloseValue $new $Unit) statt $(Format-SprintCloseValue $old $Unit)" }
 }
 
 # Einzelne Punkte weit ueber dem Median davor: eine Zeile zum Nachsehen, nie ein Fund.
@@ -96,7 +102,7 @@ function Add-SprintClosePackageRows($State, [object[]]$Points, [datetime]$Since)
 # --- Zaehlungen je Sprint -------------------------------------------------------------------------------------------
 
 # Anteil (Prozent) an Plaetzen mal Dauer, in dem ein Platz frei war, waehrend ein Paket wartete; $null ohne Register.
-function Get-SprintCloseIdleShare([string]$Main, [int]$Slots, [datetime]$Since, [datetime]$Now) {
+function Get-SprintCloseIdleShare([string]$Main, [string]$Sprint, [int]$Slots, [datetime]$Since, [datetime]$Now) {
     $dir = Get-SprintDir $Main
     $files = @(if ([System.IO.Directory]::Exists($dir)) { [System.IO.Directory]::GetFiles($dir, 's*.json') | Where-Object { [System.IO.Path]::GetFileName($_) -cmatch '^s[0-9]{1,3}\.json\z' } })
     if (-not $files.Count -or $Now -le $Since) { return $null }
@@ -111,8 +117,10 @@ function Get-SprintCloseIdleShare([string]$Main, [int]$Slots, [datetime]$Since, 
         $events.Add([pscustomobject]@{ At = $b; Busy = -$Busy; Waiting = -$Waiting })
     }
     foreach ($f in $files) {
-        foreach ($pk in @((Read-SprintRegister $Main ([System.IO.Path]::GetFileNameWithoutExtension($f))).pakete | Where-Object { $_ })) {
-            if ($pk.bereit_at) { & $add $pk.bereit_at $(if ($pk.belegt_at) { $pk.belegt_at } else { $pk.fertig_at }) 0 1 }
+        $name = [System.IO.Path]::GetFileNameWithoutExtension($f)
+        foreach ($pk in @((Read-SprintRegister $Main $name).pakete | Where-Object { $_ })) {
+            # Ein liegengebliebener Brief eines frueheren Sprints zaehlte sonst fuer immer als wartend.
+            if ($pk.bereit_at -and ($name -ceq $Sprint -or $pk.belegt_at -or $pk.fertig_at)) { & $add $pk.bereit_at $(if ($pk.belegt_at) { $pk.belegt_at } else { $pk.fertig_at }) 0 1 }
             if ($pk.belegt_at) { & $add $pk.belegt_at $pk.fertig_at 1 0 }
         }
     }
@@ -167,7 +175,7 @@ function Add-SprintCloseCount($State, [string]$Name, [string]$Field, $Value, $Pr
     $old = if ($Previous) { $Previous.$Field } else { $null }
     if ($null -eq $old) { $State.Lines.Add("${Name}: $(Format-SprintCloseValue $Value $Unit) (erste Messung)"); return }
     $State.Lines.Add("${Name}: vorher $(Format-SprintCloseValue $old $Unit), jetzt $(Format-SprintCloseValue $Value $Unit)")
-    if (Test-SprintCloseWorse $old $Value $State.Measure.worse.$Field) { $State.Findings.Add("Tempo: $Name $(Format-SprintCloseValue $Value $Unit) statt $(Format-SprintCloseValue $old $Unit) im vorigen Sprint") }
+    if (Test-SprintCloseWorse $old $Value $State.Measure.worse.$Field) { Add-SprintCloseFinding $State $Name "$(Format-SprintCloseValue $Value $Unit) statt $(Format-SprintCloseValue $old $Unit) im vorigen Sprint" }
 }
 
 function Get-SprintCloseOwnerLine([object[]]$Points, [datetime]$Since) {
@@ -178,7 +186,7 @@ function Get-SprintCloseOwnerLine([object[]]$Points, [datetime]$Since) {
     return "Owner-Zeit (Median, ohne Schwelle): $($parts -join ', ')"
 }
 
-# -> Code (0 ohne Fund, 1 Fund, 2 unvollstaendig), Lines, Findings. Schreibt Messpunkte, numbers.txt und numbers.json.
+# -> Code (0 ohne Fund, 1 Fund, 2 unvollstaendig), Lines, Findings (mit Werten), Records (fuers Backlog). Schreibt Messpunkte, numbers.txt und numbers.json.
 function Invoke-SprintCloseNumbers {
     param([string]$MainRoot, [string]$ProcessFile, [string]$Slug, [scriptblock]$Rest, [datetime]$Now = [datetime]::UtcNow, [switch]$NoFetch)
     $main = Get-SprintMainRoot $MainRoot
@@ -188,14 +196,21 @@ function Invoke-SprintCloseNumbers {
     if (-not $info.Start) { throw "Sprint-Start fehlt: Zeile 'Sprint-Start: <yyyy-MM-dd HH:mm>' im Stand." }
     $since = $info.Start.ToUniversalTime()
     $state = [pscustomobject]@{ Measure = $measure; Lines = [System.Collections.Generic.List[string]]::new(); Findings = [System.Collections.Generic.List[string]]::new()
-        Outliers = [System.Collections.Generic.List[string]]::new() }
+        Records = [System.Collections.Generic.List[string]]::new(); Outliers = [System.Collections.Generic.List[string]]::new() }
     $notes = [System.Collections.Generic.List[string]]::new()
     $incomplete = 0
 
     $file = Join-Path $main $measure.series_file
     $series = Read-SprintCloseSeries $file
     if ($series.Broken) {
-        return [pscustomobject]@{ Code = 2; Findings = @(); Lines = @("Messreihe: Kette gebrochen ab Zeile $($series.Broken) ($file). Kein Urteil, nichts angehängt.") }
+        return [pscustomobject]@{ Code = 2; Findings = @(); Records = @(); Lines = @("Messreihe: Kette gebrochen ab Zeile $($series.Broken) ($file). Kein Urteil, nichts angehängt.") }
+    }
+
+    # Versions-Tags entstehen bei GitHub: ohne Abholen zaehlte der Stand der letzten Abfrage. Ohne origin gibt es nichts abzuholen.
+    $tags = $true
+    if ((Invoke-SprintCloseGit $main @('remote')).Out -ccontains 'origin') {
+        if ($NoFetch) { $tags = $false }
+        elseif ((Invoke-SprintCloseGit $main @('fetch', '--quiet', '--tags', 'origin')).Code -ne 0) { $tags = $false; $notes.Add('git fetch --tags fehlgeschlagen.'); $incomplete++ }
     }
 
     $why = ''
@@ -214,11 +229,12 @@ function Invoke-SprintCloseNumbers {
         }
         if ($runs.Remaining -lt 0 -or $runs.Remaining -gt $SprintCloseReserve) {
             $requests = Get-SprintCloseRequestPoints $Slug $Rest
-            if ($requests.Ok) { foreach ($p in $requests.Points) { $new.Add($p) } } else { $notes.Add("Anfragen auf main nicht lesbar: $($requests.Reason)") }
-        }
+            if ($requests.Ok) { foreach ($p in $requests.Points) { $new.Add($p) } } else { $notes.Add("Anfragen auf main nicht lesbar: $($requests.Reason)"); $incomplete++ }
+        } else { $notes.Add('Anfragen auf main nicht abgeholt (Abruf-Grenze).'); $incomplete++ }
     }
     $packages = Get-SprintClosePackagePoints $main $def $series.Points
     foreach ($p in $packages.Points) { $new.Add($p) }
+    # Sie machen den Lauf nicht unvollstaendig: Ein Paket, dem fuer immer etwas fehlt, liesse sonst keinen Lauf mehr durch.
     foreach ($p in $packages.Incomplete) { $notes.Add("Ohne Messpunkt: $p") }
     $added = Add-SprintClosePoints $main $file $new.ToArray()
     $points = (Read-SprintCloseSeries $file).Points
@@ -226,12 +242,12 @@ function Invoke-SprintCloseNumbers {
     Add-SprintCloseRunRows $state $points $since $why
     Add-SprintClosePackageRows $state $points $since
     $previous = Get-SprintClosePrevious $main $info.Name
-    $idle = Get-SprintCloseIdleShare $main (Get-SprintMax $def) $since $Now
+    $idle = Get-SprintCloseIdleShare $main $info.Name (Get-SprintMax $def) $since $Now
     $errors = Get-SprintCloseVersionErrors $main $measure $info.Name $since
-    $corrections = Get-SprintCloseCorrections $main $since
+    $corrections = if ($tags) { Get-SprintCloseCorrections $main $since }
     Add-SprintCloseCount $state 'Leerstand' 'idle_share_points' $idle $previous 'percent' 'kein Register'
     Add-SprintCloseCount $state 'Fehler nach einer Version' 'version_errors' $errors $previous 'count' 'version_errors_from_sprint ist leer oder das Tagebuch fehlt'
-    Add-SprintCloseCount $state 'Korrektur-Versionen (Annahme: jeder Tag mit dritter Stelle über 0)' 'correction_versions' $corrections $previous 'count' 'git nicht lesbar'
+    Add-SprintCloseCount $state 'Korrektur-Versionen (Annahme: jeder Tag mit dritter Stelle über 0)' 'correction_versions' $corrections $previous 'count' 'Tags nicht abgeholt oder git nicht lesbar'
     $peak = Get-SprintClosePeakJobs $points $since
     $state.Lines.Add("Höchste gleichzeitige Jobs bei GitHub (Sprint-Läufe): $(if ($peak) { $peak } else { 'nicht messbar' })")
     $state.Lines.Add((Get-SprintCloseOwnerLine $points $since))
@@ -245,5 +261,5 @@ function Invoke-SprintCloseNumbers {
             idle_share_points = $idle; version_errors = $errors; correction_versions = $corrections; github_peak_jobs = $peak })
 
     $lines = @("Sprint-Zahlen $($info.Name): $added neue Messpunkte, $(@($points).Count) in der Reihe.") + @($notes) + @($state.Lines) + @($state.Outliers)
-    return [pscustomobject]@{ Code = (Get-SprintCloseExitCode $state.Findings.Count $incomplete); Lines = $lines; Findings = $state.Findings.ToArray() }
+    return [pscustomobject]@{ Code = (Get-SprintCloseExitCode $state.Findings.Count $incomplete); Lines = $lines; Findings = $state.Findings.ToArray(); Records = $state.Records.ToArray() }
 }

@@ -43,6 +43,7 @@ function New-Box {
     Set-BoxFile 'process.json' ($def | ConvertTo-Json -Depth 30)
     $script:runs = [System.Collections.Generic.List[object]]::new()
     $script:pulls = @()
+    $script:pullsBroken = $false
     $script:calls = [System.Collections.Generic.List[string]]::new()
     $script:budget = 1000
 }
@@ -52,7 +53,7 @@ $script:nextId = 1000
 # Ein Lauf mit einem Schluss-Job und einem langen Job; -Skipped laesst einen Pruef-Job ausfallen.
 function Add-Run {
     param([string]$Workflow = 'free-gates', [double]$Hours, [int]$Wall = 480, [string]$Conclusion = 'success', [string]$Branch = 'main',
-        [int]$Attempt = 1, [switch]$Skipped, [int]$Queue = 10)
+        [int]$Attempt = 1, [switch]$Skipped, [int]$Queue = 10, [string]$EarlierConclusion = 'failure')
     $id = $script:nextId++
     $start = $since.AddHours($Hours)
     $jobs = @(
@@ -61,7 +62,7 @@ function Add-Run {
     )
     if ($Skipped) { $jobs += @{ name = 'db'; status = 'completed'; conclusion = 'skipped'; created_at = (Get-Stamp $start); started_at = (Get-Stamp $start); completed_at = (Get-Stamp $start); steps = @() } }
     $script:runs.Add([pscustomobject]@{
-            At = $start; Jobs = $jobs
+            At = $start; Jobs = $jobs; Earlier = $EarlierConclusion
             Run = @{ id = $id; path = ".github/workflows/$Workflow.yml"; head_branch = $Branch; event = 'push'; display_title = 'erfunden'; run_attempt = $Attempt
                 status = 'completed'; conclusion = $Conclusion; created_at = (Get-Stamp $start); run_started_at = (Get-Stamp $start); updated_at = (Get-Stamp $start.AddSeconds($Wall)); pull_requests = @() }
         })
@@ -78,7 +79,13 @@ $rest = {
     $script:calls.Add("$Uri")
     $script:budget--
     if ($script:budget -lt 0) { return [pscustomobject]@{ StatusCode = 403; Content = '{}'; Headers = @{ 'X-RateLimit-Remaining' = @('0') } } }
-    $body = if ($Uri -match '/actions/runs/(\d+)/jobs') {
+    if ($script:pullsBroken -and $Uri -match '/pulls\?') { return [pscustomobject]@{ StatusCode = 500; Content = '{}'; Headers = @{ 'X-RateLimit-Remaining' = @("$($script:budget)") } } }
+    $body = if ($Uri -match '/actions/runs/(\d+)/attempts/(\d+)') {
+        $n = [int]$Matches[2]
+        $hit = @($script:runs | Where-Object { $_.Run.id -eq [long]$Matches[1] })[0]
+        if ($Uri -match '/jobs') { @{ total_count = 1; jobs = @($hit.Jobs[0]) } }
+        else { $old = $hit.Run.Clone(); $old.run_attempt = $n; $old.conclusion = $hit.Earlier; $old }
+    } elseif ($Uri -match '/actions/runs/(\d+)/jobs') {
         $hit = @($script:runs | Where-Object { $_.Run.id -eq [long]$Matches[1] })[0]
         @{ total_count = $hit.Jobs.Count; jobs = @($hit.Jobs) }
     } elseif ($Uri -match '/actions/runs\?') {
@@ -122,6 +129,9 @@ try {
         @{ n = 'Reihe mit ..'; b = { param($m) $m.series_file = '.local/../docs/fn_catalog.md' } },
         @{ n = 'Schwelle negativ'; b = { param($m) $m.worse.check_rounds = -1 } },
         @{ n = 'Schwelle fehlt'; b = { param($m) $m.worse.run_time.PSObject.Properties.Remove('min_seconds') } },
+        @{ n = 'Schwelle null'; b = { param($m) $m.worse.check_rounds = $null } },
+        @{ n = 'Unterschwelle null'; b = { param($m) $m.worse.run_time.percent = $null } },
+        @{ n = 'Gruppe null'; b = { param($m) $m.worse.run_time = $null } },
         @{ n = 'Sprint 0'; b = { param($m) $m.version_errors_from_sprint = 0 } }) {
         $m = ([System.IO.File]::ReadAllText($realDef, $u8) | ConvertFrom-Json).sprint_end_measure
         & $case.b $m
@@ -188,6 +198,27 @@ try {
     $r = Invoke-Numbers
     Check 'roter Lauf mit uebersprungenen Folge-Jobs zaehlt im Anteil roter Laeufe' ($r.Code -eq 1 -and ($r.Findings -join "`n") -like '*free-gates*rot*') "(Exit $($r.Code): $(Get-Text $r))"
 
+    Write-Host 'Neu gestartete Laeufe:'
+    New-Box; Add-History @(480, 480)
+    $again = Add-Run -Hours 20 -Attempt 2
+    $r = Invoke-Numbers
+    $first = @(Get-Series | Where-Object { $_.key -eq "$again.1" })[0]
+    Check 'der rote erste Versuch bekommt seinen Punkt' ($first -and $first.red -and $first.full) "($(Get-Text $r))"
+    Check 'und zaehlt im Anteil roter Laeufe' (($r.Findings -join "`n") -like '*free-gates rote*') "($($r.Findings -join '; '))"
+    $script:calls.Clear(); $null = Invoke-Numbers
+    Check 'kein zweites Holen' (-not @($script:calls | Where-Object { $_ -match '/attempts/' }).Count)
+
+    Write-Host 'Vergleichslaeufe ohne Teil-Laeufe:'
+    New-Box @{ compare_max = 6 }; Add-History
+    foreach ($i in 1..6) { $null = Add-Run -Hours (-0.1 * $i) -Wall 30 -Branch 'feat/erfunden' }
+    $r = Invoke-Numbers
+    Check 'juengere Teil-Laeufe davor verdraengen keine Vergleichslaeufe' ((Get-Line $r '*free-gates Laufzeit*') -like '*vorher 8 min 0 s (6 Punkte)*') "($(Get-Line $r '*free-gates Laufzeit*'))"
+
+    Write-Host 'Anfragen nicht lesbar:'
+    New-Box; Add-History @(800, 800, 800); $script:pullsBroken = $true
+    $r = Invoke-Numbers
+    Check 'Exit 2, die Laeufe werden trotzdem beurteilt' ($r.Code -eq 2 -and $r.Findings.Count -and (Get-Text $r) -like '*Anfragen auf main nicht lesbar*') "(Exit $($r.Code): $(Get-Text $r))"
+
     Write-Host 'Kette:'
     New-Box; Add-History; $null = Invoke-Numbers
     $file = Join-Path $script:box '.local\tempo\series.jsonl'
@@ -244,6 +275,13 @@ try {
     Invoke-SandboxGit @('branch', 'integ/s99') $script:box | Out-Null
     Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/x', 'integ/s99') $script:box | Out-Null
     $c1 = Add-Commit 'scripts/build/size_budget.json' $since.AddHours(3) 'eins'
+    # Die Session holt nach dem ersten Beleg fremde Arbeit herein: zwei Commits in integ, darunter eine riskante Datei.
+    Invoke-SandboxGit @('checkout', '-q', 'integ/s99') $script:box | Out-Null
+    $null = Add-Commit 'packages/finance/db/migrations/V046__drop_dead_finance_fns.sql' $since.AddHours(3.2) 'fremd eins'
+    $null = Add-Commit 'fremd.txt' $since.AddHours(3.3) 'fremd zwei'
+    Invoke-SandboxGit @('checkout', '-q', 'feat/x') $script:box | Out-Null
+    $env:GIT_COMMITTER_DATE = Get-Stamp $since.AddHours(3.5); $env:GIT_AUTHOR_DATE = $env:GIT_COMMITTER_DATE
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', 'Merge integ', 'integ/s99') $script:box | Out-Null
     $c2 = Add-Commit 'notes-x.txt' $since.AddHours(4) 'zwei'
     Merge-Branch 'feat/x' $since.AddHours(6)
     Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/y', 'integ/s99') $script:box | Out-Null
@@ -262,10 +300,12 @@ try {
             (New-Entry 'x' (Get-Stamp $since) (Get-Stamp $since.AddHours(1)) (Get-Stamp $since.AddHours(2)) (Get-Stamp $since.AddHours(10)))
             (New-Entry 'y' (Get-Stamp $since) (Get-Stamp $since) $null (Get-Stamp $since.AddHours(8)))
             (New-Entry 'z' (Get-Stamp $since) (Get-Stamp $since.AddHours(5)) (Get-Stamp $since.AddHours(5)) $null)
+            (New-Entry 'w' (Get-Stamp $since.AddHours(20)) (Get-Stamp $since.AddHours(20)) (Get-Stamp $since.AddHours(20)) $null)
+            (New-Entry 'v' (Get-Stamp $since) (Get-Stamp $since) (Get-Stamp $since) (Get-Stamp $since))
         )
     }
     Set-BoxFile '.claude\sprint\s99.json' ($register | ConvertTo-Json -Depth 8)
-    foreach ($e in @(@('x', "code-$c1", $c1, 3), @('x', "code-$c2", $c2, 4), @('x', 'plan-aaaaaaaaaaaa-1', '', 2), @('y', "code-$cy", $cy, 7), @('z', "code-$cz", $cz, 9))) {
+    foreach ($e in @(@('x', "code-$c1", $c1, 3), @('x', "code-$c2", $c2, 4), @('x', 'plan-aaaaaaaaaaaa-1', '', 2), @('y', "code-$cy", $cy, 7), @('z', "code-$cz", $cz, 9), @('w', "code-$cy", $cy, 7), @('v', "code-$('0' * 40)", ('0' * 40), 1), @('v', "code-$cy", $cy, 7))) {
         Set-BoxFile ".claude\sprint\belege\s99\$($e[0])\$($e[1]).json" (@{ bis = $e[2]; geschrieben = (Get-Stamp $since.AddHours($e[3])) } | ConvertTo-Json)
     }
     Set-BoxFile '.claude\sprint\belege\s99\x\plan-fassung-aaaaaaaaaaaa.md' 'erfundener Plan'
@@ -278,6 +318,8 @@ try {
     Check 'Werte des Punkts' ($p[0].package_seconds -eq 14400 -and $p[0].slot_wait_seconds -eq 3600 -and $p[0].check_rounds -eq 3 -and $p[0].fix_commits -eq 1 -and $p[0].way -ceq 'normal' -and $p[0].merged_at_source -ceq 'commit' -and $p[0].owner_wait_seconds -eq 320400 -and $p[0].role -ceq 'work_design') "($($p[0] | ConvertTo-Json -Compress))"
     Check 'unvollstaendiges Paket wird genannt' ((Get-Text $r) -like '*s99-y*laeuft_at*') "($(Get-Text $r))"
     Check 'nicht eingespieltes Paket wird nicht genannt' ((Get-Text $r) -notlike '*s99-z*')
+    Check 'eingespielt, aber nicht fertig: genannt, kein Punkt' ((Get-Text $r) -like '*s99-w*nicht fertig*') "($(Get-Text $r))"
+    Check 'verschwundener Stand eines Belegs haelt den Lauf nicht an' ($r.Code -eq 0 -and (Get-Text $r) -like '*s99-v*nicht mehr da*') "(Exit $($r.Code): $(Get-Text $r))"
     Check 'grosse Owner-Zeit ist nie Fund' (-not $r.Findings.Count -and (Get-Text $r) -like '*Owner-Zeit*') "($($r.Findings -join '; '))"
     Check 'Leerstand: 1 h ein freier Platz bei wartendem Paket, 2 Plaetze, 100 h' ((Get-Line $r 'Leerstand*') -like '*0.5 %*') "($(Get-Line $r 'Leerstand*'))"
     $arch = Join-Path $script:box '.local\sprint-archive\s99'
@@ -313,6 +355,26 @@ try {
     $r = Invoke-Numbers
     Check 'mehr als im vorigen Sprint: Fund' ($r.Code -eq 1 -and ($r.Findings -join "`n") -like '*Fehler nach*' -and ($r.Findings -join "`n") -like '*Korrektur-Versionen*') "(Exit $($r.Code): $($r.Findings -join '; '))"
 
+    Write-Host 'Alter Brief ohne Start:'
+    Set-BoxFile '.claude\sprint\s98.json' (@{ sprint = 's98'; pakete = @(@{ paket = 'alt'; state = 'bereit'; bereit_at = (Get-Stamp $since.AddDays(-30)) }) } | ConvertTo-Json -Depth 5)
+    $r = Invoke-Numbers
+    Check 'liegengebliebener Brief eines frueheren Sprints ist kein Leerstand' ((Get-Line $r 'Leerstand*') -like '*0 %*' -and (Get-Line $r 'Leerstand*') -notlike '*nicht messbar*') "($(Get-Line $r 'Leerstand*'))"
+
+    Write-Host 'Versions-Tags von GitHub:'
+    $upstream = "$($script:box)-origin"
+    $script:boxes.Add($upstream)
+    git clone -q --bare $script:box $upstream
+    $env:GIT_COMMITTER_DATE = Get-Stamp $since.AddHours(8)
+    Invoke-SandboxGit @('tag', '-a', 'v1.2.2', '-m', 'erfunden') $upstream | Out-Null
+    Remove-Item Env:GIT_COMMITTER_DATE
+    Invoke-SandboxGit @('remote', 'add', 'origin', $upstream) $script:box | Out-Null
+    $r = Invoke-Numbers
+    Check 'ein nur bei origin vorhandener Tag zaehlt' ((Get-Line $r 'Korrektur-Versionen*') -like '*jetzt 2*') "($(Get-Line $r 'Korrektur-Versionen*'))"
+    Invoke-SandboxGit @('remote', 'set-url', 'origin', "$upstream-fehlt") $script:box | Out-Null
+    $r = Invoke-Numbers
+    Check 'origin nicht erreichbar: nicht messbar, Exit 2' ($r.Code -eq 2 -and (Get-Line $r 'Korrektur-Versionen*') -like '*nicht messbar*') "(Exit $($r.Code): $(Get-Text $r))"
+    Invoke-SandboxGit @('remote', 'remove', 'origin') $script:box | Out-Null
+
     Write-Host 'Aufruf:'
     $backlog = Join-Path $script:box 'BACKLOG.md'
     [System.IO.File]::WriteAllText($backlog, "# Backlog`n", $u8)
@@ -321,6 +383,9 @@ try {
     $code = $LASTEXITCODE
     Check 'ohne Abruf nie gruen: Exit 2, sagt es' ($code -eq 2 -and ($out -join "`n") -like '*nicht nachgesehen*') "(Exit $code`: $($out -join ' '))"
     Check 'ohne -Record bleibt das Backlog leer' ([System.IO.File]::ReadAllText($backlog) -ceq "# Backlog`n")
+    foreach ($i in 1..2) { $null = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $cli -NoFetch -Record -MainRoot $script:box -ProcessFile (Join-Path $script:box 'process.json') -BacklogFile $backlog) }
+    $entries = @([System.IO.File]::ReadAllLines($backlog) | Where-Object { $_ -like '- [[]Fund*' })
+    Check '-Record zweimal: je Fund eine Zeile, ohne Werte' ($entries.Count -eq 2 -and -not @($entries | Where-Object { $_ -match '\d+ (statt|min|h) ' }).Count) "($($entries -join ' // '))"
     $broken = Join-Path $script:box 'kaputt.json'
     [System.IO.File]::WriteAllText($broken, '{ "limits": { "max_sessions": 2 } }', $u8)
     $out = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $cli -NoFetch -MainRoot $script:box -ProcessFile $broken)

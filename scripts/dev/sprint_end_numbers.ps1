@@ -17,7 +17,7 @@ try {
     $r = Invoke-SprintCloseNumbers -MainRoot $MainRoot -ProcessFile $ProcessFile -NoFetch:$NoFetch
     foreach ($l in $r.Lines) { Write-Output $l }
     foreach ($f in $r.Findings) { Write-Output "FUND: $f" }
-    if ($Record -and $r.Findings.Count) { Add-SprintCloseFindings $r.Findings (Get-SprintMainRoot $MainRoot) $BacklogFile }
+    if ($Record -and $r.Records.Count) { Add-SprintCloseFindings $r.Records (Get-SprintMainRoot $MainRoot) $BacklogFile }
     exit $r.Code
 } catch {
     Write-Output "FEHLER: $($_.Exception.Message)"

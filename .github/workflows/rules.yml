@@ -1,14 +1,15 @@
 # Check "rule-changes" an jeder Anfrage auf main: welche geaenderten Dateien zur geschuetzten Zone und welche zum Wissen gehoeren, mit den
 # geaenderten Zeilen (Rechnung scripts/lib/rule_changes.ps1, Listen in config/process.json). Der Job selbst ist der Check (Anzeigename
 # rule-changes): Titel "changes rules: N files" oder "no rule file", Ergebnis success, failure nur, wenn Rechnung oder Schreiben scheitern.
-# Titel und Liste schreibt das Skript per PATCH in den eigenen Check-Run (job.check_run_id) und in die Job-Zusammenfassung.
+# Titel und Liste schreibt das Skript per PATCH in den eigenen Check-Run (job.check_run_id), in die Job-Zusammenfassung und den Titel
+# als Hinweis (notice) an den Lauf.
 #
 # Kein per API angelegter Check-Run: GitHub haengt ihn an eine beliebige Suite des Kopfs, und ein Pflicht-Check zaehlt nur die neueste
-# Suite je Workflow (Doku "Troubleshooting required status checks"); so fiel er an Anfrage 20 heraus. Kein workflow_run und kein
-# Handstart: Jobs aus diesen Ereignissen erfuellen keinen Pflicht-Check. Neustart = Re-run des Laufs an der Anfrage.
+# Suite je Workflow (Doku "Troubleshooting required status checks"). Kein workflow_run und kein Handstart: Jobs aus diesen Ereignissen
+# erfuellen keinen Pflicht-Check. Neustart = Re-run des Laufs an der Anfrage.
 #
-# pull_request_target ist in oeffentlichen Repos seit 02.12.2026 gesperrt, bis eine Actions-Policy es erlaubt: Die Policy erlaubt nur dieses
-# Ereignis und nur diese Datei (config/process.json github_exceptions). Ohne sie endet der Lauf mit startup_failure.
+# pull_request_target ist in oeffentlichen Repos gesperrt, bis eine Actions-Policy es erlaubt: Die Policy erlaubt nur dieses Ereignis und
+# nur diese Datei (config/process.json github_exceptions). Ohne sie endet der Lauf mit startup_failure.
 # pull_request_target laeuft mit Ablauf-Datei und Stand von main, auch fuer Fork-Anfragen und ohne Freigabe. Darum:
 #  - Checkout ohne ref = Stand von main; das Skript bricht ab, wenn github.ref nicht refs/heads/main ist.
 #  - Von der Anfrage laeuft kein Code: nur git fetch und git diff (ohne externe Diff-Programme, ohne textconv), keine Artefakte.

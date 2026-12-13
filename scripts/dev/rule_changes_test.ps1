@@ -49,7 +49,7 @@ Check 'diff_binaer_ohne_zeilen' ($parsed.Contains('.claude/hooks/x.bin') -and $p
 $files = @('CLAUDE.md', '.claude/rules/sql.md', 'docs/reference/scripts.md', '.claude/hooks/x.bin', 'README.md')
 $r = Get-RuleChangeReport $files $diff $def
 # Ein Job kennt kein neutral: auch mit Regel-Dateien success, die Aussage traegt der Titel.
-Check 'bericht_zone_success_mit_titel' ($r.Conclusion -eq 'success' -and $r.Title -eq 'changes rules: 3 files') $r
+Check 'report_zone_success_with_title' ($r.Conclusion -eq 'success' -and $r.Title -eq 'changes rules: 3 files') $r
 Check 'bericht_zone_und_wissen_getrennt' (($r.Zone -join ',') -eq '.claude/hooks/x.bin,.claude/rules/sql.md,CLAUDE.md' -and ($r.Knowledge -join ',') -eq 'docs/reference/scripts.md') $r
 Check 'bericht_text_mit_zeilen' ($r.Text -match '## Protected zone \(3\)' -and $r.Text -match '## Knowledge \(1\)' -and $r.Text -match '\+neue Regel' -and $r.Text -match '\+Wissen dazu' -and $r.Text -notmatch 'README') $r.Text
 Check 'bericht_binaer_benannt' ($r.Text -match 'x\.bin`\s*\n_no text line') $r.Text
@@ -121,41 +121,49 @@ try {
         $script:patched = @()
         $flow = @(Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -Number '7' -HeadSha $head -CheckRunId '4246' -SummaryFile (& $sum 'flow') -Patch $patch)
         $flowPatched = @($script:patched)
+        $saidOk = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4248' -Patch $patch } 6>&1 | Out-String
+        $saidBad = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha ('0' * 40) -CheckRunId '4249' -Patch $patch } 6>&1 | Out-String
     } finally { Pop-Location }
-    Check 'lauf_aus_ereignis_beschreibt_eigenen_check' ($flow.Count -eq 1 -and $flow[0].Conclusion -eq 'success' -and $flowPatched.Count -eq 1 -and
+    # Der Titel als Hinweis an den Lauf, mit kodiertem Doppelpunkt (sonst endet die Eigenschaft title dort); failure als error.
+    Check 'notice_with_encoded_title' ($saidOk -match '(?m)^::notice title=changes rules%3A 1 file::Protected zone: 1 file\(s\)') $saidOk
+    Check 'failure_is_error_annotation' ($saidBad -match '(?m)^::error title=computation failed::Could not determine') $saidBad
+    Check 'run_from_event_writes_own_check' ($flow.Count -eq 1 -and $flow[0].Conclusion -eq 'success' -and $flowPatched.Count -eq 1 -and
         $flowPatched[0].Uri -eq 'https://api.github.com/repos/example/repo/check-runs/4246') @($flow; $flowPatched)
     $b = $ok.P[0].Body
     # Name gleich dem Anzeigenamen des Jobs und dem Pflicht-Check; Ergebnis und Status setzt der Runner, nie der PATCH.
-    Check 'check_auf_eigenen_check_run' ($ok.P.Count -eq 1 -and $ok.P[0].Uri -eq 'https://api.github.com/repos/example/repo/check-runs/4242' -and @($def.github_gate) -ccontains $b.name -and
+    Check 'patch_targets_own_check_run' ($ok.P.Count -eq 1 -and $ok.P[0].Uri -eq 'https://api.github.com/repos/example/repo/check-runs/4242' -and @($def.github_gate) -ccontains $b.name -and
         -not $b.PSObject.Properties['conclusion'] -and -not $b.PSObject.Properties['status'] -and -not $b.PSObject.Properties['head_sha']) $b
     Check 'check_zaehlt_nur_zone' ($ok.R.Conclusion -eq 'success' -and $b.output.title -eq 'changes rules: 1 file' -and $b.output.text -match '\+Regel neu' -and $b.output.summary -match 'from main') $b.output
     Check 'check_rechnet_mit_main_vom_checkout' ($ok.R.Zone -contains 'CLAUDE.md' -and $ok.R.Zone.Count -eq 1) $ok.R
     $s = & $sumText 'ok'
-    Check 'zusammenfassung_mit_titel_und_liste' ($s -match '(?m)^# rule-changes: changes rules: 1 file\s*$' -and $s -match '## Protected zone \(1\)' -and $s -match '\+Regel neu' -and $s -match 'no code') $s
+    Check 'job_summary_has_title_and_list' ($s -match '(?m)^# rule-changes: changes rules: 1 file\s*$' -and $s -match '## Protected zone \(1\)' -and $s -match '\+Regel neu' -and $s -match 'no code') $s
     Check 'neuer_kopf_heisst_failure' ($bad.R.Conclusion -eq 'failure' -and $bad.P.Count -eq 1 -and $bad.P[0].Body.output.summary -match 'is now' -and (& $sumText 'bad') -match 'computation failed') $bad.P
     Check 'nummer_nur_ziffern' ($inj.R.Conclusion -eq 'failure' -and $inj.P.Count -eq 1 -and $inj.P[0].Body.output.summary -match 'not readable') $inj.P
     Check 'name_mit_anfuehrungszeichen_ist_zone' ($odd.R.Conclusion -eq 'success' -and $odd.R.Zone -contains '.claude/skills/a"b/SKILL.md' -and
         $odd.R.Text -match '\+Neue Regel') $odd.R
     # Ohne lesbare Kennung kein Netz-Aufruf: ein PATCH auf eine fremde oder erfundene Kennung waere ein Schreibzugriff auf einen anderen Check.
-    Check 'check_run_kennung_nur_ziffern' ($noId.R.Conclusion -eq 'failure' -and $noId.P.Count -eq 0 -and $badId.R.Conclusion -eq 'failure' -and $badId.P.Count -eq 0 -and
+    Check 'check_run_id_digits_only' ($noId.R.Conclusion -eq 'failure' -and $noId.P.Count -eq 0 -and $badId.R.Conclusion -eq 'failure' -and $badId.P.Count -eq 0 -and
         (& $sumText 'noid') -match 'job\.check_run_id') @($noId.R, $badId.R)
-    Check 'patch_fehler_heisst_failure' ($patchFail.Conclusion -eq 'failure' -and (& $sumText 'patchfail') -match 'Writing the check output failed' -and (& $sumText 'patchfail') -match '\+Regel neu') $patchFail
+    Check 'patch_error_is_failure' ($patchFail.Conclusion -eq 'failure' -and (& $sumText 'patchfail') -match 'Writing the check output failed' -and (& $sumText 'patchfail') -match '\+Regel neu') $patchFail
     Check 'kopf_nicht_ausgecheckt' ("$(& git -C $main rev-parse HEAD)".Trim() -ne $head) $null
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
+
+# Kodierung der Workflow-Befehle: Zeilenumbruch und % immer, : und , nur in Eigenschaften.
+Check 'command_value_encoding' ((ConvertTo-RuleCommandValue "a:b,c`n50%" -Property) -ceq 'a%3Ab%2Cc%0A50%25' -and (ConvertTo-RuleCommandValue "a:b,c`r`n") -ceq 'a:b,c%0D%0A') $null
 
 # Lauf nur von main: sonst kaemen Skript und Zonen-Liste aus dem gewaehlten Zweig.
 $script:patched = @()
 $err = try { Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/feat/x' -Number '7' -HeadSha ('a' * 40) -CheckRunId '1' -Patch $patch; $null } catch { "$_" }
-Check 'lauf_nicht_von_main_wirft_ohne_post' ($err -match 'refs/heads/main' -and $script:patched.Count -eq 0) $err
+Check 'run_not_from_main_throws_without_patch' ($err -match 'refs/heads/main' -and $script:patched.Count -eq 0) $err
 
 # --- rules.yml: kein Code der Anfrage, enge Rechte -------------------------------------------------------------------------
 $wf = [System.IO.File]::ReadAllText((Join-Path $Root '.github/workflows/rules.yml'), $u8)
 $on = [regex]::Match($wf, '(?ms)^on:\s*\n(.*?)(?=^\S)').Groups[1].Value
-Check 'ausloeser_nur_pull_request_target_auf_main' (@([regex]::Matches($on, '(?m)^  [a-z_]+:')).Count -eq 1 -and $on -match '(?m)^  pull_request_target:' -and
+Check 'trigger_only_pull_request_target_on_main' (@([regex]::Matches($on, '(?m)^  [a-z_]+:')).Count -eq 1 -and $on -match '(?m)^  pull_request_target:' -and
     $on -match '(?m)^    types: \[opened, synchronize, reopened, edited\]\s*$' -and $on -match '(?m)^    branches: \[main\]\s*$') $on
 # Ein Job mit if: endete bei falscher Bedingung als skipped und ueberdeckte das Ergebnis am selben Kopf.
-Check 'job_heisst_rule_changes_ohne_bedingung' ($wf -match '(?m)^    name: rule-changes\s*$' -and @($def.github_gate) -ccontains 'rule-changes' -and $wf -notmatch '(?m)^\s+if:') $null
-Check 'neuer_push_bricht_alten_lauf_ab' ($wf -match 'group: rules-\$\{\{ github\.event\.pull_request\.number \}\}' -and $wf -match '(?m)^  cancel-in-progress: true\s*$') $null
+Check 'job_named_rule_changes_without_condition' ($wf -match '(?m)^    name: rule-changes\s*$' -and @($def.github_gate) -ccontains 'rule-changes' -and $wf -notmatch '(?m)^\s+if:') $null
+Check 'new_push_cancels_old_run' ($wf -match 'group: rules-\$\{\{ github\.event\.pull_request\.number \}\}' -and $wf -match '(?m)^  cancel-in-progress: true\s*$') $null
 Check 'workflow_ohne_rechte_job_nur_lesen_und_checks' ($wf -match '(?m)^permissions: \{\}' -and $wf -match '(?m)^      contents: read\s*$' -and $wf -match '(?m)^      checks: write\s*$' -and
     @([regex]::Matches($wf, '(?m)^      [a-z-]+: (read|write)\b')).Count -eq 2) $null
 Check 'checkout_ohne_ref_und_ohne_zugang' ($wf -notmatch '(?m)^\s+ref:' -and $wf -match 'persist-credentials: false' -and @([regex]::Matches($wf, 'uses: ')).Count -eq 1) $null

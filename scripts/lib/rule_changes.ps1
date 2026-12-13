@@ -130,10 +130,21 @@ function Invoke-RuleCheck {
         $md = "# rule-changes: $($r.Title)`n`n$($r.Summary)`n`n$($r.Text)`n"
         [System.IO.File]::AppendAllText($SummaryFile, $md, [System.Text.UTF8Encoding]::new($false))
     }
+    # Hinweis an den Lauf: steht auf der Lauf-Seite und im Checks-Tab der Anfrage, auch wo die Ausgabe des Job-Check-Runs nicht erscheint.
+    $kind = if ($r.Conclusion -eq 'failure') { 'error' } else { 'notice' }
+    Write-Host "::${kind} title=$(ConvertTo-RuleCommandValue $r.Title -Property)::$(ConvertTo-RuleCommandValue $r.Summary)"
     Write-Host "rule-changes: $($r.Conclusion) - $($r.Title)"
     Write-Host $r.Summary
     if ($r.Text) { Write-Host $r.Text }
     return $r
+}
+
+# Wert fuer einen Workflow-Befehl (::notice title=...::...): % und Zeilenumbrueche immer, in Eigenschaften auch : und , kodiert
+# (Kodierung von @actions/core); sonst endet der Titel "changes rules: N files" am ersten Doppelpunkt.
+function ConvertTo-RuleCommandValue([string]$Value, [switch]$Property) {
+    $v = $Value.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+    if ($Property) { $v = $v.Replace(':', '%3A').Replace(',', '%2C') }
+    return $v
 }
 
 function Get-RuleApiHeaders([string]$Token) {
@@ -141,7 +152,7 @@ function Get-RuleApiHeaders([string]$Token) {
 }
 
 # Einstieg fuer rules.yml. $Ref ist github.ref des Laufs: Nur auf main sind Ablauf-Datei, Skript und Zonen-Liste die des Hauptstands
-# (pull_request_target setzt seit 12/2025 immer den Standard-Zweig; die Pruefung haelt das fest). Nummer und Kopf kommen aus dem Ereignis.
+# (pull_request_target setzt den Standard-Zweig; die Pruefung haelt das fest). Nummer und Kopf kommen aus dem Ereignis.
 function Invoke-RuleWorkflow {
     param([Parameter(Mandatory)][string]$Repo, [string]$Ref, [string]$Number, [string]$HeadSha, [string]$CheckRunId, [string]$SummaryFile, [string]$Token, [scriptblock]$Patch)
     if ($Ref -ne 'refs/heads/main') { throw "Run on '$Ref' instead of refs/heads/main: script and zone list would not come from main" }

@@ -18,7 +18,7 @@ $SprintClosePullRequest = [ordered]@{
 $SprintCloseGaps = @(
     'wer die Regeln umgehen darf (Ausnahmen)', 'Zahl der Deploy-Schlüssel', 'Namen der Umgebungs-Schlüssel', 'Rechte der Pakete im Register',
     'Repo-Einstellungen', 'Rechte der App-Kennung', 'klassische Tokens und der gh-Eintrag am Rechner',
-    'Actions-Policy, die pull_request_target nur fuer .github/workflows/rules.yml erlaubt (von Hand pruefen: Settings, Actions, Policies)')
+    'Actions-Policy, die pull_request_target nur für .github/workflows/rules.yml erlaubt (Settings, Actions, Policies)')
 
 function Test-SprintCloseRuleRef([object[]]$Refs, [string[]]$Patterns) { return [bool]@($Patterns | Where-Object { $Refs -ccontains $_ }).Count }
 

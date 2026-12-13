@@ -317,10 +317,11 @@ policy allows only this event and only this workflow file. The job runs the work
 protected-zone list from `main`, only fetches and diffs the head of the pull request (no code of the pull request
 runs) and writes the title ("changes rules: N files" or "no rule file") and the changed lines of the protected zone
 and the knowledge files (`config/process.json` `protected_zone`, `knowledge`) into its own check run and into the
-job summary on the run page (`scripts/lib/rule_changes.ps1`). It ends `success`, and `failure` only when the
-computation or writing the output fails. A check run created through the API is not used: GitHub may attach it to
-any check suite of the commit, and a required check only counts the newest suite of each workflow. To run it again,
-re-run the job on the pull request; a manual start would not count for the required check.
+job summary on the run page (`scripts/lib/rule_changes.ps1`); the title also appears as a notice on the run. It ends
+`success`, and `failure` only when the computation or writing the output fails. A check run created through the API
+is not used: GitHub may attach it to any check suite of the commit, and a required check only counts the newest suite
+of each workflow. A re-run of the job on the pull request runs the check again; a manual start does not count for
+the required check.
 
 The maintainer's Claude sessions reach GitHub only through the GitHub App `life-agents-claude`; its allowed and
 forbidden permissions are listed in `config/process.json` (`app_permissions`). Workflow runs from outside

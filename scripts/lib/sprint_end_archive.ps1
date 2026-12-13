@@ -5,7 +5,7 @@
 # schreibt die naechste Sprint-Leitung neu. Alles bleibt ausserhalb des Repos. Dot-sourcen; Einstieg scripts/dev/sprint_end_archive.ps1.
 # Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
 . (Join-Path $PSScriptRoot 'sprint_end_common.ps1')
-. (Join-Path $PSScriptRoot 'tagebuch.ps1')   # Test-Tagebuch
+. (Join-Path $PSScriptRoot 'journal.ps1')   # Test-Journal
 
 # Abschnitte des Stands, die in die Uebergabe gehen (Anfang der Ueberschrift).
 $SprintCloseHandoverSections = '## Sperren', '## Merge-Reihenfolge', '## Owner-Freigaben', '## Wartet auf den Owner'
@@ -56,13 +56,13 @@ function Invoke-SprintCloseArchive {
     if (-not [System.IO.File]::Exists($standFile)) { $lines.Add("Stand fehlt: $standFile"); return (& $done 2) }
     $info = Get-SprintCloseInfo $main $standFile $Sprint
 
-    $diary = Get-TagebuchPath $main
+    $diary = Get-JournalPath $main
     $journal = Join-Path $main '.claude\plans\leitung-journal.md'
     $hasDiary = [System.IO.File]::Exists($diary)
     if ($hasDiary) {
-        $check = Test-Tagebuch $main
+        $check = Test-Journal $main
         if ($check.Findings.Count) {
-            $lines.Add('Tagebuch fehlerhaft, nichts archiviert (scripts/dev/tagebuch_check.ps1):')
+            $lines.Add('Tagebuch fehlerhaft, nichts archiviert (scripts/dev/journal_check.ps1):')
             foreach ($f in $check.Findings) { $lines.Add("  Zeile $($f.Line): $($f.Kind) $($f.Name)") }
             return (& $done 1)
         }

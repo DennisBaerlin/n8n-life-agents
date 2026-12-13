@@ -338,7 +338,7 @@ try {
         New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
         $prev = if (Test-Path $f) { @([System.IO.File]::ReadAllLines($f))[-1] } else { '' }
         $body = "- $When | $Art | $Bezug | erfunden"
-        [System.IO.File]::AppendAllText($f, "$body | $(Get-TagebuchKette $prev $body)`n", $u8)
+        [System.IO.File]::AppendAllText($f, "$body | $(Get-JournalChain $prev $body)`n", $u8)
     }
     Add-Diary ($since.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss'+00:00'", $inv)) 'Einspielen' 's99-x abcdefabcdef'
     $null = Invoke-Numbers

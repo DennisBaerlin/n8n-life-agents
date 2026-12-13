@@ -8,7 +8,7 @@
 # Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
 . (Join-Path $PSScriptRoot 'sprint_end_common.ps1')
 . (Join-Path $PSScriptRoot 'sprint_evidence.ps1')   # Belege, Register, Get-SprintWay
-. (Join-Path $PSScriptRoot 'tagebuch.ps1')          # Get-TagebuchKette, Zeilen "Einspielen" und "Gehakt"
+. (Join-Path $PSScriptRoot 'journal.ps1')          # Get-JournalChain, Zeilen "Einspielen" und "Gehakt"
 . (Join-Path $PSScriptRoot 'gate_timing.ps1')       # Get-GateRunTiming, Get-GateMedian
 . (Join-Path $PSScriptRoot 'ci_wait.ps1')           # Test-CiPartialRun
 . (Join-Path $PSScriptRoot 'github_public.ps1')
@@ -22,12 +22,12 @@ function ConvertTo-SprintCloseStamp([datetime]$Utc) { return $Utc.ToUniversalTim
 
 # -> Broken (erste Zeile, an der die Kette reisst, sonst 0), Points, Last (letzte rohe Zeile).
 function Read-SprintCloseSeries([string]$File) {
-    $lines = Split-TagebuchText (Read-SprintCloseText $File)
+    $lines = Split-JournalText (Read-SprintCloseText $File)
     $points = [System.Collections.Generic.List[object]]::new()
     $prev = ''
     for ($i = 0; $i -lt $lines.Count; $i++) {
         $m = [regex]::Match($lines[$i], $SprintCloseChainRx)
-        if (-not $m.Success -or $m.Groups['chain'].Value -cne (Get-TagebuchKette $prev ($m.Groups['head'].Value + '}'))) {
+        if (-not $m.Success -or $m.Groups['chain'].Value -cne (Get-JournalChain $prev ($m.Groups['head'].Value + '}'))) {
             return [pscustomobject]@{ Broken = $i + 1; Points = @(); Last = '' }
         }
         $points.Add(($lines[$i] | ConvertFrom-Json -DateKind String))
@@ -51,7 +51,7 @@ function Add-SprintClosePoints([string]$Main, [string]$File, [object[]]$Points) 
             foreach ($p in $Points) {
                 if (-not $have.Add("$($p.key)")) { continue }
                 $body = ConvertTo-Json -InputObject $p -Compress -Depth 5
-                $line = $body.Substring(0, $body.Length - 1) + ',"chain":"' + (Get-TagebuchKette $prev $body) + '"}'
+                $line = $body.Substring(0, $body.Length - 1) + ',"chain":"' + (Get-JournalChain $prev $body) + '"}'
                 $null = $text.Append($line).Append("`n")
                 $prev = $line; $count++
             }
@@ -162,11 +162,11 @@ function Get-SprintCloseRequestPoints([string]$Slug, [scriptblock]$Rest) {
 
 # --- Arbeitspakete -------------------------------------------------------------------------------------------------
 
-# Zeilen des Tagebuchs als Objekte (At in UTC). Die Kette prueft scripts/dev/tagebuch_check.ps1, hier wird nur gelesen.
+# Zeilen des Tagebuchs als Objekte (At in UTC). Die Kette prueft scripts/dev/journal_check.ps1, hier wird nur gelesen.
 function Get-SprintCloseDiary([string]$Main) {
-    $file = Get-TagebuchPath $Main
-    foreach ($line in (Split-TagebuchText (Read-SprintCloseText $file))) {
-        $m = [regex]::Match($line, $TagebuchLineRx)
+    $file = Get-JournalPath $Main
+    foreach ($line in (Split-JournalText (Read-SprintCloseText $file))) {
+        $m = [regex]::Match($line, $JournalLineRx)
         if (-not $m.Success) { continue }
         $at = [System.DateTimeOffset]::MinValue
         if (-not [System.DateTimeOffset]::TryParseExact($m.Groups['body'].Value.Substring(2, 25), 'yyyy-MM-dd HH:mm:sszzz', [cultureinfo]::InvariantCulture, 'None', [ref]$at)) { continue }
@@ -231,7 +231,7 @@ function Get-SprintClosePackagePoints([string]$Main, $Def, [object[]]$Have) {
             if ($known.Contains($label) -or -not $pk.start.commit) { continue }
             $evidence = Join-Path $dir "belege\$sprint\$($pk.paket)"
             $names = @(if ([System.IO.Directory]::Exists($evidence)) { [System.IO.Directory]::GetFiles($evidence, '*.json') | ForEach-Object { [System.IO.Path]::GetFileName($_) } })
-            $names = @($names | Where-Object { $_ -cmatch $TagebuchEvidenceRx -and -not $_.StartsWith('freigabe-', [StringComparison]::Ordinal) })
+            $names = @($names | Where-Object { $_ -cmatch $JournalEvidenceRx -and -not $_.StartsWith('freigabe-', [StringComparison]::Ordinal) })
             $code = @($names | Where-Object { $_ -cmatch '^code-[0-9a-f]{40}\.json\z' } | ForEach-Object { Read-SprintJson (Join-Path $evidence $_) } | Sort-Object { "$($_.geschrieben)" })
             if (-not $code.Count) { if ($pk.state -eq 'fertig') { $out.Incomplete.Add("$label`: ohne Code-Beleg") }; continue }
             $first = "$($code[0].bis)"; $last = "$($code[-1].bis)"; $start = "$($pk.start.commit)"

@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
 Clear-GitEnvironment
-. (Join-Path $PSScriptRoot '..\lib\tagebuch.ps1')
+. (Join-Path $PSScriptRoot '..\lib\journal.ps1')
 $script:failed = 0
 $u8 = [System.Text.UTF8Encoding]::new($false)
 $cli = Join-Path $PSScriptRoot 'sprint_end_archive.ps1'
@@ -66,8 +66,8 @@ try {
     Check 'Plaene mit -2 im Namen bekommen keine Scheinkopie' (-not @(Get-ChildItem (Join-Path $box "$arch\plans") -Filter '*~*').Count)
 
     Write-Host 'Tagebuch:'
-    $null = Add-TagebuchLine $box 'Gehakt' '-' 'erfunden eins'
-    $null = Add-TagebuchLine $box 'Gehakt' '-' 'erfunden zwei'
+    $null = Add-JournalLine $box 'Gehakt' '-' 'erfunden eins'
+    $null = Add-JournalLine $box 'Gehakt' '-' 'erfunden zwei'
     $r = Run
     Check 'saubere Kette: Tagebuch im Archiv, Datei laeuft weiter' ($r.Code -eq 0 -and (Get-BoxText "$arch\tagebuch.md") -like '*erfunden zwei*' -and (Get-BoxText '.claude\sprint\tagebuch.md')) "(Exit $($r.Code): $($r.Text))"
     $diary = Get-BoxText '.claude\sprint\tagebuch.md'

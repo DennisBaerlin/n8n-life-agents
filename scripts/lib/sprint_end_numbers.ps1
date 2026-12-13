@@ -139,7 +139,7 @@ function Get-SprintCloseIdleShare([string]$Main, [string]$Sprint, [int]$Slots, [
 # Fehler nach einer Version: Tagebuch-Zeilen "Gehakt", deren Bezug genau vX.Y.Z ist. $null, solange die Leitung das nicht fuehrt.
 function Get-SprintCloseVersionErrors([string]$Main, $Measure, [string]$Sprint, [datetime]$Since) {
     $from = $Measure.version_errors_from_sprint
-    if ($null -eq $from -or [int]$Sprint.Substring(1) -lt $from -or -not [System.IO.File]::Exists((Get-TagebuchPath $Main))) { return $null }
+    if ($null -eq $from -or [int]$Sprint.Substring(1) -lt $from -or -not [System.IO.File]::Exists((Get-JournalPath $Main))) { return $null }
     return @(Get-SprintCloseDiary $Main | Where-Object { $_.Art -ceq 'Gehakt' -and $_.At -ge $Since -and $_.Bezug -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+\z' }).Count
 }
 

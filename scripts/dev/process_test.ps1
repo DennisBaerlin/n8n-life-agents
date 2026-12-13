@@ -4,12 +4,17 @@
 # .claude/settings.json und gegen den Dateifilter des Hakens process-test. Gegenfaelle laufen an verdorbenen Kopien.
 # Was ein Skript der Zone nachlaedt, gehoert zur Zone, ohne Ausnahmeliste. Gezaehlt wird, was geladen oder ausgefuehrt wird,
 # nicht was nur gelesen oder genannt wird.
-# Usage: .\scripts\dev\process_test.ps1   Exit-Code = Anzahl roter Faelle. Kein Netz, kein Docker.
+# Namen an den bewachten Stellen sind englisch: nur a-z, 0-9, - und _, kein gesperrter deutscher Wortstamm ausser dem Bestand in
+# names.legacy (er darf nur kuerzer werden). Grenze: Ein neues deutsches Wort ohne gesperrten Stamm faellt nur der Pruefung Code auf.
+# Usage: .\scripts\dev\process_test.ps1 [-NamesOnly]   Exit-Code = Anzahl roter Faelle. Kein Netz, kein Docker.
+#        -NamesOnly laesst nur die Namens-Faelle laufen (Haken names-test).
+param([switch]$NamesOnly)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $u8 = [System.Text.UTF8Encoding]::new($false)
 . (Join-Path $Root 'scripts/lib/process.ps1')
+. (Join-Path $Root 'scripts/lib/ci_workflow.ps1')
 $script:failed = 0
 
 function Check([string]$Name, [bool]$Ok, $Detail) {
@@ -318,6 +323,88 @@ $settings = [System.IO.File]::ReadAllText((Join-Path $Root '.claude/settings.jso
 $precommit = [System.IO.File]::ReadAllText((Join-Path $Root '.pre-commit-config.yaml'), $u8)
 $filter = Get-HookFilter $precommit
 $file = Join-Path $Root 'config/process.json'
+
+# --- Namen an den bewachten Stellen -------------------------------------------------------------------------------
+$NameExceptions = 'CLAUDE', 'Explore'   # von Claude Code vorgegeben
+# Sollwert: names.legacy darf nur kuerzer werden. Die Eintraege ab 'sicht' (Beleg-Namen, Weg-Arten, Flaechen) kommen an den bewachten
+# Stellen nicht vor; sie stehen als deutscher Bestand in der Liste, damit sie niemand als unbenutzt streicht.
+$LegacyNames = 'leitung', 'unter-session', 'lage', 'lage_test', 'auslastung', 'auslastung_test', 'owner_vermerk', 'klick', 'freigabe',
+    'regeln-rechnen', 'regeln', 'sicht', 'paritaet', 'datenschutz', 'recherche', 'bezahlt', 'rechnen', 'datenbank', 'anmeldung', 'ablaeufe',
+    'werkzeug', 'paket', 'sichtbares', 'textkatalog', 'karten', 'gestaltung', 'installer-meldungen', 'bot-profil', 'doku-seite'
+
+# Je Name ein Eintrag: Skill-Ordner, Agenten, Ordner und Dateien unter scripts/, Workflow-Datei-, Ablauf-, Job- und Check-Namen,
+# name und group der Skills und die Pflicht-Checks in github_gate.
+function Get-WatchedNames($Def, [string[]]$Tracked, [hashtable]$Workflows) {
+    foreach ($f in $Tracked) {
+        if ($f -cmatch '^\.claude/skills/([^/]+)/') { @{ n = $Matches[1]; at = '.claude/skills' } }
+        elseif ($f -cmatch '^\.claude/agents/(.+)\.md$') { @{ n = $Matches[1]; at = '.claude/agents' } }
+        elseif ($f -cmatch '^scripts/') { foreach ($s in ($f -replace '\.[^./]+$') -split '/' | Select-Object -Skip 1) { @{ n = $s; at = $f } } }
+    }
+    foreach ($w in $Workflows.GetEnumerator()) {
+        @{ n = $w.Key -replace '\.ya?ml$'; at = '.github/workflows' }
+        $lines = $w.Value -split "`r?`n"
+        $values = @($lines -cmatch '^name:' -replace '^name:')
+        foreach ($job in Get-WorkflowJobBlocks $lines) {
+            @{ n = $job.Name; at = "$($w.Key) Job" }
+            $child = [regex]::Match(($job.Block | Select-Object -Skip 1 | Where-Object { $_.Trim() } | Select-Object -First 1), '^ *').Value
+            $values += @($job.Block -cmatch "^${child}name:" -replace '^\s*name:')
+        }
+        foreach ($v in $values) {
+            # Ein Ausdruck traegt die Namen als Zeichenketten; der Text daneben ist selbst ein Name. {0} ist ein Platzhalter.
+            $names = @([regex]::Matches($v, '\$\{\{.*?\}\}') | ForEach-Object { [regex]::Matches($_.Value, "'([^']*)'") } | ForEach-Object { $_.Groups[1].Value -replace '\{\d+\}' })
+            $names += ($v -replace '\$\{\{.*?\}\}').Trim().Trim('"', "'")
+            foreach ($n in $names | Where-Object { $_ }) { @{ n = $n; at = "$($w.Key) name" } }
+        }
+    }
+    foreach ($k in $Def.skills) { @{ n = "$($k.name)"; at = 'process.json skills' }; @{ n = "$($k.group)"; at = 'process.json skills group' } }
+    foreach ($g in $Def.github_gate) { @{ n = "$g"; at = 'process.json github_gate' } }
+}
+
+# Alle Verstoesse als Texte; leer = die Namen sind in Ordnung.
+function Get-NameProblems($Def, [string[]]$Tracked, [hashtable]$Workflows) {
+    $legacy = @($Def.names.legacy | Where-Object { $_ })
+    $stems = @($Def.names.blocked_stems | Where-Object { $_ })
+    if (-not $legacy.Count -or -not $stems.Count) { 'names: legacy und blocked_stems noetig'; return }
+    foreach ($e in $legacy) { if ($e -cnotin $LegacyNames) { "names.legacy: $e ist neu; die Liste darf nur kuerzer werden" } }
+    # Stamm am Anfang eines durch - oder _ getrennten Teils.
+    $stemRx = [regex]::new("(?<=^|[-_])(?:$(($stems | ForEach-Object { [regex]::Escape($_) }) -join '|'))")
+    foreach ($w in Get-WatchedNames $Def $Tracked $Workflows) {
+        if ($w.n -cin $NameExceptions) { continue }
+        if ($w.n -cnotmatch '^[a-z0-9_-]+$') { "Name $($w.n) ($($w.at)): nur a-z, 0-9, - und _"; continue }
+        if ($w.n -cin $legacy) { continue }
+        $hit = $stemRx.Match($w.n)
+        if ($hit.Success) { "Name $($w.n) ($($w.at)): deutscher Wortstamm '$($hit.Value)', neue Namen sind englisch" }
+    }
+}
+
+$workflows = @{}
+foreach ($f in @($tracked -cmatch '^\.github/workflows/[^/]+\.ya?ml$')) { $workflows[(Split-Path $f -Leaf)] = [System.IO.File]::ReadAllText((Join-Path $Root $f), $u8) }
+$nameProblems = @(Get-NameProblems (Get-ProcessDef) $tracked $workflows | Select-Object -Unique)
+Check 'namen_ohne_verstoss' (-not $nameProblems.Count) $nameProblems
+
+function Test-NameRed([string]$Name, [string]$Expect, [scriptblock]$Break, [string[]]$Files = @(), [hashtable]$Flows = @{}) {
+    $copy = Get-ProcessDef
+    if ($Break) { & $Break $copy }
+    $found = @(Get-NameProblems $copy ($tracked + $Files) ($workflows + $Flows))
+    Check "rot $Name" ([bool]($found -cmatch $Expect)) $found
+}
+# (a) Zeichen
+Test-NameRed 'name_grossbuchstabe' 'Name Neu_lint .*nur a-z' -Files 'scripts/dev/Neu_lint.ps1'   # lint-ignore: erfundener Pfad
+Test-NameRed 'name_umlaut' 'Name prüfen .*nur a-z' -Files '.claude/skills/prüfen/SKILL.md'
+Test-NameRed 'name_gate_mit_leerzeichen' 'Name alle checks .*nur a-z' { param($d) $d.github_gate += 'alle checks' }
+# (b) deutscher Wortstamm, je Art von Stelle
+Test-NameRed 'stamm_skript' "Name neue_pruefung .*Wortstamm 'pruefung'" -Files 'scripts/dev/neue_pruefung.ps1'
+Test-NameRed 'stamm_skill' "Name routine-kosten-neu .*Wortstamm 'kosten'" -Files '.claude/skills/routine-kosten-neu/SKILL.md'
+Test-NameRed 'stamm_job' "Name sperre-freigabe \(neu\.yml Job\).*Wortstamm 'freigabe'" -Flows @{ 'neu.yml' = "jobs:`n  sperre-freigabe:`n    runs-on: x`n" }
+Test-NameRed 'stamm_check_name' "Name paket-teil .*Wortstamm 'paket'" -Flows @{ 'neu.yml' = "jobs:`n  a:`n    name: `${{ inputs.x && 'paket-teil' || 'a' }}`n" }
+Test-NameRed 'stamm_workflow_datei' "Name doku \(\.github/workflows\).*Wortstamm 'doku'" -Flows @{ 'doku.yml' = "jobs:`n" }
+Test-NameRed 'bestand_nur_ueber_die_liste' "Name lage \(.*Wortstamm 'lage'" { param($d) $d.names.legacy = @($d.names.legacy | Where-Object { $_ -cne 'lage' }) }
+Test-NameRed 'bestand_gewachsen' 'neue_pruefung ist neu; die Liste darf nur kuerzer' { param($d) $d.names.legacy += 'neue_pruefung' }
+Test-NameRed 'names_fehlt' 'blocked_stems noetig' { param($d) $d.PSObject.Properties.Remove('names') }
+if ($NamesOnly) {
+    if ($script:failed) { Write-Host "process_test (Namen): $($script:failed) rot" -ForegroundColor Red } else { Write-Host 'process_test (Namen): gruen' -ForegroundColor Green }
+    exit ([Math]::Min($script:failed, 255))
+}
 
 # --- die echte Datei ----------------------------------------------------------------------------------------------
 $def = Get-ProcessDef

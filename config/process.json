@@ -251,6 +251,19 @@
     "exclude": ["scripts/dev/*_test.ps1", "tests/*/**"]
   },
   "knowledge": ["*/**/CLAUDE.md", "docs/reference/**"],
+  "names": {
+    "legacy": [
+      "leitung", "unter-session", "lage", "lage_test", "auslastung", "auslastung_test", "owner_vermerk", "klick", "freigabe", "regeln-rechnen",
+      "regeln", "sicht", "paritaet", "datenschutz", "recherche", "bezahlt", "rechnen", "datenbank", "anmeldung", "ablaeufe", "werkzeug", "paket",
+      "sichtbares", "textkatalog", "karten", "gestaltung", "installer-meldungen", "bot-profil", "doku-seite"
+    ],
+    "blocked_stems": [
+      "ablaeuf", "ablauf", "anmeldung", "auslastung", "bau", "befunde", "beleg", "bericht", "bestand", "bezahlt", "datenbank", "datenschutz", "doku",
+      "einspiel", "freigabe", "gestaltung", "karte", "klick", "kosten", "lage", "leitung", "meldung", "monat", "oberflaeche", "paket", "paritaet",
+      "pruefung", "rahmen", "rechnen", "recherche", "regel", "routinen", "rueckblick", "seite", "sicht", "tagebuch", "textkatalog", "uebersicht",
+      "vermerk", "weg", "werkzeug", "wissen", "woche"
+    ]
+  },
   "github_gate": ["prek", "gitleaks", "free-gates-result", "genericity-result", "regeln"],
   "app_permissions": {
     "app": "life-agents-claude",

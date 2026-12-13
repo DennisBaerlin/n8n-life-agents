@@ -1636,6 +1636,13 @@ repos:
         # Geschuetzte Zone und Grenz-Dateien; ob der Filter jede getrackte davon trifft, prueft der Test selbst.
         files: ^(config/(process\.json|standing-approvals\.md)$|\.claude/|\.pre-commit-config\.yaml$|\.github/(workflows/|CODEOWNERS$)|(.*/)?CLAUDE\.md$|docs/reference/(ui|sessions)\.md$|scripts/(app_window_commit_guard|check_ci_status|install_git_hooks|main_push_guard|owner_fact_lint|preview_review_stamp|privacy_lint|privacy_outgoing|privacy_review_stamp|ratchet_guard|release_notes_check|release_overview|release_pin_guard|ui_text_review_stamp)\.ps1$|scripts/dev/(answer_guard|backlog_show|lead_handover_guard|notify_command_guard|process_test|release_ready|release_text|routine_check|sprint_end_stop|workflow_run)\.ps1$|scripts/lib/(answer_guard|backlog|bounded_process|ci_required_run|ci_wait|devenv|docker_cleanup_select|dotenv|github_app|github_app_cli|github_runs|glob|hook_runner|lead_start_text|lint_allowlist|live_read|local_runs|main_push|owner_machine|owner_vermerk|preview_review|process|ratchet|release_images|release_overview|release_ready|release_tag|rule_changes|rule_guards|session_status|sprint_end|sprint_end_data|sprint_end_order|substrate_reservations|test_capacity|ui_text_review|version_pins)\.ps1$|scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json$|tests/util/[^/]*allowlist[^/]*\.json$)
 
+      - id: names-test
+        priority: 10
+        name: names_test (names of skills, agents, scripts, workflows, jobs and checks are English - charset and blocked German word stems, the German stock list only shrinks; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/process_test.ps1 -NamesOnly
+        pass_filenames: false
+        files: ^(\.claude/(skills|agents)/|scripts/|\.github/workflows/|config/process\.json$)
       - id: app-window-commit-guard
         priority: 10
         name: app_window_commit_guard (a commit from a Claude session that touches the Mini App needs the open app window; sees the staged state, also after git add in the same command or a generator run)

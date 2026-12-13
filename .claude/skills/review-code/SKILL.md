@@ -22,6 +22,7 @@ Nur Richtigkeit, kein Stil.
 2. `code-check`: Der Diff erfüllt das „Fertig ist es, wenn“ der Story.
 3. `code-check`: Der Diff baut, was der Plan sagt. Kein Plan-Schritt fehlt, und nichts ist gebaut, was der Plan nicht nennt. Bei `Plan: keiner` entfällt der Punkt und steht unter `Nicht geprüft:`; Punkt 2 und 4 bleiben Pflicht.
 4. `code-check`, fester Punkt: Sagt eine geänderte Zeile einer Session, wie sie sich verhalten soll? Außerhalb der geschützten Zone ist jede solche Zeile ein Fund, auch in Kommentaren, Test-Notizen und Wissens-Dateien. Das ergänzt `scripts/dev/knowledge_check.ps1`, das nur Ablauf-Wörter findet.
+5. `code-check`: Neue Namen im Diff sind englisch (Root-`CLAUDE.md` *Sprachpolitik*, Zeile Code-Identifier). Deutsch bleibt nur, was `names.legacy` in `config/process.json` nennt; die Liste wird nie länger.
 
 ## Ergebnis
 

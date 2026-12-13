@@ -55,7 +55,7 @@ Privates Artefakt, Titel `Befunde KW <nn>`, einfache deutsche Sprache (Fachbegri
 
 1. **Kurzfazit** (3 Sätze: läuft es, was ist neu, was ist dringend).
 2. **Zahlen:** Gespräche, Fehlerläufe je Workflow, liegengebliebene Karten.
-3. **Funde** als Tabelle: Art (Fehlroute/Abbruch/Rückfrage/Fehler), wo, was, Folge für den Nutzer. Ein Fund, der ein neuer Testfall werden sollte, trägt die Markierung Testfall und nennt in einem Satz die zu prüfende Eigenschaft. Live-Werte bleiben im privaten Bericht; der Owner gibt markierte Funde für `/test-task` frei, und weiter geht nur dieser eine Satz zur Eigenschaft.
+3. **Funde** als Tabelle: Art (Fehlroute/Abbruch/Rückfrage/Fehler), wo, was, Folge für den Nutzer. Ein Fund, der ein neuer Testfall werden sollte, trägt die Markierung Testfall und nennt in einem Satz die zu prüfende Eigenschaft. Live-Werte bleiben im privaten Bericht; der Owner gibt markierte Funde für `/build-tests` frei, und weiter geht nur dieser eine Satz zur Eigenschaft.
 4. **Backlog-Vorschläge:** je Vorschlag Problem, Beleg (Anzahl/Tage, ohne private Werte), grobe Lösungsrichtung, Dringlichkeit. Die einzelnen Vorschläge nimmt eine Session erst auf das Wort des Owners ins private Backlog; die eine Zeile aus dem letzten Schritt verweist nur auf den Bericht. Das Artefakt ist eine statische Seite ohne Knopf: Schreibe am Ende den Satz, den der Owner in einer neuen Sitzung im Repo sagt (z. B. „Nimm die Vorschläge 1 und 3 aus dem Bericht Befunde KW <nn> ins Backlog auf“), und nummeriere die Vorschläge, damit er einzelne auswählen kann. Nie „mit deinem OK passiert X“ als Knopf-Ersatz schreiben.
 5. **Nicht geprüft** (was fehlte oder nicht erreichbar war), ehrlich.
 

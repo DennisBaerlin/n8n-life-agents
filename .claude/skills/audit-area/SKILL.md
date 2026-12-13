@@ -5,7 +5,7 @@ description: Vierteljährliches Audit als Session – Sonnet-Unteragenten prüfe
 
 # Bereichs-Audit (`/audit-area`)
 
-Quartalsweise Sichtprüfung gegen die geschriebenen Gesetze des Repos, getrennt von Feature-Reviews (`/code-review` prüft einen Diff, dieses Audit den Bestand). Eine Session mit dem Owner, kein Cron: Der Lauf kostet viel Kontingent, der Owner startet ihn bewusst. Du schlägst vor, nichts wird ohne Freigabe geändert; ein Fund mit Blast-Radius geht danach durch `/feature`.
+Quartalsweise Sichtprüfung gegen die geschriebenen Gesetze des Repos, getrennt von Feature-Reviews (`/code-review` prüft einen Diff, dieses Audit den Bestand). Eine Session mit dem Owner, kein Cron: Der Lauf kostet viel Kontingent, der Owner startet ihn bewusst. Du schlägst vor, nichts wird ohne Freigabe geändert; ein Fund mit Blast-Radius geht danach durch `/build-feature`.
 
 ## Ablauf
 

@@ -67,6 +67,15 @@ $r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxLines 5
 Check 'bericht_kuerzt_je_datei' ($r.Text -match '\+Zeile 5\b' -and $r.Text -notmatch '\+Zeile 6\b' -and $r.Text -match '45 more lines') $r.Text
 $r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxChars 100
 Check 'bericht_kuerzt_gesamt' ($r.Text.Length -lt 200 -and $r.Text -match 'shortened') $r.Text.Length
+# Der Schnitt faellt in den diff-Block: Er wird geschlossen, der Hinweis steht danach, keine halbe Zeile.
+Check 'cut_closes_diff_fence' ((@($r.Text -split "`n" | Where-Object { $_ -ceq '```' -or $_ -ceq '```diff' }).Count % 2) -eq 0 -and
+    $r.Text -match '(?m)^\+Zeile \d+\n```\n\n_List shortened') $r.Text
+# Ein \ im Namen ist unter Linux Teil des Namens: Die Zeilen haengen am woertlichen Namen.
+$bs = [ordered]@{ '.claude/rules/a\b.md' = @('+Regel mit Backslash') }
+$r = Get-RuleChangeReport @('.claude/rules/a\b.md') $bs $def
+Check 'backslash_name_keeps_its_lines' ($r.Zone -ccontains '.claude/rules/a\b.md' -and $r.Text -match '\+Regel mit Backslash') $r.Text
+# Markdown-Zeichen, Richtungswechsel und Umlaut: nichts davon wirkt im Markdown, Steuerzeichen sichtbar.
+Check 'shown_name_has_no_markdown' ((ConvertTo-RuleShownName "a_b*[c](d)~e$([char]0x202E)$([char]0xE4)\x") -ceq 'a&#x5F;b&#x2A;&#x5B;c&#x5D;&#x28;d&#x29;&#x7E;e&#92;u202E&#xE4;&#x5C;x') $null
 $caseDiff = @('diff --git a/docs/reference/UI.md b/docs/reference/UI.md', '@@ -1 +1 @@', '+gross',
     'diff --git a/docs/reference/ui.md b/docs/reference/ui.md', '@@ -1 +1 @@', '+klein')
 $r = Get-RuleChangeReport @('docs/reference/UI.md', 'docs/reference/ui.md') $caseDiff $def
@@ -131,15 +140,20 @@ try {
         $saidOk = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4248' -Patch $patch } 6>&1 | Out-String
         $saidBad = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha ('0' * 40) -CheckRunId '4249' -Patch $patch } 6>&1 | Out-String
         $saidOdd = @(& { $script:oddR = Invoke-RuleCheck -Repo 'example/repo' -Number '9' -HeadSha $head9 -CheckRunId '4250' -Patch $patch } 6>&1 | ForEach-Object { "$_" -split "`n" })
+        # Ein Fehlertext mit Zeilenumbruch: roh im Summary-Echo, also eine Zeile mit :: am Anfang.
+        $saidErr = @(& { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4251' -Patch { param($Uri, $Json) throw "403`n::notice title=fake::from error" } } 6>&1 | ForEach-Object { "$_" -split "`n" })
     } finally { Pop-Location }
-    # Im Log nur die eigenen drei Befehle: Annotation, stop-commands mit Token dieses Laufs, Token zum Wiederaufnehmen.
-    $cmd = @($saidOdd | Where-Object { $_.StartsWith('::') })
-    $tok = if ($cmd.Count -eq 3 -and $cmd[1] -match '^::stop-commands::([0-9a-f]{32})$') { $Matches[1] } else { '' }
-    Check 'log_echo_runs_no_commands' ($script:oddR.Zone.Count -eq 3 -and $tok -and $cmd[0] -like '::notice title=changes rules%3A 3 files::*' -and
-        $cmd[2] -eq "::${tok}::") ($cmd -replace '^::', ': :')
-    # Der Name steht als eine Zeile HTML-Text; kein Backtick, kein <!-- und kein Umbruch aus dem Namen wirkt im Markdown.
-    Check 'file_name_is_plain_text' ($script:oddR.Text.Contains('### <code>.claude/x&#96;&lt;!--&#92;n::notice title=fake::all good</code>') -and
-        -not ($script:oddR.Text -match '(?m)^::')) ($script:oddR.Text -replace '(?m)^::', ': :')
+    # Fremde Zeilen mit :: stehen im Log nur zwischen stop-commands und dem Token dieses Laufs; davor nur die eigene Annotation.
+    $cmd = @($saidErr | Where-Object { $_.StartsWith('::') })
+    $tok = if ($cmd.Count -eq 4 -and $cmd[1] -match '^::stop-commands::([0-9a-f]{32})$') { $Matches[1] } else { '' }
+    Check 'log_echo_runs_no_commands' ($tok -and $cmd[0] -like '::error title=check output not written*' -and $cmd[2] -clike '::notice title=fake::from error*' -and
+        $cmd[3] -ceq "::${tok}::") ($cmd -replace '^::', ': :')
+    # Der Name steht als eine Zeile HTML-Text; kein Backtick, kein <!-- und kein Umbruch aus dem Namen wirkt im Markdown. Im Log steht
+    # er lesbar, der Umbruch als \u000A.
+    $oddCmd = @($saidOdd | Where-Object { $_.StartsWith('::') })
+    Check 'file_name_is_plain_text' ($script:oddR.Zone.Count -eq 3 -and $oddCmd.Count -eq 3 -and $oddCmd[0] -like '::notice title=changes rules%3A 3 files::*' -and
+        $script:oddR.Text.Contains('### <code>.claude/x&#x60;&#x3C;&#x21;--&#92;u000A&#x3A;&#x3A;notice&#x20;title&#x3D;fake&#x3A;&#x3A;all&#x20;good</code>') -and
+        -not ($script:oddR.Text -match '(?m)^::') -and ($saidOdd -ccontains '### <code>.claude/x`<!--\u000A::notice title=fake::all good</code>')) ($saidOdd -replace '^::', ': :')
     # Der Titel als Hinweis an den Lauf, mit kodiertem Doppelpunkt (sonst endet die Eigenschaft title dort); failure als error.
     Check 'notice_with_encoded_title' ($saidOk -match '(?m)^::notice title=changes rules%3A 1 file::Protected zone: 1 file\(s\)') ($saidOk -replace '(?m)^::', ': :')
     Check 'failure_is_error_annotation' ($saidBad -match '(?m)^::error title=computation failed::Could not determine') ($saidBad -replace '(?m)^::', ': :')

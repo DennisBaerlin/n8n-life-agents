@@ -50,7 +50,8 @@ function ConvertFrom-RuleDiff([string[]]$DiffLines) {
 function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30, [int]$MaxChars = 60000) {
     $diff = if ($Diff -is [System.Collections.IDictionary]) { $Diff } else { ConvertFrom-RuleDiff @($Diff) }
     $zone = @(); $know = @(); $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $list = [string[]]@($Files | Where-Object { $_ } | ForEach-Object { "$_" -replace '\\', '/' } | Where-Object { $seen.Add($_) })
+    # Namen woertlich wie von git: Sie sind die Schluessel in $diff (ein \ im Namen ist unter Linux ein Zeichen, kein Trenner).
+    $list = [string[]]@($Files | Where-Object { $_ } | ForEach-Object { "$_" } | Where-Object { $seen.Add($_) })
     [Array]::Sort($list, [StringComparer]::Ordinal)
     foreach ($f in $list) {
         switch (Get-RuleChangeClass $f $Def) { 'zone' { $zone += $f } 'knowledge' { $know += $f } }
@@ -60,10 +61,7 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
         $out = @("## $Head ($($List.Count))", '')
         foreach ($f in $List) {
             $lines = @(if ($diff.Contains($f)) { $diff[$f] } else { @() })
-            # Name der Anfrage als HTML-Text: ein Backtick schloesse sonst den Code-Teil, ein Zeilenumbruch begaenne eigene Zeilen
-            # (falsche Ueberschrift), ein <!-- verbaerge alles Folgende in Check-Run und Job-Zusammenfassung.
-            $shown = [System.Net.WebUtility]::HtmlEncode(($f.Replace("`r", '\r').Replace("`n", '\n'))).Replace('`', '&#96;').Replace('\', '&#92;')
-            $out += "### <code>$shown</code>"
+            $out += "### <code>$(ConvertTo-RuleShownName $f)</code>"
             if (-not $lines.Count) { $out += '_no text line (new and empty, binary, mode only or renamed)_'; $out += ''; continue }
             $out += '```diff'
             $out += @($lines | Select-Object -First $MaxLines)
@@ -77,7 +75,15 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
     if ($zone.Count) { $text += & $block 'Protected zone' $zone }
     if ($know.Count) { $text += & $block 'Knowledge' $know }
     $t = ($text -join "`n")
-    if ($t.Length -gt $MaxChars) { $t = $t.Substring(0, $MaxChars) + "`n`n_List shortened; the full list is in the Files changed tab._" }
+    if ($t.Length -gt $MaxChars) {
+        # Schnitt an einer Zeilengrenze (keine halbe Entitaet), ohne angeschnittene Ueberschrift; ein offener diff-Block wird geschlossen,
+        # sonst stuende der Hinweis im Code-Block.
+        $cut = $t.Substring(0, $MaxChars); $nl = $cut.LastIndexOf("`n"); if ($nl -gt 0) { $cut = $cut.Substring(0, $nl) }
+        $keep = [System.Collections.Generic.List[string]]::new([string[]]($cut -split "`n"))
+        if ($keep.Count -gt 1 -and $keep[$keep.Count - 1].StartsWith('### ')) { $keep.RemoveAt($keep.Count - 1) }
+        if ((@($keep | Where-Object { $_ -ceq '```' -or $_ -ceq '```diff' }).Count % 2) -eq 1) { $keep.Add('```') }
+        $t = ($keep -join "`n") + "`n`n_List shortened; the full list is in the Files changed tab._"
+    }
     $title = if ($zone.Count) { "changes rules: $($zone.Count) $(if ($zone.Count -eq 1) { 'file' } else { 'files' })" } else { 'no rule file' }
     $summary = "Protected zone: $($zone.Count) file(s). Knowledge: $($know.Count) file(s). Computed with the zone list and script from main; no code from the pull request runs."
     return [pscustomobject]@{
@@ -137,15 +143,31 @@ function Invoke-RuleCheck {
     # Titel als Annotation an den Lauf (notice, bei failure error).
     $kind = if ($r.Conclusion -eq 'failure') { 'error' } else { 'notice' }
     Write-Host "::${kind} title=$(ConvertTo-RuleCommandValue $r.Title -Property)::$(ConvertTo-RuleCommandValue $r.Summary)"
-    # Summary und Text tragen Dateinamen und Fehlertexte der Anfrage: Ein Zeilenumbruch im Dateinamen ergaebe eine Zeile mit :: am
-    # Anfang, also einen Befehl an den Runner (falscher Hinweis, add-mask). Darum Befehle aus bis zum zufaelligen Token je Lauf.
+    # Summary traegt Fehlertexte (git, API) roh: Ein Zeilenumbruch darin ergaebe eine Zeile mit :: am Anfang, also einen Befehl an den
+    # Runner (falscher Hinweis, add-mask). Namen im Text sind kodiert; die Sperre bis zum zufaelligen Token je Lauf haelt beides.
     $stop = [guid]::NewGuid().ToString('N')
     Write-Host "::stop-commands::$stop"
     Write-Host "rule-changes: $($r.Conclusion) - $($r.Title)"
     Write-Host $r.Summary
-    if ($r.Text) { Write-Host $r.Text }
+    # Im Log die Namen lesbar statt als Entitaeten; Steuerzeichen bleiben als \uXXXX sichtbar.
+    if ($r.Text) { Write-Host (@($r.Text -split "`n" | ForEach-Object { if ($_.StartsWith('### <code>')) { [System.Net.WebUtility]::HtmlDecode($_) } else { $_ } }) -join "`n") }
     Write-Host "::${stop}::"
     return $r
+}
+
+# Dateiname der Anfrage als reiner Text in Markdown (Check-Run, Job-Zusammenfassung): ausser A-Z, a-z, 0-9, / . - jedes Zeichen als
+# HTML-Entitaet, denn im <code>-Tag liest GitHub weiter Markdown (Backtick, <!--, Link, Betonung). Steuer- und Formatzeichen
+# (Zeilenumbruch, Richtungswechsel, Null-Breite) stehen sichtbar als \uXXXX, sonst saehe der Name wie ein anderer aus.
+function ConvertTo-RuleShownName([string]$Name) {
+    $sb = [System.Text.StringBuilder]::new()
+    foreach ($ru in $Name.EnumerateRunes()) {
+        $v = $ru.Value
+        $cat = "$([System.Text.Rune]::GetUnicodeCategory($ru))"
+        if (($v -ge 0x30 -and $v -le 0x39) -or ($v -ge 0x41 -and $v -le 0x5A) -or ($v -ge 0x61 -and $v -le 0x7A) -or $v -in 0x2F, 0x2E, 0x2D) { $null = $sb.Append([char]$v) }
+        elseif ($cat -in 'Control', 'Format', 'LineSeparator', 'ParagraphSeparator') { $null = $sb.Append(('&#92;u{0:X4}' -f $v)) }
+        else { $null = $sb.Append(('&#x{0:X};' -f $v)) }
+    }
+    return $sb.ToString()
 }
 
 # Wert fuer einen Workflow-Befehl (::notice title=...::...): % und Zeilenumbrueche immer, in Eigenschaften auch : und , kodiert

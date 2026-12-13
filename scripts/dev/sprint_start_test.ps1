@@ -77,7 +77,7 @@ try {
     $steps = @(($def.phases | Where-Object id -EQ 'work').steps)
     Assert-That (@($steps | Where-Object { -not $text.Contains($_.text) }).Count -eq 0 -and $steps.Count -gt 0) '13_weg_aus_ablauf_datei'
     Assert-That ($text -match 'AUFGABE_X' -and $text -match 'FERTIG_Y') '14_aufgabe'
-    Assert-That ($text -match 'ui-task' -and $text -match 'build-ui') '15_zusatz_mit_heutigem_namen'
+    Assert-That ($text.Contains('`/build-ui`')) '15_zusatz_mit_skill_namen'
     $data = Read-SprintBrief $briefPath
     Assert-That ($data.wortlaut -eq $wordingLf -and $data.model -eq 'opus' -and $data.effort -eq 'high' -and $null -eq $data.start) '16_maschinenteil'
     Assert-That ((@($data.protected_files) -join ',') -eq 'CLAUDE.md') '17_zone_nur_einzeln_genannt'

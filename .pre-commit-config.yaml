@@ -1008,7 +1008,7 @@ repos:
 
       - id: rule-changes-test
         priority: 10
-        name: rule_changes_test (check regeln - zone vs knowledge vs neither, changed lines per file, titles and conclusions, rules.yml runs no pull request code; no network)
+        name: rule_changes_test (check rule-changes - zone vs knowledge vs neither, changed lines per file, titles and conclusions, rules.yml runs no pull request code; no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/rule_changes_test.ps1
         pass_filenames: false

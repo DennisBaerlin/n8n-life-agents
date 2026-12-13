@@ -311,10 +311,10 @@ installers (the image gets its provenance from `version.yml`, where it is built)
 tag, signs `SHA256SUMS` with the release key stored only as a secret of that environment and publishes. Installations
 verify the signature against `provisioning/keys/release-signing.gpg`.
 
-The check `regeln` comes from [rules.yml](.github/workflows/rules.yml) (`workflow_run` on `ci`, because GitHub
+The check `rule-changes` comes from [rules.yml](.github/workflows/rules.yml) (`workflow_run` on `ci`, because GitHub
 blocks `pull_request_target` in public repositories by default): it runs the workflow, the script and the
 protected-zone list from `main`, finds the pull request by its head commit, only fetches and diffs it (no code of
-the pull request runs) and reports `neutral` with the title "ändert Regeln: N Dateien" and the changed lines of
+the pull request runs) and reports `neutral` with the title "changes rules: N files" and the changed lines of
 the protected zone and the knowledge files (`config/process.json` `protected_zone`, `knowledge`), `success` when no
 such file changes, and `failure` only when the computation itself fails (`scripts/lib/rule_changes.ps1`). Without
 a `ci` run the required check is missing and `main` stays closed; a manual start runs only from `main`:

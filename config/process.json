@@ -251,7 +251,7 @@
     "exclude": ["scripts/dev/*_test.ps1", "tests/*/**"]
   },
   "knowledge": ["*/**/CLAUDE.md", "docs/reference/**"],
-  "github_gate": ["prek", "gitleaks", "free-gates-result", "genericity-result", "regeln"],
+  "github_gate": ["prek", "gitleaks", "free-gates-result", "genericity-result", "rule-changes"],
   "app_permissions": {
     "app": "life-agents-claude",
     "allowed": { "contents": "write", "metadata": "read", "pull_requests": "write", "actions": "write", "workflows": "write", "administration": "read" },

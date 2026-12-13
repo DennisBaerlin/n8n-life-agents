@@ -85,7 +85,7 @@ if ($Reserve) {
 # Fester Rahmen je Art: der Zyklus aus /feature fuer jede aendernde Unter-Session, sonst nur lesen.
 $rahmen = if ($Art -eq 'aendert') {
     @"
-- **Rahmen: ``/feature``** (fest, nicht weglassen): Plan-Datei mit Zeilen ``Plan-Reviewer:`` und ``Denkstufe:``, frischer Agent ``plan-reviewer`` wo ``/feature`` §2 ihn verlangt, Plan-Datei an die Leitung statt Plan-Karte, nach dem Owner-Ja Test zuerst, Bau, ``/code-review`` auf den Diff, Bericht mit Review-Beleg und Zeile ``aendert Regeln: ja/nein``. Aufgaben-Skills (``/test-task``, ``/docs-task``, ``/mini-app-task``, ``/ui-task``) ergaenzen den Rahmen.
+- **Rahmen: ``/feature``** (fest, nicht weglassen): Plan-Datei mit Zeilen ``Plan-Reviewer:`` und ``Denkstufe:``, Pruefung Plan (``/pruefung-plan``) wo ``/feature`` §2 sie verlangt, Plan-Datei an die Leitung statt Plan-Karte, nach dem Owner-Ja Test zuerst, Bau, Pruefung Code (``/pruefung-code``: ``/code-review`` und ``code-check``) auf den Diff, Bericht mit Review-Beleg und Zeile ``aendert Regeln: ja/nein``. Aufgaben-Skills (``/test-task``, ``/docs-task``, ``/mini-app-task``, ``/ui-task``) ergaenzen den Rahmen.
 "@
 } else {
     @"
@@ -105,7 +105,7 @@ $($rahmen.TrimEnd())
 - **Pruefen:** vor fertig lokal `db_test.ps1 -Filter` fuer die eigenen Dateien und `scripts/pre_push_check.ps1 -Branch` (ohne Docker-Teile); volle Laeufe (db_test ohne Filter, Test-Verbund, Suiten, Schema-Upgrade) nur ueber die Leitung auf GitHub (Push + Handstart). Lokal brechen sie ab (`scripts/lib/local_runs.ps1`).
 - **Owner-Entscheide (Wortlaut der Karte):** <Frage -> gewaehlte Antwort, oder "keine">
 - **Leitungs-Vorschlag:** <getrennt vom Owner-Wort; begruendet uebernehmen oder weglassen, oder "keiner">
-- **Nutzer-Texte:** Jeder Text, den Nutzer lesen (Bot-Nachrichten, Karten, Knoepfe, Erinnerungen, Textkatalog), laeuft ueber ``/ui-task``: erster Satz = was passiert und was es fuer den Nutzer heisst (``docs/reference/ui.md`` Regel 22), Laien-Pruefagent ``ui-review``, Laien-Pruefstempel vor dem Push.
+- **Nutzer-Texte:** Jeder Text, den Nutzer lesen (Bot-Nachrichten, Karten, Knoepfe, Erinnerungen, Textkatalog), laeuft ueber ``/ui-task``: erster Satz = was passiert und was es fuer den Nutzer heisst (``docs/reference/ui.md`` Regel 22), Pruefung Sicht (``/pruefung-sicht``), Laien-Pruefstempel vor dem Push.
 
 ## Owner-Wortlaut (unveraendert, Massstab fuer "fertig")
 

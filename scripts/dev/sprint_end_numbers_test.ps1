@@ -358,7 +358,7 @@ try {
     Write-Host 'Alter Brief ohne Start:'
     Set-BoxFile '.claude\sprint\s98.json' (@{ sprint = 's98'; pakete = @(@{ paket = 'alt'; state = 'bereit'; bereit_at = (Get-Stamp $since.AddDays(-30)) }) } | ConvertTo-Json -Depth 5)
     $r = Invoke-Numbers
-    Check 'liegengebliebener Brief eines frueheren Sprints ist kein Leerstand' ((Get-Line $r 'Leerstand*') -like '*0 %*' -and (Get-Line $r 'Leerstand*') -notlike '*nicht messbar*') "($(Get-Line $r 'Leerstand*'))"
+    Check 'liegengebliebener Brief eines frueheren Sprints ist kein Leerstand' ((Get-Line $r 'Leerstand*') -like 'Leerstand: 0 %*') "($(Get-Line $r 'Leerstand*'))"
 
     Write-Host 'Versions-Tags von GitHub:'
     $upstream = "$($script:box)-origin"

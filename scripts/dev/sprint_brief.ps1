@@ -9,8 +9,8 @@
 #   -WortlautDatei  der Owner-Wortlaut als Datei, Byte fuer Byte uebernommen; nur CRLF wird LF, Leerzeilen am Ende fallen weg.
 #   -AufgabeDatei   Aufgabe mit "Fertig, wenn", als Datei.
 #   -Dateien        Komma-Liste repo-relativer Muster; eine Datei der geschuetzten Zone gilt nur einzeln genannt (ohne *).
-#   -Zusatz         Komma-Liste aus den Skills der Gruppe bau ohne bau-weg (config/process.json), oder weglassen.
-# Usage: .\scripts\dev\sprint_brief.ps1 -Paket d1 -Rolle work_design -WortlautDatei <datei> -AufgabeDatei <datei> -Dateien 'scripts/dev/x.ps1,scripts/lib/x.ps1' [-Zusatz bau-oberflaeche]
+#   -Zusatz         Komma-Liste aus den Skills der Gruppe build ohne build-feature (config/process.json), oder weglassen.
+# Usage: .\scripts\dev\sprint_brief.ps1 -Paket d1 -Rolle work_design -WortlautDatei <datei> -AufgabeDatei <datei> -Dateien 'scripts/dev/x.ps1,scripts/lib/x.ps1' [-Zusatz build-ui]
 #        -MainRoot, -SessionId, -ProcessFile nur fuer den Test (scripts/dev/sprint_start_test.ps1).
 # Exit-Code 0 = Brief geschrieben; 1 = kein Brief (Grund auf stderr).
 param([string]$Paket, [string]$Rolle, [string]$WortlautDatei, [string]$AufgabeDatei, [string]$Dateien, [string]$Zusatz,

@@ -1119,7 +1119,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/reset_dev_guard_test.ps1
         pass_filenames: false
-        files: ^(scripts/(reset_dev_instance|refresh_privacy_denylist|live_read|live_update|dev/reset_dev_guard_test)\.ps1|scripts/lib/(dotenv|dev_target|privacy_terms|live_read)\.(ps1|sql)|\.claude/skills/(routine-live-befunde|routine-kosten)/SKILL\.md|docs/reference/scripts\.md|\.env\.example)$
+        files: ^(scripts/(reset_dev_instance|refresh_privacy_denylist|live_read|live_update|dev/reset_dev_guard_test)\.ps1|scripts/lib/(dotenv|dev_target|privacy_terms|live_read)\.(ps1|sql)|\.claude/skills/(routine-live-findings|routine-costs)/SKILL\.md|docs/reference/scripts\.md|\.env\.example)$
 
       - id: live-read-test
         priority: 10
@@ -1759,7 +1759,7 @@ repos:
 
       - id: release-overview-test
         priority: 10
-        name: release_overview_test (version.yml job uebersicht - version input, stand is main's head, ci, free-gates and genericity each with a full green run on this stand or the same tree (a missing run is red, also on a text-only stand), summary; every job only on main, input only via env, deploy key only in the push step; invented runs, no network)
+        name: release_overview_test (version.yml job overview - version input, stand is main's head, ci, free-gates and genericity each with a full green run on this stand or the same tree (a missing run is red, also on a text-only stand), summary; every job only on main, input only via env, deploy key only in the push step; invented runs, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_overview_test.ps1
         pass_filenames: false
@@ -1787,7 +1787,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/routine_check_test.ps1
         pass_filenames: false
-        files: ^(scripts/dev/routine_check(_test)?\.ps1|\.claude/skills/routine-[^/]+/(SKILL\.md|routinen\.json))$
+        files: ^(scripts/dev/routine_check(_test)?\.ps1|\.claude/skills/routine-[^/]+/(SKILL\.md|routines\.json))$
 
       - id: layout-lint-test
         priority: 10

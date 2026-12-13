@@ -25,8 +25,8 @@
 . (Join-Path $PSScriptRoot 'substrate_reservations.ps1')
 
 $SprintBriefFence = '```json sprint-brief'
-$SprintWaySkill = 'bau-weg'
-$SprintPackageSkill = 'sprint-paket'
+$SprintWaySkill = 'build-feature'
+$SprintPackageSkill = 'sprint-package'
 $SprintLockWaitMs = 3000
 $SprintUtf8 = New-Object System.Text.UTF8Encoding($false)
 
@@ -226,9 +226,9 @@ function Get-SprintSkillShow($Def, [string]$Name, [string]$RepoRoot) {
 }
 
 function Get-SprintAddonNames($Def) {
-    $bau = @($Def.skills | Where-Object { $_.group -eq 'bau' } | ForEach-Object { $_.name })
-    if ($bau -notcontains $SprintWaySkill) { throw "Ablauf-Datei ohne Weg-Skill '$SprintWaySkill' in der Gruppe bau." }
-    return @($bau | Where-Object { $_ -ne $SprintWaySkill })
+    $build = @($Def.skills | Where-Object { $_.group -eq 'build' } | ForEach-Object { $_.name })
+    if ($build -notcontains $SprintWaySkill) { throw "Ablauf-Datei ohne Weg-Skill '$SprintWaySkill' in der Gruppe build." }
+    return @($build | Where-Object { $_ -ne $SprintWaySkill })
 }
 
 function Get-SprintRole($Def, [string]$Role) {
@@ -335,7 +335,7 @@ function New-SprintBrief {
     if (-not $fileList.Count) { throw 'Dateien fehlen: Ein Brief nennt die Dateien seines Arbeitspakets.' }
     $allowed = Get-SprintAddonNames $def
     $addonList = @(@($Addons -split ',') | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
-    foreach ($a in $addonList) { if ($a -cnotin $allowed) { throw "Zusatz '$a' ungueltig; erlaubt: $($allowed -join ', ') (Gruppe bau der Ablauf-Datei ohne $SprintWaySkill)." } }
+    foreach ($a in $addonList) { if ($a -cnotin $allowed) { throw "Zusatz '$a' ungueltig; erlaubt: $($allowed -join ', ') (Gruppe build der Ablauf-Datei ohne $SprintWaySkill)." } }
     $data = [ordered]@{
         version = 1; sprint = $lead.sprint; paket = $Paket; role = $Role; model = $r.model; effort = $r.effort; lead = $lead.id
         package_skill = (Get-SprintSkillShow $def $SprintPackageSkill $RepoRoot)

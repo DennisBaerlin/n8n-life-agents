@@ -51,7 +51,7 @@ Ohne Meldung steht unter `Meldungen:` die Zeile `Keine Meldung.`. Die Zahlen im 
 
 ## Beleg
 
-1. `.\scripts\dev\pruefung_form_check.ps1 -Ergebnis <Scratchpad>\ergebnis.md -Pruefung datenschutz`: Passt der Kopf nicht zu den Zeilen, nennt es die richtigen Zahlen.
+1. `.\scripts\dev\review_form_check.ps1 -Ergebnis <Scratchpad>\ergebnis.md -Pruefung datenschutz`: Passt der Kopf nicht zu den Zeilen, nennt es die richtigen Zahlen.
 2. Erst wenn keine Meldung offen ist: `.\scripts\privacy_review_stamp.ps1 <Angaben>`. Der Stempel ist der Beleg: Ihn schreibt das Skript für genau diesen Stand, und die Hochlade-Sperre liest ihn. Stempel und `git push` in getrennten Aufrufen: Die Sperre prüft vor dem Befehl, ein Stempel im selben Aufruf zählt noch nicht.
 
 Bericht an die Leitung: geprüfter Stand und Hash, Anzahl der Funde je Art, was bereinigt wurde und was der Owner entscheiden soll. Nenne ausdrücklich, was nicht geprüft wurde: Binärdateien erscheinen im Text nur als Vermerk, generierte Dateien fehlen. Der Text einer Release-Notiz läuft nur durch `privacy_lint`; das Modell liest ihn erst die Tiefenprüfung. Bleibt ein Fund offen, gibt es keinen Stempel.

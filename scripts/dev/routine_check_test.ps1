@@ -24,7 +24,7 @@ function Write-Text([string]$Path, [string]$Text) {
     [System.IO.File]::WriteAllText($Path, $Text, $Utf8)
 }
 
-function New-Skill($Case, [string]$Name, [string]$Body = 'Folge /routine-rahmen.') {
+function New-Skill($Case, [string]$Name, [string]$Body = 'Folge /routine-common.') {
     Write-Text (Join-Path $Case.Root ".claude/skills/$Name/SKILL.md") "---`nname: $Name`ndescription: x`n---`n`n$Body`n"
 }
 
@@ -56,7 +56,7 @@ function New-Case([string]$Name) {
     $base = Join-Path $Tmp $Name
     $case = @{ Base = $base; Root = (Join-Path $base 'tree'); Main = (Join-Path $base 'main' 'projekt-x'); Registry = (Join-Path $base 'app/a/b/scheduled-tasks.json') }
     New-Item -ItemType Directory -Force -Path $case.Main | Out-Null
-    New-Skill $case 'routine-rahmen' 'Regeln fuer alle.'
+    New-Skill $case 'routine-common' 'Regeln fuer alle.'
     New-Skill $case 'routine-alpha'
     New-Skill $case 'routine-beta'
     $case.List = Get-DefaultList
@@ -69,7 +69,7 @@ function New-Case([string]$Name) {
 
 function Invoke-Check($Case, [string[]]$More = @(), [string]$Registry) {
     $listText = if ($Case.ContainsKey('ListText')) { $Case.ListText } else { $Case.List | ConvertTo-Json -Depth 5 }
-    Write-Text (Join-Path $Case.Root '.claude/skills/routine-rahmen/routinen.json') $listText
+    Write-Text (Join-Path $Case.Root '.claude/skills/routine-common/routines.json') $listText
     if (-not $Registry) {
         $Registry = $Case.Registry
         Write-Text $Registry (@{ scheduledTasks = @($Case.Entries) } | ConvertTo-Json -Depth 5)
@@ -107,7 +107,7 @@ try {
     Test-Red 'skillmd_des_eintrags_fehlt' 'alpha: .*SKILL.md' { param($c) Remove-Item -LiteralPath $c.Entries[0].filePath }
     Test-Red 'skill_fehlt' 'routine-beta: .*Skill fehlt' { param($c) Remove-Item -Recurse -LiteralPath (Join-Path $c.Root '.claude/skills/routine-beta') }
     Test-Red 'skill_ohne_eintrag' 'routine-gamma: .*nicht in der Liste' { param($c) New-Skill $c 'routine-gamma' }
-    Test-Red 'skill_ohne_rahmen' 'routine-alpha: .*routine-rahmen' { param($c) New-Skill $c 'routine-alpha' 'Lies alles.' }
+    Test-Red 'skill_ohne_rahmen' 'routine-alpha: .*routine-common' { param($c) New-Skill $c 'routine-alpha' 'Lies alles.' }
     Test-Red 'liste_doppelt' 'Liste: .*doppelt' { param($c) $c.List.retired += [ordered]@{ taskId = 'alpha' } }
     Test-Red 'liste_ohne_feld' 'Liste: .*rhythm' { param($c) $c.List.routines[0].Remove('rhythm') }
     Test-Red 'liste_kein_json' 'Liste: .*JSON' { param($c) $c.ListText = '{ "routines": [' }

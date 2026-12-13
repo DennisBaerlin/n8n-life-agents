@@ -7,7 +7,7 @@ description: Prüfung Recherche – prüft eine neue Architektur- oder Mechanik-
 
 Benennung und Mechanik folgen dem etablierten Standard; eine Abweichung braucht einen belegten Grund. Keine Angst vorm Umbau.
 
-Wann: vor dem Bau, beim Planen, bei neuer Architektur oder Mechanik und bei einem neuen Sonderweg. Korrektheit des gebauten Codes prüft `/pruefung-code`.
+Wann: vor dem Bau, beim Planen, bei neuer Architektur oder Mechanik und bei einem neuen Sonderweg. Korrektheit des gebauten Codes prüft `/review-code`.
 
 ## Liest
 
@@ -52,7 +52,7 @@ Das Ergebnis steht auch im Plan als Liste {Einwand, Beleg, Verdikt, Ein-Satz-Beg
 
 Im Arbeitspaket, Arbeitsordner sauber:
 
-1. `.\scripts\dev\pruefung_form_check.ps1 -Ergebnis <ergebnis-datei> -Pruefung recherche`: Passt der Kopf nicht zu den Zeilen, nennt es die richtigen Zahlen.
-2. `.\scripts\dev\sprint_beleg.ps1 -Sprint <s> -Paket <p> -Pruefung recherche -Bericht <ergebnis-datei>`.
+1. `.\scripts\dev\review_form_check.ps1 -Ergebnis <ergebnis-datei> -Pruefung recherche`: Passt der Kopf nicht zu den Zeilen, nennt es die richtigen Zahlen.
+2. `.\scripts\dev\sprint_evidence.ps1 -Sprint <s> -Paket <p> -Pruefung recherche -Bericht <ergebnis-datei>`.
 
 Der Beleg ist nur Form: Kein Schritt verlangt ihn, denn ob ein Plan neue Mechanik bringt, erkennt kein Datei-Muster; danach fragt die Prüfung Plan. Ohne Arbeitspaket im Register gibt es keinen Beleg; dann steht das Ergebnis nur im Plan.

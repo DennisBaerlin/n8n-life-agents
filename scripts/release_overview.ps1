@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# release_overview.ps1 -- Job uebersicht in .github/workflows/version.yml: prueft vor dem Klick des Owners, ob aus diesem Stand eine
+# release_overview.ps1 -- Job overview in .github/workflows/version.yml: prueft vor dem Klick des Owners, ob aus diesem Stand eine
 # Version werden darf, und schreibt die Uebersicht auf die Lauf-Seite.
 #   1. Eingabe: Version im Format von scripts/lib/release_tag.ps1, Eingabe "Vorab" passt zur Form; die Marke gibt es noch nicht.
 #   2. Stand: -Sha ist der Kopf von main auf GitHub.
@@ -30,7 +30,7 @@ if (-not $problems.Count) {
     $head = ([string](& git -C $RepoRoot ls-remote "https://github.com/$env:GITHUB_REPOSITORY.git" refs/heads/main) -split "`t")[0]
     $notes = Join-Path $RepoRoot 'docs/releases' "$Version.md"
     $notesExist = Test-Path -LiteralPath $notes
-    $problems += @(Get-ReleaseStandProblems $Version $Sha $head $tagExists $notesExist)
+    $problems += @(Get-ReleaseStateProblems $Version $Sha $head $tagExists $notesExist)
     if ($notesExist) {
         & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'release_notes_check.ps1') -File $notes
         if ($LASTEXITCODE -ne 0) { $problems += "Der Text der Version (docs/releases/$Version.md) passt nicht zur Regel der Update-Karte (Einzelheiten im Protokoll des Jobs)." }

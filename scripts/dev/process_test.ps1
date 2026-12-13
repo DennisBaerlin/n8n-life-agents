@@ -20,7 +20,7 @@ function Check([string]$Name, [bool]$Ok, $Detail) {
 # Sollwerte: Schritte je Phase und die Pakete, auf die until, open und removed_by zeigen duerfen.
 $PhaseCounts = [ordered]@{ sprint_start = 5; work = 10; release = 6; sprint_end = 7; special = 9; fallback = 8 }
 $Packages = 'A1', 'A2', 'A3', 'B1', 'C1', 'C2', 'D1', 'D2', 'D3', 'D4', 'E1', 'E2', 'E3', 'E4', 'F1', 'G1', 'H1', 'I1'
-$Groups = 'sprint', 'bau', 'pruefung', 'routine', 'besondere'
+$Groups = 'sprint', 'build', 'review', 'routine', 'special'
 $Announced = 'config/standing-approvals.md'
 
 # Skripte, die ein Skript laedt oder ausfuehrt. Erkannt: Ziel von . und &, ein Skript als Befehl, Wert hinter -File, Argumente von
@@ -172,7 +172,7 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
         if ($names.ContainsKey($k.name)) { "Skill $($k.name): doppelter Name" }
         $names[$k.name] = $true
         if ($k.group -cnotin $Groups) { "Skill $($k.name): unbekannte Gruppe $($k.group)" }
-        elseif ($k.group -cne 'besondere' -and -not $k.name.StartsWith("$($k.group)-", [StringComparison]::Ordinal)) { "Skill $($k.name): ohne Gruppen-Praefix $($k.group)-" }
+        elseif ($k.group -cne 'special' -and -not $k.name.StartsWith("$($k.group)-", [StringComparison]::Ordinal)) { "Skill $($k.name): ohne Gruppen-Praefix $($k.group)-" }
         if ($k.on_demand -isnot [bool]) { "Skill $($k.name): on_demand fehlt" }
         foreach ($t in $k.today) { if (-not (& $inTree $t)) { "Skill $($k.name): today $t gibt es nicht im Baum" } }
     }
@@ -443,10 +443,10 @@ Test-Red 'schritt_fehlt' '9 Schritte statt 10' { param($d) $w = $d.phases | Wher
 Test-Red 'phase_fehlt' 'Phase fallback fehlt' { param($d) $d.phases = @($d.phases | Where-Object id -NE 'fallback') }
 Test-Red 'modell_ohne_denkstufe' 'nur zusammen' { param($d) $d.roles.check.PSObject.Properties.Remove('effort') }
 Test-Red 'open_ohne_paket' 'open nennt kein Paket' { param($d) (Step $d 'release.3') | Add-Member open 'Z9' -Force }
-Test-Red 'skill_ohne_praefix' 'ohne Gruppen-Praefix' { param($d) (Skill $d 'bau-weg').name = 'weg' }
-Test-Red 'skill_mit_umlaut' 'nur a-z' { param($d) (Skill $d 'bau-weg').name = 'bau-wäg' }
-Test-Red 'skill_doppelt' 'doppelter Name' { param($d) (Skill $d 'bau-app').name = 'bau-weg' }
-Test-Red 'today_fehlt' 'gibt es nicht im Baum' { param($d) (Skill $d 'bau-weg').today = @('gibt-es-nicht') }
+Test-Red 'skill_ohne_praefix' 'ohne Gruppen-Praefix' { param($d) (Skill $d 'build-feature').name = 'feature' }
+Test-Red 'skill_mit_umlaut' 'nur a-z' { param($d) (Skill $d 'build-feature').name = 'build-feäture' }
+Test-Red 'skill_doppelt' 'doppelter Name' { param($d) (Skill $d 'build-app').name = 'build-feature' }
+Test-Red 'today_fehlt' 'gibt es nicht im Baum' { param($d) (Skill $d 'build-feature').today = @('gibt-es-nicht') }
 Test-Red 'retired_ohne_paket' 'removed_by nennt kein Paket' { param($d) $d.retired[0].removed_by = 'Z9' }
 Test-Red 'zone_ohne_datei' 'keine Datei im Baum' { param($d) $d.protected_zone.include[0].path = 'GIBTESNICHT.md' }
 Test-Red 'until_ohne_paket' 'until nennt kein Paket' { param($d) ($d.protected_zone.include | Where-Object until | Select-Object -First 1).until = 'Z9' }
@@ -473,8 +473,8 @@ Test-Red 'hoechstzahl_null' 'max_sessions' { param($d) $d.limits.max_sessions = 
 Test-Red 'unbekannte_phase' 'unbekannte Phase' { param($d) $d.phases[0].id = 'vorspiel' }
 Test-Red 'ohne_text' 'ohne Text' { param($d) (Step $d 'work.1').text = ' ' }
 Test-Red 'weg_ohne_owner_stufe' 'owner_via ohne Stufe' { param($d) (Step $d 'work.1') | Add-Member owner_via @('card') }
-Test-Red 'unbekannte_gruppe' 'unbekannte Gruppe' { param($d) (Skill $d 'bau-weg').group = 'sonstiges' }
-Test-Red 'on_demand_fehlt' 'on_demand fehlt' { param($d) (Skill $d 'bau-weg').PSObject.Properties.Remove('on_demand') }
+Test-Red 'unbekannte_gruppe' 'unbekannte Gruppe' { param($d) (Skill $d 'build-feature').group = 'sonstiges' }
+Test-Red 'on_demand_fehlt' 'on_demand fehlt' { param($d) (Skill $d 'build-feature').PSObject.Properties.Remove('on_demand') }
 Test-Red 'retired_ohne_datei' 'retired gibt-es-nicht' { param($d) $d.retired[0].today = 'gibt-es-nicht' }
 Test-Red 'exclude_ohne_datei' 'Zone exclude' { param($d) $d.protected_zone.exclude += 'gibt*nicht' }
 Test-Red 'announced_ist_da' 'announced entfernen' { param($d) $d.protected_zone.include | Where-Object path -EQ $Announced | Add-Member announced $true } -Files ($tracked + $Announced)

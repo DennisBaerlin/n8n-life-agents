@@ -1,14 +1,16 @@
 ﻿#Requires -Version 7.6
 # worktree_audit.ps1 -- sagt je Worktree (ohne den Haupt-Checkout), ob sein Ordner ohne Verlust weg koennte. Nur
-# lesend: loescht, entsperrt und aendert nichts; das tut der Owner (Skill /session-hygiene ruft es auf).
+# lesend: loescht, entsperrt und aendert nichts; was weg darf, entscheidet der Aufrufer.
 #   sicher       = jede Tatsache bekannt: nicht gesperrt, nichts uncommittet, keine ignorierte Datei, die nicht gleich
 #                  im Haupt-Checkout liegt, kein Commit nur im Reflog, alle Commits (auch inhaltsgleich) im Basisstand.
 #   nicht sicher = mindestens ein Grund dagegen.
 #   unklar       = nichts dagegen, aber eine Tatsache liess sich nicht ermitteln.
 # Ob eine Session den Ordner gerade benutzt, weiss git nicht: das prueft der Aufrufer.
-# Aufruf: .\scripts\worktree_audit.ps1 [-Repo <Checkout>] [-Base origin/main]
+# Aufruf: .\scripts\worktree_audit.ps1 [-Repo <Checkout>] [-Base origin/main] [-AsObject]
+#         -AsObject gibt statt der Textzeilen je Worktree ein Objekt aus (Path, Branch, Verdict, Reasons, IgnoredReason = der Grund
+#         zu den ignorierten Dateien, sonst leer).
 # Exit-Code 0 = Bericht erstellt (auch mit "nicht sicher"), 2 = die Worktree-Liste ist nicht lesbar.
-param([string]$Repo, [string]$Base = 'origin/main')
+param([string]$Repo, [string]$Base = 'origin/main', [switch]$AsObject)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 if (-not $Repo) { $Repo = Split-Path $PSScriptRoot -Parent }
@@ -53,7 +55,7 @@ $main = $trees[0].Path
 $count = @{ 'sicher' = 0; 'nicht sicher' = 0; 'unklar' = 0 }
 
 foreach ($t in ($trees | Select-Object -Skip 1)) {
-    $against = @(); $unknown = @()
+    $against = @(); $unknown = @(); $ignoredReason = ''
     $dir = $t.Path
     if ($t.Locked) { $against += 'gesperrt (git worktree lock)' }
     if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
@@ -77,7 +79,10 @@ foreach ($t in ($trees | Select-Object -Skip 1)) {
             if ($null -eq $ignored) { $unknown += 'ignorierte Dateien nicht lesbar' }
             else {
                 $only = @($ignored | Where-Object { $_ -and $harmless -notcontains $_ -and -not (Test-SameFile (Join-Path $dir $_) (Join-Path $main $_)) })
-                if ($only.Count) { $against += "$($only.Count) ignorierte Datei(en) ohne gleiche Kopie im Haupt-Checkout: $(Format-Names $only)" }
+                if ($only.Count) {
+                    $ignoredReason = "$($only.Count) ignorierte Datei(en) ohne gleiche Kopie im Haupt-Checkout: $(Format-Names $only)"
+                    $against += $ignoredReason
+                }
             }
 
             # Das HEAD-Reflog verschwindet mit dem Worktree: Commits, die nur darueber erreichbar sind, gehen verloren.
@@ -113,9 +118,13 @@ foreach ($t in ($trees | Select-Object -Skip 1)) {
     }
     $verdict = if ($against.Count) { 'nicht sicher' } elseif ($unknown.Count) { 'unklar' } else { 'sicher' }
     $count[$verdict]++
+    if ($AsObject) {
+        [pscustomobject]@{ Path = $dir; Branch = $t.Branch; Verdict = $verdict; Reasons = @($against + $unknown); IgnoredReason = $ignoredReason }
+        continue
+    }
     Write-Output "[$verdict] $dir ($($t.Branch))"
     foreach ($why in ($against + $unknown)) { Write-Output "  - $why" }
 }
 
-Write-Output "worktree_audit: $($trees.Count - 1) Worktree(s): $($count['sicher']) sicher, $($count['nicht sicher']) nicht sicher, $($count['unklar']) unklar (Basis $Base, Haupt-Checkout $main). Laufende Sessions sind nicht geprueft."
+if (-not $AsObject) { Write-Output "worktree_audit: $($trees.Count - 1) Worktree(s): $($count['sicher']) sicher, $($count['nicht sicher']) nicht sicher, $($count['unklar']) unklar (Basis $Base, Haupt-Checkout $main). Laufende Sessions sind nicht geprueft." }
 exit 0

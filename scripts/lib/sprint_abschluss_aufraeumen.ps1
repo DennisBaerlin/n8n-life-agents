@@ -10,27 +10,18 @@
 $AbschlussWegwerf = '^\.claude/session-status/', '^\.claude/settings\.local\.json\z',
     '^\.claude/(app_grant|owner_grant|lead_session|sub_sessions|substrate_reservations)\.txt\z', '^\.claude/plans/leitung-stand\.md\z',
     '^docs/site/\.hugo_build\.lock\z'   # lint-ignore: von Hugo angelegte, ignorierte Datei, im Repo nie vorhanden
-$AbschlussAuditIgnoriert = '^\d+ ignorierte Datei\(en\) ohne gleiche Kopie'
 
 function ConvertTo-AbschlussPfad([string]$Path) {
     if (-not $Path) { return '' }
     return ([System.IO.Path]::GetFullPath($Path).Replace('\', '/').TrimEnd('/'))
 }
 
-# Urteil von scripts/worktree_audit.ps1 je Ordner: Pfad -> @{ Verdict; Reasons }. Eine unlesbare Ausgabe ergibt keine Eintraege.
+# Urteil von scripts/worktree_audit.ps1 je Ordner: Pfad -> dessen Objekt. Ist die Liste nicht lesbar, gibt es keine Eintraege.
 function Get-AbschlussAudit([string]$Main) {
-    $audit = Join-Path $PSScriptRoot '..\worktree_audit.ps1'
-    $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $audit -Repo $Main)
     $map = @{}
+    $all = @(& (Join-Path $PSScriptRoot '..\worktree_audit.ps1') -Repo $Main -AsObject)
     if ($LASTEXITCODE -ne 0) { return $map }
-    $cur = $null
-    foreach ($line in $out) {
-        if ($line -match '^\[(?<v>sicher|nicht sicher|unklar)\] (?<dir>.+) \((?<b>\(ohne Branch\)|\S+)\)\z') {
-            $cur = @{ Verdict = $Matches.v; Reasons = [System.Collections.Generic.List[string]]::new() }
-            $map[(ConvertTo-AbschlussPfad $Matches.dir)] = $cur
-        } elseif ($cur -and $line -match '^\s+- (?<r>.*)\z') { $cur.Reasons.Add($Matches.r) }
-        else { $cur = $null }
-    }
+    foreach ($w in $all) { $map[(ConvertTo-AbschlussPfad $w.Path)] = $w }
     return $map
 }
 
@@ -100,7 +91,7 @@ function Get-AbschlussOrdnerUrteil {
     if (-not $verdict) { $why.Add('worktree_audit liefert kein Urteil') }
     elseif ($verdict.Verdict -ne 'sicher') {
         # Nur ignorierte Dateien beanstandet: die ordnet Get-AbschlussIgnoriert unten selbst ein.
-        $other = @($verdict.Reasons | Where-Object { $_ -notmatch $AbschlussAuditIgnoriert })
+        $other = @($verdict.Reasons | Where-Object { $_ -cne $verdict.IgnoredReason })
         foreach ($x in $other) { $why.Add($x) }
         if (-not $other.Count -and ($verdict.Verdict -eq 'unklar' -or -not $verdict.Reasons.Count)) { $why.Add("worktree_audit: $($verdict.Verdict)") }
     }

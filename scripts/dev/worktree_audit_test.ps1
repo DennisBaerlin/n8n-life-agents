@@ -116,6 +116,17 @@ try {
     $r = Invoke-Audit @('-Base', 'origin/gibtsnicht')
     Assert-Verdict $r 'clean' 'unklar' 'Basisstand unbekannt: unklar statt sicher' 'origin/gibtsnicht'
     Assert-Verdict $r 'dirty' 'nicht sicher' 'bekannter Grund bleibt trotz unbekannter Tatsache'
+
+    # -AsObject: dieselben Urteile und Gruende wie im Text, nur als Objekte.
+    $r = Invoke-Audit
+    $obj = @(& $audit -Repo $sandbox -AsObject)
+    $byName = @{}; foreach ($o in $obj) { $byName[(Split-Path $o.Path -Leaf)] = $o }
+    $differ = @($r.Keys | Where-Object { $_ -notin 'Code', 'Raw' } | Where-Object {
+            $reasons = @($r[$_].Text -split "`n" | Select-Object -Skip 1 | ForEach-Object { $_ -replace '^\s+- ', '' })
+            -not $byName[$_] -or $byName[$_].Verdict -ne $r[$_].Verdict -or (@($byName[$_].Reasons) -join "`n") -cne ($reasons -join "`n")
+        })
+    Assert-That '-AsObject: je Worktree ein Objekt mit Urteil und Gruenden wie im Text' ($obj.Count -eq $r.Count - 2 -and -not $differ.Count) "($($obj.Count) Objekte; abweichend: $($differ -join ', '))"
+    Assert-That '-AsObject: der Grund zu ignorierten Dateien steht einzeln, sonst leer' ($byName['ownenv'].IgnoredReason -match '\.env' -and $byName['ownenv'].Reasons -ccontains $byName['ownenv'].IgnoredReason -and $byName['dirty'].IgnoredReason -eq '')
 } finally {
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
 }

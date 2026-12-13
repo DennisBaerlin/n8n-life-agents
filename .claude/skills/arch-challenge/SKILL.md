@@ -1,21 +1,58 @@
 ---
 name: arch-challenge
-description: Prüft eine neue Architektur- oder Mechanik-Entscheidung gegen etablierte Open-Source-Muster – ein belegpflichtiger Research-Pass mit Verdikt ADOPT, REJECT-„bei uns anders“ oder DEFER. Nutzen vor dem Bau bei neuer Mechanik oder neuem Sonderweg. Args = die Entscheidung.
+description: Prüfung Recherche – prüft eine neue Architektur- oder Mechanik-Entscheidung gegen etablierte Open-Source-Muster, belegpflichtig im Web, mit Verdikt ADOPT, REJECT-„bei uns anders“ oder DEFER je Einwand. Nutzen vor dem Bau bei neuer Mechanik oder neuem Sonderweg. Args = die Entscheidung.
 ---
 
-# Established-Pattern-Check
+# Prüfung Recherche (`/arch-challenge`)
 
 Benennung und Mechanik folgen dem etablierten Standard; eine Abweichung braucht einen belegten Grund. Keine Angst vorm Umbau.
 
-## Ablauf
+Wann: vor dem Bau, beim Planen, bei neuer Architektur oder Mechanik und bei einem neuen Sonderweg. Korrektheit des gebauten Codes prüft `/pruefung-code`.
 
-1. **Scope:** die Entscheidung (oder Oberfläche), Ist-Stand und Problem in 2–3 Sätzen.
-2. **Research-Pass:** Agent `web-research` mit Entscheidung, Ist-Stand und Problem, ohne private Angaben (er sucht im Web).
-3. **Verdikt im Haupt-Loop** je Einwand, gegen unsere dokumentierten Constraints (CLAUDE.md-Familie, n8n-Quirks, DB-Gesetz, Single-User, Kosten/Privacy):
-   - **ADOPT** → konkreter Schritt im Plan dieser Phase (nicht ins private Backlog, wenn er hierher gehört).
-   - **REJECT-„bei uns anders"** → Ein-Satz-Notiz in die passende CLAUDE.md, damit der Punkt nicht wiederkommt.
-   - **DEFER** → größerer Umbau: terminierte Folge-Phase im privaten Backlog mit Trigger.
-   - Widersprechen sich Beleg und unser Kontext ohne klare Entscheidung → ein Opus-Arbiter adjudiziert genau diesen Punkt (selten).
-4. Ergebnis = Liste {Einwand, Beleg, Verdikt, Ein-Satz-Begründung} im Plan.
+## Liest
 
-Nicht hier: Korrektheit des gebauten Codes — das prüft `/code-review` nach dem Bau.
+Ausführer: `web-research` (Sonnet, nur Web).
+
+- Übergeben: die Entscheidung (oder Oberfläche), der Ist-Stand und das Problem in 2–3 Sätzen, ohne private Angaben, denn er sucht im Web. Dazu die Abschnitte Prüfliste und Ergebnis dieses Skills wörtlich: Der Ausführer liest das Repo nicht.
+
+## Prüfliste
+
+Nur Belegtes.
+
+1. Wie lösen etablierte Open-Source-Projekte bzw. der Stand der Technik dieses Problem?
+2. Je Einwand gegen den vorgelegten Weg: ein konkreter externer Beleg (Projekt, offizielle Doku, RFC) mit Link, die benannte Sonderlocke (worin der Weg vom Üblichen abweicht) und eine Umbau-Skizze. Ohne Beleg zählt ein Einwand nicht.
+3. Spricht ein Beleg für den vorgelegten Weg, gehört das auch ins Ergebnis.
+4. Gelesenes steht getrennt von Vermutung; was gesucht und nicht gefunden wurde, steht da.
+
+## Ergebnis
+
+Den Kopf schreibt die Session, die Meldungen liefert der Ausführer:
+
+```text
+Stand: <Commit HEAD>
+Funde: <Zahl>
+Abgelehnt: <Zahl>
+Erledigt: <Zahl>
+Meldungen:
+- Einwand · Beleg (Link) · Sonderlocke · Umbau-Skizze
+Für den Weg: <Belege, die ihn stützen>
+Nicht gefunden: <was gesucht und nicht gefunden wurde>
+```
+
+Ohne Einwand steht unter `Meldungen:` die Zeile `Keine Meldung.`. Die Zahlen im Kopf sind genau die Zeilen darunter: `Funde` = Meldungen ohne `-> behoben`, `Abgelehnt` = mit `-> begründet: <Grund>`, `Erledigt` = mit `-> behoben` (ohne Folge-Lauf entfällt die Zeile). Das Verdikt je Einwand fällt die Session, gegen unsere dokumentierten Bedingungen (`CLAUDE.md`-Familie, n8n-Quirks, DB-Gesetz, Single-User, Kosten und Datenschutz):
+
+- **ADOPT:** ohne Endung; der Einwand wird ein konkreter Schritt im Plan dieser Phase. Im Beleg zählt er als offen, bis der Bau ihn umsetzt; danach im Folge-Lauf (neuer Beleg auf dem neuen `HEAD`) `-> behoben`.
+- **REJECT-„bei uns anders“:** `-> begründet: <Ein-Satz-Grund>`. Die Notiz geht als Fund ins Backlog (`.\scripts\dev\backlog_add.ps1 -Quelle recherche -Text '<Einwand>: bei uns anders, <Grund>'`) und damit als Vorschlag in den Rückblick.
+- **DEFER:** größerer Umbau, `-> begründet: vertagt`, dazu eine Story im Backlog (`.\scripts\dev\backlog_add.ps1 -Art Story -Quelle recherche -Text '<Umbau>' -FertigWenn '<Ziel>'`).
+- Widersprechen sich Beleg und unser Kontext ohne klare Entscheidung, adjudiziert ein Opus-Arbiter genau diesen Punkt (selten).
+
+Das Ergebnis steht auch im Plan als Liste {Einwand, Beleg, Verdikt, Ein-Satz-Begründung}.
+
+## Beleg
+
+Im Arbeitspaket, Arbeitsordner sauber:
+
+1. `.\scripts\dev\pruefung_form_check.ps1 -Ergebnis <ergebnis-datei> -Pruefung recherche`: Passt der Kopf nicht zu den Zeilen, nennt es die richtigen Zahlen.
+2. `.\scripts\dev\sprint_beleg.ps1 -Sprint <s> -Paket <p> -Pruefung recherche -Bericht <ergebnis-datei>`.
+
+Der Beleg ist nur Form: Kein Schritt verlangt ihn, denn ob ein Plan neue Mechanik bringt, erkennt kein Datei-Muster; danach fragt die Prüfung Plan. Ohne Arbeitspaket im Register gibt es keinen Beleg; dann steht das Ergebnis nur im Plan.

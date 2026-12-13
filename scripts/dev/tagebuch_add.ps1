@@ -12,6 +12,7 @@
 #        .\scripts\dev\tagebuch_add.ps1 -Nachtragen
 #        -MainRoot nur fuer den Test.
 # Exit-Code 0 = geschrieben oder nichts nachzutragen; 1 = nichts oder nicht alles geschrieben (Grund auf stderr).
+# Test: scripts/dev/tagebuch_test.ps1, scripts/dev/sprint_evidence_test.ps1.
 param([string]$Art, [string]$Bezug = '-', [string]$Text, [string]$TextDatei, [switch]$Nachtragen, [string]$MainRoot)
 
 $ErrorActionPreference = 'Stop'
@@ -35,7 +36,7 @@ try {
     if ($Text -and $TextDatei) { throw '-Text oder -TextDatei, entweder das eine oder das andere.' }
     if (-not $Text -and -not $TextDatei) { throw '-Text oder -TextDatei angeben.' }
     $raw = if ($TextDatei) { [System.IO.File]::ReadAllText((Resolve-Path -LiteralPath $TextDatei).Path, $SprintUtf8) } else { $Text }
-    $body = $raw.Replace("`r`n", "`n").TrimEnd("`n").Replace("`n", " $([char]0x23CE) ")
+    $body = $raw.Replace("`r`n", "`n").Replace("`r", "`n").TrimEnd("`n").Replace("`n", " $([char]0x23CE) ")
     if ($body.Length -gt $MaxText) { throw "Der Text ist $($body.Length) Zeichen lang, erlaubt sind $MaxText; Ausführliches gehört in eine Datei, hier steht der Verweis." }
     Write-Output "Ins Tagebuch geschrieben: $(Add-TagebuchLine $main $name $Bezug $body)"
 } catch {

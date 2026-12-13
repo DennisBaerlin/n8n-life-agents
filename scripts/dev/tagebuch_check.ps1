@@ -6,7 +6,8 @@
 #   beleg-ohne-zeile  eine Beleg- oder Freigabe-Datei ohne passende Zeile (nie geschrieben, ersetzt oder von Hand geaendert);
 #                     nachtragen mit scripts/dev/tagebuch_add.ps1 -Nachtragen
 # Usage:  .\scripts\dev\tagebuch_check.ps1     -MainRoot nur fuer den Test.
-# Exit-Code 0 = sauber, sonst Zahl der Funde (hoechstens 125); fehlt das Tagebuch, mindestens 1. Test: scripts/dev/tagebuch_test.ps1.
+# Exit-Code 0 = sauber, sonst Zahl der Funde (hoechstens 125); fehlt das Tagebuch, mindestens 1; nicht pruefbar = 1.
+# Test: scripts/dev/tagebuch_test.ps1, scripts/dev/sprint_evidence_test.ps1.
 param([string]$MainRoot)
 
 $ErrorActionPreference = 'Stop'

@@ -154,6 +154,46 @@ Sag „ja“ | oder ‚nein‘,  zwei Leerzeichen: nie kürzen.
     $msg = try { $null = Add-TagebuchLine $m 'Lauf' '-' 'x'; '' } catch { $_.Exception.Message }
     Assert-That ($msg -match 'Lauf' -and @(Get-Rows $m).Count -eq 1) 'lib_prueft_die_form_beim_schreiben'
 
+    # --- Tab und einzelner Wagenruecklauf im Wortlaut ---
+    $m = New-Main 'tab'
+    $tab = Join-Path $root 'tab.txt'
+    [IO.File]::WriteAllText($tab, "a`tb`rc", $Utf8)
+    $r = Add-Hand $m @('-Art', 'Owner-Wort', '-TextDatei', $tab)
+    Assert-That ($r.Code -eq 0 -and (Get-Text $m).Contains("| a`tb $Return c | ")) 'owner_wort_mit_tab_und_cr'
+
+    # --- fehlende Zeilen: welche Sprints und welche Dateien (Register und Belege erfunden) ---
+    function Add-Evidence([string]$Main, [string]$Sprint, [string]$Paket, [string]$Name, [string]$Content) {
+        [IO.File]::WriteAllText((Join-Path $Main ".claude\sprint\$Sprint.json"), "{`"sprint`":`"$Sprint`",`"pakete`":[{`"paket`":`"$Paket`"}]}", $Utf8)
+        $dir = Join-Path $Main ".claude\sprint\belege\$Sprint\$Paket"
+        $null = New-Item -ItemType Directory -Force $dir
+        [IO.File]::WriteAllText((Join-Path $dir "$Name.json"), $Content, $Utf8)
+    }
+    function New-Code([string]$Hex) { return "{`"check`":`"code`",`"bis`":`"$($Hex * 40)`",`"funde`":0,`"abgelehnt`":0,`"offen`":0}" }
+
+    $m = New-Main 'sprints'
+    Add-Evidence $m 's9' 'bb' "code-$('a' * 40)" (New-Code 'a')
+    Add-Evidence $m 's10' 'cc' "code-$('b' * 40)" (New-Code 'b')
+    $null = Add-Hand $m @('-Nachtragen')
+    $rows = @(Get-Rows $m)
+    Assert-That ($rows.Count -eq 1 -and $rows[0] -cmatch ' \| s10-cc ') 'nachtragen_ohne_leitung_juengster_sprint'
+    Add-Evidence $m 's11' 'dd' "code-$('c' * 40)" (New-Code 'c')
+    $r = Invoke-DiaryCheck $m
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'belege/s11/dd/' -and $r.Out -notmatch 'belege/s9/') 'spaeterer_sprint_ohne_leitung_gemeldet'
+
+    $m = New-Main 'datei'
+    Add-Evidence $m 's5' 'ee' "code-$('0' * 40)" '{'
+    Add-Evidence $m 's5' 'ee' "code-$('d' * 40)" (New-Code 'd')
+    Add-Evidence $m 's5' 'ee' 'Kopie von code' (New-Code 'e')
+    $r = Add-Hand $m @('-Nachtragen')
+    Assert-That ($r.Code -eq 1 -and $r.Out -match "code-$('0' * 40)\.json" -and @(Get-Rows $m).Count -eq 1) 'nachtragen_kaputte_datei_haelt_nicht_auf'
+    $r = Invoke-DiaryCheck $m
+    Assert-That ($r.Out -match "code-$('0' * 40)\.json" -and $r.Out -notmatch 'Kopie') 'fremde_datei_zaehlt_nicht'
+
+    $m = New-Main 'einmal'
+    $obj = (New-Code 'f') | ConvertFrom-Json
+    foreach ($n in 1, 2) { $null = Add-TagebuchEvidence -Main $m -Obj $obj -Sprint 's1' -Paket 'ff' -Sha ('1' * 64) }
+    Assert-That (@(Get-Rows $m).Count -eq 1) 'beleg_zeile_nur_einmal'
+
     # --- zwei Schreiber: Der Test haelt die Sperre selbst, beide muessen davor warten ---
     $m = New-Main 'zwei'
     $null = Add-Hand $m @('-Art', 'Gehakt', '-Text', 'Vorher.')

@@ -8,8 +8,8 @@
 # Zeile:
 #   - <yyyy-MM-dd HH:mm:sszzz> | <Art> | <Bezug> | <Text> | <Kette>
 #   Zeit   Get-Date, Ortszeit mit Abstand zur Weltzeit (eindeutig auch bei der Zeitumstellung).
-#   Art    Einspielen, Hochladen, Beleg, Freigabe (schreibt die Technik); Gehakt, Owner-Wort (Hand). Eine Owner-Wort-Zeile ist
-#          keine Freigabe.
+#   Art    Einspielen, Hochladen, Beleg, Freigabe (nur fuer die Technik; von ihr schreiben bisher Beleg und Freigabe); Gehakt,
+#          Owner-Wort (Hand). Eine Owner-Wort-Zeile ist keine Freigabe.
 #   Bezug  ohne |, "-" ohne Bezug. Beleg und Freigabe: s<n>-<paket> <Stand, 12 Zeichen> beleg=<sha256 der Beleg-Datei, 12>.
 #   Text   eine Zeile, | erlaubt.
 #   Kette  sha256 ueber "rohe Zeile davor" + LF + "eigene Zeile ohne Kette", 12 Zeichen. Eine geaenderte, geloeschte oder
@@ -23,8 +23,10 @@ $TagebuchTechArts = 'Einspielen', 'Hochladen', 'Beleg', 'Freigabe'
 $TagebuchHandArts = 'Gehakt', 'Owner-Wort'
 $TagebuchLineRx = '^(?<body>- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} \| (?<art>' + (@($TagebuchTechArts + $TagebuchHandArts) -join '|') +
     ') \| (?<bezug>[^|]+) \| .+) \| (?<kette>[0-9a-f]{12})\z'
-# Steuerzeichen und Unicode-Trenner machten aus einer Zeile zwei.
-$TagebuchControlRx = '[\p{Cc}\p{Zl}\p{Zp}]'
+# Steuerzeichen und Unicode-Trenner machten aus einer Zeile zwei; der Tab trennt keine und bleibt im Wortlaut.
+$TagebuchControlRx = '[\p{Cc}\p{Zl}\p{Zp}-[\t]]'
+# Namen, die die Schreiber der Belege vergeben; eine Kopie oder Notiz daneben ist kein Beleg.
+$TagebuchEvidenceRx = '^([a-z0-9_-]+-[0-9a-f]{40}|plan-[0-9a-f]{12}-[0-9]+|freigabe-[0-9a-f]{12})\.json\z'
 $TagebuchLockWaitMs = 30000
 
 function Get-TagebuchPath([string]$Main) { return (Join-Path $Main '.claude\sprint\tagebuch.md') }
@@ -42,7 +44,8 @@ function Split-TagebuchText([string]$Text) {
 
 # Haengt genau eine Zeile an und schreibt nie den Bestand neu. Vorzeile lesen und anhaengen geschehen unter derselben Sperre,
 # daran haengt die Kette. Ein kaputter Bestand haelt das Schreiben nicht auf: Die Zeile knuepft an die rohe letzte Zeile an.
-function Add-TagebuchLine([string]$Main, [string]$Art, [string]$Bezug, [string]$Text) {
+# -NurEinmal schreibt nichts, wenn Art und Bezug schon stehen: Nachtragen neben einem laufenden Beleg verdoppelte sonst.
+function Add-TagebuchLine([string]$Main, [string]$Art, [string]$Bezug, [string]$Text, [switch]$NurEinmal) {
     if ($Art -cnotin @($TagebuchTechArts + $TagebuchHandArts)) { throw "Art '$Art' unbekannt; erlaubt: $(@($TagebuchTechArts + $TagebuchHandArts) -join ', ')." }
     if (-not "$Bezug".Trim() -or $Bezug.Contains('|') -or $Bezug -match $TagebuchControlRx) { throw 'Bezug ungültig: eine Zeile ohne |, ohne Bezug "-".' }
     if (-not "$Text".Trim() -or $Text -match $TagebuchControlRx) { throw 'Text leer oder mit Zeilenumbruch oder Steuerzeichen.' }
@@ -56,6 +59,7 @@ function Add-TagebuchLine([string]$Main, [string]$Art, [string]$Bezug, [string]$
         if (-not $owned) { throw "Tagebuch seit $($TagebuchLockWaitMs / 1000) s von einer anderen Session belegt." }
         $old = if ([System.IO.File]::Exists($file)) { Read-BacklogText $file } else { '' }
         $lines = Split-TagebuchText $old
+        if ($NurEinmal -and @($lines | Where-Object { $_ -cmatch $TagebuchLineRx -and $_.Contains(" | $Art | $Bezug | ") }).Count) { return }
         $prev = if ($lines.Count) { $lines[-1] } else { '' }
         $when = (Get-Date).ToString('yyyy-MM-dd HH:mm:sszzz', [System.Globalization.CultureInfo]::InvariantCulture)
         $body = "- $when | $Art | $Bezug | $Text"
@@ -91,13 +95,14 @@ function Add-TagebuchEvidence {
         $text = "$($Obj.check): Funde $($Obj.funde), abgelehnt $($Obj.abgelehnt), offen $($Obj.offen)"
     }
     if ($stand.Length -lt 12) { throw "Beleg ohne Stand ($Sprint-$Paket)." }
-    # Die Gruende kommen aus dem Plan: ein Steuerzeichen oder ein langer Satz darf die Zeile nicht verhindern.
+    # Die Gruende kommen aus dem Plan: Ein Steuerzeichen darf die Zeile nicht verhindern, ein langer Satz sie nicht aufblaehen.
     $text = ($Vorsatz + $text) -replace $TagebuchControlRx, ' '
     if ($text.Length -gt 500) { $text = $text.Substring(0, 500) + ' …' }
-    return (Add-TagebuchLine $Main $art "$Sprint-$Paket $($stand.Substring(0, 12)) beleg=$($Sha.Substring(0, 12))" $text)
+    return (Add-TagebuchLine $Main $art "$Sprint-$Paket $($stand.Substring(0, 12)) beleg=$($Sha.Substring(0, 12))" $text -NurEinmal)
 }
 
-# Beleg- und Freigabe-Dateien ohne Zeile: je Paket des Registers, fuer die Sprints der Tagebuch-Zeilen und der angemeldeten Leitung.
+# Beleg- und Freigabe-Dateien ohne Zeile, je Paket des Registers. Sprints: die der Beleg- und Freigabe-Zeilen und der angemeldeten
+# Leitung, dazu jedes Register ab dem kleinsten davon; ohne beides nur das juengste. Aeltere als das Tagebuch bleiben draussen.
 function Get-TagebuchMissing([string]$Main, [string[]]$Lines) {
     $known = [System.Collections.Generic.HashSet[string]]::new()
     $sprints = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
@@ -107,11 +112,23 @@ function Get-TagebuchMissing([string]$Main, [string[]]$Lines) {
     }
     $lead = Get-SprintLead $Main
     if ($lead) { $null = $sprints.Add($lead.sprint) }
+    $dir = Get-SprintDir $Main
+    $registers = @(if ([System.IO.Directory]::Exists($dir)) {
+            foreach ($f in [System.IO.Directory]::GetFiles($dir, 's*.json')) {
+                if ([System.IO.Path]::GetFileName($f) -cmatch '^(?<sprint>s[0-9]{1,3})\.json\z') { $Matches.sprint }
+            }
+        })
+    $numbers = @($(if ($sprints.Count) { $sprints } else { $registers }) | ForEach-Object { [int]$_.Substring(1) } | Sort-Object)
+    if ($numbers.Count) {
+        $floor = if ($sprints.Count) { $numbers[0] } else { $numbers[-1] }
+        foreach ($r in $registers) { if ([int]$r.Substring(1) -ge $floor) { $null = $sprints.Add($r) } }
+    }
     foreach ($s in $sprints) {
         foreach ($p in (Read-SprintRegister $Main $s).pakete) {
             $dir = Get-SprintEvidenceDir $Main $s $p.paket
             if (-not [System.IO.Directory]::Exists($dir)) { continue }
             foreach ($f in [System.IO.Directory]::GetFiles($dir, '*.json')) {
+                if ([System.IO.Path]::GetFileName($f) -cnotmatch $TagebuchEvidenceRx) { continue }
                 $sha = Get-SprintFileSha256 $f
                 if ($known.Contains($sha.Substring(0, 12))) { continue }
                 [pscustomobject]@{ Sprint = $s; Paket = $p.paket; Path = $f; Sha = $sha; Name = ".claude/sprint/belege/$s/$($p.paket)/$([System.IO.Path]::GetFileName($f))" }
@@ -140,13 +157,21 @@ function Test-Tagebuch([string]$Main) {
     return [pscustomobject]@{ File = $file; Exists = $exists; Findings = $out.ToArray() }
 }
 
-# Schreibt fuer jede Beleg- oder Freigabe-Datei ohne Zeile die Zeile aus ihrem Inhalt. Rueckgabe: geschriebene Zeilen.
+# Schreibt fuer jede Beleg- oder Freigabe-Datei ohne Zeile die Zeile aus ihrem Inhalt. Rueckgabe: geschriebene Zeilen. Eine
+# unlesbare Datei haelt die uebrigen nicht auf; am Ende wirft die Funktion und nennt sie.
 function Add-TagebuchMissing([string]$Main) {
     $file = Get-TagebuchPath $Main
     $lines = if ([System.IO.File]::Exists($file)) { Split-TagebuchText (Read-BacklogText $file) } else { @() }
+    $written = [System.Collections.Generic.List[string]]::new()
+    $bad = [System.Collections.Generic.List[string]]::new()
     foreach ($m in @(Get-TagebuchMissing $Main $lines)) {
-        $obj = Read-SprintJson $m.Path
-        $when = if ($obj.geschrieben) { ", geschrieben $($obj.geschrieben)" }
-        Add-TagebuchEvidence -Main $Main -Obj $obj -Sprint $m.Sprint -Paket $m.Paket -Sha $m.Sha -Vorsatz "nachgetragen$when -- "
+        try {
+            $obj = Read-SprintJson $m.Path
+            $when = if ($obj.geschrieben) { ", geschrieben $($obj.geschrieben)" }
+            $line = Add-TagebuchEvidence -Main $Main -Obj $obj -Sprint $m.Sprint -Paket $m.Paket -Sha $m.Sha -Vorsatz "nachgetragen$when -- "
+            if ($line) { $written.Add($line) }
+        } catch { $bad.Add("$($m.Name): $($_.Exception.Message)") }
     }
+    if ($bad.Count) { throw "Nachgetragen: $($written.Count) Zeilen; nicht nachgetragen: $($bad -join ' / ')" }
+    return $written.ToArray()
 }

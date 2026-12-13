@@ -9,7 +9,7 @@
 # Nur Veroeffentlichtes und nur lesen. Pfad unter repos/<slug>/, ohne Anfang-Schraegstrich; die Abfrage (nach ?) nur aus harmlosen Zeichen.
 # Nicht dabei: Protokolle (actions/.../logs), Inhalte (contents), Geheimnisse, alles ausserhalb dieses Repos.
 $script:GitHubPublicPath = '^(releases(/tags/[A-Za-z0-9._-]+|/latest|/\d+)?|issues(/\d+(/comments)?|/comments)?|pulls(/\d+(/files|/reviews|/comments|/commits)?|/comments)?|' +
-    'commits/[0-9a-fA-F]{4,40}(/check-runs|/status)?|actions/runs(/\d+(/jobs|/attempts/\d+(/jobs)?)?)?|git/refs?(/[A-Za-z0-9._-]+)*|rulesets(/\d+)?|environments(/[A-Za-z0-9._-]+)?)\z'
+    'commits/[0-9a-fA-F]{4,40}(/check-runs|/status)?|actions/runs(/\d+(/jobs|/attempts/\d+(/jobs)?)?)?|git/refs?(/[A-Za-z0-9._-]+)*|rulesets(/\d+)?|environments(/[A-Za-z0-9._-]+(/deployment-branch-policies)?)?)\z'
 $script:GitHubPublicQuery = '^[A-Za-z0-9_=&.:%,+-]*\z'
 
 function Test-GitHubPublicPath([string]$Path) {

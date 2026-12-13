@@ -25,12 +25,12 @@ Write-Host 'Pfad-Liste (nur Veroeffentlichtes, nur lesen):'
 foreach ($ok in @('releases', 'releases/tags/v0.57.0', 'releases?per_page=5', 'issues?state=all&since=2026-12-01T00:00:00Z', 'issues/comments?since=2026-12-01T00:00:00Z',
         'issues/12/comments', 'pulls?state=open', 'pulls/10', 'pulls/10/files', 'pulls/10/reviews', 'pulls/comments', 'commits/a1e8cfe3e497fc37c639bd5d477ed694f20bbd43',
         'commits/5daa34109/check-runs', 'actions/runs?head_sha=a1e8cfe3e4', 'actions/runs/48861708129', 'actions/runs/48861708129/jobs', 'git/ref/heads/main', 'git/refs/tags',
-        'rulesets', 'rulesets/29265015', 'environments', 'environments/release-sign')) {
+        'rulesets', 'rulesets/29265015', 'environments', 'environments/release-sign', 'environments/release/deployment-branch-policies')) {
     Check "erlaubt: $ok" (Test-GitHubPublicPath $ok)
 }
 foreach ($bad in @('', '/releases', 'releases/../../user', 'user', 'repos/x/y/releases', 'contents/README.md', 'actions/jobs/5/logs', 'actions/runs/5/logs', 'actions/secrets',
         'releases/tags/v1 x', 'releases?x=1#y', 'https://evil.example/releases', 'commits/main', 'git/blobs/abc', 'issues\12', 'pulls/10/merge', 'releases//x', 'issues?q=a b', "issues`n",
-        'environments/release/secrets', 'rulesets/abc', 'rulesets/1/history')) {
+        'environments/release/secrets', 'environments/release/deployment-branch-policies/5', 'environments/deployment-branch-policies/x', 'rulesets/abc', 'rulesets/1/history')) {
     Check "abgelehnt: '$($bad -replace "`n", '\n')'" (-not (Test-GitHubPublicPath $bad))
 }
 

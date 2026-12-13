@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# live_read.ps1 -- der eine lesende Zugang zum Produktiv-System fuer die Routinen (/routine-live-befunde, /routine-kosten,
+# live_read.ps1 -- der eine lesende Zugang zum Produktiv-System fuer die Routinen (/routine-live-findings, /routine-costs,
 # refresh_privacy_denylist.ps1) im Docker-Verbund (`docker exec <projekt>-postgres|-master`). Dot-sourcen; Befehls-Bausteine sind rein und ohne Netz testbar
 # (scripts/dev/live_read_test.ps1). Aufrufer: scripts/live_read.ps1, scripts/refresh_privacy_denylist.ps1, die Sprint-Ende-Pruefung
 # (scripts/lib/sprint_end_data.ps1, nur `lifeagents version`) und als einziger schreibender Nutzer das Live-Update

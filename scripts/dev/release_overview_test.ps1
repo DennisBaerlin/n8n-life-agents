@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# release_overview_test.ps1 -- Job uebersicht von version.yml (scripts/lib/release_overview.ps1): Eingabe-Pruefung, Stand, Pflicht-Laeufe
+# release_overview_test.ps1 -- Job overview von version.yml (scripts/lib/release_overview.ps1): Eingabe-Pruefung, Stand, Pflicht-Laeufe
 # (gruen, rot, fehlend auch auf reinem Text-Stand, gleicher Baum, Pruef-Teil uebersprungen, gruener Push-Lauf auf main zaehlt nicht) und
 # die Zusammenfassung. Dazu die Verdrahtung von version.yml (jeder Job nur auf main, Eingabe nur ueber env, Umgebung release).
 # Erfundene Laeufe, kein Netz, kein Docker.
@@ -27,11 +27,11 @@ Assert 'prerelease weder true noch false: abgelehnt' (((Get-VersionInputProblems
 
 Write-Host '(2) Stand'
 $sha = 'a' * 40
-Assert 'Kopf, neue Marke, Text da: gilt' ((Get-ReleaseStandProblems 'v1.0.0' $sha $sha $false $true).Count -eq 0)
-Assert 'Stand ist nicht der Kopf: abgelehnt' (((Get-ReleaseStandProblems 'v1.0.0' $sha ('b' * 40) $false $true) -join ';').Contains('neueren Stand'))
-Assert 'Kopf nicht lesbar: abgelehnt' (((Get-ReleaseStandProblems 'v1.0.0' $sha '' $false $true) -join ';').Contains('nicht abrufbar'))
-Assert 'Marke gibt es schon: abgelehnt' (((Get-ReleaseStandProblems 'v1.0.0' $sha $sha $true $true) -join ';').Contains('gibt es schon'))
-Assert 'Versions-Text fehlt: abgelehnt, nennt die Datei' (((Get-ReleaseStandProblems 'v1.0.0' $sha $sha $false $false) -join ';').Contains('releases/v1.0.0.md'))
+Assert 'Kopf, neue Marke, Text da: gilt' ((Get-ReleaseStateProblems 'v1.0.0' $sha $sha $false $true).Count -eq 0)
+Assert 'Stand ist nicht der Kopf: abgelehnt' (((Get-ReleaseStateProblems 'v1.0.0' $sha ('b' * 40) $false $true) -join ';').Contains('neueren Stand'))
+Assert 'Kopf nicht lesbar: abgelehnt' (((Get-ReleaseStateProblems 'v1.0.0' $sha '' $false $true) -join ';').Contains('nicht abrufbar'))
+Assert 'Marke gibt es schon: abgelehnt' (((Get-ReleaseStateProblems 'v1.0.0' $sha $sha $true $true) -join ';').Contains('gibt es schon'))
+Assert 'Versions-Text fehlt: abgelehnt, nennt die Datei' (((Get-ReleaseStateProblems 'v1.0.0' $sha $sha $false $false) -join ';').Contains('releases/v1.0.0.md'))
 
 Write-Host '(3) Pflicht-Laeufe'
 function Run2([string]$Wf, [long]$Id, [string]$Sha, [string]$Branch, [string]$Event, [string]$Conclusion = 'success', [string]$Tree = 'baum1', [string]$Status = 'completed') {
@@ -87,14 +87,14 @@ $wfPath = Join-Path $PSScriptRoot '..\..\.github\workflows\version.yml'
 $lines = [System.IO.File]::ReadAllLines($wfPath, [System.Text.UTF8Encoding]::new($false))
 $text = $lines -join "`n"
 $jobs = @(Get-WorkflowJobBlocks $lines)
-Assert 'zwei Jobs: uebersicht, freigabe' ((@($jobs.Name) -join ',') -eq 'uebersicht,freigabe')
+Assert 'zwei Jobs: overview, freigabe' ((@($jobs.Name) -join ',') -eq 'overview,freigabe')
 foreach ($j in $jobs) {
     Assert "Job $($j.Name): nur auf main" ((@($j.Block | Where-Object { $_ -match "^\s+if:\s*github\.ref == 'refs/heads/main'\s*$" })).Count -eq 1)
 }
 Assert 'nur workflow_dispatch' ($text -match '(?m)^on:\s*\n\s+workflow_dispatch:' -and $text -notmatch '(?m)^\s+(push|pull_request|schedule|workflow_run):')
 Assert 'Eingabe nie als ${{ }} in run:' (-not (@($lines | Where-Object { $_ -notmatch '^\s*[A-Z_]+:\s' -and $_ -match '\$\{\{\s*inputs\.' })).Count)
 $fg = @($jobs | Where-Object { $_.Name -eq 'freigabe' })[0]
-Assert 'freigabe: Umgebung release, braucht uebersicht' (($fg.Block -join "`n") -match '(?m)^\s+environment:\s*release\s*$' -and ($fg.Block -join "`n") -match '(?m)^\s+needs:\s*uebersicht\s*$')
+Assert 'freigabe: Umgebung release, braucht overview' (($fg.Block -join "`n") -match '(?m)^\s+environment:\s*release\s*$' -and ($fg.Block -join "`n") -match '(?m)^\s+needs:\s*overview\s*$')
 $keySteps = @($fg.Steps | Where-Object { $_ -match 'secrets\.' })
 Assert 'Deploy-Key nur in genau einem Schritt, dort im env' ($keySteps.Count -eq 1 -and $keySteps[0] -match 'RELEASE_DEPLOY_KEY:\s*\$\{\{\s*secrets\.RELEASE_DEPLOY_KEY\s*\}\}' -and $keySteps[0] -match 'git push --atomic')
 Assert 'RELEASE_TAG als Build-Argument (Version im Abbild)' ($text -match '--build-arg "RELEASE_TAG=\$VERSION"')

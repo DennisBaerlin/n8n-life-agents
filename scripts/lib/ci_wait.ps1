@@ -89,7 +89,7 @@ function Get-CiReleaseVerdict([object[]]$Runs, [string]$Workflow, [string]$Sha, 
 $script:CiReleaseWorkflows = @('ci', 'free-gates', 'genericity')
 
 # Get-ReleaseVerdicts -> [ordered]@{ <workflow> = Urteil von Get-CiReleaseVerdict (verdict, run) } je Workflow der festen Liste. Die eine
-# Rechnung fuer "darf dieser Stand eine Version werden": release_ready.ps1 (Leitung) und der Job uebersicht in version.yml.
+# Rechnung fuer "darf dieser Stand eine Version werden": release_ready.ps1 (Leitung) und der Job overview in version.yml.
 function Get-ReleaseVerdicts([object[]]$Runs, [string]$Tip, [string]$Tree, [scriptblock]$FetchJobs) {
     $verdicts = [ordered]@{}
     foreach ($w in $script:CiReleaseWorkflows) { $verdicts[$w] = Get-CiReleaseVerdict $Runs $w $Tip $Tree $FetchJobs }

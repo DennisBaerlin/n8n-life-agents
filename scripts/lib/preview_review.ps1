@@ -119,7 +119,7 @@ function Get-PreviewCardVariants($ToolInput) {
 function Get-PreviewVariantProblem($ToolInput, [string[]]$Files, [string[]]$Dirs) {
     $letters = @(Get-PreviewCardVariants $ToolInput)
     if ($letters.Count -lt 2) { return '' }
-    $fix = "Jedes Wahl-Bild markieren: .\scripts\dev\mark_variant.ps1 -Path <bild> -Variant <X> -Text '<kurz>' [-Recommended] (Band oben im Bild, Datei variante-<x>-<name>.png), danach /pruefung-sicht und Vorschau-Stempel neu, und den Ordner oder die Bilder in der Karte nennen."
+    $fix = "Jedes Wahl-Bild markieren: .\scripts\dev\mark_variant.ps1 -Path <bild> -Variant <X> -Text '<kurz>' [-Recommended] (Band oben im Bild, Datei variante-<x>-<name>.png), danach /review-ui und Vorschau-Stempel neu, und den Ordner oder die Bilder in der Karte nennen."
     $images = @($Files | Where-Object { $_ -match (Get-PreviewImageExtRx) })
     $folderImages = @($Dirs | ForEach-Object { Get-PreviewDirFiles $_ | Where-Object { $_.Name -match (Get-PreviewImageExtRx) } | ForEach-Object { $_.FullName } })
     $talksImages = (@(Get-PreviewStrings $ToolInput) -join "`n") -match '(?i)\b(Bild|Bilder|Variante|Varianten|Vorschau)\b'
@@ -211,5 +211,5 @@ function Get-PreviewDenyReason([string]$ToolName, $ToolInput, [string]$Cwd, [str
     if ($missing.Count -eq 0) { return '' }
     $dir = Split-Path $missing[0] -Parent
     $names = (@($missing | Select-Object -First 3 | ForEach-Object { Split-Path $_ -Leaf }) -join ', ') + $(if ($missing.Count -gt 3) { " und $($missing.Count - 3) weitere" } else { '' })
-    return "VORSCHAU OHNE LAIEN-PRUEFUNG: $names hat keinen Vorschau-Stempel (Charta 1: vor jeder Vorlage, auch nach einem Owner-Wunsch, liest ui-review die Varianten als Bilder). Beheben: Pruefung Sicht (/pruefung-sicht) mit dem Ordner $dir, Ergebnis nach $dir\bericht.md, je Meldung '-> behoben', '-> begruendet: <Grund>' oder '-> Wahl: <Empfehlung>', dann .\scripts\preview_review_stamp.ps1 -Dir `"$dir`". Geaenderte Bilder brauchen einen neuen Stempel. Nicht umgehen."
+    return "VORSCHAU OHNE LAIEN-PRUEFUNG: $names hat keinen Vorschau-Stempel (Charta 1: vor jeder Vorlage, auch nach einem Owner-Wunsch, liest ui-review die Varianten als Bilder). Beheben: Pruefung Sicht (/review-ui) mit dem Ordner $dir, Ergebnis nach $dir\bericht.md, je Meldung '-> behoben', '-> begruendet: <Grund>' oder '-> Wahl: <Empfehlung>', dann .\scripts\preview_review_stamp.ps1 -Dir `"$dir`". Geaenderte Bilder brauchen einen neuen Stempel. Nicht umgehen."
 }

@@ -31,7 +31,7 @@ function Get-CiRunGate([string]$EventName, [string[]]$Files, [bool]$FilesOk = $t
 
 # Urteil eines Sammel-Jobs: gruen, wenn jeder Job in $Needs (toJSON(needs) des Laufs) success oder skipped ist. Ein uebersprungener
 # Job ist entweder bewusst uebersprungen (Pfad-Filter, keine Suite betroffen) oder hinter einem roten Job, der dann selbst in $Needs
-# steht. Ein Teil-Lauf erfuellt die Pflicht nie: dort heisst der Check in free-gates.yml free-gates-teil statt free-gates-result
+# steht. Ein Teil-Lauf erfuellt die Pflicht nie: dort heisst der Check in free-gates.yml free-gates-partial statt free-gates-result
 # (rot statt umbenannt machte jeden Handstart mit Auswahl rot und den Pflicht-Check einer offenen Anfrage auf demselben Commit mit).
 # -> @{ Ok; Lines }
 function Get-CiRequiredResult($Needs) {

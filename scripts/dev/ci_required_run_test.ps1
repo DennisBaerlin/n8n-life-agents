@@ -127,7 +127,7 @@ foreach ($wf in @(@{ Name = 'free-gates'; Text = $fg }, @{ Name = 'genericity'; 
     Check "${n}_sammel_job_urteil" ($rbody -match 'Get-CiRequiredResult -Needs \(\$env:NEEDS' -and $rbody -match 'NEEDS: \$\{\{ toJSON\(needs\) \}\}') $rbody
     # Ein Teil-Lauf darf den Pflicht-Namen nie tragen: free-gates hat Handstart-Auswahl (inputs.suites), genericity keine.
     $hasSuites = $wf.Text -match '(?m)^      suites:'
-    $nameOk = if ($hasSuites) { $rbody -match "(?m)^    name: \$\{\{ inputs\.suites && '$n-teil' \|\| '$result' \}\}\s*$" } else { $rbody -notmatch '(?m)^    name:' -and $rbody -notmatch 'inputs\.' }
+    $nameOk = if ($hasSuites) { $rbody -match "(?m)^    name: \$\{\{ inputs\.suites && '$n-partial' \|\| '$result' \}\}\s*$" } else { $rbody -notmatch '(?m)^    name:' -and $rbody -notmatch 'inputs\.' }
     Check "${n}_teil_lauf_traegt_nie_den_pflicht_namen" $nameOk $rbody
     foreach ($j in @($others | Where-Object { $_ -ne 'seen' })) {
         $cond = [regex]::Match(($jobs[$j] -join "`n"), '(?m)^    if:\s*(.+)$').Groups[1].Value

@@ -7,8 +7,8 @@
 # db-Jobs (free-gates db, db-<datum>) lesen nur diese Pfade: Migrationen und fn, ihre Tests, den Treiber und dessen Bibliotheken.
 $script:IntegCulpritDbGlobs = @('packages/*/db/**', 'tests/db/**', 'scripts/db_test.ps1', 'scripts/bootstrap_test_db.ps1', 'scripts/lib/**')
 
-# Sammel-Jobs je Workflow (free-gates-teil = derselbe Job im Teil-Lauf).
-$script:IntegCulpritResultJobs = @{ 'free-gates' = @('free-gates-result', 'free-gates-teil'); 'genericity' = @('genericity-result') }
+# Sammel-Jobs je Workflow (free-gates-partial = derselbe Job im Teil-Lauf).
+$script:IntegCulpritResultJobs = @{ 'free-gates' = @('free-gates-result', 'free-gates-partial'); 'genericity' = @('genericity-result') }
 
 # $Items: @{ Label; Files } je zusammengefuehrtem Zweig; $RedJobs: @{ Workflow; Name }; $SuiteMap/$SuiteScripts wie
 # Get-CiAffectedSuites; $GenericityFilter: Get-WorkflowPushFilter von genericity.yml.

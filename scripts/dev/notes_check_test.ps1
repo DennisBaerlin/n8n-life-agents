@@ -53,7 +53,7 @@ function New-Note([string]$Type, [string[]]$Body) {
 $fact = 'Der Beispielrechner heisst box.example.invalid und steht im Beispielregal.'
 
 # --- Stand -------------------------------------------------------------------------------------------------------
-$stand = @(
+$state = @(
     '# Stand der Leitung (Beispiel)'                      # 1
     ''                                                    # 2
     'Sprint: S9'                                          # 3
@@ -68,14 +68,14 @@ $stand = @(
     '## Offene Fragen an den Owner'                       # 12
     '1. Darf der Schlauch immer draussen liegen?'         # 13
 )
-function Test-Stand([string]$Name, [string[]]$Lines, [string[]]$Expect) {
+function Test-StateFile([string]$Name, [string[]]$Lines, [string[]]$Expect) {
     $file = Join-Path $tmp "s_$Name.md"
     Write-Lines $file $Lines
     $want = @($Expect | ForEach-Object { "s_$Name.md:$_" })
     Test-Result "stand_$Name" (Invoke-Check @('-StandFile', $file)) $want
 }
 # Kopie der sauberen Vorlage mit einer ersetzten Zeile (1-basiert).
-function Set-Line([int]$Number, [string]$Text) { $copy = @($stand); $copy[$Number - 1] = $Text; $copy }
+function Set-Line([int]$Number, [string]$Text) { $copy = @($state); $copy[$Number - 1] = $Text; $copy }
 
 # --- Faelle ------------------------------------------------------------------------------------------------------
 New-Item -ItemType Directory -Path $tmp | Out-Null
@@ -100,23 +100,23 @@ try {
     Test-Memory 'sprint_datei' @{ 'sprint-9-notiz.md' = New-Note 'reference' @($fact) } @('sprint-9-notiz.md:1 sprint')
     Test-Memory 'sprint_text' @{ 'MEMORY.md' = @('# Memory Index', '- Sprint S9 beendet') } @('MEMORY.md:2 sprint')
 
-    Test-Stand 'sauber' $stand @()
-    Test-Stand 'fremder_abschnitt' ($stand + @('', '## Sonstiges', '- Text')) @('15 form (Abschnitt unbekannt)')
-    Test-Stand 'abschnitt_doppelt' ($stand + @('', '## Sprint-Umfang')) @('15 form (Abschnitt doppelt)')
-    Test-Stand 'abschnitt_fehlt' @($stand[0..10]) @('1 form (Abschnitt fehlt: Offene Fragen an den Owner)')
-    Test-Stand 'ohne_sprint' (Set-Line 3 '') @('1 form (Zeile Sprint: S<n> fehlt oder doppelt)')
-    Test-Stand 'sprint_doppelt' (Set-Line 4 'Sprint: S8') @('1 form (Zeile Sprint: S<n> fehlt oder doppelt)')
-    Test-Stand 'kopfzeile_fremd' (Set-Line 5 'Wetter: Regen') @('5 form (Kopfzeile unbekannt)')
-    Test-Stand 'kopftext' (Set-Line 5 'Ein freier Absatz.') @('5 form (Kopfzeile unbekannt)')
-    Test-Stand 'paket_ohne_zustand' (Set-Line 10 '- X1 Schlauch aufrollen.') @('10 form (Paketzeile ohne Zustand)')
-    Test-Stand 'paket_fremder_zustand' (Set-Line 10 '- X1 | halb | Schlauch aufrollen.') @('10 form (Paketzeile ohne Zustand)')
-    Test-Stand 'freigabe' (Set-Line 7 '- Owner-Freigabe: Schlauch holen.') @('7 freigabe')
-    Test-Stand 'regel' (Set-Line 10 '- X1 | Bau | Den Schlauch nie knicken.') @('10 regel')
-    Test-Stand 'aussage_statt_frage' (Set-Line 13 '1. Der Schlauch darf draussen liegen.') @('13 freigabe')
-    Test-Stand 'frage_mit_empfehlung' (Set-Line 13 '1. Darf der Schlauch bis 10.12. draussen liegen? Empfehlung: ja.') @()
-    Test-Stand 'aussage_nach_frage' (Set-Line 13 '1. Liegt er draussen? Er darf das.') @('13 freigabe')
-    Test-Stand 'kopfzeile_leitung' (Set-Line 5 'Leitung S9: local_beispiel') @()
-    Test-Stand 'abschnitt_mit_zusatz' (Set-Line 9 '## Arbeitspakete (Kennung | Zustand | Satz)') @()
+    Test-StateFile 'sauber' $state @()
+    Test-StateFile 'fremder_abschnitt' ($state + @('', '## Sonstiges', '- Text')) @('15 form (Abschnitt unbekannt)')
+    Test-StateFile 'abschnitt_doppelt' ($state + @('', '## Sprint-Umfang')) @('15 form (Abschnitt doppelt)')
+    Test-StateFile 'abschnitt_fehlt' @($state[0..10]) @('1 form (Abschnitt fehlt: Offene Fragen an den Owner)')
+    Test-StateFile 'ohne_sprint' (Set-Line 3 '') @('1 form (Zeile Sprint: S<n> fehlt oder doppelt)')
+    Test-StateFile 'sprint_doppelt' (Set-Line 4 'Sprint: S8') @('1 form (Zeile Sprint: S<n> fehlt oder doppelt)')
+    Test-StateFile 'kopfzeile_fremd' (Set-Line 5 'Wetter: Regen') @('5 form (Kopfzeile unbekannt)')
+    Test-StateFile 'kopftext' (Set-Line 5 'Ein freier Absatz.') @('5 form (Kopfzeile unbekannt)')
+    Test-StateFile 'paket_ohne_zustand' (Set-Line 10 '- X1 Schlauch aufrollen.') @('10 form (Paketzeile ohne Zustand)')
+    Test-StateFile 'paket_fremder_zustand' (Set-Line 10 '- X1 | halb | Schlauch aufrollen.') @('10 form (Paketzeile ohne Zustand)')
+    Test-StateFile 'freigabe' (Set-Line 7 '- Owner-Freigabe: Schlauch holen.') @('7 freigabe')
+    Test-StateFile 'regel' (Set-Line 10 '- X1 | Bau | Den Schlauch nie knicken.') @('10 regel')
+    Test-StateFile 'aussage_statt_frage' (Set-Line 13 '1. Der Schlauch darf draussen liegen.') @('13 freigabe')
+    Test-StateFile 'frage_mit_empfehlung' (Set-Line 13 '1. Darf der Schlauch bis 10.12. draussen liegen? Empfehlung: ja.') @()
+    Test-StateFile 'aussage_nach_frage' (Set-Line 13 '1. Liegt er draussen? Er darf das.') @('13 freigabe')
+    Test-StateFile 'kopfzeile_leitung' (Set-Line 5 'Leitung S9: local_beispiel') @()
+    Test-StateFile 'abschnitt_mit_zusatz' (Set-Line 9 '## Arbeitspakete (Kennung | Zustand | Satz)') @()
 
     $both = Invoke-Check @('-MemoryDir', (Join-Path $tmp 'm_freigabe'), '-StandFile', (Join-Path $tmp 'gibt-es-nicht.md'))
     Check 'fehlender_stand_behaelt_funde' (($both.Code -ne 0) -and ($both.Found -contains 'a.md:8 freigabe') -and ($both.All -match '^\[FAIL\]')) (@("exit $($both.Code)") + $both.All)

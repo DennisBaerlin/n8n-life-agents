@@ -1,7 +1,7 @@
 #Requires -Version 7.6
 # process_words.ps1 -- Woerter, an denen ein Satz ueber den Entwicklungs-Ablauf zu erkennen ist, und die Wissens-Pruefung eines
-# Diffs. Dot-sourcen. Aufrufer: scripts/dev/notes_check.ps1 ($OwnerPhraseRx), scripts/dev/wissen_check.ps1 und die Pruefung vor
-# dem Einspielen (scripts/lib/sprint_evidence.ps1). Test: scripts/dev/wissen_check_test.ps1, scripts/dev/notes_check_test.ps1.
+# Diffs. Dot-sourcen. Aufrufer: scripts/dev/notes_check.ps1 ($OwnerPhraseRx), scripts/dev/knowledge_check.ps1 und die Pruefung vor
+# dem Einspielen (scripts/lib/sprint_evidence.ps1). Test: scripts/dev/knowledge_check_test.ps1, scripts/dev/notes_check_test.ps1.
 #
 # Zwei Netze: notes_check sucht breit nach Regeln und Freigaben ("darf", "erlaubt"); in Wissens-Dateien traefe das fast nur Technik
 # ("NULL erlaubt"). Die Wissens-Pruefung nimmt darum nur $ProcessFlowRx: Owner, Hochladen und Einspielen, Pruefungen, Rollen.
@@ -16,7 +16,7 @@ $ProcessFlowRx = '(?i)' + (@(
         '\bowner-(freigabe|fenster|vermerk)|\b(wort|ja|okay|freigabe|zustimmung) des owners\b|\bowner (gibt|klärt|entscheidet|bestätigt)\b|erlauben-karte'
         '\bgit push\b|\bpushen\b|\bgepusht\b|\bhochladen\b|\bhochgeladen\b|\bmergen\b|\bgemergt\b|merge-karte|sammel-zweig|integrations-branch'
         'plan-reviewer|prüfstempel|datenschutz-prüfung|privacy-prüfung|laien-prüf|code-review|\bprüfung (plan|code|sicht|datenschutz|parität|recherche)\b'
-        '\bunter-sessions?\b|\bsprint-leitung\b|\bleitung\b|\barbeits-sessions?\b|\bsessions? (darf|dürfen|muss|müssen|soll|sollen|schreibt|startet|fragt|meldet|pusht|lädt)\b|\bclaude (darf|muss|soll|ruft|fragt|schreibt|startet|entscheidet|nie|bittet)\b'
+        '\bunter-sessions?\b|\bsprint-leitung\b|\bsprint-lead\b|\bleitung\b|\barbeits-sessions?\b|\bsessions? (darf|dürfen|muss|müssen|soll|sollen|schreibt|startet|fragt|meldet|pusht|lädt)\b|\bclaude (darf|muss|soll|ruft|fragt|schreibt|startet|entscheidet|nie|bittet)\b'
     ) -join '|')
 
 # Gilt die Wissens-Pruefung fuer diese Datei? Wissen laut Ablauf-Datei (knowledge) und nicht in der Zone: Dort gehoeren Regeln hin.

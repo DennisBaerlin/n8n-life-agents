@@ -26,8 +26,8 @@ Eine Datei, die der Owner lesen kann. Was nicht zutrifft, steht kurz als „n/a�
 - **Berührte Oberflächen** (DB/fn, Tool, Prompt, Routing, Build, Provisioning) → die Blast-Radius-Matrix (Root-`CLAUDE.md` *Testing / TDD-Workflow*) fixiert die Gates.
 - **Neue Sperre** (Hook, Wächter, Gate): Der Plan nennt jeden bestehenden Freigabe-Weg, den sie berührt (Owner-Fenster, App-Fenster, Prüfstempel, Owner-Vermerk, Karten-Ja), und je Weg einen Testfall, dass die Sperre ihn durchlässt; sonst „n/a“.
 - **Analog benannt?** Neue Oberfläche → das bestehende Referenz-Analog (meist `finance`; Katalog `docs/package-contract.md` §8), Abweichung nur mit belegtem Grund. Neue Architektur/Mechanik → `/arch-challenge`.
-- **Plan-Reviewer:** bei `fn_*`/Schema/Trigger/Auth/neuem Agent oder Tool die Prüfung Plan (`/review-plan` mit dem Pfad der Plan-Datei; Funde einarbeiten oder mit Grund im Plan ablehnen), ihr Ergebnis in der Zeile `Plan-Reviewer:`; sonst `Plan-Reviewer: nicht nötig – <Grund>`.
-- **Denkstufe:** `Denkstufe: medium` (Standard) oder `Denkstufe: high – <Grund>`. high nur mit einem Grund, den der Plan belegt: neue Mechanik mit `/arch-challenge`, Migration mit Daten-Umbau, Auth- oder Sicherheits-Änderung, Fehlersuche ohne Reproduktion. Keine zweite Probewoche, kein automatisches Hochstufen über Skill- oder Agenten-Frontmatter.
+- **Plan-Reviewer:** nennt `sprint_way.ps1` unter *Prüfungen mit Beleg* die Prüfung `plan`, läuft die Prüfung Plan (`/review-plan` mit dem Pfad der Plan-Datei; Funde einarbeiten oder mit Grund im Plan ablehnen), ihr Ergebnis in der Zeile `Plan-Reviewer:`; sonst `Plan-Reviewer: nicht nötig – <Grund>`.
+- **Denkstufe:** `Denkstufe: medium` (Standard) oder `Denkstufe: high – <Grund>`. high nur mit einem Grund, den der Plan belegt: neue Mechanik mit `/arch-challenge`, Migration mit Daten-Umbau, Auth- oder Sicherheits-Änderung, Fehlersuche ohne Reproduktion. Kein automatisches Hochstufen über Skill- oder Agenten-Frontmatter.
 - **Zustands-Matrix:** Enthält der Plan neue Bot-Texte, Knöpfe, Vorschläge oder Beispielsätze, steht die Matrix aus `/build-ui` §2 (*Zustands-Matrix vor jeder Vorlage*) im Plan, belegt statt angenommen und von der Prüfung Plan (`/review-plan`) gegengelesen; sonst „n/a“.
 - **Nutzer-Texte:** Ändert der Plan Texte, die Nutzer lesen (Nachrichten, Karten, Knöpfe, Erinnerungen), läuft der Teil über `/build-ui` (Zeile Bot-Texte): Text-Vergleich vor dem Bau, Prüfung Sicht und Laien (`/review-ui`); ändert sich dabei der Textkatalog `locales/*.json` oder eine Karten-Vorlage, verlangt die Prüfung vor dem Push den Laien-Prüfstempel. Sonst „n/a“.
 - **Kosten und Abweichung:** die Zeilen `Kosten:` und `Abweichung:` (vom „Fertig ist es, wenn“ der Story), sonst `keine`. Ohne beide legt das Skript den Plan nicht ab.
@@ -39,7 +39,7 @@ Plan ablegen (kein Plan-Modus, keine Plan-Karte: der Plan geht nur über das Skr
 .\scripts\dev\sprint_way.ps1 -Sprint <s> -Paket <p> -Plan <plan-datei>
 ```
 
-Sagt die Ausgabe, dass das Ja des Owners nötig ist: Plan-Pfad, „Kurz gesagt“ und offene Fragen an die Sprint-Leitung, dann warten. Sonst weiterbauen. Ein neu abgelegter Plan braucht ein neues Ja.
+Sagt die Ausgabe, dass das Ja des Owners nötig ist: Plan-Pfad, „Kurz gesagt“ und offene Fragen an die Sprint-Leitung, dann warten. Sonst weiterbauen. Wo ein Ja nötig ist, gilt es nur für die abgelegte Fassung; nach erneutem Ablegen braucht es ein neues.
 
 ## 3. Bauen
 

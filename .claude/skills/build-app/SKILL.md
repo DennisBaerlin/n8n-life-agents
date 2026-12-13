@@ -39,7 +39,7 @@ Feature-Pläne führen App-Ideen nur als „offen, eigener Plan“. Taucht die A
 
 ## 5. Umsetzung (erst nach Ja und offenem Fenster)
 
-- Änderung an `fn_app_*` oder einer Rechen-`fn_*` ⟹ DB-Test `tests/db/<pkg>/test_fn_*.sql` zuerst. Nur Seite oder Text ⟹ kein Test-Theater.
+- Ändern sich nur Seite oder Text, braucht es keinen neuen Test.
 - Texte nur im Katalog (`<pkg>.app.*`, deutsch; Modell-Instruktionen bleiben englisch), `locale_lint`/`ui_literal_lint` beachten. Neue Key-Namen folgen den vorhandenen.
 
 ## 6. Vorschau-Server

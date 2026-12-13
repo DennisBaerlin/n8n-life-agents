@@ -13,7 +13,7 @@ Ziel: Die Agent-Tests prüfen das, was im Alltag tatsächlich schiefgeht. Ein Te
 
 - Rot heißt: den Code reparieren, oder der Fall ist nachweislich veraltet und dein Vorschlag nennt die Begründung.
 - **Bezahlte Suiten nur empfehlen.** Der Hook sperrt jeden Shell-Befehl, in dem der Dateiname einer Suite steht, auch `grep`/`cat`: Suite-Dateien nur mit Read/Grep/Glob öffnen und den Dateinamen auch in Commit-Messages, Notizen und Befehlen vermeiden („die Routing-Suite“, „der Bewerter“). Empfehlung mit exaktem Kommando (Tabelle `docs/reference/tests.md`, auch `scripts/llm_suite_advice.ps1`); starten tut sie der Owner oder die Sprint-Leitung.
-- **Gratis-Läufe auf GitHub (Charta 14):** Lokal nur `db_test.ps1 -Filter` für die eigenen Dateien und die Commit-Haken. Mock-LLM-Tier und freie Gates laufen auf GitHub, auch einzeln: `.\scripts\dev\workflow_run.ps1 -Workflow free-gates -Ref <branch> -Field suites=<suite>`; ein lokaler voller Lauf nur auf Owner-Wort.
+- **Gratis-Läufe auf GitHub (Charta 14):** Lokal nur `db_test.ps1 -Filter` für die eigenen Dateien und die Commit-Haken. Mock-LLM-Tier und freie Gates laufen auf GitHub, auch einzeln: `.\scripts\dev\workflow_run.ps1 -Workflow free-gates -Ref <branch> -Field suites=<suite>`; den Branch lädt nur die Sprint-Leitung hoch, also den Lauf bei ihr anfordern. Ein lokaler voller Lauf nur auf Owner-Wort.
 - Pro Fall muss klar sein, welche Regression er fangen würde.
 
 ## 2. Befunde sammeln (nur lesen)

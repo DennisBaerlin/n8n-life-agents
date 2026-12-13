@@ -45,7 +45,7 @@ Vor der Änderung den Stand festhalten, danach erneut:
 .\scripts\dev\build_ui_review.ps1 -Name <kurzname> -Capture nachher
 ```
 
-Doku-Seite: erst `.\scripts\build_site.ps1`, dann zusätzlich `-Surface site -Pages index.html,docs/<seite>.html`. Andere Oberflächen sind dort noch nicht eingebaut (Wizard: mit seinem Bau).
+Doku-Seite: erst `.\scripts\build_site.ps1`, dann zusätzlich `-Surface site -Pages index.html,docs/<seite>.html`. Wizard: `-Surface wizard` (braucht Docker), Mac-App: `-Surface desktop`.
 
 Bot-Texte: nach dem Commit `.\scripts\dev\build_text_review.ps1 -Name <kurzname>`, dann je Nachricht „Wann“ und „Wer“ ausfüllen.
 

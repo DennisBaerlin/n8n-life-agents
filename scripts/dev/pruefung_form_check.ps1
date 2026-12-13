@@ -15,8 +15,9 @@
 # "Meldungen:", dann je Meldung eine Zeile "- ..." (Leerzeilen zaehlen nicht) oder allein "Keine Meldung.", dann nur noch Schluss-
 # Zeilen ($Trailers). Jede andere Zeile ist rot, damit keine Meldung ungezaehlt bleibt. Endung einer Meldung: keine = offen,
 # "-> begründet: <Grund>" = abgelehnt, "-> behoben" = erledigt (Folge-Lauf, nicht bei plan: jede Runde prueft die neue Fassung),
-# "-> Wahl: <Empfehlung>" = offen, nur bei sicht. Es zaehlt der erste Pfeil mit gueltiger Endung (ein Pfeil im Grund bleibt Text,
-# wie in ui_text_review.ps1); steht nach dem letzten Pfeil nur ein Zustandswort ohne gueltige Form, ist die Zeile rot. Funde =
+# "-> Wahl: <Empfehlung>" = offen, nur bei sicht. Es zaehlt der erste Pfeil nach einem Leerzeichen mit gueltiger Endung (ein Pfeil im
+# Grund bleibt Text, wie in ui_text_review.ps1; eine zitierte Endung wie '-> behoben' auch); steht nach dem letzten Pfeil nur ein
+# Zustandswort ohne gueltige Form, ist die Zeile rot. Schluss-Zeilen stehen je in einer Zeile. Funde =
 # Meldungen ohne behoben, Abgelehnt = begruendet, Erledigt = behoben; der Kopf muss genau das sagen (die Session zaehlt nicht, Charta 5).
 #
 # Usage: .\scripts\dev\pruefung_form_check.ps1 [-Root <baum>]
@@ -28,7 +29,12 @@ param([string]$Root, [string]$Ergebnis, [string]$Pruefung)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+# Ein unerwarteter Fehler (Datei gesperrt, Regex) ist Fehlbedienung, kein Fund: Exit 1 hiesse sonst "ein Fund".
+trap { [Console]::Error.WriteLine("pruefung_form_check: $($_.Exception.Message)"); exit 126 }
 . (Join-Path $PSScriptRoot '..\lib\sprint_evidence.ps1')
+# Die Datei-Zugriffe laufen ueber .NET, das Set-Location nicht kennt: Pfade hier gegen den PowerShell-Ort aufloesen.
+if ($Ergebnis) { $Ergebnis = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Ergebnis) }
+if ($Root) { $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root) }
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 $Parts = @('Liest', 'Prüfliste', 'Ergebnis', 'Beleg')
 # Ausfuehrer ohne Repo-Zugriff: liest den Skill nicht, die Session gibt Pruefliste und Ergebnis-Form im Auftrag mit.
@@ -78,12 +84,12 @@ function Test-ResultFile([string]$File, [string]$Check) {
         $l = $lines[$i]; $no = $i + 1
         if (-not $l.Trim()) { continue }
         if ($l -cmatch $Trailers) { $closed = $true; continue }
-        if ($closed) { $fails.Add("Zeile ${no}: steht nach dem Schluss (Zeilen wie 'Nicht geprüft:'); jede Meldung gehört über den Schluss."); continue }
+        if ($closed) { $fails.Add("Zeile ${no}: steht nach dem Schluss (Zeilen wie 'Nicht geprüft:'); jede Meldung gehört über den Schluss, jede Schluss-Zeile steht in einer Zeile."); continue }
         if ($l -cmatch '^Keine Meldung\.\s*$') { $none = $true; continue }
         if ($l -notmatch '^- ') { $fails.Add("Zeile ${no}: gehört zu keiner Meldung; unter 'Meldungen:' steht je Meldung eine Zeile '- ...' (keine Gruppen-Überschrift, kein Umbruch)."); continue }
-        $m = [regex]::Match($l, "$Arrow\s*(behoben\s*$|begr(ü|ue)ndet:\s*\S.*$|Wahl:\s*\S.*$)")
+        $m = [regex]::Match($l, "(?<=\s)$Arrow\s*(behoben\s*$|begr(ü|ue)ndet:\s*\S.*$|Wahl:\s*\S.*$)")
         if (-not $m.Success) {
-            $last = [regex]::Match($l, "$Arrow(?!.*$Arrow)\s*(.*)$")
+            $last = [regex]::Match($l, "(?<=\s)$Arrow(?!.*$Arrow)\s*(.*)$")
             if ($last.Success -and $last.Groups[1].Value.Trim() -match $StateWord) {
                 $fails.Add("Zeile ${no}: Endung '$($last.Groups[1].Value.Trim())' gibt es nicht; erlaubt sind keine (offen), '-> begründet: <Grund>', '-> behoben' (Folge-Lauf) und bei sicht '-> Wahl: <Empfehlung>'.")
             }
@@ -99,6 +105,7 @@ function Test-ResultFile([string]$File, [string]$Check) {
         else { $fails.Add("Zeile ${no}: '-> Wahl:' gibt es nur bei sicht; sonst keine Endung (offen) oder '-> begründet: <Grund>'."); $open++ }
     }
     if ($none -and ($open + $rejected + $done)) { $fails.Add("'Keine Meldung.' steht neben Meldungen; sie steht nur allein unter 'Meldungen:'.") }
+    if (-not $none -and -not ($open + $rejected + $done)) { $fails.Add("Unter 'Meldungen:' steht nichts; ohne Meldung steht dort 'Keine Meldung.'.") }
     $funde = $open + $rejected
     if ($head.Funde -ne $funde -or $head.Abgelehnt -ne $rejected -or $head.Erledigt -ne $done) {
         $fails.Add("Kopf passt nicht zu den Zeilen: richtig ist Funde: $funde, Abgelehnt: $rejected, Erledigt: $done (Kopf: $($head.Funde), $($head.Abgelehnt), $($head.Erledigt)).")
@@ -152,7 +159,7 @@ foreach ($c in $checks) {
 
     $beleg = & $part 'Beleg'
     if ($beleg.Trim()) {
-        if ($beleg -notmatch "scripts[\\/]dev[\\/]pruefung_form_check\.ps1 -Ergebnis \S+ -Pruefung $id\b") { $fails.Add("${tag}: Beleg nennt nicht scripts/dev/pruefung_form_check.ps1 -Ergebnis <datei> -Pruefung $id (Kopf gegen Zeilen vor dem Beleg).") }
+        if ($beleg -cnotmatch "scripts[\\/]dev[\\/]pruefung_form_check\.ps1 -Ergebnis \S+ -Pruefung $id(?=[\s``]|$)") { $fails.Add("${tag}: Beleg nennt nicht scripts/dev/pruefung_form_check.ps1 -Ergebnis <datei> -Pruefung $id (Kopf gegen Zeilen vor dem Beleg).") }
         # Nur der Name am Aufruf von sprint_beleg.ps1 zaehlt; -Pruefung am Form-Check ist ein anderer Aufruf.
         $names = @([regex]::Matches($beleg, 'sprint_beleg\.ps1[^`\r\n]*?-Pruefung\s+([a-z]+)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
         $stamps = @([regex]::Matches($beleg, 'scripts[\\/]([a-z_]+_stamp\.ps1)') | Where-Object { [System.IO.File]::Exists((Join-Path $Root "scripts\$($_.Groups[1].Value)")) })
@@ -170,9 +177,9 @@ foreach ($c in $checks) {
     if (-not $exec.Count) { $fails.Add("${tag}: keine Zeile 'Ausführer:' im Abschnitt Liest.") }
     else {
         $line = $exec -join ' '
-        foreach ($m in [regex]::Matches($line, '`/?([a-z0-9-]+)`')) {
+        # Mit Schraegstrich ist es ein Skill-Verweis, kein Agent; als Ausfuehrer zaehlt davon nur /code-review (eigene Abfrage unten).
+        foreach ($m in [regex]::Matches($line, '`([a-z0-9-]+)`')) {
             $a = $m.Groups[1].Value
-            if ($m.Value -ceq '`/code-review`') { continue }
             if ([System.IO.File]::Exists((Join-Path $agentDir "$a.md"))) { $agents += $a } else { $fails.Add("${tag}: Ausführer '$a' ist kein Agent unter .claude/agents/.") }
         }
         if (-not $agents.Count -and $line -notmatch '`/code-review`') { $fails.Add("${tag}: Zeile 'Ausführer:' nennt keinen Agenten und kein /code-review.") }
@@ -192,5 +199,5 @@ foreach ($a in @($found | ForEach-Object { $_.Agents } | Select-Object -Unique))
 }
 
 foreach ($f in $fails) { Write-Output $f }
-if ($fails.Count) { Write-Output "pruefung_form_check: $($fails.Count) Funde" }
+if ($fails.Count) { Write-Output "pruefung_form_check: $($fails.Count) Funde" } else { Write-Output "pruefung_form_check: $($checks.Count) Prüfungen in Ordnung." }
 Exit-Count $fails.Count

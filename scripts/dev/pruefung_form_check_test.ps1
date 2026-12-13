@@ -140,6 +140,14 @@ try {
     Test-Tree 'form_12_beleg_ohne_ergebnis_pruefung' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace 'pruefung_form_check\.ps1 -Ergebnis', 'pruefung_form_check.ps1' } } $false 'Beleg nennt nicht scripts/dev/pruefung_form_check.ps1 -Ergebnis'
     Test-Tree 'form_25_sprint_beleg_fremd_formcheck_richtig' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace 'sprint_beleg\.ps1 (.*?)-Pruefung plan', 'sprint_beleg.ps1 $1-Pruefung code' } } $false 'sprint_beleg.ps1 -Pruefung code; diese Prüfung heißt plan'
     Test-Tree 'form_26_formcheck_ohne_pruefung' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '-Ergebnis <datei> -Pruefung plan', '-Ergebnis <datei>' } } $false 'Beleg nennt nicht scripts/dev/pruefung_form_check.ps1 -Ergebnis <datei> -Pruefung plan'
+    Test-Tree 'form_28_formcheck_pruefung_gross' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '-Ergebnis <datei> -Pruefung plan', '-Ergebnis <datei> -Pruefung Plan' } } $false 'Beleg nennt nicht scripts/dev/pruefung_form_check.ps1 -Ergebnis <datei> -Pruefung plan'
+    Test-Tree 'form_29_ausfuehrer_mit_skill_verweis' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '(?m)^(Ausführer: .*)$', '$1, Freigabe über `/feature`' } } $true ''
+    $root = New-Tree 'form_30_unlesbar_fehlbedienung'
+    $lock = [IO.File]::Open((Join-Path $root '.claude/agents/plan-reviewer.md'), 'Open', 'Read', 'None')
+    try { $r = Invoke-Form @('-Root', $root) } finally { $lock.Dispose() }
+    Assert-That ($r.Code -eq 126) 'form_30_unlesbar_fehlbedienung'
+    $r = Invoke-Form @('-Root', (New-Tree 'form_31_gruen_sagt_es'))
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Prüfungen in Ordnung') 'form_31_gruen_sagt_es'
     Test-Tree 'form_27_formcheck_fremde_pruefung' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '-Ergebnis <datei> -Pruefung plan', '-Ergebnis <datei> -Pruefung sicht' } } $false 'Beleg nennt nicht scripts/dev/pruefung_form_check.ps1 -Ergebnis <datei> -Pruefung plan'
     Test-Tree 'form_13_beleg_stempel_fehlt' { param($t) Remove-Item (Join-Path $t 'scripts/privacy_review_stamp.ps1') } $false 'datenschutz \(privacy-review\): Beleg nennt weder'
     Test-Tree 'form_14_beleg_ohne_befehl' { param($t) Edit-TreeFile $t $plan { param($x) $x -replace '(?s)dann `scripts/dev/sprint_beleg\.ps1.*?`\.', 'dann nichts.' } } $false 'Beleg nennt weder'
@@ -186,6 +194,16 @@ try {
     Test-Result 'ergebnis_20_pfeil_im_grund' "$Stand`nFunde: 1`nAbgelehnt: 1`nMeldungen:`n- x.ps1:2 · falsch -> begründet: Pfad a -> b ist Absicht`n" $true ''
     Test-Result 'ergebnis_21_zustandswort_im_text' "$Stand`nFunde: 1`nAbgelehnt: 0`nMeldungen:`n- x.ps1:2 · Knopf -> Wahl der Kategorie fehlt`n" $true ''
     Test-Result 'ergebnis_22_behoben_in_recherche' $ok $true '' 'recherche'
+    Test-Result 'ergebnis_24_zitierte_endung_bleibt_offen' "$Stand`nFunde: 1`nAbgelehnt: 0`nMeldungen:`n- hoch · plan §2 · Endung '-> begründet: x' fehlt im Beispiel · ergänzen`n" $true '' 'plan'
+    Test-Result 'ergebnis_25_leer_ohne_keine_meldung' "$Stand`nFunde: 0`nAbgelehnt: 0`nMeldungen:`nNicht geprüft: nichts`n" $false 'Keine Meldung'
+    Test-Result 'ergebnis_26_schluss_mehrzeilig' "$Stand`nFunde: 0`nAbgelehnt: 0`nMeldungen:`nKeine Meldung.`nFür den Weg:`n- https://example.org/a`n" $false 'in einer Zeile'
+    # Aufruf im selben Prozess nach Set-Location: .NET kennt den Ort nicht, das Skript muss den Pfad selbst aufloesen.
+    $rel = Join-Path $Temp 'relativ'
+    New-Item -ItemType Directory -Force $rel | Out-Null
+    [IO.File]::WriteAllText((Join-Path $rel 'e.md'), "$Stand`nFunde: 0`nAbgelehnt: 0`nMeldungen:`nKeine Meldung.`n", $Utf8)
+    Push-Location $rel
+    try { $null = & $Script -Ergebnis 'e.md' -Pruefung 'code'; $code = $LASTEXITCODE } finally { Pop-Location }
+    Assert-That ($code -eq 0) 'ergebnis_27_relativer_pfad'
     Test-Result 'ergebnis_23_keine_meldung_neben_meldung' "$Stand`nFunde: 1`nAbgelehnt: 0`nMeldungen:`nKeine Meldung.`n- a.ps1:3 · rechnet falsch`n" $false 'Keine Meldung'
 } finally {
     Remove-Item -Recurse -Force $Temp -ErrorAction SilentlyContinue

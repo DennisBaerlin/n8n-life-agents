@@ -106,7 +106,7 @@ jobs:
             gh api "repos/${GITHUB_REPOSITORY}/git/tags/${obj#* }" --jq '.message' > notes.md
           fi
           # Kurzfassungen fuer die Update-Karte im Chat (core.fn_release_intro): Einleitungsabsatz (englisch) plus ein
-          # summary:<lang>-Marker je Systemsprache. Dieselbe Regel wie im Job uebersicht von version.yml (scripts/release_notes_check.ps1,
+          # summary:<lang>-Marker je Systemsprache. Dieselbe Regel wie im Job overview von version.yml (scripts/release_notes_check.ps1,
           # die eine Fassung); laeuft vor dem Anhaengen des Installations-Hinweises, sonst sahe sie ihn hinter '---'.
           pwsh -NoProfile -File scripts/release_notes_check.ps1 -File notes.md || {
             echo "::error::Die Tag-Nachricht erfuellt die Regel der Update-Karte nicht (Meldung oben); Quelle ist docs/releases/${TAG}.md."

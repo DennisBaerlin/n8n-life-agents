@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # routine_check.ps1 -- vergleicht die geplanten Aufgaben der Desktop-App mit der Liste
-# .claude/skills/routine-rahmen/routinen.json und die Liste mit dem Skill-Baum. Nur lesen.
+# .claude/skills/routine-common/routines.json und die Liste mit dem Skill-Baum. Nur lesen.
 #
 # Usage:
 #   .\scripts\dev\routine_check.ps1              # Liste, Skills und Kalender
@@ -53,8 +53,8 @@ function Read-TaskBody([string]$Path) {
 
 # --- Liste und Skill-Baum -----------------------------------------------------------------------------------------------
 $skills = Join-Path (Resolve-Path -LiteralPath $Root).ProviderPath '.claude' 'skills'
-try { $list = Get-Content -LiteralPath (Join-Path $skills 'routine-rahmen' 'routinen.json') -Raw | ConvertFrom-Json }
-catch { Write-Gap 'Liste' 'routine-rahmen/routinen.json fehlt oder ist kein gültiges JSON'; exit 1 }
+try { $list = Get-Content -LiteralPath (Join-Path $skills 'routine-common' 'routines.json') -Raw | ConvertFrom-Json }
+catch { Write-Gap 'Liste' 'routine-common/routines.json fehlt oder ist kein gültiges JSON'; exit 1 }
 
 $routines = @($list.routines | Where-Object { $_ })
 $retired = @($list.retired | Where-Object { $_ })
@@ -69,10 +69,10 @@ foreach ($double in @($listed | Group-Object | Where-Object Count -gt 1)) { Writ
 foreach ($r in $routines) {
     $file = Join-Path $skills "$($r.skill)" 'SKILL.md'
     if (-not (Test-Path -LiteralPath $file)) { Write-Gap $r.skill "Skill fehlt (.claude/skills/$($r.skill)/SKILL.md)" }
-    elseif ([System.IO.File]::ReadAllText($file) -notmatch '/routine-rahmen\b') { Write-Gap $r.skill 'verweist nicht auf /routine-rahmen' }
+    elseif ([System.IO.File]::ReadAllText($file) -notmatch '/routine-common\b') { Write-Gap $r.skill 'verweist nicht auf /routine-common' }
 }
 foreach ($dir in @(Get-ChildItem -LiteralPath $skills -Directory -Filter 'routine-*')) {
-    if ($dir.Name -ne 'routine-rahmen' -and $dir.Name -notin @($routines | ForEach-Object { $_.skill })) { Write-Gap $dir.Name 'Skill steht nicht in der Liste' }
+    if ($dir.Name -ne 'routine-common' -and $dir.Name -notin @($routines | ForEach-Object { $_.skill })) { Write-Gap $dir.Name 'Skill steht nicht in der Liste' }
 }
 
 if ($NurRepo) {

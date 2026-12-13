@@ -1,5 +1,5 @@
 # Neue Version nach einem Klick des Owners. Die Leitung startet den Lauf auf main (scripts/dev/workflow_run.ps1 -Workflow version
-# -Field version=<tag>,prerelease=<true|false>); der Job uebersicht zeigt auf der Lauf-Seite, welche Pflicht-Laeufe auf genau
+# -Field version=<tag>,prerelease=<true|false>); der Job overview zeigt auf der Lauf-Seite, welche Pflicht-Laeufe auf genau
 # diesem Stand wann gruen waren. Danach haelt die Umgebung release (Owner-Freigabe, nur Zweig main) den Job freigabe an, bis der Owner
 # "Review deployments" -> "Approve and deploy" klickt. Erst dann baut GitHub das master-Abbild, traegt den Pin ein und legt Verweis-Commit
 # und annotierte Marke per Deploy-Key an. Die Marke startet release.yml (Tarball, Installer, Herkunftsnachweise, Unterschrift im Job sign).
@@ -32,7 +32,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  uebersicht:
+  overview:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -64,7 +64,7 @@ jobs:
         run: bash scripts/ci/hub_mirror.sh status || true
 
   freigabe:
-    needs: uebersicht
+    needs: overview
     if: github.ref == 'refs/heads/main'
     # Fest 24.04 wie die anderen Docker-Jobs: ab 26.04 ist qemu-user-static nur noch ein virtuelles Paket, apt bricht ab
     runs-on: ubuntu-24.04

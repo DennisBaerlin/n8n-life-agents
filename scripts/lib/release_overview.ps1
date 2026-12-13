@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# release_overview.ps1 -- Urteile des Jobs uebersicht in .github/workflows/version.yml, getrennt von git und Netz, damit
+# release_overview.ps1 -- Urteile des Jobs overview in .github/workflows/version.yml, getrennt von git und Netz, damit
 # scripts/dev/release_overview_test.ps1 sie an erfundenen Laeufen prueft. Aufruf: scripts/release_overview.ps1. Dot-sourcen.
 # Die Meldungen liest der Owner auf der Lauf-Seite (Charta 1): Deutsch mit Umlauten, die Zusammenfassung nimmt er per Text-Vorschau ab.
 . (Join-Path $PSScriptRoot 'ci_wait.ps1')
@@ -16,9 +16,9 @@ function Get-VersionInputProblems([string]$Version, [string]$Prerelease) {
     return $p
 }
 
-# Get-ReleaseStandProblems -> Liste (leer = Stand gilt): $Head ist der Kopf von main auf GitHub (leer = nicht lesbar), $TagExists die
+# Get-ReleaseStateProblems -> Liste (leer = Stand gilt): $Head ist der Kopf von main auf GitHub (leer = nicht lesbar), $TagExists die
 # Marke gibt es schon, $NotesExist docs/releases/<version>.md liegt im Stand.
-function Get-ReleaseStandProblems([string]$Version, [string]$Sha, [string]$Head, [bool]$TagExists, [bool]$NotesExist) {
+function Get-ReleaseStateProblems([string]$Version, [string]$Sha, [string]$Head, [bool]$TagExists, [bool]$NotesExist) {
     $p = @()
     if ($TagExists) { $p += "Die Version $Version gibt es schon. Eine Version wird nie überschrieben, sie braucht eine neue Nummer." }
     if (-not $Head) { $p += 'Der neueste Stand auf main war bei GitHub nicht abrufbar.' }

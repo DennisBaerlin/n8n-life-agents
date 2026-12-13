@@ -127,12 +127,12 @@ function Get-UiTextCommits([string]$RepoRoot, [string[]]$Revs) {
 }
 
 # Meldungszeilen eines Berichts des Pruef-Agenten. Erkennungszeichen ist das feste Ende "Sicherheit: hoch|mittel|niedrig"
-# (Format: .claude/skills/pruefung-sicht/SKILL.md, Ergebnis), nicht der Zeilenanfang: Der Agent beginnt Meldungen nicht immer mit "Regel".
+# (Format: .claude/skills/review-ui/SKILL.md, Ergebnis), nicht der Zeilenanfang: Der Agent beginnt Meldungen nicht immer mit "Regel".
 function Get-UiTextReportFindings([string[]]$Lines) {
     @($Lines | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^Regel\b' -or $_ -match 'Sicherheit:\s*(hoch|mittel|niedrig)\b' })
 }
 
-# Grund, warum ein Bericht des Pruef-Agenten (Zeilen) noch keinen Stempel traegt; '' = vollstaendig. Format: .claude/skills/pruefung-sicht/SKILL.md, Ergebnis.
+# Grund, warum ein Bericht des Pruef-Agenten (Zeilen) noch keinen Stempel traegt; '' = vollstaendig. Format: .claude/skills/review-ui/SKILL.md, Ergebnis.
 function Get-UiTextReportProblem([string[]]$Lines) {
     $lines = @($Lines | ForEach-Object { $_.Trim() })
     if (-not ($lines | Where-Object { $_ -match '^Gepr(ü|ue)ft:' })) { return "ohne Zeile 'Geprueft:' (Ausgabe des Pruef-Agenten)" }

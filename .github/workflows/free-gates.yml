@@ -487,10 +487,10 @@ jobs:
         run: ./scripts/ci_job_budget.ps1 -Self job-budget
 
   # Sammel-Job: Pflicht-Check im Ruleset von main. Gruen, wenn jeder Job gruen oder bewusst uebersprungen ist (Get-CiRequiredResult,
-  # scripts/lib/ci_required_run.ps1; Vorbild der Sammel-Job prek). Ein Teil-Lauf (Handstart mit Auswahl) heisst free-gates-teil und
+  # scripts/lib/ci_required_run.ps1; Vorbild der Sammel-Job prek). Ein Teil-Lauf (Handstart mit Auswahl) heisst free-gates-partial und
   # erfuellt die Pflicht so nie.
   free-gates-result:
-    name: ${{ inputs.suites && 'free-gates-teil' || 'free-gates-result' }}
+    name: ${{ inputs.suites && 'free-gates-partial' || 'free-gates-result' }}
     needs: [seen, plan, stack-seed, suite-compose, backup-roundtrip, db, job-budget]
     if: always() && needs.seen.outputs.green != 'true'
     runs-on: ubuntu-24.04

@@ -17,7 +17,7 @@ Es gibt genau eine leitende Session mit Merge-Hoheit (`/leitung`); alle anderen 
 !`try { & '${CLAUDE_PROJECT_DIR}/scripts/dev/lage.ps1' } catch { 'Lage nicht geladen: .\scripts\dev\lage.ps1 von Hand' }`
 
 - `ListAgents` (deferred → per `ToolSearch` laden) + `ReadNotifications`.
-- **Geplante Aufgaben** (Routine-Skills wie `/routine-live-befunde`, `/routine-kosten`) laufen als eigene, nur lesende Sessions und melden sich nicht bei der Leitung an; Grenzen, Bericht und letzter Schritt stehen in `/routine-rahmen`.
+- **Geplante Aufgaben** (Routine-Skills wie `/routine-live-findings`, `/routine-costs`) laufen als eigene, nur lesende Sessions und melden sich nicht bei der Leitung an; Grenzen, Bericht und letzter Schritt stehen in `/routine-common`.
 - **Keine anderen Sessions** → weiter mit deiner Aufgabe.
 - **Andere Sessions laufen** → bei der Leitung anmelden: Aufgabe, berührte Dateien, Worktree und Branch (Titel `[Leitung] <Thema>` in `ListAgents`). Ohne Leitung per `SendMessage` an alle: „Wer leitet? Woran arbeitest du, welche Dateien fasst du an?“ (Antwortpflicht §4).
 

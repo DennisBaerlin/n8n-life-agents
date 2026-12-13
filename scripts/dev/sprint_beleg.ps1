@@ -6,7 +6,7 @@
 #   Abgelehnt: <Zahl>    (abgelehnte Funde, je mit Grund im Text)
 # und hoechstens eine Zeile Erledigt: <Zahl> (offene Funde des Belegs davor, die dieser Lauf als behoben gesehen hat; ohne die
 # Zeile bleiben sie offen).
-# Code-Pruefungen (code, sicht, paritaet; bezahlt nur als Form): Stand = sauberer Kopf des Arbeitsordners, in dem der Aufruf laeuft.
+# Code-Pruefungen (code, sicht, paritaet; bezahlt und recherche nur als Form): Stand = sauberer Kopf des Arbeitsordners, in dem der Aufruf laeuft.
 # Der Beleg deckt den Bereich vom Ende der bisherigen Kette dieser Pruefung (am Anfang start.commit des Briefs) bis zum Kopf.
 # Pruefung plan: Stand = eine mit scripts/dev/sprint_weg.ps1 -Plan abgelegte Fassung; jede Runde ein eigener Beleg.
 # Kein Beleg (Exit 1), wenn eine Zeile fehlt, der Stand nicht passt, der Arbeitsordner nicht sauber ist oder der Brief nicht mehr

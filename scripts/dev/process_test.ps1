@@ -10,6 +10,7 @@ $ErrorActionPreference = 'Stop'
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $u8 = [System.Text.UTF8Encoding]::new($false)
 . (Join-Path $Root 'scripts/lib/process.ps1')
+. (Join-Path $Root 'scripts/lib/sprint_end_measure.ps1')
 $script:failed = 0
 
 function Check([string]$Name, [bool]$Ok, $Detail) {
@@ -235,6 +236,7 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
         if ("$($p.actions_access)" -cnotin 'read', 'write') { "github_packages $($p.name): actions_access = $($p.actions_access), erlaubt sind read und write" }
     }
     foreach ($g in $Def.limit_files) { if (-not (& $anyFile $g)) { "limit_files $g`: keine Datei im Baum" } }
+    Get-SprintCloseMeasureProblems $Def.sprint_end_measure
 
     # Oberflaechen und Weg (Leser scripts/lib/sprint_way.ps1): Muster in paths treffen den Baum, added meint erst entstehende Dateien.
     $surfaces = @($Def.surfaces | Where-Object { $_ })
@@ -481,6 +483,9 @@ Test-Red 'announced_ist_da' 'announced entfernen' { param($d) $d.protected_zone.
 Test-Red 'kein_hook_skript' 'kein Hook-Skript' { } -Settings '{"hooks":{}}'
 Test-Red 'knowledge_leer' 'knowledge: Liste' { param($d) $d.knowledge = @() }
 Test-Red 'knowledge_ohne_datei' 'knowledge gibt' { param($d) $d.knowledge += 'gibt/**/nicht.md' }
+Test-Red 'messung_fehlt' 'sprint_end_measure: Schluessel fehlt' { param($d) $d.PSObject.Properties.Remove('sprint_end_measure') }
+Test-Red 'messung_owner_schwelle' 'worse: unbekanntes Feld owner_wait' { param($d) $d.sprint_end_measure.worse | Add-Member owner_wait 1 }
+Test-Red 'messung_reihe_im_repo' 'series_file muss unter' { param($d) $d.sprint_end_measure.series_file = 'docs/fn_catalog.md' }
 Test-Red 'gate_leer' 'github_gate: Liste' { param($d) $d.github_gate = @() }
 Test-Red 'gate_doppelt' 'doppelter Check' { param($d) $d.github_gate += 'prek' }
 Test-Red 'app_verbot_erlaubt' 'administration = write steht in allowed und in never' { param($d) $d.app_permissions.allowed.administration = 'write' }

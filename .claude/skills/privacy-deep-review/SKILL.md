@@ -20,7 +20,7 @@ Grundsatz „Agenten schlagen vor, der Nutzer bestätigt“: Du liest und berich
 
 ## Kosten-Politik
 
-Die Fleißarbeit trägt der Agent `privacy-reader`, Modus Bestand, mit Steckbrief-Pfad und den Dateien oder Ordnern. Er hat keine Shell: Ausgaben von `git log` und `gh` schreibst du dafür in Dateien im Scratchpad. Ein Lauf liest höchstens etwa 300 KB, größere Bereiche teilst du nach Ordnern auf; der ganze Stand passt nicht in einen. Du bewertest nur, gewichtest und schreibst den Bericht. Sie arbeiten nacheinander statt alle auf einmal, und sie lesen keine generierten Dateien doppelt.
+Die Fleißarbeit trägt der Agent `privacy-reader`, Modus Bestand, mit Steckbrief-Pfad und den Dateien oder Ordnern. Er hat keine Shell: Ausgaben von `git log` und `gh` schreibst du dafür in Dateien im Scratchpad. Ein Lauf liest höchstens etwa 300 KB, größere Bereiche teilst du nach Ordnern auf; der ganze Stand passt nicht in einen. Du bewertest nur, gewichtest und schreibst den Bericht. Sie arbeiten nacheinander statt alle auf einmal, und sie lesen keine generierten Dateien doppelt. Du selbst liest keine Repo-, Diff- oder Website-Dateien, keine Teil-Dateien davon und keine Ausgabedateien der Unteragenten, auch nicht zur Stichprobe; Ausnahmen sind diese Skill-Datei, der Steckbrief und kleine Steuerdateien bis 20 KB. Große Ausgaben zerlegst du in Teil-Dateien; ein Unteragent bekommt bis zu 16 davon je Paket, zusammen höchstens die 300 KB.
 
 ## Stand merken
 
@@ -59,7 +59,7 @@ Privates Artefakt, Titel `Tiefenprüfung KW <nn>` oder `Tiefenprüfung <Monat>`,
 1. **Kurzfazit** (3 Sätze: sauber oder nicht, was ist neu, was ist dringend).
 2. **Umfang:** Lauf, verglichener Stand, Anzahl Commits, Dateien, Bilder; ob die Liste frisch war.
 3. **Funde** als Tabelle: Art, Datei oder Commit, Zeile, Sicherheit, seit wann öffentlich, Vorschlag. Nie der Wert.
-4. **Vorschläge, nummeriert:** bereinigen (Weg aus `/privacy-incident`), Eintrag in die lokale Liste, neue Regel in `scripts/owner_fact_lint.ps1`. Das Artefakt ist eine statische Seite ohne Knopf: Schreibe am Ende den Satz, den der Owner in einer neuen Sitzung im Repo sagt (z. B. „Nimm die Vorschläge 1 und 3 aus dem Bericht Tiefenprüfung KW <nn> auf“).
+4. **Vorschläge, nummeriert:** bereinigen (Weg aus `/privacy-incident`), Eintrag in die lokale Liste. Ein Muster, das an den Wächtern vorbeiging, steht als Fund im Bericht. Das Artefakt ist eine statische Seite ohne Knopf: Schreibe am Ende den Satz, den der Owner in einer neuen Sitzung im Repo sagt (z. B. „Nimm die Vorschläge 1 und 3 aus dem Bericht Tiefenprüfung KW <nn> auf“).
 5. **Nicht geprüft**, ehrlich: Forks, fremde Klone, Caches und CI-Logs erreicht diese Prüfung nicht; dazu alles, was ein Prüf-Agent nicht lesen konnte.
 
 Link zum Artefakt als Ergebnis ausgeben; keine Funde in die Chat-Antwort kopieren, die Kurzfassung genügt. Dann den Stand merken.

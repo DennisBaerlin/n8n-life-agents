@@ -2,7 +2,8 @@
 # lage.ps1 -- Lage beim Laden von /coordinate und /leitung, eingespielt per !`...` im Skill (laeuft vor dem Modell, ohne
 # PreToolUse-Hooks, deshalb nur lesend). Ohne -Lead: Groesse der Stand-Datei (Warnung ueber -WarnKb) plus die Abschnitte
 # `## Sperren` und `## Merge-Reihenfolge`. Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
-# Haupt-Checkouts, CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs, die Auslastung
+# Haupt-Checkouts, CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs, offene Funde des
+# Backlogs (Format scripts/lib/backlog.ps1; eilige alle, sonst die juengsten -MaxFunde; Routinen melden dorthin), die Auslastung
 # (scripts/dev/auslastung.ps1: GitHub wartet/laeuft/Plaetze, lokal frei und Platz fuer Sessions; Warnung unter -MinFreeGb: dann
 # kein neues lokales Substrat, keine weitere bauende Session, /leitung Abschnitt 2)
 # und der letzte Lauf der geplanten Aufgabe prozess-check (Warnung ab 8 Tagen oder ohne Abschluss; scripts/lib/routine_run.ps1) und die Wach-Sperre
@@ -12,11 +13,11 @@
 #
 # Usage:  .\scripts\dev\lage.ps1            Sperren + Merge-Reihenfolge (jede Session)
 #         .\scripts\dev\lage.ps1 -Lead      volle Lage der Leitung
-#         Quellen-Parameter (-StandFile, -BefundFile, -WatchScript, -CiScript, -AuslastungScript, -GitRoot, -FreeGb, -AppRoot, -TaskDir, -WaitLog) nur fuer den Test: scripts/dev/lage_test.ps1.
+#         Quellen-Parameter (-StandFile, -BefundFile, -BacklogFile, -WatchScript, -CiScript, -AuslastungScript, -GitRoot, -FreeGb, -AppRoot, -TaskDir, -WaitLog) nur fuer den Test: scripts/dev/lage_test.ps1.
 param(
     [switch]$Lead,
-    [string]$StandFile, [string]$BefundFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$AppRoot, [string]$TaskDir, [string]$WaitLog, [string]$AuslastungScript,
-    [int]$WarnKb = 15, [int]$MaxLines = 40, [double]$MinFreeGb = 2.5, [double]$FreeGb = -1
+    [string]$StandFile, [string]$BefundFile, [string]$BacklogFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$AppRoot, [string]$TaskDir, [string]$WaitLog, [string]$AuslastungScript,
+    [int]$WarnKb = 15, [int]$MaxLines = 40, [int]$MaxFunde = 15, [double]$MinFreeGb = 2.5, [double]$FreeGb = -1
 )
 
 $ErrorActionPreference = 'Stop'
@@ -30,6 +31,7 @@ if (-not ($StandFile -and $BefundFile -and $GitRoot)) {
 }
 if (-not $StandFile -and $main) { $StandFile = Join-Path $main '.claude\plans\leitung-stand.md' }
 if (-not $BefundFile -and $main) { $BefundFile = Join-Path $main '.local\befund-eingang.md' }
+if (-not $BacklogFile -and $main) { $BacklogFile = Join-Path $main '.local\BACKLOG.md' }
 if (-not $GitRoot -and $main) { $GitRoot = $main }
 if (-not $WaitLog -and $main) { $WaitLog = Join-Path $main '.local\wait_guard_errors.log' }
 if (-not $WatchScript) { $WatchScript = Join-Path $PSScriptRoot 'session_watch.ps1' }
@@ -126,5 +128,19 @@ if ($Lead) {
             if ($rows.Count) { $rows | ForEach-Object { Write-Output $_ } } else { Write-Output '(nichts neu)' }
         } else { Write-Output '(kein Befund-Eingang)' }
     } catch { Write-Output "Befund-Eingang nicht lesbar: $($_.Exception.Message)" }
+    Write-Output '### Backlog: offene Funde'
+    try {
+        if ($BacklogFile -and (Test-Path -LiteralPath $BacklogFile -PathType Leaf)) {
+            . (Join-Path $PSScriptRoot '..' 'lib' 'backlog.ps1')
+            $funde = @(Read-BacklogEntries $BacklogFile | Where-Object Art -EQ 'Fund')
+            $eil = @($funde | Where-Object Urgent)
+            $rest = @($funde | Where-Object { -not $_.Urgent })
+            # Angehaengt wird unten: die letzten Zeilen sind die juengsten.
+            $eil | ForEach-Object { Write-Output $_.Line }
+            $rest | Select-Object -Last $MaxFunde | ForEach-Object { Write-Output $_.Line }
+            if ($rest.Count -gt $MaxFunde) { Write-Output "... dazu $($rest.Count - $MaxFunde) aeltere (scripts/dev/backlog_show.ps1)" }
+            if (-not $funde.Count) { Write-Output '(keine offenen Funde)' }
+        } else { Write-Output '(kein Backlog)' }
+    } catch { Write-Output "Backlog nicht lesbar: $($_.Exception.Message)" }
 }
 exit 0

@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# lage_test.ps1 -- prueft scripts/dev/lage.ps1 gegen erfundene Stand-Dateien, Befund-Eingaenge und Ersatz-Skripte
+# lage_test.ps1 -- prueft scripts/dev/lage.ps1 gegen erfundene Stand-Dateien, Befund-Eingaenge, Backlogs und Ersatz-Skripte
 # (Lagebild, CI) in Wegwerf-Ordnern. Kein Netz, kein Docker, kein echtes Lagebild. Laeuft unter PowerShell 7.
 # Kernvertrag: Das Skript endet immer mit Exit 0 (ein Fehler-Exit bricht das Laden des Skills ab, der es per !`...` einspielt).
 # Usage: .\scripts\dev\lage_test.ps1   Exit-Code = Anzahl roter Faelle.
@@ -57,6 +57,15 @@ $befund = @"
 | 2026-01-02 | routine-b | Lauf y | ALTER_BEFUND | erledigt |
 | 2026-01-03 | routine-c | Lauf z | EILIGER_BEFUND | neu · eilig |
 "@
+$backlog = @"
+# Backlog
+
+- [Fund] 2026-01-01 | routine-a | ALTER_FUND_ZU_VIELE
+- [Fund] 2026-01-02 | routine-b | JUNGER_FUND
+- [Fund, eilig] 2026-01-01 | routine-c | EILIGER_FUND
+- [Story] 2026-01-03 | vorplanung | STORY_NICHT_ZEIGEN Fertig ist es, wenn: x
+- FREIE_PROSA_NICHT_ZEIGEN
+"@
 $watch = Save 'watch.ps1' "Write-Output 'LAGEBILD_TABELLE'; exit 3"
 $ci = Save 'ci.ps1' "Write-Output 'CI_ROT_HINWEIS'; exit 1"
 $script:fakeAuslastung = Save 'auslastung.ps1' "Write-Output ('AUSLASTUNG_ZEILE ' + (`$args -join ' ')); exit 0"
@@ -85,6 +94,18 @@ try {
     Check '09b_sprint_ende_abschnitt_still_ohne_marker' ($r.out -match '### Sprint-Ende' -and $r.out -match 'nicht fällig') $r
     Check '10_befund_nur_offene' ($r.out -match 'OFFENER_BEFUND' -and $r.out -match 'EILIGER_BEFUND' -and $r.out -notmatch 'ALTER_BEFUND') $r
     Check '11_git_nicht_lesbar_bricht_nicht' ($r.out -match 'git') $r
+
+    $k = Save 'backlog.md' $backlog
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; BefundFile = $f; BacklogFile = $k; WatchScript = $watch; CiScript = $ci; GitRoot = $root; MaxFunde = 1 }
+    Check '11b_backlog_funde' ($r.code -eq 0 -and $r.out -match '### Backlog: offene Funde' -and $r.out -match 'EILIGER_FUND' -and $r.out -match 'JUNGER_FUND' -and $r.out -notmatch 'ALTER_FUND_ZU_VIELE' -and $r.out -match 'dazu 1 aeltere') $r
+    Check '11c_backlog_ohne_story_und_prosa' ($r.out -notmatch 'STORY_NICHT_ZEIGEN' -and $r.out -notmatch 'FREIE_PROSA_NICHT_ZEIGEN') $r
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; BefundFile = $f; BacklogFile = (Join-Path $root 'kein_backlog.md'); WatchScript = $watch; CiScript = $ci; GitRoot = $root }
+    Check '11d_ohne_backlog_exit_0' ($r.code -eq 0 -and $r.out -match '\(kein Backlog\)') $r
+    $leer = Save 'backlog_leer.md' "# Backlog`n"
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; BefundFile = $f; BacklogFile = $leer; WatchScript = $watch; CiScript = $ci; GitRoot = $root }
+    Check '11e_backlog_ohne_funde' ($r.code -eq 0 -and $r.out -match '\(keine offenen Funde\)') $r
+    $r = Run-Lage @{ StandFile = $s; BefundFile = $f; BacklogFile = $k }
+    Check '11f_ohne_lead_kein_backlog' ($r.out -notmatch 'EILIGER_FUND') $r
 
     $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $boom; CiScript = $boom; GitRoot = $root; BefundFile = $f }
     Check '12_werfende_teile_exit_0' ($r.code -eq 0 -and $r.out -match 'Push-Sperre seit gestern' -and $r.out -match 'OFFENER_BEFUND') $r

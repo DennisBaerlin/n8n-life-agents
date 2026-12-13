@@ -208,6 +208,21 @@ Sag „ja“ | oder ‚nein‘,  zwei Leerzeichen: nie kürzen.
     $r = Add-Hand $m @('-Nachtragen')
     Assert-That ($r.Code -eq 1 -and $r.Out -notmatch 'nicht nachgetragen') 'nachtragen_bricht_bei_schreibfehler_ab'
 
+    $m = New-Main 'stand'
+    $msg = try { $null = Add-TagebuchEvidence -Main $m -Obj ([pscustomobject]@{ check = 'code' }) -Sprint 's1' -Paket 'hh' -Sha ('2' * 64); '' } catch { $_.Exception.Message }
+    Assert-That ($msg -match 'ohne Stand' -and @(Get-Rows $m).Count -eq 0) 'beleg_ohne_stand_abgelehnt'
+
+    # Die Sperre ist je Thread wiedereintretbar: Aufgeben muss ein zweiter Prozess, hier mit kurzer Wartezeit.
+    $m = New-Main 'belegt'
+    $short = Join-Path $root 'kurz.ps1'
+    [IO.File]::WriteAllText($short, ". '$(Join-Path $PSScriptRoot '..\lib\tagebuch.ps1')'`n`$TagebuchLockWaitMs = 300`ntry { `$null = Add-TagebuchLine '$m' 'Gehakt' '-' 'x' } catch { [Console]::Error.WriteLine(`$_.Exception.Message); exit 1 }`n", $Utf8)
+    $mutex = [System.Threading.Mutex]::new($false, (Get-SprintLockName (Get-TagebuchPath $m)))
+    $null = $mutex.WaitOne(10000)
+    try {
+        $r = Invoke-Tool $short @()
+        Assert-That ($r.Code -eq 1 -and $r.Out -match 'belegt' -and @(Get-Rows $m).Count -eq 0) 'sperre_belegt_gibt_auf'
+    } finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
+
     # --- zwei Schreiber: Der Test haelt die Sperre selbst, beide muessen davor warten ---
     $m = New-Main 'zwei'
     $null = Add-Hand $m @('-Art', 'Gehakt', '-Text', 'Vorher.')

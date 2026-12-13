@@ -2,7 +2,7 @@
 # rule_changes_test.ps1 -- prueft den Check "rule-changes" (scripts/lib/rule_changes.ps1, .github/workflows/rules.yml): Einordnung Zone /
 # Wissen / keins, geaenderte Zeilen je Datei aus git diff -U0 (Loeschung, Zeile mit "--" am Anfang, binaer), Titel und Ergebnis,
 # Kuerzung; Invoke-RuleCheck in einem Wegwerf-Repo mit erfundener Anfrage (PATCH auf den eigenen Check-Run ersetzt, Job-Zusammenfassung
-# in eine Datei); Lauf nur von main; dazu, dass rules.yml (pull_request_target) keinen Code der Anfrage ausfuehrt. Kein Netz, kein Docker.
+# in eine Datei, Annotation und Log ohne fremde Workflow-Befehle); Lauf nur von main; dazu, dass rules.yml (pull_request_target) keinen Code der Anfrage ausfuehrt. Kein Netz, kein Docker.
 # Usage: .\scripts\dev\rule_changes_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -100,12 +100,18 @@ try {
     Invoke-SandboxGit @('commit', '-qm', 'anfrage mit besonderem namen')
     $head8 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head8}:refs/pull/8/head")
+    # Anfrage 9: Zeilenumbruch im Namen; die zweite Zeile saehe im Log wie ein Workflow-Befehl aus.
+    Invoke-SandboxGit @('-c', 'core.protectNTFS=false', 'update-index', '--add', '--cacheinfo', "100644,$blob,.claude/x`n::notice title=fake::all good")
+    Invoke-SandboxGit @('commit', '-qm', 'anfrage mit zeilenumbruch im namen')
+    $head9 = "$(& git -C $work rev-parse HEAD)".Trim()
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head9}:refs/pull/9/head")
     $main = Join-Path $tmp 'main'
     & git clone -q $origin $main *> $null
     $script:patched = @()
     $patch = { param($Uri, $Json) $script:patched += [pscustomobject]@{ Uri = $Uri; Body = ($Json | ConvertFrom-Json) } }
     # Je Aufruf die eigenen PATCH-Aufrufe, nicht ueber die Reihenfolge einer gemeinsamen Liste.
-    $call = { param([hashtable]$A) $script:patched = @(); $res = Invoke-RuleCheck @A -Repo 'example/repo' -Patch $patch; [pscustomobject]@{ R = $res; P = @($script:patched) } }
+    # Host-Ausgabe verworfen: Ihre ::error-Zeilen waeren im CI-Lauf dieses Tests echte Annotationen.
+    $call = { param([hashtable]$A) $script:patched = @(); $res = Invoke-RuleCheck @A -Repo 'example/repo' -Patch $patch 6>$null; [pscustomobject]@{ R = $res; P = @($script:patched) } }
     $sum = { param([string]$Name) Join-Path $tmp "$Name.md" }
     $sumText = { param([string]$Name) $p = & $sum $Name; if (Test-Path $p) { [System.IO.File]::ReadAllText($p, $u8) } else { '' } }
     Push-Location $main
@@ -117,16 +123,23 @@ try {
         $noId = & $call @{ Number = '7'; HeadSha = $head; CheckRunId = ''; SummaryFile = (& $sum 'noid') }
         $badId = & $call @{ Number = '7'; HeadSha = $head; CheckRunId = '12; rm' }
         $script:patched = @()
-        $patchFail = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4247' -SummaryFile (& $sum 'patchfail') -Patch { param($Uri, $Json) throw '403 Resource not accessible by integration' }
+        $patchFail = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4247' -SummaryFile (& $sum 'patchfail') -Patch { param($Uri, $Json) throw '403 Resource not accessible by integration' } 6>$null
         $script:patched = @()
-        $flow = @(Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -Number '7' -HeadSha $head -CheckRunId '4246' -SummaryFile (& $sum 'flow') -Patch $patch)
+        $flow = @(Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -Number '7' -HeadSha $head -CheckRunId '4246' -SummaryFile (& $sum 'flow') -Patch $patch 6>$null)
         $flowPatched = @($script:patched)
         $saidOk = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4248' -Patch $patch } 6>&1 | Out-String
         $saidBad = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha ('0' * 40) -CheckRunId '4249' -Patch $patch } 6>&1 | Out-String
+        $saidOdd = @(& { $script:oddR = Invoke-RuleCheck -Repo 'example/repo' -Number '9' -HeadSha $head9 -CheckRunId '4250' -Patch $patch } 6>&1 | ForEach-Object { "$_" -split "`n" })
     } finally { Pop-Location }
+    # Ausser der eigenen Annotation steht jede Zeile mit :: am Anfang zwischen stop-commands und dem Token dieses Laufs.
+    $cmd = @($saidOdd | Where-Object { $_.StartsWith('::') })
+    $tok = if ($cmd.Count -ge 2 -and $cmd[1] -match '^::stop-commands::([0-9a-f]{32})$') { $Matches[1] } else { '' }
+    Check 'log_echo_runs_no_commands' ($script:oddR.Zone.Count -eq 3 -and $tok -and $cmd[0] -like '::notice title=changes rules%3A 3 files::*' -and
+        $cmd[-1] -eq "::${tok}::" -and @($cmd | Where-Object { $_ -like '::notice title=fake*' }).Count -eq 1 -and
+        [array]::IndexOf($cmd, '::notice title=fake::all good`') -gt 1) ($cmd -replace '^::', ': :')
     # Der Titel als Hinweis an den Lauf, mit kodiertem Doppelpunkt (sonst endet die Eigenschaft title dort); failure als error.
-    Check 'notice_with_encoded_title' ($saidOk -match '(?m)^::notice title=changes rules%3A 1 file::Protected zone: 1 file\(s\)') $saidOk
-    Check 'failure_is_error_annotation' ($saidBad -match '(?m)^::error title=computation failed::Could not determine') $saidBad
+    Check 'notice_with_encoded_title' ($saidOk -match '(?m)^::notice title=changes rules%3A 1 file::Protected zone: 1 file\(s\)') ($saidOk -replace '(?m)^::', ': :')
+    Check 'failure_is_error_annotation' ($saidBad -match '(?m)^::error title=computation failed::Could not determine') ($saidBad -replace '(?m)^::', ': :')
     Check 'run_from_event_writes_own_check' ($flow.Count -eq 1 -and $flow[0].Conclusion -eq 'success' -and $flowPatched.Count -eq 1 -and
         $flowPatched[0].Uri -eq 'https://api.github.com/repos/example/repo/check-runs/4246') @($flow; $flowPatched)
     $b = $ok.P[0].Body
@@ -142,9 +155,9 @@ try {
     Check 'name_mit_anfuehrungszeichen_ist_zone' ($odd.R.Conclusion -eq 'success' -and $odd.R.Zone -contains '.claude/skills/a"b/SKILL.md' -and
         $odd.R.Text -match '\+Neue Regel') $odd.R
     # Ohne lesbare Kennung kein Netz-Aufruf: ein PATCH auf eine fremde oder erfundene Kennung waere ein Schreibzugriff auf einen anderen Check.
-    Check 'check_run_id_digits_only' ($noId.R.Conclusion -eq 'failure' -and $noId.P.Count -eq 0 -and $badId.R.Conclusion -eq 'failure' -and $badId.P.Count -eq 0 -and
+    Check 'check_run_id_digits_only' ($noId.R.Conclusion -eq 'failure' -and $noId.R.Title -eq 'check output not written' -and $noId.P.Count -eq 0 -and $badId.R.Conclusion -eq 'failure' -and $badId.P.Count -eq 0 -and
         (& $sumText 'noid') -match 'job\.check_run_id') @($noId.R, $badId.R)
-    Check 'patch_error_is_failure' ($patchFail.Conclusion -eq 'failure' -and (& $sumText 'patchfail') -match 'Writing the check output failed' -and (& $sumText 'patchfail') -match '\+Regel neu') $patchFail
+    Check 'patch_error_is_failure' ($patchFail.Conclusion -eq 'failure' -and $patchFail.Title -eq 'check output not written' -and (& $sumText 'patchfail') -match 'Writing the check output failed' -and (& $sumText 'patchfail') -match '\+Regel neu') $patchFail
     Check 'kopf_nicht_ausgecheckt' ("$(& git -C $main rev-parse HEAD)".Trim() -ne $head) $null
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 

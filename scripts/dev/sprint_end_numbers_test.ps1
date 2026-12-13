@@ -158,7 +158,7 @@ try {
     $r = Invoke-Numbers
     $q = @(Get-Series | Where-Object { $_.kind -eq 'request' })
     Check 'nur die gemergte Anfrage, auch nach zwei Aufrufen genau einmal' ($q.Count -eq 1 -and $q[0].key -ceq 'pr-7' -and $q[0].owner_wait_seconds -eq 7200) "($($q.key -join ', '))"
-    Check 'Owner-Zeit der Anfrage als Median' ((Get-Line $r 'Owner-Zeit*') -like '*Anfrage bis Merge 2 h 0 min (1)*') "($(Get-Line $r 'Owner-Zeit*'))"
+    Check 'Owner-Zeit der Anfrage als Median' ((Get-Line $r 'Anfrage offen bis Merge*') -like '*einschließlich Prüfläufe*: 2 h 0 min (1)' -and (Get-Line $r 'Owner-Zeit*') -notlike '*Anfrage*') "($(Get-Line $r 'Anfrage*'))"
 
     Write-Host 'Ein Job weit ueber dem Ueblichen:'
     New-Box; Add-EarlierRuns
@@ -173,7 +173,7 @@ try {
     Check 'Fund zur Laufzeit, Exit 1' ($r.Code -eq 1 -and ($r.Findings -join "`n") -like '*free-gates Laufzeit*') "(Exit $($r.Code): $(Get-Text $r))"
     New-Box; Add-EarlierRuns @(800, 800)
     $r = Invoke-Numbers
-    Check 'zu wenig Punkte im Sprint: kein Urteil' ($r.Code -eq 0 -and (Get-Line $r '*free-gates Laufzeit*') -like '*zu wenig Vergleich*') "(Exit $($r.Code): $(Get-Text $r))"
+    Check 'zu wenig Punkte im Sprint: kein Urteil, sagt welche Seite' ($r.Code -eq 0 -and (Get-Line $r '*free-gates Laufzeit*') -like '*zu wenig Vergleich: in diesem Sprint weniger als 3 volle Läufe; das ist kein "alles gut"') "(Exit $($r.Code): $(Get-Text $r))"
 
     Write-Host 'Nur volle Laeufe zaehlen:'
     New-Box; Add-EarlierRuns
@@ -213,6 +213,11 @@ try {
     foreach ($i in 1..6) { $null = Add-Run -Hours (-0.1 * $i) -Wall 30 -Branch 'feat/erfunden' }
     $r = Invoke-Numbers
     Check 'juengere Teil-Laeufe davor verdraengen keine Vergleichslaeufe' ((Get-Line $r '*free-gates Laufzeit*') -like '*vorher 8 min 0 s (6 Punkte)*') "($(Get-Line $r '*free-gates Laufzeit*'))"
+
+    Write-Host 'Ablauf ohne einen einzigen Lauf:'
+    New-Box; Add-EarlierRuns
+    $r = Invoke-Numbers
+    Check 'die Zeile steht trotzdem da und nennt beide Seiten' ((Get-Line $r '*genericity Laufzeit*') -like '*zu wenig Vergleich: vor dem Sprint weniger als 5 und in diesem Sprint weniger als 3 volle Läufe*') "($(Get-Line $r '*genericity Laufzeit*'))"
 
     Write-Host 'Anfragen nicht lesbar:'
     New-Box; Add-EarlierRuns @(800, 800, 800); $script:pullsBroken = $true

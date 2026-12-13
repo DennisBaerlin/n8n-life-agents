@@ -34,14 +34,18 @@ function Add-SprintCloseFinding($State, [string]$Name, [string]$Values) {
 }
 
 # Eine Zahl vergleichen: Zeile nach $State.Lines, Fund nach $State.Findings. -Share: die Werte sind 0 oder 1, verglichen wird der Anteil.
-function Add-SprintCloseRow($State, [string]$Name, [object[]]$Before, [object[]]$Current, $Rule, [string]$Unit, [switch]$Share, [string]$Why) {
-    if (-not $Current.Count -and -not $Before.Count) { return }
+function Add-SprintCloseRow($State, [string]$Name, [object[]]$Before, [object[]]$Current, $Rule, [string]$Unit, [switch]$Share, [string]$Why, [string]$What, [switch]$Always) {
+    if (-not $Always -and -not $Current.Count -and -not $Before.Count) { return }
     $measure = { param($v) if (-not $v.Count) { return $null } if ($Share) { return 100 * ($v | Measure-Object -Sum).Sum / $v.Count } return (Get-GateMedian $v) }
     $old = & $measure $Before; $new = & $measure $Current
     $show = { param($v, $n) if ($null -eq $v) { return "- (0 Punkte)" } return "$(Format-SprintCloseValue $v $Unit) ($n $(if ($n -eq 1) { 'Punkt' } else { 'Punkte' }))" }
     $text = "${Name}: vorher $(& $show $old $Before.Count), jetzt $(& $show $new $Current.Count)"
     if ($Why) { $State.Lines.Add("$text - $Why, kein Urteil"); return }
-    if ($Before.Count -lt $State.Measure.min_points -or $Current.Count -lt $State.Measure.min_points_current) { $State.Lines.Add("$text - zu wenig Vergleich"); return }
+    $short = @(
+        if ($Before.Count -lt $State.Measure.min_points) { "vor dem Sprint weniger als $($State.Measure.min_points)" }
+        if ($Current.Count -lt $State.Measure.min_points_current) { "in diesem Sprint weniger als $($State.Measure.min_points_current)" }
+    )
+    if ($short.Count) { $State.Lines.Add("$text - zu wenig Vergleich: $($short -join ' und ') $What; das ist kein `"alles gut`""); return }
     $diff = $new - $old
     $State.Lines.Add("$text, Unterschied $(if ($diff -lt 0) { '-' } else { '+' })$(Format-SprintCloseValue ([math]::Abs($diff)) $Unit)")
     if (Test-SprintCloseWorse $old $new $Rule) { Add-SprintCloseFinding $State $Name "$(Format-SprintCloseValue $new $Unit) statt $(Format-SprintCloseValue $old $Unit)" }
@@ -74,12 +78,12 @@ function Add-SprintCloseRunRows($State, [object[]]$Points, [datetime]$Since, [st
         $full = Split-SprintClosePoints @($all | Where-Object { $_.full }) $Since $State.Measure.compare_max
         foreach ($m in @(@('wall_seconds', 'Laufzeit', $worse.run_time), @('queue_seconds', 'Wartezeit auf eine Maschine', $worse.run_queue))) {
             $field = $m[0]
-            Add-SprintCloseRow $State "$name $($m[1])" @($full.Before | ForEach-Object { $_.$field }) @($full.Current | ForEach-Object { $_.$field }) $m[2] 'time' -Why $Why
+            Add-SprintCloseRow $State "$name $($m[1])" @($full.Before | ForEach-Object { $_.$field }) @($full.Current | ForEach-Object { $_.$field }) $m[2] 'time' -Why $Why -What 'volle Läufe' -Always
             if (-not $Why) { Add-SprintCloseOutliers $State $m[1] $full.Before $full.Current $field $m[2] }
         }
         # Rot zaehlt ueber alle Laeufe ausser Teil-Laeufen: Nach einem roten Job sind die Folge-Jobs uebersprungen.
         $any = Split-SprintClosePoints @($all | Where-Object { -not $_.partial }) $Since $State.Measure.compare_max
-        Add-SprintCloseRow $State "$name rote Läufe" @($any.Before | ForEach-Object { [int]$_.red }) @($any.Current | ForEach-Object { [int]$_.red }) $worse.red_share_points 'percent' -Share -Why $Why
+        Add-SprintCloseRow $State "$name rote Läufe" @($any.Before | ForEach-Object { [int]$_.red }) @($any.Current | ForEach-Object { [int]$_.red }) $worse.red_share_points 'percent' -Share -Why $Why -What 'Läufe' -Always
     }
 }
 
@@ -93,7 +97,7 @@ function Add-SprintClosePackageRows($State, [object[]]$Points, [datetime]$Since)
         foreach ($m in @(@('package_seconds', 'Paket-Zeit', $worse.package_time, 'time'), @('slot_wait_seconds', 'Warten auf freien Platz', $worse.slot_wait, 'time'),
                 @('check_rounds', 'Prüfrunden', $worse.check_rounds, 'count'), @('fix_commits', 'Korrektur-Commits', $worse.fix_commits, 'count'))) {
             $field = $m[0]
-            Add-SprintCloseRow $State "$title $($m[1])" @($split.Before | ForEach-Object { $_.$field }) @($split.Current | ForEach-Object { $_.$field }) $m[2] $m[3]
+            Add-SprintCloseRow $State "$title $($m[1])" @($split.Before | ForEach-Object { $_.$field }) @($split.Current | ForEach-Object { $_.$field }) $m[2] $m[3] -What 'Pakete'
             if ($m[3] -eq 'time') { Add-SprintCloseOutliers $State $m[1] $split.Before $split.Current $field $m[2] }
         }
     }
@@ -178,12 +182,12 @@ function Add-SprintCloseCount($State, [string]$Name, [string]$Field, $Value, $Pr
     if (Test-SprintCloseWorse $old $Value $State.Measure.worse.$Field) { Add-SprintCloseFinding $State $Name "$(Format-SprintCloseValue $Value $Unit) statt $(Format-SprintCloseValue $old $Unit) im vorigen Sprint" }
 }
 
-function Get-SprintCloseOwnerLine([object[]]$Points, [datetime]$Since) {
-    $parts = foreach ($k in @(@('package', 'Plan bis Ja'), @('request', 'Anfrage bis Merge'))) {
+function Get-SprintCloseOwnerLines([object[]]$Points, [datetime]$Since) {
+    # Die zweite Zeile steht getrennt: Zwischen Oeffnen und Merge laufen Prueflaeufe, das ist nicht die Zeit des Owners.
+    foreach ($k in @(@('package', 'Owner-Zeit, Plan bis Ja'), @('request', 'Anfrage offen bis Merge, einschließlich Prüfläufe'))) {
         $values = @($Points | Where-Object { $_.kind -eq $k[0] -and $null -ne $_.owner_wait_seconds -and (ConvertTo-GateUtc $_.at) -ge $Since } | ForEach-Object { $_.owner_wait_seconds })
-        "$($k[1]) $(if ($values.Count) { "$(Format-SprintCloseValue (Get-GateMedian $values) 'time') ($($values.Count))" } else { 'nicht messbar' })"
+        "$($k[1]) (Median, ohne Schwelle): $(if ($values.Count) { "$(Format-SprintCloseValue (Get-GateMedian $values) 'time') ($($values.Count))" } else { 'nicht messbar' })"
     }
-    return "Owner-Zeit (Median, ohne Schwelle): $($parts -join ', ')"
 }
 
 # -> Code (0 ohne Fund, 1 Fund, 2 unvollstaendig), Lines, Findings (mit Werten), Records (fuers Backlog). Schreibt Messpunkte, numbers.txt und numbers.json.
@@ -250,7 +254,7 @@ function Invoke-SprintCloseNumbers {
     Add-SprintCloseCount $state 'Korrektur-Versionen (Annahme: jeder Tag mit dritter Stelle über 0)' 'correction_versions' $corrections $previous 'count' 'Tags nicht abgeholt oder git nicht lesbar'
     $peak = Get-SprintClosePeakJobs $points $since
     $state.Lines.Add("Höchste gleichzeitige Jobs bei GitHub (Sprint-Läufe): $(if ($peak) { $peak } else { 'nicht messbar' })")
-    $state.Lines.Add((Get-SprintCloseOwnerLine $points $since))
+    $state.Lines.AddRange([string[]]@(Get-SprintCloseOwnerLines $points $since))
 
     $archive = Get-SprintCloseArchiveDir $main $info.Name
     [System.IO.Directory]::CreateDirectory($archive) | Out-Null

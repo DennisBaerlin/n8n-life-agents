@@ -1119,7 +1119,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/reset_dev_guard_test.ps1
         pass_filenames: false
-        files: ^(scripts/(reset_dev_instance|refresh_privacy_denylist|live_read|live_update|dev/reset_dev_guard_test)\.ps1|scripts/lib/(dotenv|dev_target|privacy_terms|live_read)\.(ps1|sql)|\.claude/skills/(live-findings|cost-report)/SKILL\.md|docs/reference/scripts\.md|\.env\.example)$
+        files: ^(scripts/(reset_dev_instance|refresh_privacy_denylist|live_read|live_update|dev/reset_dev_guard_test)\.ps1|scripts/lib/(dotenv|dev_target|privacy_terms|live_read)\.(ps1|sql)|\.claude/skills/(routine-live-befunde|routine-kosten)/SKILL\.md|docs/reference/scripts\.md|\.env\.example)$
 
       - id: live-read-test
         priority: 10
@@ -1634,7 +1634,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/process_test.ps1
         pass_filenames: false
         # Geschuetzte Zone und Grenz-Dateien; ob der Filter jede getrackte davon trifft, prueft der Test selbst.
-        files: ^(config/(process\.json|standing-approvals\.md)$|\.claude/|\.pre-commit-config\.yaml$|\.github/(workflows/|CODEOWNERS$)|(.*/)?CLAUDE\.md$|docs/reference/(ui|sessions)\.md$|scripts/(app_window_commit_guard|check_ci_status|install_git_hooks|main_push_guard|owner_fact_lint|preview_review_stamp|privacy_lint|privacy_outgoing|privacy_review_stamp|ratchet_guard|release_notes_check|release_overview|release_pin_guard|ui_text_review_stamp)\.ps1$|scripts/dev/(answer_guard|lead_handover_guard|notify_command_guard|process_test|release_ready|release_text|sprint_end_stop|workflow_run)\.ps1$|scripts/lib/(answer_guard|bounded_process|ci_required_run|ci_wait|devenv|docker_cleanup_select|dotenv|github_app|github_app_cli|github_runs|glob|hook_runner|lead_start_text|lint_allowlist|live_read|local_runs|main_push|owner_machine|owner_vermerk|preview_review|process|ratchet|release_images|release_overview|release_ready|release_tag|rule_changes|rule_guards|session_status|sprint_end|sprint_end_data|sprint_end_order|substrate_reservations|test_capacity|ui_text_review|version_pins)\.ps1$|scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json$|tests/util/[^/]*allowlist[^/]*\.json$)
+        files: ^(config/(process\.json|standing-approvals\.md)$|\.claude/|\.pre-commit-config\.yaml$|\.github/(workflows/|CODEOWNERS$)|(.*/)?CLAUDE\.md$|docs/reference/(ui|sessions)\.md$|scripts/(app_window_commit_guard|check_ci_status|install_git_hooks|main_push_guard|owner_fact_lint|preview_review_stamp|privacy_lint|privacy_outgoing|privacy_review_stamp|ratchet_guard|release_notes_check|release_overview|release_pin_guard|ui_text_review_stamp)\.ps1$|scripts/dev/(answer_guard|lead_handover_guard|notify_command_guard|process_test|release_ready|release_text|routine_check|sprint_end_stop|workflow_run)\.ps1$|scripts/lib/(answer_guard|bounded_process|ci_required_run|ci_wait|devenv|docker_cleanup_select|dotenv|github_app|github_app_cli|github_runs|glob|hook_runner|lead_start_text|lint_allowlist|live_read|local_runs|main_push|owner_machine|owner_vermerk|preview_review|process|ratchet|release_images|release_overview|release_ready|release_tag|rule_changes|rule_guards|session_status|sprint_end|sprint_end_data|sprint_end_order|substrate_reservations|test_capacity|ui_text_review|version_pins)\.ps1$|scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json$|tests/util/[^/]*allowlist[^/]*\.json$)
 
       - id: app-window-commit-guard
         priority: 10
@@ -1781,13 +1781,13 @@ repos:
         pass_filenames: false
         files: ^scripts/(dev/release_text(_test)?|lib/(github_app_cli|github_app|release_tag)|privacy_lint)\.ps1$
 
-      - id: scheduled-task-check-test
+      - id: routine-check-test
         priority: 10
-        name: scheduled_task_check_test (a repo task without the shared final-step reference or with an old notification block is reported; foreign tasks are skipped; no Docker)
+        name: routine_check_test (app calendar against the routine list and skills - each deviation type red, foreign entries silent, unreadable store never green; no Docker)
         language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/scheduled_task_check_test.ps1
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/routine_check_test.ps1
         pass_filenames: false
-        files: ^scripts/dev/scheduled_task_check(_test)?\.ps1$
+        files: ^(scripts/dev/routine_check(_test)?\.ps1|\.claude/skills/routine-[^/]+/(SKILL\.md|routinen\.json))$
 
       - id: layout-lint-test
         priority: 10

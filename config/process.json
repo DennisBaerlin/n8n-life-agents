@@ -140,7 +140,7 @@
   "skills": [
     { "name": "sprint-leitung", "group": "sprint", "today": ["leitung"], "on_demand": true },
     { "name": "sprint-paket", "group": "sprint", "today": ["unter-session"], "on_demand": false },
-    { "name": "sprint-rueckblick", "group": "sprint", "today": ["retro-bundle"], "on_demand": false },
+    { "name": "sprint-rueckblick", "group": "sprint", "today": [], "on_demand": false },
     { "name": "bau-weg", "group": "bau", "today": ["feature"], "on_demand": false },
     { "name": "bau-oberflaeche", "group": "bau", "today": ["ui-task"], "on_demand": false },
     { "name": "bau-app", "group": "bau", "today": ["mini-app-task"], "on_demand": false },
@@ -152,24 +152,24 @@
     { "name": "pruefung-datenschutz", "group": "pruefung", "today": ["privacy-review", "privacy-reader"], "on_demand": false },
     { "name": "pruefung-paritaet", "group": "pruefung", "today": ["parity-check"], "on_demand": false },
     { "name": "pruefung-recherche", "group": "pruefung", "today": ["arch-challenge", "web-research"], "on_demand": false },
-    { "name": "routine-versionscheck", "group": "routine", "today": [], "on_demand": false },
-    { "name": "routine-live-befunde", "group": "routine", "today": ["live-findings"], "on_demand": false },
-    { "name": "routine-datenschutz-woche", "group": "routine", "today": ["privacy-deep-review"], "on_demand": false },
-    { "name": "routine-datenschutz-monat", "group": "routine", "today": ["privacy-deep-review"], "on_demand": false },
-    { "name": "routine-kosten", "group": "routine", "today": ["cost-report"], "on_demand": false },
-    { "name": "routine-bezahlt", "group": "routine", "today": ["paid-run"], "on_demand": false },
-    { "name": "routine-bestand", "group": "routine", "today": ["audit-area"], "on_demand": false },
-    { "name": "routine-regelwerk", "group": "routine", "today": ["regelwerk-check"], "on_demand": false },
+    { "name": "routine-versionscheck", "group": "routine", "today": ["routine-versionscheck"], "on_demand": false },
+    { "name": "routine-live-befunde", "group": "routine", "today": ["routine-live-befunde"], "on_demand": false },
+    { "name": "routine-datenschutz-woche", "group": "routine", "today": ["routine-datenschutz-woche", "privacy-deep-review"], "on_demand": false },
+    { "name": "routine-datenschutz-monat", "group": "routine", "today": ["routine-datenschutz-monat", "privacy-deep-review"], "on_demand": false },
+    { "name": "routine-kosten", "group": "routine", "today": ["routine-kosten"], "on_demand": false },
+    { "name": "routine-bezahlt", "group": "routine", "today": ["routine-bezahlt"], "on_demand": false },
+    { "name": "routine-bestand", "group": "routine", "today": ["routine-bestand"], "on_demand": false },
+    { "name": "routine-regelwerk", "group": "routine", "today": ["routine-regelwerk"], "on_demand": false },
     { "name": "audit-area", "group": "besondere", "today": ["audit-area"], "on_demand": true },
     { "name": "privacy-incident", "group": "besondere", "today": ["privacy-incident"], "on_demand": false },
     { "name": "desktop-hardware-test", "group": "besondere", "today": ["desktop-hardware-test"], "on_demand": true }
   ],
   "retired": [
     { "today": "coordinate", "removed_by": "E1" },
-    { "today": "backlog-care", "removed_by": "E4" },
-    { "today": "session-hygiene", "removed_by": "E4" },
-    { "today": "retro-bundle", "removed_by": "E4" },
-    { "today": "prozess-check", "removed_by": "E4", "calendar_only": true }
+    { "today": "backlog-care", "removed_by": "E4", "calendar_only": true },
+    { "today": "session-hygiene", "removed_by": "E4", "calendar_only": true },
+    { "today": "retro-bundle", "removed_by": "E4", "calendar_only": true },
+    { "today": "prozess-check", "removed_by": "G1", "calendar_only": true }
   ],
   "protected_zone": {
     "include": [
@@ -186,6 +186,7 @@
       { "path": "scripts/dev/notify_command_guard.ps1" },
       { "path": "scripts/dev/release_ready.ps1" },
       { "path": "scripts/dev/sprint_end_stop.ps1" },
+      { "path": "scripts/dev/routine_check.ps1" },
       { "path": "scripts/main_push_guard.ps1" },
       { "path": "scripts/ratchet_guard.ps1" },
       { "path": "scripts/install_git_hooks.ps1" },

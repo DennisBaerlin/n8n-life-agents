@@ -1,11 +1,11 @@
 ---
-name: paid-run
+name: routine-bezahlt
 description: Monatliche Routine – stellt den bezahlten Sammel-Lauf zusammen, ohne ihn zu starten: offene Fälle aus Backlog und Quarantäne, Zuordnung zu Suiten, Kostenschätzung, Satz fürs Owner-Fenster. Bericht als privates Artefakt. Nutzen für den Monatslauf oder auf Zuruf „bezahlte Tests bündeln“.
 ---
 
-# Bezahlter Sammel-Lauf (`/paid-run`)
+# Bezahlter Sammel-Lauf (`/routine-bezahlt`)
 
-Offene bezahlte Testfälle wachsen, weil kein Lauf sie abarbeitet. Diese Routine bereitet den Lauf so vor, dass der Owner ihn mit einem Satz starten kann. Du startest nichts: keine Suite, kein Owner-Fenster, nichts committen, keine Datei ändern. Streichen der grünen Fälle aus dem Backlog ist nicht Teil dieses Skills; das macht die Leitung nach dem Lauf.
+Rahmen (Grenzen, Bericht, letzter Schritt): `/routine-rahmen`. Offene bezahlte Testfälle wachsen, weil kein Lauf sie abarbeitet. Diese Routine bereitet den Lauf so vor, dass der Owner ihn mit einem Satz starten kann. Du startest nichts: keine Suite, kein Owner-Fenster, nichts committen, keine Datei ändern. Streichen der grünen Fälle aus dem Backlog ist nicht Teil dieses Skills; das macht die Leitung nach dem Lauf.
 
 ## Harte Grenzen
 
@@ -49,3 +49,7 @@ Ein e2e-Fall direkt nach dem Routing-Block desselben Agenten zählt warm. Ein Ag
 ## Bericht
 
 Privates Artefakt `Bezahlter Lauf <Datum ISO>`, einfache deutsche Sprache. Aufbau: Kurzfazit (x Fälle, y Agenten-Blöcke, Kosten von–bis, davon Kaltstart, Läufe ohne Fallzahl getrennt) · Tabelle {Fall-ID, Agent, Suite, Quelle, Grund, fest datiert?, möglicherweise schon gelaufen?} · Gruppe „ohne Fall-ID“ · Block-Tabelle {Block, Agent, Fälle, Ausführungen, Kaltstart, warm, Summe} mit Eichung gegen das Kostenlog · Satz fürs Owner-Fenster und Auftragssatz · Nicht geprüft. Link ausgeben.
+
+## Befund
+
+Mindestens ein offener bezahlter Testfall. Der Kern nennt die Anzahl und die geschätzten Kosten.

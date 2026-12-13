@@ -69,7 +69,7 @@ function Add-Run {
     return $id
 }
 # Sechs Laeufe davor (je 8 min) und -Current Laeufe im Sprint.
-function Add-History([int[]]$Current = @(480, 480, 480), [string]$Workflow = 'free-gates') {
+function Add-EarlierRuns([int[]]$Current = @(480, 480, 480), [string]$Workflow = 'free-gates') {
     foreach ($i in 1..6) { $null = Add-Run $Workflow -Hours (-$i) }
     $i = 0
     foreach ($w in $Current) { $i++; $null = Add-Run $Workflow -Hours $i -Wall $w }
@@ -139,7 +139,7 @@ try {
     }
 
     Write-Host 'Laeufe, ruhiger Sprint:'
-    New-Box; Add-History
+    New-Box; Add-EarlierRuns
     $r = Invoke-Numbers
     Check 'Exit 0, kein Fund' ($r.Code -eq 0 -and -not $r.Findings.Count) "(Exit $($r.Code): $(Get-Text $r))"
     Check 'Zeile mit vorher, jetzt, Unterschied und Punktzahl' ((Get-Line $r '*free-gates Laufzeit*') -like '*vorher 8 min 0 s (6 Punkte)*jetzt 8 min 0 s (3 Punkte)*') "($(Get-Line $r '*free-gates Laufzeit*'))"
@@ -161,31 +161,31 @@ try {
     Check 'Owner-Zeit der Anfrage als Median' ((Get-Line $r 'Owner-Zeit*') -like '*Anfrage bis Merge 2 h 0 min (1)*') "($(Get-Line $r 'Owner-Zeit*'))"
 
     Write-Host 'Ein Job weit ueber dem Ueblichen:'
-    New-Box; Add-History
+    New-Box; Add-EarlierRuns
     $slow = Add-Run -Hours 4 -Wall 800
     $r = Invoke-Numbers
     Check 'Zeile Ausreisser mit Lauf und laengstem Job' ((Get-Text $r) -like "*Ausreißer*free-gates*$slow*suite-compose (backup_3)*") "($(Get-Text $r))"
     Check 'kein Fund' ($r.Code -eq 0 -and -not $r.Findings.Count) "(Exit $($r.Code): $($r.Findings -join '; '))"
 
     Write-Host 'Verschobener Median:'
-    New-Box; Add-History @(800, 800, 480)
+    New-Box; Add-EarlierRuns @(800, 800, 480)
     $r = Invoke-Numbers
     Check 'Fund zur Laufzeit, Exit 1' ($r.Code -eq 1 -and ($r.Findings -join "`n") -like '*free-gates Laufzeit*') "(Exit $($r.Code): $(Get-Text $r))"
-    New-Box; Add-History @(800, 800)
+    New-Box; Add-EarlierRuns @(800, 800)
     $r = Invoke-Numbers
     Check 'zu wenig Punkte im Sprint: kein Urteil' ($r.Code -eq 0 -and (Get-Line $r '*free-gates Laufzeit*') -like '*zu wenig Vergleich*') "(Exit $($r.Code): $(Get-Text $r))"
 
     Write-Host 'Nur volle Laeufe zaehlen:'
-    New-Box; Add-History
+    New-Box; Add-EarlierRuns
     foreach ($i in 1..5) { $null = Add-Run -Hours (10 + $i) -Wall 30 -Skipped }
     $r = Invoke-Numbers
     Check 'Laeufe mit uebersprungenem Job stehen in der Reihe, full=false' (@(Get-Series | Where-Object { -not $_.full }).Count -eq 5)
     Check 'und zaehlen nicht im Median' ((Get-Line $r '*free-gates Laufzeit*') -like '*jetzt 8 min 0 s (3 Punkte)*') "($(Get-Line $r '*free-gates Laufzeit*'))"
-    New-Box; Add-History
+    New-Box; Add-EarlierRuns
     foreach ($i in 1..5) { $null = Add-Run -Hours (10 + $i) -Wall 30 }
     $r = Invoke-Numbers
     Check 'Gegenprobe: ohne skipped zaehlen dieselben Laeufe' ((Get-Line $r '*free-gates Laufzeit*') -like '*jetzt 30 s (8 Punkte)*') "($(Get-Line $r '*free-gates Laufzeit*'))"
-    New-Box; Add-History
+    New-Box; Add-EarlierRuns
     $partial = Add-Run -Hours 11 -Wall 30 -Branch 'feat/erfunden'
     $again = Add-Run -Hours 12 -Wall 30 -Attempt 2
     $null = Invoke-Numbers
@@ -193,13 +193,13 @@ try {
     Check 'Teil-Lauf und zweiter Versuch sind nicht voll' (-not @($s | Where-Object { $_.key -eq "$partial.1" })[0].full -and -not @($s | Where-Object { $_.key -eq "$again.2" })[0].full)
 
     Write-Host 'Rote Laeufe:'
-    New-Box; Add-History @(480, 480)
+    New-Box; Add-EarlierRuns @(480, 480)
     $null = Add-Run -Hours 20 -Wall 100 -Conclusion 'failure' -Skipped
     $r = Invoke-Numbers
     Check 'roter Lauf mit uebersprungenen Folge-Jobs zaehlt im Anteil roter Laeufe' ($r.Code -eq 1 -and ($r.Findings -join "`n") -like '*free-gates*rot*') "(Exit $($r.Code): $(Get-Text $r))"
 
     Write-Host 'Neu gestartete Laeufe:'
-    New-Box; Add-History @(480, 480)
+    New-Box; Add-EarlierRuns @(480, 480)
     $again = Add-Run -Hours 20 -Attempt 2
     $r = Invoke-Numbers
     $first = @(Get-Series | Where-Object { $_.key -eq "$again.1" })[0]
@@ -209,18 +209,18 @@ try {
     Check 'kein zweites Holen' (-not @($script:calls | Where-Object { $_ -match '/attempts/' }).Count)
 
     Write-Host 'Vergleichslaeufe ohne Teil-Laeufe:'
-    New-Box @{ compare_max = 6 }; Add-History
+    New-Box @{ compare_max = 6 }; Add-EarlierRuns
     foreach ($i in 1..6) { $null = Add-Run -Hours (-0.1 * $i) -Wall 30 -Branch 'feat/erfunden' }
     $r = Invoke-Numbers
     Check 'juengere Teil-Laeufe davor verdraengen keine Vergleichslaeufe' ((Get-Line $r '*free-gates Laufzeit*') -like '*vorher 8 min 0 s (6 Punkte)*') "($(Get-Line $r '*free-gates Laufzeit*'))"
 
     Write-Host 'Anfragen nicht lesbar:'
-    New-Box; Add-History @(800, 800, 800); $script:pullsBroken = $true
+    New-Box; Add-EarlierRuns @(800, 800, 800); $script:pullsBroken = $true
     $r = Invoke-Numbers
     Check 'Exit 2, die Laeufe werden trotzdem beurteilt' ($r.Code -eq 2 -and $r.Findings.Count -and (Get-Text $r) -like '*Anfragen auf main nicht lesbar*') "(Exit $($r.Code): $(Get-Text $r))"
 
     Write-Host 'Kette:'
-    New-Box; Add-History; $null = Invoke-Numbers
+    New-Box; Add-EarlierRuns; $null = Invoke-Numbers
     $file = Join-Path $script:box '.local\tempo\series.jsonl'
     $text = [System.IO.File]::ReadAllText($file, $u8)
     $at = $text.IndexOf('"wall_seconds":480')
@@ -231,7 +231,7 @@ try {
     Check 'geaenderte Zeile: Exit 2, kein Urteil, nichts angehaengt' ($r.Code -eq 2 -and (Get-Text $r) -like '*Kette*' -and -not $r.Findings.Count -and [System.IO.File]::ReadAllText($file, $u8) -ceq $before) "(Exit $($r.Code): $(Get-Text $r))"
 
     Write-Host 'Abruf-Grenze:'
-    New-Box; Add-History @(800, 800, 800)
+    New-Box; Add-EarlierRuns @(800, 800, 800)
     $script:budget = 15
     $r = Invoke-Numbers
     Check 'Exit 2, sagt wie viele fehlen, 10 Abrufe bleiben frei' ($r.Code -eq 2 -and (Get-Text $r) -like '*Läufe fehlen noch*' -and $script:budget -ge 10) "(Exit $($r.Code), Rest $($script:budget): $(Get-Text $r))"
@@ -239,14 +239,14 @@ try {
     $script:budget = 1000
     $r = Invoke-Numbers
     Check 'der naechste Aufruf holt den Rest und urteilt' ($r.Code -eq 1 -and @(Get-Series).Count -eq 9 -and $r.Findings.Count) "(Exit $($r.Code), $(@(Get-Series).Count) Punkte)"
-    New-Box; Add-History @(800, 800, 800)
+    New-Box; Add-EarlierRuns @(800, 800, 800)
     $null = Invoke-Numbers
     $null = Add-Run -Hours 30; $null = Add-Run -Hours 31
     $script:budget = 11
     $r = Invoke-Numbers
     Check 'Vergleich waere moeglich, aber Laeufe fehlen: trotzdem kein Fund' ($r.Code -eq 2 -and -not $r.Findings.Count -and (Get-Line $r '*free-gates Laufzeit*') -like '*unvollst*kein Urteil*') "(Exit $($r.Code): $(Get-Text $r))"
     $script:budget = 1000
-    New-Box; Add-History; $script:budget = 0
+    New-Box; Add-EarlierRuns; $script:budget = 0
     $r = Invoke-Numbers
     Check 'GitHub nicht lesbar: Exit 2' ($r.Code -eq 2 -and (Get-Text $r) -like '*nicht lesbar*') "(Exit $($r.Code): $(Get-Text $r))"
 

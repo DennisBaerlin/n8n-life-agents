@@ -1,7 +1,8 @@
 #Requires -Version 7.6
 # tagebuch_test.ps1 -- prueft Form, Kette, Hand-Eintrag und gleichzeitiges Schreiben des Tagebuchs (scripts/lib/tagebuch.ps1,
 # scripts/dev/tagebuch_add.ps1, tagebuch_check.ps1) mit erfundenen Zeilen in Wegwerf-Ordnern. Kein Netz, kein Docker, kein echtes
-# Tagebuch. Belege, Freigaben und das Nachtragen prueft scripts/dev/sprint_evidence_test.ps1 an den echten Schreibern.
+# Tagebuch. Beim Nachtragen hier: Sprint-Wahl, fremde und kaputte Dateien, Doppel; Belege und Freigaben der echten Schreiber samt
+# ihrem Nachtragen prueft scripts/dev/sprint_evidence_test.ps1.
 # gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\tagebuch_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
@@ -193,6 +194,19 @@ Sag „ja“ | oder ‚nein‘,  zwei Leerzeichen: nie kürzen.
     $obj = (New-Code 'f') | ConvertFrom-Json
     foreach ($n in 1, 2) { $null = Add-TagebuchEvidence -Main $m -Obj $obj -Sprint 's1' -Paket 'ff' -Sha ('1' * 64) }
     Assert-That (@(Get-Rows $m).Count -eq 1) 'beleg_zeile_nur_einmal'
+
+    $m = New-Main 'zitat'
+    $null = Add-Hand $m @('-Art', 'Gehakt', '-Text', "Zitat: | Beleg | s1-ff $('f' * 12) beleg=$('1' * 12) | Ende")
+    $null = Add-TagebuchEvidence -Main $m -Obj $obj -Sprint 's1' -Paket 'ff' -Sha ('1' * 64)
+    Assert-That (@(Get-Rows $m).Count -eq 2) 'zitat_im_text_ist_keine_beleg_zeile'
+
+    # Ein Ordner am Ort des Tagebuchs: Ein Schreibfehler trifft jede Datei und bricht beim ersten Mal ab.
+    $m = New-Main 'zu'
+    Add-Evidence $m 's5' 'gg' "code-$('a' * 40)" (New-Code 'a')
+    Add-Evidence $m 's5' 'gg' "code-$('b' * 40)" (New-Code 'b')
+    $null = New-Item -ItemType Directory -Force (Get-Diary $m)
+    $r = Add-Hand $m @('-Nachtragen')
+    Assert-That ($r.Code -eq 1 -and $r.Out -notmatch 'nicht nachgetragen') 'nachtragen_bricht_bei_schreibfehler_ab'
 
     # --- zwei Schreiber: Der Test haelt die Sperre selbst, beide muessen davor warten ---
     $m = New-Main 'zwei'

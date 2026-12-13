@@ -59,7 +59,8 @@ function Add-TagebuchLine([string]$Main, [string]$Art, [string]$Bezug, [string]$
         if (-not $owned) { throw "Tagebuch seit $($TagebuchLockWaitMs / 1000) s von einer anderen Session belegt." }
         $old = if ([System.IO.File]::Exists($file)) { Read-BacklogText $file } else { '' }
         $lines = Split-TagebuchText $old
-        if ($NurEinmal -and @($lines | Where-Object { $_ -cmatch $TagebuchLineRx -and $_.Contains(" | $Art | $Bezug | ") }).Count) { return }
+        # Felder vergleichen: Ein Hand-Eintrag darf eine Beleg-Zeile im Text zitieren.
+        if ($NurEinmal -and @($lines | Where-Object { $_ -cmatch $TagebuchLineRx -and $Matches.art -ceq $Art -and $Matches.bezug -ceq $Bezug }).Count) { return }
         $prev = if ($lines.Count) { $lines[-1] } else { '' }
         $when = (Get-Date).ToString('yyyy-MM-dd HH:mm:sszzz', [System.Globalization.CultureInfo]::InvariantCulture)
         $body = "- $when | $Art | $Bezug | $Text"
@@ -74,10 +75,10 @@ function Add-TagebuchLine([string]$Main, [string]$Art, [string]$Bezug, [string]$
     }
 }
 
-# Zeile zu einem Beleg oder einer Freigabe. $Obj = Inhalt der Datei, $Sha = Fingerabdruck ihrer Bytes; ohne $Sha der Text, den
-# Write-SprintJson aus dem Objekt schreibt. Eine Freigabe hat kein Feld check.
-function Add-TagebuchEvidence {
-    param([string]$Main, $Obj, [string]$Sprint, [string]$Paket, [string]$Sha, [string]$Vorsatz)
+# Art, Bezug und Text zu einem Beleg oder einer Freigabe, ohne zu schreiben. $Obj = Inhalt der Datei, $Sha = Fingerabdruck ihrer
+# Bytes; ohne $Sha der Text, den Write-SprintJson aus dem Objekt schreibt. Eine Freigabe hat kein Feld check.
+function Get-TagebuchEntry {
+    param($Obj, [string]$Sprint, [string]$Paket, [string]$Sha, [string]$Vorsatz)
     if (-not $Sprint) { $Sprint = $Obj.sprint; $Paket = $Obj.paket }
     if (-not $Sha) { $Sha = Get-SprintSha256Text ((ConvertTo-SprintJsonText $Obj) + "`n") }
     if (-not $Obj.check) {
@@ -98,7 +99,13 @@ function Add-TagebuchEvidence {
     # Die Gruende kommen aus dem Plan: Ein Steuerzeichen darf die Zeile nicht verhindern, ein langer Satz sie nicht aufblaehen.
     $text = ($Vorsatz + $text) -replace $TagebuchControlRx, ' '
     if ($text.Length -gt 500) { $text = $text.Substring(0, 500) + ' …' }
-    return (Add-TagebuchLine $Main $art "$Sprint-$Paket $($stand.Substring(0, 12)) beleg=$($Sha.Substring(0, 12))" $text -NurEinmal)
+    return [pscustomobject]@{ Art = $art; Bezug = "$Sprint-$Paket $($stand.Substring(0, 12)) beleg=$($Sha.Substring(0, 12))"; Text = $text }
+}
+
+function Add-TagebuchEvidence {
+    param([string]$Main, $Obj, [string]$Sprint, [string]$Paket, [string]$Sha, [string]$Vorsatz)
+    $e = Get-TagebuchEntry $Obj $Sprint $Paket $Sha $Vorsatz
+    return (Add-TagebuchLine $Main $e.Art $e.Bezug $e.Text -NurEinmal)
 }
 
 # Beleg- und Freigabe-Dateien ohne Zeile, je Paket des Registers. Sprints: die der Beleg- und Freigabe-Zeilen und der angemeldeten
@@ -158,7 +165,8 @@ function Test-Tagebuch([string]$Main) {
 }
 
 # Schreibt fuer jede Beleg- oder Freigabe-Datei ohne Zeile die Zeile aus ihrem Inhalt. Rueckgabe: geschriebene Zeilen. Eine
-# unlesbare Datei haelt die uebrigen nicht auf; am Ende wirft die Funktion und nennt sie.
+# Datei mit unbrauchbarem Inhalt haelt die uebrigen nicht auf, am Ende wirft die Funktion und nennt sie. Ein Schreibfehler
+# trifft jede Datei und bricht sofort ab.
 function Add-TagebuchMissing([string]$Main) {
     $file = Get-TagebuchPath $Main
     $lines = if ([System.IO.File]::Exists($file)) { Split-TagebuchText (Read-BacklogText $file) } else { @() }
@@ -168,9 +176,10 @@ function Add-TagebuchMissing([string]$Main) {
         try {
             $obj = Read-SprintJson $m.Path
             $when = if ($obj.geschrieben) { ", geschrieben $($obj.geschrieben)" }
-            $line = Add-TagebuchEvidence -Main $Main -Obj $obj -Sprint $m.Sprint -Paket $m.Paket -Sha $m.Sha -Vorsatz "nachgetragen$when -- "
-            if ($line) { $written.Add($line) }
-        } catch { $bad.Add("$($m.Name): $($_.Exception.Message)") }
+            $e = Get-TagebuchEntry $obj $m.Sprint $m.Paket $m.Sha "nachgetragen$when -- "
+        } catch { $bad.Add("$($m.Name): $($_.Exception.Message)"); continue }
+        $line = Add-TagebuchLine $Main $e.Art $e.Bezug $e.Text -NurEinmal
+        if ($line) { $written.Add($line) }
     }
     if ($bad.Count) { throw "Nachgetragen: $($written.Count) Zeilen; nicht nachgetragen: $($bad -join ' / ')" }
     return $written.ToArray()

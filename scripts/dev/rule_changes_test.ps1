@@ -52,7 +52,7 @@ $r = Get-RuleChangeReport $files $diff $def
 Check 'report_zone_success_with_title' ($r.Conclusion -eq 'success' -and $r.Title -eq 'changes rules: 3 files') $r
 Check 'bericht_zone_und_wissen_getrennt' (($r.Zone -join ',') -eq '.claude/hooks/x.bin,.claude/rules/sql.md,CLAUDE.md' -and ($r.Knowledge -join ',') -eq 'docs/reference/scripts.md') $r
 Check 'bericht_text_mit_zeilen' ($r.Text -match '## Protected zone \(3\)' -and $r.Text -match '## Knowledge \(1\)' -and $r.Text -match '\+neue Regel' -and $r.Text -match '\+Wissen dazu' -and $r.Text -notmatch 'README') $r.Text
-Check 'bericht_binaer_benannt' ($r.Text -match 'x\.bin`\s*\n_no text line') $r.Text
+Check 'bericht_binaer_benannt' ($r.Text -match 'x\.bin</code>\s*\n_no text line') $r.Text
 Check 'bericht_summary_nennt_herkunft' ($r.Summary -match 'from main' -and $r.Summary -match 'no code') $r.Summary
 $r = Get-RuleChangeReport @('CLAUDE.md') $diff $def
 Check 'bericht_eine_datei_einzahl' ($r.Title -eq 'changes rules: 1 file') $r.Title
@@ -70,7 +70,7 @@ Check 'bericht_kuerzt_gesamt' ($r.Text.Length -lt 200 -and $r.Text -match 'short
 $caseDiff = @('diff --git a/docs/reference/UI.md b/docs/reference/UI.md', '@@ -1 +1 @@', '+gross',
     'diff --git a/docs/reference/ui.md b/docs/reference/ui.md', '@@ -1 +1 @@', '+klein')
 $r = Get-RuleChangeReport @('docs/reference/UI.md', 'docs/reference/ui.md') $caseDiff $def
-Check 'gross_klein_getrennt' (@($r.Zone + $r.Knowledge).Count -eq 2 -and $r.Text -match '(?s)UI\.md`\s+```diff\s+\+gross' -and $r.Text -match '(?s)ui\.md`\s+```diff\s+\+klein') $r.Text
+Check 'gross_klein_getrennt' (@($r.Zone + $r.Knowledge).Count -eq 2 -and $r.Text -match '(?s)UI\.md</code>\s+```diff\s+\+gross' -and $r.Text -match '(?s)ui\.md</code>\s+```diff\s+\+klein') $r.Text
 
 # --- Invoke-RuleCheck in einem Wegwerf-Repo -----------------------------------------------------------------------------
 Clear-GitEnvironment
@@ -100,8 +100,9 @@ try {
     Invoke-SandboxGit @('commit', '-qm', 'anfrage mit besonderem namen')
     $head8 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head8}:refs/pull/8/head")
-    # Anfrage 9: Zeilenumbruch im Namen; die zweite Zeile saehe im Log wie ein Workflow-Befehl aus.
-    Invoke-SandboxGit @('-c', 'core.protectNTFS=false', 'update-index', '--add', '--cacheinfo', "100644,$blob,.claude/x`n::notice title=fake::all good")
+    # Anfrage 9: Backtick, HTML-Kommentar und Zeilenumbruch im Namen; roh waere die zweite Zeile im Log ein Workflow-Befehl und der
+    # Rest der Liste im Markdown verborgen.
+    Invoke-SandboxGit @('-c', 'core.protectNTFS=false', 'update-index', '--add', '--cacheinfo', "100644,$blob,.claude/x``<!--`n::notice title=fake::all good")
     Invoke-SandboxGit @('commit', '-qm', 'anfrage mit zeilenumbruch im namen')
     $head9 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head9}:refs/pull/9/head")
@@ -131,12 +132,14 @@ try {
         $saidBad = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha ('0' * 40) -CheckRunId '4249' -Patch $patch } 6>&1 | Out-String
         $saidOdd = @(& { $script:oddR = Invoke-RuleCheck -Repo 'example/repo' -Number '9' -HeadSha $head9 -CheckRunId '4250' -Patch $patch } 6>&1 | ForEach-Object { "$_" -split "`n" })
     } finally { Pop-Location }
-    # Ausser der eigenen Annotation steht jede Zeile mit :: am Anfang zwischen stop-commands und dem Token dieses Laufs.
+    # Im Log nur die eigenen drei Befehle: Annotation, stop-commands mit Token dieses Laufs, Token zum Wiederaufnehmen.
     $cmd = @($saidOdd | Where-Object { $_.StartsWith('::') })
-    $tok = if ($cmd.Count -ge 2 -and $cmd[1] -match '^::stop-commands::([0-9a-f]{32})$') { $Matches[1] } else { '' }
+    $tok = if ($cmd.Count -eq 3 -and $cmd[1] -match '^::stop-commands::([0-9a-f]{32})$') { $Matches[1] } else { '' }
     Check 'log_echo_runs_no_commands' ($script:oddR.Zone.Count -eq 3 -and $tok -and $cmd[0] -like '::notice title=changes rules%3A 3 files::*' -and
-        $cmd[-1] -eq "::${tok}::" -and @($cmd | Where-Object { $_ -like '::notice title=fake*' }).Count -eq 1 -and
-        [array]::IndexOf($cmd, '::notice title=fake::all good`') -gt 1) ($cmd -replace '^::', ': :')
+        $cmd[2] -eq "::${tok}::") ($cmd -replace '^::', ': :')
+    # Der Name steht als eine Zeile HTML-Text; kein Backtick, kein <!-- und kein Umbruch aus dem Namen wirkt im Markdown.
+    Check 'file_name_is_plain_text' ($script:oddR.Text.Contains('### <code>.claude/x&#96;&lt;!--&#92;n::notice title=fake::all good</code>') -and
+        -not ($script:oddR.Text -match '(?m)^::')) ($script:oddR.Text -replace '(?m)^::', ': :')
     # Der Titel als Hinweis an den Lauf, mit kodiertem Doppelpunkt (sonst endet die Eigenschaft title dort); failure als error.
     Check 'notice_with_encoded_title' ($saidOk -match '(?m)^::notice title=changes rules%3A 1 file::Protected zone: 1 file\(s\)') ($saidOk -replace '(?m)^::', ': :')
     Check 'failure_is_error_annotation' ($saidBad -match '(?m)^::error title=computation failed::Could not determine') ($saidBad -replace '(?m)^::', ': :')
@@ -155,9 +158,9 @@ try {
     Check 'name_mit_anfuehrungszeichen_ist_zone' ($odd.R.Conclusion -eq 'success' -and $odd.R.Zone -contains '.claude/skills/a"b/SKILL.md' -and
         $odd.R.Text -match '\+Neue Regel') $odd.R
     # Ohne lesbare Kennung kein Netz-Aufruf: ein PATCH auf eine fremde oder erfundene Kennung waere ein Schreibzugriff auf einen anderen Check.
-    Check 'check_run_id_digits_only' ($noId.R.Conclusion -eq 'failure' -and $noId.R.Title -eq 'check output not written' -and $noId.P.Count -eq 0 -and $badId.R.Conclusion -eq 'failure' -and $badId.P.Count -eq 0 -and
+    Check 'check_run_id_digits_only' ($noId.R.Conclusion -eq 'failure' -and $noId.R.Title -eq 'check output not written (changes rules: 1 file)' -and $noId.P.Count -eq 0 -and $badId.R.Conclusion -eq 'failure' -and $badId.P.Count -eq 0 -and
         (& $sumText 'noid') -match 'job\.check_run_id') @($noId.R, $badId.R)
-    Check 'patch_error_is_failure' ($patchFail.Conclusion -eq 'failure' -and $patchFail.Title -eq 'check output not written' -and (& $sumText 'patchfail') -match 'Writing the check output failed' -and (& $sumText 'patchfail') -match '\+Regel neu') $patchFail
+    Check 'patch_error_is_failure' ($patchFail.Conclusion -eq 'failure' -and $patchFail.Title -eq 'check output not written (changes rules: 1 file)' -and (& $sumText 'patchfail') -match 'Writing the check output failed' -and (& $sumText 'patchfail') -match '\+Regel neu') $patchFail
     Check 'kopf_nicht_ausgecheckt' ("$(& git -C $main rev-parse HEAD)".Trim() -ne $head) $null
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 

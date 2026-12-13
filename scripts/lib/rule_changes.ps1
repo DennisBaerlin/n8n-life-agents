@@ -60,7 +60,10 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
         $out = @("## $Head ($($List.Count))", '')
         foreach ($f in $List) {
             $lines = @(if ($diff.Contains($f)) { $diff[$f] } else { @() })
-            $out += "### ``$f``"
+            # Name der Anfrage als HTML-Text: ein Backtick schloesse sonst den Code-Teil, ein Zeilenumbruch begaenne eigene Zeilen
+            # (falsche Ueberschrift), ein <!-- verbaerge alles Folgende in Check-Run und Job-Zusammenfassung.
+            $shown = [System.Net.WebUtility]::HtmlEncode(($f.Replace("`r", '\r').Replace("`n", '\n'))).Replace('`', '&#96;').Replace('\', '&#92;')
+            $out += "### <code>$shown</code>"
             if (-not $lines.Count) { $out += '_no text line (new and empty, binary, mode only or renamed)_'; $out += ''; continue }
             $out += '```diff'
             $out += @($lines | Select-Object -First $MaxLines)
@@ -86,9 +89,9 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
 # Netz- und git-Teil je Anfrage (Aufrufer: Invoke-RuleWorkflow): holt den Kopf der Anfrage, vergleicht ihn mit dem ausgecheckten main
 # (merge-base, wie "Files changed") und schreibt Titel, Summary und Liste in den eigenen Check-Run des Jobs ($CheckRunId aus
 # job.check_run_id) sowie in die Job-Zusammenfassung ($SummaryFile, GITHUB_STEP_SUMMARY): Die Web-Seiten zeigen die Ausgabe eines
-# Job-Check-Runs nicht, die Zusammenfassung steht auf der Lauf-Seite; der Titel geht zusaetzlich als Annotation an den Lauf. Ergebnis
-# und Status setzt der Runner, der PATCH nie. failure, wenn
-# Rechnung oder PATCH scheitern oder die Kennung nicht nur Ziffern hat (dann ohne Netz-Aufruf: checks: write gilt fuers ganze Repo).
+# Job-Check-Runs nicht, die Zusammenfassung steht auf der Lauf-Seite; der Titel geht zusaetzlich als Annotation an den Lauf.
+# Ergebnis und Status setzt der Runner, der PATCH nie. failure, wenn Rechnung oder PATCH scheitern oder die Kennung nicht nur
+# Ziffern hat (dann ohne Netz-Aufruf: checks: write gilt fuers ganze Repo).
 # $Patch(uri, body) ersetzt im Test den Netz-Aufruf.
 function Invoke-RuleCheck {
     param([Parameter(Mandatory)][string]$Repo, [string]$Number, [string]$HeadSha, [string]$CheckRunId, [string]$SummaryFile, [string]$Token, [scriptblock]$Patch)
@@ -114,7 +117,7 @@ function Invoke-RuleCheck {
         $r = [pscustomobject]@{ Conclusion = 'failure'; Title = 'computation failed'; Summary = "Could not determine the rule files of the pull request: $($_.Exception.Message)"; Text = '' }
     }
     if ($CheckRunId -notmatch '^\d+$') {
-        $r.Conclusion = 'failure'; $r.Title = 'check output not written'
+        $r.Conclusion = 'failure'; $r.Title = "check output not written ($($r.Title))"
         $r.Summary = "Check run id '$CheckRunId' not readable (job.check_run_id), check output not written. $($r.Summary)"
     } else {
         $body = @{ name = 'rule-changes'; output = @{ title = $r.Title; summary = $r.Summary; text = $r.Text } } | ConvertTo-Json -Depth 5 -Compress
@@ -125,7 +128,7 @@ function Invoke-RuleCheck {
             }
         }
         try { $null = & $Patch "https://api.github.com/repos/$Repo/check-runs/$CheckRunId" $body }
-        catch { $r.Conclusion = 'failure'; $r.Title = 'check output not written'; $r.Summary ="Writing the check output failed: $($_.Exception.Message). $($r.Summary)" }
+        catch { $r.Conclusion = 'failure'; $r.Title = "check output not written ($($r.Title))"; $r.Summary = "Writing the check output failed: $($_.Exception.Message). $($r.Summary)" }
     }
     if ($SummaryFile) {
         $md = "# rule-changes: $($r.Title)`n`n$($r.Summary)`n`n$($r.Text)`n"

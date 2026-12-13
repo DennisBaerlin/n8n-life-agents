@@ -1,7 +1,7 @@
 #Requires -Version 7.6
-# sprint_abschluss_archiv_test.ps1 -- prueft Archiv und Uebergabe-Datei (scripts/dev/sprint_abschluss_archiv.ps1) an einem Wegwerf-Ordner
+# sprint_end_archive_test.ps1 -- prueft Archiv und Uebergabe-Datei (scripts/dev/sprint_end_archive.ps1) an einem Wegwerf-Ordner
 # mit erfundenem Stand, Tagebuch und Backlog: nichts wird ueberschrieben, verschoben oder geloescht. Ohne Netz und Docker.
-# Usage: .\scripts\dev\sprint_abschluss_archiv_test.ps1   Exit-Code = Anzahl roter Faelle.
+# Usage: .\scripts\dev\sprint_end_archive_test.ps1   Exit-Code = Anzahl roter Faelle.
 # gate: manual (Verdrahtung mit G1; dann entfaellt diese Zeile)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -10,7 +10,7 @@ Clear-GitEnvironment
 . (Join-Path $PSScriptRoot '..\lib\tagebuch.ps1')
 $script:failed = 0
 $u8 = [System.Text.UTF8Encoding]::new($false)
-$cli = Join-Path $PSScriptRoot 'sprint_abschluss_archiv.ps1'
+$cli = Join-Path $PSScriptRoot 'sprint_end_archive.ps1'
 $pwsh = (Get-Process -Id $PID).Path
 
 function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
@@ -31,9 +31,9 @@ function Run([string[]]$More = @()) {
     return @{ Code = $LASTEXITCODE; Text = ($out -join "`n") }
 }
 
-$box = Join-Path ([IO.Path]::GetTempPath()) ('abschluss_archiv_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$box = Join-Path ([IO.Path]::GetTempPath()) ('sprint_end_archive_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $stand = "# Stand`nSprint: S99`nSprint-Start: 2030-01-01 10:00`n`n## Sperren (was)`n- erfundene Sperre`n`n## Merge-Reihenfolge`n- erfundener Zweig`n`n## Sessions`n- nicht in die Uebergabe`n`n## Wartet auf den Owner`n- erfundene Frage`n"
-$arch = '.local\sprint-archiv\s99'
+$arch = '.local\sprint-archive\s99'
 try {
     Set-BoxFile '.claude\plans\leitung-stand.md' $stand
     Set-BoxFile '.claude\plans\leitung-journal.md' "erfundenes altes Tagebuch`n"
@@ -45,10 +45,10 @@ try {
     Write-Host 'Vor G1 ohne neues Tagebuch:'
     $r = Run
     Check 'Exit 0, sagt dass das neue Tagebuch fehlt' ($r.Code -eq 0 -and $r.Text -like '*Tagebuch fehlt*') "(Exit $($r.Code): $($r.Text))"
-    Check 'Kopien gleich' ((Get-BoxText "$arch\stand.md") -ceq $stand -and (Get-BoxText "$arch\leitung-journal.md") -and (Get-BoxText "$arch\plaene\plan-x.md") -ceq 'erfundener Plan' -and (Get-BoxText "$arch\register.json"))
+    Check 'Kopien gleich' ((Get-BoxText "$arch\leitung-stand.md") -ceq $stand -and (Get-BoxText "$arch\leitung-journal.md") -and (Get-BoxText "$arch\plans\plan-x.md") -ceq 'erfundener Plan' -and (Get-BoxText "$arch\register.json"))
     Check 'Quellen bleiben liegen' ((Get-BoxText '.claude\plans\leitung-stand.md') -ceq $stand -and (Get-BoxText '.claude\plans\s99\plan-x.md'))
-    $u = Get-BoxText '.claude\sprint\uebergabe.md'
-    Check 'Uebergabe: Sprint, Archiv-Ort, Sperren, Reihenfolge, Owner-Frage' ($u -like '*S99*' -and $u -like '*sprint-archiv*' -and $u -like '*erfundene Sperre*' -and $u -like '*erfundener Zweig*' -and $u -like '*erfundene Frage*' -and $u -notlike '*nicht in die Uebergabe*') "($u)"
+    $u = Get-BoxText '.claude\sprint\handover.md'
+    Check 'Uebergabe: Sprint, Archiv-Ort, Sperren, Reihenfolge, Owner-Frage' ($u -like '*S99*' -and $u -like '*sprint-archive*' -and $u -like '*erfundene Sperre*' -and $u -like '*erfundener Zweig*' -and $u -like '*erfundene Frage*' -and $u -notlike '*nicht in die Uebergabe*') "($u)"
     Check 'Funde mit Alter, der eilige zuerst' ($u -and $u.IndexOf('eiliger Fund') -ge 0 -and $u.IndexOf('eiliger Fund') -lt $u.IndexOf('spaeterer Fund') -and $u -match '\d+ Tage')
     Check 'eine Story ist kein Fund' ($u -notlike '*erfundene Story*') "($u)"
     Check 'offenes Paket genannt, fertiges nicht'($u -like '*s99-x: laeuft*' -and $u -notlike '*s99-y*')
@@ -56,14 +56,14 @@ try {
 
     Write-Host 'Nichts wird ueberschrieben:'
     Set-BoxFile '.claude\plans\leitung-stand.md' ($stand + "- nachgetragen`n")
-    Set-BoxFile "$arch\zahlen.txt" "erfundene Zahl: 4`n"
+    Set-BoxFile "$arch\numbers.txt" "erfundene Zahl: 4`n"
     $r = Run
-    Check 'zweiter Lauf: zweite Kopie, erste unveraendert' ($r.Code -eq 0 -and (Get-BoxText "$arch\stand.md") -ceq $stand -and (Get-BoxText "$arch\stand~2.md") -like '*nachgetragen*') "(Exit $($r.Code): $($r.Text))"
-    $u = Get-BoxText '.claude\sprint\uebergabe.md'
-    Check 'Uebergabe nennt die neueste Kopie und die Zahlen' ($u -like '*stand~2.md*' -and $u -like '*erfundene Zahl: 4*') "($u)"
+    Check 'zweiter Lauf: zweite Kopie, erste unveraendert' ($r.Code -eq 0 -and (Get-BoxText "$arch\leitung-stand.md") -ceq $stand -and (Get-BoxText "$arch\leitung-stand~2.md") -like '*nachgetragen*') "(Exit $($r.Code): $($r.Text))"
+    $u = Get-BoxText '.claude\sprint\handover.md'
+    Check 'Uebergabe nennt die neueste Kopie und die Zahlen' ($u -like '*leitung-stand~2.md*' -and $u -like '*erfundene Zahl: 4*') "($u)"
     $r = Run
-    Check 'dritter Lauf ohne Aenderung: keine weitere Kopie' (-not (Test-Path (Join-Path $box "$arch\stand~3.md")))
-    Check 'Plaene mit -2 im Namen bekommen keine Scheinkopie' (-not @(Get-ChildItem (Join-Path $box "$arch\plaene") -Filter '*~*').Count)
+    Check 'dritter Lauf ohne Aenderung: keine weitere Kopie' (-not (Test-Path (Join-Path $box "$arch\leitung-stand~3.md")))
+    Check 'Plaene mit -2 im Namen bekommen keine Scheinkopie' (-not @(Get-ChildItem (Join-Path $box "$arch\plans") -Filter '*~*').Count)
 
     Write-Host 'Tagebuch:'
     $null = Add-TagebuchLine $box 'Gehakt' '-' 'erfunden eins'
@@ -73,21 +73,21 @@ try {
     $diary = Get-BoxText '.claude\sprint\tagebuch.md'
     Set-BoxFile '.claude\sprint\tagebuch.md' ($diary -replace 'erfunden eins', 'geaendert')
     $r = Run @('-Sprint', 's98')
-    Check 'kaputte Kette: Exit 1 und kein Archiv' ($r.Code -eq 1 -and -not (Test-Path (Join-Path $box '.local\sprint-archiv\s98'))) "(Exit $($r.Code): $($r.Text))"
+    Check 'kaputte Kette: Exit 1 und kein Archiv' ($r.Code -eq 1 -and -not (Test-Path (Join-Path $box '.local\sprint-archive\s98'))) "(Exit $($r.Code): $($r.Text))"
     Set-BoxFile '.claude\sprint\tagebuch.md' $diary
 
     Write-Host 'Fehlendes ist nie gruen:'
     Remove-Item -LiteralPath (Join-Path $box '.local\BACKLOG.md')
     $r = Run
-    Check 'ohne Backlog: Exit 2, die Uebergabe sagt es' ($r.Code -eq 2 -and (Get-BoxText '.claude\sprint\uebergabe.md') -like '*Backlog nicht lesbar*') "(Exit $($r.Code): $($r.Text))"
+    Check 'ohne Backlog: Exit 2, die Uebergabe sagt es' ($r.Code -eq 2 -and (Get-BoxText '.claude\sprint\handover.md') -like '*Backlog nicht lesbar*') "(Exit $($r.Code): $($r.Text))"
     Remove-Item -LiteralPath (Join-Path $box '.claude\sprint\tagebuch.md'), (Join-Path $box '.claude\plans\leitung-journal.md')
     $r = Run @('-Sprint', 's97')
-    Check 'weder neues noch altes Tagebuch: Exit 2, kein Archiv' ($r.Code -eq 2 -and -not (Test-Path (Join-Path $box '.local\sprint-archiv\s97'))) "(Exit $($r.Code): $($r.Text))"
+    Check 'weder neues noch altes Tagebuch: Exit 2, kein Archiv' ($r.Code -eq 2 -and -not (Test-Path (Join-Path $box '.local\sprint-archive\s97'))) "(Exit $($r.Code): $($r.Text))"
     Remove-Item -LiteralPath (Join-Path $box '.claude\plans\leitung-stand.md')
     $r = Run @('-Sprint', 's96')
     Check 'ohne Stand: Exit 2' ($r.Code -eq 2) "(Exit $($r.Code): $($r.Text))"
 } finally {
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
 }
-if ($script:failed) { Write-Host "sprint_abschluss_archiv_test: $($script:failed) rot" -ForegroundColor Red } else { Write-Host 'sprint_abschluss_archiv_test: gruen' -ForegroundColor Green }
+if ($script:failed) { Write-Host "sprint_end_archive_test: $($script:failed) rot" -ForegroundColor Red } else { Write-Host 'sprint_end_archive_test: gruen' -ForegroundColor Green }
 exit ([Math]::Min($script:failed, 255))

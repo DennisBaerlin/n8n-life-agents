@@ -1,44 +1,44 @@
 #Requires -Version 7.6
-# sprint_abschluss_archiv.ps1 -- Stand, Tagebuch, Register und Plaene eines Sprints ins Archiv (.local/sprint-archiv/<sprint>/) und
-# daraus die Uebergabe-Datei (.claude/sprint/uebergabe.md). Kopiert nur: nichts wird verschoben, geloescht oder im Archiv ueberschrieben;
+# sprint_end_archive.ps1 -- Stand, Tagebuch, Register und Plaene eines Sprints ins Archiv (.local/sprint-archive/<sprint>/) und
+# daraus die Uebergabe-Datei (.claude/sprint/handover.md). Kopiert nur: nichts wird verschoben, geloescht oder im Archiv ueberschrieben;
 # eine geaenderte Quelle bekommt eine weitere Kopie (~2, ~3). Das Tagebuch laeuft als eine Datei ueber alle Sprints weiter, den Stand
-# schreibt die naechste Sprint-Leitung neu. Alles bleibt ausserhalb des Repos. Dot-sourcen; Einstieg scripts/dev/sprint_abschluss_archiv.ps1.
+# schreibt die naechste Sprint-Leitung neu. Alles bleibt ausserhalb des Repos. Dot-sourcen; Einstieg scripts/dev/sprint_end_archive.ps1.
 # Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
-. (Join-Path $PSScriptRoot 'sprint_abschluss.ps1')
+. (Join-Path $PSScriptRoot 'sprint_end_common.ps1')
 . (Join-Path $PSScriptRoot 'tagebuch.ps1')   # Test-Tagebuch
 
 # Abschnitte des Stands, die in die Uebergabe gehen (Anfang der Ueberschrift).
-$AbschlussUebergabeTeile = '## Sperren', '## Merge-Reihenfolge', '## Owner-Freigaben', '## Wartet auf den Owner'
+$SprintCloseHandoverSections = '## Sperren', '## Merge-Reihenfolge', '## Owner-Freigaben', '## Wartet auf den Owner'
 
-# Kopie nach $Ziel; weicht die juengste vorhandene Kopie ab, unter dem naechsten freien Namen. -> Pfad der Kopie mit gleichem Inhalt.
+# Kopie nach $Destination; weicht die juengste vorhandene Kopie ab, unter dem naechsten freien Namen. -> Pfad der Kopie mit gleichem Inhalt.
 # Zaehler mit ~: Ein Plan darf selbst auf -2 enden.
-function Copy-AbschlussArchivDatei([string]$Quelle, [string]$Ziel) {
-    $hash = (Get-FileHash -LiteralPath $Quelle -Algorithm SHA256).Hash
-    $dir = Split-Path $Ziel -Parent
+function Copy-SprintCloseArchiveFile([string]$Source, [string]$Destination) {
+    $hash = (Get-FileHash -LiteralPath $Source -Algorithm SHA256).Hash
+    $dir = Split-Path $Destination -Parent
     [System.IO.Directory]::CreateDirectory($dir) | Out-Null
-    $base = [System.IO.Path]::GetFileNameWithoutExtension($Ziel); $ext = [System.IO.Path]::GetExtension($Ziel)
+    $base = [System.IO.Path]::GetFileNameWithoutExtension($Destination); $ext = [System.IO.Path]::GetExtension($Destination)
     $last = $null
     for ($i = 1; ; $i++) {
-        $file = if ($i -eq 1) { $Ziel } else { Join-Path $dir "$base~$i$ext" }
+        $file = if ($i -eq 1) { $Destination } else { Join-Path $dir "$base~$i$ext" }
         if (-not [System.IO.File]::Exists($file)) { break }
         $last = $file
     }
     if ($last -and (Get-FileHash -LiteralPath $last -Algorithm SHA256).Hash -ceq $hash) { return $last }
-    [System.IO.File]::Copy($Quelle, $file)
+    [System.IO.File]::Copy($Source, $file)
     if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -cne $hash) { throw "Kopie weicht ab: $file" }
     return $file
 }
 
-function Get-AbschlussAbschnitt([string]$Text, [string]$Kopf) {
+function Get-SprintCloseSection([string]$Text, [string]$Heading) {
     $inside = $false
     foreach ($l in ($Text -split "\r?\n")) {
-        if ($l -match '^## ') { $inside = $l.StartsWith($Kopf, [StringComparison]::Ordinal); continue }
+        if ($l -match '^## ') { $inside = $l.StartsWith($Heading, [StringComparison]::Ordinal); continue }
         if ($inside -and $l.Trim()) { $l }
     }
 }
 
 # Offene Funde (ohne Storys), eilige zuerst, dann die aeltesten.
-function Get-AbschlussFundZeilen([string]$BacklogFile, [datetime]$Today) {
+function Get-SprintCloseFindingLines([string]$BacklogFile, [datetime]$Today) {
     foreach ($e in @(Read-BacklogEntries $BacklogFile | Where-Object { $_.Art -ceq 'Fund' } | Sort-Object @{ e = { [int](-not $_.Urgent) } }, Date)) {
         $day = [datetime]::MinValue
         $age = if ([datetime]::TryParseExact($e.Date, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture, 'None', [ref]$day)) { "$(($Today - $day).Days) Tage" } else { 'Alter unbekannt' }
@@ -47,14 +47,14 @@ function Get-AbschlussFundZeilen([string]$BacklogFile, [datetime]$Today) {
 }
 
 # -> @{ Code; Lines }. Code 0 = fertig; 1 = Tagebuch fehlerhaft, nichts archiviert; 2 = Stand, beide Tagebuecher oder Backlog fehlen.
-function Invoke-AbschlussArchiv {
+function Invoke-SprintCloseArchive {
     param([string]$MainRoot, [string]$Sprint, [string]$BacklogFile)
     $main = Get-SprintMainRoot $MainRoot
     $lines = [System.Collections.Generic.List[string]]::new()
     $done = { param($Code) return [pscustomobject]@{ Code = $Code; Lines = $lines.ToArray() } }
-    $standFile = Get-AbschlussStandFile $main ''
+    $standFile = Get-SprintCloseStandFile $main ''
     if (-not [System.IO.File]::Exists($standFile)) { $lines.Add("Stand fehlt: $standFile"); return (& $done 2) }
-    $info = Get-AbschlussSprint $main $standFile $Sprint
+    $info = Get-SprintCloseInfo $main $standFile $Sprint
 
     $diary = Get-TagebuchPath $main
     $journal = Join-Path $main '.claude\plans\leitung-journal.md'
@@ -69,17 +69,17 @@ function Invoke-AbschlussArchiv {
     } elseif (-not [System.IO.File]::Exists($journal)) { $lines.Add('Weder das neue noch das alte Tagebuch ist da; nichts archiviert.'); return (& $done 2) }
     else { $lines.Add('Das neue Tagebuch fehlt (bis G1 normal): archiviert wird das alte.') }
 
-    $dir = Get-AbschlussArchivDir $main $info.Name
+    $dir = Get-SprintCloseArchiveDir $main $info.Name
     $plans = Join-Path $main ".claude\plans\$($info.Name)"
-    $sources = [ordered]@{ 'stand.md' = $standFile; 'tagebuch.md' = $diary; 'leitung-journal.md' = $journal; 'register.json' = (Get-SprintRegisterPath $main $info.Name) }
+    $sources = [ordered]@{ 'leitung-stand.md' = $standFile; 'tagebuch.md' = $diary; 'leitung-journal.md' = $journal; 'register.json' = (Get-SprintRegisterPath $main $info.Name) }
     if ([System.IO.Directory]::Exists($plans)) {
         foreach ($f in [System.IO.Directory]::GetFiles($plans, '*', [System.IO.SearchOption]::AllDirectories)) {
-            $sources["plaene\$([System.IO.Path]::GetRelativePath($plans, $f))"] = $f
+            $sources["plans\$([System.IO.Path]::GetRelativePath($plans, $f))"] = $f
         }
     }
     $copies = @{}
     foreach ($name in $sources.Keys) {
-        if ([System.IO.File]::Exists($sources[$name])) { $copies[$name] = Copy-AbschlussArchivDatei $sources[$name] (Join-Path $dir $name) }
+        if ([System.IO.File]::Exists($sources[$name])) { $copies[$name] = Copy-SprintCloseArchiveFile $sources[$name] (Join-Path $dir $name) }
     }
     $lines.Add("Archiv: $dir ($($copies.Count) Datei(en))")
 
@@ -89,17 +89,17 @@ function Invoke-AbschlussArchiv {
     $u.Add('')
     $u.Add("Geschrieben am $((Get-Date).ToString('yyyy-MM-dd', [cultureinfo]::InvariantCulture)); Sprint-Start $(if ($info.Start) { $info.Start.ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture) } else { 'unbekannt' }).")
     $u.Add("Archiv: $dir")
-    $u.Add("Stand (Kopie): $($copies['stand.md']). Die neue Sprint-Leitung schreibt den Stand neu.")
+    $u.Add("Stand (Kopie): $($copies['leitung-stand.md']). Die neue Sprint-Leitung schreibt den Stand neu.")
     $u.Add($(if ($hasDiary) { "Tagebuch: läuft als eine Datei weiter (Kopie: $($copies['tagebuch.md']))." } else { "Altes Tagebuch (Kopie): $($copies['leitung-journal.md'])." }))
 
     $u.Add(''); $u.Add('## Zahlen')
-    $numbers = Join-Path $dir 'zahlen.txt'
+    $numbers = Join-Path $dir 'numbers.txt'
     if ([System.IO.File]::Exists($numbers)) { foreach ($l in ((Read-SprintText $numbers) -split "\r?\n")) { if ($l.Trim()) { $u.Add($l) } } }
     else { $u.Add('nicht gemessen') }
 
     $u.Add(''); $u.Add('## Offene Funde')
     if (-not $BacklogFile) { $BacklogFile = Join-Path $main '.local\BACKLOG.md' }
-    try { foreach ($l in @(Get-AbschlussFundZeilen $BacklogFile (Get-Date).Date)) { $u.Add($l) } }
+    try { foreach ($l in @(Get-SprintCloseFindingLines $BacklogFile (Get-Date).Date)) { $u.Add($l) } }
     catch { $u.Add("Backlog nicht lesbar: $($_.Exception.Message)"); $lines.Add('Backlog nicht lesbar.'); $code = 2 }
 
     $u.Add(''); $u.Add('## Offene Arbeitspakete')
@@ -108,15 +108,15 @@ function Invoke-AbschlussArchiv {
     elseif (-not $open.Count) { $u.Add('keine') }
     foreach ($p in $open) { $u.Add("- $($info.Name)-$($p.paket): $($p.state)") }
 
-    foreach ($head in $AbschlussUebergabeTeile) {
+    foreach ($head in $SprintCloseHandoverSections) {
         $u.Add(''); $u.Add("$head (aus dem Stand)")
-        $part = @(Get-AbschlussAbschnitt $info.Text $head)
+        $part = @(Get-SprintCloseSection $info.Text $head)
         if ($part.Count) { foreach ($l in $part) { $u.Add($l) } } else { $u.Add('(kein Eintrag im Stand)') }
     }
 
-    $target = Join-Path (Get-SprintDir $main) 'uebergabe.md'
+    $target = Join-Path (Get-SprintDir $main) 'handover.md'
     Write-SprintFile $target (($u -join "`n") + "`n")
-    $null = Copy-AbschlussArchivDatei $target (Join-Path $dir 'uebergabe.md')
+    $null = Copy-SprintCloseArchiveFile $target (Join-Path $dir 'handover.md')
     $lines.Add("Übergabe-Datei: $target")
     return (& $done $code)
 }

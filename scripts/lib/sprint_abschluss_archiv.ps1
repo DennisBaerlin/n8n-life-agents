@@ -37,9 +37,9 @@ function Get-AbschlussAbschnitt([string]$Text, [string]$Kopf) {
     }
 }
 
-# Offene Eintraege, eilige zuerst, dann die aeltesten.
+# Offene Funde (ohne Storys), eilige zuerst, dann die aeltesten.
 function Get-AbschlussFundZeilen([string]$BacklogFile, [datetime]$Today) {
-    foreach ($e in @(Read-BacklogEntries $BacklogFile | Sort-Object @{ e = { [int](-not $_.Urgent) } }, Date)) {
+    foreach ($e in @(Read-BacklogEntries $BacklogFile | Where-Object { $_.Art -ceq 'Fund' } | Sort-Object @{ e = { [int](-not $_.Urgent) } }, Date)) {
         $day = [datetime]::MinValue
         $age = if ([datetime]::TryParseExact($e.Date, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture, 'None', [ref]$day)) { "$(($Today - $day).Days) Tage" } else { 'Alter unbekannt' }
         "$($e.Line) (seit $age)"

@@ -40,7 +40,7 @@ try {
     Set-BoxFile '.claude\plans\s99\plan-x.md' 'erfundener Plan'
     Set-BoxFile '.claude\plans\s99\plan-x-2.md' 'anderer erfundener Plan'
     Set-BoxFile '.claude\sprint\s99.json' '{ "sprint": "s99", "pakete": [ { "paket": "x", "state": "laeuft" }, { "paket": "y", "state": "fertig" } ] }'
-    Set-BoxFile '.local\BACKLOG.md' "- [Fund] 2030-01-02 | test | spaeterer Fund`n- [Fund, eilig] 2030-01-03 | test | eiliger Fund`n"
+    Set-BoxFile '.local\BACKLOG.md' "- [Fund] 2030-01-02 | test | spaeterer Fund`n- [Story] 2030-01-01 | test | erfundene Story`n- [Fund, eilig] 2030-01-03 | test | eiliger Fund`n"
 
     Write-Host 'Vor G1 ohne neues Tagebuch:'
     $r = Run
@@ -50,7 +50,8 @@ try {
     $u = Get-BoxText '.claude\sprint\uebergabe.md'
     Check 'Uebergabe: Sprint, Archiv-Ort, Sperren, Reihenfolge, Owner-Frage' ($u -like '*S99*' -and $u -like '*sprint-archiv*' -and $u -like '*erfundene Sperre*' -and $u -like '*erfundener Zweig*' -and $u -like '*erfundene Frage*' -and $u -notlike '*nicht in die Uebergabe*') "($u)"
     Check 'Funde mit Alter, der eilige zuerst' ($u -and $u.IndexOf('eiliger Fund') -ge 0 -and $u.IndexOf('eiliger Fund') -lt $u.IndexOf('spaeterer Fund') -and $u -match '\d+ Tage')
-    Check 'offenes Paket genannt, fertiges nicht' ($u -like '*s99-x: laeuft*' -and $u -notlike '*s99-y*')
+    Check 'eine Story ist kein Fund' ($u -notlike '*erfundene Story*') "($u)"
+    Check 'offenes Paket genannt, fertiges nicht'($u -like '*s99-x: laeuft*' -and $u -notlike '*s99-y*')
     Check 'Zahlen: nicht gemessen' ($u -like '*nicht gemessen*')
 
     Write-Host 'Nichts wird ueberschrieben:'

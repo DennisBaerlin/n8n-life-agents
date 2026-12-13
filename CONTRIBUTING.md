@@ -311,18 +311,22 @@ installers (the image gets its provenance from `version.yml`, where it is built)
 tag, signs `SHA256SUMS` with the release key stored only as a secret of that environment and publishes. Installations
 verify the signature against `provisioning/keys/release-signing.gpg`.
 
-The check `rule-changes` comes from [rules.yml](.github/workflows/rules.yml) (`workflow_run` on `ci`, because GitHub
-blocks `pull_request_target` in public repositories by default): it runs the workflow, the script and the
-protected-zone list from `main`, finds the pull request by its head commit, only fetches and diffs it (no code of
-the pull request runs) and reports `neutral` with the title "changes rules: N files" and the changed lines of
-the protected zone and the knowledge files (`config/process.json` `protected_zone`, `knowledge`), `success` when no
-such file changes, and `failure` only when the computation itself fails (`scripts/lib/rule_changes.ps1`). Without
-a `ci` run the required check is missing and `main` stays closed; a manual start runs only from `main`:
-`gh workflow run rules.yml --ref main -f pr=<number>`.
+The check `rule-changes` is the job of the same name in [rules.yml](.github/workflows/rules.yml). It runs on
+`pull_request_target`, which GitHub blocks in public repositories unless an Actions policy allows it; the repository's
+policy allows only this event and only this workflow file. The job runs the workflow, the script and the
+protected-zone list from `main`, only fetches and diffs the head of the pull request (no code of the pull request
+runs) and writes the title ("changes rules: N files" or "no rule file") and the changed lines of the protected zone
+and the knowledge files (`config/process.json` `protected_zone`, `knowledge`) into its own check run and into the
+job summary on the run page (`scripts/lib/rule_changes.ps1`). It ends `success`, and `failure` only when the
+computation or writing the output fails. A check run created through the API is not used: GitHub may attach it to
+any check suite of the commit, and a required check only counts the newest suite of each workflow. To run it again,
+re-run the job on the pull request; a manual start would not count for the required check.
 
 The maintainer's Claude sessions reach GitHub only through the GitHub App `life-agents-claude`; its allowed and
 forbidden permissions are listed in `config/process.json` (`app_permissions`). Workflow runs from outside
 contributors wait for maintainer approval and, as fork `pull_request` runs, get no secrets and a read-only token.
+The one exception is `rules.yml`: as a `pull_request_target` workflow it runs without approval, with only
+`contents: read` and `checks: write`, no secrets, and it runs no code of the pull request.
 Before a merge the maintainer also runs the privacy check that CI cannot run, because its list of real values stays
 on the maintainer's machine; this also covers the title and description of a pull request, which end up in the
 merge commit.

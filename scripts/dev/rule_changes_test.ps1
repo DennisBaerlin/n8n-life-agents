@@ -1,8 +1,8 @@
 #Requires -Version 7.6
 # rule_changes_test.ps1 -- prueft den Check "rule-changes" (scripts/lib/rule_changes.ps1, .github/workflows/rules.yml): Einordnung Zone /
 # Wissen / keins, geaenderte Zeilen je Datei aus git diff -U0 (Loeschung, Zeile mit "--" am Anfang, binaer), Titel und Ergebnis,
-# Kuerzung; Invoke-RuleCheck in einem Wegwerf-Repo mit erfundener Anfrage (Netz-Aufruf ersetzt); Anfrage zum Kopf finden, Handstart,
-# Lauf nur von main; dazu, dass rules.yml (workflow_run auf ci) keinen Code der Anfrage ausfuehrt. Kein Netz, kein Docker.
+# Kuerzung; Invoke-RuleCheck in einem Wegwerf-Repo mit erfundener Anfrage (PATCH auf den eigenen Check-Run ersetzt, Job-Zusammenfassung
+# in eine Datei); Lauf nur von main; dazu, dass rules.yml (pull_request_target) keinen Code der Anfrage ausfuehrt. Kein Netz, kein Docker.
 # Usage: .\scripts\dev\rule_changes_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -48,7 +48,8 @@ Check 'diff_binaer_ohne_zeilen' ($parsed.Contains('.claude/hooks/x.bin') -and $p
 
 $files = @('CLAUDE.md', '.claude/rules/sql.md', 'docs/reference/scripts.md', '.claude/hooks/x.bin', 'README.md')
 $r = Get-RuleChangeReport $files $diff $def
-Check 'bericht_zone_neutral_mit_titel' ($r.Conclusion -eq 'neutral' -and $r.Title -eq 'changes rules: 3 files') $r
+# Ein Job kennt kein neutral: auch mit Regel-Dateien success, die Aussage traegt der Titel.
+Check 'bericht_zone_success_mit_titel' ($r.Conclusion -eq 'success' -and $r.Title -eq 'changes rules: 3 files') $r
 Check 'bericht_zone_und_wissen_getrennt' (($r.Zone -join ',') -eq '.claude/hooks/x.bin,.claude/rules/sql.md,CLAUDE.md' -and ($r.Knowledge -join ',') -eq 'docs/reference/scripts.md') $r
 Check 'bericht_text_mit_zeilen' ($r.Text -match '## Protected zone \(3\)' -and $r.Text -match '## Knowledge \(1\)' -and $r.Text -match '\+neue Regel' -and $r.Text -match '\+Wissen dazu' -and $r.Text -notmatch 'README') $r.Text
 Check 'bericht_binaer_benannt' ($r.Text -match 'x\.bin`\s*\n_no text line') $r.Text
@@ -101,95 +102,68 @@ try {
     Invoke-SandboxGit @('push', '-q', 'origin', "${head8}:refs/pull/8/head")
     $main = Join-Path $tmp 'main'
     & git clone -q $origin $main *> $null
-    $script:posted = @()
-    $post = { param($Uri, $Json) $script:posted += [pscustomobject]@{ Uri = $Uri; Body = ($Json | ConvertFrom-Json) } }
+    $script:patched = @()
+    $patch = { param($Uri, $Json) $script:patched += [pscustomobject]@{ Uri = $Uri; Body = ($Json | ConvertFrom-Json) } }
+    # Je Aufruf die eigenen PATCH-Aufrufe, nicht ueber die Reihenfolge einer gemeinsamen Liste.
+    $call = { param([hashtable]$A) $script:patched = @(); $res = Invoke-RuleCheck @A -Repo 'example/repo' -Patch $patch; [pscustomobject]@{ R = $res; P = @($script:patched) } }
+    $sum = { param([string]$Name) Join-Path $tmp "$Name.md" }
+    $sumText = { param([string]$Name) $p = & $sum $Name; if (Test-Path $p) { [System.IO.File]::ReadAllText($p, $u8) } else { '' } }
     Push-Location $main
     try {
-        $r = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -Post $post
-        $bad = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha ('0' * 40) -Post $post
-        $inj = Invoke-RuleCheck -Repo 'example/repo' -Number '7; rm' -HeadSha $head -Post $post
-        $odd = Invoke-RuleCheck -Repo 'example/repo' -Number '8' -HeadSha $head8 -Post $post
-        $pulls = { param($Uri) @([pscustomobject]@{ number = 7; state = 'open'; head = [pscustomobject]@{ sha = $head }; base = [pscustomobject]@{ ref = 'main' } }) }
-        $flow = @(Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -HeadSha $head -Get $pulls -Post $post)
+        $ok = & $call @{ Number = '7'; HeadSha = $head; CheckRunId = '4242'; SummaryFile = (& $sum 'ok') }
+        $bad = & $call @{ Number = '7'; HeadSha = ('0' * 40); CheckRunId = '4243'; SummaryFile = (& $sum 'bad') }
+        $inj = & $call @{ Number = '7; rm'; HeadSha = $head; CheckRunId = '4244' }
+        $odd = & $call @{ Number = '8'; HeadSha = $head8; CheckRunId = '4245' }
+        $noId = & $call @{ Number = '7'; HeadSha = $head; CheckRunId = ''; SummaryFile = (& $sum 'noid') }
+        $badId = & $call @{ Number = '7'; HeadSha = $head; CheckRunId = '12; rm' }
+        $script:patched = @()
+        $patchFail = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4247' -SummaryFile (& $sum 'patchfail') -Patch { param($Uri, $Json) throw '403 Resource not accessible by integration' }
+        $script:patched = @()
+        $flow = @(Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -Number '7' -HeadSha $head -CheckRunId '4246' -SummaryFile (& $sum 'flow') -Patch $patch)
+        $flowPatched = @($script:patched)
     } finally { Pop-Location }
-    Check 'lauf_findet_anfrage_und_legt_check_an' ($flow.Count -eq 1 -and $flow[0].Conclusion -eq 'neutral' -and $script:posted[-1].Body.head_sha -eq $head) $flow
-    $b = $script:posted[0].Body
-    Check 'check_auf_kopf_der_anfrage' ($script:posted[0].Uri -eq 'https://api.github.com/repos/example/repo/check-runs' -and @($def.github_gate) -ccontains $b.name -and $b.head_sha -eq $head -and $b.status -eq 'completed') $b
-    Check 'check_zaehlt_nur_zone' ($b.conclusion -eq 'neutral' -and $b.output.title -eq 'changes rules: 1 file' -and $b.output.text -match '\+Regel neu') $b.output
-    Check 'check_rechnet_mit_main_vom_checkout' ($r.Zone -contains 'CLAUDE.md' -and $r.Zone.Count -eq 1) $r
-    Check 'neuer_kopf_heisst_failure' ($bad.Conclusion -eq 'failure' -and $script:posted[1].Body.conclusion -eq 'failure' -and $script:posted[1].Body.output.summary -match 'is now') $script:posted[1].Body
-    Check 'nummer_nur_ziffern' ($inj.Conclusion -eq 'failure' -and $script:posted[2].Body.output.summary -match 'not readable') $script:posted[2].Body
-    Check 'name_mit_anfuehrungszeichen_ist_zone' ($odd.Conclusion -eq 'neutral' -and $odd.Zone -contains '.claude/skills/a"b/SKILL.md' -and
-        $odd.Text -match '\+Neue Regel') $odd
+    Check 'lauf_aus_ereignis_beschreibt_eigenen_check' ($flow.Count -eq 1 -and $flow[0].Conclusion -eq 'success' -and $flowPatched.Count -eq 1 -and
+        $flowPatched[0].Uri -eq 'https://api.github.com/repos/example/repo/check-runs/4246') @($flow; $flowPatched)
+    $b = $ok.P[0].Body
+    # Name gleich dem Anzeigenamen des Jobs und dem Pflicht-Check; Ergebnis und Status setzt der Runner, nie der PATCH.
+    Check 'check_auf_eigenen_check_run' ($ok.P.Count -eq 1 -and $ok.P[0].Uri -eq 'https://api.github.com/repos/example/repo/check-runs/4242' -and @($def.github_gate) -ccontains $b.name -and
+        -not $b.PSObject.Properties['conclusion'] -and -not $b.PSObject.Properties['status'] -and -not $b.PSObject.Properties['head_sha']) $b
+    Check 'check_zaehlt_nur_zone' ($ok.R.Conclusion -eq 'success' -and $b.output.title -eq 'changes rules: 1 file' -and $b.output.text -match '\+Regel neu' -and $b.output.summary -match 'from main') $b.output
+    Check 'check_rechnet_mit_main_vom_checkout' ($ok.R.Zone -contains 'CLAUDE.md' -and $ok.R.Zone.Count -eq 1) $ok.R
+    $s = & $sumText 'ok'
+    Check 'zusammenfassung_mit_titel_und_liste' ($s -match '(?m)^# rule-changes: changes rules: 1 file\s*$' -and $s -match '## Protected zone \(1\)' -and $s -match '\+Regel neu' -and $s -match 'no code') $s
+    Check 'neuer_kopf_heisst_failure' ($bad.R.Conclusion -eq 'failure' -and $bad.P.Count -eq 1 -and $bad.P[0].Body.output.summary -match 'is now' -and (& $sumText 'bad') -match 'computation failed') $bad.P
+    Check 'nummer_nur_ziffern' ($inj.R.Conclusion -eq 'failure' -and $inj.P.Count -eq 1 -and $inj.P[0].Body.output.summary -match 'not readable') $inj.P
+    Check 'name_mit_anfuehrungszeichen_ist_zone' ($odd.R.Conclusion -eq 'success' -and $odd.R.Zone -contains '.claude/skills/a"b/SKILL.md' -and
+        $odd.R.Text -match '\+Neue Regel') $odd.R
+    # Ohne lesbare Kennung kein Netz-Aufruf: ein PATCH auf eine fremde oder erfundene Kennung waere ein Schreibzugriff auf einen anderen Check.
+    Check 'check_run_kennung_nur_ziffern' ($noId.R.Conclusion -eq 'failure' -and $noId.P.Count -eq 0 -and $badId.R.Conclusion -eq 'failure' -and $badId.P.Count -eq 0 -and
+        (& $sumText 'noid') -match 'job\.check_run_id') @($noId.R, $badId.R)
+    Check 'patch_fehler_heisst_failure' ($patchFail.Conclusion -eq 'failure' -and (& $sumText 'patchfail') -match 'Writing the check output failed' -and (& $sumText 'patchfail') -match '\+Regel neu') $patchFail
     Check 'kopf_nicht_ausgecheckt' ("$(& git -C $main rev-parse HEAD)".Trim() -ne $head) $null
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 
-# --- Anfrage zum Kopf finden (Netz-Aufruf ersetzt) -----------------------------------------------------------------------
-$sha = 'a' * 40; $other = 'b' * 40
-function New-FakePull([int]$N, [string]$Head, [string]$Base) { [pscustomobject]@{ number = $N; state = 'open'; head = [pscustomobject]@{ sha = $Head }; base = [pscustomobject]@{ ref = $Base } } }
-$script:asked = @()
-$mixed = { param($Uri) $script:asked += $Uri; @((New-FakePull 7 $sha 'main'), (New-FakePull 9 $sha 'integ/s12'), (New-FakePull 11 $other 'main')) }
-$got = Find-RulePullRequests -Repo 'example/repo' -HeadSha $sha -Get $mixed
-Check 'finden_nur_ziel_main_mit_gleichem_kopf' (($got -join ',') -eq '7') $got
-Check 'finden_fragt_offene_auf_main' ($script:asked.Count -eq 1 -and $script:asked[0] -match '^https://api\.github\.com/repos/example/repo/pulls\?state=open&base=main&per_page=100&page=1$') $script:asked
-$got = Find-RulePullRequests -Repo 'example/repo' -HeadSha $other -Get { param($Uri) @((New-FakePull 7 $sha 'main')) }
-Check 'finden_kein_treffer_leer' ($got.Count -eq 0) $got
-$script:asked = @()
-$paged = { param($Uri) $script:asked += $Uri; if ($Uri -match 'page=1$') { @(1..100 | ForEach-Object { New-FakePull $_ $other 'main' }) } else { @((New-FakePull 200 $sha 'main')) } }
-$got = Find-RulePullRequests -Repo 'example/repo' -HeadSha $sha -Get $paged
-Check 'finden_blaettert_bei_voller_seite' (($got -join ',') -eq '200' -and $script:asked.Count -eq 2 -and $script:asked[1] -match 'page=2$') $script:asked
-# Invoke-RestMethod gibt eine JSON-Liste als ein einziges Objekt aus (Write-Output -NoEnumerate), die Attrappen oben zaehlen schon auf
-$restLike = { param($Uri) Write-Output -NoEnumerate -InputObject @((New-FakePull 7 $sha 'main'), (New-FakePull 9 $sha 'integ/s12'), (New-FakePull 11 $other 'main')) }
-$got = Find-RulePullRequests -Repo 'example/repo' -HeadSha $sha -Get $restLike
-Check 'finden_liste_als_ein_objekt' (($got -join ',') -eq '7') $got
-$err = try { Find-RulePullRequests -Repo 'example/repo' -HeadSha $sha -Get { param($Uri) throw '403 Forbidden' }; $null } catch { "$_" }
-Check 'finden_api_fehler_wirft' ($err -match '403') $err
-$err = try { Find-RulePullRequests -Repo 'example/repo' -HeadSha 'x; rm' -Get $mixed; $null } catch { "$_" }
-Check 'finden_kopf_nur_sha' ($err -match 'not readable') $err
-
-# Handstart: Kopf aus der API, nie aus der Eingabe; Ziel muss main sein.
-$got = Get-RulePullHead -Repo 'example/repo' -Number '7' -Get { param($Uri) if ($Uri -match '/pulls/7$') { New-FakePull 7 $sha 'main' } }
-Check 'handstart_kopf_aus_api' ($got -eq $sha) $got
-# Nicht offen auf main (Ziel anderer Zweig, geschlossen, zusammengefuehrt) ist keine Anfrage, die der Pflicht-Check braucht: $null statt Wurf,
-# damit ein Handstart mit einer solchen Nummer den Lauf nicht rot und die CI-Ampel von main nicht rot faerbt.
-$got = Get-RulePullHead -Repo 'example/repo' -Number '9' -Get { param($Uri) New-FakePull 9 $sha 'integ/x' }
-Check 'handstart_ziel_nicht_main_ist_null' ($null -eq $got) $got
-$closed = New-FakePull 10 $sha 'main'; $closed.state = 'closed'
-$got = Get-RulePullHead -Repo 'example/repo' -Number '10' -Get { param($Uri) $closed }.GetNewClosure()
-Check 'handstart_geschlossene_anfrage_ist_null' ($null -eq $got) $got
-$err = try { Get-RulePullHead -Repo 'example/repo' -Number '7' -Get { param($Uri) throw '502 Bad Gateway' }; $null } catch { "$_" }
-Check 'handstart_api_fehler_wirft_weiter' ($err -match '502') $err
-$err = try { Get-RulePullHead -Repo 'example/repo' -Number '99999' -Get { param($Uri) throw '404 Not Found' }; $null } catch { "$_" }
-Check 'handstart_unbekannte_nummer_wirft_weiter' ($err -match '404') $err
-$err = try { Get-RulePullHead -Repo 'example/repo' -Number '7; rm' -Get $mixed; $null } catch { "$_" }
-Check 'handstart_nummer_nur_ziffern' ($err -match 'not readable') $err
-
 # Lauf nur von main: sonst kaemen Skript und Zonen-Liste aus dem gewaehlten Zweig.
-$script:posted = @()
-$err = try { Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/feat/x' -HeadSha $sha -Get $mixed -Post $post; $null } catch { "$_" }
-Check 'lauf_nicht_von_main_wirft_ohne_post' ($err -match 'refs/heads/main' -and $script:posted.Count -eq 0) $err
-$r = @(Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -HeadSha $other -Get { param($Uri) @() } -Post $post)
-Check 'lauf_ohne_anfrage_kein_check' ($r.Count -eq 0 -and $script:posted.Count -eq 0) $r
-
-# Handstart mit geschlossener Anfrage: gruen mit klarer Meldung, kein Check; mit offener Anfrage rechnet er wie bisher; API-Fehler bleibt rot.
-$script:posted = @()
-$said = & { $x = @(Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -Number '10' -Get { param($Uri) $closed }.GetNewClosure() -Post $post); $x.Count } 6>&1 | Out-String
-Check 'handstart_geschlossen_kein_check_kein_wurf' ($script:posted.Count -eq 0 -and $said -match 'pull request 10 is no longer open on main' -and $said -match 'no check created') $said
-$err = try { Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -Number '7' -Get { param($Uri) throw '502 Bad Gateway' } -Post $post; $null } catch { "$_" }
-Check 'handstart_api_fehler_laeuft_rot' ($err -match '502' -and $script:posted.Count -eq 0) $err
+$script:patched = @()
+$err = try { Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/feat/x' -Number '7' -HeadSha ('a' * 40) -CheckRunId '1' -Patch $patch; $null } catch { "$_" }
+Check 'lauf_nicht_von_main_wirft_ohne_post' ($err -match 'refs/heads/main' -and $script:patched.Count -eq 0) $err
 
 # --- rules.yml: kein Code der Anfrage, enge Rechte -------------------------------------------------------------------------
 $wf = [System.IO.File]::ReadAllText((Join-Path $Root '.github/workflows/rules.yml'), $u8)
-Check 'ausloeser_workflow_run_auf_ci_requested' ($wf -match '(?m)^  workflow_run:' -and $wf -match '(?m)^    workflows: \[ci\]\s*$' -and $wf -match '(?m)^    types: \[requested\]\s*$' -and
-    $wf -notmatch '(?m)^\s+pull_request_target:') $null
-Check 'job_nur_fuer_anfragen_und_handstart_von_main' ($wf -match [regex]::Escape("if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')")) $null
+$on = [regex]::Match($wf, '(?ms)^on:\s*\n(.*?)(?=^\S)').Groups[1].Value
+Check 'ausloeser_nur_pull_request_target_auf_main' (@([regex]::Matches($on, '(?m)^  [a-z_]+:')).Count -eq 1 -and $on -match '(?m)^  pull_request_target:' -and
+    $on -match '(?m)^    types: \[opened, synchronize, reopened, edited\]\s*$' -and $on -match '(?m)^    branches: \[main\]\s*$') $on
+# Ein Job mit if: endete bei falscher Bedingung als skipped und ueberdeckte das Ergebnis am selben Kopf.
+Check 'job_heisst_rule_changes_ohne_bedingung' ($wf -match '(?m)^    name: rule-changes\s*$' -and @($def.github_gate) -ccontains 'rule-changes' -and $wf -notmatch '(?m)^\s+if:') $null
+Check 'neuer_push_bricht_alten_lauf_ab' ($wf -match 'group: rules-\$\{\{ github\.event\.pull_request\.number \}\}' -and $wf -match '(?m)^  cancel-in-progress: true\s*$') $null
 Check 'workflow_ohne_rechte_job_nur_lesen_und_checks' ($wf -match '(?m)^permissions: \{\}' -and $wf -match '(?m)^      contents: read\s*$' -and $wf -match '(?m)^      checks: write\s*$' -and
-    $wf -match '(?m)^      pull-requests: read\s*$' -and @([regex]::Matches($wf, '(?m)^      [a-z-]+: (read|write)\b')).Count -eq 3) $null
+    @([regex]::Matches($wf, '(?m)^      [a-z-]+: (read|write)\b')).Count -eq 2) $null
 Check 'checkout_ohne_ref_und_ohne_zugang' ($wf -notmatch '(?m)^\s+ref:' -and $wf -match 'persist-credentials: false' -and @([regex]::Matches($wf, 'uses: ')).Count -eq 1) $null
 Check 'keine_schluessel' ($wf -notmatch 'secrets\.') $null
 $run = [regex]::Match($wf, '(?ms)^        run: \|\s*\n(.*)$').Groups[1].Value
-Check 'werte_der_anfrage_nur_ueber_env' ($run -and $run -notmatch '\$\{\{' -and $wf -match 'HEAD_SHA: \$\{\{ github\.event\.workflow_run\.head_sha \}\}' -and
-    $wf -match 'PR_NUMBER: \$\{\{ inputs\.pr \}\}' -and $wf -match 'RUN_REF: \$\{\{ github\.ref \}\}' -and $run -match 'Invoke-RuleWorkflow') $run
+Check 'werte_der_anfrage_nur_ueber_env' ($run -and $run -notmatch '\$\{\{' -and $wf -match 'HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}' -and
+    $wf -match 'PR_NUMBER: \$\{\{ github\.event\.pull_request\.number \}\}' -and $wf -match 'CHECK_RUN_ID: \$\{\{ job\.check_run_id \}\}' -and
+    $wf -match 'RUN_REF: \$\{\{ github\.ref \}\}' -and $run -match 'Invoke-RuleWorkflow' -and $run -match '-SummaryFile \$env:GITHUB_STEP_SUMMARY') $run
 Check 'job_name_compute_rule_changes' ($wf -match '(?m)^  compute-rule-changes:') $null
 $ignores = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml | Where-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) -match 'zizmor: ignore\[dangerous-triggers\]' })
 Check 'zizmor_vermerk_nur_hier_und_einmal' ($ignores.Count -eq 1 -and $ignores[0].Name -eq 'rules.yml' -and @([regex]::Matches($wf, 'zizmor: ignore')).Count -eq 1) @($ignores.Name)

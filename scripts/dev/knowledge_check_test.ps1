@@ -54,6 +54,8 @@ try {
     Assert-That ($r.Code -eq 2 -and $r.Out -match "neu\.md:2 Ablauf-Wort 'nach Rückfrage'" -and $r.Out -match "neu\.md:3 Ablauf-Wort 'Leitung'") '06_fehltreffer_formen_dokumentiert'
     $r = Test-Change @{ 'docs/reference/kopf.md' = "# Kopf`n++ Die Leitung mergt.`n--- ein Trennstrich`n" }  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -eq 1 -and $r.Out -match "kopf\.md:2 Ablauf-Wort 'Leitung'") '07_zeile_wie_datei_kopf'
+    $r = Test-Change @{ 'docs/reference/rolle.md' = "# Rolle`nDie Sprint-Leitung verteilt die Arbeit.`nDer sprint-lead verteilt die Arbeit.`n" }  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Out -match "rolle\.md:2 Ablauf-Wort 'Sprint-Leitung'" -and $r.Out -match "rolle\.md:3 Ablauf-Wort 'sprint-lead'") '12_rolle_deutsch_und_skill_name'
     $r = Test-Change @{ 'docs/reference/neue seite.md' = "# Seite`nVor dem Hochladen fragt die Session.`n" }  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -eq 1 -and $r.Out -match "neue seite\.md:2 Ablauf-Wort 'Hochladen'") '07b_pfad_mit_leerzeichen'
     # diff.mnemonicPrefix wirkt nur gegen Index oder Arbeitsbaum (Koepfe c/ und i/), darum -Staged.

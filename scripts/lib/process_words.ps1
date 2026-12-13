@@ -16,7 +16,7 @@ $ProcessFlowRx = '(?i)' + (@(
         '\bowner-(freigabe|fenster|vermerk)|\b(wort|ja|okay|freigabe|zustimmung) des owners\b|\bowner (gibt|klärt|entscheidet|bestätigt)\b|erlauben-karte'
         '\bgit push\b|\bpushen\b|\bgepusht\b|\bhochladen\b|\bhochgeladen\b|\bmergen\b|\bgemergt\b|merge-karte|sammel-zweig|integrations-branch'
         'plan-reviewer|prüfstempel|datenschutz-prüfung|privacy-prüfung|laien-prüf|code-review|\bprüfung (plan|code|sicht|datenschutz|parität|recherche)\b'
-        '\bunter-sessions?\b|\bsprint-lead\b|\bleitung\b|\barbeits-sessions?\b|\bsessions? (darf|dürfen|muss|müssen|soll|sollen|schreibt|startet|fragt|meldet|pusht|lädt)\b|\bclaude (darf|muss|soll|ruft|fragt|schreibt|startet|entscheidet|nie|bittet)\b'
+        '\bunter-sessions?\b|\bsprint-leitung\b|\bsprint-lead\b|\bleitung\b|\barbeits-sessions?\b|\bsessions? (darf|dürfen|muss|müssen|soll|sollen|schreibt|startet|fragt|meldet|pusht|lädt)\b|\bclaude (darf|muss|soll|ruft|fragt|schreibt|startet|entscheidet|nie|bittet)\b'
     ) -join '|')
 
 # Gilt die Wissens-Pruefung fuer diese Datei? Wissen laut Ablauf-Datei (knowledge) und nicht in der Zone: Dort gehoeren Regeln hin.

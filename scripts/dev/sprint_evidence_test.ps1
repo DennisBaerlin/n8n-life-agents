@@ -1,7 +1,8 @@
 #Requires -Version 7.6
 # sprint_evidence_test.ps1 -- prueft Belege, Plan ablegen, Freigabe, Bericht und die Pruefung vor dem Einspielen
 # (scripts/lib/sprint_evidence.ps1, scripts/dev/sprint_weg.ps1, sprint_beleg.ps1, sprint_freigabe.ps1, sprint_bericht.ps1,
-# sprint_einspiel_check.ps1) in einem Wegwerf-Repo als Haupt-Checkout mit Arbeitsordnern je Paket. Leitung, Brief und Platz kommen
+# sprint_einspiel_check.ps1) samt den Tagebuch-Zeilen zu Belegen und Freigaben und dem Nachtragen (scripts/dev/tagebuch_add.ps1,
+# tagebuch_check.ps1) in einem Wegwerf-Repo als Haupt-Checkout mit Arbeitsordnern je Paket. Leitung, Brief und Platz kommen
 # ueber die Funktionen aus scripts/lib/sprint_start.ps1; die Ablauf-Datei ist die echte, nur mit Hoechstzahl 2 (jedes Paket gibt seinen
 # Platz gleich wieder frei). Kein Docker, kein Netz.
 # Jeder ablehnende Fall verlangt den Grund an genau seinem Pruefpunkt: Schaltet man einen Pruefpunkt ab, wird sein Fall rot.
@@ -90,9 +91,18 @@ function Assert-Throws([scriptblock]$Block, [string]$Rx, [string]$Name) {
     if (-not ($msg -and $msg -match $Rx)) { Write-Host "         Meldung: $msg" }
 }
 
+function Get-DiaryRows { if ([IO.File]::Exists($diary)) { return @([IO.File]::ReadAllText($diary, $Utf8).Split([char]10) | Where-Object { $_ }) }; return @() }
+# Kennung eines Belegs in der Tagebuch-Zeile, hier unabhaengig von der Bibliothek gerechnet.
+function Get-Id([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant().Substring(0, 12) }
+function Get-Entry([string]$Art, [string]$Paket, [string]$Stand, [string]$Json) {
+    return @(Get-DiaryRows | Where-Object { $_ -cmatch "^- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} \| $Art \| $S-$Paket $($Stand.Substring(0, 12)) beleg=$(Get-Id $Json) \| " })
+}
+function Get-EvidenceFile([string]$Paket, [string]$Name) { return (Join-Path $sandbox ".claude\sprint\belege\$S\$Paket\$Name.json") }
+
 Clear-GitEnvironment
 $root = Join-Path ([IO.Path]::GetTempPath()) ('sprint_evidence_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $sandbox = Join-Path $root 'main'
+$diary = Join-Path $sandbox '.claude\sprint\tagebuch.md'
 New-Item -ItemType Directory -Force $sandbox | Out-Null
 try {
     Initialize-GitSandbox $sandbox
@@ -119,6 +129,11 @@ try {
     $null = Add-Commit $wt @{ $TA = "# a2`n" }
     $r = Invoke-Cli 'sprint_beleg' @('-Sprint', $S, '-Paket', 'ok1', '-Pruefung', 'code', '-Bericht', (New-Report (Get-Head $wt)), '-MainRoot', $sandbox) $wt
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Beleg code') 'cli_beleg_geschrieben'
+    $okHead = Get-Head $wt
+    $okJson = Get-EvidenceFile 'ok1' "code-$okHead"
+    $rows = @(Get-Entry 'Beleg' 'ok1' $okHead $okJson)
+    Assert-That (@(Get-DiaryRows).Count -eq 1 -and $rows.Count -eq 1 -and $rows[0] -cmatch '\| code: Funde 0, abgelehnt 0, offen 0 \| [0-9a-f]{12}\z') 'tagebuch_beleg_code_zeile'
+    if ($rows.Count -ne 1) { Write-Host "         $(Get-DiaryRows)" }
     $m = Test-Merge 'ok1'
     Assert-Ok $m 'ok_kleiner_weg'
     Assert-That (-not $m.Way.Normal -and ($m.Way.Checks -join ',') -eq 'code') 'ok_kleiner_weg_nur_code'
@@ -126,6 +141,7 @@ try {
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Prüfung vor dem Einspielen: OK') 'cli_einspiel_ok'
     $r = Invoke-Cli 'sprint_beleg' @('-Sprint', $S, '-Paket', 'ok1', '-Pruefung', 'gibtsnicht', '-Bericht', (New-Report (Get-Head $wt)), '-MainRoot', $sandbox) $wt
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'unbekannt') 'cli_beleg_pruefung_unbekannt'
+    Assert-That (@(Get-DiaryRows).Count -eq 1) 'tagebuch_kein_beleg_keine_zeile'
 
     $wt = New-Case 'bf' @('scripts/dev/tool_*.ps1')
     $null = Add-Commit $wt @{ $TA = "# a2`n" }
@@ -255,9 +271,14 @@ try {
     $v3 = Save-Plan 'pe' 'Fassung drei, Funde eingearbeitet.'
     $r = Invoke-Cli 'sprint_freigabe' @('-Sprint', $S, '-Paket', 'pe', '-Plan', $v3.Substring(0, 12), '-MainRoot', $sandbox)
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'riskant: rechnen') 'cli_freigabe'
+    $rows = @(Get-Entry 'Freigabe' 'pe' $v3 (Get-EvidenceFile 'pe' "freigabe-$($v3.Substring(0, 12))"))
+    Assert-That ($rows.Count -eq 1 -and $rows[0] -match 'riskant: rechnen') 'tagebuch_freigabe_zeile'
     Assert-That ($pb.runde -eq 2 -and $pb.offen -eq 1) 'pruefung_plan_runden'
     Assert-Ok (Test-Merge 'pe') 'pruefung_plan_eingearbeitet'
     Assert-Throws { Add-PlanBeleg 'pe' ('abcdef' * 10) } 'keine abgelegte Fassung' 'pruefung_plan_fremde_fassung'
+    $r = Invoke-Cli 'sprint_beleg' @('-Sprint', $S, '-Paket', 'pe', '-Pruefung', 'plan', '-Bericht', (New-Report $v3.Substring(0, 12)), '-MainRoot', $sandbox)
+    $rows = @(Get-Entry 'Beleg' 'pe' $v3 (Get-EvidenceFile 'pe' "plan-$($v3.Substring(0, 12))-3"))
+    Assert-That ($r.Code -eq 0 -and $rows.Count -eq 1 -and $rows[0] -match 'plan Runde 3: Funde 0') 'tagebuch_beleg_plan_zeile'
 
     $wt = New-Case 'rf' @('packages/core/db/**')
     $null = Add-Commit $wt @{ $Fn = "-- demo2`n" }
@@ -267,6 +288,7 @@ try {
     Assert-Rejected (Test-Merge 'rf') 'freigabe' 'Ja des Owners' 'riskant_ohne_freigabe'
     $null = Save-SprintApproval $sandbox $S 'rf' $sha.Substring(0, 12)
     Assert-Ok (Test-Merge 'rf') 'riskant_mit_freigabe'
+    $rfFirst = $sha
 
     $v2 = Save-Plan 'rf' 'Rechnen aendern, zweite Fassung.'
     Assert-Rejected (Test-Merge 'rf') 'freigabe' $v2.Substring(0, 12) 'freigabe_alter_plan'
@@ -336,6 +358,41 @@ try {
     Assert-Throws { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'bs' -Check 'code' -ReportFile (New-Report (Get-Head $wt) 1 2) -RepoDir $wt } 'groesser' 'beleg_mehr_abgelehnt_als_funde'
     Assert-Throws { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'bs' -Check 'code' -ReportFile (New-Report (Get-Head $wt) 0 0 "Stand: $rootCommit`n") -RepoDir $wt } 'genau eine Zeile' 'beleg_stand_doppelt'
     Assert-That (-not @(Get-ChildItem (Join-Path $sandbox ".claude\sprint\belege\$S\bs") -Filter *.json -ErrorAction SilentlyContinue).Count) 'beleg_form_nichts_geschrieben'
+
+    # --- Tagebuch: Beleg ohne Zeile, Nachtragen, Fehlerfall (die Belege ueber die Bibliothek oben haben keine Zeile) ---
+    $r = Invoke-Cli 'tagebuch_check' @('-MainRoot', $sandbox)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match "beleg-ohne-zeile \S*belege/$S/rf/freigabe-" -and $r.Out -match "beleg-ohne-zeile \S*belege/$S/ke/code-" -and $r.Out -notmatch "belege/$S/ok1/") 'tagebuch_beleg_ohne_zeile'
+    $r = Invoke-Cli 'tagebuch_add' @('-Nachtragen', '-MainRoot', $sandbox)
+    $rows = @(Get-Entry 'Freigabe' 'rf' $rfFirst (Get-EvidenceFile 'rf' "freigabe-$($rfFirst.Substring(0, 12))"))
+    Assert-That ($r.Code -eq 0 -and $rows.Count -eq 1 -and $rows[0] -match '\| nachgetragen') 'tagebuch_nachtragen_freigabe'
+    Assert-That (@(Get-DiaryRows | Where-Object { $_ -cmatch "\| Beleg \| $S-ke .*\| nachgetragen" }).Count -ge 2) 'tagebuch_nachtragen_beleg'
+    $r = Invoke-Cli 'tagebuch_check' @('-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 0) 'tagebuch_nach_nachtragen_sauber'
+    if ($r.Code) { Write-Host "         $($r.Out)" }
+    $count = @(Get-DiaryRows).Count
+    $r = Invoke-Cli 'tagebuch_add' @('-Nachtragen', '-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 0 -and @(Get-DiaryRows).Count -eq $count) 'tagebuch_nachtragen_nur_fehlendes'
+
+    $orig = [IO.File]::ReadAllText($okJson, $Utf8)
+    [IO.File]::WriteAllText($okJson, $orig.Replace('"funde": 0', '"funde": 1'), $Utf8)
+    $r = Invoke-Cli 'tagebuch_check' @('-MainRoot', $sandbox)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match "beleg-ohne-zeile \S*belege/$S/ok1/code-") 'tagebuch_beleg_geaendert'
+    [IO.File]::WriteAllText($okJson, $orig, $Utf8)
+
+    # Ein Ordner am Ort des Tagebuchs: Schreiben scheitert auf jedem Betriebssystem.
+    $wt = New-Case 'tf' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    if ([IO.File]::Exists($diary)) { Move-Item -LiteralPath $diary -Destination "$diary.keep" }
+    $null = New-Item -ItemType Directory -Force $diary
+    $r = Invoke-Cli 'sprint_beleg' @('-Sprint', $S, '-Paket', 'tf', '-Pruefung', 'code', '-Bericht', (New-Report (Get-Head $wt)), '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Code -eq 2 -and $r.Out -match 'Beleg code' -and $r.Out -match 'Tagebuch-Zeile fehlt' -and $r.Out -match 'tagebuch_add\.ps1 -Nachtragen' -and [IO.File]::Exists((Get-EvidenceFile 'tf' "code-$(Get-Head $wt)"))) 'tagebuch_nicht_schreibbar_beleg_bleibt'
+    $r = Invoke-Cli 'sprint_freigabe' @('-Sprint', $S, '-Paket', 'rf', '-Plan', $v2.Substring(0, 12), '-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 2 -and $r.Out -match 'Tagebuch-Zeile fehlt' -and [IO.File]::Exists((Get-EvidenceFile 'rf' "freigabe-$($v2.Substring(0, 12))"))) 'tagebuch_nicht_schreibbar_freigabe_bleibt'
+    Remove-Item -LiteralPath $diary -Recurse -Force
+    if ([IO.File]::Exists("$diary.keep")) { Move-Item -LiteralPath "$diary.keep" -Destination $diary }
+    $null = Invoke-Cli 'tagebuch_add' @('-Nachtragen', '-MainRoot', $sandbox)
+    $r = Invoke-Cli 'tagebuch_check' @('-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 0 -and @(Get-DiaryRows).Count -eq $count + 2) 'tagebuch_fehlerfall_nachgetragen'
 
     # --- Aufruf-Ort und Bericht ---
     $r = Invoke-Cli 'sprint_einspiel_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1') $PSScriptRoot

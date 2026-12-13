@@ -10,16 +10,17 @@
 # Der Beleg deckt den Bereich vom Ende der bisherigen Kette dieser Pruefung (am Anfang start.commit des Briefs) bis zum Kopf.
 # Pruefung plan: Stand = eine mit scripts/dev/sprint_weg.ps1 -Plan abgelegte Fassung; jede Runde ein eigener Beleg.
 # Kein Beleg (Exit 1), wenn eine Zeile fehlt, der Stand nicht passt, der Arbeitsordner nicht sauber ist oder der Brief nicht mehr
-# zum Fingerabdruck im Register passt. Schreibt nur in den Haupt-Checkout (.claude/sprint/belege/<sprint>/<paket>/).
+# zum Fingerabdruck im Register passt. Schreibt nur in den Haupt-Checkout (.claude/sprint/belege/<sprint>/<paket>/) und haengt
+# danach die Zeile zum Beleg an das Tagebuch (scripts/lib/tagebuch.ps1). Scheitert die Zeile, bleibt der Beleg.
 # Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
 # Usage: .\scripts\dev\sprint_beleg.ps1 -Sprint s12 -Paket d2 -Pruefung code -Bericht <datei>
 #        -MainRoot nur fuer den Test.
-# Exit-Code 0 = Beleg geschrieben; 1 = kein Beleg (Grund auf stderr).
+# Exit-Code 0 = Beleg und Tagebuch-Zeile geschrieben; 1 = kein Beleg; 2 = Beleg steht, Tagebuch-Zeile fehlt (Grund auf stderr).
 param([string]$Sprint, [string]$Paket, [string]$Pruefung, [string]$Bericht, [string]$MainRoot)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-. (Join-Path $PSScriptRoot '..\lib\sprint_evidence.ps1')
+. (Join-Path $PSScriptRoot '..\lib\tagebuch.ps1')
 
 try {
     if (-not $Sprint -or -not $Paket -or -not $Pruefung -or -not $Bericht) { throw '-Sprint, -Paket, -Pruefung und -Bericht angeben.' }
@@ -34,5 +35,11 @@ try {
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
+}
+try {
+    $null = Add-TagebuchEvidence -Main (Get-SprintMainRoot $MainRoot) -Obj $b
+} catch {
+    [Console]::Error.WriteLine("Beleg steht, Tagebuch-Zeile fehlt: $($_.Exception.Message) Nicht neu belegen, sondern .\scripts\dev\tagebuch_add.ps1 -Nachtragen.")
+    exit 2
 }
 exit 0

@@ -7,7 +7,7 @@
 # Umzug ist keine Anhebung: Ein Eintrag in scripts/build/<lint>_allowlist.json, dessen Texte derselbe Stand als Literale aus
 # dem Code des Lints entfernt (scripts/<lint>.ps1, scripts/lib/<lint>_*.ps1; nicht wieder eingefuegte Zeilen), zaehlt nicht;
 # eine neue Datei nur, wenn jeder ihrer Eintraege so umzieht (Leser: scripts/lib/lint_allowlist.ps1).
-# Regeln sind ebenfalls Grenzen (/leitung Abschnitt 3): Jede neue, geaenderte oder geloeschte Zeile einer Regel-Datei (jede CLAUDE.md,
+# Regeln sind ebenfalls Grenzen (/sprint-lead Abschnitt 3): Jede neue, geaenderte oder geloeschte Zeile einer Regel-Datei (jede CLAUDE.md,
 # .claude/rules, Skills, Agenten, Sperren; Liste in scripts/lib/ratchet.ps1) braucht einen Vermerk decke fuer
 # "regeln#<kennung aller Regel-Zeilen dieses Commits>". Leerzeilen, Leerraum und Umstellen innerhalb einer Datei zaehlen nicht.
 # Jeder Lauf nennt "Regel-Dateien geaendert: ja/nein" (Zeile fuer die Merge-Karte).

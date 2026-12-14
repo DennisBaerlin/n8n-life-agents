@@ -2,7 +2,7 @@
 # PreToolUse-Hook (ExitPlanMode): zwei deterministische Marker, bevor der Owner einen Plan sieht.
 # Ein substanzieller Plan (ab 400 Zeichen) traegt eine Zeile "Plan-Reviewer: <Verdikt>" - entweder das
 # Verdikt eines unabhaengigen Plan-Reviews (ab Blast-Radius fn_*/Schema/Trigger/Auth/neuer Agent,
-# Skill /feature) oder "Plan-Reviewer: nicht noetig - <Grund>". Fehlt die Zeile -> deny: Claude bekommt
+# Skill /build-feature) oder "Plan-Reviewer: nicht noetig - <Grund>". Fehlt die Zeile -> deny: Claude bekommt
 # den Grund als Tool-Fehler, ergaenzt die Zeile ehrlich und legt erneut vor.
 # deny statt ask: ein Hook-'ask' wird in der VS-Code-Erweiterung unter bypassPermissions still
 # durchgewinkt (GH #77212); 'deny' gilt laut Doku in jedem Modus.
@@ -31,14 +31,14 @@ if (-not $plan) {
 }
 if ($plan.Length -lt 400) { exit 0 }                                                        # trivialer Plan: kein Gate
 if ($plan -notmatch '(?im)^[\s\-\*>#|]*Plan-Reviewer\**\s*[:|]\**\s*\S') {                  # Marker (fett/Bullet/Heading/Tabelle)
-  Block-PlanExit 'PLAN OHNE REVIEW-ZEILE: ein substanzieller Plan traegt eine Zeile "Plan-Reviewer: <Verdikt>" - das Verdikt eines unabhaengigen Plan-Reviews (Pflicht ab Blast-Radius fn_*/Schema/Trigger/Auth/neuer Agent, Skill /feature) oder "Plan-Reviewer: nicht noetig - <Grund>". Zeile ehrlich ergaenzen und erneut vorlegen.'
+  Block-PlanExit 'PLAN OHNE REVIEW-ZEILE: ein substanzieller Plan traegt eine Zeile "Plan-Reviewer: <Verdikt>" - das Verdikt eines unabhaengigen Plan-Reviews (Pflicht ab Blast-Radius fn_*/Schema/Trigger/Auth/neuer Agent, Skill /build-feature) oder "Plan-Reviewer: nicht noetig - <Grund>". Zeile ehrlich ergaenzen und erneut vorlegen.'
 }
-# Denkstufe: die Leitung stellt die bauende Session bei der Plan-Abnahme danach ein (Skill /feature, /leitung).
+# Denkstufe: die Leitung stellt die bauende Session bei der Plan-Abnahme danach ein (Skill /build-feature, /sprint-lead).
 $dk = [regex]::Match($plan, '(?im)^[\s\-\*>#|]*Denkstufe\**\s*[:|]\**\s*(medium|high)\b(.*)$')
 if (-not $dk.Success) {
-  Block-PlanExit 'PLAN OHNE DENKSTUFE: ein substanzieller Plan traegt eine Zeile "Denkstufe: medium" oder "Denkstufe: high - <Grund>" (Skill /feature). Zeile ergaenzen und erneut vorlegen.'
+  Block-PlanExit 'PLAN OHNE DENKSTUFE: ein substanzieller Plan traegt eine Zeile "Denkstufe: medium" oder "Denkstufe: high - <Grund>" (Skill /build-feature). Zeile ergaenzen und erneut vorlegen.'
 }
 if ($dk.Groups[1].Value -ieq 'high' -and $dk.Groups[2].Value -notmatch '[A-Za-z]{3}') {
-  Block-PlanExit 'DENKSTUFE HIGH OHNE GRUND: "Denkstufe: high - <Grund>" nennt den Grund, den der Plan belegt (Skill /feature). Grund ergaenzen oder medium waehlen.'
+  Block-PlanExit 'DENKSTUFE HIGH OHNE GRUND: "Denkstufe: high - <Grund>" nennt den Grund, den der Plan belegt (Skill /build-feature). Grund ergaenzen oder medium waehlen.'
 }
 exit 0

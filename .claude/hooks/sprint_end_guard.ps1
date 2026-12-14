@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # PreToolUse-Waechter (Bash|PowerShell|Edit|Write|NotebookEdit hinter lib/guard_dispatch.ps1, dazu direkt fuer set_session_title, set_pinned,
-# clear_session, archive_session): Die Leitung uebergibt nicht, solange die Sprint-Ende-Checkliste (/leitung Abschnitt 4) etwas offen hat.
+# clear_session, archive_session): Die Leitung uebergibt nicht, solange die Sprint-Ende-Checkliste (/sprint-lead Abschnitt 7) etwas offen hat.
 # Gesperrt ist nur ein SCHREIBWEG, Lesen bleibt frei:
 #   Stand/Tagebuch nach .local/leitung-stand-archiv/ (Schritt 6)  -> verlangt Schritt 1-5 und eine Sprint-Ende-Quelle
 #   Memory sprint-*-end-handover*.md (Schritt 7)                   -> verlangt Schritt 1-6

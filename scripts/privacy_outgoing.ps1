@@ -138,12 +138,12 @@ if ($OutFile) {
 }
 
 if ($Check) {
-    # Laien-Pruefung (Skill /ui-task, Zeile Bot-Texte): hier statt in eigenem Haken, weil prek pre-push und dev_cycle_guard -Check
+    # Laien-Pruefung (Skill /build-ui, Zeile Bot-Texte): hier statt in eigenem Haken, weil prek pre-push und dev_cycle_guard -Check
     # schon fuer jeden Push rufen. Test: scripts/dev/ui_text_review_stamp_test.ps1.
     . (Join-Path $PSScriptRoot 'lib\ui_text_review.ps1')
     $uncovered = @(Get-UiTextUncovered $RepoRoot $MainRoot $revs $tip)
     if ($uncovered.Count -gt 0) {
-        Write-Host "  [FAIL] Kein Laien-Pruefstempel fuer Nutzer-Texte in $($uncovered -join ', '). Skill /ui-task (Bot-Texte): build_text_review.ps1, /review-ui, ui_text_review_stamp.ps1" -ForegroundColor Red
+        Write-Host "  [FAIL] Kein Laien-Pruefstempel fuer Nutzer-Texte in $($uncovered -join ', '). Skill /build-ui (Bot-Texte): build_text_review.ps1, /review-ui, ui_text_review_stamp.ps1" -ForegroundColor Red
     }
     $stampDir = Join-Path $MainRoot '.local\privacy_review_stamps'
     $privacyOk = Test-Path (Join-Path $stampDir "$hash.json")

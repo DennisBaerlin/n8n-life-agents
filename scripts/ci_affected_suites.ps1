@@ -4,22 +4,27 @@
 # gezielten Probelauf auf einem feat-Branch (der Regelweg prueft gebuendelt auf integ/*); main, integ/* und Tags fragen nicht, sie
 # fahren immer alle.
 # Aufruf: .\scripts\ci_affected_suites.ps1 -Base origin/integ/s4-2026-11   [-Changed a,b]  (-Changed statt git, fuer den Selbsttest)
+#         -GitDir <repo>: Diff aus einem anderen Repo (Selbsttest des Git-Wegs); Zuordnung und Suiten bleiben die dieses Repos.
 # Ausgabe eine Zeile: 'ALL' (alle Suiten), 'NONE' (keine) oder die Suiten-Namen fuer run_free_gates.ps1 -Suites (Grundnamen, Komma).
 # Exit 0; ein Fehler (Base unbekannt) wirft -- der Plan-Job faehrt dann alles.
-param([string]$Base, [string[]]$Changed)
+param([string]$Base, [string[]]$Changed, [string]$GitDir)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Root = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
 . (Join-Path $Root 'scripts/lib/ci_suite_paths.ps1')
+. (Join-Path $Root 'scripts/lib/git_names.ps1')
 
-if (-not $PSBoundParameters.ContainsKey('Changed')) {
+if ($PSBoundParameters.ContainsKey('Changed')) {
+    # Nur die Liste des Selbsttests teilt an Kommas; Namen aus git kommen woertlich (ein Komma gehoert zum Namen).
+    $Changed = @($Changed | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+} else {
     if (-not $Base) { throw '-Base <ref> oder -Changed angeben.' }
-    $mb = (git -C $Root merge-base HEAD $Base).Trim()
+    $repo = if ($GitDir) { $GitDir } else { $Root }
+    $mb = (git -C $repo merge-base HEAD $Base).Trim()
     if ($LASTEXITCODE -ne 0 -or -not $mb) { throw "Kein gemeinsamer Vorfahr mit $Base." }
-    $Changed = @(git -C $Root diff --name-only "$mb" HEAD)
-    if ($LASTEXITCODE -ne 0) { throw 'git diff scheiterte.' }
+    Push-Location -LiteralPath $repo
+    try { $Changed = @(ConvertTo-CiChangedFiles (Get-GitDiffNameBytes @($mb, 'HEAD'))) } finally { Pop-Location }
 }
-$Changed = @($Changed | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $r = Get-CiAffectedSuites (Read-CiSuitePaths $Root) (Get-CiSuiteScripts $Root) $Changed
 if ($r -eq 'ALL') { 'ALL' } elseif (-not @($r).Count) { 'NONE' } else { @($r) -join ',' }
 exit 0

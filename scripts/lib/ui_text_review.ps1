@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# ui_text_review.ps1 -- Laien-Pruefung von Nutzer-Texten (Skill /ui-task, Zeile Bot-Texte): welche Dateien Nutzer-Texte sind,
+# ui_text_review.ps1 -- Laien-Pruefung von Nutzer-Texten (Skill /build-ui, Zeile Bot-Texte): welche Dateien Nutzer-Texte sind,
 # was sich zwischen zwei Staenden daran aendert, und ob ein Push von Laien-Pruefstempeln gedeckt ist.
 # Nutzer laden: scripts/ui_text_review_stamp.ps1 (Stempel), scripts/dev/build_text_review.ps1 (Text-Vorschau),
 # scripts/privacy_outgoing.ps1 -Check (Sperre vor jedem Push). Test: scripts/dev/ui_text_review_stamp_test.ps1.
@@ -8,7 +8,7 @@
 # Vorlagen der Bild-Karten (ohne die erzeugten Farben tokens.mjs und die Beispieldaten) und die Text-Dateien der Oberflaechen von
 # Mini-App, Wizard und Desktop-App (html/js/json/md/txt, ohne Stile und Bilder: die prueft die Owner-Abnahme) und die
 # Terminal-Meldungen der Installations-Skripte (provisioning/lib/*.sh; die Vorschau zeigt den ganzen Diff, auch Code-Zeilen, die
-# Laien-Pruefung liest nur die Meldungen). Doku-Dateien haben ihren eigenen Ablauf in /docs-task.
+# Laien-Pruefung liest nur die Meldungen). Doku-Dateien haben ihren eigenen Ablauf in /build-docs.
 # Stempel: .local/ui_text_review_stamps/<commit>.json im Haupt-Checkout, {commit, base, ...}. Ein Stempel deckt jeden Commit X mit
 # base < X <= commit. Merge-Commits zaehlen nur, wenn ihr kombinierter Diff (--cc, also eine Konflikt-Aufloesung) Nutzer-Texte aendert.
 

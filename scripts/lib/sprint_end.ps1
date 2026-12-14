@@ -1,11 +1,11 @@
 ﻿#Requires -Version 7.6
-# sprint_end.ps1 -- reine Entscheidungslogik der Sprint-Ende-Pruefung (/leitung §4, docs/reference/sessions.md *Sprint-Ende*): Phase des
+# sprint_end.ps1 -- reine Entscheidungslogik der Sprint-Ende-Pruefung (/sprint-lead §7, docs/reference/sessions.md *Sprint-Ende*): Phase des
 # Stands, die Schritte 1 bis 7 und was eine Uebergabe-Handlung davon verlangt. Keine Datei-, Prozess- oder Netzzugriffe: Die Quellen
 # liest scripts/lib/sprint_end_data.ps1, der Test scripts/dev/sprint_end_check_test.ps1 fuettert erfundene Werte.
 # Nutzer: scripts/dev/sprint_end_check.ps1 (Bericht), .claude/hooks/sprint_end_guard.ps1 (Sperre), scripts/dev/sprint_end_stop.ps1
 # (Stop-Hook), scripts/dev/lage.ps1 und scripts/dev/release_ready.ps1 (Meldung "Sprint-Ende faellig").
 #
-# Marker im Stand (Vorlage /leitung §5): "Sprint: S7", "Sprint-Start: <yyyy-MM-dd HH:mm>", "Sprint-Ende: <..>" (die Leitung beginnt die
+# Marker im Stand (Vorlage docs/reference/sessions.md *Stand-Datei*): "Sprint: S7", "Sprint-Start: <yyyy-MM-dd HH:mm>", "Sprint-Ende: <..>" (die Leitung beginnt die
 # Checkliste), "Sprint läuft weiter: vX.Y.Z -- Owner: <Wortlaut>" (Hotfix-Tag mitten im Sprint), im frischen Stand "Vorgänger: <Stand>,
 # <Tagebuch>" und "Übergabe: <..>" (Schritt 6 getan). Ausnahmen je Zeile im Stand: "bleibt: <Grund>" (Session, Worktree, Zweig), "Owner klärt: <Zweig>".
 

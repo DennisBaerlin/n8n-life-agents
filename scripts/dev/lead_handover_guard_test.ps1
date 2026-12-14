@@ -24,6 +24,7 @@ function Check([string]$Name, [hashtable]$ToolInput, [bool]$Deny, [switch]$NoMod
     if ($denied -eq $Deny -and (-not $Must -or $out -match $Must)) { Write-Host "  PASS $Name" -ForegroundColor Green } else { Write-Host "  FAIL $Name ($out)" -ForegroundColor Red; $script:fails++ }
 }
 Check 'Skill /leitung im Auftrag' @{ prompt = '/leitung - Sprint S7 uebernehmen'; title = 'Sprint S7' } $true
+Check 'Skill /sprint-lead im Auftrag' @{ prompt = '/sprint-lead - Sprint S7 uebernehmen'; title = 'Sprint S7' } $true
 Check 'du bist die Leitung' @{ prompt = 'Lies den Stand. Du bist die Leitung.'; title = 'S7' } $true
 Check 'Titel [Leitung]' @{ prompt = 'Stand lesen'; title = '[Leitung] Sprint S7' } $true
 Check 'Titel Leitung S7' @{ prompt = 'Stand lesen'; title = 'Leitung S7' } $true
@@ -33,7 +34,7 @@ Check 'im background: du leitest' @{ prompt = 'weiter'; background = 'Du leitest
 Check 'Bericht an die Leitung bleibt frei' @{ prompt = 'Baue W2. Bericht an die Leitung, kein Push.'; title = 'PowerShell 7 W2' } $false
 Check 'Fragen ueber die Leitung bleiben frei' @{ prompt = 'Fragen an den Owner gehen ueber die Leitung.'; title = 'S7 Downloads' } $false
 Check 'Pfad leitung-stand.md bleibt frei' @{ prompt = 'Lies .claude/plans/leitung-stand.md'; title = 'Prozess-Session' } $false
-Check 'Skill /leitung-Abschnitt als Verweis bleibt frei' @{ prompt = 'Skill `/unter-session`, Fragen ueber die Leitung (Skill leitung Abschnitt 2).'; title = 'S7 Test' } $false
+Check 'Skill /leitung-Abschnitt als Verweis bleibt frei' @{ prompt = 'Skill `/sprint-package`, Fragen ueber die Leitung (Skill sprint-lead Abschnitt 2).'; title = 'S7 Test' } $false
 Check 'leere Eingabe: still' @{ } $false
 
 # Der echte Weg: UTF-8-Bytes auf stdin, Konsole in der OEM-Codepage. Roh gelesen kaeme der Umlaut verstuemmelt an, die Sperre liesse durch.

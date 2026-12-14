@@ -55,6 +55,11 @@ Assert-True 'genericity (echte Datei): CLAUDE.md eines Pakets startet nicht' (-n
 # Anfragen starten immer (Pflicht-Check genericity-result darf nie haengen); den Filter wendet seen/gate an (ci_required_run_test).
 $genPr = Get-WorkflowPushFilter $genText 'pull_request'
 Assert-True 'genericity (echte Datei): kein Pfad-Filter an pull_request' ($genPr.Paths.Count -eq 0 -and $genPr.Ignore.Count -eq 0)
+# Namen kommen woertlich (git_names.ps1); ein Zeilenumbruch darin darf weder ** abbrechen noch als Ende des Namens gelten.
+Assert-True 'paths: ** trifft auch einen Namen mit Zeilenumbruch' (Test-WorkflowTriggered $fPaths @("provisioning/x`ny.sh"))  # lint-ignore: erfundene Pfade
+Assert-True 'paths-ignore: Zeilenumbruch am Ende ist keine Ausnahme' (Test-WorkflowTriggered $fIgnore @("README.md`n"))
+Assert-True 'Gegenfall: paths-ignore ohne Zeilenumbruch bleibt Ausnahme' (-not (Test-WorkflowTriggered $fIgnore @('README.md')))
+Assert-True 'Gegenfall: paths trifft fremden Namen mit Zeilenumbruch nicht' (-not (Test-WorkflowTriggered $fPaths @("scripts/x`ny.ps1")))  # lint-ignore: erfundene Pfade
 
 function New-Run([string]$Name, [string]$Sha, [string]$Status = 'completed', [string]$Conclusion = 'success', [string]$At = '2026-01-01T10:00:00Z') {
     return [pscustomobject]@{ name = $Name; path = ".github/workflows/$Name.yml"; head_sha = $Sha; status = $Status
@@ -146,7 +151,7 @@ try {
     New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude\hooks') | Out-Null
     Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('.claude\hooks\dev_cycle_guard.ps1')
     foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1', 'release_pin_guard.ps1', 'main_push_guard.ps1',
-        'ratchet_guard.ps1', 'lib\ratchet.ps1', 'lib\owner_vermerk.ps1', 'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\github_runs.ps1', 'lib\github_app.ps1', 'lib\lint_allowlist.ps1', 'build\privacy_lint_allowlist.json') {
+        'ratchet_guard.ps1', 'lib\ratchet.ps1', 'lib\owner_vermerk.ps1', 'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\git_names.ps1', 'lib\github_runs.ps1', 'lib\github_app.ps1', 'lib\lint_allowlist.ps1', 'build\privacy_lint_allowlist.json') {
         $dst = Join-Path $sandbox "scripts\$name"
         New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
         Copy-Item (Join-Path $repo "scripts\$name") $dst
@@ -191,6 +196,18 @@ try {
     Assert-Exit 'Datei ausserhalb der Ausnahmen, free-gates fehlt: Exit 1' 1 (Invoke-Guard (@('-Ref', 'skript') + $toMain))
     Set-Runs (New-Runs $scr @('ci', 'free-gates'))
     Assert-Exit 'ci + free-gates gruen, genericity nicht verlangt: Exit 0' 0 (Invoke-Guard (@('-Ref', 'skript') + $toMain))
+
+    Write-Host 'Pfad-Filter, Namen mit " und \r (unter Windows nur ueber den Index anlegbar):'
+    foreach ($odd in @('provisioning/x"y.sh', "provisioning/x`ry.sh")) {  # lint-ignore: erfundene Pfade
+        Invoke-SandboxGit @('checkout', '-q', '-B', 'odd', 'origin/main')
+        $blob = ("zeile`n" | & git -C $sandbox hash-object -w --stdin).Trim()
+        Invoke-SandboxGit @('-c', 'core.protectNTFS=false', 'update-index', '--add', '--cacheinfo', "100644,$blob,$odd")
+        Invoke-SandboxGit @('commit', '-q', '-m', 'seltsamer Name')
+        $need = @(Get-RequiredWorkflows $sandbox 'origin/main' 'odd')
+        Assert-True "genericity verlangt fuer $(($odd -replace "`r", '\r'))" ($need -contains 'genericity') ($need -join ',')
+    }
+    $need = @(Get-RequiredWorkflows $sandbox 'origin/main' 'doku')
+    Assert-True 'Gegenfall: nur Doku verlangt nur ci' (($need -join ',') -eq 'ci') ($need -join ',')
 
     Write-Host 'Skript, Pin-Commit ohne Ausnahme (den schreibt version.yml bei GitHub):'
     $base = New-Scenario 'pin' @('provisioning\a.sh')

@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # sprint_end_order.ps1 -- reine Logik der Sperre "ein Sprint zur Zeit, feste Abfolge" (Owner-Regel: keine zwei Sprints parallel).
-# Abfolge: Sprint laeuft -> Release (Tag) -> Sprint-Ende-Checkliste 1-7 (/leitung Abschnitt 4) -> Uebergabe -> frische Leitung beginnt
+# Abfolge: Sprint laeuft -> Release (Tag) -> Sprint-Ende-Checkliste 1-7 (/sprint-lead Abschnitt 7) -> Uebergabe -> frische Leitung beginnt
 # den naechsten Sprint mit frischem Stand. Massstab ist die Zeile "Sprint: S<n>" des Stands (leitung-stand.md im Haupt-Checkout).
 # Nutzer: scripts/dev/lead_handover_guard.ps1 (start_session der Leitung), scripts/dev/new_brief.ps1 (Kuerzel),
 # .claude/hooks/sprint_end_guard.ps1 (Schreibwege auf die Zeile "Sprint:"). Keine Datei-, Prozess- oder Netzzugriffe ausser

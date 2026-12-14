@@ -147,7 +147,7 @@ function Test-SubSessionPushRule([string]$Command, [string]$SessionId, [string]$
     if (-not $SessionId -or -not $LeadId -or $SessionId -eq $LeadId) { return $null }
     $isPush = @(Get-GitCalls $Command | Where-Object { $_.Sub -eq 'push' }).Count -gt 0
     if (-not $isPush -and $Command -notmatch 'push_branch\.ps1') { return $null }
-    return "PUSH-SPERRE: Unter-Sessions pushen nie (Leitung ist $LeadId). Commit-Hash und Stempel per SendMessage an die Leitung; sie pusht (Owner-Charta 9, Skill /unter-session)."
+    return "PUSH-SPERRE: Unter-Sessions pushen nie (Leitung ist $LeadId). Commit-Hash und Stempel per SendMessage an die Leitung; sie pusht (Owner-Charta 9, Skill /sprint-package)."
 }
 
 # Ordner, in dem jeder git push des Befehls laeuft: git -C <pfad>, sonst der zuletzt per cd/Set-Location/Push-Location gesetzte
@@ -331,7 +331,7 @@ function Test-MergeAbnahmeRule([string]$Command, [scriptblock]$CurrentBranch, [s
         $shown = ($ui | Select-Object -First 5) -join ', '
         $more = if ($ui.Count -gt 5) { " und $($ui.Count - 5) weitere" } else { '' }
         $ref = if ($hash) { $hash } else { $it.Tip }
-        return "ABNAHME-SPERRE: Owner hat $($it.Rev) ($(([string]$ref).Substring(0, [Math]::Min(8, ([string]$ref).Length)))) fuer $($it.Target) noch nicht abgenommen: $shown$more. Erst Vorher/Nachher vorlegen (Skill /ui-task), nach seinem Wort: $(Get-OwnerVermerkHint 'abnahme' $ref)"
+        return "ABNAHME-SPERRE: Owner hat $($it.Rev) ($(([string]$ref).Substring(0, [Math]::Min(8, ([string]$ref).Length)))) fuer $($it.Target) noch nicht abgenommen: $shown$more. Erst Vorher/Nachher vorlegen (Skill /build-ui), nach seinem Wort: $(Get-OwnerVermerkHint 'abnahme' $ref)"
     }
     return $null
 }

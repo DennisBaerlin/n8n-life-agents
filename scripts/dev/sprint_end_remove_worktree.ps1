@@ -60,21 +60,30 @@ try {
     $protected = Read-SprintCloseProtected $main
     $sessions = Get-SprintEndSessions $main $AppRoot
     $audit = Get-SprintCloseAudit $main
-    $targets = @($Path -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    # Ein vorhandener Ordner mit Komma im Namen bleibt ganz; doppelt genannte Ordner (anders geschrieben) zaehlen einmal.
+    $targets = [System.Collections.Generic.List[string]]::new()
+    foreach ($item in $Path) {
+        $parts = if (Test-Path -LiteralPath $item -PathType Container) { @($item) } else { @($item -split ',') }
+        foreach ($p in $parts) {
+            $p = $p.Trim()
+            if (-not $p) { continue }
+            $full = ConvertTo-SprintClosePath $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($p)
+            if (-not ($targets -contains $full)) { $targets.Add($full) }
+        }
+    }
     if (-not $targets.Count) { throw '-Path ohne Ordner.' }
 } catch {
     Write-Output "FEHLER: $($_.Exception.Message)"
     exit 2
 }
 $worst = 0
-foreach ($p in $targets) {
+foreach ($target in $targets) {
     try {
-        $target = ConvertTo-SprintClosePath $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($p)
         $r = Invoke-RemoveOne $target
         foreach ($l in $r.Lines) { Write-Output $l }
         $worst = [Math]::Max($worst, $r.Code)
     } catch {
-        Write-Output "FEHLER: ${p}: $($_.Exception.Message)"
+        Write-Output "FEHLER: ${target}: $($_.Exception.Message)"
         $worst = 2
     }
 }

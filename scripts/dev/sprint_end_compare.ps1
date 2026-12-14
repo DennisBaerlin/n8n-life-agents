@@ -18,11 +18,14 @@ try {
     $r = Invoke-SprintCloseCompare -MainRoot $main
     $out = @(Format-SprintCloseCompare $r)
     $out
-    Write-Output "Abgelegt: $(Save-SprintCloseArchiveText $main $Sprint 'compare.txt' $out)"
     if ($Record -and $r.Findings.Count) {
         Add-SprintCloseFindings @($r.Findings | ForEach-Object { "Regel-Abgleich: $_" }) $main $BacklogFile
     }
-    exit (Get-SprintCloseExitCode $r.Findings.Count $r.Unreadable.Count)
+    $code = Get-SprintCloseExitCode $r.Findings.Count $r.Unreadable.Count
+    # Erst die Funde ins Backlog: Ein unbekannter Sprint (Stand fehlt) haelt nur die Ablage auf, nicht die Funde.
+    try { Write-Output "Abgelegt: $(Save-SprintCloseArchiveText $main $Sprint 'compare.txt' $out)" }
+    catch { Write-Output "NICHT ABGELEGT: $($_.Exception.Message)"; $code = 2 }
+    exit $code
 } catch {
     Write-Output "FEHLER: $($_.Exception.Message)"
     exit 2

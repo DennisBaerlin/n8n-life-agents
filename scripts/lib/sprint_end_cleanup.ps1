@@ -26,13 +26,13 @@ function Get-SprintCloseAudit([string]$Main) {
 }
 
 # Warum ein Name (Zweig, Ordner oder Session-Id) bleiben muss; '' = nichts. $Protected aus Read-SprintCloseProtected. Ohne Stand oder ohne
-# Liste ist unbekannt, was geschuetzt ist: alles bleibt. Der Abschnitt "## Sperren" zaehlt, solange ein Stand der alten Form ihn hat.
+# Liste ist unbekannt, was geschuetzt ist: alles bleibt. Ein Abschnitt "## Sperren" im Stand schuetzt, was er nennt.
 function Get-SprintCloseKeepReason([string]$StandText, [string]$Name, $Protected) {
     if (-not $Name) { return '' }
     if (-not "$StandText".Trim()) { return 'der Stand fehlt oder ist leer' }
     if ($null -eq $Protected) { return "$SprintCloseProtectedRel fehlt, ist leer oder nicht lesbar" }
     if ($Protected.Names -contains $Name) { return "geschützt laut $SprintCloseProtectedRel" }
-    foreach ($mark in 'bleibt:', 'Owner klärt:') { if (Test-SprintEndMark $StandText $Name $mark) { return "Zeile '$mark' im Stand" } }
+    foreach ($mark in $SprintCloseKeepMarks) { if (Test-SprintEndMark $StandText $Name $mark) { return "Zeile '$mark' im Stand" } }
     $inside = $false
     foreach ($l in ($StandText -split "\r?\n")) {
         if ($l -match '^## ') { $inside = $l -match '^## Sperren' }

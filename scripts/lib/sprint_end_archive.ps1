@@ -7,12 +7,9 @@
 . (Join-Path $PSScriptRoot 'sprint_end_common.ps1')
 . (Join-Path $PSScriptRoot 'journal.ps1')   # Test-Journal
 
-# Abschnitte des Stands, die in die Uebergabe gehen (Anfang der Ueberschrift). Die der alten Form nur, wenn der Stand sie hat.
+# Abschnitte des Stands, die in die Uebergabe gehen, sofern der Stand sie hat (Anfang der Ueberschrift).
 $SprintCloseHandoverSections = '## Sperren', '## Merge-Reihenfolge', '## Owner-Freigaben', '## Wartet auf den Owner'
 $SprintCloseOwnerQuestions = '## Offene Fragen an den Owner'
-# Eine Zeile mit dieser Marke schuetzt beim Aufraeumen (Test-SprintEndMark), gleich in welchem Abschnitt; die neue Leitung schreibt den
-# Stand neu, darum muss jede solche Zeile in die Uebergabe.
-$SprintCloseKeepMarks = 'bleibt:', 'Owner klärt:'
 
 # Ohne diese drei Teile des Sprints keine Uebergabe (Datei im Archiv, Befehl, der sie anlegt).
 $SprintCloseRequiredParts = [ordered]@{
@@ -93,7 +90,8 @@ function Invoke-SprintCloseArchive {
     $u.Add($(if ($hasDiary) { "Tagebuch: läuft als eine Datei weiter (Kopie: $($copies['tagebuch.md']))." } else { "Altes Tagebuch (Kopie): $($copies['leitung-journal.md'])." }))
 
     foreach ($p in @(@('## Zahlen', 'numbers.txt'), @('## Regel-Abgleich', 'compare.txt'), @('## Aufräumen', 'cleanup.txt'))) {
-        $u.Add(''); $u.Add("$($p[0]) ($([System.IO.Path]::GetFileName($parts[$p[1]])))")
+        $when = [System.IO.File]::GetLastWriteTime($parts[$p[1]]).ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)
+        $u.Add(''); $u.Add("$($p[0]) ($([System.IO.Path]::GetFileName($parts[$p[1]])), $when)")
         foreach ($l in ((Read-SprintText $parts[$p[1]]) -split "\r?\n")) { if ($l.Trim()) { $u.Add($l) } }
     }
 

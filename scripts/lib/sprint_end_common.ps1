@@ -75,15 +75,21 @@ function Save-SprintCloseArchiveText([string]$Main, [string]$Sprint, [string]$Na
 # echter Name in Skript, Test oder Ablauf-Datei steht. Je Zeile "<name> | <grund>"; jede Zeile, die weder leer noch Kommentar ist, schuetzt.
 $SprintCloseProtectedRel = '.local/protected-branches.txt'
 
-# -> $null, wenn die Liste fehlt, 0 Byte hat oder nicht lesbar ist (das Aufraeumen behaelt dann alles); sonst Lines und Names (Text vor
-# dem ersten |, ohne | die ganze Zeile). Ein Objekt, weil eine leere Liste aus einer Funktion sonst als $null ankaeme.
+# Eine Stand-Zeile mit dieser Marke schuetzt den Namen darin beim Aufraeumen; die Uebergabe traegt jede solche Zeile weiter.
+$SprintCloseKeepMarks = 'bleibt:', 'Owner klärt:'
+
+# -> $null, wenn die Liste fehlt, nicht lesbar ist oder keine sichtbare Zeile hat (0 Byte, nur BOM oder Leerraum: das Aufraeumen behaelt
+# dann alles; "nichts geschuetzt" heisst eine Kommentar-Zeile wie "# keine"); sonst Lines und Names (Text vor dem ersten |, ohne | die
+# ganze Zeile). Ein Objekt, weil eine leere Liste aus einer Funktion sonst als $null ankaeme.
 function Read-SprintCloseProtected([string]$Main) {
     $file = Join-Path $Main $SprintCloseProtectedRel
     try {
-        if (-not [System.IO.File]::Exists($file) -or [System.IO.FileInfo]::new($file).Length -eq 0) { return $null }
+        if (-not [System.IO.File]::Exists($file)) { return $null }
         $text = Read-SprintText $file
     } catch { return $null }
-    $lines = @($text -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
+    $visible = @($text -split "\r?\n" | ForEach-Object { $_.Trim([char]0xFEFF).Trim() } | Where-Object { $_ })
+    if (-not $visible.Count) { return $null }
+    $lines = @($visible | Where-Object { -not $_.StartsWith('#') })
     $names = @($lines | ForEach-Object { ($_ -split '\|', 2)[0].Trim() } | Where-Object { $_ })
     return [pscustomobject]@{ Lines = $lines; Names = $names }
 }

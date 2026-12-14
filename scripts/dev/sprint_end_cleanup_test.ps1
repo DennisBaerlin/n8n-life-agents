@@ -112,8 +112,15 @@ try {
     $r = Invoke-Remove (Join-Path $box 'gibtsnicht') -Remove
     Check 'fremder Pfad wird abgelehnt' ($r.Code -eq 1) "(Exit $($r.Code): $($r.Text))"
 
-    Write-Host 'Private Liste geschuetzter Zweige:'
+    Write-Host 'Private Liste geschuetzter Zweige (Stand ohne ## Sperren):'
+    $standFile = Join-Path $sandbox '.claude\plans\leitung-stand.md'
+    $standOld = [System.IO.File]::ReadAllText($standFile)
+    Set-BoxFile $standFile "# Stand`nSprint: S99`nSprint-Start: 2030-01-01 10:00`nbleibt: feat/behalten (erfunden)`n`n## Offene Fragen an den Owner`n- erfunden`n"
     $d = Add-Worktree 'geschuetzt'
+    Set-BoxFile $listFile ($list -replace '(?m)^feat/geschuetzt \|.*\n', '')
+    $r = Invoke-Remove $d
+    Check 'Gegenprobe: derselbe Zweig ohne Listen-Eintrag waere entfernbar' ($r.Code -eq 0 -and $r.Text -like '*Probelauf*feat/geschuetzt*') "(Exit $($r.Code): $($r.Text))"
+    Set-BoxFile $listFile $list
     Assert-Kept 'nur in der Liste, nicht im Stand' $d '*protected-branches*' 'feat/geschuetzt'
     $d = Add-Worktree 'gross'
     Assert-Kept 'andere Gross-/Kleinschreibung schuetzt' $d '*protected-branches*' 'feat/gross'
@@ -126,6 +133,10 @@ try {
     Assert-Kept 'ohne Liste bleibt alles' $d '*protected-branches.txt fehlt*' 'feat/geschuetzt-x'
     Set-BoxFile $listFile ''
     Assert-Kept 'leere Datei (0 Byte) gilt als fehlend' $d '*protected-branches.txt fehlt*' 'feat/geschuetzt-x'
+    [System.IO.File]::WriteAllBytes($listFile, [byte[]](0xEF, 0xBB, 0xBF))
+    Assert-Kept 'nur BOM gilt als fehlend' $d '*protected-branches.txt fehlt*' 'feat/geschuetzt-x'
+    Set-BoxFile $listFile "`n   `n"
+    Assert-Kept 'nur Leerraum gilt als fehlend' $d '*protected-branches.txt fehlt*' 'feat/geschuetzt-x'
     Set-BoxFile $listFile "# keine`n"
     $r = Invoke-Remove $d
     Check 'nur Kommentare: nichts geschuetzt' ($r.Code -eq 0) "(Exit $($r.Code): $($r.Text))"
@@ -142,6 +153,13 @@ try {
     Check 'Gegenprobe beide frei: Exit 0' ($r.Code -eq 0 -and $r.Text -like '*multi-c*' -and $r.Text -like '*multi-e*') "(Exit $($r.Code): $($r.Text))"
     $r = Invoke-Remove "$(Join-Path $box 'gibtsnicht'),$c"
     Check 'fremder Pfad haelt den freien Ordner nicht auf' ($r.Code -eq 1 -and $r.Text -like '*Probelauf*multi-c*') "(Exit $($r.Code): $($r.Text))"
+    $r = Invoke-Remove "$c,$c\" -Remove
+    Check 'derselbe Ordner zweimal genannt: einmal entfernt, Exit 0' ($r.Code -eq 0 -and -not (Test-Path $c) -and @([regex]::Matches($r.Text, 'ENTFERNT')).Count -eq 1) "(Exit $($r.Code): $($r.Text))"
+    $k = Join-Path $box 'wt\mit,komma'
+    Invoke-SandboxGit @('worktree', 'add', '-q', '-b', 'feat/komma', $k)
+    $r = Invoke-Remove $k
+    Check 'vorhandener Ordner mit Komma im Namen bleibt ein Ordner' ($r.Code -eq 0 -and $r.Text -like '*Probelauf*mit,komma*') "(Exit $($r.Code): $($r.Text))"
+    Set-BoxFile $standFile $standOld
 
     $outside = Join-Path $box 'aussen'; Set-BoxFile (Join-Path $outside 'wichtig.txt') 'bleibt'
     $d = Add-Worktree 'verknuepft'

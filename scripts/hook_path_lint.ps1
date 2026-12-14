@@ -14,10 +14,17 @@
 # Und fuer die .pre-commit-config.yaml:
 #   (F) jeder `entry:` startet pwsh, nie powershell;
 # Und fuer Tests (scripts/dev/*_test.ps1) und Dateien unter .claude/hooks, die unter einem Commit-Haken laufen:
-#   (H) ein Aufruf `git [-C x|-c x|--opt] init|config` steht erst nach Clear-GitEnvironment oder Initialize-GitSandbox
-#       (scripts/lib/git_sandbox.ps1). Grund: prek setzt GIT_DIR/GIT_WORK_TREE, ein `git -C <temp> init` schreibt dann
-#       core.worktree in die gemeinsame .git/config, und git arbeitet in allen Worktrees auf dem fremden Ordner.
+#   (H) ein git-Aufruf ausserhalb von Zeichenketten steht erst nach Clear-GitEnvironment oder Initialize-GitSandbox
+#       (scripts/lib/git_sandbox.ps1; auch das Leeren von Hand: Zeile mit Env: und 'GIT_*'). Vorher frei sind nur lesende
+#       Unterbefehle (rev-parse, ls-files, grep, log, diff, ...; config immer rot, Lesen per Marke); ein schreibender oder nicht
+#       aufloesbarer (`git @args`, `git $sub`) ist rot. Grund: prek setzt GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE, ein
+#       `git -C <temp> init` schreibt dann core.worktree in die gemeinsame .git/config (danach arbeitet git in allen
+#       Worktrees auf dem fremden Ordner), ein add/commit/checkout trifft Index und Arbeitsbaum des echten Repos.
 #       Ausnahme einer Zeile: `# git-env: ok <Grund>` am Zeilenende.
+#   (J) ein Commit-Haken startet diesen Lint selbst vor jedem Test-Haken (kleinere priority) und mit fail_fast: true; Pflicht,
+#       sobald ein Haken den Lint oder seinen Test startet. Sonst laeuft ein Test mit nacktem git in derselben Gruppe schon,
+#       waehrend (H) den Commit erst danach ablehnt. Sein files-Filter trifft die Haken-Liste, settings.json und jede Datei,
+#       die (H) liest (Tests, Hooks); ein Commit ohne diese Dateien zahlt den Lauf nicht.
 # Und fuer den Hook-Eingang:
 #   (I) ein in settings.json genanntes Skript und eine Bibliothek unter .claude/hooks lesen stdin nie ueber [Console]::In
 #       (Codepage der Konsole), ausser um ihn zu verwerfen ($null = ...).
@@ -173,8 +180,21 @@ foreach ($file in @($readers | Sort-Object -Unique)) {
     }
 }
 
-# (H) git init/config nur nach geleerter git-Umgebung.
-$gitWriteRx = [regex]'(?i)(?<![\w.-])git(\.exe)?((\s+-[Cc]\s+("[^"]*"|''[^'']*''|\S+))|(\s+--?[\w-]+(=\S*)?))*\s+(init|config)\b'
+# (H) git vor geleerter git-Umgebung nur lesend.
+# "Lesend" heisst hier nur: beruehrt die gemeinsame Config nicht. status kann den Index auffrischen, hash-object -w schreibt Objekte, merge-file schreibt eine Datei.
+$gitCallRx = [regex]'(?i)(?<![\w.$-])git(\.exe)?((\s+-[Cc]\s+("[^"]*"|''[^'']*''|\([^()]*(\([^()]*\)[^()]*)*\)|\S+))|(\s+--?[\w-]+(=\S*)?))*\s+(?<sub>[@$]?[\w-]+)(?<rest>[^|;]*)'
+$gitReadOnly = @('rev-parse', 'ls-files', 'ls-tree', 'ls-remote', 'grep', 'log', 'show', 'diff', 'status', 'cat-file', 'merge-base',
+    'for-each-ref', 'describe', 'archive', 'merge-file', 'rev-list', 'name-rev', 'check-ignore', 'check-attr', 'blame', 'shortlog',
+    'count-objects', 'var', 'version', 'help', 'hash-object', 'show-ref', 'cherry', 'whatchanged')
+function Test-GitWrite([string]$Code) {
+    # Zeichenketten ausblenden: Befehlstexte als Eingabe fuer Sperren ('git push ...') sind kein Aufruf.
+    $c = $Code -replace "'[^']*'", "''" -replace '"[^"]*"', '""'
+    foreach ($m in $gitCallRx.Matches($c)) {
+        $sub = $m.Groups['sub'].Value.ToLowerInvariant()
+        if ($gitReadOnly -notcontains $sub) { return $sub }
+    }
+    return $null
+}
 $gitEnvFiles = @()
 $devTests = Join-Path $Root 'scripts/dev'
 if (Test-Path $devTests) { $gitEnvFiles += @(Get-ChildItem $devTests -File -Filter '*_test.ps1') }
@@ -185,9 +205,39 @@ foreach ($f in $gitEnvFiles) {
     foreach ($line in [System.IO.File]::ReadAllLines($f.FullName, $u8)) {
         $n++
         $code = $line -replace '(^|\s)#.*$', ''
-        if ($code -match '\b(Clear-GitEnvironment|Initialize-GitSandbox)\b') { $cleared = $true }
-        if ($cleared -or $line -match '#\s*git-env:\s*ok\b' -or -not $gitWriteRx.IsMatch($code)) { continue }
-        Fail "${relF}:${n}: git init/config ohne vorher geleerte git-Umgebung (unter einem Commit-Haken schreibt das core.worktree in die gemeinsame .git/config) -> zuerst Clear-GitEnvironment, dann Initialize-GitSandbox (scripts/lib/git_sandbox.ps1)"
+        if ($code -match '\b(Clear-GitEnvironment|Initialize-GitSandbox)\b' -or ($code -match 'Env:' -and $code -match "'GIT_\*'")) { $cleared = $true }
+        if ($cleared -or $line -match '#\s*git-env:\s*ok\b') { continue }
+        $sub = Test-GitWrite $code
+        if (-not $sub) { continue }
+        Fail "${relF}:${n}: git $sub ohne vorher geleerte git-Umgebung (unter einem Commit-Haken trifft das Index, Arbeitsbaum oder die gemeinsame .git/config des echten Repos; git init schreibt core.worktree) -> zuerst Clear-GitEnvironment, dann Initialize-GitSandbox (scripts/lib/git_sandbox.ps1)"
+    }
+}
+
+# (J) Dieser Lint laeuft vor jedem Test-Haken und bricht den Commit dort ab.
+$precommitJ = Join-Path $Root '.pre-commit-config.yaml'
+if (Test-Path $precommitJ) {
+    $blocks = @([regex]::Split([System.IO.File]::ReadAllText($precommitJ, $u8), '(?m)^\s*-\s+id:\s*') | Select-Object -Skip 1)
+    $prio = { param($b) $m = [regex]::Match($b, '(?m)^\s*priority:\s*(\d+)'); if ($m.Success) { [int]$m.Groups[1].Value } else { 0 } }
+    $entryOf = { param($b) [regex]::Match($b, '(?m)^\s*entry:\s*(.+)$').Groups[1].Value }
+    # Pflicht, sobald ein Haken diesen Lint oder seinen Test startet: dann muss ein Haken den Lint selbst frueh starten.
+    $lintHooks = @($blocks | Where-Object { (& $entryOf $_) -match 'hook_path_lint\.ps1' })
+    if (-not $lintHooks.Count -and @($blocks | Where-Object { (& $entryOf $_) -match 'hook_path_lint_test\.ps1' }).Count) {
+        Fail '.pre-commit-config.yaml: kein Haken startet scripts/hook_path_lint.ps1 selbst vor den Test-Haken (priority kleiner, fail_fast: true)'
+    }
+    foreach ($lh in $lintHooks) {
+        $id = ($lh -split '\r?\n')[0].Trim()
+        if ($lh -notmatch '(?m)^\s*fail_fast:\s*true\s*$') { Fail ".pre-commit-config.yaml: Haken $id ohne fail_fast: true (ein Test mit nacktem git liefe sonst nach dem Fund weiter)" }
+        $p = & $prio $lh
+        $later = @($blocks | Where-Object { $_ -ne $lh -and (& $entryOf $_) -match 'scripts/dev/[^/\s]+_test\.ps1' -and (& $prio $_) -le $p })
+        foreach ($b in $later) { Fail ".pre-commit-config.yaml: Test-Haken $(($b -split '\r?\n')[0].Trim()) laeuft nicht nach $id (priority $(& $prio $b) <= $p) -> $id kleinere priority geben" }
+        # Der Filter deckt jede Datei, in der (H) einen git-Aufruf finden kann, und die Haken-Liste selbst; sonst kaeme ein neuer
+        # Test mit nacktem git ohne den fruehen Lauf in den Commit. Unveraenderte Tests hat der Lint bei ihrem eigenen Commit gesehen.
+        $fm = [regex]::Match($lh, '(?m)^\s*files:\s*(\S+)\s*$')
+        if ($fm.Success -and $lh -notmatch '(?m)^\s*always_run:\s*true\s*$') {
+            $frx = [regex]($fm.Groups[1].Value.Trim("'", '"'))
+            $must = @('.pre-commit-config.yaml', '.claude/settings.json') + @($gitEnvFiles | ForEach-Object { $_.FullName.Substring($Root.Length + 1).Replace('\', '/') })
+            foreach ($path in $must) { if (-not $frx.IsMatch($path)) { Fail ".pre-commit-config.yaml: Haken $id laeuft nicht, wenn sich $path aendert -> files-Filter erweitern" } }
+        }
     }
 }
 

@@ -19,11 +19,25 @@ function Get-RuleChangeClass([string]$Path, $Def) {
     return $null
 }
 
-# Zeilen mit + oder - davor aus `git diff -U0` einer Datei, ohne die Kopfzeilen vor dem ersten @@ (eine geloeschte Zeile "-- x"
-# steht im Abschnitt als "--- x").
-function Get-RuleDiffLines([string[]]$DiffLines) {
-    $inHunk = $false
-    return @(foreach ($l in $DiffLines) { if ($l.StartsWith('@@')) { $inHunk = $true } elseif ($inHunk -and $l -match '^[+-]') { $l } })
+# Zeilen mit + oder - davor aus den Bytes von `git diff -U0` einer Datei, ohne die Kopfzeilen vor dem ersten @@ (eine geloeschte Zeile
+# "-- x" steht im Abschnitt als "--- x"); Zeilen enden nur an \n. Gesucht wird in Latin-1 (ein Zeichen je Byte, Stelle = Byte-Stelle)
+# per .NET-Regex, ohne PowerShell-Schritt je Zeile (Job-Zeitlimit 5 Min). Gelesen werden nur Zeilen, die der Bericht zeigen kann: die
+# ersten $MaxLines, solange $Budget.Chars (Zeichen-Grenze des ganzen Textes, Dateien in Bericht-Reihenfolge) nicht verbraucht ist;
+# eine gezeigte Zeile ist mindestens so lang wie ihr Anteil, spaetere fallen also unter die Kuerzung. Die uebrigen Eintraege bleiben
+# $null und zaehlen nur ("and N more lines").
+function Get-RuleDiffLines([byte[]]$Bytes, [int]$MaxLines, [hashtable]$Budget) {
+    $text = [System.Text.Encoding]::Latin1.GetString($Bytes)
+    $h = if ($text.StartsWith('@@', [StringComparison]::Ordinal)) { 0 } else { $text.IndexOf("`n@@", [StringComparison]::Ordinal) }
+    if ($h -lt 0) { return , [string[]]@() }
+    $rx = [regex]::new('(?m)^[+-][^\n]*'); $body = $text.Substring($h)
+    $out = [string[]]::new($rx.Count($body))
+    $m = $rx.Match($body); $k = 0
+    while ($m.Success -and $k -lt $MaxLines -and $Budget.Chars -gt 0) {
+        $out[$k] = ConvertFrom-RuleLineBytes $Bytes ($h + $m.Index) $m.Length
+        $Budget.Chars -= [Math]::Min($out[$k].Length, 2000) + 1
+        $k++; $m = $m.NextMatch()
+    }
+    return , $out
 }
 
 # Geaenderte Zeilen je Datei aus `git diff -U0` mehrerer Dateien (ohne Farbe): Pfad -> Liste der Zeilen mit + oder - davor. Geloeschte
@@ -61,7 +75,8 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
         param([string]$Head, [string[]]$List)
         $out = @("## $Head ($($List.Count))", '')
         foreach ($f in $List) {
-            $lines = @(if ($diff.Contains($f)) { $diff[$f] } else { @() })
+            # Mit Komma als Ganzes: Die Liste kann Millionen Eintraege haben, ein @() zoege jeden einzeln durch die Pipeline.
+            $lines = if ($diff.Contains($f)) { , $diff[$f] } else { , [string[]]@() }
             $out += "### <code>$(ConvertTo-RuleShownName $f)</code>"
             if (-not $lines.Count) { $out += '_no text line (new and empty, binary or mode only)_'; $out += ''; continue }
             $out += '```diff'
@@ -118,15 +133,22 @@ function Invoke-RuleCheck {
         # Ausgabe ueber --output in eine Datei und nur an \n geteilt: pwsh teilt die Ausgabe nativer Programme auch an einem einzelnen
         # \r, der Rest einer Regel-Zeile fiele dann still weg. Jedes \r bleibt und erscheint als \u{000D}, auch am Zeilenende: Ein
         # Wechsel LF -> CRLF waere sonst ein gleich aussehendes -/+ Paar.
-        $out = [System.IO.Path]::GetTempFileName(); $budget = @{ Steps = 200000 }
+        # Dateien in der Reihenfolge des Berichts (Zone, dann Wissen, je ordinal): Die Zeichen-Grenze trifft dann dieselben Zeilen wie
+        # die Kuerzung im Bericht.
+        $maxLines = 30; $maxChars = 60000; $budget = @{ Chars = $maxChars }
+        $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        $names = [string[]]@($c.Files | Where-Object { $_ } | ForEach-Object { "$_" } | Where-Object { $seen.Add($_) })
+        [Array]::Sort($names, [StringComparer]::Ordinal)
+        $ordered = @($names | Where-Object { (Get-RuleChangeClass $_ $def) -eq 'zone' }) + @($names | Where-Object { (Get-RuleChangeClass $_ $def) -eq 'knowledge' })
+        $out = [System.IO.Path]::GetTempFileName()
         try {
-            foreach ($f in @($c.Files | Where-Object { Get-RuleChangeClass $_ $def })) {
+            foreach ($f in $ordered) {
                 & git --literal-pathspecs -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 "--output=$out" $range -- $f
                 if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $range failed for one file" }
-                $diff[$f] = Get-RuleDiffLines (ConvertFrom-RuleDiffBytes ([System.IO.File]::ReadAllBytes($out)) $budget)
+                $diff[$f] = Get-RuleDiffLines ([System.IO.File]::ReadAllBytes($out)) $maxLines $budget
             }
         } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
-        $r = Get-RuleChangeReport $c.Files $diff $def
+        $r = Get-RuleChangeReport $c.Files $diff $def -MaxLines $maxLines -MaxChars $maxChars
     } catch {
         $r = [pscustomobject]@{ Conclusion = 'failure'; Title = 'computation failed'; Summary = "Could not determine the rule files of the pull request: $($_.Exception.Message)"; Text = '' }
     }
@@ -163,40 +185,35 @@ function Invoke-RuleCheck {
     return $r
 }
 
-# Zeilen (an \n geteilt) aus den Bytes von git diff. Gueltiges UTF-8 normal; jedes ungueltige Byte steht einzeln als Ersatzzeichen
-# U+DC80..U+DCFF (Verfahren surrogateescape aus PEP 383), das ConvertTo-RuleShownLine als \x{XX} zeigt. Ein lockerer Decoder machte
-# jedes zu U+FFFD (verschiedene Bytes saehen gleich aus), ein strenger verloere die ganze Datei. Gueltige Dateien laufen in einem
-# .NET-Aufruf. Sonst kostet jede Zeile und jedes Byte des Byte-Wegs einen PowerShell-Schritt (Job-Zeitlimit 5 Min): $Budget.Steps
-# gilt fuer den ganzen Lauf (Invoke-RuleCheck reicht eine Tabelle durch alle Dateien); je Zeile 1, je streng gescheiterter Zeile 10
-# dazu (Ausnahme), je Byte des Byte-Wegs 1. Ist es leer, wird der Rest der Datei in einem Aufruf locker gelesen (U+FFFD, Zaehlung im
-# Kuerzungs-Vermerk dort nur ungefaehr). Gezeigt werden ohnehin nur die ersten Zeilen je Datei mit hoechstens 2000 Zeichen.
-function ConvertFrom-RuleDiffBytes([byte[]]$Bytes, [hashtable]$Budget = @{ Steps = 200000 }) {
-    $strict = [System.Text.UTF8Encoding]::new($false, $true); $loose = [System.Text.UTF8Encoding]::new($false, $false)
-    try { return $strict.GetString($Bytes).Split("`n") } catch [System.Text.DecoderFallbackException] { }
-    $lines = [System.Collections.Generic.List[string]]::new(); $s = 0
-    while ($s -le $Bytes.Length) {
-        if ($Budget.Steps -le 0) { $lines.AddRange($loose.GetString($Bytes, $s, $Bytes.Length - $s).Split("`n")); break }
-        $Budget.Steps--
-        $e = [Array]::IndexOf($Bytes, [byte]10, $s); if ($e -lt 0) { $e = $Bytes.Length }
-        $line = try { $strict.GetString($Bytes, $s, $e - $s) } catch [System.Text.DecoderFallbackException] { $null }
-        if ($null -eq $line) {
-            $Budget.Steps -= 10
-            $sb = [System.Text.StringBuilder]::new(); $i = $s
-            while ($i -lt $e -and $Budget.Steps -gt 0) {
-                $n = Get-RuleUtf8Length $Bytes $i $e
-                if ($n -eq 0) { $null = $sb.Append([char](0xDC00 + $Bytes[$i])); $i++; $Budget.Steps--; continue }
-                $null = $sb.Append($strict.GetString($Bytes, $i, $n)); $i += $n; $Budget.Steps -= $n   # vorab geprueft, wirft nicht
-            }
-            if ($i -lt $e) { $null = $sb.Append($loose.GetString($Bytes, $i, $e - $i)) }
-            $line = $sb.ToString()
-        }
-        $lines.Add($line); $s = $e + 1
+# Eine Zeile aus $Length Bytes ab $Start. Gueltiges UTF-8 in einem .NET-Aufruf; sonst steht jedes ungueltige Byte einzeln als
+# Ersatzzeichen U+DC80..U+DCFF (Verfahren surrogateescape aus PEP 383), das ConvertTo-RuleShownLine als \x{XX} zeigt: Ein lockerer
+# Decoder machte daraus U+FFFD (verschiedene Bytes saehen gleich aus), ein strenger verloere die Zeile. Byte fuer Byte (ein
+# PowerShell-Schritt je Byte) nur die ersten $MaxBytes; die ergeben mindestens $MaxBytes/3 UTF-16-Einheiten, mehr als die 2000, die
+# ConvertTo-RuleShownLine zeigt. Fuer den Rest steht ein Fuellzeichen je Zeichen, das das Byte-Lesen ergaebe (gueltige Folgen per
+# Regex in Latin-1 gezaehlt): Er wird nie gezeigt, nur im Kuerzungs-Vermerk gezaehlt.
+function ConvertFrom-RuleLineBytes([byte[]]$Bytes, [int]$Start, [int]$Length, [int]$MaxBytes = 8000) {
+    $strict = [System.Text.UTF8Encoding]::new($false, $true)
+    try { return $strict.GetString($Bytes, $Start, $Length) } catch [System.Text.DecoderFallbackException] { }
+    $end = $Start + $Length; $stop = [Math]::Min($end, $Start + $MaxBytes)
+    $sb = [System.Text.StringBuilder]::new(); $i = $Start
+    while ($i -lt $stop) {
+        $n = Get-RuleUtf8Length $Bytes $i $end
+        if ($n -eq 0) { $null = $sb.Append([char](0xDC00 + $Bytes[$i])); $i++; continue }
+        $null = $sb.Append($strict.GetString($Bytes, $i, $n)); $i += $n   # vorab geprueft, wirft nicht
     }
-    return $lines.ToArray()
+    if ($i -lt $end) {
+        $rest = [System.Text.Encoding]::Latin1.GetString($Bytes, $i, $end - $i)
+        $chars = $rest.Length - [regex]::Count($rest, '[\xC2-\xDF][\x80-\xBF]') -
+            2 * [regex]::Count($rest, '(?:\xE0[\xA0-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]|\xED[\x80-\x9F])[\x80-\xBF]') -
+            3 * [regex]::Count($rest, '(?:\xF0[\x90-\xBF]|[\xF1-\xF3][\x80-\xBF]|\xF4[\x80-\x8F])[\x80-\xBF]{2}')
+        $null = $sb.Append('.', $chars)
+    }
+    return $sb.ToString()
 }
 
 # Laenge der gueltigen UTF-8-Folge ab $I (vor $End), 0 wenn ungueltig. Grenzen nach RFC 3629: keine Ueberlaengen (C0, C1, E0 80..9F,
-# F0 80..8F), keine Ersatzzeichen (ED A0..BF), nichts ueber U+10FFFF (F4 90.., F5..FF). Ohne Ausnahme, die je Byte viel kostete.
+# F0 80..8F), keine Ersatzzeichen (ED A0..BF), nichts ueber U+10FFFF (F4 90.., F5..FF); dieselben Grenzen in den Zaehl-Regex von
+# ConvertFrom-RuleLineBytes. Ohne Ausnahme, die je Byte viel kostete.
 function Get-RuleUtf8Length([byte[]]$Bytes, [int]$I, [int]$End) {
     $b = $Bytes[$I]
     if ($b -lt 0x80) { return 1 }

@@ -97,25 +97,32 @@ Check 'shown_line_stays_unambiguous' ($bz -ceq '+a\\\u{200B}' -and (ConvertTo-Ru
     (ConvertTo-RuleShownLine "+a$([char]0xFE0F)") -ceq '+a\u{FE0F}' -and (ConvertTo-RuleShownName "a$([char]0xFE0F)") -ceq 'a&#92;u&#x7B;FE0F&#x7D;' -and
     $cutEmo -ceq (('x' * 9) + ' ... (1 more character)') -and (ConvertTo-RuleShownLine '+a\x{80}') -ceq '+a\\x{80}' -and
     (ConvertTo-RuleShownLine "+a$([char]0xFFFD)") -ceq "+a$([char]0xFFFD)") @($bz, $bz2, $cutEmo)
-# Bytes: gueltig wie ReadAllText; ungueltig je Byte ein Ersatzzeichen, das die Zeile als \x{XX} zeigt; Teilung nur an \n.
-$dec = ConvertFrom-RuleDiffBytes ([byte[]](0x2B, 0x61, 0xFF, 0xE2, 0x82, 0x0A, 0x2B, 0xC3, 0xA4, 0x0D, 0x0A))
-Check 'diff_bytes_mark_each_invalid_byte' ($dec.Count -eq 3 -and (ConvertTo-RuleShownLine $dec[0]) -ceq '+a\x{FF}\x{E2}\x{82}' -and
-    (ConvertTo-RuleShownLine $dec[1]) -ceq "+$([char]0xE4)\u{000D}" -and $dec[2] -eq '' -and
-    ((ConvertFrom-RuleDiffBytes ([System.Text.Encoding]::UTF8.GetBytes("+x`n+y"))) -join '|') -ceq '+x|+y') @($dec | ForEach-Object { ConvertTo-RuleShownLine $_ })
+# Bytes eines Diffs (Latin-1 hier = Bytes): Kopfzeilen und "\ No newline" fallen weg, Zeilen enden nur an \n, gueltiges UTF-8 normal,
+# jedes ungueltige Byte einzeln als \x{XX}.
+$l1 = [System.Text.Encoding]::Latin1
+$dec = Get-RuleDiffLines ($l1.GetBytes("--- a/x`n+++ b/x`n@@ -1 +1,2 @@`n-old`n+a$([char]0xFF)$([char]0xE2)$([char]0x82)`n+$([char]0xC3)$([char]0xA4)`r`n\ No newline at end of file`n")) 30 @{ Chars = 60000 }
+Check 'diff_bytes_mark_each_invalid_byte' ($dec.Count -eq 3 -and $dec[0] -ceq '-old' -and (ConvertTo-RuleShownLine $dec[1]) -ceq '+a\x{FF}\x{E2}\x{82}' -and
+    (ConvertTo-RuleShownLine $dec[2]) -ceq "+$([char]0xE4)\u{000D}" -and (Get-RuleDiffLines ($l1.GetBytes("@@ -1 +1 @@`n+x`n"))  30 @{ Chars = 9 }).Count -eq 1 -and
+    (Get-RuleDiffLines ($l1.GetBytes("new file mode 100644`n")) 30 @{ Chars = 9 }).Count -eq 0) @($dec | ForEach-Object { ConvertTo-RuleShownLine $_ })
 # Grenzen der Byte-Pruefung (RFC 3629): Ueberlaenge, Ersatzzeichen, ueber U+10FFFF und abgeschnittene Folge je Byte markiert.
-$edge = @(ConvertFrom-RuleDiffBytes ([byte[]](0xC0, 0xAF, 0xE0, 0x80, 0x80, 0xED, 0xA0, 0x80, 0xF4, 0x90, 0x80, 0x80, 0xF0, 0x9F, 0x98, 0x80, 0xE2, 0x82)))
-Check 'diff_bytes_follow_rfc3629' ((ConvertTo-RuleShownLine $edge[0]) -ceq ('\x{C0}\x{AF}\x{E0}\x{80}\x{80}\x{ED}\x{A0}\x{80}\x{F4}\x{90}\x{80}\x{80}' +
-    [char]::ConvertFromUtf32(0x1F600) + '\x{E2}\x{82}')) (ConvertTo-RuleShownLine $edge[0])
-# Schlimmster Fall bleibt im Zeitlimit des Jobs, mit dem echten Budget fuer den ganzen Lauf: drei Dateien aus je 300 Zeilen zu
-# 8000 Bytes "E4 41" (je Byte ein Schritt), dann eine Datei aus 200000 kurzen ungueltigen Zeilen (je Zeile eine Ausnahme).
-$wide = [byte[]]::new(300 * 8001); for ($q = 0; $q -lt $wide.Length; $q += 2) { $wide[$q] = 0xE4; $wide[$q + 1] = 0x41 }
-for ($q = 8000; $q -lt $wide.Length; $q += 8001) { $wide[$q] = 10 }
-$short = [byte[]]::new(200000 * 2); for ($q = 0; $q -lt $short.Length; $q += 2) { $short[$q] = 0xFF; $short[$q + 1] = 10 }
-$runBudget = @{ Steps = 200000 }; $sw = [System.Diagnostics.Stopwatch]::StartNew()
-$wideLines = @(1..3 | ForEach-Object { , (ConvertFrom-RuleDiffBytes $wide $runBudget) }); $shortLines = ConvertFrom-RuleDiffBytes $short $runBudget; $sw.Stop()
-Check 'diff_bytes_bounded_per_run' ($sw.Elapsed.TotalSeconds -lt 60 -and $runBudget.Steps -le 0 -and $wideLines[0].Count -eq 301 -and
-    $wideLines[0][0].StartsWith("$([char]0xDCE4)A$([char]0xDCE4)A") -and $wideLines[2][0].StartsWith("$([char]0xFFFD)A") -and
-    $shortLines.Count -eq 200001 -and $shortLines[0] -ceq [string][char]0xFFFD) "$($sw.Elapsed.TotalSeconds) s, Rest $($runBudget.Steps)"
+$edgeB = [byte[]](0xC0, 0xAF, 0xE0, 0x80, 0x80, 0xED, 0xA0, 0x80, 0xF4, 0x90, 0x80, 0x80, 0xF0, 0x9F, 0x98, 0x80, 0xE2, 0x82)
+$edge = ConvertFrom-RuleLineBytes $edgeB 0 $edgeB.Length
+Check 'diff_bytes_follow_rfc3629' ((ConvertTo-RuleShownLine $edge) -ceq ('\x{C0}\x{AF}\x{E0}\x{80}\x{80}\x{ED}\x{A0}\x{80}\x{F4}\x{90}\x{80}\x{80}' +
+    [char]::ConvertFromUtf32(0x1F600) + '\x{E2}\x{82}')) (ConvertTo-RuleShownLine $edge)
+# Lange Zeile: Byte fuer Byte nur der Anfang, der Rest nur gezaehlt; Anzeige und Kuerzungs-Vermerk gleich wie beim Lesen aller Bytes.
+$mixB = $l1.GetBytes('+' + ("a$([char]0xE2)$([char]0x82)A$([char]0xC3)$([char]0xA4)$([char]0xF0)$([char]0x9F)$([char]0x98)$([char]0x80)$([char]0xFF)$([char]0xED)$([char]0xA0)$([char]0x80)$([char]0xF4)$([char]0x90)" * 1500))
+$mixShort = ConvertTo-RuleShownLine (ConvertFrom-RuleLineBytes $mixB 0 $mixB.Length)
+$mixFull = ConvertTo-RuleShownLine (ConvertFrom-RuleLineBytes $mixB 0 $mixB.Length -MaxBytes $mixB.Length)
+Check 'line_bytes_count_rest_exactly' ($mixShort -ceq $mixFull -and $mixShort -cmatch ' \.\.\. \(\d+ more characters\)$') $mixShort.Substring($mixShort.Length - 40)
+# Schlimmster Fall bleibt im Zeitlimit des Jobs (5 Min): Gelesen wird nur, was der Bericht zeigen kann. Datei 1: 40 Zeilen zu 100000
+# Bytes "E4 41" (Byte-Weg, verbraucht die Zeichen-Grenze), Datei 2: 1000000 kurze ungueltige Zeilen (nur gezaehlt).
+$wideB = $l1.GetBytes("@@ -0,0 +1,40 @@`n" + (('+' + ("$([char]0xE4)A" * 50000) + "`n") * 40))
+$shortB = $l1.GetBytes("@@ -0,0 +1,1000000 @@`n" + ("+$([char]0xFF)`n" * 1000000))
+$runBudget = @{ Chars = 60000 }; $sw = [System.Diagnostics.Stopwatch]::StartNew()
+$wideL = Get-RuleDiffLines $wideB 30 $runBudget; $shortL = Get-RuleDiffLines $shortB 30 $runBudget; $sw.Stop()
+Check 'diff_bytes_read_only_shown_part' ($sw.Elapsed.TotalSeconds -lt 60 -and $runBudget.Chars -le 0 -and $wideL.Count -eq 40 -and
+    $wideL[0].StartsWith("+$([char]0xDCE4)A$([char]0xDCE4)A") -and @($wideL | Where-Object { $null -ne $_ }).Count -eq 30 -and
+    $shortL.Count -eq 1000000 -and $null -eq $shortL[0]) "$($sw.Elapsed.TotalSeconds) s, Rest $($runBudget.Chars)"
 # Schnitt direkt nach dem Beginn eines diff-Blocks: keine Ueberschrift ohne Eintrag, kein leerer Block.
 $pre = "## Protected zone (1)`n`n### <code>CLAUDE.md</code>`n``````diff`n"
 $r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxChars ($pre.Length + 3)

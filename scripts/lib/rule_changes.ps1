@@ -118,12 +118,12 @@ function Invoke-RuleCheck {
         # Ausgabe ueber --output in eine Datei und nur an \n geteilt: pwsh teilt die Ausgabe nativer Programme auch an einem einzelnen
         # \r, der Rest einer Regel-Zeile fiele dann still weg. Jedes \r bleibt und erscheint als \u{000D}, auch am Zeilenende: Ein
         # Wechsel LF -> CRLF waere sonst ein gleich aussehendes -/+ Paar.
-        $out = [System.IO.Path]::GetTempFileName()
+        $out = [System.IO.Path]::GetTempFileName(); $budget = @{ Steps = 200000 }
         try {
             foreach ($f in @($c.Files | Where-Object { Get-RuleChangeClass $_ $def })) {
                 & git --literal-pathspecs -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 "--output=$out" $range -- $f
                 if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $range failed for one file" }
-                $diff[$f] = Get-RuleDiffLines (ConvertFrom-RuleDiffBytes ([System.IO.File]::ReadAllBytes($out)))
+                $diff[$f] = Get-RuleDiffLines (ConvertFrom-RuleDiffBytes ([System.IO.File]::ReadAllBytes($out)) $budget)
             }
         } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
         $r = Get-RuleChangeReport $c.Files $diff $def
@@ -165,27 +165,27 @@ function Invoke-RuleCheck {
 
 # Zeilen (an \n geteilt) aus den Bytes von git diff. Gueltiges UTF-8 normal; jedes ungueltige Byte steht einzeln als Ersatzzeichen
 # U+DC80..U+DCFF (Verfahren surrogateescape aus PEP 383), das ConvertTo-RuleShownLine als \x{XX} zeigt. Ein lockerer Decoder machte
-# jedes zu U+FFFD (verschiedene Bytes saehen gleich aus), ein strenger verloere die ganze Datei. Der Byte-Weg kostet in PowerShell
-# je Byte einen Schritt (Job-Zeitlimit 5 Min): Er gilt nur fuer Zeilen, die streng scheitern, je Zeile fuer die ersten $MaxBytes Bytes
-# und fuer hoechstens $MaxSlowLines Zeilen. Gezeigt werden ohnehin nur die ersten Zeilen (MaxLines) mit hoechstens 2000 Zeichen; der
-# Rest wird locker gelesen und zaehlt nur noch im Kuerzungs-Vermerk.
-function ConvertFrom-RuleDiffBytes([byte[]]$Bytes, [int]$MaxBytes = 8000, [int]$MaxSlowLines = 200) {
+# jedes zu U+FFFD (verschiedene Bytes saehen gleich aus), ein strenger verloere die ganze Datei. Gueltige Dateien laufen in einem
+# .NET-Aufruf. Sonst kostet jede Zeile und jedes Byte des Byte-Wegs einen PowerShell-Schritt (Job-Zeitlimit 5 Min): $Budget.Steps
+# gilt fuer den ganzen Lauf (Invoke-RuleCheck reicht eine Tabelle durch alle Dateien); je Zeile 1, je streng gescheiterter Zeile 10
+# dazu (Ausnahme), je Byte des Byte-Wegs 1. Ist es leer, wird der Rest der Datei in einem Aufruf locker gelesen (U+FFFD, Zaehlung im
+# Kuerzungs-Vermerk dort nur ungefaehr). Gezeigt werden ohnehin nur die ersten Zeilen je Datei mit hoechstens 2000 Zeichen.
+function ConvertFrom-RuleDiffBytes([byte[]]$Bytes, [hashtable]$Budget = @{ Steps = 200000 }) {
     $strict = [System.Text.UTF8Encoding]::new($false, $true); $loose = [System.Text.UTF8Encoding]::new($false, $false)
     try { return $strict.GetString($Bytes).Split("`n") } catch [System.Text.DecoderFallbackException] { }
-    $lines = [System.Collections.Generic.List[string]]::new(); $s = 0; $slow = 0
+    $lines = [System.Collections.Generic.List[string]]::new(); $s = 0
     while ($s -le $Bytes.Length) {
+        if ($Budget.Steps -le 0) { $lines.AddRange($loose.GetString($Bytes, $s, $Bytes.Length - $s).Split("`n")); break }
+        $Budget.Steps--
         $e = [Array]::IndexOf($Bytes, [byte]10, $s); if ($e -lt 0) { $e = $Bytes.Length }
         $line = try { $strict.GetString($Bytes, $s, $e - $s) } catch [System.Text.DecoderFallbackException] { $null }
-        if ($null -eq $line -and $slow -ge $MaxSlowLines) { $line = $loose.GetString($Bytes, $s, $e - $s) }
         if ($null -eq $line) {
-            $slow++; $stop = [Math]::Min($e, $s + $MaxBytes)
+            $Budget.Steps -= 10
             $sb = [System.Text.StringBuilder]::new(); $i = $s
-            while ($i -lt $stop) {
-                $b = $Bytes[$i]
-                $n = if ($b -lt 0x80) { 1 } elseif ($b -ge 0xC2 -and $b -le 0xDF) { 2 } elseif ($b -ge 0xE0 -and $b -le 0xEF) { 3 } elseif ($b -ge 0xF0 -and $b -le 0xF4) { 4 } else { 0 }
-                $ok = $false
-                if ($n -and $i + $n -le $e) { try { $null = $sb.Append($strict.GetString($Bytes, $i, $n)); $ok = $true } catch [System.Text.DecoderFallbackException] { } }
-                if ($ok) { $i += $n } else { $null = $sb.Append([char](0xDC00 + $b)); $i++ }
+            while ($i -lt $e -and $Budget.Steps -gt 0) {
+                $n = Get-RuleUtf8Length $Bytes $i $e
+                if ($n -eq 0) { $null = $sb.Append([char](0xDC00 + $Bytes[$i])); $i++; $Budget.Steps--; continue }
+                $null = $sb.Append($strict.GetString($Bytes, $i, $n)); $i += $n; $Budget.Steps -= $n   # vorab geprueft, wirft nicht
             }
             if ($i -lt $e) { $null = $sb.Append($loose.GetString($Bytes, $i, $e - $i)) }
             $line = $sb.ToString()
@@ -193,6 +193,22 @@ function ConvertFrom-RuleDiffBytes([byte[]]$Bytes, [int]$MaxBytes = 8000, [int]$
         $lines.Add($line); $s = $e + 1
     }
     return $lines.ToArray()
+}
+
+# Laenge der gueltigen UTF-8-Folge ab $I (vor $End), 0 wenn ungueltig. Grenzen nach RFC 3629: keine Ueberlaengen (C0, C1, E0 80..9F,
+# F0 80..8F), keine Ersatzzeichen (ED A0..BF), nichts ueber U+10FFFF (F4 90.., F5..FF). Ohne Ausnahme, die je Byte viel kostete.
+function Get-RuleUtf8Length([byte[]]$Bytes, [int]$I, [int]$End) {
+    $b = $Bytes[$I]
+    if ($b -lt 0x80) { return 1 }
+    $n = 0; $lo = 0x80; $hi = 0xBF
+    if ($b -ge 0xC2 -and $b -le 0xDF) { $n = 2 }
+    elseif ($b -ge 0xE0 -and $b -le 0xEF) { $n = 3; if ($b -eq 0xE0) { $lo = 0xA0 } elseif ($b -eq 0xED) { $hi = 0x9F } }
+    elseif ($b -ge 0xF0 -and $b -le 0xF4) { $n = 4; if ($b -eq 0xF0) { $lo = 0x90 } elseif ($b -eq 0xF4) { $hi = 0x8F } }
+    else { return 0 }
+    if ($I + $n -gt $End) { return 0 }
+    if ($Bytes[$I + 1] -lt $lo -or $Bytes[$I + 1] -gt $hi) { return 0 }
+    for ($k = 2; $k -lt $n; $k++) { if ($Bytes[$I + $k] -lt 0x80 -or $Bytes[$I + $k] -gt 0xBF) { return 0 } }
+    return $n
 }
 
 # Dateiname der Anfrage als reiner Text in Markdown (Check-Run, Job-Zusammenfassung): ausser A-Z, a-z, 0-9, / . - jedes Zeichen als

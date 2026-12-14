@@ -400,8 +400,7 @@ try {
     $dotFound = @(& $filesNaming $dotDir).Name
 } finally { Remove-Item -Recurse -Force $dotDir -ErrorAction SilentlyContinue }
 # Die Actions-Policy (config/process.json github_exceptions.actions_policies) erlaubt das Ereignis nur fuer ihre Ziel-Dateien.
-$policyTargets = @((Get-Content -Raw (Join-Path $Root 'config/process.json') | ConvertFrom-Json).github_exceptions.actions_policies |
-    Where-Object { $_.event -ceq 'pull_request_target' } | ForEach-Object target)
+$policyTargets = @($def.github_exceptions.actions_policies | Where-Object { $_.event -ceq 'pull_request_target' } | ForEach-Object target)
 Check 'only_rules_yml_triggers_pull_request_target' ($targetFiles.Count -eq 1 -and $targetFiles[0].Name -eq 'rules.yml' -and $dotFound -ceq '.x.yml' -and
     $policyTargets.Count -eq 1 -and $policyTargets[0] -ceq ".github/workflows/$($targetFiles[0].Name)" -and
     (& $namesTarget "on: [push, pull_request_target]") -and (& $namesTarget "on:`n  pull_request_target:`n    branches: [main]") -and

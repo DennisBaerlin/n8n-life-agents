@@ -91,7 +91,7 @@ function Compare-SprintCloseFiles([string]$Main, $Def, [bool]$Fetch, $Findings, 
     if ($remote.Code -ne 0) { $Unreadable.Add('config/process.json auf origin/main'); return }
     $there = ($remote.Out -join "`n") | ConvertFrom-Json -DateKind String
     if ((ConvertTo-Json $there.protected_zone -Depth 10 -Compress) -cne (ConvertTo-Json $Def.protected_zone -Depth 10 -Compress)) {
-        $Findings.Add('Die geschützte Zone am Rechner weicht von der auf origin/main ab (sie speist den Check regeln).')
+        $Findings.Add('Die geschützte Zone am Rechner weicht von der auf origin/main ab (sie speist den Check rule-changes).')
     }
     $owners = Invoke-SprintCloseGit $Main @('show', 'origin/main:.github/CODEOWNERS')
     if ($owners.Code -ne 0 -or -not @($owners.Out | Where-Object { $_ -match '^\*\s+\S*@\S+' }).Count) { $Findings.Add('CODEOWNERS auf origin/main hat keine Zeile für alle Dateien.') }

@@ -27,7 +27,7 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue) -or (Invoke-Native d
 }
 
 $container = "ta-dbreuse-$PID"
-$port = Add-DbPortReservation -By $container -InUse @(Get-DockerHostPorts)
+$port = Add-DbPortReservation -By $container
 if (-not $port) { Write-Host '  [SKIP] kein freier DB-Port.' -ForegroundColor Yellow; exit 0 }
 # DB-Name und -Nutzer auf den Standard: der Test spricht die DB lifeagents_dbtest als postgres an.
 $saved = @{ c = $env:DBTEST_CONTAINER; p = $env:DBTEST_PG_PORT; d = $env:DBTEST_PG_DATABASE; u = $env:DBTEST_PG_USER }

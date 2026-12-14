@@ -33,8 +33,10 @@ try {
     if (@(@($Belegen, $Laeuft, $Fertig, $Zeigen, $Vorschlag, $MoveBase) | Where-Object { $_ }).Count -ne 1) { throw 'Genau einen Modus angeben: -Belegen, -Laeuft, -Fertig, -Zeigen, -Vorschlag oder -MoveBase.' }
     if (($Belegen -or $Laeuft -or $Fertig -or $MoveBase) -and -not $Paket) { throw '-Paket fehlt.' }
     if ($Belegen) {
-        $inUse = if ($PSBoundParameters.ContainsKey('InUsePorts')) { @($InUsePorts -split ',' | Where-Object { $_.Trim() } | ForEach-Object { [int]$_ }) } else { @(Get-DockerHostPorts) }
-        $r = Add-SprintSlot -MainRoot $MainRoot -SessionId $SessionId -Paket $Paket -ProcessFile $ProcessFile -InUse $inUse
+        # Splat statt if-Ausdruck: Ein if als Ausdruck rollt eine leere Liste zu $null aus, und $null hiesse "selbst lesen".
+        $ports = @{}
+        if ($PSBoundParameters.ContainsKey('InUsePorts')) { $ports.InUse = [int[]]@($InUsePorts -split ',' | Where-Object { $_.Trim() } | ForEach-Object { [int]$_ }) }
+        $r = Add-SprintSlot -MainRoot $MainRoot -SessionId $SessionId -Paket $Paket -ProcessFile $ProcessFile @ports
         $e = $r.Entry
         Write-Output "Platz belegt: Paket $Paket ($($r.Busy) von $($r.Max) belegt). Brief: $($r.Path)"
         Write-Output 'Start mit start_session:'

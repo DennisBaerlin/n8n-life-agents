@@ -24,6 +24,10 @@ function Reset-File { if (Test-Path $file) { Remove-Item $file -Force } }
 
 . $lib
 $t0 = [datetime]::new(2026, 11, 6, 10, 0, 0, [DateTimeKind]::Utc)
+# Ersetzt das Lesen von `docker ps` in diesem Ablauf: Ohne -InUse lesen die Reservierungen belegte Ports selbst, das Ergebnis
+# hinge sonst von den Containern am Rechner ab. Zaehlt die Aufrufe fuer den Fall "-InUse angegeben = kein Lesen".
+$script:fakeHostPorts = @(); $script:hostPortReads = 0
+function Get-DockerHostPorts { $script:hostPortReads++; return @($script:fakeHostPorts) }
 
 Write-Host 'Reservierungsliste:'
 Reset-File
@@ -85,6 +89,17 @@ Assert-That 'n8n: zweite Session bekommt den naechsten Port' ($pb -eq 5683)
 Assert-That 'n8n: beide Eintraege stehen mit ihrem Halter' (((@(Read-SlotReservations -File $file -Now $t0) | Sort-Object Container | ForEach-Object { "$($_.Container)=$($_.By)" }) -join ',') -eq 'n8nport-5682=aa-n8ntest,n8nport-5683=bb-n8ntest')
 Assert-That 'n8n: eigener Eintrag blockiert nicht (Frist neu)' ((Add-N8nPortReservation -File $file -By 'aa-n8ntest' -InUse @(5681) -Now $t0.AddMinutes(5)) -eq 5682)
 Assert-That 'n8n: kein freier Port = $null' ($null -eq (Add-N8nPortReservation -File $file -By 'cc-n8ntest' -InUse @(5681..5720) -Now $t0))
+Reset-File
+$script:fakeHostPorts = @(5681)
+Assert-That 'n8n ohne -InUse: belegter Port (docker ps) uebersprungen' ((Add-N8nPortReservation -File $file -By 'dd-n8ntest' -Now $t0) -eq 5682)
+Reset-File
+$script:fakeHostPorts = @()
+Assert-That 'n8n ohne -InUse, nichts belegt: erster Port' ((Add-N8nPortReservation -File $file -By 'dd-n8ntest' -Now $t0) -eq 5681)
+Reset-File
+$script:fakeHostPorts = @(5681); $script:hostPortReads = 0
+$pe = Add-N8nPortReservation -File $file -By 'ee-n8ntest' -InUse @() -Now $t0
+Assert-That 'n8n mit -InUse @(): kein Lesen von docker ps' ($pe -eq 5681 -and $script:hostPortReads -eq 0) "$pe $($script:hostPortReads)"
+$script:fakeHostPorts = @()
 Reset-File
 
 Write-Host 'Platz-Entscheidung (Max 2):'
@@ -338,10 +353,25 @@ Assert-That 'Port-Eintraege tauchen nicht als Fremd-Reservierung auf' ($s2.Reser
 Reset-File
 $p1 = Add-DbPortReservation -File $file -By 'db-a'
 $p2 = Add-DbPortReservation -File $file -By 'db-b'
-Assert-That 'Port reservieren (ein Schritt): zwei Halter bekommen verschiedene Ports' ($p1 -eq 55432 -and $p2 -eq 55433) "$p1 $p2"
-Assert-That 'Port reservieren: fremd reservierter Port wird abgelehnt, der Eintrag bleibt beim Halter' ($null -eq (Add-DbPortReservation -File $file -By 'db-b' -Port $p1) -and @(Read-SlotReservations -File $file | Where-Object { $_.Container -eq 'dbport-55432' })[0].By -eq 'db-a')
+Assert-That 'Port reservieren (ein Schritt): zwei Halter bekommen verschiedene Ports, nie den Standard-Port 55432' ($p1 -eq 55433 -and $p2 -eq 55434) "$p1 $p2"
+Assert-That 'Port reservieren: fremd reservierter Port wird abgelehnt, der Eintrag bleibt beim Halter' ($null -eq (Add-DbPortReservation -File $file -By 'db-b' -Port $p1) -and @(Read-SlotReservations -File $file | Where-Object { $_.Container -eq "dbport-$p1" })[0].By -eq 'db-a')
 Assert-That 'Port reservieren: der eigene Port laesst sich erneut nehmen' ((Add-DbPortReservation -File $file -By 'db-a' -Port $p1) -eq $p1)
-Assert-That 'Port reservieren: belegter Port (docker ps) wird uebersprungen' ((Add-DbPortReservation -File $file -By 'db-c' -InUse @(55434)) -eq 55435)
+Assert-That 'Port reservieren: belegter Port (docker ps) wird uebersprungen' ((Add-DbPortReservation -File $file -By 'db-c' -InUse @(55435)) -eq 55436)
+Reset-File
+$script:fakeHostPorts = @(55433)
+Assert-That 'Port ohne -InUse: belegter Port (docker ps) uebersprungen' ((Add-DbPortReservation -File $file -By 'db-d') -eq 55434)
+Reset-File
+$script:fakeHostPorts = @()
+Assert-That 'Port ohne -InUse, nichts belegt: erster Port 55433' ((Add-DbPortReservation -File $file -By 'db-d') -eq 55433)
+Reset-File
+$script:fakeHostPorts = @(55433); $script:hostPortReads = 0
+$pd = Add-DbPortReservation -File $file -By 'db-e' -InUse @()
+Assert-That 'Port mit -InUse @(): kein Lesen von docker ps' ($pd -eq 55433 -and $script:hostPortReads -eq 0) "$pd $($script:hostPortReads)"
+Reset-File
+$script:fakeHostPorts = @(55433)
+Assert-That 'Abbau mit -Keep auf belegtem Port: nicht gesetzt' (-not (Complete-DbPortDown -File $file -Port 55433 -By 'db-f' -Keep))
+$script:fakeHostPorts = @()
+Reset-File
 
 Write-Host 'DB-Port nach dem Abbau (Complete-DbPortDown):'
 # Fall vom 03.12.: db_test.ps1 -Date baut den Container ab, die Session arbeitet mit demselben Port weiter.

@@ -54,11 +54,10 @@ if ($PSBoundParameters.ContainsKey('By') -and $modes -and @('Container', 'DbPort
 
 if ($FreeDbPort -or $DbPort) {
     if (-not $By) { $By = if ($env:DBTEST_CONTAINER) { $env:DBTEST_CONTAINER } else { $env:USERNAME } }
-    $used = @(Get-DockerHostPorts)
     if ($FreeDbPort) {
-        $DbPort = Add-DbPortReservation -File $ListFile -By $By -InUse $used
-        if (-not $DbPort) { throw 'Kein freier DB-Port in 55432..55471.' }
-    } elseif (-not (Add-DbPortReservation -File $ListFile -By $By -Port $DbPort -InUse $used)) {
+        $DbPort = Add-DbPortReservation -File $ListFile -By $By
+        if (-not $DbPort) { throw "Kein freier DB-Port in $(Get-DbPortRange)." }
+    } elseif (-not (Add-DbPortReservation -File $ListFile -By $By -Port $DbPort)) {
         throw "DB-Port $DbPort ist belegt oder von einer anderen Session reserviert (-FreeDbPort nennt einen freien)."
     }
     Write-Host ("DB-Port {0} reserviert (von {1}): `$env:DBTEST_PG_PORT='{0}'; verfaellt nach {2} Min." -f $DbPort, $By, $SlotReservationTtlMin) -ForegroundColor Green

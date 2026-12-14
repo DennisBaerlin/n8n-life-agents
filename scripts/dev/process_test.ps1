@@ -225,6 +225,15 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
         if ("$($b.actor)" -cne 'DeployKey') { "github_exceptions: Sonderrecht fuer $($b.actor), erlaubt ist nur DeployKey" }
     }
     if (@($bypass.ruleset | Sort-Object -Unique).Count -ne $bypass.Count) { 'github_exceptions: Regel doppelt' }
+    # Actions-Policies sind ohne Anmeldung nicht lesbar (sprint_end_compare fuehrt sie als Luecke): hier nur die Form.
+    $policies = @($ex.actions_policies | Where-Object { $_ })
+    foreach ($a in $policies) {
+        if ("$($a.name)" -cnotmatch '^[a-z0-9-]+$') { "github_exceptions: Actions-Policy '$($a.name)', erlaubt sind a-z, 0-9 und -" }
+        if ("$($a.target)" -cnotmatch '^\.github/workflows/[a-z0-9_-]+\.ya?ml\z' -or $Tracked -cnotcontains "$($a.target)") { "github_exceptions: Actions-Policy $($a.name): Ziel '$($a.target)' ist kein Ablauf im Repo" }
+        if ("$($a.event)" -cnotmatch '^[a-z_]+\z') { "github_exceptions: Actions-Policy $($a.name): Ereignis '$($a.event)'" }
+        if (-not "$($a.check)".Trim()) { "github_exceptions: Actions-Policy $($a.name): ohne Pruefweg (check)" }
+    }
+    if (@($policies.name | Sort-Object -Unique).Count -ne $policies.Count) { 'github_exceptions: Actions-Policy doppelt' }
     $envs = @($Def.github_environments | Where-Object { $_ })
     if (-not $envs.Count) { 'github_environments: Liste fehlt oder ist leer' }
     if (@($envs.name | Sort-Object -Unique).Count -ne $envs.Count) { 'github_environments: Umgebung doppelt' }
@@ -573,7 +582,7 @@ Test-Red 'ohne_text' 'ohne Text' { param($d) (Step $d 'work.1').text = ' ' }
 Test-Red 'weg_ohne_owner_stufe' 'owner_via ohne Stufe' { param($d) (Step $d 'work.1') | Add-Member owner_via @('card') }
 Test-Red 'unbekannte_gruppe' 'unbekannte Gruppe' { param($d) (Skill $d 'build-feature').group = 'sonstiges' }
 Test-Red 'on_demand_fehlt' 'on_demand fehlt' { param($d) (Skill $d 'build-feature').PSObject.Properties.Remove('on_demand') }
-Test-Red 'retired_ohne_datei' 'retired gibt-es-nicht' { param($d) $d.retired[0].today = 'gibt-es-nicht' }
+Test-Red 'retired_ohne_datei' 'retired gibt-es-nicht' { param($d) $d.retired += [pscustomobject]@{ today = 'gibt-es-nicht'; removed_by = 'G1' } }
 Test-Red 'exclude_ohne_datei' 'Zone exclude' { param($d) $d.protected_zone.exclude += 'gibt*nicht' }
 Test-Red 'announced_ist_da' 'announced entfernen' { param($d) $d.protected_zone.include | Where-Object path -EQ $Announced | Add-Member announced $true } -Files ($tracked + $Announced)
 Test-Red 'kein_hook_skript' 'kein Hook-Skript' { } -Settings '{"hooks":{}}'
@@ -592,6 +601,12 @@ Test-Red 'ausnahme_dritte' 'statt genau 2' { param($d) $d.github_exceptions.bypa
 Test-Red 'ausnahme_fuer_owner' 'erlaubt ist nur DeployKey' { param($d) $d.github_exceptions.bypass[0].actor = 'RepositoryRole' }
 Test-Red 'ausnahme_regel_doppelt' 'Regel doppelt' { param($d) $d.github_exceptions.bypass[1].ruleset = $d.github_exceptions.bypass[0].ruleset }
 Test-Red 'ausnahme_ohne_keyzahl' 'deploy_keys' { param($d) $d.github_exceptions.PSObject.Properties.Remove('deploy_keys') }
+Test-Red 'policy_name' "Actions-Policy 'Erlaube alles'" { param($d) $d.github_exceptions.actions_policies[0].name = 'Erlaube alles' }
+Test-Red 'policy_ziel_fehlt' "Ziel '.github/workflows/gibt-es-nicht.yml' ist kein Ablauf" { param($d) $d.github_exceptions.actions_policies[0].target = '.github/workflows/gibt-es-nicht.yml' }
+Test-Red 'policy_ziel_kein_ablauf' "Ziel 'config/process.json' ist kein Ablauf" { param($d) $d.github_exceptions.actions_policies[0].target = 'config/process.json' }
+Test-Red 'policy_ohne_ereignis' "Ereignis ''" { param($d) $d.github_exceptions.actions_policies[0].event = '' }
+Test-Red 'policy_ohne_pruefweg' 'ohne Pruefweg' { param($d) $d.github_exceptions.actions_policies[0].check = ' ' }
+Test-Red 'policy_doppelt' 'Actions-Policy doppelt' { param($d) $d.github_exceptions.actions_policies += $d.github_exceptions.actions_policies[0] }
 Test-Red 'umgebung_ohne_refs' 'refs fehlen' { param($d) $d.github_environments[0].refs = @() }
 Test-Red 'umgebung_doppelt' 'Umgebung doppelt' { param($d) $d.github_environments[1].name = $d.github_environments[0].name }
 Test-Red 'umgebung_ohne_reviewer' 'reviewer fehlt' { param($d) $d.github_environments[0].PSObject.Properties.Remove('reviewer') }
@@ -616,10 +631,25 @@ Test-Red 'karte_ohne_zeilen' 'plan_card: lines fehlen' { param($d) $d.way.plan_c
 # --- Tor: jeder Pflicht-Check hat eine Quelle im Baum ------------------------------------------------------------
 $wfText = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) }) -join "`n"
 $ruleLib = [System.IO.File]::ReadAllText((Join-Path $Root 'scripts/lib/rule_changes.ps1'), $u8)
+# Ein Check heisst wie sein Job (Schluessel unter jobs:) oder wie dessen name: (vier Leerzeichen tief, so rules.yml); ein Schritt-Name
+# (- name:) ist kein Check.
+function Test-GateSource([string]$Text, [string]$Gate) {
+    $g = [regex]::Escape($Gate)
+    return ($Text -match "(?m)^  $($g):\s*(#.*)?$" -or $Text -match "(?m)^    name:[ \t]*(['""]?)$g\1[ \t]*(#.*)?\r?$")
+}
 foreach ($g in $def.github_gate) {
-    $src = $wfText -match "(?m)^  $([regex]::Escape($g)):\s*(#.*)?$" -or $ruleLib.Contains("name = '$g'")
+    $src = (Test-GateSource $wfText $g) -or $ruleLib.Contains("name = '$g'")
     Check "tor_check_hat_quelle $g" $src
 }
+Check 'tor_quelle_ueber_job_name' (Test-GateSource "jobs:`n  compute:`n    name: probe-check`n" 'probe-check') $null
+Check 'tor_quelle_nicht_ueber_schritt_name' (-not (Test-GateSource "jobs:`n  a:`n    steps:`n      - name: probe-check`n" 'probe-check')) $null
+Check 'tor_rule_changes_aus_rules_yml' (Test-GateSource ([System.IO.File]::ReadAllText((Join-Path $Root '.github/workflows/rules.yml'), $u8)) 'rule-changes') $null
+# Das Ziel jeder Actions-Policy laeuft auf genau dem Ereignis, das die Policy erlaubt (Schluessel unter on:).
+function Test-WorkflowEvent([string]$Text, [string]$Event) { return ($Text -match "(?m)^  $([regex]::Escape($Event)):") }
+foreach ($a in @($def.github_exceptions.actions_policies | Where-Object { $_ })) {
+    Check "policy_ziel_nutzt_ereignis $($a.name)" (Test-WorkflowEvent ([System.IO.File]::ReadAllText((Join-Path $Root $a.target), $u8)) $a.event) $a
+}
+Check 'policy_ereignis_fehlt_im_ziel' (-not (Test-WorkflowEvent "on:`n  push:`n    branches: [main]`n" 'pull_request_target')) $null
 Check 'work10_ohne_open' (-not (Step $def 'work.10').PSObject.Properties['open']) $null
 # Der Weg zur Version steht: kein Schritt darf open C2 oder den Weg 'offen, C2' tragen.
 Check 'kein_schritt_offen_c2' (-not @($def.phases.steps | Where-Object { "$($_.open)" -ceq 'C2' -or 'offen, C2' -cin @($_.owner_via) }).Count) $null
@@ -628,8 +658,15 @@ $envRelease = $def.github_environments | Where-Object name -EQ 'release'
 $envSign = $def.github_environments | Where-Object name -EQ 'release-sign'
 Check 'umgebung_release_nur_main_mit_owner' ((@($envRelease.refs) -join ',') -ceq 'main' -and (@($envRelease.reviewer) -join ',') -ceq 'owner') $envRelease
 Check 'umgebung_release_sign_nur_v' ((@($envSign.refs) -join ',') -ceq 'v*') $envSign
-# Jede Umgebung der Liste nutzt ein Ablauf (Test- und Seiten-Umgebungen ohne Schluessel fuer main oder v* stehen nicht in der Liste).
-$wfEnvs = @([regex]::Matches($wfText, '(?m)^\s+environment:\s*([a-z0-9-]+)\s*$') | ForEach-Object { $_.Groups[1].Value })
+# Jede Umgebung der Liste nutzt ein Ablauf. Ein Job nennt sie einzeilig (environment: x) oder als Block (environment: und in der
+# naechsten Zeile name: x, so pages.yml).
+function Get-WorkflowEnvironments([string]$Text) {
+    @([regex]::Matches($Text, '(?m)^[ \t]+environment:[ \t]*(?:([a-z0-9-]+)|\r?\n[ \t]+name:[ \t]*([a-z0-9-]+))[ \t]*\r?$') | ForEach-Object {
+        if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value }
+    })
+}
+$wfEnvs = Get-WorkflowEnvironments $wfText
+Check 'umgebung_in_block_form' (@(Get-WorkflowEnvironments "jobs:`n  deploy:`n    environment:`n      name: probe-block`n      url: x`n  sign:`n    environment: probe-zeile`n") -join ',' -ceq 'probe-block,probe-zeile') $null
 Check 'umgebungen_der_liste_in_den_ablaeufen' (-not @($def.github_environments.name | Where-Object { $_ -cnotin $wfEnvs }).Count) $wfEnvs
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('process_test_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')

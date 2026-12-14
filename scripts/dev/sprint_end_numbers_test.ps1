@@ -96,8 +96,8 @@ $rest = {
     else { throw "unerwarteter Abruf $Uri" }
     return [pscustomobject]@{ StatusCode = 200; Content = (ConvertTo-Json -InputObject $body -Depth 8); Headers = @{ 'X-RateLimit-Remaining' = @("$($script:budget)") } }
 }
-function Invoke-Numbers([switch]$NoFetch) {
-    return (Invoke-SprintCloseNumbers -MainRoot $script:box -ProcessFile (Join-Path $script:box 'process.json') -Slug 'o/r' -Rest $rest -Now $now -NoFetch:$NoFetch)
+function Invoke-Numbers([switch]$NoFetch, [switch]$Archive) {
+    return (Invoke-SprintCloseNumbers -MainRoot $script:box -ProcessFile (Join-Path $script:box 'process.json') -Slug 'o/r' -Rest $rest -Now $now -NoFetch:$NoFetch -Archive:$Archive)
 }
 function Get-Series {
     $f = Join-Path $script:box '.local\tempo\series.jsonl'
@@ -317,7 +317,11 @@ try {
     (Get-Item (Join-Path $script:box '.claude\sprint\belege\s99\x\plan-fassung-aaaaaaaaaaaa.md')).LastWriteTimeUtc = $since.AddHours(1)
     Set-BoxFile '.claude\sprint\belege\s99\x\freigabe-aaaaaaaaaaaa.json' (@{ plan_sha256 = 'aaaaaaaaaaaa'; geschrieben = (Get-Stamp $since.AddHours(90)) } | ConvertTo-Json)
 
-    $r = Invoke-Numbers
+    $arch = Join-Path $script:box '.local\sprint-archive\s99'
+    Remove-Item (Join-Path $arch 'numbers.txt') -ErrorAction SilentlyContinue
+    $null = Invoke-Numbers
+    Check 'Probe legt keine numbers.txt ab' (-not (Test-Path (Join-Path $arch 'numbers.txt')))
+    $r = Invoke-Numbers -Archive
     $p = @(Get-Series | Where-Object { $_.kind -eq 'package' })
     Check 'nur das vollstaendige, eingespielte Paket hat einen Punkt' ($p.Count -eq 1 -and $p[0].key -ceq 's99-x') "($($p.key -join ', ') / $(Get-Text $r))"
     Check 'Werte des Punkts' ($p[0].package_seconds -eq 14400 -and $p[0].slot_wait_seconds -eq 3600 -and $p[0].check_rounds -eq 3 -and $p[0].fix_commits -eq 1 -and $p[0].way -ceq 'normal' -and $p[0].merged_at_source -ceq 'commit' -and $p[0].owner_wait_seconds -eq 320400 -and $p[0].role -ceq 'work_design') "($($p[0] | ConvertTo-Json -Compress))"
@@ -327,7 +331,6 @@ try {
     Check 'verschwundener Stand eines Belegs haelt den Lauf nicht an' ($r.Code -eq 0 -and (Get-Text $r) -like '*s99-v*nicht mehr da*') "(Exit $($r.Code): $(Get-Text $r))"
     Check 'grosse Owner-Zeit ist nie Fund' (-not $r.Findings.Count -and (Get-Text $r) -like '*Owner-Zeit*') "($($r.Findings -join '; '))"
     Check 'Leerstand: 1 h ein freier Platz bei wartendem Paket, 2 Plaetze, 100 h' ((Get-Line $r 'Leerstand*') -like '*0.5 %*') "($(Get-Line $r 'Leerstand*'))"
-    $arch = Join-Path $script:box '.local\sprint-archive\s99'
     $txt = [System.IO.File]::ReadAllText((Join-Path $arch 'numbers.txt'), $u8)
     Check 'numbers.txt ohne einzelne Zeitpunkte, numbers.json daneben' ($txt -like '*Leerstand*' -and $txt -notmatch '\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}' -and (Test-Path (Join-Path $arch 'numbers.json'))) "($txt)"
 

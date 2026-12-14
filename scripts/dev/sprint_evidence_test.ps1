@@ -415,6 +415,14 @@ try {
     Invoke-SandboxGit @('branch', 'feat/zr-anders', 'feat/zr')
     Assert-Rejected (Test-SprintMerge $sandbox $S 'zr' 'feat/zr-anders') 'zweig' 'geprüft würde feat/zr-anders, im Register steht feat/zr' 'zweig_anders_als_im_register'
     Assert-That (-not @((Test-Merge 'zb').Results | Where-Object { $_.Punkt -eq 'zweig' }).Count) 'ohne_register_zweig_kein_punkt'
+    Assert-Rejected (Test-SprintMerge $sandbox $S 'zb' 'feat/zr') 'zweig' 'feat/zr steht im Register bei Paket zr' 'ohne_register_zweig_fremder_zweig_abgelehnt'
+
+    # --- git-Fehler nennt die Ursache (stderr), nicht nur den Exit ---
+    $noRepo = Join-Path $root 'kein-repo'
+    New-Item -ItemType Directory -Force $noRepo | Out-Null
+    $msg = try { $null = Invoke-SprintGit $noRepo @('rev-parse', 'HEAD'); '' } catch { $_.Exception.Message }
+    Assert-That ($msg -match 'fehlgeschlagen \(Exit 128\): \S') 'git_fehler_nennt_ursache'
+    Assert-That (@(Invoke-SprintGit $sandbox @('rev-parse', 'HEAD')) -join '' -match '^[0-9a-f]{40}$') 'git_ausgabe_ohne_stderr'
 
     # --- Zweig beim Schritt laeuft ---
     $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('scripts/dev/tool_*.ps1') -ProcessFile $proc

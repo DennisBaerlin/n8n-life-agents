@@ -14,6 +14,6 @@
     { "taskId": "retro-bundle" },
     { "taskId": "session-hygiene" },
     { "taskId": "backlog-care" },
-    { "taskId": "prozess-check", "pending": "G1", "note": "fällt weg, sobald die Messung am Sprint-Ende in Betrieb ist (G1)" }
+    { "taskId": "prozess-check", "pending": "F1", "note": "fällt weg, sobald F1 den Satz zu Charta 17 gebracht hat; bis dahin darf er an sein" }
   ]
 }

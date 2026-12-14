@@ -45,6 +45,17 @@ function Split-JournalText([string]$Text) {
 # Haengt genau eine Zeile an und schreibt nie den Bestand neu. Vorzeile lesen und anhaengen geschehen unter derselben Sperre,
 # daran haengt die Kette. Ein kaputter Bestand haelt das Schreiben nicht auf: Die Zeile knuepft an die rohe letzte Zeile an.
 # -NurEinmal schreibt nichts, wenn Art und Bezug schon stehen: Nachtragen neben einem laufenden Beleg verdoppelte sonst.
+# Zeilen des Tagebuchs als Objekte (At in UTC). Die Kette prueft scripts/dev/journal_check.ps1, hier wird nur gelesen.
+function Get-SprintCloseDiary([string]$Main) {
+    $file = Get-JournalPath $Main
+    foreach ($line in (Split-JournalText $(if ([System.IO.File]::Exists($file)) { Read-SprintText $file }))) {
+        $m = [regex]::Match($line, $JournalLineRx)
+        if (-not $m.Success) { continue }
+        $at = [System.DateTimeOffset]::MinValue
+        if (-not [System.DateTimeOffset]::TryParseExact($m.Groups['body'].Value.Substring(2, 25), 'yyyy-MM-dd HH:mm:sszzz', [cultureinfo]::InvariantCulture, 'None', [ref]$at)) { continue }
+        [pscustomobject]@{ At = $at.UtcDateTime; Art = $m.Groups['art'].Value; Bezug = $m.Groups['bezug'].Value.Trim() }
+    }
+}
 function Add-JournalLine([string]$Main, [string]$Art, [string]$Bezug, [string]$Text, [switch]$NurEinmal) {
     if ($Art -cnotin @($JournalTechArts + $JournalHandArts)) { throw "Art '$Art' unbekannt; erlaubt: $(@($JournalTechArts + $JournalHandArts) -join ', ')." }
     if (-not "$Bezug".Trim() -or $Bezug.Contains('|') -or $Bezug -match $JournalControlRx) { throw 'Bezug ungültig: eine Zeile ohne |, ohne Bezug "-".' }

@@ -27,7 +27,7 @@ $def = [ordered]@{
 
 # Antworten, die zum Aufbau passen; ein Fall aendert eine Kopie davon.
 function New-Answers {
-    $pr = @{ type = 'pull_request'; parameters = @{ required_approving_review_count = 1; require_code_owner_review = $true; require_last_push_approval = $true } }
+    $pr = @{ type = 'pull_request'; parameters = @{ required_approving_review_count = 1; require_code_owner_review = $true; require_last_push_approval = $true; require_extra_approval_for_unattributed_changes = $true } }
     $checks = @{ type = 'required_status_checks'; parameters = @{ required_status_checks = @(@{ context = 'lint'; integration_id = 15368 }, @{ context = 'gate-result'; integration_id = 15368 }, @{ context = 'regeln'; integration_id = 15368 }) } }
     $include = @{ ref_name = @{ include = @('~DEFAULT_BRANCH'); exclude = @() } }
     $tags = @{ ref_name = @{ include = @('refs/tags/v*'); exclude = @() } }
@@ -88,6 +88,7 @@ try {
     Assert-Finding 'Pflicht-Check aus jeder Quelle' { param($t) $t['rulesets/1'].rules[1].parameters.required_status_checks[2].Remove('integration_id') } "*'regeln'*andere Quelle*"
     Assert-Finding 'Ausnahme in der Tag-Regel' { param($t) $t['rulesets/3'].conditions = @{ ref_name = @{ include = @('refs/tags/v*'); exclude = @('refs/tags/v1*') } } } "*'tags: fest' nimmt*v1*"
     Assert-Finding 'Anfrage ohne Code-Owner' { param($t) $t['rulesets/1'].rules[0].parameters.require_code_owner_review = $false } '*Code-Owner*'
+    Assert-Finding 'Copilot-Aenderung ohne weitere Freigabe' { param($t) $t['rulesets/1'].rules[0].parameters.require_extra_approval_for_unattributed_changes = $false } '*ohne Person (Copilot)*'
     Assert-Finding 'Loeschschutz fehlt' { param($t) $t['rulesets/2'].rules = @(@{ type = 'non_fast_forward' }) } '*deletion*'
     Assert-Finding 'Versions-Tags verschiebbar' { param($t) $t['rulesets/3'].rules = @(@{ type = 'deletion' }) } '*update*'
     Assert-Finding 'Reviewer fehlt' { param($t) $t['environments'].environments[0].protection_rules = @(@{ type = 'branch_policy' }) } "*'release'*Freigabe*"
@@ -156,7 +157,8 @@ try {
     Check 'Backlog nicht schreibbar: compare.txt liegt trotzdem, Exit 2' ($c.Code -eq 2 -and ($c.Lines -join "`n") -like '*NICHT INS BACKLOG*' -and
         (Test-Path (Join-Path $sandbox '.local\sprint-archive\s98\compare.txt'))) "($($c.Lines -join ' | '))"
     $c = Complete-SprintCloseCompare $fake $sandbox 's97' $false ''
-    Check 'ohne -Record: kein Backlog, abgelegt, Exit 1 fuer den Fund' ($c.Code -eq 1 -and ($c.Lines -join "`n") -like '*Abgelegt:*s97*compare.txt*') "($($c.Lines -join ' | '))"
+    Check 'ohne -Record: kein Backlog, nichts abgelegt (Probe), Exit 1 fuer den Fund' ($c.Code -eq 1 -and ($c.Lines -join "`n") -like '*Probe: nicht abgelegt*' -and
+        -not (Test-Path (Join-Path $sandbox '.local\sprint-archive\s97\compare.txt'))) "($($c.Lines -join ' | '))"
 } finally {
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
 }

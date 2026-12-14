@@ -82,6 +82,20 @@ try {
     $r = Invoke-Cli @('-Sprint', 's14', '-From', $mainHead)
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'gibt es schon' -and (Get-Head $sandbox 'refs/heads/integ/s14') -eq $first) 'vorhandener_zweig_mit_from_abgelehnt'
 
+    # Lokal und bei origin: Liegt der lokale Zweig hinter origin, fehlte dort schon Eingespieltes; liegt er vorn, ist das normal.
+    Invoke-SandboxGit @('branch', 'integ/s15', $first)
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/integ/s15', $mainHead)
+    $r = Invoke-Cli @('-Sprint', 's15')
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'enthält origin/integ/s15 nicht' -and -not (Test-Path -LiteralPath (Get-Dir 's15'))) 'lokal_hinter_origin_abgelehnt'
+    Invoke-SandboxGit @('branch', 'integ/s16', $mainHead)
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/integ/s16', $first)
+    $r = Invoke-Cli @('-Sprint', 's16')
+    Assert-That ($r.Code -eq 0 -and (Get-Head (Get-Dir 's16')) -eq $mainHead) 'lokal_vor_origin_genutzt'
+
+    # git scheitert (Ausgangsstand gibt es nicht): Fehler, Exit 2, kein Ordner.
+    $r = Invoke-Cli @('-Sprint', 's17', '-From', 'gibt-es-nicht')
+    Assert-That ($r.Code -eq 2 -and $r.Out -match 'FEHLER' -and -not (Test-Path -LiteralPath (Get-Dir 's17'))) 'git_fehler_exit2'
+
     $r = Invoke-Cli @('-Sprint', 'S7x')
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'ungültig') 'sprint_ungueltig'
 } finally {

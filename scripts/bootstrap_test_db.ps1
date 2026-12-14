@@ -160,7 +160,7 @@ if (-not (Get-ContainerId)) {
     }
     # Port-Reservierung (scripts/lib/substrate_reservations.ps1): ein anderer Halter mit demselben Port scheitert sonst erst im docker run
     . (Join-Path $PSScriptRoot 'lib\substrate_reservations.ps1')
-    if (-not (Add-DbPortReservation -By $Container -Port ([int]$DbPort) -InUse @(Get-DockerHostPorts))) {
+    if (-not (Add-DbPortReservation -By $Container -Port ([int]$DbPort))) {
         throw "DB-Port $DbPort ist belegt oder reserviert -> freien Port holen: .\scripts\reserve_substrate_slot.ps1 -FreeDbPort -By $Container (setzt danach `$env:DBTEST_PG_PORT)."
     }
     Write-Host "Starte $runImage als $Container (127.0.0.1:$DbPort, trust-Auth) ..."

@@ -26,9 +26,15 @@ $SprintFormOnlyChecks = @('bezahlt', 'recherche')
 
 # --- git ---
 
+# Ausgabe ohne stderr; scheitert git, nennt der Fehler die ersten Zeilen von stderr (die Ursache, etwa eine Sperr-Datei).
 function Invoke-SprintGit([string]$Dir, [string[]]$GitArgs) {
-    $out = @(& git -C $Dir -c core.quotepath=false @GitArgs 2>$null)
-    if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fehlgeschlagen (Exit $LASTEXITCODE)." }
+    $all = @(& git -C $Dir -c core.quotepath=false @GitArgs 2>&1)
+    $code = $LASTEXITCODE
+    $out = @($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
+    if ($code -ne 0) {
+        $why = @($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | Select-Object -First 2 | ForEach-Object { "$_".Trim() }) -join ' | '
+        throw "git $($GitArgs -join ' ') fehlgeschlagen (Exit $code)$(if ($why) { ": $why" } else { '.' })"
+    }
     return $out
 }
 
@@ -259,6 +265,11 @@ function Test-SprintMerge([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
     $head = "$(& git -C $pk.Main rev-parse --verify --quiet "refs/heads/$Zweig^{commit}" 2>$null)".Trim()
     if ($LASTEXITCODE -ne 0 -or $head -notmatch '^[0-9a-f]{40}$') { & $add 'zweig' "Zweig $Zweig nicht gefunden"; return (& $done) }
     if ($pk.Entry.branch) { & $add 'zweig' $(if ("$($pk.Entry.branch)" -cne $Zweig) { "geprüft würde $Zweig, im Register steht $($pk.Entry.branch)" }) }
+    else {
+        # Ohne eigenen Eintrag (vor -Laeuft -Branch gestartet) darf es wenigstens nicht der Zweig eines anderen Pakets sein.
+        $owner = @((Read-SprintRegister $pk.Main $Sprint).pakete | Where-Object { $_ -and "$($_.paket)" -cne $Paket -and "$($_.branch)" -ceq $Zweig })
+        if ($owner.Count) { & $add 'zweig' "$Zweig steht im Register bei Paket $($owner[0].paket)" }
+    }
     if (-not (Test-SprintAncestor $pk.Main $start $head)) { & $add 'abzweig' "Abzweig $($start.Substring(0, 12)) des Briefs ist kein Vorfahre von $Zweig"; return (& $done) }
     & $add 'abzweig' $null
 

@@ -13,8 +13,8 @@ $SprintCloseOwnerQuestions = '## Offene Fragen an den Owner'
 
 # Ohne diese drei Teile des Sprints keine Uebergabe (Datei im Archiv, Befehl, der sie anlegt).
 $SprintCloseRequiredParts = [ordered]@{
-    'numbers.txt' = '.\scripts\dev\sprint_end_numbers.ps1'
-    'compare.txt' = '.\scripts\dev\sprint_end_compare.ps1'
+    'numbers.txt' = '.\scripts\dev\sprint_end_numbers.ps1 -Record'
+    'compare.txt' = '.\scripts\dev\sprint_end_compare.ps1 -Record'
     'cleanup.txt' = '.\scripts\dev\sprint_end_cleanup_card.ps1'
 }
 
@@ -35,8 +35,19 @@ function Get-SprintCloseFindingLines([string]$BacklogFile, [datetime]$Today) {
     }
 }
 
+# Massstab der Reihenfolge: die letzte Zeile Einspielen dieses Sprints im Tagebuch, ohne sie die Commit-Zeit des Kopfs von
+# integ/<sprint>; ohne beides $null. -> @{ At (UTC); Source }.
+function Get-SprintCloseLastMerge([string]$Main, [string]$Sprint) {
+    $last = @(Get-SprintCloseDiary $Main | Where-Object { $_.Art -ceq 'Einspielen' -and $_.Bezug.StartsWith("$Sprint-", [StringComparison]::OrdinalIgnoreCase) } | Sort-Object At | Select-Object -Last 1)
+    if ($last.Count) { return [pscustomobject]@{ At = $last[0].At; Source = 'letzten Einspielen im Tagebuch' } }
+    $iso = "$(& git -C $Main log -1 --format=%cI "refs/heads/integ/$Sprint" 2>$null)".Trim()
+    if ($LASTEXITCODE -eq 0 -and $iso) { return [pscustomobject]@{ At = [System.DateTimeOffset]::Parse($iso, [cultureinfo]::InvariantCulture).UtcDateTime; Source = "letzten Commit von integ/$Sprint" } }
+    return $null
+}
+
 # -> @{ Code; Lines }. Code 0 = fertig; 1 = Tagebuch fehlerhaft, nichts archiviert; 2 = Stand, beide Tagebuecher oder Backlog fehlen,
-# oder Zahlen, Vergleich bzw. Aufraeum-Liste fehlen im Archiv (dann ist kopiert, aber keine Uebergabe geschrieben).
+# oder Zahlen, Vergleich bzw. Aufraeum-Liste fehlen im Archiv oder sind dort nur aelter als das letzte Einspielen (Massstab oben;
+# dann ist kopiert, aber keine Uebergabe geschrieben).
 function Invoke-SprintCloseArchive {
     param([string]$MainRoot, [string]$Sprint, [string]$BacklogFile)
     $main = Get-SprintMainRoot $MainRoot
@@ -73,11 +84,18 @@ function Invoke-SprintCloseArchive {
     }
     $lines.Add("Archiv: $dir ($($copies.Count) Datei(en))")
 
+    $merged = Get-SprintCloseLastMerge $main $info.Name
+    $unordered = if (-not $merged) { "Reihenfolge nicht geprüft: kein Einspielen von $($info.Name) im Tagebuch und kein Zweig integ/$($info.Name)." }
+    if ($unordered) { $lines.Add($unordered) }
     $parts = @{}
+    $stale = [System.Collections.Generic.List[string]]::new()
     foreach ($n in $SprintCloseRequiredParts.Keys) {
         $last = (Get-SprintCloseArchiveSeries (Join-Path $dir $n)).Last
+        # Tagebuch und git-Zeit zaehlen in ganzen Sekunden: Ein Teil aus derselben Sekunde gilt als aelter, im Zweifel neu ablegen.
+        if ($last -and $merged -and [System.IO.File]::GetLastWriteTimeUtc($last) -lt $merged.At.AddSeconds(1)) { $stale.Add([System.IO.Path]::GetFileName($last)); $last = $null }
         if ($last) { $parts[$n] = $last } else { $lines.Add("Übergabe nicht geschrieben: $n fehlt im Archiv. Anlegen mit $($SprintCloseRequiredParts[$n])") }
     }
+    if ($stale.Count) { $lines.Add("Abgelegt vor dem $($merged.Source) ($($merged.At.ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss', [cultureinfo]::InvariantCulture))), zählt darum nicht: $($stale -join ', ').") }
     if ($parts.Count -lt $SprintCloseRequiredParts.Count) { return (& $done 2) }
 
     $code = 0
@@ -88,6 +106,8 @@ function Invoke-SprintCloseArchive {
     $u.Add("Archiv: $dir")
     $u.Add("Stand (Kopie): $($copies['leitung-stand.md']). Die neue Sprint-Leitung schreibt den Stand neu.")
     $u.Add($(if ($hasDiary) { "Tagebuch: läuft als eine Datei weiter (Kopie: $($copies['tagebuch.md']))." } else { "Altes Tagebuch (Kopie): $($copies['leitung-journal.md'])." }))
+    # Die naechste Leitung liest nur die Datei: Ohne Massstab steht dort, dass die Reihenfolge nicht geprueft ist.
+    if ($unordered) { $u.Add($unordered) }
 
     foreach ($p in @(@('## Zahlen', 'numbers.txt'), @('## Regel-Abgleich', 'compare.txt'), @('## Aufräumen', 'cleanup.txt'))) {
         $when = [System.IO.File]::GetLastWriteTime($parts[$p[1]]).ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)

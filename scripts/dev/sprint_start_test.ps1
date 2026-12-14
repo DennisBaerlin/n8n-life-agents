@@ -138,6 +138,8 @@ try {
     $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-Branch', 'feat/p1', '-SessionId', $Lead) + $common)
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'feat/p1' -and (Get-TestPackage 'p1').state -eq 'belegt' -and -not (Get-TestPackage 'p1').branch) '32b_unbekannter_zweig_abgelehnt'
     Invoke-SandboxGit @('branch', 'feat/p1')
+    $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-Branch', 'Feat/P1', '-SessionId', $Lead) + $common)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Schreibweise' -and (Get-TestPackage 'p1').state -eq 'belegt' -and -not (Get-TestPackage 'p1').branch) '32d_andere_schreibweise_abgelehnt'
     $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-Branch', 'feat/p1', '-SessionId', $Lead) + $common)
     # Fall 31 warf innerhalb der Sperre: ein normales Ende, keine tote Sperre.
     Assert-That ($r.Code -eq 0 -and $r.Out -notmatch 'Tote Sperre' -and (Get-TestPackage 'p1').state -eq 'laeuft' -and (Get-TestPackage 'p1').session -eq 'local_cccc0003') '32_laeuft_ohne_falschmeldung'
@@ -268,6 +270,17 @@ try {
     Assert-That ($pr -is [System.Collections.Specialized.OrderedDictionary] -and $pr.db_port -is [int] -and $pr.n8n_port -is [int] -and $pr.n8n_port -ne 5681) '60_ergebnis_nur_ports'
     Assert-That ([IO.File]::ReadAllText($res, $Utf8) -match 'n8nport-5681\|[^|]+\|fremd-n8ntest') '61_fremder_n8n_port_nach_eigener_wahl_unveraendert'
     Remove-SprintPorts $sandbox $pr
+
+    # --- Belegte Ports: leere Liste = nichts lesen, $null = einmal docker ps lesen (Ersatz-Funktion zaehlt die Aufrufe) ---
+    $script:hostPortReads = 0
+    function Get-DockerHostPorts { $script:hostPortReads++; return @(55433) }
+    $pr = Add-SprintPorts $sandbox 's8-r3' @()
+    Assert-That ($script:hostPortReads -eq 0 -and $pr.db_port -is [int]) '62_leere_liste_liest_nicht'
+    Remove-SprintPorts $sandbox $pr
+    $pr = Add-SprintPorts $sandbox 's8-r4' $null
+    Assert-That ($script:hostPortReads -eq 1 -and $pr.db_port -is [int] -and $pr.db_port -ne 55433) '63_ohne_liste_liest_einmal'
+    Remove-SprintPorts $sandbox $pr
+    Remove-Item Function:\Get-DockerHostPorts
 
     # --- Register nie im Repo ---
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path

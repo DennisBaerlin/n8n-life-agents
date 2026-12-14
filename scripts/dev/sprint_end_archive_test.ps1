@@ -100,6 +100,32 @@ try {
     Check 'kaputte Kette: Exit 1 und kein Archiv' ($r.Code -eq 1 -and -not (Test-Path (Join-Path $box '.local\sprint-archive\s98'))) "(Exit $($r.Code): $($r.Text))"
     Set-BoxFile '.claude\sprint\tagebuch.md' $diary
 
+    Write-Host 'Reihenfolge: Teile juenger als das letzte Einspielen:'
+    # Die Teile, die die Uebergabe liest (je juengste Kopie), auf eine Zeit relativ zu jetzt setzen.
+    function Set-PartAge([string]$Sprint, [int]$Minutes, [string[]]$Only = @($parts.Keys)) {
+        foreach ($n in $Only) {
+            $base = [IO.Path]::GetFileNameWithoutExtension($n)
+            foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $box ".local\sprint-archive\$Sprint") -File | Where-Object { $_.Name -like "$base*.txt" })) {
+                [IO.File]::SetLastWriteTimeUtc($f.FullName, [DateTime]::UtcNow.AddMinutes($Minutes))
+            }
+        }
+    }
+    $null = Add-JournalLine $box 'Einspielen' 's99-x 0123456789ab' 'feat/erfunden in integ/s99 (erfunden)'
+    Remove-Item -LiteralPath (Join-Path $box '.claude\sprint\handover.md')
+    Set-PartAge 's99' -60
+    $r = Run
+    Check 'alle drei aelter als das Einspielen: Exit 2, keine Uebergabe, je Teil der Befehl' ($r.Code -eq 2 -and -not (Get-BoxText '.claude\sprint\handover.md') -and
+        @($parts.Values | Where-Object { $r.Text -like "*fehlt im Archiv. Anlegen mit .\scripts\dev\$_*" }).Count -eq 3 -and $r.Text -like '*vor dem letzten Einspielen im Tagebuch*') "(Exit $($r.Code): $($r.Text))"
+    Set-PartAge 's99' 1
+    Set-PartAge 's99' -60 @('compare.txt')
+    $r = Run
+    Check 'nur der Vergleich aelter: Exit 2, nur er genannt' ($r.Code -eq 2 -and -not (Get-BoxText '.claude\sprint\handover.md') -and
+        $r.Text -like '*compare.txt fehlt*sprint_end_compare.ps1 -Record*' -and @($parts.Keys | Where-Object { $r.Text -like "*$_ fehlt*" }).Count -eq 1) "(Exit $($r.Code): $($r.Text))"
+    Set-PartAge 's99' 1
+    $r = Run
+    Check 'alle drei juenger: Exit 0, Uebergabe geschrieben' ($r.Code -eq 0 -and (Get-BoxText '.claude\sprint\handover.md') -and $r.Text -notlike '*Reihenfolge nicht*') "(Exit $($r.Code): $($r.Text))"
+    Check 'mit Massstab: kein Satz zur Reihenfolge in der Uebergabe' ((Get-BoxText '.claude\sprint\handover.md') -notlike '*Reihenfolge nicht*')
+
     Write-Host 'Stand ohne ## Sperren:'
     Set-BoxFile '.claude\plans\leitung-stand.md' $standNew
     Set-BoxFile '.local\protected-branches.txt' "# erfundene Liste`nfeat/erfunden-z | erfundener Grund`n"
@@ -111,6 +137,18 @@ try {
     Check 'Kopfzeilen bleibt: und Owner klärt: stehen in der Uebergabe' ($u -match '(?m)^bleibt: feat/erfunden-x' -and $u -match '(?m)^Owner klärt: feat/erfunden-y') "($u)"
     Check 'Zeilen der privaten Liste stehen in der Uebergabe' ($u -match '(?s)## Geschützte Zweige \(aus \.local/protected-branches\.txt\)\nfeat/erfunden-z \| erfundener Grund') "($u)"
     Check 'alte Abschnitte fehlen ohne Leerzeile' ($u -notlike '*## Sperren*' -and $u -notlike '*kein Eintrag im Stand*') "($u)"
+    Set-PartAge 's95' -60
+    $r = Run
+    Check 'Einspielen eines anderen Sprints zaehlt nicht; ohne integ-Zweig: Hinweis, Exit 0' ($r.Code -eq 0 -and $r.Text -like '*Reihenfolge nicht geprüft*') "(Exit $($r.Code): $($r.Text))"
+    Check 'ohne Massstab: der Satz steht in der Uebergabe-Datei' ((Get-BoxText '.claude\sprint\handover.md') -like '*Reihenfolge nicht geprüft: kein Einspielen von s95*') "($(Get-BoxText '.claude\sprint\handover.md'))"
+    & git -C $box init -q -b integ/s95
+    & git -C $box -c user.name=erfunden -c user.email=erfunden@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m erfunden
+    $r = Run
+    Check 'ohne Einspielen: Massstab ist der letzte Commit von integ, aelter -> Exit 2' ($r.Code -eq 2 -and $r.Text -like '*vor dem letzten Commit von integ/s95*') "(Exit $($r.Code): $($r.Text))"
+    Set-PartAge 's95' 1
+    $r = Run
+    Check 'juenger als der letzte Commit von integ: Exit 0' ($r.Code -eq 0) "(Exit $($r.Code): $($r.Text))"
+    Remove-Item -LiteralPath (Join-Path $box '.git') -Recurse -Force
     Set-BoxFile '.claude\plans\leitung-stand.md' $stand
 
     Write-Host 'Fehlendes ist nie gruen:'

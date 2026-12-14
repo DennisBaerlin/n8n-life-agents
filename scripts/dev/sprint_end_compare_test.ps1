@@ -124,6 +124,36 @@ try {
     $null = Add-SprintCloseFindings @('Regel-Abgleich: erfundener Fund') $sandbox $backlog
     $lines = @(Read-BacklogEntries $backlog)
     Check 'eine Zeile, Quelle ohne Sprint, kein Doppel' ($lines.Count -eq 1 -and $lines[0].Source -eq 'sprint-end')
+
+    Write-Host 'Ausgabe liegt als compare.txt im Sprint-Archiv:'
+    $first = @(Format-SprintCloseCompare (Run (New-Answers)))
+    $file = Save-SprintCloseArchiveText $sandbox 's99' 'compare.txt' $first
+    $expected = Join-Path $sandbox '.local\sprint-archive\s99\compare.txt'
+    Check 'erste Ausgabe: compare.txt mit genau diesen Zeilen' ($file -eq $expected -and [System.IO.File]::ReadAllText($expected) -ceq (($first -join "`n") + "`n") -and $first[0] -like 'Regel-Abgleich: *') "($file)"
+    $t = New-Answers; $t['rulesets/2'].enforcement = 'disabled'
+    $file = Save-SprintCloseArchiveText $sandbox 's99' 'compare.txt' @(Format-SprintCloseCompare (Run $t))
+    Check 'andere Ausgabe: compare~2.txt, die erste bleibt' ($file -like '*compare~2.txt' -and [System.IO.File]::ReadAllText($expected) -ceq (($first -join "`n") + "`n")) "($file)"
+    $file = Save-SprintCloseArchiveText $sandbox 's99' 'compare.txt' @(Format-SprintCloseCompare (Run $t))
+    Check 'gleiche Ausgabe noch einmal: keine dritte Datei' ($file -like '*compare~2.txt' -and -not (Test-Path (Join-Path $sandbox '.local\sprint-archive\s99\compare~3.txt'))) "($file)"
+    [System.IO.File]::SetLastWriteTime($file, [datetime]'2000-01-01')
+    $null = Save-SprintCloseArchiveText $sandbox 's99' 'compare.txt' @(Format-SprintCloseCompare (Run $t))
+    Check 'gleiche Ausgabe: die Datei traegt die Zeit dieses Laufs' ([Math]::Abs(([datetime]::Now - [System.IO.File]::GetLastWriteTime($file)).TotalMinutes) -lt 5)
+    [System.IO.File]::SetLastWriteTime($file, [datetime]'2000-01-01')
+    $lock = [System.IO.File]::Open($file, 'Open', 'Read', 'Read')
+    try { $again = Save-SprintCloseArchiveText $sandbox 's99' 'compare.txt' @(Format-SprintCloseCompare (Run $t)) } finally { $lock.Dispose() }
+    Check 'gleiche Ausgabe, Datei von anderem Programm offen: Zeit gesetzt, keine neue Datei' ($again -eq $file -and [Math]::Abs(([datetime]::Now - [System.IO.File]::GetLastWriteTime($file)).TotalMinutes) -lt 5) "($again)"
+
+    Write-Host 'Abschluss: Funde vor der Ablage, beides fuer sich:'
+    $fake = [pscustomobject]@{ Findings = @('erfundene Abweichung'); Unreadable = @(); Notes = @(); Gaps = @('erfunden') }
+    [System.IO.File]::WriteAllText($backlog, "# erfunden`n", $u8)
+    $c = Complete-SprintCloseCompare $fake $sandbox '' $true $backlog
+    Check 'ohne Stand: Fund im Backlog, NICHT ABGELEGT, Exit 2' ($c.Code -eq 2 -and ($c.Lines -join "`n") -like '*NICHT ABGELEGT*' -and
+        @(Read-BacklogEntries $backlog | Where-Object { $_.Line -like '*erfundene Abweichung*' }).Count -eq 1) "($($c.Lines -join ' | '))"
+    $c = Complete-SprintCloseCompare $fake $sandbox 's98' $true $box
+    Check 'Backlog nicht schreibbar: compare.txt liegt trotzdem, Exit 2' ($c.Code -eq 2 -and ($c.Lines -join "`n") -like '*NICHT INS BACKLOG*' -and
+        (Test-Path (Join-Path $sandbox '.local\sprint-archive\s98\compare.txt'))) "($($c.Lines -join ' | '))"
+    $c = Complete-SprintCloseCompare $fake $sandbox 's97' $false ''
+    Check 'ohne -Record: kein Backlog, abgelegt, Exit 1 fuer den Fund' ($c.Code -eq 1 -and ($c.Lines -join "`n") -like '*Abgelegt:*s97*compare.txt*') "($($c.Lines -join ' | '))"
 } finally {
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
 }

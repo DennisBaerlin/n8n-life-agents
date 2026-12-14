@@ -117,3 +117,28 @@ function Invoke-SprintCloseCompare {
 
     return [pscustomobject]@{ Findings = $funde.ToArray(); Unreadable = $unlesbar.ToArray(); Notes = $hinweise.ToArray(); Gaps = $SprintCloseGaps }
 }
+
+# Zeilen fuer Ausgabe und compare.txt im Archiv; eine Quelle, damit beide gleich sind.
+function Format-SprintCloseCompare($Result) {
+    "Regel-Abgleich: $($Result.Findings.Count) Fund(e), $($Result.Unreadable.Count) nicht lesbar."
+    foreach ($f in $Result.Findings) { "  FUND: $f" }
+    foreach ($u in $Result.Unreadable) { "  NICHT LESBAR: $u" }
+    foreach ($h in $Result.Notes) { "  Hinweis: $h" }
+    "  Nicht vergleichbar (ohne Anmeldung nicht lesbar): $($Result.Gaps -join '; ')."
+}
+
+# Nach dem Vergleich: Funde ins Backlog (nur mit $Record), dann die Ausgabe als compare.txt ins Archiv. Beides fuer sich: Ein unbekannter
+# Sprint verliert keine Funde, ein gescheitertes Backlog keine Ablage. -> Code (Get-SprintCloseExitCode, 2 bei jedem Fehler) und Lines.
+function Complete-SprintCloseCompare($Result, [string]$Main, [string]$Sprint, [bool]$Record, [string]$BacklogFile) {
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $out = @(Format-SprintCloseCompare $Result)
+    foreach ($l in $out) { $lines.Add($l) }
+    $code = Get-SprintCloseExitCode $Result.Findings.Count $Result.Unreadable.Count
+    if ($Record -and $Result.Findings.Count) {
+        try { Add-SprintCloseFindings @($Result.Findings | ForEach-Object { "Regel-Abgleich: $_" }) $Main $BacklogFile | ForEach-Object { $lines.Add("$_") } }
+        catch { $lines.Add("NICHT INS BACKLOG: $($_.Exception.Message)"); $code = 2 }
+    }
+    try { $lines.Add("Abgelegt: $(Save-SprintCloseArchiveText $Main $Sprint 'compare.txt' $out)") }
+    catch { $lines.Add("NICHT ABGELEGT: $($_.Exception.Message)"); $code = 2 }
+    return [pscustomobject]@{ Code = $code; Lines = $lines.ToArray() }
+}

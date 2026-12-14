@@ -35,10 +35,17 @@ function Invoke-MergeGit([string]$Dir, [string[]]$GitArgs) {
     return [pscustomobject]@{ Code = $LASTEXITCODE; Out = $out }
 }
 
+# Wie Invoke-MergeGit, aber jeder Exit ausser 0 ist ein Fehler (Exit 2), nie eine Ablehnung mit falschem Grund.
+function Get-MergeGitOut([string]$Dir, [string[]]$GitArgs) {
+    $r = Invoke-MergeGit $Dir $GitArgs
+    if ($r.Code -ne 0) { throw "git $($GitArgs -join ' ') fehlgeschlagen (Exit $($r.Code)): $(@($r.Out | Select-Object -First 2) -join ' | ')" }
+    return , $r.Out
+}
+
 # Ordner, in dem $Ref ausgecheckt ist; '' ohne.
 function Get-MergeWorktree([string]$Main, [string]$Ref) {
     $path = ''
-    foreach ($line in (Invoke-MergeGit $Main @('worktree', 'list', '--porcelain')).Out) {
+    foreach ($line in (Get-MergeGitOut $Main @('worktree', 'list', '--porcelain'))) {
         if ($line.StartsWith('worktree ', [StringComparison]::Ordinal)) { $path = $line.Substring(9) }
         elseif ($line -ceq "branch $Ref") { return $path }
     }
@@ -50,8 +57,8 @@ function Get-MergeWorktree([string]$Main, [string]$Ref) {
 # --ancestry-path zusammen mit --first-parent findet keinen Weg ueber einen zweiten Elter: darum zwei Listen und ihre Schnittmenge.
 function Get-MergeCommit([string]$Dir, [string]$Head, [string]$Target) {
     $after = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($c in (Invoke-MergeGit $Dir @('rev-list', '--ancestry-path', "$Head..$Target")).Out) { $null = $after.Add($c) }
-    $hit = @((Invoke-MergeGit $Dir @('rev-list', '--first-parent', "$Head..$Target")).Out | Where-Object { $after.Contains($_) })
+    foreach ($c in (Get-MergeGitOut $Dir @('rev-list', '--ancestry-path', "$Head..$Target"))) { $null = $after.Add($c) }
+    $hit = @((Get-MergeGitOut $Dir @('rev-list', '--first-parent', "$Head..$Target")) | Where-Object { $after.Contains($_) })
     if (-not $hit.Count) { throw "Einspiel-Commit für $Head nicht gefunden." }
     return $hit[-1]
 }
@@ -87,13 +94,13 @@ try {
 
     $dir = Get-MergeWorktree $main "refs/heads/$target"
     if (-not $dir) { Stop-SprintMerge "Kein Arbeitsordner für ${target}: erst .\scripts\dev\sprint_integ_worktree.ps1 -Sprint $Sprint." }
-    $dirty = (Invoke-MergeGit $dir @('status', '--porcelain')).Out
+    $dirty = Get-MergeGitOut $dir @('status', '--porcelain')
     if ($dirty.Count) { Stop-SprintMerge "Sammel-Ordner $dir nicht sauber, erst committen oder klären:`n$($dirty -join "`n")" }
-    $any = Invoke-MergeGit $dir @('rev-list', '--count', "$start..$head")
-    if ($any.Code -ne 0 -or [int]"$($any.Out[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat keine eigenen Commits seit dem Abzweig $($start.Substring(0, 12)); nichts einzuspielen." }
-    $integHead = (Invoke-MergeGit $dir @('rev-parse', 'HEAD')).Out[0]
+    $any = Get-MergeGitOut $dir @('rev-list', '--count', "$start..$head")
+    if ([int]"$($any[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat keine eigenen Commits seit dem Abzweig $($start.Substring(0, 12)); nichts einzuspielen." }
+    $integHead = "$((Get-MergeGitOut $dir @('rev-parse', 'HEAD'))[0])"
     # Nur bis zum Abzweig: $head ist echter Nachfahre von $start und laege dann in diesem Bereich.
-    if ((Invoke-MergeGit $dir @('rev-list', '--first-parent', "$start..$integHead")).Out -ccontains $head) {
+    if ((Get-MergeGitOut $dir @('rev-list', '--first-parent', "$start..$integHead")) -ccontains $head) {
         Stop-SprintMerge "Kopf von $Branch ($($head.Substring(0, 12))) liegt auf der ersten Eltern-Linie von ${target} (vorgespult oder nur hereingeholt): kein Einspiel-Commit; nichts eingetragen. Platz freigeben: .\scripts\dev\sprint_slot.ps1 -Fertig -Paket $Package"
     }
     $anc = (Invoke-MergeGit $dir @('merge-base', '--is-ancestor', $head, $integHead)).Code
@@ -113,8 +120,8 @@ try {
     # Eigene Commits wie die Messreihe (Get-SprintCloseOwnFiles: erste Eltern-Linie, ohne Merges), dazu ohne den Stand von integ vor
     # dem Einspielen: Was die Session aus integ oder main hereingeholt hat, ist nicht ihre Arbeit.
     $before = if ($inside) { "$merge^1" } else { $integHead }
-    $own = Invoke-MergeGit $dir @('rev-list', '--count', '--first-parent', '--no-merges', $head, "^$start", "^$before")
-    if ($own.Code -ne 0 -or [int]"$($own.Out[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat keine eigenen Commits gegenüber dem Abzweig $($start.Substring(0, 12)) und ${target} (gezählt wie die Messreihe: erste Eltern-Linie des Zweigs, ohne Merges); nichts einzuspielen." }
+    $own = Get-MergeGitOut $dir @('rev-list', '--count', '--first-parent', '--no-merges', $head, "^$start", "^$before")
+    if ([int]"$($own[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat keine eigenen Commits gegenüber dem Abzweig $($start.Substring(0, 12)) und ${target} (gezählt wie die Messreihe: erste Eltern-Linie des Zweigs, ohne Merges); nichts einzuspielen." }
     if (-not $inside) {
         $m = Invoke-MergeGit $dir @('merge', '--no-ff', '-m', "Merge branch '$Branch' into $target", $head)
         if ($m.Code -ne 0) {
@@ -125,14 +132,14 @@ try {
             }
             Stop-SprintMerge "Ein Haken hat das Einspielen abgelehnt (Meldung oben). Im Sammel-Ordner zurücknehmen: git -C `"$dir`" merge --abort"
         }
-        $merge = (Invoke-MergeGit $dir @('rev-parse', 'HEAD')).Out[0]
+        $merge = "$((Get-MergeGitOut $dir @('rev-parse', 'HEAD'))[0])"
         Write-Output "Eingespielt: $Branch in $target."
     } else {
         Write-Output "Schon eingespielt: $Branch ($($head.Substring(0, 12))) steckt in $target; nur nachgetragen."
     }
     $line = Add-JournalLine $main 'Einspielen' "$Sprint-$Package $($head.Substring(0, 12))" "$Branch in $target ($($merge.Substring(0, 12)))" -NurEinmal
     Write-Output $(if ($line) { "Tagebuch: $line" } else { 'Tagebuch: Zeile stand schon da.' })
-    $after = (Invoke-MergeGit $dir @('status', '--porcelain')).Out
+    $after = Get-MergeGitOut $dir @('status', '--porcelain')
     if ($after.Count) { Write-Output "Neu erzeugt und unkommittet im Sammel-Ordner, erst committen:`n$($after -join "`n")" }
 
     if ("$($entry.state)" -ne 'fertig') {

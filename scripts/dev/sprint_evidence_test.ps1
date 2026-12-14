@@ -415,6 +415,7 @@ try {
     Invoke-SandboxGit @('branch', 'feat/zr-anders', 'feat/zr')
     Assert-Rejected (Test-SprintMerge $sandbox $S 'zr' 'feat/zr-anders') 'zweig' 'geprüft würde feat/zr-anders, im Register steht feat/zr' 'zweig_anders_als_im_register'
     Assert-That (-not @((Test-Merge 'zb').Results | Where-Object { $_.Punkt -eq 'zweig' }).Count) 'ohne_register_zweig_kein_punkt'
+    Assert-Rejected (Test-SprintMerge $sandbox $S 'zb' 'feat/zr') 'zweig' 'feat/zr steht im Register bei Paket zr' 'ohne_register_zweig_fremder_zweig_abgelehnt'
 
     # --- Zweig beim Schritt laeuft ---
     $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('scripts/dev/tool_*.ps1') -ProcessFile $proc

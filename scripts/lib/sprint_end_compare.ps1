@@ -127,8 +127,9 @@ function Format-SprintCloseCompare($Result) {
     "  Nicht vergleichbar (ohne Anmeldung nicht lesbar): $($Result.Gaps -join '; ')."
 }
 
-# Nach dem Vergleich: Funde ins Backlog (nur mit $Record), dann die Ausgabe als compare.txt ins Archiv. Beides fuer sich: Ein unbekannter
-# Sprint verliert keine Funde, ein gescheitertes Backlog keine Ablage. -> Code (Get-SprintCloseExitCode, 2 bei jedem Fehler) und Lines.
+# Nach dem Vergleich, nur mit $Record: Funde ins Backlog, dann die Ausgabe als compare.txt ins Archiv. Beides fuer sich: Ein unbekannter
+# Sprint verliert keine Funde, ein gescheitertes Backlog keine Ablage. Ohne $Record ist der Lauf eine Probe und legt keinen Teil der
+# Uebergabe ab (scripts/lib/sprint_end_archive.ps1 zaehlte ihn sonst als Vergleich des Sprint-Endes). -> Code (Get-SprintCloseExitCode, 2 bei jedem Fehler) und Lines.
 function Complete-SprintCloseCompare($Result, [string]$Main, [string]$Sprint, [bool]$Record, [string]$BacklogFile) {
     $lines = [System.Collections.Generic.List[string]]::new()
     $out = @(Format-SprintCloseCompare $Result)
@@ -138,7 +139,10 @@ function Complete-SprintCloseCompare($Result, [string]$Main, [string]$Sprint, [b
         try { Add-SprintCloseFindings @($Result.Findings | ForEach-Object { "Regel-Abgleich: $_" }) $Main $BacklogFile | ForEach-Object { $lines.Add("$_") } }
         catch { $lines.Add("NICHT INS BACKLOG: $($_.Exception.Message)"); $code = 2 }
     }
-    try { $lines.Add("Abgelegt: $(Save-SprintCloseArchiveText $Main $Sprint 'compare.txt' $out)") }
-    catch { $lines.Add("NICHT ABGELEGT: $($_.Exception.Message)"); $code = 2 }
+    if (-not $Record) { $lines.Add('Probe: nicht abgelegt; für die Übergabe mit -Record.') }
+    else {
+        try { $lines.Add("Abgelegt: $(Save-SprintCloseArchiveText $Main $Sprint 'compare.txt' $out)") }
+        catch { $lines.Add("NICHT ABGELEGT: $($_.Exception.Message)"); $code = 2 }
+    }
     return [pscustomobject]@{ Code = $code; Lines = $lines.ToArray() }
 }

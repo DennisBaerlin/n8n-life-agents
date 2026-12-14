@@ -259,6 +259,11 @@ function Test-SprintMerge([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
     $head = "$(& git -C $pk.Main rev-parse --verify --quiet "refs/heads/$Zweig^{commit}" 2>$null)".Trim()
     if ($LASTEXITCODE -ne 0 -or $head -notmatch '^[0-9a-f]{40}$') { & $add 'zweig' "Zweig $Zweig nicht gefunden"; return (& $done) }
     if ($pk.Entry.branch) { & $add 'zweig' $(if ("$($pk.Entry.branch)" -cne $Zweig) { "geprüft würde $Zweig, im Register steht $($pk.Entry.branch)" }) }
+    else {
+        # Ohne eigenen Eintrag (vor -Laeuft -Branch gestartet) darf es wenigstens nicht der Zweig eines anderen Pakets sein.
+        $owner = @((Read-SprintRegister $pk.Main $Sprint).pakete | Where-Object { $_ -and "$($_.paket)" -cne $Paket -and "$($_.branch)" -ceq $Zweig })
+        if ($owner.Count) { & $add 'zweig' "$Zweig steht im Register bei Paket $($owner[0].paket)" }
+    }
     if (-not (Test-SprintAncestor $pk.Main $start $head)) { & $add 'abzweig' "Abzweig $($start.Substring(0, 12)) des Briefs ist kein Vorfahre von $Zweig"; return (& $done) }
     & $add 'abzweig' $null
 

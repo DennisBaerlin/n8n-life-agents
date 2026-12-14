@@ -153,7 +153,8 @@ try {
     Check 'Backlog nicht schreibbar: compare.txt liegt trotzdem, Exit 2' ($c.Code -eq 2 -and ($c.Lines -join "`n") -like '*NICHT INS BACKLOG*' -and
         (Test-Path (Join-Path $sandbox '.local\sprint-archive\s98\compare.txt'))) "($($c.Lines -join ' | '))"
     $c = Complete-SprintCloseCompare $fake $sandbox 's97' $false ''
-    Check 'ohne -Record: kein Backlog, abgelegt, Exit 1 fuer den Fund' ($c.Code -eq 1 -and ($c.Lines -join "`n") -like '*Abgelegt:*s97*compare.txt*') "($($c.Lines -join ' | '))"
+    Check 'ohne -Record: kein Backlog, nichts abgelegt (Probe), Exit 1 fuer den Fund' ($c.Code -eq 1 -and ($c.Lines -join "`n") -like '*Probe: nicht abgelegt*' -and
+        -not (Test-Path (Join-Path $sandbox '.local\sprint-archive\s97\compare.txt'))) "($($c.Lines -join ' | '))"
 } finally {
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
 }

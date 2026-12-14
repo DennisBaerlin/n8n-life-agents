@@ -35,8 +35,15 @@ try {
     $null = & git -C $main rev-parse --verify --quiet "refs/heads/$branch" 2>$null
     $exists = $LASTEXITCODE -eq 0
     $null = & git -C $main rev-parse --verify --quiet "refs/remotes/origin/$branch" 2>$null
-    $remote = -not $exists -and $LASTEXITCODE -eq 0
-    # Ein zweiter Sammel-Zweig ab main neben dem bei GitHub verloere das schon Eingespielte, und das Hochladen scheiterte.
+    $onOrigin = $LASTEXITCODE -eq 0
+    $remote = -not $exists -and $onOrigin
+    # Ein zweiter Sammel-Zweig ab main neben dem bei GitHub verloere das schon Eingespielte, und das Hochladen scheiterte; ebenso ein
+    # lokaler, der hinter origin liegt (etwa nach Einspielen aus einem anderen Clone).
+    if ($exists -and $onOrigin) {
+        $null = & git -C $main merge-base --is-ancestor "refs/remotes/origin/$branch" "refs/heads/$branch" 2>$null
+        if ($LASTEXITCODE -eq 1) { throw "Lokaler Zweig $branch enthält origin/$branch nicht (Stand des letzten Abrufs): erst zusammenführen oder klären; nichts geändert." }
+        if ($LASTEXITCODE -ne 0) { throw "git merge-base fehlgeschlagen (Exit $LASTEXITCODE)." }
+    }
     if (($exists -or $remote) -and $From) { throw "Zweig $branch gibt es schon$(if ($remote) { ' bei origin' }); -From weglassen, er wird so genommen." }
     $base = if ($remote) { "origin/$branch" } elseif ($From) { $From } else { 'main' }
     $gitArgs = if ($exists) { @('worktree', 'add', '-q', $dir, $branch) } else { @('worktree', 'add', '-q', '--no-track', '-b', $branch, $dir, $base) }

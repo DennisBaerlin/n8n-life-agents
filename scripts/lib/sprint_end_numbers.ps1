@@ -190,9 +190,11 @@ function Get-SprintCloseOwnerLines([object[]]$Points, [datetime]$Since) {
     }
 }
 
-# -> Code (0 ohne Fund, 1 Fund, 2 unvollstaendig), Lines, Findings (mit Werten), Records (fuers Backlog). Schreibt Messpunkte, numbers.txt und numbers.json.
+# -> Code (0 ohne Fund, 1 Fund, 2 unvollstaendig), Lines, Findings (mit Werten), Records (fuers Backlog). Schreibt Messpunkte und numbers.json;
+# numbers.txt (Teil der Uebergabe, scripts/lib/sprint_end_archive.ps1) nur mit -Archive: Der Lauf nach jedem Einspielen ist eine Probe
+# und zaehlte sonst als Zahlen des Sprint-Endes.
 function Invoke-SprintCloseNumbers {
-    param([string]$MainRoot, [string]$ProcessFile, [string]$Slug, [scriptblock]$Rest, [datetime]$Now = [datetime]::UtcNow, [switch]$NoFetch)
+    param([string]$MainRoot, [string]$ProcessFile, [string]$Slug, [scriptblock]$Rest, [datetime]$Now = [datetime]::UtcNow, [switch]$NoFetch, [switch]$Archive)
     $main = Get-SprintMainRoot $MainRoot
     $def = if ($ProcessFile) { Get-ProcessDef $ProcessFile } else { Get-ProcessDef }
     $measure = Get-SprintCloseMeasure $def
@@ -256,12 +258,12 @@ function Invoke-SprintCloseNumbers {
     $state.Lines.Add("Höchste gleichzeitige Jobs bei GitHub (Sprint-Läufe): $(if ($peak) { $peak } else { 'nicht messbar' })")
     $state.Lines.AddRange([string[]]@(Get-SprintCloseOwnerLines $points $since))
 
-    $archive = Get-SprintCloseArchiveDir $main $info.Name
-    [System.IO.Directory]::CreateDirectory($archive) | Out-Null
+    $archiveDir = Get-SprintCloseArchiveDir $main $info.Name
+    [System.IO.Directory]::CreateDirectory($archiveDir) | Out-Null
     $summary = @($state.Lines) + @($state.Findings | ForEach-Object { "FUND: $_" })
     if ($incomplete) { $summary += 'Unvollständig gemessen.' }
-    [System.IO.File]::WriteAllText((Join-Path $archive 'numbers.txt'), (($summary -join "`n") + "`n"), $SprintCloseUtf8)
-    Write-SprintJson (Join-Path $archive 'numbers.json') ([ordered]@{ v = 1; sprint = $info.Name; complete = (-not $incomplete)
+    if ($Archive) { [System.IO.File]::WriteAllText((Join-Path $archiveDir 'numbers.txt'), (($summary -join "`n") + "`n"), $SprintCloseUtf8) }
+    Write-SprintJson (Join-Path $archiveDir 'numbers.json') ([ordered]@{ v = 1; sprint = $info.Name; complete = (-not $incomplete)
             idle_share_points = $idle; version_errors = $errors; correction_versions = $corrections; github_peak_jobs = $peak })
 
     $lines = @("Sprint-Zahlen $($info.Name): $added neue Messpunkte, $(@($points).Count) in der Reihe.") + @($notes) + @($state.Lines) + @($state.Outliers)

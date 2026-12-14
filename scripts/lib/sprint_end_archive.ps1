@@ -13,8 +13,8 @@ $SprintCloseOwnerQuestions = '## Offene Fragen an den Owner'
 
 # Ohne diese drei Teile des Sprints keine Uebergabe (Datei im Archiv, Befehl, der sie anlegt).
 $SprintCloseRequiredParts = [ordered]@{
-    'numbers.txt' = '.\scripts\dev\sprint_end_numbers.ps1'
-    'compare.txt' = '.\scripts\dev\sprint_end_compare.ps1'
+    'numbers.txt' = '.\scripts\dev\sprint_end_numbers.ps1 -Record'
+    'compare.txt' = '.\scripts\dev\sprint_end_compare.ps1 -Record'
     'cleanup.txt' = '.\scripts\dev\sprint_end_cleanup_card.ps1'
 }
 

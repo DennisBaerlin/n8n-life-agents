@@ -8,8 +8,8 @@
 # Zeile:
 #   - <yyyy-MM-dd HH:mm:sszzz> | <Art> | <Bezug> | <Text> | <Kette>
 #   Zeit   Get-Date, Ortszeit mit Abstand zur Weltzeit (eindeutig auch bei der Zeitumstellung).
-#   Art    Einspielen, Hochladen, Beleg, Freigabe (nur fuer die Technik; von ihr schreiben bisher Beleg und Freigabe); Gehakt,
-#          Owner-Wort (Hand). Eine Owner-Wort-Zeile ist keine Freigabe.
+#   Art    Einspielen, Hochladen, Beleg, Freigabe, Red (nur fuer die Technik; Red: der Sammel-Zweig ist bei GitHub rot, mit dem
+#          zuletzt eingespielten Paket, scripts/dev/sprint_merge.ps1); Gehakt, Owner-Wort (Hand). Eine Owner-Wort-Zeile ist keine Freigabe.
 #   Bezug  ohne |, "-" ohne Bezug. Beleg und Freigabe: s<n>-<paket> <Stand, 12 Zeichen> beleg=<sha256 der Beleg-Datei, 12>.
 #   Text   eine Zeile, | erlaubt.
 #   Kette  sha256 ueber "rohe Zeile davor" + LF + "eigene Zeile ohne Kette", 12 Zeichen. Eine geaenderte, geloeschte oder
@@ -19,7 +19,7 @@
 . (Join-Path $PSScriptRoot 'sprint_evidence.ps1')
 . (Join-Path $PSScriptRoot 'backlog.ps1')
 
-$JournalTechArts = 'Einspielen', 'Hochladen', 'Beleg', 'Freigabe'
+$JournalTechArts = 'Einspielen', 'Hochladen', 'Beleg', 'Freigabe', 'Red'
 $JournalHandArts = 'Gehakt', 'Owner-Wort'
 $JournalLineRx = '^(?<body>- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} \| (?<art>' + (@($JournalTechArts + $JournalHandArts) -join '|') +
     ') \| (?<bezug>[^|]+) \| .+) \| (?<kette>[0-9a-f]{12})\z'

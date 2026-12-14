@@ -19,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $repo = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
 . (Join-Path $repo 'scripts/lib/ci_suite_paths.ps1')
-. (Join-Path $repo 'scripts/lib/main_push.ps1')
+. (Join-Path $repo 'scripts/lib/ci_required_run.ps1')   # laedt main_push.ps1; Get-GitChangedFiles wie der Schritt gate
 . (Join-Path $repo 'scripts/lib/ci_wait.ps1')
 . (Join-Path $repo 'scripts/lib/github_runs.ps1')
 . (Join-Path $repo 'scripts/lib/integ_culprit.ps1')
@@ -27,6 +27,13 @@ $repo = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
 function Stop-Undecided([string]$Why) { Write-Host "NICHT PRUEFBAR: $Why" -ForegroundColor Yellow; exit 2 }
 function Invoke-Git([string[]]$GitArgs) {
     $o = @(& git -C $repo -c core.quotepath=off @GitArgs 2>$null); if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') scheiterte" }; return $o
+}
+# Geaenderte Namen eines Eintrags roh per -z, nur an NUL geteilt (Get-GitChangedFiles laeuft im aktuellen Ordner).
+function Get-ItemFiles([string[]]$Range) {
+    Push-Location $repo
+    try { $c = Get-GitChangedFiles $Range 2>$null 3>$null } finally { Pop-Location }   # Grund nennt Stop-Undecided einmal
+    if (-not $c.Ok) { throw "git diff $($Range -join ' ') scheiterte" }
+    return , [string[]]$c.Files
 }
 
 if ([bool]$Branch -eq [bool]$RunId) { Stop-Undecided 'genau eins von -Branch oder -RunId angeben' }
@@ -47,9 +54,9 @@ try {
         $subj = [string]@(Invoke-Git @('log', '-1', '--format=%s', $p[0]))[0]
         if ($p.Count -ge 3) {
             $label = if ($subj -match "^Merge (?:branch |remote-tracking branch )?'?([^'\s]+)'?") { $Matches[1] -replace '^origin/', '' } else { $subj }
-            $items += [pscustomobject]@{ Label = $label; Files = @(Invoke-Git @('diff', '--name-only', '--no-renames', "$($p[1])...$($p[2])")) }
+            $items += [pscustomobject]@{ Label = $label; Files = (Get-ItemFiles @("$($p[1])...$($p[2])")) }
         } elseif ($p.Count -eq 2) {
-            $items += [pscustomobject]@{ Label = "$($p[0].Substring(0, 8)) $subj"; Files = @(Invoke-Git @('diff-tree', '--no-commit-id', '--name-only', '-r', $p[0])) }
+            $items += [pscustomobject]@{ Label = "$($p[0].Substring(0, 8)) $subj"; Files = (Get-ItemFiles @($p[1], $p[0])) }
         }
     }
 } catch { Stop-Undecided "Stand $ref gegen $Base nicht lesbar ($($_.Exception.Message))" }

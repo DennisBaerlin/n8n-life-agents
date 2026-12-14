@@ -1,12 +1,12 @@
 #Requires -Version 7.6
 # rule_changes.ps1 -- Rechnung hinter dem Check "rule-changes" einer Anfrage auf main (.github/workflows/rules.yml): welche geaenderten Dateien
 # zur geschuetzten Zone gehoeren und welche zum Wissen (config/process.json, protected_zone und knowledge), mit den geaenderten Zeilen
-# je Datei. Laeuft unter workflow_run (ci einer Anfrage) oder als Handstart, beides nur aus dem Stand von main: Skript, Zonen-Liste und
-# Ablauf-Datei sind die des Hauptstands, von der Anfrage wird nur gelesen (git fetch, git diff ohne externe Diff-Programme und ohne
-# textconv), nie Code ausgefuehrt. Dot-sourcen. Test: scripts/dev/rule_changes_test.ps1 (ohne Netz); Invoke-RuleWorkflow ist der
-# Einstieg fuer den Ablauf, Invoke-RuleCheck rechnet und legt den Check je Anfrage an.
+# je Datei. Laeuft im Job "rule-changes" unter pull_request_target, nur aus dem Stand von main: Skript, Zonen-Liste und Ablauf-Datei sind
+# die des Hauptstands, von der Anfrage wird nur gelesen (git fetch, git diff ohne externe Diff-Programme und ohne textconv), nie Code
+# ausgefuehrt. Der Job ist selbst der Check; das Skript schreibt Titel und Liste per PATCH in dessen eigenen Check-Run und in die
+# Job-Zusammenfassung, den Titel dazu als Annotation an den Lauf. Dot-sourcen. Test: scripts/dev/rule_changes_test.ps1 (ohne Netz); Invoke-RuleWorkflow ist der Einstieg fuer den
+# Ablauf, Invoke-RuleCheck rechnet und schreibt.
 . (Join-Path $PSScriptRoot 'process.ps1')
-. (Join-Path $PSScriptRoot 'ci_required_run.ps1')   # Get-GitChangedFiles
 
 # 'zone' | 'knowledge' | $null. Zone geht vor (die Unter-CLAUDE.md sind bis F1 beides). Ein Pfad, den Test-ProtectedPath nicht lesen
 # kann (Punkt oder Leerzeichen am Ende, Doppelpunkt), zaehlt als Zone: im Zweifel sichtbar.
@@ -18,11 +18,134 @@ function Get-RuleChangeClass([string]$Path, $Def) {
     return $null
 }
 
-# Zeilen mit + oder - davor aus `git diff -U0` einer Datei, ohne die Kopfzeilen vor dem ersten @@ (eine geloeschte Zeile "-- x"
-# steht im Abschnitt als "--- x").
-function Get-RuleDiffLines([string[]]$DiffLines) {
-    $inHunk = $false
-    return @(foreach ($l in $DiffLines) { if ($l.StartsWith('@@')) { $inHunk = $true } elseif ($inHunk -and $l -match '^[+-]') { $l } })
+# Zeilen mit + oder - davor aus den Bytes von `git diff -U0` einer Datei, ohne die Kopfzeilen vor dem ersten @@ (eine geloeschte Zeile
+# "-- x" steht im Abschnitt als "--- x"); Zeilen enden nur an \n. Gesucht wird in Latin-1 (ein Zeichen je Byte, Stelle = Byte-Stelle)
+# per .NET-Regex, ohne PowerShell-Schritt je Zeile (Job-Zeitlimit 5 Min). Gelesen werden nur Zeilen, die der Bericht zeigen kann: die
+# ersten $MaxLines, solange $Budget.Chars (Zeichen-Grenze des ganzen Textes, Dateien in Bericht-Reihenfolge) nicht verbraucht ist;
+# eine gezeigte Zeile ist mindestens so lang wie ihr Anteil, spaetere fallen also unter die Kuerzung. Die uebrigen Eintraege bleiben
+# $null und zaehlen nur ("and N more lines"); Get-RuleChangeReport bricht ab, wenn eine davon vor der Kuerzung stuende.
+# Mehrere Abschnitte derselben Datei (Wechsel Datei <-> Link: loeschen, dann neu anlegen) zaehlen alle, ihre Kopfzeilen ("--- a/x",
+# "+++ /dev/null") nicht. Im Abschnitt beginnt keine Zeile mit "diff", -U0 hat keine Kontextzeilen.
+function Get-RuleDiffLines {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes, [Parameter(Mandatory)][int]$MaxLines, [Parameter(Mandatory)][hashtable]$Budget)
+    $text = [System.Text.Encoding]::Latin1.GetString($Bytes)
+    $h = if ($text.StartsWith('@@', [StringComparison]::Ordinal)) { 0 } else { $text.IndexOf("`n@@", [StringComparison]::Ordinal) }
+    if ($h -lt 0) { return , [string[]]@() }
+    $rx = [regex]::new('(?m)^[+-][^\n]*'); $body = $text.Substring($h)
+    $heads = [System.Collections.Generic.List[int[]]]::new(); $p = 0; $skip = 0
+    while (($d = $body.IndexOf("`ndiff --git ", $p, [StringComparison]::Ordinal)) -ge 0) {
+        $e = $body.IndexOf("`n@@", $d + 1, [StringComparison]::Ordinal); if ($e -lt 0) { $e = $body.Length }
+        $heads.Add([int[]]@($d, $e)); $skip += $rx.Count($body.Substring($d, $e - $d)); $p = $e
+    }
+    $out = [string[]]::new($rx.Count($body) - $skip)
+    $m = $rx.Match($body); $k = 0
+    while ($m.Success -and $k -lt $MaxLines -and $Budget.Chars -gt 0) {
+        $inHead = $false; foreach ($r in $heads) { if ($m.Index -ge $r[0] -and $m.Index -lt $r[1]) { $inHead = $true } }
+        if (-not $inHead) {
+            $out[$k] = ConvertFrom-RuleLineBytes $Bytes ($h + $m.Index) $m.Length
+            $Budget.Chars -= [Math]::Min($out[$k].Length, 2000) + 1
+            $k++
+        }
+        $m = $m.NextMatch()
+    }
+    return , $out
+}
+
+# Geaenderte Dateien fuer $Range, roh per -z ueber --output: Ueber die pwsh-Ausgabe wuerde ein \r im Namen zu einer Teilung, der
+# Name kaeme verfaelscht an und zaehlte nicht als Regel-Datei. -> @{ Files (nur gueltiges UTF-8); NotUtf8 (locker gelesen) }
+function Get-RuleChangedFiles([string]$Range) {
+    $names = ConvertFrom-RuleNameList (Get-GitDiffNameBytes @($Range))
+    return [pscustomobject]@{ Files = $names.Ok.ToArray(); NotUtf8 = $names.NotUtf8.ToArray() }
+}
+
+# Bytes von `git diff --name-only -z` fuer $Range (ein oder zwei Staende, auch mit -- und Pfadangabe), ueber --output in eine Datei
+# statt ueber die pwsh-Ausgabe (die teilt an \r und dekodiert in der Konsolen-Codepage). Teilen an NUL: ConvertFrom-RuleNameList.
+# Wirft bei Exit-Code != 0. Leser auch fuer Get-GitChangedFiles (ci_required_run.ps1).
+function Get-GitDiffNameBytes([Parameter(Mandatory)][string[]]$Range) {
+    $out = [System.IO.Path]::GetTempFileName()
+    try {
+        & git -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --name-only -z "--output=$out" @Range
+        if ($LASTEXITCODE -ne 0) {
+            # Die Meldung nennt nur die Staende vor --, keinen Dateinamen der Anfrage (fremder Text).
+            $i = [Array]::IndexOf($Range, '--'); $revs = @($Range | Select-Object -First $(if ($i -ge 0) { $i } else { $Range.Count }))
+            throw "git diff --name-only $($revs -join ' ') failed"
+        }
+        return , [System.IO.File]::ReadAllBytes($out)
+    } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
+}
+
+# Namen aus `git ... --name-only -z`, streng als UTF-8 und ohne BOM-Erkennung (ReadAllText schnitte ein U+FEFF am Anfang ab).
+# -> @{ Ok; NotUtf8 } (Listen). Ein Name ohne gueltiges UTF-8 steht locker gelesen (U+FFFD) in NotUtf8: So koennte er mit einem
+# echten U+FFFD-Namen zusammenfallen, und eine Datei bliebe ungezeigt; der Aufrufer entscheidet, ob das eine Regel-Datei trifft.
+# Eine gueltige Liste liest ein .NET-Aufruf; nur eine Liste mit ungueltigem Namen geht Name fuer Name (PowerShell-Schritte, langsam).
+function ConvertFrom-RuleNameList([byte[]]$Bytes) {
+    $ok = [System.Collections.Generic.List[string]]::new(); $bad = [System.Collections.Generic.List[string]]::new()
+    $strict = [System.Text.UTF8Encoding]::new($false, $true); $loose = [System.Text.UTF8Encoding]::new($false, $false)
+    $all = try { $strict.GetString($Bytes) } catch [System.Text.DecoderFallbackException] { $null }
+    if ($null -ne $all) {
+        $ok.AddRange([string[]]$all.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries))
+        return [pscustomobject]@{ Ok = $ok; NotUtf8 = $bad }
+    }
+    $s = 0
+    while ($s -lt $Bytes.Length) {
+        $e = [Array]::IndexOf($Bytes, [byte]0, $s); if ($e -lt 0) { $e = $Bytes.Length }
+        if ($e -gt $s) {
+            $name = try { $strict.GetString($Bytes, $s, $e - $s) } catch [System.Text.DecoderFallbackException] { $null }
+            if ($null -eq $name) { $bad.Add($loose.GetString($Bytes, $s, $e - $s)) } else { $ok.Add($name) }
+        }
+        $s = $e + 1
+    }
+    return [pscustomobject]@{ Ok = $ok; NotUtf8 = $bad }
+}
+
+# Nur die Abschnitte der Datei $File aus dem Diff ueber ":(literal)$File" ($Paths: --name-only -z derselben Pfadangabe). Der Pfad
+# trifft auch den Ordner gleichen Namens (aus der Datei x wird x/..., auch bei einem Unter-Repository x); dessen Dateien stehen in der
+# Liste unter eigenem Namen. Gibt es sie, ist x kein Typwechsel mit zwei Abschnitten (x und x/... nie auf derselben Seite), dann
+# gehoert zu jedem Abschnitt genau ein Name, gleiche Reihenfolge. Ohne sie sind es die Abschnitte eines Typwechsels von x (Datei <->
+# Link), alle fuer x. Ein Ausschluss "x/" in der Pfadangabe naehme ein Unter-Repository x mit.
+function Select-RuleOwnSections([byte[]]$Bytes, [string[]]$Paths, [string]$File) {
+    if (-not @($Paths | Where-Object { $_.StartsWith("$File/", [StringComparison]::Ordinal) }).Count) { return , $Bytes }
+    $sections = Get-RuleDiffSections $Bytes
+    if ($Paths.Count -ne $sections.Count) { throw 'Diff sections and names of one rule file do not match' }
+    $keep = [System.Collections.Generic.List[byte]]::new()
+    for ($i = 0; $i -lt $Paths.Count; $i++) { if ($Paths[$i] -ceq $File) { $keep.AddRange([byte[]]$sections[$i]) } }
+    return , $keep.ToArray()
+}
+
+# Abschnitte (Bytes) der Ausgabe von git diff; jeder beginnt mit "diff --git " am Zeilenanfang.
+function Get-RuleDiffSections([byte[]]$Bytes) {
+    $text = [System.Text.Encoding]::Latin1.GetString($Bytes)
+    $starts = [System.Collections.Generic.List[int]]::new(); $p = 0
+    if ($text.StartsWith('diff --git ', [StringComparison]::Ordinal)) { $starts.Add(0) }
+    while (($d = $text.IndexOf("`ndiff --git ", $p, [StringComparison]::Ordinal)) -ge 0) { $starts.Add($d + 1); $p = $d + 1 }
+    $parts = [System.Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $starts.Count; $i++) {
+        $s = $starts[$i]; $e = if ($i + 1 -lt $starts.Count) { $starts[$i + 1] } else { $Bytes.Length }
+        $part = [byte[]]::new($e - $s); [Array]::Copy($Bytes, $s, $part, 0, $e - $s); $parts.Add($part)
+    }
+    return , $parts
+}
+
+# Bytes von `git diff -U0` fuer $Range und die Pfadangaben $Spec, ueber --output in die Datei $Out (nicht ueber die pwsh-Ausgabe:
+# die teilt auch an einem einzelnen \r).
+function Get-RuleFileDiff([string]$Range, [string[]]$Spec, [string]$Out) {
+    & git -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 "--output=$Out" $Range -- @Spec
+    if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $Range failed for one file" }
+    return , [System.IO.File]::ReadAllBytes($Out)
+}
+
+# Regel-Dateien in Bericht-Reihenfolge: ohne Doppelte, ordinal sortiert, Zone vor Wissen. Namen woertlich wie von git: Sie sind die
+# Schluessel der Zeilen (ein \ im Namen ist unter Linux ein Zeichen); nur die Einordnung liest \ als / (im Zweifel Zone). Bericht und
+# Invoke-RuleCheck (Zeichen-Grenze beim Lesen) nutzen dieselbe Reihenfolge.
+function Get-RuleReportFiles([string[]]$Files, $Def) {
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $list = [string[]]@($Files | Where-Object { $_ } | ForEach-Object { "$_" } | Where-Object { $seen.Add($_) })
+    [Array]::Sort($list, [StringComparer]::Ordinal)
+    $zone = @(); $know = @()
+    foreach ($f in $list) {
+        switch (Get-RuleChangeClass $f $Def) { 'zone' { $zone += $f } 'knowledge' { $know += $f } }
+    }
+    return [pscustomobject]@{ Zone = $zone; Knowledge = $know }
 }
 
 # Geaenderte Zeilen je Datei aus `git diff -U0` mehrerer Dateien (ohne Farbe): Pfad -> Liste der Zeilen mit + oder - davor. Geloeschte
@@ -42,26 +165,26 @@ function ConvertFrom-RuleDiff([string[]]$DiffLines) {
     return $files
 }
 
-# Bericht fuer den Check: @{ Conclusion; Title; Summary; Text; Zone; Knowledge }. neutral + "changes rules: N files" bei Zone,
-# sonst success + "no rule file"; Wissen steht getrennt im Text. $Diff: Zeilen von `git diff -U0` oder schon Pfad -> Zeilen.
+# Bericht fuer den Check: @{ Conclusion; Title; Summary; Text; Zone; Knowledge }. Immer success (ein Job kennt kein neutral; failure
+# setzt nur Invoke-RuleCheck); "changes rules: N files" bei Zone, sonst "no rule file"; Wissen steht getrennt im Text.
+# $Diff: Zeilen von `git diff -U0` oder schon Pfad -> Zeilen.
 # Je Datei hoechstens $MaxLines Zeilen, der Text hoechstens $MaxChars Zeichen (GitHub nimmt je Feld 65535).
 function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30, [int]$MaxChars = 60000) {
     $diff = if ($Diff -is [System.Collections.IDictionary]) { $Diff } else { ConvertFrom-RuleDiff @($Diff) }
-    $zone = @(); $know = @(); $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $list = [string[]]@($Files | Where-Object { $_ } | ForEach-Object { "$_" -replace '\\', '/' } | Where-Object { $seen.Add($_) })
-    [Array]::Sort($list, [StringComparer]::Ordinal)
-    foreach ($f in $list) {
-        switch (Get-RuleChangeClass $f $Def) { 'zone' { $zone += $f } 'knowledge' { $know += $f } }
-    }
+    $rf = Get-RuleReportFiles $Files $Def; $zone = @($rf.Zone); $know = @($rf.Knowledge)
+    # Nicht gelesene Zeile (Get-RuleDiffLines): Merkzeichen, das keine gezeigte Zeile enthalten kann (NUL zeigt sie als \u{0000}).
+    $unread = "$([char]0)unread$([char]0)"
     $block = {
         param([string]$Head, [string[]]$List)
         $out = @("## $Head ($($List.Count))", '')
         foreach ($f in $List) {
-            $lines = @(if ($diff.Contains($f)) { $diff[$f] } else { @() })
-            $out += "### ``$f``"
-            if (-not $lines.Count) { $out += '_no text line (new and empty, binary, mode only or renamed)_'; $out += ''; continue }
+            # Mit Komma als Ganzes: Die Liste kann Millionen Eintraege haben, ein @() zoege jeden einzeln durch die Pipeline.
+            $lines = if ($diff.Contains($f)) { , $diff[$f] } else { , [string[]]@() }
+            $out += "### <code>$(ConvertTo-RuleShownName $f)</code>"
+            if (-not $lines.Count) { $out += '_no text line (new and empty, binary or mode only)_'; $out += ''; continue }
             $out += '```diff'
-            $out += @($lines | Select-Object -First $MaxLines)
+            # Ueber den Index, nicht Select-Object -First: das laesst $null-Eintraege still fallen (pwsh 7.6).
+            $out += @(for ($i = 0; $i -lt [Math]::Min($MaxLines, $lines.Count); $i++) { if ($null -eq $lines[$i]) { $unread } else { ConvertTo-RuleShownLine $lines[$i] } })
             $out += '```'
             if ($lines.Count -gt $MaxLines) { $out += "_... and $($lines.Count - $MaxLines) more lines_" }
             $out += ''
@@ -72,104 +195,238 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
     if ($zone.Count) { $text += & $block 'Protected zone' $zone }
     if ($know.Count) { $text += & $block 'Knowledge' $know }
     $t = ($text -join "`n")
-    if ($t.Length -gt $MaxChars) { $t = $t.Substring(0, $MaxChars) + "`n`n_List shortened; the full list is in the Files changed tab._" }
+    if ($t.Length -gt $MaxChars) {
+        # Schnitt an einer Zeilengrenze (keine halbe Entitaet), ohne angeschnittene Ueberschrift; ein offener diff-Block wird geschlossen,
+        # sonst stuende der Hinweis im Code-Block.
+        $cut = $t.Substring(0, $MaxChars); $nl = $cut.LastIndexOf("`n"); if ($nl -gt 0) { $cut = $cut.Substring(0, $nl) }
+        $keep = [System.Collections.Generic.List[string]]::new([string[]]($cut -split "`n"))
+        # Am Ende keine Ueberschrift ohne Eintrag und kein leerer diff-Block.
+        while ($keep.Count -and ($keep[$keep.Count - 1] -eq '' -or $keep[$keep.Count - 1].StartsWith('#') -or $keep[$keep.Count - 1] -ceq '```diff')) { $keep.RemoveAt($keep.Count - 1) }
+        if ((@($keep | Where-Object { $_ -ceq '```' -or $_ -ceq '```diff' }).Count % 2) -eq 1) { $keep.Add('```') }
+        $t = ($keep -join "`n") + "`n`n_List shortened; the full list is in the Files changed tab._"
+    }
+    if ($t.Contains($unread)) { throw 'An unread rule line would be shown (limits or file order differ between reading and report)' }
     $title = if ($zone.Count) { "changes rules: $($zone.Count) $(if ($zone.Count -eq 1) { 'file' } else { 'files' })" } else { 'no rule file' }
     $summary = "Protected zone: $($zone.Count) file(s). Knowledge: $($know.Count) file(s). Computed with the zone list and script from main; no code from the pull request runs."
     return [pscustomobject]@{
-        Conclusion = $(if ($zone.Count) { 'neutral' } else { 'success' })
+        Conclusion = 'success'
         Title = $title; Summary = $summary; Text = $t; Zone = $zone; Knowledge = $know
     }
 }
 
 # Netz- und git-Teil je Anfrage (Aufrufer: Invoke-RuleWorkflow): holt den Kopf der Anfrage, vergleicht ihn mit dem ausgecheckten main
-# (merge-base, wie "Files changed"), legt den Check "rule-changes" auf $HeadSha an. Scheitert die Rechnung, bekommt der Check failure mit dem
-# Grund; scheitert das Anlegen selbst, scheitert der Job und der Pflicht-Check fehlt (zu statt offen). $Post(uri, body) ersetzt im Test
-# den Netz-Aufruf.
+# (merge-base, wie "Files changed") und schreibt Titel, Summary und Liste in den eigenen Check-Run des Jobs ($CheckRunId aus
+# job.check_run_id) sowie in die Job-Zusammenfassung ($SummaryFile, GITHUB_STEP_SUMMARY): Die Web-Seiten zeigen die Ausgabe eines
+# Job-Check-Runs nicht, die Zusammenfassung steht auf der Lauf-Seite; der Titel geht zusaetzlich als Annotation an den Lauf.
+# Ergebnis und Status setzt der Runner, der PATCH nie. failure, wenn Rechnung oder PATCH scheitern oder die Kennung nicht nur
+# Ziffern hat (dann ohne Netz-Aufruf: checks: write gilt fuers ganze Repo).
+# $Patch(uri, body) ersetzt im Test den Netz-Aufruf.
 function Invoke-RuleCheck {
-    param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$Number, [Parameter(Mandatory)][string]$HeadSha, [string]$Token, [scriptblock]$Post)
+    param([Parameter(Mandatory)][string]$Repo, [string]$Number, [string]$HeadSha, [string]$CheckRunId, [string]$SummaryFile, [string]$Token, [scriptblock]$Patch)
     try {
-        if ($Number -notmatch '^\d+$' -or $HeadSha -notmatch '^[0-9a-f]{40}$') { throw "Pull request $Number / head $HeadSha not readable" }
+        if ($Number -cnotmatch '^[0-9]+\z' -or $HeadSha -cnotmatch '^[0-9a-f]{40}\z') { throw "Pull request $Number / head $HeadSha not readable" }
         $null = & git fetch --quiet --no-tags origin "+refs/pull/$Number/head:refs/remotes/pr/head"
         if ($LASTEXITCODE -ne 0) { throw 'Head of the pull request cannot be fetched' }
         $got = "$(& git rev-parse refs/remotes/pr/head)".Trim()
         if ($got -ne $HeadSha) { throw "Head of the pull request is now $got instead of $HeadSha (newer state, its own run follows)" }
         $range = "HEAD...$HeadSha"
-        $c = Get-GitChangedFiles @($range)
-        if (-not $c.Ok) { throw "git diff $range failed" }
-        # Zeilen je Regel-Datei einzeln (Pfad woertlich): kein Zuordnen ueber Kopfzeilen, die git fuer besondere Namen escaped.
+        $c = Get-RuleChangedFiles $range
         $def = Get-ProcessDef
+        # Ein Name ohne gueltiges UTF-8 zaehlt nur, wenn er als Regel-Datei eingeordnet wuerde; dann laut, sonst bliebe er ungezeigt.
+        if (@($c.NotUtf8 | Where-Object { Get-RuleChangeClass $_ $def }).Count) { throw 'A changed rule file name is not UTF-8' }
+        # Zeilen je Regel-Datei einzeln (Pfad woertlich): kein Zuordnen ueber Kopfzeilen, die git fuer besondere Namen escaped.
         $diff = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
-        foreach ($f in @($c.Files | Where-Object { Get-RuleChangeClass $_ $def })) {
-            $raw = @(& git --literal-pathspecs -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 $range -- $f)
-            if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $range failed for one file" }
-            $diff[$f] = Get-RuleDiffLines $raw
-        }
-        $r = Get-RuleChangeReport $c.Files $diff $def
+        # Ausgabe ueber --output in eine Datei und nur an \n geteilt: pwsh teilt die Ausgabe nativer Programme auch an einem einzelnen
+        # \r, der Rest einer Regel-Zeile fiele dann still weg. Jedes \r bleibt und erscheint als \u{000D}, auch am Zeilenende: Ein
+        # Wechsel LF -> CRLF waere sonst ein gleich aussehendes -/+ Paar.
+        # Dateien in der Reihenfolge des Berichts: Die Zeichen-Grenze trifft dann dieselben Zeilen wie die Kuerzung im Bericht.
+        $maxLines = 30; $maxChars = 60000; $budget = @{ Chars = $maxChars }
+        $rf = Get-RuleReportFiles $c.Files $def; $ordered = @($rf.Zone) + @($rf.Knowledge)
+        $out = [System.IO.Path]::GetTempFileName()
+        try {
+            foreach ($f in $ordered) {
+                $bytes = Get-RuleFileDiff $range @(":(literal)$f") $out
+                if ([System.Text.Encoding]::Latin1.GetString($bytes).Contains("`ndiff --git ")) {
+                    # Reihenfolge der Abschnitte ist gefragt, darum ohne Teilung in gueltig/ungueltig: Locker gelesen genuegt, ein Name
+                    # unter $f/ ist nie gleich $f.
+                    $names = Get-GitDiffNameBytes @($range, '--', ":(literal)$f")
+                    $own = [System.Text.UTF8Encoding]::new($false, $false).GetString($names).Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
+                    $bytes = Select-RuleOwnSections $bytes $own $f
+                }
+                # Eine geaenderte Datei hat immer mindestens den Kopf "diff --git"; leer heisst, der Name traf nichts (still waere das
+                # "keine Textzeile").
+                if (-not $bytes.Length) { throw 'git diff shows nothing for one changed rule file (name not matched)' }
+                $diff[$f] = Get-RuleDiffLines $bytes $maxLines $budget
+            }
+        } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
+        $r = Get-RuleChangeReport $c.Files $diff $def -MaxLines $maxLines -MaxChars $maxChars
     } catch {
         $r = [pscustomobject]@{ Conclusion = 'failure'; Title = 'computation failed'; Summary = "Could not determine the rule files of the pull request: $($_.Exception.Message)"; Text = '' }
     }
-    $body = @{ name = 'rule-changes'; head_sha = $HeadSha; status = 'completed'; conclusion = $r.Conclusion
-        output = @{ title = $r.Title; summary = $r.Summary; text = $r.Text } } | ConvertTo-Json -Depth 5 -Compress
-    if (-not $Post) {
-        $Post = {
-            param($Uri, $Json)
-            $null = Invoke-RestMethod -Method Post -Uri $Uri -Headers (Get-RuleApiHeaders $Token) -Body ([System.Text.Encoding]::UTF8.GetBytes($Json)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 20
+    if ($CheckRunId -cnotmatch '^[0-9]+\z') {
+        $r.Conclusion = 'failure'; $r.Title = "check output not written ($($r.Title))"
+        $r.Summary = "Check run id '$CheckRunId' not readable (job.check_run_id), check output not written. $($r.Summary)"
+    } else {
+        $body = @{ name = 'rule-changes'; output = @{ title = $r.Title; summary = $r.Summary; text = $r.Text } } | ConvertTo-Json -Depth 5 -Compress
+        if (-not $Patch) {
+            $Patch = {
+                param($Uri, $Json)
+                $null = Invoke-RestMethod -Method Patch -Uri $Uri -Headers (Get-RuleApiHeaders $Token) -Body ([System.Text.Encoding]::UTF8.GetBytes($Json)) -ContentType 'application/json; charset=utf-8' -TimeoutSec 20
+            }
         }
+        try { $null = & $Patch "https://api.github.com/repos/$Repo/check-runs/$CheckRunId" $body }
+        catch { $r.Conclusion = 'failure'; $r.Title = "check output not written ($($r.Title))"; $r.Summary = "Writing the check output failed: $($_.Exception.Message). $($r.Summary)" }
     }
-    $null = & $Post "https://api.github.com/repos/$Repo/check-runs" $body
+    if ($SummaryFile) {
+        $md = "# rule-changes: $($r.Title)`n`n$($r.Summary)`n`n$($r.Text)`n"
+        [System.IO.File]::AppendAllText($SummaryFile, $md, [System.Text.UTF8Encoding]::new($false))
+    }
+    # Titel als Annotation an den Lauf (notice, bei failure error).
+    $kind = if ($r.Conclusion -eq 'failure') { 'error' } else { 'notice' }
+    Write-Host "::${kind} title=$(ConvertTo-RuleCommandValue $r.Title -Property)::$(ConvertTo-RuleCommandValue $r.Summary)"
+    # Summary traegt Fehlertexte (git, API) roh: Ein Zeilenumbruch darin ergaebe eine Zeile mit :: am Anfang, also einen Befehl an den
+    # Runner (falscher Hinweis, add-mask). Namen im Text sind kodiert; die Sperre bis zum zufaelligen Token je Lauf haelt beides.
+    $stop = [guid]::NewGuid().ToString('N')
+    Write-Host "::stop-commands::$stop"
     Write-Host "rule-changes: $($r.Conclusion) - $($r.Title)"
-    if ($r.Text) { Write-Host $r.Text }
+    Write-Host $r.Summary
+    # Im Log die Namen lesbar statt als Entitaeten; Unsichtbares bleibt als \u{XXXX} sichtbar.
+    if ($r.Text) { Write-Host (@($r.Text -split "`n" | ForEach-Object { if ($_.StartsWith('### <code>')) { [System.Net.WebUtility]::HtmlDecode($_) } else { $_ } }) -join "`n") }
+    Write-Host "::${stop}::"
     return $r
+}
+
+# Eine Zeile aus $Length Bytes ab $Start. Gueltiges UTF-8 in einem .NET-Aufruf; sonst steht jedes ungueltige Byte einzeln als
+# Ersatzzeichen U+DC80..U+DCFF (Verfahren surrogateescape aus PEP 383), das ConvertTo-RuleShownLine als \x{XX} zeigt: Ein lockerer
+# Decoder machte daraus U+FFFD (verschiedene Bytes saehen gleich aus), ein strenger verloere die Zeile. Byte fuer Byte (ein
+# PowerShell-Schritt je Byte) nur die ersten $MaxBytes; die ergeben mindestens $MaxBytes/3 UTF-16-Einheiten, mehr als die 2000, die
+# ConvertTo-RuleShownLine zeigt. Fuer den Rest steht ein Fuellzeichen je Zeichen, das das Byte-Lesen ergaebe (gueltige Folgen per
+# Regex in Latin-1 gezaehlt): Er wird nie gezeigt, nur im Kuerzungs-Vermerk gezaehlt.
+function ConvertFrom-RuleLineBytes([byte[]]$Bytes, [int]$Start, [int]$Length, [int]$MaxBytes = 8000) {
+    $strict = [System.Text.UTF8Encoding]::new($false, $true)
+    try { return $strict.GetString($Bytes, $Start, $Length) } catch [System.Text.DecoderFallbackException] { }
+    $end = $Start + $Length; $stop = [Math]::Min($end, $Start + $MaxBytes)
+    $sb = [System.Text.StringBuilder]::new(); $i = $Start
+    while ($i -lt $stop) {
+        $n = Get-RuleUtf8Length $Bytes $i $end
+        if ($n -eq 0) { $null = $sb.Append([char](0xDC00 + $Bytes[$i])); $i++; continue }
+        $null = $sb.Append($strict.GetString($Bytes, $i, $n)); $i += $n   # vorab geprueft, wirft nicht
+    }
+    if ($i -lt $end) {
+        $rest = [System.Text.Encoding]::Latin1.GetString($Bytes, $i, $end - $i)
+        $chars = $rest.Length - [regex]::Count($rest, '[\xC2-\xDF][\x80-\xBF]') -
+            2 * [regex]::Count($rest, '(?:\xE0[\xA0-\xBF]|[\xE1-\xEC\xEE\xEF][\x80-\xBF]|\xED[\x80-\x9F])[\x80-\xBF]') -
+            3 * [regex]::Count($rest, '(?:\xF0[\x90-\xBF]|[\xF1-\xF3][\x80-\xBF]|\xF4[\x80-\x8F])[\x80-\xBF]{2}')
+        $null = $sb.Append('.', $chars)
+    }
+    return $sb.ToString()
+}
+
+# Laenge der gueltigen UTF-8-Folge ab $I (vor $End), 0 wenn ungueltig. Grenzen nach RFC 3629: keine Ueberlaengen (C0, C1, E0 80..9F,
+# F0 80..8F), keine Ersatzzeichen (ED A0..BF), nichts ueber U+10FFFF (F4 90.., F5..FF); dieselben Grenzen in den Zaehl-Regex von
+# ConvertFrom-RuleLineBytes. Ohne Ausnahme, die je Byte viel kostete.
+function Get-RuleUtf8Length([byte[]]$Bytes, [int]$I, [int]$End) {
+    $b = $Bytes[$I]
+    if ($b -lt 0x80) { return 1 }
+    $n = 0; $lo = 0x80; $hi = 0xBF
+    if ($b -ge 0xC2 -and $b -le 0xDF) { $n = 2 }
+    elseif ($b -ge 0xE0 -and $b -le 0xEF) { $n = 3; if ($b -eq 0xE0) { $lo = 0xA0 } elseif ($b -eq 0xED) { $hi = 0x9F } }
+    elseif ($b -ge 0xF0 -and $b -le 0xF4) { $n = 4; if ($b -eq 0xF0) { $lo = 0x90 } elseif ($b -eq 0xF4) { $hi = 0x8F } }
+    else { return 0 }
+    if ($I + $n -gt $End) { return 0 }
+    if ($Bytes[$I + 1] -lt $lo -or $Bytes[$I + 1] -gt $hi) { return 0 }
+    for ($k = 2; $k -lt $n; $k++) { if ($Bytes[$I + $k] -lt 0x80 -or $Bytes[$I + $k] -gt 0xBF) { return 0 } }
+    return $n
+}
+
+# Dateiname der Anfrage als reiner Text in Markdown (Check-Run, Job-Zusammenfassung): ausser A-Z, a-z, 0-9, / . - jedes Zeichen als
+# HTML-Entitaet, denn im <code>-Tag liest GitHub weiter Markdown (Backtick, <!--, Link, Betonung). Unsichtbares (Test-RuleHiddenRune)
+# steht sichtbar als \u{XXXX}, ein echter \ als \\: Sonst saehe ein Name wie ein anderer aus.
+function ConvertTo-RuleShownName([string]$Name) {
+    $sb = [System.Text.StringBuilder]::new()
+    foreach ($ru in $Name.EnumerateRunes()) {
+        $v = $ru.Value
+        if (($v -ge 0x30 -and $v -le 0x39) -or ($v -ge 0x41 -and $v -le 0x5A) -or ($v -ge 0x61 -and $v -le 0x7A) -or $v -in 0x2F, 0x2E, 0x2D) { $null = $sb.Append([char]$v) }
+        elseif ($v -eq 0x5C) { $null = $sb.Append('&#92;&#92;') }
+        elseif (Test-RuleHiddenRune $ru) { $null = $sb.Append(('&#92;u&#x7B;{0:X4}&#x7D;' -f $v)) }
+        else { $null = $sb.Append(('&#x{0:X};' -f $v)) }
+    }
+    return $sb.ToString()
+}
+
+# Geaenderte Zeile im diff-Block (dort liest GitHub kein Markdown): Unsichtbares sichtbar als \u{XXXX}, ein ungueltiges Byte
+# (ConvertFrom-RuleLineBytes) als \x{XX}; Tabulator und Varianten-Waehler direkt nach einem Symbol (Emoji) bleiben. Sonst stuende im
+# Bericht eine andere Regel als die eingespielte (Richtungswechsel, Null-Breite, \r). Eindeutig: Ein Lauf von \ vor u{, x{ oder vor
+# einer Markierung wird verdoppelt, also hat eine Markierung immer eine ungerade Zahl \ davor, Text eine gerade; jeder andere \ bleibt,
+# so lesen sich Regex und Pfade wie im Original. Ab $Max UTF-16-Einheiten gekuerzt mit Vermerk in Zeichen: Der Text haelt ohnehin
+# nur 60000 Zeichen, und die Zeichen-Pruefung kostet je Zeichen einen Aufruf.
+function ConvertTo-RuleShownLine([string]$Line, [int]$Max = 2000) {
+    $tail = ''
+    if ($Line.Length -gt $Max) {
+        $cut = if ([char]::IsHighSurrogate($Line[$Max - 1])) { $Max - 1 } else { $Max }   # kein halbes Zeichen (sonst U+FFFD)
+        # Zeichen = UTF-16-Einheiten minus Ersatzpaare, ohne je Zeichen ein Objekt (die Zeile kann Megabytes lang sein).
+        $s = $Line.Substring($cut); $k = $s.Length - [regex]::Count($s, '[\uD800-\uDBFF][\uDC00-\uDFFF]')
+        $tail = " ... ($k more $(if ($k -eq 1) { 'character' } else { 'characters' }))"; $Line = $Line.Substring(0, $cut)
+    }
+    $Line = $Line -creplace '(\\+)(?=[ux]\{)', '$1$1'
+    if ($Line -cmatch '^[\x20-\x7E\t]*$') { return $Line + $tail }
+    # Codepunkte; ein einzelnes Ersatzzeichen (D800..DFFF, aus einem ungueltigen Byte) bleibt als eigener Wert stehen.
+    $cp = [System.Collections.Generic.List[int]]::new()
+    for ($k = 0; $k -lt $Line.Length; $k++) {
+        if ([char]::IsHighSurrogate($Line[$k]) -and $k + 1 -lt $Line.Length -and [char]::IsLowSurrogate($Line[$k + 1])) { $cp.Add([char]::ConvertToUtf32($Line[$k], $Line[$k + 1])); $k++ }
+        else { $cp.Add([int]$Line[$k]) }
+    }
+    $isSur = { param([int]$V) $V -ge 0xD800 -and $V -le 0xDFFF }
+    $hiddenAt = { param([int]$I) $v = $cp[$I]
+        if ($v -eq 0x09) { return $false }
+        if (& $isSur $v) { return $true }
+        if ($v -in 0xFE0E, 0xFE0F -and $I -gt 0 -and -not (& $isSur $cp[$I - 1]) -and
+            "$([System.Text.Rune]::GetUnicodeCategory([System.Text.Rune]::new($cp[$I - 1])))" -eq 'OtherSymbol') { return $false }
+        return Test-RuleHiddenRune ([System.Text.Rune]::new($v)) }
+    $sb = [System.Text.StringBuilder]::new()
+    $i = 0
+    while ($i -lt $cp.Count) {
+        $v = $cp[$i]
+        if ($v -eq 0x5C) {
+            $j = $i; while ($j -lt $cp.Count -and $cp[$j] -eq 0x5C) { $j++ }
+            $n = $j - $i; if ($j -lt $cp.Count -and (& $hiddenAt $j)) { $n *= 2 }
+            $null = $sb.Append('\' * $n); $i = $j; continue
+        }
+        if ($v -ge 0xDC80 -and $v -le 0xDCFF) { $null = $sb.Append(('\x{{{0:X2}}}' -f ($v - 0xDC00))) }
+        elseif (& $hiddenAt $i) { $null = $sb.Append(('\u{{{0:X4}}}' -f $v)) }
+        else { $null = $sb.Append([char]::ConvertFromUtf32($v)) }
+        $i++
+    }
+    return $sb.ToString() + $tail
+}
+
+# Zeichen ohne sichtbare oder mit taeuschender Form ausser dem Leerzeichen: Steuer- und Formatzeichen, Zeilen- und Absatztrenner,
+# Leerraum, kombinierende Zeichen ohne eigene Breite, private und nicht vergebene Codepunkte, leere Buchstaben (Hangul-Fueller,
+# Braille-Leerzeichen).
+function Test-RuleHiddenRune([System.Text.Rune]$Rune) {
+    $v = $Rune.Value
+    if ($v -eq 0x20) { return $false }
+    if ($v -in 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800) { return $true }
+    return "$([System.Text.Rune]::GetUnicodeCategory($Rune))" -in 'Control', 'Format', 'LineSeparator', 'ParagraphSeparator', 'SpaceSeparator',
+        'NonSpacingMark', 'EnclosingMark', 'PrivateUse', 'OtherNotAssigned'
+}
+
+# Wert fuer einen Workflow-Befehl (::notice title=...::...): % und Zeilenumbrueche immer, in Eigenschaften auch : und , kodiert
+# (Kodierung von @actions/core); sonst endet der Titel "changes rules: N files" am ersten Doppelpunkt.
+function ConvertTo-RuleCommandValue([string]$Value, [switch]$Property) {
+    $v = $Value.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+    if ($Property) { $v = $v.Replace(':', '%3A').Replace(',', '%2C') }
+    return $v
 }
 
 function Get-RuleApiHeaders([string]$Token) {
     return @{ Authorization = "Bearer $Token"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28'; 'User-Agent' = 'lifeagents-rules' }
 }
 
-# Nummern der offenen Anfragen auf $Base mit Kopf $HeadSha. Der Lauf von ci kennt die Nummer nicht verlaesslich (pull_requests darf leer
-# sein, der Zweig-Filter von workflow_run prueft nur den Kopf-Zweig), darum ueber die Liste; sie enthaelt auch Anfragen aus Forks. ci laeuft
-# ohne Zweig-Filter, ein gleicher Kopf kann also zugleich auf integ/* zeigen. Ein API-Fehler wirft: Der Lauf wird rot statt still gruen.
-# $Get(uri) ersetzt im Test den Netz-Aufruf.
-function Find-RulePullRequests {
-    param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$HeadSha, [string]$Token, [string]$Base = 'main', [scriptblock]$Get)
-    if ($HeadSha -notmatch '^[0-9a-f]{40}$') { throw "Head $HeadSha not readable" }
-    if (-not $Get) { $Get = { param($Uri) Invoke-RestMethod -Uri $Uri -Headers (Get-RuleApiHeaders $Token) -TimeoutSec 20 } }
-    $found = [System.Collections.Generic.List[string]]::new()
-    for ($page = 1; ; $page++) {
-        # Invoke-RestMethod gibt die JSON-Liste als ein einziges Objekt aus, @() allein zaehlte 1; die Pipe zaehlt auf (rule_changes_test)
-        $list = @(& $Get "https://api.github.com/repos/$Repo/pulls?state=open&base=$Base&per_page=100&page=$page" | ForEach-Object { $_ })
-        foreach ($p in $list) { if ("$($p.head.sha)" -eq $HeadSha -and "$($p.base.ref)" -eq $Base) { $found.Add("$($p.number)") } }
-        if ($list.Count -lt 100) { break }
-    }
-    return , [string[]]$found
-}
-
-# Kopf einer Anfrage fuer den Handstart: aus der API, nie aus der Eingabe. $null, wenn die Anfrage nicht offen auf $Base zeigt (geschlossen,
-# zusammengefuehrt, anderes Ziel): Der Pflicht-Check zaehlt nur an einer offenen Anfrage nach main, und ein roter Lauf dafuer faerbte die
-# CI-Ampel von main, obwohl am Hauptstand nichts kaputt ist. Eine ungueltige Nummer und jeder API-Fehler (auch 404) werfen weiter.
-function Get-RulePullHead {
-    param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$Number, [string]$Token, [string]$Base = 'main', [scriptblock]$Get)
-    if ($Number -notmatch '^\d+$') { throw "Pull request $Number not readable" }
-    if (-not $Get) { $Get = { param($Uri) Invoke-RestMethod -Uri $Uri -Headers (Get-RuleApiHeaders $Token) -TimeoutSec 20 } }
-    $p = & $Get "https://api.github.com/repos/$Repo/pulls/$Number"
-    if ("$($p.state)" -ne 'open' -or "$($p.base.ref)" -ne $Base) { return $null }
-    return "$($p.head.sha)"
-}
-
-# Einstieg fuer rules.yml. $Ref ist github.ref des Laufs: Nur auf main sind Ablauf-Datei, Skript und Zonen-Liste die des Hauptstands (ein
-# Handstart mit --ref <Zweig> naehme sie aus dem Zweig). Mit $Number (Handstart) genau diese Anfrage, sonst alle offenen Anfragen auf
-# main mit Kopf $HeadSha (workflow_run); keine Anfrage = kein Check. Gibt die Berichte von Invoke-RuleCheck zurueck.
+# Einstieg fuer rules.yml. $Ref ist github.ref des Laufs: Nur auf main sind Ablauf-Datei, Skript und Zonen-Liste die des Hauptstands
+# (pull_request_target setzt den Standard-Zweig; die Pruefung haelt das fest). Nummer und Kopf kommen aus dem Ereignis.
 function Invoke-RuleWorkflow {
-    param([Parameter(Mandatory)][string]$Repo, [string]$Ref, [string]$HeadSha, [string]$Number, [string]$Token, [scriptblock]$Get, [scriptblock]$Post)
+    param([Parameter(Mandatory)][string]$Repo, [string]$Ref, [string]$Number, [string]$HeadSha, [string]$CheckRunId, [string]$SummaryFile, [string]$Token, [scriptblock]$Patch)
     if ($Ref -ne 'refs/heads/main') { throw "Run on '$Ref' instead of refs/heads/main: script and zone list would not come from main" }
-    $todo = if ($Number) {
-        $h = Get-RulePullHead -Repo $Repo -Number $Number -Token $Token -Get $Get
-        if (-not $h) { Write-Host "rule-changes: pull request $Number is no longer open on main (closed or already merged); no check created, nothing to check."; return @() }
-        @([pscustomobject]@{ Number = $Number; HeadSha = $h })
-    } else {
-        $nums = Find-RulePullRequests -Repo $Repo -HeadSha $HeadSha -Token $Token -Get $Get
-        @(foreach ($n in $nums) { [pscustomobject]@{ Number = $n; HeadSha = $HeadSha } })
-    }
-    if (-not $todo.Count) { Write-Host "rule-changes: no open pull request on main with head $HeadSha, no check"; return @() }
-    return @(foreach ($t in $todo) { Invoke-RuleCheck -Repo $Repo -Number $t.Number -HeadSha $t.HeadSha -Token $Token -Post $Post })
+    return Invoke-RuleCheck -Repo $Repo -Number $Number -HeadSha $HeadSha -CheckRunId $CheckRunId -SummaryFile $SummaryFile -Token $Token -Patch $Patch
 }

@@ -95,7 +95,7 @@ $bz2 = ConvertTo-RuleShownLine "+a\\$([char]0x200B)"
 Check 'shown_line_stays_unambiguous' ($bz -ceq '+a\\\u{200B}' -and (ConvertTo-RuleShownLine '+a\u{200B}') -ceq '+a\\u{200B}' -and
     $bz2 -ceq '+a\\\\\u{200B}' -and (ConvertTo-RuleShownLine '+a\\u{200B}') -ceq '+a\\\\u{200B}' -and
     (ConvertTo-RuleShownLine "+a$([char]0xFE0F)") -ceq '+a\u{FE0F}' -and (ConvertTo-RuleShownName "a$([char]0xFE0F)") -ceq 'a&#92;u&#x7B;FE0F&#x7D;' -and
-    $cutEmo -ceq (('x' * 9) + ' ... (1 more characters)')) @($bz, $bz2, $cutEmo)
+    $cutEmo -ceq (('x' * 9) + ' ... (1 more character)') -and (ConvertTo-RuleShownLine "+a$([char]0xFFFD)") -ceq '+a\u{FFFD}') @($bz, $bz2, $cutEmo)
 # Schnitt direkt nach dem Beginn eines diff-Blocks: keine Ueberschrift ohne Eintrag, kein leerer Block.
 $pre = "## Protected zone (1)`n`n### <code>CLAUDE.md</code>`n``````diff`n"
 $r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxChars ($pre.Length + 3)

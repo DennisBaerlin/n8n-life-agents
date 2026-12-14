@@ -182,13 +182,15 @@ function ConvertTo-RuleShownName([string]$Name) {
 # Geaenderte Zeile im diff-Block (dort liest GitHub kein Markdown): Unsichtbares sichtbar als \u{XXXX}; Tabulator und Varianten-Waehler
 # direkt nach einem Symbol (Emoji) bleiben. Sonst stuende im Bericht eine andere Regel als die eingespielte (Richtungswechsel,
 # Null-Breite, \r). Eindeutig: Ein Lauf von \ vor u{ oder vor einer Markierung wird verdoppelt, also hat eine Markierung immer eine
-# ungerade Zahl \ vor u{, Text eine gerade; jeder andere \ bleibt, so lesen sich Regex und Pfade wie im Original. Ab $Max Zeichen
-# gekuerzt mit Vermerk: Der Text haelt ohnehin nur 60000 Zeichen, und die Zeichen-Pruefung kostet je Zeichen einen Aufruf.
+# ungerade Zahl \ vor u{, Text eine gerade; jeder andere \ bleibt, so lesen sich Regex und Pfade wie im Original. Ab $Max
+# UTF-16-Einheiten gekuerzt mit Vermerk in Zeichen: Der Text haelt ohnehin nur 60000 Zeichen, und die Zeichen-Pruefung kostet je Zeichen einen Aufruf.
 function ConvertTo-RuleShownLine([string]$Line, [int]$Max = 2000) {
     $tail = ''
     if ($Line.Length -gt $Max) {
         $cut = if ([char]::IsHighSurrogate($Line[$Max - 1])) { $Max - 1 } else { $Max }   # kein halbes Zeichen (sonst U+FFFD)
-        $tail = " ... ($(@($Line.Substring($cut).EnumerateRunes()).Count) more characters)"; $Line = $Line.Substring(0, $cut)
+        # Zeichen = UTF-16-Einheiten minus Ersatzpaare, ohne je Zeichen ein Objekt (die Zeile kann Megabytes lang sein).
+        $s = $Line.Substring($cut); $k = $s.Length - [regex]::Matches($s, '[\uD800-\uDBFF][\uDC00-\uDFFF]').Count
+        $tail = " ... ($k more $(if ($k -eq 1) { 'character' } else { 'characters' }))"; $Line = $Line.Substring(0, $cut)
     }
     $Line = $Line -creplace '(\\+)(?=u\{)', '$1$1'
     if ($Line -cmatch '^[\x20-\x7E\t]*$') { return $Line + $tail }
@@ -217,7 +219,8 @@ function ConvertTo-RuleShownLine([string]$Line, [int]$Max = 2000) {
 function Test-RuleHiddenRune([System.Text.Rune]$Rune) {
     $v = $Rune.Value
     if ($v -eq 0x20) { return $false }
-    if ($v -in 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800) { return $true }
+    # FFFD: Ersatz fuer ungueltiges UTF-8 beim Lesen; ohne Markierung saehen verschiedene Bytes gleich aus.
+    if ($v -in 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800, 0xFFFD) { return $true }
     return "$([System.Text.Rune]::GetUnicodeCategory($Rune))" -in 'Control', 'Format', 'LineSeparator', 'ParagraphSeparator', 'SpaceSeparator',
         'NonSpacingMark', 'EnclosingMark', 'PrivateUse', 'OtherNotAssigned'
 }

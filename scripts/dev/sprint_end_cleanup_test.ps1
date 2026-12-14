@@ -162,7 +162,7 @@ try {
     $m = Add-Worktree 'mit'; $f = Add-Worktree 'frei'
     $r = Invoke-Remove "$k,$f" -Remove
     Check 'Komma-Liste mit Ordner-Namen mit Komma: Fehler, nichts entfernt' ($r.Code -eq 2 -and $r.Text -like '*voller Pfad*' -and (Test-Path $m) -and (Test-Path $k) -and (Test-Path $f)) "(Exit $($r.Code): $($r.Text))"
-    $used = @(Get-PSDrive -PSProvider FileSystem | ForEach-Object Name)
+    $used = @(@(Get-PSDrive -PSProvider FileSystem | ForEach-Object Name) + @([System.IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name.Substring(0, 1) }))
     $drive = @([char[]](90..68) | ForEach-Object { "$_" } | Where-Object { $used -notcontains $_ })[0]
     if ($drive) {
         $r = Invoke-Remove "${drive}:\gibtsnicht,$f" -Remove

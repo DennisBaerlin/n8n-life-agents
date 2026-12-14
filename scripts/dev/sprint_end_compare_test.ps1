@@ -138,6 +138,10 @@ try {
     [System.IO.File]::SetLastWriteTime($file, [datetime]'2000-01-01')
     $null = Save-SprintCloseArchiveText $sandbox 's99' 'compare.txt' @(Format-SprintCloseCompare (Run $t))
     Check 'gleiche Ausgabe: die Datei traegt die Zeit dieses Laufs' ([Math]::Abs(([datetime]::Now - [System.IO.File]::GetLastWriteTime($file)).TotalMinutes) -lt 5)
+    [System.IO.File]::SetLastWriteTime($file, [datetime]'2000-01-01')
+    $lock = [System.IO.File]::Open($file, 'Open', 'Read', 'Read')
+    try { $again = Save-SprintCloseArchiveText $sandbox 's99' 'compare.txt' @(Format-SprintCloseCompare (Run $t)) } finally { $lock.Dispose() }
+    Check 'gleiche Ausgabe, Datei von anderem Programm offen: Zeit gesetzt, keine neue Datei' ($again -eq $file -and [Math]::Abs(([datetime]::Now - [System.IO.File]::GetLastWriteTime($file)).TotalMinutes) -lt 5) "($again)"
 
     Write-Host 'Abschluss: Funde vor der Ablage, beides fuer sich:'
     $fake = [pscustomobject]@{ Findings = @('erfundene Abweichung'); Unreadable = @(); Notes = @(); Gaps = @('erfunden') }

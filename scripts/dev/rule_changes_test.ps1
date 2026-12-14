@@ -75,7 +75,15 @@ $bs = [ordered]@{ '.claude/rules/a\b.md' = @('+Regel mit Backslash') }
 $r = Get-RuleChangeReport @('.claude/rules/a\b.md') $bs $def
 Check 'backslash_name_keeps_its_lines' ($r.Zone -ccontains '.claude/rules/a\b.md' -and $r.Text -match '\+Regel mit Backslash') $r.Text
 # Markdown-Zeichen, Richtungswechsel und Umlaut: nichts davon wirkt im Markdown, Steuerzeichen sichtbar.
-Check 'shown_name_has_no_markdown' ((ConvertTo-RuleShownName "a_b*[c](d)~e$([char]0x202E)$([char]0xE4)\x") -ceq 'a&#x5F;b&#x2A;&#x5B;c&#x5D;&#x28;d&#x29;&#x7E;e&#92;u202E&#xE4;&#x5C;x') $null
+Check 'shown_name_has_no_markdown' ((ConvertTo-RuleShownName "a_b*[c](d)~e$([char]0x202E)$([char]0xE4)\x") -ceq 'a&#x5F;b&#x2A;&#x5B;c&#x5D;&#x28;d&#x29;&#x7E;e&#92;u&#x7B;202E&#x7D;&#xE4;&#92;&#92;x') $null
+# Unsichtbares (geschuetztes Leerzeichen) und ein Name, der den Text \u{000A} woertlich traegt, sehen nicht wie andere Namen aus.
+$nb = ConvertTo-RuleShownName "CLAUDE.md$([char]0xA0)"
+Check 'shown_names_stay_distinct' ($nb -ceq 'CLAUDE.md&#92;u&#x7B;00A0&#x7D;' -and
+    [System.Net.WebUtility]::HtmlDecode((ConvertTo-RuleShownName 'x\u{000A}')) -cne [System.Net.WebUtility]::HtmlDecode((ConvertTo-RuleShownName "x`n"))) $nb
+# Schnitt direkt nach dem Beginn eines diff-Blocks: keine Ueberschrift ohne Eintrag, kein leerer Block.
+$pre = "## Protected zone (1)`n`n### <code>CLAUDE.md</code>`n``````diff`n"
+$r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxChars ($pre.Length + 3)
+Check 'cut_drops_empty_heading' ($r.Text -notmatch '#' -and $r.Text -notmatch '```' -and $r.Text -match 'shortened') $r.Text
 $caseDiff = @('diff --git a/docs/reference/UI.md b/docs/reference/UI.md', '@@ -1 +1 @@', '+gross',
     'diff --git a/docs/reference/ui.md b/docs/reference/ui.md', '@@ -1 +1 @@', '+klein')
 $r = Get-RuleChangeReport @('docs/reference/UI.md', 'docs/reference/ui.md') $caseDiff $def
@@ -115,6 +123,11 @@ try {
     Invoke-SandboxGit @('commit', '-qm', 'anfrage mit zeilenumbruch im namen')
     $head9 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head9}:refs/pull/9/head")
+    # Anfrage 10: Regel-Zeile mit einem einzelnen \r in der Mitte.
+    Write-SandboxFile 'CLAUDE.md' "Regel neu`rversteckt`n"
+    Invoke-SandboxGit @('commit', '-qam', 'anfrage mit wagenruecklauf')
+    $head10 = "$(& git -C $work rev-parse HEAD)".Trim()
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head10}:refs/pull/10/head")
     $main = Join-Path $tmp 'main'
     & git clone -q $origin $main *> $null
     $script:patched = @()
@@ -140,6 +153,7 @@ try {
         $saidOk = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4248' -Patch $patch } 6>&1 | Out-String
         $saidBad = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha ('0' * 40) -CheckRunId '4249' -Patch $patch } 6>&1 | Out-String
         $saidOdd = @(& { $script:oddR = Invoke-RuleCheck -Repo 'example/repo' -Number '9' -HeadSha $head9 -CheckRunId '4250' -Patch $patch } 6>&1 | ForEach-Object { "$_" -split "`n" })
+        $crR = (& $call @{ Number = '10'; HeadSha = $head10; CheckRunId = '4252' }).R
         # Ein Fehlertext mit Zeilenumbruch: roh im Summary-Echo, also eine Zeile mit :: am Anfang.
         $saidErr = @(& { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4251' -Patch { param($Uri, $Json) throw "403`n::notice title=fake::from error" } } 6>&1 | ForEach-Object { "$_" -split "`n" })
     } finally { Pop-Location }
@@ -152,8 +166,10 @@ try {
     # er lesbar, der Umbruch als \u000A.
     $oddCmd = @($saidOdd | Where-Object { $_.StartsWith('::') })
     Check 'file_name_is_plain_text' ($script:oddR.Zone.Count -eq 3 -and $oddCmd.Count -eq 3 -and $oddCmd[0] -like '::notice title=changes rules%3A 3 files::*' -and
-        $script:oddR.Text.Contains('### <code>.claude/x&#x60;&#x3C;&#x21;--&#92;u000A&#x3A;&#x3A;notice&#x20;title&#x3D;fake&#x3A;&#x3A;all&#x20;good</code>') -and
-        -not ($script:oddR.Text -match '(?m)^::') -and ($saidOdd -ccontains '### <code>.claude/x`<!--\u000A::notice title=fake::all good</code>')) ($saidOdd -replace '^::', ': :')
+        $script:oddR.Text.Contains('### <code>.claude/x&#x60;&#x3C;&#x21;--&#92;u&#x7B;000A&#x7D;&#x3A;&#x3A;notice&#x20;title&#x3D;fake&#x3A;&#x3A;all&#x20;good</code>') -and
+        -not ($script:oddR.Text -match '(?m)^::') -and ($saidOdd -ccontains '### <code>.claude/x`<!--\u{000A}::notice title=fake::all good</code>')) ($saidOdd -replace '^::', ': :')
+    # Ein einzelnes \r in einer Regel-Zeile: Der Rest der Zeile bleibt sichtbar (pwsh teilte die Ausgabe sonst dort).
+    Check 'lone_cr_keeps_rest_of_rule_line' ($crR.Conclusion -eq 'success' -and $crR.Text.Contains('+Regel neu\rversteckt')) $crR.Text
     # Der Titel als Hinweis an den Lauf, mit kodiertem Doppelpunkt (sonst endet die Eigenschaft title dort); failure als error.
     Check 'notice_with_encoded_title' ($saidOk -match '(?m)^::notice title=changes rules%3A 1 file::Protected zone: 1 file\(s\)') ($saidOk -replace '(?m)^::', ': :')
     Check 'failure_is_error_annotation' ($saidBad -match '(?m)^::error title=computation failed::Could not determine') ($saidBad -replace '(?m)^::', ': :')
@@ -194,9 +210,18 @@ Check 'trigger_only_pull_request_target_on_main' (@([regex]::Matches($on, '(?m)^
 # Die Actions-Policy erlaubt pull_request_target nur fuer rules.yml; ob sie die Sperre auch fuer andere Ablaeufe aufhebt, sagt die
 # Doku nicht. Darum nennt keine andere Ablauf-Datei das Ereignis ausserhalb eines Kommentars (jede Schreibweise von on: zaehlt).
 $namesTarget = { param([string]$Yaml) (($Yaml -split "`n" | ForEach-Object { $_ -replace '(^|\s)#.*$', '' }) -join "`n") -match '\bpull_request_target\b' }
-$targetFiles = @(Get-ChildItem (Join-Path $Root '.github/workflows') -File | Where-Object { $_.Extension -in '.yml', '.yaml' } |
-    Where-Object { & $namesTarget ([System.IO.File]::ReadAllText($_.FullName, $u8)) })
-Check 'only_rules_yml_triggers_pull_request_target' ($targetFiles.Count -eq 1 -and $targetFiles[0].Name -eq 'rules.yml' -and
+# -Force: pwsh unter Linux uebergeht sonst Dateien mit Punkt am Anfang (.x.yml).
+$filesNaming = { param([string]$Dir) @(Get-ChildItem $Dir -File -Force | Where-Object { $_.Extension -in '.yml', '.yaml' } |
+    Where-Object { & $namesTarget ([System.IO.File]::ReadAllText($_.FullName, $u8)) }) }
+$targetFiles = & $filesNaming (Join-Path $Root '.github/workflows')
+$dotDir = Join-Path ([IO.Path]::GetTempPath()) ('rules_dot_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force $dotDir | Out-Null
+try {
+    [System.IO.File]::WriteAllText((Join-Path $dotDir '.x.yml'), "on: pull_request_target`n", $u8)
+    if ($IsWindows) { (Get-Item -Force (Join-Path $dotDir '.x.yml')).Attributes = 'Hidden' }
+    $dotFound = @(& $filesNaming $dotDir).Name
+} finally { Remove-Item -Recurse -Force $dotDir -ErrorAction SilentlyContinue }
+Check 'only_rules_yml_triggers_pull_request_target' ($targetFiles.Count -eq 1 -and $targetFiles[0].Name -eq 'rules.yml' -and $dotFound -ceq '.x.yml' -and
     (& $namesTarget "on: [push, pull_request_target]") -and (& $namesTarget "on:`n  pull_request_target:`n    branches: [main]") -and
     -not (& $namesTarget "# nie pull_request_target`non: push # kein pull_request_target")) @($targetFiles.Name)
 # Ein Job mit if: endete bei falscher Bedingung als skipped und ueberdeckte das Ergebnis am selben Kopf.
@@ -211,7 +236,7 @@ Check 'werte_der_anfrage_nur_ueber_env' ($run -and $run -notmatch '\$\{\{' -and 
     $wf -match 'PR_NUMBER: \$\{\{ github\.event\.pull_request\.number \}\}' -and $wf -match 'CHECK_RUN_ID: \$\{\{ job\.check_run_id \}\}' -and
     $wf -match 'RUN_REF: \$\{\{ github\.ref \}\}' -and $run -match 'Invoke-RuleWorkflow' -and $run -match '-SummaryFile \$env:GITHUB_STEP_SUMMARY') $run
 Check 'job_name_compute_rule_changes' ($wf -match '(?m)^  compute-rule-changes:') $null
-$ignores = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml | Where-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) -match 'zizmor: ignore\[dangerous-triggers\]' })
+$ignores = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml -Force | Where-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) -match 'zizmor: ignore\[dangerous-triggers\]' })
 Check 'zizmor_vermerk_nur_hier_und_einmal' ($ignores.Count -eq 1 -and $ignores[0].Name -eq 'rules.yml' -and @([regex]::Matches($wf, 'zizmor: ignore')).Count -eq 1) @($ignores.Name)
 Check 'keine_zizmor_konfiguration' (-not (Test-Path (Join-Path $Root 'zizmor.yml')) -and -not (Test-Path (Join-Path $Root '.github/zizmor.yml'))) $null
 

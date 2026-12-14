@@ -30,22 +30,16 @@ $ErrorActionPreference = 'Stop'
 class SprintMergeRejected : System.Exception { SprintMergeRejected([string]$m) : base($m) {} }
 function Stop-SprintMerge([string]$Message) { throw [SprintMergeRejected]::new($Message) }
 
+# Nur wo die Ausgabe samt stderr gezeigt wird (git merge) oder Exit 1 eine Antwort ist; sonst Invoke-SprintGit (wirft, Exit 2).
 function Invoke-MergeGit([string]$Dir, [string[]]$GitArgs) {
     $out = @(& git -C $Dir @GitArgs 2>&1 | ForEach-Object { "$_" })
     return [pscustomobject]@{ Code = $LASTEXITCODE; Out = $out }
 }
 
-# Wie Invoke-MergeGit, aber jeder Exit ausser 0 ist ein Fehler (Exit 2), nie eine Ablehnung mit falschem Grund.
-function Get-MergeGitOut([string]$Dir, [string[]]$GitArgs) {
-    $r = Invoke-MergeGit $Dir $GitArgs
-    if ($r.Code -ne 0) { throw "git $($GitArgs -join ' ') fehlgeschlagen (Exit $($r.Code)): $(@($r.Out | Select-Object -First 2) -join ' | ')" }
-    return , $r.Out
-}
-
 # Ordner, in dem $Ref ausgecheckt ist; '' ohne.
 function Get-MergeWorktree([string]$Main, [string]$Ref) {
     $path = ''
-    foreach ($line in (Get-MergeGitOut $Main @('worktree', 'list', '--porcelain'))) {
+    foreach ($line in (Invoke-SprintGit $Main @('worktree', 'list', '--porcelain'))) {
         if ($line.StartsWith('worktree ', [StringComparison]::Ordinal)) { $path = $line.Substring(9) }
         elseif ($line -ceq "branch $Ref") { return $path }
     }
@@ -57,8 +51,8 @@ function Get-MergeWorktree([string]$Main, [string]$Ref) {
 # --ancestry-path zusammen mit --first-parent findet keinen Weg ueber einen zweiten Elter: darum zwei Listen und ihre Schnittmenge.
 function Get-MergeCommit([string]$Dir, [string]$Head, [string]$Target) {
     $after = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    foreach ($c in (Get-MergeGitOut $Dir @('rev-list', '--ancestry-path', "$Head..$Target"))) { $null = $after.Add($c) }
-    $hit = @((Get-MergeGitOut $Dir @('rev-list', '--first-parent', "$Head..$Target")) | Where-Object { $after.Contains($_) })
+    foreach ($c in @(Invoke-SprintGit $Dir @('rev-list', '--ancestry-path', "$Head..$Target"))) { $null = $after.Add($c) }
+    $hit = @(@(Invoke-SprintGit $Dir @('rev-list', '--first-parent', "$Head..$Target")) | Where-Object { $after.Contains($_) })
     if (-not $hit.Count) { throw "Einspiel-Commit für $Head nicht gefunden." }
     return $hit[-1]
 }
@@ -80,7 +74,8 @@ try {
     $pass = @{}; if ($MainRoot) { $pass.MainRoot = $main }
     $readHead = {
         $r = Invoke-MergeGit $main @('rev-parse', '--verify', '--quiet', "refs/heads/$Branch")
-        if ($r.Code -ne 0 -or "$($r.Out[0])" -notmatch '^[0-9a-f]{40}$') { Stop-SprintMerge "Zweig $Branch nicht lesbar." }
+        if ($r.Code -eq 1) { Stop-SprintMerge "Zweig $Branch gibt es nicht." }
+        if ($r.Code -ne 0 -or "$($r.Out[0])" -notmatch '^[0-9a-f]{40}$') { throw "git rev-parse refs/heads/$Branch fehlgeschlagen (Exit $($r.Code))." }
         "$($r.Out[0])"
     }
     # Den Stand vor und nach der Pruefung festhalten: Committet die Session dazwischen, spielte ein Merge per Name Ungeprueftes ein.
@@ -94,18 +89,16 @@ try {
 
     $dir = Get-MergeWorktree $main "refs/heads/$target"
     if (-not $dir) { Stop-SprintMerge "Kein Arbeitsordner für ${target}: erst .\scripts\dev\sprint_integ_worktree.ps1 -Sprint $Sprint." }
-    $dirty = Get-MergeGitOut $dir @('status', '--porcelain')
+    $dirty = @(Invoke-SprintGit $dir @('status', '--porcelain'))
     if ($dirty.Count) { Stop-SprintMerge "Sammel-Ordner $dir nicht sauber, erst committen oder klären:`n$($dirty -join "`n")" }
-    $any = Get-MergeGitOut $dir @('rev-list', '--count', "$start..$head")
+    $any = @(Invoke-SprintGit $dir @('rev-list', '--count', "$start..$head"))
     if ([int]"$($any[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat keine eigenen Commits seit dem Abzweig $($start.Substring(0, 12)); nichts einzuspielen." }
-    $integHead = "$((Get-MergeGitOut $dir @('rev-parse', 'HEAD'))[0])"
+    $integHead = "$(@(Invoke-SprintGit $dir @('rev-parse', 'HEAD'))[0])"
     # Nur bis zum Abzweig: $head ist echter Nachfahre von $start und laege dann in diesem Bereich.
-    if ((Get-MergeGitOut $dir @('rev-list', '--first-parent', "$start..$integHead")) -ccontains $head) {
+    if (@(Invoke-SprintGit $dir @('rev-list', '--first-parent', "$start..$integHead")) -ccontains $head) {
         Stop-SprintMerge "Kopf von $Branch ($($head.Substring(0, 12))) liegt auf der ersten Eltern-Linie von ${target} (vorgespult oder nur hereingeholt): kein Einspiel-Commit; nichts eingetragen. Platz freigeben: .\scripts\dev\sprint_slot.ps1 -Fertig -Paket $Package"
     }
-    $anc = (Invoke-MergeGit $dir @('merge-base', '--is-ancestor', $head, $integHead)).Code
-    if ($anc -notin 0, 1) { throw "git merge-base --is-ancestor fehlgeschlagen (Exit $anc)." }
-    $inside = $anc -eq 0
+    $inside = Test-SprintAncestor $dir $head $integHead
     $merge = ''
     if ($inside) {
         # Einspiel-Commit dieses Pakets: zweiter Elter genau der Kopf (so fuehrt das Skript zusammen, auch ein von Hand aufgeloester
@@ -120,27 +113,29 @@ try {
     # Eigene Commits wie die Messreihe (Get-SprintCloseOwnFiles: erste Eltern-Linie, ohne Merges), dazu ohne den Stand von integ vor
     # dem Einspielen: Was die Session aus integ oder main hereingeholt hat, ist nicht ihre Arbeit.
     $before = if ($inside) { "$merge^1" } else { $integHead }
-    $own = Get-MergeGitOut $dir @('rev-list', '--count', '--first-parent', '--no-merges', $head, "^$start", "^$before")
+    $own = @(Invoke-SprintGit $dir @('rev-list', '--count', '--first-parent', '--no-merges', $head, "^$start", "^$before"))
     if ([int]"$($own[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat keine eigenen Commits gegenüber dem Abzweig $($start.Substring(0, 12)) und ${target} (gezählt wie die Messreihe: erste Eltern-Linie des Zweigs, ohne Merges); nichts einzuspielen." }
     if (-not $inside) {
         $m = Invoke-MergeGit $dir @('merge', '--no-ff', '-m', "Merge branch '$Branch' into $target", $head)
         if ($m.Code -ne 0) {
             foreach ($l in $m.Out) { Write-Output $l }
-            $conflicts = (Invoke-MergeGit $dir @('diff', '--name-only', '--diff-filter=U')).Out
+            $conflicts = @(Invoke-SprintGit $dir @('diff', '--name-only', '--diff-filter=U'))
             if ($conflicts.Count) {
                 Stop-SprintMerge "Konflikt in $dir ($($conflicts -join ', ')): von Hand auflösen und committen, dann denselben Aufruf wiederholen."
             }
             Stop-SprintMerge "Ein Haken hat das Einspielen abgelehnt (Meldung oben). Im Sammel-Ordner zurücknehmen: git -C `"$dir`" merge --abort"
         }
-        $merge = "$((Get-MergeGitOut $dir @('rev-parse', 'HEAD'))[0])"
+        $merge = "$(@(Invoke-SprintGit $dir @('rev-parse', 'HEAD'))[0])"
         Write-Output "Eingespielt: $Branch in $target."
     } else {
         Write-Output "Schon eingespielt: $Branch ($($head.Substring(0, 12))) steckt in $target; nur nachgetragen."
     }
     $line = Add-JournalLine $main 'Einspielen' "$Sprint-$Package $($head.Substring(0, 12))" "$Branch in $target ($($merge.Substring(0, 12)))" -NurEinmal
     Write-Output $(if ($line) { "Tagebuch: $line" } else { 'Tagebuch: Zeile stand schon da.' })
-    $after = Get-MergeGitOut $dir @('status', '--porcelain')
-    if ($after.Count) { Write-Output "Neu erzeugt und unkommittet im Sammel-Ordner, erst committen:`n$($after -join "`n")" }
+    # Nur ein Hinweis: Eingespielt und eingetragen ist schon, ein Fehler hier haelt Platz und Messung nicht auf.
+    $after = @(& git -C $dir status --porcelain 2>$null)
+    if ($LASTEXITCODE -ne 0) { Write-Output "Hinweis: git status im Sammel-Ordner fehlgeschlagen (Exit $LASTEXITCODE); neu erzeugte Dateien selbst prüfen." }
+    elseif ($after.Count) { Write-Output "Neu erzeugt und unkommittet im Sammel-Ordner, erst committen:`n$($after -join "`n")" }
 
     if ("$($entry.state)" -ne 'fertig') {
         & (Join-Path $PSScriptRoot 'sprint_slot.ps1') -Fertig -Paket $Package -SessionId $SessionId @pass

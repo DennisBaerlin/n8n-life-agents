@@ -12,9 +12,18 @@
 
 $LocalFullRunMinReason = 15
 
-# Haken der Stufe manual, deren Skript die Sperre ruft: pre_push_check.ps1 ueberspringt sie lokal (laufen in CI, siehe
-# scripts/ci_prek_shard.ps1 -Elsewhere), statt mitten im Lauf abzubrechen.
-$LocalFullRunHooks = @('db-test', 'schema-upgrade-test', 'apt-repo-test')
+# Die eine Liste der Skripte, die einen vollen Lauf starten, mit ihrem Haken der Stufe manual ('' = ohne eigenen Haken; der
+# Test-Verbund startet aus den Suiten). Jedes ruft die Sperre vor dem ersten Docker-Schritt; scripts/dev/local_runs_test.ps1
+# prueft das als Text, auch dass jedes Skript mit Sperr-Aufruf hier steht.
+$LocalFullRunScripts = [ordered]@{
+    'scripts/db_test.ps1'                  = 'db-test'
+    'scripts/dev/schema_upgrade_test.ps1'  = 'schema-upgrade-test'
+    'scripts/dev/apt_repo_test.ps1'        = 'apt-repo-test'
+    'scripts/dev/bootstrap_test_stack.ps1' = ''
+}
+# Haken dieser Skripte: pre_push_check.ps1 ueberspringt sie lokal (laufen in CI, siehe scripts/ci_prek_shard.ps1 -Elsewhere), statt
+# mitten im Lauf abzubrechen.
+$LocalFullRunHooks = @($LocalFullRunScripts.Values | Where-Object { $_ })
 
 # Owner-Fenster offen? Dieselbe Suche wie die Hooks (nur .claude/owner_grant.txt im Haupt-Checkout, abgelaufen = zu, Fehler = zu).
 function Test-OwnerWindowOpen {

@@ -124,6 +124,7 @@ try {
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p1', '-SessionId', $Lead, '-InUsePorts', '55432,5681') + $common)
     $d1 = Read-SprintBrief $briefPath
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'model: opus' -and $r.Out -match 'effort: high' -and $r.Out -match 'source_branch: main') '26_belegen_nennt_start_werte'
+    Assert-That ($r.Out -match '-Laeuft -Paket p1 -Id <[^>]+> -Branch <[^>]+>') '26b_belegen_nennt_laeuft_mit_zweig'
     Assert-That ($d1.start.branch -eq 'main' -and $d1.start.commit -eq $mainHead -and $d1.start.db_port -eq 55433 -and $d1.start.n8n_port -eq 5682 -and (Test-SprintBrief $briefPath)) '27_brief_mit_start_und_intakt'
     Assert-That ((Get-TestPackage 'p1').state -eq 'belegt' -and [IO.File]::ReadAllText($res, $Utf8) -match 'dbport-55433' -and [IO.File]::ReadAllText($res, $Utf8) -match 'n8nport-5682') '28_belegt_und_ports_reserviert'
     $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'p1', '-SessionId', $Lead) + $briefArgs + $common)
@@ -133,8 +134,14 @@ try {
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p3', '-SessionId', $Lead, '-InUsePorts', '') + $common)
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'Höchstzahl' -and (Get-TestPackage 'p3').state -eq 'bereit') '31_hoechstzahl_lehnt_ab'
     $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-SessionId', $Lead) + $common)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match '-Branch' -and (Get-TestPackage 'p1').state -eq 'belegt') '32a_laeuft_ohne_zweig_abgelehnt'
+    $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-Branch', 'feat/p1', '-SessionId', $Lead) + $common)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'feat/p1' -and (Get-TestPackage 'p1').state -eq 'belegt' -and -not (Get-TestPackage 'p1').branch) '32b_unbekannter_zweig_abgelehnt'
+    Invoke-SandboxGit @('branch', 'feat/p1')
+    $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-Branch', 'feat/p1', '-SessionId', $Lead) + $common)
     # Fall 31 warf innerhalb der Sperre: ein normales Ende, keine tote Sperre.
     Assert-That ($r.Code -eq 0 -and $r.Out -notmatch 'Tote Sperre' -and (Get-TestPackage 'p1').state -eq 'laeuft' -and (Get-TestPackage 'p1').session -eq 'local_cccc0003') '32_laeuft_ohne_falschmeldung'
+    Assert-That ((Get-TestPackage 'p1').branch -ceq 'feat/p1') '32c_zweig_im_register'
     $r = Invoke-Cli 'sprint_lead' (@('-Abmelden', '-SessionId', $Lead, '-MainRoot', $sandbox))
     Assert-That ($r.Code -ne 0 -and (Get-SprintLead $sandbox)) '33_abmelden_mit_belegtem_platz_abgelehnt'
     $r = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'p1', '-SessionId', $Lead) + $common)

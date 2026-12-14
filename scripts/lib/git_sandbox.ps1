@@ -31,6 +31,26 @@ function Initialize-GitSandbox([string]$Dir) {
     if ($LASTEXITCODE -ne 0) { throw "core.autocrlf im Wegwerf-Repo nicht setzbar: $Dir" }
 }
 
+# Repair-SharedWorktreeConfig [-Dir] -> entfernt ein falsches core.worktree aus der gemeinsamen Config und gibt den Wert zurueck
+# ($null, wenn nichts falsch war). Falsch ist jeder Wert ausser dem Hauptordner selbst: Dann arbeitet jeder Ordner ohne eigenes
+# core.worktree auf dem genannten Ordner. Liegt die Verwaltung nicht in <Hauptordner>/.git (bare, --separate-git-dir), bleibt sie
+# unberuehrt: Dort kann der Eintrag gewollt sein. Waechter am Ende aller Haken: scripts/git_config_guard.ps1.
+function Repair-SharedWorktreeConfig([string]$Dir = '.') {
+    $common = [string](& git -C $Dir rev-parse --path-format=absolute --git-common-dir)
+    if ($LASTEXITCODE -ne 0 -or -not $common) { throw "git-Verwaltung von $Dir nicht lesbar" }
+    $common = [System.IO.Path]::GetFullPath($common).TrimEnd('\', '/')
+    if ((Split-Path $common -Leaf) -ne '.git') { return $null }
+    $cfg = Join-Path $common 'config'
+    $value = [string](& git config --file $cfg --get core.worktree)
+    if (-not $value) { return $null }
+    $main = Split-Path $common -Parent
+    $full = if ([System.IO.Path]::IsPathRooted($value)) { $value } else { Join-Path $common $value }
+    if ([System.IO.Path]::GetFullPath($full).TrimEnd('\', '/') -eq $main) { return $null }
+    & git config --file $cfg --unset-all core.worktree
+    if ($LASTEXITCODE -ne 0) { throw "core.worktree in $cfg nicht entfernbar" }
+    return $value
+}
+
 # Invoke-SandboxGit <args> [-Dir] -> git im Wegwerf-Repo (Standard: $sandbox des Aufrufers), wirft bei Exit-Code != 0.
 function Invoke-SandboxGit([string[]]$GitArgs, [string]$Dir = $sandbox) {
     $out = @(& git -C $Dir -c user.name=Test -c user.email=test@example.com -c core.autocrlf=false @GitArgs 2>&1)

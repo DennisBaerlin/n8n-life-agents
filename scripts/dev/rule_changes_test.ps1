@@ -158,7 +158,11 @@ try {
     Initialize-GitSandbox $work
     $script:sandbox = $work
     Write-SandboxFile 'CLAUDE.md' "Regel`n"; Write-SandboxFile 'README.md' "Text`n"
-    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-qm', 'basis')
+    Invoke-SandboxGit @('add', '-A')
+    # Unter-Repository an einem Regel-Pfad (nur im Index; der leere Ordner haelt es fuer commit -a als nicht ausgecheckt).
+    Invoke-SandboxGit @('update-index', '--add', '--cacheinfo', "160000,$('2' * 40),.claude/skills/vendor")
+    New-Item -ItemType Directory -Force (Join-Path $work '.claude/skills/vendor') | Out-Null
+    Invoke-SandboxGit @('commit', '-qm', 'basis')
     Invoke-SandboxGit @('remote', 'add', 'origin', $origin)
     Invoke-SandboxGit @('push', '-q', 'origin', 'main')
     Invoke-SandboxGit @('checkout', '-qb', 'feat/x')
@@ -213,20 +217,34 @@ try {
     Invoke-SandboxGit @('commit', '-qm', 'anfrage mit wagenruecklauf im namen')
     $head15 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head15}:refs/pull/15/head")
-    # Anfrage 16: Datei mit dem Byte 0xFF im Namen (kein UTF-8). Rohe Bytes nur ueber stdin, ein Argument waere schon UTF-16.
-    $psi = [System.Diagnostics.ProcessStartInfo]::new('git')
-    foreach ($a in @('-c', 'core.protectNTFS=false', 'update-index', '-z', '--index-info')) { $psi.ArgumentList.Add($a) }
-    $psi.WorkingDirectory = $work; $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardError = $true
-    $entry = [System.Text.Encoding]::Latin1.GetBytes("100644 $blob`t.claude/rules/c$([char]0xFF)d.md`0")
-    $proc = [System.Diagnostics.Process]::Start($psi)
-    try {
-        $proc.StandardInput.BaseStream.Write($entry, 0, $entry.Length); $proc.StandardInput.Close()
-        $errText = $proc.StandardError.ReadToEnd(); $proc.WaitForExit()
-        if ($proc.ExitCode -ne 0) { throw "git update-index --index-info fehlgeschlagen: $errText" }
-    } finally { $proc.Dispose() }
+    # Index-Eintrag mit Namen aus rohen Bytes (Latin-1 hier = Bytes): nur ueber stdin, ein Argument waere schon UTF-16. Modus 0 loescht.
+    $indexInfo = {
+        param([string]$Line)
+        $psi = [System.Diagnostics.ProcessStartInfo]::new('git')
+        foreach ($a in @('-c', 'core.protectNTFS=false', 'update-index', '-z', '--index-info')) { $psi.ArgumentList.Add($a) }
+        $psi.WorkingDirectory = $work; $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardError = $true
+        $entry = [System.Text.Encoding]::Latin1.GetBytes("$Line`0")
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        try {
+            $proc.StandardInput.BaseStream.Write($entry, 0, $entry.Length); $proc.StandardInput.Close()
+            $errText = $proc.StandardError.ReadToEnd(); $proc.WaitForExit()
+            if ($proc.ExitCode -ne 0) { throw "git update-index --index-info fehlgeschlagen: $errText" }
+        } finally { $proc.Dispose() }
+    }
+    # Anfrage 16: Regel-Datei mit dem Byte 0xFF im Namen (kein UTF-8).
+    $badName = ".claude/rules/c$([char]0xFF)d.md"
+    & $indexInfo "100644 $blob`t$badName"
     Invoke-SandboxGit @('commit', '-qm', 'anfrage mit ungueltigem byte im namen')
     $head16 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head16}:refs/pull/16/head")
+    # Anfrage 17: Das Unter-Repository .claude/skills/vendor wird ein Ordner; dazu eine Nicht-Regel-Datei ohne UTF-8-Namen.
+    & $indexInfo "0 $('0' * 40)`t$badName"
+    Invoke-SandboxGit @('rm', '-q', '--cached', '--', '.claude/skills/vendor')
+    Invoke-SandboxGit @('update-index', '--add', '--cacheinfo', "100644,$blob,.claude/skills/vendor/SKILL.md")
+    & $indexInfo "100644 $blob`tassets/caf$([char]0xE9).png"
+    Invoke-SandboxGit @('commit', '-qm', 'anfrage unter-repository wird ordner')
+    $head17 = "$(& git -C $work rev-parse HEAD)".Trim()
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head17}:refs/pull/17/head")
     $main = Join-Path $tmp 'main'
     & git clone -q $origin $main *> $null
     $script:patched = @()
@@ -259,6 +277,7 @@ try {
         $subR = (& $call @{ Number = '14'; HeadSha = $head14; CheckRunId = '4256' }).R
         $crNameR = (& $call @{ Number = '15'; HeadSha = $head15; CheckRunId = '4257' }).R
         $byteNameR = (& $call @{ Number = '16'; HeadSha = $head16; CheckRunId = '4258' }).R
+        $venR = (& $call @{ Number = '17'; HeadSha = $head17; CheckRunId = '4259' }).R
         # Ein Fehlertext mit Zeilenumbruch: roh im Summary-Echo, also eine Zeile mit :: am Anfang.
         $saidErr = @(& { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4251' -Patch { param($Uri, $Json) throw "403`n::notice title=fake::from error" } } 6>&1 | ForEach-Object { "$_" -split "`n" })
     } finally { Pop-Location }
@@ -280,14 +299,19 @@ try {
     # Datei wird Ordner: Unter CLAUDE.md steht nur die geloeschte Zeile der Datei, nicht der Inhalt aus dem Ordner.
     $dirPart = if ($dirR.Text -match '(?s)### <code>CLAUDE\.md</code>\n(.*?)(?=\n###|\n## |$)') { $Matches[1] } else { '' }
     Check 'file_turned_directory_keeps_own_lines' ($dirR.Conclusion -eq 'success' -and $dirPart.Contains('-Regel') -and -not $dirPart.Contains('Neue Regel')) $dirR.Text
-    # Link und Unter-Repository: beide Seiten unter CLAUDE.md (das Unter-Repository faellt nicht unter den Ordner-Ausschluss).
+    # Datei wird Link oder Unter-Repository: beide Seiten unter CLAUDE.md (Typwechsel, zwei Abschnitte, keine Namen unter CLAUDE.md/).
     Check 'file_turned_link_or_submodule_keeps_both_sides' ($linkR.Conclusion -eq 'success' -and $linkR.Text.Contains("-Regel`n+Neue Regel") -and
         $subR.Conclusion -eq 'success' -and $subR.Text.Contains("-Regel`n+Subproject commit $('1' * 40)")) "$($linkR.Text)`n----`n$($subR.Text)"
     # \r im Namen: zaehlt als Regel-Datei, Name mit sichtbarem \r, ihre Zeile steht da.
     Check 'cr_in_rule_name_counts' ($crNameR.Conclusion -eq 'success' -and $crNameR.Zone -ccontains ".claude/rules/a`rb.md" -and
         $crNameR.Text.Contains("### <code>.claude/rules/a&#92;u&#x7B;000D&#x7D;b.md</code>`n" + '```diff' + "`n+Neue Regel")) "$($crNameR.Title) $($crNameR.Text)"
-    # Ein Name ohne gueltiges UTF-8 ist ein lauter Fehler: Als U+FFFD gelesen traefe er im Diff nichts oder fiele mit einem echten
-    # U+FFFD-Namen zusammen.
+    # Unter-Repository wird Ordner (echtes git): unter dem Pfad nur seine Zeile, die Datei im Ordner unter eigenem Namen; ein Name ohne
+    # UTF-8 ausserhalb der Regel-Dateien stoert nicht.
+    $venPart = if ($venR.Text -match '(?s)### <code>\.claude/skills/vendor</code>\n(.*?)(?=\n###|\n## |$)') { $Matches[1] } else { '' }
+    Check 'submodule_turned_directory_real_git' ($venR.Conclusion -eq 'success' -and $venPart.Contains("-Subproject commit $('2' * 40)") -and
+        -not $venPart.Contains('Neue Regel') -and $venR.Zone -ccontains '.claude/skills/vendor/SKILL.md') "$($venR.Title) $($venR.Summary) $($venR.Text)"
+    # Ein Regel-Dateiname ohne gueltiges UTF-8 ist ein lauter Fehler: Als U+FFFD gelesen traefe er im Diff nichts oder fiele mit einem
+    # echten U+FFFD-Namen zusammen.
     Check 'non_utf8_name_fails' ($byteNameR.Conclusion -eq 'failure' -and $byteNameR.Title -like '*computation failed*' -and
         $byteNameR.Summary -like '*not UTF-8*') "$($byteNameR.Conclusion) $($byteNameR.Title) $($byteNameR.Summary)"
     # Ein \r in einer Regel-Zeile: Der Rest der Zeile bleibt sichtbar (pwsh teilte die Ausgabe sonst dort); jedes \r erscheint, auch am

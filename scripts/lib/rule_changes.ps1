@@ -61,14 +61,24 @@ function Get-RuleChangedFiles([string]$Range) {
         if ($LASTEXITCODE -ne 0) { throw "git diff $Range failed" }
         $bytes = [System.IO.File]::ReadAllBytes($out)
     } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
-    return [pscustomobject]@{ Files = @(ConvertFrom-RuleNameList $bytes) }
+    $names = @(ConvertFrom-RuleNameList $bytes)
+    return [pscustomobject]@{ Files = @($names | Where-Object Ok | ForEach-Object Name); NotUtf8 = @($names | Where-Object { -not $_.Ok } | ForEach-Object Name) }
 }
 
-# Namen aus `git ... --name-only -z`, streng als UTF-8 und ohne BOM-Erkennung (ReadAllText schnitte ein U+FEFF am Anfang ab): Ein
-# Name ohne gueltiges UTF-8 waere sonst U+FFFD und fiele mit einem echten U+FFFD-Namen zusammen, eine Datei bliebe ungezeigt.
+# Namen aus `git ... --name-only -z`, je Name streng als UTF-8 und ohne BOM-Erkennung (ReadAllText schnitte ein U+FEFF am Anfang
+# ab). -> @{ Name; Ok }; ohne gueltiges UTF-8 Ok = $false und Name locker gelesen (U+FFFD): So koennte er mit einem echten
+# U+FFFD-Namen zusammenfallen, und eine Datei bliebe ungezeigt; der Aufrufer entscheidet, ob das eine Regel-Datei trifft.
 function ConvertFrom-RuleNameList([byte[]]$Bytes) {
-    $text = try { [System.Text.UTF8Encoding]::new($false, $true).GetString($Bytes) } catch [System.Text.DecoderFallbackException] { throw 'A changed file name is not UTF-8' }
-    return @($text.Split([char]0) | Where-Object { $_ })
+    $strict = [System.Text.UTF8Encoding]::new($false, $true); $loose = [System.Text.UTF8Encoding]::new($false, $false); $s = 0
+    while ($s -lt $Bytes.Length) {
+        $e = [Array]::IndexOf($Bytes, [byte]0, $s); if ($e -lt 0) { $e = $Bytes.Length }
+        if ($e -gt $s) {
+            $name = try { $strict.GetString($Bytes, $s, $e - $s) } catch [System.Text.DecoderFallbackException] { $null }
+            if ($null -eq $name) { [pscustomobject]@{ Name = $loose.GetString($Bytes, $s, $e - $s); Ok = $false } }
+            else { [pscustomobject]@{ Name = $name; Ok = $true } }
+        }
+        $s = $e + 1
+    }
 }
 
 # Nur die Abschnitte der Datei $File aus dem Diff ueber ":(literal)$File" ($Paths: --name-only -z derselben Pfadangabe). Der Pfad
@@ -204,8 +214,10 @@ function Invoke-RuleCheck {
         if ($got -ne $HeadSha) { throw "Head of the pull request is now $got instead of $HeadSha (newer state, its own run follows)" }
         $range = "HEAD...$HeadSha"
         $c = Get-RuleChangedFiles $range
-        # Zeilen je Regel-Datei einzeln (Pfad woertlich): kein Zuordnen ueber Kopfzeilen, die git fuer besondere Namen escaped.
         $def = Get-ProcessDef
+        # Ein Name ohne gueltiges UTF-8 zaehlt nur, wenn er als Regel-Datei eingeordnet wuerde; dann laut, sonst bliebe er ungezeigt.
+        if (@($c.NotUtf8 | Where-Object { Get-RuleChangeClass $_ $def }).Count) { throw 'A changed rule file name is not UTF-8' }
+        # Zeilen je Regel-Datei einzeln (Pfad woertlich): kein Zuordnen ueber Kopfzeilen, die git fuer besondere Namen escaped.
         $diff = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
         # Ausgabe ueber --output in eine Datei und nur an \n geteilt: pwsh teilt die Ausgabe nativer Programme auch an einem einzelnen
         # \r, der Rest einer Regel-Zeile fiele dann still weg. Jedes \r bleibt und erscheint als \u{000D}, auch am Zeilenende: Ein
@@ -217,10 +229,12 @@ function Invoke-RuleCheck {
         try {
             foreach ($f in $ordered) {
                 $bytes = Get-RuleFileDiff $range @(":(literal)$f") $out
-                if ((Get-RuleDiffSections $bytes).Count -gt 1) {
+                if ([System.Text.Encoding]::Latin1.GetString($bytes).Contains("`ndiff --git ")) {
                     & git -c core.quotepath=off diff --no-ext-diff --no-renames --name-only -z "--output=$out" $range -- ":(literal)$f"
                     if ($LASTEXITCODE -ne 0) { throw "git diff --name-only $range failed for one file" }
-                    $bytes = Select-RuleOwnSections $bytes @(ConvertFrom-RuleNameList ([System.IO.File]::ReadAllBytes($out))) $f
+                    $own = @(ConvertFrom-RuleNameList ([System.IO.File]::ReadAllBytes($out)))
+                    if (@($own | Where-Object { -not $_.Ok }).Count) { throw 'A changed file name below a rule file is not UTF-8' }
+                    $bytes = Select-RuleOwnSections $bytes @($own | ForEach-Object Name) $f
                 }
                 # Eine geaenderte Datei hat immer mindestens den Kopf "diff --git"; leer heisst, der Name traf nichts (still waere das
                 # "keine Textzeile").

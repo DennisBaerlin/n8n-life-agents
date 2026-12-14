@@ -27,9 +27,13 @@ function Get-ProtectedZone($Def = (Get-ProcessDef)) {
 }
 
 # Die Zone als zwei Muster, fuer viele Pfade auf einmal: @($pfade -match $z.Include) -notmatch $z.Exclude.
+# Eine einzeln genannte Datei (include ohne *) gilt gegen exclude: So kommt ein einzelner Waechter-Test in die Zone, ohne dass
+# alle Tests es tun. Darum steht die Ausnahme im Exclude-Muster selbst, nicht in jedem Aufrufer.
 function Get-ProtectedRegex($Def = (Get-ProcessDef)) {
     $zone = Get-ProtectedZone $Def
     $exclude = @($zone.exclude | Where-Object { $_ } | ForEach-Object { ConvertTo-CiGlobRegex $_ }) -join '|'
+    $named = @($zone.include.path | Where-Object { $_ -and $_ -notmatch '[*?]' } | ForEach-Object { ConvertTo-CiGlobRegex $_ }) -join '|'
+    if ($exclude -and $named) { $exclude = "^(?!(?:$named))(?:$exclude)" }
     return @{
         Include = @($zone.include | ForEach-Object { ConvertTo-CiGlobRegex $_.path }) -join '|'
         Exclude = if ($exclude) { $exclude } else { '(?!)' }

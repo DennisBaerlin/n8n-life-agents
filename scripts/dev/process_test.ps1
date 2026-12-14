@@ -448,6 +448,15 @@ foreach ($p in 'CLAUDE.md', '.github/workflows/ci.yml', 'scripts/dev/answer_guar
 foreach ($p in 'scripts/dev/process_test.ps1', 'docs/reference/scripts.md', 'tests/mock_llm/server.js', 'README.md') {
     Check "frei $p" (-not (Test-ProtectedPath $p))
 }
+# Eine einzeln genannte Datei gilt gegen exclude, ein Muster nicht; die anderen Dateien unter dem exclude bleiben frei.
+$copy = Get-ProcessDef
+$copy.protected_zone.include += [pscustomobject]@{ path = 'scripts/dev/journal_test.ps1' }
+$copy.protected_zone.include += [pscustomobject]@{ path = 'tests/mock_llm/**' }
+Check 'einzeln_genannt_gegen_exclude' (Test-ProtectedPath 'scripts/dev/journal_test.ps1' $copy) $null
+Check 'einzeln_genannt_andere_bleiben_frei' (-not (Test-ProtectedPath 'scripts/dev/sprint_start_test.ps1' $copy)) $null
+Check 'muster_gilt_nicht_gegen_exclude' (-not (Test-ProtectedPath 'tests/mock_llm/server.js' $copy)) $null
+$z = Get-ProtectedRegex $copy
+Check 'einzeln_genannt_im_listen_muster' ((@(@('scripts/dev/journal_test.ps1', 'scripts/dev/sprint_start_test.ps1') -match $z.Include) -notmatch $z.Exclude) -join ',' -ceq 'scripts/dev/journal_test.ps1') $null
 foreach ($p in (Join-Path $Root 'CLAUDE.md'), 'docs/../CLAUDE.md', 'CLAUDE.md.', 'CLAUDE.md ', 'CLAUDE.md::$DATA', '') {
     $threw = $false; try { Test-ProtectedPath $p | Out-Null } catch { $threw = $true }
     Check "kein_repo_pfad_wirft '$p'" $threw

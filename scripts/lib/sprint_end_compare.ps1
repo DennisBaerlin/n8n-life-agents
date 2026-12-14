@@ -14,6 +14,8 @@ $SprintClosePullRequest = [ordered]@{
     required_approving_review_count = 'keine Freigabe'
     require_code_owner_review       = 'keine Freigabe durch den Code-Owner'
     require_last_push_approval      = 'keine Freigabe nach dem letzten Push'
+    # GitHub-Standard laut Doku, Vorschau; betrifft nur Copilot-Anfragen ohne Person. Soll: wahr.
+    require_extra_approval_for_unattributed_changes = 'keine weitere Freigabe für Änderungen ohne Person (Copilot)'
 }
 $SprintCloseGaps = @(
     'wer die Regeln umgehen darf (Ausnahmen)', 'Zahl der Deploy-Schlüssel', 'Namen der Umgebungs-Schlüssel', 'Rechte der Pakete im Register',

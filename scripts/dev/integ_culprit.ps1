@@ -31,7 +31,7 @@ function Invoke-Git([string[]]$GitArgs) {
 # Geaenderte Namen eines Eintrags roh per -z, nur an NUL geteilt (Get-GitChangedFiles laeuft im aktuellen Ordner).
 function Get-ItemFiles([string[]]$Range) {
     Push-Location $repo
-    try { $c = Get-GitChangedFiles $Range } finally { Pop-Location }
+    try { $c = Get-GitChangedFiles $Range 2>$null 3>$null } finally { Pop-Location }   # Grund nennt Stop-Undecided einmal
     if (-not $c.Ok) { throw "git diff $($Range -join ' ') scheiterte" }
     return , [string[]]$c.Files
 }

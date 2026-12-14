@@ -34,8 +34,8 @@ function Get-IntegCulprits([object[]]$Items, [object[]]$RedJobs, $SuiteMap, [has
         $cand = @()
         if ($kind) {
             foreach ($it in @($Items | Where-Object { $_ })) {
-                # Namen woertlich wie im Schritt gate (Get-CiRunGate): \ ist fuer den Filter von GitHub kein Ordner-Trenner. Suiten
-                # ordnet Get-CiAffectedSuites zu wie der Job plan (dort selbst \ -> /).
+                # Namen woertlich wie im Schritt gate (Get-CiRunGate): \ ist fuer den Filter von GitHub kein Ordner-Trenner.
+                # Get-CiAffectedSuites (Suiten) liest \ selbst als /.
                 $files = @($it.Files | Where-Object { $_ })
                 $hit = switch ($kind) {
                     'suite' { $a = Get-CiAffectedSuites $SuiteMap $SuiteScripts $files; ($a -eq 'ALL' -or @($a | Where-Object { $suites -contains $_ }).Count -gt 0) }

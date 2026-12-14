@@ -140,6 +140,17 @@ try {
     $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1', '-MainRoot', $sandbox)
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Prüfung vor dem Einspielen: OK') 'cli_einspiel_ok'
     Assert-That ($r.Out -match '(?m)^OK         konfig\r?$') 'cli_einspiel_konfig_sauber'
+    # -Record: Beleg nur bei OK und nur mit dem Schalter; R13 liest ihn ueber dieselbe Datei (scripts/lib/merge_record.ps1).
+    . (Join-Path $PSScriptRoot '..\lib\merge_record.ps1')
+    $okFull = "$(& git -C $sandbox rev-parse feat/ok1)".Trim()
+    Assert-That (-not (Test-MergeRecord $sandbox $okFull "integ/$S")) 'cli_einspiel_ohne_record_kein_beleg'
+    $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1', '-MainRoot', $sandbox, '-Record')
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Beleg geschrieben: ' -and (Test-MergeRecord $sandbox $okFull "integ/$S")) 'cli_einspiel_record_schreibt_beleg'
+    Assert-That (-not (Test-MergeRecord $sandbox $okFull 'integ/anderer-sprint')) 'cli_einspiel_record_nur_fuer_seinen_sprint'
+    $rec = Get-MergeRecordPath $sandbox $S 'ok1' $okFull
+    $recText = [System.IO.File]::ReadAllText($rec) | ConvertFrom-Json -DateKind String
+    Assert-That ($recText.zweig -eq 'feat/ok1' -and $recText.paket -eq 'ok1' -and $recText.head -eq $okFull) 'cli_einspiel_record_inhalt'
+    Remove-Item -LiteralPath $rec -Force
     # Fremder core.worktree in der gemeinsamen Config: abgelehnt, auch wenn alles andere passt; die Config bleibt unveraendert.
     $cfg = Join-Path $sandbox '.git\config'
     & git config --file $cfg core.worktree $root
@@ -167,6 +178,9 @@ try {
     Assert-Rejected (Test-Merge 'bf') 'beleg code' 'kein Beleg' 'beleg_fehlt'
     $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'bf', '-Zweig', 'feat/bf', '-MainRoot', $sandbox)
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'ABGELEHNT  beleg code' -and $r.Out -match 'Prüfung vor dem Einspielen: ABGELEHNT') 'cli_einspiel_abgelehnt'
+    $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'bf', '-Zweig', 'feat/bf', '-MainRoot', $sandbox, '-Record')
+    $bfFull = "$(& git -C $sandbox rev-parse feat/bf)".Trim()
+    Assert-That ($r.Code -eq 1 -and -not (Test-MergeRecord $sandbox $bfFull "integ/$S")) 'cli_einspiel_abgelehnt_mit_record_kein_beleg'
 
     $wt = New-Case 'ba' @('scripts/dev/tool_*.ps1')
     $null = Add-Commit $wt @{ $TA = "# a2`n" }

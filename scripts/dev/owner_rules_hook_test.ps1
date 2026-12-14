@@ -10,6 +10,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
 . (Join-Path $PSScriptRoot '..\lib\owner_vermerk.ps1')
+. (Join-Path $PSScriptRoot '..\lib\merge_record.ps1')
 $sandbox = Join-Path $env:TEMP ('owner_rules_hook_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $failed = 0
 
@@ -30,7 +31,7 @@ try {
     Copy-HookSet $hookDir @('.claude\hooks\enforce_owner_rules.ps1')
     $script:hook = Join-Path $hookDir 'enforce_owner_rules.ps1'
     New-Item -ItemType Directory -Force (Join-Path $sandbox 'scripts\lib') | Out-Null
-    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1', 'session_role.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\lib\$l") (Join-Path $sandbox 'scripts\lib\') }
+    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1', 'session_role.ps1', 'merge_record.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\lib\$l") (Join-Path $sandbox 'scripts\lib\') }
     # Attrappe statt github_runs.ps1: liest die Laeufe aus fake_runs.json neben sich; ohne Datei antwortet GitHub "nicht".
     Write-SandboxFile 'scripts\lib\github_runs.ps1' @'
 function Get-WorkflowRuns([string]$Query, [string]$Workflow) {
@@ -81,14 +82,20 @@ function Get-WorkflowRuns([string]$Query, [string]$Workflow) {
     Set-FakeRuns @('free-gates', 'genericity') $uiHead
     Test-Case 'Merge mit Abnahme, ci fehlt: gesperrt' $true 'git merge feat/ui' -Contains 'ci (kein Lauf)'
     Set-FakeRuns @('ci') $uiHead
-    Test-Case 'Merge mit Abnahme und gruenem ci: frei (Gegenprobe)' $false 'git merge feat/ui'
+    Test-Case 'Merge mit Abnahme und gruenem ci, ohne Beleg der Pruefung: gesperrt' $true 'git merge feat/ui' -Contains 'EINSPIEL-SPERRE'
+    $rec = Get-MergeRecordPath $sandbox 's1' 'p1' $uiHead
+    New-Item -ItemType Directory -Force (Split-Path $rec) | Out-Null
+    [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's1' 'p1' 'feat/ui' $uiHead '2026-01-01T10:00:00Z'))
+    Test-Case 'Merge mit Abnahme, gruenem ci und Beleg: frei (Gegenprobe)' $false 'git merge feat/ui'
 
     Write-Host '(3b) Gruen vor Merge nach integ'
     Set-FakeRuns @() $uiHead
     Test-Case 'cherry-pick ohne gruene Laeufe: gesperrt' $true 'git cherry-pick feat/ui' -Contains 'GRUEN-SPERRE'
     $vg = Get-OwnerVermerkPath $sandbox 'merge-ungeprueft' $uiHead
     [System.IO.File]::WriteAllText($vg, "Art: merge-ungeprueft`nRef: $uiHead`nWortlaut: ja, ohne Pruefung`n")
-    Test-Case 'cherry-pick mit Vermerk merge-ungeprueft: frei' $false 'git cherry-pick feat/ui'
+    Test-Case 'cherry-pick mit Vermerk merge-ungeprueft und Beleg: frei' $false 'git cherry-pick feat/ui'
+    Remove-Item -LiteralPath $rec -Force
+    Test-Case 'cherry-pick mit Vermerk merge-ungeprueft, ohne Beleg: gesperrt' $true 'git cherry-pick feat/ui' -Contains 'EINSPIEL-SPERRE'
 
     Write-Host '(4) Fail-closed'
     Remove-Item (Join-Path $sandbox 'scripts\lib\rule_guards.ps1')

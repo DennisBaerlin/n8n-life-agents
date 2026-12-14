@@ -225,6 +225,7 @@
       { "path": "scripts/lib/git_names.ps1" },
       { "path": "scripts/lib/session_role.ps1" },
       { "path": "scripts/dev/session_role_test.ps1" },
+      { "path": "scripts/lib/merge_record.ps1" },
       { "path": "scripts/lib/ci_required_run.ps1" },
       { "path": "scripts/lib/lead_start_text.ps1" },
       { "path": "scripts/lib/lint_allowlist.ps1" },

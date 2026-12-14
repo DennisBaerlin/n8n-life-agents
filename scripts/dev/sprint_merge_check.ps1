@@ -11,15 +11,17 @@
 #   konfig                  die gemeinsame .git/config traegt einen fremden core.worktree oder ist nicht lesbar
 #                           (Get-SharedWorktreeConfig, scripts/lib/git_sandbox.ps1).
 # Laeuft nur aus dem Haupt-Checkout: Skript, Zonen-Liste, Ablauf-Datei, Register und Belege sind dann die des Haupt-Checkouts,
-# vom Zweig zaehlen nur seine Commits. Nur lesend. Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
-# Usage: .\scripts\dev\sprint_merge_check.ps1 -Sprint s12 -Paket d2 -Zweig <Arbeitszweig>
+# vom Zweig zaehlen nur seine Commits. Nur lesend; mit -Record schreibt es bei Exit 0 den Beleg einspielen-<kopf12>.json, den R13 vor
+# dem Einspielen verlangt (scripts/lib/merge_record.ps1). Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
+# Usage: .\scripts\dev\sprint_merge_check.ps1 -Sprint s12 -Paket d2 -Zweig <Arbeitszweig> [-Record]
 #        -MainRoot nur fuer den Test (hebt die Pruefung "aus dem Haupt-Checkout" auf).
 # Exit-Code 0 = OK; 1 = abgelehnt oder Fehlbedienung.
-param([string]$Sprint, [string]$Paket, [string]$Zweig, [string]$MainRoot)
+param([string]$Sprint, [string]$Paket, [string]$Zweig, [string]$MainRoot, [switch]$Record)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\sprint_evidence.ps1')
+. (Join-Path $PSScriptRoot '..\lib\merge_record.ps1')
 
 try {
     if (-not $Sprint -or -not $Paket -or -not $Zweig) { throw '-Sprint, -Paket und -Zweig angeben.' }
@@ -40,6 +42,14 @@ try {
     $bad = @($m.Results | Where-Object { -not $_.Ok }).Count + [int][bool]$cfgBad
     if ($bad) { Write-Output "Prüfung vor dem Einspielen: ABGELEHNT ($bad Punkte)"; exit 1 }
     Write-Output "Prüfung vor dem Einspielen: OK ($Zweig bei $($m.Head.Substring(0, 12)))"
+    if ($Record) {
+        # Kopf nach der Pruefung erneut lesen: Ein Commit waehrend der Pruefung bekaeme sonst den Beleg des Stands davor.
+        $now = "$(Invoke-SprintGit (Get-SprintMainRoot $MainRoot) @('rev-parse', '--verify', "$Zweig^{commit}"))".Trim()
+        if ($now -cne $m.Head) { throw "Zweig $Zweig steht jetzt bei $($now.Substring(0, 12)), geprueft wurde $($m.Head.Substring(0, 12)); erneut pruefen." }
+        $f = Get-MergeRecordPath (Get-SprintMainRoot $MainRoot) $Sprint $Paket $m.Head
+        Write-SprintFile $f (ConvertTo-MergeRecordText $Sprint $Paket $Zweig $m.Head (Get-SprintNow))
+        Write-Output "Beleg geschrieben: $f"
+    }
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1

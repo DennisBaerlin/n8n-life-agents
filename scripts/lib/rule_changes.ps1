@@ -63,7 +63,7 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
         foreach ($f in $List) {
             $lines = @(if ($diff.Contains($f)) { $diff[$f] } else { @() })
             $out += "### <code>$(ConvertTo-RuleShownName $f)</code>"
-            if (-not $lines.Count) { $out += '_no text line (new and empty, binary, mode only or renamed)_'; $out += ''; continue }
+            if (-not $lines.Count) { $out += '_no text line shown (new and empty, binary, not UTF-8, mode only or renamed)_'; $out += ''; continue }
             $out += '```diff'
             $out += @($lines | Select-Object -First $MaxLines | ForEach-Object { ConvertTo-RuleShownLine $_ })
             $out += '```'
@@ -123,8 +123,10 @@ function Invoke-RuleCheck {
             foreach ($f in @($c.Files | Where-Object { Get-RuleChangeClass $_ $def })) {
                 & git --literal-pathspecs -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 "--output=$out" $range -- $f
                 if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $range failed for one file" }
-                $raw = [System.IO.File]::ReadAllText($out, [System.Text.UTF8Encoding]::new($false)).Split("`n")
-                $diff[$f] = Get-RuleDiffLines $raw
+                # Streng gelesen: Ungueltiges UTF-8 waere sonst je Byte U+FFFD, verschiedene Bytes saehen gleich aus. Dann keine Zeilen,
+                # der Vermerk im Bericht nennt den Grund.
+                $diff[$f] = try { Get-RuleDiffLines ([System.IO.File]::ReadAllText($out, [System.Text.UTF8Encoding]::new($false, $true)).Split("`n")) }
+                    catch [System.Text.DecoderFallbackException] { , @() }
             }
         } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
         $r = Get-RuleChangeReport $c.Files $diff $def
@@ -189,7 +191,7 @@ function ConvertTo-RuleShownLine([string]$Line, [int]$Max = 2000) {
     if ($Line.Length -gt $Max) {
         $cut = if ([char]::IsHighSurrogate($Line[$Max - 1])) { $Max - 1 } else { $Max }   # kein halbes Zeichen (sonst U+FFFD)
         # Zeichen = UTF-16-Einheiten minus Ersatzpaare, ohne je Zeichen ein Objekt (die Zeile kann Megabytes lang sein).
-        $s = $Line.Substring($cut); $k = $s.Length - [regex]::Matches($s, '[\uD800-\uDBFF][\uDC00-\uDFFF]').Count
+        $s = $Line.Substring($cut); $k = $s.Length - [regex]::Count($s, '[\uD800-\uDBFF][\uDC00-\uDFFF]')
         $tail = " ... ($k more $(if ($k -eq 1) { 'character' } else { 'characters' }))"; $Line = $Line.Substring(0, $cut)
     }
     $Line = $Line -creplace '(\\+)(?=u\{)', '$1$1'
@@ -219,8 +221,7 @@ function ConvertTo-RuleShownLine([string]$Line, [int]$Max = 2000) {
 function Test-RuleHiddenRune([System.Text.Rune]$Rune) {
     $v = $Rune.Value
     if ($v -eq 0x20) { return $false }
-    # FFFD: Ersatz fuer ungueltiges UTF-8 beim Lesen; ohne Markierung saehen verschiedene Bytes gleich aus.
-    if ($v -in 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800, 0xFFFD) { return $true }
+    if ($v -in 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800) { return $true }
     return "$([System.Text.Rune]::GetUnicodeCategory($Rune))" -in 'Control', 'Format', 'LineSeparator', 'ParagraphSeparator', 'SpaceSeparator',
         'NonSpacingMark', 'EnclosingMark', 'PrivateUse', 'OtherNotAssigned'
 }

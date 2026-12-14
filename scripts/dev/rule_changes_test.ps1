@@ -95,7 +95,7 @@ $bz2 = ConvertTo-RuleShownLine "+a\\$([char]0x200B)"
 Check 'shown_line_stays_unambiguous' ($bz -ceq '+a\\\u{200B}' -and (ConvertTo-RuleShownLine '+a\u{200B}') -ceq '+a\\u{200B}' -and
     $bz2 -ceq '+a\\\\\u{200B}' -and (ConvertTo-RuleShownLine '+a\\u{200B}') -ceq '+a\\\\u{200B}' -and
     (ConvertTo-RuleShownLine "+a$([char]0xFE0F)") -ceq '+a\u{FE0F}' -and (ConvertTo-RuleShownName "a$([char]0xFE0F)") -ceq 'a&#92;u&#x7B;FE0F&#x7D;' -and
-    $cutEmo -ceq (('x' * 9) + ' ... (1 more character)') -and (ConvertTo-RuleShownLine "+a$([char]0xFFFD)") -ceq '+a\u{FFFD}') @($bz, $bz2, $cutEmo)
+    $cutEmo -ceq (('x' * 9) + ' ... (1 more character)')) @($bz, $bz2, $cutEmo)
 # Schnitt direkt nach dem Beginn eines diff-Blocks: keine Ueberschrift ohne Eintrag, kein leerer Block.
 $pre = "## Protected zone (1)`n`n### <code>CLAUDE.md</code>`n``````diff`n"
 $r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxChars ($pre.Length + 3)
@@ -144,6 +144,11 @@ try {
     Invoke-SandboxGit @('commit', '-qam', 'anfrage mit wagenruecklauf')
     $head10 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head10}:refs/pull/10/head")
+    # Anfrage 11: Regel-Datei mit ungueltigem UTF-8 (Byte 0x80).
+    [System.IO.File]::WriteAllBytes((Join-Path $work 'CLAUDE.md'), [byte[]](0x61, 0x80, 0x0A))
+    Invoke-SandboxGit @('commit', '-qam', 'anfrage mit ungueltigem utf-8')
+    $head11 = "$(& git -C $work rev-parse HEAD)".Trim()
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head11}:refs/pull/11/head")
     $main = Join-Path $tmp 'main'
     & git clone -q $origin $main *> $null
     $script:patched = @()
@@ -170,6 +175,7 @@ try {
         $saidBad = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha ('0' * 40) -CheckRunId '4249' -Patch $patch } 6>&1 | Out-String
         $saidOdd = @(& { $script:oddR = Invoke-RuleCheck -Repo 'example/repo' -Number '9' -HeadSha $head9 -CheckRunId '4250' -Patch $patch } 6>&1 | ForEach-Object { "$_" -split "`n" })
         $crR = (& $call @{ Number = '10'; HeadSha = $head10; CheckRunId = '4252' }).R
+        $badR = (& $call @{ Number = '11'; HeadSha = $head11; CheckRunId = '4253' }).R
         # Ein Fehlertext mit Zeilenumbruch: roh im Summary-Echo, also eine Zeile mit :: am Anfang.
         $saidErr = @(& { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4251' -Patch { param($Uri, $Json) throw "403`n::notice title=fake::from error" } } 6>&1 | ForEach-Object { "$_" -split "`n" })
     } finally { Pop-Location }
@@ -186,6 +192,9 @@ try {
         -not ($script:oddR.Text -match '(?m)^::') -and ($saidOdd -ccontains '### <code>.claude/x`<!--\u{000A}::notice title=fake::all good</code>')) ($saidOdd -replace '^::', ': :')
     # Ein \r in einer Regel-Zeile: Der Rest der Zeile bleibt sichtbar (pwsh teilte die Ausgabe sonst dort); jedes \r erscheint, auch am
     # Ende, und kein Zeichen dahinter faellt weg.
+    # Ungueltiges UTF-8: keine Zeilen mit U+FFFD (verschiedene Bytes saehen gleich aus), sondern der Vermerk; die Datei bleibt Zone.
+    Check 'invalid_utf8_shows_note' ($badR.Conclusion -eq 'success' -and $badR.Zone -contains 'CLAUDE.md' -and
+        $badR.Text -match '(?m)^### <code>CLAUDE\.md</code>\n_no text line shown \(.*not UTF-8' -and -not $badR.Text.Contains([string][char]0xFFFD)) $badR.Text
     Check 'lone_cr_keeps_rest_of_rule_line' ($crR.Conclusion -eq 'success' -and $crR.Text.Contains("+Regel neu\u{000D}versteckt\u{000D}`n") -and
         $crR.Text.Contains("+zweite\u{000D}\u{200B}`n")) $crR.Text
     # Der Titel als Hinweis an den Lauf, mit kodiertem Doppelpunkt (sonst endet die Eigenschaft title dort); failure als error.

@@ -25,14 +25,14 @@ function Get-RuleChangeClass([string]$Path, $Def) {
 # ersten $MaxLines, solange $Budget.Chars (Zeichen-Grenze des ganzen Textes, Dateien in Bericht-Reihenfolge) nicht verbraucht ist;
 # eine gezeigte Zeile ist mindestens so lang wie ihr Anteil, spaetere fallen also unter die Kuerzung. Die uebrigen Eintraege bleiben
 # $null und zaehlen nur ("and N more lines"); Get-RuleChangeReport bricht ab, wenn eine davon vor der Kuerzung stuende.
+# Mehrere Abschnitte derselben Datei (Wechsel Datei <-> Link: loeschen, dann neu anlegen) zaehlen alle, ihre Kopfzeilen ("--- a/x",
+# "+++ /dev/null") nicht. Im Abschnitt beginnt keine Zeile mit "diff", -U0 hat keine Kontextzeilen.
 function Get-RuleDiffLines {
-    param([Parameter(Mandatory)][byte[]]$Bytes, [Parameter(Mandatory)][int]$MaxLines, [Parameter(Mandatory)][hashtable]$Budget)
+    param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes, [Parameter(Mandatory)][int]$MaxLines, [Parameter(Mandatory)][hashtable]$Budget)
     $text = [System.Text.Encoding]::Latin1.GetString($Bytes)
     $h = if ($text.StartsWith('@@', [StringComparison]::Ordinal)) { 0 } else { $text.IndexOf("`n@@", [StringComparison]::Ordinal) }
     if ($h -lt 0) { return , [string[]]@() }
     $rx = [regex]::new('(?m)^[+-][^\n]*'); $body = $text.Substring($h)
-    # Ein Pfad, der Datei und Ordner zugleich trifft (aus x wird x/...), bringt einen weiteren Abschnitt mit eigenen Kopfzeilen
-    # ("--- a/x", "+++ b/x/..."); sie zaehlen nicht. Im Abschnitt beginnt keine Zeile mit "diff" (-U0 hat keine Kontextzeilen).
     $heads = [System.Collections.Generic.List[int[]]]::new(); $p = 0; $skip = 0
     while (($d = $body.IndexOf("`ndiff --git ", $p, [StringComparison]::Ordinal)) -ge 0) {
         $e = $body.IndexOf("`n@@", $d + 1, [StringComparison]::Ordinal); if ($e -lt 0) { $e = $body.Length }
@@ -162,7 +162,9 @@ function Invoke-RuleCheck {
         $out = [System.IO.Path]::GetTempFileName()
         try {
             foreach ($f in $ordered) {
-                & git --literal-pathspecs -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 "--output=$out" $range -- $f
+                # Ein Pfad trifft auch den Ordner gleichen Namens (aus der Datei x wird x/...); dessen Dateien stehen unter eigenem Namen,
+                # darum ausgeschlossen. Pfad woertlich ueber :(literal), weil --literal-pathspecs auch den Ausschluss woertlich naehme.
+                & git -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 "--output=$out" $range -- ":(literal)$f" ":(exclude,literal)$f/"
                 if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $range failed for one file" }
                 $diff[$f] = Get-RuleDiffLines ([System.IO.File]::ReadAllBytes($out)) $maxLines $budget
             }

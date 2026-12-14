@@ -104,9 +104,10 @@ $dec = Get-RuleDiffLines ($l1.GetBytes("--- a/x`n+++ b/x`n@@ -1 +1,2 @@`n-old`n+
 Check 'diff_bytes_mark_each_invalid_byte' ($dec.Count -eq 3 -and $dec[0] -ceq '-old' -and (ConvertTo-RuleShownLine $dec[1]) -ceq '+a\x{FF}\x{E2}\x{82}' -and
     (ConvertTo-RuleShownLine $dec[2]) -ceq "+$([char]0xE4)\u{000D}" -and (Get-RuleDiffLines ($l1.GetBytes("@@ -1 +1 @@`n+x`n"))  30 @{ Chars = 9 }).Count -eq 1 -and
     (Get-RuleDiffLines ($l1.GetBytes("new file mode 100644`n")) 30 @{ Chars = 9 }).Count -eq 0) @($dec | ForEach-Object { ConvertTo-RuleShownLine $_ })
-# Aus der Datei x wird ein Ordner x/: Die Kopfzeilen des zweiten Abschnitts sind keine geaenderten Zeilen.
-$two = Get-RuleDiffLines ($l1.GetBytes("diff --git a/x b/x`ndeleted file mode 100644`n--- a/x`n+++ /dev/null`n@@ -1 +0,0 @@`n-gone`ndiff --git a/x/CLAUDE.md b/x/CLAUDE.md`nnew file mode 100644`n--- /dev/null`n+++ b/x/CLAUDE.md`n@@ -0,0 +1 @@`n+new`n")) 30 @{ Chars = 60000 }
-Check 'second_diff_header_is_no_line' ($two.Count -eq 2 -and $two[0] -ceq '-gone' -and $two[1] -ceq '+new') ($two -join ' | ')
+# Datei wird Link (git: zwei Abschnitte desselben Pfads): beide Zeilen, keine Kopfzeilen des zweiten; leere Ausgabe ohne Zeilen.
+$two = Get-RuleDiffLines ($l1.GetBytes("diff --git a/x b/x`ndeleted file mode 100644`n--- a/x`n+++ /dev/null`n@@ -1 +0,0 @@`n-gone`ndiff --git a/x b/x`nnew file mode 120000`n--- /dev/null`n+++ b/x`n@@ -0,0 +1 @@`n+target`n")) 30 @{ Chars = 60000 }
+Check 'typechange_keeps_both_sections' ($two.Count -eq 2 -and $two[0] -ceq '-gone' -and $two[1] -ceq '+target' -and
+    (Get-RuleDiffLines ([byte[]]@()) 30 @{ Chars = 9 }).Count -eq 0) ($two -join ' | ')
 # Eine nicht gelesene Zeile vor der Kuerzung (Grenzen oder Reihenfolge abweichend) bricht den Bericht ab, statt leer zu erscheinen.
 # Liste wie aus Get-RuleDiffLines: [string[]]@('+a', $null) machte aus $null einen leeren Text.
 $unreadL = [string[]]::new(2); $unreadL[0] = '+a'
@@ -184,6 +185,12 @@ try {
     Invoke-SandboxGit @('commit', '-qam', 'anfrage mit ungueltigem utf-8')
     $head11 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head11}:refs/pull/11/head")
+    # Anfrage 12: Aus der Regel-Datei CLAUDE.md wird ein Ordner CLAUDE.md/ (nur im Index); "git diff -- CLAUDE.md" trifft beide.
+    Invoke-SandboxGit @('rm', '-q', 'CLAUDE.md')
+    Invoke-SandboxGit @('update-index', '--add', '--cacheinfo', "100644,$blob,CLAUDE.md/inner.md")
+    Invoke-SandboxGit @('commit', '-qm', 'anfrage datei wird ordner')
+    $head12 = "$(& git -C $work rev-parse HEAD)".Trim()
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head12}:refs/pull/12/head")
     $main = Join-Path $tmp 'main'
     & git clone -q $origin $main *> $null
     $script:patched = @()
@@ -211,6 +218,7 @@ try {
         $saidOdd = @(& { $script:oddR = Invoke-RuleCheck -Repo 'example/repo' -Number '9' -HeadSha $head9 -CheckRunId '4250' -Patch $patch } 6>&1 | ForEach-Object { "$_" -split "`n" })
         $crR = (& $call @{ Number = '10'; HeadSha = $head10; CheckRunId = '4252' }).R
         $badR = (& $call @{ Number = '11'; HeadSha = $head11; CheckRunId = '4253' }).R
+        $dirR = (& $call @{ Number = '12'; HeadSha = $head12; CheckRunId = '4254' }).R
         # Ein Fehlertext mit Zeilenumbruch: roh im Summary-Echo, also eine Zeile mit :: am Anfang.
         $saidErr = @(& { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4251' -Patch { param($Uri, $Json) throw "403`n::notice title=fake::from error" } } 6>&1 | ForEach-Object { "$_" -split "`n" })
     } finally { Pop-Location }
@@ -229,6 +237,9 @@ try {
     # Zeichen der Datei bleiben sichtbar.
     Check 'invalid_utf8_byte_marked' ($badR.Conclusion -eq 'success' -and $badR.Zone -contains 'CLAUDE.md' -and
         $badR.Text.Contains("+a\x{80}`n") -and $badR.Text.Contains("+$([char]0xE4)`n") -and -not $badR.Text.Contains([string][char]0xFFFD)) $badR.Text
+    # Datei wird Ordner: Unter CLAUDE.md steht nur die geloeschte Zeile der Datei, nicht der Inhalt aus dem Ordner.
+    $dirPart = if ($dirR.Text -match '(?s)### <code>CLAUDE\.md</code>\n(.*?)(?=\n###|\n## |$)') { $Matches[1] } else { '' }
+    Check 'file_turned_directory_keeps_own_lines' ($dirR.Conclusion -eq 'success' -and $dirPart.Contains('-Regel') -and -not $dirPart.Contains('Neue Regel')) $dirR.Text
     # Ein \r in einer Regel-Zeile: Der Rest der Zeile bleibt sichtbar (pwsh teilte die Ausgabe sonst dort); jedes \r erscheint, auch am
     # Ende, und kein Zeichen dahinter faellt weg.
     Check 'lone_cr_keeps_rest_of_rule_line' ($crR.Conclusion -eq 'success' -and $crR.Text.Contains("+Regel neu\u{000D}versteckt\u{000D}`n") -and

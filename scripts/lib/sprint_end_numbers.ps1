@@ -252,7 +252,7 @@ function Invoke-SprintCloseNumbers {
     $errors = Get-SprintCloseVersionErrors $main $measure $info.Name $since
     $corrections = if ($tags) { Get-SprintCloseCorrections $main $since }
     Add-SprintCloseCount $state 'Leerstand' 'idle_share_points' $idle $previous 'percent' 'kein Register'
-    Add-SprintCloseCount $state 'Fehler nach einer Version' 'version_errors' $errors $previous 'count' 'version_errors_from_sprint ist leer oder das Tagebuch fehlt'
+    Add-SprintCloseCount $state 'Fehler nach einer Version' 'version_errors' $errors $previous 'count' 'gezählt erst ab dem Sprint in version_errors_from_sprint, oder das Tagebuch fehlt'
     Add-SprintCloseCount $state 'Korrektur-Versionen (Annahme: jeder Tag mit dritter Stelle über 0)' 'correction_versions' $corrections $previous 'count' 'Tags nicht abgeholt oder git nicht lesbar'
     $peak = Get-SprintClosePeakJobs $points $since
     $state.Lines.Add("Höchste gleichzeitige Jobs bei GitHub (Sprint-Läufe): $(if ($peak) { $peak } else { 'nicht messbar' })")

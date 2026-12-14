@@ -271,6 +271,17 @@ try {
     Assert-That ([IO.File]::ReadAllText($res, $Utf8) -match 'n8nport-5681\|[^|]+\|fremd-n8ntest') '61_fremder_n8n_port_nach_eigener_wahl_unveraendert'
     Remove-SprintPorts $sandbox $pr
 
+    # --- Belegte Ports: leere Liste = nichts lesen, $null = einmal docker ps lesen (Ersatz-Funktion zaehlt die Aufrufe) ---
+    $script:hostPortReads = 0
+    function Get-DockerHostPorts { $script:hostPortReads++; return @(55433) }
+    $pr = Add-SprintPorts $sandbox 's8-r3' @()
+    Assert-That ($script:hostPortReads -eq 0 -and $pr.db_port -is [int]) '62_leere_liste_liest_nicht'
+    Remove-SprintPorts $sandbox $pr
+    $pr = Add-SprintPorts $sandbox 's8-r4' $null
+    Assert-That ($script:hostPortReads -eq 1 -and $pr.db_port -is [int] -and $pr.db_port -ne 55433) '63_ohne_liste_liest_einmal'
+    Remove-SprintPorts $sandbox $pr
+    Remove-Item Function:\Get-DockerHostPorts
+
     # --- Register nie im Repo ---
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
     $null = & git -C $repoRoot check-ignore -q '.claude/sprint/s7.json'

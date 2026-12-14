@@ -573,7 +573,7 @@ Test-Red 'ohne_text' 'ohne Text' { param($d) (Step $d 'work.1').text = ' ' }
 Test-Red 'weg_ohne_owner_stufe' 'owner_via ohne Stufe' { param($d) (Step $d 'work.1') | Add-Member owner_via @('card') }
 Test-Red 'unbekannte_gruppe' 'unbekannte Gruppe' { param($d) (Skill $d 'build-feature').group = 'sonstiges' }
 Test-Red 'on_demand_fehlt' 'on_demand fehlt' { param($d) (Skill $d 'build-feature').PSObject.Properties.Remove('on_demand') }
-Test-Red 'retired_ohne_datei' 'retired gibt-es-nicht' { param($d) $d.retired[0].today = 'gibt-es-nicht' }
+Test-Red 'retired_ohne_datei' 'retired gibt-es-nicht' { param($d) $d.retired += [pscustomobject]@{ today = 'gibt-es-nicht'; removed_by = 'G1' } }
 Test-Red 'exclude_ohne_datei' 'Zone exclude' { param($d) $d.protected_zone.exclude += 'gibt*nicht' }
 Test-Red 'announced_ist_da' 'announced entfernen' { param($d) $d.protected_zone.include | Where-Object path -EQ $Announced | Add-Member announced $true } -Files ($tracked + $Announced)
 Test-Red 'kein_hook_skript' 'kein Hook-Skript' { } -Settings '{"hooks":{}}'
@@ -628,8 +628,15 @@ $envRelease = $def.github_environments | Where-Object name -EQ 'release'
 $envSign = $def.github_environments | Where-Object name -EQ 'release-sign'
 Check 'umgebung_release_nur_main_mit_owner' ((@($envRelease.refs) -join ',') -ceq 'main' -and (@($envRelease.reviewer) -join ',') -ceq 'owner') $envRelease
 Check 'umgebung_release_sign_nur_v' ((@($envSign.refs) -join ',') -ceq 'v*') $envSign
-# Jede Umgebung der Liste nutzt ein Ablauf (Test- und Seiten-Umgebungen ohne Schluessel fuer main oder v* stehen nicht in der Liste).
-$wfEnvs = @([regex]::Matches($wfText, '(?m)^\s+environment:\s*([a-z0-9-]+)\s*$') | ForEach-Object { $_.Groups[1].Value })
+# Jede Umgebung der Liste nutzt ein Ablauf. Ein Job nennt sie einzeilig (environment: x) oder als Block (environment: und in der
+# naechsten Zeile name: x, so pages.yml).
+function Get-WorkflowEnvironments([string]$Text) {
+    @([regex]::Matches($Text, '(?m)^[ \t]+environment:[ \t]*(?:([a-z0-9-]+)|\r?\n[ \t]+name:[ \t]*([a-z0-9-]+))[ \t]*\r?$') | ForEach-Object {
+        if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value }
+    })
+}
+$wfEnvs = Get-WorkflowEnvironments $wfText
+Check 'umgebung_in_block_form' (@(Get-WorkflowEnvironments "jobs:`n  deploy:`n    environment:`n      name: probe-block`n      url: x`n  sign:`n    environment: probe-zeile`n") -join ',' -ceq 'probe-block,probe-zeile') $null
 Check 'umgebungen_der_liste_in_den_ablaeufen' (-not @($def.github_environments.name | Where-Object { $_ -cnotin $wfEnvs }).Count) $wfEnvs
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('process_test_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')

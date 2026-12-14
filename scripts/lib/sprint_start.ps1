@@ -421,15 +421,18 @@ function Get-SprintBase([string]$Main, [string]$Sprint) {
 
 # Beide Ports aus der Reservierungs-Liste (scripts/lib/substrate_reservations.ps1, wie new_brief.ps1): Jede Funktion waehlt und
 # traegt unter der Sperre der Liste ein und ersetzt keinen fremden Eintrag. Die aeussere Sperre (je Thread wiedereintrittsfaehig)
-# haelt beide Schritte zusammen. Scheitert der n8n-Teil, faellt der schon eingetragene DB-Port heraus.
-function Add-SprintPorts([string]$Main, [string]$Name, [int[]]$InUse) {
+# haelt beide Schritte zusammen. Scheitert der n8n-Teil, faellt der schon eingetragene DB-Port heraus. $InUse = $null: belegte Ports
+# einmal vor der Sperre lesen (wie Add-DbPortReservation ohne -InUse), nicht je Teil unter ihr.
+function Add-SprintPorts([string]$Main, [string]$Name, $InUse) {
     $resFile = Join-Path $Main '.claude\substrate_reservations.txt'
     $db = "$Name-dbtest"; $n8n = "$Name-n8ntest"
+    if ($null -eq $InUse) { $InUse = @(Get-DockerHostPorts) }
+    $ports = @{ InUse = [int[]]@($InUse) }
     return (Use-SlotReservationLock {
-        $dbPort = Add-DbPortReservation -File $resFile -By $db -InUse $InUse
-        if (-not $dbPort) { throw 'Kein freier DB-Port in 55432..55471.' }
+        $dbPort = Add-DbPortReservation -File $resFile -By $db @ports
+        if (-not $dbPort) { throw "Kein freier DB-Port in $(Get-DbPortRange)." }
         try {
-            $n8nPort = Add-N8nPortReservation -File $resFile -By $n8n -InUse $InUse
+            $n8nPort = Add-N8nPortReservation -File $resFile -By $n8n @ports
             if (-not $n8nPort) { throw 'Kein freier n8n-Port in 5681..5720.' }
         } catch {
             $null = Remove-SlotReservation -File $resFile -Container (Get-DbPortEntryName $dbPort)
@@ -458,7 +461,7 @@ function Get-SprintMax($Def) {
 }
 
 function Add-SprintSlot {
-    param([string]$MainRoot, [string]$SessionId, [string]$Paket, [string]$ProcessFile, [int[]]$InUse = @())
+    param([string]$MainRoot, [string]$SessionId, [string]$Paket, [string]$ProcessFile, $InUse = $null)
     $main = Get-SprintMainRoot $MainRoot
     $def = if ($ProcessFile) { Get-ProcessDef $ProcessFile } else { Get-ProcessDef }
     $lead = Get-SprintLeadFor $main $SessionId

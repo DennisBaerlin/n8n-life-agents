@@ -351,9 +351,15 @@ function Test-DbPortFree {
     return -not @($Reservations | Where-Object { $_.Container -eq $name -and $_.By -ne $Own }).Count
 }
 
-# Erster freier Port ab $Start (Default 55432 = Standard-Port der Test-DB).
+# Bereich der vergebenen DB-Test-Ports. 55432 nehmen db_test.ps1, db_apply.ps1 und bootstrap_test_db.ps1 ohne DBTEST_PG_PORT:
+# vergeben wird er darum nie (ausdruecklich mit -Port bleibt er moeglich), sonst traefe ein vergessener Schalter fremde Testdaten.
+$DbPortStart = 55433
+$DbPortCount = 40
+function Get-DbPortRange { return "$DbPortStart..$($DbPortStart + $DbPortCount - 1)" }
+
+# Erster freier Port ab $Start.
 function Find-FreeDbPort {
-    param($Reservations = @(), [int[]]$InUse = @(), [Parameter(Mandatory)][string]$Own, [int]$Start = 55432, [int]$Count = 40)
+    param($Reservations = @(), [int[]]$InUse = @(), [Parameter(Mandatory)][string]$Own, [int]$Start = $DbPortStart, [int]$Count = $DbPortCount)
     foreach ($p in $Start..($Start + $Count - 1)) {
         if (Test-DbPortFree -Port $p -Reservations $Reservations -InUse $InUse -Own $Own) { return $p }
     }
@@ -362,9 +368,12 @@ function Find-FreeDbPort {
 
 # Add-DbPortReservation -By <halter> [-Port <n>] [-InUse <ports>] -> der reservierte Port, $null wenn -Port nicht frei bzw. keiner frei ist.
 # Lesen, Waehlen und Eintragen unter einer Sperre: getrennt bekaemen zwei Sessions denselben freien Port genannt, und der zweite
-# Eintrag ersetzte den ersten ohne Meldung.
+# Eintrag ersetzte den ersten ohne Meldung. Ohne -InUse liest die Funktion die belegten Host-Ports selbst (docker ps), vor der Sperre:
+# Andere Sessions warten auf sie nur $SlotReservationLockWaitMs, ein langsames docker ps liesse sie scheitern. Ein angegebenes -InUse,
+# auch leer, ersetzt das Lesen (Daten-Weg der Tests).
 function Add-DbPortReservation {
     param([string]$File = (Get-SlotReservationFile), [Parameter(Mandatory)][string]$By, [int]$Port, [int[]]$InUse = @(), [datetime]$Now = [datetime]::UtcNow)
+    if (-not $PSBoundParameters.ContainsKey('InUse')) { $InUse = @(Get-DockerHostPorts) }
     $got = Use-SlotReservationLock {
         $res = @(Read-SlotReservations -File $File -Now $Now)
         $p = if (-not $Port) { Find-FreeDbPort -Reservations $res -InUse $InUse -Own $By }
@@ -375,9 +384,11 @@ function Add-DbPortReservation {
 }
 
 # Add-N8nPortReservation -By <halter> [-InUse <ports>] -> der reservierte n8n-Port aus 5681..5720, $null wenn keiner frei ist.
-# Waehlen und Eintragen unter derselben Sperre wie bei den DB-Ports; eigene Eintraege blockieren nicht (Frist neu).
+# Waehlen und Eintragen unter derselben Sperre wie bei den DB-Ports; eigene Eintraege blockieren nicht (Frist neu). -InUse wie bei
+# Add-DbPortReservation: fehlt es, liest die Funktion die belegten Host-Ports selbst.
 function Add-N8nPortReservation {
     param([string]$File = (Get-SlotReservationFile), [Parameter(Mandatory)][string]$By, [int[]]$InUse = @(), [datetime]$Now = [datetime]::UtcNow)
+    if (-not $PSBoundParameters.ContainsKey('InUse')) { $InUse = @(Get-DockerHostPorts) }
     $got = Use-SlotReservationLock {
         $res = @(Read-SlotReservations -File $File -Now $Now)
         $taken = @($res | Where-Object { $_.Container -like 'n8nport-*' -and $_.By -ne $By } | ForEach-Object { [int]($_.Container -replace '^n8nport-', '') })

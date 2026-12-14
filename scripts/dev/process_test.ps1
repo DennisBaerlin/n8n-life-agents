@@ -448,6 +448,15 @@ foreach ($p in 'CLAUDE.md', '.github/workflows/ci.yml', 'scripts/dev/answer_guar
 foreach ($p in 'scripts/dev/process_test.ps1', 'docs/reference/scripts.md', 'tests/mock_llm/server.js', 'README.md') {
     Check "frei $p" (-not (Test-ProtectedPath $p))
 }
+# Eine einzeln genannte Datei gilt gegen exclude, ein Muster nicht; die anderen Dateien unter dem exclude bleiben frei.
+$copy = Get-ProcessDef
+$copy.protected_zone.include += [pscustomobject]@{ path = 'scripts/dev/journal_test.ps1' }
+$copy.protected_zone.include += [pscustomobject]@{ path = 'tests/mock_llm/**' }
+Check 'einzeln_genannt_gegen_exclude' (Test-ProtectedPath 'scripts/dev/journal_test.ps1' $copy) $null
+Check 'einzeln_genannt_andere_bleiben_frei' (-not (Test-ProtectedPath 'scripts/dev/sprint_start_test.ps1' $copy)) $null
+Check 'muster_gilt_nicht_gegen_exclude' (-not (Test-ProtectedPath 'tests/mock_llm/server.js' $copy)) $null
+$z = Get-ProtectedRegex $copy
+Check 'einzeln_genannt_im_listen_muster' ((@(@('scripts/dev/journal_test.ps1', 'scripts/dev/sprint_start_test.ps1') -match $z.Include) -notmatch $z.Exclude) -join ',' -ceq 'scripts/dev/journal_test.ps1') $null
 foreach ($p in (Join-Path $Root 'CLAUDE.md'), 'docs/../CLAUDE.md', 'CLAUDE.md.', 'CLAUDE.md ', 'CLAUDE.md::$DATA', '') {
     $threw = $false; try { Test-ProtectedPath $p | Out-Null } catch { $threw = $true }
     Check "kein_repo_pfad_wirft '$p'" $threw
@@ -630,7 +639,6 @@ Test-Red 'karte_ohne_zeilen' 'plan_card: lines fehlen' { param($d) $d.way.plan_c
 
 # --- Tor: jeder Pflicht-Check hat eine Quelle im Baum ------------------------------------------------------------
 $wfText = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) }) -join "`n"
-$ruleLib = [System.IO.File]::ReadAllText((Join-Path $Root 'scripts/lib/rule_changes.ps1'), $u8)
 # Ein Check heisst wie sein Job (Schluessel unter jobs:) oder wie dessen name: (vier Leerzeichen tief, so rules.yml); ein Schritt-Name
 # (- name:) ist kein Check.
 function Test-GateSource([string]$Text, [string]$Gate) {
@@ -638,9 +646,10 @@ function Test-GateSource([string]$Text, [string]$Gate) {
     return ($Text -match "(?m)^  $($g):\s*(#.*)?$" -or $Text -match "(?m)^    name:[ \t]*(['""]?)$g\1[ \t]*(#.*)?\r?$")
 }
 foreach ($g in $def.github_gate) {
-    $src = (Test-GateSource $wfText $g) -or $ruleLib.Contains("name = '$g'")
-    Check "tor_check_hat_quelle $g" $src
+    Check "tor_check_hat_quelle $g" (Test-GateSource $wfText $g)
 }
+# Ein Check-Name nur in Skript-Text (etwa ein PATCH-Koerper) ist keine Quelle: Ohne Job erfuellt ihn nichts.
+Check 'tor_quelle_nicht_ueber_skript_text' (-not (Test-GateSource "`$body = @{ name = 'probe-check'; output = @{} }`n" 'probe-check')) $null
 Check 'tor_quelle_ueber_job_name' (Test-GateSource "jobs:`n  compute:`n    name: probe-check`n" 'probe-check') $null
 Check 'tor_quelle_nicht_ueber_schritt_name' (-not (Test-GateSource "jobs:`n  a:`n    steps:`n      - name: probe-check`n" 'probe-check')) $null
 Check 'tor_rule_changes_aus_rules_yml' (Test-GateSource ([System.IO.File]::ReadAllText((Join-Path $Root '.github/workflows/rules.yml'), $u8)) 'rule-changes') $null

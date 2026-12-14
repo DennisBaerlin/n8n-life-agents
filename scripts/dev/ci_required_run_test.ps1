@@ -34,6 +34,11 @@ $g = Get-CiRunGate 'pull_request' $doc $false $fg
 Check 'diff_unlesbar_laeuft' ($g.Run -and $g.Why -match 'nicht lesbar') $g
 $g = Get-CiRunGate 'pull_request' @() $true $fg
 Check 'keine_datei_laeuft' ($g.Run) $g
+# Namen woertlich wie git sie liefert: Der push-Ausloeser von GitHub kuerzt nichts und liest \ nicht als Ordner-Trenner.
+$g = Get-CiRunGate 'pull_request' @(' .claude/x.ps1') $true $fg   # lint-ignore: erfundener Pfad
+Check 'leading_space_name_not_trimmed' ($g.Run) $g
+$g = Get-CiRunGate 'pull_request' @('docs\x.ps1') $true $fg   # lint-ignore: erfundener Pfad
+Check 'backslash_name_not_a_folder' ($g.Run) $g
 $g = Get-CiRunGate 'pull_request' $doc $true "on:`n  push:`n    paths: [docs/**]`n"
 Check 'filter_unlesbar_laeuft' ($g.Run -and $g.Why -match 'nicht lesbar') $g
 foreach ($ev in 'workflow_dispatch', 'push') {

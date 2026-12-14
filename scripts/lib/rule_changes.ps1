@@ -185,25 +185,36 @@ function ConvertTo-RuleShownName([string]$Name) {
 # Der Text haelt ohnehin nur 60000 Zeichen, und die Zeichen-Pruefung kostet je Zeichen einen Aufruf.
 function ConvertTo-RuleShownLine([string]$Line, [int]$Max = 2000) {
     $rest = 0
-    if ($Line.Length -gt $Max) { $rest = $Line.Length - $Max; $Line = $Line.Substring(0, $Max) }
+    if ($Line.Length -gt $Max) {
+        $cut = if ([char]::IsHighSurrogate($Line[$Max - 1])) { $Max - 1 } else { $Max }   # kein halbes Zeichen (sonst U+FFFD)
+        $rest = $Line.Length - $cut; $Line = $Line.Substring(0, $cut)
+    }
     $tail = if ($rest) { " ... ($rest more characters)" } else { '' }
     $Line = $Line.Replace('\u{', '\\u{')
     if ($Line -cmatch '^[\x20-\x7E\t]*$') { return $Line + $tail }
+    $runes = @($Line.EnumerateRunes())
+    # Verborgen in der Zeile: wie Test-RuleHiddenRune, aber Tabulator und Varianten-Waehler direkt nach einem Symbol (Emoji) bleiben.
+    $hiddenAt = { param([int]$I) $v = $runes[$I].Value
+        if ($v -eq 0x09) { return $false }
+        if ($v -in 0xFE0E, 0xFE0F -and $I -gt 0 -and "$([System.Text.Rune]::GetUnicodeCategory($runes[$I - 1]))" -eq 'OtherSymbol') { return $false }
+        return Test-RuleHiddenRune $runes[$I] }
     $sb = [System.Text.StringBuilder]::new()
-    foreach ($ru in $Line.EnumerateRunes()) {
-        $v = $ru.Value
-        if ($v -ne 0x09 -and (Test-RuleHiddenRune $ru)) { $null = $sb.Append(('\u{{{0:X4}}}' -f $v)) }
-        else { $null = $sb.Append($ru.ToString()) }
+    for ($i = 0; $i -lt $runes.Count; $i++) {
+        $v = $runes[$i].Value
+        # Ein \ vor einer Markierung wird \\, sonst saehe "\" + Null-Breite aus wie der Text \u{200B}.
+        if ($v -eq 0x5C -and $i + 1 -lt $runes.Count -and (& $hiddenAt ($i + 1))) { $null = $sb.Append('\\') }
+        elseif (& $hiddenAt $i) { $null = $sb.Append(('\u{{{0:X4}}}' -f $v)) }
+        else { $null = $sb.Append($runes[$i].ToString()) }
     }
     return $sb.ToString() + $tail
 }
 
 # Zeichen ohne sichtbare oder mit taeuschender Form ausser dem Leerzeichen: Steuer- und Formatzeichen, Zeilen- und Absatztrenner,
 # Leerraum, kombinierende Zeichen ohne eigene Breite, private und nicht vergebene Codepunkte, leere Buchstaben (Hangul-Fueller,
-# Braille-Leerzeichen). Die Varianten-Waehler FE0E/FE0F (Emoji-Darstellung) bleiben.
+# Braille-Leerzeichen).
 function Test-RuleHiddenRune([System.Text.Rune]$Rune) {
     $v = $Rune.Value
-    if ($v -in 0x20, 0xFE0E, 0xFE0F) { return $false }
+    if ($v -eq 0x20) { return $false }
     if ($v -in 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800) { return $true }
     return "$([System.Text.Rune]::GetUnicodeCategory($Rune))" -in 'Control', 'Format', 'LineSeparator', 'ParagraphSeparator', 'SpaceSeparator',
         'NonSpacingMark', 'EnclosingMark', 'PrivateUse', 'OtherNotAssigned'

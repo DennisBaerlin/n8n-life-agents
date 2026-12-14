@@ -86,6 +86,14 @@ $sl = ConvertTo-RuleShownLine "+a\d`tc$([char]0x200B)d$([char]0x3164) $([char]0x
 $lng = ConvertTo-RuleShownLine ('+' + ('x' * 30)) -Max 10
 Check 'shown_line_marks_hidden' ($sl -ceq "+a\d`tc\u{200B}d\u{3164} $([char]0x26A0)$([char]0xFE0F) \\u{1}" -and
     (ConvertTo-RuleShownLine '+^\d+\.ps1$') -ceq '+^\d+\.ps1$' -and $lng -ceq ('+' + ('x' * 9) + ' ... (21 more characters)')) @($sl, $lng)
+# Eindeutig: \ vor Null-Breite und der Text \u{200B} sehen verschieden aus; FE0F ohne Symbol davor und in Namen sichtbar; der Schnitt
+# teilt kein Emoji (sonst U+FFFD).
+$emo = [char]::ConvertFromUtf32(0x1F600)
+$bz = ConvertTo-RuleShownLine "+a\$([char]0x200B)"
+$cutEmo = ConvertTo-RuleShownLine (('x' * 9) + $emo) -Max 10
+Check 'shown_line_stays_unambiguous' ($bz -ceq '+a\\\u{200B}' -and (ConvertTo-RuleShownLine '+a\u{200B}') -ceq '+a\\u{200B}' -and
+    (ConvertTo-RuleShownLine "+a$([char]0xFE0F)") -ceq '+a\u{FE0F}' -and (ConvertTo-RuleShownName "a$([char]0xFE0F)") -ceq 'a&#92;u&#x7B;FE0F&#x7D;' -and
+    $cutEmo -ceq (('x' * 9) + ' ... (2 more characters)')) @($bz, $cutEmo)
 # Schnitt direkt nach dem Beginn eines diff-Blocks: keine Ueberschrift ohne Eintrag, kein leerer Block.
 $pre = "## Protected zone (1)`n`n### <code>CLAUDE.md</code>`n``````diff`n"
 $r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxChars ($pre.Length + 3)

@@ -104,6 +104,14 @@ $dec = Get-RuleDiffLines ($l1.GetBytes("--- a/x`n+++ b/x`n@@ -1 +1,2 @@`n-old`n+
 Check 'diff_bytes_mark_each_invalid_byte' ($dec.Count -eq 3 -and $dec[0] -ceq '-old' -and (ConvertTo-RuleShownLine $dec[1]) -ceq '+a\x{FF}\x{E2}\x{82}' -and
     (ConvertTo-RuleShownLine $dec[2]) -ceq "+$([char]0xE4)\u{000D}" -and (Get-RuleDiffLines ($l1.GetBytes("@@ -1 +1 @@`n+x`n"))  30 @{ Chars = 9 }).Count -eq 1 -and
     (Get-RuleDiffLines ($l1.GetBytes("new file mode 100644`n")) 30 @{ Chars = 9 }).Count -eq 0) @($dec | ForEach-Object { ConvertTo-RuleShownLine $_ })
+# Aus der Datei x wird ein Ordner x/: Die Kopfzeilen des zweiten Abschnitts sind keine geaenderten Zeilen.
+$two = Get-RuleDiffLines ($l1.GetBytes("diff --git a/x b/x`ndeleted file mode 100644`n--- a/x`n+++ /dev/null`n@@ -1 +0,0 @@`n-gone`ndiff --git a/x/CLAUDE.md b/x/CLAUDE.md`nnew file mode 100644`n--- /dev/null`n+++ b/x/CLAUDE.md`n@@ -0,0 +1 @@`n+new`n")) 30 @{ Chars = 60000 }
+Check 'second_diff_header_is_no_line' ($two.Count -eq 2 -and $two[0] -ceq '-gone' -and $two[1] -ceq '+new') ($two -join ' | ')
+# Eine nicht gelesene Zeile vor der Kuerzung (Grenzen oder Reihenfolge abweichend) bricht den Bericht ab, statt leer zu erscheinen.
+# Liste wie aus Get-RuleDiffLines: [string[]]@('+a', $null) machte aus $null einen leeren Text.
+$unreadL = [string[]]::new(2); $unreadL[0] = '+a'
+$unreadOk = try { $null = Get-RuleChangeReport @('CLAUDE.md') @{ 'CLAUDE.md' = $unreadL } $def; $false } catch { $_.Exception.Message -like '*unread rule line*' }
+Check 'unread_line_before_cut_throws' $unreadOk $null
 # Grenzen der Byte-Pruefung (RFC 3629): Ueberlaenge, Ersatzzeichen, ueber U+10FFFF und abgeschnittene Folge je Byte markiert.
 $edgeB = [byte[]](0xC0, 0xAF, 0xE0, 0x80, 0x80, 0xED, 0xA0, 0x80, 0xF4, 0x90, 0x80, 0x80, 0xF0, 0x9F, 0x98, 0x80, 0xE2, 0x82)
 $edge = ConvertFrom-RuleLineBytes $edgeB 0 $edgeB.Length
@@ -121,7 +129,7 @@ $shortB = $l1.GetBytes("@@ -0,0 +1,1000000 @@`n" + ("+$([char]0xFF)`n" * 1000000
 $runBudget = @{ Chars = 60000 }; $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $wideL = Get-RuleDiffLines $wideB 30 $runBudget; $shortL = Get-RuleDiffLines $shortB 30 $runBudget; $sw.Stop()
 Check 'diff_bytes_read_only_shown_part' ($sw.Elapsed.TotalSeconds -lt 60 -and $runBudget.Chars -le 0 -and $wideL.Count -eq 40 -and
-    $wideL[0].StartsWith("+$([char]0xDCE4)A$([char]0xDCE4)A") -and @($wideL | Where-Object { $null -ne $_ }).Count -eq 30 -and
+    $wideL[0].StartsWith("+$([char]0xDCE4)A$([char]0xDCE4)A", [StringComparison]::Ordinal) -and @($wideL | Where-Object { $null -ne $_ }).Count -eq 30 -and
     $shortL.Count -eq 1000000 -and $null -eq $shortL[0]) "$($sw.Elapsed.TotalSeconds) s, Rest $($runBudget.Chars)"
 # Schnitt direkt nach dem Beginn eines diff-Blocks: keine Ueberschrift ohne Eintrag, kein leerer Block.
 $pre = "## Protected zone (1)`n`n### <code>CLAUDE.md</code>`n``````diff`n"

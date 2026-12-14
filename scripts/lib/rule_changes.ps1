@@ -24,20 +24,46 @@ function Get-RuleChangeClass([string]$Path, $Def) {
 # per .NET-Regex, ohne PowerShell-Schritt je Zeile (Job-Zeitlimit 5 Min). Gelesen werden nur Zeilen, die der Bericht zeigen kann: die
 # ersten $MaxLines, solange $Budget.Chars (Zeichen-Grenze des ganzen Textes, Dateien in Bericht-Reihenfolge) nicht verbraucht ist;
 # eine gezeigte Zeile ist mindestens so lang wie ihr Anteil, spaetere fallen also unter die Kuerzung. Die uebrigen Eintraege bleiben
-# $null und zaehlen nur ("and N more lines").
-function Get-RuleDiffLines([byte[]]$Bytes, [int]$MaxLines, [hashtable]$Budget) {
+# $null und zaehlen nur ("and N more lines"); Get-RuleChangeReport bricht ab, wenn eine davon vor der Kuerzung stuende.
+function Get-RuleDiffLines {
+    param([Parameter(Mandatory)][byte[]]$Bytes, [Parameter(Mandatory)][int]$MaxLines, [Parameter(Mandatory)][hashtable]$Budget)
     $text = [System.Text.Encoding]::Latin1.GetString($Bytes)
     $h = if ($text.StartsWith('@@', [StringComparison]::Ordinal)) { 0 } else { $text.IndexOf("`n@@", [StringComparison]::Ordinal) }
     if ($h -lt 0) { return , [string[]]@() }
     $rx = [regex]::new('(?m)^[+-][^\n]*'); $body = $text.Substring($h)
-    $out = [string[]]::new($rx.Count($body))
+    # Ein Pfad, der Datei und Ordner zugleich trifft (aus x wird x/...), bringt einen weiteren Abschnitt mit eigenen Kopfzeilen
+    # ("--- a/x", "+++ b/x/..."); sie zaehlen nicht. Im Abschnitt beginnt keine Zeile mit "diff" (-U0 hat keine Kontextzeilen).
+    $heads = [System.Collections.Generic.List[int[]]]::new(); $p = 0; $skip = 0
+    while (($d = $body.IndexOf("`ndiff --git ", $p, [StringComparison]::Ordinal)) -ge 0) {
+        $e = $body.IndexOf("`n@@", $d + 1, [StringComparison]::Ordinal); if ($e -lt 0) { $e = $body.Length }
+        $heads.Add([int[]]@($d, $e)); $skip += $rx.Count($body.Substring($d, $e - $d)); $p = $e
+    }
+    $out = [string[]]::new($rx.Count($body) - $skip)
     $m = $rx.Match($body); $k = 0
     while ($m.Success -and $k -lt $MaxLines -and $Budget.Chars -gt 0) {
-        $out[$k] = ConvertFrom-RuleLineBytes $Bytes ($h + $m.Index) $m.Length
-        $Budget.Chars -= [Math]::Min($out[$k].Length, 2000) + 1
-        $k++; $m = $m.NextMatch()
+        $inHead = $false; foreach ($r in $heads) { if ($m.Index -ge $r[0] -and $m.Index -lt $r[1]) { $inHead = $true } }
+        if (-not $inHead) {
+            $out[$k] = ConvertFrom-RuleLineBytes $Bytes ($h + $m.Index) $m.Length
+            $Budget.Chars -= [Math]::Min($out[$k].Length, 2000) + 1
+            $k++
+        }
+        $m = $m.NextMatch()
     }
     return , $out
+}
+
+# Regel-Dateien in Bericht-Reihenfolge: ohne Doppelte, ordinal sortiert, Zone vor Wissen. Namen woertlich wie von git: Sie sind die
+# Schluessel der Zeilen (ein \ im Namen ist unter Linux ein Zeichen); nur die Einordnung liest \ als / (im Zweifel Zone). Bericht und
+# Invoke-RuleCheck (Zeichen-Grenze beim Lesen) nutzen dieselbe Reihenfolge.
+function Get-RuleReportFiles([string[]]$Files, $Def) {
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $list = [string[]]@($Files | Where-Object { $_ } | ForEach-Object { "$_" } | Where-Object { $seen.Add($_) })
+    [Array]::Sort($list, [StringComparer]::Ordinal)
+    $zone = @(); $know = @()
+    foreach ($f in $list) {
+        switch (Get-RuleChangeClass $f $Def) { 'zone' { $zone += $f } 'knowledge' { $know += $f } }
+    }
+    return [pscustomobject]@{ Zone = $zone; Knowledge = $know }
 }
 
 # Geaenderte Zeilen je Datei aus `git diff -U0` mehrerer Dateien (ohne Farbe): Pfad -> Liste der Zeilen mit + oder - davor. Geloeschte
@@ -63,14 +89,9 @@ function ConvertFrom-RuleDiff([string[]]$DiffLines) {
 # Je Datei hoechstens $MaxLines Zeilen, der Text hoechstens $MaxChars Zeichen (GitHub nimmt je Feld 65535).
 function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30, [int]$MaxChars = 60000) {
     $diff = if ($Diff -is [System.Collections.IDictionary]) { $Diff } else { ConvertFrom-RuleDiff @($Diff) }
-    $zone = @(); $know = @(); $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    # Namen woertlich wie von git: Sie sind die Schluessel in $diff (ein \ im Namen ist unter Linux ein Zeichen). Nur die Einordnung
-    # liest \ als / (im Zweifel Zone).
-    $list = [string[]]@($Files | Where-Object { $_ } | ForEach-Object { "$_" } | Where-Object { $seen.Add($_) })
-    [Array]::Sort($list, [StringComparer]::Ordinal)
-    foreach ($f in $list) {
-        switch (Get-RuleChangeClass $f $Def) { 'zone' { $zone += $f } 'knowledge' { $know += $f } }
-    }
+    $rf = Get-RuleReportFiles $Files $Def; $zone = @($rf.Zone); $know = @($rf.Knowledge)
+    # Nicht gelesene Zeile (Get-RuleDiffLines): Merkzeichen, das keine gezeigte Zeile enthalten kann (NUL zeigt sie als \u{0000}).
+    $unread = "$([char]0)unread$([char]0)"
     $block = {
         param([string]$Head, [string[]]$List)
         $out = @("## $Head ($($List.Count))", '')
@@ -80,7 +101,8 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
             $out += "### <code>$(ConvertTo-RuleShownName $f)</code>"
             if (-not $lines.Count) { $out += '_no text line (new and empty, binary or mode only)_'; $out += ''; continue }
             $out += '```diff'
-            $out += @($lines | Select-Object -First $MaxLines | ForEach-Object { ConvertTo-RuleShownLine $_ })
+            # Ueber den Index, nicht Select-Object -First: das laesst $null-Eintraege still fallen (pwsh 7.6).
+            $out += @(for ($i = 0; $i -lt [Math]::Min($MaxLines, $lines.Count); $i++) { if ($null -eq $lines[$i]) { $unread } else { ConvertTo-RuleShownLine $lines[$i] } })
             $out += '```'
             if ($lines.Count -gt $MaxLines) { $out += "_... and $($lines.Count - $MaxLines) more lines_" }
             $out += ''
@@ -101,6 +123,7 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
         if ((@($keep | Where-Object { $_ -ceq '```' -or $_ -ceq '```diff' }).Count % 2) -eq 1) { $keep.Add('```') }
         $t = ($keep -join "`n") + "`n`n_List shortened; the full list is in the Files changed tab._"
     }
+    if ($t.Contains($unread)) { throw 'An unread rule line would be shown (limits or file order differ between reading and report)' }
     $title = if ($zone.Count) { "changes rules: $($zone.Count) $(if ($zone.Count -eq 1) { 'file' } else { 'files' })" } else { 'no rule file' }
     $summary = "Protected zone: $($zone.Count) file(s). Knowledge: $($know.Count) file(s). Computed with the zone list and script from main; no code from the pull request runs."
     return [pscustomobject]@{
@@ -133,13 +156,9 @@ function Invoke-RuleCheck {
         # Ausgabe ueber --output in eine Datei und nur an \n geteilt: pwsh teilt die Ausgabe nativer Programme auch an einem einzelnen
         # \r, der Rest einer Regel-Zeile fiele dann still weg. Jedes \r bleibt und erscheint als \u{000D}, auch am Zeilenende: Ein
         # Wechsel LF -> CRLF waere sonst ein gleich aussehendes -/+ Paar.
-        # Dateien in der Reihenfolge des Berichts (Zone, dann Wissen, je ordinal): Die Zeichen-Grenze trifft dann dieselben Zeilen wie
-        # die Kuerzung im Bericht.
+        # Dateien in der Reihenfolge des Berichts: Die Zeichen-Grenze trifft dann dieselben Zeilen wie die Kuerzung im Bericht.
         $maxLines = 30; $maxChars = 60000; $budget = @{ Chars = $maxChars }
-        $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-        $names = [string[]]@($c.Files | Where-Object { $_ } | ForEach-Object { "$_" } | Where-Object { $seen.Add($_) })
-        [Array]::Sort($names, [StringComparer]::Ordinal)
-        $ordered = @($names | Where-Object { (Get-RuleChangeClass $_ $def) -eq 'zone' }) + @($names | Where-Object { (Get-RuleChangeClass $_ $def) -eq 'knowledge' })
+        $rf = Get-RuleReportFiles $c.Files $def; $ordered = @($rf.Zone) + @($rf.Knowledge)
         $out = [System.IO.Path]::GetTempFileName()
         try {
             foreach ($f in $ordered) {
@@ -244,7 +263,7 @@ function ConvertTo-RuleShownName([string]$Name) {
 }
 
 # Geaenderte Zeile im diff-Block (dort liest GitHub kein Markdown): Unsichtbares sichtbar als \u{XXXX}, ein ungueltiges Byte
-# (ConvertFrom-RuleDiffBytes) als \x{XX}; Tabulator und Varianten-Waehler direkt nach einem Symbol (Emoji) bleiben. Sonst stuende im
+# (ConvertFrom-RuleLineBytes) als \x{XX}; Tabulator und Varianten-Waehler direkt nach einem Symbol (Emoji) bleiben. Sonst stuende im
 # Bericht eine andere Regel als die eingespielte (Richtungswechsel, Null-Breite, \r). Eindeutig: Ein Lauf von \ vor u{, x{ oder vor
 # einer Markierung wird verdoppelt, also hat eine Markierung immer eine ungerade Zahl \ davor, Text eine gerade; jeder andere \ bleibt,
 # so lesen sich Regex und Pfade wie im Original. Ab $Max UTF-16-Einheiten gekuerzt mit Vermerk in Zeichen: Der Text haelt ohnehin

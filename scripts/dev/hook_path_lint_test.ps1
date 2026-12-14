@@ -182,6 +182,14 @@ Test-Case 'lesendes git vor Clear ist gruen'             @{ $S = $ok; $GT = "`$r
 Test-Case 'git config --get vor Clear bleibt rot (Lesen nur per Marke)' @{ $S = $ok; $GT = "`$v = git -C `$r config --get core.worktree" } $true 'git config ohne' -Bare
 Test-Case 'git push als Befehlstext einer Sperre ist gruen' @{ $S = $ok; $GT = "Blocks 'push' (Test-Rule 'git push origin feat/x')" } $false '' -Bare
 Test-Case 'Leeren von Hand vor git commit ist gruen'     @{ $S = $ok; $GT = "Get-ChildItem Env: | Where-Object { `$_.Name -like 'GIT_*' } | ForEach-Object { Set-Item `"Env:`$(`$_.Name)`" `$null }`ngit -C `$m commit -q -m x" } $false '' -Bare
+# Eine Hilfsfunktion, die leert, zaehlt erst mit ihrem Aufruf; ihre Definition allein leert nichts.
+$fnClear = "function Clear-Box { foreach (`$n in @(Get-ChildItem Env: | Where-Object { `$_.Name -like 'GIT_*' } | ForEach-Object Name)) { Remove-Item `"Env:`$n`" } }"
+Test-Case 'Hilfsfunktion leert, Aufruf vor git commit ist gruen' @{ $S = $ok; $GT = "$fnClear`nClear-Box`ngit -C `$m commit -q -m x" } $false '' -Bare
+Test-Case 'Hilfsfunktion nur definiert, nie aufgerufen, ist rot' @{ $S = $ok; $GT = "$fnClear`ngit -C `$m commit -q -m x" } $true 'repo_test.ps1:2: git commit ohne' -Bare
+Test-Case 'Hilfsfunktion erst nach git aufgerufen ist rot' @{ $S = $ok; $GT = "$fnClear`ngit -C `$m commit -q -m x`nClear-Box" } $true 'repo_test.ps1:2: git commit ohne' -Bare
+Test-Case 'Hilfsfunktion ruft Clear-GitEnvironment, Aufruf vor git ist gruen' @{ $S = $ok; $GT = "function Reset-Env {`n    Clear-GitEnvironment`n}`nReset-Env`ngit init -q" } $false '' -Bare
+Test-Case 'aehnlicher Name ohne Leeren ist rot' @{ $S = $ok; $GT = "$fnClear`nClear-BoxLater`ngit init -q" } $true 'repo_test.ps1:3: git init ohne' -Bare
+Test-Case 'git im Rumpf einer Funktion vor dem Aufruf des Leerens ist rot' @{ $S = $ok; $GT = "$fnClear`nfunction New-Box { git init -q `$args[0] }`nClear-Box" } $true 'repo_test.ps1:2: git init ohne' -Bare
 Test-Case 'Ausnahme-Marke ist gruen'                     @{ $S = $ok; $GT = "git config --get core.worktree   # git-env: ok liest nur" } $false '' -Bare
 Test-Case 'git config im Hook ohne Clear ist rot'        @{ $S = New-Settings "$ps `"`$CLAUDE_PROJECT_DIR/$H`""; $H = "git config core.x y"; $T = $testBody; $C = $wired } $true 'guard.ps1:1' -Bare
 

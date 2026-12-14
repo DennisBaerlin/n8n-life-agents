@@ -279,6 +279,10 @@ try {
         $odd = & $call @{ Number = '8'; HeadSha = $head8; CheckRunId = '4245' }
         $noId = & $call @{ Number = '7'; HeadSha = $head; CheckRunId = ''; SummaryFile = (& $sum 'noid') }
         $badId = & $call @{ Number = '7'; HeadSha = $head; CheckRunId = '12; rm' }
+        # $ in .NET passt auch vor einem Zeilenende am Schluss; ein Kopf in Grossbuchstaben ist nicht die Form von GitHub.
+        $nlId = & $call @{ Number = '7'; HeadSha = $head; CheckRunId = "12`n" }
+        $nlNum = & $call @{ Number = "7`n"; HeadSha = $head; CheckRunId = '4262' }
+        $upHead = & $call @{ Number = '7'; HeadSha = $head.ToUpperInvariant(); CheckRunId = '4263' }
         $script:patched = @()
         $patchFail = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4247' -SummaryFile (& $sum 'patchfail') -Patch { param($Uri, $Json) throw '403 Resource not accessible by integration' } 6>$null
         $script:patched = @()
@@ -362,6 +366,8 @@ try {
     # Ohne lesbare Kennung kein Netz-Aufruf: ein PATCH auf eine fremde oder erfundene Kennung waere ein Schreibzugriff auf einen anderen Check.
     Check 'check_run_id_digits_only' ($noId.R.Conclusion -eq 'failure' -and $noId.R.Title -eq 'check output not written (changes rules: 1 file)' -and $noId.P.Count -eq 0 -and $badId.R.Conclusion -eq 'failure' -and $badId.P.Count -eq 0 -and
         (& $sumText 'noid') -match 'job\.check_run_id') @($noId.R, $badId.R)
+    Check 'values_end_without_newline' ($nlId.R.Conclusion -eq 'failure' -and $nlId.P.Count -eq 0 -and $nlNum.R.Conclusion -eq 'failure' -and
+        $nlNum.P[0].Body.output.summary -match 'not readable' -and $upHead.R.Conclusion -eq 'failure' -and $upHead.P[0].Body.output.summary -match 'not readable') @($nlId.R, $nlNum.P, $upHead.P)
     Check 'patch_error_is_failure' ($patchFail.Conclusion -eq 'failure' -and $patchFail.Title -eq 'check output not written (changes rules: 1 file)' -and (& $sumText 'patchfail') -match 'Writing the check output failed' -and (& $sumText 'patchfail') -match '\+Regel neu') $patchFail
     Check 'kopf_nicht_ausgecheckt' ("$(& git -C $main rev-parse HEAD)".Trim() -ne $head) $null
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
@@ -393,7 +399,11 @@ try {
     if ($IsWindows) { (Get-Item -Force (Join-Path $dotDir '.x.yml')).Attributes = 'Hidden' }
     $dotFound = @(& $filesNaming $dotDir).Name
 } finally { Remove-Item -Recurse -Force $dotDir -ErrorAction SilentlyContinue }
+# Die Actions-Policy (config/process.json github_exceptions.actions_policies) erlaubt das Ereignis nur fuer ihre Ziel-Dateien.
+$policyTargets = @((Get-Content -Raw (Join-Path $Root 'config/process.json') | ConvertFrom-Json).github_exceptions.actions_policies |
+    Where-Object { $_.event -ceq 'pull_request_target' } | ForEach-Object target)
 Check 'only_rules_yml_triggers_pull_request_target' ($targetFiles.Count -eq 1 -and $targetFiles[0].Name -eq 'rules.yml' -and $dotFound -ceq '.x.yml' -and
+    $policyTargets.Count -eq 1 -and $policyTargets[0] -ceq ".github/workflows/$($targetFiles[0].Name)" -and
     (& $namesTarget "on: [push, pull_request_target]") -and (& $namesTarget "on:`n  pull_request_target:`n    branches: [main]") -and
     -not (& $namesTarget "# nie pull_request_target`non: push # kein pull_request_target")) @($targetFiles.Name)
 # Ein Job mit if: endete bei falscher Bedingung als skipped und ueberdeckte das Ergebnis am selben Kopf.

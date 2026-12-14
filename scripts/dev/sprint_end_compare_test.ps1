@@ -22,6 +22,7 @@ $def = [ordered]@{
     github_gate         = @('lint', 'gate-result', 'regeln')
     github_environments = @(@{ name = 'release'; refs = @('main'); reviewer = @('owner') }, @{ name = 'sign'; refs = @('v*'); reviewer = @() })
     protected_zone      = $zone
+    github_exceptions   = @{ actions_policies = @(@{ name = 'allow-pull-request-target-rules'; target = '.github/workflows/rules.yml'; event = 'pull_request_target'; check = 'von Hand zu prüfen (Settings, Actions, Policies)' }) }
 }
 
 # Antworten, die zum Aufbau passen; ein Fall aendert eine Kopie davon.

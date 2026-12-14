@@ -17,8 +17,14 @@ $SprintClosePullRequest = [ordered]@{
 }
 $SprintCloseGaps = @(
     'wer die Regeln umgehen darf (Ausnahmen)', 'Zahl der Deploy-Schlüssel', 'Namen der Umgebungs-Schlüssel', 'Rechte der Pakete im Register',
-    'Repo-Einstellungen', 'Rechte der App-Kennung', 'klassische Tokens und der gh-Eintrag am Rechner',
-    'Actions-Policy allow-pull-request-target-rules: Ziel .github/workflows/rules.yml, Ereignis pull_request_target, von Hand zu prüfen (Settings, Actions, Policies)')
+    'Repo-Einstellungen', 'Rechte der App-Kennung', 'klassische Tokens und der gh-Eintrag am Rechner')
+
+# Actions-Policies (process.json github_exceptions.actions_policies) sind ohne Anmeldung nicht lesbar (403 auch fuer die App): je eine Luecke.
+function Get-SprintCloseGaps($Def) {
+    $policies = @($Def.github_exceptions.actions_policies | Where-Object { $_ } |
+            ForEach-Object { "Actions-Policy $($_.name): Ziel $($_.target), Ereignis $($_.event), $($_.check)" })
+    return @($SprintCloseGaps) + $policies
+}
 
 function Test-SprintCloseRuleRef([object[]]$Refs, [string[]]$Patterns) { return [bool]@($Patterns | Where-Object { $Refs -ccontains $_ }).Count }
 
@@ -116,5 +122,5 @@ function Invoke-SprintCloseCompare {
     else { Compare-SprintCloseEnvironments $def @($envs.Data.environments) $fetch $funde $unlesbar $hinweise }
     Compare-SprintCloseFiles $main $def (-not $NoFetch) $funde $unlesbar
 
-    return [pscustomobject]@{ Findings = $funde.ToArray(); Unreadable = $unlesbar.ToArray(); Notes = $hinweise.ToArray(); Gaps = $SprintCloseGaps }
+    return [pscustomobject]@{ Findings = $funde.ToArray(); Unreadable = $unlesbar.ToArray(); Notes = $hinweise.ToArray(); Gaps = Get-SprintCloseGaps $def }
 }

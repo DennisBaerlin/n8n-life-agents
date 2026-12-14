@@ -215,7 +215,7 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
 function Invoke-RuleCheck {
     param([Parameter(Mandatory)][string]$Repo, [string]$Number, [string]$HeadSha, [string]$CheckRunId, [string]$SummaryFile, [string]$Token, [scriptblock]$Patch)
     try {
-        if ($Number -notmatch '^\d+$' -or $HeadSha -notmatch '^[0-9a-f]{40}$') { throw "Pull request $Number / head $HeadSha not readable" }
+        if ($Number -cnotmatch '^[0-9]+\z' -or $HeadSha -cnotmatch '^[0-9a-f]{40}\z') { throw "Pull request $Number / head $HeadSha not readable" }
         $null = & git fetch --quiet --no-tags origin "+refs/pull/$Number/head:refs/remotes/pr/head"
         if ($LASTEXITCODE -ne 0) { throw 'Head of the pull request cannot be fetched' }
         $got = "$(& git rev-parse refs/remotes/pr/head)".Trim()
@@ -255,7 +255,7 @@ function Invoke-RuleCheck {
     } catch {
         $r = [pscustomobject]@{ Conclusion = 'failure'; Title = 'computation failed'; Summary = "Could not determine the rule files of the pull request: $($_.Exception.Message)"; Text = '' }
     }
-    if ($CheckRunId -notmatch '^\d+$') {
+    if ($CheckRunId -cnotmatch '^[0-9]+\z') {
         $r.Conclusion = 'failure'; $r.Title = "check output not written ($($r.Title))"
         $r.Summary = "Check run id '$CheckRunId' not readable (job.check_run_id), check output not written. $($r.Summary)"
     } else {

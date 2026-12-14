@@ -9,7 +9,7 @@
 # erfuellen keinen Pflicht-Check. Neustart = Re-run des Laufs an der Anfrage.
 #
 # pull_request_target ist in oeffentlichen Repos gesperrt, bis eine Actions-Policy es erlaubt: Die Policy erlaubt nur dieses Ereignis und
-# nur diese Datei (config/process.json github_exceptions). Ohne sie endet der Lauf mit startup_failure.
+# nur diese Datei (config/process.json github_exceptions.actions_policies). Ohne sie startet der Lauf nicht.
 # pull_request_target laeuft mit Ablauf-Datei und Stand von main, auch fuer Fork-Anfragen und ohne Freigabe. Darum:
 #  - Checkout ohne ref = Stand von main; das Skript bricht ab, wenn github.ref nicht refs/heads/main ist.
 #  - Von der Anfrage laeuft kein Code: nur git fetch und git diff (ohne externe Diff-Programme, ohne textconv), keine Artefakte.

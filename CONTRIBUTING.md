@@ -326,8 +326,8 @@ the required check.
 The maintainer's Claude sessions reach GitHub only through the GitHub App `life-agents-claude`; its allowed and
 forbidden permissions are listed in `config/process.json` (`app_permissions`). Workflow runs from outside
 contributors wait for maintainer approval and, as fork `pull_request` runs, get no secrets and a read-only token.
-The one exception is `rules.yml`: as a `pull_request_target` workflow it runs without approval, with only
-`contents: read` and `checks: write`, no secrets, and it runs no code of the pull request.
+The one exception is `rules.yml`: as a `pull_request_target` workflow it runs without approval, with only the
+rights its `permissions:` block names, no secrets, and it runs no code of the pull request.
 Before a merge the maintainer also runs the privacy check that CI cannot run, because its list of real values stays
 on the maintainer's machine; this also covers the title and description of a pull request, which end up in the
 merge commit.

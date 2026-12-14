@@ -63,7 +63,7 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
         foreach ($f in $List) {
             $lines = @(if ($diff.Contains($f)) { $diff[$f] } else { @() })
             $out += "### <code>$(ConvertTo-RuleShownName $f)</code>"
-            if (-not $lines.Count) { $out += '_no text line shown (new and empty, binary, not UTF-8, mode only or renamed)_'; $out += ''; continue }
+            if (-not $lines.Count) { $out += '_no text line (new and empty, binary or mode only)_'; $out += ''; continue }
             $out += '```diff'
             $out += @($lines | Select-Object -First $MaxLines | ForEach-Object { ConvertTo-RuleShownLine $_ })
             $out += '```'
@@ -123,10 +123,7 @@ function Invoke-RuleCheck {
             foreach ($f in @($c.Files | Where-Object { Get-RuleChangeClass $_ $def })) {
                 & git --literal-pathspecs -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 "--output=$out" $range -- $f
                 if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $range failed for one file" }
-                # Streng gelesen: Ungueltiges UTF-8 waere sonst je Byte U+FFFD, verschiedene Bytes saehen gleich aus. Dann keine Zeilen,
-                # der Vermerk im Bericht nennt den Grund.
-                $diff[$f] = try { Get-RuleDiffLines ([System.IO.File]::ReadAllText($out, [System.Text.UTF8Encoding]::new($false, $true)).Split("`n")) }
-                    catch [System.Text.DecoderFallbackException] { , @() }
+                $diff[$f] = Get-RuleDiffLines (ConvertFrom-RuleDiffBytes ([System.IO.File]::ReadAllBytes($out)))
             }
         } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
         $r = Get-RuleChangeReport $c.Files $diff $def
@@ -166,6 +163,28 @@ function Invoke-RuleCheck {
     return $r
 }
 
+# Zeilen (an \n geteilt) aus den Bytes von git diff. Gueltiges UTF-8 normal; jedes ungueltige Byte steht einzeln als Ersatzzeichen
+# U+DC80..U+DCFF (Verfahren surrogateescape aus PEP 383), das ConvertTo-RuleShownLine als \x{XX} zeigt. Ein lockerer Decoder machte
+# jedes zu U+FFFD (verschiedene Bytes saehen gleich aus), ein strenger verloere die ganze Datei.
+function ConvertFrom-RuleDiffBytes([byte[]]$Bytes) {
+    $strict = [System.Text.UTF8Encoding]::new($false, $true)
+    try { return $strict.GetString($Bytes).Split("`n") } catch [System.Text.DecoderFallbackException] { }
+    $lines = [System.Collections.Generic.List[string]]::new(); $s = 0
+    while ($s -le $Bytes.Length) {
+        $e = [Array]::IndexOf($Bytes, [byte]10, $s); if ($e -lt 0) { $e = $Bytes.Length }
+        $sb = [System.Text.StringBuilder]::new(); $i = $s
+        while ($i -lt $e) {
+            $b = $Bytes[$i]
+            $n = if ($b -lt 0x80) { 1 } elseif ($b -ge 0xC2 -and $b -le 0xDF) { 2 } elseif ($b -ge 0xE0 -and $b -le 0xEF) { 3 } elseif ($b -ge 0xF0 -and $b -le 0xF4) { 4 } else { 0 }
+            $ok = $false
+            if ($n -and $i + $n -le $e) { try { $null = $sb.Append($strict.GetString($Bytes, $i, $n)); $ok = $true } catch [System.Text.DecoderFallbackException] { } }
+            if ($ok) { $i += $n } else { $null = $sb.Append([char](0xDC00 + $b)); $i++ }
+        }
+        $lines.Add($sb.ToString()); $s = $e + 1
+    }
+    return $lines.ToArray()
+}
+
 # Dateiname der Anfrage als reiner Text in Markdown (Check-Run, Job-Zusammenfassung): ausser A-Z, a-z, 0-9, / . - jedes Zeichen als
 # HTML-Entitaet, denn im <code>-Tag liest GitHub weiter Markdown (Backtick, <!--, Link, Betonung). Unsichtbares (Test-RuleHiddenRune)
 # steht sichtbar als \u{XXXX}, ein echter \ als \\: Sonst saehe ein Name wie ein anderer aus.
@@ -181,11 +200,12 @@ function ConvertTo-RuleShownName([string]$Name) {
     return $sb.ToString()
 }
 
-# Geaenderte Zeile im diff-Block (dort liest GitHub kein Markdown): Unsichtbares sichtbar als \u{XXXX}; Tabulator und Varianten-Waehler
-# direkt nach einem Symbol (Emoji) bleiben. Sonst stuende im Bericht eine andere Regel als die eingespielte (Richtungswechsel,
-# Null-Breite, \r). Eindeutig: Ein Lauf von \ vor u{ oder vor einer Markierung wird verdoppelt, also hat eine Markierung immer eine
-# ungerade Zahl \ vor u{, Text eine gerade; jeder andere \ bleibt, so lesen sich Regex und Pfade wie im Original. Ab $Max
-# UTF-16-Einheiten gekuerzt mit Vermerk in Zeichen: Der Text haelt ohnehin nur 60000 Zeichen, und die Zeichen-Pruefung kostet je Zeichen einen Aufruf.
+# Geaenderte Zeile im diff-Block (dort liest GitHub kein Markdown): Unsichtbares sichtbar als \u{XXXX}, ein ungueltiges Byte
+# (ConvertFrom-RuleDiffBytes) als \x{XX}; Tabulator und Varianten-Waehler direkt nach einem Symbol (Emoji) bleiben. Sonst stuende im
+# Bericht eine andere Regel als die eingespielte (Richtungswechsel, Null-Breite, \r). Eindeutig: Ein Lauf von \ vor u{, x{ oder vor
+# einer Markierung wird verdoppelt, also hat eine Markierung immer eine ungerade Zahl \ davor, Text eine gerade; jeder andere \ bleibt,
+# so lesen sich Regex und Pfade wie im Original. Ab $Max UTF-16-Einheiten gekuerzt mit Vermerk in Zeichen: Der Text haelt ohnehin
+# nur 60000 Zeichen, und die Zeichen-Pruefung kostet je Zeichen einen Aufruf.
 function ConvertTo-RuleShownLine([string]$Line, [int]$Max = 2000) {
     $tail = ''
     if ($Line.Length -gt $Max) {
@@ -194,22 +214,33 @@ function ConvertTo-RuleShownLine([string]$Line, [int]$Max = 2000) {
         $s = $Line.Substring($cut); $k = $s.Length - [regex]::Count($s, '[\uD800-\uDBFF][\uDC00-\uDFFF]')
         $tail = " ... ($k more $(if ($k -eq 1) { 'character' } else { 'characters' }))"; $Line = $Line.Substring(0, $cut)
     }
-    $Line = $Line -creplace '(\\+)(?=u\{)', '$1$1'
+    $Line = $Line -creplace '(\\+)(?=[ux]\{)', '$1$1'
     if ($Line -cmatch '^[\x20-\x7E\t]*$') { return $Line + $tail }
-    $runes = @($Line.EnumerateRunes())
-    $hiddenAt = { param([int]$I) $v = $runes[$I].Value
+    # Codepunkte; ein einzelnes Ersatzzeichen (D800..DFFF, aus einem ungueltigen Byte) bleibt als eigener Wert stehen.
+    $cp = [System.Collections.Generic.List[int]]::new()
+    for ($k = 0; $k -lt $Line.Length; $k++) {
+        if ([char]::IsHighSurrogate($Line[$k]) -and $k + 1 -lt $Line.Length -and [char]::IsLowSurrogate($Line[$k + 1])) { $cp.Add([char]::ConvertToUtf32($Line[$k], $Line[$k + 1])); $k++ }
+        else { $cp.Add([int]$Line[$k]) }
+    }
+    $isSur = { param([int]$V) $V -ge 0xD800 -and $V -le 0xDFFF }
+    $hiddenAt = { param([int]$I) $v = $cp[$I]
         if ($v -eq 0x09) { return $false }
-        if ($v -in 0xFE0E, 0xFE0F -and $I -gt 0 -and "$([System.Text.Rune]::GetUnicodeCategory($runes[$I - 1]))" -eq 'OtherSymbol') { return $false }
-        return Test-RuleHiddenRune $runes[$I] }
+        if (& $isSur $v) { return $true }
+        if ($v -in 0xFE0E, 0xFE0F -and $I -gt 0 -and -not (& $isSur $cp[$I - 1]) -and
+            "$([System.Text.Rune]::GetUnicodeCategory([System.Text.Rune]::new($cp[$I - 1])))" -eq 'OtherSymbol') { return $false }
+        return Test-RuleHiddenRune ([System.Text.Rune]::new($v)) }
     $sb = [System.Text.StringBuilder]::new()
     $i = 0
-    while ($i -lt $runes.Count) {
-        if ($runes[$i].Value -eq 0x5C) {
-            $j = $i; while ($j -lt $runes.Count -and $runes[$j].Value -eq 0x5C) { $j++ }
-            $n = $j - $i; if ($j -lt $runes.Count -and (& $hiddenAt $j)) { $n *= 2 }
+    while ($i -lt $cp.Count) {
+        $v = $cp[$i]
+        if ($v -eq 0x5C) {
+            $j = $i; while ($j -lt $cp.Count -and $cp[$j] -eq 0x5C) { $j++ }
+            $n = $j - $i; if ($j -lt $cp.Count -and (& $hiddenAt $j)) { $n *= 2 }
             $null = $sb.Append('\' * $n); $i = $j; continue
         }
-        if (& $hiddenAt $i) { $null = $sb.Append(('\u{{{0:X4}}}' -f $runes[$i].Value)) } else { $null = $sb.Append($runes[$i].ToString()) }
+        if ($v -ge 0xDC80 -and $v -le 0xDCFF) { $null = $sb.Append(('\x{{{0:X2}}}' -f ($v - 0xDC00))) }
+        elseif (& $hiddenAt $i) { $null = $sb.Append(('\u{{{0:X4}}}' -f $v)) }
+        else { $null = $sb.Append([char]::ConvertFromUtf32($v)) }
         $i++
     }
     return $sb.ToString() + $tail

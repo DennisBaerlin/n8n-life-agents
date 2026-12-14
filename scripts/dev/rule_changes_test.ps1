@@ -95,7 +95,13 @@ $bz2 = ConvertTo-RuleShownLine "+a\\$([char]0x200B)"
 Check 'shown_line_stays_unambiguous' ($bz -ceq '+a\\\u{200B}' -and (ConvertTo-RuleShownLine '+a\u{200B}') -ceq '+a\\u{200B}' -and
     $bz2 -ceq '+a\\\\\u{200B}' -and (ConvertTo-RuleShownLine '+a\\u{200B}') -ceq '+a\\\\u{200B}' -and
     (ConvertTo-RuleShownLine "+a$([char]0xFE0F)") -ceq '+a\u{FE0F}' -and (ConvertTo-RuleShownName "a$([char]0xFE0F)") -ceq 'a&#92;u&#x7B;FE0F&#x7D;' -and
-    $cutEmo -ceq (('x' * 9) + ' ... (1 more character)')) @($bz, $bz2, $cutEmo)
+    $cutEmo -ceq (('x' * 9) + ' ... (1 more character)') -and (ConvertTo-RuleShownLine '+a\x{80}') -ceq '+a\\x{80}' -and
+    (ConvertTo-RuleShownLine "+a$([char]0xFFFD)") -ceq "+a$([char]0xFFFD)") @($bz, $bz2, $cutEmo)
+# Bytes: gueltig wie ReadAllText; ungueltig je Byte ein Ersatzzeichen, das die Zeile als \x{XX} zeigt; Teilung nur an \n.
+$dec = ConvertFrom-RuleDiffBytes ([byte[]](0x2B, 0x61, 0xFF, 0xE2, 0x82, 0x0A, 0x2B, 0xC3, 0xA4, 0x0D, 0x0A))
+Check 'diff_bytes_mark_each_invalid_byte' ($dec.Count -eq 3 -and (ConvertTo-RuleShownLine $dec[0]) -ceq '+a\x{FF}\x{E2}\x{82}' -and
+    (ConvertTo-RuleShownLine $dec[1]) -ceq "+$([char]0xE4)\u{000D}" -and $dec[2] -eq '' -and
+    ((ConvertFrom-RuleDiffBytes ([System.Text.Encoding]::UTF8.GetBytes("+x`n+y"))) -join '|') -ceq '+x|+y') @($dec | ForEach-Object { ConvertTo-RuleShownLine $_ })
 # Schnitt direkt nach dem Beginn eines diff-Blocks: keine Ueberschrift ohne Eintrag, kein leerer Block.
 $pre = "## Protected zone (1)`n`n### <code>CLAUDE.md</code>`n``````diff`n"
 $r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxChars ($pre.Length + 3)
@@ -144,8 +150,8 @@ try {
     Invoke-SandboxGit @('commit', '-qam', 'anfrage mit wagenruecklauf')
     $head10 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head10}:refs/pull/10/head")
-    # Anfrage 11: Regel-Datei mit ungueltigem UTF-8 (Byte 0x80).
-    [System.IO.File]::WriteAllBytes((Join-Path $work 'CLAUDE.md'), [byte[]](0x61, 0x80, 0x0A))
+    # Anfrage 11: Regel-Datei mit ungueltigem UTF-8 (Byte 0x80), dahinter eine gueltige Zeile mit Umlaut.
+    [System.IO.File]::WriteAllBytes((Join-Path $work 'CLAUDE.md'), [byte[]](0x61, 0x80, 0x0A, 0xC3, 0xA4, 0x0A))
     Invoke-SandboxGit @('commit', '-qam', 'anfrage mit ungueltigem utf-8')
     $head11 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head11}:refs/pull/11/head")
@@ -190,11 +196,12 @@ try {
     Check 'file_name_is_plain_text' ($script:oddR.Zone.Count -eq 3 -and $oddCmd.Count -eq 3 -and $oddCmd[0] -like '::notice title=changes rules%3A 3 files::*' -and
         $script:oddR.Text.Contains('### <code>.claude/x&#x60;&#x3C;&#x21;--&#92;u&#x7B;000A&#x7D;&#x3A;&#x3A;notice&#x20;title&#x3D;fake&#x3A;&#x3A;all&#x20;good</code>') -and
         -not ($script:oddR.Text -match '(?m)^::') -and ($saidOdd -ccontains '### <code>.claude/x`<!--\u{000A}::notice title=fake::all good</code>')) ($saidOdd -replace '^::', ': :')
+    # Ungueltiges UTF-8: das Byte einzeln als \x{80} statt U+FFFD (verschiedene Bytes saehen gleich aus); die anderen Zeilen und
+    # Zeichen der Datei bleiben sichtbar.
+    Check 'invalid_utf8_byte_marked' ($badR.Conclusion -eq 'success' -and $badR.Zone -contains 'CLAUDE.md' -and
+        $badR.Text.Contains("+a\x{80}`n") -and $badR.Text.Contains("+$([char]0xE4)`n") -and -not $badR.Text.Contains([string][char]0xFFFD)) $badR.Text
     # Ein \r in einer Regel-Zeile: Der Rest der Zeile bleibt sichtbar (pwsh teilte die Ausgabe sonst dort); jedes \r erscheint, auch am
     # Ende, und kein Zeichen dahinter faellt weg.
-    # Ungueltiges UTF-8: keine Zeilen mit U+FFFD (verschiedene Bytes saehen gleich aus), sondern der Vermerk; die Datei bleibt Zone.
-    Check 'invalid_utf8_shows_note' ($badR.Conclusion -eq 'success' -and $badR.Zone -contains 'CLAUDE.md' -and
-        $badR.Text -match '(?m)^### <code>CLAUDE\.md</code>\n_no text line shown \(.*not UTF-8' -and -not $badR.Text.Contains([string][char]0xFFFD)) $badR.Text
     Check 'lone_cr_keeps_rest_of_rule_line' ($crR.Conclusion -eq 'success' -and $crR.Text.Contains("+Regel neu\u{000D}versteckt\u{000D}`n") -and
         $crR.Text.Contains("+zweite\u{000D}\u{200B}`n")) $crR.Text
     # Der Titel als Hinweis an den Lauf, mit kodiertem Doppelpunkt (sonst endet die Eigenschaft title dort); failure als error.

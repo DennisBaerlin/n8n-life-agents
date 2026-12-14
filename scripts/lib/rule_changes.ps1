@@ -53,7 +53,7 @@ function Get-RuleDiffLines {
 
 # Geaenderte Dateien fuer $Range, roh per -z ueber --output und nur an NUL geteilt: Ueber die pwsh-Ausgabe (wie Get-GitChangedFiles
 # in ci_required_run.ps1) wuerde ein \r im Namen zu einer Teilung, der Name kaeme verfaelscht an und zaehlte nicht als Regel-Datei.
-# -> @{ Files }
+# -> @{ Files (nur gueltiges UTF-8); NotUtf8 (locker gelesen) }
 function Get-RuleChangedFiles([string]$Range) {
     $out = [System.IO.Path]::GetTempFileName()
     try {
@@ -61,24 +61,32 @@ function Get-RuleChangedFiles([string]$Range) {
         if ($LASTEXITCODE -ne 0) { throw "git diff $Range failed" }
         $bytes = [System.IO.File]::ReadAllBytes($out)
     } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
-    $names = @(ConvertFrom-RuleNameList $bytes)
-    return [pscustomobject]@{ Files = @($names | Where-Object Ok | ForEach-Object Name); NotUtf8 = @($names | Where-Object { -not $_.Ok } | ForEach-Object Name) }
+    $names = ConvertFrom-RuleNameList $bytes
+    return [pscustomobject]@{ Files = $names.Ok.ToArray(); NotUtf8 = $names.NotUtf8.ToArray() }
 }
 
-# Namen aus `git ... --name-only -z`, je Name streng als UTF-8 und ohne BOM-Erkennung (ReadAllText schnitte ein U+FEFF am Anfang
-# ab). -> @{ Name; Ok }; ohne gueltiges UTF-8 Ok = $false und Name locker gelesen (U+FFFD): So koennte er mit einem echten
-# U+FFFD-Namen zusammenfallen, und eine Datei bliebe ungezeigt; der Aufrufer entscheidet, ob das eine Regel-Datei trifft.
+# Namen aus `git ... --name-only -z`, streng als UTF-8 und ohne BOM-Erkennung (ReadAllText schnitte ein U+FEFF am Anfang ab).
+# -> @{ Ok; NotUtf8 } (Listen). Ein Name ohne gueltiges UTF-8 steht locker gelesen (U+FFFD) in NotUtf8: So koennte er mit einem
+# echten U+FFFD-Namen zusammenfallen, und eine Datei bliebe ungezeigt; der Aufrufer entscheidet, ob das eine Regel-Datei trifft.
+# Gueltige Listen in einem .NET-Aufruf, nur sonst je Name ein PowerShell-Schritt.
 function ConvertFrom-RuleNameList([byte[]]$Bytes) {
-    $strict = [System.Text.UTF8Encoding]::new($false, $true); $loose = [System.Text.UTF8Encoding]::new($false, $false); $s = 0
+    $ok = [System.Collections.Generic.List[string]]::new(); $bad = [System.Collections.Generic.List[string]]::new()
+    $strict = [System.Text.UTF8Encoding]::new($false, $true); $loose = [System.Text.UTF8Encoding]::new($false, $false)
+    $all = try { $strict.GetString($Bytes) } catch [System.Text.DecoderFallbackException] { $null }
+    if ($null -ne $all) {
+        $ok.AddRange([string[]]$all.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries))
+        return [pscustomobject]@{ Ok = $ok; NotUtf8 = $bad }
+    }
+    $s = 0
     while ($s -lt $Bytes.Length) {
         $e = [Array]::IndexOf($Bytes, [byte]0, $s); if ($e -lt 0) { $e = $Bytes.Length }
         if ($e -gt $s) {
             $name = try { $strict.GetString($Bytes, $s, $e - $s) } catch [System.Text.DecoderFallbackException] { $null }
-            if ($null -eq $name) { [pscustomobject]@{ Name = $loose.GetString($Bytes, $s, $e - $s); Ok = $false } }
-            else { [pscustomobject]@{ Name = $name; Ok = $true } }
+            if ($null -eq $name) { $bad.Add($loose.GetString($Bytes, $s, $e - $s)) } else { $ok.Add($name) }
         }
         $s = $e + 1
     }
+    return [pscustomobject]@{ Ok = $ok; NotUtf8 = $bad }
 }
 
 # Nur die Abschnitte der Datei $File aus dem Diff ueber ":(literal)$File" ($Paths: --name-only -z derselben Pfadangabe). Der Pfad
@@ -232,9 +240,10 @@ function Invoke-RuleCheck {
                 if ([System.Text.Encoding]::Latin1.GetString($bytes).Contains("`ndiff --git ")) {
                     & git -c core.quotepath=off diff --no-ext-diff --no-renames --name-only -z "--output=$out" $range -- ":(literal)$f"
                     if ($LASTEXITCODE -ne 0) { throw "git diff --name-only $range failed for one file" }
-                    $own = @(ConvertFrom-RuleNameList ([System.IO.File]::ReadAllBytes($out)))
-                    if (@($own | Where-Object { -not $_.Ok }).Count) { throw 'A changed file name below a rule file is not UTF-8' }
-                    $bytes = Select-RuleOwnSections $bytes @($own | ForEach-Object Name) $f
+                    # Reihenfolge der Abschnitte ist gefragt, darum ohne Teilung in gueltig/ungueltig: Locker gelesen genuegt, ein Name
+                    # unter $f/ ist nie gleich $f.
+                    $own = [System.Text.UTF8Encoding]::new($false, $false).GetString([System.IO.File]::ReadAllBytes($out)).Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
+                    $bytes = Select-RuleOwnSections $bytes $own $f
                 }
                 # Eine geaenderte Datei hat immer mindestens den Kopf "diff --git"; leer heisst, der Name traf nichts (still waere das
                 # "keine Textzeile").

@@ -108,6 +108,11 @@ Check 'diff_bytes_mark_each_invalid_byte' ($dec.Count -eq 3 -and $dec[0] -ceq '-
 $two = Get-RuleDiffLines ($l1.GetBytes("diff --git a/x b/x`ndeleted file mode 100644`n--- a/x`n+++ /dev/null`n@@ -1 +0,0 @@`n-gone`ndiff --git a/x b/x`nnew file mode 120000`n--- /dev/null`n+++ b/x`n@@ -0,0 +1 @@`n+target`n")) 30 @{ Chars = 60000 }
 Check 'typechange_keeps_both_sections' ($two.Count -eq 2 -and $two[0] -ceq '-gone' -and $two[1] -ceq '+target' -and
     (Get-RuleDiffLines ([byte[]]@()) 30 @{ Chars = 9 }).Count -eq 0) ($two -join ' | ')
+# Namensliste: gueltige und ungueltige Namen getrennt, ohne NUL am Ende; ein U+FEFF am Anfang bleibt (keine BOM-Erkennung).
+$nl = ConvertFrom-RuleNameList ($l1.GetBytes("a`0c$([char]0xFF)d`0b"))
+$nlBom = ConvertFrom-RuleNameList ([byte[]](0xEF, 0xBB, 0xBF, 0x78, 0x00))
+Check 'name_list_splits_valid_and_invalid' (($nl.Ok -join '|') -ceq 'a|b' -and ($nl.NotUtf8 -join '|') -ceq "c$([char]0xFFFD)d" -and
+    $nlBom.Ok.Count -eq 1 -and $nlBom.Ok[0] -ceq "$([char]0xFEFF)x") "$($nl.Ok -join '|') / $($nl.NotUtf8 -join '|')"
 # Unter-Repository x wird Ordner x/: nur der Abschnitt von x (Zuordnung ueber --name-only); ohne Namen unter x/ bleiben alle.
 $subB = $l1.GetBytes("diff --git a/x b/x`ndeleted file mode 160000`n--- a/x`n+++ /dev/null`n@@ -1 +0,0 @@`n-Subproject commit $('1' * 40)`ndiff --git a/x/SKILL.md b/x/SKILL.md`nnew file mode 100644`n--- /dev/null`n+++ b/x/SKILL.md`n@@ -0,0 +1 @@`n+inner`n")
 $subOwn = Get-RuleDiffLines (Select-RuleOwnSections $subB @('x', 'x/SKILL.md') 'x') 30 @{ Chars = 60000 }
@@ -245,6 +250,11 @@ try {
     Invoke-SandboxGit @('commit', '-qm', 'anfrage unter-repository wird ordner')
     $head17 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head17}:refs/pull/17/head")
+    # Anfrage 18: Wissens-Datei ohne UTF-8-Namen (auch Wissen zaehlt als Regel-Datei).
+    & $indexInfo "100644 $blob`tdocs/reference/k$([char]0xFF).md"
+    Invoke-SandboxGit @('commit', '-qm', 'anfrage wissen mit ungueltigem namen')
+    $head18 = "$(& git -C $work rev-parse HEAD)".Trim()
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head18}:refs/pull/18/head")
     $main = Join-Path $tmp 'main'
     & git clone -q $origin $main *> $null
     $script:patched = @()
@@ -278,6 +288,7 @@ try {
         $crNameR = (& $call @{ Number = '15'; HeadSha = $head15; CheckRunId = '4257' }).R
         $byteNameR = (& $call @{ Number = '16'; HeadSha = $head16; CheckRunId = '4258' }).R
         $venR = (& $call @{ Number = '17'; HeadSha = $head17; CheckRunId = '4259' }).R
+        $knowBadR = (& $call @{ Number = '18'; HeadSha = $head18; CheckRunId = '4260' }).R
         # Ein Fehlertext mit Zeilenumbruch: roh im Summary-Echo, also eine Zeile mit :: am Anfang.
         $saidErr = @(& { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4251' -Patch { param($Uri, $Json) throw "403`n::notice title=fake::from error" } } 6>&1 | ForEach-Object { "$_" -split "`n" })
     } finally { Pop-Location }
@@ -313,7 +324,7 @@ try {
     # Ein Regel-Dateiname ohne gueltiges UTF-8 ist ein lauter Fehler: Als U+FFFD gelesen traefe er im Diff nichts oder fiele mit einem
     # echten U+FFFD-Namen zusammen.
     Check 'non_utf8_name_fails' ($byteNameR.Conclusion -eq 'failure' -and $byteNameR.Title -like '*computation failed*' -and
-        $byteNameR.Summary -like '*not UTF-8*') "$($byteNameR.Conclusion) $($byteNameR.Title) $($byteNameR.Summary)"
+        $byteNameR.Summary -like '*not UTF-8*' -and $knowBadR.Conclusion -eq 'failure' -and $knowBadR.Summary -like '*not UTF-8*') "$($byteNameR.Summary) / $($knowBadR.Summary)"
     # Ein \r in einer Regel-Zeile: Der Rest der Zeile bleibt sichtbar (pwsh teilte die Ausgabe sonst dort); jedes \r erscheint, auch am
     # Ende, und kein Zeichen dahinter faellt weg.
     Check 'lone_cr_keeps_rest_of_rule_line' ($crR.Conclusion -eq 'success' -and $crR.Text.Contains("+Regel neu\u{000D}versteckt\u{000D}`n") -and

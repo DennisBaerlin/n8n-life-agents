@@ -108,6 +108,12 @@ Check 'diff_bytes_mark_each_invalid_byte' ($dec.Count -eq 3 -and $dec[0] -ceq '-
 $two = Get-RuleDiffLines ($l1.GetBytes("diff --git a/x b/x`ndeleted file mode 100644`n--- a/x`n+++ /dev/null`n@@ -1 +0,0 @@`n-gone`ndiff --git a/x b/x`nnew file mode 120000`n--- /dev/null`n+++ b/x`n@@ -0,0 +1 @@`n+target`n")) 30 @{ Chars = 60000 }
 Check 'typechange_keeps_both_sections' ($two.Count -eq 2 -and $two[0] -ceq '-gone' -and $two[1] -ceq '+target' -and
     (Get-RuleDiffLines ([byte[]]@()) 30 @{ Chars = 9 }).Count -eq 0) ($two -join ' | ')
+# Unter-Repository x wird Ordner x/: nur der Abschnitt von x (Zuordnung ueber --name-only); ohne Namen unter x/ bleiben alle.
+$subB = $l1.GetBytes("diff --git a/x b/x`ndeleted file mode 160000`n--- a/x`n+++ /dev/null`n@@ -1 +0,0 @@`n-Subproject commit $('1' * 40)`ndiff --git a/x/SKILL.md b/x/SKILL.md`nnew file mode 100644`n--- /dev/null`n+++ b/x/SKILL.md`n@@ -0,0 +1 @@`n+inner`n")
+$subOwn = Get-RuleDiffLines (Select-RuleOwnSections $subB @('x', 'x/SKILL.md') 'x') 30 @{ Chars = 60000 }
+$subMis = try { $null = Select-RuleOwnSections $subB @('x', 'x/SKILL.md', 'x/more.md') 'x'; $false } catch { $_.Exception.Message -like '*do not match*' }
+Check 'submodule_turned_directory_keeps_own_section' ($subOwn.Count -eq 1 -and $subOwn[0] -ceq "-Subproject commit $('1' * 40)" -and
+    (Select-RuleOwnSections $subB @('x') 'x').Length -eq $subB.Length -and $subMis) ($subOwn -join ' | ')
 # Eine nicht gelesene Zeile vor der Kuerzung (Grenzen oder Reihenfolge abweichend) bricht den Bericht ab, statt leer zu erscheinen.
 # Liste wie aus Get-RuleDiffLines: [string[]]@('+a', $null) machte aus $null einen leeren Text.
 $unreadL = [string[]]::new(2); $unreadL[0] = '+a'
@@ -207,13 +213,17 @@ try {
     Invoke-SandboxGit @('commit', '-qm', 'anfrage mit wagenruecklauf im namen')
     $head15 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head15}:refs/pull/15/head")
-    # Anfrage 16: Regel-Datei mit dem Byte 0xFF im Namen (kein UTF-8): Der gelesene Name trifft im Diff nichts. Rohe Bytes nur ueber
-    # stdin, ein Argument waere schon UTF-16.
+    # Anfrage 16: Datei mit dem Byte 0xFF im Namen (kein UTF-8). Rohe Bytes nur ueber stdin, ein Argument waere schon UTF-16.
     $psi = [System.Diagnostics.ProcessStartInfo]::new('git')
     foreach ($a in @('-c', 'core.protectNTFS=false', 'update-index', '-z', '--index-info')) { $psi.ArgumentList.Add($a) }
-    $psi.WorkingDirectory = $work; $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true
+    $psi.WorkingDirectory = $work; $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardError = $true
     $entry = [System.Text.Encoding]::Latin1.GetBytes("100644 $blob`t.claude/rules/c$([char]0xFF)d.md`0")
-    $proc = [System.Diagnostics.Process]::Start($psi); $proc.StandardInput.BaseStream.Write($entry, 0, $entry.Length); $proc.StandardInput.Close(); $proc.WaitForExit()
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $proc.StandardInput.BaseStream.Write($entry, 0, $entry.Length); $proc.StandardInput.Close()
+        $errText = $proc.StandardError.ReadToEnd(); $proc.WaitForExit()
+        if ($proc.ExitCode -ne 0) { throw "git update-index --index-info fehlgeschlagen: $errText" }
+    } finally { $proc.Dispose() }
     Invoke-SandboxGit @('commit', '-qm', 'anfrage mit ungueltigem byte im namen')
     $head16 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head16}:refs/pull/16/head")
@@ -276,9 +286,10 @@ try {
     # \r im Namen: zaehlt als Regel-Datei, Name mit sichtbarem \r, ihre Zeile steht da.
     Check 'cr_in_rule_name_counts' ($crNameR.Conclusion -eq 'success' -and $crNameR.Zone -ccontains ".claude/rules/a`rb.md" -and
         $crNameR.Text.Contains("### <code>.claude/rules/a&#92;u&#x7B;000D&#x7D;b.md</code>`n" + '```diff' + "`n+Neue Regel")) "$($crNameR.Title) $($crNameR.Text)"
-    # Ein Name, den der Diff nicht trifft (kein UTF-8), ist ein lauter Fehler, kein gruenes "keine Textzeile".
-    Check 'unmatched_rule_name_fails' ($byteNameR.Conclusion -eq 'failure' -and $byteNameR.Title -like '*computation failed*' -and
-        $byteNameR.Summary -like '*name not matched*') "$($byteNameR.Conclusion) $($byteNameR.Title) $($byteNameR.Summary)"
+    # Ein Name ohne gueltiges UTF-8 ist ein lauter Fehler: Als U+FFFD gelesen traefe er im Diff nichts oder fiele mit einem echten
+    # U+FFFD-Namen zusammen.
+    Check 'non_utf8_name_fails' ($byteNameR.Conclusion -eq 'failure' -and $byteNameR.Title -like '*computation failed*' -and
+        $byteNameR.Summary -like '*not UTF-8*') "$($byteNameR.Conclusion) $($byteNameR.Title) $($byteNameR.Summary)"
     # Ein \r in einer Regel-Zeile: Der Rest der Zeile bleibt sichtbar (pwsh teilte die Ausgabe sonst dort); jedes \r erscheint, auch am
     # Ende, und kein Zeichen dahinter faellt weg.
     Check 'lone_cr_keeps_rest_of_rule_line' ($crR.Conclusion -eq 'success' -and $crR.Text.Contains("+Regel neu\u{000D}versteckt\u{000D}`n") -and

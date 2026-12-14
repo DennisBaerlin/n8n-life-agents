@@ -59,9 +59,44 @@ function Get-RuleChangedFiles([string]$Range) {
     try {
         & git -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --name-only -z "--output=$out" $Range
         if ($LASTEXITCODE -ne 0) { throw "git diff $Range failed" }
-        $raw = [System.IO.File]::ReadAllText($out, [System.Text.UTF8Encoding]::new($false))
+        $bytes = [System.IO.File]::ReadAllBytes($out)
     } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
-    return [pscustomobject]@{ Files = @($raw.Split([char]0) | Where-Object { $_ }) }
+    return [pscustomobject]@{ Files = @(ConvertFrom-RuleNameList $bytes) }
+}
+
+# Namen aus `git ... --name-only -z`, streng als UTF-8 und ohne BOM-Erkennung (ReadAllText schnitte ein U+FEFF am Anfang ab): Ein
+# Name ohne gueltiges UTF-8 waere sonst U+FFFD und fiele mit einem echten U+FFFD-Namen zusammen, eine Datei bliebe ungezeigt.
+function ConvertFrom-RuleNameList([byte[]]$Bytes) {
+    $text = try { [System.Text.UTF8Encoding]::new($false, $true).GetString($Bytes) } catch [System.Text.DecoderFallbackException] { throw 'A changed file name is not UTF-8' }
+    return @($text.Split([char]0) | Where-Object { $_ })
+}
+
+# Nur die Abschnitte der Datei $File aus dem Diff ueber ":(literal)$File" ($Paths: --name-only -z derselben Pfadangabe). Der Pfad
+# trifft auch den Ordner gleichen Namens (aus der Datei x wird x/..., auch bei einem Unter-Repository x); dessen Dateien stehen in der
+# Liste unter eigenem Namen. Gibt es sie, ist x kein Typwechsel mit zwei Abschnitten (x und x/... nie auf derselben Seite), dann
+# gehoert zu jedem Abschnitt genau ein Name, gleiche Reihenfolge. Ohne sie sind es die Abschnitte eines Typwechsels von x (Datei <->
+# Link), alle fuer x. Ein Ausschluss "x/" in der Pfadangabe naehme ein Unter-Repository x mit.
+function Select-RuleOwnSections([byte[]]$Bytes, [string[]]$Paths, [string]$File) {
+    if (-not @($Paths | Where-Object { $_.StartsWith("$File/", [StringComparison]::Ordinal) }).Count) { return , $Bytes }
+    $sections = Get-RuleDiffSections $Bytes
+    if ($Paths.Count -ne $sections.Count) { throw 'Diff sections and names of one rule file do not match' }
+    $keep = [System.Collections.Generic.List[byte]]::new()
+    for ($i = 0; $i -lt $Paths.Count; $i++) { if ($Paths[$i] -ceq $File) { $keep.AddRange([byte[]]$sections[$i]) } }
+    return , $keep.ToArray()
+}
+
+# Abschnitte (Bytes) der Ausgabe von git diff; jeder beginnt mit "diff --git " am Zeilenanfang.
+function Get-RuleDiffSections([byte[]]$Bytes) {
+    $text = [System.Text.Encoding]::Latin1.GetString($Bytes)
+    $starts = [System.Collections.Generic.List[int]]::new(); $p = 0
+    if ($text.StartsWith('diff --git ', [StringComparison]::Ordinal)) { $starts.Add(0) }
+    while (($d = $text.IndexOf("`ndiff --git ", $p, [StringComparison]::Ordinal)) -ge 0) { $starts.Add($d + 1); $p = $d + 1 }
+    $parts = [System.Collections.Generic.List[object]]::new()
+    for ($i = 0; $i -lt $starts.Count; $i++) {
+        $s = $starts[$i]; $e = if ($i + 1 -lt $starts.Count) { $starts[$i + 1] } else { $Bytes.Length }
+        $part = [byte[]]::new($e - $s); [Array]::Copy($Bytes, $s, $part, 0, $e - $s); $parts.Add($part)
+    }
+    return , $parts
 }
 
 # Bytes von `git diff -U0` fuer $Range und die Pfadangaben $Spec, ueber --output in die Datei $Out (nicht ueber die pwsh-Ausgabe:
@@ -181,16 +216,11 @@ function Invoke-RuleCheck {
         $out = [System.IO.Path]::GetTempFileName()
         try {
             foreach ($f in $ordered) {
-                # Ein Pfad trifft auch den Ordner gleichen Namens (aus der Datei x wird x/...): Dann bringt die Ausgabe weitere Abschnitte,
-                # deren Dateien in der Liste unter eigenem Namen stehen, und der Ordner wird ausgeschlossen. Nur dann: "x/" schloesse auch
-                # ein Unter-Repository x aus, und ein glob-Muster liesse sich fuer Namen mit [ nicht sicher schuetzen.
-                $spec = @(":(literal)$f")
-                $bytes = Get-RuleFileDiff $range $spec $out
-                if ([System.Text.Encoding]::Latin1.GetString($bytes).Contains("`ndiff --git ")) {
-                    & git -c core.quotepath=off diff --no-ext-diff --no-renames --name-only -z "--output=$out" $range -- $spec
+                $bytes = Get-RuleFileDiff $range @(":(literal)$f") $out
+                if ((Get-RuleDiffSections $bytes).Count -gt 1) {
+                    & git -c core.quotepath=off diff --no-ext-diff --no-renames --name-only -z "--output=$out" $range -- ":(literal)$f"
                     if ($LASTEXITCODE -ne 0) { throw "git diff --name-only $range failed for one file" }
-                    $paths = [System.IO.File]::ReadAllText($out, [System.Text.UTF8Encoding]::new($false)).Split([char]0)
-                    if (@($paths | Where-Object { $_.StartsWith("$f/", [StringComparison]::Ordinal) }).Count) { $bytes = Get-RuleFileDiff $range ($spec + ":(exclude,literal)$f/") $out }
+                    $bytes = Select-RuleOwnSections $bytes @(ConvertFrom-RuleNameList ([System.IO.File]::ReadAllBytes($out))) $f
                 }
                 # Eine geaenderte Datei hat immer mindestens den Kopf "diff --git"; leer heisst, der Name traf nichts (still waere das
                 # "keine Textzeile").

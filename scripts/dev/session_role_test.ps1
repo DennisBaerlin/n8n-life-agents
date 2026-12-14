@@ -141,4 +141,66 @@ foreach ($r in $readers) {
     Check "Leser $r liest keine Quelle selbst" ($t -notmatch $ownRead)
 }
 Check 'Gegenprobe: das Muster trifft einen eigenen Leser' ("`$f = Join-Path `$d 'sub_sessions.txt'" -match $ownRead)
+
+# Get-TestOnlySwitchReason: eine fremde Kennung oder Lauf-Datei nur gegen ein Wegwerf-Repo im Temp-Ordner, nie gegen das Repo des
+# Skripts oder einen Arbeitsordner davon. Dieselbe Liste laeuft gegen eine kaputte Fassung (immer frei).
+# Ohne scripts/lib/git_sandbox.ps1 (liegt nicht in der Zone, die Lade-Regel von process_test verbietet ihn hier): Umgebung von
+# Hand leeren und jedes Wegwerf-Repo erst nach der Probe beschreiben, dass git dort und nicht im echten Repo arbeitet.
+function Clear-SwGitEnv { foreach ($n in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object Name)) { Remove-Item "Env:$n" } }
+Clear-SwGitEnv
+function New-SwRepo([string]$Dir) {
+    & git init -q -b main $Dir
+    $top = "$(& git -C $Dir rev-parse --show-toplevel)".Trim()
+    if (-not $top -or [System.IO.Path]::GetFullPath($top) -ne [System.IO.Path]::GetFullPath($Dir)) { throw "git arbeitet nicht in $Dir ($top)" }
+}
+$ownMain = Split-Path "$(& git -C $Repo rev-parse --path-format=absolute --git-common-dir)".Trim() -Parent
+$swRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('session_role_sw_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$boxA = Join-Path $swRoot 'a'; $boxB = Join-Path $swRoot 'b'; $boxWt = Join-Path $swRoot 'a-wt'; $plain = Join-Path $swRoot 'ordner'
+$outside = Join-Path (Split-Path $ownMain -Parent) ('kein_temp_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$ins = 'Die eigene Kennung kommt aus der Umgebung (CLAUDE_CODE_HOST_SESSION_ID).'
+function Get-SwitchFailures([scriptblock]$Fn) {
+    $f = [System.Collections.Generic.List[string]]::new()
+    # Name, -MainRoot, -ScriptRoot, -OwnRepo, Ablehnung erwartet
+    $cases = @(
+        @('ohne -MainRoot', '', $PSScriptRoot, $false, $true),
+        @('Haupt-Checkout des Skripts', $ownMain, $PSScriptRoot, $false, $true),
+        @('Arbeitsordner des Skripts', $Repo, $PSScriptRoot, $false, $true),
+        @('Ordner ausserhalb des Temp-Ordners', $outside, $PSScriptRoot, $false, $true),
+        @('Arbeitsordner des Skript-Repos im Temp-Ordner', $boxWt, $boxA, $false, $true),
+        @('Skript-Repo nicht lesbar', $boxB, $plain, $false, $true),
+        @('Wegwerf-Repo im Temp-Ordner', $boxB, $PSScriptRoot, $false, $false),
+        @('Ordner ohne Repo im Temp-Ordner', $plain, $PSScriptRoot, $false, $false),
+        @('weder -ScriptRoot noch -OwnRepo: Wegwerf-Repo', $boxB, '', $false, $true),
+        @('-OwnRepo: Wegwerf-Repo im Temp-Ordner', $boxB, '', $true, $false),
+        @('-OwnRepo: Arbeitsordner eines Wegwerf-Repos im Temp-Ordner', $boxWt, '', $true, $true),
+        @('-OwnRepo: Ordner ohne Repo im Temp-Ordner (git nicht lesbar)', $plain, '', $true, $true),
+        @('-OwnRepo: Haupt-Checkout', $ownMain, '', $true, $true)
+    )
+    foreach ($c in $cases) {
+        $m = & $Fn 'SessionId' $c[1] $c[2] $c[3] $ins
+        if ([bool]$m -ne $c[4]) { $f.Add("$($c[0]) ($(if ($c[4]) { 'Ablehnung' } else { 'frei' }) erwartet, ist '$m')") }
+    }
+    # Unter einem Commit-Haken zeigt GIT_DIR auf ein anderes Repo: dasselbe Urteil, und die Umgebung ist danach wieder da.
+    $env:GIT_DIR = Join-Path $boxB '.git'; $env:GIT_WORK_TREE = $boxB
+    try { $m1 = & $Fn 'SessionId' $ownMain $PSScriptRoot $false $ins; $m2 = & $Fn 'SessionId' $boxB $PSScriptRoot $false $ins; $m3 = & $Fn 'SessionId' $boxWt '' $true $ins; $kept = $env:GIT_DIR -eq (Join-Path $boxB '.git') }
+    finally { Clear-SwGitEnv }
+    if (-not $m1 -or $m2 -or -not $m3 -or -not $kept) { $f.Add("unter fremdem GIT_DIR (Haupt-Checkout '$m1', Wegwerf-Repo '$m2', -OwnRepo Arbeitsordner '$m3', Umgebung erhalten $kept)") }
+    return @($f)
+}
+try {
+    New-Item -ItemType Directory -Force $boxA, $boxB, $plain | Out-Null
+    New-SwRepo $boxA; New-SwRepo $boxB
+    & git -C $boxA -c user.name=Test -c user.email=test@example.com commit -q --allow-empty -m a
+    & git -C $boxA worktree add -q $boxWt -b wt 2>$null
+    if ($LASTEXITCODE -ne 0) { throw "git worktree add in $boxA fehlgeschlagen" }
+    $real = { param($s, $m, $r, $o, $i) Get-TestOnlySwitchReason -Switch $s -MainRoot $m -ScriptRoot $r -OwnRepo:$o -Instead $i }
+    $bad = @(Get-SwitchFailures $real)
+    Check 'Testbetrieb-Schalter: alle Faelle' (-not $bad.Count) ($bad -join '; ')
+    $msg = Get-TestOnlySwitchReason -Switch SessionId -MainRoot '' -ScriptRoot $PSScriptRoot -Instead $ins
+    Check 'Meldung nennt den Ersatz, nicht den Weg in den Testbetrieb' ($msg -match '^-SessionId abgelehnt: ' -and $msg.Contains($ins) -and $msg -match 'nur fuer Tests in einem Wegwerf-Repo' -and $msg -notmatch 'MainRoot|Temp|ScriptRoot') $msg
+    Check 'Gegenprobe: eine Fassung ohne Pruefung faellt durch' (@(Get-SwitchFailures { param($s, $m, $r, $o, $i) $null }).Count -gt 0)
+} finally {
+    Clear-SwGitEnv
+    Remove-Item -Recurse -Force $swRoot -ErrorAction SilentlyContinue
+}
 exit ([Math]::Min($failed, 255))

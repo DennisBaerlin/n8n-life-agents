@@ -12,13 +12,16 @@
 #   -Zusatz         Komma-Liste aus den Skills der Gruppe build ohne build-feature (config/process.json), oder weglassen.
 # Usage: .\scripts\dev\sprint_brief.ps1 -Paket d1 -Rolle work_design -WortlautDatei <datei> -AufgabeDatei <datei> -Dateien 'scripts/dev/x.ps1,scripts/lib/x.ps1' [-Zusatz build-ui]
 #        -MainRoot, -SessionId, -ProcessFile nur fuer den Test (scripts/dev/sprint_start_test.ps1).
-# Exit-Code 0 = Brief geschrieben; 1 = kein Brief (Grund auf stderr).
+# Exit-Code 0 = Brief geschrieben; 1 = kein Brief (Grund auf stderr). 2 = fremde -SessionId ausserhalb des Tests.
 param([string]$Paket, [string]$Rolle, [string]$WortlautDatei, [string]$AufgabeDatei, [string]$Dateien, [string]$Zusatz,
     [string]$MainRoot, [string]$SessionId = $env:CLAUDE_CODE_HOST_SESSION_ID, [string]$ProcessFile)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\sprint_start.ps1')
+. (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+$why = if ("$SessionId" -cne "$env:CLAUDE_CODE_HOST_SESSION_ID") { Get-TestOnlySwitchReason -Switch SessionId -MainRoot $MainRoot -ScriptRoot $PSScriptRoot -Instead 'Die eigene Kennung kommt aus der Umgebung (CLAUDE_CODE_HOST_SESSION_ID).' }
+if ($why) { [Console]::Error.WriteLine($why); exit 2 }
 
 try {
     $a = @{ MainRoot = $MainRoot; SessionId = $SessionId; Paket = $Paket; Role = $Rolle; WortlautFile = $WortlautDatei

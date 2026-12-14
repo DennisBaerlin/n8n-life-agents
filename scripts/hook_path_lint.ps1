@@ -15,7 +15,8 @@
 #   (F) jeder `entry:` startet pwsh, nie powershell;
 # Und fuer Tests (scripts/dev/*_test.ps1) und Dateien unter .claude/hooks, die unter einem Commit-Haken laufen:
 #   (H) ein git-Aufruf ausserhalb von Zeichenketten steht erst nach Clear-GitEnvironment oder Initialize-GitSandbox
-#       (scripts/lib/git_sandbox.ps1; auch das Leeren von Hand: Zeile mit Env: und 'GIT_*'). Vorher frei sind nur lesende
+#       (scripts/lib/git_sandbox.ps1; auch das Leeren von Hand: Zeile mit Env: und 'GIT_*'; oder der Aufruf einer Funktion
+#       der Datei, die so leert; ihre Definition allein zaehlt nicht). Vorher frei sind nur lesende
 #       Unterbefehle (rev-parse, ls-files, grep, log, diff, ...; config immer rot, Lesen per Marke); ein schreibender oder nicht
 #       aufloesbarer (`git @args`, `git $sub`) ist rot. Grund: prek setzt GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE, ein
 #       `git -C <temp> init` schreibt dann core.worktree in die gemeinsame .git/config (danach arbeitet git in allen
@@ -195,6 +196,7 @@ function Test-GitWrite([string]$Code) {
     }
     return $null
 }
+$clearRx = '\b(Clear-GitEnvironment|Initialize-GitSandbox)\b'
 $gitEnvFiles = @()
 $devTests = Join-Path $Root 'scripts/dev'
 if (Test-Path $devTests) { $gitEnvFiles += @(Get-ChildItem $devTests -File -Filter '*_test.ps1') }
@@ -202,10 +204,21 @@ if (Test-Path $hookRoot) { $gitEnvFiles += @(Get-ChildItem $hookRoot -File -Recu
 foreach ($f in $gitEnvFiles) {
     $relF = $f.FullName.Substring($Root.Length + 1).Replace('\', '/')
     $cleared = $false; $n = 0
+    # Leeren zaehlt nur ausserhalb einer Funktions-Definition: Eine Hilfsfunktion, die leert, hat zu ihrer Zeile noch nichts
+    # geleert. Erst ihr Aufruf leert; ihr Name zaehlt dann wie Clear-GitEnvironment.
+    $inFn = [System.Collections.Generic.HashSet[int]]::new()
+    $clearNames = [System.Collections.Generic.List[string]]::new()
+    $fAst = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$null)
+    foreach ($d in $fAst.FindAll({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+        foreach ($ln in $d.Extent.StartLineNumber..$d.Extent.EndLineNumber) { [void]$inFn.Add($ln) }
+        $body = ($d.Body.Extent.Text -split "`r?`n" | ForEach-Object { $_ -replace '(^|\s)#.*$', '' }) -join "`n"
+        if ($body -match $clearRx -or ($body -match 'Env:' -and $body -match "'GIT_\*'")) { $clearNames.Add([regex]::Escape($d.Name)) }
+    }
+    $callRx = if ($clearNames.Count) { '(^|[\s;{(&.|])(' + ($clearNames -join '|') + ')(\s|;|\)|}|$)' } else { $null }
     foreach ($line in [System.IO.File]::ReadAllLines($f.FullName, $u8)) {
         $n++
         $code = $line -replace '(^|\s)#.*$', ''
-        if ($code -match '\b(Clear-GitEnvironment|Initialize-GitSandbox)\b' -or ($code -match 'Env:' -and $code -match "'GIT_\*'")) { $cleared = $true }
+        if (-not $inFn.Contains($n) -and ($code -match $clearRx -or ($code -match 'Env:' -and $code -match "'GIT_\*'") -or ($callRx -and $code -match $callRx))) { $cleared = $true }
         if ($cleared -or $line -match '#\s*git-env:\s*ok\b') { continue }
         $sub = Test-GitWrite $code
         if (-not $sub) { continue }

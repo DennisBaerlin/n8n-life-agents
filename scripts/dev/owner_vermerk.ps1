@@ -11,7 +11,7 @@
 # abnahme/push/merge-ungeprueft: -Ref ist Branch, Tag oder Commit und wird zum vollen Commit-Hash aufgeloest (der Vermerk gilt nur fuer genau
 # diesen Stand). decke: -Ref woertlich aus der Meldung von scripts/ratchet_guard.ps1. sprintende: -Ref ist die Quelle der Sprint-Ende-Pruefung
 # (docker, app-dateien, github, live), die nicht lesbar ist; die Sperre scripts/lib/sprint_end.ps1 laesst sie dann als vom Owner entschuldigt durch. -MainRoot/-Datum/-Session nur fuer den Test.
-# Exit-Code 0 = geschrieben bzw. gelistet; 1 = Fehlbedienung.
+# Exit-Code 0 = geschrieben bzw. gelistet; 1 = Fehlbedienung; 2 = fremde -Session ausserhalb des Tests.
 param(
     [ValidateSet('abnahme', 'decke', 'push', 'merge-ungeprueft', 'sprintende')][string]$Art,
     [string]$Ref, [string]$Wortlaut, [switch]$List,
@@ -22,6 +22,9 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\owner_vermerk.ps1')
+. (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+$why = if ($Session -and "$Session" -cne "$env:CLAUDE_CODE_HOST_SESSION_ID") { Get-TestOnlySwitchReason -Switch Session -MainRoot $MainRoot -ScriptRoot $PSScriptRoot -Instead 'Die eigene Kennung kommt aus der Umgebung (CLAUDE_CODE_HOST_SESSION_ID).' }
+if ($why) { [Console]::Error.WriteLine($why); exit 2 }
 
 if (-not $MainRoot) { $MainRoot = Get-OwnerMainRoot $PSScriptRoot }
 $dir = Join-Path $MainRoot '.local\owner_vermerke'

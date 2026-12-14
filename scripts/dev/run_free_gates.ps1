@@ -17,6 +17,11 @@
 # sind nach Dauer balanciert ($GroupA/$GroupB). Belegt zwei Substrat-Plaetze nur fuer den Lauf: das
 # zweite Substrat baut jeder -Parallel-Lauf frisch auf (auch ohne -Reset) und am Ende wieder ab.
 #
+# Wo es laeuft: Ein Lauf ist ein voller Lauf und laeuft auf GitHub (.github/workflows/free-gates.yml, auch einzelne Suiten:
+#   .\scripts\dev\workflow_run.ps1 -Workflow free-gates -Ref <branch> -Field suites=<suite>). Auf dem eigenen Rechner bricht jeder
+#   Lauf vor dem ersten Container mit der Sperre aus scripts/lib/local_runs.ps1 ab, auch gegen einen schon laufenden Verbund;
+#   frei bleiben dort nur -ListSuites, -ListJobs, -ListPlan und -ListScripts. Ausnahme mit Begruendung wie bei db_test
+#   (LIFEAGENTS_LOCAL_FULL, Kopf von local_runs.ps1). Die Aufrufe unten gelten auf einem GitHub-Runner oder mit dieser Ausnahme.
 # Usage (eigene Container, Pflicht — nie die geteilten Defaults):
 #   $env:N8NTEST_CONTAINER='stackxx'; $env:N8NTEST_PORT='57xx'; $env:N8NTEST_STACK_PORTS='57xx0-57xx9'
 #   $env:DBTEST_CONTAINER='dbtest-xx'; $env:DBTEST_PG_PORT='554xx'
@@ -224,6 +229,8 @@ if ($ListPlan) { ConvertTo-Json -InputObject @($Planned) -Compress; exit 0 }
 if ($ListScripts) { ConvertTo-Json -InputObject @($Gates.Keys | ForEach-Object { [ordered]@{ Suite = $_; Script = $Gates[$_].Script } }) -Compress; exit 0 }
 # Vor der Sperre: ein Abbruch hier liesse sonst die Sperrdatei liegen.
 $ranges = if ($Parallel -and -not $Child) { Split-StackPortRange $env:N8NTEST_STACK_PORTS ([int]$env:N8NTEST_PORT) } else { @($null, $null) }
+. (Join-Path $RepoRoot 'scripts\lib\local_runs.ps1')
+Assert-LocalFullRunAllowed -What 'run_free_gates'   # voller Lauf: auf GitHub; die -List*-Ausgaben oben bleiben lokal frei
 
 # Vorab-Pruefung: ein frischer Worktree hat keine .env (gitignored). Ohne sie wuerden Substrat-Aufbau und fast jede Suite
 # einzeln rot (TEST_HARNESS_SECRET fehlt) -- eine klare Meldung vorn ersetzt die vielen roten Suiten. In CI legt new_ci_env.ps1 sie an.

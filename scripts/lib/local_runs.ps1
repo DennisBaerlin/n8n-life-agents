@@ -20,6 +20,13 @@ $LocalFullRunScripts = [ordered]@{
     'scripts/dev/schema_upgrade_test.ps1'  = 'schema-upgrade-test'
     'scripts/dev/apt_repo_test.ps1'        = 'apt-repo-test'
     'scripts/dev/bootstrap_test_stack.ps1' = ''
+    'scripts/dev/run_free_gates.ps1'       = ''
+}
+# Skripte (ohne *_test.ps1), die bootstrap_test_db.ps1 oder bootstrap_test_stack.ps1 starten, ohne einen vollen Lauf zu sein; je
+# der Grund. Wer eines der beiden startet und in keiner der zwei Listen steht, ist in local_runs_test rot.
+$LocalContainerScripts = [ordered]@{
+    'scripts/dev/push_branch.ps1'          = 'baut nach dem Hochladen nur die eigene Test-DB ab (-Down)'
+    'scripts/dev/stop_test_containers.ps1' = 'baut nur ab (-Down), startet nichts'
 }
 # Haken dieser Skripte: pre_push_check.ps1 ueberspringt sie lokal (laufen in CI, siehe scripts/ci_prek_shard.ps1 -Elsewhere), statt
 # mitten im Lauf abzubrechen.

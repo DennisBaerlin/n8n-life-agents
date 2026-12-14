@@ -53,6 +53,10 @@ $r = Get-IntegCulprits @($texte, $pkg, $infra) @(New-TestJob 'genericity' 'compo
 Assert 'genericity: nur der Paket-Zweig' ((@($r[0].Candidates) -join ',') -eq 'feat/paket') $r
 $r = Get-IntegCulprits @($texte, $pkg, $infra) @(New-TestJob 'genericity' 'job-budget') $map $scripts $gen
 Assert 'roter genericity job-budget: unklar, kein Kandidat' ($r[0].Unclear -and @($r[0].Candidates).Count -eq 0) $r
+# Namen woertlich wie im Schritt gate: Fuer den push-Filter von GitHub ist \ kein Ordner-Trenner, provisioning\x.sh liegt nicht unter provisioning/.
+$bs = New-TestItem 'feat/backslash' @('provisioning\x.sh')  # lint-ignore: erfundener Pfad
+$r = Get-IntegCulprits @($bs, $pkg) @(New-TestJob 'genericity' 'compose-stack-cold (lan)') $map $scripts $gen
+Assert 'backslash name is not under the folder' ((@($r[0].Candidates) -join ',') -eq 'feat/paket') $r
 
 Write-Host '(4) unklar'
 $r = Get-IntegCulprits $items @(New-TestJob 'ci' 'prek') $map $scripts $gen

@@ -34,7 +34,8 @@ function Get-IntegCulprits([object[]]$Items, [object[]]$RedJobs, $SuiteMap, [has
         $cand = @()
         if ($kind) {
             foreach ($it in @($Items | Where-Object { $_ })) {
-                $files = @($it.Files | Where-Object { $_ } | ForEach-Object { $_ -replace '\\', '/' })
+                # Namen woertlich wie im Schritt gate (Get-CiRunGate): \ ist fuer GitHub kein Ordner-Trenner.
+                $files = @($it.Files | Where-Object { $_ })
                 $hit = switch ($kind) {
                     'suite' { $a = Get-CiAffectedSuites $SuiteMap $SuiteScripts $files; ($a -eq 'ALL' -or @($a | Where-Object { $suites -contains $_ }).Count -gt 0) }
                     'db' { @($files | Where-Object { Test-CiGlob $_ $script:IntegCulpritDbGlobs }).Count -gt 0 }

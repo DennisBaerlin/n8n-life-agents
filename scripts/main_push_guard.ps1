@@ -11,7 +11,7 @@
 # Usage:
 #   .\scripts\main_push_guard.ps1 [-Ref <ref>] [-Remote <name>] [-DestRef <zielname>]
 #   ... -RunsFile <json>   Lauf-Liste aus einer Datei statt von GitHub (Test; auch ueber MAIN_PUSH_GUARD_RUNS_FILE,
-#                          weil der Hook das Skript ohne Parameter startet)
+#                          weil der Hook das Skript ohne Parameter startet); ausserhalb des Tests Exit 2
 # Ohne Parameter gelten PRE_COMMIT_TO_REF, PRE_COMMIT_REMOTE_NAME, PRE_COMMIT_REMOTE_BRANCH, sonst HEAD und origin.
 # Exit 0 = frei oder kein main-Push, 1 = Lauf fehlt oder nicht gruen, 2 = nicht pruefbar.
 param(
@@ -35,6 +35,11 @@ if (-not $Ref) { $Ref = if ($env:PRE_COMMIT_TO_REF) { $env:PRE_COMMIT_TO_REF } e
 if (-not $Remote) { $Remote = if ($env:PRE_COMMIT_REMOTE_NAME) { $env:PRE_COMMIT_REMOTE_NAME } else { 'origin' } }
 if (-not $DestRef) { $DestRef = if ($env:PRE_COMMIT_REMOTE_BRANCH) { $env:PRE_COMMIT_REMOTE_BRANCH } else { 'HEAD' } }
 if (-not $RunsFile) { $RunsFile = $env:MAIN_PUSH_GUARD_RUNS_FILE }
+# Das Skript liegt im geprueften Repo selbst (der Test kopiert es in ein Wegwerf-Repo): darum ohne -ScriptRoot. Vor jedem
+# fruehen Ausstieg, damit eine Lauf-Datei auch auf einem Weg ohne main-Push nie still durchgeht.
+. (Join-Path $PSScriptRoot 'lib\session_role.ps1')
+$why = if ($RunsFile) { Get-TestOnlySwitchReason -Switch RunsFile -MainRoot (Split-Path $PSScriptRoot -Parent) -OwnRepo -Instead 'Die Laeufe kommen von GitHub (auch MAIN_PUSH_GUARD_RUNS_FILE zaehlt als Lauf-Datei).' }
+if ($why) { Write-Host "  [FAIL] $why" -ForegroundColor Red; exit 2 }
 
 $dest = $DestRef -replace '^refs/heads/', ''
 if ($dest -eq 'HEAD') { $dest = [string](& git -C $RepoRoot symbolic-ref --short -q HEAD) }

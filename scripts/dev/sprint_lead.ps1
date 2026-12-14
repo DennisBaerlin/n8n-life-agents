@@ -11,13 +11,16 @@
 #        .\scripts\dev\sprint_lead.ps1 -Zeigen
 #        .\scripts\dev\sprint_lead.ps1 -Abmelden
 #        -MainRoot und -SessionId nur fuer den Test (scripts/dev/sprint_start_test.ps1).
-# Exit-Code 0 = ok; 1 = abgelehnt oder Fehlbedienung (Grund auf stderr).
+# Exit-Code 0 = ok; 1 = abgelehnt oder Fehlbedienung (Grund auf stderr). 2 = fremde -SessionId ausserhalb des Tests.
 param([switch]$Anmelden, [switch]$Zeigen, [switch]$Abmelden, [string]$Sprint, [string]$MainRoot,
     [string]$SessionId = $env:CLAUDE_CODE_HOST_SESSION_ID)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\sprint_start.ps1')
+. (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+$why = if ("$SessionId" -cne "$env:CLAUDE_CODE_HOST_SESSION_ID") { Get-TestOnlySwitchReason -Switch SessionId -MainRoot $MainRoot -ScriptRoot $PSScriptRoot -Instead 'Die eigene Kennung kommt aus der Umgebung (CLAUDE_CODE_HOST_SESSION_ID).' }
+if ($why) { [Console]::Error.WriteLine($why); exit 2 }
 
 # Meldung ueber stderr statt unbehandelter Ausnahme: Die Fehleransicht von pwsh bricht lange Zeilen um.
 try {

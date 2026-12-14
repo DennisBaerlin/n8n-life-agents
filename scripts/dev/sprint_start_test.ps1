@@ -282,8 +282,25 @@ try {
     Remove-SprintPorts $sandbox $pr
     Remove-Item Function:\Get-DockerHostPorts
 
-    # --- Register nie im Repo ---
+    # --- Fremde Kennung nur im Testbetrieb (Get-TestOnlySwitchReason): ohne -MainRoot und gegen diesen Arbeitsordner Exit 2;
+    # nur lesende Modi bzw. ohne Pflicht-Angaben, damit eine Fassung ohne die Pruefung nichts ins echte Register schreibt. ---
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+    $own = "$env:CLAUDE_CODE_HOST_SESSION_ID"
+    $foreign = if ($own -ceq $Other) { $Lead } else { $Other }
+    $calls = @{ sprint_lead = @('-Zeigen'); sprint_slot = @('-Zeigen'); sprint_brief = @() }
+    foreach ($n in 'sprint_lead', 'sprint_slot', 'sprint_brief') {
+        $r = Invoke-Cli $n ($calls[$n] + @('-SessionId', $foreign))
+        Assert-That ($r.Code -eq 2 -and $r.Out -match '-SessionId abgelehnt: Die eigene Kennung kommt aus der Umgebung' -and $r.Out -notmatch 'MainRoot|Temp') "48_${n}_fremde_kennung_ohne_mainroot_exit_2"
+        if ($r.Code -ne 2) { Write-Host "         $($r.Out)" }
+        $r = Invoke-Cli $n ($calls[$n] + @('-SessionId', $foreign, '-MainRoot', $repoRoot))
+        Assert-That ($r.Code -eq 2) "49_${n}_fremde_kennung_gegen_echten_arbeitsordner_exit_2"
+    }
+    $r = Invoke-Cli 'sprint_lead' @('-Zeigen', '-SessionId', $own)
+    Assert-That ($r.Code -eq 0 -and $r.Out -notmatch 'abgelehnt') '50_eigene_kennung_ohne_mainroot_frei'
+    $r = Invoke-Cli 'sprint_lead' @('-Zeigen', '-SessionId', $foreign, '-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 0) '51_fremde_kennung_im_wegwerf_repo_frei'
+
+    # --- Register nie im Repo ---
     $null = & git -C $repoRoot check-ignore -q '.claude/sprint/s7.json'
     $ign1 = $LASTEXITCODE -eq 0
     $null = & git -C $repoRoot check-ignore -q '.claude/sprint/lead.json'

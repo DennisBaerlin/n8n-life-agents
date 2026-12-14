@@ -20,7 +20,7 @@
 #        .\scripts\dev\sprint_slot.ps1 -Fertig -Paket d1
 #        .\scripts\dev\sprint_slot.ps1 -Vorschlag
 #        -MainRoot, -SessionId, -ProcessFile, -InUsePorts (Komma-Liste statt docker ps) nur fuer den Test (scripts/dev/sprint_start_test.ps1).
-# Exit-Code 0 = ok; 1 = abgelehnt oder Fehlbedienung (Grund auf stderr).
+# Exit-Code 0 = ok; 1 = abgelehnt oder Fehlbedienung (Grund auf stderr). 2 = fremde -SessionId ausserhalb des Tests.
 param([switch]$Belegen, [switch]$Laeuft, [switch]$Fertig, [switch]$Zeigen, [switch]$Vorschlag, [switch]$MoveBase, [string]$Paket, [string]$Id,
     [string]$Sprint, [string]$Branch, [string]$Commit,
     [string]$MainRoot, [string]$SessionId = $env:CLAUDE_CODE_HOST_SESSION_ID, [string]$ProcessFile, [string]$InUsePorts)
@@ -28,6 +28,9 @@ param([switch]$Belegen, [switch]$Laeuft, [switch]$Fertig, [switch]$Zeigen, [swit
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\sprint_start.ps1')
+. (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+$why = if ("$SessionId" -cne "$env:CLAUDE_CODE_HOST_SESSION_ID") { Get-TestOnlySwitchReason -Switch SessionId -MainRoot $MainRoot -ScriptRoot $PSScriptRoot -Instead 'Die eigene Kennung kommt aus der Umgebung (CLAUDE_CODE_HOST_SESSION_ID).' }
+if ($why) { [Console]::Error.WriteLine($why); exit 2 }
 
 try {
     if (@(@($Belegen, $Laeuft, $Fertig, $Zeigen, $Vorschlag, $MoveBase) | Where-Object { $_ }).Count -ne 1) { throw 'Genau einen Modus angeben: -Belegen, -Laeuft, -Fertig, -Zeigen, -Vorschlag oder -MoveBase.' }

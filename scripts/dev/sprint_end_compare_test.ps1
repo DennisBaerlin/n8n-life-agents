@@ -22,6 +22,7 @@ $def = [ordered]@{
     github_gate         = @('lint', 'gate-result', 'regeln')
     github_environments = @(@{ name = 'release'; refs = @('main'); reviewer = @('owner') }, @{ name = 'sign'; refs = @('v*'); reviewer = @() })
     protected_zone      = $zone
+    github_exceptions   = @{ actions_policies = @(@{ name = 'allow-pull-request-target-rules'; target = '.github/workflows/rules.yml'; event = 'pull_request_target'; check = 'von Hand zu prüfen (Settings, Actions, Policies)' }) }
 }
 
 # Antworten, die zum Aufbau passen; ein Fall aendert eine Kopie davon.
@@ -78,6 +79,8 @@ try {
     $r = Run (New-Answers)
     Check 'kein Fund, nichts unlesbar, Exit 0' ($r.Findings.Count -eq 0 -and $r.Unreadable.Count -eq 0 -and (Get-SprintCloseExitCode 0 0) -eq 0) "(Funde: $($r.Findings -join ' | '); unlesbar: $($r.Unreadable -join ' | '))"
     Check 'die nicht lesbaren Regeln stehen als Luecken da' (@($r.Gaps | Where-Object { $_ -like '*umgehen*' }).Count -eq 1 -and $r.Gaps.Count -ge 6)
+    # Die Actions-Policy fuer rules.yml ist ohne Anmeldung nicht lesbar (403 auch fuer die App), steht darum als Luecke da.
+    Check 'actions_policy_for_rules_is_gap' (@($r.Gaps | Where-Object { $_ -clike '*allow-pull-request-target-rules*.github/workflows/rules.yml*pull_request_target*von Hand zu prüfen*' }).Count -eq 1)
 
     Write-Host 'Je Abweichung ein Fund:'
     Assert-Finding 'Pflicht-Check fehlt' { param($t) $t['rulesets/1'].rules[1].parameters.required_status_checks = @($t['rulesets/1'].rules[1].parameters.required_status_checks | Select-Object -First 2) } "*Pflicht-Check 'regeln' fehlt*"

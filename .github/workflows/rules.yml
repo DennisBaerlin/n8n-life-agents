@@ -1,47 +1,44 @@
 # Check "rule-changes" an jeder Anfrage auf main: welche geaenderten Dateien zur geschuetzten Zone und welche zum Wissen gehoeren, mit den
-# geaenderten Zeilen (Rechnung scripts/lib/rule_changes.ps1, Listen in config/process.json). Titel "changes rules: N files" (neutral)
-# oder "no rule file" (success), failure nur, wenn die Rechnung selbst scheitert. Pflicht-Check der Regel fuer main.
+# geaenderten Zeilen (Rechnung scripts/lib/rule_changes.ps1, Listen in config/process.json). Der Job selbst ist der Check (Anzeigename
+# rule-changes): Titel "changes rules: N files" oder "no rule file", Ergebnis success, failure nur, wenn Rechnung oder Schreiben scheitern.
+# Titel und Liste schreibt das Skript per PATCH in den eigenen Check-Run (job.check_run_id), in die Job-Zusammenfassung und den Titel
+# als Annotation (notice, bei failure error) an den Lauf; das Echo im Log laeuft ohne Workflow-Befehle (stop-commands).
 #
-# Ausloeser workflow_run auf ci (requested): pull_request_target sperrt GitHub in oeffentlichen Repos per Standard-Richtlinie. workflow_run
-# nimmt Ablauf-Datei und Checkout immer von main und laeuft mit Schreib-Token, auch wenn ci aus einem Fork kam. Darum:
-#  - Ablauf-Datei, Skript und Zonen-Liste kommen aus main: Checkout ohne ref. Handstart nur mit --ref main (if und Skript pruefen github.ref),
-#    gh workflow run rules.yml --ref main -f pr=<Nummer>, wenn kein ci-Lauf kam ([skip ci], Merge-Konflikt, Ziel nachtraeglich main).
-#  - Das Skript findet die Anfrage ueber den Kopf-Commit (workflow_run.head_sha setzt GitHub) in den offenen Anfragen auf main.
+# Kein per API angelegter Check-Run: GitHub haengt ihn an eine beliebige Suite des Kopfs, und ein Pflicht-Check zaehlt nur die neueste
+# Suite je Workflow (Doku "Troubleshooting required status checks"). Kein workflow_run und kein Handstart: Jobs aus diesen Ereignissen
+# erfuellen keinen Pflicht-Check. Neustart = Re-run des Laufs an der Anfrage.
+#
+# pull_request_target ist in oeffentlichen Repos gesperrt, bis eine Actions-Policy es erlaubt: Die Policy erlaubt nur dieses Ereignis und
+# nur diese Datei (config/process.json github_exceptions.actions_policies). Ohne sie startet der Lauf nicht.
+# pull_request_target laeuft mit Ablauf-Datei und Stand von main, auch fuer Fork-Anfragen und ohne Freigabe. Darum:
+#  - Checkout ohne ref = Stand von main; das Skript bricht ab, wenn github.ref nicht refs/heads/main ist.
 #  - Von der Anfrage laeuft kein Code: nur git fetch und git diff (ohne externe Diff-Programme, ohne textconv), keine Artefakte.
-#  - Rechte nur contents: read, checks: write, pull-requests: read, keine Schluessel, persist-credentials: false.
+#  - Rechte nur contents: read und checks: write (gilt fuers ganze Repo; das Skript schreibt nur die eigene Kennung, nur Ziffern),
+#    keine Schluessel, persist-credentials: false.
 #  - Werte gehen nur ueber env in den Schritt, nie in den Skript-Text (keine Einschleusung).
-# Kein ci-Lauf = kein Check = der Pflicht-Check fehlt und main bleibt zu. Ein neuer Start von ci loest kein requested aus: dann diesen
-# Lauf neu starten. Mehrere Laeufe zum selben Kopf (Handstart, gleicher Kopf auch als Anfrage auf integ/*) legen denselben Check
-# doppelt an; ein Lauf, den ein neuer Push ueberholt, legt failure auf den alten Kopf. Beides harmlos: gewertet wird der neue Kopf.
-# Kein branches-ignore: [main]: workflow_run filtert den Kopf-Zweig, und eine Fork-Anfrage aus dem Zweig main fiele still heraus.
+#  - Kein if: am Job: Ein uebersprungener Lauf ergaebe einen Check "skipped", der das Ergebnis am selben Kopf ueberdeckt. edited (auch Ziel
+#    nachtraeglich main) rechnet denselben Kopf neu; ein neuer Push bricht den alten Lauf ab, gewertet wird der neueste Kopf.
 name: rules
 
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] kein Code der Anfrage laeuft, Ablauf-Datei, Skript und Zonen-Liste aus main
-    workflows: [ci]
-    types: [requested]
-  workflow_dispatch:
-    inputs:
-      pr:
-        description: Number of the pull request on main (only with --ref main)
-        required: true
-        type: string
+  pull_request_target: # zizmor: ignore[dangerous-triggers] kein Code der Anfrage laeuft, Ablauf-Datei, Skript und Zonen-Liste aus main
+    types: [opened, synchronize, reopened, edited]
+    branches: [main]
 
 permissions: {}
 
 concurrency:
-  group: rules-${{ github.event.workflow_run.head_sha || inputs.pr }}
-  cancel-in-progress: false
+  group: rules-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   compute-rule-changes:
-    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request')
+    name: rule-changes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
       checks: write
-      pull-requests: read
     steps:
       - name: Checkout (state of main)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,10 +51,11 @@ jobs:
         env:
           REPO: ${{ github.repository }}
           RUN_REF: ${{ github.ref }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          PR_NUMBER: ${{ inputs.pr }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHECK_RUN_ID: ${{ job.check_run_id }}
           GH_TOKEN: ${{ github.token }}
         run: |
           . ./scripts/lib/rule_changes.ps1
-          $r = Invoke-RuleWorkflow -Repo $env:REPO -Ref $env:RUN_REF -HeadSha $env:HEAD_SHA -Number $env:PR_NUMBER -Token $env:GH_TOKEN
-          if (@($r | Where-Object { $_.Conclusion -eq 'failure' }).Count) { exit 1 }
+          $r = Invoke-RuleWorkflow -Repo $env:REPO -Ref $env:RUN_REF -Number $env:PR_NUMBER -HeadSha $env:HEAD_SHA -CheckRunId $env:CHECK_RUN_ID -SummaryFile $env:GITHUB_STEP_SUMMARY -Token $env:GH_TOKEN
+          if ($r.Conclusion -eq 'failure') { exit 1 }

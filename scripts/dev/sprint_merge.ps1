@@ -5,26 +5,36 @@
 #   1. Pruefung vor dem Einspielen: scripts/dev/sprint_merge_check.ps1; rot -> Ende.
 #   2. Sammel-Ordner (Arbeitsordner von integ/<sprint>, scripts/dev/sprint_integ_worktree.ps1) nicht sauber: Exit 1 mit den
 #      Dateien. Was der Haken post-merge neu erzeugt (Kataloge, Site), nennt die Ausgabe nach dem Zusammenfuehren als unkommittet.
+#   2b. Kopf von integ bei GitHub (nur wenn wirklich eingespielt wird): Leser und Urteil der GRUEN-SPERRE (scripts/lib/rule_guards.ps1,
+#      IntegIncomingWorkflows). Exit 1, wenn es fuer den Kopf keinen Lauf gibt (nicht hochgeladen) oder ein Lauf rot ist; dann auch eine
+#      Tagebuch-Zeile Red mit dem zuletzt eingespielten Paket (Kandidaten nennt scripts/dev/integ_culprit.ps1). Ein laufender Lauf sperrt
+#      nicht: Sonst wartete jedes Paket auf das vorige. GitHub nicht abrufbar: Exit 1 mit Grund. Volle Laeufe gehoeren auf GitHub
+#      (Owner-Charta 14), darum kein Haken-Lauf am Rechner.
 #   3. git merge --no-ff des geprueften Stands (Kopf vor und nach der Pruefung gleich, sonst Exit 1). Konflikt: Exit 1 mit den
 #      Pfaden. Haken-Ablehnung (Merge gescheitert ohne Konflikt-Pfad): Exit 1, Meldung des Hakens und der Befehl git merge --abort.
 #      Steckt der Kopf schon im Sammel-Zweig (auch nach von Hand aufgeloestem Konflikt), wird nur nachgetragen. Exit 1 ohne eigene
 #      Commits (Commits ohne Merges auf der ersten Eltern-Linie des Zweigs, die weder im Abzweig noch im Stand von integ vor dem
 #      Einspielen stecken; erste Eltern-Linie ohne Merges wie die Messreihe, der Ausschluss von integ kommt hier dazu), wenn der Kopf auf der ersten Eltern-Linie von integ liegt (vorgespult oder nur
 #      hereingeholt) und wenn er nur ueber den Einspiel-Commit eines anderen Pakets in integ steckt: kein eigener Einspiel-Commit.
-#   4. Tagebuch: Einspielen "<sprint>-<paket> <kopf12>" (scripts/lib/journal.ps1; die Messreihe liest genau diesen Bezug).
+#   4. Tagebuch: Einspielen "<sprint>-<paket> <kopf12>" (scripts/lib/journal.ps1; die Messreihe liest genau diesen Bezug), im Text
+#      der Hinweis, dass der neue Kopf noch nicht bei GitHub ist.
 #   5. sprint_slot.ps1 -Fertig, wenn das Paket noch nicht fertig ist.
 #   6. Messpunkt: sprint_end_numbers.ps1 (ohne -Record); sein Ergebnis aendert den Exit des Einspielens nicht.
+#   7. Ausgabe: der Aufruf zum Hochladen von integ. Hochladen bleibt Schritt der Leitung (vorher Datenschutz-Pruefung und Stempel).
 # Der Zweig kommt aus -Branch, sonst aus dem Register (sprint_slot.ps1 -Laeuft -Branch). Test: scripts/dev/sprint_merge_test.ps1.
 # Usage: .\scripts\dev\sprint_merge.ps1 -Sprint s13 -Package d2 [-Branch <zweig>]
 #        -MainRoot, -SessionId nur fuer den Test (an Pruefung, Platz und Messung durchgereicht); -NoFetch: die Messung liest GitHub
-#        nicht (zu Laeufen dann kein Urteil).
+#        nicht (zu Laeufen dann kein Urteil; Schritt 2b liest GitHub trotzdem). -RunsFile nur fuer den Test: Laeufe als JSON-Liste
+#        statt von GitHub, eine fehlende Datei gilt als "GitHub nicht abrufbar"; nur mit -MainRoot in einem anderen Repo als dieses
+#        Skript, sonst Exit 2.
 # Exit-Code 0 = eingespielt und eingetragen; 1 = abgelehnt, Konflikt oder Sammel-Ordner nicht sauber; 2 = Fehler.
 param([string]$Sprint, [string]$Package, [string]$Branch, [string]$MainRoot, [string]$SessionId = $env:CLAUDE_CODE_HOST_SESSION_ID,
-    [switch]$NoFetch)
+    [switch]$NoFetch, [string]$RunsFile)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\journal.ps1')
+. (Join-Path $PSScriptRoot '..\lib\rule_guards.ps1')   # Leser und Workflows der GRUEN-SPERRE fuer Schritt 2b
 
 # Ablehnung (Exit 1) von einem Fehler (Exit 2) trennen.
 class SprintMergeRejected : System.Exception { SprintMergeRejected([string]$m) : base($m) {} }
@@ -57,7 +67,52 @@ function Get-MergeCommit([string]$Dir, [string]$Head, [string]$Target) {
     return $hit[-1]
 }
 
+# git-Verwaltung von $Dir ohne geerbte GIT_*-Umleitung; '' wenn nicht lesbar. --work-tree . uebergeht einen falschen
+# core.worktree in der geteilten Konfiguration (scripts/lib/git_sandbox.ps1, Get-SharedWorktreeConfig).
+function Get-GitCommonDir([string]$Dir) {
+    $saved = @{}; foreach ($n in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { $_.Name })) { $saved[$n] = [Environment]::GetEnvironmentVariable($n); Set-Item "Env:$n" $null }
+    try { $c = "$(& git -C $Dir --work-tree . rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim(); $code = $LASTEXITCODE }
+    finally { foreach ($n in $saved.Keys) { Set-Item "Env:$n" $saved[$n] } }
+    if ($code -ne 0 -or -not $c) { return '' }
+    return [System.IO.Path]::GetFullPath($c).TrimEnd('\', '/')
+}
+
+# Schritt 2b: Urteil ueber den Kopf von integ bei GitHub. Rueckgabe red | none | ok und die Namen der Workflows dazu.
+function Get-IntegHeadVerdict([string]$Sha) {
+    $runs = if ($RunsFile) {
+        if (-not [System.IO.File]::Exists($RunsFile)) { throw "Lauf-Datei $RunsFile fehlt" }
+        @([System.IO.File]::ReadAllText($RunsFile) | ConvertFrom-Json -DateKind String | ForEach-Object { $_ })
+    } else { @(Get-WorkflowRuns "head_sha=$Sha&per_page=100") }
+    $red = @(); $none = @()
+    foreach ($wf in $script:IntegIncomingWorkflows) {
+        $v = Get-CiWaitVerdict -Runs $runs -Workflow $wf -Sha $Sha -IncludeBranchRuns
+        if ($v.verdict -eq 'red') { $red += $wf } elseif ($v.verdict -eq 'none') { $none += $wf }
+    }
+    if ($red.Count) { return [pscustomobject]@{ Verdict = 'red'; Workflows = $red } }
+    if ($none.Count) { return [pscustomobject]@{ Verdict = 'none'; Workflows = $none } }
+    return [pscustomobject]@{ Verdict = 'ok'; Workflows = @() }
+}
+
+# Paket, dessen Einspiel-Commit der Kopf von integ ist (zweiter Elter = sein Kopf, Bezug seiner Einspielen-Zeile); '' sonst.
+function Get-IntegHeadPackage([string]$Dir, [string]$IntegHead) {
+    $second = Invoke-MergeGit $Dir @('rev-parse', '--verify', '--quiet', "$IntegHead^2")
+    if ($second.Code -ne 0 -or "$($second.Out[0])" -notmatch '^[0-9a-f]{40}$') { return '' }
+    $tail = " $("$($second.Out[0])".Substring(0, 12))"
+    $hit = @(Get-SprintCloseDiary $main | Where-Object { $_.Art -ceq 'Einspielen' -and $_.Bezug.StartsWith("$Sprint-", [StringComparison]::Ordinal) -and $_.Bezug.EndsWith($tail, [StringComparison]::Ordinal) } | Select-Object -Last 1)
+    if ($hit.Count) { return $hit[0].Bezug.Substring(0, $hit[0].Bezug.Length - $tail.Length) }
+    return ''
+}
+
 try {
+    # Eine Lauf-Datei mit erfundenem Gruen schaltete Schritt 2b ab; darum nur im Testbetrieb: -MainRoot in einem anderen Repo
+    # (anderes git-common-dir) als dieses Skript, auch kein Arbeitsordner desselben Repos (Exit 2).
+    if ($RunsFile) {
+        $own = Get-GitCommonDir $PSScriptRoot
+        $other = if ($MainRoot) { Get-GitCommonDir $MainRoot }
+        if (-not $own -or -not $other -or [string]::Equals($own, $other, [StringComparison]::OrdinalIgnoreCase)) {
+            throw '-RunsFile gilt nur im Testbetrieb; ein echtes Einspielen liest die Läufe bei GitHub.'
+        }
+    }
     if (-not $Sprint -or -not $Package) { Stop-SprintMerge '-Sprint und -Package angeben.' }
     $main = Get-SprintMainRoot $MainRoot
     if (-not $MainRoot) {
@@ -115,7 +170,20 @@ try {
     $before = if ($inside) { "$merge^1" } else { $integHead }
     $own = @(Invoke-SprintGit $dir @('rev-list', '--count', '--first-parent', '--no-merges', $head, "^$start", "^$before"))
     if ([int]"$($own[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat keine eigenen Commits gegenüber dem Abzweig $($start.Substring(0, 12)) und ${target} (gezählt wie die Messreihe: erste Eltern-Linie des Zweigs, ohne Merges); nichts einzuspielen." }
+    $upload = "Hochladen (Leitung, nach Datenschutz-Prüfung und Stempel): .\scripts\dev\push_branch.ps1 -Branch $target"
     if (-not $inside) {
+        $short = $integHead.Substring(0, 12)
+        try { $gh = Get-IntegHeadVerdict $integHead }
+        catch { Stop-SprintMerge "Nicht eingespielt: Läufe für $target ($short) bei GitHub nicht abrufbar ($($_.Exception.Message)). Netz oder App-Schlüssel prüfen, dann denselben Aufruf wiederholen." }
+        if ($gh.Verdict -eq 'none') {
+            Stop-SprintMerge "Nicht eingespielt: $target ($short) hat bei GitHub keinen Lauf ($($gh.Workflows -join ', ')), der Kopf ist nicht hochgeladen. Erst $upload; dann denselben Aufruf wiederholen."
+        }
+        if ($gh.Verdict -eq 'red') {
+            $pkg = Get-IntegHeadPackage $dir $integHead
+            $who = if ($pkg) { "zuletzt eingespielt: $pkg" } else { 'zuletzt eingespielt: unklar (Kopf ist kein Einspiel-Commit)' }
+            $null = Add-JournalLine $main 'Red' "$target $short" "rot bei GitHub ($($gh.Workflows -join ', ')); $who" -NurEinmal
+            Stop-SprintMerge "Nicht eingespielt: $target ($short) ist bei GitHub rot ($($gh.Workflows -join ', ')); $who. Kandidaten: .\scripts\dev\integ_culprit.ps1 -Branch $target"
+        }
         $m = Invoke-MergeGit $dir @('merge', '--no-ff', '-m', "Merge branch '$Branch' into $target", $head)
         if ($m.Code -ne 0) {
             foreach ($l in $m.Out) { Write-Output $l }
@@ -131,7 +199,7 @@ try {
     } else {
         Write-Output "Schon eingespielt: $Branch ($($head.Substring(0, 12))) steckt in $target; nur nachgetragen."
     }
-    $line = Add-JournalLine $main 'Einspielen' "$Sprint-$Package $($head.Substring(0, 12))" "$Branch in $target ($($merge.Substring(0, 12)))" -NurEinmal
+    $line = Add-JournalLine $main 'Einspielen' "$Sprint-$Package $($head.Substring(0, 12))" "$Branch in $target ($($merge.Substring(0, 12))); Kopf noch nicht bei GitHub" -NurEinmal
     Write-Output $(if ($line) { "Tagebuch: $line" } else { 'Tagebuch: Zeile stand schon da.' })
     # Nur ein Hinweis: Eingespielt und eingetragen ist schon, ein Fehler hier haelt Platz und Messung nicht auf.
     $after = @(& git -C $dir -c core.quotepath=false status --porcelain 2>$null)
@@ -144,6 +212,7 @@ try {
     }
     & (Join-Path $PSScriptRoot 'sprint_end_numbers.ps1') -NoFetch:$NoFetch @pass
     Write-Output "Messpunkt: sprint_end_numbers.ps1 Exit $LASTEXITCODE (ändert das Ergebnis des Einspielens nicht)."
+    Write-Output $upload
 } catch [SprintMergeRejected] {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1

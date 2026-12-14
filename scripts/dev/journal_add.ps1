@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # journal_add.ps1 -- Hand-Eintrag der Sprint-Leitung ins Tagebuch (Form: scripts/lib/journal.ps1) und Nachtragen fehlender
-# Zeilen zu Belegen und Freigaben. Die Arten der Technik (Einspielen, Hochladen, Beleg, Freigabe) nimmt es nicht an.
+# Zeilen zu Belegen und Freigaben. Die Arten der Technik (Einspielen, Hochladen, Beleg, Freigabe, Red) nimmt es nicht an.
 #   Gehakt      was gehakt hat.
 #   Owner-Wort  sein Wort im Wortlaut; keine Freigabe.
 # Mehrzeiliges wird mit " ⏎ " zu einer Zeile verbunden, nichts wird gekuerzt. -TextDatei, weil typografische Anfuehrungszeichen

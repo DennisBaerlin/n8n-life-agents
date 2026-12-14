@@ -1,7 +1,8 @@
 #Requires -Version 7.6
 # sprint_merge_test.ps1 -- prueft scripts/dev/sprint_merge.ps1 in einem Wegwerf-Repo als Haupt-Checkout: angemeldete erfundene
 # Leitung, Register und Briefe ueber scripts/lib/sprint_start.ps1, Sammel-Ordner ueber sprint_integ_worktree.ps1, Belege ueber
-# scripts/lib/sprint_evidence.ps1, Messung mit -NoFetch. Eigener Haken-Ordner im Wegwerf-Repo (Ersatz-Haken pre-merge-commit).
+# scripts/lib/sprint_evidence.ps1, Messung mit -NoFetch, Laeufe bei GitHub als Datei (-RunsFile). Eigener Haken-Ordner im
+# Wegwerf-Repo (Ersatz-Haken pre-merge-commit).
 # Kein Docker, kein Netz.
 # gate: manual (Verdrahtung mit G1; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\sprint_merge_test.ps1   Exit-Code = Anzahl roter Faelle.
@@ -17,8 +18,22 @@ $Lead = 'local_aaaa0001'; $S = 's7'
 $TA = 'scripts/dev/tool_a.ps1'; $TB = 'scripts/dev/tool_b.ps1'  # lint-ignore: erfundene Pfade
 $Files = @('scripts/dev/tool_*.ps1')
 
-function Invoke-Merge([string]$P, [string[]]$More = @(), [string]$Session = $Lead) {
-    $a = @('-Sprint', $S, '-Package', $P, '-MainRoot', $sandbox, '-SessionId', $Session, '-NoFetch') + $More
+# Laeufe bei GitHub fuer den Kopf von integ, als Datei statt Abruf: green, red, pending, none (kein Lauf), unreachable (Datei fehlt).
+function Set-IntegRuns([string]$State) {
+    $file = Join-Path $root 'runs.json'
+    if ($State -eq 'unreachable') { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue; return $file }
+    $wt = Join-Path $sandbox ".claude\worktrees\integ-$S"
+    $rows = @()
+    if ($State -ne 'none' -and (Test-Path -LiteralPath $wt)) {
+        $rows = @([ordered]@{ name = 'ci'; path = '.github/workflows/ci.yml'; head_sha = (Get-Head $wt); head_branch = "integ/$S"; event = 'push'
+                status = $(if ($State -eq 'pending') { 'in_progress' } else { 'completed' }); conclusion = $(switch ($State) { 'red' { 'failure' } 'pending' { $null } default { 'success' } })
+                created_at = '2030-01-10T10:00:00Z' })
+    }
+    [IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject @($rows) -Depth 5), $Utf8)
+    return $file
+}
+function Invoke-Merge([string]$P, [string[]]$More = @(), [string]$Session = $Lead, [string]$Runs = 'green') {
+    $a = @('-Sprint', $S, '-Package', $P, '-MainRoot', $sandbox, '-SessionId', $Session, '-NoFetch', '-RunsFile', (Set-IntegRuns $Runs)) + $More
     $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'sprint_merge.ps1') @a 2>&1 | Out-String
     return @{ Out = $out; Code = $LASTEXITCODE }
 }
@@ -110,8 +125,9 @@ try {
     $mergeCommit = Get-Head $integ
     $rows = @(Get-MergeRows 'p1')
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Eingespielt: feat/p1 in integ/s7') 'sauber_exit0'
+    Assert-That ($r.Out -match 'Hochladen \(Leitung, nach Datenschutz-Prüfung und Stempel\): \.\\scripts\\dev\\push_branch\.ps1 -Branch integ/s7') 'sauber_endet_mit_hochlade_aufruf'
     Assert-That ((Get-Head $integ 'HEAD^1') -eq $integStart -and (Get-Head $integ 'HEAD^2') -eq $p1Head) 'sauber_merge_commit'
-    Assert-That ($rows.Count -eq 1 -and $rows[0] -cmatch "\| Einspielen \| $S-p1 $($p1Head.Substring(0, 12)) \| feat/p1 in integ/s7 \($($mergeCommit.Substring(0, 12))\) \| ") 'sauber_eine_tagebuch_zeile'
+    Assert-That ($rows.Count -eq 1 -and $rows[0] -cmatch "\| Einspielen \| $S-p1 $($p1Head.Substring(0, 12)) \| feat/p1 in integ/s7 \($($mergeCommit.Substring(0, 12))\); Kopf noch nicht bei GitHub \| ") 'sauber_eine_tagebuch_zeile'
     # Belege schreibt der Test ueber die Bibliothek ohne Tagebuch-Zeile: nur Form und Kette zaehlen.
     Assert-That (-not @((Test-Journal $sandbox).Findings | Where-Object { $_.Kind -in 'form', 'kette' }).Count) 'tagebuch_kette_heil'
     Assert-That ((Get-State 'p1') -eq 'fertig') 'sauber_platz_fertig'
@@ -167,6 +183,34 @@ try {
     Assert-That ((Get-State 'rot') -eq 'laeuft') 'zusatz_waehrend_anderes_laeuft'
     $r = Invoke-Merge 'zusatz1'
     Assert-That ($r.Code -eq 0 -and @(Get-MergeRows 'zusatz1').Count -eq 1 -and (Get-State 'zusatz1') -eq 'fertig') 'zusatz_paket_eingespielt'
+
+    # Kopf von integ bei GitHub: nicht hochgeladen, rot oder nicht abrufbar lehnt ab; ein laufender Lauf sperrt nicht.
+    $wtG = New-Package 'gh1'; $null = Add-Commit $wtG 'scripts/dev/tool_g.ps1' "# g`n"; Add-CodeEvidence 'gh1' $wtG  # lint-ignore: erfundener Pfad
+    $before = Get-Head $integ
+    $unchanged = { param($p) (Get-Head $integ) -eq $before -and -not @(Get-MergeRows $p).Count -and (Get-State $p) -eq 'laeuft' }
+    $r = Invoke-Merge 'gh1' -Runs 'none'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'keinen Lauf \(ci\), der Kopf ist nicht hochgeladen' -and $r.Out -match 'push_branch\.ps1 -Branch integ/s7' -and (& $unchanged 'gh1')) 'integ_kopf_nicht_hochgeladen'
+    $r = Invoke-Merge 'gh1' -Runs 'unreachable'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'bei GitHub nicht abrufbar' -and (& $unchanged 'gh1')) 'integ_github_nicht_abrufbar'
+    $redRx = "^- .+ \| Red \| integ/$S $($before.Substring(0, 12)) \| rot bei GitHub \(ci\); zuletzt eingespielt: $S-zusatz1 \| [0-9a-f]{12}\z"
+    $redRows = { @([IO.File]::ReadAllText((Get-JournalPath $sandbox), $Utf8).Split([char]10) | Where-Object { $_ -cmatch $redRx }) }
+    $r = Invoke-Merge 'gh1' -Runs 'red'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'ist bei GitHub rot \(ci\); zuletzt eingespielt: s7-zusatz1' -and $r.Out -match 'integ_culprit\.ps1 -Branch integ/s7' -and (& $unchanged 'gh1')) 'integ_kopf_rot'
+    Assert-That ((& $redRows).Count -eq 1) 'integ_kopf_rot_tagebuch_mit_paket'
+    $null = Invoke-Merge 'gh1' -Runs 'red'
+    Assert-That ((& $redRows).Count -eq 1) 'integ_kopf_rot_zeile_nur_einmal'
+    # Die Lauf-Datei gilt nur im Testbetrieb (-MainRoot in einem anderen Repo als das Skript); sonst Exit 2, bevor etwas gelesen wird.
+    # Gegenfall: alle Einspiel-Faelle oben und unten, -MainRoot im Wegwerf-Repo.
+    $realMain = Split-Path "$(& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir)".Trim() -Parent
+    $ownWt = "$(& git -C $PSScriptRoot rev-parse --show-toplevel)".Trim()
+    $runs = Set-IntegRuns 'green'
+    foreach ($case in @(@('runs_datei_echter_hauptordner_abgelehnt', @('-MainRoot', $realMain)), @('runs_datei_arbeitsordner_desselben_repos_abgelehnt', @('-MainRoot', $ownWt)),
+            @('runs_datei_ordner_ohne_git_abgelehnt', @('-MainRoot', $root)), @('runs_datei_ohne_mainroot_abgelehnt', @()))) {
+        $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'sprint_merge.ps1') -Sprint $S -Package 'gh1' -SessionId $Lead -NoFetch -RunsFile $runs @($case[1]) 2>&1 | Out-String
+        Assert-That ($LASTEXITCODE -eq 2 -and $out -match '-RunsFile gilt nur im Testbetrieb' -and (& $unchanged 'gh1')) $case[0]
+    }
+    $r = Invoke-Merge 'gh1' -Runs 'pending'
+    Assert-That ($r.Code -eq 0 -and @(Get-MergeRows 'gh1').Count -eq 1 -and (Get-State 'gh1') -eq 'fertig') 'integ_lauf_laeuft_sperrt_nicht'
 
     # Nur integ hereingeholt (Merge-Commit der Session), keine eigene Arbeit.
     Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', 'integ holen', "integ/$S") -Dir $wtNur

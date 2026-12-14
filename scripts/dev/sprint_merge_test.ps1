@@ -153,6 +153,7 @@ try {
     $r = Invoke-Merge 'd1'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'nicht sauber' -and $r.Out -match 'neu_erzeugt\.md' -and (Get-Head $integ) -eq $before -and -not @(Get-MergeRows 'd1').Count) 'ordner_nicht_sauber'
     Remove-Item -LiteralPath (Join-Path $integ 'neu_erzeugt.md')
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'd1' -State 'fertig'
 
     # Zweig fehlt im Register (Eintrag ohne laeuft): ohne -Branch abgelehnt, mit -Branch eingespielt.
     $wtN = New-Package 'nb' -NoBranch; $null = Add-Commit $wtN $TB "# b von nb`n"; Add-CodeEvidence 'nb' $wtN
@@ -197,6 +198,17 @@ try {
     Add-CodeEvidence 'ff2' $wtF2
     $r = Invoke-Merge 'ff2'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'ersten Eltern-Linie' -and -not @(Get-MergeRows 'ff2').Count -and (Get-State 'ff2') -eq 'laeuft') 'nur_vorgespult_auf_integ_abgelehnt'
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'ff2' -State 'fertig'
+
+    # Paket b holt den Zweig von Paket a herein und wird eingespielt: a hat keinen eigenen Einspiel-Commit.
+    $wtMa = New-Package 'ma'; $null = Add-Commit $wtMa 'scripts/dev/tool_ma.ps1' "# ma`n"; Add-CodeEvidence 'ma' $wtMa  # lint-ignore: erfundener Pfad
+    $wtMb = New-Package 'mb'; $null = Add-Commit $wtMb 'scripts/dev/tool_mb.ps1' "# mb`n"  # lint-ignore: erfundener Pfad
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', 'a holen', 'feat/ma') -Dir $wtMb
+    Add-CodeEvidence 'mb' $wtMb
+    $r = Invoke-Merge 'mb'
+    Assert-That ($r.Code -eq 0 -and @(Get-MergeRows 'mb').Count -eq 1) 'paket_mit_fremdem_zweig_eingespielt'
+    $r = Invoke-Merge 'ma'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'nicht über einen eigenen Einspiel-Commit' -and -not @(Get-MergeRows 'ma').Count -and (Get-State 'ma') -eq 'laeuft') 'ueber_anderes_paket_abgelehnt'
 
     $r = Invoke-Merge 'gibtsnicht'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'steht nicht im Register') 'paket_unbekannt'

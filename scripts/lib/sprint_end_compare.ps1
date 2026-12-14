@@ -117,3 +117,12 @@ function Invoke-SprintCloseCompare {
 
     return [pscustomobject]@{ Findings = $funde.ToArray(); Unreadable = $unlesbar.ToArray(); Notes = $hinweise.ToArray(); Gaps = $SprintCloseGaps }
 }
+
+# Zeilen fuer Ausgabe und compare.txt im Archiv; eine Quelle, damit beide gleich sind.
+function Format-SprintCloseCompare($Result) {
+    "Regel-Abgleich: $($Result.Findings.Count) Fund(e), $($Result.Unreadable.Count) nicht lesbar."
+    foreach ($f in $Result.Findings) { "  FUND: $f" }
+    foreach ($u in $Result.Unreadable) { "  NICHT LESBAR: $u" }
+    foreach ($h in $Result.Notes) { "  Hinweis: $h" }
+    "  Nicht vergleichbar (ohne Anmeldung nicht lesbar): $($Result.Gaps -join '; ')."
+}

@@ -194,9 +194,15 @@ try {
     Check 'nichts veraendert' ((@(& git -C $sandbox worktree list --porcelain) -join "`n") -ceq $before)
     Check 'Liste: Zweig lokal und bei GitHub bleibt' (@([regex]::Matches($out, '(?m)^- feat/geschuetzt: bleibt -- .*protected-branches')).Count -eq 2) "($out)"
     Check 'Liste: Session bleibt' ($out -match '(?m)^- .*\(local_geschuetzt\).* -- bleibt: .*protected-branches') "($out)"
+    $saved = Join-Path $archive 'cleanup.txt'
+    $shown = ($out -split "`n" | Where-Object { $_ -notlike 'Abgelegt: *' }) -join "`n"
+    Check 'Liste liegt als cleanup.txt im Archiv, gleich der Anzeige' ((Test-Path $saved) -and [System.IO.File]::ReadAllText($saved) -ceq "$shown`n" -and $out -like "*Abgelegt: *cleanup.txt") "($out)"
     Move-Item $listFile "$listFile.weg"
     $out = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $karte -MainRoot $sandbox -AppRoot $app -NoFetch) -join "`n"
     Check 'ohne Liste: erste Zeile sagt es, kein Ordner entfernbar' (($out -split "`n")[0] -like '*protected-branches.txt*fehlt*' -and $out -notmatch '(?m)^- \S+: entfernbar') "($out)"
+    Check 'andere Liste: cleanup~2.txt, die erste bleibt' ((Test-Path (Join-Path $archive 'cleanup~2.txt')) -and [System.IO.File]::ReadAllText($saved) -ceq "$shown`n") "($out)"
+    $null = & $pwsh -NoProfile -ExecutionPolicy Bypass -File $karte -MainRoot $sandbox -AppRoot $app -NoFetch
+    Check 'gleiche Liste noch einmal: keine dritte Datei' (-not (Test-Path (Join-Path $archive 'cleanup~3.txt')))
     Move-Item "$listFile.weg" $listFile
 
     . (Join-Path $PSScriptRoot '..\lib\sprint_end_cleanup.ps1')

@@ -6,11 +6,15 @@
 #   nicht sicher = mindestens ein Grund dagegen.
 #   unklar       = nichts dagegen, aber eine Tatsache liess sich nicht ermitteln.
 # Ob eine Session den Ordner gerade benutzt, weiss git nicht: das prueft der Aufrufer.
-# Aufruf: .\scripts\worktree_audit.ps1 [-Repo <Checkout>] [-Base origin/main] [-AsObject]
+# Aufruf: .\scripts\worktree_audit.ps1 [-Repo <Checkout>] [-Base origin/main] [-AsObject] [-Path <Ordner>[,<Ordner>...]]
 #         -AsObject gibt statt der Textzeilen je Worktree ein Objekt aus (Path, Branch, Verdict, Reasons, IgnoredReason = der Grund
 #         zu den ignorierten Dateien, sonst leer).
+#         -Path prueft nur diese Ordner (Gross-/Kleinschreibung und / oder \ egal); ein Pfad, der kein Worktree ist (auch der
+#         Haupt-Checkout), bekommt kein Urteil. Verglichen wird der Text nach GetFullPath: Ein Ziel in anderer Schreibform
+#         (Kurzname mit ~, Verknuepfung) trifft keinen Ordner, bekommt also kein Urteil, und der Ordner bleibt. Das Urteil je Ordner ist dasselbe wie ohne -Path: Jeder Grund unten liest nur den
+#         eigenen Ordner, den Haupt-Checkout und die Refs des Repos, nie das Urteil eines anderen Worktrees.
 # Exit-Code 0 = Bericht erstellt (auch mit "nicht sicher"), 2 = die Worktree-Liste ist nicht lesbar.
-param([string]$Repo, [string]$Base = 'origin/main', [switch]$AsObject)
+param([string]$Repo, [string]$Base = 'origin/main', [switch]$AsObject, [string[]]$Path)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 if (-not $Repo) { $Repo = Split-Path $PSScriptRoot -Parent }
@@ -53,8 +57,15 @@ foreach ($line in $list) {
 }
 $main = $trees[0].Path
 $count = @{ 'sicher' = 0; 'nicht sicher' = 0; 'unklar' = 0 }
+$checked = @($trees | Select-Object -Skip 1)
+if ($PSBoundParameters.ContainsKey('Path')) {
+    # Ein Pfad, den .NET nicht aufloesen kann, trifft keinen Worktree (kein Urteil) statt den ganzen Lauf abzubrechen.
+    $norm = { param($p) try { [System.IO.Path]::GetFullPath($p).Replace('\', '/').TrimEnd('/') } catch { '' } }
+    $want = @($Path | Where-Object { $_ } | ForEach-Object { & $norm $_ } | Where-Object { $_ })
+    $checked = @($checked | Where-Object { $want -contains (& $norm $_.Path) })
+}
 
-foreach ($t in ($trees | Select-Object -Skip 1)) {
+foreach ($t in $checked) {
     $against = @(); $unknown = @(); $ignoredReason = ''
     $dir = $t.Path
     if ($t.Locked) { $against += 'gesperrt (git worktree lock)' }
@@ -126,5 +137,5 @@ foreach ($t in ($trees | Select-Object -Skip 1)) {
     foreach ($why in ($against + $unknown)) { Write-Output "  - $why" }
 }
 
-if (-not $AsObject) { Write-Output "worktree_audit: $($trees.Count - 1) Worktree(s): $($count['sicher']) sicher, $($count['nicht sicher']) nicht sicher, $($count['unklar']) unklar (Basis $Base, Haupt-Checkout $main). Laufende Sessions sind nicht geprueft." }
+if (-not $AsObject) { Write-Output "worktree_audit: $($checked.Count) Worktree(s): $($count['sicher']) sicher, $($count['nicht sicher']) nicht sicher, $($count['unklar']) unklar (Basis $Base, Haupt-Checkout $main). Laufende Sessions sind nicht geprueft." }
 exit 0

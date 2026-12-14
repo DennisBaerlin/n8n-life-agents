@@ -17,9 +17,11 @@ function ConvertTo-SprintClosePath([string]$Path) {
 }
 
 # Urteil von scripts/worktree_audit.ps1 je Ordner: Pfad -> dessen Objekt. Ist die Liste nicht lesbar, gibt es keine Eintraege.
-function Get-SprintCloseAudit([string]$Main) {
+# -Paths: nur diese Ordner (scripts/dev/sprint_end_remove_worktree.ps1 fragt je Ziel); ohne: alle (die Karte zeigt alle).
+function Get-SprintCloseAudit([string]$Main, [string[]]$Paths) {
     $map = @{}
-    $all = @(& (Join-Path $PSScriptRoot '..\worktree_audit.ps1') -Repo $Main -AsObject)
+    $only = @{}; if ($PSBoundParameters.ContainsKey('Paths')) { $only.Path = @($Paths) }
+    $all = @(& (Join-Path $PSScriptRoot '..\worktree_audit.ps1') -Repo $Main -AsObject @only)
     if ($LASTEXITCODE -ne 0) { return $map }
     foreach ($w in $all) { $map[(ConvertTo-SprintClosePath $w.Path)] = $w }
     return $map

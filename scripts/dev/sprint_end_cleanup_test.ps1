@@ -238,6 +238,18 @@ try {
     Check 'der eigene Ordner wird abgelehnt' (@($u.Reasons | Where-Object { $_ -like '*eigene*' }).Count -eq 1) "($($u.Reasons -join '; '))"
     $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions $null -StandText '' -Audit (Get-SprintCloseAudit $sandbox) -OwnDir ''
     Check 'ohne Session-Liste: nicht feststellbar, bleibt' (@($u.Reasons | Where-Object { $_ -like '*Session-Liste*' }).Count -eq 1) "($($u.Reasons -join '; '))"
+
+    # worktree_audit fragt beim Entfernen nur das Ziel; ohne Urteil fuer das Ziel bleibt der Ordner.
+    $d = Add-Worktree 'nurziel'
+    $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions @() -StandText 'x' -Audit (Get-SprintCloseAudit $sandbox @((Join-Path $box 'gibtsnicht'))) -OwnDir ''
+    Check 'Urteil nur fuer einen anderen Pfad: liefert kein Urteil, bleibt' (@($u.Reasons | Where-Object { $_ -like '*kein Urteil*' }).Count -eq 1) "($($u.Reasons -join '; '))"
+    $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions @() -StandText 'x' -Audit (Get-SprintCloseAudit $sandbox @($d)) -OwnDir ''
+    Check 'Urteil nur fuer das Ziel: kein Grund aus worktree_audit' (-not @($u.Reasons | Where-Object { $_ -like '*worktree_audit*' -or $_ -like '*uncommittet*' }).Count) "($($u.Reasons -join '; '))"
+    $r = Invoke-Remove (Join-Path $box 'wt\gibtsnicht') -Remove
+    Check 'Pfad ohne Arbeitsordner: bleibt mit Grund' ($r.Code -ge 1 -and $r.Text -like '*gibtsnicht*') "(Exit $($r.Code): $($r.Text))"
+    # Das Urteil entsteht beim Entfernen, nicht aus einer frueheren Liste: Was nach dem Blick oben dazukommt, haelt den Ordner.
+    Set-BoxFile (Join-Path $d 'spaeter.txt') 'nach der Liste'
+    Assert-Kept 'Aenderung nach dem ersten Urteil haelt den Ordner' $d '*uncommittet*' 'feat/nurziel'
 } finally {
     Get-ChildItem -LiteralPath $box -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue | ForEach-Object { $_.Delete() }
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue

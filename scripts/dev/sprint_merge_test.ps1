@@ -214,6 +214,9 @@ try {
     $r = Invoke-Merge 'p1'
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Schon eingespielt' -and (Get-Head $integ) -ne $mergeCommit -and @(Get-MergeRows 'p1').Count -eq 1) 'spaeterer_aufruf_nichts_doppelt'
 
+    $r = Invoke-Merge 'p1' @('-Branch', 'feat/gibtsnicht')
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Zweig feat/gibtsnicht gibt es nicht' -and $r.Out -notmatch 'Prüfung vor dem Einspielen') 'zweig_gibt_es_nicht'
+
     $r = Invoke-Merge 'gibtsnicht'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'steht nicht im Register') 'paket_unbekannt'
     $out = & $Exe -NoProfile -File (Join-Path $PSScriptRoot 'sprint_merge.ps1') -Sprint 's8' -Package 'p1' -MainRoot $sandbox -SessionId $Lead -NoFetch 2>&1 | Out-String

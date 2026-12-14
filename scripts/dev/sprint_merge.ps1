@@ -75,7 +75,7 @@ try {
     $readHead = {
         $r = Invoke-MergeGit $main @('rev-parse', '--verify', '--quiet', "refs/heads/$Branch")
         if ($r.Code -eq 1) { Stop-SprintMerge "Zweig $Branch gibt es nicht." }
-        if ($r.Code -ne 0 -or "$($r.Out[0])" -notmatch '^[0-9a-f]{40}$') { throw "git rev-parse refs/heads/$Branch fehlgeschlagen (Exit $($r.Code))." }
+        if ($r.Code -ne 0 -or "$($r.Out[0])" -notmatch '^[0-9a-f]{40}$') { throw "Kopf von $Branch nicht lesbar (git rev-parse Exit $($r.Code)): $(@($r.Out | Select-Object -First 2) -join ' | ')" }
         "$($r.Out[0])"
     }
     # Den Stand vor und nach der Pruefung festhalten: Committet die Session dazwischen, spielte ein Merge per Name Ungeprueftes ein.
@@ -119,11 +119,12 @@ try {
         $m = Invoke-MergeGit $dir @('merge', '--no-ff', '-m', "Merge branch '$Branch' into $target", $head)
         if ($m.Code -ne 0) {
             foreach ($l in $m.Out) { Write-Output $l }
-            $conflicts = @(Invoke-SprintGit $dir @('diff', '--name-only', '--diff-filter=U'))
+            $abort = "Im Sammel-Ordner zurücknehmen: git -C `"$dir`" merge --abort"
+            try { $conflicts = @(Invoke-SprintGit $dir @('diff', '--name-only', '--diff-filter=U')) } catch { throw "$($_.Exception.Message) Der Merge ist offen. $abort" }
             if ($conflicts.Count) {
                 Stop-SprintMerge "Konflikt in $dir ($($conflicts -join ', ')): von Hand auflösen und committen, dann denselben Aufruf wiederholen."
             }
-            Stop-SprintMerge "Ein Haken hat das Einspielen abgelehnt (Meldung oben). Im Sammel-Ordner zurücknehmen: git -C `"$dir`" merge --abort"
+            Stop-SprintMerge "Ein Haken hat das Einspielen abgelehnt (Meldung oben). $abort"
         }
         $merge = "$(@(Invoke-SprintGit $dir @('rev-parse', 'HEAD'))[0])"
         Write-Output "Eingespielt: $Branch in $target."
@@ -133,7 +134,7 @@ try {
     $line = Add-JournalLine $main 'Einspielen' "$Sprint-$Package $($head.Substring(0, 12))" "$Branch in $target ($($merge.Substring(0, 12)))" -NurEinmal
     Write-Output $(if ($line) { "Tagebuch: $line" } else { 'Tagebuch: Zeile stand schon da.' })
     # Nur ein Hinweis: Eingespielt und eingetragen ist schon, ein Fehler hier haelt Platz und Messung nicht auf.
-    $after = @(& git -C $dir status --porcelain 2>$null)
+    $after = @(& git -C $dir -c core.quotepath=false status --porcelain 2>$null)
     if ($LASTEXITCODE -ne 0) { Write-Output "Hinweis: git status im Sammel-Ordner fehlgeschlagen (Exit $LASTEXITCODE); neu erzeugte Dateien selbst prüfen." }
     elseif ($after.Count) { Write-Output "Neu erzeugt und unkommittet im Sammel-Ordner, erst committen:`n$($after -join "`n")" }
 

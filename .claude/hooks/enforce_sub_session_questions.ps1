@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # PreToolUse-Hook (AskUserQuestion|mcp__ccd_turn__wrap_up): Eine von der Leitung gestartete Session fragt den Owner nicht
-# selbst (Skill /coordinate Abschnitt 5). Die Regel allein reicht nicht: sonst kommt eine
+# selbst (Skill /sprint-package). Die Regel allein reicht nicht: sonst kommt eine
 # Frage direkt beim Owner an. Hart per 'deny', weil Hook-'ask' still durchgewinkt wird (siehe enforce_owner_window.ps1).
 #
 # Wer gilt als Unter-Session: Zeile 1 je Eintrag in .claude/sub_sessions.txt im eigenen oder im Haupt-Checkout
@@ -34,7 +34,7 @@ if ([string]$j.tool_name -ne 'AskUserQuestion') {
   if (-not ($hasAsk -or $hasActions)) { exit 0 }
 }
 
-$reason = 'FRAGE GESPERRT: Diese Session hat die Leitung gestartet. Fragen an den Owner laufen per SendMessage an die Leitung (Session-ID im Brief), die Antwort kommt im Wortlaut zurueck. Am Zug-Ende: Bericht ohne ask und ohne actions. Lokale Commits auf dem eigenen Branch brauchen keine Frage; Merge, Push und Release entscheidet die Leitung (Skill /coordinate Abschnitt 5).'
+$reason = 'FRAGE GESPERRT: Diese Session hat die Leitung gestartet. Fragen an den Owner laufen per SendMessage an die Leitung (Session-ID im Brief), die Antwort kommt im Wortlaut zurueck. Am Zug-Ende: Bericht ohne ask und ohne actions. Lokale Commits auf dem eigenen Branch brauchen keine Frage; Merge, Push und Release entscheidet die Leitung (Skill /sprint-package).'
 $out = @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = $reason } } | ConvertTo-Json -Compress -Depth 5
 [Console]::Out.Write($out)
 exit 0

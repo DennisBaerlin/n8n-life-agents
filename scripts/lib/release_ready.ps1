@@ -76,7 +76,7 @@ function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblo
     $onlyTip = $false
     if ($ui.Count -and -not ($Tip -and (& $HasVermerk 'abnahme' $Tip))) {
         $onlyTip = [bool]$Tip -and $reasons.Count -eq 0
-        $reasons += "Abnahme des Gesamtstands fehlt ($(& $short $Tip)): erst Vorher/Nachher des Gesamtstands (Skill /ui-task), Abnahme und Release auf eine Karte"
+        $reasons += "Abnahme des Gesamtstands fehlt ($(& $short $Tip)): erst Vorher/Nachher des Gesamtstands (Skill /build-ui), Abnahme und Release auf eine Karte"
     }
     $line = $null
     $labels = @($ui | ForEach-Object { $_.Label } | Select-Object -Unique)
@@ -84,7 +84,7 @@ function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblo
     if ($reasons.Count -eq 0) {
         $line = "Release bereit: $scope - dem Owner das Release vorschlagen (ein rc nur bei bekanntem Live-Risiko, mit Begruendung)."
     } elseif ($onlyTip) {
-        $line = "Release fast bereit: $scope - erst Vorher/Nachher des Gesamtstands $(& $short $Tip) zeigen (Skill /ui-task), dann Abnahme und Release auf eine Karte."
+        $line = "Release fast bereit: $scope - erst Vorher/Nachher des Gesamtstands $(& $short $Tip) zeigen (Skill /build-ui), dann Abnahme und Release auf eine Karte."
     }
     return [pscustomobject]@{ Ready = ($reasons.Count -eq 0); Line = $line; Reasons = $reasons }
 }

@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# preview_review.ps1 -- Vorschau-Stempel (Charta 1, Skill /ui-task §5): Eine Vorschau (Bilder, Vergleichs-Seite) geht erst an den
+# preview_review.ps1 -- Vorschau-Stempel (Charta 1, Skill /build-ui §5): Eine Vorschau (Bilder, Vergleichs-Seite) geht erst an den
 # Owner, wenn der Pruef-Agent ui-review sie gelesen hat. Stempel schreibt nur scripts/preview_review_stamp.ps1; die Sperre davor
 # ist .claude/hooks/enforce_preview_review.ps1. Test: scripts/dev/preview_review_stamp_test.ps1.
 #
@@ -203,7 +203,7 @@ function Get-PreviewDenyReason([string]$ToolName, $ToolInput, [string]$Cwd, [str
         $html = @($previews | Where-Object { $_ -match '(?i)\.html?$' })
         $img = @($previews | Where-Object { $_ -match (Get-PreviewImageExtRx) })
         if ($html.Count -gt 0 -and $img.Count -eq 0) {
-            return "HTML-VORSCHAU OHNE BILDER: $(Split-Path $html[0] -Leaf) geht nur zusammen mit den PNG-Dateien der Vorschau im selben SendUserFile-Aufruf; relativ verlinkte Bilder zeigt die App beim Owner nicht an, und Bild-Karten-Texte legst du nur als gerendertes Bild vor (Skill /ui-task §6). Die PNGs mit in files aufnehmen."
+            return "HTML-VORSCHAU OHNE BILDER: $(Split-Path $html[0] -Leaf) geht nur zusammen mit den PNG-Dateien der Vorschau im selben SendUserFile-Aufruf; relativ verlinkte Bilder zeigt die App beim Owner nicht an, und Bild-Karten-Texte legst du nur als gerendertes Bild vor (Skill /build-ui §2). Die PNGs mit in files aufnehmen."
         }
     }
     $stamped = Get-PreviewStampedHashes $MainRoot

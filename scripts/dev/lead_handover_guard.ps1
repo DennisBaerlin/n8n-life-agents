@@ -2,7 +2,7 @@
 # lead_handover_guard.ps1 -- PreToolUse-Hook fuer mcp__ccd_session__start_session mit drei Sperren:
 # (1) Die alte Leitung startet nie die neue (Owner-Regel). Sie macht nur die Uebergabe (Stand, Tagebuch, Memory); die neue
 #     Leitung startet der Owner selbst mit "du bist die Leitung". Abgelehnt wird jeder Start, dessen Auftrag (prompt, background, title,
-#     name) die neue Session zur Leitung macht: Skill /leitung, "du bist die Leitung", "du leitest", Titel "[Leitung] ..." oder
+#     name) die neue Session zur Leitung macht: Skill /sprint-lead oder /leitung, "du bist die Leitung", "du leitest", Titel "[Leitung] ..." oder
 #     "Leitung S<n>". Erwaehnungen wie "Bericht an die Leitung" oder der Pfad leitung-stand.md bleiben frei. Gilt fuer jede Session.
 # (2) Ein Sprint zur Zeit: Die Leitung startet nur Sessions des laufenden Sprints (Zeile "Sprint:" des Stands) und
 #     im Uebergabe-Fenster gar keine. Logik und Meldungen: scripts/lib/sprint_end_order.ps1. Nur fuer die Leitung (CLAUDE_CODE_HOST_SESSION_ID
@@ -38,7 +38,7 @@ try {
 function Complete-Start {
     $arg = { param($k) if ($ti -and $ti.PSObject.Properties[$k]) { ([string]$ti.$k).Trim() } else { '' } }
     if ((& $arg 'prompt') -and -not (& $arg 'model') -and (& $arg 'context') -ne 'fork' -and (& $arg 'target') -ne 'cloud') {
-        Write-Deny 'MODELL-SPERRE: Start mit eigenem Brief ohne model; die neue Session liefe auf dem Modell dieser Session. Sonnet ist Standard (Doku, Tests, Werkzeug), Opus nur fuer Design und Architektur, dann ausdruecklich (Skill leitung, "Modell sparsam"). model setzen und den Start wiederholen.'
+        Write-Deny 'MODELL-SPERRE: Start mit eigenem Brief ohne model; die neue Session liefe auf dem Modell dieser Session. Sonnet ist Standard (Doku, Tests, Werkzeug), Opus nur fuer Design und Architektur, dann ausdruecklich (Skill sprint-lead; Modell je Rolle in config/process.json). model setzen und den Start wiederholen.'
     }
     exit 0
 }

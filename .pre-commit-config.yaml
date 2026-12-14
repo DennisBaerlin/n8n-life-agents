@@ -1552,7 +1552,7 @@ repos:
 
       - id: lage-test
         priority: 10
-        name: lage_test (situation report injected into /coordinate and /leitung - locks and merge order from the state file, size warning, lead extras; always exit 0; read-only; no Docker)
+        name: lage_test (situation report injected into /sprint-lead - locks and merge order from the state file, size warning, lead extras; always exit 0; read-only; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lage_test.ps1
         pass_filenames: false
@@ -1702,7 +1702,7 @@ repos:
 
       - id: lead-handover-guard-test
         priority: 10
-        name: lead_handover_guard_test (a session start whose brief makes the new session the lead - /leitung, "du bist die Leitung", title [Leitung] - is denied; briefs that only mention the lead pass; invented hook input, no network)
+        name: lead_handover_guard_test (a session start whose brief makes the new session the lead - /sprint-lead or /leitung, "du bist die Leitung", title [Leitung] - is denied; briefs that only mention the lead pass; invented hook input, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_handover_guard_test.ps1
         pass_filenames: false

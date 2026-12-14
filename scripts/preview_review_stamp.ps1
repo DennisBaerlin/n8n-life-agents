@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# preview_review_stamp.ps1 -- schreibt den Vorschau-Stempel (Charta 1, Skill /ui-task §5) fuer alle Vorschau-Dateien eines Ordners
+# preview_review_stamp.ps1 -- schreibt den Vorschau-Stempel (Charta 1, Skill /build-ui §5) fuer alle Vorschau-Dateien eines Ordners
 # nach .local/preview_review_stamps/<id>.json im Haupt-Checkout. Die Sperre .claude/hooks/enforce_preview_review.ps1 laesst eine
 # Vorschau nur mit ihm an den Owner (SendUserFile, Vorschau-Seite, Karte). Regeln: scripts/lib/preview_review.ps1.
 # Der Stempel entsteht nur, wenn:

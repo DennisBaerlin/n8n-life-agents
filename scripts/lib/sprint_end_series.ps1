@@ -162,17 +162,6 @@ function Get-SprintCloseRequestPoints([string]$Slug, [scriptblock]$Rest) {
 
 # --- Arbeitspakete -------------------------------------------------------------------------------------------------
 
-# Zeilen des Tagebuchs als Objekte (At in UTC). Die Kette prueft scripts/dev/journal_check.ps1, hier wird nur gelesen.
-function Get-SprintCloseDiary([string]$Main) {
-    $file = Get-JournalPath $Main
-    foreach ($line in (Split-JournalText (Read-SprintCloseText $file))) {
-        $m = [regex]::Match($line, $JournalLineRx)
-        if (-not $m.Success) { continue }
-        $at = [System.DateTimeOffset]::MinValue
-        if (-not [System.DateTimeOffset]::TryParseExact($m.Groups['body'].Value.Substring(2, 25), 'yyyy-MM-dd HH:mm:sszzz', [cultureinfo]::InvariantCulture, 'None', [ref]$at)) { continue }
-        [pscustomobject]@{ At = $at.UtcDateTime; Art = $m.Groups['art'].Value; Bezug = $m.Groups['bezug'].Value.Trim() }
-    }
-}
 
 # Wann $Commit in $Ref ankam: der aelteste Commit der ersten Eltern-Linie, der ihn enthaelt (bei einem Merge der Einspiel-Commit).
 function Get-SprintCloseMergeTime([string]$Main, [string]$Commit, [string]$Ref) {

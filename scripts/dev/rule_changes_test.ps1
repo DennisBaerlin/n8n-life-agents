@@ -255,6 +255,13 @@ try {
     Invoke-SandboxGit @('commit', '-qm', 'anfrage wissen mit ungueltigem namen')
     $head18 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head18}:refs/pull/18/head")
+    # Anfrage 19: CLAUDE.md (jetzt Unter-Repository) wird ein Ordner mit einer Nicht-Regel-Datei ohne UTF-8-Namen.
+    & $indexInfo "0 $('0' * 40)`tdocs/reference/k$([char]0xFF).md"
+    Invoke-SandboxGit @('rm', '-q', '--cached', '--', 'CLAUDE.md')
+    & $indexInfo "100644 $blob`tCLAUDE.md/n$([char]0xFF).png"
+    Invoke-SandboxGit @('commit', '-qm', 'anfrage ordner mit ungueltigem namen')
+    $head19 = "$(& git -C $work rev-parse HEAD)".Trim()
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head19}:refs/pull/19/head")
     $main = Join-Path $tmp 'main'
     & git clone -q $origin $main *> $null
     $script:patched = @()
@@ -289,6 +296,7 @@ try {
         $byteNameR = (& $call @{ Number = '16'; HeadSha = $head16; CheckRunId = '4258' }).R
         $venR = (& $call @{ Number = '17'; HeadSha = $head17; CheckRunId = '4259' }).R
         $knowBadR = (& $call @{ Number = '18'; HeadSha = $head18; CheckRunId = '4260' }).R
+        $dirBadR = (& $call @{ Number = '19'; HeadSha = $head19; CheckRunId = '4261' }).R
         # Ein Fehlertext mit Zeilenumbruch: roh im Summary-Echo, also eine Zeile mit :: am Anfang.
         $saidErr = @(& { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4251' -Patch { param($Uri, $Json) throw "403`n::notice title=fake::from error" } } 6>&1 | ForEach-Object { "$_" -split "`n" })
     } finally { Pop-Location }
@@ -324,7 +332,12 @@ try {
     # Ein Regel-Dateiname ohne gueltiges UTF-8 ist ein lauter Fehler: Als U+FFFD gelesen traefe er im Diff nichts oder fiele mit einem
     # echten U+FFFD-Namen zusammen.
     Check 'non_utf8_name_fails' ($byteNameR.Conclusion -eq 'failure' -and $byteNameR.Title -like '*computation failed*' -and
-        $byteNameR.Summary -like '*not UTF-8*' -and $knowBadR.Conclusion -eq 'failure' -and $knowBadR.Summary -like '*not UTF-8*') "$($byteNameR.Summary) / $($knowBadR.Summary)"
+        $byteNameR.Summary -like '*changed rule file name is not UTF-8*' -and $knowBadR.Conclusion -eq 'failure' -and
+        $knowBadR.Summary -like '*changed rule file name is not UTF-8*') "$($byteNameR.Summary) / $($knowBadR.Summary)"
+    # Ordner aus einer Regel-Datei mit einer Nicht-Regel-Datei ohne UTF-8-Namen: kein Fehler, unter CLAUDE.md nur deren eigene Zeile.
+    $dirBadPart = if ($dirBadR.Text -match '(?s)### <code>CLAUDE\.md</code>\n(.*?)(?=\n###|\n## |$)') { $Matches[1] } else { '' }
+    Check 'directory_child_without_utf8_name_is_fine' ($dirBadR.Conclusion -eq 'success' -and $dirBadPart.Contains('-Regel') -and
+        -not $dirBadPart.Contains('Neue Regel')) "$($dirBadR.Title) $($dirBadR.Summary) $($dirBadR.Text)"
     # Ein \r in einer Regel-Zeile: Der Rest der Zeile bleibt sichtbar (pwsh teilte die Ausgabe sonst dort); jedes \r erscheint, auch am
     # Ende, und kein Zeichen dahinter faellt weg.
     Check 'lone_cr_keeps_rest_of_rule_line' ($crR.Conclusion -eq 'success' -and $crR.Text.Contains("+Regel neu\u{000D}versteckt\u{000D}`n") -and

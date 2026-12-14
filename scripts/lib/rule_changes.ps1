@@ -68,7 +68,7 @@ function Get-RuleChangedFiles([string]$Range) {
 # Namen aus `git ... --name-only -z`, streng als UTF-8 und ohne BOM-Erkennung (ReadAllText schnitte ein U+FEFF am Anfang ab).
 # -> @{ Ok; NotUtf8 } (Listen). Ein Name ohne gueltiges UTF-8 steht locker gelesen (U+FFFD) in NotUtf8: So koennte er mit einem
 # echten U+FFFD-Namen zusammenfallen, und eine Datei bliebe ungezeigt; der Aufrufer entscheidet, ob das eine Regel-Datei trifft.
-# Gueltige Listen in einem .NET-Aufruf, nur sonst je Name ein PowerShell-Schritt.
+# Erst die ganze Liste in einem .NET-Aufruf: Je Name ein PowerShell-Schritt kostet bei 100000 Namen gut 2 s (Job-Zeitlimit 5 Min).
 function ConvertFrom-RuleNameList([byte[]]$Bytes) {
     $ok = [System.Collections.Generic.List[string]]::new(); $bad = [System.Collections.Generic.List[string]]::new()
     $strict = [System.Text.UTF8Encoding]::new($false, $true); $loose = [System.Text.UTF8Encoding]::new($false, $false)

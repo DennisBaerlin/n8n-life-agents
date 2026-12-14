@@ -57,6 +57,10 @@ Assert 'roter genericity job-budget: unklar, kein Kandidat' ($r[0].Unclear -and 
 $bs = New-TestItem 'feat/backslash' @('provisioning\x.sh')  # lint-ignore: erfundener Pfad
 $r = Get-IntegCulprits @($bs, $pkg) @(New-TestJob 'genericity' 'compose-stack-cold (lan)') $map $scripts $gen
 Assert 'backslash name is not under the folder' ((@($r[0].Candidates) -join ',') -eq 'feat/paket') $r
+# Das Skript liest die Namen je Zweig mit demselben Leser wie der Schritt gate (-z, nur an NUL geteilt); ohne -z setzt git besondere
+# Namen in Anfuehrungszeichen mit Escapes, und kein Pfad-Muster traefe sie.
+$cli = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts/dev/integ_culprit.ps1'))
+Assert 'script reads names like the gate step' ($cli.Contains('Get-GitChangedFiles') -and -not $cli.Contains('--name-only')) ''
 
 Write-Host '(4) unklar'
 $r = Get-IntegCulprits $items @(New-TestJob 'ci' 'prek') $map $scripts $gen

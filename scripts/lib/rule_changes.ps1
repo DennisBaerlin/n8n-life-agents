@@ -116,14 +116,14 @@ function Invoke-RuleCheck {
         $def = Get-ProcessDef
         $diff = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
         # Ausgabe ueber --output in eine Datei und nur an \n geteilt: pwsh teilt die Ausgabe nativer Programme auch an einem einzelnen
-        # \r, der Rest einer Regel-Zeile fiele dann still weg. Nur das \r eines CRLF-Endes faellt weg; jedes weitere zeigt
-        # ConvertTo-RuleShownLine als \u{000D}.
+        # \r, der Rest einer Regel-Zeile fiele dann still weg. Jedes \r bleibt und erscheint als \u{000D}, auch am Zeilenende: Ein
+        # Wechsel LF -> CRLF waere sonst ein gleich aussehendes -/+ Paar.
         $out = [System.IO.Path]::GetTempFileName()
         try {
             foreach ($f in @($c.Files | Where-Object { Get-RuleChangeClass $_ $def })) {
                 & git --literal-pathspecs -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 "--output=$out" $range -- $f
                 if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $range failed for one file" }
-                $raw = @([System.IO.File]::ReadAllText($out, [System.Text.UTF8Encoding]::new($false)).Split("`n") | ForEach-Object { if ($_.EndsWith("`r")) { $_.Substring(0, $_.Length - 1) } else { $_ } })
+                $raw = [System.IO.File]::ReadAllText($out, [System.Text.UTF8Encoding]::new($false)).Split("`n")
                 $diff[$f] = Get-RuleDiffLines $raw
             }
         } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
@@ -179,27 +179,34 @@ function ConvertTo-RuleShownName([string]$Name) {
     return $sb.ToString()
 }
 
-# Geaenderte Zeile im diff-Block (dort liest GitHub kein Markdown): Unsichtbares sichtbar als \u{XXXX}, ein echter \ als \\, Tabulator
-# bleibt. Sonst stuende im Bericht eine andere Regel als die eingespielte (Richtungswechsel, Null-Breite, einzelnes \r).
-function ConvertTo-RuleShownLine([string]$Line) {
+# Geaenderte Zeile im diff-Block (dort liest GitHub kein Markdown): Unsichtbares sichtbar als \u{XXXX}, Tabulator bleibt. Sonst stuende
+# im Bericht eine andere Regel als die eingespielte (Richtungswechsel, Null-Breite, \r). Ein \ bleibt, nur vor u{ wird er \\ (sonst
+# saehe der Text \u{200B} wie ein Zeichen aus); so lesen sich Regex und Pfade wie im Original. Ab $Max Zeichen gekuerzt mit Vermerk:
+# Der Text haelt ohnehin nur 60000 Zeichen, und die Zeichen-Pruefung kostet je Zeichen einen Aufruf.
+function ConvertTo-RuleShownLine([string]$Line, [int]$Max = 2000) {
+    $rest = 0
+    if ($Line.Length -gt $Max) { $rest = $Line.Length - $Max; $Line = $Line.Substring(0, $Max) }
+    $tail = if ($rest) { " ... ($rest more characters)" } else { '' }
+    $Line = $Line.Replace('\u{', '\\u{')
+    if ($Line -cmatch '^[\x20-\x7E\t]*$') { return $Line + $tail }
     $sb = [System.Text.StringBuilder]::new()
     foreach ($ru in $Line.EnumerateRunes()) {
         $v = $ru.Value
-        if ($v -eq 0x5C) { $null = $sb.Append('\\') }
-        elseif ($v -ne 0x09 -and (Test-RuleHiddenRune $ru)) { $null = $sb.Append(('\u{{{0:X4}}}' -f $v)) }
+        if ($v -ne 0x09 -and (Test-RuleHiddenRune $ru)) { $null = $sb.Append(('\u{{{0:X4}}}' -f $v)) }
         else { $null = $sb.Append($ru.ToString()) }
     }
-    return $sb.ToString()
+    return $sb.ToString() + $tail
 }
 
-# Zeichen ohne sichtbare Form ausser dem Leerzeichen: Steuer- und Formatzeichen, Zeilen- und Absatztrenner, Leerraum, kombinierende
-# Zeichen und die leeren Buchstaben (Hangul-Fueller, Braille-Leerzeichen).
+# Zeichen ohne sichtbare oder mit taeuschender Form ausser dem Leerzeichen: Steuer- und Formatzeichen, Zeilen- und Absatztrenner,
+# Leerraum, kombinierende Zeichen ohne eigene Breite, private und nicht vergebene Codepunkte, leere Buchstaben (Hangul-Fueller,
+# Braille-Leerzeichen). Die Varianten-Waehler FE0E/FE0F (Emoji-Darstellung) bleiben.
 function Test-RuleHiddenRune([System.Text.Rune]$Rune) {
     $v = $Rune.Value
-    if ($v -eq 0x20) { return $false }
+    if ($v -in 0x20, 0xFE0E, 0xFE0F) { return $false }
     if ($v -in 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800) { return $true }
     return "$([System.Text.Rune]::GetUnicodeCategory($Rune))" -in 'Control', 'Format', 'LineSeparator', 'ParagraphSeparator', 'SpaceSeparator',
-        'NonSpacingMark', 'SpacingCombiningMark', 'EnclosingMark'
+        'NonSpacingMark', 'EnclosingMark', 'PrivateUse', 'OtherNotAssigned'
 }
 
 # Wert fuer einen Workflow-Befehl (::notice title=...::...): % und Zeilenumbrueche immer, in Eigenschaften auch : und , kodiert

@@ -80,9 +80,12 @@ Check 'shown_name_has_no_markdown' ((ConvertTo-RuleShownName "a_b*[c](d)~e$([cha
 $nb = ConvertTo-RuleShownName "CLAUDE.md$([char]0xA0)"
 Check 'shown_names_stay_distinct' ($nb -ceq 'CLAUDE.md&#92;u&#x7B;00A0&#x7D;' -and
     [System.Net.WebUtility]::HtmlDecode((ConvertTo-RuleShownName 'x\u{000A}')) -cne [System.Net.WebUtility]::HtmlDecode((ConvertTo-RuleShownName "x`n"))) $nb
-# Regel-Zeile: Backslash und Unsichtbares (Null-Breite, Hangul-Fueller) sichtbar, Tabulator bleibt.
-$sl = ConvertTo-RuleShownLine "+a\b`tc$([char]0x200B)d$([char]0x3164)"
-Check 'shown_line_marks_hidden' ($sl -ceq "+a\\b`tc\u{200B}d\u{3164}") $sl
+# Regel-Zeile: Unsichtbares (Null-Breite, Hangul-Fueller) sichtbar; Tabulator, Backslash im Regex und Emoji-Darstellung bleiben; ein
+# woertliches \u{ wird \\u{ und sieht nicht wie eine Markierung aus; eine sehr lange Zeile wird mit Vermerk gekuerzt.
+$sl = ConvertTo-RuleShownLine "+a\d`tc$([char]0x200B)d$([char]0x3164) $([char]0x26A0)$([char]0xFE0F) \u{1}"
+$lng = ConvertTo-RuleShownLine ('+' + ('x' * 30)) -Max 10
+Check 'shown_line_marks_hidden' ($sl -ceq "+a\d`tc\u{200B}d\u{3164} $([char]0x26A0)$([char]0xFE0F) \\u{1}" -and
+    (ConvertTo-RuleShownLine '+^\d+\.ps1$') -ceq '+^\d+\.ps1$' -and $lng -ceq ('+' + ('x' * 9) + ' ... (21 more characters)')) @($sl, $lng)
 # Schnitt direkt nach dem Beginn eines diff-Blocks: keine Ueberschrift ohne Eintrag, kein leerer Block.
 $pre = "## Protected zone (1)`n`n### <code>CLAUDE.md</code>`n``````diff`n"
 $r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxChars ($pre.Length + 3)
@@ -126,8 +129,8 @@ try {
     Invoke-SandboxGit @('commit', '-qm', 'anfrage mit zeilenumbruch im namen')
     $head9 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head9}:refs/pull/9/head")
-    # Anfrage 10: Regel-Zeile mit einem einzelnen \r in der Mitte.
-    Write-SandboxFile 'CLAUDE.md' "Regel neu`rversteckt`n"
+    # Anfrage 10: Regel-Zeile mit einem \r in der Mitte und CRLF am Ende, dahinter eine mit \r und Null-Breite am Ende.
+    Write-SandboxFile 'CLAUDE.md' "Regel neu`rversteckt`r`nzweite`r$([char]0x200B)`n"
     Invoke-SandboxGit @('commit', '-qam', 'anfrage mit wagenruecklauf')
     $head10 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head10}:refs/pull/10/head")
@@ -171,8 +174,10 @@ try {
     Check 'file_name_is_plain_text' ($script:oddR.Zone.Count -eq 3 -and $oddCmd.Count -eq 3 -and $oddCmd[0] -like '::notice title=changes rules%3A 3 files::*' -and
         $script:oddR.Text.Contains('### <code>.claude/x&#x60;&#x3C;&#x21;--&#92;u&#x7B;000A&#x7D;&#x3A;&#x3A;notice&#x20;title&#x3D;fake&#x3A;&#x3A;all&#x20;good</code>') -and
         -not ($script:oddR.Text -match '(?m)^::') -and ($saidOdd -ccontains '### <code>.claude/x`<!--\u{000A}::notice title=fake::all good</code>')) ($saidOdd -replace '^::', ': :')
-    # Ein einzelnes \r in einer Regel-Zeile: Der Rest der Zeile bleibt sichtbar (pwsh teilte die Ausgabe sonst dort).
-    Check 'lone_cr_keeps_rest_of_rule_line' ($crR.Conclusion -eq 'success' -and $crR.Text.Contains('+Regel neu\u{000D}versteckt')) $crR.Text
+    # Ein \r in einer Regel-Zeile: Der Rest der Zeile bleibt sichtbar (pwsh teilte die Ausgabe sonst dort); jedes \r erscheint, auch am
+    # Ende, und kein Zeichen dahinter faellt weg.
+    Check 'lone_cr_keeps_rest_of_rule_line' ($crR.Conclusion -eq 'success' -and $crR.Text.Contains("+Regel neu\u{000D}versteckt\u{000D}`n") -and
+        $crR.Text.Contains("+zweite\u{000D}\u{200B}`n")) $crR.Text
     # Der Titel als Hinweis an den Lauf, mit kodiertem Doppelpunkt (sonst endet die Eigenschaft title dort); failure als error.
     Check 'notice_with_encoded_title' ($saidOk -match '(?m)^::notice title=changes rules%3A 1 file::Protected zone: 1 file\(s\)') ($saidOk -replace '(?m)^::', ': :')
     Check 'failure_is_error_annotation' ($saidBad -match '(?m)^::error title=computation failed::Could not determine') ($saidBad -replace '(?m)^::', ': :')

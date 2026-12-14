@@ -210,6 +210,10 @@ try {
     $r = Invoke-Merge 'ma'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'nicht über einen eigenen Einspiel-Commit' -and -not @(Get-MergeRows 'ma').Count -and (Get-State 'ma') -eq 'laeuft') 'ueber_anderes_paket_abgelehnt'
 
+    # Erneuter Aufruf, nachdem integ weitergerueckt ist: derselbe Einspiel-Commit, keine zweite Zeile.
+    $r = Invoke-Merge 'p1'
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Schon eingespielt' -and (Get-Head $integ) -ne $mergeCommit -and @(Get-MergeRows 'p1').Count -eq 1) 'spaeterer_aufruf_nichts_doppelt'
+
     $r = Invoke-Merge 'gibtsnicht'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'steht nicht im Register') 'paket_unbekannt'
     $out = & $Exe -NoProfile -File (Join-Path $PSScriptRoot 'sprint_merge.ps1') -Sprint 's8' -Package 'p1' -MainRoot $sandbox -SessionId $Lead -NoFetch 2>&1 | Out-String

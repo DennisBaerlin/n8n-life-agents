@@ -9,7 +9,7 @@
 #      Pfaden. Haken-Ablehnung (Merge gescheitert ohne Konflikt-Pfad): Exit 1, Meldung des Hakens und der Befehl git merge --abort.
 #      Steckt der Kopf schon im Sammel-Zweig (auch nach von Hand aufgeloestem Konflikt), wird nur nachgetragen. Exit 1 ohne eigene
 #      Commits (Commits ohne Merges auf der ersten Eltern-Linie des Zweigs, die weder im Abzweig noch im Stand von integ vor dem
-#      Einspielen stecken, wie die Messreihe zaehlt), wenn der Kopf auf der ersten Eltern-Linie von integ liegt (vorgespult oder nur
+#      Einspielen stecken; erste Eltern-Linie ohne Merges wie die Messreihe, der Ausschluss von integ kommt hier dazu), wenn der Kopf auf der ersten Eltern-Linie von integ liegt (vorgespult oder nur
 #      hereingeholt) und wenn er nur ueber den Einspiel-Commit eines anderen Pakets in integ steckt: kein eigener Einspiel-Commit.
 #   4. Tagebuch: Einspielen "<sprint>-<paket> <kopf12>" (scripts/lib/journal.ps1; die Messreihe liest genau diesen Bezug).
 #   5. sprint_slot.ps1 -Fertig, wenn das Paket noch nicht fertig ist.
@@ -96,21 +96,25 @@ try {
     if ((Invoke-MergeGit $dir @('rev-list', '--first-parent', "$start..$integHead")).Out -ccontains $head) {
         Stop-SprintMerge "Kopf von $Branch ($($head.Substring(0, 12))) liegt auf der ersten Eltern-Linie von ${target} (vorgespult oder nur hereingeholt): kein Einspiel-Commit; nichts eingetragen. Platz freigeben: .\scripts\dev\sprint_slot.ps1 -Fertig -Paket $Package"
     }
-    $inside = (Invoke-MergeGit $dir @('merge-base', '--is-ancestor', $head, $integHead)).Code -eq 0
+    $anc = (Invoke-MergeGit $dir @('merge-base', '--is-ancestor', $head, $integHead)).Code
+    if ($anc -notin 0, 1) { throw "git merge-base --is-ancestor fehlgeschlagen (Exit $anc)." }
+    $inside = $anc -eq 0
     $merge = ''
     if ($inside) {
         # Einspiel-Commit dieses Pakets: zweiter Elter genau der Kopf (so fuehrt das Skript zusammen, auch ein von Hand aufgeloester
         # Konflikt). Kam der Kopf ueber ein anderes Paket herein, gehoert ihm kein eigener Einspiel-Commit.
         $merge = Get-MergeCommit $dir $head $integHead
-        if ((Invoke-MergeGit $dir @('rev-parse', "$merge^2")).Out[0] -cne $head) {
-            Stop-SprintMerge "Kopf von $Branch steckt in $target, aber nur über $($merge.Substring(0, 12)), nicht über einen eigenen Einspiel-Commit; nichts eingetragen."
+        $second = Invoke-MergeGit $dir @('rev-parse', '--verify', '--quiet', "$merge^2")
+        if ($second.Code -notin 0, 1) { throw "git rev-parse $merge^2 fehlgeschlagen (Exit $($second.Code))." }
+        if ("$($second.Out[0])" -cne $head) {
+            Stop-SprintMerge "Kopf von $Branch steckt in $target, aber nur über $($merge.Substring(0, 12)), nicht über einen eigenen Einspiel-Commit; nichts eingetragen. Platz freigeben: .\scripts\dev\sprint_slot.ps1 -Fertig -Paket $Package"
         }
     }
     # Eigene Commits wie die Messreihe (Get-SprintCloseOwnFiles: erste Eltern-Linie, ohne Merges), dazu ohne den Stand von integ vor
     # dem Einspielen: Was die Session aus integ oder main hereingeholt hat, ist nicht ihre Arbeit.
     $before = if ($inside) { "$merge^1" } else { $integHead }
     $own = Invoke-MergeGit $dir @('rev-list', '--count', '--first-parent', '--no-merges', $head, "^$start", "^$before")
-    if ($own.Code -ne 0 -or [int]"$($own.Out[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat keine eigenen Commits gegenüber dem Abzweig $($start.Substring(0, 12)) und ${target}; nichts einzuspielen." }
+    if ($own.Code -ne 0 -or [int]"$($own.Out[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat keine eigenen Commits gegenüber dem Abzweig $($start.Substring(0, 12)) und ${target} (gezählt wie die Messreihe: erste Eltern-Linie des Zweigs, ohne Merges); nichts einzuspielen." }
     if (-not $inside) {
         $m = Invoke-MergeGit $dir @('merge', '--no-ff', '-m', "Merge branch '$Branch' into $target", $head)
         if ($m.Code -ne 0) {

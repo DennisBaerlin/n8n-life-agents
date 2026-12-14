@@ -337,6 +337,7 @@
       { "path": "scripts/release_meta.ps1" },
       { "path": "scripts/reserve_substrate_slot.ps1" },
       { "path": "scripts/lib/compose_probe.ps1" },
+      { "path": "scripts/lib/script_loads.ps1" },
       { "path": "scripts/dev/watch_bounded.ps1" },
       { "path": "docs/reference/ui.md" },
       { "path": "docs/reference/sessions.md" },

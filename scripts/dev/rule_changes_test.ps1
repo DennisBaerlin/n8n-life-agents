@@ -80,6 +80,9 @@ Check 'shown_name_has_no_markdown' ((ConvertTo-RuleShownName "a_b*[c](d)~e$([cha
 $nb = ConvertTo-RuleShownName "CLAUDE.md$([char]0xA0)"
 Check 'shown_names_stay_distinct' ($nb -ceq 'CLAUDE.md&#92;u&#x7B;00A0&#x7D;' -and
     [System.Net.WebUtility]::HtmlDecode((ConvertTo-RuleShownName 'x\u{000A}')) -cne [System.Net.WebUtility]::HtmlDecode((ConvertTo-RuleShownName "x`n"))) $nb
+# Regel-Zeile: Backslash und Unsichtbares (Null-Breite, Hangul-Fueller) sichtbar, Tabulator bleibt.
+$sl = ConvertTo-RuleShownLine "+a\b`tc$([char]0x200B)d$([char]0x3164)"
+Check 'shown_line_marks_hidden' ($sl -ceq "+a\\b`tc\u{200B}d\u{3164}") $sl
 # Schnitt direkt nach dem Beginn eines diff-Blocks: keine Ueberschrift ohne Eintrag, kein leerer Block.
 $pre = "## Protected zone (1)`n`n### <code>CLAUDE.md</code>`n``````diff`n"
 $r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxChars ($pre.Length + 3)
@@ -163,13 +166,13 @@ try {
     Check 'log_echo_runs_no_commands' ($tok -and $cmd[0] -like '::error title=check output not written*' -and $cmd[2] -clike '::notice title=fake::from error*' -and
         $cmd[3] -ceq "::${tok}::") ($cmd -replace '^::', ': :')
     # Der Name steht als eine Zeile HTML-Text; kein Backtick, kein <!-- und kein Umbruch aus dem Namen wirkt im Markdown. Im Log steht
-    # er lesbar, der Umbruch als \u000A.
+    # er lesbar, der Umbruch als \u{000A}.
     $oddCmd = @($saidOdd | Where-Object { $_.StartsWith('::') })
     Check 'file_name_is_plain_text' ($script:oddR.Zone.Count -eq 3 -and $oddCmd.Count -eq 3 -and $oddCmd[0] -like '::notice title=changes rules%3A 3 files::*' -and
         $script:oddR.Text.Contains('### <code>.claude/x&#x60;&#x3C;&#x21;--&#92;u&#x7B;000A&#x7D;&#x3A;&#x3A;notice&#x20;title&#x3D;fake&#x3A;&#x3A;all&#x20;good</code>') -and
         -not ($script:oddR.Text -match '(?m)^::') -and ($saidOdd -ccontains '### <code>.claude/x`<!--\u{000A}::notice title=fake::all good</code>')) ($saidOdd -replace '^::', ': :')
     # Ein einzelnes \r in einer Regel-Zeile: Der Rest der Zeile bleibt sichtbar (pwsh teilte die Ausgabe sonst dort).
-    Check 'lone_cr_keeps_rest_of_rule_line' ($crR.Conclusion -eq 'success' -and $crR.Text.Contains('+Regel neu\rversteckt')) $crR.Text
+    Check 'lone_cr_keeps_rest_of_rule_line' ($crR.Conclusion -eq 'success' -and $crR.Text.Contains('+Regel neu\u{000D}versteckt')) $crR.Text
     # Der Titel als Hinweis an den Lauf, mit kodiertem Doppelpunkt (sonst endet die Eigenschaft title dort); failure als error.
     Check 'notice_with_encoded_title' ($saidOk -match '(?m)^::notice title=changes rules%3A 1 file::Protected zone: 1 file\(s\)') ($saidOk -replace '(?m)^::', ': :')
     Check 'failure_is_error_annotation' ($saidBad -match '(?m)^::error title=computation failed::Could not determine') ($saidBad -replace '(?m)^::', ': :')
@@ -236,7 +239,7 @@ Check 'werte_der_anfrage_nur_ueber_env' ($run -and $run -notmatch '\$\{\{' -and 
     $wf -match 'PR_NUMBER: \$\{\{ github\.event\.pull_request\.number \}\}' -and $wf -match 'CHECK_RUN_ID: \$\{\{ job\.check_run_id \}\}' -and
     $wf -match 'RUN_REF: \$\{\{ github\.ref \}\}' -and $run -match 'Invoke-RuleWorkflow' -and $run -match '-SummaryFile \$env:GITHUB_STEP_SUMMARY') $run
 Check 'job_name_compute_rule_changes' ($wf -match '(?m)^  compute-rule-changes:') $null
-$ignores = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml -Force | Where-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) -match 'zizmor: ignore\[dangerous-triggers\]' })
+$ignores = @(Get-ChildItem (Join-Path $Root '.github/workflows') -File -Force | Where-Object { $_.Extension -in '.yml', '.yaml' } | Where-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) -match 'zizmor: ignore\[dangerous-triggers\]' })
 Check 'zizmor_vermerk_nur_hier_und_einmal' ($ignores.Count -eq 1 -and $ignores[0].Name -eq 'rules.yml' -and @([regex]::Matches($wf, 'zizmor: ignore')).Count -eq 1) @($ignores.Name)
 Check 'keine_zizmor_konfiguration' (-not (Test-Path (Join-Path $Root 'zizmor.yml')) -and -not (Test-Path (Join-Path $Root '.github/zizmor.yml'))) $null
 

@@ -65,7 +65,7 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
             $out += "### <code>$(ConvertTo-RuleShownName $f)</code>"
             if (-not $lines.Count) { $out += '_no text line (new and empty, binary, mode only or renamed)_'; $out += ''; continue }
             $out += '```diff'
-            $out += @($lines | Select-Object -First $MaxLines)
+            $out += @($lines | Select-Object -First $MaxLines | ForEach-Object { ConvertTo-RuleShownLine $_ })
             $out += '```'
             if ($lines.Count -gt $MaxLines) { $out += "_... and $($lines.Count - $MaxLines) more lines_" }
             $out += ''
@@ -116,13 +116,14 @@ function Invoke-RuleCheck {
         $def = Get-ProcessDef
         $diff = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
         # Ausgabe ueber --output in eine Datei und nur an \n geteilt: pwsh teilt die Ausgabe nativer Programme auch an einem einzelnen
-        # \r, der Rest einer Regel-Zeile fiele dann still weg. CRLF-Ende faellt weg, ein \r mitten in der Zeile steht sichtbar als \r.
+        # \r, der Rest einer Regel-Zeile fiele dann still weg. Nur das \r eines CRLF-Endes faellt weg; jedes weitere zeigt
+        # ConvertTo-RuleShownLine als \u{000D}.
         $out = [System.IO.Path]::GetTempFileName()
         try {
             foreach ($f in @($c.Files | Where-Object { Get-RuleChangeClass $_ $def })) {
                 & git --literal-pathspecs -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 "--output=$out" $range -- $f
                 if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $range failed for one file" }
-                $raw = @([System.IO.File]::ReadAllText($out, [System.Text.UTF8Encoding]::new($false)).Split("`n") | ForEach-Object { $_.TrimEnd("`r").Replace("`r", '\r') })
+                $raw = @([System.IO.File]::ReadAllText($out, [System.Text.UTF8Encoding]::new($false)).Split("`n") | ForEach-Object { if ($_.EndsWith("`r")) { $_.Substring(0, $_.Length - 1) } else { $_ } })
                 $diff[$f] = Get-RuleDiffLines $raw
             }
         } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
@@ -164,21 +165,41 @@ function Invoke-RuleCheck {
 }
 
 # Dateiname der Anfrage als reiner Text in Markdown (Check-Run, Job-Zusammenfassung): ausser A-Z, a-z, 0-9, / . - jedes Zeichen als
-# HTML-Entitaet, denn im <code>-Tag liest GitHub weiter Markdown (Backtick, <!--, Link, Betonung). Unsichtbares (Steuer- und
-# Formatzeichen, Leerraum ausser dem Leerzeichen, kombinierende Zeichen) steht sichtbar als \u{XXXX}, ein echter \ als \\: Sonst saehe
-# ein Name wie ein anderer aus.
+# HTML-Entitaet, denn im <code>-Tag liest GitHub weiter Markdown (Backtick, <!--, Link, Betonung). Unsichtbares (Test-RuleHiddenRune)
+# steht sichtbar als \u{XXXX}, ein echter \ als \\: Sonst saehe ein Name wie ein anderer aus.
 function ConvertTo-RuleShownName([string]$Name) {
     $sb = [System.Text.StringBuilder]::new()
-    $hidden = 'Control', 'Format', 'LineSeparator', 'ParagraphSeparator', 'SpaceSeparator', 'NonSpacingMark', 'EnclosingMark'
     foreach ($ru in $Name.EnumerateRunes()) {
         $v = $ru.Value
-        $cat = "$([System.Text.Rune]::GetUnicodeCategory($ru))"
         if (($v -ge 0x30 -and $v -le 0x39) -or ($v -ge 0x41 -and $v -le 0x5A) -or ($v -ge 0x61 -and $v -le 0x7A) -or $v -in 0x2F, 0x2E, 0x2D) { $null = $sb.Append([char]$v) }
         elseif ($v -eq 0x5C) { $null = $sb.Append('&#92;&#92;') }
-        elseif ($v -ne 0x20 -and $cat -in $hidden) { $null = $sb.Append(('&#92;u&#x7B;{0:X4}&#x7D;' -f $v)) }
+        elseif (Test-RuleHiddenRune $ru) { $null = $sb.Append(('&#92;u&#x7B;{0:X4}&#x7D;' -f $v)) }
         else { $null = $sb.Append(('&#x{0:X};' -f $v)) }
     }
     return $sb.ToString()
+}
+
+# Geaenderte Zeile im diff-Block (dort liest GitHub kein Markdown): Unsichtbares sichtbar als \u{XXXX}, ein echter \ als \\, Tabulator
+# bleibt. Sonst stuende im Bericht eine andere Regel als die eingespielte (Richtungswechsel, Null-Breite, einzelnes \r).
+function ConvertTo-RuleShownLine([string]$Line) {
+    $sb = [System.Text.StringBuilder]::new()
+    foreach ($ru in $Line.EnumerateRunes()) {
+        $v = $ru.Value
+        if ($v -eq 0x5C) { $null = $sb.Append('\\') }
+        elseif ($v -ne 0x09 -and (Test-RuleHiddenRune $ru)) { $null = $sb.Append(('\u{{{0:X4}}}' -f $v)) }
+        else { $null = $sb.Append($ru.ToString()) }
+    }
+    return $sb.ToString()
+}
+
+# Zeichen ohne sichtbare Form ausser dem Leerzeichen: Steuer- und Formatzeichen, Zeilen- und Absatztrenner, Leerraum, kombinierende
+# Zeichen und die leeren Buchstaben (Hangul-Fueller, Braille-Leerzeichen).
+function Test-RuleHiddenRune([System.Text.Rune]$Rune) {
+    $v = $Rune.Value
+    if ($v -eq 0x20) { return $false }
+    if ($v -in 0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800) { return $true }
+    return "$([System.Text.Rune]::GetUnicodeCategory($Rune))" -in 'Control', 'Format', 'LineSeparator', 'ParagraphSeparator', 'SpaceSeparator',
+        'NonSpacingMark', 'SpacingCombiningMark', 'EnclosingMark'
 }
 
 # Wert fuer einen Workflow-Befehl (::notice title=...::...): % und Zeilenumbrueche immer, in Eigenschaften auch : und , kodiert

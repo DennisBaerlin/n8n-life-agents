@@ -7,8 +7,12 @@
 . (Join-Path $PSScriptRoot 'sprint_end_common.ps1')
 . (Join-Path $PSScriptRoot 'journal.ps1')   # Test-Journal
 
-# Abschnitte des Stands, die in die Uebergabe gehen (Anfang der Ueberschrift).
+# Abschnitte des Stands, die in die Uebergabe gehen (Anfang der Ueberschrift). Die der alten Form nur, wenn der Stand sie hat.
 $SprintCloseHandoverSections = '## Sperren', '## Merge-Reihenfolge', '## Owner-Freigaben', '## Wartet auf den Owner'
+$SprintCloseOwnerQuestions = '## Offene Fragen an den Owner'
+# Eine Zeile mit dieser Marke schuetzt beim Aufraeumen (Test-SprintEndMark), gleich in welchem Abschnitt; die neue Leitung schreibt den
+# Stand neu, darum muss jede solche Zeile in die Uebergabe.
+$SprintCloseKeepMarks = 'bleibt:', 'Owner klärt:'
 
 # Kopie nach $Destination; weicht die juengste vorhandene Kopie ab, unter dem naechsten freien Namen. -> Pfad der Kopie mit gleichem Inhalt.
 # Zaehler mit ~: Ein Plan darf selbst auf -2 enden.
@@ -108,9 +112,24 @@ function Invoke-SprintCloseArchive {
     elseif (-not $open.Count) { $u.Add('keine') }
     foreach ($p in $open) { $u.Add("- $($info.Name)-$($p.paket): $($p.state)") }
 
+    $u.Add(''); $u.Add("$SprintCloseOwnerQuestions (aus dem Stand)")
+    $part = @(Get-SprintCloseSection $info.Text $SprintCloseOwnerQuestions)
+    if ($part.Count) { foreach ($l in $part) { $u.Add($l) } } else { $u.Add('(keine)') }
+
+    $u.Add(''); $u.Add('## Bleibt / Owner klärt (aus dem Stand)')
+    $keep = @($info.Text -split "\r?\n" | Where-Object { $l = $_; @($SprintCloseKeepMarks | Where-Object { $l -match $_ }).Count })
+    if ($keep.Count) { foreach ($l in $keep) { $u.Add($l) } } else { $u.Add('(keine)') }
+
+    $u.Add(''); $u.Add("## Geschützte Zweige (aus $SprintCloseProtectedRel)")
+    $protected = Read-SprintCloseProtected $main
+    if ($null -eq $protected) { $u.Add('Liste fehlt, ist leer oder nicht lesbar: Das Aufräumen behält alles, bis sie da ist.') }
+    elseif (-not $protected.Lines.Count) { $u.Add('(keine)') }
+    else { foreach ($l in $protected.Lines) { $u.Add($l) } }
+
     foreach ($head in $SprintCloseHandoverSections) {
-        $u.Add(''); $u.Add("$head (aus dem Stand)")
         $part = @(Get-SprintCloseSection $info.Text $head)
+        if (-not $part.Count -and -not @($info.Text -split "\r?\n" | Where-Object { $_.StartsWith($head, [StringComparison]::Ordinal) }).Count) { continue }
+        $u.Add(''); $u.Add("$head (aus dem Stand)")
         if ($part.Count) { foreach ($l in $part) { $u.Add($l) } } else { $u.Add('(kein Eintrag im Stand)') }
     }
 

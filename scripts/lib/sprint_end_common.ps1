@@ -35,6 +35,23 @@ function Get-SprintCloseInfo([string]$Main, [string]$StandFile, [string]$Sprint)
 
 function Get-SprintCloseArchiveDir([string]$Main, [string]$Sprint) { return (Join-Path $Main ".local\sprint-archive\$Sprint") }
 
+# Private Liste geschuetzter Namen (Zweig, Ordner, Session-Kennung): bleibt ueber Sprints und steht ausserhalb des Repos, damit kein
+# echter Name in Skript, Test oder Ablauf-Datei steht. Je Zeile "<name> | <grund>"; jede Zeile, die weder leer noch Kommentar ist, schuetzt.
+$SprintCloseProtectedRel = '.local/protected-branches.txt'
+
+# -> $null, wenn die Liste fehlt, 0 Byte hat oder nicht lesbar ist (das Aufraeumen behaelt dann alles); sonst Lines und Names (Text vor
+# dem ersten |, ohne | die ganze Zeile). Ein Objekt, weil eine leere Liste aus einer Funktion sonst als $null ankaeme.
+function Read-SprintCloseProtected([string]$Main) {
+    $file = Join-Path $Main $SprintCloseProtectedRel
+    try {
+        if (-not [System.IO.File]::Exists($file) -or [System.IO.FileInfo]::new($file).Length -eq 0) { return $null }
+        $text = Read-SprintText $file
+    } catch { return $null }
+    $lines = @($text -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') })
+    $names = @($lines | ForEach-Object { ($_ -split '\|', 2)[0].Trim() } | Where-Object { $_ })
+    return [pscustomobject]@{ Lines = $lines; Names = $names }
+}
+
 # Je Fund eine Zeile ueber backlog_add.ps1. Die Quelle bleibt in jedem Sprint gleich: So lehnt es eine noch offene Abweichung als
 # doppelt ab. Rueckgabe: dessen Meldungen.
 function Add-SprintCloseFindings([string[]]$Findings, [string]$Main, [string]$BacklogFile) {

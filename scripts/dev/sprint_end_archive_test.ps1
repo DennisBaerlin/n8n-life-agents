@@ -32,7 +32,9 @@ function Run([string[]]$More = @()) {
 }
 
 $box = Join-Path ([IO.Path]::GetTempPath()) ('sprint_end_archive_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-$stand = "# Stand`nSprint: S99`nSprint-Start: 2030-01-01 10:00`n`n## Sperren (was)`n- erfundene Sperre`n`n## Merge-Reihenfolge`n- erfundener Zweig`n`n## Sessions`n- nicht in die Uebergabe`n`n## Wartet auf den Owner`n- erfundene Frage`n"
+$stand = "# Stand`nSprint: S99`nSprint-Start: 2030-01-01 10:00`n`n## Sperren (was)`n- erfundene Sperre`n`n## Merge-Reihenfolge`n- erfundener Zweig`n`n## Sessions`n- nicht in die Uebergabe`n- W1 local_w1: bleibt: erfundener Grund`n`n## Wartet auf den Owner`n- erfundene Frage`n"
+# Neue Form (scripts/dev/notes_check.ps1): Kopfzeilen bleibt:/Owner klärt:, Abschnitt Offene Fragen an den Owner, keine alten Abschnitte.
+$standNeu = "# Stand`nSprint: S95`nSprint-Start: 2030-02-01 10:00`nbleibt: feat/erfunden-x (erfunden)`nOwner klärt: feat/erfunden-y`n`n## Sprint-Umfang`n- erfunden`n`n## Offene Fragen an den Owner`n- erfundene offene Frage`n"
 $arch = '.local\sprint-archive\s99'
 try {
     Set-BoxFile '.claude\plans\leitung-stand.md' $stand
@@ -53,6 +55,9 @@ try {
     Check 'eine Story ist kein Fund' ($u -notlike '*erfundene Story*') "($u)"
     Check 'offenes Paket genannt, fertiges nicht'($u -like '*s99-x: laeuft*' -and $u -notlike '*s99-y*')
     Check 'Zahlen: nicht gemessen' ($u -like '*nicht gemessen*')
+    Check 'alte Form: bleibt:-Zeile mitten in einem nicht uebernommenen Abschnitt geht mit' ($u -match '(?s)## Bleibt / Owner klärt \(aus dem Stand\)\n- W1 local_w1: bleibt: erfundener Grund') "($u)"
+    Check 'alte Form ohne offene Fragen: (keine)' ($u -match '(?s)## Offene Fragen an den Owner \(aus dem Stand\)\n\(keine\)') "($u)"
+    Check 'ohne Liste: Abschnitt Geschuetzte Zweige sagt es' ($u -match '(?s)## Geschützte Zweige \(aus \.local/protected-branches\.txt\)\nListe fehlt') "($u)"
 
     Write-Host 'Nichts wird ueberschrieben:'
     Set-BoxFile '.claude\plans\leitung-stand.md' ($stand + "- nachgetragen`n")
@@ -75,6 +80,18 @@ try {
     $r = Run @('-Sprint', 's98')
     Check 'kaputte Kette: Exit 1 und kein Archiv' ($r.Code -eq 1 -and -not (Test-Path (Join-Path $box '.local\sprint-archive\s98'))) "(Exit $($r.Code): $($r.Text))"
     Set-BoxFile '.claude\sprint\tagebuch.md' $diary
+
+    Write-Host 'Neue Stand-Form:'
+    Set-BoxFile '.claude\plans\leitung-stand.md' $standNeu
+    Set-BoxFile '.local\protected-branches.txt' "# erfundene Liste`nfeat/erfunden-z | erfundener Grund`n"
+    $r = Run
+    $u = Get-BoxText '.claude\sprint\handover.md'
+    Check 'Exit 0, Uebergabe fuer S95' ($r.Code -eq 0 -and $u -like '*Sprint S95*') "(Exit $($r.Code): $($r.Text))"
+    Check 'offene Frage an den Owner steht in der Uebergabe' ($u -match '(?s)## Offene Fragen an den Owner \(aus dem Stand\)\n- erfundene offene Frage') "($u)"
+    Check 'Kopfzeilen bleibt: und Owner klärt: stehen in der Uebergabe' ($u -match '(?m)^bleibt: feat/erfunden-x' -and $u -match '(?m)^Owner klärt: feat/erfunden-y') "($u)"
+    Check 'Zeilen der privaten Liste stehen in der Uebergabe' ($u -match '(?s)## Geschützte Zweige \(aus \.local/protected-branches\.txt\)\nfeat/erfunden-z \| erfundener Grund') "($u)"
+    Check 'alte Abschnitte fehlen ohne Leerzeile' ($u -notlike '*## Sperren*' -and $u -notlike '*kein Eintrag im Stand*') "($u)"
+    Set-BoxFile '.claude\plans\leitung-stand.md' $stand
 
     Write-Host 'Fehlendes ist nie gruen:'
     Remove-Item -LiteralPath (Join-Path $box '.local\BACKLOG.md')

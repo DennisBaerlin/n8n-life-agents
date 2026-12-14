@@ -66,6 +66,9 @@ try {
     Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/main', 'HEAD')
     Write-SandboxFile '.env' 'KEY=erfunden'
     Write-SandboxFile '.claude/plans/leitung-stand.md' "# Stand`nSprint: S99`nSprint-Start: 2030-01-01 10:00`n`n## Sperren`n- feat/gesperrt nie anfassen (erfunden)`n`n## Notizen`nbleibt: feat/behalten (erfunden)`n"
+    $listFile = Join-Path $sandbox '.local\protected-branches.txt'
+    $list = "# erfundene Liste`nfeat/geschuetzt | erfundener Grund`nFEAT/Gross | anders geschrieben`nfeat/ohnestrich`nfeat/multi-a | erfunden`nlocal_geschuetzt | erfundene Session`n"
+    Set-BoxFile $listFile $list
     Add-Session 'local_leitung' '' 'main' $false 'die Leitung'
 
     $clean = Add-Worktree 'sauber'
@@ -108,6 +111,38 @@ try {
     Check 'Haupt-Checkout wird abgelehnt' ($r.Code -eq 1 -and (Test-Path (Join-Path $sandbox 'a.txt'))) "(Exit $($r.Code): $($r.Text))"
     $r = Invoke-Remove (Join-Path $box 'gibtsnicht') -Remove
     Check 'fremder Pfad wird abgelehnt' ($r.Code -eq 1) "(Exit $($r.Code): $($r.Text))"
+
+    Write-Host 'Private Liste geschuetzter Zweige:'
+    $d = Add-Worktree 'geschuetzt'
+    Assert-Kept 'nur in der Liste, nicht im Stand' $d '*protected-branches*' 'feat/geschuetzt'
+    $d = Add-Worktree 'gross'
+    Assert-Kept 'andere Gross-/Kleinschreibung schuetzt' $d '*protected-branches*' 'feat/gross'
+    $d = Add-Worktree 'ohnestrich'
+    Assert-Kept 'Zeile ohne | schuetzt' $d '*protected-branches*' 'feat/ohnestrich'
+    $d = Add-Worktree 'geschuetzt-x'
+    $r = Invoke-Remove $d
+    Check 'Name nur als Teilstueck: schuetzt nicht' ($r.Code -eq 0 -and $r.Text -notlike '*protected-branches*') "(Exit $($r.Code): $($r.Text))"
+    Move-Item $listFile "$listFile.weg"
+    Assert-Kept 'ohne Liste bleibt alles' $d '*protected-branches.txt fehlt*' 'feat/geschuetzt-x'
+    Set-BoxFile $listFile ''
+    Assert-Kept 'leere Datei (0 Byte) gilt als fehlend' $d '*protected-branches.txt fehlt*' 'feat/geschuetzt-x'
+    Set-BoxFile $listFile "# keine`n"
+    $r = Invoke-Remove $d
+    Check 'nur Kommentare: nichts geschuetzt' ($r.Code -eq 0) "(Exit $($r.Code): $($r.Text))"
+    Remove-Item -LiteralPath $listFile; Move-Item "$listFile.weg" $listFile
+
+    Write-Host 'Mehrere Ordner in einem Aufruf:'
+    $a = Add-Worktree 'multi-a'; $b = Add-Worktree 'multi-b'
+    $r = Invoke-Remove "$a,$b"
+    Check 'Probelauf: Exit 1, a bleibt, b waere entfernbar' ($r.Code -eq 1 -and $r.Text -like "*BLEIBT: *multi-a*" -and $r.Text -like '*Probelauf*multi-b*' -and (Test-Path $b)) "(Exit $($r.Code): $($r.Text))"
+    $r = Invoke-Remove "$a,$b" -Remove
+    Check 'mit -Remove: b weg, a steht noch' ($r.Code -eq 1 -and -not (Test-Path $b) -and (Test-Path $a) -and (Test-Branch 'feat/multi-a')) "(Exit $($r.Code): $($r.Text))"
+    $c = Add-Worktree 'multi-c'; $e = Add-Worktree 'multi-e'
+    $r = Invoke-Remove "$c,$e"
+    Check 'Gegenprobe beide frei: Exit 0' ($r.Code -eq 0 -and $r.Text -like '*multi-c*' -and $r.Text -like '*multi-e*') "(Exit $($r.Code): $($r.Text))"
+    $r = Invoke-Remove "$(Join-Path $box 'gibtsnicht'),$c"
+    Check 'fremder Pfad haelt den freien Ordner nicht auf' ($r.Code -eq 1 -and $r.Text -like '*Probelauf*multi-c*') "(Exit $($r.Code): $($r.Text))"
+
     $outside = Join-Path $box 'aussen'; Set-BoxFile (Join-Path $outside 'wichtig.txt') 'bleibt'
     $d = Add-Worktree 'verknuepft'
     New-Item -ItemType Junction -Path (Join-Path $d 'node_modules') -Target $outside | Out-Null
@@ -146,6 +181,8 @@ try {
     Write-Host 'Karte zeigt nur an:'
     Set-BoxFile (Join-Path $sandbox '.claude\lead_session.txt') "local_leitung`n"
     Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/integ/alt', 'feat/voraus')
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/feat/geschuetzt', 'feat/geschuetzt')
+    Add-Session 'local_geschuetzt' '' '' $false 'geschuetzt laut Liste'
     $before = @(& git -C $sandbox worktree list --porcelain) -join "`n"
     $out = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $karte -MainRoot $sandbox -AppRoot $app -NoFetch) -join "`n"
     $code = $LASTEXITCODE
@@ -155,6 +192,12 @@ try {
     Check 'Zweig mit Ordner ist als solcher erkennbar' ($out -match '(?m)^- feat/offen: eingespielt, hat noch einen Arbeitsordner') "($out)"
     Check 'Sammel-Zweig mit offenem Commit wird nicht als erledigt gezeigt' ($out -match '(?m)^- integ/alt: 1 Commit') "($out)"
     Check 'nichts veraendert' ((@(& git -C $sandbox worktree list --porcelain) -join "`n") -ceq $before)
+    Check 'Liste: Zweig lokal und bei GitHub bleibt' (@([regex]::Matches($out, '(?m)^- feat/geschuetzt: bleibt -- .*protected-branches')).Count -eq 2) "($out)"
+    Check 'Liste: Session bleibt' ($out -match '(?m)^- .*\(local_geschuetzt\).* -- bleibt: .*protected-branches') "($out)"
+    Move-Item $listFile "$listFile.weg"
+    $out = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $karte -MainRoot $sandbox -AppRoot $app -NoFetch) -join "`n"
+    Check 'ohne Liste: erste Zeile sagt es, kein Ordner entfernbar' (($out -split "`n")[0] -like '*protected-branches.txt*fehlt*' -and $out -notmatch '(?m)^- \S+: entfernbar') "($out)"
+    Move-Item "$listFile.weg" $listFile
 
     . (Join-Path $PSScriptRoot '..\lib\sprint_end_cleanup.ps1')
     $d = Add-Worktree 'eigen'

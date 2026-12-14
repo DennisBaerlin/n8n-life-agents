@@ -18,7 +18,7 @@ try {
     if (-not $LeadId) { $LeadId = @((Read-SprintCloseText $leadFile) -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0] }
     $own = "$(git -C $PSScriptRoot rev-parse --show-toplevel)".Trim()
     Get-SprintCloseCard -Main $main -Sessions (Get-SprintEndSessions $main $AppRoot) -StandText (Read-SprintCloseText (Get-SprintCloseStandFile $main '')) `
-        -LeadId $LeadId -OwnDir $own -Fetch (-not $NoFetch) -AppRoot $AppRoot
+        -Protected (Read-SprintCloseProtected $main) -LeadId $LeadId -OwnDir $own -Fetch (-not $NoFetch) -AppRoot $AppRoot
     exit 0
 } catch {
     Write-Output "FEHLER: $($_.Exception.Message)"

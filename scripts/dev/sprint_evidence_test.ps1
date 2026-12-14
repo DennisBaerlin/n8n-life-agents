@@ -6,7 +6,6 @@
 # ueber die Funktionen aus scripts/lib/sprint_start.ps1; die Ablauf-Datei ist die echte, nur mit Hoechstzahl 2 (jedes Paket gibt seinen
 # Platz gleich wieder frei). Kein Docker, kein Netz.
 # Jeder ablehnende Fall verlangt den Grund an genau seinem Pruefpunkt: Schaltet man einen Pruefpunkt ab, wird sein Fall rot.
-# gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\sprint_evidence_test.ps1 [-ProcessFile <datei>]   Exit-Code = Anzahl roter Faelle.
 #        -ProcessFile: Ablauf-Datei statt config/process.json, etwa eine Kopie mit way und surfaces, solange der Stand sie nicht traegt.
 param([string]$ProcessFile)

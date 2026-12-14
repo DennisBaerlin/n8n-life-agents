@@ -1,7 +1,6 @@
 #Requires -Version 7.6
 # sprint_integ_worktree_test.ps1 -- prueft scripts/dev/sprint_integ_worktree.ps1 in einem Wegwerf-Repo als Haupt-Checkout mit
 # erfundener .env. Kein Docker, kein Netz.
-# gate: manual (Verdrahtung mit G1; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\sprint_integ_worktree_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8

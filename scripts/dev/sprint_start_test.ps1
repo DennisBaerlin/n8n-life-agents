@@ -2,7 +2,6 @@
 # sprint_start_test.ps1 -- prueft die Start-Skripte des Sprints (scripts/dev/sprint_lead.ps1, sprint_lead_release.ps1,
 # sprint_brief.ps1, sprint_slot.ps1, Bibliothek scripts/lib/sprint_start.ps1) in einem Wegwerf-Repo mit eigener Ablauf-Datei
 # (Hoechstzahl 2). Kein Docker, kein Netz; belegte Ports kommen ueber -InUsePorts.
-# gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\sprint_start_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8

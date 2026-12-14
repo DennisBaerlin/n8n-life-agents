@@ -2,12 +2,14 @@
 # review_form_check_test.ps1 -- prueft scripts/dev/review_form_check.ps1 in Wegwerf-Baeumen unter %TEMP% (ohne git, keine Haken
 # abgeschaltet) mit der echten Ablauf-Datei: je ein roter Fall ohne jeden der vier Teile, dazu Beleg, Ausfuehrer in beide Richtungen
 # und die Ergebnis-Datei (Kopf gegen Zeilen, Form der Endungen). Der echte Baum des Repos muss gruen sein. Kein Docker, kein Netz.
-# gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\review_form_check_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $script:failed = 0
 . (Join-Path $PSScriptRoot '..\lib\test_common.ps1')
+# Unter einem Commit-Haken zeigt GIT_DIR aufs echte Repo; ein git-Aufruf der Kette (lib/sprint_evidence.ps1, lib/sprint_start.ps1) traefe es.
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+Clear-GitEnvironment
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 $Exe = (Get-Process -Id $PID).Path
 $Script = Join-Path $PSScriptRoot 'review_form_check.ps1'

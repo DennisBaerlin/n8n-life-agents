@@ -4,7 +4,6 @@
 # scripts/lib/sprint_evidence.ps1, Messung mit -NoFetch, Laeufe bei GitHub als Datei (-RunsFile). Eigener Haken-Ordner im
 # Wegwerf-Repo (Ersatz-Haken pre-merge-commit).
 # Kein Docker, kein Netz.
-# gate: manual (Verdrahtung mit G1; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\sprint_merge_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8

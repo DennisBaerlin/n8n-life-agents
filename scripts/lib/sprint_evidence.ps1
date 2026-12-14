@@ -26,9 +26,15 @@ $SprintFormOnlyChecks = @('bezahlt', 'recherche')
 
 # --- git ---
 
+# Ausgabe ohne stderr; scheitert git, nennt der Fehler die ersten Zeilen von stderr (die Ursache, etwa eine Sperr-Datei).
 function Invoke-SprintGit([string]$Dir, [string[]]$GitArgs) {
-    $out = @(& git -C $Dir -c core.quotepath=false @GitArgs 2>$null)
-    if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fehlgeschlagen (Exit $LASTEXITCODE)." }
+    $all = @(& git -C $Dir -c core.quotepath=false @GitArgs 2>&1)
+    $code = $LASTEXITCODE
+    $out = @($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
+    if ($code -ne 0) {
+        $why = @($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | Select-Object -First 2 | ForEach-Object { "$_".Trim() }) -join ' | '
+        throw "git $($GitArgs -join ' ') fehlgeschlagen (Exit $code)$(if ($why) { ": $why" } else { '.' })"
+    }
     return $out
 }
 

@@ -138,6 +138,8 @@ try {
     $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-Branch', 'feat/p1', '-SessionId', $Lead) + $common)
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'feat/p1' -and (Get-TestPackage 'p1').state -eq 'belegt' -and -not (Get-TestPackage 'p1').branch) '32b_unbekannter_zweig_abgelehnt'
     Invoke-SandboxGit @('branch', 'feat/p1')
+    $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-Branch', 'Feat/P1', '-SessionId', $Lead) + $common)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Schreibweise' -and (Get-TestPackage 'p1').state -eq 'belegt' -and -not (Get-TestPackage 'p1').branch) '32d_andere_schreibweise_abgelehnt'
     $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-Branch', 'feat/p1', '-SessionId', $Lead) + $common)
     # Fall 31 warf innerhalb der Sperre: ein normales Ende, keine tote Sperre.
     Assert-That ($r.Code -eq 0 -and $r.Out -notmatch 'Tote Sperre' -and (Get-TestPackage 'p1').state -eq 'laeuft' -and (Get-TestPackage 'p1').session -eq 'local_cccc0003') '32_laeuft_ohne_falschmeldung'

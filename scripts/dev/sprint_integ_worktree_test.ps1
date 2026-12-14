@@ -92,6 +92,10 @@ try {
     $r = Invoke-Cli @('-Sprint', 's16')
     Assert-That ($r.Code -eq 0 -and (Get-Head (Get-Dir 's16')) -eq $mainHead) 'lokal_vor_origin_genutzt'
 
+    # git scheitert (Ausgangsstand gibt es nicht): Fehler, Exit 2, kein Ordner.
+    $r = Invoke-Cli @('-Sprint', 's17', '-From', 'gibt-es-nicht')
+    Assert-That ($r.Code -eq 2 -and $r.Out -match 'FEHLER' -and -not (Test-Path -LiteralPath (Get-Dir 's17'))) 'git_fehler_exit2'
+
     $r = Invoke-Cli @('-Sprint', 'S7x')
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'ungültig') 'sprint_ungueltig'
 } finally {

@@ -506,8 +506,11 @@ function Set-SprintSlotState {
     if ($State -eq 'laeuft') {
         Assert-SprintSessionId $Id
         if (-not $Branch) { throw '-Branch fehlt: der Zweig der Session (aus dem Ergebnis von start_session, sonst git worktree list).' }
-        $null = & git -C $main rev-parse --verify --quiet "refs/heads/$Branch" 2>$null
-        if ($LASTEXITCODE -ne 0) { throw "Zweig $Branch gibt es im Haupt-Checkout nicht (git worktree list zeigt den Zweig der Session)." }
+        # for-each-ref statt rev-parse: Unter Windows findet rev-parse einen losen Zweig auch in anderer Gross-/Kleinschreibung, dann
+        # entginge ein Zweig eines anderen Pakets dem Doppel-Vergleich unten.
+        $refs = @(& git -C $main for-each-ref --format='%(refname)' "refs/heads/$Branch" 2>$null)
+        if ($LASTEXITCODE -ne 0) { throw "git for-each-ref refs/heads/$Branch fehlgeschlagen (Exit $LASTEXITCODE)." }
+        if ($refs -cnotcontains "refs/heads/$Branch") { throw "Zweig $Branch gibt es im Haupt-Checkout nicht, Schreibweise genau wie in git (git worktree list zeigt den Zweig der Session)." }
     }
     if (-not $Sprint) { $Sprint = $lead.sprint }
     if ($Sprint -cnotmatch '^s[0-9]{1,3}\z') { throw "Sprint '$Sprint' ungueltig (erwartet s<Zahl>)." }

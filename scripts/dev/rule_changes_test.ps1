@@ -191,6 +191,14 @@ $wf = [System.IO.File]::ReadAllText((Join-Path $Root '.github/workflows/rules.ym
 $on = [regex]::Match($wf, '(?ms)^on:\s*\n(.*?)(?=^\S)').Groups[1].Value
 Check 'trigger_only_pull_request_target_on_main' (@([regex]::Matches($on, '(?m)^  [a-z_]+:')).Count -eq 1 -and $on -match '(?m)^  pull_request_target:' -and
     $on -match '(?m)^    types: \[opened, synchronize, reopened, edited\]\s*$' -and $on -match '(?m)^    branches: \[main\]\s*$') $on
+# Die Actions-Policy erlaubt pull_request_target nur fuer rules.yml; ob sie die Sperre auch fuer andere Ablaeufe aufhebt, sagt die
+# Doku nicht. Darum nennt keine andere Ablauf-Datei das Ereignis ausserhalb eines Kommentars (jede Schreibweise von on: zaehlt).
+$namesTarget = { param([string]$Yaml) (($Yaml -split "`n" | ForEach-Object { $_ -replace '(^|\s)#.*$', '' }) -join "`n") -match '\bpull_request_target\b' }
+$targetFiles = @(Get-ChildItem (Join-Path $Root '.github/workflows') -File | Where-Object { $_.Extension -in '.yml', '.yaml' } |
+    Where-Object { & $namesTarget ([System.IO.File]::ReadAllText($_.FullName, $u8)) })
+Check 'only_rules_yml_triggers_pull_request_target' ($targetFiles.Count -eq 1 -and $targetFiles[0].Name -eq 'rules.yml' -and
+    (& $namesTarget "on: [push, pull_request_target]") -and (& $namesTarget "on:`n  pull_request_target:`n    branches: [main]") -and
+    -not (& $namesTarget "# nie pull_request_target`non: push # kein pull_request_target")) @($targetFiles.Name)
 # Ein Job mit if: endete bei falscher Bedingung als skipped und ueberdeckte das Ergebnis am selben Kopf.
 Check 'job_named_rule_changes_without_condition' ($wf -match '(?m)^    name: rule-changes\s*$' -and @($def.github_gate) -ccontains 'rule-changes' -and $wf -notmatch '(?m)^\s+if:') $null
 Check 'new_push_cancels_old_run' ($wf -match 'group: rules-\$\{\{ github\.event\.pull_request\.number \}\}' -and $wf -match '(?m)^  cancel-in-progress: true\s*$') $null

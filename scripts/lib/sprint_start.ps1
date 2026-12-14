@@ -518,10 +518,11 @@ function Set-SprintSlotState {
         if (-not $entry) { throw "Paket $Paket steht nicht im Register." }
         if ($State -eq 'laeuft') {
             if ($entry.state -ne 'belegt') { throw "Paket $Paket ist $($entry.state), nicht belegt." }
-            # Ein falsch abgeschriebener Name (Zweig eines anderen offenen Pakets) liesse sonst Punkt zweig fuer das falsche Paket gruen
-            # werden. Ob der Zweig den Abzweig enthaelt, prueft erst das Einspielen (Punkt abzweig): Eine frisch gestartete Session hat
-            # ihn hier womoeglich noch nicht geholt. Fertige Pakete geben ihren Zweig frei (Ersatz-Paket derselben Session).
-            $other = @($reg.pakete | Where-Object { $_ -and "$($_.paket)" -cne $Paket -and "$($_.state)" -ne 'fertig' -and "$($_.branch)" -ceq $Branch })
+            # Ein falsch abgeschriebener Name (Zweig eines anderen Pakets) liesse sonst Punkt zweig fuer das falsche Paket gruen werden.
+            # Auch nach fertig: Ein Ersatz-Paket auf dem alten Zweig truege dessen nicht eingespielte Arbeit in seine Messung. Ob der
+            # Zweig den Abzweig enthaelt, prueft erst das Einspielen (Punkt abzweig): Eine frisch gestartete Session hat ihn hier
+            # womoeglich noch nicht geholt.
+            $other = @($reg.pakete | Where-Object { $_ -and "$($_.paket)" -cne $Paket -and "$($_.branch)" -ceq $Branch })
             if ($other.Count) { throw "Zweig $Branch steht schon bei Paket $($other[0].paket) im Register." }
             $entry.session = $Id; $entry.laeuft_at = (Get-SprintNow)
             $entry | Add-Member -NotePropertyName branch -NotePropertyValue $Branch -Force

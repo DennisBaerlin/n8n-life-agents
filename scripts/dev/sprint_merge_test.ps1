@@ -167,8 +167,8 @@ try {
     $r = Invoke-Merge 'zusatz1'
     Assert-That ($r.Code -eq 0 -and @(Get-MergeRows 'zusatz1').Count -eq 1 -and (Get-State 'zusatz1') -eq 'fertig') 'zusatz_paket_eingespielt'
 
-    # Nur aus integ hereingeholt (vorgespult), keine eigene Arbeit: zaehlt wie in der Messreihe nicht als eigene Commits.
-    Invoke-SandboxGit @('merge', '-q', '--ff-only', "integ/$S") -Dir $wtNur
+    # Nur integ hereingeholt (Merge-Commit der Session), keine eigene Arbeit.
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', 'integ holen', "integ/$S") -Dir $wtNur
     Add-CodeEvidence 'nur' $wtNur
     $before = Get-Head $integ
     $r = Invoke-Merge 'nur'
@@ -182,14 +182,21 @@ try {
     $r = Invoke-Merge 'leer'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'keine eigenen Commits' -and (Get-Head $integ) -eq $before -and -not @(Get-MergeRows 'leer').Count -and (Get-State 'leer') -eq 'laeuft') 'leerer_zweig_abgelehnt'
     if ($r.Code -ne 1 -or $r.Out -notmatch 'keine eigenen Commits') { Write-Host "         $($r.Out)" }
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'leer' -State 'fertig'
 
-    # Von Hand vorgespult (ohne Merge-Commit): Der Kopf selbst ist der Einspiel-Commit.
-    $wtF = New-Package 'ff1'; $ffHead = Add-Commit $wtF $TB "# b von ff1`n"; Add-CodeEvidence 'ff1' $wtF
+    # Von Hand vorgespult: Der Kopf liegt auf der ersten Eltern-Linie von integ, es gibt keinen Einspiel-Commit. Gleich sieht ein Zweig
+    # aus, der nur integ hereingeholt hat; beides wird abgelehnt, nichts eingetragen.
+    $wtF2 = New-Package 'ff2'
+    $wtF = New-Package 'ff1'; $null = Add-Commit $wtF $TB "# b von ff1`n"; Add-CodeEvidence 'ff1' $wtF
     Invoke-SandboxGit @('merge', '-q', '--ff-only', 'feat/ff1') -Dir $integ
-    $null = Add-Commit $integ 'notiz.md' "danach, erfunden`n"
+    $null = Add-Commit $integ 'scripts/dev/tool_n.ps1' "# danach, erfunden`n"  # lint-ignore: erfundener Pfad
     $r = Invoke-Merge 'ff1'
-    $rows = @(Get-MergeRows 'ff1')
-    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Schon eingespielt' -and $rows.Count -eq 1 -and $rows[0] -cmatch "\(($($ffHead.Substring(0, 12)))\) \| ") 'vorgespult_kopf_ist_einspiel_commit'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'ersten Eltern-Linie' -and -not @(Get-MergeRows 'ff1').Count -and (Get-State 'ff1') -eq 'laeuft') 'vorgespult_abgelehnt'
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'ff1' -State 'fertig'
+    Invoke-SandboxGit @('merge', '-q', '--ff-only', "integ/$S") -Dir $wtF2
+    Add-CodeEvidence 'ff2' $wtF2
+    $r = Invoke-Merge 'ff2'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'ersten Eltern-Linie' -and -not @(Get-MergeRows 'ff2').Count -and (Get-State 'ff2') -eq 'laeuft') 'nur_vorgespult_auf_integ_abgelehnt'
 
     $r = Invoke-Merge 'gibtsnicht'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'steht nicht im Register') 'paket_unbekannt'

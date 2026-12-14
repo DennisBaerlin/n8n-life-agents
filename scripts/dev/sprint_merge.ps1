@@ -7,8 +7,9 @@
 #      Dateien. Was der Haken post-merge neu erzeugt (Kataloge, Site), nennt die Ausgabe nach dem Zusammenfuehren als unkommittet.
 #   3. git merge --no-ff des geprueften Stands (Kopf vor und nach der Pruefung gleich, sonst Exit 1). Konflikt: Exit 1 mit den
 #      Pfaden. Haken-Ablehnung (Merge gescheitert ohne Konflikt-Pfad): Exit 1, Meldung des Hakens und der Befehl git merge --abort.
-#      Steckt der Kopf schon im Sammel-Zweig (auch nach von Hand aufgeloestem Konflikt), wird nur nachgetragen. Ein Zweig ohne
-#      eigene Commits seit dem Abzweig: Exit 1.
+#      Steckt der Kopf schon im Sammel-Zweig (auch nach von Hand aufgeloestem Konflikt), wird nur nachgetragen. Exit 1 ohne eigene
+#      Commits (Commits ohne Merges, die weder im Abzweig noch im Stand von integ vor dem Einspielen stecken) und wenn der Kopf auf
+#      der ersten Eltern-Linie von integ liegt (vorgespult oder nur hereingeholt: kein Einspiel-Commit, dem die Zeile gehoert).
 #   4. Tagebuch: Einspielen "<sprint>-<paket> <kopf12>" (scripts/lib/journal.ps1; die Messreihe liest genau diesen Bezug).
 #   5. sprint_slot.ps1 -Fertig, wenn das Paket noch nicht fertig ist.
 #   6. Messpunkt: sprint_end_numbers.ps1 (ohne -Record); sein Ergebnis aendert den Exit des Einspielens nicht.
@@ -44,11 +45,10 @@ function Get-MergeWorktree([string]$Main, [string]$Ref) {
 }
 
 # Einspiel-Commit: der aelteste Commit der ersten Eltern-Linie von $Target, der $Head enthaelt (auch ein von Hand aufgeloester).
-# Liegt $Head selbst auf dieser Linie (von Hand vorgespult), ist er es.
+# Voraussetzung: $Head steckt in $Target und liegt nicht selbst auf dieser Linie.
 function Get-MergeCommit([string]$Dir, [string]$Head, [string]$Target) {
-    if ((Invoke-MergeGit $Dir @('rev-list', '--first-parent', $Target)).Out -ccontains $Head) { return $Head }
     $r = Invoke-MergeGit $Dir @('rev-list', '--first-parent', '--ancestry-path', "$Head..$Target")
-    if ($r.Code -ne 0 -or -not $r.Out.Count) { return $Head }
+    if ($r.Code -ne 0 -or -not $r.Out.Count) { throw "Einspiel-Commit für $Head nicht gefunden." }
     return $r.Out[-1]
 }
 
@@ -80,15 +80,23 @@ try {
     if ((& $readHead) -cne $head) { Stop-SprintMerge "Zweig $Branch hat sich während der Prüfung bewegt; nichts eingespielt. Denselben Aufruf wiederholen." }
     $start = "$($entry.start.commit)"
     if ($start -notmatch '^[0-9a-f]{40}$') { Stop-SprintMerge "Paket $Package hat keinen Abzweig im Register (nie belegt)." }
-    # Eigene Commits wie die Messreihe (Get-SprintCloseOwnFiles): Was die Session aus integ hereingeholt hat, zaehlt nicht.
-    $own = Invoke-MergeGit $main @('rev-list', '--count', '--first-parent', '--no-merges', "$start..$head")
-    if ($own.Code -ne 0 -or [int]"$($own.Out[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat seit dem Abzweig $($start.Substring(0, 12)) keine eigenen Commits; nichts einzuspielen." }
 
     $dir = Get-MergeWorktree $main "refs/heads/$target"
     if (-not $dir) { Stop-SprintMerge "Kein Arbeitsordner für ${target}: erst .\scripts\dev\sprint_integ_worktree.ps1 -Sprint $Sprint." }
     $dirty = (Invoke-MergeGit $dir @('status', '--porcelain')).Out
     if ($dirty.Count) { Stop-SprintMerge "Sammel-Ordner $dir nicht sauber, erst committen oder klären:`n$($dirty -join "`n")" }
-    $inside = (Invoke-MergeGit $dir @('merge-base', '--is-ancestor', $head, 'HEAD')).Code -eq 0
+    $any = Invoke-MergeGit $dir @('rev-list', '--count', "$start..$head")
+    if ($any.Code -ne 0 -or [int]"$($any.Out[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat keine eigenen Commits seit dem Abzweig $($start.Substring(0, 12)); nichts einzuspielen." }
+    $integHead = (Invoke-MergeGit $dir @('rev-parse', 'HEAD')).Out[0]
+    if ((Invoke-MergeGit $dir @('rev-list', '--first-parent', $integHead)).Out -ccontains $head) {
+        Stop-SprintMerge "Kopf von $Branch ($($head.Substring(0, 12))) liegt auf der ersten Eltern-Linie von ${target} (vorgespult oder nur hereingeholt): kein Einspiel-Commit; nichts eingetragen."
+    }
+    $inside = (Invoke-MergeGit $dir @('merge-base', '--is-ancestor', $head, $integHead)).Code -eq 0
+    # Stand von integ vor dem Einspielen: der Kopf jetzt, oder der erste Elter des Einspiel-Commits. Was die Session daraus
+    # hereingeholt hat, ist nicht ihre Arbeit.
+    $before = if ($inside) { "$(Get-MergeCommit $dir $head $integHead)^1" } else { $integHead }
+    $own = Invoke-MergeGit $dir @('rev-list', '--count', '--no-merges', $head, "^$start", "^$before")
+    if ($own.Code -ne 0 -or [int]"$($own.Out[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat keine eigenen Commits gegenüber dem Abzweig $($start.Substring(0, 12)) und ${target}; nichts einzuspielen." }
     if (-not $inside) {
         $m = Invoke-MergeGit $dir @('merge', '--no-ff', '-m', "Merge branch '$Branch' into $target", $head)
         if ($m.Code -ne 0) {

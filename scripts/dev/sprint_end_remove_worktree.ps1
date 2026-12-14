@@ -24,6 +24,9 @@ $ErrorActionPreference = 'Stop'
 function Invoke-RemoveOne([string]$Target) {
     $L = [System.Collections.Generic.List[string]]::new()
     $done = { param($Code) [pscustomobject]@{ Code = $Code; Lines = $L.ToArray() } }
+    # Urteil von worktree_audit fuer genau diesen Ordner, unmittelbar vor dem Entfernen: Ein frueher entfernter Ordner derselben Liste
+    # oder ein Commit dazwischen gilt damit schon. Kein Urteil (kein Worktree, Liste nicht lesbar) haelt den Ordner.
+    $audit = Get-SprintCloseAudit $main @($Target)
     $u = Get-SprintCloseWorktreeVerdict -Main $main -Path $Target -Sessions $sessions -StandText $stand -Protected $protected `
         -Audit $audit -OwnDir $own -AppRoot $AppRoot
     if ($u.Reasons.Count) {
@@ -60,7 +63,6 @@ try {
     $stand = Read-SprintCloseText (Get-SprintCloseStandFile $main '')
     $protected = Read-SprintCloseProtected $main
     $sessions = Get-SprintEndSessions $main $AppRoot
-    $audit = Get-SprintCloseAudit $main
 } catch {
     Write-Output "FEHLER: $($_.Exception.Message)"
     exit 2

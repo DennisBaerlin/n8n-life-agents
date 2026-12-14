@@ -127,6 +127,23 @@ try {
         })
     Assert-That '-AsObject: je Worktree ein Objekt mit Urteil und Gruenden wie im Text' ($obj.Count -eq $r.Count - 2 -and -not $differ.Count) "($($obj.Count) Objekte; abweichend: $($differ -join ', '))"
     Assert-That '-AsObject: der Grund zu ignorierten Dateien steht einzeln, sonst leer' ($byName['ownenv'].IgnoredReason -match '\.env' -and $byName['ownenv'].Reasons -ccontains $byName['ownenv'].IgnoredReason -and $byName['dirty'].IgnoredReason -eq '')
+
+    # -Path: je Ordner dasselbe Urteil wie im Lauf ueber alle, auch wo andere Ordner mitspielen koennten: derselbe Zweig in zwei
+    # Ordnern, ein Ordner in einem anderen.
+    Invoke-SandboxGit @('worktree', 'add', '-q', '-f', (Join-Path $box 'twin'), 'clean')
+    Invoke-SandboxGit @('worktree', 'add', '-q', '-b', 'inner', (Join-Path $box 'ahead\inner'))
+    $all = @(& $audit -Repo $sandbox -AsObject)
+    $mismatch = @($all | Where-Object {
+            $one = @(& $audit -Repo $sandbox -AsObject -Path $_.Path)
+            $one.Count -ne 1 -or $one[0].Path -cne $_.Path -or $one[0].Verdict -cne $_.Verdict -or (@($one[0].Reasons) -join "`n") -cne (@($_.Reasons) -join "`n") -or $one[0].IgnoredReason -cne $_.IgnoredReason
+        } | ForEach-Object { Split-Path $_.Path -Leaf })
+    Assert-That "-Path: jeder der $($all.Count) Ordner allein bekommt dasselbe Urteil wie im Lauf ueber alle (mit twin, ahead\inner)" ($all.Count -eq 17 -and -not $mismatch.Count) "(abweichend: $($mismatch -join ', '))"
+    $two = @(& $audit -Repo $sandbox -AsObject -Path ((Join-Path $box 'DIRTY').ToUpperInvariant()), ((Join-Path $box 'twin') -replace '\\', '/'))
+    Assert-That '-Path: zwei Ordner, andere Schreibweise und / statt \' ($two.Count -eq 2 -and @($two | Where-Object { (Split-Path $_.Path -Leaf) -in 'dirty', 'twin' }).Count -eq 2) "($($two.Path -join ', '))"
+    foreach ($case in @(@('Haupt-Checkout', $sandbox), @('unbekannter Ordner', (Join-Path $box 'gibtsnicht')), @('Ordner ausserhalb der Liste', $env:TEMP), @('unlesbarer Pfad', "C:\x`0y"))) {
+        $none = @(& $audit -Repo $sandbox -AsObject -Path $case[1]); $code = $LASTEXITCODE
+        Assert-That "-Path $($case[0]): kein Urteil, Exit 0" ($none.Count -eq 0 -and $code -eq 0) "($($none.Count) Objekte, Exit $code)"
+    }
 } finally {
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
 }

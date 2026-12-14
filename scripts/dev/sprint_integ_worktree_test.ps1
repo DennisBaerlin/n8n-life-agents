@@ -71,6 +71,17 @@ try {
     $r = Invoke-Cli @('-Sprint', 's12', '-From', $first)
     Assert-That ($r.Code -eq 0 -and (Get-Head (Get-Dir 's12')) -eq $first) 'neu_ab_from'
 
+    # Zweig nur bei origin (frischer Checkout): Der lokale entsteht von dort statt ab main; -From wird abgelehnt.
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/integ/s13', $first)
+    $r = Invoke-Cli @('-Sprint', 's13', '-From', $mainHead)
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'bei origin' -and -not (Test-Path -LiteralPath (Get-Dir 's13'))) 'origin_mit_from_abgelehnt'
+    $r = Invoke-Cli @('-Sprint', 's13')
+    Assert-That ($r.Code -eq 0 -and (Get-Head (Get-Dir 's13')) -eq $first -and (Get-Head $sandbox 'refs/heads/integ/s13') -eq $first) 'origin_zweig_genutzt'
+    $r = Invoke-Cli @('-Sprint', 's14', '-From', $first)
+    Invoke-SandboxGit @('worktree', 'remove', '--force', (Get-Dir 's14'))
+    $r = Invoke-Cli @('-Sprint', 's14', '-From', $mainHead)
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'gibt es schon' -and (Get-Head $sandbox 'refs/heads/integ/s14') -eq $first) 'vorhandener_zweig_mit_from_abgelehnt'
+
     $r = Invoke-Cli @('-Sprint', 'S7x')
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'ungültig') 'sprint_ungueltig'
 } finally {

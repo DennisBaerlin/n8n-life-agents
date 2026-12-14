@@ -518,6 +518,11 @@ function Set-SprintSlotState {
         if (-not $entry) { throw "Paket $Paket steht nicht im Register." }
         if ($State -eq 'laeuft') {
             if ($entry.state -ne 'belegt') { throw "Paket $Paket ist $($entry.state), nicht belegt." }
+            # Ein falsch abgeschriebener Name (Zweig eines anderen Pakets) liesse sonst Punkt zweig fuer das falsche Paket gruen werden.
+            $other = @($reg.pakete | Where-Object { $_ -and "$($_.paket)" -cne $Paket -and "$($_.branch)" -ceq $Branch })
+            if ($other.Count) { throw "Zweig $Branch steht schon bei Paket $($other[0].paket) im Register." }
+            $null = & git -C $main merge-base --is-ancestor "$($entry.start.commit)" "refs/heads/$Branch" 2>$null
+            if ($LASTEXITCODE -ne 0) { throw "Zweig $Branch enthält den Abzweig $("$($entry.start.commit)".Substring(0, 12)) von Paket $Paket nicht; ist es der Zweig dieser Session?" }
             $entry.session = $Id; $entry.laeuft_at = (Get-SprintNow)
             $entry | Add-Member -NotePropertyName branch -NotePropertyValue $Branch -Force
         } else {
@@ -533,11 +538,14 @@ function Set-SprintSlotState {
 
 # Belege der Pruefungen eines Pakets (scripts/lib/sprint_evidence.ps1); hier, weil Move-SprintBase sie vor dem Verschieben zaehlt.
 function Get-SprintEvidenceDir([string]$Main, [string]$Sprint, [string]$Paket) { return (Join-Path $Main ".claude\sprint\belege\$Sprint\$Paket") }
+# Beleg einer Pruefung am Code (<pruefung>-<stand>.json, Write-SprintEvidence): nur diese haengen an der Kette ab start.commit.
+$SprintChainEvidenceRx = '^[a-z0-9_-]+-[0-9a-f]{40}\.json\z'
 
 # Abzweig eines belegten oder laufenden Pakets auf einen neueren Stand setzen, etwa nachdem ein Paket eingespielt wurde, auf dem es
-# aufbaut. Nur vor dem ersten Beleg: Die Beleg-Kette beginnt bei start.commit (Get-SprintChainEnd); nach dem Verschieben erreichte
-# sie die alten Belege nicht mehr, und deren offene Funde verschwaenden ohne Ablehnen und ohne Commit. Der neue Stand muss Nachfahre
-# des alten und im Sammel-Zweig (Get-SprintBase) enthalten sein. Brief, Register und Fingerabdruck in einem Zug.
+# aufbaut. Nur vor dem ersten Beleg am Code: Die Beleg-Kette beginnt bei start.commit (Get-SprintChainEnd); nach dem Verschieben
+# erreichte sie die alten Belege nicht mehr, und deren offene Funde verschwaenden ohne Ablehnen und ohne Commit. Abgelegter Plan,
+# Plan-Belege und Freigaben haengen an der Fassung des Plans, nicht am Abzweig, und sperren nicht. Der neue Stand muss Nachfahre des
+# alten und im Sammel-Zweig (Get-SprintBase) enthalten sein. Brief, Register und Fingerabdruck in einem Zug, samt Name des Abzweig-Zweigs.
 function Move-SprintBase {
     param([string]$MainRoot, [string]$SessionId, [string]$Paket, [string]$Commit)
     $main = Get-SprintMainRoot $MainRoot
@@ -550,8 +558,9 @@ function Move-SprintBase {
         if (-not $entry) { throw "Paket $Paket steht nicht im Register." }
         if ($entry.state -notin 'belegt', 'laeuft') { throw "Paket $Paket ist $($entry.state); verschieben geht nur bei belegt oder laeuft." }
         $dir = Get-SprintEvidenceDir $main $lead.sprint $Paket
-        if ([System.IO.Directory]::Exists($dir) -and @([System.IO.Directory]::GetFiles($dir)).Count) {
-            throw "Paket $Paket hat schon einen Beleg ($dir): Abzweig nur vor dem ersten Beleg verschiebbar, sonst ein neues Paket."
+        $chain = @(if ([System.IO.Directory]::Exists($dir)) { [System.IO.Directory]::GetFiles($dir) | Where-Object { [System.IO.Path]::GetFileName($_) -cmatch $SprintChainEvidenceRx } })
+        if ($chain.Count) {
+            throw "Paket $Paket hat schon einen Beleg am Code ($([System.IO.Path]::GetFileName($chain[0]))): Abzweig nur vor dem ersten Beleg verschiebbar, sonst ein neues Paket."
         }
         $path = Join-Path $main $entry.brief
         if (-not (Test-SprintBrief $path)) { throw "Brief von Hand geändert oder unlesbar: $path." }
@@ -567,9 +576,9 @@ function Move-SprintBase {
         $briefBytes = [System.IO.File]::ReadAllBytes($path)
         try {
             $data = Read-SprintBrief $path
-            $data.start.commit = $new
+            $data.start.commit = $new; $data.start.branch = $base.Branch
             Write-SprintBrief $path $data
-            $entry.start.commit = $new
+            $entry.start.commit = $new; $entry.start.branch = $base.Branch
             $entry | Add-Member -NotePropertyName brief_sha256 -NotePropertyValue (Get-SprintFileSha256 $path) -Force
             Write-SprintRegister $main $reg
         } catch {

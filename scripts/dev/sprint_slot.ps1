@@ -8,8 +8,8 @@
 #   -Laeuft -Paket p -Id local_... -Branch <zweig>   nach dem Start: Session und ihren Zweig eintragen (den Zweig nennt das
 #                       Ergebnis von start_session, sonst git worktree list); die Pruefung vor dem Einspielen lehnt dann jeden anderen ab.
 #   -MoveBase -Paket p -Commit <sha>   Abzweig eines belegten oder laufenden Pakets auf einen neueren Stand des Sammel-Zweigs setzen,
-#                       etwa nachdem ein Paket eingespielt wurde, auf dem es aufbaut. Nur vor dem ersten Beleg einer Pruefung, sonst
-#                       ein neues Paket. Gibt den Befehl fuer die Session aus.
+#                       etwa nachdem ein Paket eingespielt wurde, auf dem es aufbaut. Hat das Paket schon einen Beleg am Code:
+#                       Exit 1, nichts geschrieben. Gibt den git-Befehl aus, der den Arbeitsordner nachzieht.
 #   -Fertig -Paket p    nach Einspielen oder Verwerfen, auch fuer ein nie gestartetes Paket: Platz und eigene Port-Reservierungen frei.
 #                       Mit -Sprint s<n> ein Paket eines frueheren Sprints (abgestuerzte Leitung); es zaehlt bis dahin mit.
 #   -Zeigen             alle Pakete mit Zustand.

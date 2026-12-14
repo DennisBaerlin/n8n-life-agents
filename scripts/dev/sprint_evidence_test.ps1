@@ -416,11 +416,19 @@ try {
     Assert-Rejected (Test-SprintMerge $sandbox $S 'zr' 'feat/zr-anders') 'zweig' 'geprüft würde feat/zr-anders, im Register steht feat/zr' 'zweig_anders_als_im_register'
     Assert-That (-not @((Test-Merge 'zb').Results | Where-Object { $_.Punkt -eq 'zweig' }).Count) 'ohne_register_zweig_kein_punkt'
 
+    # --- Zweig beim Schritt laeuft ---
+    $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('scripts/dev/tool_*.ps1') -ProcessFile $proc
+    $null = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -ProcessFile $proc -InUse @()
+    Assert-Throws { Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -State 'laeuft' -Id 'local_dddd0005' -Branch 'feat/zr' } 'schon bei Paket zr' 'laeuft_zweig_eines_anderen_pakets'
+    Invoke-SandboxGit @('branch', 'feat/lz-alt', $rootCommit)
+    Assert-Throws { Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -State 'laeuft' -Id 'local_dddd0005' -Branch 'feat/lz-alt' } 'enthält den Abzweig' 'laeuft_zweig_ohne_abzweig'
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -State 'fertig'
+
     # --- Abzweig verschieben, nur vor dem ersten Beleg ---
     $slotArgs = @('-SessionId', $Lead, '-MainRoot', $sandbox)
     $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'mv' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('scripts/dev/tool_*.ps1') -ProcessFile $proc
     $slot = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket 'mv' -ProcessFile $proc -InUse @()
-    $oldStart = $slot.Entry.start.commit
+    $oldStart = $slot.Entry.start.commit; $oldBranch = "$($slot.Entry.start.branch)"
     $wtMv = Join-Path $root 'wt-mv'
     Invoke-SandboxGit @('worktree', 'add', '-q', '-b', 'feat/mv', $wtMv, $oldStart)
     $bMv = Join-Path $sandbox ".claude\plans\$S\brief-mv.md"
@@ -431,14 +439,24 @@ try {
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'Nachfahre' -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($bMv)) -eq [Convert]::ToBase64String($briefBefore) -and [IO.File]::ReadAllText($regFile, $Utf8) -eq $regBefore) 'abzweig_kein_nachfahre_nichts_geschrieben'
     $r = Invoke-Cli 'sprint_slot' (@('-MoveBase', '-Paket', 'mv', '-Commit', (Get-Head $wt)) + $slotArgs)
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'integ/s7|main' -and [IO.File]::ReadAllText($regFile, $Utf8) -eq $regBefore) 'abzweig_nicht_im_sammel_zweig'
+    # Abgelegter Plan und Plan-Beleg haengen an der Fassung, nicht am Abzweig: Sie sperren das Verschieben nicht.
+    $null = Add-PlanEvidence 'mv' (Save-Plan 'mv' 'Schritt 1 (erfunden).')
+    # Belegt ohne Sammel-Zweig (Abzweig main), verschoben auf einen Stand des inzwischen angelegten Sammel-Zweigs.
+    Invoke-SandboxGit @('branch', "integ/$S", $newBase)
     $r = Invoke-Cli 'sprint_slot' (@('-MoveBase', '-Paket', 'mv', '-Commit', $newBase) + $slotArgs)
+    $baseNow = (Get-SprintBase $sandbox $S).Branch
+    Invoke-SandboxGit @('branch', '-D', "integ/$S")
     $eMv = @((Read-SprintRegister $sandbox $S).pakete | Where-Object paket -EQ 'mv')[0]
-    Assert-That ($r.Code -eq 0 -and $r.Out -match "git merge --ff-only $newBase" -and (Read-SprintBrief $bMv).start.commit -eq $newBase -and $eMv.start.commit -eq $newBase -and (Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint $S -Paket 'mv')) 'abzweig_verschoben_brief_und_register'
+    $dMv = Read-SprintBrief $bMv
+    Assert-That ($r.Code -eq 0 -and $r.Out -match "git merge --ff-only $newBase" -and $dMv.start.commit -eq $newBase -and $eMv.start.commit -eq $newBase -and (Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint $S -Paket 'mv')) 'abzweig_verschoben_brief_und_register'
+    if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
+    Assert-That ($baseNow -ceq "integ/$S" -and $oldBranch -ceq 'main' -and $dMv.start.branch -ceq $baseNow -and $eMv.start.branch -ceq $baseNow) 'abzweig_verschoben_zweig_name'
     Invoke-SandboxGit @('merge', '-q', '--ff-only', $newBase) -Dir $wtMv
     $null = Add-Commit $wtMv @{ $TA = "# a, nach dem neuen Abzweig`n" }
+    $null = Add-Evidence 'mv' 'code' $wtMv
+    Assert-Ok (Test-Merge 'mv') 'abzweig_verschoben_einspiel_pruefung_gruen'
+    $null = Add-Commit $wtMv @{ $TA = "# a, zweite Runde`n" }
     $null = Add-Evidence 'mv' 'code' $wtMv 1
-    $m = Test-Merge 'mv'
-    Assert-That (-not (Get-Fail $m 'abzweig') -and -not (Get-Fail $m 'dateien') -and -not (Get-Fail $m 'fingerabdruck')) 'abzweig_verschoben_pruefung_sieht_nur_eigenes'
     $later = Add-Commit $sandbox @{ $TB = "# b, noch ein Paket`n" }
     $briefBefore = [IO.File]::ReadAllBytes($bMv); $regBefore = [IO.File]::ReadAllText($regFile, $Utf8)
     $r = Invoke-Cli 'sprint_slot' (@('-MoveBase', '-Paket', 'mv', '-Commit', $later) + $slotArgs)

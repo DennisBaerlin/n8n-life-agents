@@ -3,11 +3,12 @@
 # dem Haupt-Checkout): prueft, fuehrt zusammen, schreibt die Tagebuch-Zeile, gibt den Platz frei und rechnet den Messpunkt.
 #   0. Anmeldung: Diese Session ist die Leitung des Sprints (scripts/dev/sprint_lead.ps1).
 #   1. Pruefung vor dem Einspielen: scripts/dev/sprint_merge_check.ps1; rot -> Ende.
-#   2. Sammel-Ordner (Arbeitsordner von integ/<sprint>, scripts/dev/sprint_integ_worktree.ps1) muss sauber sein. Was der Haken
-#      post-merge neu erzeugt (Kataloge, Site), bleibt dort unkommittet: erst committen, dann laeuft der naechste Aufruf.
-#   3. git merge --no-ff dort. Konflikt: von Hand aufloesen und committen, dann denselben Aufruf wiederholen. Lehnt ein Haken ab:
-#      Meldung des Hakens, dann git merge --abort; kein Hand-Commit, der die Ablehnung umginge. Steckt der Kopf schon im
-#      Sammel-Zweig, wird nur nachgetragen.
+#   2. Sammel-Ordner (Arbeitsordner von integ/<sprint>, scripts/dev/sprint_integ_worktree.ps1) nicht sauber: Exit 1 mit den
+#      Dateien. Was der Haken post-merge neu erzeugt (Kataloge, Site), nennt die Ausgabe nach dem Zusammenfuehren als unkommittet.
+#   3. git merge --no-ff des geprueften Stands (Kopf vor und nach der Pruefung gleich, sonst Exit 1). Konflikt: Exit 1 mit den
+#      Pfaden. Haken-Ablehnung (Merge gescheitert ohne Konflikt-Pfad): Exit 1, Meldung des Hakens und der Befehl git merge --abort.
+#      Steckt der Kopf schon im Sammel-Zweig (auch nach von Hand aufgeloestem Konflikt), wird nur nachgetragen. Ein Zweig ohne
+#      eigene Commits seit dem Abzweig: Exit 1.
 #   4. Tagebuch: Einspielen "<sprint>-<paket> <kopf12>" (scripts/lib/journal.ps1; die Messreihe liest genau diesen Bezug).
 #   5. sprint_slot.ps1 -Fertig, wenn das Paket noch nicht fertig ist.
 #   6. Messpunkt: sprint_end_numbers.ps1 (ohne -Record); sein Ergebnis aendert den Exit des Einspielens nicht.
@@ -43,7 +44,9 @@ function Get-MergeWorktree([string]$Main, [string]$Ref) {
 }
 
 # Einspiel-Commit: der aelteste Commit der ersten Eltern-Linie von $Target, der $Head enthaelt (auch ein von Hand aufgeloester).
+# Liegt $Head selbst auf dieser Linie (von Hand vorgespult), ist er es.
 function Get-MergeCommit([string]$Dir, [string]$Head, [string]$Target) {
+    if ((Invoke-MergeGit $Dir @('rev-list', '--first-parent', $Target)).Out -ccontains $Head) { return $Head }
     $r = Invoke-MergeGit $Dir @('rev-list', '--first-parent', '--ancestry-path', "$Head..$Target")
     if ($r.Code -ne 0 -or -not $r.Out.Count) { return $Head }
     return $r.Out[-1]
@@ -64,18 +67,29 @@ try {
     if (-not $Branch) { Stop-SprintMerge "Zweig fehlt im Register für Paket $Package; -Branch angeben." }
     $target = "integ/$Sprint"
     $pass = @{}; if ($MainRoot) { $pass.MainRoot = $main }
+    $readHead = {
+        $r = Invoke-MergeGit $main @('rev-parse', '--verify', '--quiet', "refs/heads/$Branch")
+        if ($r.Code -ne 0 -or "$($r.Out[0])" -notmatch '^[0-9a-f]{40}$') { Stop-SprintMerge "Zweig $Branch nicht lesbar." }
+        "$($r.Out[0])"
+    }
+    # Den Stand vor und nach der Pruefung festhalten: Committet die Session dazwischen, spielte ein Merge per Name Ungeprueftes ein.
+    $head = & $readHead
 
     & (Join-Path $PSScriptRoot 'sprint_merge_check.ps1') -Sprint $Sprint -Paket $Package -Zweig $Branch @pass
     if ($LASTEXITCODE -ne 0) { Stop-SprintMerge 'Nicht eingespielt: Die Prüfung vor dem Einspielen hat abgelehnt.' }
+    if ((& $readHead) -cne $head) { Stop-SprintMerge "Zweig $Branch hat sich während der Prüfung bewegt; nichts eingespielt. Denselben Aufruf wiederholen." }
+    $start = "$($entry.start.commit)"
+    if ($start -notmatch '^[0-9a-f]{40}$') { Stop-SprintMerge "Paket $Package hat keinen Abzweig im Register (nie belegt)." }
+    $own = Invoke-MergeGit $main @('rev-list', '--count', "$start..$head")
+    if ($own.Code -ne 0 -or [int]"$($own.Out[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat seit dem Abzweig $($start.Substring(0, 12)) keine eigenen Commits; nichts einzuspielen." }
 
     $dir = Get-MergeWorktree $main "refs/heads/$target"
     if (-not $dir) { Stop-SprintMerge "Kein Arbeitsordner für ${target}: erst .\scripts\dev\sprint_integ_worktree.ps1 -Sprint $Sprint." }
     $dirty = (Invoke-MergeGit $dir @('status', '--porcelain')).Out
     if ($dirty.Count) { Stop-SprintMerge "Sammel-Ordner $dir nicht sauber, erst committen oder klären:`n$($dirty -join "`n")" }
-    $head = (Invoke-MergeGit $main @('rev-parse', "refs/heads/$Branch")).Out[0]
     $inside = (Invoke-MergeGit $dir @('merge-base', '--is-ancestor', $head, 'HEAD')).Code -eq 0
     if (-not $inside) {
-        $m = Invoke-MergeGit $dir @('merge', '--no-ff', '--no-edit', $Branch)
+        $m = Invoke-MergeGit $dir @('merge', '--no-ff', '-m', "Merge branch '$Branch' into $target", $head)
         if ($m.Code -ne 0) {
             foreach ($l in $m.Out) { Write-Output $l }
             $conflicts = (Invoke-MergeGit $dir @('diff', '--name-only', '--diff-filter=U')).Out

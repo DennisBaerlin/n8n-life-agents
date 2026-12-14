@@ -166,6 +166,21 @@ try {
     $r = Invoke-Merge 'zusatz1'
     Assert-That ($r.Code -eq 0 -and @(Get-MergeRows 'zusatz1').Count -eq 1 -and (Get-State 'zusatz1') -eq 'fertig') 'zusatz_paket_eingespielt'
 
+    # Zweig ohne eigene Commits: nichts eingespielt, Platz bleibt.
+    $null = New-Package 'leer'
+    $before = Get-Head $integ
+    $r = Invoke-Merge 'leer'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'keine eigenen Commits' -and (Get-Head $integ) -eq $before -and -not @(Get-MergeRows 'leer').Count -and (Get-State 'leer') -eq 'laeuft') 'leerer_zweig_abgelehnt'
+    if ($r.Code -ne 1 -or $r.Out -notmatch 'keine eigenen Commits') { Write-Host "         $($r.Out)" }
+
+    # Von Hand vorgespult (ohne Merge-Commit): Der Kopf selbst ist der Einspiel-Commit.
+    $wtF = New-Package 'ff1'; $ffHead = Add-Commit $wtF $TB "# b von ff1`n"; Add-CodeEvidence 'ff1' $wtF
+    Invoke-SandboxGit @('merge', '-q', '--ff-only', 'feat/ff1') -Dir $integ
+    $null = Add-Commit $integ 'notiz.md' "danach, erfunden`n"
+    $r = Invoke-Merge 'ff1'
+    $rows = @(Get-MergeRows 'ff1')
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Schon eingespielt' -and $rows.Count -eq 1 -and $rows[0] -cmatch "\(($($ffHead.Substring(0, 12)))\) \| ") 'vorgespult_kopf_ist_einspiel_commit'
+
     $r = Invoke-Merge 'gibtsnicht'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'steht nicht im Register') 'paket_unbekannt'
     $out = & $Exe -NoProfile -File (Join-Path $PSScriptRoot 'sprint_merge.ps1') -Sprint 's8' -Package 'p1' -MainRoot $sandbox -SessionId $Lead -NoFetch 2>&1 | Out-String

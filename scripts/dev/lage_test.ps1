@@ -5,6 +5,8 @@
 # Usage: .\scripts\dev\lage_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+Clear-GitEnvironment
 $script:failed = 0
 $Script = Join-Path $PSScriptRoot 'lage.ps1'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -178,6 +180,22 @@ try {
     Check '32_wach_sperre_ohne_datei_still' ($r.out -notmatch 'Wach-Sperre') $r
     $r = Run-Wl $wlog $false
     Check '33_wach_sperre_nur_mit_lead' ($r.out -notmatch 'Wach-Sperre') $r
+
+    # Gemeinsame git-Konfiguration: ein fremder core.worktree wird rot gemeldet, nie entfernt; Gegenfall sauber, kein Repo bricht nicht ab.
+    $repo = Join-Path $root 'repo'; $fremd = Join-Path $root 'fremd'
+    New-Item -ItemType Directory -Force $repo, $fremd | Out-Null
+    Initialize-GitSandbox $repo
+    $cfg = Join-Path $repo '.git\config'
+    function Run-Cfg([string]$gitRoot) { Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $watch; CiScript = $ci; GitRoot = $gitRoot; FreeGb = 6 } }
+    $r = Run-Cfg $repo
+    Check '34_konfig_sauber_eine_zeile' ($r.code -eq 0 -and $r.out -match '### Gemeinsame git-Konfiguration\s+\(kein fremder core\.worktree\)') $r
+    & git config --file $cfg core.worktree $fremd
+    try { $r = Run-Cfg $repo; $left = "$(& git config --file $cfg --get core.worktree)".Trim() }
+    finally { & git config --file $cfg --unset-all core.worktree }
+    Check '35_konfig_fremder_eintrag_rot' ($r.code -eq 0 -and $r.out -match '### Gemeinsame git-Konfiguration\s+ROT: core\.worktree = ' -and $r.out.Contains($fremd) -and $r.out -match 'git_config_guard') $r
+    Check '35b_konfig_nur_gemeldet_nicht_entfernt' ($left -eq $fremd) $left
+    $r = Run-Cfg $root
+    Check '36_konfig_kein_repo_bricht_nicht' ($r.code -eq 0 -and $r.out -match 'Gemeinsame git-Konfiguration nicht lesbar' -and $r.out -match 'LAGEBILD_TABELLE') $r
 
     # 14: nur lesend -- keine schreibenden Befehle im Skript
     $text = [IO.File]::ReadAllText($Script)

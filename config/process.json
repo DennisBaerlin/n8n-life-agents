@@ -240,6 +240,7 @@
       { "path": "scripts/lib/session_status.ps1" },
       { "path": "scripts/lib/sprint_end_data.ps1" },
       { "path": "scripts/lib/sprint_end_order.ps1" },
+      { "path": "scripts/lib/sprint_start.ps1" },
       { "path": "scripts/lib/substrate_reservations.ps1" },
       { "path": "scripts/lib/test_capacity.ps1" },
       { "path": "scripts/lib/ui_text_review.ps1" },

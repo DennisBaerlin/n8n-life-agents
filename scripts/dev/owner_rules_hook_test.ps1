@@ -85,7 +85,9 @@ function Get-WorkflowRuns([string]$Query, [string]$Workflow) {
     Test-Case 'Merge mit Abnahme und gruenem ci, ohne Beleg der Pruefung: gesperrt' $true 'git merge feat/ui' -Contains 'EINSPIEL-SPERRE'
     $rec = Get-MergeRecordPath $sandbox 's1' 'p1' $uiHead
     New-Item -ItemType Directory -Force (Split-Path $rec) | Out-Null
-    [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's1' 'p1' 'feat/ui' $uiHead '2026-01-01T10:00:00Z'))
+    [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's1' 'p1' 'feat/ui' $uiHead '2026-01-01T10:00:00Z' 'integ/s1-anders'))
+    Test-Case 'Merge mit Beleg fuer einen anderen Sammel-Zweig: gesperrt' $true 'git merge feat/ui' -Contains 'EINSPIEL-SPERRE'
+    [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's1' 'p1' 'feat/ui' $uiHead '2026-01-01T10:00:00Z' 'integ/s1'))
     Test-Case 'Merge mit Abnahme, gruenem ci und Beleg: frei (Gegenprobe)' $false 'git merge feat/ui'
 
     Write-Host '(3b) Gruen vor Merge nach integ'

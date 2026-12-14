@@ -253,7 +253,8 @@ Write-Host '(5c) Beleg der Pruefung vor dem Einspielen (R13); git merge --contin
 $vermerk.Clear(); $ctx.Runs = New-GreenRuns $gDb; $ctx.Record = $false
 $r = Green 'git merge feat/db'
 Blocks 'gruen, aber ohne Beleg: gesperrt' $r 'EINSPIEL-SPERRE'
-Blocks 'Meldung nennt -Record und den Zweig' $r 'sprint_merge_check.ps1 -Sprint s5-2026-12 -Paket <paket> -Zweig feat/db -Record'
+Blocks 'Meldung nennt -Record und den Zweig, Sprint unbekannt' $r 'sprint_merge_check.ps1 -Sprint <sprint> -Paket <paket> -Zweig feat/db -Record'
+Assert 'Meldung baut keinen Sprint aus dem Zweig-Namen' ($r -notmatch '-Sprint s5-2026-12')
 $ctx.Record = $true
 Passes 'gruen mit Beleg' (Green 'git merge feat/db')
 $ctx.Record = $false; $ctx.OnMain = $true
@@ -274,15 +275,17 @@ $ctx.Record = $true
 
 Write-Host '(5d) sprint_merge.ps1 zaehlt als Einspielen nach integ/<sprint> (R1, R13), nur durch die Leitung'
 $sm = '.\scripts\dev\sprint_merge.ps1'
-$regs = @{ 's13' = [pscustomobject]@{ pakete = @([pscustomobject]@{ paket = 'd2'; branch = 'feat/ui'; state = 'laeuft' }, [pscustomobject]@{ paket = 'd3'; state = 'laeuft' }) } }
+$regs = @{ 's14' = [pscustomobject]@{ pakete = @([pscustomobject]@{ paket = 'd2'; branch = 'feat/ui'; state = 'laeuft' }) }
+    's15' = [pscustomobject]@{ integ_branch = 'main'; pakete = @([pscustomobject]@{ paket = 'd2'; branch = 'feat/ui'; state = 'laeuft' }) }
+    's13' = [pscustomobject]@{ integ_branch = 'integ/s13-g1'; pakete = @([pscustomobject]@{ paket = 'd2'; branch = 'feat/ui'; state = 'laeuft' }, [pscustomobject]@{ paket = 'd3'; state = 'laeuft' }) } }
 $readReg = { param($root, $s) if ($s -eq 'kaputt') { throw 'JSON kaputt' }; $regs[$s] }.GetNewClosure()
 function Items([string]$Cmd) { Get-SprintMergeItems $Cmd 'C:\repo' 'C:\repo' $resolve $changed $readReg }
 $it = @(Items "$sm -Sprint s13 -Package d2")
-Assert 'Zweig aus dem Register, Ziel integ/<sprint>' ($it.Count -eq 1 -and $it[0].Target -eq 'integ/s13' -and $it[0].Rev -eq 'feat/ui' -and $it[0].Root -eq 'C:\repo')
+Assert 'Zweig und Ziel aus dem Register (integ_branch, kein gebauter Name)' ($it.Count -eq 1 -and $it[0].Target -eq 'integ/s13-g1' -and $it[0].Rev -eq 'feat/ui' -and $it[0].Root -eq 'C:\repo')
 $it = @(Items "& '$sm' -Sprint s13 -Package d2 -Branch feat/db -NoFetch")
 Assert 'mit & und -Branch' ($it.Count -eq 1 -and $it[0].Rev -eq 'feat/db')
 $it = @(Items "$sm s13 d2 feat/db")
-Assert 'Woerter ohne Schalter der Reihe nach' ($it.Count -eq 1 -and $it[0].Target -eq 'integ/s13' -and $it[0].Rev -eq 'feat/db')
+Assert 'Woerter ohne Schalter der Reihe nach' ($it.Count -eq 1 -and $it[0].Target -eq 'integ/s13-g1' -and $it[0].Rev -eq 'feat/db')
 $it = @(Items "$sm -Sp s13 -P d2 -B feat/db")
 Assert 'eindeutige Kurzformen' ($it.Count -eq 1 -and $it[0].Rev -eq 'feat/db')
 $it = @(Items "pwsh -NoProfile -ExecutionPolicy Bypass -File $sm -Sprint s13 -Package d2")
@@ -295,6 +298,10 @@ Blocks 'ohne -Package' (Items "$sm -Sprint s13") 'ohne -Sprint oder -Package'
 Blocks 'Paket ohne Zweig im Register' (Items "$sm -Sprint s13 -Package d3") 'kein Zweig'
 Blocks 'Paket fehlt im Register' (Items "$sm -Sprint s13 -Package d9") 'kein Zweig'
 Blocks 'Register nicht lesbar' (Items "$sm -Sprint kaputt -Package d2") 'nicht lesbar'
+Blocks 'Register ohne integ_branch: gesperrt, Meldung nennt den Weg' (Items "$sm -Sprint s14 -Package d2") 'sprint_integ_worktree.ps1'
+Blocks 'Register ohne integ_branch, auch mit -Branch' (Items "$sm -Sprint s14 -Package d2 -Branch feat/db") 'integ_branch'
+Blocks 'integ_branch ist kein Sammel-Zweig' (Items "$sm -Sprint s15 -Package d2") 'integ_branch'
+Blocks 'Register fehlt ganz' (Items "$sm -Sprint s99 -Package d2") 'integ_branch'
 Blocks 'Aufruf ueber Variable mit dem Namen, Meldung nennt das Edit-Werkzeug' (Items "`$x = '$sm'; & `$x -Sprint s13 -Package d2") 'mit dem Edit-Werkzeug'
 Blocks 'Invoke-Expression mit dem Namen' (Items "Invoke-Expression '$sm -Sprint s13 -Package d2'") 'weder als Aufruf noch zum Lesen'
 Blocks 'Start-Process mit dem Namen' (Items "Start-Process pwsh -ArgumentList '-File scripts\dev\sprint_merge.ps1'") 'Start-Process'
@@ -308,7 +315,7 @@ foreach ($c in @("pwsh -Command `"& $sm -Sprint s13 -Package d2`"", "pwsh -NoPro
         "pwsh -enc $enc", "cmd /c $sm -Sprint s13 -Package d2", "bash -c `"pwsh -File scripts/dev/sprint_merge.ps1 -Sprint s13 -Package d2`"",
         "Write-Output `"`$($sm -Sprint s13 -Package d2)`"")) {
     $it = @(Items $c)
-    Assert "Shell-Text nachgelesen: $($c.Substring(0, [Math]::Min(40, $c.Length)))" ($it.Count -eq 1 -and $it[0].Target -eq 'integ/s13' -and $it[0].Rev -eq 'feat/ui')
+    Assert "Shell-Text nachgelesen: $($c.Substring(0, [Math]::Min(40, $c.Length)))" ($it.Count -eq 1 -and $it[0].Target -eq 'integ/s13-g1' -and $it[0].Rev -eq 'feat/ui')
 }
 foreach ($c in @('pwsh -EncodedCommand !!nicht-lesbar!!', "Invoke-Command -ScriptBlock { $sm -Sprint s13 -Package d2 }", "Start-Job { & $sm -Sprint s13 -Package d2 }",
         "if (`$true) { $sm -Sprint s13 -Package d2 }", "Get-Item x | ForEach-Object { $sm -Sprint s13 -Package d2 }", "Get-Content ($sm -Sprint s13 -Package d2)",
@@ -355,16 +362,30 @@ try {
     $h = '1' * 40
     $f = Get-MergeRecordPath $recRoot 's13' 'd2' $h
     New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
-    [System.IO.File]::WriteAllText($f, (ConvertTo-MergeRecordText 's13' 'd2' 'feat/x' $h '2026-12-14T10:00:00Z'))
-    Assert 'Beleg: gefunden fuer integ/s13' (Test-MergeRecord $recRoot $h 'integ/s13')
-    Assert 'Beleg: anderer Sprint zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'integ/s14'))
+    [System.IO.File]::WriteAllText($f, (ConvertTo-MergeRecordText 's13' 'd2' 'feat/x' $h '2026-12-14T10:00:00Z' 'integ/a'))
+    Assert 'Beleg: gefunden fuer genau sein Ziel integ/a' (Test-MergeRecord $recRoot $h 'integ/a')
+    Assert 'Beleg: fuer integ/a gilt nicht fuer integ/b' (-not (Test-MergeRecord $recRoot $h 'integ/b'))
+    Assert 'Beleg: Ziel wird nicht aus dem Sprint-Ordner gebaut (integ/s13 zaehlt nicht)' (-not (Test-MergeRecord $recRoot $h 'integ/s13'))
     Assert 'Beleg: anderes Ziel als integ zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'main'))
-    Assert 'Beleg: anderer Hash mit gleichen 12 Zeichen zaehlt nicht' (-not (Test-MergeRecord $recRoot ('1' * 12 + '2' * 28) 'integ/s13'))
-    Assert 'Beleg: Sprint-Name mit .. zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'integ/../s13'))
-    [System.IO.File]::WriteAllText($f, (ConvertTo-MergeRecordText 's13' 'd9' 'feat/x' $h '2026-12-14T10:00:00Z'))
-    Assert 'Beleg: Paket im Inhalt passt nicht zum Ordner' (-not (Test-MergeRecord $recRoot $h 'integ/s13'))
+    Assert 'Beleg: leeres Ziel zaehlt nicht' (-not (Test-MergeRecord $recRoot $h ''))
+    Assert 'Beleg: anderer Hash mit gleichen 12 Zeichen zaehlt nicht' (-not (Test-MergeRecord $recRoot ('1' * 12 + '2' * 28) 'integ/a'))
+    Assert 'Beleg: kurzer Kopf zaehlt nicht' (-not (Test-MergeRecord $recRoot ('1' * 12) 'integ/a'))
+    Assert 'Beleg: Ziel mit .. zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'integ/../a'))
+    $f2 = Get-MergeRecordPath $recRoot 's14' 'e1' $h; New-Item -ItemType Directory -Force (Split-Path $f2) | Out-Null
+    [System.IO.File]::WriteAllText($f2, (ConvertTo-MergeRecordText 's14' 'e1' 'feat/x' $h '2026-12-14T10:00:00Z' 'integ/b'))
+    Assert 'Beleg: sucht ueber alle Sprint-Ordner, Ziel und Kopf entscheiden' ((Test-MergeRecord $recRoot $h 'integ/b') -and (Test-MergeRecord $recRoot $h 'integ/a'))
+    Remove-Item -LiteralPath $f2 -Force
+    $noTarget = (ConvertTo-MergeRecordText 's13' 'd2' 'feat/x' $h '2026-12-14T10:00:00Z' 'integ/a') -replace '(?m)^\s*"target":.*\r?\n', ''
+    [System.IO.File]::WriteAllText($f, $noTarget)
+    Assert 'Beleg: ohne Feld target zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'integ/a'))
+    [System.IO.File]::WriteAllText($f, (ConvertTo-MergeRecordText 's13' 'd9' 'feat/x' $h '2026-12-14T10:00:00Z' 'integ/a'))
+    Assert 'Beleg: Paket im Inhalt passt nicht zum Ordner' (-not (Test-MergeRecord $recRoot $h 'integ/a'))
+    [System.IO.File]::WriteAllText($f, (ConvertTo-MergeRecordText 's99' 'd2' 'feat/x' $h '2026-12-14T10:00:00Z' 'integ/a'))
+    Assert 'Beleg: Sprint im Inhalt passt nicht zum Ordner' (-not (Test-MergeRecord $recRoot $h 'integ/a'))
     [System.IO.File]::WriteAllText($f, '{ kaputt')
-    Assert 'Beleg: kaputtes JSON zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'integ/s13'))
+    Assert 'Beleg: kaputtes JSON zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'integ/a'))
+    $threw = $false; try { ConvertTo-MergeRecordText 's13' 'd2' 'feat/x' $h 'z' '' } catch { $threw = $true }
+    Assert 'Beleg-Text: ohne Ziel wird abgelehnt' $threw
     $threw = $false; try { Get-MergeRecordPath $recRoot '..' 'd2' $h } catch { $threw = $true }
     Assert 'Beleg-Pfad: Name .. wird abgelehnt' $threw
 } finally { Remove-Item -Recurse -Force $recRoot -ErrorAction SilentlyContinue }
@@ -417,7 +438,7 @@ try {
     $script:fakeRuns = New-GreenRuns $tip
     Blocks 'echter Merge mit Abnahme und gruenen Laeufen, ohne Beleg der Pruefung' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'EINSPIEL-SPERRE'
     $rec = Get-MergeRecordPath $sandbox 's5' 'g1' $tip; New-Item -ItemType Directory -Force (Split-Path $rec) | Out-Null
-    [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's5' 'g1' 'feat/ui' $tip '2026-12-01T10:00:00Z'))
+    [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's5' 'g1' 'feat/ui' $tip '2026-12-01T10:00:00Z' 'integ/s5'))
     Passes 'echter Merge mit Abnahme, gruenen Laeufen und Beleg' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox)
     $script:fakeFail = $true
     Blocks 'echter Merge, GitHub nicht erreichbar' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'nicht abrufbar'
@@ -445,6 +466,8 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\lead.json'), "{ `"id`": `"local_a`", `"sprint`": `"s5`", `"since`": `"2026-01-01T00:00:00Z`" }`n")
     Blocks 'echte Unter-Session' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_b' $sandbox) 'PUSH-SPERRE'
     Blocks 'echtes sprint_merge.ps1 durch eine andere Session' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1 -Branch feat/ui' $sandbox 'local_b' $sandbox) 'Nur die angemeldete Sprint-Leitung'
+    Blocks 'echtes sprint_merge.ps1 der Leitung: ohne Register kein Ziel' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1 -Branch feat/ui' $sandbox 'local_a' $sandbox) 'integ_branch'
+    [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\s5.json'), "{ `"integ_branch`": `"integ/s5`", `"pakete`": [] }`n")
     Blocks 'echtes sprint_merge.ps1 der Leitung: neuer Stand ohne Abnahme (R1 ueber das Skript)' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1 -Branch feat/ui' $sandbox 'local_a' $sandbox) 'ABNAHME-SPERRE'
     Blocks 'echte Leitung aus fremdem Ordner' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_a' $sandbox) 'lead-push'
     Passes 'echte Leitung aus lead-push' (Invoke-RuleGuards "git -C $(Join-Path $sandbox '.claude\worktrees\lead-push') push origin feat/ui" $sandbox 'local_a' $sandbox)
@@ -483,7 +506,7 @@ try {
     $tipX = (& git -C $sb2 rev-parse feat/x).Trim()
     $script:fakeRuns = New-GreenRuns $tipX
     $recX = Get-MergeRecordPath $sb2 's5' 'g1' $tipX; New-Item -ItemType Directory -Force (Split-Path $recX) | Out-Null
-    [System.IO.File]::WriteAllText($recX, (ConvertTo-MergeRecordText 's5' 'g1' 'feat/x' $tipX '2026-12-01T10:00:00Z'))
+    [System.IO.File]::WriteAllText($recX, (ConvertTo-MergeRecordText 's5' 'g1' 'feat/x' $tipX '2026-12-01T10:00:00Z' 'integ/s5'))
     Passes 'Set-Location in den Worktree, Merge ohne neue UI-Datei: still' (Invoke-RuleGuards "Set-Location $wt; git merge --no-ff feat/x" $sb2 'local_a' $sb2)
     Passes 'cd in den Worktree, Merge ohne neue UI-Datei: still' (Invoke-RuleGuards "cd $wt && git merge --no-ff feat/x" $sb2 'local_a' $sb2)
     Passes 'git -C Worktree, Merge ohne neue UI-Datei: still' (Invoke-RuleGuards "git -C $wt merge --no-ff feat/x" $sb2 'local_a' $sb2)

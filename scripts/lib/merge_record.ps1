@@ -2,13 +2,16 @@
 # merge_record.ps1 -- Beleg der Pruefung vor dem Einspielen: eine Adresse fuer Ablage, Form und Lesen. Dot-sourcen; laedt nichts weiter.
 #   Get-MergeRecordPath <haupt-checkout> <sprint> <paket> <voller hash>
 #     -> .claude/sprint/belege/<sprint>/<paket>/einspielen-<hash12>.json (neben den Belegen der Pruefungen, scripts/lib/sprint_evidence.ps1)
-#   ConvertTo-MergeRecordText <sprint> <paket> <zweig> <voller hash> <zeit> -> JSON-Text {art, sprint, paket, zweig, head, zeit}
-#   Test-MergeRecord <haupt-checkout> <voller hash> <ziel integ/<sprint>>
-#     -> $true, wenn ein Beleg dieses Sprints fuer genau diesen vollen Hash vorliegt (gleich welches Paket); wirft nie, unlesbar = kein Beleg.
+#   ConvertTo-MergeRecordText <sprint> <paket> <zweig> <voller hash> <zeit> <ziel> -> JSON-Text {art, sprint, paket, zweig, head, target, zeit}
+#   Test-MergeRecord <haupt-checkout> <voller hash> <ziel>
+#     -> $true, wenn irgendein Beleg (alle Sprint- und Paket-Ordner) genau diesen vollen Hash und genau dieses Ziel nennt; wirft nie,
+#        unlesbar = kein Beleg. Das Ziel kommt beim Schreiben aus dem Register (integ_branch), beim Lesen aus dem Zweig, in den
+#        eingespielt wird; aus einem Namen gebaut wird es nirgends (ein Sammel-Zweig heisst nicht immer integ/<sprint>).
 # Schreiber: scripts/dev/sprint_merge_check.ps1 -Record. Leser: R13 in scripts/lib/rule_guards.ps1. Test: scripts/dev/rule_guards_test.ps1
 # und scripts/dev/sprint_evidence_test.ps1 (Schreiben und Lesen derselben Datei).
 
 $script:MergeRecordName = '^[A-Za-z0-9][A-Za-z0-9._-]*$'
+$script:MergeRecordTarget = '^integ/[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*$'
 
 function Get-MergeRecordPath([string]$Main, [string]$Sprint, [string]$Paket, [string]$Head) {
     foreach ($n in $Sprint, $Paket) { if ($n -notmatch $script:MergeRecordName) { throw "Name '$n' taugt nicht als Ordner eines Belegs" } }
@@ -16,24 +19,26 @@ function Get-MergeRecordPath([string]$Main, [string]$Sprint, [string]$Paket, [st
     return (Join-Path $Main ".claude\sprint\belege\$Sprint\$Paket\einspielen-$($Head.Substring(0, 12)).json")
 }
 
-function ConvertTo-MergeRecordText([string]$Sprint, [string]$Paket, [string]$Zweig, [string]$Head, [string]$Zeit) {
-    $o = [ordered]@{ art = 'einspielen'; sprint = $Sprint; paket = $Paket; zweig = $Zweig; head = $Head; zeit = $Zeit }
+function ConvertTo-MergeRecordText([string]$Sprint, [string]$Paket, [string]$Zweig, [string]$Head, [string]$Zeit, [string]$Target) {
+    if ($Target -cnotmatch $script:MergeRecordTarget -or $Target -match '\.\.') { throw "Ziel '$Target' ist kein Sammel-Zweig integ/..." }
+    $o = [ordered]@{ art = 'einspielen'; sprint = $Sprint; paket = $Paket; zweig = $Zweig; head = $Head; target = $Target; zeit = $Zeit }
     return (($o | ConvertTo-Json -Depth 3).Replace("`r`n", "`n") + "`n")
 }
 
 function Test-MergeRecord([string]$Main, [string]$Head, [string]$Target) {
     try {
-        if ($Target -notmatch '^integ/(.+)$') { return $false }
-        $sprint = $Matches[1]
-        if ($sprint -notmatch $script:MergeRecordName -or $Head -notmatch '^[0-9a-f]{40}$' -or -not $Main) { return $false }
-        $dir = Join-Path $Main ".claude\sprint\belege\$sprint"
+        if ($Target -cnotmatch $script:MergeRecordTarget -or $Target -match '\.\.' -or $Head -notmatch '^[0-9a-f]{40}$' -or -not $Main) { return $false }
+        $dir = Join-Path $Main '.claude\sprint\belege'
         if (-not [System.IO.Directory]::Exists($dir)) { return $false }
-        foreach ($pk in [System.IO.Directory]::GetDirectories($dir)) {
-            $f = Join-Path $pk "einspielen-$($Head.Substring(0, 12)).json"
-            if (-not [System.IO.File]::Exists($f)) { continue }
-            try { $r = [System.IO.File]::ReadAllText($f, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -DateKind String } catch { continue }
-            if ("$($r.art)" -ceq 'einspielen' -and "$($r.head)" -ceq $Head -and "$($r.sprint)" -ceq $sprint -and
-                "$($r.paket)" -ceq [System.IO.Path]::GetFileName($pk)) { return $true }
+        $name = "einspielen-$($Head.Substring(0, 12)).json"
+        foreach ($sp in [System.IO.Directory]::GetDirectories($dir)) {
+            foreach ($pk in [System.IO.Directory]::GetDirectories($sp)) {
+                $f = Join-Path $pk $name
+                if (-not [System.IO.File]::Exists($f)) { continue }
+                try { $r = [System.IO.File]::ReadAllText($f, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -DateKind String } catch { continue }
+                if ("$($r.art)" -ceq 'einspielen' -and "$($r.head)" -ceq $Head -and "$($r.target)" -ceq $Target -and
+                    "$($r.sprint)" -ceq [System.IO.Path]::GetFileName($sp) -and "$($r.paket)" -ceq [System.IO.Path]::GetFileName($pk)) { return $true }
+            }
         }
         return $false
     } catch { return $false }

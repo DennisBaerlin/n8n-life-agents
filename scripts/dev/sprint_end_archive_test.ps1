@@ -32,7 +32,9 @@ function Run([string[]]$More = @()) {
 }
 
 $box = Join-Path ([IO.Path]::GetTempPath()) ('sprint_end_archive_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-$stand = "# Stand`nSprint: S99`nSprint-Start: 2030-01-01 10:00`n`n## Sperren (was)`n- erfundene Sperre`n`n## Merge-Reihenfolge`n- erfundener Zweig`n`n## Sessions`n- nicht in die Uebergabe`n`n## Wartet auf den Owner`n- erfundene Frage`n"
+$stand = "# Stand`nSprint: S99`nSprint-Start: 2030-01-01 10:00`n`n## Sperren (was)`n- erfundene Sperre`n`n## Merge-Reihenfolge`n- erfundener Zweig`n`n## Sessions`n- nicht in die Uebergabe`n- W1 local_w1: bleibt: erfundener Grund`n`n## Wartet auf den Owner`n- erfundene Frage`n"
+# Stand mit Kopfzeilen bleibt:/Owner klärt: und Abschnitt Offene Fragen an den Owner, ohne ## Sperren und die anderen Abschnitte.
+$standNew = "# Stand`nSprint: S95`nSprint-Start: 2030-02-01 10:00`nbleibt: feat/erfunden-x (erfunden)`nOwner klärt: feat/erfunden-y`n`n## Sprint-Umfang`n- erfunden`n`n## Offene Fragen an den Owner`n- erfundene offene Frage`n"
 $arch = '.local\sprint-archive\s99'
 try {
     Set-BoxFile '.claude\plans\leitung-stand.md' $stand
@@ -41,6 +43,24 @@ try {
     Set-BoxFile '.claude\plans\s99\plan-x-2.md' 'anderer erfundener Plan'
     Set-BoxFile '.claude\sprint\s99.json' '{ "sprint": "s99", "pakete": [ { "paket": "x", "state": "laeuft" }, { "paket": "y", "state": "fertig" } ] }'
     Set-BoxFile '.local\BACKLOG.md' "- [Fund] 2030-01-02 | test | spaeterer Fund`n- [Story] 2030-01-01 | test | erfundene Story`n- [Fund, eilig] 2030-01-03 | test | eiliger Fund`n"
+
+    Write-Host 'Ohne Zahlen, Vergleich und Aufraeum-Liste keine Uebergabe:'
+    $parts = [ordered]@{ 'numbers.txt' = 'sprint_end_numbers.ps1'; 'compare.txt' = 'sprint_end_compare.ps1'; 'cleanup.txt' = 'sprint_end_cleanup_card.ps1' }
+    $r = Run
+    Check 'keiner da: Exit 2, keine Uebergabe, je Teil der Befehl' ($r.Code -eq 2 -and -not (Get-BoxText '.claude\sprint\handover.md') -and
+        @($parts.Values | Where-Object { $r.Text -like "*fehlt im Archiv. Anlegen mit .\scripts\dev\$_*" }).Count -eq 3) "(Exit $($r.Code): $($r.Text))"
+    Check 'Stand, Tagebuch und Register sind trotzdem kopiert' ((Get-BoxText "$arch\leitung-stand.md") -ceq $stand -and (Get-BoxText "$arch\register.json"))
+    foreach ($gone in $parts.Keys) {
+        foreach ($n in $parts.Keys) {
+            $f = Join-Path $box "$arch\$n"
+            if ($n -eq $gone) { Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue } else { Set-BoxFile "$arch\$n" "erfunden: $n`n" }
+        }
+        $r = Run
+        Check "nur $gone fehlt: Exit 2, keine Uebergabe, nennt $($parts[$gone])" ($r.Code -eq 2 -and -not (Get-BoxText '.claude\sprint\handover.md') -and
+            $r.Text -like "*$gone fehlt*$($parts[$gone])*" -and @($parts.Keys | Where-Object { $r.Text -like "*$_ fehlt*" }).Count -eq 1) "(Exit $($r.Code): $($r.Text))"
+    }
+    Set-BoxFile "$arch\cleanup.txt" "erfunden: cleanup.txt`n"
+    Set-BoxFile "$arch\compare~2.txt" "erfunden: neuerer Vergleich`n"
 
     Write-Host 'Vor G1 ohne neues Tagebuch:'
     $r = Run
@@ -52,7 +72,11 @@ try {
     Check 'Funde mit Alter, der eilige zuerst' ($u -and $u.IndexOf('eiliger Fund') -ge 0 -and $u.IndexOf('eiliger Fund') -lt $u.IndexOf('spaeterer Fund') -and $u -match '\d+ Tage')
     Check 'eine Story ist kein Fund' ($u -notlike '*erfundene Story*') "($u)"
     Check 'offenes Paket genannt, fertiges nicht'($u -like '*s99-x: laeuft*' -and $u -notlike '*s99-y*')
-    Check 'Zahlen: nicht gemessen' ($u -like '*nicht gemessen*')
+    Check 'alle drei da: Zahlen, juengster Vergleich und Aufraeumen stehen in der Uebergabe' ($u -match '(?s)## Zahlen \(numbers\.txt, \d{4}-\d{2}-\d{2} \d{2}:\d{2}\)\nerfunden: numbers\.txt' -and
+        $u -match '(?s)## Regel-Abgleich \(compare~2\.txt, [^)]+\)\nerfunden: neuerer Vergleich' -and $u -match '(?s)## Aufräumen \(cleanup\.txt, [^)]+\)\nerfunden: cleanup\.txt') "($u)"
+    Check 'Stand mit ## Sperren: bleibt:-Zeile mitten in einem nicht uebernommenen Abschnitt geht mit' ($u -match '(?s)## Bleibt / Owner klärt \(aus dem Stand\)\n- W1 local_w1: bleibt: erfundener Grund') "($u)"
+    Check 'Stand ohne offene Fragen: (keine)' ($u -match '(?s)## Offene Fragen an den Owner \(aus dem Stand\)\n\(keine\)') "($u)"
+    Check 'ohne Liste: Abschnitt Geschuetzte Zweige sagt es' ($u -match '(?s)## Geschützte Zweige \(aus \.local/protected-branches\.txt\)\nListe fehlt') "($u)"
 
     Write-Host 'Nichts wird ueberschrieben:'
     Set-BoxFile '.claude\plans\leitung-stand.md' ($stand + "- nachgetragen`n")
@@ -75,6 +99,19 @@ try {
     $r = Run @('-Sprint', 's98')
     Check 'kaputte Kette: Exit 1 und kein Archiv' ($r.Code -eq 1 -and -not (Test-Path (Join-Path $box '.local\sprint-archive\s98'))) "(Exit $($r.Code): $($r.Text))"
     Set-BoxFile '.claude\sprint\tagebuch.md' $diary
+
+    Write-Host 'Stand ohne ## Sperren:'
+    Set-BoxFile '.claude\plans\leitung-stand.md' $standNew
+    Set-BoxFile '.local\protected-branches.txt' "# erfundene Liste`nfeat/erfunden-z | erfundener Grund`n"
+    foreach ($n in $parts.Keys) { Set-BoxFile ".local\sprint-archive\s95\$n" "erfunden: $n`n" }
+    $r = Run
+    $u = Get-BoxText '.claude\sprint\handover.md'
+    Check 'Exit 0, Uebergabe fuer S95' ($r.Code -eq 0 -and $u -like '*Sprint S95*') "(Exit $($r.Code): $($r.Text))"
+    Check 'offene Frage an den Owner steht in der Uebergabe' ($u -match '(?s)## Offene Fragen an den Owner \(aus dem Stand\)\n- erfundene offene Frage') "($u)"
+    Check 'Kopfzeilen bleibt: und Owner klärt: stehen in der Uebergabe' ($u -match '(?m)^bleibt: feat/erfunden-x' -and $u -match '(?m)^Owner klärt: feat/erfunden-y') "($u)"
+    Check 'Zeilen der privaten Liste stehen in der Uebergabe' ($u -match '(?s)## Geschützte Zweige \(aus \.local/protected-branches\.txt\)\nfeat/erfunden-z \| erfundener Grund') "($u)"
+    Check 'alte Abschnitte fehlen ohne Leerzeile' ($u -notlike '*## Sperren*' -and $u -notlike '*kein Eintrag im Stand*') "($u)"
+    Set-BoxFile '.claude\plans\leitung-stand.md' $stand
 
     Write-Host 'Fehlendes ist nie gruen:'
     Remove-Item -LiteralPath (Join-Path $box '.local\BACKLOG.md')

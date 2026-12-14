@@ -496,13 +496,19 @@ function Add-SprintSlot {
     })
 }
 
-# -State laeuft (mit -Id) oder fertig. Fertig gibt den Platz und die Port-Reservierungen frei; auch ein nie gestartetes Paket.
+# -State laeuft (mit -Id und -Branch) oder fertig. Fertig gibt den Platz und die Port-Reservierungen frei; auch ein nie gestartetes
+# Paket. Der Zweig steht ab laeuft im Register: Die Pruefung vor dem Einspielen lehnt einen anderen ab (Test-SprintMerge, Punkt zweig).
 # -Sprint: ein Paket eines frueheren Sprints (abgestuerzte Leitung) freigeben; sonst der Sprint der Leitung.
 function Set-SprintSlotState {
-    param([string]$MainRoot, [string]$SessionId, [string]$Paket, [string]$State, [string]$Id, [string]$Sprint)
+    param([string]$MainRoot, [string]$SessionId, [string]$Paket, [string]$State, [string]$Id, [string]$Sprint, [string]$Branch)
     $main = Get-SprintMainRoot $MainRoot
     $lead = Get-SprintLeadFor $main $SessionId
-    if ($State -eq 'laeuft') { Assert-SprintSessionId $Id }
+    if ($State -eq 'laeuft') {
+        Assert-SprintSessionId $Id
+        if (-not $Branch) { throw '-Branch fehlt: der Zweig der Session (aus dem Ergebnis von start_session, sonst git worktree list).' }
+        $null = & git -C $main rev-parse --verify --quiet "refs/heads/$Branch" 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "Zweig $Branch gibt es im Haupt-Checkout nicht (git worktree list zeigt den Zweig der Session)." }
+    }
     if (-not $Sprint) { $Sprint = $lead.sprint }
     if ($Sprint -cnotmatch '^s[0-9]{1,3}\z') { throw "Sprint '$Sprint' ungueltig (erwartet s<Zahl>)." }
     return (Use-SprintLock $main {
@@ -512,7 +518,14 @@ function Set-SprintSlotState {
         if (-not $entry) { throw "Paket $Paket steht nicht im Register." }
         if ($State -eq 'laeuft') {
             if ($entry.state -ne 'belegt') { throw "Paket $Paket ist $($entry.state), nicht belegt." }
+            # Ein falsch abgeschriebener Name (Zweig eines anderen Pakets) liesse sonst Punkt zweig fuer das falsche Paket gruen werden.
+            # Auch nach fertig: Ein Ersatz-Paket auf dem alten Zweig truege dessen nicht eingespielte Arbeit in seine Messung. Ob der
+            # Zweig den Abzweig enthaelt, prueft erst das Einspielen (Punkt abzweig): Eine frisch gestartete Session hat ihn hier
+            # womoeglich noch nicht geholt.
+            $other = @($reg.pakete | Where-Object { $_ -and "$($_.paket)" -cne $Paket -and "$($_.branch)" -ceq $Branch })
+            if ($other.Count) { throw "Zweig $Branch steht schon bei Paket $($other[0].paket) im Register." }
             $entry.session = $Id; $entry.laeuft_at = (Get-SprintNow)
+            $entry | Add-Member -NotePropertyName branch -NotePropertyValue $Branch -Force
         } else {
             if ($entry.state -eq 'fertig') { throw "Paket $Paket ist schon fertig." }
             if ($entry.start) { Remove-SprintPorts $main $entry.start }
@@ -521,6 +534,59 @@ function Set-SprintSlotState {
         $entry.state = $State
         Write-SprintRegister $main $reg
         return $entry
+    })
+}
+
+# Belege der Pruefungen eines Pakets (scripts/lib/sprint_evidence.ps1); hier, weil Move-SprintBase sie vor dem Verschieben zaehlt.
+function Get-SprintEvidenceDir([string]$Main, [string]$Sprint, [string]$Paket) { return (Join-Path $Main ".claude\sprint\belege\$Sprint\$Paket") }
+# Beleg einer Pruefung am Code (<pruefung>-<stand>.json, Write-SprintEvidence): nur diese haengen an der Kette ab start.commit.
+$SprintChainEvidenceRx = '^[a-z0-9_-]+-[0-9a-f]{40}\.json\z'
+
+# Abzweig eines belegten oder laufenden Pakets auf einen neueren Stand setzen, etwa nachdem ein Paket eingespielt wurde, auf dem es
+# aufbaut. Nur vor dem ersten Beleg am Code: Die Beleg-Kette beginnt bei start.commit (Get-SprintChainEnd); nach dem Verschieben
+# erreichte sie die alten Belege nicht mehr, und deren offene Funde verschwaenden ohne Ablehnen und ohne Commit. Abgelegter Plan,
+# Plan-Belege und Freigaben haengen an der Fassung des Plans, nicht am Abzweig, und sperren nicht. Der neue Stand muss Nachfahre des
+# alten und im Sammel-Zweig (Get-SprintBase) enthalten sein. Brief, Register und Fingerabdruck in einem Zug, samt Name des Abzweig-Zweigs.
+function Move-SprintBase {
+    param([string]$MainRoot, [string]$SessionId, [string]$Paket, [string]$Commit)
+    $main = Get-SprintMainRoot $MainRoot
+    $lead = Get-SprintLeadFor $main $SessionId
+    if (-not $Commit) { throw '-Commit fehlt: der neue Abzweig.' }
+    return (Use-SprintLock $main {
+        Assert-SprintLeadUnchanged $main $lead
+        $reg = Read-SprintRegister $main $lead.sprint
+        $entry = Get-SprintEntry $reg $Paket
+        if (-not $entry) { throw "Paket $Paket steht nicht im Register." }
+        if ($entry.state -notin 'belegt', 'laeuft') { throw "Paket $Paket ist $($entry.state); verschieben geht nur bei belegt oder laeuft." }
+        $dir = Get-SprintEvidenceDir $main $lead.sprint $Paket
+        $chain = @(if ([System.IO.Directory]::Exists($dir)) { [System.IO.Directory]::GetFiles($dir) | Where-Object { [System.IO.Path]::GetFileName($_) -cmatch $SprintChainEvidenceRx } })
+        if ($chain.Count) {
+            throw "Paket $Paket hat schon einen Beleg am Code ($([System.IO.Path]::GetFileName($chain[0]))): Abzweig nur vor dem ersten Beleg verschiebbar, sonst ein neues Paket."
+        }
+        $path = Join-Path $main $entry.brief
+        if (-not (Test-SprintBrief $path)) { throw "Brief von Hand geändert oder unlesbar: $path." }
+        if (-not (Test-SprintEntryUnchanged $main $entry)) { throw "Fingerabdruck weicht ab: Brief nach dem Schreiben geändert ($path)." }
+        $new = "$(& git -C $main rev-parse --verify --quiet "$Commit^{commit}" 2>$null)".Trim()
+        if ($LASTEXITCODE -ne 0 -or $new -notmatch '^[0-9a-f]{40}$') { throw "Commit $Commit nicht gefunden." }
+        $old = "$($entry.start.commit)"
+        $null = & git -C $main merge-base --is-ancestor $old $new 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "$($new.Substring(0, 12)) ist kein Nachfahre des bisherigen Abzweigs $($old.Substring(0, 12))." }
+        $base = Get-SprintBase $main $lead.sprint
+        $null = & git -C $main merge-base --is-ancestor $new $base.Commit 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "$($new.Substring(0, 12)) ist nicht in $($base.Branch) enthalten; der Abzweig kommt nur aus dem Sammel-Zweig." }
+        $briefBytes = [System.IO.File]::ReadAllBytes($path)
+        try {
+            $data = Read-SprintBrief $path
+            $data.start.commit = $new; $data.start.branch = $base.Branch
+            Write-SprintBrief $path $data
+            $entry.start.commit = $new; $entry.start.branch = $base.Branch
+            $entry | Add-Member -NotePropertyName brief_sha256 -NotePropertyValue (Get-SprintFileSha256 $path) -Force
+            Write-SprintRegister $main $reg
+        } catch {
+            [System.IO.File]::WriteAllBytes($path, $briefBytes)
+            throw
+        }
+        return [pscustomobject]@{ Entry = $entry; Old = $old; New = $new }
     })
 }
 

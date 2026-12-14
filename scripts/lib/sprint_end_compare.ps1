@@ -19,6 +19,13 @@ $SprintCloseGaps = @(
     'wer die Regeln umgehen darf (Ausnahmen)', 'Zahl der Deploy-Schlüssel', 'Namen der Umgebungs-Schlüssel', 'Rechte der Pakete im Register',
     'Repo-Einstellungen', 'Rechte der App-Kennung', 'klassische Tokens und der gh-Eintrag am Rechner')
 
+# Actions-Policies (process.json github_exceptions.actions_policies) sind ohne Anmeldung nicht lesbar (403 auch fuer die App): je eine Luecke.
+function Get-SprintCloseGaps($Def) {
+    $policies = @($Def.github_exceptions.actions_policies | Where-Object { $_ } |
+            ForEach-Object { "Actions-Policy $($_.name): Ziel $($_.target), Ereignis $($_.event), $($_.check)" })
+    return @($SprintCloseGaps) + $policies
+}
+
 function Test-SprintCloseRuleRef([object[]]$Refs, [string[]]$Patterns) { return [bool]@($Patterns | Where-Object { $Refs -ccontains $_ }).Count }
 
 function Compare-SprintCloseRulesets($Def, [object[]]$Rulesets, $Findings) {
@@ -84,7 +91,7 @@ function Compare-SprintCloseFiles([string]$Main, $Def, [bool]$Fetch, $Findings, 
     if ($remote.Code -ne 0) { $Unreadable.Add('config/process.json auf origin/main'); return }
     $there = ($remote.Out -join "`n") | ConvertFrom-Json -DateKind String
     if ((ConvertTo-Json $there.protected_zone -Depth 10 -Compress) -cne (ConvertTo-Json $Def.protected_zone -Depth 10 -Compress)) {
-        $Findings.Add('Die geschützte Zone am Rechner weicht von der auf origin/main ab (sie speist den Check regeln).')
+        $Findings.Add('Die geschützte Zone am Rechner weicht von der auf origin/main ab (sie speist den Check rule-changes).')
     }
     $owners = Invoke-SprintCloseGit $Main @('show', 'origin/main:.github/CODEOWNERS')
     if ($owners.Code -ne 0 -or -not @($owners.Out | Where-Object { $_ -match '^\*\s+\S*@\S+' }).Count) { $Findings.Add('CODEOWNERS auf origin/main hat keine Zeile für alle Dateien.') }
@@ -115,5 +122,30 @@ function Invoke-SprintCloseCompare {
     else { Compare-SprintCloseEnvironments $def @($envs.Data.environments) $fetch $funde $unlesbar $hinweise }
     Compare-SprintCloseFiles $main $def (-not $NoFetch) $funde $unlesbar
 
-    return [pscustomobject]@{ Findings = $funde.ToArray(); Unreadable = $unlesbar.ToArray(); Notes = $hinweise.ToArray(); Gaps = $SprintCloseGaps }
+    return [pscustomobject]@{ Findings = $funde.ToArray(); Unreadable = $unlesbar.ToArray(); Notes = $hinweise.ToArray(); Gaps = Get-SprintCloseGaps $def }
+}
+
+# Zeilen fuer Ausgabe und compare.txt im Archiv; eine Quelle, damit beide gleich sind.
+function Format-SprintCloseCompare($Result) {
+    "Regel-Abgleich: $($Result.Findings.Count) Fund(e), $($Result.Unreadable.Count) nicht lesbar."
+    foreach ($f in $Result.Findings) { "  FUND: $f" }
+    foreach ($u in $Result.Unreadable) { "  NICHT LESBAR: $u" }
+    foreach ($h in $Result.Notes) { "  Hinweis: $h" }
+    "  Nicht vergleichbar (ohne Anmeldung nicht lesbar): $($Result.Gaps -join '; ')."
+}
+
+# Nach dem Vergleich: Funde ins Backlog (nur mit $Record), dann die Ausgabe als compare.txt ins Archiv. Beides fuer sich: Ein unbekannter
+# Sprint verliert keine Funde, ein gescheitertes Backlog keine Ablage. -> Code (Get-SprintCloseExitCode, 2 bei jedem Fehler) und Lines.
+function Complete-SprintCloseCompare($Result, [string]$Main, [string]$Sprint, [bool]$Record, [string]$BacklogFile) {
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $out = @(Format-SprintCloseCompare $Result)
+    foreach ($l in $out) { $lines.Add($l) }
+    $code = Get-SprintCloseExitCode $Result.Findings.Count $Result.Unreadable.Count
+    if ($Record -and $Result.Findings.Count) {
+        try { Add-SprintCloseFindings @($Result.Findings | ForEach-Object { "Regel-Abgleich: $_" }) $Main $BacklogFile | ForEach-Object { $lines.Add("$_") } }
+        catch { $lines.Add("NICHT INS BACKLOG: $($_.Exception.Message)"); $code = 2 }
+    }
+    try { $lines.Add("Abgelegt: $(Save-SprintCloseArchiveText $Main $Sprint 'compare.txt' $out)") }
+    catch { $lines.Add("NICHT ABGELEGT: $($_.Exception.Message)"); $code = 2 }
+    return [pscustomobject]@{ Code = $code; Lines = $lines.ToArray() }
 }

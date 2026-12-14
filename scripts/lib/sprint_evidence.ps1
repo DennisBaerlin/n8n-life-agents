@@ -56,7 +56,6 @@ function Get-SprintDistance([string]$Dir, [string]$Commit) { return [int]("$(Inv
 
 # --- Paket, Plan, Belege ---
 
-function Get-SprintEvidenceDir([string]$Main, [string]$Sprint, [string]$Paket) { return (Join-Path $Main ".claude\sprint\belege\$Sprint\$Paket") }
 function Get-SprintPlanPath([string]$Main, [string]$Sprint, [string]$Paket) { return (Join-Path $Main ".claude\plans\$Sprint\plan-$Paket.md") }
 function Get-SprintMainDef([string]$Main) { return (Get-ProcessDef (Join-Path $Main 'config\process.json')) }
 
@@ -259,6 +258,7 @@ function Test-SprintMerge([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
     $start = "$($pk.Brief.start.commit)"
     $head = "$(& git -C $pk.Main rev-parse --verify --quiet "refs/heads/$Zweig^{commit}" 2>$null)".Trim()
     if ($LASTEXITCODE -ne 0 -or $head -notmatch '^[0-9a-f]{40}$') { & $add 'zweig' "Zweig $Zweig nicht gefunden"; return (& $done) }
+    if ($pk.Entry.branch) { & $add 'zweig' $(if ("$($pk.Entry.branch)" -cne $Zweig) { "geprüft würde $Zweig, im Register steht $($pk.Entry.branch)" }) }
     if (-not (Test-SprintAncestor $pk.Main $start $head)) { & $add 'abzweig' "Abzweig $($start.Substring(0, 12)) des Briefs ist kein Vorfahre von $Zweig"; return (& $done) }
     & $add 'abzweig' $null
 

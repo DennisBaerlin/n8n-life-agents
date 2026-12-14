@@ -1004,7 +1004,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_required_run_test.ps1
         pass_filenames: false
-        files: ^(scripts/(lib/(ci_required_run|main_push)|dev/ci_required_run_test)\.ps1|\.github/workflows/(free-gates|genericity)\.yml)$
+        files: ^(scripts/(lib/(ci_required_run|main_push|rule_changes|process|glob|git_sandbox)|dev/ci_required_run_test)\.ps1|\.github/workflows/(free-gates|genericity)\.yml)$
 
       - id: rule-changes-test
         priority: 10

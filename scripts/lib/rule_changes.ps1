@@ -51,18 +51,27 @@ function Get-RuleDiffLines {
     return , $out
 }
 
-# Geaenderte Dateien fuer $Range, roh per -z ueber --output und nur an NUL geteilt: Ueber die pwsh-Ausgabe (wie Get-GitChangedFiles
-# in ci_required_run.ps1) wuerde ein \r im Namen zu einer Teilung, der Name kaeme verfaelscht an und zaehlte nicht als Regel-Datei.
-# -> @{ Files (nur gueltiges UTF-8); NotUtf8 (locker gelesen) }
+# Geaenderte Dateien fuer $Range, roh per -z ueber --output: Ueber die pwsh-Ausgabe wuerde ein \r im Namen zu einer Teilung, der
+# Name kaeme verfaelscht an und zaehlte nicht als Regel-Datei. -> @{ Files (nur gueltiges UTF-8); NotUtf8 (locker gelesen) }
 function Get-RuleChangedFiles([string]$Range) {
+    $names = ConvertFrom-RuleNameList (Get-GitDiffNameBytes @($Range))
+    return [pscustomobject]@{ Files = $names.Ok.ToArray(); NotUtf8 = $names.NotUtf8.ToArray() }
+}
+
+# Bytes von `git diff --name-only -z` fuer $Range (ein oder zwei Staende, auch mit -- und Pfadangabe), ueber --output in eine Datei
+# statt ueber die pwsh-Ausgabe (die teilt an \r und dekodiert in der Konsolen-Codepage). Teilen an NUL: ConvertFrom-RuleNameList.
+# Wirft bei Exit-Code != 0. Leser auch fuer Get-GitChangedFiles (ci_required_run.ps1).
+function Get-GitDiffNameBytes([Parameter(Mandatory)][string[]]$Range) {
     $out = [System.IO.Path]::GetTempFileName()
     try {
-        & git -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --name-only -z "--output=$out" $Range
-        if ($LASTEXITCODE -ne 0) { throw "git diff $Range failed" }
-        $bytes = [System.IO.File]::ReadAllBytes($out)
+        & git -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --name-only -z "--output=$out" @Range
+        if ($LASTEXITCODE -ne 0) {
+            # Die Meldung nennt nur die Staende vor --, keinen Dateinamen der Anfrage (fremder Text).
+            $i = [Array]::IndexOf($Range, '--'); $revs = @($Range | Select-Object -First $(if ($i -ge 0) { $i } else { $Range.Count }))
+            throw "git diff --name-only $($revs -join ' ') failed"
+        }
+        return , [System.IO.File]::ReadAllBytes($out)
     } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
-    $names = ConvertFrom-RuleNameList $bytes
-    return [pscustomobject]@{ Files = $names.Ok.ToArray(); NotUtf8 = $names.NotUtf8.ToArray() }
 }
 
 # Namen aus `git ... --name-only -z`, streng als UTF-8 und ohne BOM-Erkennung (ReadAllText schnitte ein U+FEFF am Anfang ab).
@@ -238,11 +247,10 @@ function Invoke-RuleCheck {
             foreach ($f in $ordered) {
                 $bytes = Get-RuleFileDiff $range @(":(literal)$f") $out
                 if ([System.Text.Encoding]::Latin1.GetString($bytes).Contains("`ndiff --git ")) {
-                    & git -c core.quotepath=off diff --no-ext-diff --no-renames --name-only -z "--output=$out" $range -- ":(literal)$f"
-                    if ($LASTEXITCODE -ne 0) { throw "git diff --name-only $range failed for one file" }
                     # Reihenfolge der Abschnitte ist gefragt, darum ohne Teilung in gueltig/ungueltig: Locker gelesen genuegt, ein Name
                     # unter $f/ ist nie gleich $f.
-                    $own = [System.Text.UTF8Encoding]::new($false, $false).GetString([System.IO.File]::ReadAllBytes($out)).Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
+                    $names = Get-GitDiffNameBytes @($range, '--', ":(literal)$f")
+                    $own = [System.Text.UTF8Encoding]::new($false, $false).GetString($names).Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
                     $bytes = Select-RuleOwnSections $bytes $own $f
                 }
                 # Eine geaenderte Datei hat immer mindestens den Kopf "diff --git"; leer heisst, der Name traf nichts (still waere das

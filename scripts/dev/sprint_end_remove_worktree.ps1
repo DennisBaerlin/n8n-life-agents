@@ -11,7 +11,8 @@
 # Bibliothek: scripts/lib/sprint_end_cleanup.ps1. Test: scripts/dev/sprint_end_cleanup_test.ps1.
 # Usage: .\scripts\dev\sprint_end_remove_worktree.ps1 -Path <Ordner>[,<Ordner>...]              (Probelauf)
 #        .\scripts\dev\sprint_end_remove_worktree.ps1 -Path <Ordner>[,<Ordner>...] -Remove
-#        Mehrere Ordner als Komma-Liste: pwsh -File uebergibt -Path a,b als einen Text, darum teilt das Skript selbst.
+#        Mehrere Ordner als Komma-Liste voller Pfade (pwsh -File uebergibt -Path a,b als einen Text, darum teilt das Skript selbst);
+#        ein einzelner Ordner darf relativ sein. Ein vorhandener Ordner mit Komma im Namen bleibt ganz.
 #        -Sprint s12 ueberschreibt die Zeile "Sprint:" des Stands; -MainRoot, -AppRoot nur fuer den Test.
 # Exit-Code 0 = alle entfernt (Probelauf: alle waeren entfernbar), 1 = mindestens einer bleibt, 2 = mindestens ein Fehler.
 param([Parameter(Mandatory)][string[]]$Path, [switch]$Remove, [string]$Sprint, [string]$MainRoot, [string]$AppRoot)
@@ -64,9 +65,9 @@ try {
     Write-Output "FEHLER: $($_.Exception.Message)"
     exit 2
 }
-# Ein vorhandener Ordner mit Komma im Namen bleibt ganz. In einer Liste muss jedes Stueck ein voller Pfad sein: Sonst koennte ein Teil
-# eines Namens mit Komma einen anderen, echten Ordner treffen. Doppelt genannte Ordner (anders geschrieben) zaehlen einmal. Ein falsches
-# Stueck ist ein Fehler fuer sich und haelt die uebrigen nicht auf.
+# In einer Liste muss jedes Stueck ein voller Pfad sein: Sonst koennte ein Teil eines Namens mit Komma einen anderen, echten Ordner
+# treffen; ein relatives Stueck verwirft darum den ganzen Eintrag. Ein voller Pfad, der sich nicht aufloesen laesst, ist ein Fehler fuer
+# sich, die uebrigen laufen weiter. Doppelt genannte Ordner (anders geschrieben) zaehlen einmal.
 $worst = 0
 $targets = [System.Collections.Generic.List[string]]::new()
 foreach ($item in $Path) {

@@ -135,9 +135,9 @@ try {
     Check 'andere Ausgabe: compare~2.txt, die erste bleibt' ($file -like '*compare~2.txt' -and [System.IO.File]::ReadAllText($expected) -ceq (($first -join "`n") + "`n")) "($file)"
     $file = Save-SprintCloseArchiveText $sandbox 's99' 'compare.txt' @(Format-SprintCloseCompare (Run $t))
     Check 'gleiche Ausgabe noch einmal: keine dritte Datei' ($file -like '*compare~2.txt' -and -not (Test-Path (Join-Path $sandbox '.local\sprint-archive\s99\compare~3.txt'))) "($file)"
-    [System.IO.File]::SetLastWriteTime($file, [datetime]'2030-01-01')
+    [System.IO.File]::SetLastWriteTime($file, [datetime]'2000-01-01')
     $null = Save-SprintCloseArchiveText $sandbox 's99' 'compare.txt' @(Format-SprintCloseCompare (Run $t))
-    Check 'gleiche Ausgabe: die Datei traegt die Zeit dieses Laufs' (([datetime]::Now - [System.IO.File]::GetLastWriteTime($file)).TotalMinutes -lt 5)
+    Check 'gleiche Ausgabe: die Datei traegt die Zeit dieses Laufs' ([Math]::Abs(([datetime]::Now - [System.IO.File]::GetLastWriteTime($file)).TotalMinutes) -lt 5)
 
     Write-Host 'Abschluss: Funde vor der Ablage, beides fuer sich:'
     $fake = [pscustomobject]@{ Findings = @('erfundene Abweichung'); Unreadable = @(); Notes = @(); Gaps = @('erfunden') }

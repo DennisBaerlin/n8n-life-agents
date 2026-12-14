@@ -66,8 +66,12 @@ function Save-SprintCloseArchiveText([string]$Main, [string]$Sprint, [string]$Na
     [System.IO.Directory]::CreateDirectory((Split-Path $destination -Parent)) | Out-Null
     $text = (@($Lines) -join "`n") + "`n"
     $s = Get-SprintCloseArchiveSeries $destination
-    # Gleicher Inhalt: keine neue Datei, aber die Zeit des Laufs, denn die Uebergabe zeigt sie als Zeitpunkt der Pruefung.
-    if ($s.Last -and (Read-SprintText $s.Last) -ceq $text) { [System.IO.File]::SetLastWriteTime($s.Last, [datetime]::Now); return $s.Last }
+    # Gleicher Inhalt: keine neue Datei, aber die Zeit des Laufs, denn die Uebergabe zeigt sie als Zeitpunkt der Pruefung. Sperrt ein
+    # anderes Programm die Datei, bleibt die alte Zeit: Der Inhalt liegt ja schon da.
+    if ($s.Last -and (Read-SprintText $s.Last) -ceq $text) {
+        try { [System.IO.File]::SetLastWriteTime($s.Last, [datetime]::Now) } catch { Write-Verbose "Zeit nicht gesetzt: $($_.Exception.Message)" }
+        return $s.Last
+    }
     [System.IO.File]::WriteAllText($s.Next, $text, $SprintCloseUtf8)
     return $s.Next
 }

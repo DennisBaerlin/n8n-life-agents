@@ -907,13 +907,26 @@ repos:
         pass_filenames: false
         files: ^scripts/(desktop_paths_lint|lib/main_push|lib/git_names|lib/test_common|dev/desktop_paths_lint_test)\.ps1$
 
+      - id: hook-path-lint-first
+        # der Lint allein (rund 12 s) vor allen Test-Haken und mit Abbruch: ein Test mit nacktem git (Regel H) liefe in derselben
+        # Gruppe sonst schon unter GIT_DIR des Commits und schriebe ins echte Repo, bevor der Lint den Commit ablehnt (Regel J).
+        # Seine eigenen Faelle laufen danach im Haken hook-path-lint.
+        # read-ok: scripts/dev -- gelesen werden nur scripts/dev/*_test.ps1 ohne Unterordner, die der Filter mit scripts/dev/[^/]+\.ps1 trifft
+        # ls-files-ok: fragt nur, ob .claude/settings.local.json getrackt ist (sonst gitignored); die settings-Dateien deckt der Filter ueber .claude/settings.json
+        priority: 2
+        fail_fast: true
+        name: hook_path_lint first (the lint alone, before every test hook and stopping the commit - a test with a bare git call would otherwise already run under the commit's GIT_DIR)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/hook_path_lint.ps1
+        pass_filenames: false
+        files: ^(\.claude/(settings\.json|hooks/.*)|\.pre-commit-config\.yaml|scripts/(hook_path_lint|dev/[^/]+)\.ps1)$
       - id: hook-path-lint
         priority: 10
         name: hook_path_lint (every hook command in .claude/settings.json is anchored and names an existing file; every file in .claude/hooks is registered, has a test and a commit hook running it; every commit check starts pwsh unless the lint names a reason; hook scripts read stdin as UTF-8; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_path_lint_test.ps1
         pass_filenames: false
-        files: ^(\.claude/(settings\.json|hooks/.*)|\.pre-commit-config\.yaml|scripts/(hook_path_lint|dev/[^/]+|lib/test_common)\.ps1)$
+        files: ^scripts/(hook_path_lint|dev/hook_path_lint_test|lib/test_common)\.ps1$
 
       # Waechter-Block: Begleit-Hooks, Worktree-Pruefung, Skill-Verweise.
       - id: session-hook-test
@@ -1568,7 +1581,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lage_test.ps1
         pass_filenames: false
-        files: ^scripts/dev/lage(_test)?\.ps1$
+        files: ^scripts/(dev/lage(_test)?|lib/git_sandbox)\.ps1$
 
       - id: commit-checked-test
         priority: 10

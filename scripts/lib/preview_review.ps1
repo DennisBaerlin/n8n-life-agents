@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# preview_review.ps1 -- Vorschau-Stempel (Charta 1, Skill /build-ui §5): Eine Vorschau (Bilder, Vergleichs-Seite) geht erst an den
+# preview_review.ps1 -- Vorschau-Stempel (Charta 1, Skill /build-ui §4): Eine Vorschau (Bilder, Vergleichs-Seite) geht erst an den
 # Owner, wenn der Pruef-Agent ui-review sie gelesen hat. Stempel schreibt nur scripts/preview_review_stamp.ps1; die Sperre davor
 # ist .claude/hooks/enforce_preview_review.ps1. Test: scripts/dev/preview_review_stamp_test.ps1.
 #

@@ -1,28 +1,12 @@
 #Requires -Version 7.6
 # ci_required_run.ps1 -- Urteile fuer die Pflicht-Laeufe free-gates und genericity am Hauptstand, getrennt von GitHub, damit
-# scripts/dev/ci_required_run_test.ps1 sie an erfundenen Eingaben prueft. Dot-sourcen; laedt main_push.ps1 (Pfad-Filter) und
-# rule_changes.ps1 (Namens-Leser, mit process.ps1 und glob.ps1).
+# scripts/dev/ci_required_run_test.ps1 sie an erfundenen Eingaben prueft. Dot-sourcen; laedt main_push.ps1 (Pfad-Filter und
+# Namens-Leser git_names.ps1, Get-GitChangedFiles).
 # Die Laeufe starten bei jeder Anfrage ohne Pfad-Filter (sonst bliebe ein Pflicht-Check haengen); welche Anfrage den grossen Lauf braucht,
 # entscheidet Get-CiRunGate mit demselben Filter, den der push-Ausloeser der Ablauf-Datei traegt (eine Stelle fuer die Pfad-Listen, die
 # auch main_push_guard und push_branch lesen). Get-CiRequiredResult ist das Urteil der Sammel-Jobs free-gates-result/genericity-result,
 # die als Pflicht-Checks im Ruleset stehen.
-. (Join-Path $PSScriptRoot 'main_push.ps1')
-. (Join-Path $PSScriptRoot 'rule_changes.ps1')   # Get-GitDiffNameBytes, ConvertFrom-RuleNameList: derselbe Leser wie der Check rule-changes
-
-# Geaenderte Dateien zwischen zwei Staenden, roh per -z: ohne -z setzt git Namen mit ", \ oder Steuerzeichen in Anfuehrungszeichen
-# mit Escapes (auch mit core.quotepath=off), und kein Pfad-Muster traefe sie. -> @{ Ok; Files }
-function Get-GitChangedFiles([Parameter(Mandatory)][string[]]$Range) {
-    try { $bytes = Get-GitDiffNameBytes $Range }
-    catch { Write-Warning "Geaenderte Dateien nicht lesbar: $($_.Exception.Message)"; return [pscustomobject]@{ Ok = $false; Files = @() } }
-    return [pscustomobject]@{ Ok = $true; Files = ConvertTo-CiChangedFiles $bytes }
-}
-
-# Namen fuer den Pfad-Filter: Auch ein Name ohne gueltiges UTF-8 zaehlt, locker gelesen (U+FFFD); sein Ordner bleibt lesbar und
-# trifft den Pfad-Filter.
-function ConvertTo-CiChangedFiles([byte[]]$Bytes) {
-    $n = ConvertFrom-RuleNameList $Bytes
-    return , [string[]]@($n.Ok; $n.NotUtf8)
-}
+. (Join-Path $PSScriptRoot 'main_push.ps1')   # laedt git_names.ps1: Get-GitChangedFiles, derselbe Leser wie der Check rule-changes
 
 # Braucht diese Anfrage den Pruef-Teil? Nur pull_request entscheidet hier: push auf main filtert der Ausloeser selbst, ein Handstart
 # laeuft immer. $Files = geaenderte Dateien der Anfrage; $FilesOk = $false (Diff unlesbar) oder ein unlesbarer Filter heisst Pruef-Teil.

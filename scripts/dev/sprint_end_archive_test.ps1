@@ -124,6 +124,7 @@ try {
     Set-PartAge 's99' 1
     $r = Run
     Check 'alle drei juenger: Exit 0, Uebergabe geschrieben' ($r.Code -eq 0 -and (Get-BoxText '.claude\sprint\handover.md') -and $r.Text -notlike '*Reihenfolge nicht*') "(Exit $($r.Code): $($r.Text))"
+    Check 'mit Massstab: kein Satz zur Reihenfolge in der Uebergabe' ((Get-BoxText '.claude\sprint\handover.md') -notlike '*Reihenfolge nicht*')
 
     Write-Host 'Stand ohne ## Sperren:'
     Set-BoxFile '.claude\plans\leitung-stand.md' $standNew
@@ -139,6 +140,7 @@ try {
     Set-PartAge 's95' -60
     $r = Run
     Check 'Einspielen eines anderen Sprints zaehlt nicht; ohne integ-Zweig: Hinweis, Exit 0' ($r.Code -eq 0 -and $r.Text -like '*Reihenfolge nicht geprüft*') "(Exit $($r.Code): $($r.Text))"
+    Check 'ohne Massstab: der Satz steht in der Uebergabe-Datei' ((Get-BoxText '.claude\sprint\handover.md') -like '*Reihenfolge nicht geprüft: kein Einspielen von s95*') "($(Get-BoxText '.claude\sprint\handover.md'))"
     & git -C $box init -q -b integ/s95
     & git -C $box -c user.name=erfunden -c user.email=erfunden@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m erfunden
     $r = Run

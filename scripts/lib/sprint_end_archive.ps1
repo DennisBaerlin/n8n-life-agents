@@ -85,7 +85,8 @@ function Invoke-SprintCloseArchive {
     $lines.Add("Archiv: $dir ($($copies.Count) Datei(en))")
 
     $merged = Get-SprintCloseLastMerge $main $info.Name
-    if (-not $merged) { $lines.Add("Reihenfolge nicht geprüft: kein Einspielen von $($info.Name) im Tagebuch und kein Zweig integ/$($info.Name).") }
+    $unordered = if (-not $merged) { "Reihenfolge nicht geprüft: kein Einspielen von $($info.Name) im Tagebuch und kein Zweig integ/$($info.Name)." }
+    if ($unordered) { $lines.Add($unordered) }
     $parts = @{}
     $stale = [System.Collections.Generic.List[string]]::new()
     foreach ($n in $SprintCloseRequiredParts.Keys) {
@@ -105,6 +106,8 @@ function Invoke-SprintCloseArchive {
     $u.Add("Archiv: $dir")
     $u.Add("Stand (Kopie): $($copies['leitung-stand.md']). Die neue Sprint-Leitung schreibt den Stand neu.")
     $u.Add($(if ($hasDiary) { "Tagebuch: läuft als eine Datei weiter (Kopie: $($copies['tagebuch.md']))." } else { "Altes Tagebuch (Kopie): $($copies['leitung-journal.md'])." }))
+    # Die naechste Leitung liest nur die Datei: Ohne Massstab steht dort, dass die Reihenfolge nicht geprueft ist.
+    if ($unordered) { $u.Add($unordered) }
 
     foreach ($p in @(@('## Zahlen', 'numbers.txt'), @('## Regel-Abgleich', 'compare.txt'), @('## Aufräumen', 'cleanup.txt'))) {
         $when = [System.IO.File]::GetLastWriteTime($parts[$p[1]]).ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)

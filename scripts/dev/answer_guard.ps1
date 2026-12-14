@@ -4,7 +4,7 @@
 # (bzw. ein GitHub-Lauf auf integ/*, main oder einem Tag laeuft), ohne dass eine Hintergrund-Aufgabe dieser Session lebt
 # oder unter "Wartet auf dich" einen echten Punkt nennt, ohne im Zug eine Karte oder PushNotification zu schicken
 # oder den Play-Knopf nicht im Schlusstext hat (Regeln 1 bis 6: scripts/lib/answer_guard.ps1). Liest das Protokoll aus transcript_path (Hook-Eingabe auf stdin). Nur in der Leit-Session
-# (CLAUDE_CODE_HOST_SESSION_ID = Zeile 1 von .claude/lead_session.txt im Haupt-Checkout); still bei Fehlern. Haelt nur einmal je
+# (CLAUDE_CODE_HOST_SESSION_ID = angemeldete Leitung im Haupt-Checkout, scripts/lib/session_role.ps1); still bei Fehlern. Haelt nur einmal je
 # Zug an (stop_hook_active): Die Meldung sagt, was fehlt, die Korrektur folgt im selben Zug; in dieser Korrekturrunde haelt er nur
 # noch fuer den Play-Knopf an (Regel 6, hoechstens zweimal), merkt sich aber eine geschickte Karte/Push fuer den Owner-Punkt (Merker .local/answer_guard_merker_<session>.json, Regel 4).
 # Usage (Hook):  pwsh -NoProfile -File scripts/dev/answer_guard.ps1   (JSON auf stdin)
@@ -27,11 +27,11 @@ try {
         $path = [string]$in.transcript_path
         $gcd = (& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
         $mainRoot = Split-Path -Parent ([string]$gcd).Trim()
-        $leadFile = Join-Path $mainRoot '.claude\lead_session.txt'
-        if (-not (Test-Path -LiteralPath $leadFile)) { exit 0 }
-        $lead = @([System.IO.File]::ReadAllLines($leadFile) | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0]
-        if (-not $lead -or $lead -ne $env:CLAUDE_CODE_HOST_SESSION_ID) { exit 0 }
-        # Merker je Session; die Kennung ist hier schon gleich Zeile 1 der Leitungs-Datei (local_...), nie ein Pfadteil.
+        . (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+        # LeadClaim: Die Regeln binden die Leitung zusaetzlich, sie gelten fuer jede Kennung, die eine Quelle als Leitung nennt.
+        if (-not (Get-SessionRole -MainRoot $mainRoot -SessionId $env:CLAUDE_CODE_HOST_SESSION_ID).LeadClaim) { exit 0 }
+        $lead = $env:CLAUDE_CODE_HOST_SESSION_ID
+        # Merker je Session; die Kennung steht hier schon in einer Leitungs-Quelle (local_...), nie ein Pfadteil.
         if ($lead -match '^local_[0-9a-f-]+$') { $memoFile = Join-Path $mainRoot ".local\answer_guard_merker_$lead.json" }
     }
     if (-not $path -or -not (Test-Path -LiteralPath $path)) { exit 0 }

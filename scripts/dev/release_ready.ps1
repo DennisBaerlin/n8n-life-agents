@@ -26,9 +26,8 @@ $ErrorActionPreference = 'Stop'
 if ($Hook) {
     try {
         $gcd = (& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
-        $lf = Join-Path (Split-Path -Parent ([string]$gcd).Trim()) '.claude\lead_session.txt'
-        $leadId = if (Test-Path -LiteralPath $lf) { @([System.IO.File]::ReadAllLines($lf) | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0] } else { '' }
-        if (-not $leadId -or $leadId -ne $env:CLAUDE_CODE_HOST_SESSION_ID) { exit 0 }
+        . (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+        if (-not (Get-SessionRole -MainRoot (Split-Path -Parent ([string]$gcd).Trim()) -SessionId $env:CLAUDE_CODE_HOST_SESSION_ID).LeadClaim) { exit 0 }
     } catch { exit 0 }
 }
 . (Join-Path $PSScriptRoot '..\lib\release_ready.ps1')
@@ -114,8 +113,7 @@ if ($Refresh) {
 
 if ($Hook) {
     try {
-        $lead = Read-FirstLine (Join-Path $mainRoot '.claude\lead_session.txt')
-        if (-not $lead -or -not $env:CLAUDE_CODE_HOST_SESSION_ID -or $lead -ne $env:CLAUDE_CODE_HOST_SESSION_ID) { exit 0 }
+        if (-not (Get-SessionRole -MainRoot $mainRoot -SessionId $env:CLAUDE_CODE_HOST_SESSION_ID).LeadClaim) { exit 0 }
         $lines = @(); $fresh = $false
         if (Test-Path -LiteralPath $cache) {
             $c = [System.IO.File]::ReadAllText($cache, $u8) | ConvertFrom-Json

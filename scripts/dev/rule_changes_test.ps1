@@ -91,9 +91,11 @@ Check 'shown_line_marks_hidden' ($sl -ceq "+a\d`tc\u{200B}d\u{3164} $([char]0x26
 $emo = [char]::ConvertFromUtf32(0x1F600)
 $bz = ConvertTo-RuleShownLine "+a\$([char]0x200B)"
 $cutEmo = ConvertTo-RuleShownLine (('x' * 9) + $emo) -Max 10
+$bz2 = ConvertTo-RuleShownLine "+a\\$([char]0x200B)"
 Check 'shown_line_stays_unambiguous' ($bz -ceq '+a\\\u{200B}' -and (ConvertTo-RuleShownLine '+a\u{200B}') -ceq '+a\\u{200B}' -and
+    $bz2 -ceq '+a\\\\\u{200B}' -and (ConvertTo-RuleShownLine '+a\\u{200B}') -ceq '+a\\\\u{200B}' -and
     (ConvertTo-RuleShownLine "+a$([char]0xFE0F)") -ceq '+a\u{FE0F}' -and (ConvertTo-RuleShownName "a$([char]0xFE0F)") -ceq 'a&#92;u&#x7B;FE0F&#x7D;' -and
-    $cutEmo -ceq (('x' * 9) + ' ... (2 more characters)')) @($bz, $cutEmo)
+    $cutEmo -ceq (('x' * 9) + ' ... (1 more characters)')) @($bz, $bz2, $cutEmo)
 # Schnitt direkt nach dem Beginn eines diff-Blocks: keine Ueberschrift ohne Eintrag, kein leerer Block.
 $pre = "## Protected zone (1)`n`n### <code>CLAUDE.md</code>`n``````diff`n"
 $r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxChars ($pre.Length + 3)

@@ -179,32 +179,34 @@ function ConvertTo-RuleShownName([string]$Name) {
     return $sb.ToString()
 }
 
-# Geaenderte Zeile im diff-Block (dort liest GitHub kein Markdown): Unsichtbares sichtbar als \u{XXXX}, Tabulator bleibt. Sonst stuende
-# im Bericht eine andere Regel als die eingespielte (Richtungswechsel, Null-Breite, \r). Ein \ bleibt, nur vor u{ wird er \\ (sonst
-# saehe der Text \u{200B} wie ein Zeichen aus); so lesen sich Regex und Pfade wie im Original. Ab $Max Zeichen gekuerzt mit Vermerk:
-# Der Text haelt ohnehin nur 60000 Zeichen, und die Zeichen-Pruefung kostet je Zeichen einen Aufruf.
+# Geaenderte Zeile im diff-Block (dort liest GitHub kein Markdown): Unsichtbares sichtbar als \u{XXXX}; Tabulator und Varianten-Waehler
+# direkt nach einem Symbol (Emoji) bleiben. Sonst stuende im Bericht eine andere Regel als die eingespielte (Richtungswechsel,
+# Null-Breite, \r). Eindeutig: Ein Lauf von \ vor u{ oder vor einer Markierung wird verdoppelt, also hat eine Markierung immer eine
+# ungerade Zahl \ vor u{, Text eine gerade; jeder andere \ bleibt, so lesen sich Regex und Pfade wie im Original. Ab $Max Zeichen
+# gekuerzt mit Vermerk: Der Text haelt ohnehin nur 60000 Zeichen, und die Zeichen-Pruefung kostet je Zeichen einen Aufruf.
 function ConvertTo-RuleShownLine([string]$Line, [int]$Max = 2000) {
-    $rest = 0
+    $tail = ''
     if ($Line.Length -gt $Max) {
         $cut = if ([char]::IsHighSurrogate($Line[$Max - 1])) { $Max - 1 } else { $Max }   # kein halbes Zeichen (sonst U+FFFD)
-        $rest = $Line.Length - $cut; $Line = $Line.Substring(0, $cut)
+        $tail = " ... ($(@($Line.Substring($cut).EnumerateRunes()).Count) more characters)"; $Line = $Line.Substring(0, $cut)
     }
-    $tail = if ($rest) { " ... ($rest more characters)" } else { '' }
-    $Line = $Line.Replace('\u{', '\\u{')
+    $Line = $Line -creplace '(\\+)(?=u\{)', '$1$1'
     if ($Line -cmatch '^[\x20-\x7E\t]*$') { return $Line + $tail }
     $runes = @($Line.EnumerateRunes())
-    # Verborgen in der Zeile: wie Test-RuleHiddenRune, aber Tabulator und Varianten-Waehler direkt nach einem Symbol (Emoji) bleiben.
     $hiddenAt = { param([int]$I) $v = $runes[$I].Value
         if ($v -eq 0x09) { return $false }
         if ($v -in 0xFE0E, 0xFE0F -and $I -gt 0 -and "$([System.Text.Rune]::GetUnicodeCategory($runes[$I - 1]))" -eq 'OtherSymbol') { return $false }
         return Test-RuleHiddenRune $runes[$I] }
     $sb = [System.Text.StringBuilder]::new()
-    for ($i = 0; $i -lt $runes.Count; $i++) {
-        $v = $runes[$i].Value
-        # Ein \ vor einer Markierung wird \\, sonst saehe "\" + Null-Breite aus wie der Text \u{200B}.
-        if ($v -eq 0x5C -and $i + 1 -lt $runes.Count -and (& $hiddenAt ($i + 1))) { $null = $sb.Append('\\') }
-        elseif (& $hiddenAt $i) { $null = $sb.Append(('\u{{{0:X4}}}' -f $v)) }
-        else { $null = $sb.Append($runes[$i].ToString()) }
+    $i = 0
+    while ($i -lt $runes.Count) {
+        if ($runes[$i].Value -eq 0x5C) {
+            $j = $i; while ($j -lt $runes.Count -and $runes[$j].Value -eq 0x5C) { $j++ }
+            $n = $j - $i; if ($j -lt $runes.Count -and (& $hiddenAt $j)) { $n *= 2 }
+            $null = $sb.Append('\' * $n); $i = $j; continue
+        }
+        if (& $hiddenAt $i) { $null = $sb.Append(('\u{{{0:X4}}}' -f $runes[$i].Value)) } else { $null = $sb.Append($runes[$i].ToString()) }
+        $i++
     }
     return $sb.ToString() + $tail
 }

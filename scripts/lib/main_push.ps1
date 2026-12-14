@@ -3,6 +3,7 @@
 # scripts/dev/main_push_guard_test.ps1 es an erfundenen Workflow-Texten und Lauf-Listen pruefen kann. Dot-sourcen;
 # braucht Get-CiWaitVerdict aus ci_wait.ps1. Get-WorkflowPushFilter und ConvertTo-PathRegex nutzt auch
 # scripts/desktop_paths_lint.ps1.
+. (Join-Path $PSScriptRoot 'git_names.ps1')   # Get-GitDiffNameBytes, ConvertTo-CiChangedFiles: Namen woertlich fuer den Pfad-Filter
 
 # Pfad-Filter eines Ausloesers (Standard push; auch pull_request) aus dem Text einer Workflow-Datei: @{ Paths; Ignore }. Die Filter stehen nur in der
 # Workflow-Datei; hier wird gelesen, nicht gespiegelt. Liest die Block-Form (push: / paths: / - 'muster'), die alle
@@ -29,10 +30,11 @@ function Get-WorkflowPushFilter([string]$YamlText, [string]$Trigger = 'push') {
     return $filter
 }
 
-# GitHub-Glob als Regex: * bleibt innerhalb eines Ordners, ** geht ueber Ordner.
+# GitHub-Glob als Regex: * bleibt innerhalb eines Ordners, ** geht ueber Ordner. (?s) und \z: Ein Zeilenumbruch im Namen bricht **
+# nicht ab, und $ traefe schon vor einem Zeilenumbruch am Ende (paths-ignore naehme "x.md`n" sonst als Ausnahme).
 function ConvertTo-PathRegex([string]$Glob) {
     $rx = [regex]::Escape($Glob) -replace '\\\*\\\*/', '(?:.*/)?' -replace '\\\*\\\*', '.*' -replace '\\\*', '[^/]*'
-    return "^$rx$"
+    return "(?s)^$rx\z"
 }
 
 # Wuerde ein Push dieser Dateien den Workflow starten? paths: eine Datei passt; paths-ignore: eine Datei faellt nicht
@@ -57,8 +59,10 @@ function Test-WorkflowTriggered($Filter, [string[]]$Files) {
 # entscheidet dann (Sperre: nicht pruefbar).
 function Get-RequiredWorkflows([string]$RepoRoot, [string]$From, [string]$To, [string[]]$Workflows = @('ci', 'free-gates', 'genericity')) {
     if (-not $From) { return $Workflows }
-    $files = @(& git -C $RepoRoot -c core.quotepath=off diff --name-only --no-renames $From $To)
-    if ($LASTEXITCODE -ne 0) { throw "git diff $From $To fehlgeschlagen" }
+    Push-Location -LiteralPath $RepoRoot
+    try { $files = ConvertTo-CiChangedFiles (Get-GitDiffNameBytes @($From, $To)) }
+    catch { throw "git diff $From $To fehlgeschlagen" }
+    finally { Pop-Location }
     $need = @()
     foreach ($wf in $Workflows) {
         $text = (& git -C $RepoRoot show "${To}:.github/workflows/$wf.yml") -join "`n"

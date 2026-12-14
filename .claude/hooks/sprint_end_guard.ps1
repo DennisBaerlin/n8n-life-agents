@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # PreToolUse-Waechter (Bash|PowerShell|Edit|Write|NotebookEdit hinter lib/guard_dispatch.ps1, dazu direkt fuer set_session_title, set_pinned,
-# clear_session, archive_session): Die Leitung uebergibt nicht, solange die Sprint-Ende-Checkliste (/leitung Abschnitt 4) etwas offen hat.
+# clear_session, archive_session): Die Leitung uebergibt nicht, solange die Sprint-Ende-Checkliste (/sprint-lead Abschnitt 7) etwas offen hat.
 # Gesperrt ist nur ein SCHREIBWEG, Lesen bleibt frei:
 #   Stand/Tagebuch nach .local/leitung-stand-archiv/ (Schritt 6)  -> verlangt Schritt 1-5 und eine Sprint-Ende-Quelle
 #   Memory sprint-*-end-handover*.md (Schritt 7)                   -> verlangt Schritt 1-6
@@ -8,8 +8,8 @@
 #   Schreibweg auf .claude/lead_session.txt                       -> verlangt Schritt 1-7
 #   Schreibweg auf die Stand-Datei leitung-stand.md, der die Zeile "Sprint:" wechselt -> nur frischer Stand nach archiviertem Vorgaenger
 #   (ein Sprint zur Zeit, Logik und Meldung: scripts/lib/sprint_end_order.ps1)
-# Wer ist die Leitung: CLAUDE_CODE_HOST_SESSION_ID = Zeile 1 von .claude/lead_session.txt im Haupt-Checkout (-Clear loescht sie nicht,
-# nur -Handover). Jede andere Session: kein Output. Fuer die Leitung fail-closed: eine kaputte Quelle (nicht lesbar) sperrt, es sei denn,
+# Wer ist die Leitung: CLAUDE_CODE_HOST_SESSION_ID = angemeldete Leitung im Haupt-Checkout (scripts/lib/session_role.ps1).
+# Jede andere Session: kein Output. Fuer die Leitung fail-closed: eine kaputte Quelle (nicht lesbar) sperrt, es sei denn,
 # der Owner hat sie per owner_vermerk.ps1 -Art sprintende entschuldigt. Kein Schalter. Logik: scripts/lib/sprint_end.ps1.
 # Parameter -LeadId/-SelfId/-DataScript/-MainRoot nur fuer den Test: scripts/dev/sprint_end_guard_test.ps1.
 # ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage; Umlaute der Meldung gehen als \u-Escape hinaus).
@@ -33,9 +33,10 @@ if (-not $action -and -not $standHit) { exit 0 }
 if (-not $MainRoot) { $MainRoot = Get-OwnerMainRoot $PSScriptRoot }
 if (-not $MainRoot) { exit 0 }
 if (-not $LeadId) {
-    $leadFile = Join-Path $MainRoot '.claude\lead_session.txt'
-    if (-not (Test-Path -LiteralPath $leadFile)) { exit 0 }
-    $LeadId = @([System.IO.File]::ReadAllLines($leadFile) | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0]
+    . (Join-Path $repo 'scripts\lib\session_role.ps1')
+    # Die Sperre bindet die Leitung: Sie gilt fuer jede Kennung, die eine Quelle als Leitung nennt, und bei unlesbarer Quelle fuer jede.
+    $sr = Get-SessionRole -MainRoot $MainRoot -SessionId $self
+    $LeadId = if ($sr.LeadClaim -or $sr.LeadError) { $self } else { $null }
 }
 if (-not $LeadId -or $LeadId -ne $self) { exit 0 }
 

@@ -278,7 +278,7 @@ if ($fails.Count -gt 0) {
   Out-Decision 'deny' "PUSH GESPERRT (Repo ist public, privacy_lint -Outgoing, Ziel '$target'): $shown. Commit-Message/Tag-Message korrigieren (Commit: amend/rebase; Tag: neu anlegen), nie --no-verify."
 }
 if ($mainFails.Count -gt 0) {
-  Out-Decision 'deny' "MAIN-PUSH GESPERRT (Skill /coordinate Abschnitt 3 *Push-Regeln*): $(@($mainFails | Sort-Object -Unique) -join '; '). Nicht umgehen; ist GitHub nicht abrufbar, pusht nur der Owner im Terminal."
+  Out-Decision 'deny' "MAIN-PUSH GESPERRT (Skill /sprint-lead Abschnitt 3): $(@($mainFails | Sort-Object -Unique) -join '; '). Nicht umgehen. Hochgeladen wird nur ueber die App. Ist GitHub nicht abrufbar, wartet der Push."
 }
 if ($ratchetFails.Count -gt 0) {
   Out-Decision 'deny' "PUSH GESPERRT (Owner-Charta 4: Grenzen nie anheben, ratchet_guard -Outgoing, Ziel '$target'): $(@($ratchetFails | Sort-Object -Unique) -join '; '). Ursache loesen oder Owner-Vermerk durch die Leitung; nicht umgehen."

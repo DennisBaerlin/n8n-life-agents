@@ -260,7 +260,7 @@ try {
     # enforce_owner_rules laedt die Charta-Sperren aus scripts/lib (Repo-Ordner ueber dem Hook-Ordner).
     New-Item -ItemType Directory -Force (Join-Path $real 'scripts\lib') | Out-Null
     # sprint_end_guard laedt scripts/lib/sprint_end.ps1 (Erkennung) und nach einem Treffer sprint_end_data.ps1 samt Bibliotheken.
-    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1', 'github_runs.ps1', 'github_app.ps1', 'sprint_end.ps1', 'sprint_end_data.ps1', 'docker_cleanup_select.ps1', 'version_pins.ps1') { Copy-Item (Join-Path $repo "scripts\lib\$l") (Join-Path $real 'scripts\lib\') }
+    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1', 'github_runs.ps1', 'github_app.ps1', 'session_role.ps1', 'sprint_end.ps1', 'sprint_end_data.ps1', 'docker_cleanup_select.ps1', 'version_pins.ps1') { Copy-Item (Join-Path $repo "scripts\lib\$l") (Join-Path $real 'scripts\lib\') }
     [System.IO.File]::WriteAllText((Join-Path $real '.claude\no_push.txt'), "x`n")
     $rh = Join-Path $real '.claude\hooks'
     # Jeder Fall muss ueber das echte Tor sperren; mit einem Tor, das alles ueberspringt, muss er durchrutschen (Gegenprobe:
@@ -300,7 +300,8 @@ try {
     # frei, die Zeile "Sprint:" nicht. sprint_end_guard laedt dafuer scripts/lib/sprint_end_order.ps1.
     Copy-Item (Join-Path $repo 'scripts\lib\sprint_end_order.ps1') (Join-Path $real 'scripts\lib\')
     New-Item -ItemType Directory -Force (Join-Path $real '.claude\plans') | Out-Null
-    [System.IO.File]::WriteAllText((Join-Path $real '.claude\lead_session.txt'), "local_1ead`n")
+    New-Item -ItemType Directory -Force (Join-Path $real '.claude\sprint') | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $real '.claude\sprint\lead.json'), "{ `"id`": `"local_1ead`", `"sprint`": `"s10`", `"since`": `"2026-01-01T00:00:00Z`" }`n")
     $standFile = Join-Path $real '.claude\plans\leitung-stand.md'
     [System.IO.File]::WriteAllText($standFile, "# Stand`nSprint: S10`nSprint-Start: 2026-12-04 11:56`n`n## Sperren`n- keine`n", $u8)
     $asLead = @{ CLAUDE_CODE_HOST_SESSION_ID = 'local_1ead' }
@@ -354,12 +355,12 @@ try {
     Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
     Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('.claude\hooks\sub_session_stamp_gate.ps1')
     foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1',
-        'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\lint_allowlist.ps1', 'build\privacy_lint_allowlist.json') {
+        'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\lint_allowlist.ps1', 'lib\session_role.ps1', 'build\privacy_lint_allowlist.json') {
         $dst = Join-Path $sandbox "scripts\$name"
         New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
         Copy-Item (Join-Path $repo "scripts\$name") $dst
     }
-    Write-SandboxFile '.gitignore' ".local/`n.env`n.claude/sub_sessions.txt`n"
+    Write-SandboxFile '.gitignore' ".local/`n.env`n.claude/sprint/`n"
     Write-SandboxFile '.env' "OWNER_CHAT_ID=12345678`n"
     Write-SandboxFile '.local\privacy_denylist.txt' "Zauberwort`n"
     Write-SandboxFile 'doc.txt' "eins`n"
@@ -367,7 +368,8 @@ try {
     Invoke-SandboxGit @('commit', '-q', '-m', 'eins')
     Invoke-SandboxGit @('remote', 'add', 'origin', $bare)
     Invoke-SandboxGit @('push', '-q', 'origin', 'main')
-    Write-SandboxFile '.claude\sub_sessions.txt' "local_kind`n"
+    # Arbeits-Session = Register-Eintrag im Zustand laeuft (scripts/lib/session_role.ps1).
+    Write-SandboxFile '.claude\sprint\s1.json' "{ `"sprint`": `"s1`", `"pakete`": [ { `"paket`": `"a`", `"state`": `"laeuft`", `"session`": `"local_kind`" } ] }`n"
     $hook = Join-Path $sandbox '.claude\hooks\sub_session_stamp_gate.ps1'
 
     # 'block' (zurueck an die Arbeit), 'still' (keine Ausgabe) oder die rohe Ausgabe.

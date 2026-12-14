@@ -3,7 +3,7 @@
 # (ci, free-gates, genericity), den dieser Push auf main ausloesen wuerde (Pfad-Filter aus .github/workflows/<name>.yml).
 # Gruen wird ein Stand ueber den Integrations-Branch: die Laeufe seiner Anfrage nach main, oder von Hand
 # scripts/dev/workflow_run.ps1 -Workflow <name> -Ref <branch> (ohne Suiten-Auswahl: ein Handstart mit Auswahl zaehlt nie), warten mit
-# scripts/check_ci_status.ps1 -Wait. Regel: Skill /coordinate Abschnitt 3 *Push-Regeln*.
+# scripts/check_ci_status.ps1 -Wait. Regel: Skill /sprint-lead Abschnitt 3.
 # Nur ein voller Lauf zaehlt (ein Lauf mit uebersprungenem Pruef-Teil nicht, Select-CiFullRun in scripts/lib/ci_wait.ps1).
 # Aufrufer: .claude/hooks/dev_cycle_guard.ps1 (git push). Gilt nur auf der Owner-Maschine und nur fuer ein GitHub-Remote;
 # ein Push des Owners im Terminal laeuft nicht durch den Hook.

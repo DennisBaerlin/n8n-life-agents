@@ -1,8 +1,7 @@
 #Requires -Version 7.6
 # Stop-Hook: Eine registrierte Unter-Session beendet keinen Zug mit committeter, aber nicht gestempelter Arbeit.
 # Greift nur, wenn alles gilt (sonst schweigt er, Exit 0 ohne Ausgabe):
-#   - CLAUDE_CODE_HOST_SESSION_ID steht in .claude/sub_sessions.txt (eigener oder Haupt-Checkout, Muster
-#     enforce_sub_session_questions.ps1);
+#   - CLAUDE_CODE_HOST_SESSION_ID hat die Rolle work (Register im Haupt-Checkout, scripts/lib/session_role.ps1);
 #   - stop_hook_active ist nicht gesetzt (hoechstens einmal je Zug zurueck an die Arbeit);
 #   - der Arbeitsbaum unter cwd ist sauber (Uncommittetes gilt als "laeuft noch") und HEAD liegt auf einem Branch;
 #   - HEAD hat Commits, die auf keinem Branch von origin liegen (git rev-list HEAD --not --remotes=origin);
@@ -19,17 +18,12 @@ if (-not $id) { exit 0 }
 # Eine geerbte GIT_*-Variable lenkte jeden git-Aufruf auf ein anderes Repo.
 foreach ($n in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' } | ForEach-Object { $_.Name })) { Set-Item "Env:$n" $null }
 
-$dirs = @(Split-Path $PSScriptRoot -Parent)
 try {
-  $common = (& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
-  if ($common) { $dirs += (Join-Path (Split-Path ([string]$common) -Parent) '.claude') }
-} catch { }
-$listed = $false
-foreach ($d in ($dirs | Select-Object -Unique)) {
-  $f = Join-Path $d 'sub_sessions.txt'
-  if ((Test-Path $f) -and (@(Get-Content $f) -contains $id)) { $listed = $true }
-}
-if (-not $listed) { exit 0 }
+  $common = [string](& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
+  if ($LASTEXITCODE -ne 0 -or -not $common) { exit 0 }
+  . (Join-Path $PSScriptRoot '..\..\scripts\lib\session_role.ps1')
+  if ((Get-SessionRole -MainRoot (Split-Path $common.Trim() -Parent) -SessionId $id).Role -cne 'work') { exit 0 }
+} catch { exit 0 }
 
 $cwd = [string]$j.cwd
 if (-not $cwd -or -not (Test-Path -LiteralPath $cwd -PathType Container)) { exit 0 }

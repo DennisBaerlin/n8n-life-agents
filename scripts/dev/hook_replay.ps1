@@ -10,7 +10,8 @@
 # von damals abgelaufen aus). Lange Werkzeug-Ergebnisse werden im Ausschnitt gekuerzt. Den Ausschnitt gibt es nur, wenn die alte
 # oder neue Fassung ihn lesen kann (Test-ReadsTranscript): sein Schreiben kostet ein Vielfaches der Sperre selbst. Sperren, die nach dem heutigen Zustand
 # entscheiden (Fenster, Push-Sperre, Stempel), sehen fuer alt und neu denselben Zustand: der Vergleich zeigt nur die Logik-Aenderung.
-# Die Session-Kennung ist die der Leitung (Zeile 1 von .claude/lead_session.txt); nur-Leitungs-Sperren (Adapter LeadOnly) laufen nur
+# Die Session-Kennung ist die der Leitung (scripts/lib/session_role.ps1, im Uebergang aus Anmeldung oder alter Leitungs-Datei;
+# ohne beide eine erfundene, dann gilt keine Session als Leitung); nur-Leitungs-Sperren (Adapter LeadOnly) laufen nur
 # ueber Protokolle einer Leitung (Titel [Leitung] oder register_sub_session.ps1 -Lead darin).
 #
 # Vermerk und Commit-Haken: Ein Lauf gegen den Arbeitsbaum schreibt .local/hook_replay/stamp.json im Haupt-Checkout (je Sperre die
@@ -275,8 +276,9 @@ try {
         $oldHook = Join-Path $work 'allow.ps1'; [IO.File]::WriteAllText($oldHook, "param(`$HookInput, `$Json, `$Transcript, [switch]`$Force)`nexit 0`n", $Utf8)
     }
 
-    $leadFile = Join-Path $main '.claude\lead_session.txt'
-    $sid = if (Test-Path -LiteralPath $leadFile) { @([IO.File]::ReadAllLines($leadFile) | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0] } else { 'local_hook_replay' }
+    . (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+    $sr = Get-SessionRole -MainRoot $main -SessionId ''
+    $sid = if ($sr.Lead) { $sr.Lead } elseif ($sr.LeadIds.Count) { $sr.LeadIds[0] } else { 'local_hook_replay' }
 
     if (-not $ProjectsDir) {
         $slug = ($main -replace '[:\\/_.]', '-')

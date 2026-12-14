@@ -21,7 +21,9 @@ foreach ($c in @(
         @{ p = 'CLAUDE.md'; w = 'zone' }, @{ p = '.github/workflows/ci.yml'; w = 'zone' }, @{ p = 'config/process.json'; w = 'zone' },
         @{ p = 'scripts/lib/rule_changes.ps1'; w = 'zone' }, @{ p = 'scripts/CLAUDE.md'; w = 'zone' },
         @{ p = 'docs/reference/scripts.md'; w = 'knowledge' }, @{ p = 'docs/reference/ui.md'; w = 'zone' },
-        @{ p = 'README.md'; w = $null }, @{ p = 'scripts/dev/rule_changes_test.ps1'; w = $null }, @{ p = 'packages/core/db/x.sql'; w = $null },  # lint-ignore: erfundener Pfad
+        # Ein einzeln genannter Waechter-Test ist Zone, jeder andere Test bleibt frei.
+        @{ p = 'scripts/dev/rule_changes_test.ps1'; w = 'zone' }, @{ p = 'scripts/dev/account_label_lint_test.ps1'; w = $null },
+        @{ p = 'README.md'; w = $null }, @{ p = 'packages/core/db/x.sql'; w = $null },  # lint-ignore: erfundener Pfad
         @{ p = 'CLAUDE.md.'; w = 'zone' })) {
     $got = Get-RuleChangeClass $c.p $def
     Check "klasse '$($c.p)' = $(if ($c.w) { $c.w } else { 'keine' })" ($got -eq $c.w) $got

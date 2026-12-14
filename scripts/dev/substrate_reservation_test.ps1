@@ -2,8 +2,9 @@
 # Test der Substrat-Platz-Reservierung: scripts/lib/substrate_reservations.ps1 (Logik, wie Wait-SubstrateSlot sie nutzt) und
 # scripts/reserve_substrate_slot.ps1 (Bedienung), dazu DB-Ports und Wait-SubstrateSlot. Kein Substrat, keine Kosten; Dateien nur in
 # einem Temp-Ordner.
-# Der Abschnitt "Verbund echt" legt Wegwerf-Projekte s4t5* aus busybox:latest an (nie geladen, keine Ports) und prueft Zaehlung,
-# Abbau, SessionEnd-Hook und stop_test_containers.ps1 -ComposeOnly gegen fremde Verbuende; ohne Docker oder busybox entfaellt er.
+# Der Abschnitt "Verbund echt" legt Wegwerf-Projekte s4t5<Zufall>* aus busybox:latest an (nie geladen, keine Ports) und prueft Zaehlung,
+# Abbau und SessionEnd-Hook gegen fremde Verbuende (Wegwerf-Verbuende: scripts/lib/compose_probe.ps1); ohne Docker oder busybox entfaellt er.
+# stop_test_containers.ps1 -ComposeOnly prueft scripts/dev/stop_test_containers_test.ps1.
 # Unter Windows prueft eine Docker-Attrappe (docker.cmd) den SessionEnd-Hook zusaetzlich ohne Docker.
 # Usage:  .\scripts\dev\substrate_reservation_test.ps1
 # Exit-Code = Anzahl Fehler.
@@ -210,70 +211,33 @@ $t = Get-WorktreeComposeTargets -Worktree $R -VolumeLines @() -ContainerLines @(
 Assert-That 'leere Eingabe: leeres Ergebnis' ($t.Projects.Count -eq 0 -and $t.Volumes.Count -eq 0)
 
 Write-Host 'Verbund echt (Wegwerf-Projekte s4t5*, busybox, kein Pull, keine Ports):'
-$haveDocker = $false
-try {
-    & docker image inspect busybox:latest *> $null
-    $haveDocker = ($LASTEXITCODE -eq 0)
-} catch { $null = $_ }
+. (Join-Path $repo 'scripts\lib\compose_probe.ps1')
+$haveDocker = Test-ProbeDocker
+$probe = New-ProbePrefix
 if (-not $haveDocker) {
     Write-Host '  [SKIP] kein Docker oder busybox:latest nicht lokal vorhanden'
 } else {
-    $wt = 'C:\s4t5-wegwerf-worktree'
+    $wt = "C:\${probe}-wegwerf-worktree"
     $state = Join-Path $sandbox 'local'
     New-Item -ItemType Directory -Force $state | Out-Null
-    function Invoke-D([string[]]$a) {
-        & docker @a 2>&1 | Out-Null
-        return $LASTEXITCODE
-    }
-    function Test-DExists([string]$kind, [string]$name) { return ((Invoke-D @($kind, 'inspect', $name)) -eq 0) }
-    function New-Probe([string]$proj, [string]$worktree, [string]$stateDir = $state) {
-        $lab = @('--label', "io.lifeagents.install=$proj")
-        if ($worktree) {
-            [void](Invoke-D (@('volume', 'create') + $lab + @('--label', 'lifeagents.substrate=n8n', '--label', "lifeagents.worktree=$worktree", "${proj}_pgdata")))
-        }
-        [void](Invoke-D (@('volume', 'create') + $lab + @("${proj}_var_la")))
-        [void](Invoke-D (@('network', 'create') + $lab + @("${proj}_internal")))
-        [void](Invoke-D (@('run', '-d', '--name', "$proj-anchor") + $lab + @('--network', "${proj}_internal", 'busybox:latest', 'sleep', '600')))
-        New-Item -ItemType Directory -Force $stateDir | Out-Null
-        Set-Content -LiteralPath (Join-Path $stateDir "n8ntest_state.$proj.json") -Value '{}'
-    }
-    function Remove-Probe([string]$proj) {
-        [void](Invoke-D @('rm', '-fv', "$proj-anchor")); [void](Invoke-D @('network', 'rm', "${proj}_internal"))
-        foreach ($v in 'pgdata', 'var_la') { [void](Invoke-D @('volume', 'rm', "${proj}_$v")) }
-    }
     try {
-        New-Probe 's4t5a' $wt                      # unser Verbund
-        New-Probe 's4t5b' 'C:\s4t5-fremder-worktree'   # Verbund eines anderen Checkouts
-        New-Probe 's4t5c' ''                       # laeuft, hat aber kein Traeger-Volume (wie eine eigene Installation)
-        [void](Invoke-D @('volume', 'create', '--label', "lifeagents.worktree=$wt", '--label', 'lifeagents.substrate=n8n-snapshot', 's4t5asnap_pgdata'))
-        $run = @(Get-RunningSubstrates | Where-Object { $_.Name -like 's4t5*' })
-        Assert-That 'Zaehlung echt: s4t5a und s4t5b zaehlen, s4t5c (ohne Traeger-Volume) nicht' ((($run | ForEach-Object Name) -join ',') -eq 's4t5a,s4t5b')
-        Assert-That 'Zaehlung echt: Worktree aus dem Volume-Etikett' (($run | Where-Object Name -eq 's4t5a').Worktree -eq $wt)
+        New-Probe "${probe}a" $wt $state               # unser Verbund
+        New-Probe "${probe}b" "C:\${probe}-fremder-worktree" $state   # Verbund eines anderen Checkouts
+        New-Probe "${probe}c" '' $state                # laeuft, hat aber kein Traeger-Volume (wie eine eigene Installation)
+        [void](Invoke-D @('volume', 'create', '--label', "lifeagents.worktree=$wt", '--label', 'lifeagents.substrate=n8n-snapshot', "${probe}asnap_pgdata"))
+        $run = @(Get-RunningSubstrates | Where-Object { $_.Name -like "${probe}*" })
+        Assert-That 'Zaehlung echt: a und b zaehlen, c (ohne Traeger-Volume) nicht' ((($run | ForEach-Object Name) -join ',') -eq "${probe}a,${probe}b")
+        Assert-That 'Zaehlung echt: Worktree aus dem Volume-Etikett' (($run | Where-Object Name -eq "${probe}a").Worktree -eq $wt)
         Remove-WorktreeComposeSubstrates -Worktree $wt -StateDir $state | Out-Null
-        Assert-That 'Abbau echt: Container, Netz, Volumes und Schnappschuss unseres Verbunds weg' (-not (Test-DExists 'container' 's4t5a-anchor') -and -not (Test-DExists 'network' 's4t5a_internal') -and
-            -not (Test-DExists 'volume' 's4t5a_pgdata') -and -not (Test-DExists 'volume' 's4t5a_var_la') -and -not (Test-DExists 'volume' 's4t5asnap_pgdata'))
-        Assert-That 'Abbau echt: State-Datei unseres Projekts weg' (-not (Test-Path (Join-Path $state 'n8ntest_state.s4t5a.json')))
-        Assert-That 'Abbau echt: Verbund eines anderen Checkouts bleibt komplett' ((Test-DExists 'container' 's4t5b-anchor') -and (Test-DExists 'network' 's4t5b_internal') -and (Test-DExists 'volume' 's4t5b_pgdata') -and (Test-DExists 'volume' 's4t5b_var_la'))
-        Assert-That 'Abbau echt: Projekt ohne Worktree-Etikett bleibt komplett' ((Test-DExists 'container' 's4t5c-anchor') -and (Test-DExists 'network' 's4t5c_internal') -and (Test-DExists 'volume' 's4t5c_var_la'))
-        Assert-That 'Abbau echt: fremde State-Dateien bleiben' ((Test-Path (Join-Path $state 'n8ntest_state.s4t5b.json')) -and (Test-Path (Join-Path $state 'n8ntest_state.s4t5c.json')))
+        Assert-That 'Abbau echt: Container, Netz, Volumes und Schnappschuss unseres Verbunds weg' (-not (Test-DExists 'container' "${probe}a-anchor") -and -not (Test-DExists 'network' "${probe}a_internal") -and
+            -not (Test-DExists 'volume' "${probe}a_pgdata") -and -not (Test-DExists 'volume' "${probe}a_var_la") -and -not (Test-DExists 'volume' "${probe}asnap_pgdata"))
+        Assert-That 'Abbau echt: State-Datei unseres Projekts weg' (-not (Test-Path (Join-Path $state "n8ntest_state.${probe}a.json")))
+        Assert-That 'Abbau echt: Verbund eines anderen Checkouts bleibt komplett' ((Test-DExists 'container' "${probe}b-anchor") -and (Test-DExists 'network' "${probe}b_internal") -and (Test-DExists 'volume' "${probe}b_pgdata") -and (Test-DExists 'volume' "${probe}b_var_la"))
+        Assert-That 'Abbau echt: Projekt ohne Worktree-Etikett bleibt komplett' ((Test-DExists 'container' "${probe}c-anchor") -and (Test-DExists 'network' "${probe}c_internal") -and (Test-DExists 'volume' "${probe}c_var_la"))
+        Assert-That 'Abbau echt: fremde State-Dateien bleiben' ((Test-Path (Join-Path $state "n8ntest_state.${probe}b.json")) -and (Test-Path (Join-Path $state "n8ntest_state.${probe}c.json")))
     } finally {
-        foreach ($p in 's4t5a', 's4t5b', 's4t5c') { Remove-Probe $p }
-        [void](Invoke-D @('volume', 'rm', 's4t5asnap_pgdata'))
-    }
-
-    Write-Host 'stop_test_containers.ps1 -ComposeOnly (Verbund-Zweig):'
-    $stopper = Join-Path $repo 'scripts\dev\stop_test_containers.ps1'
-    $swt = 'C:\s4t5-stop-worktree'
-    try {
-        New-Probe 's4t5s' $swt
-        New-Probe 's4t5t' 'C:\s4t5-fremder-worktree'
-        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $stopper -ComposeOnly -Worktree $swt -StateDir $state *> $null
-        $stopCode = $LASTEXITCODE
-        Assert-That 'stop_test_containers -ComposeOnly: Verbund dieses Worktrees weg' (-not (Test-DExists 'container' 's4t5s-anchor') -and -not (Test-DExists 'network' 's4t5s_internal') -and -not (Test-DExists 'volume' 's4t5s_pgdata'))
-        Assert-That 'stop_test_containers -ComposeOnly: Exit 0 und State-Datei weg' ($stopCode -eq 0 -and -not (Test-Path (Join-Path $state 'n8ntest_state.s4t5s.json')))
-        Assert-That 'stop_test_containers -ComposeOnly: fremder Verbund bleibt' ((Test-DExists 'container' 's4t5t-anchor') -and (Test-DExists 'volume' 's4t5t_pgdata'))
-    } finally {
-        foreach ($p in 's4t5s', 's4t5t') { Remove-Probe $p }
+        foreach ($proj in "${probe}a", "${probe}b", "${probe}c") { Remove-Probe $proj }
+        [void](Invoke-D @('volume', 'rm', "${probe}asnap_pgdata"))
     }
 
     Write-Host 'SessionEnd-Hook stop_own_substrate.ps1 (Wegwerf-Repo mit Worktree):'
@@ -291,27 +255,27 @@ if (-not $haveDocker) {
         $mainState = Join-Path $main '.local'
         $hook = Join-Path $repo '.claude\hooks\stop_own_substrate.ps1'
         $exe = (Get-Process -Id $PID).Path
-        New-Probe 's4t5h' $wtTop $mainState        # Verbund dieses Worktrees
+        New-Probe "${probe}h" $wtTop $mainState        # Verbund dieses Worktrees
         # Mock wie im Verbund: im Netz-Namensraum des anchor, Etiketten install + worktree, kein lifeagents.substrate
-        [void](Invoke-D @('run', '-d', '--name', 's4t5h-mock-tg', '--network', 'container:s4t5h-anchor', '--label', 'io.lifeagents.install=s4t5h', '--label', "lifeagents.worktree=$wtTop", 'busybox:latest', 'sleep', '600'))
-        Assert-That 'Probe: Mock-Container laeuft im Namensraum des anchor' (Test-DExists 'container' 's4t5h-mock-tg')
-        New-Probe 's4t5i' 'C:\s4t5-fremder-worktree' $mainState
-        New-Probe 's4t5k' $mainTop $mainState      # Verbund des Haupt-Checkouts (dort raeumt jede Session selbst auf)
+        [void](Invoke-D @('run', '-d', '--name', "${probe}h-mock-tg", '--network', "container:${probe}h-anchor", '--label', "io.lifeagents.install=${probe}h", '--label', "lifeagents.worktree=$wtTop", 'busybox:latest', 'sleep', '600'))
+        Assert-That 'Probe: Mock-Container laeuft im Namensraum des anchor' (Test-DExists 'container' "${probe}h-mock-tg")
+        New-Probe "${probe}i" "C:\${probe}-fremder-worktree" $mainState
+        New-Probe "${probe}k" $mainTop $mainState      # Verbund des Haupt-Checkouts (dort raeumt jede Session selbst auf)
         (@{ cwd = $main } | ConvertTo-Json -Compress) | & $exe -NoProfile -ExecutionPolicy Bypass -File $hook *> $null
-        Assert-That 'Haken im Haupt-Checkout: Verbund bleibt' (Test-DExists 'container' 's4t5k-anchor')
+        Assert-That 'Haken im Haupt-Checkout: Verbund bleibt' (Test-DExists 'container' "${probe}k-anchor")
         $env:LIFEAGENTS_KEEP_SUBSTRATE = '1'
         try { (@{ cwd = $hwt } | ConvertTo-Json -Compress) | & $exe -NoProfile -ExecutionPolicy Bypass -File $hook *> $null } finally { Remove-Item Env:\LIFEAGENTS_KEEP_SUBSTRATE }
-        Assert-That 'Haken mit LIFEAGENTS_KEEP_SUBSTRATE=1: Verbund bleibt' (Test-DExists 'container' 's4t5h-anchor')
+        Assert-That 'Haken mit LIFEAGENTS_KEEP_SUBSTRATE=1: Verbund bleibt' (Test-DExists 'container' "${probe}h-anchor")
         (@{ cwd = $hwt } | ConvertTo-Json -Compress) | & $exe -NoProfile -ExecutionPolicy Bypass -File $hook *> $null
-        Assert-That 'Haken im Worktree: Container, Netz und Volumes des eigenen Verbunds weg' (-not (Test-DExists 'container' 's4t5h-anchor') -and -not (Test-DExists 'network' 's4t5h_internal') -and
-            -not (Test-DExists 'volume' 's4t5h_pgdata') -and -not (Test-DExists 'volume' 's4t5h_var_la'))
-        Assert-That 'Haken: Mock-Container (nur install + worktree, kein substrate) wird mit abgeraeumt' (-not (Test-DExists 'container' 's4t5h-mock-tg'))
-        Assert-That 'Haken: State-Datei des eigenen Verbunds im Haupt-Checkout weg' (-not (Test-Path (Join-Path $mainState 'n8ntest_state.s4t5h.json')))
-        Assert-That 'Haken: Verbund eines anderen Checkouts bleibt' ((Test-DExists 'container' 's4t5i-anchor') -and (Test-DExists 'volume' 's4t5i_pgdata') -and (Test-Path (Join-Path $mainState 'n8ntest_state.s4t5i.json')))
-        Assert-That 'Haken: Verbund des Haupt-Checkouts bleibt' ((Test-DExists 'container' 's4t5k-anchor') -and (Test-DExists 'volume' 's4t5k_pgdata'))
+        Assert-That 'Haken im Worktree: Container, Netz und Volumes des eigenen Verbunds weg' (-not (Test-DExists 'container' "${probe}h-anchor") -and -not (Test-DExists 'network' "${probe}h_internal") -and
+            -not (Test-DExists 'volume' "${probe}h_pgdata") -and -not (Test-DExists 'volume' "${probe}h_var_la"))
+        Assert-That 'Haken: Mock-Container (nur install + worktree, kein substrate) wird mit abgeraeumt' (-not (Test-DExists 'container' "${probe}h-mock-tg"))
+        Assert-That 'Haken: State-Datei des eigenen Verbunds im Haupt-Checkout weg' (-not (Test-Path (Join-Path $mainState "n8ntest_state.${probe}h.json")))
+        Assert-That 'Haken: Verbund eines anderen Checkouts bleibt' ((Test-DExists 'container' "${probe}i-anchor") -and (Test-DExists 'volume' "${probe}i_pgdata") -and (Test-Path (Join-Path $mainState "n8ntest_state.${probe}i.json")))
+        Assert-That 'Haken: Verbund des Haupt-Checkouts bleibt' ((Test-DExists 'container' "${probe}k-anchor") -and (Test-DExists 'volume' "${probe}k_pgdata"))
     } finally {
-        [void](Invoke-D @('rm', '-fv', 's4t5h-mock-tg'))
-        foreach ($p in 's4t5h', 's4t5i', 's4t5k') { Remove-Probe $p }
+        [void](Invoke-D @('rm', '-fv', "${probe}h-mock-tg"))
+        foreach ($proj in "${probe}h", "${probe}i", "${probe}k") { Remove-Probe $proj }
     }
 }
 

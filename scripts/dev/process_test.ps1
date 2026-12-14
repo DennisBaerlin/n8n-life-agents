@@ -445,18 +445,22 @@ Check 'zone_mit_uebergang' (@((Get-ProtectedZone).include | Where-Object until).
 foreach ($p in 'CLAUDE.md', '.github/workflows/ci.yml', 'scripts/dev/answer_guard.ps1', 'scripts/CLAUDE.md', 'tests/CLAUDE.md', 'scripts\CLAUDE.md', './claude.md', '.claude/./settings.json', 'scripts//lib/process.ps1') {
     Check "geschuetzt $p" (Test-ProtectedPath $p)
 }
-foreach ($p in 'scripts/dev/process_test.ps1', 'docs/reference/scripts.md', 'tests/mock_llm/server.js', 'README.md') {
+# Ein Test, der nicht einzeln in der Zone steht, bleibt frei; aus dem Bestand gewaehlt, weil ein genannter Pfad hier als geladen zaehlt.
+$freeTest = @($tracked -cmatch '^scripts/dev/[^/]*_test\.ps1$' | Where-Object { $_ -cnotin @($def.protected_zone.include.path) })[0]
+foreach ($p in $freeTest, 'docs/reference/scripts.md', 'tests/mock_llm/server.js', 'README.md') {
     Check "frei $p" (-not (Test-ProtectedPath $p))
 }
 # Eine einzeln genannte Datei gilt gegen exclude, ein Muster nicht; die anderen Dateien unter dem exclude bleiben frei.
+# Beispiele ohne Skript-Endung: process_test liegt selbst in der Zone, ein genannter Skript-Pfad zaehlte hier als geladen.
 $copy = Get-ProcessDef
-$copy.protected_zone.include += [pscustomobject]@{ path = 'scripts/dev/journal_test.ps1' }
-$copy.protected_zone.include += [pscustomobject]@{ path = 'tests/mock_llm/**' }
-Check 'einzeln_genannt_gegen_exclude' (Test-ProtectedPath 'scripts/dev/journal_test.ps1' $copy) $null
-Check 'einzeln_genannt_andere_bleiben_frei' (-not (Test-ProtectedPath 'scripts/dev/sprint_start_test.ps1' $copy)) $null
-Check 'muster_gilt_nicht_gegen_exclude' (-not (Test-ProtectedPath 'tests/mock_llm/server.js' $copy)) $null
+$copy.protected_zone.include += [pscustomobject]@{ path = 'tests/mock_llm/server.js' }
+Check 'einzeln_genannt_gegen_exclude' (Test-ProtectedPath 'tests/mock_llm/server.js' $copy) $null
+Check 'einzeln_genannt_andere_bleiben_frei' (-not (Test-ProtectedPath 'tests/mock_llm/scenarios.json' $copy)) $null
 $z = Get-ProtectedRegex $copy
-Check 'einzeln_genannt_im_listen_muster' ((@(@('scripts/dev/journal_test.ps1', 'scripts/dev/sprint_start_test.ps1') -match $z.Include) -notmatch $z.Exclude) -join ',' -ceq 'scripts/dev/journal_test.ps1') $null
+Check 'einzeln_genannt_im_listen_muster' ((@(@('tests/mock_llm/server.js', 'tests/mock_llm/scenarios.json') -match $z.Include) -notmatch $z.Exclude) -join ',' -ceq 'tests/mock_llm/server.js') $null
+$copy = Get-ProcessDef
+$copy.protected_zone.include += [pscustomobject]@{ path = 'tests/mock_llm/**' }
+Check 'muster_gilt_nicht_gegen_exclude' (-not (Test-ProtectedPath 'tests/mock_llm/server.js' $copy)) $null
 foreach ($p in (Join-Path $Root 'CLAUDE.md'), 'docs/../CLAUDE.md', 'CLAUDE.md.', 'CLAUDE.md ', 'CLAUDE.md::$DATA', '') {
     $threw = $false; try { Test-ProtectedPath $p | Out-Null } catch { $threw = $true }
     Check "kein_repo_pfad_wirft '$p'" $threw

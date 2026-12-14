@@ -1077,11 +1077,19 @@ repos:
         files: ^scripts/(lib/(test_capacity|substrate_reservations)|dev/test_capacity(_test)?|reserve_substrate_slot)\.ps1$
       - id: local-runs-test
         priority: 10
-        name: local_runs_test (full Docker runs stop on a developer machine with the way via GitHub - db_test without -Filter, test stack, schema upgrade, apt; every one of them calls the lock; real db_test aborts before Docker; no Docker)
+        name: local_runs_test (full Docker runs stop on a developer machine with the way via GitHub; every script of the one list calls the lock before its first Docker step and every caller of the lock is on the list - read as text, nothing started; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/local_runs_test.ps1
         pass_filenames: false
         files: ^(scripts/(db_test|pre_push_check|lib/local_runs|dev/(local_runs_test|bootstrap_test_stack|schema_upgrade_test|apt_repo_test))\.ps1|\.pre-commit-config\.yaml)$
+
+      - id: db-test-full-run-test
+        priority: 10
+        name: db_test_full_run_test (the real db_test.ps1 without -Filter aborts with the lock message before any container; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/db_test_full_run_test.ps1
+        pass_filenames: false
+        files: ^scripts/(db_test|lib/local_runs|dev/db_test_full_run_test)\.ps1$
       - id: n8n-workflows-test
         priority: 10
         name: n8n_workflows_test (the workflow list of an n8n instance is read over all API pages, and no script reads it with a single page - tests and installer; fake API, no network)
@@ -1198,7 +1206,15 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/substrate_reservation_test.ps1
         pass_filenames: false
-        files: ^(scripts/(lib/substrate_reservations|reserve_substrate_slot|bootstrap_test_db|db_test|dev/(substrate_reservation_test|stop_test_containers))\.ps1|\.claude/hooks/stop_own_substrate\.ps1)$
+        files: ^(scripts/(lib/(substrate_reservations|compose_probe)|reserve_substrate_slot|dev/substrate_reservation_test)\.ps1|\.claude/hooks/stop_own_substrate\.ps1)$
+
+      - id: stop-test-containers-test
+        priority: 10
+        name: stop_test_containers_test (stop_test_containers -ComposeOnly removes the stack of the named worktree and its state file, a foreign stack stays; skips without Docker/busybox)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/stop_test_containers_test.ps1
+        pass_filenames: false
+        files: ^scripts/(lib/(substrate_reservations|compose_probe)|bootstrap_test_db|dev/(stop_test_containers|stop_test_containers_test))\.ps1$
 
       - id: dbtest-reuse-test
         priority: 10
@@ -1659,7 +1675,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/process_test.ps1
         pass_filenames: false
         # Geschuetzte Zone und Grenz-Dateien; ob der Filter jede getrackte davon trifft, prueft der Test selbst.
-        files: ^(config/(process\.json|standing-approvals\.md)$|\.claude/|\.pre-commit-config\.yaml$|\.github/(workflows/|CODEOWNERS$)|(.*/)?CLAUDE\.md$|docs/reference/(ui|sessions)\.md$|scripts/(app_window_commit_guard|check_ci_status|install_git_hooks|main_push_guard|owner_fact_lint|preview_review_stamp|privacy_lint|privacy_outgoing|privacy_review_stamp|ratchet_guard|release_notes_check|release_overview|release_pin_guard|ui_text_review_stamp)\.ps1$|scripts/dev/(answer_guard|backlog_show|lead_handover_guard|notify_command_guard|process_test|release_ready|release_text|routine_check|session_role_test|sprint_end_stop|workflow_run)\.ps1$|scripts/lib/(answer_guard|backlog|bounded_process|ci_required_run|ci_wait|devenv|docker_cleanup_select|dotenv|git_names|github_app|github_app_cli|github_runs|glob|hook_runner|lead_start_text|lint_allowlist|live_read|local_runs|main_push|owner_machine|owner_vermerk|preview_review|process|ratchet|release_images|release_overview|release_ready|release_tag|rule_changes|rule_guards|session_role|session_status|sprint_end|sprint_end_data|sprint_end_order|sprint_start|substrate_reservations|test_capacity|ui_text_review|version_pins)\.ps1$|scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json$|tests/util/[^/]*allowlist[^/]*\.json$)
+        files: ^(config/(process\.json|standing-approvals\.md)$|\.claude/|\.pre-commit-config\.yaml$|\.github/(workflows/|CODEOWNERS$)|(.*/)?CLAUDE\.md$|docs/reference/(ui|sessions)\.md$|scripts/(app_window_commit_guard|check_ci_status|gate_wiring_lint|git_config_guard|grant_owner_window|hook_filter_lint|hook_path_lint|install_git_hooks|main_push_guard|owner_fact_lint|preview_review_stamp|privacy_lint|privacy_outgoing|privacy_review_stamp|ratchet_guard|release_meta|release_notes_check|release_overview|release_pin_guard|reserve_substrate_slot|ui_text_review_stamp|worktree_audit)\.ps1$|scripts/dev/(answer_guard|answer_guard_test|app_window_commit_guard_test|app_window_hook_test|backlog_add|backlog_show|backlog_test|build_text_review|ci_required_run_test|ci_wait_test|devenv_test|docker_cleanup|docker_cleanup_test|gate_timing_test|gate_wiring_lint_test|git_sandbox_test|github_app_test|github_public_test|guard_gate_test|hook_filter_lint_test|hook_path_lint_test|hook_replay|hook_replay_test|journal_add|journal_check|knowledge_check|lead_guard_hook_test|lead_handover_guard|lead_handover_guard_test|live_read_test|local_runs_test|main_push_guard_test|mark_variant|notes_check|notify_command_guard|owner_rules_hook_test|owner_vermerk|owner_window_hook_test|preview_review_stamp_test|privacy_lint_test|privacy_review_hook_test|process_test|ratchet_guard_test|release_images_test|release_notes_check_test|release_overview_test|release_pin_guard_test|release_ready|release_ready_test|release_tag_test|release_text|release_text_test|review_form_check|routine_check|routine_check_test|rule_changes_test|rule_guards_test|session_hook_test|session_role_test|session_status_hook_test|sprint_approval|sprint_brief|sprint_end[^/]*|sprint_evidence|sprint_integ_worktree|sprint_lead|sprint_lead_release|sprint_merge|sprint_merge_check|sprint_report|sprint_slot|sprint_way|substrate_reservation_test|test_capacity_test|ui_text_review_stamp_test|version_pin_lint_test|wait_bound_hook_test|watch_bounded|watch_bounded_test|workflow_run|workflow_run_test|worktree_audit_test)\.ps1$|scripts/lib/(answer_guard|backlog|bounded_process|ci_required_run|ci_wait|ci_workflow|compose_probe|devenv|docker_cleanup_select|dotenv|gate_timing|git_names|git_sandbox|github_app|github_app_cli|github_public|github_runs|glob|hook_runner|journal|lead_start_text|lint_allowlist|live_read|local_runs|main_push|native_process|owner_machine|owner_vermerk|preview_review|privacy_terms|process|process_words|ratchet|release_images|release_overview|release_ready|release_tag|rule_changes|rule_guards|session_role|session_status|sprint_end[^/]*|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common|ui_text_review|version_pins)\.ps1$|scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json$|tests/util/[^/]*allowlist[^/]*\.json$)
 
       - id: names-test
         priority: 10
@@ -1767,11 +1783,19 @@ repos:
 
       - id: sprint-end-guard-test
         priority: 10
-        name: sprint_end_guard_test (the lead cannot archive stand and journal, write the handover memory or hand over while a sprint-end step is open - write paths only, reading stays free; other sessions are never held; register_sub_session -Clear keeps the lead; owner note for an unreadable source; invented hook input, no network)
+        name: sprint_end_guard_test (the lead cannot archive stand and journal, write the handover memory or hand over while a sprint-end step is open - write paths only, reading stays free; other sessions are never held; owner note for an unreadable source; invented hook input, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_guard_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/sprint_end_guard|scripts/(lib/(sprint_end|sprint_end_data|docker_cleanup_select|owner_vermerk|session_role|version_pins)|register_sub_session|dev/(sprint_end_guard_test|owner_vermerk)))\.ps1$
+        files: ^(\.claude/hooks/sprint_end_guard|scripts/(lib/(sprint_end|sprint_end_data|docker_cleanup_select|owner_vermerk|session_role|version_pins)|dev/(sprint_end_guard_test|owner_vermerk)))\.ps1$
+
+      - id: register-sub-session-test
+        priority: 10
+        name: register_sub_session_test (-Clear only with -Id or -All, -Id never silently ignored, the last cleared session frees sub agents, the lead's sign-in time stays; throwaway main folder, no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/register_sub_session_test.ps1
+        pass_filenames: false
+        files: ^scripts/(register_sub_session|dev/register_sub_session_test)\.ps1$
 
       - id: sprint-end-stop-test
         priority: 10

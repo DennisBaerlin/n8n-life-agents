@@ -102,6 +102,11 @@ $dec = ConvertFrom-RuleDiffBytes ([byte[]](0x2B, 0x61, 0xFF, 0xE2, 0x82, 0x0A, 0
 Check 'diff_bytes_mark_each_invalid_byte' ($dec.Count -eq 3 -and (ConvertTo-RuleShownLine $dec[0]) -ceq '+a\x{FF}\x{E2}\x{82}' -and
     (ConvertTo-RuleShownLine $dec[1]) -ceq "+$([char]0xE4)\u{000D}" -and $dec[2] -eq '' -and
     ((ConvertFrom-RuleDiffBytes ([System.Text.Encoding]::UTF8.GetBytes("+x`n+y"))) -join '|') -ceq '+x|+y') @($dec | ForEach-Object { ConvertTo-RuleShownLine $_ })
+# Grosse Eingabe mit ungueltigen Bytes bleibt schnell (Job-Zeitlimit): 2000 Zeilen zu je 2000 Latin-1-Bytes.
+$big = [byte[]]::new(2000 * 2001); [Array]::Fill($big, [byte]0xE4); for ($q = 2000; $q -lt $big.Length; $q += 2001) { $big[$q] = 10 }
+$sw = [System.Diagnostics.Stopwatch]::StartNew(); $bigLines = ConvertFrom-RuleDiffBytes $big -MaxBytes 100 -MaxSlowLines 5; $sw.Stop()
+Check 'diff_bytes_bounded_work' ($sw.Elapsed.TotalSeconds -lt 20 -and $bigLines.Count -eq 2001 -and $bigLines[0].StartsWith(([string][char]0xDCE4) * 100) -and
+    $bigLines[0].Length -eq 2000 -and $bigLines[9].StartsWith([string][char]0xFFFD)) "$($sw.Elapsed.TotalSeconds) s"
 # Schnitt direkt nach dem Beginn eines diff-Blocks: keine Ueberschrift ohne Eintrag, kein leerer Block.
 $pre = "## Protected zone (1)`n`n### <code>CLAUDE.md</code>`n``````diff`n"
 $r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxChars ($pre.Length + 3)

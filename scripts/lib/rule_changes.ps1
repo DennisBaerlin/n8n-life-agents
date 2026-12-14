@@ -165,22 +165,32 @@ function Invoke-RuleCheck {
 
 # Zeilen (an \n geteilt) aus den Bytes von git diff. Gueltiges UTF-8 normal; jedes ungueltige Byte steht einzeln als Ersatzzeichen
 # U+DC80..U+DCFF (Verfahren surrogateescape aus PEP 383), das ConvertTo-RuleShownLine als \x{XX} zeigt. Ein lockerer Decoder machte
-# jedes zu U+FFFD (verschiedene Bytes saehen gleich aus), ein strenger verloere die ganze Datei.
-function ConvertFrom-RuleDiffBytes([byte[]]$Bytes) {
-    $strict = [System.Text.UTF8Encoding]::new($false, $true)
+# jedes zu U+FFFD (verschiedene Bytes saehen gleich aus), ein strenger verloere die ganze Datei. Der Byte-Weg kostet in PowerShell
+# je Byte einen Schritt (Job-Zeitlimit 5 Min): Er gilt nur fuer Zeilen, die streng scheitern, je Zeile fuer die ersten $MaxBytes Bytes
+# und fuer hoechstens $MaxSlowLines Zeilen. Gezeigt werden ohnehin nur die ersten Zeilen (MaxLines) mit hoechstens 2000 Zeichen; der
+# Rest wird locker gelesen und zaehlt nur noch im Kuerzungs-Vermerk.
+function ConvertFrom-RuleDiffBytes([byte[]]$Bytes, [int]$MaxBytes = 8000, [int]$MaxSlowLines = 200) {
+    $strict = [System.Text.UTF8Encoding]::new($false, $true); $loose = [System.Text.UTF8Encoding]::new($false, $false)
     try { return $strict.GetString($Bytes).Split("`n") } catch [System.Text.DecoderFallbackException] { }
-    $lines = [System.Collections.Generic.List[string]]::new(); $s = 0
+    $lines = [System.Collections.Generic.List[string]]::new(); $s = 0; $slow = 0
     while ($s -le $Bytes.Length) {
         $e = [Array]::IndexOf($Bytes, [byte]10, $s); if ($e -lt 0) { $e = $Bytes.Length }
-        $sb = [System.Text.StringBuilder]::new(); $i = $s
-        while ($i -lt $e) {
-            $b = $Bytes[$i]
-            $n = if ($b -lt 0x80) { 1 } elseif ($b -ge 0xC2 -and $b -le 0xDF) { 2 } elseif ($b -ge 0xE0 -and $b -le 0xEF) { 3 } elseif ($b -ge 0xF0 -and $b -le 0xF4) { 4 } else { 0 }
-            $ok = $false
-            if ($n -and $i + $n -le $e) { try { $null = $sb.Append($strict.GetString($Bytes, $i, $n)); $ok = $true } catch [System.Text.DecoderFallbackException] { } }
-            if ($ok) { $i += $n } else { $null = $sb.Append([char](0xDC00 + $b)); $i++ }
+        $line = try { $strict.GetString($Bytes, $s, $e - $s) } catch [System.Text.DecoderFallbackException] { $null }
+        if ($null -eq $line -and $slow -ge $MaxSlowLines) { $line = $loose.GetString($Bytes, $s, $e - $s) }
+        if ($null -eq $line) {
+            $slow++; $stop = [Math]::Min($e, $s + $MaxBytes)
+            $sb = [System.Text.StringBuilder]::new(); $i = $s
+            while ($i -lt $stop) {
+                $b = $Bytes[$i]
+                $n = if ($b -lt 0x80) { 1 } elseif ($b -ge 0xC2 -and $b -le 0xDF) { 2 } elseif ($b -ge 0xE0 -and $b -le 0xEF) { 3 } elseif ($b -ge 0xF0 -and $b -le 0xF4) { 4 } else { 0 }
+                $ok = $false
+                if ($n -and $i + $n -le $e) { try { $null = $sb.Append($strict.GetString($Bytes, $i, $n)); $ok = $true } catch [System.Text.DecoderFallbackException] { } }
+                if ($ok) { $i += $n } else { $null = $sb.Append([char](0xDC00 + $b)); $i++ }
+            }
+            if ($i -lt $e) { $null = $sb.Append($loose.GetString($Bytes, $i, $e - $i)) }
+            $line = $sb.ToString()
         }
-        $lines.Add($sb.ToString()); $s = $e + 1
+        $lines.Add($line); $s = $e + 1
     }
     return $lines.ToArray()
 }

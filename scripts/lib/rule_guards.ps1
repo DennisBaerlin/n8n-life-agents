@@ -505,8 +505,8 @@ function ConvertFrom-ScriptArgs([string[]]$Words, [string[]]$Params, [string[]]$
 }
 
 # Einspielen ueber scripts/dev/sprint_merge.ps1 (fuehrt git merge selbst aus, R1 und R13 saehen es am Befehlstext nicht): Liste
-# @{Target = integ/<sprint>; Rev; Tip; Dir; Files; Sprint; Package; Script} je Aufruf oder ein Sperr-Text. Sprint, Paket und Zweig aus
-# den Argumenten, der Zweig sonst aus dem Register-Eintrag (Feld branch); nicht lesbar -> gesperrt. -MainRoot des Aufrufs zaehlt: Dort
+# @{Target; Rev; Tip; Dir; Files; Sprint; Package; Script} je Aufruf oder ein Sperr-Text. Sprint, Paket und Zweig aus den Argumenten,
+# der Zweig sonst aus dem Register-Eintrag (Feld branch); Target nur aus dem Register (integ_branch); nicht lesbar oder fehlt -> gesperrt. -MainRoot des Aufrufs zaehlt: Dort
 # liest das Skript Register und Belege und spielt dort ein. $ReadRegister: { param($root, $sprint) -> Register-Objekt oder $null };
 # wirft, wenn nicht lesbar.
 function Get-SprintMergeItems([string]$Command, [string]$Cwd, [string]$MainRoot, [scriptblock]$ResolveCommit, [scriptblock]$ChangedFiles,
@@ -520,15 +520,18 @@ function Get-SprintMergeItems([string]$Command, [string]$Cwd, [string]$MainRoot,
         if ($a -is [string]) { return "EINSPIEL-SPERRE: Aufruf von sprint_merge.ps1 nicht pruefbar ($a). Aufruf woertlich: .\scripts\dev\sprint_merge.ps1 -Sprint <s> -Package <p>" }
         if (-not $a.Sprint -or -not $a.Package) { return 'EINSPIEL-SPERRE: sprint_merge.ps1 ohne -Sprint oder -Package ist nicht pruefbar. Aufruf: .\scripts\dev\sprint_merge.ps1 -Sprint <s> -Package <p>' }
         $root = if ($a.MainRoot) { Resolve-GuardPath $a.MainRoot $Cwd } else { $MainRoot }
+        try { $reg = & $ReadRegister $root $a.Sprint }
+        catch { return "EINSPIEL-SPERRE: Register von $($a.Sprint) nicht lesbar ($($_.Exception.Message)); ohne Sammel-Zweig und Zweig keine Pruefung von $($a.Package)." }
+        # Ziel nur aus dem Register (integ_branch), nie aus dem Sprint-Namen gebaut: Der Sammel-Zweig heisst nicht immer integ/<sprint>.
+        $t = [string]$reg.integ_branch
+        if ($t -notmatch $script:IntegMergeTarget) { return "EINSPIEL-SPERRE: Im Register von $($a.Sprint) steht kein Sammel-Zweig (integ_branch); ohne Ziel keine Pruefung. Nachtragen nur durch die Leitung: .\scripts\dev\sprint_integ_worktree.ps1 -Branch <sammel-zweig>." }
         $br = [string]$a.Branch
         if (-not $br) {
-            try { $reg = & $ReadRegister $root $a.Sprint }
-            catch { return "EINSPIEL-SPERRE: Register von $($a.Sprint) nicht lesbar ($($_.Exception.Message)); ohne Zweig keine Pruefung von $($a.Package)." }
             $e = @($reg.pakete | Where-Object { $_ -and "$($_.paket)" -ceq $a.Package })
             if ($e.Count) { $br = [string]$e[0].branch }
             if (-not $br) { return "EINSPIEL-SPERRE: Zu $($a.Sprint)/$($a.Package) steht kein Zweig im Register und keiner im Aufruf (-Branch); ohne Zweig keine Pruefung." }
         }
-        $t = "integ/$($a.Sprint)"; $b = $br; $d = $root
+        $b = $br; $d = $root
         $items += @{ Target = $t; Rev = $b; Tip = $b; Dir = $d; Root = $d; Sprint = [string]$a.Sprint; Package = [string]$a.Package; Script = $true
             Files = { & $ChangedFiles $t $b $d }.GetNewClosure() }
     }
@@ -602,7 +605,7 @@ function Test-IntegGreenRule([string]$Command, [scriptblock]$CurrentBranch, [scr
         $r = Test-IntegIncomingRuns $it $hash $HasVermerk $GetRuns $isPr
         if ($r) { return $r }
         if ((& $HasRecord $hash $it.Target ([string]$it.Root)) -or (& $OnMain $hash $it.Dir)) { continue }
-        $s = ([string]$it.Target) -replace '^integ/', ''
+        $s = if ($it.Sprint) { $it.Sprint } else { '<sprint>' }
         $p = if ($it.Package) { $it.Package } else { '<paket>' }
         $z = if ($isPr -or "$($it.Rev)" -match '^[0-9a-f]{7,40}$') { '<zweig>' } else { "$($it.Rev)" -replace '^origin/', '' }
         return "EINSPIEL-SPERRE: Fuer $($it.Rev) ($(([string]$hash).Substring(0, 8))) nach $($it.Target) fehlt der Beleg der Pruefung vor dem Einspielen fuer genau diesen Stand. Weg (aus dem Haupt-Checkout): ``.\scripts\dev\sprint_merge_check.ps1 -Sprint $s -Paket $p -Zweig $z -Record``, dann ``.\scripts\dev\sprint_merge.ps1 -Sprint $s -Package $p``. Ein weiterer Commit auf dem Zweig braucht eine neue Pruefung."

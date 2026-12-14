@@ -12,7 +12,7 @@
 #                           (Get-SharedWorktreeConfig, scripts/lib/git_sandbox.ps1).
 # Laeuft nur aus dem Haupt-Checkout: Skript, Zonen-Liste, Ablauf-Datei, Register und Belege sind dann die des Haupt-Checkouts,
 # vom Zweig zaehlen nur seine Commits. Nur lesend; mit -Record schreibt es bei Exit 0 den Beleg einspielen-<kopf12>.json, den R13 vor
-# dem Einspielen verlangt (scripts/lib/merge_record.ps1). Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
+# dem Einspielen verlangt (scripts/lib/merge_record.ps1), mit dem Ziel aus dem Register (integ_branch); fehlt es, kein Beleg und Exit 1. Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
 # Usage: .\scripts\dev\sprint_merge_check.ps1 -Sprint s12 -Paket d2 -Zweig <Arbeitszweig> [-Record]
 #        -MainRoot nur fuer den Test (hebt die Pruefung "aus dem Haupt-Checkout" auf).
 # Exit-Code 0 = OK; 1 = abgelehnt oder Fehlbedienung.
@@ -43,11 +43,15 @@ try {
     if ($bad) { Write-Output "Prüfung vor dem Einspielen: ABGELEHNT ($bad Punkte)"; exit 1 }
     Write-Output "Prüfung vor dem Einspielen: OK ($Zweig bei $($m.Head.Substring(0, 12)))"
     if ($Record) {
+        # Ziel nur aus dem Register: Der Sammel-Zweig heisst nicht immer integ/<sprint>, ein gebauter Name traefe den falschen.
+        # Roh gelesen: Read-SprintRegister gibt nur sprint und pakete zurueck.
+        $target = [string](Read-SprintJson (Get-SprintRegisterPath (Get-SprintMainRoot $MainRoot) $Sprint)).integ_branch
+        if (-not $target) { throw "Kein Beleg geschrieben: Im Register von $Sprint fehlt integ_branch (der Sammel-Zweig). Nachtragen nur durch die Leitung: .\scripts\dev\sprint_integ_worktree.ps1 -Branch <sammel-zweig>; danach erneut mit -Record." }
         # Kopf nach der Pruefung erneut lesen: Ein Commit waehrend der Pruefung bekaeme sonst den Beleg des Stands davor.
         $now = "$(Invoke-SprintGit (Get-SprintMainRoot $MainRoot) @('rev-parse', '--verify', "$Zweig^{commit}"))".Trim()
         if ($now -cne $m.Head) { throw "Zweig $Zweig steht jetzt bei $($now.Substring(0, 12)), geprueft wurde $($m.Head.Substring(0, 12)); erneut pruefen." }
         $f = Get-MergeRecordPath (Get-SprintMainRoot $MainRoot) $Sprint $Paket $m.Head
-        Write-SprintFile $f (ConvertTo-MergeRecordText $Sprint $Paket $Zweig $m.Head (Get-SprintNow))
+        Write-SprintFile $f (ConvertTo-MergeRecordText $Sprint $Paket $Zweig $m.Head (Get-SprintNow) $target)
         Write-Output "Beleg geschrieben: $f"
     }
 } catch {

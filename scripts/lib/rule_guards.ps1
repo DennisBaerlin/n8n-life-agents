@@ -10,8 +10,10 @@
 #                 HEAD enthaltene Staende und Ziele ausser integ/* (main: main_push_guard) bleiben frei.
 #   R6 Gates:     --no-verify samt Abkuerzungen (commit/push/merge/pull/am/rebase), git commit -n, core.hooksPath umstellen (-c, config, Umgebung), SKIP=<hook> vor commit/push/merge/pull
 #                 -> immer gesperrt.
-#   R12a Push:    Unter-Session (CLAUDE_CODE_HOST_SESSION_ID ungleich Zeile 1 von .claude/lead_session.txt) pusht nie
-#                 (git push, push_branch.ps1). Ohne Leitungs-Datei oder Kennung offen: dann laeuft kein Sprint mit Unter-Sessions.
+#   R12a Push:    Unter-Session (CLAUDE_CODE_HOST_SESSION_ID ungleich der Leitung, oder als Arbeits-Session gefuehrt;
+#                 scripts/lib/session_role.ps1) pusht nie (git push, push_branch.ps1). Ist nicht eindeutig, wer Leitung ist
+#                 (Quellen widersprechen sich oder sind unlesbar), pusht niemand. Ohne Leitung und ohne Kennung offen: dann
+#                 laeuft kein Sprint mit Unter-Sessions.
 #   R12b Push:    git push nach main/master oder eines Tags -> Owner-Vermerk push fuer genau diesen Commit; --tags/--all/--mirror
 #                 gesperrt (Tags einzeln). integ und Arbeits-Branches bleiben frei (stehende Owner-Freigabe).
 #   R12c Push-Ort: Die Leitung pusht nur aus .claude/worktrees/lead-push (git -C, cd/Set-Location oder Session-Ordner).
@@ -25,6 +27,7 @@
 . (Join-Path $PSScriptRoot 'ui_text_review.ps1')
 . (Join-Path $PSScriptRoot 'ci_wait.ps1')
 . (Join-Path $PSScriptRoot 'github_runs.ps1')
+. (Join-Path $PSScriptRoot 'session_role.ps1')
 
 $script:ProtectedMergeTarget = '^(main|master|integ(/.+)?)$'
 $script:IntegMergeTarget = '^integ(/.+)?$'
@@ -143,11 +146,17 @@ function Test-NoVerifyRule([string]$Command) {
     return $null
 }
 
-function Test-SubSessionPushRule([string]$Command, [string]$SessionId, [string]$LeadId) {
-    if (-not $SessionId -or -not $LeadId -or $SessionId -eq $LeadId) { return $null }
+# -IsWork: die Session ist als Arbeits-Session gefuehrt (pusht nie, auch ohne bekannte Leitung). -LeadUnclear: Grund, warum offen
+# ist, wer Leitung ist (Quellen widersprechen sich oder sind unlesbar, scripts/lib/session_role.ps1); dann pusht niemand.
+function Test-SubSessionPushRule([string]$Command, [string]$SessionId, [string]$LeadId, [bool]$IsWork = $false, [string]$LeadUnclear = '') {
+    if (-not $SessionId) { return $null }
+    if (-not $IsWork -and -not $LeadUnclear -and (-not $LeadId -or $SessionId -eq $LeadId)) { return $null }
     $isPush = @(Get-GitCalls $Command | Where-Object { $_.Sub -eq 'push' }).Count -gt 0
     if (-not $isPush -and $Command -notmatch 'push_branch\.ps1') { return $null }
-    return "PUSH-SPERRE: Unter-Sessions pushen nie (Leitung ist $LeadId). Commit-Hash und Stempel per SendMessage an die Leitung; sie pusht (Owner-Charta 9, Skill /sprint-package)."
+    if ($LeadUnclear -and -not $IsWork) {
+        return "PUSH-SPERRE: Es ist nicht eindeutig, wer die Leitung ist ($LeadUnclear). Bis das geklaert ist, pusht keine Session; der Leitung bzw. dem Owner melden, nicht umgehen."
+    }
+    return "PUSH-SPERRE: Unter-Sessions pushen nie (Leitung ist $(if ($LeadId) { $LeadId } else { 'nicht eindeutig' })). Commit-Hash und Stempel per SendMessage an die Leitung; sie pusht (Owner-Charta 9, Skill /sprint-package)."
 }
 
 # Ordner, in dem jeder git push des Befehls laeuft: git -C <pfad>, sonst der zuletzt per cd/Set-Location/Push-Location gesetzte
@@ -442,9 +451,13 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     $has = { param($art, $ref) & $tov $main $art $ref }.GetNewClosure()
 
     $r = Test-NoVerifyRule $Command; if ($r) { return $r }
-    $lead = $null
-    if ($MainRoot) { $lead = Read-FirstLine (Join-Path $MainRoot '.claude\lead_session.txt') }
-    $r = Test-SubSessionPushRule $Command $SessionId $lead; if ($r) { return $r }
+    $lead = $null; $isWork = $false; $leadUnclear = ''
+    if ($MainRoot) {
+        $sr = Get-SessionRole -MainRoot $MainRoot -SessionId $SessionId
+        $lead = $sr.Lead; $isWork = $sr.Role -eq 'work'
+        if (-not $lead -and ($sr.LeadIds.Count -or $sr.LeadError)) { $leadUnclear = $sr.Reason }
+    }
+    $r = Test-SubSessionPushRule $Command $SessionId $lead $isWork $leadUnclear; if ($r) { return $r }
     $r = Test-PushLocationRule $Command $RepoDir $MainRoot $SessionId $lead; if ($r) { return $r }
     $r = Test-ProtectedPushRule $Command $resolve $isTag $branch $has; if ($r) { return $r }
     $r = Test-MergeAbnahmeRule $Command $branch $resolve $changed $has $commitFiles $prInfo $RepoDir; if ($r) { return $r }

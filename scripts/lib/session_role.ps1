@@ -1,0 +1,84 @@
+#Requires -Version 7.6
+# session_role.ps1 -- Rolle einer Session fuer die Sperren, eine Quelle fuer alle Leser. Dot-sourcen; laedt nichts weiter.
+#   Get-SessionRole -MainRoot <haupt-checkout> -SessionId <kennung>
+#     -> Role, Lead, LeadIds, LeadClaim, LeadError, Reason
+# Quellen im Haupt-Checkout, im Uebergang beide (es gilt die strengere Lesart; die alten fallen mit register_sub_session.ps1):
+#   Leitung:          neu .claude/sprint/lead.json (Feld id, scripts/dev/sprint_lead.ps1)  |  alt Zeile 1 von .claude/lead_session.txt
+#   Arbeits-Session:  neu Eintrag im Zustand "laeuft" mit dieser Kennung in einem Register .claude/sprint/s*.json (auch eines
+#                     frueheren Sprints: eine abgestuerzte Leitung laesst ihre Pakete laufen)  |  alt eine Zeile von .claude/sub_sessions.txt
+#   Operator:         Zeile 1 von .local/proxmox_operator_session.txt
+# Felder:
+#   LeadIds   alle Kennungen, die eine Leitungs-Quelle nennt (0, 1 oder 2).
+#   Lead      die Leitung, nur wenn beide Quellen lesbar sind und nicht verschiedene Kennungen nennen; sonst $null. Fuer
+#             Sperren "nur die Leitung darf": Bei $null und LeadIds oder LeadError darf es keine Session.
+#   LeadClaim diese Kennung steht in einer Leitungs-Quelle. Fuer Sperren, die die Leitung zusaetzlich binden (Wache, Antwort,
+#             Uebergabe): Sie gelten auch bei Widerspruch fuer jede genannte Kennung.
+#   LeadError warum eine Leitungs-Quelle nicht lesbar ist (dann ist unbekannt, wer Leitung ist); leer sonst.
+#   Role      work, wenn eine Quelle die Kennung als Arbeits-Session fuehrt (auch wenn sie zugleich Leitung waere: die Regeln der
+#             Arbeits-Session sind die strengeren); lead nur mit Lead = Kennung; operator; sonst other.
+#   Reason    alle Lese-Fehler und ein Widerspruch der Leitungs-Quellen, sonst leer.
+# Wirft nie. Unlesbar (kaputtes JSON, Ordner statt Datei) zaehlt nicht als "keine Datei": Es setzt LeadError bzw. Reason.
+# Ablage der neuen Quellen wie scripts/lib/sprint_start.ps1 (Get-SprintDir, Read-SprintText); geladen wird jene Datei nicht, weil
+# jede Sperre diese hier je Werkzeug-Aufruf laedt. Gleichlauf belegt scripts/dev/session_role_test.ps1 (schreibt mit sprint_start.ps1).
+
+function Assert-SessionRoleNoDir([string]$Path) {
+    # Ein Ordner an der Stelle ist kaputt, nicht "keine Datei": sonst gaebe eine verbogene Ablage still frei.
+    if ([System.IO.Directory]::Exists($Path)) { throw "$Path ist ein Ordner" }
+}
+
+function Read-SessionRoleText([string]$Path) {
+    Assert-SessionRoleNoDir $Path
+    if (-not [System.IO.File]::Exists($Path)) { return $null }
+    # FileShare Delete: Das Register wird atomar ersetzt (Write-SprintFile); ein offener Leser darf das nicht verhindern.
+    $fs = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read,
+        [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete)
+    try { return [System.IO.StreamReader]::new($fs, [System.Text.UTF8Encoding]::new($false)).ReadToEnd() } finally { $fs.Dispose() }
+}
+
+function Read-SessionRoleLines([string]$Path) {
+    $t = Read-SessionRoleText $Path
+    if ($null -eq $t) { return @() }
+    return @($t -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
+
+function Get-SessionRole([string]$MainRoot, [string]$SessionId) {
+    $reasons = [System.Collections.Generic.List[string]]::new()
+    $leadErrors = [System.Collections.Generic.List[string]]::new()
+    $ids = [System.Collections.Generic.List[string]]::new()
+    $isWork = $false; $isOperator = $false
+    if ($MainRoot) {
+        $claude = Join-Path $MainRoot '.claude'
+        $dir = Join-Path $claude 'sprint'
+        try {
+            $t = Read-SessionRoleText (Join-Path $dir 'lead.json')
+            if ($null -ne $t) { $l = $t | ConvertFrom-Json -DateKind String; if ($l -and $l.id) { $ids.Add([string]$l.id) } }
+        } catch { $leadErrors.Add("Anmeldung .claude/sprint/lead.json nicht lesbar: $($_.Exception.Message)") }
+        try {
+            $old = @(Read-SessionRoleLines (Join-Path $claude 'lead_session.txt'))
+            if ($old.Count -and -not $ids.Contains($old[0])) { $ids.Add($old[0]) }
+        } catch { $leadErrors.Add(".claude/lead_session.txt nicht lesbar: $($_.Exception.Message)") }
+        foreach ($e in $leadErrors) { $reasons.Add($e) }
+        if ($ids.Count -gt 1) { $reasons.Add("Leitungs-Quellen widersprechen sich ($($ids -join ' / ')): keine gilt als Leitung") }
+
+        if ($SessionId) {
+            try { if (@(Read-SessionRoleLines (Join-Path $MainRoot '.local\proxmox_operator_session.txt'))[0] -ceq $SessionId) { $isOperator = $true } }
+            catch { $reasons.Add("Operator-Datei nicht lesbar: $($_.Exception.Message)") }
+            try { if (@(Read-SessionRoleLines (Join-Path $claude 'sub_sessions.txt')) -ccontains $SessionId) { $isWork = $true } }
+            catch { $reasons.Add(".claude/sub_sessions.txt nicht lesbar: $($_.Exception.Message)") }
+            try { Assert-SessionRoleNoDir $dir } catch { $reasons.Add($_.Exception.Message) }
+            if (-not $isWork -and [System.IO.Directory]::Exists($dir)) {
+                foreach ($f in [System.IO.Directory]::GetFiles($dir, 's*.json')) {
+                    try { $reg = (Read-SessionRoleText $f) | ConvertFrom-Json -DateKind String }
+                    catch { $reasons.Add("Register $([System.IO.Path]::GetFileName($f)) nicht lesbar: $($_.Exception.Message)"); continue }
+                    if (@($reg.pakete | Where-Object { $_ -and "$($_.state)" -ceq 'laeuft' -and "$($_.session)" -ceq $SessionId }).Count) { $isWork = $true; break }
+                }
+            }
+        }
+    }
+    $lead = if ($ids.Count -eq 1 -and -not $leadErrors.Count) { $ids[0] } else { $null }
+    $role = if ($isWork) { 'work' } elseif ($SessionId -and $lead -ceq $SessionId) { 'lead' } elseif ($isOperator) { 'operator' } else { 'other' }
+    return [pscustomobject]@{
+        Role = $role; Lead = $lead; LeadIds = @($ids); LeadClaim = [bool]($SessionId -and $ids.Contains($SessionId))
+        LeadError = ($leadErrors -join '; '); Reason = ($reasons -join '; ')
+    }
+}

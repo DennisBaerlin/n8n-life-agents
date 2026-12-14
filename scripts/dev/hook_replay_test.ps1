@@ -33,7 +33,7 @@ try {
     $sandbox = Join-Path $tmp 'repo'; New-Item -ItemType Directory -Force $sandbox | Out-Null
     Initialize-GitSandbox $sandbox
     $copy = { param($rel) $dst = Join-Path $sandbox $rel; New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item -LiteralPath (Join-Path $repo $rel) $dst }
-    foreach ($r in 'scripts/dev/hook_replay.ps1', 'scripts/lib/git_sandbox.ps1', 'scripts/lib/owner_machine.ps1') { & $copy $r }
+    foreach ($r in 'scripts/dev/hook_replay.ps1', 'scripts/lib/git_sandbox.ps1', 'scripts/lib/owner_machine.ps1', 'scripts/lib/session_role.ps1') { & $copy $r }
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'ohne Sperre')
     foreach ($r in 'scripts/dev/lead_handover_guard.ps1', 'scripts/lib/lead_start_text.ps1') { & $copy $r }
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'mit Sperre')

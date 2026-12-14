@@ -407,7 +407,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_guard_hook_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_lead_start_first|enforce_no_push)|scripts/register_sub_session|scripts/dev/lead_guard_hook_test)\.ps1$
+        files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_lead_start_first|enforce_no_push)|scripts/register_sub_session|scripts/lib/session_role|scripts/dev/lead_guard_hook_test)\.ps1$
 
       - id: guard-gate-test
         # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen, stoert so keine Zeitmessung
@@ -416,7 +416,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/guard_gate_test.ps1
         pass_filenames: false
-        files: ^(\.claude/(settings\.json|hooks/(guard_gate\.sh|sub_session_stamp_gate\.ps1|lib/guard_dispatch\.ps1|lib/grant_window\.ps1|lib/wait_bound\.ps1|enforce_wait_bound\.ps1|enforce_no_push\.ps1|dev_cycle_guard\.ps1|enforce_owner_window\.ps1|enforce_app_window\.ps1|sprint_end_guard\.ps1))|scripts/(lib/hook_runner|lib/sprint_end|lib/sprint_end_data|lib/docker_cleanup_select|lib/version_pins|dev/guard_gate_test|privacy_outgoing|lib/git_sandbox|lib/ui_text_review|dev/owner_window_hook_test|dev/app_window_hook_test|dev/lead_guard_hook_test|dev/privacy_review_hook_test|dev/release_pin_guard_test)\.ps1)$
+        files: ^(\.claude/(settings\.json|hooks/(guard_gate\.sh|sub_session_stamp_gate\.ps1|lib/guard_dispatch\.ps1|lib/grant_window\.ps1|lib/wait_bound\.ps1|enforce_wait_bound\.ps1|enforce_no_push\.ps1|dev_cycle_guard\.ps1|enforce_owner_window\.ps1|enforce_app_window\.ps1|sprint_end_guard\.ps1))|scripts/(lib/hook_runner|lib/session_role|lib/sprint_end|lib/sprint_end_data|lib/docker_cleanup_select|lib/version_pins|dev/guard_gate_test|privacy_outgoing|lib/git_sandbox|lib/ui_text_review|dev/owner_window_hook_test|dev/app_window_hook_test|dev/lead_guard_hook_test|dev/privacy_review_hook_test|dev/release_pin_guard_test)\.ps1)$
 
       - id: container-lock-test
         priority: 10
@@ -1029,7 +1029,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/wait_bound_hook_test.ps1
         pass_filenames: false
-        files: ^(\.claude/(settings\.json|hooks/(enforce_wait_bound\.ps1|guard_gate\.sh|lib/(wait_bound|guard_dispatch)\.ps1))|scripts/(lib/hook_runner|dev/wait_bound_hook_test)\.ps1)$
+        files: ^(\.claude/(settings\.json|hooks/(enforce_wait_bound\.ps1|guard_gate\.sh|lib/(wait_bound|guard_dispatch)\.ps1))|scripts/(lib/(hook_runner|session_role)|dev/wait_bound_hook_test)\.ps1)$
 
       - id: ci-prek-shard-test
         priority: 10
@@ -1634,7 +1634,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/process_test.ps1
         pass_filenames: false
         # Geschuetzte Zone und Grenz-Dateien; ob der Filter jede getrackte davon trifft, prueft der Test selbst.
-        files: ^(config/(process\.json|standing-approvals\.md)$|\.claude/|\.pre-commit-config\.yaml$|\.github/(workflows/|CODEOWNERS$)|(.*/)?CLAUDE\.md$|docs/reference/(ui|sessions)\.md$|scripts/(app_window_commit_guard|check_ci_status|install_git_hooks|main_push_guard|owner_fact_lint|preview_review_stamp|privacy_lint|privacy_outgoing|privacy_review_stamp|ratchet_guard|release_notes_check|release_overview|release_pin_guard|ui_text_review_stamp)\.ps1$|scripts/dev/(answer_guard|backlog_show|lead_handover_guard|notify_command_guard|process_test|release_ready|release_text|routine_check|sprint_end_stop|workflow_run)\.ps1$|scripts/lib/(answer_guard|backlog|bounded_process|ci_required_run|ci_wait|devenv|docker_cleanup_select|dotenv|git_names|github_app|github_app_cli|github_runs|glob|hook_runner|lead_start_text|lint_allowlist|live_read|local_runs|main_push|owner_machine|owner_vermerk|preview_review|process|ratchet|release_images|release_overview|release_ready|release_tag|rule_changes|rule_guards|session_status|sprint_end|sprint_end_data|sprint_end_order|substrate_reservations|test_capacity|ui_text_review|version_pins)\.ps1$|scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json$|tests/util/[^/]*allowlist[^/]*\.json$)
+        files: ^(config/(process\.json|standing-approvals\.md)$|\.claude/|\.pre-commit-config\.yaml$|\.github/(workflows/|CODEOWNERS$)|(.*/)?CLAUDE\.md$|docs/reference/(ui|sessions)\.md$|scripts/(app_window_commit_guard|check_ci_status|install_git_hooks|main_push_guard|owner_fact_lint|preview_review_stamp|privacy_lint|privacy_outgoing|privacy_review_stamp|ratchet_guard|release_notes_check|release_overview|release_pin_guard|ui_text_review_stamp)\.ps1$|scripts/dev/(answer_guard|backlog_show|lead_handover_guard|notify_command_guard|process_test|release_ready|release_text|routine_check|sprint_end_stop|workflow_run)\.ps1$|scripts/lib/(answer_guard|backlog|bounded_process|ci_required_run|ci_wait|devenv|docker_cleanup_select|dotenv|git_names|github_app|github_app_cli|github_runs|glob|hook_runner|lead_start_text|lint_allowlist|live_read|local_runs|main_push|owner_machine|owner_vermerk|preview_review|process|ratchet|release_images|release_overview|release_ready|release_tag|rule_changes|rule_guards|session_role|session_status|sprint_end|sprint_end_data|sprint_end_order|substrate_reservations|test_capacity|ui_text_review|version_pins)\.ps1$|scripts/build/(size_budget|[^/]*allowlist[^/]*)\.json$|tests/util/[^/]*allowlist[^/]*\.json$)
 
       - id: names-test
         priority: 10
@@ -1659,13 +1659,21 @@ repos:
         pass_filenames: false
         files: ^(scripts/(app_window_commit_guard|dev/app_window_commit_guard_test|lib/git_sandbox)\.ps1|\.claude/hooks/enforce_app_window\.ps1)$
 
+      - id: session-role-test
+        priority: 10
+        name: session_role_test (who is lead, work session, operator or other for the locks - new sign-in and register as the sprint scripts write them plus the old lists during the switch, the stricter reading wins, never throws, unreadable opens nothing; every reader asks it and no lock reads a source itself; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_role_test.ps1
+        pass_filenames: false
+        files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_wait_bound|sub_session_stamp_gate|sprint_end_guard)|scripts/(lib/(session_role|sprint_start|process|substrate_reservations|rule_guards)|dev/(session_role_test|answer_guard|release_ready|hook_replay)))\.ps1$
+
       - id: rule-guards-test
         priority: 10
         name: rule_guards_test (owner charter locks - merge with UI change needs approval note, --no-verify, sub-session push, main/tag push needs owner note, merge into integ needs green GitHub runs, Proxmox only from the operator session; owner notes need the wording; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/rule_guards_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(rule_guards|owner_vermerk|ui_text_review|ci_wait|github_runs|git_sandbox)|dev/(rule_guards_test|owner_vermerk))\.ps1$
+        files: ^scripts/(lib/(rule_guards|owner_vermerk|ui_text_review|ci_wait|github_runs|session_role|git_sandbox)|dev/(rule_guards_test|owner_vermerk))\.ps1$
 
       - id: inline-allowlist-lint
         priority: 10
@@ -1698,7 +1706,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/owner_rules_hook_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/(enforce_owner_rules\.ps1|guard_gate\.sh|lib/guard_dispatch\.ps1)|scripts/(lib/(rule_guards|owner_vermerk|ui_text_review|ci_wait|github_runs|hook_runner|git_sandbox)|dev/owner_rules_hook_test)\.ps1)$
+        files: ^(\.claude/hooks/(enforce_owner_rules\.ps1|guard_gate\.sh|lib/guard_dispatch\.ps1)|scripts/(lib/(rule_guards|owner_vermerk|ui_text_review|ci_wait|github_runs|session_role|hook_runner|git_sandbox)|dev/owner_rules_hook_test)\.ps1)$
 
       - id: lead-handover-guard-test
         priority: 10
@@ -1722,7 +1730,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_replay_test.ps1
         pass_filenames: false
-        files: ^scripts/dev/hook_replay(_test)?\.ps1$
+        files: ^scripts/(lib/session_role|dev/hook_replay(_test)?)\.ps1$
 
       - id: sprint-end-check-test
         priority: 10
@@ -1738,7 +1746,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_guard_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/sprint_end_guard|scripts/(lib/(sprint_end|sprint_end_data|docker_cleanup_select|owner_vermerk|version_pins)|register_sub_session|dev/(sprint_end_guard_test|owner_vermerk)))\.ps1$
+        files: ^(\.claude/hooks/sprint_end_guard|scripts/(lib/(sprint_end|sprint_end_data|docker_cleanup_select|owner_vermerk|session_role|version_pins)|register_sub_session|dev/(sprint_end_guard_test|owner_vermerk)))\.ps1$
 
       - id: sprint-end-stop-test
         priority: 10
@@ -1754,7 +1762,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/answer_guard_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(answer_guard|github_runs)|dev/answer_guard(_test)?)\.ps1$
+        files: ^scripts/(lib/(answer_guard|github_runs|session_role)|dev/answer_guard(_test)?)\.ps1$
 
       - id: release-ready-test
         priority: 10
@@ -1762,7 +1770,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_ready_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(release_ready|rule_guards|owner_vermerk|ui_text_review|git_sandbox|ci_wait)|dev/release_ready(_test)?)\.ps1$
+        files: ^scripts/(lib/(release_ready|rule_guards|owner_vermerk|ui_text_review|git_sandbox|ci_wait|session_role)|dev/release_ready(_test)?)\.ps1$
 
       - id: release-overview-test
         priority: 10

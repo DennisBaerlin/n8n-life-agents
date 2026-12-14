@@ -3,9 +3,8 @@
 # selbst (Skill /sprint-package). Die Regel allein reicht nicht: sonst kommt eine
 # Frage direkt beim Owner an. Hart per 'deny', weil Hook-'ask' still durchgewinkt wird (siehe enforce_owner_window.ps1).
 #
-# Wer gilt als Unter-Session: Zeile 1 je Eintrag in .claude/sub_sessions.txt im eigenen oder im Haupt-Checkout
-# (gitignored, schreibt die Leitung per scripts/register_sub_session.ps1 direkt nach start_session). Verglichen wird mit
-# CLAUDE_CODE_HOST_SESSION_ID.
+# Wer gilt als Unter-Session: Rolle work fuer CLAUDE_CODE_HOST_SESSION_ID (Register-Eintrag im Zustand laeuft im Haupt-Checkout,
+# scripts/lib/session_role.ps1).
 # Geprueft wird: AskUserQuestion immer; wrap_up nur mit Frage oder Knoepfen (ask, actions), der Bericht allein laeuft durch.
 # Nicht betroffen: Sessions, die der Owner selbst startet; Freigabe-Karten der App (Plan, Berechtigung), die kein Tool-Aufruf sind.
 # Fehlt die Kennung oder die Liste -> fail-open (kein Block). Test: scripts/dev/lead_guard_hook_test.ps1.
@@ -16,17 +15,12 @@ try { $j = $inp | ConvertFrom-Json } catch { exit 0 }
 $id = $env:CLAUDE_CODE_HOST_SESSION_ID
 if (-not $id) { exit 0 }
 
-$dirs = @(Split-Path $PSScriptRoot -Parent)
 try {
-  $common = (& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
-  if ($common) { $dirs += (Join-Path (Split-Path ([string]$common) -Parent) '.claude') }
-} catch { }
-$listed = $false
-foreach ($d in ($dirs | Select-Object -Unique)) {
-  $f = Join-Path $d 'sub_sessions.txt'
-  if ((Test-Path $f) -and (@(Get-Content $f) -contains $id)) { $listed = $true }
-}
-if (-not $listed) { exit 0 }
+  $common = [string](& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
+  if ($LASTEXITCODE -ne 0 -or -not $common) { exit 0 }
+  . (Join-Path $PSScriptRoot '..\..\scripts\lib\session_role.ps1')
+  if ((Get-SessionRole -MainRoot (Split-Path $common.Trim() -Parent) -SessionId $id).Role -cne 'work') { exit 0 }
+} catch { exit 0 }
 
 if ([string]$j.tool_name -ne 'AskUserQuestion') {
   $hasAsk = [bool][string]$j.tool_input.ask

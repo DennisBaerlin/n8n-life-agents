@@ -30,7 +30,7 @@ try {
     Copy-HookSet $hookDir @('.claude\hooks\enforce_owner_rules.ps1')
     $script:hook = Join-Path $hookDir 'enforce_owner_rules.ps1'
     New-Item -ItemType Directory -Force (Join-Path $sandbox 'scripts\lib') | Out-Null
-    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\lib\$l") (Join-Path $sandbox 'scripts\lib\') }
+    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1', 'session_role.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\lib\$l") (Join-Path $sandbox 'scripts\lib\') }
     # Attrappe statt github_runs.ps1: liest die Laeufe aus fake_runs.json neben sich; ohne Datei antwortet GitHub "nicht".
     Write-SandboxFile 'scripts\lib\github_runs.ps1' @'
 function Get-WorkflowRuns([string]$Query, [string]$Workflow) {
@@ -55,7 +55,9 @@ function Get-WorkflowRuns([string]$Query, [string]$Workflow) {
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'text')
     $uiHead = ([string](& git -C $sandbox rev-parse HEAD)).Trim()
     Invoke-SandboxGit @('checkout', '-q', 'integ/s1')
-    [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\lead_session.txt'), "local_lead`n")
+    # Anmeldung der Leitung wie scripts/lib/sprint_start.ps1 (Register-SprintLead) sie schreibt.
+    New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude\sprint') | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\lead.json'), "{ `"id`": `"local_lead`", `"sprint`": `"s1`", `"since`": `"2026-01-01T00:00:00Z`" }`n")
     $leadPush = Join-Path $sandbox '.claude\worktrees\lead-push'
     New-Item -ItemType Directory -Force $leadPush | Out-Null
 

@@ -18,8 +18,12 @@ $hookDir = Join-Path $sandbox '.claude\hooks'
 Copy-HookSet $hookDir @('.claude\hooks\enforce_wait_bound.ps1')
 New-Item -ItemType Directory -Force $outside | Out-Null
 $hook = Join-Path $hookDir 'enforce_wait_bound.ps1'
-$leadFile = Join-Path $sandbox '.claude\lead_session.txt'
-[System.IO.File]::WriteAllText($leadFile, "local_lead`r`n")
+# Leitung = Anmeldung im Haupt-Checkout (scripts/lib/session_role.ps1); der Sandkasten ist kein Repo, also sein eigener Haupt-Checkout.
+New-Item -ItemType Directory -Force (Join-Path $sandbox 'scripts\lib'), (Join-Path $sandbox '.claude\sprint') | Out-Null
+Copy-Item (Join-Path $repo 'scripts\lib\session_role.ps1') (Join-Path $sandbox 'scripts\lib\')
+$leadFile = Join-Path $sandbox '.claude\sprint\lead.json'
+$leadJson = "{ `"id`": `"local_lead`", `"sprint`": `"s1`", `"since`": `"2026-01-01T00:00:00Z`" }`n"
+[System.IO.File]::WriteAllText($leadFile, $leadJson)
 $failed = 0
 $lastOut = ''
 
@@ -204,7 +208,14 @@ Assert-Case 'Vordergrund: Start-Sleep 5'                      $false (Invoke-Gat
 Assert-Case 'Vordergrund: gh run watch'                       $false (Invoke-Gate $ps @{ command = 'gh run watch 5'; run_in_background = $false })
 Assert-Case 'Unter-Session: Wache im Hintergrund frei'        $false (Bg $ps 'gh run watch 5' 'local_child')
 Assert-Case 'ohne Session-Kennung: frei'                      $false (Bg $ps 'gh run watch 5' '')
-Assert-Case 'Leitung ohne Eintrag (keine lead_session.txt): frei' $false (& { Remove-Item $leadFile -Force; $r = Bg $ps 'gh run watch 5'; [System.IO.File]::WriteAllText($leadFile, "local_lead`r`n"); $r })
+Assert-Case 'Leitung nicht angemeldet (keine lead.json): frei' $false (& { Remove-Item $leadFile -Force; $r = Bg $ps 'gh run watch 5'; [System.IO.File]::WriteAllText($leadFile, $leadJson); $r })
+# Uebergang (scripts/lib/session_role.ps1): die alte Leitungs-Datei allein bindet wie heute; widersprechen sich die Quellen, bindet
+# die Sperre jede genannte Kennung.
+$oldLeadFile = Join-Path $sandbox '.claude\lead_session.txt'
+Assert-Case 'Uebergang: nur alte Leitungs-Datei, Wache: deny' $true (& { Remove-Item $leadFile -Force; [System.IO.File]::WriteAllText($oldLeadFile, "local_lead`r`n"); $r = Bg $ps 'gh run watch 5'; Remove-Item $oldLeadFile -Force; [System.IO.File]::WriteAllText($leadFile, $leadJson); $r })
+Assert-Case 'Uebergang: Quellen widersprechen sich, Wache der alten Kennung: deny' $true (& { [System.IO.File]::WriteAllText($oldLeadFile, "local_alt`r`n"); $r = Bg $ps 'gh run watch 5' 'local_alt'; Remove-Item $oldLeadFile -Force; $r })
+Assert-Case 'Uebergang: Quellen widersprechen sich, Wache der neuen Kennung: deny' $true (& { [System.IO.File]::WriteAllText($oldLeadFile, "local_alt`r`n"); $r = Bg $ps 'gh run watch 5'; Remove-Item $oldLeadFile -Force; $r })
+Assert-Case 'Uebergang: Quellen widersprechen sich, dritte Session: frei' $false (& { [System.IO.File]::WriteAllText($oldLeadFile, "local_alt`r`n"); $r = Bg $ps 'gh run watch 5' 'local_child'; Remove-Item $oldLeadFile -Force; $r })
 
 Write-Host 'Monitor und ScheduleWakeup'
 Assert-Case 'Monitor in der Leitung: abgelehnt, Meldung nennt watch_bounded' $true ((Invoke-Direct 'Monitor' @{ description = 'x'; command = 'gh run watch 5' }) -and $lastOut -match 'watch_bounded\.ps1')
@@ -226,11 +237,13 @@ Assert-Case 'unlesbare Eingabe in der Leitung: deny mit sichtbarem Grund' $true 
 $o = Invoke-HookProcess -Hook $hook -Payload $bad -Tool 'PowerShell' -Env @{ CLAUDE_CODE_HOST_SESSION_ID = 'local_child' } -RemoveGitEnv
 Assert-Case 'unlesbare Eingabe in einer Unter-Session: frei' $false ($o -match '"permissionDecision":"deny"')
 # Vordergrund-Faelle mit 'git status': ein Befehl ohne Schluesselwort ueberspringt schon das Tor (guard_gate.sh), der Hook liefe gar nicht.
-# (b) kaputte Leitungs-Datei (Ordner statt Datei): Hintergrund-Aufruf deny, Vordergrund frei
+# (b) kaputte Anmeldung (Ordner statt Datei, dann unlesbares JSON): Hintergrund-Aufruf deny, Vordergrund frei
 Remove-Item $leadFile -Force; New-Item -ItemType Directory -Path $leadFile | Out-Null
-Assert-Case 'kaputte lead_session.txt, Hintergrund-Aufruf: deny, Meldung "AUSGEFALLEN"' $true ((Bg $ps 'Write-Output hallo') -and $lastOut -match 'AUSGEFALLEN')
-Assert-Case 'kaputte lead_session.txt, Vordergrund: frei (keine Sperre aller Arbeit)' $false (Invoke-Gate $ps @{ command = 'git status' })
-Remove-Item $leadFile -Recurse -Force; [System.IO.File]::WriteAllText($leadFile, "local_lead`r`n")
+Assert-Case 'Anmeldung ist ein Ordner, Hintergrund-Aufruf: deny, Meldung "AUSGEFALLEN"' $true ((Bg $ps 'Write-Output hallo') -and $lastOut -match 'AUSGEFALLEN')
+Assert-Case 'Anmeldung ist ein Ordner, Vordergrund: frei (keine Sperre aller Arbeit)' $false (Invoke-Gate $ps @{ command = 'git status' })
+Remove-Item $leadFile -Recurse -Force; [System.IO.File]::WriteAllText($leadFile, '{ "id": ')
+Assert-Case 'Anmeldung unlesbar, Hintergrund-Aufruf: deny, Meldung "AUSGEFALLEN"' $true ((Bg $ps 'Write-Output hallo') -and $lastOut -match 'AUSGEFALLEN')
+[System.IO.File]::WriteAllText($leadFile, $leadJson)
 # (c) Bibliothek fehlt (Ausnahme beim Laden)
 $libFile = Join-Path $hookDir 'lib\wait_bound.ps1'; $libBak = "$libFile.bak"
 Move-Item $libFile $libBak

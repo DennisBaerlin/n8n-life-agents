@@ -65,9 +65,23 @@ try {
     Push-Location $tmp
     try { $c = Get-GitChangedFiles @('HEAD~5', 'HEAD') 2>$null } finally { Pop-Location }
     Check 'dateiliste_unlesbar_heisst_nicht_ok' (-not $c.Ok) $c
+    # Ein einzelnes \r im Namen: ueber die pwsh-Ausgabe kaeme der Name an \r geteilt und verfaelscht an, der Pfad-Filter traefe ihn nicht.
+    $crName = "provisioning/lib/a`rb.sh"   # lint-ignore: erfundener Name, liegt nur im Index des Wegwerf-Repos
+    Invoke-SandboxGit @('-c', 'core.protectNTFS=false', 'update-index', '--add', '--cacheinfo', "100644,$blob,$crName") $tmp
+    Invoke-SandboxGit @('commit', '-q', '-m', 'anfrage mit wagenruecklauf im namen') $tmp
+    Push-Location $tmp
+    try { $c = Get-GitChangedFiles @('HEAD^1', 'HEAD') } finally { Pop-Location }
+    Check 'file_list_keeps_lone_cr_in_name' ($c.Ok -and @($c.Files).Count -eq 1 -and @($c.Files)[0] -ceq $crName) $c
+    $g = Get-CiRunGate 'pull_request' $c.Files $c.Ok $gen
+    Check 'lone_cr_name_starts_check_part' ($g.Run -and $g.Why -match 'trifft') $g
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 $cfgAfter = if (Test-Path -LiteralPath $realCfg) { (Get-FileHash -LiteralPath $realCfg -Algorithm SHA256).Hash } else { '' }
 Check 'echte_git_config_unveraendert' ($cfgBefore -and $cfgAfter -eq $cfgBefore) $realCfg
+# Bytes ohne gueltiges UTF-8 (0xFF): Der Name faellt nicht weg, der Pfad-Filter trifft seinen Ordner.
+$files = ConvertTo-CiChangedFiles ([System.Text.Encoding]::Latin1.GetBytes("docs/x.md`0provisioning/lib/c$([char]0xFF).sh`0"))   # lint-ignore: erfundene Namen
+Check 'name_without_utf8_still_counts' ($files.Count -eq 2 -and $files[0] -ceq 'docs/x.md' -and $files[1] -ceq "provisioning/lib/c$([char]0xFFFD).sh") $files   # lint-ignore: erfundene Namen
+$g = Get-CiRunGate 'pull_request' $files $true $gen
+Check 'name_without_utf8_starts_check_part' ($g.Run) $g
 
 # --- Sammel-Job ---------------------------------------------------------------------------------------------------------
 $needs = '{"seen":{"result":"success","outputs":{"green":"","skip":"false"}},"plan":{"result":"success"},"db":{"result":"success"},"suite-compose":{"result":"skipped"}}' | ConvertFrom-Json

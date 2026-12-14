@@ -6,13 +6,20 @@
 # auch main_push_guard und push_branch lesen). Get-CiRequiredResult ist das Urteil der Sammel-Jobs free-gates-result/genericity-result,
 # die als Pflicht-Checks im Ruleset stehen.
 . (Join-Path $PSScriptRoot 'main_push.ps1')
+. (Join-Path $PSScriptRoot 'rule_changes.ps1')   # Get-GitDiffNameBytes, ConvertFrom-RuleNameList: derselbe Leser wie der Check rule-changes
 
 # Geaenderte Dateien zwischen zwei Staenden, roh per -z: ohne -z setzt git Namen mit ", \ oder Steuerzeichen in Anfuehrungszeichen
-# mit Escapes (auch mit core.quotepath=off), und kein Pfad-Muster traefe sie. Auch rule_changes.ps1 nutzt das. -> @{ Ok; Files }
+# mit Escapes (auch mit core.quotepath=off), und kein Pfad-Muster traefe sie. -> @{ Ok; Files }
 function Get-GitChangedFiles([Parameter(Mandatory)][string[]]$Range) {
-    $raw = (& git -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --name-only -z @Range) -join "`n"
-    $ok = $LASTEXITCODE -eq 0
-    return [pscustomobject]@{ Ok = $ok; Files = @("$raw" -split "`0" | Where-Object { $_ }) }
+    try { $bytes = Get-GitDiffNameBytes $Range } catch { return [pscustomobject]@{ Ok = $false; Files = @() } }
+    return [pscustomobject]@{ Ok = $true; Files = ConvertTo-CiChangedFiles $bytes }
+}
+
+# Namen fuer den Pfad-Filter: Auch ein Name ohne gueltiges UTF-8 zaehlt, locker gelesen (U+FFFD); sein Ordner bleibt lesbar und
+# trifft den Pfad-Filter.
+function ConvertTo-CiChangedFiles([byte[]]$Bytes) {
+    $n = ConvertFrom-RuleNameList $Bytes
+    return , [string[]]@($n.Ok; $n.NotUtf8)
 }
 
 # Braucht diese Anfrage den Pruef-Teil? Nur pull_request entscheidet hier: push auf main filtert der Ausloeser selbst, ein Handstart

@@ -159,6 +159,12 @@ try {
     Invoke-SandboxGit @('worktree', 'add', '-q', '-b', 'feat/komma', $k)
     $r = Invoke-Remove $k
     Check 'vorhandener Ordner mit Komma im Namen bleibt ein Ordner' ($r.Code -eq 0 -and $r.Text -like '*Probelauf*mit,komma*') "(Exit $($r.Code): $($r.Text))"
+    $m = Add-Worktree 'mit'; $f = Add-Worktree 'frei'
+    $r = Invoke-Remove "$k,$f" -Remove
+    Check 'Komma-Liste mit Ordner-Namen mit Komma: Fehler, nichts entfernt' ($r.Code -eq 2 -and $r.Text -like '*voller Pfad*' -and (Test-Path $m) -and (Test-Path $k) -and (Test-Path $f)) "(Exit $($r.Code): $($r.Text))"
+    $drive = @([char[]](90..68) | Where-Object { -not (Test-Path "${_}:\") })[0]
+    $r = Invoke-Remove "${drive}:\gibtsnicht,$f" -Remove
+    Check 'Stueck auf fehlendem Laufwerk: Fehler dafuer, der freie Ordner ist trotzdem weg' ($r.Code -eq 2 -and $r.Text -like "*FEHLER: ${drive}:*" -and -not (Test-Path $f)) "(Exit $($r.Code): $($r.Text))"
     Set-BoxFile $standFile $standOld
 
     $outside = Join-Path $box 'aussen'; Set-BoxFile (Join-Path $outside 'wichtig.txt') 'bleibt'

@@ -60,23 +60,29 @@ try {
     $protected = Read-SprintCloseProtected $main
     $sessions = Get-SprintEndSessions $main $AppRoot
     $audit = Get-SprintCloseAudit $main
-    # Ein vorhandener Ordner mit Komma im Namen bleibt ganz; doppelt genannte Ordner (anders geschrieben) zaehlen einmal.
-    $targets = [System.Collections.Generic.List[string]]::new()
-    foreach ($item in $Path) {
-        $parts = if (Test-Path -LiteralPath $item -PathType Container) { @($item) } else { @($item -split ',') }
-        foreach ($p in $parts) {
-            $p = $p.Trim()
-            if (-not $p) { continue }
-            $full = ConvertTo-SprintClosePath $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($p)
-            if (-not ($targets -contains $full)) { $targets.Add($full) }
-        }
-    }
-    if (-not $targets.Count) { throw '-Path ohne Ordner.' }
 } catch {
     Write-Output "FEHLER: $($_.Exception.Message)"
     exit 2
 }
+# Ein vorhandener Ordner mit Komma im Namen bleibt ganz. In einer Liste muss jedes Stueck ein voller Pfad sein: Sonst koennte ein Teil
+# eines Namens mit Komma einen anderen, echten Ordner treffen. Doppelt genannte Ordner (anders geschrieben) zaehlen einmal. Ein falsches
+# Stueck ist ein Fehler fuer sich und haelt die uebrigen nicht auf.
 $worst = 0
+$targets = [System.Collections.Generic.List[string]]::new()
+foreach ($item in $Path) {
+    $parts = if (Test-Path -LiteralPath $item -PathType Container) { @($item) } else { @($item -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+    if ($parts.Count -gt 1 -and @($parts | Where-Object { -not [System.IO.Path]::IsPathFullyQualified($_) }).Count) {
+        Write-Output "FEHLER: ${item}: in einer Komma-Liste muss jeder Ordner ein voller Pfad sein; nichts aus diesem Eintrag geprüft."
+        $worst = 2
+        continue
+    }
+    foreach ($p in $parts) {
+        try { $full = ConvertTo-SprintClosePath $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($p) }
+        catch { Write-Output "FEHLER: ${p}: $($_.Exception.Message)"; $worst = 2; continue }
+        if (-not ($targets -contains $full)) { $targets.Add($full) }
+    }
+}
+if (-not $targets.Count -and -not $worst) { Write-Output 'FEHLER: -Path ohne Ordner.'; exit 2 }
 foreach ($target in $targets) {
     try {
         $r = Invoke-RemoveOne $target

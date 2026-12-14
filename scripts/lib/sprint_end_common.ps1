@@ -66,7 +66,8 @@ function Save-SprintCloseArchiveText([string]$Main, [string]$Sprint, [string]$Na
     [System.IO.Directory]::CreateDirectory((Split-Path $destination -Parent)) | Out-Null
     $text = (@($Lines) -join "`n") + "`n"
     $s = Get-SprintCloseArchiveSeries $destination
-    if ($s.Last -and (Read-SprintText $s.Last) -ceq $text) { return $s.Last }
+    # Gleicher Inhalt: keine neue Datei, aber die Zeit des Laufs, denn die Uebergabe zeigt sie als Zeitpunkt der Pruefung.
+    if ($s.Last -and (Read-SprintText $s.Last) -ceq $text) { [System.IO.File]::SetLastWriteTime($s.Last, [datetime]::Now); return $s.Last }
     [System.IO.File]::WriteAllText($s.Next, $text, $SprintCloseUtf8)
     return $s.Next
 }

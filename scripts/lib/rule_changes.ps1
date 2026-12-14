@@ -7,7 +7,6 @@
 # Job-Zusammenfassung, den Titel dazu als Annotation an den Lauf. Dot-sourcen. Test: scripts/dev/rule_changes_test.ps1 (ohne Netz); Invoke-RuleWorkflow ist der Einstieg fuer den
 # Ablauf, Invoke-RuleCheck rechnet und schreibt.
 . (Join-Path $PSScriptRoot 'process.ps1')
-. (Join-Path $PSScriptRoot 'ci_required_run.ps1')   # Get-GitChangedFiles
 
 # 'zone' | 'knowledge' | $null. Zone geht vor (die Unter-CLAUDE.md sind bis F1 beides). Ein Pfad, den Test-ProtectedPath nicht lesen
 # kann (Punkt oder Leerzeichen am Ende, Doppelpunkt), zaehlt als Zone: im Zweifel sichtbar.
@@ -50,6 +49,27 @@ function Get-RuleDiffLines {
         $m = $m.NextMatch()
     }
     return , $out
+}
+
+# Geaenderte Dateien fuer $Range, roh per -z ueber --output und nur an NUL geteilt: Ueber die pwsh-Ausgabe (wie Get-GitChangedFiles
+# in ci_required_run.ps1) wuerde ein \r im Namen zu einer Teilung, der Name kaeme verfaelscht an und zaehlte nicht als Regel-Datei.
+# -> @{ Files }
+function Get-RuleChangedFiles([string]$Range) {
+    $out = [System.IO.Path]::GetTempFileName()
+    try {
+        & git -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --name-only -z "--output=$out" $Range
+        if ($LASTEXITCODE -ne 0) { throw "git diff $Range failed" }
+        $raw = [System.IO.File]::ReadAllText($out, [System.Text.UTF8Encoding]::new($false))
+    } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
+    return [pscustomobject]@{ Files = @($raw.Split([char]0) | Where-Object { $_ }) }
+}
+
+# Bytes von `git diff -U0` fuer $Range und die Pfadangaben $Spec, ueber --output in die Datei $Out (nicht ueber die pwsh-Ausgabe:
+# die teilt auch an einem einzelnen \r).
+function Get-RuleFileDiff([string]$Range, [string[]]$Spec, [string]$Out) {
+    & git -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 "--output=$Out" $Range -- @Spec
+    if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $Range failed for one file" }
+    return , [System.IO.File]::ReadAllBytes($Out)
 }
 
 # Regel-Dateien in Bericht-Reihenfolge: ohne Doppelte, ordinal sortiert, Zone vor Wissen. Namen woertlich wie von git: Sie sind die
@@ -148,8 +168,7 @@ function Invoke-RuleCheck {
         $got = "$(& git rev-parse refs/remotes/pr/head)".Trim()
         if ($got -ne $HeadSha) { throw "Head of the pull request is now $got instead of $HeadSha (newer state, its own run follows)" }
         $range = "HEAD...$HeadSha"
-        $c = Get-GitChangedFiles @($range)
-        if (-not $c.Ok) { throw "git diff $range failed" }
+        $c = Get-RuleChangedFiles $range
         # Zeilen je Regel-Datei einzeln (Pfad woertlich): kein Zuordnen ueber Kopfzeilen, die git fuer besondere Namen escaped.
         $def = Get-ProcessDef
         $diff = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
@@ -162,11 +181,21 @@ function Invoke-RuleCheck {
         $out = [System.IO.Path]::GetTempFileName()
         try {
             foreach ($f in $ordered) {
-                # Ein Pfad trifft auch den Ordner gleichen Namens (aus der Datei x wird x/...); dessen Dateien stehen unter eigenem Namen,
-                # darum ausgeschlossen. Pfad woertlich ueber :(literal), weil --literal-pathspecs auch den Ausschluss woertlich naehme.
-                & git -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --no-color -U0 "--output=$out" $range -- ":(literal)$f" ":(exclude,literal)$f/"
-                if ($LASTEXITCODE -ne 0) { throw "git diff -U0 $range failed for one file" }
-                $diff[$f] = Get-RuleDiffLines ([System.IO.File]::ReadAllBytes($out)) $maxLines $budget
+                # Ein Pfad trifft auch den Ordner gleichen Namens (aus der Datei x wird x/...): Dann bringt die Ausgabe weitere Abschnitte,
+                # deren Dateien in der Liste unter eigenem Namen stehen, und der Ordner wird ausgeschlossen. Nur dann: "x/" schloesse auch
+                # ein Unter-Repository x aus, und ein glob-Muster liesse sich fuer Namen mit [ nicht sicher schuetzen.
+                $spec = @(":(literal)$f")
+                $bytes = Get-RuleFileDiff $range $spec $out
+                if ([System.Text.Encoding]::Latin1.GetString($bytes).Contains("`ndiff --git ")) {
+                    & git -c core.quotepath=off diff --no-ext-diff --no-renames --name-only -z "--output=$out" $range -- $spec
+                    if ($LASTEXITCODE -ne 0) { throw "git diff --name-only $range failed for one file" }
+                    $paths = [System.IO.File]::ReadAllText($out, [System.Text.UTF8Encoding]::new($false)).Split([char]0)
+                    if (@($paths | Where-Object { $_.StartsWith("$f/", [StringComparison]::Ordinal) }).Count) { $bytes = Get-RuleFileDiff $range ($spec + ":(exclude,literal)$f/") $out }
+                }
+                # Eine geaenderte Datei hat immer mindestens den Kopf "diff --git"; leer heisst, der Name traf nichts (still waere das
+                # "keine Textzeile").
+                if (-not $bytes.Length) { throw 'git diff shows nothing for one changed rule file (name not matched)' }
+                $diff[$f] = Get-RuleDiffLines $bytes $maxLines $budget
             }
         } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
         $r = Get-RuleChangeReport $c.Files $diff $def -MaxLines $maxLines -MaxChars $maxChars

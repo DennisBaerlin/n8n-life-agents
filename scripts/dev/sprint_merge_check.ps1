@@ -7,7 +7,9 @@
 #   plan                    normaler Weg (aus den wirklich geaenderten Dateien) ohne abgelegten Plan;
 #   beleg <pruefung>        verlangter Beleg fehlt fuer den Stand des Zweigs oder hat offene Funde (plan: kein Beleg zu einer Fassung);
 #   freigabe                riskanter Plan oder Kosten/Abweichung ohne Ja des Owners zur zuletzt abgelegten Fassung;
-#   wissen                  eine Wissens-Datei ausserhalb der Zone bekommt einen neuen Satz zum Ablauf.
+#   wissen                  eine Wissens-Datei ausserhalb der Zone bekommt einen neuen Satz zum Ablauf;
+#   konfig                  die gemeinsame .git/config traegt einen fremden core.worktree oder ist nicht lesbar
+#                           (Get-SharedWorktreeConfig, scripts/lib/git_sandbox.ps1).
 # Laeuft nur aus dem Haupt-Checkout: Skript, Zonen-Liste, Ablauf-Datei, Register und Belege sind dann die des Haupt-Checkouts,
 # vom Zweig zaehlen nur seine Commits. Nur lesend. Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
 # Usage: .\scripts\dev\sprint_merge_check.ps1 -Sprint s12 -Paket d2 -Zweig <Arbeitszweig>
@@ -26,9 +28,16 @@ try {
         $main = [System.IO.Path]::GetFullPath((Get-SprintMainRoot '')).TrimEnd('\', '/')
         if ($own -ne $main) { throw "Nur aus dem Haupt-Checkout ($main) starten, nicht aus einem Arbeitsordner ($own): sonst prüfte Code des Zweigs sich selbst." }
     }
+    # Zuerst, und auch wenn die Pruefung danach scheitert: ein fremder core.worktree lenkte das Einspielen in einen anderen Ordner.
+    . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+    $cfgBad = try {
+        $c = Get-SharedWorktreeConfig $(if ($MainRoot) { $MainRoot } else { Get-SprintMainRoot '' })
+        if ($c.Value) { "core.worktree = $($c.Value) in $($c.ConfigPath); entfernen: .\scripts\git_config_guard.ps1" }
+    } catch { "gemeinsame git-Config nicht lesbar: $($_.Exception.Message)" }
+    Write-Output $(if ($cfgBad) { "ABGELEHNT  konfig: $cfgBad" } else { 'OK         konfig' })
     $m = Test-SprintMerge $MainRoot $Sprint $Paket $Zweig
     foreach ($r in $m.Results) { Write-Output $(if ($r.Ok) { "OK         $($r.Punkt)" } else { "ABGELEHNT  $($r.Punkt): $($r.Grund)" }) }
-    $bad = @($m.Results | Where-Object { -not $_.Ok }).Count
+    $bad = @($m.Results | Where-Object { -not $_.Ok }).Count + [int][bool]$cfgBad
     if ($bad) { Write-Output "Prüfung vor dem Einspielen: ABGELEHNT ($bad Punkte)"; exit 1 }
     Write-Output "Prüfung vor dem Einspielen: OK ($Zweig bei $($m.Head.Substring(0, 12)))"
 } catch {

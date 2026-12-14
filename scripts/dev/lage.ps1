@@ -2,7 +2,8 @@
 # lage.ps1 -- Lage beim Laden von /coordinate und /leitung, eingespielt per !`...` im Skill (laeuft vor dem Modell, ohne
 # PreToolUse-Hooks, deshalb nur lesend). Ohne -Lead: Groesse der Stand-Datei (Warnung ueber -WarnKb) plus die Abschnitte
 # `## Sperren` und `## Merge-Reihenfolge`. Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
-# Haupt-Checkouts, CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs, offene Funde des
+# Haupt-Checkouts samt roter Zeile bei fremdem core.worktree in der gemeinsamen .git/config (Get-SharedWorktreeConfig,
+# scripts/lib/git_sandbox.ps1), CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs, offene Funde des
 # Backlogs (Format scripts/lib/backlog.ps1; eilige alle, sonst die juengsten -MaxFunde; Routinen melden dorthin), die Auslastung
 # (scripts/dev/auslastung.ps1: GitHub wartet/laeuft/Plaetze, lokal frei und Platz fuer Sessions; Warnung unter -MinFreeGb: dann
 # kein neues lokales Substrat, keine weitere bauende Session, /leitung Abschnitt 2)
@@ -119,6 +120,15 @@ if ($Lead) {
             if ($g.Count -gt 15) { Write-Output "... ($($g.Count - 15) weitere Zeilen)" }
         }
     } catch { Write-Output 'git status nicht lesbar' }
+    $global:LASTEXITCODE = 0
+    # Ein fremder core.worktree lenkt git in jedem Ordner ohne eigenen Eintrag auf diesen Ordner; nur melden, entfernen tut git_config_guard.
+    Write-Output '### Gemeinsame git-Konfiguration'
+    try {
+        . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+        $c = Get-SharedWorktreeConfig $GitRoot
+        Write-Output $(if ($c.Value) { "ROT: core.worktree = $($c.Value) in $($c.ConfigPath); entfernen: .\scripts\git_config_guard.ps1" }
+            elseif ($c.Skipped) { "(nicht beurteilt: $($c.Skipped))" } else { '(kein fremder core.worktree)' })
+    } catch { Write-Output "Gemeinsame git-Konfiguration nicht lesbar: $($_.Exception.Message)" }
     $global:LASTEXITCODE = 0
     Invoke-Part 'CI-Ampel (still = gruen)' $CiScript @('-Hook')
     Write-Output '### Befund-Eingang: offen'

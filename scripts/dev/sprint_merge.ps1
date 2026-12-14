@@ -80,7 +80,8 @@ try {
     if ((& $readHead) -cne $head) { Stop-SprintMerge "Zweig $Branch hat sich während der Prüfung bewegt; nichts eingespielt. Denselben Aufruf wiederholen." }
     $start = "$($entry.start.commit)"
     if ($start -notmatch '^[0-9a-f]{40}$') { Stop-SprintMerge "Paket $Package hat keinen Abzweig im Register (nie belegt)." }
-    $own = Invoke-MergeGit $main @('rev-list', '--count', "$start..$head")
+    # Eigene Commits wie die Messreihe (Get-SprintCloseOwnFiles): Was die Session aus integ hereingeholt hat, zaehlt nicht.
+    $own = Invoke-MergeGit $main @('rev-list', '--count', '--first-parent', '--no-merges', "$start..$head")
     if ($own.Code -ne 0 -or [int]"$($own.Out[0])" -lt 1) { Stop-SprintMerge "Zweig $Branch hat seit dem Abzweig $($start.Substring(0, 12)) keine eigenen Commits; nichts einzuspielen." }
 
     $dir = Get-MergeWorktree $main "refs/heads/$target"

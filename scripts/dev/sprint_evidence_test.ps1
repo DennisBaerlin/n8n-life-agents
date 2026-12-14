@@ -419,10 +419,14 @@ try {
     # --- Zweig beim Schritt laeuft ---
     $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('scripts/dev/tool_*.ps1') -ProcessFile $proc
     $null = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -ProcessFile $proc -InUse @()
-    Assert-Throws { Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -State 'laeuft' -Id 'local_dddd0005' -Branch 'feat/zr' } 'schon bei Paket zr' 'laeuft_zweig_eines_anderen_pakets'
-    Invoke-SandboxGit @('branch', 'feat/lz-alt', $rootCommit)
-    Assert-Throws { Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -State 'laeuft' -Id 'local_dddd0005' -Branch 'feat/lz-alt' } 'enthält den Abzweig' 'laeuft_zweig_ohne_abzweig'
-    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -State 'fertig'
+    $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'lo' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('scripts/dev/tool_*.ps1') -ProcessFile $proc
+    $null = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket 'lo' -ProcessFile $proc -InUse @()
+    Invoke-SandboxGit @('branch', 'feat/lo')
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'lo' -State 'laeuft' -Id 'local_dddd0006' -Branch 'feat/lo'
+    Assert-Throws { Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -State 'laeuft' -Id 'local_dddd0005' -Branch 'feat/lo' } 'schon bei Paket lo' 'laeuft_zweig_eines_offenen_pakets'
+    $lz = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -State 'laeuft' -Id 'local_dddd0005' -Branch 'feat/zr'
+    Assert-That ($lz.branch -ceq 'feat/zr') 'laeuft_zweig_eines_fertigen_pakets'
+    foreach ($p in 'lz', 'lo') { $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket $p -State 'fertig' }
 
     # --- Abzweig verschieben, nur vor dem ersten Beleg ---
     $slotArgs = @('-SessionId', $Lead, '-MainRoot', $sandbox)

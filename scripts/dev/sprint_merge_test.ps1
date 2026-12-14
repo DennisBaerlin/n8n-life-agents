@@ -96,6 +96,7 @@ try {
     $integ = Join-Path $sandbox ".claude\worktrees\integ-$S"
     Assert-That ((Test-Path -LiteralPath $integ) -and $r -match 'Sammel-Ordner angelegt') 'sammel_ordner_angelegt'
     $integStart = Get-Head $integ
+    $wtNur = New-Package 'nur'
 
     $r = Invoke-Merge 'rot'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'ABGELEHNT\s+beleg code' -and $r.Out -match 'Nicht eingespielt' -and (Get-Head $integ) -eq $integStart -and -not @(Get-MergeRows 'rot').Count -and (Get-State 'rot') -eq 'laeuft') 'pruefung_rot_kein_merge'
@@ -165,6 +166,15 @@ try {
     Assert-That ((Get-State 'rot') -eq 'laeuft') 'zusatz_waehrend_anderes_laeuft'
     $r = Invoke-Merge 'zusatz1'
     Assert-That ($r.Code -eq 0 -and @(Get-MergeRows 'zusatz1').Count -eq 1 -and (Get-State 'zusatz1') -eq 'fertig') 'zusatz_paket_eingespielt'
+
+    # Nur aus integ hereingeholt (vorgespult), keine eigene Arbeit: zaehlt wie in der Messreihe nicht als eigene Commits.
+    Invoke-SandboxGit @('merge', '-q', '--ff-only', "integ/$S") -Dir $wtNur
+    Add-CodeEvidence 'nur' $wtNur
+    $before = Get-Head $integ
+    $r = Invoke-Merge 'nur'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'keine eigenen Commits' -and (Get-Head $integ) -eq $before -and -not @(Get-MergeRows 'nur').Count -and (Get-State 'nur') -eq 'laeuft') 'nur_hereingeholt_abgelehnt'
+    if ($r.Code -ne 1 -or $r.Out -notmatch 'keine eigenen Commits') { Write-Host "         $($r.Out)" }
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'nur' -State 'fertig'
 
     # Zweig ohne eigene Commits: nichts eingespielt, Platz bleibt.
     $null = New-Package 'leer'

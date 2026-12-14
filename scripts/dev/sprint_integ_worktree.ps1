@@ -47,7 +47,7 @@ try {
     if ([System.IO.File]::Exists($target)) { throw "In $dir liegt schon eine .env (aus dem Zweig); nicht überschrieben. Ordner ist angelegt, .env prüfen." }
     [System.IO.File]::Copy($envFile, $target, $false)
     $head = "$(& git -C $dir rev-parse --short=12 HEAD)".Trim()
-    Write-Output "Sammel-Ordner angelegt: $dir (Zweig $branch $(if ($exists) { 'ausgecheckt' } else { "neu ab $base" }), Stand $head), .env kopiert."
+    Write-Output "Sammel-Ordner angelegt: $dir (Zweig $branch $(if ($exists) { 'ausgecheckt' } else { "neu ab $base$(if ($remote) { ', Stand des letzten Abrufs' })" }), Stand $head), .env kopiert."
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1

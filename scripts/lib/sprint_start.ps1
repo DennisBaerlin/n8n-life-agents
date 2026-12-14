@@ -518,11 +518,11 @@ function Set-SprintSlotState {
         if (-not $entry) { throw "Paket $Paket steht nicht im Register." }
         if ($State -eq 'laeuft') {
             if ($entry.state -ne 'belegt') { throw "Paket $Paket ist $($entry.state), nicht belegt." }
-            # Ein falsch abgeschriebener Name (Zweig eines anderen Pakets) liesse sonst Punkt zweig fuer das falsche Paket gruen werden.
-            $other = @($reg.pakete | Where-Object { $_ -and "$($_.paket)" -cne $Paket -and "$($_.branch)" -ceq $Branch })
+            # Ein falsch abgeschriebener Name (Zweig eines anderen offenen Pakets) liesse sonst Punkt zweig fuer das falsche Paket gruen
+            # werden. Ob der Zweig den Abzweig enthaelt, prueft erst das Einspielen (Punkt abzweig): Eine frisch gestartete Session hat
+            # ihn hier womoeglich noch nicht geholt. Fertige Pakete geben ihren Zweig frei (Ersatz-Paket derselben Session).
+            $other = @($reg.pakete | Where-Object { $_ -and "$($_.paket)" -cne $Paket -and "$($_.state)" -ne 'fertig' -and "$($_.branch)" -ceq $Branch })
             if ($other.Count) { throw "Zweig $Branch steht schon bei Paket $($other[0].paket) im Register." }
-            $null = & git -C $main merge-base --is-ancestor "$($entry.start.commit)" "refs/heads/$Branch" 2>$null
-            if ($LASTEXITCODE -ne 0) { throw "Zweig $Branch enthält den Abzweig $("$($entry.start.commit)".Substring(0, 12)) von Paket $Paket nicht; ist es der Zweig dieser Session?" }
             $entry.session = $Id; $entry.laeuft_at = (Get-SprintNow)
             $entry | Add-Member -NotePropertyName branch -NotePropertyValue $Branch -Force
         } else {

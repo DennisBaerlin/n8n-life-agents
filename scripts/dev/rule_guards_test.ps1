@@ -184,11 +184,14 @@ Write-Host '(5b) Merge nach integ nur mit gruenem ci-Lauf (der grosse Lauf kommt
 $gDb = 'f' * 40; $gUi = 'e' * 40; $gPr = '2' * 40
 $vermerk = @{}
 $hasG = { param($art, $ref) $vermerk.ContainsKey("$art|$ref") }.GetNewClosure()
-$ctx = @{ Runs = @(); Fail = $false; Contained = $false }
+$ctx = @{ Runs = @(); Fail = $false; Contained = $false; Record = $true; OnMain = $false; MergeHead = $false; Items = @() }
 $getRuns = { param($sha) if ($ctx.Fail) { throw 'offline' }; @($ctx.Runs) }.GetNewClosure()
 $isContained = { param($h) $ctx.Contained }.GetNewClosure()
+$hasRec = { param($h, $t, $r) $ctx.Record }.GetNewClosure()
+$onMainSb = { param($h, $d) $ctx.OnMain }.GetNewClosure()
+$mergeHeadSb = { param($d) $ctx.MergeHead }.GetNewClosure()
 function Green([string]$Cmd, [scriptblock]$Branch = $onInteg) {
-    Test-IntegGreenRule $Cmd $Branch $resolve $hasG $getRuns $cfiles $pr $isContained
+    Test-IntegGreenRule $Cmd $Branch $resolve $hasG $getRuns $cfiles $pr $isContained '' $ctx.Items $hasRec $onMainSb $mergeHeadSb
 }
 $ctx.Runs = New-GreenRuns $gDb
 Passes 'ci gruen (free-gates und genericity auch)' (Green 'git merge feat/db')
@@ -246,6 +249,126 @@ Blocks 'Vermerk fuer anderen Commit zaehlt nicht' (Green 'git merge feat/ui') 'G
 $vermerk.Clear(); $vermerk["abnahme|$gDb"] = $true
 Blocks 'Abnahme ersetzt die Gruen-Pruefung nicht' (Green 'git merge feat/db') 'GRUEN-SPERRE'
 
+Write-Host '(5c) Beleg der Pruefung vor dem Einspielen (R13); git merge --continue nur bei offenem Merge'
+$vermerk.Clear(); $ctx.Runs = New-GreenRuns $gDb; $ctx.Record = $false
+$r = Green 'git merge feat/db'
+Blocks 'gruen, aber ohne Beleg: gesperrt' $r 'EINSPIEL-SPERRE'
+Blocks 'Meldung nennt -Record und den Zweig' $r 'sprint_merge_check.ps1 -Sprint s5-2026-12 -Paket <paket> -Zweig feat/db -Record'
+$ctx.Record = $true
+Passes 'gruen mit Beleg' (Green 'git merge feat/db')
+$ctx.Record = $false; $ctx.OnMain = $true
+Passes 'Kopf liegt schon auf origin/main: kein Beleg noetig' (Green 'git merge feat/db')
+$ctx.OnMain = $false; $ctx.Runs = @(); $vermerk["merge-ungeprueft|$gDb"] = $true
+Blocks 'Vermerk merge-ungeprueft ersetzt den Beleg nicht' (Green 'git merge feat/db') 'EINSPIEL-SPERRE'
+$ctx.Record = $true
+Passes 'Vermerk und Beleg: frei wie bisher' (Green 'git merge feat/db')
+$vermerk.Clear(); $ctx.Runs = New-GreenRuns $gDb; $ctx.Record = $false
+Passes 'Ziel feat-Branch: kein Beleg noetig' (Green 'git merge feat/db' $onFeat)
+Blocks 'merge --continue im Sammel-Zweig ohne MERGE_HEAD' (Green 'git merge --continue') 'kein MERGE_HEAD'
+$ctx.MergeHead = $true
+Passes 'merge --continue bei offenem Merge' (Green 'git merge --continue')
+Passes 'git commit bei offenem Merge' (Green 'git commit -F msg.txt')
+$ctx.MergeHead = $false
+Passes 'merge --continue im Arbeits-Branch: nicht Sache dieser Regel' (Green 'git merge --continue' $onFeat)
+$ctx.Record = $true
+
+Write-Host '(5d) sprint_merge.ps1 zaehlt als Einspielen nach integ/<sprint> (R1, R13), nur durch die Leitung'
+$sm = '.\scripts\dev\sprint_merge.ps1'
+$regs = @{ 's13' = [pscustomobject]@{ pakete = @([pscustomobject]@{ paket = 'd2'; branch = 'feat/ui'; state = 'laeuft' }, [pscustomobject]@{ paket = 'd3'; state = 'laeuft' }) } }
+$readReg = { param($root, $s) if ($s -eq 'kaputt') { throw 'JSON kaputt' }; $regs[$s] }.GetNewClosure()
+function Items([string]$Cmd) { Get-SprintMergeItems $Cmd 'C:\repo' 'C:\repo' $resolve $changed $readReg }
+$it = @(Items "$sm -Sprint s13 -Package d2")
+Assert 'Zweig aus dem Register, Ziel integ/<sprint>' ($it.Count -eq 1 -and $it[0].Target -eq 'integ/s13' -and $it[0].Rev -eq 'feat/ui' -and $it[0].Root -eq 'C:\repo')
+$it = @(Items "& '$sm' -Sprint s13 -Package d2 -Branch feat/db -NoFetch")
+Assert 'mit & und -Branch' ($it.Count -eq 1 -and $it[0].Rev -eq 'feat/db')
+$it = @(Items "$sm s13 d2 feat/db")
+Assert 'Woerter ohne Schalter der Reihe nach' ($it.Count -eq 1 -and $it[0].Target -eq 'integ/s13' -and $it[0].Rev -eq 'feat/db')
+$it = @(Items "$sm -Sp s13 -P d2 -B feat/db")
+Assert 'eindeutige Kurzformen' ($it.Count -eq 1 -and $it[0].Rev -eq 'feat/db')
+$it = @(Items "pwsh -NoProfile -ExecutionPolicy Bypass -File $sm -Sprint s13 -Package d2")
+Assert 'ueber pwsh -File' ($it.Count -eq 1 -and $it[0].Rev -eq 'feat/ui')
+$it = @(Items "cd C:\x; $sm -Sprint:s13 -Package:d2 -MainRoot D:\klon")
+Assert '-Schalter:Wert und -MainRoot des Aufrufs' ($it.Count -eq 1 -and $it[0].Root -eq 'D:\klon')
+Blocks '-S ist nicht eindeutig (Sprint, SessionId)' (Items "$sm -S s13 -Package d2") 'nicht eindeutig'
+Blocks 'Wert erst zur Laufzeit' (Items "$sm -Sprint `$s -Package d2") 'zur Laufzeit'
+Blocks 'ohne -Package' (Items "$sm -Sprint s13") 'ohne -Sprint oder -Package'
+Blocks 'Paket ohne Zweig im Register' (Items "$sm -Sprint s13 -Package d3") 'kein Zweig'
+Blocks 'Paket fehlt im Register' (Items "$sm -Sprint s13 -Package d9") 'kein Zweig'
+Blocks 'Register nicht lesbar' (Items "$sm -Sprint kaputt -Package d2") 'nicht lesbar'
+Blocks 'Aufruf ueber Variable mit dem Namen, Meldung nennt das Edit-Werkzeug' (Items "`$x = '$sm'; & `$x -Sprint s13 -Package d2") 'mit dem Edit-Werkzeug'
+Blocks 'Invoke-Expression mit dem Namen' (Items "Invoke-Expression '$sm -Sprint s13 -Package d2'") 'weder als Aufruf noch zum Lesen'
+Blocks 'Start-Process mit dem Namen' (Items "Start-Process pwsh -ArgumentList '-File scripts\dev\sprint_merge.ps1'") 'Start-Process'
+$x = Items "Get-Content $sm"; Assert 'Lesen: Get-Content' ($x.Count -eq 0)
+$x = Items "Select-String -Path x sprint_merge.ps1; git log -- scripts/dev/sprint_merge.ps1"; Assert 'Lesen: Select-String und git log' ($x.Count -eq 0)
+$x = Items "`$s = '.\scripts\x.ps1'; & `$s"; Assert 'Aufruf ueber Variable ohne den Namen' ($x.Count -eq 0)
+$x = Items '.\scripts\dev\sprint_merge_check.ps1 -Sprint s13 -Paket d2 -Zweig feat/ui'; Assert 'Gegenprobe: ein anderes Skript am Anfang' ($x.Count -eq 0)
+# Weitere Shells und Hueller: der Text einer Shell wird nachgelesen; was weder Aufruf noch Lesen ist, bleibt gesperrt.
+$enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("& $sm -Sprint s13 -Package d2"))
+foreach ($c in @("pwsh -Command `"& $sm -Sprint s13 -Package d2`"", "pwsh -NoProfile -c `"$sm -Sprint s13 -Package d2`"", "powershell -EncodedCommand $enc",   # ps-edition: muster
+        "pwsh -enc $enc", "cmd /c $sm -Sprint s13 -Package d2", "bash -c `"pwsh -File scripts/dev/sprint_merge.ps1 -Sprint s13 -Package d2`"",
+        "Write-Output `"`$($sm -Sprint s13 -Package d2)`"")) {
+    $it = @(Items $c)
+    Assert "Shell-Text nachgelesen: $($c.Substring(0, [Math]::Min(40, $c.Length)))" ($it.Count -eq 1 -and $it[0].Target -eq 'integ/s13' -and $it[0].Rev -eq 'feat/ui')
+}
+foreach ($c in @('pwsh -EncodedCommand !!nicht-lesbar!!', "Invoke-Command -ScriptBlock { $sm -Sprint s13 -Package d2 }", "Start-Job { & $sm -Sprint s13 -Package d2 }",
+        "if (`$true) { $sm -Sprint s13 -Package d2 }", "Get-Item x | ForEach-Object { $sm -Sprint s13 -Package d2 }", "Get-Content ($sm -Sprint s13 -Package d2)",
+        "`$p = '$sm'; pwsh -File `$p -Sprint s13 -Package d2", "`$t = Get-Content -Raw $sm; [scriptblock]::Create(`$t).Invoke()",
+        "Get-Item x | % { & '$sm' -Sprint s13 -Package d2 }", "node tool.js scripts\dev\sprint_merge.ps1", "Invoke-Item $sm",
+        ".\scripts\dev\other.ps1 scripts\dev\sprint_merge.ps1")) {
+    Blocks "offen, gesperrt: $($c.Substring(0, [Math]::Min(40, $c.Length)))" (Items $c) 'EINSPIEL-SPERRE'
+}
+foreach ($c in @("pwsh -c `"Get-Content $sm`"", "`$l = Get-Content $sm -Encoding utf8", "[IO.File]::ReadAllText((Resolve-Path $sm))",
+        "Add-Content -Path notiz.md -Value `"sprint_merge.ps1 faehrt -Record selbst`"", "`$p = '$sm'; `$t = [IO.File]::ReadAllText(`$p); `$t = `$t.Replace('a', 'b')",
+        "Write-Output `"Treffer sprint_merge.ps1: `$(@(`$hits).Count)`"", "wc -l < <(git show HEAD:scripts/dev/sprint_merge.ps1)",
+        "@'`nfix: sprint_merge.ps1 runs the check itself`n'@ | Set-Content msg.txt", "Add-Content notiz.md sprint_merge.ps1",
+        ".\scripts\dev\commit_checked.ps1 scripts/dev/sprint_merge.ps1", "& .\scripts\dev\commit_checked.ps1 scripts/dev/sprint_merge.ps1",
+        "prek run --files scripts/dev/sprint_merge.ps1", ".\scripts\hook_path_lint.ps1 scripts/dev/sprint_merge.ps1", ".\scripts\comment_lint.ps1 $sm",
+        "Set-Content $sm x", "x | Out-File $sm", "Copy-Item $sm C:\tmp\a.ps1", "Move-Item $sm C:\tmp\a.ps1", "Remove-Item $sm",
+        "git add scripts/dev/sprint_merge.ps1; .\scripts\dev\commit_checked.ps1 -MessageFile C:\tmp\msg.txt")) {
+    $x = Items $c; Assert "Text und Lesen frei: $($c.Substring(0, [Math]::Min(40, $c.Length)))" ($x.Count -eq 0)
+}# R1 und R13 mit den Eintraegen des Skript-Aufrufs.
+$ui = Items "$sm -Sprint s13 -Package d2"; $db = Items "$sm -Sprint s13 -Package d2 -Branch feat/db"
+$approved.Remove("abnahme|$gUi")
+Blocks 'R1: Oberflaeche ueber das Skript ohne Abnahme' (Test-MergeAbnahmeRule 'x' $onFeat $resolve $changed $has $cfiles $pr '' $ui) 'ABNAHME-SPERRE'
+$approved["abnahme|$gUi"] = $true
+Passes 'R1: mit Abnahme' (Test-MergeAbnahmeRule 'x' $onFeat $resolve $changed $has $cfiles $pr '' $ui)
+$approved.Remove("abnahme|$gUi")
+Blocks 'R1: Sperr-Text des Skript-Teils kommt durch' (Test-MergeAbnahmeRule 'x' $onFeat $resolve $changed $has $cfiles $pr '' 'EINSPIEL-SPERRE: x') 'EINSPIEL-SPERRE'
+$ctx.Items = $db; $ctx.Runs = @()
+Blocks 'R13: ueber das Skript ohne gruenen Lauf' (Green 'x' $onFeat) 'GRUEN-SPERRE'
+$ctx.Runs = New-GreenRuns $gDb; $ctx.Record = $false
+Blocks 'R13: gruen, ohne Beleg' (Green 'x' $onFeat) 'sprint_merge.ps1 -Sprint s13 -Package d2'
+$ctx.Record = $true
+Passes 'R13: gruen mit Beleg' (Green 'x' $onFeat)
+$ctx.Contained = $true; $ctx.Record = $false
+Blocks 'R13: Skript-Eintrag zaehlt nie als enthalten' (Green 'x' $onFeat) 'EINSPIEL-SPERRE'
+$ctx.Contained = $false; $ctx.Record = $true; $ctx.Items = @()
+$lead = 'lead-1'
+Passes 'Rolle: Leitung ruft sprint_merge' (Test-SprintMergeRoleRule "$sm -Sprint s13 -Package d2" $lead $lead)
+Blocks 'Rolle: Arbeits-Session' (Test-SprintMergeRoleRule "$sm -Sprint s13 -Package d2" 'work-1' $lead) 'Nur die angemeldete Sprint-Leitung'
+Blocks 'Rolle: ohne bekannte Leitung' (Test-SprintMergeRoleRule "$sm -Sprint s13 -Package d2" $lead '') 'nicht eindeutig'
+Blocks 'Rolle: Aufruf ueber Variable' (Test-SprintMergeRoleRule "`$x='$sm'; & `$x" 'work-1' $lead) 'EINSPIEL-SPERRE'
+Passes 'Rolle: Lesen ist frei' (Test-SprintMergeRoleRule "Get-Content $sm" 'work-1' $lead)
+# Beleg-Datei: Schreiben (Form) und Lesen an einer Adresse.
+$recRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('merge_record_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+try {
+    $h = '1' * 40
+    $f = Get-MergeRecordPath $recRoot 's13' 'd2' $h
+    New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
+    [System.IO.File]::WriteAllText($f, (ConvertTo-MergeRecordText 's13' 'd2' 'feat/x' $h '2026-12-14T10:00:00Z'))
+    Assert 'Beleg: gefunden fuer integ/s13' (Test-MergeRecord $recRoot $h 'integ/s13')
+    Assert 'Beleg: anderer Sprint zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'integ/s14'))
+    Assert 'Beleg: anderes Ziel als integ zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'main'))
+    Assert 'Beleg: anderer Hash mit gleichen 12 Zeichen zaehlt nicht' (-not (Test-MergeRecord $recRoot ('1' * 12 + '2' * 28) 'integ/s13'))
+    Assert 'Beleg: Sprint-Name mit .. zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'integ/../s13'))
+    [System.IO.File]::WriteAllText($f, (ConvertTo-MergeRecordText 's13' 'd9' 'feat/x' $h '2026-12-14T10:00:00Z'))
+    Assert 'Beleg: Paket im Inhalt passt nicht zum Ordner' (-not (Test-MergeRecord $recRoot $h 'integ/s13'))
+    [System.IO.File]::WriteAllText($f, '{ kaputt')
+    Assert 'Beleg: kaputtes JSON zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'integ/s13'))
+    $threw = $false; try { Get-MergeRecordPath $recRoot '..' 'd2' $h } catch { $threw = $true }
+    Assert 'Beleg-Pfad: Name .. wird abgelehnt' $threw
+} finally { Remove-Item -Recurse -Force $recRoot -ErrorAction SilentlyContinue }
+
 Write-Host '(6) Proxmox nur ueber die Operator-Session'
 $hosts = @('# Kommentar', 'pve.example.test', '192.0.2.10')
 Blocks 'ssh aus fremder Session' (Test-ProxmoxRule 'ssh root@pve.example.test pct list' $hosts 'local_b' 'local_op') 'PROXMOX-SPERRE'
@@ -292,7 +415,10 @@ try {
     Blocks 'echter Merge mit Abnahme, aber ohne gruene Laeufe' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'GRUEN-SPERRE'
     Passes 'echter Merge: schon enthaltener Stand (main) braucht keine Laeufe' (Invoke-RuleGuards 'git merge main' $sandbox 'local_a' $sandbox)
     $script:fakeRuns = New-GreenRuns $tip
-    Passes 'echter Merge mit Abnahme und gruenen Laeufen' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox)
+    Blocks 'echter Merge mit Abnahme und gruenen Laeufen, ohne Beleg der Pruefung' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'EINSPIEL-SPERRE'
+    $rec = Get-MergeRecordPath $sandbox 's5' 'g1' $tip; New-Item -ItemType Directory -Force (Split-Path $rec) | Out-Null
+    [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's5' 'g1' 'feat/ui' $tip '2026-12-01T10:00:00Z'))
+    Passes 'echter Merge mit Abnahme, gruenen Laeufen und Beleg' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox)
     $script:fakeFail = $true
     Blocks 'echter Merge, GitHub nicht erreichbar' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'nicht abrufbar'
     $script:fakeFail = $false; $script:fakeRuns = @()
@@ -312,11 +438,14 @@ try {
     & pwsh -NoProfile -File $writer -Art decke -Ref 'ohne-raute' -MainRoot $sandbox -Wortlaut 'ja' | Out-Null
     Assert 'decke ohne Datei#Eintrag abgelehnt' ($LASTEXITCODE -eq 1)
     Blocks 'echter Push main' (Invoke-RuleGuards 'git push origin main' $sandbox 'local_a' $sandbox) 'PUSH-SPERRE'
+    Blocks 'echtes git merge --continue im Sammel-Zweig ohne offenen Merge' (Invoke-RuleGuards 'git merge --continue' $sandbox 'local_a' $sandbox) 'kein MERGE_HEAD'
 
     # Anmeldung der Leitung wie scripts/lib/sprint_start.ps1 (Register-SprintLead) sie schreibt.
     New-Item -ItemType Directory -Force -Path (Join-Path $sandbox '.claude\sprint') | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\lead.json'), "{ `"id`": `"local_a`", `"sprint`": `"s5`", `"since`": `"2026-01-01T00:00:00Z`" }`n")
     Blocks 'echte Unter-Session' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_b' $sandbox) 'PUSH-SPERRE'
+    Blocks 'echtes sprint_merge.ps1 durch eine andere Session' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1 -Branch feat/ui' $sandbox 'local_b' $sandbox) 'Nur die angemeldete Sprint-Leitung'
+    Blocks 'echtes sprint_merge.ps1 der Leitung: neuer Stand ohne Abnahme (R1 ueber das Skript)' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1 -Branch feat/ui' $sandbox 'local_a' $sandbox) 'ABNAHME-SPERRE'
     Blocks 'echte Leitung aus fremdem Ordner' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_a' $sandbox) 'lead-push'
     Passes 'echte Leitung aus lead-push' (Invoke-RuleGuards "git -C $(Join-Path $sandbox '.claude\worktrees\lead-push') push origin feat/ui" $sandbox 'local_a' $sandbox)
     # Uebergang (scripts/lib/session_role.ps1): die alte Leitungs-Datei allein zaehlt wie heute; widersprechen sich die Quellen, pusht niemand.
@@ -353,6 +482,8 @@ try {
     Invoke-SandboxGit @('worktree', 'add', '-q', $wt, 'integ/s5')
     $tipX = (& git -C $sb2 rev-parse feat/x).Trim()
     $script:fakeRuns = New-GreenRuns $tipX
+    $recX = Get-MergeRecordPath $sb2 's5' 'g1' $tipX; New-Item -ItemType Directory -Force (Split-Path $recX) | Out-Null
+    [System.IO.File]::WriteAllText($recX, (ConvertTo-MergeRecordText 's5' 'g1' 'feat/x' $tipX '2026-12-01T10:00:00Z'))
     Passes 'Set-Location in den Worktree, Merge ohne neue UI-Datei: still' (Invoke-RuleGuards "Set-Location $wt; git merge --no-ff feat/x" $sb2 'local_a' $sb2)
     Passes 'cd in den Worktree, Merge ohne neue UI-Datei: still' (Invoke-RuleGuards "cd $wt && git merge --no-ff feat/x" $sb2 'local_a' $sb2)
     Passes 'git -C Worktree, Merge ohne neue UI-Datei: still' (Invoke-RuleGuards "git -C $wt merge --no-ff feat/x" $sb2 'local_a' $sb2)

@@ -1205,6 +1205,7 @@ repos:
 
       # Letzte Gruppe: prek startet sie auch, wenn ein frueherer Haken scheitert. Ein Test, der unter den Haken-Variablen git init
       # aufruft, hat bis hierhin core.worktree in die gemeinsame Config geschrieben; der Waechter entfernt es und meldet den Lauf rot.
+      # Nur in den Stufen mit Test-Haken: Jede weitere kostet je Commit rund eine Sekunde (Start von pwsh).
       - id: git-config-guard
         priority: 90
         name: git_config_guard (the shared .git/config carries no core.worktree of another folder after all hooks; removes it and fails)
@@ -1212,7 +1213,7 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/git_config_guard.ps1
         pass_filenames: false
         always_run: true
-        stages: [pre-commit, pre-merge-commit, pre-push, commit-msg, post-commit, post-merge, manual]
+        stages: [pre-commit, manual]
 
       - id: pwsh-traps-test
         priority: 10

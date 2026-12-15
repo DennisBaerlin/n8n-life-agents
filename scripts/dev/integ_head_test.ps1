@@ -41,6 +41,15 @@ foreach ($c in $cases) {
     Check $c.n ($v.Verdict -ceq $c.want -and (@($v.Workflows) -join ',') -ceq $wf -and (-not $c.ContainsKey('pending') -or (@($v.Pending) -join ',') -ceq $c.pending)) "($($v.Verdict): $(@($v.Workflows) -join ','))"
 }
 
+# Rot: die Nummer des roten (juengsten) Laufs fuer das Wiederholen; ohne Rot keine.
+$older = New-Run $sha 'completed' 'failure' $t1; $older | Add-Member id 101
+$newest = New-Run $sha 'completed' 'failure' $t2; $newest | Add-Member id 202
+$v = Get-IntegHeadVerdict -Sha $sha -Runs @($older, $newest)
+Check 'rot: Nummer des juengsten roten Laufs' ($v.Verdict -ceq 'red' -and (@($v.RedRuns) -join ',') -ceq '202') "($($v.Verdict): $(@($v.RedRuns) -join ','))"
+$green = New-Run $sha 'completed' 'success' $t1; $green | Add-Member id 303
+$v = Get-IntegHeadVerdict -Sha $sha -Runs @($green)
+Check 'gruen: keine roten Laeufe' ($v.Verdict -ceq 'ok' -and -not @($v.RedRuns).Count) "($($v.Verdict): $(@($v.RedRuns) -join ','))"
+
 # Ohne -Runs: genau ein Abruf fuer diesen Kopf; ein Fehler beim Abruf kommt beim Aufrufer an (kein Urteil ohne Laeufe).
 $script:asked = @()
 function Get-WorkflowRuns([string]$Query, [string]$Workflow) { $script:asked += $Query; return @((New-Run $sha 'completed' 'failure' $t1)) }

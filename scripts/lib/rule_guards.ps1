@@ -272,7 +272,7 @@ function Get-GitPositional([string[]]$GitArgs, [string[]]$Values) {
 }
 
 # Was ein Befehl in einen Branch bringt: Liste @{Target; Rev; Tip; Files} (Files = Scriptblock ohne Argument) oder ein Text, wenn
-# der Stand nicht pruefbar ist. Abgedeckt: git merge, pull, cherry-pick, rebase und gh pr merge.
+# der Stand nicht pruefbar ist. Abgedeckt: git merge, pull, cherry-pick, rebase, gh pr merge und scripts/dev/pr_merge.ps1.
 # Abfragen: $CurrentBranch { param($dir) -> Name }; $ResolveCommit { param($rev, $dir) -> Hash }; $ChangedFiles { param($base, $rev, $dir) -> Pfade,
 # die $rev gegenueber dem gemeinsamen Vorfahren mit $base aendert }; $CommitFiles { param($rev, $dir) -> Pfade dieses einen Commits bzw.
 # Bereichs a..b }; $PrInfo { param($sel) -> @{Base; HeadOid; Files} oder $null }. $dir = Ordner, in dem der git-Aufruf des Befehls laeuft
@@ -331,6 +331,20 @@ function Get-IncomingChanges([string]$Command, [scriptblock]$CurrentBranch, [scr
         if (-not $info) { return "ABNAHME-SPERRE: gh pr merge $s ist nicht pruefbar (Ziel-Branch und Dateien nicht lesbar). Lokal per git merge zusammenfuehren." }
         $f = @($info.Files)
         $items += @{ Target = [string]$info.Base; Rev = "PR $s"; Tip = [string]$info.HeadOid; Dir = ''; Files = { $f }.GetNewClosure() }
+    }
+    # scripts/dev/pr_merge.ps1 spielt ueber die App ein, am Befehlstext ohne gh und git: geprueft wie gh pr merge. -Check liest nur.
+    $pm = Get-ScriptCalls $Command 'pr_merge'
+    if ($pm.Unresolved) { return 'ABNAHME-SPERRE: Der Befehl nennt pr_merge.ps1 weder als Aufruf noch zum Lesen (Variable, Ausdruck, Block, Hueller wie Invoke-Command oder eine weitere Shell); welche Anfrage eingespielt wird, ist nicht pruefbar. Aufruf woertlich und allein: .\scripts\dev\pr_merge.ps1 -Pr <n> -Head <sha40>; Datei aendern: mit dem Edit-Werkzeug.' }
+    foreach ($words in $pm.Calls) {
+        if ($null -eq $words) { return 'ABNAHME-SPERRE: pr_merge.ps1 ueber Start-Process ist nicht pruefbar (Argumente nicht lesbar). Aufruf woertlich: .\scripts\dev\pr_merge.ps1 -Pr <n> -Head <sha40>' }
+        $a = ConvertFrom-ScriptArgs $words @('Pr', 'Head', 'Check', 'MainRoot', 'SessionId', 'Rest', 'TokenScript') @('Check')
+        if ($a -is [string]) { return "ABNAHME-SPERRE: Aufruf von pr_merge.ps1 nicht pruefbar ($a). Aufruf woertlich: .\scripts\dev\pr_merge.ps1 -Pr <n> -Head <sha40>" }
+        if ($a.Check) { continue }
+        $n = [string]$a.Pr
+        $info = if ($n -match '^\d+$') { & $PrInfo $n } else { $null }
+        if (-not $info) { return "ABNAHME-SPERRE: pr_merge.ps1 -Pr $n ist nicht pruefbar (Nummer, Ziel-Branch oder Dateien nicht lesbar). Aufruf: .\scripts\dev\pr_merge.ps1 -Pr <n> -Head <sha40>" }
+        $f = @($info.Files)
+        $items += @{ Target = [string]$info.Base; Rev = "PR $n"; Tip = [string]$info.HeadOid; Dir = ''; Files = { $f }.GetNewClosure() }
     }
     return , $items
 }

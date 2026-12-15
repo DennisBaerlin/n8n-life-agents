@@ -3,7 +3,8 @@
 # Zwei Regel-Klassen:
 #   (A) Generisch, laeuft ueberall (auch CI): private IPv4 (10/8, 172.16/12, 192.168/16) ausserhalb der Beispiel-
 #       Allowlist unten, Heimnetz-Hostnamen (*.fritz.box, *.myfritz.net ausser dem Doku-Platzhalter) und
-#       Windows-Benutzerpfade (X:\Users\<name>). Beispiele in Doku/Installer nur aus der Allowlist nehmen.
+#       Windows-Benutzerpfade in jeder Schreibweise (X:\Users\<name>, Git-Bash /x/Users/<name>, WSL /mnt/x/Users/<name>).
+#       Beispiele in Doku/Installer nur aus der Allowlist nehmen.
 #   (B) Denylist, nur lokal: .local/privacy_denylist.txt (gitignored, je Zeile ein Literal, '#' = Kommentar) traegt die
 #       echten Werte (Namen, Geburtsdaten, Mail, ...) -- sie duerfen selbst nie ins Repo. Dazu kommen automatisch alle
 #       *CHAT_ID-Werte aus .env (OWNER_CHAT_ID, TEST_TELEGRAM_CHAT_ID). Treffer: Gross-/Kleinschreibung egal; Begriffe,
@@ -81,7 +82,8 @@ $exempt = @()
 # Die Regexe gelten fuer PowerShell -match (case-insensitiv) UND git grep -E -i.
 $ipRegex = '\b(10\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}|192\.168)\.[0-9]{1,3}\.[0-9]{1,3}\b'
 $hostRegex = '\b[a-z0-9-]+\.(fritz\.box|myfritz\.net)\b'
-$pathRegex = '\b[a-z]:[\\/]+users[\\/]+[a-z]'
+# Vor der Git-Bash-Form kein Wortzeichen, Punkt oder Schraegstrich: sonst trifft jede URL mit /<buchstabe>/users/.
+$pathRegex = '(\b[a-z]:|(^|[^a-z0-9_./~-])/(mnt/)?[a-z])[\\/]+users[\\/]+[a-z]'
 $wordTermRegex = '^\w(.*\w)?$'
 $pathspec = @('.') + @($exempt | ForEach-Object { ":(exclude)$_" })
 $binaryRegex = '(?i)\.(pdf|xlsx|xls|docx|png|webp|jpe?g|gif|mp4|ico|zip|gz|tgz|gpg)$'
@@ -151,7 +153,9 @@ if ("reverse_proxy ${probeIp}:5678" -notmatch $ipRegex -or $ipAllow -contains $M
 if (('10.' + '0.0.12') -notmatch $ipRegex) { Fail 'Selbst-Assert: IP-Erkennung 10/8 defekt' }
 if (-not (Test-IpOctets ('10.' + '8.27.47')) -or (Test-IpOctets ('10.' + '8.278.471'))) { Fail 'Selbst-Assert: Teil-Pruefung (<= 255) der IP-Erkennung defekt' }
 if ("ssh root@$probeHost" -notmatch $hostRegex) { Fail 'Selbst-Assert: Host-Erkennung defekt' }
-if ($probePath -notmatch $pathRegex) { Fail 'Selbst-Assert: Pfad-Erkennung defekt' }
+if ($probePath -notmatch $pathRegex -or ('cd /c' + '/Users/' + 'probe') -notmatch $pathRegex -or ('/mnt/c' + '/Users/' + 'probe') -notmatch $pathRegex) {
+    Fail 'Selbst-Assert: Pfad-Erkennung defekt'
+}
 $probeRx = New-DenyRegex @(('Pro' + 'bewort'), ('x@' + 'probe.test'))
 if (-not $probeRx.IsMatch('Hallo PROBEWORT.') -or $probeRx.IsMatch('Probeworte') -or -not $probeRx.IsMatch('<x@probe.test>') -or
     -not $probeRx.IsMatch('Probeworts Akte') -or -not $probeRx.IsMatch('probewort_key') -or $probeRx.IsMatch('Probewortliste')) {

@@ -444,7 +444,7 @@ foreach ($case in @(
 # Haken; jedes trifft mindestens eine getrackte Datei). Gelesen: process.json (Get-ProcessDef ohne Pfad), .gitignore (git
 # check-ignore), Skill-Ordner (Get-SprintSkillShow ueber New-SprintBrief), der echte Baum in Fall form_02 von review_form_check_test
 # (Skills, Agenten, Stempel-Skripte), Dateilisten der Faelle 15, 26c und 26f von sprint_way_test.
-# Die Liste ist nicht vollstaendig: Sie nennt nur die zwoelf Sprint-Haken, alle uebrigen Test-Haken kommen erst mit C3x dazu.
+# Die Liste ist nicht vollstaendig: Sie nennt nur die Haken des Sprint-Ablaufs, alle uebrigen Test-Haken kommen erst mit C3x dazu.
 $ChainHooks = [ordered]@{
     'sprint-way-test'            = 'config/process.json', 'scripts/dev/*_test.ps1', 'packages/core/build/workflows/tools/*.ps1', 'scripts/dev/docker_*.ps1'
     'sprint-evidence-test'       = 'config/process.json', '.claude/skills/*/SKILL.md'
@@ -458,6 +458,7 @@ $ChainHooks = [ordered]@{
     'sprint-end-cleanup-test'    = @('config/process.json')
     'sprint-end-compare-test'    = @('config/process.json')
     'sprint-end-numbers-test'    = @('config/process.json')
+    'integ-head-test'            = @()
 }
 function Get-TestChain([string]$Test) {
     $seen = [ordered]@{}; $todo = [System.Collections.Generic.Queue[string]]::new(); $todo.Enqueue($Test)

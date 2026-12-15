@@ -67,6 +67,13 @@ function Get-MergeRows([string]$P) {
     if (-not [IO.File]::Exists($f)) { return @() }
     return @([IO.File]::ReadAllText($f, $Utf8).Split([char]10) | Where-Object { $_ -cmatch "^- .+ \| Einspielen \| $S-$P [0-9a-f]{12} \| .+ \| [0-9a-f]{12}\z" })
 }
+function Get-DiaryRows([string]$Art, [string]$Bezug) {
+    $f = Get-JournalPath $sandbox
+    if (-not [IO.File]::Exists($f)) { return @() }
+    return @([IO.File]::ReadAllText($f, $Utf8).Split([char]10) | Where-Object { $_ -cmatch "^- .+ \| $Art \| $([regex]::Escape($Bezug)) \| .+ \| [0-9a-f]{12}\z" })
+}
+# Aufrufe des Ersatz-Hakens seit dem letzten Leeren: je Aufruf "<ordner>|<datei>,<datei>".
+function Get-HookCalls { if ([IO.File]::Exists($hookLog)) { $c = @([IO.File]::ReadAllLines($hookLog) | Where-Object { $_ }); Remove-Item -LiteralPath $hookLog; return $c }; return @() }
 function Get-SeriesKeys {
     $f = Join-Path $sandbox '.local\tempo\series.jsonl'
     if (-not [IO.File]::Exists($f)) { return @() }
@@ -87,6 +94,11 @@ try {
     $def.limits.max_sessions = 4
     Write-SandboxFile 'config/process.json' ($def | ConvertTo-Json -Depth 30)
     Write-SandboxFile $TA "# a`n"; Write-SandboxFile $TB "# b`n"
+    # Echter prek-Lauf mit einem Ersatz-Haken: schreibt Ordner und Dateien je Aufruf ins Protokoll, rot solange die Marke liegt oder
+    # eine der Dateien "kaputt" enthaelt (so kann ein Paket rot sein und seine Reparatur gruen).
+    $hookLog = Join-Path $root 'hook_calls.log'; $hookRed = Join-Path $root 'hook_red'
+    Write-SandboxFile 'hook_log.ps1' "Add-Content -LiteralPath '$hookLog' -Value ((Get-Location).Path + '|' + (`$args -join ','))`nif (Test-Path -LiteralPath '$hookRed') { exit 1 }`nforeach (`$f in `$args) { if ((Test-Path -LiteralPath `$f -PathType Leaf) -and [IO.File]::ReadAllText((Resolve-Path -LiteralPath `$f)) -match 'kaputt') { exit 1 } }`n"
+    Write-SandboxFile '.pre-commit-config.yaml' "repos:`n  - repo: local`n    hooks:`n      - id: ersatz-test`n        name: ersatz-test`n        language: system`n        entry: pwsh -NoProfile -File hook_log.ps1`n        files: ^scripts/`n      - id: comment-lint`n        name: comment-lint`n        language: system`n        entry: pwsh -NoProfile -File hook_log.ps1 nur-index`n        files: ^scripts/`n"
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'start')
     $proc = Join-Path $sandbox 'config\process.json'
     Write-SandboxFile '.claude/plans/leitung-stand.md' "# Stand (erfunden)`nSprint: S7`nSprint-Start: 2030-01-10 10:00`n"
@@ -124,6 +136,14 @@ try {
     $mergeCommit = Get-Head $integ
     $rows = @(Get-MergeRows 'p1')
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Eingespielt: feat/p1 in integ/s7') 'sauber_exit0'
+    $calls = @(Get-HookCalls)
+    $ok = ($calls.Count -eq 1 -and $calls[0] -ceq "$((Get-Item -LiteralPath $integ).FullName)|$TA"); Assert-That $ok 'sauber_tests_ueber_die_dateien_des_einspielens'
+    if (-not $ok) { Write-Host "         $("($($calls -join ' / '))")" }
+    Assert-That ((Get-DiaryRows 'Green' "integ/$S $($mergeCommit.Substring(0, 12)) lokal").Count -eq 1 -and $r.Out -match 'Tests des Einspielens grün') 'sauber_green_lokal'
+    # Der Ersatz-Haken mit der Id comment-lint steht fuer einen Haken, der nur den Index liest: Er laeuft nicht (oben genau ein
+    # Aufruf, sonst stuende nur-index im Protokoll) und steht in der Ausgabe.
+    Assert-That ($r.Out -match 'Nicht im Bereich \(lesen nur den Commit-Index; liefen beim Commit, hier nicht erneut\): ratchet-guard, comment-lint, gitleaks, app-window-commit-guard, hook-replay-check\. ratchet-guard prüft das Einspielen selbst \(pre-merge-commit\)\. Nicht beim Commit, sondern in der Vollprüfung \(GitHub-ci, pre_push_check\.ps1\): layout-lint, ps-lint\.') 'index_haken_genannt_nicht_gelaufen'
+    Assert-That ((Get-DiaryRows 'Green' "integ/$S $($integStart.Substring(0, 12)) github").Count -eq 1) 'kopf_gruen_green_github'
     Assert-That ($r.Out -match 'Hochladen \(Leitung, nach Datenschutz-Prüfung und Stempel\): \.\\scripts\\dev\\push_branch\.ps1 -Branch integ/s7') 'sauber_endet_mit_hochlade_aufruf'
     Assert-That ((Get-Head $integ 'HEAD^1') -eq $integStart -and (Get-Head $integ 'HEAD^2') -eq $p1Head) 'sauber_merge_commit'
     Assert-That ($rows.Count -eq 1 -and $rows[0] -cmatch "\| Einspielen \| $S-p1 $($p1Head.Substring(0, 12)) \| feat/p1 in integ/s7 \($($mergeCommit.Substring(0, 12))\); Kopf noch nicht bei GitHub \| ") 'sauber_eine_tagebuch_zeile'
@@ -135,6 +155,7 @@ try {
 
     $r = Invoke-Merge 'p1'
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Schon eingespielt' -and (Get-Head $integ) -eq $mergeCommit -and @(Get-MergeRows 'p1').Count -eq 1 -and (Get-State 'p1') -eq 'fertig') 'zweiter_aufruf_nichts_doppelt'
+    Assert-That (-not @(Get-HookCalls).Count -and $r.Out -match 'Tests des Einspielens: schon grün') 'zweiter_aufruf_tests_nicht_noch_einmal'
 
     # Haken lehnt ab: kein Hand-Commit, Hinweis auf merge --abort.
     $wtH = New-Package 'h1'; $null = Add-Commit $wtH $TB "# b von h1`n"; Add-CodeEvidence 'h1' $wtH
@@ -150,14 +171,18 @@ try {
     $c2Head = Get-Head $sandbox 'refs/heads/feat/c2'
     $before = Get-Head $integ
     $r = Invoke-Merge 'c2'
-    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Konflikt in .*tool_a\.ps1' -and $r.Out -match 'denselben Aufruf wiederholen' -and -not @(Get-MergeRows 'c2').Count -and (Get-State 'c2') -eq 'laeuft') 'konflikt_keine_zeile'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Konflikt in .*tool_a\.ps1' -and $r.Out -match 'denselben Aufruf wiederholen: \.\\scripts\\dev\\sprint_merge\.ps1 -Sprint s7 -Package c2 -Branch feat/c2 \(prüft die Dateien des Einspielens' -and -not @(Get-MergeRows 'c2').Count -and (Get-State 'c2') -eq 'laeuft') 'konflikt_keine_zeile'
     $r = Invoke-Merge 'c2'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'nicht sauber' -and $r.Out -match 'tool_a\.ps1' -and -not @(Get-MergeRows 'c2').Count) 'konflikt_offen_abgelehnt'
     [IO.File]::WriteAllText((Join-Path $integ $TA), "# a von p1 und c2`n", $Utf8)
     Invoke-SandboxGit @('add', '-A') -Dir $integ; Invoke-SandboxGit @('commit', '-q', '--no-edit') -Dir $integ
     $hand = Get-Head $integ
+    $null = Get-HookCalls
     $r = Invoke-Merge 'c2'
     $rows = @(Get-MergeRows 'c2')
+    $calls = @(Get-HookCalls); $changed = @(& git -C $integ diff --name-only $before $hand) -join ','
+    $ok = ($calls.Count -eq 1 -and $calls[0] -ceq "$((Get-Item -LiteralPath $integ).FullName)|$changed" -and $changed -and (Get-DiaryRows 'Green' "integ/$S $($hand.Substring(0, 12)) lokal").Count -eq 1); Assert-That $ok 'konflikt_nachholen_prueft_alle_dateien'
+    if (-not $ok) { Write-Host "         $("($($calls -join ' / ') gegen $changed)")" }
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Schon eingespielt' -and (Get-Head $integ) -eq $hand -and (Get-Head $integ 'HEAD^1') -eq $before) 'konflikt_hand_commit_kein_neuer_merge'
     Assert-That ($rows.Count -eq 1 -and $rows[0] -cmatch "$S-c2 $($c2Head.Substring(0, 12)) \| feat/c2 in integ/s7 \($($hand.Substring(0, 12))\)" -and (Get-State 'c2') -eq 'fertig') 'konflikt_hand_commit_zeile'
 
@@ -191,7 +216,7 @@ try {
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'keinen Lauf \(ci\), der Kopf ist nicht hochgeladen' -and $r.Out -match 'push_branch\.ps1 -Branch integ/s7' -and (& $unchanged 'gh1')) 'integ_kopf_nicht_hochgeladen'
     $r = Invoke-Merge 'gh1' -Runs 'unreachable'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'bei GitHub nicht abrufbar' -and (& $unchanged 'gh1')) 'integ_github_nicht_abrufbar'
-    $redRx = "^- .+ \| Red \| integ/$S $($before.Substring(0, 12)) \| rot bei GitHub \(ci\); zuletzt eingespielt: $S-zusatz1 \| [0-9a-f]{12}\z"
+    $redRx = "^- .+ \| Red \| integ/$S $($before.Substring(0, 12)) github \| rot bei GitHub \(ci\); zuletzt eingespielt: $S-zusatz1 \| [0-9a-f]{12}\z"
     $redRows = { @([IO.File]::ReadAllText((Get-JournalPath $sandbox), $Utf8).Split([char]10) | Where-Object { $_ -cmatch $redRx }) }
     $r = Invoke-Merge 'gh1' -Runs 'red'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'ist bei GitHub rot \(ci\); zuletzt eingespielt: s7-zusatz1' -and $r.Out -match 'integ_culprit\.ps1 -Branch integ/s7' -and (& $unchanged 'gh1')) 'integ_kopf_rot'
@@ -215,6 +240,70 @@ try {
     }
     $r = Invoke-Merge 'gh1' -Runs 'pending'
     Assert-That ($r.Code -eq 0 -and @(Get-MergeRows 'gh1').Count -eq 1 -and (Get-State 'gh1') -eq 'fertig') 'integ_lauf_laeuft_sperrt_nicht'
+    Assert-That (-not (Get-DiaryRows 'Green' "integ/$S $($before.Substring(0, 12)) github").Count) 'laufender_lauf_kein_green_github'
+
+    # Tests des Einspielens rot: eingespielt und eingetragen, Exit 3 mit dem Satz zuerst, Red lokal, kein Hochlade-Aufruf.
+    $wtT = New-Package 'tr'; $null = Add-Commit $wtT 'scripts/dev/tool_t.ps1' "# t`n"; Add-CodeEvidence 'tr' $wtT  # lint-ignore: erfundener Pfad
+    [IO.File]::WriteAllText($hookRed, 'x'); $null = Get-HookCalls
+    $r = Invoke-Merge 'tr'
+    $trMerge = Get-Head $integ; $trBezug = "integ/$S $($trMerge.Substring(0, 12)) lokal"
+    $last = @($r.Out -split "`r?`n" | Where-Object { $_ })[-1]
+    $ok = ($r.Code -eq 3 -and $last.StartsWith("Eingespielt, aber Tests rot, integ/$S nicht hochladen", [StringComparison]::Ordinal) -and $r.Out -notmatch 'Hochladen \(Leitung' -and (Get-Head $integ 'HEAD^2') -eq (Get-Head $sandbox 'refs/heads/feat/tr')); Assert-That $ok 'tests_rot_eingespielt_exit3'
+    if (-not $ok) { Write-Host "         $("($($r.Code): $last)")" }
+    Assert-That (@(Get-MergeRows 'tr').Count -eq 1 -and (Get-State 'tr') -eq 'fertig' -and @(Get-HookCalls).Count -eq 1) 'tests_rot_trotzdem_eingetragen'
+    Assert-That ((Get-DiaryRows 'Red' $trBezug).Count -eq 1 -and $last -match "Ursache in $S-tr oder im Zusammenspiel" -and (@(Get-JournalOpenRed $sandbox "integ/$S" $trMerge.Substring(0, 12)) -join ',') -ceq 'lokal') 'tests_rot_red_lokal_offen'
+    # Naechstes Paket auf rotem Stand: wieder rot, aber nicht ihm angelastet; gruen nachgeholt hebt das Red auf.
+    $wtU = New-Package 'tn'; $null = Add-Commit $wtU 'scripts/dev/tool_u.ps1' "# u`n"; Add-CodeEvidence 'tn' $wtU  # lint-ignore: erfundener Pfad
+    $r = Invoke-Merge 'tn'
+    $tnMerge = Get-Head $integ
+    Assert-That ($r.Code -eq 3 -and $r.Out -match "der Stand davor \($($trMerge.Substring(0, 12))\) war schon rot \(rot seit $($trMerge.Substring(0, 12)): $S-tr\), die Ursache liegt nicht sicher bei $S-tn") 'vorher_rot_nicht_angelastet'
+    Remove-Item -LiteralPath $hookRed; $null = Get-HookCalls
+    $r = Invoke-Merge 'tn'
+    $calls = @(Get-HookCalls)
+    # Der Stand davor (tr) ist lokal noch rot: Der Bereich beginnt vor tr, die Haken sehen beide Dateien.
+    $seen = if ($calls.Count -eq 1) { @(($calls[0] -split '\|', 2)[1] -split ',' | Sort-Object) -join ',' } else { '' }
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Schon eingespielt' -and $seen -ceq 'scripts/dev/tool_t.ps1,scripts/dev/tool_u.ps1' -and @(Get-MergeRows 'tn').Count -eq 1) 'nachholen_gruen_exit0'  # lint-ignore: erfundener Pfad
+    Assert-That ((Get-DiaryRows 'Green' "integ/$S $($tnMerge.Substring(0, 12)) lokal").Count -eq 1 -and -not @(Get-JournalOpenRed $sandbox "integ/$S" $tnMerge.Substring(0, 12)).Count) 'nachholen_gruen_hebt_red_auf'
+
+    # Der ganze Weg nach Rot: ka bringt eine Datei, die der Ersatz-Haken ablehnt; die Meldung nennt den Befehl fuer danach.
+    $wtKa = New-Package 'ka'; $null = Add-Commit $wtKa 'scripts/dev/tool_ka.ps1' "# kaputt`n"; Add-CodeEvidence 'ka' $wtKa  # lint-ignore: erfundener Pfad
+    $null = Get-HookCalls
+    $r = Invoke-Merge 'ka'; $kaMerge = Get-Head $integ; $ka12 = $kaMerge.Substring(0, 12)
+    $last = @($r.Out -split "`r?`n" | Where-Object { $_ })[-1]
+    $want = "Eingespielt, aber Tests rot, integ/$S nicht hochladen: feat/ka in integ/$S ($ka12), prek Exit 1 (Meldungen oben); Ursache in $S-ka oder im Zusammenspiel mit integ. Tagebuch: Red integ/$S $ka12 lokal, die Lage-Anzeige zeigt es bis zu einem grünen Lauf. Weiter für ka: 1. die Reparatur als neuen Commit im Zweig feat/ka; 2. den Zweig hochladen lassen: .\scripts\dev\push_branch.ps1 -Branch feat/ka; 3. den ci-Lauf des Zweigs grün abwarten; 4. erneut einspielen: .\scripts\dev\sprint_merge.ps1 -Sprint $S -Package ka"
+    $ok = ($r.Code -eq 3 -and $last -ceq $want); Assert-That $ok 'rot_nennt_den_weg_wortlaut'
+    if (-not $ok) { Write-Host "         ($($r.Code)) $last" }
+    # kb ist fuer seine eigene Datei gruen, kommt aber auf den roten Stand von ka: Der Bereich beginnt vor ka, es bleibt rot.
+    $wtKb = New-Package 'kb'; $null = Add-Commit $wtKb 'scripts/dev/tool_kb.ps1' "# gut`n"; Add-CodeEvidence 'kb' $wtKb  # lint-ignore: erfundener Pfad
+    $null = Get-HookCalls
+    $r = Invoke-Merge 'kb'; $kbMerge = Get-Head $integ; $kb12 = $kbMerge.Substring(0, 12); $calls = @(Get-HookCalls)
+    $seen = if ($calls.Count -eq 1) { @(($calls[0] -split '\|', 2)[1] -split ',' | Sort-Object) -join ',' } else { '' }
+    $ok = ($r.Code -eq 3 -and $seen -ceq 'scripts/dev/tool_ka.ps1,scripts/dev/tool_kb.ps1' -and (Get-DiaryRows 'Red' "integ/$S $kb12 lokal").Count -eq 1 -and -not (Get-DiaryRows 'Green' "integ/$S $kb12 lokal").Count -and $r.Out.Contains("rot seit ${ka12}: $S-ka") -and $r.Out.Contains("4. erneut einspielen: .\scripts\dev\sprint_merge.ps1 -Sprint $S -Package kb Oder für ka: 1. die Reparatur als neuen Commit im Zweig feat/ka;"))  # lint-ignore: erfundene Pfade
+    Assert-That $ok 'gruenes_paket_auf_rotem_stand_bleibt_rot'
+    if (-not $ok) { Write-Host "         ($($r.Code)) [$seen] $($r.Out)" }
+    # Ein anderes Paket auf dem roten, nicht hochgeladenen Kopf: 2b sperrt weiter.
+    $wtKc = New-Package 'kc'; $null = Add-Commit $wtKc 'scripts/dev/tool_kc.ps1' "# gut`n"; Add-CodeEvidence 'kc' $wtKc  # lint-ignore: erfundener Pfad
+    $r = Invoke-Merge 'kc' -Runs 'none'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'keinen Lauf' -and (Get-Head $integ) -eq $kbMerge -and -not @(Get-MergeRows 'kc').Count) 'anderes_paket_auf_rotem_kopf_gesperrt'
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'kc' -State 'fertig'
+    # Gleicher Paket-Name, aber der Zweig ist neu aufgesetzt und stammt nicht vom rot eingespielten Kopf ab (einen anderen Zweig als
+    # im Register lehnt schon die Pruefung vor dem Einspielen ab): keine Reparatur, 2b sperrt wie oben.
+    $kaRed = Get-Head $wtKa
+    Invoke-SandboxGit @('reset', '-q', '--hard', "$((Get-SprintEntry (Read-SprintRegister $sandbox $S) 'ka').start.commit)") -Dir $wtKa
+    $null = Add-Commit $wtKa 'scripts/dev/tool_kf.ps1' "# neu aufgesetzt`n"; Add-CodeEvidence 'ka' $wtKa  # lint-ignore: erfundener Pfad
+    $r = Invoke-Merge 'ka' -Runs 'none'
+    $ok = ($r.Code -eq 1 -and $r.Out -match 'keinen Lauf' -and $r.Out -notmatch 'als Reparatur' -and (Get-Head $integ) -eq $kbMerge)
+    Assert-That $ok 'gleicher_name_fremder_kopf_gesperrt'
+    if (-not $ok) { Write-Host "         ($($r.Code)) $($r.Out)" }
+    Invoke-SandboxGit @('reset', '-q', '--hard', $kaRed) -Dir $wtKa
+    # Reparatur in ka, erneut einspielen ohne Lauf bei GitHub: 2b laesst genau das zu, die Tests pruefen ab vor ka, alles gruen.
+    $null = Add-Commit $wtKa 'scripts/dev/tool_ka.ps1' "# repariert`n"; Add-CodeEvidence 'ka' $wtKa  # lint-ignore: erfundener Pfad
+    $null = Get-HookCalls
+    $r = Invoke-Merge 'ka' -Runs 'none'; $fix = Get-Head $integ; $fix12 = $fix.Substring(0, 12); $calls = @(Get-HookCalls)
+    $seen = if ($calls.Count -eq 1) { @(($calls[0] -split '\|', 2)[1] -split ',' | Sort-Object) -join ',' } else { '' }
+    $ok = ($r.Code -eq 0 -and $r.Out -match 'als Reparatur: keine Abfrage bei GitHub' -and (Get-Head $integ 'HEAD^2') -eq (Get-Head $wtKa) -and $seen -ceq 'scripts/dev/tool_ka.ps1,scripts/dev/tool_kb.ps1' -and (Get-DiaryRows 'Green' "integ/$S $fix12 lokal").Count -eq 1 -and $r.Out -match 'Hochladen \(Leitung')  # lint-ignore: erfundene Pfade
+    Assert-That $ok 'reparatur_desselben_pakets_auf_rotem_kopf_gruen'
+    if (-not $ok) { Write-Host "         ($($r.Code)) [$seen] $($r.Out)" }
 
     # Nur integ hereingeholt (Merge-Commit der Session), keine eigene Arbeit.
     Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', 'integ holen', "integ/$S") -Dir $wtNur

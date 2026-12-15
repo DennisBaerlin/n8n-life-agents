@@ -201,27 +201,30 @@ function Get-SprintCloseReviewPointLines([string]$Main, $Def, [string]$Sprint, [
     if (-not $rp -or -not $rp.work_hours) { return }
     $limit = [double]$rp.work_hours * 3600
     foreach ($e in @((Read-SprintRegister $Main $Sprint).pakete | Where-Object { $_ -and $_.laeuft_at })) {
-        $end = if ($e.fertig_at) { ConvertTo-GateUtc $e.fertig_at } else { $Now.ToUniversalTime() }
-        $pk = [pscustomobject]@{ Dir = (Get-SprintEvidenceDir $Main $Sprint "$($e.paket)"); PlanPath = (Get-SprintPlanPath $Main $Sprint "$($e.paket)") }
-        $pending = ''
-        $note = ''
-        $plan = Get-SprintCurrentPlan $pk $Def
-        if ($plan -and $plan.Filed) {
-            # Ob die Fassung ein Ja braucht, entscheidet wie bei der Pruefung vor der Anfrage der Weg (hier aus dem Brief) und die Plan-Zeilen.
-            $card = $plan.CardByLines
-            $brief = if ($e.brief) { Join-Path $Main $e.brief }
-            try {
-                if ($brief -and (Test-SprintBrief $brief)) {
-                    $b = Read-SprintBrief $brief
-                    if ($b.start) { $card = $card -or (Get-SprintWay $Def (Resolve-SprintBriefFiles $Main $b.start.commit @($b.files))).PlanCard }
-                }
-            } catch { $note = ' (Weg aus dem Brief nicht lesbar)' }
-            if ($card) { $pending = $plan.Sha }
-        }
-        $wait = Get-SprintCloseOwnerWait $pk.Dir -All -Pending $pending -Until $end
-        $sec = [math]::Max(0, ($end - (ConvertTo-GateUtc $e.laeuft_at)).TotalSeconds - $wait)
-        $state = if ($sec -ge 2 * $limit) { 'doppelter Wert erreicht' } elseif ($sec -ge $limit) { 'Nachschau-Punkt erreicht' } else { "Nachschau-Punkt bei $($rp.work_hours) h" }
-        "Nachschau $Sprint-$($e.paket): $(Format-SprintCloseValue $sec 'time') Arbeitszeit ohne Warten auf das Ja zum Plan$note, $state; Kontingent: meldet die Leitung"
+        # Ein kaputter Eintrag (Zeit, Plan, Freigabe) kostet nur seine Zeile, nicht die Zahlen der anderen.
+        try {
+            $end = if ($e.fertig_at) { ConvertTo-GateUtc $e.fertig_at } else { $Now.ToUniversalTime() }
+            $pk = [pscustomobject]@{ Dir = (Get-SprintEvidenceDir $Main $Sprint "$($e.paket)"); PlanPath = (Get-SprintPlanPath $Main $Sprint "$($e.paket)") }
+            $pending = ''
+            $note = ''
+            $plan = Get-SprintCurrentPlan $pk $Def
+            if ($plan -and $plan.Filed) {
+                # Ob die Fassung ein Ja braucht, entscheidet wie bei der Pruefung vor der Anfrage der Weg (hier aus dem Brief) und die Plan-Zeilen.
+                $card = $plan.CardByLines
+                $brief = if ($e.brief) { Join-Path $Main $e.brief }
+                try {
+                    if ($brief -and (Test-SprintBrief $brief)) {
+                        $b = Read-SprintBrief $brief
+                        if ($b.start) { $card = $card -or (Get-SprintWay $Def (Resolve-SprintBriefFiles $Main $b.start.commit @($b.files))).PlanCard }
+                    }
+                } catch { $note = ' (Weg aus dem Brief nicht lesbar)' }
+                if ($card) { $pending = $plan.Sha }
+            }
+            $wait = Get-SprintCloseOwnerWait $pk.Dir -All -Pending $pending -Until $end
+            $sec = [math]::Max(0, ($end - (ConvertTo-GateUtc $e.laeuft_at)).TotalSeconds - $wait)
+            $state = if ($sec -ge 2 * $limit) { 'doppelter Wert erreicht' } elseif ($sec -ge $limit) { 'Nachschau-Punkt erreicht' } else { "Nachschau-Punkt bei $($rp.work_hours) h" }
+            "Nachschau $Sprint-$($e.paket): $(Format-SprintCloseValue $sec 'time') Arbeitszeit ohne Warten auf das Ja zum Plan$note, $state; Kontingent: meldet die Leitung"
+        } catch { "Nachschau $Sprint-$($e.paket): nicht messbar ($($_.Exception.Message))" }
     }
 }
 

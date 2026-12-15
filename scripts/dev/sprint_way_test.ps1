@@ -79,8 +79,13 @@ Assert-That ($msg -match 'nicht in way.evidence') '21_umfang_unbekannte_pruefung
 # --- Plan-Zeilen ---
 $l = Get-SprintPlanLines "# P`nKosten: keine (keine bezahlte Suite)`nAbweichung: etwas anders`n" $def
 Assert-That ((Test-SprintPlanLineNone $l['Kosten']) -and -not (Test-SprintPlanLineNone $l['Abweichung'])) '22_zeilen_keine_und_etwas'
-$l = Get-SprintPlanLines "# P`nKosten: 2 Euro`n  Abweichung: eingerueckt zaehlt nicht`n" $def
+$l = Get-SprintPlanLines "# P`nKosten: 2 Euro`nAbweichungen gibt es keine`n" $def
 Assert-That (-not (Test-SprintPlanLineNone $l['Kosten']) -and $null -eq $l['Abweichung']) '23_zeile_fehlt_null'
+# Dieselben Formen wie der Hook dev_cycle_plan_gate: eingerueckt, fett, Aufzaehlung, Tabelle.
+$fancy = "# P`n  Vorhandenes: scripts/lib/x.ps1`n- **Fällt zuerst weg:** Teil 2`n| Kosten | 2 Euro |`n> **Abweichung**: keine`n"
+$miss = @(Get-SprintPlanMissing $fancy $def)
+$l = Get-SprintPlanLines $fancy $def
+Assert-That (-not $miss.Count -and $l['Kosten'] -ceq '2 Euro' -and $l['Abweichung'] -ceq 'keine') "23d_zeilen_in_den_formen_des_hooks ($($miss -join ','); $($l['Kosten']); $($l['Abweichung']))"
 # Pflicht-Zeilen beim Ablegen: plan_card.lines und plan_lines; das Ja des Owners haengt nur an plan_card.lines.
 $miss = @(Get-SprintPlanMissing "# P`nKosten: keine`nAbweichung: keine`n" $def)
 Assert-That (($miss -join ',') -ceq 'Vorhandenes,Fällt zuerst weg') "23b_pflicht_zeilen_fehlen ($($miss -join ','))"

@@ -163,13 +163,19 @@ function Resolve-SprintBriefFiles([string]$RepoDir, [string]$Commit, [string[]]$
     return @($out)
 }
 
+# Plan-Zeile <Name>: in derselben Form, die der Hook dev_cycle_plan_gate annimmt (nackt, fett, Aufzaehlung, Ueberschrift, Tabelle);
+# sonst laege ein Plan, den der Hook durchlaesst, nicht ab, oder eine fette Zeile Kosten zaehlte als fehlend.
+function Get-SprintPlanLineValue([string]$Text, [string]$Name) {
+    $m = [regex]::Match($Text, "(?m)^[ \t\-\*>#|]*$([regex]::Escape($Name))\**[ \t]*[:|]\**[ \t]*(\S[^\r\n]*)")
+    if (-not $m.Success) { return $null }
+    $v = $m.Groups[1].Value.Trim().TrimEnd('|', ' ', "`t").Trim()
+    return $(if ($v) { $v } else { $null })
+}
+
 # Zeilen "Kosten:" usw. eines Plans (Namen aus way.plan_card.lines) -> geordnete Tabelle Name -> Wert; fehlende Zeile = $null.
 function Get-SprintPlanLines([string]$Text, $Def) {
     $res = [ordered]@{}
-    foreach ($n in @((Get-SprintWayDef $Def).plan_card.lines)) {
-        $m = [regex]::Match($Text, "(?m)^$([regex]::Escape("$n")):[ \t]*(\S[^\r\n]*)")
-        $res["$n"] = if ($m.Success) { $m.Groups[1].Value.Trim() } else { $null }
-    }
+    foreach ($n in @((Get-SprintWayDef $Def).plan_card.lines)) { $res["$n"] = Get-SprintPlanLineValue $Text "$n" }
     return $res
 }
 
@@ -178,7 +184,7 @@ function Get-SprintPlanLines([string]$Text, $Def) {
 function Get-SprintPlanMissing([string]$Text, $Def) {
     $w = Get-SprintWayDef $Def
     foreach ($n in @(@($w.plan_card.lines) + @($w.plan_lines) | ForEach-Object { "$_" })) {
-        if (-not [regex]::IsMatch($Text, "(?m)^$([regex]::Escape($n)):[ \t]*\S")) { $n }
+        if (-not (Get-SprintPlanLineValue $Text $n)) { $n }
     }
 }
 

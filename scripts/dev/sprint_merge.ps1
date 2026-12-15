@@ -13,7 +13,7 @@
 #      Erweitern eines fertigen Pakets ebenso).
 #   4. sprint_slot.ps1 -Fertig, wenn das Paket noch nicht fertig ist.
 #   5. Messpunkt: sprint_end_numbers.ps1 (ohne -Record); sein Ergebnis aendert den Exit nicht.
-#   5b. Text der Anfrage: anfrage-<kopf12>.md im Beleg-Ordner, je Eintrag auf der Liste eine Zeile, ohne Eintrag "Auf der Liste: 0"
+#   5b. Text der Anfrage: request-<kopf12>.md im Beleg-Ordner, je Eintrag auf der Liste eine Zeile, ohne Eintrag "Auf der Liste: 0"
 #      (Get-SprintRequestText, scripts/lib/sprint_evidence.ps1).
 #   6. Ausgabe der naechsten Schritte: hochladen, wenn origin/<zweig> nicht auf dem Kopf steht; Anfrage oeffnen mit --body-file <Text der
 #      Anfrage>; nach dem Ja des Owners
@@ -94,7 +94,7 @@ try {
 
     # Text der Anfrage: die Eintraege auf der Liste stehen von selbst darin; die Leitung schreibt ihren Text dazu.
     $pk = Get-SprintPackage $main $Sprint $Package
-    $body = Join-Path $pk.Dir "anfrage-$($head.Substring(0, 12)).md"
+    $body = Join-Path $pk.Dir "request-$($head.Substring(0, 12)).md"
     Write-SprintFile $body (Get-SprintRequestText $pk "$($pk.Brief.start.commit)" $head)
     Write-Output "Text der Anfrage: $body ($((Get-Content -LiteralPath $body -TotalCount 1)))"
 

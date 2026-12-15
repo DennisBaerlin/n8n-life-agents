@@ -15,12 +15,13 @@
 # (.claude/sprint/belege/<sprint>/<paket>/) und haengt danach die Zeile zum Beleg an das Tagebuch (scripts/lib/journal.ps1).
 # Scheitert die Zeile, bleibt der Beleg.
 # -Defer <stand12>/<nr> -Reason '<ein Satz>' -Entry '<Stueck eines Backlog-Eintrags>': nur die angemeldete Leitung setzt Meldung <nr>
-#   (ab 1) des Belegs code mit Stand <stand12> auf die Liste: Sie liegt ausserhalb der Dateien des Briefs (jede genannte Datei:Zeile)
-#   und bricht das Fertig-wenn nicht. Der Eintrag mindert die offenen Funde der Kette, solange die Backlog-Zeile steht, und steht mit
-#   Ort, Grund und Datum im Text der Anfrage (sprint_merge.ps1). Der Grund ist oeffentlich: Text der Anfrage, dazu privacy_lint wie fuer
-#   jeden Anfrage-Text. Lehnt ab: keine Leitung, Grund leer, mehrzeilig, mit | oder ueber 300 Zeichen, Entry trifft nicht genau einen
-#   Backlog-Eintrag, Beleg nicht in der Kette, Meldung fehlt, hat eine Endung oder nennt keine Datei:Zeile, spaeter mit Endung, eine
-#   Datei des Briefs, schon auf der Liste, mehr Eintraege als offene Funde. Tagebuch-Zeile Deferred.
+#   (ab 1) des Belegs code mit Stand <stand12> auf die Liste: Sie liegt ausserhalb der Dateien des Briefs (jede genannte Datei, mit
+#   oder ohne Zeile) und bricht das Fertig-wenn nicht. Der Eintrag mindert die offenen Funde der Kette, solange die Backlog-Zeile
+#   unveraendert steht und die Meldung offen bleibt, und steht mit Ort, Grund und Datum im Text der Anfrage (sprint_merge.ps1). Der
+#   Grund ist oeffentlich: Text der Anfrage, dazu privacy_lint wie fuer jeden Anfrage-Text. Lehnt ab: keine Leitung, Grund leer,
+#   mehrzeilig, mit | oder ueber 300 Zeichen, Entry trifft nicht genau einen Backlog-Eintrag, Beleg nicht in der Kette, Meldung fehlt,
+#   hat eine Endung oder nennt keine Datei:Zeile, spaeter mit Endung, eine Datei des Briefs, schon auf der Liste, mehr Eintraege als
+#   offene Funde. Ist die Backlog-Zeile geaendert oder geloescht, laesst sich die Meldung neu setzen. Tagebuch-Zeile Deferred.
 # Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
 # Usage: .\scripts\dev\sprint_evidence.ps1 -Sprint s12 -Paket d2 -Pruefung code -Bericht <datei>
 #        .\scripts\dev\sprint_evidence.ps1 -Sprint s12 -Paket d2 -Defer 0123456789ab/2 -Reason '<ein Satz>' -Entry '<Stueck>'
@@ -48,9 +49,9 @@ if ($Defer -or $PSBoundParameters.ContainsKey('Defer')) {
         exit 1
     }
     try {
-        $null = Add-JournalLine (Get-SprintMainRoot $MainRoot) 'Deferred' "$Sprint-$Paket $($d.stand.Substring(0, 12)) meldung=$($d.meldung)" "$(@($d.orte) -join ', '): $($d.grund)"
+        $null = Add-JournalEvidence -Main (Get-SprintMainRoot $MainRoot) -Obj $d
     } catch {
-        [Console]::Error.WriteLine("Eintrag steht, Tagebuch-Zeile fehlt: $($_.Exception.Message)")
+        [Console]::Error.WriteLine("Eintrag steht, Tagebuch-Zeile fehlt: $($_.Exception.Message) Nicht neu setzen, sondern .\scripts\dev\journal_add.ps1 -Nachtragen.")
         exit 2
     }
     exit 0

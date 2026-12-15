@@ -45,7 +45,7 @@ function New-Package([string]$P, [switch]$NoBranch) {
     $wt = Join-Path $root "wt-$P"
     Invoke-SandboxGit @('worktree', 'add', '-q', '-b', "feat/$P", $wt, $slot.Entry.start.commit)
     if (-not $NoBranch) { $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket $P -State 'laeuft' -Id ('local_cccc' + (Get-Random -Minimum 1000 -Maximum 9999)) -Branch "feat/$P" }
-    # Jedes Paket legt einen Plan ab und hat die kurze Pruefung Plan (Punkte plan und beleg plan der Pruefung vor der Anfrage).
+    # Plan und Beleg der kurzen Pruefung Plan liegen da, damit die Punkte plan und beleg plan der Pruefung vor der Anfrage gruen sind.
     $planFile = Join-Path $root "plan-$P.md"
     [IO.File]::WriteAllText($planFile, "Kleiner Plan (erfunden).`nVorhandenes: nichts gefunden in scripts/lib`nFällt zuerst weg: nichts`nKosten: keine`nAbweichung: keine`n", $Utf8)
     $sha = (Save-SprintPlan $sandbox $S $P $planFile).Sha
@@ -123,7 +123,7 @@ try {
         $r.Out -match '2\. Anfrage nach main öffnen .*gh pr create --base main --head feat/p1' -and
         $r.Out -match "3\. Nach grünen Läufen und dem Ja des Owners: \.\\scripts\\dev\\pr_merge\.ps1 -Pr <Nummer der Anfrage> -Head $p1Head")
     Assert-That $ok 'sauber_nennt_hochladen_anfrage_und_pr_merge'
-    $body = Join-Path $sandbox ".claude\sprint\belege\$S\p1\anfrage-$($p1Head.Substring(0, 12)).md"
+    $body = Join-Path $sandbox ".claude\sprint\belege\$S\p1\request-$($p1Head.Substring(0, 12)).md"
     Assert-That ((Test-Path -LiteralPath $body) -and ([IO.File]::ReadAllText($body, $Utf8)) -match '^Auf der Liste: 0 ' -and $r.Out.Contains("--body-file $body")) 'sauber_anfrage_text_mit_liste_null_und_body_file'
 
     $r = Invoke-Prepare 'p1'

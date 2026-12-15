@@ -11,7 +11,7 @@
 #     plan-<sha12>-<runde>.json (+ .md)                     Beleg der Pruefung Plan fuer eine abgelegte Fassung
 #     freigabe-<sha12>.json                                 Ja des Owners zu genau dieser Fassung
 #     deferred-<stand12>-<nr>.json                          Meldung <nr> des Belegs code <stand12> auf der Liste (nur die Leitung)
-#     anfrage-<kopf12>.md                                   Text der Anfrage nach main mit den Eintraegen auf der Liste (sprint_merge.ps1)
+#     request-<kopf12>.md                                   Text der Anfrage nach main mit den Eintraegen auf der Liste (sprint_merge.ps1)
 # Ein Beleg gilt fuer genau einen Stand (wie ein Pruefstempel je Commit): Belege einer Code-Pruefung bilden eine Kette von
 # start.commit des Briefs bis zum Kopf; aendert ein Commit danach Dateien dieser Pruefung, fehlt der Beleg fuer den neuen Stand.
 # Die Session startet die Skripte, die hier schreiben; ob eine Pruefung wirklich lief, sieht kein Skript, geprueft werden nur Stand
@@ -289,11 +289,13 @@ function Write-SprintEvidence {
             if (@($found | Where-Object { $_.State -eq 'rejected' -and $_.End -match '^begr(ü|ue)ndet:\s*auf der Liste' }).Count) {
                 throw "'-> begründet: auf der Liste' gibt es bei code nicht: Einen Fund außerhalb der Dateien des Briefs setzt nur die Leitung auf die Liste (sprint_evidence.ps1 -Defer); kein Beleg."
             }
-            $listed = @((Get-SprintListed $pk $start $von).Live)
-            if ($rep.Erledigt -gt $carried - $listed.Count) { throw "Erledigt ($($rep.Erledigt)) groesser als die offenen Funde des Belegs davor ohne die auf der Liste ($carried - $($listed.Count)); kein Beleg." }
-            $texts = @($listed | ForEach-Object { $d = $_; $b = @($list | Where-Object { "$($_.bis)" -ceq "$($d.stand)" })[0]; if ($b) { (Get-SprintEvidenceFinding $pk $b ([int]$d.meldung)).Text } } | Where-Object { $_ })
-            $hit = @($found | Where-Object { $_.State -eq 'done' -and $texts -ccontains $_.Text })
-            if ($hit.Count) { throw "Zeile $($hit[0].No): '-> behoben' an einer Meldung, die auf der Liste steht; sie bleibt dort, bis die Leitung den Backlog-Eintrag löscht; kein Beleg." }
+            # Bis $head: Ein zweiter Lauf am selben Stand sieht auch die Eintraege zu diesem Stand.
+            $listed = @((Get-SprintListed $pk $start $head).Live)
+            $before = @($listed | Where-Object { "$($_.stand)" -cne $head }).Count
+            if ($rep.Erledigt -gt $carried - $before) { throw "Erledigt ($($rep.Erledigt)) groesser als die offenen Funde des Belegs davor ohne die auf der Liste ($carried - $before); kein Beleg." }
+            $texts = @($listed | ForEach-Object { "$($_.meldung_text)" })
+            $hit = @($found | Where-Object { $_.State -ne 'open' -and $texts -ccontains $_.Text })
+            if ($hit.Count) { throw "Zeile $($hit[0].No): Endung an einer Meldung, die auf der Liste steht; sie bleibt dort ohne Endung, bis die Leitung den Backlog-Eintrag löscht; kein Beleg." }
         }
         $obj = $common + [ordered]@{ von = $von; bis = $head; funde = $rep.Funde; abgelehnt = $rep.Abgelehnt; offen_vorher = $carried; erledigt = $rep.Erledigt
             offen = $carried - $rep.Erledigt + $rep.Funde - $rep.Abgelehnt; bericht_sha256 = $rep.Sha; geschrieben = (Get-SprintNow) }
@@ -339,22 +341,42 @@ function Test-SprintCovered($Pk, $Def, [string]$Check, [string]$Start, [string]$
 
 # --- Auf der Liste: Nur die Leitung schliesst einen Fund der Pruefung Code, der ausserhalb der Dateien des Briefs liegt, mit Grund und
 # Backlog-Eintrag (scripts/dev/sprint_evidence.ps1 -Defer). Der Eintrag mindert die offenen Funde der Kette, solange seine Backlog-Zeile
-# steht, und steht von selbst im Text der Anfrage (anfrage-<kopf12>.md, sprint_merge.ps1). Funde in Brief-Dateien bleiben rot.
+# steht, und steht von selbst im Text der Anfrage (request-<kopf12>.md, sprint_merge.ps1). Funde in Brief-Dateien bleiben rot.
 $SprintDeferCheck = 'code'
 $SprintDeferRx = '^deferred-[0-9a-f]{12}-[0-9]{1,3}\.json\z'
 $SprintFileLineRx = '(?<![\w./\\-])([A-Za-z0-9_.][\w./\\-]*\.[A-Za-z0-9]+):([0-9]+)\b'
+$SprintFilePathRx = '(?<![\w./\\-])([A-Za-z0-9_.][\w./\\-]*\.[A-Za-z0-9]+)'
 
-# Listen-Eintraege der Kette bis $Head ($Head leer: die ganze Kette ab start.commit). -> Live (Backlog-Zeile steht), Gone, Reach.
+# Pfad aus einer Meldung in der Form der Brief-Muster: / statt \, ohne fuehrendes ./ oder /.
+function ConvertTo-SprintRepoPath([string]$Path) { return (($Path -replace '\\', '/') -replace '^(\./|/)+', '') }
+
+# Listen-Eintraege der Kette bis $Head ($Head leer: die ganze Kette ab start.commit). -> Live, Gone, Reach. Live ist ein Eintrag, solange
+# seine Backlog-Zeile steht und der Beleg an seinem Stand unter seiner Nummer noch dieselbe offene Meldung traegt (ein zweiter Lauf am
+# selben Stand ersetzt den Beleg) und kein Beleg der Kette sie mit Endung nennt; sonst ist der Fund wieder offen.
 function Get-SprintListed($Pk, [string]$Start, [string]$Head) {
     $reach = Get-SprintChainReach $Pk.Main $Start $Head @(Get-SprintCodeEvidence $Pk $SprintDeferCheck)
-    $stands = @($reach.Values | Where-Object { $_ } | ForEach-Object { "$($_.bis)" })
+    $order = @($reach.Values | Where-Object { $_ })
+    $stands = @($order | ForEach-Object { "$($_.bis)" })
     $mine = @(Get-SprintEvidenceList $Pk $SprintDeferRx | Where-Object { $stands -ccontains "$($_.stand)" } | Sort-Object { "$($_.geschrieben)" })
     $have = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $ended = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     if ($mine.Count) {
         $file = Get-BacklogFile $Pk.Main
         if ([System.IO.File]::Exists($file)) { foreach ($e in @(Read-BacklogEntries $file)) { $null = $have.Add((Get-SprintSha256Text $e.Line)) } }
+        foreach ($b in $order) {
+            $md = Join-Path $Pk.Dir "$SprintDeferCheck-$($b.bis).md"
+            if ([System.IO.File]::Exists($md)) { foreach ($f in @(Get-SprintReportFindings (Read-SprintText $md) $SprintDeferCheck | Where-Object { $_.State -ne 'open' })) { $null = $ended.Add($f.Text) } }
+        }
     }
-    return [pscustomobject]@{ Live = @($mine | Where-Object { $have.Contains("$($_.backlog_sha256)") }); Gone = @($mine | Where-Object { -not $have.Contains("$($_.backlog_sha256)") }); Reach = $reach }
+    $live = {
+        param($d)
+        if (-not $have.Contains("$($d.backlog_sha256)") -or $ended.Contains("$($d.meldung_text)")) { return $false }
+        $b = @($order | Where-Object { "$($_.bis)" -ceq "$($d.stand)" })[0]
+        $f = Get-SprintEvidenceFinding $Pk $b ([int]$d.meldung)
+        return [bool]($f -and $f.State -eq 'open' -and $f.Text -ceq "$($d.meldung_text)")
+    }
+    $on = @($mine | Where-Object { & $live $_ })
+    return [pscustomobject]@{ Live = $on; Gone = @($mine | Where-Object { $on -notcontains $_ }); Reach = $reach }
 }
 
 # Meldung <nr> (1 = erste Zeile unter "Meldungen:") des Belegs $Beleg; $null, wenn der Text fehlt oder die Zeile nicht da ist.
@@ -384,10 +406,12 @@ function Save-SprintDeferral([string]$MainRoot, [string]$Sprint, [string]$Paket,
     $f = Get-SprintEvidenceFinding $pk $b $nr
     if (-not $f) { throw "Beleg $stand12 hat keine Meldung $nr; nichts auf die Liste gesetzt." }
     if ($f.State -ne 'open') { throw "Meldung $nr hat schon eine Endung ($($f.End)); auf die Liste kommt nur ein offener Fund." }
-    $places = @([regex]::Matches($f.Text, $SprintFileLineRx) | ForEach-Object { "$($_.Groups[1].Value -replace '\\', '/'):$($_.Groups[2].Value)" } | Select-Object -Unique)
+    $places = @([regex]::Matches($f.Text, $SprintFileLineRx) | ForEach-Object { "$(ConvertTo-SprintRepoPath $_.Groups[1].Value):$($_.Groups[2].Value)" } | Select-Object -Unique)
     if (-not $places.Count) { throw "Meldung $nr nennt keine Datei:Zeile; ohne Ort lässt sich nicht prüfen, ob sie außerhalb der Dateien des Briefs liegt." }
+    # Jede genannte Datei zaehlt, auch ohne Zeile: Eine Meldung, die eine Datei des Briefs nennt, gehoert zum Paket.
     $briefRx = @($pk.Brief.files | ForEach-Object { ConvertTo-CiGlobRegex "$_" })
-    $inBrief = @($places | Where-Object { $p = $_ -replace ':[0-9]+\z', ''; @($briefRx | Where-Object { $p -cmatch $_ }).Count })
+    $named = @([regex]::Matches($f.Text, $SprintFilePathRx) | ForEach-Object { ConvertTo-SprintRepoPath $_.Groups[1].Value } | Select-Object -Unique)
+    $inBrief = @($named | Where-Object { $p = $_; @($briefRx | Where-Object { $p -cmatch $_ }).Count })
     if ($inBrief.Count) { throw "Meldung $nr betrifft eine Datei des Briefs ($($inBrief -join ', ')): Funde in den Dateien des Pakets werden behoben oder bleiben rot." }
     for ($i = $idx[0] + 1; $i -lt $order.Count; $i++) {
         $md = Join-Path $pk.Dir "$SprintDeferCheck-$($order[$i].bis).md"
@@ -402,12 +426,13 @@ function Save-SprintDeferral([string]$MainRoot, [string]$Sprint, [string]$Paket,
     if ($hits.Count -ne 1) { throw "-Entry trifft $($hits.Count) Backlog-Einträge, nötig ist genau einer (erst mit scripts/dev/backlog_add.ps1 eintragen)." }
     return (Use-SprintLock $pk.Main {
         $path = Join-Path $pk.Dir "deferred-$stand12-$nr.json"
-        if ([System.IO.File]::Exists($path)) { throw "Meldung $nr des Belegs $stand12 steht schon auf der Liste." }
         $now = Get-SprintListed $pk $start ''
+        # Ein Eintrag, dessen Backlog-Zeile geaendert oder geloescht ist, laesst sich neu setzen; die alte Tagebuch-Zeile bleibt.
+        if (@($now.Live | Where-Object { "$($_.stand)" -ceq "$($b.bis)" -and [int]$_.meldung -eq $nr }).Count) { throw "Meldung $nr des Belegs $stand12 steht schon auf der Liste." }
         $end = Get-SprintChainEnd $pk.Main $start '' @(Get-SprintCodeEvidence $pk $SprintDeferCheck)
         $open = if ($end.Beleg) { [int]$end.Beleg.offen } else { 0 }
         if ($now.Live.Count + 1 -gt $open) { throw "Die Kette hat $open offene Funde, $($now.Live.Count) davon stehen schon auf der Liste: Mehr Einträge als offene Funde gibt es nicht." }
-        $obj = [ordered]@{ version = 1; sprint = $Sprint; paket = $Paket; check = $SprintDeferCheck; stand = "$($b.bis)"; meldung = $nr; orte = @($places); grund = $why
+        $obj = [ordered]@{ version = 1; sprint = $Sprint; paket = $Paket; check = $SprintDeferCheck; stand = "$($b.bis)"; meldung = $nr; meldung_text = $f.Text; orte = @($places); grund = $why
             backlog_datum = "$($hits[0].Date)"; backlog_sha256 = (Get-SprintSha256Text $hits[0].Line); leitung = $SessionId; geschrieben = (Get-SprintNow) }
         Write-SprintJson $path $obj
         [pscustomobject]$obj

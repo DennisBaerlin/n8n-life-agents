@@ -374,6 +374,11 @@ try {
     Check 'nachschau_ohne_start_keine_zeile' (-not (Get-Line $r 'Nachschau s99-f*'))
     $rows = @($r.Lines | Where-Object { $_ -like 'Nachschau *' })
     Check 'nachschau_keine_prozent_zahl' ($rows.Count -eq 5 -and -not @($rows | Where-Object { $_ -match '%' -or $_ -notlike '*Kontingent: meldet die Leitung' }).Count) "($($rows -join ' | '))"
+    # Ein kaputter Eintrag kostet nur seine eigene Zeile.
+    Set-BoxFile '.claude\sprint\belege\s99\b\freigabe-bbbbbbbbbbbb.json' '{ halb'
+    $r = Invoke-Numbers -NoFetch
+    Check 'nachschau_kaputter_eintrag_nur_seine_zeile' ((Get-Line $r 'Nachschau s99-b:*') -like '*nicht messbar*' -and (Get-Line $r 'Nachschau s99-a:*') -like '*7 h 0 min*') "($(Get-Line $r 'Nachschau s99-b:*'))"
+    Remove-Item -LiteralPath (Join-Path (& $ev 'b') 'freigabe-bbbbbbbbbbbb.json')
     Check 'owner_wait_ohne_schalter_nur_letzte_freigabe' ((Get-SprintCloseOwnerWait (& $ev 'e')) -eq 7200 -and (Get-SprintCloseOwnerWait (& $ev 'e') -All) -eq 10800 -and $null -eq (Get-SprintCloseOwnerWait (& $ev 'd')))
 
     Write-Host 'Sprint-Zahlen gegen den vorigen Sprint:'

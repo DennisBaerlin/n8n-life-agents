@@ -13,8 +13,8 @@
 #
 # Mit -Ergebnis <datei> -Pruefung <name>: Kopf wie sprint_evidence.ps1 ihn liest (Read-SprintCheckReport), darunter die Zeile
 # "Meldungen:", dann je Meldung eine Zeile "- ..." (Leerzeilen zaehlen nicht) oder allein "Keine Meldung.", dann nur noch Schluss-
-# Zeilen ($Trailers). Ueber "Meldungen:" steht nur der Kopf, ein Code-Block ist rot. Jede andere Zeile ist rot, damit keine Meldung
-# ungezaehlt bleibt; ohne Meldung steht dort allein "Keine Meldung.". Endung einer Meldung: keine = offen,
+# Zeilen ($SprintFindingTrailers, scripts/lib/sprint_evidence.ps1). Ueber "Meldungen:" steht nur der Kopf, ein Code-Block ist
+# rot. Jede andere Zeile ist rot, damit keine Meldung ungezaehlt bleibt; ohne Meldung steht dort allein "Keine Meldung.". Endung einer Meldung: keine = offen,
 # "-> begründet: <Grund>" = abgelehnt, "-> behoben" = erledigt (Folge-Lauf, nicht bei plan: jede Runde prueft die neue Fassung),
 # "-> Wahl: <Empfehlung>" = offen, nur bei sicht. Es zaehlt der erste Pfeil nach einem Leerzeichen mit gueltiger Endung (ein Pfeil im
 # Grund bleibt Text, wie in ui_text_review.ps1; ein Pfeil in Anfuehrungszeichen oder Backticks auch); beginnt der Text nach dem

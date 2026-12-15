@@ -81,6 +81,24 @@ try {
     Assert-That ($data.wortlaut -eq $wordingLf -and $data.model -eq 'opus' -and $data.effort -eq 'high' -and $null -eq $data.start) '16_maschinenteil'
     Assert-That ((@($data.protected_files) -join ',') -eq 'CLAUDE.md') '17_zone_nur_einzeln_genannt'
     Assert-That ((Test-SprintBrief $briefPath) -and (Get-TestPackage 'p1').state -eq 'bereit') '18_brief_intakt_und_bereit'
+    # Nachschau-Punkt: Werte aus der Ablauf-Datei im Maschinenteil, Zeile unter Start; Start ist allein laeuft_at.
+    $rp = $def.review_point
+    Assert-That ([int]$data.review_point.work_hours -eq [int]$rp.work_hours -and [int]$data.review_point.quota_points -eq [int]$rp.quota_points) '18b_nachschau_punkt_im_maschinenteil'
+    Assert-That ($text.Contains("- Nachschau-Punkt: $($rp.work_hours) Stunden seit dem Start ohne Warten auf das Ja des Owners zum Plan oder $($rp.quota_points) Prozentpunkte Wochen-Kontingent, was zuerst kommt (Weg, Schritt 11). Start ist der Eintrag der Leitung beim Start.")) '18c_nachschau_punkt_zeile_unter_start'
+    # Ein Brief von vor dem Nachschau-Punkt (ohne Feld) bleibt gueltig.
+    $old = Read-SprintBrief $briefPath; $old.PSObject.Properties.Remove('review_point')
+    $oldPath = Join-Path $root 'alt-brief.md'
+    Write-SprintBrief $oldPath $old
+    Assert-That ((Test-SprintBrief $oldPath) -and -not ([IO.File]::ReadAllText($oldPath, $Utf8)).Contains('- Nachschau-Punkt:')) '18d_alter_brief_ohne_nachschau_punkt_gueltig'
+    # Ablauf-Datei ohne oder mit ungueltigem Nachschau-Punkt: kein Brief, laute Meldung.
+    foreach ($case in @(@{ n = '18e_ohne_nachschau_punkt'; v = $null }, @{ n = '18f_nachschau_punkt_null'; v = @{ work_hours = 0; quota_points = 5 } }, @{ n = '18g_nachschau_punkt_text'; v = @{ work_hours = 'acht'; quota_points = 5 } })) {
+        $d3 = [IO.File]::ReadAllText($proc, $Utf8) | ConvertFrom-Json -DateKind String
+        $d3.PSObject.Properties.Remove('review_point')
+        if ($case.v) { $d3 | Add-Member -NotePropertyName review_point -NotePropertyValue ([pscustomobject]$case.v) }
+        $proc3 = Join-Path $root 'process-rp.json'; [IO.File]::WriteAllText($proc3, ($d3 | ConvertTo-Json -Depth 20), $Utf8)
+        $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'rp', '-SessionId', $Lead) + $briefArgs + @('-MainRoot', $sandbox, '-ProcessFile', $proc3))
+        Assert-That ($r.Code -ne 0 -and $r.Out -match 'review_point' -and -not (Test-Path (Join-Path $sandbox '.claude\plans\s7\brief-rp.md'))) $case.n
+    }
 
     $bad = @(
         @{ n = '19a_ohne_wortlaut'; a = @('-Rolle', 'work_design', '-AufgabeDatei', $taskFile, '-Dateien', 'x.ps1') },

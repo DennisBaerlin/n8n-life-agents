@@ -135,8 +135,8 @@ function Save-SprintPlan([string]$MainRoot, [string]$Sprint, [string]$Paket, [st
     $def = Get-SprintMainDef $pk.Main
     if (-not $PlanFile -or -not [System.IO.File]::Exists($PlanFile)) { throw "Plan-Datei fehlt: $PlanFile" }
     $text = [System.IO.File]::ReadAllText($PlanFile, $SprintUtf8).Replace("`r`n", "`n")
-    $missing = @((Get-SprintPlanLines $text $def).GetEnumerator() | Where-Object { $null -eq $_.Value } | ForEach-Object { "$($_.Key):" })
-    if ($missing.Count) { throw "Plan ohne Zeile $($missing -join ' und '): nichts abgelegt. Jeder Plan nennt sie, auch mit ""keine""." }
+    $missing = @(Get-SprintPlanMissing $text $def | ForEach-Object { "${_}:" })
+    if ($missing.Count) { throw "Plan ohne Zeile $($missing -join ' und '): nichts abgelegt. Jeder Plan nennt sie, auch ein kleiner in wenigen Sätzen; Kosten und Abweichung auch mit ""keine""." }
     $sha = Get-SprintSha256Text $text
     Use-SprintLock $pk.Main {
         $ver = Join-Path $pk.Dir "plan-fassung-$($sha.Substring(0, 12)).md"
@@ -305,7 +305,7 @@ function Test-SprintMerge([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
 
     $way = Get-SprintWay $def $changed
     $plan = Get-SprintCurrentPlan $pk $def
-    if ($way.Normal) { & $add 'plan' $(if (-not $plan -or -not $plan.Filed) { "normaler Weg ($(@($way.Kinds | ForEach-Object Name) -join ', ')) ohne abgelegten Plan" }) }
+    & $add 'plan' $(if (-not $plan -or -not $plan.Filed) { 'kein abgelegter Plan (jedes Paket legt vor dem Bau einen ab: scripts/dev/sprint_way.ps1 -Plan)' })
     foreach ($c in $way.Checks) {
         if ($c -ceq $SprintPlanCheck) {
             $shas = @(Get-SprintPlanVersions $pk | ForEach-Object Sha)
@@ -345,7 +345,6 @@ function Get-SprintReport([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
         if ($c -ceq $SprintPlanCheck) {
             $pl = @(Get-SprintPlanEvidence $pk | Sort-Object { [int]$_.runde })
             foreach ($b in $pl) { $any = $true; $L.Add("- plan Runde $($b.runde): Fassung $($b.plan_sha256.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), offen $($b.offen) ($($b.geschrieben))") }
-            if ($pl.Count -gt 2) { $L.Add("- plan: $($pl.Count) Runden, mehr als zwei") }
             continue
         }
         foreach ($b in @(Get-SprintCodeEvidence $pk $c)) { $any = $true; $L.Add("- $c $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)): Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $([int]$b.erledigt) von $([int]$b.offen_vorher), offen $($b.offen) ($($b.geschrieben))") }

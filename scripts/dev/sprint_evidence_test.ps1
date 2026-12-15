@@ -42,10 +42,12 @@ function Add-Commit([string]$Wt, [hashtable]$Files) {
     return (Get-Head $Wt)
 }
 # Paket mit Brief und Platz, danach Platz frei (zaehlt nicht mehr gegen die Hoechstzahl; Brief und Abzweig bleiben).
-function New-Case([string]$P, [string[]]$Files, [string]$At) {
+# Jedes Paket legt einen Plan ab (work.1): ohne -NoPlan liegen Plan und Beleg der Pruefung Plan schon da, ueber die Bibliothek (ohne Tagebuch-Zeile).
+function New-Case([string]$P, [string[]]$Files, [string]$At, [switch]$NoPlan) {
     $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket $P -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files $Files -ProcessFile $proc
     $slot = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket $P -ProcessFile $proc -InUse @()
     $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket $P -State 'fertig'
+    if (-not $NoPlan) { $null = Add-PlanEvidence $P (Save-Plan $P 'Kleiner Plan.') }
     $wt = Join-Path $root "wt-$P"
     Invoke-SandboxGit @('worktree', 'add', '-q', '-b', "feat/$P", $wt, $(if ($At) { $At } else { $slot.Entry.start.commit }))
     return $wt
@@ -58,9 +60,10 @@ function New-Report([string]$Stand, [int]$Funde = 0, [int]$Abg = 0, [string]$Ext
 function Add-Evidence([string]$P, [string]$Check, [string]$Wt, [int]$Funde = 0, [int]$Abg = 0, [int]$Erledigt = -1) {
     return (Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket $P -Check $Check -ReportFile (New-Report (Get-Head $Wt) $Funde $Abg '' $Erledigt) -RepoDir $Wt)
 }
-function New-PlanFile([string]$Body, [string]$Kosten = 'keine', [string]$Abw = 'keine') {
+function New-PlanFile([string]$Body, [string]$Kosten = 'keine', [string]$Abw = 'keine', [switch]$OhneVorhandenes) {
     $f = Join-Path $root ('plan-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.md')
     $t = "# Plan (erfunden)`n$Body`n"
+    if (-not $OhneVorhandenes) { $t += "Vorhandenes: scripts/lib/erfunden.ps1 erweitert`nFällt zuerst weg: Teil 2`n" }
     if ($Kosten) { $t += "Kosten: $Kosten`n" }
     if ($Abw) { $t += "Abweichung: $Abw`n" }
     [IO.File]::WriteAllText($f, $t, $Utf8)
@@ -134,8 +137,8 @@ try {
     Assert-That (@(Get-DiaryRows).Count -eq 1 -and $rows.Count -eq 1 -and $rows[0] -cmatch '\| code: Funde 0, abgelehnt 0, offen 0 \| [0-9a-f]{12}\z') 'tagebuch_beleg_code_zeile'
     if ($rows.Count -ne 1) { Write-Host "         $(Get-DiaryRows)" }
     $m = Test-Merge 'ok1'
-    Assert-Ok $m 'ok_kleiner_weg'
-    Assert-That (-not $m.Way.Normal -and ($m.Way.Checks -join ',') -eq 'code') 'ok_kleiner_weg_nur_code'
+    Assert-Ok $m 'ok_ohne_art'
+    Assert-That (-not $m.Way.Normal -and ($m.Way.Checks -join ',') -eq 'code,plan' -and $m.Way.PlanForm -ceq 'short') 'ok_ohne_art_code_und_plan_kurz'
     $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1', '-MainRoot', $sandbox)
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Prüfung vor dem Einspielen: OK') 'cli_einspiel_ok'
     Assert-That ($r.Out -match '(?m)^OK         konfig\r?$') 'cli_einspiel_konfig_sauber'
@@ -173,7 +176,7 @@ try {
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Beleg recherche' -and (Test-Path -LiteralPath (Get-EvidenceFile 'ok1' "recherche-$okHead"))) 'cli_beleg_recherche_nur_form'
     $m = Test-Merge 'ok1'
     Assert-Ok $m 'recherche_nicht_verlangt'
-    Assert-That (($m.Way.Checks -join ',') -eq 'code') 'recherche_nicht_in_den_pruefungen_des_wegs'
+    Assert-That (($m.Way.Checks -join ',') -eq 'code,plan') 'recherche_nicht_in_den_pruefungen_des_wegs'
 
     $wt = New-Case 'bf' @('scripts/dev/tool_*.ps1')
     $null = Add-Commit $wt @{ $TA = "# a2`n" }
@@ -282,21 +285,21 @@ try {
     Assert-Throws { Add-Evidence 'az' 'code' $wt } 'kein Vorfahre' 'abzweig_fremd_kein_beleg'
 
     # --- normaler Weg: Plan, Pruefung Plan, Freigabe ---
-    $wt = New-Case 'np' @('packages/core/db/**')
+    $wt = New-Case 'np' @('packages/core/db/**') -NoPlan
     $null = Add-Commit $wt @{ $Fn = "-- demo2`n" }
     $null = Add-Evidence 'np' 'code' $wt
     $m = Test-Merge 'np'
-    Assert-Rejected $m 'plan' 'ohne abgelegten Plan' 'normal_ohne_plan'
+    Assert-Rejected $m 'plan' 'kein abgelegter Plan' 'normal_ohne_plan'
     Assert-That ($m.Way.Risky -and @($m.Way.RiskyKinds) -contains 'rechnen' -and @($m.Way.Checks) -contains 'plan') 'normal_rechnen_riskant'
 
-    $wt = New-Case 'rp' @('packages/core/db/**')
+    $wt = New-Case 'rp' @('packages/core/db/**') -NoPlan
     $null = Add-Commit $wt @{ $Fn = "-- demo2`n" }
     $null = Add-Evidence 'rp' 'code' $wt
     $sha = Save-Plan 'rp' 'Rechnen aendern.'
     $null = Save-SprintApproval $sandbox $S 'rp' $sha.Substring(0, 12)
     Assert-Rejected (Test-Merge 'rp') 'beleg plan' 'kein Beleg der Prüfung Plan' 'riskant_ohne_pruefung_plan'
 
-    $wt = New-Case 'pe' @('packages/core/db/**')
+    $wt = New-Case 'pe' @('packages/core/db/**') -NoPlan
     $null = Add-Commit $wt @{ $Fn = "-- demo2`n" }
     $null = Add-Evidence 'pe' 'code' $wt
     $v1 = Save-Plan 'pe' 'Fassung eins.'
@@ -315,7 +318,7 @@ try {
     $rows = @(Get-Entry 'Beleg' 'pe' $v3 (Get-EvidenceFile 'pe' "plan-$($v3.Substring(0, 12))-3"))
     Assert-That ($r.Code -eq 0 -and $rows.Count -eq 1 -and $rows[0] -match 'plan Runde 3: Funde 0') 'tagebuch_beleg_plan_zeile'
 
-    $wt = New-Case 'rf' @('packages/core/db/**')
+    $wt = New-Case 'rf' @('packages/core/db/**') -NoPlan
     $null = Add-Commit $wt @{ $Fn = "-- demo2`n" }
     $null = Add-Evidence 'rf' 'code' $wt
     $sha = Save-Plan 'rf' 'Rechnen aendern.'
@@ -341,7 +344,26 @@ try {
     $r = Invoke-Cli 'sprint_way' @('-Sprint', $S, '-Paket', 'kk', '-Plan', (New-PlanFile 'Ohne Abweichung.' 'keine' ''), '-MainRoot', $sandbox)
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'Abweichung:') 'plan_ohne_abweichung_abgelehnt'
     $r = Invoke-Cli 'sprint_way' @('-Sprint', $S, '-Paket', 'kk', '-MainRoot', $sandbox)
-    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Kleiner Weg') 'cli_weg_zeigen'
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Prüfung Plan: kurz' -and $r.Out -match 'Abgelegter Plan' -and $r.Out -notmatch 'Kleiner Weg') 'cli_weg_zeigen'
+    $r = Invoke-Cli 'sprint_way' @('-Sprint', $S, '-Paket', 'kk', '-Plan', (New-PlanFile 'Ohne Vorhandenes.' 'keine' 'keine' -OhneVorhandenes), '-MainRoot', $sandbox)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Vorhandenes:' -and $r.Out -match 'Fällt zuerst weg:' -and $r.Out -match 'nichts abgelegt') 'plan_ohne_vorhandenes_abgelehnt'
+    $r = Invoke-Cli 'sprint_way' @('-Sprint', $S, '-Paket', 'kk', '-Plan', (New-PlanFile 'Mit allen Zeilen.'), '-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Plan abgelegt' -and $r.Out -match 'Ja des Owners: nicht nötig') 'plan_mit_vorhandenes_abgelegt_ohne_ja'
+    Assert-That (-not @((Test-Merge 'kk').Results | Where-Object { $_.Punkt -eq 'freigabe' }).Count) 'plan_mit_vorhandenes_kein_punkt_freigabe'
+
+    # Paket ohne Art (frueher ohne Plan): Plan und Beleg der Pruefung Plan sind Pflicht.
+    $wt = New-Case 'pk' @('scripts/dev/tool_*.ps1') -NoPlan
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Evidence 'pk' 'code' $wt
+    $m = Test-Merge 'pk'
+    Assert-Rejected $m 'plan' 'kein abgelegter Plan' 'ohne_art_ohne_plan_rot'
+    Assert-Rejected $m 'beleg plan' 'kein Beleg der Prüfung Plan' 'ohne_art_ohne_plan_beleg_rot'
+    $pkSha = Save-Plan 'pk' 'Kleiner Plan.'
+    Assert-Rejected (Test-Merge 'pk') 'beleg plan' 'kein Beleg der Prüfung Plan' 'ohne_art_plan_ohne_beleg_rot'
+    foreach ($i in 1..3) { $null = Add-PlanEvidence 'pk' $pkSha }
+    Assert-Ok (Test-Merge 'pk') 'ohne_art_plan_und_beleg_gruen'
+    $r = Invoke-Cli 'sprint_report' @('-Sprint', $S, '-Paket', 'pk', '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'plan Runde 3' -and $r.Out -notmatch 'mehr als zwei') 'bericht_drei_runden_ohne_grenze'
 
     # --- Sichtbares und Paritaet ---
     $wt = New-Case 'sf' @('docs/site/**')
@@ -363,9 +385,9 @@ try {
     $null = Add-Evidence 'sc' 'code' $wt
     Assert-Ok (Test-Merge 'sc') 'sicht_danach_nur_code'
 
-    $wt = New-Case 'pw' @('packages/core/build/workflows/tools/*.ps1')
+    $wt = New-Case 'pw' @('packages/core/build/workflows/tools/*.ps1') -NoPlan
     $r = Invoke-Cli 'sprint_way' @('-Sprint', $S, '-Paket', 'pw', '-MainRoot', $sandbox)
-    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Normaler Weg' -and $r.Out -match 'Riskant: ja \([^)]*werkzeug') 'weg_beim_start_neues_werkzeug_ueber_muster'
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Prüfung Plan: voll' -and $r.Out -match 'Riskant: ja \([^)]*werkzeug') 'weg_beim_start_neues_werkzeug_ueber_muster'
     $null = Add-Commit $wt @{ $NewTool = "# neu`n" }
     $null = Add-Evidence 'pw' 'code' $wt
     $sha = Save-Plan 'pw' 'Neues Werkzeug.'
@@ -382,7 +404,7 @@ try {
     Assert-Rejected (Test-Merge 'wn') 'wissen' 'leitfaden\.md:3' 'wissen_neuer_satz'
 
     # --- Beleg-Form ---
-    $wt = New-Case 'bs' @('scripts/dev/tool_*.ps1')
+    $wt = New-Case 'bs' @('scripts/dev/tool_*.ps1') -NoPlan
     $null = Add-Commit $wt @{ $TA = "# a2`n" }
     Assert-Throws { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'bs' -Check 'code' -ReportFile (New-Report $rootCommit) -RepoDir $wt } 'nicht der Kopf' 'beleg_stand_falsch'
     Write-Into $wt @{ $TB = "# ungespeichert`n" }
@@ -396,7 +418,7 @@ try {
 
     # --- Tagebuch: Beleg ohne Zeile, Nachtragen, Fehlerfall (die Belege ueber die Bibliothek oben haben keine Zeile) ---
     $r = Invoke-Cli 'journal_check' @('-MainRoot', $sandbox)
-    Assert-That ($r.Code -ne 0 -and $r.Out -match "beleg-ohne-zeile \S*belege/$S/rf/freigabe-" -and $r.Out -match "beleg-ohne-zeile \S*belege/$S/ke/code-" -and $r.Out -notmatch "belege/$S/ok1/") 'tagebuch_beleg_ohne_zeile'
+    Assert-That ($r.Code -ne 0 -and $r.Out -match "beleg-ohne-zeile \S*belege/$S/rf/freigabe-" -and $r.Out -match "beleg-ohne-zeile \S*belege/$S/ke/code-" -and $r.Out -notmatch "belege/$S/ok1/code-") 'tagebuch_beleg_ohne_zeile'
     $r = Invoke-Cli 'journal_add' @('-Nachtragen', '-MainRoot', $sandbox)
     $rows = @(Get-Entry 'Freigabe' 'rf' $rfFirst (Get-EvidenceFile 'rf' "freigabe-$($rfFirst.Substring(0, 12))"))
     Assert-That ($r.Code -eq 0 -and $rows.Count -eq 1 -and $rows[0] -match '\| nachgetragen') 'tagebuch_nachtragen_freigabe'
@@ -427,7 +449,7 @@ try {
     if ([IO.File]::Exists("$diary.keep")) { Move-Item -LiteralPath "$diary.keep" -Destination $diary }
     $null = Invoke-Cli 'journal_add' @('-Nachtragen', '-MainRoot', $sandbox)
     $r = Invoke-Cli 'journal_check' @('-MainRoot', $sandbox)
-    Assert-That ($r.Code -eq 0 -and @(Get-DiaryRows).Count -eq $count + 2) 'tagebuch_fehlerfall_nachgetragen'
+    Assert-That ($r.Code -eq 0 -and @(Get-DiaryRows).Count -eq $count + 3) 'tagebuch_fehlerfall_nachgetragen'
 
     # --- Zweig im Register ---
     $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'zr' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('scripts/dev/tool_*.ps1') -ProcessFile $proc
@@ -438,6 +460,7 @@ try {
     $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'zr' -State 'fertig'
     $null = Add-Commit $wt @{ $TA = "# a2`n" }
     $null = Add-Evidence 'zr' 'code' $wt
+    $null = Add-PlanEvidence 'zr' (Save-Plan 'zr' 'Kleiner Plan.')
     $m = Test-SprintMerge $sandbox $S 'zr' 'feat/zr'
     Assert-Ok $m 'zweig_wie_im_register'
     Assert-That (@($m.Results | Where-Object { $_.Punkt -eq 'zweig' -and $_.Ok }).Count -eq 1) 'zweig_wie_im_register_punkt'

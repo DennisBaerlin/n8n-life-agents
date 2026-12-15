@@ -1,6 +1,6 @@
 #Requires -Version 7.6
-# sprint_way_test.ps1 -- prueft den Weg eines Arbeitspakets (scripts/lib/sprint_way.ps1) gegen die echte Ablauf-Datei: kleiner und
-# normaler Weg je Art, riskant, added nur fuer neue Dateien, Beleg-Pflicht je when, Umfang einer Code-Pruefung, Plan-Zeilen und die
+# sprint_way_test.ps1 -- prueft den Weg eines Arbeitspakets (scripts/lib/sprint_way.ps1) gegen die echte Ablauf-Datei: Arten,
+# Form der Pruefung Plan (kurz/voll), riskant, added nur fuer neue Dateien, Beleg-Pflicht je when, Umfang einer Code-Pruefung, Plan-Zeilen und die
 # Aufloesung der Brief-Muster gegen einen Commit (Wegwerf-Repo). Kein Docker, kein Netz.
 # Usage: .\scripts\dev\sprint_way_test.ps1 [-ProcessFile <datei>]   Exit-Code = Anzahl roter Faelle.
 #        -ProcessFile: Ablauf-Datei statt config/process.json, etwa eine Kopie mit way und surfaces, solange der Stand sie nicht traegt.
@@ -19,9 +19,9 @@ function Get-KindNames($W) { return (@($W.Kinds | ForEach-Object Name) -join ','
 
 # --- Weg je Art ---
 $w = Get-W @((F 'scripts/dev/neu.ps1' 'A'), (F 'docs/reference/scripts.md'))  # lint-ignore: erfundener Pfad
-Assert-That (-not $w.Normal -and -not $w.Risky -and ($w.Checks -join ',') -eq 'code' -and -not $w.PlanCard) '01_kleiner_weg'
+Assert-That (-not $w.Normal -and -not $w.Risky -and ($w.Checks -join ',') -eq 'code,plan' -and -not $w.PlanCard -and $w.PlanForm -ceq 'short') '01_ohne_art_plan_kurz'
 $w = Get-W @(F 'packages/finance/db/migrations/R__fn_demo.sql')  # lint-ignore: erfundener Pfad
-Assert-That ($w.Normal -and $w.Risky -and (Get-KindNames $w) -eq 'rechnen,datenbank' -and $w.PlanCard -and ($w.Checks -join ',') -eq 'code,plan') '02_rechnen_riskant'
+Assert-That ($w.Normal -and $w.Risky -and (Get-KindNames $w) -eq 'rechnen,datenbank' -and $w.PlanCard -and ($w.Checks -join ',') -eq 'code,plan' -and $w.PlanForm -ceq 'full') '02_rechnen_riskant_plan_voll'
 $w = Get-W @(F 'packages/finance/db/migrations/V100__demo.sql' 'A')  # lint-ignore: erfundener Pfad
 Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'datenbank') '03_datenbank'
 $w = Get-W @(F 'provisioning/templates/Caddyfile.tpl')
@@ -37,13 +37,13 @@ Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'ablaeufe,agent') '08_agent_ne
 $w = Get-W @(F 'packages/demo/build/workflows/tools/neu.ps1' 'A')  # lint-ignore: erfundener Pfad
 Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'ablaeufe,werkzeug' -and ($w.Checks -join ',') -eq 'code,plan,paritaet') '09_werkzeug_neu'
 $w = Get-W @(F 'packages/demo/manifest.json' 'A')  # lint-ignore: erfundener Pfad
-Assert-That (-not $w.Risky -and (Get-KindNames $w) -eq 'paket' -and ($w.Checks -join ',') -eq 'code,paritaet') '10_paket_neu'
+Assert-That (-not $w.Risky -and (Get-KindNames $w) -eq 'paket' -and ($w.Checks -join ',') -eq 'code,plan,paritaet' -and $w.PlanForm -ceq 'short') '10_paket_neu'
 $w = Get-W @(F 'packages/demo/manifest.json')  # lint-ignore: erfundener Pfad
-Assert-That (-not $w.Normal) '11_manifest_geaendert_kleiner_weg'
+Assert-That (-not $w.Normal -and ($w.Checks -join ',') -eq 'code,plan') '11_manifest_geaendert_ohne_art'
 $w = Get-W @(F 'packages/core/locales/de.json')
-Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and $w.StateTable -and ($w.Checks -join ',') -eq 'code,plan,sicht' -and -not $w.PlanCard) '12_textkatalog_zustands_tabelle'
+Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and $w.StateTable -and ($w.Checks -join ',') -eq 'code,plan,sicht' -and -not $w.PlanCard -and $w.PlanForm -ceq 'short') '12_textkatalog_zustands_tabelle_kurz'
 $w = Get-W @(F 'docs/site/content/seite.md')  # lint-ignore: erfundener Pfad
-Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and -not $w.StateTable -and ($w.Checks -join ',') -eq 'code,sicht') '13_doku_seite_ohne_zustands_tabelle'
+Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and -not $w.StateTable -and ($w.Checks -join ',') -eq 'code,plan,sicht') '13_doku_seite_ohne_zustands_tabelle'
 $w = Get-W @(F 'scripts/dev/answer_guard.ps1')
 Assert-That ((Get-KindNames $w) -eq 'regeln' -and -not $w.Risky) '14_regeln_aus_zone'
 # Ein Test ausserhalb der Zone, aus der Ablauf-Datei bestimmt: Ein fest genannter wandert sonst mit jeder Zonen-Erweiterung hinein.
@@ -54,7 +54,7 @@ $freeTest = $null
 foreach ($t in $tests) { if (-not (Test-ProtectedPath $t $def)) { $freeTest = $t; break } }
 Assert-That ([bool]$freeTest) '15_vorbedingung_freier_test_gefunden'
 $w = Get-W @(F "$freeTest")
-Assert-That (-not $w.Normal) "15_zone_ausnahme_test ($freeTest)"
+Assert-That (-not $w.Normal -and $w.PlanForm -ceq 'short') "15_zone_ausnahme_test ($freeTest)"
 $zoneTest = $null
 foreach ($t in $tests) { if (Test-ProtectedPath $t $def) { $zoneTest = $t; break } }
 $w = Get-W @(F "$zoneTest")
@@ -62,9 +62,13 @@ Assert-That ($zoneTest -and $w.Normal -and (Get-KindNames $w) -eq 'regeln') "15b
 $w = Get-W @(F 'Packages/Finance/DB/x.sql')  # lint-ignore: erfundener Pfad
 Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'datenbank') '16_gross_klein_egal'
 $w = Get-W @()
-Assert-That (-not $w.Normal -and ($w.Checks -join ',') -eq 'code') '17_leer'
+Assert-That (-not $w.Normal -and ($w.Checks -join ',') -eq 'code,plan' -and $w.PlanForm -ceq 'short') '17_leer'
 $txt = (Format-SprintWay (Get-W @(F 'packages/finance/db/migrations/R__fn_demo.sql'))) -join "`n"  # lint-ignore: erfundener Pfad
-Assert-That ($txt -match 'Normaler Weg' -and $txt -match 'rechnen \(riskant\)' -and $txt -match 'Riskant: ja \(rechnen, datenbank\)') '18_text'
+Assert-That ($txt -match 'Plan ablegen' -and $txt -match 'Prüfung Plan: voll' -and $txt -match 'rechnen \(riskant\)' -and $txt -match 'Riskant: ja \(rechnen, datenbank\)') '18_text'
+$txt = (Format-SprintWay (Get-W @(F 'docs/reference/scripts.md'))) -join "`n"
+Assert-That ($txt -match 'Plan ablegen' -and $txt -match 'Prüfung Plan: kurz' -and $txt -notmatch 'Kleiner Weg') '18b_text_ohne_art_plan_kurz'
+$txt = (Format-SprintWay (Get-W @(F 'packages/core/locales/de.json'))) -join "`n"
+Assert-That ($txt -match 'Prüfung Plan: kurz' -and $txt -match 'Zustands-Tabelle') '18c_text_kurz_mit_zustands_tabelle'
 
 # --- Umfang einer Code-Pruefung ---
 Assert-That ((Test-SprintCheckFile $def 'code' 'irgendwas.txt') -and (Test-SprintCheckFile $def 'sicht' 'docs/site/x.md') -and -not (Test-SprintCheckFile $def 'sicht' 'scripts/x.ps1')) '19_umfang_code_sicht'  # lint-ignore: erfundener Pfad
@@ -77,6 +81,12 @@ $l = Get-SprintPlanLines "# P`nKosten: keine (keine bezahlte Suite)`nAbweichung:
 Assert-That ((Test-SprintPlanLineNone $l['Kosten']) -and -not (Test-SprintPlanLineNone $l['Abweichung'])) '22_zeilen_keine_und_etwas'
 $l = Get-SprintPlanLines "# P`nKosten: 2 Euro`n  Abweichung: eingerueckt zaehlt nicht`n" $def
 Assert-That (-not (Test-SprintPlanLineNone $l['Kosten']) -and $null -eq $l['Abweichung']) '23_zeile_fehlt_null'
+# Pflicht-Zeilen beim Ablegen: plan_card.lines und plan_lines; das Ja des Owners haengt nur an plan_card.lines.
+$miss = @(Get-SprintPlanMissing "# P`nKosten: keine`nAbweichung: keine`n" $def)
+Assert-That (($miss -join ',') -ceq 'Vorhandenes,Fällt zuerst weg') "23b_pflicht_zeilen_fehlen ($($miss -join ','))"
+$miss = @(Get-SprintPlanMissing "# P`nVorhandenes: scripts/lib/x.ps1`nFällt zuerst weg: Teil 2`nKosten: keine`nAbweichung: keine`n" $def)
+$l = Get-SprintPlanLines "# P`nVorhandenes: scripts/lib/x.ps1`nKosten: keine`nAbweichung: keine`n" $def
+Assert-That (-not $miss.Count -and (@($l.Keys) -join ',') -ceq 'Kosten,Abweichung') '23c_pflicht_zeilen_da_karte_nur_kosten_abweichung'
 
 # --- Muster, die erst entstehende Dateien meinen ---
 $ov = @(
@@ -96,14 +106,18 @@ $neuGlob = 'scripts/dev/neu_werkzeug_*.ps1'  # lint-ignore: erfundenes Muster
 $zoneHit = @((Get-ProtectedZone $def).include.path | Where-Object { $_ -and (Test-SprintMatch $neuGlob @("$_") $true $repoKnown) })
 Assert-That (-not $zoneHit.Count) "26d_vorbedingung_kein_zonen_eintrag ($($zoneHit -join ', '))"
 $w = Get-W @([pscustomobject]@{ Path = $neuGlob; Status = 'A'; Glob = $true; Known = $repoKnown })
-Assert-That (-not $w.Normal) '26d_muster_ohne_zone_eintrag_kleiner_weg'
+Assert-That (-not $w.Normal) '26d_muster_ohne_zone_eintrag_ohne_art'
 # Ein Muster, das nur schon vorhandene Zonen-Dateien trifft (einzeln genannt), macht keinen normalen Weg: Vorhandenes kennt der Commit.
 $w = Get-W @([pscustomobject]@{ Path = 'scripts/dev/docker_*.ps1'; Status = 'A'; Glob = $true; Known = $repoKnown })
-Assert-That (-not $w.Normal) '26f_muster_trifft_nur_vorhandene_zonen_dateien_kleiner_weg'
+Assert-That (-not $w.Normal) '26f_muster_trifft_nur_vorhandene_zonen_dateien_ohne_art'
 $known = [System.Collections.Generic.HashSet[string]]::new([string[]]@('scripts/dev/alt_guard.ps1'), [System.StringComparer]::OrdinalIgnoreCase)  # lint-ignore: erfundener Pfad
 Assert-That ((Test-SprintMatch 'scripts/dev/*.ps1' @('scripts/dev/neu_guard.ps1') $true $known) -and -not (Test-SprintMatch 'scripts/dev/*.ps1' @('Scripts/dev/alt_guard.ps1') $true $known) -and -not (Test-SprintMatch 'docs/*.md' @('scripts/dev/neu_guard.ps1') $true $known)) '26e_einzelner_pfad_nur_wenn_neu'  # lint-ignore: erfundene Pfade
 
 # --- Ablauf-Datei ohne way ---
+$copy = $def | ConvertTo-Json -Depth 30 | ConvertFrom-Json
+$copy.way.PSObject.Properties.Remove('plan_lines')
+$msg = $null; try { $null = Get-SprintWay $copy @() } catch { $msg = "$_" }
+Assert-That ($msg -match 'plan_lines') '24b_ohne_plan_lines_laut'
 $copy = $def | ConvertTo-Json -Depth 30 | ConvertFrom-Json
 $copy.PSObject.Properties.Remove('way')
 $msg = $null; try { $null = Get-SprintWay $copy @() } catch { $msg = "$_" }

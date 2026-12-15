@@ -339,13 +339,15 @@ db functions).
 
 1. Read [AGENTS.md](AGENTS.md) for the conventions, then the relevant `CLAUDE.md` for the area you
    touch (`packages/` + `packages/<pkg>/`, `scripts/`, `tests/`, …); mechanics and case histories live in `docs/reference/<area>.md`, SQL/PowerShell rules in `.claude/rules/` (loaded when matching files are opened).
-2. **Plan first** for feature / blast-radius work (skill `/build-feature`): branch off `main`, then plan
-   before any code — Scope → Plan (assumptions, touched surfaces, blast-radius gates, sources, the
-   reference analog named; for `fn_*`/schema/trigger/new agent/tool/auth one Opus plan-reviewer, recorded
-   as a `Plan-Reviewer:` line) → **Established-Pattern Check** (skill `/arch-challenge`: one evidence-backed
-   research pass vs. established OSS patterns) for any new architecture/mechanism. Every plan also names
-   its effort in a `Denkstufe: medium` or `Denkstufe: high – <reason>` line; the ExitPlanMode hook checks
-   both lines.
+2. **Plan first** for every change (skill `/build-feature`), small ones in a few sentences: branch off
+   `main`, then plan before any code — Scope → Plan (assumptions, touched surfaces, blast-radius gates,
+   sources, the reference analog named, a `Vorhandenes:` line naming what already exists in the repo and
+   is extended, or where it was searched without a hit) → plan review (short form with four questions for
+   every plan, full form for `fn_*`/schema/trigger/new agent/tool/auth; result in a `Plan-Reviewer:` line)
+   → **Established-Pattern Check** (skill `/arch-challenge`: one evidence-backed research pass vs.
+   established OSS patterns) for any new architecture/mechanism. Every plan also names its effort in a
+   `Denkstufe: medium` or `Denkstufe: high – <reason>` line; the ExitPlanMode hook checks the
+   `Plan-Reviewer:`, `Vorhandenes:` and `Denkstufe:` lines.
 3. Make surgical changes against the approved plan.
 4. TDD for any `fn_*` / schema change: write `tests/db/<pkg>/test_*.sql` first; iterate with
    `db_test.ps1 -Filter '*<subject>*'`.

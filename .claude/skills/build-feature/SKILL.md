@@ -15,7 +15,7 @@ Nennt der Brief eine Plan-Datei, zuerst lesen; ist der Plan abgelegt und, wo nö
 .\scripts\dev\sprint_way.ps1 -Sprint <s> -Paket <p>
 ```
 
-Die Ausgabe nennt kleinen oder normalen Weg, riskant ja oder nein, die Prüfungen mit Beleg und wann das Ja des Owners nötig ist. Beim Start rechnet es aus den Dateien des Briefs; die Prüfung vor dem Einspielen rechnet den Weg aus den wirklich geänderten Dateien neu. Kleiner Weg: ohne Plan zu Abschnitt 3.
+Die Ausgabe nennt kleinen oder normalen Weg, riskant ja oder nein, die Prüfungen mit Beleg und wann das Ja des Owners nötig ist. Beim Start rechnet es aus den Dateien des Briefs; die Prüfung vor der Anfrage nach main rechnet den Weg aus den wirklich geänderten Dateien neu. Kleiner Weg: ohne Plan zu Abschnitt 3.
 
 ## 2. Plan (normaler Weg)
 

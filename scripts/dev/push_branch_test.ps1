@@ -74,7 +74,7 @@ try {
     Check '01_push_ok_exit_0' ($r.code -eq 0 -and (Remote-Has 'feat/probe')) $r
     $log = @(Get-ChildItem $logDir -Filter '*.log' -ErrorAction SilentlyContinue)
     Check '02_log_mit_voller_ausgabe' ($log.Count -eq 1 -and ([IO.File]::ReadAllText($log[0].FullName)) -match 'feat/probe' -and $r.out -match [regex]::Escape($log[0].Name)) $r
-    Check '03_arbeits_zweig_startet_nur_ci' ($r.gh -match 'workflow run ci\.yml --ref feat/probe' -and $r.gh -notmatch 'free-gates|genericity' -and $r.out -match 'Sammel-Zweig') $r
+    Check '03_arbeits_zweig_startet_nur_ci' ($r.gh -match 'workflow run ci\.yml --ref feat/probe' -and $r.gh -notmatch 'free-gates|genericity' -and $r.out -match 'Anfrage nach main') $r
     Check '04_eigene_container' ($r.out -match 'DBTEST_CONTAINER=push-feat-probe-dbtest' -and $r.out -match 'DBTEST_PG_PORT=55433' -and $r.out -match 'N8NTEST_CONTAINER=push-feat-probe-n8ntest') $r
     Check '05_wait_befehl' ($r.out -match 'check_ci_status\.ps1 -Wait ci -Sha [0-9a-f]{7,}') $r
     Check '06b_eigene_test_db_abgebaut' ($r.down -match 'push-feat-probe-dbtest -Down') $r
@@ -198,17 +198,12 @@ try {
     $r = Run-Push $repo @('-Branch', 'feat/probe', '-NoRuns', '-KeepDb')
     Check '16_keepdb_behaelt' (-not $r.down) $r
 
-    # 17-21: Der Sammel-Zweig startet keine grossen Laeufe, die kommen aus der Anfrage nach main; -All nur auf einem Arbeits-Zweig.
+    # 17-21: Ein Arbeits-Zweig startet nur ci, die grossen Laeufe kommen aus seiner Anfrage nach main; -All startet alle drei.
     function Get-Started($r) { @('ci', 'free-gates', 'genericity' | Where-Object { $r.gh -match "workflow run $_\.yml" }) -join ',' }
-    Invoke-SandboxGit @('branch', 'integ/probe', 'feat/ohne-ordner') $repo
-    $r = Run-Push $repo @('-Branch', 'integ/probe')
-    Check '17_integ_startet_nur_ci' ($r.code -eq 0 -and (Remote-Has 'integ/probe') -and (Get-Started $r) -eq 'ci') $r
-    Check '18_integ_nennt_die_anfrage' ($r.out -match 'Anfrage nach main') $r
-    Invoke-SandboxGit @('branch', 'integ/alles', 'feat/ohne-ordner') $repo
-    $r = Run-Push $repo @('-Branch', 'refs/heads/integ/alles', '-All')
-    Check '19_all_auf_integ_verweigert_ohne_push' ($r.code -eq 2 -and $r.out -match 'Anfrage nach main' -and -not $r.gh -and -not $r.down -and -not (Remote-Has 'integ/alles')) $r
-    $r = Run-Push $repo @('-Branch', 'integ/alles', '-NoRuns')
-    Check '20_noruns_auf_integ_geht' ($r.code -eq 0 -and (Remote-Has 'integ/alles') -and -not $r.gh) $r
+    Invoke-SandboxGit @('branch', 'feat/nur-ci', 'feat/ohne-ordner') $repo
+    $r = Run-Push $repo @('-Branch', 'refs/heads/feat/nur-ci')
+    Check '17_arbeits_zweig_startet_nur_ci' ($r.code -eq 0 -and (Remote-Has 'feat/nur-ci') -and (Get-Started $r) -eq 'ci') $r
+    Check '18_nennt_die_anfrage' ($r.out -match 'Anfrage nach main') $r
     # Ein Zweig, der auf GitHub noch fehlt: Auf einem schon hochgeladenen Kopf startet -All nichts (09c).
     Invoke-SandboxGit @('branch', 'feat/alle-drei', 'feat/ohne-ordner') $repo
     $r = Run-Push $repo @('-Branch', 'feat/alle-drei', '-All')

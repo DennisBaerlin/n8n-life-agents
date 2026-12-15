@@ -397,25 +397,16 @@ function Test-SprintBriefUnchanged([string]$MainRoot, [string]$Sprint, [string]$
 
 # --- Plaetze ---
 
-# Abzweig: der lokale Sammel-Zweig integ/<sprint>, wenn es ihn gibt, sonst main. Ein Sammel-Zweig ohne den Kopf von main waere ein
-# alter Stand: dann Ablehnung statt stiller Wahl. Grenze: Verglichen wird das lokale main; hinkt es hinter GitHub her, merkt das
-# Skript es nicht (kein Abruf hier).
+# Abzweig: immer main, und zwar origin/main (Stand bei GitHub, so weit zuletzt geholt), ohne Remote der lokale main. Jedes Paket geht
+# als eigene Anfrage nach main. Grenze: kein Abruf hier; hinkt origin/main hinter GitHub her, holt die Session main vor der Anfrage
+# herein (Punkt main der Pruefung, scripts/lib/sprint_evidence.ps1). Branch ist immer 'main', denn er wird source_branch von
+# start_session und muss ein Zweigname sein ('origin/main' ist keiner); wie die App schneidet: docs/reference/sessions.md *Brief*.
 function Get-SprintBase([string]$Main, [string]$Sprint) {
-    $integ = "integ/$Sprint"
-    $null = & git -C $Main rev-parse --verify --quiet "refs/heads/$integ" 2>$null
-    $branch = 'main'
-    if ($LASTEXITCODE -eq 0) {
-        $null = & git -C $Main merge-base --is-ancestor refs/heads/main "refs/heads/$integ" 2>$null
-        if ($LASTEXITCODE -eq 1) {
-            $head = "$(& git -C $Main rev-parse --short=12 refs/heads/main)".Trim()
-            throw "Der Sammel-Zweig $integ enthält den Kopf von main nicht ($head). Erst main in $integ einspielen; ein alter Stand wird nicht genommen."
-        }
-        if ($LASTEXITCODE -ne 0) { throw "git merge-base fehlgeschlagen (Exit $LASTEXITCODE)." }
-        $branch = $integ
+    foreach ($b in @(@{ Ref = 'refs/remotes/origin/main'; Name = 'main' }, @{ Ref = 'refs/heads/main'; Name = 'main' })) {
+        $commit = "$(& git -C $Main rev-parse --verify --quiet "$($b.Ref)^{commit}" 2>$null)".Trim()
+        if ($LASTEXITCODE -eq 0 -and $commit -match '^[0-9a-f]{40}$') { return [pscustomobject]@{ Branch = $b.Name; Commit = $commit } }
     }
-    $commit = "$(& git -C $Main rev-parse "refs/heads/$branch" 2>$null)".Trim()
-    if ($LASTEXITCODE -ne 0 -or $commit -notmatch '^[0-9a-f]{40}$') { throw "Zweig $branch nicht lesbar." }
-    return [pscustomobject]@{ Branch = $branch; Commit = $commit }
+    throw 'Weder origin/main noch main lesbar.'
 }
 
 # Beide Ports aus der Reservierungs-Liste (scripts/lib/substrate_reservations.ps1): Jede Funktion waehlt und
@@ -542,56 +533,91 @@ function Set-SprintSlotState {
     })
 }
 
-# Belege der Pruefungen eines Pakets (scripts/lib/sprint_evidence.ps1); hier, weil Move-SprintBase sie vor dem Verschieben zaehlt.
+# Belege der Pruefungen eines Pakets (scripts/lib/sprint_evidence.ps1).
 function Get-SprintEvidenceDir([string]$Main, [string]$Sprint, [string]$Paket) { return (Join-Path $Main ".claude\sprint\belege\$Sprint\$Paket") }
-# Beleg einer Pruefung am Code (<pruefung>-<stand>.json, Write-SprintEvidence): nur diese haengen an der Kette ab start.commit.
-$SprintChainEvidenceRx = '^[a-z0-9_-]+-[0-9a-f]{40}\.json\z'
 
-# Abzweig eines belegten oder laufenden Pakets auf einen neueren Stand setzen, etwa nachdem ein Paket eingespielt wurde, auf dem es
-# aufbaut. Nur vor dem ersten Beleg am Code: Die Beleg-Kette beginnt bei start.commit (Get-SprintChainEnd); nach dem Verschieben
-# erreichte sie die alten Belege nicht mehr, und deren offene Funde verschwaenden ohne Ablehnen und ohne Commit. Abgelegter Plan,
-# Plan-Belege und Freigaben haengen an der Fassung des Plans, nicht am Abzweig, und sperren nicht. Der neue Stand muss Nachfahre des
-# alten und im Sammel-Zweig (Get-SprintBase) enthalten sein. Brief, Register und Fingerabdruck in einem Zug, samt Name des Abzweig-Zweigs.
-function Move-SprintBase {
-    param([string]$MainRoot, [string]$SessionId, [string]$Paket, [string]$Commit)
+# Offen: belegt oder laeuft, oder fertig mit vorbereiteter Anfrage, die noch nicht in main steckt ($Prepared: Pakete mit Tagebuch-Zeile
+# Einspielen, liest der Aufrufer aus scripts/lib/journal.ps1; Zweig im Register, lokal vorhanden und kein Vorfahre von $BaseCommit).
+# Fertig ohne Zweig (nie gestartet) oder ohne Einspielen-Zeile (verworfen) ist nicht offen; ein geloeschter Zweig auch nicht.
+function Test-SprintEntryOpen([string]$Main, $Entry, [string[]]$Prepared, [string]$BaseCommit) {
+    if ($Entry.state -in 'belegt', 'laeuft') { return $true }
+    if ($Entry.state -ne 'fertig' -or $Prepared -cnotcontains "$($Entry.paket)") { return $false }
+    $b = if ($Entry.PSObject.Properties['branch']) { "$($Entry.branch)" } else { '' }
+    if (-not $b) { return $false }
+    $tip = "$(& git -C $Main rev-parse --verify --quiet "refs/heads/$b^{commit}" 2>$null)".Trim()
+    if ($LASTEXITCODE -ne 0 -or $tip -notmatch '^[0-9a-f]{40}$') { return $false }
+    $null = & git -C $Main merge-base --is-ancestor $tip $BaseCommit 2>$null
+    if ($LASTEXITCODE -eq 0) { return $false }
+    if ($LASTEXITCODE -ne 1) { throw "git merge-base --is-ancestor fehlgeschlagen (Exit $LASTEXITCODE)." }
+    return $true
+}
+
+# Neues Muster $New gegen die Muster eines anderen Pakets: woertlicher Pfad gegen Muster (beide Richtungen) und gemeinsame versionierte
+# Dateien von main. Zwei Muster ohne gemeinsame Datei in main kollidieren nicht. Rueckgabe: das getroffene Muster oder ''.
+function Get-SprintFileClash([string]$New, [string[]]$Other, [string[]]$Tracked) {
+    $newRx = ConvertTo-CiGlobRegex $New
+    $newLiteral = $New -notmatch '[*?]'
+    foreach ($o in $Other) {
+        $oRx = ConvertTo-CiGlobRegex $o
+        if (($newLiteral -and $New -cmatch $oRx) -or ($o -notmatch '[*?]' -and $o -cmatch $newRx)) { return $o }
+        if (@($Tracked | Where-Object { $_ -cmatch $newRx -and $_ -cmatch $oRx } | Select-Object -First 1).Count) { return $o }
+    }
+    return ''
+}
+
+# Dateien eines offenen Pakets ergaenzen (Leitung): Brief und Fingerabdruck in einem Zug unter der Register-Sperre, bei Fehler Brief
+# zurueck. Die Tagebuch-Zeile schreibt der Aufrufer (scripts/dev/sprint_brief.ps1). Rueckgabe: Pfad, neue Dateien, Sprint, Leitung.
+function Expand-SprintBrief {
+    param([string]$MainRoot, [string]$SessionId, [string]$Paket, [string[]]$Files, [string[]]$Prepared, [string]$ProcessFile)
     $main = Get-SprintMainRoot $MainRoot
+    $def = if ($ProcessFile) { Get-ProcessDef $ProcessFile } else { Get-ProcessDef }
     $lead = Get-SprintLeadFor $main $SessionId
-    if (-not $Commit) { throw '-Commit fehlt: der neue Abzweig.' }
+    $add = ConvertTo-SprintFileList $Files
+    if (-not $add.Count) { throw '-Dateien fehlt: die Dateien, um die der Brief wachsen soll.' }
     return (Use-SprintLock $main {
         Assert-SprintLeadUnchanged $main $lead
         $reg = Read-SprintRegister $main $lead.sprint
         $entry = Get-SprintEntry $reg $Paket
         if (-not $entry) { throw "Paket $Paket steht nicht im Register." }
-        if ($entry.state -notin 'belegt', 'laeuft') { throw "Paket $Paket ist $($entry.state); verschieben geht nur bei belegt oder laeuft." }
-        $dir = Get-SprintEvidenceDir $main $lead.sprint $Paket
-        $chain = @(if ([System.IO.Directory]::Exists($dir)) { [System.IO.Directory]::GetFiles($dir) | Where-Object { [System.IO.Path]::GetFileName($_) -cmatch $SprintChainEvidenceRx } })
-        if ($chain.Count) {
-            throw "Paket $Paket hat schon einen Beleg am Code ($([System.IO.Path]::GetFileName($chain[0]))): Abzweig nur vor dem ersten Beleg verschiebbar, sonst ein neues Paket."
+        $base = Get-SprintBase $main $lead.sprint
+        if (-not (Test-SprintEntryOpen $main $entry $Prepared $base.Commit)) {
+            throw "Paket $Paket ist nicht offen ($($entry.state)): erweitert wird nur ein belegtes, laufendes oder fertiges mit vorbereiteter, noch nicht eingespielter Anfrage. Ein bereites Paket bekommt einen neuen Brief ohne -Extend."
         }
         $path = Join-Path $main $entry.brief
         if (-not (Test-SprintBrief $path)) { throw "Brief von Hand geändert oder unlesbar: $path." }
         if (-not (Test-SprintEntryUnchanged $main $entry)) { throw "Fingerabdruck weicht ab: Brief nach dem Schreiben geändert ($path)." }
-        $new = "$(& git -C $main rev-parse --verify --quiet "$Commit^{commit}" 2>$null)".Trim()
-        if ($LASTEXITCODE -ne 0 -or $new -notmatch '^[0-9a-f]{40}$') { throw "Commit $Commit nicht gefunden." }
-        $old = "$($entry.start.commit)"
-        $null = & git -C $main merge-base --is-ancestor $old $new 2>$null
-        if ($LASTEXITCODE -ne 0) { throw "$($new.Substring(0, 12)) ist kein Nachfahre des bisherigen Abzweigs $($old.Substring(0, 12))." }
-        $base = Get-SprintBase $main $lead.sprint
-        $null = & git -C $main merge-base --is-ancestor $new $base.Commit 2>$null
-        if ($LASTEXITCODE -ne 0) { throw "$($new.Substring(0, 12)) ist nicht in $($base.Branch) enthalten; der Abzweig kommt nur aus dem Sammel-Zweig." }
+        $data = Read-SprintBrief $path
+        $new = @($add | Where-Object { @($data.files) -cnotcontains $_ })
+        if (-not $new.Count) { throw "Alle Dateien stehen schon im Brief von $Paket; nichts geschrieben." }
+        $tracked = @(& git -C $main -c core.quotepath=false ls-tree -r --name-only $base.Commit)
+        if ($LASTEXITCODE -ne 0) { throw "git ls-tree $($base.Commit) fehlgeschlagen (Exit $LASTEXITCODE)." }
+        # Ein bereites Paket hat seinen Brief schon und startet spaeter mit genau diesen Dateien: es zaehlt mit.
+        foreach ($o in @($reg.pakete | Where-Object { $_ -and "$($_.paket)" -cne $Paket })) {
+            if ($o.state -ne 'bereit' -and -not (Test-SprintEntryOpen $main $o $Prepared $base.Commit)) { continue }
+            $oPath = Join-Path $main $o.brief
+            if (-not [System.IO.File]::Exists($oPath)) { continue }
+            if (-not (Test-SprintBrief $oPath)) {
+                throw "Brief von Paket $($o.paket) ($($o.state)) von Hand geändert oder unlesbar: $oPath. Seine Dateien sind nicht prüfbar; nichts geschrieben. Ein bereites Paket neu schreiben (sprint_brief.ps1 -Paket $($o.paket)) oder schliessen (sprint_slot.ps1 -Fertig -Paket $($o.paket))."
+            }
+            $oFiles = @((Read-SprintBrief $oPath).files)
+            foreach ($n in $new) {
+                $hit = Get-SprintFileClash $n $oFiles $tracked
+                if ($hit) { throw "$n gehört schon dem offenen Paket $($o.paket) (Muster $hit); nichts geschrieben." }
+            }
+        }
         $briefBytes = [System.IO.File]::ReadAllBytes($path)
         try {
-            $data = Read-SprintBrief $path
-            $data.start.commit = $new; $data.start.branch = $base.Branch
+            $all = @(@($data.files) + $new)
+            $data.files = $all
+            $data.protected_files = @($all | Where-Object { $_ -notmatch '[*?]' -and (Test-ProtectedPath $_ $def) })
             Write-SprintBrief $path $data
-            $entry.start.commit = $new; $entry.start.branch = $base.Branch
             $entry | Add-Member -NotePropertyName brief_sha256 -NotePropertyValue (Get-SprintFileSha256 $path) -Force
             Write-SprintRegister $main $reg
         } catch {
             [System.IO.File]::WriteAllBytes($path, $briefBytes)
             throw
         }
-        return [pscustomobject]@{ Entry = $entry; Old = $old; New = $new }
+        return [pscustomobject]@{ Path = $path; New = $new; Sprint = $lead.sprint; Lead = $lead.id }
     })
 }
 

@@ -5,8 +5,9 @@
 # Aufruf und Einblendung: scripts/dev/release_ready.ps1. Dot-sourcen.
 
 . (Join-Path $PSScriptRoot 'rule_guards.ps1')
+. (Join-Path $PSScriptRoot 'ci_wait.ps1')
 
-# Workflows und Urteil je Workflow: $CiReleaseWorkflows und Get-ReleaseVerdicts in ci_wait.ps1 (ueber rule_guards.ps1 geladen),
+# Workflows und Urteil je Workflow: $CiReleaseWorkflows und Get-ReleaseVerdicts in ci_wait.ps1 (hier selbst geladen),
 # dieselbe Rechnung wie der Job overview in version.yml.
 
 # Ein Eintrag je Commit der ersten Eltern-Linie seit dem Tag: ein Merge bringt den Stand seines zweiten Elters (die Abnahme gilt

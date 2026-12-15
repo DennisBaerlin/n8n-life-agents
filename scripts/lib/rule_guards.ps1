@@ -1,21 +1,20 @@
 ﻿#Requires -Version 7.6
 # rule_guards.ps1 -- Sperren fuer Shell-Befehle aus der Owner-Charta (Root-CLAUDE.md): Claude merkt am Ort des Fehlers, was fehlt.
 # Schutz gegen Vergessen, nicht gegen Absicht (Owner-Charta, Root-CLAUDE.md); Textabgleich wie alle Shell-Waechter.
-#   R1 Abnahme:   git merge, pull, cherry-pick, rebase und gh pr merge nach integ*/main eines Stands, der Nutzer-Oberflaeche
-#                 aendert -> Owner-Vermerk abnahme fuer dessen Commit. Nicht pruefbar (pull ohne bekannten Stand, PR nicht lesbar)
-#                 -> gesperrt. Nicht erkannt: git am, git apply, Datei-Kopien; deren Commit faengt scripts/app_window_commit_guard.ps1
-#                 nur fuer die Mini-App ab.
-#   R13 Gruen:    dieselben Befehle nach integ/*: der eingehende Commit (Merge-Kopf, bei cherry-pick der gepickte) braucht auf GitHub
-#                 einen abgeschlossenen ci-Lauf mit success (free-gates und genericity laufen an der Anfrage integ/* -> main), sonst Owner-Vermerk merge-ungeprueft fuer genau diesen Commit. GitHub nicht erreichbar -> gesperrt. Schon in
-#                 HEAD enthaltene Staende und Ziele ausser integ/* (main: main_push_guard) bleiben frei. Dazu, auch mit Vermerk, der
-#                 Beleg der Pruefung vor dem Einspielen fuer genau diesen Kopf (scripts/lib/merge_record.ps1); frei davon nur ein Kopf,
-#                 den origin/main enthaelt. git merge --continue im Sammel-Zweig nur bei offenem Merge. R13 trifft nur merge und
-#                 cherry-pick; eine Reparatur als direkter Commit auf dem Sammel-Zweig bleibt moeglich, integ sperrt sich also nicht
-#                 selbst aus. Der Beleg ist eine gewoehnliche Datei: Er schuetzt vor einem vergessenen Pruefschritt, nicht vor einem
-#                 gefaelschten.
-#   R1/R13 Skript: scripts/dev/sprint_merge.ps1 in Aufruf-Position zaehlt als Einspielen nach integ/<sprint> (Zweig aus -Branch
-#                 oder Register); nur die angemeldete Leitung ruft es. Der Text einer weiteren Shell wird nachgelesen; nennt ein
-#                 Befehl den Namen weder als Aufruf noch zum Lesen (Variable, Block, Hueller), ist er gesperrt (Get-ScriptCalls).
+#   R1 Abnahme:   git merge, pull, cherry-pick, rebase, gh pr merge und scripts/dev/pr_merge.ps1 nach main eines Stands, der
+#                 Nutzer-Oberflaeche aendert -> Owner-Vermerk abnahme fuer dessen Commit. Nicht pruefbar (pull ohne bekannten Stand, PR
+#                 nicht lesbar) -> gesperrt. Nicht erkannt: git am, git apply, Datei-Kopien; deren Commit faengt
+#                 scripts/app_window_commit_guard.ps1 nur fuer die Mini-App ab.
+#   R13 Einspielen: eine Anfrage nach main kommt nur ueber scripts/dev/pr_merge.ps1 -Pr <n> -Head <sha40> hinein, und nur mit dem
+#                 Beleg der Pruefung vor dem Einspielen (scripts/lib/merge_record.ps1) fuer genau diesen Kopf. pr_merge.ps1 selbst
+#                 spielt nur bei clean mit Owner-Ja am Kopf ein; unstable und behind lehnt es ab. gh pr merge nach main ist darum
+#                 immer gesperrt (auch mit Beleg und --match-head-commit: gh spielt auch bei unstable ein), --auto erst recht
+#                 (GitHub spielte nach Nachschub und neuem Ja einen ungeprueften Kopf ein); frei bleibt nur --disable-auto.
+#                 Ein lokales git merge in main (Vorspulen des Haupt-Ordners) bleibt frei: Den Push nach main sperrt R12b.
+#                 Der Beleg ist eine gewoehnliche Datei: Er schuetzt vor einem vergessenen Pruefschritt, nicht vor einem gefaelschten.
+#   Skript-Namen: Der Text einer weiteren Shell wird nachgelesen; nennt ein Befehl pr_merge.ps1 oder sprint_merge.ps1 weder als Aufruf
+#                 noch zum Lesen (Variable, Block, Hueller), ist er gesperrt (Get-ScriptCalls). scripts/dev/sprint_merge.ps1 (Anfrage
+#                 vorbereiten) ruft nur die angemeldete Leitung.
 #   R6 Gates:     --no-verify samt Abkuerzungen (commit/push/merge/pull/am/rebase), git commit -n, core.hooksPath umstellen (-c, config, Umgebung), SKIP=<hook> vor commit/push/merge/pull
 #                 -> immer gesperrt.
 #   R12a Push:    Unter-Session (CLAUDE_CODE_HOST_SESSION_ID ungleich der Leitung, oder als Arbeits-Session gefuehrt;
@@ -23,7 +22,7 @@
 #                 (Anmeldung unlesbar), pusht niemand. Ohne Leitung und ohne Kennung offen: dann
 #                 laeuft kein Sprint mit Unter-Sessions.
 #   R12b Push:    git push nach main/master oder eines Tags -> Owner-Vermerk push fuer genau diesen Commit; --tags/--all/--mirror
-#                 gesperrt (Tags einzeln). integ und Arbeits-Branches bleiben frei (stehende Owner-Freigabe).
+#                 gesperrt (Tags einzeln). Arbeits-Branches bleiben frei (stehende Owner-Freigabe).
 #   R12c Push-Ort: Die Leitung pusht nur aus .claude/worktrees/lead-push (git -C, cd/Set-Location oder Session-Ordner).
 #   R14 Proxmox:  ssh/scp/sftp/rsync auf eine Adresse aus .local/proxmox_hosts.txt nur aus der Session in
 #                 .local/proxmox_operator_session.txt. Ohne Adressliste offen (das Repo kennt keine Adressen).
@@ -33,17 +32,11 @@
 
 . (Join-Path $PSScriptRoot 'owner_vermerk.ps1')
 . (Join-Path $PSScriptRoot 'ui_text_review.ps1')
-. (Join-Path $PSScriptRoot 'ci_wait.ps1')
 . (Join-Path $PSScriptRoot 'github_runs.ps1')
 . (Join-Path $PSScriptRoot 'session_role.ps1')
 . (Join-Path $PSScriptRoot 'merge_record.ps1')
 
-$script:ProtectedMergeTarget = '^(main|master|integ(/.+)?)$'
-# Erkennen bewusst breit (alles, was wie integ aussieht, wird geprueft); als Ziel gueltig ist nur Test-MergeRecordTarget.
-$script:IntegMergeTarget = '^integ(/.+)?$'
-# Vor integ nur der schnelle Lauf: free-gates und genericity laufen gebuendelt an der Anfrage Sammel-Zweig -> main,
-# dort sind sie Pflicht-Checks (config/process.json github_gate).
-$script:IntegIncomingWorkflows = @('ci')
+$script:ProtectedMergeTarget = '^(main|master)$'
 
 # Nutzer-Oberflaeche: was der Owner sieht. Alle Nutzer-Texte (Test-UiTextPath) und dazu Stile und Bilder von Mini-App, Wizard
 # und Desktop, App-Funktionen und die Doku-Site.
@@ -276,8 +269,9 @@ function Get-GitPositional([string[]]$GitArgs, [string[]]$Values) {
 # Abfragen: $CurrentBranch { param($dir) -> Name }; $ResolveCommit { param($rev, $dir) -> Hash }; $ChangedFiles { param($base, $rev, $dir) -> Pfade,
 # die $rev gegenueber dem gemeinsamen Vorfahren mit $base aendert }; $CommitFiles { param($rev, $dir) -> Pfade dieses einen Commits bzw.
 # Bereichs a..b }; $PrInfo { param($sel) -> @{Base; HeadOid; Files} oder $null }. $dir = Ordner, in dem der git-Aufruf des Befehls laeuft
-# (Set-Location/cd/git -C im Befehl, sonst $Cwd; leer = Standard der Abfrage): Ein Merge im Worktree eines Sammel-Branchs wird gegen
+# (Set-Location/cd/git -C im Befehl, sonst $Cwd; leer = Standard der Abfrage): Ein Merge in einem anderen Worktree wird gegen
 # dessen HEAD und dessen Zweig geprueft, nicht gegen den Haupt-Checkout. Ohne $Cwd bleibt es beim Standard (Attrappen der Tests).
+# gh pr merge --disable-auto bringt nichts hinein (schaltet nur Auto-Merge ab) und zaehlt nicht.
 function Get-IncomingChanges([string]$Command, [scriptblock]$CurrentBranch, [scriptblock]$ResolveCommit, [scriptblock]$ChangedFiles,
     [scriptblock]$CommitFiles, [scriptblock]$PrInfo, [string]$Cwd = '') {
     $items = @()
@@ -325,6 +319,7 @@ function Get-IncomingChanges([string]$Command, [scriptblock]$CurrentBranch, [scr
     foreach ($tokens in (Split-GuardCommand $Command)) {
         $i = [array]::IndexOf([string[]]$tokens, 'gh')
         if ($i -lt 0 -or $tokens.Count -lt $i + 3 -or $tokens[$i + 1] -ne 'pr' -or $tokens[$i + 2] -ne 'merge') { continue }
+        if (@($tokens | Select-Object -Skip ($i + 3) | Where-Object { $_ -ceq '--disable-auto' }).Count) { continue }
         $sel = @($tokens | Select-Object -Skip ($i + 3) | Where-Object { -not $_.StartsWith('-') } | Select-Object -First 1)
         $s = if ($sel.Count) { $sel[0] } else { '' }
         $info = & $PrInfo $s
@@ -519,58 +514,21 @@ function ConvertFrom-ScriptArgs([string[]]$Words, [string[]]$Params, [string[]]$
     return $bound
 }
 
-# Einspielen ueber scripts/dev/sprint_merge.ps1 (fuehrt git merge selbst aus, R1 und R13 saehen es am Befehlstext nicht): Liste
-# @{Target; Rev; Tip; Dir; Files; Sprint; Package; Script} je Aufruf oder ein Sperr-Text. Sprint, Paket und Zweig aus den Argumenten,
-# der Zweig sonst aus dem Register-Eintrag (Feld branch); Target nur aus dem Register (integ_branch); nicht lesbar oder fehlt -> gesperrt. -MainRoot des Aufrufs zaehlt: Dort
-# liest das Skript Register und Belege und spielt dort ein. $ReadRegister: { param($root, $sprint) -> Register-Objekt oder $null };
-# wirft, wenn nicht lesbar.
-function Get-SprintMergeItems([string]$Command, [string]$Cwd, [string]$MainRoot, [scriptblock]$ResolveCommit, [scriptblock]$ChangedFiles,
-    [scriptblock]$ReadRegister) {
-    $sc = Get-ScriptCalls $Command 'sprint_merge'
-    if ($sc.Unresolved) { return 'EINSPIEL-SPERRE: Der Befehl nennt sprint_merge.ps1 weder als Aufruf noch zum Lesen (Variable, Ausdruck, Block, Hueller wie Invoke-Command oder eine weitere Shell); welches Skript laeuft, ist nicht sicher. Aufruf woertlich und allein: .\scripts\dev\sprint_merge.ps1 -Sprint <s> -Package <p>; Datei aendern: mit dem Edit-Werkzeug.' }
-    $items = @()
-    foreach ($words in $sc.Calls) {
-        if ($null -eq $words) { return 'EINSPIEL-SPERRE: sprint_merge.ps1 ueber Start-Process ist nicht pruefbar (Argumente nicht lesbar). Aufruf woertlich: .\scripts\dev\sprint_merge.ps1 -Sprint <s> -Package <p>' }
-        $a = ConvertFrom-ScriptArgs $words @('Sprint', 'Package', 'Branch', 'MainRoot', 'SessionId', 'NoFetch') @('NoFetch')
-        if ($a -is [string]) { return "EINSPIEL-SPERRE: Aufruf von sprint_merge.ps1 nicht pruefbar ($a). Aufruf woertlich: .\scripts\dev\sprint_merge.ps1 -Sprint <s> -Package <p>" }
-        if (-not $a.Sprint -or -not $a.Package) { return 'EINSPIEL-SPERRE: sprint_merge.ps1 ohne -Sprint oder -Package ist nicht pruefbar. Aufruf: .\scripts\dev\sprint_merge.ps1 -Sprint <s> -Package <p>' }
-        $root = if ($a.MainRoot) { Resolve-GuardPath $a.MainRoot $Cwd } else { $MainRoot }
-        try { $reg = & $ReadRegister $root $a.Sprint }
-        catch { return "EINSPIEL-SPERRE: Register von $($a.Sprint) nicht lesbar ($($_.Exception.Message)); ohne Sammel-Zweig und Zweig keine Pruefung von $($a.Package)." }
-        if ($null -eq $reg) { return "EINSPIEL-SPERRE: Register von $($a.Sprint) nicht gefunden (.claude\sprint\$($a.Sprint).json unter $root); ohne Register kein Sammel-Zweig und keine Pruefung von $($a.Package). Sprint-Namen pruefen." }
-        # Ziel nur aus dem Register (integ_branch), nie aus dem Sprint-Namen gebaut: Der Sammel-Zweig heisst nicht immer integ/<sprint>.
-        # Dasselbe Muster wie der Beleg: ein Wert, den der Beleg nie annaehme, sperrt schon hier (eine Meldung je Fehler).
-        $t = [string]$reg.integ_branch
-        if (-not (Test-MergeRecordTarget $t)) { return "EINSPIEL-SPERRE: Im Register von $($a.Sprint) steht kein Sammel-Zweig (integ_branch); ohne Ziel keine Pruefung. Nachtragen nur durch die Leitung: .\scripts\dev\sprint_integ_worktree.ps1 -Branch <sammel-zweig>." }
-        $br = [string]$a.Branch
-        if (-not $br) {
-            $e = @($reg.pakete | Where-Object { $_ -and "$($_.paket)" -ceq $a.Package })
-            if ($e.Count) { $br = [string]$e[0].branch }
-            if (-not $br) { return "EINSPIEL-SPERRE: Zu $($a.Sprint)/$($a.Package) steht kein Zweig im Register und keiner im Aufruf (-Branch); ohne Zweig keine Pruefung." }
-        }
-        $b = $br; $d = $root
-        $items += @{ Target = $t; Rev = $b; Tip = $b; Dir = $d; Root = $d; Sprint = [string]$a.Sprint; Package = [string]$a.Package; Script = $true
-            Files = { & $ChangedFiles $t $b $d }.GetNewClosure() }
-    }
-    return , $items
-}
-
-# Nur die angemeldete Leitung spielt ueber sprint_merge.ps1 ein (wie R12a beim Hochladen); ohne bekannte Leitung niemand.
+# Nur die angemeldete Leitung bereitet ueber sprint_merge.ps1 eine Anfrage vor (wie R12a beim Hochladen); ohne bekannte Leitung niemand.
+# Ein Aufruf, den Get-ScriptCalls nicht sicher liest, ist fuer alle gesperrt.
 function Test-SprintMergeRoleRule([string]$Command, [string]$SessionId, [string]$LeadId) {
     $sc = Get-ScriptCalls $Command 'sprint_merge'
     if (-not $sc.Calls.Count -and -not $sc.Unresolved) { return $null }
+    if ($sc.Unresolved) { return 'EINSPIEL-SPERRE: Der Befehl nennt sprint_merge.ps1 weder als Aufruf noch zum Lesen (Variable, Ausdruck, Block, Hueller wie Invoke-Command oder eine weitere Shell); welches Skript laeuft, ist nicht sicher. Aufruf woertlich und allein: .\scripts\dev\sprint_merge.ps1 -Sprint <s> -Package <p>; Datei aendern: mit dem Edit-Werkzeug.' }
     if ($SessionId -and $LeadId -and $SessionId -ceq $LeadId) { return $null }
-    return "EINSPIEL-SPERRE: Nur die angemeldete Sprint-Leitung spielt ein (Leitung ist $(if ($LeadId) { $LeadId } else { 'nicht eindeutig' })). Commit-Hash und Stempel per SendMessage an die Leitung; sie spielt ein."
+    return "EINSPIEL-SPERRE: Nur die angemeldete Sprint-Leitung bereitet eine Anfrage nach main vor (Leitung ist $(if ($LeadId) { $LeadId } else { 'nicht eindeutig' })). Commit-Hash und Stempel per SendMessage an die Leitung."
 }
 
 function Test-MergeAbnahmeRule([string]$Command, [scriptblock]$CurrentBranch, [scriptblock]$ResolveCommit, [scriptblock]$ChangedFiles,
-    [scriptblock]$HasVermerk, [scriptblock]$CommitFiles = { param($r) @() }, [scriptblock]$PrInfo = { param($s) $null }, [string]$Cwd = '',
-    [object]$ScriptItems = @()) {
-    if ($ScriptItems -is [string]) { return $ScriptItems }
+    [scriptblock]$HasVermerk, [scriptblock]$CommitFiles = { param($r) @() }, [scriptblock]$PrInfo = { param($s) $null }, [string]$Cwd = '') {
     $items = Get-IncomingChanges $Command $CurrentBranch $ResolveCommit $ChangedFiles $CommitFiles $PrInfo $Cwd
     if ($items -is [string]) { return $items }
-    $items = @($items) + @($ScriptItems)
-    foreach ($it in $items) {
+    foreach ($it in @($items)) {
         if ($it.Target -notmatch $script:ProtectedMergeTarget) { continue }
         try { $files = @(& $it.Files) }
         catch { return "ABNAHME-SPERRE: Dateien von $($it.Rev) fuer $($it.Target) nicht lesbar ($($_.Exception.Message)); ohne Dateiliste keine Pruefung. Erst git fetch, dann erneut." }
@@ -586,68 +544,41 @@ function Test-MergeAbnahmeRule([string]$Command, [scriptblock]$CurrentBranch, [s
     return $null
 }
 
-# Gruen vor integ (R13). $GetRuns: { param($sha) -> Laeufe dieses vollen Hashs (wirft, wenn GitHub nicht antwortet) };
-# $IsContained: { param($hash) -> bool, ob HEAD den Commit schon enthaelt }. Die Dateien der Eingehenden braucht nur R1.
-# Dazu der Beleg der Pruefung vor dem Einspielen (sprint_merge_check.ps1 -Record) fuer genau den eingehenden Kopf, auch mit Vermerk
-# merge-ungeprueft (der gilt nur dem Lauf): $HasRecord { param($hash, $target, $root) -> bool }; $root = -MainRoot eines
-# sprint_merge-Aufrufs, sonst leer (dann der Haupt-Checkout). Ohne Beleg frei ist nur ein Kopf,
-# den origin/main schon enthaelt ($OnMain { param($hash, $dir) -> bool }): Er kam durch die Sperren vor main.
-# $HasMergeHead { param($dir) -> bool }: git merge --continue ohne offenen Merge setzt nichts fort, er waere nur eine andere
-# Schreibweise eines Einspielens und bleibt im Sammel-Zweig gesperrt.
-function Test-IntegGreenRule([string]$Command, [scriptblock]$CurrentBranch, [scriptblock]$ResolveCommit, [scriptblock]$HasVermerk,
-    [scriptblock]$GetRuns, [scriptblock]$CommitFiles = { param($r) @() }, [scriptblock]$PrInfo = { param($s) $null },
-    [scriptblock]$IsContained = { param($h) $false }, [string]$Cwd = '', [object]$ScriptItems = @(),
-    [scriptblock]$HasRecord = { param($h, $t, $d) $false }, [scriptblock]$OnMain = { param($h, $d) $false },
-    [scriptblock]$HasMergeHead = { param($d) $false }) {
-    if ($ScriptItems -is [string]) { return $ScriptItems }
-    foreach ($g in (Get-GitCallsAt $Command $Cwd)) {
-        if ($g.Sub -ne 'merge' -or $g.Args -notcontains '--continue') { continue }
-        $wd = [string]$g.WorkDir
-        if ([string](& $CurrentBranch $wd) -match $script:IntegMergeTarget -and -not (& $HasMergeHead $wd)) {
-            return 'EINSPIEL-SPERRE: git merge --continue ohne offenen Merge (kein MERGE_HEAD) setzt nichts fort. Einspielen in den Sammel-Zweig nur ueber .\scripts\dev\sprint_merge.ps1 -Sprint <s> -Package <p>.'
+# Einspielen nach main (R13). $PrInfo { param($sel) -> @{Base; HeadOid; Files} oder $null }; $HasRecord { param($hash) -> bool: Beleg
+# mit Ziel main fuer genau diesen vollen Hash }. Eine Anfrage mit anderem Ziel bleibt frei; eine nicht lesbare zaehlt als main (im
+# Zweifel gesperrt). Ein Beleg verfaellt nicht, wenn main weiterlaeuft: Den neuesten Hauptstand verlangt GitHub ("Zweig aktuell"),
+# und pr_merge.ps1 lehnt behind ab; darum bleibt pr_merge.ps1 der einzige Weg.
+function Test-MainMergeRule([string]$Command, [scriptblock]$PrInfo, [scriptblock]$HasRecord) {
+    $way = '.\scripts\dev\pr_merge.ps1 -Pr <n> -Head <sha40>'
+    foreach ($tokens in (Split-GuardCommand $Command)) {
+        $i = [array]::IndexOf([string[]]$tokens, 'gh')
+        if ($i -lt 0 -or $tokens.Count -lt $i + 3 -or $tokens[$i + 1] -ne 'pr' -or $tokens[$i + 2] -ne 'merge') { continue }
+        $rest = @($tokens | Select-Object -Skip ($i + 3))
+        if (@($rest | Where-Object { $_ -ceq '--disable-auto' }).Count) { continue }
+        $sel = @($rest | Where-Object { -not $_.StartsWith('-') } | Select-Object -First 1)
+        $s = if ($sel.Count) { $sel[0] } else { '' }
+        $info = & $PrInfo $s
+        if ($info -and [string]$info.Base -notmatch $script:ProtectedMergeTarget) { continue }
+        if (@($rest | Where-Object { $_ -ceq '--auto' }).Count) {
+            return "EINSPIEL-SPERRE: gh pr merge --auto nach main ist gesperrt: GitHub spielte nach einem Nachschub und einem neuen Ja einen Stand ein, den niemand geprueft hat. Nach dem Ja des Owners spielt die Leitung genau den geprueften Kopf ein: $way"
         }
+        return "EINSPIEL-SPERRE: gh pr merge nach main ist gesperrt, auch mit Beleg und --match-head-commit: gh spielt auch bei unstable ein (rote Pruefungen, die nicht Pflicht sind). Einziger Weg nach dem Ja des Owners: $way"
     }
-    $items = Get-IncomingChanges $Command $CurrentBranch $ResolveCommit { param($base, $rev) @() } $CommitFiles $PrInfo $Cwd
-    if ($items -is [string]) { return $items }
-    $items = @($items) + @($ScriptItems)
-    foreach ($it in $items) {
-        if ($it.Target -notmatch $script:IntegMergeTarget) { continue }
-        $isPr = "$($it.Rev)" -like 'PR *'
-        $hash = if ($it.Tip -match '^[0-9a-f]{40}$') { $it.Tip } else { & $ResolveCommit $it.Tip $it.Dir }
-        if (-not $hash) { return "GRUEN-SPERRE: $($it.Rev) laesst sich nicht zu einem Commit aufloesen; ohne Hash keine Pruefung der GitHub-Laeufe fuer $($it.Target). Erst git fetch." }
-        if (-not $isPr -and -not $it.Script) {
-            $cur = [string](& $CurrentBranch $it.Dir)
-            if ($it.Target -eq $cur -and (& $IsContained $hash $it.Dir)) { continue }
-        }
-        $r = Test-IntegIncomingRuns $it $hash $HasVermerk $GetRuns $isPr
-        if ($r) { return $r }
-        if ((& $HasRecord $hash $it.Target ([string]$it.Root)) -or (& $OnMain $hash $it.Dir)) { continue }
-        $s = if ($it.Sprint) { $it.Sprint } else { '<sprint>' }
-        $p = if ($it.Package) { $it.Package } else { '<paket>' }
-        $z = if ($isPr -or "$($it.Rev)" -match '^[0-9a-f]{7,40}$') { '<zweig>' } else { "$($it.Rev)" -replace '^origin/', '' }
-        return "EINSPIEL-SPERRE: Fuer $($it.Rev) ($(([string]$hash).Substring(0, 8))) nach $($it.Target) fehlt der Beleg der Pruefung vor dem Einspielen fuer genau diesen Stand. Weg (aus dem Haupt-Checkout): ``.\scripts\dev\sprint_merge_check.ps1 -Sprint $s -Paket $p -Zweig $z -Record``, dann ``.\scripts\dev\sprint_merge.ps1 -Sprint $s -Package $p``. Ein weiterer Commit auf dem Zweig braucht eine neue Pruefung."
+    $pm = Get-ScriptCalls $Command 'pr_merge'
+    if ($pm.Unresolved) { return "EINSPIEL-SPERRE: Der Befehl nennt pr_merge.ps1 weder als Aufruf noch zum Lesen; welche Anfrage eingespielt wird, ist nicht pruefbar. Aufruf woertlich und allein: $way" }
+    foreach ($words in $pm.Calls) {
+        if ($null -eq $words) { return "EINSPIEL-SPERRE: pr_merge.ps1 ueber Start-Process ist nicht pruefbar (Argumente nicht lesbar). Aufruf woertlich: $way" }
+        $a = ConvertFrom-ScriptArgs $words @('Pr', 'Head', 'Check', 'MainRoot', 'SessionId', 'Rest', 'TokenScript') @('Check')
+        if ($a -is [string]) { return "EINSPIEL-SPERRE: Aufruf von pr_merge.ps1 nicht pruefbar ($a). Aufruf woertlich: $way" }
+        if ($a.Check) { continue }
+        $n = [string]$a.Pr; $h = [string]$a.Head
+        $info = if ($n -match '^\d+$') { & $PrInfo $n } else { $null }
+        if ($info -and [string]$info.Base -notmatch $script:ProtectedMergeTarget) { continue }
+        if ($h -notmatch '^[0-9a-f]{40}$') { return "EINSPIEL-SPERRE: pr_merge.ps1 ohne vollen Kopf (-Head <sha40>) ist nicht pruefbar; der Beleg gilt genau einem Kopf. Aufruf: $way" }
+        if (& $HasRecord $h) { continue }
+        return "EINSPIEL-SPERRE: Fuer den Kopf $($h.Substring(0, 8)) der Anfrage $n fehlt der Beleg der Pruefung vor dem Einspielen nach main fuer genau diesen Stand. Weg (Leitung, aus dem Haupt-Checkout): .\scripts\dev\sprint_merge.ps1 -Sprint <s> -Package <p>; ein weiterer Commit auf dem Zweig braucht eine neue Pruefung."
     }
     return $null
-}
-
-# Lauf-Teil von R13 fuer einen eingehenden Kopf: Sperr-Text oder $null. Vermerk merge-ungeprueft erlaubt nur diesen Teil.
-function Test-IntegIncomingRuns($it, [string]$hash, [scriptblock]$HasVermerk, [scriptblock]$GetRuns, [bool]$isPr) {
-    if (& $HasVermerk 'merge-ungeprueft' $hash) { return $null }
-    $short = ([string]$hash).Substring(0, 8)
-    try { $runs = @(& $GetRuns $hash) }
-    catch {
-        return "GRUEN-SPERRE: GitHub-Laeufe fuer $($it.Rev) ($short) nicht abrufbar ($($_.Exception.Message)); ohne Antwort kein Merge nach $($it.Target). Netz oder Token pruefen, erneut versuchen. Nur mit Owner-Wort: $(Get-OwnerVermerkHint 'merge-ungeprueft' $hash)"
-    }
-    $missing = @()
-    foreach ($wf in $script:IntegIncomingWorkflows) {
-        $v = Get-CiWaitVerdict -Runs $runs -Workflow $wf -Sha $hash -IncludeBranchRuns
-        if ($v.verdict -eq 'green') { continue }
-        $state = switch ($v.verdict) { 'red' { 'nicht gruen' } 'pending' { 'laeuft noch' } default { 'kein Lauf' } }
-        $missing += "$wf ($state)"
-    }
-    if (-not $missing.Count) { return $null }
-    $branch = if ($isPr -or "$($it.Rev)" -match '^[0-9a-f]{7,40}$') { '<branch>' } else { "$($it.Rev)" -replace '^origin/', '' }
-    return "GRUEN-SPERRE: $($it.Rev) ($short) hat auf GitHub keinen gruenen ci-Lauf: $($missing -join ', '). Nach $($it.Target) kommt nur, was ci gruen gesehen hat; der grosse Lauf folgt gebuendelt an der Anfrage Sammel-Zweig -> main. Weg: Branch pushen lassen (Leitung, startet ci), sonst ``.\scripts\dev\workflow_run.ps1 -Workflow ci -Ref $branch``, abwarten mit ``scripts\check_ci_status.ps1 -Wait ci -Sha $hash`` im Hintergrund. Nur mit Owner-Wort: $(Get-OwnerVermerkHint 'merge-ungeprueft' $hash)"
 }
 
 function Test-ProxmoxRule([string]$Command, [string[]]$Hosts, [string]$SessionId, [string]$OperatorId) {
@@ -706,14 +637,6 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     # R1 und R13 fragen dieselbe PR-Info: einmal je Auswahl, nicht zweimal die API.
     $prMemo = @{}; $prInfoRaw = $prInfo
     $prInfo = { param($sel) $k = [string]$sel; if (-not $prMemo.ContainsKey($k)) { $prMemo[$k] = & $prInfoRaw $sel }; return $prMemo[$k] }.GetNewClosure()
-    $contained = {
-        param($hash, $dir)
-        $d = if ($dir -and (Test-Path -LiteralPath $dir -PathType Container)) { $dir } else { $RepoDir }
-        & git -C $d merge-base --is-ancestor $hash HEAD 2>$null | Out-Null; return ($LASTEXITCODE -eq 0)
-    }.GetNewClosure()
-    # Funktion als Verweis (wie Test-OwnerVermerk unten): im Closure sind die Funktionen dieser Datei nicht sichtbar.
-    $gwr = ${function:Get-WorkflowRuns}
-    $runsOf = { param($sha) @(& $gwr "head_sha=$sha&per_page=100") }.GetNewClosure()
     $main = $MainRoot
     # Funktion als Verweis: Ein GetNewClosure-Block sieht nur globale Funktionen, nicht die des Hook-Skripts, das diese Datei laedt.
     $tov = ${function:Test-OwnerVermerk}
@@ -730,29 +653,10 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     $r = Test-PushLocationRule $Command $RepoDir $MainRoot $SessionId $lead; if ($r) { return $r }
     $r = Test-ProtectedPushRule $Command $resolve $isTag $branch $has; if ($r) { return $r }
     $r = Test-SprintMergeRoleRule $Command $SessionId $lead; if ($r) { return $r }
-    $rsr = ${function:Read-SessionRoleText}
-    $readReg = {
-        param($root, $sprint)
-        $t = & $rsr (Join-Path $root ".claude\sprint\$sprint.json")
-        if ($null -eq $t) { return $null }
-        return ($t | ConvertFrom-Json -DateKind String)
-    }.GetNewClosure()
-    $scriptItems = Get-SprintMergeItems $Command $RepoDir $MainRoot $resolve $changed $readReg
     $ter = ${function:Test-MergeRecord}
-    $hasRecord = { param($hash, $target, $root) & $ter $(if ($root) { $root } else { $main }) $hash $target }.GetNewClosure()
-    $onMain = {
-        param($hash, $dir)
-        $d = if ($dir -and (Test-Path -LiteralPath $dir -PathType Container)) { $dir } else { $RepoDir }
-        & git -C $d merge-base --is-ancestor $hash 'refs/remotes/origin/main' 2>$null | Out-Null; return ($LASTEXITCODE -eq 0)
-    }.GetNewClosure()
-    $mergeHead = {
-        param($dir)
-        $d = if ($dir -and (Test-Path -LiteralPath $dir -PathType Container)) { $dir } else { $RepoDir }
-        $mh = (& git -C $d rev-parse --path-format=absolute --git-path MERGE_HEAD 2>$null)
-        return ($LASTEXITCODE -eq 0 -and $mh -and (Test-Path -LiteralPath ([string]$mh).Trim() -PathType Leaf))
-    }.GetNewClosure()
-    $r = Test-MergeAbnahmeRule $Command $branch $resolve $changed $has $commitFiles $prInfo $RepoDir $scriptItems; if ($r) { return $r }
-    $r = Test-IntegGreenRule $Command $branch $resolve $has $runsOf $commitFiles $prInfo $contained $RepoDir $scriptItems $hasRecord $onMain $mergeHead; if ($r) { return $r }
+    $hasRecord = { param($hash) & $ter $main $hash 'main' }.GetNewClosure()
+    $r = Test-MergeAbnahmeRule $Command $branch $resolve $changed $has $commitFiles $prInfo $RepoDir; if ($r) { return $r }
+    $r = Test-MainMergeRule $Command $prInfo $hasRecord; if ($r) { return $r }
     if ($MainRoot) {
         $hostFile = Join-Path $MainRoot '.local\proxmox_hosts.txt'
         $hosts = if (Test-Path -LiteralPath $hostFile) { @([System.IO.File]::ReadAllLines($hostFile)) } else { @() }

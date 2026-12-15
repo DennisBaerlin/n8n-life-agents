@@ -173,16 +173,15 @@ function Get-SprintCloseMergeTime([string]$Main, [string]$Commit, [string]$Ref) 
     return (ConvertTo-GateUtc "$(Invoke-SprintGit $Main @('show', '-s', '--format=%cI', $hit))".Trim())
 }
 
-# Eingespielt heisst: der Stand des letzten Code-Belegs steckt in main.
-# integ nur, solange sprint_merge.ps1 in den Sammel-Zweig einspielt; faellt mit Paket pr-gate.
-function Get-SprintCloseMergedRef([string]$Main, [string]$Commit, [string]$Sprint) {
-    foreach ($ref in "refs/heads/integ/$Sprint", "refs/remotes/origin/integ/$Sprint", 'refs/remotes/origin/main', 'refs/heads/main') {
+# Eingespielt heisst: der Stand des letzten Code-Belegs steckt in main (zuerst wie zuletzt geholt, dann lokal).
+function Get-SprintCloseMergedRef([string]$Main, [string]$Commit) {
+    foreach ($ref in 'refs/remotes/origin/main', 'refs/heads/main') {
         if ((Test-SprintCommit $Main $ref) -and (Test-SprintAncestor $Main $Commit $ref)) { return $ref }
     }
     return ''
 }
 
-# Dateien der eigenen Commits eines Pakets. Was die Session aus integ oder main hereingemergt hat, liegt nicht auf der ersten
+# Dateien der eigenen Commits eines Pakets. Was die Session aus main hereingemergt hat, liegt nicht auf der ersten
 # Eltern-Linie und zaehlt nicht. -> Objekte mit Path und Status wie Get-SprintChanged.
 function Get-SprintCloseOwnFiles([string]$Main, [string]$Start, [string]$Head) {
     $seen = [ordered]@{}
@@ -225,7 +224,7 @@ function Get-SprintClosePackagePoints([string]$Main, $Def, [object[]]$Have) {
             if (-not $code.Count) { if ($pk.state -eq 'fertig') { $out.Incomplete.Add("$label`: ohne Code-Beleg") }; continue }
             $first = "$($code[0].bis)"; $last = "$($code[-1].bis)"; $start = "$($pk.start.commit)"
             if (@($start, $first, $last | Where-Object { -not (Test-SprintCommit $Main $_) }).Count) { $out.Incomplete.Add("$label`: Start oder Stand eines Belegs ist nicht mehr da"); continue }
-            $ref = Get-SprintCloseMergedRef $Main $last $sprint
+            $ref = Get-SprintCloseMergedRef $Main $last
             if (-not $ref) { continue }
             if ($last -ceq $start) { $out.Incomplete.Add("$label`: ohne eigene Commits"); continue }
             # Vor "fertig" kann die Session weiterarbeiten: Ein angehaengter Punkt fror dann halbe Zahlen ein.

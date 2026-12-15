@@ -1,8 +1,10 @@
 #Requires -Version 7.6
-# sprint_merge_check.ps1 -- Pruefung vor dem Einspielen eines Arbeitszweigs in den Sammel-Zweig (Leitung). Lehnt ab, wenn:
+# sprint_merge_check.ps1 -- Pruefung vor der Anfrage eines Arbeitszweigs nach main (Leitung). Lehnt ab, wenn:
 #   brief / fingerabdruck   Brief von Hand geaendert oder Fingerabdruck weicht vom Register ab;
 #   zweig / abzweig         Zweig fehlt oder start.commit des Briefs ist kein Vorfahre;
-#   dateien                 eine geaenderte Datei trifft kein Muster des Briefs;
+#   main                    der Zweig enthaelt den Kopf von main nicht (origin/main, ohne Remote main);
+#   dateien                 eine geaenderte Datei trifft kein Muster des Briefs (geaendert = merge-base(Kopf, main)..Kopf, auch fuer
+#                           zone, plan, beleg und wissen);
 #   zone                    eine geaenderte Datei der geschuetzten Zone steht nicht einzeln im Brief;
 #   plan                    normaler Weg (aus den wirklich geaenderten Dateien) ohne abgelegten Plan;
 #   beleg <pruefung>        verlangter Beleg fehlt fuer den Stand des Zweigs oder hat offene Funde (plan: kein Beleg zu einer Fassung);
@@ -11,8 +13,9 @@
 #   konfig                  die gemeinsame .git/config traegt einen fremden core.worktree oder ist nicht lesbar
 #                           (Get-SharedWorktreeConfig, scripts/lib/git_sandbox.ps1).
 # Laeuft nur aus dem Haupt-Checkout: Skript, Zonen-Liste, Ablauf-Datei, Register und Belege sind dann die des Haupt-Checkouts,
-# vom Zweig zaehlen nur seine Commits. Nur lesend; mit -Record schreibt es bei Exit 0 den Beleg einspielen-<kopf12>.json, den R13 vor
-# dem Einspielen verlangt (scripts/lib/merge_record.ps1), mit dem Ziel aus dem Register (integ_branch); fehlt es, kein Beleg und Exit 1. Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
+# vom Zweig zaehlen nur seine Commits. Nur lesend; mit -Record schreibt es bei Exit 0 den Beleg einspielen-<kopf12>.json mit Ziel main
+# und dem geprueften Kopf von main, den R13 vor pr_merge.ps1 verlangt (scripts/lib/merge_record.ps1). Bibliothek:
+# scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
 # Usage: .\scripts\dev\sprint_merge_check.ps1 -Sprint s12 -Paket d2 -Zweig <Arbeitszweig> [-Record]
 #        -MainRoot nur fuer den Test (hebt die Pruefung "aus dem Haupt-Checkout" auf).
 # Exit-Code 0 = OK; 1 = abgelehnt oder Fehlbedienung.
@@ -30,7 +33,7 @@ try {
         $main = [System.IO.Path]::GetFullPath((Get-SprintMainRoot '')).TrimEnd('\', '/')
         if ($own -ne $main) { throw "Nur aus dem Haupt-Checkout ($main) starten, nicht aus einem Arbeitsordner ($own): sonst prüfte Code des Zweigs sich selbst." }
     }
-    # Zuerst, und auch wenn die Pruefung danach scheitert: ein fremder core.worktree lenkte das Einspielen in einen anderen Ordner.
+    # Zuerst, und auch wenn die Pruefung danach scheitert: ein fremder core.worktree lenkte git-Befehle in einen anderen Ordner.
     . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
     $cfgBad = try {
         $c = Get-SharedWorktreeConfig $(if ($MainRoot) { $MainRoot } else { Get-SprintMainRoot '' })
@@ -43,15 +46,11 @@ try {
     if ($bad) { Write-Output "Prüfung vor dem Einspielen: ABGELEHNT ($bad Punkte)"; exit 1 }
     Write-Output "Prüfung vor dem Einspielen: OK ($Zweig bei $($m.Head.Substring(0, 12)))"
     if ($Record) {
-        # Ziel nur aus dem Register: Der Sammel-Zweig heisst nicht immer integ/<sprint>, ein gebauter Name traefe den falschen.
-        # Roh gelesen: Read-SprintRegister gibt nur sprint und pakete zurueck.
-        $target = [string](Read-SprintJson (Get-SprintRegisterPath (Get-SprintMainRoot $MainRoot) $Sprint)).integ_branch
-        if (-not (Test-MergeRecordTarget $target)) { throw "Kein Beleg geschrieben: Im Register von $Sprint fehlt integ_branch (der Sammel-Zweig integ/<name>) oder steht nicht so da. Nachtragen nur durch die Leitung: .\scripts\dev\sprint_integ_worktree.ps1 -Branch <sammel-zweig>; danach erneut mit -Record." }
         # Kopf nach der Pruefung erneut lesen: Ein Commit waehrend der Pruefung bekaeme sonst den Beleg des Stands davor.
         $now = "$(Invoke-SprintGit (Get-SprintMainRoot $MainRoot) @('rev-parse', '--verify', "$Zweig^{commit}"))".Trim()
         if ($now -cne $m.Head) { throw "Zweig $Zweig steht jetzt bei $($now.Substring(0, 12)), geprueft wurde $($m.Head.Substring(0, 12)); erneut pruefen." }
         $f = Get-MergeRecordPath (Get-SprintMainRoot $MainRoot) $Sprint $Paket $m.Head
-        Write-SprintFile $f (ConvertTo-MergeRecordText $Sprint $Paket $Zweig $m.Head (Get-SprintNow) $target)
+        Write-SprintFile $f (ConvertTo-MergeRecordText $Sprint $Paket $Zweig $m.Head (Get-SprintNow) 'main' $m.MainHead)
         Write-Output "Beleg geschrieben: $f"
     }
 } catch {

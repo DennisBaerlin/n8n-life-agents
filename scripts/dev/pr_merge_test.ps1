@@ -120,8 +120,8 @@ try {
     Check '04_ohne_pr_exit2' ($r.Code -eq 2 -and -not $r.Calls.Count) $r
 
     Write-Host 'Zustand der Anfrage (einzeln geprueft, nichts aus clean geschlossen):'
-    $r = Invoke-Pm (Scen @{ 'GET pulls/7' = @(Pr @{ base = @{ ref = 'integ/s99' } }) })
-    Check '05_base_nicht_main' ($r.Code -eq 1 -and $r.First -match 'integ/s99' -and -not (Count-Calls $r 'PUT' '*')) $r
+    $r = Invoke-Pm (Scen @{ 'GET pulls/7' = @(Pr @{ base = @{ ref = 'rel/s99' } }) })
+    Check '05_base_nicht_main' ($r.Code -eq 1 -and $r.First -match 'rel/s99' -and -not (Count-Calls $r 'PUT' '*')) $r
     # Wie pulls/22: geschlossen und Entwurf, mergeable_state trotzdem clean.
     $r = Invoke-Pm (Scen @{ 'GET pulls/7' = @(Pr @{ state = 'closed'; draft = $true; mergeable = $null }) })
     Check '06_geschlossen_trotz_clean' ($r.Code -eq 1 -and $r.First -match 'nicht offen' -and -not (Count-Calls $r 'PUT' '*') -and (Count-Calls $r 'GET' '*/pulls/7') -eq 1) $r

@@ -60,6 +60,16 @@ function Test-SprintCommit([string]$Dir, [string]$Commit) {
 
 function Get-SprintDistance([string]$Dir, [string]$Commit) { return [int]("$(Invoke-SprintGit $Dir @('rev-list', '--count', $Commit))".Trim()) }
 
+# Kopf von main, gegen den eine Anfrage geprueft wird: origin/main (den Stand bei GitHub, scripts/dev/sprint_merge.ps1 holt ihn vorher),
+# ohne Remote der lokale main. Rueckgabe @{ Ref; Head }; Head '' ohne beide.
+function Get-SprintMainHead([string]$Dir) {
+    foreach ($ref in 'refs/remotes/origin/main', 'refs/heads/main') {
+        $h = "$(& git -C $Dir rev-parse --verify --quiet "$ref^{commit}" 2>$null)".Trim()
+        if ($LASTEXITCODE -eq 0 -and $h -match '^[0-9a-f]{40}$') { return [pscustomobject]@{ Ref = $ref; Head = $h } }
+    }
+    return [pscustomobject]@{ Ref = ''; Head = '' }
+}
+
 # --- Paket, Plan, Belege ---
 
 function Get-SprintPlanPath([string]$Main, [string]$Sprint, [string]$Paket) { return (Join-Path $Main ".claude\plans\$Sprint\plan-$Paket.md") }
@@ -237,24 +247,26 @@ function Save-SprintApproval([string]$MainRoot, [string]$Sprint, [string]$Paket,
 
 # --- Pruefung vor dem Einspielen ---
 
-# Deckt die Kette einer Code-Pruefung den Kopf? Ende der Kette ohne offene Funde, danach keine Datei dieser Pruefung geaendert.
-function Test-SprintCovered($Pk, $Def, [string]$Check, [string]$Start, [string]$Head) {
+# Deckt die Kette einer Code-Pruefung den Kopf? Ende der Kette ohne offene Funde, danach keine Datei dieser Pruefung geaendert, die
+# auch die Anfrage aendert ($Own: Pfade aus merge-base(Kopf, main)..Kopf). Was danach nur ueber main hereinkam, prueft die Anfrage nicht.
+function Test-SprintCovered($Pk, $Def, [string]$Check, [string]$Start, [string]$Head, [string[]]$Own) {
     $list = @(Get-SprintCodeEvidence $Pk $Check)
     $end = Get-SprintChainEnd $Pk.Main $Start $Head $list
     if ($end.Beleg -and [int]$end.Beleg.offen -gt 0) { return "letzter Beleg (bis $($end.Commit.Substring(0, 12))) hat $($end.Beleg.offen) offene Funde" }
-    $touched = @(Get-SprintChanged $Pk.Main $end.Commit $Head | Where-Object { Test-SprintCheckFile $Def $Check $_.Path } | ForEach-Object { $_.Path })
+    $touched = @(Get-SprintChanged $Pk.Main $end.Commit $Head | Where-Object { $Own -ccontains $_.Path -and (Test-SprintCheckFile $Def $Check $_.Path) } | ForEach-Object { $_.Path })
     if (-not $touched.Count) { return $null }
     if (-not $end.Beleg) { return "kein Beleg für den Stand $($Head.Substring(0, 12))$(if ($list.Count) { ' (die vorhandenen gehören nicht zur Kette dieses Zweigs)' })" }
     return "Beleg nur bis $($end.Commit.Substring(0, 12)); danach geändert: $(@($touched | Select-Object -First 5) -join ', ')"
 }
 
-# Ergebnis: Results (Punkt, Ok, Grund), Ok, Way, Changed, Head, Pk. Liest Register, Brief, Ablauf-Datei, Plan und Belege nur aus
+# Ergebnis: Results (Punkt, Ok, Grund), Ok, Way, Changed, Head, MainHead, Pk. Liest Register, Brief, Ablauf-Datei, Plan und Belege nur aus
 # dem Haupt-Checkout; vom Zweig nur seine Commits (die Zonen-Liste eines Zweigs, der config/process.json aendert, zaehlt nicht).
+# Die Datei-Punkte rechnen ab merge-base(Kopf, main): Was der Zweig aus main hereingeholt hat, ist nicht Teil der Anfrage.
 function Test-SprintMerge([string]$MainRoot, [string]$Sprint, [string]$Paket, [string]$Zweig) {
     $res = [System.Collections.Generic.List[object]]::new()
     $add = { param($P, $Grund) $res.Add([pscustomobject]@{ Punkt = $P; Ok = -not $Grund; Grund = $Grund }) }
-    $done = { [pscustomobject]@{ Results = $res.ToArray(); Ok = -not @($res | Where-Object { -not $_.Ok }).Count; Way = $way; Changed = $changed; Head = $head; Pk = $pk } }
-    $way = $null; $changed = @(); $head = $null
+    $done = { [pscustomobject]@{ Results = $res.ToArray(); Ok = -not @($res | Where-Object { -not $_.Ok }).Count; Way = $way; Changed = $changed; Head = $head; MainHead = $mainHead; Pk = $pk } }
+    $way = $null; $changed = @(); $head = $null; $mainHead = ''
     $pk = Get-SprintPackage $MainRoot $Sprint $Paket
     $def = Get-SprintMainDef $pk.Main
     & $add 'brief' $(if (-not $pk.BriefForm) { "von Hand geändert oder unlesbar ($($pk.Entry.brief))" })
@@ -272,8 +284,18 @@ function Test-SprintMerge([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
     }
     if (-not (Test-SprintAncestor $pk.Main $start $head)) { & $add 'abzweig' "Abzweig $($start.Substring(0, 12)) des Briefs ist kein Vorfahre von $Zweig"; return (& $done) }
     & $add 'abzweig' $null
+    $mh = Get-SprintMainHead $pk.Main
+    $mainHead = $mh.Head
+    $base = $start
+    if (-not $mainHead) { & $add 'main' 'weder origin/main noch main gefunden' }
+    else {
+        $short = $mainHead.Substring(0, 12)
+        & $add 'main' $(if (-not (Test-SprintAncestor $pk.Main $mainHead $head)) { "$Zweig enthält den Kopf von main ($short, $($mh.Ref)) nicht; im Arbeitsordner hereinholen: git fetch origin main; git merge origin/main" })
+        $base = "$(Invoke-SprintGit $pk.Main @('merge-base', $head, $mainHead))".Trim()
+    }
 
-    $changed = @(Get-SprintChanged $pk.Main $start $head)
+    $changed = @(Get-SprintChanged $pk.Main $base $head)
+    $own = @($changed | ForEach-Object { $_.Path })
     $briefRx = @($pk.Brief.files | ForEach-Object { ConvertTo-CiGlobRegex "$_" })
     $outside = @($changed | Where-Object { $p = $_.Path; -not @($briefRx | Where-Object { $p -cmatch $_ }).Count } | ForEach-Object { $_.Path })
     & $add 'dateien' $(if ($outside.Count) { "nicht im Brief: $($outside -join ', ')" })
@@ -289,14 +311,14 @@ function Test-SprintMerge([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
             $shas = @(Get-SprintPlanVersions $pk | ForEach-Object Sha)
             $ok = @(Get-SprintPlanEvidence $pk | Where-Object { $shas -ccontains $_.plan_sha256 }).Count
             & $add "beleg $c" $(if (-not $ok) { 'kein Beleg der Prüfung Plan zu einer abgelegten Fassung' })
-        } else { & $add "beleg $c" (Test-SprintCovered $pk $def $c $start $head) }
+        } else { & $add "beleg $c" (Test-SprintCovered $pk $def $c $start $head $own) }
     }
     if ($way.PlanCard -or ($plan -and $plan.CardByLines)) {
         $why = @($(if ($way.PlanCard) { "riskant ($($way.RiskyKinds -join ', '))" }), $(if ($plan -and $plan.CardByLines) { 'Kosten oder Abweichung' }) | Where-Object { $_ }) -join ', '
         $fr = if ($plan) { Read-SprintJson (Join-Path $pk.Dir "freigabe-$($plan.Sha.Substring(0, 12)).json") }
         & $add 'freigabe' $(if (-not $plan -or -not $plan.Filed) { "Ja des Owners nötig ($why), aber kein abgelegter Plan" } elseif (-not $fr -or $fr.plan_sha256 -cne $plan.Sha) { "Ja des Owners zur Fassung $($plan.Sha.Substring(0, 12)) fehlt ($why)" })
     }
-    $wissen = @(Get-KnowledgeFindings -RepoDir $pk.Main -Range "$start..$head" -Def $def)
+    $wissen = @(Get-KnowledgeFindings -RepoDir $pk.Main -Range "$base..$head" -Def $def)
     & $add 'wissen' $(if ($wissen.Count) { "neuer Satz zum Ablauf in Wissen (gehört in die Zone): $(@($wissen | Select-Object -First 5 | ForEach-Object { "$($_.File):$($_.Line) '$($_.Word)'" }) -join ', ')" })
     return (& $done)
 }

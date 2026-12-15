@@ -2,8 +2,8 @@
 # owner_rules_hook_test.ps1 -- Hook .claude/hooks/enforce_owner_rules.ps1 wie in settings.json ueber guard_gate.sh und
 # lib/guard_dispatch.ps1 (scripts/lib/hook_runner.ps1; die anderen Waechter sind stumme Attrappen, es entscheidet nur dieser):
 # jede Charta-Sperre fuer Shell-Befehle sperrt ihren Fall und laesst die Gegenprobe durch. Die Regeln selbst prueft
-# scripts/dev/rule_guards_test.ps1 ausfuehrlich; hier zaehlt der Weg vom Tool-Aufruf bis zum deny. Wegwerf-Repo, kein Netz (die GitHub-Laeufe
-# der Sperre R13 liefert eine Attrappe von github_runs.ps1 aus fake_runs.json).
+# scripts/dev/rule_guards_test.ps1 ausfuehrlich; hier zaehlt der Weg vom Tool-Aufruf bis zum deny. Wegwerf-Repo, kein Netz (die Anfrage-Daten
+# der Sperren R1 und R13 liefert eine Attrappe von github_runs.ps1 aus fake_pr.json).
 # Usage:  .\scripts\dev\owner_rules_hook_test.ps1    Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -31,31 +31,27 @@ try {
     Copy-HookSet $hookDir @('.claude\hooks\enforce_owner_rules.ps1')
     $script:hook = Join-Path $hookDir 'enforce_owner_rules.ps1'
     New-Item -ItemType Directory -Force (Join-Path $sandbox 'scripts\lib') | Out-Null
-    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1', 'session_role.ps1', 'merge_record.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\lib\$l") (Join-Path $sandbox 'scripts\lib\') }
-    # Attrappe statt github_runs.ps1: liest die Laeufe aus fake_runs.json neben sich; ohne Datei antwortet GitHub "nicht".
+    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'session_role.ps1', 'merge_record.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\lib\$l") (Join-Path $sandbox 'scripts\lib\') }
+    # Attrappe statt github_runs.ps1: liest die eine Anfrage aus fake_pr.json neben sich; ohne Datei oder andere Nummer: nicht lesbar.
     Write-SandboxFile 'scripts\lib\github_runs.ps1' @'
-function Get-WorkflowRuns([string]$Query, [string]$Workflow) {
-    $f = Join-Path $PSScriptRoot 'fake_runs.json'
-    if (-not (Test-Path -LiteralPath $f)) { throw 'offline' }
-    return (ConvertFrom-Json ([System.IO.File]::ReadAllText($f))).workflow_runs
+function Get-PullRequestInfo([string]$Selector) {
+    $f = Join-Path $PSScriptRoot 'fake_pr.json'
+    if (-not (Test-Path -LiteralPath $f)) { return $null }
+    $p = ConvertFrom-Json ([System.IO.File]::ReadAllText($f))
+    if ("$($p.number)" -cne $Selector) { return $null }
+    return @{ Base = [string]$p.base; HeadOid = [string]$p.head; Files = @($p.files) }
 }
 '@
-    $fakeRuns = Join-Path $sandbox 'scripts\lib\fake_runs.json'
-    function Set-FakeRuns([string[]]$Workflows, [string]$Sha) {
-        $runs = @($Workflows | ForEach-Object {
-                @{ name = $_; path = ".github/workflows/$_.yml"; head_sha = $Sha; status = 'completed'; conclusion = 'success'; event = 'pull_request'
-                    display_title = 'x'; created_at = '2026-01-01T10:00:00Z'; head_branch = 'feat/ui'; pull_requests = @() } })
-        [System.IO.File]::WriteAllText($fakeRuns, (@{ workflow_runs = $runs } | ConvertTo-Json -Depth 6))
-    }
+    $fakePr = Join-Path $sandbox 'scripts\lib\fake_pr.json'
     Write-SandboxFile '.gitignore' ".claude/`n.local/`nscripts/`n"
     Write-SandboxFile 'readme.txt' "eins`n"
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'start')
-    Invoke-SandboxGit @('branch', 'integ/s1')
+    Invoke-SandboxGit @('branch', '-M', 'main')
     Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/ui')
     Write-SandboxFile 'packages/core/locales/de.json' "{`n  `"core.demo.x`": `"Hallo`"`n}`n"
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'text')
     $uiHead = ([string](& git -C $sandbox rev-parse HEAD)).Trim()
-    Invoke-SandboxGit @('checkout', '-q', 'integ/s1')
+    Invoke-SandboxGit @('checkout', '-q', 'main')
     # Anmeldung der Leitung wie scripts/lib/sprint_start.ps1 (Register-SprintLead) sie schreibt.
     New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude\sprint') | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\lead.json'), "{ `"id`": `"local_lead`", `"sprint`": `"s1`", `"since`": `"2026-01-01T00:00:00Z`" }`n")
@@ -73,31 +69,30 @@ function Get-WorkflowRuns([string]$Query, [string]$Workflow) {
     Test-Case 'Leitung pusht aus lead-push: frei' $false 'git push origin feat/ui' -Cwd $leadPush
     Test-Case 'Leitung pusht main ohne Vermerk: gesperrt' $true 'git push origin main' -Cwd $leadPush
 
-    Write-Host '(3) Abnahme vor Merge nach integ'
+    Write-Host '(3) Abnahme vor Merge nach main'
     Test-Case 'Merge mit Nutzer-Text ohne Abnahme: gesperrt' $true 'git merge feat/ui' -Contains 'ABNAHME-SPERRE'
     $vp = Get-OwnerVermerkPath $sandbox 'abnahme' $uiHead
     New-Item -ItemType Directory -Force (Split-Path $vp) | Out-Null
     [System.IO.File]::WriteAllText($vp, "Art: abnahme`nRef: $uiHead`nWortlaut: ja, passt`n")
-    Test-Case 'Merge mit Abnahme, GitHub nicht erreichbar: gesperrt' $true 'git merge feat/ui' -Contains 'nicht abrufbar'
-    Set-FakeRuns @('free-gates', 'genericity') $uiHead
-    Test-Case 'Merge mit Abnahme, ci fehlt: gesperrt' $true 'git merge feat/ui' -Contains 'ci (kein Lauf)'
-    Set-FakeRuns @('ci') $uiHead
-    Test-Case 'Merge mit Abnahme und gruenem ci, ohne Beleg der Pruefung: gesperrt' $true 'git merge feat/ui' -Contains 'EINSPIEL-SPERRE'
-    $rec = Get-MergeRecordPath $sandbox 's1' 'p1' $uiHead
-    New-Item -ItemType Directory -Force (Split-Path $rec) | Out-Null
-    [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's1' 'p1' 'feat/ui' $uiHead '2026-01-01T10:00:00Z' 'integ/s1-anders'))
-    Test-Case 'Merge mit Beleg fuer einen anderen Sammel-Zweig: gesperrt' $true 'git merge feat/ui' -Contains 'EINSPIEL-SPERRE'
-    [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's1' 'p1' 'feat/ui' $uiHead '2026-01-01T10:00:00Z' 'integ/s1'))
-    Test-Case 'Merge mit Abnahme, gruenem ci und Beleg: frei (Gegenprobe)' $false 'git merge feat/ui'
+    Test-Case 'lokaler Merge mit Abnahme: frei (Gegenprobe; den Push sperrt R12b)' $false 'git merge feat/ui'
 
-    Write-Host '(3b) Gruen vor Merge nach integ'
-    Set-FakeRuns @() $uiHead
-    Test-Case 'cherry-pick ohne gruene Laeufe: gesperrt' $true 'git cherry-pick feat/ui' -Contains 'GRUEN-SPERRE'
-    $vg = Get-OwnerVermerkPath $sandbox 'merge-ungeprueft' $uiHead
-    [System.IO.File]::WriteAllText($vg, "Art: merge-ungeprueft`nRef: $uiHead`nWortlaut: ja, ohne Pruefung`n")
-    Test-Case 'cherry-pick mit Vermerk merge-ungeprueft und Beleg: frei' $false 'git cherry-pick feat/ui'
-    Remove-Item -LiteralPath $rec -Force
-    Test-Case 'cherry-pick mit Vermerk merge-ungeprueft, ohne Beleg: gesperrt' $true 'git cherry-pick feat/ui' -Contains 'EINSPIEL-SPERRE'
+    Write-Host '(3b) Einspielen nach main nur ueber pr_merge.ps1 mit Beleg fuer genau den Kopf'
+    [System.IO.File]::WriteAllText($fakePr, (@{ number = 7; base = 'main'; head = $uiHead; files = @('packages/core/locales/de.json') } | ConvertTo-Json))
+    $pm = ".\scripts\dev\pr_merge.ps1 -Pr 7 -Head $uiHead"
+    Test-Case 'pr_merge.ps1 mit Abnahme, ohne Beleg: gesperrt' $true $pm -Contains 'fehlt der Beleg'
+    $other = 'c' * 40
+    $rec = Get-MergeRecordPath $sandbox 's1' 'p1' $other
+    New-Item -ItemType Directory -Force (Split-Path $rec) | Out-Null
+    [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's1' 'p1' 'feat/ui' $other '2026-01-01T10:00:00Z' 'main' ('b' * 40)))
+    Test-Case 'pr_merge.ps1 mit Beleg fuer einen anderen Kopf: gesperrt' $true $pm -Contains 'EINSPIEL-SPERRE'
+    $rec = Get-MergeRecordPath $sandbox 's1' 'p1' $uiHead
+    [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's1' 'p1' 'feat/ui' $uiHead '2026-01-01T10:00:00Z' 'main' ('b' * 40)))
+    Test-Case 'pr_merge.ps1 mit Abnahme und Beleg: frei (Gegenprobe)' $false $pm
+    Test-Case 'gh pr merge mit Beleg und --match-head-commit: gesperrt' $true "gh pr merge 7 --match-head-commit $uiHead" -Contains 'auch mit Beleg'
+    Test-Case 'gh pr merge --auto mit Beleg: gesperrt' $true 'gh pr merge 7 --auto' -Contains '--auto'
+    Test-Case 'gh pr merge --disable-auto: frei' $false 'gh pr merge 7 --disable-auto'
+    Test-Case 'sprint_merge.ps1 aus einer Unter-Session: gesperrt' $true '.\scripts\dev\sprint_merge.ps1 -Sprint s1 -Package p1' 'local_child' -Contains 'Nur die angemeldete Sprint-Leitung'
+    Test-Case 'sprint_merge.ps1 der Leitung: frei (bereitet nur vor)' $false '.\scripts\dev\sprint_merge.ps1 -Sprint s1 -Package p1'
 
     Write-Host '(4) Fail-closed'
     Remove-Item (Join-Path $sandbox 'scripts\lib\rule_guards.ps1')

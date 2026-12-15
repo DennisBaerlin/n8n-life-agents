@@ -13,6 +13,11 @@ minimum_pre_commit_version: "3.0.0"
 # fire at commit-msg/pre-push). The live/LAN hooks below opt into pre-push / commit-msg explicitly.
 default_stages: [pre-commit]
 
+# Beim Commit laufen nur Pruefungen, die geaenderte Dateien lesen und in Sekunden fertig sind (Lints, Format, Datenschutz, Waechter).
+# Jeder Test (Skript scripts/dev/*_test.ps1) steht in der Stufe manual und laeuft nur auf GitHub, ausser docker-volume-static (eine
+# statische Pruefung der geaenderten Skripte, 5 s; scripts/ci_prek_shard.ps1 faehrt
+# die Stufen pre-commit und manual in den prek-part-Jobs der ci.yml); lokal auf Abruf: scripts/pre_push_check.ps1 -Branch.
+
 # Parallel run (prek `priority`, from 0.2.23): hooks with the same number run concurrently, lower numbers first; a hook
 # without `priority` would get an implicit one by position and run alone. Only the two mutating hooks (end-of-file-fixer 0,
 # trailing-whitespace 1) run alone before the rest; every other hook only reads the tree and gets 10. A new hook gets 10
@@ -191,6 +196,7 @@ repos:
 
       - id: config-test
         priority: 10
+        stages: [manual]
         name: config_test (manifest .config types/defaults + cron cases + schedule placeholders + baking ratchet)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/config_test.ps1
@@ -207,6 +213,7 @@ repos:
 
       - id: config-fallback-lint-test
         priority: 10
+        stages: [manual]
         name: config_fallback_lint_test (any fallback, fn_config_get without reason, an unknown key, a manifest key without reader and a stale entry turn config_fallback_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/config_fallback_lint_test.ps1
@@ -323,6 +330,7 @@ repos:
 
       - id: role-gap-lint-test
         priority: 10
+        stages: [manual]
         name: role_gap_lint_test (workflow call pairs, role-test segments and the shrink-only gap list; a stale or unexplained entry turns role_test_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/role_gap_lint_test.ps1
@@ -339,6 +347,7 @@ repos:
 
       - id: prop-test-lint-test
         priority: 10
+        stages: [manual]
         name: prop_test_lint_test (changing fn, call in a property test and the shrink-only list; a missing test or a stale entry turns prop_test_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/prop_test_lint_test.ps1
@@ -363,6 +372,7 @@ repos:
 
       - id: privacy-lint-test
         priority: 10
+        stages: [manual]
         name: privacy_lint_test (regression test of privacy_lint and owner_fact_lint in a throwaway repo with worktree)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_lint_test.ps1
@@ -371,6 +381,7 @@ repos:
 
       - id: privacy-review-hook-test
         priority: 10
+        stages: [manual]
         name: privacy_review_hook_test (every push needs the review stamp; tested in a throwaway repo with a throwaway remote)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_hook_test.ps1
@@ -379,6 +390,7 @@ repos:
 
       - id: release-pin-guard-test
         priority: 10
+        stages: [manual]
         name: release_pin_guard_test (release tag blocked without a fresh master image pin; throwaway repo + remote)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_pin_guard_test.ps1
@@ -387,6 +399,7 @@ repos:
 
       - id: owner-window-hook-test
         priority: 10
+        stages: [manual]
         name: owner_window_hook_test (paid suites only inside the owner window; tested in a throwaway repo with worktrees)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/owner_window_hook_test.ps1
@@ -395,6 +408,7 @@ repos:
 
       - id: app-window-hook-test
         priority: 10
+        stages: [manual]
         name: app_window_hook_test (Mini App changes only inside the app window; shares the window search with the owner hook)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/app_window_hook_test.ps1
@@ -403,15 +417,17 @@ repos:
 
       - id: lead-guard-hook-test
         priority: 10
+        stages: [manual]
         name: lead_guard_hook_test (sub-sessions ask via the lead, lead starts sessions before subagents, push lock)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_guard_hook_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_lead_start_first|enforce_no_push)|scripts/register_sub_session|scripts/lib/session_role|scripts/dev/lead_guard_hook_test)\.ps1$
+        files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_lead_start_first|enforce_no_push)|scripts/lib/session_role|scripts/dev/lead_guard_hook_test)\.ps1$
 
       - id: guard-gate-test
         # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen, stoert so keine Zeitmessung
         priority: 30
+        stages: [manual]
         name: guard_gate_test (pre-filter in front of the shell/file guards skips only provably harmless calls; fail-closed dispatcher; every deny class through the real gate, with a counter-check)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/guard_gate_test.ps1
@@ -420,6 +436,7 @@ repos:
 
       - id: container-lock-test
         priority: 10
+        stages: [manual]
         name: container_lock_test (a second run on the same test DB or substrate aborts, a child of the holding chain runs; every entry that changes a container takes the lock; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/container_lock_test.ps1
@@ -428,6 +445,7 @@ repos:
 
       - id: case-abort-test
         priority: 10
+        stages: [manual]
         name: case_abort_test (a case that throws turns red and the run continues; helpers in test_n8n_state.ps1)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/case_abort_test.ps1
@@ -436,6 +454,7 @@ repos:
 
       - id: paid-guard-test
         priority: 10
+        stages: [manual]
         name: paid_guard_test (every paid suite keeps cost limit, abort handling and cleanup; no suite is started)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/paid_guard_test.ps1
@@ -444,6 +463,7 @@ repos:
 
       - id: date-placeholder-test
         priority: 10
+        stages: [manual]
         name: date_placeholder_test ({{date:+30d@2}} resolves identically in PowerShell and in the mock-LLM server; every mock server.js runs as a single file)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/date_placeholder_test.ps1
@@ -452,6 +472,7 @@ repos:
 
       - id: version-pin-lint-test
         priority: 10
+        stages: [manual]
         name: version_pin_lint_test (a version in docs, scripts, CI or a Dockerfile that differs from provision.sh turns doc_lint 11b red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/version_pin_lint_test.ps1
@@ -460,6 +481,7 @@ repos:
 
       - id: n8ntest-state-file-test
         priority: 10
+        stages: [manual]
         name: n8ntest_state_file_test (the test substrate's URL and API key file belongs to the container and lives in the main checkout, read alike from every worktree; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/n8ntest_state_file_test.ps1
@@ -468,6 +490,7 @@ repos:
 
       - id: precondition-lint-test
         priority: 10
+        stages: [manual]
         name: precondition_lint_test (a case with setup_sql but without precondition_sql turns mock_lint rule C7 red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/precondition_lint_test.ps1
@@ -476,6 +499,7 @@ repos:
 
       - id: run-free-gates-filter-test
         priority: 10
+        stages: [manual]
         name: run_free_gates_filter_test (-Suites runs only the named suites; no substrate is started)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run_free_gates_filter_test.ps1
@@ -484,6 +508,7 @@ repos:
 
       - id: next-step-marker-test
         priority: 10
+        stages: [manual]
         name: next_step_marker_test (the direct test strips the NEXT_STEP line like the relay and hands it to the judge as a button; one pattern for both)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/next_step_marker_test.ps1
@@ -492,6 +517,7 @@ repos:
 
       - id: choices-marker-test
         priority: 10
+        stages: [manual]
         name: choices_marker_test (the direct test strips the advisor CHOICES line like the relay and hands its options to the judge as answer buttons)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/choices_marker_test.ps1
@@ -500,6 +526,7 @@ repos:
 
       - id: case-teardown-test
         priority: 10
+        stages: [manual]
         name: case_teardown_test (a case's teardown_sql runs after every case with setup_sql, also after a red case or a failed setup, and at the end of the run)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/case_teardown_test.ps1
@@ -508,6 +535,7 @@ repos:
 
       - id: chat-sender-test
         priority: 10
+        stages: [manual]
         name: chat_sender_test (a case's numeric chat_id reaches the agent as that person, not always as the owner)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/chat_sender_test.ps1
@@ -516,6 +544,7 @@ repos:
 
       - id: tool-call-order-test
         priority: 10
+        stages: [manual]
         name: tool_call_order_test (tool calls of an agent run in time order, also the ones the n8n action log drops; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/tool_call_order_test.ps1
@@ -524,6 +553,7 @@ repos:
 
       - id: judge-prompt-test
         priority: 10
+        stages: [manual]
         name: judge_prompt_test (the judge learns whether the test approved or declined the card; no API call)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/judge_prompt_test.ps1
@@ -532,6 +562,7 @@ repos:
 
       - id: router-history-test
         priority: 10
+        stages: [manual]
         name: router_history_test (the orchestrator suite fills the memory of the agents, hands the judge the real tool input and skips quarantined cases)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/router_history_test.ps1
@@ -540,6 +571,7 @@ repos:
 
       - id: lay-metrics-test
         priority: 10
+        stages: [manual]
         name: lay_metrics_test (each lay rule - one question, short text, choices as buttons, nothing twice, nothing to memorise - turns the measurement red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lay_metrics_test.ps1
@@ -548,6 +580,7 @@ repos:
 
       - id: judge-card-text-test
         priority: 10
+        stages: [manual]
         name: judge_card_text_test (the walkthrough bundle keeps the confirmation card apart from the agent reply; no API call)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/judge_card_text_test.ps1
@@ -582,6 +615,7 @@ repos:
 
       - id: threshold-literal-lint-test
         priority: 10
+        stages: [manual]
         name: threshold_literal_lint_test (new threshold in a comparison, interval or BETWEEN and a stale, miscounted, unexplained or duplicate allowlist entry turn threshold_literal_lint red; comments, texts, CHECK, JSON index stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/threshold_literal_lint_test.ps1
@@ -600,6 +634,7 @@ repos:
 
       - id: account-label-lint-test
         priority: 10
+        stages: [manual]
         name: account_label_lint_test (raw account name in a jsonb value, text, view column, variable or card line turns account_label_lint red; label, sibling and stale or unexplained allowlist entry checked; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/account_label_lint_test.ps1
@@ -608,6 +643,7 @@ repos:
 
       - id: derived-input-lint-test
         priority: 10
+        stages: [manual]
         name: derived_input_lint_test (derived field, compute instruction and stale or unexplained allowlist entry turn derived_input_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/derived_input_lint_test.ps1
@@ -616,6 +652,7 @@ repos:
 
       - id: standin-lint-test
         priority: 10
+        stages: [manual]
         name: standin_lint_test (unmarked fixture, dangling marker, unexplained hand-injected value and provider-shaped fake key turn standin_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/standin_lint_test.ps1
@@ -632,6 +669,7 @@ repos:
 
       - id: ci-images-test
         priority: 10
+        stages: [manual]
         name: ci_images_test (mirror list derived from the tree, mirror tags without clash, ci_hub_lint green on the tree and red per rule; no network, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_images_test.ps1
@@ -648,6 +686,7 @@ repos:
 
       - id: ci-download-lint-test
         priority: 10
+        stages: [manual]
         name: ci_download_lint_test (ci_download_lint green on the tree and red per rule; no network, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_download_lint_test.ps1
@@ -664,6 +703,7 @@ repos:
 
       - id: ci-tempo-lint-test
         priority: 10
+        stages: [manual]
         name: ci_tempo_lint_test (ci_tempo_lint green on the tree and red per rule; no network, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_tempo_lint_test.ps1
@@ -680,6 +720,7 @@ repos:
 
       - id: ci-suite-paths-lint-test
         priority: 10
+        stages: [manual]
         name: ci_suite_paths_lint_test (glob translation, suite selection for feat branches, ci_suite_paths_lint green on the tree and red per rule; no network, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_suite_paths_lint_test.ps1
@@ -696,6 +737,7 @@ repos:
 
       - id: size-lint-test
         priority: 10
+        stages: [manual]
         name: size_lint_test (file over a limit, grown file, stale or loose ceiling, agent without entry or with one more tool turn size_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/size_lint_test.ps1
@@ -704,6 +746,7 @@ repos:
 
       - id: suite-cases-test
         priority: 10
+        stages: [manual]
         name: suite_cases_test (a case suite reads its part files x_cases_<part>.json, a foreign suite does not count, a duplicate id across files turns red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/suite_cases_test.ps1
@@ -722,6 +765,7 @@ repos:
 
       - id: installer-shell-lint-test
         priority: 10
+        stages: [manual]
         name: installer_shell_lint_test (lock probe or take without a wait outside the allowed file and an unregistered timer turn installer_shell_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/installer_shell_lint_test.ps1
@@ -739,6 +783,7 @@ repos:
 
       - id: backup-migration-lint-test
         priority: 10
+        stages: [manual]
         name: backup_migration_lint_test (undeclared drop or rename in a backed-up table and a stale allowlist entry turn backup_migration_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/backup_migration_lint_test.ps1
@@ -756,6 +801,7 @@ repos:
 
       - id: gate-wiring-lint-test
         priority: 10
+        stages: [manual]
         name: gate_wiring_lint_test (an unwired test, a marker without reason and a marker next to a gate turn gate_wiring_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gate_wiring_lint_test.ps1
@@ -772,6 +818,7 @@ repos:
 
       - id: ps-glue-lint-test
         priority: 10
+        stages: [manual]
         name: ps_glue_lint_test (a glued command turns ps_glue_lint red, compound words and strings stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ps_glue_lint_test.ps1
@@ -788,6 +835,7 @@ repos:
 
       - id: ps-edition-lint-test
         priority: 10
+        stages: [manual]
         name: ps_edition_lint_test (an old-edition start, a missing #Requires 7.6 and an edition switch turn ps_edition_lint red; pwsh, tool names and marked patterns stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ps_edition_lint_test.ps1
@@ -796,6 +844,7 @@ repos:
 
       - id: lint-git-fail-test
         priority: 10
+        stages: [manual]
         name: lint_git_fail_test (a lint that lists tracked files ends red when git ls-files fails, never green on an empty list; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lint_git_fail_test.ps1
@@ -812,6 +861,7 @@ repos:
 
       - id: seed-reconcile-lint-test
         priority: 10
+        stages: [manual]
         name: seed_reconcile_lint_test (a table missing on either side turns seed_reconcile_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/seed_reconcile_lint_test.ps1
@@ -820,6 +870,7 @@ repos:
 
       - id: native-process-test
         priority: 10
+        stages: [manual]
         name: native_process_test (a file as stdin reaches a native program byte-exact - the master build context is a tar; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/native_process_test.ps1
@@ -836,6 +887,7 @@ repos:
 
       - id: secret-stdin-lint-test
         priority: 10
+        stages: [manual]
         name: secret_stdin_lint_test (a piped secret turns secret_stdin_lint red, harmless pipes and the helper stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/secret_stdin_lint_test.ps1
@@ -844,6 +896,7 @@ repos:
 
       - id: secret-stdin-test
         priority: 10
+        stages: [manual]
         name: secret_stdin_test (passwords and tokens reach gpg and git byte-exact; throwaway gpg keys, docker stand-in, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/secret_stdin_test.ps1
@@ -862,6 +915,7 @@ repos:
 
       - id: hook-filter-lint-test
         priority: 10
+        stages: [manual]
         name: hook_filter_lint_test (a files filter that misses a script, library or path the lint reads, a missing or doubled -full twin and a hook without priority turn hook_filter_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_filter_lint_test.ps1
@@ -870,6 +924,7 @@ repos:
 
       - id: pre-push-check-test
         priority: 10
+        stages: [manual]
         name: pre_push_check_test (full local run - commit, manual and push stage in turn, the commit stage skips exactly the hooks with a -full twin, a red stage fails the script; prek stand-in, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/pre_push_check_test.ps1
@@ -878,6 +933,7 @@ repos:
 
       - id: release-notes-check-test
         priority: 10
+        stages: [manual]
         name: release_notes_check_test (release-note summary cases - umlauts, emoji, limits, markers; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_notes_check_test.ps1
@@ -886,6 +942,7 @@ repos:
 
       - id: test-stack-test
         priority: 10
+        stages: [manual]
         name: test_stack_test (building blocks of the test stack and the driver library without Docker - names, ports, answers, invented keys, teardown match, target per role, psql, mock logs; no script reads .env itself)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_stack_test.ps1
@@ -901,6 +958,7 @@ repos:
 
       - id: desktop-paths-lint-test
         priority: 10
+        stages: [manual]
         name: desktop_paths_lint_test (a read file missing from one paths list, unequal lists and a dangling include turn desktop_paths_lint red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/desktop_paths_lint_test.ps1
@@ -922,6 +980,7 @@ repos:
         files: ^(\.claude/(settings\.json|hooks/.*)|\.pre-commit-config\.yaml|scripts/(hook_path_lint|dev/[^/]+)\.ps1)$
       - id: hook-path-lint
         priority: 10
+        stages: [manual]
         name: hook_path_lint (every hook command in .claude/settings.json is anchored and names an existing file; every file in .claude/hooks is registered, has a test and a commit hook running it; every commit check starts pwsh unless the lint names a reason; hook scripts read stdin as UTF-8; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_path_lint_test.ps1
@@ -931,6 +990,7 @@ repos:
       # Waechter-Block: Begleit-Hooks, Worktree-Pruefung, Skill-Verweise.
       - id: session-hook-test
         priority: 10
+        stages: [manual]
         name: session_hook_test (the SessionStart hooks, the bypass-mode guard and the plan gate; throwaway repo, stubbed CI lookup, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_hook_test.ps1
@@ -939,6 +999,7 @@ repos:
 
       - id: worktree-audit-test
         priority: 10
+        stages: [manual]
         name: worktree_audit_test (a worktree counts as safe to remove only when every fact is known and clean; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/worktree_audit_test.ps1
@@ -948,6 +1009,7 @@ repos:
       - id: session-status-hook-test
         # misst die Eigenzeit des Hooks gegen eine feste Grenze: allein, nicht neben den rechenlastigen Haken
         priority: 20
+        stages: [manual]
         name: session_status_hook_test (each hook event writes the status note without command text or paths, never blocks; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_status_hook_test.ps1
@@ -956,6 +1018,7 @@ repos:
 
       - id: run-watched-test
         priority: 10
+        stages: [manual]
         name: run_watched_test (streamed log, heartbeat before the command ends, exit file and passed-through exit code; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/run_watched_test.ps1
@@ -973,6 +1036,7 @@ repos:
 
       - id: skill-ref-lint-test
         priority: 10
+        stages: [manual]
         name: skill_ref_lint_test (an unknown /name, a wrong skill head, a wrong agent head and a stale exception turn skill_ref_lint red; paths stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/skill_ref_lint_test.ps1
@@ -981,6 +1045,7 @@ repos:
 
       - id: workflow-lint-node-refs-test
         priority: 10
+        stages: [manual]
         name: workflow_lint_node_refs_test (node.first() without an output number - red on two ways from X or a variable name, green with one way or a number; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_lint_node_refs_test.ps1
@@ -989,6 +1054,7 @@ repos:
 
       - id: hitl-card-lint-test
         priority: 10
+        stages: [manual]
         name: hitl_card_lint_test (confirmation cards only via New-HitlCardWait - foreign sendAndWait, Wait without limit, suffix, card row or close, dead allowlist entry turn red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hitl_card_lint_test.ps1
@@ -997,6 +1063,7 @@ repos:
 
       - id: ci-wait-test
         priority: 10
+        stages: [manual]
         name: ci_wait_test (check_ci_status -Wait verdict and wait core - green, red, pending, no run, rerun after red, several workflows, fallback to the unfiltered list, deadline, same hash on two branches, outage, run id, hard 15 min ceiling; fake clock, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_wait_test.ps1
@@ -1005,6 +1072,7 @@ repos:
 
       - id: github-app-test
         priority: 10
+        stages: [manual]
         name: github_app_test (access over Claude's app id - JWT built and signed, missing key or app id stops, token flow against a fake, empty credential helper, token never in a message or git error; throwaway key, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/github_app_test.ps1
@@ -1013,6 +1081,7 @@ repos:
 
       - id: ci-required-run-test
         priority: 10
+        stages: [manual]
         name: ci_required_run_test (required runs free-gates/genericity on pull requests - path gate docs-only vs code vs dispatch, result job green/skipped/red/partial run, wiring in both workflows; no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_required_run_test.ps1
@@ -1021,6 +1090,7 @@ repos:
 
       - id: rule-changes-test
         priority: 10
+        stages: [manual]
         name: rule_changes_test (check rule-changes - zone vs knowledge vs neither, changed lines per file, titles and conclusions, rules.yml runs no pull request code; no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/rule_changes_test.ps1
@@ -1029,6 +1099,7 @@ repos:
 
       - id: watch-bounded-test
         priority: 10
+        stages: [manual]
         name: watch_bounded_test (bounded watch starter - the command ends in time or is killed with its child processes on its own clock, exit 3 with progress, ceiling 15 minutes; real child processes, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/watch_bounded_test.ps1
@@ -1038,6 +1109,7 @@ repos:
       - id: wait-bound-hook-test
         # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen, stoert so keine Zeitmessung
         priority: 30
+        stages: [manual]
         name: wait_bound_hook_test (the lead starts no background watch without a deadline enforced on its own clock - every lock red and green incl. packaging bypasses, session_watch exception, Monitor/ScheduleWakeup, hook failure visible; through the real gate)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/wait_bound_hook_test.ps1
@@ -1046,6 +1118,7 @@ repos:
 
       - id: ci-prek-shard-test
         priority: 10
+        stages: [manual]
         name: ci_prek_shard_test (the ci prek parts together hold every commit-stage hook exactly once; no hook runs)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_prek_shard_test.ps1
@@ -1054,6 +1127,7 @@ repos:
 
       - id: db-test-parallel-test
         priority: 10
+        stages: [manual]
         name: db_test_parallel_test (parallel db_test building blocks - driver markers with timestamps, verdict per file, weights, every file in exactly one part, worker count; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/db_test_parallel_test.ps1
@@ -1062,6 +1136,7 @@ repos:
 
       - id: test-filter-hit-test
         priority: 10
+        stages: [manual]
         name: test_filter_hit_test (a name filter that matches no test turns the container test drivers red instead of a green run with zero tests; real POSIX shell, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_filter_hit_test.ps1
@@ -1070,6 +1145,7 @@ repos:
 
       - id: test-capacity-test
         priority: 10
+        stages: [manual]
         name: test_capacity_test (parallel limits - environment over setting over Docker-derived; substrate slots from memory and cores; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_capacity_test.ps1
@@ -1077,6 +1153,7 @@ repos:
         files: ^scripts/(lib/(test_capacity|substrate_reservations)|dev/test_capacity(_test)?|reserve_substrate_slot)\.ps1$
       - id: local-runs-test
         priority: 10
+        stages: [manual]
         name: local_runs_test (full Docker runs stop on a developer machine with the way via GitHub; every script of the one list calls the lock before its first Docker step, every caller of the lock is on the list, every script that starts the test DB or test stack is on one of the two lists - read as text, nothing started; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/local_runs_test.ps1
@@ -1086,6 +1163,7 @@ repos:
 
       - id: db-test-full-run-test
         priority: 10
+        stages: [manual]
         name: db_test_full_run_test (the real db_test.ps1 without -Filter aborts with the lock message before any container; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/db_test_full_run_test.ps1
@@ -1093,6 +1171,7 @@ repos:
         files: ^scripts/(db_test|lib/local_runs|dev/db_test_full_run_test)\.ps1$
       - id: n8n-workflows-test
         priority: 10
+        stages: [manual]
         name: n8n_workflows_test (the workflow list of an n8n instance is read over all API pages, and no script reads it with a single page - tests and installer; fake API, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/n8n_workflows_test.ps1
@@ -1100,6 +1179,7 @@ repos:
         files: \.(ps1|sh|tpl)$
       - id: gate-timing-test
         priority: 10
+        stages: [manual]
         name: gate_timing_test (gate duration watcher and job budget - wall clock, longest job, queue, job over the limit or over 1.5x its median, job-budget waits for every job; no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gate_timing_test.ps1
@@ -1107,6 +1187,7 @@ repos:
         files: ^(scripts/(lib/gate_timing|dev/gate_timing_test|dev/gate_timing_report|ci_job_budget)\.ps1|\.github/workflows/(ci|free-gates|genericity)\.yml)$
       - id: ci-download-test
         priority: 10
+        stages: [manual]
         name: ci_download_test (a program download retries HTTP 618 and gives up without a file, a cached file is not fetched again; local server only)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_download_test.ps1
@@ -1114,6 +1195,7 @@ repos:
         files: ^scripts/(ci_download|lib/ci_retry|dev/ci_download_test)\.ps1$
       - id: ui-text-review-stamp-test
         priority: 10
+        stages: [manual]
         name: ui_text_review_stamp_test (a push that changes user texts needs a lay-review stamp - forged stamps, open findings, stale report, rebuild keeps the old report, same fingerprint in preview and stamp; throwaway repo, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ui_text_review_stamp_test.ps1
@@ -1121,6 +1203,7 @@ repos:
         files: ^(scripts/(privacy_outgoing|ui_text_review_stamp|lib/ui_text_review|lib/owner_machine|lib/git_sandbox|dev/build_text_review|dev/ui_text_review_stamp_test)\.ps1)$
       - id: preview-review-stamp-test
         priority: 10
+        stages: [manual]
         name: preview_review_stamp_test (a preview - images, comparison page, card naming a preview folder - reaches the owner only with a ui-review stamp on exactly these files; HTML only together with PNGs; a card offering variants A/B/... needs each image marked; forged stamps, open findings, stale report; throwaway repo, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/preview_review_stamp_test.ps1
@@ -1129,6 +1212,7 @@ repos:
 
       - id: main-push-guard-test
         priority: 10
+        stages: [manual]
         name: main_push_guard_test (push to main blocked without green GitHub runs of the workflows it would trigger; throwaway repo, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/main_push_guard_test.ps1
@@ -1137,6 +1221,7 @@ repos:
 
       - id: reset-dev-guard-test
         priority: 10
+        stages: [manual]
         name: reset_dev_guard_test (dev-instance reset aborts without the marker file on the target; LIVE_/DEV_INSTANCE_ keys separated; ssh/scp dummies, no real target)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/reset_dev_guard_test.ps1
@@ -1145,6 +1230,7 @@ repos:
 
       - id: live-read-test
         priority: 10
+        stages: [manual]
         name: live_read_test (routines read the live target on the Docker stack via docker exec; read-only session, ssh failure is no verdict; no Docker, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/live_read_test.ps1
@@ -1153,6 +1239,7 @@ repos:
 
       - id: live-update-test
         priority: 10
+        stages: [manual]
         name: live_update_test (lead starts the live update itself - tag format before any command, detached update in master, own-clock wait on lifeagents version, doctor; fake clock, no Docker, no network, no live access)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/live_update_test.ps1
@@ -1161,6 +1248,7 @@ repos:
 
       - id: github-public-test
         priority: 10
+        stages: [manual]
         name: github_public_test (anonymous read of the public repo - path allow-list, paging, no Authorization header, exit codes; no script or skill reads GitHub through gh without a login; no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/github_public_test.ps1
@@ -1169,6 +1257,7 @@ repos:
 
       - id: probe-window-test
         priority: 10
+        stages: [manual]
         name: probe_window_test (monitor_probe_test computes its reminder window after waiting past the hour change; injected clock, no substrate)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/probe_window_test.ps1
@@ -1177,6 +1266,7 @@ repos:
 
       - id: cron-toggle-lint-test
         priority: 10
+        stages: [manual]
         name: cron_toggle_lint_test (a sending cron without budget path turns rule k red; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/cron_toggle_lint_test.ps1
@@ -1185,6 +1275,7 @@ repos:
 
       - id: docker-volume-cleanup-test
         priority: 10
+        stages: [manual]
         name: docker_volume_cleanup_test (teardown of test containers leaves no anonymous Docker volume; every docker rm carries -v)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_volume_cleanup_test.ps1
@@ -1203,6 +1294,7 @@ repos:
 
       - id: substrate-reservation-test
         priority: 10
+        stages: [manual]
         name: substrate_reservation_test (substrate slot reservation, stack count + cleanup, SessionEnd hook, CLI; Docker part skips without Docker/busybox)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/substrate_reservation_test.ps1
@@ -1211,6 +1303,7 @@ repos:
 
       - id: stop-test-containers-test
         priority: 10
+        stages: [manual]
         name: stop_test_containers_test (stop_test_containers -ComposeOnly removes the stack of the named worktree and its state file, a foreign stack stays; skips without Docker/busybox)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/stop_test_containers_test.ps1
@@ -1219,6 +1312,7 @@ repos:
 
       - id: dbtest-reuse-test
         priority: 10
+        stages: [manual]
         name: dbtest_reuse_test (the test DB is reused only when it was built from this tree; skips without Docker or the local pgvector image)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/dbtest_reuse_test.ps1
@@ -1227,6 +1321,7 @@ repos:
 
       - id: git-sandbox-test
         priority: 10
+        stages: [manual]
         name: git_sandbox_test (Initialize-GitSandbox aborts before git init under hook GIT_* variables and never touches the shared config; every caller clears first; throwaway repos, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/git_sandbox_test.ps1
@@ -1247,6 +1342,7 @@ repos:
 
       - id: pwsh-traps-test
         priority: 10
+        stages: [manual]
         name: pwsh_traps_test (pwsh-only traps - ISO times from JSON become DateTime, SetEnvironmentVariable with null leaves an empty variable, native arguments to .exe vs .cmd - each reproduced and caught by the repo helper; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/pwsh_traps_test.ps1
@@ -1254,6 +1350,7 @@ repos:
         files: ^scripts/(dev/pwsh_traps_test|lib/(gate_timing|session_watch|git_sandbox|native_process|test_common))\.ps1$
       - id: devenv-test
         priority: 10
+        stages: [manual]
         name: devenv_test (setup_dev_env 5b - a pwsh freshly installed by setup.cmd is in the saved PATH but not yet in the running process; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/devenv_test.ps1
@@ -1261,6 +1358,7 @@ repos:
         files: ^scripts/(lib/devenv|dev/devenv_test)\.ps1$
       - id: docker-cleanup-test
         priority: 10
+        stages: [manual]
         name: docker_cleanup_test (docker_cleanup selects only own stopped containers, anonymous volumes, own dangling images; against a logging docker stand-in WhatIf calls no rm, -Apply does; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/docker_cleanup_test.ps1
@@ -1269,6 +1367,7 @@ repos:
 
       - id: post-merge-regenerate-test
         priority: 10
+        stages: [manual]
         name: post_merge_regenerate_test (which changed sources trigger build_ui_tokens / build_site / gen_fn_catalog / gen_config_catalog after a merge)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/post_merge_regenerate_test.ps1
@@ -1299,6 +1398,7 @@ repos:
 
       - id: release-images-test
         priority: 10
+        stages: [manual]
         name: release_images_test (master image pin forms, image provenance in git, SHA256SUMS check, release tag baked into the image; no Docker, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_images_test.ps1
@@ -1307,6 +1407,7 @@ repos:
 
       - id: release-tag-test
         priority: 10
+        stages: [manual]
         name: release_tag_test (pre-release tag -> GitHub prerelease, never latest; install note; release.yml wiring incl. job sign; no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_tag_test.ps1
@@ -1345,6 +1446,7 @@ repos:
 
       - id: workflow-drift-test
         priority: 10
+        stages: [manual]
         name: workflow_drift_test (a hand-edited, orphaned, missing or id-less workflow JSON turns -VerifyWorkflows red; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_drift_test.ps1
@@ -1353,6 +1455,7 @@ repos:
 
       - id: js-json-escape-test
         priority: 10
+        stages: [manual]
         name: js_json_escape_test (JSON written into a JS text never carries a raw quote, angle bracket or ampersand from a value; the build calls ConvertTo-Json only through ConvertTo-JsJson; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/js_json_escape_test.ps1
@@ -1378,6 +1481,7 @@ repos:
 
       - id: gen-config-catalog-test
         priority: 10
+        stages: [manual]
         name: gen_config_catalog_test (overview line per key with default, bounds, summary and readers; -Verify catches drift; deterministic; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/gen_config_catalog_test.ps1
@@ -1405,6 +1509,7 @@ repos:
 
       - id: shellcheck-full-test
         priority: 10
+        stages: [manual]
         name: shellcheck_full_test (a caller untouched by the commit but broken by a changed function is caught by the full run; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/shellcheck_full_test.ps1
@@ -1578,6 +1683,7 @@ repos:
 
       - id: comment-lint-test
         priority: 10
+        stages: [manual]
         name: comment_lint_test (rules per language incl. here-strings/literals, required heads, diff mode in a throwaway repo; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/comment_lint_test.ps1
@@ -1586,6 +1692,7 @@ repos:
 
       - id: session-watch-test
         priority: 10
+        stages: [manual]
         name: session_watch_test (leader status table - states and deadlines per sub-session from notes, heartbeats, process tree and transcript; privacy of the output; read-only; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_watch_test.ps1
@@ -1594,6 +1701,7 @@ repos:
 
       - id: lage-test
         priority: 10
+        stages: [manual]
         name: lage_test (situation report injected into /sprint-lead - locks and merge order from the state file, size warning, lead extras; always exit 0; read-only; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lage_test.ps1
@@ -1602,6 +1710,7 @@ repos:
 
       - id: commit-checked-test
         priority: 10
+        stages: [manual]
         name: commit_checked_test (commit helper for background chains - git log -1 against the expected title, rejected commit = exit 1; throwaway repo; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/commit_checked_test.ps1
@@ -1610,6 +1719,7 @@ repos:
 
       - id: push-branch-test
         priority: 10
+        stages: [manual]
         name: push_branch_test (lead push of a branch - refuses dirty folder, running push, push lock, missing stamp, main/tags; own test containers; full log; runs only after success; throwaway repo and remote, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/push_branch_test.ps1
@@ -1618,6 +1728,7 @@ repos:
 
       - id: integ-culprit-test
         priority: 10
+        stages: [manual]
         name: integ_culprit_test (candidate branches for a red job on integ - suite map, db paths, genericity filter; jobs without paths stay unclear; invented branches, no network, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/integ_culprit_test.ps1
@@ -1626,6 +1737,7 @@ repos:
 
       - id: auslastung-test
         priority: 10
+        stages: [manual]
         name: auslastung_test (GitHub queue and runner use, free memory and room for reading or building sessions; always exit 0; test values, no network, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/auslastung_test.ps1
@@ -1655,6 +1767,7 @@ repos:
 
       - id: ratchet-guard-test
         priority: 10
+        stages: [manual]
         name: ratchet_guard_test (raised ceiling, new entry, higher count and new allowlist turn red without owner note; shrink, reorder and new reasons stay green; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ratchet_guard_test.ps1
@@ -1663,6 +1776,7 @@ repos:
 
       - id: process-test
         priority: 10
+        stages: [manual]
         name: process_test (workflow file config/process.json - form, unique step ids, roles, skill names, protected zone against the tree, the hook entries and this filter; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/process_test.ps1
@@ -1672,6 +1786,7 @@ repos:
 
       - id: sprint-way-test
         priority: 10
+        stages: [manual]
         name: sprint_way_test (way of a work package from config/process.json - small or normal way per kind, risky, added only for new files, proof per check, plan lines, brief patterns against a commit; the zone exception case picks a free test from the zone itself; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_way_test.ps1
@@ -1679,6 +1794,7 @@ repos:
         files: ^(config/process\.json|scripts/dev/[^/]+_test\.ps1|scripts/dev/docker_[^/]*\.ps1|packages/core/build/workflows/tools/[^/]*\.ps1|scripts/(dev/(sprint_way_test)|lib/(git_sandbox|glob|process|sprint_way|test_common))\.ps1)$
       - id: sprint-evidence-test
         priority: 10
+        stages: [manual]
         name: sprint_evidence_test (checks, plan filing, approval, report and the check before a merge, with their diary lines; throwaway repo as main checkout, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_evidence_test.ps1
@@ -1687,6 +1803,7 @@ repos:
 
       - id: sprint-start-test
         priority: 10
+        stages: [manual]
         name: sprint_start_test (sprint start scripts - lead, lead release, brief, slot and the register library; throwaway repo with its own process file, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_start_test.ps1
@@ -1695,6 +1812,7 @@ repos:
 
       - id: sprint-merge-test
         priority: 10
+        stages: [manual]
         name: sprint_merge_test (merge of a work package into the integration branch - register, briefs, checks, measurement and GitHub runs from a file; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_merge_test.ps1
@@ -1703,6 +1821,7 @@ repos:
 
       - id: integ-head-test
         priority: 10
+        stages: [manual]
         name: integ_head_test (verdict on the head of an integration branch at GitHub - red, none or ok per run situation, fetch only without given runs, a failed fetch throws; invented runs, no network, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/integ_head_test.ps1
@@ -1711,6 +1830,7 @@ repos:
 
       - id: knowledge-check-test
         priority: 10
+        stages: [manual]
         name: knowledge_check_test (knowledge check against the real process file - new or reworded process sentence in knowledge, zone, -Staged, diff lines; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/knowledge_check_test.ps1
@@ -1719,6 +1839,7 @@ repos:
 
       - id: journal-test
         priority: 10
+        stages: [manual]
         name: journal_test (sprint diary - form, chain, hand entry, concurrent writing and filling in; invented lines in throwaway folders, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/journal_test.ps1
@@ -1727,6 +1848,7 @@ repos:
 
       - id: review-form-check-test
         priority: 10
+        stages: [manual]
         name: review_form_check_test (form of every check skill against the real process file, red case per missing part, result file head against lines; the real tree stays green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/review_form_check_test.ps1
@@ -1735,6 +1857,7 @@ repos:
 
       - id: sprint-integ-worktree-test
         priority: 10
+        stages: [manual]
         name: sprint_integ_worktree_test (integration folder of the sprint; throwaway repo as main checkout with an invented .env, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_integ_worktree_test.ps1
@@ -1743,6 +1866,7 @@ repos:
 
       - id: sprint-end-archive-test
         priority: 10
+        stages: [manual]
         name: sprint_end_archive_test (sprint end archive and handover file - nothing overwritten, moved or deleted; invented state, diary and backlog, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_archive_test.ps1
@@ -1751,6 +1875,7 @@ repos:
 
       - id: sprint-end-cleanup-test
         priority: 10
+        stages: [manual]
         name: sprint_end_cleanup_test (removing work folders at sprint end and the cleanup card - folders that must stay, verdict per target right before removal; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_cleanup_test.ps1
@@ -1759,6 +1884,7 @@ repos:
 
       - id: sprint-end-compare-test
         priority: 10
+        stages: [manual]
         name: sprint_end_compare_test (comparison of the rules on the machine with GitHub - one finding per deviation, nothing unreadable is green; invented answers, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_compare_test.ps1
@@ -1767,6 +1893,7 @@ repos:
 
       - id: sprint-end-numbers-test
         priority: 10
+        stages: [manual]
         name: sprint_end_numbers_test (measurement series and sprint numbers from invented runs, packages and diary lines; GitHub is a stand-in, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_numbers_test.ps1
@@ -1775,6 +1902,7 @@ repos:
 
       - id: names-test
         priority: 10
+        stages: [manual]
         name: names_test (names of skills, agents, scripts, workflows, jobs and checks are English - charset and blocked German word stems, the German stock list only shrinks; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/process_test.ps1 -NamesOnly
@@ -1790,6 +1918,7 @@ repos:
 
       - id: app-window-commit-guard-test
         priority: 10
+        stages: [manual]
         name: app_window_commit_guard_test (app file, app text and app_screens blocked without window, also after add+commit in one command; window open, other files, owner terminal and unchanged merged files stay free; same patterns as the hook; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/app_window_commit_guard_test.ps1
@@ -1798,6 +1927,7 @@ repos:
 
       - id: session-role-test
         priority: 10
+        stages: [manual]
         name: session_role_test (who is lead, work session, operator or other for the locks - new sign-in and register as the sprint scripts write them plus the old lists during the switch, the stricter reading wins, never throws, unreadable opens nothing; every reader asks it and no lock reads a source itself; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_role_test.ps1
@@ -1806,6 +1936,7 @@ repos:
 
       - id: rule-guards-test
         priority: 10
+        stages: [manual]
         name: rule_guards_test (owner charter locks - merge with UI change needs approval note, --no-verify, sub-session push, main/tag push needs owner note, merge into integ needs green GitHub runs, Proxmox only from the operator session; owner notes need the wording; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/rule_guards_test.ps1
@@ -1831,6 +1962,7 @@ repos:
 
       - id: inline-allowlist-lint-test
         priority: 10
+        stages: [manual]
         name: inline_allowlist_lint_test (fixed-value exception list in a lint turns the lint red; empty collectors, lists read from JSON, other names, tests and non-lint scripts stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/inline_allowlist_lint_test.ps1
@@ -1839,6 +1971,7 @@ repos:
 
       - id: owner-rules-hook-test
         priority: 10
+        stages: [manual]
         name: owner_rules_hook_test (charter locks through guard_gate.sh and the dispatcher - no-verify, sub-session push, push folder of the lead, main without owner note, merge without approval are denied, their counter-checks pass, a missing library denies; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/owner_rules_hook_test.ps1
@@ -1847,6 +1980,7 @@ repos:
 
       - id: lead-handover-guard-test
         priority: 10
+        stages: [manual]
         name: lead_handover_guard_test (a session start whose brief makes the new session the lead - /sprint-lead or /leitung, "du bist die Leitung", title [Leitung] - is denied; briefs that only mention the lead pass; invented hook input, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_handover_guard_test.ps1
@@ -1863,6 +1997,7 @@ repos:
 
       - id: hook-replay-test
         priority: 10
+        stages: [manual]
         name: hook_replay_test (old vs new hook on an invented transcript, -Check with an invented stamp; throwaway clones under a shield (dead proxy, ssh/docker/gh stand-ins, empty user folders), nothing changes in the main folder, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_replay_test.ps1
@@ -1871,21 +2006,16 @@ repos:
 
       - id: sprint-end-data-test
         priority: 10
+        stages: [manual]
         name: sprint_end_data_test (reading the lead's stand - phase of the sprint end, the notice for lage and release_ready, sources from a throwaway repo; invented data, no Docker, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_data_test.ps1
         pass_filenames: false
         files: ^scripts/(lib/(sprint_end|sprint_end_data|owner_vermerk|git_sandbox|session_role)|dev/sprint_end_data_test)\.ps1$
-      - id: register-sub-session-test
-        priority: 10
-        name: register_sub_session_test (-Clear only with -Id or -All, -Id never silently ignored, the last cleared session frees sub agents, the lead's sign-in time stays; throwaway main folder, no network)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/register_sub_session_test.ps1
-        pass_filenames: false
-        files: ^scripts/(register_sub_session|dev/register_sub_session_test)\.ps1$
 
       - id: answer-guard-test
         priority: 10
+        stages: [manual]
         name: answer_guard_test (a lead answer naming an owner command without its own one-line powershell block, pointing to a preview the turn did not open, announcing a wait / seeing a busy GitHub run without a live background task, or listing a real owner item under "Wartet auf dich" without a card or push notification is held, unless the same item was already reported within 2 hours (per-session note; missing or broken note = strict); with block, Artifact/SendUserFile or a live task it passes; invented transcripts, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/answer_guard_test.ps1
@@ -1894,6 +2024,7 @@ repos:
 
       - id: release-ready-test
         priority: 10
+        stages: [manual]
         name: release_ready_test (release-ready notice only when user-visible changes since the last tag are approved and ci, free-gates and genericity are green; infrastructure never triggers or blocks it; throwaway repo, no Docker, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_ready_test.ps1
@@ -1902,6 +2033,7 @@ repos:
 
       - id: release-overview-test
         priority: 10
+        stages: [manual]
         name: release_overview_test (version.yml job overview - version input, stand is main's head, ci, free-gates and genericity each with a full green run on this stand or the same tree (a missing run is red, also on a text-only stand), summary; every job only on main, input only via env, deploy key only in the push step; invented runs, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_overview_test.ps1
@@ -1910,6 +2042,7 @@ repos:
 
       - id: workflow-run-test
         priority: 10
+        stages: [manual]
         name: workflow_run_test (manual workflow start and rerun of failed jobs through the app - input check, dispatch body, exit codes, token in no output, no fallback to the owner's access; no script recommends gh workflow run or gh run rerun; no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_run_test.ps1
@@ -1918,6 +2051,7 @@ repos:
 
       - id: pr-merge-test
         priority: 10
+        stages: [manual]
         name: pr_merge_test (merge a pull request into main through the app and fast-forward the main checkout - lead only, state, draft, head and owner approval checked one by one, exit codes 0/1/2/3, journal line; no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/pr_merge_test.ps1
@@ -1928,6 +2062,7 @@ repos:
 
       - id: release-text-test
         priority: 10
+        stages: [manual]
         name: release_text_test (release text through the app - privacy_lint first, GET by tag then PATCH; no call on a finding, a bad tag or without the app key; token in no output; no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_text_test.ps1
@@ -1936,6 +2071,7 @@ repos:
 
       - id: routine-check-test
         priority: 10
+        stages: [manual]
         name: routine_check_test (app calendar against the routine list and skills - each deviation type red, foreign entries silent, unreadable store never green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/routine_check_test.ps1
@@ -1944,6 +2080,7 @@ repos:
 
       - id: layout-lint-test
         priority: 10
+        stages: [manual]
         name: layout_lint_test (rule L8 - mojibake in a text file turns red, real umlauts/euro/Korean stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/layout_lint_test.ps1
@@ -1952,6 +2089,7 @@ repos:
 
       - id: ui-literal-lint-test
         priority: 10
+        stages: [manual]
         name: ui_literal_lint_test (installer Telegram texts and seed SQL - fixed words turn red, catalog keys, lookups, comments and log lines stay green; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ui_literal_lint_test.ps1

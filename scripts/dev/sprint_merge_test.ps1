@@ -161,7 +161,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $wtMw $TA), "# a, im Merge geloest`n", $Utf8)
     Invoke-SandboxGit @('add', '-A') -Dir $wtMw; Invoke-SandboxGit @('commit', '-q', '-m', 'Merge main') -Dir $wtMw
     $r = Invoke-Prepare 'mw'
-    Assert-That ($r.Out -notmatch 'nichts, was nicht schon in main') 'arbeit_nur_im_merge_commit_kein_leerer_zweig'
+    Assert-That ($r.Code -ne 2 -and $r.Out -notmatch 'nichts, was nicht schon in main' -and $r.Out -match 'Prüfung vor dem Einspielen') 'arbeit_nur_im_merge_commit_kein_leerer_zweig'
     if ((Get-State 'mw') -ne 'fertig') { $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'mw' -State 'fertig' }
 
     $r = Invoke-Prepare 'p1' @('-Branch', 'feat/gibtsnicht')

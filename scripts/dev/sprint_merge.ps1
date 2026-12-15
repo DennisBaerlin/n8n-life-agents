@@ -65,11 +65,11 @@ try {
     # Inhalt statt Zahl der Commits: Ein Zweig, der nur main hereingeholt hat, traegt denselben Baum wie main; eine Konfliktloesung
     # im Merge-Commit dagegen aendert ihn und zaehlt als eigene Arbeit.
     if ($mh.Head) {
-        $own = [int]"$(Invoke-SprintGit $main @('rev-list', '--count', $head, "^$($mh.Head)"))".Trim()
+        $ownCount = [int]"$(Invoke-SprintGit $main @('rev-list', '--count', $head, "^$($mh.Head)"))".Trim()
         $null = & git -C $main diff --quiet $mh.Head $head 2>$null
         $same = $LASTEXITCODE -eq 0
         if (-not $same -and $LASTEXITCODE -ne 1) { throw "git diff $($mh.Ref) $Branch fehlgeschlagen (Exit $LASTEXITCODE)." }
-        if ($own -lt 1 -or $same) {
+        if ($ownCount -lt 1 -or $same) {
             Stop-SprintMerge "Zweig $Branch bringt nichts, was nicht schon in main ($($mh.Ref)) steht; keine Anfrage nötig. Platz freigeben: .\scripts\dev\sprint_slot.ps1 -Fertig -Paket $Package"
         }
     }

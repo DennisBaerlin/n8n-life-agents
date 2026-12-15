@@ -67,7 +67,7 @@ try {
     $have = 'Vorhandenes: scripts/lib/x.ps1 erweitert'
     Assert-Deny 'kurzer Plan ohne Zeilen: gesperrt' (Invoke-Hook $planGate '{"tool_input":{"plan":"kurz"}}') 'PLAN OHNE REVIEW-ZEILE'
     Assert-Deny 'ohne Review-Zeile' (Invoke-Hook $planGate (New-PlanPayload $have, 'Denkstufe: medium')) 'PLAN OHNE REVIEW-ZEILE'
-    foreach ($v in 'nicht noetig - nur Test', 'nicht nötig', 'ausstehend', 'keiner', 'Keine', 'offen', 'offen (Runde 1 läuft)', 'fehlt noch', 'TODO', 'tbd', '-') {
+    foreach ($v in 'nicht noetig - nur Test', 'nicht nötig', 'ausstehend', 'keiner', 'Keine', 'offen', 'offen (Runde 1 läuft)', 'fehlt noch', 'TODO', 'TODO später', 'tbd', '-', 'nicht nötig weil nur Doku', 'nicht geprüft', 'ausstehend bis Runde 1', 'kein Review') {
         Assert-Deny "Platzhalter '$v': gesperrt" (Invoke-Hook $planGate (New-PlanPayload "Plan-Reviewer: $v", $have, 'Denkstufe: medium')) 'KEIN PRUEF-ERGEBNIS'
     }
     foreach ($v in 'Keine Meldung (kurz, Runde 1)', 'Keine Funde (kurz, Runde 1)', 'Kein Fund', 'Offene Funde: 0, eingearbeitet', 'nichts gefunden, Runde 1') {

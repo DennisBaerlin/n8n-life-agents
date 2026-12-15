@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # PreToolUse-Waechter (Bash|PowerShell, hinter lib/guard_dispatch.ps1): die Sperren der Owner-Charta fuer Shell-Befehle aus
-# scripts/lib/rule_guards.ps1 (Invoke-RuleGuards): Abnahme vor Merge nach integ/main, keine umgangenen Gates, kein Push aus
+# scripts/lib/rule_guards.ps1 (Invoke-RuleGuards): Abnahme vor Merge nach main, Einspielen nach main nur mit Beleg, keine umgangenen Gates, kein Push aus
 # Unter-Sessions, Push der Leitung nur aus .claude/worktrees/lead-push, main/Tags nur mit Owner-Vermerk, Proxmox nur aus der
 # Operator-Session. Die Regeln und ihre Meldungen stehen in der Bibliothek; hier nur Eingabe lesen und deny schreiben.
 # Arbeitsordner des Befehls: cwd der Hook-Eingabe (Ordner der Session), sonst der Repo-Ordner dieses Hooks.

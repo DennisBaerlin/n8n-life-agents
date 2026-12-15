@@ -33,7 +33,7 @@ try {
   if (@(& git -C $top status --porcelain 2>$null).Count -gt 0) { exit 0 }
   $branch = [string](& git -C $top symbolic-ref --short -q HEAD 2>$null)
   if (-not $branch) { exit 0 }
-  # Nur Commits, die auf keinem Branch von origin liegen: ein Branch ab einem gepushten Sammel-Branch (integ/*) hat keine eigenen,
+  # Nur Commits, die auf keinem Branch von origin liegen: ein Branch ab einem anderen gepushten Branch hat keine eigenen,
   # auch wenn sein eigener Name auf dem Remote fehlt (frueher zaehlte dann alles ueber origin/main als fremde Last).
   $ahead = [int](& git -C $top rev-list --count HEAD --not --remotes=origin 2>$null)
   if ($LASTEXITCODE -ne 0 -or $ahead -lt 1) { exit 0 }

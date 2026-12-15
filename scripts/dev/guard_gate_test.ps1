@@ -382,12 +382,12 @@ try {
     Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value 'fuenf' -Encoding UTF8
     Invoke-SandboxGit @('commit', '-q', '-am', 'fuenf')
     Assert-True 'neuer Commit ueber origin/feat/a: block' ((Get-StopVerdict) -eq 'block')
-    Write-Host '(F) Branch ab einem gepushten Sammel-Branch:'
+    Write-Host '(F) Branch ab einem anderen gepushten Branch:'
     Invoke-SandboxGit @('push', '-q', 'origin', 'feat/a')
-    Invoke-SandboxGit @('checkout', '-q', '-b', 'integ/x', 'feat/a')
-    Invoke-SandboxGit @('push', '-q', 'origin', 'integ/x')
-    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/b', 'integ/x')
-    Assert-True 'neuer Branch ab gepushtem Sammel-Branch, ohne eigene Commits: still' ((Get-StopVerdict) -eq 'still') (Get-StopVerdict)
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'basis/x', 'feat/a')
+    Invoke-SandboxGit @('push', '-q', 'origin', 'basis/x')
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/b', 'basis/x')
+    Assert-True 'neuer Branch ab anderem gepushtem Branch, ohne eigene Commits: still' ((Get-StopVerdict) -eq 'still') (Get-StopVerdict)
     Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value 'sechs' -Encoding UTF8
     Invoke-SandboxGit @('commit', '-q', '-am', 'sechs')
     Assert-True 'derselbe Branch mit eigenem ungestempeltem Commit: block' ((Get-StopVerdict) -eq 'block')

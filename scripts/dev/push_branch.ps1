@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# push_branch.ps1 -- Push eines Arbeits- oder Integrations-Branches durch die Leitung (Skill /sprint-lead Abschnitt 3 *Hochladen*).
+# push_branch.ps1 -- Push eines Arbeits-Branches durch die Leitung (Skill /sprint-lead Abschnitt 3 *Hochladen*).
 # Pusht nur aus <Haupt-Checkout>\.claude\worktrees\lead-push (legt den Ordner an, stellt ihn losgeloest auf den Branch-Kopf).
 # Verweigert (Exit 2), wenn lead-push uncommittete Aenderungen hat, dort schon ein Push laeuft (Sperrdatei
 # <git-dir>/push_branch.lock mit PID), die Push-Sperre liegt (.claude/no_push.txt in lead-push oder im Haupt-Checkout), der Stempel
@@ -12,15 +12,15 @@
 # Kopfzeile und einen leeren Credential-Helfer, gh das Token als GH_TOKEN. Fehlt der App-Schluessel, verweigert das Skript (Exit 2);
 # einen Rueckfall auf den Owner-Zugang gibt es nicht. Ein GitHub-Remote per SSH wird verweigert (dort griffe der Schluessel des Owners).
 # Das Token steht in keiner Ausgabe und keinem Log (Hide-GitHubAppToken); ein Remote ausserhalb von github.com braucht kein Token.
-# Welche Laeufe: jeder Zweig nur ci; den grossen Lauf (free-gates, genericity) bringt die Anfrage integ/* -> main. -All startet
-# auf einem Arbeits-Zweig alle drei; auf integ/* wird es verweigert, ein Handstart liefe dort neben der Anfrage her.
+# Welche Laeufe: jeder Zweig nur ci; den grossen Lauf (free-gates, genericity) bringt seine Anfrage nach main. -All startet
+# alle drei schon vor der Anfrage.
 # Steht der Kopf schon auf GitHub, laedt git nichts hoch: `--porcelain` druckt dann keine Zeile <Kennung><Tab>... (sprachunabhaengig, anders
 # als der Text "Everything up-to-date"). Das Skript startet dann keinen Lauf, auch nicht mit -All, und nennt den Handstart.
 # Einen selbst angelegten DB-Test-Container baut es danach ab (scripts/bootstrap_test_db.ps1 -Down, gibt auch den Port frei):
 # Der Pre-Push-db_test laesst ihn sonst stehen, und mehrere stehende Test-DBs fuellten den Speicher. -KeepDb behaelt ihn fuer
 # mehrere Pushs hintereinander (Wiederverwendung nach Schema-Hash).
 #
-# Usage:  .\scripts\dev\push_branch.ps1 -Branch integ/s5 [-Remote origin] [-NoRuns] [-KeepDb]
+# Usage:  .\scripts\dev\push_branch.ps1 -Branch feat/thema [-Remote origin] [-NoRuns] [-KeepDb]
 #         .\scripts\dev\push_branch.ps1 -Branch feat/thema -All
 #         -RepoDir, -StampScript, -GhScript, -DbDownScript, -LogDir, -ReservationsFile, -InUsePorts, -AppDir, -TokenScript nur fuer den Test
 #         (scripts/dev/push_branch_test.ps1; -TokenScript gibt statt der App ein erfundenes Token aus).
@@ -61,7 +61,6 @@ if ($Branch -match '^(refs/heads/)?(main|master)$' -or $Branch -match '^(refs/ta
     Stop-Refused "Ziel '$Branch': nach main fuehrt nur eine Anfrage, Tags gehen nicht ueber dieses Skript (docs/reference/sessions.md Release-Ablauf)."
 }
 $Branch = $Branch -replace '^refs/heads/', ''
-if ($All -and $Branch -match '^integ/') { Stop-Refused "-All auf '$Branch': Die grossen Laeufe startet die Anfrage nach main; ohne -All aufrufen." }
 if (-not $RepoDir) { $RepoDir = $PSScriptRoot }
 if (-not $StampScript) { $StampScript = Join-Path $PSScriptRoot '..\privacy_outgoing.ps1' }
 
@@ -203,8 +202,7 @@ if (-not @($push.out | Where-Object { $_ -match '^[ +*-]\t' }).Count) {
 if ($NoRuns) { Write-Output 'Gepusht; Laeufe nicht gestartet (-NoRuns).'; exit 0 }
 $Workflows = @('ci')
 if ($All) { $Workflows = @('ci', 'free-gates', 'genericity'); $why = '-All' }
-elseif ($Branch -match '^integ/') { $why = 'Sammel-Zweig: free-gates und genericity startet die Anfrage nach main' }
-else { $why = 'Arbeits-Zweig: free-gates und genericity laufen gebuendelt an der Anfrage Sammel-Zweig -> main' }
+else { $why = 'free-gates und genericity laufen an der Anfrage nach main' }
 Write-Output "Laeufe: $($Workflows -join ', ') ($why)"
 $bad = 0
 foreach ($wf in $Workflows) {

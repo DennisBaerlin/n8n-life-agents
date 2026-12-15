@@ -20,7 +20,7 @@ Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`,
 6. Keine Option anbieten, die einem dieser Sätze widerspricht, auch nicht als Alternative.
 7. Entschiedenes nicht neu fragen; Owner-Aufträge nie verkleinern („alle“ heißt alle), Wortlaut unverändert in den Brief; nicht pessimistisch schätzen, parallelisieren.
 8. Fragen an den Owner: Karte und nummerierter Text, je mit Empfehlung; Klicks gebündelt am Anfang oder Ende; jeder Owner-Befehl als eigener einzeiliger `powershell`-Block zum Anklicken, jede Vorschau im selben Zug geöffnet; „ich warte“ nur mit lebender Hintergrund-Wache (Hook `answer_guard`). Rein technische Wahl ohne sichtbaren Unterschied entscheidet Claude nach Best Practice und nennt den Grund in einer Zeile; sonst mit einem Alltagsbeispiel fragen.
-9. Vor jedem Push Datenschutz-Prüfung mit Stempel und eigener Test-Container. Arbeits-Branches und integ pusht die Leitung dann ohne Rückfrage, sobald auch die Commit-Haken gelaufen sind; main, Merge, Tags, Release, Force-Push und Löschen von GitHub-Branches nur auf eigenes Owner-Wort; Unter-Sessions pushen nie.
+9. Vor jedem Push Datenschutz-Prüfung mit Stempel und eigener Test-Container. Arbeits-Branches pusht die Leitung dann ohne Rückfrage, sobald auch die Commit-Haken gelaufen sind; main, Merge, Tags, Release, Force-Push und Löschen von GitHub-Branches nur auf eigenes Owner-Wort; Unter-Sessions pushen nie.
 10. Belegen statt behaupten: Berichte und eigene Zustände selbst prüfen, sonst „laut Bericht“.
 11. Proxmox nur über die Operator-Session; schreibende Schritte bestätigt der Owner dort.
 12. Die Sperren schützen vor Vergessen, nicht vor Absicht; Abschottung (KI-Konto, Rulesets, verwaltete Einstellungen) hat der Owner abgelehnt.

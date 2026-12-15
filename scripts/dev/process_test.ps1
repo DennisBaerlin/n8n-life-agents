@@ -453,12 +453,10 @@ $ChainHooks = [ordered]@{
     'knowledge-check-test'       = @('config/process.json')
     'journal-test'               = @('config/process.json')
     'review-form-check-test'     = 'config/process.json', '.claude/skills/*/SKILL.md', '.claude/agents/*.md', 'scripts/*_stamp.ps1'
-    'sprint-integ-worktree-test' = @('config/process.json')
     'sprint-end-archive-test'    = @('config/process.json')
     'sprint-end-cleanup-test'    = @('config/process.json')
     'sprint-end-compare-test'    = @('config/process.json')
     'sprint-end-numbers-test'    = @('config/process.json')
-    'integ-head-test'            = @()
 }
 function Get-TestChain([string]$Test) {
     $seen = [ordered]@{}; $todo = [System.Collections.Generic.Queue[string]]::new(); $todo.Enqueue($Test)

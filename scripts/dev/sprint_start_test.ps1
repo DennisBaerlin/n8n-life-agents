@@ -154,23 +154,79 @@ try {
     $p1 = Get-TestPackage 'p1'
     Assert-That ($p1.bereit_at -and $p1.belegt_at -and $p1.laeuft_at -and $p1.fertig_at) '37_zeitstempel_fuer_d3'
 
-    # --- Abzweig vom Sammel-Zweig ---
+    # --- Abzweig immer main: origin/main, ohne Remote der lokale main; ein anderer Zweig vor main zaehlt nicht ---
     # Nach Ablauf der Frist kann der Port von p3 einer anderen Session gehoeren: -Fertig laesst deren Reservierung stehen.
     [IO.File]::WriteAllText($res, ([IO.File]::ReadAllText($res, $Utf8) -replace 's7-p3-dbtest', 'fremd-dbtest'), $Utf8)
     foreach ($p in 'p2', 'p3') { $null = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', $p, '-SessionId', $Lead) + $common) }
     Assert-That ([IO.File]::ReadAllText($res, $Utf8) -match 'fremd-dbtest' -and (Get-TestPackage 'p3').state -eq 'fertig') '37b_fremde_reservierung_bleibt'
-    Invoke-SandboxGit @('branch', 'integ/s7')
-    Invoke-SandboxGit @('checkout', '-q', 'integ/s7'); Write-SandboxFile 'a.txt' "a`n"; Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'integ')
+    Invoke-SandboxGit @('branch', 'rel/s7')
+    Invoke-SandboxGit @('checkout', '-q', 'rel/s7'); Write-SandboxFile 'a.txt' "a`n"; Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'anderer Zweig')
     Invoke-SandboxGit @('checkout', '-q', 'main')
-    $integHead = "$(& git -C $sandbox rev-parse integ/s7)".Trim()
     $null = Invoke-Cli 'sprint_brief' (@('-Paket', 'p4', '-SessionId', $Lead) + $briefArgs + $common)
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p4', '-SessionId', $Lead, '-InUsePorts', '') + $common)
     $d4 = Read-SprintBrief (Join-Path $sandbox '.claude\plans\s7\brief-p4.md')
-    Assert-That ($r.Code -eq 0 -and $r.Out -match 'source_branch: integ/s7' -and $d4.start.commit -eq $integHead) '38_abzweig_vom_sammel_zweig'
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'source_branch: main' -and $d4.start.commit -eq $mainHead) '38_abzweig_main_trotz_anderem_zweig'
     Write-SandboxFile 'b.txt' "b`n"; Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'main weiter')
+    # origin/main hinter dem lokalen main: Abzweig ist der Stand bei GitHub (so weit zuletzt geholt), nicht der lokale.
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/main', $mainHead)
     $null = Invoke-Cli 'sprint_brief' (@('-Paket', 'p5', '-SessionId', $Lead) + $briefArgs + $common)
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p5', '-SessionId', $Lead, '-InUsePorts', '') + $common)
-    Assert-That ($r.Code -ne 0 -and $r.Out -match 'enthält den Kopf von main nicht' -and (Get-TestPackage 'p5').state -eq 'bereit') '39_sammel_zweig_hinter_main_abgelehnt'
+    $d5 = Read-SprintBrief (Join-Path $sandbox '.claude\plans\s7\brief-p5.md')
+    Invoke-SandboxGit @('update-ref', '-d', 'refs/remotes/origin/main')
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'source_branch: origin/main' -and $d5.start.commit -eq $mainHead) '39_abzweig_origin_main'
+    $r = Invoke-Cli 'sprint_slot' (@('-MoveBase', '-Paket', 'p4', '-SessionId', $Lead) + $common)
+    Assert-That ($r.Code -ne 0) '39b_movebase_gibt_es_nicht_mehr'
+
+    # --- Brief erweitern (-Erweitern): nur offene Pakete, nur Leitung, keine Datei eines anderen offenen Pakets ---
+    $diaryFile = Join-Path $sandbox '.claude\sprint\tagebuch.md'
+    $ext = { param($P, $Files, $Sid = $Lead) Invoke-Cli 'sprint_brief' (@('-Erweitern', '-Paket', $P, '-Dateien', $Files, '-SessionId', $Sid) + $common) }
+    $b4 = Join-Path $sandbox '.claude\plans\s7\brief-p4.md'; $b5 = Join-Path $sandbox '.claude\plans\s7\brief-p5.md'
+    $r = & $ext 'p4' 'docs/neu.md' $Other  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'nicht als Sprint-Leitung' -and @((Read-SprintBrief $b4).files) -notcontains 'docs/neu.md') 'e01_nicht_leitung_abgelehnt'  # lint-ignore: erfundener Pfad
+    $r = & $ext 'p4' 'docs/neu.md,config/*.json,.claude/rules/neu.md'
+    $d4 = Read-SprintBrief $b4
+    Assert-That ($r.Code -eq 0 -and @($d4.files) -contains 'docs/neu.md' -and (Test-SprintBrief $b4) -and (Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's7' -Paket 'p4')) 'e02_belegtes_paket_erweitert_brief_und_fingerabdruck'  # lint-ignore: erfundener Pfad
+    if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
+    Assert-That ((@($d4.protected_files) -join ',') -eq 'CLAUDE.md,.claude/rules/neu.md') 'e03_zone_nur_einzeln_genannt'
+    $rows = @(if ([IO.File]::Exists($diaryFile)) { [IO.File]::ReadAllLines($diaryFile, $Utf8) })
+    Assert-That (@($rows | Where-Object { $_ -cmatch "^- .* \| Erweiterung \| s7-p4 \| ${Lead}: docs/neu\.md, config/\*\.json, \.claude/rules/neu\.md \| [0-9a-f]{12}\z" }).Count -eq 1) 'e04_tagebuch_zeile_erweiterung'
+    $r = & $ext 'p5' 'config/*'
+    Assert-That ($r.Code -eq 0 -and @((Read-SprintBrief $b5).files) -contains 'config/*') 'e05_muster_ohne_gemeinsame_datei_in_main_frei'
+    $r = & $ext 'p5' 'docs/neu.md'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'offenen Paket p4') 'e06_pfad_gegen_pfad_abgelehnt'
+    $r = & $ext 'p5' 'docs/*.md'
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'offenen Paket p4') 'e07_muster_gegen_woertlichen_pfad_abgelehnt'
+    $null = & $ext 'p4' 'b*.txt'
+    $r = & $ext 'p5' '*.txt'
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'offenen Paket p4 \(Muster b\*\.txt\)') 'e08_muster_mit_gemeinsamer_datei_in_main_abgelehnt'
+    $keep = [IO.File]::ReadAllBytes($b5)
+    [IO.File]::WriteAllText($b5, ([regex]'AUFGABE_X').Replace([IO.File]::ReadAllText($b5, $Utf8), 'AUFGABE_Z', 1), $Utf8)
+    $r = & $ext 'p5' 'docs/p5.md'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'von Hand') 'e09_brief_von_hand_geaendert_abgelehnt'
+    [IO.File]::WriteAllBytes($b5, $keep)
+    $r = & $ext 'p3' 'docs/p3.md'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'nicht offen') 'e10_nie_gestartet_ohne_zweig_nicht_offen'
+    # p1: fertig, mit Zweig, der eigene Commits hat (nicht in main).
+    Invoke-SandboxGit @('checkout', '-q', 'feat/p1'); Write-SandboxFile 'p1.txt' "p1`n"; Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'p1')
+    Invoke-SandboxGit @('checkout', '-q', 'main')
+    $p1Head = "$(& git -C $sandbox rev-parse feat/p1)".Trim()
+    $r = & $ext 'p1' 'docs/p1.md'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'nicht offen') 'e11_fertig_ohne_einspielen_zeile_verworfen_nicht_offen'
+    . (Join-Path $PSScriptRoot '..\lib\journal.ps1')
+    $null = Add-JournalLine $sandbox 'Einspielen' "s7-p1 $($p1Head.Substring(0, 12))" 'Anfrage nach main vorbereitet (erfunden)'
+    $null = Add-JournalLine $sandbox 'Einspielen' 's7-p3 0123456789ab' 'Zeile ohne Zweig im Register (erfunden)'
+    $r = & $ext 'p3' 'docs/p3.md'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'nicht offen') 'e12_mit_einspielen_zeile_aber_ohne_zweig_nicht_offen'
+    $r = & $ext 'p1' 'docs/p1.md'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -eq 0 -and @((Read-SprintBrief $briefPath).files) -contains 'docs/p1.md') 'e13_fertig_mit_offener_anfrage_erweiterbar'  # lint-ignore: erfundener Pfad
+    if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
+    $r = & $ext 'p4' 'docs/p1.md'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'offenen Paket p1') 'e14_datei_eines_fertigen_pakets_mit_offener_anfrage_abgelehnt'
+    Invoke-SandboxGit @('merge', '-q', '--no-edit', 'feat/p1')
+    $r = & $ext 'p1' 'docs/p1b.md'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'nicht offen') 'e15_eingespielt_nicht_offen'
+    $r = & $ext 'p4' 'docs/p1.md'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -eq 0) 'e16_datei_eines_eingespielten_pakets_wieder_frei'
 
     # --- Sperre des Registers: ein zweiter Prozess haelt den Mutex, lebend und dann beendet ---
     $holdScript = Join-Path $root 'hold.ps1'; $flag = Join-Path $root 'held.txt'
@@ -205,7 +261,6 @@ try {
             (New-OldEntry 'alt1' 'laeuft'), (New-OldEntry 'alt2' 'belegt')) }
     [IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\s6.json'), ($old | ConvertTo-Json -Depth 5), $Utf8)
     $null = Invoke-Cli 'sprint_lead' (@('-Anmelden', '-Sprint', 's8', '-SessionId', $Lead, '-MainRoot', $sandbox))
-    Invoke-SandboxGit @('branch', '-f', 'integ/s8', 'main')
     $null = Invoke-Cli 'sprint_brief' (@('-Paket', 'p6', '-SessionId', $Lead) + $briefArgs + $common)
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p6', '-SessionId', $Lead, '-InUsePorts', '') + $common)
     Assert-That ($r.Code -ne 0 -and $r.Out -match 's6/alt1') '48_frueherer_sprint_zaehlt_mit'

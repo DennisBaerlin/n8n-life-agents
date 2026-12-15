@@ -51,16 +51,6 @@
         ]
       },
       {
-        "matcher": "mcp__ccd_session_mgmt__set_session_title|mcp__ccd_session_mgmt__clear_session|mcp__ccd_session_mgmt__archive_session|mcp__ccd_sidebar__set_pinned",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/sprint_end_guard.ps1\"",
-            "timeout": 60
-          }
-        ]
-      },
-      {
         "matcher": "Edit|Write|NotebookEdit",
         "hooks": [
           {
@@ -133,11 +123,6 @@
           {
             "type": "command",
             "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/scripts/dev/answer_guard.ps1\"",
-            "timeout": 30
-          },
-          {
-            "type": "command",
-            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/scripts/dev/sprint_end_stop.ps1\"",
             "timeout": 30
           }
         ]

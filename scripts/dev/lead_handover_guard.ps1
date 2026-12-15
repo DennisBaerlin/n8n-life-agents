@@ -57,12 +57,11 @@ if (-not $LeadId) {
 }
 if (-not $LeadId -or $LeadId -ne $self) { Complete-Start }
 
-$check = if ($main) { "& '" + (Join-Path $main 'scripts\dev\sprint_end_check.ps1') + "'" } else { '.\scripts\dev\sprint_end_check.ps1' }
 try {
     . (Join-Path $PSScriptRoot '..\lib\sprint_end_order.ps1')
     if (-not $StandFile) { $StandFile = Join-Path $main '.claude\plans\leitung-stand.md' }
     $since = if ($LeadSince) { [datetime]::Parse($LeadSince, [cultureinfo]::InvariantCulture) } else { $null }
-    $block = Get-SprintOrderStartBlock $ti (Read-SprintOrderText $StandFile) $since $check
+    $block = Get-SprintOrderStartBlock $ti (Read-SprintOrderText $StandFile) $since
 } catch {
     Write-Deny "EIN-SPRINT-SPERRE: Die Pruefung ist nicht lesbar ($($_.Exception.Message)). Nicht umgehen; der Leitung bzw. dem Owner melden."
 }

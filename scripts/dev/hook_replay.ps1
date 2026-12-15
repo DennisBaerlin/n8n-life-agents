@@ -60,7 +60,6 @@ $Adapters = [ordered]@{
     '.claude/hooks/dev_cycle_guard.ps1'       = @{ Tools = '^(Bash|PowerShell|Edit|Write|NotebookEdit)$'; Call = 'Param:HookInput' }
     '.claude/hooks/enforce_owner_window.ps1'  = @{ Tools = $shell; Call = 'Param:HookInput' }
     '.claude/hooks/enforce_app_window.ps1'    = @{ Tools = '^(Bash|PowerShell|Edit|Write|NotebookEdit)$'; Call = 'Param:HookInput' }
-    '.claude/hooks/sprint_end_guard.ps1'      = @{ Tools = '^(Bash|PowerShell|Edit|Write|NotebookEdit|mcp__ccd_session_mgmt__set_session_title|mcp__ccd_session_mgmt__clear_session|mcp__ccd_session_mgmt__archive_session|mcp__ccd_sidebar__set_pinned)$'; Call = 'Param:HookInput'; LeadOnly = $true }
     'scripts/dev/lead_handover_guard.ps1'     = @{ Tools = '^mcp__ccd_session__start_session$'; Call = 'Param:Json' }
     'scripts/dev/notify_command_guard.ps1'    = @{ Tools = '^(AskUserQuestion|PushNotification)$'; Call = 'Param:Json' }
     '.claude/hooks/enforce_preview_review.ps1' = @{ Tools = '^(SendUserFile|AskUserQuestion|mcp__claude-artifacts__publish_files)$'; Call = 'Param:HookInput' }
@@ -81,7 +80,6 @@ $NoReplay = [ordered]@{
     '.claude/hooks/guard_gate.sh'            = 'Tor vor den Waechtern, entscheidet nichts selbst (Test: guard_gate_test.ps1)'
     '.claude/hooks/lib/guard_dispatch.ps1'   = 'Verteiler, entscheidet nichts selbst (Test: guard_gate_test.ps1)'
     'scripts/dev/release_ready.ps1'          = 'blendet der Leitung nur den Release-Stand ein, entscheidet nichts'
-    'scripts/dev/sprint_end_stop.ps1'        ='entscheidet nach dem heutigen Stand, Tagebuch und Archiv, nicht nach dem Protokoll (Test: sprint_end_stop_test.ps1)'
 }
 # Was die Probe je Sperre nicht nachstellt (feste Zeile in Bericht und Vermerk): Urteile, die an GitHub, Live-Stand, Docker,
 # App-Sitzungen oder einer anderen Rolle als der Leitung haengen, fallen ohne Zugang in alt und neu gleich aus. Diese Stellen
@@ -93,7 +91,6 @@ $NotReplayed = [ordered]@{
     '.claude/hooks/dev_cycle_guard.ps1'       = 'Laeufe, Tags und Remote-Stand von GitHub (main_push_guard, release_pin_guard, privacy_outgoing: in alt und neu gesperrt)'
     '.claude/hooks/enforce_owner_window.ps1'  = 'nichts'
     '.claude/hooks/enforce_app_window.ps1'    = 'nichts'
-    '.claude/hooks/sprint_end_guard.ps1'      = 'das Urteil nach einem Uebergabe-Treffer: App-Sitzungen, Zweige auf GitHub, Docker, Live-Version, Memory-Ordner (in alt und neu nicht lesbar)'
     'scripts/dev/lead_handover_guard.ps1'     = 'nichts'
     'scripts/dev/notify_command_guard.ps1'    = 'laufende GitHub-Laeufe (in alt und neu: keiner aktiv)'
     '.claude/hooks/enforce_preview_review.ps1' = 'nichts'

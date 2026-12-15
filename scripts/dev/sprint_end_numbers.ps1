@@ -2,7 +2,6 @@
 # sprint_end_numbers.ps1 -- Sprint-Ende: rechnet die fehlenden Messpunkte nach und zeigt die Zahlen zu Tempo und Auslastung. Nach
 # jedem Einspielen aufrufen, nicht erst am Sprint-Ende: Ein Lauf kostet einen Abruf, ohne Anmeldung gehen 60 je Stunde, 10 bleiben
 # frei. Fehlt etwas, holt der naechste Aufruf (eine Stunde spaeter) den Rest. Reihe und Ergebnis liegen im Haupt-Checkout unter .local.
-# Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
 # Bibliothek: scripts/lib/sprint_end_numbers.ps1. Test: scripts/dev/sprint_end_numbers_test.ps1.
 # Usage: .\scripts\dev\sprint_end_numbers.ps1 [-Record] [-NoFetch]
 #        -Record schreibt je Fund eine Zeile ins Backlog und legt numbers.txt fuer die Uebergabe ab; ohne ist der Lauf eine Probe. -NoFetch liest GitHub nicht (zu Laeufen dann

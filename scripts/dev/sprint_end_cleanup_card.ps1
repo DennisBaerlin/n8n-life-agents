@@ -2,7 +2,6 @@
 # sprint_end_cleanup_card.ps1 -- Sprint-Ende: die Liste zum Aufraeumen (Sessions, Arbeitsordner, Zweige lokal und bei GitHub). Zeigt nur
 # an; einen Arbeitsordner entfernt allein scripts/dev/sprint_end_remove_worktree.ps1. Die Liste liegt danach auch als cleanup.txt im
 # Sprint-Archiv: Ohne sie schreibt sprint_end_archive.ps1 keine Uebergabe.
-# Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
 # Bibliothek: scripts/lib/sprint_end_cleanup.ps1. Test: scripts/dev/sprint_end_cleanup_test.ps1.
 # Usage: .\scripts\dev\sprint_end_cleanup_card.ps1 [-LeadId local_...] [-NoFetch] [-Sprint s12]
 #        -NoFetch nimmt den zuletzt geholten Stand von GitHub. -Sprint ueberschreibt die Zeile "Sprint:" des Stands.

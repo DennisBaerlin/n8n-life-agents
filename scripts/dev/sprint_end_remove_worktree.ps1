@@ -7,7 +7,6 @@
 # Mit -Remove je Ordner: Plan-Dateien, die es nur dort gibt, nach .local/sprint-archive/<sprint>/worktrees/ kopieren und vergleichen,
 # dann git worktree remove ohne --force, dann die eingespielten Zweige des Ordners mit branch -d. Zweige bei GitHub fasst es nie an.
 # Jeder Ordner bekommt sein eigenes Urteil; ein bleibender Ordner oder ein Fehler bei einem haelt die uebrigen nicht auf.
-# Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
 # Bibliothek: scripts/lib/sprint_end_cleanup.ps1. Test: scripts/dev/sprint_end_cleanup_test.ps1.
 # Usage: .\scripts\dev\sprint_end_remove_worktree.ps1 -Path <Ordner>[,<Ordner>...]              (Probelauf)
 #        .\scripts\dev\sprint_end_remove_worktree.ps1 -Path <Ordner>[,<Ordner>...] -Remove

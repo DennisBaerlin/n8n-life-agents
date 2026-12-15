@@ -3,7 +3,6 @@
 # daraus die Uebergabe-Datei (.claude/sprint/handover.md). Kopiert nur: nichts wird verschoben, geloescht oder im Archiv ueberschrieben;
 # eine geaenderte Quelle bekommt eine weitere Kopie (~2, ~3). Das Tagebuch laeuft als eine Datei ueber alle Sprints weiter, den Stand
 # schreibt die naechste Sprint-Leitung neu. Alles bleibt ausserhalb des Repos. Dot-sourcen; Einstieg scripts/dev/sprint_end_archive.ps1.
-# Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
 . (Join-Path $PSScriptRoot 'sprint_end_common.ps1')
 . (Join-Path $PSScriptRoot 'journal.ps1')   # Test-Journal
 

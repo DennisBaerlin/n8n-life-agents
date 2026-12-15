@@ -2,7 +2,6 @@
 # sprint_end_cleanup.ps1 -- urteilt je Arbeitsordner, ob er ohne Verlust weg kann, und stellt die Aufraeum-Karte zusammen.
 # Loescht selbst nichts. Dot-sourcen; Einstiege scripts/dev/sprint_end_remove_worktree.ps1 und sprint_end_cleanup_card.ps1.
 # Im Zweifel bleibt ein Ordner: Was nicht feststellbar ist, ist ein Grund.
-# Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
 . (Join-Path $PSScriptRoot 'sprint_end_common.ps1')
 . (Join-Path $PSScriptRoot 'sprint_end_data.ps1')   # Sessions, Arbeitsordner und Zweige: ein Weg, sie zu lesen
 

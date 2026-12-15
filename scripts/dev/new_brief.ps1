@@ -54,8 +54,7 @@ if (@(Get-SprintOrderMentions $Kuerzel).Count) {
     $current = Get-SprintOrderNumber (Read-SprintOrderText $StandFile)
     if ($null -eq $current) { Write-Error "$($script:SprintOrderTag): Kein Stand mit Zeile 'Sprint: S<n>' ($StandFile); ohne ihn laesst sich nicht pruefen, ob der Brief zum laufenden Sprint gehoert. Kein Brief erzeugt."; exit 1 }
     $foreign = Get-ForeignSprint $sprintLabels $current
-    $check = "& '" + (Join-Path $main 'scripts\dev\sprint_end_check.ps1') + "'"
-    if ($null -ne $foreign) { Write-Error ((Get-SprintOrderForeignMessage $foreign $current 'Dieser Brief' $check) + ' Kein Brief erzeugt.'); exit 1 }
+    if ($null -ne $foreign) { Write-Error ((Get-SprintOrderForeignMessage $foreign $current 'Dieser Brief') + ' Kein Brief erzeugt.'); exit 1 }
 }
 if (-not $LeadFile) { $LeadFile = Join-Path $main '.claude\lead_session.txt' }
 if (-not $ReservationsFile) { $ReservationsFile = Get-SlotReservationFile }

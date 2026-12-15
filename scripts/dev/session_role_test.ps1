@@ -132,7 +132,7 @@ try {
 # Leser: Diese Sperren fragen die Rolle hier ab und lesen keine Quelle selbst (eine Quelle, eine Lesart; die alten Dateien
 # fallen spaeter, ein vergessener Leser schaltete sich dann still ab).
 $readers = '.claude/hooks/enforce_sub_session_questions.ps1', '.claude/hooks/enforce_wait_bound.ps1', '.claude/hooks/sub_session_stamp_gate.ps1',
-    '.claude/hooks/sprint_end_guard.ps1', 'scripts/lib/rule_guards.ps1', 'scripts/dev/answer_guard.ps1', 'scripts/dev/release_ready.ps1',
+    'scripts/lib/rule_guards.ps1', 'scripts/dev/answer_guard.ps1', 'scripts/dev/release_ready.ps1',
     'scripts/dev/hook_replay.ps1'
 $ownRead = "Join-Path[^\r\n]*'[^'\r\n]*(lead_session\.txt|sub_sessions\.txt|lead\.json)'"
 foreach ($r in $readers) {

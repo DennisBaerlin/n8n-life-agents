@@ -60,7 +60,7 @@ Lage beim Laden (Skript `scripts/dev/lage.ps1`, läuft vor dem Lesen dieses Skil
 
 ## 4. Sprint-Ende: Checkliste, Übergabe zuletzt
 
-Die Zeile `Sprint-Ende: <Get-Date>` im Stand beginnt die Checkliste. `.\scripts\dev\sprint_end_check.ps1` nennt je Schritt OK oder OFFEN mit Fund; der Hook sperrt Archivieren (6) bis 1–5, das Memory (7) bis 1–6 und jede Übergabe (Titel ohne `[Leitung]`, Abpinnen, Leeren, `register_sub_session.ps1 -Handover`) bis 1–7. Befehle und Grenzen → sessions.md *Sprint-Ende*.
+Die Zeile `Sprint-Ende: <Get-Date>` im Stand beginnt das Sprint-Ende; Ablauf und Skripte → `/sprint-lead` Abschnitt 7, Fallen → sessions.md *Sprint-Ende*.
 
 1. **Nachschau** nach dem Tag in den Stand, danach im Tagebuch `Erledigt: Nachschau <Tag>` (sessions.md *Release-Ablauf* 10); live läuft der neueste Tag (*Release-Ablauf* 9, `live_update.ps1`).
 2. **Sessions:** Unter- und Routine-Sessions (🔔) auf das Ja des Owners archivieren (weiterlaufende vorher `detach_session`), sonst im Stand `bleibt: <Grund>`.
@@ -72,4 +72,4 @@ Die Zeile `Sprint-Ende: <Get-Date>` im Stand beginnt die Checkliste. `.\scripts\
 8. **Übergabe:** erst jetzt; die neue Leitung startet der Owner (sessions.md).
 ## 5. Vorlagen: Stand und Tagebuch
 
-Vorlage mit den Markern, die `sprint_end_check.ps1` liest, und die Tagebuch-Zeile → sessions.md *Stand-Datei*. Der Stand bleibt unter 15 KB (die Lage warnt darüber); er sagt, was jetzt gilt, nicht wie es dazu kam.
+Vorlage mit den Markern, die `scripts/lib/sprint_end.ps1` liest, und die Tagebuch-Zeile → sessions.md *Stand-Datei*. Der Stand bleibt unter 15 KB (die Lage warnt darüber); er sagt, was jetzt gilt, nicht wie es dazu kam.

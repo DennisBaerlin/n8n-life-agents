@@ -2,8 +2,8 @@
 # Traegt Sessions fuer die Leitungs-Hooks ein. Beide Dateien liegen gitignored im Haupt-Checkout. -Clear traegt aus und verlangt
 # ausdruecklich, wen: -Clear -Id <local_...> nur diese eine Unter-Session, -Clear -All (Sprint-Ende, Schritt 5) das ganze Register.
 # -Clear allein bricht ab (es leerte frueher still alles, auch bei -Id). Wird das Register leer, haengt -Clear der Leitungs-Datei
-# no-starts an (Unteragenten bleiben frei); die Datei selbst bleibt, damit die Sperre der Uebergabe (sprint_end_guard.ps1)
-# die Leitung weiter erkennt. Erst -Handover loescht sie, und nur wenn scripts/dev/sprint_end_check.ps1 alle Schritte 1-7 gruen meldet.
+# no-starts an (Unteragenten bleiben frei); die Datei selbst bleibt, damit die Sperren die Leitung weiter erkennen. Erst -Handover
+# loescht sie (Sprint-Ende nach /sprint-lead Abschnitt 7).
 # -Id gilt nur mit -Clear oder allein (Eintragen); mit -Lead/-NoStarts/-Handover bricht das Skript ab, statt -Id zu ignorieren.
 # Die Eintraege wirken ab dem naechsten Tool-Aufruf der betroffenen Session; wo die Hooks liegen muessen:
 # docs/reference/sessions.md, "Sessions ansprechen".
@@ -12,7 +12,7 @@
 #   -Lead    die aufrufende Session ist Leitung (Kennung aus CLAUDE_CODE_HOST_SESSION_ID): Bis zur ersten Unter-Session sperrt
 #            .claude/hooks/enforce_lead_start_first.ps1 ihre Unteragenten, weil deren Meldung jeden start_session blockiert.
 #   -NoStarts  Sprint ohne Unter-Sessions: gibt der Leitung Unteragenten frei.
-#   -Handover  die Leitung gibt ab: loescht die Leitungs-Datei (letzter Schritt der Sprint-Ende-Checkliste).
+#   -Handover  die Leitung gibt ab: loescht die Leitungs-Datei (letzter Schritt des Sprint-Endes).
 #
 # Usage:  .\scripts\register_sub_session.ps1 -Lead
 #         .\scripts\register_sub_session.ps1 -Id local_...
@@ -28,7 +28,7 @@ param(
     [switch]$Clear,
     [switch]$All,
     [switch]$Handover,
-    [string]$MainRoot   # nur fuer den Test (scripts/dev/sprint_end_guard_test.ps1): Ordner statt des Haupt-Checkouts
+    [string]$MainRoot   # nur fuer den Test (scripts/dev/register_sub_session_test.ps1): Ordner statt des Haupt-Checkouts
 )
 
 $ErrorActionPreference = 'Stop'
@@ -79,8 +79,6 @@ if ($Clear) {
 }
 if ($Handover) {
     if (-not (Test-Path $leadFile)) { Write-Host 'Keine Leitung eingetragen.' -ForegroundColor Yellow; exit 0 }
-    & (Join-Path $PSScriptRoot 'dev\sprint_end_check.ps1') -Upto 7
-    if ($LASTEXITCODE -ne 0) { throw 'Die Sprint-Ende-Pruefung ist nicht gruen: keine Uebergabe (Befund oben).' }
     Remove-Item $leadFile -Force
     foreach ($f in $file) { if (Test-Path $f) { Remove-Item $f -Force } }
     Write-Host 'Leitung ausgetragen: Uebergabe.' -ForegroundColor Green

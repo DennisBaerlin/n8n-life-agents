@@ -399,9 +399,10 @@ function Test-SprintBriefUnchanged([string]$MainRoot, [string]$Sprint, [string]$
 
 # Abzweig: immer main, und zwar origin/main (Stand bei GitHub, so weit zuletzt geholt), ohne Remote der lokale main. Jedes Paket geht
 # als eigene Anfrage nach main. Grenze: kein Abruf hier; hinkt origin/main hinter GitHub her, holt die Session main vor der Anfrage
-# herein (Punkt main der Pruefung, scripts/lib/sprint_evidence.ps1).
+# herein (Punkt main der Pruefung, scripts/lib/sprint_evidence.ps1). Branch ist immer 'main': start_session nimmt als source_branch
+# nur einen lokalen Zweig, 'origin/main' ist keiner; der Commit kommt trotzdem von origin/main.
 function Get-SprintBase([string]$Main, [string]$Sprint) {
-    foreach ($b in @(@{ Ref = 'refs/remotes/origin/main'; Name = 'origin/main' }, @{ Ref = 'refs/heads/main'; Name = 'main' })) {
+    foreach ($b in @(@{ Ref = 'refs/remotes/origin/main'; Name = 'main' }, @{ Ref = 'refs/heads/main'; Name = 'main' })) {
         $commit = "$(& git -C $Main rev-parse --verify --quiet "$($b.Ref)^{commit}" 2>$null)".Trim()
         if ($LASTEXITCODE -eq 0 -and $commit -match '^[0-9a-f]{40}$') { return [pscustomobject]@{ Branch = $b.Name; Commit = $commit } }
     }

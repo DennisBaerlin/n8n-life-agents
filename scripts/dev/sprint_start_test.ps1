@@ -173,7 +173,7 @@ try {
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p5', '-SessionId', $Lead, '-InUsePorts', '') + $common)
     $d5 = Read-SprintBrief (Join-Path $sandbox '.claude\plans\s7\brief-p5.md')
     Invoke-SandboxGit @('update-ref', '-d', 'refs/remotes/origin/main')
-    Assert-That ($r.Code -eq 0 -and $r.Out -match 'source_branch: origin/main' -and $d5.start.commit -eq $mainHead) '39_abzweig_origin_main'
+    Assert-That ($r.Code -eq 0 -and $r.Out -match '(?m)source_branch: main\r?$' -and $r.Out -notmatch 'source_branch: origin/' -and $d5.start.branch -ceq 'main' -and $d5.start.commit -eq $mainHead) '39_abzweig_commit_von_origin_main_name_main'
     $r = Invoke-Cli 'sprint_slot' (@('-MoveBase', '-Paket', 'p4', '-SessionId', $Lead) + $common)
     Assert-That ($r.Code -ne 0) '39b_movebase_gibt_es_nicht_mehr'
 

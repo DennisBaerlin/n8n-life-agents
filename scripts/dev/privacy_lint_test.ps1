@@ -204,6 +204,27 @@ Assert-Word 'Grossschreibung' $true 'ZAUBERWORT steht hier'
 Assert-Word 'laengeres Wort' $false 'die Zauberwortliste und die Zauberworte'
 Assert-Word 'Wort mit gleichem Ende' $false 'das Ueberzauberwort bleibt'
 
+Write-Host 'privacy_lint_test: Benutzerpfade in jeder Schreibweise'
+# (7c) Baum und Text-Modus (Probe-Berichte laufen ueber -TextFile). Pfade zusammengesetzt, damit diese Datei sich selbst nicht meldet.
+function Assert-UserPath([string]$Name, [bool]$ExpectFail, [string]$Text) {
+    $r = New-TestRepo $Text
+    Write-Utf8 (Join-Path $r '.env') $RealEnv
+    Write-Utf8 (Join-Path $r '.local\privacy_denylist.txt') "Zauberwort`n"
+    Assert-Lint "Baum: $Name" $ExpectFail (Invoke-TestLint $r)
+    $file = Join-Path $r '.local\text.txt'
+    Write-Utf8 $file "$Text`n"
+    Assert-Lint "Text: $Name" $ExpectFail (Invoke-TestLint $r @{} @('-TextFile', $file))
+    Remove-TestRepo $r
+}
+$usersSeg = 'Us' + 'ers'
+Assert-UserPath 'Laufwerk-Pfad' $true ('log in C:\' + $usersSeg + '\probe\x.txt')
+Assert-UserPath 'Git-Bash-Pfad' $true ('cd /c/' + $usersSeg + '/probe/repo')
+Assert-UserPath 'Git-Bash-Pfad in Anfuehrung' $true ('"/d/' + $usersSeg + '/probe"')
+Assert-UserPath 'WSL-Pfad' $true ('ls /mnt/c/' + $usersSeg + '/probe')
+Assert-UserPath 'Systempfad bleibt frei' $false 'ls /usr/local/bin'
+Assert-UserPath 'URL mit Benutzer-Segment bleibt frei' $false ('siehe https://example.com/a/' + $usersSeg + '/b')
+Assert-UserPath 'Pfad ohne Namen bleibt frei' $false ('C:\' + $usersSeg + '\<name>')
+
 Write-Host 'privacy_lint_test: Binaerdateien und Branch-Namen'
 # (9) Binaerdateien nur in den erlaubten Ablagen; PDF und Excel werden gelesen
 Add-Type -AssemblyName System.IO.Compression.FileSystem

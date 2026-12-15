@@ -281,7 +281,7 @@ try {
     $null = Get-HookCalls
     $r = Invoke-Merge 'ka'; $kaMerge = Get-Head $integ; $ka12 = $kaMerge.Substring(0, 12)
     $last = $r.Last
-    $want = "Eingespielt, aber Tests rot, integ/$S nicht hochladen: feat/ka in integ/$S ($ka12), prek Exit 1 (Meldungen oben); Ursache in $S-ka oder im Zusammenspiel mit integ. Tagebuch: Red integ/$S $ka12 lokal, die Lage-Anzeige zeigt es bis zu einem grünen Lauf. Weiter für ka: 1. die Reparatur als neuen Commit im Zweig feat/ka; 2. den Zweig hochladen lassen: .\scripts\dev\push_branch.ps1 -Branch feat/ka; 3. den ci-Lauf des Zweigs grün abwarten; 4. erneut einspielen: .\scripts\dev\sprint_merge.ps1 -Sprint $S -Package ka"
+    $want = "Eingespielt, aber Tests rot, integ/$S nicht hochladen: feat/ka in integ/$S ($ka12), prek Exit 1 (Meldungen oben); Ursache in $S-ka oder im Zusammenspiel mit integ. Tagebuch: Red integ/$S $ka12 lokal, das nächste Einspielen auf diesen Kopf prüft ab hier neu. Weiter für ka: 1. die Reparatur als neuen Commit im Zweig feat/ka; 2. den Zweig hochladen lassen: .\scripts\dev\push_branch.ps1 -Branch feat/ka; 3. den ci-Lauf des Zweigs grün abwarten; 4. erneut einspielen: .\scripts\dev\sprint_merge.ps1 -Sprint $S -Package ka"
     $ok = ($r.Code -eq 3 -and $last -ceq $want); Assert-That $ok 'rot_nennt_den_weg_wortlaut'
     if (-not $ok) { Write-Host "         ($($r.Code)) $last" }
     # kb ist fuer seine eigene Datei gruen, kommt aber auf den roten Stand von ka: Der Bereich beginnt vor ka, es bleibt rot.

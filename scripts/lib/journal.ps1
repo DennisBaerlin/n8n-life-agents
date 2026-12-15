@@ -8,8 +8,11 @@
 # Zeile:
 #   - <yyyy-MM-dd HH:mm:sszzz> | <Art> | <Bezug> | <Text> | <Kette>
 #   Zeit   Get-Date, Ortszeit mit Abstand zur Weltzeit (eindeutig auch bei der Zeitumstellung).
-#   Art    Einspielen, Hochladen, Beleg, Freigabe, Red (nur fuer die Technik; Red: der Sammel-Zweig ist bei GitHub rot, mit dem
-#          zuletzt eingespielten Paket, scripts/dev/sprint_merge.ps1); Gehakt, Owner-Wort (Hand). Eine Owner-Wort-Zeile ist keine Freigabe.
+#   Art    Einspielen, Hochladen, Beleg, Freigabe, Red, Green (nur fuer die Technik); Gehakt, Owner-Wort (Hand). Eine
+#          Owner-Wort-Zeile ist keine Freigabe. Red und Green schreibt scripts/dev/sprint_merge.ps1, Bezug
+#          "<Sammel-Zweig> <Kopf, 12 Zeichen> <Quelle>", Quelle lokal (Haken nach dem Einspielen) oder github (Kopf-Sperre); ein
+#          Red ohne Quelle ist github. Offen ist ein Red, solange sein Kopf der Kopf des Zweigs ist und darunter kein Green mit
+#          gleichem Zweig, Kopf und Quelle steht; Zeitablauf beendet es nie (Anzeige: scripts/dev/lage.ps1 -Lead).
 #   Bezug  ohne |, "-" ohne Bezug. Beleg und Freigabe: s<n>-<paket> <Stand, 12 Zeichen> beleg=<sha256 der Beleg-Datei, 12>.
 #   Text   eine Zeile, | erlaubt.
 #   Kette  sha256 ueber "rohe Zeile davor" + LF + "eigene Zeile ohne Kette", 12 Zeichen. Eine geaenderte, geloeschte oder
@@ -19,10 +22,12 @@
 . (Join-Path $PSScriptRoot 'sprint_evidence.ps1')
 . (Join-Path $PSScriptRoot 'backlog.ps1')
 
-$JournalTechArts = 'Einspielen', 'Hochladen', 'Beleg', 'Freigabe', 'Red'
+$JournalTechArts = 'Einspielen', 'Hochladen', 'Beleg', 'Freigabe', 'Red', 'Green'
 $JournalHandArts = 'Gehakt', 'Owner-Wort'
 $JournalLineRx = '^(?<body>- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} \| (?<art>' + (@($JournalTechArts + $JournalHandArts) -join '|') +
     ') \| (?<bezug>[^|]+) \| .+) \| (?<kette>[0-9a-f]{12})\z'
+# Dieselbe Form mit beliebiger Art: Get-SprintCloseDiary zeigt eine unbekannte Art an, statt die Zeile zu verschlucken.
+$JournalAnyArtRx = $JournalLineRx -replace '\(\?<art>[^)]*\)', '(?<art>[^|]+?)'
 # Steuerzeichen und Unicode-Trenner machten aus einer Zeile zwei; der Tab trennt keine und bleibt im Wortlaut.
 $JournalControlRx = '[\p{Cc}\p{Zl}\p{Zp}-[\t]]'
 # Namen, die die Schreiber der Belege vergeben; eine Kopie oder Notiz daneben ist kein Beleg.
@@ -42,20 +47,40 @@ function Split-JournalText([string]$Text) {
     return , @(for ($i = 0; $i -lt $n; $i++) { $parts[$i].TrimEnd("`r") })
 }
 
-# Haengt genau eine Zeile an und schreibt nie den Bestand neu. Vorzeile lesen und anhaengen geschehen unter derselben Sperre,
-# daran haengt die Kette. Ein kaputter Bestand haelt das Schreiben nicht auf: Die Zeile knuepft an die rohe letzte Zeile an.
-# -NurEinmal schreibt nichts, wenn Art und Bezug schon stehen: Nachtragen neben einem laufenden Beleg verdoppelte sonst.
-# Zeilen des Tagebuchs als Objekte (At in UTC). Die Kette prueft scripts/dev/journal_check.ps1, hier wird nur gelesen.
+# Zeilen des Tagebuchs als Objekte (At in UTC), in Datei-Reihenfolge. Die Kette prueft scripts/dev/journal_check.ps1, hier wird nur
+# gelesen. Eine Zeile in Tagebuch-Form mit unbekannter Art kommt mit Known = $false und einer Warnung (Zeilennummer und Art), damit
+# eine neue Art nicht still verloren geht; Leser, die nach Art filtern, sehen sie nicht als bekannte Art.
 function Get-SprintCloseDiary([string]$Main) {
     $file = Get-JournalPath $Main
+    $n = 0
     foreach ($line in (Split-JournalText $(if ([System.IO.File]::Exists($file)) { Read-SprintText $file }))) {
+        $n++
         $m = [regex]::Match($line, $JournalLineRx)
+        $known = $m.Success
+        if (-not $known) { $m = [regex]::Match($line, $JournalAnyArtRx) }
         if (-not $m.Success) { continue }
         $at = [System.DateTimeOffset]::MinValue
         if (-not [System.DateTimeOffset]::TryParseExact($m.Groups['body'].Value.Substring(2, 25), 'yyyy-MM-dd HH:mm:sszzz', [cultureinfo]::InvariantCulture, 'None', [ref]$at)) { continue }
-        [pscustomobject]@{ At = $at.UtcDateTime; Art = $m.Groups['art'].Value; Bezug = $m.Groups['bezug'].Value.Trim() }
+        if (-not $known) { Write-Warning "Tagebuch ${file}:${n}: unbekannte Art '$($m.Groups['art'].Value)'" }
+        [pscustomobject]@{ At = $at.UtcDateTime; Art = $m.Groups['art'].Value; Bezug = $m.Groups['bezug'].Value.Trim(); Known = $known }
     }
 }
+# Quellen (lokal, github), fuer die ein Red zu Sammel-Zweig und Kopf (12 Zeichen) offen ist: keine spaetere Green-Zeile mit gleichem
+# Zweig, Kopf und Quelle. Ob der Kopf noch der Kopf des Zweigs ist, prueft der Aufrufer (git). Nutzer: scripts/dev/sprint_merge.ps1.
+function Get-JournalOpenRed([string]$Main, [string]$Target, [string]$Head12) {
+    $open = [ordered]@{}
+    foreach ($row in @(Get-SprintCloseDiary $Main 3>$null)) {
+        if ($row.Art -cnotin 'Red', 'Green') { continue }
+        $p = @($row.Bezug -split ' ')
+        if ($p.Count -lt 2 -or $p.Count -gt 3 -or $p[0] -cne $Target -or $p[1] -cne $Head12) { continue }
+        $src = if ($p.Count -eq 3) { $p[2] } elseif ($row.Art -ceq 'Red') { 'github' } else { continue }
+        if ($row.Art -ceq 'Red') { $open[$src] = $true } else { $open.Remove($src) }
+    }
+    return @($open.Keys)
+}
+# Haengt genau eine Zeile an und schreibt nie den Bestand neu. Vorzeile lesen und anhaengen geschehen unter derselben Sperre,
+# daran haengt die Kette. Ein kaputter Bestand haelt das Schreiben nicht auf: Die Zeile knuepft an die rohe letzte Zeile an.
+# -NurEinmal schreibt nichts, wenn Art und Bezug schon stehen: Nachtragen neben einem laufenden Beleg verdoppelte sonst.
 function Add-JournalLine([string]$Main, [string]$Art, [string]$Bezug, [string]$Text, [switch]$NurEinmal) {
     if ($Art -cnotin @($JournalTechArts + $JournalHandArts)) { throw "Art '$Art' unbekannt; erlaubt: $(@($JournalTechArts + $JournalHandArts) -join ', ')." }
     if (-not "$Bezug".Trim() -or $Bezug.Contains('|') -or $Bezug -match $JournalControlRx) { throw 'Bezug ungültig: eine Zeile ohne |, ohne Bezug "-".' }

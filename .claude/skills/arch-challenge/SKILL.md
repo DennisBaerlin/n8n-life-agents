@@ -9,11 +9,13 @@ Benennung und Mechanik folgen dem etablierten Standard; eine Abweichung braucht 
 
 Wann: vor dem Bau, beim Planen, bei neuer Architektur oder Mechanik und bei einem neuen Sonderweg. Korrektheit des gebauten Codes prüft `/review-code`.
 
+Wer: Es recherchiert, wer an der Sache im Einzelnen arbeitet: im Paket die bauende Session, bei Fragen ohne Paket die Leitung.
+
 ## Liest
 
 Ausführer: `web-research` (Sonnet, nur Web).
 
-- Übergeben: die Entscheidung (oder Oberfläche), der Ist-Stand und das Problem in 2–3 Sätzen, ohne private Angaben, denn er sucht im Web. Dazu die Abschnitte Prüfliste und Ergebnis dieses Skills wörtlich: Der Ausführer liest das Repo nicht.
+- Übergeben: die Entscheidung (oder Oberfläche), der Ist-Stand und das Problem in 2–3 Sätzen, ohne private Angaben, denn er sucht im Web. Die Frage nennt Problem und Ist-Stand, nicht die gewünschte Lösung. Dazu die Abschnitte Prüfliste und Ergebnis dieses Skills wörtlich: Der Ausführer liest das Repo nicht.
 
 ## Prüfliste
 

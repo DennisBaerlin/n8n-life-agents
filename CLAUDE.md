@@ -79,7 +79,7 @@ n8n 2.49.9 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine I
 
 ## Entwicklungszyklus
 
-Ein Diff, der in einen Satz passt, braucht keinen Plan. Blast-Radius-Arbeit (Liste im Skill) → `/build-feature`; neue Architektur/Mechanik → vorher `/arch-challenge`; „du bist die Leitung“ → `/sprint-lead`, neue geplante Aufgabe → `docs/reference/sessions.md` *Geplante Aufgaben*. Neues Thema nach fertiger Arbeit → `/clear` oder neue Session vorschlagen, nicht mitten im Sprint.
+Jede Änderung, auch ohne Brief: vor dem Bau ein kurzer Plan mit kurzer Prüfung Plan (`/build-feature` §2). Blast-Radius-Arbeit (Liste im Skill) → `/build-feature`; neue Architektur/Mechanik → vorher `/arch-challenge`; „du bist die Leitung“ → `/sprint-lead`, neue geplante Aufgabe → `docs/reference/sessions.md` *Geplante Aufgaben*. Neues Thema nach fertiger Arbeit → `/clear` oder neue Session vorschlagen, nicht mitten im Sprint.
 
 ## Compact Instructions
 

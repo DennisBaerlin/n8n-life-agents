@@ -234,6 +234,61 @@ try {
     $r = Run-Cfg $repo
     Check '41_ohne_ablauf_datei_in_head_nicht_beurteilt_bricht_nicht' ($r.code -eq 0 -and $r.out -match 'Sperr-Dateien im Haupt-Ordner nicht beurteilbar' -and $r.out -match 'LAGEBILD_TABELLE') $r
 
+    # Abgleich mit origin/main (ohne fetch): eigene Sperr-Aenderungen seit dem gemeinsamen Stand (origin/main...HEAD: lokaler Commit,
+    # anderer Zweig) sind rot; was nur auf origin/main neu ist (HEAD...origin/main), ist eine nicht rote Zeile "vorspulen".
+    $or = Join-Path $root 'orepo'
+    New-Item -ItemType Directory -Force $or | Out-Null
+    Initialize-GitSandbox $or
+    $put = { param([string]$rel, [string]$text) $p = Join-Path $or $rel; New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null; [IO.File]::WriteAllText($p, $text, $Utf8) }
+    $cm = { param([string]$msg) Invoke-SandboxGit @('add', '-A') -Dir $or; Invoke-SandboxGit @('commit', '-q', '-m', $msg) -Dir $or; "$(git -C $or rev-parse HEAD)".Trim() }
+    $sec = { param($out) if ($out -match '(?s)### Sperr-Dateien im Haupt-Ordner\r?\n(.*?)\r?\n###') { $Matches[1] } else { '' } }
+    # Kopf: zwischen "## Lage (...)" und dem ersten Abschnitt; dort steht die Zeile vorspulen, damit sie nicht untergeht.
+    $hd = { param($out) if ($out -match '(?s)## Lage \([^)]*\)\r?\n(.*?)###') { $Matches[1] } else { '' } }
+    & $put 'config/process.json' $zone; & $put '.claude/hooks/a.ps1' "# a`n"; & $put '.claude/hooks/b.ps1' "# b`n"; & $put 'README.md' "# r`n"
+    $base = & $cm 'basis'
+    Invoke-SandboxGit @('checkout', '-q', '-B', 'main') -Dir $or
+    $r = Run-Cfg $or; $sx = & $sec $r.out
+    Check '42_ohne_origin_main_nicht_beurteilbar_bricht_nicht' ($r.code -eq 0 -and $sx -match 'Abgleich mit origin/main nicht beurteilbar' -and $sx -notmatch 'ROT' -and $r.out -match 'LAGEBILD_TABELLE') $r
+    Invoke-SandboxGit @('remote', 'add', 'origin', (Join-Path $root 'kein-remote')) -Dir $or
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/main', $base) -Dir $or
+    Invoke-SandboxGit @('branch', '-q', '--set-upstream-to=origin/main', 'main') -Dir $or
+    $r = Run-Cfg $or; $sx = & $sec $r.out
+    Check '43_gleich_origin_main_still' ($r.code -eq 0 -and $sx -notmatch 'ROT' -and $sx -notmatch 'vorspulen' -and $sx -match 'keine eigene Sperr-Aenderung gegenueber origin/main') $r
+    & $put 'README.md' "# r2`n"; $null = & $cm 'nur readme'
+    $r = Run-Cfg $or; $sx = & $sec $r.out
+    Check '44_voraus_ohne_zonen_datei_still' ($r.code -eq 0 -and $sx -notmatch 'ROT' -and $sx -notmatch 'vorspulen') $r
+    & $put '.claude/hooks/a.ps1' "# a2`n"; $null = & $cm 'lokale sperre'
+    $r = Run-Cfg $or; $sx = & $sec $r.out
+    Check '45_lokaler_commit_voraus_rot_zuerst' ($r.code -eq 0 -and $sx -match '^ROT: ' -and $sx -match 'nicht auf origin/main' -and $sx -match '\.claude/hooks/a\.ps1' -and
+        $sx -match '\bmain\b' -and $sx -notmatch 'README' -and $sx -notmatch 'vorspulen') $r
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'nebenzweig', $base) -Dir $or
+    & $put '.claude/hooks/b.ps1' "# b-neben`n"; $null = & $cm 'sperre auf nebenzweig'
+    $r = Run-Cfg $or; $sx = & $sec $r.out
+    Check '46_anderer_zweig_mit_zonen_aenderung_rot' ($r.code -eq 0 -and $sx -match '^ROT: ' -and $sx -match 'nebenzweig' -and $sx -match '\.claude/hooks/b\.ps1' -and $sx -notmatch 'hooks/a\.ps1') $r
+    # Nur hinterher: origin/main hat eine neue Sperre, der Haupt-Ordner steht noch auf dem alten Stand.
+    Invoke-SandboxGit @('checkout', '-q', 'main') -Dir $or
+    Invoke-SandboxGit @('reset', '-q', '--hard', $base) -Dir $or
+    & $put '.claude/hooks/b.ps1' "# b-origin`n"; $up = & $cm 'neue sperre auf origin'
+    Invoke-SandboxGit @('reset', '-q', '--hard', $base) -Dir $or
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/main', $up) -Dir $or
+    $r = Run-Cfg $or; $sx = & $sec $r.out; $h = & $hd $r.out
+    Check '47_nur_hinterher_vorspulen_im_kopf_nicht_rot' ($r.code -eq 0 -and $sx -notmatch 'ROT' -and $h -notmatch 'ROT' -and
+        $h -match '^ACHTUNG: Hauptstand hat neue Sperren, im Haupt-Ordner noch nicht geladen: vorspulen' -and $h -match 'alle Sessions die alten Fassungen' -and
+        $h -match '\.claude/hooks/b\.ps1' -and $sx -notmatch 'vorspulen') $r
+    # Voraus und hinterher, die Sperr-Aenderung nur auf der origin-Seite: nicht rot, Zeile vorspulen im Kopf, git status nennt beides.
+    & $put 'README.md' "# r3`n"; $null = & $cm 'lokal nur readme'
+    $r = Run-Cfg $or; $sx = & $sec $r.out; $h = & $hd $r.out
+    Check '48_voraus_und_hinterher_sperre_nur_origin_nicht_rot' ($r.code -eq 0 -and $sx -notmatch 'ROT' -and $h -match 'vorspulen' -and
+        $h -match '\.claude/hooks/b\.ps1' -and $r.out -match 'ahead 1, behind 1') $r
+    # Voraus und hinterher, Sperr-Aenderung auf beiden Seiten: rot im Abschnitt an erster Stelle, vorspulen im Kopf.
+    & $put '.claude/hooks/a.ps1' "# a-lokal`n"; $null = & $cm 'lokale sperre 2'
+    $r = Run-Cfg $or; $sx = & $sec $r.out; $h = & $hd $r.out
+    Check '49_voraus_und_hinterher_beide_rot_hat_vorrang' ($r.code -eq 0 -and $sx -match '^ROT: [^\r\n]*\.claude/hooks/a\.ps1' -and $h -match 'vorspulen[^\r\n]*\.claude/hooks/b\.ps1' -and
+        $sx -notmatch 'vorspulen') $r
+    # Ohne -Lead keine Pruefung und keine Kopfzeile (die Lage jeder Session bleibt schnell).
+    $r = Run-Lage @{ StandFile = $s; WatchScript = $watch; CiScript = $ci; GitRoot = $or; FreeGb = 6 }
+    Check '50_ohne_lead_keine_kopfzeile' ($r.code -eq 0 -and $r.out -notmatch 'vorspulen' -and $r.out -notmatch 'Sperr-Dateien') $r
+
     # 14: nur lesend -- keine schreibenden Befehle im Skript
     $text = [IO.File]::ReadAllText($Script)
     $bad = @('Set-Content', 'Add-Content', 'Out-File', 'WriteAllText', 'Remove-Item', 'New-Item', 'Stop-Process', 'git (commit|push|checkout|reset|stash)')

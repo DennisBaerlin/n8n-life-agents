@@ -12,7 +12,7 @@
 # ein Tag v*, oder ein PR nach main (Regel wie Test-TestStackReleaseRef, hier aus den Feldern des API-Laufs).
 function Test-CiReleaseRun($Run) {
     $hb = "$($Run.head_branch)"
-    return ($hb -eq 'main' -or $hb -match '^v[0-9]' -or
+    return ($hb -eq 'main' -or $hb -match '^v[0-9][\w.+-]*$' -or
         @($Run.pull_requests | Where-Object { $_ -and "$($_.base.ref)" -eq 'main' }).Count -gt 0)
 }
 function Test-CiSelectionRun($Run) {

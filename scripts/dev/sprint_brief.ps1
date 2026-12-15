@@ -6,7 +6,7 @@
 # Einen eigenen Brief im Zustand bereit schreibt ein erneuter Aufruf neu; einen belegten oder einen, den das Register nicht kennt, nie.
 # -Extend -Paket p -Dateien '<a>,<b>': ergaenzt die Dateien eines offenen Pakets (belegt, laeuft oder fertig mit vorbereiteter, noch
 #   nicht eingespielter Anfrage), schreibt Brief und Fingerabdruck neu und die Tagebuch-Zeile Extension. Lehnt ab: Paket nicht offen,
-#   Brief von Hand geaendert, eine Datei eines anderen offenen Pakets (Mechanik: Expand-SprintBrief in scripts/lib/sprint_start.ps1).
+#   Brief von Hand geaendert, eine Datei eines anderen offenen oder bereiten Pakets (Mechanik: Expand-SprintBrief in scripts/lib/sprint_start.ps1).
 #   -Paket          1-12 Zeichen a-z, 0-9, Bindestrich; Brief: <Haupt-Checkout>/.claude/plans/<sprint>/brief-<paket>.md  comment-lint: ok Ablage-Pfad
 #   -Rolle          eine Rolle work_* aus config/process.json; Modell und Denkstufe kommen nur von dort.
 #   -WortlautDatei  der Owner-Wortlaut als Datei, Byte fuer Byte uebernommen; nur CRLF wird LF, Leerzeilen am Ende fallen weg.
@@ -38,7 +38,7 @@ try {
         $x = Expand-SprintBrief -MainRoot $MainRoot -SessionId $SessionId -Paket $Paket -Files @($Dateien) -Prepared $prepared -ProcessFile $ProcessFile
         Write-Output "Brief erweitert: $($x.Path) (neu: $($x.New -join ', '))."
         try { $line = Add-JournalLine $main 'Extension' "$($x.Sprint)-$Paket" "$($x.Lead): $($x.New -join ', ')" }
-        catch { [Console]::Error.WriteLine("Tagebuch-Zeile fehlt ($($_.Exception.Message)); der Brief ist erweitert. Die Lücke von Hand vermerken: .\scripts\dev\journal_add.ps1 -Art Gehakt -Text 'Erweiterung $($x.Sprint)-$Paket ohne Zeile: $($x.New -join ', ')'"); exit 2 }
+        catch { [Console]::Error.WriteLine("Tagebuch-Zeile fehlt ($($_.Exception.Message)); der Brief ist erweitert. Die Lücke von Hand vermerken: .\scripts\dev\journal_add.ps1 -Art Gehakt -Text 'Extension $($x.Sprint)-$Paket ohne Zeile: $($x.New -join ', ')'"); exit 2 }
         Write-Output "Tagebuch: $line"
         exit 0
     }

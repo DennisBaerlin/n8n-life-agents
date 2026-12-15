@@ -595,6 +595,9 @@ function Expand-SprintBrief {
             if ($o.state -ne 'bereit' -and -not (Test-SprintEntryOpen $main $o $Prepared $base.Commit)) { continue }
             $oPath = Join-Path $main $o.brief
             if (-not [System.IO.File]::Exists($oPath)) { continue }
+            if (-not (Test-SprintBrief $oPath)) {
+                throw "Brief von Paket $($o.paket) ($($o.state)) von Hand geändert oder unlesbar: $oPath. Seine Dateien sind nicht prüfbar; nichts geschrieben. Ein bereites Paket neu schreiben (sprint_brief.ps1 -Paket $($o.paket)) oder schliessen (sprint_slot.ps1 -Fertig -Paket $($o.paket))."
+            }
             $oFiles = @((Read-SprintBrief $oPath).files)
             foreach ($n in $new) {
                 $hit = Get-SprintFileClash $n $oFiles $tracked

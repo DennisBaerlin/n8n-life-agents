@@ -232,6 +232,11 @@ try {
     $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'p6', '-SessionId', $Lead) + $p6Args + $common)
     $r = & $ext 'p4' 'docs/p6.md'  # lint-ignore: erfundener Pfad
     Assert-That ((Get-TestPackage 'p6').state -eq 'bereit' -and $r.Code -ne 0 -and $r.Out -match 'offenen Paket p6') 'e17_datei_eines_bereiten_pakets_abgelehnt'
+    $b6 = Join-Path $sandbox '.claude\plans\s7\brief-p6.md'; $keep6 = [IO.File]::ReadAllBytes($b6)
+    [IO.File]::WriteAllText($b6, 'kaputt', $Utf8)
+    $r = & $ext 'p4' 'docs/p4b.md'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Paket p6 \(bereit\) von Hand' -and @((Read-SprintBrief $b4).files) -notcontains 'docs/p4b.md') 'e18_kaputter_brief_eines_bereiten_pakets_benannt'  # lint-ignore: erfundener Pfad
+    [IO.File]::WriteAllBytes($b6, $keep6)
 
     # --- Sperre des Registers: ein zweiter Prozess haelt den Mutex, lebend und dann beendet ---
     $holdScript = Join-Path $root 'hold.ps1'; $flag = Join-Path $root 'held.txt'

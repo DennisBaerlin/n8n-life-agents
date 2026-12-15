@@ -145,15 +145,24 @@ try {
     # Zweig ohne Commits ausserhalb von main: keine Anfrage noetig.
     $null = New-Package 'leer'
     $r = Invoke-Prepare 'leer'
-    Assert-That ($r.Code -eq 1 -and $r.Out -match 'keine Commits, die nicht schon in main' -and -not @(Get-PrepRows 'leer').Count -and (Get-State 'leer') -eq 'laeuft') 'leerer_zweig_abgelehnt'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'nichts, was nicht schon in main' -and -not @(Get-PrepRows 'leer').Count -and (Get-State 'leer') -eq 'laeuft') 'leerer_zweig_abgelehnt'
     $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'leer' -State 'fertig'
     # Nur main hereingeholt (Merge-Commit, sonst nichts): ebenso keine eigene Arbeit.
     $wtNm = New-Package 'nm'
     $null = Add-Commit $sandbox 'docs/main_weiter.md' "main weiter`n"  # lint-ignore: erfundener Pfad
     Invoke-SandboxGit @('merge', '-q', '--no-ff', '--no-edit', 'main') -Dir $wtNm
     $r = Invoke-Prepare 'nm'
-    Assert-That ($r.Code -eq 1 -and $r.Out -match 'keine Commits, die nicht schon in main' -and -not @(Get-PrepRows 'nm').Count -and (Get-State 'nm') -eq 'laeuft') 'nur_main_hereingeholt_abgelehnt'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'nichts, was nicht schon in main' -and -not @(Get-PrepRows 'nm').Count -and (Get-State 'nm') -eq 'laeuft') 'nur_main_hereingeholt_abgelehnt'
     $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'nm' -State 'fertig'
+    # Eigene Arbeit nur im Merge-Commit (etwa eine Konfliktloesung): kein leerer Zweig.
+    $wtMw = New-Package 'mw'
+    $null = Add-Commit $sandbox 'docs/main_weiter2.md' "main weiter`n"  # lint-ignore: erfundener Pfad
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '--no-commit', 'main') -Dir $wtMw
+    [IO.File]::WriteAllText((Join-Path $wtMw $TA), "# a, im Merge geloest`n", $Utf8)
+    Invoke-SandboxGit @('add', '-A') -Dir $wtMw; Invoke-SandboxGit @('commit', '-q', '-m', 'Merge main') -Dir $wtMw
+    $r = Invoke-Prepare 'mw'
+    Assert-That ($r.Out -notmatch 'nichts, was nicht schon in main') 'arbeit_nur_im_merge_commit_kein_leerer_zweig'
+    if ((Get-State 'mw') -ne 'fertig') { $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'mw' -State 'fertig' }
 
     $r = Invoke-Prepare 'p1' @('-Branch', 'feat/gibtsnicht')
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'Zweig feat/gibtsnicht gibt es nicht' -and $r.Out -notmatch 'Prüfung vor dem Einspielen') 'zweig_gibt_es_nicht'

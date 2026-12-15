@@ -11,7 +11,7 @@
 
 # Ein Eintrag je Commit der ersten Eltern-Linie seit dem Tag: ein Merge bringt den Stand seines zweiten Elters (die Abnahme gilt
 # dessen Commit, wie bei Test-MergeAbnahmeRule), ein direkter Commit sich selbst.
-# $Lines: Ausgabe von git rev-list --first-parent --parents <tag>..<integ> ("<commit> <eltern...>").
+# $Lines: Ausgabe von git rev-list --first-parent --parents <tag>..<main> ("<commit> <eltern...>").
 # $Subject: { param($rev) Betreffzeile }; $ChangedFiles: { param($base, $rev) Dateien von base...rev };
 # $CommitFiles: { param($rev) Dateien des Commits }.
 function Get-ReleaseItems([string[]]$Lines, [scriptblock]$Subject, [scriptblock]$ChangedFiles, [scriptblock]$CommitFiles) {
@@ -46,10 +46,9 @@ function Get-PushReadyLines([object[]]$Branches, [scriptblock]$UnknownToOrigin, 
 }
 
 # $Verdicts: @{ <workflow> ='green'|'red'|'pending'|'none'|'skipped' }; $HasVermerk: { param($art, $ref) bool }; $Tip: Kopf des
-# Integrations-Stands. Er braucht die Abnahme selbst: Die Abnahme-Sperre prueft den Commit, der geholt wird, nicht dessen Teile.
-# $IntegBranch: Name in der Meldung zu fehlenden Laeufen; 'main', wenn der Stand schon zusammengefuehrt ist (dann Handstart statt Anfrage).
+# Stands (main). Er braucht die Abnahme selbst: Die Abnahme-Sperre prueft den Commit, der geholt wird, nicht dessen Teile.
 # Rueckgabe: Ready, Line (Einblendung: bereit, oder es fehlt nur die Abnahme des Kopfs; sonst leer), Reasons (warum nicht).
-function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblock]$HasVermerk, [string]$Tag, [string]$Tip, [string]$IntegBranch = '<integ>') {
+function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblock]$HasVermerk, [string]$Tag, [string]$Tip) {
     $reasons = @()
     $short = { param($r) ([string]$r).Substring(0, [Math]::Min(8, ([string]$r).Length)) }
     $ui = @($Items | Where-Object { $_ -and @($_.Files | Where-Object { $_ -and (Test-UiSurfacePath $_) }).Count -gt 0 })
@@ -64,14 +63,13 @@ function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblo
         if ($v -eq 'skipped') { $skipped += $w }
     }
     $start = { param($wfs, $ref) ($wfs | ForEach-Object { ".\scripts\dev\workflow_run.ps1 -Workflow $_ -Ref $ref" }) -join '; ' }
-    if ($noRun -and $IntegBranch -ne 'main') { $reasons += "fehlende Laeufe: sie startet die Anfrage $IntegBranch -> main (docs/reference/sessions.md Release-Ablauf)" }
-    if ($noRun -and $IntegBranch -eq 'main') {
+    if ($noRun) {
         $none = @($script:CiReleaseWorkflows | Where-Object { -not ($Verdicts -and $Verdicts.ContainsKey($_)) -or [string]$Verdicts[$_] -eq 'none' })
         $reasons += 'fehlende Laeufe auf main, ohne Auswahl starten: ' + (& $start $none 'main')
     }
     if ($skipped.Count) {
         $reasons += 'kein voller Lauf (Pruef-Teil uebersprungen oder Jobs nicht lesbar); nach dem Merge ohne Auswahl auf main starten: ' +
-            (& $start $skipped 'main') + $(if ($IntegBranch -ne 'main') { " (hat main inzwischen einen anderen Inhalt: -Ref $IntegBranch)" })
+            (& $start $skipped 'main')
     }
     $onlyTip = $false
     if ($ui.Count -and -not ($Tip -and (& $HasVermerk 'abnahme' $Tip))) {

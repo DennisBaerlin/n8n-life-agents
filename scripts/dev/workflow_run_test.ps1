@@ -41,11 +41,11 @@ try {
     Check 'Eingaben als Text' ($b.inputs.version -ceq 'v9.9.9' -and $b.inputs.prerelease -ceq 'false') "$($r.Call.b)"
     Check 'Abruf bekommt das App-Token' ($r.Call.t -ceq $fake) "$($r.Call.t)"
     Check 'Token steht nicht in der Ausgabe' (-not $r.Out.Contains($fake)) $r.Out
-    $r = Invoke-Run @('-Workflow', 'free-gates.yml', '-Ref', 'integ/s1')
+    $r = Invoke-Run @('-Workflow', 'free-gates.yml', '-Ref', 'feat/s1')
     $b = $r.Call.b | ConvertFrom-Json
-    Check 'Dateiname mit .yml, eigener Zweig, ohne Eingaben' ($r.Code -eq 0 -and $r.Call.u -like '*/free-gates.yml/dispatches' -and $b.ref -eq 'integ/s1' -and -not $b.inputs) "$($r.Call.b)"
-    Check 'Meldung nennt den Warte-Befehl' ($r.Out -match 'check_ci_status\.ps1 -Wait free-gates -Branch integ/s1') $r.Out
-    $r = Invoke-Run @('-Workflow', 'free-gates', '-Ref', 'integ/s1', '-Field', 'suites=mr_a,mr_b')
+    Check 'Dateiname mit .yml, eigener Zweig, ohne Eingaben' ($r.Code -eq 0 -and $r.Call.u -like '*/free-gates.yml/dispatches' -and $b.ref -eq 'feat/s1' -and -not $b.inputs) "$($r.Call.b)"
+    Check 'Meldung nennt den Warte-Befehl' ($r.Out -match 'check_ci_status\.ps1 -Wait free-gates -Branch feat/s1') $r.Out
+    $r = Invoke-Run @('-Workflow', 'free-gates', '-Ref', 'feat/s1', '-Field', 'suites=mr_a,mr_b')
     $b = $r.Call.b | ConvertFrom-Json
     Check 'Wert mit Komma (suites=a,b) bleibt ein Wert' ($r.Code -eq 0 -and $b.inputs.suites -ceq 'mr_a,mr_b') "(Exit $($r.Code)) $($r.Call.b) $($r.Out)"
     $r = Invoke-Run @('-Workflow', 'version', '-Field', "'version=v9.9.9,prerelease=true'")

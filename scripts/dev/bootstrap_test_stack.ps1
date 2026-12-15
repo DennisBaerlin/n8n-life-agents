@@ -20,7 +20,7 @@
 #   -Reset -Incremental: passt der Schnappschuss nicht (aelterer Stand, z. B. ein Seed-Paket eines frueheren Commits), wird er
 #     trotzdem zurueckgespielt und der Arbeitsstand als Update darueber installiert (wie ohne Schalter), danach ein neuer
 #     Schnappschuss mit dem neuen Schluessel. Gepruefter Stand = per Update erreicht, nicht kalt: nur fuer feat-Branches der CI
-#     (free-gates.yml stack-seed); unter GITHUB_REF main, integ/* oder Tag bricht der Schalter ab (Waechter scripts/ci_tempo_lint.ps1).
+#     (free-gates.yml stack-seed); unter GITHUB_REF main, Tag oder einer Anfrage nach main bricht der Schalter ab (Waechter scripts/ci_tempo_lint.ps1).
 #     Fehlt ein Schnappschuss ganz, installiert er kalt wie -Reset.
 #   -RealLlm: fuer die bezahlten Suiten. Installiert ohne KI-Weiche (Gateway -> api.anthropic.com) mit TEST_ANTHROPIC_API_KEY aus
 #     .env; Telegram und Paperless bleiben Attrappen. Nur bei offenem Owner-Fenster (Get-TestStackLlmMode), immer kalt und ohne
@@ -57,7 +57,7 @@ if (-not $Down) { Assert-LocalFullRunAllowed -What 'Test-Verbund (bootstrap_test
 if ($Incremental -and -not $Reset) { throw '-Incremental nur mit -Reset (er ersetzt nur den kalten Rueckfall eines unpassenden Schnappschusses).' }
 if ($Incremental -and $RealLlm) { throw '-RealLlm installiert immer kalt ohne Schnappschuss; -Incremental passt nicht dazu.' }
 # Release-Kandidaten werden immer vom frischen Stand geprueft.
-if ($Incremental -and (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD_REF $env:GITHUB_BASE_REF)) { throw "-Incremental ist auf $($env:GITHUB_REF) ($($env:GITHUB_HEAD_REF) -> $($env:GITHUB_BASE_REF)) verboten: main, integ/*, Tags und PRs nach main pruefen kalt." }
+if ($Incremental -and (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD_REF $env:GITHUB_BASE_REF)) { throw "-Incremental ist auf $($env:GITHUB_REF) ($($env:GITHUB_HEAD_REF) -> $($env:GITHUB_BASE_REF)) verboten: main, Tags und PRs nach main pruefen kalt." }
 
 if (-not $env:N8NTEST_CONTAINER -or -not $env:N8NTEST_PORT -or -not $env:N8NTEST_STACK_PORTS) {
     throw 'N8NTEST_CONTAINER, N8NTEST_PORT und N8NTEST_STACK_PORTS setzen (eigener Verbund je Session, kein geteilter Standard).'

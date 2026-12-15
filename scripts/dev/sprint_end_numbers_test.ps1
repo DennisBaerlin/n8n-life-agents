@@ -96,7 +96,8 @@ $rest = {
     return [pscustomobject]@{ StatusCode = 200; Content = (ConvertTo-Json -InputObject $body -Depth 8); Headers = @{ 'X-RateLimit-Remaining' = @("$($script:budget)") } }
 }
 function Invoke-Numbers([switch]$NoFetch, [switch]$Archive) {
-    return (Invoke-SprintCloseNumbers -MainRoot $script:box -ProcessFile (Join-Path $script:box 'process.json') -Slug 'o/r' -Rest $rest -Now $now -NoFetch:$NoFetch -Archive:$Archive)
+    return (Invoke-SprintCloseNumbers -MainRoot $script:box -ProcessFile (Join-Path $script:box 'process.json') -Slug 'o/r' -Rest $rest -Now $now -NoFetch:$NoFetch -Archive:$Archive `
+            -LogRoot (Join-Path $script:box 'logs') -AppRoot (Join-Path $script:box 'app'))
 }
 function Get-Series {
     $f = Join-Path $script:box '.local\tempo\series.jsonl'
@@ -272,28 +273,27 @@ try {
     }
     function Merge-Branch([string]$Name, [datetime]$At) {
         $env:GIT_COMMITTER_DATE = Get-Stamp $At; $env:GIT_AUTHOR_DATE = $env:GIT_COMMITTER_DATE
-        Invoke-SandboxGit @('checkout', '-q', 'integ/s99') $script:box | Out-Null
+        Invoke-SandboxGit @('checkout', '-q', 'main') $script:box | Out-Null
         Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', "Merge $Name", $Name) $script:box | Out-Null
     }
     $start = Add-Commit 'start.txt' $since.AddHours(-1) 'start'
-    Invoke-SandboxGit @('branch', 'integ/s99') $script:box | Out-Null
-    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/x', 'integ/s99') $script:box | Out-Null
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/x', 'main') $script:box | Out-Null
     $c1 = Add-Commit 'scripts/build/size_budget.json' $since.AddHours(3) 'eins'
-    # Die Session holt nach dem ersten Beleg fremde Arbeit herein: zwei Commits in integ, darunter eine riskante Datei.
-    Invoke-SandboxGit @('checkout', '-q', 'integ/s99') $script:box | Out-Null
+    # Die Session holt nach dem ersten Beleg fremde Arbeit herein: zwei Commits in main, darunter eine riskante Datei.
+    Invoke-SandboxGit @('checkout', '-q', 'main') $script:box | Out-Null
     $null = Add-Commit 'packages/finance/db/migrations/V046__drop_dead_finance_fns.sql' $since.AddHours(3.2) 'fremd eins'
     $null = Add-Commit 'fremd.txt' $since.AddHours(3.3) 'fremd zwei'
     Invoke-SandboxGit @('checkout', '-q', 'feat/x') $script:box | Out-Null
     $env:GIT_COMMITTER_DATE = Get-Stamp $since.AddHours(3.5); $env:GIT_AUTHOR_DATE = $env:GIT_COMMITTER_DATE
-    Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', 'Merge integ', 'integ/s99') $script:box | Out-Null
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', 'Merge main', 'main') $script:box | Out-Null
     $c2 = Add-Commit 'notes-x.txt' $since.AddHours(4) 'zwei'
     Merge-Branch 'feat/x' $since.AddHours(6)
-    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/y', 'integ/s99') $script:box | Out-Null
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/y', 'main') $script:box | Out-Null
     $cy = Add-Commit 'notes-y.txt' $since.AddHours(7) 'y'
     Merge-Branch 'feat/y' $since.AddHours(8)
-    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/z', 'integ/s99') $script:box | Out-Null
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/z', 'main') $script:box | Out-Null
     $cz = Add-Commit 'notes-z.txt' $since.AddHours(9) 'z'
-    Invoke-SandboxGit @('checkout', '-q', 'integ/s99') $script:box | Out-Null
+    Invoke-SandboxGit @('checkout', '-q', 'main') $script:box | Out-Null
     Remove-Item Env:GIT_COMMITTER_DATE, Env:GIT_AUTHOR_DATE
 
     function New-Entry([string]$Paket, $Ready, $Booked, $Running, $Done) {
@@ -382,20 +382,141 @@ try {
     Check 'origin nicht erreichbar: nicht messbar, Exit 2' ($r.Code -eq 2 -and (Get-Line $r 'Korrektur-Versionen*') -like '*nicht messbar*') "(Exit $($r.Code): $(Get-Text $r))"
     Invoke-SandboxGit @('remote', 'remove', 'origin') $script:box | Out-Null
 
+    $callBox = $script:box
+    Write-Host 'Verbrauch je Paket (erfundene Protokolle):'
+    function New-UsageBox([string]$StateOfB = 'laeuft') {
+        New-Box
+        $script:main = Get-SprintMainRoot $script:box
+        $script:logDir = Join-Path $script:box ('logs\' + ($script:main -replace '[^A-Za-z0-9-]', '-'))
+        function New-UsageEntry([string]$Paket, [string]$Session, [string]$Branch, $Running, [string]$State = 'laeuft') {
+            @{ paket = $Paket; state = $State; role = 'work_mechanic'; model = 'erfunden'; session = $Session; branch = $Branch; bereit_at = (Get-Stamp $since); belegt_at = (Get-Stamp $since); laeuft_at = $Running; fertig_at = $null }
+        }
+        $register = @{ sprint = 's99'; pakete = @(
+                (New-UsageEntry 'a' 'local_pa' 'feat/a' (Get-Stamp $since.AddHours(1)))
+                (New-UsageEntry 'b' 'local_pb' 'feat/b' (Get-Stamp $since.AddHours(1)) $StateOfB)
+                @{ paket = 'c'; state = 'bereit'; bereit_at = (Get-Stamp $since) }
+            )
+        }
+        Set-BoxFile '.claude\sprint\s99.json' ($register | ConvertTo-Json -Depth 8)
+        foreach ($s in @(@('local_pa', 'cli-pa'), @('local_pb', 'cli-pb'))) {
+            Set-BoxFile "app\a\b\$($s[0]).json" (@{ sessionId = $s[0]; cliSessionId = $s[1]; cwd = $script:main; originCwd = $script:main; title = 'erfunden' } | ConvertTo-Json)
+        }
+    }
+    # Eine Antwort-Zeile, wie Claude Code sie schreibt (je Inhaltsblock eine Zeile, darum dieselbe Kennung mehrfach).
+    function Add-Usage {
+        param([string]$Cli, [string]$Id, [string]$Model = 'modell-a', [long[]]$Tokens = @(1, 2, 3, 4), [double]$Hours = 5, [string]$Branch = 'feat/a',
+            [switch]$Sub, [string]$Without = '', [string]$Dir = $script:logDir)
+        $usage = [ordered]@{ input_tokens = $Tokens[0]; output_tokens = $Tokens[1]; cache_creation_input_tokens = $Tokens[2]; cache_read_input_tokens = $Tokens[3] }
+        $msg = [ordered]@{ id = $Id; model = $Model; usage = $usage }
+        $line = [ordered]@{ type = 'assistant'; timestamp = $since.AddHours($Hours).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", $inv); version = '9.9.9'; gitBranch = $Branch; message = $msg }
+        switch ($Without) {
+            'usage' { $msg.Remove('usage') }
+            'id' { $msg.Remove('id') }
+            'output_tokens' { $usage.Remove('output_tokens') }
+            'version' { $line.Remove('version') }
+            'timestamp' { $line.Remove('timestamp') }
+            'model' { $msg.Remove('model') }
+        }
+        $file = if ($Sub) { Join-Path $Dir "$Cli\subagents\agent-1.jsonl" } else { Join-Path $Dir "$Cli.jsonl" }
+        New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
+        [System.IO.File]::AppendAllText($file, (ConvertTo-Json -InputObject $line -Compress -Depth 5) + "`n", $u8)
+        # Der Sprint-Start der Erfindung liegt in der Zukunft: Die Dateizeit muss dahinter liegen, sonst gilt die Datei als zu alt.
+        [System.IO.File]::SetLastWriteTimeUtc($file, $since.AddHours(60))
+    }
+    function Add-UsageFixtures {
+        Add-Usage 'cli-pa' 'msg1'
+        Add-Usage 'cli-pa' 'msg1'
+        Add-Usage 'cli-pa' 'msg1' -Tokens 1, 1, 3, 4
+        Add-Usage 'cli-pa' 'msg2' -Model 'modell-b' -Tokens 10, 20, 30, 40
+        Add-Usage 'cli-pa' 'msg3' -Hours -2 -Tokens 7000, 7000, 7000, 7000
+        Add-Usage 'cli-pa' 'msg1' -Sub
+        Add-Usage 'cli-pa' 'msg4' -Sub -Tokens 100, 200, 300, 400
+        Add-Usage 'cli-pb' 'msg5' -Branch 'feat/b' -Tokens 5, 6, 7, 8
+        Add-Usage 'cli-pb' 'msg2' -Branch 'feat/b' -Model 'modell-b' -Tokens 10, 20, 30, 40
+        Add-Usage 'cli-x' 'msg6' -Branch 'feat/x' -Tokens 1000, 2000, 3000, 4000
+        Add-Usage 'cli-y' 'msg7' -Branch 'feat/y' -Model 'modell-b' -Tokens 50, 60, 70, 80 -Dir "$($script:logDir)--claude-worktrees-w1"
+        Add-Usage 'cli-z' 'msg8' -Branch 'feat/z' -Tokens 9000, 9000, 9000, 9000 -Dir (Join-Path $script:box 'logs\anderes-repo')
+        Add-Usage 'cli-old' 'msg9' -Hours -3 -Tokens 8000, 8000, 8000, 8000
+    }
+    New-UsageBox; Add-UsageFixtures
+    $r = Invoke-Numbers -Archive
+    $t = Get-Text $r
+    $baseCode = $r.Code
+    Check 'je Paket und Modell eine Zeile, Arten getrennt, doppelte Kennung (auch im Unteragenten) einmal' ($t -like '*Verbrauch s99-a, modell-a: Eingabe 101, Ausgabe 202, Cache geschrieben 303, Cache gelesen 404 (2 Antworten)*') "($t)"
+    Check 'zweites Modell des Pakets getrennt' ($t -like '*Verbrauch s99-a, modell-b: Eingabe 10, Ausgabe 20, Cache geschrieben 30, Cache gelesen 40 (1 Antwort)*') "($t)"
+    Check 'Antwort, die auch im Protokoll eines zweiten Pakets steht, zaehlt nur beim ersten' ($t -like '*Verbrauch s99-b, modell-a: Eingabe 5, Ausgabe 6, Cache geschrieben 7, Cache gelesen 8 (1 Antwort)*' -and $t -notlike '*Verbrauch s99-b, modell-b*') "($t)"
+    Check 'Sessions ohne Register in eigener Zeile, auch aus einem Arbeitsordner-Protokoll' ($t -like '*Verbrauch nicht einem Paket zugeordnet, modell-a: Eingabe 1000, Ausgabe 2000, Cache geschrieben 3000, Cache gelesen 4000 (1 Antwort)*' -and $t -like '*Verbrauch nicht einem Paket zugeordnet, modell-b: Eingabe 50, Ausgabe 60, Cache geschrieben 70, Cache gelesen 80 (1 Antwort)*') "($t)"
+    Check 'vor dem Sprint-Start und fremde Repos zaehlen nicht, keine Summe ueber alles' ($t -notlike '*7000*' -and $t -notlike '*8000*' -and $t -notlike '*9000*' -and $t -notlike '*Verbrauch gesamt*' -and $t -notlike '*Verbrauch Summe*') "($t)"
+    Check 'Paket ohne Session (bereit) hat keine Zeile; die Version der Protokolle steht da' ($t -notlike '*s99-c*' -and $t -like '*Claude Code 9.9.9*' -and $t -like '*2 Sessions nicht einem Paket zugeordnet*') "($t)"
+    Check 'Zugehoerige Pakete stimmen mit dem Zweig im Protokoll ueberein: keine Gegenprobe-Meldung' ($t -notlike '*Gegenprobe*') "($t)"
+    $txt = [System.IO.File]::ReadAllText((Join-Path $script:box '.local\sprint-archive\s99\numbers.txt'), $u8)
+    Check 'numbers.txt traegt die Zeilen, ohne Pfad' ($txt -like '*Verbrauch s99-a, modell-a*' -and $txt -notlike "*$($script:box)*" -and $txt -notlike '*logs*') "($txt)"
+    Check 'der Lauf ist wegen des Verbrauchs nicht unvollstaendig' ($t -notlike '*unvollst*Verbrauch*') "($t)"
+
+    New-UsageBox
+    Add-Usage 'cli-pa' 'msg1' -Branch 'feat/a'
+    Add-Usage 'cli-pb' 'msg5' -Branch 'feat/anderer' -Tokens 5, 6, 7, 8
+    $t = Get-Text (Invoke-Numbers)
+    Check 'Gegenprobe: anderer Zweig im Protokoll als im Register: Hinweis zum Paket, Zahlen unveraendert' ($t -like '*Gegenprobe s99-b*' -and $t -notlike '*Gegenprobe s99-a*' -and $t -like '*Verbrauch s99-b, modell-a: Eingabe 5,*') "($t)"
+
+    foreach ($case in @(@('usage', 'message.usage'), @('output_tokens', 'output_tokens'), @('id', 'message.id'), @('model', 'message.model'), @('version', 'version'), @('timestamp', 'timestamp'))) {
+        New-UsageBox; Add-UsageFixtures
+        Add-Usage 'cli-pa' 'msg-kaputt' -Without $case[0]
+        $err = try { $null = Invoke-Numbers; '' } catch { $_.Exception.Message }
+        Check "fehlt $($case[0]): der Lauf scheitert laut, nennt Feld und Session, keinen Pfad" ($err -like "*$($case[1])*" -and $err -like '*cli-pa*' -and $err -notlike "*$($script:box)*" -and $err -notlike '*.jsonl*') "($err)"
+    }
+
+    Check 'nach dem Fehler liegt numbers.json trotzdem da (Vergleich des naechsten Sprints)' (Test-Path (Join-Path $script:box '.local\sprint-archive\s99\numbers.json'))
+
+    New-UsageBox; Add-UsageFixtures
+    # Leerzeichen im JSON (anderes Schreibformat): die Antwort darf nicht still wegfallen.
+    [System.IO.File]::AppendAllText((Join-Path $script:logDir 'cli-pb.jsonl'), '{ "type": "assistant", "timestamp": "2030-01-10T12:00:00.000Z", "version": "9.9.9", "message": { "id": "msg-spaced", "model": "modell-a", "usage": { "input_tokens": 100, "output_tokens": 1, "cache_creation_input_tokens": 1, "cache_read_input_tokens": 1 } } }' + "`n", $u8)
+    [System.IO.File]::AppendAllText((Join-Path $script:logDir 'cli-pb.jsonl'), '["assistant"]' + "`n", $u8)
+    $t = Get-Text (Invoke-Numbers)
+    Check 'JSON mit Leerzeichen: Antwort wird gezaehlt; eine Zeile, die kein Objekt ist, stoert nicht' ($t -like '*Verbrauch s99-b, modell-a: Eingabe 105, Ausgabe 7,*(2 Antworten)*') "($t)"
+    [System.IO.File]::AppendAllText((Join-Path $script:logDir 'cli-pa.jsonl'), '{"type":"assistant","timestamp":"2030-01-10T1', $u8)
+    $r = Invoke-Numbers
+    Check 'halb geschriebene letzte Zeile einer laufenden Session: uebergangen, kein Fehler' ((Get-Text $r) -like '*Verbrauch s99-a, modell-a: Eingabe 101,*' -and $r.Code -eq $baseCode) "(Exit $($r.Code): $(Get-Text $r))"
+    [System.IO.File]::AppendAllText((Join-Path $script:logDir 'cli-pa.jsonl'), "`n" + '{"type":"assistant","timestamp":"2030-01-10T1' + "`n", $u8)
+    $err = try { $null = Invoke-Numbers; '' } catch { $_.Exception.Message }
+    Check 'kaputte Zeile mitten in der Datei: lauter Fehler mit Zeilennummer' ($err -like '*Session cli-pa, Zeile*kein JSON*') "($err)"
+
+    New-UsageBox 'fertig'; Add-UsageFixtures
+    Remove-Item (Join-Path $script:box 'app\a\b\local_pb.json')
+    $r = Invoke-Numbers
+    Check 'fertiges Paket ohne App-Datei: nur Hinweis-Zeile, Exit wie sonst' ($r.Code -eq $baseCode -and (Get-Text $r) -like '*Verbrauch s99-b: Session nicht in den App-Dateien*') "(Exit $($r.Code): $(Get-Text $r))"
+    New-UsageBox; Add-UsageFixtures
+    Set-BoxFile '.claude\sprint\s98.json' (@{ sprint = 's98'; pakete = @(@{ paket = 'alt'; state = 'fertig'; session = 'local_alt'; laeuft_at = (Get-Stamp $since.AddDays(-30)) }) } | ConvertTo-Json -Depth 5)
+    $r = Invoke-Numbers
+    Check 'Paket eines frueheren Sprints ohne App-Datei: keine Hinweis-Zeile, Exit wie sonst' ((Get-Text $r) -notlike '*s98-alt*' -and $r.Code -eq $baseCode) "(Exit $($r.Code): $(Get-Text $r))"
+    New-UsageBox; Add-UsageFixtures
+    Remove-Item (Join-Path $script:box 'app\a\b\local_pb.json')
+    $r = Invoke-Numbers
+    Check 'laufendes Paket ohne App-Datei: unvollstaendig, Paket genannt, die anderen Zeilen bleiben' ($r.Code -eq 2-and (Get-Text $r) -like '*Verbrauch s99-b*nicht*' -and (Get-Text $r) -like '*Verbrauch s99-a, modell-a*') "(Exit $($r.Code): $(Get-Text $r))"
+    New-UsageBox; Add-UsageFixtures
+    Remove-Item (Join-Path $script:logDir 'cli-pb.jsonl')
+    $r = Invoke-Numbers
+    Check 'laufendes Paket ohne Protokoll-Datei: unvollstaendig' ($r.Code -eq 2 -and (Get-Text $r) -like '*Verbrauch s99-b*Protokoll*') "(Exit $($r.Code): $(Get-Text $r))"
+    New-UsageBox
+    $r = Invoke-Numbers
+    Check 'kein Protokoll-Ordner: nicht messbar, nie 0, kein Lauf-Fehler wegen des Ordners' ((Get-Line $r 'Verbrauch*') -like '*nicht messbar*' -and (Get-Text $r) -notlike '*Eingabe 0*') "($(Get-Text $r))"
+
+    $script:box = $callBox
     Write-Host 'Aufruf:'
     $backlog = Join-Path $script:box 'BACKLOG.md'
+    $cliLogs = Join-Path $script:box 'logs'; $cliApp = Join-Path $script:box 'app'
     [System.IO.File]::WriteAllText($backlog, "# Backlog`n", $u8)
     # Ohne Abruf; -Now fehlt: Die Laeufe fehlen dem Urteil, die Sprint-Zahlen nicht.
-    $out = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $cli -NoFetch -MainRoot $script:box -ProcessFile (Join-Path $script:box 'process.json'))
+    $out = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $cli -NoFetch -MainRoot $script:box -ProcessFile (Join-Path $script:box 'process.json') -LogRoot $cliLogs -AppRoot $cliApp)
     $code = $LASTEXITCODE
     Check 'ohne Abruf nie gruen: Exit 2, sagt es' ($code -eq 2 -and ($out -join "`n") -like '*nicht nachgesehen*') "(Exit $code`: $($out -join ' '))"
     Check 'ohne -Record bleibt das Backlog leer' ([System.IO.File]::ReadAllText($backlog) -ceq "# Backlog`n")
-    foreach ($i in 1..2) { $null = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $cli -NoFetch -Record -MainRoot $script:box -ProcessFile (Join-Path $script:box 'process.json') -BacklogFile $backlog) }
+    foreach ($i in 1..2) { $null = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $cli -NoFetch -Record -MainRoot $script:box -ProcessFile (Join-Path $script:box 'process.json') -BacklogFile $backlog -LogRoot $cliLogs -AppRoot $cliApp) }
     $entries = @([System.IO.File]::ReadAllLines($backlog) | Where-Object { $_ -like '- [[]Fund*' })
     Check '-Record zweimal: je Fund eine Zeile, ohne Werte' ($entries.Count -eq 2 -and -not @($entries | Where-Object { $_ -match '\d+ (statt|min|h) ' }).Count) "($($entries -join ' // '))"
     $broken = Join-Path $script:box 'kaputt.json'
     [System.IO.File]::WriteAllText($broken, '{ "limits": { "max_sessions": 2 } }', $u8)
-    $out = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $cli -NoFetch -MainRoot $script:box -ProcessFile $broken)
+    $out = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $cli -NoFetch -MainRoot $script:box -ProcessFile $broken -LogRoot $cliLogs -AppRoot $cliApp)
     Check 'Schluessel fehlt: Exit 2' ($LASTEXITCODE -eq 2 -and ($out -join "`n") -like '*sprint_end_measure*') "($($out -join ' '))"
 } finally {
     foreach ($b in $script:boxes) { Remove-Item -Recurse -Force $b -ErrorAction SilentlyContinue }

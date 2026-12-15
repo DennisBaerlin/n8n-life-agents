@@ -176,7 +176,6 @@ function Get-SprintCloseCard {
             $mark = Get-SprintCloseKeepReason $StandText $b.Name $Protected
             $state = if ($mark) { "bleibt -- $mark" }
             elseif ($b.Plus) { "$($b.Plus) Commit(s) nicht in main" }
-            elseif ($side.Remote -and $b.Name.StartsWith('integ/', [StringComparison]::Ordinal)) { 'eingespielt (Sammel-Zweig: GitHub löscht ihn beim Zusammenführen selbst, sonst nach deinem Ja)' }
             else { 'eingespielt' }
             if (-not $side.Remote -and $inTree -ccontains $b.Name) { $state += ', hat noch einen Arbeitsordner' }
             "- $($b.Name): $state"

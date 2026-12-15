@@ -4,7 +4,6 @@
 # scripts/lib/sprint_evidence.ps1, Messung mit -NoFetch, Laeufe bei GitHub als Datei (-RunsFile). Eigener Haken-Ordner im
 # Wegwerf-Repo (Ersatz-Haken pre-merge-commit).
 # Kein Docker, kein Netz.
-# gate: manual (Verdrahtung mit G1; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\sprint_merge_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -202,11 +201,16 @@ try {
     # Die Lauf-Datei gilt nur im Testbetrieb (-MainRoot in einem anderen Repo als das Skript); sonst Exit 2, bevor etwas gelesen wird.
     # Gegenfall: alle Einspiel-Faelle oben und unten, -MainRoot im Wegwerf-Repo.
     $realMain = Split-Path "$(& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir)".Trim() -Parent
-    $ownWt = "$(& git -C $PSScriptRoot rev-parse --show-toplevel)".Trim()
     $runs = Set-IntegRuns 'green'
-    foreach ($case in @(@('runs_datei_echter_hauptordner_abgelehnt', @('-MainRoot', $realMain)), @('runs_datei_arbeitsordner_desselben_repos_abgelehnt', @('-MainRoot', $ownWt)),
-            @('runs_datei_ordner_ohne_git_abgelehnt', @('-MainRoot', $root)), @('runs_datei_ohne_mainroot_abgelehnt', @()))) {
+    foreach ($case in @(@('runs_datei_echter_hauptordner_abgelehnt', @('-MainRoot', $realMain)), @('runs_datei_ordner_ohne_git_abgelehnt', @('-MainRoot', $root)), @('runs_datei_ohne_mainroot_abgelehnt', @()))) {
         $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'sprint_merge.ps1') -Sprint $S -Package 'gh1' -SessionId $Lead -NoFetch -RunsFile $runs @($case[1]) 2>&1 | Out-String
+        Assert-That ($LASTEXITCODE -eq 2 -and $out -match '-RunsFile gilt nur im Testbetrieb' -and (& $unchanged 'gh1')) $case[0]
+    }
+    # Arbeitsordner desselben Repos: Kopie des Skripts in eigenem Wegwerf-Repo mit Arbeitsordner, in beide Richtungen. Das echte Skript
+    # liegt bei GitHub im Haupt-Ordner des Klons, dort gaebe es keinen Arbeitsordner zu pruefen.
+    $pair = New-ScriptCheckoutPair (Join-Path $root 'ort') @('scripts/dev/sprint_merge.ps1')
+    foreach ($case in @(@('runs_datei_arbeitsordner_desselben_repos_abgelehnt', $pair.Main, $pair.Worktree), @('runs_datei_haupt_ordner_aus_arbeitsordner_abgelehnt', $pair.Worktree, $pair.Main))) {
+        $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $case[1] 'scripts\dev\sprint_merge.ps1') -Sprint $S -Package 'gh1' -SessionId $Lead -NoFetch -RunsFile $runs -MainRoot $case[2] 2>&1 | Out-String
         Assert-That ($LASTEXITCODE -eq 2 -and $out -match '-RunsFile gilt nur im Testbetrieb' -and (& $unchanged 'gh1')) $case[0]
     }
     $r = Invoke-Merge 'gh1' -Runs 'pending'
@@ -265,9 +269,10 @@ try {
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'steht nicht im Register') 'paket_unbekannt'
     $out = & $Exe -NoProfile -File (Join-Path $PSScriptRoot 'sprint_merge.ps1') -Sprint 's8' -Package 'p1' -MainRoot $sandbox -SessionId $Lead -NoFetch 2>&1 | Out-String
     Assert-That ($LASTEXITCODE -eq 1 -and $out -match 'führt Sprint s7') 'falscher_sprint'
-    Push-Location $PSScriptRoot
-    try { $out = & $Exe -NoProfile -File (Join-Path $PSScriptRoot 'sprint_merge.ps1') -Sprint $S -Package 'p1' -SessionId $Lead 2>&1 | Out-String } finally { Pop-Location }
-    Assert-That ($LASTEXITCODE -ne 0 -and $out -match 'Nur aus dem Haupt-Checkout|nicht als Sprint-Leitung' -and $out -notmatch 'Eingespielt') 'aus_arbeitsordner_abgelehnt'
+    $out = & $Exe -NoProfile -File (Join-Path $pair.Worktree 'scripts\dev\sprint_merge.ps1') -Sprint $S -Package 'p1' -SessionId $Lead 2>&1 | Out-String
+    Assert-That ($LASTEXITCODE -eq 1 -and $out -match 'Nur aus dem Haupt-Checkout \(.+main\) starten, nicht aus einem Arbeitsordner \(.+wt\)' -and $out -notmatch 'Eingespielt') 'aus_arbeitsordner_abgelehnt'
+    $out = & $Exe -NoProfile -File (Join-Path $pair.Main 'scripts\dev\sprint_merge.ps1') -Sprint $S -Package 'p1' -SessionId $Lead 2>&1 | Out-String
+    Assert-That ($LASTEXITCODE -eq 1 -and $out -notmatch 'Nur aus dem Haupt-Checkout' -and $out -match 'nicht als Sprint-Leitung') 'aus_haupt_ordner_weiter_bis_zur_anmeldung'
 } finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }

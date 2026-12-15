@@ -38,8 +38,8 @@ function Get-FileLoads([string]$File, [string[]]$Scripts) {
 
 # Dateifilter des Hakens process-test; leer (= laeuft nicht), auch wenn ein exclude, ein Dateityp, eine andere Stufe oder ein
 # Filter ueber alle Haken ihn einengt.
-function Get-HookFilter([string]$PreCommit) {
-    $block = @([regex]::Split($PreCommit, '(?m)^(?=\s*- (?:id|repo):)') | Where-Object { $_ -match '^\s*- id:\s*process-test\s' })
+function Get-HookFilter([string]$PreCommit, [string]$Id = 'process-test') {
+    $block = @([regex]::Split($PreCommit, '(?m)^(?=\s*- (?:id|repo):)') | Where-Object { $_ -match "^\s*- id:\s*$([regex]::Escape($Id))\s" })
     if ($block.Count -ne 1 -or $PreCommit -match '(?m)^(exclude|files):' -or $block[0] -match '(?m)^\s*(exclude|exclude_types|types|types_or):') { return '' }
     if ($block[0] -match '(?m)^\s*stages:(?!.*pre-commit)') { return '' }
     return [regex]::Match($block[0], '(?m)^\s*files:[ \t]*([^\r\n]+?)\s*$').Groups[1].Value
@@ -437,6 +437,79 @@ foreach ($case in @(
     $got = @(Get-LoadedScripts 'scripts/beispiel*.ps1' $case.t $scripts)
     Check "kein_laden $($case.n)" (-not $got.Count) $got
 }
+
+# --- Haken-Filter decken die Ladekette ----------------------------------------------------------------------------
+# Ein Test-Haken laeuft nur, wenn sein files-Filter eine Datei des Commits trifft: Er muss jede Datei treffen, die sein Test laedt
+# oder startet (Get-LoadedScripts, ueber Ecken), und die Repo-Dateien, deren Inhalt oder Dasein Test und Kette lesen (Muster je
+# Haken; jedes trifft mindestens eine getrackte Datei). Gelesen: process.json (Get-ProcessDef ohne Pfad), .gitignore (git
+# check-ignore), Skill-Ordner (Get-SprintSkillShow ueber New-SprintBrief), der echte Baum in Fall form_02 von review_form_check_test
+# (Skills, Agenten, Stempel-Skripte), Dateilisten der Faelle 15, 26c und 26f von sprint_way_test.
+# Die Liste ist nicht vollstaendig: Sie nennt nur die zwoelf Sprint-Haken, alle uebrigen Test-Haken kommen erst mit C3x dazu.
+$ChainHooks = [ordered]@{
+    'sprint-way-test'            = 'config/process.json', 'scripts/dev/*_test.ps1', 'packages/core/build/workflows/tools/*.ps1', 'scripts/dev/docker_*.ps1'
+    'sprint-evidence-test'       = 'config/process.json', '.claude/skills/*/SKILL.md'
+    'sprint-start-test'          = 'config/process.json', '.gitignore', '.claude/skills/*/SKILL.md'
+    'sprint-merge-test'          = 'config/process.json', '.claude/skills/*/SKILL.md'
+    'knowledge-check-test'       = @('config/process.json')
+    'journal-test'               = @('config/process.json')
+    'review-form-check-test'     = 'config/process.json', '.claude/skills/*/SKILL.md', '.claude/agents/*.md', 'scripts/*_stamp.ps1'
+    'sprint-integ-worktree-test' = @('config/process.json')
+    'sprint-end-archive-test'    = @('config/process.json')
+    'sprint-end-cleanup-test'    = @('config/process.json')
+    'sprint-end-compare-test'    = @('config/process.json')
+    'sprint-end-numbers-test'    = @('config/process.json')
+}
+function Get-TestChain([string]$Test) {
+    $seen = [ordered]@{}; $todo = [System.Collections.Generic.Queue[string]]::new(); $todo.Enqueue($Test)
+    while ($todo.Count) {
+        $f = $todo.Dequeue()
+        if ($seen.Contains($f)) { continue }
+        $seen[$f] = $true
+        foreach ($l in (Get-FileLoads $f $scripts)) { $todo.Enqueue($l) }
+    }
+    return @($seen.Keys)
+}
+# Luecken als Texte; leer = jeder Haken der Liste laeuft bei jeder Datei seiner Kette und seiner Daten, und process-test laeuft bei
+# jeder Datei einer Kette (sonst kaeme ein neues Laden ohne diese Pruefung in den Commit).
+function Get-ChainGaps([string]$PreCommit, $Hooks, [string]$OwnFilter) {
+    foreach ($h in $Hooks.GetEnumerator()) {
+        $block = @([regex]::Split($PreCommit, '(?m)^(?=\s*- (?:id|repo):)') | Where-Object { $_ -match "^\s*- id:\s*$([regex]::Escape($h.Key))\s" })
+        if ($block.Count -ne 1) { "Haken $($h.Key): $($block.Count) Bloecke statt 1"; continue }
+        $test = [regex]::Match($block[0], '(?m)^\s*entry:.*?(scripts/dev/[\w-]+_test\.ps1)').Groups[1].Value
+        if (-not $test) { "Haken $($h.Key): startet keinen scripts/dev/*_test.ps1"; continue }
+        $chain = Get-TestChain $test
+        foreach ($c in $chain) { if (-not $OwnFilter -or $c -cnotmatch $OwnFilter) { "Haken process-test laeuft nicht bei $c (Kette von $($h.Key))" } }
+        if ($block[0] -match '(?m)^\s*always_run:\s*true\s*$' -and $PreCommit -notmatch '(?m)^(exclude|files):') { continue }
+        $rx = Get-HookFilter $PreCommit $h.Key
+        $need = [System.Collections.Generic.List[string]]::new([string[]]$chain)
+        foreach ($g in $h.Value) {
+            $hit = @($tracked -cmatch (ConvertTo-CiGlobRegex $g))
+            if (-not $hit.Count) { "Haken $($h.Key): Daten-Muster $g trifft keine getrackte Datei" }
+            $need.AddRange([string[]]$hit)
+        }
+        $miss = @($need | Where-Object { -not $rx -or $_ -cnotmatch $rx })
+        if ($miss.Count) { "Haken $($h.Key) laeuft nicht bei: $(($miss | Select-Object -First 5) -join ', ')$(if ($miss.Count -gt 5) { " (+$($miss.Count - 5))" })" }
+    }
+}
+$gaps = @(Get-ChainGaps $precommit $ChainHooks $filter)
+Check "haken_filter_decken_ladekette ($($ChainHooks.Count) Haken)" (-not $gaps.Count) ($gaps -join "`n")
+$one = [ordered]@{ 'sprint-way-test' = $ChainHooks['sprint-way-test'] }
+$wayFilter = Get-HookFilter $precommit 'sprint-way-test'
+$cut = { param($new) $precommit.Replace("files: $wayFilter", "files: $new") }
+foreach ($case in @(
+        @{ n = 'ohne_bibliothek'; t = (& $cut '^scripts/dev/sprint_way_test\.ps1$'); e = 'scripts/lib/sprint_way.ps1' }
+        @{ n = 'ohne_daten'; t = (& $cut '^scripts/.*$'); e = 'config/process.json' }
+        @{ n = 'haken_fehlt'; t = ($precommit -replace '(?m)^(\s*- id:\s*)sprint-way-test\s*$', '$1sprint-way-x'); e = '0 Bloecke' }
+        @{ n = 'exclude_fuer_alle'; t = "exclude: ^config/`n$precommit"; e = 'laeuft nicht bei' })) {
+    $got = @(Get-ChainGaps $case.t $one $filter)
+    Check "haken_filter_luecke $($case.n)" (@($got | Where-Object { $_ -like "*$($case.e)*" }).Count -gt 0) ($got -join "`n")
+}
+$got = @(Get-ChainGaps $precommit ([ordered]@{ 'sprint-way-test' = @('gibt/es/nicht/*.ps1') }) $filter)
+Check 'haken_filter_luecke daten_muster_ohne_datei' (@($got | Where-Object { $_ -like '*trifft keine getrackte Datei*' }).Count -eq 1) ($got -join "`n")
+$got = @(Get-ChainGaps $precommit $one '^scripts/dev/')
+Check 'haken_filter_luecke process_test_laeuft_nicht' (@($got | Where-Object { $_ -like 'Haken process-test laeuft nicht bei scripts/lib/*' }).Count -gt 0) ($got -join "`n")
+$got = @(Get-ChainGaps (& $cut "^x`n        always_run: true") $one $filter)
+Check 'haken_filter always_run_deckt_alles' (-not $got.Count) ($got -join "`n")
 
 # --- Abgleich mit der heutigen Sperre -----------------------------------------------------------------------------
 # Solange ratchet_guard eigene Listen fuehrt: Die Zone in config/process.json darf nicht enger sein, die Grenz-Dateien muessen gleich sein. Ausgenommen die Uebergangs-Dateien

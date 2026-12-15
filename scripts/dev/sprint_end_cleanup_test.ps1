@@ -3,7 +3,6 @@
 # Aufraeum-Karte (sprint_end_cleanup_card.ps1) an einem Wegwerf-Repo mit Ordnern, die stehen bleiben muessen. Erfundene
 # Sessions und Staende, ohne Netz und Docker.
 # Usage: .\scripts\dev\sprint_end_cleanup_test.ps1   Exit-Code = Anzahl roter Faelle.
-# gate: manual (Verdrahtung mit G1; dann entfaellt diese Zeile)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')

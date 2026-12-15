@@ -70,6 +70,30 @@ function Invoke-SandboxGit([string[]]$GitArgs, [string]$Dir = $sandbox) {
     if ($LASTEXITCODE -ne 0) { throw "git $($GitArgs -join ' ') fehlgeschlagen (Exit $LASTEXITCODE): $((@($out | ForEach-Object { "$_" } | Where-Object { $_.Trim() } | Select-Object -First 4)) -join ' | ')" }
 }
 
+# New-ScriptCheckoutPair <ordner> <skripte> -> @{ Main; Worktree }: Wegwerf-Repo <ordner>\main mit Arbeitsordner <ordner>\wt, in beiden
+# eine Kopie von scripts/lib und den genannten Skripten (Pfade relativ zum Repo, unkommittet). Fuer Faelle, die ein Skript aus einem
+# Arbeitsordner oder aus dem Haupt-Ordner starten: Das echte Skript liegt am Rechner meist in einem Arbeitsordner, bei GitHub im
+# Haupt-Ordner eines frischen Klons; mit der Kopie haengt der Fall nicht davon ab. Vorher Clear-GitEnvironment.
+function New-ScriptCheckoutPair([string]$Root, [string[]]$Scripts) {
+    $repo = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+    $main = Join-Path $Root 'main'; $wt = Join-Path $Root 'wt'
+    New-Item -ItemType Directory -Force $main | Out-Null
+    Initialize-GitSandbox $main
+    [System.IO.File]::WriteAllText((Join-Path $main 'README.md'), "erfunden`n", (New-Object System.Text.UTF8Encoding($false)))
+    Invoke-SandboxGit @('add', '-A') $main; Invoke-SandboxGit @('commit', '-q', '-m', 'start') $main
+    Invoke-SandboxGit @('worktree', 'add', '-q', '-b', 'feat/wt', $wt) $main
+    foreach ($d in $main, $wt) {
+        New-Item -ItemType Directory -Force (Join-Path $d 'scripts') | Out-Null
+        Copy-Item -Recurse -Force -LiteralPath (Join-Path $repo 'scripts\lib') -Destination (Join-Path $d 'scripts\lib')
+        foreach ($s in $Scripts) {
+            $to = Join-Path $d $s
+            New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+            Copy-Item -LiteralPath (Join-Path $repo $s) -Destination $to
+        }
+    }
+    return [pscustomobject]@{ Main = (Resolve-Path -LiteralPath $main).Path; Worktree = (Resolve-Path -LiteralPath $wt).Path }
+}
+
 # Write-SandboxFile <relativer Pfad> <Text> -> schreibt UTF-8 ohne BOM nach $sandbox des Aufrufers (legt Ordner an).
 function Write-SandboxFile([string]$Rel, [string]$Text) {
     $path = Join-Path $sandbox $Rel

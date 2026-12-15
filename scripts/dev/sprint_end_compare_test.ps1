@@ -2,7 +2,6 @@
 # sprint_end_compare_test.ps1 -- prueft den Vergleich der Regeln am Rechner mit GitHub (scripts/lib/sprint_end_compare.ps1)
 # mit erfundenen Antworten: passender Aufbau ohne Fund, je Abweichung ein Fund, nicht Lesbares nie gruen. Ohne Netz, Wegwerf-Ordner.
 # Usage: .\scripts\dev\sprint_end_compare_test.ps1   Exit-Code = Anzahl roter Faelle.
-# gate: manual (Verdrahtung mit G1; dann entfaellt diese Zeile)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')

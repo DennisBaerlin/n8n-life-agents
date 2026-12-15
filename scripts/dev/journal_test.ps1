@@ -3,12 +3,14 @@
 # scripts/dev/journal_add.ps1, journal_check.ps1) mit erfundenen Zeilen in Wegwerf-Ordnern. Kein Netz, kein Docker, kein echtes
 # Tagebuch. Beim Nachtragen hier: Sprint-Wahl, fremde und kaputte Dateien, Doppel; Belege und Freigaben der echten Schreiber samt
 # ihrem Nachtragen prueft scripts/dev/sprint_evidence_test.ps1.
-# gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\journal_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $script:failed = 0
 . (Join-Path $PSScriptRoot '..\lib\test_common.ps1')
+# Unter einem Commit-Haken zeigt GIT_DIR aufs echte Repo; ein git-Aufruf der Kette (lib/backlog.ps1 sucht so den Haupt-Checkout) traefe es.
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+Clear-GitEnvironment
 . (Join-Path $PSScriptRoot '..\lib\journal.ps1')
 $Utf8 = [System.Text.UTF8Encoding]::new($false)
 $Exe = (Get-Process -Id $PID).Path

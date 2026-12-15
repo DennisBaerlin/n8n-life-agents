@@ -2,7 +2,6 @@
 # sprint_end_archive_test.ps1 -- prueft Archiv und Uebergabe-Datei (scripts/dev/sprint_end_archive.ps1) an einem Wegwerf-Ordner
 # mit erfundenem Stand, Tagebuch und Backlog: nichts wird ueberschrieben, verschoben oder geloescht. Ohne Netz und Docker.
 # Usage: .\scripts\dev\sprint_end_archive_test.ps1   Exit-Code = Anzahl roter Faelle.
-# gate: manual (Verdrahtung mit G1; dann entfaellt diese Zeile)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')

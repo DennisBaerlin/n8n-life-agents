@@ -1,4 +1,4 @@
-#Requires -Version 7.6
+﻿#Requires -Version 7.6
 # Test der Hooks, die den Sitzungsablauf begleiten: .claude/hooks/session_coordination.ps1, check_dev_env.ps1,
 # check_ci_status.ps1 (SessionStart), coordination_mode_guard.ps1 und dev_cycle_plan_gate.ps1 (PreToolUse). Jeder laeuft
 # wie unter Claude Code (JSON auf stdin, eigener Prozess); geprueft wird deny, Kontext-Text oder Stille. Die Hooks, die
@@ -67,10 +67,12 @@ try {
     $have = 'Vorhandenes: scripts/lib/x.ps1 erweitert'
     Assert-Deny 'kurzer Plan ohne Zeilen: gesperrt' (Invoke-Hook $planGate '{"tool_input":{"plan":"kurz"}}') 'PLAN OHNE REVIEW-ZEILE'
     Assert-Deny 'ohne Review-Zeile' (Invoke-Hook $planGate (New-PlanPayload $have, 'Denkstufe: medium')) 'PLAN OHNE REVIEW-ZEILE'
-    foreach ($v in 'nicht noetig - nur Test', 'nicht nötig', 'ausstehend', 'keiner', 'Keine', 'offen', 'fehlt noch', 'TODO', 'tbd') {
+    foreach ($v in 'nicht noetig - nur Test', 'nicht nötig', 'ausstehend', 'keiner', 'Keine', 'offen', 'offen (Runde 1 läuft)', 'fehlt noch', 'TODO', 'tbd', '-') {
         Assert-Deny "Platzhalter '$v': gesperrt" (Invoke-Hook $planGate (New-PlanPayload "Plan-Reviewer: $v", $have, 'Denkstufe: medium')) 'KEIN PRUEF-ERGEBNIS'
     }
-    Assert-Silent 'Keine Meldung als Ergebnis: frei' (Invoke-Hook $planGate (New-PlanPayload 'Plan-Reviewer: Keine Meldung (kurz, Runde 1)', $have, 'Denkstufe: medium'))
+    foreach ($v in 'Keine Meldung (kurz, Runde 1)', 'Keine Funde (kurz, Runde 1)', 'Kein Fund', 'Offene Funde: 0, eingearbeitet', 'nichts gefunden, Runde 1') {
+        Assert-Silent "Ergebnis '$v': frei" (Invoke-Hook $planGate (New-PlanPayload "Plan-Reviewer: $v", $have, 'Denkstufe: medium'))
+    }
     Assert-Deny 'ohne Vorhandenes' (Invoke-Hook $planGate (New-PlanPayload $review, 'Denkstufe: medium')) 'PLAN OHNE VORHANDENES'
     Assert-Deny 'ohne Denkstufe' (Invoke-Hook $planGate (New-PlanPayload $review, $have)) 'PLAN OHNE DENKSTUFE'
     Assert-Deny 'high ohne Grund' (Invoke-Hook $planGate (New-PlanPayload $review, $have, 'Denkstufe: high')) 'HIGH OHNE GRUND'

@@ -1,8 +1,8 @@
 #Requires -Version 7.6
 # PreToolUse-Hook (ExitPlanMode): drei deterministische Marker, bevor der Owner einen Plan sieht; jeder Plan,
 # auch ein kleiner in wenigen Saetzen (Skill /build-feature 2). "Plan-Reviewer: <Ergebnis>" traegt das Ergebnis
-# der Pruefung Plan (kurz oder voll); ein Wert, der mit nicht/ausstehend/kein/offen/fehlt/todo/tbd beginnt, ist
-# kein Ergebnis ("Keine Meldung" schon: Form eines Ergebnisses ohne Fund). Ein frei erfundenes Ergebnis erkennt
+# der Pruefung Plan (kurz oder voll); ein reiner Platzhalter (nicht, nicht noetig, ausstehend, kein, offen, fehlt, todo,
+# tbd, -), auch mit Nachsatz nach - : ( , . ist kein Ergebnis; "Keine Funde", "Keine Meldung" sind eins. Ein frei erfundenes Ergebnis erkennt
 # der Hook nicht. "Vorhandenes: <Fund oder Suche>" nennt, was es im Repo schon gibt. Fehlt etwas -> deny: Claude
 # bekommt den Grund als Tool-Fehler, ergaenzt die Zeile ehrlich und legt erneut vor.
 # deny statt ask: ein Hook-'ask' wird in der VS-Code-Erweiterung unter bypassPermissions still
@@ -35,7 +35,7 @@ if (-not $rv.Success) {
   Block-PlanExit 'PLAN OHNE REVIEW-ZEILE: jeder Plan traegt eine Zeile "Plan-Reviewer: <Ergebnis>" mit dem Ergebnis der Pruefung Plan (kurz: vier Fragen, eine Runde; voll bei riskanten Plaenen; Skill /review-plan). Pruefung fahren, Zeile ehrlich ergaenzen und erneut vorlegen.'
 }
 $val = $rv.Groups[1].Value.Trim(' ', '*', '|', "`t")
-if ($val -match '^(?i)(nicht|ausstehend|kein(e|er)?\b|offen|fehlt|todo|tbd)' -and $val -notmatch '^(?i)keine\s+Meldung') {
+if ($val -match '^(?i)(nicht(\s+n\S{1,2}tig)?|ausstehend|offen|fehlt(\s+noch)?|todo|tbd|kein|keine|keiner|-+)\s*([-:(,.].*)?$') {
   Block-PlanExit 'KEIN PRUEF-ERGEBNIS: "Plan-Reviewer:" traegt das Ergebnis der Pruefung Plan, keinen Platzhalter (nicht, ausstehend, kein, offen, fehlt, todo, tbd). Jeder Plan durchlaeuft mindestens die kurze Pruefung (Skill /review-plan); Ergebnis eintragen und erneut vorlegen.'
 }
 if ($plan -notmatch '(?im)^[\s\-\*>#|]*Vorhandenes\**\s*[:|]\**\s*\S') {

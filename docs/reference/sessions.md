@@ -49,7 +49,7 @@ Eine Session mit „Bypass permissions“ kann sich mit den übrigen nicht austa
 
 Nach einer Unteragenten-Meldung oder Session-Notiz verweigert die App `start_session`, auch nach einer Karten-Antwort (die Karte zählt nicht als Owner-Nachricht, erprobt), über Remote Control teils auch sonst, und wenn eine andere Session einen Auftrag des Owners weiterreicht. Eine Einstellung dagegen gibt es nicht. Starts in einem Zug, in dem der Owner ohnehin tippt, gingen durch.
 
-Eine Start-Karte (`initiation: "own_initiative"` mit vollständigem Brief) startet die Session mit einem Tipp des Owners; über Remote Control fehlen diese Karten teils. Eine Frage-Karte mit Knopf „Jetzt starten“ half nicht: Ihre Antwort kam mitten in einen laufenden Zug und wurde wieder abgelehnt (am 07.12.2026 mehrfach). `.claude/hooks/enforce_lead_start_first.ps1` sperrt Unteragenten der Leitung, bis die erste Session gestartet ist: Ein Unteragent vorher machte den nächsten Start unmöglich.
+Eine Start-Karte (`initiation: "own_initiative"` mit vollständigem Brief) startet die Session mit einem Tipp des Owners; über Remote Control fehlen diese Karten teils. Eine Frage-Karte mit Knopf „Jetzt starten“ half nicht: Ihre Antwort kam mitten in einen laufenden Zug und wurde wieder abgelehnt (am 07.12.2026 mehrfach). `.claude/hooks/enforce_lead_start_first.ps1` sperrt Unteragenten der Leitung, bis ein Paket ihres Sprints läuft oder fertig ist: Ein Unteragent vorher machte den nächsten Start unmöglich.
 
 ## Substrat-Plätze
 

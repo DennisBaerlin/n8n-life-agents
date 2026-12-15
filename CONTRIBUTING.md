@@ -233,7 +233,8 @@ describes the stages and their hardness.
   runs here: every full check runs in CI, and `main` only receives a state that is green there
   (`scripts/main_push_guard.ps1`).
 - **manual**: the heavy checks: lints that read the whole tree and took over ~30 s on a commit, and checks that
-  need Docker or Hugo (`db_test`, `schema_upgrade_test`, `apt_repo_test`, `site-verify`). They run in CI (the lints in
+  need Docker or Hugo (`db_test`, `schema_upgrade_test`, `apt_repo_test`, `site-verify`), and every test script
+  (`scripts/dev/*_test.ps1`, except the static `docker-volume-static` check). They run in CI (the lints and tests in
   the prek parts, the others in the job `scripts/ci_prek_shard.ps1 -Elsewhere` names). Locally, run them once per
   branch on its changed files before calling it done: `scripts/pre_push_check.ps1 -Branch`. Full Docker runs (`db_test` without
   `-Filter`, the test stack, `schema_upgrade_test`, `apt_repo_test`) do not run on a developer machine: they stop with a pointer

@@ -10,7 +10,8 @@
 #   (C) sie ist eingetragen (settings.json; eine Bibliothek in lib/ ist in einem Hook eingebunden; ein Waechter hinter einem
 #       Verteiler zaehlt, wenn eine Bibliothek ihn als '<name>.ps1' nennt);
 #   (D) ein Test scripts/dev/*_test.ps1 nennt ihren Pfad ausserhalb von Kommentaren;
-#   (E) ein Haken der .pre-commit-config.yaml startet einen dieser Tests, wenn sich die Datei aendert.
+#   (E) ein Haken der .pre-commit-config.yaml startet einen dieser Tests, wenn sich die Datei aendert: beim Commit, beim Push
+#       oder bei GitHub (Stufe manual). Dass jeder manual-Haken dort wirklich laeuft, prueft scripts/dev/ci_prek_shard_test.ps1.
 # Und fuer die .pre-commit-config.yaml:
 #   (F) jeder `entry:` startet pwsh, nie powershell;
 # Und fuer Tests (scripts/dev/*_test.ps1) und Dateien unter .claude/hooks, die unter einem Commit-Haken laufen:
@@ -136,23 +137,23 @@ if ($hookFiles.Count -gt 0) {
             $viaLib = @($hookFiles | Where-Object { $_.Directory.Name -ne 'hooks' -and (Get-Code $_.FullName) -match $quoted }).Count -gt 0
             if (-not $viaLib) { Fail "${rel}: steht in keinem Kommando der .claude/settings.json (der Hook laeuft nie) -> eintragen oder loeschen" }
         }
-        # (D) getestet: ein Test nennt den Hook-Pfad, (E) und ein Commit-Haken fuehrt ihn bei Aenderung des Hooks aus.
+        # (D) getestet: ein Test nennt den Hook-Pfad, (E) und ein Haken fuehrt ihn bei Aenderung des Hooks aus.
         # Der Pfad zaehlt, nicht der Name allein: scripts/ hat gleichnamige Skripte.
         $pathRx = 'hooks[\\/]+' + (($sub -split '/' | ForEach-Object { [regex]::Escape($_) }) -join '[\\/]+') + '(?![\w.-])'
         $naming = @($tests.Keys | Where-Object { $tests[$_] -match $pathRx } | Sort-Object)
         if ($naming.Count -eq 0) { Fail "${rel}: kein Test in scripts/dev nennt diese Datei -> Test schreiben (Muster scripts/dev/lead_guard_hook_test.ps1)"; continue }
         $triggered = $false
         foreach ($b in $blocks) {
-            # Nur der Aufruf zaehlt (nicht der Name des Hakens), und nur eine Stufe, die von selbst laeuft.
+            # Nur der Aufruf zaehlt (nicht der Name des Hakens), und nur eine Stufe, die von selbst laeuft (manual: bei GitHub, ci_prek_shard_test).
             $entry = [regex]::Match($b, '(?m)^\s*entry:[^\n]*').Value
             if (-not @($naming | Where-Object { $entry -match ('(?<![\w.-])' + [regex]::Escape($_) + '(?!\w)') }).Count) { continue }
             $stages = [regex]::Match($b, '(?m)^\s*stages:\s*\[([^\]]*)\]')
-            if ($stages.Success -and $stages.Groups[1].Value -notmatch 'pre-commit|pre-push') { continue }
+            if ($stages.Success -and $stages.Groups[1].Value -notmatch 'pre-commit|pre-push|manual') { continue }
             if ($b -match '(?m)^\s*always_run:\s*true') { $triggered = $true; break }
             $f = [regex]::Match($b, '(?m)^\s*files:[ \t]*([^\n]+?)\s*$')
             if ($f.Success -and [regex]::IsMatch($rel, $f.Groups[1].Value.Trim("'", '"'))) { $triggered = $true; break }
         }
-        if (-not $triggered) { Fail "${rel}: kein Commit-Haken fuehrt bei einer Aenderung dieser Datei einen ihrer Tests aus ($($naming -join ', ')) -> files: in .pre-commit-config.yaml ergaenzen" }
+        if (-not $triggered) { Fail "${rel}: kein Haken (Commit, Push oder manual bei GitHub) fuehrt bei einer Aenderung dieser Datei einen ihrer Tests aus ($($naming -join ', ')) -> files: in .pre-commit-config.yaml ergaenzen" }
     }
 }
 

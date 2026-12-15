@@ -1,6 +1,7 @@
 ﻿#Requires -Version 7.6
 # Test der Hooks .claude/hooks/enforce_sub_session_questions.ps1, enforce_lead_start_first.ps1 und enforce_no_push.ps1: fuettert sie mit Tool-Aufrufen wie Claude
 # Code (JSON auf stdin) und prueft deny/allow. Kein Substrat, keine Kosten, schreibt nur in einen eigenen Temp-Klon des Hook-Ordners.
+# enforce_lead_start_first liest nur die Anmeldung (.claude/sprint/lead.json) und das Register ihres Sprints, nie lead_session.txt.
 # enforce_no_push laeuft wie in settings.json ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (Pflicht-Nachweis:
 # kein Sperr-Fall faellt am Tor durch; scripts/lib/hook_runner.ps1, braucht Git-Bash). HOOK_VIA_GATE=0: direkt.
 # Usage:  .\scripts\dev\lead_guard_hook_test.ps1
@@ -67,21 +68,52 @@ Assert-Case 'Leitung: wrap_up mit ask'         $false $askHook $wrap @{ recap = 
 Assert-Case 'Keine Kennung: fail-open'         $false $askHook 'AskUserQuestion' $q ''
 
 $ag = @{ description = 'x'; prompt = 'y' }
-Write-Host 'Unteragenten, ohne Leitungs-Datei:'
+# Die Leitung ist die Anmeldung (lead.json, sprint_lead.ps1 -Anmelden); frei wird sie erst, wenn das Register ihres Sprints ein Paket
+# im Zustand laeuft oder fertig fuehrt. belegt/bereit zaehlen nicht: belegt wird vor start_session.
+$leadJson = Join-Path $sandbox '.claude\sprint\lead.json'
+function Set-Lead([string]$Id, [string]$Sprint = 's1') {
+    [System.IO.File]::WriteAllText($leadJson, "{ `"id`": `"$Id`", `"sprint`": `"$Sprint`", `"since`": `"2026-12-15T10:00:00Z`" }`n")
+}
+Remove-Item $register -Force
+Write-Host 'Unteragenten, ohne Anmeldung:'
 Assert-Case 'Agent frei'                       $false $agentHook 'Agent' $ag 'local_lead'
 [System.IO.File]::WriteAllText($leadFile, "local_lead`r`n")
-Write-Host 'Unteragenten, Leitung eingetragen, keine Unter-Session:'
+Assert-Case 'alte Datei lead_session.txt macht niemanden zur Leitung' $false $agentHook 'Agent' $ag 'local_lead'
+Remove-Item $leadFile -Force
+# Die echte Anmeldung (nur sie, kein Handeintrag): sprint_lead.ps1 -Anmelden im Wegwerf-Haupt-Ordner.
+$null = & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\dev\sprint_lead.ps1') -Anmelden -Sprint s1 -MainRoot $sandbox -SessionId local_1ead
+Write-Host 'Unteragenten, Leitung angemeldet, kein Register:'
+if (-not (Test-Path $leadJson)) { Write-Host '  [FAIL] sprint_lead.ps1 -Anmelden schrieb keine Anmeldung' -ForegroundColor Red; $failed++ }
+Assert-Case 'Anmeldung nur per sprint_lead.ps1 -Anmelden: gesperrt' $true $agentHook 'Agent' $ag 'local_1ead'
+Set-Lead 'local_lead'
 Assert-Case 'Leitung: Agent gesperrt'          $true  $agentHook 'Agent' $ag 'local_lead'
 Assert-Case 'Leitung: alter Name Task'         $true  $agentHook 'Task' $ag 'local_lead'
 Assert-Case 'Andere Session: Agent frei'       $false $agentHook 'Agent' $ag 'local_other'
 Assert-Case 'Keine Kennung: fail-open'         $false $agentHook 'Agent' $ag ''
-[System.IO.File]::WriteAllText($list, "`r`n")
-Assert-Case 'Leere Liste: gesperrt'            $true  $agentHook 'Agent' $ag 'local_lead'
 [System.IO.File]::WriteAllText($list, "local_child`r`n")
-Assert-Case 'Nach erster Unter-Session frei'   $false $agentHook 'Agent' $ag 'local_lead'
+Assert-Case 'alte Liste sub_sessions.txt gibt nicht frei' $true $agentHook 'Agent' $ag 'local_lead'
 Remove-Item $list -Force
-[System.IO.File]::WriteAllText($leadFile, "local_lead`r`nno-starts`r`n")
-Assert-Case 'Sprint ohne Starts: frei'         $false $agentHook 'Agent' $ag 'local_lead'
+Set-Register @('local_p1:bereit')
+Assert-Case 'Paket nur bereit: gesperrt'       $true  $agentHook 'Agent' $ag 'local_lead'
+Set-Register @('local_p1:bereit', 'local_p2:belegt')
+Assert-Case 'Paket belegt (vor start_session): gesperrt' $true $agentHook 'Agent' $ag 'local_lead'
+Set-Register @('local_p1:belegt', 'local_p2:laeuft')
+Assert-Case 'Paket laeuft: frei'               $false $agentHook 'Agent' $ag 'local_lead'
+Assert-Case 'Paket laeuft: Task frei'          $false $agentHook 'Task' $ag 'local_lead'
+Set-Register @('local_p1:fertig')
+Assert-Case 'Alle Pakete fertig: frei (Datenschutz-Leser)' $false $agentHook 'Agent' $ag 'local_lead'
+Set-Register @('local_p1:laeuft')
+[System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\s0.json'), "{ `"sprint`": `"s0`", `"pakete`": [ { `"paket`": `"x`", `"state`": `"fertig`", `"session`": `"local_x`" } ] }`n")
+Set-Lead 'local_lead' 's2'
+Assert-Case 'Register eines anderen Sprints gibt nicht frei' $true $agentHook 'Agent' $ag 'local_lead'
+Remove-Item (Join-Path $sandbox '.claude\sprint\s0.json') -Force
+Set-Lead 'local_lead'
+[System.IO.File]::WriteAllText($register, '{ kaputt')
+Assert-Case 'Register unlesbar: fail-open'     $false $agentHook 'Agent' $ag 'local_lead'
+Remove-Item $register -Force
+[System.IO.File]::WriteAllText($leadJson, '{ kaputt')
+Assert-Case 'Anmeldung unlesbar: fail-open'    $false $agentHook 'Agent' $ag 'local_lead'
+Remove-Item $leadJson -Force
 
 Write-Host 'Push, ohne Sperre:'
 Assert-Case 'git push frei'                    $false $pushHook 'Bash' @{ command = 'git push origin main' }

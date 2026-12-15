@@ -36,12 +36,12 @@ function Get-FileLoads([string]$File, [string[]]$Scripts) {
     return $script:loads[$File]
 }
 
-# Dateifilter des Hakens process-test; leer (= laeuft nicht), auch wenn ein exclude, ein Dateityp, eine andere Stufe oder ein
-# Filter ueber alle Haken ihn einengt.
+# Dateifilter des Hakens process-test; leer (= laeuft nicht), auch wenn ein exclude, ein Dateityp, eine andere Stufe als
+# pre-commit oder manual (manual faehrt GitHub, ci_prek_shard_test sichert es) oder ein Filter ueber alle Haken ihn einengt.
 function Get-HookFilter([string]$PreCommit, [string]$Id = 'process-test') {
     $block = @([regex]::Split($PreCommit, '(?m)^(?=\s*- (?:id|repo):)') | Where-Object { $_ -match "^\s*- id:\s*$([regex]::Escape($Id))\s" })
     if ($block.Count -ne 1 -or $PreCommit -match '(?m)^(exclude|files):' -or $block[0] -match '(?m)^\s*(exclude|exclude_types|types|types_or):') { return '' }
-    if ($block[0] -match '(?m)^\s*stages:(?!.*pre-commit)') { return '' }
+    if ($block[0] -match '(?m)^\s*stages:(?!.*(pre-commit|manual))') { return '' }
     return [regex]::Match($block[0], '(?m)^\s*files:[ \t]*([^\r\n]+?)\s*$').Groups[1].Value
 }
 
@@ -559,9 +559,11 @@ Test-Red 'ueber_ecken_ausserhalb' 'live_read\.ps1 laedt scripts/lib/dotenv\.ps1'
 Test-Red 'haken_filter_zu_eng' 'laeuft nicht bei' { } -HookFilter '^config/process\.json$'
 Test-Red 'haken_fehlt' 'laeuft nicht bei' { } -HookFilter ''
 Test-Red 'haken_mit_exclude' 'laeuft nicht bei' { } -HookFilter (Get-HookFilter ($precommit -replace '(?m)^(\s*)- id: process-test', "`$0`n        exclude: ^\.claude/"))
-foreach ($line in 'stages: [manual]', 'types: [python]', 'exclude_types: [text]') {
+foreach ($line in 'stages: [post-merge]', 'stages: [pre-push]', 'types: [python]', 'exclude_types: [text]') {
     Test-Red "haken_mit '$line'" 'laeuft nicht bei' { } -HookFilter (Get-HookFilter ($precommit -replace '(?m)^(\s*)- id: process-test', "`$0`n        $line"))
 }
+# Stufe manual zaehlt: ci_prek_shard_test sichert, dass GitHub jeden manual-Haken faehrt.
+Check 'haken_stufe_manual_zaehlt' ((Get-HookFilter "repos:`n  - repo: local`n    hooks:`n      - id: process-test`n        stages: [manual]`n        files: ^x`n") -ceq '^x') 'stages: [manual] muss den Filter liefern'
 # Der Block endet auch am naechsten Repo: dessen Schluessel gehoeren nicht zum Haken.
 $next = "repos:`n  - repo: local`n    hooks:`n      - id: process-test`n        files: ^x`n  - repo: local`n    types: [python]`n"
 Check 'haken_block_endet_am_repo' ((Get-HookFilter $next) -ceq '^x') (Get-HookFilter $next)

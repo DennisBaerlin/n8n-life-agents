@@ -1,27 +1,27 @@
 ﻿#Requires -Version 7.6
-# lage.ps1 -- Lage beim Laden von /coordinate und /leitung, eingespielt per !`...` im Skill (laeuft vor dem Modell, ohne
+# lage.ps1 -- Lage beim Laden von /sprint-lead, eingespielt per !`...` im Skill (laeuft vor dem Modell, ohne
 # PreToolUse-Hooks, deshalb nur lesend). Ohne -Lead: Groesse der Stand-Datei (Warnung ueber -WarnKb) plus die Abschnitte
-# `## Sperren` und `## Merge-Reihenfolge`. Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
+# `## Sprint-Umfang`, `## Arbeitspakete` und `## Offene Fragen an den Owner` (Form: scripts/dev/notes_check.ps1). Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
 # Haupt-Checkouts samt roter Zeile bei fremdem core.worktree in der gemeinsamen .git/config (Get-SharedWorktreeConfig,
 # scripts/lib/git_sandbox.ps1), rote Zeile je Sperr-Datei (Zone aus config/process.json von HEAD), die im Haupt-Checkout von HEAD
 # abweicht (scripts/lib/process.ps1 Test-ProtectedPath) oder dort committet ist, aber nicht auf origin/main (origin/main...HEAD, ohne
 # fetch), Warnzeile "vorspulen" im Kopf der Lage fuer Sperr-Dateien, die nur auf origin/main neu sind; ignorierte Dateien (etwa
 # .claude/settings.local.json, die Haken ein- und ausschalten kann) sieht der Abschnitt nicht, "keine Sperr-Datei weicht ab"
-# verspricht nichts ueber lokale Einstellungen; CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs, offene Funde des
+# verspricht nichts ueber lokale Einstellungen; CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Funde des
 # Backlogs (Format scripts/lib/backlog.ps1; eilige alle, sonst die juengsten -MaxFunde; Routinen melden dorthin), die Auslastung
 # (scripts/dev/auslastung.ps1: GitHub wartet/laeuft/Plaetze, lokal frei und Platz fuer Sessions; Warnung unter -MinFreeGb: dann
-# kein neues lokales Substrat, keine weitere bauende Session, /leitung Abschnitt 2)
+# kein neues lokales Substrat, keine weitere bauende Session)
 # und der letzte Lauf der geplanten Aufgabe prozess-check (Warnung ab 8 Tagen oder ohne Abschluss; scripts/lib/routine_run.ps1) und die Wach-Sperre
 # (Warnung, wenn ihre Fehlerdatei .local/wait_guard_errors.log in den letzten 24 Stunden beschrieben wurde: der Hook ist ausgefallen, sonst sieht es niemand).
 # Vertrag: Exit-Code immer 0 -- ein Fehler-Exit bricht das Laden des ganzen Skills ab (Claude-Code-Doku "skills",
 # Abschnitt "Inject dynamic context"); jeder Teil faengt seine Fehler selbst und meldet sie als Zeile.
 #
-# Usage:  .\scripts\dev\lage.ps1            Sperren + Merge-Reihenfolge (jede Session)
+# Usage:  .\scripts\dev\lage.ps1            Abschnitte des Stands (jede Session)
 #         .\scripts\dev\lage.ps1 -Lead      volle Lage der Leitung
-#         Quellen-Parameter (-StandFile, -BefundFile, -BacklogFile, -WatchScript, -CiScript, -AuslastungScript, -GitRoot, -FreeGb, -AppRoot, -TaskDir, -WaitLog) nur fuer den Test: scripts/dev/lage_test.ps1.
+#         Quellen-Parameter (-StandFile, -BacklogFile, -WatchScript, -CiScript, -AuslastungScript, -GitRoot, -FreeGb, -AppRoot, -TaskDir, -WaitLog) nur fuer den Test: scripts/dev/lage_test.ps1.
 param(
     [switch]$Lead,
-    [string]$StandFile, [string]$BefundFile, [string]$BacklogFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$AppRoot, [string]$TaskDir, [string]$WaitLog, [string]$AuslastungScript,
+    [string]$StandFile, [string]$BacklogFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$AppRoot, [string]$TaskDir, [string]$WaitLog, [string]$AuslastungScript,
     [int]$WarnKb = 15, [int]$MaxLines = 40, [int]$MaxFunde = 15, [double]$MinFreeGb = 2.5, [double]$FreeGb = -1
 )
 
@@ -31,11 +31,10 @@ trap { Write-Output "FEHLER im Lage-Skript: $($_.Exception.Message)"; exit 0 }
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 $main = $null
-if (-not ($StandFile -and $BefundFile -and $GitRoot)) {
+if (-not ($StandFile -and $BacklogFile -and $GitRoot)) {
     try { $main = Split-Path -Parent ((git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir).Trim()) } catch { $main = $null }
 }
 if (-not $StandFile -and $main) { $StandFile = Join-Path $main '.claude\plans\leitung-stand.md' }
-if (-not $BefundFile -and $main) { $BefundFile = Join-Path $main '.local\befund-eingang.md' }
 if (-not $BacklogFile -and $main) { $BacklogFile = Join-Path $main '.local\BACKLOG.md' }
 if (-not $GitRoot -and $main) { $GitRoot = $main }
 if (-not $WaitLog -and $main) { $WaitLog = Join-Path $main '.local\wait_guard_errors.log' }
@@ -43,7 +42,7 @@ if (-not $WatchScript) { $WatchScript = Join-Path $PSScriptRoot 'session_watch.p
 if (-not $CiScript) { $CiScript = Join-Path $PSScriptRoot '..\check_ci_status.ps1' }
 if (-not $AuslastungScript) { $AuslastungScript = Join-Path $PSScriptRoot 'auslastung.ps1' }
 
-# Ueberschrift genau so oder mit Klammerzusatz (Vorlage /leitung Abschnitt 5); "## " in einem Code-Block ist keine Ueberschrift.
+# Ueberschrift genau so oder mit Klammerzusatz (Form: scripts/dev/notes_check.ps1); "## " in einem Code-Block ist keine Ueberschrift.
 function Get-Section([string[]]$lines, [string]$head) {
     $out = @(); $in = $false; $fence = $false
     $re = '^## ' + [regex]::Escape($head) + '(\s+\(.*\))?\s*$'
@@ -138,18 +137,18 @@ Write-Output "## Lage ($(Get-Date -Format 'yyyy-MM-dd HH:mm'))"
 foreach ($l in $lockState.Head) { Write-Output $l }
 try {
     if (-not $StandFile -or -not (Test-Path -LiteralPath $StandFile -PathType Leaf)) {
-        Write-Output 'keine Stand-Datei: es gibt keine Leitung (/coordinate Abschnitt 2).'
+        Write-Output 'keine Stand-Datei: es gibt keine Leitung (/sprint-lead Abschnitt 5).'
     } else {
         $kb = (Get-Item -LiteralPath $StandFile).Length / 1KB
         $size = '{0:N1} KB' -f $kb
         if ($kb -gt $WarnKb) {
-            Write-Output "Stand-Datei $size -- WARNUNG: ueber $WarnKb KB. Datiertes (Verlauf, erledigte Merges, Verbesserungen) gehoert ins Tagebuch .claude/plans/leitung-journal.md (/leitung Abschnitt 5)."
+            Write-Output "Stand-Datei $size -- WARNUNG: ueber $WarnKb KB. Datiertes (Verlauf, Erledigtes) gehoert ins Tagebuch .claude/sprint/tagebuch.md (/sprint-lead Abschnitt 5)."
         } else { Write-Output "Stand-Datei $size" }
         $lines = [IO.File]::ReadAllText($StandFile, $Utf8) -split "\r?\n"
-        Write-Output '### Sperren'
-        Write-Capped (Get-Section $lines 'Sperren')
-        Write-Output '### Merge-Reihenfolge'
-        Write-Capped (Get-Section $lines 'Merge-Reihenfolge')
+        foreach ($sec in 'Sprint-Umfang', 'Arbeitspakete', 'Offene Fragen an den Owner') {
+            Write-Output "### $sec"
+            Write-Capped (Get-Section $lines $sec)
+        }
     }
 } catch { Write-Output "Stand-Datei nicht lesbar: $($_.Exception.Message)" }
 
@@ -201,13 +200,6 @@ if ($Lead) {
     foreach ($l in $lockState.Lines) { Write-Output $l }
     $global:LASTEXITCODE = 0
     Invoke-Part 'CI-Ampel (still = gruen)' $CiScript @('-Hook')
-    Write-Output '### Befund-Eingang: offen'
-    try {
-        if ($BefundFile -and (Test-Path -LiteralPath $BefundFile -PathType Leaf)) {
-            $rows = @([IO.File]::ReadAllText($BefundFile, $Utf8) -split "\r?\n" | Where-Object { $_ -match '\|\s*neu\b[^|]*\|\s*$' })
-            if ($rows.Count) { $rows | ForEach-Object { Write-Output $_ } } else { Write-Output '(nichts neu)' }
-        } else { Write-Output '(kein Befund-Eingang)' }
-    } catch { Write-Output "Befund-Eingang nicht lesbar: $($_.Exception.Message)" }
     Write-Output '### Backlog: offene Funde'
     try {
         if ($BacklogFile -and (Test-Path -LiteralPath $BacklogFile -PathType Leaf)) {

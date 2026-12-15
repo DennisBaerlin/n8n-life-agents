@@ -24,7 +24,7 @@ $infra = New-Item2 'bbbbbbbb22' 'feat/hooks' @('scripts/lib/rule_guards.ps1', '.
 $locale = New-Item2 'cccccccc33' 'feat/texte' @('packages/finance/locales/de.json')
 
 Write-Host '(1) Urteil'
-$tip = 'ffffffff99'   # Spitze des Integrations-Stands
+$tip = 'ffffffff99'   # Spitze von main
 $r = Get-ReleaseReadiness @($app, $infra, $locale) $green $all 'v1.0.0' $tip
 Assert 'Nutzer-Sichtbares, abgenommen, gruen: bereit' ($r.Ready -and $r.Line.StartsWith('Release bereit: 2 ') -and $r.Line.Contains('feat/app, feat/texte') -and $r.Line.Contains('das Release vorschlagen') -and -not $r.Line.Contains('rc vorschlagen'))
 Assert 'Umfang nennt keinen Unterbau' (-not $r.Line.Contains('feat/hooks'))
@@ -41,29 +41,26 @@ $r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'red'; 'gene
 Assert 'free-gates rot: nicht bereit' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('free-gates: red'))
 $r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'green'; 'genericity' = 'pending' } $all 'v1.0.0' $tip
 Assert 'genericity laeuft noch: nicht bereit' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('genericity: pending'))
-$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'green' } $all 'v1.0.0' $tip 'integ/s9a'
+$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'green' } $all 'v1.0.0' $tip
 Assert 'Lauf fehlt ganz: nicht bereit' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('genericity: none'))
-Assert 'Lauf fehlt: Meldung nennt die Anfrage, kein -All' (($r.Reasons -join ';').Contains('Anfrage integ/s9a -> main') -and -not ($r.Reasons -join ';').Contains('-All'))
-$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green' } $all 'v1.0.0' $tip
-Assert 'Ohne Zweig-Namen: Platzhalter' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('Anfrage <integ> -> main'))
-$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'skipped'; 'genericity' = 'skipped' } $all 'v1.0.0' $tip 'integ/s9a'
+Assert 'Lauf fehlt: Meldung nennt den Handstart auf main, kein -All' (($r.Reasons -join ';').Contains('workflow_run.ps1 -Workflow genericity -Ref main') -and -not ($r.Reasons -join ';').Contains('-All'))
+$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'skipped'; 'genericity' = 'skipped' } $all 'v1.0.0' $tip
 $why = $r.Reasons -join ';'
 Assert 'Pruef-Teil uebersprungen: nicht bereit, nennt den Handstart auf main' ((-not $r.Ready) -and $why.Contains('workflow_run.ps1 -Workflow free-gates -Ref main') -and $why.Contains('workflow_run.ps1 -Workflow genericity -Ref main'))
-Assert 'Handstart-Hinweis nennt den Ausweg, wenn main weiter ist' ($why.Contains('-Ref integ/s9a'))
 Assert 'Handstart ueber die App, nicht gh' (-not $why.Contains('gh workflow run'))
-# Schon zusammengefuehrt: der Stand ist main, eine Anfrage gibt es nicht mehr.
-$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'green' } $all 'v1.0.0' $tip 'main'
+$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'green' } $all 'v1.0.0' $tip
 $why = $r.Reasons -join ';'
 Assert 'Stand main, Lauf fehlt: Handstart statt Anfrage' ((-not $r.Ready) -and $why.Contains('fehlende Laeufe auf main') -and $why.Contains('workflow_run.ps1 -Workflow genericity -Ref main') -and -not $why.Contains('-Workflow ci ') -and -not $why.Contains('Anfrage')) $why
-$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'skipped'; 'genericity' = 'green' } $all 'v1.0.0' $tip 'main'
+$r = Get-ReleaseReadiness @($app) @{ 'ci' = 'green'; 'free-gates' = 'skipped'; 'genericity' = 'green' } $all 'v1.0.0' $tip
 $why = $r.Reasons -join ';'
 Assert 'Stand main, Pruef-Teil uebersprungen: kein Ausweg-Zweig' ($why.Contains('-Workflow free-gates -Ref main') -and -not $why.Contains('anderen Inhalt')) $why
 
 function Run2([string]$Wf, [long]$Id, [string]$Sha, [string]$Branch, [string]$Event, [string]$Created) {
     [pscustomobject]@{ name = $Wf; path = ".github/workflows/$Wf.yml"; id = $Id; head_sha = $Sha; head_branch = $Branch; event = $Event; status = 'completed'
-        conclusion = 'success'; created_at = $Created; display_title = $Wf; head_commit = [pscustomobject]@{ tree_id = 'baum1' }; pull_requests = @() }
+        conclusion = 'success'; created_at = $Created; display_title = $Wf; head_commit = [pscustomobject]@{ tree_id = 'baum1' }
+        pull_requests = @($(if ($Event -eq 'pull_request') { [pscustomobject]@{ base = [pscustomobject]@{ ref = 'main' } } })) }
 }
-$pr = @((Run2 'ci' 1 $tip 'integ/s9a' 'pull_request' '2026-01-01T10:00:00Z'), (Run2 'free-gates' 2 $tip 'integ/s9a' 'pull_request' '2026-01-01T10:00:00Z'), (Run2 'genericity' 3 $tip 'integ/s9a' 'pull_request' '2026-01-01T10:00:00Z'))
+$pr = @((Run2 'ci' 1 $tip 'feat/s9a' 'pull_request' '2026-01-01T10:00:00Z'), (Run2 'free-gates' 2 $tip 'feat/s9a' 'pull_request' '2026-01-01T10:00:00Z'), (Run2 'genericity' 3 $tip 'feat/s9a' 'pull_request' '2026-01-01T10:00:00Z'))
 $jobs = { param($id) $c = if ($id -in 2, 3) { 'skipped' } else { 'success' }; @([pscustomobject]@{ name = 'stack-seed'; conclusion = $c }, [pscustomobject]@{ name = 'linux-setup'; conclusion = $c }) }
 $v = Get-ReleaseVerdicts $pr $tip 'baum1' $jobs
 Assert 'Uebersprungener Anfrage-Lauf zaehlt fuers Release nicht als gruen' ($v['ci'].verdict -eq 'green' -and $v['free-gates'].verdict -eq 'skipped' -and $v['genericity'].verdict -eq 'skipped') ($v | Out-String)
@@ -125,28 +122,28 @@ try {
     Write-SandboxFile 'packages/core/build/app/index.html' "<p>Hallo</p>`n"
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'app')
     $appTip = ([string](& git -C $sandbox rev-parse HEAD)).Trim()
-    Invoke-SandboxGit @('checkout', '-q', '-b', 'integ', 'v1.0.0')
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'base', 'v1.0.0')
     Write-SandboxFile 'scripts/size_lint.ps1' "1`n"
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'direkt')
     $direct = ([string](& git -C $sandbox rev-parse HEAD)).Trim()
-    Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', "Merge feat/app into integ", 'feat/app')
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', "Merge feat/app into base", 'feat/app')
     $git = { param([string[]]$a) & git -C $sandbox @a }
-    $lines = @(& $git @('rev-list', '--first-parent', '--parents', 'v1.0.0..integ'))
+    $lines = @(& $git @('rev-list', '--first-parent', '--parents', 'v1.0.0..base'))
     $items = Get-ReleaseItems $lines { param($rev) & $git @('log', '-1', '--format=%s', $rev) } { param($b, $rev) @(& $git @('diff', '--name-only', "$b...$rev")) } { param($rev) @(& $git @('diff-tree', '--no-commit-id', '--name-only', '-r', '--root', $rev)) }
     $m = @($items | Where-Object { $_.Label -eq 'feat/app' })
     Assert 'Merge: Eintrag fuer den zweiten Elter mit Branch-Name' ($m.Count -eq 1 -and $m[0].Rev -eq $appTip -and ($m[0].Files -contains 'packages/core/build/app/index.html'))
     Assert 'Merge: Dateien nur der Branch-Seite' (-not ($m[0].Files -contains 'scripts/size_lint.ps1'))
     $d = @($items | Where-Object { $_.Rev -eq $direct })
     Assert 'Direkter Commit: Eintrag fuer sich selbst' ($d.Count -eq 1 -and ($d[0].Files -contains 'scripts/size_lint.ps1'))
-    $integTip = ([string](& git -C $sandbox rev-parse HEAD)).Trim()
-    $r = Get-ReleaseReadiness $items $green { param($art, $ref) $ref -in $appTip, $integTip, $direct } 'v1.0.0' $integTip
+    $baseTip = ([string](& git -C $sandbox rev-parse HEAD)).Trim()
+    $r = Get-ReleaseReadiness $items $green { param($art, $ref) $ref -in $appTip, $baseTip, $direct } 'v1.0.0' $baseTip
     Assert 'Vermerk am Branch-Kopf und an der Spitze: bereit' $r.Ready
-    $r = Get-ReleaseReadiness $items $green { param($art, $ref) $ref -eq $appTip } 'v1.0.0' $integTip
+    $r = Get-ReleaseReadiness $items $green { param($art, $ref) $ref -eq $appTip } 'v1.0.0' $baseTip
     Assert 'Vermerk nur am Branch-Kopf: Gesamtstand fehlt' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('Gesamtstands'))
-    $r = Get-ReleaseReadiness $items $green { param($art, $ref) $ref -ne $appTip } 'v1.0.0' $integTip
+    $r = Get-ReleaseReadiness $items $green { param($art, $ref) $ref -ne $appTip } 'v1.0.0' $baseTip
     Assert 'Vermerk nur am Merge-Commit reicht nicht (Gegenprobe)' (-not $r.Ready)
     Invoke-SandboxGit @('tag', 'v1.0.1')
-    $lines = @(& $git @('rev-list', '--first-parent', '--parents', 'v1.0.1..integ'))
+    $lines = @(& $git @('rev-list', '--first-parent', '--parents', 'v1.0.1..base'))
     Assert 'Nach neuem Tag: keine Eintraege mehr' ($lines.Count -eq 0)
 } finally { Remove-Item $sandbox -Recurse -Force -ErrorAction SilentlyContinue }
 

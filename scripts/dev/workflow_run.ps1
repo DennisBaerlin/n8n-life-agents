@@ -9,7 +9,7 @@
 # Job-Protokolle nur mit Anmeldung heraus, darum ueber die App statt `gh` (der Owner-Zugang entfaellt). Das Token steht nie in der Ausgabe.
 # GitHub nennt beim Start keine Lauf-Nummer: warten mit scripts/check_ci_status.ps1 -Wait <workflow> -Sha <stand>.
 # Usage:
-#   .\scripts\dev\workflow_run.ps1 -Workflow free-gates -Ref integ/s12
+#   .\scripts\dev\workflow_run.ps1 -Workflow free-gates -Ref feat/s12
 #   .\scripts\dev\workflow_run.ps1 -Workflow version -Field version=v0.58.0,prerelease=false
 #   .\scripts\dev\workflow_run.ps1 -RerunFailed 48811937858
 #   .\scripts\dev\workflow_run.ps1 -LogFailed 48811937858 [-Lines 200]

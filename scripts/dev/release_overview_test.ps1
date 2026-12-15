@@ -37,13 +37,14 @@ Write-Host '(3) Pflicht-Laeufe'
 function Run2([string]$Wf, [long]$Id, [string]$Sha, [string]$Branch, [string]$Event, [string]$Conclusion = 'success', [string]$Tree = 'baum1', [string]$Status = 'completed') {
     [pscustomobject]@{ name = $Wf; path = ".github/workflows/$Wf.yml"; id = $Id; run_number = $Id; html_url = "https://example.invalid/runs/$Id"; head_sha = $Sha
         head_branch = $Branch; event = $Event; status = $Status; conclusion = $Conclusion; created_at = "2026-01-01T10:0${Id}:00Z"; updated_at = "2026-01-01T10:1${Id}:00Z"
-        display_title = $Wf; head_commit = [pscustomobject]@{ tree_id = $Tree }; pull_requests = @() }
+        display_title = $Wf; head_commit = [pscustomobject]@{ tree_id = $Tree }
+        pull_requests = @($(if ($Event -eq 'pull_request') { [pscustomobject]@{ base = [pscustomobject]@{ ref = 'main' } } })) }
 }
-$integ = 'c' * 40
+$prSha = 'c' * 40
 $full = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'success' }, [pscustomobject]@{ name = 'linux-setup'; conclusion = 'success' }) }
 $skip = { param($id) @([pscustomobject]@{ name = 'stack-seed'; conclusion = 'skipped' }, [pscustomobject]@{ name = 'linux-setup'; conclusion = 'skipped' }) }
-# ci auf dem Merge-Commit (Push auf main), free-gates und genericity an der Anfrage auf dem Sammel-Zweig mit demselben Baum.
-$green = @((Run2 'ci' 1 $sha 'main' 'push'), (Run2 'free-gates' 2 $integ 'integ/s1' 'pull_request'), (Run2 'genericity' 3 $integ 'integ/s1' 'pull_request'))
+# ci auf dem Merge-Commit (Push auf main), free-gates und genericity an der Anfrage nach main mit demselben Baum.
+$green = @((Run2 'ci' 1 $sha 'main' 'push'), (Run2 'free-gates' 2 $prSha 'feat/s1' 'pull_request'), (Run2 'genericity' 3 $prSha 'feat/s1' 'pull_request'))
 $r = Get-ReleaseRunRows $green $sha 'baum1' $full
 Assert 'alle gruen (gleicher Baum zaehlt): frei' ($r.Problems.Count -eq 0 -and @($r.Rows | Where-Object { $_.Verdict -eq 'green' }).Count -eq 3)
 $r = Get-ReleaseRunRows $green $sha 'baum2' $full
@@ -59,7 +60,7 @@ Assert 'Pruef-Teil uebersprungen: kein voller Lauf' ((($r.Problems -join ';') -m
 $mainPush = @((Run2 'ci' 1 $sha 'main' 'push'), (Run2 'free-gates' 2 $sha 'main' 'push'), (Run2 'genericity' 3 $sha 'main' 'push'))
 $r = Get-ReleaseRunRows $mainPush $sha 'baum1' $full
 Assert 'gruener Push-Lauf auf main zaehlt fuer free-gates/genericity nicht' ((($r.Problems -join ';') -match 'Prüfung free-gates: noch nicht gestartet \(startet die Leitung\)(;|$)') -and (($r.Problems -join ';') -match 'Prüfung genericity: noch nicht gestartet \(startet die Leitung\)(;|$)'))
-$pend = @($green[0], (Run2 'free-gates' 4 $integ 'integ/s1' 'pull_request' '' 'baum1' 'in_progress'), $green[2])
+$pend = @($green[0], (Run2 'free-gates' 4 $prSha 'feat/s1' 'pull_request' '' 'baum1' 'in_progress'), $green[2])
 $r = Get-ReleaseRunRows $pend $sha 'baum1' $full
 Assert 'free-gates laeuft noch: nicht frei' (($r.Problems -join ';') -eq 'Prüfung free-gates: läuft noch')
 

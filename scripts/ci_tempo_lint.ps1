@@ -1,15 +1,15 @@
 ﻿#Requires -Version 7.6
 # ci_tempo_lint.ps1 -- Waechter fuer die Tempo-Regeln der schweren CI-Workflows (ci.yml, free-gates.yml, genericity.yml):
 #   (Q) Warteschlange: free-gates.yml und genericity.yml haben auf Workflow-Ebene die gemeinsame Gruppe heavy-feat-<workflow> fuer
-#       feat-Branches und PRs, eigene Gruppe je Ref fuer main, integ/* und Tags; ein grosser Satz belegt die meisten der 40 Plaetze.
-#       ci.yml (kurz, auf jedem Arbeits-Zweig vor dem Sammel-Zweig) hat eine eigene Gruppe je Ref, keine gemeinsame Schlange.
+#       feat-Branches und PRs, eigene Gruppe je Ref fuer main, Tags und PRs nach main; ein grosser Satz belegt die meisten der 40 Plaetze.
+#       ci.yml (kurz, auf jedem Arbeits-Zweig vor der Anfrage nach main) hat eine eigene Gruppe je Ref, keine gemeinsame Schlange.
 #       Alle drei: cancel-in-progress: false und queue: max (ohne queue ersetzt ein neuer Wartender den alten; eine Reihenfolge
 #       garantiert GitHub nicht).
 #   (R) Kein Doppel-Lauf auf main: free-gates.yml und genericity.yml haben den Job seen, dessen Schritt nur bei
 #       github.event_name == 'push' && github.ref == 'refs/heads/main' laeuft und mit continue-on-error nie rot wird; jeder andere
 #       Job ausser seen und den Speicher-Fuellern stack-seed/linux-setup haengt per needs an seen und traegt
 #       needs.seen.outputs.green != 'true' im if. ci.yml hat keinen seen-Job (laeuft auf main voll: prek, Zwischenspeicher).
-#   (S) Seed: main, integ/* und Tags pruefen vom kalten Stand. Ein aelteres Seed-Paket als Basis (restore-keys) kommt in
+#   (S) Seed: main, Tags und Anfragen nach main pruefen vom kalten Stand. Ein aelteres Seed-Paket als Basis (restore-keys) kommt in
 #       free-gates.yml nur ueber den Praefix, den Test-TestStackReleaseRef fuer diese Refs leer laesst; -Incremental steht in keinem
 #       anderen Workflow; bootstrap_test_stack.ps1 verweigert -Incremental selbst auf diesen Refs.
 # Aufruf: .\scripts\ci_tempo_lint.ps1 [-Root <Baum>]   (-Root nur fuer scripts/dev/ci_tempo_lint_test.ps1)
@@ -25,7 +25,7 @@ function Fail($m) { Write-Host "  [FAIL] $m" -ForegroundColor Red; $script:fails
 
 $Heavy = @('ci.yml', 'free-gates.yml', 'genericity.yml')
 # Die Ausnahmen von der gemeinsamen Gruppe, woertlich wie im Workflow (jede Abweichung soll hier auffallen).
-$Release = "(github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/integ/') || startsWith(github.ref, 'refs/tags/') || startsWith(github.head_ref, 'integ/') || github.base_ref == 'main')"
+$Release = "(github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.base_ref == 'main')"
 
 foreach ($wf in $Heavy) {
     $path = Join-Path $Root ".github/workflows/$wf"
@@ -43,7 +43,7 @@ foreach ($wf in $Heavy) {
         if ($group -ne "group: `${{ format('{0}-{1}', github.workflow, github.ref) }}") { Fail "${wf}: group muss je Ref sein (format('{0}-{1}', github.workflow, github.ref)), ci steht in keiner gemeinsamen Schlange" }
     } else {
         if (-not $group.Contains("format('heavy-feat-{0}', github.workflow)")) { Fail "${wf}: group ohne die gemeinsame Gruppe heavy-feat-<workflow> fuer feat-Branches" }
-        if (-not $group.Contains("`${{ $Release && format(")) { Fail "${wf}: group nimmt main, integ/* und Tags nicht woertlich aus ($Release)" }
+        if (-not $group.Contains("`${{ $Release && format(")) { Fail "${wf}: group nimmt main, Tags und PRs nach main nicht woertlich aus ($Release)" }
     }
     if ($block -notcontains 'cancel-in-progress: false') { Fail "${wf}: cancel-in-progress muss false sein (ein Lauf eines anderen Branches beendet sonst den laufenden)" }
     if ($block -notcontains 'queue: max') { Fail "${wf}: queue: max fehlt (ohne ersetzt ein neuer Wartender den alten)" }
@@ -101,7 +101,7 @@ foreach ($wf in $Heavy) {
 $fg = Join-Path $Root '.github/workflows/free-gates.yml'
 $fgText = if (Test-Path $fg) { [System.IO.File]::ReadAllText($fg, $u8) } else { '' }
 if (-not $fgText.Contains('$prefix = if (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD_REF $env:GITHUB_BASE_REF) { '''' } else {')) {
-    Fail 'free-gates.yml: der Seed-Praefix (restore-keys) wird nicht ueber Test-TestStackReleaseRef fuer main/integ/Tags geleert'
+    Fail 'free-gates.yml: der Seed-Praefix (restore-keys) wird nicht ueber Test-TestStackReleaseRef fuer main, Tags und Anfragen nach main geleert'
 }
 foreach ($m in [regex]::Matches($fgText, '(?m)^\s*restore-keys:\s*(.*)$')) {
     if ($m.Groups[1].Value.Trim() -ne '${{ steps.key.outputs.prefix }}') { Fail "free-gates.yml: restore-keys '$($m.Groups[1].Value.Trim())' statt `${{ steps.key.outputs.prefix }}" }
@@ -111,7 +111,7 @@ foreach ($wf in @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.
 }
 $boot = Join-Path $Root 'scripts/dev/bootstrap_test_stack.ps1'
 if (-not (Test-Path $boot) -or -not [System.IO.File]::ReadAllText($boot, $u8).Contains('if ($Incremental -and (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD_REF $env:GITHUB_BASE_REF)) { throw')) {
-    Fail 'bootstrap_test_stack.ps1: die Sperre gegen -Incremental auf main/integ/Tags fehlt'
+    Fail 'bootstrap_test_stack.ps1: die Sperre gegen -Incremental auf main, Tags und Anfragen nach main fehlt'
 }
 
 if ($fails) { Write-Host "ci_tempo_lint: $fails Fehler" -ForegroundColor Red } else { Write-Host 'ci_tempo_lint: gruen' -ForegroundColor Green }

@@ -18,9 +18,9 @@ permissions:
   packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 concurrency:
-  # Eigene Gruppe je Ref, keine gemeinsame Schlange: ci ist kurz und der einzige Lauf eines Arbeits-Zweigs vor dem Sammel-Zweig
-  # (free-gates und genericity laufen gebuendelt auf integ/*); fertige Zweige pruefen gleichzeitig, fehlen Plaetze, vergibt GitHub
-  # sie je Job. Ein zweiter Push desselben Zweigs wartet (queue: max), nie abbrechen. Waechter: scripts/ci_tempo_lint.ps1.
+  # Eigene Gruppe je Ref, keine gemeinsame Schlange: ci ist kurz und der einzige volle Lauf eines Arbeits-Zweigs vor der Anfrage
+  # nach main (free-gates und genericity pruefen auf dem Zweig nur gezielt, den grossen Lauf macht die Anfrage); fertige Zweige
+  # pruefen gleichzeitig, fehlen Plaetze, vergibt GitHub sie je Job. Ein zweiter Push desselben Zweigs wartet (queue: max), nie abbrechen. Waechter: scripts/ci_tempo_lint.ps1.
   group: ${{ format('{0}-{1}', github.workflow, github.ref) }}
   cancel-in-progress: false
   queue: max
@@ -115,10 +115,10 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "key=$env:CACHE_PREFIX$(./scripts/ci_prek_shard.ps1 -Fingerprint)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      # Vor den Haken speichern (ein roter Haken verhindert es nicht), nur wenn sich der Inhalt geaendert hat, und nur auf main und
-      # integ/*: der Zwischenspeicher des Repos ist knapp, andere Branches lesen den Stand von main.
+      # Vor den Haken speichern (ein roter Haken verhindert es nicht), nur wenn sich der Inhalt geaendert hat, und nur auf main: der
+      # Zwischenspeicher des Repos ist knapp, andere Branches lesen den Stand von main.
       - name: Save hook environments
-        if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/integ/')) && steps.envs.outputs.cache-matched-key != steps.prep.outputs.key
+        if: github.ref == 'refs/heads/main' && steps.envs.outputs.cache-matched-key != steps.prep.outputs.key
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

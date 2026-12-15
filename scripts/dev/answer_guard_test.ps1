@@ -435,5 +435,21 @@ try {
     Assert 'Halte zaehlen nur im laufenden Zug' ((Get-GuardHaltCount @($fb, $userText, $tail, $fb)) -eq 1)
 } finally { Remove-Item $tmp -ErrorAction SilentlyContinue; Remove-Item $memo -ErrorAction SilentlyContinue }
 
+Write-Host '(3e) Welche GitHub-Laeufe die Leitung zum Warten bringen (Test-GitHubRunBusy, Attrappe fuer den Abruf)'
+function Get-WorkflowRuns { param([string]$Query) return @($script:fakeRuns) }
+function FakeRun([string]$Status, [string]$Branch, [string]$BaseRef = '') {
+    return [pscustomobject]@{ status = $Status; head_branch = $Branch; event = $(if ($BaseRef) { 'pull_request' } else { 'push' })
+        pull_requests = @($(if ($BaseRef) { [pscustomobject]@{ base = [pscustomobject]@{ ref = $BaseRef } } })) }
+}
+function Busy([object[]]$Runs) { $script:fakeRuns = $Runs; return (Test-GitHubRunBusy) }
+Assert 'laufende Anfrage nach main: beschaeftigt' (Busy @(FakeRun 'in_progress' 'feat/x' 'main'))
+Assert 'wartende Anfrage nach main: beschaeftigt' (Busy @(FakeRun 'queued' 'feat/x' 'main'))
+Assert 'laufender Lauf auf main: beschaeftigt' (Busy @(FakeRun 'in_progress' 'main'))
+Assert 'laufender Lauf auf einem Tag: beschaeftigt' (Busy @(FakeRun 'in_progress' 'v1.2.3'))
+Assert 'Arbeits-Zweig ohne Anfrage: nicht beschaeftigt' (-not (Busy @(FakeRun 'in_progress' 'feat/x')))
+Assert 'Anfrage mit anderem Ziel: nicht beschaeftigt' (-not (Busy @(FakeRun 'in_progress' 'feat/x' 'feat/y')))
+Assert 'fertige Anfrage nach main: nicht beschaeftigt' (-not (Busy @(FakeRun 'completed' 'feat/x' 'main')))
+Assert 'ein beschaeftigter unter vielen genuegt' (Busy @((FakeRun 'completed' 'main'), (FakeRun 'in_progress' 'feat/a'), (FakeRun 'in_progress' 'feat/b' 'main')))
+
 Write-Host "answer_guard_test: $($script:passes) bestanden, $($script:fails) fehlgeschlagen."
 exit $script:fails

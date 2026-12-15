@@ -26,7 +26,7 @@ function Set-IntegRuns([string]$State) {
     if ($State -ne 'none' -and (Test-Path -LiteralPath $wt)) {
         $rows = @([ordered]@{ name = 'ci'; path = '.github/workflows/ci.yml'; head_sha = (Get-Head $wt); head_branch = "integ/$S"; event = 'push'
                 status = $(if ($State -eq 'pending') { 'in_progress' } else { 'completed' }); conclusion = $(switch ($State) { 'red' { 'failure' } 'pending' { $null } default { 'success' } })
-                created_at = '2030-01-10T10:00:00Z' })
+                created_at = '2030-01-10T10:00:00Z'; id = 4242 })
     }
     [IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject @($rows) -Depth 5), $Utf8)
     return $file
@@ -221,8 +221,14 @@ try {
     $r = Invoke-Merge 'gh1' -Runs 'red'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'ist bei GitHub rot \(ci\); zuletzt eingespielt: s7-zusatz1' -and $r.Out -match 'integ_culprit\.ps1 -Branch integ/s7' -and (& $unchanged 'gh1')) 'integ_kopf_rot'
     Assert-That ((& $redRows).Count -eq 1) 'integ_kopf_rot_tagebuch_mit_paket'
-    $null = Invoke-Merge 'gh1' -Runs 'red'
+    $r = Invoke-Merge 'gh1' -Runs 'red'
     Assert-That ((& $redRows).Count -eq 1) 'integ_kopf_rot_zeile_nur_einmal'
+    # Wortlaut: erst die roten Jobs wiederholen (Nummer des Laufs), dann Reparatur direkt im Sammel-Ordner (Pfad wie git ihn
+    # nennt, mit /), dann Kandidaten.
+    $last = @($r.Out -split "`r?`n" | Where-Object { $_ })[-1]
+    $want = "Nicht eingespielt: integ/$S ($($before.Substring(0, 12))) ist bei GitHub rot (ci); zuletzt eingespielt: $S-zusatz1. Weiter: 1. die roten Jobs einmal wiederholen: .\scripts\dev\workflow_run.ps1 -RerunFailed 4242; 2. bleibt es rot: die Reparatur als direkten Commit im Sammel-Ordner $($integ -replace '\\', '/'), ohne Paket und ohne Code-Beleg, darum nur für Zusammenspiel; dann Hochladen (Leitung, nach Datenschutz-Prüfung und Stempel): .\scripts\dev\push_branch.ps1 -Branch integ/$S; 3. Kandidaten: .\scripts\dev\integ_culprit.ps1 -Branch integ/$S"
+    $ok = ($r.Code -eq 1 -and $last -ceq $want -and (& $unchanged 'gh1')); Assert-That $ok 'integ_kopf_rot_wortlaut'
+    if (-not $ok) { Write-Host "         ($($r.Code)) $last" }
     # Die Lauf-Datei gilt nur im Testbetrieb (-MainRoot in einem anderen Repo als das Skript); sonst Exit 2, bevor etwas gelesen wird.
     # Gegenfall: alle Einspiel-Faelle oben und unten, -MainRoot im Wegwerf-Repo.
     $realMain = Split-Path "$(& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir)".Trim() -Parent

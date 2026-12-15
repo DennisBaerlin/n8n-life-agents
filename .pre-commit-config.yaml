@@ -1871,7 +1871,7 @@ repos:
 
       - id: hook-replay-test
         priority: 10
-        name: hook_replay_test (old vs new hook on an invented transcript, -Check with an invented stamp; two detached worktrees, no network)
+        name: hook_replay_test (old vs new hook on an invented transcript, -Check with an invented stamp; throwaway clones under a shield (dead proxy, ssh/docker/gh stand-ins, empty user folders), nothing changes in the main folder, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/hook_replay_test.ps1
         pass_filenames: false

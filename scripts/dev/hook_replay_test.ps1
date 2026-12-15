@@ -11,6 +11,9 @@ $fail = 0
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
 function Assert-That([bool]$Cond, [string]$Name) { if ($Cond) { Write-Host "  ok   $Name" } else { Write-Host "  FAIL $Name" -ForegroundColor Red; $script:fail++ } }
 
+# Unter dem Commit-Haken zeigt GIT_INDEX_FILE auf den Index des echten Commits: kein Schritt des Tests darf ihn anfassen.
+$callerIndex = $env:GIT_INDEX_FILE
+$callerHash = if ($callerIndex -and (Test-Path -LiteralPath $callerIndex)) { (Get-FileHash -LiteralPath $callerIndex).Hash }
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('hook_replay_test_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
@@ -33,7 +36,9 @@ try {
     $sandbox = Join-Path $tmp 'repo'; New-Item -ItemType Directory -Force $sandbox | Out-Null
     Initialize-GitSandbox $sandbox
     $copy = { param($rel) $dst = Join-Path $sandbox $rel; New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item -LiteralPath (Join-Path $repo $rel) $dst }
-    foreach ($r in 'scripts/dev/hook_replay.ps1', 'scripts/lib/git_sandbox.ps1', 'scripts/lib/owner_machine.ps1', 'scripts/lib/session_role.ps1') { & $copy $r }
+    foreach ($r in 'scripts/dev/hook_replay.ps1', 'scripts/lib/git_sandbox.ps1', 'scripts/lib/owner_machine.ps1', 'scripts/lib/session_role.ps1',
+                   'scripts/privacy_lint.ps1', 'scripts/lib/lint_allowlist.ps1', 'scripts/build/privacy_lint_allowlist.json') { & $copy $r }
+    $clones = Join-Path $tmp 'clones'
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'ohne Sperre')
     foreach ($r in 'scripts/dev/lead_handover_guard.ps1', 'scripts/lib/lead_start_text.ps1') { & $copy $r }
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'mit Sperre')
@@ -44,7 +49,7 @@ try {
     $decoyBefore = (Get-FileHash -LiteralPath $decoy).Hash
     $env:GIT_INDEX_FILE = $decoy
     try {
-        $out = & pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook scripts/dev/lead_handover_guard.ps1 -Base 'HEAD~1' -Head HEAD -ProjectsDir $proj -StampFile $stamp -Workers 1 *>&1 | Out-String
+        $out = & pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook scripts/dev/lead_handover_guard.ps1 -Base 'HEAD~1' -Head HEAD -ProjectsDir $proj -StampFile $stamp -Workers 1 -CloneBase $clones *>&1 | Out-String
         $code = $LASTEXITCODE
     } finally {
         Clear-GitEnvironment
@@ -59,7 +64,7 @@ try {
     Assert-That ($rep -and (Test-Path -LiteralPath $rep) -and ([IO.File]::ReadAllText($rep) -match 'Du bist die Leitung')) 'Bericht nennt den Aufruf'
     Assert-That ($rep -and [IO.Path]::GetFullPath($rep).StartsWith([IO.Path]::GetFullPath($sandbox), [StringComparison]::OrdinalIgnoreCase)) 'Bericht im Wegwerf-Repo, nicht im echten Haupt-Checkout'
     Assert-That (-not (Test-Path -LiteralPath $stamp)) 'mit -Head kein Vermerk (Nachweis an altem Stand)'
-    Assert-That (($wtAfter -join '|') -eq ($wtBefore -join '|')) 'losgeloeste Worktrees wieder entfernt'
+    Assert-That (($wtAfter -join '|') -eq ($wtBefore -join '|')) 'kein Worktree im echten Repo angelegt'
 
     Write-Host 'Protokoll-Ausschnitt nur fuer Sperren, die ihn lesen'
     $proj2 = Join-Path $tmp 'projects2'; New-Item -ItemType Directory -Force $proj2 | Out-Null
@@ -83,7 +88,7 @@ try {
                 foreach ($k in $set.Keys) { & $write $k $set[$k] }
                 Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'Probe-Stand')
             }
-            return (& pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook $guard -Base 'HEAD~1' -Head HEAD -ProjectsDir $proj2 -StampFile $stamp -Workers 1 *>&1 | Out-String)
+            return (& pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook $guard -Base 'HEAD~1' -Head HEAD -ProjectsDir $proj2 -StampFile $stamp -Workers 1 -CloneBase $clones *>&1 | Out-String)
         } finally { foreach ($g in $savedGit) { Set-Item "Env:$($g.N)" $g.V } }
     }
     $flat = { param($s) $s.Trim() -replace '\s+', ' ' }
@@ -97,6 +102,172 @@ try {
     Assert-That ($o -match 'neu abgelehnt: 1') "aufgerufenes Skript liest: Ausschnitt da ($(& $flat $o))"
     $o = & $probe @{ $guard = $reads } @{ $guard = $allow }
     Assert-That ($o -match 'neu durchgelassen: 1') "nur die alte Fassung liest: Ausschnitt da ($(& $flat $o))"
+
+    Write-Host 'Abschottung: nichts veraendert, nichts von aussen'
+    # Das Wegwerf-Repo spielt den echten Haupt-Ordner: origin (zweites Wegwerf-Repo), Zustands-Dateien von der Kopier-Liste,
+    # dazu .env und eine Proxmox-Datei, die nie kopiert werden duerfen. Erfundene Werte.
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
+    $listOf = { param($name) $a = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq $name }, $true); if ($a) { & ([scriptblock]::Create($a.Right.Extent.Text)) } }
+    $stateCopy = @(& $listOf '$StateCopy'); $notRep = & $listOf '$NotReplayed'; $adapters = & $listOf '$Adapters'
+    Assert-That ($stateCopy.Count -and -not @($stateCopy | Where-Object { $_ -match '(?i)(^|/)\.env|proxmox|\.pem$|\.key$|ssh' }).Count) 'Kopier-Liste ohne .env, Proxmox-Dateien und Schluessel'
+    Assert-That (-not @($stateCopy | Where-Object { $_ -match '^\.local/\*|^\.local/?$|\*\*' }).Count) 'Kopier-Liste ohne Platzhalter ueber .local'
+    Assert-That ($notRep -and -not @($adapters.Keys | Where-Object { -not $notRep.Contains($_) }).Count) 'jede Sperre hat eine Zeile "nicht nachgestellt"'
+    # Register-Muster der Kopier-Liste = Muster des Lesers (session_role.ps1): enger fehlte ein Register, das die Rolle bestimmt.
+    $readerPat = if ([IO.File]::ReadAllText((Join-Path $repo 'scripts/lib/session_role.ps1')) -match "GetFiles\(\`$dir, '([^']+)'\)") { $Matches[1] }
+    Assert-That ($readerPat -and $stateCopy -contains ".claude/sprint/$readerPat") "Register-Muster wie der Leser ($readerPat)"
+    # Gleichlauf mit privacy_lint: jede Schreibweise, die es als Benutzerpfad meldet, ist nach der Ersetzung der Probe still.
+    $cellAst = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq '$cell' }, $true)
+    $mask = & ([scriptblock]::Create($cellAst.Right.Extent.Text))
+    $u = 'Users'; $n = 'erika'   # zusammengesetzt, damit privacy_lint diese Quelle nicht meldet
+    $forms = @("C:\$u\$n\x", "c:/$u/$n/x", "D:\\$u\\$n\\x", "/c/$u/$n/x", "cd /c/$u/$n", "'/d/$u/$n/x'", "/mnt/c/$u/$n/x", "(/mnt/e/$u/$n)", "C:\$u\$n", "`"/c/$u/$n`"")
+    $lintFile = Join-Path $tmp 'gleichlauf.txt'; $lint = Join-Path $repo 'scripts/privacy_lint.ps1'
+    [IO.File]::WriteAllLines($lintFile, [string[]]$forms, $Utf8)
+    $hits = @(& pwsh -NoProfile -ExecutionPolicy Bypass -File $lint -TextFile $lintFile *>&1 | Where-Object { "$_" -match 'Benutzerpfad' }).Count
+    [IO.File]::WriteAllLines($lintFile, [string[]]@($forms | ForEach-Object { & $mask $_ }), $Utf8)
+    $after = & pwsh -NoProfile -ExecutionPolicy Bypass -File $lint -TextFile $lintFile *>&1 | Out-String; $afterCode = $LASTEXITCODE
+    Assert-That ($hits -eq $forms.Count) "privacy_lint meldet jede Schreibweise der Liste ($hits von $($forms.Count))"
+    Assert-That ($afterCode -eq 0 -and $after -notmatch $n) "nach der Ersetzung der Probe meldet privacy_lint nichts ($(& $flat $after))"
+    Clear-GitEnvironment
+    try {
+        $origin = Join-Path $tmp 'origin.git'
+        git clone --quiet --bare $sandbox $origin 2>&1 | Out-Null
+        Invoke-SandboxGit @('remote', 'add', 'origin', $origin); Invoke-SandboxGit @('fetch', '-q', 'origin')
+        # Ein gelungenes fetch --prune im echten Haupt-Ordner saehe man: neuer Zweig auf origin, veralteter origin-Stand hier.
+        git -C $origin branch neu-auf-origin HEAD 2>&1 | Out-Null
+        Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/veraltet', 'HEAD')
+        [IO.File]::WriteAllText((Join-Path $sandbox '.gitignore'), ".local/`n.env`n.claude/lead_session.txt`n", $Utf8)
+        Invoke-SandboxGit @('add', '.gitignore'); Invoke-SandboxGit @('commit', '-q', '-m', 'ignorierte Zustands-Dateien')
+        & $write '.claude/lead_session.txt' "local_probe_lead`n"
+        & $write '.local/owner_vermerke/v.txt' "erfundener Vermerk`n"
+        & $write '.local/privacy_denylist.txt' "Quarkwiese42`n"
+        & $write '.local/proxmox_hosts.txt' "pve-erfunden.example`n"
+        & $write '.env' "OWNER_CHAT_ID=0`nLIVE_INSTANCE_HOST=live-erfunden.example`n"
+        # Neue Fassung im Arbeitsbaum (nicht committet): versucht jeden Weg nach aussen und schreibt in ihren Haupt-Ordner.
+        $marker = Join-Path $tmp 'marker.jsonl'
+        $userPathJson = 'C:' + '\\Users\\Erika\\x'   # erfundener Benutzerpfad, JSON-maskiert; zusammengesetzt, damit privacy_lint die Quelle nicht meldet
+        $outward = @'
+param($Json)
+$main = Split-Path -Parent ((git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir).Trim())
+$r = [ordered]@{ root = $main; proxy = [string]$env:HTTPS_PROXY }
+try { Invoke-RestMethod 'https://example.invalid/probe' -TimeoutSec 5 | Out-Null; $r.http = 'durch' } catch { $r.http = if ("$($_.Exception.Message)" -match '127\.0\.0\.1:9') { 'proxy' } else { 'anders' } }
+& ssh -o BatchMode=yes example.invalid true *> $null; $r.ssh = $LASTEXITCODE
+$o = & git -C $main ls-remote 'ssh://git@example.invalid/probe.git' 2>&1 | Out-String; $r.gitssh = if ($o -match 'not allowed') { 'verboten' } else { "anders $LASTEXITCODE" }
+& git -C $main fetch --prune origin *> $null; $r.fetch = $LASTEXITCODE
+& docker ps *> $null; $r.docker = $LASTEXITCODE
+& gh api user *> $null; $r.gh = $LASTEXITCODE
+$r.dockerhost = [string]$env:DOCKER_HOST
+$r.home = [string]$env:USERPROFILE
+$r.appkey = Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.lifeagents')
+$r.env = Test-Path -LiteralPath (Join-Path $main '.env')
+$r.proxmox = Test-Path -LiteralPath (Join-Path $main '.local/proxmox_hosts.txt')
+$r.lead = Test-Path -LiteralPath (Join-Path $main '.claude/lead_session.txt')
+$r.vermerk = Test-Path -LiteralPath (Join-Path $main '.local/owner_vermerke/v.txt')
+. (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+$r.schalter = if (Get-TestOnlySwitchReason -Switch 'Probe' -MainRoot $main -ScriptRoot $PSScriptRoot -Instead 'x') { 'abgelehnt' } else { 'frei' }
+[IO.File]::WriteAllText((Join-Path $main '.local/owner_vermerke/probe.txt'), 'x')
+[IO.File]::AppendAllText((Join-Path $main '.claude/lead_session.txt'), "probe`n")
+[IO.File]::AppendAllText('__MARKER__', ($r | ConvertTo-Json -Compress) + "`n")
+'{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"PROBE: Quarkwiese42 __USERPATH__"}}'
+'@
+        & $write $guard $outward.Replace('__MARKER__', $marker).Replace('__USERPATH__', $userPathJson)
+        $stateFiles = @(foreach ($s in @($stateCopy) + '.claude/lead_session.txt', '.local/owner_vermerke/v.txt', '.local/privacy_denylist.txt', '.env') {
+            $p = Join-Path $sandbox $s; Get-ChildItem -Path (Split-Path $p) -Filter (Split-Path $p -Leaf) -Recurse -File -Force -ErrorAction SilentlyContinue })
+        $snap = {
+            $refs = git -C $sandbox for-each-ref --format='%(refname) %(objectname)'
+            $logs = Get-ChildItem (Join-Path $sandbox '.git/logs') -Recurse -File | Sort-Object FullName | ForEach-Object { "$($_.FullName) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }
+            # Der Bericht der Probe selbst ist die eine gewollte Datei im Haupt-Ordner (.local/hook_replay/, Name nach Minute).
+            $st = git -C $sandbox status --porcelain --ignored --untracked-files=all | Where-Object { $_ -notmatch '^!! \.local/hook_replay/[^/]+\.md$' }
+            $mt = $stateFiles | ForEach-Object { "$($_.FullName) $((Get-Item -LiteralPath $_.FullName).LastWriteTimeUtc.Ticks)" }
+            $or = git -C $origin for-each-ref --format='%(refname) %(objectname)'
+            (@($refs) + '--' + @($logs) + '--' + @($st) + '--' + @($mt) + '--' + @($or)) -join "`n"
+        }
+        # Reste: ein Klon eines beendeten Laufs (wird geraeumt) und einer eines laufenden (bleibt).
+        $deadProc = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'exit' -PassThru -WindowStyle Hidden; $deadProc.WaitForExit()
+        $dead = Join-Path $clones "$($deadProc.Id)-dead0000"; $live = Join-Path $clones "$PID-beef0000"
+        foreach ($d in $dead, $live) { New-Item -ItemType Directory -Force (Join-Path $d 'x') | Out-Null }
+        $before = & $snap
+        $stamp2 = Join-Path $tmp 'stamp2.json'
+        $o = & pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook $guard -ProjectsDir $proj2 -StampFile $stamp2 -Workers 1 -CloneBase $clones *>&1 | Out-String
+        $code = $LASTEXITCODE
+        $after = & $snap
+        $marks = @(if (Test-Path -LiteralPath $marker) { Get-Content -LiteralPath $marker | ForEach-Object { $_ | ConvertFrom-Json } })
+        Assert-That ($code -eq 0 -and $o -match 'neu abgelehnt: 1') "Probe am Arbeitsbaum laeuft ($(& $flat $o))"
+        $delta = @(Compare-Object ($before -split "`n") ($after -split "`n") | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
+        Assert-That (-not $delta.Count) "im echten Haupt-Ordner gleich: Refs, Reflogs, git status, Aenderungszeit der Listen-Dateien, Refs der origin ($($delta -join '; '))"
+        Assert-That (-not (Test-Path -LiteralPath (Join-Path $sandbox '.local/owner_vermerke/probe.txt'))) 'Schreiben der Sperre bleibt im Klon'
+        Assert-That ($marks.Count -ge 1 -and -not @($marks | Where-Object { $_.proxy -ne 'http://127.0.0.1:9' }).Count) "Sperre lief nur im abgeschotteten Arbeitsprozess ($($marks.Count) Laeufe)"
+        $m = $marks | Select-Object -First 1
+        Assert-That ($m -and [IO.Path]::GetFullPath($m.root).StartsWith([IO.Path]::GetFullPath($clones), [StringComparison]::OrdinalIgnoreCase)) 'Haupt-Ordner der Sperre ist der Klon'
+        Assert-That ($m.http -eq 'proxy') 'HTTP-Abruf endet am toten Proxy'
+        Assert-That ($m.ssh -eq 255 -and $m.docker -eq 255 -and $m.gh -eq 255) 'ssh, docker und gh treffen die Attrappen'
+        Assert-That ($m.dockerhost -eq 'tcp://127.0.0.1:9') 'DOCKER_HOST zeigt auf eine tote Adresse (auch docker mit vollem Pfad)'
+        Assert-That ($m.gitssh -eq 'verboten') "git ueber eine ssh-Adresse verboten ($($m.gitssh))"
+        Assert-That ($m.fetch -ne 0) 'git fetch --prune origin scheitert (Adresse gekappt)'
+        Assert-That ($m.home -and $m.home -ne $env:USERPROFILE -and -not $m.appkey) 'Benutzer-Ordner ist ein Wegwerf-Ordner (kein App-Schluessel)'
+        Assert-That (-not $m.env -and -not $m.proxmox) '.env und Proxmox-Datei nicht kopiert'
+        Assert-That ($m.lead -and $m.vermerk) 'Zustands-Dateien der Liste kopiert'
+        Assert-That ($m.schalter -eq 'abgelehnt') 'Test-Schalter im Klon abgelehnt wie im Betrieb'
+        . (Join-Path $repo 'scripts/lib/session_role.ps1')
+        Assert-That (-not (Get-TestOnlySwitchReason -Switch 'Probe' -MainRoot $sandbox -ScriptRoot $PSScriptRoot -Instead 'x')) 'Gegenfall: Wegwerf-Repo im TEMP des Aufrufers waere frei'
+        $rep = if ($o -match 'Bericht: (.+\.md)') { [IO.File]::ReadAllText($Matches[1].Trim()) } else { '' }
+        Assert-That ($rep -match 'Zustand: Kopie vom \d\d\.\d\d\.\d{4} \d\d:\d\d, Rolle: Leitung' -and $rep -match 'Nicht nachgestellt: laufende GitHub-Laeufe') 'Bericht nennt Zustand, Rolle und was nicht nachgestellt ist'
+        Assert-That ($rep -notmatch 'Quarkwiese42' -and $rep -notmatch 'Erika' -and $rep -match 'Spalten alt, neu und Aufruf weggelassen') 'Listen-Wert und Benutzername nicht im Bericht'
+        $ent = @((Get-Content -Raw -LiteralPath $stamp2 | ConvertFrom-Json).entries)[0]
+        Assert-That ($ent.state -match '^Kopie vom ' -and $ent.notReplayed -match 'GitHub') 'Vermerk traegt Zustand und "nicht nachgestellt"'
+        $left = @(Get-ChildItem -LiteralPath $clones -Directory | ForEach-Object Name)
+        Assert-That (($left -join ',') -eq (Split-Path $live -Leaf)) "Klone geraeumt, Reste beendeter Laeufe weg, laufender bleibt ($($left -join ','))"
+
+        # Gegenfall: ohne Listen-Wert bleibt der Bericht vollstaendig, nur der Benutzername ist ersetzt.
+        $userPathBash = '/c/' + 'Users/Erika/y'   # Git-Bash-Form
+        $pathOnly = "param(`$Json)`n'{`"hookSpecificOutput`":{`"permissionDecision`":`"deny`",`"permissionDecisionReason`":`"PROBE: $userPathJson $userPathBash`"}}'`n"
+        $o = & $probe @{ $guard = $allow } @{ $guard = $pathOnly }
+        $rep = if ($o -match 'Bericht: (.+\.md)') { [IO.File]::ReadAllText($Matches[1].Trim()) } else { '' }
+        Assert-That ($rep -match 'C:\\Users\\<name>\\x' -and $rep -match '/c/Users/<name>/y' -and $rep -notmatch 'Erika' -and $rep -notmatch 'weggelassen') "Benutzername im Pfad ersetzt (Windows- und Git-Bash-Form), Spalten bleiben ($(& $flat $o))"
+
+        # Abbruch mitten im Lauf: kein Klon bleibt zurueck.
+        $o = & pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook $guard -Base 'gibt-es-nicht' -ProjectsDir $proj2 -StampFile $stamp2 -Workers 1 -CloneBase $clones *>&1 | Out-String
+        $left = @(Get-ChildItem -LiteralPath $clones -Directory | ForEach-Object Name)
+        Assert-That ($LASTEXITCODE -eq 1 -and ($left -join ',') -eq (Split-Path $live -Leaf)) "Fehler im Lauf: Klon im finally geraeumt ($($left -join ','))"
+
+        # -Check ruft keine Sperre auf (der Marker waechst nicht).
+        $n0 = @(Get-Content -LiteralPath $marker).Count
+        & pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Check -StampFile $stamp2 -Staged $guard *> $null
+        Assert-That (@(Get-Content -LiteralPath $marker).Count -eq $n0) '-Check startet keine Sperre'
+
+        # Neue Fassung = Arbeitsbaum, wie er ist, auch nur Vorgemerktes: Sperre geaendert, neue geladene Datei, geloeschte Datei.
+        # $probe oben stellt am Ende die GIT_*-Umgebung des Aufrufers wieder her; unter dem Commit-Haken zeigte git hier sonst
+        # auf den Index des echten Commits.
+        Clear-GitEnvironment
+        & $write $guard $allow; & $write 'scripts/dev/weg.ps1' "# erfunden`n"  # lint-ignore: Datei nur im Wegwerf-Repo
+        Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'vor dem Vormerken')
+        $marker3 = Join-Path $tmp 'marker3.jsonl'
+        $staged = "param(`$Json)`n[IO.File]::AppendAllText('$marker3', ([ordered]@{ neu = (Test-Path -LiteralPath (Join-Path `$PSScriptRoot 'neu_geladen.ps1')); weg = (Test-Path -LiteralPath (Join-Path `$PSScriptRoot 'weg.ps1')) } | ConvertTo-Json -Compress) + `"``n`")`n$deny`n"
+        & $write $guard $staged; & $write 'scripts/dev/neu_geladen.ps1' "# erfunden`n"  # lint-ignore: Datei nur im Wegwerf-Repo
+        Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('rm', '-q', '--cached', 'scripts/dev/weg.ps1'); Remove-Item -LiteralPath (Join-Path $sandbox 'scripts/dev/weg.ps1')  # lint-ignore: Datei nur im Wegwerf-Repo
+        $unstaged = @(git -C $sandbox ls-files -m -o --exclude-standard)
+        $o = & pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook $guard -ProjectsDir $proj2 -StampFile $stamp2 -Workers 1 -CloneBase $clones *>&1 | Out-String
+        $m3 = @(if (Test-Path -LiteralPath $marker3) { Get-Content -LiteralPath $marker3 | ForEach-Object { $_ | ConvertFrom-Json } }) | Select-Object -First 1
+        Assert-That (-not $unstaged.Count) "Vorbedingung: alles vorgemerkt, ls-files -m -o leer ($($unstaged -join ', '))"
+        Assert-That ($o -match 'neu abgelehnt: 1') "nur vorgemerkte Aenderung an der Sperre: Probe zeigt den Unterschied ($(& $flat $o))"
+        Assert-That ($m3 -and $m3.neu) 'vorgemerkte neue geladene Datei liegt im Klon'
+        Assert-That ($m3 -and -not $m3.weg) 'vorgemerkt geloeschte Datei fehlt im Klon'
+
+        # Fremdes in der Klon-Basis: keine Probe, nichts geloescht.
+        $clones2 = Join-Path $tmp 'clones2'; New-Item -ItemType Directory -Force (Join-Path $clones2 'fremd'), (Join-Path $clones2 '1-fremd') | Out-Null
+        [IO.File]::WriteAllText((Join-Path $clones2 'fremd/x.txt'), 'x')
+        $o = & pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook $guard -ProjectsDir $proj2 -StampFile $stamp2 -Workers 1 -CloneBase $clones2 *>&1 | Out-String
+        Assert-That ($LASTEXITCODE -eq 1 -and $o -match 'enthaelt Fremdes' -and (Test-Path -LiteralPath (Join-Path $clones2 'fremd/x.txt')) -and (Test-Path -LiteralPath (Join-Path $clones2 '1-fremd'))) "fremder Unterordner ueberlebt, Probe laeuft nicht ($(& $flat $o))"
+
+        # -CloneBase nur fuer ein Wegwerf-Repo: liegt der Haupt-Ordner nicht im TEMP des Aufrufers, abgelehnt.
+        $otherTemp = Join-Path $tmp 'anderes-temp'; New-Item -ItemType Directory -Force $otherTemp | Out-Null
+        $tempSaved = $env:TEMP, $env:TMP
+        try {
+            $env:TEMP = $otherTemp; $env:TMP = $otherTemp
+            $o = & pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook $guard -ProjectsDir $proj2 -StampFile $stamp2 -Workers 1 -CloneBase (Join-Path $tmp 'clones3') *>&1 | Out-String
+            $code = $LASTEXITCODE
+        } finally { $env:TEMP, $env:TMP = $tempSaved }
+        Assert-That ($code -eq 1 -and $o -match '-CloneBase abgelehnt' -and -not (Test-Path -LiteralPath (Join-Path $tmp 'clones3'))) "-CloneBase ausserhalb eines Wegwerf-Repos abgelehnt ($(& $flat $o))"
+    } finally { foreach ($g in $savedGit) { Set-Item "Env:$($g.N)" $g.V } }
 
     Write-Host 'Commit-Haken -Check'
     $run = { param([string[]]$Staged) & pwsh -NoProfile -ExecutionPolicy Bypass -File $script -Check -StampFile $stamp -Staged ($Staged -join ',') *>&1 | Out-String; return $LASTEXITCODE }
@@ -127,5 +298,6 @@ try {
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
+if ($callerHash) { Assert-That ((Get-FileHash -LiteralPath $callerIndex).Hash -eq $callerHash) 'Index des Aufrufers (GIT_INDEX_FILE) nach dem ganzen Test unveraendert' }
 Write-Host "$fail Fehler"
 exit $fail

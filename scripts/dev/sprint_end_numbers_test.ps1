@@ -471,8 +471,9 @@ try {
     New-UsageBox; Add-UsageFixtures
     # Leerzeichen im JSON (anderes Schreibformat): die Antwort darf nicht still wegfallen.
     [System.IO.File]::AppendAllText((Join-Path $script:logDir 'cli-pb.jsonl'), '{ "type": "assistant", "timestamp": "2030-01-10T12:00:00.000Z", "version": "9.9.9", "message": { "id": "msg-spaced", "model": "modell-a", "usage": { "input_tokens": 100, "output_tokens": 1, "cache_creation_input_tokens": 1, "cache_read_input_tokens": 1 } } }' + "`n", $u8)
+    [System.IO.File]::AppendAllText((Join-Path $script:logDir 'cli-pb.jsonl'), '["assistant"]' + "`n", $u8)
     $t = Get-Text (Invoke-Numbers)
-    Check 'JSON mit Leerzeichen: Antwort wird gezaehlt' ($t -like '*Verbrauch s99-b, modell-a: Eingabe 105, Ausgabe 7,*(2 Antworten)*') "($t)"
+    Check 'JSON mit Leerzeichen: Antwort wird gezaehlt; eine Zeile, die kein Objekt ist, stoert nicht' ($t -like '*Verbrauch s99-b, modell-a: Eingabe 105, Ausgabe 7,*(2 Antworten)*') "($t)"
     [System.IO.File]::AppendAllText((Join-Path $script:logDir 'cli-pa.jsonl'), '{"type":"assistant","timestamp":"2030-01-10T1', $u8)
     $r = Invoke-Numbers
     Check 'halb geschriebene letzte Zeile einer laufenden Session: uebergangen, kein Fehler' ((Get-Text $r) -like '*Verbrauch s99-a, modell-a: Eingabe 101,*' -and $r.Code -eq $baseCode) "(Exit $($r.Code): $(Get-Text $r))"

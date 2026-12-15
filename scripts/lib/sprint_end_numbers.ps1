@@ -230,6 +230,7 @@ function Read-SprintCloseUsageFile($Acc, [string]$File, [string]$Cli, [string]$L
             }
             try {
                 $root = $doc.RootElement
+                if ($root.ValueKind -ne 'Object') { continue }
                 $type = [System.Text.Json.JsonElement]::new()
                 if (-not $root.TryGetProperty('type', [ref]$type) -or $type.ValueKind -ne 'String' -or $type.GetString() -cne 'assistant') { continue }
                 $stamp = (Get-SprintCloseUsageField $root 'timestamp' 'String' 'timestamp' $where).GetString()

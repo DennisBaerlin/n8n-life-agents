@@ -173,7 +173,8 @@ function Get-SprintCloseMergeTime([string]$Main, [string]$Commit, [string]$Ref) 
     return (ConvertTo-GateUtc "$(Invoke-SprintGit $Main @('show', '-s', '--format=%cI', $hit))".Trim())
 }
 
-# Eingespielt heisst: der Stand des letzten Code-Belegs steckt im Sammel-Zweig des Sprints oder in main.
+# Eingespielt heisst: der Stand des letzten Code-Belegs steckt in main.
+# integ nur, solange sprint_merge.ps1 in den Sammel-Zweig einspielt; faellt mit Paket pr-gate.
 function Get-SprintCloseMergedRef([string]$Main, [string]$Commit, [string]$Sprint) {
     foreach ($ref in "refs/heads/integ/$Sprint", "refs/remotes/origin/integ/$Sprint", 'refs/remotes/origin/main', 'refs/heads/main') {
         if ((Test-SprintCommit $Main $ref) -and (Test-SprintAncestor $Main $Commit $ref)) { return $ref }

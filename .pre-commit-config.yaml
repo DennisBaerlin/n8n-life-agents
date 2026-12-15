@@ -1817,7 +1817,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_merge_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(backlog_add|sprint_end_numbers|sprint_integ_worktree|sprint_merge_check|sprint_merge_test|sprint_merge|sprint_slot)|lib/(backlog|ci_wait|devenv|gate_timing|git_sandbox|github_app|github_public|github_runs|glob|integ_head|journal|merge_record|owner_vermerk|process_words|process|rule_guards|session_role|sprint_end_common|sprint_end_measure|sprint_end_numbers|sprint_end_series|sprint_end|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common|ui_text_review))\.ps1)$
+        files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(backlog_add|sprint_end_numbers|sprint_integ_worktree|sprint_merge_check|sprint_merge_test|sprint_merge|sprint_slot)|lib/(backlog|ci_wait|devenv|gate_timing|git_sandbox|github_app|github_public|github_runs|glob|integ_head|journal|merge_record|owner_vermerk|process_words|process|rule_guards|session_role|sprint_end_common|sprint_end_data|sprint_end_measure|sprint_end_numbers|sprint_end_series|sprint_end|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common|ui_text_review))\.ps1)$
 
       - id: integ-head-test
         priority: 10
@@ -1898,7 +1898,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_numbers_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|scripts/(dev/(backlog_add|sprint_end_numbers_test|sprint_end_numbers)|lib/(backlog|ci_wait|gate_timing|git_sandbox|github_app|github_public|glob|journal|process_words|process|sprint_end_common|sprint_end_measure|sprint_end_numbers|sprint_end_series|sprint_end|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity))\.ps1)$
+        files: ^(config/process\.json|scripts/(dev/(backlog_add|sprint_end_numbers_test|sprint_end_numbers)|lib/(backlog|ci_wait|gate_timing|git_sandbox|github_app|github_public|glob|journal|owner_vermerk|process_words|process|session_role|sprint_end_common|sprint_end_data|sprint_end_measure|sprint_end_numbers|sprint_end_series|sprint_end|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity))\.ps1)$
 
       - id: names-test
         priority: 10

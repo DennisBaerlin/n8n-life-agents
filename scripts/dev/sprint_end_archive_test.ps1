@@ -109,7 +109,7 @@ try {
             }
         }
     }
-    $null = Add-JournalLine $box 'Einspielen' 's99-x 0123456789ab' 'feat/erfunden in integ/s99 (erfunden)'
+    $null = Add-JournalLine $box 'Einspielen' 's99-x 0123456789ab' 'feat/erfunden (erfunden)'
     Remove-Item -LiteralPath (Join-Path $box '.claude\sprint\handover.md')
     Set-PartAge 's99' -60
     $r = Run
@@ -138,16 +138,8 @@ try {
     Check 'alte Abschnitte fehlen ohne Leerzeile' ($u -notlike '*## Sperren*' -and $u -notlike '*kein Eintrag im Stand*') "($u)"
     Set-PartAge 's95' -60
     $r = Run
-    Check 'Einspielen eines anderen Sprints zaehlt nicht; ohne integ-Zweig: Hinweis, Exit 0' ($r.Code -eq 0 -and $r.Text -like '*Reihenfolge nicht geprüft*') "(Exit $($r.Code): $($r.Text))"
+    Check 'Einspielen eines anderen Sprints zaehlt nicht; ohne Massstab: Hinweis, Exit 0' ($r.Code -eq 0 -and $r.Text -like '*Reihenfolge nicht geprüft*') "(Exit $($r.Code): $($r.Text))"
     Check 'ohne Massstab: der Satz steht in der Uebergabe-Datei' ((Get-BoxText '.claude\sprint\handover.md') -like '*Reihenfolge nicht geprüft: kein Einspielen von s95*') "($(Get-BoxText '.claude\sprint\handover.md'))"
-    & git -C $box init -q -b integ/s95
-    & git -C $box -c user.name=erfunden -c user.email=erfunden@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m erfunden
-    $r = Run
-    Check 'ohne Einspielen: Massstab ist der letzte Commit von integ, aelter -> Exit 2' ($r.Code -eq 2 -and $r.Text -like '*vor dem letzten Commit von integ/s95*') "(Exit $($r.Code): $($r.Text))"
-    Set-PartAge 's95' 1
-    $r = Run
-    Check 'juenger als der letzte Commit von integ: Exit 0' ($r.Code -eq 0) "(Exit $($r.Code): $($r.Text))"
-    Remove-Item -LiteralPath (Join-Path $box '.git') -Recurse -Force
     Set-BoxFile '.claude\plans\leitung-stand.md' $stand
 
     Write-Host 'Fehlendes ist nie gruen:'

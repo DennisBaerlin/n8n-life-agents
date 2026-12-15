@@ -5,15 +5,17 @@
 # Bibliothek: scripts/lib/sprint_end_numbers.ps1. Test: scripts/dev/sprint_end_numbers_test.ps1.
 # Usage: .\scripts\dev\sprint_end_numbers.ps1 [-Record] [-NoFetch]
 #        -Record schreibt je Fund eine Zeile ins Backlog und legt numbers.txt fuer die Uebergabe ab; ohne ist der Lauf eine Probe. -NoFetch liest GitHub nicht (zu Laeufen dann
-#        kein Urteil). -MainRoot, -BacklogFile, -ProcessFile nur fuer den Test.
+#        kein Urteil). -MainRoot, -BacklogFile, -ProcessFile, -LogRoot, -AppRoot nur fuer den Test.
+# Dazu der Verbrauch je Paket und Modell aus den Sitzungs-Protokollen von Claude Code (Eingabe, Ausgabe, Cache geschrieben, Cache gelesen
+# getrennt, je Antwort einmal, Unteragenten mit); ein fehlendes Feld in einer Protokoll-Zeile ist ein Fehler (Exit 2).
 # Exit-Code 0 = ohne Fund, 1 = Fund, 2 = unvollstaendig oder Fehler (nie als gruen werten).
-param([switch]$Record, [switch]$NoFetch, [string]$MainRoot, [string]$BacklogFile, [string]$ProcessFile)
+param([switch]$Record, [switch]$NoFetch, [string]$MainRoot, [string]$BacklogFile, [string]$ProcessFile, [string]$LogRoot, [string]$AppRoot)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\sprint_end_numbers.ps1')
 
 try {
-    $r = Invoke-SprintCloseNumbers -MainRoot $MainRoot -ProcessFile $ProcessFile -NoFetch:$NoFetch -Archive:$Record
+    $r = Invoke-SprintCloseNumbers -MainRoot $MainRoot -ProcessFile $ProcessFile -NoFetch:$NoFetch -Archive:$Record -LogRoot $LogRoot -AppRoot $AppRoot
     foreach ($l in $r.Lines) { Write-Output $l }
     foreach ($f in $r.Findings) { Write-Output "FUND: $f" }
     if ($Record -and $r.Records.Count) { Add-SprintCloseFindings $r.Records (Get-SprintMainRoot $MainRoot) $BacklogFile }

@@ -34,13 +34,10 @@ function Get-SprintCloseFindingLines([string]$BacklogFile, [datetime]$Today) {
     }
 }
 
-# Massstab der Reihenfolge: die letzte Zeile Einspielen dieses Sprints im Tagebuch, ohne sie die Commit-Zeit des Kopfs von
-# integ/<sprint>; ohne beides $null. -> @{ At (UTC); Source }.
+# Massstab der Reihenfolge: die letzte Zeile Einspielen dieses Sprints im Tagebuch; ohne sie $null. -> @{ At (UTC); Source }.
 function Get-SprintCloseLastMerge([string]$Main, [string]$Sprint) {
     $last = @(Get-SprintCloseDiary $Main | Where-Object { $_.Art -ceq 'Einspielen' -and $_.Bezug.StartsWith("$Sprint-", [StringComparison]::OrdinalIgnoreCase) } | Sort-Object At | Select-Object -Last 1)
     if ($last.Count) { return [pscustomobject]@{ At = $last[0].At; Source = 'letzten Einspielen im Tagebuch' } }
-    $iso = "$(& git -C $Main log -1 --format=%cI "refs/heads/integ/$Sprint" 2>$null)".Trim()
-    if ($LASTEXITCODE -eq 0 -and $iso) { return [pscustomobject]@{ At = [System.DateTimeOffset]::Parse($iso, [cultureinfo]::InvariantCulture).UtcDateTime; Source = "letzten Commit von integ/$Sprint" } }
     return $null
 }
 
@@ -84,7 +81,7 @@ function Invoke-SprintCloseArchive {
     $lines.Add("Archiv: $dir ($($copies.Count) Datei(en))")
 
     $merged = Get-SprintCloseLastMerge $main $info.Name
-    $unordered = if (-not $merged) { "Reihenfolge nicht geprüft: kein Einspielen von $($info.Name) im Tagebuch und kein Zweig integ/$($info.Name)." }
+    $unordered = if (-not $merged) { "Reihenfolge nicht geprüft: kein Einspielen von $($info.Name) im Tagebuch." }
     if ($unordered) { $lines.Add($unordered) }
     $parts = @{}
     $stale = [System.Collections.Generic.List[string]]::new()

@@ -1,11 +1,13 @@
 #Requires -Version 7.6
-# sprint_end_numbers.ps1 -- die Sprint-Zahlen zu Tempo und Auslastung: Median der Messpunkte dieses Sprints gegen den Median davor,
-# dazu Zaehlungen gegen den vorigen Sprint. Fund nur ueber der Schwelle aus der Ablauf-Datei und bei genug Punkten auf beiden Seiten;
+# sprint_end_numbers.ps1 -- die Sprint-Zahlen zu Tempo, Auslastung und Verbrauch: Median der Messpunkte dieses Sprints gegen den Median
+# davor, dazu Zaehlungen gegen den vorigen Sprint, dazu der Verbrauch je Paket (nur Anzeige, kein Urteil). Fund nur ueber der Schwelle
+# aus der Ablauf-Datei und bei genug Punkten auf beiden Seiten;
 # Owner-Zeiten haben keine Schwelle. Fehlendes heisst "nicht messbar" oder "unvollstaendig", nie 0.
 # Ergebnis: .local/sprint-archive/<sprint>/numbers.txt (nur Zahlen und Mediane, geht in die Uebergabe) und numbers.json (Vergleich
 # des naechsten Sprints). Dot-sourcen; Einstieg scripts/dev/sprint_end_numbers.ps1.
 . (Join-Path $PSScriptRoot 'sprint_end_series.ps1')
 . (Join-Path $PSScriptRoot 'sprint_end_measure.ps1')
+. (Join-Path $PSScriptRoot 'sprint_end_data.ps1')   # Get-SprintEndSessions: Session-Kennung der App -> cliSessionId des Protokolls
 
 # Schlechter? Eine Zahl als Schwelle: Unterschied groesser. Sonst mehr als percent und mehr als min_seconds, oder (falls genannt)
 # mehr als always_seconds.
@@ -189,11 +191,164 @@ function Get-SprintCloseOwnerLines([object[]]$Points, [datetime]$Since) {
     }
 }
 
+# --- Verbrauch je Paket (Protokolle von Claude Code) -----------------------------------------------------------------------
+# Quelle: <Protokoll-Ordner>\<Projekt>\<cliSessionId>.jsonl und <cliSessionId>\subagents\*.jsonl. Dem Paket zugeordnet wird ueber die
+# Session-Kennung im Register (App-Kennung -> cliSessionId in den App-Dateien); gitBranch dient nur der Gegenprobe. Nur Zahlen und Kennungen,
+# nie ein Pfad in Ausgabe oder Fehlertext: Die Protokolle gehoeren dem Owner.
+
+$SprintCloseUsageKinds = [ordered]@{ input_tokens = 'Eingabe'; output_tokens = 'Ausgabe'; cache_creation_input_tokens = 'Cache geschrieben'; cache_read_input_tokens = 'Cache gelesen' }
+$SprintCloseUnassigned = 'nicht einem Paket zugeordnet'
+
+# Ein Pflichtfeld einer Protokoll-Zeile; fehlt es oder hat es eine andere Art, scheitert der Lauf (ein geaendertes Format darf nie als 0 zaehlen).
+function Get-SprintCloseUsageField($Element, [string]$Name, [string]$Kind, [string]$Display, [string]$Where) {
+    $v = [System.Text.Json.JsonElement]::new()
+    if ($Element.ValueKind -ne 'Object' -or -not $Element.TryGetProperty($Name, [ref]$v) -or $v.ValueKind -ne $Kind) {
+        throw "Verbrauch: $Where, Feld $Display fehlt oder hat die falsche Art."
+    }
+    return $v
+}
+
+# Haengt die Antworten einer Protokoll-Datei an $Acc.Seen (Schluessel = Antwort-Kennung): eine Antwort steht in mehreren Zeilen und
+# Dateien (je Inhaltsblock eine Zeile, Fortsetzungen kopieren den Verlauf); bei abweichenden Werten gilt je Art der groesste.
+function Read-SprintCloseUsageFile($Acc, [string]$File, [string]$Cli, [string]$Label, [datetime]$Since) {
+    $fs = [System.IO.FileStream]::new($File, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+    $n = 0
+    try {
+        $sr = [System.IO.StreamReader]::new($fs, $SprintCloseUtf8)
+        while ($null -ne ($line = $sr.ReadLine())) {
+            $n++
+            if ($line.IndexOf('"type":"assistant"', [StringComparison]::Ordinal) -lt 0) { continue }
+            $where = "Session $Cli, Zeile $n"
+            $doc = $null
+            try { $doc = [System.Text.Json.JsonDocument]::Parse($line) } catch {
+                # Die laufende Session schreibt gerade: eine halbe letzte Zeile ist kein Fehler.
+                if ($sr.EndOfStream) { continue }
+                throw "Verbrauch: $where ist kein JSON."
+            }
+            try {
+                $root = $doc.RootElement
+                $type = [System.Text.Json.JsonElement]::new()
+                if (-not $root.TryGetProperty('type', [ref]$type) -or $type.ValueKind -ne 'String' -or $type.GetString() -cne 'assistant') { continue }
+                $stamp = (Get-SprintCloseUsageField $root 'timestamp' 'String' 'timestamp' $where).GetString()
+                $at = [System.DateTimeOffset]::MinValue
+                if (-not [System.DateTimeOffset]::TryParse($stamp, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$at)) { throw "Verbrauch: $where, Feld timestamp ist keine Zeit." }
+                if ($at.UtcDateTime -lt $Since) { continue }
+                $version = (Get-SprintCloseUsageField $root 'version' 'String' 'version' $where).GetString()
+                $msg = Get-SprintCloseUsageField $root 'message' 'Object' 'message' $where
+                $id = (Get-SprintCloseUsageField $msg 'id' 'String' 'message.id' $where).GetString()
+                $model = (Get-SprintCloseUsageField $msg 'model' 'String' 'message.model' $where).GetString()
+                $usage = Get-SprintCloseUsageField $msg 'usage' 'Object' 'message.usage' $where
+                $values = [long[]]::new($SprintCloseUsageKinds.Count)
+                $i = 0
+                foreach ($k in $SprintCloseUsageKinds.Keys) {
+                    $f = Get-SprintCloseUsageField $usage $k 'Number' "message.usage.$k" $where
+                    $x = 0L
+                    if (-not $f.TryGetInt64([ref]$x)) { throw "Verbrauch: $where, Feld message.usage.$k ist keine ganze Zahl." }
+                    $values[$i++] = $x
+                }
+                $branch = [System.Text.Json.JsonElement]::new()
+                if ($root.TryGetProperty('gitBranch', [ref]$branch) -and $branch.ValueKind -eq 'String') {
+                    if (-not $Acc.Branches.ContainsKey($Label)) { $Acc.Branches[$Label] = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal) }
+                    $null = $Acc.Branches[$Label].Add($branch.GetString())
+                }
+                $null = $Acc.Versions.Add($version)
+                $have = $Acc.Seen[$id]
+                if ($have) {
+                    for ($j = 0; $j -lt $values.Length; $j++) { if ($values[$j] -gt $have.Values[$j]) { $have.Values[$j] = $values[$j] } }
+                } else {
+                    $Acc.Seen[$id] = [pscustomobject]@{ Label = $Label; Model = $model; Values = $values }
+                    if ($Label -ceq $SprintCloseUnassigned) { $null = $Acc.Loose.Add($Cli) }
+                }
+            } finally { if ($doc) { $doc.Dispose() } }
+        }
+    } finally { $fs.Dispose() }
+}
+
+# Protokoll-Dateien einer Session in einem Projekt-Ordner: die eigene und die der Unteragenten.
+function Get-SprintCloseUsageFiles([string]$Dir, [string]$Cli) {
+    $own = Join-Path $Dir "$Cli.jsonl"
+    if ([System.IO.File]::Exists($own)) { $own }
+    $sub = Join-Path $Dir "$Cli\subagents"
+    if ([System.IO.Directory]::Exists($sub)) { foreach ($f in ([System.IO.Directory]::GetFiles($sub, '*.jsonl') | Sort-Object { $_ } -CaseSensitive)) { $f } }
+}
+
+# Eine Zeile je Paket und Modell (Arten getrennt, keine Summe ueber alles), dazu eine Kopfzeile. -> Lines (in numbers.txt), Notes (nur
+# Ausgabe), Incomplete (Zahl). Ohne Protokoll-Ordner "nicht messbar"; ein Paket, dessen Protokoll fehlt, macht den Lauf nur unvollstaendig,
+# solange es nicht fertig ist: Ein geloeschtes Protokoll eines fertigen Pakets liesse sonst keinen Lauf mehr durch.
+function Get-SprintCloseUsage([string]$Main, [string]$Sprint, [datetime]$Since, [string]$LogRoot, [string]$AppRoot) {
+    $out = [pscustomobject]@{ Lines = [System.Collections.Generic.List[string]]::new(); Notes = [System.Collections.Generic.List[string]]::new(); Incomplete = 0 }
+    if (-not $LogRoot) { $LogRoot = Join-Path (Join-Path ([Environment]::GetFolderPath('UserProfile')) '.claude') 'projects' }
+    if (-not [System.IO.Directory]::Exists($LogRoot)) { $out.Lines.Add('Verbrauch: nicht messbar (kein Protokoll-Ordner von Claude Code gefunden)'); return $out }
+
+    # Jeder Arbeitsordner hat einen eigenen Projekt-Ordner: <Haupt-Pfad>--<Name>. "--" haelt Nachbarn wie <Haupt-Pfad>-archiv draussen.
+    $prefix = $Main -replace '[^A-Za-z0-9-]', '-'
+    $all = @([System.IO.Directory]::GetDirectories($LogRoot))
+    $mine = @($all | Where-Object { $n = [System.IO.Path]::GetFileName($_); $n.Equals($prefix, [StringComparison]::OrdinalIgnoreCase) -or $n.StartsWith("$prefix--", [StringComparison]::OrdinalIgnoreCase) })
+
+    $entries = [System.Collections.Generic.List[object]]::new()
+    $dir = Get-SprintDir $Main
+    $registers = @(if ([System.IO.Directory]::Exists($dir)) { [System.IO.Directory]::GetFiles($dir, 's*.json') | Where-Object { [System.IO.Path]::GetFileName($_) -cmatch '^s[0-9]{1,3}\.json\z' } | Sort-Object { $_ } -CaseSensitive })
+    foreach ($file in $registers) {
+        $sprint = [System.IO.Path]::GetFileNameWithoutExtension($file)
+        foreach ($pk in @((Read-SprintRegister $Main $sprint).pakete | Where-Object { $_ -and $_.session })) {
+            $entries.Add([pscustomobject]@{ Label = "$sprint-$($pk.paket)"; Session = "$($pk.session)"; Branch = "$($pk.branch)"
+                    Open = ($sprint -ceq $Sprint -and [bool]$pk.laeuft_at -and "$($pk.state)" -cne 'fertig') })
+        }
+    }
+    $cliOf = @{}
+    if ($entries.Count) { foreach ($s in @(Get-SprintEndSessions $Main $AppRoot)) { if ($s.Cli) { $cliOf[$s.Id] = $s.Cli } } }
+
+    $acc = [pscustomobject]@{ Seen = @{}; Versions = [System.Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+        Branches = @{}; Loose = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal) }
+    $assigned = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($e in $entries) {
+        $cli = $cliOf[$e.Session]
+        $files = @(if ($cli) { foreach ($d in $all) { Get-SprintCloseUsageFiles $d $cli } })
+        if (-not $files.Count) {
+            $out.Notes.Add("Verbrauch $($e.Label): $(if ($cli) { 'Protokoll der Session nicht gefunden' } else { 'Session nicht in den App-Dateien gefunden' }), nicht gezählt.")
+            if ($e.Open) { $out.Incomplete++ }
+            continue
+        }
+        $null = $assigned.Add($cli)
+        foreach ($f in $files) { Read-SprintCloseUsageFile $acc $f $cli $e.Label $Since }
+    }
+    foreach ($d in $mine) {
+        foreach ($f in [System.IO.Directory]::GetFiles($d, '*.jsonl')) {
+            $cli = [System.IO.Path]::GetFileNameWithoutExtension($f)
+            if ($assigned.Contains($cli) -or [System.IO.File]::GetLastWriteTimeUtc($f) -lt $Since) { continue }
+            foreach ($g in @(Get-SprintCloseUsageFiles $d $cli)) { Read-SprintCloseUsageFile $acc $g $cli $SprintCloseUnassigned $Since }
+        }
+    }
+
+    foreach ($e in $entries) {
+        $seen = $acc.Branches[$e.Label]
+        if ($e.Branch -and $seen -and -not $seen.Contains($e.Branch)) { $out.Notes.Add("Gegenprobe $($e.Label): Der Zweig im Protokoll weicht vom Register ab; Zuordnung prüfen.") }
+    }
+    if (-not $acc.Seen.Count) { $out.Lines.Add('Verbrauch: keine Antworten seit dem Sprint-Start in den Protokollen'); return $out }
+    $labels = @(@($entries | ForEach-Object { $_.Label } | Select-Object -Unique) + $SprintCloseUnassigned)
+    $rows = [System.Collections.Generic.List[string]]::new()
+    foreach ($label in $labels) {
+        $mineRecs = @($acc.Seen.Values | Where-Object { $_.Label -ceq $label })
+        foreach ($model in @($mineRecs | ForEach-Object { $_.Model } | Select-Object -Unique | Sort-Object { $_ } -CaseSensitive)) {
+            $recs = @($mineRecs | Where-Object { $_.Model -ceq $model })
+            $sum = [long[]]::new($SprintCloseUsageKinds.Count)
+            foreach ($r in $recs) { for ($j = 0; $j -lt $sum.Length; $j++) { $sum[$j] += $r.Values[$j] } }
+            $parts = @(for ($j = 0; $j -lt $sum.Length; $j++) { "$(@($SprintCloseUsageKinds.Values)[$j]) $($sum[$j].ToString([cultureinfo]::InvariantCulture))" })
+            $rows.Add("Verbrauch $label, ${model}: $($parts -join ', ') ($($recs.Count) $(if ($recs.Count -eq 1) { 'Antwort' } else { 'Antworten' }))")
+        }
+    }
+    $withAnswers = @($acc.Seen.Values | ForEach-Object { $_.Label } | Select-Object -Unique)
+    $packages = @($withAnswers | Where-Object { $_ -cne $SprintCloseUnassigned }).Count
+    $out.Lines.Add("Verbrauch (Protokolle von Claude Code $(@($acc.Versions) -join ', '), je Antwort einmal, ab Sprint-Start): $packages Pakete mit Antworten, $($acc.Loose.Count) Sessions $SprintCloseUnassigned")
+    $out.Lines.AddRange($rows)
+    return $out
+}
+
 # -> Code (0 ohne Fund, 1 Fund, 2 unvollstaendig), Lines, Findings (mit Werten), Records (fuers Backlog). Schreibt Messpunkte und numbers.json;
 # numbers.txt (Teil der Uebergabe, scripts/lib/sprint_end_archive.ps1) nur mit -Archive: Der Lauf nach jedem Einspielen ist eine Probe
 # und zaehlte sonst als Zahlen des Sprint-Endes.
 function Invoke-SprintCloseNumbers {
-    param([string]$MainRoot, [string]$ProcessFile, [string]$Slug, [scriptblock]$Rest, [datetime]$Now = [datetime]::UtcNow, [switch]$NoFetch, [switch]$Archive)
+    param([string]$MainRoot, [string]$ProcessFile, [string]$Slug, [scriptblock]$Rest, [datetime]$Now = [datetime]::UtcNow, [switch]$NoFetch, [switch]$Archive, [string]$LogRoot, [string]$AppRoot)
     $main = Get-SprintMainRoot $MainRoot
     $def = if ($ProcessFile) { Get-ProcessDef $ProcessFile } else { Get-ProcessDef }
     $measure = Get-SprintCloseMeasure $def
@@ -256,6 +411,10 @@ function Invoke-SprintCloseNumbers {
     $peak = Get-SprintClosePeakJobs $points $since
     $state.Lines.Add("Höchste gleichzeitige Jobs bei GitHub (Sprint-Läufe): $(if ($peak) { $peak } else { 'nicht messbar' })")
     $state.Lines.AddRange([string[]]@(Get-SprintCloseOwnerLines $points $since))
+    $usage = Get-SprintCloseUsage $main $info.Name $since $LogRoot $AppRoot
+    $state.Lines.AddRange($usage.Lines)
+    foreach ($n in $usage.Notes) { $notes.Add($n) }
+    $incomplete += $usage.Incomplete
 
     $archiveDir = Get-SprintCloseArchiveDir $main $info.Name
     [System.IO.Directory]::CreateDirectory($archiveDir) | Out-Null

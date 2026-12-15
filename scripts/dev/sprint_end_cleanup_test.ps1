@@ -206,7 +206,7 @@ try {
 
     Write-Host 'Karte zeigt nur an:'
     Set-BoxFile (Join-Path $sandbox '.claude\sprint\lead.json') '{ "id": "local_leitung", "sprint": "s1", "since": "2026-01-01T00:00:00Z" }'
-    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/integ/alt', 'feat/voraus')
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/feat/alt', 'feat/voraus')
     Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/feat/geschuetzt', 'feat/geschuetzt')
     Add-Session 'local_geschuetzt' '' '' $false 'geschuetzt laut Liste'
     $before = @(& git -C $sandbox worktree list --porcelain) -join "`n"
@@ -216,7 +216,7 @@ try {
     Check 'Ordner mit offenem Zweig: bleibt, mit Grund' ($out -match '(?m)^- voraus: bleibt .*origin/main') "($out)"
     Check 'bleibt:-Zweig nie zum Loeschen vorgeschlagen' ($out -match '(?m)^- feat/behalten: bleibt' -and $out -notmatch '(?m)^- feat/behalten: eingespielt') "($out)"
     Check 'Zweig mit Ordner ist als solcher erkennbar' ($out -match '(?m)^- feat/offen: eingespielt, hat noch einen Arbeitsordner') "($out)"
-    Check 'Sammel-Zweig mit offenem Commit wird nicht als erledigt gezeigt' ($out -match '(?m)^- integ/alt: 1 Commit') "($out)"
+    Check 'GitHub-Zweig mit offenem Commit wird nicht als erledigt gezeigt' ($out -match '(?m)^- feat/alt: 1 Commit') "($out)"
     Check 'nichts veraendert' ((@(& git -C $sandbox worktree list --porcelain) -join "`n") -ceq $before)
     Check 'Liste: Zweig lokal und bei GitHub bleibt' (@([regex]::Matches($out, '(?m)^- feat/geschuetzt: bleibt -- .*protected-branches')).Count -eq 2) "($out)"
     Check 'Liste: Session bleibt' ($out -match '(?m)^- .*\(local_geschuetzt\).* -- bleibt: .*protected-branches') "($out)"

@@ -127,6 +127,7 @@ Sag „ja“ | oder ‚nein‘,  zwei Leerzeichen: nie kürzen.
     $rejected = [ordered]@{
         'technik_art_beleg'    = @{ a = @('-Art', 'Beleg', '-Text', 'x'); rx = 'nur die Technik' }
         'technik_art_freigabe' = @{ a = @('-Art', 'Freigabe', '-Text', 'x'); rx = 'nur die Technik' }
+        'technik_art_deferred' = @{ a = @('-Art', 'Deferred', '-Text', 'x'); rx = 'nur die Technik' }
         'fremde_art'           = @{ a = @('-Art', 'Lauf', '-Text', 'x'); rx = 'Gehakt' }
         'ohne_art'             = @{ a = @('-Text', 'x'); rx = 'Gehakt' }
         'ohne_text'            = @{ a = @('-Art', 'Gehakt'); rx = 'Text' }
@@ -159,17 +160,19 @@ Sag „ja“ | oder ‚nein‘,  zwei Leerzeichen: nie kürzen.
     # Red und Green schreibt kein Skript mehr; alte Zeilen dieser Arten bleiben bekannt und lesbar.
     $null = Add-JournalLine $m 'Red' 'alt/s9-erfunden 0123456789ab lokal' 'alte Zeile: Tests rot'
     $null = Add-JournalLine $m 'Extension' 's9-p1' 'local_erfunden: scripts/dev/erfunden.ps1'  # lint-ignore: erfundener Pfad
+    $null = Add-JournalLine $m 'Deferred' 's9-p1 0123456789ab meldung=2' 'docs/erfunden.md:3: erfundener Grund'  # lint-ignore: erfundener Pfad
     $r = Invoke-DiaryCheck $m
     $diary = @(Get-SprintCloseDiary $m)
-    Assert-That ($r.Code -eq 0 -and $diary.Count -eq 3 -and $diary[1].Art -ceq 'Red' -and $diary[1].Known) 'lib_alte_art_red_lesbar'
+    Assert-That ($r.Code -eq 0 -and $diary.Count -eq 4 -and $diary[1].Art -ceq 'Red' -and $diary[1].Known) 'lib_alte_art_red_lesbar'
     Assert-That ($diary[2].Art -ceq 'Extension' -and $diary[2].Known -and $diary[2].Bezug -ceq 's9-p1') 'lib_erweiterung_mit_kette'
+    Assert-That ($diary[3].Art -ceq 'Deferred' -and $diary[3].Known -and $diary[3].Bezug -ceq 's9-p1 0123456789ab meldung=2') 'lib_auf_der_liste_mit_kette'
     # Eine Zeile in Tagebuch-Form mit unbekannter Art (etwa aus einem neueren Stand) bleibt sichtbar: Objekt mit Known = $false und Warnung.
     $rows = @(Get-Rows $m); $body = '- 2026-01-02 03:04:05+01:00 | Erfunden | - | x'
     Set-Text $m (($rows + "$body | $(Get-Link $rows[-1] $body)") -join $Nl + $Nl)
     $all = @(Get-SprintCloseDiary $m 3>&1)
     $warned = @($all | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }); $diary = @($all | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] })
-    Assert-That ($diary.Count -eq 4 -and $diary[3].Art -ceq 'Erfunden' -and -not $diary[3].Known -and @($warned | Where-Object { "$_" -match "unbekannte Art 'Erfunden'" }).Count -eq 1) 'leser_zeigt_unbekannte_art'
-    Assert-That (-not @($diary | Where-Object { $_.Art -ceq 'Einspielen' }).Count -and @($diary | Where-Object Known).Count -eq 3) 'unbekannte_art_zaehlt_nicht_als_bekannte'
+    Assert-That ($diary.Count -eq 5 -and $diary[4].Art -ceq 'Erfunden' -and -not $diary[4].Known -and @($warned | Where-Object { "$_" -match "unbekannte Art 'Erfunden'" }).Count -eq 1) 'leser_zeigt_unbekannte_art'
+    Assert-That (-not @($diary | Where-Object { $_.Art -ceq 'Einspielen' }).Count -and @($diary | Where-Object Known).Count -eq 4) 'unbekannte_art_zaehlt_nicht_als_bekannte'
 
     # --- Tab und einzelner Wagenruecklauf im Wortlaut ---
     $m = New-Main 'tab'

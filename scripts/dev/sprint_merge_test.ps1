@@ -123,6 +123,8 @@ try {
         $r.Out -match '2\. Anfrage nach main öffnen .*gh pr create --base main --head feat/p1' -and
         $r.Out -match "3\. Nach grünen Läufen und dem Ja des Owners: \.\\scripts\\dev\\pr_merge\.ps1 -Pr <Nummer der Anfrage> -Head $p1Head")
     Assert-That $ok 'sauber_nennt_hochladen_anfrage_und_pr_merge'
+    $body = Join-Path $sandbox ".claude\sprint\belege\$S\p1\anfrage-$($p1Head.Substring(0, 12)).md"
+    Assert-That ((Test-Path -LiteralPath $body) -and ([IO.File]::ReadAllText($body, $Utf8)) -match '^Auf der Liste: 0 ' -and $r.Out.Contains("--body-file $body")) 'sauber_anfrage_text_mit_liste_null_und_body_file'
 
     $r = Invoke-Prepare 'p1'
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Zeile stand schon da' -and @(Get-PrepRows 'p1').Count -eq 1 -and (Get-State 'p1') -eq 'fertig') 'zweiter_aufruf_nichts_doppelt'

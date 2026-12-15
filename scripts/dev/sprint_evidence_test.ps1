@@ -517,6 +517,102 @@ try {
     $null = Add-Evidence 'mb' 'code' $wt
     Assert-Ok (Test-Merge 'mb') 'main_gemeinsame_datei_neuer_beleg_gruen'
 
+    # --- Auf der Liste: die Leitung schliesst Funde ausserhalb der Brief-Dateien (Get-SprintListed, Save-SprintDeferral) ---
+    function New-FindingReport([string]$Stand, [string[]]$Lines, [int]$Funde, [int]$Abg = 0, [int]$Erledigt = -1) {
+        $f = Join-Path $root ('rep-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.md')
+        [IO.File]::WriteAllText($f, "Stand: $Stand`nFunde: $Funde`nAbgelehnt: $Abg`n$(if ($Erledigt -ge 0) { "Erledigt: $Erledigt`n" })Meldungen:`n$($Lines -join "`n")`n", $Utf8)
+        return $f
+    }
+    function Invoke-Defer([string]$P, [string]$Ref, [string]$Reason = 'Betrifft nur die Doku, nicht das Fertig-wenn.', [string]$Entry = 'Satz veraltet erfunden', [string]$Session = $Lead) {
+        return (Invoke-Cli 'sprint_evidence' @('-Sprint', $S, '-Paket', $P, '-Defer', $Ref, '-Reason', $Reason, '-Entry', $Entry, '-MainRoot', $sandbox, '-SessionId', $Session))
+    }
+    $backlog = Join-Path $sandbox '.local\BACKLOG.md'
+    New-Item -ItemType Directory -Force (Split-Path $backlog) | Out-Null
+    $bl1 = '- [Fund] 2030-01-10 | paket-s7-li | Leitfaden Satz veraltet erfunden'
+    [IO.File]::WriteAllText($backlog, "$bl1`n- [Fund] 2030-01-11 | paket-s7-li | Leitfaden zweiter erfundener Eintrag`n", $Utf8)
+    $wt = New-Case 'li' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a li`n" }
+    $liHead = Get-Head $wt; $li12 = $liHead.Substring(0, 12)
+    $first = @(
+        "- code-check · $($Guide):2 · Satz veraltet · Satz kürzen"
+        "- code-check · $($TA):1 · Fehler im Paket · beheben"
+        '- code-check · ohne Ort · etwas · nichts'
+        "- code-check · $($Guide):1 und $($TB):1 · gemischt · teilen"
+        "- code-check · $($Guide):1 · zweiter Doku-Fund · kürzen"
+        "- code-check · $($Guide):2 · schon begründet · nichts -> begründet: erfunden"
+    )
+    $null = Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'li' -Check 'code' -ReportFile (New-FindingReport $liHead $first 6 1) -RepoDir $wt
+    $r = Invoke-Defer 'li' "$li12/1" -Session 'local_bbbb0002'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'nicht als Sprint-Leitung angemeldet') 'liste_bauende_session_abgelehnt'
+    $r = Invoke-Defer 'li' "$li12/1" -Reason ' '
+    Assert-That ($r.Code -eq 1 -and $r.Out -match '-Reason: ein Satz') 'liste_ohne_grund_abgelehnt'
+    Assert-Throws { Save-SprintDeferral -MainRoot $sandbox -Sprint $S -Paket 'li' -Ref "$li12/1" -Reason "zwei`nZeilen" -Entry 'Satz veraltet erfunden' -SessionId $Lead } '-Reason: ein Satz' 'liste_grund_mehrzeilig_abgelehnt'
+    Assert-Throws { Save-SprintDeferral -MainRoot $sandbox -Sprint $S -Paket 'li' -Ref "$li12/1" -Reason ('x' * 301) -Entry 'Satz veraltet erfunden' -SessionId $Lead } '-Reason: ein Satz' 'liste_grund_zu_lang_abgelehnt'
+    $r = Invoke-Defer 'li' "$li12/1" -Entry ' '
+    Assert-That ($r.Code -eq 1 -and $r.Out -match '-Entry fehlt') 'liste_ohne_eintrag_abgelehnt'
+    $r = Invoke-Defer 'li' "$li12/1" -Entry 'gibt es nicht im Backlog'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'trifft 0 Backlog-Einträge') 'liste_eintrag_trifft_nichts'
+    $r = Invoke-Defer 'li' "$li12/1" -Entry 'Leitfaden'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'trifft 2 Backlog-Einträge') 'liste_eintrag_trifft_zwei'
+    $r = Invoke-Defer 'li' "$li12/2"
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Datei des Briefs \(scripts/dev/tool_a\.ps1:1\)') 'liste_brief_datei_abgelehnt'
+    $r = Invoke-Defer 'li' "$li12/3"
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'keine Datei:Zeile') 'liste_ohne_ort_abgelehnt'
+    $r = Invoke-Defer 'li' "$li12/4"
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Datei des Briefs \(scripts/dev/tool_b\.ps1:1\)') 'liste_fremde_und_brief_datei_abgelehnt'
+    $r = Invoke-Defer 'li' "$li12/6"
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'schon eine Endung') 'liste_meldung_mit_pfeil_abgelehnt'
+    $r = Invoke-Defer 'li' "$li12/7"
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'keine Meldung 7') 'liste_meldung_fehlt'
+    $r = Invoke-Defer 'li' 'ffffffffffff/1'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Kein Beleg code mit Stand ffffffffffff') 'liste_beleg_nicht_in_kette'
+    $r = Invoke-Defer 'li' "$li12/1"
+    $rec = Read-SprintJson (Get-EvidenceFile 'li' "deferred-$li12-1")
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Auf der Liste: Meldung 1' -and $rec.grund -ceq 'Betrifft nur die Doku, nicht das Fertig-wenn.' -and $rec.backlog_datum -ceq '2030-01-10' -and (@($rec.orte) -join ',') -ceq "$($Guide):2") 'liste_leitung_setzt_auf_die_liste'
+    Assert-That (@(Get-DiaryRows | Where-Object { $_ -cmatch "^- .+ \| Deferred \| $S-li $li12 meldung=1 \| $([regex]::Escape($Guide)):2: Betrifft nur die Doku" }).Count -eq 1) 'liste_tagebuch_zeile_deferred'
+    $r = Invoke-Defer 'li' "$li12/1"
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'steht schon auf der Liste') 'liste_zweimal_abgelehnt'
+    $m = Test-Merge 'li'
+    Assert-Rejected $m 'beleg code' 'hat 4 offene Funde \(dazu auf der Liste: 1\)' 'liste_mindert_offene_funde'
+
+    # Folge-Lauf der bauenden Session: Funde auf der Liste bleiben dort.
+    $null = Add-Commit $wt @{ $TA = "# a li behoben`n" }
+    $liHead2 = Get-Head $wt
+    $fix = @($first[1..4] | ForEach-Object { "$_ -> behoben" })
+    Assert-Throws { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'li' -Check 'code' -ReportFile (New-FindingReport $liHead2 @("- code-check · $($Guide):3 · neu · nichts -> begründet: auf der Liste (erfunden)") 1 1) -RepoDir $wt } 'begründet: auf der Liste. gibt es bei code nicht' 'liste_begruendet_auf_der_liste_bei_code_abgelehnt'
+    Assert-Throws { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'li' -Check 'code' -ReportFile (New-FindingReport $liHead2 (@("$($first[0]) -> behoben") + $fix) 0 0 5) -RepoDir $wt } 'ohne die auf der Liste' 'liste_erledigt_ueber_offen_ohne_liste_abgelehnt'
+    Assert-Throws { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'li' -Check 'code' -ReportFile (New-FindingReport $liHead2 (@("$($first[0]) -> behoben") + $fix[0..2]) 0 0 4) -RepoDir $wt } 'behoben. an einer Meldung, die auf der Liste steht' 'liste_behoben_an_gelisteter_meldung_abgelehnt'
+    $null = Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'li' -Check 'code' -ReportFile (New-FindingReport $liHead2 $fix 0 0 4) -RepoDir $wt
+    $r = Invoke-Defer 'li' "$li12/5"
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'im späteren Beleg [0-9a-f]{12} schon mit Endung') 'liste_spaeter_mit_endung_abgelehnt'
+    $m = Test-Merge 'li'
+    $cov = @($m.Results | Where-Object Punkt -EQ 'beleg code')[0]
+    Assert-That ($cov.Ok -and $cov.Note -ceq 'auf der Liste: 1') 'liste_beleg_code_gruen_mit_zahl'
+    $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'li', '-Zweig', 'feat/li', '-MainRoot', $sandbox)
+    Assert-That ($r.Out -match 'OK\s+beleg code \(auf der Liste: 1\)') 'liste_zahl_in_der_pruefung'
+    $text = Get-SprintRequestText (Get-SprintPackage $sandbox $S 'li') $m.Pk.Brief.start.commit $liHead2
+    Assert-That ($text -match '^Auf der Liste: 1 ' -and $text.Contains("- $($Guide):2: Betrifft nur die Doku, nicht das Fertig-wenn. (Backlog-Eintrag vom 2030-01-10)") -and $text -notmatch 'paket-s7-li|Satz veraltet erfunden') 'liste_anfrage_text_ohne_backlog_text'
+    $r = Invoke-Cli 'sprint_report' @('-Sprint', $S, '-Paket', 'li', '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Out -match 'auf der Liste: code [0-9a-f]{12} Meldung 1' -and $r.Out -match 'beleg code: würde durchgehen \(auf der Liste: 1\)') 'liste_im_bericht'
+    # Backlog-Zeile geloescht: Der Fund ist wieder offen.
+    [IO.File]::WriteAllText($backlog, "- [Fund] 2030-01-11 | paket-s7-li | Leitfaden zweiter erfundener Eintrag`n", $Utf8)
+    $m = Test-Merge 'li'
+    Assert-Rejected $m 'beleg code' 'hat 1 offene Funde' 'liste_backlog_zeile_geloescht_wieder_offen'
+    Assert-That (@($m.Results | Where-Object Punkt -EQ 'beleg code')[0].Note -match 'auf der Liste: 0, 1 ohne Backlog-Zeile wieder offen') 'liste_geloescht_genannt'
+
+    # Mehr Eintraege als offene Funde; ein Pfeil im Zitat ist Text, die Meldung bleibt offen.
+    [IO.File]::WriteAllText($backlog, "$bl1`n", $Utf8)
+    $wt = New-Case 'lm' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wt @{ $TA = "# a lm`n" }
+    $lmHead = Get-Head $wt; $lm12 = $lmHead.Substring(0, 12)
+    $null = Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'lm' -Check 'code' -RepoDir $wt -ReportFile (New-FindingReport $lmHead @(
+            "- code-check · $($Guide):1 · Zitat ``a -> behoben`` bleibt Text · nichts"
+            "- code-check · $($Guide):2 · zweiter · nichts") 1)
+    $r = Invoke-Defer 'lm' "$lm12/1"
+    Assert-That ($r.Code -eq 0) 'liste_pfeil_im_zitat_bleibt_offen'
+    $r = Invoke-Defer 'lm' "$lm12/2"
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Mehr Einträge als offene Funde') 'liste_mehr_eintraege_als_offen_abgelehnt'
+
     # --- Aufruf-Ort und Bericht ---
     # Kopie des Skripts in eigenem Wegwerf-Repo mit Arbeitsordner: Das echte liegt bei GitHub im Haupt-Ordner des Klons.
     $pair = New-ScriptCheckoutPair (Join-Path $root 'ort') @('scripts/dev/sprint_merge_check.ps1')

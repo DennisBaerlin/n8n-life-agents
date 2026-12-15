@@ -325,7 +325,7 @@ try {
     Check 'nur das vollstaendige, eingespielte Paket hat einen Punkt' ($p.Count -eq 1 -and $p[0].key -ceq 's99-x') "($($p.key -join ', ') / $(Get-Text $r))"
     Check 'Werte des Punkts' ($p[0].package_seconds -eq 14400 -and $p[0].slot_wait_seconds -eq 3600 -and $p[0].check_rounds -eq 3 -and $p[0].fix_commits -eq 1 -and $p[0].way -ceq 'normal' -and $p[0].merged_at_source -ceq 'commit' -and $p[0].owner_wait_seconds -eq 320400 -and $p[0].role -ceq 'work_design') "($($p[0] | ConvertTo-Json -Compress))"
     Check 'unvollstaendiges Paket wird genannt' ((Get-Text $r) -like '*s99-y*laeuft_at*') "($(Get-Text $r))"
-    Check 'nicht eingespieltes Paket wird nicht genannt' ((Get-Text $r) -notlike '*s99-z*')
+    Check 'nicht eingespieltes Paket wird nicht genannt (ausser in seiner Nachschau-Zeile)' ((@($r.Lines | Where-Object { $_ -notlike 'Nachschau s99-z:*' }) -join "`n") -notlike '*s99-z*')
     Check 'eingespielt, aber nicht fertig: genannt, kein Punkt' ((Get-Text $r) -like '*s99-w*nicht fertig*') "($(Get-Text $r))"
     Check 'verschwundener Stand eines Belegs haelt den Lauf nicht an' ($r.Code -eq 0 -and (Get-Text $r) -like '*s99-v*nicht mehr da*') "(Exit $($r.Code): $(Get-Text $r))"
     Check 'grosse Owner-Zeit ist nie Fund' (-not $r.Findings.Count -and (Get-Text $r) -like '*Owner-Zeit*') "($($r.Findings -join '; '))"
@@ -346,6 +346,40 @@ try {
     $null = Invoke-Numbers
     $p = @(Get-Series | Where-Object { $_.key -ceq 's99-x' })[0]
     Check 'Tagebuch geht vor dem Einspiel-Commit' ($p.merged_at_source -ceq 'diary' -and $p.package_seconds -eq 18000) "($($p | ConvertTo-Json -Compress))"
+
+    Write-Host 'Nachschau-Punkt je Paket:'
+    New-Box
+    $ev = { param($P) Join-Path $script:box ".claude\sprint\belege\s99\$P" }
+    function Set-Version([string]$P, [string]$Sha, [double]$Filed, $Yes) {
+        $f = Join-Path (& $ev $P) "plan-fassung-$($Sha.Substring(0, 12)).md"
+        Set-BoxFile ".claude\sprint\belege\s99\$P\plan-fassung-$($Sha.Substring(0, 12)).md" $script:planText
+        (Get-Item $f).LastWriteTimeUtc = $since.AddHours($Filed)
+        if ($null -ne $Yes) { Set-BoxFile ".claude\sprint\belege\s99\$P\freigabe-$($Sha.Substring(0, 12)).json" (@{ plan_sha256 = $Sha; geschrieben = (Get-Stamp $since.AddHours($Yes)) } | ConvertTo-Json) }
+    }
+    $script:planText = "Plan.`nKosten: 3 Euro erfunden`nAbweichung: keine`nVorhandenes: nichts`nFällt zuerst weg: nichts`n"
+    Set-Version 'a' ('a' * 64) 1 3
+    Set-Version 'e' ('b' * 64) 1 2
+    Set-Version 'e' ('c' * 64) 4 6
+    Set-BoxFile '.claude\plans\s99\plan-d.md' $script:planText
+    $dSha = [System.Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($u8.GetBytes($script:planText))).ToLowerInvariant()
+    Set-Version 'd' $dSha 5 $null
+    function New-Running([string]$P, [double]$Done) { @{ paket = $P; state = 'fertig'; laeuft_at = (Get-Stamp $since); fertig_at = (Get-Stamp $since.AddHours($Done)) } }
+    Set-BoxFile '.claude\sprint\s99.json' (@{ sprint = 's99'; pakete = @((New-Running 'a' 9), (New-Running 'b' 10), (New-Running 'c' 17), (New-Running 'd' 8), (New-Running 'e' 10), @{ paket = 'f'; state = 'bereit' }) } | ConvertTo-Json -Depth 8)
+    $r = Invoke-Numbers -NoFetch
+    Check 'nachschau_9h_2h_warten_7h_nicht_erreicht' ((Get-Line $r 'Nachschau s99-a:*') -like '*7 h 0 min*Nachschau-Punkt bei 8 h*') "($(Get-Line $r 'Nachschau s99-a:*'))"
+    Check 'nachschau_10h_erreicht' ((Get-Line $r 'Nachschau s99-b:*') -like '*10 h 0 min*Nachschau-Punkt erreicht*') "($(Get-Line $r 'Nachschau s99-b:*'))"
+    Check 'nachschau_17h_doppelter_wert' ((Get-Line $r 'Nachschau s99-c:*') -like '*doppelter Wert erreicht*') "($(Get-Line $r 'Nachschau s99-c:*'))"
+    Check 'nachschau_ja_fehlt_3h_nicht_gezaehlt' ((Get-Line $r 'Nachschau s99-d:*') -like '*5 h 0 min*') "($(Get-Line $r 'Nachschau s99-d:*'))"
+    Check 'nachschau_zwei_fassungen_beide_abgezogen' ((Get-Line $r 'Nachschau s99-e:*') -like '*7 h 0 min*') "($(Get-Line $r 'Nachschau s99-e:*'))"
+    Check 'nachschau_ohne_start_keine_zeile' (-not (Get-Line $r 'Nachschau s99-f*'))
+    $rows = @($r.Lines | Where-Object { $_ -like 'Nachschau *' })
+    Check 'nachschau_keine_prozent_zahl' ($rows.Count -eq 5 -and -not @($rows | Where-Object { $_ -match '%' -or $_ -notlike '*Kontingent: meldet die Leitung' }).Count) "($($rows -join ' | '))"
+    # Ein kaputter Eintrag kostet nur seine eigene Zeile.
+    Set-BoxFile '.claude\sprint\belege\s99\b\freigabe-bbbbbbbbbbbb.json' '{ halb'
+    $r = Invoke-Numbers -NoFetch
+    Check 'nachschau_kaputter_eintrag_nur_seine_zeile' ((Get-Line $r 'Nachschau s99-b:*') -like '*nicht messbar*' -and (Get-Line $r 'Nachschau s99-a:*') -like '*7 h 0 min*') "($(Get-Line $r 'Nachschau s99-b:*'))"
+    Remove-Item -LiteralPath (Join-Path (& $ev 'b') 'freigabe-bbbbbbbbbbbb.json')
+    Check 'owner_wait_ohne_schalter_nur_letzte_freigabe' ((Get-SprintCloseOwnerWait (& $ev 'e')) -eq 7200 -and (Get-SprintCloseOwnerWait (& $ev 'e') -All) -eq 10800 -and $null -eq (Get-SprintCloseOwnerWait (& $ev 'd')))
 
     Write-Host 'Sprint-Zahlen gegen den vorigen Sprint:'
     New-Box @{ version_errors_from_sprint = 99 }

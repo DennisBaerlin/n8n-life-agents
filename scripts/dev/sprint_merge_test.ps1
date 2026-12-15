@@ -45,6 +45,11 @@ function New-Package([string]$P, [switch]$NoBranch) {
     $wt = Join-Path $root "wt-$P"
     Invoke-SandboxGit @('worktree', 'add', '-q', '-b', "feat/$P", $wt, $slot.Entry.start.commit)
     if (-not $NoBranch) { $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket $P -State 'laeuft' -Id ('local_cccc' + (Get-Random -Minimum 1000 -Maximum 9999)) -Branch "feat/$P" }
+    # Plan und Beleg der kurzen Pruefung Plan liegen da, damit die Punkte plan und beleg plan der Pruefung vor der Anfrage gruen sind.
+    $planFile = Join-Path $root "plan-$P.md"
+    [IO.File]::WriteAllText($planFile, "Kleiner Plan (erfunden).`nVorhandenes: nichts gefunden in scripts/lib`nFällt zuerst weg: nichts`nKosten: keine`nAbweichung: keine`n", $Utf8)
+    $sha = (Save-SprintPlan $sandbox $S $P $planFile).Sha
+    $null = Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket $P -Check 'plan' -ReportFile (New-Report $sha.Substring(0, 12))
     return $wt
 }
 function Add-CodeEvidence([string]$P, [string]$Wt) {
@@ -112,11 +117,14 @@ try {
     Assert-That ((Get-State 'p1') -eq 'fertig') 'sauber_platz_fertig'
     # Der Messpunkt eines Pakets entsteht erst, wenn sein Stand in main steckt (unten nach dem Einspielen von p1).
     Assert-That ($r.Out -match 'Messpunkt: sprint_end_numbers\.ps1 Exit [0-9]' -and -not ((Get-SeriesKeys) -contains "$S-p1")) 'sauber_messung_gelaufen_noch_kein_punkt'
+    Assert-That ($r.Out -match "Nachschau $S-p1: .+ Arbeitszeit ohne Warten auf das Ja zum Plan, .+; Kontingent: meldet die Leitung") 'sauber_nachschau_zeile_des_pakets'
     Assert-That ((Get-Head $sandbox 'refs/heads/main') -eq $mainStart -and $p1Head -ne $mainStart) 'sauber_kein_merge'
     $ok = ($r.Out -match '1\. Hochladen \(nach Datenschutz-Prüfung und Stempel\): \.\\scripts\\dev\\push_branch\.ps1 -Branch feat/p1' -and
         $r.Out -match '2\. Anfrage nach main öffnen .*gh pr create --base main --head feat/p1' -and
         $r.Out -match "3\. Nach grünen Läufen und dem Ja des Owners: \.\\scripts\\dev\\pr_merge\.ps1 -Pr <Nummer der Anfrage> -Head $p1Head")
     Assert-That $ok 'sauber_nennt_hochladen_anfrage_und_pr_merge'
+    $body = Join-Path $sandbox ".claude\sprint\belege\$S\p1\request-$($p1Head.Substring(0, 12)).md"
+    Assert-That ((Test-Path -LiteralPath $body) -and ([IO.File]::ReadAllText($body, $Utf8)) -match '^Auf der Liste: 0 ' -and $r.Out.Contains("--body-file $body")) 'sauber_anfrage_text_mit_liste_null_und_body_file'
 
     $r = Invoke-Prepare 'p1'
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Zeile stand schon da' -and @(Get-PrepRows 'p1').Count -eq 1 -and (Get-State 'p1') -eq 'fertig') 'zweiter_aufruf_nichts_doppelt'

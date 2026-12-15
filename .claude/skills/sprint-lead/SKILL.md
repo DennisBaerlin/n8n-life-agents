@@ -1,12 +1,12 @@
 ---
 name: sprint-lead
-description: Sprint-Leitung – führt einen Sprint von der Auswahl über Arbeitspakete und Version bis Rückblick und Übergabe. Laden, wenn der Owner die Session zur Leitung macht („du bist die Leitung“, /sprint-lead). Nicht für Arbeitspakete.
+description: Sprint-Leitung – führt einen Sprint von der Auswahl bis zur Übergabe. Laden, wenn der Owner die Session zur Leitung macht („du bist die Leitung“, /sprint-lead). Nicht für Arbeitspakete.
 shell: powershell
 ---
 
 # Sprint-Leitung (`/sprint-lead`)
 
-Schritte, Stufen, Rollen, Modell und Denkstufe je Rolle und die Höchstzahl gleichzeitiger Sessions stehen in `config/process.json`; dieser Skill erzählt sie nicht nach, er nennt je Schritt (`start.1` …) das Werkzeug. Erklärungen und Fallgeschichten: `docs/reference/sessions.md`.
+Schritte, Rollen, Modelle und Grenzen stehen in `config/process.json`; dieser Skill nennt je Schritt (`start.1` …) nur das Werkzeug. Erklärungen: `docs/reference/sessions.md`.
 
 **Grundsatz:** Fragen zum Ablauf klärt die Sprint-Leitung selbst. Zum Owner geht nur, was die Ablauf-Datei als seinen Schritt führt, und ein Eil-Fall.
 
@@ -29,6 +29,7 @@ Lage und Backlog beim Laden:
 - **Start** (`start.5`): Vorher `git worktree list` lesen und die Ordner fertiger Sessions entfernen, sonst legt die App einen verwaisten Ordner wieder an. `.\scripts\dev\sprint_slot.ps1 -Vorschlag` nennt freie Plätze, `-Belegen -Paket <p>` die Werte für `start_session`; danach Modell und Denkstufe mit `get_session` gegenlesen, bei Abweichung `set_session_model` oder `set_session_effort` (sessions.md *Denkstufe setzen*), dann `-Laeuft -Paket <p> -Id <local_…> -Branch <Zweig aus start_session>`. Warnt `lage.ps1 -Lead` vor zu wenig freiem Speicher, startet keine bauende Session.
 - **Start verweigert:** je Session eine Start-Karte (`start_session` mit `initiation: "own_initiative"` und vollem Brief) und eine `PushNotification`, über Remote Control dazu die Zeile, dass am PC „Starten“ zu tippen ist. Eine alte Session mit fremdem Kontext oder ein Unteragent ersetzt den Start nicht (sessions.md *Start verweigert*). Zweiter Fehlversuch: `fallback.stuck`.
 - **Plan** (`work.3`): Ob er das Ja des Owners braucht, sagt `.\scripts\dev\sprint_way.ps1 -Sprint s<n> -Paket <p>`; die Session meldet Pfad und Fingerabdruck. Den Plan legt die Leitung selbst vor: „Kurz gesagt“, Datei per `SendUserFile`, Karte. Das Ja hält `.\scripts\dev\sprint_approval.ps1 -Sprint s<n> -Paket <p> -Plan <fingerabdruck>` fest.
+- **Nachschau, Liste, Recherche** (`work.11`, `fallback.code`): sessions.md *Leitung im Paket*.
 - **Selbst nachsehen:** Bevor die Leitung „fertig“ oder „läuft“ sagt, prüft sie Lagebild, Branch, Läufe und `list_events` der Session; ein Bericht allein reicht nicht. Ein Nachzügler hält Fertiges nicht auf.
 
 ## 3. Anfrage und Einspielen
@@ -38,7 +39,7 @@ Lage und Backlog beim Laden:
 - **Einspielen** (`work.10`): nach grünen Pflicht-Checks und dem Ja `.\scripts\dev\pr_merge.ps1 -Pr <n> -Head <kopf>`. Ist main weiter, kommt etwas nach oder ist der große Lauf rot (`fallback.big_red`): zurück an die Session, neu vorbereiten, neues Ja.
 - **Warten:** auf Läufe mit `.\scripts\check_ci_status.ps1 -Wait <workflow>[,<workflow>…] -Sha <hash>` im Hintergrund (Wach-Sperre: sessions.md *Release-Ablauf* 4).
 - **Anfrage nach `main`:** feste Form in sessions.md *Release-Ablauf* 6; Titel und Beschreibung vorher durch `.\scripts\privacy_lint.ps1 -TextFile <datei>`. Um das Approve bittet die Leitung erst bei grünen Pflicht-Checks: Jeder Nachschub lässt es verfallen. Ändert die Anfrage Regeln, nennt die Leitung dem Owner jede geänderte Regel-Zeile als Alltagssatz „heute → künftig“.
-- **Eigenes der Leitung** (auch Versionstext): ein Paket mit Brief und Belegen, nie mit `-Laeuft` eingetragen.
+- **Eigenes der Leitung** (auch Versionstext): vor dem ersten Start nichts, danach ein Paket mit Brief und Belegen, nie mit `-Laeuft` eingetragen.
 - **Fremde Anfragen** (`special.external`): Den Lauf aus einem Fork gibt die Leitung erst nach dieser Prüfung frei; fällt ein Commit-Text durch, wird nicht zusammengeführt. Einspielen tut der Owner per Knopf bei GitHub. Werkzeuge in sessions.md *Fremd-PRs*.
 
 ## 4. Mit dem Owner

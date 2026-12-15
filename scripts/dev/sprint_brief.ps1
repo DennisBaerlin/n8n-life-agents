@@ -1,6 +1,7 @@
 #Requires -Version 7.6
 # sprint_brief.ps1 -- schreibt den Brief eines Arbeitspakets: Owner-Wortlaut unveraendert, Aufgabe, Weg aus der Ablauf-Datei, Zusatz
-# fuer die Aufgabenart, Dateien mit Satz zum Besitz, Satz zur geschuetzten Zone, Modell und Denkstufe der Rolle. Das Paket steht danach
+# fuer die Aufgabenart, Dateien mit Satz zum Besitz, Satz zur geschuetzten Zone, Modell und Denkstufe der Rolle, Nachschau-Punkt
+# (review_point der Ablauf-Datei; fehlt er oder ist er keine positive Zahl, kein Brief). Das Paket steht danach
 # als "bereit" im Register; Abzweig und Container fuellt erst scripts/dev/sprint_slot.ps1 -Belegen ein.
 # Nur die angemeldete Sprint-Leitung (scripts/dev/sprint_lead.ps1). Aufbau, Ort und Maschinenteil: scripts/lib/sprint_start.ps1.
 # Einen eigenen Brief im Zustand bereit schreibt ein erneuter Aufruf neu; einen belegten oder einen, den das Register nicht kennt, nie.

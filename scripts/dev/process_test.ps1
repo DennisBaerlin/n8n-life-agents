@@ -198,6 +198,20 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
         $checks["$($e.check)"] = $true
         if (-not @($e.when | Where-Object { $_ }).Count) { "way.evidence $($e.check): when fehlt" }
         foreach ($w in $e.when) { if ($w -cnotin $whenOk) { "way.evidence $($e.check): when $w ist weder always, risky, state_table noch eine Art" } }
+        if ($e.PSObject.Properties['full_when']) {
+            if ("$($e.check)" -cne 'plan') { "way.evidence $($e.check): full_when gibt es nur bei der Pruefung plan" }
+            foreach ($w in $e.full_when) { if ($w -cnotin $whenOk) { "way.evidence $($e.check): full_when $w ist weder always, risky, state_table noch eine Art" } }
+        }
+    }
+    $planEvidence = @($Def.way.evidence | Where-Object { "$($_.check)" -ceq 'plan' })[0]
+    if (-not $planEvidence -or @($planEvidence.when) -cnotcontains 'always') { 'way.evidence plan: when always fehlt (jedes Paket legt einen Plan ab, work.1)' }
+    if (-not $planEvidence -or -not @($planEvidence.full_when | Where-Object { $_ }).Count) { 'way.evidence plan: full_when fehlt (wann die Pruefung Plan voll laeuft)' }
+    $planLines = @($Def.way.plan_lines | Where-Object { "$_".Trim() })
+    if (-not $planLines.Count) { 'way.plan_lines: Liste fehlt oder ist leer (Pflicht-Zeilen jedes Plans)' }
+    foreach ($n in $planLines) { if ("$n" -match ':' -or "$n" -cin @($Def.way.plan_card.lines)) { "way.plan_lines ${n}: ohne Doppelpunkt und nicht zugleich in plan_card.lines" } }
+    $rp = $Def.review_point
+    foreach ($f in 'work_hours', 'quota_points') {
+        if (-not $rp -or "$($rp.$f)" -cnotmatch '^[1-9][0-9]{0,3}\z') { "review_point.${f}: fehlt oder ist keine positive ganze Zahl (Nachschau-Punkt, work.11)" }
     }
     if (-not $checks.Count) { 'way.evidence: Liste fehlt oder ist leer' }
     $card = $Def.way.plan_card
@@ -620,6 +634,15 @@ Test-Red 'beleg_when_unbekannt' 'when immer ist weder' { param($d) $d.way.eviden
 Test-Red 'beleg_doppelt' 'way.evidence code: doppelt' { param($d) $d.way.evidence[1].check = 'code' }
 Test-Red 'karte_when_unbekannt' 'way.plan_card: when teuer' { param($d) $d.way.plan_card.when = @('teuer') }
 Test-Red 'karte_ohne_zeilen' 'plan_card: lines fehlen' { param($d) $d.way.plan_card.lines = @() }
+function PlanEv($d) { $d.way.evidence | Where-Object check -EQ 'plan' }
+Test-Red 'plan_nicht_immer' 'when always fehlt' { param($d) (PlanEv $d).when = @('risky') }
+Test-Red 'plan_ohne_full_when' 'full_when fehlt' { param($d) (PlanEv $d).PSObject.Properties.Remove('full_when') }
+Test-Red 'plan_full_when_unbekannt' 'full_when teuer ist weder' { param($d) (PlanEv $d).full_when = @('teuer') }
+Test-Red 'full_when_fremde_pruefung' 'full_when gibt es nur bei der Pruefung plan' { param($d) $d.way.evidence[0] | Add-Member full_when @('risky') -Force }
+Test-Red 'plan_zeilen_fehlen' 'way.plan_lines: Liste fehlt' { param($d) $d.way.PSObject.Properties.Remove('plan_lines') }
+Test-Red 'plan_zeile_doppelt_in_karte' 'nicht zugleich in plan_card.lines' { param($d) $d.way.plan_lines = @('Kosten') }
+Test-Red 'nachschau_punkt_fehlt' 'review_point.work_hours: fehlt' { param($d) $d.PSObject.Properties.Remove('review_point') }
+Test-Red 'nachschau_punkt_null' 'review_point.quota_points: fehlt oder ist keine positive' { param($d) $d.review_point.quota_points = 0 }
 
 # --- Tor: jeder Pflicht-Check hat eine Quelle im Baum ------------------------------------------------------------
 $wfText = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) }) -join "`n"

@@ -1,6 +1,7 @@
 #Requires -Version 7.6
 # sprint_end_numbers.ps1 -- die Sprint-Zahlen zu Tempo, Auslastung und Verbrauch: Median der Messpunkte dieses Sprints gegen den Median
-# davor, dazu Zaehlungen gegen den vorigen Sprint, dazu der Verbrauch je Paket (nur Anzeige, kein Urteil). Fund nur ueber der Schwelle
+# davor, dazu Zaehlungen gegen den vorigen Sprint, dazu der Verbrauch je Paket und der Stand zum Nachschau-Punkt je laufendem Paket
+# (nur Anzeige, kein Urteil). Fund nur ueber der Schwelle
 # aus der Ablauf-Datei und bei genug Punkten auf beiden Seiten;
 # Owner-Zeiten haben keine Schwelle. Fehlendes heisst "nicht messbar" oder "unvollstaendig", nie 0.
 # Ergebnis: .local/sprint-archive/<sprint>/numbers.txt (nur Zahlen und Mediane, geht in die Uebergabe) und numbers.json (Vergleich
@@ -94,7 +95,8 @@ function Add-SprintClosePackageRows($State, [object[]]$Points, [datetime]$Since)
     if (-not $all.Count) { $State.Lines.Add('Pakete: nicht messbar (noch kein Messpunkt aus Register und Belegen)'); return }
     foreach ($way in 'small', 'normal', 'risky') {
         $split = Split-SprintClosePoints @($all | Where-Object { $_.way -ceq $way }) $Since $State.Measure.compare_max
-        $title = "Pakete ($(@{ small = 'kleiner Weg'; normal = 'normaler Weg'; risky = 'riskant' }[$way]))"
+        # Die Feldwerte der Messreihe bleiben; small heisst: keine Art getroffen.
+        $title = "Pakete ($(@{ small = 'ohne Art'; normal = 'mit Art'; risky = 'riskant' }[$way]))"
         foreach ($m in @(@('package_seconds', 'Paket-Zeit', $worse.package_time, 'time'), @('slot_wait_seconds', 'Warten auf freien Platz', $worse.slot_wait, 'time'),
                 @('check_rounds', 'Prüfrunden', $worse.check_rounds, 'count'), @('fix_commits', 'Korrektur-Commits', $worse.fix_commits, 'count'))) {
             $field = $m[0]
@@ -188,6 +190,41 @@ function Get-SprintCloseOwnerLines([object[]]$Points, [datetime]$Since) {
     foreach ($k in @(@('package', 'Owner-Zeit, Plan bis Ja'), @('request', 'Anfrage offen bis Merge, einschließlich Prüfläufe'))) {
         $values = @($Points | Where-Object { $_.kind -eq $k[0] -and $null -ne $_.owner_wait_seconds -and (ConvertTo-GateUtc $_.at) -ge $Since } | ForEach-Object { $_.owner_wait_seconds })
         "$($k[1]) (Median, ohne Schwelle): $(if ($values.Count) { "$(Format-SprintCloseValue (Get-GateMedian $values) 'time') ($($values.Count))" } else { 'nicht messbar' })"
+    }
+}
+
+# Nachschau-Punkt (review_point, Weg Schritt 11): je Paket des Sprints mit laeuft_at eine Zeile, Arbeitszeit = (fertig_at, sonst jetzt)
+# - laeuft_at - Warten auf das Ja des Owners zum Plan. Andere Fragen an den Owner sieht das Skript nicht; das Kontingent kennt nur die
+# Leitung, darum keine Prozent-Zahl. Nur Ausgabe, nicht in numbers.txt.
+function Get-SprintCloseReviewPointLines([string]$Main, $Def, [string]$Sprint, [datetime]$Now) {
+    $rp = $Def.review_point
+    if (-not $rp -or -not $rp.work_hours) { return }
+    $limit = [double]$rp.work_hours * 3600
+    foreach ($e in @((Read-SprintRegister $Main $Sprint).pakete | Where-Object { $_ -and $_.laeuft_at })) {
+        # Ein kaputter Eintrag (Zeit, Plan, Freigabe) kostet nur seine Zeile, nicht die Zahlen der anderen.
+        try {
+            $end = if ($e.fertig_at) { ConvertTo-GateUtc $e.fertig_at } else { $Now.ToUniversalTime() }
+            $pk = [pscustomobject]@{ Dir = (Get-SprintEvidenceDir $Main $Sprint "$($e.paket)"); PlanPath = (Get-SprintPlanPath $Main $Sprint "$($e.paket)") }
+            $pending = ''
+            $note = ''
+            $plan = Get-SprintCurrentPlan $pk $Def
+            if ($plan -and $plan.Filed) {
+                # Ob die Fassung ein Ja braucht, entscheidet wie bei der Pruefung vor der Anfrage der Weg (hier aus dem Brief) und die Plan-Zeilen.
+                $card = $plan.CardByLines
+                $brief = if ($e.brief) { Join-Path $Main $e.brief }
+                try {
+                    if ($brief -and (Test-SprintBrief $brief)) {
+                        $b = Read-SprintBrief $brief
+                        if ($b.start) { $card = $card -or (Get-SprintWay $Def (Resolve-SprintBriefFiles $Main $b.start.commit @($b.files))).PlanCard }
+                    }
+                } catch { $note = ' (Weg aus dem Brief nicht lesbar)' }
+                if ($card) { $pending = $plan.Sha }
+            }
+            $wait = Get-SprintCloseOwnerWait $pk.Dir -All -Pending $pending -Until $end
+            $sec = [math]::Max(0, ($end - (ConvertTo-GateUtc $e.laeuft_at)).TotalSeconds - $wait)
+            $state = if ($sec -ge 2 * $limit) { 'doppelter Wert erreicht' } elseif ($sec -ge $limit) { 'Nachschau-Punkt erreicht' } else { "Nachschau-Punkt bei $($rp.work_hours) h" }
+            "Nachschau $Sprint-$($e.paket): $(Format-SprintCloseValue $sec 'time') Arbeitszeit ohne Warten auf das Ja zum Plan$note, $state; Kontingent: meldet die Leitung"
+        } catch { "Nachschau $Sprint-$($e.paket): nicht messbar ($($_.Exception.Message))" }
     }
 }
 
@@ -441,6 +478,7 @@ function Invoke-SprintCloseNumbers {
             idle_share_points = $idle; version_errors = $errors; correction_versions = $corrections; github_peak_jobs = $peak })
     if ($usageError) { throw $usageError }
 
-    $lines = @("Sprint-Zahlen $($info.Name): $added neue Messpunkte, $(@($points).Count) in der Reihe.") + @($notes) + @($state.Lines) + @($state.Outliers)
+    $review = @(Get-SprintCloseReviewPointLines $main $def $info.Name $Now)
+    $lines = @("Sprint-Zahlen $($info.Name): $added neue Messpunkte, $(@($points).Count) in der Reihe.") + @($notes) + $review + @($state.Lines) + @($state.Outliers)
     return [pscustomobject]@{ Code = (Get-SprintCloseExitCode $state.Findings.Count $incomplete); Lines = $lines; Findings = $state.Findings.ToArray(); Records = $state.Records.ToArray() }
 }

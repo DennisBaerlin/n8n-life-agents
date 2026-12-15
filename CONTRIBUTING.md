@@ -339,13 +339,10 @@ db functions).
 
 1. Read [AGENTS.md](AGENTS.md) for the conventions, then the relevant `CLAUDE.md` for the area you
    touch (`packages/` + `packages/<pkg>/`, `scripts/`, `tests/`, …); mechanics and case histories live in `docs/reference/<area>.md`, SQL/PowerShell rules in `.claude/rules/` (loaded when matching files are opened).
-2. **Plan first** for feature / blast-radius work (skill `/build-feature`): branch off `main`, then plan
-   before any code — Scope → Plan (assumptions, touched surfaces, blast-radius gates, sources, the
-   reference analog named; for `fn_*`/schema/trigger/new agent/tool/auth one Opus plan-reviewer, recorded
-   as a `Plan-Reviewer:` line) → **Established-Pattern Check** (skill `/arch-challenge`: one evidence-backed
-   research pass vs. established OSS patterns) for any new architecture/mechanism. Every plan also names
-   its effort in a `Denkstufe: medium` or `Denkstufe: high – <reason>` line; the ExitPlanMode hook checks
-   both lines.
+2. **Plan first**: branch off `main`; what a plan contains and how it is reviewed is in skill
+   `/build-feature` §2 and `config/process.json` (steps `work.1`, `work.2`); the ExitPlanMode hook
+   `.claude/hooks/dev_cycle_plan_gate.ps1` checks its marker lines. New architecture/mechanism:
+   **Established-Pattern Check** (skill `/arch-challenge`).
 3. Make surgical changes against the approved plan.
 4. TDD for any `fn_*` / schema change: write `tests/db/<pkg>/test_*.sql` first; iterate with
    `db_test.ps1 -Filter '*<subject>*'`.

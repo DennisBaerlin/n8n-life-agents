@@ -263,6 +263,16 @@ function Read-SprintInputText([string]$File, [string]$What) {
     return $text
 }
 
+# Nachschau-Punkt jedes Pakets (review_point in config/process.json): work_hours und quota_points, je eine positive ganze Zahl.
+function Get-SprintReviewPoint($Def) {
+    $rp = if ($Def.PSObject.Properties['review_point']) { $Def.review_point }
+    $ok = { param($v) "$v" -cmatch '^[1-9][0-9]{0,3}\z' }
+    if (-not $rp -or -not (& $ok $rp.work_hours) -or -not (& $ok $rp.quota_points)) {
+        throw 'Ablauf-Datei ohne gueltigen review_point (work_hours und quota_points, je eine positive ganze Zahl): Nachschau-Punkt unbekannt, kein Brief.'
+    }
+    return [ordered]@{ work_hours = [int]$rp.work_hours; quota_points = [int]$rp.quota_points }
+}
+
 function ConvertTo-SprintBriefText($Data) {
     $L = New-Object System.Collections.Generic.List[string]
     $L.Add("# Brief: $($Data.sprint)-$($Data.paket)"); $L.Add('')
@@ -270,6 +280,10 @@ function ConvertTo-SprintBriefText($Data) {
     $L.Add('## Start'); $L.Add('')
     $L.Add("- Sprint $($Data.sprint), Paket $($Data.paket), Rolle ``$($Data.role)``: Modell $($Data.model), Denkstufe $($Data.effort) (aus ``config/process.json``).")
     $L.Add("- Leitung: ``$($Data.lead)``. Fragen und Bericht per ``SendMessage`` an diese Kennung, nie direkt an den Owner.")
+    # Briefe von vor dem Nachschau-Punkt tragen das Feld nicht und bleiben gueltig (Test-SprintBrief rechnet den Text aus dem Maschinenteil).
+    if ($Data.review_point) {
+        $L.Add("- Nachschau-Punkt: $($Data.review_point.work_hours) Stunden seit dem Start ohne Warten auf das Ja des Owners zum Plan oder $($Data.review_point.quota_points) Prozentpunkte Wochen-Kontingent, was zuerst kommt (Weg, Schritt 11). Start ist der Eintrag der Leitung beim Start.")
+    }
     if ($null -eq $Data.start) {
         $L.Add('- Abzweig und eigene Container fehlen noch: Sie kommen mit `scripts/dev/sprint_slot.ps1 -Belegen`; vorher startet keine Session.')
     } else {
@@ -330,6 +344,7 @@ function New-SprintBrief {
     $wort = Read-SprintInputText $WortlautFile 'Owner-Wortlaut'
     $auf = Read-SprintInputText $AufgabeFile 'Aufgabe'
     $r = Get-SprintRole $def $Role
+    $rp = Get-SprintReviewPoint $def
     $fileList = ConvertTo-SprintFileList $Files
     if (-not $fileList.Count) { throw 'Dateien fehlen: Ein Brief nennt die Dateien seines Arbeitspakets.' }
     $allowed = Get-SprintAddonNames $def
@@ -337,6 +352,7 @@ function New-SprintBrief {
     foreach ($a in $addonList) { if ($a -cnotin $allowed) { throw "Zusatz '$a' ungueltig; erlaubt: $($allowed -join ', ') (Gruppe build der Ablauf-Datei ohne $SprintWaySkill)." } }
     $data = [ordered]@{
         version = 1; sprint = $lead.sprint; paket = $Paket; role = $Role; model = $r.model; effort = $r.effort; lead = $lead.id
+        review_point = $rp
         package_skill = (Get-SprintSkillShow $def $SprintPackageSkill $RepoRoot)
         way_skill = (Get-SprintSkillShow $def $SprintWaySkill $RepoRoot)
         way = @(@(($def.phases | Where-Object { $_.id -eq 'work' }).steps) | ForEach-Object { [ordered]@{ id = $_.id; text = $_.text } })

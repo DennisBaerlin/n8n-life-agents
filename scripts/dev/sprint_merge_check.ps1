@@ -6,8 +6,10 @@
 #   dateien                 eine geaenderte Datei trifft kein Muster des Briefs (geaendert = merge-base(Kopf, main)..Kopf, auch fuer
 #                           zone, plan, beleg und wissen);
 #   zone                    eine geaenderte Datei der geschuetzten Zone steht nicht einzeln im Brief;
-#   plan                    normaler Weg (aus den wirklich geaenderten Dateien) ohne abgelegten Plan;
+#   plan                    kein abgelegter Plan (jedes Paket legt vor dem Bau einen ab);
 #   beleg <pruefung>        verlangter Beleg fehlt fuer den Stand des Zweigs oder hat offene Funde (plan: kein Beleg zu einer Fassung);
+#                           bei code zaehlen Eintraege auf der Liste nicht als offen, solange ihre Backlog-Zeile steht; die Zahl steht
+#                           auch bei OK dahinter (auf der Liste: n).
 #   freigabe                riskanter Plan oder Kosten/Abweichung ohne Ja des Owners zur zuletzt abgelegten Fassung;
 #   wissen                  eine Wissens-Datei ausserhalb der Zone bekommt einen neuen Satz zum Ablauf;
 #   konfig                  die gemeinsame .git/config traegt einen fremden core.worktree oder ist nicht lesbar
@@ -41,7 +43,7 @@ try {
     } catch { "gemeinsame git-Config nicht lesbar: $($_.Exception.Message)" }
     Write-Output $(if ($cfgBad) { "ABGELEHNT  konfig: $cfgBad" } else { 'OK         konfig' })
     $m = Test-SprintMerge $MainRoot $Sprint $Paket $Zweig
-    foreach ($r in $m.Results) { Write-Output $(if ($r.Ok) { "OK         $($r.Punkt)" } else { "ABGELEHNT  $($r.Punkt): $($r.Grund)" }) }
+    foreach ($r in $m.Results) { Write-Output "$(if ($r.Ok) { "OK         $($r.Punkt)" } else { "ABGELEHNT  $($r.Punkt): $($r.Grund)" })$(if ($r.Note) { " ($($r.Note))" })" }
     $bad = @($m.Results | Where-Object { -not $_.Ok }).Count + [int][bool]$cfgBad
     if ($bad) { Write-Output "Prüfung vor dem Einspielen: ABGELEHNT ($bad Punkte)"; exit 1 }
     Write-Output "Prüfung vor dem Einspielen: OK ($Zweig bei $($m.Head.Substring(0, 12)))"

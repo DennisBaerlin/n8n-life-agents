@@ -1,6 +1,6 @@
 #Requires -Version 7.6
-# sprint_way.ps1 -- Weg eines Arbeitspakets aus config/process.json (surfaces, way): kleiner oder normaler Weg, riskant ja/nein,
-# Pruefungen mit Beleg-Pflicht, Plan-Karte. Eingabe: Dateien mit git-Status (A = neu angelegt, sonst geaendert oder geloescht); beim
+# sprint_way.ps1 -- Weg eines Arbeitspakets aus config/process.json (surfaces, way): getroffene Arten, riskant ja/nein, Form der
+# Pruefung Plan (kurz/voll), Pruefungen mit Beleg-Pflicht, Pflicht-Zeilen des Plans, Plan-Karte. Eingabe: Dateien mit git-Status (A = neu angelegt, sonst geaendert oder geloescht); beim
 # Start dazu Muster des Briefs fuer erst entstehende Dateien (Glob, aus Resolve-SprintBriefFiles).
 # Dot-sourcen. Aufrufer: scripts/lib/sprint_evidence.ps1, scripts/dev/sprint_way.ps1. Test: scripts/dev/sprint_way_test.ps1.
 #
@@ -17,6 +17,7 @@ function Get-SprintWayDef($Def) {
     if (-not @($Def.way.kinds | Where-Object { $_ }).Count -or -not @($Def.way.evidence | Where-Object { $_ }).Count -or -not $Def.way.plan_card) {
         throw 'Ablauf-Datei ohne way (kinds, evidence, plan_card): Weg nicht berechenbar.'
     }
+    if (-not $Def.way.PSObject.Properties['plan_lines'] -or -not @($Def.way.plan_lines | Where-Object { $_ }).Count) { throw 'Ablauf-Datei ohne way.plan_lines: Pflicht-Zeilen des Plans unbekannt.' }
     if (-not @($Def.surfaces | Where-Object { $_ }).Count) { throw 'Ablauf-Datei ohne surfaces: Weg nicht berechenbar.' }
     return $Def.way
 }
@@ -107,8 +108,9 @@ function Test-SprintStateTable([string]$Path, $Def, [bool]$Glob, $Known) {
     return (Test-SprintMatch $Path @($Def.surfaces | Where-Object { $_.PSObject.Properties['state_table'] -and $_.state_table } | ForEach-Object { $_.paths }) $Glob $Known)
 }
 
-# $Files: Objekte mit Path und Status, beim Start auch Glob und Known (Resolve-SprintBriefFiles). Ergebnis: Kinds (Name, Risky, Files), Normal, Risky, RiskyKinds, StateTable, Checks
-# (Pruefungen mit Beleg-Pflicht), PlanCard (Ja des Owners wegen der Arten), CardLines (Plan-Zeilen, die das Ja ebenfalls verlangen).
+# $Files: Objekte mit Path und Status, beim Start auch Glob und Known (Resolve-SprintBriefFiles). Ergebnis: Kinds (Name, Risky, Files), Normal
+# (eine Art getroffen; Spalte way der Messreihe), Risky, RiskyKinds, StateTable, Checks (Pruefungen mit Beleg-Pflicht), PlanForm (short/full
+# aus full_when der Pruefung Plan), PlanCard (Ja des Owners wegen der Arten), CardLines (Plan-Zeilen, die das Ja ebenfalls verlangen).
 function Get-SprintWay($Def, [object[]]$Files) {
     $w = Get-SprintWayDef $Def
     $files = @($Files | Where-Object { $_ })
@@ -123,6 +125,7 @@ function Get-SprintWay($Def, [object[]]$Files) {
     return [pscustomobject]@{
         Kinds = $kinds; Normal = [bool]$kinds.Count; Risky = $flags.risky; RiskyKinds = $riskyKinds; StateTable = $flags.state_table
         Checks = @($w.evidence | Where-Object { & $when $_.when } | ForEach-Object { "$($_.check)" })
+        PlanForm = $(if (& $when @($w.evidence | Where-Object { "$($_.check)" -ceq $SprintPlanCheck } | ForEach-Object { $_.full_when })) { 'full' } else { 'short' })
         PlanCard = [bool](& $when $w.plan_card.when)
         CardLines = @($w.plan_card.lines | ForEach-Object { "$_" })
     }
@@ -160,14 +163,30 @@ function Resolve-SprintBriefFiles([string]$RepoDir, [string]$Commit, [string[]]$
     return @($out)
 }
 
+# Plan-Zeile <Name>: in derselben Form, die der Hook dev_cycle_plan_gate annimmt (nackt, fett, Aufzaehlung, Ueberschrift, Tabelle,
+# gross oder klein geschrieben);
+# sonst laege ein Plan, den der Hook durchlaesst, nicht ab, oder eine fette Zeile Kosten zaehlte als fehlend.
+function Get-SprintPlanLineValue([string]$Text, [string]$Name) {
+    $m = [regex]::Match($Text, "(?im)^[ \t\-\*>#|]*$([regex]::Escape($Name))\**[ \t]*[:|]\**[ \t]*(\S[^\r\n]*)")
+    if (-not $m.Success) { return $null }
+    $v = $m.Groups[1].Value.Trim().TrimEnd('|', ' ', "`t").Trim()
+    return $(if ($v) { $v } else { $null })
+}
+
 # Zeilen "Kosten:" usw. eines Plans (Namen aus way.plan_card.lines) -> geordnete Tabelle Name -> Wert; fehlende Zeile = $null.
 function Get-SprintPlanLines([string]$Text, $Def) {
     $res = [ordered]@{}
-    foreach ($n in @((Get-SprintWayDef $Def).plan_card.lines)) {
-        $m = [regex]::Match($Text, "(?m)^$([regex]::Escape("$n")):[ \t]*(\S[^\r\n]*)")
-        $res["$n"] = if ($m.Success) { $m.Groups[1].Value.Trim() } else { $null }
-    }
+    foreach ($n in @((Get-SprintWayDef $Def).plan_card.lines)) { $res["$n"] = Get-SprintPlanLineValue $Text "$n" }
     return $res
+}
+
+# Pflicht-Zeilen beim Ablegen (way.plan_card.lines und way.plan_lines), die im Plan fehlen; Get-SprintPlanLines bleibt bei
+# plan_card.lines, sonst verlangte jeder Plan das Ja des Owners ("Vorhandenes:" sagt nie "keine").
+function Get-SprintPlanMissing([string]$Text, $Def) {
+    $w = Get-SprintWayDef $Def
+    foreach ($n in @(@($w.plan_card.lines) + @($w.plan_lines) | ForEach-Object { "$_" })) {
+        if (-not (Get-SprintPlanLineValue $Text $n)) { $n }
+    }
 }
 
 # "keine" am Anfang (auch "keine (keine bezahlte Suite)") = nichts, was das Ja des Owners verlangt.
@@ -176,10 +195,13 @@ function Test-SprintPlanLineNone([string]$Value) { return ($Value -match '^(?i)k
 # Weg als Textzeilen fuer Menschen (Weg-Skript und Bericht).
 function Format-SprintWay($Way) {
     $L = [System.Collections.Generic.List[string]]::new()
+    $L.Add('Plan ablegen vor dem Bau (scripts/dev/sprint_way.ps1 -Plan), bei kleinen in wenigen Sätzen.')
+    $form = if ($Way.PlanForm -ceq 'full') { 'voll (Prüfliste und vierte Frage, höchstens zwei Runden)' } else { 'kurz (vier Fragen, eine Runde)' }
+    $L.Add("Prüfung Plan: $form$(if ($Way.StateTable) { ', dazu die Zustands-Tabelle' })")
     if ($Way.Normal) {
-        $L.Add('Normaler Weg (Plan ablegen mit scripts/dev/sprint_way.ps1 -Plan), ausgelöst durch:')
+        $L.Add('Arten:')
         foreach ($k in $Way.Kinds) { $L.Add("- $($k.Name)$(if ($k.Risky) { ' (riskant)' }): $(@($k.Files | Select-Object -First 5) -join ', ')$(if ($k.Files.Count -gt 5) { " und $($k.Files.Count - 5) weitere" })") }
-    } else { $L.Add('Kleiner Weg: keine Datei einer Art aus way.kinds.') }
+    } else { $L.Add('Arten: keine') }
     $L.Add("Riskant: $(if ($Way.Risky) { "ja ($($Way.RiskyKinds -join ', '))" } else { 'nein' })")
     $L.Add("Prüfungen mit Beleg: $($Way.Checks -join ', ')")
     $none = 'nur wenn eine der Zeilen {0} nicht "keine" sagt' -f ($Way.CardLines -join ', ')

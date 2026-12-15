@@ -1835,7 +1835,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/review_form_check_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|\.claude/agents/[^/]+\.md|scripts/[^/]+_stamp\.ps1|scripts/(dev/(review_form_check_test|review_form_check)|lib/(git_sandbox|glob|process_words|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
+        files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|\.claude/agents/[^/]+\.md|scripts/[^/]+_stamp\.ps1|scripts/(dev/(review_form_check_test|review_form_check)|lib/(backlog|git_sandbox|glob|process_words|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
 
       - id: sprint-end-archive-test
         priority: 10

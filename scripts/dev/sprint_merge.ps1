@@ -13,7 +13,10 @@
 #      Erweitern eines fertigen Pakets ebenso).
 #   4. sprint_slot.ps1 -Fertig, wenn das Paket noch nicht fertig ist.
 #   5. Messpunkt: sprint_end_numbers.ps1 (ohne -Record); sein Ergebnis aendert den Exit nicht.
-#   6. Ausgabe der naechsten Schritte: hochladen, wenn origin/<zweig> nicht auf dem Kopf steht; Anfrage oeffnen; nach dem Ja des Owners
+#   5b. Text der Anfrage: request-<kopf12>.md im Beleg-Ordner, je Eintrag auf der Liste eine Zeile, ohne Eintrag "Auf der Liste: 0"
+#      (Get-SprintRequestText, scripts/lib/sprint_evidence.ps1).
+#   6. Ausgabe der naechsten Schritte: hochladen, wenn origin/<zweig> nicht auf dem Kopf steht; Anfrage oeffnen mit --body-file <Text der
+#      Anfrage>; nach dem Ja des Owners
 #      .\scripts\dev\pr_merge.ps1 -Pr <n> -Head <kopf>. Hochladen und Anfrage bleiben Schritte der Leitung.
 # Der Zweig kommt aus -Branch, sonst aus dem Register (sprint_slot.ps1 -Laeuft -Branch). Test: scripts/dev/sprint_merge_test.ps1.
 # Usage: .\scripts\dev\sprint_merge.ps1 -Sprint s13 -Package d2 [-Branch <zweig>] [-NoFetch]
@@ -89,11 +92,17 @@ try {
     & (Join-Path $PSScriptRoot 'sprint_end_numbers.ps1') -NoFetch:$NoFetch @pass
     Write-Output "Messpunkt: sprint_end_numbers.ps1 Exit $LASTEXITCODE (ändert das Ergebnis nicht)."
 
+    # Text der Anfrage: die Eintraege auf der Liste stehen von selbst darin; die Leitung schreibt ihren Text dazu.
+    $pk = Get-SprintPackage $main $Sprint $Package
+    $body = Join-Path $pk.Dir "request-$($head.Substring(0, 12)).md"
+    Write-SprintFile $body (Get-SprintRequestText $pk "$($pk.Brief.start.commit)" $head)
+    Write-Output "Text der Anfrage: $body ($((Get-Content -LiteralPath $body -TotalCount 1)))"
+
     $remote = "$(& git -C $main rev-parse --verify --quiet "refs/remotes/origin/$Branch" 2>$null)".Trim()
     Write-Output "Anfrage vorbereitet: $Branch bei $head, nichts zusammengeführt. Weiter (Leitung):"
     $n = 0
     if ($remote -cne $head) { $n++; Write-Output "  $n. Hochladen (nach Datenschutz-Prüfung und Stempel): .\scripts\dev\push_branch.ps1 -Branch $Branch" }
-    $n++; Write-Output "  $n. Anfrage nach main öffnen (feste Form, docs/reference/sessions.md Release-Ablauf 6): gh pr create --base main --head $Branch"
+    $n++; Write-Output "  $n. Anfrage nach main öffnen (feste Form, docs/reference/sessions.md Release-Ablauf 6): gh pr create --base main --head $Branch --body-file $body (eigenen Text dazuschreiben)"
     $n++; Write-Output "  $n. Nach grünen Läufen und dem Ja des Owners: .\scripts\dev\pr_merge.ps1 -Pr <Nummer der Anfrage> -Head $head"
 } catch [SprintMergeRejected] {
     [Console]::Error.WriteLine($_.Exception.Message)

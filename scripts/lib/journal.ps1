@@ -11,7 +11,9 @@
 #   Art    Einspielen, Hochladen, Beleg, Freigabe, Extension (nur fuer die Technik); Gehakt, Owner-Wort (Hand). Eine
 #          Owner-Wort-Zeile ist keine Freigabe. Red und Green schreibt nichts mehr; alte Zeilen dieser Arten bleiben lesbar.
 #          Einspielen schreibt scripts/dev/sprint_merge.ps1 (Anfrage nach main vorbereitet), Extension scripts/dev/sprint_brief.ps1
-#          -Extend (Bezug s<n>-<paket>, Text: Kennung der Leitung und die neuen Dateien).
+#          -Extend (Bezug s<n>-<paket>, Text: Kennung der Leitung und die neuen Dateien). Deferred schreibt
+#          scripts/dev/sprint_evidence.ps1 -Defer (Bezug s<n>-<paket> <stand12> finding=<nr> beleg=<sha12 der deferred-Datei>, Text:
+#          Orte und Grund); journal_check und -Nachtragen behandeln die deferred-Dateien wie Belege.
 #   Bezug  ohne |, "-" ohne Bezug. Beleg und Freigabe: s<n>-<paket> <Stand, 12 Zeichen> beleg=<sha256 der Beleg-Datei, 12>.
 #   Text   eine Zeile, | erlaubt.
 #   Kette  sha256 ueber "rohe Zeile davor" + LF + "eigene Zeile ohne Kette", 12 Zeichen. Eine geaenderte, geloeschte oder
@@ -21,7 +23,7 @@
 . (Join-Path $PSScriptRoot 'sprint_evidence.ps1')
 . (Join-Path $PSScriptRoot 'backlog.ps1')
 
-$JournalTechArts = 'Einspielen', 'Hochladen', 'Beleg', 'Freigabe', 'Extension', 'Red', 'Green'
+$JournalTechArts = 'Einspielen', 'Hochladen', 'Beleg', 'Freigabe', 'Extension', 'Red', 'Green', 'Deferred'
 $JournalHandArts = 'Gehakt', 'Owner-Wort'
 $JournalLineRx = '^(?<body>- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} \| (?<art>' + (@($JournalTechArts + $JournalHandArts) -join '|') +
     ') \| (?<bezug>[^|]+) \| .+) \| (?<kette>[0-9a-f]{12})\z'
@@ -103,6 +105,15 @@ function Get-JournalEntry {
     param($Obj, [string]$Sprint, [string]$Paket, [string]$Sha, [string]$Vorsatz)
     if (-not $Sprint) { $Sprint = $Obj.sprint; $Paket = $Obj.paket }
     if (-not $Sha) { $Sha = Get-SprintSha256Text ((ConvertTo-SprintJsonText $Obj) + "`n") }
+    if ($Obj.PSObject.Properties['finding']) {
+        $art = 'Deferred'
+        $stand = "$($Obj.stand)"
+        $text = "$(@($Obj.places) -join ', '): $($Obj.reason)"
+        if ($stand.Length -lt 12) { throw "Eintrag auf der Liste ohne Stand ($Sprint-$Paket)." }
+        $text = ($Vorsatz + $text) -replace $JournalControlRx, ' '
+        if ($text.Length -gt 500) { $text = $text.Substring(0, 500) + ' …' }
+        return [pscustomobject]@{ Art = $art; Bezug = "$Sprint-$Paket $($stand.Substring(0, 12)) finding=$($Obj.finding) beleg=$($Sha.Substring(0, 12))"; Text = $text }
+    }
     if (-not $Obj.check) {
         $art = 'Freigabe'
         $stand = "$($Obj.plan_sha256)"
@@ -136,8 +147,8 @@ function Get-JournalMissing([string]$Main, [string[]]$Lines) {
     $known = [System.Collections.Generic.HashSet[string]]::new()
     $sprints = [System.Collections.Generic.SortedSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($l in $Lines) {
-        if ($l -cnotmatch $JournalLineRx -or $Matches.art -cnotin 'Beleg', 'Freigabe') { continue }
-        if ($Matches.bezug -cmatch '^(?<sprint>s[0-9]{1,3})-\S+ \S+ beleg=(?<id>[0-9a-f]{12})\z') { $null = $sprints.Add($Matches.sprint); $null = $known.Add($Matches.id) }
+        if ($l -cnotmatch $JournalLineRx -or $Matches.art -cnotin 'Beleg', 'Freigabe', 'Deferred') { continue }
+        if ($Matches.bezug -cmatch '^(?<sprint>s[0-9]{1,3})-\S+ \S+(?: finding=[0-9]+)? beleg=(?<id>[0-9a-f]{12})\z') { $null = $sprints.Add($Matches.sprint); $null = $known.Add($Matches.id) }
     }
     $lead = Get-SprintLead $Main
     if ($lead) { $null = $sprints.Add($lead.sprint) }
@@ -157,7 +168,8 @@ function Get-JournalMissing([string]$Main, [string[]]$Lines) {
             $dir = Get-SprintEvidenceDir $Main $s $p.paket
             if (-not [System.IO.Directory]::Exists($dir)) { continue }
             foreach ($f in [System.IO.Directory]::GetFiles($dir, '*.json')) {
-                if ([System.IO.Path]::GetFileName($f) -cnotmatch $JournalEvidenceRx) { continue }
+                $n = [System.IO.Path]::GetFileName($f)
+                if ($n -cnotmatch $JournalEvidenceRx -and $n -cnotmatch $SprintDeferRx) { continue }
                 $sha = Get-SprintFileSha256 $f
                 if ($known.Contains($sha.Substring(0, 12))) { continue }
                 [pscustomobject]@{ Sprint = $s; Paket = $p.paket; Path = $f; Sha = $sha; Name = ".claude/sprint/belege/$s/$($p.paket)/$([System.IO.Path]::GetFileName($f))" }

@@ -63,13 +63,27 @@ try {
 
     Write-Host 'dev_cycle_plan_gate:'
     function New-PlanPayload([string[]]$Lines) { @{ tool_name = 'ExitPlanMode'; tool_input = @{ plan = (($Lines + @('x' * 400)) -join "`n") } } | ConvertTo-Json -Compress -Depth 5 }
-    $review = 'Plan-Reviewer: nicht noetig - nur Test'
-    Assert-Silent 'kurzer Plan: frei' (Invoke-Hook $planGate '{"tool_input":{"plan":"kurz"}}')
-    Assert-Deny 'ohne Review-Zeile' (Invoke-Hook $planGate (New-PlanPayload 'Denkstufe: medium')) 'PLAN OHNE REVIEW-ZEILE'
-    Assert-Deny 'ohne Denkstufe' (Invoke-Hook $planGate (New-PlanPayload $review)) 'PLAN OHNE DENKSTUFE'
-    Assert-Deny 'high ohne Grund' (Invoke-Hook $planGate (New-PlanPayload $review, 'Denkstufe: high')) 'HIGH OHNE GRUND'
-    Assert-Silent 'beide Zeilen: frei' (Invoke-Hook $planGate (New-PlanPayload $review, 'Denkstufe: medium'))
-    Assert-Silent 'fett und Tabelle, high mit Grund: frei' (Invoke-Hook $planGate (New-PlanPayload '**Plan-Reviewer:** bestanden', '| Denkstufe | high - neue Mechanik |'))
+    $review = 'Plan-Reviewer: kurz, Runde 1: 2 Funde, eingearbeitet'
+    $have = 'Vorhandenes: scripts/lib/x.ps1 erweitert'
+    Assert-Deny 'kurzer Plan ohne Zeilen: gesperrt' (Invoke-Hook $planGate '{"tool_input":{"plan":"kurz"}}') 'PLAN OHNE REVIEW-ZEILE'
+    Assert-Deny 'ohne Review-Zeile' (Invoke-Hook $planGate (New-PlanPayload $have, 'Denkstufe: medium')) 'PLAN OHNE REVIEW-ZEILE'
+    # Keine Wortpruefung: ob ein Ergebnis stimmt, belegt der Beleg der Pruefung Plan.
+    foreach ($v in 'Keine Funde (kurz, Runde 1)', 'nichts gefunden') {
+        Assert-Silent "Ergebnis '$v': frei" (Invoke-Hook $planGate (New-PlanPayload "Plan-Reviewer: $v", $have, 'Denkstufe: medium'))
+    }
+    # Der Wert steht in derselben Zeile; ein Marker ohne Wert nimmt nicht die naechste Zeile.
+    foreach ($m in 'Plan-Reviewer:', '**Plan-Reviewer:**', '| Plan-Reviewer | |') {
+        Assert-Deny "'$m' ohne Wert" (Invoke-Hook $planGate (New-PlanPayload $m, 'Denkstufe: medium', $have)) 'PLAN OHNE REVIEW-ZEILE'
+    }
+    foreach ($m in 'Vorhandenes:', '**Vorhandenes:**') {
+        Assert-Deny "'$m' ohne Wert" (Invoke-Hook $planGate (New-PlanPayload $review, $m, 'Denkstufe: medium')) 'PLAN OHNE VORHANDENES'
+    }
+    Assert-Deny 'ohne Vorhandenes' (Invoke-Hook $planGate (New-PlanPayload $review, 'Denkstufe: medium')) 'PLAN OHNE VORHANDENES'
+    Assert-Deny 'ohne Denkstufe' (Invoke-Hook $planGate (New-PlanPayload $review, $have)) 'PLAN OHNE DENKSTUFE'
+    Assert-Deny 'high ohne Grund' (Invoke-Hook $planGate (New-PlanPayload $review, $have, 'Denkstufe: high')) 'HIGH OHNE GRUND'
+    Assert-Silent 'alle Zeilen: frei' (Invoke-Hook $planGate (New-PlanPayload $review, $have, 'Denkstufe: medium'))
+    Assert-Silent 'kurzer Plan mit allen Zeilen: frei' (Invoke-Hook $planGate (@{ tool_input = @{ plan = "$review`n$have`nDenkstufe: medium" } } | ConvertTo-Json -Compress -Depth 5))
+    Assert-Silent 'fett und Tabelle, high mit Grund: frei' (Invoke-Hook $planGate (New-PlanPayload '**Plan-Reviewer:** bestanden', '**Vorhandenes:** nichts gefunden in scripts/lib', '| Denkstufe | high - neue Mechanik |'))
     $planFile = Join-Path $sandbox 'plan.md'
     [System.IO.File]::WriteAllText($planFile, ('x' * 400), $u8)
     Assert-Deny 'Plan nur als Datei wird gelesen' (Invoke-Hook $planGate (@{ tool_input = @{ planFilePath = $planFile } } | ConvertTo-Json -Compress)) 'PLAN OHNE REVIEW-ZEILE'

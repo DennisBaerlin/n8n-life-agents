@@ -13,8 +13,8 @@
 #
 # Mit -Ergebnis <datei> -Pruefung <name>: Kopf wie sprint_evidence.ps1 ihn liest (Read-SprintCheckReport), darunter die Zeile
 # "Meldungen:", dann je Meldung eine Zeile "- ..." (Leerzeilen zaehlen nicht) oder allein "Keine Meldung.", dann nur noch Schluss-
-# Zeilen ($Trailers). Ueber "Meldungen:" steht nur der Kopf, ein Code-Block ist rot. Jede andere Zeile ist rot, damit keine Meldung
-# ungezaehlt bleibt; ohne Meldung steht dort allein "Keine Meldung.". Endung einer Meldung: keine = offen,
+# Zeilen ($SprintFindingTrailers, scripts/lib/sprint_evidence.ps1). Ueber "Meldungen:" steht nur der Kopf, ein Code-Block ist
+# rot. Jede andere Zeile ist rot, damit keine Meldung ungezaehlt bleibt; ohne Meldung steht dort allein "Keine Meldung.". Endung einer Meldung: keine = offen,
 # "-> begründet: <Grund>" = abgelehnt, "-> behoben" = erledigt (Folge-Lauf, nicht bei plan: jede Runde prueft die neue Fassung),
 # "-> Wahl: <Empfehlung>" = offen, nur bei sicht. Es zaehlt der erste Pfeil nach einem Leerzeichen mit gueltiger Endung (ein Pfeil im
 # Grund bleibt Text, wie in ui_text_review.ps1; ein Pfeil in Anfuehrungszeichen oder Backticks auch); beginnt der Text nach dem
@@ -40,13 +40,7 @@ $Utf8 = New-Object System.Text.UTF8Encoding($false)
 $Parts = @('Liest', 'Prüfliste', 'Ergebnis', 'Beleg')
 # Ausfuehrer ohne Repo-Zugriff: liest den Skill nicht, die Session gibt Pruefliste und Ergebnis-Form im Auftrag mit.
 $NoRepoAgents = @{ 'web-research' = 'nur WebSearch und WebFetch, damit Suchanfragen nichts aus dem Repo tragen' }
-$Arrow = '(?:->|→)'
-# Schluss-Zeilen der Ergebnis-Formen in den Pruef-Skills (Abschnitt Ergebnis); nach der ersten steht keine Meldung mehr.
-$Trailers = '^(Nicht geprüft|Geprüft|Trifft nicht zu|Nicht gelesen|Für den Weg|Nicht gefunden):'
-$StateWord = '(?i)^(behoben|begr(ü|ue)ndet|wahl|erledigt|abgelehnt|offen)\s*:?\s*\.?$'
-# Zitat-Spannen: '...', "...", `...` und deutsche Anfuehrung; die typografischen Zeichen ueber Codes, im Literal beendeten sie den String.
-$Close = [string][char]0x201C + [char]0x201D
-$QuoteSpan = "'[^']*'|" + '"[^"]*"|`[^`]*`|' + [char]0x201E + "[^$Close]*[$Close]"
+# Lese-Logik der Meldungen: Read-SprintFindingLines (scripts/lib/sprint_evidence.ps1).
 
 function Exit-Count([int]$N) { exit ([Math]::Min($N, 125)) }
 
@@ -87,34 +81,12 @@ function Test-ResultFile([string]$File, [string]$Check) {
     for ($i = 0; $i -lt $at[0]; $i++) {
         if ($lines[$i].Trim() -and $lines[$i] -cnotmatch '^(Stand|Funde|Abgelehnt|Erledigt):') { $fails.Add("Zeile $($i + 1): steht über 'Meldungen:'; dort steht nur der Kopf (Stand, Funde, Abgelehnt, Erledigt), jede Meldung darunter.") }
     }
-    $open = 0; $rejected = 0; $done = 0; $none = $false; $closed = $false
-    for ($i = $at[0] + 1; $i -lt $lines.Count; $i++) {
-        $l = $lines[$i]; $no = $i + 1
-        if (-not $l.Trim()) { continue }
-        if ($l -cmatch $Trailers) { $closed = $true; continue }
-        if ($closed) { $fails.Add("Zeile ${no}: steht nach dem Schluss (Zeilen wie 'Nicht geprüft:'); jede Meldung gehört über den Schluss, jede Schluss-Zeile steht in einer Zeile."); continue }
-        if ($l -cmatch '^Keine Meldung\.\s*$') { $none = $true; continue }
-        if ($l -notmatch '^- ') { $fails.Add("Zeile ${no}: gehört zu keiner Meldung; unter 'Meldungen:' steht je Meldung eine Zeile '- ...' (keine Gruppen-Überschrift, kein Umbruch)."); continue }
-        # Zitate gleich lang unkenntlich machen: Ein Pfeil in Anfuehrungszeichen oder Backticks ist Text, die Stellen bleiben gleich.
-        $masked = [regex]::Replace($l, $QuoteSpan, { param($q) '_' * $q.Value.Length })
-        $m = [regex]::Match($masked, "(?<=\s)$Arrow\s*(behoben\s*$|begr(ü|ue)ndet:\s*\S.*$|Wahl:\s*\S.*$)")
-        if (-not $m.Success) {
-            $last = [regex]::Match($masked, "(?<=\s)$Arrow(?!.*$Arrow)\s*(.*)$")
-            $tail = if ($last.Success) { $l.Substring($last.Groups[1].Index).Trim() } else { '' }
-            if ($tail -match $StateWord -or $tail -match '(?i)^(behoben|begr(ü|ue)ndet)\b') {
-                $fails.Add("Zeile ${no}: Endung '$tail' gibt es nicht; erlaubt sind keine (offen), '-> begründet: <Grund>', '-> behoben' (Folge-Lauf) und bei sicht '-> Wahl: <Empfehlung>'.")
-            }
-            $open++; continue
-        }
-        $end = $l.Substring($m.Groups[1].Index)
-        if ($end -cmatch '^behoben') {
-            if ($Check -ceq 'plan') { $fails.Add("Zeile ${no}: '-> behoben' gibt es bei plan nicht; die nächste Runde prüft die neue Fassung und meldet neu."); $open++ }
-            else { $done++ }
-        }
-        elseif ($end -cmatch '^begr') { $rejected++ }
-        elseif ($Check -ceq 'sicht') { $open++ }
-        else { $fails.Add("Zeile ${no}: '-> Wahl:' gibt es nur bei sicht; sonst keine Endung (offen) oder '-> begründet: <Grund>'."); $open++ }
-    }
+    $read = Read-SprintFindingLines $lines ($at[0] + 1) $Check
+    foreach ($f in $read.Fails) { $fails.Add($f) }
+    $none = $read.None
+    $open = @($read.Findings | Where-Object State -EQ 'open').Count
+    $rejected = @($read.Findings | Where-Object State -EQ 'rejected').Count
+    $done = @($read.Findings | Where-Object State -EQ 'done').Count
     if ($none -and ($open + $rejected + $done)) { $fails.Add("'Keine Meldung.' steht neben Meldungen; sie steht nur allein unter 'Meldungen:'.") }
     if (-not $none -and -not ($open + $rejected + $done)) { $fails.Add("Unter 'Meldungen:' steht nichts; ohne Meldung steht dort 'Keine Meldung.'.") }
     $funde = $open + $rejected

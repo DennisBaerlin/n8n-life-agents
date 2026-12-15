@@ -63,7 +63,7 @@ Assert-True 'Gegenfall: paths trifft fremden Namen mit Zeilenumbruch nicht' (-no
 
 function New-Run([string]$Name, [string]$Sha, [string]$Status = 'completed', [string]$Conclusion = 'success', [string]$At = '2026-01-01T10:00:00Z') {
     return [pscustomobject]@{ name = $Name; path = ".github/workflows/$Name.yml"; head_sha = $Sha; status = $Status
-        conclusion = $Conclusion; created_at = $At; id = 1; html_url = 'https://example.invalid/runs/1'; head_branch = 'integ/s1' }
+        conclusion = $Conclusion; created_at = $At; id = 1; html_url = 'https://example.invalid/runs/1'; head_branch = 'main' }
 }
 $later = '2026-01-01T11:00:00Z'
 function New-Runs([string]$Sha, [string[]]$Names) { return @($Names | ForEach-Object { New-Run $_ $Sha }) }

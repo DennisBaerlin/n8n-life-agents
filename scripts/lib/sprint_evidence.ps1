@@ -510,7 +510,7 @@ function Test-SprintMerge([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
             & $add "beleg $c" $(if (-not $ok) { 'kein Beleg der Prüfung Plan zu einer abgelegten Fassung' })
         } elseif ($c -ceq $SprintDeferCheck) {
             $l = Get-SprintListed $pk $start $head
-            & $add "beleg $c" (Test-SprintCovered $pk $def $c $start $head $own) "auf der Liste: $($l.Live.Count)$(if ($l.Gone.Count) { ", $($l.Gone.Count) wieder offen (Backlog-Zeile oder Meldung geändert)" })"
+            & $add "beleg $c" (Test-SprintCovered $pk $def $c $start $head $own) "auf der Liste: $($l.Live.Count)$(if ($l.Gone.Count) { ", $($l.Gone.Count) wieder offen (Backlog-Zeile oder Meldung geändert oder in einem späteren Beleg mit Endung)" })"
         } else { & $add "beleg $c" (Test-SprintCovered $pk $def $c $start $head $own) }
     }
     if ($way.PlanCard -or ($plan -and $plan.CardByLines)) {

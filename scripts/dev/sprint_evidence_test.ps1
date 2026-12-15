@@ -599,7 +599,7 @@ try {
     [IO.File]::WriteAllText($backlog, "- [Fund] 2030-01-11 | paket-s7-li | Leitfaden zweiter erfundener Eintrag`n", $Utf8)
     $m = Test-Merge 'li'
     Assert-Rejected $m 'beleg code' 'hat 1 offene Funde' 'liste_backlog_zeile_geloescht_wieder_offen'
-    Assert-That (@($m.Results | Where-Object Punkt -EQ 'beleg code')[0].Note -match 'auf der Liste: 0, 1 wieder offen \(Backlog-Zeile oder Meldung geändert\)') 'liste_geloescht_genannt'
+    Assert-That (@($m.Results | Where-Object Punkt -EQ 'beleg code')[0].Note -match 'auf der Liste: 0, 1 wieder offen \(Backlog-Zeile oder Meldung geändert oder in einem späteren Beleg mit Endung\)') 'liste_geloescht_genannt'
 
     # Mehr Eintraege als offene Funde; ein Pfeil im Zitat ist Text, die Meldung bleibt offen.
     [IO.File]::WriteAllText($backlog, "$bl1`n", $Utf8)

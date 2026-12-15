@@ -233,9 +233,9 @@ try {
 
     . (Join-Path $PSScriptRoot '..\lib\sprint_end_cleanup.ps1')
     $d = Add-Worktree 'eigen'
-    $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions (Get-SprintEndSessions $sandbox $app) -StandText '' -Audit (Get-SprintCloseAudit $sandbox) -OwnDir $d
+    $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions (Get-SprintEndSessions $sandbox $app) -StandText '' -Audit (Get-SprintCloseAudit $sandbox @($d)) -OwnDir $d
     Check 'der eigene Ordner wird abgelehnt' (@($u.Reasons | Where-Object { $_ -like '*eigene*' }).Count -eq 1) "($($u.Reasons -join '; '))"
-    $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions $null -StandText '' -Audit (Get-SprintCloseAudit $sandbox) -OwnDir ''
+    $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions $null -StandText '' -Audit (Get-SprintCloseAudit $sandbox @($d)) -OwnDir ''
     Check 'ohne Session-Liste: nicht feststellbar, bleibt' (@($u.Reasons | Where-Object { $_ -like '*Session-Liste*' }).Count -eq 1) "($($u.Reasons -join '; '))"
 
     # worktree_audit fragt beim Entfernen nur das Ziel; ohne Urteil fuer das Ziel bleibt der Ordner.

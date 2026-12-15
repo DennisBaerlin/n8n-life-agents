@@ -13,8 +13,11 @@
 #         Haupt-Checkout), bekommt kein Urteil. Verglichen wird der Text nach GetFullPath: Ein Ziel in anderer Schreibform
 #         (Kurzname mit ~, Verknuepfung) trifft keinen Ordner, bekommt also kein Urteil, und der Ordner bleibt. Das Urteil je Ordner ist dasselbe wie ohne -Path: Jeder Grund unten liest nur den
 #         eigenen Ordner, den Haupt-Checkout und die Refs des Repos, nie das Urteil eines anderen Worktrees.
-# Exit-Code 0 = Bericht erstellt (auch mit "nicht sicher"), 2 = die Worktree-Liste ist nicht lesbar.
-param([string]$Repo, [string]$Base = 'origin/main', [switch]$AsObject, [string[]]$Path)
+#         Die Ordner werden nebeneinander geprueft (hoechstens $MaxParallel zugleich), Ausgabe in der Reihenfolge der Liste.
+#         -Sequential (nacheinander) und -LoseBlock <Ordner> (das Urteil dieses Ordners faellt weg) nur fuer den Test
+#         (scripts/dev/worktree_audit_test.ps1).
+# Exit-Code 0 = Bericht erstellt (auch mit "nicht sicher"), 2 = die Worktree-Liste ist nicht lesbar oder es fehlt ein Urteil.
+param([string]$Repo, [string]$Base = 'origin/main', [switch]$AsObject, [string[]]$Path, [switch]$Sequential, [string]$LoseBlock)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 if (-not $Repo) { $Repo = Split-Path $PSScriptRoot -Parent }
@@ -56,7 +59,6 @@ foreach ($line in $list) {
     elseif ($key -eq 'locked') { $cur.Locked = $true }
 }
 $main = $trees[0].Path
-$count = @{ 'sicher' = 0; 'nicht sicher' = 0; 'unklar' = 0 }
 $checked = @($trees | Select-Object -Skip 1)
 if ($PSBoundParameters.ContainsKey('Path')) {
     # Ein Pfad, den .NET nicht aufloesen kann, trifft keinen Worktree (kein Urteil) statt den ganzen Lauf abzubrechen.
@@ -65,14 +67,16 @@ if ($PSBoundParameters.ContainsKey('Path')) {
     $checked = @($checked | Where-Object { $want -contains (& $norm $_.Path) })
 }
 
-foreach ($t in $checked) {
+# Urteil fuer einen Worktree. Jeder Grund liest nur den eigenen Ordner, den Haupt-Checkout und die Refs des Repos; darum duerfen
+# die Ordner nebeneinander geprueft werden. Ein Fehler irgendwo im Block ergibt "unklar" mit Grund, nie "sicher" und nie nichts.
+function Get-TreeAudit($t, [string]$main, [string]$Base, [string[]]$harmless) {
     $against = @(); $unknown = @(); $ignoredReason = ''
     $dir = $t.Path
-    if ($t.Locked) { $against += 'gesperrt (git worktree lock)' }
-    if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
-        $unknown += 'Ordner fehlt: Inhalt und Reflog nicht pruefbar'
-    } else {
-        try {
+    try {
+        if ($t.Locked) { $against += 'gesperrt (git worktree lock)' }
+        if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
+            $unknown += 'Ordner fehlt: Inhalt und Reflog nicht pruefbar'
+        } else {
             $status = Get-GitLines $dir @('status', '--porcelain', '--untracked-files=all')
             if ($null -eq $status) { $unknown += 'Stand der Dateien nicht lesbar' }
             elseif ($status.Count) { $against += "$($status.Count) uncommittete Datei(en): $(Format-Names @($status | ForEach-Object { $_.Substring(3) }))" }
@@ -125,16 +129,52 @@ foreach ($t in $checked) {
                     if ($open) { $against += "$open Commit(s) nicht in $Base" }
                 }
             }
-        } catch { $unknown += "Pruefung abgebrochen: $($_.Exception.Message)" }
-    }
+        }
+    } catch { $unknown += "Pruefung abgebrochen: $($_.Exception.Message)" }
     $verdict = if ($against.Count) { 'nicht sicher' } elseif ($unknown.Count) { 'unklar' } else { 'sicher' }
-    $count[$verdict]++
-    if ($AsObject) {
-        [pscustomobject]@{ Path = $dir; Branch = $t.Branch; Verdict = $verdict; Reasons = @($against + $unknown); IgnoredReason = $ignoredReason }
-        continue
-    }
-    Write-Output "[$verdict] $dir ($($t.Branch))"
-    foreach ($why in ($against + $unknown)) { Write-Output "  - $why" }
+    return [pscustomobject]@{ Path = $dir; Branch = $t.Branch; Verdict = $verdict; Reasons = @($against + $unknown); IgnoredReason = $ignoredReason }
+}
+
+# Hoechstens vier Ordner zugleich: Jeder Block startet seine git-Aufrufe nacheinander, es laufen also hoechstens vier git-Prozesse
+# auf dem Repo. Vier drueckten die Zeit gemessen auf etwa ein Drittel; acht sparten davon nur noch ein Viertel und nehmen parallel
+# laufenden Sessions doppelt so viel Rechenzeit.
+$MaxParallel = 4
+$jobs = @(for ($i = 0; $i -lt $checked.Count; $i++) { [pscustomobject]@{ Index = $i; Tree = $checked[$i] } })
+if ($Sequential -or $jobs.Count -le 1) {
+    $results = @(foreach ($j in $jobs) {
+            if ($LoseBlock -and $j.Tree.Path -eq $LoseBlock) { continue }
+            [pscustomobject]@{ Index = $j.Index; Audit = (Get-TreeAudit $j.Tree $main $Base $harmless) }
+        })
+} else {
+    # Funktionen gibt es im eigenen Runspace eines Blocks nicht; sie kommen als Text mit. Ein Block, der trotzdem scheitert, liefert
+    # "unklar" mit Grund; fehlt am Ende ein Urteil, endet der Lauf mit Exit 2 (unten).
+    $defs = @{ 'Get-GitLines' = "${function:Get-GitLines}"; 'Test-SameFile' = "${function:Test-SameFile}"; 'Format-Names' = "${function:Format-Names}"; 'Get-TreeAudit' = "${function:Get-TreeAudit}" }
+    $results = @($jobs | ForEach-Object -ThrottleLimit $MaxParallel -Parallel {
+            $ErrorActionPreference = 'Stop'
+            $j = $_
+            try {
+                if ($using:LoseBlock -and $j.Tree.Path -eq $using:LoseBlock) { return }
+                foreach ($kv in ($using:defs).GetEnumerator()) { Set-Item -Path "function:$($kv.Key)" -Value ([scriptblock]::Create($kv.Value)) }
+                [pscustomobject]@{ Index = $j.Index; Audit = (Get-TreeAudit $j.Tree $using:main $using:Base $using:harmless) }
+            } catch {
+                [pscustomobject]@{ Index = $j.Index; Audit = [pscustomobject]@{ Path = $j.Tree.Path; Branch = $j.Tree.Branch; Verdict = 'unklar'; Reasons = @("Pruefung abgebrochen: $($_.Exception.Message)"); IgnoredReason = '' } }
+            }
+        })
+}
+# Nichts geht still verloren: je geprueftem Ordner genau ein Urteil, sonst kein Bericht.
+$indexes = @($results | ForEach-Object { $_.Index } | Sort-Object -Unique)
+if ($results.Count -ne $checked.Count -or $indexes.Count -ne $checked.Count) {
+    Write-Host "worktree_audit: $($results.Count) Urteil(e) fuer $($checked.Count) Ordner, Bericht verworfen" -ForegroundColor Red
+    exit 2
+}
+
+$count = @{ 'sicher' = 0; 'nicht sicher' = 0; 'unklar' = 0 }
+foreach ($r in @($results | Sort-Object Index)) {
+    $a = $r.Audit
+    $count[$a.Verdict]++
+    if ($AsObject) { $a; continue }
+    Write-Output "[$($a.Verdict)] $($a.Path) ($($a.Branch))"
+    foreach ($why in $a.Reasons) { Write-Output "  - $why" }
 }
 
 if (-not $AsObject) { Write-Output "worktree_audit: $($checked.Count) Worktree(s): $($count['sicher']) sicher, $($count['nicht sicher']) nicht sicher, $($count['unklar']) unklar (Basis $Base, Haupt-Checkout $main). Laufende Sessions sind nicht geprueft." }

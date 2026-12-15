@@ -144,6 +144,30 @@ try {
         $none = @(& $audit -Repo $sandbox -AsObject -Path $case[1]); $code = $LASTEXITCODE
         Assert-That "-Path $($case[0]): kein Urteil, Exit 0" ($none.Count -eq 0 -and $code -eq 0) "($($none.Count) Objekte, Exit $code)"
     }
+
+    # Nebeneinander geprueft: ein Ordner, in dem git scheitert (Verweis ins Leere), neben guten Ordnern.
+    # git markiert die Datei .git unter Windows als versteckt; eine versteckte Datei laesst .NET nicht ueberschreiben.
+    $d = Add-Worktree 'broken'; (Get-Item -LiteralPath (Join-Path $d '.git') -Force).Attributes = 'Normal'; Set-BoxFile (Join-Path $d '.git') "gitdir: $((Join-Path $box 'gibtsnicht') -replace '\\', '/')`n"
+    $listed = @(git -C $sandbox worktree list --porcelain | Where-Object { $_ -like 'worktree *' } | Select-Object -Skip 1 | ForEach-Object { $_.Substring(9) })
+    $key = { param($list) @($list | ForEach-Object { "$($_.Path)|$($_.Verdict)|$(@($_.Reasons) -join ';')|$($_.IgnoredReason)" }) -join "`n" }
+    $sw = [System.Diagnostics.Stopwatch]::StartNew(); $seq = @(& $audit -Repo $sandbox -AsObject -Sequential); $seqMs = $sw.ElapsedMilliseconds
+    $broken = @($seq | Where-Object { (Split-Path $_.Path -Leaf) -eq 'broken' })
+    Assert-That 'git scheitert in einem Ordner: unklar mit Grund' ($broken.Count -eq 1 -and $broken[0].Verdict -eq 'unklar' -and @($broken[0].Reasons) -match 'nicht lesbar') "($(if ($broken) { "$($broken[0].Verdict): $($broken[0].Reasons -join '; ')" }))"
+    Assert-That "nacheinander: je Ordner der Liste ein Urteil, in ihrer Reihenfolge ($($listed.Count) Ordner)" ($listed.Count -eq 18 -and (@($seq.Path) -join "`n") -ceq ($listed -join "`n")) "($($seq.Count) Urteile)"
+    $parMs = @()
+    foreach ($n in 1..3) {
+        $sw.Restart(); $par = @(& $audit -Repo $sandbox -AsObject); $parMs += $sw.ElapsedMilliseconds
+        Assert-That "nebeneinander, Lauf ${n}: Pfad, Urteil, Gruende und Reihenfolge wie nacheinander" ((& $key $par) -ceq (& $key $seq)) "($($par.Count) Urteile)"
+    }
+    Write-Host "  Laufzeit ueber $($listed.Count) Ordner: nacheinander $seqMs ms, nebeneinander $($parMs -join ' / ') ms"
+    $text = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $audit -Repo $sandbox -Sequential) -join "`n"
+    Assert-That 'Text-Ausgabe nacheinander gleich nebeneinander' ($text -ceq (Invoke-Audit).Raw)
+
+    # Fehlt ein Urteil, gibt es keinen Bericht (Exit 2) statt einer kuerzeren Liste, nebeneinander wie nacheinander.
+    foreach ($mode in @(@('nebeneinander'), @('nacheinander', '-Sequential'))) {
+        $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $audit -Repo $sandbox -LoseBlock $seq[0].Path @($mode | Select-Object -Skip 1)) -join "`n"; $code = $LASTEXITCODE
+        Assert-That "$($mode[0]): fehlendes Urteil endet mit Exit 2 ohne Bericht" ($code -eq 2 -and $out -match "17 Urteil\(e\) fuer 18 Ordner, Bericht verworfen" -and $out -notmatch '^\[') "(Exit ${code}: $out)"
+    }
 } finally {
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
 }

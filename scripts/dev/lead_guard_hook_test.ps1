@@ -7,7 +7,9 @@
 # Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
 . (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')
+Clear-GitEnvironment
 $repo = git -C $PSScriptRoot rev-parse --show-toplevel
 $sandbox = Join-Path $env:TEMP ("lead_guard_hook_" + [guid]::NewGuid().ToString('N'))
 $hookDir = Join-Path $sandbox '.claude\hooks'
@@ -15,6 +17,15 @@ Copy-HookSet $hookDir @('.claude\hooks\enforce_sub_session_questions.ps1', '.cla
 $askHook = Join-Path $hookDir 'enforce_sub_session_questions.ps1'
 $pushHook = Join-Path $hookDir 'enforce_no_push.ps1'
 $agentHook = Join-Path $hookDir 'enforce_lead_start_first.ps1'
+# Die Fragen-Sperre liest die Rolle aus dem Register des Haupt-Checkouts (scripts/lib/session_role.ps1): Wegwerf-Repo mit Bibliothek.
+New-Item -ItemType Directory -Force (Join-Path $sandbox 'scripts\lib'), (Join-Path $sandbox '.claude\sprint') | Out-Null
+Initialize-GitSandbox $sandbox
+Copy-Item (Join-Path $repo 'scripts\lib\session_role.ps1') (Join-Path $sandbox 'scripts\lib\')
+$register = Join-Path $sandbox '.claude\sprint\s1.json'
+function Set-Register([string[]]$Rows) {
+    $p = @($Rows | ForEach-Object { $id, $st = $_ -split ':'; "{ `"paket`": `"p$($id.Length)$st`", `"state`": `"$st`", `"session`": `"$id`" }" })
+    [System.IO.File]::WriteAllText($register, "{ `"sprint`": `"s1`", `"pakete`": [ $($p -join ', ') ] }`n")
+}
 $leadFile = Join-Path $sandbox '.claude\lead_session.txt'
 $list = Join-Path $sandbox '.claude\sub_sessions.txt'
 $lock = Join-Path $sandbox '.claude\no_push.txt'
@@ -34,13 +45,18 @@ function Assert-Case($name, $expectDeny, $hook, $tool, $inputObj, $sessionId = '
 $wrap = 'mcp__ccd_turn__wrap_up'
 $q = @{ questions = @(@{ question = 'x' }) }
 
-Write-Host 'Fragen, ohne Liste:'
+Write-Host 'Fragen, ohne Register:'
 Assert-Case 'Frage erlaubt'                    $false $askHook 'AskUserQuestion' $q 'local_child'
+[System.IO.File]::WriteAllText($list, "local_child`r`n")
+Assert-Case 'alte Liste sub_sessions.txt zaehlt nicht' $false $askHook 'AskUserQuestion' $q 'local_child'
+Remove-Item $list -Force
 
-[System.IO.File]::WriteAllText($list, "local_child`r`nlocal_child2`r`n")
-Write-Host 'Fragen, mit Liste:'
+Set-Register @('local_child:laeuft', 'local_child2:laeuft', 'local_done:fertig', 'local_seat:belegt')
+Write-Host 'Fragen, mit Register:'
 Assert-Case 'Unter-Session: AskUserQuestion'   $true  $askHook 'AskUserQuestion' $q 'local_child'
-Assert-Case 'Zweite Zeile der Liste'           $true  $askHook 'AskUserQuestion' $q 'local_child2'
+Assert-Case 'Zweiter Eintrag im Register'      $true  $askHook 'AskUserQuestion' $q 'local_child2'
+Assert-Case 'Eintrag fertig: Frage erlaubt'    $false $askHook 'AskUserQuestion' $q 'local_done'
+Assert-Case 'Eintrag belegt: Frage erlaubt'    $false $askHook 'AskUserQuestion' $q 'local_seat'
 Assert-Case 'Unter-Session: wrap_up mit ask'   $true  $askHook $wrap @{ recap = 'r'; ask = 'Mergen?' } 'local_child'
 Assert-Case 'Unter-Session: wrap_up, Knoepfe'  $true  $askHook $wrap @{ recap = 'r'; actions = @(@{ label = 'Ja' }) } 'local_child'
 Assert-Case 'Unter-Session: Knoepfe als Text'  $true  $askHook $wrap @{ recap = 'r'; actions = '[{"label":"Ja"}]' } 'local_child'
@@ -53,7 +69,6 @@ Assert-Case 'Keine Kennung: fail-open'         $false $askHook 'AskUserQuestion'
 $ag = @{ description = 'x'; prompt = 'y' }
 Write-Host 'Unteragenten, ohne Leitungs-Datei:'
 Assert-Case 'Agent frei'                       $false $agentHook 'Agent' $ag 'local_lead'
-Remove-Item $list -Force
 [System.IO.File]::WriteAllText($leadFile, "local_lead`r`n")
 Write-Host 'Unteragenten, Leitung eingetragen, keine Unter-Session:'
 Assert-Case 'Leitung: Agent gesperrt'          $true  $agentHook 'Agent' $ag 'local_lead'

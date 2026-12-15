@@ -5,14 +5,14 @@ description: Prüfung Plan – frischer Blick auf eine Plan-Datei oder die Zusta
 
 # Prüfung Plan (`/review-plan`)
 
-Wann: bei `fn_*`, Schema, Trigger, Anmeldung, neuem Agenten oder Werkzeug und für jede Zustands-Tabelle (`/ui-task` §2). Den Beleg verlangt die Technik bei riskantem Plan und bei Zustands-Tabelle (`config/process.json`, `way.evidence`). Höchstens zwei Runden; jede Runde liest die neue Fassung ganz.
+Wann: bei `fn_*`, Schema, Trigger, Anmeldung, neuem Agenten oder Werkzeug und für jede Zustands-Tabelle (`/build-ui` §2). Den Beleg verlangt die Technik bei riskantem Plan und bei Zustands-Tabelle (`config/process.json`, `way.evidence`). Höchstens zwei Runden; jede Runde liest die neue Fassung ganz.
 
 ## Liest
 
 Ausführer: `plan-reviewer` (Opus, nur lesen), ohne die Herleitung.
 
 - Übergeben: Pfad der Plan-Datei (oder der Vorlage mit Zustands-Tabelle und Achsenliste) und Pfad des Briefs mit der Story und ihrem „Fertig ist es, wenn“.
-- Der Ausführer liest selbst: Root-`CLAUDE.md`, die `CLAUDE.md` jedes berührten Ordners, die Regeln unter `.claude/rules/` zu den berührten Dateitypen, `/feature` §2, bei Texten `/ui-task` §2, und den Code, auf den der Plan sich stützt.
+- Der Ausführer liest selbst: Root-`CLAUDE.md`, die `CLAUDE.md` jedes berührten Ordners, die Regeln unter `.claude/rules/` zu den berührten Dateitypen, `/build-feature` §2, bei Texten `/build-ui` §2, und den Code, auf den der Plan sich stützt.
 
 ## Prüfliste
 
@@ -22,7 +22,7 @@ Nur Richtigkeit, kein Stil.
 2. Der Plan erfüllt das „Fertig ist es, wenn“ der Story, nichts fehlt. Baut er mehr oder anderes, nennt die Zeile `Abweichung:` es.
 3. Ein Referenz-Analog ist benannt; eine Abweichung davon hat einen belegten Grund.
 4. Jede berührte Oberfläche steht mit ihrem Gate und ihren Fehlerfällen da, und der geplante Test kann den Fehler fangen (erst der Test, dann der Bau).
-5. Die Zeilen aus `/feature` §2 stehen da: `Plan-Reviewer:`, `Denkstufe:`, `Kosten:`, `Abweichung:`.
+5. Die Zeilen aus `/build-feature` §2 stehen da: `Plan-Reviewer:`, `Denkstufe:`, `Kosten:`, `Abweichung:`.
 6. Zustands-Tabelle: jede Zeile gegen jeden Zustand, in dem ein Nutzer sie sehen kann. Ein Zustand zählt nur, wenn er im Code belegt ist; fehlende und erfundene Achsen sind beide ein Fund.
 7. Bringt der Plan neue Architektur oder Mechanik, steht das Ergebnis von `/arch-challenge` darin.
 8. Jeder abgelehnte Fund der Runde davor steht mit Grund im Plan.

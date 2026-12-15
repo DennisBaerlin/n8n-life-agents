@@ -2,7 +2,6 @@
 # sprint_start_test.ps1 -- prueft die Start-Skripte des Sprints (scripts/dev/sprint_lead.ps1, sprint_lead_release.ps1,
 # sprint_brief.ps1, sprint_slot.ps1, Bibliothek scripts/lib/sprint_start.ps1) in einem Wegwerf-Repo mit eigener Ablauf-Datei
 # (Hoechstzahl 2). Kein Docker, kein Netz; belegte Ports kommen ueber -InUsePorts.
-# gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\sprint_start_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -77,7 +76,7 @@ try {
     $steps = @(($def.phases | Where-Object id -EQ 'work').steps)
     Assert-That (@($steps | Where-Object { -not $text.Contains($_.text) }).Count -eq 0 -and $steps.Count -gt 0) '13_weg_aus_ablauf_datei'
     Assert-That ($text -match 'AUFGABE_X' -and $text -match 'FERTIG_Y') '14_aufgabe'
-    Assert-That ($text -match 'ui-task' -and $text -match 'build-ui') '15_zusatz_mit_heutigem_namen'
+    Assert-That ($text.Contains('`/build-ui`')) '15_zusatz_mit_skill_namen'
     $data = Read-SprintBrief $briefPath
     Assert-That ($data.wortlaut -eq $wordingLf -and $data.model -eq 'opus' -and $data.effort -eq 'high' -and $null -eq $data.start) '16_maschinenteil'
     Assert-That ((@($data.protected_files) -join ',') -eq 'CLAUDE.md') '17_zone_nur_einzeln_genannt'
@@ -124,6 +123,7 @@ try {
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p1', '-SessionId', $Lead, '-InUsePorts', '55432,5681') + $common)
     $d1 = Read-SprintBrief $briefPath
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'model: opus' -and $r.Out -match 'effort: high' -and $r.Out -match 'source_branch: main') '26_belegen_nennt_start_werte'
+    Assert-That ($r.Out -match '-Laeuft -Paket p1 -Id <[^>]+> -Branch <[^>]+>') '26b_belegen_nennt_laeuft_mit_zweig'
     Assert-That ($d1.start.branch -eq 'main' -and $d1.start.commit -eq $mainHead -and $d1.start.db_port -eq 55433 -and $d1.start.n8n_port -eq 5682 -and (Test-SprintBrief $briefPath)) '27_brief_mit_start_und_intakt'
     Assert-That ((Get-TestPackage 'p1').state -eq 'belegt' -and [IO.File]::ReadAllText($res, $Utf8) -match 'dbport-55433' -and [IO.File]::ReadAllText($res, $Utf8) -match 'n8nport-5682') '28_belegt_und_ports_reserviert'
     $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'p1', '-SessionId', $Lead) + $briefArgs + $common)
@@ -133,8 +133,16 @@ try {
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'p3', '-SessionId', $Lead, '-InUsePorts', '') + $common)
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'Höchstzahl' -and (Get-TestPackage 'p3').state -eq 'bereit') '31_hoechstzahl_lehnt_ab'
     $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-SessionId', $Lead) + $common)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match '-Branch' -and (Get-TestPackage 'p1').state -eq 'belegt') '32a_laeuft_ohne_zweig_abgelehnt'
+    $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-Branch', 'feat/p1', '-SessionId', $Lead) + $common)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'feat/p1' -and (Get-TestPackage 'p1').state -eq 'belegt' -and -not (Get-TestPackage 'p1').branch) '32b_unbekannter_zweig_abgelehnt'
+    Invoke-SandboxGit @('branch', 'feat/p1')
+    $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-Branch', 'Feat/P1', '-SessionId', $Lead) + $common)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Schreibweise' -and (Get-TestPackage 'p1').state -eq 'belegt' -and -not (Get-TestPackage 'p1').branch) '32d_andere_schreibweise_abgelehnt'
+    $r = Invoke-Cli 'sprint_slot' (@('-Laeuft', '-Paket', 'p1', '-Id', 'local_cccc0003', '-Branch', 'feat/p1', '-SessionId', $Lead) + $common)
     # Fall 31 warf innerhalb der Sperre: ein normales Ende, keine tote Sperre.
     Assert-That ($r.Code -eq 0 -and $r.Out -notmatch 'Tote Sperre' -and (Get-TestPackage 'p1').state -eq 'laeuft' -and (Get-TestPackage 'p1').session -eq 'local_cccc0003') '32_laeuft_ohne_falschmeldung'
+    Assert-That ((Get-TestPackage 'p1').branch -ceq 'feat/p1') '32c_zweig_im_register'
     $r = Invoke-Cli 'sprint_lead' (@('-Abmelden', '-SessionId', $Lead, '-MainRoot', $sandbox))
     Assert-That ($r.Code -ne 0 -and (Get-SprintLead $sandbox)) '33_abmelden_mit_belegtem_platz_abgelehnt'
     $r = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'p1', '-SessionId', $Lead) + $common)
@@ -262,8 +270,36 @@ try {
     Assert-That ([IO.File]::ReadAllText($res, $Utf8) -match 'n8nport-5681\|[^|]+\|fremd-n8ntest') '61_fremder_n8n_port_nach_eigener_wahl_unveraendert'
     Remove-SprintPorts $sandbox $pr
 
-    # --- Register nie im Repo ---
+    # --- Belegte Ports: leere Liste = nichts lesen, $null = einmal docker ps lesen (Ersatz-Funktion zaehlt die Aufrufe) ---
+    $script:hostPortReads = 0
+    function Get-DockerHostPorts { $script:hostPortReads++; return @(55433) }
+    $pr = Add-SprintPorts $sandbox 's8-r3' @()
+    Assert-That ($script:hostPortReads -eq 0 -and $pr.db_port -is [int]) '62_leere_liste_liest_nicht'
+    Remove-SprintPorts $sandbox $pr
+    $pr = Add-SprintPorts $sandbox 's8-r4' $null
+    Assert-That ($script:hostPortReads -eq 1 -and $pr.db_port -is [int] -and $pr.db_port -ne 55433) '63_ohne_liste_liest_einmal'
+    Remove-SprintPorts $sandbox $pr
+    Remove-Item Function:\Get-DockerHostPorts
+
+    # --- Fremde Kennung nur im Testbetrieb (Get-TestOnlySwitchReason): ohne -MainRoot und gegen diesen Arbeitsordner Exit 2;
+    # nur lesende Modi bzw. ohne Pflicht-Angaben, damit eine Fassung ohne die Pruefung nichts ins echte Register schreibt. ---
     $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+    $own = "$env:CLAUDE_CODE_HOST_SESSION_ID"
+    $foreign = if ($own -ceq $Other) { $Lead } else { $Other }
+    $calls = @{ sprint_lead = @('-Zeigen'); sprint_slot = @('-Zeigen'); sprint_brief = @() }
+    foreach ($n in 'sprint_lead', 'sprint_slot', 'sprint_brief') {
+        $r = Invoke-Cli $n ($calls[$n] + @('-SessionId', $foreign))
+        Assert-That ($r.Code -eq 2 -and $r.Out -match '-SessionId abgelehnt: Die eigene Kennung kommt aus der Umgebung' -and $r.Out -notmatch 'MainRoot|Temp') "48_${n}_fremde_kennung_ohne_mainroot_exit_2"
+        if ($r.Code -ne 2) { Write-Host "         $($r.Out)" }
+        $r = Invoke-Cli $n ($calls[$n] + @('-SessionId', $foreign, '-MainRoot', $repoRoot))
+        Assert-That ($r.Code -eq 2) "49_${n}_fremde_kennung_gegen_echten_arbeitsordner_exit_2"
+    }
+    $r = Invoke-Cli 'sprint_lead' @('-Zeigen', '-SessionId', $own)
+    Assert-That ($r.Code -eq 0 -and $r.Out -notmatch 'abgelehnt') '50_eigene_kennung_ohne_mainroot_frei'
+    $r = Invoke-Cli 'sprint_lead' @('-Zeigen', '-SessionId', $foreign, '-MainRoot', $sandbox)
+    Assert-That ($r.Code -eq 0) '51_fremde_kennung_im_wegwerf_repo_frei'
+
+    # --- Register nie im Repo ---
     $null = & git -C $repoRoot check-ignore -q '.claude/sprint/s7.json'
     $ign1 = $LASTEXITCODE -eq 0
     $null = & git -C $repoRoot check-ignore -q '.claude/sprint/lead.json'

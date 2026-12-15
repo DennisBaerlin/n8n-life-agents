@@ -24,106 +24,12 @@ function Check([string]$Name, [bool]$Ok, $Detail) {
 }
 
 # Sollwerte: Schritte je Phase und die Pakete, auf die until, open und removed_by zeigen duerfen.
-$PhaseCounts = [ordered]@{ sprint_start = 5; work = 10; release = 6; sprint_end = 7; special = 9; fallback = 8 }
+$PhaseCounts = [ordered]@{ sprint_start = 5; work = 11; release = 6; sprint_end = 7; special = 9; fallback = 8 }
 $Packages = 'A1', 'A2', 'A3', 'B1', 'C1', 'C2', 'D1', 'D2', 'D3', 'D4', 'E1', 'E2', 'E3', 'E4', 'F1', 'G1', 'H1', 'I1'
 $Groups = 'sprint', 'build', 'review', 'routine', 'special'
 $Announced = 'config/standing-approvals.md'
 
-# Skripte, die ein Skript laedt oder ausfuehrt. Erkannt: Ziel von . und &, ein Skript als Befehl, Wert hinter -File, Argumente von
-# pwsh/bash/Start-Process (auch Pfade in einem -Command-Text), -FilePath von Start-Job/Invoke-Command. Variablen darin loesen sich
-# ueber Zuweisungen, Parameter-Vorgaben, foreach und die Aufrufe dateilokaler Funktionen auf, im Zweifel zu weit. Nicht erkennbar:
-# ein erst zur Laufzeit zusammengesetzter Dateiname ("$name.ps1"), ein Pfad aus der Pipeline ($_), Befehlstexte an einen Shell,
-# der in einer Variablen steht, oder an ProcessStartInfo, und in Shell-Skripten ein Pfad, der nur in einer Variablen steht.
-function Get-LoadedScripts([string]$File, [string]$Text, [string[]]$Scripts) {
-    $pathToken = '[\w$./\\{}:-]+\.(ps1|sh)\b'
-    # Pfad-Literal -> getrackte Skripte: zuerst relativ zum Ordner des Aufrufers, dann ab der Wurzel, sonst jede Datei, deren Pfad so endet.
-    # Haengt das Literal direkt an $PSScriptRoot, gilt genau der Ordner des Aufrufers. Sonst meint ein nackter Dateiname jede
-    # gleichnamige Datei: aus welchem Ordner geladen wird, zeigt er nicht.
-    $resolve = {
-        param([string]$literal, [bool]$anchored)
-        $l = $literal -replace '\\', '/' -replace '^.*\$(\(.*\)|\{[^}]*\}|[\w:]+)/', '' -replace '^/+', ''
-        if ($l -notmatch '\.(ps1|sh)$' -or $l -match '\s') { return }
-        # Ohne Gross-/Kleinschreibung: Windows laedt die Datei auch bei abweichender Schreibweise.
-        if (-not $anchored -and $l -notmatch '/') { return $Scripts | Where-Object { $_ -eq $l -or $_.EndsWith("/$l", [StringComparison]::OrdinalIgnoreCase) } }
-        $segs = [System.Collections.Generic.List[string]]::new()
-        foreach ($s in "$((Split-Path $File -Parent) -replace '\\', '/')/$l" -split '/') {
-            if ($s -eq '..') { if ($segs.Count) { $segs.RemoveAt($segs.Count - 1) } } elseif ($s -and $s -ne '.') { $segs.Add($s) }
-        }
-        $near = $segs -join '/'
-        if ($near -in $Scripts) { return $Scripts -eq $near }
-        if ($anchored) { return }
-        $plain = $l -replace '^(\.\./|\./)+', ''
-        if ($plain -in $Scripts) { return $Scripts -eq $plain }
-        $Scripts | Where-Object { $_.EndsWith("/$plain", [StringComparison]::OrdinalIgnoreCase) }
-    }
-    $found = @()
-    if ($File -like '*.sh') {
-        foreach ($line in $Text -split "`r?`n") {
-            # Interpreter als eigenes Wort (die Endung .sh zaehlt nicht), '.'-Laden oder ein Pfad dort, wo ein Befehl steht.
-            $start = '(^|&&|\|\||;|\bthen\b|\bdo\b|\bif\b|!)\s*'
-            if ($line -match '^\s*(#|(echo|printf)\b[^|&;]*$)' -or $line -notmatch "(?<![.\w-])(pwsh|powershell|bash|sh|source)(\.exe)?(?![\w.-])|$start\.\s|$start(exec\s+)?`"?(\.{1,2}/|\`$\{?\w+\}?/)[^\s`"]*\.(ps1|sh)\b") { continue }
-            foreach ($m in [regex]::Matches($line, $pathToken)) { $found += & $resolve $m.Value }
-        }
-    } else {
-        $tokens = $null; $errors = $null
-        $ast = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errors)
-        # Ohne Bereichs-Vorsatz: $script:lib und $lib sind dieselbe Variable.
-        $varName = { param($v) $v.VariablePath.UserPath -replace '^(script|global|local|private):', '' }
-        $values = @{}
-        foreach ($a in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
-            foreach ($v in $a.Left.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) { $values[(& $varName $v)] += @($a.Right) }
-        }
-        foreach ($f in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] }, $true)) { $values[(& $varName $f.Variable)] += @($f.Condition) }
-        foreach ($p in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ParameterAst] }, $true)) { if ($p.DefaultValue) { $values[(& $varName $p.Name)] += @($p.DefaultValue) } }
-        $commands = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
-        foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
-            $params = @($fn.Parameters) + @($fn.Body.ParamBlock.Parameters) | Where-Object { $_ }
-            foreach ($call in @($commands | Where-Object { $_.CommandElements[0].Extent.Text -eq $fn.Name })) {
-                foreach ($p in $params) { $values[(& $varName $p.Name)] += @($call.CommandElements | Select-Object -Skip 1) }
-            }
-        }
-        $todo = [System.Collections.Generic.Queue[object]]::new()
-        foreach ($c in $commands) {
-            $els = @($c.CommandElements)
-            if ($c.InvocationOperator -ne 'Unknown') { $todo.Enqueue($els[0]) }
-            $name = $els[0].Extent.Text
-            if ($name -match '\.(ps1|sh)[''"]?$') { $todo.Enqueue($els[0]) }
-            $shell = $name -match '^(pwsh|powershell|bash|sh)(\.exe)?$'
-            # Mit -File ist alles andere ein Argument des Ziels, also nur genannt.
-            if (($shell -and -not @($els | Where-Object { $_.Extent.Text -match '^[''"]?-File[''"]?$' }).Count) -or $name -eq 'Start-Process') { $els | Select-Object -Skip 1 | ForEach-Object { $todo.Enqueue($_) } }
-            for ($i = 0; $i -lt $els.Count - 1; $i++) {
-                $flag = $els[$i].Extent.Text
-                if ($flag -match '^[''"]?-File[''"]?$' -or ($flag -eq '-FilePath' -and $name -in 'Start-Job', 'Invoke-Command')) { $todo.Enqueue($els[$i + 1]) }
-                if ($shell -and $flag -match '^-(Command|c)$') {
-                    $texts = @($els[$i + 1].Extent.Text) + @($els[$i + 1].FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | ForEach-Object { $values[(& $varName $_)] } | Where-Object { $_ } | ForEach-Object { $_.Extent.Text })
-                    foreach ($m in [regex]::Matches($texts -join ' ', $pathToken)) { $found += & $resolve $m.Value }
-                }
-            }
-        }
-        foreach ($list in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ArrayLiteralAst] }, $true)) {
-            $els = @($list.Elements)
-            for ($i = 0; $i -lt $els.Count - 1; $i++) { if ($els[$i].Extent.Text -match '^[''"]-File[''"]$') { $todo.Enqueue($els[$i + 1]) } }
-        }
-        $seen = @{}
-        while ($todo.Count) {
-            $node = $todo.Dequeue()
-            foreach ($s in $node.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] }, $true)) {
-                $join = $s.Parent -as [System.Management.Automation.Language.CommandAst]
-                # Nur verankert, wenn nach $PSScriptRoot keine weitere Variable folgt.
-                $rest = $s.Value -replace '^\$(PSScriptRoot|\(\$PSScriptRoot\))[\\/]', ''
-                $anchored = $rest -notmatch '\$' -and ($rest -cne $s.Value -or ($join -and $join.CommandElements.Count -ge 3 -and
-                        $join.CommandElements[0].Extent.Text -eq 'Join-Path' -and $join.CommandElements[1].Extent.Text -eq '$PSScriptRoot' -and $join.CommandElements[2] -eq $s))
-                $found += & $resolve $s.Value $anchored
-            }
-            foreach ($v in $node.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
-                $name = & $varName $v
-                # Ein Skriptblock in einer Variablen traegt seine Befehle selbst in $commands; seine Texte sind nur genannt.
-                if (-not $seen[$name]) { $seen[$name] = $true; foreach ($value in $values[$name]) { if ($value -and $value.Extent.Text -notmatch '^\{') { $todo.Enqueue($value) } } }
-            }
-        }
-    }
-    return @($found | Where-Object { $_ -and $_ -ne $File } | Sort-Object -Unique)
-}
+. (Join-Path $PSScriptRoot '..\lib\script_loads.ps1')
 $script:loads = @{}
 function Get-FileLoads([string]$File, [string[]]$Scripts) {
     if (-not $script:loads.ContainsKey($File)) { $script:loads[$File] = @(Get-LoadedScripts $File ([System.IO.File]::ReadAllText((Join-Path $Root $File), $u8)) $Scripts) }
@@ -132,8 +38,8 @@ function Get-FileLoads([string]$File, [string[]]$Scripts) {
 
 # Dateifilter des Hakens process-test; leer (= laeuft nicht), auch wenn ein exclude, ein Dateityp, eine andere Stufe oder ein
 # Filter ueber alle Haken ihn einengt.
-function Get-HookFilter([string]$PreCommit) {
-    $block = @([regex]::Split($PreCommit, '(?m)^(?=\s*- (?:id|repo):)') | Where-Object { $_ -match '^\s*- id:\s*process-test\s' })
+function Get-HookFilter([string]$PreCommit, [string]$Id = 'process-test') {
+    $block = @([regex]::Split($PreCommit, '(?m)^(?=\s*- (?:id|repo):)') | Where-Object { $_ -match "^\s*- id:\s*$([regex]::Escape($Id))\s" })
     if ($block.Count -ne 1 -or $PreCommit -match '(?m)^(exclude|files):' -or $block[0] -match '(?m)^\s*(exclude|exclude_types|types|types_or):') { return '' }
     if ($block[0] -match '(?m)^\s*stages:(?!.*pre-commit)') { return '' }
     return [regex]::Match($block[0], '(?m)^\s*files:[ \t]*([^\r\n]+?)\s*$').Groups[1].Value
@@ -225,6 +131,15 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
         if ("$($b.actor)" -cne 'DeployKey') { "github_exceptions: Sonderrecht fuer $($b.actor), erlaubt ist nur DeployKey" }
     }
     if (@($bypass.ruleset | Sort-Object -Unique).Count -ne $bypass.Count) { 'github_exceptions: Regel doppelt' }
+    # Actions-Policies sind ohne Anmeldung nicht lesbar (sprint_end_compare fuehrt sie als Luecke): hier nur die Form.
+    $policies = @($ex.actions_policies | Where-Object { $_ })
+    foreach ($a in $policies) {
+        if ("$($a.name)" -cnotmatch '^[a-z0-9-]+$') { "github_exceptions: Actions-Policy '$($a.name)', erlaubt sind a-z, 0-9 und -" }
+        if ("$($a.target)" -cnotmatch '^\.github/workflows/[a-z0-9_-]+\.ya?ml\z' -or $Tracked -cnotcontains "$($a.target)") { "github_exceptions: Actions-Policy $($a.name): Ziel '$($a.target)' ist kein Ablauf im Repo" }
+        if ("$($a.event)" -cnotmatch '^[a-z_]+\z') { "github_exceptions: Actions-Policy $($a.name): Ereignis '$($a.event)'" }
+        if (-not "$($a.check)".Trim()) { "github_exceptions: Actions-Policy $($a.name): ohne Pruefweg (check)" }
+    }
+    if (@($policies.name | Sort-Object -Unique).Count -ne $policies.Count) { 'github_exceptions: Actions-Policy doppelt' }
     $envs = @($Def.github_environments | Where-Object { $_ })
     if (-not $envs.Count) { 'github_environments: Liste fehlt oder ist leer' }
     if (@($envs.name | Sort-Object -Unique).Count -ne $envs.Count) { 'github_environments: Umgebung doppelt' }
@@ -330,7 +245,7 @@ $file = Join-Path $Root 'config/process.json'
 $NameExceptions = 'CLAUDE', 'Explore'   # von Claude Code vorgegeben
 # Sollwert: names.legacy darf nur kuerzer werden. Die Eintraege ab 'regeln' (Beleg-Namen, Weg-Arten, Flaechen) kommen an den bewachten
 # Stellen nicht vor; sie stehen als deutscher Bestand in der Liste, damit sie niemand als unbenutzt streicht.
-$LegacyNames = 'leitung', 'unter-session', 'lage', 'lage_test', 'auslastung', 'auslastung_test', 'owner_vermerk', 'klick', 'freigabe',
+$LegacyNames = 'lage', 'lage_test', 'auslastung', 'auslastung_test', 'owner_vermerk', 'klick', 'freigabe',
     'regeln', 'sicht', 'paritaet', 'datenschutz', 'recherche', 'bezahlt', 'rechnen', 'datenbank', 'anmeldung', 'ablaeufe',
     'werkzeug', 'paket', 'sichtbares', 'textkatalog', 'karten', 'gestaltung', 'installer-meldungen', 'bot-profil', 'doku-seite'
 
@@ -424,7 +339,7 @@ Check 'datei_ohne_verstoss' (-not $problems.Count) $problems
 
 # --- Lesen: Weg eines Arbeitspakets, Rollen, Hoechstzahl ---------------------------------------------------------
 $way = @(($def.phases | Where-Object id -EQ 'work').steps)
-Check 'weg_lesbar' ($way.Count -eq 10 -and $way[0].id -eq 'work.1' -and $way[9].id -eq 'work.10') $way.id
+Check 'weg_lesbar' ($way.Count -eq 11 -and $way[0].id -eq 'work.1' -and $way[10].id -eq 'work.11') $way.id
 Check 'rolle_mit_modell' ((Get-ProcessRole 'sprint_lead').model -eq 'opus' -and (Get-ProcessRole 'sprint_lead').effort -eq 'high') (Get-ProcessRole 'sprint_lead')
 $unknown = $false; try { Get-ProcessRole 'gibt_es_nicht' | Out-Null } catch { $unknown = $true }
 Check 'unbekannte_rolle_wirft' $unknown
@@ -436,9 +351,22 @@ Check 'zone_mit_uebergang' (@((Get-ProtectedZone).include | Where-Object until).
 foreach ($p in 'CLAUDE.md', '.github/workflows/ci.yml', 'scripts/dev/answer_guard.ps1', 'scripts/CLAUDE.md', 'tests/CLAUDE.md', 'scripts\CLAUDE.md', './claude.md', '.claude/./settings.json', 'scripts//lib/process.ps1') {
     Check "geschuetzt $p" (Test-ProtectedPath $p)
 }
-foreach ($p in 'scripts/dev/process_test.ps1', 'docs/reference/scripts.md', 'tests/mock_llm/server.js', 'README.md') {
+# Ein Test, der nicht einzeln in der Zone steht, bleibt frei; aus dem Bestand gewaehlt, weil ein genannter Pfad hier als geladen zaehlt.
+$freeTest = @($tracked -cmatch '^scripts/dev/[^/]*_test\.ps1$' | Where-Object { $_ -cnotin @($def.protected_zone.include.path) })[0]
+foreach ($p in $freeTest, 'docs/reference/scripts.md', 'tests/mock_llm/server.js', 'README.md') {
     Check "frei $p" (-not (Test-ProtectedPath $p))
 }
+# Eine einzeln genannte Datei gilt gegen exclude, ein Muster nicht; die anderen Dateien unter dem exclude bleiben frei.
+# Beispiele ohne Skript-Endung: process_test liegt selbst in der Zone, ein genannter Skript-Pfad zaehlte hier als geladen.
+$copy = Get-ProcessDef
+$copy.protected_zone.include += [pscustomobject]@{ path = 'tests/mock_llm/server.js' }
+Check 'einzeln_genannt_gegen_exclude' (Test-ProtectedPath 'tests/mock_llm/server.js' $copy) $null
+Check 'einzeln_genannt_andere_bleiben_frei' (-not (Test-ProtectedPath 'tests/mock_llm/scenarios.json' $copy)) $null
+$z = Get-ProtectedRegex $copy
+Check 'einzeln_genannt_im_listen_muster' ((@(@('tests/mock_llm/server.js', 'tests/mock_llm/scenarios.json') -match $z.Include) -notmatch $z.Exclude) -join ',' -ceq 'tests/mock_llm/server.js') $null
+$copy = Get-ProcessDef
+$copy.protected_zone.include += [pscustomobject]@{ path = 'tests/mock_llm/**' }
+Check 'muster_gilt_nicht_gegen_exclude' (-not (Test-ProtectedPath 'tests/mock_llm/server.js' $copy)) $null
 foreach ($p in (Join-Path $Root 'CLAUDE.md'), 'docs/../CLAUDE.md', 'CLAUDE.md.', 'CLAUDE.md ', 'CLAUDE.md::$DATA', '') {
     $threw = $false; try { Test-ProtectedPath $p | Out-Null } catch { $threw = $true }
     Check "kein_repo_pfad_wirft '$p'" $threw
@@ -510,6 +438,80 @@ foreach ($case in @(
     Check "kein_laden $($case.n)" (-not $got.Count) $got
 }
 
+# --- Haken-Filter decken die Ladekette ----------------------------------------------------------------------------
+# Ein Test-Haken laeuft nur, wenn sein files-Filter eine Datei des Commits trifft: Er muss jede Datei treffen, die sein Test laedt
+# oder startet (Get-LoadedScripts, ueber Ecken), und die Repo-Dateien, deren Inhalt oder Dasein Test und Kette lesen (Muster je
+# Haken; jedes trifft mindestens eine getrackte Datei). Gelesen: process.json (Get-ProcessDef ohne Pfad), .gitignore (git
+# check-ignore), Skill-Ordner (Get-SprintSkillShow ueber New-SprintBrief), der echte Baum in Fall form_02 von review_form_check_test
+# (Skills, Agenten, Stempel-Skripte), Dateilisten der Faelle 15, 26c und 26f von sprint_way_test.
+# Die Liste ist nicht vollstaendig: Sie nennt nur die Haken des Sprint-Ablaufs, alle uebrigen Test-Haken kommen erst mit C3x dazu.
+$ChainHooks = [ordered]@{
+    'sprint-way-test'            = 'config/process.json', 'scripts/dev/*_test.ps1', 'packages/core/build/workflows/tools/*.ps1', 'scripts/dev/docker_*.ps1'
+    'sprint-evidence-test'       = 'config/process.json', '.claude/skills/*/SKILL.md'
+    'sprint-start-test'          = 'config/process.json', '.gitignore', '.claude/skills/*/SKILL.md'
+    'sprint-merge-test'          = 'config/process.json', '.claude/skills/*/SKILL.md'
+    'knowledge-check-test'       = @('config/process.json')
+    'journal-test'               = @('config/process.json')
+    'review-form-check-test'     = 'config/process.json', '.claude/skills/*/SKILL.md', '.claude/agents/*.md', 'scripts/*_stamp.ps1'
+    'sprint-integ-worktree-test' = @('config/process.json')
+    'sprint-end-archive-test'    = @('config/process.json')
+    'sprint-end-cleanup-test'    = @('config/process.json')
+    'sprint-end-compare-test'    = @('config/process.json')
+    'sprint-end-numbers-test'    = @('config/process.json')
+    'integ-head-test'            = @()
+}
+function Get-TestChain([string]$Test) {
+    $seen = [ordered]@{}; $todo = [System.Collections.Generic.Queue[string]]::new(); $todo.Enqueue($Test)
+    while ($todo.Count) {
+        $f = $todo.Dequeue()
+        if ($seen.Contains($f)) { continue }
+        $seen[$f] = $true
+        foreach ($l in (Get-FileLoads $f $scripts)) { $todo.Enqueue($l) }
+    }
+    return @($seen.Keys)
+}
+# Luecken als Texte; leer = jeder Haken der Liste laeuft bei jeder Datei seiner Kette und seiner Daten, und process-test laeuft bei
+# jeder Datei einer Kette (sonst kaeme ein neues Laden ohne diese Pruefung in den Commit).
+function Get-ChainGaps([string]$PreCommit, $Hooks, [string]$OwnFilter) {
+    foreach ($h in $Hooks.GetEnumerator()) {
+        $block = @([regex]::Split($PreCommit, '(?m)^(?=\s*- (?:id|repo):)') | Where-Object { $_ -match "^\s*- id:\s*$([regex]::Escape($h.Key))\s" })
+        if ($block.Count -ne 1) { "Haken $($h.Key): $($block.Count) Bloecke statt 1"; continue }
+        $test = [regex]::Match($block[0], '(?m)^\s*entry:.*?(scripts/dev/[\w-]+_test\.ps1)').Groups[1].Value
+        if (-not $test) { "Haken $($h.Key): startet keinen scripts/dev/*_test.ps1"; continue }
+        $chain = Get-TestChain $test
+        foreach ($c in $chain) { if (-not $OwnFilter -or $c -cnotmatch $OwnFilter) { "Haken process-test laeuft nicht bei $c (Kette von $($h.Key))" } }
+        if ($block[0] -match '(?m)^\s*always_run:\s*true\s*$' -and $PreCommit -notmatch '(?m)^(exclude|files):') { continue }
+        $rx = Get-HookFilter $PreCommit $h.Key
+        $need = [System.Collections.Generic.List[string]]::new([string[]]$chain)
+        foreach ($g in $h.Value) {
+            $hit = @($tracked -cmatch (ConvertTo-CiGlobRegex $g))
+            if (-not $hit.Count) { "Haken $($h.Key): Daten-Muster $g trifft keine getrackte Datei" }
+            $need.AddRange([string[]]$hit)
+        }
+        $miss = @($need | Where-Object { -not $rx -or $_ -cnotmatch $rx })
+        if ($miss.Count) { "Haken $($h.Key) laeuft nicht bei: $(($miss | Select-Object -First 5) -join ', ')$(if ($miss.Count -gt 5) { " (+$($miss.Count - 5))" })" }
+    }
+}
+$gaps = @(Get-ChainGaps $precommit $ChainHooks $filter)
+Check "haken_filter_decken_ladekette ($($ChainHooks.Count) Haken)" (-not $gaps.Count) ($gaps -join "`n")
+$one = [ordered]@{ 'sprint-way-test' = $ChainHooks['sprint-way-test'] }
+$wayFilter = Get-HookFilter $precommit 'sprint-way-test'
+$cut = { param($new) $precommit.Replace("files: $wayFilter", "files: $new") }
+foreach ($case in @(
+        @{ n = 'ohne_bibliothek'; t = (& $cut '^scripts/dev/sprint_way_test\.ps1$'); e = 'scripts/lib/sprint_way.ps1' }
+        @{ n = 'ohne_daten'; t = (& $cut '^scripts/.*$'); e = 'config/process.json' }
+        @{ n = 'haken_fehlt'; t = ($precommit -replace '(?m)^(\s*- id:\s*)sprint-way-test\s*$', '$1sprint-way-x'); e = '0 Bloecke' }
+        @{ n = 'exclude_fuer_alle'; t = "exclude: ^config/`n$precommit"; e = 'laeuft nicht bei' })) {
+    $got = @(Get-ChainGaps $case.t $one $filter)
+    Check "haken_filter_luecke $($case.n)" (@($got | Where-Object { $_ -like "*$($case.e)*" }).Count -gt 0) ($got -join "`n")
+}
+$got = @(Get-ChainGaps $precommit ([ordered]@{ 'sprint-way-test' = @('gibt/es/nicht/*.ps1') }) $filter)
+Check 'haken_filter_luecke daten_muster_ohne_datei' (@($got | Where-Object { $_ -like '*trifft keine getrackte Datei*' }).Count -eq 1) ($got -join "`n")
+$got = @(Get-ChainGaps $precommit $one '^scripts/dev/')
+Check 'haken_filter_luecke process_test_laeuft_nicht' (@($got | Where-Object { $_ -like 'Haken process-test laeuft nicht bei scripts/lib/*' }).Count -gt 0) ($got -join "`n")
+$got = @(Get-ChainGaps (& $cut "^x`n        always_run: true") $one $filter)
+Check 'haken_filter always_run_deckt_alles' (-not $got.Count) ($got -join "`n")
+
 # --- Abgleich mit der heutigen Sperre -----------------------------------------------------------------------------
 # Solange ratchet_guard eigene Listen fuehrt: Die Zone in config/process.json darf nicht enger sein, die Grenz-Dateien muessen gleich sein. Ausgenommen die Uebergangs-Dateien
 # (sessions.md, CLAUDE.md in Unterordnern): die nimmt ihr Paket hier heraus, bevor die Sperre nachzieht.
@@ -537,7 +539,7 @@ Test-Red 'unbekannter_weg' 'unbekannter Weg' { param($d) (Step $d 'work.10').own
 Test-Red 'unbekannte_rolle' 'unbekannte Rolle' { param($d) (Step $d 'work.1').role = @('niemand') }
 Test-Red 'ohne_stufe' 'ohne Stufe' { param($d) (Step $d 'work.1').PSObject.Properties.Remove('stage') }
 Test-Red 'ohne_rolle' 'ohne Rolle' { param($d) (Step $d 'work.1').PSObject.Properties.Remove('role') }
-Test-Red 'schritt_fehlt' '9 Schritte statt 10' { param($d) $w = $d.phases | Where-Object id -EQ 'work'; $w.steps = @($w.steps | Select-Object -Skip 1) }
+Test-Red 'schritt_fehlt' '10 Schritte statt 11' { param($d) $w = $d.phases | Where-Object id -EQ 'work'; $w.steps = @($w.steps | Select-Object -Skip 1) }
 Test-Red 'phase_fehlt' 'Phase fallback fehlt' { param($d) $d.phases = @($d.phases | Where-Object id -NE 'fallback') }
 Test-Red 'modell_ohne_denkstufe' 'nur zusammen' { param($d) $d.roles.check.PSObject.Properties.Remove('effort') }
 Test-Red 'open_ohne_paket' 'open nennt kein Paket' { param($d) (Step $d 'release.3') | Add-Member open 'Z9' -Force }
@@ -573,7 +575,7 @@ Test-Red 'ohne_text' 'ohne Text' { param($d) (Step $d 'work.1').text = ' ' }
 Test-Red 'weg_ohne_owner_stufe' 'owner_via ohne Stufe' { param($d) (Step $d 'work.1') | Add-Member owner_via @('card') }
 Test-Red 'unbekannte_gruppe' 'unbekannte Gruppe' { param($d) (Skill $d 'build-feature').group = 'sonstiges' }
 Test-Red 'on_demand_fehlt' 'on_demand fehlt' { param($d) (Skill $d 'build-feature').PSObject.Properties.Remove('on_demand') }
-Test-Red 'retired_ohne_datei' 'retired gibt-es-nicht' { param($d) $d.retired[0].today = 'gibt-es-nicht' }
+Test-Red 'retired_ohne_datei' 'retired gibt-es-nicht' { param($d) $d.retired += [pscustomobject]@{ today = 'gibt-es-nicht'; removed_by = 'G1' } }
 Test-Red 'exclude_ohne_datei' 'Zone exclude' { param($d) $d.protected_zone.exclude += 'gibt*nicht' }
 Test-Red 'announced_ist_da' 'announced entfernen' { param($d) $d.protected_zone.include | Where-Object path -EQ $Announced | Add-Member announced $true } -Files ($tracked + $Announced)
 Test-Red 'kein_hook_skript' 'kein Hook-Skript' { } -Settings '{"hooks":{}}'
@@ -592,6 +594,12 @@ Test-Red 'ausnahme_dritte' 'statt genau 2' { param($d) $d.github_exceptions.bypa
 Test-Red 'ausnahme_fuer_owner' 'erlaubt ist nur DeployKey' { param($d) $d.github_exceptions.bypass[0].actor = 'RepositoryRole' }
 Test-Red 'ausnahme_regel_doppelt' 'Regel doppelt' { param($d) $d.github_exceptions.bypass[1].ruleset = $d.github_exceptions.bypass[0].ruleset }
 Test-Red 'ausnahme_ohne_keyzahl' 'deploy_keys' { param($d) $d.github_exceptions.PSObject.Properties.Remove('deploy_keys') }
+Test-Red 'policy_name' "Actions-Policy 'Erlaube alles'" { param($d) $d.github_exceptions.actions_policies[0].name = 'Erlaube alles' }
+Test-Red 'policy_ziel_fehlt' "Ziel '.github/workflows/gibt-es-nicht.yml' ist kein Ablauf" { param($d) $d.github_exceptions.actions_policies[0].target = '.github/workflows/gibt-es-nicht.yml' }
+Test-Red 'policy_ziel_kein_ablauf' "Ziel 'config/process.json' ist kein Ablauf" { param($d) $d.github_exceptions.actions_policies[0].target = 'config/process.json' }
+Test-Red 'policy_ohne_ereignis' "Ereignis ''" { param($d) $d.github_exceptions.actions_policies[0].event = '' }
+Test-Red 'policy_ohne_pruefweg' 'ohne Pruefweg' { param($d) $d.github_exceptions.actions_policies[0].check = ' ' }
+Test-Red 'policy_doppelt' 'Actions-Policy doppelt' { param($d) $d.github_exceptions.actions_policies += $d.github_exceptions.actions_policies[0] }
 Test-Red 'umgebung_ohne_refs' 'refs fehlen' { param($d) $d.github_environments[0].refs = @() }
 Test-Red 'umgebung_doppelt' 'Umgebung doppelt' { param($d) $d.github_environments[1].name = $d.github_environments[0].name }
 Test-Red 'umgebung_ohne_reviewer' 'reviewer fehlt' { param($d) $d.github_environments[0].PSObject.Properties.Remove('reviewer') }
@@ -615,11 +623,26 @@ Test-Red 'karte_ohne_zeilen' 'plan_card: lines fehlen' { param($d) $d.way.plan_c
 
 # --- Tor: jeder Pflicht-Check hat eine Quelle im Baum ------------------------------------------------------------
 $wfText = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) }) -join "`n"
-$ruleLib = [System.IO.File]::ReadAllText((Join-Path $Root 'scripts/lib/rule_changes.ps1'), $u8)
-foreach ($g in $def.github_gate) {
-    $src = $wfText -match "(?m)^  $([regex]::Escape($g)):\s*(#.*)?$" -or $ruleLib.Contains("name = '$g'")
-    Check "tor_check_hat_quelle $g" $src
+# Ein Check heisst wie sein Job (Schluessel unter jobs:) oder wie dessen name: (vier Leerzeichen tief, so rules.yml); ein Schritt-Name
+# (- name:) ist kein Check.
+function Test-GateSource([string]$Text, [string]$Gate) {
+    $g = [regex]::Escape($Gate)
+    return ($Text -match "(?m)^  $($g):\s*(#.*)?$" -or $Text -match "(?m)^    name:[ \t]*(['""]?)$g\1[ \t]*(#.*)?\r?$")
 }
+foreach ($g in $def.github_gate) {
+    Check "tor_check_hat_quelle $g" (Test-GateSource $wfText $g)
+}
+# Ein Check-Name nur in Skript-Text (etwa ein PATCH-Koerper) ist keine Quelle: Ohne Job erfuellt ihn nichts.
+Check 'tor_quelle_nicht_ueber_skript_text' (-not (Test-GateSource "`$body = @{ name = 'probe-check'; output = @{} }`n" 'probe-check')) $null
+Check 'tor_quelle_ueber_job_name' (Test-GateSource "jobs:`n  compute:`n    name: probe-check`n" 'probe-check') $null
+Check 'tor_quelle_nicht_ueber_schritt_name' (-not (Test-GateSource "jobs:`n  a:`n    steps:`n      - name: probe-check`n" 'probe-check')) $null
+Check 'tor_rule_changes_aus_rules_yml' (Test-GateSource ([System.IO.File]::ReadAllText((Join-Path $Root '.github/workflows/rules.yml'), $u8)) 'rule-changes') $null
+# Das Ziel jeder Actions-Policy laeuft auf genau dem Ereignis, das die Policy erlaubt (Schluessel unter on:).
+function Test-WorkflowEvent([string]$Text, [string]$Event) { return ($Text -match "(?m)^  $([regex]::Escape($Event)):") }
+foreach ($a in @($def.github_exceptions.actions_policies | Where-Object { $_ })) {
+    Check "policy_ziel_nutzt_ereignis $($a.name)" (Test-WorkflowEvent ([System.IO.File]::ReadAllText((Join-Path $Root $a.target), $u8)) $a.event) $a
+}
+Check 'policy_ereignis_fehlt_im_ziel' (-not (Test-WorkflowEvent "on:`n  push:`n    branches: [main]`n" 'pull_request_target')) $null
 Check 'work10_ohne_open' (-not (Step $def 'work.10').PSObject.Properties['open']) $null
 # Der Weg zur Version steht: kein Schritt darf open C2 oder den Weg 'offen, C2' tragen.
 Check 'kein_schritt_offen_c2' (-not @($def.phases.steps | Where-Object { "$($_.open)" -ceq 'C2' -or 'offen, C2' -cin @($_.owner_via) }).Count) $null
@@ -628,8 +651,15 @@ $envRelease = $def.github_environments | Where-Object name -EQ 'release'
 $envSign = $def.github_environments | Where-Object name -EQ 'release-sign'
 Check 'umgebung_release_nur_main_mit_owner' ((@($envRelease.refs) -join ',') -ceq 'main' -and (@($envRelease.reviewer) -join ',') -ceq 'owner') $envRelease
 Check 'umgebung_release_sign_nur_v' ((@($envSign.refs) -join ',') -ceq 'v*') $envSign
-# Jede Umgebung der Liste nutzt ein Ablauf (Test- und Seiten-Umgebungen ohne Schluessel fuer main oder v* stehen nicht in der Liste).
-$wfEnvs = @([regex]::Matches($wfText, '(?m)^\s+environment:\s*([a-z0-9-]+)\s*$') | ForEach-Object { $_.Groups[1].Value })
+# Jede Umgebung der Liste nutzt ein Ablauf. Ein Job nennt sie einzeilig (environment: x) oder als Block (environment: und in der
+# naechsten Zeile name: x, so pages.yml).
+function Get-WorkflowEnvironments([string]$Text) {
+    @([regex]::Matches($Text, '(?m)^[ \t]+environment:[ \t]*(?:([a-z0-9-]+)|\r?\n[ \t]+name:[ \t]*([a-z0-9-]+))[ \t]*\r?$') | ForEach-Object {
+        if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value }
+    })
+}
+$wfEnvs = Get-WorkflowEnvironments $wfText
+Check 'umgebung_in_block_form' (@(Get-WorkflowEnvironments "jobs:`n  deploy:`n    environment:`n      name: probe-block`n      url: x`n  sign:`n    environment: probe-zeile`n") -join ',' -ceq 'probe-block,probe-zeile') $null
 Check 'umgebungen_der_liste_in_den_ablaeufen' (-not @($def.github_environments.name | Where-Object { $_ -cnotin $wfEnvs }).Count) $wfEnvs
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('process_test_' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')

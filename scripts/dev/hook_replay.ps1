@@ -10,8 +10,19 @@
 # von damals abgelaufen aus). Lange Werkzeug-Ergebnisse werden im Ausschnitt gekuerzt. Den Ausschnitt gibt es nur, wenn die alte
 # oder neue Fassung ihn lesen kann (Test-ReadsTranscript): sein Schreiben kostet ein Vielfaches der Sperre selbst. Sperren, die nach dem heutigen Zustand
 # entscheiden (Fenster, Push-Sperre, Stempel), sehen fuer alt und neu denselben Zustand: der Vergleich zeigt nur die Logik-Aenderung.
-# Die Session-Kennung ist die der Leitung (Zeile 1 von .claude/lead_session.txt); nur-Leitungs-Sperren (Adapter LeadOnly) laufen nur
-# ueber Protokolle einer Leitung (Titel [Leitung] oder register_sub_session.ps1 -Lead darin).
+# Die Session-Kennung ist die der Leitung (Anmeldung .claude/sprint/lead.json, scripts/lib/session_role.ps1; ohne sie eine
+# erfundene, dann gilt keine Session als Leitung); nur-Leitungs-Sperren (Adapter LeadOnly) laufen nur ueber Protokolle einer
+# Leitung (Titel [Leitung], sprint_lead.ps1 -Anmelden oder, in Protokollen vor der Umstellung, register_sub_session.ps1 -Lead darin).
+#
+# Abschottung: Eine Probe veraendert nichts und holt nichts von aussen. Alt und neu laufen je in einem Wegwerf-Klon (eigene
+# git-Verwaltung: ein Worktree desselben Repos fuehrte die Sperren ueber git-common-dir zurueck in den echten Haupt-Ordner, dort
+# liefen git fetch --prune und ssh zum Live-System) unter %LOCALAPPDATA%\lifeagents-hook-replay, mit gekappter origin-Adresse und
+# Kopien der Zustands-Dateien aus $StateCopy. Gesperrt wird nur in den Arbeitsprozessen, und deren Umgebung schottet ab: Proxy auf
+# einen toten Port, GIT_ALLOW_PROTOCOL=file, Attrappen fuer ssh/docker/gh vorne im PATH, keine GitHub-Token, Benutzer- und
+# App-Ordner leer (kein App-Schluessel), eigenes TEMP (session_role.ps1 erlaubt Test-Schalter in TEMP; die Klone liegen ausserhalb).
+# Grenze: Die leeren Benutzer-Ordner wirken nur ueber Umgebungs-Variablen; Code, der den Ordner ueber die Windows-Schnittstelle holt
+# ([Environment]::GetFolderPath), sieht den echten. Den Weg nach aussen sperren davon unabhaengig Proxy, DOCKER_HOST und GIT_ALLOW_PROTOCOL.
+# Was dadurch nicht nachgestellt wird, steht je Sperre in $NotReplayed, im Bericht und im Vermerk.
 #
 # Vermerk und Commit-Haken: Ein Lauf gegen den Arbeitsbaum schreibt .local/hook_replay/stamp.json im Haupt-Checkout (je Sperre die
 # Pruefsummen ihrer Dateien: Hook-Skript und alles, was es per Dot-Sourcing laedt). -Check (pre-commit, nur Owner-Maschine) laesst
@@ -23,12 +34,14 @@
 #         .\scripts\dev\hook_replay.ps1 -Hook <h> -Base <ref> -Head <ref> -Until '2026-12-03 21:13'   # Nachweis an altem Stand, kein Vermerk
 #         .\scripts\dev\hook_replay.ps1 -Check                                               # Commit-Haken (gestagte Dateien)
 #         .\scripts\dev\hook_replay.ps1 -List                                                # Adapter und Ausnahmen
-#         -ProjectsDir, -StampFile, -Staged nur fuer den Test (scripts/dev/hook_replay_test.ps1).
+#         -ProjectsDir, -StampFile, -Staged, -CloneBase nur fuer den Test (scripts/dev/hook_replay_test.ps1).
 # Bericht: .local/hook_replay/<hook>-<Zeit>.md im Haupt-Checkout (lokal, nie ins Repo: enthaelt Befehlstexte aus den Protokollen).
+# Benutzer-Teile von Pfaden sind darin ersetzt; meldet privacy_lint trotzdem etwas, fehlen die Spalten alt, neu und Aufruf.
+# Ein Bericht ohne die Zeile "Zustand: Kopie vom ..." kann Benutzernamen in Pfaden tragen: nie zitieren, in keine Anfrage und keinen Text.
 # Exit-Code 0 = gelaufen (auch mit Unterschieden) bzw. -Check frei; 1 = Fehlbedienung, Fehler oder -Check gesperrt.
 param(
     [string]$Hook, [string]$Base = 'HEAD', [string]$Head, [int]$Days = 14, [string]$Until, [int]$Lines = 600, [int]$Workers = 6,
-    [switch]$Check, [switch]$List, [string]$ProjectsDir, [string]$StampFile, [string[]]$Staged,
+    [switch]$Check, [switch]$List, [string]$ProjectsDir, [string]$StampFile, [string[]]$Staged, [string]$CloneBase,
     # Arbeitsprozess (vom Skript selbst gestartet)
     [string]$WorkerJob, [string]$WorkerOut
 )
@@ -47,7 +60,6 @@ $Adapters = [ordered]@{
     '.claude/hooks/dev_cycle_guard.ps1'       = @{ Tools = '^(Bash|PowerShell|Edit|Write|NotebookEdit)$'; Call = 'Param:HookInput' }
     '.claude/hooks/enforce_owner_window.ps1'  = @{ Tools = $shell; Call = 'Param:HookInput' }
     '.claude/hooks/enforce_app_window.ps1'    = @{ Tools = '^(Bash|PowerShell|Edit|Write|NotebookEdit)$'; Call = 'Param:HookInput' }
-    '.claude/hooks/sprint_end_guard.ps1'      = @{ Tools = '^(Bash|PowerShell|Edit|Write|NotebookEdit|mcp__ccd_session_mgmt__set_session_title|mcp__ccd_session_mgmt__clear_session|mcp__ccd_session_mgmt__archive_session|mcp__ccd_sidebar__set_pinned)$'; Call = 'Param:HookInput'; LeadOnly = $true }
     'scripts/dev/lead_handover_guard.ps1'     = @{ Tools = '^mcp__ccd_session__start_session$'; Call = 'Param:Json' }
     'scripts/dev/notify_command_guard.ps1'    = @{ Tools = '^(AskUserQuestion|PushNotification)$'; Call = 'Param:Json' }
     '.claude/hooks/enforce_preview_review.ps1' = @{ Tools = '^(SendUserFile|AskUserQuestion|mcp__claude-artifacts__publish_files)$'; Call = 'Param:HookInput' }
@@ -68,8 +80,37 @@ $NoReplay = [ordered]@{
     '.claude/hooks/guard_gate.sh'            = 'Tor vor den Waechtern, entscheidet nichts selbst (Test: guard_gate_test.ps1)'
     '.claude/hooks/lib/guard_dispatch.ps1'   = 'Verteiler, entscheidet nichts selbst (Test: guard_gate_test.ps1)'
     'scripts/dev/release_ready.ps1'          = 'blendet der Leitung nur den Release-Stand ein, entscheidet nichts'
-    'scripts/dev/sprint_end_stop.ps1'        ='entscheidet nach dem heutigen Stand, Tagebuch und Archiv, nicht nach dem Protokoll (Test: sprint_end_stop_test.ps1)'
 }
+# Was die Probe je Sperre nicht nachstellt (feste Zeile in Bericht und Vermerk): Urteile, die an GitHub, Live-Stand, Docker,
+# App-Sitzungen oder einer anderen Rolle als der Leitung haengen, fallen ohne Zugang in alt und neu gleich aus. Diese Stellen
+# pruefen die Tests der Sperre mit eingesetzten Daten.
+$NotReplayed = [ordered]@{
+    '.claude/hooks/enforce_wait_bound.ps1'    = 'Urteile fuer andere Rollen als die Leitung'
+    '.claude/hooks/enforce_no_push.ps1'       = 'nichts'
+    '.claude/hooks/enforce_owner_rules.ps1'   = 'PR-Daten und Laeufe von GitHub (R1, R13: in alt und neu nicht pruefbar); Urteile fuer andere Rollen als die Leitung (R12a, Proxmox-Operator); der Push-Ordner lead-push'
+    '.claude/hooks/dev_cycle_guard.ps1'       = 'Laeufe, Tags und Remote-Stand von GitHub (main_push_guard, release_pin_guard, privacy_outgoing: in alt und neu gesperrt)'
+    '.claude/hooks/enforce_owner_window.ps1'  = 'nichts'
+    '.claude/hooks/enforce_app_window.ps1'    = 'nichts'
+    'scripts/dev/lead_handover_guard.ps1'     = 'nichts'
+    'scripts/dev/notify_command_guard.ps1'    = 'laufende GitHub-Laeufe (in alt und neu: keiner aktiv)'
+    '.claude/hooks/enforce_preview_review.ps1' = 'nichts'
+    'scripts/dev/answer_guard.ps1'            = 'laufende GitHub-Laeufe (in alt und neu: keiner aktiv)'
+    '.claude/hooks/coordination_mode_guard.ps1'        = 'nichts'
+    '.claude/hooks/enforce_lead_start_first.ps1'       = 'nichts'
+    '.claude/hooks/enforce_sub_session_questions.ps1'  = 'das Urteil fuer Unter-Sessions (die Probe laeuft als Leitung, gesperrt wird nur die Rolle work)'
+    '.claude/hooks/dev_cycle_plan_gate.ps1'            = 'nichts'
+}
+# Nicht getrackte Zustands-Dateien des Haupt-Ordners, die Sperren lesen; nur diese kommen als Kopie in die Klone (Ordner ganz,
+# Muster genau wie der Leser: s*.json wie session_role.ps1 und sprint_start.ps1, Test haelt es gleich). Eine neue Datei kommt nur
+# ueber diese Liste dazu. Nie kopiert: .env, Proxmox-Dateien, Schluessel
+# (Assert unten und Fall in hook_replay_test).
+$StateCopy = @(
+    '.claude/sprint/lead.json', '.claude/sprint/s*.json', '.claude/sprint/belege', '.claude/lead_session.txt', '.claude/sub_sessions.txt'
+    '.claude/plans/leitung-stand.md', '.claude/plans/leitung-journal.md', '.claude/owner_grant.txt', '.claude/app_grant.txt'
+    '.local/owner_vermerke', '.local/ui_text_review_stamps', '.local/preview_review_stamps', '.local/privacy_review_stamps'
+    '.local/privacy_denylist.txt', '.local/privacy_denylist.generated.txt', '.local/befund-eingang.md', '.local/answer_guard_merker_*.json'
+)
+foreach ($s in $StateCopy) { if ($s -match '(?i)(^|/)\.env|proxmox|\.pem$|\.key$|ssh') { throw "hook_replay: $s darf nie in einen Klon kopiert werden." } }
 
 function Get-MainRoot([string]$From) { return Split-Path -Parent ((git -C $From rev-parse --path-format=absolute --git-common-dir).Trim()) }
 function Get-RepoRoot([string]$From) { return (git -C $From rev-parse --show-toplevel).Trim() }
@@ -250,23 +291,75 @@ if ([IO.Path]::IsPathRooted($Hook)) { $rel = [IO.Path]::GetRelativePath($repo, $
 if ($NoReplay.Contains($rel)) { Write-Error "$rel ohne Probe: $($NoReplay[$rel])."; exit 1 }
 if (-not $Adapters.Contains($rel)) { Write-Error "$rel hat keinen Adapter in scripts/dev/hook_replay.ps1 (`$Adapters)."; exit 1 }
 $ad = $Adapters[$rel]
-# Unter einem Commit-Haken setzt git GIT_INDEX_FILE: `git worktree add` schrieb den alten Stand dann in den Index des Commits, und
+# Unter einem Commit-Haken setzt git GIT_INDEX_FILE: ein Checkout schrieb den alten Stand dann in den Index des Commits, und
 # danach fehlten im Arbeitsbaum alle Dateien, die der alte Stand nicht kennt. -Check oben braucht diesen Index und laeuft davor.
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
 Clear-GitEnvironment
 
-# Alte (und ggf. neue) Fassung als losgeloester Worktree desselben Repos: die Sperren finden Leitungs-Datei und Bibliotheken wie im Betrieb.
+# Klone liegen unter <Basis>\<PID>-<8 Hex>: Reste eines abgebrochenen Laufs (Prozess beendet) raeumt der naechste Lauf weg,
+# Klone eines laufenden Laufs (auch aus einer anderen Session) bleiben. Geloescht wird nur, was genau diesem Muster folgt; liegt
+# in der Basis irgendetwas anderes, laeuft keine Probe (die Basis gehoert dann nicht ihr).
+. (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+if ($CloneBase) {
+    $why = Get-TestOnlySwitchReason -Switch CloneBase -MainRoot $main -OwnRepo -Instead 'Die Klone liegen unter %LOCALAPPDATA%\lifeagents-hook-replay.'
+    if ($why) { Write-Host $why -ForegroundColor Red; exit 1 }
+}
+$cloneRoot = if ($CloneBase) { $CloneBase } else { Join-Path ($env:LOCALAPPDATA ?? [Environment]::GetFolderPath('LocalApplicationData')) 'lifeagents-hook-replay' }
+$cloneName = '^(\d+)-[0-9a-f]{8}$'
+New-Item -ItemType Directory -Force $cloneRoot | Out-Null
+$foreign = @(Get-ChildItem -LiteralPath $cloneRoot -Force | Where-Object { -not ($_.PSIsContainer -and $_.Name -cmatch $cloneName) } | ForEach-Object Name)
+if ($foreign.Count) { Write-Host "hook_replay: $cloneRoot enthaelt Fremdes ($($foreign -join ', ')); keine Probe, nichts geloescht." -ForegroundColor Red; exit 1 }
+foreach ($d in @(Get-ChildItem -LiteralPath $cloneRoot -Directory -Force)) {
+    if ($d.Name -cnotmatch $cloneName -or (Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue)) { continue }
+    Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue
+}
 $made = @()
-function New-RefTree([string]$Ref) {
-    $d = Join-Path ([IO.Path]::GetTempPath()) ('hook_replay_wt_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-    git -C $repo worktree add --detach --quiet $d $Ref 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "worktree fuer $Ref nicht angelegt" }
-    $script:made += $d; return $d
+# Wegwerf-Klon eines Stands mit Kopien der Zustands-Dateien. --shared liest die Objekte des Haupt-Ordners mit, ohne dort etwas
+# anzulegen; Zweige, origin-Staende und Tags kommen per file-fetch, danach zeigt origin ins Leere. -Overlay legt den Arbeitsbaum
+# von $repo ueber HEAD, ohne im echten Repo ein Objekt oder Ref zu schreiben.
+function New-ProbeClone([string]$Ref, [switch]$Overlay) {
+    $sha = (git -C $repo rev-parse --verify --quiet "$Ref^{commit}" 2>$null)
+    if ($LASTEXITCODE -ne 0 -or -not $sha) { throw "Stand $Ref nicht gefunden" }
+    $d = Join-Path $cloneRoot ('{0}-{1}' -f $PID, [guid]::NewGuid().ToString('N').Substring(0, 8))
+    $script:made += $d
+    git clone --quiet --shared --no-checkout -- $main $d 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Klon fuer $Ref nicht angelegt" }
+    git -C $d update-ref --no-deref HEAD (git -C $d rev-parse HEAD) 2>&1 | Out-Null   # HEAD loesen: fetch darf dann jeden Zweig setzen
+    git -C $d fetch --quiet --prune --update-head-ok --no-tags $main '+refs/heads/*:refs/heads/*' '+refs/remotes/origin/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*' 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Staende fuer den Klon von $Ref nicht uebernommen" }
+    git -C $d remote set-url origin (Join-Path $d '.no-origin') 2>&1 | Out-Null
+    git -C $d -c advice.detachedHead=false checkout --quiet --detach $sha.Trim() 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Stand $Ref im Klon nicht ausgecheckt" }
+    if ($Overlay) {
+        # Der Arbeitsbaum, wie er ist: alles, was sich von HEAD unterscheidet (vorgemerkt oder nicht, auch geloescht), plus ungetrackte,
+        # nicht ignorierte Dateien. ls-files -m allein sieht vorgemerkte Aenderungen nicht (alt gegen neu waere dann HEAD gegen HEAD).
+        $diff = @((git -C $repo -c core.quotepath=off diff -z --name-only --no-renames HEAD) -split "`0")
+        if ($LASTEXITCODE -ne 0) { throw 'Unterschied des Arbeitsbaums zu HEAD nicht lesbar' }
+        $new = @((git -C $repo -c core.quotepath=off ls-files -z -o --exclude-standard) -split "`0")
+        if ($LASTEXITCODE -ne 0) { throw 'ungetrackte Dateien nicht lesbar' }
+        $changed = @(@($diff) + @($new) | Where-Object { $_ } | Select-Object -Unique)
+        foreach ($f in $changed) {
+            $src = Join-Path $repo $f; $dst = Join-Path $d $f
+            if (Test-Path -LiteralPath $src -PathType Leaf) { New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item -LiteralPath $src $dst -Force }
+            elseif (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Force }
+        }
+    }
+    foreach ($s in $StateCopy) {
+        $src = Join-Path $main $s
+        $items = if ($s.Contains('*')) { @(Get-ChildItem -Path (Split-Path $src) -Filter (Split-Path $src -Leaf) -File -ErrorAction SilentlyContinue) } else { @(Get-Item -LiteralPath $src -ErrorAction SilentlyContinue) }
+        foreach ($it in $items) {
+            $dst = Join-Path $d ([IO.Path]::GetRelativePath($main, $it.FullName))
+            New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+            Copy-Item -LiteralPath $it.FullName $dst -Recurse -Force
+        }
+    }
+    return $d
 }
 $work = Join-Path ([IO.Path]::GetTempPath()) ('hook_replay_job_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 try {
-    $oldRoot = New-RefTree $Base
-    $newRoot = if ($Head) { New-RefTree $Head } else { $repo }
+    $copyTime = (Get-Date).ToString('dd.MM.yyyy HH:mm')
+    $oldRoot = New-ProbeClone $Base
+    $newRoot = if ($Head) { New-ProbeClone $Head } else { New-ProbeClone 'HEAD' -Overlay }
     $oldHook = Join-Path $oldRoot $rel; $newHook = Join-Path $newRoot $rel
     if (-not (Test-Path -LiteralPath $newHook)) { throw "$rel fehlt in der neuen Fassung" }
     New-Item -ItemType Directory -Force $work | Out-Null
@@ -275,8 +368,9 @@ try {
         $oldHook = Join-Path $work 'allow.ps1'; [IO.File]::WriteAllText($oldHook, "param(`$HookInput, `$Json, `$Transcript, [switch]`$Force)`nexit 0`n", $Utf8)
     }
 
-    $leadFile = Join-Path $main '.claude\lead_session.txt'
-    $sid = if (Test-Path -LiteralPath $leadFile) { @([IO.File]::ReadAllLines($leadFile) | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0] } else { 'local_hook_replay' }
+    . (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+    $sr = Get-SessionRole -MainRoot $main -SessionId ''
+    $sid = if ($sr.Lead) { $sr.Lead } else { 'local_hook_replay' }
 
     if (-not $ProjectsDir) {
         $slug = ($main -replace '[:\\/_.]', '-')
@@ -285,7 +379,7 @@ try {
     } else { $dirs = @(Get-Item -LiteralPath $ProjectsDir) }
     $cut = (Get-Date).AddDays(-$Days)
     $tr = @($dirs | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Filter '*.jsonl' -File } | Where-Object { $_.LastWriteTime -ge $cut })
-    if ($ad.LeadOnly) { $tr = @($tr | Where-Object { Select-String -LiteralPath $_.FullName -Pattern 'set_session_title.{0,400}\[Leitung\]|register_sub_session\.ps1 -Lead' -Quiet }) }
+    if ($ad.LeadOnly) { $tr = @($tr | Where-Object { Select-String -LiteralPath $_.FullName -Pattern 'set_session_title.{0,400}\[Leitung\]|sprint_lead\.ps1 -Anmelden|register_sub_session\.ps1 -Lead' -Quiet }) }
     if (-not $tr.Count) { throw "keine Protokolle in $Days Tagen ($ProjectsDir)" }
 
     $excerpt = $ad.Call -eq 'Transcript' -or (Test-ReadsTranscript $oldRoot $rel) -or (Test-ReadsTranscript $newRoot $rel)
@@ -295,13 +389,29 @@ try {
     $buckets = @(1..$w | ForEach-Object { @{ Size = 0L; Files = [System.Collections.Generic.List[string]]::new() } })
     foreach ($t in ($tr | Sort-Object Length -Descending)) { $b = $buckets | Sort-Object { $_.Size } | Select-Object -First 1; $b.Files.Add($t.FullName); $b.Size += $t.Length }
     New-Item -ItemType Directory -Force $work | Out-Null
+    # Umgebung der Arbeitsprozesse (nur dort laufen Sperren): kein Weg nach aussen, kein Zugang, eigenes TEMP.
+    $bin = Join-Path $work 'bin'; $emptyHome = Join-Path $work 'home'; $workerTemp = Join-Path $work 'tmp'
+    foreach ($p in $bin, $emptyHome, $workerTemp) { New-Item -ItemType Directory -Force $p | Out-Null }
+    foreach ($t in 'ssh', 'docker', 'gh') { [IO.File]::WriteAllText((Join-Path $bin "$t.cmd"), "@echo off`r`necho hook_replay: $t ist in der Probe gesperrt 1>&2`r`nexit /b 255`r`n", $Utf8) }
     $procs = @()
     for ($i = 0; $i -lt $w; $i++) {
         $jf = Join-Path $work "job$i.json"; $of = Join-Path $work "out$i.jsonl"
         $job = @{ Files = @($buckets[$i].Files); Tools = $ad.Tools; Call = $ad.Call; Match = $ad.Match; OldHook = $oldHook; NewHook = $newHook
                   SessionId = $sid; Cwd = $newRoot; Excerpt = $excerpt; Lines = $Lines; Days = $Days; Until = $Until }
         [IO.File]::WriteAllText($jf, ($job | ConvertTo-Json -Depth 5), $Utf8)
-        $procs += Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-WorkerJob', $jf, '-WorkerOut', $of) -NoNewWindow -PassThru
+        $psi = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
+        foreach ($a in '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-WorkerJob', $jf, '-WorkerOut', $of) { $psi.ArgumentList.Add($a) }
+        $psi.UseShellExecute = $false; $psi.WorkingDirectory = $newRoot
+        $e = $psi.Environment
+        foreach ($k in 'HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY') { $e[$k] = 'http://127.0.0.1:9' }
+        foreach ($k in 'NO_PROXY', 'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ACTIONS', 'GITHUB_REPOSITORY') { [void]$e.Remove($k) }
+        $e['GIT_ALLOW_PROTOCOL'] = 'file'
+        $e['DOCKER_HOST'] = 'tcp://127.0.0.1:9'   # auch docker mit vollem Pfad findet keinen Dienst
+        $e['GIT_SSH_COMMAND'] = '"' + (Join-Path $bin 'ssh.cmd') + '"'   # git sucht ssh nicht ueber PATH
+        foreach ($k in 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA') { $e[$k] = $emptyHome }
+        foreach ($k in 'TEMP', 'TMP') { $e[$k] = $workerTemp }
+        $e['PATH'] = $bin + [IO.Path]::PathSeparator + $e['PATH']
+        $procs += [Diagnostics.Process]::Start($psi)
     }
     Write-Host "Probe $rel ($Base gegen $(if ($Head) { $Head } else { 'Arbeitsbaum' })): $($tr.Count) Protokolle, $w Arbeitsprozesse$(if (-not $excerpt) { ', ohne Protokoll-Ausschnitt (Sperre liest keinen)' }) ..."
     $procs | Wait-Process
@@ -321,14 +431,24 @@ try {
     $stamp = (Get-Date).ToString('yyyyMMdd-HHmm')
     $repDir = Join-Path $main '.local\hook_replay'; New-Item -ItemType Directory -Force $repDir | Out-Null
     $report = Join-Path $repDir ("{0}-{1}.md" -f ([IO.Path]::GetFileNameWithoutExtension($rel)), $stamp)
-    $md = @("# Sperren-Probe $rel", '', "Alt: $Base, neu: $(if ($Head) { $Head } else { 'Arbeitsbaum' }). $($tr.Count) Protokolle, $Days Tage$(if ($Until) { " bis $Until" }), $events Aufrufe geprobt, $($rows.Count) verschieden.", '')
-    foreach ($g in ($rows | Group-Object { & $kind $_ })) { $md += "- $($g.Name): $($g.Count)" }
-    $md += ''; $md += '| Zeit | Protokoll | Werkzeug | Art | alt | neu | Aufruf |'; $md += '|---|---|---|---|---|---|---|'
+    $role = if ($sr.Lead) { 'Leitung' } else { 'keine Leitung bekannt (erfundene Kennung)' }
+    $top = @("# Sperren-Probe $rel", '', "Alt: $Base, neu: $(if ($Head) { $Head } else { 'Arbeitsbaum' }). $($tr.Count) Protokolle, $Days Tage$(if ($Until) { " bis $Until" }), $events Aufrufe geprobt, $($rows.Count) verschieden.", '',
+              "Zustand: Kopie vom $copyTime, Rolle: $role", "Nicht nachgestellt: $($NotReplayed[$rel] ?? 'nicht eingetragen')", '')
+    foreach ($g in ($rows | Group-Object { & $kind $_ })) { $top += "- $($g.Name): $($g.Count)" }
+    # Benutzer-Teil von Pfaden ersetzen (privacy_lint: Windows-Benutzerpfad); '<' ist kein Buchstabe, der Pfad bleibt lesbar.
+    $cell = { param($s) $t = ([string]$s -replace '\|', '/' -replace '\s+', ' ' -replace '(?i)(\b[a-z]:[\\/]+users[\\/]+|(?<![a-z0-9_./~-])/(mnt/)?[a-z][\\/]+users[\\/]+|/home/)[^\\/\s"''<]+', '${1}<name>'); $t.Substring(0, [Math]::Min(140, $t.Length)) }
+    $full = @($top + '' + '| Zeit | Protokoll | Werkzeug | Art | alt | neu | Aufruf |' + '|---|---|---|---|---|---|---|')
+    $short = @($top + '' + 'Datenschutz: Spalten alt, neu und Aufruf weggelassen (privacy_lint meldet einen Fund oder lief nicht).' + '' + '| Zeit | Protokoll | Werkzeug | Art |' + '|---|---|---|---|')
     foreach ($r in $rows) {
-        $cell = { param($s) $t = ([string]$s -replace '\|', '/' -replace '\s+', ' '); $t.Substring(0, [Math]::Min(140, $t.Length)) }
-        $md += "| $(([datetime]$r.at).ToLocalTime().ToString('MM-dd HH:mm')) | $([IO.Path]::GetFileName($r.file).Substring(0, 8)) | $($r.tool) | $(& $kind $r) | $($r.old.D) $(& $cell $r.old.R) | $($r.new.D) $(& $cell $r.new.R) | $(& $cell $r.excerpt) |"
+        $front = "| $(([datetime]$r.at).ToLocalTime().ToString('MM-dd HH:mm')) | $([IO.Path]::GetFileName($r.file).Substring(0, 8)) | $($r.tool) | $(& $kind $r) |"
+        $full += "$front $($r.old.D) $(& $cell $r.old.R) | $($r.new.D) $(& $cell $r.new.R) | $(& $cell $r.excerpt) |"
+        $short += $front
     }
-    [IO.File]::WriteAllLines($report, [string[]]$md, $Utf8)
+    # Der Bericht entsteht erst im Arbeitsordner; in .local landet er nur in einer Fassung, die privacy_lint nicht beanstandet.
+    $draft = Join-Path $work 'report.md'; [IO.File]::WriteAllLines($draft, [string[]]$full, $Utf8)
+    $lint = Join-Path $repo 'scripts\privacy_lint.ps1'; $clean = $false
+    if (Test-Path -LiteralPath $lint) { & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $lint -TextFile $draft *> $null; $clean = $LASTEXITCODE -eq 0 }
+    [IO.File]::WriteAllLines($report, [string[]]$(if ($clean) { $full } else { $short }), $Utf8)
     Write-Host "$events Aufrufe geprobt, $($rows.Count) verschieden." -ForegroundColor $(if ($rows.Count) { 'Yellow' } else { 'Green' })
     foreach ($g in ($rows | Group-Object { & $kind $_ })) { Write-Host "  $($g.Name): $($g.Count)" }
     Write-Host "Bericht: $report"
@@ -338,7 +458,8 @@ try {
         # Eine Datei fuer alle Worktrees: ersetzt wird nur der Eintrag derselben Sperre aus demselben Worktree, Abgelaufenes faellt weg.
         $old = [datetime]::UtcNow.AddHours(-24)
         $entries = @(Read-Stamp $StampFile | Where-Object { ($_.hook -ne $rel -or [string]$_.tree -ne $repo) -and (ConvertTo-StampUtc $_.at) -gt $old })
-        $entries += [pscustomobject]@{ hook = $rel; tree = $repo; at = [datetime]::UtcNow.ToString('o'); base = $Base; events = $events; diffs = $rows.Count; report = $report; files = $files }
+        $entries += [pscustomobject]@{ hook = $rel; tree = $repo; at = [datetime]::UtcNow.ToString('o'); base = $Base; events = $events; diffs = $rows.Count; report = $report; files = $files
+                                       state = "Kopie vom $copyTime, Rolle: $role"; notReplayed = [string]$NotReplayed[$rel] }
         New-Item -ItemType Directory -Force (Split-Path $StampFile -Parent) | Out-Null
         [IO.File]::WriteAllText($StampFile, (@{ entries = $entries } | ConvertTo-Json -Depth 6), $Utf8)
         Write-Host "Vermerk fuer den Commit-Haken: $StampFile"
@@ -347,6 +468,6 @@ try {
 } catch {
     Write-Host "hook_replay: $($_.Exception.Message)" -ForegroundColor Red; exit 1
 } finally {
-    foreach ($d in $made) { git -C $repo worktree remove --force $d 2>&1 | Out-Null }
+    foreach ($d in $made) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

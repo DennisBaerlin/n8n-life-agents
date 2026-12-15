@@ -27,6 +27,22 @@ Check 'Treiber -> nur seine Suite' ((Select-Suites 'scripts/dev/cron_text_test.p
 Check 'Fall-Daten von backup -> backup' ((Select-Suites 'tests/backup/cases.sh') -eq 'backup')
 Check 'Paket -> alle' ((Select-Suites 'packages/core/manifest.json') -eq 'ALL')
 Check 'unbekannte Datei -> alle (lieber zu viel)' ((Select-Suites 'neu/datei.txt') -eq 'ALL')
+Check 'Gegenfall: -Changed a,b sind zwei Dateien' ((Select-Suites 'tests/backup/cases.sh,docs/reference/tests.md') -eq 'backup')  # lint-ignore: zwei Namen in einem -Changed-Wert
+
+# Git-Weg: Namen kommen woertlich (scripts/lib/git_names.ps1), ein Komma gehoert zum Namen.
+. (Join-Path $Repo 'scripts/lib/git_sandbox.ps1')
+Clear-GitEnvironment
+$sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("ci_affected_" + [guid]::NewGuid().ToString('N').Substring(0, 12))
+try {
+    New-Item -ItemType Directory -Force $sandbox | Out-Null
+    Initialize-GitSandbox $sandbox
+    Write-SandboxFile 'docs/d.md' "d`n"  # lint-ignore: erfundene Pfade
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'eins'); Invoke-SandboxGit @('branch', 'basis')
+    Write-SandboxFile 'tests/backup/a,b.sh' "echo x`n"  # lint-ignore: erfundene Pfade
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'zwei')
+    $got = ((& pwsh -NoProfile -File $sel -Base basis -GitDir $sandbox) -join '').Trim()
+    Check "Git-Weg: Komma im Namen bleibt eine Datei ($got)" ($got -eq 'backup')
+} finally { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
 
 # Waechter
 $lint = Join-Path $Repo 'scripts/ci_suite_paths_lint.ps1'

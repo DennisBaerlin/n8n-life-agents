@@ -2,8 +2,8 @@
 # PreToolUse-Hook (Bash|PowerShell hinter dem Verteiler lib/guard_dispatch.ps1; Monitor|ScheduleWakeup als eigener Eintrag in
 # .claude/settings.json): Die Leitung startet keine Wache ohne Hoechstdauer auf eigener Uhr (Owner-Entscheid: "sicher deine Hoechstdauer
 # deterministisch ab"). Hintergrund: Wachen endeten nur bei Erfolg oder nach Stunden; eine Wache ohne Frist liess die Leitung lange schweigen.
-# Nur in der Leit-Session (Zeile 1 von .claude/lead_session.txt im eigenen oder Haupt-Checkout = CLAUDE_CODE_HOST_SESSION_ID); alle anderen
-# Sessions und alle Vordergrund-Aufrufe bleiben unberuehrt.
+# Nur in der Leit-Session (angemeldete Leitung im Haupt-Checkout = CLAUDE_CODE_HOST_SESSION_ID, scripts/lib/session_role.ps1); alle
+# anderen Sessions und alle Vordergrund-Aufrufe bleiben unberuehrt.
 #   Bash|PowerShell mit run_in_background=true: Erkennung in lib/wait_bound.ps1 (Get-WaitCommandKind).
 #     wait  (gh run watch, check_ci_status -Wait in einer Kette, Schleife mit Sleep, githubstatus-Abfrage, -EncodedCommand/iex, ein Skript
 #            ausserhalb des Repos mit solchem Inhalt) -> deny, die Meldung nennt den fertigen erlaubten Aufruf
@@ -17,7 +17,7 @@
 #   Monitor: keine pruefbare Hoechstdauer -> deny, Verweis auf watch_bounded.ps1.
 #   ScheduleWakeup: delaySeconds ueber 900 -> deny (hoechstens 900 = 15 min); sonst frei, solange keine Hintergrund-Wache und kein anderer
 #            faelliger ScheduleWakeup lebt (ein ScheduleWakeup laesst sich nicht stoppen und sperrt darum nur einen weiteren ScheduleWakeup).
-# Faellt der Hook selbst aus (Ausnahme, nicht lesbare Eingabe, kaputte Leitungs-Datei): deny mit sichtbarem Grund, aber nur wo eine Wache
+# Faellt der Hook selbst aus (Ausnahme, nicht lesbare Eingabe, nicht lesbare Anmeldung): deny mit sichtbarem Grund, aber nur wo eine Wache
 # gestartet wuerde (run_in_background, Monitor, ScheduleWakeup) oder die Eingabe unlesbar ist; jeder andere Aufruf laeuft weiter. Grund: der
 # Verteiler wuerde bei einem Absturz sonst alle Shell-Aufrufe der Leitung sperren, ein stilles Durchlassen oeffnete die Luecke genau dort.
 # Ein Vordergrund-Aufruf laeuft trotzdem weiter und hinterlaesst den Fehler als Zeile in .local/wait_guard_errors.log (nicht still).
@@ -45,15 +45,11 @@ try {
   } catch { }
   $id = $env:CLAUDE_CODE_HOST_SESSION_ID
   if (-not $id) { exit 0 }
-  $isLead = $false
-  foreach ($d in ($dirs | Select-Object -Unique)) {
-    $lead = Join-Path $d 'lead_session.txt'
-    if (Test-Path -LiteralPath $lead) {
-      $first = @(Get-Content -LiteralPath $lead -ErrorAction Stop | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0]
-      if ($first -and $first -eq $id) { $isLead = $true }
-    }
-  }
-  if (-not $isLead) { exit 0 }
+  . (Join-Path $PSScriptRoot '..\..\scripts\lib\session_role.ps1')
+  $role = Get-SessionRole -MainRoot (Split-Path $dirs[-1] -Parent) -SessionId $id
+  if ($role.LeadError) { throw $role.LeadError }
+  # LeadClaim, nicht Role: Die Sperre bindet die Leitung zusaetzlich, sie gilt darum fuer jede Kennung, die eine Quelle als Leitung nennt.
+  if (-not $role.LeadClaim) { exit 0 }
 
   try { $j = $inp | ConvertFrom-Json -ErrorAction Stop } catch { Write-Deny ($FailMsg -f 'Eingabe nicht lesbar') }
   $tool = [string]$j.tool_name

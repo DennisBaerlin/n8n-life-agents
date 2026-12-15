@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# build_ui_review.ps1 -- Aufnahme einer Oberflaechen-Aenderung fuer die Freigabe des Owners (Skill /ui-task): Bilder in
+# build_ui_review.ps1 -- Aufnahme einer Oberflaechen-Aenderung fuer die Freigabe des Owners (Skill /build-ui): Bilder in
 # Handybreite, hell und dunkel, vorher und nachher (fuer Chat und Pruef-Agent). Mit -Page zusaetzlich eine Seite ohne Server,
 # die eine Session als privates Artefakt veroeffentlicht, wenn der Owner am Handy ist und localhost nicht sieht (Reserve; das
 # Markieren dort ist ungeprueft). Am Rechner markiert der Owner direkt im Browser-Bereich. Nur erfundene Werte: die Mini-App kommt
@@ -240,5 +240,5 @@ iframe { height: 620px; }
     [System.IO.File]::WriteAllText($out, $html, $Utf8NoBom)
     $mb = [Math]::Round((Get-Item $out).Length / 1MB, 1)
     if ($mb -ge 16) { throw "Seite zu gross fuer ein Artefakt: $mb MB (Grenze 16). Weniger Reiter mit -Screens aufnehmen." }
-    Write-Host "Seite: $out ($mb MB). Veroeffentlichen: Skill /ui-task." -ForegroundColor Cyan
+    Write-Host "Seite: $out ($mb MB). Veroeffentlichen: Skill /build-ui." -ForegroundColor Cyan
 }

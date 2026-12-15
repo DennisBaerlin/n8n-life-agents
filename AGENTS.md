@@ -51,7 +51,7 @@ No API credits are needed for any of this. The paid LLM suites need your own Ant
 ## How work gets done
 
 - Ceremony scales to the task: a one-sentence diff needs no plan. Blast-radius work (`fn_*`, schema,
-  workflows, build engine, provisioning, auth, new agent/tool) runs through the skill `/feature`:
+  workflows, build engine, provisioning, auth, new agent/tool) runs through the skill `/build-feature`:
   plan for owner approval → TDD (`tests/db/<pkg>/test_*.sql` first) → build → `/code-review high` → ship.
   Cycle and test matrix: root [CLAUDE.md](CLAUDE.md) → *Entwicklungszyklus*, *Testing / TDD-Workflow*.
 - New architecture or mechanism → `/arch-challenge` (one evidence-backed pass vs. established OSS patterns).

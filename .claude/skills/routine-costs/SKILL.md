@@ -9,7 +9,7 @@ Rahmen (Grenzen, Bericht, letzter Schritt): `/routine-common`. Der Telegram-Befe
 
 ## Harte Grenzen
 
-- **Nur lesend**, wie bei `/routine-live-findings`: Zugang aus der `.env` des Haupt-Checkouts (`LIVE_INSTANCE_*`; `DEV_INSTANCE_*` ist die Entwickler-Instanz und hier tabu, fehlt `LIVE_INSTANCE_*`, den Owner bitten), lesende Zugriffe zum Untersuchen erlaubt der Owner dauerhaft (`docs/reference/sessions.md` *Stehende Owner-Freigaben*). SQL und Mitschrift laufen über `.\scripts\live_read.ps1` (`-SqlFile <datei>`, `-Usage`), das vorher prüft, dass der Verbund läuft, und jede SQL-Sitzung mit `SET default_transaction_read_only = on;` beginnt. Kein Import (`core.fn_import_llm_usage` schreibt) und keine Änderung am System.
+- **Nur lesend**, wie bei `/routine-live-findings`: Zugang aus der `.env` des Haupt-Checkouts (`LIVE_INSTANCE_*`; `DEV_INSTANCE_*` ist die Entwickler-Instanz und hier tabu, fehlt `LIVE_INSTANCE_*`, den Owner bitten), lesende Zugriffe zum Untersuchen erlaubt der Owner dauerhaft (`config/standing-approvals.md`, Freigabe 4). SQL und Mitschrift laufen über `.\scripts\live_read.ps1` (`-SqlFile <datei>`, `-Usage`), das vorher prüft, dass der Verbund läuft, und jede SQL-Sitzung mit `SET default_transaction_read_only = on;` beginnt. Kein Import (`core.fn_import_llm_usage` schreibt) und keine Änderung am System.
 - Der Bericht ist privat (Beträge): nie ins Repo, nur privates Artefakt/Dokument im Konto des Owners. Host und Zugangsdaten nie in den Bericht.
 
 ## Kosten-Politik

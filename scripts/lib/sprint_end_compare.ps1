@@ -2,7 +2,6 @@
 # sprint_end_compare.ps1 -- vergleicht die Regeln am Rechner (config/process.json des Haupt-Checkouts) mit GitHub. Nur lesend und
 # ohne Anmeldung (github_public.ps1). Dot-sourcen; Einstieg scripts/dev/sprint_end_compare.ps1, Test daneben (_test).
 # Halb gelesene Regeln oder Umgebungen bei GitHub ergeben nur "unlesbar", nie Folge-Funde. Was anonym grundsaetzlich nicht lesbar ist, steht in Luecken.
-# Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
 . (Join-Path $PSScriptRoot 'sprint_end_common.ps1')
 . (Join-Path $PSScriptRoot 'github_public.ps1')
 
@@ -14,6 +13,8 @@ $SprintClosePullRequest = [ordered]@{
     required_approving_review_count = 'keine Freigabe'
     require_code_owner_review       = 'keine Freigabe durch den Code-Owner'
     require_last_push_approval      = 'keine Freigabe nach dem letzten Push'
+    # GitHub-Standard laut Doku, Vorschau; betrifft nur Copilot-Anfragen ohne Person. Soll: wahr.
+    require_extra_approval_for_unattributed_changes = 'keine weitere Freigabe für Änderungen ohne Person (Copilot)'
 }
 $SprintCloseGaps = @(
     'wer die Regeln umgehen darf (Ausnahmen)', 'Zahl der Deploy-Schlüssel', 'Namen der Umgebungs-Schlüssel', 'Rechte der Pakete im Register',
@@ -123,4 +124,33 @@ function Invoke-SprintCloseCompare {
     Compare-SprintCloseFiles $main $def (-not $NoFetch) $funde $unlesbar
 
     return [pscustomobject]@{ Findings = $funde.ToArray(); Unreadable = $unlesbar.ToArray(); Notes = $hinweise.ToArray(); Gaps = Get-SprintCloseGaps $def }
+}
+
+# Zeilen fuer Ausgabe und compare.txt im Archiv; eine Quelle, damit beide gleich sind.
+function Format-SprintCloseCompare($Result) {
+    "Regel-Abgleich: $($Result.Findings.Count) Fund(e), $($Result.Unreadable.Count) nicht lesbar."
+    foreach ($f in $Result.Findings) { "  FUND: $f" }
+    foreach ($u in $Result.Unreadable) { "  NICHT LESBAR: $u" }
+    foreach ($h in $Result.Notes) { "  Hinweis: $h" }
+    "  Nicht vergleichbar (ohne Anmeldung nicht lesbar): $($Result.Gaps -join '; ')."
+}
+
+# Nach dem Vergleich, nur mit $Record: Funde ins Backlog, dann die Ausgabe als compare.txt ins Archiv. Beides fuer sich: Ein unbekannter
+# Sprint verliert keine Funde, ein gescheitertes Backlog keine Ablage. Ohne $Record ist der Lauf eine Probe und legt keinen Teil der
+# Uebergabe ab (scripts/lib/sprint_end_archive.ps1 zaehlte ihn sonst als Vergleich des Sprint-Endes). -> Code (Get-SprintCloseExitCode, 2 bei jedem Fehler) und Lines.
+function Complete-SprintCloseCompare($Result, [string]$Main, [string]$Sprint, [bool]$Record, [string]$BacklogFile) {
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $out = @(Format-SprintCloseCompare $Result)
+    foreach ($l in $out) { $lines.Add($l) }
+    $code = Get-SprintCloseExitCode $Result.Findings.Count $Result.Unreadable.Count
+    if ($Record -and $Result.Findings.Count) {
+        try { Add-SprintCloseFindings @($Result.Findings | ForEach-Object { "Regel-Abgleich: $_" }) $Main $BacklogFile | ForEach-Object { $lines.Add("$_") } }
+        catch { $lines.Add("NICHT INS BACKLOG: $($_.Exception.Message)"); $code = 2 }
+    }
+    if (-not $Record) { $lines.Add('Probe: nicht abgelegt; für die Übergabe mit -Record.') }
+    else {
+        try { $lines.Add("Abgelegt: $(Save-SprintCloseArchiveText $Main $Sprint 'compare.txt' $out)") }
+        catch { $lines.Add("NICHT ABGELEGT: $($_.Exception.Message)"); $code = 2 }
+    }
+    return [pscustomobject]@{ Code = $code; Lines = $lines.ToArray() }
 }

@@ -1,22 +1,27 @@
 ﻿#Requires -Version 7.6
-# lage.ps1 -- Lage beim Laden von /coordinate und /leitung, eingespielt per !`...` im Skill (laeuft vor dem Modell, ohne
+# lage.ps1 -- Lage beim Laden von /sprint-lead, eingespielt per !`...` im Skill (laeuft vor dem Modell, ohne
 # PreToolUse-Hooks, deshalb nur lesend). Ohne -Lead: Groesse der Stand-Datei (Warnung ueber -WarnKb) plus die Abschnitte
-# `## Sperren` und `## Merge-Reihenfolge`. Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
-# Haupt-Checkouts, CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs, offene Funde des
+# `## Sprint-Umfang`, `## Arbeitspakete` und `## Offene Fragen an den Owner` (Form: scripts/dev/notes_check.ps1). Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
+# Haupt-Checkouts samt roter Zeile bei fremdem core.worktree in der gemeinsamen .git/config (Get-SharedWorktreeConfig,
+# scripts/lib/git_sandbox.ps1), rote Zeile je Sperr-Datei (Zone aus config/process.json von HEAD), die im Haupt-Checkout von HEAD
+# abweicht (scripts/lib/process.ps1 Test-ProtectedPath) oder dort committet ist, aber nicht auf origin/main (origin/main...HEAD, ohne
+# fetch), Warnzeile "vorspulen" im Kopf der Lage fuer Sperr-Dateien, die nur auf origin/main neu sind; ignorierte Dateien (etwa
+# .claude/settings.local.json, die Haken ein- und ausschalten kann) sieht der Abschnitt nicht, "keine Sperr-Datei weicht ab"
+# verspricht nichts ueber lokale Einstellungen; CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Funde des
 # Backlogs (Format scripts/lib/backlog.ps1; eilige alle, sonst die juengsten -MaxFunde; Routinen melden dorthin), die Auslastung
 # (scripts/dev/auslastung.ps1: GitHub wartet/laeuft/Plaetze, lokal frei und Platz fuer Sessions; Warnung unter -MinFreeGb: dann
-# kein neues lokales Substrat, keine weitere bauende Session, /leitung Abschnitt 2)
+# kein neues lokales Substrat, keine weitere bauende Session)
 # und der letzte Lauf der geplanten Aufgabe prozess-check (Warnung ab 8 Tagen oder ohne Abschluss; scripts/lib/routine_run.ps1) und die Wach-Sperre
 # (Warnung, wenn ihre Fehlerdatei .local/wait_guard_errors.log in den letzten 24 Stunden beschrieben wurde: der Hook ist ausgefallen, sonst sieht es niemand).
 # Vertrag: Exit-Code immer 0 -- ein Fehler-Exit bricht das Laden des ganzen Skills ab (Claude-Code-Doku "skills",
 # Abschnitt "Inject dynamic context"); jeder Teil faengt seine Fehler selbst und meldet sie als Zeile.
 #
-# Usage:  .\scripts\dev\lage.ps1            Sperren + Merge-Reihenfolge (jede Session)
+# Usage:  .\scripts\dev\lage.ps1            Abschnitte des Stands (jede Session)
 #         .\scripts\dev\lage.ps1 -Lead      volle Lage der Leitung
-#         Quellen-Parameter (-StandFile, -BefundFile, -BacklogFile, -WatchScript, -CiScript, -AuslastungScript, -GitRoot, -FreeGb, -AppRoot, -TaskDir, -WaitLog) nur fuer den Test: scripts/dev/lage_test.ps1.
+#         Quellen-Parameter (-StandFile, -BacklogFile, -WatchScript, -CiScript, -AuslastungScript, -GitRoot, -FreeGb, -AppRoot, -TaskDir, -WaitLog) nur fuer den Test: scripts/dev/lage_test.ps1.
 param(
     [switch]$Lead,
-    [string]$StandFile, [string]$BefundFile, [string]$BacklogFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$AppRoot, [string]$TaskDir, [string]$WaitLog, [string]$AuslastungScript,
+    [string]$StandFile, [string]$BacklogFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$AppRoot, [string]$TaskDir, [string]$WaitLog, [string]$AuslastungScript,
     [int]$WarnKb = 15, [int]$MaxLines = 40, [int]$MaxFunde = 15, [double]$MinFreeGb = 2.5, [double]$FreeGb = -1
 )
 
@@ -26,11 +31,10 @@ trap { Write-Output "FEHLER im Lage-Skript: $($_.Exception.Message)"; exit 0 }
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 $main = $null
-if (-not ($StandFile -and $BefundFile -and $GitRoot)) {
+if (-not ($StandFile -and $BacklogFile -and $GitRoot)) {
     try { $main = Split-Path -Parent ((git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir).Trim()) } catch { $main = $null }
 }
 if (-not $StandFile -and $main) { $StandFile = Join-Path $main '.claude\plans\leitung-stand.md' }
-if (-not $BefundFile -and $main) { $BefundFile = Join-Path $main '.local\befund-eingang.md' }
 if (-not $BacklogFile -and $main) { $BacklogFile = Join-Path $main '.local\BACKLOG.md' }
 if (-not $GitRoot -and $main) { $GitRoot = $main }
 if (-not $WaitLog -and $main) { $WaitLog = Join-Path $main '.local\wait_guard_errors.log' }
@@ -38,7 +42,7 @@ if (-not $WatchScript) { $WatchScript = Join-Path $PSScriptRoot 'session_watch.p
 if (-not $CiScript) { $CiScript = Join-Path $PSScriptRoot '..\check_ci_status.ps1' }
 if (-not $AuslastungScript) { $AuslastungScript = Join-Path $PSScriptRoot 'auslastung.ps1' }
 
-# Ueberschrift genau so oder mit Klammerzusatz (Vorlage /leitung Abschnitt 5); "## " in einem Code-Block ist keine Ueberschrift.
+# Ueberschrift genau so oder mit Klammerzusatz (Form: scripts/dev/notes_check.ps1); "## " in einem Code-Block ist keine Ueberschrift.
 function Get-Section([string[]]$lines, [string]$head) {
     $out = @(); $in = $false; $fence = $false
     $re = '^## ' + [regex]::Escape($head) + '(\s+\(.*\))?\s*$'
@@ -67,21 +71,84 @@ function Invoke-Part([string]$label, [string]$path, [string[]]$extra) {
     $global:LASTEXITCODE = 0
 }
 
+# Die Haken laden Sperr-Dateien so, wie sie im Haupt-Ordner auf der Platte liegen: Eine Abweichung von HEAD gilt sofort fuer alle
+# Sessions, ohne Commit, ratchet und Anfrage. Nur melden. Die Zone kommt aus config/process.json von HEAD, damit eine geaenderte oder
+# geloeschte Ablauf-Datei auf der Platte die Meldung nicht abschaltet.
+# Rueckgabe: Lines (Abschnitt, Rot zuerst) und Head (Zeile "vorspulen" fuer den Kopf der Lage: Bis dahin laden alle Sessions alte Sperren).
+function Get-LockFileState {
+    $out = [System.Collections.Generic.List[string]]::new(); $head = [System.Collections.Generic.List[string]]::new()
+    try {
+        . (Join-Path $PSScriptRoot '..\lib\process.ps1')
+        $zoneText = (& git -C $GitRoot show 'HEAD:config/process.json' 2>$null) -join "`n"
+        if ($LASTEXITCODE -ne 0 -or -not $zoneText) { throw 'config/process.json in HEAD nicht lesbar' }
+        $pdef = $zoneText | ConvertFrom-Json
+        $raw = (& git -C $GitRoot status --porcelain=v1 -z --untracked-files=all 2>$null) -join ''
+        if ($LASTEXITCODE -ne 0) { throw 'git status nicht lesbar' }
+        $tok = @($raw -split "`0" | Where-Object { $_ })
+        $paths = [System.Collections.Generic.List[string]]::new()
+        for ($i = 0; $i -lt $tok.Count; $i++) {
+            $paths.Add($tok[$i].Substring(3))
+            # Umbenannt oder kopiert: der alte Name folgt als eigener Eintrag.
+            if ($tok[$i].Substring(0, 2) -match '[RC]' -and $i + 1 -lt $tok.Count) { $i++; $paths.Add($tok[$i]) }
+        }
+        # Ein Pfad, den Test-ProtectedPath nicht beurteilen kann, zaehlt als Sperr-Datei.
+        $defs = @($pdef)
+        $inZone = { param([string]$p) foreach ($d in $defs) { try { if (Test-ProtectedPath $p $d) { return $true } } catch { return $true } }; return $false }
+        $list = { param($h) (($h | Select-Object -First 10) -join ', ') + $(if ($h.Count -gt 10) { ' ...' } else { '' }) }
+        $red = [System.Collections.Generic.List[string]]::new(); $rest = [System.Collections.Generic.List[string]]::new()
+        $hits = @($paths | Select-Object -Unique | Where-Object { & $inZone $_ })
+        if ($hits.Count) {
+            $red.Add(("ROT: {0} Sperr-Datei(en) weichen im Haupt-Ordner von HEAD ab und gelten so schon fuer alle Sessions: {1}. Ansehen: git -C <haupt-ordner> diff HEAD -- <datei>; eine gewollte Aenderung kommt ueber einen Zweig und main." -f $hits.Count, (& $list $hits)))
+        } else { $rest.Add('(keine Sperr-Datei weicht von HEAD ab)') }
+        # Abgleich mit origin/main ohne fetch: Ein lokaler Commit auf main oder ein anderer Zweig laedt fuer alle Sessions Sperren, die auf
+        # origin/main nicht stehen, bei sauberer Platte. Drei Punkte trennen die Ursache: origin/main...HEAD sind nur die eigenen
+        # Aenderungen seit dem gemeinsamen Stand (rot), HEAD...origin/main nur die neuen auf origin/main (vorspulen, nicht rot).
+        try {
+            $null = & git -C $GitRoot rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}' 2>$null
+            if ($LASTEXITCODE -ne 0) { throw 'origin/main fehlt' }
+            # Was origin/main neu in die Zone nimmt, ist dort schon eine Sperre: die Zone von origin/main zaehlt mit.
+            $oz = (& git -C $GitRoot show 'refs/remotes/origin/main:config/process.json' 2>$null) -join "`n"
+            if ($LASTEXITCODE -eq 0 -and $oz) { try { $defs += ($oz | ConvertFrom-Json) } catch { } }
+            $diffNames = {
+                param([string]$range)
+                $n = @(& git -C $GitRoot diff --name-only --no-renames -z $range 2>$null)
+                if ($LASTEXITCODE -ne 0) { throw "git diff $range nicht lesbar" }
+                return , @(($n -join '') -split "`0" | Where-Object { $_ } | Select-Object -Unique | Where-Object { & $inZone $_ })
+            }
+            $own = & $diffNames 'refs/remotes/origin/main...HEAD'
+            $new = & $diffNames 'HEAD...refs/remotes/origin/main'
+            if ($own.Count) {
+                $br = "$(& git -C $GitRoot rev-parse --abbrev-ref HEAD 2>$null)".Trim()
+                $red.Add(("ROT: {0} Sperr-Datei(en) sind im Haupt-Ordner (Zweig {1}) committet, aber nicht auf origin/main, und gelten so schon fuer alle Sessions: {2}. Ansehen: git -C <haupt-ordner> log origin/main..HEAD -- <datei>; eine gewollte Aenderung kommt ueber einen Zweig und main." -f $own.Count, $br, (& $list $own)))
+            } else { $rest.Add('(keine eigene Sperr-Aenderung gegenueber origin/main)') }
+            if ($new.Count) {
+                $head.Add(("ACHTUNG: Hauptstand hat neue Sperren, im Haupt-Ordner noch nicht geladen: vorspulen. Bis dahin laden alle Sessions die alten Fassungen. Befehle: git -C <haupt-ordner> fetch origin main; git -C <haupt-ordner> merge --ff-only origin/main. {0} Datei(en): {1}" -f $new.Count, (& $list $new)))
+            }
+        } catch { $rest.Add("Abgleich mit origin/main nicht beurteilbar: $($_.Exception.Message)") }
+        # Rot zuerst, damit die erste Zeile des Abschnitts nie "keine Abweichung" sagt, wenn eine besteht.
+        foreach ($l in @($red) + @($rest)) { $out.Add($l) }
+    } catch { $out.Add("Sperr-Dateien im Haupt-Ordner nicht beurteilbar: $($_.Exception.Message)") }
+    $global:LASTEXITCODE = 0
+    return [pscustomobject]@{ Lines = @($out); Head = @($head) }
+}
+
+$lockState = if ($Lead) { Get-LockFileState } else { [pscustomobject]@{ Lines = @(); Head = @() } }
 Write-Output "## Lage ($(Get-Date -Format 'yyyy-MM-dd HH:mm'))"
+foreach ($l in $lockState.Head) { Write-Output $l }
 try {
     if (-not $StandFile -or -not (Test-Path -LiteralPath $StandFile -PathType Leaf)) {
-        Write-Output 'keine Stand-Datei: es gibt keine Leitung (/coordinate Abschnitt 2).'
+        Write-Output 'keine Stand-Datei: es gibt keine Leitung (/sprint-lead Abschnitt 5).'
     } else {
         $kb = (Get-Item -LiteralPath $StandFile).Length / 1KB
         $size = '{0:N1} KB' -f $kb
         if ($kb -gt $WarnKb) {
-            Write-Output "Stand-Datei $size -- WARNUNG: ueber $WarnKb KB. Datiertes (Verlauf, erledigte Merges, Verbesserungen) gehoert ins Tagebuch .claude/plans/leitung-journal.md (/leitung Abschnitt 5)."
+            Write-Output "Stand-Datei $size -- WARNUNG: ueber $WarnKb KB. Datiertes (Verlauf, Erledigtes) gehoert ins Tagebuch .claude/sprint/tagebuch.md (/sprint-lead Abschnitt 5)."
         } else { Write-Output "Stand-Datei $size" }
         $lines = [IO.File]::ReadAllText($StandFile, $Utf8) -split "\r?\n"
-        Write-Output '### Sperren'
-        Write-Capped (Get-Section $lines 'Sperren')
-        Write-Output '### Merge-Reihenfolge'
-        Write-Capped (Get-Section $lines 'Merge-Reihenfolge')
+        foreach ($sec in 'Sprint-Umfang', 'Arbeitspakete', 'Offene Fragen an den Owner') {
+            Write-Output "### $sec"
+            Write-Capped (Get-Section $lines $sec)
+        }
     }
 } catch { Write-Output "Stand-Datei nicht lesbar: $($_.Exception.Message)" }
 
@@ -120,14 +187,19 @@ if ($Lead) {
         }
     } catch { Write-Output 'git status nicht lesbar' }
     $global:LASTEXITCODE = 0
-    Invoke-Part 'CI-Ampel (still = gruen)' $CiScript @('-Hook')
-    Write-Output '### Befund-Eingang: offen'
+    # Ein fremder core.worktree lenkt git in jedem Ordner ohne eigenen Eintrag auf diesen Ordner; nur melden, entfernen tut git_config_guard.
+    Write-Output '### Gemeinsame git-Konfiguration'
     try {
-        if ($BefundFile -and (Test-Path -LiteralPath $BefundFile -PathType Leaf)) {
-            $rows = @([IO.File]::ReadAllText($BefundFile, $Utf8) -split "\r?\n" | Where-Object { $_ -match '\|\s*neu\b[^|]*\|\s*$' })
-            if ($rows.Count) { $rows | ForEach-Object { Write-Output $_ } } else { Write-Output '(nichts neu)' }
-        } else { Write-Output '(kein Befund-Eingang)' }
-    } catch { Write-Output "Befund-Eingang nicht lesbar: $($_.Exception.Message)" }
+        . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+        $c = Get-SharedWorktreeConfig $GitRoot
+        Write-Output $(if ($c.Value) { "ROT: core.worktree = $($c.Value) in $($c.ConfigPath); entfernen: .\scripts\git_config_guard.ps1" }
+            elseif ($c.Skipped) { "(nicht beurteilt: $($c.Skipped))" } else { '(kein fremder core.worktree)' })
+    } catch { Write-Output "Gemeinsame git-Konfiguration nicht lesbar: $($_.Exception.Message)" }
+    $global:LASTEXITCODE = 0
+    Write-Output '### Sperr-Dateien im Haupt-Ordner'
+    foreach ($l in $lockState.Lines) { Write-Output $l }
+    $global:LASTEXITCODE = 0
+    Invoke-Part 'CI-Ampel (still = gruen)' $CiScript @('-Hook')
     Write-Output '### Backlog: offene Funde'
     try {
         if ($BacklogFile -and (Test-Path -LiteralPath $BacklogFile -PathType Leaf)) {

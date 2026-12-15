@@ -2,7 +2,6 @@
 # sprint_way_test.ps1 -- prueft den Weg eines Arbeitspakets (scripts/lib/sprint_way.ps1) gegen die echte Ablauf-Datei: kleiner und
 # normaler Weg je Art, riskant, added nur fuer neue Dateien, Beleg-Pflicht je when, Umfang einer Code-Pruefung, Plan-Zeilen und die
 # Aufloesung der Brief-Muster gegen einen Commit (Wegwerf-Repo). Kein Docker, kein Netz.
-# gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\sprint_way_test.ps1 [-ProcessFile <datei>]   Exit-Code = Anzahl roter Faelle.
 #        -ProcessFile: Ablauf-Datei statt config/process.json, etwa eine Kopie mit way und surfaces, solange der Stand sie nicht traegt.
 param([string]$ProcessFile)
@@ -47,8 +46,19 @@ $w = Get-W @(F 'docs/site/content/seite.md')  # lint-ignore: erfundener Pfad
 Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and -not $w.StateTable -and ($w.Checks -join ',') -eq 'code,sicht') '13_doku_seite_ohne_zustands_tabelle'
 $w = Get-W @(F 'scripts/dev/answer_guard.ps1')
 Assert-That ((Get-KindNames $w) -eq 'regeln' -and -not $w.Risky) '14_regeln_aus_zone'
-$w = Get-W @(F 'scripts/dev/answer_guard_test.ps1')
-Assert-That (-not $w.Normal) '15_zone_ausnahme_test'
+# Ein Test ausserhalb der Zone, aus der Ablauf-Datei bestimmt: Ein fest genannter wandert sonst mit jeder Zonen-Erweiterung hinein.
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$tests = [System.Collections.Generic.List[string]]::new([string[]]@(& git -C $repoRoot ls-files ':(glob)scripts/dev/*_test.ps1'))
+$tests.Sort([System.StringComparer]::Ordinal)
+$freeTest = $null
+foreach ($t in $tests) { if (-not (Test-ProtectedPath $t $def)) { $freeTest = $t; break } }
+Assert-That ([bool]$freeTest) '15_vorbedingung_freier_test_gefunden'
+$w = Get-W @(F "$freeTest")
+Assert-That (-not $w.Normal) "15_zone_ausnahme_test ($freeTest)"
+$zoneTest = $null
+foreach ($t in $tests) { if (Test-ProtectedPath $t $def) { $zoneTest = $t; break } }
+$w = Get-W @(F "$zoneTest")
+Assert-That ($zoneTest -and $w.Normal -and (Get-KindNames $w) -eq 'regeln') "15b_test_in_der_zone_normaler_weg ($zoneTest)"
 $w = Get-W @(F 'Packages/Finance/DB/x.sql')  # lint-ignore: erfundener Pfad
 Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'datenbank') '16_gross_klein_egal'
 $w = Get-W @()
@@ -82,8 +92,14 @@ if ($bad.Count) { Write-Host "         falsch: $($bad -join ', ')" }
 $repoKnown = [System.Collections.Generic.HashSet[string]]::new([string[]]@(& git -C (Join-Path $PSScriptRoot '..\..') -c core.quotepath=false ls-tree -r --name-only HEAD), [System.StringComparer]::OrdinalIgnoreCase)
 $w = Get-W @([pscustomobject]@{ Path = 'packages/core/build/workflows/tools/*.ps1'; Status = 'A'; Glob = $true; Known = $repoKnown })
 Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'ablaeufe,werkzeug') '26c_muster_fuer_neues_werkzeug'
-$w = Get-W @([pscustomobject]@{ Path = 'scripts/dev/sprint_*.ps1'; Status = 'A'; Glob = $true; Known = $repoKnown })
+$neuGlob = 'scripts/dev/neu_werkzeug_*.ps1'  # lint-ignore: erfundenes Muster
+$zoneHit = @((Get-ProtectedZone $def).include.path | Where-Object { $_ -and (Test-SprintMatch $neuGlob @("$_") $true $repoKnown) })
+Assert-That (-not $zoneHit.Count) "26d_vorbedingung_kein_zonen_eintrag ($($zoneHit -join ', '))"
+$w = Get-W @([pscustomobject]@{ Path = $neuGlob; Status = 'A'; Glob = $true; Known = $repoKnown })
 Assert-That (-not $w.Normal) '26d_muster_ohne_zone_eintrag_kleiner_weg'
+# Ein Muster, das nur schon vorhandene Zonen-Dateien trifft (einzeln genannt), macht keinen normalen Weg: Vorhandenes kennt der Commit.
+$w = Get-W @([pscustomobject]@{ Path = 'scripts/dev/docker_*.ps1'; Status = 'A'; Glob = $true; Known = $repoKnown })
+Assert-That (-not $w.Normal) '26f_muster_trifft_nur_vorhandene_zonen_dateien_kleiner_weg'
 $known = [System.Collections.Generic.HashSet[string]]::new([string[]]@('scripts/dev/alt_guard.ps1'), [System.StringComparer]::OrdinalIgnoreCase)  # lint-ignore: erfundener Pfad
 Assert-That ((Test-SprintMatch 'scripts/dev/*.ps1' @('scripts/dev/neu_guard.ps1') $true $known) -and -not (Test-SprintMatch 'scripts/dev/*.ps1' @('Scripts/dev/alt_guard.ps1') $true $known) -and -not (Test-SprintMatch 'docs/*.md' @('scripts/dev/neu_guard.ps1') $true $known)) '26e_einzelner_pfad_nur_wenn_neu'  # lint-ignore: erfundene Pfade
 

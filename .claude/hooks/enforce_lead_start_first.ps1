@@ -33,7 +33,7 @@ foreach ($d in ($dirs | Select-Object -Unique)) {
 }
 if (-not $isLead -or $startsDone) { exit 0 }
 
-$reason = 'UNTERAGENT GESPERRT: Die Leitung hat noch keine Unter-Session gestartet. Nach einer Unteragenten-Meldung verweigert die App start_session bis zur naechsten getippten Owner-Nachricht. Erst Zuschnitt und Start-Frage in einem Zug, Inhalte selbst per Grep/Read pruefen, Sessions starten und registrieren (register_sub_session.ps1 -Id). Laeuft dieser Sprint ohne Unter-Sessions: .\scripts\register_sub_session.ps1 -NoStarts (Skill /leitung Abschnitt 2).'
+$reason = 'UNTERAGENT GESPERRT: Die Leitung hat noch keine Unter-Session gestartet. Nach einer Unteragenten-Meldung verweigert die App start_session bis zur naechsten getippten Owner-Nachricht. Erst Zuschnitt und Start-Frage in einem Zug, Inhalte selbst per Grep/Read pruefen, Sessions starten und registrieren (register_sub_session.ps1 -Id). Laeuft dieser Sprint ohne Unter-Sessions: .\scripts\register_sub_session.ps1 -NoStarts (Skill /sprint-lead Abschnitt 2).'
 $out = @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = $reason } } | ConvertTo-Json -Compress -Depth 5
 [Console]::Out.Write($out)
 exit 0

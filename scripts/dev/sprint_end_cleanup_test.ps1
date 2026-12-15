@@ -3,7 +3,6 @@
 # Aufraeum-Karte (sprint_end_cleanup_card.ps1) an einem Wegwerf-Repo mit Ordnern, die stehen bleiben muessen. Erfundene
 # Sessions und Staende, ohne Netz und Docker.
 # Usage: .\scripts\dev\sprint_end_cleanup_test.ps1   Exit-Code = Anzahl roter Faelle.
-# gate: manual (Verdrahtung mit G1; dann entfaellt diese Zeile)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
@@ -66,6 +65,9 @@ try {
     Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/main', 'HEAD')
     Write-SandboxFile '.env' 'KEY=erfunden'
     Write-SandboxFile '.claude/plans/leitung-stand.md' "# Stand`nSprint: S99`nSprint-Start: 2030-01-01 10:00`n`n## Sperren`n- feat/gesperrt nie anfassen (erfunden)`n`n## Notizen`nbleibt: feat/behalten (erfunden)`n"
+    $listFile = Join-Path $sandbox '.local\protected-branches.txt'
+    $list = "# erfundene Liste`nfeat/geschuetzt | erfundener Grund`nFEAT/Gross | anders geschrieben`nfeat/ohnestrich`nfeat/multi-a | erfunden`nlocal_geschuetzt | erfundene Session`n"
+    Set-BoxFile $listFile $list
     Add-Session 'local_leitung' '' 'main' $false 'die Leitung'
 
     $clean = Add-Worktree 'sauber'
@@ -108,6 +110,65 @@ try {
     Check 'Haupt-Checkout wird abgelehnt' ($r.Code -eq 1 -and (Test-Path (Join-Path $sandbox 'a.txt'))) "(Exit $($r.Code): $($r.Text))"
     $r = Invoke-Remove (Join-Path $box 'gibtsnicht') -Remove
     Check 'fremder Pfad wird abgelehnt' ($r.Code -eq 1) "(Exit $($r.Code): $($r.Text))"
+
+    Write-Host 'Private Liste geschuetzter Zweige (Stand ohne ## Sperren):'
+    $standFile = Join-Path $sandbox '.claude\plans\leitung-stand.md'
+    $standOld = [System.IO.File]::ReadAllText($standFile)
+    Set-BoxFile $standFile "# Stand`nSprint: S99`nSprint-Start: 2030-01-01 10:00`nbleibt: feat/behalten (erfunden)`n`n## Offene Fragen an den Owner`n- erfunden`n"
+    $d = Add-Worktree 'geschuetzt'
+    Set-BoxFile $listFile ($list -replace '(?m)^feat/geschuetzt \|.*\n', '')
+    $r = Invoke-Remove $d
+    Check 'Gegenprobe: derselbe Zweig ohne Listen-Eintrag waere entfernbar' ($r.Code -eq 0 -and $r.Text -like '*Probelauf*feat/geschuetzt*') "(Exit $($r.Code): $($r.Text))"
+    Set-BoxFile $listFile $list
+    Assert-Kept 'nur in der Liste, nicht im Stand' $d '*protected-branches*' 'feat/geschuetzt'
+    $d = Add-Worktree 'gross'
+    Assert-Kept 'andere Gross-/Kleinschreibung schuetzt' $d '*protected-branches*' 'feat/gross'
+    $d = Add-Worktree 'ohnestrich'
+    Assert-Kept 'Zeile ohne | schuetzt' $d '*protected-branches*' 'feat/ohnestrich'
+    $d = Add-Worktree 'geschuetzt-x'
+    $r = Invoke-Remove $d
+    Check 'Name nur als Teilstueck: schuetzt nicht' ($r.Code -eq 0 -and $r.Text -notlike '*protected-branches*') "(Exit $($r.Code): $($r.Text))"
+    Move-Item $listFile "$listFile.weg"
+    Assert-Kept 'ohne Liste bleibt alles' $d '*protected-branches.txt fehlt*' 'feat/geschuetzt-x'
+    Set-BoxFile $listFile ''
+    Assert-Kept 'leere Datei (0 Byte) gilt als fehlend' $d '*protected-branches.txt fehlt*' 'feat/geschuetzt-x'
+    [System.IO.File]::WriteAllBytes($listFile, [byte[]](0xEF, 0xBB, 0xBF))
+    Assert-Kept 'nur BOM gilt als fehlend' $d '*protected-branches.txt fehlt*' 'feat/geschuetzt-x'
+    Set-BoxFile $listFile "`n   `n"
+    Assert-Kept 'nur Leerraum gilt als fehlend' $d '*protected-branches.txt fehlt*' 'feat/geschuetzt-x'
+    Set-BoxFile $listFile "# keine`n"
+    $r = Invoke-Remove $d
+    Check 'nur Kommentare: nichts geschuetzt' ($r.Code -eq 0) "(Exit $($r.Code): $($r.Text))"
+    Remove-Item -LiteralPath $listFile; Move-Item "$listFile.weg" $listFile
+
+    Write-Host 'Mehrere Ordner in einem Aufruf:'
+    $a = Add-Worktree 'multi-a'; $b = Add-Worktree 'multi-b'
+    $r = Invoke-Remove "$a,$b"
+    Check 'Probelauf: Exit 1, a bleibt, b waere entfernbar' ($r.Code -eq 1 -and $r.Text -like "*BLEIBT: *multi-a*" -and $r.Text -like '*Probelauf*multi-b*' -and (Test-Path $b)) "(Exit $($r.Code): $($r.Text))"
+    $r = Invoke-Remove "$a,$b" -Remove
+    Check 'mit -Remove: b weg, a steht noch' ($r.Code -eq 1 -and -not (Test-Path $b) -and (Test-Path $a) -and (Test-Branch 'feat/multi-a')) "(Exit $($r.Code): $($r.Text))"
+    $c = Add-Worktree 'multi-c'; $e = Add-Worktree 'multi-e'
+    $r = Invoke-Remove "$c,$e"
+    Check 'Gegenprobe beide frei: Exit 0' ($r.Code -eq 0 -and $r.Text -like '*multi-c*' -and $r.Text -like '*multi-e*') "(Exit $($r.Code): $($r.Text))"
+    $r = Invoke-Remove "$(Join-Path $box 'gibtsnicht'),$c"
+    Check 'fremder Pfad haelt den freien Ordner nicht auf' ($r.Code -eq 1 -and $r.Text -like '*Probelauf*multi-c*') "(Exit $($r.Code): $($r.Text))"
+    $r = Invoke-Remove "$c,$c\" -Remove
+    Check 'derselbe Ordner zweimal genannt: einmal entfernt, Exit 0' ($r.Code -eq 0 -and -not (Test-Path $c) -and @([regex]::Matches($r.Text, 'ENTFERNT')).Count -eq 1) "(Exit $($r.Code): $($r.Text))"
+    $k = Join-Path $box 'wt\mit,komma'
+    Invoke-SandboxGit @('worktree', 'add', '-q', '-b', 'feat/komma', $k)
+    $r = Invoke-Remove $k
+    Check 'vorhandener Ordner mit Komma im Namen bleibt ein Ordner' ($r.Code -eq 0 -and $r.Text -like '*Probelauf*mit,komma*') "(Exit $($r.Code): $($r.Text))"
+    $m = Add-Worktree 'mit'; $f = Add-Worktree 'frei'
+    $r = Invoke-Remove "$k,$f" -Remove
+    Check 'Komma-Liste mit Ordner-Namen mit Komma: Fehler, nichts entfernt' ($r.Code -eq 2 -and $r.Text -like '*voller Pfad*' -and (Test-Path $m) -and (Test-Path $k) -and (Test-Path $f)) "(Exit $($r.Code): $($r.Text))"
+    $used = @(@(Get-PSDrive -PSProvider FileSystem | ForEach-Object Name) + @([System.IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name.Substring(0, 1) }))
+    $drive = @([char[]](90..68) | ForEach-Object { "$_" } | Where-Object { $used -notcontains $_ })[0]
+    if ($drive) {
+        $r = Invoke-Remove "${drive}:\gibtsnicht,$f" -Remove
+        Check 'Stueck auf fehlendem Laufwerk: Fehler dafuer, der freie Ordner ist trotzdem weg' ($r.Code -eq 2 -and $r.Text -like "*FEHLER: ${drive}:*" -and -not (Test-Path $f)) "(Exit $($r.Code): $($r.Text))"
+    } else { Write-Host '  [SKIP] fehlendes Laufwerk: kein Buchstabe D bis Z frei' }
+    Set-BoxFile $standFile $standOld
+
     $outside = Join-Path $box 'aussen'; Set-BoxFile (Join-Path $outside 'wichtig.txt') 'bleibt'
     $d = Add-Worktree 'verknuepft'
     New-Item -ItemType Junction -Path (Join-Path $d 'node_modules') -Target $outside | Out-Null
@@ -144,8 +205,10 @@ try {
     Assert-Kept 'Zweig nur ueber die Session-Liste bekannt' $d '*feat/anders*' 'feat/anders'
 
     Write-Host 'Karte zeigt nur an:'
-    Set-BoxFile (Join-Path $sandbox '.claude\lead_session.txt') "local_leitung`n"
+    Set-BoxFile (Join-Path $sandbox '.claude\sprint\lead.json') '{ "id": "local_leitung", "sprint": "s1", "since": "2026-01-01T00:00:00Z" }'
     Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/integ/alt', 'feat/voraus')
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/feat/geschuetzt', 'feat/geschuetzt')
+    Add-Session 'local_geschuetzt' '' '' $false 'geschuetzt laut Liste'
     $before = @(& git -C $sandbox worktree list --porcelain) -join "`n"
     $out = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $karte -MainRoot $sandbox -AppRoot $app -NoFetch) -join "`n"
     $code = $LASTEXITCODE
@@ -155,13 +218,37 @@ try {
     Check 'Zweig mit Ordner ist als solcher erkennbar' ($out -match '(?m)^- feat/offen: eingespielt, hat noch einen Arbeitsordner') "($out)"
     Check 'Sammel-Zweig mit offenem Commit wird nicht als erledigt gezeigt' ($out -match '(?m)^- integ/alt: 1 Commit') "($out)"
     Check 'nichts veraendert' ((@(& git -C $sandbox worktree list --porcelain) -join "`n") -ceq $before)
+    Check 'Liste: Zweig lokal und bei GitHub bleibt' (@([regex]::Matches($out, '(?m)^- feat/geschuetzt: bleibt -- .*protected-branches')).Count -eq 2) "($out)"
+    Check 'Liste: Session bleibt' ($out -match '(?m)^- .*\(local_geschuetzt\).* -- bleibt: .*protected-branches') "($out)"
+    $saved = Join-Path $archive 'cleanup.txt'
+    $shown = ($out -split "`n" | Where-Object { $_ -notlike 'Abgelegt: *' }) -join "`n"
+    Check 'Liste liegt als cleanup.txt im Archiv, gleich der Anzeige' ((Test-Path $saved) -and [System.IO.File]::ReadAllText($saved) -ceq "$shown`n" -and $out -like "*Abgelegt: *cleanup.txt") "($out)"
+    Move-Item $listFile "$listFile.weg"
+    $out = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $karte -MainRoot $sandbox -AppRoot $app -NoFetch) -join "`n"
+    Check 'ohne Liste: erste Zeile sagt es, kein Ordner entfernbar' (($out -split "`n")[0] -like '*protected-branches.txt*fehlt*' -and $out -notmatch '(?m)^- \S+: entfernbar') "($out)"
+    Check 'andere Liste: cleanup~2.txt, die erste bleibt' ((Test-Path (Join-Path $archive 'cleanup~2.txt')) -and [System.IO.File]::ReadAllText($saved) -ceq "$shown`n") "($out)"
+    $null = & $pwsh -NoProfile -ExecutionPolicy Bypass -File $karte -MainRoot $sandbox -AppRoot $app -NoFetch
+    Check 'gleiche Liste noch einmal: keine dritte Datei' (-not (Test-Path (Join-Path $archive 'cleanup~3.txt')))
+    Move-Item "$listFile.weg" $listFile
 
     . (Join-Path $PSScriptRoot '..\lib\sprint_end_cleanup.ps1')
     $d = Add-Worktree 'eigen'
-    $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions (Get-SprintEndSessions $sandbox $app) -StandText '' -Audit (Get-SprintCloseAudit $sandbox) -OwnDir $d
+    $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions (Get-SprintEndSessions $sandbox $app) -StandText '' -Audit (Get-SprintCloseAudit $sandbox @($d)) -OwnDir $d
     Check 'der eigene Ordner wird abgelehnt' (@($u.Reasons | Where-Object { $_ -like '*eigene*' }).Count -eq 1) "($($u.Reasons -join '; '))"
-    $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions $null -StandText '' -Audit (Get-SprintCloseAudit $sandbox) -OwnDir ''
+    $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions $null -StandText '' -Audit (Get-SprintCloseAudit $sandbox @($d)) -OwnDir ''
     Check 'ohne Session-Liste: nicht feststellbar, bleibt' (@($u.Reasons | Where-Object { $_ -like '*Session-Liste*' }).Count -eq 1) "($($u.Reasons -join '; '))"
+
+    # worktree_audit fragt beim Entfernen nur das Ziel; ohne Urteil fuer das Ziel bleibt der Ordner.
+    $d = Add-Worktree 'nurziel'
+    $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions @() -StandText 'x' -Audit (Get-SprintCloseAudit $sandbox @((Join-Path $box 'gibtsnicht'))) -OwnDir ''
+    Check 'Urteil nur fuer einen anderen Pfad: liefert kein Urteil, bleibt' (@($u.Reasons | Where-Object { $_ -like '*kein Urteil*' }).Count -eq 1) "($($u.Reasons -join '; '))"
+    $u = Get-SprintCloseWorktreeVerdict -Main $sandbox -Path $d -Sessions @() -StandText 'x' -Audit (Get-SprintCloseAudit $sandbox @($d)) -OwnDir ''
+    Check 'Urteil nur fuer das Ziel: kein Grund aus worktree_audit' (-not @($u.Reasons | Where-Object { $_ -like '*worktree_audit*' -or $_ -like '*uncommittet*' }).Count) "($($u.Reasons -join '; '))"
+    $r = Invoke-Remove (Join-Path $box 'wt\gibtsnicht') -Remove
+    Check 'Pfad ohne Arbeitsordner: bleibt mit Grund' ($r.Code -ge 1 -and $r.Text -like '*gibtsnicht*') "(Exit $($r.Code): $($r.Text))"
+    # Das Urteil entsteht beim Entfernen, nicht aus einer frueheren Liste: Was nach dem Blick oben dazukommt, haelt den Ordner.
+    Set-BoxFile (Join-Path $d 'spaeter.txt') 'nach der Liste'
+    Assert-Kept 'Aenderung nach dem ersten Urteil haelt den Ordner' $d '*uncommittet*' 'feat/nurziel'
 } finally {
     Get-ChildItem -LiteralPath $box -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue | ForEach-Object { $_.Delete() }
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue

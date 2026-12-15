@@ -6,7 +6,6 @@
 # ueber die Funktionen aus scripts/lib/sprint_start.ps1; die Ablauf-Datei ist die echte, nur mit Hoechstzahl 2 (jedes Paket gibt seinen
 # Platz gleich wieder frei). Kein Docker, kein Netz.
 # Jeder ablehnende Fall verlangt den Grund an genau seinem Pruefpunkt: Schaltet man einen Pruefpunkt ab, wird sein Fall rot.
-# gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\sprint_evidence_test.ps1 [-ProcessFile <datei>]   Exit-Code = Anzahl roter Faelle.
 #        -ProcessFile: Ablauf-Datei statt config/process.json, etwa eine Kopie mit way und surfaces, solange der Stand sie nicht traegt.
 param([string]$ProcessFile)
@@ -139,6 +138,46 @@ try {
     Assert-That (-not $m.Way.Normal -and ($m.Way.Checks -join ',') -eq 'code') 'ok_kleiner_weg_nur_code'
     $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1', '-MainRoot', $sandbox)
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Prüfung vor dem Einspielen: OK') 'cli_einspiel_ok'
+    Assert-That ($r.Out -match '(?m)^OK         konfig\r?$') 'cli_einspiel_konfig_sauber'
+    # -Record: Beleg nur bei OK und nur mit dem Schalter; R13 liest ihn ueber dieselbe Datei (scripts/lib/merge_record.ps1).
+    . (Join-Path $PSScriptRoot '..\lib\merge_record.ps1')
+    $okFull = "$(& git -C $sandbox rev-parse feat/ok1)".Trim()
+    $rec = Get-MergeRecordPath $sandbox $S 'ok1' $okFull
+    Assert-That (-not (Test-Path -LiteralPath $rec)) 'cli_einspiel_ohne_record_kein_beleg'
+    # Ziel des Belegs nur aus dem Register (integ_branch), nie aus dem Sprint-Namen gebaut; ohne Feld kein Beleg.
+    $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1', '-MainRoot', $sandbox, '-Record')
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Prüfung vor dem Einspielen: OK' -and $r.Out -match 'integ_branch' -and
+        -not (Test-Path -LiteralPath $rec)) 'cli_einspiel_record_ohne_integ_branch_kein_beleg'
+    $regFile = Join-Path $sandbox ".claude\sprint\$S.json"
+    $regJson = [System.IO.File]::ReadAllText($regFile) | ConvertFrom-Json -DateKind String
+    # Dasselbe Muster wie die Sperre (Test-MergeRecordTarget): ein Feld, das kein Sammel-Zweig ist, gibt dieselbe Meldung wie ein fehlendes.
+    $regJson | Add-Member -NotePropertyName 'integ_branch' -NotePropertyValue 'integ'
+    [System.IO.File]::WriteAllText($regFile, ($regJson | ConvertTo-Json -Depth 20), $Utf8)
+    $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1', '-MainRoot', $sandbox, '-Record')
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'sprint_integ_worktree\.ps1 -Branch' -and $r.Out -notmatch 'ist kein Sammel-Zweig integ/' -and
+        -not (Test-Path -LiteralPath $rec)) 'cli_einspiel_record_integ_branch_kein_sammel_zweig_kein_beleg'
+    $regJson.integ_branch = 'integ/s7-x'
+    [System.IO.File]::WriteAllText($regFile, ($regJson | ConvertTo-Json -Depth 20), $Utf8)
+    $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1', '-MainRoot', $sandbox, '-Record')
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Beleg geschrieben: ' -and (Test-MergeRecord $sandbox $okFull 'integ/s7-x')) 'cli_einspiel_record_schreibt_beleg'
+    if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
+    Assert-That (-not (Test-MergeRecord $sandbox $okFull "integ/$S")) 'cli_einspiel_record_ziel_nicht_aus_dem_sprint_namen'
+    Assert-That (-not (Test-MergeRecord $sandbox $okFull 'integ/anderer-sprint')) 'cli_einspiel_record_nur_fuer_sein_ziel'
+    $recText = [System.IO.File]::ReadAllText($rec) | ConvertFrom-Json -DateKind String
+    Assert-That ($recText.zweig -eq 'feat/ok1' -and $recText.paket -eq 'ok1' -and $recText.head -eq $okFull -and $recText.target -eq 'integ/s7-x') 'cli_einspiel_record_inhalt'
+    Remove-Item -LiteralPath $rec -Force
+    # Fremder core.worktree in der gemeinsamen Config: abgelehnt, auch wenn alles andere passt; die Config bleibt unveraendert.
+    $cfg = Join-Path $sandbox '.git\config'
+    & git config --file $cfg core.worktree $root
+    try {
+        $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1', '-MainRoot', $sandbox)
+        $left = "$(& git config --file $cfg --get core.worktree)".Trim()
+    } finally { & git config --file $cfg --unset-all core.worktree }
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'ABGELEHNT  konfig: core\.worktree = ' -and $r.Out -match 'Prüfung vor dem Einspielen: ABGELEHNT') 'cli_einspiel_fremder_core_worktree_abgelehnt'
+    if ($r.Code -ne 1) { Write-Host "         $($r.Out)" }
+    Assert-That ($left -eq $root) 'cli_einspiel_konfig_nur_gemeldet'
+    $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1', '-MainRoot', $root)
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'ABGELEHNT  konfig: gemeinsame git-Config nicht lesbar') 'cli_einspiel_konfig_nicht_lesbar_abgelehnt'
     $r = Invoke-Cli 'sprint_evidence' @('-Sprint', $S, '-Paket', 'ok1', '-Pruefung', 'gibtsnicht', '-Bericht', (New-Report (Get-Head $wt)), '-MainRoot', $sandbox) $wt
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'unbekannt') 'cli_beleg_pruefung_unbekannt'
     Assert-That (@(Get-DiaryRows).Count -eq 1) 'tagebuch_kein_beleg_keine_zeile'
@@ -154,6 +193,9 @@ try {
     Assert-Rejected (Test-Merge 'bf') 'beleg code' 'kein Beleg' 'beleg_fehlt'
     $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'bf', '-Zweig', 'feat/bf', '-MainRoot', $sandbox)
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'ABGELEHNT  beleg code' -and $r.Out -match 'Prüfung vor dem Einspielen: ABGELEHNT') 'cli_einspiel_abgelehnt'
+    $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'bf', '-Zweig', 'feat/bf', '-MainRoot', $sandbox, '-Record')
+    $bfFull = "$(& git -C $sandbox rev-parse feat/bf)".Trim()
+    Assert-That ($r.Code -eq 1 -and -not (Test-MergeRecord $sandbox $bfFull 'integ/s7-x')) 'cli_einspiel_abgelehnt_mit_record_kein_beleg'
 
     $wt = New-Case 'ba' @('scripts/dev/tool_*.ps1')
     $null = Add-Commit $wt @{ $TA = "# a2`n" }
@@ -400,9 +442,100 @@ try {
     $r = Invoke-Cli 'journal_check' @('-MainRoot', $sandbox)
     Assert-That ($r.Code -eq 0 -and @(Get-DiaryRows).Count -eq $count + 2) 'tagebuch_fehlerfall_nachgetragen'
 
+    # --- Zweig im Register ---
+    $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'zr' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('scripts/dev/tool_*.ps1') -ProcessFile $proc
+    $slot = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket 'zr' -ProcessFile $proc -InUse @()
+    $wt = Join-Path $root 'wt-zr'
+    Invoke-SandboxGit @('worktree', 'add', '-q', '-b', 'feat/zr', $wt, $slot.Entry.start.commit)
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'zr' -State 'laeuft' -Id 'local_dddd0004' -Branch 'feat/zr'
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'zr' -State 'fertig'
+    $null = Add-Commit $wt @{ $TA = "# a2`n" }
+    $null = Add-Evidence 'zr' 'code' $wt
+    $m = Test-SprintMerge $sandbox $S 'zr' 'feat/zr'
+    Assert-Ok $m 'zweig_wie_im_register'
+    Assert-That (@($m.Results | Where-Object { $_.Punkt -eq 'zweig' -and $_.Ok }).Count -eq 1) 'zweig_wie_im_register_punkt'
+    Invoke-SandboxGit @('branch', 'feat/zr-anders', 'feat/zr')
+    Assert-Rejected (Test-SprintMerge $sandbox $S 'zr' 'feat/zr-anders') 'zweig' 'geprüft würde feat/zr-anders, im Register steht feat/zr' 'zweig_anders_als_im_register'
+    Assert-That (-not @((Test-Merge 'zb').Results | Where-Object { $_.Punkt -eq 'zweig' }).Count) 'ohne_register_zweig_kein_punkt'
+    Assert-Rejected (Test-SprintMerge $sandbox $S 'zb' 'feat/zr') 'zweig' 'feat/zr steht im Register bei Paket zr' 'ohne_register_zweig_fremder_zweig_abgelehnt'
+
+    # --- git-Fehler nennt die Ursache (stderr), nicht nur den Exit ---
+    $noRepo = Join-Path $root 'kein-repo'
+    New-Item -ItemType Directory -Force $noRepo | Out-Null
+    $msg = try { $null = Invoke-SprintGit $noRepo @('rev-parse', 'HEAD'); '' } catch { $_.Exception.Message }
+    Assert-That ($msg -match 'fehlgeschlagen \(Exit 128\): \S') 'git_fehler_nennt_ursache'
+    Assert-That (@(Invoke-SprintGit $sandbox @('rev-parse', 'HEAD')) -join '' -match '^[0-9a-f]{40}$') 'git_ausgabe_ohne_stderr'
+
+    # --- Zweig beim Schritt laeuft ---
+    $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('scripts/dev/tool_*.ps1') -ProcessFile $proc
+    $null = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -ProcessFile $proc -InUse @()
+    $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'lo' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('scripts/dev/tool_*.ps1') -ProcessFile $proc
+    $null = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket 'lo' -ProcessFile $proc -InUse @()
+    Invoke-SandboxGit @('branch', 'feat/lo')
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'lo' -State 'laeuft' -Id 'local_dddd0006' -Branch 'feat/lo'
+    Assert-Throws { Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -State 'laeuft' -Id 'local_dddd0005' -Branch 'feat/lo' } 'schon bei Paket lo' 'laeuft_zweig_eines_offenen_pakets'
+    Assert-Throws { Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'lz' -State 'laeuft' -Id 'local_dddd0004' -Branch 'feat/zr' } 'schon bei Paket zr' 'laeuft_zweig_eines_fertigen_pakets_abgelehnt'
+    foreach ($p in 'lz', 'lo') { $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket $p -State 'fertig' }
+
+    # --- Abzweig verschieben, nur vor dem ersten Beleg ---
+    $slotArgs = @('-SessionId', $Lead, '-MainRoot', $sandbox)
+    $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'mv' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('scripts/dev/tool_*.ps1') -ProcessFile $proc
+    $slot = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket 'mv' -ProcessFile $proc -InUse @()
+    $oldStart = $slot.Entry.start.commit; $oldBranch = "$($slot.Entry.start.branch)"
+    $wtMv = Join-Path $root 'wt-mv'
+    Invoke-SandboxGit @('worktree', 'add', '-q', '-b', 'feat/mv', $wtMv, $oldStart)
+    $bMv = Join-Path $sandbox ".claude\plans\$S\brief-mv.md"
+    $newBase = Add-Commit $sandbox @{ $TB = "# b, anderes Paket eingespielt`n" }
+    $regFile = Join-Path $sandbox ".claude\sprint\$S.json"
+    $briefBefore = [IO.File]::ReadAllBytes($bMv); $regBefore = [IO.File]::ReadAllText($regFile, $Utf8)
+    $r = Invoke-Cli 'sprint_slot' (@('-MoveBase', '-Paket', 'mv', '-Commit', $rootCommit) + $slotArgs)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Nachfahre' -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($bMv)) -eq [Convert]::ToBase64String($briefBefore) -and [IO.File]::ReadAllText($regFile, $Utf8) -eq $regBefore) 'abzweig_kein_nachfahre_nichts_geschrieben'
+    $r = Invoke-Cli 'sprint_slot' (@('-MoveBase', '-Paket', 'mv', '-Commit', (Get-Head $wt)) + $slotArgs)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'integ/s7|main' -and [IO.File]::ReadAllText($regFile, $Utf8) -eq $regBefore) 'abzweig_nicht_im_sammel_zweig'
+    # Abgelegter Plan und Plan-Beleg haengen an der Fassung, nicht am Abzweig: Sie sperren das Verschieben nicht.
+    $null = Add-PlanEvidence 'mv' (Save-Plan 'mv' 'Schritt 1 (erfunden).')
+    # Belegt ohne Sammel-Zweig (Abzweig main), verschoben auf einen Stand des inzwischen angelegten Sammel-Zweigs.
+    Invoke-SandboxGit @('branch', "integ/$S", $newBase)
+    $r = Invoke-Cli 'sprint_slot' (@('-MoveBase', '-Paket', 'mv', '-Commit', $newBase) + $slotArgs)
+    $baseNow = (Get-SprintBase $sandbox $S).Branch
+    Invoke-SandboxGit @('branch', '-D', "integ/$S")
+    $eMv = @((Read-SprintRegister $sandbox $S).pakete | Where-Object paket -EQ 'mv')[0]
+    $dMv = Read-SprintBrief $bMv
+    Assert-That ($r.Code -eq 0 -and $r.Out -match "git merge --ff-only $newBase" -and $dMv.start.commit -eq $newBase -and $eMv.start.commit -eq $newBase -and (Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint $S -Paket 'mv')) 'abzweig_verschoben_brief_und_register'
+    if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
+    Assert-That ($baseNow -ceq "integ/$S" -and $oldBranch -ceq 'main' -and $dMv.start.branch -ceq $baseNow -and $eMv.start.branch -ceq $baseNow) 'abzweig_verschoben_zweig_name'
+    Invoke-SandboxGit @('merge', '-q', '--ff-only', $newBase) -Dir $wtMv
+    $null = Add-Commit $wtMv @{ $TA = "# a, nach dem neuen Abzweig`n" }
+    $null = Add-Evidence 'mv' 'code' $wtMv
+    Assert-Ok (Test-Merge 'mv') 'abzweig_verschoben_einspiel_pruefung_gruen'
+    $null = Add-Commit $wtMv @{ $TA = "# a, zweite Runde`n" }
+    $null = Add-Evidence 'mv' 'code' $wtMv 1
+    $later = Add-Commit $sandbox @{ $TB = "# b, noch ein Paket`n" }
+    $briefBefore = [IO.File]::ReadAllBytes($bMv); $regBefore = [IO.File]::ReadAllText($regFile, $Utf8)
+    $r = Invoke-Cli 'sprint_slot' (@('-MoveBase', '-Paket', 'mv', '-Commit', $later) + $slotArgs)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'ersten Beleg' -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($bMv)) -eq [Convert]::ToBase64String($briefBefore) -and [IO.File]::ReadAllText($regFile, $Utf8) -eq $regBefore) 'abzweig_nach_beleg_abgelehnt'
+    Assert-Rejected (Test-Merge 'mv') 'beleg code' 'offen|Fund' 'abzweig_offener_fund_bleibt'
+
+    $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'mh' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('scripts/dev/tool_*.ps1') -ProcessFile $proc
+    $null = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket 'mh' -ProcessFile $proc -InUse @()
+    $bMh = Join-Path $sandbox ".claude\plans\$S\brief-mh.md"
+    $dMh = Read-SprintBrief $bMh; $dMh.aufgabe = 'Aufgabe Z, von Hand.'; Write-SprintBrief $bMh $dMh
+    $mhBytes = [Convert]::ToBase64String([IO.File]::ReadAllBytes($bMh)); $regBefore = [IO.File]::ReadAllText($regFile, $Utf8)
+    $r = Invoke-Cli 'sprint_slot' (@('-MoveBase', '-Paket', 'mh', '-Commit', $later) + $slotArgs)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'Fingerabdruck' -and [Convert]::ToBase64String([IO.File]::ReadAllBytes($bMh)) -eq $mhBytes -and [IO.File]::ReadAllText($regFile, $Utf8) -eq $regBefore) 'abzweig_brief_von_hand_abgelehnt'
+    foreach ($p in 'mh', 'mv') { $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket $p -State 'fertig' }
+    Remove-Item -LiteralPath (Get-SprintEvidenceDir $sandbox $S 'mv') -Recurse -Force
+    $r = Invoke-Cli 'sprint_slot' (@('-MoveBase', '-Paket', 'mv', '-Commit', $later) + $slotArgs)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'fertig') 'abzweig_fertiges_paket_abgelehnt'
+
     # --- Aufruf-Ort und Bericht ---
-    $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1') $PSScriptRoot
-    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Nur aus dem Haupt-Checkout' -and $r.Out -notmatch 'Prüfung vor dem Einspielen') 'aus_arbeitsordner'
+    # Kopie des Skripts in eigenem Wegwerf-Repo mit Arbeitsordner: Das echte liegt bei GitHub im Haupt-Ordner des Klons.
+    $pair = New-ScriptCheckoutPair (Join-Path $root 'ort') @('scripts/dev/sprint_merge_check.ps1')
+    $where = @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1')
+    $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $pair.Worktree 'scripts\dev\sprint_merge_check.ps1') @where 2>&1 | Out-String
+    Assert-That ($LASTEXITCODE -eq 1 -and $out -match 'Nur aus dem Haupt-Checkout \(.+main\) starten, nicht aus einem Arbeitsordner \(.+wt\)' -and $out -notmatch 'OK\s+konfig') 'aus_arbeitsordner'
+    $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $pair.Main 'scripts\dev\sprint_merge_check.ps1') @where 2>&1 | Out-String
+    Assert-That ($out -notmatch 'Nur aus dem Haupt-Checkout' -and $out -match 'OK\s+konfig') 'aus_haupt_ordner_weiter'
     $open = Join-Path $root 'offen.md'; [IO.File]::WriteAllText($open, "Punkt OFFEN_Z.`n", $Utf8)
     $r = Invoke-Cli 'sprint_report' @('-Sprint', $S, '-Paket', 'bf', '-Offen', $open, '-MainRoot', $sandbox) (Join-Path $root 'wt-bf')
     $lines = @($r.Out -split "`r?`n")

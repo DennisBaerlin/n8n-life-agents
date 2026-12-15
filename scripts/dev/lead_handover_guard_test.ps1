@@ -8,6 +8,7 @@ $ErrorActionPreference = 'Stop'
 $hook = Join-Path $PSScriptRoot 'lead_handover_guard.ps1'
 . (Join-Path $PSScriptRoot '..\lib\native_process.ps1')   # Invoke-NativeStdinBytes
 . (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')      # Invoke-InOemConsole
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')      # Clear-GitEnvironment, Initialize-GitSandbox
 $fails = 0
 # Die Faelle zu den uebrigen Sperren nennen ein Modell, damit die Modell-Sperre ihr Urteil nicht verdeckt.
 function ConvertTo-Event([hashtable]$ToolInput, [switch]$NoModel) {
@@ -15,7 +16,7 @@ function ConvertTo-Event([hashtable]$ToolInput, [switch]$NoModel) {
     return @{ tool_name = 'mcp__ccd_session__start_session'; tool_input = $ToolInput } | ConvertTo-Json -Compress -Depth 4
 }
 function Invoke-Guard([hashtable]$ToolInput, [switch]$NoModel) {
-    # Als Unter-Session: die Leitungs-Erkennung (echte .claude/lead_session.txt) darf diese Faelle nicht beeinflussen.
+    # Als Unter-Session: die Leitungs-Erkennung (echte Anmeldung .claude/sprint/lead.json) darf diese Faelle nicht beeinflussen.
     return [string](& $hook -Json (ConvertTo-Event $ToolInput -NoModel:$NoModel) -LeadId 'local_1ead' -SelfId 'local_unter')
 }
 function Check([string]$Name, [hashtable]$ToolInput, [bool]$Deny, [switch]$NoModel, [string]$Must = '') {
@@ -24,6 +25,7 @@ function Check([string]$Name, [hashtable]$ToolInput, [bool]$Deny, [switch]$NoMod
     if ($denied -eq $Deny -and (-not $Must -or $out -match $Must)) { Write-Host "  PASS $Name" -ForegroundColor Green } else { Write-Host "  FAIL $Name ($out)" -ForegroundColor Red; $script:fails++ }
 }
 Check 'Skill /leitung im Auftrag' @{ prompt = '/leitung - Sprint S7 uebernehmen'; title = 'Sprint S7' } $true
+Check 'Skill /sprint-lead im Auftrag' @{ prompt = '/sprint-lead - Sprint S7 uebernehmen'; title = 'Sprint S7' } $true
 Check 'du bist die Leitung' @{ prompt = 'Lies den Stand. Du bist die Leitung.'; title = 'S7' } $true
 Check 'Titel [Leitung]' @{ prompt = 'Stand lesen'; title = '[Leitung] Sprint S7' } $true
 Check 'Titel Leitung S7' @{ prompt = 'Stand lesen'; title = 'Leitung S7' } $true
@@ -33,7 +35,7 @@ Check 'im background: du leitest' @{ prompt = 'weiter'; background = 'Du leitest
 Check 'Bericht an die Leitung bleibt frei' @{ prompt = 'Baue W2. Bericht an die Leitung, kein Push.'; title = 'PowerShell 7 W2' } $false
 Check 'Fragen ueber die Leitung bleiben frei' @{ prompt = 'Fragen an den Owner gehen ueber die Leitung.'; title = 'S7 Downloads' } $false
 Check 'Pfad leitung-stand.md bleibt frei' @{ prompt = 'Lies .claude/plans/leitung-stand.md'; title = 'Prozess-Session' } $false
-Check 'Skill /leitung-Abschnitt als Verweis bleibt frei' @{ prompt = 'Skill `/unter-session`, Fragen ueber die Leitung (Skill leitung Abschnitt 2).'; title = 'S7 Test' } $false
+Check 'Skill /leitung-Abschnitt als Verweis bleibt frei' @{ prompt = 'Skill `/sprint-package`, Fragen ueber die Leitung (Skill sprint-lead Abschnitt 2).'; title = 'S7 Test' } $false
 Check 'leere Eingabe: still' @{ } $false
 
 # Der echte Weg: UTF-8-Bytes auf stdin, Konsole in der OEM-Codepage. Roh gelesen kaeme der Umlaut verstuemmelt an, die Sperre liesse durch.
@@ -88,6 +90,32 @@ CheckLead 'Leitung, falscher Sprint, ohne model: zuerst die Sprint-Sperre' ([str
 $o = Invoke-Lead @{ prompt = 'x'; title = 's11-k5' }
 CheckLead 'Ausgabe ist ASCII (Umlaute als Escape)' ($(if ($o.ToCharArray() | Where-Object { [int]$_ -gt 127 }) { 'nicht ascii' } else { $o })) $true
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+
+# Die echte Leitungs-Erkennung: Anmeldung .claude/sprint/lead.json eines Wegwerf-Repos (Kennung, seit in UTC), Stand in Ortszeit.
+Write-Host 'Leitung aus der Anmeldung:'
+Clear-GitEnvironment
+$box = Join-Path ([IO.Path]::GetTempPath()) ('lhg_box_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+try {
+    $repo = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
+    New-Item -ItemType Directory -Force (Join-Path $box 'scripts\dev'), (Join-Path $box 'scripts\lib'), (Join-Path $box '.claude\sprint'), (Join-Path $box '.claude\plans') | Out-Null
+    Initialize-GitSandbox $box
+    Copy-Item $hook (Join-Path $box 'scripts\dev\')
+    foreach ($l in 'lead_start_text', 'session_role', 'sprint_end_order', 'sprint_end') { Copy-Item (Join-Path $repo "scripts\lib\$l.ps1") (Join-Path $box 'scripts\lib\') }
+    [IO.File]::WriteAllText((Join-Path $box '.claude\plans\leitung-stand.md'), "# Stand`nSprint: S10`nSprint-Start: 2026-12-04 11:56`nVorgänger: a, b`nÜbergabe: 2026-12-04 11:56`n", [Text.UTF8Encoding]::new($false))
+    $boxHook = Join-Path $box 'scripts\dev\lead_handover_guard.ps1'
+    $setLead = { param($local) $utc = [datetime]::ParseExact($local, 'yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeLocal).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        [IO.File]::WriteAllText((Join-Path $box '.claude\sprint\lead.json'), "{ `"id`": `"local_1ead`", `"sprint`": `"s10`", `"since`": `"$utc`" }") }
+    $run = { param($ti, $self) [string](& $boxHook -Json (ConvertTo-Event $ti) -SelfId $self) }
+    & $setLead '2026-12-04 11:57'
+    CheckLead 'angemeldete Leitung, Titel s11-: gesperrt' (& $run @{ prompt = 'x'; title = 's11-k5' } 'local_1ead') $true 'EIN-SPRINT-SPERRE'
+    CheckLead 'angemeldete Leitung, Titel s10-, nach der Uebergabe angemeldet: frei' (& $run @{ prompt = 'x'; title = 's10-x' } 'local_1ead') $false
+    CheckLead 'andere Session, Titel s11-: frei' (& $run @{ prompt = 'x'; title = 's11-k5' } 'local_andere') $false
+    & $setLead '2026-12-04 11:55'
+    CheckLead 'vor der Uebergabe angemeldet (seit in UTC, Stand in Ortszeit): Uebergabe-Fenster' (& $run @{ prompt = 'x'; title = 's10-x' } 'local_1ead') $true 'Übergabe läuft|\\u00dcbergabe l\\u00e4uft'
+    Remove-Item (Join-Path $box '.claude\sprint\lead.json') -Force
+    [IO.File]::WriteAllText((Join-Path $box '.claude\lead_session.txt'), "local_1ead`n")
+    CheckLead 'nur alte Leitungs-Datei: keine Leitung, frei' (& $run @{ prompt = 'x'; title = 's11-k5' } 'local_1ead') $false
+} finally { Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue }
 Write-Host ''
 if ($fails) { Write-Host "$fails Fall/Faelle rot." -ForegroundColor Red } else { Write-Host 'Alle Faelle gruen.' -ForegroundColor Green }
 exit $fails

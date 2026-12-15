@@ -52,7 +52,7 @@ function Assert-Deny([string]$Name, $r, [string]$Match) {
 
 try {
     Write-Host 'session_coordination:'
-    Assert-Context 'erinnert an /coordinate' (Invoke-Hook $coordination '{}') 'SESSION-KOORDINATION.*/coordinate'
+    Assert-Context 'erinnert an /sprint-package' (Invoke-Hook $coordination '{}') 'SESSION-KOORDINATION.*/sprint-package'
 
     Write-Host 'coordination_mode_guard:'
     function New-ModePayload([string]$Mode) { @{ tool_name = 'SendMessage'; permission_mode = $Mode } | ConvertTo-Json -Compress }

@@ -2,7 +2,6 @@
 # sprint_end_cleanup.ps1 -- urteilt je Arbeitsordner, ob er ohne Verlust weg kann, und stellt die Aufraeum-Karte zusammen.
 # Loescht selbst nichts. Dot-sourcen; Einstiege scripts/dev/sprint_end_remove_worktree.ps1 und sprint_end_cleanup_card.ps1.
 # Im Zweifel bleibt ein Ordner: Was nicht feststellbar ist, ist ein Grund.
-# Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
 . (Join-Path $PSScriptRoot 'sprint_end_common.ps1')
 . (Join-Path $PSScriptRoot 'sprint_end_data.ps1')   # Sessions, Arbeitsordner und Zweige: ein Weg, sie zu lesen
 
@@ -17,19 +16,24 @@ function ConvertTo-SprintClosePath([string]$Path) {
 }
 
 # Urteil von scripts/worktree_audit.ps1 je Ordner: Pfad -> dessen Objekt. Ist die Liste nicht lesbar, gibt es keine Eintraege.
-function Get-SprintCloseAudit([string]$Main) {
+# -Paths: nur diese Ordner (scripts/dev/sprint_end_remove_worktree.ps1 fragt je Ziel); ohne: alle (die Karte zeigt alle).
+function Get-SprintCloseAudit([string]$Main, [string[]]$Paths) {
     $map = @{}
-    $all = @(& (Join-Path $PSScriptRoot '..\worktree_audit.ps1') -Repo $Main -AsObject)
+    $only = @{}; if ($PSBoundParameters.ContainsKey('Paths')) { $only.Path = @($Paths) }
+    $all = @(& (Join-Path $PSScriptRoot '..\worktree_audit.ps1') -Repo $Main -AsObject @only)
     if ($LASTEXITCODE -ne 0) { return $map }
     foreach ($w in $all) { $map[(ConvertTo-SprintClosePath $w.Path)] = $w }
     return $map
 }
 
-# Warum ein Name (Zweig, Ordner oder Session-Id) laut Stand bleiben muss; '' = nichts. Ohne Stand sind die Sperren unbekannt: alles bleibt.
-function Get-SprintCloseKeepReason([string]$StandText, [string]$Name) {
+# Warum ein Name (Zweig, Ordner oder Session-Id) bleiben muss; '' = nichts. $Protected aus Read-SprintCloseProtected. Ohne Stand oder ohne
+# Liste ist unbekannt, was geschuetzt ist: alles bleibt. Ein Abschnitt "## Sperren" im Stand schuetzt, was er nennt.
+function Get-SprintCloseKeepReason([string]$StandText, [string]$Name, $Protected) {
     if (-not $Name) { return '' }
     if (-not "$StandText".Trim()) { return 'der Stand fehlt oder ist leer' }
-    foreach ($mark in 'bleibt:', 'Owner klärt:') { if (Test-SprintEndMark $StandText $Name $mark) { return "Zeile '$mark' im Stand" } }
+    if ($null -eq $Protected) { return "$SprintCloseProtectedRel fehlt, ist leer oder nicht lesbar" }
+    if ($Protected.Names -contains $Name) { return "geschützt laut $SprintCloseProtectedRel" }
+    foreach ($mark in $SprintCloseKeepMarks) { if (Test-SprintEndMark $StandText $Name $mark) { return "Zeile '$mark' im Stand" } }
     $inside = $false
     foreach ($l in ($StandText -split "\r?\n")) {
         if ($l -match '^## ') { $inside = $l -match '^## Sperren' }
@@ -66,7 +70,7 @@ function Get-SprintCloseWorktreeBranches([string]$Main, [string]$Path, [object[]
 
 # -> Gruende (leer = entfernbar), Plaene (vorher ins Archiv), Zweige (danach mit branch -d). $Sessions $null = nicht lesbar.
 function Get-SprintCloseWorktreeVerdict {
-    param([string]$Main, [string]$Path, $Sessions, [string]$StandText, [hashtable]$Audit, [string]$OwnDir, [string]$AppRoot)
+    param([string]$Main, [string]$Path, $Sessions, [string]$StandText, $Protected, [hashtable]$Audit, [string]$OwnDir, [string]$AppRoot)
     $why = [System.Collections.Generic.List[string]]::new()
     $result = [pscustomobject]@{ Reasons = $why; Plans = @(); Branches = @() }
     $p = ConvertTo-SprintClosePath $Path
@@ -116,7 +120,7 @@ function Get-SprintCloseWorktreeVerdict {
         elseif ([int]"$($n.Out[0])" -gt 0) { $why.Add("Zweig $b hat $($n.Out[0]) Commit(s), die nicht in origin/main sind") }
     }
     foreach ($name in @(Split-Path $p -Leaf) + $result.Branches) {
-        $mark = Get-SprintCloseKeepReason $StandText $name
+        $mark = Get-SprintCloseKeepReason $StandText $name $Protected
         if ($mark) { $why.Add("$name bleibt: $mark") }
     }
     return $result
@@ -139,13 +143,14 @@ function Copy-SprintClosePlans([string]$Path, [string[]]$Plans, [string]$Destina
 
 # Die Aufraeum-Karte als Zeilen. Zeigt nur an.
 function Get-SprintCloseCard {
-    param([string]$Main, $Sessions, [string]$StandText, [string]$LeadId, [string]$OwnDir, [bool]$Fetch, [string]$AppRoot)
+    param([string]$Main, $Sessions, [string]$StandText, $Protected, [string]$LeadId, [string]$OwnDir, [bool]$Fetch, [string]$AppRoot)
+    if ($null -eq $Protected) { "ACHTUNG: $SprintCloseProtectedRel fehlt, ist leer oder nicht lesbar. Geschützte Zweige sind unbekannt, darum wird nichts zum Entfernen vorgeschlagen."; '' }
     if (-not "$StandText".Trim()) { 'ACHTUNG: Der Stand fehlt oder ist leer. Sperren sind unbekannt, darum wird nichts zum Entfernen vorgeschlagen.'; '' }
     'Sessions (offen, ohne die Leitung):'
     if ($null -eq $Sessions) { '- nicht lesbar' }
     else {
         foreach ($s in @($Sessions | Where-Object { -not $_.Archived -and $_.Id -ne $LeadId })) {
-            $mark = Get-SprintCloseKeepReason $StandText $s.Id
+            $mark = Get-SprintCloseKeepReason $StandText $s.Id $Protected
             "- $($s.Title) ($($s.Id))$(if ($s.Branch) { ", Zweig $($s.Branch)" })$(if ($mark) { " -- bleibt: $mark" })"
         }
     }
@@ -156,7 +161,7 @@ function Get-SprintCloseCard {
     # Ein Zweig mit Ordner ist oft in Arbeit, auch wenn er noch keinen eigenen Commit traegt.
     $inTree = @($trees | ForEach-Object { $_.Branch; "feat/$(Split-Path $_.Path -Leaf)" })
     foreach ($t in $trees) {
-        $u = Get-SprintCloseWorktreeVerdict -Main $Main -Path $t.Path -Sessions $Sessions -StandText $StandText -Audit $audit -OwnDir $OwnDir -AppRoot $AppRoot
+        $u = Get-SprintCloseWorktreeVerdict -Main $Main -Path $t.Path -Sessions $Sessions -StandText $StandText -Protected $Protected -Audit $audit -OwnDir $OwnDir -AppRoot $AppRoot
         $name = Split-Path $t.Path -Leaf
         $branch = if ($u.Branches.Count) { " ($($u.Branches -join ', '))" } else { ' (Zweig unbekannt)' }
         if ($u.Reasons.Count) { "- ${name}: bleibt$branch -- $($u.Reasons -join '; ')" }
@@ -168,7 +173,7 @@ function Get-SprintCloseCard {
         $branches = if ($side.Remote) { Get-SprintEndRemote $Main $Fetch } else { , @(Get-SprintEndBranches $Main $false) }
         if ($null -eq $branches) { '- nicht lesbar (Abruf von GitHub gescheitert)'; continue }
         foreach ($b in @($branches)) {
-            $mark = Get-SprintCloseKeepReason $StandText $b.Name
+            $mark = Get-SprintCloseKeepReason $StandText $b.Name $Protected
             $state = if ($mark) { "bleibt -- $mark" }
             elseif ($b.Plus) { "$($b.Plus) Commit(s) nicht in main" }
             elseif ($side.Remote -and $b.Name.StartsWith('integ/', [StringComparison]::Ordinal)) { 'eingespielt (Sammel-Zweig: GitHub löscht ihn beim Zusammenführen selbst, sonst nach deinem Ja)' }

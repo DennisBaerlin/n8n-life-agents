@@ -1,9 +1,10 @@
 ﻿#Requires -Version 7.6
 # Sperre fuer volle Docker-Laeufe auf dem Entwickler-Rechner (scripts/lib/local_runs.ps1): ohne Ausnahme gesperrt mit dem Weg ueber
-# GitHub, auf einem GitHub-Runner frei, Ausnahme mit Begruendung ausreichender Laenge; bezahlte Laeufe (-PaidRun) frei im offenen Owner-Fenster. Waechter: jeder volle Docker-Start
-# (db_test ohne -Filter, Test-Verbund, schema_upgrade_test, apt_repo_test) ruft die Sperre, und die Haken-Liste fuer
-# pre_push_check.ps1 nennt genau die Haken dieser Skripte. Gegenprobe am echten db_test.ps1: ohne -Filter Abbruch vor dem ersten
-# Container, Docker wird nicht angefasst.
+# GitHub, auf einem GitHub-Runner frei, Ausnahme mit Begruendung ausreichender Laenge; bezahlte Laeufe (-PaidRun) frei im offenen Owner-Fenster. Waechter: jedes
+# Skript aus $LocalFullRunScripts ruft die Sperre vor dem ersten Docker-Schritt (als Text geprueft, nichts gestartet), jedes Skript
+# mit Sperr-Aufruf steht dort, und die Haken-Liste fuer pre_push_check.ps1 nennt genau deren Haken. Jedes Skript (ohne *_test.ps1),
+# das bootstrap_test_db/-stack startet, steht dort oder in $LocalContainerScripts. Die Gegenprobe am echten db_test.ps1 steht in
+# scripts/dev/db_test_full_run_test.ps1.
 # Usage: .\scripts\dev\local_runs_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -39,30 +40,91 @@ Check 'ohne -OwnerWindow gilt dasselbe Fenster wie fuer die Hooks' ($open -eq $h
 $txt = [System.IO.File]::ReadAllText((Join-Path (git -C $PSScriptRoot rev-parse --show-toplevel) 'scripts/dev/bootstrap_test_stack.ps1'))
 Check 'Test-Verbund meldet -RealLlm als bezahlten Lauf' ($txt -match 'Assert-LocalFullRunAllowed -What [^\r\n]*-PaidRun:\$RealLlm') ''
 
-# --- Waechter: jeder volle Docker-Start ruft die Sperre; Haken-Liste = Haken dieser Skripte ------------------------------------
+# --- Waechter: jeder volle Docker-Start ruft die Sperre vor dem ersten Docker-Schritt; Haken-Liste = Haken dieser Skripte ----------
+# Die Skripte werden nur als Text gelesen, nie gestartet: Die Sperre haengt an einer Zeile in Dateien ausserhalb der geschuetzten
+# Zone. Den Abbruch des echten db_test.ps1 vor Docker prueft scripts/dev/db_test_full_run_test.ps1.
+# Grenze: Ein neues Skript mit vollem Lauf, das weder die Sperre ruft noch einen Haken hat, ist hier nicht erkennbar.
 $repo = (git -C $PSScriptRoot rev-parse --show-toplevel)
-$guarded = @{ 'db-test' = 'scripts/db_test.ps1'; 'schema-upgrade-test' = 'scripts/dev/schema_upgrade_test.ps1'; 'apt-repo-test' = 'scripts/dev/apt_repo_test.ps1' }
-foreach ($rel in @($guarded.Values) + 'scripts/dev/bootstrap_test_stack.ps1') {
-    $txt = [System.IO.File]::ReadAllText((Join-Path $repo $rel))
-    Check "$rel ruft Assert-LocalFullRunAllowed" ($txt -match '(?m)^[^#\r\n]*Assert-LocalFullRunAllowed -What') ''
+# '' = in Ordnung, sonst der Grund. Docker-Schritt: das Wort docker als Befehl oder ein Start ueber bootstrap_test_db/-stack.
+function Get-FullRunGuardFinding([string]$Text) {
+    $lines = $Text -split "\r?\n"; $guard = -1; $docker = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $code = $lines[$i] -replace '(^|\s)#.*$', ''
+        if ($guard -lt 0 -and $code -match '\bAssert-LocalFullRunAllowed -What\b') { $guard = $i }
+        if ($docker -lt 0 -and $code -match '(?<![\w$.-])docker(\.exe)?(?![\w.-])|bootstrap_test_(db|stack)\.ps1') { $docker = $i }
+    }
+    if ($guard -lt 0) { return 'ruft Assert-LocalFullRunAllowed nicht' }
+    if ($docker -ge 0 -and $docker -lt $guard) { return "Docker-Schritt in Zeile $($docker + 1) vor der Sperre (Zeile $($guard + 1))" }
+    return ''
 }
+foreach ($rel in $LocalFullRunScripts.Keys) {
+    $why = Get-FullRunGuardFinding ([System.IO.File]::ReadAllText((Join-Path $repo $rel)))
+    Check "$rel ruft die Sperre vor dem ersten Docker-Schritt" (-not $why) $why
+}
+$dbText = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts/db_test.ps1'))
+Check 'Gegenfall: Kopie von db_test.ps1 ohne die Sperr-Zeile ist rot' ((Get-FullRunGuardFinding ($dbText -replace '(?m)^.*Assert-LocalFullRunAllowed -What.*$', '')) -match 'nicht') ''
+Check 'Gegenfall: Docker-Schritt vor der Sperre ist rot' ((Get-FullRunGuardFinding "docker ps`nAssert-LocalFullRunAllowed -What 'x'`n") -match 'vor der Sperre') ''
+Check 'Gegenfall: Erwaehnung in einem Kommentar zaehlt nicht' ((Get-FullRunGuardFinding "# docker ps`nAssert-LocalFullRunAllowed -What 'x'`n") -eq '') ''
+# Jede getrackte Skript-Datei einmal gelesen: Der Haken laeuft bei jedem Skript-Commit, die Lesezeit zaehlt (Charta 17).
+$scripts = @(git -C $repo ls-files '*.ps1' '*.sh')
+$texts = @{}
+foreach ($s in $scripts) { $texts[$s] = [System.IO.File]::ReadAllText((Join-Path $repo $s)) }
+# Rueckrichtung: Wer die Sperre ruft, startet einen vollen Lauf und steht in der Liste (ausser der Sperre und diesem Test).
+$callers = @($scripts | Where-Object { $_ -like '*.ps1' -and $_ -notin 'scripts/lib/local_runs.ps1', 'scripts/dev/local_runs_test.ps1' } |
+        Where-Object { $texts[$_] -match '(?m)^[^#\r\n]*Assert-LocalFullRunAllowed -What' })
+$missing = @($callers | Where-Object { -not $LocalFullRunScripts.Contains($_) })
+Check 'jedes Skript mit Sperr-Aufruf steht in $LocalFullRunScripts' (-not $missing.Count) ($missing -join ', ')
+# Die Auflistungen (-ListJobs im Planungs-Job von free-gates.yml, -ListSuites/-ListScripts fuer Tests und ci_suite_paths) laufen auch
+# lokal; die Sperre darf erst danach greifen.
+$rfgLines = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts/dev/run_free_gates.ps1')) -split "\r?\n"
+$lastList = @(0..($rfgLines.Count - 1) | Where-Object { $rfgLines[$_] -match '^\s*if \(\$List\w+\).*\bexit 0' })[-1]
+$rfgGuard = @(0..($rfgLines.Count - 1) | Where-Object { $rfgLines[$_] -match '^[^#]*Assert-LocalFullRunAllowed -What' })[0]
+Check 'run_free_gates: Sperre erst nach allen -List*-Ausgaengen' ($null -ne $lastList -and $null -ne $rfgGuard -and $rfgGuard -gt $lastList) "List bis $($lastList + 1), Sperre $($rfgGuard + 1)"
 $cfg = [System.IO.File]::ReadAllText((Join-Path $repo '.pre-commit-config.yaml'))
-foreach ($id in $LocalFullRunHooks) {
+foreach ($rel in $LocalFullRunScripts.Keys) {
+    $id = $LocalFullRunScripts[$rel]
+    if (-not $id) { continue }
     $blk = [regex]::Match($cfg, "(?ms)^\s*- id:\s*$([regex]::Escape($id))\s*$.*?(?=^\s*- id:|\z)").Value
-    Check "Haken $id startet $($guarded[$id])" ($guarded.ContainsKey($id) -and $blk -match [regex]::Escape($guarded[$id])) ''
+    Check "Haken $id startet $rel" ($blk -match [regex]::Escape($rel)) ''
 }
-Check 'Haken-Liste nennt genau die Haken der gesperrten Skripte' ((@($LocalFullRunHooks | Sort-Object) -join ',') -eq (@($guarded.Keys | Sort-Object) -join ',')) ($LocalFullRunHooks -join ',')
+# Ein weiterer Haken, der eines dieser Skripte startet, liefe sonst lokal beim Push mit und braeche dort ab.
+$other = @([regex]::Matches($cfg, '(?m)^\s*- id:\s*(\S+)\s*$') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notin $LocalFullRunHooks } | Where-Object {
+        $blk = [regex]::Match($cfg, "(?ms)^\s*- id:\s*$([regex]::Escape($_))\s*$.*?(?=^\s*- id:|\z)").Value
+        $entry = [regex]::Match($blk, '(?m)^\s*entry:\s*(.+)$').Groups[1].Value
+        @($LocalFullRunScripts.Keys | Where-Object { $entry -match [regex]::Escape($_) }).Count })
+Check 'kein anderer Haken startet ein Skript mit vollem Lauf' (-not $other.Count) ($other -join ', ')
 
-# --- Gegenprobe am echten Skript: db_test ohne -Filter bricht vor Docker ab --------------------------------------------------------
-$savedFull = $env:LIFEAGENTS_LOCAL_FULL; $savedCi = $env:GITHUB_ACTIONS; $savedC = $env:DBTEST_CONTAINER
-try {
-    $env:LIFEAGENTS_LOCAL_FULL = ''; $env:GITHUB_ACTIONS = ''; $env:DBTEST_CONTAINER = 'local-runs-probe-nie-angelegt'
-    $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-    $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\db_test.ps1') 2>&1 | Out-String)
-    $code = $LASTEXITCODE
-    Check 'db_test.ps1 ohne -Filter: Abbruch mit der Sperr-Meldung' ($code -ne 0 -and $out -match 'Voller Lauf lokal gesperrt') $out.Trim()
-    Check 'db_test.ps1 ohne -Filter: kein Container angelegt' ($out -notmatch 'Starte .* als local-runs-probe') $out.Trim()
-} finally { $env:LIFEAGENTS_LOCAL_FULL = $savedFull; $env:GITHUB_ACTIONS = $savedCi; $env:DBTEST_CONTAINER = $savedC }
+# --- Wer Test-DB oder Test-Verbund startet, steht in einer der zwei Listen ---------------------------------------------------------
+# Merkmal ist der Aufruf (scripts/lib/script_loads.ps1), nicht die Erwaehnung: ein Skript, das den Pfad nur liest oder nennt, zaehlt nicht.
+. (Join-Path $PSScriptRoot '..\lib\script_loads.ps1')
+$starters = 'scripts/bootstrap_test_db.ps1', 'scripts/dev/bootstrap_test_stack.ps1'
+function Test-StartsContainer([string]$File, [string]$Text) { [bool]@(Get-LoadedScripts $File $Text $starters).Count }
+# Kandidat ist jede Datei, die einen der zwei Dateinamen enthaelt (ohne Gross-/Kleinschreibung, Backtick-Escapes entfernt). Nie enger als
+# die Erkennung: Ein Treffer dort verlangt ein Literal, dessen letzter Pfadteil der Dateiname ist, ebenfalls ohne Gross-/Kleinschreibung.
+# Skripte aus $LocalFullRunScripts entfallen: Sie stehen schon in einer Liste, ihre Sperre prueft der Abschnitt oben.
+function Test-MayStart([string]$Text) { $t = $Text.Replace('`', ''); @($starters | Where-Object { $t.IndexOf((Split-Path $_ -Leaf), [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0 }
+function Test-Counts([string]$File, [string]$Text) { (Test-MayStart $Text) -and (Test-StartsContainer $File $Text) }
+$candidates = @($scripts | Where-Object { $_ -notmatch '_test\.ps1$' -and $_ -notin $starters -and -not $LocalFullRunScripts.Contains($_) -and (Test-MayStart $texts[$_]) })
+$found = @($candidates | Where-Object { Test-StartsContainer $_ $texts[$_] })
+$unlisted = @($found | Where-Object { -not $LocalFullRunScripts.Contains($_) -and -not $LocalContainerScripts.Contains($_) })
+Check 'jedes Skript, das bootstrap_test_db/-stack startet, steht in einer der zwei Listen' (-not $unlisted.Count) ($unlisted -join ', ')
+$stale = @($LocalContainerScripts.Keys | Where-Object { $_ -notin $found })
+Check 'jeder Eintrag in $LocalContainerScripts startet noch eines der beiden' (-not $stale.Count) ($stale -join ', ')
+$both = @($LocalContainerScripts.Keys | Where-Object { $LocalFullRunScripts.Contains($_) })
+Check 'kein Skript steht in beiden Listen' (-not $both.Count) ($both -join ', ')
+Check 'jeder Eintrag in $LocalContainerScripts nennt einen Grund' (-not @($LocalContainerScripts.Values | Where-Object { -not "$_".Trim() }).Count) ''
+Check 'Gegenfall: Aufruf mit & ueber $PSScriptRoot zaehlt' (Test-StartsContainer 'scripts/<neu>.ps1' "& `"`$PSScriptRoot\bootstrap_test_db.ps1`" -Down`n") ''
+Check 'Gegenfall: Aufruf ueber Variable und -File zaehlt' (Test-StartsContainer 'scripts/dev/<neu>.ps1' "`$b = Join-Path `$PSScriptRoot 'bootstrap_test_stack.ps1'`npwsh -NoProfile -File `$b -Reset`n") ''
+Check 'Gegenfall: Pfad nur gelesen zaehlt nicht (wie ci_tempo_lint)' (-not (Test-StartsContainer 'scripts/<neu>.ps1' "`$boot = Join-Path `$Root 'scripts/dev/bootstrap_test_stack.ps1'`n`$t = [System.IO.File]::ReadAllText(`$boot)`n")) ''
+Check 'Gegenfall: Pfad nur als Muster in einer Liste zaehlt nicht (wie integ_culprit)' (-not (Test-StartsContainer 'scripts/lib/<neu>.ps1' "`$globs = @('scripts/db_test.ps1', 'scripts/bootstrap_test_db.ps1')`n")) ''
+Check 'Gegenfall: Pfad nur in einer Meldung zaehlt nicht' (-not (Test-StartsContainer 'scripts/<neu>.ps1' "throw 'erst .\scripts\dev\bootstrap_test_stack.ps1 -Reset'`n")) ''
+# Kandidaten-Wahl und Erkennung zusammen, wie der Abschnitt oben sie faehrt: Aufrufe ohne Anfuehrungszeichen und in anderer Schreibweise.
+Check 'Aufruf ohne Anfuehrungszeichen: .\scripts\bootstrap_test_db.ps1' (Test-Counts 'scripts/dev/<neu>.ps1' ".\scripts\bootstrap_test_db.ps1 -Down`n") ''
+Check 'Aufruf ohne Anfuehrungszeichen: & $PSScriptRoot\bootstrap_test_db.ps1' (Test-Counts 'scripts/<neu>.ps1' "& `$PSScriptRoot\bootstrap_test_db.ps1 -Down`n") ''
+Check 'Aufruf ohne Anfuehrungszeichen: pwsh -File scripts/dev/bootstrap_test_stack.ps1' (Test-Counts 'scripts/dev/<neu>.ps1' "pwsh -NoProfile -File scripts/dev/bootstrap_test_stack.ps1 -Reset`n") ''
+Check 'Aufruf in anderer Schreibweise: & $PSScriptRoot\Bootstrap_Test_DB.ps1' (Test-Counts 'scripts/<neu>.ps1' "& `$PSScriptRoot\Bootstrap_Test_DB.ps1 -Down`n") ''
+Check 'Befehlstext in einer Variablen: pwsh -Command $cmd' (Test-Counts 'scripts/<neu>.ps1' "`$cmd = '& ./scripts/bootstrap_test_db.ps1 -Down'`npwsh -NoProfile -Command `$cmd`n") ''
+Check 'Gegenfall: Kandidat ja, Erkennung nein (reine Meldung)' ((Test-MayStart "throw 'erst .\scripts\dev\bootstrap_test_stack.ps1 -Reset'") -and -not (Test-Counts 'scripts/<neu>.ps1' "throw 'erst .\scripts\dev\bootstrap_test_stack.ps1 -Reset'`n")) ''
 
 Write-Host ''
 if ($fails) { Write-Host "$fails Fall/Faelle rot." -ForegroundColor Red } else { Write-Host 'Alle Faelle gruen.' -ForegroundColor Green }

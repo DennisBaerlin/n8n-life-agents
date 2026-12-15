@@ -3,12 +3,14 @@
 # scripts/dev/journal_add.ps1, journal_check.ps1) mit erfundenen Zeilen in Wegwerf-Ordnern. Kein Netz, kein Docker, kein echtes
 # Tagebuch. Beim Nachtragen hier: Sprint-Wahl, fremde und kaputte Dateien, Doppel; Belege und Freigaben der echten Schreiber samt
 # ihrem Nachtragen prueft scripts/dev/sprint_evidence_test.ps1.
-# gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\journal_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $script:failed = 0
 . (Join-Path $PSScriptRoot '..\lib\test_common.ps1')
+# Unter einem Commit-Haken zeigt GIT_DIR aufs echte Repo; ein git-Aufruf der Kette (lib/backlog.ps1 sucht so den Haupt-Checkout) traefe es.
+. (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
+Clear-GitEnvironment
 . (Join-Path $PSScriptRoot '..\lib\journal.ps1')
 $Utf8 = [System.Text.UTF8Encoding]::new($false)
 $Exe = (Get-Process -Id $PID).Path
@@ -154,6 +156,26 @@ Sag „ja“ | oder ‚nein‘,  zwei Leerzeichen: nie kürzen.
     Assert-That (@(Get-Rows $m).Count -eq 1 -and @(Get-Rows $m)[0] -cmatch ' \| Hochladen \| feat/erfunden@0123456789ab \| ') 'lib_technik_art'
     $msg = try { $null = Add-JournalLine $m 'Lauf' '-' 'x'; '' } catch { $_.Exception.Message }
     Assert-That ($msg -match 'Lauf' -and @(Get-Rows $m).Count -eq 1) 'lib_prueft_die_form_beim_schreiben'
+    $null = Add-JournalLine $m 'Red' 'integ/s9-erfunden 0123456789ab lokal' 'eingespielt, aber Tests rot, nicht hochladen'
+    $null = Add-JournalLine $m 'Green' 'integ/s9-erfunden 0123456789ab lokal' 'Tests nach dem Einspielen gruen'
+    $r = Invoke-DiaryCheck $m
+    $diary = @(Get-SprintCloseDiary $m)
+    Assert-That ($r.Code -eq 0 -and $diary.Count -eq 3 -and $diary[2].Art -ceq 'Green' -and $diary[2].Known -and $diary[2].Bezug -ceq 'integ/s9-erfunden 0123456789ab lokal') 'lib_green_mit_kette'
+    $m2 = New-Main 'offen'
+    $null = Add-JournalLine $m2 'Red' 'integ/s9-erfunden 0123456789ab' 'rot bei GitHub, alte Form ohne Quelle'
+    $null = Add-JournalLine $m2 'Red' 'integ/s9-erfunden 0123456789ab lokal' 'rot am Rechner'
+    $null = Add-JournalLine $m2 'Green' 'integ/s9-erfunden 0123456789ab lokal' 'gruen am Rechner'
+    $null = Add-JournalLine $m2 'Red' 'integ/s9-erfunden ba9876543210 lokal' 'anderer Kopf'
+    Assert-That ((@(Get-JournalOpenRed $m2 'integ/s9-erfunden' '0123456789ab') -join ',') -ceq 'github') 'offenes_red_je_quelle_ohne_quelle_github'
+    $null = Add-JournalLine $m2 'Green' 'integ/s9-erfunden 0123456789ab github' 'gruen bei GitHub'
+    Assert-That (-not @(Get-JournalOpenRed $m2 'integ/s9-erfunden' '0123456789ab').Count -and (@(Get-JournalOpenRed $m2 'integ/s9-erfunden' 'ba9876543210') -join ',') -ceq 'lokal' -and -not @(Get-JournalOpenRed $m2 'integ/s9-anderer' 'ba9876543210').Count) 'green_gleicher_quelle_hebt_nur_eigenes_red'
+    # Eine Zeile in Tagebuch-Form mit unbekannter Art (etwa aus einem neueren Stand) bleibt sichtbar: Objekt mit Known = $false und Warnung.
+    $rows = @(Get-Rows $m); $body = '- 2026-01-02 03:04:05+01:00 | Erfunden | - | x'
+    Set-Text $m (($rows + "$body | $(Get-Link $rows[-1] $body)") -join $Nl + $Nl)
+    $all = @(Get-SprintCloseDiary $m 3>&1)
+    $warned = @($all | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }); $diary = @($all | Where-Object { $_ -isnot [System.Management.Automation.WarningRecord] })
+    Assert-That ($diary.Count -eq 4 -and $diary[3].Art -ceq 'Erfunden' -and -not $diary[3].Known -and @($warned | Where-Object { "$_" -match "unbekannte Art 'Erfunden'" }).Count -eq 1) 'leser_zeigt_unbekannte_art'
+    Assert-That (-not @($diary | Where-Object { $_.Art -ceq 'Einspielen' }).Count -and @($diary | Where-Object Known).Count -eq 3) 'unbekannte_art_zaehlt_nicht_als_bekannte'
 
     # --- Tab und einzelner Wagenruecklauf im Wortlaut ---
     $m = New-Main 'tab'

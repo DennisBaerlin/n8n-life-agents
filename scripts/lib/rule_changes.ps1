@@ -7,6 +7,7 @@
 # Job-Zusammenfassung, den Titel dazu als Annotation an den Lauf. Dot-sourcen. Test: scripts/dev/rule_changes_test.ps1 (ohne Netz); Invoke-RuleWorkflow ist der Einstieg fuer den
 # Ablauf, Invoke-RuleCheck rechnet und schreibt.
 . (Join-Path $PSScriptRoot 'process.ps1')
+. (Join-Path $PSScriptRoot 'git_names.ps1')   # Get-GitDiffNameBytes, ConvertFrom-RuleNameList
 
 # 'zone' | 'knowledge' | $null. Zone geht vor (die Unter-CLAUDE.md sind bis F1 beides). Ein Pfad, den Test-ProtectedPath nicht lesen
 # kann (Punkt oder Leerzeichen am Ende, Doppelpunkt), zaehlt als Zone: im Zweifel sichtbar.
@@ -56,46 +57,6 @@ function Get-RuleDiffLines {
 function Get-RuleChangedFiles([string]$Range) {
     $names = ConvertFrom-RuleNameList (Get-GitDiffNameBytes @($Range))
     return [pscustomobject]@{ Files = $names.Ok.ToArray(); NotUtf8 = $names.NotUtf8.ToArray() }
-}
-
-# Bytes von `git diff --name-only -z` fuer $Range (ein oder zwei Staende, auch mit -- und Pfadangabe), ueber --output in eine Datei
-# statt ueber die pwsh-Ausgabe (die teilt an \r und dekodiert in der Konsolen-Codepage). Teilen an NUL: ConvertFrom-RuleNameList.
-# Wirft bei Exit-Code != 0. Leser auch fuer Get-GitChangedFiles (ci_required_run.ps1).
-function Get-GitDiffNameBytes([Parameter(Mandatory)][string[]]$Range) {
-    $out = [System.IO.Path]::GetTempFileName()
-    try {
-        & git -c core.quotepath=off diff --no-ext-diff --no-textconv --no-renames --name-only -z "--output=$out" @Range
-        if ($LASTEXITCODE -ne 0) {
-            # Die Meldung nennt nur die Staende vor --, keinen Dateinamen der Anfrage (fremder Text).
-            $i = [Array]::IndexOf($Range, '--'); $revs = @($Range | Select-Object -First $(if ($i -ge 0) { $i } else { $Range.Count }))
-            throw "git diff --name-only $($revs -join ' ') failed"
-        }
-        return , [System.IO.File]::ReadAllBytes($out)
-    } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
-}
-
-# Namen aus `git ... --name-only -z`, streng als UTF-8 und ohne BOM-Erkennung (ReadAllText schnitte ein U+FEFF am Anfang ab).
-# -> @{ Ok; NotUtf8 } (Listen). Ein Name ohne gueltiges UTF-8 steht locker gelesen (U+FFFD) in NotUtf8: So koennte er mit einem
-# echten U+FFFD-Namen zusammenfallen, und eine Datei bliebe ungezeigt; der Aufrufer entscheidet, ob das eine Regel-Datei trifft.
-# Eine gueltige Liste liest ein .NET-Aufruf; nur eine Liste mit ungueltigem Namen geht Name fuer Name (PowerShell-Schritte, langsam).
-function ConvertFrom-RuleNameList([byte[]]$Bytes) {
-    $ok = [System.Collections.Generic.List[string]]::new(); $bad = [System.Collections.Generic.List[string]]::new()
-    $strict = [System.Text.UTF8Encoding]::new($false, $true); $loose = [System.Text.UTF8Encoding]::new($false, $false)
-    $all = try { $strict.GetString($Bytes) } catch [System.Text.DecoderFallbackException] { $null }
-    if ($null -ne $all) {
-        $ok.AddRange([string[]]$all.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries))
-        return [pscustomobject]@{ Ok = $ok; NotUtf8 = $bad }
-    }
-    $s = 0
-    while ($s -lt $Bytes.Length) {
-        $e = [Array]::IndexOf($Bytes, [byte]0, $s); if ($e -lt 0) { $e = $Bytes.Length }
-        if ($e -gt $s) {
-            $name = try { $strict.GetString($Bytes, $s, $e - $s) } catch [System.Text.DecoderFallbackException] { $null }
-            if ($null -eq $name) { $bad.Add($loose.GetString($Bytes, $s, $e - $s)) } else { $ok.Add($name) }
-        }
-        $s = $e + 1
-    }
-    return [pscustomobject]@{ Ok = $ok; NotUtf8 = $bad }
 }
 
 # Nur die Abschnitte der Datei $File aus dem Diff ueber ":(literal)$File" ($Paths: --name-only -z derselben Pfadangabe). Der Pfad

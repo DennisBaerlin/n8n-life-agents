@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # Verteiler hinter .claude/hooks/guard_gate.sh: ein PowerShell-Prozess fragt die Waechter nacheinander statt je Waechter einer.
-# Modus shell: $ShellGuards, Modus edit: dev_cycle_guard (Pruefstempel), enforce_app_window und sprint_end_guard (Sprint-Ende-Sperre). Jeder Waechter bekommt den einmal gelesenen stdin-Text als
+# Modus shell: $ShellGuards, Modus edit: dev_cycle_guard (Pruefstempel) und enforce_app_window. Jeder Waechter bekommt den einmal gelesenen stdin-Text als
 # -HookInput und laeuft per & in eigenem Script-Scope (seine Funktionen und Variablen bleiben dort; $env:-Aenderungen sieht
 # der naechste). Seine Ausgabe faengt [Console]::SetOut ab. Das erste deny geht unveraendert hinaus, sonst die erste
 # andere Ausgabe, sonst '{}': das Tor wertet eine leere Ausgabe als "nicht gelaufen" (deny).
@@ -14,10 +14,10 @@
 # Fenster-Waechter zuletzt (ihre Bibliothek loescht beim Laden GIT_* aus der Prozess-Umgebung).
 # Test: scripts/dev/guard_gate_test.ps1. ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 param([string]$Mode = 'shell')
-$ShellGuards = @('enforce_no_push.ps1', 'enforce_owner_rules.ps1', 'enforce_wait_bound.ps1', 'sprint_end_guard.ps1', 'dev_cycle_guard.ps1', 'enforce_owner_window.ps1', 'enforce_app_window.ps1')
+$ShellGuards = @('enforce_no_push.ps1', 'enforce_owner_rules.ps1', 'enforce_wait_bound.ps1', 'dev_cycle_guard.ps1', 'enforce_owner_window.ps1', 'enforce_app_window.ps1')
 # Ausdruecklich UTF-8: [Console]::In nimmt unter Git-Bash die OEM-Codepage, Umlaute in tool_input kaemen verstuemmelt an.
 $inp = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd()
-$guards = if ($Mode -eq 'edit') { @('dev_cycle_guard.ps1', 'enforce_app_window.ps1', 'sprint_end_guard.ps1') } else { $ShellGuards }
+$guards = if ($Mode -eq 'edit') { @('dev_cycle_guard.ps1', 'enforce_app_window.ps1') } else { $ShellGuards }
 $stdout = [Console]::Out
 function Write-Deny([string]$Reason) {
   $out = @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = $Reason } } | ConvertTo-Json -Compress -Depth 5

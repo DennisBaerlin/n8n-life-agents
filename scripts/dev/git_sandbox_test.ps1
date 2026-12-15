@@ -3,7 +3,9 @@
 # dessen gemeinsame .git/config. Unter prek zeigt GIT_DIR auf .git/worktrees/<name> und GIT_WORK_TREE auf den Worktree; ein
 # `git init` fuer ein Wegwerf-Repo schriebe dann core.worktree in die gemeinsame Config und lenkte alle Worktrees auf einen Ordner.
 # Alles laeuft in Wegwerf-Repos im Temp-Ordner (Repo mit Worktree), nie im echten Repo. Kein Docker, kein Netz, keine Kosten.
-# Zweiter Teil (statisch): jede Datei unter scripts/, die Initialize-GitSandbox aufruft, ruft vorher Clear-GitEnvironment.
+# Dazu der Waechter scripts/git_config_guard.ps1 als Kopie im Wegwerf-Repo: Er entfernt ein fremdes core.worktree und meldet rot.
+# Zweiter Teil (statisch): jede Datei unter scripts/, die Initialize-GitSandbox aufruft, ruft vorher Clear-GitEnvironment, und der
+# Haken git-config-guard laeuft in .pre-commit-config.yaml zuletzt, immer und in jeder Stufe mit Test-Haken.
 # Usage:  .\scripts\dev\git_sandbox_test.ps1
 # Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
@@ -95,6 +97,70 @@ try {
         $why = ''; try { Invoke-SandboxGit @('checkout', '-q', 'gibt-es-nicht') $eol } catch { $why = "$_" }
         Assert-That 'die Ausnahme nennt die Meldung von git' ($why -match 'fehlgeschlagen' -and $why -match 'pathspec|gibt-es-nicht. did not match|did not match')
     } finally { if ($oldGlobal) { $env:GIT_CONFIG_GLOBAL = $oldGlobal } else { Remove-Item Env:GIT_CONFIG_GLOBAL -ErrorAction SilentlyContinue } }
+
+    # Der Waechter laeuft als Kopie im Wegwerf-Repo ($PSScriptRoot zeigt dorthin) und unter den Variablen eines prek-Laufs im Worktree.
+    Write-Host 'Waechter am Ende aller Haken: kein fremdes core.worktree in der gemeinsamen Config:'
+    New-Item -ItemType Directory -Force (Join-Path $real 'scripts\lib') | Out-Null
+    Copy-Item (Join-Path $repo 'scripts\git_config_guard.ps1') (Join-Path $real 'scripts\')
+    Copy-Item $SandboxLib (Join-Path $real 'scripts\lib\')
+    $cfgFile = Join-Path $common 'config'
+    $hookEnv = @{ GIT_DIR = $admin; GIT_WORK_TREE = $wt; GIT_INDEX_FILE = (Join-Path $admin 'index') }
+    function Invoke-Guard([string]$Before = '') {
+        $log = Join-Path $box 'guard.log'
+        foreach ($k in $hookEnv.Keys) { Set-Item "Env:$k" $hookEnv[$k] }
+        try {
+            Set-Location $wt
+            $run = "& '$(Join-Path $real 'scripts\git_config_guard.ps1')'"
+            & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -Command $(if ($Before) { "$Before; $run" } else { $run }) *> $log
+            $code = $LASTEXITCODE
+        } finally { Set-Location $repo; Clear-GitEnvironment }
+        [pscustomobject]@{ Code = $code; Out = [System.IO.File]::ReadAllText($log); Entry = [string](& git config --file $cfgFile --get core.worktree) }
+    }
+    $r = Invoke-Guard
+    Assert-That 'ohne Eintrag: Exit 0' ($r.Code -eq 0 -and -not $r.Entry) "(Exit $($r.Code))"
+    # Der Vorfall selbst: ein Test ruft git init fuer sein Wegwerf-Repo, ohne die Umgebung des Haken-Laufs zu leeren.
+    $raw = Join-Path $box 'raw'
+    $r = Invoke-Guard "& git init -q '$raw' *> `$null"
+    Assert-That 'git init unter Haken-Variablen: Exit 1, Eintrag entfernt' ($r.Code -eq 1 -and -not $r.Entry) "(Exit $($r.Code), Eintrag '$($r.Entry)')"
+    Assert-That 'die Meldung nennt den entfernten Ordner und hook_path_lint' ($r.Out.Replace('\', '/').Contains($wt.Replace('\', '/')) -and $r.Out -match 'hook_path_lint')
+    Invoke-TestGit $real @('config', 'core.worktree', $real)
+    $r = Invoke-Guard
+    Assert-That 'Eintrag auf den Hauptordner selbst bleibt: Exit 0' ($r.Code -eq 0 -and $r.Entry -eq $real) "(Exit $($r.Code), Eintrag '$($r.Entry)')"
+    Invoke-TestGit $real @('config', '--unset', 'core.worktree')
+
+    # Lese-Fassung fuer Aufrufer, die nur melden oder ablehnen: derselbe Befund, nichts entfernt.
+    Write-Host 'Lese-Fassung: derselbe Befund, ohne zu entfernen, auch unter einem fremden GIT_DIR:'
+    # Gesetzt wird direkt in die Datei: Mit einem kaputten Eintrag bricht schon `git -C <Hauptordner> config` ab.
+    function Set-SharedWorktree([string]$Value) { if ($Value) { & git config --file $cfgFile core.worktree $Value } else { & git config --file $cfgFile --unset core.worktree } }
+    Set-SharedWorktree $wt
+    $r = Get-SharedWorktreeConfig $wt
+    Assert-That 'fremder Eintrag: Befund, Eintrag bleibt stehen' ($r.Value -eq $wt -and [string](& git config --file $cfgFile --get core.worktree) -eq $wt) "(Befund '$($r.Value)')"
+    $foreign = Join-Path $box 'foreign'; New-Item -ItemType Directory -Force $foreign | Out-Null; Initialize-GitSandbox $foreign
+    $env:GIT_DIR = Join-Path $foreign '.git'
+    try { $r = Get-SharedWorktreeConfig $real } finally { $gitDirAfter = $env:GIT_DIR; Clear-GitEnvironment }
+    Assert-That 'unter fremdem GIT_DIR: liest die Config von -Dir, GIT_DIR danach wie vorher' ($r.Value -eq $wt -and $r.ConfigPath -like "$common*" -and $gitDirAfter -eq (Join-Path $foreign '.git')) "(Config $($r.ConfigPath))"
+    # git liest einen relativen Wert ab der Verwaltung (<Hauptordner>/.git), nicht ab dem Hauptordner.
+    Set-SharedWorktree '../../wt'
+    Assert-That 'relativer Wert auf einen anderen Ordner: Befund' ((Get-SharedWorktreeConfig $real).Value -eq '../../wt')
+    Set-SharedWorktree '..'
+    Assert-That 'relativer Wert auf den Hauptordner: kein Befund' (-not (Get-SharedWorktreeConfig $real).Value)
+    Set-SharedWorktree $real
+    Assert-That 'Hauptordner selbst: kein Befund' (-not (Get-SharedWorktreeConfig $wt).Value)
+    # Ein Wegwerf-Ordner ist nach dem Test geloescht; der Eintrag bleibt und laesst git im Hauptordner abbrechen.
+    $gone = Join-Path $box 'geloescht'
+    Set-SharedWorktree $gone
+    Assert-That 'Eintrag auf einen geloeschten Ordner: Befund, auch aus dem Hauptordner' ((Get-SharedWorktreeConfig $real).Value -eq $gone)
+    Assert-That 'Repair entfernt ihn aus dem Hauptordner heraus' ((Repair-SharedWorktreeConfig $real) -eq $gone -and -not [string](& git config --file $cfgFile --get core.worktree))
+    Assert-That 'ohne Eintrag: kein Befund, nichts uebersprungen' (-not ($r = Get-SharedWorktreeConfig $wt).Value -and -not $r.Skipped)
+    $noRepo = Join-Path $box 'kein-repo'; New-Item -ItemType Directory -Force $noRepo | Out-Null
+    $why = ''; try { Get-SharedWorktreeConfig $noRepo | Out-Null } catch { $why = "$_" }
+    Assert-That 'Ordner ohne Repo: Ausnahme statt leerem Befund' ($why -match 'nicht lesbar')
+    # Mit --separate-git-dir liegt die Verwaltung ausserhalb des Ordners: Dort kann core.worktree gewollt sein.
+    $sep = Join-Path $box 'sep'; $sepGit = Join-Path $box 'sep-admin'
+    & git init -q -b main --separate-git-dir $sepGit $sep *> $null
+    Invoke-TestGit $sep @('config', 'core.worktree', $sep)
+    Assert-That 'Verwaltung ausserhalb des Ordners: Eintrag bleibt' ($null -eq (Repair-SharedWorktreeConfig $sep) -and [string](& git config --file (Join-Path $sepGit 'config') --get core.worktree))
+    Assert-That 'Verwaltung ausserhalb des Ordners: die Lese-Fassung nennt den Grund' ([bool](Get-SharedWorktreeConfig $sep).Skipped)
 } finally {
     Set-Location $repo
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
@@ -114,6 +180,33 @@ foreach ($c in $callers) {
     $clear = $c.Text.IndexOf('Clear-GitEnvironment', [StringComparison]::Ordinal)
     $init = $c.Text.IndexOf('Initialize-GitSandbox', [StringComparison]::Ordinal)
     Assert-That "$($c.File.Name): Clear-GitEnvironment vor Initialize-GitSandbox" ($clear -ge 0 -and $clear -lt $init)
+}
+
+# prek startet eine hoehere priority erst nach allen niedrigeren, auch wenn dort ein Haken scheitert: Nur so sieht der Waechter
+# jeden Schreiber des Laufs.
+Write-Host 'Haken-Kette: der Waechter laeuft zuletzt, immer und in jeder Stufe mit Test-Haken:'
+$cfgLines = [System.IO.File]::ReadAllLines((Join-Path $repo '.pre-commit-config.yaml'))
+$defaultStages = @(($cfgLines | Where-Object { $_ -match '^default_stages:\s*\[(.*)\]' } | ForEach-Object { $Matches[1] -split ',\s*' }) | Where-Object { $_ })
+$hooks = [System.Collections.Generic.List[object]]::new()
+foreach ($l in $cfgLines) {
+    if ($l -match '^\s+- id:\s*(\S+)') { $hooks.Add([pscustomobject]@{ Id = $Matches[1]; Priority = $null; Stages = $defaultStages; Always = $false; Entry = '' }); continue }
+    if (-not $hooks.Count) { continue }
+    $h = $hooks[$hooks.Count - 1]
+    if ($l -match '^\s+priority:\s*(\d+)') { $h.Priority = [int]$Matches[1] }
+    elseif ($l -match '^\s+stages:\s*\[(.*)\]') { $h.Stages = @($Matches[1] -split ',\s*' | Where-Object { $_ }) }
+    elseif ($l -match '^\s+always_run:\s*true') { $h.Always = $true }
+    elseif ($l -match '^\s+entry:\s*(.+)$') { $h.Entry = $Matches[1] }
+}
+$guard = @($hooks | Where-Object Id -eq 'git-config-guard')
+$others = @($hooks | Where-Object Id -ne 'git-config-guard')
+Assert-That 'Haken git-config-guard steht genau einmal in .pre-commit-config.yaml' ($guard.Count -eq 1) "(gefunden: $($guard.Count))"
+if ($guard.Count -eq 1) {
+    $g = $guard[0]
+    Assert-That 'er startet scripts/git_config_guard.ps1 und laeuft immer' ($g.Entry -match 'scripts/git_config_guard\.ps1' -and $g.Always)
+    $top = ($others | Where-Object { $null -ne $_.Priority } | Measure-Object Priority -Maximum).Maximum
+    Assert-That 'seine priority liegt ueber jeder anderen' ($null -ne $g.Priority -and $g.Priority -gt $top) "(Waechter $($g.Priority), hoechste andere $top)"
+    $missing = @(($others | Where-Object { $_.Entry -match '_test\.ps1' }).Stages | Sort-Object -Unique | Where-Object { $_ -cnotin $g.Stages })
+    Assert-That 'er laeuft in jeder Stufe, in der ein Test-Haken laeuft' (-not $missing.Count) "(fehlt: $($missing -join ', '))"
 }
 
 Write-Host "git_sandbox_test: $failed Fehler."

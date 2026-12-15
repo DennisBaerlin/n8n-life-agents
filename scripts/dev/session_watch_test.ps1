@@ -29,8 +29,7 @@ function New-Scenario {
     $r = Join-Path ([IO.Path]::GetTempPath()) ('watch_test_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Force $r | Out-Null
     $script:roots += $r
-    Save (Join-Path $r 'lead.txt') "$Lead`n"
-    Save (Join-Path $r 'sub.txt') ''
+    SaveJson (Join-Path $r 'sprint\lead.json') @{ id = $Lead; sprint = 's1'; since = '2026-01-01T00:00:00Z' }
     @{ root = $r; procs = New-Object System.Collections.ArrayList }
 }
 function Add-Session($sc, [string]$name, $opt = @{}) {
@@ -78,7 +77,7 @@ function Get-WatchArgs($sc) {
     SaveJson (Join-Path $sc.root 'procs.json') @($sc.procs.ToArray())
     $r = $sc.root
     @{
-        AppRoot = (Join-Path $r 'app'); LeadFile = (Join-Path $r 'lead.txt'); SubFile = (Join-Path $r 'sub.txt')
+        AppRoot = (Join-Path $r 'app'); SprintDir = (Join-Path $r 'sprint')
         StatusDir = (Join-Path $r 'status'); RunRoot = (Join-Path $r 'runs'); TasksRoot = (Join-Path $r 'tasks')
         ProjectsRoot = (Join-Path $r 'projects'); ProcessFile = (Join-Path $r 'procs.json'); StateFile = (Join-Path $r 'state.json')
     }
@@ -237,12 +236,16 @@ try {
     Add-Session $s 'archiviert' @{ archived = $true }
     Add-Session $s 'fremd' @{ spawnedBy = 'local_andere' }
     Add-Session $s 'liste' @{ spawnedBy = 'local_andere' }
-    Save (Join-Path $s.root 'sub.txt') "local_liste`n"
+    SaveJson (Join-Path $s.root 'sprint\s1.json') @{ sprint = 's1'; pakete = @(@{ paket = 'x'; state = 'laeuft'; session = 'local_liste' }, @{ paket = 'y'; state = 'fertig'; session = 'local_regfertig' }) }
+    Add-Session $s 'regfertig' @{ spawnedBy = 'local_andere' }
+    Save (Join-Path $s.root 'sub_sessions.txt') "local_altliste`n"
+    Add-Session $s 'altliste' @{ spawnedBy = 'local_andere' }
     Save (Join-Path $s.root 'app\a\b\local_kaputt.json') '{ kein json'
     $r = Run-Watch $s
     Check '11a_ohne_cli_id_hinweis_kein_abbruch' ($r.rc -eq 0 -and (Line $r 'ohnecli') -match 'Quelle unlesbar') $r
     Check '11b_archiviert_und_fremd_fehlen' ($r.out -notmatch 'archiviert' -and $r.out -notmatch 'fremd') $r
-    Check '11c_sub_sessions_liste_zaehlt' ([bool](Line $r 'liste')) $r
+    Check '11c_register_laeuft_zaehlt' ([bool](Line $r 'liste')) $r
+    Check '11c_register_fertig_und_alte_liste_zaehlen_nicht' (-not (Line $r 'regfertig') -and -not (Line $r 'altliste')) $r
     Check '11d_kaputte_datei_gemeldet' ($r.out -match 'Quelle unlesbar: 1') $r
 
     $s = New-Scenario; Add-Session $s 'fremd' @{ spawnedBy = 'local_andere' }

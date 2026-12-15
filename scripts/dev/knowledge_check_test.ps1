@@ -4,7 +4,6 @@
 # knowledge, -Staged, Diff-Zeilen, die wie ein Datei-Kopf aussehen. Kein Docker, kein Netz.
 # Die zwei gemessenen Fehltreffer-Formen (Installer-Rueckfrage, Herkunft "Entscheid der Leitung") stehen als Faelle mit ihrem
 # heutigen Ergebnis da: Fund. Aendert sich das Netz, zeigt der Test es hier.
-# gate: manual (Verdrahtung in .pre-commit-config.yaml erst nach Freigabe der geschuetzten Zone; dann entfaellt diese Zeile)
 # Usage: .\scripts\dev\knowledge_check_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8

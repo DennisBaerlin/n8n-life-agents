@@ -173,6 +173,25 @@ Passes 'gh pr merge in Arbeits-Branch' (Test-MergeAbnahmeRule 'gh pr merge 13' $
 Blocks 'gh pr merge nicht lesbar' (Test-MergeAbnahmeRule 'gh pr merge 99' $onFeat $resolve $changed $has $cfiles $pr) 'nicht pruefbar'
 $approved["abnahme|$('2' * 40)"] = $true
 Passes 'gh pr merge mit Abnahme' (Test-MergeAbnahmeRule 'gh pr merge 12' $onFeat $resolve $changed $has $cfiles $pr)
+# scripts/dev/pr_merge.ps1 spielt ueber die App nach main ein: wie gh pr merge (Ziel, Kopf und Dateien aus der Anfrage); -Check liest nur.
+$prs['24'] = @{ Base = 'main'; HeadOid = '4' * 40; Files = @('docs/site/content/x.md') }  # lint-ignore: erfundener Pfad
+$prs['25'] = @{ Base = 'main'; HeadOid = '5' * 40; Files = @('scripts/y.ps1') }  # lint-ignore: erfundener Pfad
+$pmH = '4' * 40
+Blocks 'pr_merge.ps1 nach main ohne Abnahme' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $pmH" $onFeat $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE: Owner hat PR 24'
+Blocks 'pr_merge.ps1 ueber pwsh -File' (Test-MergeAbnahmeRule "pwsh -NoProfile -File scripts/dev/pr_merge.ps1 -Pr 24 -Head $pmH" $onFeat $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE: Owner hat PR 24'
+Blocks 'pr_merge.ps1 mit Kurzform -P und Stellung' (Test-MergeAbnahmeRule "& .\scripts\dev\pr_merge.ps1 24 $pmH" $onFeat $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE: Owner hat PR 24'
+Blocks 'pr_merge.ps1 ohne -Pr' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Head $pmH" $onFeat $resolve $changed $has $cfiles $pr) 'nicht pruefbar'
+Blocks 'pr_merge.ps1 Anfrage nicht lesbar' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Pr 99 -Head $pmH" $onFeat $resolve $changed $has $cfiles $pr) 'nicht pruefbar'
+Blocks 'pr_merge.ps1 mit Variable' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Pr `$n -Head $pmH" $onFeat $resolve $changed $has $cfiles $pr) 'nicht pruefbar'
+Blocks 'pr_merge.ps1 ueber Invoke-Expression' (Test-MergeAbnahmeRule "Invoke-Expression '.\scripts\dev\pr_merge.ps1 -Pr 24 -Head $pmH'" $onFeat $resolve $changed $has $cfiles $pr) 'Edit-Werkzeug'
+Blocks 'pr_merge.ps1 ueber Start-Process' (Test-MergeAbnahmeRule "Start-Process pwsh -ArgumentList '-File scripts/dev/pr_merge.ps1 -Pr 24'" $onFeat $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
+Passes 'pr_merge.ps1 ohne Oberflaeche' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Pr 25 -Head $('5' * 40)" $onFeat $resolve $changed $has $cfiles $pr)
+Passes 'pr_merge.ps1 -Check liest nur' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $pmH -Check" $onFeat $resolve $changed $has $cfiles $pr)
+Passes 'pr_merge.ps1 lesen' (Test-MergeAbnahmeRule 'Get-Content scripts\dev\pr_merge.ps1; Select-String -Path scripts\dev\pr_merge.ps1 -Pattern Pr' $onFeat $resolve $changed $has $cfiles $pr)
+Passes 'pr_merge.ps1 im Commit-Text' (Test-MergeAbnahmeRule 'git commit -m "feat: scripts/dev/pr_merge.ps1 -Pr 24"' $onFeat $resolve $changed $has $cfiles $pr)
+Passes 'anderes Skript' (Test-MergeAbnahmeRule '.\scripts\dev\sprint_merge_check.ps1 -Sprint s5 -Package a' $onFeat $resolve $changed $has $cfiles $pr)
+$approved["abnahme|$pmH"] = $true
+Passes 'pr_merge.ps1 mit Abnahme' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $pmH" $onFeat $resolve $changed $has $cfiles $pr)
 Blocks 'Dateiliste wirft: gesperrt statt frei' (Test-MergeAbnahmeRule 'git merge feat/ui' $onMain $resolve { throw 'git diff: Exit 128' } $has) 'nicht lesbar'
 Passes 'Merge ohne Oberflaeche' (Test-MergeAbnahmeRule 'git merge feat/db' $onInteg $resolve $changed $has)
 Passes 'Merge in Arbeits-Branch' (Test-MergeAbnahmeRule 'git merge feat/ui' $onFeat $resolve $changed $has)

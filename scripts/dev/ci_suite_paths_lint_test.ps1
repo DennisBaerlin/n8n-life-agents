@@ -29,6 +29,11 @@ Check 'Paket -> alle' ((Select-Suites 'packages/core/manifest.json') -eq 'ALL')
 Check 'unbekannte Datei -> alle (lieber zu viel)' ((Select-Suites 'neu/datei.txt') -eq 'ALL')
 Check 'Gegenfall: -Changed a,b sind zwei Dateien' ((Select-Suites 'tests/backup/cases.sh,docs/reference/tests.md') -eq 'backup')  # lint-ignore: zwei Namen in einem -Changed-Wert
 
+# Basis des Plan-Jobs: gezielte Probelaeufe rechnen gegen main, nie gegen einen Zweig, den der Workflow erst suchen muesste.
+$fgText = [System.IO.File]::ReadAllText((Join-Path $Repo '.github/workflows/free-gates.yml'), $u8)
+Check 'Plan-Job: Basis ist origin/main' ($fgText.Contains("`$base = 'origin/main'") -and $fgText.Contains('ci_affected_suites.ps1 -Base $base'))
+Check 'Plan-Job: kein Abruf eines Zweig-Namens fuer die Basis' (-not $fgText.Contains('for-each-ref --sort=-committerdate'))
+
 # Git-Weg: Namen kommen woertlich (scripts/lib/git_names.ps1), ein Komma gehoert zum Namen.
 . (Join-Path $Repo 'scripts/lib/git_sandbox.ps1')
 Clear-GitEnvironment

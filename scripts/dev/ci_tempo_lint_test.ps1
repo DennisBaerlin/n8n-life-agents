@@ -23,7 +23,6 @@ try {
     # Je Fall: frische Kopie, eine Ersetzung in einer Datei, Lint muss rot werden.
     $cases = @(
         @{ Name = 'gemeinsame Gruppe fehlt';        File = 'free-gates.yml'; From = "format('heavy-feat-{0}', github.workflow)"; To = "format('{0}-{1}', github.workflow, github.ref)" }
-        @{ Name = 'integ nicht ausgenommen';        File = 'genericity.yml'; From = " || startsWith(github.ref, 'refs/heads/integ/')"; To = '' }
         @{ Name = 'ci wieder in der Schlange';      File = 'ci.yml';         From = "group: `${{ format('{0}-{1}', github.workflow, github.ref) }}"; To = "group: `${{ format('heavy-feat-{0}', github.workflow) }}" }
         @{ Name = 'ci-Gruppe nicht je Ref';         File = 'ci.yml';         From = "group: `${{ format('{0}-{1}', github.workflow, github.ref) }}"; To = "group: `${{ github.workflow }}" }
         @{ Name = 'ci mit Vorab-Job';               File = 'ci.yml';         From = "`njobs:"; To = "`njobs:`n  seen:`n    runs-on: ubuntu-24.04" }

@@ -2,7 +2,7 @@
 # git_names.ps1 -- der eine Leser fuer geaenderte Dateinamen aus git: roh per -z, nur an NUL geteilt. Ohne -z setzt git Namen mit ",
 # \ oder Steuerzeichen in Anfuehrungszeichen mit Escapes (auch mit core.quotepath=off), die pwsh-Ausgabe teilt an \r und dekodiert in
 # der Konsolen-Codepage; jeder Pfad-Filter verfehlte solche Namen still. Nutzer: Check rule-changes (rule_changes.ps1), Pflicht-Laeufe
-# (ci_required_run.ps1, integ_culprit), main-Push-Sperre (main_push.ps1), Suiten-Auswahl (ci_affected_suites.ps1). Dot-sourcen; laedt
+# (ci_required_run.ps1), main-Push-Sperre (main_push.ps1), Suiten-Auswahl (ci_affected_suites.ps1). Dot-sourcen; laedt
 # nichts nach (Sperren laden keine allgemeinen Helfer). Tests: rule_changes_test, ci_required_run_test, main_push_guard_test,
 # ci_suite_paths_lint_test.
 

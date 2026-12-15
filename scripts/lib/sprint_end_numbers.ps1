@@ -211,17 +211,20 @@ function Get-SprintCloseUsageField($Element, [string]$Name, [string]$Kind, [stri
 # Haengt die Antworten einer Protokoll-Datei an $Acc.Seen (Schluessel = Antwort-Kennung): eine Antwort steht in mehreren Zeilen und
 # Dateien (je Inhaltsblock eine Zeile, Fortsetzungen kopieren den Verlauf); bei abweichenden Werten gilt je Art der groesste.
 function Read-SprintCloseUsageFile($Acc, [string]$File, [string]$Cli, [string]$Label, [datetime]$Since) {
-    $fs = [System.IO.FileStream]::new($File, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+    # Die Meldung des Systems nennt den Pfad; sie darf nie in die Ausgabe.
+    try { $fs = [System.IO.FileStream]::new($File, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete)) }
+    catch { throw "Verbrauch: Protokoll der Session $Cli nicht lesbar." }
     $n = 0
     try {
         $sr = [System.IO.StreamReader]::new($fs, $SprintCloseUtf8)
         while ($null -ne ($line = $sr.ReadLine())) {
             $n++
-            if ($line.IndexOf('"type":"assistant"', [StringComparison]::Ordinal) -lt 0) { continue }
+            # Nur der Vorfilter: Der Typ wird unten am geparsten Wert geprueft, ein Leerzeichen im JSON laesst keine Antwort still wegfallen.
+            if ($line.IndexOf('"assistant"', [StringComparison]::Ordinal) -lt 0) { continue }
             $where = "Session $Cli, Zeile $n"
             $doc = $null
             try { $doc = [System.Text.Json.JsonDocument]::Parse($line) } catch {
-                # Die laufende Session schreibt gerade: eine halbe letzte Zeile ist kein Fehler.
+                # Die laufende Session schreibt gerade: nur die letzte Zeile der Datei darf halb sein, jede davor ist ein Fehler.
                 if ($sr.EndOfStream) { continue }
                 throw "Verbrauch: $where ist kein JSON."
             }
@@ -264,12 +267,19 @@ function Read-SprintCloseUsageFile($Acc, [string]$File, [string]$Cli, [string]$L
     } finally { $fs.Dispose() }
 }
 
+# Sort-Object ordnet kulturabhaengig: Die Reihenfolge der Zeilen soll auf Windows und Linux gleich sein.
+function Get-SprintCloseOrdinal([string[]]$Names) {
+    $copy = [string[]]@($Names)
+    [System.Array]::Sort($copy, [System.StringComparer]::Ordinal)
+    return $copy
+}
+
 # Protokoll-Dateien einer Session in einem Projekt-Ordner: die eigene und die der Unteragenten.
 function Get-SprintCloseUsageFiles([string]$Dir, [string]$Cli) {
     $own = Join-Path $Dir "$Cli.jsonl"
     if ([System.IO.File]::Exists($own)) { $own }
     $sub = Join-Path $Dir "$Cli\subagents"
-    if ([System.IO.Directory]::Exists($sub)) { foreach ($f in ([System.IO.Directory]::GetFiles($sub, '*.jsonl') | Sort-Object { $_ } -CaseSensitive)) { $f } }
+    if ([System.IO.Directory]::Exists($sub)) { foreach ($f in (Get-SprintCloseOrdinal ([System.IO.Directory]::GetFiles($sub, '*.jsonl')))) { $f } }
 }
 
 # Eine Zeile je Paket und Modell (Arten getrennt, keine Summe ueber alles), dazu eine Kopfzeile. -> Lines (in numbers.txt), Notes (nur
@@ -287,12 +297,12 @@ function Get-SprintCloseUsage([string]$Main, [string]$Sprint, [datetime]$Since, 
 
     $entries = [System.Collections.Generic.List[object]]::new()
     $dir = Get-SprintDir $Main
-    $registers = @(if ([System.IO.Directory]::Exists($dir)) { [System.IO.Directory]::GetFiles($dir, 's*.json') | Where-Object { [System.IO.Path]::GetFileName($_) -cmatch '^s[0-9]{1,3}\.json\z' } | Sort-Object { $_ } -CaseSensitive })
+    $registers = @(if ([System.IO.Directory]::Exists($dir)) { [System.IO.Directory]::GetFiles($dir, 's*.json') | Where-Object { [System.IO.Path]::GetFileName($_) -cmatch '^s[0-9]{1,3}\.json\z' } | Sort-Object { [int][System.IO.Path]::GetFileNameWithoutExtension($_).Substring(1) } })
     foreach ($file in $registers) {
-        $sprint = [System.IO.Path]::GetFileNameWithoutExtension($file)
-        foreach ($pk in @((Read-SprintRegister $Main $sprint).pakete | Where-Object { $_ -and $_.session })) {
-            $entries.Add([pscustomobject]@{ Label = "$sprint-$($pk.paket)"; Session = "$($pk.session)"; Branch = "$($pk.branch)"
-                    Open = ($sprint -ceq $Sprint -and [bool]$pk.laeuft_at -and "$($pk.state)" -cne 'fertig') })
+        $regSprint = [System.IO.Path]::GetFileNameWithoutExtension($file)
+        foreach ($pk in @((Read-SprintRegister $Main $regSprint).pakete | Where-Object { $_ -and $_.session })) {
+            $entries.Add([pscustomobject]@{ Label = "$regSprint-$($pk.paket)"; Session = "$($pk.session)"; Branch = "$($pk.branch)"; Current = ($regSprint -ceq $Sprint)
+                    Open = ($regSprint -ceq $Sprint -and [bool]$pk.laeuft_at -and "$($pk.state)" -cne 'fertig') })
         }
     }
     $cliOf = @{}
@@ -305,7 +315,8 @@ function Get-SprintCloseUsage([string]$Main, [string]$Sprint, [datetime]$Since, 
         $cli = $cliOf[$e.Session]
         $files = @(if ($cli) { foreach ($d in $all) { Get-SprintCloseUsageFiles $d $cli } })
         if (-not $files.Count) {
-            $out.Notes.Add("Verbrauch $($e.Label): $(if ($cli) { 'Protokoll der Session nicht gefunden' } else { 'Session nicht in den App-Dateien gefunden' }), nicht gezählt.")
+            # Pakete frueherer Sprints bleiben still: Ihre Sessions sind oft aufgeraeumt, und die Zeile ginge in jedem Lauf wieder auf.
+            if ($e.Current) { $out.Notes.Add("Verbrauch $($e.Label): $(if ($cli) { 'Protokoll der Session nicht gefunden' } else { 'Session nicht in den App-Dateien gefunden' }), nicht gezählt.") }
             if ($e.Open) { $out.Incomplete++ }
             continue
         }
@@ -329,7 +340,7 @@ function Get-SprintCloseUsage([string]$Main, [string]$Sprint, [datetime]$Since, 
     $rows = [System.Collections.Generic.List[string]]::new()
     foreach ($label in $labels) {
         $mineRecs = @($acc.Seen.Values | Where-Object { $_.Label -ceq $label })
-        foreach ($model in @($mineRecs | ForEach-Object { $_.Model } | Select-Object -Unique | Sort-Object { $_ } -CaseSensitive)) {
+        foreach ($model in (Get-SprintCloseOrdinal @($mineRecs | ForEach-Object { $_.Model } | Select-Object -Unique))) {
             $recs = @($mineRecs | Where-Object { $_.Model -ceq $model })
             $sum = [long[]]::new($SprintCloseUsageKinds.Count)
             foreach ($r in $recs) { for ($j = 0; $j -lt $sum.Length; $j++) { $sum[$j] += $r.Values[$j] } }
@@ -411,18 +422,23 @@ function Invoke-SprintCloseNumbers {
     $peak = Get-SprintClosePeakJobs $points $since
     $state.Lines.Add("Höchste gleichzeitige Jobs bei GitHub (Sprint-Läufe): $(if ($peak) { $peak } else { 'nicht messbar' })")
     $state.Lines.AddRange([string[]]@(Get-SprintCloseOwnerLines $points $since))
-    $usage = Get-SprintCloseUsage $main $info.Name $since $LogRoot $AppRoot
-    $state.Lines.AddRange($usage.Lines)
-    foreach ($n in $usage.Notes) { $notes.Add($n) }
-    $incomplete += $usage.Incomplete
+    # Ein Fehler im Protokoll-Format bricht den Lauf laut ab, aber erst nach numbers.json: Der Vergleich des naechsten Sprints braucht es.
+    $usageError = $null
+    try {
+        $usage = Get-SprintCloseUsage $main $info.Name $since $LogRoot $AppRoot
+        $state.Lines.AddRange($usage.Lines)
+        foreach ($n in $usage.Notes) { $notes.Add($n) }
+        $incomplete += $usage.Incomplete
+    } catch { $usageError = $_ }
 
     $archiveDir = Get-SprintCloseArchiveDir $main $info.Name
     [System.IO.Directory]::CreateDirectory($archiveDir) | Out-Null
     $summary = @($state.Lines) + @($state.Findings | ForEach-Object { "FUND: $_" })
     if ($incomplete) { $summary += 'Unvollständig gemessen.' }
-    if ($Archive) { [System.IO.File]::WriteAllText((Join-Path $archiveDir 'numbers.txt'), (($summary -join "`n") + "`n"), $SprintCloseUtf8) }
-    Write-SprintJson (Join-Path $archiveDir 'numbers.json') ([ordered]@{ v = 1; sprint = $info.Name; complete = (-not $incomplete)
+    if ($Archive -and -not $usageError) { [System.IO.File]::WriteAllText((Join-Path $archiveDir 'numbers.txt'), (($summary -join "`n") + "`n"), $SprintCloseUtf8) }
+    Write-SprintJson (Join-Path $archiveDir 'numbers.json') ([ordered]@{ v = 1; sprint = $info.Name; complete = (-not ($incomplete -or $usageError))
             idle_share_points = $idle; version_errors = $errors; correction_versions = $corrections; github_peak_jobs = $peak })
+    if ($usageError) { throw $usageError }
 
     $lines = @("Sprint-Zahlen $($info.Name): $added neue Messpunkte, $(@($points).Count) in der Reihe.") + @($notes) + @($state.Lines) + @($state.Outliers)
     return [pscustomobject]@{ Code = (Get-SprintCloseExitCode $state.Findings.Count $incomplete); Lines = $lines; Findings = $state.Findings.ToArray(); Records = $state.Records.ToArray() }

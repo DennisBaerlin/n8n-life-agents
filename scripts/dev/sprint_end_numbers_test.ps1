@@ -382,9 +382,9 @@ try {
     Check 'origin nicht erreichbar: nicht messbar, Exit 2' ($r.Code -eq 2 -and (Get-Line $r 'Korrektur-Versionen*') -like '*nicht messbar*') "(Exit $($r.Code): $(Get-Text $r))"
     Invoke-SandboxGit @('remote', 'remove', 'origin') $script:box | Out-Null
 
-    $aufrufBox = $script:box
+    $callBox = $script:box
     Write-Host 'Verbrauch je Paket (erfundene Protokolle):'
-    function New-UsageBox([string]$PaketBState = 'laeuft') {
+    function New-UsageBox([string]$StateOfB = 'laeuft') {
         New-Box
         $script:main = Get-SprintMainRoot $script:box
         $script:logDir = Join-Path $script:box ('logs\' + ($script:main -replace '[^A-Za-z0-9-]', '-'))
@@ -393,7 +393,7 @@ try {
         }
         $register = @{ sprint = 's99'; pakete = @(
                 (New-UsageEntry 'a' 'local_pa' 'feat/a' (Get-Stamp $since.AddHours(1)))
-                (New-UsageEntry 'b' 'local_pb' 'feat/b' (Get-Stamp $since.AddHours(1)) $PaketBState)
+                (New-UsageEntry 'b' 'local_pb' 'feat/b' (Get-Stamp $since.AddHours(1)) $StateOfB)
                 @{ paket = 'c'; state = 'bereit'; bereit_at = (Get-Stamp $since) }
             )
         }
@@ -466,7 +466,13 @@ try {
         Check "fehlt $($case[0]): der Lauf scheitert laut, nennt Feld und Session, keinen Pfad" ($err -like "*$($case[1])*" -and $err -like '*cli-pa*' -and $err -notlike "*$($script:box)*" -and $err -notlike '*.jsonl*') "($err)"
     }
 
+    Check 'nach dem Fehler liegt numbers.json trotzdem da (Vergleich des naechsten Sprints)' (Test-Path (Join-Path $script:box '.local\sprint-archive\s99\numbers.json'))
+
     New-UsageBox; Add-UsageFixtures
+    # Leerzeichen im JSON (anderes Schreibformat): die Antwort darf nicht still wegfallen.
+    [System.IO.File]::AppendAllText((Join-Path $script:logDir 'cli-pb.jsonl'), '{ "type": "assistant", "timestamp": "2030-01-10T12:00:00.000Z", "version": "9.9.9", "message": { "id": "msg-spaced", "model": "modell-a", "usage": { "input_tokens": 100, "output_tokens": 1, "cache_creation_input_tokens": 1, "cache_read_input_tokens": 1 } } }' + "`n", $u8)
+    $t = Get-Text (Invoke-Numbers)
+    Check 'JSON mit Leerzeichen: Antwort wird gezaehlt' ($t -like '*Verbrauch s99-b, modell-a: Eingabe 105, Ausgabe 7,*(2 Antworten)*') "($t)"
     [System.IO.File]::AppendAllText((Join-Path $script:logDir 'cli-pa.jsonl'), '{"type":"assistant","timestamp":"2030-01-10T1', $u8)
     $r = Invoke-Numbers
     Check 'halb geschriebene letzte Zeile einer laufenden Session: uebergangen, kein Fehler' ((Get-Text $r) -like '*Verbrauch s99-a, modell-a: Eingabe 101,*' -and $r.Code -eq $baseCode) "(Exit $($r.Code): $(Get-Text $r))"
@@ -479,6 +485,10 @@ try {
     $r = Invoke-Numbers
     Check 'fertiges Paket ohne App-Datei: nur Hinweis-Zeile, Exit wie sonst' ($r.Code -eq $baseCode -and (Get-Text $r) -like '*Verbrauch s99-b: Session nicht in den App-Dateien*') "(Exit $($r.Code): $(Get-Text $r))"
     New-UsageBox; Add-UsageFixtures
+    Set-BoxFile '.claude\sprint\s98.json' (@{ sprint = 's98'; pakete = @(@{ paket = 'alt'; state = 'fertig'; session = 'local_alt'; laeuft_at = (Get-Stamp $since.AddDays(-30)) }) } | ConvertTo-Json -Depth 5)
+    $r = Invoke-Numbers
+    Check 'Paket eines frueheren Sprints ohne App-Datei: keine Hinweis-Zeile, Exit wie sonst' ((Get-Text $r) -notlike '*s98-alt*' -and $r.Code -eq $baseCode) "(Exit $($r.Code): $(Get-Text $r))"
+    New-UsageBox; Add-UsageFixtures
     Remove-Item (Join-Path $script:box 'app\a\b\local_pb.json')
     $r = Invoke-Numbers
     Check 'laufendes Paket ohne App-Datei: unvollstaendig, Paket genannt, die anderen Zeilen bleiben' ($r.Code -eq 2-and (Get-Text $r) -like '*Verbrauch s99-b*nicht*' -and (Get-Text $r) -like '*Verbrauch s99-a, modell-a*') "(Exit $($r.Code): $(Get-Text $r))"
@@ -490,7 +500,7 @@ try {
     $r = Invoke-Numbers
     Check 'kein Protokoll-Ordner: nicht messbar, nie 0, kein Lauf-Fehler wegen des Ordners' ((Get-Line $r 'Verbrauch*') -like '*nicht messbar*' -and (Get-Text $r) -notlike '*Eingabe 0*') "($(Get-Text $r))"
 
-    $script:box = $aufrufBox
+    $script:box = $callBox
     Write-Host 'Aufruf:'
     $backlog = Join-Path $script:box 'BACKLOG.md'
     $cliLogs = Join-Path $script:box 'logs'; $cliApp = Join-Path $script:box 'app'

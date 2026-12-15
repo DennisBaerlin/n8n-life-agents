@@ -3,7 +3,8 @@
 # PreToolUse-Hooks, deshalb nur lesend). Ohne -Lead: Groesse der Stand-Datei (Warnung ueber -WarnKb) plus die Abschnitte
 # `## Sperren` und `## Merge-Reihenfolge`. Mit -Lead dazu Lagebild der Unter-Sessions (session_watch), git status des
 # Haupt-Checkouts samt roter Zeile bei fremdem core.worktree in der gemeinsamen .git/config (Get-SharedWorktreeConfig,
-# scripts/lib/git_sandbox.ps1), CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs, offene Funde des
+# scripts/lib/git_sandbox.ps1), rote Zeile je Sperr-Datei (Zone aus config/process.json von HEAD), die im Haupt-Checkout von HEAD
+# abweicht (scripts/lib/process.ps1 Test-ProtectedPath), CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Zeilen des Befund-Eingangs, offene Funde des
 # Backlogs (Format scripts/lib/backlog.ps1; eilige alle, sonst die juengsten -MaxFunde; Routinen melden dorthin), die Auslastung
 # (scripts/dev/auslastung.ps1: GitHub wartet/laeuft/Plaetze, lokal frei und Platz fuer Sessions; Warnung unter -MinFreeGb: dann
 # kein neues lokales Substrat, keine weitere bauende Session, /leitung Abschnitt 2)
@@ -129,6 +130,32 @@ if ($Lead) {
         Write-Output $(if ($c.Value) { "ROT: core.worktree = $($c.Value) in $($c.ConfigPath); entfernen: .\scripts\git_config_guard.ps1" }
             elseif ($c.Skipped) { "(nicht beurteilt: $($c.Skipped))" } else { '(kein fremder core.worktree)' })
     } catch { Write-Output "Gemeinsame git-Konfiguration nicht lesbar: $($_.Exception.Message)" }
+    $global:LASTEXITCODE = 0
+    # Die Haken laden Sperr-Dateien so, wie sie im Haupt-Ordner auf der Platte liegen: Eine Abweichung von HEAD gilt sofort fuer alle
+    # Sessions, ohne Commit, ratchet und Anfrage. Nur melden. Die Zone kommt aus config/process.json von HEAD, damit eine geaenderte oder
+    # geloeschte Ablauf-Datei auf der Platte die Meldung nicht abschaltet.
+    Write-Output '### Sperr-Dateien im Haupt-Ordner'
+    try {
+        . (Join-Path $PSScriptRoot '..\lib\process.ps1')
+        $zoneText = (& git -C $GitRoot show 'HEAD:config/process.json' 2>$null) -join "`n"
+        if ($LASTEXITCODE -ne 0 -or -not $zoneText) { throw 'config/process.json in HEAD nicht lesbar' }
+        $pdef = $zoneText | ConvertFrom-Json
+        $raw = (& git -C $GitRoot status --porcelain=v1 -z --untracked-files=all 2>$null) -join ''
+        if ($LASTEXITCODE -ne 0) { throw 'git status nicht lesbar' }
+        $tok = @($raw -split "`0" | Where-Object { $_ })
+        $paths = [System.Collections.Generic.List[string]]::new()
+        for ($i = 0; $i -lt $tok.Count; $i++) {
+            $paths.Add($tok[$i].Substring(3))
+            # Umbenannt oder kopiert: der alte Name folgt als eigener Eintrag.
+            if ($tok[$i].Substring(0, 2) -match '[RC]' -and $i + 1 -lt $tok.Count) { $i++; $paths.Add($tok[$i]) }
+        }
+        # Ein Pfad, den Test-ProtectedPath nicht beurteilen kann, zaehlt als abweichende Sperr-Datei.
+        $hits = @($paths | Select-Object -Unique | Where-Object { try { Test-ProtectedPath $_ $pdef } catch { $true } })
+        if ($hits.Count) {
+            $shown = ($hits | Select-Object -First 10) -join ', '
+            Write-Output ("ROT: {0} Sperr-Datei(en) weichen im Haupt-Ordner von HEAD ab und gelten so schon fuer alle Sessions: {1}{2}. Ansehen: git -C <haupt-ordner> diff HEAD -- <datei>; eine gewollte Aenderung kommt ueber einen Zweig und main." -f $hits.Count, $shown, $(if ($hits.Count -gt 10) { ' ...' } else { '' }))
+        } else { Write-Output '(keine Sperr-Datei weicht von HEAD ab)' }
+    } catch { Write-Output "Sperr-Dateien im Haupt-Ordner nicht beurteilbar: $($_.Exception.Message)" }
     $global:LASTEXITCODE = 0
     Invoke-Part 'CI-Ampel (still = gruen)' $CiScript @('-Hook')
     Write-Output '### Befund-Eingang: offen'

@@ -197,6 +197,43 @@ try {
     $r = Run-Cfg $root
     Check '36_konfig_kein_repo_bricht_nicht' ($r.code -eq 0 -and $r.out -match 'Gemeinsame git-Konfiguration nicht lesbar' -and $r.out -match 'LAGEBILD_TABELLE') $r
 
+    # Sperr-Dateien im Haupt-Ordner: jede Datei der Zone, die von HEAD abweicht (geaendert, gestagt, neu, geloescht, umbenannt), wird rot
+    # gemeldet, weil die Haken sie so laden, wie sie auf der Platte liegt; Dateien ausserhalb der Zone und Ausnahmen bleiben still.
+    $zr = Join-Path $root 'zrepo'
+    New-Item -ItemType Directory -Force $zr | Out-Null
+    Initialize-GitSandbox $zr
+    $zone = '{ "protected_zone": { "include": [ { "path": ".claude/hooks/**" }, { "path": "config/process.json" } ], "exclude": [ "scripts/dev/*_test.ps1" ] } }'
+    foreach ($f in @{ 'config/process.json' = $zone; '.claude/hooks/a.ps1' = "# a`n"; '.claude/hooks/b.ps1' = "# b`n"; '.claude/hooks/c.ps1' = "# c`n"; 'README.md' = "# r`n" }.GetEnumerator()) {
+        $p = Join-Path $zr $f.Key; New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null; [IO.File]::WriteAllText($p, $f.Value, $Utf8)
+    }
+    Invoke-SandboxGit @('add', '-A') -Dir $zr; Invoke-SandboxGit @('commit', '-q', '-m', 'basis') -Dir $zr
+    $r = Run-Cfg $zr
+    Check '37_sperr_dateien_sauber_eine_zeile' ($r.code -eq 0 -and $r.out -match '### Sperr-Dateien im Haupt-Ordner\s+\(keine Sperr-Datei weicht von HEAD ab\)') $r
+    [IO.File]::WriteAllText((Join-Path $zr 'README.md'), "# r2`n", $Utf8)
+    New-Item -ItemType Directory -Force (Join-Path $zr 'scripts\dev') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $zr 'scripts\dev\x_test.ps1'), "# t`n", $Utf8)
+    $r = Run-Cfg $zr
+    Check '38_ausserhalb_der_zone_und_ausnahme_still' ($r.code -eq 0 -and $r.out -match '### Sperr-Dateien im Haupt-Ordner\s+\(keine Sperr-Datei weicht von HEAD ab\)') $r
+    [IO.File]::WriteAllText((Join-Path $zr '.claude\hooks\a.ps1'), "# a2`n", $Utf8)
+    [IO.File]::WriteAllText((Join-Path $zr '.claude\hooks\neu.ps1'), "# n`n", $Utf8)
+    Invoke-SandboxGit @('mv', '.claude/hooks/b.ps1', '.claude/hooks/b2.ps1') -Dir $zr
+    Remove-Item -LiteralPath (Join-Path $zr '.claude\hooks\c.ps1') -Force
+    $r = Run-Cfg $zr
+    # Nur die Zeile des Abschnitts zaehlt: der Abschnitt git status davor nennt README.md und x_test.ps1 ohnehin.
+    $zl = if ($r.out -match '### Sperr-Dateien im Haupt-Ordner\s+(ROT:[^\r\n]*)') { $Matches[1] } else { '' }
+    Check '39_zonen_datei_abweichend_rot' ($r.code -eq 0 -and $zl -match '^ROT: 5 Sperr-Datei' -and
+        $zl -match '\.claude/hooks/a\.ps1' -and $zl -match '\.claude/hooks/neu\.ps1' -and $zl -match '\.claude/hooks/b2\.ps1' -and
+        $zl -match '\.claude/hooks/b\.ps1' -and $zl -match '\.claude/hooks/c\.ps1' -and $zl -notmatch 'README\.md' -and $zl -notmatch 'x_test') $r
+    # Die Zone kommt aus der Ablauf-Datei von HEAD: eine geloeschte oder geleerte Datei auf der Platte schaltet die Meldung nicht ab.
+    [IO.File]::WriteAllText((Join-Path $zr 'config\process.json'), '{ "protected_zone": { "include": [ { "path": "nichts/**" } ] } }', $Utf8)
+    $r = Run-Cfg $zr
+    Check '40_zone_aus_head_nicht_von_der_platte' ($r.code -eq 0 -and $r.out -match 'ROT: 6 Sperr-Datei' -and $r.out -match 'config/process\.json') $r
+    Remove-Item -LiteralPath (Join-Path $zr 'config\process.json') -Force
+    $r = Run-Cfg $zr
+    Check '40b_geloeschte_ablauf_datei_rot' ($r.code -eq 0 -and $r.out -match 'ROT: 6 Sperr-Datei' -and $r.out -match 'config/process\.json') $r
+    $r = Run-Cfg $repo
+    Check '41_ohne_ablauf_datei_in_head_nicht_beurteilt_bricht_nicht' ($r.code -eq 0 -and $r.out -match 'Sperr-Dateien im Haupt-Ordner nicht beurteilbar' -and $r.out -match 'LAGEBILD_TABELLE') $r
+
     # 14: nur lesend -- keine schreibenden Befehle im Skript
     $text = [IO.File]::ReadAllText($Script)
     $bad = @('Set-Content', 'Add-Content', 'Out-File', 'WriteAllText', 'Remove-Item', 'New-Item', 'Stop-Process', 'git (commit|push|checkout|reset|stash)')

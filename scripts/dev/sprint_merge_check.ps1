@@ -46,7 +46,7 @@ try {
         # Ziel nur aus dem Register: Der Sammel-Zweig heisst nicht immer integ/<sprint>, ein gebauter Name traefe den falschen.
         # Roh gelesen: Read-SprintRegister gibt nur sprint und pakete zurueck.
         $target = [string](Read-SprintJson (Get-SprintRegisterPath (Get-SprintMainRoot $MainRoot) $Sprint)).integ_branch
-        if (-not $target) { throw "Kein Beleg geschrieben: Im Register von $Sprint fehlt integ_branch (der Sammel-Zweig). Nachtragen nur durch die Leitung: .\scripts\dev\sprint_integ_worktree.ps1 -Branch <sammel-zweig>; danach erneut mit -Record." }
+        if (-not (Test-MergeRecordTarget $target)) { throw "Kein Beleg geschrieben: Im Register von $Sprint fehlt integ_branch (der Sammel-Zweig integ/<name>) oder steht nicht so da. Nachtragen nur durch die Leitung: .\scripts\dev\sprint_integ_worktree.ps1 -Branch <sammel-zweig>; danach erneut mit -Record." }
         # Kopf nach der Pruefung erneut lesen: Ein Commit waehrend der Pruefung bekaeme sonst den Beleg des Stands davor.
         $now = "$(Invoke-SprintGit (Get-SprintMainRoot $MainRoot) @('rev-parse', '--verify', "$Zweig^{commit}"))".Trim()
         if ($now -cne $m.Head) { throw "Zweig $Zweig steht jetzt bei $($now.Substring(0, 12)), geprueft wurde $($m.Head.Substring(0, 12)); erneut pruefen." }

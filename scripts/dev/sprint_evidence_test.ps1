@@ -499,8 +499,13 @@ try {
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'fertig') 'abzweig_fertiges_paket_abgelehnt'
 
     # --- Aufruf-Ort und Bericht ---
-    $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1') $PSScriptRoot
-    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Nur aus dem Haupt-Checkout' -and $r.Out -notmatch 'Prüfung vor dem Einspielen') 'aus_arbeitsordner'
+    # Kopie des Skripts in eigenem Wegwerf-Repo mit Arbeitsordner: Das echte liegt bei GitHub im Haupt-Ordner des Klons.
+    $pair = New-ScriptCheckoutPair (Join-Path $root 'ort') @('scripts/dev/sprint_merge_check.ps1')
+    $where = @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1')
+    $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $pair.Worktree 'scripts\dev\sprint_merge_check.ps1') @where 2>&1 | Out-String
+    Assert-That ($LASTEXITCODE -eq 1 -and $out -match 'Nur aus dem Haupt-Checkout \(.+main\) starten, nicht aus einem Arbeitsordner \(.+wt\)' -and $out -notmatch 'OK\s+konfig') 'aus_arbeitsordner'
+    $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $pair.Main 'scripts\dev\sprint_merge_check.ps1') @where 2>&1 | Out-String
+    Assert-That ($out -notmatch 'Nur aus dem Haupt-Checkout' -and $out -match 'OK\s+konfig') 'aus_haupt_ordner_weiter'
     $open = Join-Path $root 'offen.md'; [IO.File]::WriteAllText($open, "Punkt OFFEN_Z.`n", $Utf8)
     $r = Invoke-Cli 'sprint_report' @('-Sprint', $S, '-Paket', 'bf', '-Offen', $open, '-MainRoot', $sandbox) (Join-Path $root 'wt-bf')
     $lines = @($r.Out -split "`r?`n")

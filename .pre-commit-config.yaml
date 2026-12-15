@@ -1691,7 +1691,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_evidence_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(sprint_evidence_test)|lib/(git_sandbox|glob|process_words|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
+        files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(journal_add|journal_check|sprint_approval|sprint_evidence_test|sprint_evidence|sprint_merge_check|sprint_report|sprint_slot|sprint_way)|lib/(backlog|git_sandbox|glob|journal|process_words|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
 
       - id: sprint-start-test
         priority: 10
@@ -1699,7 +1699,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_start_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|\.gitignore|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(sprint_start_test)|lib/(git_sandbox|glob|process|sprint_start|substrate_reservations|test_capacity|test_common))\.ps1)$
+        files: ^(config/process\.json|\.gitignore|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(sprint_brief|sprint_lead_release|sprint_lead|sprint_slot|sprint_start_test)|lib/(git_sandbox|glob|process|sprint_start|substrate_reservations|test_capacity|test_common))\.ps1)$
 
       - id: sprint-merge-test
         priority: 10

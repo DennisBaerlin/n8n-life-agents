@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# mark_variant.ps1 -- markiert ein Vorschau-Bild als Variante einer Wahl (Charta 1; Skill /ui-task §2): ein lila Band oben ueber dem
+# mark_variant.ps1 -- markiert ein Vorschau-Bild als Variante einer Wahl (Charta 1; Skill /build-ui §2): ein lila Band oben ueber dem
 # Bild ("VARIANTE A - <Text>", mit -Recommended dazu "EMPFOHLEN"), das Bild selbst bleibt ganz sichtbar darunter. Dazu ein
 # PNG-Textblock mit dem Buchstaben, den die Sperre .claude/hooks/enforce_preview_review.ps1 liest (scripts/lib/preview_review.ps1).
 # Ausgabe neben dem Bild als variante-<x>-<name>.png (Dateiname nennt die Variante); das Original bleibt. Danach ui-review und

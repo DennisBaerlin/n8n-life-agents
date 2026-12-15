@@ -245,7 +245,7 @@ $file = Join-Path $Root 'config/process.json'
 $NameExceptions = 'CLAUDE', 'Explore'   # von Claude Code vorgegeben
 # Sollwert: names.legacy darf nur kuerzer werden. Die Eintraege ab 'regeln' (Beleg-Namen, Weg-Arten, Flaechen) kommen an den bewachten
 # Stellen nicht vor; sie stehen als deutscher Bestand in der Liste, damit sie niemand als unbenutzt streicht.
-$LegacyNames = 'leitung', 'unter-session', 'lage', 'lage_test', 'auslastung', 'auslastung_test', 'owner_vermerk', 'klick', 'freigabe',
+$LegacyNames = 'lage', 'lage_test', 'auslastung', 'auslastung_test', 'owner_vermerk', 'klick', 'freigabe',
     'regeln', 'sicht', 'paritaet', 'datenschutz', 'recherche', 'bezahlt', 'rechnen', 'datenbank', 'anmeldung', 'ablaeufe',
     'werkzeug', 'paket', 'sichtbares', 'textkatalog', 'karten', 'gestaltung', 'installer-meldungen', 'bot-profil', 'doku-seite'
 

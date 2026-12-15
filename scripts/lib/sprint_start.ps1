@@ -418,7 +418,7 @@ function Get-SprintBase([string]$Main, [string]$Sprint) {
     return [pscustomobject]@{ Branch = $branch; Commit = $commit }
 }
 
-# Beide Ports aus der Reservierungs-Liste (scripts/lib/substrate_reservations.ps1, wie new_brief.ps1): Jede Funktion waehlt und
+# Beide Ports aus der Reservierungs-Liste (scripts/lib/substrate_reservations.ps1): Jede Funktion waehlt und
 # traegt unter der Sperre der Liste ein und ersetzt keinen fremden Eintrag. Die aeussere Sperre (je Thread wiedereintrittsfaehig)
 # haelt beide Schritte zusammen. Scheitert der n8n-Teil, faellt der schon eingetragene DB-Port heraus. $InUse = $null: belegte Ports
 # einmal vor der Sperre lesen (wie Add-DbPortReservation ohne -InUse), nicht je Teil unter ihr.

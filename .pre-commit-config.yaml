@@ -1608,14 +1608,6 @@ repos:
         pass_filenames: false
         files: ^scripts/dev/commit_checked(_test)?\.ps1$
 
-      - id: new-brief-test
-        priority: 10
-        name: new_brief_test (standard part of a sub-session brief - base commit, lead id, free container names and ports, pointer to /unter-session; read-only; no Docker)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/new_brief_test.ps1
-        pass_filenames: false
-        files: ^scripts/(dev/new_brief(_test)?|lib/(substrate_reservations|lead_start_text))\.ps1$
-
       - id: push-branch-test
         priority: 10
         name: push_branch_test (lead push of a branch - refuses dirty folder, running push, push lock, missing stamp, main/tags; own test containers; full log; runs only after success; throwaway repo and remote, no Docker)

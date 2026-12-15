@@ -114,7 +114,7 @@ function Remove-SlotReservation {
 # die schon laufenden, sie zaehlen nur einmal) die Plaetze.
 function Get-SlotAvailability {
     param([string[]]$Running = @(), $Reservations = @(), [Parameter(Mandatory)][string]$Own, [int]$Max = 2)
-    # Port-Eintraege (dbport-*, n8nport-* aus scripts/dev/new_brief.ps1) belegen keinen Substrat-Platz
+    # Port-Eintraege (dbport-*, n8nport-* aus scripts/lib/sprint_start.ps1) belegen keinen Substrat-Platz
     $Reservations = @($Reservations | Where-Object { $_.Container -notlike 'dbport-*' -and $_.Container -notlike 'n8nport-*' })
     $running = @($Running | Where-Object { $_ -and $_ -ne $Own })
     $forOthers = @($Reservations | Where-Object { $_.Container -ne $Own -and $running -notcontains $_.Container })
@@ -401,7 +401,7 @@ function Add-N8nPortReservation {
 
 # Nach dem Abbau eines db_test-Containers. Ohne -Keep wird der Port frei (explizites -Down). Mit -Keep behaelt derselbe Halter ihn
 # mit neuer Frist: db_test.ps1 -Date baut den Container mit verstellter Uhr nach dem Lauf ab, die Session arbeitet aber mit
-# demselben DBTEST_PG_PORT weiter; ohne Eintrag und ohne laufenden Container vergab new_brief.ps1 den Port an eine zweite Session.
+# demselben DBTEST_PG_PORT weiter; ohne Eintrag und ohne laufenden Container ginge der Port an eine zweite Session.
 # Haelt ein anderer den Port inzwischen, bleibt dessen Eintrag stehen. -> $true, wenn ein Eintrag gesetzt oder entfernt wurde.
 function Complete-DbPortDown {
     param([string]$File = (Get-SlotReservationFile), [Parameter(Mandatory)][int]$Port, [Parameter(Mandatory)][string]$By, [switch]$Keep, [datetime]$Now = [datetime]::UtcNow)

@@ -45,7 +45,7 @@ Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.or
 - Generiertes nur per Generator: `packages/<pkg>/workflows/` via `build.ps1`, `docs/site/public/` via `build_site.ps1`, `docs/fn_catalog.md` via `gen_fn_catalog.ps1`.
 - Jeder Workflow erklärt sich über Sticky-Notes (deutsch, `Build-Sticky`: Überblick + nicht offensichtliche Stellen); bei jeder Graph-Änderung gegenlesen.
 - Ein Fakt, eine Adresse (`docs/reference/sources-of-truth.md`): Repo-Fakten (Listen, Counts, ID-Ranges) nie in Doku spiegeln (`doc_lint`). Neue Regel ersetzt Widersprechendes statt anzuhängen.
-- Oberfläche → `/ui-task`. Die Mini-App nur mit Owner-Zustimmung und eigenem Plan, kein Umbau (Hook `enforce_app_window`).
+- Oberfläche → `/build-ui`. Die Mini-App nur mit Owner-Zustimmung und eigenem Plan, kein Umbau (Hook `enforce_app_window`).
 
 ## Sprachpolitik
 
@@ -68,7 +68,7 @@ n8n 2.49.9 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine I
 
 - Secrets nur im n8n-Credential-Store bzw. in `/etc/lifeagents/<pkg>.env`; nicht-geheime IDs direkt im Node. `.env` (gitignored; Keys → `.env.example`): `OWNER_CHAT_ID` redactet der Build zu `__OWNER_CHAT_ID__`.
 - Sensible Daten (Finanzdokumente, Lebenslauf, Sprachnachrichten, Lern-Loop, Dokumenten-Assistent) nur über bezahlte, nicht-trainierende Endpunkte: Anthropic-API; Google nur mit Bezahl-Key (Transkription).
-- Das Repo ist öffentlich, auch Commit-/Tag-/PR-Texte, Site, CI-Logs: Live-Werte nur erfunden, keine Hinweise auf Lebensumstände des Owners (Wohnform, Pläne, Konten; auch nicht in Kommentaren, Triggern, Beispielen); Prompts kennen keine Fakten über den Owner. Datenschutz-Fund → `/privacy-incident`. Fremd-PRs → `/coordinate`.
+- Das Repo ist öffentlich, auch Commit-/Tag-/PR-Texte, Site, CI-Logs: Live-Werte nur erfunden, keine Hinweise auf Lebensumstände des Owners (Wohnform, Pläne, Konten; auch nicht in Kommentaren, Triggern, Beispielen); Prompts kennen keine Fakten über den Owner. Datenschutz-Fund → `/privacy-incident`. Fremd-PRs → `/sprint-lead`.
 
 ## Scripts
 
@@ -79,7 +79,7 @@ n8n 2.49.9 · PostgreSQL 17. Der getrackte Baum ist die Source of Truth, keine I
 
 ## Entwicklungszyklus
 
-Ein Diff, der in einen Satz passt, braucht keinen Plan. Blast-Radius-Arbeit (Liste im Skill) → `/feature`; neue Architektur/Mechanik → vorher `/arch-challenge`; parallele Sessions → `/coordinate`, „du bist die Leitung“ → `/leitung`, neue geplante Aufgabe → `docs/reference/sessions.md` *Geplante Aufgaben*. Neues Thema nach fertiger Arbeit → `/clear` oder neue Session vorschlagen, nicht mitten im Sprint.
+Ein Diff, der in einen Satz passt, braucht keinen Plan. Blast-Radius-Arbeit (Liste im Skill) → `/build-feature`; neue Architektur/Mechanik → vorher `/arch-challenge`; „du bist die Leitung“ → `/sprint-lead`, neue geplante Aufgabe → `docs/reference/sessions.md` *Geplante Aufgaben*. Neues Thema nach fertiger Arbeit → `/clear` oder neue Session vorschlagen, nicht mitten im Sprint.
 
 ## Compact Instructions
 

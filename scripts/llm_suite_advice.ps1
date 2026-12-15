@@ -94,7 +94,7 @@ try { $added = git -C $RepoRoot diff --diff-filter=A --name-only $range 2>$null 
 if (-not $added) { $added = @() }
 
 # (B) Paritaets-Trigger: neu gelandete Pattern-Paritaets-Oberflaechen (package-contract Abschnitt 8) -> die
-#     Paritaets-Checkliste gegen das Referenz-Analog fahren (Skill /feature, Schritt 4; Core-Single-Paket-Naht
+#     Paritaets-Checkliste gegen das Referenz-Analog fahren (Skill /build-feature, Abschnitt 4; Core-Single-Paket-Naht
 #     suchen). Rein hinweisend.
 #     Oberflaechen = neues Write-Tool, neuer agent.*/cron.*-Build-Def, neues Paket (manifest.json) oder
 #     eine neue Abschnitt-8-foermige Registry-/Window-/Enumerator-fn (R__fn_*).

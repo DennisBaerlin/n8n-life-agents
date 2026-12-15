@@ -23,7 +23,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $Repo) { $Repo = Split-Path $PSScriptRoot -Parent }
 
 # Dateien, deren Verlust niemand vermisst: Bau-Sperrdatei; die Koordinations-Dateien gelten nur im Haupt-Checkout
-# (Skill /coordinate), ihre Kopie im Worktree ist ein alter Stand.
+# (Skill /sprint-lead), ihre Kopie im Worktree ist ein alter Stand.
 $harmless = @('docs/site/.hugo_build.lock', '.claude/plans/leitung-stand.md', '.claude/lead_session.txt',   # lint-ignore: erzeugte Datei, nicht immer da
     '.claude/sub_sessions.txt', '.claude/substrate_reservations.txt')
 

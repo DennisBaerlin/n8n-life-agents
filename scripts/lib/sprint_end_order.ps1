@@ -2,8 +2,8 @@
 # sprint_end_order.ps1 -- reine Logik der Sperre "ein Sprint zur Zeit, feste Abfolge" (Owner-Regel: keine zwei Sprints parallel).
 # Abfolge: Sprint laeuft -> Release (Tag) -> Sprint-Ende (/sprint-lead Abschnitt 7) -> Uebergabe -> frische Leitung beginnt
 # den naechsten Sprint mit frischem Stand. Massstab ist die Zeile "Sprint: S<n>" des Stands (leitung-stand.md im Haupt-Checkout).
-# Nutzer: scripts/dev/lead_handover_guard.ps1 (start_session der Leitung), scripts/dev/new_brief.ps1 (Kuerzel). Keine Datei-, Prozess-
-# oder Netzzugriffe ausser Read-SprintOrderText. Tests: scripts/dev/lead_handover_guard_test.ps1, scripts/dev/new_brief_test.ps1.
+# Nutzer: scripts/dev/lead_handover_guard.ps1 (start_session der Leitung). Keine Datei-, Prozess- oder Netzzugriffe ausser
+# Read-SprintOrderText. Test: scripts/dev/lead_handover_guard_test.ps1.
 . (Join-Path $PSScriptRoot 'sprint_end.ps1')   # ConvertFrom-SprintEndStand, Test-SprintEndNewLead
 
 $script:SprintOrderTag = 'EIN-SPRINT-SPERRE'
@@ -31,7 +31,7 @@ function Get-SprintOrderMentions([string]$Text) {
 }
 
 # Die Kennungs-Texte eines start_session-Aufrufs: title, name, im Auftrag (prompt, background) nur die Kopfzeile "# Brief: <Kuerzel>"
-# von new_brief.ps1 und eine Zeile "Sprint: S<n>". Fliesstext darf andere Sprints erwaehnen ("die S11-Sessions sind angehalten").
+# (scripts/lib/sprint_start.ps1) und eine Zeile "Sprint: S<n>". Fliesstext darf andere Sprints erwaehnen ("die S11-Sessions sind angehalten").
 function Get-SprintOrderStartLabels($ToolInput) {
     $labels = @()
     foreach ($k in 'title', 'name') { if ($ToolInput -and $ToolInput.PSObject.Properties[$k]) { $labels += [string]$ToolInput.$k } }
@@ -44,8 +44,8 @@ function Get-SprintOrderStartLabels($ToolInput) {
     $labels
 }
 
-# Erste genannte Sprint-Nummer, die nicht der laufende Sprint ist; $null = alle passen (oder keine genannt). Eine Funktion fuer
-# den Start-Waechter und new_brief.ps1.
+# Erste genannte Sprint-Nummer, die nicht der laufende Sprint ist; $null = alle passen (oder keine genannt). Genutzt vom
+# Start-Waechter.
 function Get-ForeignSprint([string[]]$Labels, [int]$Current) {
     foreach ($l in $Labels) { foreach ($n in (Get-SprintOrderMentions $l)) { if ($n -ne $Current) { return $n } } }
     return $null

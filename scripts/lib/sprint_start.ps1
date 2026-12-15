@@ -580,7 +580,7 @@ function Expand-SprintBrief {
         if (-not $entry) { throw "Paket $Paket steht nicht im Register." }
         $base = Get-SprintBase $main $lead.sprint
         if (-not (Test-SprintEntryOpen $main $entry $Prepared $base.Commit)) {
-            throw "Paket $Paket ist nicht offen ($($entry.state)): erweitert wird nur ein belegtes, laufendes oder fertiges mit vorbereiteter, noch nicht eingespielter Anfrage. Ein bereites Paket bekommt einen neuen Brief ohne -Erweitern."
+            throw "Paket $Paket ist nicht offen ($($entry.state)): erweitert wird nur ein belegtes, laufendes oder fertiges mit vorbereiteter, noch nicht eingespielter Anfrage. Ein bereites Paket bekommt einen neuen Brief ohne -Extend."
         }
         $path = Join-Path $main $entry.brief
         if (-not (Test-SprintBrief $path)) { throw "Brief von Hand geändert oder unlesbar: $path." }
@@ -590,8 +590,9 @@ function Expand-SprintBrief {
         if (-not $new.Count) { throw "Alle Dateien stehen schon im Brief von $Paket; nichts geschrieben." }
         $tracked = @(& git -C $main -c core.quotepath=false ls-tree -r --name-only $base.Commit)
         if ($LASTEXITCODE -ne 0) { throw "git ls-tree $($base.Branch) fehlgeschlagen (Exit $LASTEXITCODE)." }
+        # Ein bereites Paket hat seinen Brief schon und startet spaeter mit genau diesen Dateien: es zaehlt mit.
         foreach ($o in @($reg.pakete | Where-Object { $_ -and "$($_.paket)" -cne $Paket })) {
-            if (-not (Test-SprintEntryOpen $main $o $Prepared $base.Commit)) { continue }
+            if ($o.state -ne 'bereit' -and -not (Test-SprintEntryOpen $main $o $Prepared $base.Commit)) { continue }
             $oPath = Join-Path $main $o.brief
             if (-not [System.IO.File]::Exists($oPath)) { continue }
             $oFiles = @((Read-SprintBrief $oPath).files)

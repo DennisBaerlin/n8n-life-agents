@@ -74,7 +74,7 @@ try {
     Check '01_push_ok_exit_0' ($r.code -eq 0 -and (Remote-Has 'feat/probe')) $r
     $log = @(Get-ChildItem $logDir -Filter '*.log' -ErrorAction SilentlyContinue)
     Check '02_log_mit_voller_ausgabe' ($log.Count -eq 1 -and ([IO.File]::ReadAllText($log[0].FullName)) -match 'feat/probe' -and $r.out -match [regex]::Escape($log[0].Name)) $r
-    Check '03_arbeits_zweig_startet_nur_ci' ($r.gh -match 'workflow run ci\.yml --ref feat/probe' -and $r.gh -notmatch 'free-gates|genericity' -and $r.out -match 'Sammel-Zweig') $r
+    Check '03_arbeits_zweig_startet_nur_ci' ($r.gh -match 'workflow run ci\.yml --ref feat/probe' -and $r.gh -notmatch 'free-gates|genericity' -and $r.out -match 'Anfrage nach main') $r
     Check '04_eigene_container' ($r.out -match 'DBTEST_CONTAINER=push-feat-probe-dbtest' -and $r.out -match 'DBTEST_PG_PORT=55433' -and $r.out -match 'N8NTEST_CONTAINER=push-feat-probe-n8ntest') $r
     Check '05_wait_befehl' ($r.out -match 'check_ci_status\.ps1 -Wait ci -Sha [0-9a-f]{7,}') $r
     Check '06b_eigene_test_db_abgebaut' ($r.down -match 'push-feat-probe-dbtest -Down') $r

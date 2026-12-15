@@ -147,6 +147,13 @@ try {
     $r = Invoke-Prepare 'leer'
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'keine Commits, die nicht schon in main' -and -not @(Get-PrepRows 'leer').Count -and (Get-State 'leer') -eq 'laeuft') 'leerer_zweig_abgelehnt'
     $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'leer' -State 'fertig'
+    # Nur main hereingeholt (Merge-Commit, sonst nichts): ebenso keine eigene Arbeit.
+    $wtNm = New-Package 'nm'
+    $null = Add-Commit $sandbox 'docs/main_weiter.md' "main weiter`n"  # lint-ignore: erfundener Pfad
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '--no-edit', 'main') -Dir $wtNm
+    $r = Invoke-Prepare 'nm'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'keine Commits, die nicht schon in main' -and -not @(Get-PrepRows 'nm').Count -and (Get-State 'nm') -eq 'laeuft') 'nur_main_hereingeholt_abgelehnt'
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'nm' -State 'fertig'
 
     $r = Invoke-Prepare 'p1' @('-Branch', 'feat/gibtsnicht')
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'Zweig feat/gibtsnicht gibt es nicht' -and $r.Out -notmatch 'Prüfung vor dem Einspielen') 'zweig_gibt_es_nicht'

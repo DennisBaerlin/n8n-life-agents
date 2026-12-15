@@ -158,11 +158,11 @@ Sag „ja“ | oder ‚nein‘,  zwei Leerzeichen: nie kürzen.
     Assert-That ($msg -match 'Lauf' -and @(Get-Rows $m).Count -eq 1) 'lib_prueft_die_form_beim_schreiben'
     # Red und Green schreibt kein Skript mehr; alte Zeilen dieser Arten bleiben bekannt und lesbar.
     $null = Add-JournalLine $m 'Red' 'alt/s9-erfunden 0123456789ab lokal' 'alte Zeile: Tests rot'
-    $null = Add-JournalLine $m 'Erweiterung' 's9-p1' 'local_erfunden: scripts/dev/erfunden.ps1'  # lint-ignore: erfundener Pfad
+    $null = Add-JournalLine $m 'Extension' 's9-p1' 'local_erfunden: scripts/dev/erfunden.ps1'  # lint-ignore: erfundener Pfad
     $r = Invoke-DiaryCheck $m
     $diary = @(Get-SprintCloseDiary $m)
     Assert-That ($r.Code -eq 0 -and $diary.Count -eq 3 -and $diary[1].Art -ceq 'Red' -and $diary[1].Known) 'lib_alte_art_red_lesbar'
-    Assert-That ($diary[2].Art -ceq 'Erweiterung' -and $diary[2].Known -and $diary[2].Bezug -ceq 's9-p1') 'lib_erweiterung_mit_kette'
+    Assert-That ($diary[2].Art -ceq 'Extension' -and $diary[2].Known -and $diary[2].Bezug -ceq 's9-p1') 'lib_erweiterung_mit_kette'
     # Eine Zeile in Tagebuch-Form mit unbekannter Art (etwa aus einem neueren Stand) bleibt sichtbar: Objekt mit Known = $false und Warnung.
     $rows = @(Get-Rows $m); $body = '- 2026-01-02 03:04:05+01:00 | Erfunden | - | x'
     Set-Text $m (($rows + "$body | $(Get-Link $rows[-1] $body)") -join $Nl + $Nl)

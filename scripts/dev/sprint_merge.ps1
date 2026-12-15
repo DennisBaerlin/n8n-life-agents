@@ -5,7 +5,7 @@
 #   0. Anmeldung: Diese Session ist die Leitung des Sprints (scripts/dev/sprint_lead.ps1).
 #   1. origin/main holen (git fetch origin main), damit Punkt main gegen den Stand bei GitHub prueft; nur mit Remote origin und ohne
 #      -NoFetch, sonst gilt der lokale Stand. Scheitert das Holen: Exit 1.
-#   1b. Zweig ohne Commits, die nicht schon in main stecken: Exit 1 (keine Anfrage noetig).
+#   1b. Zweig ohne eigene Commits (Merges zaehlen nicht), die nicht schon in main stecken: Exit 1 (keine Anfrage noetig).
 #   2. Pruefung mit Beleg: scripts/dev/sprint_merge_check.ps1 -Record (Punkt main: der Zweig enthaelt den Kopf von main; Beleg
 #      einspielen-<kopf12>.json mit Ziel main fuer genau den geprueften Kopf, scripts/lib/merge_record.ps1). Rot: Exit 1, keine Zeile.
 #      Kopf vor und nach der Pruefung gleich, sonst Exit 1.
@@ -62,7 +62,8 @@ try {
     }
     $head = & $readHead
     $mh = Get-SprintMainHead $main
-    if ($mh.Head -and [int]"$(Invoke-SprintGit $main @('rev-list', '--count', $head, "^$($mh.Head)"))".Trim() -lt 1) {
+    # Ohne Merges: Ein Zweig, der nur main hereingeholt hat, hat keine eigene Arbeit.
+    if ($mh.Head -and [int]"$(Invoke-SprintGit $main @('rev-list', '--count', '--no-merges', $head, "^$($mh.Head)"))".Trim() -lt 1) {
         Stop-SprintMerge "Zweig $Branch hat keine Commits, die nicht schon in main ($($mh.Ref)) stecken; keine Anfrage nötig. Platz freigeben: .\scripts\dev\sprint_slot.ps1 -Fertig -Paket $Package"
     }
     & (Join-Path $PSScriptRoot 'sprint_merge_check.ps1') -Sprint $Sprint -Paket $Package -Zweig $Branch -Record @pass

@@ -177,9 +177,9 @@ try {
     $r = Invoke-Cli 'sprint_slot' (@('-MoveBase', '-Paket', 'p4', '-SessionId', $Lead) + $common)
     Assert-That ($r.Code -ne 0) '39b_movebase_gibt_es_nicht_mehr'
 
-    # --- Brief erweitern (-Erweitern): nur offene Pakete, nur Leitung, keine Datei eines anderen offenen Pakets ---
+    # --- Brief erweitern (-Extend): nur offene Pakete, nur Leitung, keine Datei eines anderen offenen Pakets ---
     $diaryFile = Join-Path $sandbox '.claude\sprint\tagebuch.md'
-    $ext = { param($P, $Files, $Sid = $Lead) Invoke-Cli 'sprint_brief' (@('-Erweitern', '-Paket', $P, '-Dateien', $Files, '-SessionId', $Sid) + $common) }
+    $ext = { param($P, $Files, $Sid = $Lead) Invoke-Cli 'sprint_brief' (@('-Extend', '-Paket', $P, '-Dateien', $Files, '-SessionId', $Sid) + $common) }
     $b4 = Join-Path $sandbox '.claude\plans\s7\brief-p4.md'; $b5 = Join-Path $sandbox '.claude\plans\s7\brief-p5.md'
     $r = & $ext 'p4' 'docs/neu.md' $Other  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'nicht als Sprint-Leitung' -and @((Read-SprintBrief $b4).files) -notcontains 'docs/neu.md') 'e01_nicht_leitung_abgelehnt'  # lint-ignore: erfundener Pfad
@@ -189,7 +189,7 @@ try {
     if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
     Assert-That ((@($d4.protected_files) -join ',') -eq 'CLAUDE.md,.claude/rules/neu.md') 'e03_zone_nur_einzeln_genannt'
     $rows = @(if ([IO.File]::Exists($diaryFile)) { [IO.File]::ReadAllLines($diaryFile, $Utf8) })
-    Assert-That (@($rows | Where-Object { $_ -cmatch "^- .* \| Erweiterung \| s7-p4 \| ${Lead}: docs/neu\.md, config/\*\.json, \.claude/rules/neu\.md \| [0-9a-f]{12}\z" }).Count -eq 1) 'e04_tagebuch_zeile_erweiterung'
+    Assert-That (@($rows | Where-Object { $_ -cmatch "^- .* \| Extension \| s7-p4 \| ${Lead}: docs/neu\.md, config/\*\.json, \.claude/rules/neu\.md \| [0-9a-f]{12}\z" }).Count -eq 1) 'e04_tagebuch_zeile_erweiterung'
     $r = & $ext 'p5' 'config/*'
     Assert-That ($r.Code -eq 0 -and @((Read-SprintBrief $b5).files) -contains 'config/*') 'e05_muster_ohne_gemeinsame_datei_in_main_frei'
     $r = & $ext 'p5' 'docs/neu.md'  # lint-ignore: erfundener Pfad
@@ -227,6 +227,11 @@ try {
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'nicht offen') 'e15_eingespielt_nicht_offen'
     $r = & $ext 'p4' 'docs/p1.md'  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -eq 0) 'e16_datei_eines_eingespielten_pakets_wieder_frei'
+    # p6 ist nur bereit (Brief geschrieben, nicht belegt): seine Dateien gehoeren ihm schon.
+    $p6Args = @('-Rolle', 'work_design', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', 'docs/p6.md')  # lint-ignore: erfundener Pfad
+    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'p6', '-SessionId', $Lead) + $p6Args + $common)
+    $r = & $ext 'p4' 'docs/p6.md'  # lint-ignore: erfundener Pfad
+    Assert-That ((Get-TestPackage 'p6').state -eq 'bereit' -and $r.Code -ne 0 -and $r.Out -match 'offenen Paket p6') 'e17_datei_eines_bereiten_pakets_abgelehnt'
 
     # --- Sperre des Registers: ein zweiter Prozess haelt den Mutex, lebend und dann beendet ---
     $holdScript = Join-Path $root 'hold.ps1'; $flag = Join-Path $root 'held.txt'

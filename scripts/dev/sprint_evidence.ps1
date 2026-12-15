@@ -43,7 +43,7 @@ if ($Defer -or $PSBoundParameters.ContainsKey('Defer')) {
         if (-not $Sprint -or -not $Paket) { throw '-Sprint und -Paket angeben.' }
         if ($Pruefung -or $Bericht) { throw '-Defer steht ohne -Pruefung und -Bericht.' }
         $d = Save-SprintDeferral -MainRoot $MainRoot -Sprint $Sprint -Paket $Paket -Ref $Defer -Reason $Reason -Entry $Entry -SessionId $SessionId
-        Write-Output "Auf der Liste: Meldung $($d.meldung) des Belegs code $($d.stand.Substring(0, 12)) ($(@($d.orte) -join ', ')), Backlog-Eintrag vom $($d.backlog_datum)."
+        Write-Output "Auf der Liste: Meldung $($d.finding) des Belegs code $($d.stand.Substring(0, 12)) ($(@($d.places) -join ', ')), Backlog-Eintrag vom $($d.backlog_date)."
     } catch {
         [Console]::Error.WriteLine($_.Exception.Message)
         exit 1

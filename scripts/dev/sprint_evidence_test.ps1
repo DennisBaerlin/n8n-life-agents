@@ -568,8 +568,8 @@ try {
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'Kein Beleg code mit Stand ffffffffffff') 'liste_beleg_nicht_in_kette'
     $r = Invoke-Defer 'li' "$li12/1"
     $rec = Read-SprintJson (Get-EvidenceFile 'li' "deferred-$li12-1")
-    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Auf der Liste: Meldung 1' -and $rec.grund -ceq 'Betrifft nur die Doku, nicht das Fertig-wenn.' -and $rec.backlog_datum -ceq '2030-01-10' -and (@($rec.orte) -join ',') -ceq "$($Guide):2") 'liste_leitung_setzt_auf_die_liste'
-    Assert-That (@(Get-DiaryRows | Where-Object { $_ -cmatch "^- .+ \| Deferred \| $S-li $li12 meldung=1 beleg=[0-9a-f]{12} \| $([regex]::Escape($Guide)):2: Betrifft nur die Doku" }).Count -eq 1) 'liste_tagebuch_zeile_deferred'
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Auf der Liste: Meldung 1' -and $rec.reason -ceq 'Betrifft nur die Doku, nicht das Fertig-wenn.' -and $rec.backlog_date -ceq '2030-01-10' -and (@($rec.places) -join ',') -ceq "$($Guide):2") 'liste_leitung_setzt_auf_die_liste'
+    Assert-That (@(Get-DiaryRows | Where-Object { $_ -cmatch "^- .+ \| Deferred \| $S-li $li12 finding=1 beleg=[0-9a-f]{12} \| $([regex]::Escape($Guide)):2: Betrifft nur die Doku" }).Count -eq 1) 'liste_tagebuch_zeile_deferred'
     Assert-That ((Invoke-Cli 'journal_check' @('-MainRoot', $sandbox)).Out -notmatch 'deferred-') 'liste_tagebuch_zeile_zaehlt_als_beleg_zeile'
     $r = Invoke-Defer 'li' "$li12/1"
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'steht schon auf der Liste') 'liste_zweimal_abgelehnt'
@@ -615,7 +615,7 @@ try {
     Assert-That (@((Get-SprintListed $lmPk $lmPk.Brief.start.commit '').Live).Count -eq 1) 'liste_pfeil_im_zitat_bleibt_offen'
     Assert-That ((Invoke-Cli 'journal_check' @('-MainRoot', $sandbox)).Out -match "beleg-ohne-zeile \S*belege/$S/lm/deferred-$lm12-1\.json") 'liste_ohne_tagebuch_zeile_gemeldet'
     $null = Invoke-Cli 'journal_add' @('-Nachtragen', '-MainRoot', $sandbox)
-    Assert-That (@(Get-DiaryRows | Where-Object { $_ -cmatch "\| Deferred \| $S-lm $lm12 meldung=1 beleg=[0-9a-f]{12} \| nachgetragen" }).Count -eq 1 -and
+    Assert-That (@(Get-DiaryRows | Where-Object { $_ -cmatch "\| Deferred \| $S-lm $lm12 finding=1 beleg=[0-9a-f]{12} \| nachgetragen" }).Count -eq 1 -and
         (Invoke-Cli 'journal_check' @('-MainRoot', $sandbox)).Out -notmatch 'deferred-') 'liste_tagebuch_zeile_nachgetragen'
     $r = Invoke-Defer 'lm' "$lm12/2"
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'Mehr Einträge als offene Funde') 'liste_mehr_eintraege_als_offen_abgelehnt'
@@ -636,7 +636,10 @@ try {
             "- code-check · ./$($TA):1 · Fehler im Paket · beheben"
             "- code-check · $($Guide):2 · betrifft auch $TB · teilen"
             "- code-check · $($Guide):3 · Doku · kürzen"
-            "- code-check · tool_a.ps1:1 · nur der Dateiname · beheben") 4)
+            "- code-check · tool_a.ps1:1 · nur der Dateiname · beheben"
+            "- code-check · tool_b.ps1:1 · unberührt, nur über das Muster im Brief · beheben") 5)
+    $r = Invoke-Defer 'lp' "$lp12/5"
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Datei des Briefs \(tool_b\.ps1\)') 'liste_unberuehrte_brief_datei_nur_mit_namen_abgelehnt'
     $r = Invoke-Defer 'lp' "$lp12/4"
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'Datei des Briefs \(tool_a\.ps1\)') 'liste_brief_datei_nur_mit_namen_abgelehnt'
     $r = Invoke-Defer 'lp' "$lp12/1"

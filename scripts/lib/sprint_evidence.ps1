@@ -376,7 +376,7 @@ function Get-SprintListed($Pk, [string]$Start, [string]$Head) {
         $at = @(for ($i = 0; $i -lt $order.Count; $i++) { if ("$($order[$i].bis)" -ceq "$($d.stand)") { $i } })
         if (-not $at.Count) { return $false }
         for ($i = $at[0] + 1; $i -lt $order.Count; $i++) { if ($ended[$i].Contains("$($d.finding_text)")) { return $false } }
-        $f = Get-SprintEvidenceFinding $Pk $order[$at[0]] ([int]$d.meldung)
+        $f = Get-SprintEvidenceFinding $Pk $order[$at[0]] ([int]$d.finding)
         return [bool]($f -and $f.State -eq 'open' -and $f.Text -ceq "$($d.finding_text)")
     }
     $on = @($mine | Where-Object { & $live $_ })
@@ -415,9 +415,9 @@ function Save-SprintDeferral([string]$MainRoot, [string]$Sprint, [string]$Paket,
     # Jede genannte Datei zaehlt, auch ohne Zeile: Eine Meldung, die eine Datei des Briefs nennt, gehoert zum Paket.
     $briefRx = @($pk.Brief.files | ForEach-Object { ConvertTo-CiGlobRegex "$_" })
     $named = @([regex]::Matches($f.Text, $SprintFilePathRx) | ForEach-Object { ConvertTo-SprintRepoPath $_.Groups[1].Value } | Select-Object -Unique)
-    # Ein Name ohne vollen Pfad ("sprint_way.ps1:170") zaehlt, wenn eine Datei des Briefs so endet: die genannten des Briefs und die,
-    # die der Zweig bis zum Ende der Kette geaendert hat.
-    $known = @(@($pk.Brief.files | Where-Object { "$_" -notmatch '[*?\[]' } | ForEach-Object { "$_" }) +
+    # Ein Name ohne vollen Pfad ("sprint_way.ps1:170") zaehlt, wenn eine Datei des Briefs so endet: jede Datei, die der Brief zum Start
+    # nennt oder per Muster trifft, und jede passende, die der Zweig bis zum Ende der Kette angelegt hat.
+    $known = @(@(Resolve-SprintBriefFiles $main $start @($pk.Brief.files) | Where-Object { -not $_.Glob } | ForEach-Object { $_.Path }) +
         @(Get-SprintChanged $main $start "$($order[-1].bis)" | ForEach-Object { $_.Path } | Where-Object { $q = $_; @($briefRx | Where-Object { $q -cmatch $_ }).Count }))
     $inBrief = @($named | Where-Object { $p = $_; @($briefRx | Where-Object { $p -cmatch $_ }).Count -or @($known | Where-Object { $_ -ceq $p -or $_.EndsWith("/$p", [StringComparison]::Ordinal) }).Count })
     if ($inBrief.Count) { throw "Meldung $nr betrifft eine Datei des Briefs ($($inBrief -join ', ')): Funde in den Dateien des Pakets werden behoben oder bleiben rot." }
@@ -436,12 +436,12 @@ function Save-SprintDeferral([string]$MainRoot, [string]$Sprint, [string]$Paket,
         $path = Join-Path $pk.Dir "deferred-$stand12-$nr.json"
         $now = Get-SprintListed $pk $start ''
         # Ein Eintrag, dessen Backlog-Zeile geaendert oder geloescht ist, laesst sich neu setzen; die alte Tagebuch-Zeile bleibt.
-        if (@($now.Live | Where-Object { "$($_.stand)" -ceq "$($b.bis)" -and [int]$_.meldung -eq $nr }).Count) { throw "Meldung $nr des Belegs $stand12 steht schon auf der Liste." }
+        if (@($now.Live | Where-Object { "$($_.stand)" -ceq "$($b.bis)" -and [int]$_.finding -eq $nr }).Count) { throw "Meldung $nr des Belegs $stand12 steht schon auf der Liste." }
         $end = Get-SprintChainEnd $pk.Main $start '' @(Get-SprintCodeEvidence $pk $SprintDeferCheck)
         $open = if ($end.Beleg) { [int]$end.Beleg.offen } else { 0 }
         if ($now.Live.Count + 1 -gt $open) { throw "Die Kette hat $open offene Funde, $($now.Live.Count) davon stehen schon auf der Liste: Mehr Einträge als offene Funde gibt es nicht." }
-        $obj = [ordered]@{ version = 1; sprint = $Sprint; paket = $Paket; check = $SprintDeferCheck; stand = "$($b.bis)"; meldung = $nr; finding_text = $f.Text; orte = @($places); grund = $why
-            backlog_datum = "$($hits[0].Date)"; backlog_sha256 = (Get-SprintSha256Text $hits[0].Line); leitung = $SessionId; geschrieben = (Get-SprintNow) }
+        $obj = [ordered]@{ version = 1; sprint = $Sprint; paket = $Paket; check = $SprintDeferCheck; stand = "$($b.bis)"; finding = $nr; finding_text = $f.Text; places = @($places); reason = $why
+            backlog_date = "$($hits[0].Date)"; backlog_sha256 = (Get-SprintSha256Text $hits[0].Line); lead = $SessionId; geschrieben = (Get-SprintNow) }
         Write-SprintJson $path $obj
         [pscustomobject]$obj
     })
@@ -452,7 +452,7 @@ function Save-SprintDeferral([string]$MainRoot, [string]$Sprint, [string]$Paket,
 function Get-SprintRequestText($Pk, [string]$Start, [string]$Head) {
     $l = Get-SprintListed $Pk $Start $Head
     $out = @("Auf der Liste: $($l.Live.Count) (Funde der Prüfung Code außerhalb der Dateien des Pakets, von der Leitung mit Grund ins Backlog gestellt)")
-    foreach ($d in $l.Live) { $out += "- $(@($d.orte) -join ', '): $($d.grund) (Backlog-Eintrag vom $($d.backlog_datum))" }
+    foreach ($d in $l.Live) { $out += "- $(@($d.places) -join ', '): $($d.reason) (Backlog-Eintrag vom $($d.backlog_date))" }
     return (($out -join "`n") + "`n")
 }
 
@@ -549,7 +549,7 @@ function Get-SprintReport([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
         }
         foreach ($b in @(Get-SprintCodeEvidence $pk $c)) { $any = $true; $L.Add("- $c $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)): Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $([int]$b.erledigt) von $([int]$b.offen_vorher), offen $($b.offen) ($($b.geschrieben))") }
     }
-    foreach ($d in @(Get-SprintEvidenceList $pk $SprintDeferRx)) { $any = $true; $L.Add("- auf der Liste: $SprintDeferCheck $("$($d.stand)".Substring(0, 12)) Meldung $($d.meldung) ($(@($d.orte) -join ', ')): $($d.grund) ($($d.geschrieben))") }
+    foreach ($d in @(Get-SprintEvidenceList $pk $SprintDeferRx)) { $any = $true; $L.Add("- auf der Liste: $SprintDeferCheck $("$($d.stand)".Substring(0, 12)) Meldung $($d.finding) ($(@($d.places) -join ', ')): $($d.reason) ($($d.geschrieben))") }
     foreach ($f in @(Get-SprintEvidenceList $pk '^freigabe-[0-9a-f]{12}\.json\z')) { $any = $true; $L.Add("- Freigabe des Owners: Fassung $($f.plan_sha256.Substring(0, 12)) ($($f.geschrieben))") }
     if (-not $any) { $L.Add('keine') }
     $L.Add(''); $L.Add('## Geänderte Dateien'); $L.Add('')

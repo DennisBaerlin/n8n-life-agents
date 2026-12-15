@@ -399,8 +399,8 @@ function Test-SprintBriefUnchanged([string]$MainRoot, [string]$Sprint, [string]$
 
 # Abzweig: immer main, und zwar origin/main (Stand bei GitHub, so weit zuletzt geholt), ohne Remote der lokale main. Jedes Paket geht
 # als eigene Anfrage nach main. Grenze: kein Abruf hier; hinkt origin/main hinter GitHub her, holt die Session main vor der Anfrage
-# herein (Punkt main der Pruefung, scripts/lib/sprint_evidence.ps1). Branch ist immer 'main': start_session nimmt als source_branch
-# nur einen lokalen Zweig, 'origin/main' ist keiner; der Commit kommt trotzdem von origin/main.
+# herein (Punkt main der Pruefung, scripts/lib/sprint_evidence.ps1). Branch ist immer 'main', denn er wird source_branch von
+# start_session und muss ein Zweigname sein ('origin/main' ist keiner); wie die App schneidet: docs/reference/sessions.md *Brief*.
 function Get-SprintBase([string]$Main, [string]$Sprint) {
     foreach ($b in @(@{ Ref = 'refs/remotes/origin/main'; Name = 'main' }, @{ Ref = 'refs/heads/main'; Name = 'main' })) {
         $commit = "$(& git -C $Main rev-parse --verify --quiet "$($b.Ref)^{commit}" 2>$null)".Trim()
@@ -590,7 +590,7 @@ function Expand-SprintBrief {
         $new = @($add | Where-Object { @($data.files) -cnotcontains $_ })
         if (-not $new.Count) { throw "Alle Dateien stehen schon im Brief von $Paket; nichts geschrieben." }
         $tracked = @(& git -C $main -c core.quotepath=false ls-tree -r --name-only $base.Commit)
-        if ($LASTEXITCODE -ne 0) { throw "git ls-tree $($base.Branch) fehlgeschlagen (Exit $LASTEXITCODE)." }
+        if ($LASTEXITCODE -ne 0) { throw "git ls-tree $($base.Commit) fehlgeschlagen (Exit $LASTEXITCODE)." }
         # Ein bereites Paket hat seinen Brief schon und startet spaeter mit genau diesen Dateien: es zaehlt mit.
         foreach ($o in @($reg.pakete | Where-Object { $_ -and "$($_.paket)" -cne $Paket })) {
             if ($o.state -ne 'bereit' -and -not (Test-SprintEntryOpen $main $o $Prepared $base.Commit)) { continue }

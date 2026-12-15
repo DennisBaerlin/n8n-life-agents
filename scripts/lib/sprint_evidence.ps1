@@ -293,7 +293,7 @@ function Write-SprintEvidence {
             $listed = @((Get-SprintListed $pk $start $head).Live)
             $before = @($listed | Where-Object { "$($_.stand)" -cne $head }).Count
             if ($rep.Erledigt -gt $carried - $before) { throw "Erledigt ($($rep.Erledigt)) groesser als die offenen Funde des Belegs davor ohne die auf der Liste ($carried - $before); kein Beleg." }
-            $texts = @($listed | ForEach-Object { "$($_.meldung_text)" })
+            $texts = @($listed | ForEach-Object { "$($_.finding_text)" })
             $hit = @($found | Where-Object { $_.State -ne 'open' -and $texts -ccontains $_.Text })
             if ($hit.Count) { throw "Zeile $($hit[0].No): Endung an einer Meldung, die auf der Liste steht; sie bleibt dort ohne Endung, bis die Leitung den Backlog-Eintrag löscht; kein Beleg." }
         }
@@ -328,7 +328,7 @@ function Test-SprintCovered($Pk, $Def, [string]$Check, [string]$Start, [string]$
     $list = @(Get-SprintCodeEvidence $Pk $Check)
     $end = Get-SprintChainEnd $Pk.Main $Start $Head $list
     if ($end.Beleg -and [int]$end.Beleg.offen -gt 0) {
-        # Ein Eintrag auf der Liste zaehlt nur, solange seine Backlog-Zeile steht; sonst ist der Fund wieder offen.
+        # Ein Eintrag auf der Liste zaehlt nur, solange er gilt (Get-SprintListed); sonst ist der Fund wieder offen.
         $listed = if ($Check -ceq $SprintDeferCheck) { @((Get-SprintListed $Pk $Start $Head).Live).Count } else { 0 }
         $open = [int]$end.Beleg.offen - $listed
         if ($open -gt 0) { return "letzter Beleg (bis $($end.Commit.Substring(0, 12))) hat $open offene Funde$(if ($listed) { " (dazu auf der Liste: $listed)" })" }
@@ -352,28 +352,32 @@ function ConvertTo-SprintRepoPath([string]$Path) { return (($Path -replace '\\',
 
 # Listen-Eintraege der Kette bis $Head ($Head leer: die ganze Kette ab start.commit). -> Live, Gone, Reach. Live ist ein Eintrag, solange
 # seine Backlog-Zeile steht und der Beleg an seinem Stand unter seiner Nummer noch dieselbe offene Meldung traegt (ein zweiter Lauf am
-# selben Stand ersetzt den Beleg) und kein Beleg der Kette sie mit Endung nennt; sonst ist der Fund wieder offen.
+# selben Stand ersetzt den Beleg) und kein spaeterer Beleg sie mit Endung nennt; sonst ist der Fund wieder offen.
 function Get-SprintListed($Pk, [string]$Start, [string]$Head) {
     $reach = Get-SprintChainReach $Pk.Main $Start $Head @(Get-SprintCodeEvidence $Pk $SprintDeferCheck)
     $order = @($reach.Values | Where-Object { $_ })
     $stands = @($order | ForEach-Object { "$($_.bis)" })
     $mine = @(Get-SprintEvidenceList $Pk $SprintDeferRx | Where-Object { $stands -ccontains "$($_.stand)" } | Sort-Object { "$($_.geschrieben)" })
     $have = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $ended = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    # Je Beleg der Kette die Texte mit Endung; fuer einen Eintrag zaehlen nur die Belege nach seinem Stand (wie in Save-SprintDeferral).
+    $ended = @(foreach ($b in $order) {
+            $set = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            $md = Join-Path $Pk.Dir "$SprintDeferCheck-$($b.bis).md"
+            if ($mine.Count -and [System.IO.File]::Exists($md)) { foreach ($f in @(Get-SprintReportFindings (Read-SprintText $md) $SprintDeferCheck | Where-Object { $_.State -ne 'open' })) { $null = $set.Add($f.Text) } }
+            , $set
+        })
     if ($mine.Count) {
         $file = Get-BacklogFile $Pk.Main
         if ([System.IO.File]::Exists($file)) { foreach ($e in @(Read-BacklogEntries $file)) { $null = $have.Add((Get-SprintSha256Text $e.Line)) } }
-        foreach ($b in $order) {
-            $md = Join-Path $Pk.Dir "$SprintDeferCheck-$($b.bis).md"
-            if ([System.IO.File]::Exists($md)) { foreach ($f in @(Get-SprintReportFindings (Read-SprintText $md) $SprintDeferCheck | Where-Object { $_.State -ne 'open' })) { $null = $ended.Add($f.Text) } }
-        }
     }
     $live = {
         param($d)
-        if (-not $have.Contains("$($d.backlog_sha256)") -or $ended.Contains("$($d.meldung_text)")) { return $false }
-        $b = @($order | Where-Object { "$($_.bis)" -ceq "$($d.stand)" })[0]
-        $f = Get-SprintEvidenceFinding $Pk $b ([int]$d.meldung)
-        return [bool]($f -and $f.State -eq 'open' -and $f.Text -ceq "$($d.meldung_text)")
+        if (-not $have.Contains("$($d.backlog_sha256)")) { return $false }
+        $at = @(for ($i = 0; $i -lt $order.Count; $i++) { if ("$($order[$i].bis)" -ceq "$($d.stand)") { $i } })
+        if (-not $at.Count) { return $false }
+        for ($i = $at[0] + 1; $i -lt $order.Count; $i++) { if ($ended[$i].Contains("$($d.finding_text)")) { return $false } }
+        $f = Get-SprintEvidenceFinding $Pk $order[$at[0]] ([int]$d.meldung)
+        return [bool]($f -and $f.State -eq 'open' -and $f.Text -ceq "$($d.finding_text)")
     }
     $on = @($mine | Where-Object { & $live $_ })
     return [pscustomobject]@{ Live = $on; Gone = @($mine | Where-Object { $on -notcontains $_ }); Reach = $reach }
@@ -411,7 +415,11 @@ function Save-SprintDeferral([string]$MainRoot, [string]$Sprint, [string]$Paket,
     # Jede genannte Datei zaehlt, auch ohne Zeile: Eine Meldung, die eine Datei des Briefs nennt, gehoert zum Paket.
     $briefRx = @($pk.Brief.files | ForEach-Object { ConvertTo-CiGlobRegex "$_" })
     $named = @([regex]::Matches($f.Text, $SprintFilePathRx) | ForEach-Object { ConvertTo-SprintRepoPath $_.Groups[1].Value } | Select-Object -Unique)
-    $inBrief = @($named | Where-Object { $p = $_; @($briefRx | Where-Object { $p -cmatch $_ }).Count })
+    # Ein Name ohne vollen Pfad ("sprint_way.ps1:170") zaehlt, wenn eine Datei des Briefs so endet: die genannten des Briefs und die,
+    # die der Zweig bis zum Ende der Kette geaendert hat.
+    $known = @(@($pk.Brief.files | Where-Object { "$_" -notmatch '[*?\[]' } | ForEach-Object { "$_" }) +
+        @(Get-SprintChanged $main $start "$($order[-1].bis)" | ForEach-Object { $_.Path } | Where-Object { $q = $_; @($briefRx | Where-Object { $q -cmatch $_ }).Count }))
+    $inBrief = @($named | Where-Object { $p = $_; @($briefRx | Where-Object { $p -cmatch $_ }).Count -or @($known | Where-Object { $_ -ceq $p -or $_.EndsWith("/$p", [StringComparison]::Ordinal) }).Count })
     if ($inBrief.Count) { throw "Meldung $nr betrifft eine Datei des Briefs ($($inBrief -join ', ')): Funde in den Dateien des Pakets werden behoben oder bleiben rot." }
     for ($i = $idx[0] + 1; $i -lt $order.Count; $i++) {
         $md = Join-Path $pk.Dir "$SprintDeferCheck-$($order[$i].bis).md"
@@ -432,7 +440,7 @@ function Save-SprintDeferral([string]$MainRoot, [string]$Sprint, [string]$Paket,
         $end = Get-SprintChainEnd $pk.Main $start '' @(Get-SprintCodeEvidence $pk $SprintDeferCheck)
         $open = if ($end.Beleg) { [int]$end.Beleg.offen } else { 0 }
         if ($now.Live.Count + 1 -gt $open) { throw "Die Kette hat $open offene Funde, $($now.Live.Count) davon stehen schon auf der Liste: Mehr Einträge als offene Funde gibt es nicht." }
-        $obj = [ordered]@{ version = 1; sprint = $Sprint; paket = $Paket; check = $SprintDeferCheck; stand = "$($b.bis)"; meldung = $nr; meldung_text = $f.Text; orte = @($places); grund = $why
+        $obj = [ordered]@{ version = 1; sprint = $Sprint; paket = $Paket; check = $SprintDeferCheck; stand = "$($b.bis)"; meldung = $nr; finding_text = $f.Text; orte = @($places); grund = $why
             backlog_datum = "$($hits[0].Date)"; backlog_sha256 = (Get-SprintSha256Text $hits[0].Line); leitung = $SessionId; geschrieben = (Get-SprintNow) }
         Write-SprintJson $path $obj
         [pscustomobject]$obj
@@ -502,7 +510,7 @@ function Test-SprintMerge([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
             & $add "beleg $c" $(if (-not $ok) { 'kein Beleg der Prüfung Plan zu einer abgelegten Fassung' })
         } elseif ($c -ceq $SprintDeferCheck) {
             $l = Get-SprintListed $pk $start $head
-            & $add "beleg $c" (Test-SprintCovered $pk $def $c $start $head $own) "auf der Liste: $($l.Live.Count)$(if ($l.Gone.Count) { ", $($l.Gone.Count) ohne Backlog-Zeile wieder offen" })"
+            & $add "beleg $c" (Test-SprintCovered $pk $def $c $start $head $own) "auf der Liste: $($l.Live.Count)$(if ($l.Gone.Count) { ", $($l.Gone.Count) wieder offen (Backlog-Zeile oder Meldung geändert)" })"
         } else { & $add "beleg $c" (Test-SprintCovered $pk $def $c $start $head $own) }
     }
     if ($way.PlanCard -or ($plan -and $plan.CardByLines)) {

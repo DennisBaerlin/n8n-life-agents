@@ -56,7 +56,7 @@
         { "id": "work.10", "stage": ["gate", "owner", "lock"], "owner_via": ["github"], "role": ["owner", "sprint_lead"],
           "text": "Nach deinem Ja bei GitHub spielt die Sprint-Leitung genau den geprüften Stand in den Hauptstand ein. Kommt etwas nach oder ist der Hauptstand inzwischen weiter, wird neu geprüft und du sagst neu Ja." },
         { "id": "work.11", "stage": ["text", "evidence"], "role": ["work_design", "work_mechanic", "sprint_lead", "tech"],
-          "text": "Jeder Brief nennt den Nachschau-Punkt aus review_point: Stunden seit dem Start ohne das Warten auf dein Ja zum Plan oder Prozentpunkte Wochen-Kontingent, was zuerst kommt. Am Punkt heißt es weiterarbeiten: Teile außerhalb des Briefs bleiben liegen und kommen als Liste zu dir; anhalten nur, wenn ein echter Fehler vorliegt. Ist ein doppelter Wert erreicht (zweimal der Nachschau-Punkt), bekommst du die Zahlen in jedem Fall, gestrichen wird bis zu deiner Antwort nichts. Die Stunden meldet das Mess-Skript, die Prozent die Leitung." }
+          "text": "Jeder Brief nennt den Nachschau-Punkt: eine feste Zahl Stunden seit dem Start ohne das Warten auf dein Ja zum Plan oder eine feste Zahl Prozentpunkte Wochen-Kontingent, was zuerst kommt (beide Werte stehen in dieser Datei unter review_point). Am Punkt heißt es weiterarbeiten: Teile außerhalb des Briefs bleiben liegen und kommen als Liste zu dir; anhalten nur, wenn ein echter Fehler vorliegt. Ist ein doppelter Wert erreicht (zweimal der Nachschau-Punkt), bekommst du die Zahlen in jedem Fall, gestrichen wird bis zu deiner Antwort nichts. Die Stunden meldet das Mess-Skript, die Prozent die Leitung." }
       ]
     },
     {

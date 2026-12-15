@@ -163,10 +163,11 @@ function Resolve-SprintBriefFiles([string]$RepoDir, [string]$Commit, [string[]]$
     return @($out)
 }
 
-# Plan-Zeile <Name>: in derselben Form, die der Hook dev_cycle_plan_gate annimmt (nackt, fett, Aufzaehlung, Ueberschrift, Tabelle);
+# Plan-Zeile <Name>: in derselben Form, die der Hook dev_cycle_plan_gate annimmt (nackt, fett, Aufzaehlung, Ueberschrift, Tabelle,
+# gross oder klein geschrieben);
 # sonst laege ein Plan, den der Hook durchlaesst, nicht ab, oder eine fette Zeile Kosten zaehlte als fehlend.
 function Get-SprintPlanLineValue([string]$Text, [string]$Name) {
-    $m = [regex]::Match($Text, "(?m)^[ \t\-\*>#|]*$([regex]::Escape($Name))\**[ \t]*[:|]\**[ \t]*(\S[^\r\n]*)")
+    $m = [regex]::Match($Text, "(?im)^[ \t\-\*>#|]*$([regex]::Escape($Name))\**[ \t]*[:|]\**[ \t]*(\S[^\r\n]*)")
     if (-not $m.Success) { return $null }
     $v = $m.Groups[1].Value.Trim().TrimEnd('|', ' ', "`t").Trim()
     return $(if ($v) { $v } else { $null })

@@ -599,7 +599,7 @@ try {
     [IO.File]::WriteAllText($backlog, "- [Fund] 2030-01-11 | paket-s7-li | Leitfaden zweiter erfundener Eintrag`n", $Utf8)
     $m = Test-Merge 'li'
     Assert-Rejected $m 'beleg code' 'hat 1 offene Funde' 'liste_backlog_zeile_geloescht_wieder_offen'
-    Assert-That (@($m.Results | Where-Object Punkt -EQ 'beleg code')[0].Note -match 'auf der Liste: 0, 1 ohne Backlog-Zeile wieder offen') 'liste_geloescht_genannt'
+    Assert-That (@($m.Results | Where-Object Punkt -EQ 'beleg code')[0].Note -match 'auf der Liste: 0, 1 wieder offen \(Backlog-Zeile oder Meldung geändert\)') 'liste_geloescht_genannt'
 
     # Mehr Eintraege als offene Funde; ein Pfeil im Zitat ist Text, die Meldung bleibt offen.
     [IO.File]::WriteAllText($backlog, "$bl1`n", $Utf8)
@@ -635,7 +635,10 @@ try {
     $null = Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'lp' -Check 'code' -RepoDir $wt -ReportFile (New-FindingReport $lpHead @(
             "- code-check · ./$($TA):1 · Fehler im Paket · beheben"
             "- code-check · $($Guide):2 · betrifft auch $TB · teilen"
-            "- code-check · $($Guide):3 · Doku · kürzen") 3)
+            "- code-check · $($Guide):3 · Doku · kürzen"
+            "- code-check · tool_a.ps1:1 · nur der Dateiname · beheben") 4)
+    $r = Invoke-Defer 'lp' "$lp12/4"
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Datei des Briefs \(tool_a\.ps1\)') 'liste_brief_datei_nur_mit_namen_abgelehnt'
     $r = Invoke-Defer 'lp' "$lp12/1"
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'Datei des Briefs \(scripts/dev/tool_a\.ps1\)') 'liste_pfad_mit_punkt_ist_brief_datei'
     $r = Invoke-Defer 'lp' "$lp12/2"
@@ -646,6 +649,18 @@ try {
     $r = Invoke-Defer 'lp' "$lp12/3"
     $lpPk = Get-SprintPackage $sandbox $S 'lp'
     Assert-That ($r.Code -eq 0 -and @((Get-SprintListed $lpPk $lpPk.Brief.start.commit '').Live).Count -eq 1) 'liste_backlog_zeile_geaendert_neu_setzen'
+
+    # Eine Endung in einem Beleg vor dem Stand des Eintrags zaehlt nicht gegen ihn (Save-SprintDeferral prueft nur spaetere).
+    $wt = New-Case 'le' @('scripts/dev/tool_*.ps1')
+    $leLine = "- code-check · $($Guide):4 · kehrt wieder · kürzen"
+    $null = Add-Commit $wt @{ $TA = "# a le 1`n" }
+    $null = Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'le' -Check 'code' -RepoDir $wt -ReportFile (New-FindingReport (Get-Head $wt) @("$leLine -> begründet: erfunden") 1 1)
+    $null = Add-Commit $wt @{ $TA = "# a le 2`n" }
+    $le12 = (Get-Head $wt).Substring(0, 12)
+    $null = Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'le' -Check 'code' -RepoDir $wt -ReportFile (New-FindingReport (Get-Head $wt) @($leLine) 1)
+    $r = Invoke-Defer 'le' "$le12/1"
+    $lePk = Get-SprintPackage $sandbox $S 'le'
+    Assert-That ($r.Code -eq 0 -and @((Get-SprintListed $lePk $lePk.Brief.start.commit '').Live).Count -eq 1) 'liste_endung_vor_dem_stand_zaehlt_nicht'
 
     # --- Aufruf-Ort und Bericht ---
     # Kopie des Skripts in eigenem Wegwerf-Repo mit Arbeitsordner: Das echte liegt bei GitHub im Haupt-Ordner des Klons.

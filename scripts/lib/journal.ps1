@@ -111,6 +111,7 @@ function Get-JournalEntry {
         $text = "$(@($Obj.orte) -join ', '): $($Obj.grund)"
         if ($stand.Length -lt 12) { throw "Eintrag auf der Liste ohne Stand ($Sprint-$Paket)." }
         $text = ($Vorsatz + $text) -replace $JournalControlRx, ' '
+        if ($text.Length -gt 500) { $text = $text.Substring(0, 500) + ' …' }
         return [pscustomobject]@{ Art = $art; Bezug = "$Sprint-$Paket $($stand.Substring(0, 12)) meldung=$($Obj.meldung) beleg=$($Sha.Substring(0, 12))"; Text = $text }
     }
     if (-not $Obj.check) {

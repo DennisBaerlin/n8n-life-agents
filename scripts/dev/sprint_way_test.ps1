@@ -82,7 +82,7 @@ Assert-That ((Test-SprintPlanLineNone $l['Kosten']) -and -not (Test-SprintPlanLi
 $l = Get-SprintPlanLines "# P`nKosten: 2 Euro`nAbweichungen gibt es keine`n" $def
 Assert-That (-not (Test-SprintPlanLineNone $l['Kosten']) -and $null -eq $l['Abweichung']) '23_zeile_fehlt_null'
 # Dieselben Formen wie der Hook dev_cycle_plan_gate: eingerueckt, fett, Aufzaehlung, Tabelle.
-$fancy = "# P`n  Vorhandenes: scripts/lib/x.ps1`n- **Fällt zuerst weg:** Teil 2`n| Kosten | 2 Euro |`n> **Abweichung**: keine`n"
+$fancy = "# P`n  vorhandenes: scripts/lib/x.ps1`n- **Fällt zuerst weg:** Teil 2`n| Kosten | 2 Euro |`n> **Abweichung**: keine`n"
 $miss = @(Get-SprintPlanMissing $fancy $def)
 $l = Get-SprintPlanLines $fancy $def
 Assert-That (-not $miss.Count -and $l['Kosten'] -ceq '2 Euro' -and $l['Abweichung'] -ceq 'keine') "23d_zeilen_in_den_formen_des_hooks ($($miss -join ','); $($l['Kosten']); $($l['Abweichung']))"

@@ -67,16 +67,17 @@ try {
     $have = 'Vorhandenes: scripts/lib/x.ps1 erweitert'
     Assert-Deny 'kurzer Plan ohne Zeilen: gesperrt' (Invoke-Hook $planGate '{"tool_input":{"plan":"kurz"}}') 'PLAN OHNE REVIEW-ZEILE'
     Assert-Deny 'ohne Review-Zeile' (Invoke-Hook $planGate (New-PlanPayload $have, 'Denkstufe: medium')) 'PLAN OHNE REVIEW-ZEILE'
-    foreach ($v in 'nicht noetig - nur Test', 'nicht nötig', 'ausstehend', 'keiner', 'Keine', 'offen', 'offen (Runde 1 läuft)', 'fehlt noch', 'TODO', 'TODO später', 'tbd', '-', 'nicht nötig weil nur Doku', 'nicht geprüft', 'ausstehend bis Runde 1', 'kein Review', 'Keine Meldung bisher', 'Keine Funde – Prüfung läuft noch', '—', '– später') {
-        Assert-Deny "Platzhalter '$v': gesperrt" (Invoke-Hook $planGate (New-PlanPayload "Plan-Reviewer: $v", $have, 'Denkstufe: medium')) 'KEIN PRUEF-ERGEBNIS'
-    }
-    foreach ($v in 'Keine Meldung (kurz, Runde 1)', 'Keine Funde (kurz, Runde 1)', 'Kein Fund', 'Offene Funde: 0, eingearbeitet', 'nichts gefunden, Runde 1',
-        'Keine offenen Funde (kurz, Runde 1)', 'Keine Meldungen', 'Kein Befund', 'Offene Funde: keine', 'Offene Punkte: keine', 'Nichts Auffälliges, Runde 1') {
+    # Keine Wortpruefung: ob ein Ergebnis stimmt, belegt der Beleg der Pruefung Plan.
+    foreach ($v in 'Keine Funde (kurz, Runde 1)', 'nichts gefunden') {
         Assert-Silent "Ergebnis '$v': frei" (Invoke-Hook $planGate (New-PlanPayload "Plan-Reviewer: $v", $have, 'Denkstufe: medium'))
     }
-    # Ein Marker ohne Wert nimmt nicht die naechste Zeile als Wert.
-    Assert-Deny 'Plan-Reviewer ohne Wert' (Invoke-Hook $planGate (New-PlanPayload 'Plan-Reviewer:', 'Denkstufe: medium', $have)) 'PLAN OHNE REVIEW-ZEILE'
-    Assert-Deny 'Vorhandenes ohne Wert' (Invoke-Hook $planGate (New-PlanPayload $review, 'Vorhandenes:', 'Denkstufe: medium')) 'PLAN OHNE VORHANDENES'
+    # Der Wert steht in derselben Zeile; ein Marker ohne Wert nimmt nicht die naechste Zeile.
+    foreach ($m in 'Plan-Reviewer:', '**Plan-Reviewer:**', '| Plan-Reviewer | |') {
+        Assert-Deny "'$m' ohne Wert" (Invoke-Hook $planGate (New-PlanPayload $m, 'Denkstufe: medium', $have)) 'PLAN OHNE REVIEW-ZEILE'
+    }
+    foreach ($m in 'Vorhandenes:', '**Vorhandenes:**') {
+        Assert-Deny "'$m' ohne Wert" (Invoke-Hook $planGate (New-PlanPayload $review, $m, 'Denkstufe: medium')) 'PLAN OHNE VORHANDENES'
+    }
     Assert-Deny 'ohne Vorhandenes' (Invoke-Hook $planGate (New-PlanPayload $review, 'Denkstufe: medium')) 'PLAN OHNE VORHANDENES'
     Assert-Deny 'ohne Denkstufe' (Invoke-Hook $planGate (New-PlanPayload $review, $have)) 'PLAN OHNE DENKSTUFE'
     Assert-Deny 'high ohne Grund' (Invoke-Hook $planGate (New-PlanPayload $review, $have, 'Denkstufe: high')) 'HIGH OHNE GRUND'

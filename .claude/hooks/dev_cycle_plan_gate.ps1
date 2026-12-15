@@ -1,10 +1,9 @@
 #Requires -Version 7.6
 # PreToolUse-Hook (ExitPlanMode): drei deterministische Marker, bevor der Owner einen Plan sieht; jeder Plan,
 # auch ein kleiner in wenigen Saetzen (Skill /build-feature 2). "Plan-Reviewer: <Ergebnis>" traegt das Ergebnis
-# der Pruefung Plan (kurz oder voll); ein Wert, der mit nicht/ausstehend/kein/offen/fehlt/todo/tbd/- beginnt, ist kein
-# Ergebnis, ausser in der Form eines Ergebnisses ohne Fund ("Keine Meldung", "Keine offenen Funde", "Kein Befund", "Offene
-# Funde: 0", "nichts gefunden") ohne Nachsatz wie "bisher" oder "noch". Ein frei erfundenes Ergebnis erkennt der Hook nicht.
-# "Vorhandenes: <Fund oder Suche>" nennt, was es im Repo schon gibt. Jeder Wert steht in derselben Zeile wie sein Marker.
+# der Pruefung Plan (kurz oder voll), "Vorhandenes: <Fund oder Suche>" nennt, was es im Repo schon gibt; beide mit
+# einem Wert in derselben Zeile. Der Hook faengt nur das Vergessen der Zeilen ab und prueft kein Ergebnis; ob es
+# stimmt, belegt im Paket der Beleg aus sprint_evidence.
 # Fehlt etwas -> deny: Claude bekommt den Grund als Tool-Fehler, ergaenzt die Zeile ehrlich und legt erneut vor.
 # deny statt ask: ein Hook-'ask' wird in der VS-Code-Erweiterung unter bypassPermissions still
 # durchgewinkt (GH #77212); 'deny' gilt laut Doku in jedem Modus.
@@ -31,19 +30,17 @@ if (-not $plan -and $j.tool_input -and $j.tool_input.planFilePath) {
 if (-not $plan) {
   Block-PlanExit 'PLAN-GATE: Plan-Text nicht lesbar (weder tool_input.plan noch planFilePath nutzbar) - Hook-Eingabe hat sich geaendert; .claude/hooks/dev_cycle_plan_gate.ps1 an die aktuelle ExitPlanMode-Eingabe anpassen statt das Gate zu umgehen.'
 }
-$rv = [regex]::Match($plan, '(?im)^[ \t\-\*>#|]*Plan-Reviewer\**[ \t]*[:|]\**[ \t]*(\S.*)$')          # Marker (fett/Bullet/Heading/Tabelle)
-if (-not $rv.Success) {
-  Block-PlanExit 'PLAN OHNE REVIEW-ZEILE: jeder Plan traegt eine Zeile "Plan-Reviewer: <Ergebnis>" mit dem Ergebnis der Pruefung Plan (kurz: vier Fragen, eine Runde; voll bei riskanten Plaenen; Skill /review-plan). Pruefung fahren, Zeile ehrlich ergaenzen und erneut vorlegen.'
+# Wert eines Markers in derselben Zeile (fett, Aufzaehlung, Ueberschrift, Tabelle); $null ohne Zeile, '' ohne Wert.
+function Get-MarkerValue([string]$Name) {
+  $m = [regex]::Match($plan, "(?im)^[ \t\-\*>#|]*$Name\**[ \t]*[:|]\**[ \t]*(.*)$")
+  if (-not $m.Success) { return $null }
+  return $m.Groups[1].Value.Trim(' ', '*', '|', "`t", "`r")
 }
-$val = $rv.Groups[1].Value.Trim(' ', '*', '|', "`t")
-# Ergebnis-Form ohne Fund, aber ohne Nachsatz, der sie zum Platzhalter macht (bisher, noch, laeuft, ausstehend).
-$isResult = $val -match '^(?i)(keine?\s+(offenen?\s+)?(meldung(en)?|funde?|befunde?)\b|offene\s+(funde|punkte)\s*:\s*(0|keine)\b|nichts\s+(gefunden|auff\S{1,2}llig)\S*)' -and
-  $val -notmatch '(?i)\b(bisher|noch|l\S{1,2}uft|ausstehend)\b'
-if ($val -match '^(?i)(nicht|ausstehend|kein(e|er)?\b|offen|fehlt|todo|tbd|[-\u2013\u2014])' -and -not $isResult) {
-  Block-PlanExit 'KEIN PRUEF-ERGEBNIS: "Plan-Reviewer:" traegt das Ergebnis der Pruefung Plan, keinen Platzhalter (nicht, ausstehend, kein, offen, fehlt, todo, tbd). Jeder Plan durchlaeuft mindestens die kurze Pruefung (Skill /review-plan); Ergebnis eintragen und erneut vorlegen.'
+if (-not (Get-MarkerValue 'Plan-Reviewer')) {
+  Block-PlanExit 'PLAN OHNE REVIEW-ZEILE: jeder Plan traegt eine Zeile "Plan-Reviewer: <Ergebnis>" mit dem Ergebnis der Pruefung Plan in derselben Zeile (kurz: vier Fragen, eine Runde; voll bei riskanten Plaenen; Skill /review-plan). Pruefung fahren, Zeile ehrlich ergaenzen und erneut vorlegen.'
 }
-if ($plan -notmatch '(?im)^[ \t\-\*>#|]*Vorhandenes\**[ \t]*[:|]\**[ \t]*\S') {
-  Block-PlanExit 'PLAN OHNE VORHANDENES: jeder Plan traegt eine Zeile "Vorhandenes: <was im Repo schon da ist und erweitert wird, oder wonach und wo ohne Treffer gesucht wurde>" (Katalog der Analoge im Paket-Vertrag, Katalog der fn-Funktionen, scripts/lib; Skill /build-feature). Zeile ergaenzen und erneut vorlegen.'
+if (-not (Get-MarkerValue 'Vorhandenes')) {
+  Block-PlanExit 'PLAN OHNE VORHANDENES: jeder Plan traegt eine Zeile "Vorhandenes: <was im Repo schon da ist und erweitert wird, oder wonach und wo ohne Treffer gesucht wurde>" mit dem Wert in derselben Zeile (Katalog der Analoge im Paket-Vertrag, Katalog der fn-Funktionen, scripts/lib; Skill /build-feature). Zeile ergaenzen und erneut vorlegen.'
 }
 # Denkstufe: die Leitung stellt die bauende Session bei der Plan-Abnahme danach ein (Skill /build-feature, /sprint-lead).
 $dk = [regex]::Match($plan, '(?im)^[\s\-\*>#|]*Denkstufe\**\s*[:|]\**\s*(medium|high)\b(.*)$')

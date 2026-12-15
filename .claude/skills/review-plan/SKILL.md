@@ -9,7 +9,7 @@ Wann: für jeden Plan vor dem Bau und erneut am Nachschau-Punkt, auch ohne Brief
 
 ## Formen
 
-- **Kurz:** eine Runde, nur die vier Fragen unten; trifft der Plan Texte oder Knöpfe, dazu Punkt 6 der Prüfliste (Zustands-Tabelle).
+- **Kurz:** eine Runde, nur die vier Fragen unten; trifft der Plan Texte oder Knöpfe, dazu Punkt 6 der Prüfliste (Zustands-Tabelle); baut der Plan eine Sperre, dazu Punkt 9.
 - **Voll:** die ganze Prüfliste, höchstens zwei Runden.
 
 Die vier Fragen (beide Formen):
@@ -40,6 +40,7 @@ Volle Form; nur Richtigkeit, kein Stil. Die vier Fragen gelten dazu.
 6. Zustands-Tabelle: jede Zeile gegen jeden Zustand, in dem ein Nutzer sie sehen kann. Ein Zustand zählt nur, wenn er im Code belegt ist; fehlende und erfundene Achsen sind beide ein Fund.
 7. Bringt der Plan neue Architektur oder Mechanik, steht das Ergebnis von `/arch-challenge` darin.
 8. Jeder abgelehnte Fund der Runde davor steht mit Grund im Plan.
+9. Die Prüfung Plan fragt bei jeder Sperre, die ein Plan baut, was sie wirklich feststellen kann. Eine Sperre, die nur sieht, dass ein Text da ist, schützt nur vor Vergessen; gibt der Plan vor, sie prüfe Inhalt oder Ehrlichkeit, ist das ein Fehler.
 
 ## Ergebnis
 

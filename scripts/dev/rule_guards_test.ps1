@@ -277,6 +277,9 @@ Write-Host '(5d) sprint_merge.ps1 zaehlt als Einspielen nach integ/<sprint> (R1,
 $sm = '.\scripts\dev\sprint_merge.ps1'
 $regs = @{ 's14' = [pscustomobject]@{ pakete = @([pscustomobject]@{ paket = 'd2'; branch = 'feat/ui'; state = 'laeuft' }) }
     's15' = [pscustomobject]@{ integ_branch = 'main'; pakete = @([pscustomobject]@{ paket = 'd2'; branch = 'feat/ui'; state = 'laeuft' }) }
+    's16' = [pscustomobject]@{ integ_branch = 'integ'; pakete = @([pscustomobject]@{ paket = 'd2'; branch = 'feat/ui'; state = 'laeuft' }) }
+    's17' = [pscustomobject]@{ integ_branch = 'integ/../main'; pakete = @([pscustomobject]@{ paket = 'd2'; branch = 'feat/ui'; state = 'laeuft' }) }
+    's18' = [pscustomobject]@{ integ_branch = 'Integ/s18'; pakete = @([pscustomobject]@{ paket = 'd2'; branch = 'feat/ui'; state = 'laeuft' }) }
     's13' = [pscustomobject]@{ integ_branch = 'integ/s13-g1'; pakete = @([pscustomobject]@{ paket = 'd2'; branch = 'feat/ui'; state = 'laeuft' }, [pscustomobject]@{ paket = 'd3'; state = 'laeuft' }) } }
 $readReg = { param($root, $s) if ($s -eq 'kaputt') { throw 'JSON kaputt' }; $regs[$s] }.GetNewClosure()
 function Items([string]$Cmd) { Get-SprintMergeItems $Cmd 'C:\repo' 'C:\repo' $resolve $changed $readReg }
@@ -301,7 +304,14 @@ Blocks 'Register nicht lesbar' (Items "$sm -Sprint kaputt -Package d2") 'nicht l
 Blocks 'Register ohne integ_branch: gesperrt, Meldung nennt den Weg' (Items "$sm -Sprint s14 -Package d2") 'sprint_integ_worktree.ps1'
 Blocks 'Register ohne integ_branch, auch mit -Branch' (Items "$sm -Sprint s14 -Package d2 -Branch feat/db") 'integ_branch'
 Blocks 'integ_branch ist kein Sammel-Zweig' (Items "$sm -Sprint s15 -Package d2") 'integ_branch'
-Blocks 'Register fehlt ganz' (Items "$sm -Sprint s99 -Package d2") 'integ_branch'
+# Ein Muster fuer den Sammel-Zweig (Test-MergeRecordTarget): was der Beleg nie annaehme, sperrt schon hier, mit einer Meldung je Fehler.
+Blocks 'integ_branch nur integ: schon die Sperre, nicht erst der Beleg' (Items "$sm -Sprint s16 -Package d2") 'sprint_integ_worktree.ps1'
+Blocks 'integ_branch mit ..' (Items "$sm -Sprint s17 -Package d2") 'integ_branch'
+Blocks 'integ_branch mit grossem I' (Items "$sm -Sprint s18 -Package d2") 'integ_branch'
+foreach ($v in 'integ/s13-g1', 'integ/a', 'integ/a/b-1.x') { Assert "Sammel-Zweig gueltig: $v" (Test-MergeRecordTarget $v) }
+foreach ($v in '', 'integ', 'integ/', 'main', 'Integ/a', 'integ/../a', 'integ/a b', 'integ//a', 'integ/.a', 'x/integ/a') { Assert "kein Sammel-Zweig: '$v'" (-not (Test-MergeRecordTarget $v)) }
+$m = Items "$sm -Sprint s99 -Package d2"
+Assert 'Register fehlt ganz: erster Satz nennt es so' ($m -is [string] -and $m -cmatch '^EINSPIEL-SPERRE: Register von s99 nicht gefunden' -and $m -notmatch 'steht kein Sammel-Zweig')
 Blocks 'Aufruf ueber Variable mit dem Namen, Meldung nennt das Edit-Werkzeug' (Items "`$x = '$sm'; & `$x -Sprint s13 -Package d2") 'mit dem Edit-Werkzeug'
 Blocks 'Invoke-Expression mit dem Namen' (Items "Invoke-Expression '$sm -Sprint s13 -Package d2'") 'weder als Aufruf noch zum Lesen'
 Blocks 'Start-Process mit dem Namen' (Items "Start-Process pwsh -ArgumentList '-File scripts\dev\sprint_merge.ps1'") 'Start-Process'
@@ -466,7 +476,9 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\lead.json'), "{ `"id`": `"local_a`", `"sprint`": `"s5`", `"since`": `"2026-01-01T00:00:00Z`" }`n")
     Blocks 'echte Unter-Session' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_b' $sandbox) 'PUSH-SPERRE'
     Blocks 'echtes sprint_merge.ps1 durch eine andere Session' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1 -Branch feat/ui' $sandbox 'local_b' $sandbox) 'Nur die angemeldete Sprint-Leitung'
-    Blocks 'echtes sprint_merge.ps1 der Leitung: ohne Register kein Ziel' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1 -Branch feat/ui' $sandbox 'local_a' $sandbox) 'integ_branch'
+    Blocks 'echtes sprint_merge.ps1 der Leitung: ohne Register kein Ziel' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1 -Branch feat/ui' $sandbox 'local_a' $sandbox) 'Register von s5 nicht gefunden'
+    [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\s5.json'), "{ `"pakete`": [] }`n")
+    Blocks 'echtes sprint_merge.ps1 der Leitung: Register ohne integ_branch' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1 -Branch feat/ui' $sandbox 'local_a' $sandbox) 'sprint_integ_worktree.ps1 -Branch'
     [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\s5.json'), "{ `"integ_branch`": `"integ/s5`", `"pakete`": [] }`n")
     Blocks 'echtes sprint_merge.ps1 der Leitung: neuer Stand ohne Abnahme (R1 ueber das Skript)' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1 -Branch feat/ui' $sandbox 'local_a' $sandbox) 'ABNAHME-SPERRE'
     Blocks 'echte Leitung aus fremdem Ordner' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_a' $sandbox) 'lead-push'

@@ -39,6 +39,7 @@
 . (Join-Path $PSScriptRoot 'merge_record.ps1')
 
 $script:ProtectedMergeTarget = '^(main|master|integ(/.+)?)$'
+# Erkennen bewusst breit (alles, was wie integ aussieht, wird geprueft); als Ziel gueltig ist nur Test-MergeRecordTarget.
 $script:IntegMergeTarget = '^integ(/.+)?$'
 # Vor integ nur der schnelle Lauf: free-gates und genericity laufen gebuendelt an der Anfrage Sammel-Zweig -> main,
 # dort sind sie Pflicht-Checks (config/process.json github_gate).
@@ -522,9 +523,11 @@ function Get-SprintMergeItems([string]$Command, [string]$Cwd, [string]$MainRoot,
         $root = if ($a.MainRoot) { Resolve-GuardPath $a.MainRoot $Cwd } else { $MainRoot }
         try { $reg = & $ReadRegister $root $a.Sprint }
         catch { return "EINSPIEL-SPERRE: Register von $($a.Sprint) nicht lesbar ($($_.Exception.Message)); ohne Sammel-Zweig und Zweig keine Pruefung von $($a.Package)." }
+        if ($null -eq $reg) { return "EINSPIEL-SPERRE: Register von $($a.Sprint) nicht gefunden (.claude\sprint\$($a.Sprint).json unter $root); ohne Register kein Sammel-Zweig und keine Pruefung von $($a.Package). Sprint-Namen pruefen." }
         # Ziel nur aus dem Register (integ_branch), nie aus dem Sprint-Namen gebaut: Der Sammel-Zweig heisst nicht immer integ/<sprint>.
+        # Dasselbe Muster wie der Beleg: ein Wert, den der Beleg nie annaehme, sperrt schon hier (eine Meldung je Fehler).
         $t = [string]$reg.integ_branch
-        if ($t -notmatch $script:IntegMergeTarget) { return "EINSPIEL-SPERRE: Im Register von $($a.Sprint) steht kein Sammel-Zweig (integ_branch); ohne Ziel keine Pruefung. Nachtragen nur durch die Leitung: .\scripts\dev\sprint_integ_worktree.ps1 -Branch <sammel-zweig>." }
+        if (-not (Test-MergeRecordTarget $t)) { return "EINSPIEL-SPERRE: Im Register von $($a.Sprint) steht kein Sammel-Zweig (integ_branch); ohne Ziel keine Pruefung. Nachtragen nur durch die Leitung: .\scripts\dev\sprint_integ_worktree.ps1 -Branch <sammel-zweig>." }
         $br = [string]$a.Branch
         if (-not $br) {
             $e = @($reg.pakete | Where-Object { $_ -and "$($_.paket)" -ceq $a.Package })

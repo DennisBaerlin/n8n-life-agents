@@ -151,7 +151,13 @@ try {
         -not (Test-Path -LiteralPath $rec)) 'cli_einspiel_record_ohne_integ_branch_kein_beleg'
     $regFile = Join-Path $sandbox ".claude\sprint\$S.json"
     $regJson = [System.IO.File]::ReadAllText($regFile) | ConvertFrom-Json -DateKind String
-    $regJson | Add-Member -NotePropertyName 'integ_branch' -NotePropertyValue 'integ/s7-x'
+    # Dasselbe Muster wie die Sperre (Test-MergeRecordTarget): ein Feld, das kein Sammel-Zweig ist, gibt dieselbe Meldung wie ein fehlendes.
+    $regJson | Add-Member -NotePropertyName 'integ_branch' -NotePropertyValue 'integ'
+    [System.IO.File]::WriteAllText($regFile, ($regJson | ConvertTo-Json -Depth 20), $Utf8)
+    $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1', '-MainRoot', $sandbox, '-Record')
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'sprint_integ_worktree\.ps1 -Branch' -and $r.Out -notmatch 'ist kein Sammel-Zweig integ/' -and
+        -not (Test-Path -LiteralPath $rec)) 'cli_einspiel_record_integ_branch_kein_sammel_zweig_kein_beleg'
+    $regJson.integ_branch = 'integ/s7-x'
     [System.IO.File]::WriteAllText($regFile, ($regJson | ConvertTo-Json -Depth 20), $Utf8)
     $r = Invoke-Cli 'sprint_merge_check' @('-Sprint', $S, '-Paket', 'ok1', '-Zweig', 'feat/ok1', '-MainRoot', $sandbox, '-Record')
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Beleg geschrieben: ' -and (Test-MergeRecord $sandbox $okFull 'integ/s7-x')) 'cli_einspiel_record_schreibt_beleg'

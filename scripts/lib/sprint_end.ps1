@@ -39,8 +39,8 @@ function ConvertFrom-SprintEndStand([string]$Text) {
     }
 }
 
-# LeadSince = seit wann die eingetragene Leitung angemeldet ist (Schreibzeit von .claude/lead_session.txt, register_sub_session.ps1
-# behaelt sie bei Nachtraegen). Ab der Zeile "Übergabe:" ist es die neue Leitung: Die Uebergabe ist vorbei, die Zeile bleibt stehen.
+# LeadSince = seit wann die angemeldete Leitung angemeldet ist (Feld since von .claude/sprint/lead.json in Ortszeit,
+# scripts/lib/session_role.ps1). Ab der Zeile "Übergabe:" ist es die neue Leitung: Die Uebergabe ist vorbei, die Zeile bleibt stehen.
 function Test-SprintEndNewLead($Stand, $LeadSince) { [bool]($Stand.Uebergabe -and $LeadSince -and $LeadSince -ge $Stand.Uebergabe) }
 
 # Eine Zeile des Stands, die Mark (Regex) und Needle (woertlich, ohne Gross-/Kleinschreibung) zugleich enthaelt.

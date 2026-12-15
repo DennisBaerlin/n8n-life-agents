@@ -4,9 +4,8 @@
 # Dot-sourcen. Bedienung: scripts/dev/sprint_lead.ps1, sprint_lead_release.ps1, sprint_brief.ps1, sprint_slot.ps1.
 # Test: scripts/dev/sprint_start_test.ps1.
 #
-# .claude/lead_session.txt (scripts/register_sub_session.ps1) bleibt die eine Wahrheit ueber die Leitung, bis die Sperren auf diese
-# Anmeldung umgestellt sind; bis dahin dienen lead.json und das Register nur Probe und Test, kein Skript und keine Session
-# verlaesst sich darauf.
+# lead.json ist die eine Quelle dafuer, wer Leitung ist; das Register dafuer, welche Session als Arbeits-Session laeuft. Die Sperren
+# lesen beides ueber scripts/lib/session_role.ps1 (eigener Leser, weil sie je Werkzeug-Aufruf laden).
 #
 # Ablage im Haupt-Checkout, gitignored ueber .claude/*: .claude/sprint/lead.json (Kennung, Sprint, seit), .claude/sprint/<sprint>.json
 # (Register je Sprint: Paket, Zustand bereit|belegt|laeuft|fertig, Zeitstempel je Zustand als Rohdaten fuer die Messung am

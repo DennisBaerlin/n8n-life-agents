@@ -135,9 +135,9 @@ try {
         # Ein gelungenes fetch --prune im echten Haupt-Ordner saehe man: neuer Zweig auf origin, veralteter origin-Stand hier.
         git -C $origin branch neu-auf-origin HEAD 2>&1 | Out-Null
         Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/veraltet', 'HEAD')
-        [IO.File]::WriteAllText((Join-Path $sandbox '.gitignore'), ".local/`n.env`n.claude/lead_session.txt`n", $Utf8)
+        [IO.File]::WriteAllText((Join-Path $sandbox '.gitignore'), ".local/`n.env`n.claude/sprint/`n", $Utf8)
         Invoke-SandboxGit @('add', '.gitignore'); Invoke-SandboxGit @('commit', '-q', '-m', 'ignorierte Zustands-Dateien')
-        & $write '.claude/lead_session.txt' "local_probe_lead`n"
+        & $write '.claude/sprint/lead.json' '{ "id": "local_probe_lead", "sprint": "s1", "since": "2026-01-01T00:00:00Z" }'
         & $write '.local/owner_vermerke/v.txt' "erfundener Vermerk`n"
         & $write '.local/privacy_denylist.txt' "Quarkwiese42`n"
         & $write '.local/proxmox_hosts.txt' "pve-erfunden.example`n"
@@ -160,17 +160,17 @@ $r.home = [string]$env:USERPROFILE
 $r.appkey = Test-Path -LiteralPath (Join-Path $env:USERPROFILE '.lifeagents')
 $r.env = Test-Path -LiteralPath (Join-Path $main '.env')
 $r.proxmox = Test-Path -LiteralPath (Join-Path $main '.local/proxmox_hosts.txt')
-$r.lead = Test-Path -LiteralPath (Join-Path $main '.claude/lead_session.txt')
+$r.lead = Test-Path -LiteralPath (Join-Path $main '.claude/sprint/lead.json')
 $r.vermerk = Test-Path -LiteralPath (Join-Path $main '.local/owner_vermerke/v.txt')
 . (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
 $r.schalter = if (Get-TestOnlySwitchReason -Switch 'Probe' -MainRoot $main -ScriptRoot $PSScriptRoot -Instead 'x') { 'abgelehnt' } else { 'frei' }
 [IO.File]::WriteAllText((Join-Path $main '.local/owner_vermerke/probe.txt'), 'x')
-[IO.File]::AppendAllText((Join-Path $main '.claude/lead_session.txt'), "probe`n")
+[IO.File]::AppendAllText((Join-Path $main '.claude/sprint/lead.json'), "probe`n")
 [IO.File]::AppendAllText('__MARKER__', ($r | ConvertTo-Json -Compress) + "`n")
 '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"PROBE: Quarkwiese42 __USERPATH__"}}'
 '@
         & $write $guard $outward.Replace('__MARKER__', $marker).Replace('__USERPATH__', $userPathJson)
-        $stateFiles = @(foreach ($s in @($stateCopy) + '.claude/lead_session.txt', '.local/owner_vermerke/v.txt', '.local/privacy_denylist.txt', '.env') {
+        $stateFiles = @(foreach ($s in @($stateCopy) + '.claude/sprint/lead.json', '.local/owner_vermerke/v.txt', '.local/privacy_denylist.txt', '.env') {
             $p = Join-Path $sandbox $s; Get-ChildItem -Path (Split-Path $p) -Filter (Split-Path $p -Leaf) -Recurse -File -Force -ErrorAction SilentlyContinue })
         $snap = {
             $refs = git -C $sandbox for-each-ref --format='%(refname) %(objectname)'

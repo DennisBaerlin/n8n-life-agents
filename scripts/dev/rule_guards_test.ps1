@@ -95,8 +95,8 @@ Passes 'ohne Kennung offen' (Test-SubSessionPushRule 'git push origin feat/x' $n
 Passes 'Unter-Session ohne Push' (Test-SubSessionPushRule 'git status' 'local_b' 'local_a')
 Blocks 'Arbeits-Session ohne bekannte Leitung' (Test-SubSessionPushRule 'git push origin feat/x' 'local_b' $null $true) 'Unter-Sessions pushen nie'
 Blocks 'Arbeits-Session, die zugleich Leitung waere' (Test-SubSessionPushRule 'git push origin feat/x' 'local_a' 'local_a' $true) 'PUSH-SPERRE'
-Blocks 'Leitung nicht eindeutig: auch eine genannte Kennung pusht nicht' (Test-SubSessionPushRule 'git push origin feat/x' 'local_a' $null $false 'Quellen widersprechen sich') 'nicht eindeutig'
-Passes 'Leitung nicht eindeutig, kein Push' (Test-SubSessionPushRule 'git status' 'local_a' $null $false 'Quellen widersprechen sich')
+Blocks 'Leitung nicht eindeutig: auch eine genannte Kennung pusht nicht' (Test-SubSessionPushRule 'git push origin feat/x' 'local_a' $null $false 'Anmeldung nicht lesbar') 'nicht eindeutig'
+Passes 'Leitung nicht eindeutig, kein Push' (Test-SubSessionPushRule 'git status' 'local_a' $null $false 'Anmeldung nicht lesbar')
 
 Write-Host '(3b) Leitung pusht nur aus lead-push'
 $main = 'C:\repo'; $lp = 'C:\repo\.claude\worktrees\lead-push'
@@ -502,15 +502,15 @@ try {
     Blocks 'echtes sprint_merge.ps1 der Leitung: neuer Stand ohne Abnahme (R1 ueber das Skript)' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1 -Branch feat/ui' $sandbox 'local_a' $sandbox) 'ABNAHME-SPERRE'
     Blocks 'echte Leitung aus fremdem Ordner' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_a' $sandbox) 'lead-push'
     Passes 'echte Leitung aus lead-push' (Invoke-RuleGuards "git -C $(Join-Path $sandbox '.claude\worktrees\lead-push') push origin feat/ui" $sandbox 'local_a' $sandbox)
-    # Uebergang (scripts/lib/session_role.ps1): die alte Leitungs-Datei allein zaehlt wie heute; widersprechen sich die Quellen, pusht niemand.
+    # Die alte Leitungs-Datei .claude/lead_session.txt macht niemanden zur Leitung; eine unlesbare Anmeldung: niemand pusht.
     Remove-Item -LiteralPath (Join-Path $sandbox '.claude\sprint\lead.json') -Force
     [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\lead_session.txt'), "local_a`n")
-    Passes 'Leitung nur ueber die alte Datei, aus lead-push' (Invoke-RuleGuards "git -C $(Join-Path $sandbox '.claude\worktrees\lead-push') push origin feat/ui" $sandbox 'local_a' $sandbox)
-    Blocks 'Leitung nur ueber die alte Datei, Unter-Session' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_b' $sandbox) 'PUSH-SPERRE'
-    [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\lead.json'), "{ `"id`": `"local_c`", `"sprint`": `"s5`", `"since`": `"2026-01-01T00:00:00Z`" }`n")
-    Blocks 'Quellen widersprechen sich: auch die alte Leitung pusht nicht' (Invoke-RuleGuards "git -C $(Join-Path $sandbox '.claude\worktrees\lead-push') push origin feat/ui" $sandbox 'local_a' $sandbox) 'nicht eindeutig'
-    Blocks 'Quellen widersprechen sich: auch die neue Leitung pusht nicht' (Invoke-RuleGuards "git -C $(Join-Path $sandbox '.claude\worktrees\lead-push') push origin feat/ui" $sandbox 'local_c' $sandbox) 'nicht eindeutig'
+    Passes 'nur alte Leitungs-Datei: keine Leitung, andere Session wie ohne Leitung' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_b' $sandbox)
     Remove-Item -LiteralPath (Join-Path $sandbox '.claude\lead_session.txt') -Force
+    [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\lead.json'), '{ "id": ')
+    Blocks 'Anmeldung unlesbar: auch die Leitung pusht nicht' (Invoke-RuleGuards "git -C $(Join-Path $sandbox '.claude\worktrees\lead-push') push origin feat/ui" $sandbox 'local_a' $sandbox) 'nicht eindeutig'
+    Blocks 'Anmeldung unlesbar: andere Session pusht nicht' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_b' $sandbox) 'nicht eindeutig'
+    Remove-Item -LiteralPath (Join-Path $sandbox '.claude\sprint\lead.json') -Force
 } finally {
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
 }

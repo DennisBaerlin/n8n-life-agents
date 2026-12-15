@@ -14,9 +14,8 @@ $ErrorActionPreference = 'Stop'
 
 try {
     $main = Get-SprintMainRoot $MainRoot
-    # Wer die Leitung ist, sagt bis G1 Zeile 1 von .claude/lead_session.txt (wie in den Sperren).
-    $leadFile = Join-Path $main '.claude\lead_session.txt'
-    if (-not $LeadId) { $LeadId = @((Read-SprintCloseText $leadFile) -split "\r?\n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })[0] }
+    # Wer die Leitung ist, sagt die Anmeldung .claude/sprint/lead.json (wie in den Sperren).
+    if (-not $LeadId) { $LeadId = (Get-SessionRole -MainRoot $main -SessionId '').Lead }
     $own = "$(git -C $PSScriptRoot rev-parse --show-toplevel)".Trim()
     $out = @(Get-SprintCloseCard -Main $main -Sessions (Get-SprintEndSessions $main $AppRoot) -StandText (Read-SprintCloseText (Get-SprintCloseStandFile $main '')) `
         -Protected (Read-SprintCloseProtected $main) -LeadId $LeadId -OwnDir $own -Fetch (-not $NoFetch) -AppRoot $AppRoot)

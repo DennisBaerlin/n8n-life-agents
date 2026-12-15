@@ -6,6 +6,7 @@
 
 . (Join-Path $PSScriptRoot 'sprint_end.ps1')
 . (Join-Path $PSScriptRoot 'owner_vermerk.ps1')
+. (Join-Path $PSScriptRoot 'session_role.ps1')   # Leitung und Anmeldezeit aus .claude/sprint/lead.json
 
 function Read-SprintEndText([string]$Path) {
     if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
@@ -40,11 +41,10 @@ function Get-SprintEndBase([string]$MainRoot, [string]$StandFile) {
         if ($rel -notmatch 'journal|tagebuch') { $archStand = Read-SprintEndText $p }
     }
     if ($times.Count -eq $stand.Vorgaenger.Count -and $times.Count -gt 0) { $archTime = ($times | Measure-Object -Maximum).Maximum }
-    $leadFile = Join-Path $MainRoot '.claude\lead_session.txt'
     [ordered]@{
         StandText = $standText; ArchStandText = $archStand; ArchiveTime = $archTime
         Tags = @(Get-SprintEndStableTags $MainRoot); Now = Get-Date
-        LeadSince = $(if (Test-Path -LiteralPath $leadFile -PathType Leaf) { (Get-Item -LiteralPath $leadFile).LastWriteTime })
+        LeadSince = ConvertTo-SessionRoleLocalTime (Get-SessionRole -MainRoot $MainRoot -SessionId '').LeadSince
     }
 }
 

@@ -205,7 +205,7 @@ try {
     Assert-Kept 'Zweig nur ueber die Session-Liste bekannt' $d '*feat/anders*' 'feat/anders'
 
     Write-Host 'Karte zeigt nur an:'
-    Set-BoxFile (Join-Path $sandbox '.claude\lead_session.txt') "local_leitung`n"
+    Set-BoxFile (Join-Path $sandbox '.claude\sprint\lead.json') '{ "id": "local_leitung", "sprint": "s1", "since": "2026-01-01T00:00:00Z" }'
     Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/integ/alt', 'feat/voraus')
     Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/feat/geschuetzt', 'feat/geschuetzt')
     Add-Session 'local_geschuetzt' '' '' $false 'geschuetzt laut Liste'

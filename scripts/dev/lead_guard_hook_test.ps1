@@ -48,8 +48,7 @@ $q = @{ questions = @(@{ question = 'x' }) }
 Write-Host 'Fragen, ohne Register:'
 Assert-Case 'Frage erlaubt'                    $false $askHook 'AskUserQuestion' $q 'local_child'
 [System.IO.File]::WriteAllText($list, "local_child`r`n")
-Assert-Case 'Uebergang: alte Liste sub_sessions.txt zaehlt weiter' $true $askHook 'AskUserQuestion' $q 'local_child'
-Assert-Case 'Uebergang: nicht in der alten Liste, kein Register: Frage erlaubt' $false $askHook 'AskUserQuestion' $q 'local_other'
+Assert-Case 'alte Liste sub_sessions.txt zaehlt nicht' $false $askHook 'AskUserQuestion' $q 'local_child'
 Remove-Item $list -Force
 
 Set-Register @('local_child:laeuft', 'local_child2:laeuft', 'local_done:fertig', 'local_seat:belegt')

@@ -10,8 +10,8 @@
 # traegt die Zusage deshalb als Reservierung ein; bis zu ihrem Verfall zaehlt sie wie ein laufendes Substrat -- fuer alle
 # ausser den reservierten Container selbst.
 #
-# Liste: gitignored im Haupt-Checkout (.claude/substrate_reservations.txt, Pfad ueber git-common-dir wie
-# .claude/sub_sessions.txt), UTF-8 ohne BOM, je Zeile `Container|Zeitpunkt (UTC, ISO 8601)|vergeben von`.
+# Liste: gitignored im Haupt-Checkout (.claude/substrate_reservations.txt, Pfad ueber git-common-dir),
+# UTF-8 ohne BOM, je Zeile `Container|Zeitpunkt (UTC, ISO 8601)|vergeben von`.
 # Frist 60 Min: ein Schnellpfad-Start (-Reset) braucht ~4 Min, ein kalter ~10 Min, dazu kommt die Zeit, bis die wartende
 # Session die Zusage liest und ihren Schritt beendet; deutlich laenger haelt ein toter Eintrag (Session abgebrochen) den
 # Platz unnoetig bei nur zwei Plaetzen. Erneutes Reservieren desselben Containers setzt die Frist neu.

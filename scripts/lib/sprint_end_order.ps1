@@ -60,7 +60,7 @@ function Get-SprintOrderForeignMessage([int]$Foreign, [int]$Current, [string]$Wh
 }
 
 # Entscheidung fuer start_session der Leitung; '' = frei. StandText $null = Stand nicht lesbar. LeadSince = Zeitpunkt, seit dem die
-# aufrufende Session als Leitung eingetragen ist (Schreibzeit von .claude/lead_session.txt); liegt er vor "Übergabe:" des Stands, ist
+# aufrufende Session als Leitung angemeldet ist (Feld since von .claude/sprint/lead.json); liegt er vor "Übergabe:" des Stands, ist
 # sie die alte Leitung im Uebergabe-Fenster (frischer Stand geschrieben, Uebergabe noch nicht vollzogen).
 function Get-SprintOrderStartBlock($ToolInput, [string]$StandText, $LeadSince) {
     $current = Get-SprintOrderNumber $StandText

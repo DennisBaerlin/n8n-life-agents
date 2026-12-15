@@ -1,6 +1,7 @@
 ﻿#Requires -Version 7.6
 # session_watch.ps1 -- Lagebild der Leitung: Lebt jede Unter-Session, und macht sie Fortschritt?
-# Beobachtet unarchivierte Sessions aus .claude/sub_sessions.txt oder mit spawnedFrom = Leitung (.claude/lead_session.txt).
+# Beobachtet unarchivierte Sessions, die ein Register .claude/sprint/s*.json als laufend fuehrt oder deren spawnedFrom die
+# angemeldete Leitung ist (.claude/sprint/lead.json).
 # Quellen in Rangfolge: Status-Zettel <Haupt-Checkout>/.claude/session-status/<cliSessionId>.json -> Herzschlag
 # %TEMP%\run_watched\<cliSessionId|worktree>\<name>.beat.json/.exit.json -> Rueckfall (Prozessbaum, Transkript, tasks-Ausgabe).
 # Zustaende und Fristen: scripts/lib/session_watch.ps1. Nur lesend; schreibt allein die eigene Rueckfall-Zustandsdatei
@@ -17,7 +18,7 @@ param(
     [switch]$Follow, [switch]$Ci, [switch]$Titles,
     [int]$StillMinutes = 10, [int]$ExternalMinutes = 20, [int]$GraceMinutes = 3, [int]$RestMinutes = 60,
     [int]$IntervalSeconds = 20, [int]$MaxIterations = 0,
-    [string]$AppRoot, [string]$LeadFile, [string]$SubFile, [string]$StatusDir, [string]$RunRoot, [string]$TasksRoot,
+    [string]$AppRoot, [string]$SprintDir, [string]$StatusDir, [string]$RunRoot, [string]$TasksRoot,
     [string]$ProjectsRoot, [string]$ProcessFile, [string]$StateFile, [int]$TailBytes = 1MB
 )
 
@@ -27,11 +28,10 @@ trap { Write-Host "FEHLER  $(Get-SafeText "$_" 200)" -ForegroundColor Red; exit 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\session_watch.ps1')
 
-if (-not ($LeadFile -and $SubFile -and $StatusDir -and $StateFile)) {
+if (-not ($SprintDir -and $StatusDir -and $StateFile)) {
     # Haupt-Checkout auch aus einem Worktree: --git-common-dir zeigt auf <Haupt-Checkout>\.git.
     $main = Split-Path -Parent ((git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir).Trim())
-    if (-not $LeadFile) { $LeadFile = Join-Path $main '.claude\lead_session.txt' }
-    if (-not $SubFile) { $SubFile = Join-Path $main '.claude\sub_sessions.txt' }
+    if (-not $SprintDir) { $SprintDir = Join-Path $main '.claude\sprint' }
     if (-not $StatusDir) { $StatusDir = Join-Path $main '.claude\session-status' }
     if (-not $StateFile) {
         $sha = [Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($main.ToLowerInvariant()))
@@ -61,16 +61,17 @@ function Read-JsonFile([string]$path) {
     try { [IO.File]::ReadAllText($path) | ConvertFrom-Json } catch { $null }
 }
 
-function Read-IdList([string]$path) {
-    if (-not (Test-Path -LiteralPath $path)) { return @() }
-    @([IO.File]::ReadAllLines($path) | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+# Anmeldung und Register wie scripts/lib/session_role.ps1; ein kaputtes Register zaehlt hier nur nicht mit.
+function Get-RunningIds([string]$dir) {
+    $files = @(Get-ChildItem -LiteralPath $dir -File -Filter 's*.json' -ErrorAction SilentlyContinue)
+    @(foreach ($f in $files) { (Read-JsonFile $f.FullName).pakete | Where-Object { $_ -and "$($_.state)" -ceq 'laeuft' -and $_.session } | ForEach-Object { [string]$_.session } })
 }
 
 # App-Session-Dateien: internes Format ohne Zusage, daher nur die genannten Felder; sie enthalten auch Privates.
 function Get-ObservedSessions {
-    $lead = @(Read-IdList $LeadFile) | Select-Object -First 1
+    $lead = [string](Read-JsonFile (Join-Path $SprintDir 'lead.json')).id
     $subs = @{}
-    foreach ($id in (Read-IdList $SubFile)) { $subs[$id] = $true }
+    foreach ($id in (Get-RunningIds $SprintDir)) { $subs[$id] = $true }
     $since = (Get-Date).AddHours(-48)
     $files = @(Get-ChildItem -Path (Join-Path $AppRoot '*\*\local_*.json') -File -ErrorAction SilentlyContinue |
         Where-Object { $_.LastWriteTime -ge $since } | Sort-Object LastWriteTime -Descending)

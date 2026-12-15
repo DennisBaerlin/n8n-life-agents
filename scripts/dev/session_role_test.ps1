@@ -1,7 +1,7 @@
 #Requires -Version 7.6
-# session_role_test.ps1 -- Selbsttest von scripts/lib/session_role.ps1 (Get-SessionRole): Rolle aus Anmeldung (lead.json) und
-# alter Leitungs-Datei, Register (Eintrag "laeuft") und alter Liste, Operator-Datei; im Uebergang gilt die strengere Lesart:
-# verschiedene Leitungen = keine, Arbeits-Session schlaegt Leitung, Unlesbares ergibt keinen Wurf und keine Freigabe.
+# session_role_test.ps1 -- Selbsttest von scripts/lib/session_role.ps1 (Get-SessionRole): Rolle aus Anmeldung (lead.json),
+# Register (Eintrag "laeuft") und Operator-Datei; die alten Dateien lead_session.txt und sub_sessions.txt zaehlen nicht mehr.
+# Arbeits-Session schlaegt Leitung, Unlesbares ergibt keinen Wurf und keine Freigabe.
 # Geschrieben wird mit den Funktionen von scripts/lib/sprint_start.ps1: Liest session_role.ps1 eine andere Ablage als die,
 # in die Anmeldung und Register schreiben, wird dieser Test rot.
 # Gegenprobe: dieselben Faelle gegen eine absichtlich kaputte Fassung (immer "other") muessen scheitern.
@@ -46,25 +46,22 @@ function Get-RoleFailures([scriptblock]$Role, [string]$Main) {
     & $exp '(5) in keiner Quelle: other' $idle 'other' '' $false
     & $exp 'ohne Kennung: other' '' 'other' ''
 
-    # (1) Leitung nur ueber die alte Datei (der Fall in S12).
+    # lead_session.txt und sub_sessions.txt zaehlen nicht: Wer sie schreibt, wird weder Leitung noch Arbeits-Session.
     [System.IO.File]::WriteAllText($oldLead, "$lead`nno-starts`n", $u8)
-    & $exp '(1) alte Datei sagt Leitung, neue leer: lead' $lead 'lead' $lead $true
-    & $exp '(1) andere Kennung: other, Leitung bekannt' $idle 'other' $lead $false
+    [System.IO.File]::WriteAllText($oldList, "$idle`n", $u8)
+    & $exp 'nur alte Leitungs-Datei: other, keine Leitung' $lead 'other' '' $false
+    & $exp 'nur alte Liste: other' $idle 'other'
+    Remove-Item -LiteralPath $oldLead, $oldList -Force
 
-    # Gleiche Kennung in beiden: lead.
+    # Leitung ueber die Anmeldung.
     $null = Register-SprintLead -MainRoot $Main -Id $lead -Sprint 's12'
-    & $exp 'beide Quellen gleich: lead' $lead 'lead' $lead $true
+    & $exp 'Anmeldung sagt Leitung: lead' $lead 'lead' $lead $true
+    & $exp 'andere Kennung: other, Leitung bekannt' $idle 'other' $lead $false
+    $r = & $Role $Main $idle
+    if ("$($r.LeadSprint)" -cne 's12' -or "$($r.LeadSince)" -notmatch '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$') { $f.Add("Sprint und Anmeldezeit der Leitung fehlen ('$($r.LeadSprint)', '$($r.LeadSince)')") }
+    if ($r.Reason) { $f.Add("lesbarer Sprint-Ordner gibt einen Grund: '$($r.Reason)'") }
 
-    # (3) Widerspruch: keine Leitung, beide tragen den Anspruch.
-    [System.IO.File]::WriteAllText($oldLead, "$lead2`n", $u8)
-    & $exp '(3) verschiedene Kennungen: neue ist nicht Leitung' $lead 'other' '' $true -WithReason
-    & $exp '(3) verschiedene Kennungen: alte ist nicht Leitung' $lead2 'other' '' $true -WithReason
-
-    # (2) Leitung nur ueber die Anmeldung.
-    Remove-Item -LiteralPath $oldLead -Force
-    & $exp '(2) neue Quelle sagt Leitung, alte leer: lead' $lead 'lead' $lead $true
-
-    # Arbeits-Sessions: Register (neu) und Liste (alt), beide zaehlen.
+    # Arbeits-Sessions: nur das Register.
     Write-SprintRegister $Main ([pscustomobject]@{ sprint = 's12'; pakete = @(
             [pscustomobject]@{ paket = 'g1a'; state = 'laeuft'; session = $work; branch = 'feat/x' },
             [pscustomobject]@{ paket = 'g1b'; state = 'belegt'; session = $null },
@@ -73,11 +70,9 @@ function Get-RoleFailures([scriptblock]$Role, [string]$Main) {
     & $exp 'Register fertig: other' $idle 'other'
     Write-SprintRegister $Main ([pscustomobject]@{ sprint = 's11'; pakete = @([pscustomobject]@{ paket = 'alt'; state = 'laeuft'; session = $old }) })
     & $exp 'laeuft in frueherem Sprint: work' $old 'work'
-    [System.IO.File]::WriteAllText($oldList, "$idle`n", $u8)
-    & $exp 'nur alte Liste: work' $idle 'work'
-    [System.IO.File]::WriteAllText($oldList, "$lead`n", $u8)
+    Write-SprintRegister $Main ([pscustomobject]@{ sprint = 's10'; pakete = @([pscustomobject]@{ paket = 'zwei'; state = 'laeuft'; session = $lead }) })
     & $exp 'Leitung zugleich als Arbeits-Session gefuehrt: work (strenger), Anspruch bleibt' $lead 'work' $lead $true
-    Remove-Item -LiteralPath $oldList -Force
+    Remove-Item -LiteralPath (Get-SprintRegisterPath $Main 's10') -Force
 
     $opFile = Join-Path $Main '.local\proxmox_operator_session.txt'
     New-Item -ItemType Directory -Force (Split-Path $opFile) | Out-Null
@@ -88,27 +83,21 @@ function Get-RoleFailures([scriptblock]$Role, [string]$Main) {
     $s12 = Get-SprintRegisterPath $Main 's12'; $keep = [System.IO.File]::ReadAllText($s12, $u8)
     [System.IO.File]::WriteAllText($s12, '{ kaputt', $u8)
     & $exp '(4) kaputtes Register, Leitung bleibt lead' $lead 'lead' $lead
-    & $exp '(4) kaputtes Register, nicht in der alten Liste: other mit Grund' $work 'other' -WithReason
-    [System.IO.File]::WriteAllText($oldList, "$work`n", $u8)
-    & $exp '(4) kaputtes Register, alte Liste nennt die Kennung: work angenommen' $work 'work'
-    Remove-Item -LiteralPath $oldList -Force
+    & $exp '(4) kaputtes Register: other mit Grund' $work 'other' -WithReason
     & $exp '(4) kaputtes Register, anderes Register lesbar: work' $old 'work'
     [System.IO.File]::WriteAllText($s12, $keep, $u8)
     Remove-Item -LiteralPath (Get-SprintRegisterPath $Main 's11') -Force
 
     [System.IO.File]::WriteAllText((Join-Path $sd 'lead.json'), '{ "id": ', $u8)
-    & $exp '(4) kaputte Anmeldung: other, keine Leitung' $lead 'other' '' -LeadErr -WithReason
-    [System.IO.File]::WriteAllText($oldLead, "$lead`n", $u8)
-    & $exp '(4) kaputte Anmeldung, alte Datei nennt sie: trotzdem keine Leitung' $lead 'other' '' $true -LeadErr
+    & $exp '(4) kaputte Anmeldung: other, keine Leitung' $lead 'other' '' $false -LeadErr -WithReason
     & $exp '(4) kaputte Anmeldung, Register lesbar: work' $work 'work' '' -LeadErr
     Remove-Item -LiteralPath (Join-Path $sd 'lead.json') -Force
-    Remove-Item -LiteralPath $oldLead -Force; New-Item -ItemType Directory -Path $oldLead | Out-Null
-    & $exp '(4) alte Leitungs-Datei ist ein Ordner: keine Leitung' $lead 'other' '' -LeadErr
-    Remove-Item -LiteralPath $oldLead -Recurse -Force
-    New-Item -ItemType Directory -Path $oldList | Out-Null
-    & $exp '(4) alte Liste ist ein Ordner, Register lesbar: work' $work 'work'
-    & $exp '(4) alte Liste ist ein Ordner, sonst: other mit Grund' $idle 'other' -WithReason
-    Remove-Item -LiteralPath $oldList -Recurse -Force
+    New-Item -ItemType Directory -Path (Join-Path $sd 'lead.json') | Out-Null
+    & $exp '(4) Anmeldung ist ein Ordner: keine Leitung' $lead 'other' '' -LeadErr
+    Remove-Item -LiteralPath (Join-Path $sd 'lead.json') -Recurse -Force
+    Remove-Item -LiteralPath $sd -Recurse -Force; [System.IO.File]::WriteAllText($sd, 'x', $u8)
+    & $exp '(4) Sprint-Ordner ist eine Datei: other mit Grund' $work 'other' -WithReason
+    Remove-Item -LiteralPath $sd -Force
     return @($f)
 }
 
@@ -129,11 +118,11 @@ try {
     Remove-Item -Recurse -Force $main -ErrorAction SilentlyContinue
 }
 
-# Leser: Diese Sperren fragen die Rolle hier ab und lesen keine Quelle selbst (eine Quelle, eine Lesart; die alten Dateien
-# fallen spaeter, ein vergessener Leser schaltete sich dann still ab).
+# Leser: Diese Sperren fragen die Rolle hier ab und lesen keine Quelle selbst (eine Quelle, eine Lesart).
 $readers = '.claude/hooks/enforce_sub_session_questions.ps1', '.claude/hooks/enforce_wait_bound.ps1', '.claude/hooks/sub_session_stamp_gate.ps1',
     'scripts/lib/rule_guards.ps1', 'scripts/dev/answer_guard.ps1', 'scripts/dev/release_ready.ps1',
-    'scripts/dev/hook_replay.ps1'
+    'scripts/dev/hook_replay.ps1', 'scripts/dev/lead_handover_guard.ps1',
+    'scripts/lib/sprint_end_data.ps1', 'scripts/dev/sprint_end_cleanup_card.ps1'
 $ownRead = "Join-Path[^\r\n]*'[^'\r\n]*(lead_session\.txt|sub_sessions\.txt|lead\.json)'"
 foreach ($r in $readers) {
     $t = [System.IO.File]::ReadAllText((Join-Path $Repo $r), $u8)

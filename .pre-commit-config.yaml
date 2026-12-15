@@ -1763,7 +1763,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_cleanup_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|scripts/(dev/(backlog_add|sprint_end_cleanup_card|sprint_end_cleanup_test|sprint_end_remove_worktree)|lib/(backlog|docker_cleanup_select|dotenv|git_sandbox|glob|live_read|owner_vermerk|process|sprint_end_cleanup|sprint_end_common|sprint_end_data|sprint_end|sprint_start|substrate_reservations|test_capacity|version_pins)|worktree_audit)\.ps1)$
+        files: ^(config/process\.json|scripts/(dev/(backlog_add|sprint_end_cleanup_card|sprint_end_cleanup_test|sprint_end_remove_worktree)|lib/(backlog|docker_cleanup_select|dotenv|git_sandbox|glob|live_read|owner_vermerk|process|sprint_end_cleanup|sprint_end_common|sprint_end_data|sprint_end|sprint_start|substrate_reservations|test_capacity|version_pins|session_role)|worktree_audit)\.ps1)$
 
       - id: sprint-end-compare-test
         priority: 10
@@ -1810,7 +1810,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_role_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_wait_bound|sub_session_stamp_gate)|scripts/(lib/(session_role|sprint_start|process|substrate_reservations|rule_guards|merge_record)|dev/(session_role_test|answer_guard|release_ready|hook_replay)))\.ps1$
+        files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_wait_bound|sub_session_stamp_gate)|scripts/(lib/(session_role|sprint_start|process|substrate_reservations|rule_guards|merge_record|sprint_end_data)|dev/(session_role_test|answer_guard|release_ready|hook_replay|lead_handover_guard|sprint_end_cleanup_card)))\.ps1$
 
       - id: rule-guards-test
         priority: 10
@@ -1859,7 +1859,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/lead_handover_guard_test.ps1
         pass_filenames: false
-        files: ^scripts/(dev/lead_handover_guard(_test)?|lib/(lead_start_text|sprint_end|sprint_end_order|hook_runner|native_process))\.ps1$
+        files: ^scripts/(dev/lead_handover_guard(_test)?|lib/(lead_start_text|sprint_end|sprint_end_order|hook_runner|native_process|session_role|git_sandbox))\.ps1$
 
       - id: hook-replay-check
         priority: 10
@@ -1883,7 +1883,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_data_test.ps1
         pass_filenames: false
-        files: ^scripts/(lib/(sprint_end|sprint_end_data|owner_vermerk|git_sandbox)|dev/sprint_end_data_test)\.ps1$
+        files: ^scripts/(lib/(sprint_end|sprint_end_data|owner_vermerk|git_sandbox|session_role)|dev/sprint_end_data_test)\.ps1$
       - id: register-sub-session-test
         priority: 10
         name: register_sub_session_test (-Clear only with -Id or -All, -Id never silently ignored, the last cleared session frees sub agents, the lead's sign-in time stays; throwaway main folder, no network)

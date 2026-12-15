@@ -10,9 +10,9 @@
 # von damals abgelaufen aus). Lange Werkzeug-Ergebnisse werden im Ausschnitt gekuerzt. Den Ausschnitt gibt es nur, wenn die alte
 # oder neue Fassung ihn lesen kann (Test-ReadsTranscript): sein Schreiben kostet ein Vielfaches der Sperre selbst. Sperren, die nach dem heutigen Zustand
 # entscheiden (Fenster, Push-Sperre, Stempel), sehen fuer alt und neu denselben Zustand: der Vergleich zeigt nur die Logik-Aenderung.
-# Die Session-Kennung ist die der Leitung (scripts/lib/session_role.ps1, im Uebergang aus Anmeldung oder alter Leitungs-Datei;
-# ohne beide eine erfundene, dann gilt keine Session als Leitung); nur-Leitungs-Sperren (Adapter LeadOnly) laufen nur
-# ueber Protokolle einer Leitung (Titel [Leitung] oder register_sub_session.ps1 -Lead darin).
+# Die Session-Kennung ist die der Leitung (Anmeldung .claude/sprint/lead.json, scripts/lib/session_role.ps1; ohne sie eine
+# erfundene, dann gilt keine Session als Leitung); nur-Leitungs-Sperren (Adapter LeadOnly) laufen nur ueber Protokolle einer
+# Leitung (Titel [Leitung], sprint_lead.ps1 -Anmelden oder, in Protokollen vor der Umstellung, register_sub_session.ps1 -Lead darin).
 #
 # Abschottung: Eine Probe veraendert nichts und holt nichts von aussen. Alt und neu laufen je in einem Wegwerf-Klon (eigene
 # git-Verwaltung: ein Worktree desselben Repos fuehrte die Sperren ueber git-common-dir zurueck in den echten Haupt-Ordner, dort
@@ -370,7 +370,7 @@ try {
 
     . (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
     $sr = Get-SessionRole -MainRoot $main -SessionId ''
-    $sid = if ($sr.Lead) { $sr.Lead } elseif ($sr.LeadIds.Count) { $sr.LeadIds[0] } else { 'local_hook_replay' }
+    $sid = if ($sr.Lead) { $sr.Lead } else { 'local_hook_replay' }
 
     if (-not $ProjectsDir) {
         $slug = ($main -replace '[:\\/_.]', '-')
@@ -379,7 +379,7 @@ try {
     } else { $dirs = @(Get-Item -LiteralPath $ProjectsDir) }
     $cut = (Get-Date).AddDays(-$Days)
     $tr = @($dirs | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Filter '*.jsonl' -File } | Where-Object { $_.LastWriteTime -ge $cut })
-    if ($ad.LeadOnly) { $tr = @($tr | Where-Object { Select-String -LiteralPath $_.FullName -Pattern 'set_session_title.{0,400}\[Leitung\]|register_sub_session\.ps1 -Lead' -Quiet }) }
+    if ($ad.LeadOnly) { $tr = @($tr | Where-Object { Select-String -LiteralPath $_.FullName -Pattern 'set_session_title.{0,400}\[Leitung\]|sprint_lead\.ps1 -Anmelden|register_sub_session\.ps1 -Lead' -Quiet }) }
     if (-not $tr.Count) { throw "keine Protokolle in $Days Tagen ($ProjectsDir)" }
 
     $excerpt = $ad.Call -eq 'Transcript' -or (Test-ReadsTranscript $oldRoot $rel) -or (Test-ReadsTranscript $newRoot $rel)

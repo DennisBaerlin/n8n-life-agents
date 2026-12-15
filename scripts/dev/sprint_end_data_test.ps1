@@ -60,7 +60,7 @@ $stand2 = ConvertFrom-SprintEndStand "Sprint: S7`nSprint-Start: 2026-12-01 22:21
 Assert-That 'Meldung "laeuft" bei Zeile Sprint-Ende' ((Get-SprintEndNotice $stand2 @() $null $null) -like 'Sprint-Ende läuft*')
 
 # Die Zeile "Uebergabe:" bleibt den ganzen Sprint im Stand; die Uebergabe laeuft nur, bis sich die neue Leitung anmeldet
-# (Schreibzeit der Leitungs-Datei, LeadSince).
+# (Feld since der Anmeldung .claude/sprint/lead.json, LeadSince).
 Write-Host 'Uebergabe abgeschlossen (neue Leitung angemeldet):'
 $fresh = ConvertFrom-SprintEndStand $freshStand
 $arch = ConvertFrom-SprintEndStand $oldStand
@@ -121,15 +121,21 @@ try {
     Write-SandboxFile 'arch.md' "Sprint: S7`nSprint-Start: 2026-12-01 22:21`nSprint-Ende: 2026-12-05 10:00`n"
     Write-SandboxFile 'arch-journal.md' "-`n"
     [System.IO.File]::WriteAllText($standFile, "Sprint: S8`nSprint-Start: $futureStart`nVorgänger: arch.md, arch-journal.md`nÜbergabe: $futureStart`n", [System.Text.UTF8Encoding]::new($false))
-    $leadFile = Join-Path $sandbox '.claude\lead_session.txt'
-    [System.IO.File]::WriteAllText($leadFile, "local_1ead`n")
-    $handover = [datetime]::ParseExact($futureStart, 'yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)
-    (Get-Item $leadFile).LastWriteTime = $handover.AddHours(-1)
+    $leadFile = Join-Path $sandbox '.claude\sprint\lead.json'
+    New-Item -ItemType Directory -Force (Split-Path $leadFile) | Out-Null
+    # since steht in UTC, der Stand in Ortszeit: Bei einer Minute Abstand faellt eine falsche Umrechnung auf, wo beide sich unterscheiden.
+    $handover = [datetime]::ParseExact($futureStart, 'yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeLocal)
+    $setSince = { param($t) [System.IO.File]::WriteAllText($leadFile, "{ `"id`": `"local_1ead`", `"sprint`": `"s8`", `"since`": `"$($t.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))`" }") }
+    & $setSince $handover.AddMinutes(-1)
     $line = Get-SprintEndNoticeLine $sandbox $standFile
-    Assert-That 'Quelle Leitungs-Datei aelter als Uebergabe: "Uebergabe laeuft"' ($line -like 'Übergabe läuft*') "($line)"
-    (Get-Item $leadFile).LastWriteTime = $handover.AddHours(1)
+    Assert-That 'Anmeldung vor der Uebergabe: "Uebergabe laeuft"' ($line -like 'Übergabe läuft*') "($line)"
+    & $setSince $handover.AddMinutes(1)
     $line = Get-SprintEndNoticeLine $sandbox $standFile
-    Assert-That 'Quelle Leitungs-Datei juenger als Uebergabe: keine Meldung' ($line -eq '') "($line)"
+    Assert-That 'Anmeldung nach der Uebergabe: keine Meldung' ($line -eq '') "($line)"
+    [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\lead_session.txt'), "local_1ead`n")
+    Remove-Item $leadFile -Force
+    $line = Get-SprintEndNoticeLine $sandbox $standFile
+    Assert-That 'nur alte Leitungs-Datei: keine neue Leitung, "Uebergabe laeuft"' ($line -like 'Übergabe läuft*') "($line)"
 } finally {
     git -C $sandbox worktree prune 2>$null
     Remove-Item $sandbox, "$sandbox-origin.git" -Recurse -Force -ErrorAction SilentlyContinue

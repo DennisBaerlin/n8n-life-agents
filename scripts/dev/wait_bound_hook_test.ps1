@@ -209,13 +209,9 @@ Assert-Case 'Vordergrund: gh run watch'                       $false (Invoke-Gat
 Assert-Case 'Unter-Session: Wache im Hintergrund frei'        $false (Bg $ps 'gh run watch 5' 'local_child')
 Assert-Case 'ohne Session-Kennung: frei'                      $false (Bg $ps 'gh run watch 5' '')
 Assert-Case 'Leitung nicht angemeldet (keine lead.json): frei' $false (& { Remove-Item $leadFile -Force; $r = Bg $ps 'gh run watch 5'; [System.IO.File]::WriteAllText($leadFile, $leadJson); $r })
-# Uebergang (scripts/lib/session_role.ps1): die alte Leitungs-Datei allein bindet wie heute; widersprechen sich die Quellen, bindet
-# die Sperre jede genannte Kennung.
+# Die alte Leitungs-Datei .claude/lead_session.txt bindet nicht (scripts/lib/session_role.ps1 liest nur die Anmeldung).
 $oldLeadFile = Join-Path $sandbox '.claude\lead_session.txt'
-Assert-Case 'Uebergang: nur alte Leitungs-Datei, Wache: deny' $true (& { Remove-Item $leadFile -Force; [System.IO.File]::WriteAllText($oldLeadFile, "local_lead`r`n"); $r = Bg $ps 'gh run watch 5'; Remove-Item $oldLeadFile -Force; [System.IO.File]::WriteAllText($leadFile, $leadJson); $r })
-Assert-Case 'Uebergang: Quellen widersprechen sich, Wache der alten Kennung: deny' $true (& { [System.IO.File]::WriteAllText($oldLeadFile, "local_alt`r`n"); $r = Bg $ps 'gh run watch 5' 'local_alt'; Remove-Item $oldLeadFile -Force; $r })
-Assert-Case 'Uebergang: Quellen widersprechen sich, Wache der neuen Kennung: deny' $true (& { [System.IO.File]::WriteAllText($oldLeadFile, "local_alt`r`n"); $r = Bg $ps 'gh run watch 5'; Remove-Item $oldLeadFile -Force; $r })
-Assert-Case 'Uebergang: Quellen widersprechen sich, dritte Session: frei' $false (& { [System.IO.File]::WriteAllText($oldLeadFile, "local_alt`r`n"); $r = Bg $ps 'gh run watch 5' 'local_child'; Remove-Item $oldLeadFile -Force; $r })
+Assert-Case 'nur alte Leitungs-Datei, Wache: frei' $false (& { Remove-Item $leadFile -Force; [System.IO.File]::WriteAllText($oldLeadFile, "local_lead`r`n"); $r = Bg $ps 'gh run watch 5'; Remove-Item $oldLeadFile -Force; [System.IO.File]::WriteAllText($leadFile, $leadJson); $r })
 
 Write-Host 'Monitor und ScheduleWakeup'
 Assert-Case 'Monitor in der Leitung: abgelehnt, Meldung nennt watch_bounded' $true ((Invoke-Direct 'Monitor' @{ description = 'x'; command = 'gh run watch 5' }) -and $lastOut -match 'watch_bounded\.ps1')

@@ -42,7 +42,7 @@ Lage und Backlog beim Laden:
 ## 4. Mit dem Owner
 
 - Ein Schritt mit Link für den Owner steht im Chat-Text, dazu eine PushNotification; in einer Karte ist der Link nicht anklickbar.
-- Wartet etwas auf den Owner, endet jede Nachricht an ihn mit „Wartet auf dich: …“ (wartende Sessions mit Link); braucht ein Punkt ihn wirklich, kommt eine Karte oder `PushNotification`.
+- Wartet etwas auf den Owner, endet jede Nachricht an ihn mit „Wartet auf dich: …“ (wartende Sessions mit Link), dazu die laufenden Summen des Sprints (seit wann, Commits, Kontingent, im Hauptstand); braucht ein Punkt ihn wirklich, kommt eine Karte oder `PushNotification`.
 - Beschreibungen von Karten-Optionen nur, wenn die Leitung sie selbst am Code oder an einem Lauf geprüft hat.
 - Wächter-Treffer: dem Owner nur Config oder eine begründete Ausnahme mit seinem Wort vorlegen; nie ein Umformulieren, das den Wächter bloß nicht mehr auslöst.
 - Nimmt eine Session ein weitergeleitetes Owner-Wort zu einer Regel nicht an, trägt die Leitung den Satz selbst ein; der Owner tippt nicht zweimal.

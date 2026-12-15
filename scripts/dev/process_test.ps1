@@ -24,7 +24,7 @@ function Check([string]$Name, [bool]$Ok, $Detail) {
 }
 
 # Sollwerte: Schritte je Phase und die Pakete, auf die until, open und removed_by zeigen duerfen.
-$PhaseCounts = [ordered]@{ sprint_start = 5; work = 10; release = 6; sprint_end = 7; special = 9; fallback = 8 }
+$PhaseCounts = [ordered]@{ sprint_start = 5; work = 11; release = 6; sprint_end = 7; special = 9; fallback = 8 }
 $Packages = 'A1', 'A2', 'A3', 'B1', 'C1', 'C2', 'D1', 'D2', 'D3', 'D4', 'E1', 'E2', 'E3', 'E4', 'F1', 'G1', 'H1', 'I1'
 $Groups = 'sprint', 'build', 'review', 'routine', 'special'
 $Announced = 'config/standing-approvals.md'
@@ -339,7 +339,7 @@ Check 'datei_ohne_verstoss' (-not $problems.Count) $problems
 
 # --- Lesen: Weg eines Arbeitspakets, Rollen, Hoechstzahl ---------------------------------------------------------
 $way = @(($def.phases | Where-Object id -EQ 'work').steps)
-Check 'weg_lesbar' ($way.Count -eq 10 -and $way[0].id -eq 'work.1' -and $way[9].id -eq 'work.10') $way.id
+Check 'weg_lesbar' ($way.Count -eq 11 -and $way[0].id -eq 'work.1' -and $way[10].id -eq 'work.11') $way.id
 Check 'rolle_mit_modell' ((Get-ProcessRole 'sprint_lead').model -eq 'opus' -and (Get-ProcessRole 'sprint_lead').effort -eq 'high') (Get-ProcessRole 'sprint_lead')
 $unknown = $false; try { Get-ProcessRole 'gibt_es_nicht' | Out-Null } catch { $unknown = $true }
 Check 'unbekannte_rolle_wirft' $unknown
@@ -539,7 +539,7 @@ Test-Red 'unbekannter_weg' 'unbekannter Weg' { param($d) (Step $d 'work.10').own
 Test-Red 'unbekannte_rolle' 'unbekannte Rolle' { param($d) (Step $d 'work.1').role = @('niemand') }
 Test-Red 'ohne_stufe' 'ohne Stufe' { param($d) (Step $d 'work.1').PSObject.Properties.Remove('stage') }
 Test-Red 'ohne_rolle' 'ohne Rolle' { param($d) (Step $d 'work.1').PSObject.Properties.Remove('role') }
-Test-Red 'schritt_fehlt' '9 Schritte statt 10' { param($d) $w = $d.phases | Where-Object id -EQ 'work'; $w.steps = @($w.steps | Select-Object -Skip 1) }
+Test-Red 'schritt_fehlt' '10 Schritte statt 11' { param($d) $w = $d.phases | Where-Object id -EQ 'work'; $w.steps = @($w.steps | Select-Object -Skip 1) }
 Test-Red 'phase_fehlt' 'Phase fallback fehlt' { param($d) $d.phases = @($d.phases | Where-Object id -NE 'fallback') }
 Test-Red 'modell_ohne_denkstufe' 'nur zusammen' { param($d) $d.roles.check.PSObject.Properties.Remove('effort') }
 Test-Red 'open_ohne_paket' 'open nennt kein Paket' { param($d) (Step $d 'release.3') | Add-Member open 'Z9' -Force }

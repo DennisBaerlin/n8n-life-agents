@@ -37,7 +37,7 @@ Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.or
 ## Arbeitsweise (Gotchas, die der Code nicht zeigt)
 
 - Neue Oberfläche = bestehendes Analog übernehmen (meist `finance`; Katalog `docs/package-contract.md` §8). Abweichung nur mit belegtem Grund (n8n-Quirk, DB-Gesetz, Single-User), nicht „YAGNI". Zweiter Konsument eines Sonderwegs → sofort vereinheitlichen; Core-Single-Paket-Naht → jetzt generisch.
-- Bugs, stille Falschrechnung, toter Code, Drift, wiederkehrende Werkzeug-Fehler: sofort an der Wurzel fixen. Privates Backlog `.local/BACKLOG.md` (Haupt-Checkout) nur für bewusst vertagte Features und getriggerte Entscheidungen.
+- Ein Fund, der das Ziel des laufenden Pakets bricht, wird darin an der Wurzel behoben; jeder andere kommt auf die Liste (privates Backlog `.local/BACKLOG.md`, Haupt-Checkout) und wird eigens entschieden.
 - Recherche vor dem Design bei unklarem Scope, Quellen verlinken. n8n-Doku vor jedem Node-Bau: n8n akzeptiert ungültige Parameter beim Publish und failt zur Laufzeit still. Fallen → `packages/CLAUDE.md` *Build-Gotchas*.
 - Daten-Integrität: DB-Constraint/Trigger ist Gesetz → `fn_*` ist atomare Durchsetzung → Tool/Prompt sind Komfort und driften. Invariante zuerst als Constraint (`.claude/rules/sql.md` *Integritäts-Konventionen*).
 - Tool-Inputs sind Roh-Werte, auch Vorzeichen und Zins/Tilgung kommen nie per `$fromAI` (Charta 5; `derived_input_lint`); HITL-Preview-Werte read-only aus derselben `fn` (`packages/CLAUDE.md` *Post-State-Vertrag*).

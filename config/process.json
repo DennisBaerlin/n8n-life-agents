@@ -53,7 +53,9 @@
         { "id": "work.9", "stage": ["gate"], "role": ["tech"],
           "text": "Großer Lauf auf dem Sammel-Zweig." },
         { "id": "work.10", "stage": ["gate", "owner"], "owner_via": ["github"], "role": ["owner"],
-          "text": "Dein Ja bei GitHub bringt den Sammel-Zweig in den Hauptstand." }
+          "text": "Dein Ja bei GitHub bringt den Sammel-Zweig in den Hauptstand." },
+        { "id": "work.11", "stage": ["text"], "role": ["work_design", "work_mechanic"],
+          "text": "Jeder Brief nennt eine Obergrenze in Tagen und Kontingent. Ist sie erreicht, hält die Session an und meldet der Leitung die Zahlen; der Owner entscheidet, ob es weitergeht, kleiner wird oder endet." }
       ]
     },
     {

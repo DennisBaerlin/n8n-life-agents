@@ -2,8 +2,8 @@
 # answer_guard.ps1 -- Antwort-Regeln der Leit-Session an den Owner (Owner-Charta 8): Was der Owner tun soll, bekommt er zum
 # Anklicken. (1) Nennt die Antwort einen Owner-Befehl, steht er in einem eigenen einzeiligen ```powershell-Block (die App setzt
 # dort den Play-Knopf). (2) Verweist sie auf eine Vorschau, hat derselbe Zug sie geoeffnet (Artifact publish/open oder
-# SendUserFile); ein Link allein zeigt nichts. (3) Kuendigt die Antwort Warten an (oder laeuft auf GitHub ein Lauf auf integ/*,
-# main oder einem Tag), muss eine lebende BEGRENZTE Wache dieser Session den Zug wieder wecken: check_ci_status.ps1 -Wait, der Starter
+# SendUserFile); ein Link allein zeigt nichts. (3) Kuendigt die Antwort Warten an (oder laeuft auf GitHub ein Lauf auf main,
+# einem Tag oder an einer Anfrage nach main), muss eine lebende BEGRENZTE Wache dieser Session den Zug wieder wecken: check_ci_status.ps1 -Wait, der Starter
 # scripts/dev/watch_bounded.ps1 (beide setzen ihre Frist von hoechstens 15 min auf eigener Uhr durch) oder ein ScheduleWakeup bis 900 s;
 # sonst steht die Arbeit, bis der Owner nachfragt. Laufende Arbeit (Bau, Suite), gh run watch, eigene Schleifen und session_watch -Follow
 # zaehlen nie als Wache (Erkennung: .claude/hooks/lib/wait_bound.ps1, dieselbe wie in der Start-Sperre .claude/hooks/enforce_wait_bound.ps1). (4) Steht unter "Wartet auf dich" ein echter Punkt (nicht "nichts"), schickt derselbe Zug eine Karte
@@ -20,6 +20,7 @@
 # Abweichung nur mit Begruendung im Bericht.
 # Getrennt vom Hook (scripts/dev/answer_guard.ps1), damit scripts/dev/answer_guard_test.ps1 erfundene Protokolle prueft. Dot-sourcen.
 . (Join-Path $PSScriptRoot 'github_runs.ps1')
+. (Join-Path $PSScriptRoot 'ci_wait.ps1')
 . (Join-Path $PSScriptRoot '..\..\.claude\hooks\lib\wait_bound.ps1')
 
 # Owner-Befehle: Repo-Skripte, die Fenster des Owners, das Aufheben der Push-Sperre, die Verwaltung der Installation.
@@ -86,9 +87,6 @@ function Test-NotifyText([string]$Text) {
     return @($hits | ForEach-Object { "Befehl '$_' steht als Text in einer Karte oder Handy-Nachricht; dort gibt es keinen Play-Knopf. In die Karte nur 'Befehl im Chat zum Anklicken', den Befehl im selben Zug als eigenen einzeiligen ``````powershell-Block mit vollem Pfad in die Antwort." })
 }
 
-# Laeufe, auf die die Leitung wartet: Integrationsstand, main, Release-Tags.
-$script:CiBranchRx = '^(integ/.+|main|v\d[\w.+-]*)$'
-
 # Ein Zug aus dem Protokoll (JSONL-Zeilen): ab dem letzten echten Nutzer-Eintrag (Text, kein Tool-Ergebnis, nicht Unter-Agent).
 # Rueckgabe: @{ Answer = Text nach dem letzten Tool-Aufruf; AllText = aller Text des Zuges; Tools = @( @{ Name; Action } ) }.
 function Get-AnswerTurn([string[]]$Lines) {
@@ -123,12 +121,12 @@ function Get-AnswerTurn([string[]]$Lines) {
     return @{ Answer = ($answer -join "`n"); Tools = $tools; AllText = ($allText -join "`n") }
 }
 
-# Laeuft auf GitHub ein Lauf auf integ/*, main oder einem Tag? Leise $false bei jedem Fehler (kein Netz, kein Token, Zeitgrenze
+# Laeuft auf GitHub ein Lauf, auf den die Leitung wartet (Test-CiReleaseRun: main, Tag, Anfrage nach main)? Leise $false bei jedem Fehler (kein Netz, kein Token, Zeitgrenze
 # der REST-Abfrage 8 s in github_runs.ps1). Neueste Laeufe zuerst, 50 reichen: wartende Laeufe sind die juengsten.
 function Test-GitHubRunBusy {
     try {
         $runs = @(Get-WorkflowRuns 'per_page=50')
-        $busy = @($runs | Where-Object { @('queued', 'in_progress', 'waiting', 'pending', 'requested') -contains [string]$_.status -and ([string]$_.head_branch) -match $script:CiBranchRx })
+        $busy = @($runs | Where-Object { @('queued', 'in_progress', 'waiting', 'pending', 'requested') -contains [string]$_.status -and (Test-CiReleaseRun $_) })
         return ($busy.Count -gt 0)
     } catch { return $false }
 }
@@ -249,7 +247,7 @@ function Test-AnswerRules([string]$Answer, [object[]]$Tools, [object[]]$Live = @
         $waitText = [regex]::Replace($Answer, $script:AnswerOwnerWaitRx, '')
         $why = ''
         if ($waitText -match $script:AnswerWaitRx) { $why = "Die Antwort kuendigt Warten an ('$($Matches[0])')" }
-        elseif (& $CiBusy) { $why = 'Auf GitHub laeuft ein Lauf auf integ/*, main oder einem Tag' }
+        elseif (& $CiBusy) { $why = 'Auf GitHub laeuft ein Lauf auf main, einem Tag oder an einer Anfrage nach main' }
         if ($why) {
             $alarm = Get-WaitAlarmCommand (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
             $have = if (@($Live).Count) { 'Es lebt nur Arbeit oder eine Wache ohne Frist (Bau, Suite, gh run watch, eigene Schleife, session_watch, Agent), aber keine BEGRENZTE Wache' } else { 'Keine begrenzte Wache dieser Session lebt' }

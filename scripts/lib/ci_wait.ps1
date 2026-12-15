@@ -8,11 +8,11 @@
 # ganzen Stand und zaehlt darum nie als Lauf des Workflows, weder gruen noch rot. Nur workflow_dispatch und Titel-Anfang: ein
 # PR-Titel oder eine Commit-Message mit demselben Wort bleibt ein voller Lauf.
 # Ebenso jeder free-gates-Lauf ausserhalb der Release-Zweige: auf feat-Branches faehrt er nur die betroffenen Suiten auf einem
-# fortgeschriebenen Seed (free-gates.yml plan/stack-seed), welche das waren, steht nicht am Lauf. Release = Zweig main, integ/* oder
+# fortgeschriebenen Seed (free-gates.yml plan/stack-seed), welche das waren, steht nicht am Lauf. Release = Zweig main oder
 # ein Tag v*, oder ein PR nach main (Regel wie Test-TestStackReleaseRef, hier aus den Feldern des API-Laufs).
 function Test-CiReleaseRun($Run) {
     $hb = "$($Run.head_branch)"
-    return ($hb -eq 'main' -or $hb.StartsWith('integ/', [StringComparison]::Ordinal) -or $hb -match '^v[0-9]' -or
+    return ($hb -eq 'main' -or $hb -match '^v[0-9]' -or
         @($Run.pull_requests | Where-Object { $_ -and "$($_.base.ref)" -eq 'main' }).Count -gt 0)
 }
 function Test-CiSelectionRun($Run) {
@@ -60,7 +60,7 @@ function Get-CiWaitVerdict {
             -not $(if ($IncludeBranchRuns) { Test-CiSelectionRun $_ } else { Test-CiPartialRun $_ })
         } | Sort-Object { [datetime]$_.created_at } -Descending)
     if ($mine.Count -eq 0) { return [pscustomobject]@{ verdict = 'none'; run = $null; branches = @() } }
-    # Derselbe Stand auf zwei Branches (z. B. Arbeits-Branch und integ/*): ohne -Branch zaehlt der juengste Lauf, die Namen stehen im Urteil.
+    # Derselbe Stand auf zwei Branches (z. B. Arbeits-Branch und main nach dem Merge): ohne -Branch zaehlt der juengste Lauf, die Namen stehen im Urteil.
     $branches = @($mine | ForEach-Object { "$($_.head_branch)" } | Sort-Object -Unique)
     $run = $mine[0]
     if ($FetchJobs) {
@@ -76,7 +76,7 @@ function Get-CiWaitVerdict {
 
 # Urteil eines Workflows fuer einen Versions-Stand (scripts/lib/release_ready.ps1, scripts/lib/release_overview.ps1): nur volle Laeufe
 # (Select-CiFullRun). Wo ein Pruef-Teil uebersprungen werden kann, zaehlt auch ein Commit mit demselben Baum (der Merge-Commit der Anfrage
-# hat eine andere ID als der gepruefte Sammel-Zweig); ein gruener Push-Lauf auf main zaehlt dort nicht, er ueberspringt Pruef-Teile schon
+# hat eine andere ID als der gepruefte Zweig der Anfrage); ein gruener Push-Lauf auf main zaehlt dort nicht, er ueberspringt Pruef-Teile schon
 # gesehener Staende bei gruenem Marken-Job.
 function Get-CiReleaseVerdict([object[]]$Runs, [string]$Workflow, [string]$Sha, [string]$Tree, [scriptblock]$FetchJobs) {
     if (-not $script:CiGateMarkerJob.ContainsKey($Workflow)) { return Get-CiWaitVerdict -Runs $Runs -Workflow $Workflow -Sha $Sha }
@@ -98,8 +98,8 @@ function Get-ReleaseVerdicts([object[]]$Runs, [string]$Tip, [string]$Tree, [scri
 
 # Test-CiSeenGreen: hat dieser Stand schon einen gruenen vollen Lauf dieses Workflows? Fuer den Job seen in free-gates.yml und
 # genericity.yml (scripts/ci_seen_green.ps1, nur beim Push auf main). Derselbe Stand ist derselbe Commit oder, mit -Tree, ein Commit mit
-# demselben Git-Baum (head_commit.tree_id des Laufs): Der Merge-Commit der Anfrage "Sammel-Zweig -> main" hat den Inhalt des
-# geprueften Sammel-Zweigs, aber eine neue ID. Zaehlt nur abgeschlossene Laeufe, nie den eigenen ($OwnRunId),
+# demselben Git-Baum (head_commit.tree_id des Laufs): Der Merge-Commit der Anfrage nach main hat den Inhalt des
+# geprueften Zweigs der Anfrage, aber eine neue ID. Zaehlt nur abgeschlossene Laeufe, nie den eigenen ($OwnRunId),
 # nie Laeufe auf main (ein uebersprungener main-Lauf endet auch mit success und zaehlte sonst spaeter als geprueft), nie Teil-Laeufe
 # (Test-CiPartialRun: Auswahl, free-gates eines Arbeits-Zweigs), nie Laeufe mit uebersprungenem Pruef-Teil (Select-CiFullRun). Der
 # juengste der uebrigen entscheidet: ein spaeterer roter schlaegt einen frueheren gruenen.

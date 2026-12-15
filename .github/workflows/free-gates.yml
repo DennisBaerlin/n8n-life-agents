@@ -43,12 +43,11 @@ permissions:
   packages: read   # Docker-Hub-Spiegel auf ghcr.io (.github/actions/hub-mirror)
 
 concurrency:
-  # Schwere Saetze: auf feat-Branches und PRs (gezielte Probelaeufe; der Regelweg prueft gebuendelt auf integ/*) teilen sich alle
-  # Laeufe eines Workflows eine Gruppe und warten (queue: max; eine Reihenfolge garantiert GitHub nicht). Zwei Saetze zugleich
-  # ueberlaufen die 40 Plaetze. integ/*, main, Tags und PRs von integ/* oder nach main behalten ihre eigene Gruppe je Ref und
-  # laufen sofort. Nie abbrechen: queue verbietet cancel-in-progress, und ein neuer Lauf eines anderen Branches darf den laufenden
+  # Schwere Saetze: auf feat-Branches und PRs ausser nach main (gezielte Probelaeufe) teilen sich alle Laeufe eines Workflows eine
+  # Gruppe und warten (queue: max; eine Reihenfolge garantiert GitHub nicht). Zwei Saetze zugleich ueberlaufen die 40 Plaetze.
+  # main, Tags und PRs nach main (der grosse Lauf je Paket) behalten ihre eigene Gruppe je Ref und laufen sofort. Nie abbrechen: queue verbietet cancel-in-progress, und ein neuer Lauf eines anderen Branches darf den laufenden
   # nicht beenden. Waechter: scripts/ci_tempo_lint.ps1.
-  group: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/integ/') || startsWith(github.ref, 'refs/tags/') || startsWith(github.head_ref, 'integ/') || github.base_ref == 'main') && format('{0}-{1}-{2}', github.workflow, github.ref, inputs.suites) || format('heavy-feat-{0}', github.workflow) }}
+  group: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || github.base_ref == 'main') && format('{0}-{1}-{2}', github.workflow, github.ref, inputs.suites) || format('heavy-feat-{0}', github.workflow) }}
   cancel-in-progress: false
   queue: max
 
@@ -59,7 +58,7 @@ env:
   DBTEST_PG_PORT: '5640'
 
 jobs:
-  # Kein Doppel-Lauf auf main: hat genau dieser Stand schon einen gruenen vollen Lauf (meist die Anfrage integ/* -> main, deren
+  # Kein Doppel-Lauf auf main: hat genau dieser Stand schon einen gruenen vollen Lauf (meist die Anfrage nach main, deren
   # Pflicht-Checks ihn verlangen), ueberspringen die Pruef-Jobs (uebersprungen zaehlt bei GitHub als Erfolg). stack-seed laeuft
   # weiter: nur der main-Lauf fuellt den Seed-Speicher fuer Arbeits-Zweige. Urteil Test-CiSeenGreen (scripts/lib/ci_wait.ps1);
   # jeder Fehler (API, Token, Frist) heisst voller Lauf. Ohne if auf Job-Ebene: ein uebersprungenes seen risse alle mit.
@@ -106,9 +105,9 @@ jobs:
           "skip=$((-not $g.Run).ToString().ToLower())" | Add-Content $env:GITHUB_OUTPUT
 
   # Job-Liste der Matrix: eigener Job, damit suite-compose sie neben stack-seed bekommt. Auf feat-Branches und PRs (gezielter
-  # Probelauf; der Regelweg prueft gebuendelt auf integ/*) nur die Suiten, die der Branch seit dem Abzweig vom juengsten integ/*
-  # (sonst main) betrifft (scripts/ci_affected_suites.ps1, Zuordnung
-  # config/ci_suite_paths.json, Waechter scripts/ci_suite_paths_lint.ps1); main, integ/* und Tags immer alle; ein Handstart mit
+  # Probelauf; den grossen Lauf macht die Anfrage nach main) nur die Suiten, die der Branch seit dem Abzweig von main betrifft
+  # (scripts/ci_affected_suites.ps1, Zuordnung
+  # config/ci_suite_paths.json, Waechter scripts/ci_suite_paths_lint.ps1); main, Tags und Anfragen nach main immer alle; ein Handstart mit
   # suites faehrt genau die Auswahl. Scheitert die Auswahl, faehrt der Lauf alles.
   plan:
     needs: seen
@@ -124,7 +123,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false   # der Lauf pusht nie
-          fetch-depth: 0               # Abzweig vom integ-Branch (merge-base)
+          fetch-depth: 0               # Abzweig von main (merge-base)
 
       - name: Docker Hub mirror (ghcr.io)
         uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
@@ -139,8 +138,7 @@ jobs:
           $pick = $env:SUITES
           $why = if ($pick) { "Handstart: $pick" } else { "alle ($env:GITHUB_REF)" }
           if (-not $pick -and -not (Test-TestStackReleaseRef $env:GITHUB_REF $env:GITHUB_HEAD_REF $env:GITHUB_BASE_REF)) {
-            $base = @(git for-each-ref --sort=-committerdate --format='%(refname:short)' refs/remotes/origin/integ/)[0]
-            if (-not $base) { $base = 'origin/main' }
+            $base = 'origin/main'
             $r = try { ./scripts/ci_affected_suites.ps1 -Base $base } catch { Write-Warning "Auswahl gescheitert, alles: $($_.Exception.Message)"; 'ALL' }
             $why = "seit $base`: $r"
             if ($r -ne 'ALL') { $pick = $r }
@@ -181,7 +179,7 @@ jobs:
         uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
 
       # Seed-Weg: Treffer (Paket dieses Stands liegt im Cache), inkrementell (feat-Branch: juengstes aelteres Paket als Basis,
-      # darueber `stack install` als Update, bootstrap_test_stack.ps1 -Reset -Incremental) oder kalt. main, integ/* und Tags
+      # darueber `stack install` als Update, bootstrap_test_stack.ps1 -Reset -Incremental) oder kalt. main, Tags und Anfragen nach main
       # bekommen kein aelteres Paket (prefix leer) und pruefen immer vom frischen Stand; der Bootstrap verweigert -Incremental dort
       # zusaetzlich selbst. Waechter: scripts/ci_tempo_lint.ps1.
       - name: Cache-Schluessel und Seed-Weg

@@ -1,9 +1,9 @@
 ﻿#Requires -Version 7.6
 # ci_affected_suites.ps1 -- Welche free-gates-Suiten betrifft ein feat-Branch? Geaenderte Dateien seit dem Abzweig von -Base
 # (git merge-base), Zuordnung config/ci_suite_paths.json (scripts/lib/ci_suite_paths.ps1). Plan-Job von free-gates.yml fuer einen
-# gezielten Probelauf auf einem feat-Branch (der Regelweg prueft gebuendelt auf integ/*); main, integ/* und Tags fragen nicht, sie
-# fahren immer alle.
-# Aufruf: .\scripts\ci_affected_suites.ps1 -Base origin/integ/s4-2026-11   [-Changed a,b]  (-Changed statt git, fuer den Selbsttest)
+# gezielten Probelauf auf einem feat-Branch (den grossen Lauf macht die Anfrage nach main); main, Tags und Anfragen nach main fragen
+# nicht, sie fahren immer alle.
+# Aufruf: .\scripts\ci_affected_suites.ps1 -Base origin/main   [-Changed a,b]  (-Changed statt git, fuer den Selbsttest)
 #         -GitDir <repo>: Diff aus einem anderen Repo (Selbsttest des Git-Wegs); Zuordnung und Suiten bleiben die dieses Repos.
 # Ausgabe eine Zeile: 'ALL' (alle Suiten), 'NONE' (keine) oder die Suiten-Namen fuer run_free_gates.ps1 -Suites (Grundnamen, Komma).
 # Exit 0; ein Fehler (Base unbekannt) wirft -- der Plan-Job faehrt dann alles.

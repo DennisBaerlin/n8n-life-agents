@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # release_ready.ps1 -- Waechter der Leitung gegen Zurueckhalten (eingeblendet bei jedem Zug der Leit-Session):
-#   Release bereit: Ist seit dem letzten Tag Nutzer-Sichtbares auf dem Integrations-Branch, jedes Stueck davon und der Kopf des
+#   Release bereit: Ist seit dem letzten Tag Nutzer-Sichtbares auf main, jedes Stueck davon und der Kopf des
 #     Stands vom Owner abgenommen (Vermerk abnahme) und sind ci, free-gates und genericity dort mit vollem Lauf gruen, sagt er "Release
 #     bereit: <Umfang> - dem Owner das Release vorschlagen", bis ein neuer Tag existiert. Fehlt nur die Abnahme des Kopfs, sagt er
 #     "Release fast bereit" und bittet um Vorher/Nachher des Gesamtstands. Unterbau-Aenderungen allein loesen ihn nie aus
@@ -12,13 +12,13 @@
 #   (Stempel-Pruefung und GitHub-Abruf dauern Sekunden, der Zug wartet nicht darauf).
 # -Refresh: rechnet neu (mit git fetch) und schreibt den Zwischenspeicher.
 #
-# Stand: der juengste origin/integ/*, der noch nicht in origin/main steckt, sonst origin/main (dort zaehlt die Abnahme des zweiten
-#   Elters eines Merge-Kopfs, und fehlende Laeufe nennt er als Handstart scripts/dev/workflow_run.ps1).
-# Usage:  .\scripts\dev\release_ready.ps1 [-Integ origin/integ/<name>] [-NoFetch]
+# Stand: origin/main (dort zaehlt die Abnahme des zweiten Elters eines Merge-Kopfs, und fehlende Laeufe nennt er als Handstart
+#   scripts/dev/workflow_run.ps1).
+# Usage:  .\scripts\dev\release_ready.ps1 [-NoFetch]
 #         .\scripts\dev\release_ready.ps1 -Hook [-MaxAgeMin 10]
 # Exit (ohne -Hook/-Refresh): 0 release-bereit, 1 nicht (Gruende in der Ausgabe), 2 nicht entschieden (kein Tag,
 # GitHub nicht abrufbar). Push-bereit-Zeilen stehen in jedem Fall in der Ausgabe. Test: scripts/dev/release_ready_test.ps1.
-param([switch]$Hook, [switch]$Refresh, [string]$Integ, [switch]$NoFetch, [int]$MaxAgeMin = 10)
+param([switch]$Hook, [switch]$Refresh, [switch]$NoFetch, [int]$MaxAgeMin = 10)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -46,14 +46,7 @@ function Invoke-Git([string[]]$GitArgs) {
 
 # Rueckgabe: @{ Decided; Ready; Line; Reasons }.
 function Get-CurrentReadiness {
-    $ref = $Integ
-    if (-not $ref) {
-        $ref = Invoke-Git @('for-each-ref', '--sort=-committerdate', '--count=1', '--format=%(refname:short)', 'refs/remotes/origin/integ/')
-        if ($ref) { $ref = ([string]$ref).Trim() }
-        # Schon zusammengefuehrt (GitHub loescht den Zweig danach) oder keiner da: der Stand ist origin/main, von dort startet version.yml.
-        if ($ref) { $null = Invoke-Git @('merge-base', '--is-ancestor', $ref, 'origin/main'); if ($LASTEXITCODE -eq 0) { $ref = $null } }
-        if (-not $ref) { $ref = 'origin/main' }
-    }
+    $ref = 'origin/main'   # von dort startet version.yml
     $tip = Invoke-Git @('rev-parse', '--verify', '--quiet', "$ref^{commit}")
     $tag = Invoke-Git @('for-each-ref', '--sort=-creatordate', '--count=1', '--format=%(refname:short)', 'refs/tags/v*')
     if (-not $tip -or -not $tag) { return @{ Decided = $false; Reasons = @("Stand $ref oder letzter Tag unbekannt") } }
@@ -75,10 +68,10 @@ function Get-CurrentReadiness {
 
     $root = $mainRoot
     $tov = ${function:Test-OwnerVermerk}   # Verweis: ein GetNewClosure-Block saehe die Funktion dieses Skripts nicht
-    # Auf main ist der Kopf der Merge-Commit der Anfrage; abgenommen wurde dessen zweiter Elter (der Kopf des Sammel-Zweigs).
-    $tipAlt = if ($ref -eq 'origin/main') { ([string](Invoke-Git @('rev-parse', '--verify', '--quiet', "$tip^2"))).Trim() } else { '' }
+    # Auf main ist der Kopf der Merge-Commit der Anfrage; abgenommen wurde dessen zweiter Elter (der Kopf des Zweigs der Anfrage).
+    $tipAlt = ([string](Invoke-Git @('rev-parse', '--verify', '--quiet', "$tip^2"))).Trim()
     $has = { param($art, $r) (& $tov $root $art $r) -or ($tipAlt -and $art -eq 'abnahme' -and $r -eq $tip -and (& $tov $root $art $tipAlt)) }.GetNewClosure()
-    $res = Get-ReleaseReadiness $items $verdicts $has "$tag ($ref)" $tip ($ref -replace '^origin/', '')
+    $res = Get-ReleaseReadiness $items $verdicts $has "$tag ($ref)" $tip
     return @{ Decided = $true; Ready = $res.Ready; Line = $res.Line; Reasons = @($res.Reasons) }
 }
 

@@ -6,7 +6,7 @@
 #   dateien                 eine geaenderte Datei trifft kein Muster des Briefs (geaendert = merge-base(Kopf, main)..Kopf, auch fuer
 #                           zone, plan, beleg und wissen);
 #   zone                    eine geaenderte Datei der geschuetzten Zone steht nicht einzeln im Brief;
-#   plan                    normaler Weg (aus den wirklich geaenderten Dateien) ohne abgelegten Plan;
+#   plan                    kein abgelegter Plan (jedes Paket legt vor dem Bau einen ab);
 #   beleg <pruefung>        verlangter Beleg fehlt fuer den Stand des Zweigs oder hat offene Funde (plan: kein Beleg zu einer Fassung);
 #   freigabe                riskanter Plan oder Kosten/Abweichung ohne Ja des Owners zur zuletzt abgelegten Fassung;
 #   wissen                  eine Wissens-Datei ausserhalb der Zone bekommt einen neuen Satz zum Ablauf;

@@ -192,16 +192,34 @@ function Get-SprintCloseOwnFiles([string]$Main, [string]$Start, [string]$Head) {
     foreach ($path in $seen.Keys) { [pscustomobject]@{ Path = $path; Status = $seen[$path] } }
 }
 
-# Zeit zwischen abgelegtem Plan und dem Ja des Owners zur letzten freigegebenen Fassung; $null ohne beides.
-function Get-SprintCloseOwnerWait([string]$Dir) {
-    $approvals = @(foreach ($f in [System.IO.Directory]::GetFiles($Dir, 'freigabe-*.json')) { Read-SprintJson $f })
-    foreach ($a in @($approvals | Sort-Object { "$($_.geschrieben)" } -Descending)) {
-        $plan = Join-Path $Dir "plan-fassung-$("$($a.plan_sha256)".Substring(0, 12)).md"
-        if (-not [System.IO.File]::Exists($plan)) { continue }
-        $sec = [int]((ConvertTo-GateUtc $a.geschrieben) - [System.IO.File]::GetLastWriteTimeUtc($plan)).TotalSeconds
+# Zeit zwischen abgelegtem Plan und dem Ja des Owners zur letzten freigegebenen Fassung; $null ohne beides. Der Punkt der Messreihe
+# nutzt diese Form. -All: Summe ueber alle Freigaben (0 ohne). -Pending <Fingerabdruck> -Until <Zeit>: dazu die Zeit von der Ablage
+# dieser Fassung bis -Until, solange ihr Ja fehlt (der Aufrufer entscheidet, ob sie eines braucht).
+function Get-SprintCloseOwnerWait([string]$Dir, [switch]$All, [string]$Pending, $Until) {
+    $approvals = @(if ([System.IO.Directory]::Exists($Dir)) { foreach ($f in [System.IO.Directory]::GetFiles($Dir, 'freigabe-*.json')) { Read-SprintJson $f } })
+    $span = {
+        param($Sha, $To)
+        $plan = Join-Path $Dir "plan-fassung-$("$Sha".Substring(0, [math]::Min(12, "$Sha".Length))).md"
+        if ("$Sha".Length -lt 12 -or -not [System.IO.File]::Exists($plan)) { return $null }
+        $sec = [int]((ConvertTo-GateUtc $To) - [System.IO.File]::GetLastWriteTimeUtc($plan)).TotalSeconds
         if ($sec -ge 0) { return $sec }
+        return $null
     }
-    return $null
+    if (-not $All) {
+        foreach ($a in @($approvals | Sort-Object { "$($_.geschrieben)" } -Descending)) {
+            $sec = & $span $a.plan_sha256 $a.geschrieben
+            if ($null -ne $sec) { return $sec }
+        }
+        return $null
+    }
+    $sum = 0
+    foreach ($a in $approvals) { $sec = & $span $a.plan_sha256 $a.geschrieben; if ($null -ne $sec) { $sum += $sec } }
+    $p12 = if ("$Pending".Length -ge 12) { "$Pending".Substring(0, 12) } else { '' }
+    if ($p12 -and $null -ne $Until -and -not @($approvals | Where-Object { "$($_.plan_sha256)".StartsWith($p12, [StringComparison]::Ordinal) }).Count) {
+        $sec = & $span $Pending $Until
+        if ($null -ne $sec) { $sum += $sec }
+    }
+    return $sum
 }
 
 # Ein Punkt je eingespieltem Paket aller Register, das noch keinen hat. -> Points, Incomplete (was fehlt, als Text).

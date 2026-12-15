@@ -168,7 +168,7 @@ function Invoke-MergeTests([string]$From, [string]$To) {
             if (-not $b) { "für ${p}: Zweig laut Register unbekannt, darum hier <Zweig> = der Zweig, mit dem $p eingespielt wurde; 1. die Reparatur als neuen Commit in <Zweig>; 2. den Zweig hochladen lassen: .\scripts\dev\push_branch.ps1 -Branch <Zweig>; 3. den ci-Lauf des Zweigs grün abwarten; 4. erneut einspielen: .\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Package $p -Branch <Zweig>"; continue }
             "für ${p}: 1. die Reparatur als neuen Commit im Zweig $b; 2. den Zweig hochladen lassen: .\scripts\dev\push_branch.ps1 -Branch $b; 3. den ci-Lauf des Zweigs grün abwarten; 4. erneut einspielen: .\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Package $p"
         })
-    return "Eingespielt, aber Tests rot, $target nicht hochladen: $Branch in $target ($($To.Substring(0, 12))), prek Exit $code (Meldungen oben); $cause. Tagebuch: Red $bezug, die Lage-Anzeige zeigt es bis zu einem grünen Lauf. Weiter $($ways -join ' Oder ')"
+    return "Eingespielt, aber Tests rot, $target nicht hochladen: $Branch in $target ($($To.Substring(0, 12))), prek Exit $code (Meldungen oben); $cause. Tagebuch: Red $bezug, das nächste Einspielen auf diesen Kopf prüft ab hier neu. Weiter $($ways -join ' Oder ')"
 }
 
 try {

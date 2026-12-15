@@ -31,10 +31,15 @@ function Set-IntegRuns([string]$State) {
     [IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject @($rows) -Depth 5), $Utf8)
     return $file
 }
+# stderr getrennt: Mit 2>&1 kaemen stdout und stderr in keiner festen Reihenfolge an (unter Linux in ci stand die Messpunkt-Zeile
+# nach der Schluss-Meldung auf stderr). Out = stdout, danach stderr; Err = nur stderr, dessen letzte Zeile ist die Schluss-Meldung.
 function Invoke-Merge([string]$P, [string[]]$More = @(), [string]$Session = $Lead, [string]$Runs = 'green') {
     $a = @('-Sprint', $S, '-Package', $P, '-MainRoot', $sandbox, '-SessionId', $Session, '-NoFetch', '-RunsFile', (Set-IntegRuns $Runs)) + $More
-    $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'sprint_merge.ps1') @a 2>&1 | Out-String
-    return @{ Out = $out; Code = $LASTEXITCODE }
+    $errFile = Join-Path $root 'merge_stderr.txt'
+    $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'sprint_merge.ps1') @a 2> $errFile | Out-String
+    $code = $LASTEXITCODE
+    $err = if (Test-Path -LiteralPath $errFile) { [IO.File]::ReadAllText($errFile, $Utf8) } else { '' }
+    return @{ Out = $out + $err; Err = $err; Code = $code; Last = "$(@($err -split "`r?`n" | Where-Object { $_ })[-1])" }
 }
 function Get-Head([string]$Dir, [string]$Ref = 'HEAD') { return "$(& git -C $Dir rev-parse $Ref)".Trim() }
 function Add-Commit([string]$Wt, [string]$Rel, [string]$Text) {
@@ -225,7 +230,7 @@ try {
     Assert-That ((& $redRows).Count -eq 1) 'integ_kopf_rot_zeile_nur_einmal'
     # Wortlaut: erst die roten Jobs wiederholen (Nummer des Laufs), dann Reparatur direkt im Sammel-Ordner (Pfad wie git ihn
     # nennt, mit /), dann Kandidaten.
-    $last = @($r.Out -split "`r?`n" | Where-Object { $_ })[-1]
+    $last = $r.Last
     $want = "Nicht eingespielt: integ/$S ($($before.Substring(0, 12))) ist bei GitHub rot (ci); zuletzt eingespielt: $S-zusatz1. Weiter: 1. die roten Jobs einmal wiederholen: .\scripts\dev\workflow_run.ps1 -RerunFailed 4242; 2. bleibt es rot: die Reparatur als direkten Commit im Sammel-Ordner $($integ -replace '\\', '/'), ohne Paket und ohne Code-Beleg, darum nur für Zusammenspiel; dann Hochladen (Leitung, nach Datenschutz-Prüfung und Stempel): .\scripts\dev\push_branch.ps1 -Branch integ/$S; 3. Kandidaten: .\scripts\dev\integ_culprit.ps1 -Branch integ/$S"
     $ok = ($r.Code -eq 1 -and $last -ceq $want -and (& $unchanged 'gh1')); Assert-That $ok 'integ_kopf_rot_wortlaut'
     if (-not $ok) { Write-Host "         ($($r.Code)) $last" }
@@ -253,7 +258,7 @@ try {
     [IO.File]::WriteAllText($hookRed, 'x'); $null = Get-HookCalls
     $r = Invoke-Merge 'tr'
     $trMerge = Get-Head $integ; $trBezug = "integ/$S $($trMerge.Substring(0, 12)) lokal"
-    $last = @($r.Out -split "`r?`n" | Where-Object { $_ })[-1]
+    $last = $r.Last
     $ok = ($r.Code -eq 3 -and $last.StartsWith("Eingespielt, aber Tests rot, integ/$S nicht hochladen", [StringComparison]::Ordinal) -and $r.Out -notmatch 'Hochladen \(Leitung' -and (Get-Head $integ 'HEAD^2') -eq (Get-Head $sandbox 'refs/heads/feat/tr')); Assert-That $ok 'tests_rot_eingespielt_exit3'
     if (-not $ok) { Write-Host "         $("($($r.Code): $last)")" }
     Assert-That (@(Get-MergeRows 'tr').Count -eq 1 -and (Get-State 'tr') -eq 'fertig' -and @(Get-HookCalls).Count -eq 1) 'tests_rot_trotzdem_eingetragen'
@@ -275,7 +280,7 @@ try {
     $wtKa = New-Package 'ka'; $null = Add-Commit $wtKa 'scripts/dev/tool_ka.ps1' "# kaputt`n"; Add-CodeEvidence 'ka' $wtKa  # lint-ignore: erfundener Pfad
     $null = Get-HookCalls
     $r = Invoke-Merge 'ka'; $kaMerge = Get-Head $integ; $ka12 = $kaMerge.Substring(0, 12)
-    $last = @($r.Out -split "`r?`n" | Where-Object { $_ })[-1]
+    $last = $r.Last
     $want = "Eingespielt, aber Tests rot, integ/$S nicht hochladen: feat/ka in integ/$S ($ka12), prek Exit 1 (Meldungen oben); Ursache in $S-ka oder im Zusammenspiel mit integ. Tagebuch: Red integ/$S $ka12 lokal, die Lage-Anzeige zeigt es bis zu einem grünen Lauf. Weiter für ka: 1. die Reparatur als neuen Commit im Zweig feat/ka; 2. den Zweig hochladen lassen: .\scripts\dev\push_branch.ps1 -Branch feat/ka; 3. den ci-Lauf des Zweigs grün abwarten; 4. erneut einspielen: .\scripts\dev\sprint_merge.ps1 -Sprint $S -Package ka"
     $ok = ($r.Code -eq 3 -and $last -ceq $want); Assert-That $ok 'rot_nennt_den_weg_wortlaut'
     if (-not $ok) { Write-Host "         ($($r.Code)) $last" }

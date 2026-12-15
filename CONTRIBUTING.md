@@ -338,7 +338,7 @@ db functions).
 
 1. Read [AGENTS.md](AGENTS.md) for the conventions, then the relevant `CLAUDE.md` for the area you
    touch (`packages/` + `packages/<pkg>/`, `scripts/`, `tests/`, …); mechanics and case histories live in `docs/reference/<area>.md`, SQL/PowerShell rules in `.claude/rules/` (loaded when matching files are opened).
-2. **Plan first** for feature / blast-radius work (skill `/feature`): branch off `main`, then plan
+2. **Plan first** for feature / blast-radius work (skill `/build-feature`): branch off `main`, then plan
    before any code — Scope → Plan (assumptions, touched surfaces, blast-radius gates, sources, the
    reference analog named; for `fn_*`/schema/trigger/new agent/tool/auth one Opus plan-reviewer, recorded
    as a `Plan-Reviewer:` line) → **Established-Pattern Check** (skill `/arch-challenge`: one evidence-backed

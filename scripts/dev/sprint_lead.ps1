@@ -1,7 +1,7 @@
 #Requires -Version 7.6
 # sprint_lead.ps1 -- Anmeldung der Sprint-Leitung: Ist schon eine andere Session angemeldet, wird die Anmeldung abgelehnt.
 # Bibliothek, Ablage und Schnittstelle: scripts/lib/sprint_start.ps1.
-# Bis die Sperren auf diese Anmeldung umgestellt sind, bleibt .claude/lead_session.txt die Wahrheit (Naeheres in der Bibliothek).
+# Die Anmeldung ist die eine Quelle dafuer, wer Leitung ist; die Sperren lesen sie ueber scripts/lib/session_role.ps1.
 #   -Anmelden -Sprint s<n>  die aufrufende Session (CLAUDE_CODE_HOST_SESSION_ID) wird Leitung; dieselbe Session erneut: unveraendert
 #                           (gleicher Sprint; ein anderer Sprint wird abgelehnt).
 #   -Zeigen                 wer angemeldet ist.

@@ -2,7 +2,6 @@
 # sprint_end_measure.ps1 -- Schluessel sprint_end_measure der Ablauf-Datei (Schwellen der Sprint-Zahlen): eine Pruefung fuer
 # scripts/dev/sprint_end_numbers.ps1 und scripts/dev/process_test.ps1. Es gibt keine Ersatzwerte. Bedeutung der Felder: _doc in
 # config/process.json. Dot-sourcen.
-# Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
 
 $SprintCloseMeasureFields = '_doc', 'series_file', 'min_points', 'min_points_current', 'compare_max', 'version_errors_from_sprint', 'worse'
 # Je Schwelle unter worse die Unterfelder; leer = eine Zahl. Owner-Zeiten stehen hier nie: Sie sind kein Fund.

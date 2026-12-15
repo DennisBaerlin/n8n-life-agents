@@ -1,6 +1,6 @@
 # UI und UX: Regeln für alle Oberflächen
 
-Die eine Adresse für Gestaltungsregeln. Gilt für alles, was Nutzer sehen: Doku-Seite, Mini-App, Wizard, Mac-App und jede Bot-Nachricht (Antworten, Karten, Knöpfe, Erinnerungen, Hinweise, Textkatalog `packages/*/locales/*.json`; Karten-Format: `packages/CLAUDE.md` *HITL-Bestätigungs-Format*). Der **Ablauf** (wer gibt wann was frei, Vorschau, Laien-Prüfung, Markierungen) steht im Skill `/ui-task`, die **Farbwerte** in `config/ui.tokens.json`. Der technische Vertrag der Mini-App bleibt `docs/package-contract.md` §3.12; er konkretisiert diese Regeln für ihre Bildschirme.
+Die eine Adresse für Gestaltungsregeln. Gilt für alles, was Nutzer sehen: Doku-Seite, Mini-App, Wizard, Mac-App und jede Bot-Nachricht (Antworten, Karten, Knöpfe, Erinnerungen, Hinweise, Textkatalog `packages/*/locales/*.json`; Karten-Format: `packages/CLAUDE.md` *HITL-Bestätigungs-Format*). Der **Ablauf** (wer gibt wann was frei, Vorschau, Laien-Prüfung, Markierungen) steht im Skill `/build-ui`, die **Farbwerte** in `config/ui.tokens.json`. Der technische Vertrag der Mini-App bleibt `docs/package-contract.md` §3.12; er konkretisiert diese Regeln für ihre Bildschirme.
 
 ## UX-Regeln
 
@@ -78,7 +78,7 @@ Listen im Chat als fertig gemaltes Bild (Bild-Maler `provisioning/card_renderer`
 
 ## Prüfen
 
-Was mechanisch geht, prüft der Commit (`ui_token_lint`, `locale_lint`, `contract_lint`). Was gelesen werden muss, prüft die feste Liste in `/ui-task` und die Prüfung Sicht (`/review-ui`, Ausführer `ui-review`). Sie meldet nur; die Entscheidung bleibt beim Owner. Ändert ein Push Nutzer-Texte (Textkatalog, Karten-Vorlagen), sperrt ihn die Prüfung vor dem Push ohne Laien-Prüfstempel (`scripts/ui_text_review_stamp.ps1`).
+Was mechanisch geht, prüft der Commit (`ui_token_lint`, `locale_lint`, `contract_lint`). Was gelesen werden muss, prüft die Aufnahme nach `/build-ui` §3 und die Prüfung Sicht (`/review-ui`, Ausführer `ui-review`). Sie meldet nur; die Entscheidung bleibt beim Owner. Ändert ein Push Nutzer-Texte (Textkatalog, Karten-Vorlagen), sperrt ihn die Prüfung vor dem Push ohne Laien-Prüfstempel (`scripts/ui_text_review_stamp.ps1`).
 
 ## Bei uns anders
 

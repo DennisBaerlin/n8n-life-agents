@@ -10,8 +10,8 @@
 # traegt die Zusage deshalb als Reservierung ein; bis zu ihrem Verfall zaehlt sie wie ein laufendes Substrat -- fuer alle
 # ausser den reservierten Container selbst.
 #
-# Liste: gitignored im Haupt-Checkout (.claude/substrate_reservations.txt, Pfad ueber git-common-dir wie
-# .claude/sub_sessions.txt), UTF-8 ohne BOM, je Zeile `Container|Zeitpunkt (UTC, ISO 8601)|vergeben von`.
+# Liste: gitignored im Haupt-Checkout (.claude/substrate_reservations.txt, Pfad ueber git-common-dir),
+# UTF-8 ohne BOM, je Zeile `Container|Zeitpunkt (UTC, ISO 8601)|vergeben von`.
 # Frist 60 Min: ein Schnellpfad-Start (-Reset) braucht ~4 Min, ein kalter ~10 Min, dazu kommt die Zeit, bis die wartende
 # Session die Zusage liest und ihren Schritt beendet; deutlich laenger haelt ein toter Eintrag (Session abgebrochen) den
 # Platz unnoetig bei nur zwei Plaetzen. Erneutes Reservieren desselben Containers setzt die Frist neu.
@@ -114,7 +114,7 @@ function Remove-SlotReservation {
 # die schon laufenden, sie zaehlen nur einmal) die Plaetze.
 function Get-SlotAvailability {
     param([string[]]$Running = @(), $Reservations = @(), [Parameter(Mandatory)][string]$Own, [int]$Max = 2)
-    # Port-Eintraege (dbport-*, n8nport-* aus scripts/dev/new_brief.ps1) belegen keinen Substrat-Platz
+    # Port-Eintraege (dbport-*, n8nport-* aus scripts/lib/sprint_start.ps1) belegen keinen Substrat-Platz
     $Reservations = @($Reservations | Where-Object { $_.Container -notlike 'dbport-*' -and $_.Container -notlike 'n8nport-*' })
     $running = @($Running | Where-Object { $_ -and $_ -ne $Own })
     $forOthers = @($Reservations | Where-Object { $_.Container -ne $Own -and $running -notcontains $_.Container })
@@ -401,7 +401,7 @@ function Add-N8nPortReservation {
 
 # Nach dem Abbau eines db_test-Containers. Ohne -Keep wird der Port frei (explizites -Down). Mit -Keep behaelt derselbe Halter ihn
 # mit neuer Frist: db_test.ps1 -Date baut den Container mit verstellter Uhr nach dem Lauf ab, die Session arbeitet aber mit
-# demselben DBTEST_PG_PORT weiter; ohne Eintrag und ohne laufenden Container vergab new_brief.ps1 den Port an eine zweite Session.
+# demselben DBTEST_PG_PORT weiter; ohne Eintrag und ohne laufenden Container ginge der Port an eine zweite Session.
 # Haelt ein anderer den Port inzwischen, bleibt dessen Eintrag stehen. -> $true, wenn ein Eintrag gesetzt oder entfernt wurde.
 function Complete-DbPortDown {
     param([string]$File = (Get-SlotReservationFile), [Parameter(Mandatory)][int]$Port, [Parameter(Mandatory)][string]$By, [switch]$Keep, [datetime]$Now = [datetime]::UtcNow)

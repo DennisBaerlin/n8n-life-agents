@@ -4,9 +4,8 @@
 # Dot-sourcen. Bedienung: scripts/dev/sprint_lead.ps1, sprint_lead_release.ps1, sprint_brief.ps1, sprint_slot.ps1.
 # Test: scripts/dev/sprint_start_test.ps1.
 #
-# .claude/lead_session.txt (scripts/register_sub_session.ps1) bleibt die eine Wahrheit ueber die Leitung, bis die Sperren auf diese
-# Anmeldung umgestellt sind; bis dahin dienen lead.json und das Register nur Probe und Test, kein Skript und keine Session
-# verlaesst sich darauf.
+# lead.json ist die eine Quelle dafuer, wer Leitung ist; das Register dafuer, welche Session als Arbeits-Session laeuft. Die Sperren
+# lesen beides ueber scripts/lib/session_role.ps1 (eigener Leser, weil sie je Werkzeug-Aufruf laden).
 #
 # Ablage im Haupt-Checkout, gitignored ueber .claude/*: .claude/sprint/lead.json (Kennung, Sprint, seit), .claude/sprint/<sprint>.json
 # (Register je Sprint: Paket, Zustand bereit|belegt|laeuft|fertig, Zeitstempel je Zustand als Rohdaten fuer die Messung am
@@ -419,7 +418,7 @@ function Get-SprintBase([string]$Main, [string]$Sprint) {
     return [pscustomobject]@{ Branch = $branch; Commit = $commit }
 }
 
-# Beide Ports aus der Reservierungs-Liste (scripts/lib/substrate_reservations.ps1, wie new_brief.ps1): Jede Funktion waehlt und
+# Beide Ports aus der Reservierungs-Liste (scripts/lib/substrate_reservations.ps1): Jede Funktion waehlt und
 # traegt unter der Sperre der Liste ein und ersetzt keinen fremden Eintrag. Die aeussere Sperre (je Thread wiedereintrittsfaehig)
 # haelt beide Schritte zusammen. Scheitert der n8n-Teil, faellt der schon eingetragene DB-Port heraus. $InUse = $null: belegte Ports
 # einmal vor der Sperre lesen (wie Add-DbPortReservation ohne -InUse), nicht je Teil unter ihr.

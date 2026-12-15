@@ -2,7 +2,7 @@
 # =====================================================================================================
 # run_free_gates.ps1 — alle kostenlosen Gates auf dem laufenden (oder frisch gebauten) Substrat in einem Lauf
 #
-# Die eine Adresse fuer "freie Gates auf dem Gesamtstand" (/coordinate): richtige Reihenfolge ([Substrat] -> Mocks llm, telegram, paperless -> Suiten aus $Gates; db_test im Eltern-Prozess), alle Mocks,
+# Die eine Adresse fuer "freie Gates auf dem Gesamtstand" (/sprint-lead): richtige Reihenfolge ([Substrat] -> Mocks llm, telegram, paperless -> Suiten aus $Gates; db_test im Eltern-Prozess), alle Mocks,
 # jede Suite einzeln geloggt, Zusammenfassung am Ende. Bezahlte Suiten laufen hier nie (Owner-Fenster).
 # Unterbau: Docker-Verbund (bootstrap_test_stack.ps1, braucht N8NTEST_STACK_PORTS; -Reset = Schnappschuss, als CI-Kind mit
 # GITHUB_ACTIONS=true kalt ohne Schnappschuss (-NoSnapshot); -Cold = vorher -Down).

@@ -9,7 +9,7 @@ Was hier nicht steht, braucht das Ja des Owners im Einzelfall.
 | Nr | Umfang | Datum | Beleg |
 |---|---|---|---|
 | 1 | Arbeits-Branches und integ nach gelaufenen Prüfungen und Datenschutz-Prüfung ohne Rückfrage pushen. Nicht erfasst: main, Merge, Tags, Release, Force-Push, Löschen auf GitHub. Unter-Sessions pushen nicht. | 02.12.2026 | Beleg privat |
-| 2 | Sessions für Pakete im freigegebenen Sprint-Umfang starten, Modell und Denkstufe laut Ablauf-Datei. | 29.11.2026 | Beleg privat |
+| 2 | Sessions für Pakete im freigegebenen Sprint-Umfang starten, Modell und Denkstufe laut Ablauf-Datei; Starts in Wellen. Lehnt die App den Start ab, nie „schreib mir eine Nachricht“. | 29.11.2026 | Beleg privat |
 | 3 | Nach jedem Release startet die Leitung das Live-Update selbst, geprüft nur per doctor. | 03.12.2026 | Beleg privat |
 | 4 | Zum Untersuchen seiner Meldungen darf Claude das Live-System lesend abfragen (SQL mit `default_transaction_read_only`, API nur GET). Schreiben nur auf sein ausdrückliches Wort, als eine abgesicherte SQL-Datei (BEGIN, Vorbedingungen, Prüf-RAISE, COMMIT), danach lesend prüfen. | 23.10.2026 | Beleg privat |
 
@@ -27,3 +27,4 @@ Entschieden; kommt nicht wieder als Vorschlag, außer der Owner fragt selbst dan
 | E6 | Drei Sprachen überall. | 17.11.2026 | Karte „Alle drei überall wie heute“ |
 | E7 | Keine Mac-Signatur vorerst. | 17.11.2026 | Karte „Vorerst nicht“ |
 | E8 | Kein externer Test-Rechner für die Prüfläufe: gemessen nicht schneller als lokal. | 07.11.2026 | „lohnt sich nicht“ |
+| E9 | Vorerst kein MCP-Server: Ein schreibender liefe an Push-Sperre und Datenschutz-Prüfung vorbei. | 11.2026 | „erstmal so lassen“ |

@@ -2,7 +2,6 @@
 # sprint_end_compare.ps1 -- vergleicht die Regeln am Rechner (config/process.json des Haupt-Checkouts) mit GitHub. Nur lesend und
 # ohne Anmeldung (github_public.ps1). Dot-sourcen; Einstieg scripts/dev/sprint_end_compare.ps1, Test daneben (_test).
 # Halb gelesene Regeln oder Umgebungen bei GitHub ergeben nur "unlesbar", nie Folge-Funde. Was anonym grundsaetzlich nicht lesbar ist, steht in Luecken.
-# Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
 . (Join-Path $PSScriptRoot 'sprint_end_common.ps1')
 . (Join-Path $PSScriptRoot 'github_public.ps1')
 

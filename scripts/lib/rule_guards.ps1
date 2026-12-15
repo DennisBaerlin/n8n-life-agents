@@ -20,7 +20,7 @@
 #                 -> immer gesperrt.
 #   R12a Push:    Unter-Session (CLAUDE_CODE_HOST_SESSION_ID ungleich der Leitung, oder als Arbeits-Session gefuehrt;
 #                 scripts/lib/session_role.ps1) pusht nie (git push, push_branch.ps1). Ist nicht eindeutig, wer Leitung ist
-#                 (Quellen widersprechen sich oder sind unlesbar), pusht niemand. Ohne Leitung und ohne Kennung offen: dann
+#                 (Anmeldung unlesbar), pusht niemand. Ohne Leitung und ohne Kennung offen: dann
 #                 laeuft kein Sprint mit Unter-Sessions.
 #   R12b Push:    git push nach main/master oder eines Tags -> Owner-Vermerk push fuer genau diesen Commit; --tags/--all/--mirror
 #                 gesperrt (Tags einzeln). integ und Arbeits-Branches bleiben frei (stehende Owner-Freigabe).
@@ -157,7 +157,7 @@ function Test-NoVerifyRule([string]$Command) {
 }
 
 # -IsWork: die Session ist als Arbeits-Session gefuehrt (pusht nie, auch ohne bekannte Leitung). -LeadUnclear: Grund, warum offen
-# ist, wer Leitung ist (Quellen widersprechen sich oder sind unlesbar, scripts/lib/session_role.ps1); dann pusht niemand.
+# ist, wer Leitung ist (Anmeldung unlesbar, scripts/lib/session_role.ps1); dann pusht niemand.
 function Test-SubSessionPushRule([string]$Command, [string]$SessionId, [string]$LeadId, [bool]$IsWork = $false, [string]$LeadUnclear = '') {
     if (-not $SessionId) { return $null }
     if (-not $IsWork -and -not $LeadUnclear -and (-not $LeadId -or $SessionId -eq $LeadId)) { return $null }

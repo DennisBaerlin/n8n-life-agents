@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# lage_test.ps1 -- prueft scripts/dev/lage.ps1 gegen erfundene Stand-Dateien, Befund-Eingaenge, Backlogs und Ersatz-Skripte
+# lage_test.ps1 -- prueft scripts/dev/lage.ps1 gegen erfundene Stand-Dateien, Backlogs und Ersatz-Skripte
 # (Lagebild, CI) in Wegwerf-Ordnern. Kein Netz, kein Docker, kein echtes Lagebild. Laeuft unter PowerShell 7.
 # Kernvertrag: Das Skript endet immer mit Exit 0 (ein Fehler-Exit bricht das Laden des Skills ab, der es per !`...` einspielt).
 # Usage: .\scripts\dev\lage_test.ps1   Exit-Code = Anzahl roter Faelle.
@@ -37,28 +37,22 @@ function Run-Lage([hashtable]$opt) {
 $small = @"
 # Stand der Leitung (2026-01-01)
 
-## Sperren
-- Push-Sperre seit gestern, Owner: "erst nach dem Test"
+## Sprint-Umfang
+- UMFANG_ZEILE erfundenes Ziel
 
-## Owner-Freigaben
+## Notizen
 - FREIGABE_NICHT_ZEIGEN
 
-## Merge-Reihenfolge
-1. feat/beispiel abc1234 (Dateien: scripts/x.ps1)
+## Arbeitspakete
+- p1 | Bau | PAKET_ZEILE baut etwas Erfundenes
+
+## Offene Fragen an den Owner
+- FRAGE_ZEILE
 
 ## Sessions
 - SESSION_NICHT_ZEIGEN
 "@
 $big = $small + "`n## Wartet auf den Owner`n" + ("- Fuelltext fuer die Groesse`n" * 900)
-$befund = @"
-# Befund-Eingang
-
-| Datum | Aufgabe | Bericht | Kern | Status |
-|---|---|---|---|---|
-| 2026-01-01 | routine-a | Lauf x | OFFENER_BEFUND | neu |
-| 2026-01-02 | routine-b | Lauf y | ALTER_BEFUND | erledigt |
-| 2026-01-03 | routine-c | Lauf z | EILIGER_BEFUND | neu · eilig |
-"@
 $backlog = @"
 # Backlog
 
@@ -77,9 +71,9 @@ try {
     $s = Save 'stand_klein.md' $small
     $k = Save 'backlog.md' $backlog
     $leer = Save 'backlog_leer.md' "# Backlog`n"
-    $r = Run-Lage @{ StandFile = $s; BefundFile = (Join-Path $root 'fehlt.md'); BacklogFile = $k }
+    $r = Run-Lage @{ StandFile = $s; BacklogFile = $k }
     Check '01_exit_0' ($r.code -eq 0) $r
-    Check '02_sperren_und_reihenfolge' ($r.out -match 'Push-Sperre seit gestern' -and $r.out -match 'feat/beispiel abc1234') $r
+    Check '02_umfang_pakete_und_fragen' ($r.out -match 'UMFANG_ZEILE' -and $r.out -match 'PAKET_ZEILE' -and $r.out -match 'FRAGE_ZEILE') $r
     Check '03_andere_abschnitte_nicht' ($r.out -notmatch 'FREIGABE_NICHT_ZEIGEN' -and $r.out -notmatch 'SESSION_NICHT_ZEIGEN') $r
     Check '04_keine_warnung_klein' ($r.out -notmatch 'WARNUNG') $r
     Check '05_ohne_lead_kein_lagebild' ($r.out -notmatch 'Lagebild') $r
@@ -87,29 +81,28 @@ try {
 
     $b = Save 'stand_gross.md' $big
     $r = Run-Lage @{ StandFile = $b }
-    Check '06_warnung_ueber_grenze' ($r.code -eq 0 -and $r.out -match 'WARNUNG' -and $r.out -match 'leitung-journal') $r
+    Check '06_warnung_ueber_grenze' ($r.code -eq 0 -and $r.out -match 'WARNUNG' -and $r.out -match 'sprint/tagebuch\.md') $r
 
     $r = Run-Lage @{ StandFile = (Join-Path $root 'nicht_da.md') }
     Check '07_fehlende_stand_datei' ($r.code -eq 0 -and $r.out -match 'keine Stand-Datei') $r
 
-    $f = Save 'befund.md' $befund
-    $r = Run-Lage @{ Lead = $true; StandFile = $s; BefundFile = $f; BacklogFile = (Join-Path $root 'kein_backlog.md'); WatchScript = $watch; CiScript = $ci; GitRoot = $root }
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; BacklogFile = (Join-Path $root 'kein_backlog.md'); WatchScript = $watch; CiScript = $ci; GitRoot = $root }
     Check '08_lead_exit_0_trotz_roter_teile' ($r.code -eq 0) $r
     Check '08b_ohne_backlog_eine_zeile' ($r.out -match '\(kein Backlog\)') $r
     Check '09_lead_lagebild_und_ci' ($r.out -match 'LAGEBILD_TABELLE' -and $r.out -match 'CI_ROT_HINWEIS') $r
     Check '09b_sprint_ende_abschnitt_still_ohne_marker' ($r.out -match '### Sprint-Ende' -and $r.out -match 'nicht fällig') $r
-    Check '10_befund_nur_offene' ($r.out -match 'OFFENER_BEFUND' -and $r.out -match 'EILIGER_BEFUND' -and $r.out -notmatch 'ALTER_BEFUND') $r
+    Check '10_kein_befund_eingang_mehr' ($r.out -notmatch 'Befund-Eingang') $r
     Check '11_git_nicht_lesbar_bricht_nicht' ($r.out -match 'git') $r
 
-    $r = Run-Lage @{ Lead = $true; StandFile = $s; BefundFile = $f; BacklogFile = $k; WatchScript = $watch; CiScript = $ci; GitRoot = $root; MaxFunde = 1 }
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; BacklogFile = $k; WatchScript = $watch; CiScript = $ci; GitRoot = $root; MaxFunde = 1 }
     Check '11b_backlog_funde' ($r.code -eq 0 -and $r.out -match '### Backlog: offene Funde' -and $r.out -match 'EILIGER_FUND' -and $r.out -match 'JUNGER_FUND' -and $r.out -notmatch 'ALTER_FUND_ZU_VIELE' -and $r.out -match 'dazu 1 aeltere') $r
     Check '11c_backlog_ohne_story_und_prosa' ($r.out -notmatch 'STORY_NICHT_ZEIGEN' -and $r.out -notmatch 'FREIE_PROSA_NICHT_ZEIGEN') $r
 
-    $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $boom; CiScript = $boom; GitRoot = $root; BefundFile = $f; BacklogFile = $leer }
-    Check '12_werfende_teile_exit_0' ($r.code -eq 0 -and $r.out -match 'Push-Sperre seit gestern' -and $r.out -match 'OFFENER_BEFUND') $r
+    $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $boom; CiScript = $boom; GitRoot = $root; BacklogFile = $leer }
+    Check '12_werfende_teile_exit_0' ($r.code -eq 0 -and $r.out -match 'PAKET_ZEILE' -and $r.out -match '### Backlog: offene Funde') $r
     Check '12b_backlog_ohne_funde' ($r.out -match '\(keine offenen Funde\)') $r
 
-    $long = "## Sperren`n" + (1..80 | ForEach-Object { "- Sperre $_`n" }) -join ''
+    $long = "## Arbeitspakete`n" + (1..80 | ForEach-Object { "- Sperre $_`n" }) -join ''
     $l = Save 'stand_lang.md' $long
     $r = Run-Lage @{ StandFile = $l; MaxLines = 10 }
     Check '13_abschnitt_gekappt' ($r.out -match 'Sperre 10' -and $r.out -notmatch 'Sperre 11\b' -and $r.out -match '70 weitere') $r
@@ -124,7 +117,7 @@ try {
     $r = Run-Lage @{ Lead = $true; StandFile = $s; WatchScript = $watch; CiScript = $ci; GitRoot = $root; AuslastungScript = $bad }
     Check '17b_auslastung_kaputt_kein_abbruch' ($r.code -eq 0 -and $r.out -match '### Auslastung' -and $r.out -match 'LAGEBILD_TABELLE') $r
 
-    $sec = Save 'stand_sektionen.md' "## Sperren (was, seit wann)`n- AKTIVE_SPERRE`n## Sperren-Archiv`n- ARCHIV_SPERRE`n## Merge-Reihenfolge`n``````markdown`n## Sperren`n- IM_CODEBLOCK`n```````n- REIHE_EINS`n"
+    $sec = Save 'stand_sektionen.md' "## Arbeitspakete (Kennung, Zustand)`n- AKTIVE_SPERRE`n## Arbeitspakete-Archiv`n- ARCHIV_SPERRE`n## Offene Fragen an den Owner`n``````markdown`n## Arbeitspakete`n- IM_CODEBLOCK`n```````n- REIHE_EINS`n"
     $r = Run-Lage @{ StandFile = $sec }
     Check '18_ueberschrift_genau' ($r.out -match 'AKTIVE_SPERRE' -and $r.out -notmatch 'ARCHIV_SPERRE' -and $r.out -match 'REIHE_EINS') $r
     $noisy = Save 'watch_laut.ps1' "[Console]::Error.WriteLine('warnung auf stderr'); Write-Output 'TABELLE_NACH_STDERR'; exit 2"

@@ -1,7 +1,6 @@
 #Requires -Version 7.6
 # sprint_end_common.ps1 -- gemeinsamer Unterbau der Sprint-Ende-Skripte (Abgleich, Karte, Entfernen, Archiv): Haupt-Checkout,
 # Sprint und Start aus dem Stand, Archiv-Ort, Funde ins Backlog, git-Aufruf. Dot-sourcen.
-# Noch nicht in Betrieb: Die Sprint-Ende-Pruefung, die gilt, ist scripts/dev/sprint_end_check.ps1.
 . (Join-Path $PSScriptRoot 'sprint_end.ps1')     # ConvertFrom-SprintEndStand, Test-SprintEndMark: ein Weg, den Stand zu lesen
 . (Join-Path $PSScriptRoot 'sprint_start.ps1')   # Get-SprintMainRoot, Register, Read-SprintText
 . (Join-Path $PSScriptRoot 'backlog.ps1')

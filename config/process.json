@@ -53,7 +53,9 @@
         { "id": "work.9", "stage": ["gate"], "role": ["tech"],
           "text": "Großer Lauf auf dem Sammel-Zweig." },
         { "id": "work.10", "stage": ["gate", "owner"], "owner_via": ["github"], "role": ["owner"],
-          "text": "Dein Ja bei GitHub bringt den Sammel-Zweig in den Hauptstand." }
+          "text": "Dein Ja bei GitHub bringt den Sammel-Zweig in den Hauptstand." },
+        { "id": "work.11", "stage": ["text"], "role": ["work_design", "work_mechanic"],
+          "text": "Jeder Brief nennt eine Obergrenze in Tagen und Kontingent. Ist sie erreicht, hält die Session an und meldet der Leitung die Zahlen; der Owner entscheidet, ob es weitergeht, kleiner wird oder endet." }
       ]
     },
     {
@@ -138,14 +140,14 @@
     }
   ],
   "skills": [
-    { "name": "sprint-lead", "group": "sprint", "today": ["leitung"], "on_demand": true },
-    { "name": "sprint-package", "group": "sprint", "today": ["unter-session"], "on_demand": false },
+    { "name": "sprint-lead", "group": "sprint", "today": [], "on_demand": true },
+    { "name": "sprint-package", "group": "sprint", "today": [], "on_demand": false },
     { "name": "sprint-retro", "group": "sprint", "today": [], "on_demand": false },
-    { "name": "build-feature", "group": "build", "today": ["feature"], "on_demand": false },
-    { "name": "build-ui", "group": "build", "today": ["ui-task"], "on_demand": false },
-    { "name": "build-app", "group": "build", "today": ["mini-app-task"], "on_demand": false },
-    { "name": "build-docs", "group": "build", "today": ["docs-task"], "on_demand": false },
-    { "name": "build-tests", "group": "build", "today": ["test-task"], "on_demand": false },
+    { "name": "build-feature", "group": "build", "today": [], "on_demand": false },
+    { "name": "build-ui", "group": "build", "today": [], "on_demand": false },
+    { "name": "build-app", "group": "build", "today": [], "on_demand": false },
+    { "name": "build-docs", "group": "build", "today": [], "on_demand": false },
+    { "name": "build-tests", "group": "build", "today": [], "on_demand": false },
     { "name": "review-plan", "group": "review", "check": "plan", "today": ["plan-reviewer"], "on_demand": false },
     { "name": "review-code", "group": "review", "check": "code", "today": [], "on_demand": false },
     { "name": "review-ui", "group": "review", "check": "sicht", "today": ["ui-review"], "on_demand": false },
@@ -165,7 +167,6 @@
     { "name": "desktop-hardware-test", "group": "special", "today": ["desktop-hardware-test"], "on_demand": true }
   ],
   "retired": [
-    { "today": "coordinate", "removed_by": "E1" },
     { "today": "backlog-care", "removed_by": "E4", "calendar_only": true },
     { "today": "session-hygiene", "removed_by": "E4", "calendar_only": true },
     { "today": "retro-bundle", "removed_by": "E4", "calendar_only": true },
@@ -311,7 +312,6 @@
       { "path": "scripts/dev/ci_wait_test.ps1" },
       { "path": "scripts/dev/privacy_lint_test.ps1" },
       { "path": "scripts/dev/routine_check_test.ps1" },
-      { "path": "scripts/dev/sprint_end_guard_test.ps1" },
       { "path": "scripts/dev/release_tag_test.ps1" },
       { "path": "scripts/dev/release_notes_check_test.ps1" },
       { "path": "scripts/dev/session_status_hook_test.ps1" },
@@ -330,8 +330,6 @@
       { "path": "scripts/dev/workflow_run_test.ps1" },
       { "path": "scripts/dev/pr_merge_test.ps1" },
       { "path": "scripts/dev/worktree_audit_test.ps1" },
-      { "path": "scripts/dev/sprint_end_check_test.ps1" },
-      { "path": "scripts/dev/sprint_end_stop_test.ps1" },
       { "path": "scripts/dev/docker_cleanup_test.ps1" },
       { "path": "scripts/dev/watch_bounded_test.ps1" },
       { "path": "scripts/dev/version_pin_lint_test.ps1" },
@@ -356,7 +354,7 @@
   "knowledge": ["*/**/CLAUDE.md", "docs/reference/**"],
   "names": {
     "legacy": [
-      "leitung", "unter-session", "lage", "lage_test", "auslastung", "auslastung_test", "owner_vermerk", "klick", "freigabe",
+      "lage", "lage_test", "auslastung", "auslastung_test", "owner_vermerk", "klick", "freigabe",
       "regeln", "sicht", "paritaet", "datenschutz", "recherche", "bezahlt", "rechnen", "datenbank", "anmeldung", "ablaeufe", "werkzeug", "paket",
       "sichtbares", "textkatalog", "karten", "gestaltung", "installer-meldungen", "bot-profil", "doku-seite"
     ],

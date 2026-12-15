@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# push_branch.ps1 -- Push eines Arbeits- oder Integrations-Branches durch die Leitung (Skill /coordinate Abschnitt 3 *Push-Regeln*).
+# push_branch.ps1 -- Push eines Arbeits- oder Integrations-Branches durch die Leitung (Skill /sprint-lead Abschnitt 3 *Hochladen*).
 # Pusht nur aus <Haupt-Checkout>\.claude\worktrees\lead-push (legt den Ordner an, stellt ihn losgeloest auf den Branch-Kopf).
 # Verweigert (Exit 2), wenn lead-push uncommittete Aenderungen hat, dort schon ein Push laeuft (Sperrdatei
 # <git-dir>/push_branch.lock mit PID), die Push-Sperre liegt (.claude/no_push.txt in lead-push oder im Haupt-Checkout), der Stempel
@@ -126,7 +126,7 @@ if ($co.code -ne 0) { Stop-Refused "lead-push nicht auf $Branch gestellt: $($co.
 Push-Location $wt
 try { $stamp = Invoke-Native (Get-Process -Id $PID).Path @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $StampScript, '-Check', '-Ref', $Branch, '-Remote', $Remote, '-DestRef', $Branch) }
 finally { Pop-Location }
-if ($stamp.code -ne 0) { Stop-Refused "Pruefstempel fehlt oder ist nicht pruefbar (Exit $($stamp.code)): $($stamp.out -join ' ') Datenschutz: /privacy-review; Nutzer-Texte: /ui-task (Laien-Pruefstempel)." }
+if ($stamp.code -ne 0) { Stop-Refused "Pruefstempel fehlt oder ist nicht pruefbar (Exit $($stamp.code)): $($stamp.out -join ' ') Datenschutz: /privacy-review; Nutzer-Texte: /review-ui (Laien-Pruefstempel)." }
 
 # Zugang ueber die App, vor dem Pre-Push-Lauf: fehlt er, soll niemand Minuten auf einen Push warten, der dann scheitert.
 $ru = Invoke-Native 'git' @('-C', $main, 'remote', 'get-url', $Remote)

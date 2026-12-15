@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # ui_token_lint.ps1 -- eine Farbquelle fuer alle Oberflaechen (hartes Gate).
-# Regeln und Ablauf: docs/reference/ui.md, Skill /ui-task. Mechanik der Bloecke: scripts/lib/ui_tokens.ps1.
+# Regeln und Ablauf: docs/reference/ui.md, Skill /build-ui. Mechanik der Bloecke: scripts/lib/ui_tokens.ps1.
 # Prueft in dieser Reihenfolge:
 #   Selbst-Asserts   stirbt die Erkennung still, bricht der Lint (Kontrast-Formel, Literal-Erkennung, Blockformat, Zeichen-Erkennung;
 #                    der Assert der Erklaer-Bilder laeuft erst bei (8)).
@@ -200,7 +200,7 @@ $uiExt = @(Get-UiFileExtensions)
 foreach ($f in $tracked) {
     if ($uiExt -notcontains [System.IO.Path]::GetExtension($f).ToLowerInvariant()) { continue }
     if ((Test-UnderPrefix $f $scanRoots) -or (Test-UnderPrefix $f $excluded)) { continue }
-    Fail "UI-Datei ausserhalb der registrierten Oberflaechen: $f -- in scripts/lib/ui_tokens.ps1 (Get-UiScanRoots, Get-UiSurfaces) eintragen und nach /ui-task vorgehen"
+    Fail "UI-Datei ausserhalb der registrierten Oberflaechen: $f -- in scripts/lib/ui_tokens.ps1 (Get-UiScanRoots, Get-UiSurfaces) eintragen und nach /build-ui vorgehen"
 }
 
 # --- (7) Zeichen ------------------------------------------------------------------------------------------------

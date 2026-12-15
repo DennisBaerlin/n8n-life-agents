@@ -1,15 +1,12 @@
 ﻿#Requires -Version 7.6
-# sprint_end_data.ps1 -- liest die Quellen der Sprint-Ende-Pruefung (Stand, Tagebuch, Archiv, git, App-Session-Dateien, Docker, Memory,
-# installierte Live-Version per ssh ueber scripts/lib/live_read.ps1)
-# und gibt sie als Daten an scripts/lib/sprint_end.ps1 (Invoke-SprintEnd). Nur lesend; nur ein Lesefehler macht eine Quelle zu $null
-# (die Pruefung meldet sie dann als "nicht prüfbar", nie als OK). Der Zweig-Abgleich holt GitHub mit "git fetch --prune origin".
-# Nutzer: scripts/dev/sprint_end_check.ps1, .claude/hooks/sprint_end_guard.ps1, scripts/dev/sprint_end_stop.ps1, lage.ps1, release_ready.ps1.
+# sprint_end_data.ps1 -- liest Quellen rund ums Sprint-Ende (Stand, Archiv, Tags, git, App-Session-Dateien, Memory-Ordner). Nur lesend;
+# nur ein Lesefehler macht eine Quelle zu $null. Der Zweig-Abgleich holt GitHub mit "git fetch --prune origin".
+# Nutzer: scripts/lib/sprint_end_cleanup.ps1 (Sessions, Arbeitsordner, Zweige), notes_check.ps1 (Memory-Ordner, Get-OwnerMainRoot),
+# lage.ps1 und release_ready.ps1 (Meldung "Sprint-Ende faellig"). Test: scripts/dev/sprint_end_data_test.ps1.
 
 . (Join-Path $PSScriptRoot 'sprint_end.ps1')
-. (Join-Path $PSScriptRoot 'docker_cleanup_select.ps1')
 . (Join-Path $PSScriptRoot 'owner_vermerk.ps1')
-. (Join-Path $PSScriptRoot 'version_pins.ps1')
-. (Join-Path $PSScriptRoot 'live_read.ps1')
+. (Join-Path $PSScriptRoot 'session_role.ps1')   # Leitung und Anmeldezeit aus .claude/sprint/lead.json
 
 function Read-SprintEndText([string]$Path) {
     if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
@@ -31,26 +28,23 @@ function Get-SprintEndStableTags([string]$Root) {
         })
 }
 
-# Stand, Tagebuch, Archiv und Tags: alles, was Phase und Meldung brauchen, ohne Docker, Netz und App-Dateien.
-function Get-SprintEndBase([string]$MainRoot, [string]$StandFile, [string]$JournalFile) {
+# Stand, Archiv und Tags: alles, was Phase und Meldung brauchen, ohne Netz und App-Dateien.
+function Get-SprintEndBase([string]$MainRoot, [string]$StandFile) {
     if (-not $StandFile) { $StandFile = Join-Path $MainRoot '.claude\plans\leitung-stand.md' }
-    if (-not $JournalFile) { $JournalFile = Join-Path $MainRoot '.claude\plans\leitung-journal.md' }
     $standText = Read-SprintEndText $StandFile
     $stand = ConvertFrom-SprintEndStand $standText
-    $archStand = ''; $archJournal = ''; $archTime = $null; $times = @()
+    $archStand = ''; $archTime = $null; $times = @()
     foreach ($rel in $stand.Vorgaenger) {
         $p = if ([System.IO.Path]::IsPathRooted($rel)) { $rel } else { Join-Path $MainRoot $rel }
         if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { continue }
         $times += (Get-Item -LiteralPath $p).LastWriteTime
-        if ($rel -match 'journal') { $archJournal = Read-SprintEndText $p } else { $archStand = Read-SprintEndText $p }
+        if ($rel -notmatch 'journal|tagebuch') { $archStand = Read-SprintEndText $p }
     }
     if ($times.Count -eq $stand.Vorgaenger.Count -and $times.Count -gt 0) { $archTime = ($times | Measure-Object -Maximum).Maximum }
-    $leadFile = Join-Path $MainRoot '.claude\lead_session.txt'
     [ordered]@{
-        StandText = $standText; JournalText = (Read-SprintEndText $JournalFile)
-        ArchStandText = $archStand; ArchJournalText = $archJournal; ArchiveTime = $archTime
+        StandText = $standText; ArchStandText = $archStand; ArchiveTime = $archTime
         Tags = @(Get-SprintEndStableTags $MainRoot); Now = Get-Date
-        LeadSince = $(if (Test-Path -LiteralPath $leadFile -PathType Leaf) { (Get-Item -LiteralPath $leadFile).LastWriteTime })
+        LeadSince = ConvertTo-SessionRoleLocalTime (Get-SessionRole -MainRoot $MainRoot -SessionId '').LeadSince
     }
 }
 
@@ -121,82 +115,14 @@ function Get-SprintEndRemote([string]$Root, [bool]$Fetch) {
     return , @(Get-SprintEndBranches $Root $true)
 }
 
-function Get-SprintEndDocker([string]$Root, [object[]]$AllWorktrees, [object[]]$Tags) {
-    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try {
-        if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { return [pscustomobject]@{ Available = $false } }
-        & docker info *> $null
-        if ($LASTEXITCODE -ne 0) { return [pscustomobject]@{ Available = $false } }
-        $containers = @(@(& docker ps -a --format '{{.Names}}|{{.State}}|{{.Labels}}' 2>$null) | Where-Object { $_ } | ForEach-Object { ConvertFrom-ContainerLine "$_" })
-        $used = @(& docker ps -a --format '{{.Image}}' 2>$null | Where-Object { $_ })
-        $images = @(& docker images --format '{{.Repository}}:{{.Tag}}' 2>$null | Where-Object { $_ })
-        $volumes = @(& docker volume ls -q -f dangling=true 2>$null | Where-Object { $_ })
-    } finally { $ErrorActionPreference = $prev }
-    $paths = @($AllWorktrees | ForEach-Object { ([string]$_.Path).TrimEnd('/') })
-    $orphans = @(foreach ($c in $containers) {
-            $lbl = @($c.Labels | Where-Object { $_ -like 'lifeagents.worktree=*' }) | Select-Object -First 1
-            if (-not $lbl) { continue }
-            $p = ($lbl -replace '^lifeagents\.worktree=', '').Replace('\', '/').TrimEnd('/')
-            if (-not ($paths | Where-Object { $_ -ieq $p })) { $c.Name }
-        })
-    $pins = Get-RuntimePins $Root
-    [pscustomobject]@{
-        Available = $true
-        StoppedOwn = @(Select-StoppedOwnContainers $containers | ForEach-Object { $_.Name })
-        OrphanVolumes = @(Select-DanglingAnonymousVolumes $volumes).Count
-        StaleImages = @(Select-StaleOwnImages $images $used @($Tags | ForEach-Object { $_.Name }) $pins.N8n (Get-OwnSessionPrefixes))
-        WorktreeOrphans = $orphans
-    }
-}
-
-# Installierte Live-Version (`lifeagents version`, lesend); $null = kein Zugang in der .env, Ziel nicht erreichbar oder Fehler.
-function Get-SprintEndLiveVersion([string]$MainRoot) {
-    try {
-        $acc = Get-LiveAccess $MainRoot
-        if (-not $acc) { return $null }
-        $r = Invoke-LiveRemote (New-LiveTarget 'ssh' 'lifeagents' $acc) (Get-LiveVersionCommand 'lifeagents')
-        if ($r.Rc -ne 0) { return $null }
-        return (@($r.Lines | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) | Select-Object -First 1)
-    } catch { return $null }
-}
-
 function Get-SprintEndMemoryDir([string]$MainRoot) {
     Join-Path $env:USERPROFILE (Join-Path '.claude\projects' (Join-Path ($MainRoot -replace '[^A-Za-z0-9-]', '-') 'memory'))
 }
 
 # Meldung "Sprint-Ende faellig/laeuft" fuer Lage und Prompt-Einblendung ('' = nichts); billig, ohne Docker, Netz und App-Dateien.
 function Get-SprintEndNoticeLine([string]$MainRoot, [string]$StandFile) {
-    $b = Get-SprintEndBase $MainRoot $StandFile $null
+    $b = Get-SprintEndBase $MainRoot $StandFile
     $stand = ConvertFrom-SprintEndStand $b.StandText
     $arch = if ($b.ArchStandText) { ConvertFrom-SprintEndStand $b.ArchStandText } else { $null }
-    Get-SprintEndNotice $stand $b.Tags $arch $b.ArchiveTime ("& '" + (Join-Path $MainRoot 'scripts\dev\sprint_end_check.ps1') + "'") $b.LeadSince
-}
-
-# Daten fuer Invoke-SprintEndCheap: Basis plus Memory-Ordner.
-function Get-SprintEndCheapData([string]$MainRoot) {
-    $d = Get-SprintEndBase $MainRoot $null $null
-    $memDir = Get-SprintEndMemoryDir $MainRoot
-    $d.MemoryFiles = @(Get-ChildItem -LiteralPath $memDir -Filter '*.md' -File -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Time = $_.LastWriteTime } })
-    $d.MemoryIndex = Read-SprintEndText (Join-Path $memDir 'MEMORY.md')
-    $d
-}
-# Vollstaendige Daten fuer Invoke-SprintEnd. -Fetch: GitHub-Zweige nach "git fetch --prune origin" lesen (sonst nur der letzte Stand).
-function Get-SprintEndData([string]$MainRoot, [string]$LeadId, [string]$StandFile, [string]$JournalFile, [bool]$Fetch = $true, [string]$AppRoot) {
-    $d = Get-SprintEndBase $MainRoot $StandFile $JournalFile
-    $d.LeadId = $LeadId
-    $sessions = Get-SprintEndSessions $MainRoot $AppRoot
-    $d.Sessions = $sessions
-    $all = @(Get-SprintEndAllWorktrees $MainRoot)
-    $d.Worktrees = @($all | Where-Object { $_.Path -like ($MainRoot.Replace('\', '/').TrimEnd('/') + '/.claude/worktrees/*') })
-    $d.Local = @(Get-SprintEndBranches $MainRoot $false)
-    $d.Remote = Get-SprintEndRemote $MainRoot $Fetch
-    $d.Docker = Get-SprintEndDocker $MainRoot $all $d.Tags
-    $befund = Read-SprintEndText (Join-Path $MainRoot '.local\befund-eingang.md')
-    $d.BefundErledigt = @([regex]::Matches($befund, '(?m)\|\s*erledigt\b[^|]*\|\s*$')).Count
-    $memDir = Get-SprintEndMemoryDir $MainRoot
-    $d.MemoryFiles = @(Get-ChildItem -LiteralPath $memDir -Filter '*.md' -File -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Time = $_.LastWriteTime } })
-    $d.MemoryIndex = Read-SprintEndText (Join-Path $memDir 'MEMORY.md')
-    $d.LiveVersion = Get-SprintEndLiveVersion $MainRoot
-    $d.Excused = @(foreach ($q in 'docker', 'app-dateien', 'github', 'live') { if (Test-OwnerVermerk $MainRoot 'sprintende' $q) { $q } })
-    $d
+    Get-SprintEndNotice $stand $b.Tags $arch $b.ArchiveTime $b.LeadSince
 }

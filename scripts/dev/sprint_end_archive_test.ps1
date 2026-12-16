@@ -161,8 +161,8 @@ try {
     Check 'ohne Marke: der Abschnitt sagt nur, dass keine Zeile sie traegt' ($r.Code -eq 0 -and $rest.Trim() -ceq '(keine Zeile mit der Marke Rest s<n> im Backlog)') "(Exit $($r.Code): $rest)"
     Set-BoxFile '.local\BACKLOG.md' "- [Fund] 2030-01-04 | Rest s99 | erfundener offener Rest`n"
     $r = Run
-    $funde = Get-Part (Get-BoxText '.claude\sprint\handover.md') '## Offene Funde'
-    Check 'kein Fund ausser dem Rest: Offene Funde sagt (keine)' ($r.Code -eq 0 -and $funde.Trim() -ceq '(keine)') "(Exit $($r.Code): $funde)"
+    $finds = Get-Part (Get-BoxText '.claude\sprint\handover.md') '## Offene Funde'
+    Check 'kein Fund ausser dem Rest: Offene Funde sagt (keine)' ($r.Code -eq 0 -and $finds.Trim() -ceq '(keine)') "(Exit $($r.Code): $finds)"
 
     Write-Host 'Fehlendes ist nie gruen:'
     Remove-Item -LiteralPath (Join-Path $box '.local\BACKLOG.md')

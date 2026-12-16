@@ -13,7 +13,8 @@
 #   ./scripts/release_overview.ps1 -Version v0.58.0 -Prerelease false -Sha <commit> [-Summary <datei>]
 # Exit 0 = freigabefaehig, 1 = nicht (Gruende in der Ausgabe und in der Zusammenfassung).
 # Am Rechner, vor der Anfrage mit dem Text der Version: sammelt aus .local/llm_cost_log.jsonl aller Arbeitsordner und schreibt
-# docs/releases/<version>.paid.json in diesen Ordner; die Datei kommt in derselben Anfrage nach main wie <version>.md.
+# docs/releases/<version>.paid.json (je Suite nur das Datum) in diesen Ordner; die Datei kommt in derselben Anfrage nach main wie
+# <version>.md. scripts/release_notes_check.ps1 ruft diesen Weg beim Pruefen des Versions-Texts selbst.
 #   .\scripts\release_overview.ps1 -Version v0.58.0 -RecordPaidRuns
 # Exit 0 = geschrieben, 1 = keine Liste gefunden oder Versionsnummer ungueltig.
 [CmdletBinding(DefaultParameterSetName = 'Check')]
@@ -58,7 +59,7 @@ if (-not $problems.Count) {
     $notesExist = Test-Path -LiteralPath $notes
     $problems += @(Get-ReleaseStateProblems $Version $Sha $head $tagExists $notesExist)
     if ($notesExist) {
-        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'release_notes_check.ps1') -File $notes
+        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'release_notes_check.ps1') -File $notes -NoRecord
         if ($LASTEXITCODE -ne 0) { $problems += "Der Text der Version (docs/releases/$Version.md) passt nicht zur Regel der Update-Karte (Einzelheiten im Protokoll des Jobs)." }
     }
     $tree = ([string](& git -C $RepoRoot rev-parse "$Sha^{tree}")).Trim()

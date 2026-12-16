@@ -72,10 +72,10 @@ function ConvertTo-PaidRunUtc($Value) {
     return [DateTimeOffset]::Parse("$Value", [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal).UtcDateTime
 }
 
-# Ortszeit als fertiger Text: Die Anfrage rendert auf einem GitHub-Runner in UTC, umrechnen kann nur der aufzeichnende Rechner.
-# Dieses Format laesst ConvertFrom-Json als Text stehen.
-function Format-PaidRunTime([datetime]$Utc, [TimeZoneInfo]$Zone) {
-    return [TimeZoneInfo]::ConvertTimeFromUtc($Utc, $Zone).ToString('dd.MM.yyyy HH:mm', [cultureinfo]::InvariantCulture)
+# Nur der Tag, in der Zone des aufzeichnenden Rechners: Datei und Seite sind oeffentlich, eine Uhrzeit zeigte, wann am Rechner
+# gearbeitet wird. Dieses Format laesst ConvertFrom-Json als Text stehen.
+function Format-PaidRunDay([datetime]$Utc, [TimeZoneInfo]$Zone) {
+    return [TimeZoneInfo]::ConvertTimeFromUtc($Utc, $Zone).ToString('dd.MM.yyyy', [cultureinfo]::InvariantCulture)
 }
 
 # New-PaidRunRecord <Zeilen aus .local/llm_cost_log.jsonl> <jetzt> [Zone] -> @{ recorded; runs: Suite -> @{ at; note; aborted } }, je
@@ -99,19 +99,22 @@ function New-PaidRunRecord([string[]]$Lines, [datetime]$Now, [TimeZoneInfo]$Zone
     }
     $runs = [ordered]@{}
     foreach ($s in $script:PaidSuites.Keys) {
-        if ($latest.ContainsKey($s)) { $runs[$s] = [ordered]@{ at = (Format-PaidRunTime $latest[$s].At $Zone); note = $latest[$s].Note; aborted = $latest[$s].Aborted } }
+        if ($latest.ContainsKey($s)) { $runs[$s] = [ordered]@{ at = (Format-PaidRunDay $latest[$s].At $Zone); note = $latest[$s].Note; aborted = $latest[$s].Aborted } }
     }
-    return [ordered]@{ recorded = (Format-PaidRunTime $Now.ToUniversalTime() $Zone); runs = $runs }
+    return [ordered]@{ recorded = (Format-PaidRunDay $Now.ToUniversalTime() $Zone); runs = $runs }
 }
 
 # Read-PaidRunRecord <docs/releases/<version>.paid.json> -> @{ State = 'ok'|'missing'|'unreadable'; Record }.
 function Read-PaidRunRecord([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @{ State = 'missing'; Record = $null } }
     try {
-        $r = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -AsHashtable
+        $raw = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($false))
+        # Auch ein von Hand ergaenztes Feld bringt keine Uhrzeit auf die Seite.
+        if ($raw -match '\d:\d\d') { throw 'Uhrzeit' }
+        $r = $raw | ConvertFrom-Json -AsHashtable
         if ($r.runs -isnot [System.Collections.IDictionary]) { throw 'runs fehlt' }
-        foreach ($time in @($r.recorded) + @($r.runs.Values | ForEach-Object { $_.at })) {
-            if ("$time" -notmatch '^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}$') { throw 'Zeit fehlt' }
+        foreach ($day in @($r.recorded) + @($r.runs.Values | ForEach-Object { $_.at })) {
+            if ("$day" -notmatch '^\d{2}\.\d{2}\.\d{4}$') { throw 'Datum fehlt' }
         }
     } catch { return @{ State = 'unreadable'; Record = $null } }
     return @{ State = 'ok'; Record = $r }
@@ -126,10 +129,10 @@ function Format-PaidRunSection($Read, [string]$Version) {
             'willst du die Angabe vorher sehen, bitte die Leitung, sie nachzutragen.'
     }
     $out = @('**Bezahlte Tests:** Die Tabelle zeigt, wann jeder Test mit echter KI zuletzt lief, nicht, ob er bestanden hat. Sie hält die Freigabe nicht auf.', '',
-        "Das ist eine Angabe vom Rechner, kein Nachweis von GitHub: Der Computer, auf dem die Tests liefen, hat die Zeiten notiert (abgelesen am $($Read.Record.recorded)), " +
-        'GitHub kann sie nicht nachprüfen. Jede Zeit nennt das Ende oder den Abbruch eines Laufs, der auch nur einzelne Fälle umfasst haben kann. ' +
+        "Das ist eine Angabe vom Rechner, kein Nachweis von GitHub: Der Computer, auf dem die Tests liefen, hat die Tage notiert (abgelesen am $($Read.Record.recorded)), " +
+        'GitHub kann sie nicht nachprüfen. Jedes Datum nennt den Tag, an dem ein Lauf endete oder abbrach, auch wenn er nur einzelne Fälle umfasst hat. ' +
         'Auch ohne Aufzeichnung kann ein Test gelaufen sein: Manche abgebrochenen Läufe und Läufe aus gelöschten Arbeitsordnern fehlen.', '',
-        '| Test | Letzter Lauf (Ortszeit) |', '|---|---|')
+        '| Test | Letzter Lauf (Datum) |', '|---|---|')
     foreach ($s in $script:PaidSuites.Keys) {
         $run = $Read.Record.runs[$s]
         $cell = if ($s -in $script:PaidSuitesUnrecorded) { 'wird nicht aufgezeichnet' }

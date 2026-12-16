@@ -105,12 +105,13 @@ $lines = @(
 # Feste Zone, damit die Ortszeit nicht vom Rechner des Laufs abhaengt.
 $zone = [TimeZoneInfo]::CreateCustomTimeZone('test', [TimeSpan]::FromHours(1), 'test', 'test')
 $rec = New-PaidRunRecord $lines ([datetime]::new(2026, 1, 10, 6, 0, 0, [DateTimeKind]::Utc)) $zone
-Assert 'je Suite der jüngste Eintrag, unabhängig von der Reihenfolge' ($rec.runs['n8n_test'].at -eq '05.01.2026 10:30' -and $rec.runs['n8n_test'].note -eq 'neu_cases' -and -not $rec.runs['n8n_test'].aborted)
+Assert 'je Suite der jüngste Eintrag, unabhängig von der Reihenfolge' ($rec.runs['n8n_test'].at -eq '05.01.2026' -and $rec.runs['n8n_test'].note -eq 'neu_cases' -and -not $rec.runs['n8n_test'].aborted)
 Assert 'abgebrochener Lauf ist vermerkt' ($rec.runs['orch_test'].aborted -and $rec.runs['orch_test'].note -eq '')
 Assert 'Eichlauf des Bewerters heißt so' ($rec.runs['judge_eval'].note -eq 'nur der Bewerter selbst geprüft')
 Assert 'Lauf gegen die Attrappe, fremder Name und kaputte Zeile zählen nicht' ((@($rec.runs.Keys) -join ',') -eq 'n8n_test,orch_test,judge_eval')
-Assert 'Zeiten in Ortszeit, Datum mit Uhrzeit' ($rec.recorded -eq '10.01.2026 07:00')
-Assert 'keine Kosten im Datensatz' (-not ((ConvertTo-Json $rec -Depth 5) -match 'cost|requests|0\.1234'))
+$night = New-PaidRunRecord @((LogLine '2026-01-04T23:30:00Z' 'e2e_test')) ([datetime]::new(2026, 1, 9, 23, 30, 0, [DateTimeKind]::Utc)) $zone
+Assert 'nur Datum: der Tag in der Zone des Rechners' ($rec.recorded -eq '10.01.2026' -and $night.recorded -eq '10.01.2026' -and $night.runs['e2e_test'].at -eq '05.01.2026')
+Assert 'keine Kosten und keine Uhrzeit im Datensatz' (-not ((ConvertTo-Json $rec -Depth 5) -match 'cost|requests|0\.1234|\d:\d\d'))
 
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) "relov-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
 $u8 = [System.Text.UTF8Encoding]::new($false)
@@ -124,13 +125,17 @@ try {
     Assert 'kaputte Datei: nicht lesbar' ((Read-PaidRunRecord $file).State -eq 'unreadable' -and (Format-PaidRunSection (Read-PaidRunRecord $file) 'v1.0.0').Contains('die Angabe nicht lesbar'))
     [System.IO.File]::WriteAllText($file, '{"runs":{}}', $u8)
     Assert 'Datei ohne Stand: nicht lesbar' ((Read-PaidRunRecord $file).State -eq 'unreadable')
+    foreach ($withTime in @('{"recorded":"10.01.2026 07:00","runs":{}}', '{"recorded":"10.01.2026","runs":{},"extra":"22:15"}')) {
+        [System.IO.File]::WriteAllText($file, $withTime, $u8)
+        Assert "Datei mit Uhrzeit wird nicht angezeigt: $withTime" ((Read-PaidRunRecord $file).State -eq 'unreadable')
+    }
     [System.IO.File]::WriteAllText($file, (ConvertTo-Json $rec -Depth 5), $u8)
     $read = Read-PaidRunRecord $file
     $sec = Format-PaidRunSection $read 'v1.0.0'
     Assert 'Zeile je bezahlter Suite' ($read.State -eq 'ok' -and @($sec -split "`n" | Where-Object { $_ -match '^\| .+ \((' + ($script:PaidSuites.Keys -join '|') + ')\) \|' }).Count -eq $script:PaidSuites.Count)
-    Assert 'Lauf mit Zeit; eine Fall-Datei heißt: nur dieser Teil' ($sec -match '\(n8n_test\) \| 05\.01\.2026 10:30, Teil: neu \|')
+    Assert 'Lauf mit Datum; eine Fall-Datei heißt: nur dieser Teil' ($sec -match '\(n8n_test\) \| 05\.01\.2026, Teil: neu \|')
     Assert 'erster Satz: was die Tabelle zeigt und was nicht; hält die Freigabe nicht auf' (($sec -split "`n")[0] -eq '**Bezahlte Tests:** Die Tabelle zeigt, wann jeder Test mit echter KI zuletzt lief, nicht, ob er bestanden hat. Sie hält die Freigabe nicht auf.')
-    Assert 'abgebrochen steht dabei' ($sec -match '\(orch_test\) \| 04\.01\.2026 11:00, abgebrochen \|')
+    Assert 'abgebrochen steht dabei' ($sec -match '\(orch_test\) \| 04\.01\.2026, abgebrochen \|')
     Assert 'ohne Eintrag: nicht gelaufen' ($sec -match '\(conversation_test\) \| nicht gelaufen \(keine Aufzeichnung\) \|')
     # monitor_probe schreibt nur beim Abbruch eine Zeile: ein Eintrag von ihr sagt nichts ueber den letzten Lauf.
     $probeRec = New-PaidRunRecord @((LogLine '2026-01-09T08:00:00Z' 'monitor_probe (abgebrochen)')) ([datetime]::UtcNow) $zone
@@ -140,9 +145,9 @@ try {
     Assert 'sagt: Teil-Läufe zählen, und ohne Aufzeichnung kann ein Test gelaufen sein' ($sec.Contains('nur einzelne Fälle') -and $sec.Contains('Auch ohne Aufzeichnung kann ein Test gelaufen sein'))
     $part = New-PaidRunRecord @((LogLine '2026-01-09T08:00:00Z' 'n8n_test finance_cases_handover')) ([datetime]::UtcNow) $zone
     [System.IO.File]::WriteAllText($file, (ConvertTo-Json $part -Depth 5), $u8)
-    Assert 'Fall-Datei mit Zusatz wird als Teil gezeigt' ((Format-PaidRunSection (Read-PaidRunRecord $file) 'v1.0.0') -match '\(n8n_test\) \| 09\.01\.2026 09:00, Teil: finance handover \|')
-    Assert 'sagt: Angabe vom Rechner, kein Nachweis von GitHub, mit Stand' ($sec.Contains('Angabe vom Rechner, kein Nachweis von GitHub') -and $sec.Contains('10.01.2026 07:00') -and $sec.Contains('(Ortszeit)') -and $sec -cnotmatch 'UTC')
-    Assert 'verspricht nur das Ende eines Laufs und nennt die Lücken' ($sec.Contains('Ende oder den Abbruch') -and $sec.Contains('abgebrochenen Läufe') -and $sec.Contains('gelöschten Arbeitsordnern'))
+    Assert 'Fall-Datei mit Zusatz wird als Teil gezeigt' ((Format-PaidRunSection (Read-PaidRunRecord $file) 'v1.0.0') -match '\(n8n_test\) \| 09\.01\.2026, Teil: finance handover \|')
+    Assert 'sagt: Angabe vom Rechner, kein Nachweis von GitHub, mit Stand' ($sec.Contains('Angabe vom Rechner, kein Nachweis von GitHub') -and $sec.Contains('10.01.2026') -and $sec.Contains('| Test | Letzter Lauf (Datum) |') -and $sec -cnotmatch 'UTC|\d:\d\d')
+    Assert 'verspricht nur das Ende eines Laufs und nennt die Lücken' ($sec.Contains('endete oder abbrach') -and $sec.Contains('abgebrochenen Läufe') -and $sec.Contains('gelöschten Arbeitsordnern'))
     $md = Format-ReleaseOverview 'v1.0.0' $sha $ok.Rows $ok.Problems $missing
     Assert 'fehlende Angabe sperrt die Freigabe nicht' (($md -split "`n")[0].Contains('kann freigegeben werden'))
 
@@ -164,9 +169,12 @@ try {
     $summary = Join-Path $tmp 'summary.md'
     $out = & pwsh -NoProfile -File $wtScript -Version v1.0.0 -Prerelease ja -Sha $sha -Summary $summary 2>&1
     $page = [System.IO.File]::ReadAllText($summary, $u8)
-    Assert 'die Anfrage zur Version trägt die Zeile je Suite (echtes Skript)' ($page -match '\(e2e_test\) \| 0[123]\.01\.2026 \d\d:00 \|' -and $page -match '\(orch_test\) \| nicht gelaufen' -and "$out" -notmatch '::warning::')
+    Assert 'die Anfrage zur Version trägt die Zeile je Suite (echtes Skript)' ($page -match '\(e2e_test\) \| 0[123]\.01\.2026 \|' -and $page -match '\(orch_test\) \| nicht gelaufen' -and "$out" -notmatch '::warning::')
     $out = & pwsh -NoProfile -File $wtScript -Version v2.0.0 -Prerelease ja -Sha $sha 2>&1
     Assert 'ohne Datei warnt der Lauf und nennt der Leitung den Befehl' ("$out" -match '::warning::.*-Version v2\.0\.0 -RecordPaidRuns')
+    # Der Pruef-Weg liest die Datei; wuerde er beim Pruefen des Versions-Texts neu aufzeichnen, ueberschriebe er sie.
+    $entry = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\release_overview.ps1'), $u8)
+    Assert 'Pruef-Weg prueft den Versions-Text ohne Aufzeichnen' ($entry -match "release_notes_check\.ps1'\) -File \`$notes -NoRecord")
 } finally {
     Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue
 }

@@ -278,22 +278,25 @@ function Read-PrText($Call) {
 }
 if ($cmd -match '\bgh\b' -and $cmd -match '\bpr\b') {
   try {
-    # Wie beim Push-Stempel: Beitraege von aussen brauchen keinen Stempel und keine feste Form.
-    . (Join-Path $PSScriptRoot '..\..\scripts\lib\owner_machine.ps1')
-    $owner = Test-OwnerMachine (Get-MainCheckoutRoot (Join-Path $PSScriptRoot '..\..'))
     # Heredoc-Inhalt mit zitierter Marke ist Text, kein Befehl (ohne Zeichen fuehrt die Shell '$(..)' darin aus); die
     # Bash-Fortsetzungszeile ('\' am Zeilenende) kennt der Parser nicht.
     $probe = [regex]::Replace($cmd, '(?s)<<-?\s*([''"])([A-Za-z_]\w*)\1([^\r\n]*)\r?\n.*?\r?\n\s*\2(?!\w)', '$3') -replace '\\\r?\n', ' '
     $tokens = $null; $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseInput($probe, [ref]$tokens, [ref]$parseErrors)
-    $calls = @(if ($owner) { Get-PrCalls $ast })
+    $calls = @(Get-PrCalls $ast)
     $verb = '(?<![\w.-])gh(?:\.exe)?["'']?\s+(?:(?:-R|--repo)(?:\s+|=)\S+\s+)?["'']?pr["'']?\s+(?:(?:-R|--repo)(?:\s+|=)\S+\s+)?["'']?(?:create|new|edit)\b'
     # Etwa Bash 'x=$(gh ..)': der Parser liest ein Wort, der Aufruf darin bliebe unsichtbar.
     # Bash '\"' und '\'' oeffnen keinen String, der PowerShell-Parser sieht das anders; typografische Zeichen sind nur fuer ihn
     # Anfuehrungszeichen; ein Heredoc ohne zitierte Marke bleibt stehen, seine Apostrophe liest nur der Parser als Zitat.
     $blind = [string]$j.tool_name -eq 'Bash' -and $probe -match '\\["'']|[\u2018-\u201E]|(?<!<)<<(?!<)'
-    $loose = @(if ($owner) { Get-LooseMentions $ast $probe $verb $calls -NoQuotes:$blind })
-    if ($owner -and $parseErrors.Count -gt 0 -and ($calls.Count -gt 0 -or $loose.Count -gt 0)) { Out-Decision 'deny' ($textForm -f 'Befehl nicht zerlegbar, gh pr einzeln aufrufen') }
+    $loose = @(Get-LooseMentions $ast $probe $verb $calls -NoQuotes:$blind)
+    # Wie beim Push-Stempel: Beitraege von aussen brauchen keinen Stempel und keine feste Form. Erst bei einem Treffer
+    # gefragt, denn die Frage startet git und 'gh pr list' oder 'view' sollen das nicht zahlen.
+    if ($calls.Count -gt 0 -or $loose.Count -gt 0) {
+      . (Join-Path $PSScriptRoot '..\..\scripts\lib\owner_machine.ps1')
+      if (-not (Test-OwnerMachine (Get-MainCheckoutRoot (Join-Path $PSScriptRoot '..\..')))) { $calls = @(); $loose = @() }
+    }
+    if ($parseErrors.Count -gt 0-and ($calls.Count -gt 0 -or $loose.Count -gt 0)) { Out-Decision 'deny' ($textForm -f 'Befehl nicht zerlegbar, gh pr einzeln aufrufen') }
     if ($loose.Count -gt 0) { Out-Decision 'deny' ($textForm -f 'gh pr steht im Befehl, ohne als Aufruf lesbar zu sein') }
     $moves = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -match '^(cd|chdir|sl|pushd|Set-Location|Push-Location)$' }, $true)).Count
     foreach ($call in $calls) {

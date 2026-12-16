@@ -17,9 +17,8 @@ param([string]$Ref = 'HEAD', [string]$Remote = 'origin', [string]$DestRef, [swit
     [string]$Title, [string]$BodyFile, [string]$OutFile, [switch]$Check)
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
-$RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 $u8 = New-Object System.Text.UTF8Encoding($false)
-$MainRoot = Split-Path ([string](& git -C $RepoRoot rev-parse --path-format=absolute --git-common-dir)) -Parent
+$MainRoot = Split-Path ([string](& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir)) -Parent
 $stampStore = Join-Path $MainRoot '.local\privacy_review_stamps'
 
 # --- Anfrage-Text -----------------------------------------------------------------------------------------------------------
@@ -65,6 +64,7 @@ if ($hasTitle -or $BodyFile -or $OutFile -or $Check) {
 }
 
 # --- Push --------------------------------------------------------------------------------------------------------------------
+$RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 $sha =[string](& git -C $RepoRoot rev-parse --verify "$Ref^{commit}")
 if ($LASTEXITCODE -ne 0 -or -not $sha) { Write-Host "Kein Stempel: Stand '$Ref' nicht aufloesbar." -ForegroundColor Red; exit 1 }
 # Ausnahme: ungestagte Vorschau-Eintraege in .claude/launch.json (Worktree-Vorschauen stehen absichtlich uncommittet im

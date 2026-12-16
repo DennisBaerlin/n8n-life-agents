@@ -359,7 +359,7 @@ $unknown = $false; try { Get-ProcessRole 'gibt_es_nicht' | Out-Null } catch { $u
 Check 'unbekannte_rolle_wirft' $unknown
 Check 'hoechstzahl' ($def.limits.max_sessions -eq 5) $def.limits
 Check 'grenz_dateien' ('scripts/build/size_budget.json' -in (Get-LimitFiles)) (Get-LimitFiles)
-Check 'zone_mit_uebergang' (@((Get-ProtectedZone).include | Where-Object until).Count -gt 0) (Get-ProtectedZone).include
+Check 'zone_mit_uebergang' (@((Get-ProtectedZone).include | Where-Object { $_.until -or $_.backlog }).Count -gt 0) (Get-ProtectedZone).include
 
 # --- Test-ProtectedPath -------------------------------------------------------------------------------------------
 foreach ($p in 'CLAUDE.md', '.github/workflows/ci.yml', 'scripts/dev/answer_guard.ps1', 'scripts/CLAUDE.md', 'tests/CLAUDE.md', 'scripts\CLAUDE.md', './claude.md', '.claude/./settings.json', 'scripts//lib/process.ps1') {
@@ -561,7 +561,7 @@ Test-Red 'skill_doppelt' 'doppelter Name' { param($d) (Skill $d 'build-app').nam
 Test-Red 'today_fehlt' 'gibt es nicht im Baum' { param($d) (Skill $d 'build-feature').today = @('gibt-es-nicht') }
 Test-Red 'retired_ohne_paket' 'removed_by nennt kein Paket' { param($d) $d.retired[0].removed_by = 'Z9' }
 Test-Red 'zone_ohne_datei' 'keine Datei im Baum' { param($d) $d.protected_zone.include[0].path = 'GIBTESNICHT.md' }
-Test-Red 'until_ohne_paket' 'until nennt kein Paket' { param($d) ($d.protected_zone.include | Where-Object until | Select-Object -First 1).until = 'Z9' }
+Test-Red 'until_ohne_paket' 'until nennt kein Paket' { param($d) $d.protected_zone.include[0] | Add-Member until 'Z9' -Force }
 Test-Red 'announced_woanders' 'announced ist nur' { param($d) $d.protected_zone.include[0] | Add-Member announced $true }
 Test-Red 'grenz_datei_fehlt' 'limit_files' { param($d) $d.limit_files += 'scripts/build/gibt*nicht.json' }
 Test-Red 'hook_ausserhalb_der_zone' 'nicht in der Zone' { param($d) $d.protected_zone.include = @($d.protected_zone.include | Where-Object path -NE 'scripts/dev/answer_guard.ps1') }

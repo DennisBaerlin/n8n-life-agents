@@ -42,7 +42,7 @@ if (-not $problems.Count) {
     $rows = @($res.Rows); $problems += @($res.Problems)
 }
 
-# Bezahlte Tests fehlen hier noch; wer sie einhaengt, steht in config/process.json release.2 (open).
+# Bezahlte Tests fehlen hier noch; wann sie kommen, sagt der backlog-Ausloeser von config/process.json release.2.
 $text = Format-ReleaseOverview $Version $Sha $rows $problems 'Bezahlte Tests zeigt diese Übersicht noch nicht.'
 Write-Host $text
 if ($Summary) { Add-Content -LiteralPath $Summary -Value $text -Encoding utf8 }

@@ -27,7 +27,15 @@ Jede Änderung am Repo legt vor dem Bau einen Plan ab, bei kleinen in wenigen S�
 
 - **Scope** als EARS-Kriterien; Annahmen explizit; bei Unklarem fragen statt raten.
 - **Recherche** bei unklarem Scope, Edge-Cases oder Best Practices; n8n-Doku für jeden berührten Node (n8n failt still). Quellen verlinken.
-- **Berührte Oberflächen** (DB/fn, Tool, Prompt, Routing, Build, Provisioning) → die Blast-Radius-Matrix (Root-`CLAUDE.md` *Testing / TDD-Workflow*) fixiert die Gates.
+- **Berührte Oberflächen** (DB/fn, Tool, Prompt, Routing, Build, Provisioning) → die Blast-Radius-Matrix fixiert die Gates:
+
+  | Berührte Oberfläche | Suite | Gate |
+  |---|---|---|
+  | Daten-Korrektheit (`fn_*`, Schema/Trigger/View/CHECK, Migration) | `db_test.ps1` | hart; lokal `-Filter`, voll auf GitHub |
+  | Verhalten/Routing (Modellwechsel, Prompt, Tool-Description, Orchestrator, neuer Agent) | `n8n_test` + `orch_test` + `judge_eval` | weich, Owner-Fenster |
+  | Schema-Fidelity (neues Write-Tool, geändertes Payload) | `e2e_test` | gezielt, Owner-Fenster |
+  | Keine (Stickies, Doku, Refactor mit identischem Output) | — | kein Test-Theater |
+
 - **Neue Sperre** (Hook, Wächter, Gate): Der Plan nennt jeden bestehenden Freigabe-Weg, den sie berührt (Owner-Fenster, App-Fenster, Prüfstempel, Owner-Vermerk, Karten-Ja), und je Weg einen Testfall, dass die Sperre ihn durchlässt; sonst „n/a“.
 - **Analog benannt?** Neue Oberfläche → das bestehende Referenz-Analog (meist `finance`; Katalog `docs/package-contract.md` §8), Abweichung nur mit belegtem Grund. Neue Architektur/Mechanik → `/arch-challenge`.
 - **Plan-Reviewer:** die Prüfung Plan läuft für jeden Plan (`/review-plan` mit dem Pfad der Plan-Datei, kurz oder voll laut `sprint_way.ps1`; Funde einarbeiten, auf die Liste setzen oder mit Grund im Plan ablehnen), ihr Ergebnis in der Zeile `Plan-Reviewer:`.

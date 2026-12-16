@@ -12,10 +12,12 @@
 --   Rueckfall ohne Zeilen (Sicherung von vor der Abgleich-Liste): der juengste Auszug wie oben.
 --   Skips beider Arten gibt fn_reconciliation_release_skips frei (Dauerauftrag zwischen zwei Konten: Uebergabe an
 --   den Abgleich des anderen Kontos, Grenze Karenz dort); beim Auszug auch die an seine Zeilen uebergebenen.
---   Ruecknahmen laufen nacheinander (Transaktions-Sperre auf festem Schluessel, vor der Konto-Sperre): nur sie loeschen
---   Abgleich-Zeilen, und ein an ein anderes Konto uebergebener Skip ginge zwischen zwei gleichzeitigen Ruecknahmen
---   verknuepfter Konten verloren. Partner-Konten sperrt sie bewusst nicht: die Sperr-Reihenfolge gegenueber anderen
---   Schreibern (Transfer-Buchung, Sammel-Abgleich) bleibt so ohne neue Verklemmung.
+--   Ruecknahmen laufen nacheinander (Transaktions-Sperre auf festem Schluessel, vor der Konto-Sperre): unter den Wegen
+--   des Nutzers loeschen nur sie Abgleich-Zeilen (sonst nur fn_clear_e2e_data und das Loeschen eines Kontos), und ein an
+--   ein anderes Konto uebergebener Skip ginge zwischen zwei gleichzeitigen Ruecknahmen verknuepfter Konten verloren.
+--   Partner-Konten sperrt sie bewusst nicht: die Sperr-Reihenfolge gegenueber anderen Schreibern (Transfer-Buchung,
+--   Sammel-Abgleich) bleibt so ohne neue Verklemmung. Grenze: Laeuft im selben Augenblick ein Abgleich des Partnerkontos,
+--   kann die Freigabe dessen neuen Stand noch nicht sehen und einen Skip in dessen bestaetigtem Zeitraum freigeben.
 --   Void-Schutz: liegt ein Transfer-Bein dieses Auszugs auf einem anderen Konto, das an dessen Datum schon abgeglichen
 --   ist (dessen Auszug kam danach), -> {ok:false, code:'partner_reconciled', account, account_label} ohne Write (erst dort
 --   zuruecknehmen).
@@ -192,9 +194,10 @@ $$;
 --   anderen Kontos ueber, der die Faelligkeit abdeckt (reconciliations.skipped): dessen Ruecknahme gibt ihn frei, ein
 --   juengerer dort nicht, solange der fruehere die Faelligkeit weiter bestaetigt. Hat das andere Konto keine solche
 --   Zeile (Sicherung von vor der Abgleich-Liste, Altbestand), bleibt der Skip stehen.
---   Bewusste Grenze: geprueft wird die Faelligkeit gegen den Stichtag des anderen Kontos, ohne dessen Karenz (der Abgleich
---   ueberspringt nur bis Stichtag - 10 Tage, fn_reconcile_open_due). Ein Termin, der in diesen 10 Tagen faellig ist und
---   erst nach dem Stichtag abgebucht wird (etwa am Monatsrand), bleibt uebersprungen, obwohl er dort noch buchbar waere.
+--   Bewusste Grenze: geprueft wird die Faelligkeit gegen den Stichtag des anderen Kontos, ohne die Karenz, um die der
+--   Abgleich vor dem Stichtag aufhoert zu ueberspringen (fn_reconcile_open_due). Ein Termin, der in dieser Karenz faellig
+--   ist und erst nach dem Stichtag abgebucht wird (etwa am Monatsrand), bleibt uebersprungen, obwohl er dort noch
+--   buchbar waere.
 --   Aufrufer laesst Ruecknahmen nacheinander laufen (fn_void_bank_statement).
 --   Eingabe: p_account_id, p_skipped (jsonb-Array).
 --   RUECKGABE: int, Anzahl wieder offener Termine (Zahlungen und Zinsen).

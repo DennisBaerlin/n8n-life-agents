@@ -1,8 +1,8 @@
 #Requires -Version 7.6
 # sprint_end_remove_worktree.ps1 -- entfernt einen oder mehrere Arbeitsordner, wenn dabei nichts verloren geht. Eigene Datei, damit genau
-# auf diesem Aufruf die Erlauben-Karte liegen kann (Frage-Regel in .claude/settings.json); alle Ordner der Aufraeum-Karte in einem Aufruf,
-# damit eine Karte je Sprint genuegt. Ohne die Regel haelt nichts einen Aufruf ohne das Ja des Owners auf; bis sie eingetragen ist, ruft
-# nichts Verdrahtetes das Skript auf.
+# auf diesem Aufruf die Erlauben-Karte liegt (Frage-Regel permissions.ask in .claude/settings.json); alle Ordner der Aufraeum-Karte in
+# einem Aufruf, damit eine Karte je Sprint genuegt. Die Regel sieht nur den Befehlstext (Skript-Name, danach " -r..."): Wer git worktree
+# remove direkt ruft oder Name oder Schalter erst zur Laufzeit bildet, kommt ohne Karte durch (docs/reference/sessions.md *Sprint-Ende*).
 # Ohne -Remove nur ein Probelauf: nennt Gruende oder was geschaehe, aendert nichts. Es gibt keinen Zwang-Schalter.
 # Mit -Remove je Ordner: Plan-Dateien, die es nur dort gibt, nach .local/sprint-archive/<sprint>/worktrees/ kopieren und vergleichen,
 # dann git worktree remove ohne --force, dann die eingespielten Zweige des Ordners mit branch -d. Zweige bei GitHub fasst es nie an.

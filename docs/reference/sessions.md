@@ -33,7 +33,7 @@ Eine Session mit „Bypass permissions“ kann sich mit den übrigen nicht austa
 
 ## Berechtigungs-Regeln
 
-`.claude/settings.local.json` bekommt keine engen allow/ask/deny-Regeln (Resolver-Bug GH#27139). Ein Hook-„ask“ winkt VS Code still durch; harte Sperren sind darum `deny`.
+`.claude/settings.local.json` bekommt keine engen allow/ask/deny-Regeln (Resolver-Bug GH#27139). Ein Hook-„ask“ winkt VS Code still durch; harte Sperren sind darum `deny`. Die Frage-Regel zum Entfernen von Arbeitsordnern (*Sprint-Ende*) steht in der Projekt-`settings.json` und gilt der Desktop-App: Sie fragt ein Ja ab, eine harte Sperre ist sie nicht.
 
 ## Sessions ansprechen
 
@@ -128,6 +128,7 @@ Die Skripte des Sprint-Endes (`sprint_end_numbers.ps1`, `sprint_end_compare.ps1`
 
 - **Sessions archivieren:** `archive_session` stoppt eine Session (wiederherstellbar) und löst ihren Worktree nur, Ordner und Branch bleiben. Im Auto-Modus braucht es zwei Aufrufe: Der erste wird um das Feld `session` ergänzt und abgelehnt, der zweite mit genau diesem Feld geht durch. Meldet die App „still has live work“, bleiben Session, Worktree und Branch stehen, bis der Owner sie in der Seitenleiste archiviert. Mit der Leitung oder einer Sammelgruppe archiviert die App jede daran hängende Session mit; `detach_session` löst sie vorher. Routine-Sessions tragen 🔔 im Titel. `delete_session` löscht endgültig.
 - **Worktrees:** `sprint_end_remove_worktree.ps1` entfernt ohne `--force`. Meldet `git worktree remove` „Permission denied“, steht eine Session noch in dem Ordner; aus dem Haupt-Repo geht ein zweiter Aufruf durch, danach räumt `git worktree prune` den Eintrag. Ohne Aufräumen legt die App einen verwaisten Ordner beim nächsten Start wieder an und wechselt dort den Branch.
+- **Erlauben-Karte:** Zu `-Remove` fragt die App (`permissions.ask` in `.claude/settings.json`, gelesen aus dem Haupt-Checkout). Die Regel sieht nur den Befehlstext: `git worktree remove` direkt und ein erst zur Laufzeit gebauter Aufruf (Variable, Splatting) kommen ohne Karte durch. Gegencheck nach einer Änderung an der Regel, ohne Risiko: `sprint_end_remove_worktree.ps1 -Path <Ordner, den es nicht gibt> -Remove` – die Karte muss kommen, entfernt wird nichts.
 - **Zweige:** `git cherry main <branch>`: Jede Zeile mit `-` steckt inhaltsgleich in `main` (auch nach neu geschriebener Historie); eine Zeile mit `+` heißt, der Zweig hat Eigenes.
 - **Docker:** `.\scripts\dev\docker_cleanup.ps1` listet gestoppte eigene Container (`db_test`-Container bleiben nach dem Session-Ende stehen) samt anonymen Volumes und alte eigene Bilder (`master:<Tag>` älter als die letzten zwei stabilen Tags, `<kürzel>-master:wt` und `<kürzel>-wizardtest` anderer Sessions, `substrate-base` mit einer nicht mehr gepinnten n8n-Version); `-Apply` löscht mit `docker rmi` ohne `-f`. Verwaiste anonyme Volumes räumt `-IncludeOrphanAnonymousVolumes` (Warnung im Skript-Kopf). Container mit dem Etikett `lifeagents.worktree` eines nicht mehr vorhandenen Worktrees gelten als Rest.
 - **Übergabe zuletzt:** Eine Übergabe vor dem Aufräumen ließ Sessions, Worktrees und Zweige liegen; die neue Leitung kannte deren Stand nicht.

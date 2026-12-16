@@ -150,6 +150,30 @@ try {
     $r = Invoke-Prepare 'nb' @('-Branch', 'feat/nb')
     Assert-That ($r.Code -eq 0 -and @(Get-PrepRows 'nb').Count -eq 1 -and (Get-State 'nb') -eq 'fertig') 'mit_branch_vorbereitet'
 
+    # Abgeschnittener Aufruf: Select-Object -First beendet das Skript still an der naechsten Ausgabezeile.
+    $wtAb = New-Package 'ab'; $null = Add-Commit $wtAb $TB "# b von ab`n"; Add-CodeEvidence 'ab' $wtAb
+    $abHead = Get-Head $wtAb
+    $cmd = "& '$(Join-Path $PSScriptRoot 'sprint_merge.ps1')' -Sprint $S -Package ab -MainRoot '$sandbox' -SessionId $Lead -NoFetch | Where-Object { `$_ -match '^Tagebuch:' } | Select-Object -First 1"
+    $out = & $Exe -NoProfile -ExecutionPolicy Bypass -Command $cmd 2>&1 | Out-String
+    $abBody = Join-Path $sandbox ".claude\sprint\belege\$S\ab\request-$($abHead.Substring(0, 12)).md"
+    Assert-That ($out -match 'Tagebuch:' -and @(Get-PrepRows 'ab').Count -eq 1 -and (Get-State 'ab') -eq 'fertig' -and
+        (Test-Path -LiteralPath $abBody) -and (Test-MergeRecord $sandbox $abHead 'main')) 'abgeschnittener_aufruf_alle_schritte'
+
+    # Ein Schritt scheitert mitten im Ablauf (Ordner am Ort der request-Datei): nennt das Fehlende, Wiederholung holt nach.
+    $wtFf = New-Package 'ff'; $null = Add-Commit $wtFf $TB "# b von ff`n"; Add-CodeEvidence 'ff' $wtFf
+    $ffHead = Get-Head $wtFf
+    $ffBody = Join-Path $sandbox ".claude\sprint\belege\$S\ff\request-$($ffHead.Substring(0, 12)).md"
+    New-Item -ItemType Directory -Force $ffBody | Out-Null
+    $r = Invoke-Prepare 'ff' @('-Branch', 'feat/ff')
+    Assert-That ($r.Code -eq 2 -and $r.Out -match 'Es fehlt: Text der Anfrage, Messpunkt\.' -and
+        $r.Out -match 'Nachholen[^\r\n]*\.\\scripts\\dev\\sprint_merge\.ps1 -Sprint s7 -Package ff -Branch feat/ff -NoFetch') 'schritt_scheitert_nennt_fehlendes_und_befehl'
+    if ($r.Code -ne 2) { Write-Host "         $($r.Out)" }
+    Remove-Item -LiteralPath $ffBody -Recurse -Force
+    Remove-Item -LiteralPath "$ffBody.tmp" -Force -ErrorAction SilentlyContinue
+    $r = Invoke-Prepare 'ff' @('-Branch', 'feat/ff')
+    Assert-That ($r.Code -eq 0 -and $r.Out -notmatch 'Es fehlt:' -and @(Get-PrepRows 'ff').Count -eq 1 -and
+        (Test-Path -LiteralPath $ffBody -PathType Leaf) -and (Test-MergeRecord $sandbox $ffHead 'main')) 'wiederholung_holt_alles_nach'
+
     # Zweig ohne Commits ausserhalb von main: keine Anfrage noetig.
     $null = New-Package 'leer'
     $r = Invoke-Prepare 'leer'

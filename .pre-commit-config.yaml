@@ -1799,7 +1799,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_approval_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|scripts/(dev/(journal_add|sprint_approval|sprint_approval_test)|lib/(backlog|git_sandbox|glob|journal|process_words|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
+        files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(journal_add|sprint_approval|sprint_approval_test)|lib/(backlog|git_sandbox|glob|journal|process_words|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
 
       - id: sprint-start-test
         priority: 10

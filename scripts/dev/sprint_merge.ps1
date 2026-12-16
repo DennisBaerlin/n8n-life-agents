@@ -42,7 +42,7 @@ function Stop-SprintMerge([string]$Message) { throw [SprintMergeRejected]::new($
 # Select-Object -First beendet das Skript an der naechsten Ausgabezeile still (Exit 0): darum sammeln statt sofort ausgeben.
 $log = [System.Collections.Generic.List[string]]::new()
 $todo = [System.Collections.Generic.List[string]]::new()
-$again = ".\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Package $Package$(if ($Branch) { " -Branch $Branch" })"
+$again = ".\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Package $Package$(if ($Branch) { " -Branch $Branch" })$(if ($NoFetch) { ' -NoFetch' })"
 $code = 0
 
 try {
@@ -88,9 +88,9 @@ try {
     }
     & (Join-Path $PSScriptRoot 'sprint_merge_check.ps1') -Sprint $Sprint -Paket $Package -Zweig $Branch -Record @pass | ForEach-Object { $log.Add("$_") }
     if ($LASTEXITCODE -ne 0) { Stop-SprintMerge 'Keine Anfrage vorbereitet: Die Prüfung hat abgelehnt (Meldungen in der Ausgabe).' }
-    $todo.AddRange([string[]]@('Tagebuch-Zeile', 'Paket fertig im Register', 'Text der Anfrage', 'Messpunkt'))
     if ((& $readHead) -cne $head) { Stop-SprintMerge "Zweig $Branch hat sich während der Prüfung bewegt; der Beleg gilt dem alten Stand. Denselben Aufruf wiederholen." }
     if (-not (Test-MergeRecord $main $head 'main')) { throw "Beleg für $($head.Substring(0, 12)) fehlt nach der Prüfung." }
+    $todo.AddRange([string[]]@('Tagebuch-Zeile', 'Paket fertig im Register', 'Text der Anfrage', 'Messpunkt'))
     $rec = Read-SprintJson (Get-MergeRecordPath $main $Sprint $Package $head)
     $mainShort = if ("$($rec.main)" -match '^[0-9a-f]{40}$') { "$($rec.main)".Substring(0, 12) } else { '?' }
 

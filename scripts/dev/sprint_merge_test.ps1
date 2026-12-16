@@ -166,7 +166,7 @@ try {
     New-Item -ItemType Directory -Force $ffBody | Out-Null
     $r = Invoke-Prepare 'ff' @('-Branch', 'feat/ff')
     Assert-That ($r.Code -eq 2 -and $r.Out -match 'Es fehlt: Text der Anfrage, Messpunkt\.' -and
-        $r.Out -match 'Nachholen[^\r\n]*\.\\scripts\\dev\\sprint_merge\.ps1 -Sprint s7 -Package ff -Branch feat/ff') 'schritt_scheitert_nennt_fehlendes_und_befehl'
+        $r.Out -match 'Nachholen[^\r\n]*\.\\scripts\\dev\\sprint_merge\.ps1 -Sprint s7 -Package ff -Branch feat/ff -NoFetch') 'schritt_scheitert_nennt_fehlendes_und_befehl'
     if ($r.Code -ne 2) { Write-Host "         $($r.Out)" }
     Remove-Item -LiteralPath $ffBody -Recurse -Force
     Remove-Item -LiteralPath "$ffBody.tmp" -Force -ErrorAction SilentlyContinue

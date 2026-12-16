@@ -51,9 +51,99 @@ function Get-ReleaseRunRows([object[]]$Runs, [string]$Sha, [string]$Tree, [scrip
     return [pscustomobject]@{ Rows = $rows; Problems = $problems }
 }
 
+# Bezahlte Suiten: dieselben Namen wie im Treffer von .claude/hooks/enforce_owner_window.ps1 (der Test gleicht beide ab).
+$script:PaidSuites = [ordered]@{
+    'n8n_test'          = 'Antworten je Fachgebiet'
+    'orch_test'         = 'Weiterleiten ans richtige Fachgebiet'
+    'e2e_test'          = 'Speichern von Anfang bis Ende'
+    'judge_eval'        = 'KI-Bewertung der Antworten'
+    'conversation_test' = 'Durchgespielte Gespräche'
+    'multiturn_test'    = 'Rückfragen über mehrere Nachrichten'
+    'monitor_probe'     = 'Probe der Webseiten-Überwachung'
+    'llm_pause_probe'   = 'Probe der KI-Pause'
+}
+# Diese schreiben keine Zeile in die Kosten-Liste; "nicht gelaufen" waere bei ihnen eine Behauptung ohne Grundlage.
+$script:PaidSuitesUnrecorded = @('llm_pause_probe')
+
+# ConvertFrom-Json macht ISO-Zeiten zu DateTime, ein von Hand geschriebener Wert bleibt Text (.claude/rules/powershell.md).
+function ConvertTo-PaidRunUtc($Value) {
+    if ($Value -is [datetime]) { return $Value.ToUniversalTime() }
+    return [DateTimeOffset]::Parse("$Value", [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal).UtcDateTime
+}
+
+function Format-PaidRunTime([datetime]$Utc, [string]$Format = 'yyyy-MM-ddTHH:mm:ssZ') {
+    return $Utc.ToString($Format, [cultureinfo]::InvariantCulture)
+}
+
+# New-PaidRunRecord <Zeilen aus .local/llm_cost_log.jsonl> <jetzt> -> @{ recorded; runs: Suite -> @{ at; note; aborted } }, je Suite
+# der juengste Eintrag. "t" ist Ende oder Abbruch eines Laufs, ein Lauf ohne KI-Anfrage schreibt keine Zeile. Nur Zeit, Name und
+# Vermerk wandern in den Datensatz (er wird oeffentlich), keine Kosten.
+function New-PaidRunRecord([string[]]$Lines, [datetime]$Now) {
+    $latest = @{}
+    foreach ($line in $Lines) {
+        try {
+            $e = $line | ConvertFrom-Json
+            $m = [regex]::Match("$($e.label)", '^(?<suite>[a-z0-9_]+)(?<mode>-real|-mock)?(?<rest>| .*)$')
+            $suite = $m.Groups['suite'].Value
+            if (-not $m.Success -or -not $script:PaidSuites.Contains($suite) -or $m.Groups['mode'].Value -eq '-mock') { continue }
+            $at = ConvertTo-PaidRunUtc $e.t
+        } catch { continue }
+        if ($latest.ContainsKey($suite) -and $latest[$suite].At -ge $at) { continue }
+        $rest = $m.Groups['rest'].Value
+        $note = ($rest -replace '\(abgebrochen\)', '').Trim()
+        if ($note -eq '-Calibrate') { $note = 'nur der Bewerter selbst geprüft' } elseif ($note -notmatch '^[\w ]{0,40}$') { $note = '' }
+        $latest[$suite] = @{ At = $at; Note = $note; Aborted = $rest.Contains('(abgebrochen)') }
+    }
+    $runs = [ordered]@{}
+    foreach ($s in $script:PaidSuites.Keys) {
+        if ($latest.ContainsKey($s)) { $runs[$s] = [ordered]@{ at = (Format-PaidRunTime $latest[$s].At); note = $latest[$s].Note; aborted = $latest[$s].Aborted } }
+    }
+    return [ordered]@{ recorded = (Format-PaidRunTime $Now.ToUniversalTime()); runs = $runs }
+}
+
+# Read-PaidRunRecord <docs/releases/<version>.paid.json> -> @{ State = 'ok'|'missing'|'unreadable'; Record }.
+function Read-PaidRunRecord([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @{ State = 'missing'; Record = $null } }
+    try {
+        $r = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -AsHashtable
+        if ($r.runs -isnot [System.Collections.IDictionary]) { throw 'runs fehlt' }
+        $null = ConvertTo-PaidRunUtc $r.recorded
+        foreach ($run in $r.runs.Values) { $null = ConvertTo-PaidRunUtc $run.at }
+    } catch { return @{ State = 'unreadable'; Record = $null } }
+    return @{ State = 'ok'; Record = $r }
+}
+
+# Format-PaidRunSection -> Abschnitt der Zusammenfassung zu den bezahlten Tests. Er sperrt nichts: Die Angabe kommt vom Rechner der
+# Leitung, bei Luecke entscheidet der Owner.
+function Format-PaidRunSection($Read, [string]$Version) {
+    if ($Read.State -ne 'ok') {
+        $why = if ($Read.State -eq 'missing') { 'fehlt die Angabe' } else { 'ist die Angabe nicht lesbar' }
+        return "**Bezahlte Tests:** Diesmal $why, wann die Tests mit echter KI zuletzt liefen. An der Freigabe ändert das nichts; " +
+            'willst du die Angabe vorher sehen, bitte die Leitung, sie nachzutragen.'
+    }
+    $read_at = Format-PaidRunTime (ConvertTo-PaidRunUtc $Read.Record.recorded) 'yyyy-MM-dd HH:mm'
+    $out = @('**Bezahlte Tests:** Nur zur Information, sie halten die Freigabe nicht auf. Die Tabelle zeigt, wann jeder Test mit echter KI zuletzt lief.', '',
+        "Das ist eine Angabe vom Rechner, kein Nachweis von GitHub: Der Computer, auf dem die Tests liefen, hat die Zeiten notiert (abgelesen am $read_at UTC), " +
+        'GitHub kann sie nicht nachprüfen. Die Zeit sagt, wann ein Lauf zu Ende ging oder abbrach, nicht, ob er bestanden hat. ' +
+        'Brach ein Test ab, bevor er die KI gefragt hat, fehlt dieser Lauf hier.', '',
+        '| Test | Letzter Lauf (UTC, Weltzeit) |', '|---|---|')
+    foreach ($s in $script:PaidSuites.Keys) {
+        $run = $Read.Record.runs[$s]
+        $cell = if ($s -in $script:PaidSuitesUnrecorded) { 'wird nicht aufgezeichnet' }
+        elseif (-not $run) { 'nicht gelaufen (keine Aufzeichnung)' }
+        else {
+            # Eine Fall-Datei heisst, es lief nur dieser Teil der Suite.
+            $note = "$($run.note)" -replace '[^\w ]', '' -replace '^(\w+)_cases$', 'Teil: $1'
+            @((Format-PaidRunTime (ConvertTo-PaidRunUtc $run.at) 'yyyy-MM-dd HH:mm'), $note, $(if ($run.aborted) { 'abgebrochen' }) | Where-Object { $_ }) -join ', '
+        }
+        $out += "| $($script:PaidSuites[$s]) ($s) | $cell |"
+    }
+    return ($out -join "`n")
+}
+
 # Format-ReleaseOverview -> Markdown fuer die Zusammenfassung der Lauf-Seite (das sieht der Owner vor "Approve and deploy"). Der erste
 # Satz sagt, ob er freigeben kann und was der Klick ausloest; mit Problemen laeuft der Job freigabe nicht (needs), es gibt nichts zu
-# klicken. Probleme der Pruef-Laeufe stehen nur in der Tabelle, die Liste nennt die uebrigen. $Paid: Satz zu den bezahlten Tests.
+# klicken. Probleme der Pruef-Laeufe stehen nur in der Tabelle, die Liste nennt die uebrigen. $Paid: Abschnitt zu den bezahlten Tests.
 function Format-ReleaseOverview([string]$Version, [string]$Sha, [object[]]$Rows, [string[]]$Problems, [string]$Paid) {
     $short = $Sha.Substring(0, [Math]::Min(12, $Sha.Length))
     $pre = try { (Get-ReleaseTagKind $Version) -eq 'prerelease' } catch { $false }

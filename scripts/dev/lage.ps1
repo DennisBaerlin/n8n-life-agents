@@ -10,18 +10,17 @@
 # verspricht nichts ueber lokale Einstellungen; CI-Ampel (check_ci_status -Hook, still bei Gruen), offene Funde des
 # Backlogs (Format scripts/lib/backlog.ps1; eilige alle, sonst die juengsten -MaxFunde; Routinen melden dorthin), die Auslastung
 # (scripts/dev/auslastung.ps1: GitHub wartet/laeuft/Plaetze, lokal frei und Platz fuer Sessions; Warnung unter -MinFreeGb: dann
-# kein neues lokales Substrat, keine weitere bauende Session)
-# und der letzte Lauf der geplanten Aufgabe prozess-check (Warnung ab 8 Tagen oder ohne Abschluss; scripts/lib/routine_run.ps1) und die Wach-Sperre
+# kein neues lokales Substrat, keine weitere bauende Session) und die Wach-Sperre
 # (Warnung, wenn ihre Fehlerdatei .local/wait_guard_errors.log in den letzten 24 Stunden beschrieben wurde: der Hook ist ausgefallen, sonst sieht es niemand).
 # Vertrag: Exit-Code immer 0 -- ein Fehler-Exit bricht das Laden des ganzen Skills ab (Claude-Code-Doku "skills",
 # Abschnitt "Inject dynamic context"); jeder Teil faengt seine Fehler selbst und meldet sie als Zeile.
 #
 # Usage:  .\scripts\dev\lage.ps1            Abschnitte des Stands (jede Session)
 #         .\scripts\dev\lage.ps1 -Lead      volle Lage der Leitung
-#         Quellen-Parameter (-StandFile, -BacklogFile, -WatchScript, -CiScript, -AuslastungScript, -GitRoot, -FreeGb, -AppRoot, -TaskDir, -WaitLog) nur fuer den Test: scripts/dev/lage_test.ps1.
+#         Quellen-Parameter (-StandFile, -BacklogFile, -WatchScript, -CiScript, -AuslastungScript, -GitRoot, -FreeGb, -WaitLog) nur fuer den Test: scripts/dev/lage_test.ps1.
 param(
     [switch]$Lead,
-    [string]$StandFile, [string]$BacklogFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$AppRoot, [string]$TaskDir, [string]$WaitLog, [string]$AuslastungScript,
+    [string]$StandFile, [string]$BacklogFile, [string]$WatchScript, [string]$CiScript, [string]$GitRoot, [string]$WaitLog, [string]$AuslastungScript,
     [int]$WarnKb = 15, [int]$MaxLines = 40, [int]$MaxFunde = 15, [double]$MinFreeGb = 2.5, [double]$FreeGb = -1
 )
 
@@ -160,11 +159,6 @@ if ($Lead) {
         $notice = Get-SprintEndNoticeLine $root $StandFile
         Write-Output $(if ($notice) { $notice } else { '(nicht fällig)' })
     } catch { Write-Output "Sprint-Ende nicht lesbar: $($_.Exception.Message)" }
-    Write-Output '### Prozess-Check (wöchentliche Messung des Entwicklungstempos)'
-    try {
-        . (Join-Path $PSScriptRoot '..\lib\routine_run.ps1')
-        Write-Output (Get-RoutineRunNotice 'prozess-check' 8 $AppRoot $TaskDir)
-    } catch { Write-Output "Prozess-Check nicht lesbar: $($_.Exception.Message)" }
     # Wach-Sperre: still, solange die Fehlerdatei fehlt oder seit 24 Stunden nicht beschrieben wurde.
     try {
         if ($WaitLog -and (Test-Path -LiteralPath $WaitLog -PathType Leaf) -and ((Get-Date) - (Get-Item -LiteralPath $WaitLog).LastWriteTime).TotalHours -lt 24) {

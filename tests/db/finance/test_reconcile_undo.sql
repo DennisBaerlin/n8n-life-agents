@@ -198,7 +198,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL: Skip des Dauerauftrags vom abgeglichenen Konto geloescht'; END IF;
   IF EXISTS (SELECT 1 FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_own) THEN
     RAISE EXCEPTION 'FAIL: eigene Skips nicht wieder offen'; END IF;
-  IF NOT v_res->'card_lines' @> jsonb_build_array(jsonb_build_object('value', 'finance.note.reconciliation_reopened',
+  IF NOT v_res->'card_lines' @> jsonb_build_array(jsonb_build_object('value', 'finance.note.reconciliation_reopened'
+            || CASE WHEN v_own_skips = 1 THEN '_one' ELSE '' END,
             'params', jsonb_build_object('n', v_own_skips))) THEN
     RAISE EXCEPTION 'FAIL Karte zaehlt nicht genau die wieder offenen Zahlungen (%): %', v_own_skips, v_res->'card_lines'; END IF;
   RAISE NOTICE 'PASS Dauerauftrag vom abgeglichenen Konto bleibt uebersprungen, Karte zaehlt nur wieder offene';

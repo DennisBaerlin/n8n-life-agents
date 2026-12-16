@@ -108,7 +108,8 @@ BEGIN
                                 'params', jsonb_build_object('date', core.fn_ui_date(v_until), 'from', core.fn_ui_date(v_until + 1))))
                   END
                || CASE WHEN v_open = 0 THEN '[]'::jsonb
-                       ELSE jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.reconciliation_reopened',
+                       ELSE jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.reconciliation_reopened'
+                                || CASE WHEN v_open = 1 THEN '_one' ELSE '' END,
                                 'params', jsonb_build_object('n', v_open)))
                   END;
         RETURN jsonb_build_object('ok', true, 'kind', 'chat', 'voided_tx_count', v_n,

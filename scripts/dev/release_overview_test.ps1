@@ -130,9 +130,17 @@ try {
     Assert 'erster Satz: nur zur Information, hält die Freigabe nicht auf' (($sec -split "`n")[0].StartsWith('**Bezahlte Tests:** Nur zur Information, sie halten die Freigabe nicht auf.'))
     Assert 'abgebrochen steht dabei' ($sec -match '\(orch_test\) \| 2026-01-04 10:00, abgebrochen \|')
     Assert 'ohne Eintrag: nicht gelaufen' ($sec -match '\(conversation_test\) \| nicht gelaufen \(keine Aufzeichnung\) \|')
-    Assert 'nicht festgehaltene Probe sagt das' ($sec -match '\(llm_pause_probe\) \| wird nicht aufgezeichnet \|')
+    # monitor_probe schreibt nur beim Abbruch eine Zeile: ein Eintrag von ihr sagt nichts ueber den letzten Lauf.
+    $probeRec = New-PaidRunRecord @((LogLine '2026-01-09T08:00:00Z' 'monitor_probe (abgebrochen)')) ([datetime]::UtcNow)
+    [System.IO.File]::WriteAllText($file, (ConvertTo-Json $probeRec -Depth 5), $u8)
+    $probeSec = Format-PaidRunSection (Read-PaidRunRecord $file) 'v1.0.0'
+    Assert 'nicht festgehaltene Proben sagen das, auch mit altem Abbruch-Eintrag' ($probeSec -match '\(llm_pause_probe\) \| wird nicht aufgezeichnet \|' -and $probeSec -match '\(monitor_probe\) \| wird nicht aufgezeichnet \|')
+    Assert 'sagt: Teil-Läufe zählen, und ohne Aufzeichnung kann ein Test gelaufen sein' ($sec.Contains('nur einzelne Fälle') -and $sec.Contains('Auch ohne Aufzeichnung kann ein Test gelaufen sein'))
+    $part = New-PaidRunRecord @((LogLine '2026-01-09T08:00:00Z' 'n8n_test finance_cases_handover')) ([datetime]::UtcNow)
+    [System.IO.File]::WriteAllText($file, (ConvertTo-Json $part -Depth 5), $u8)
+    Assert 'Fall-Datei mit Zusatz wird als Teil gezeigt' ((Format-PaidRunSection (Read-PaidRunRecord $file) 'v1.0.0') -match '\(n8n_test\) \| 2026-01-09 08:00, Teil: finance handover \|')
     Assert 'sagt: Angabe vom Rechner, kein Nachweis von GitHub, mit Stand' ($sec.Contains('Angabe vom Rechner, kein Nachweis von GitHub') -and $sec.Contains('2026-01-10 06:00'))
-    Assert 'verspricht nur das Ende eines Laufs, kein Bestehen' ($sec.Contains('zu Ende ging oder abbrach') -and $sec.Contains('nicht, ob er bestanden hat') -and $sec.Contains('bevor er die KI gefragt hat'))
+    Assert 'verspricht nur das Ende eines Laufs, kein Bestehen' ($sec.Contains('zu Ende ging oder abbrach') -and $sec.Contains('nicht, ob er bestanden hat') -and $sec.Contains('abgebrochenen Läufe'))
     $md = Format-ReleaseOverview 'v1.0.0' $sha $ok.Rows $ok.Problems $missing
     Assert 'fehlende Angabe sperrt die Freigabe nicht' (($md -split "`n")[0].Contains('kann freigegeben werden'))
 

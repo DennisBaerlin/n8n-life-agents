@@ -62,8 +62,9 @@ $script:PaidSuites = [ordered]@{
     'monitor_probe'     = 'Probe der Webseiten-Überwachung'
     'llm_pause_probe'   = 'Probe der KI-Pause'
 }
-# Diese schreiben keine Zeile in die Kosten-Liste; "nicht gelaufen" waere bei ihnen eine Behauptung ohne Grundlage.
-$script:PaidSuitesUnrecorded = @('llm_pause_probe')
+# Ein zu Ende gelaufener Lauf dieser beiden schreibt keine Zeile in die Kosten-Liste (monitor_probe.ps1 nur beim Abbruch): "nicht
+# gelaufen" oder ein alter Abbruch waeren eine Behauptung ohne Grundlage.
+$script:PaidSuitesUnrecorded = @('monitor_probe', 'llm_pause_probe')
 
 # ConvertFrom-Json macht ISO-Zeiten zu DateTime, ein von Hand geschriebener Wert bleibt Text (.claude/rules/powershell.md).
 function ConvertTo-PaidRunUtc($Value) {
@@ -125,7 +126,8 @@ function Format-PaidRunSection($Read, [string]$Version) {
     $out = @('**Bezahlte Tests:** Nur zur Information, sie halten die Freigabe nicht auf. Die Tabelle zeigt, wann jeder Test mit echter KI zuletzt lief.', '',
         "Das ist eine Angabe vom Rechner, kein Nachweis von GitHub: Der Computer, auf dem die Tests liefen, hat die Zeiten notiert (abgelesen am $read_at UTC), " +
         'GitHub kann sie nicht nachprüfen. Die Zeit sagt, wann ein Lauf zu Ende ging oder abbrach, nicht, ob er bestanden hat. ' +
-        'Brach ein Test ab, bevor er die KI gefragt hat, fehlt dieser Lauf hier.', '',
+        'Ein Lauf kann auch nur einzelne Fälle umfasst haben. Auch ohne Aufzeichnung kann ein Test gelaufen sein: ' +
+        'Manche abgebrochenen Läufe und Läufe aus gelöschten Arbeitsordnern fehlen.', '',
         '| Test | Letzter Lauf (UTC, Weltzeit) |', '|---|---|')
     foreach ($s in $script:PaidSuites.Keys) {
         $run = $Read.Record.runs[$s]
@@ -133,7 +135,8 @@ function Format-PaidRunSection($Read, [string]$Version) {
         elseif (-not $run) { 'nicht gelaufen (keine Aufzeichnung)' }
         else {
             # Eine Fall-Datei heisst, es lief nur dieser Teil der Suite.
-            $note = "$($run.note)" -replace '[^\w ]', '' -replace '^(\w+)_cases$', 'Teil: $1'
+            $note = "$($run.note)" -replace '[^\w ]', ''
+            if ($note -match '^(?<area>\w+?)_cases(_(?<more>\w+))?$') { $note = "Teil: $($Matches.area) $($Matches.more)".TrimEnd() }
             @((Format-PaidRunTime (ConvertTo-PaidRunUtc $run.at) 'yyyy-MM-dd HH:mm'), $note, $(if ($run.aborted) { 'abgebrochen' }) | Where-Object { $_ }) -join ', '
         }
         $out += "| $($script:PaidSuites[$s]) ($s) | $cell |"

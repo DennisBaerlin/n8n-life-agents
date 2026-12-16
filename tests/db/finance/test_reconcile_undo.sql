@@ -68,8 +68,17 @@ BEGIN
   END;
   RAISE NOTICE 'PASS Korrektur geschuetzt (Funktion + Fremdschluessel)';
 
-  -- Zuruecknehmen: exakt der Stand davor, genau die eigenen Skips, Korrektur weg
+  -- Zuruecknehmen: exakt der Stand davor, genau die eigenen Skips, Korrektur weg; Ruecknahmen laufen nacheinander
+  -- (Transaktions-Sperre auf festem Schluessel, bis zum Ende der Transaktion gehalten)
+  IF EXISTS (SELECT 1 FROM pg_locks l WHERE l.locktype = 'advisory' AND l.pid = pg_backend_pid() AND l.objsubid = 1
+             AND l.classid::bigint = (hashtext('finance.reconciliation_takeback')::bigint >> 32) & 4294967295
+             AND l.objid::bigint = hashtext('finance.reconciliation_takeback')::bigint & 4294967295) THEN
+    RAISE EXCEPTION 'SETUP: Sperre schon vor der Ruecknahme gehalten'; END IF;
   v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF NOT EXISTS (SELECT 1 FROM pg_locks l WHERE l.locktype = 'advisory' AND l.pid = pg_backend_pid() AND l.objsubid = 1
+                 AND l.classid::bigint = (hashtext('finance.reconciliation_takeback')::bigint >> 32) & 4294967295
+                 AND l.objid::bigint = hashtext('finance.reconciliation_takeback')::bigint & 4294967295) THEN
+    RAISE EXCEPTION 'FAIL: Ruecknahme ohne Transaktions-Sperre (Ruecknahmen nicht nacheinander)'; END IF;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'kind' IS DISTINCT FROM 'chat'
      OR (v_res->>'voided_tx_count')::int IS DISTINCT FROM 1 OR (v_res->>'confirmed_at')::date IS DISTINCT FROM dr
      OR (v_res->>'restored_last_reconciled_at')::date IS DISTINCT FROM v_prev_at

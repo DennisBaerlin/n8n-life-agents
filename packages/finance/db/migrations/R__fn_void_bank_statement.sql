@@ -11,7 +11,11 @@
 --   Zeile weg, dann die Korrekturbuchung ueber fn_void_transaction (Reihenfolge wegen FK RESTRICT).
 --   Rueckfall ohne Zeilen (Sicherung von vor der Abgleich-Liste): der juengste Auszug wie oben.
 --   Skips beider Arten gibt fn_reconciliation_release_skips frei (Dauerauftrag zwischen zwei Konten: Uebergabe an
---   den Abgleich des anderen Kontos, Grenze Monatsrand dort); beim Auszug auch die an seine Zeilen uebergebenen.
+--   den Abgleich des anderen Kontos, Grenze Karenz dort); beim Auszug auch die an seine Zeilen uebergebenen.
+--   Ruecknahmen laufen nacheinander (Transaktions-Sperre auf festem Schluessel, vor der Konto-Sperre): nur sie loeschen
+--   Abgleich-Zeilen, und ein an ein anderes Konto uebergebener Skip ginge zwischen zwei gleichzeitigen Ruecknahmen
+--   verknuepfter Konten verloren. Partner-Konten sperrt sie bewusst nicht: die Sperr-Reihenfolge gegenueber anderen
+--   Schreibern (Transfer-Buchung, Sammel-Abgleich) bleibt so ohne neue Verklemmung.
 --   Void-Schutz: liegt ein Transfer-Bein dieses Auszugs auf einem anderen Konto, das an dessen Datum schon abgeglichen
 --   ist (dessen Auszug kam danach), -> {ok:false, code:'partner_reconciled', account, account_label} ohne Write (erst dort
 --   zuruecknehmen).
@@ -51,13 +55,9 @@ DECLARE
     v_open  INT;
     v_rows_skipped JSONB;
 BEGIN
-    -- eigenes Konto und Transfer-Partner sperren: die Skip-Freigabe liest und beschreibt den Abgleich des Partners
-    -- (fn_reconciliation_release_skips); feste Reihenfolge nach id, damit zwei Ruecknahmen sich nicht gegenseitig blockieren
-    PERFORM 1 FROM finance.account_balances
-    WHERE account_id = v_acct
-       OR account_id IN (SELECT rp.target_account_id FROM finance.recurring_payments rp WHERE rp.account_id = v_acct
-                         UNION SELECT rp.account_id FROM finance.recurring_payments rp WHERE rp.target_account_id = v_acct)
-    ORDER BY account_id FOR UPDATE;
+    -- Ruecknahmen nacheinander, Grund im Kopf
+    PERFORM pg_advisory_xact_lock(hashtext('finance.reconciliation_takeback'));
+    PERFORM 1 FROM finance.account_balances WHERE account_id = v_acct FOR UPDATE;
     SELECT * INTO v_rec FROM finance.reconciliations WHERE account_id = v_acct ORDER BY id DESC LIMIT 1;
     IF (v_want IS NOT NULL AND v_rec.id IS DISTINCT FROM v_want) OR (v_want_stmt IS NOT NULL AND v_rec.id IS NOT NULL) THEN
         RETURN v_stale;
@@ -195,7 +195,7 @@ $$;
 --   Bewusste Grenze: geprueft wird die Faelligkeit gegen den Stichtag des anderen Kontos, ohne dessen Karenz (der Abgleich
 --   ueberspringt nur bis Stichtag - 10 Tage, fn_reconcile_open_due). Ein Termin, der in diesen 10 Tagen faellig ist und
 --   erst nach dem Stichtag abgebucht wird (etwa am Monatsrand), bleibt uebersprungen, obwohl er dort noch buchbar waere.
---   Aufrufer sperrt beide Konten (fn_void_bank_statement).
+--   Aufrufer laesst Ruecknahmen nacheinander laufen (fn_void_bank_statement).
 --   Eingabe: p_account_id, p_skipped (jsonb-Array).
 --   RUECKGABE: int, Anzahl wieder offener Termine (Zahlungen und Zinsen).
 -- ============================================================

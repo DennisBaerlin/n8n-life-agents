@@ -2,6 +2,9 @@
   "env": {
     "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "6"
   },
+  "permissions": {
+    "disableBypassPermissionsMode": "disable"
+  },
   "hooks": {
     "PreToolUse": [
       {

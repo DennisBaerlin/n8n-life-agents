@@ -12,12 +12,16 @@
 #   3. Tagebuch: Einspielen "<sprint>-<paket> <kopf12>" (scripts/lib/journal.ps1; die Messreihe liest genau diesen Bezug, das
 #      Erweitern eines fertigen Pakets ebenso).
 #   4. sprint_slot.ps1 -Fertig, wenn das Paket noch nicht fertig ist.
-#   5. Messpunkt: sprint_end_numbers.ps1 (ohne -Record); sein Ergebnis aendert den Exit nicht.
-#   5b. Text der Anfrage: request-<kopf12>.md im Beleg-Ordner, je Eintrag auf der Liste eine Zeile, ohne Eintrag "Auf der Liste: 0"
+#   5. Text der Anfrage: request-<kopf12>.md im Beleg-Ordner, je Eintrag auf der Liste eine Zeile, ohne Eintrag "Auf der Liste: 0"
 #      (Get-SprintRequestText, scripts/lib/sprint_evidence.ps1).
+#   5b. Messpunkt: sprint_end_numbers.ps1 (ohne -Record); sein Ergebnis aendert den Exit nicht. Zuletzt, weil er als einziger Schritt
+#      ins Netz geht.
 #   6. Ausgabe der naechsten Schritte: hochladen, wenn origin/<zweig> nicht auf dem Kopf steht; Anfrage oeffnen mit --body-file <Text der
 #      Anfrage>; nach dem Ja des Owners
 #      .\scripts\dev\pr_merge.ps1 -Pr <n> -Head <kopf>. Hochladen und Anfrage bleiben Schritte der Leitung.
+# Ausgegeben wird erst nach dem letzten Schreibschritt: So schreibt auch ein abgeschnittener Aufruf (| Select-Object -First) alles.
+# Fehlt nach einem Fehler oder Abbruch ab Schritt 3 ein Schritt, nennt stderr ihn samt dem Befehl zum Nachholen; derselbe Aufruf
+# schreibt nichts doppelt. Ein hart beendeter Prozess nennt nichts mehr.
 # Der Zweig kommt aus -Branch, sonst aus dem Register (sprint_slot.ps1 -Laeuft -Branch). Test: scripts/dev/sprint_merge_test.ps1.
 # Usage: .\scripts\dev\sprint_merge.ps1 -Sprint s13 -Package d2 [-Branch <zweig>] [-NoFetch]
 #        -MainRoot, -SessionId nur fuer den Test (an Pruefung, Platz und Messung durchgereicht); -NoFetch: weder origin/main holen
@@ -34,6 +38,12 @@ $ErrorActionPreference = 'Stop'
 # Ablehnung (Exit 1) von einem Fehler (Exit 2) trennen.
 class SprintMergeRejected : System.Exception { SprintMergeRejected([string]$m) : base($m) {} }
 function Stop-SprintMerge([string]$Message) { throw [SprintMergeRejected]::new($Message) }
+
+# Select-Object -First beendet das Skript an der naechsten Ausgabezeile still (Exit 0): darum sammeln statt sofort ausgeben.
+$log = [System.Collections.Generic.List[string]]::new()
+$todo = [System.Collections.Generic.List[string]]::new()
+$again = ".\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Package $Package$(if ($Branch) { " -Branch $Branch" })"
+$code = 0
 
 try {
     if (-not $Sprint -or -not $Package) { Stop-SprintMerge '-Sprint und -Package angeben.' }
@@ -76,39 +86,50 @@ try {
             Stop-SprintMerge "Zweig $Branch bringt nichts, was nicht schon in main ($($mh.Ref)) steht; keine Anfrage nötig. Platz freigeben: .\scripts\dev\sprint_slot.ps1 -Fertig -Paket $Package"
         }
     }
-    & (Join-Path $PSScriptRoot 'sprint_merge_check.ps1') -Sprint $Sprint -Paket $Package -Zweig $Branch -Record @pass
-    if ($LASTEXITCODE -ne 0) { Stop-SprintMerge 'Keine Anfrage vorbereitet: Die Prüfung hat abgelehnt (Meldungen oben).' }
+    & (Join-Path $PSScriptRoot 'sprint_merge_check.ps1') -Sprint $Sprint -Paket $Package -Zweig $Branch -Record @pass | ForEach-Object { $log.Add("$_") }
+    if ($LASTEXITCODE -ne 0) { Stop-SprintMerge 'Keine Anfrage vorbereitet: Die Prüfung hat abgelehnt (Meldungen in der Ausgabe).' }
+    $todo.AddRange([string[]]@('Tagebuch-Zeile', 'Paket fertig im Register', 'Text der Anfrage', 'Messpunkt'))
     if ((& $readHead) -cne $head) { Stop-SprintMerge "Zweig $Branch hat sich während der Prüfung bewegt; der Beleg gilt dem alten Stand. Denselben Aufruf wiederholen." }
     if (-not (Test-MergeRecord $main $head 'main')) { throw "Beleg für $($head.Substring(0, 12)) fehlt nach der Prüfung." }
     $rec = Read-SprintJson (Get-MergeRecordPath $main $Sprint $Package $head)
     $mainShort = if ("$($rec.main)" -match '^[0-9a-f]{40}$') { "$($rec.main)".Substring(0, 12) } else { '?' }
 
     $line = Add-JournalLine $main 'Einspielen' "$Sprint-$Package $($head.Substring(0, 12))" "Anfrage nach main vorbereitet: $Branch, geprüft gegen main $mainShort" -NurEinmal
-    Write-Output $(if ($line) { "Tagebuch: $line" } else { 'Tagebuch: Zeile stand schon da.' })
+    $log.Add($(if ($line) { "Tagebuch: $line" } else { 'Tagebuch: Zeile stand schon da.' }))
+    $null = $todo.Remove('Tagebuch-Zeile')
     if ("$($entry.state)" -ne 'fertig') {
-        & (Join-Path $PSScriptRoot 'sprint_slot.ps1') -Fertig -Paket $Package -SessionId $SessionId @pass
+        & (Join-Path $PSScriptRoot 'sprint_slot.ps1') -Fertig -Paket $Package -SessionId $SessionId @pass | ForEach-Object { $log.Add("$_") }
         if ($LASTEXITCODE -ne 0) { throw "sprint_slot.ps1 -Fertig für $Package fehlgeschlagen; Beleg und Tagebuch-Zeile stehen." }
     }
-    & (Join-Path $PSScriptRoot 'sprint_end_numbers.ps1') -NoFetch:$NoFetch @pass
-    Write-Output "Messpunkt: sprint_end_numbers.ps1 Exit $LASTEXITCODE (ändert das Ergebnis nicht)."
+    $null = $todo.Remove('Paket fertig im Register')
 
     # Text der Anfrage: die Eintraege auf der Liste stehen von selbst darin; die Leitung schreibt ihren Text dazu.
     $pk = Get-SprintPackage $main $Sprint $Package
     $body = Join-Path $pk.Dir "request-$($head.Substring(0, 12)).md"
     Write-SprintFile $body (Get-SprintRequestText $pk "$($pk.Brief.start.commit)" $head)
-    Write-Output "Text der Anfrage: $body ($((Get-Content -LiteralPath $body -TotalCount 1)))"
+    $log.Add("Text der Anfrage: $body ($((Get-Content -LiteralPath $body -TotalCount 1)))")
+    $null = $todo.Remove('Text der Anfrage')
+
+    & (Join-Path $PSScriptRoot 'sprint_end_numbers.ps1') -NoFetch:$NoFetch @pass | ForEach-Object { $log.Add("$_") }
+    $log.Add("Messpunkt: sprint_end_numbers.ps1 Exit $LASTEXITCODE (ändert das Ergebnis nicht).")
+    $null = $todo.Remove('Messpunkt')
 
     $remote = "$(& git -C $main rev-parse --verify --quiet "refs/remotes/origin/$Branch" 2>$null)".Trim()
-    Write-Output "Anfrage vorbereitet: $Branch bei $head, nichts zusammengeführt. Weiter (Leitung):"
+    $log.Add("Anfrage vorbereitet: $Branch bei $head, nichts zusammengeführt. Weiter (Leitung):")
     $n = 0
-    if ($remote -cne $head) { $n++; Write-Output "  $n. Hochladen (nach Datenschutz-Prüfung und Stempel): .\scripts\dev\push_branch.ps1 -Branch $Branch" }
-    $n++; Write-Output "  $n. Anfrage nach main öffnen (feste Form, docs/reference/sessions.md Release-Ablauf 6): gh pr create --base main --head $Branch --body-file $body (eigenen Text dazuschreiben)"
-    $n++; Write-Output "  $n. Nach grünen Läufen und dem Ja des Owners: .\scripts\dev\pr_merge.ps1 -Pr <Nummer der Anfrage> -Head $head"
+    if ($remote -cne $head) { $n++; $log.Add("  $n. Hochladen (nach Datenschutz-Prüfung und Stempel): .\scripts\dev\push_branch.ps1 -Branch $Branch") }
+    $n++; $log.Add("  $n. Anfrage nach main öffnen (feste Form, docs/reference/sessions.md Release-Ablauf 6): gh pr create --base main --head $Branch --body-file $body (eigenen Text dazuschreiben)")
+    $n++; $log.Add("  $n. Nach grünen Läufen und dem Ja des Owners: .\scripts\dev\pr_merge.ps1 -Pr <Nummer der Anfrage> -Head $head")
 } catch [SprintMergeRejected] {
     [Console]::Error.WriteLine($_.Exception.Message)
-    exit 1
+    $code = 1
 } catch {
     [Console]::Error.WriteLine("FEHLER: $($_.Exception.Message)")
-    exit 2
+    $code = 2
+} finally {
+    # Auch bei Strg+C: finally laeuft dann ohne catch.
+    if ($todo.Count) { [Console]::Error.WriteLine("Unvollständig. Es fehlt: $($todo -join ', '). Nachholen (schreibt nichts doppelt): $again") }
 }
-exit 0
+$global:LASTEXITCODE = $code
+$log
+exit $code

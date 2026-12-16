@@ -13,7 +13,8 @@
 # zum Fingerabdruck im Register passt. Bei code lehnt es auch ab: '-> begründet: auf der Liste', '-> behoben' an einer Meldung auf
 # der Liste, Erledigt ueber den offenen Funden ohne die auf der Liste. Schreibt nur in den Haupt-Checkout
 # (.claude/sprint/belege/<sprint>/<paket>/) und haengt danach die Zeile zum Beleg an das Tagebuch (scripts/lib/journal.ps1).
-# Scheitert die Zeile, bleibt der Beleg.
+# Scheitert die Zeile, bleibt der Beleg. Ausgegeben wird erst nach der Zeile: So schreibt auch ein abgeschnittener Aufruf
+# (| Select-Object -First) beides.
 # -Defer <stand12>/<nr> -Reason '<ein Satz>' -Entry '<Stueck eines Backlog-Eintrags>': nur die angemeldete Leitung setzt Meldung <nr>
 #   (ab 1) des Belegs code mit Stand <stand12> auf die Liste: Sie liegt ausserhalb der Dateien des Briefs (jede genannte Datei, mit
 #   oder ohne Zeile) und bricht das Fertig-wenn nicht. Der Eintrag mindert die offenen Funde der Kette, solange die Backlog-Zeile
@@ -43,38 +44,30 @@ if ($Defer -or $PSBoundParameters.ContainsKey('Defer')) {
         if (-not $Sprint -or -not $Paket) { throw '-Sprint und -Paket angeben.' }
         if ($Pruefung -or $Bericht) { throw '-Defer steht ohne -Pruefung und -Bericht.' }
         $d = Save-SprintDeferral -MainRoot $MainRoot -Sprint $Sprint -Paket $Paket -Ref $Defer -Reason $Reason -Entry $Entry -SessionId $SessionId
-        Write-Output "Auf der Liste: Meldung $($d.finding) des Belegs code $($d.stand.Substring(0, 12)) ($(@($d.places) -join ', ')), Backlog-Eintrag vom $($d.backlog_date)."
     } catch {
         [Console]::Error.WriteLine($_.Exception.Message)
         exit 1
     }
-    try {
-        $null = Add-JournalEvidence -Main (Get-SprintMainRoot $MainRoot) -Obj $d
-    } catch {
-        [Console]::Error.WriteLine("Eintrag steht, Tagebuch-Zeile fehlt: $($_.Exception.Message) Nicht neu setzen, sondern .\scripts\dev\journal_add.ps1 -Nachtragen.")
-        exit 2
-    }
-    exit 0
+    $code = Add-SprintJournalRow $MainRoot $d 'Eintrag steht (nicht neu setzen)'
+    $global:LASTEXITCODE = $code
+    Write-Output "Auf der Liste: Meldung $($d.finding) des Belegs code $($d.stand.Substring(0, 12)) ($(@($d.places) -join ', ')), Backlog-Eintrag vom $($d.backlog_date)."
+    exit $code
 }
 
 try {
     if (-not $Sprint -or -not $Paket -or -not $Pruefung -or -not $Bericht) { throw '-Sprint, -Paket, -Pruefung und -Bericht angeben.' }
     $file = (Resolve-Path -LiteralPath $Bericht).Path
     $b = Write-SprintEvidence -MainRoot $MainRoot -Sprint $Sprint -Paket $Paket -Check $Pruefung -ReportFile $file -RepoDir (Get-Location).Path
-    if ($Pruefung -ceq $SprintPlanCheck) {
-        Write-Output "Beleg plan Runde $($b.runde): Fassung $($b.plan_sha256.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), offen $($b.offen)."
-    } else {
-        Write-Output "Beleg ${Pruefung}: $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $([int]$b.erledigt) von $([int]$b.offen_vorher), offen $($b.offen)."
-        if ($b.offen) { Write-Output 'Offene Funde: einarbeiten, committen, Prüfung über die Änderung noch einmal laufen lassen und neu belegen; ihr Ergebnis-Text nennt die behobenen mit Erledigt: <Zahl>.' }
-    }
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
 }
-try {
-    $null = Add-JournalEvidence -Main (Get-SprintMainRoot $MainRoot) -Obj $b
-} catch {
-    [Console]::Error.WriteLine("Beleg steht, Tagebuch-Zeile fehlt: $($_.Exception.Message) Nicht neu belegen, sondern .\scripts\dev\journal_add.ps1 -Nachtragen.")
-    exit 2
+$code = Add-SprintJournalRow $MainRoot $b 'Beleg steht (nicht neu belegen)'
+$global:LASTEXITCODE = $code
+if ($Pruefung -ceq $SprintPlanCheck) {
+    Write-Output "Beleg plan Runde $($b.runde): Fassung $($b.plan_sha256.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), offen $($b.offen)."
+} else {
+    Write-Output "Beleg ${Pruefung}: $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $([int]$b.erledigt) von $([int]$b.offen_vorher), offen $($b.offen)."
+    if ($b.offen) { Write-Output 'Offene Funde: einarbeiten, committen, Prüfung über die Änderung noch einmal laufen lassen und neu belegen; ihr Ergebnis-Text nennt die behobenen mit Erledigt: <Zahl>.' }
 }
-exit 0
+exit $code

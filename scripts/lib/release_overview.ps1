@@ -72,14 +72,16 @@ function ConvertTo-PaidRunUtc($Value) {
     return [DateTimeOffset]::Parse("$Value", [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal).UtcDateTime
 }
 
-function Format-PaidRunTime([datetime]$Utc, [string]$Format = 'yyyy-MM-ddTHH:mm:ssZ') {
-    return $Utc.ToString($Format, [cultureinfo]::InvariantCulture)
+# Ortszeit als fertiger Text: Die Anfrage rendert auf einem GitHub-Runner in UTC, umrechnen kann nur der aufzeichnende Rechner.
+# Dieses Format laesst ConvertFrom-Json als Text stehen.
+function Format-PaidRunTime([datetime]$Utc, [TimeZoneInfo]$Zone) {
+    return [TimeZoneInfo]::ConvertTimeFromUtc($Utc, $Zone).ToString('dd.MM.yyyy HH:mm', [cultureinfo]::InvariantCulture)
 }
 
-# New-PaidRunRecord <Zeilen aus .local/llm_cost_log.jsonl> <jetzt> -> @{ recorded; runs: Suite -> @{ at; note; aborted } }, je Suite
-# der juengste Eintrag. "t" ist Ende oder Abbruch eines Laufs, ein Lauf ohne KI-Anfrage schreibt keine Zeile. Nur Zeit, Name und
+# New-PaidRunRecord <Zeilen aus .local/llm_cost_log.jsonl> <jetzt> [Zone] -> @{ recorded; runs: Suite -> @{ at; note; aborted } }, je
+# Suite der juengste Eintrag. "t" ist Ende oder Abbruch eines Laufs, ein Lauf ohne KI-Anfrage schreibt keine Zeile. Nur Zeit, Name und
 # Vermerk wandern in den Datensatz (er wird oeffentlich), keine Kosten.
-function New-PaidRunRecord([string[]]$Lines, [datetime]$Now) {
+function New-PaidRunRecord([string[]]$Lines, [datetime]$Now, [TimeZoneInfo]$Zone = [TimeZoneInfo]::Local) {
     $latest = @{}
     foreach ($line in $Lines) {
         try {
@@ -97,9 +99,9 @@ function New-PaidRunRecord([string[]]$Lines, [datetime]$Now) {
     }
     $runs = [ordered]@{}
     foreach ($s in $script:PaidSuites.Keys) {
-        if ($latest.ContainsKey($s)) { $runs[$s] = [ordered]@{ at = (Format-PaidRunTime $latest[$s].At); note = $latest[$s].Note; aborted = $latest[$s].Aborted } }
+        if ($latest.ContainsKey($s)) { $runs[$s] = [ordered]@{ at = (Format-PaidRunTime $latest[$s].At $Zone); note = $latest[$s].Note; aborted = $latest[$s].Aborted } }
     }
-    return [ordered]@{ recorded = (Format-PaidRunTime $Now.ToUniversalTime()); runs = $runs }
+    return [ordered]@{ recorded = (Format-PaidRunTime $Now.ToUniversalTime() $Zone); runs = $runs }
 }
 
 # Read-PaidRunRecord <docs/releases/<version>.paid.json> -> @{ State = 'ok'|'missing'|'unreadable'; Record }.
@@ -108,8 +110,9 @@ function Read-PaidRunRecord([string]$Path) {
     try {
         $r = [System.IO.File]::ReadAllText($Path, [System.Text.UTF8Encoding]::new($false)) | ConvertFrom-Json -AsHashtable
         if ($r.runs -isnot [System.Collections.IDictionary]) { throw 'runs fehlt' }
-        $null = ConvertTo-PaidRunUtc $r.recorded
-        foreach ($run in $r.runs.Values) { $null = ConvertTo-PaidRunUtc $run.at }
+        foreach ($time in @($r.recorded) + @($r.runs.Values | ForEach-Object { $_.at })) {
+            if ("$time" -notmatch '^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}$') { throw 'Zeit fehlt' }
+        }
     } catch { return @{ State = 'unreadable'; Record = $null } }
     return @{ State = 'ok'; Record = $r }
 }
@@ -122,13 +125,11 @@ function Format-PaidRunSection($Read, [string]$Version) {
         return "**Bezahlte Tests:** Diesmal $why, wann die Tests mit echter KI zuletzt liefen. An der Freigabe ändert das nichts; " +
             'willst du die Angabe vorher sehen, bitte die Leitung, sie nachzutragen.'
     }
-    $read_at = Format-PaidRunTime (ConvertTo-PaidRunUtc $Read.Record.recorded) 'yyyy-MM-dd HH:mm'
-    $out = @('**Bezahlte Tests:** Nur zur Information, sie halten die Freigabe nicht auf. Die Tabelle zeigt, wann jeder Test mit echter KI zuletzt lief.', '',
-        "Das ist eine Angabe vom Rechner, kein Nachweis von GitHub: Der Computer, auf dem die Tests liefen, hat die Zeiten notiert (abgelesen am $read_at UTC), " +
-        'GitHub kann sie nicht nachprüfen. Die Zeit sagt, wann ein Lauf zu Ende ging oder abbrach, nicht, ob er bestanden hat. ' +
-        'Ein Lauf kann auch nur einzelne Fälle umfasst haben. Auch ohne Aufzeichnung kann ein Test gelaufen sein: ' +
-        'Manche abgebrochenen Läufe und Läufe aus gelöschten Arbeitsordnern fehlen.', '',
-        '| Test | Letzter Lauf (UTC, Weltzeit) |', '|---|---|')
+    $out = @('**Bezahlte Tests:** Die Tabelle zeigt, wann jeder Test mit echter KI zuletzt lief, nicht, ob er bestanden hat. Sie hält die Freigabe nicht auf.', '',
+        "Das ist eine Angabe vom Rechner, kein Nachweis von GitHub: Der Computer, auf dem die Tests liefen, hat die Zeiten notiert (abgelesen am $($Read.Record.recorded)), " +
+        'GitHub kann sie nicht nachprüfen. Jede Zeit nennt das Ende oder den Abbruch eines Laufs, der auch nur einzelne Fälle umfasst haben kann. ' +
+        'Auch ohne Aufzeichnung kann ein Test gelaufen sein: Manche abgebrochenen Läufe und Läufe aus gelöschten Arbeitsordnern fehlen.', '',
+        '| Test | Letzter Lauf (Ortszeit) |', '|---|---|')
     foreach ($s in $script:PaidSuites.Keys) {
         $run = $Read.Record.runs[$s]
         $cell = if ($s -in $script:PaidSuitesUnrecorded) { 'wird nicht aufgezeichnet' }
@@ -137,7 +138,7 @@ function Format-PaidRunSection($Read, [string]$Version) {
             # Eine Fall-Datei heisst, es lief nur dieser Teil der Suite.
             $note = "$($run.note)" -replace '[^\w ]', ''
             if ($note -match '^(?<area>\w+?)_cases(_(?<more>\w+))?$') { $note = "Teil: $($Matches.area) $($Matches.more)".TrimEnd() }
-            @((Format-PaidRunTime (ConvertTo-PaidRunUtc $run.at) 'yyyy-MM-dd HH:mm'), $note, $(if ($run.aborted) { 'abgebrochen' }) | Where-Object { $_ }) -join ', '
+            @($run.at, $note, $(if ($run.aborted) { 'abgebrochen' }) | Where-Object { $_ }) -join ', '
         }
         $out += "| $($script:PaidSuites[$s]) ($s) | $cell |"
     }

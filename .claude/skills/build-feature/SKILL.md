@@ -37,7 +37,7 @@ Jede Änderung am Repo legt vor dem Bau einen Plan ab, bei kleinen in wenigen S�
   | Keine (Stickies, Doku, Refactor mit identischem Output) | — | kein Test-Theater |
 
 - **Neue Sperre** (Hook, Wächter, Gate): Der Plan nennt jeden bestehenden Freigabe-Weg, den sie berührt (Owner-Fenster, App-Fenster, Prüfstempel, Owner-Vermerk, Karten-Ja), und je Weg einen Testfall, dass die Sperre ihn durchlässt; sonst „n/a“.
-- **Analog benannt?** Neue Oberfläche → das bestehende Referenz-Analog (meist `finance`; Katalog `docs/package-contract.md` §8), Abweichung nur mit belegtem Grund. Neue Architektur/Mechanik → `/arch-challenge`.
+- **Analog benannt?** Neue Oberfläche → das bestehende Referenz-Analog (meist `finance`; Katalog `docs/package-contract.md` §8), Abweichung nur mit belegtem Grund.
 - **Plan-Reviewer:** die Prüfung Plan läuft für jeden Plan (`/review-plan` mit dem Pfad der Plan-Datei, kurz oder voll laut `sprint_way.ps1`; Funde einarbeiten, auf die Liste setzen oder mit Grund im Plan ablehnen), ihr Ergebnis in der Zeile `Plan-Reviewer:`.
 - **Denkstufe:** `Denkstufe: medium` (Standard) oder `Denkstufe: high – <Grund>`. high nur mit einem Grund, den der Plan belegt: neue Mechanik mit `/arch-challenge`, Migration mit Daten-Umbau, Auth- oder Sicherheits-Änderung, Fehlersuche ohne Reproduktion. Kein automatisches Hochstufen über Skill- oder Agenten-Frontmatter.
 - **Zustands-Matrix:** Enthält der Plan neue Bot-Texte, Knöpfe, Vorschläge oder Beispielsätze, steht die Matrix aus `/build-ui` §2 (*Zustands-Matrix vor jeder Vorlage*) im Plan, belegt statt angenommen und von der Prüfung Plan (`/review-plan`) gegengelesen; sonst „n/a“.

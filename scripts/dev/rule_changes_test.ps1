@@ -28,7 +28,7 @@ foreach ($c in @(
     $got = Get-RuleChangeClass $c.p $def
     Check "klasse '$($c.p)' = $(if ($c.w) { $c.w } else { 'keine' })" ($got -eq $c.w) $got
 }
-# Bis F1 sind die Unter-CLAUDE.md Zone; ohne den Uebergang waeren sie Wissen.
+# Die Unter-CLAUDE.md sind Zone, bis ihr backlog-Ausloeser in config/process.json erfuellt ist; ohne den Eintrag waeren sie Wissen.
 $copy = Get-ProcessDef; $copy.protected_zone.include = @($copy.protected_zone.include | Where-Object { $_.path -ne '*/**/CLAUDE.md' })
 Check 'unter_claude_md_ohne_uebergang_wissen' ((Get-RuleChangeClass 'scripts/CLAUDE.md' $copy) -eq 'knowledge') $null
 

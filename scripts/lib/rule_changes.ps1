@@ -9,8 +9,9 @@
 . (Join-Path $PSScriptRoot 'process.ps1')
 . (Join-Path $PSScriptRoot 'git_names.ps1')   # Get-GitDiffNameBytes, ConvertFrom-RuleNameList
 
-# 'zone' | 'knowledge' | $null. Zone geht vor (die Unter-CLAUDE.md sind bis F1 beides). Ein Pfad, den Test-ProtectedPath nicht lesen
-# kann (Punkt oder Leerzeichen am Ende, Doppelpunkt), zaehlt als Zone: im Zweifel sichtbar.
+# 'zone' | 'knowledge' | $null. Zone geht vor (die Unter-CLAUDE.md sind beides, bis ihr backlog-Ausloeser in config/process.json
+# erfuellt ist). Ein Pfad, den Test-ProtectedPath nicht lesen kann (Punkt oder Leerzeichen am Ende, Doppelpunkt), zaehlt als Zone:
+# im Zweifel sichtbar.
 function Get-RuleChangeClass([string]$Path, $Def) {
     $p = $Path -replace '\\', '/'
     $zone = try { Test-ProtectedPath $p $Def } catch { $true }

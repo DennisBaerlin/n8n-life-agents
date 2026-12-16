@@ -42,9 +42,8 @@ if ($Fingerprint) {
 if ($Shard -notmatch '^([1-9][0-9]*)/([1-9][0-9]*)$' -or [int]$Matches[1] -gt [int]$Matches[2]) { throw "Shard '$Shard' ungueltig (k/n mit 1 <= k <= n)." }
 $k = [int]$Matches[1]; $n = [int]$Matches[2]
 # Sekunden je Haken auf dem Windows-Runner (`- duration:` aus prek -v, prek-part-Protokolle), je Haken der groessere Wert
-# aus den ci-Laeufen 49885020897 und 49902459989: ein Wert aus nur einem Lauf kann um etwa ein Drittel schwanken. Haken unter
-# 5 s zaehlen 2. Nur fuer die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte Dauer
-# meldet job-budget.
+# aus zwei ci-Laeufen: ein Wert aus nur einem Lauf kann um etwa ein Drittel schwanken. Haken unter 5 s zaehlen 2. Nur fuer
+# die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte Dauer meldet job-budget.
 $Weight = @{
     'privacy-review-hook-test' = 410; 'privacy-lint-test' = 312; 'privacy-review-stamp-test' = 246
     'ratchet-guard-test' = 218; 'ps-lint' = 215; 'sprint-evidence-test' = 178; 'ui-text-review-stamp-test' = 171
@@ -57,7 +56,7 @@ $Weight = @{
     'watch-bounded-test' = 68; 'journal-test' = 67; 'preview-review-stamp-test' = 61; 'rule-changes-test' = 61
     'sprint-end-numbers-test' = 56; 'sqlfluff-lint' = 56; 'hook-filter-lint-test' = 50; 'capabilities-catalog' = 49
     'live-update-test' = 44; 'config-fallback-lint-test' = 43; 'ci-download-lint-test' = 42; 'layout-lint' = 41
-    'size-lint-test' = 38; 'substrate-reservation-test' = 37; 'account-label-lint-test' = 36
+    'size-lint-test' = 39; 'substrate-reservation-test' = 37; 'account-label-lint-test' = 36
     'rule-guards-test' = 33; 'workflow-run-test' = 33; 'run-watched-test' = 32; 'standin-lint-test' = 31
     'routine-check-test' = 30; 'session-hook-test' = 30; 'session-status-hook-test' = 30; 'workflow-lint' = 30
     'owner-rules-hook-test' = 29; 'skill-ref-lint-test' = 29; 'privacy-lint' = 28; 'contract-lint' = 27

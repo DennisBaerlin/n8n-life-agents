@@ -296,7 +296,7 @@ if ($cmd -match '\bgh\b' -and $cmd -match '\bpr\b') {
       . (Join-Path $PSScriptRoot '..\..\scripts\lib\owner_machine.ps1')
       if (-not (Test-OwnerMachine (Get-MainCheckoutRoot (Join-Path $PSScriptRoot '..\..')))) { $calls = @(); $loose = @() }
     }
-    if ($parseErrors.Count -gt 0-and ($calls.Count -gt 0 -or $loose.Count -gt 0)) { Out-Decision 'deny' ($textForm -f 'Befehl nicht zerlegbar, gh pr einzeln aufrufen') }
+    if ($parseErrors.Count -gt 0 -and ($calls.Count -gt 0 -or $loose.Count -gt 0)) { Out-Decision 'deny' ($textForm -f 'Befehl nicht zerlegbar, gh pr einzeln aufrufen') }
     if ($loose.Count -gt 0) { Out-Decision 'deny' ($textForm -f 'gh pr steht im Befehl, ohne als Aufruf lesbar zu sein') }
     $moves = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -match '^(cd|chdir|sl|pushd|Set-Location|Push-Location)$' }, $true)).Count
     foreach ($call in $calls) {

@@ -73,5 +73,5 @@ Die Schritte `end.1` bis `end.7` in ihrer Reihenfolge, mit diesen Werkzeugen (Fa
 1. `end.2`, `end.3`: `.\scripts\dev\sprint_end_numbers.ps1 -Record` und `.\scripts\dev\sprint_end_compare.ps1 -Record`.
 2. `end.4`: `/sprint-retro`.
 3. `end.5`: Gedächtnis, ohne eigenes Werkzeug.
-4. `end.6`: `.\scripts\dev\sprint_end_cleanup_card.ps1 -LeadId <eigene local_…-Kennung>` → eine Aufräum-Karte ohne die Leitung selbst. Nach dem Ja: Sessions archivieren, alle Ordner in einem Aufruf `.\scripts\dev\sprint_end_remove_worktree.ps1 -Path <ordner,…> -Remove` (Erlauben-Karte; ohne sie kein `-Remove`: sessions.md); übrige Zweige löschen; Zweige bei GitHub nur, wenn das Ja des Owners auf der Karte sie nennt. Danach `.\scripts\dev\docker_cleanup.ps1`, dann `-Apply`.
+4. `end.6`: `.\scripts\dev\sprint_end_cleanup_card.ps1 -LeadId <eigene local_…-Kennung>` → eine Aufräum-Karte ohne die Leitung selbst. Nach dem Ja: Sessions archivieren, alle Ordner in einem Aufruf `.\scripts\dev\sprint_end_remove_worktree.ps1 -Path <ordner,…> -Remove` (Erlauben-Karte: sessions.md; bei Fund kein `-Remove`); übrige Zweige löschen; Zweige bei GitHub nur, wenn das Ja des Owners auf der Karte sie nennt. Danach `.\scripts\dev\docker_cleanup.ps1`, dann `-Apply`.
 5. `end.7`: `.\scripts\dev\sprint_end_archive.ps1`, dann `.\scripts\dev\sprint_lead.ps1 -Abmelden`, Titel ohne `[Leitung]`, abpinnen.

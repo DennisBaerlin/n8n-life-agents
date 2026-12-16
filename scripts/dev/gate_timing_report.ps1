@@ -1,13 +1,13 @@
 ﻿#Requires -Version 7.6
 # gate_timing_report.ps1 -- Waechter fuer die Dauer der GitHub-Prueflaeufe: je Workflow der juengste abgeschlossene Lauf
 # (Wanduhr, laengster Job, Warten auf Maschinen) und Befunde gegen die letzten -Runs Laeufe (Urteile und Schwellen:
-# scripts/lib/gate_timing.ps1). Gedacht fuer die Leitung nach einem Push und fuer die Routine prozess-check; nur lesend
+# scripts/lib/gate_timing.ps1). Gedacht fuer die Leitung nach einem Push; nur lesend
 # gegen die GitHub-API, Token aus dem Git-Credential-Store. Teil-Laeufe (free-gates [Auswahl]) und abgebrochene Laeufe zaehlen nicht.
 #
 # Usage:  .\scripts\dev\gate_timing_report.ps1                                   # alle Workflows, letzte 8 Laeufe je Workflow
 #         .\scripts\dev\gate_timing_report.ps1 -Branch feat/s4-2026-11 -Runs 12 # nur Laeufe dieses Branches
 #         .\scripts\dev\gate_timing_report.ps1 -Workflows free-gates,genericity -LimitMin 10 -Factor 1.5 -QueueLimitMin 5
-#         .\scripts\dev\gate_timing_report.ps1 -Json                             # Zeiten + Befunde als JSON (fuer Routinen)
+#         .\scripts\dev\gate_timing_report.ps1 -Json                             # Zeiten + Befunde als JSON
 # Exit-Code = Anzahl Befunde (0 = alles im Rahmen); Fehler beim Abruf -> throw, Exit 1.
 param(
     [string[]]$Workflows,

@@ -320,6 +320,23 @@ function Save-SprintApproval([string]$MainRoot, [string]$Sprint, [string]$Paket,
     return [pscustomobject]$obj
 }
 
+# Tagebuch-Zeile zu einer geschriebenen Datei, bevor der Aufrufer etwas ausgibt: Select-Object -First beendet ein Skript an der
+# naechsten Ausgabezeile still. Rueckgabe: 0, oder 2 mit Meldung auf stderr ($Lost nennt, was schon steht). Der Aufrufer laedt
+# scripts/lib/journal.ps1.
+function Add-SprintJournalRow([string]$MainRoot, $Obj, [string]$Lost) {
+    $row = $false; $why = ''
+    try {
+        $null = Add-JournalEvidence -Main (Get-SprintMainRoot $MainRoot) -Obj $Obj
+        $row = $true
+    } catch {
+        $why = " $($_.Exception.Message)"
+    } finally {
+        # Auch bei Strg+C: finally laeuft dann ohne catch.
+        if (-not $row) { [Console]::Error.WriteLine("$Lost, Tagebuch-Zeile fehlt.$why Nachtragen: .\scripts\dev\journal_add.ps1 -Nachtragen.") }
+    }
+    return $(if ($row) { 0 } else { 2 })
+}
+
 # --- Pruefung vor dem Einspielen ---
 
 # Deckt die Kette einer Code-Pruefung den Kopf? Ende der Kette ohne offene Funde, danach keine Datei dieser Pruefung geaendert, die

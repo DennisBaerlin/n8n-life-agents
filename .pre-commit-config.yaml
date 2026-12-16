@@ -1792,6 +1792,15 @@ repos:
         pass_filenames: false
         files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(journal_add|journal_check|sprint_approval|sprint_evidence_test|sprint_evidence|sprint_merge_check|sprint_report|sprint_slot|sprint_way)|lib/(backlog|git_sandbox|glob|journal|merge_record|process_words|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
 
+      - id: sprint-approval-test
+        priority: 10
+        stages: [manual]
+        name: sprint_approval_test (the approval of a plan never stops half way - cut off call, failing diary line; throwaway repo, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_approval_test.ps1
+        pass_filenames: false
+        files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(journal_add|sprint_approval|sprint_approval_test)|lib/(backlog|git_sandbox|glob|journal|process_words|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
+
       - id: sprint-start-test
         priority: 10
         stages: [manual]

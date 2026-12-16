@@ -13,13 +13,14 @@
 #   -WortlautDatei  der Owner-Wortlaut als Datei, Byte fuer Byte uebernommen; nur CRLF wird LF, Leerzeilen am Ende fallen weg.
 #   -AufgabeDatei   Aufgabe mit "Fertig, wenn", als Datei.
 #   -Dateien        Komma-Liste repo-relativer Muster; eine Datei der geschuetzten Zone gilt nur einzeln genannt (ohne *).
+#                   -Dateien und -Zusatz nehmen 'a,b' wie a,b; nach der ersten Ausgabezeile ist schon alles geschrieben.
 #   -Zusatz         Komma-Liste aus den Skills der Gruppe build ohne build-feature (config/process.json), oder weglassen.
 # Usage: .\scripts\dev\sprint_brief.ps1 -Paket d1 -Rolle work_design -WortlautDatei <datei> -AufgabeDatei <datei> -Dateien 'scripts/dev/x.ps1,scripts/lib/x.ps1' [-Zusatz build-ui]
 #        .\scripts\dev\sprint_brief.ps1 -Extend -Paket d1 -Dateien 'scripts/dev/y.ps1'
 #        -MainRoot, -SessionId, -ProcessFile nur fuer den Test (scripts/dev/sprint_start_test.ps1).
 # Exit-Code 0 = Brief geschrieben; 1 = kein Brief (Grund auf stderr). 2 = fremde -SessionId ausserhalb des Tests, oder (-Extend) Brief
 # erweitert, aber Tagebuch-Zeile nicht geschrieben.
-param([switch]$Extend, [string]$Paket, [string]$Rolle, [string]$WortlautDatei, [string]$AufgabeDatei, [string]$Dateien, [string]$Zusatz,
+param([switch]$Extend, [string]$Paket, [string]$Rolle, [string]$WortlautDatei, [string]$AufgabeDatei, [string[]]$Dateien, [string[]]$Zusatz,
     [string]$MainRoot, [string]$SessionId = $env:CLAUDE_CODE_HOST_SESSION_ID, [string]$ProcessFile)
 
 $ErrorActionPreference = 'Stop'
@@ -37,11 +38,20 @@ try {
         $rx = '^' + [regex]::Escape("$($lead.sprint)-") + '(?<p>[a-z0-9][a-z0-9-]{0,11}) [0-9a-f]{12}\z'
         $prepared = @(Get-SprintCloseDiary $main 3>$null | Where-Object { $_.Art -ceq 'Einspielen' -and $_.Bezug -cmatch $rx } | ForEach-Object { [regex]::Match($_.Bezug, $rx).Groups['p'].Value } | Select-Object -Unique)
         $x = Expand-SprintBrief -MainRoot $MainRoot -SessionId $SessionId -Paket $Paket -Files @($Dateien) -Prepared $prepared -ProcessFile $ProcessFile
+        # Select-Object -First beendet das Skript an der ersten Ausgabezeile still: erst die Zeile schreiben, dann ausgeben.
+        $row = $false; $lost = ''
+        try {
+            $line = Add-JournalLine $main 'Extension' "$($x.Sprint)-$Paket" "$($x.Lead): $($x.New -join ', ')"
+            $row = $true
+        } catch { $lost = " ($($_.Exception.Message))" }
+        finally {
+            if (-not $row) { [Console]::Error.WriteLine("Tagebuch-Zeile fehlt$lost; der Brief ist erweitert. Die Lücke von Hand vermerken: .\scripts\dev\journal_add.ps1 -Art Gehakt -Text 'Extension $($x.Sprint)-$Paket ohne Zeile: $($x.New -join ', ')'") }
+        }
+        $code = if ($row) { 0 } else { 2 }
+        $global:LASTEXITCODE = $code
         Write-Output "Brief erweitert: $($x.Path) (neu: $($x.New -join ', '))."
-        try { $line = Add-JournalLine $main 'Extension' "$($x.Sprint)-$Paket" "$($x.Lead): $($x.New -join ', ')" }
-        catch { [Console]::Error.WriteLine("Tagebuch-Zeile fehlt ($($_.Exception.Message)); der Brief ist erweitert. Die Lücke von Hand vermerken: .\scripts\dev\journal_add.ps1 -Art Gehakt -Text 'Extension $($x.Sprint)-$Paket ohne Zeile: $($x.New -join ', ')'"); exit 2 }
-        Write-Output "Tagebuch: $line"
-        exit 0
+        if ($row) { Write-Output "Tagebuch: $line" }
+        exit $code
     }
     $a = @{ MainRoot = $MainRoot; SessionId = $SessionId; Paket = $Paket; Role = $Rolle; WortlautFile = $WortlautDatei
         AufgabeFile = $AufgabeDatei; Files = @($Dateien); Addons = @($Zusatz); ProcessFile = $ProcessFile }

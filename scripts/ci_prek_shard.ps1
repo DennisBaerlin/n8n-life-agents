@@ -43,7 +43,7 @@ if ($Shard -notmatch '^([1-9][0-9]*)/([1-9][0-9]*)$' -or [int]$Matches[1] -gt [i
 $k = [int]$Matches[1]; $n = [int]$Matches[2]
 # Sekunden je Haken auf dem Windows-Runner, gemessen (`- duration:` aus prek -v, alle sechs Teile des ci-Laufs 49885020897);
 # Haken unter 5 s zaehlen 2. Nur fuer die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte
-# Dauer meldet job-budget; zum Nachmessen die `- duration:`-Zeilen der prek-part-Protokolle eines Laufs uebernehmen.
+# Dauer meldet job-budget; Quelle der Werte sind die `- duration:`-Zeilen der prek-part-Protokolle eines Laufs.
 $Weight = @{
     'privacy-lint-test' = 312; 'privacy-review-hook-test' = 283; 'ratchet-guard-test' = 196; 'sprint-evidence-test' = 178
     'ui-text-review-stamp-test' = 160; 'sprint-end-cleanup-test' = 157; 'process-test' = 146; 'ps-lint' = 139; 'sprint-merge-test' = 136

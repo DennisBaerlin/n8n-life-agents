@@ -93,4 +93,4 @@ Neues Tool ⟹ Golden-Case (`contract_lint` 36) + „Not yet available"-Liste im
 
 ## Subagenten
 
-Delegieren lohnt nur für breites, paralleles Lesen, lange Rohausgaben. Ein frischer Prüfer (jede der sechs Prüfungen) bekommt Artefakt und Maßstab, nicht die Herleitung. Code-Suche → `Explore` (Sonnet); Agenten-Typen ohne Modell im Frontmatter bekommen ein explizites `model`.
+Delegieren lohnt nur für breites, paralleles Lesen, lange Rohausgaben. Ein frischer Prüfer (jede Prüfung) bekommt Artefakt und Maßstab, nicht die Herleitung. Code-Suche → `Explore` (Sonnet); Agenten-Typen ohne Modell im Frontmatter bekommen ein explizites `model`.

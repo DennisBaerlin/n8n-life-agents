@@ -165,12 +165,13 @@ BEGIN
 END $$;
 
 -- Dauerauftrag zwischen zwei eigenen Konten: ist das andere Konto inzwischen abgeglichen, bleibt dessen Skip stehen
--- (dort nicht mehr buchbar); nur die eigenen Zahlungen gelten wieder als offen, die Karte zaehlt nur sie
+-- (dort nicht mehr buchbar) und geht an den Abgleich des anderen Kontos ueber; nur die eigenen Zahlungen gelten wieder
+-- als offen, die Karte zaehlt nur sie. Danach das andere Konto zurueck: der Termin ist wieder offen.
 DO $$
 DECLARE
   d0 DATE := core.fn_today() - 70;
   dr DATE := core.fn_today() - 1;
-  v_a INT; v_b INT; v_tr INT; v_own INT; v_res JSONB; v_rec JSONB; v_tr_skips INT; v_own_skips INT;
+  v_a INT; v_b INT; v_tr INT; v_own INT; v_res JSONB; v_rec JSONB; v_rb JSONB; v_tr_skips INT; v_own_skips INT;
 BEGIN
   v_a := (finance.fn_create_account(jsonb_build_object('name', '__t_ru_ziel__', 'account_type', 'cash',
             'opening_balance', '500', 'opening_balance_date', d0::text))->>'account_id')::int;
@@ -188,8 +189,8 @@ BEGIN
   SELECT count(*) INTO v_tr_skips FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_tr;
   SELECT count(*) INTO v_own_skips FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_own;
   IF v_own_skips < 1 THEN RAISE EXCEPTION 'SETUP: keine eigenen Skips'; END IF;
-  v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_b, 'confirmed_balance', 760, 'reconciliation_date', dr::text));
-  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Abgleich Quelle: %', v_res; END IF;
+  v_rb := finance.fn_reconcile_account(jsonb_build_object('account_id', v_b, 'confirmed_balance', 760, 'reconciliation_date', dr::text));
+  IF (v_rb->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Abgleich Quelle: %', v_rb; END IF;
 
   v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'kind' IS DISTINCT FROM 'chat' THEN
@@ -202,7 +203,131 @@ BEGIN
             || CASE WHEN v_own_skips = 1 THEN '_one' ELSE '' END,
             'params', jsonb_build_object('n', v_own_skips))) THEN
     RAISE EXCEPTION 'FAIL Karte zaehlt nicht genau die wieder offenen Zahlungen (%): %', v_own_skips, v_res->'card_lines'; END IF;
-  RAISE NOTICE 'PASS Dauerauftrag vom abgeglichenen Konto bleibt uebersprungen, Karte zaehlt nur wieder offene';
+  IF (SELECT count(*) FROM finance.recurring_payment_skips s, finance.reconciliations r
+      WHERE r.id = (v_rb->>'reconciliation_id')::int AND s.recurring_payment_id = v_tr
+        AND r.skipped @> jsonb_build_array(jsonb_build_object('recurring_payment_id', v_tr, 'due_date', s.due_date)))
+     IS DISTINCT FROM v_tr_skips::bigint THEN
+    RAISE EXCEPTION 'FAIL: Skips nicht an den Abgleich des anderen Kontos uebergeben: %',
+      (SELECT skipped FROM finance.reconciliations WHERE id = (v_rb->>'reconciliation_id')::int); END IF;
+  RAISE NOTICE 'PASS Dauerauftrag vom abgeglichenen Konto bleibt uebersprungen und geht ueber, Karte zaehlt nur wieder offene';
+
+  -- A zurueck, dann B zurueck: der Termin ist wieder offen, B's Karte zaehlt ihn
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_b));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'kind' IS DISTINCT FROM 'chat' THEN
+    RAISE EXCEPTION 'FAIL Ruecknahme Quelle: %', v_res; END IF;
+  IF EXISTS (SELECT 1 FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_tr) THEN
+    RAISE EXCEPTION 'FAIL: Termin nach Ruecknahme beider Abgleiche noch uebersprungen'; END IF;
+  IF NOT v_res->'card_lines' @> jsonb_build_array(jsonb_build_object('value', 'finance.note.reconciliation_reopened'
+            || CASE WHEN v_tr_skips = 1 THEN '_one' ELSE '' END, 'params', jsonb_build_object('n', v_tr_skips))) THEN
+    RAISE EXCEPTION 'FAIL Karte der Quelle (%): %', v_tr_skips, v_res->'card_lines'; END IF;
+  RAISE NOTICE 'PASS beide Abgleiche zurueck: Termin wieder offen';
+END $$;
+
+-- Mehrere Abgleiche des anderen Kontos decken die Faelligkeit: der Skip geht an den fruehesten davon (sonst gaebe
+-- die Ruecknahme des juengeren ihn frei, obwohl der aeltere die Faelligkeit weiter bestaetigt)
+DO $$
+DECLARE
+  d0 DATE := core.fn_today() - 70;
+  dr DATE := core.fn_today() - 1;
+  v_a INT; v_b INT; v_tr INT; v_res JSONB; v_b1 JSONB; v_b2 JSONB; v_tr_skips INT;
+BEGIN
+  v_a := (finance.fn_create_account(jsonb_build_object('name', '__t_ru_ziel2__', 'account_type', 'cash',
+            'opening_balance', '500', 'opening_balance_date', d0::text))->>'account_id')::int;
+  v_b := (finance.fn_create_account(jsonb_build_object('name', '__t_ru_quelle2__', 'account_type', 'cash',
+            'opening_balance', '800', 'opening_balance_date', d0::text))->>'account_id')::int;
+  v_tr := finance.fn_add_recurring_payment(v_b, -25, 'Umbuchung Test', 1::smallint, 'month'::finance.schedule_unit, 3::smallint,
+            d0, d0, NULL, NULL, NULL);
+  UPDATE finance.recurring_payments SET target_account_id = v_a WHERE id = v_tr;
+  v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 500, 'reconciliation_date', dr::text));
+  SELECT count(*) INTO v_tr_skips FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_tr;
+  IF v_tr_skips < 1 THEN RAISE EXCEPTION 'SETUP: keine Skips des Dauerauftrags: %', v_res; END IF;
+  v_b1 := finance.fn_reconcile_account(jsonb_build_object('account_id', v_b, 'confirmed_balance', 790, 'reconciliation_date', dr::text));
+  v_b2 := finance.fn_reconcile_account(jsonb_build_object('account_id', v_b, 'confirmed_balance', 780, 'reconciliation_date', dr::text));
+  IF (v_b2->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP b2: %', v_b2; END IF;
+
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL Ruecknahme Ziel: %', v_res; END IF;
+  IF NOT (SELECT skipped FROM finance.reconciliations WHERE id = (v_b1->>'reconciliation_id')::int)
+         @> jsonb_build_array(jsonb_build_object('recurring_payment_id', v_tr)) THEN
+    RAISE EXCEPTION 'FAIL: Skip nicht am fruehesten deckenden Abgleich'; END IF;
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_b));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true
+     OR (SELECT count(*) FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_tr) IS DISTINCT FROM v_tr_skips::bigint THEN
+    RAISE EXCEPTION 'FAIL: juengerer Abgleich gab den Skip frei, der aeltere deckt ihn noch: %', v_res; END IF;
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_b));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true
+     OR EXISTS (SELECT 1 FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_tr) THEN
+    RAISE EXCEPTION 'FAIL: aelterer Abgleich gab den Skip nicht frei: %', v_res; END IF;
+  RAISE NOTICE 'PASS Skip am fruehesten deckenden Abgleich des anderen Kontos';
+END $$;
+
+-- Das andere Konto ist per Kontoauszug abgeglichen: der Skip geht an dessen Abgleich-Zeile, die Ruecknahme des
+-- Auszugs gibt ihn frei
+DO $$
+DECLARE
+  ps DATE := date_trunc('month', core.fn_today() - 60)::date;
+  pe DATE := (date_trunc('month', core.fn_today() - 60) + interval '1 month - 1 day')::date;
+  v_iban TEXT := 'DE29000000000000000029';
+  v_a INT; v_b INT; v_tr INT; v_res JSONB; v_stmt JSONB; v_stmt_id INT;
+BEGIN
+  v_a := (finance.fn_create_account(jsonb_build_object('name', '__t_ru_ziel3__', 'account_type', 'cash',
+            'opening_balance', '500', 'opening_balance_date', (ps - 1)::text))->>'account_id')::int;
+  v_b := (finance.fn_create_account(jsonb_build_object('name', '__t_ru_quelle3__', 'account_type', 'cash',
+            'account_number', v_iban, 'opening_balance', '200', 'opening_balance_date', (ps - 1)::text))->>'account_id')::int;
+  v_tr := finance.fn_add_recurring_payment(v_b, -25, 'Umbuchung Test', 1::smallint, 'month'::finance.schedule_unit, 3::smallint,
+            ps, ps, NULL, NULL, NULL);
+  UPDATE finance.recurring_payments SET target_account_id = v_a WHERE id = v_tr;
+  v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 500,
+             'reconciliation_date', (core.fn_today() - 1)::text));
+  IF NOT EXISTS (SELECT 1 FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_tr AND due_date = ps + 2) THEN
+    RAISE EXCEPTION 'SETUP: Termin im Auszugs-Monat nicht uebersprungen: %', v_res; END IF;
+  v_stmt := jsonb_build_object('account_number', v_iban, 'currency', 'EUR', 'period_start', ps, 'period_end', pe,
+              'opening_balance', 200, 'closing_balance', 170,
+              'lines', jsonb_build_array(jsonb_build_object('date', ps + 5, 'amount', -30, 'counterparty', 'Kiosk Test')));
+  v_res := finance.fn_statement_prepare(v_stmt);
+  v_res := finance.fn_apply_bank_statement(v_stmt || jsonb_build_object('fingerprint', v_res->>'fingerprint'));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP apply: %', v_res; END IF;
+  v_stmt_id := (v_res->>'statement_id')::int;
+
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true
+     OR NOT EXISTS (SELECT 1 FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_tr AND due_date = ps + 2)
+     OR NOT EXISTS (SELECT 1 FROM finance.reconciliations WHERE bank_statement_id = v_stmt_id
+                    AND skipped @> jsonb_build_array(jsonb_build_object('recurring_payment_id', v_tr, 'due_date', ps + 2))) THEN
+    RAISE EXCEPTION 'FAIL: Skip nicht an die Zeile des Auszugs uebergeben: %',
+      (SELECT jsonb_agg(r) FROM finance.reconciliations r WHERE account_id = v_b); END IF;
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_b));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'kind' IS DISTINCT FROM 'statement'
+     OR EXISTS (SELECT 1 FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_tr AND due_date = ps + 2) THEN
+    RAISE EXCEPTION 'FAIL: Ruecknahme des Auszugs gab den uebergebenen Skip nicht frei: %', v_res; END IF;
+  RAISE NOTICE 'PASS Skip an den Auszug des anderen Kontos uebergeben und mit ihm freigegeben';
+END $$;
+
+-- Zins-Termine zaehlen auf der Karte mit (fuer Laien auch Zahlungen)
+DO $$
+DECLARE
+  d0 DATE := core.fn_today() - 100;
+  dr DATE := core.fn_today() - 1;
+  v_a INT; v_rp INT; v_res JSONB; v_rec JSONB; v_n_rp INT; v_n_int INT;
+BEGIN
+  v_res := finance.fn_create_account(jsonb_build_object('name', '__t_ru_zins__', 'account_type', 'cash',
+             'opening_balance', '1000', 'opening_balance_date', d0::text, 'interest_rate', 2, 'interest_credit_unit', 'month',
+             'interest_credit_day_of_month', -1, 'interest_valid_from', d0::text));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Zinskonto: %', v_res; END IF;
+  v_a := (v_res->>'account_id')::int;
+  v_rp := finance.fn_add_recurring_payment(v_a, -15, 'Abo Zins Test', 1::smallint, 'month'::finance.schedule_unit, 4::smallint,
+            d0, d0, NULL, NULL, NULL);
+  v_rec := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 950, 'reconciliation_date', dr::text));
+  SELECT count(*) INTO v_n_rp FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_rp;
+  SELECT count(*) INTO v_n_int FROM finance.interest_skips WHERE account_id = v_a;
+  IF v_n_rp < 1 OR v_n_int < 1 THEN RAISE EXCEPTION 'SETUP: Skips Zahlung % / Zins %: %', v_n_rp, v_n_int, v_rec; END IF;
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true
+     OR EXISTS (SELECT 1 FROM finance.interest_skips WHERE account_id = v_a)
+     OR NOT v_res->'card_lines' @> jsonb_build_array(jsonb_build_object('value', 'finance.note.reconciliation_reopened',
+            'params', jsonb_build_object('n', v_n_rp + v_n_int))) THEN
+    RAISE EXCEPTION 'FAIL Karte zaehlt Zins-Termine nicht mit (% + %): %', v_n_rp, v_n_int, v_res->'card_lines'; END IF;
+  RAISE NOTICE 'PASS Zins-Termine zaehlen auf der Karte mit';
 END $$;
 
 -- Auszug, danach Chat-Abgleich am selben Tag: erst der Chat-Abgleich, dann der Auszug; Auszugs-Korrektur geschuetzt;

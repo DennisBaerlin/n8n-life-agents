@@ -10,8 +10,8 @@
 --   Chat-Abgleich (kind chat, auch Sammel-Abgleich): Stand davor exakt aus der Zeile (auch NULL), genau ihre Skips weg,
 --   Zeile weg, dann die Korrekturbuchung ueber fn_void_transaction (Reihenfolge wegen FK RESTRICT).
 --   Rueckfall ohne Zeilen (Sicherung von vor der Abgleich-Liste): der juengste Auszug wie oben.
---   Skips beider Arten: ein Skip eines Dauerauftrags zwischen zwei Konten bleibt, wenn das andere Konto an dessen
---   Faelligkeit abgeglichen ist (dort steckt das Vorkommen im bestaetigten Stand und ist nicht mehr buchbar).
+--   Skips beider Arten gibt fn_reconciliation_release_skips frei (Dauerauftrag zwischen zwei Konten: Uebergabe an
+--   den Abgleich des anderen Kontos, Grenze Monatsrand dort); beim Auszug auch die an seine Zeilen uebergebenen.
 --   Void-Schutz: liegt ein Transfer-Bein dieses Auszugs auf einem anderen Konto, das an dessen Datum schon abgeglichen
 --   ist (dessen Auszug kam danach), -> {ok:false, code:'partner_reconciled', account, account_label} ohne Write (erst dort
 --   zuruecknehmen).
@@ -49,6 +49,7 @@ DECLARE
     v_until DATE;
     v_card  JSONB := '[]'::jsonb;
     v_open  INT;
+    v_rows_skipped JSONB;
 BEGIN
     PERFORM 1 FROM finance.account_balances WHERE account_id = v_acct FOR UPDATE;
     SELECT * INTO v_rec FROM finance.reconciliations WHERE account_id = v_acct ORDER BY id DESC LIMIT 1;
@@ -71,16 +72,7 @@ BEGIN
                        || v_rec.reconciled_at || '); it cannot be taken back on its own.');
         END IF;
         BEGIN
-            DELETE FROM finance.recurring_payment_skips s
-            USING jsonb_array_elements(v_rec.skipped) x, finance.recurring_payments rp
-            WHERE x ? 'recurring_payment_id' AND rp.id = s.recurring_payment_id
-              AND s.recurring_payment_id = (x->>'recurring_payment_id')::int AND s.due_date = (x->>'due_date')::date
-              AND finance.fn_reconciled_reason(CASE WHEN rp.account_id = v_acct THEN rp.target_account_id ELSE rp.account_id END,
-                                               s.due_date) IS NULL;
-            GET DIAGNOSTICS v_open = ROW_COUNT;
-            DELETE FROM finance.interest_skips s
-            USING jsonb_array_elements(v_rec.skipped) x
-            WHERE x ? 'interest_period_end' AND s.account_id = v_acct AND s.period_end = (x->>'interest_period_end')::date;
+            v_open := finance.fn_reconciliation_release_skips(v_acct, v_rec.skipped);
             UPDATE finance.accounts
             SET last_reconciled_balance = v_rec.prev_last_reconciled_balance,
                 last_reconciled_at      = v_rec.prev_last_reconciled_at
@@ -150,8 +142,10 @@ BEGIN
     END IF;
 
     BEGIN
-        -- erst die Zeilen (sie schuetzen die Korrekturbuchungen per FK RESTRICT), dann die Buchungen
-        DELETE FROM finance.reconciliations WHERE bank_statement_id = v_s.id;
+        -- erst die Zeilen (sie schuetzen die Korrekturbuchungen per FK RESTRICT), dann die Buchungen; ihre Skips enthalten
+        -- auch die vom anderen Konto uebergebenen
+        WITH d AS (DELETE FROM finance.reconciliations WHERE bank_statement_id = v_s.id RETURNING skipped)
+        SELECT COALESCE(jsonb_agg(e), '[]'::jsonb) INTO v_rows_skipped FROM d, jsonb_array_elements(d.skipped) e;
         LOOP
             SELECT id INTO v_tx FROM finance.transactions WHERE bank_statement_id = v_s.id ORDER BY id DESC LIMIT 1;
             EXIT WHEN v_tx IS NULL;
@@ -163,15 +157,7 @@ BEGIN
             v_tx := NULL;
         END LOOP;
 
-        DELETE FROM finance.recurring_payment_skips s
-        USING jsonb_array_elements(v_s.skipped) x, finance.recurring_payments rp
-        WHERE x ? 'recurring_payment_id' AND rp.id = s.recurring_payment_id
-          AND s.recurring_payment_id = (x->>'recurring_payment_id')::int AND s.due_date = (x->>'due_date')::date
-          AND finance.fn_reconciled_reason(CASE WHEN rp.account_id = v_acct THEN rp.target_account_id ELSE rp.account_id END,
-                                           s.due_date) IS NULL;
-        DELETE FROM finance.interest_skips s
-        USING jsonb_array_elements(v_s.skipped) x
-        WHERE x ? 'interest_period_end' AND s.account_id = v_acct AND s.period_end = (x->>'interest_period_end')::date;
+        PERFORM finance.fn_reconciliation_release_skips(v_acct, v_s.skipped || v_rows_skipped);
         DELETE FROM finance.recurring_payment_keys WHERE id = ANY(v_s.learned_key_ids);
 
         UPDATE finance.accounts
@@ -189,5 +175,55 @@ BEGIN
         'confirmed_until_after', finance.fn_account_confirmed_until(v_acct),
         'effective', CASE WHEN v_rec.id IS NOT NULL THEN jsonb_build_object('reconciliation_id', v_rec.id)
                           ELSE jsonb_build_object('bank_statement_id', v_s.id) END);
+END;
+$$;
+
+-- ============================================================
+-- fn_reconciliation_release_skips (ATOMIC WRITE, Hilfs-fn von fn_void_bank_statement) -- Skips eines zurueckgenommenen Abgleichs freigeben
+--   Loescht die Skips der Liste p_skipped (Handles wie fn_reconcile_account.skipped) des Kontos p_account_id.
+--   Ein Skip eines Dauerauftrags zwischen zwei Konten bleibt, wenn das andere Konto an der Faelligkeit abgeglichen ist
+--   (dort steckt das Vorkommen im bestaetigten Stand und ist nicht mehr buchbar). Er geht an den fruehesten Abgleich des
+--   anderen Kontos ueber, der die Faelligkeit abdeckt (reconciliations.skipped): dessen Ruecknahme gibt ihn frei, ein
+--   juengerer dort nicht, solange der fruehere die Faelligkeit weiter bestaetigt. Hat das andere Konto keine solche
+--   Zeile (Sicherung von vor der Abgleich-Liste, Altbestand), bleibt der Skip stehen.
+--   Bewusste Grenze: geprueft wird die Faelligkeit, nicht das Buchungsdatum. Ist ein Termin am Stichtag des anderen
+--   Kontos faellig und wird erst danach abgebucht (Monatsrand), bleibt er uebersprungen.
+--   Eingabe: p_account_id, p_skipped (jsonb-Array).
+--   RUECKGABE: int, Anzahl wieder offener Termine (Zahlungen und Zinsen).
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_reconciliation_release_skips(p_account_id int, p_skipped jsonb)
+RETURNS int LANGUAGE plpgsql AS $$
+DECLARE
+    k   RECORD;
+    v_n INT := 0;
+    v_i INT;
+BEGIN
+    FOR k IN
+        SELECT DISTINCT s.recurring_payment_id, s.due_date,
+               CASE WHEN rp.account_id = p_account_id THEN rp.target_account_id ELSE rp.account_id END AS other_id
+        FROM jsonb_array_elements(p_skipped) x
+        JOIN finance.recurring_payment_skips s ON s.recurring_payment_id = (x->>'recurring_payment_id')::int
+                                              AND s.due_date = (x->>'due_date')::date
+        JOIN finance.recurring_payments rp ON rp.id = s.recurring_payment_id
+        WHERE x ? 'recurring_payment_id'
+    LOOP
+        IF k.other_id IS NOT NULL AND finance.fn_reconciled_reason(k.other_id, k.due_date) IS NOT NULL THEN
+            UPDATE finance.reconciliations
+            SET skipped = skipped || jsonb_build_array(jsonb_build_object('recurring_payment_id', k.recurring_payment_id,
+                                                                          'due_date', k.due_date))
+            WHERE id = (SELECT r.id FROM finance.reconciliations r
+                        WHERE r.account_id = k.other_id AND r.reconciled_at >= k.due_date ORDER BY r.id LIMIT 1);
+        ELSE
+            DELETE FROM finance.recurring_payment_skips
+            WHERE recurring_payment_id = k.recurring_payment_id AND due_date = k.due_date;
+            v_n := v_n + 1;
+        END IF;
+    END LOOP;
+    DELETE FROM finance.interest_skips s
+    USING (SELECT DISTINCT (x->>'interest_period_end')::date AS pe FROM jsonb_array_elements(p_skipped) x
+           WHERE x ? 'interest_period_end') i
+    WHERE s.account_id = p_account_id AND s.period_end = i.pe;
+    GET DIAGNOSTICS v_i = ROW_COUNT;
+    RETURN v_n + v_i;
 END;
 $$;

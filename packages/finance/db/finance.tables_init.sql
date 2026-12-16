@@ -2368,7 +2368,8 @@ CREATE INDEX IF NOT EXISTS idx_transactions_bank_statement ON finance.transactio
 -- RECONCILIATIONS (Ruecknahme eines Kontoabgleichs)
 -- Eine Zeile je bestaetigtem Kontostand (fn_reconcile_account: Chat, Sammel-Abgleich, Kontoauszug). Provenienz-
 -- Schnappschuss (Ausnahme (c), .claude/rules/sql.md; Stempel = created_at): Stand davor, die von diesem Lauf
--- gesetzten Skips und die Korrekturbuchung. fn_void_bank_statement nimmt die juengste Zeile eines Kontos zurueck.
+-- gesetzten (oder ihm uebergebenen) Skips und die Korrekturbuchung. fn_void_bank_statement nimmt die juengste Zeile
+-- eines Kontos zurueck.
 -- reconciliation_tx_id RESTRICT: Eine Korrekturbuchung, auf die eine Zeile zeigt, ist nicht loeschbar; RESTRICT prueft
 -- sofort je Anweisung, Zeile bzw. Verweis muss also vor der Buchung weg sein.
 -- ============================================================
@@ -2387,13 +2388,13 @@ CREATE TABLE IF NOT EXISTS finance.reconciliations (
     CONSTRAINT finance_reconciliations_prev_chk
         CHECK (prev_known OR (prev_last_reconciled_at IS NULL AND prev_last_reconciled_balance IS NULL))
 );
-COMMENT ON TABLE finance.reconciliations IS 'Ein bestaetigter Kontostand je Zeile (Ruecknahme-Schnappschuss); mit bank_statement_id gelten Stand davor und Skips des Auszugs.';
+COMMENT ON TABLE finance.reconciliations IS 'Ein bestaetigter Kontostand je Zeile (Ruecknahme-Schnappschuss); mit bank_statement_id gilt der Stand davor des Auszugs, frei werden Skips von Auszug und Zeile.';
 COMMENT ON COLUMN finance.reconciliations.confirmed_balance IS
     'Bestaetigter Saldo am reconciled_at. NULL nur bei nachgetragenen Zeilen (V047), deren Saldo nie gespeichert war.';
 COMMENT ON COLUMN finance.reconciliations.prev_known IS
     'false = nachgetragene Zeile ohne gemerkten Stand davor: Korrektur geschuetzt, Abgleich nicht ruecknehmbar.';
 COMMENT ON COLUMN finance.reconciliations.skipped IS
-    'Genau die Skips, die dieser Abgleich gesetzt hat ([{recurring_payment_id, due_date}]); die Ruecknahme loescht nur sie.';
+    'Die Skips, die die Ruecknahme freigibt: von diesem Abgleich gesetzte und vom Abgleich eines anderen Kontos uebergebene (fn_reconciliation_release_skips).';
 CREATE INDEX IF NOT EXISTS idx_reconciliations_account ON finance.reconciliations (account_id, id);
 CREATE INDEX IF NOT EXISTS idx_reconciliations_statement ON finance.reconciliations (bank_statement_id)
     WHERE bank_statement_id IS NOT NULL;

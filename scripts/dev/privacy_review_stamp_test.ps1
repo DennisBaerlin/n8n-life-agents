@@ -58,11 +58,11 @@ function Get-StampCount { @(Get-ChildItem $stampDir -Filter '*.json' -ErrorActio
 function Get-Verdict([string]$Command, [string]$Tool = 'PowerShell') {
     $payload = @{ tool_name = $Tool; tool_input = @{ command = $Command }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
     $out = [string](Invoke-HookProcess -Hook $hook -Payload $payload -Tool $Tool -WorkingDirectory $sandbox)
-    if ($out -notmatch '"permissionDecision":"deny"') { return 'frei' }
-    if ($out -match 'ANFRAGE OHNE PRUEFSTEMPEL') { return 'stempel' }
+    if ($out -notmatch '"permissionDecision":"deny"') { return 'allow' }
+    if ($out -match 'ANFRAGE OHNE PRUEFSTEMPEL') { return 'stamp' }
     if ($out -match 'ANFRAGE NICHT ABLESBAR') { return 'form' }
     if ($out -match 'PERSOENLICHE DATEN') { return 'lint' }
-    return 'sonst'
+    return 'other'
 }
 function Assert-Verdict([string]$Name, [string]$Expected, [string]$Command, [string]$Tool = 'PowerShell') {
     $v = Get-Verdict $Command $Tool
@@ -90,7 +90,7 @@ Assert-True 'Wort im Titel: Exit 1'              ((Invoke-Stamp @('-Title', 'Zau
 Assert-True 'Wort-Filter rot: kein Stempel'      ((Get-StampCount) -eq 0)
 Assert-True 'fehlende Datei: Exit 2'             ((Invoke-Stamp @('-Title', $title, '-BodyFile', (Join-Path $sandbox 'gibtsnicht.md'))) -eq 2)
 Assert-True '-Check ohne Titel und Text: Exit 2' ((Invoke-Stamp @('-Check')) -eq 2)
-$review = Join-Path $sandbox '.local\pruef.txt'
+$review = Join-Path $sandbox '.local\review.txt'
 Assert-True '-OutFile: Exit 0'                   ((Invoke-Stamp @('-Title', $title, '-BodyFile', $body, '-OutFile', $review)) -eq 0)
 $seen = if (Test-Path $review) { [System.IO.File]::ReadAllText($review, $u8) } else { '' }
 Assert-True 'Pruef-Text nennt Titel und Text'    ($seen.Contains($title) -and $seen.Contains('Zweite Zeile.'))
@@ -98,31 +98,31 @@ Assert-True '-OutFile setzt keinen Stempel'      ((Get-StampCount) -eq 0)
 
 Write-Host 'Anfrage oeffnen:'
 Reset-Stamps
-Assert-Verdict 'ohne Stempel gesperrt'           'stempel' $create
-Assert-Verdict 'ohne Stempel, Bash'              'stempel' $create 'Bash'
-Assert-Verdict 'Alias new'                       'stempel' "gh pr new --title '$title' --body-file .local/body.md"
-Assert-Verdict 'Bash-Variable davor'             'stempel' "GH_TOKEN=x gh pr create --title '$title' --body-file .local/body.md" 'Bash'
-Assert-Verdict 'gh.exe mit Pfad'                 'stempel' "& 'C:\tools\gh.exe' pr create --title '$title' --body-file .local/body.md"
-Assert-Verdict '-R zwischen gh und pr'           'stempel' "gh -R o/r pr create --title '$title' --body-file .local/body.md"
+Assert-Verdict 'ohne Stempel gesperrt'           'stamp' $create
+Assert-Verdict 'ohne Stempel, Bash'              'stamp' $create 'Bash'
+Assert-Verdict 'Alias new'                       'stamp' "gh pr new --title '$title' --body-file .local/body.md"
+Assert-Verdict 'Bash-Variable davor'             'stamp' "GH_TOKEN=x gh pr create --title '$title' --body-file .local/body.md" 'Bash'
+Assert-Verdict 'gh.exe mit Pfad'                 'stamp' "& 'C:\tools\gh.exe' pr create --title '$title' --body-file .local/body.md"
+Assert-Verdict '-R zwischen gh und pr'           'stamp' "gh -R o/r pr create --title '$title' --body-file .local/body.md"
 $null = Invoke-Stamp @('-Title', $title, '-BodyFile', $body)
-Assert-Verdict 'mit Stempel frei'                'frei' $create
-Assert-Verdict 'mit Stempel frei, Bash'          'frei' $create 'Bash'
-Assert-Verdict 'Kurz-Schalter -t -F frei'        'frei' "gh pr create -t '$title' -F .local/body.md"
-Assert-Verdict '--title= und --body-file= frei'  'frei' "gh pr create --title='$title' --body-file=.local/body.md"
-Assert-Verdict 'Titel in doppelten Zeichen frei' 'frei' "gh pr create --title `"$title`" --body-file .local/body.md"
-Assert-Verdict 'Bash-Zeilenumbruch frei'         'frei' "gh pr create \`n  --title '$title' \`n  --body-file .local/body.md" 'Bash'
+Assert-Verdict 'mit Stempel frei'                'allow' $create
+Assert-Verdict 'mit Stempel frei, Bash'          'allow' $create 'Bash'
+Assert-Verdict 'Kurz-Schalter -t -F frei'        'allow' "gh pr create -t '$title' -F .local/body.md"
+Assert-Verdict '--title= und --body-file= frei'  'allow' "gh pr create --title='$title' --body-file=.local/body.md"
+Assert-Verdict 'Titel in doppelten Zeichen frei' 'allow' "gh pr create --title `"$title`" --body-file .local/body.md"
+Assert-Verdict 'Bash-Zeilenumbruch frei'         'allow' "gh pr create \`n  --title '$title' \`n  --body-file .local/body.md" 'Bash'
 # Die feste Form der Leitung wird woertlich aus docs/reference/sessions.md gelesen (Release-Ablauf 6): sperrt sie, steht jede Anfrage.
 $doc = [System.IO.File]::ReadAllText((Join-Path $repo 'docs\reference\sessions.md'), $u8)
 $leadForm = [regex]::Match($doc, '`([^`]*gh pr create --base main --head <zweig> --title <titel>[^`]*)`').Groups[1].Value
 Assert-True 'feste Form der Leitung in sessions.md gefunden' ($leadForm.Contains('<titel>') -and $leadForm.Contains('<datei>'))
 function Get-LeadCommand([string]$TitleArg, [string]$FileArg) { $leadForm.Replace('<zweig>', 'feat/a').Replace('<titel>', $TitleArg).Replace('<datei>', $FileArg) }
-Assert-Verdict 'feste Form der Leitung frei'     'frei' (Get-LeadCommand "'$title'" '.local/body.md')
-Assert-Verdict 'feste Form, voller Pfad frei'    'frei' (Get-LeadCommand "`"$title`"" "'$body'")
-Assert-Verdict 'feste Form, anderer Titel'       'stempel' (Get-LeadCommand "'anders'" '.local/body.md')
-Assert-Verdict 'anderer Titel gesperrt'          'stempel' "gh pr create --title 'anders' --body-file .local/body.md"
-Assert-Verdict 'anderer Text gesperrt'           'stempel' "gh pr create --title '$title' --body-file .local/other.md"
+Assert-Verdict 'feste Form der Leitung frei'     'allow' (Get-LeadCommand "'$title'" '.local/body.md')
+Assert-Verdict 'feste Form, voller Pfad frei'    'allow' (Get-LeadCommand "`"$title`"" "'$body'")
+Assert-Verdict 'feste Form, anderer Titel'       'stamp' (Get-LeadCommand "'anders'" '.local/body.md')
+Assert-Verdict 'anderer Titel gesperrt'          'stamp' "gh pr create --title 'anders' --body-file .local/body.md"
+Assert-Verdict 'anderer Text gesperrt'           'stamp' "gh pr create --title '$title' --body-file .local/other.md"
 Write-SandboxFile '.local\body.md' "Erste Zeile.`nGeaendert.`n"
-Assert-Verdict 'geaenderte Datei gesperrt'       'stempel' $create
+Assert-Verdict 'geaenderte Datei gesperrt'       'stamp' $create
 Write-SandboxFile '.local\body.md' "Erste Zeile.`nZweite Zeile.`n"
 
 Write-Host 'Nicht sicher ablesbar:'
@@ -138,17 +138,17 @@ Assert-Verdict 'Titel mit doppeltem Apostroph'   'form' "gh pr create --title 'i
 Assert-Verdict 'Titel doppelt'                   'form' "$create --title 'anders'"
 Assert-Verdict 'zusammengezogene Kurz-Schalter'  'form' "gh pr create -dt '$title' -F .local/body.md"
 Assert-Verdict 'angehaengter Titel'              'form' "gh pr create -t'$title' -F .local/body.md"
-Assert-Verdict 'angehaengte Datei zaehlt'        'stempel' "gh pr create --title '$title' -F.local/other.md" 'Bash'
+Assert-Verdict 'angehaengte Datei zaehlt'        'stamp' "gh pr create --title '$title' -F.local/other.md" 'Bash'
 Assert-Verdict 'Datei vorher geaendert'          'form' "Set-Content .local/body.md 'x'; $create"
 Assert-Verdict 'Befehl nicht zerlegbar'          'form' "if true; then gh pr create --title '$title' --body-file .local/body.md; fi" 'Bash'
 Assert-Verdict 'Ausgabe in Bash-Variable'        'form' "url=`$(gh pr create --title '$title' --body-file .local/body.md)" 'Bash'
 Assert-Verdict 'Ausgabe in Anfuehrungszeichen'   'form' "url=`"`$(gh pr create --fill)`"" 'Bash'
-Assert-Verdict 'Ausgabe in PS-Variable frei'     'frei' "`$url=`$(gh pr create --title '$title' --body-file .local/body.md)"
-Assert-Verdict 'Heredoc-Text ist kein Aufruf'    'frei' "git commit -m `"`$(cat <<'EOF'`ngh pr create braucht jetzt einen Stempel.`nEOF`n)`"" 'Bash'
+Assert-Verdict 'Ausgabe in PS-Variable frei'     'allow' "`$url=`$(gh pr create --title '$title' --body-file .local/body.md)"
+Assert-Verdict 'Heredoc-Text ist kein Aufruf'    'allow' "git commit -m `"`$(cat <<'EOF'`ngh pr create braucht jetzt einen Stempel.`nEOF`n)`"" 'Bash'
 Assert-Verdict 'Verzeichniswechsel, relativ'     'form' "Set-Location .local; $create"
-Assert-Verdict 'Verzeichniswechsel, voll frei'   'frei' "cd .local; gh pr create --title '$title' --body-file '$body'"
+Assert-Verdict 'Verzeichniswechsel, voll frei'   'allow' "cd .local; gh pr create --title '$title' --body-file '$body'"
 Assert-Verdict 'Datei-Variable wird beschrieben' 'form' "`$f = '.local/body.md'; Set-Content `$f 'x'; gh pr create --title '$title' --body-file `$f"
-Assert-Verdict '--help frei'                     'frei' 'gh pr create --help'
+Assert-Verdict '--help frei'                     'allow' 'gh pr create --help'
 
 Write-Host 'Nur die klare Form:'
 $null = Invoke-Stamp @('-Title', $title, '-BodyFile', $body)
@@ -163,61 +163,71 @@ Assert-Verdict 'Zweig aus Variable'              'form' "gh pr create --head `$b
 Assert-Verdict 'Argumente per Splat'             'form' 'gh pr edit 5 @a'
 Assert-Verdict 'Argumente per Bash-Array'        'form' 'gh pr edit 5 "${args[@]}"' 'Bash'
 Assert-Verdict 'Unterausdruck als Argument'      'form' 'gh pr edit 5 $(Get-Date)'
-Assert-Verdict 'Zitat mit Bash-Umleitung frei'   'frei' 'grep -c "gh pr create" < .local/body.md' 'Bash'
+Assert-Verdict 'Zitat mit Bash-Umleitung frei'   'allow' 'grep -c "gh pr create" < .local/body.md' 'Bash'
 Assert-Verdict 'Nennung im Kommentar'            'form' 'gh pr view 5 # gh pr create'
 Assert-Verdict 'Komma-Liste ohne Zeichen'        'form' 'gh pr edit 5 --add-label bug,docs'
-Assert-Verdict 'Komma-Liste zitiert frei'        'frei' "gh pr edit 5 --add-label 'bug,docs'"
+Assert-Verdict 'Komma-Liste zitiert frei'        'allow' "gh pr edit 5 --add-label 'bug,docs'"
 Assert-Verdict 'Rest hinter --%'                 'form' 'gh pr edit 5 --% --title x'
 Assert-Verdict 'Verb in Anfuehrungszeichen'      'form' 'gh pr "create" --fill'
 Assert-Verdict 'Backtick in doppelten Zeichen'   'form' 'echo "`gh pr create --fill`"' 'Bash'
 Assert-Verdict 'Meldung nennt die feste Form'    'form' 'gh pr create --fill'
 Assert-Verdict 'mehrzeiliges --body='            'form' "gh pr edit 5 --body='eins`nzwei'"
-Assert-Verdict 'mehrzeiliges --title='           'stempel' "gh pr edit 5 --title='eins`nzwei'"
+Assert-Verdict 'mehrzeiliges --title='           'stamp' "gh pr edit 5 --title='eins`nzwei'"
 Assert-Verdict 'Schalter in Anfuehrungszeichen'  'form' "gh pr edit 5 '--body' 'kurz'"
 Assert-Verdict 'Schalter in doppelten Zeichen'   'form' 'gh pr edit 5 "--title=x"'
 Assert-Verdict 'Titel aus zwei Stuecken, Bash'   'form' "gh pr create --title '$title'`" mehr`" --body-file .local/body.md" 'Bash'
 Assert-Verdict 'Titel mit Bash-Apostroph'        'form' "gh pr create --title '$title'\''x' --body-file .local/body.md" 'Bash'
 Assert-Verdict 'Muster als Wert, Bash'           'form' 'gh pr edit 5 --add-label *' 'Bash'
 Assert-Verdict 'Heredoc ohne Zeichen fuehrt aus' 'form' "cat <<EOF`n`$(gh pr create --fill)`nEOF" 'Bash'
-Assert-Verdict 'Windows-Pfad nackt, PowerShell'  'frei' "gh pr create --title '$title' --body-file .local\body.md"
+Assert-Verdict 'Windows-Pfad nackt, PowerShell'  'allow' "gh pr create --title '$title' --body-file .local\body.md"
 Assert-Verdict 'Windows-Pfad nackt, Bash'        'form' "gh pr create --title '$title' --body-file .local\body.md" 'Bash'
+Assert-Verdict 'Bash-Apostroph verschiebt Zitat' 'form' "echo 'the users'\'' ' && gh pr create --fill" 'Bash'
+Assert-Verdict 'Backslash-Zeichen als Zitat'     'form' 'echo \"; gh pr create --fill; echo \"' 'Bash'
+Assert-Verdict 'typografische Zeichen, Bash'     'form' "echo don$([char]0x2019)t; gh pr create --fill; echo it$([char]0x2019)s" 'Bash'
+Assert-Verdict 'Heredoc-Apostroph, kein Zitat'   'form' "cat <<EOF`ndon't`nEOF`ngh pr create --fill`necho it's" 'Bash'
+Assert-Verdict 'Zitat ohne Maskierung, Bash frei' 'allow' 'echo "gh pr create"' 'Bash'
 $denied = [string](Invoke-HookProcess -Hook $hook -Payload (@{ tool_name = 'PowerShell'; tool_input = @{ command = 'gh pr create --fill' }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5) -Tool 'PowerShell' -WorkingDirectory $sandbox)
 Assert-True 'Meldung: Befehl der festen Form'    ($denied.Contains('gh pr create --base main --head'))
 
 Write-Host 'Anfrage aendern:'
 Reset-Stamps
-Assert-Verdict 'Titel und Text ohne Stempel'     'stempel' "gh pr edit 5 --title '$title' --body-file .local/body.md"
-Assert-Verdict 'nur Titel ohne Stempel'          'stempel' "gh pr edit 5 --title '$title'"
-Assert-Verdict 'nur Text ohne Stempel'           'stempel' 'gh pr edit 5 --body-file .local/body.md'
+Assert-Verdict 'Titel und Text ohne Stempel'     'stamp' "gh pr edit 5 --title '$title' --body-file .local/body.md"
+Assert-Verdict 'nur Titel ohne Stempel'          'stamp' "gh pr edit 5 --title '$title'"
+Assert-Verdict 'nur Text ohne Stempel'           'stamp' 'gh pr edit 5 --body-file .local/body.md'
 Assert-Verdict '--body beim Aendern'             'form' "gh pr edit 5 --body 'kurz'"
-Assert-Verdict 'ohne Titel und Text frei'        'frei' 'gh pr edit 5 --add-label bug --add-reviewer jemand'
-Assert-Verdict 'Basis -B ist kein Text'          'frei' 'gh pr edit 5 -B main'
+Assert-Verdict 'ohne Titel und Text frei'        'allow' 'gh pr edit 5 --add-label bug --add-reviewer jemand'
+Assert-Verdict 'Basis -B ist kein Text'          'allow' 'gh pr edit 5 -B main'
 $null = Invoke-Stamp @('-Title', $title)
-Assert-Verdict 'nur Titel mit Stempel frei'      'frei' "gh pr edit 5 --title '$title'"
-Assert-Verdict 'Text dazu braucht eigenen'       'stempel' "gh pr edit 5 --title '$title' --body-file .local/body.md"
+Assert-Verdict 'nur Titel mit Stempel frei'      'allow' "gh pr edit 5 --title '$title'"
+Assert-Verdict 'Text dazu braucht eigenen'       'stamp' "gh pr edit 5 --title '$title' --body-file .local/body.md"
 $null = Invoke-Stamp @('-BodyFile', $body)
-Assert-Verdict 'nur Text mit Stempel frei'       'frei' 'gh pr edit https://github.com/o/r/pull/5 --body-file .local/body.md'
-Assert-Verdict 'neuer Titel braucht neuen'       'stempel' "gh pr edit 5 --title 'neu'"
-Assert-Verdict 'Lesen daneben: ohne Stempel'     'stempel' "gh pr view 5; gh pr edit 5 --title 'neu'"
+Assert-Verdict 'nur Text mit Stempel frei'       'allow' 'gh pr edit https://github.com/o/r/pull/5 --body-file .local/body.md'
+$null = Invoke-Stamp @('-Title', $title, '-BodyFile', $body)
+Assert-Verdict 'Titel und Text mit Stempel frei' 'allow' "gh pr edit 5 --title '$title' --body-file .local/body.md"
+Assert-Verdict 'neuer Titel braucht neuen'       'stamp' "gh pr edit 5 --title 'neu'"
+Assert-Verdict 'Lesen daneben: ohne Stempel'     'stamp' "gh pr view 5; gh pr edit 5 --title 'neu'"
 
 Write-Host 'Wort-Filter bleibt davor:'
 Assert-Verdict 'Wort im Text'                    'lint' "gh pr create --title '$title' --body-file .local/word.md"
 Assert-Verdict 'Wort im Titel neben Lesebefehl'  'lint' "gh pr view 5; gh pr edit 5 --title 'Zauberwort'"
 Assert-Verdict 'Wort in gh api neben Lesebefehl' 'lint' 'gh pr view 5; gh api repos/o/r/issues -f title=Zauberwort'
+Assert-Verdict 'Wort in Datei neben gh api'      'lint' 'gh pr view 5; gh api repos/o/r/pulls/5; gh issue comment 5 --body-file .local/word.md'
+Assert-Verdict 'Wort in -F neben gh api'         'lint' 'gh api repos/o/r/pulls/5; gh issue comment 5 -F .local/word.md'
+Assert-Verdict 'gh api -F neben Kommentar frei'  'allow' 'gh api repos/o/r/issues -F title=x; gh issue comment 5 --body-file .local/other.md'
 # Ein Datei-Argument als Ausdruck ist nicht lesbar und bleibt gesperrt.
-Assert-Verdict 'Datei als Ausdruck gesperrt'     'sonst' "gh issue comment 5 --body-file (Join-Path .local 'word.md')"
+Assert-Verdict 'Datei als Ausdruck gesperrt'     'other' "gh issue comment 5 --body-file (Join-Path .local 'word.md')"
 
 Write-Host 'Kein Aufruf:'
-Assert-Verdict 'Befehl nur zitiert'              'frei' "Write-Output 'gh pr create --fill'"
-Assert-Verdict 'Liste lesen'                     'frei' 'gh pr list'
-Assert-Verdict 'Kommentar am Issue'              'frei' 'gh issue comment 5 --body-file .local/other.md'
+Assert-Verdict 'Befehl nur zitiert'              'allow' "Write-Output 'gh pr create --fill'"
+Assert-Verdict 'Liste lesen'                     'allow' 'gh pr list'
+Assert-Verdict 'Kommentar am Issue'              'allow' 'gh issue comment 5 --body-file .local/other.md'
 
 Write-Host 'Nur auf der Owner-Maschine:'
 Reset-Stamps
 $list = Join-Path $sandbox '.local\privacy_denylist.txt'
 Remove-Item $list, (Join-Path $sandbox '.env')
-Assert-Verdict 'Mitwirkende ohne Stempel frei'   'frei' $create
-Assert-Verdict 'Mitwirkende: keine Form-Pflicht' 'frei' 'gh pr create --fill'
+Assert-Verdict 'Mitwirkende ohne Stempel frei'   'allow' $create
+Assert-Verdict 'Mitwirkende: keine Form-Pflicht' 'allow' 'gh pr create --fill'
 Write-SandboxFile '.env' "OWNER_CHAT_ID=12345678`n"
 Write-SandboxFile '.local\privacy_denylist.txt' "Zauberwort`n"
 
@@ -228,12 +238,14 @@ $null = Invoke-Stamp @('-Title', $title, '-BodyFile', $body)
 Assert-True 'Text-Stempel deckt keinen Push'     ($LASTEXITCODE -eq 1)
 Reset-Stamps
 Assert-True 'Push-Stempel gesetzt'               ((Invoke-Stamp @()) -eq 0 -and (Get-StampCount) -gt 0)
-Assert-Verdict 'Push-Stempel deckt keine Anfrage' 'stempel' $create
+& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sandbox 'scripts\privacy_outgoing.ps1') -Check *> $null
+Assert-True 'mit Push-Stempel bleibt Push frei'  ($LASTEXITCODE -eq 0)
+Assert-Verdict 'Push-Stempel deckt keine Anfrage' 'stamp' $create
 
 Write-Host 'Fail-closed:'
 $null = Invoke-Stamp @('-Title', $title, '-BodyFile', $body)
 Move-Item $stampScript "$stampScript.weg"
-Assert-Verdict 'Stempel-Skript fehlt: gesperrt'  'stempel' $create
+Assert-Verdict 'Stempel-Skript fehlt: gesperrt'  'stamp' $create
 Move-Item "$stampScript.weg" $stampScript
 
 Remove-Item $sandbox, $bare -Recurse -Force -ErrorAction SilentlyContinue

@@ -155,6 +155,10 @@ if ($isGh -and (-not $ghRead -or $ghWrite)) {
     if ($cmd -match '\$\(\s*(cat\s+(?!<<)|<|Get-Content\b|gc\s|type\s)') { Out-Decision 'deny' ($unverifiable -f 'Datei per Kommando-Substitution eingelesen') }
     $vars = Get-ShellVars $cmd
     $fileArg = if ($isApi) { '(?:--input(?:\s+|=)|=@)' + $tok } else { '(?:--body-file|--notes-file|--input|(?<=\s)-F)(?:\s+|=)' + $tok }
+    # Neben 'gh api' ein schreibendes gh: beide Formen; '-F name=wert' ist dort ein Feld, keine Datei.
+    if ($isApi -and $cmd -match '\bgh\s+(pr|issue|release|gist|repo|label|discussion)\s+(create|new|edit|comment|review|close|reopen|merge|upload)\b') {
+      $fileArg = '(?:(?:--input(?:\s+|=)|=@)|(?:--body-file|--notes-file)(?:\s+|=)|(?<=\s)-F(?:\s+|=)(?!["'']?[^\s"'';&|=]+=))' + $tok
+    }
     $files = @()
     foreach ($m in [regex]::Matches($cmd, $fileArg)) {
       $r = Resolve-TextFile $m.Groups[1].Value $vars
@@ -233,11 +237,13 @@ function Test-PlainArgs($Elements, [bool]$IsBash) {
   return $true
 }
 # Nennungen, die weder Zitat noch zerlegter Aufruf sind. Zitat = die ganze Nennung steht in einem String in
-# Anfuehrungszeichen; "$(..)" und Backticks in doppelten Zeichen fuehrt die Shell aus, das zitiert nichts.
-function Get-LooseMentions($Ast, [string]$Text, [string]$Pattern, $Calls) {
+# Anfuehrungszeichen; "$(..)" und Backticks in doppelten Zeichen fuehrt die Shell aus, das zitiert nichts. -NoQuotes: kein
+# Zitat befreit, weil Parser und Shell die Grenzen verschieden schneiden koennen.
+function Get-LooseMentions($Ast, [string]$Text, [string]$Pattern, $Calls, [switch]$NoQuotes) {
   $quotes = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] }, $true) |
     Where-Object { [string]$_.StringConstantType -like 'SingleQuoted*' -or ([string]$_.StringConstantType -like 'DoubleQuoted*' -and $_.Extent.Text -notmatch '\$\(|`') } |
     ForEach-Object { $_.Extent })
+  if ($NoQuotes) { $quotes = @() }
   foreach ($m in [regex]::Matches($Text, $Pattern, 'IgnoreCase')) {
     if ($quotes | Where-Object { $_.StartOffset -le $m.Index -and $_.EndOffset -ge $m.Index + $m.Length }) { continue }
     if ($Calls | Where-Object { $_.Gh.StartOffset -le $m.Index -and $_.Gh.EndOffset -gt $m.Index }) { continue }
@@ -283,7 +289,10 @@ if ($cmd -match '\bgh\b' -and $cmd -match '\bpr\b') {
     $calls = @(if ($owner) { Get-PrCalls $ast })
     $verb = '(?<![\w.-])gh(?:\.exe)?["'']?\s+(?:(?:-R|--repo)(?:\s+|=)\S+\s+)?["'']?pr["'']?\s+(?:(?:-R|--repo)(?:\s+|=)\S+\s+)?["'']?(?:create|new|edit)\b'
     # Etwa Bash 'x=$(gh ..)': der Parser liest ein Wort, der Aufruf darin bliebe unsichtbar.
-    $loose = @(if ($owner) { Get-LooseMentions $ast $probe $verb $calls })
+    # Bash '\"' und '\'' oeffnen keinen String, der PowerShell-Parser sieht das anders; typografische Zeichen sind nur fuer ihn
+    # Anfuehrungszeichen; ein Heredoc ohne zitierte Marke bleibt stehen, seine Apostrophe liest nur der Parser als Zitat.
+    $blind = [string]$j.tool_name -eq 'Bash' -and $probe -match '\\["'']|[\u2018-\u201E]|(?<!<)<<(?!<)'
+    $loose = @(if ($owner) { Get-LooseMentions $ast $probe $verb $calls -NoQuotes:$blind })
     if ($owner -and $parseErrors.Count -gt 0 -and ($calls.Count -gt 0 -or $loose.Count -gt 0)) { Out-Decision 'deny' ($textForm -f 'Befehl nicht zerlegbar, gh pr einzeln aufrufen') }
     if ($loose.Count -gt 0) { Out-Decision 'deny' ($textForm -f 'gh pr steht im Befehl, ohne als Aufruf lesbar zu sein') }
     $moves = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -match '^(cd|chdir|sl|pushd|Set-Location|Push-Location)$' }, $true)).Count

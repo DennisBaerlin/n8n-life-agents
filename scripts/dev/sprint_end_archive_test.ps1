@@ -46,7 +46,7 @@ try {
     Set-BoxFile '.claude\plans\s99\plan-x.md' 'erfundener Plan'
     Set-BoxFile '.claude\plans\s99\plan-x-2.md' 'anderer erfundener Plan'
     Set-BoxFile '.claude\sprint\s99.json' '{ "sprint": "s99", "pakete": [ { "paket": "x", "state": "laeuft" }, { "paket": "y", "state": "fertig" } ] }'
-    Set-BoxFile '.local\BACKLOG.md' "- [Fund] 2030-01-02 | test | spaeterer Fund`n- [Story] 2030-01-01 | test | erfundene Story`n- [Fund, eilig] 2030-01-03 | test | eiliger Fund`n- [Fund] 2030-01-04 | Rest s99 | erfundener offener Rest`n- [Story] 2030-01-05 | Rest s98 | erfundene alte Aufgabe Fertig ist es, wenn: erfunden`n"
+    Set-BoxFile '.local\BACKLOG.md' "- [Fund] 2030-01-02 | test | spaeterer Fund`n- [Story] 2030-01-01 | test | erfundene Story`n- [Fund, eilig] 2030-01-03 | test | eiliger Fund`n- [Fund] 2030-01-04 | Rest s99 | erfundener offener Rest`n- [Story] 2030-01-05 | Rest s98 | erfundene alte Aufgabe Fertig ist es, wenn: erfunden`n- [Story] 2030-01-06 | Rest s97 paket-z | erfundener Rest mit Zusatz Fertig ist es, wenn: erfunden`n"
 
     Write-Host 'Ohne Zahlen, Vergleich und Aufraeum-Liste keine Uebergabe:'
     $parts = [ordered]@{ 'numbers.txt' = 'sprint_end_numbers.ps1'; 'compare.txt' = 'sprint_end_compare.ps1'; 'cleanup.txt' = 'sprint_end_cleanup_card.ps1' }
@@ -81,6 +81,7 @@ try {
     Check 'Zeilen mit der Marke Rest s<n> stehen dort, Fund wie Story, auch aus frueherem Sprint' ($rest -like '*erfundener offener Rest*' -and $rest -like '*erfundene alte Aufgabe*' -and $rest -match '\d+ Tage') "($rest)"
     Check 'jede Rest-Zeile genau einmal, nicht noch unter den Funden' (@([regex]::Matches("$u", 'erfundener offener Rest')).Count -eq 1 -and @([regex]::Matches("$u", 'erfundene alte Aufgabe')).Count -eq 1) "($u)"
     Check 'eine Zeile ohne Marke steht nicht beim Rest' ($rest -and $rest -notlike '*eiliger Fund*' -and $rest -notlike '*spaeterer Fund*') "($rest)"
+    Check 'Marke mit Zusatz in der Quelle zaehlt auch' ($rest -like '*erfundener Rest mit Zusatz*') "($rest)"
     Check 'offenes Paket genannt, fertiges nicht'($u -like '*s99-x: laeuft*' -and $u -notlike '*s99-y*')
     Check 'alle drei da: Zahlen, juengster Vergleich und Aufraeumen stehen in der Uebergabe' ($u -match '(?s)## Zahlen \(numbers\.txt, \d{4}-\d{2}-\d{2} \d{2}:\d{2}\)\nerfunden: numbers\.txt' -and
         $u -match '(?s)## Regel-Abgleich \(compare~2\.txt, [^)]+\)\nerfunden: neuerer Vergleich' -and $u -match '(?s)## Aufräumen \(cleanup\.txt, [^)]+\)\nerfunden: cleanup\.txt') "($u)"
@@ -158,6 +159,10 @@ try {
     $r = Run
     $rest = Get-Part (Get-BoxText '.claude\sprint\handover.md') $restHead
     Check 'ohne Marke: der Abschnitt sagt nur, dass keine Zeile sie traegt' ($r.Code -eq 0 -and $rest.Trim() -ceq '(keine Zeile mit der Marke Rest s<n> im Backlog)') "(Exit $($r.Code): $rest)"
+    Set-BoxFile '.local\BACKLOG.md' "- [Fund] 2030-01-04 | Rest s99 | erfundener offener Rest`n"
+    $r = Run
+    $funde = Get-Part (Get-BoxText '.claude\sprint\handover.md') '## Offene Funde'
+    Check 'kein Fund ausser dem Rest: Offene Funde sagt (keine)' ($r.Code -eq 0 -and $funde.Trim() -ceq '(keine)') "(Exit $($r.Code): $funde)"
 
     Write-Host 'Fehlendes ist nie gruen:'
     Remove-Item -LiteralPath (Join-Path $box '.local\BACKLOG.md')

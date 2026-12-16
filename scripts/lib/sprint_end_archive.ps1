@@ -26,7 +26,7 @@ function Get-SprintCloseSection([string]$Text, [string]$Heading) {
 }
 
 # Quelle einer Backlog-Zeile fuer einen liegen gebliebenen Teil eines Sprint-Umfangs.
-$SprintCloseRestMark = '^Rest s[0-9]{1,3}\z'
+$SprintCloseRestMark = '^Rest s[0-9]{1,3}\b'
 
 # Backlog-Eintraege als Zeilen mit Alter, eilige zuerst, dann die aeltesten.
 function Format-SprintCloseEntries([object[]]$Entries, [datetime]$Today) {
@@ -133,8 +133,9 @@ function Invoke-SprintCloseArchive {
     }
 
     $u.Add(''); $u.Add('## Offene Funde')
-    if ($unread) { $u.Add($unread) }
-    foreach ($l in @(Format-SprintCloseEntries @($entries | Where-Object { $_.Art -ceq 'Fund' -and $_.Source -notmatch $SprintCloseRestMark }) $today)) { $u.Add($l) }
+    $finds = @(Format-SprintCloseEntries @($entries | Where-Object { $_.Art -ceq 'Fund' -and $_.Source -notmatch $SprintCloseRestMark }) $today)
+    if ($unread) { $u.Add($unread) } elseif (-not $finds.Count) { $u.Add('(keine)') }
+    foreach ($l in $finds) { $u.Add($l) }
 
     $u.Add(''); $u.Add("$SprintCloseOwnerQuestions (aus dem Stand)")
     $part = @(Get-SprintCloseSection $info.Text $SprintCloseOwnerQuestions)

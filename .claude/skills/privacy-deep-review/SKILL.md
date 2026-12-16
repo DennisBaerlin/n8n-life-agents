@@ -58,7 +58,7 @@ Privates Artefakt, Titel `Tiefenprüfung KW <nn>` oder `Tiefenprüfung <Monat>`,
 
 1. **Kurzfazit** (3 Sätze: sauber oder nicht, was ist neu, was ist dringend).
 2. **Umfang:** Lauf, verglichener Stand, Anzahl Commits, Dateien, Bilder; ob die Liste frisch war.
-3. **Funde** als Tabelle: Art, Datei oder Commit, Zeile, Sicherheit, seit wann öffentlich, Vorschlag. Nie der Wert.
+3. **Funde** als Tabelle: Art, Datei oder Commit, Zeile, Sicherheit, seit wann öffentlich, Vorschlag.
 4. **Vorschläge, nummeriert:** bereinigen (Weg aus `/privacy-incident`), Eintrag in die lokale Liste. Ein Muster, das an den Wächtern vorbeiging, steht als Fund im Bericht. Das Artefakt ist eine statische Seite ohne Knopf: Schreibe am Ende den Satz, den der Owner in einer neuen Sitzung im Repo sagt (z. B. „Nimm die Vorschläge 1 und 3 aus dem Bericht Tiefenprüfung KW <nn> auf“).
 5. **Nicht geprüft**, ehrlich: Forks, fremde Klone, Caches und CI-Logs erreicht diese Prüfung nicht; dazu alles, was ein Prüf-Agent nicht lesen konnte.
 

@@ -152,6 +152,12 @@ try {
     $newer = New-PaidRunRecord @((LogLine '2026-01-08T08:00:00Z' 'n8n_test'), (LogLine '2026-01-01T08:00:00Z' 'orch_test')) ([datetime]::new(2026, 1, 12, 8, 0, 0, [DateTimeKind]::Utc)) $zone
     $merged = Merge-PaidRunRecord $newer $read.Record
     Assert 'vorhandene Datei: je Suite bleibt der spätere Tag, Stand ist neu' ($merged.recorded -eq '12.01.2026' -and $merged.runs['n8n_test'].at -eq '08.01.2026' -and $merged.runs['orch_test'].at -eq '04.01.2026' -and $merged.runs['orch_test'].aborted -and $merged.runs['judge_eval'].at -eq '06.01.2026')
+    $full = @{ runs = @{ e2e_test = @{ at = '04.01.2026'; note = ''; aborted = $false; extra = 'alt' } } }
+    $sameDay = New-PaidRunRecord @((LogLine '2026-01-04T08:00:00Z' 'e2e_test (abgebrochen)')) ([datetime]::UtcNow) $zone
+    $tie = Merge-PaidRunRecord $sameDay $full
+    Assert 'gleicher Tag: der vollständige Lauf bleibt, fremde Felder nicht' (-not $tie.runs['e2e_test'].aborted -and (@($tie.runs['e2e_test'].Keys) -join ',') -eq 'at,note,aborted')
+    [System.IO.File]::WriteAllText($file, '{"recorded":"31.11.2026","runs":{}}', $u8)
+    Assert 'unmögliches Datum: nicht lesbar' ((Read-PaidRunRecord $file).State -eq 'unreadable')
     $md = Format-ReleaseOverview 'v1.0.0' $sha $ok.Rows $ok.Problems $missing
     Assert 'fehlende Angabe sperrt die Freigabe nicht' (($md -split "`n")[0].Contains('kann freigegeben werden'))
 
@@ -173,6 +179,14 @@ try {
     $out = & pwsh -NoProfile -File $wtScript -Version v1.0.0 -RecordPaidRuns 2>&1
     $again = Read-PaidRunRecord $target
     Assert 'erneut aufzeichnen streicht keinen Lauf aus einer entfernten Liste' ($LASTEXITCODE -eq 0 -and (@($again.Record.runs.Keys) -join ',') -eq 'e2e_test,multiturn_test') "$out"
+    $good = [System.IO.File]::ReadAllText($target, $u8)
+    [System.IO.File]::WriteAllText($target, "<<<<<<< kaputt`n", $u8)
+    $out = & pwsh -NoProfile -File $wtScript -Version v1.0.0 -RecordPaidRuns 2>&1
+    Assert 'nicht lesbare Datei wird nicht überschrieben' ($LASTEXITCODE -eq 1 -and "$out" -match 'nicht lesbar' -and [System.IO.File]::ReadAllText($target, $u8) -match 'kaputt') "$out"
+    [System.IO.File]::WriteAllText($target, $good, $u8)
+    Invoke-SandboxGit @('tag', 'v0.9.0') $pair.Main
+    $out = & pwsh -NoProfile -File $wtScript -Version v0.9.0 -RecordPaidRuns 2>&1
+    Assert 'schon veröffentlichte Version: auch von Hand nichts geschrieben' ($LASTEXITCODE -eq 1 -and "$out" -match 'gibt es schon' -and -not (Test-Path -LiteralPath (Join-Path $pair.Worktree 'docs' 'releases' 'v0.9.0.paid.json'))) "$out"
     # Unbekannte Eingabe "Vorab": der Job fragt dann weder git noch GitHub ab, schreibt aber die Zusammenfassung.
     $summary = Join-Path $tmp 'summary.md'
     $out = & pwsh -NoProfile -File $wtScript -Version v1.0.0 -Prerelease ja -Sha $sha -Summary $summary 2>&1

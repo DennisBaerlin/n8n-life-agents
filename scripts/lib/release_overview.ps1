@@ -105,13 +105,17 @@ function New-PaidRunRecord([string[]]$Lines, [datetime]$Now, [TimeZoneInfo]$Zone
 }
 
 # Merge-PaidRunRecord <neu> <vorhanden> -> neu, je Suite mit dem spaeteren Tag: Die Liste eines entfernten Arbeitsordners ist weg,
-# ein erneutes Aufzeichnen darf seinen Lauf nicht aus der Datei streichen.
+# ein erneutes Aufzeichnen darf seinen Lauf nicht aus der Datei streichen. Bei gleichem Tag kennt die Datei keine Reihenfolge,
+# dann gilt der vollstaendigere Lauf.
 function Merge-PaidRunRecord($New, $Old) {
     $day = { param($run) [datetime]::ParseExact($run.at, 'dd.MM.yyyy', [cultureinfo]::InvariantCulture) }
+    $rank = { param($run) 2 * [int](-not $run.aborted) + [int](-not $run.note) }
     $runs = [ordered]@{}
     foreach ($s in $script:PaidSuites.Keys) {
         $n = $New.runs[$s]; $o = $Old.runs[$s]
-        if ($o -and (-not $n -or (& $day $o) -gt (& $day $n))) { $runs[$s] = $o } elseif ($n) { $runs[$s] = $n }
+        $keep = $o -and (-not $n -or (& $day $o) -gt (& $day $n) -or ((& $day $o) -eq (& $day $n) -and (& $rank $o) -gt (& $rank $n)))
+        # Nur die drei bekannten Felder wandern weiter in die oeffentliche Datei.
+        if ($keep) { $runs[$s] = [ordered]@{ at = $o.at; note = $o.note; aborted = $o.aborted } } elseif ($n) { $runs[$s] = $n }
     }
     return [ordered]@{ recorded = $New.recorded; runs = $runs }
 }
@@ -126,7 +130,7 @@ function Read-PaidRunRecord([string]$Path) {
         $r = $raw | ConvertFrom-Json -AsHashtable
         if ($r.runs -isnot [System.Collections.IDictionary]) { throw 'runs fehlt' }
         foreach ($day in @($r.recorded) + @($r.runs.Values | ForEach-Object { $_.at })) {
-            if ("$day" -notmatch '^\d{2}\.\d{2}\.\d{4}$') { throw 'Datum fehlt' }
+            $null = [datetime]::ParseExact("$day", 'dd.MM.yyyy', [cultureinfo]::InvariantCulture)
         }
     } catch { return @{ State = 'unreadable'; Record = $null } }
     return @{ State = 'ok'; Record = $r }

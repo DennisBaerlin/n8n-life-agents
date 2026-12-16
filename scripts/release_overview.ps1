@@ -17,7 +17,8 @@
 # <version>.md. Eine vorhandene Datei behaelt je Suite den spaeteren Tag. scripts/release_notes_check.ps1 ruft diesen Weg beim
 # Pruefen des Versions-Texts selbst.
 #   .\scripts\release_overview.ps1 -Version v0.58.0 -RecordPaidRuns
-# Exit 0 = geschrieben, 1 = keine Liste gefunden oder Versionsnummer ungueltig.
+# Exit 0 = geschrieben, 1 = nichts geschrieben (keine Liste, ungueltige oder schon veroeffentlichte Version, vorhandene Datei
+# nicht lesbar).
 [CmdletBinding(DefaultParameterSetName = 'Check')]
 param(
     [Parameter(Mandatory)][string]$Version,
@@ -35,6 +36,12 @@ $paidFile = Join-Path $RepoRoot 'docs/releases' "$Version.paid.json"
 if ($RecordPaidRuns) {
     . (Join-Path $PSScriptRoot 'lib/sprint_end_data.ps1')
     $null = Get-ReleaseTagKind $Version   # wirft bei falscher Form, bevor sie zum Dateinamen wird
+    # Eine Datei zu einer veroeffentlichten Version truege spaetere Laeufe.
+    & git -C $RepoRoot rev-parse -q --verify "refs/tags/$Version" *> $null
+    if ($LASTEXITCODE -eq 0) {
+        [Console]::Error.WriteLine("Die Version $Version gibt es schon; nichts geschrieben.")
+        exit 1
+    }
     # Jeder Lauf schreibt in den Ordner, aus dem er startete.
     $logs = @(Get-SprintEndAllWorktrees $RepoRoot | ForEach-Object { Join-Path $_.Path '.local/llm_cost_log.jsonl' } | Where-Object { Test-Path -LiteralPath $_ })
     if (-not $logs.Count) {
@@ -43,6 +50,10 @@ if ($RecordPaidRuns) {
     }
     $record = New-PaidRunRecord @($logs | ForEach-Object { [System.IO.File]::ReadAllLines($_) }) (Get-Date)
     $old = Read-PaidRunRecord $paidFile
+    if ($old.State -eq 'unreadable') {
+        [Console]::Error.WriteLine("Die vorhandene Datei $paidFile ist nicht lesbar; erst reparieren oder entfernen, nichts geschrieben.")
+        exit 1
+    }
     if ($old.State -eq 'ok') { $record = Merge-PaidRunRecord $record $old.Record }
     New-Item -ItemType Directory -Force (Split-Path $paidFile) | Out-Null
     [System.IO.File]::WriteAllText($paidFile, ((ConvertTo-Json $record -Depth 5) + "`n").Replace("`r`n", "`n"), [System.Text.UTF8Encoding]::new($false))

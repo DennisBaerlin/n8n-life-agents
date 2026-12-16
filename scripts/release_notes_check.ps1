@@ -148,23 +148,18 @@ if ($errors.Count -gt 0) {
 }
 $code = [int]($errors.Count -gt 0)
 
-# Mitgeschrieben wird nur fuer einen Versions-Text im eigenen Checkout, dessen Version es noch nicht gibt: Eine Datei zu einer
-# veroeffentlichten Version truege spaetere Laeufe. Auf GitHub gibt es keine Liste bezahlter Laeufe.
+# Mitgeschrieben wird nur fuer einen Versions-Text im eigenen Checkout; auf GitHub gibt es keine Liste bezahlter Laeufe. Wann nicht
+# geschrieben wird (schon veroeffentlichte Version, keine Liste), entscheidet release_overview.ps1.
 $notesDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../docs/releases'))
 $notesFile = Get-Item -LiteralPath $File
 $versionText = $notesFile.Name -match '^v\d.*\.md$' -and $notesFile.Directory.Name -eq 'releases' -and $notesFile.Directory.Parent.Name -eq 'docs'
 if ($versionText -and -not $NoRecord -and $env:GITHUB_ACTIONS -ne 'true') {
-    $tag = $notesFile.BaseName
     $skip = ''
     if ($notesFile.DirectoryName -ne $notesDir) { $skip = "die Datei liegt nicht in $notesDir" }
     else {
-        & git -C $PSScriptRoot rev-parse -q --verify "refs/tags/$tag" *> $null
-        if ($LASTEXITCODE -eq 0) { $skip = "die Version $tag gibt es schon" }
-    }
-    if (-not $skip) {
         try {
-            & (Join-Path $PSScriptRoot 'release_overview.ps1') -Version $tag -RecordPaidRuns
-            if ($LASTEXITCODE -ne 0) { $skip = 'das Aufzeichnen ist gescheitert, die Text-Pruefung oben gilt trotzdem' }
+            & (Join-Path $PSScriptRoot 'release_overview.ps1') -Version $notesFile.BaseName -RecordPaidRuns
+            if ($LASTEXITCODE -ne 0) { $skip = 'Grund steht darueber; die Text-Pruefung gilt trotzdem' }
         } catch { $skip = "das Aufzeichnen ist gescheitert: $($_.Exception.Message)" }
     }
     if ($skip) { Write-Host "release_notes_check: bezahlte Laeufe nicht mitgeschrieben ($skip)." }

@@ -130,7 +130,7 @@ try {
     Invoke-SandboxGit @('tag', $old) $pair.Main
     Copy-Item -LiteralPath (Join-Path $Fix 'ok.md') -Destination (Join-Path $pair.Worktree 'docs' 'releases' "$old.md")
     $r = Invoke-Sandbox $pair.Worktree (Join-Path 'docs' 'releases' "$old.md")
-    Assert-Case 'schon veroeffentlichte Version: nichts geschrieben, mit Hinweis' ($r.Code -eq 0 -and $r.Text -match 'nicht mitgeschrieben .*gibt es schon' -and -not (Test-Path -LiteralPath (Join-Path $pair.Worktree 'docs' 'releases' "$old.paid.json"))) "Exit $($r.Code): $($r.Text)"
+    Assert-Case 'schon veroeffentlichte Version: nichts geschrieben, mit Hinweis' ($r.Code -eq 0 -and $r.Text -match 'gibt es schon' -and $r.Text -match 'nicht mitgeschrieben' -and -not (Test-Path -LiteralPath (Join-Path $pair.Worktree 'docs' 'releases' "$old.paid.json"))) "Exit $($r.Code): $($r.Text)"
 
     Remove-Item -LiteralPath $paidWt, $paidMain -ErrorAction SilentlyContinue
     $r = Invoke-Sandbox $pair.Main (Join-Path $pair.Worktree $notes)

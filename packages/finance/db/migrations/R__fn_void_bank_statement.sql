@@ -1,26 +1,36 @@
 -- ============================================================
--- fn_void_bank_statement (ATOMIC WRITE) -- den letzten Kontoauszug eines Kontos zuruecknehmen (Monats-Check)
---   Nur der juengste Auszug (LIFO): jeder spaetere Abgleich baut auf ihm auf. Nimmt in einer Transaktion zurueck:
---   alle Buchungen mit seiner Herkunft (bank_statement_id, je Gruppe ueber fn_void_transaction — Kredit-/Sparplan-/
---   Reserve-Folgen inklusive), die beim Abgleich gesetzten Skips (bank_statements.skipped), die gelernten Schluessel
---   (learned_key_ids), den Abgleichsstand davor (prev_last_reconciled_*) und das Aggregat selbst (gibt den Zeitraum
---   fuer ein erneutes Einspielen frei). Bewusst nicht: eine gelernte Kontonummer und Plan-Anpassungen (eigene
---   Stammdaten-Aenderungen; Korrektur ueber set_account / set_recurring_payment).
+-- fn_void_bank_statement (ATOMIC WRITE) -- den letzten Kontoabgleich eines Kontos zuruecknehmen (Auszug oder Chat)
+--   Nur der juengste Abgleich (LIFO, juengste Zeile in finance.reconciliations): jeder spaetere Abgleich baut auf ihm auf.
+--   Gehoert die Zeile zu einem Kontoauszug (kind statement), nimmt es in einer Transaktion zurueck: die Abgleich-Zeilen
+--   des Auszugs, alle Buchungen mit seiner Herkunft (bank_statement_id, je Gruppe ueber fn_void_transaction — Kredit-/
+--   Sparplan-/Reserve-Folgen inklusive), die beim Abgleich gesetzten Skips (bank_statements.skipped), die gelernten
+--   Schluessel (learned_key_ids), den Abgleichsstand davor (bank_statements.prev_last_reconciled_*) und das Aggregat
+--   selbst (gibt den Zeitraum fuer ein erneutes Einspielen frei). Bewusst nicht: eine gelernte Kontonummer und
+--   Plan-Anpassungen (eigene Stammdaten-Aenderungen; Korrektur ueber set_account / set_recurring_payment).
+--   Chat-Abgleich (kind chat, auch Sammel-Abgleich): Stand davor exakt aus der Zeile (auch NULL), genau ihre Skips weg,
+--   Zeile weg, dann die Korrekturbuchung ueber fn_void_transaction (Reihenfolge wegen FK RESTRICT).
+--   Rueckfall ohne Zeilen (Sicherung von vor der Abgleich-Liste): der juengste Auszug wie oben.
 --   Void-Schutz: liegt ein Transfer-Bein dieses Auszugs auf einem anderen Konto, das an dessen Datum schon abgeglichen
 --   ist (dessen Auszug kam danach), -> {ok:false, code:'partner_reconciled', account, account_label} ohne Write (erst dort
 --   zuruecknehmen).
 --   Eine Bein-Verschiebung an der Monatsgrenze (moved_legs) bleibt bestehen (Datum innerhalb der eigenen Gruppe).
 --   Eine Verrechnung mit dem Rest eines Gegenkontos (apply, partner_lump): das Gegenbein liegt in dessen bestaetigtem Zeitraum,
 --   der Schutz greift also, bis dessen Auszug zurueck ist; dabei faellt der geminderte Rest weg, nichts ist wiederherzustellen.
---   Eingabe jsonb: account_id.
---   RUECKGABE: {ok:true, voided_tx_count, period_start, period_end, restored_last_reconciled_at}
---   | {ok:false, code?, account?, account_label?, reason}: kein importierter Auszug; Saldo danach erneut bestaetigt
---   (last_reconciled_at <> period_end); code partner_reconciled; Ablehnung von fn_void_transaction.
+--   Eingabe jsonb: account_id; reconciliation_id (opt, aus effective des Probelaufs: die Karte zeigte genau diese Zeile).
+--   RUECKGABE: {ok:true, kind statement|chat, voided_tx_count, confirmed_at (zurueckgenommener Stichtag),
+--   restored_last_reconciled_at, confirmed_until_after (fn_account_confirmed_until danach; Datum der Karte),
+--   period_start/period_end (nur statement), card_lines (nur chat: Saldo am Stichtag, Wirkung je Konto, Hinweise),
+--   effective {reconciliation_id}}
+--   | {ok:false, code?, account?, account_label?, reason}: nichts zurueckzunehmen; Saldo danach erneut bestaetigt
+--   (last_reconciled_at <> Stichtag); code partner_reconciled; code stale_card (reconciliation_id nicht mehr die
+--   juengste); code not_undoable (nachgetragene Zeile ohne gemerkten Stand davor); Ablehnung von fn_void_transaction.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_void_bank_statement(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_acct  INT := (p->>'account_id')::int;
+    v_want  INT := NULLIF(p->>'reconciliation_id', '')::int;
+    v_rec   finance.reconciliations%ROWTYPE;
     v_s     finance.bank_statements%ROWTYPE;
     v_last  DATE;
     v_tx    INT;
@@ -28,13 +38,87 @@ DECLARE
     v_n     INT := 0;
     v_partner TEXT;
     v_partner_label TEXT;
+    v_cur   TEXT;
+    v_until DATE;
+    v_card  JSONB := '[]'::jsonb;
+    v_open  INT;
 BEGIN
     PERFORM 1 FROM finance.account_balances WHERE account_id = v_acct FOR UPDATE;
-    SELECT * INTO v_s FROM finance.bank_statements WHERE account_id = v_acct ORDER BY period_end DESC LIMIT 1;
-    IF NOT FOUND THEN
-        RETURN jsonb_build_object('ok', false, 'reason', 'No imported statement exists for this account.');
+    SELECT * INTO v_rec FROM finance.reconciliations WHERE account_id = v_acct ORDER BY id DESC LIMIT 1;
+    IF v_want IS NOT NULL AND v_rec.id IS DISTINCT FROM v_want THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'stale_card',
+            'reason', 'The balance of this account was confirmed again after the confirmation card was shown; nothing was '
+                   || 'taken back. Ask the user whether to take back the newest reconciliation instead.');
     END IF;
-    SELECT last_reconciled_at INTO v_last FROM finance.accounts WHERE id = v_acct;
+    SELECT last_reconciled_at, currency INTO v_last, v_cur FROM finance.accounts WHERE id = v_acct;
+
+    IF v_rec.id IS NOT NULL AND v_rec.bank_statement_id IS NULL THEN
+        -- Chat-Abgleich
+        IF NOT v_rec.prev_known THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'not_undoable',
+                'reason', 'The latest reconciliation of this account (confirmed on ' || v_rec.reconciled_at || ') was made '
+                       || 'before undo was possible, so it cannot be taken back. If the balance is wrong, reconcile the '
+                       || 'account again with the real current balance.');
+        END IF;
+        IF v_last IS DISTINCT FROM v_rec.reconciled_at THEN
+            RETURN jsonb_build_object('ok', false,
+                'reason', 'The confirmed balance of this account no longer matches its latest reconciliation (on '
+                       || v_rec.reconciled_at || '); it cannot be taken back on its own.');
+        END IF;
+        v_open := (SELECT count(*) FROM jsonb_array_elements(v_rec.skipped));
+        BEGIN
+            DELETE FROM finance.recurring_payment_skips s
+            USING jsonb_array_elements(v_rec.skipped) x
+            WHERE x ? 'recurring_payment_id'
+              AND s.recurring_payment_id = (x->>'recurring_payment_id')::int AND s.due_date = (x->>'due_date')::date;
+            DELETE FROM finance.interest_skips s
+            USING jsonb_array_elements(v_rec.skipped) x
+            WHERE x ? 'interest_period_end' AND s.account_id = v_acct AND s.period_end = (x->>'interest_period_end')::date;
+            UPDATE finance.accounts
+            SET last_reconciled_balance = v_rec.prev_last_reconciled_balance,
+                last_reconciled_at      = v_rec.prev_last_reconciled_at
+            WHERE id = v_acct;
+            DELETE FROM finance.reconciliations WHERE id = v_rec.id;
+            IF v_rec.reconciliation_tx_id IS NOT NULL THEN
+                v_r := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_rec.reconciliation_tx_id));
+                IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN
+                    RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = COALESCE(v_r->>'reason', 'the correction booking could not be taken back');
+                END IF;
+                v_n := COALESCE((v_r->>'deleted_count')::int, 1);
+            END IF;
+        EXCEPTION WHEN SQLSTATE 'FN001' THEN
+            RETURN jsonb_build_object('ok', false, 'reason', SQLERRM);
+        END;
+        v_until := finance.fn_account_confirmed_until(v_acct);
+        v_card := jsonb_build_array(jsonb_build_object('label', 'finance.label.confirmed_balance', 'kind', 'tpl',
+                      'value', 'finance.tpl.balance_on_date',
+                      'params', jsonb_build_object('balance', core.fn_ui_money(v_rec.confirmed_balance, v_cur),
+                                                   'date', core.fn_ui_date(v_rec.reconciled_at))))
+               || COALESCE(v_r->'card_lines', '[]'::jsonb)
+               || CASE WHEN v_until IS NULL
+                       THEN jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.reconciliation_void_none'))
+                       ELSE jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.reconciliation_void',
+                                'params', jsonb_build_object('date', core.fn_ui_date(v_until), 'from', core.fn_ui_date(v_until + 1))))
+                  END
+               || CASE WHEN v_open = 0 THEN '[]'::jsonb
+                       ELSE jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.reconciliation_reopened',
+                                'params', jsonb_build_object('n', v_open)))
+                  END;
+        RETURN jsonb_build_object('ok', true, 'kind', 'chat', 'voided_tx_count', v_n,
+            'confirmed_at', v_rec.reconciled_at, 'restored_last_reconciled_at', v_rec.prev_last_reconciled_at,
+            'confirmed_until_after', v_until, 'card_lines', v_card,
+            'effective', jsonb_build_object('reconciliation_id', v_rec.id));
+    END IF;
+
+    -- Kontoauszug: der Auszug der juengsten Zeile, ohne Zeilen (Rueckfall) der juengste Auszug
+    IF v_rec.id IS NOT NULL THEN
+        SELECT * INTO v_s FROM finance.bank_statements WHERE id = v_rec.bank_statement_id;
+    ELSE
+        SELECT * INTO v_s FROM finance.bank_statements WHERE account_id = v_acct ORDER BY period_end DESC LIMIT 1;
+    END IF;
+    IF v_s.id IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', 'Nothing to take back: this account has no reconciliation and no imported statement.');
+    END IF;
     IF v_last IS DISTINCT FROM v_s.period_end THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'The balance was confirmed again after this statement (on ' || v_last
@@ -55,6 +139,8 @@ BEGIN
     END IF;
 
     BEGIN
+        -- erst die Zeilen (sie schuetzen die Korrekturbuchungen per FK RESTRICT), dann die Buchungen
+        DELETE FROM finance.reconciliations WHERE bank_statement_id = v_s.id;
         LOOP
             SELECT id INTO v_tx FROM finance.transactions WHERE bank_statement_id = v_s.id ORDER BY id DESC LIMIT 1;
             EXIT WHEN v_tx IS NULL;
@@ -84,8 +170,10 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', SQLERRM);
     END;
 
-    RETURN jsonb_build_object('ok', true, 'voided_tx_count', v_n,
-        'period_start', v_s.period_start, 'period_end', v_s.period_end,
-        'restored_last_reconciled_at', v_s.prev_last_reconciled_at);
+    RETURN jsonb_build_object('ok', true, 'kind', 'statement', 'voided_tx_count', v_n,
+        'period_start', v_s.period_start, 'period_end', v_s.period_end, 'confirmed_at', v_s.period_end,
+        'restored_last_reconciled_at', v_s.prev_last_reconciled_at,
+        'confirmed_until_after', finance.fn_account_confirmed_until(v_acct),
+        'effective', CASE WHEN v_rec.id IS NOT NULL THEN jsonb_build_object('reconciliation_id', v_rec.id) END);
 END;
 $$;

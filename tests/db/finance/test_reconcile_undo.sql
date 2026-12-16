@@ -1,0 +1,263 @@
+-- tests/db/finance/test_reconcile_undo.sql
+-- Abgleich zuruecknehmen statt Korrektur loeschen (finance.reconciliations):
+--   fn_reconcile_account legt je Abgleich eine Zeile an (Stand davor, Skips, Korrektur); die Korrektur laesst sich weder
+--   per fn_void_transaction (code reconciliation_booking) noch per DELETE (FK RESTRICT) entfernen;
+--   fn_void_bank_statement nimmt den juengsten Abgleich zurueck (Chat oder Auszug, LIFO), stellt last_reconciled_* und
+--   genau dessen Skips her; danach ist ein Auszug bis gestern nicht mehr already_covered.
+--   Veraltete Karte (reconciliation_id nicht mehr juengste), Altbestand (prev_known=false), Rueckfall ohne Zeilen,
+--   Sammel-Abgleich, fn_clear_e2e_data, Rolle finance_rw.
+-- Alle Werte erfunden.
+BEGIN;
+
+-- Chat-Abgleich mit Differenz und Skips: Schutz, exakte Ruecknahme, Auszug danach wieder moeglich
+DO $$
+DECLARE
+  d0 DATE := core.fn_today() - 70;
+  dr DATE := core.fn_today() - 1;
+  v_a INT; v_rp INT; v_res JSONB; v_rec JSONB; v_tx INT; v_rid INT; v_row finance.reconciliations%ROWTYPE;
+  v_prev_at DATE; v_prev_bal NUMERIC; v_pre_due DATE; v_n INT; v_stmt JSONB;
+BEGIN
+  v_res := finance.fn_create_account(jsonb_build_object('name', '__t_ru_giro__', 'account_type', 'cash',
+             'account_number', 'DE83000000000000000027', 'opening_balance', '1000', 'opening_balance_date', d0::text));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP konto: %', v_res; END IF;
+  v_a := (v_res->>'account_id')::int;
+  v_rp := finance.fn_add_recurring_payment(v_a, -40, 'Abo Test', 1::smallint, 'month'::finance.schedule_unit, 3::smallint,
+            d0, d0, NULL, NULL, NULL);
+  -- ein schon vorher gesetzter Skip (nicht aus dem Abgleich) bleibt nach der Ruecknahme stehen
+  SELECT min(o.due_date) INTO v_pre_due FROM finance.fn_reconcile_open_due(v_a, dr) o WHERE o.recurring_payment_id = v_rp;
+  IF v_pre_due IS NULL THEN RAISE EXCEPTION 'SETUP: keine offenen Vorkommen'; END IF;
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp, v_pre_due);
+  SELECT last_reconciled_at, last_reconciled_balance INTO v_prev_at, v_prev_bal FROM finance.accounts WHERE id = v_a;
+
+  v_rec := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 900,
+             'reconciliation_date', dr::text));
+  v_tx := (v_rec->>'reconciliation_tx_id')::int;
+  v_rid := (v_rec->>'reconciliation_id')::int;
+  IF (v_rec->>'ok')::boolean IS DISTINCT FROM true OR v_tx IS NULL OR v_rid IS NULL
+     OR jsonb_array_length(v_rec->'skipped') < 1 THEN
+    RAISE EXCEPTION 'FAIL reconcile: %', v_rec; END IF;
+  SELECT * INTO v_row FROM finance.reconciliations WHERE id = v_rid;
+  IF v_row.account_id IS DISTINCT FROM v_a OR v_row.reconciled_at IS DISTINCT FROM dr
+     OR v_row.confirmed_balance IS DISTINCT FROM 900.00 OR v_row.reconciliation_tx_id IS DISTINCT FROM v_tx
+     OR v_row.prev_last_reconciled_at IS DISTINCT FROM v_prev_at OR v_row.prev_last_reconciled_balance IS DISTINCT FROM v_prev_bal
+     OR v_row.prev_known IS DISTINCT FROM true OR v_row.skipped IS DISTINCT FROM v_rec->'skipped'
+     OR v_row.bank_statement_id IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL Abgleich-Zeile: % / %', to_jsonb(v_row), v_rec; END IF;
+  IF v_row.skipped @> jsonb_build_array(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', v_pre_due)) THEN
+    RAISE EXCEPTION 'FAIL: vorhandener Skip in der Liste des Abgleichs: %', v_row.skipped; END IF;
+  RAISE NOTICE 'PASS Chat-Abgleich legt die Zeile an (Stand davor, Skips, Korrektur)';
+
+  -- Auszug bis vorgestern ist jetzt abgedeckt
+  v_stmt := jsonb_build_object('account_number', 'DE83000000000000000027', 'currency', 'EUR',
+              'period_start', d0 + 1, 'period_end', dr - 1, 'opening_balance', 1000, 'closing_balance', 980,
+              'lines', jsonb_build_array(jsonb_build_object('date', d0 + 5, 'amount', -20, 'counterparty', 'Baeckerei Test')));
+  v_res := finance.fn_statement_prepare(v_stmt);
+  IF v_res->>'code' IS DISTINCT FROM 'already_covered' THEN RAISE EXCEPTION 'FAIL vorher already_covered: %', v_res; END IF;
+
+  -- Korrektur einzeln loeschen: freundlich abgelehnt, nichts geaendert
+  v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_tx));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'code' IS DISTINCT FROM 'reconciliation_booking'
+     OR (v_res->>'latest')::boolean IS DISTINCT FROM true OR (v_res->>'undoable')::boolean IS DISTINCT FROM true
+     OR NOT EXISTS (SELECT 1 FROM finance.transactions WHERE id = v_tx) THEN
+    RAISE EXCEPTION 'FAIL void_transaction auf Korrektur: %', v_res; END IF;
+  -- Gesetz, nicht nur die Funktion: direktes DELETE scheitert am Fremdschluessel
+  BEGIN
+    DELETE FROM finance.transactions WHERE id = v_tx;
+    RAISE EXCEPTION 'FAIL: DELETE der Korrektur ging durch';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  RAISE NOTICE 'PASS Korrektur geschuetzt (Funktion + Fremdschluessel)';
+
+  -- Zuruecknehmen: exakt der Stand davor, genau die eigenen Skips, Korrektur weg
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'kind' IS DISTINCT FROM 'chat'
+     OR (v_res->>'voided_tx_count')::int IS DISTINCT FROM 1 OR (v_res->>'confirmed_at')::date IS DISTINCT FROM dr
+     OR (v_res->>'restored_last_reconciled_at')::date IS DISTINCT FROM v_prev_at
+     OR (v_res->>'confirmed_until_after')::date IS DISTINCT FROM d0
+     OR jsonb_array_length(COALESCE(v_res->'card_lines', '[]'::jsonb)) < 1 THEN
+    RAISE EXCEPTION 'FAIL Ruecknahme: %', v_res; END IF;
+  IF (SELECT last_reconciled_at FROM finance.accounts WHERE id = v_a) IS DISTINCT FROM v_prev_at
+     OR (SELECT last_reconciled_balance FROM finance.accounts WHERE id = v_a) IS DISTINCT FROM v_prev_bal
+     OR EXISTS (SELECT 1 FROM finance.transactions WHERE id = v_tx)
+     OR EXISTS (SELECT 1 FROM finance.reconciliations WHERE id = v_rid)
+     OR finance.fn_get_balance(v_a) IS DISTINCT FROM 1000.00 THEN
+    RAISE EXCEPTION 'FAIL Zustand nach Ruecknahme'; END IF;
+  SELECT count(*) INTO v_n FROM finance.recurring_payment_skips s
+  JOIN jsonb_array_elements(v_rec->'skipped') x ON (x->>'recurring_payment_id')::int = s.recurring_payment_id
+                                               AND (x->>'due_date')::date = s.due_date;
+  IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL: % Skips des Abgleichs stehen noch', v_n; END IF;
+  IF NOT EXISTS (SELECT 1 FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_rp AND due_date = v_pre_due) THEN
+    RAISE EXCEPTION 'FAIL: vorher vorhandener Skip geloescht'; END IF;
+  -- Auszug bis vorgestern geht wieder
+  v_res := finance.fn_statement_prepare(v_stmt);
+  IF v_res->>'code' IS NOT DISTINCT FROM 'already_covered' OR (v_res->>'ok')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'FAIL Auszug nach Ruecknahme: %', v_res; END IF;
+  RAISE NOTICE 'PASS Ruecknahme stellt Stand und Skips exakt her; Auszug wieder einspielbar';
+
+  -- nichts mehr zurueckzunehmen
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL leer: %', v_res; END IF;
+  RAISE NOTICE 'PASS ohne Abgleich keine Ruecknahme';
+END $$;
+
+-- Ohne Differenz, nie abgeglichen (Stand davor NULL), zwei Abgleiche am selben Tag, veraltete Karte, aelterer Abgleich
+DO $$
+DECLARE
+  dr DATE := core.fn_today() - 3;
+  v_a INT; v_r1 JSONB; v_r2 JSONB; v_r0 JSONB; v_res JSONB;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__t_ru_bar__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_a, 500, dr - 10, 'other');
+
+  -- ohne Differenz: keine Korrektur, trotzdem zuruecknehmbar
+  v_r0 := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 500, 'reconciliation_date', (dr - 5)::text));
+  IF v_r0->>'reconciliation_tx_id' IS NOT NULL OR v_r0->>'reconciliation_id' IS NULL THEN RAISE EXCEPTION 'FAIL r0: %', v_r0; END IF;
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'voided_tx_count')::int IS DISTINCT FROM 0
+     OR v_res->>'confirmed_until_after' IS NOT NULL
+     OR (SELECT last_reconciled_at FROM finance.accounts WHERE id = v_a) IS NOT NULL
+     OR (SELECT last_reconciled_balance FROM finance.accounts WHERE id = v_a) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL ohne Differenz / Stand davor NULL: %', v_res; END IF;
+  RAISE NOTICE 'PASS Abgleich ohne Differenz zurueck, Stand davor NULL hergestellt';
+
+  v_r1 := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 450, 'reconciliation_date', dr::text));
+  v_r2 := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 470, 'reconciliation_date', dr::text));
+  IF (v_r2->>'difference')::numeric IS DISTINCT FROM 20 THEN RAISE EXCEPTION 'SETUP r2: %', v_r2; END IF;
+
+  -- aelterer Abgleich: Korrektur von r1 -> abgelehnt, nicht der juengste
+  v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', (v_r1->>'reconciliation_tx_id')::int));
+  IF v_res->>'code' IS DISTINCT FROM 'reconciliation_booking' OR (v_res->>'latest')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL aelterer Abgleich: %', v_res; END IF;
+
+  -- veraltete Karte: die Karte zeigte r1, inzwischen ist r2 der juengste -> ohne Schreiben abgelehnt
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a, 'reconciliation_id', (v_r1->>'reconciliation_id')::int));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR (SELECT last_reconciled_balance FROM finance.accounts WHERE id = v_a) IS DISTINCT FROM 470.00 THEN
+    RAISE EXCEPTION 'FAIL veraltete Karte: %', v_res; END IF;
+  RAISE NOTICE 'PASS veraltete Karte und aelterer Abgleich abgelehnt';
+
+  -- LIFO am selben Tag: erst r2, dann r1, je exakt
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a, 'reconciliation_id', (v_r2->>'reconciliation_id')::int));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true
+     OR (SELECT last_reconciled_balance FROM finance.accounts WHERE id = v_a) IS DISTINCT FROM 450.00
+     OR (SELECT last_reconciled_at FROM finance.accounts WHERE id = v_a) IS DISTINCT FROM dr
+     OR (v_res->>'effective')::jsonb IS NOT NULL AND (v_res->'effective'->>'reconciliation_id')::int IS DISTINCT FROM (v_r2->>'reconciliation_id')::int
+     OR finance.fn_get_balance(v_a) IS DISTINCT FROM 450.00 THEN
+    RAISE EXCEPTION 'FAIL r2 zurueck: %', v_res; END IF;
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true
+     OR (SELECT last_reconciled_at FROM finance.accounts WHERE id = v_a) IS NOT NULL
+     OR finance.fn_get_balance(v_a) IS DISTINCT FROM 500.00 THEN
+    RAISE EXCEPTION 'FAIL r1 zurueck: %', v_res; END IF;
+  RAISE NOTICE 'PASS zwei Abgleiche am selben Tag in umgekehrter Reihenfolge zurueck';
+
+  -- Altbestand ohne gemerkten Stand davor: Korrektur geschuetzt, aber nicht zuruecknehmbar
+  v_r1 := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 480, 'reconciliation_date', dr::text));
+  UPDATE finance.reconciliations SET prev_known = false, prev_last_reconciled_at = NULL, prev_last_reconciled_balance = NULL
+  WHERE id = (v_r1->>'reconciliation_id')::int;
+  v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', (v_r1->>'reconciliation_tx_id')::int));
+  IF v_res->>'code' IS DISTINCT FROM 'reconciliation_booking' OR (v_res->>'undoable')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL Altbestand void_transaction: %', v_res; END IF;
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM false
+     OR (SELECT last_reconciled_balance FROM finance.accounts WHERE id = v_a) IS DISTINCT FROM 480.00 THEN
+    RAISE EXCEPTION 'FAIL Altbestand Ruecknahme: %', v_res; END IF;
+  RAISE NOTICE 'PASS Altbestand: geschuetzt, nicht zuruecknehmbar';
+END $$;
+
+-- Auszug, danach Chat-Abgleich am selben Tag: erst der Chat-Abgleich, dann der Auszug; Auszugs-Korrektur geschuetzt;
+-- Rueckfall ohne Zeilen
+DO $$
+DECLARE
+  ps DATE := date_trunc('month', core.fn_today() - 60)::date;
+  pe DATE := (date_trunc('month', core.fn_today() - 60) + interval '1 month - 1 day')::date;
+  v_iban TEXT := 'DE56000000000000000028';
+  v_a INT; v_res JSONB; v_stmt JSONB; v_rec_tx INT; v_chat JSONB; v_stmt_id INT;
+BEGIN
+  v_res := finance.fn_create_account(jsonb_build_object('name', '__t_ru_stmt__', 'account_type', 'cash',
+             'account_number', v_iban, 'opening_balance', '200', 'opening_balance_date', (ps - 1)::text));
+  v_a := (v_res->>'account_id')::int;
+  v_stmt := jsonb_build_object('account_number', v_iban, 'currency', 'EUR', 'period_start', ps, 'period_end', pe,
+              'opening_balance', 200, 'closing_balance', 170,
+              'lines', jsonb_build_array(jsonb_build_object('date', ps + 3, 'amount', -30, 'counterparty', 'Kiosk Test')));
+  v_res := finance.fn_statement_prepare(v_stmt);
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP prepare: %', v_res; END IF;
+  v_res := finance.fn_apply_bank_statement(v_stmt || jsonb_build_object('fingerprint', v_res->>'fingerprint'));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP apply: %', v_res; END IF;
+  v_stmt_id := (v_res->>'statement_id')::int;
+  IF NOT EXISTS (SELECT 1 FROM finance.reconciliations WHERE bank_statement_id = v_stmt_id AND reconciled_at = pe) THEN
+    RAISE EXCEPTION 'FAIL: Abgleich-Zeile nicht dem Auszug zugeordnet: %', (SELECT jsonb_agg(r) FROM finance.reconciliations r WHERE account_id = v_a); END IF;
+  SELECT id INTO v_rec_tx FROM finance.transactions WHERE bank_statement_id = v_stmt_id AND category = 'reconciliation';
+  IF v_rec_tx IS NULL THEN RAISE EXCEPTION 'SETUP: Auszug ohne Rest-Korrektur'; END IF;
+  v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_rec_tx));
+  IF v_res->>'code' IS DISTINCT FROM 'reconciliation_booking' THEN RAISE EXCEPTION 'FAIL Auszugs-Korrektur geloescht: %', v_res; END IF;
+  RAISE NOTICE 'PASS Auszug: Zeile zugeordnet, Korrektur geschuetzt';
+
+  v_chat := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 165, 'reconciliation_date', pe::text));
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'kind' IS DISTINCT FROM 'chat'
+     OR NOT EXISTS (SELECT 1 FROM finance.bank_statements WHERE id = v_stmt_id)
+     OR (SELECT last_reconciled_balance FROM finance.accounts WHERE id = v_a) IS DISTINCT FROM 170.00 THEN
+    RAISE EXCEPTION 'FAIL Chat nach Auszug zuerst: %', v_res; END IF;
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'kind' IS DISTINCT FROM 'statement'
+     OR EXISTS (SELECT 1 FROM finance.bank_statements WHERE id = v_stmt_id)
+     OR EXISTS (SELECT 1 FROM finance.reconciliations WHERE account_id = v_a)
+     OR finance.fn_get_balance(v_a) IS DISTINCT FROM 200.00 THEN
+    RAISE EXCEPTION 'FAIL Auszug danach: %', v_res; END IF;
+  RAISE NOTICE 'PASS Chat-Abgleich vor dem Auszug zurueck, dann der Auszug';
+
+  -- Rueckfall: Auszug ohne Abgleich-Zeilen (wie nach einer alten Sicherung) laesst sich wie heute zuruecknehmen
+  v_res := finance.fn_statement_prepare(v_stmt);
+  v_res := finance.fn_apply_bank_statement(v_stmt || jsonb_build_object('fingerprint', v_res->>'fingerprint'));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP apply 2: %', v_res; END IF;
+  DELETE FROM finance.reconciliations WHERE account_id = v_a;
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'kind' IS DISTINCT FROM 'statement'
+     OR EXISTS (SELECT 1 FROM finance.bank_statements WHERE account_id = v_a) THEN
+    RAISE EXCEPTION 'FAIL Rueckfall ohne Zeilen: %', v_res; END IF;
+  RAISE NOTICE 'PASS Rueckfall ohne Abgleich-Zeilen';
+END $$;
+
+-- Sammel-Abgleich legt je Konto eine Zeile an; fn_clear_e2e_data raeumt Test-Konten mit Abgleich vollstaendig
+DO $$
+DECLARE
+  v_a INT; v_b INT; v_res JSONB;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__E2E__ ru eins","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  v_b := (finance.fn_create_account('{"name":"__E2E__ ru zwei","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_a, 100, core.fn_today() - 5, 'other');
+  v_res := finance.fn_reconcile_accounts(jsonb_build_object('accounts', jsonb_build_array(
+             jsonb_build_object('account_name', '__E2E__ ru eins', 'confirmed_balance', 90),
+             jsonb_build_object('account_name', '__E2E__ ru zwei', 'confirmed_balance', 15))));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true
+     OR (SELECT count(*) FROM finance.reconciliations WHERE account_id IN (v_a, v_b) AND reconciliation_tx_id IS NOT NULL) <> 2 THEN
+    RAISE EXCEPTION 'FAIL Sammel-Abgleich: %', v_res; END IF;
+  RAISE NOTICE 'PASS Sammel-Abgleich: je Konto eine Zeile';
+  v_res := finance.fn_clear_e2e_data(NULL);
+  IF EXISTS (SELECT 1 FROM finance.accounts WHERE id IN (v_a, v_b))
+     OR EXISTS (SELECT 1 FROM finance.reconciliations WHERE account_id IN (v_a, v_b)) THEN
+    RAISE EXCEPTION 'FAIL clear_e2e: %', v_res; END IF;
+  RAISE NOTICE 'PASS fn_clear_e2e_data raeumt Konten mit Abgleich';
+END $$;
+
+-- Rolle finance_rw: Abgleich und Ruecknahme laufen unter der Laufzeit-Rolle
+DO $$
+DECLARE v_a INT;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__t_ru_role__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_a, 60, core.fn_today() - 4, 'other');
+  PERFORM set_config('test.ru_role_acct', v_a::text, true);
+END $$;
+SET LOCAL ROLE finance_rw;
+DO $$
+DECLARE v_a INT := current_setting('test.ru_role_acct')::int; v_res JSONB;
+BEGIN
+  v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 55));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL role reconcile: %', v_res; END IF;
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL role undo: %', v_res; END IF;
+  RAISE NOTICE 'PASS Rolle finance_rw: Abgleich und Ruecknahme';
+END $$;
+RESET ROLE;
+
+ROLLBACK;

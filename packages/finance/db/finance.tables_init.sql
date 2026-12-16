@@ -2364,6 +2364,42 @@ ALTER TABLE finance.transactions ADD COLUMN IF NOT EXISTS shares_estimated boole
 CREATE INDEX IF NOT EXISTS idx_transactions_bank_statement ON finance.transactions (bank_statement_id)
     WHERE bank_statement_id IS NOT NULL;
 
+-- ============================================================
+-- RECONCILIATIONS (Ruecknahme eines Kontoabgleichs)
+-- Eine Zeile je bestaetigtem Kontostand (fn_reconcile_account: Chat, Sammel-Abgleich, Kontoauszug). Provenienz-
+-- Schnappschuss (Ausnahme (c), .claude/rules/sql.md; Stempel = created_at): Stand davor, die von diesem Lauf
+-- gesetzten Skips und die Korrekturbuchung. fn_void_bank_statement nimmt die juengste Zeile eines Kontos zurueck.
+-- reconciliation_tx_id RESTRICT: Eine Korrekturbuchung, auf die eine Zeile zeigt, loescht kein Weg; wer sie entfernt,
+-- loescht erst die Zeile (oder leert den Verweis), dann die Buchung (RESTRICT prueft sofort je Anweisung).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS finance.reconciliations (
+    id                           serial PRIMARY KEY,
+    account_id                   int NOT NULL REFERENCES finance.accounts(id) ON DELETE CASCADE,
+    reconciled_at                date NOT NULL,
+    confirmed_balance            numeric(12,2),
+    prev_last_reconciled_at      date,
+    prev_last_reconciled_balance numeric(12,2),
+    prev_known                   boolean NOT NULL DEFAULT TRUE,
+    skipped                      jsonb NOT NULL DEFAULT '[]'::jsonb,
+    reconciliation_tx_id         int UNIQUE REFERENCES finance.transactions(id) ON DELETE RESTRICT,
+    bank_statement_id            int REFERENCES finance.bank_statements(id) ON DELETE CASCADE,
+    created_at                   timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT finance_reconciliations_prev_chk
+        CHECK (prev_known OR (prev_last_reconciled_at IS NULL AND prev_last_reconciled_balance IS NULL))
+);
+COMMENT ON TABLE finance.reconciliations IS
+    'Ein bestaetigter Kontostand je Zeile; Ruecknahme-Schnappschuss. Mit bank_statement_id gilt fuer Stand davor und '
+    'Skips der Auszug (bank_statements.prev_*, skipped); die Zeile dient dann Reihenfolge und Schutz der Korrektur.';
+COMMENT ON COLUMN finance.reconciliations.confirmed_balance IS
+    'Bestaetigter Saldo am reconciled_at. NULL nur bei nachgetragenen Zeilen (V047), deren Saldo nie gespeichert war.';
+COMMENT ON COLUMN finance.reconciliations.prev_known IS
+    'false = nachgetragene Zeile ohne gemerkten Stand davor: Korrektur geschuetzt, Abgleich nicht ruecknehmbar.';
+COMMENT ON COLUMN finance.reconciliations.skipped IS
+    'Genau die Skips, die dieser Abgleich gesetzt hat ([{recurring_payment_id, due_date}]); die Ruecknahme loescht nur sie.';
+CREATE INDEX IF NOT EXISTS idx_reconciliations_account ON finance.reconciliations (account_id, id);
+CREATE INDEX IF NOT EXISTS idx_reconciliations_statement ON finance.reconciliations (bank_statement_id)
+    WHERE bank_statement_id IS NOT NULL;
+
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_transactions_recurring_due_chk') THEN
         ALTER TABLE finance.transactions ADD CONSTRAINT finance_transactions_recurring_due_chk

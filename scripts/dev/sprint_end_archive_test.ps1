@@ -29,19 +29,24 @@ function Run([string[]]$More = @()) {
     $out = @(& $pwsh -NoProfile -ExecutionPolicy Bypass -File $cli -MainRoot $box @More)
     return @{ Code = $LASTEXITCODE; Text = ($out -join "`n") }
 }
+# Zeilen eines Abschnitts der Uebergabe, ohne Ueberschrift.
+function Get-Part([string]$Text, [string]$Head) {
+    return [regex]::Match($Text, "(?ms)^$([regex]::Escape($Head))[^\n]*\n(.*?)(?=^## |\z)").Groups[1].Value
+}
 
 $box = Join-Path ([IO.Path]::GetTempPath()) ('sprint_end_archive_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $stand = "# Stand`nSprint: S99`nSprint-Start: 2030-01-01 10:00`n`n## Sperren (was)`n- erfundene Sperre`n`n## Merge-Reihenfolge`n- erfundener Zweig`n`n## Sessions`n- nicht in die Uebergabe`n- W1 local_w1: bleibt: erfundener Grund`n`n## Wartet auf den Owner`n- erfundene Frage`n"
 # Stand mit Kopfzeilen bleibt:/Owner klärt: und Abschnitt Offene Fragen an den Owner, ohne ## Sperren und die anderen Abschnitte.
 $standNew = "# Stand`nSprint: S95`nSprint-Start: 2030-02-01 10:00`nbleibt: feat/erfunden-x (erfunden)`nOwner klärt: feat/erfunden-y`n`n## Sprint-Umfang`n- erfunden`n`n## Offene Fragen an den Owner`n- erfundene offene Frage`n"
 $arch = '.local\sprint-archive\s99'
+$restHead = '## Offener Rest früherer Umfänge (aus dem Backlog)'
 try {
     Set-BoxFile '.claude\plans\leitung-stand.md' $stand
     Set-BoxFile '.claude\plans\leitung-journal.md' "erfundenes altes Tagebuch`n"
     Set-BoxFile '.claude\plans\s99\plan-x.md' 'erfundener Plan'
     Set-BoxFile '.claude\plans\s99\plan-x-2.md' 'anderer erfundener Plan'
     Set-BoxFile '.claude\sprint\s99.json' '{ "sprint": "s99", "pakete": [ { "paket": "x", "state": "laeuft" }, { "paket": "y", "state": "fertig" } ] }'
-    Set-BoxFile '.local\BACKLOG.md' "- [Fund] 2030-01-02 | test | spaeterer Fund`n- [Story] 2030-01-01 | test | erfundene Story`n- [Fund, eilig] 2030-01-03 | test | eiliger Fund`n"
+    Set-BoxFile '.local\BACKLOG.md' "- [Fund] 2030-01-02 | test | spaeterer Fund`n- [Story] 2030-01-01 | test | erfundene Story`n- [Fund, eilig] 2030-01-03 | test | eiliger Fund`n- [Fund] 2030-01-04 | Rest s99 | erfundener offener Rest`n- [Story] 2030-01-05 | Rest s98 | erfundene alte Aufgabe Fertig ist es, wenn: erfunden`n"
 
     Write-Host 'Ohne Zahlen, Vergleich und Aufraeum-Liste keine Uebergabe:'
     $parts = [ordered]@{ 'numbers.txt' = 'sprint_end_numbers.ps1'; 'compare.txt' = 'sprint_end_compare.ps1'; 'cleanup.txt' = 'sprint_end_cleanup_card.ps1' }
@@ -70,6 +75,12 @@ try {
     Check 'Uebergabe: Sprint, Archiv-Ort, Sperren, Reihenfolge, Owner-Frage' ($u -like '*S99*' -and $u -like '*sprint-archive*' -and $u -like '*erfundene Sperre*' -and $u -like '*erfundener Zweig*' -and $u -like '*erfundene Frage*' -and $u -notlike '*nicht in die Uebergabe*') "($u)"
     Check 'Funde mit Alter, der eilige zuerst' ($u -and $u.IndexOf('eiliger Fund') -ge 0 -and $u.IndexOf('eiliger Fund') -lt $u.IndexOf('spaeterer Fund') -and $u -match '\d+ Tage')
     Check 'eine Story ist kein Fund' ($u -notlike '*erfundene Story*') "($u)"
+    $rest = Get-Part $u $restHead
+    $heads = @([regex]::Matches("$u", '(?m)^## .*') | ForEach-Object Value)
+    Check 'erster Abschnitt der offene Rest, zweiter die offenen Arbeitspakete' ($heads[0] -ceq $restHead -and $heads[1] -ceq '## Offene Arbeitspakete' -and @($heads -ceq '## Offene Arbeitspakete').Count -eq 1) "($($heads -join ' | '))"
+    Check 'Zeilen mit der Marke Rest s<n> stehen dort, Fund wie Story, auch aus frueherem Sprint' ($rest -like '*erfundener offener Rest*' -and $rest -like '*erfundene alte Aufgabe*' -and $rest -match '\d+ Tage') "($rest)"
+    Check 'jede Rest-Zeile genau einmal, nicht noch unter den Funden' (@([regex]::Matches("$u", 'erfundener offener Rest')).Count -eq 1 -and @([regex]::Matches("$u", 'erfundene alte Aufgabe')).Count -eq 1) "($u)"
+    Check 'eine Zeile ohne Marke steht nicht beim Rest' ($rest -and $rest -notlike '*eiliger Fund*' -and $rest -notlike '*spaeterer Fund*') "($rest)"
     Check 'offenes Paket genannt, fertiges nicht'($u -like '*s99-x: laeuft*' -and $u -notlike '*s99-y*')
     Check 'alle drei da: Zahlen, juengster Vergleich und Aufraeumen stehen in der Uebergabe' ($u -match '(?s)## Zahlen \(numbers\.txt, \d{4}-\d{2}-\d{2} \d{2}:\d{2}\)\nerfunden: numbers\.txt' -and
         $u -match '(?s)## Regel-Abgleich \(compare~2\.txt, [^)]+\)\nerfunden: neuerer Vergleich' -and $u -match '(?s)## Aufräumen \(cleanup\.txt, [^)]+\)\nerfunden: cleanup\.txt') "($u)"
@@ -142,10 +153,17 @@ try {
     Check 'ohne Massstab: der Satz steht in der Uebergabe-Datei' ((Get-BoxText '.claude\sprint\handover.md') -like '*Reihenfolge nicht geprüft: kein Einspielen von s95*') "($(Get-BoxText '.claude\sprint\handover.md'))"
     Set-BoxFile '.claude\plans\leitung-stand.md' $stand
 
+    Write-Host 'Kein Rest eingetragen:'
+    Set-BoxFile '.local\BACKLOG.md' "- [Fund] 2030-01-02 | test | spaeterer Fund`n"
+    $r = Run
+    $rest = Get-Part (Get-BoxText '.claude\sprint\handover.md') $restHead
+    Check 'ohne Marke: der Abschnitt sagt nur, dass keine Zeile sie traegt' ($r.Code -eq 0 -and $rest.Trim() -ceq '(keine Zeile mit der Marke Rest s<n> im Backlog)') "(Exit $($r.Code): $rest)"
+
     Write-Host 'Fehlendes ist nie gruen:'
     Remove-Item -LiteralPath (Join-Path $box '.local\BACKLOG.md')
     $r = Run
-    Check 'ohne Backlog: Exit 2, die Uebergabe sagt es' ($r.Code -eq 2 -and (Get-BoxText '.claude\sprint\handover.md') -like '*Backlog nicht lesbar*') "(Exit $($r.Code): $($r.Text))"
+    $u = Get-BoxText '.claude\sprint\handover.md'
+    Check 'ohne Backlog: Exit 2, Rest und Funde sagen es' ($r.Code -eq 2 -and (Get-Part $u $restHead) -like '*Backlog nicht lesbar*' -and (Get-Part $u '## Offene Funde') -like '*Backlog nicht lesbar*') "(Exit $($r.Code): $($r.Text))"
     Remove-Item -LiteralPath (Join-Path $box '.claude\sprint\tagebuch.md'), (Join-Path $box '.claude\plans\leitung-journal.md')
     $r = Run @('-Sprint', 's97')
     Check 'weder neues noch altes Tagebuch: Exit 2, kein Archiv' ($r.Code -eq 2 -and -not (Test-Path (Join-Path $box '.local\sprint-archive\s97'))) "(Exit $($r.Code): $($r.Text))"

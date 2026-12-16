@@ -3,6 +3,8 @@
 # schreiben. Vorher muss die Kette des Tagebuchs sauber sein, und Zahlen, Vergleich und Aufraeum-Liste des Sprints liegen im Archiv
 # (sprint_end_numbers.ps1, sprint_end_compare.ps1, sprint_end_cleanup_card.ps1), jeder abgelegt nach dem letzten Einspielen des Sprints;
 # fehlt einer oder ist er aelter, keine Uebergabe. Kopiert nur, ueberschreibt im Archiv nichts.
+# Oben in der Uebergabe: offene Backlog-Zeilen mit der Quelle 'Rest s<n>' (liegen gebliebener Teil eines Sprint-Umfangs), dann die
+# offenen Arbeitspakete. Gesehen wird nur, was eingetragen ist, nicht ob die Liste vollstaendig ist.
 # Bibliothek: scripts/lib/sprint_end_archive.ps1. Test: scripts/dev/sprint_end_archive_test.ps1.
 # Usage: .\scripts\dev\sprint_end_archive.ps1 [-Sprint s12]
 #        -Sprint ueberschreibt die Zeile "Sprint:" des Stands; -MainRoot, -BacklogFile nur fuer den Test.

@@ -25,9 +25,12 @@ function Get-SprintCloseSection([string]$Text, [string]$Heading) {
     }
 }
 
-# Offene Funde (ohne Storys), eilige zuerst, dann die aeltesten.
-function Get-SprintCloseFindingLines([string]$BacklogFile, [datetime]$Today) {
-    foreach ($e in @(Read-BacklogEntries $BacklogFile | Where-Object { $_.Art -ceq 'Fund' } | Sort-Object @{ e = { [int](-not $_.Urgent) } }, Date)) {
+# Quelle einer Backlog-Zeile fuer einen liegen gebliebenen Teil eines Sprint-Umfangs.
+$SprintCloseRestMark = '^Rest s[0-9]{1,3}\z'
+
+# Backlog-Eintraege als Zeilen mit Alter, eilige zuerst, dann die aeltesten.
+function Format-SprintCloseEntries([object[]]$Entries, [datetime]$Today) {
+    foreach ($e in @($Entries | Sort-Object @{ e = { [int](-not $_.Urgent) } }, Date)) {
         $day = [datetime]::MinValue
         $age = if ([datetime]::TryParseExact($e.Date, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture, 'None', [ref]$day)) { "$(($Today - $day).Days) Tage" } else { 'Alter unbekannt' }
         "$($e.Line) (seit $age)"
@@ -105,6 +108,24 @@ function Invoke-SprintCloseArchive {
     # Die naechste Leitung liest nur die Datei: Ohne Massstab steht dort, dass die Reihenfolge nicht geprueft ist.
     if ($unordered) { $u.Add($unordered) }
 
+    if (-not $BacklogFile) { $BacklogFile = Join-Path $main '.local\BACKLOG.md' }
+    $entries = @(); $unread = $null
+    try { $entries = @(Read-BacklogEntries $BacklogFile) }
+    catch { $unread = "Backlog nicht lesbar: $($_.Exception.Message)"; $lines.Add('Backlog nicht lesbar.'); $code = 2 }
+    $today = (Get-Date).Date
+
+    # Alle Sprints, auch Storys: Ein Rest, den niemand aufgenommen hat, darf nicht verschwinden.
+    $u.Add(''); $u.Add('## Offener Rest früherer Umfänge (aus dem Backlog)')
+    $rest = @(Format-SprintCloseEntries @($entries | Where-Object { $_.Source -match $SprintCloseRestMark }) $today)
+    if ($unread) { $u.Add($unread) } elseif (-not $rest.Count) { $u.Add('(keine Zeile mit der Marke Rest s<n> im Backlog)') }
+    foreach ($l in $rest) { $u.Add($l) }
+
+    $u.Add(''); $u.Add('## Offene Arbeitspakete')
+    $open = @((Read-SprintRegister $main $info.Name).pakete | Where-Object { $_ -and $_.state -ne 'fertig' })
+    if (-not [System.IO.File]::Exists($sources['register.json'])) { $u.Add('kein Register für diesen Sprint') }
+    elseif (-not $open.Count) { $u.Add('keine') }
+    foreach ($p in $open) { $u.Add("- $($info.Name)-$($p.paket): $($p.state)") }
+
     foreach ($p in @(@('## Zahlen', 'numbers.txt'), @('## Regel-Abgleich', 'compare.txt'), @('## Aufräumen', 'cleanup.txt'))) {
         $when = [System.IO.File]::GetLastWriteTime($parts[$p[1]]).ToString('yyyy-MM-dd HH:mm', [cultureinfo]::InvariantCulture)
         $u.Add(''); $u.Add("$($p[0]) ($([System.IO.Path]::GetFileName($parts[$p[1]])), $when)")
@@ -112,15 +133,8 @@ function Invoke-SprintCloseArchive {
     }
 
     $u.Add(''); $u.Add('## Offene Funde')
-    if (-not $BacklogFile) { $BacklogFile = Join-Path $main '.local\BACKLOG.md' }
-    try { foreach ($l in @(Get-SprintCloseFindingLines $BacklogFile (Get-Date).Date)) { $u.Add($l) } }
-    catch { $u.Add("Backlog nicht lesbar: $($_.Exception.Message)"); $lines.Add('Backlog nicht lesbar.'); $code = 2 }
-
-    $u.Add(''); $u.Add('## Offene Arbeitspakete')
-    $open = @((Read-SprintRegister $main $info.Name).pakete | Where-Object { $_ -and $_.state -ne 'fertig' })
-    if (-not [System.IO.File]::Exists($sources['register.json'])) { $u.Add('kein Register für diesen Sprint') }
-    elseif (-not $open.Count) { $u.Add('keine') }
-    foreach ($p in $open) { $u.Add("- $($info.Name)-$($p.paket): $($p.state)") }
+    if ($unread) { $u.Add($unread) }
+    foreach ($l in @(Format-SprintCloseEntries @($entries | Where-Object { $_.Art -ceq 'Fund' -and $_.Source -notmatch $SprintCloseRestMark }) $today)) { $u.Add($l) }
 
     $u.Add(''); $u.Add("$SprintCloseOwnerQuestions (aus dem Stand)")
     $part = @(Get-SprintCloseSection $info.Text $SprintCloseOwnerQuestions)

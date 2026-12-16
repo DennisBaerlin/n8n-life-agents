@@ -51,7 +51,13 @@ DECLARE
     v_open  INT;
     v_rows_skipped JSONB;
 BEGIN
-    PERFORM 1 FROM finance.account_balances WHERE account_id = v_acct FOR UPDATE;
+    -- eigenes Konto und Transfer-Partner sperren: die Skip-Freigabe liest und beschreibt den Abgleich des Partners
+    -- (fn_reconciliation_release_skips); feste Reihenfolge nach id, damit zwei Ruecknahmen sich nicht gegenseitig blockieren
+    PERFORM 1 FROM finance.account_balances
+    WHERE account_id = v_acct
+       OR account_id IN (SELECT rp.target_account_id FROM finance.recurring_payments rp WHERE rp.account_id = v_acct
+                         UNION SELECT rp.account_id FROM finance.recurring_payments rp WHERE rp.target_account_id = v_acct)
+    ORDER BY account_id FOR UPDATE;
     SELECT * INTO v_rec FROM finance.reconciliations WHERE account_id = v_acct ORDER BY id DESC LIMIT 1;
     IF (v_want IS NOT NULL AND v_rec.id IS DISTINCT FROM v_want) OR (v_want_stmt IS NOT NULL AND v_rec.id IS NOT NULL) THEN
         RETURN v_stale;
@@ -186,8 +192,10 @@ $$;
 --   anderen Kontos ueber, der die Faelligkeit abdeckt (reconciliations.skipped): dessen Ruecknahme gibt ihn frei, ein
 --   juengerer dort nicht, solange der fruehere die Faelligkeit weiter bestaetigt. Hat das andere Konto keine solche
 --   Zeile (Sicherung von vor der Abgleich-Liste, Altbestand), bleibt der Skip stehen.
---   Bewusste Grenze: geprueft wird die Faelligkeit, nicht das Buchungsdatum. Ist ein Termin am Stichtag des anderen
---   Kontos faellig und wird erst danach abgebucht (Monatsrand), bleibt er uebersprungen.
+--   Bewusste Grenze: geprueft wird die Faelligkeit gegen den Stichtag des anderen Kontos, ohne dessen Karenz (der Abgleich
+--   ueberspringt nur bis Stichtag - 10 Tage, fn_reconcile_open_due). Ein Termin, der in diesen 10 Tagen faellig ist und
+--   erst nach dem Stichtag abgebucht wird (etwa am Monatsrand), bleibt uebersprungen, obwohl er dort noch buchbar waere.
+--   Aufrufer sperrt beide Konten (fn_void_bank_statement).
 --   Eingabe: p_account_id, p_skipped (jsonb-Array).
 --   RUECKGABE: int, Anzahl wieder offener Termine (Zahlungen und Zinsen).
 -- ============================================================

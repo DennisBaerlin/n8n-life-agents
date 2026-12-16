@@ -2368,8 +2368,9 @@ CREATE INDEX IF NOT EXISTS idx_transactions_bank_statement ON finance.transactio
 -- RECONCILIATIONS (Ruecknahme eines Kontoabgleichs)
 -- Eine Zeile je bestaetigtem Kontostand (fn_reconcile_account: Chat, Sammel-Abgleich, Kontoauszug). Provenienz-
 -- Schnappschuss (Ausnahme (c), .claude/rules/sql.md; Stempel = created_at): Stand davor, die von diesem Lauf
--- gesetzten (oder ihm uebergebenen) Skips und die Korrekturbuchung. fn_void_bank_statement nimmt die juengste Zeile
--- eines Kontos zurueck.
+-- gesetzten Skips und die Korrekturbuchung. fn_void_bank_statement nimmt die juengste Zeile eines Kontos zurueck.
+-- Einzige spaetere Aenderung: skipped waechst um Skips, die die Ruecknahme eines anderen Kontos uebergibt
+-- (fn_reconciliation_release_skips); created_at datiert den Abgleich, nicht die Uebergabe.
 -- reconciliation_tx_id RESTRICT: Eine Korrekturbuchung, auf die eine Zeile zeigt, ist nicht loeschbar; RESTRICT prueft
 -- sofort je Anweisung, Zeile bzw. Verweis muss also vor der Buchung weg sein.
 -- ============================================================

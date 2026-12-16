@@ -5,7 +5,7 @@
 --   fn_void_bank_statement nimmt den juengsten Abgleich zurueck (Chat oder Auszug, LIFO), stellt last_reconciled_* und
 --   genau dessen Skips her; danach ist ein Auszug bis gestern nicht mehr already_covered.
 --   Veraltete Karte (reconciliation_id nicht mehr juengste), Altbestand (prev_known=false), Rueckfall ohne Zeilen,
---   Sammel-Abgleich, fn_clear_e2e_data, Rolle finance_rw.
+--   Dauerauftrag zwischen eigenen Konten, Sammel-Abgleich, fn_clear_e2e_data, Rolle finance_rw.
 -- Alle Werte erfunden.
 BEGIN;
 
@@ -164,6 +164,46 @@ BEGIN
   RAISE NOTICE 'PASS Altbestand: geschuetzt, nicht zuruecknehmbar';
 END $$;
 
+-- Dauerauftrag zwischen zwei eigenen Konten: ist das andere Konto inzwischen abgeglichen, bleibt dessen Skip stehen
+-- (dort nicht mehr buchbar); nur die eigenen Zahlungen gelten wieder als offen, die Karte zaehlt nur sie
+DO $$
+DECLARE
+  d0 DATE := core.fn_today() - 70;
+  dr DATE := core.fn_today() - 1;
+  v_a INT; v_b INT; v_tr INT; v_own INT; v_res JSONB; v_rec JSONB; v_tr_skips INT; v_own_skips INT;
+BEGIN
+  v_a := (finance.fn_create_account(jsonb_build_object('name', '__t_ru_ziel__', 'account_type', 'cash',
+            'opening_balance', '500', 'opening_balance_date', d0::text))->>'account_id')::int;
+  v_b := (finance.fn_create_account(jsonb_build_object('name', '__t_ru_quelle__', 'account_type', 'cash',
+            'opening_balance', '800', 'opening_balance_date', d0::text))->>'account_id')::int;
+  v_tr := finance.fn_add_recurring_payment(v_b, -25, 'Umbuchung Test', 1::smallint, 'month'::finance.schedule_unit, 3::smallint,
+            d0, d0, NULL, NULL, NULL);
+  UPDATE finance.recurring_payments SET target_account_id = v_a WHERE id = v_tr;
+  v_own := finance.fn_add_recurring_payment(v_a, -10, 'Abo Ziel Test', 1::smallint, 'month'::finance.schedule_unit, 5::smallint,
+            d0, d0, NULL, NULL, NULL);
+  v_rec := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 470, 'reconciliation_date', dr::text));
+  IF (v_rec->>'ok')::boolean IS DISTINCT FROM true
+     OR NOT v_rec->'skipped' @> jsonb_build_array(jsonb_build_object('recurring_payment_id', v_tr)) THEN
+    RAISE EXCEPTION 'SETUP Abgleich Ziel: %', v_rec; END IF;
+  SELECT count(*) INTO v_tr_skips FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_tr;
+  SELECT count(*) INTO v_own_skips FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_own;
+  IF v_own_skips < 1 THEN RAISE EXCEPTION 'SETUP: keine eigenen Skips'; END IF;
+  v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_b, 'confirmed_balance', 760, 'reconciliation_date', dr::text));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Abgleich Quelle: %', v_res; END IF;
+
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'kind' IS DISTINCT FROM 'chat' THEN
+    RAISE EXCEPTION 'FAIL Ruecknahme Ziel: %', v_res; END IF;
+  IF (SELECT count(*) FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_tr) IS DISTINCT FROM v_tr_skips::bigint THEN
+    RAISE EXCEPTION 'FAIL: Skip des Dauerauftrags vom abgeglichenen Konto geloescht'; END IF;
+  IF EXISTS (SELECT 1 FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_own) THEN
+    RAISE EXCEPTION 'FAIL: eigene Skips nicht wieder offen'; END IF;
+  IF NOT v_res->'card_lines' @> jsonb_build_array(jsonb_build_object('value', 'finance.note.reconciliation_reopened',
+            'params', jsonb_build_object('n', v_own_skips))) THEN
+    RAISE EXCEPTION 'FAIL Karte zaehlt nicht genau die wieder offenen Zahlungen (%): %', v_own_skips, v_res->'card_lines'; END IF;
+  RAISE NOTICE 'PASS Dauerauftrag vom abgeglichenen Konto bleibt uebersprungen, Karte zaehlt nur wieder offene';
+END $$;
+
 -- Auszug, danach Chat-Abgleich am selben Tag: erst der Chat-Abgleich, dann der Auszug; Auszugs-Korrektur geschuetzt;
 -- Rueckfall ohne Zeilen
 DO $$
@@ -198,6 +238,8 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM finance.bank_statements WHERE id = v_stmt_id)
      OR (SELECT last_reconciled_balance FROM finance.accounts WHERE id = v_a) IS DISTINCT FROM 170.00 THEN
     RAISE EXCEPTION 'FAIL Chat nach Auszug zuerst: %', v_res; END IF;
+  IF (v_res->>'confirmed_until_after')::date IS DISTINCT FROM pe THEN
+    RAISE EXCEPTION 'FAIL Karte: bestaetigt bis nicht period_end des Auszugs: %', v_res; END IF;
   v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'kind' IS DISTINCT FROM 'statement'
      OR EXISTS (SELECT 1 FROM finance.bank_statements WHERE id = v_stmt_id)
@@ -211,8 +253,18 @@ BEGIN
   v_res := finance.fn_apply_bank_statement(v_stmt || jsonb_build_object('fingerprint', v_res->>'fingerprint'));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP apply 2: %', v_res; END IF;
   DELETE FROM finance.reconciliations WHERE account_id = v_a;
+  v_stmt_id := (v_res->>'statement_id')::int;
+  -- Karte zeigte den Auszug (Rueckfall), vor dem Tipp kam ein Chat-Abgleich dazu: veraltete Karte, nichts geaendert
+  v_chat := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 165));
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a, 'bank_statement_id', v_stmt_id));
+  IF v_res->>'code' IS DISTINCT FROM 'stale_card'
+     OR NOT EXISTS (SELECT 1 FROM finance.reconciliations WHERE account_id = v_a) THEN
+    RAISE EXCEPTION 'FAIL Rueckfall veraltete Karte: %', v_res; END IF;
   v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF v_res->>'kind' IS DISTINCT FROM 'chat' THEN RAISE EXCEPTION 'SETUP Chat zurueck: %', v_res; END IF;
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a, 'bank_statement_id', v_stmt_id));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'kind' IS DISTINCT FROM 'statement'
+     OR (v_res->'effective'->>'bank_statement_id')::int IS DISTINCT FROM v_stmt_id
      OR EXISTS (SELECT 1 FROM finance.bank_statements WHERE account_id = v_a) THEN
     RAISE EXCEPTION 'FAIL Rueckfall ohne Zeilen: %', v_res; END IF;
   RAISE NOTICE 'PASS Rueckfall ohne Abgleich-Zeilen';

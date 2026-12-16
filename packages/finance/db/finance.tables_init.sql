@@ -2369,8 +2369,8 @@ CREATE INDEX IF NOT EXISTS idx_transactions_bank_statement ON finance.transactio
 -- Eine Zeile je bestaetigtem Kontostand (fn_reconcile_account: Chat, Sammel-Abgleich, Kontoauszug). Provenienz-
 -- Schnappschuss (Ausnahme (c), .claude/rules/sql.md; Stempel = created_at): Stand davor, die von diesem Lauf
 -- gesetzten Skips und die Korrekturbuchung. fn_void_bank_statement nimmt die juengste Zeile eines Kontos zurueck.
--- reconciliation_tx_id RESTRICT: Eine Korrekturbuchung, auf die eine Zeile zeigt, loescht kein Weg; wer sie entfernt,
--- loescht erst die Zeile (oder leert den Verweis), dann die Buchung (RESTRICT prueft sofort je Anweisung).
+-- reconciliation_tx_id RESTRICT: Eine Korrekturbuchung, auf die eine Zeile zeigt, ist nicht loeschbar; RESTRICT prueft
+-- sofort je Anweisung, Zeile bzw. Verweis muss also vor der Buchung weg sein.
 -- ============================================================
 CREATE TABLE IF NOT EXISTS finance.reconciliations (
     id                           serial PRIMARY KEY,
@@ -2387,9 +2387,7 @@ CREATE TABLE IF NOT EXISTS finance.reconciliations (
     CONSTRAINT finance_reconciliations_prev_chk
         CHECK (prev_known OR (prev_last_reconciled_at IS NULL AND prev_last_reconciled_balance IS NULL))
 );
-COMMENT ON TABLE finance.reconciliations IS
-    'Ein bestaetigter Kontostand je Zeile; Ruecknahme-Schnappschuss. Mit bank_statement_id gilt fuer Stand davor und '
-    'Skips der Auszug (bank_statements.prev_*, skipped); die Zeile dient dann Reihenfolge und Schutz der Korrektur.';
+COMMENT ON TABLE finance.reconciliations IS 'Ein bestaetigter Kontostand je Zeile (Ruecknahme-Schnappschuss); mit bank_statement_id gelten Stand davor und Skips des Auszugs.';
 COMMENT ON COLUMN finance.reconciliations.confirmed_balance IS
     'Bestaetigter Saldo am reconciled_at. NULL nur bei nachgetragenen Zeilen (V047), deren Saldo nie gespeichert war.';
 COMMENT ON COLUMN finance.reconciliations.prev_known IS

@@ -4,7 +4,7 @@
 # overview in version.yml (scripts/release_overview.ps1) und release.yml; es ist die einzige Fassung der Regel.
 # Am Rechner schreibt die Pruefung von docs/releases/<tag>.md nebenbei docs/releases/<tag>.paid.json mit (Datum des letzten Laufs
 # je bezahlter Suite, ueber release_overview.ps1 -RecordPaidRuns) und nennt den Pfad: Die Datei kommt mit dem Versions-Text nach
-# main. Nicht auf GitHub, nicht mit -Print oder -NoRecord.
+# main. Nicht auf GitHub, nicht mit -Print oder -NoRecord, nicht fuer eine Version, deren Marke es schon gibt.
 #
 # Regel (Gegenstueck zur Anzeige: core.fn_release_intro(body, lang), die Update-Karte im Chat):
 #   - Einleitungsabsatz (englisch, = Kurzfassung fuer 'en'): vorhanden, <= 300 Zeichen, ohne '<!--'.
@@ -148,15 +148,25 @@ if ($errors.Count -gt 0) {
 }
 $code = [int]($errors.Count -gt 0)
 
-# Nur ein Versions-Text im eigenen Checkout zaehlt; auf GitHub gibt es keine Liste bezahlter Laeufe.
+# Mitgeschrieben wird nur fuer einen Versions-Text im eigenen Checkout, dessen Version es noch nicht gibt: Eine Datei zu einer
+# veroeffentlichten Version truege spaetere Laeufe. Auf GitHub gibt es keine Liste bezahlter Laeufe.
 $notesDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../docs/releases'))
 $notesFile = Get-Item -LiteralPath $File
-if (-not $NoRecord -and $env:GITHUB_ACTIONS -ne 'true' -and $notesFile.DirectoryName -eq $notesDir -and $notesFile.Name -match '^v\d.*\.md$') {
-    $recorded = $false
-    try {
-        & (Join-Path $PSScriptRoot 'release_overview.ps1') -Version $notesFile.BaseName -RecordPaidRuns
-        $recorded = $LASTEXITCODE -eq 0
-    } catch { Write-Host "release_notes_check: $($_.Exception.Message)" }
-    if (-not $recorded) { Write-Host 'release_notes_check: bezahlte Laeufe nicht mitgeschrieben (die Text-Pruefung oben gilt trotzdem).' }
+$versionText = $notesFile.Name -match '^v\d.*\.md$' -and $notesFile.Directory.Name -eq 'releases' -and $notesFile.Directory.Parent.Name -eq 'docs'
+if ($versionText -and -not $NoRecord -and $env:GITHUB_ACTIONS -ne 'true') {
+    $tag = $notesFile.BaseName
+    $skip = ''
+    if ($notesFile.DirectoryName -ne $notesDir) { $skip = "die Datei liegt nicht in $notesDir" }
+    else {
+        & git -C $PSScriptRoot rev-parse -q --verify "refs/tags/$tag" *> $null
+        if ($LASTEXITCODE -eq 0) { $skip = "die Version $tag gibt es schon" }
+    }
+    if (-not $skip) {
+        try {
+            & (Join-Path $PSScriptRoot 'release_overview.ps1') -Version $tag -RecordPaidRuns
+            if ($LASTEXITCODE -ne 0) { $skip = 'das Aufzeichnen ist gescheitert, die Text-Pruefung oben gilt trotzdem' }
+        } catch { $skip = "das Aufzeichnen ist gescheitert: $($_.Exception.Message)" }
+    }
+    if ($skip) { Write-Host "release_notes_check: bezahlte Laeufe nicht mitgeschrieben ($skip)." }
 }
 exit $code

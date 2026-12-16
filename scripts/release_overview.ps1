@@ -14,7 +14,8 @@
 # Exit 0 = freigabefaehig, 1 = nicht (Gruende in der Ausgabe und in der Zusammenfassung).
 # Am Rechner, vor der Anfrage mit dem Text der Version: sammelt aus .local/llm_cost_log.jsonl aller Arbeitsordner und schreibt
 # docs/releases/<version>.paid.json (je Suite nur das Datum) in diesen Ordner; die Datei kommt in derselben Anfrage nach main wie
-# <version>.md. scripts/release_notes_check.ps1 ruft diesen Weg beim Pruefen des Versions-Texts selbst.
+# <version>.md. Eine vorhandene Datei behaelt je Suite den spaeteren Tag. scripts/release_notes_check.ps1 ruft diesen Weg beim
+# Pruefen des Versions-Texts selbst.
 #   .\scripts\release_overview.ps1 -Version v0.58.0 -RecordPaidRuns
 # Exit 0 = geschrieben, 1 = keine Liste gefunden oder Versionsnummer ungueltig.
 [CmdletBinding(DefaultParameterSetName = 'Check')]
@@ -41,6 +42,8 @@ if ($RecordPaidRuns) {
         exit 1
     }
     $record = New-PaidRunRecord @($logs | ForEach-Object { [System.IO.File]::ReadAllLines($_) }) (Get-Date)
+    $old = Read-PaidRunRecord $paidFile
+    if ($old.State -eq 'ok') { $record = Merge-PaidRunRecord $record $old.Record }
     New-Item -ItemType Directory -Force (Split-Path $paidFile) | Out-Null
     [System.IO.File]::WriteAllText($paidFile, ((ConvertTo-Json $record -Depth 5) + "`n").Replace("`r`n", "`n"), [System.Text.UTF8Encoding]::new($false))
     Write-Host (Format-PaidRunSection (Read-PaidRunRecord $paidFile) $Version)

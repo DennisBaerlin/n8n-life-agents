@@ -133,7 +133,7 @@ try {
     $read = Read-PaidRunRecord $file
     $sec = Format-PaidRunSection $read 'v1.0.0'
     Assert 'Zeile je bezahlter Suite' ($read.State -eq 'ok' -and @($sec -split "`n" | Where-Object { $_ -match '^\| .+ \((' + ($script:PaidSuites.Keys -join '|') + ')\) \|' }).Count -eq $script:PaidSuites.Count)
-    Assert 'Lauf mit Datum; eine Fall-Datei heißt: nur dieser Teil' ($sec -match '\(n8n_test\) \| 05\.01\.2026, Teil: neu \|')
+    Assert 'Lauf mit Datum; eine Fall-Datei heißt: nur dieser Teil' ($sec -match '\(n8n_test\) \| 05\.01\.2026, nur Teil: neu \|')
     Assert 'erster Satz: was die Tabelle zeigt und was nicht; hält die Freigabe nicht auf' (($sec -split "`n")[0] -eq '**Bezahlte Tests:** Die Tabelle zeigt, wann jeder Test mit echter KI zuletzt lief, nicht, ob er bestanden hat. Sie hält die Freigabe nicht auf.')
     Assert 'abgebrochen steht dabei' ($sec -match '\(orch_test\) \| 04\.01\.2026, abgebrochen \|')
     Assert 'ohne Eintrag: nicht gelaufen' ($sec -match '\(conversation_test\) \| nicht gelaufen \(keine Aufzeichnung\) \|')
@@ -145,9 +145,13 @@ try {
     Assert 'sagt: Teil-Läufe zählen, und ohne Aufzeichnung kann ein Test gelaufen sein' ($sec.Contains('nur einzelne Fälle') -and $sec.Contains('Auch ohne Aufzeichnung kann ein Test gelaufen sein'))
     $part = New-PaidRunRecord @((LogLine '2026-01-09T08:00:00Z' 'n8n_test finance_cases_handover')) ([datetime]::UtcNow) $zone
     [System.IO.File]::WriteAllText($file, (ConvertTo-Json $part -Depth 5), $u8)
-    Assert 'Fall-Datei mit Zusatz wird als Teil gezeigt' ((Format-PaidRunSection (Read-PaidRunRecord $file) 'v1.0.0') -match '\(n8n_test\) \| 09\.01\.2026, Teil: finance handover \|')
-    Assert 'sagt: Angabe vom Rechner, kein Nachweis von GitHub, mit Stand' ($sec.Contains('Angabe vom Rechner, kein Nachweis von GitHub') -and $sec.Contains('10.01.2026') -and $sec.Contains('| Test | Letzter Lauf (Datum) |') -and $sec -cnotmatch 'UTC|\d:\d\d')
+    Assert 'Fall-Datei mit Zusatz wird als Teil gezeigt' ((Format-PaidRunSection (Read-PaidRunRecord $file) 'v1.0.0') -match '\(n8n_test\) \| 09\.01\.2026, nur Teil: finance handover \|')
+    Assert 'sagt: Angabe vom Rechner, kein Nachweis von GitHub, mit Stand' ($sec.Contains('Angabe vom Rechner, kein Nachweis von GitHub') -and $sec.Contains('Stand dieser Liste: 10.01.2026') -and $sec.Contains('| Test | Letzter Lauf (Datum) |') -and $sec -cnotmatch 'UTC|\d:\d\d')
     Assert 'verspricht nur das Ende eines Laufs und nennt die Lücken' ($sec.Contains('endete oder abbrach') -and $sec.Contains('abgebrochenen Läufe') -and $sec.Contains('gelöschten Arbeitsordnern'))
+    # Die Liste eines entfernten Arbeitsordners ist weg: Die vorhandene Datei haelt seinen Lauf.
+    $newer = New-PaidRunRecord @((LogLine '2026-01-08T08:00:00Z' 'n8n_test'), (LogLine '2026-01-01T08:00:00Z' 'orch_test')) ([datetime]::new(2026, 1, 12, 8, 0, 0, [DateTimeKind]::Utc)) $zone
+    $merged = Merge-PaidRunRecord $newer $read.Record
+    Assert 'vorhandene Datei: je Suite bleibt der spätere Tag, Stand ist neu' ($merged.recorded -eq '12.01.2026' -and $merged.runs['n8n_test'].at -eq '08.01.2026' -and $merged.runs['orch_test'].at -eq '04.01.2026' -and $merged.runs['orch_test'].aborted -and $merged.runs['judge_eval'].at -eq '06.01.2026')
     $md = Format-ReleaseOverview 'v1.0.0' $sha $ok.Rows $ok.Problems $missing
     Assert 'fehlende Angabe sperrt die Freigabe nicht' (($md -split "`n")[0].Contains('kann freigegeben werden'))
 
@@ -165,6 +169,10 @@ try {
     $out = & pwsh -NoProfile -File $wtScript -Version v1.0.0 -RecordPaidRuns 2>&1
     $got = Read-PaidRunRecord $target
     Assert 'Aufzeichnen liest die Listen aller Arbeitsordner' ($LASTEXITCODE -eq 0 -and $got.State -eq 'ok' -and (@($got.Record.runs.Keys) -join ',') -eq 'e2e_test,multiturn_test') "$out"
+    Remove-Item -LiteralPath (Join-Path $pair.Worktree '.local\llm_cost_log.jsonl')
+    $out = & pwsh -NoProfile -File $wtScript -Version v1.0.0 -RecordPaidRuns 2>&1
+    $again = Read-PaidRunRecord $target
+    Assert 'erneut aufzeichnen streicht keinen Lauf aus einer entfernten Liste' ($LASTEXITCODE -eq 0 -and (@($again.Record.runs.Keys) -join ',') -eq 'e2e_test,multiturn_test') "$out"
     # Unbekannte Eingabe "Vorab": der Job fragt dann weder git noch GitHub ab, schreibt aber die Zusammenfassung.
     $summary = Join-Path $tmp 'summary.md'
     $out = & pwsh -NoProfile -File $wtScript -Version v1.0.0 -Prerelease ja -Sha $sha -Summary $summary 2>&1

@@ -104,6 +104,18 @@ function New-PaidRunRecord([string[]]$Lines, [datetime]$Now, [TimeZoneInfo]$Zone
     return [ordered]@{ recorded = (Format-PaidRunDay $Now.ToUniversalTime() $Zone); runs = $runs }
 }
 
+# Merge-PaidRunRecord <neu> <vorhanden> -> neu, je Suite mit dem spaeteren Tag: Die Liste eines entfernten Arbeitsordners ist weg,
+# ein erneutes Aufzeichnen darf seinen Lauf nicht aus der Datei streichen.
+function Merge-PaidRunRecord($New, $Old) {
+    $day = { param($run) [datetime]::ParseExact($run.at, 'dd.MM.yyyy', [cultureinfo]::InvariantCulture) }
+    $runs = [ordered]@{}
+    foreach ($s in $script:PaidSuites.Keys) {
+        $n = $New.runs[$s]; $o = $Old.runs[$s]
+        if ($o -and (-not $n -or (& $day $o) -gt (& $day $n))) { $runs[$s] = $o } elseif ($n) { $runs[$s] = $n }
+    }
+    return [ordered]@{ recorded = $New.recorded; runs = $runs }
+}
+
 # Read-PaidRunRecord <docs/releases/<version>.paid.json> -> @{ State = 'ok'|'missing'|'unreadable'; Record }.
 function Read-PaidRunRecord([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @{ State = 'missing'; Record = $null } }
@@ -129,8 +141,8 @@ function Format-PaidRunSection($Read, [string]$Version) {
             'willst du die Angabe vorher sehen, bitte die Leitung, sie nachzutragen.'
     }
     $out = @('**Bezahlte Tests:** Die Tabelle zeigt, wann jeder Test mit echter KI zuletzt lief, nicht, ob er bestanden hat. Sie hält die Freigabe nicht auf.', '',
-        "Das ist eine Angabe vom Rechner, kein Nachweis von GitHub: Der Computer, auf dem die Tests liefen, hat die Tage notiert (abgelesen am $($Read.Record.recorded)), " +
-        'GitHub kann sie nicht nachprüfen. Jedes Datum nennt den Tag, an dem ein Lauf endete oder abbrach, auch wenn er nur einzelne Fälle umfasst hat. ' +
+        "Das ist eine Angabe vom Rechner, kein Nachweis von GitHub: Die Tage hat der Rechner notiert, auf dem die Tests liefen (Stand dieser Liste: $($Read.Record.recorded)). " +
+        'Jedes Datum nennt den Tag, an dem ein Lauf endete oder abbrach, auch wenn er nur einzelne Fälle umfasst hat. ' +
         'Auch ohne Aufzeichnung kann ein Test gelaufen sein: Manche abgebrochenen Läufe und Läufe aus gelöschten Arbeitsordnern fehlen.', '',
         '| Test | Letzter Lauf (Datum) |', '|---|---|')
     foreach ($s in $script:PaidSuites.Keys) {
@@ -140,7 +152,7 @@ function Format-PaidRunSection($Read, [string]$Version) {
         else {
             # Eine Fall-Datei heisst, es lief nur dieser Teil der Suite.
             $note = "$($run.note)" -replace '[^\w ]', ''
-            if ($note -match '^(?<area>\w+?)_cases(_(?<more>\w+))?$') { $note = "Teil: $($Matches.area) $($Matches.more)".TrimEnd() }
+            if ($note -match '^(?<area>\w+?)_cases(_(?<more>\w+))?$') { $note = "nur Teil: $($Matches.area) $($Matches.more)".TrimEnd() }
             @($run.at, $note, $(if ($run.aborted) { 'abgebrochen' }) | Where-Object { $_ }) -join ', '
         }
         $out += "| $($script:PaidSuites[$s]) ($s) | $cell |"

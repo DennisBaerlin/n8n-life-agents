@@ -126,7 +126,16 @@ try {
     $same = (Test-Path -LiteralPath $paidMain) -and (Test-Path -LiteralPath $paidWt) -and ([IO.File]::ReadAllText($paidMain, $Utf8) -ceq [IO.File]::ReadAllText($paidWt, $Utf8))
     Assert-Case 'Arbeitsordner und Haupt-Checkout schreiben dasselbe' ($r.Code -eq 0 -and $same -and [IO.File]::ReadAllText($paidMain, $Utf8) -match 'e2e_test' -and [IO.File]::ReadAllText($paidMain, $Utf8) -match 'multiturn_test') "Exit $($r.Code): $($r.Text)"
 
-    Remove-Item -LiteralPath $paidWt -ErrorAction SilentlyContinue
+    $old = 'v0.9.0'   # erfunden, mit Marke: diese Version gibt es schon
+    Invoke-SandboxGit @('tag', $old) $pair.Main
+    Copy-Item -LiteralPath (Join-Path $Fix 'ok.md') -Destination (Join-Path $pair.Worktree 'docs' 'releases' "$old.md")
+    $r = Invoke-Sandbox $pair.Worktree (Join-Path 'docs' 'releases' "$old.md")
+    Assert-Case 'schon veroeffentlichte Version: nichts geschrieben, mit Hinweis' ($r.Code -eq 0 -and $r.Text -match 'nicht mitgeschrieben .*gibt es schon' -and -not (Test-Path -LiteralPath (Join-Path $pair.Worktree 'docs' 'releases' "$old.paid.json"))) "Exit $($r.Code): $($r.Text)"
+
+    Remove-Item -LiteralPath $paidWt, $paidMain -ErrorAction SilentlyContinue
+    $r = Invoke-Sandbox $pair.Main (Join-Path $pair.Worktree $notes)
+    Assert-Case 'Text aus einem anderen Checkout: nichts geschrieben, mit Hinweis' ($r.Code -eq 0 -and $r.Text -match 'nicht mitgeschrieben' -and -not (Test-Path -LiteralPath $paidWt) -and -not (Test-Path -LiteralPath $paidMain)) "Exit $($r.Code): $($r.Text)"
+
     [IO.File]::WriteAllText((Join-Path $pair.Worktree $notes), "nur englisch`n", $Utf8)
     $r = Invoke-Sandbox $pair.Worktree $notes
     Assert-Case 'fehlerhafter Text bleibt rot, die Laeufe werden trotzdem mitgeschrieben' ($r.Code -eq 1 -and (Test-Path -LiteralPath $paidWt)) "Exit $($r.Code): $($r.Text)"

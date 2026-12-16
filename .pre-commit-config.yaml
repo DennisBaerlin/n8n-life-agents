@@ -388,6 +388,15 @@ repos:
         pass_filenames: false
         files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/privacy_review_hook_test|scripts/privacy_review_stamp|scripts/privacy_outgoing|scripts/ratchet_guard|scripts/lib/(git_sandbox|owner_machine|ratchet|owner_vermerk|session_role))\.ps1$
 
+      - id: privacy-review-stamp-test
+        priority: 10
+        stages: [manual]
+        name: privacy_review_stamp_test (a request title and body need the review stamp; tested in a throwaway repo, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_stamp_test.ps1
+        pass_filenames: false
+        files: ^(\.claude/hooks/dev_cycle_guard\.ps1|docs/reference/sessions\.md|scripts/build/privacy_lint_allowlist\.json|scripts/(dev/privacy_review_stamp_test|privacy_review_stamp|privacy_outgoing|privacy_lint|owner_fact_lint|lib/(git_sandbox|hook_runner|owner_machine|ui_text_review|lint_allowlist))\.ps1)$
+
       - id: release-pin-guard-test
         priority: 10
         stages: [manual]

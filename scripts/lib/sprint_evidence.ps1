@@ -16,7 +16,12 @@
 # start.commit des Briefs bis zum Kopf; aendert ein Commit danach Dateien dieser Pruefung, fehlt der Beleg fuer den neuen Stand.
 # Die Session startet die Skripte, die hier schreiben; ob eine Pruefung wirklich lief, sieht kein Skript, geprueft werden nur Stand
 # und Zahlen ihres Ergebnis-Texts. Offene Funde wandern die Kette entlang: Ein Folge-Beleg traegt sie weiter, bis sein Ergebnis-Text
-# sie mit Erledigt: <Zahl> als behoben nennt; vergisst er die Zeile, bleiben sie offen und die Pruefung vor dem Einspielen lehnt ab.
+# sie mit Erledigt: <Zahl> als behoben nennt oder eine Meldung sie mit '-> begruendet aus Vorrunde <stand12>/<nr>: <Grund>' ablehnt (Text der Zeile wie in der Meldung dort; Kopfzeile
+# Abgelehnt aus Vorrunde: <Zahl>, eigene Zahl, weder in Funde noch in Abgelehnt); vergisst er beides, bleiben sie offen und die Pruefung vor dem
+# Einspielen lehnt ab. Die Schranke sieht bei einem Verweis nur, dass Stand, Nummer und ein Grund dastehen und die Nummer ein offener Fund der
+# Kette ist, nicht ob der Grund stimmt (wie beim '-> begruendet:' der ersten Runde). Ebenso ist Erledigt ohne Verweise nur eine Zahl: Dass
+# eine '-> behoben'-Zeile einen offenen Fund trifft, prueft kein Skript; Obergrenze sind die offenen Funde, und mit Verweisen im selben
+# Ergebnis-Text muss die Zahl der behoben-Zeilen zu Erledigt passen.
 
 . (Join-Path $PSScriptRoot 'sprint_start.ps1')
 . (Join-Path $PSScriptRoot 'sprint_way.ps1')
@@ -150,7 +155,8 @@ function Save-SprintPlan([string]$MainRoot, [string]$Sprint, [string]$Paket, [st
 }
 
 # Ergebnis-Text einer Pruefung: je genau eine Zeile Stand:, Funde:, Abgelehnt:; hoechstens eine Zeile Erledigt: (offene Funde des
-# Belegs davor, die dieser Lauf als behoben gesehen hat; fehlt sie, 0).
+# Belegs davor, die dieser Lauf als behoben gesehen hat; fehlt sie, 0) und hoechstens eine Zeile "Abgelehnt aus Vorrunde:" (offene Funde
+# einer frueheren Runde, die dieser Lauf je mit Verweis und Grund ablehnt; fehlt sie, 0).
 function Read-SprintCheckReport([string]$File) {
     if (-not $File -or -not [System.IO.File]::Exists($File)) { throw "Ergebnis-Text fehlt: $File" }
     $text = [System.IO.File]::ReadAllText($File, $SprintUtf8).Replace("`r`n", "`n")
@@ -167,8 +173,9 @@ function Read-SprintCheckReport([string]$File) {
     $funde = [int](& $get 'Funde' '^[0-9]{1,4}$')
     $abg = [int](& $get 'Abgelehnt' '^[0-9]{1,4}$')
     $done = [int](& $get 'Erledigt' '^[0-9]{1,4}$' '0')
+    $prior = [int](& $get 'Abgelehnt aus Vorrunde' '^[0-9]{1,4}$' '0')
     if ($abg -gt $funde) { throw "Abgelehnt ($abg) groesser als Funde ($funde); kein Beleg." }
-    return [pscustomobject]@{ Stand = $stand; Funde = $funde; Abgelehnt = $abg; Erledigt = $done; Text = $text; Sha = (Get-SprintSha256Text $text) }
+    return [pscustomobject]@{ Stand = $stand; Funde = $funde; Abgelehnt = $abg; Erledigt = $done; RejectedPrior = $prior; Text = $text; Sha = (Get-SprintSha256Text $text) }
 }
 
 # Meldungs-Zeilen unter "Meldungen:" (Form: Abschnitt Ergebnis der Pruef-Skills, Mechanik im Kopf von scripts/dev/review_form_check.ps1).
@@ -182,8 +189,9 @@ $SprintFindingQuoteSpan = "'[^']*'|" + '"[^"]*"|`[^`]*`|' + [char]0x201E + "[^$(
 function Read-SprintFindingLines([string[]]$Lines, [int]$From, [string]$Check) {
     $out = [pscustomobject]@{ Findings = [System.Collections.Generic.List[object]]::new(); Fails = [System.Collections.Generic.List[string]]::new(); None = $false }
     $closed = $false
-    $add = { param($L, $No, $State, $Start, $EndAt) $out.Findings.Add([pscustomobject]@{ No = $No; Line = $L; State = $State
-                Text = $(if ($Start -ge 0) { $L.Substring(0, $Start).TrimEnd() } else { $L.TrimEnd() }); End = $(if ($Start -ge 0) { $L.Substring($EndAt) } else { '' }) }) }
+    $add = { param($L, $No, $State, $Start, $EndAt, $Ref = '', $PrevNo = 0) $out.Findings.Add([pscustomobject]@{ No = $No; Line = $L; State = $State
+                Text = $(if ($Start -ge 0) { $L.Substring(0, $Start).TrimEnd() } else { $L.TrimEnd() }); End = $(if ($Start -ge 0) { $L.Substring($EndAt) } else { '' })
+                Ref = $Ref; PrevNo = $PrevNo }) }
     for ($i = $From; $i -lt $Lines.Count; $i++) {
         $l = $Lines[$i]; $no = $i + 1
         if (-not $l.Trim()) { continue }
@@ -193,12 +201,12 @@ function Read-SprintFindingLines([string[]]$Lines, [int]$From, [string]$Check) {
         if ($l -notmatch '^- ') { $out.Fails.Add("Zeile ${no}: gehört zu keiner Meldung; unter 'Meldungen:' steht je Meldung eine Zeile '- ...' (keine Gruppen-Überschrift, kein Umbruch)."); continue }
         # Zitate gleich lang unkenntlich machen: Ein Pfeil in Anfuehrungszeichen oder Backticks ist Text, die Stellen bleiben gleich.
         $masked = [regex]::Replace($l, $SprintFindingQuoteSpan, { param($q) '_' * $q.Value.Length })
-        $m = [regex]::Match($masked, "(?<=\s)($SprintFindingArrow)\s*(behoben\s*$|begr(ü|ue)ndet:\s*\S.*$|Wahl:\s*\S.*$)")
+        $m = [regex]::Match($masked, "(?<=\s)($SprintFindingArrow)\s*(behoben\s*$|begr(ü|ue)ndet:\s*\S.*$|begr(?:ü|ue)ndet aus Vorrunde [0-9a-f]{12}/[1-9][0-9]{0,2}:\s*\S.*$|Wahl:\s*\S.*$)")
         if (-not $m.Success) {
             $last = [regex]::Match($masked, "(?<=\s)$SprintFindingArrow(?!.*$SprintFindingArrow)\s*(.*)$")
             $tail = if ($last.Success) { $l.Substring($last.Groups[1].Index).Trim() } else { '' }
             if ($tail -match $SprintFindingStateWord -or $tail -match '(?i)^(behoben|begr(ü|ue)ndet)\b') {
-                $out.Fails.Add("Zeile ${no}: Endung '$tail' gibt es nicht; erlaubt sind keine (offen), '-> begründet: <Grund>', '-> behoben' (Folge-Lauf) und bei sicht '-> Wahl: <Empfehlung>'.")
+                $out.Fails.Add("Zeile ${no}: Endung '$tail' gibt es nicht; erlaubt sind keine (offen), '-> begründet: <Grund>', '-> behoben' (Folge-Lauf), '-> begründet aus Vorrunde <stand12>/<nr>: <Grund>' (Folge-Lauf, je Zeile genau ein offener Fund einer früheren Runde mit eigenem Grund) und bei sicht '-> Wahl: <Empfehlung>'.")
             }
             & $add $l $no 'open' -1; continue
         }
@@ -207,6 +215,13 @@ function Read-SprintFindingLines([string[]]$Lines, [int]$From, [string]$Check) {
         if ($end -cmatch '^behoben') {
             if ($Check -ceq 'plan') { $out.Fails.Add("Zeile ${no}: '-> behoben' gibt es bei plan nicht; die nächste Runde prüft die neue Fassung und meldet neu."); & $add $l $no 'open' $start $endAt }
             else { & $add $l $no 'done' $start $endAt }
+        }
+        elseif ($end -cmatch '^begr(ü|ue)ndet aus Vorrunde ') {
+            if ($Check -ceq 'plan') { $out.Fails.Add("Zeile ${no}: '-> begründet aus Vorrunde' gibt es bei plan nicht; die nächste Runde prüft die neue Fassung und meldet neu."); & $add $l $no 'open' $start $endAt }
+            else {
+                $ref = [regex]::Match($end, '^begr(?:ü|ue)ndet aus Vorrunde ([0-9a-f]{12})/([1-9][0-9]{0,2}):')
+                & $add $l $no 'rejectedprev' $start $endAt $ref.Groups[1].Value ([int]$ref.Groups[2].Value)
+            }
         }
         elseif ($end -cmatch '^begr') { & $add $l $no 'rejected' $start $endAt }
         elseif ($Check -ceq 'sicht') { & $add $l $no 'open' $start $endAt }
@@ -253,6 +268,7 @@ function Write-SprintEvidence {
     $rep = Read-SprintCheckReport $ReportFile
     $common = [ordered]@{ version = 1; sprint = $Sprint; paket = $Paket; check = $Check }
     if ($Check -ceq $SprintPlanCheck) {
+        if ($rep.RejectedPrior) { throw "'Abgelehnt aus Vorrunde' gibt es bei plan nicht: Jede Runde prüft die neue Fassung und meldet neu; kein Beleg." }
         $ver = @(Get-SprintPlanVersions $pk | Where-Object { $_.Sha.StartsWith($rep.Stand) })
         if ($ver.Count -ne 1) { throw "Stand $($rep.Stand) nennt keine abgelegte Fassung des Plans (scripts/dev/sprint_way.ps1 -Plan); kein Beleg." }
         return (Use-SprintLock $pk.Main {
@@ -276,29 +292,51 @@ function Write-SprintEvidence {
         $same = @($list | Where-Object { $_.bis -ceq $head })[0]
         # Ein zweiter Lauf am selben Stand ersetzt den Beleg nur ohne weniger Funde: Ein Pruef-Agent antwortet nicht jedes Mal gleich,
         # und Funde verschwinden nur durch Ablehnen mit Grund oder einen Commit.
-        if ($same -and $rep.Funde -lt [int]$same.funde) {
-            throw "Am Stand $($head.Substring(0, 12)) meldete der Lauf davor $($same.funde) Funde, dieser $($rep.Funde): Funde verschwinden nicht durch einen zweiten Lauf. Am selben Stand Funde: $($same.funde) mit Abgelehnt: <Zahl> und Grund je Fund belegen, oder beheben, committen und neu pruefen; kein Beleg."
+        # Neue Verweise auf Funde einer Vorrunde ersetzen nur Funde, die der Lauf davor schon als abgelehnt fuehrte (dieselbe Sache, jetzt am
+        # richtigen Ort); ein offener Fund des Laufs davor verschwindet dadurch nicht. Weniger Verweise als im Lauf davor sind erlaubt: Die
+        # Funde sind dann wieder offen (offen steigt).
+        $converted = if ($same) { [Math]::Min([Math]::Max(0, $rep.RejectedPrior - [int]$same.rejected_prior), [int]$same.abgelehnt) } else { 0 }
+        if ($same -and ($rep.Funde + $converted) -lt [int]$same.funde) {
+            throw "Am Stand $($head.Substring(0, 12)) meldete der Lauf davor $($same.funde) Funde ($([int]$same.abgelehnt) abgelehnt), dieser $($rep.Funde) (dazu $converted vorher abgelehnte, jetzt als Verweis auf eine Vorrunde): Funde verschwinden nicht durch einen zweiten Lauf. Am selben Stand Funde: $($same.funde) mit Abgelehnt: <Zahl> und Grund je Fund belegen (nur ein schon abgelehnter Fund wird zum Verweis '-> begründet aus Vorrunde <stand12>/<nr>: <Grund>'), oder beheben, committen und neu pruefen; kein Beleg."
         }
         $von = if ($same) { $same.von } else { (Get-SprintChainEnd $pk.Main $start $head $list).Commit }
         $prev = if ($von -cne $start) { @($list | Where-Object { $_.bis -ceq $von })[0] }
         $carried = if ($prev) { [int]$prev.offen } else { 0 }
         if ($rep.Erledigt -gt $carried) { throw "Erledigt ($($rep.Erledigt)) groesser als die offenen Funde des Belegs davor ($carried); kein Beleg." }
+        $listed = if ($Check -ceq $SprintDeferCheck) { @((Get-SprintListed $pk $start $head).Live) } else { @() }
+        $before = @($listed | Where-Object { "$($_.stand)" -cne $head }).Count
+        $refs = @()
+        if ($rep.RejectedPrior -or $rep.Text -match '(?m)^- .*begr(ü|ue)ndet aus Vorrunde ') {
+            $lines = @(Get-SprintReportFindings $rep.Text $Check)
+            $refs = @($lines | Where-Object { $_.State -eq 'rejectedprev' })
+            if ($refs.Count -ne $rep.RejectedPrior) {
+                throw "Abgelehnt aus Vorrunde: $($rep.RejectedPrior) im Kopf, aber $($refs.Count) Meldungen mit '-> begründet aus Vorrunde <stand12>/<nr>: <Grund>' (je Meldung genau ein Verweis und ein eigener Grund, kein Sammel-Grund); kein Beleg."
+            }
+            $doneLines = @($lines | Where-Object { $_.State -eq 'done' }).Count
+            if ($refs.Count -and $doneLines -ne $rep.Erledigt) {
+                throw "Erledigt: $($rep.Erledigt) im Kopf, aber $doneLines Meldungen mit '-> behoben': Mit Verweisen auf eine Vorrunde nennt jede erledigte Meldung ihre Zeile, sonst lässt sich nicht prüfen, ob ein Verweis einen schon behobenen Fund trifft; kein Beleg."
+            }
+            $order = @((Get-SprintChainReach $pk.Main $start $head $list).Values | Where-Object { $_ -and "$($_.bis)" -cne $head })
+            Assert-SprintPriorRejections $pk $Check $refs $order $listed @($lines | Where-Object { $_.State -eq 'done' })
+            if ($rep.Erledigt + $rep.RejectedPrior -gt $carried - $before) {
+                throw "Erledigt ($($rep.Erledigt)) und Abgelehnt aus Vorrunde ($($rep.RejectedPrior)) zusammen groesser als die offenen Funde des Belegs davor ohne die auf der Liste ($carried - $before); kein Beleg."
+            }
+        }
         if ($Check -ceq $SprintDeferCheck) {
             # Auf die Liste setzt nur die Leitung (Save-SprintDeferral); ein Fund dort ist weder behoben noch von der Session abgelehnt.
             $found = @(Get-SprintReportFindings $rep.Text $Check)
             if (@($found | Where-Object { $_.State -eq 'rejected' -and $_.End -match '^begr(ü|ue)ndet:\s*auf der Liste' }).Count) {
                 throw "'-> begründet: auf der Liste' gibt es bei code nicht: Einen Fund außerhalb der Dateien des Briefs setzt nur die Leitung auf die Liste (sprint_evidence.ps1 -Defer); kein Beleg."
             }
-            # Bis $head: Ein zweiter Lauf am selben Stand sieht auch die Eintraege zu diesem Stand.
-            $listed = @((Get-SprintListed $pk $start $head).Live)
-            $before = @($listed | Where-Object { "$($_.stand)" -cne $head }).Count
+            # $listed bis $head: Ein zweiter Lauf am selben Stand sieht auch die Eintraege zu diesem Stand.
             if ($rep.Erledigt -gt $carried - $before) { throw "Erledigt ($($rep.Erledigt)) groesser als die offenen Funde des Belegs davor ohne die auf der Liste ($carried - $before); kein Beleg." }
             $texts = @($listed | ForEach-Object { "$($_.finding_text)" })
             $hit = @($found | Where-Object { $_.State -ne 'open' -and $texts -ccontains $_.Text })
             if ($hit.Count) { throw "Zeile $($hit[0].No): Endung an einer Meldung, die auf der Liste steht; sie bleibt dort ohne Endung, bis die Leitung den Backlog-Eintrag löscht; kein Beleg." }
         }
-        $obj = $common + [ordered]@{ von = $von; bis = $head; funde = $rep.Funde; abgelehnt = $rep.Abgelehnt; offen_vorher = $carried; erledigt = $rep.Erledigt
-            offen = $carried - $rep.Erledigt + $rep.Funde - $rep.Abgelehnt; bericht_sha256 = $rep.Sha; geschrieben = (Get-SprintNow) }
+        $obj = $common + [ordered]@{ von = $von; bis = $head; funde = $rep.Funde; abgelehnt = $rep.Abgelehnt; rejected_prior = $rep.RejectedPrior
+            prior_refs = @($refs | ForEach-Object { "$($_.Ref)/$($_.PrevNo)" }); offen_vorher = $carried; erledigt = $rep.Erledigt
+            offen = $carried - $rep.Erledigt - $rep.RejectedPrior + $rep.Funde - $rep.Abgelehnt; bericht_sha256 = $rep.Sha; geschrieben = (Get-SprintNow) }
         Write-SprintFile (Join-Path $pk.Dir "$Check-$head.md") $rep.Text
         Write-SprintJson (Join-Path $pk.Dir "$Check-$head.json") $obj
         [pscustomobject]$obj
@@ -380,7 +418,12 @@ function Get-SprintListed($Pk, [string]$Start, [string]$Head) {
     $ended = @(foreach ($b in $order) {
             $set = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
             $md = Join-Path $Pk.Dir "$SprintDeferCheck-$($b.bis).md"
-            if ($mine.Count -and [System.IO.File]::Exists($md)) { foreach ($f in @(Get-SprintReportFindings (Read-SprintText $md) $SprintDeferCheck | Where-Object { $_.State -ne 'open' })) { $null = $set.Add($f.Text) } }
+            if ($mine.Count -and [System.IO.File]::Exists($md)) {
+                foreach ($f in @(Get-SprintReportFindings (Read-SprintText $md) $SprintDeferCheck | Where-Object { $_.State -ne 'open' })) {
+                    $null = $set.Add($f.Text)
+                    if ($f.State -eq 'rejectedprev') { $null = $set.Add("$($f.Ref)/$($f.PrevNo)") }
+                }
+            }
             , $set
         })
     if ($mine.Count) {
@@ -392,7 +435,8 @@ function Get-SprintListed($Pk, [string]$Start, [string]$Head) {
         if (-not $have.Contains("$($d.backlog_sha256)")) { return $false }
         $at = @(for ($i = 0; $i -lt $order.Count; $i++) { if ("$($order[$i].bis)" -ceq "$($d.stand)") { $i } })
         if (-not $at.Count) { return $false }
-        for ($i = $at[0] + 1; $i -lt $order.Count; $i++) { if ($ended[$i].Contains("$($d.finding_text)")) { return $false } }
+        $refKey = "$("$($d.stand)".Substring(0, 12))/$([int]$d.finding)"
+        for ($i = $at[0] + 1; $i -lt $order.Count; $i++) { if ($ended[$i].Contains("$($d.finding_text)") -or $ended[$i].Contains($refKey)) { return $false } }
         $f = Get-SprintEvidenceFinding $Pk $order[$at[0]] ([int]$d.finding)
         return [bool]($f -and $f.State -eq 'open' -and $f.Text -ceq "$($d.finding_text)")
     }
@@ -401,12 +445,52 @@ function Get-SprintListed($Pk, [string]$Start, [string]$Head) {
 }
 
 # Meldung <nr> (1 = erste Zeile unter "Meldungen:") des Belegs $Beleg; $null, wenn der Text fehlt oder die Zeile nicht da ist.
-function Get-SprintEvidenceFinding($Pk, $Beleg, [int]$Nr) {
-    $md = Join-Path $Pk.Dir "$SprintDeferCheck-$($Beleg.bis).md"
+function Get-SprintEvidenceFinding($Pk, $Beleg, [int]$Nr, [string]$Check = $SprintDeferCheck) {
+    $md = Join-Path $Pk.Dir "$Check-$($Beleg.bis).md"
     if (-not [System.IO.File]::Exists($md)) { return $null }
-    $all = @(Get-SprintReportFindings (Read-SprintText $md) $SprintDeferCheck)
+    $all = @(Get-SprintReportFindings (Read-SprintText $md) $Check)
     if ($Nr -lt 1 -or $Nr -gt $all.Count) { return $null }
     return $all[$Nr - 1]
+}
+
+# Verweise '-> begründet aus Vorrunde <stand12>/<nr>: <Grund>' eines Ergebnis-Texts gegen die Kette: $Order = Belege dieser Pruefung vor dem
+# neuen (ohne den Beleg am selben Stand, den der Lauf ersetzt), $Live = Eintraege auf der Liste. Wirft beim ersten Verweis, der nicht gilt.
+# Der Grund selbst wird nicht gelesen; hier steht nur, dass er da ist (die Endung verlangt ihn) und dass die Nummer einen offenen Fund trifft.
+function Assert-SprintPriorRejections($Pk, [string]$Check, [object[]]$Refs, [object[]]$Order, [object[]]$Live, [object[]]$Done = @()) {
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($r in $Refs) {
+        $where = "Zeile $($r.No): Meldung $($r.PrevNo) des Belegs $($r.Ref)"
+        $at = @(for ($i = 0; $i -lt $Order.Count; $i++) { if ("$($Order[$i].bis)".StartsWith($r.Ref, [StringComparison]::Ordinal)) { $i } })
+        if ($at.Count -ne 1) { throw "Zeile $($r.No): Vorrunde $($r.Ref) ist kein Beleg dieser Kette (oder nicht eindeutig); kein Beleg." }
+        $b = $Order[$at[0]]
+        if (-not $seen.Add("$($b.bis)/$($r.PrevNo)")) { throw "${where} steht zweimal als Verweis; je Meldung ein eigener Verweis mit eigenem Grund; kein Beleg." }
+        $f = Get-SprintEvidenceFinding $Pk $b $r.PrevNo $Check
+        if (-not $f) { throw "Zeile $($r.No): Beleg $($r.Ref) hat keine Meldung $($r.PrevNo); kein Beleg." }
+        if ($f.State -ne 'open') { throw "${where} hat schon eine Endung ($($f.End)); abgelehnt wird nur ein offener Fund einer Vorrunde; kein Beleg." }
+        if ($r.Text -cne $f.Text) { throw "${where}: Der Text der Zeile gleicht nicht der Meldung des Belegs davor (übernehmen, wie dort geschrieben); eine falsche Nummer würde einen fremden Fund schließen; kein Beleg." }
+        if (@($Done | Where-Object { $_.Text -ceq $f.Text }).Count) { throw "${where} steht im selben Ergebnis-Text schon mit '-> behoben'; ein Fund wird einmal geschlossen; kein Beleg." }
+        for ($i = $at[0] + 1; $i -lt $Order.Count; $i++) {
+            $md = Join-Path $Pk.Dir "$Check-$($Order[$i].bis).md"
+            if (-not [System.IO.File]::Exists($md)) { continue }
+            $closed = @(Get-SprintReportFindings (Read-SprintText $md) $Check | Where-Object {
+                    ($_.State -eq 'done' -and $_.Text -ceq $f.Text) -or ($_.State -eq 'rejectedprev' -and "$($b.bis)".StartsWith($_.Ref, [StringComparison]::Ordinal) -and $_.PrevNo -eq $r.PrevNo) })
+            if ($closed.Count) { throw "${where} steht im späteren Beleg $("$($Order[$i].bis)".Substring(0, 12)) schon geschlossen (mit '-> behoben' oder als Verweis abgelehnt); kein Beleg." }
+        }
+        if (@($Live | Where-Object { "$($_.stand)" -ceq "$($b.bis)" -and [int]$_.finding -eq $r.PrevNo }).Count) {
+            throw "${where} steht auf der Liste (Leitung, -Defer); sie wird nicht zusätzlich als Verweis abgelehnt; kein Beleg."
+        }
+    }
+}
+
+# Summe von rejected_prior ueber die Belege aller Pruefungen mit Ergebnis-Text, die zur Kette bis $Head gehoeren (Anfrage-Text).
+function Get-SprintPriorRejected($Pk, [string]$Start, [string]$Head) {
+    $def = Get-SprintMainDef $Pk.Main
+    $names = @((@((Get-SprintWayDef $def).evidence | ForEach-Object { "$($_.check)" }) + $SprintFormOnlyChecks) | Where-Object { $_ -cne $SprintPlanCheck } | Select-Object -Unique)
+    $sum = 0
+    foreach ($c in $names) {
+        foreach ($b in @((Get-SprintChainReach $Pk.Main $Start $Head @(Get-SprintCodeEvidence $Pk $c)).Values | Where-Object { $_ })) { $sum += [int]$b.rejected_prior }
+    }
+    return $sum
 }
 
 function Save-SprintDeferral([string]$MainRoot, [string]$Sprint, [string]$Paket, [string]$Ref, [string]$Reason, [string]$Entry, [string]$SessionId) {
@@ -441,7 +525,7 @@ function Save-SprintDeferral([string]$MainRoot, [string]$Sprint, [string]$Paket,
     for ($i = $idx[0] + 1; $i -lt $order.Count; $i++) {
         $md = Join-Path $pk.Dir "$SprintDeferCheck-$($order[$i].bis).md"
         if (-not [System.IO.File]::Exists($md)) { continue }
-        if (@(Get-SprintReportFindings (Read-SprintText $md) $SprintDeferCheck | Where-Object { $_.State -ne 'open' -and $_.Text -ceq $f.Text }).Count) {
+        if (@(Get-SprintReportFindings (Read-SprintText $md) $SprintDeferCheck | Where-Object { $_.State -ne 'open' -and ($_.Text -ceq $f.Text -or ($_.State -eq 'rejectedprev' -and $_.Ref -ceq $stand12 -and $_.PrevNo -eq $nr)) }).Count) {
             throw "Meldung $nr steht im späteren Beleg $("$($order[$i].bis)".Substring(0, 12)) schon mit Endung; sie ist nicht mehr offen."
         }
     }
@@ -468,7 +552,10 @@ function Save-SprintDeferral([string]$MainRoot, [string]$Sprint, [string]$Paket,
 # bleiben privat), ohne Eintrag "auf der Liste: 0". Die Leitung schreibt ihren Text dazu; gh pr create --body-file nimmt die Datei.
 function Get-SprintRequestText($Pk, [string]$Start, [string]$Head) {
     $l = Get-SprintListed $Pk $Start $Head
-    $out = @("Auf der Liste: $($l.Live.Count) (Funde der Prüfung Code außerhalb der Dateien des Pakets, von der Leitung mit Grund ins Backlog gestellt)")
+    # Zweite Zeile: eigene Zahl, nicht in "Abgelehnt" eingerechnet; die Gruende stehen nur in den Ergebnis-Texten der Belege, nicht hier.
+    $prior = Get-SprintPriorRejected $Pk $Start $Head
+    $out = @("Auf der Liste: $($l.Live.Count) (Funde der Prüfung Code außerhalb der Dateien des Pakets, von der Leitung mit Grund ins Backlog gestellt)"
+        "Abgelehnt aus Vorrunde: $prior (offene Funde früherer Runden, von der Session mit Grund abgelehnt$(if ($prior) { '; die Schranke prüft nur, dass je Nummer ein Grund dasteht, nicht ob er stimmt' }))")
     foreach ($d in $l.Live) { $out += "- $(@($d.places) -join ', '): $($d.reason) (Backlog-Eintrag vom $($d.backlog_date))" }
     return (($out -join "`n") + "`n")
 }
@@ -564,7 +651,11 @@ function Get-SprintReport([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
             foreach ($b in $pl) { $any = $true; $L.Add("- plan Runde $($b.runde): Fassung $($b.plan_sha256.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), offen $($b.offen) ($($b.geschrieben))") }
             continue
         }
-        foreach ($b in @(Get-SprintCodeEvidence $pk $c)) { $any = $true; $L.Add("- $c $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)): Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $([int]$b.erledigt) von $([int]$b.offen_vorher), offen $($b.offen) ($($b.geschrieben))") }
+        foreach ($b in @(Get-SprintCodeEvidence $pk $c)) { $any = $true; $L.Add("- $c $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)): Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $([int]$b.erledigt) von $([int]$b.offen_vorher), offen $($b.offen), Abgelehnt aus Vorrunde: $([int]$b.rejected_prior) ($($b.geschrieben))") }
+    }
+    # Ehrlich zur Staerke der Schranke: Sie prueft bei einem Verweis nur, dass ein Grund dasteht.
+    if ($pk.Brief -and $pk.Brief.start -and (Get-SprintPriorRejected $pk "$($pk.Brief.start.commit)" '') -gt 0) {
+        $L.Add("- Abgelehnt aus Vorrunde, heute -> künftig: Heute schloss nur '-> behoben' (Kopfzeile Erledigt) einen offenen Fund einer Vorrunde; künftig auch ein Verweis mit Stand, Nummer und eigenem Grund. Die Schranke sieht nur, dass der Grund dasteht, nicht ob er stimmt; die Gründe liest, wer den Beleg vor der Anfrage liest (die Leitung), in den Ergebnis-Texten der Belege.")
     }
     foreach ($d in @(Get-SprintEvidenceList $pk $SprintDeferRx)) { $any = $true; $L.Add("- auf der Liste: $SprintDeferCheck $("$($d.stand)".Substring(0, 12)) Meldung $($d.finding) ($(@($d.places) -join ', ')): $($d.reason) ($($d.geschrieben))") }
     foreach ($f in @(Get-SprintEvidenceList $pk '^freigabe-[0-9a-f]{12}\.json\z')) { $any = $true; $L.Add("- Freigabe des Owners: Fassung $($f.plan_sha256.Substring(0, 12)) ($($f.geschrieben))") }

@@ -5,11 +5,11 @@ description: Vierteljährliches Audit als Session – Sonnet-Unteragenten prüfe
 
 # Bereichs-Audit (`/audit-area`)
 
-Quartalsweise Sichtprüfung gegen die geschriebenen Gesetze des Repos, getrennt von Feature-Reviews (`/code-review` prüft einen Diff, dieses Audit den Bestand). Eine Session mit dem Owner, kein Cron: Der Lauf kostet viel Kontingent, der Owner startet ihn bewusst. Du schlägst vor, nichts wird ohne Freigabe geändert; ein Fund mit Blast-Radius geht danach durch `/build-feature`.
+Quartalsweise Sichtprüfung gegen die geschriebenen Gesetze des Repos, getrennt von Feature-Reviews (`/code-review` prüft einen Diff, dieses Audit den Bestand). Eine Session mit dem Owner, kein Cron: Der Lauf kostet viel Kontingent, der Owner startet ihn bewusst. Du schlägst vor, nichts wird ohne Freigabe geändert.
 
 ## Ablauf
 
-1. **Bereiche wählen:** Args nennen einen Bereich (`db`, `workflows`, `installer`, `app`, `tests`, `docs`) oder alle sechs. Eine geplante Erinnerung schlägt den Lauf nur vor: Er bleibt eine Owner-Session (kostet Kontingent). Dem Owner vorher in einem Satz sagen, wie viele Unteragenten laufen (Kontingent).
+1. **Bereiche wählen:** Args nennen einen Bereich (`db`, `workflows`, `installer`, `app`, `tests`, `docs`) oder alle sechs. Dem Owner vorher in einem Satz sagen, wie viele Unteragenten laufen (Kontingent).
 2. **Je Bereich ein Unteragent** vom Typ `Explore` (Sonnet, nur lesend). Der Prompt enthält die Prüfliste unten wörtlich plus „nur lesen, nichts ändern; jeder Fund mit Datei:Zeile und dem Gesetz, gegen das er verstößt; Funde ohne Beleg verwerfen“. Parallel starten nur, wenn der Owner dem Kontingent zustimmt; sonst nacheinander.
 3. **Auswertung im Haupt-Loop:** Funde gegen das Gesetz gegenprüfen (Stichprobe: die schwersten Funde selbst öffnen), Doppelte zusammenfassen, Schwere vergeben (hoch = Daten-/Geldfehler, Sicherheit, Privatsphäre · mittel = bricht Konvention, still falsch möglich · niedrig = Stil/Drift). Bewusst akzeptierte Ausnahmen (stehen in den Sub-`CLAUDE.md` als „bei uns anders“) sind keine Funde.
 4. **Bericht** als privates Artefakt `Audit <Bereich> <Quartal>` (nie ins Repo, Ablage wie bei `/routine-live-findings`; keine Live-Werte): Kurzfazit je Bereich, Tabelle {Bereich, Schwere, Fund, Beleg, Gesetz, Vorschlag, Aufwand}, Teil „geprüft, ohne Befund“, Teil „nicht geprüft“. Der Owner gibt Vorschläge frei; freigegebene gehen als Plan oder als Punkt im privaten Backlog in die Entwicklung.
@@ -42,7 +42,7 @@ Für das Regelwerk selbst (CLAUDE.md, Regeln, Skills) gibt es das eingebaute `/d
 - Update-Pfad: Backup vor Schema-Änderung, Plattenplatz-Prüfung, kein Überschreiben von Owner-Werten.
 - PowerShell-Skripte UTF-8, Scripts-Only-Policy eingehalten.
 
-**Mini-App** (laut `docs/reference/core.md` *Mini-App*; nur lesen — Änderungen brauchen laut Root-`CLAUDE.md` Owner-Zustimmung und einen eigenen Plan)
+**Mini-App** (laut `docs/reference/core.md` *Mini-App*; nur lesen)
 - Eine Frage je Abschnitt; jeder Fakt hat ein Zuhause über alle Tabs; Pille nur, wenn eine Handlung nötig ist; Summen sichtbar als Summe beschriftet.
 - Laien-Test: jedes Wort verständlich für Laien im Haushalt, kein Jargon ohne Grund.
 - Sichtbarkeit nur in der Bildschirm-fn (`core.fn_app_sees_household`), Mitglieder sehen keine Haushaltsdaten, `core.fn_app_screen` wirft nie.

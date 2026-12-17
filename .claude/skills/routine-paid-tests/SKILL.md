@@ -5,12 +5,11 @@ description: Monatliche Routine – stellt den bezahlten Sammel-Lauf zusammen, o
 
 # Bezahlter Sammel-Lauf (`/routine-paid-tests`)
 
-Rahmen (Grenzen, Bericht, letzter Schritt): `/routine-common`. Offene bezahlte Testfälle wachsen, weil kein Lauf sie abarbeitet. Diese Routine bereitet den Lauf so vor, dass der Owner ihn mit einem Satz starten kann. Du startest nichts: keine Suite, kein Owner-Fenster, nichts committen, keine Datei ändern. Streichen der grünen Fälle aus dem Backlog ist nicht Teil dieses Skills; das macht die Leitung nach dem Lauf.
+Rahmen (Grenzen, Bericht, letzter Schritt): `/routine-common`. Offene bezahlte Testfälle wachsen, weil kein Lauf sie abarbeitet. Diese Routine bereitet den Lauf so vor, dass der Owner ihn mit einem Satz starten kann. Du startest nichts: keine Suite, kein Owner-Fenster. Streichen der grünen Fälle aus dem Backlog ist nicht Teil dieses Skills; das macht die Leitung nach dem Lauf.
 
 ## Harte Grenzen
 
-- **Falle:** Ein Hook sperrt jeden Shell-Befehl, in dem der Dateiname einer bezahlten Test-Suite steht (auch beim Suchen, Lesen, Auflisten). Nur Grep, Glob und Read nutzen; Suiten-Dateinamen nie in einen Shell-Befehl schreiben. Auch die Unteragenten bekommen den Hinweis.
-- Das Backlog `.local/BACKLOG.md` liegt privat im Haupt-Checkout, nie im Repo. Der Bericht ist ein privates Artefakt; keine Live-Werte.
+- **Falle:** Der Hook `enforce_owner_window` sperrt jeden Shell-Befehl, in dem der Dateiname einer bezahlten Test-Suite steht (auch beim Suchen, Lesen, Auflisten). Nur Grep, Glob und Read nutzen. Auch die Unteragenten bekommen den Hinweis.
 
 ## Kosten-Politik
 
@@ -24,7 +23,7 @@ Ein Sonnet-Unteragent (`Explore`) sammelt Fall-IDs und Quellen (Schritte 1–2) 
 4. **Je Agent bündeln:** Alle Fälle eines Agenten (Routing, e2e, Wiederholungen aus Fall-Notizen wie „≥ 5 isolierte Läufe“) bilden einen Block und laufen direkt hintereinander, Routing als ein Lauf mit Id-Liste (`n8n_test -Id a,b`; ein Lauf = ein Judge-Bundle). So schreibt jeder Agent den Prompt-Cache einmal. Der Cache lebt 1 h (Substrat ohne Keep-alive); ein Substrat-Neustart oder ein anderes `tool_choice` leert ihn für System-Prompt und Werkzeuge nicht, solange der Prompt gleich bleibt.
 5. **Kosten schätzen:** nach Abschnitt *Schätzer*. Spanne je Block und Summe; Kaltstart und warme Fälle getrennt ausweisen; ohne Datenbasis ehrlich „nicht schätzbar“. Gilt auch für die Kostenansage vor jedem gezielten Einzellauf.
 6. **Abgleich:** Kostenlog-Einträge nach dem Backlog-Stand: betroffene Fälle als „möglicherweise schon gelaufen“ markieren.
-7. **Owner-Satz:** Das Owner-Fenster öffnet der Owner im Terminal selbst (Root-`CLAUDE.md` *Scripts*): `.\scripts\grant_owner_window.ps1`. Danach ein Satz für die Session, z. B. „Fahre den bezahlten Sammel-Lauf laut Bericht Bezahlter Lauf vom <Datum>, Blöcke 1–n“. Reihenfolge: fest datierte Fälle zuerst, sonst Block für Block je Agent; eine Einstellungsprobe, die einen Substrat-Neustart braucht, innerhalb der Stunde nach dem Block desselben Agenten.
+7. **Owner-Satz:** Das Owner-Fenster öffnet der Owner im Terminal selbst (Charta 16): `.\scripts\grant_owner_window.ps1`. Danach ein Satz für die Session, z. B. „Fahre den bezahlten Sammel-Lauf laut Bericht Bezahlter Lauf vom <Datum>, Blöcke 1–n“. Reihenfolge: fest datierte Fälle zuerst, sonst Block für Block je Agent; eine Einstellungsprobe, die einen Substrat-Neustart braucht, innerhalb der Stunde nach dem Block desselben Agenten.
 
 ## Schätzer
 

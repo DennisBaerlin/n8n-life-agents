@@ -163,7 +163,7 @@ try {
     & git init -q --bare -b main $origin *> $null
     # Wie GitHub: nackte Kennungen werden herausgegeben (sonst haengt es still an der Protokoll-Version des lokalen git).
     & git -C $origin config uploadpack.allowAnySHA1InWant true
-    $work =Join-Path $tmp 'work'; New-Item -ItemType Directory -Force $work | Out-Null
+    $work = Join-Path $tmp 'work'; New-Item -ItemType Directory -Force $work | Out-Null
     Initialize-GitSandbox $work
     $script:sandbox = $work
     Write-SandboxFile 'CLAUDE.md' "Regel`n"; Write-SandboxFile 'README.md' "Text`n"
@@ -405,27 +405,27 @@ try {
         $nlNum.P[0].Body.output.summary -match 'not readable' -and $upHead.R.Conclusion -eq 'failure' -and $upHead.P[0].Body.output.summary -match 'not readable') @($nlId.R, $nlNum.P, $upHead.P)
     Check 'patch_error_is_failure' ($patchFail.Conclusion -eq 'failure' -and $patchFail.Title -eq 'check output not written (changes rules: 1 file)' -and (& $sumText 'patchfail') -match 'Writing the check output failed' -and (& $sumText 'patchfail') -match '\+Regel neu') $patchFail
     # Abruf des Kopfes. Ohne refs/pull holt die Kennung den Kopf (vorher nicht im Klon, nur der Aufruf per Kennung, kein Verweis).
-    Check 'fetch_per_kennung_ohne_ref' (-not $head20Before -and -not $noRefHasRef -and $noRefR.R.Conclusion -eq 'success' -and $noRefR.R.Zone -ceq 'CLAUDE.md' -and
+    Check 'fetch_by_commit_id_without_ref' (-not $head20Before -and -not $noRefHasRef -and $noRefR.R.Conclusion -eq 'success' -and $noRefR.R.Zone -ceq 'CLAUDE.md' -and
         $noRefR.Log -ceq 'id') "vorher im Klon: $head20Before, Verweis da: $noRefHasRef, $($noRefR.Log) $($noRefR.R.Summary)"
     # Kennung nicht holbar, Verweis da: Rueckfall, Reihenfolge Kennung vor Verweis.
-    Check 'fetch_rueckfall_ueber_ref' ($fallbackR.R.Conclusion -eq 'success' -and $fallbackR.R.Zone -ceq 'CLAUDE.md' -and $fallbackR.Log -ceq 'id,ref') "$($fallbackR.Log) $($fallbackR.R.Summary)"
+    Check 'fetch_fallback_via_ref' ($fallbackR.R.Conclusion -eq 'success' -and $fallbackR.R.Zone -ceq 'CLAUDE.md' -and $fallbackR.Log -ceq 'id,ref') "$($fallbackR.Log) $($fallbackR.R.Summary)"
     # Beide Wege tot: zwei Durchgaenge (Kennung, Verweis, Kennung, Verweis), rot mit Tatsachen und ungefaehrlichem naechsten Schritt.
     $deadSum = "$($script:deadR.Summary)"
-    Check 'fetch_beides_fehlt_rot_mit_meldung' ($script:deadR.Conclusion -eq 'failure' -and $deadLog -ceq 'id,ref,id,ref' -and
+    Check 'fetch_both_fail_red_with_message' ($script:deadR.Conclusion -eq 'failure' -and $deadLog -ceq 'id,ref,id,ref' -and
         $deadSum -match 'by commit id: exit 128' -and $deadSum -match 'via refs/pull/24/head: exit 128' -and
         $deadSum.Contains('Re-run the check; if that does not help, push a new state.') -and $deadSum -notmatch '(?i)skip|ignore|bypass|override|workaround') $deadSum
     # Der Fehlertext von git (Zeilenumbruch, ::, Steuerzeichen) wird eine Zeile druckbares ASCII; kein fremder Befehl vor der Sperre.
     $deadStop = [array]::FindIndex([string[]]$saidDead, [Predicate[string]] { param($l) $l -like '::stop-commands::*' })
     $deadCmd = @($saidDead | Where-Object { $_.StartsWith('::') })
-    Check 'fetch_fehlertext_wird_zeile_ohne_befehl' ($deadSum -notmatch '[^\x20-\x7E]' -and $deadStop -ge 0 -and
+    Check 'fetch_error_text_one_line_no_command' ($deadSum -notmatch '[^\x20-\x7E]' -and $deadStop -ge 0 -and
         @($saidDead[0..($deadStop - 1)] | Where-Object { $_.StartsWith('::') -and -not $_.StartsWith('::warning title=') -and -not $_.StartsWith('::error title=') }).Count -eq 0 -and
         @($saidDead | Where-Object { $_ -like '::notice title=fake*' }).Count -eq 0 -and "$saidDead" -match 'fake') ($saidDead -replace '^::', ': :')
     # Verweis zeigt auf anderen Stand: ohne Kennung rot ("is now"); mit Kennung wird der Kopf der Anfrage gerechnet (Verhaltensaenderung).
-    Check 'fetch_ref_anderer_stand_rot' ($otherRedR.R.Conclusion -eq 'failure' -and $otherRedR.Log -ceq 'id,ref,id,ref' -and
+    Check 'fetch_ref_other_state_red' ($otherRedR.R.Conclusion -eq 'failure' -and $otherRedR.Log -ceq 'id,ref,id,ref' -and
         $otherRedR.R.Summary -match 'is now [0-9a-f]{40} instead of [0-9a-f]{40}') "$($otherRedR.Log) $($otherRedR.R.Summary)"
-    Check 'fetch_ref_anderer_stand_kennung_da' ($otherIdR.R.Conclusion -eq 'success' -and $otherIdR.R.Zone -ceq 'CLAUDE.md' -and $otherIdR.Log -ceq 'id') "$($otherIdR.Log) $($otherIdR.R.Summary)"
+    Check 'fetch_ref_other_state_commit_id_present' ($otherIdR.R.Conclusion -eq 'success' -and $otherIdR.R.Zone -ceq 'CLAUDE.md' -and $otherIdR.Log -ceq 'id') "$($otherIdR.Log) $($otherIdR.R.Summary)"
     # Zweiter Versuch: Der erste Durchgang scheitert an beiden Wegen, der zweite holt per Kennung (drei Aufrufe).
-    Check 'fetch_zweiter_versuch' ($flakyR.R.Conclusion -eq 'success' -and $flakyR.Log -ceq 'id,ref,id') "$($flakyR.Log) $($flakyR.R.Summary)"
+    Check 'fetch_second_attempt' ($flakyR.R.Conclusion -eq 'success' -and $flakyR.Log -ceq 'id,ref,id') "$($flakyR.Log) $($flakyR.R.Summary)"
     Check 'kopf_nicht_ausgecheckt' ("$(& git -C $main rev-parse HEAD)".Trim() -ne $head) $null
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 

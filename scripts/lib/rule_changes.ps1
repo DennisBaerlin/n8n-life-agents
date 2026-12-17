@@ -179,13 +179,13 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
 # Ein `git fetch` fuer Get-RulePullHead (Standard von -Fetch; im Test ersetzt): $GitArgs = origin plus Kennung oder Refspec.
 # -> @{ Ok; Message } mit Exit-Code und Fehlertext von git.
 function Invoke-RuleGitFetch([string[]]$GitArgs) {
-    $out = @(& git fetch --quiet --no-tags @GitArgs 2>&1 | ForEach-Object { "$_" })
-    return [pscustomobject]@{ Ok = ($LASTEXITCODE -eq 0); Message = "exit ${LASTEXITCODE}: $($out -join ' ')" }
+    $out = @(& git fetch --quiet --no-tags @GitArgs 2>&1 | ForEach-Object { "$_" } | Where-Object { $_.Trim() })
+    return [pscustomobject]@{ Ok = ($LASTEXITCODE -eq 0); Message = "exit ${LASTEXITCODE}: $(if ($out.Count) { $out[-1] })" }
 }
 
 # Holt den Kopf der Anfrage und stellt fest, dass $HeadSha als Commit vorliegt, sonst wirft es. Erst per Kennung (git fetch origin
 # <HeadSha>; die Kennung ist der Inhalt, der Commit kann nicht auf einem anderen Stand stehen), als Rueckfall ueber refs/pull/<n>/head
-# mit Vergleich des Verweises gegen $HeadSha: Bei einer Anfrage hat GitHub den Verweis nie angelegt; ob es bei einer Fork-Anfrage die
+# mit Vergleich des Verweises gegen $HeadSha: Einmal hat GitHub den Verweis nicht angelegt (Ursache unbekannt); ob es bei einer Fork-Anfrage die
 # nackte Kennung herausgibt, ist nicht belegt. Beide Wege zweimal, dazwischen $PauseSeconds Pause. Eine eigene Schleife statt
 # Invoke-CiRetry: ci_retry.ps1 traegt auch Docker-Funktionen, ci_hub_lint hielte den Job dann fuer einen Docker-Job. Die Meldung nennt
 # je Weg nur Tatsachen (Exit-Code, Fehlertext von git als druckbares ASCII, gekuerzt: er steht in Summary und Log).

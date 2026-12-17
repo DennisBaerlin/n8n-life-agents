@@ -94,9 +94,9 @@ $AlsoNeedsEnv = @('shellcheck-full-test')
 # Richtwert in Sekunden fuer das Installieren der Umgebungen (gemessen 54-96 s je Runner), damit Teil 1 nicht zu schwer wird.
 $EnvSetupSec = 70
 # Modell der Teil-Dauer auf einer schnellen Maschine (-Model): Anlauf + SecPerWeight x Richtwert. Der Richtwert ist eine Summe von
-# Einzel-Dauern, prek faehrt Haken aber gleichzeitig; SecPerWeight ist darum gemessen: Haken-Zeit je Teil geteilt durch den Richtwert,
-# 0,21-0,36 bei schnellen Maschinen (acht ci-Laeufe, Spitze 405 s / 1117 = 0,363, abgerundet), 0,30 im Mittel. Anlauf = Job minus Schritt
-# `prek run`, gemessen 19-32 s. Teil 1 traegt $EnvSetupSec im Richtwert und skaliert es mit (grob, bewusst nicht herausgerechnet).
+# Einzel-Dauern, prek faehrt Haken aber gleichzeitig; SecPerWeight ist darum ein Verhaeltnis (Haken-Zeit je Teil zu Richtwert) an der
+# oberen Kante der schnellen Maschinen, nicht 1. Anlauf = Job minus Schritt `prek run`. Teil 1 traegt $EnvSetupSec im Richtwert und
+# skaliert es mit (grob, bewusst nicht herausgerechnet).
 # Die Modellzeit ist eine Rechnung aus den festen Gewichten, keine Messung: neue Haken ohne Gewicht zaehlen 2, langsamer werdende aendern
 # ihr Gewicht nicht; die echte Dauer meldet job-budget je Lauf.
 $StartupSec = 30

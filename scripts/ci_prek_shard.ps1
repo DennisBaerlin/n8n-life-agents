@@ -9,13 +9,17 @@
 # installiert. `prek list` installiert nichts; `prek run --dry-run` dagegen installiert alle Umgebungen (ci_download_lint (D)).
 # Manual-Haken, die Docker (Linux) oder Hugo brauchen, laufen in einem eigenen Job: $Elsewhere nennt ihn, der Selbsttest prueft,
 # dass das Skript des Hakens dort steht.
-# Usage:  .\scripts\ci_prek_shard.ps1 -Shard 2/6            # Teil 2 von 6 fahren (Exit = 0 nur wenn jede Stufe gruen)
-#         .\scripts\ci_prek_shard.ps1 -Shard 2/6 -Prepare   # nur die Umgebungen des Teils installieren (mit Wiederholung)
-#         .\scripts\ci_prek_shard.ps1 -Shard 2/6 -List      # nur die IDs des Teils als JSON (Selbsttest: scripts/dev/ci_prek_shard_test.ps1)
+# Die Zahl n der Teile steht nur in der Matrix `shard` von ci.yml; der Selbsttest liest sie dort und prueft mit -Model, dass kein Teil laut
+# Modell ueber der Warngrenze des Job-Waechters (scripts/ci_job_budget.ps1) liegt: sonst reisst ein Teil auf einer langsamen Maschine
+# (Haken etwa 1,8-mal so lang) die rote Grenze.
+# Usage:  .\scripts\ci_prek_shard.ps1 -Shard k/n            # Teil k von n fahren (Exit = 0 nur wenn jede Stufe gruen)
+#         .\scripts\ci_prek_shard.ps1 -Shard k/n -Prepare   # nur die Umgebungen des Teils installieren (mit Wiederholung)
+#         .\scripts\ci_prek_shard.ps1 -Shard k/n -List      # nur die IDs des Teils als JSON (Selbsttest: scripts/dev/ci_prek_shard_test.ps1)
+#         .\scripts\ci_prek_shard.ps1 -Shard 1/n -Model     # je Teil {part, hooks, weight, sec}: Modellzeit auf einer schnellen Maschine als JSON
 #         .\scripts\ci_prek_shard.ps1 -Fingerprint          # Kennung des Inhalts von PREK_HOME (Schluessel des Zwischenspeichers)
 #         .\scripts\ci_prek_shard.ps1 -Elsewhere            # $Elsewhere als JSON (Haken -> Workflow-Datei, Skript)
 # SKIP (Umgebung) gilt wie bei prek selbst. Voraussetzung: prek im PATH.
-param([string]$Shard, [switch]$List, [switch]$Prepare, [switch]$Fingerprint, [switch]$Elsewhere)
+param([string]$Shard, [switch]$List, [switch]$Model, [switch]$Prepare, [switch]$Fingerprint, [switch]$Elsewhere)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -89,6 +93,14 @@ $NoEnvLanguages = @('system', 'script', 'pygrep', 'fail', 'docker', 'docker_imag
 $AlsoNeedsEnv = @('shellcheck-full-test')
 # Richtwert in Sekunden fuer das Installieren der Umgebungen (gemessen 54-96 s je Runner), damit Teil 1 nicht zu schwer wird.
 $EnvSetupSec = 70
+# Modell der Teil-Dauer auf einer schnellen Maschine (-Model): Anlauf + SecPerWeight x Richtwert. Der Richtwert ist eine Summe von
+# Einzel-Dauern, prek faehrt Haken aber gleichzeitig; SecPerWeight ist darum gemessen: Haken-Zeit je Teil geteilt durch den Richtwert,
+# 0,21-0,36 bei schnellen Maschinen (acht ci-Laeufe, Spitze 405 s / 1117 = 0,363, abgerundet), 0,30 im Mittel. Anlauf = Job minus Schritt
+# `prek run`, gemessen 19-32 s. Teil 1 traegt $EnvSetupSec im Richtwert und skaliert es mit (grob, bewusst nicht herausgerechnet).
+# Die Modellzeit ist eine Rechnung aus den festen Gewichten, keine Messung: neue Haken ohne Gewicht zaehlen 2, langsamer werdende aendern
+# ihr Gewicht nicht; die echte Dauer meldet job-budget je Lauf.
+$StartupSec = 30
+$SecPerWeight = 0.36
 
 function Get-StageHooks([string]$Stage) {
     $json = Invoke-CiRetry -What "prek list ($Stage)" -Attempts 3 {
@@ -126,6 +138,12 @@ try {
     # Im Teil wieder in der Reihenfolge der Konfiguration (die priority-Gruppen gelten weiter).
     $mineCommit = @($commitIds | Where-Object { $bins[$k - 1].Ids.Contains($_) })
     $mineManual = @($manualIds | Where-Object { $bins[$k - 1].Ids.Contains($_) })
+    if ($Model) {
+        ConvertTo-Json -InputObject @(for ($i = 0; $i -lt $n; $i++) {
+                [pscustomobject]@{ part = $i + 1; hooks = $bins[$i].Ids.Count; weight = $bins[$i].Sum; sec = [int][math]::Round($StartupSec + $SecPerWeight * $bins[$i].Sum) }
+            }) -Compress
+        exit 0
+    }
     if ($List) { ConvertTo-Json -InputObject @($mineCommit + $mineManual) -Compress; exit 0 }
     if ($Prepare) {
         $mineEnv = @($mineCommit + $mineManual | Where-Object { $envIds -contains $_ })

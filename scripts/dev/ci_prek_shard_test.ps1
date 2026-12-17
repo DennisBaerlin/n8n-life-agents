@@ -11,15 +11,30 @@ function Check([string]$Name, [bool]$Ok, [string]$Got) {
     if ($Ok) { Write-Host "  PASS $Name" -ForegroundColor Green } else { Write-Host "  FAIL $Name ($Got)" -ForegroundColor Red; $script:fails++ }
 }
 $cfg = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\.pre-commit-config.yaml'))
-$n = 6
+# Die Zahl der Teile steht einmal: in der Matrix von ci.yml. Hier und im Modell hangt alles andere daran.
+$ci = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\.github\workflows\ci.yml'))
+$matrix = @([regex]::Matches(([regex]::Match($ci, '(?m)^\s+shard:\s*\[([^\]]*)\]').Groups[1].Value), "(\d+)/(\d+)") | ForEach-Object { , @([int]$_.Groups[1].Value, [int]$_.Groups[2].Value) })
+$n = if ($matrix.Count) { $matrix[0][1] } else { 0 }
+Check 'die Matrix von ci.yml nennt die Teile 1/n bis n/n lueckenlos' ($n -ge 1 -and $matrix.Count -eq $n -and (@(0..($n - 1) | Where-Object { $matrix[$_][0] -ne $_ + 1 -or $matrix[$_][1] -ne $n }).Count -eq 0)) "$($matrix.Count) Eintraege, n=$n"
+if ($n -lt 1) { Write-Host 'ci_prek_shard_test: keine Matrix gefunden' -ForegroundColor Red; exit 1 }
 $parts = @(1..$n | ForEach-Object { , @(((& $script -Shard "$_/$n" -List | Out-String).Trim() | ConvertFrom-Json)) })
+# Das Modell des Skripts (Anlauf + Sekunden je Gewicht) hoechstens so lang wie die Warngrenze des Job-Waechters: ein Teil, der auf einer
+# schnellen Maschine darueber liegt, wird auf einer langsamen (etwa 1,8-mal so lange Haken) rot. Das Modell ist eine Rechnung aus den
+# festen Gewichten, keine Messung: rot wird der Fall nur, wenn n sinkt oder ein Gewicht steigt; neue oder langsamer werdende Haken
+# sieht erst ci_job_budget je Lauf. Gelesen wird der Standardwert von $WarnMin, weil ci.yml keinen eigenen Wert uebergibt.
+$warnMin = [double][regex]::Match([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\ci_job_budget.ps1')), '\[double\]\$WarnMin\s*=\s*([0-9.]+)').Groups[1].Value
+Check 'die Warngrenze des Job-Waechters ist lesbar und ci.yml ruft ihn ohne eigenen -WarnMin auf' ($warnMin -gt 0 -and $ci -notmatch 'ci_job_budget\.ps1[^\r\n]*-WarnMin') "$warnMin"
+$model = @((& $script -Shard "1/$n" -Model | Out-String).Trim() | ConvertFrom-Json)
+Check "das Modell nennt $n Teile" ($model.Count -eq $n) "$($model.Count)"
+$over = @($model | Where-Object { $_.sec -gt $warnMin * 60 })
+Check "kein Teil liegt laut Modell ueber $warnMin min (mehr Teile in ci.yml, wenn rot)" (-not $over -and $model.Count -gt 0) (($model | ForEach-Object { "$($_.part):$($_.sec)s" }) -join ' ')
 $all = @($parts | ForEach-Object { $_ })
 Check 'kein Teil leer' (-not @($parts | Where-Object { $_.Count -eq 0 }).Count) (($parts | ForEach-Object { $_.Count }) -join '/')
 Check 'jeder Haken genau einmal' (@($all | Group-Object | Where-Object { $_.Count -gt 1 }).Count -eq 0) (($all | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object Name) -join ',')
 Check 'die Teile enthalten die Commit-Haken (Stichproben aus der Konfiguration)' ((@('end-of-file-fixer', 'ps-lint', 'gate-timing-test') | Where-Object { $_ -notin $all }).Count -eq 0) ($all -join ',')
 # Teil 1 traegt fest die Haken mit eigener Umgebung; shellcheck steht fuer ihn, daneben die fuenf schwersten ohne Umgebung.
 $heavy = @('privacy-review-hook-test', 'privacy-review-stamp-test', 'ratchet-guard-test', 'ps-lint', 'privacy-lint-test', 'shellcheck')
-Check 'die fuenf schwersten Haken und shellcheck stehen in sechs verschiedenen Teilen' (@($parts | Where-Object { @($_ | Where-Object { $_ -in $heavy }).Count -gt 1 }).Count -eq 0) (($parts | ForEach-Object { @($_ | Where-Object { $_ -in $heavy }) -join '+' }) -join ' | ')
+Check 'die fuenf schwersten Haken und shellcheck stehen in verschiedenen Teilen' (@($parts | Where-Object { @($_ | Where-Object { $_ -in $heavy }).Count -gt 1 }).Count -eq 0) (($parts | ForEach-Object { @($_ | Where-Object { $_ -in $heavy }) -join '+' }) -join ' | ')
 # Nur ein Teil installiert Umgebungen: jeder Haken mit eigener Sprache (und der Wegwerf-Repo-Test, der eine braucht) liegt in Teil 1.
 $noEnv = @('system', 'script', 'pygrep', 'fail', 'docker', 'docker_image', 'docker-image')
 $listed = @(foreach ($stage in 'pre-commit', 'manual') {

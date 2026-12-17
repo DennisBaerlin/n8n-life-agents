@@ -426,8 +426,9 @@ try {
     Check 'fetch_ref_other_state_red' ($otherRedR.R.Conclusion -eq 'failure' -and $otherRedR.Log -ceq 'id,ref,id,ref' -and
         $otherRedR.R.Summary -match 'is now [0-9a-f]{40} instead of [0-9a-f]{40}') "$($otherRedR.Log) $($otherRedR.R.Summary)"
     Check 'fetch_ref_other_state_commit_id_present' ($otherIdR.R.Conclusion -eq 'success' -and $otherIdR.R.Zone -ceq 'CLAUDE.md' -and $otherIdR.Log -ceq 'id') "$($otherIdR.Log) $($otherIdR.R.Summary)"
+    # Echter Fehlschlag von git (Aufruf oben): Exit-Code und genau eine Zeile.
+    Check 'fetch_git_failure_is_one_line' (-not $realFail.Ok -and $realFail.Message -cmatch '^exit [1-9][0-9]*: \S[^\r\n]*\z') $realFail.Message
     # Zweiter Versuch: Der erste Durchgang scheitert an beiden Wegen, der zweite holt per Kennung (drei Aufrufe).
-    Check 'fetch_git_failure_is_one_line' (-not $realFail.Ok -and $realFail.Message -cmatch '^exit [1-9][0-9]*: \S[^\r\n]*$') $realFail.Message
     Check 'fetch_second_attempt' ($flakyR.R.Conclusion -eq 'success' -and $flakyR.Log -ceq 'id,ref,id') "$($flakyR.Log) $($flakyR.R.Summary)"
     Check 'kopf_nicht_ausgecheckt' ("$(& git -C $main rev-parse HEAD)".Trim() -ne $head) $null
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }

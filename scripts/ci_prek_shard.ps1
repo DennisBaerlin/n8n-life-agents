@@ -18,8 +18,9 @@
 #         .\scripts\ci_prek_shard.ps1 -Shard 1/n -Model     # je Teil {part, hooks, weight, sec}: Modellzeit auf einer schnellen Maschine als JSON
 #         .\scripts\ci_prek_shard.ps1 -Fingerprint          # Kennung des Inhalts von PREK_HOME (Schluessel des Zwischenspeichers)
 #         .\scripts\ci_prek_shard.ps1 -Elsewhere            # $Elsewhere als JSON (Haken -> Workflow-Datei, Skript)
+#         .\scripts\ci_prek_shard.ps1 -Weights              # die Tabelle der Gewichte als JSON (Haken -> Gewicht)
 # SKIP (Umgebung) gilt wie bei prek selbst. Voraussetzung: prek im PATH.
-param([string]$Shard, [switch]$List, [switch]$Model, [switch]$Prepare, [switch]$Fingerprint, [switch]$Elsewhere)
+param([string]$Shard, [switch]$List, [switch]$Model, [switch]$Prepare, [switch]$Fingerprint, [switch]$Elsewhere, [switch]$Weights)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -43,11 +44,11 @@ if ($Fingerprint) {
     (($hash | ForEach-Object { $_.ToString('x2') }) -join '').Substring(0, 16)
     exit 0
 }
-if ($Shard -notmatch '^([1-9][0-9]*)/([1-9][0-9]*)$' -or [int]$Matches[1] -gt [int]$Matches[2]) { throw "Shard '$Shard' ungueltig (k/n mit 1 <= k <= n)." }
-$k = [int]$Matches[1]; $n = [int]$Matches[2]
 # Sekunden je Haken auf dem Windows-Runner (`- duration:` aus prek -v, prek-part-Protokolle), je Haken der groessere Wert
 # aus zwei ci-Laeufen: ein Wert aus nur einem Lauf kann um etwa ein Drittel schwanken. Haken unter 5 s zaehlen 2. Nur fuer
 # die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte Dauer meldet job-budget.
+# Jeder Haken, der einen Test startet (entry: *_test.ps1), steht hier, ausser den Haken aus $Elsewhere (eigener Job): ohne Eintrag zaehlt er 2 und die Verteilung sieht ihn nicht, darum
+# ist der Selbsttest ci_prek_shard_test dann rot.
 $Weight = @{
     'privacy-review-hook-test' = 410; 'privacy-lint-test' = 312; 'privacy-review-stamp-test' = 246
     'ratchet-guard-test' = 218; 'ps-lint' = 215; 'sprint-evidence-test' = 178; 'ui-text-review-stamp-test' = 171
@@ -86,7 +87,20 @@ $Weight = @{
     'test-filter-hit-test' = 7; 'docker-cleanup-test' = 6; 'local-runs-test' = 6; 'markdownlint-cli2' = 6
     'n8ntest-state-file-test' = 6; 'seed-reconcile-lint-test' = 6; 'session-role-test' = 6; 'ci-hub-lint' = 5
     'cron-toggle-lint' = 5; 'names-test' = 5; 'ps-edition-lint' = 5; 'ui-token-lint' = 5
+    # Ab hier: kleine Haken (Gewicht 13 oder weniger), je Haken nur grob angesetzt; sie stehen hier, weil der Selbsttest ci_prek_shard_test es verlangt.
+    'config-test' = 5; 'role-gap-lint-test' = 2; 'paid-guard-test' = 7; 'version-pin-lint-test' = 7
+    'precondition-lint-test' = 2; 'choices-marker-test' = 2; 'case-teardown-test' = 2; 'chat-sender-test' = 2
+    'tool-call-order-test' = 2; 'judge-prompt-test' = 4; 'router-history-test' = 5; 'lay-metrics-test' = 3
+    'judge-card-text-test' = 6; 'suite-cases-test' = 6; 'native-process-test' = 3; 'workflow-lint-node-refs-test' = 2
+    'hitl-card-lint-test' = 4; 'github-app-test' = 4; 'ci-required-run-test' = 4; 'db-test-parallel-test' = 3
+    'test-capacity-test' = 2; 'db-test-full-run-test' = 3; 'n8n-workflows-test' = 3; 'gate-timing-test' = 3
+    'ci-download-test' = 3; 'live-read-test' = 2; 'probe-window-test' = 2; 'docker-volume-static' = 3
+    'devenv-test' = 2; 'release-tag-test' = 5; 'js-json-escape-test' = 3; 'gen-config-catalog-test' = 7
+    'shellcheck-full-test' = 4; 'auslastung-test' = 3; 'release-ready-test' = 7; 'release-overview-test' = 13
 }
+if ($Weights) { $Weight | ConvertTo-Json -Compress; exit 0 }
+if ($Shard -notmatch '^([1-9][0-9]*)/([1-9][0-9]*)$' -or [int]$Matches[1] -gt [int]$Matches[2]) { throw "Shard '$Shard' ungueltig (k/n mit 1 <= k <= n)." }
+$k = [int]$Matches[1]; $n = [int]$Matches[2]
 # Sprachen, fuer die prek keine Umgebung baut.
 $NoEnvLanguages = @('system', 'script', 'pygrep', 'fail', 'docker', 'docker_image', 'docker-image')
 # Haken, die selbst prek in einem Wegwerf-Repo starten und dafuer die Umgebung eines Python-Hakens brauchen.

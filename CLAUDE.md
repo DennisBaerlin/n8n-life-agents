@@ -7,6 +7,7 @@ Leitfaden für Claude Code in diesem Repo: nur, was der Code nicht zeigt. Prozed
 - Einfache, alltagsnahe Sprache: was du tust und warum, verständlich ohne Technikwissen; Fachjargon nur in Klammern dahinter.
 - Vollständig, ohne Füllstoff: jeder Satz trägt Information. Fehler und Unsicherheiten klar benennen, samt praktischer Folge.
 - Jeder Owner-Schritt mit fertigem Befehl (nackter Standardweg, Pflicht-Argumente, Ort; Block nach Charta 8), erst wenn er jetzt ausführbar ist; Start-Texte für Sessions vollständig im Code-Block.
+- Einen Begriff aus einer früheren Entscheidung erklärt die Antwort beim ersten Nennen: was es ist und was es für ihn heißt.
 
 ## Owner-Charta (vor jeder Antwort, Option, Empfehlung, Abnahme und jedem Brief)
 
@@ -27,7 +28,7 @@ Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`,
 13. Eine neue Owner-Regel wird ein Satz hier oder eine Sperre, nie nur eine Memory-Notiz. Fest abgesichert wird eine Regel nur, wenn sie keine Ausnahme kennt. Zuerst als hartes Tor bei GitHub, sonst als Sperre am Rechner: als Berechtigungs-Regel der App, zuletzt als eigenes Skript. Sie gilt für alle erst mit dem Ja des Owners bei GitHub. Sessions schlagen im Rückblick vor.
 14. Volle Prüfläufe laufen auf GitHub, lokal nur Einzeltests (`db_test -Filter` für eigene Dateien); Ausnahme nur mit Owner-Wort.
 15. Den Live-Chat in Telegram Web öffnet die Leitung nur auf Owner-Bitte und nur lesend (keine Nachricht, kein Knopf, keine Einstellung); nach jedem Release startet sie das Live-Update selbst, geprüft nur per doctor.
-16. Am Rechner bedient der Owner nur zwei Fenster: App-Fenster (`grant_app_window.ps1`) und Owner-Fenster für bezahlte Tests (`grant_owner_window.ps1`), Claude bittet darum; jede andere Freigabe ist eine Erlauben-Karte der App oder das Ja des Owners bei GitHub.
+16. Am Rechner bedient der Owner nur zwei Fenster: App-Fenster (`grant_app_window.ps1`) und Owner-Fenster für bezahlte Tests (`grant_owner_window.ps1`), Claude bittet darum; jede andere Freigabe ist eine Erlauben-Karte der App, das Ja des Owners bei GitHub oder ein Satz, den er im Chat tippt.
 17. Das Entwicklungstempo wird bei jedem Sprint-Ende gemessen. Eine Verschlechterung ist ein Fund wie ein Fehler und wird an der Wurzel behoben.
 
 ## Projekt
@@ -66,13 +67,13 @@ n8n 2.49.9 · PostgreSQL 17. Deploy-Modell: `scripts/CLAUDE.md`; Dev-Instanz sti
 
 ## Credentials & Privacy
 
-- Secrets nur im n8n-Credential-Store bzw. in `/etc/lifeagents/<pkg>.env`; nicht-geheime IDs direkt im Node. `.env` (gitignored; Keys → `.env.example`): `OWNER_CHAT_ID` redactet der Build zu `__OWNER_CHAT_ID__`.
+- Secrets nur im n8n-Credential-Store bzw. in `/etc/lifeagents/<pkg>.env`; nicht-geheime IDs direkt im Node.
 - Sensible Daten (Finanzdokumente, Lebenslauf, Sprachnachrichten, Lern-Loop, Dokumenten-Assistent) nur über bezahlte, nicht-trainierende Endpunkte: Anthropic-API; Google nur mit Bezahl-Key (Transkription).
 - Das Repo ist öffentlich, auch Commit-/Tag-/PR-Texte, Site, CI-Logs: Live-Werte nur erfunden, keine Hinweise auf Lebensumstände des Owners (Wohnform, Pläne, Konten; auch nicht in Kommentaren, Triggern, Beispielen); Prompts kennen keine Fakten über den Owner. Datenschutz-Fund → `/privacy-incident`. Fremd-PRs → `/sprint-lead`.
 
 ## Scripts
 
-- Scripts-Only: n8n-API- und DB-Operationen nur über `scripts/`, nicht `Invoke-RestMethod`/`psql`/`curl` ad hoc. Routine-Skripte fährt Claude selbst; frisches System → `scripts/setup_dev_env.ps1`.
+- Scripts-Only: n8n-API- und DB-Operationen nur über `scripts/`, nicht `Invoke-RestMethod`/`psql`/`curl` ad hoc. Routine-Skripte fährt Claude selbst.
 - `.ps1` nur über das PowerShell-Tool (Bash matcht falsche Hook-Namespaces), ohne `2>&1`. Commit: `scripts/dev/commit_checked.ps1 <Datei>`.
 - Eigene Test-Container je Session/Worktree: `$env:N8NTEST_CONTAINER`/`N8NTEST_PORT` und `$env:DBTEST_CONTAINER`/`DBTEST_PG_PORT` in jedem Aufruf setzen (auch `git push`); geteilte Defaults und fremde Container nicht abreißen.
 - `.claude/settings.local.json` → `docs/reference/sessions.md` *Berechtigungs-Regeln*.
@@ -87,10 +88,8 @@ Zusammenfassungen behalten: eigene Container + Ports, Übergabe-Plandatei, offen
 
 ## Testing / TDD-Workflow
 
-Welche Suite welche berührte Oberfläche prüft: `/build-feature` §2.
-
 Neues Tool ⟹ Golden-Case (`contract_lint` 36) + „Not yet available"-Liste im Prompt kürzen.
 
 ## Subagenten
 
-Delegieren lohnt nur für breites, paralleles Lesen, lange Rohausgaben. Ein frischer Prüfer (jede Prüfung) bekommt Artefakt und Maßstab, nicht die Herleitung. Code-Suche → `Explore` (Sonnet); Agenten-Typen ohne Modell im Frontmatter bekommen ein explizites `model`.
+Delegieren lohnt nur für breites, paralleles Lesen, lange Rohausgaben. Ein frischer Prüfer bekommt Artefakt und Maßstab, nicht die Herleitung. Code-Suche → `Explore`; Agenten-Typen ohne Modell im Frontmatter bekommen ein explizites `model`.

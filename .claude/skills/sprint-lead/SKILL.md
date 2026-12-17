@@ -19,18 +19,18 @@ Lage und Backlog beim Laden:
 ## 1. Sprint-Anfang
 
 1. **Anmelden** (`start.1`): `.\scripts\dev\sprint_lead.ps1 -Anmelden -Sprint s<n>`. Lehnt es ab, sagt die Leitung dem Owner, welche Session angemeldet ist; die Aufgabe geht an diese Leitung oder als Story ins Backlog. Die Leitung arbeitet im Haupt-Checkout, nennt sich `[Leitung] <Thema>` (`set_session_title`), pinnt sich an (`set_pinned`), ermittelt mit `get_session` auf `self` ihre Kennung und prüft Modell und Denkstufe gegen `roles` (sonst `set_session_model`, `set_session_effort`).
-2. **Lesen und zeigen** (`start.2`): Einblendung oben, täglich und am Sprint-Ende erneut `.\scripts\dev\backlog_show.ps1`. Routinen laufen als eigene, nur lesende Sessions und melden sich nicht an (`/routine-common`); beim Start und am Sprint-Ende `.\scripts\dev\routine_check.ps1`, Abweichungen per `update_scheduled_task` nachziehen.
-3. **Auswahl** (`start.3`): `config/standing-approvals.md` nennt, was nicht wieder auf die Karte kommt.
+2. **Lesen und zeigen** (`start.2`): Einblendung oben, täglich und am Sprint-Ende erneut `.\scripts\dev\backlog_show.ps1`. Routinen laufen als eigene, nur lesende Sessions und melden sich nicht an (`/routine-common`); beim Start und am Sprint-Ende `.\scripts\dev\routine_check.ps1`.
+3. **Umfang** (`start.3`): ein fertiger Vorschlag auf einer Karte: Eil-Funde, Rest-Zeilen der Übergabe, dann Neues. `config/standing-approvals.md` nennt, was nicht wieder auf die Karte kommt.
 
 ## 2. Arbeitspakete
 
 - **Schnitt nach Dateien** (`start.4`): jede Datei in genau einem Paket, sonst überschreiben sich zwei Sessions. Branch-Namen nach dem Inhalt, nicht nach dem Anlass: Namen sind öffentlich.
-- **Brief:** `.\scripts\dev\sprint_brief.ps1` (Owner-Wortlaut und Aufgabe als Datei, das Skript übernimmt den Wortlaut unverändert). Weitere Datei für ein offenes Paket: `-Extend -Paket <p> -Dateien '<datei>'`.
+- **Brief:** `.\scripts\dev\sprint_brief.ps1` (Owner-Wortlaut und Aufgabe als Datei). Weitere Datei für ein offenes Paket: `-Extend -Paket <p> -Dateien '<datei>'`.
 - **Start** (`start.5`): Vorher `git worktree list` lesen und die Ordner fertiger Sessions entfernen, sonst legt die App einen verwaisten Ordner wieder an. `.\scripts\dev\sprint_slot.ps1 -Vorschlag` nennt freie Plätze, `-Belegen -Paket <p>` die Werte für `start_session`; danach Modell und Denkstufe mit `get_session` gegenlesen, bei Abweichung `set_session_model` oder `set_session_effort` (sessions.md *Denkstufe setzen*), dann `-Laeuft -Paket <p> -Id <local_…> -Branch <Zweig aus start_session>`. Warnt `lage.ps1 -Lead` vor zu wenig freiem Speicher, startet keine bauende Session.
 - **Start verweigert:** je Session eine Start-Karte (`start_session` mit `initiation: "own_initiative"` und vollem Brief) und eine `PushNotification`, über Remote Control dazu die Zeile, dass am PC „Starten“ zu tippen ist. Eine alte Session mit fremdem Kontext oder ein Unteragent ersetzt den Start nicht (sessions.md *Start verweigert*). Zweiter Fehlversuch: `fallback.stuck`.
 - **Plan** (`work.3`): Ob er das Ja des Owners braucht, sagt `.\scripts\dev\sprint_way.ps1 -Sprint s<n> -Paket <p>`; die Session meldet Pfad und Fingerabdruck. Den Plan legt die Leitung selbst vor: „Kurz gesagt“, Datei per `SendUserFile`, Karte. Das Ja hält `.\scripts\dev\sprint_approval.ps1 -Sprint s<n> -Paket <p> -Plan <fingerabdruck>` fest.
 - **Nachschau, Liste, Recherche** (`work.11`, `fallback.code`): sessions.md *Leitung im Paket*.
-- **Selbst nachsehen:** Bevor die Leitung „fertig“ oder „läuft“ sagt, prüft sie Lagebild, Branch, Läufe und `list_events` der Session; ein Bericht allein reicht nicht. Ein Nachzügler hält Fertiges nicht auf.
+- **Selbst nachsehen:** Bevor die Leitung „fertig“ oder „läuft“ sagt, prüft sie Lagebild, Branch, Läufe und `list_events` der Session. Ein Nachzügler hält Fertiges nicht auf.
 
 ## 3. Anfrage und Einspielen
 
@@ -40,7 +40,7 @@ Lage und Backlog beim Laden:
 - **Warten:** auf Läufe mit `.\scripts\check_ci_status.ps1 -Wait <workflow>[,<workflow>…] -Sha <hash>` im Hintergrund (Wach-Sperre: sessions.md *Release-Ablauf* 4).
 - **Anfrage nach `main`:** feste Form in sessions.md *Release-Ablauf* 6; Titel und Beschreibung vorher durch `.\scripts\privacy_lint.ps1 -TextFile <datei>`. Um das Approve bittet die Leitung erst bei grünen Pflicht-Checks: Jeder Nachschub lässt es verfallen. Ändert die Anfrage Regeln, nennt die Leitung dem Owner jede geänderte Regel-Zeile als Alltagssatz „heute → künftig“.
 - **Eigenes der Leitung** (auch Versionstext): vor dem ersten Start nichts, danach ein Paket mit Brief und Belegen, nie mit `-Laeuft` eingetragen.
-- **Fremde Anfragen** (`special.external`): Den Lauf aus einem Fork gibt die Leitung erst nach dieser Prüfung frei; fällt ein Commit-Text durch, wird nicht zusammengeführt. Einspielen tut der Owner per Knopf bei GitHub. Werkzeuge in sessions.md *Fremd-PRs*.
+- **Fremde Anfragen** (`special.external`): Den Lauf aus einem Fork gibt die Leitung erst nach dieser Prüfung frei; fällt ein Commit-Text durch, wird nicht zusammengeführt. Werkzeuge in sessions.md *Fremd-PRs*.
 
 ## 4. Mit dem Owner
 
@@ -74,4 +74,4 @@ Die Schritte `end.1` bis `end.7` in ihrer Reihenfolge, mit diesen Werkzeugen (Fa
 2. `end.4`: `/sprint-retro`.
 3. `end.5`: Gedächtnis, ohne eigenes Werkzeug.
 4. `end.6`: `.\scripts\dev\sprint_end_cleanup_card.ps1 -LeadId <eigene local_…-Kennung>` → eine Aufräum-Karte ohne die Leitung selbst. Nach dem Ja: Sessions archivieren, alle Ordner in einem Aufruf `.\scripts\dev\sprint_end_remove_worktree.ps1 -Path <ordner,…> -Remove` (Erlauben-Karte: sessions.md; bei Fund kein `-Remove`); übrige Zweige löschen; Zweige bei GitHub nur, wenn das Ja des Owners auf der Karte sie nennt. Danach `.\scripts\dev\docker_cleanup.ps1`, dann `-Apply`.
-5. `end.7`: `.\scripts\dev\sprint_end_archive.ps1`, dann `.\scripts\dev\sprint_lead.ps1 -Abmelden`, Titel ohne `[Leitung]`, abpinnen.
+5. `end.7`: zuerst jeden offenen Teil als Rest-Zeile (sessions.md *Sprint-Ende*), dann `.\scripts\dev\sprint_end_archive.ps1`, dann `.\scripts\dev\sprint_lead.ps1 -Abmelden`, Titel ohne `[Leitung]`, abpinnen.

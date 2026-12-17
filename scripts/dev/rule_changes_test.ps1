@@ -1,7 +1,7 @@
 #Requires -Version 7.6
 # rule_changes_test.ps1 -- prueft den Check "rule-changes" (scripts/lib/rule_changes.ps1, .github/workflows/rules.yml): Einordnung Zone /
 # Wissen / keins, geaenderte Zeilen je Datei aus git diff -U0 (Loeschung, Zeile mit "--" am Anfang, binaer), Titel und Ergebnis,
-# Kuerzung; Invoke-RuleCheck in einem Wegwerf-Repo mit erfundener Anfrage (PATCH auf den eigenen Check-Run ersetzt, Job-Zusammenfassung
+# Kuerzung; Abruf des Kopfes (Kennung zuerst, Rueckfall refs/pull, zwei Durchgaenge, Meldung); Invoke-RuleCheck in einem Wegwerf-Repo mit erfundener Anfrage (PATCH auf den eigenen Check-Run ersetzt, Job-Zusammenfassung
 # in eine Datei, Annotation und Log ohne fremde Workflow-Befehle); Lauf nur von main; dazu, dass rules.yml (pull_request_target) keinen Code der Anfrage ausfuehrt. Kein Netz, kein Docker.
 # Usage: .\scripts\dev\rule_changes_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
@@ -161,7 +161,9 @@ New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
     $origin = Join-Path $tmp 'origin.git'
     & git init -q --bare -b main $origin *> $null
-    $work = Join-Path $tmp 'work'; New-Item -ItemType Directory -Force $work | Out-Null
+    # Wie GitHub: nackte Kennungen werden herausgegeben (sonst haengt es still an der Protokoll-Version des lokalen git).
+    & git -C $origin config uploadpack.allowAnySHA1InWant true
+    $work =Join-Path $tmp 'work'; New-Item -ItemType Directory -Force $work | Out-Null
     Initialize-GitSandbox $work
     $script:sandbox = $work
     Write-SandboxFile 'CLAUDE.md' "Regel`n"; Write-SandboxFile 'README.md' "Text`n"
@@ -264,13 +266,24 @@ try {
     Invoke-SandboxGit @('commit', '-qm', 'anfrage ordner mit ungueltigem namen')
     $head19 = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head19}:refs/pull/19/head")
+    # Abruf des Kopfes (Kennung zuerst, Rueckfall Verweis): Koepfe mit demselben Baum wie Anfrage 7, jeder Commit eigen (andere
+    # Nachricht). 20: nur unter refs/hidden (der Klon holt ihn nicht, kein refs/pull). 21: Verweis da. 22/23: Verweis zeigt auf 22,
+    # der Kopf der Anfrage ist 23 (nur unter refs/hidden).
+    $tree7 = "$(& git -C $work rev-parse "${head}^{tree}")".Trim()
+    $newHead = { param([string]$Msg) "$(& git -C $work -c user.name=Test -c user.email=test@example.com commit-tree $tree7 -p $head -m $Msg)".Trim() }
+    $head20 = & $newHead 'kopf 20'; $head21 = & $newHead 'kopf 21'; $head22 = & $newHead 'kopf 22'; $head23 = & $newHead 'kopf 23'
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head20}:refs/hidden/20")
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head21}:refs/pull/21/head")
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head22}:refs/pull/22/head")
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head23}:refs/hidden/23")
     $main = Join-Path $tmp 'main'
-    & git clone -q $origin $main *> $null
+    & git clone -q --no-local $origin $main *> $null  # --no-local: sonst kopiert git alle Objekte, auch die unter refs/hidden
+    & git -C $main cat-file -e "$head20^{commit}" *> $null; $head20Before = ($LASTEXITCODE -eq 0)
     $script:patched = @()
     $patch = { param($Uri, $Json) $script:patched += [pscustomobject]@{ Uri = $Uri; Body = ($Json | ConvertFrom-Json) } }
     # Je Aufruf die eigenen PATCH-Aufrufe, nicht ueber die Reihenfolge einer gemeinsamen Liste.
     # Host-Ausgabe verworfen: Ihre ::error-Zeilen waeren im CI-Lauf dieses Tests echte Annotationen.
-    $call = { param([hashtable]$A) $script:patched = @(); $res = Invoke-RuleCheck @A -Repo 'example/repo' -Patch $patch 6>$null; [pscustomobject]@{ R = $res; P = @($script:patched) } }
+    $call = { param([hashtable]$A) $script:patched = @(); $res = Invoke-RuleCheck @A -Repo 'example/repo' -Patch $patch -PauseSeconds 0 6>$null; [pscustomobject]@{ R = $res; P = @($script:patched) } }
     $sum = { param([string]$Name) Join-Path $tmp "$Name.md" }
     $sumText = { param([string]$Name) $p = & $sum $Name; if (Test-Path $p) { [System.IO.File]::ReadAllText($p, $u8) } else { '' } }
     Push-Location $main
@@ -291,7 +304,7 @@ try {
         $flow = @(Invoke-RuleWorkflow -Repo 'example/repo' -Ref 'refs/heads/main' -Number '7' -HeadSha $head -CheckRunId '4246' -SummaryFile (& $sum 'flow') -Patch $patch 6>$null)
         $flowPatched = @($script:patched)
         $saidOk = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4248' -Patch $patch } 6>&1 | Out-String
-        $saidBad = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha ('0' * 40) -CheckRunId '4249' -Patch $patch } 6>&1 | Out-String
+        $saidBad = & { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha ('0' * 40) -CheckRunId '4249' -Patch $patch -PauseSeconds 0 } 6>&1 | Out-String
         $saidOdd = @(& { $script:oddR = Invoke-RuleCheck -Repo 'example/repo' -Number '9' -HeadSha $head9 -CheckRunId '4250' -Patch $patch } 6>&1 | ForEach-Object { "$_" -split "`n" })
         $crR = (& $call @{ Number = '10'; HeadSha = $head10; CheckRunId = '4252' }).R
         $badR = (& $call @{ Number = '11'; HeadSha = $head11; CheckRunId = '4253' }).R
@@ -305,6 +318,26 @@ try {
         $dirBadR = (& $call @{ Number = '19'; HeadSha = $head19; CheckRunId = '4261' }).R
         # Ein Fehlertext mit Zeilenumbruch: roh im Summary-Echo, also eine Zeile mit :: am Anfang.
         $saidErr = @(& { $null = Invoke-RuleCheck -Repo 'example/repo' -Number '7' -HeadSha $head -CheckRunId '4251' -Patch { param($Uri, $Json) throw "403`n::notice title=fake::from error" } } 6>&1 | ForEach-Object { "$_" -split "`n" })
+        # Abruf des Kopfes: Je Fall die Aufrufe der Naht (-Fetch) in $script:fetchLog ('id' = Kennung, 'ref' = Verweis); der echte Abruf
+        # laeuft ueber Invoke-RuleGitFetch gegen das Wegwerf-Origin, ausser der Fall lehnt ihn ab.
+        $kind = { param([string[]]$A) if ($A[1] -cmatch '^[0-9a-f]{40}$') { 'id' } else { 'ref' } }
+        $realFetch = { param([string[]]$A) $script:fetchLog.Add((& $kind $A)); Invoke-RuleGitFetch $A }
+        $noIdFetch = { param([string[]]$A) $k = & $kind $A; $script:fetchLog.Add($k); if ($k -eq 'id') { [pscustomobject]@{ Ok = $false; Message = 'exit 128: fatal: remote error: upload-pack: not our ref' } } else { Invoke-RuleGitFetch $A } }
+        $deadFetch = { param([string[]]$A) $script:fetchLog.Add((& $kind $A)); [pscustomobject]@{ Ok = $false; Message = "exit 128: fatal: unable to access`n::notice title=fake::from git`n$([char]0x1B)[31mred" } }
+        $flakyFetch = { param([string[]]$A) $script:fetchLog.Add((& $kind $A)); if ($script:fetchLog.Count -le 2) { [pscustomobject]@{ Ok = $false; Message = 'exit 128: fatal: early hang up' } } else { Invoke-RuleGitFetch $A } }
+        $fetchRun = { param([hashtable]$A, [scriptblock]$F) $script:fetchLog = [System.Collections.Generic.List[string]]::new(); $c = & $call ($A + @{ Fetch = $F }); [pscustomobject]@{ R = $c.R; Log = ($script:fetchLog -join ',') } }
+        # Kein refs/pull/20/head, Kopf nur unter refs/hidden/20 und vorher nicht im Klon: die Kennung liefert ihn.
+        $noRefR = & $fetchRun @{ Number = '20'; HeadSha = $head20; CheckRunId = '4270' } $realFetch
+        $noRefHasRef = [bool](& git -C $main ls-remote origin refs/pull/20/head)
+        # Kennung abgelehnt, Verweis da: Rueckfall; Verweis auf anderem Stand: rot; Kennung da, Verweis auf anderem Stand: nach der Kennung gerechnet.
+        $fallbackR = & $fetchRun @{ Number = '21'; HeadSha = $head21; CheckRunId = '4271' } $noIdFetch
+        $otherRedR = & $fetchRun @{ Number = '22'; HeadSha = $head23; CheckRunId = '4272' } $noIdFetch
+        $otherIdR = & $fetchRun @{ Number = '22'; HeadSha = $head23; CheckRunId = '4273' } $realFetch
+        $flakyR = & $fetchRun @{ Number = '7'; HeadSha = $head; CheckRunId = '4274' } $flakyFetch
+        # Beide Wege tot: Fehlertext mit Zeilenumbruch, :: und Steuerzeichen; Log wie bei saidErr.
+        $script:fetchLog = [System.Collections.Generic.List[string]]::new()
+        $saidDead = @(& { $script:deadR = Invoke-RuleCheck -Repo 'example/repo' -Number '24' -HeadSha ('f' * 40) -CheckRunId '4275' -Patch $patch -PauseSeconds 0 -Fetch $deadFetch } 6>&1 | ForEach-Object { "$_" -split "`n" })
+        $deadLog = ($script:fetchLog -join ',')
     } finally { Pop-Location }
     # Fremde Zeilen mit :: stehen im Log nur zwischen stop-commands und dem Token dieses Laufs; davor nur die eigene Annotation.
     $cmd = @($saidErr | Where-Object { $_.StartsWith('::') })
@@ -371,6 +404,28 @@ try {
     Check 'values_end_without_newline' ($nlId.R.Conclusion -eq 'failure' -and $nlId.P.Count -eq 0 -and $nlNum.R.Conclusion -eq 'failure' -and
         $nlNum.P[0].Body.output.summary -match 'not readable' -and $upHead.R.Conclusion -eq 'failure' -and $upHead.P[0].Body.output.summary -match 'not readable') @($nlId.R, $nlNum.P, $upHead.P)
     Check 'patch_error_is_failure' ($patchFail.Conclusion -eq 'failure' -and $patchFail.Title -eq 'check output not written (changes rules: 1 file)' -and (& $sumText 'patchfail') -match 'Writing the check output failed' -and (& $sumText 'patchfail') -match '\+Regel neu') $patchFail
+    # Abruf des Kopfes. Ohne refs/pull holt die Kennung den Kopf (vorher nicht im Klon, nur der Aufruf per Kennung, kein Verweis).
+    Check 'fetch_per_kennung_ohne_ref' (-not $head20Before -and -not $noRefHasRef -and $noRefR.R.Conclusion -eq 'success' -and $noRefR.R.Zone -ceq 'CLAUDE.md' -and
+        $noRefR.Log -ceq 'id') "vorher im Klon: $head20Before, Verweis da: $noRefHasRef, $($noRefR.Log) $($noRefR.R.Summary)"
+    # Kennung nicht holbar, Verweis da: Rueckfall, Reihenfolge Kennung vor Verweis.
+    Check 'fetch_rueckfall_ueber_ref' ($fallbackR.R.Conclusion -eq 'success' -and $fallbackR.R.Zone -ceq 'CLAUDE.md' -and $fallbackR.Log -ceq 'id,ref') "$($fallbackR.Log) $($fallbackR.R.Summary)"
+    # Beide Wege tot: zwei Durchgaenge (Kennung, Verweis, Kennung, Verweis), rot mit Tatsachen und ungefaehrlichem naechsten Schritt.
+    $deadSum = "$($script:deadR.Summary)"
+    Check 'fetch_beides_fehlt_rot_mit_meldung' ($script:deadR.Conclusion -eq 'failure' -and $deadLog -ceq 'id,ref,id,ref' -and
+        $deadSum -match 'by commit id: exit 128' -and $deadSum -match 'via refs/pull/24/head: exit 128' -and
+        $deadSum.Contains('Re-run the check; if that does not help, push a new state.') -and $deadSum -notmatch '(?i)skip|ignore|bypass|override|workaround') $deadSum
+    # Der Fehlertext von git (Zeilenumbruch, ::, Steuerzeichen) wird eine Zeile druckbares ASCII; kein fremder Befehl vor der Sperre.
+    $deadStop = [array]::FindIndex([string[]]$saidDead, [Predicate[string]] { param($l) $l -like '::stop-commands::*' })
+    $deadCmd = @($saidDead | Where-Object { $_.StartsWith('::') })
+    Check 'fetch_fehlertext_wird_zeile_ohne_befehl' ($deadSum -notmatch '[^\x20-\x7E]' -and $deadStop -ge 0 -and
+        @($saidDead[0..($deadStop - 1)] | Where-Object { $_.StartsWith('::') -and -not $_.StartsWith('::warning title=') -and -not $_.StartsWith('::error title=') }).Count -eq 0 -and
+        @($saidDead | Where-Object { $_ -like '::notice title=fake*' }).Count -eq 0 -and "$saidDead" -match 'fake') ($saidDead -replace '^::', ': :')
+    # Verweis zeigt auf anderen Stand: ohne Kennung rot ("is now"); mit Kennung wird der Kopf der Anfrage gerechnet (Verhaltensaenderung).
+    Check 'fetch_ref_anderer_stand_rot' ($otherRedR.R.Conclusion -eq 'failure' -and $otherRedR.Log -ceq 'id,ref,id,ref' -and
+        $otherRedR.R.Summary -match 'is now [0-9a-f]{40} instead of [0-9a-f]{40}') "$($otherRedR.Log) $($otherRedR.R.Summary)"
+    Check 'fetch_ref_anderer_stand_kennung_da' ($otherIdR.R.Conclusion -eq 'success' -and $otherIdR.R.Zone -ceq 'CLAUDE.md' -and $otherIdR.Log -ceq 'id') "$($otherIdR.Log) $($otherIdR.R.Summary)"
+    # Zweiter Versuch: Der erste Durchgang scheitert an beiden Wegen, der zweite holt per Kennung (drei Aufrufe).
+    Check 'fetch_zweiter_versuch' ($flakyR.R.Conclusion -eq 'success' -and $flakyR.Log -ceq 'id,ref,id') "$($flakyR.Log) $($flakyR.R.Summary)"
     Check 'kopf_nicht_ausgecheckt' ("$(& git -C $main rev-parse HEAD)".Trim() -ne $head) $null
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 

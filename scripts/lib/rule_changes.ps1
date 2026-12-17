@@ -176,6 +176,49 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
     }
 }
 
+# Ein `git fetch` fuer Get-RulePullHead (Standard von -Fetch; im Test ersetzt): $GitArgs = origin plus Kennung oder Refspec.
+# -> @{ Ok; Message } mit Exit-Code und Fehlertext von git.
+function Invoke-RuleGitFetch([string[]]$GitArgs) {
+    $out = @(& git fetch --quiet --no-tags @GitArgs 2>&1 | ForEach-Object { "$_" })
+    return [pscustomobject]@{ Ok = ($LASTEXITCODE -eq 0); Message = "exit ${LASTEXITCODE}: $($out -join ' ')" }
+}
+
+# Holt den Kopf der Anfrage und stellt fest, dass $HeadSha als Commit vorliegt, sonst wirft es. Erst per Kennung (git fetch origin
+# <HeadSha>; die Kennung ist der Inhalt, der Commit kann nicht auf einem anderen Stand stehen), als Rueckfall ueber refs/pull/<n>/head
+# mit Vergleich des Verweises gegen $HeadSha: Bei einer Anfrage hat GitHub den Verweis nie angelegt; ob es bei einer Fork-Anfrage die
+# nackte Kennung herausgibt, ist nicht belegt. Beide Wege zweimal, dazwischen $PauseSeconds Pause. Eine eigene Schleife statt
+# Invoke-CiRetry: ci_retry.ps1 traegt auch Docker-Funktionen, ci_hub_lint hielte den Job dann fuer einen Docker-Job. Die Meldung nennt
+# je Weg nur Tatsachen (Exit-Code, Fehlertext von git als druckbares ASCII, gekuerzt: er steht in Summary und Log).
+function Get-RulePullHead([string]$Number, [string]$HeadSha, [scriptblock]$Fetch, [double]$PauseSeconds = 5) {
+    if (-not $Fetch) { $Fetch = { param([string[]]$A) Invoke-RuleGitFetch $A } }
+    $why = ''
+    for ($try = 1; $try -le 2; $try++) {
+        if ($try -gt 1) { Start-Sleep -Milliseconds ([int]($PauseSeconds * 1000)) }
+        $why = Get-RulePullHeadOnce $Number $HeadSha $Fetch
+        if (-not $why) { return }
+    }
+    throw "Head of the pull request cannot be fetched ($why). Re-run the check; if that does not help, push a new state."
+}
+
+# Ein Durchgang von Get-RulePullHead: leer = Kopf liegt als Commit vor, sonst die Tatsachen je Weg.
+function Get-RulePullHeadOnce([string]$Number, [string]$HeadSha, [scriptblock]$Fetch) {
+    $fact = { param($Result) $m = ("$($Result.Message)" -replace '[^\x20-\x7E]+', ' ').Trim(); if ($m.Length -gt 200) { $m.Substring(0, 200) + '...' } else { $m } }
+    $why = [System.Collections.Generic.List[string]]::new()
+    $r = & $Fetch @('origin', $HeadSha)
+    if ($r.Ok) {
+        $null = & git cat-file -e "$HeadSha^{commit}"
+        if ($LASTEXITCODE -eq 0) { return '' }
+        $why.Add('by commit id: fetched, but the commit is not present')
+    } else { $why.Add("by commit id: $(& $fact $r)") }
+    $r = & $Fetch @('origin', "+refs/pull/$Number/head:refs/remotes/pr/head")
+    if ($r.Ok) {
+        $got = "$(& git rev-parse refs/remotes/pr/head)".Trim()
+        if ($got -eq $HeadSha) { return '' }
+        $why.Add("via refs/pull/$Number/head: head is now $got instead of $HeadSha (newer state, its own run follows)")
+    } else { $why.Add("via refs/pull/$Number/head: $(& $fact $r)") }
+    return ($why -join '; ')
+}
+
 # Netz- und git-Teil je Anfrage (Aufrufer: Invoke-RuleWorkflow): holt den Kopf der Anfrage, vergleicht ihn mit dem ausgecheckten main
 # (merge-base, wie "Files changed") und schreibt Titel, Summary und Liste in den eigenen Check-Run des Jobs ($CheckRunId aus
 # job.check_run_id) sowie in die Job-Zusammenfassung ($SummaryFile, GITHUB_STEP_SUMMARY): Die Web-Seiten zeigen die Ausgabe eines
@@ -184,13 +227,10 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
 # Ziffern hat (dann ohne Netz-Aufruf: checks: write gilt fuers ganze Repo).
 # $Patch(uri, body) ersetzt im Test den Netz-Aufruf.
 function Invoke-RuleCheck {
-    param([Parameter(Mandatory)][string]$Repo, [string]$Number, [string]$HeadSha, [string]$CheckRunId, [string]$SummaryFile, [string]$Token, [scriptblock]$Patch)
+    param([Parameter(Mandatory)][string]$Repo, [string]$Number, [string]$HeadSha, [string]$CheckRunId, [string]$SummaryFile, [string]$Token, [scriptblock]$Patch, [scriptblock]$Fetch, [double]$PauseSeconds = 5)
     try {
         if ($Number -cnotmatch '^[0-9]+\z' -or $HeadSha -cnotmatch '^[0-9a-f]{40}\z') { throw "Pull request $Number / head $HeadSha not readable" }
-        $null = & git fetch --quiet --no-tags origin "+refs/pull/$Number/head:refs/remotes/pr/head"
-        if ($LASTEXITCODE -ne 0) { throw 'Head of the pull request cannot be fetched' }
-        $got = "$(& git rev-parse refs/remotes/pr/head)".Trim()
-        if ($got -ne $HeadSha) { throw "Head of the pull request is now $got instead of $HeadSha (newer state, its own run follows)" }
+        Get-RulePullHead $Number $HeadSha $Fetch $PauseSeconds
         $range = "HEAD...$HeadSha"
         $c = Get-RuleChangedFiles $range
         $def = Get-ProcessDef
@@ -388,7 +428,7 @@ function Get-RuleApiHeaders([string]$Token) {
 # Einstieg fuer rules.yml. $Ref ist github.ref des Laufs: Nur auf main sind Ablauf-Datei, Skript und Zonen-Liste die des Hauptstands
 # (pull_request_target setzt den Standard-Zweig; die Pruefung haelt das fest). Nummer und Kopf kommen aus dem Ereignis.
 function Invoke-RuleWorkflow {
-    param([Parameter(Mandatory)][string]$Repo, [string]$Ref, [string]$Number, [string]$HeadSha, [string]$CheckRunId, [string]$SummaryFile, [string]$Token, [scriptblock]$Patch)
+    param([Parameter(Mandatory)][string]$Repo, [string]$Ref, [string]$Number, [string]$HeadSha, [string]$CheckRunId, [string]$SummaryFile, [string]$Token, [scriptblock]$Patch, [scriptblock]$Fetch, [double]$PauseSeconds = 5)
     if ($Ref -ne 'refs/heads/main') { throw "Run on '$Ref' instead of refs/heads/main: script and zone list would not come from main" }
-    return Invoke-RuleCheck -Repo $Repo -Number $Number -HeadSha $HeadSha -CheckRunId $CheckRunId -SummaryFile $SummaryFile -Token $Token -Patch $Patch
+    return Invoke-RuleCheck -Repo $Repo -Number $Number -HeadSha $HeadSha -CheckRunId $CheckRunId -SummaryFile $SummaryFile -Token $Token -Patch $Patch -Fetch $Fetch -PauseSeconds $PauseSeconds
 }

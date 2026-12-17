@@ -23,7 +23,7 @@ Der Plan ist eine Datei, die der Owner lesen kann. Was nicht zutrifft, steht kur
 
 - **Ohne Brief:** Plan als Datei unter `.claude/plans/` im eigenen Arbeitsordner oder im Plan-Modus; die kurze Prüfung Plan fährt die Session selbst (`/review-plan`), ihr Ergebnis steht in der Zeile `Plan-Reviewer:`.
 - **Vorhandenes:** Orte der Suche sind der Katalog der Analoge im Paket-Vertrag, der Katalog der fn-Funktionen und `scripts/lib`. Vorhandenes und harte Vorgaben gehen vor, ein Muster aus der Recherche ersetzt sie nur mit belegtem Grund. Ein Bau daneben und ein Umbau von Vorhandenem sind eigene Entscheidungen: vorher fragen (im Sprint über die Leitung, sonst den Owner), denn beides ändert Verhalten, das der Auftrag nicht verlangt; `sprint_merge_check` sperrt nur Dateien außerhalb des Briefs (`work.8`).
-- **Analog:** Der Plan benennt das Referenz-Analog einer neuen Oberfläche (CLAUDE.md *Arbeitsweise*), sonst „n/a“.
+- **Analog:** Der Plan benennt das Referenz-Analog einer neuen Oberfläche (Root-`CLAUDE.md` *Arbeitsweise*), sonst „n/a“.
 
 - **Scope** als EARS-Kriterien; Annahmen explizit; bei Unklarem fragen statt raten.
 - **Berührte Oberflächen** (DB/fn, Tool, Prompt, Routing, Build, Provisioning) → die Blast-Radius-Matrix fixiert die Gates:

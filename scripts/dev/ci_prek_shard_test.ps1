@@ -3,7 +3,8 @@
 # jeder Haken der Stufe manual laeuft in einem Teil oder in dem Job, den $Elsewhere nennt, ein ungueltiger Teil wirft. Dazu: Haken mit eigener
 # Umgebung in Teil 1, kein --dry-run, -Fingerprint folgt dem Inhalt von PREK_HOME. Das Modell (-Model) haelt zwei Grenzen: kein Teil ueber der
 # Warngrenze des Job-Waechters und kein Teil laenger als der schwerste einzelne Haken (Regressions-Test, kein Ziel). Jeder Haken, der einen Test startet, hat ein Gewicht
-# (-Weights), samt Gegenprobe, und kein Teil hat mehr als einen schweren Haken (solange es genug Teile gibt). Braucht prek im PATH; startet keinen Haken.
+# (-Weights), samt Gegenprobe, und kein Teil hat mehr als einen schweren Haken (solange es genug Teile gibt). Jeder -Part von privacy_review_hook_test.ps1 hat genau einen
+# Haken in der Konfiguration (samt Gegenprobe). Braucht prek im PATH; startet keinen Haken.
 # Usage:  .\scripts\dev\ci_prek_shard_test.ps1   Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -62,7 +63,7 @@ Check 'die Tabelle der Gewichte ist lesbar und nicht leer' ($wt.Count -ge 50) "$
 # Untergrenze jedes Teils. Er wird rot, wenn die Verteilung leichte Haken zum schwersten legt, die ihn verlaengern, zum Beispiel einen
 # Haken einer spaeteren Rangzahl-Gruppe (30 oder 31): der laeuft erst, wenn die Gruppe des schwersten fertig ist, und haengt sich hinten an. Er begrenzt nicht, wie
 # schwer der schwerste Haken wird; das tut nur die Warngrenze oben: waechst der Test, waechst die Untergrenze mit, bis der Teil sie erreicht.
-# Das Modell kennt die Streuung der Maschinen je Teil nicht; die gemessene Streuung eines Laufs steht im Bericht des Pakets, nicht hier.
+# Das Modell kennt die Streuung der Maschinen je Teil nicht; die gemessene Streuung eines Laufs zeigt der Job-Waechter, nicht dieser Test.
 function Test-ModelFloor([double[]]$Walls, [double]$Floor) {
     if ($Walls.Count -eq 0 -or $Floor -le 0) { return $false }
     return (($Walls | Measure-Object -Maximum).Maximum -le $Floor)
@@ -127,7 +128,7 @@ $else = (& $script -Elsewhere | Out-String) | ConvertFrom-Json
 # Der Filter des Hakens trifft jede Datei, die dieser Test liest (auch die Workflows von $Elsewhere): sonst laeuft er bei einer Aenderung nur
 # daran nicht (pre_push_check, gefilterter Lauf). Der Ausschnitt endet am naechsten `- id:`, damit ein fehlender Filter nicht den eines anderen Hakens liest.
 $hookFiles = [regex]::Match($cfg, '(?ms)^\s+- id: ci-prek-shard-test\s*$(?:(?!^\s+- id:).)*?^\s+files:\s*(\S+)').Groups[1].Value
-$readFiles = @('scripts/ci_prek_shard.ps1', 'scripts/lib/ci_retry.ps1', 'scripts/dev/ci_prek_shard_test.ps1', 'scripts/ci_job_budget.ps1', '.pre-commit-config.yaml') +
+$readFiles = @('scripts/ci_prek_shard.ps1', 'scripts/lib/ci_retry.ps1', 'scripts/dev/ci_prek_shard_test.ps1', 'scripts/dev/privacy_review_hook_test.ps1', 'scripts/ci_job_budget.ps1', '.pre-commit-config.yaml') +
     @($else.PSObject.Properties | ForEach-Object { ".github/workflows/$($_.Value.Workflow)" }) + '.github/workflows/ci.yml' | Select-Object -Unique
 $missed = @($readFiles | Where-Object { -not $hookFiles -or $_ -notmatch $hookFiles })
 Check 'der files-Filter des Hakens ci-prek-shard-test trifft jede Datei, die der Test liest' ($hookFiles -and -not $missed) (($missed -join ',') + " (Filter: $hookFiles)")

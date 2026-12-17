@@ -20,8 +20,8 @@
 # Manual-Haken, die Docker (Linux) oder Hugo brauchen, laufen in einem eigenen Job: $Elsewhere nennt ihn, der Selbsttest prueft,
 # dass das Skript des Hakens dort steht.
 # Die Zahl n der Teile steht nur in der Matrix `shard` von ci.yml; der Selbsttest liest sie dort, prueft mit -Model, dass kein Teil laut
-# Modell ueber der Warngrenze des Job-Waechters (scripts/ci_job_budget.ps1) liegt (wird ein Test-Haken zu lang, ist er zu teilen, nicht
-# die Grenze oder das Gewicht anzupassen), und dass jeder Haken, der einen Test startet, ein Gewicht hat. Der Selbsttest begrenzt nicht, wie
+# Modell ueber der Warngrenze des Job-Waechters (scripts/ci_job_budget.ps1) liegt (ein zu langer Test-Haken macht ihn rot, an
+# der Grenze und am Gewicht aendert das nichts), und dass jeder Haken, der einen Test startet, ein Gewicht hat. Der Selbsttest begrenzt nicht, wie
 # schwer der schwerste Haken wird: waechst dieser Test, waechst die Untergrenze mit, bis der Teil die Grenze des Job-Waechters erreicht.
 # Als Regressions-Test (kein Ziel) prueft er, dass kein Teil laenger ist als der schwerste einzelne Haken, auch nicht durch Begleiter.
 # Usage:  .\scripts\ci_prek_shard.ps1 -Shard k/n            # Teil k von n fahren (Exit = 0 nur wenn jede Stufe gruen)
@@ -62,8 +62,8 @@ if ($Fingerprint) {
 # groesste Wert der durch den Faktor geteilten Zeiten. Haken unter 5 s zaehlen 2, wenn sie keinen Test starten (entry: *_test.ps1):
 # jeder Test-Haken steht hier, der Selbsttest wird sonst rot. Nur fuer die Verteilung: eine falsche Zahl macht die Teile ungleich,
 # nie unvollstaendig. Die vier Haken privacy-review-hook-test-1..4 sind ein in vier geteilter Test (der ganze brauchte 396 s im groessten
-# Lauf, mehr als die Warngrenze eines Teils); ihre Gewichte sind aus den lokalen Zeiten der Abschnitte auf diese 396 verteilt und
-# nach dem ersten Lauf an der Anfrage nachzumessen. Die echte Dauer meldet job-budget. Der Selbsttest ci-prek-shard-test ruft dieses Skript etwa zwoelfmal auf und
+# Lauf, mehr als die Warngrenze eines Teils); ihre Gewichte sind aus den lokalen Zeiten der Abschnitte auf diese 396 verteilt (je etwa
+# 5 Einheiten Anlauf dazu, zusammen 416), geschaetzt und nicht gemessen. Die echte Dauer meldet job-budget. Der Selbsttest ci-prek-shard-test ruft dieses Skript etwa zwoelfmal auf und
 # braucht lokal 9-16 s (das Gewicht 14 passt); wird er langsamer, zeigt job-budget es, dann das Gewicht neu messen.
 $Weight = @{
     'privacy-review-stamp-test' = 270; 'sprint-evidence-test' = 227; 'ps-lint' = 179; 'ui-text-review-stamp-test' = 152
@@ -121,7 +121,7 @@ $AlsoNeedsEnv = @('shellcheck-full-test')
 # SecPerWeight = Median von gemessener Zeit des Schritts `prek run` zu gerechneter Zeit ueber 60 Teile (mittlere Maschine, Faktor 1; die
 # Gewichte sind je Haken der groesste Wert, daher unter 1). Anlauf = Job minus Schritt `prek run`, gemessen 17-30 s. Das Modell
 # rechnet mit der mittleren Maschine: etwa jeder zweite Lauf liegt darueber, der laengste Teil hat dann wenig Abstand zur Warnlinie des
-# Job-Waechters (5 min), Warnungen sind haeufig; wie weit bis rot, steht im Bericht des Pakets (aus gemessenen Laeufen, nicht aus dieser Rechnung). Ein neuer Test-Haken kann den Selbsttest rot machen
+# Job-Waechters (5 min), Warnungen sind haeufig; wie weit bis rot, zeigt nur ein gemessener Lauf, nicht diese Rechnung. Ein neuer Test-Haken kann den Selbsttest rot machen
 # und einen weiteren Teil verlangen (Matrix in ci.yml). Die Modellzeit ist eine Rechnung aus den festen Gewichten, keine Messung:
 # langsamer werdende Haken aendern ihr Gewicht nicht; die echte Dauer meldet job-budget je Lauf.
 $Cores = 4

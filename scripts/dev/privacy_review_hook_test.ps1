@@ -8,7 +8,7 @@
 # Der Test hat vier Teile (-Part 1..4), je ein Haken in .pre-commit-config.yaml: Als ein Haken lief er 319 s lokal und brauchte in der CI
 # mehr als die Warngrenze eines Teils. Ohne -Part laufen alle vier nacheinander. Jeder Teil stellt per git den Zustand her, den seine
 # Abschnitte brauchen (Restore-PartState); jeder Pruefabschnitt steht in genau einem Teil-Block (ein Abschnitt ausserhalb liefe in jedem Teil),
-# die Faelle jedes Laufs zaehlt die letzte Zeile (mit prek 31 + 55 + 35 + 15 = 136; ohne prek entfaellt der Release-Ablauf in Teil 4).
+# die Faelle jedes Laufs zaehlt die letzte Zeile (ohne prek entfaellt der Release-Ablauf in Teil 4).
 # Usage:  .\scripts\dev\privacy_review_hook_test.ps1 [-Part 1|2|3|4]
 # Exit-Code = Anzahl Fehler.
 param([ValidateSet('all', '1', '2', '3', '4')][string]$Part = 'all')
@@ -111,6 +111,8 @@ $publishBare = 'git ' + 'push'
 # Ein Teil (-Part 1..4) fuehrt nur seine Abschnitte aus und stellt den Zustand her, den die davor gelaufenen Teile hinterlassen haetten
 # (nur git, ohne Hook-Aufrufe: die kosten fast die ganze Laufzeit). Ohne -Part laufen alle Abschnitte nacheinander.
 function Test-Part([string]$Number) { return ($Part -eq 'all' -or $Part -eq $Number) }
+# Aendert ein Abschnitt, was er fuer die spaeteren zurueckliess (Commit, Tag, Push), ist es hier nachzuziehen; nur der Lauf ohne -Part
+# fuehrt den echten Ablauf aus.
 function Restore-PartState([int]$Number) {
     if ($Number -ge 2) {
         # Nach Teil 1: main mit den Commits des Teils liegt im Remote; feat/a hat einen eigenen, noch unbekannten Commit

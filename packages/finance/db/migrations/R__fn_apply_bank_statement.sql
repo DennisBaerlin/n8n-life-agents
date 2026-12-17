@@ -10,9 +10,8 @@
 --   ohne interest_period_end) -> Schluessel lernen -> Plan-Anpassungen (fn_adjust_recurring_amount) -> schon
 --   gebuchte Zahlungen mit Buchungsdatum nach period_end aufs Zeilendatum verschieben (redated_count) -> Abgleich auf
 --   den Endsaldo am period_end (bucht den Rest als eine Abgleichsbuchung und ueberspringt die fehlenden Vorkommen) ->
---   Aggregat in finance.bank_statements, Herkunft bank_statement_id an jeder hier entstandenen Buchung.
---   Ein {ok:false} einer inneren Buch-fn wird zu RAISE SQLSTATE 'FN001' -> Rollback des Blocks -> {ok:false, reason}
---   (kein Teilzustand, kein Owner-Alarm).
+--   Aggregat in finance.bank_statements, Herkunft bank_statement_id an jeder hier entstandenen Buchung und Abgleich-Zeile.
+--   Ein {ok:false} einer inneren Buch-fn wird zu RAISE SQLSTATE 'FN001' -> Rollback des Blocks -> {ok:false, reason} (kein Teilzustand, kein Owner-Alarm).
 --   Bank-Export-Datei (source:'file', Broker-CSV): Sparplan-Treffer mit exakter Stueckzahl ohne shares_estimated; prepare.trades
 --   ueber fn_book_stock_buy / fn_book_stock_sell (Export-Betrag exakt) / fn_book_dividend, Staking-Ertrag (reward) als
 --   eigene Buchung amount 0 in derselben Schleife (Herkunft bank_statement_id wie jede Buchung hier);
@@ -91,7 +90,7 @@ DECLARE
     v_settled  NUMERIC;   -- Teil des Rests = Ausgleich vorgemerkter Zahlungen (prepare.pending_settled)
     v_leg      NUMERIC;   -- Bein auf dem Gegenkonto einer Verrechnung mit dessen Rest (signiert)
     v_rest_after NUMERIC; -- dessen Rest danach
-    v_void     JSONB;
+    v_void     JSONB;   v_rec_ids  INT[] := '{}';   -- Abgleich-Zeilen dieses Auszugs (Abweichung + Schluss)
     v_offsets  JSONB := '[]'::jsonb;   -- Verrechnungen {account_id, lump_tx_id, account_name, account_label, amount, date, rest_after}
 BEGIN
     v_prep := finance.fn_statement_prepare(p - 'fingerprint');
@@ -152,7 +151,7 @@ BEGIN
                 RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_r->>'reason';
             END IF;
             v_drift_tx := NULLIF(v_r->>'reconciliation_tx_id', '')::int;
-            v_ids := v_ids || v_drift_tx;
+            v_ids := v_ids || v_drift_tx; v_rec_ids := v_rec_ids || (v_r->>'reconciliation_id')::int;
             v_skipped := v_skipped || COALESCE(v_r->'skipped', '[]'::jsonb);
         END IF;
 
@@ -258,6 +257,7 @@ BEGIN
         -- Verrechnung desselben Auszugs mindert ihn sonst nicht mehr
         FOR v_k IN SELECT DISTINCT o->'lump_tx_id' AS e FROM jsonb_array_elements(v_offsets) o LOOP
             IF EXISTS (SELECT 1 FROM finance.transactions t WHERE t.id = (v_k #>> '{}')::int AND t.amount = 0) THEN
+                UPDATE finance.reconciliations SET reconciliation_tx_id = NULL WHERE reconciliation_tx_id = (v_k #>> '{}')::int;  -- FK RESTRICT; Zeile bleibt
                 v_void := finance.fn_void_transaction(jsonb_build_object('transaction_id', (v_k #>> '{}')::int));
                 IF (v_void->>'ok')::boolean IS DISTINCT FROM true THEN
                     RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = COALESCE(v_void->>'reason', 'rest could not be offset');
@@ -406,7 +406,7 @@ BEGIN
             RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_final->>'reason';
         END IF;
         v_ids := v_ids || ARRAY_REMOVE(ARRAY[NULLIF(v_final->>'reconciliation_tx_id', '')::int], NULL);
-        v_skipped := v_skipped || COALESCE(v_final->'skipped', '[]'::jsonb);
+        v_skipped := v_skipped || COALESCE(v_final->'skipped', '[]'::jsonb); v_rec_ids := v_rec_ids || (v_final->>'reconciliation_id')::int;
 
         INSERT INTO finance.bank_statements
             (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count,
@@ -419,6 +419,7 @@ BEGIN
                 v_skipped, v_keys, v_prep->>'balance_source', (v_prep->>'export_gap')::numeric,
                 (v_prep->>'oneoff_out')::numeric, (v_prep->>'oneoff_threshold')::numeric)
         RETURNING id INTO v_stmt;
+        UPDATE finance.reconciliations SET bank_statement_id = v_stmt WHERE id = ANY(v_rec_ids);
 
         -- Broker-CSV: gesehene Bank-Referenzen nur als Hash (spaete Zeilen beim naechsten Export erkennen)
         INSERT INTO finance.statement_seen_refs (account_id, ref_hash, statement_id)

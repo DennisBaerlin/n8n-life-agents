@@ -75,6 +75,44 @@ try {
     Set-BoxFile (Join-Path $clean '.claude\settings.local.json') '{}'
     Set-BoxFile (Join-Path $clean '.env') 'KEY=erfunden'
 
+    # Frage-Regel: welche Aufrufe die Erlauben-Karte ausloesen sollen. Geprueft wird nur der Regeltext gegen das Muster der
+    # Claude-Code-Doku ('*' = beliebig, PowerShell ohne Gross-/Kleinschreibung), nicht die App: Ob die Karte kommt, zeigt erst der
+    # Gegencheck in docs/reference/sessions.md *Sprint-Ende*.
+    Write-Host 'Frage-Regel in .claude/settings.json:'
+    $askRules = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\.claude\settings.json') -Raw | ConvertFrom-Json).permissions.ask | Where-Object { $_ })
+    function Test-AskRule([string]$Tool, [string]$Command) {
+        foreach ($rule in $askRules) {
+            if ($rule -cnotmatch "^$Tool\((.*)\)$") { continue }
+            $pattern = '^' + [regex]::Escape($Matches[1]).Replace('\*', '.*') + '$'
+            $options = if ($Tool -eq 'PowerShell') { 'IgnoreCase' } else { 'None' }
+            if ([regex]::IsMatch($Command, $pattern, $options)) { return $true }
+        }
+        return $false
+    }
+    $script = 'scripts/dev/sprint_end_remove_worktree.ps1'
+    foreach ($command in @(
+            '.\scripts\dev\sprint_end_remove_worktree.ps1 -Path C:\x\a,C:\x\b -Remove',
+            '& .\scripts\dev\sprint_end_remove_worktree.ps1 -Remove -Path C:\x\a',
+            '.\scripts\dev\sprint_end_remove_worktree.ps1 -Path C:\x\a -r',
+            '.\scripts\dev\sprint_end_remove_worktree -Path C:\x\a -REM',
+            "pwsh -NoProfile -File $script -Path C:\x\a -Remove:`$true")) {
+        Check "Karte (PowerShell): $command" (Test-AskRule 'PowerShell' $command)
+    }
+    foreach ($command in @("pwsh -File $script -Path /x/a -Remove", "pwsh -File $script -Path /x/a -r")) {
+        Check "Karte (Bash): $command" (Test-AskRule 'Bash' $command)
+    }
+    foreach ($command in @('.\scripts\dev\sprint_end_remove_worktree.ps1 -Path C:\x\a', ".\scripts\dev\commit_checked.ps1 $script")) {
+        Check "keine Karte: $command" (-not (Test-AskRule 'PowerShell' $command))
+    }
+    # Ordnernamen enthalten oft '-r': Das Muster muss den Schalter treffen, nicht den Pfad, sonst fragt schon der Probelauf.
+    $folder = 'C:\x\s13-regeln-ab12,C:\x\s12-r1-cd34'
+    $probe = ".\scripts\dev\sprint_end_remove_worktree.ps1 -Path $folder"
+    Check 'keine Karte: Probelauf mit Ordner s13-regeln' (-not (Test-AskRule 'PowerShell' $probe))
+    Check 'Karte: -Remove mit demselben Ordner' (Test-AskRule 'PowerShell' "$probe -Remove")
+    $probe = "pwsh -File $script -Path /x/s13-regeln-ab12"
+    Check 'keine Karte (Bash): Probelauf mit Ordner s13-regeln' (-not (Test-AskRule 'Bash' $probe))
+    Check 'Karte (Bash): -Remove mit demselben Ordner' (Test-AskRule 'Bash' "$probe -Remove")
+
     Write-Host 'Probelauf ist die Voreinstellung:'
     $r = Invoke-Remove $clean
     Check 'ohne -Remove: Exit 0, sagt was geschaehe' ($r.Code -eq 0 -and $r.Text -like '*Probelauf*' -and $r.Text -like '*feat/sauber*') "(Exit $($r.Code): $($r.Text))"

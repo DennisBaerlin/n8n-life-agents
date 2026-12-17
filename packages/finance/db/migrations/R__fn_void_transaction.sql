@@ -36,7 +36,11 @@
 --   beruehrte Position entfaellt sie.
 --   Korrigierbar (Oversell-nach-Void (holding_id, resulting_shares), Reserve wuerde negativ (savings_goal_id,
 --   resulting_reserve), Bein im bestaetigten Stand eines anderen Kontos -> code partner_reconciled + account)
---   -> {ok:false}.
+--   -> {ok:false}. Korrekturbuchung eines Kontoabgleichs (finance.reconciliations zeigt darauf, FK RESTRICT) ->
+--   {ok:false, code:'reconciliation_booking', reconciled_at, latest, undoable, reason}: nie einzeln geloescht; der Grund
+--   nennt den Rueckweg (juengster Abgleich: zuruecknehmen mit tool_void_bank_statement; aelterer: erst die spaeteren;
+--   undoable false = Zeile ohne gemerkten Stand davor: ein neuer Abgleich mit dem echten Kontostand korrigiert).
+--   Der Probelauf reicht nur error/code an den Agenten weiter, darum steht alles im reason.
 --   RAISE nur bei not-found (der Agent uebergibt eine gelesene id).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_void_transaction(p jsonb)
@@ -55,6 +59,10 @@ DECLARE
     v_holds  JSONB;
     v_card   JSONB;
     v_partner TEXT;
+    v_rec   finance.reconciliations%ROWTYPE;
+    v_last  finance.reconciliations%ROWTYPE;
+    v_latest BOOLEAN;
+    v_what  TEXT;
 BEGIN
     SELECT * INTO v_tx FROM finance.transactions WHERE id = v_id;
     IF NOT FOUND THEN
@@ -86,6 +94,36 @@ BEGIN
             'reason', 'This booking is part of the confirmed balance of "' || v_partner || '" - '
                    || 'take back the latest statement of "' || v_partner || '" first.');
     END IF;
+
+    -- 1c. Korrekturbuchung eines Abgleichs: Rueckweg statt Loeschen (Gesetz: FK RESTRICT, hier nur die freundliche Form).
+    --     Juengster Abgleich = juengste Zeile des Kontos oder eine Zeile desselben Auszugs (Abweichung + Schluss).
+    SELECT r.* INTO v_rec FROM finance.reconciliations r WHERE r.reconciliation_tx_id = ANY(v_ids) ORDER BY r.id LIMIT 1;
+    IF FOUND THEN
+        SELECT r.* INTO v_last FROM finance.reconciliations r WHERE r.account_id = v_rec.account_id ORDER BY r.id DESC LIMIT 1;
+        v_latest := v_last.id = v_rec.id OR v_last.bank_statement_id IS NOT DISTINCT FROM v_rec.bank_statement_id
+                    AND v_rec.bank_statement_id IS NOT NULL;
+        SELECT finance.fn_account_label(a.emoji, a.account_type, a.name) INTO v_partner
+        FROM finance.accounts a WHERE a.id = v_rec.account_id;
+        v_what := CASE WHEN v_rec.bank_statement_id IS NOT NULL THEN 'imported bank statement' ELSE 'balance reconciliation' END;
+        RETURN jsonb_build_object('ok', false, 'code', 'reconciliation_booking',
+            'reconciled_at', v_rec.reconciled_at, 'latest', v_latest, 'undoable', v_rec.prev_known,
+            'reason', 'This is the correction booking of the ' || v_what || ' of "' || v_partner || '" confirmed on '
+                   || v_rec.reconciled_at || '. A correction booking is never deleted on its own. '
+                   || CASE
+                        WHEN NOT v_rec.prev_known THEN
+                          'That reconciliation was made before undo was possible, so it can be neither deleted nor taken back. '
+                          || 'If the balance is wrong, reconcile the account again with the real current balance; that books a '
+                          || 'new correction.'
+                        WHEN v_latest THEN
+                          'Offer to take back that reconciliation with tool_void_bank_statement: the previously confirmed '
+                          || 'balance and the open payments come back, this booking disappears, and a bank statement for '
+                          || 'that period can be imported again.'
+                        ELSE
+                          'A later reconciliation (confirmed on ' || v_last.reconciled_at || ') builds on it: take back the '
+                          || 'later reconciliations first, newest first, with tool_void_bank_statement.'
+                      END);
+    END IF;
+    v_partner := NULL;
 
     -- 2. Oversell-Guard: kein betroffenes Depot darf nach dem Void negativ werden.
     FOR v_bad IN

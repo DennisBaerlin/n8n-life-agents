@@ -98,9 +98,9 @@ function Test-ResultFile([string]$File, [string]$Check) {
     if ($none -and ($open + $rejected + $done + $prior.Count)) { $fails.Add("'Keine Meldung.' steht neben Meldungen; sie steht nur allein unter 'Meldungen:'.") }
     if (-not $none -and -not ($open + $rejected + $done + $prior.Count)) { $fails.Add("Unter 'Meldungen:' steht nichts; ohne Meldung steht dort 'Keine Meldung.'.") }
     $funde = $open + $rejected
-    if ($head.Funde -ne $funde -or $head.Abgelehnt -ne $rejected -or $head.Erledigt -ne $done -or $head.AbgelehntVorrunde -ne $prior.Count) {
-        $moreRight = if ($prior.Count -or $head.AbgelehntVorrunde) { ", Abgelehnt aus Vorrunde: $($prior.Count)" }
-        $moreHead = if ($prior.Count -or $head.AbgelehntVorrunde) { ", $($head.AbgelehntVorrunde)" }
+    if ($head.Funde -ne $funde -or $head.Abgelehnt -ne $rejected -or $head.Erledigt -ne $done -or $head.RejectedPrior -ne $prior.Count) {
+        $moreRight = if ($prior.Count -or $head.RejectedPrior) { ", Abgelehnt aus Vorrunde: $($prior.Count)" }
+        $moreHead = if ($prior.Count -or $head.RejectedPrior) { ", $($head.RejectedPrior)" }
         $fails.Add("Kopf passt nicht zu den Zeilen: richtig ist Funde: $funde, Abgelehnt: $rejected, Erledigt: $done$moreRight (Kopf: $($head.Funde), $($head.Abgelehnt), $($head.Erledigt)$moreHead).")
     }
     foreach ($f in $fails) { Write-Output $f }

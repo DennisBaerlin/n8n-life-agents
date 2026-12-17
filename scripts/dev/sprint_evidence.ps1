@@ -71,11 +71,16 @@ $global:LASTEXITCODE = $code
 if ($Pruefung -ceq $SprintPlanCheck) {
     Write-Output "Beleg plan Runde $($b.runde): Fassung $($b.plan_sha256.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), offen $($b.offen)."
 } else {
-    Write-Output "Beleg ${Pruefung}: $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), Abgelehnt aus Vorrunde: $([int]$b.abgelehnt_vorrunde), erledigt $([int]$b.erledigt) von $([int]$b.offen_vorher), offen $($b.offen)."
-    if ($b.offen) {
+    Write-Output "Beleg ${Pruefung}: $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $([int]$b.erledigt) von $([int]$b.offen_vorher), offen $($b.offen), Abgelehnt aus Vorrunde: $([int]$b.rejected_prior)."
+    # Ein Fund auf der Liste ist entschieden (die Leitung fuehrt ihn im Backlog) und zaehlt nicht als ohne Entscheid.
+    $onList = if ($Pruefung -ceq $SprintDeferCheck) { $pkg = Get-SprintPackage $MainRoot $Sprint $Paket; @((Get-SprintListed $pkg "$($pkg.Brief.start.commit)" $b.bis).Live).Count } else { 0 }
+    $undecided = [int]$b.offen - $onList
+    if ($onList) { Write-Output "$onList Funde stehen auf der Liste (Backlog der Leitung)." }
+    if ($undecided -gt 0) {
         # Ein Fund ohne Endung ist keine Entscheidung: Er bleibt offen, bis eine Runde ihn behebt oder mit Grund ablehnt (die Pruefung vor dem Einspielen lehnt solange ab).
-        $thisRound = [int]$b.funde - [int]$b.abgelehnt
-        Write-Output "$($b.offen) Funde ohne Entscheid (diese Runde $thisRound, aus Vorrunden $([int]$b.offen - $thisRound)): einarbeiten oder mit Grund ablehnen."
+        $thisRound = [Math]::Max(0, [int]$b.funde - [int]$b.abgelehnt)
+        $thisRound = [Math]::Min($thisRound, $undecided)
+        Write-Output "$undecided Funde ohne Entscheid (diese Runde $thisRound, aus Vorrunden $($undecided - $thisRound)): einarbeiten oder mit Grund ablehnen."
         Write-Output "  Einarbeiten: committen, die Prüfung über die Änderung noch einmal laufen lassen, neu belegen; ihr Ergebnis-Text nennt die behobenen mit Erledigt: <Zahl> und '-> behoben' je Meldung."
         Write-Output "  Ablehnen: je Meldung '-> begründet: <Grund>' (Fund dieser Runde) oder '-> begründet aus Vorrunde <stand12>/<nr>: <Grund>' (offener Fund einer früheren Runde, im Kopf Abgelehnt aus Vorrunde: <Zahl>); je Meldung ein eigener Grund, kein Sammel-Grund."
     }

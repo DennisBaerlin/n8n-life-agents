@@ -94,9 +94,27 @@ function Get-PullRequestInfo([string]$Selector) {
     Test-Case 'sprint_merge.ps1 aus einer Unter-Session: gesperrt' $true '.\scripts\dev\sprint_merge.ps1 -Sprint s1 -Package p1' 'local_child' -Contains 'Nur die angemeldete Sprint-Leitung'
     Test-Case 'sprint_merge.ps1 der Leitung: frei (bereitet nur vor)' $false '.\scripts\dev\sprint_merge.ps1 -Sprint s1 -Package p1'
 
-    Write-Host '(4) Fail-closed'
+    Write-Host '(4) Wort-Tor: Fehler fallen in die sichere Richtung (Tor trifft = Bibliothek laden)'
+    # Hook-Kopie mit kaputtem Tor: ein werfendes Tor und eine leere Tabelle laden die Bibliothek; der Push bleibt gesperrt.
+    $hookText = [System.IO.File]::ReadAllText($script:hook)
+    $variants = [ordered]@{
+        'Tor wirft'      = $hookText.Replace('function Test-RuleGuardGate([string]$Command) {', 'function Test-RuleGuardGate([string]$Command) { throw ''Tor kaputt''')
+        'Tabelle leer'   = $hookText.Replace('function Get-RuleGuardWords {', 'function Get-RuleGuardWords { return [ordered]@{} }' + "`n" + 'function Get-RuleGuardWordsAlt {')
+    }
+    foreach ($v in $variants.Keys) {
+        if ($variants[$v] -eq $hookText) { Write-Host "  [FAIL] $v`: Hook-Kopie nicht veraendert (Ankertext fehlt)" -ForegroundColor Red; $script:failed++; continue }
+        [System.IO.File]::WriteAllText($script:hook, $variants[$v])
+        Test-Case "$v`: Unter-Session pusht weiter gesperrt" $true 'git push origin feat/ui' 'local_child' -Contains 'PUSH-SPERRE'
+    }
+    [System.IO.File]::WriteAllText($script:hook, $hookText)
+    # Befehl, den guard_gate.sh weitergibt ($ ist kein sicheres Zeichen), ohne Tor-Wort: Tor frei.
+    $free = 'Get-ChildItem $x'
+    Test-Case 'Tor frei: Befehl ohne Tor-Wort frei' $false $free 'local_child'
+
+    Write-Host '(5) Fail-closed'
     Remove-Item (Join-Path $sandbox 'scripts\lib\rule_guards.ps1')
     Test-Case 'Bibliothek fehlt: gesperrt' $true 'git status'
+    Test-Case 'Bibliothek fehlt, Tor frei: frei (das Tor entscheidet vor der Bibliothek)' $false $free 'local_child'
 } finally { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
 
 if ($failed) { Write-Host "owner_rules_hook_test: $failed Fehler" -ForegroundColor Red } else { Write-Host 'owner_rules_hook_test: alle gruen' -ForegroundColor Green }

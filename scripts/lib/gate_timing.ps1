@@ -59,8 +59,10 @@ function Get-GateRunTiming {
 
 # Get-GateBudgetVerdict -Timing <ein Lauf> -> @{ Warn; Fail }: Jobs ueber -WarnMin bzw. -FailMin (ein Job steht nur in einer Liste).
 # Urteil des Schluss-Jobs je Workflow (scripts/ci_job_budget.ps1); -ExcludeJob nimmt Jobs per Namensanfang aus (der Schluss-Job selbst).
+# Die Grenzen haben hier keinen Standardwert: ihre eine Adresse ist die Parameterliste von scripts/ci_job_budget.ps1.
 function Get-GateBudgetVerdict {
-    param([Parameter(Mandatory)]$Timing, [double]$WarnMin = 5, [double]$FailMin = 15, [string[]]$ExcludeJob = @())
+    param([Parameter(Mandatory)]$Timing, [double]$WarnMin, [double]$FailMin, [string[]]$ExcludeJob = @())
+    if (-not $PSBoundParameters.ContainsKey('WarnMin') -or -not $PSBoundParameters.ContainsKey('FailMin')) { throw 'Get-GateBudgetVerdict: -WarnMin und -FailMin angeben (die Grenzen stehen in scripts/ci_job_budget.ps1)' }
     $jobs = @(Select-GateJobs $Timing $ExcludeJob)
     [pscustomobject]@{
         Fail = @($jobs | Where-Object { $_.Sec / 60 -gt $FailMin } | Sort-Object Sec -Descending)

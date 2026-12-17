@@ -1,7 +1,9 @@
 ﻿#Requires -Version 7.6
 # Selbsttest von scripts/ci_prek_shard.ps1: die Teile 1..n zusammen sind genau die Commit- und Voll-Haken (jeder einmal), kein Teil leer,
-# jeder Haken der Stufe manual laeuft in einem Teil oder in dem Job, den $Elsewhere nennt, ein ungueltiger Teil wirft. Dazu: Haken mit eigener Umgebung in Teil 1,
-# kein --dry-run, -Fingerprint folgt dem Inhalt von PREK_HOME. Braucht prek im PATH; startet keinen Haken.
+# jeder Haken der Stufe manual laeuft in einem Teil oder in dem Job, den $Elsewhere nennt, ein ungueltiger Teil wirft. Dazu: Haken mit eigener
+# Umgebung in Teil 1, kein --dry-run, -Fingerprint folgt dem Inhalt von PREK_HOME. Das Modell (-Model) haelt zwei Grenzen: kein Teil ueber der
+# Warngrenze des Job-Waechters und der laengste Teil hoechstens 1,3-mal der kuerzeste. Jeder Haken, der einen Test startet, hat ein Gewicht
+# (-Weights), samt Gegenprobe. Braucht prek im PATH; startet keinen Haken.
 # Usage:  .\scripts\dev\ci_prek_shard_test.ps1   Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -18,10 +20,11 @@ $n = if ($matrix.Count) { $matrix[0][1] } else { 0 }
 Check 'die Matrix von ci.yml nennt die Teile 1/n bis n/n lueckenlos' ($n -ge 1 -and $matrix.Count -eq $n -and (@(0..($n - 1) | Where-Object { $matrix[$_][0] -ne $_ + 1 -or $matrix[$_][1] -ne $n }).Count -eq 0)) "$($matrix.Count) Eintraege, n=$n"
 if ($n -lt 1) { Write-Host 'ci_prek_shard_test: keine Matrix gefunden (erwartet: eine einzeilige Liste shard: [...] in ci.yml)' -ForegroundColor Red; exit 1 }
 $parts = @(1..$n | ForEach-Object { , @(((& $script -Shard "$_/$n" -List | Out-String).Trim() | ConvertFrom-Json)) })
-# Das Modell des Skripts (Anlauf + Sekunden je Gewicht) hoechstens so lang wie die Warngrenze des Job-Waechters: ein Teil, der auf einer
-# schnellen Maschine darueber liegt, wird auf einer langsamen (Faktor im Kopf von ci_prek_shard.ps1) rot. Das Modell ist eine Rechnung aus den
-# festen Gewichten, keine Messung: rot wird der Fall nur, wenn n sinkt oder ein Gewicht steigt; neue oder langsamer werdende Haken
-# sieht erst ci_job_budget je Lauf. Gelesen wird der Standardwert von $WarnMin, weil ci.yml keinen eigenen Wert uebergibt.
+# Das Modell des Skripts (Anlauf + gerechnete Zeit des Teils) hoechstens so lang wie die Warngrenze des Job-Waechters: es rechnet mit der
+# mittleren Maschine, ein Teil darueber wird auf einer 1,8-mal langsameren Maschine rot (rote Grenze 10 min, Teil mit Anlauf 5 min x 1,8 = 9 min).
+# Das Modell ist eine Rechnung aus den festen Gewichten, keine Messung: rot wird der Fall nur, wenn n sinkt, ein Gewicht steigt oder ein
+# Haken dazukommt (dann braucht es einen weiteren Teil); langsamer werdende Haken sieht erst ci_job_budget je Lauf. Gelesen wird der
+# Standardwert von $WarnMin (die eine Adresse der Grenze), weil ci.yml keinen eigenen Wert uebergibt.
 $warnMin = [double][regex]::Match([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\ci_job_budget.ps1')), '\[double\]\$WarnMin\s*=\s*([0-9.]+)').Groups[1].Value
 Check 'die Warngrenze des Job-Waechters ist lesbar und ci.yml ruft ihn ohne eigenen -WarnMin auf' ($warnMin -gt 0 -and $ci -notmatch 'ci_job_budget\.ps1[^\r\n]*-WarnMin') "$warnMin"
 $model = @((& $script -Shard "1/$n" -Model | Out-String).Trim() | ConvertFrom-Json)
@@ -32,15 +35,43 @@ $all = @($parts | ForEach-Object { $_ })
 Check 'kein Teil leer' (-not @($parts | Where-Object { $_.Count -eq 0 }).Count) (($parts | ForEach-Object { $_.Count }) -join '/')
 Check 'jeder Haken genau einmal' (@($all | Group-Object | Where-Object { $_.Count -gt 1 }).Count -eq 0) (($all | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object Name) -join ',')
 Check 'die Teile enthalten die Commit-Haken (Stichproben aus der Konfiguration)' ((@('end-of-file-fixer', 'ps-lint', 'gate-timing-test') | Where-Object { $_ -notin $all }).Count -eq 0) ($all -join ',')
-# Teil 1 traegt fest die Haken mit eigener Umgebung; shellcheck steht fuer ihn, daneben die fuenf schwersten ohne Umgebung.
-$heavy = @('privacy-review-hook-test', 'privacy-review-stamp-test', 'ratchet-guard-test', 'ps-lint', 'privacy-lint-test', 'shellcheck')
-Check 'die fuenf schwersten Haken und shellcheck stehen in verschiedenen Teilen' (@($parts | Where-Object { @($_ | Where-Object { $_ -in $heavy }).Count -gt 1 }).Count -eq 0) (($parts | ForEach-Object { @($_ | Where-Object { $_ -in $heavy }) -join '+' }) -join ' | ')
+# Die Teile sind laut Modell gleich lang (Rechnung des Skripts, mittlere Maschine): der laengste hoechstens 1,3-mal der kuerzeste. Das Modell
+# kennt die Streuung der Maschinen je Teil nicht; die gemessene Streuung eines Laufs steht im Bericht des Pakets, nicht in diesem Test.
+$modelWeights = @($model | ForEach-Object { [double]$_.weight })
+Check 'laengster Teil laut Modell hoechstens 1,3-mal der kuerzeste' ($modelWeights.Count -gt 0 -and ($modelWeights | Measure-Object -Minimum).Minimum -gt 0 -and ($modelWeights | Measure-Object -Maximum).Maximum -le 1.3 * ($modelWeights | Measure-Object -Minimum).Minimum) (($model | ForEach-Object { "$($_.part):$($_.weight)" }) -join ' ')
 # Nur ein Teil installiert Umgebungen: jeder Haken mit eigener Sprache (und der Wegwerf-Repo-Test, der eine braucht) liegt in Teil 1.
 $noEnv = @('system', 'script', 'pygrep', 'fail', 'docker', 'docker_image', 'docker-image')
 $listed = @(foreach ($stage in 'pre-commit', 'manual') {
         $hooks = (@(& prek list --hook-stage $stage --output-format json) -join "`n") | ConvertFrom-Json
         $hooks
     })
+# Jeder Haken, der einen Test startet (entry: ... *_test.ps1), hat ein Gewicht in der Tabelle des Skripts: ohne Eintrag zaehlt er 2 und die
+# Verteilung sieht ihn nicht (so riss ein ungewogener Test einen Teil ueber die rote Grenze). Gepruft wird nur, dass der Eintrag da ist, nicht
+# dass die Zahl stimmt; die Zahl wird nur durch neues Messen richtig. Haken aus $Elsewhere laufen in einem eigenen Job und brauchen keins.
+function Get-UnweightedTestHooks([string]$ConfigText, [string[]]$HookIds, $WeightTable, [string[]]$Skip) {
+    $found = @()
+    foreach ($b in ([regex]::Split($ConfigText, '(?m)^\s+- id:\s*') | Select-Object -Skip 1)) {
+        $id = ($b -split "\r?\n", 2)[0].Trim()
+        $entry = [regex]::Match($b, '(?m)^\s+entry:\s*(.+)$').Groups[1].Value
+        if ($HookIds -contains $id -and $Skip -notcontains $id -and $entry -match '_test\.ps1' -and -not $WeightTable.ContainsKey($id)) { $found += $id }
+    }
+    return @($found | Select-Object -Unique)
+}
+$wt = @{}; foreach ($p in ((& $script -Weights | Out-String) | ConvertFrom-Json).PSObject.Properties) { $wt[$p.Name] = [int]$p.Value }
+$listedIds = @($listed | ForEach-Object { $_.id })
+$skipIds = @(((& $script -Elsewhere | Out-String) | ConvertFrom-Json).PSObject.Properties.Name)
+Check 'die Tabelle der Gewichte ist lesbar und nicht leer' ($wt.Count -ge 50) "$($wt.Count)"
+$noWeight = Get-UnweightedTestHooks $cfg $listedIds $wt $skipIds
+Check 'jeder Haken, der einen Test startet, hat ein Gewicht' (-not $noWeight) ($noWeight -join ',')
+# Gegenprobe: dieselbe Pruefung muss einen erfundenen Test-Haken ohne Gewicht finden, und mit Gewicht nicht mehr.
+$fakeCfg = $cfg + "`n      - id: zz-fake-test`n        stages: [manual]`n        entry: pwsh -NoProfile -File scripts/dev/zz_fake_test.ps1`n"
+$fakeIds = $listedIds + 'zz-fake-test'
+Check 'Gegenprobe: ein erfundener Test-Haken ohne Gewicht wird gefunden' ((Get-UnweightedTestHooks $fakeCfg $fakeIds $wt $skipIds) -contains 'zz-fake-test') ''
+$wt2 = $wt.Clone(); $wt2['zz-fake-test'] = 5
+Check 'Gegenprobe: derselbe Haken mit Gewicht wird nicht gemeldet' ((Get-UnweightedTestHooks $fakeCfg $fakeIds $wt2 $skipIds) -notcontains 'zz-fake-test') ''
+$someTest = @($wt.Keys | Where-Object { $_ -match '-test$' -and $_ -in $listedIds } | Select-Object -First 1)[0]
+$wt3 = $wt.Clone(); $wt3.Remove($someTest)
+Check 'Gegenprobe: ein aus der Tabelle gestrichenes Gewicht eines echten Test-Hakens wird gefunden' ($someTest -and (Get-UnweightedTestHooks $cfg $listedIds $wt3 $skipIds) -contains $someTest) "$someTest"
 $envIds = @($listed | Where-Object { $noEnv -notcontains $_.language } | ForEach-Object { $_.id }) + @('shellcheck-full-test') | Select-Object -Unique
 Check 'es gibt Haken mit eigener Umgebung (sonst prueft der naechste Fall nichts)' (@($envIds).Count -ge 5) "$(@($envIds).Count)"
 $outside = @($envIds | Where-Object { $_ -notin $parts[0] })

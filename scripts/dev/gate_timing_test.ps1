@@ -80,9 +80,23 @@ Check 'Budget: ausgenommener Job zaehlt nicht' (@($v.Warn | Where-Object { $_.Na
 $v = Get-GateBudgetVerdict -Timing $b -WarnMin 5 -FailMin 10
 Check 'Budget: ueber der Sperr-Grenze rot (und nicht doppelt als Warnung)' (@($v.Fail).Count -eq 1 -and $v.Fail[0].Name -eq 'lang' -and @($v.Warn | Where-Object { $_.Name -eq 'lang' }).Count -eq 0) ($v | Out-String)
 
+# Die Grenzen des Job-Waechters haben eine Adresse (scripts/ci_job_budget.ps1): die Bibliothek verlangt sie vom Aufrufer, und jeder Aufruf im Repo gibt sie an.
+$threw = $false; try { [void](Get-GateBudgetVerdict -Timing $b) } catch { $threw = $true }
+Check 'Budget: ohne Grenzen wirft der Aufruf (kein zweiter Standardwert in der Bibliothek)' $threw ''
+$threw = $false; try { [void](Get-GateBudgetVerdict -Timing $b -WarnMin 5) } catch { $threw = $true }
+Check 'Budget: auch mit nur einer Grenze wirft der Aufruf' $threw ''
+$repo = Join-Path $PSScriptRoot '..\..'
+$calls = @(Get-ChildItem -LiteralPath (Join-Path $repo 'scripts') -Recurse -Filter '*.ps1' | Where-Object { $_.Name -ne 'gate_timing_test.ps1' } | ForEach-Object {
+        $f = $_
+        foreach ($l in [System.IO.File]::ReadAllLines($f.FullName)) { if ($l -match '^[^#]*\bGet-GateBudgetVerdict\b' -and $l -notmatch '^\s*function\b') { [pscustomobject]@{ File = $f.Name; Line = $l } } }
+    })
+Check 'Budget: es gibt Aufrufer ausser diesem Test (sonst prueft der naechste Fall nichts)' ($calls.Count -ge 1) "$($calls.Count)"
+$bare = @($calls | Where-Object { $_.Line -notmatch '-WarnMin\s' -or $_.Line -notmatch '-FailMin\s' })
+Check 'Budget: jeder Aufruf im Repo gibt -WarnMin und -FailMin an' (-not $bare) (($bare | ForEach-Object { "$($_.File): $($_.Line.Trim())" }) -join ' | ')
+
 # Setup-Zeit: nur die Schritte, die besorgen oder aufbauen (auch ihr Nachlauf "Post ..."), nicht die Pruefung selbst
 function New-FakeStep([string]$Name, [int]$Start, [int]$End) { [pscustomobject]@{ name = $Name; started_at = (T $Start); completed_at = (T $End) } }
-$withSteps = New-FakeJob 'prek-part (1/6)' 0 1 600
+$withSteps = New-FakeJob 'shard-job (a)' 0 1 600
 $withSteps | Add-Member -NotePropertyName steps -NotePropertyValue @(
     (New-FakeStep 'Set up job' 1 3), (New-FakeStep 'Checkout' 3 13), (New-FakeStep 'Cache pinned programs (prek, squawk)' 13 15), (New-FakeStep 'Install prek (pinned)' 15 18),
     (New-FakeStep 'Restore hook environments' 18 28), (New-FakeStep 'Prepare hook environments (this part)' 28 58), (New-FakeStep 'prek run (commit- and manual-stage hooks, one part)' 58 590),
@@ -90,14 +104,14 @@ $withSteps | Add-Member -NotePropertyName steps -NotePropertyValue @(
     (New-FakeStep 'Post Cache pinned programs (prek, squawk)' 590 593), (New-FakeStep 'Complete job' 593 600))
 $plain = New-FakeJob 'ohne-schritte' 0 1 50
 $t = Get-GateRunTiming -Run (New-FakeRun 50 'ci' 0 700) -Jobs @($withSteps, $plain)
-$one = @($t.Jobs | Where-Object { $_.Name -like 'prek-part*' })[0]
+$one = @($t.Jobs | Where-Object { $_.Name -like 'shard-job*' })[0]
 Check 'Setup-Zeit = Summe der Besorge-Schritte samt Post, ohne die Pruefung' ($one.SetupSec -eq 60) "$($one.SetupSec)"
 Check 'Job ohne Schritt-Liste hat Setup 0' (@($t.Jobs | Where-Object { $_.Name -eq 'ohne-schritte' })[0].SetupSec -eq 0) ''
 $sv = Get-GateSetupVerdict -Timing $t -WarnSec 30 -FailSec 100
 Check 'Setup ueber der Warn-Grenze warnt, nicht rot' (@($sv.Warn).Count -eq 1 -and @($sv.Fail).Count -eq 0 -and $sv.Total -eq 60) ($sv | Out-String)
 $sv = Get-GateSetupVerdict -Timing $t -WarnSec 20 -FailSec 50
 Check 'Setup ueber der Sperr-Grenze rot (und nicht doppelt als Warnung)' (@($sv.Fail).Count -eq 1 -and @($sv.Warn).Count -eq 0) ($sv | Out-String)
-$sv = Get-GateSetupVerdict -Timing $t -WarnSec 20 -FailSec 50 -ExcludeJob 'prek-part'
+$sv = Get-GateSetupVerdict -Timing $t -WarnSec 20 -FailSec 50 -ExcludeJob 'shard-job'
 Check 'Setup: ausgenommener Job zaehlt nicht' (@($sv.Fail).Count -eq 0 -and $sv.Total -eq 0) ($sv | Out-String)
 
 # Echte Workflows: der Schluss-Job job-budget wartet auf jeden anderen Job (sonst liefe er vor einem neuen Job und saehe ihn nie).

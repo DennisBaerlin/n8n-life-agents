@@ -220,6 +220,25 @@ try {
     Test-Result 'ergebnis_34_beleg_name_nicht_skill_name' "$StateLine`nFunde: 1`nAbgelehnt: 0`nMeldungen:`n- a.ps1:1 · x -> Wahl: y`n" $true '' 'sicht'
     Test-Result 'ergebnis_35_skill_kurzname_unbekannt' $ok $false 'bekannt:' 'ui'
     Test-Result 'ergebnis_23_keine_meldung_neben_meldung' "$StateLine`nFunde: 1`nAbgelehnt: 0`nMeldungen:`nKeine Meldung.`n- a.ps1:3 · rechnet falsch`n" $false 'Keine Meldung'
+
+    # --- Ablehnen aus einer Vorrunde: Verweis <stand12>/<nr> mit eigenem Grund, eigene Zahl im Kopf (Bedingung 1) ---
+    $Ref = '0123456789ab/5'
+    $vr = "$StateLine`nFunde: 1`nAbgelehnt: 0`nAbgelehnt aus Vorrunde: 2`nMeldungen:`n- a.ps1:3 · neu`n- b.ps1:9 · alt eins -> begründet aus Vorrunde $Ref`: erster Grund`n- c.ps1:1 · alt zwei -> begründet aus Vorrunde 0123456789ab/7: zweiter Grund`n"
+    Test-Result 'vorrunde_01_gruen_zaehlt_eigene_zahl' $vr $true 'Funde 1, Abgelehnt 0, Erledigt 0, Abgelehnt aus Vorrunde 2'
+    Test-Result 'vorrunde_02_gruen_neben_behoben_und_abgelehnt' ($ok -replace 'Erledigt: 1', "Erledigt: 1`nAbgelehnt aus Vorrunde: 1" -replace "(?m)^- c\.ps1:1 · alt -> behoben", "- c.ps1:1 · alt -> behoben`n- d.ps1:2 · weit -> begründet aus Vorrunde $Ref`: ist Absicht") $true 'Funde 2, Abgelehnt 1, Erledigt 1, Abgelehnt aus Vorrunde 1'
+    Test-Result 'vorrunde_03_ohne_grund_rot' ($vr -replace 'erster Grund', '') $false 'Endung'
+    Test-Result 'vorrunde_04_zwei_nummern_eine_zeile_rot' ($vr -replace "$Ref`: erster Grund", '0123456789ab/5,7: gemeinsamer Grund') $false 'Endung'
+    Test-Result 'vorrunde_05_nummer_fehlt_rot' ($vr -replace "$Ref`: erster Grund", ': erster Grund') $false 'Endung'
+    Test-Result 'vorrunde_06_nummer_null_rot' ($vr -replace "$Ref`: erster", '0123456789ab/0: erster') $false 'Endung'
+    Test-Result 'vorrunde_07_stand_zu_kurz_rot' ($vr -replace "0123456789ab/5`: erster", '0123456/5: erster') $false 'Endung'
+    Test-Result 'vorrunde_08_kopf_ohne_zahl_rot' ($vr -replace "Abgelehnt aus Vorrunde: 2`n", '') $false 'richtig ist Funde: 1, Abgelehnt: 0, Erledigt: 0, Abgelehnt aus Vorrunde: 2 \(Kopf: 1, 0, 0, 0\)'
+    Test-Result 'vorrunde_09_kopf_zahl_ohne_zeilen_rot' "$StateLine`nFunde: 0`nAbgelehnt: 0`nAbgelehnt aus Vorrunde: 1`nMeldungen:`nKeine Meldung.`n" $false 'Abgelehnt aus Vorrunde: 0 \(Kopf: 0, 0, 0, 1\)'
+    Test-Result 'vorrunde_10_zahl_kein_teil_von_abgelehnt' (($vr -replace 'Funde: 1', 'Funde: 3') -replace 'Abgelehnt: 0', 'Abgelehnt: 2') $false 'richtig ist Funde: 1, Abgelehnt: 0'
+    Test-Result 'vorrunde_11_derselbe_verweis_zweimal_rot' ($vr -replace '0123456789ab/7', '0123456789ab/5') $false 'zweimal'
+    Test-Result 'vorrunde_12_bei_plan_rot' $vr $false "'-> begründet aus Vorrunde' gibt es bei plan nicht" 'plan'
+    Test-Result 'vorrunde_13_zahl_nicht_numerisch_rot' ($vr -replace 'Vorrunde: 2', 'Vorrunde: zwei') $false 'ungueltig'
+    Test-Result 'vorrunde_14_nur_vorrunde_ist_keine_leere_liste' "$StateLine`nFunde: 0`nAbgelehnt: 0`nAbgelehnt aus Vorrunde: 1`nMeldungen:`n- b.ps1:9 · alt -> begründet aus Vorrunde $Ref`: nur dieser`n" $true 'Abgelehnt aus Vorrunde 1'
+    Test-Result 'vorrunde_15_zahl_doppelt_im_kopf_rot' ($vr -replace "Abgelehnt aus Vorrunde: 2`n", "Abgelehnt aus Vorrunde: 2`nAbgelehnt aus Vorrunde: 2`n") $false 'genau eine Zeile'
 } finally {
     Remove-Item -Recurse -Force $Temp -ErrorAction SilentlyContinue
 }

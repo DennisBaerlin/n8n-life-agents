@@ -5,7 +5,7 @@ Host-Paket: Agent-Plattform (Schemas `agent` + `core`) — Orchestrator, Guide, 
 ## Advisor-Plaene (`agent.advisor_plans`)
 
 - Genau ein `draft` und ein `active` je `(domain, person_id)` — die Partial-UNIQUEs brauchen **`NULLS NOT DISTINCT`**, sonst kollidieren zwei household-NULL-Zeilen nicht und die Invariante gilt still nicht.
-- `person_id` kommt nur aus `agent.fn_resolve_sender(chat_id)` (Registry-Scope), nie vom LLM; Owner-Anker `agent.fn_owner_person_id()`.
+- `person_id` kommt nur aus `agent.fn_resolve_sender(chat_id)` (Registry-Scope), nie vom LLM (`contract_lint`: Identitäts-Feld); Owner-Anker `agent.fn_owner_person_id()`.
 - Publish prüft vor dem Write, dass jeder Plan-Top-Block aus genau einer Sektion stammt (`jsonb_each`-Merge ist storage-order → Doppelung verlöre still eine Hälfte) → `{ok:false, reason}`.
 - **Vormerkung `deferred`:** Nicht-Endzustand statt `open` mit Grund (Leser zählen `open`, ein blockierter Punkt gilt nie als eintragbar). Abgeschlossene nie wieder öffnen, Korrektur = neue Vormerkung mit `follows_task_id`. Soll gegen Ist nur abgeleitet (`handoff_diff_fn`).
 
@@ -13,14 +13,14 @@ Host-Paket: Agent-Plattform (Schemas `agent` + `core`) — Orchestrator, Guide, 
 
 - **Cron-vs-Trigger-Gesetz:** schreibt es in Domänen-Tabellen oder führt es einen Dialog → n8n-Cron (Entwickler baut ihn); beobachtet es nur einen Wert → Trigger-Zeile (Agent per HITL). Kein dritter Mechanismus, kein Workflow-Bau zur Laufzeit; `cron_check_triggers` ist der einzige Trigger-Heartbeat.
 - `package` ist der Lifecycle-/Purge-Owner (nicht die fachliche `domain`), je Binding fest (advisor `'finance'`, Monitor `'core'`), nie `$fromAI`. `fn_pkg_purge_data` räumt nur `origin='user'` — sonst bricht die Purge am Protect-Trigger ab.
-- `spec_summary` der Read-Windows nur aus typisierten Spalten, nie aus `acquisition_spec`/`action_note` (Prompt-Injection-Echo). Web-Trigger: `check_interval >= 12h` (CHECK).
+- `spec_summary` der Read-Windows nur aus typisierten Spalten, nie aus `acquisition_spec`/`action_note` (Prompt-Injection-Echo; `test_fn_list_monitor_triggers`). Web-Trigger: `check_interval >= 12h` (CHECK).
 
 ## Haushalts-Fakten-Schicht (`core_contexts` + `metadata.facts`)
 
-- **Derived-Key-Denylist** gilt rekursiv über alle jsonb-Ebenen jedes Sidecars (`age/…/income/years_to_*`, Prefix `derived_/computed_`, `nominal`, `regelaltersgrenze/kindergeld`, Muster `*_year`, `(…_)age(_…)`, `years_since_*`, `is_minor/is_adult`; geplante Roh-Alter `start_age`/`planned_retirement_age`/`age_from`/`age_to` erlaubt); Roh-Inputs bleiben erlaubt, sonst open-world.
+- **Derived-Key-Denylist** gilt rekursiv über alle jsonb-Ebenen jedes Sidecars (Liste in `agent.fn_validate_household_facts`, `agent.core_init.sql`); Roh-Inputs bleiben erlaubt, sonst open-world.
 - **Relative Daten und Stempel macht die DB:** `core.fn_resolve_date` (feste Form `-3 days`/`in 3 weeks`/`next friday`, sonst NULL) ist die eine Adresse; Fakten/Plan-Abschnitte lösen `*_date`/`since` über `core.fn_resolve_fact_dates` auf (Genauigkeit folgt der Angabe). Write-fns lösen ihre Datums-Keys als erste Anweisung über `core.fn_resolve_input_dates(p, ARRAY[…])` auf (unlesbar → `{ok:false, code:'invalid_date'}`); Feld-Hinweis fürs Modell `Get-DateParamHint`, rohe `::date`-Casts fangen `test_fn_relative_dates` und `contract_lint` 27. Karte und Write nutzen denselben aufgelösten Wert. `as_of` stempelt die fn, Slugs neuer `family`-Personen `agent.fn_person_slug`. Reservierte Form-Keys `persons` (Array, eindeutige `person_id`) und `household`; per_user-Kontexte tragen kein `persons`.
 - **Einziger Fakten-Schreibweg = `fn_set_context_facts`** (eigene per_user-Kontexte über `fn_set_own_context_facts`, HITL-Stufe `self`; Plan-Dokumente nur über `fn_advisor_publish_plan`). Merge-Patch: `null` löscht nur den Patch-Key; Person entfernen nur `fn_remove_household_person`; Prosa nicht leerbar. Household-Kontexte existieren nur als Installer-Skelett (`contract_lint` 16a); per_user-Kontexte `<base>__<pid>`, fail-closed bei unaufgelöstem Sender.
-- **„Fakt im Header, Prosa verweist nur":** berechenbare Werte leben im `facts`-Sidecar, Renderer liefern nur den Header (Ableitungen render-at-fetch, nie gespeichert). Keine Modell-Kopplung in `core.advisors`, tunbare Werte in `core.config`.
+- **„Fakt im Header, Prosa verweist nur":** berechenbare Werte leben im `facts`-Sidecar, Renderer liefern nur den Header (Ableitungen render-at-fetch, nie gespeichert; Denylist oben). Keine Modell-Kopplung in `core.advisors`, tunbare Werte in `core.config`.
 - **Drei Flags:** `package` = Purge-Key · `managed_by` (`seed|build|agent`) = Overwrite-Guard (Seeder fasst `'agent'` nie an) · Löschschutz nur über die Registry `core.protected_contexts` (Manifest `protected_contexts`; nur Host/Deinstall entfernt den Eintrag; suffix-aware für `<base>__<pid>` lebender Personen). Neuer Entitätstyp: Systemzeile → `origin`, geschützter Context → Registry-Eintrag.
 - **Advisor-Latch:** beide Call-Sites (`fn_should_notify` + `fn_notify_reconcile`) nutzen dieselbe person-suffigierte `source`; `metric_key` ohne Domänen-Präfix (`contract_lint` 14); Staleness über `core.fn_staleness_alert`. Zwei Wege, eine Lage → `told_keys`.
 - `agent.persons` ist ein read-only Read-Model der `family`-Facts (FK-Ziel der `*_person_id`-Spalten, ON DELETE RESTRICT); Namen werden nicht automatisch nachgetaggt. Paket-Rollen lesen es nur über `core.fn_household_persons()`. `core.fn_resolve_person` ist tolerant (Vorname/Alias); 0 oder >1 Treffer → Tool bricht vor dem Gate ab.
@@ -41,7 +41,7 @@ Host-Paket: Agent-Plattform (Schemas `agent` + `core`) — Orchestrator, Guide, 
 
 ## Mini-App (`core.app_*`)
 
-- Sichtbarkeit nur in der Bildschirm-fn, Rollenfrage nur über `core.fn_app_sees_household`; `core.fn_app_screen` wirft nie. → `docs/reference/core.md` *Mini-App*.
+- Sichtbarkeit nur in der Bildschirm-fn, Rollenfrage nur über `core.fn_app_sees_household`; `core.fn_app_screen` wirft nie (`test_fn_app_screen`). → `docs/reference/core.md` *Mini-App*.
 
 ## Backup/Restore
 
@@ -55,7 +55,7 @@ Callback `upd:` ist owner-only und legt höchstens einen offenen Auftrag an (Uni
 
 - Nur die numerische `telegram_user_id` zählt, nie der Username (Identity-Rebinding-CVE). Challenge ≥ 8 alphanum (CHECK) + `fail_count`-Lockout.
 - `owner-no-rearm` blockt nur einen gepairten Owner, nicht das Bootstrap-Skelett. Re-Arm eines etablierten Owners nur per CLI.
-- Jeder Bind läuft über `fn_merge_member_identity` (Doppel-Bind/Replay → `{ok:false}`); der Validator fängt nur Intra-Payload-Kollisionen. `pairing_state` ist ephemer, nicht im Backup.
+- Jeder Bind läuft über `fn_merge_member_identity` (Doppel-Bind/Replay → `{ok:false}`); der Validator fängt nur Intra-Payload-Kollisionen.
 
 ## Owner-Lifecycle + Sperrliste (`agent.access_blocks`)
 
@@ -80,7 +80,7 @@ Callback `upd:` ist owner-only und legt höchstens einen offenen Auftrag an (Uni
 
 ## Zentral-Config (`core.config`)
 
-- SSOT = `.config`-Block der Manifeste + `packages/core/seed/ai_models.json`; Übersicht `docs/config_catalog.md`; Seed über `core.fn_config_seed` (Owner-Wert bleibt), Lesen über `core.fn_config_require`. Typen und Grenzen prüft ein Trigger.
+- SSOT = `.config`-Block der Manifeste + `packages/core/seed/ai_models.json`; Übersicht `docs/config_catalog.md`; Seed über `core.fn_config_seed` (Owner-Wert bleibt), Lesen über `core.fn_config_require`.
 - Modell-Werte zeigen per FK auf `agent.ai_models`; die FKs legt `core.config_init.sql` nur an, wenn `agent.ai_models` schon steht (Apply/Seed-Reihenfolge: `ai_models` vor `core.config`).
 
 ## Paket-Framework (`core`-Schema)

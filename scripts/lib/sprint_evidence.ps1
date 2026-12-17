@@ -655,7 +655,7 @@ function Get-SprintReport([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
     }
     # Ehrlich zur Staerke der Schranke: Sie prueft bei einem Verweis nur, dass ein Grund dasteht.
     if ($pk.Brief -and $pk.Brief.start -and (Get-SprintPriorRejected $pk "$($pk.Brief.start.commit)" '') -gt 0) {
-        $L.Add("- Abgelehnt aus Vorrunde, heute -> künftig: Heute schloss nur '-> behoben' (Kopfzeile Erledigt) einen offenen Fund einer Vorrunde; künftig auch ein Verweis mit Stand, Nummer und eigenem Grund. Die Schranke sieht nur, dass der Grund dasteht, nicht ob er stimmt; gelesen werden die Gründe in den Ergebnis-Texten der Belege.")
+        $L.Add("- Abgelehnt aus Vorrunde, heute -> künftig: Heute schloss nur '-> behoben' (Kopfzeile Erledigt) einen offenen Fund einer Vorrunde; künftig auch ein Verweis mit Stand, Nummer und eigenem Grund. Die Schranke sieht nur, dass der Grund dasteht, nicht ob er stimmt; die Gründe liest, wer den Beleg vor der Anfrage liest (die Leitung), in den Ergebnis-Texten der Belege.")
     }
     foreach ($d in @(Get-SprintEvidenceList $pk $SprintDeferRx)) { $any = $true; $L.Add("- auf der Liste: $SprintDeferCheck $("$($d.stand)".Substring(0, 12)) Meldung $($d.finding) ($(@($d.places) -join ', ')): $($d.reason) ($($d.geschrieben))") }
     foreach ($f in @(Get-SprintEvidenceList $pk '^freigabe-[0-9a-f]{12}\.json\z')) { $any = $true; $L.Add("- Freigabe des Owners: Fassung $($f.plan_sha256.Substring(0, 12)) ($($f.geschrieben))") }

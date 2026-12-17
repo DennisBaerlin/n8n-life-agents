@@ -11,7 +11,7 @@
 # dass das Skript des Hakens dort steht.
 # Die Zahl n der Teile steht nur in der Matrix `shard` von ci.yml; der Selbsttest liest sie dort und prueft mit -Model, dass kein Teil laut
 # Modell ueber der Warngrenze des Job-Waechters (scripts/ci_job_budget.ps1) liegt: sonst reisst ein Teil auf einer langsamen Maschine
-# (Haken etwa 1,8-mal so lang) die rote Grenze.
+# (Haken etwa 1,8-mal so lang, der groesste Wert aus wenigen Laeufen) die rote Grenze.
 # Usage:  .\scripts\ci_prek_shard.ps1 -Shard k/n            # Teil k von n fahren (Exit = 0 nur wenn jede Stufe gruen)
 #         .\scripts\ci_prek_shard.ps1 -Shard k/n -Prepare   # nur die Umgebungen des Teils installieren (mit Wiederholung)
 #         .\scripts\ci_prek_shard.ps1 -Shard k/n -List      # nur die IDs des Teils als JSON (Selbsttest: scripts/dev/ci_prek_shard_test.ps1)

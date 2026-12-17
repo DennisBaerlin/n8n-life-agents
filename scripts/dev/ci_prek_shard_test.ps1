@@ -11,11 +11,6 @@ function Check([string]$Name, [bool]$Ok, [string]$Got) {
     if ($Ok) { Write-Host "  PASS $Name" -ForegroundColor Green } else { Write-Host "  FAIL $Name ($Got)" -ForegroundColor Red; $script:fails++ }
 }
 $cfg = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\.pre-commit-config.yaml'))
-# Der Filter des Hakens trifft jede Datei, die dieser Test liest: sonst laeuft er bei einer Aenderung nur daran nicht (pre_push_check, gefilterter Lauf).
-$hookFiles = [regex]::Match($cfg, '(?ms)^\s+- id: ci-prek-shard-test\b.*?^\s+files:\s*(\S+)').Groups[1].Value
-$readFiles = @('scripts/ci_prek_shard.ps1', 'scripts/lib/ci_retry.ps1', 'scripts/dev/ci_prek_shard_test.ps1', 'scripts/ci_job_budget.ps1', '.github/workflows/ci.yml', '.pre-commit-config.yaml')
-$missed = @($readFiles | Where-Object { -not $hookFiles -or $_ -notmatch $hookFiles })
-Check 'der files-Filter des Hakens ci-prek-shard-test trifft jede Datei, die der Test liest' ($hookFiles -and -not $missed) (($missed -join ',') + " (Filter: $hookFiles)")
 # Die Zahl der Teile steht einmal: in der Matrix von ci.yml. Hier und im Modell hangt alles andere daran.
 $ci = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\.github\workflows\ci.yml'))
 $matrix = @([regex]::Matches(([regex]::Match($ci, '(?m)^\s+shard:\s*\[([^\]]*)\]').Groups[1].Value), "(\d+)/(\d+)") | ForEach-Object { , @([int]$_.Groups[1].Value, [int]$_.Groups[2].Value) })
@@ -24,7 +19,7 @@ Check 'die Matrix von ci.yml nennt die Teile 1/n bis n/n lueckenlos' ($n -ge 1 -
 if ($n -lt 1) { Write-Host 'ci_prek_shard_test: keine Matrix gefunden (erwartet: eine einzeilige Liste shard: [...] in ci.yml)' -ForegroundColor Red; exit 1 }
 $parts = @(1..$n | ForEach-Object { , @(((& $script -Shard "$_/$n" -List | Out-String).Trim() | ConvertFrom-Json)) })
 # Das Modell des Skripts (Anlauf + Sekunden je Gewicht) hoechstens so lang wie die Warngrenze des Job-Waechters: ein Teil, der auf einer
-# schnellen Maschine darueber liegt, wird auf einer langsamen (etwa 1,8-mal so lange Haken) rot. Das Modell ist eine Rechnung aus den
+# schnellen Maschine darueber liegt, wird auf einer langsamen (Faktor im Kopf von ci_prek_shard.ps1) rot. Das Modell ist eine Rechnung aus den
 # festen Gewichten, keine Messung: rot wird der Fall nur, wenn n sinkt oder ein Gewicht steigt; neue oder langsamer werdende Haken
 # sieht erst ci_job_budget je Lauf. Gelesen wird der Standardwert von $WarnMin, weil ci.yml keinen eigenen Wert uebergibt.
 $warnMin = [double][regex]::Match([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\ci_job_budget.ps1')), '\[double\]\$WarnMin\s*=\s*([0-9.]+)').Groups[1].Value
@@ -66,6 +61,13 @@ try {
     Check 'Kennung aendert sich mit neuer Umgebung' ($f1 -ne $f3) "$f1 $f3"
 } finally { $env:PREK_HOME = $prevHome; Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
 $else = (& $script -Elsewhere | Out-String) | ConvertFrom-Json
+# Der Filter des Hakens trifft jede Datei, die dieser Test liest (auch die Workflows von $Elsewhere): sonst laeuft er bei einer Aenderung nur
+# daran nicht (pre_push_check, gefilterter Lauf). Der Ausschnitt endet am naechsten `- id:`, damit ein fehlender Filter nicht den eines anderen Hakens liest.
+$hookFiles = [regex]::Match($cfg, '(?ms)^\s+- id: ci-prek-shard-test\s*$(?:(?!^\s+- id:).)*?^\s+files:\s*(\S+)').Groups[1].Value
+$readFiles = @('scripts/ci_prek_shard.ps1', 'scripts/lib/ci_retry.ps1', 'scripts/dev/ci_prek_shard_test.ps1', 'scripts/ci_job_budget.ps1', '.pre-commit-config.yaml') +
+    @($else.PSObject.Properties | ForEach-Object { ".github/workflows/$($_.Value.Workflow)" }) + '.github/workflows/ci.yml' | Select-Object -Unique
+$missed = @($readFiles | Where-Object { -not $hookFiles -or $_ -notmatch $hookFiles })
+Check 'der files-Filter des Hakens ci-prek-shard-test trifft jede Datei, die der Test liest' ($hookFiles -and -not $missed) (($missed -join ',') + " (Filter: $hookFiles)")
 foreach ($p in $else.PSObject.Properties) {
     Check "$($p.Name) steht in keinem Teil" ($p.Name -notin $all -and $cfg -match "id: $([regex]::Escape($p.Name))\b") ''
     $wf = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\..\.github\workflows\$($p.Value.Workflow)"))

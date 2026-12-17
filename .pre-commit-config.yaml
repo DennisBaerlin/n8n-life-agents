@@ -1132,7 +1132,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_prek_shard_test.ps1
         pass_filenames: false
-        files: ^(scripts/(ci_prek_shard|ci_job_budget|lib/ci_retry|dev/ci_prek_shard_test)\.ps1|\.github/workflows/ci\.yml|\.pre-commit-config\.yaml)$
+        files: ^(scripts/(ci_prek_shard|ci_job_budget|lib/ci_retry|dev/ci_prek_shard_test)\.ps1|\.github/workflows/(ci|free-gates)\.yml|\.pre-commit-config\.yaml)$
 
       - id: db-test-parallel-test
         priority: 10

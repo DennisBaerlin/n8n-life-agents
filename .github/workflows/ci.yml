@@ -28,7 +28,7 @@ concurrency:
 jobs:
   # Commit- und manual-Haken in den Teilen der Matrix, je ein Windows-Runner (scripts/ci_prek_shard.ps1: jeder Haken in genau einem Teil);
   # die Matrix ist der einzige Ort der Zahl der Teile, und der Selbsttest scripts/dev/ci_prek_shard_test.ps1 prueft, dass kein Teil laut
-  # Modell die Warngrenze des Job-Waechters ueberschreitet (auf einer langsamen Maschine laufen die Haken etwa 1,8-mal so lang). Der
+  # Modell die Warngrenze des Job-Waechters ueberschreitet (Grund und Zahlen im Kopf von ci_prek_shard.ps1). Der
   # Sammel-Job prek traegt den Namen des Pflicht-Checks im Ruleset und ist nur gruen, wenn jeder Teil gruen ist.
   prek-part:
     runs-on: windows-latest

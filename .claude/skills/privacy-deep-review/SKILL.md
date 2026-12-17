@@ -7,8 +7,6 @@ description: Geplante Tiefenprüfung des öffentlichen Repos auf persönliche Hi
 
 Die Prüfung vor jedem Push (`/privacy-review`) sieht nur, was gerade neu ist. Diese Prüfung sieht, was trotzdem draußen liegt: was vor den Sperren hineinkam, was erst jetzt auffällt, weil die Liste gewachsen ist, und was Pushes nicht berührt, etwa Release-Texte. Sie ist nicht deterministisch und übersieht einen Teil.
 
-Grundsatz „Agenten schlagen vor, der Nutzer bestätigt“: Du liest und berichtest, du änderst nichts. Der Owner verbessert diesen Skill, wenn der Bericht nicht passt.
-
 ## Harte Grenzen
 
 - **Nur lesend:** kein Commit, kein Push, kein Bereinigen, keine Änderung auf GitHub oder am Live-System. Ein Fix ist ein Vorschlag im Bericht.

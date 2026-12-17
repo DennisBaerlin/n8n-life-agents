@@ -8,7 +8,9 @@
 # (pre-commit, dann manual) nach Rangzahl (`priority`) gruppiert auf vier Kernen, eine Gruppe mit eigener Rangzahl (20, 30, 90: die
 # Haken, die allein laufen sollen) zaehlt das Modell nacheinander. Diese Rechnung traf 60 gemessene Teile auf +-4 %, die Summe der
 # Gewichte nicht (Verhaeltnis Zeit zu Summe 0,28-0,61). Der schwerste Haken geht zuerst in den Teil, den er laut Rechnung am wenigsten
-# verlaengert; was einen Teil nicht verlaengert, kommt vorab in den Teil mit der kleinsten Summe, damit jeder Teil Mitlaeufer hat.
+# verlaengert; was einen Teil nicht verlaengert, kommt vorab in den Teil mit der kleinsten Summe, damit jeder Teil Mitlaeufer hat. Die
+# Untergrenze jedes Teils ist sein schwerster einzelner Haken: mehr Teile als etwa Summe / Untergrenze machen die anderen Teile kuerzer, nicht
+# den laengsten (der Selbsttest haelt dann das Verhaeltnis 1,3 nicht).
 # Haken mit eigener Umgebung (python, node, golang ...) liegen alle zusammen in Teil 1, damit nur ein Runner je Lauf sie
 # installiert (aus dem Zwischenspeicher, 2-6 s; kalt einmalig 54-96 s, das meldet der Job-Waechter als Warnung). `prek list`
 # installiert nichts; `prek run --dry-run` dagegen installiert alle Umgebungen (ci_download_lint (D)).

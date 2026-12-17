@@ -57,12 +57,18 @@ function Get-GateRunTiming {
     }
 }
 
+# Die Grenzen der Urteile haben keinen Standardwert in der Bibliothek: ihre eine Adresse ist die Parameterliste von
+# scripts/ci_job_budget.ps1, jeder Aufrufer gibt sie an (Test: scripts/dev/gate_timing_test.ps1).
+function Assert-GateLimits($Bound, [string]$Function, [string[]]$Names) {
+    $missing = @($Names | Where-Object { -not $Bound.ContainsKey($_) })
+    if ($missing) { throw "$Function`: Grenze angeben: -$($missing -join ', -') (die Grenzen stehen in scripts/ci_job_budget.ps1)" }
+}
+
 # Get-GateBudgetVerdict -Timing <ein Lauf> -> @{ Warn; Fail }: Jobs ueber -WarnMin bzw. -FailMin (ein Job steht nur in einer Liste).
 # Urteil des Schluss-Jobs je Workflow (scripts/ci_job_budget.ps1); -ExcludeJob nimmt Jobs per Namensanfang aus (der Schluss-Job selbst).
-# Die Grenzen haben hier keinen Standardwert: ihre eine Adresse ist die Parameterliste von scripts/ci_job_budget.ps1.
 function Get-GateBudgetVerdict {
     param([Parameter(Mandatory)]$Timing, [double]$WarnMin, [double]$FailMin, [string[]]$ExcludeJob = @())
-    if (-not $PSBoundParameters.ContainsKey('WarnMin') -or -not $PSBoundParameters.ContainsKey('FailMin')) { throw 'Get-GateBudgetVerdict: -WarnMin und -FailMin angeben (die Grenzen stehen in scripts/ci_job_budget.ps1)' }
+    Assert-GateLimits $PSBoundParameters 'Get-GateBudgetVerdict' 'WarnMin', 'FailMin'
     $jobs = @(Select-GateJobs $Timing $ExcludeJob)
     [pscustomobject]@{
         Fail = @($jobs | Where-Object { $_.Sec / 60 -gt $FailMin } | Sort-Object Sec -Descending)
@@ -75,7 +81,8 @@ function Select-GateJobs($Timing, [string[]]$ExcludeJob) {
 
 # Wie Get-GateBudgetVerdict fuer die Setup-Zeit (Sekunden der Setup-Schritte je Job); zusaetzlich Jobs (alle) und Total (Summe s).
 function Get-GateSetupVerdict {
-    param([Parameter(Mandatory)]$Timing, [int]$WarnSec = 120, [int]$FailSec = 300, [string[]]$ExcludeJob = @())
+    param([Parameter(Mandatory)]$Timing, [int]$WarnSec, [int]$FailSec, [string[]]$ExcludeJob = @())
+    Assert-GateLimits $PSBoundParameters 'Get-GateSetupVerdict' 'WarnSec', 'FailSec'
     $jobs = @(Select-GateJobs $Timing $ExcludeJob)
     [pscustomobject]@{
         Jobs  = @($jobs | Sort-Object SetupSec -Descending)
@@ -92,7 +99,8 @@ function Get-GateSetupVerdict {
 # Matrix-Jobs vergleicht der Name samt Klammer ("suite (a,b)"): ein neu geschnittenes Stueck hat keine Vorgeschichte und
 # bekommt erst nach drei Laeufen ein Trend-Urteil.
 function Get-GateTimingFindings {
-    param([object[]]$Timings, [double]$LimitMin = 10, [double]$Factor = 1.5, [double]$QueueLimitMin = 5, [int]$TrendMinSec = 120)
+    param([object[]]$Timings, [double]$LimitMin, [double]$Factor = 1.5, [double]$QueueLimitMin = 5, [int]$TrendMinSec = 120)
+    Assert-GateLimits $PSBoundParameters 'Get-GateTimingFindings' 'LimitMin'
     $out = @()
     foreach ($g in ($Timings | Where-Object { $_ } | Group-Object Workflow)) {
         $runs = @($g.Group | Sort-Object Started -Descending)

@@ -80,19 +80,30 @@ Check 'Budget: ausgenommener Job zaehlt nicht' (@($v.Warn | Where-Object { $_.Na
 $v = Get-GateBudgetVerdict -Timing $b -WarnMin 5 -FailMin 10
 Check 'Budget: ueber der Sperr-Grenze rot (und nicht doppelt als Warnung)' (@($v.Fail).Count -eq 1 -and $v.Fail[0].Name -eq 'lang' -and @($v.Warn | Where-Object { $_.Name -eq 'lang' }).Count -eq 0) ($v | Out-String)
 
-# Die Grenzen des Job-Waechters haben eine Adresse (scripts/ci_job_budget.ps1): die Bibliothek verlangt sie vom Aufrufer, und jeder Aufruf im Repo gibt sie an.
-$threw = $false; try { [void](Get-GateBudgetVerdict -Timing $b) } catch { $threw = $true }
-Check 'Budget: ohne Grenzen wirft der Aufruf (kein zweiter Standardwert in der Bibliothek)' $threw ''
+# Die Grenzen der Urteile haben keine Standardwerte in der Bibliothek (die eine Adresse der Job-Grenze ist scripts/ci_job_budget.ps1): ohne sie
+# wirft der Aufruf, und jeder Aufruf im Repo gibt sie an. Gepruefte Aufrufer: alle Skripte ausser diesem Test und der Bibliothek selbst.
+$limits = [ordered]@{ 'Get-GateBudgetVerdict' = @('WarnMin', 'FailMin'); 'Get-GateSetupVerdict' = @('WarnSec', 'FailSec'); 'Get-GateTimingFindings' = @('LimitMin') }
+$bareCalls = @{
+    'Get-GateBudgetVerdict'  = { Get-GateBudgetVerdict -Timing $b }
+    'Get-GateSetupVerdict'   = { Get-GateSetupVerdict -Timing $b }
+    'Get-GateTimingFindings' = { Get-GateTimingFindings -Timings @() }
+}
+foreach ($fn in $limits.Keys) {
+    $threw = $false; try { [void](& $bareCalls[$fn]) } catch { $threw = $true }
+    Check "Grenzen: $fn ohne Grenze wirft (kein Standardwert in der Bibliothek)" $threw ''
+}
 $threw = $false; try { [void](Get-GateBudgetVerdict -Timing $b -WarnMin 5) } catch { $threw = $true }
-Check 'Budget: auch mit nur einer Grenze wirft der Aufruf' $threw ''
+Check 'Grenzen: auch mit nur einer von zwei Grenzen wirft der Aufruf' $threw ''
 $repo = Join-Path $PSScriptRoot '..\..'
-$calls = @(Get-ChildItem -LiteralPath (Join-Path $repo 'scripts') -Recurse -Filter '*.ps1' | Where-Object { $_.Name -ne 'gate_timing_test.ps1' } | ForEach-Object {
+$calls = @(Get-ChildItem -LiteralPath (Join-Path $repo 'scripts') -Recurse -Filter '*.ps1' | Where-Object { $_.Name -notin 'gate_timing_test.ps1', 'gate_timing.ps1' } | ForEach-Object {
         $f = $_
-        foreach ($l in [System.IO.File]::ReadAllLines($f.FullName)) { if ($l -match '^[^#]*\bGet-GateBudgetVerdict\b' -and $l -notmatch '^\s*function\b') { [pscustomobject]@{ File = $f.Name; Line = $l } } }
+        foreach ($l in [System.IO.File]::ReadAllLines($f.FullName)) {
+            foreach ($fn in $limits.Keys) { if ($l -match "^[^#]*\b$fn\b") { [pscustomobject]@{ File = $f.Name; Fn = $fn; Line = $l } } }
+        }
     })
-Check 'Budget: es gibt Aufrufer ausser diesem Test (sonst prueft der naechste Fall nichts)' ($calls.Count -ge 1) "$($calls.Count)"
-$bare = @($calls | Where-Object { $_.Line -notmatch '-WarnMin\s' -or $_.Line -notmatch '-FailMin\s' })
-Check 'Budget: jeder Aufruf im Repo gibt -WarnMin und -FailMin an' (-not $bare) (($bare | ForEach-Object { "$($_.File): $($_.Line.Trim())" }) -join ' | ')
+Check 'Grenzen: es gibt Aufrufer ausser diesem Test und der Bibliothek (sonst prueft der naechste Fall nichts)' (@($calls | Select-Object -ExpandProperty Fn -Unique).Count -eq $limits.Count) ((@($calls | ForEach-Object Fn | Select-Object -Unique)) -join ',')
+$bare = @($calls | Where-Object { $c = $_; @($limits[$c.Fn] | Where-Object { $c.Line -notmatch "-$_\s" }).Count })
+Check 'Grenzen: jeder Aufruf im Repo gibt seine Grenzen an' (-not $bare) (($bare | ForEach-Object { "$($_.File): $($_.Line.Trim())" }) -join ' | ')
 
 # Setup-Zeit: nur die Schritte, die besorgen oder aufbauen (auch ihr Nachlauf "Post ..."), nicht die Pruefung selbst
 function New-FakeStep([string]$Name, [int]$Start, [int]$End) { [pscustomobject]@{ name = $Name; started_at = (T $Start); completed_at = (T $End) } }

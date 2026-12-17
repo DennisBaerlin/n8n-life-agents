@@ -55,8 +55,8 @@ Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.or
 | Modell-Instruktion (Contexts, Manifest-Descriptions, Tool-Descriptions) | Englisch |
 | Antwort an den Nutzer | Sprache der Nutzer-Nachricht; Steuer-/Rechtsbegriffe bleiben Deutsch |
 | Nur-Entwickler-Doku (CLAUDE.md, Stickies, Code-Kommentare, Skills) | Deutsch |
-| Code-Identifier, alle Namen und festen Konfig-Werte | Englisch; in andere Sprache umbenennen nur nach Rückfrage (Namen sind Vertrag) |
-| Gespeicherte Inhalte (Memory, Dokumente) | Originalsprache; bulk-übersetzen nur nach Rückfrage (Original ginge verloren) |
+| Code-Identifier, alle Namen und festen Konfig-Werte | Englisch; nie in andere Sprache umbenennen |
+| Gespeicherte Inhalte (Memory, Dokumente) | Originalsprache, nie bulk-übersetzt |
 | Commit-Messages, Release-Notes, OSS-Doku (`README.md`, `AGENTS.md`, `CONTRIBUTING.md`) | Englisch |
 
 Ausgabesprache zentral in `packages/core/contexts/global_instructions.md` *Language*.

@@ -13,7 +13,7 @@ Tauri-2-App für Freunde ohne eigenen Server (Plan *Docker-Installer für Freund
 
 ## Harte Regeln
 
-- **Jeder Systembefehl über `host::Host`**, direkt `std::process`/`std::fs` nur nach Rückfrage (Tests ersetzen `Host` durch `FakeHost`). Programme mit festem Pfad (eine Mac-App sieht den PATH der Kommandozeile nicht).
+- **Jeder Systembefehl über `host::Host`**, nie direkt `std::process`/`std::fs`; Tests ersetzen ihn durch `FakeHost`. Programme mit festem Pfad (eine Mac-App sieht den PATH der Kommandozeile nicht).
 - **Windows ohne PowerShell** (Familien haben kein pwsh): Windows-Funktionen nur in `core/src/win.rs` (einziger `unsafe`-Code, je Block `SAFETY` und Quelle), nur über `Host::win_*` mit `FakeHost`-Antwort.
 - **Docker nur über die Positivliste `docker::DockerCall`**, immer mit festem Kontext. Ändern: Container, Volumes und Werte nur über den Kern (`CoreRun`, Test `only_the_core_creates_or_removes_containers_and_volumes`), sonst einzelne Abbilder laden und löschen. Test `no_broad_commands` verbietet Aufräumen über alles, Alle-Schalter, ID-Listen für Massen-Löschung und Neustarts.
 - **Installieren nur hinter `docker_desktop::guard_install`** (frische Erkennung „fehlt“). Installiert-aber-aus ist nie „fehlt“; Fälle und Tests in `core/src/detect.rs`.

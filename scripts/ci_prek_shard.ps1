@@ -87,7 +87,8 @@ $Weight = @{
     'test-filter-hit-test' = 7; 'docker-cleanup-test' = 6; 'local-runs-test' = 6; 'markdownlint-cli2' = 6
     'n8ntest-state-file-test' = 6; 'seed-reconcile-lint-test' = 6; 'session-role-test' = 6; 'ci-hub-lint' = 5
     'cron-toggle-lint' = 5; 'names-test' = 5; 'ps-edition-lint' = 5; 'ui-token-lint' = 5
-    # Ab hier: kleine Haken (Gewicht 13 oder weniger); sie stehen hier, weil der Selbsttest ci_prek_shard_test es verlangt.
+    # Ab hier: kleine Haken (Gewicht 13 oder weniger), nach den prek-Protokollen von sechs ci-Laeufen angesetzt, je Haken nur grob (einzelne Werte
+    # liegen einige Sekunden ueber oder unter einer einzelnen Messung); sie stehen hier, weil der Selbsttest ci_prek_shard_test es verlangt.
     'config-test' = 5; 'role-gap-lint-test' = 2; 'paid-guard-test' = 7; 'version-pin-lint-test' = 7; 'precondition-lint-test' = 2; 'choices-marker-test' = 2; 'case-teardown-test' = 2; 'chat-sender-test' = 2; 'tool-call-order-test' = 2; 'judge-prompt-test' = 4; 'router-history-test' = 5; 'lay-metrics-test' = 3; 'judge-card-text-test' = 6; 'suite-cases-test' = 6; 'native-process-test' = 3; 'workflow-lint-node-refs-test' = 2; 'hitl-card-lint-test' = 4; 'github-app-test' = 4; 'ci-required-run-test' = 4; 'db-test-parallel-test' = 3; 'test-capacity-test' = 2; 'db-test-full-run-test' = 3; 'n8n-workflows-test' = 3; 'gate-timing-test' = 3; 'ci-download-test' = 3; 'live-read-test' = 2; 'probe-window-test' = 2; 'docker-volume-static' = 3; 'devenv-test' = 2; 'release-tag-test' = 5; 'js-json-escape-test' = 3; 'gen-config-catalog-test' = 7; 'shellcheck-full-test' = 4; 'auslastung-test' = 3; 'release-ready-test' = 7; 'release-overview-test' = 13
 }
 if ($Weights) { $Weight | ConvertTo-Json -Compress; exit 0 }

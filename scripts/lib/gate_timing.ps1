@@ -26,6 +26,15 @@ function Get-GateSetupSeconds($Job) {
     return $sum
 }
 
+# Standardwert eines Parameters aus der Parameterliste von scripts/ci_job_budget.ps1, der die eine Adresse dieser Zahlen ist.
+function Get-GateJobBudgetLimit([Parameter(Mandatory)][ValidateSet('WarnMin', 'FailMin', 'WarnSetupSec', 'FailSetupSec')][string]$Name) {
+    $path = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\ci_job_budget.ps1')).Path
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
+    $p = @($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -ceq $Name })[0]
+    if (-not $p -or -not $p.DefaultValue) { throw "ci_job_budget.ps1: kein Standardwert fuer -$Name in der Parameterliste." }
+    return [double]$p.DefaultValue.SafeGetValue()
+}
+
 function Get-GateMedian([double[]]$Values) {
     $v = @($Values | Sort-Object)
     if ($v.Count -eq 0) { return $null }

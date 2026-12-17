@@ -105,12 +105,29 @@ $repo = Join-Path $PSScriptRoot '..\..'
 $calls = @(Get-ChildItem -LiteralPath (Join-Path $repo 'scripts') -Recurse -Filter '*.ps1' | Where-Object { $_.Name -notin 'gate_timing_test.ps1', 'gate_timing.ps1' } | ForEach-Object {
         $f = $_
         foreach ($l in [System.IO.File]::ReadAllLines($f.FullName)) {
-            foreach ($fn in $limits.Keys) { if ($l -match "^[^#]*\b$fn\b") { [pscustomobject]@{ File = $f.Name; Fn = $fn; Line = $l } } }
+            foreach ($fn in $limits.Keys) { if ($l -match "^[^#]*\b$fn\b") { [pscustomobject]@{ File = $f.Name; Path = $f.FullName; Fn = $fn; Line = $l } } }
         }
     })
 Check 'Grenzen: es gibt Aufrufer ausser diesem Test und der Bibliothek (sonst prueft der naechste Fall nichts)' (@($calls | Select-Object -ExpandProperty Fn -Unique).Count -eq $limits.Count) ((@($calls | ForEach-Object Fn | Select-Object -Unique)) -join ',')
 $bare = @($calls | Where-Object { $c = $_; @($limits[$c.Fn] | Where-Object { $c.Line -notmatch "-$_\s" }).Count })
 Check 'Grenzen: jeder Aufruf im Repo gibt seine Grenzen an' (-not $bare) (($bare | ForEach-Object { "$($_.File): $($_.Line.Trim())" }) -join ' | ')
+
+# Die Zahlen stehen nur in der Parameterliste von scripts/ci_job_budget.ps1: kein anderer Aufrufer traegt eine eigene (weder als
+# Standardwert eines Parameters noch als Zahl hinter einer Grenze), er darf sie nur ueberschreiben lassen.
+$ownLimit = '(?m)^[^#\r\n]*(\$(WarnMin|FailMin|WarnSetupSec|FailSetupSec|LimitMin)\s*=\s*\d|-(WarnMin|FailMin|WarnSec|FailSec|LimitMin)\s+\d)'
+$ownFiles = @($calls | Where-Object { $_.File -ne 'ci_job_budget.ps1' } | Select-Object -ExpandProperty Path -Unique | Where-Object { [System.IO.File]::ReadAllText($_) -match $ownLimit })
+Check 'Grenzen: kein Aufrufer ausser ci_job_budget.ps1 traegt eine eigene Zahl' (-not $ownFiles) ($ownFiles -join ' | ')
+Check 'Grenzen: Gegenprobe, ein Standardwert im Parameter wird als eigene Zahl gefunden' ('param([double]$LimitMin = 10)' -match $ownLimit) ''
+Check 'Grenzen: Gegenprobe, eine Zahl hinter -LimitMin wird als eigene Zahl gefunden' ('$f = Get-GateTimingFindings -Timings $t -LimitMin 10' -match $ownLimit) ''
+Check 'Grenzen: Gegenprobe, eine Variable hinter -LimitMin und eine Kommentarzeile sind keine eigene Zahl' (('$f = Get-GateTimingFindings -Timings $t -LimitMin $LimitMin' -notmatch $ownLimit) -and ('# Beispiel: -LimitMin 10' -notmatch $ownLimit)) ''
+$budgetFile = Join-Path $repo 'scripts\ci_job_budget.ps1'
+$budgetText = [System.IO.File]::ReadAllText($budgetFile)
+foreach ($name in 'WarnMin', 'FailMin', 'WarnSetupSec', 'FailSetupSec') {
+    $literal = [double][regex]::Match($budgetText, "\[(?:double|int)\]\`$$name\s*=\s*(\d+(?:\.\d+)?)").Groups[1].Value
+    Check "Grenzen: Get-GateJobBudgetLimit $name liest den Standardwert aus ci_job_budget.ps1 ($literal)" ((Get-GateJobBudgetLimit $name) -eq $literal) "$(Get-GateJobBudgetLimit $name)"
+}
+$reportText = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\gate_timing_report.ps1'))
+Check 'Grenzen: gate_timing_report.ps1 liest die Wanduhr-Grenze aus ci_job_budget.ps1 (FailMin), wenn -LimitMin fehlt' ($reportText -match "Get-GateJobBudgetLimit 'FailMin'") ''
 
 # Setup-Zeit: nur die Schritte, die besorgen oder aufbauen (auch ihr Nachlauf "Post ..."), nicht die Pruefung selbst
 function New-FakeStep([string]$Name, [int]$Start, [int]$End) { [pscustomobject]@{ name = $Name; started_at = (T $Start); completed_at = (T $End) } }

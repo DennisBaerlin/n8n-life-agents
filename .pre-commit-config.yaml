@@ -379,40 +379,12 @@ repos:
         pass_filenames: false
         files: ^(scripts/(privacy_lint|owner_fact_lint|dev/privacy_lint_test|lib/privacy_terms|lib/git_sandbox)\.ps1|packages/core/db/core\.schema_version_init\.sql)$
 
-      # Vier Haken, ein Test: als einer lief er laenger als die Warngrenze eines CI-Teils (-Part, Kopf des Tests)
-      - id: privacy-review-hook-test-1
+      - id: privacy-review-hook-test
         priority: 10
         stages: [manual]
-        name: privacy_review_hook_test part 1 (every push needs the review stamp; tested in a throwaway repo with a throwaway remote)
+        name: privacy_review_hook_test (every push needs the review stamp; tested in a throwaway repo with a throwaway remote)
         language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_hook_test.ps1 -Part 1
-        pass_filenames: false
-        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/privacy_review_hook_test|scripts/privacy_review_stamp|scripts/privacy_outgoing|scripts/ratchet_guard|scripts/lib/(git_sandbox|owner_machine|ratchet|owner_vermerk|session_role))\.ps1$
-
-      - id: privacy-review-hook-test-2
-        priority: 10
-        stages: [manual]
-        name: privacy_review_hook_test part 2 (tags, gh release, test containers, review stamp folder)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_hook_test.ps1 -Part 2
-        pass_filenames: false
-        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/privacy_review_hook_test|scripts/privacy_review_stamp|scripts/privacy_outgoing|scripts/ratchet_guard|scripts/lib/(git_sandbox|owner_machine|ratchet|owner_vermerk|session_role))\.ps1$
-
-      - id: privacy-review-hook-test-3
-        priority: 10
-        stages: [manual]
-        name: privacy_review_hook_test part 3 (prek pre-push, fail-closed, stamp script, tag text, partly known remote)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_hook_test.ps1 -Part 3
-        pass_filenames: false
-        files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/privacy_review_hook_test|scripts/privacy_review_stamp|scripts/privacy_outgoing|scripts/ratchet_guard|scripts/lib/(git_sandbox|owner_machine|ratchet|owner_vermerk|session_role))\.ps1$
-
-      - id: privacy-review-hook-test-4
-        priority: 10
-        stages: [manual]
-        name: privacy_review_hook_test part 4 (several targets in one push, real release flow with git push)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_hook_test.ps1 -Part 4
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_hook_test.ps1
         pass_filenames: false
         files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/privacy_review_hook_test|scripts/privacy_review_stamp|scripts/privacy_outgoing|scripts/ratchet_guard|scripts/lib/(git_sandbox|owner_machine|ratchet|owner_vermerk|session_role))\.ps1$
 
@@ -462,7 +434,7 @@ repos:
         files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_lead_start_first|enforce_no_push)|scripts/lib/session_role|scripts/dev/lead_guard_hook_test)\.ps1$
 
       - id: guard-gate-test
-        # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen, stoert so keine Zeitmessung
+        # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen (eigene Rangzahl, auch nach guard-gate-test), stoert so keine Zeitmessung
         priority: 30
         stages: [manual]
         name: guard_gate_test (pre-filter in front of the shell/file guards skips only provably harmless calls; fail-closed dispatcher; every deny class through the real gate, with a counter-check)
@@ -1144,7 +1116,7 @@ repos:
         files: ^scripts/(check_ci_status|dev/watch_bounded|dev/watch_bounded_test|lib/bounded_process)\.ps1$
 
       - id: wait-bound-hook-test
-        # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen (eigene Rangzahl, auch nach guard-gate-test), stoert so keine Zeitmessung
+        # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen, stoert so keine Zeitmessung
         priority: 31
         stages: [manual]
         name: wait_bound_hook_test (the lead starts no background watch without a deadline enforced on its own clock - every lock red and green incl. packaging bypasses, session_watch exception, Monitor/ScheduleWakeup, hook failure visible; through the real gate)
@@ -1160,7 +1132,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ci_prek_shard_test.ps1
         pass_filenames: false
-        files: ^(scripts/(ci_prek_shard|ci_job_budget|lib/ci_retry|dev/ci_prek_shard_test|dev/privacy_review_hook_test)\.ps1|\.github/workflows/(ci|free-gates)\.yml|\.pre-commit-config\.yaml)$
+        files: ^(scripts/(ci_prek_shard|ci_job_budget|lib/ci_retry|dev/ci_prek_shard_test)\.ps1|\.github/workflows/(ci|free-gates)\.yml|\.pre-commit-config\.yaml)$
 
       - id: db-test-parallel-test
         priority: 10

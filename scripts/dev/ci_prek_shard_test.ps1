@@ -16,7 +16,7 @@ $ci = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\..\.github\work
 $matrix = @([regex]::Matches(([regex]::Match($ci, '(?m)^\s+shard:\s*\[([^\]]*)\]').Groups[1].Value), "(\d+)/(\d+)") | ForEach-Object { , @([int]$_.Groups[1].Value, [int]$_.Groups[2].Value) })
 $n = if ($matrix.Count) { $matrix[0][1] } else { 0 }
 Check 'die Matrix von ci.yml nennt die Teile 1/n bis n/n lueckenlos' ($n -ge 1 -and $matrix.Count -eq $n -and (@(0..($n - 1) | Where-Object { $matrix[$_][0] -ne $_ + 1 -or $matrix[$_][1] -ne $n }).Count -eq 0)) "$($matrix.Count) Eintraege, n=$n"
-if ($n -lt 1) { Write-Host 'ci_prek_shard_test: keine Matrix gefunden' -ForegroundColor Red; exit 1 }
+if ($n -lt 1) { Write-Host 'ci_prek_shard_test: keine Matrix gefunden (erwartet: eine einzeilige Liste shard: [...] in ci.yml)' -ForegroundColor Red; exit 1 }
 $parts = @(1..$n | ForEach-Object { , @(((& $script -Shard "$_/$n" -List | Out-String).Trim() | ConvertFrom-Json)) })
 # Das Modell des Skripts (Anlauf + Sekunden je Gewicht) hoechstens so lang wie die Warngrenze des Job-Waechters: ein Teil, der auf einer
 # schnellen Maschine darueber liegt, wird auf einer langsamen (etwa 1,8-mal so lange Haken) rot. Das Modell ist eine Rechnung aus den
@@ -27,7 +27,7 @@ Check 'die Warngrenze des Job-Waechters ist lesbar und ci.yml ruft ihn ohne eige
 $model = @((& $script -Shard "1/$n" -Model | Out-String).Trim() | ConvertFrom-Json)
 Check "das Modell nennt $n Teile" ($model.Count -eq $n) "$($model.Count)"
 $over = @($model | Where-Object { $_.sec -gt $warnMin * 60 })
-Check "kein Teil liegt laut Modell ueber $warnMin min (mehr Teile in ci.yml, wenn rot)" (-not $over -and $model.Count -gt 0) (($model | ForEach-Object { "$($_.part):$($_.sec)s" }) -join ' ')
+Check "kein Teil liegt laut Modell ueber $warnMin min" (-not $over -and $model.Count -gt 0) (($model | ForEach-Object { "$($_.part):$($_.sec)s" }) -join ' ')
 $all = @($parts | ForEach-Object { $_ })
 Check 'kein Teil leer' (-not @($parts | Where-Object { $_.Count -eq 0 }).Count) (($parts | ForEach-Object { $_.Count }) -join '/')
 Check 'jeder Haken genau einmal' (@($all | Group-Object | Where-Object { $_.Count -gt 1 }).Count -eq 0) (($all | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object Name) -join ',')

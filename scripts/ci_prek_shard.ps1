@@ -119,6 +119,10 @@ $AlsoNeedsEnv = @('shellcheck-full-test')
 $Cores = 4
 $StartupSec = 30
 $SecPerWeight = 0.95
+# Haken ab diesem Gewicht (sie starten Prozess-Schwaerme) laufen in prek gemessen etwa doppelt so lange, wenn mehrere in einem Teil zugleich
+# laufen (vier davon in einem Teil: Faktor 1,5-2,0 gegen die Gewichte). In den 60 Messteilen lag nie mehr als einer in einem Teil, daher kommt
+# hoechstens einer je Teil; die Rechnung des Modells gilt nur in diesem Bereich.
+$HeavyWeight = 150
 if ($Weights) { $Weight | ConvertTo-Json -Compress; exit 0 }
 if ($Shard -notmatch '^([1-9][0-9]*)/([1-9][0-9]*)$' -or [int]$Matches[1] -gt [int]$Matches[2]) { throw "Shard '$Shard' ungueltig (k/n mit 1 <= k <= n)." }
 $k = [int]$Matches[1]; $n = [int]$Matches[2]
@@ -196,7 +200,12 @@ try {
     # Schwerste zuerst. Ein Haken, der einen Teil laut Rechnung nicht verlaengert (er fuellt eine Luecke), kommt in den Teil mit der kleinsten
     # Summe, damit jeder Teil Mitlaeufer hat: ein Teil mit nur einem Haken liefe schneller als gerechnet. Sonst in den Teil mit der kleinsten neuen Zeit.
     foreach ($h in (@($order | Where-Object { $envIds -notcontains $_.Id }) | Sort-Object @{ Expression = 'W'; Descending = $true }, Pos)) {
-        $cand = @(for ($j = 0; $j -lt $n; $j++) {
+        $open = @(0..($n - 1))
+        if ($h.W -ge $HeavyWeight) {
+            $noHeavy = @($open | Where-Object { @($bins[$_].Times | Where-Object { $_ -ge $HeavyWeight }).Count -eq 0 })
+            if ($noHeavy) { $open = $noHeavy }
+        }
+        $cand = @(foreach ($j in $open) {
                 $w = Get-PartWall $bins[$j].KeyArray $bins[$j].TimeArray $h.Key $h.W
                 $fills = ($w - $bins[$j].Wall) -lt 0.5
                 [pscustomobject]@{ J = $j; Class = [int](-not $fills); A = $(if ($fills) { $bins[$j].Sum } else { $w }); B = $bins[$j].Sum }

@@ -61,6 +61,18 @@ $wt = @{}; foreach ($p in ((& $script -Weights | Out-String) | ConvertFrom-Json)
 $listedIds = @($listed | ForEach-Object { $_.id })
 $skipIds = @(((& $script -Elsewhere | Out-String) | ConvertFrom-Json).PSObject.Properties.Name)
 Check 'die Tabelle der Gewichte ist lesbar und nicht leer' ($wt.Count -ge 50) "$($wt.Count)"
+# Mehrere schwere Haken in einem Teil laufen zugleich und bremsen sich (gemessen 1,5-2,0 gegen die Gewichte); die Rechnung des Modells gilt
+# nur mit hoechstens einem je Teil, solange es genug Teile gibt.
+$heavy = [double][regex]::Match([System.IO.File]::ReadAllText($script), '\$HeavyWeight\s*=\s*([0-9]+)').Groups[1].Value
+function Get-CrowdedParts($PartLists, $WeightTable, [double]$Limit) {
+    $out = @(); $i = 0
+    foreach ($ids in $PartLists) { $i++; if (@($ids | Where-Object { $WeightTable.ContainsKey($_) -and $WeightTable[$_] -ge $Limit }).Count -gt 1) { $out += $i } }
+    return $out
+}
+$heavyHooks = @($wt.Keys | Where-Object { $wt[$_] -ge $heavy })
+Check 'die Schwelle fuer schwere Haken ist lesbar' ($heavy -gt 0 -and $heavyHooks.Count -gt 1) "$heavy / $($heavyHooks.Count)"
+Check 'hoechstens ein schwerer Haken je Teil (solange es genug Teile gibt)' ($heavyHooks.Count -gt $n -or -not (Get-CrowdedParts $parts $wt $heavy)) ((Get-CrowdedParts $parts $wt $heavy) -join ',')
+Check 'Gegenprobe: zwei schwere Haken in einem Teil werden gefunden' ((Get-CrowdedParts @(, @($heavyHooks[0], $heavyHooks[1])) $wt $heavy) -contains 1) ''
 $noWeight = Get-UnweightedTestHooks $cfg $listedIds $wt $skipIds
 Check 'jeder Haken, der einen Test startet, hat ein Gewicht' (-not $noWeight) ($noWeight -join ',')
 # Gegenprobe: dieselbe Pruefung muss einen erfundenen Test-Haken ohne Gewicht finden, und mit Gewicht nicht mehr.

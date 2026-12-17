@@ -20,6 +20,11 @@
 # Grund bleibt Text, wie in ui_text_review.ps1; ein Pfeil in Anfuehrungszeichen oder Backticks auch); beginnt der Text nach dem
 # letzten Pfeil mit einem Zustandswort ohne gueltige Form ("-> begründet weil"), ist die Zeile rot. Schluss-Zeilen stehen je in einer Zeile. Funde =
 # Meldungen ohne behoben, Abgelehnt = begruendet, Erledigt = behoben; der Kopf muss genau das sagen (die Session zaehlt nicht, Charta 5).
+# Ein offener Fund einer frueheren Runde (Folge-Lauf, nicht bei plan) wird je Zeile mit "-> begründet aus Vorrunde <stand12>/<nr>: <Grund>"
+# abgelehnt: genau ein Verweis (Stand: erste 12 Zeichen des Belegs, nr: Zeile unter Meldungen: in dessen Ergebnis-Text, ab 1) und ein eigener
+# Grund, nie "5, 7" in einer Zeile. Der Kopf nennt sie in der eigenen Zeile "Abgelehnt aus Vorrunde: <Zahl>" (fehlt sie, 0); die Zahl steht
+# weder in Funde noch in Abgelehnt. Diese Form-Pruefung sieht nur Verweis, Grund und Kopf; ob die Nummer einen offenen Fund der Kette trifft,
+# prueft sprint_evidence.ps1 beim Beleg, ob der Grund stimmt, keine Schranke.
 #
 # Usage: .\scripts\dev\review_form_check.ps1 [-Root <baum>]
 #        .\scripts\dev\review_form_check.ps1 -Ergebnis <datei> -Pruefung <eigene Pruefung>
@@ -79,7 +84,7 @@ function Test-ResultFile([string]$File, [string]$Check) {
     if ($at.Count -ne 1) { Write-Output "Zeile 'Meldungen:' fehlt oder steht doppelt ($($at.Count)): darunter steht je Meldung eine Zeile '- ...'."; Exit-Count 1 }
     if (@($lines | Where-Object { $_ -match '^\s*```' }).Count) { Write-Output "Ergebnis-Datei ohne Code-Block: Die Zeilen mit ``````text im Skill zeigen nur die Form."; Exit-Count 1 }
     for ($i = 0; $i -lt $at[0]; $i++) {
-        if ($lines[$i].Trim() -and $lines[$i] -cnotmatch '^(Stand|Funde|Abgelehnt|Erledigt):') { $fails.Add("Zeile $($i + 1): steht über 'Meldungen:'; dort steht nur der Kopf (Stand, Funde, Abgelehnt, Erledigt), jede Meldung darunter.") }
+        if ($lines[$i].Trim() -and $lines[$i] -cnotmatch '^(Stand|Funde|Abgelehnt|Erledigt|Abgelehnt aus Vorrunde):') { $fails.Add("Zeile $($i + 1): steht über 'Meldungen:'; dort steht nur der Kopf (Stand, Funde, Abgelehnt, Erledigt, Abgelehnt aus Vorrunde), jede Meldung darunter.") }
     }
     $read = Read-SprintFindingLines $lines ($at[0] + 1) $Check
     foreach ($f in $read.Fails) { $fails.Add($f) }
@@ -87,14 +92,19 @@ function Test-ResultFile([string]$File, [string]$Check) {
     $open = @($read.Findings | Where-Object State -EQ 'open').Count
     $rejected = @($read.Findings | Where-Object State -EQ 'rejected').Count
     $done = @($read.Findings | Where-Object State -EQ 'done').Count
-    if ($none -and ($open + $rejected + $done)) { $fails.Add("'Keine Meldung.' steht neben Meldungen; sie steht nur allein unter 'Meldungen:'.") }
-    if (-not $none -and -not ($open + $rejected + $done)) { $fails.Add("Unter 'Meldungen:' steht nichts; ohne Meldung steht dort 'Keine Meldung.'.") }
+    $prior = @($read.Findings | Where-Object State -EQ 'rejectedprev')
+    # Ein Fund einer Vorrunde wird je Verweis einmal abgelehnt; ob die Nummer einen offenen Fund trifft, prueft erst der Beleg (kennt die Kette).
+    foreach ($g in @($prior | Group-Object { "$($_.Ref)/$($_.PrevNo)" } | Where-Object Count -GT 1)) { $fails.Add("Zeile $($g.Group[1].No): Verweis $($g.Name) steht zweimal; je Meldung ein eigener Verweis mit eigenem Grund.") }
+    if ($none -and ($open + $rejected + $done + $prior.Count)) { $fails.Add("'Keine Meldung.' steht neben Meldungen; sie steht nur allein unter 'Meldungen:'.") }
+    if (-not $none -and -not ($open + $rejected + $done + $prior.Count)) { $fails.Add("Unter 'Meldungen:' steht nichts; ohne Meldung steht dort 'Keine Meldung.'.") }
     $funde = $open + $rejected
-    if ($head.Funde -ne $funde -or $head.Abgelehnt -ne $rejected -or $head.Erledigt -ne $done) {
-        $fails.Add("Kopf passt nicht zu den Zeilen: richtig ist Funde: $funde, Abgelehnt: $rejected, Erledigt: $done (Kopf: $($head.Funde), $($head.Abgelehnt), $($head.Erledigt)).")
+    if ($head.Funde -ne $funde -or $head.Abgelehnt -ne $rejected -or $head.Erledigt -ne $done -or $head.AbgelehntVorrunde -ne $prior.Count) {
+        $moreRight = if ($prior.Count -or $head.AbgelehntVorrunde) { ", Abgelehnt aus Vorrunde: $($prior.Count)" }
+        $moreHead = if ($prior.Count -or $head.AbgelehntVorrunde) { ", $($head.AbgelehntVorrunde)" }
+        $fails.Add("Kopf passt nicht zu den Zeilen: richtig ist Funde: $funde, Abgelehnt: $rejected, Erledigt: $done$moreRight (Kopf: $($head.Funde), $($head.Abgelehnt), $($head.Erledigt)$moreHead).")
     }
     foreach ($f in $fails) { Write-Output $f }
-    if (-not $fails.Count) { Write-Output "Ergebnis passt: Funde $funde, Abgelehnt $rejected, Erledigt $done." }
+    if (-not $fails.Count) { Write-Output "Ergebnis passt: Funde $funde, Abgelehnt $rejected, Erledigt $done$(if ($prior.Count) { ", Abgelehnt aus Vorrunde $($prior.Count)" })." }
     Exit-Count $fails.Count
 }
 

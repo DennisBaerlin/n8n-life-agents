@@ -1116,7 +1116,7 @@ repos:
         files: ^scripts/(check_ci_status|dev/watch_bounded|dev/watch_bounded_test|lib/bounded_process)\.ps1$
 
       - id: wait-bound-hook-test
-        # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen, auch nach guard-gate-test (Rangzahl 31), stoert so keine Zeitmessung
+        # startet viele Git-Bash- und PowerShell-Prozesse: allein nach guard-gate-test (Rangzahl 31), stoert so keine Zeitmessung
         priority: 31
         stages: [manual]
         name: wait_bound_hook_test (the lead starts no background watch without a deadline enforced on its own clock - every lock red and green incl. packaging bypasses, session_watch exception, Monitor/ScheduleWakeup, hook failure visible; through the real gate)

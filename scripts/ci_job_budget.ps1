@@ -9,7 +9,7 @@
 # Grenzen (Owner-Entscheid): Warnung ab 5 Min je Job (Ziel), rot ab 10 Min (doppeltes Ziel: Runner schwanken um ~20 %, eine harte
 # 5-Min-Grenze wackelte). Die Parameterliste unten ist die Adresse der Job- und Setup-Grenzen dieses Waechters: scripts/lib/gate_timing.ps1 hat fuer
 # Job-, Setup- und Wanduhr-Grenze keine Standardwerte (scripts/dev/gate_timing_test.ps1 prueft das). Daneben steht -LimitMin 10 als
-# zweite Zahl im eigenen Aufrufer scripts/dev/gate_timing_report.ps1, der Selbsttest scripts/dev/ci_prek_shard_test.ps1 liest die
+# zweite Zahl im Aufrufer scripts/dev/gate_timing_report.ps1. Der Selbsttest scripts/dev/ci_prek_shard_test.ps1 liest die
 # Warngrenze hier. Die Stuecke von free-gates haelt run_free_gates.ps1 statisch klein (Summe der Richtwerte Min).
 # Setup: Warnung ab 120 s, rot ab 300 s (ein Teil-Job mit kaltem Zwischenspeicher liegt gemessen unter 180 s).
 # Usage (CI):  pwsh -File scripts/ci_job_budget.ps1 -Self job-budget       # GITHUB_RUN_ID, GITHUB_REPOSITORY, GITHUB_TOKEN

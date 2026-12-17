@@ -27,7 +27,7 @@ Check 'die Warngrenze des Job-Waechters ist lesbar und ci.yml ruft ihn ohne eige
 $model = @((& $script -Shard "1/$n" -Model | Out-String).Trim() | ConvertFrom-Json)
 Check "das Modell nennt $n Teile" ($model.Count -eq $n) "$($model.Count)"
 $over = @($model | Where-Object { $_.sec -gt $warnMin * 60 })
-Check "kein Teil liegt laut Modell ueber $warnMin min" (-not $over -and $model.Count -gt 0) ((($model | ForEach-Object { "$($_.part):$($_.sec)s" }) -join ' ') + '; ehrliche Auswege: einen Haken schneller machen oder einen Teil mehr in der Matrix von ci.yml')
+Check "kein Teil liegt laut Modell ueber $warnMin min" (-not $over -and $model.Count -gt 0) ((($model | ForEach-Object { "$($_.part):$($_.sec)s" }) -join ' ') + '; das Modell sinkt, wenn ein Haken nach neuer Messung leichter wird oder die Matrix von ci.yml einen Teil mehr hat')
 $all = @($parts | ForEach-Object { $_ })
 Check 'kein Teil leer' (-not @($parts | Where-Object { $_.Count -eq 0 }).Count) (($parts | ForEach-Object { $_.Count }) -join '/')
 Check 'jeder Haken genau einmal' (@($all | Group-Object | Where-Object { $_.Count -gt 1 }).Count -eq 0) (($all | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object Name) -join ',')

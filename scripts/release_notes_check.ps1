@@ -2,6 +2,9 @@
 # release_notes_check.ps1 - prueft den Text einer Version (docs/releases/<tag>.md, wird die Tag-Nachricht), bevor das Tag
 # entsteht (ein von CI abgelehntes Tag verbraucht die Versionsnummer: Tags sind per Ruleset unverrueckbar). Aufrufer: der Job
 # overview in version.yml (scripts/release_overview.ps1) und release.yml; es ist die einzige Fassung der Regel.
+# Am Rechner schreibt die Pruefung von docs/releases/<tag>.md nebenbei docs/releases/<tag>.paid.json mit (Datum des letzten Laufs
+# je bezahlter Suite, ueber release_overview.ps1 -RecordPaidRuns) und nennt den Pfad: Die Datei kommt mit dem Versions-Text nach
+# main. Nicht auf GitHub, nicht mit -Print oder -NoRecord, nicht fuer eine Version, deren Marke es schon gibt.
 #
 # Regel (Gegenstueck zur Anzeige: core.fn_release_intro(body, lang), die Update-Karte im Chat):
 #   - Einleitungsabsatz (englisch, = Kurzfassung fuer 'en'): vorhanden, <= 300 Zeichen, ohne '<!--'.
@@ -16,13 +19,15 @@
 #
 # Usage:
 #   .\scripts\release_notes_check.ps1 -File docs/releases/v0.58.0.md   # vor der Anfrage mit dem Text der Version
+#   .\scripts\release_notes_check.ps1 -File <datei> -NoRecord           # nur pruefen, nichts mitschreiben
 #   .\scripts\release_notes_check.ps1 -File <datei> -Print de           # nur die bereinigte Kurzfassung ausgeben (en = Intro)
 #   -Manifest <pfad> ersetzt das Core-Manifest als Sprachquelle (Default packages/core/manifest.json).
-# Exit-Code: 0 = in Ordnung, 1 = Regel verletzt (deutsche Meldung samt Beispiel).
+# Exit-Code: 0 = in Ordnung, 1 = Regel verletzt (deutsche Meldung samt Beispiel); das Mitschreiben aendert ihn nicht.
 param(
     [Parameter(Mandatory = $true)][string]$File,
     [string]$Print,
-    [string]$Manifest
+    [string]$Manifest,
+    [switch]$NoRecord
 )
 
 $ErrorActionPreference = 'Stop'
@@ -138,7 +143,25 @@ if ($errors.Count -gt 0) {
     foreach ($e in $errors) { Write-Host "  - $e" }
     Write-Host ''
     Write-Host $example
-    exit 1
+} else {
+    Write-Host "release_notes_check: in Ordnung (Sprachen: $($langs -join ', '))."
 }
-Write-Host "release_notes_check: in Ordnung (Sprachen: $($langs -join ', '))."
-exit 0
+$code = [int]($errors.Count -gt 0)
+
+# Mitgeschrieben wird nur fuer einen Versions-Text im eigenen Checkout; auf GitHub gibt es keine Liste bezahlter Laeufe. Wann nicht
+# geschrieben wird (schon veroeffentlichte Version, keine Liste), entscheidet release_overview.ps1.
+$notesDir = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../docs/releases'))
+$notesFile = Get-Item -LiteralPath $File
+$versionText = $notesFile.Name -match '^v\d.*\.md$' -and $notesFile.Directory.Name -eq 'releases' -and $notesFile.Directory.Parent.Name -eq 'docs'
+if ($versionText -and -not $NoRecord -and $env:GITHUB_ACTIONS -ne 'true') {
+    $skip = ''
+    if ($notesFile.DirectoryName -ne $notesDir) { $skip = "die Datei liegt nicht in $notesDir" }
+    else {
+        try {
+            & (Join-Path $PSScriptRoot 'release_overview.ps1') -Version $notesFile.BaseName -RecordPaidRuns
+            if ($LASTEXITCODE -ne 0) { $skip = 'Grund steht darueber; die Text-Pruefung gilt trotzdem' }
+        } catch { $skip = "das Aufzeichnen ist gescheitert: $($_.Exception.Message)" }
+    }
+    if ($skip) { Write-Host "release_notes_check: bezahlte Laeufe nicht mitgeschrieben ($skip)." }
+}
+exit $code

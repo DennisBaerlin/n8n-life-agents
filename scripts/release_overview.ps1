@@ -7,21 +7,62 @@
 #   4. Pflicht-Laeufe: ci, free-gates und genericity je ein voller gruener Lauf auf diesem Stand oder einem Commit mit demselben Baum
 #      (Get-ReleaseVerdicts in scripts/lib/ci_wait.ps1, dieselbe Rechnung wie scripts/dev/release_ready.ps1). Urteile:
 #      scripts/lib/release_overview.ps1.
+#   5. Bezahlte Tests: Die Zusammenfassung zeigt je Suite den letzten Lauf aus docs/releases/<version>.paid.json. Die Datei ist eine
+#      Angabe vom Rechner der Leitung (GitHub sieht dessen Listen nicht); fehlt sie, sagt die Seite das, gesperrt wird nicht.
 # Aufruf (nur in GitHub Actions, GITHUB_TOKEN mit actions: read, GITHUB_REPOSITORY):
 #   ./scripts/release_overview.ps1 -Version v0.58.0 -Prerelease false -Sha <commit> [-Summary <datei>]
 # Exit 0 = freigabefaehig, 1 = nicht (Gruende in der Ausgabe und in der Zusammenfassung).
+# Am Rechner, vor der Anfrage mit dem Text der Version: sammelt aus .local/llm_cost_log.jsonl aller Arbeitsordner und schreibt
+# docs/releases/<version>.paid.json (je Suite nur das Datum) in diesen Ordner; die Datei kommt in derselben Anfrage nach main wie
+# <version>.md. Eine vorhandene Datei behaelt je Suite den spaeteren Tag. scripts/release_notes_check.ps1 ruft diesen Weg beim
+# Pruefen des Versions-Texts selbst.
+#   .\scripts\release_overview.ps1 -Version v0.58.0 -RecordPaidRuns
+# Exit 0 = geschrieben, 1 = nichts geschrieben (keine Liste, ungueltige oder schon veroeffentlichte Version, vorhandene Datei
+# nicht lesbar).
+[CmdletBinding(DefaultParameterSetName = 'Check')]
 param(
     [Parameter(Mandatory)][string]$Version,
-    [Parameter(Mandatory)][string]$Prerelease,
-    [Parameter(Mandatory)][string]$Sha,
-    [string]$Summary
+    [Parameter(Mandatory, ParameterSetName = 'Check')][string]$Prerelease,
+    [Parameter(Mandatory, ParameterSetName = 'Check')][string]$Sha,
+    [Parameter(ParameterSetName = 'Check')][string]$Summary,
+    [Parameter(Mandatory, ParameterSetName = 'Record')][switch]$RecordPaidRuns
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'lib/release_overview.ps1')
-. (Join-Path $PSScriptRoot 'lib/github_runs.ps1')
+$paidFile = Join-Path $RepoRoot 'docs/releases' "$Version.paid.json"
 
+if ($RecordPaidRuns) {
+    . (Join-Path $PSScriptRoot 'lib/sprint_end_data.ps1')
+    $null = Get-ReleaseTagKind $Version   # wirft bei falscher Form, bevor sie zum Dateinamen wird
+    # Eine Datei zu einer veroeffentlichten Version truege spaetere Laeufe.
+    & git -C $RepoRoot rev-parse -q --verify "refs/tags/$Version" *> $null
+    if ($LASTEXITCODE -eq 0) {
+        [Console]::Error.WriteLine("Die Version $Version gibt es schon; nichts geschrieben.")
+        exit 1
+    }
+    # Jeder Lauf schreibt in den Ordner, aus dem er startete.
+    $logs = @(Get-SprintEndAllWorktrees $RepoRoot | ForEach-Object { Join-Path $_.Path '.local/llm_cost_log.jsonl' } | Where-Object { Test-Path -LiteralPath $_ })
+    if (-not $logs.Count) {
+        [Console]::Error.WriteLine('Keine Liste bezahlter Läufe gefunden (.local/llm_cost_log.jsonl in keinem Arbeitsordner); nichts geschrieben.')
+        exit 1
+    }
+    $record = New-PaidRunRecord @($logs | ForEach-Object { [System.IO.File]::ReadAllLines($_) }) (Get-Date)
+    $old = Read-PaidRunRecord $paidFile
+    if ($old.State -eq 'unreadable') {
+        [Console]::Error.WriteLine("Die vorhandene Datei $paidFile ist nicht lesbar; erst reparieren oder entfernen, nichts geschrieben.")
+        exit 1
+    }
+    if ($old.State -eq 'ok') { $record = Merge-PaidRunRecord $record $old.Record }
+    New-Item -ItemType Directory -Force (Split-Path $paidFile) | Out-Null
+    [System.IO.File]::WriteAllText($paidFile, ((ConvertTo-Json $record -Depth 5) + "`n").Replace("`r`n", "`n"), [System.Text.UTF8Encoding]::new($false))
+    Write-Host (Format-PaidRunSection (Read-PaidRunRecord $paidFile) $Version)
+    Write-Host "`nGeschrieben: $paidFile (in derselben Anfrage nach main wie docs/releases/$Version.md)."
+    exit 0
+}
+
+. (Join-Path $PSScriptRoot 'lib/github_runs.ps1')
 $problems = @(Get-VersionInputProblems $Version $Prerelease)
 $rows = @()
 if (-not $problems.Count) {
@@ -32,7 +73,7 @@ if (-not $problems.Count) {
     $notesExist = Test-Path -LiteralPath $notes
     $problems += @(Get-ReleaseStateProblems $Version $Sha $head $tagExists $notesExist)
     if ($notesExist) {
-        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'release_notes_check.ps1') -File $notes
+        & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'release_notes_check.ps1') -File $notes -NoRecord
         if ($LASTEXITCODE -ne 0) { $problems += "Der Text der Version (docs/releases/$Version.md) passt nicht zur Regel der Update-Karte (Einzelheiten im Protokoll des Jobs)." }
     }
     $tree = ([string](& git -C $RepoRoot rev-parse "$Sha^{tree}")).Trim()
@@ -42,8 +83,13 @@ if (-not $problems.Count) {
     $rows = @($res.Rows); $problems += @($res.Problems)
 }
 
-# Bezahlte Tests fehlen hier noch; wann sie kommen, sagt der backlog-Ausloeser von config/process.json release.2.
-$text = Format-ReleaseOverview $Version $Sha $rows $problems 'Bezahlte Tests zeigt diese Übersicht noch nicht.'
+$paid = Read-PaidRunRecord $paidFile
+if ($paid.State -ne 'ok') {
+    # Der Befehl steht in der Warnung fuer die Leitung, nicht auf der Seite, die der Owner liest.
+    Write-Host ("::warning::Angabe zu den bezahlten Tests fehlt oder ist nicht lesbar (docs/releases/$Version.paid.json). Die Leitung erzeugt sie mit " +
+        ".\scripts\release_overview.ps1 -Version $Version -RecordPaidRuns und bringt sie mit dem Text der Version nach main.")
+}
+$text = Format-ReleaseOverview $Version $Sha $rows $problems (Format-PaidRunSection $paid $Version)
 Write-Host $text
 if ($Summary) { Add-Content -LiteralPath $Summary -Value $text -Encoding utf8 }
 if ($problems.Count) { foreach ($p in $problems) { Write-Host "::error::$p" }; exit 1 }

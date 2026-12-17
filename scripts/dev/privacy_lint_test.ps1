@@ -303,16 +303,38 @@ Assert-Lint 'Korpus: dieselben Funde wie der Einzel-Teilstring-Weg' $false (& $s
 Assert-Lint 'Korpus: dieselben Funde mit LC_ALL=C' $false (& $same $viaPcreC $viaPcre)
 # Selbstprobe: liest PCRE einen aktiven Begriff anders als .NET (hier simuliert: das Muster kennt 'Zauberwort' nicht), faellt der Lauf auf
 # den alten Weg zurueck und meldet den Fund trotzdem; die Ausgabe nennt weder Begriff noch Zeile der Probe, die Temp-Datei ist weg.
-$tmpBefore = @(Get-ChildItem ([System.IO.Path]::GetTempPath()) -Directory -Filter 'plp_*' -ErrorAction SilentlyContinue).Count
-$viaProbe = Get-CorpusFinds $r @{ PRIVACY_LINT_TEST_PCRE_DROP = 'Zauberwort' }
-Assert-Lint 'Selbstprobe: abweichend gelesener Begriff erzwingt den Rueckfall, alle Funde bleiben' $false (& $same $viaProbe $expectedFinds)
-$probeOut = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $r 'scripts\privacy_lint.ps1') 2>&1 | ForEach-Object { "$_" })
-Assert-Lint 'Selbstprobe: ohne Abweichung kein Rueckfall-Hinweis' $false $(if (@($probeOut | Where-Object { $_ -match 'Selbstprobe fehlgeschlagen' }).Count -eq 0) { 0 } else { 1 })
-$env:PRIVACY_LINT_TEST_PCRE_DROP = 'Zauberwort'
-$dropOut = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $r 'scripts\privacy_lint.ps1') 2>&1 | ForEach-Object { "$_" })
-Remove-Item Env:PRIVACY_LINT_TEST_PCRE_DROP
-Assert-Lint 'Selbstprobe: Rueckfall wird gemeldet, ohne Begriff in der Ausgabe' $false $(if (@($dropOut | Where-Object { $_ -match 'Selbstprobe fehlgeschlagen, alter Weg' }).Count -eq 1 -and @($dropOut | Where-Object { $_ -match 'Zauberwort' }).Count -eq 0) { 0 } else { 1 })
-Assert-Lint 'Selbstprobe: keine Temp-Datei mit Begriffen bleibt liegen' $false $(if (@(Get-ChildItem ([System.IO.Path]::GetTempPath()) -Directory -Filter 'plp_*' -ErrorAction SilentlyContinue).Count -le $tmpBefore) { 0 } else { 1 })
+# Gezaehlt wird in einem eigenen Temp-Ordner (TEMP/TMP/TMPDIR zeigen waehrend der Probe dorthin): im gemeinsamen Temp-Ordner des Runners
+# stuenden auch die plp_-Ordner eines gleichzeitig laufenden privacy_lint eines anderen Hakens, und die Probe waere zufaellig rot.
+function Get-PlpCount { @(Get-ChildItem ([System.IO.Path]::GetTempPath()) -Directory -Filter 'plp_*' -ErrorAction SilentlyContinue).Count }
+$sharedTmp = [System.IO.Path]::GetTempPath()
+$ownTmp = Join-Path $sharedTmp ('plt_tmp_' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+$foreignTmp = Join-Path $sharedTmp ('plp_' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force $ownTmp | Out-Null
+$savedTmp = @{}
+foreach ($k in 'TEMP', 'TMP', 'TMPDIR') { $savedTmp[$k] = [Environment]::GetEnvironmentVariable($k) }
+try {
+    foreach ($k in $savedTmp.Keys) { Set-Item "Env:$k" $ownTmp }
+    # Der fremde Ordner liegt im gemeinsamen Temp-Ordner, solange die Probe laeuft: der Zaehler im eigenen sieht ihn nicht.
+    New-Item -ItemType Directory -Force $foreignTmp | Out-Null
+    $tmpBefore = Get-PlpCount
+    $viaProbe = Get-CorpusFinds $r @{ PRIVACY_LINT_TEST_PCRE_DROP = 'Zauberwort' }
+    Assert-Lint 'Selbstprobe: abweichend gelesener Begriff erzwingt den Rueckfall, alle Funde bleiben' $false (& $same $viaProbe $expectedFinds)
+    $probeOut = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $r 'scripts\privacy_lint.ps1') 2>&1 | ForEach-Object { "$_" })
+    Assert-Lint 'Selbstprobe: ohne Abweichung kein Rueckfall-Hinweis' $false $(if (@($probeOut | Where-Object { $_ -match 'Selbstprobe fehlgeschlagen' }).Count -eq 0) { 0 } else { 1 })
+    $env:PRIVACY_LINT_TEST_PCRE_DROP = 'Zauberwort'
+    $dropOut = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $r 'scripts\privacy_lint.ps1') 2>&1 | ForEach-Object { "$_" })
+    Remove-Item Env:PRIVACY_LINT_TEST_PCRE_DROP
+    Assert-Lint 'Selbstprobe: Rueckfall wird gemeldet, ohne Begriff in der Ausgabe' $false $(if (@($dropOut | Where-Object { $_ -match 'Selbstprobe fehlgeschlagen, alter Weg' }).Count -eq 1 -and @($dropOut | Where-Object { $_ -match 'Zauberwort' }).Count -eq 0) { 0 } else { 1 })
+    Assert-Lint 'Selbstprobe: keine Temp-Datei mit Begriffen bleibt liegen' $false $(if ((Get-PlpCount) -le $tmpBefore) { 0 } else { 1 })
+    Assert-Lint 'Selbstprobe: ein fremder plp_-Ordner im gemeinsamen Temp-Ordner stoert nicht' $false $(if ((Test-Path -LiteralPath $foreignTmp) -and (Get-PlpCount) -le $tmpBefore) { 0 } else { 1 })
+    # Gegenprobe: ein liegen gebliebener Ordner im eigenen Temp-Ordner macht den Zaehler rot.
+    New-Item -ItemType Directory -Force (Join-Path $ownTmp ('plp_' + [guid]::NewGuid().ToString('N'))) | Out-Null
+    Assert-Lint 'Selbstprobe: ein liegen gebliebener plp_-Ordner im eigenen Temp-Ordner wird gefunden' $true $(if ((Get-PlpCount) -le $tmpBefore) { 0 } else { 1 })
+}
+finally {
+    foreach ($k in $savedTmp.Keys) { Set-Item "Env:$k" $savedTmp[$k] }
+    Remove-Item -LiteralPath $foreignTmp, $ownTmp -Recurse -Force -ErrorAction SilentlyContinue
+}
 Remove-TestRepo $r
 
 Write-Host 'privacy_lint_test: owner_fact_lint'

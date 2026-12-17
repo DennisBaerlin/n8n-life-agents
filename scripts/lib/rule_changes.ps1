@@ -177,7 +177,7 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
 }
 
 # Ein `git fetch` fuer Get-RulePullHead (Standard von -Fetch; im Test ersetzt): $GitArgs = origin plus Kennung oder Refspec.
-# -> @{ Ok; Message } mit Exit-Code und Fehlertext von git.
+# -> @{ Ok; Message } mit Exit-Code und der letzten nichtleeren Fehlerzeile von git.
 function Invoke-RuleGitFetch([string[]]$GitArgs) {
     $out = @(& git fetch --quiet --no-tags @GitArgs 2>&1 | ForEach-Object { "$_" } | Where-Object { $_.Trim() })
     return [pscustomobject]@{ Ok = ($LASTEXITCODE -eq 0); Message = "exit ${LASTEXITCODE}: $(if ($out.Count) { $out[-1] })" }
@@ -188,7 +188,7 @@ function Invoke-RuleGitFetch([string[]]$GitArgs) {
 # mit Vergleich des Verweises gegen $HeadSha: Einmal hat GitHub den Verweis nicht angelegt (Ursache unbekannt); ob es bei einer Fork-Anfrage die
 # nackte Kennung herausgibt, ist nicht belegt. Beide Wege zweimal, dazwischen $PauseSeconds Pause. Eine eigene Schleife statt
 # Invoke-CiRetry: ci_retry.ps1 traegt auch Docker-Funktionen, ci_hub_lint hielte den Job dann fuer einen Docker-Job. Die Meldung nennt
-# je Weg nur Tatsachen (Exit-Code, Fehlertext von git als druckbares ASCII, gekuerzt: er steht in Summary und Log).
+# je Weg nur Tatsachen (Exit-Code, letzte Fehlerzeile von git als druckbares ASCII, gekuerzt: sie steht in Summary und Log).
 function Get-RulePullHead([string]$Number, [string]$HeadSha, [scriptblock]$Fetch, [double]$PauseSeconds = 5) {
     if (-not $Fetch) { $Fetch = { param([string[]]$A) Invoke-RuleGitFetch $A } }
     $why = ''

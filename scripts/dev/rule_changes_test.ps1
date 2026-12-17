@@ -338,6 +338,8 @@ try {
         $script:fetchLog = [System.Collections.Generic.List[string]]::new()
         $saidDead = @(& { $script:deadR = Invoke-RuleCheck -Repo 'example/repo' -Number '24' -HeadSha ('f' * 40) -CheckRunId '4275' -Patch $patch -PauseSeconds 0 -Fetch $deadFetch } 6>&1 | ForEach-Object { "$_" -split "`n" })
         $deadLog = ($script:fetchLog -join ',')
+        # Echter Fehlschlag von git: Exit-Code und eine einzige Zeile.
+        $realFail = Invoke-RuleGitFetch @('origin', ('0' * 40))
     } finally { Pop-Location }
     # Fremde Zeilen mit :: stehen im Log nur zwischen stop-commands und dem Token dieses Laufs; davor nur die eigene Annotation.
     $cmd = @($saidErr | Where-Object { $_.StartsWith('::') })
@@ -425,6 +427,7 @@ try {
         $otherRedR.R.Summary -match 'is now [0-9a-f]{40} instead of [0-9a-f]{40}') "$($otherRedR.Log) $($otherRedR.R.Summary)"
     Check 'fetch_ref_other_state_commit_id_present' ($otherIdR.R.Conclusion -eq 'success' -and $otherIdR.R.Zone -ceq 'CLAUDE.md' -and $otherIdR.Log -ceq 'id') "$($otherIdR.Log) $($otherIdR.R.Summary)"
     # Zweiter Versuch: Der erste Durchgang scheitert an beiden Wegen, der zweite holt per Kennung (drei Aufrufe).
+    Check 'fetch_git_failure_is_one_line' (-not $realFail.Ok -and $realFail.Message -cmatch '^exit [1-9][0-9]*: \S[^\r\n]*$') $realFail.Message
     Check 'fetch_second_attempt' ($flakyR.R.Conclusion -eq 'success' -and $flakyR.Log -ceq 'id,ref,id') "$($flakyR.Log) $($flakyR.R.Summary)"
     Check 'kopf_nicht_ausgecheckt' ("$(& git -C $main rev-parse HEAD)".Trim() -ne $head) $null
 } finally { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }

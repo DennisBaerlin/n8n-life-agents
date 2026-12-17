@@ -13,7 +13,7 @@ Ziel: Die Agent-Tests prüfen das, was im Alltag tatsächlich schiefgeht. Ein Te
 
 - Rot heißt: den Code reparieren, oder der Fall ist nachweislich veraltet und dein Vorschlag nennt die Begründung.
 - **Bezahlte Suiten nur empfehlen.** Der Hook sperrt jeden Shell-Befehl, in dem der Dateiname einer Suite steht, auch `grep`/`cat`: Suite-Dateien nur mit Read/Grep/Glob öffnen und den Dateinamen auch in Commit-Messages, Notizen und Befehlen vermeiden („die Routing-Suite“, „der Bewerter“). Empfehlung mit exaktem Kommando (Tabelle `docs/reference/tests.md`, auch `scripts/llm_suite_advice.ps1`); starten tut sie der Owner oder die Sprint-Leitung.
-- **Gratis-Läufe auf GitHub (Charta 14):** Lokal nur `db_test.ps1 -Filter` für die eigenen Dateien. Mock-LLM-Tier und freie Gates laufen auf GitHub, auch einzeln: `.\scripts\dev\workflow_run.ps1 -Workflow free-gates -Ref <branch> -Field suites=<suite>`; den Branch lädt nur die Sprint-Leitung hoch, also den Lauf bei ihr anfordern. Ein lokaler voller Lauf nur auf Owner-Wort.
+- **Gratis-Läufe auf GitHub (Charta 14):** Mock-LLM-Tier und freie Gates laufen auf GitHub, auch einzeln: `.\scripts\dev\workflow_run.ps1 -Workflow free-gates -Ref <branch> -Field suites=<suite>`; den Branch lädt nur die Sprint-Leitung hoch, also den Lauf bei ihr anfordern.
 - Pro Fall muss klar sein, welche Regression er fangen würde.
 
 ## 2. Befunde sammeln (nur lesen)
@@ -29,16 +29,13 @@ Halte je Befund in einem Satz fest: Nutzer-Äußerung (sinngemäß), erwartetes 
 
 ## 3. Bestand prüfen
 
-Für jede Datei im Umfang (`tests/agent/<pkg>/*_cases.json`, `tests/agent/cross/*`, `tests/fixtures/fixtures.json`, `tests/mock_llm/scenarios.json`; Zählungen immer per `(Get-Content … | ConvertFrom-Json).Count`, nie hartcodiert in Doku):
+Für jede Datei im Umfang (`tests/agent/<pkg>/*_cases.json`, `tests/agent/cross/*`, `tests/fixtures/fixtures.json`, `tests/mock_llm/scenarios.json`; Zählungen immer per `(Get-Content … | ConvertFrom-Json).Count`):
 
 | Prüfung | Frage | Konsequenz |
 |---|---|---|
 | Tool existiert | Gibt es `expected_tool` noch (`packages/<pkg>/build/workflows/tools/<tool>.ps1`)? | Weg oder umbenennen |
-| Args aktuell | `expected_tool_args`-Feldnamen = `Build-Trigger`/`$fromAI`-Namen des Tools? | angleichen; dynamische Werte (IDs) nicht asserten |
+| Konventionen | Hält der Fall die Regeln aus `tests/CLAUDE.md`: *Agent-/Orchestrator-Tiers* (`expected_tool_args`-Feldnamen = `Build-Trigger`/`$fromAI`-Namen), *Golden-Cases* (self-contained mit neuen Namen; `set_*`/`close_*`/`delete_*` nur mit dauerhafter Entität), *Flakiness + Quarantäne* (Rubric auf Output-Substanz)? | angleichen, umschreiben oder durch DB-Test + E2E ersetzen |
 | Prompt-Pflicht | Verlangt der Fall etwas, das der Prompt/die Tool-Description/das Manifest heute **anders** regelt (Regel umgedreht, Tool entfernt, „Not yet available“-Liste gekürzt)? | Fall oder `expected_behavior` anpassen; Notiz mit Datum |
-| Rubric-Qualität | Prüft die Rubric **Output-Substanz** (Antwort nennt Saldo, fragt nach Zinssatz) statt `read_tools`? Der Action-Log ist unvollständig. | umschreiben |
-| Fixture-Defekt | `set_*`/`close_*`/`delete_*` als Routing-Golden ohne dauerhafte Entität? | durch DB-Test + E2E ersetzen (`tests/CLAUDE.md` *Golden-Cases*) |
-| Self-contained | `create_*` mit **neuen** Namen, sonst fragt der Agent nach (Dedup-Treffer ⟹ FAIL)? | Namen erfinden |
 | Mock-Szenario | Hat jeder Golden ein Szenario in `tests/mock_llm/scenarios.json` mit allen Pflicht-`$fromAI`-Feldern? | `mock_lint.ps1` prüft es |
 | Quarantäne | `quarantined: true` ohne Grund/Re-Evaluierungs-Trigger? Trigger erfüllt? | Grund nachtragen oder wieder scharf schalten |
 | Doppelung | Prüfen zwei Fälle dieselbe Eigenschaft? | einen streichen |
@@ -51,7 +48,7 @@ Für jede Datei im Umfang (`tests/agent/<pkg>/*_cases.json`, `tests/agent/cross/
 - Wähle die billigste Schicht, die den Fehler fängt (Root-`CLAUDE.md` *Testing*): Daten-Korrektheit ⟹ DB-Test `tests/db/<pkg>/test_fn_*.sql` (hart, gratis, bevorzugt); Routing/Prompt ⟹ Golden-Case + Mock-Szenario; Schreib-Schema/Payload ⟹ E2E-Case; mehrere Gesprächsrunden ⟹ `multiturn_cases.json`; Injection/Excessive Agency ⟹ `security_cases.json`.
 - Golden: `id` fortlaufend aus dem Bestand ablesen (nicht raten), `name`, `task` (so formuliert, wie ein Laie schreibt, mit der Mehrdeutigkeit des Befunds), `chat_id`, `expected_tool` (oder `null` bei „kein Write“), `expected_behavior` als Rubric, `notes` mit Datum und Befund in einem Satz (erfunden).
 - E2E: Ein Fall mit `setup_sql` bekommt ein `precondition_sql`, das den Zustand belegt, den seine Rubrik voraussetzt (Mechanik → `docs/reference/tests.md`); der gratis Mock-Lauf prüft es, bevor der bezahlte Lauf Geld kostet.
-- Wurde der Befund durch einen Fix behoben, gehört der Test zum Fix (rot vor grün). Liegt der Fix außerhalb deiner Dateien: Test als `quarantined` mit Trigger „bis Fix X“ ablegen und den Fund melden.
+- Liegt der Fix des Befunds außerhalb deiner Dateien: Test als `quarantined` mit Trigger „bis Fix X“ ablegen und den Fund melden.
 - Die Bewerter-Eichung (`tests/agent/cross/judge_labels.json`, Agreement/Kappa) nur ändern, wenn sich Bewerter-Modell oder Rubric-Stil ändert; eine neue Kalibrierung ist ein bezahlter Lauf ⟹ empfehlen, nicht starten.
 
 ## 5. Läufe und Einordnung

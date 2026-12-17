@@ -107,6 +107,10 @@ try {
     Assert-That ($o -match 'neu abgelehnt: 1') "Bibliothek per Dot-Sourcing liest: Ausschnitt da ($(& $flat $o))"
     $o = & $probe @{ $guard = $allow } @{ $guard = $called; 'scripts/lib/probe_call.ps1' = "param(`$Json)`n    $body`n" }  # lint-ignore: Datei nur im Wegwerf-Repo
     Assert-That ($o -match 'neu abgelehnt: 1') "aufgerufenes Skript liest: Ausschnitt da ($(& $flat $o))"
+    # Exit ungleich 0 ohne Ausnahme: der Verteiler sperrt dann, die Probe zaehlt es als Absturz und als Unterschied.
+    $o = & $probe @{ $guard = $allow } @{ $guard = "param(`$Json)`nexit 1`n" }
+    Assert-That ($o -match '1 verschieden' -and $o -match 'alt gesperrt 0, abgestuerzt 0; neu gesperrt 0, abgestuerzt 1') "exit 1 zaehlt als Absturz ($(& $flat $o))"
+    # Zuletzt: HEAD des Wegwerf-Repos ist danach die durchlassende Fassung, die Faelle darunter setzen das voraus.
     $o = & $probe @{ $guard = $reads } @{ $guard = $allow }
     Assert-That ($o -match 'neu durchgelassen: 1') "nur die alte Fassung liest: Ausschnitt da ($(& $flat $o))"
 
@@ -126,6 +130,18 @@ try {
     Assert-That ($t10 -and $t10.N -eq 10 -and $t10.Median -eq 5.5 -and $t10.P90 -eq 9 -and $t10.SumSec -eq 0.055) "Zeit 1..10: Median 5,5, langsamstes Zehntel ab 9, Summe 0,055 s ($($t10 | ConvertTo-Json -Compress))"
     Assert-That ($t1 -and $t1.N -eq 1 -and $t1.Median -eq 7 -and $t1.P90 -eq 7) 'Zeit eines Aufrufs: Median und Zehntel gleich'
     Assert-That ($t0 -and $t0.N -eq 0 -and $null -eq $t0.Median) 'Zeit ohne Aufruf: keine Zahl'
+    # Dateien einer Sperre: $PSScriptRoot und $repo werden aufgeloest; ein Dot-Source ueber eine andere Variable bricht ab, statt
+    # still herauszufallen (der Vermerk buergte sonst nicht fuer diese Datei).
+    $hfAst = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Get-HookFiles' }, $true)
+    if ($hfAst) { . ([scriptblock]::Create($hfAst.Extent.Text)) }
+    $hfRoot = Join-Path $tmp 'hookfiles'
+    foreach ($f in @{ 'h/a.ps1' = ". (Join-Path `$PSScriptRoot 'b.ps1')`n. (Join-Path `$repo 'lib/c.ps1')`n"; 'h/b.ps1' = "x`n"; 'lib/c.ps1' = "x`n"; 'h/d.ps1' = "`$lib = 'lib'`n. (Join-Path `$lib 'c.ps1')`n" }.GetEnumerator()) {
+        $p = Join-Path $hfRoot $f.Key; New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null; [IO.File]::WriteAllText($p, $f.Value)
+    }
+    $hf = if ($hfAst) { @(Get-HookFiles $hfRoot 'h/a.ps1') }
+    Assert-That (($hf -join ',') -eq 'h/a.ps1,h/b.ps1,lib/c.ps1') "Dateien einer Sperre ueber `$PSScriptRoot und `$repo ($($hf -join ','))"
+    $threw = $false; try { if ($hfAst) { Get-HookFiles $hfRoot 'h/d.ps1' | Out-Null } } catch { $threw = $_.Exception.Message -match '\$lib' }
+    Assert-That $threw 'Dot-Source ueber eine andere Variable: Abbruch mit ihrem Namen'
     Assert-That ($stateCopy.Count -and -not @($stateCopy | Where-Object { $_ -match '(?i)(^|/)\.env|proxmox|\.pem$|\.key$|ssh' }).Count) 'Kopier-Liste ohne .env, Proxmox-Dateien und Schluessel'
     Assert-That (-not @($stateCopy | Where-Object { $_ -match '^\.local/\*|^\.local/?$|\*\*' }).Count) 'Kopier-Liste ohne Platzhalter ueber .local'
     Assert-That ($notRep -and -not @($adapters.Keys | Where-Object { -not $notRep.Contains($_) }).Count) 'jede Sperre hat eine Zeile "nicht nachgestellt"'
@@ -185,9 +201,11 @@ $r.schalter = if (Get-TestOnlySwitchReason -Switch 'Probe' -MainRoot $main -Scri
 [IO.File]::AppendAllText((Join-Path $main '.claude/sprint/lead.json'), "probe`n")
 [IO.File]::AppendAllText('__MARKER__', ($r | ConvertTo-Json -Compress) + "`n")
 [IO.File]::AppendAllText('__SELF__', "# waehrend der Probe geaendert`n")
+[IO.File]::AppendAllText($PSCommandPath, "# im Klon geaendert`n")
 '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"PROBE: Quarkwiese42 __USERPATH__"}}'
 '@
-        # __SELF__: die Sperre aendert waehrend der Probe ihre Datei im echten Arbeitsbaum; der Vermerk gilt dem geprobten Stand.
+        # __SELF__ und $PSCommandPath: die Sperre aendert waehrend der Probe ihre Datei im echten Arbeitsbaum und im Klon; der Vermerk
+        # gilt dem geprobten Stand.
         $guardPath = Join-Path $sandbox $guard
         $outwardText = $outward.Replace('__MARKER__', $marker).Replace('__USERPATH__', $userPathJson).Replace('__SELF__', $guardPath)
         & $write $guard $outwardText

@@ -120,9 +120,10 @@ function Get-MainRoot([string]$From) { return Split-Path -Parent ((git -C $From 
 function Get-RepoRoot([string]$From) { return (git -C $From rev-parse --show-toplevel).Trim() }
 
 # Dateien einer Sperre: das Skript und rekursiv alles, was es per `. (Join-Path $<var> '...')` laedt, auch hinter `try {` oder `;`
-# (Pfade relativ zum Repo): $PSScriptRoot relativ zum Ordner der Datei, jede andere Variable (enforce_owner_rules laedt ueber $repo)
-# relativ zum Ordner der Datei und zum Repo; was es dort nicht gibt, faellt weg. -AllRefs folgt zusaetzlich jedem
-# `Join-Path $<var> '...ps1'` (aufgerufene Skripte), relativ zum Ordner der Datei und zum Repo.
+# (Pfade relativ zum Repo): $PSScriptRoot relativ zum Ordner der Datei, $repo (enforce_owner_rules) relativ zum Ordner der Datei
+# und zum Repo; was es dort nicht gibt, faellt weg. Jede andere Variable bricht ab: ihr Wert ist hier nicht bekannt, und der
+# Vermerk buergte sonst nicht fuer die Datei. -AllRefs folgt zusaetzlich jedem `Join-Path $<var> '...ps1'` (aufgerufene
+# Skripte), relativ zum Ordner der Datei und zum Repo.
 function Get-HookFiles([string]$Root, [string]$Rel, [switch]$AllRefs) {
     $rx = if ($AllRefs) { "Join-Path\s+\`$(\w+)\s+'([^']+\.ps1)'" } else { "(?m)(?:^|[;{])\s*\.\s*\(\s*Join-Path\s+\`$(\w+)\s+'([^']+\.ps1)'\s*\)" }
     $seen = [System.Collections.Generic.List[string]]::new(); $todo = [System.Collections.Generic.Queue[string]]::new(); $todo.Enqueue($Rel)
@@ -131,7 +132,9 @@ function Get-HookFiles([string]$Root, [string]$Rel, [switch]$AllRefs) {
         $abs = Join-Path $Root $r; if (-not (Test-Path -LiteralPath $abs -PathType Leaf)) { continue }
         $seen.Add($r)
         foreach ($m in [regex]::Matches([IO.File]::ReadAllText($abs), $rx)) {
-            $dirs = @(Join-Path $Root (Split-Path $r -Parent)); if ($AllRefs -or $m.Groups[1].Value -ne 'PSScriptRoot') { $dirs += $Root }
+            $var = $m.Groups[1].Value
+            if (-not $AllRefs -and $var -notin 'PSScriptRoot', 'repo') { throw "Get-HookFiles: $r laedt $($m.Groups[2].Value) ueber `$$var; nur `$PSScriptRoot und `$repo werden aufgeloest." }
+            $dirs = @(Join-Path $Root (Split-Path $r -Parent)); if ($AllRefs -or $var -ne 'PSScriptRoot') { $dirs += $Root }
             foreach ($dir in $dirs) {
                 $p = [IO.Path]::GetFullPath((Join-Path $dir $m.Groups[2].Value))
                 $todo.Enqueue([IO.Path]::GetRelativePath($Root, $p).Replace('\', '/'))
@@ -197,12 +200,13 @@ if ($WorkerJob) {
         [IO.File]::WriteAllLines($prefix, [string[]]@($txt), $Utf8)
     }
     function Invoke-One([string]$Path, [string]$HookJson) {
-        $buf = New-Object System.IO.StringWriter; $std = [Console]::Out; $res = ''; $err = ''
+        $buf = New-Object System.IO.StringWriter; $std = [Console]::Out; $res = ''; $err = ''; $code = 0
         try {
             switch -Regex ([string]$job.Call) {
-                '^Param:(\w+)$' { $a = @{ $Matches[1] = $HookJson }; [Console]::SetOut($buf); $res = (& $Path @a 6>$null | Out-String) }
+                # Exit-Code wie lib/guard_dispatch.ps1: vorher 0 setzen, danach lesen (ein Absturz ohne Ausnahme sperrt dort).
+                '^Param:(\w+)$' { $a = @{ $Matches[1] = $HookJson }; [Console]::SetOut($buf); $global:LASTEXITCODE = 0; $res = (& $Path @a 6>$null | Out-String); $code = $LASTEXITCODE }
                 '^Transcript$'  { [Console]::SetOut($buf); $res = (& $Path -Transcript $prefix -Force 6>$null | Out-String) }
-                default         { $res = ($HookJson | & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $Path 2>$null | Out-String) }
+                default         { $res = ($HookJson | & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $Path 2>$null | Out-String); $code = $LASTEXITCODE }
             }
         } catch { $err = $_.Exception.Message } finally { [Console]::SetOut($std) }
         $text = ($buf.ToString() + $res).Trim()
@@ -211,6 +215,9 @@ if ($WorkerJob) {
         try { $o = $text | ConvertFrom-Json; $reason = [string]($o.hookSpecificOutput.permissionDecisionReason ?? $o.reason) } catch { $reason = $text }
         if ($text -match '"permissionDecision"\s*:\s*"deny"') { return @{ D = 'deny'; R = $reason } }
         if ($text -match '"decision"\s*:\s*"block"') { return @{ D = 'block'; R = $reason } }
+        # Eigener Prozess (Stdin): Exit 2 sperrt in Claude Code, jeder andere Exit ungleich 0 ist ein Fehler ohne Sperre.
+        if ($job.Call -eq 'Stdin' -and $code -eq 2) { return @{ D = 'block'; R = 'Exit 2' } }
+        if ($code) { return @{ D = 'error'; R = "Exit $code" } }
         return @{ D = 'allow'; R = '' }
     }
     function Compare-Event([datetime]$AtUtc, [string]$File, [string]$Tool, [string]$HookJson, [string]$Excerpt, [string]$Key) {
@@ -382,6 +389,9 @@ try {
     $newRoot = if ($Head) { New-ProbeClone $Head } else { New-ProbeClone 'HEAD' -Overlay }
     $oldHook = Join-Path $oldRoot $rel; $newHook = Join-Path $newRoot $rel
     if (-not (Test-Path -LiteralPath $newHook)) { throw "$rel fehlt in der neuen Fassung" }
+    # Fingerabdruecke fuer den Vermerk vor der Probe, aus dem Klon: weder ein geaenderter Arbeitsbaum noch eine Sperre, die in ihren
+    # Klon schreibt, laesst den Vermerk fuer einen Stand buergen, den keine Probe gesehen hat.
+    $stampFiles = [ordered]@{}; foreach ($hf in (Get-HookFiles $newRoot $rel)) { $stampFiles[$hf] = Get-FileHash1 $newRoot $hf }
     New-Item -ItemType Directory -Force $work | Out-Null
     if (-not (Test-Path -LiteralPath $oldHook)) {
         Write-Host "$rel gibt es in $Base nicht: alt = nichts gesperrt."
@@ -443,6 +453,8 @@ try {
     for ($i = 0; $i -lt $w; $i++) {
         $of = Join-Path $work "out$i.jsonl"
         if (-not (Test-Path $of)) { throw "Arbeitsprozess $i ohne Ergebnis" }
+        # Erst pruefen, ob der Arbeitsprozess zu Ende lief: sonst kann die letzte .keys-Zeile abgeschnitten sein.
+        if (-not ([IO.File]::ReadAllText($of) -match '"summary"')) { throw "Arbeitsprozess $i nicht zu Ende gelaufen" }
         foreach ($k in [IO.File]::ReadLines("$of.keys")) {
             $p = $k.Split("`t")
             if ($seen.Add($p[0])) {
@@ -452,7 +464,6 @@ try {
             }
         }
         foreach ($l in [IO.File]::ReadAllLines($of, $Utf8)) { $o = $l | ConvertFrom-Json; if (-not $o.summary -and $rowSeen.Add([string]$o.key)) { $rows += $o } }
-        if (-not ([IO.File]::ReadAllText($of) -match '"summary"')) { throw "Arbeitsprozess $i nicht zu Ende gelaufen" }
     }
     $events = $seen.Count
     . (Join-Path $PSScriptRoot '..\lib\gate_timing.ps1')
@@ -496,9 +507,7 @@ try {
     Write-Host "Bericht: $report"
 
     if (-not $Head -and -not $Until) {
-        # Fingerabdruecke aus dem geprobten Klon, nicht aus $repo: aendert sich der Arbeitsbaum waehrend der Probe, buergte der
-        # Vermerk sonst fuer einen Stand, den keine Probe gesehen hat.
-        $files = [ordered]@{}; foreach ($hf in (Get-HookFiles $newRoot $rel)) { $files[$hf] = Get-FileHash1 $newRoot $hf }
+        $files = $stampFiles
         # Eine Datei fuer alle Worktrees: ersetzt wird nur der Eintrag derselben Sperre aus demselben Worktree, Abgelaufenes faellt weg.
         $old = [datetime]::UtcNow.AddHours(-24)
         $entries = @(Read-Stamp $StampFile | Where-Object { ($_.hook -ne $rel -or [string]$_.tree -ne $repo) -and (ConvertTo-StampUtc $_.at) -gt $old })

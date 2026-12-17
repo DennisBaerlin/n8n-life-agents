@@ -7,12 +7,12 @@ Host-Paket: Agent-Plattform (Schemas `agent` + `core`) — Orchestrator, Guide, 
 - Genau ein `draft` und ein `active` je `(domain, person_id)` — die Partial-UNIQUEs brauchen **`NULLS NOT DISTINCT`**, sonst kollidieren zwei household-NULL-Zeilen nicht und die Invariante gilt still nicht.
 - `person_id` kommt nur aus `agent.fn_resolve_sender(chat_id)` (Registry-Scope), nie vom LLM (`contract_lint`: Identitäts-Feld); Owner-Anker `agent.fn_owner_person_id()`.
 - Publish prüft vor dem Write, dass jeder Plan-Top-Block aus genau einer Sektion stammt (`jsonb_each`-Merge ist storage-order → Doppelung verlöre still eine Hälfte) → `{ok:false, reason}`.
-- **Vormerkung `deferred`:** Nicht-Endzustand statt `open` mit Grund (Leser zählen `open`, ein blockierter Punkt gilt nie als eintragbar). Abgeschlossene nur nach Rückfrage wieder öffnen (Historie bliebe falsch), Korrektur = neue Vormerkung mit `follows_task_id`. Soll gegen Ist nur abgeleitet (`handoff_diff_fn`).
+- **Vormerkung `deferred`:** Nicht-Endzustand statt `open` mit Grund (Leser zählen `open`, ein blockierter Punkt gilt nie als eintragbar). Abgeschlossene nie wieder öffnen, Korrektur = neue Vormerkung mit `follows_task_id`. Soll gegen Ist nur abgeleitet (`handoff_diff_fn`).
 
 ## Trigger-Monitoring (`agent.monitor_*`)
 
 - **Cron-vs-Trigger-Gesetz:** schreibt es in Domänen-Tabellen oder führt es einen Dialog → n8n-Cron (Entwickler baut ihn); beobachtet es nur einen Wert → Trigger-Zeile (Agent per HITL). Kein dritter Mechanismus, kein Workflow-Bau zur Laufzeit; `cron_check_triggers` ist der einzige Trigger-Heartbeat.
-- `package` ist der Lifecycle-/Purge-Owner (nicht die fachliche `domain`), je Binding fest (advisor `'finance'`, Monitor `'core'`), per `$fromAI` nur nach Rückfrage (Purge-Schlüssel). `fn_pkg_purge_data` räumt nur `origin='user'` — sonst bricht die Purge am Protect-Trigger ab.
+- `package` ist der Lifecycle-/Purge-Owner (nicht die fachliche `domain`), je Binding fest (advisor `'finance'`, Monitor `'core'`), nie `$fromAI`. `fn_pkg_purge_data` räumt nur `origin='user'` — sonst bricht die Purge am Protect-Trigger ab.
 - `spec_summary` der Read-Windows nur aus typisierten Spalten, nie aus `acquisition_spec`/`action_note` (Prompt-Injection-Echo; `test_fn_list_monitor_triggers`). Web-Trigger: `check_interval >= 12h` (CHECK).
 
 ## Haushalts-Fakten-Schicht (`core_contexts` + `metadata.facts`)
@@ -65,7 +65,7 @@ Callback `upd:` ist owner-only und legt höchstens einen offenen Auftrag an (Uni
 ## Onboarding-Zustand
 
 - Tri-State `unknown|completed|skipped` als **`text + CHECK`**, kein Cross-Schema-ENUM (ein `::agent.<enum>`-Cast scheitert still unter `<pkg>_rw`). `completed` und `skipped` zählen beide als aufgelöst.
-- `p_package` ist build-time-konstant, per `$fromAI` nur nach Rückfrage. per_user-Pakete (career) onboarden pro Person; person_id aus `fn_resolve_sender`, fail-closed.
+- `p_package` ist build-time-konstant, nie `$fromAI`. per_user-Pakete (career) onboarden pro Person; person_id aus `fn_resolve_sender`, fail-closed.
 - **Haushalts-Sektionen (core + household-Pakete) setzt nur der Owner:** `fn_set_onboarding_section` lehnt ein Mitglied per `core.fn_check_write_permission('owner_only')` ab. Jedes `tool_set_onboarding_section` reicht dafür die build-fixe `chat_id` durch.
 - EXECUTE auf `fn_onboarding_overview`/`fn_onboarding_pending_packages` nur in `util_create_core_ro.sql`, nicht in `fn_provision_package_roles`; `<pkg>_rw` braucht `SELECT ON core.context_scopes`.
 - Keine Guide→Paket-Delegation: jeder Paket-Agent onboardet seine Sektionen selbst (`tool_set_onboarding_section` mit festem `package`).

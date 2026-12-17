@@ -18,14 +18,14 @@ Dateien-Tabelle mit den exakten Suite-Kommandos, Harness-Mechanik, Judge und E2E
 ## Flakiness + Quarantäne
 
 - Routing-Tests sind ein weiches Gate; ein einzelner Fail beweist keine Regression. `"quarantined": true` am Case: wird ausgeführt und berichtet, aber nicht gewertet und nicht ins Judge-Bundle geschrieben — Pflicht: `notes` mit Grund + Re-Evaluierungs-Trigger.
-- **Treiber mit Fall-Liste** (freie Suiten, die `Write-CaseAbort` aufrufen; `cron_text` hat eine eigene, gleichwertige Absicherung) setzen jeden Fall in `try`/`catch` im selben Bereich wie den Zähler und rufen im `catch` `Write-CaseAbort` (`scripts/dev/test_n8n_state.ps1`, Abschnitt *Fall-Abbruch*): Den Zähler in einem Scriptblock hochzählen nur nach Rückfrage (eine Kopie ginge verloren, der Lauf bliebe grün), ebenso `ForEach-Object` statt des `foreach`-Statements (dort beendet `continue` mehr als den Fall). Kein automatisches Wiederholen: Ein roter Fall wird einzeln wiederholt. Eigenbau statt Pester, weil die Fälle linear Substrat-Zustand teilen und `exit $failed` der Vertrag mit `run_free_gates.ps1` ist. Mechanik → `docs/reference/tests.md` *Flakiness-Mechanik*.
+- **Treiber mit Fall-Liste** (freie Suiten, die `Write-CaseAbort` aufrufen; `cron_text` hat eine eigene, gleichwertige Absicherung) setzen jeden Fall in `try`/`catch` im selben Bereich wie den Zähler und rufen im `catch` `Write-CaseAbort` (`scripts/dev/test_n8n_state.ps1`, Abschnitt *Fall-Abbruch*): Der Zähler wird nie in einem Scriptblock hochgezählt (eine Kopie ginge verloren, der Lauf bliebe grün), die Fälle laufen mit dem `foreach`-Statement, nie mit `ForEach-Object` (dort beendet `continue` mehr als den Fall). Kein automatisches Wiederholen: Ein roter Fall wird einzeln wiederholt. Eigenbau statt Pester, weil die Fälle linear Substrat-Zustand teilen und `exit $failed` der Vertrag mit `run_free_gates.ps1` ist. Mechanik → `docs/reference/tests.md` *Flakiness-Mechanik*.
 - Rubrics auf Output-Substanz schreiben, nicht auf die `read_tools`-Liste (der n8n-Action-Log ist unvollständig). Write-Fälle im Routing-Tier enden mit abgelehnter Karte (Mock-Telegram): Die Rubric bewertet die Antwort danach und verlangt nichts, was nur auf der Karte steht oder erst nach einer Bestätigung möglich wäre (Nachtrag, Ausführungs-Zusage); sonst bleibt der Fall rot ohne Modellfehler. Massenhaft `status=error` ⟹ zuerst Modell-Quota prüfen, nicht die Korrelation debuggen.
 
 ## DB-Tests: Pattern
 
 - Inner Loop: `db_test.ps1 -Filter '*<subject>*'` (Naming `fn_X → test_fn_X` ist die Change→Test-Map).
 - Jede Datei self-contained (`BEGIN … DO $$ … RAISE EXCEPTION 'FAIL: …' … $$; ROLLBACK;`).
-- Datum in DB-Tests nur über die Server-Uhr verstellen (`db_test -Date`), `now()` überschreiben oder eine Zeit-Funktion im Produktcode nur nach Rückfrage (sie liefe in Prod mit).
+- Datum in DB-Tests nur über die Server-Uhr verstellen (`db_test -Date`), nie `now()` überschreiben oder eine Zeit-Funktion in den Produktcode bauen.
 
 ## Agent-/Orchestrator-Tiers (Harness)
 

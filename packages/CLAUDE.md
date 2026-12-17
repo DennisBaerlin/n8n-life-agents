@@ -30,6 +30,7 @@ Autoren-Regeln für jeden Workflow/Def; Engine-Mechanik → `scripts/build/CLAUD
 
 Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas*.
 
+- **IF `rightValue` typgerecht** (`true`/`1`, kein String; `Build-If` konvertiert). Operatoren nur kanonisch `gt/gte/lt/lte` — unbekannte Strings (`largerEqual`) publishen, routen aber still immer false; `Build-If`-Aliase nutzen, nie raten (`Build-If` bricht den Build bei unbekanntem Operator).
 - **Jeder Postgres-Node = ein `jsonb`-Parameter** (`Build-Pg` mit `[ordered]@{…}` → `($1::jsonb)->>'feld'`): n8n droppt leere Werte in komma-getrennter `queryReplacement` (Parameter-Shift). Positionale `$1,$2` und `'__none__'`-Sentinel sind Altlast.
 - **`$fromAI`:** keine Apostrophe in Descriptions (bricht den Parser); 3-arg = Pflichtfeld, 4. Argument = Default (Zahlenfelder: Zahl, `''` nur bei `string`); vom LLM aufgelöste IDs als `'string'` (es quotet gelegentlich), die fn castet.
 - **Deploy:** Sub-Workflows vor Aufrufern publishen; `POST /publish` braucht `Content-Type: application/json` + Body `{}` (415 in 1 s ist nicht der keepAlive-Hang); `deploy_workflows.sh` erledigt beides.
@@ -37,11 +38,11 @@ Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas
 - **Telegram nur über die Helper** (`New-TelegramSendNode`/`New-TelegramSendAndWaitNode`, Alert-Formatter in `core.sub_error_notify.ps1`): sie setzen Attribution, Retry und das Escaping der Legacy-Markdown-Entities (`sendAndWait` ist hart `Markdown`); `workflow_lint` prüft jeden Send; Fotos nur `New-TelegramSendPhotoNode`.
 - **LLM-Relay = `New-TelegramRelayChain`** (HTML = echtes Plain, Retry nur je Teil; Details im Helper-Kommentar); maxTries klemmt n8n auf 2..5 (ein Versuch: -MaxTries 1).
 - **KNOWN ISSUE Telegram-Send hängt 3–5 Min:** Node.js-keepAlive-Socket, Upstream-Problem — nicht im Workflow debuggen.
-- **Free-SQL `postgres_select`:** `onError='continueRegularOutput'` + Description „`SELECT *`, `information_schema`", keine Spaltenliste im Prompt außer `view_hints.ps1` (`contract_lint` 31). Auf deterministische `tool_*`-Nodes nur nach Rückfrage (dort ist ein DB-Fehler ein echter Defekt).
+- **Free-SQL `postgres_select`:** `onError='continueRegularOutput'` + Description „`SELECT *`, `information_schema`", keine Spaltenliste im Prompt außer `view_hints.ps1` (`contract_lint` 31). Nie auf deterministische `tool_*`-Nodes anwenden (dort ist ein DB-Fehler ein echter Defekt).
 - **Bestätigen im Chat:** `New-TelegramSendAndWaitNode` setzt `chatApproval` und `approverIds` (Ausdruck-Ziel → `-ApproverIdsExpr` mit `.first()`, leer hieße „jeder darf"). n8n bindet einen Tipp an die Execution, nicht an die Nachricht → mehrere Fragen nacheinander in einer Execution brauchen `New-StaleTapGuard` (Muster `cron.remind_interest`).
 - **HITL-Gate:** `approval_tier` kommt aus dem `approval_matrix`-Block des besitzenden Pakets (`Set-ApprovalTier` injiziert, `approval_lint` prüft, auch Stufe `self`); `owner_only` ist doppelt gesichert (Gate + DB-Backstop); beim Ändern beide Stickies (`Doc HITL Dual-Control`, `Doc Zwei-Send-Risiko`) mitführen; der `test_e2e`-Sentinel-Switch bleibt bewusst.
 - **Filter-/Selector-`conditions` und `connections` in Array-Form** schreiben (`conditions = @(…)`, `@(,@(…))`, Unary-Komma beim Serialisieren) — PS-`ConvertTo-Json` kollabiert sonst Einzel-Elemente, der Import failt.
-- **Prompt-Caching macht der LLM-Gateway, nicht der Node:** wechselnde Prompt-Teile (Absender, Onboarding, Haushalt, Manifest) nur ans ENDE des System-Prompts, `$now`/Datum nur nach Rückfrage (jede Änderung bricht den Cache); die n8n-2.37-Node-Option auch nach Update aus lassen.
+- **Prompt-Caching macht der LLM-Gateway, nicht der Node:** wechselnde Prompt-Teile (Absender, Onboarding, Haushalt, Manifest) nur ans ENDE des System-Prompts, nie `$now`/Datum; die n8n-2.37-Node-Option auch nach Update aus lassen.
 - **`chat_id` ist produktiv eine Zahl:** String-Ops nur `String(… || '')`-gewrappt (`Build-If` wrappt automatisch; `workflow_lint` prüft Hand-Expressions + Orchestrator-Bindings).
 - **Code-Node:** `runOnceForEachItem` returnt `{ json: {…} }`, nie ein Array (`workflow_lint` prüft Mode ↔ Shape).
 - Außerdem: parametrisierte Query = nur ein Statement, `maxIterations`-Cap, Reverse-Proxy `/webhook-waiting/*` + `/webhook-waiting-telegram` für den HITL-Resume.
@@ -64,7 +65,7 @@ Symptom → Fix; Fallgeschichten → `docs/reference/packages.md` *Build-Gotchas
 
 - **`create_*`** neue Stammdaten-Entität (Pflicht-Dubletten-Node; darf verknüpfte Zeilen erzeugen). Ausnahme `create_case_task` (disposable Child, kein Dubletten-Node, kein HITL).
 - **`book_*`** verbucht Transaktionen auf bestehende Entitäten. **`set_*`** partielles UPDATE (`COALESCE(NULLIF(p->>'feld',''), spalte)`), legt nichts an; entitäts-besessene Recurring in-place ändern und beim Deaktivieren mit-pausieren; Validity-Split nur im standalone `set_recurring_payment`.
-- **`record_*`** idempotenter UPSERT auf externen Schlüssel · **`cancel_*`** Abbruch auf terminalen Nicht-Erfolgs-Status mit Historie · **`export_*`** Datei-Egress (erster gegateter READ-Egress). Alle Verben mit Mindest-Stufe: `$ApprovalVerbFloor` (`scripts/build/lib/approval_matrix.ps1`). **`reset_*`** als Agent-Tool nur nach Rückfrage (Owner-Ops), abgegrenzt von `purge` (Paket-Deinstallation) und `clear_*` (Test-Sentinel).
+- **`record_*`** idempotenter UPSERT auf externen Schlüssel · **`cancel_*`** Abbruch auf terminalen Nicht-Erfolgs-Status mit Historie · **`export_*`** Datei-Egress (erster gegateter READ-Egress). Alle Verben mit Mindest-Stufe: `$ApprovalVerbFloor` (`scripts/build/lib/approval_matrix.ps1`). **`reset_*`** nie Agent-Tool (Owner-Ops), abgegrenzt von `purge` (Paket-Deinstallation) und `clear_*` (Test-Sentinel).
 - Read/Helper: `resolve_*` (Name→ID, 0/>1 → `Build-ToolError`), `get_*`, `fetch_*`, `verify_*`/`validate_*`, `<entity>_context()`. Begründungen → `docs/reference/packages.md` *Entscheidungen*.
 
 ### Post-State-Vertrag (Erfolgs-Rückgabe)
@@ -79,6 +80,6 @@ Nutzer-korrigierbare Fehler (Oversell, Über-/Unterzahlung, nicht-positive Betr�
 
 - **Die Karte ist eine Struktur, kein Text:** `New-HitlSummary` (Titel-Key + `New-HitlLine`/`New-HitlNote`, typisierte Rohwerte); das Gate rendert sie je Empfänger in dessen Sprache. Texte als Keys im Textkatalog des Pakets (`docs/package-contract.md` §3.11), Keys prüft der Build.
 - Titel `Verb + Objekt` ohne Zusatz; ein Feld pro Zeile `• <Label>: <Wert>`, Labels nutzerfreundlich (nie DB-Spaltennamen; Laien-Prüfstempel vor dem Push); ENUMs als `-Kind enum` (Wert-Key `<pkg>.enum.<typ>.<wert>`).
-- **Beträge und Daten nur als `-Kind money`/`-Kind date`** — nie hart „€"/„EUR" (`hitl.ps1` bricht den Build); Währung per `-Currency` aus der Zeile; festes `'EUR'` nur mit `-EurByModel`.
+- **Beträge und Daten nur als `-Kind money`/`-Kind date`** — nie hart „€"/„EUR"; Währung per `-Currency` aus der Zeile; festes `'EUR'` nur mit `-EurByModel` (sonst bricht `hitl.ps1` den Build).
 - **Je Art dieselben Zeilen**, leer = `—`; optionale Info ohne Wert `-OmitEmpty` (entfällt); `-If` für Unterart/Folgegruppen; Default `-IsDefault`. Plain text, kein Markdown (auch nicht im Katalog: `_ * [` Backtick). Knöpfe, Bild, Bildzeile und Teile langer Karten macht das Gate; Laien-Gerüst → `docs/reference/packages.md` *HITL-Karten*.
 - **Ganzer Text zum Prüfen:** `New-HitlBody` (nie gekürzt); formuliert das Modell ihn je Aufruf neu → `-RepeatKey` (`docs/reference/core.md` *Wiederhol-Sperre*).

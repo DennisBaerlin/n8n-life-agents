@@ -6,7 +6,7 @@ Nachlass-/Vorsorge-Agent (`agent.estate_advisor`): Vorsorge-Modus und Ereignisfa
 
 - **Produkt-Attribute → finance; Prozess-/Fundort-/Wunsch-Attribute → estate.** finance ist optionale Dependency (`requires` leer): die drei Lese-fns `finance.fn_insurance_register()`/`fn_account_register()`/`fn_liability_register()` werden doppel-guardet konsumiert (Absenz = sichtbare Absenz-Zeile, nie Crash). estate referenziert lose (z. B. `provider_contracts.finance_recurring_payment_id` ohne FK — stale ID = Gap-Anzeige); FKs nur auf `agent.persons` und estate-intern.
 - **Geheimnisse nie:** keine Passwörter/PINs/Seed-Phrases — nur Fundort-Verweise (`access_path`, `twofa_hint`, `seed_backup_location`, `access_hint`, System-Steckbrief). Die DB koppelt `seed_backup_location` per CHECK an `category='crypto'`; „nur Verweis" erzwingen Tool-Descriptions + Instructions.
-- **Ein Haushalts-Register, symmetrisch:** Einträge person-zugeordnet über `owner_person_id` (NULL = Haushalt); Lesen/Schreiben für Erwachsene (household + `adults_only`, nicht per_user wie career). Jede Write-fn prüft den `adults_only`-Backstop über `core.fn_check_write_permission` (Kind → `{ok:false}`, je fn ein Kind-Reject-db_test). Person via `core.fn_resolve_person`, per `$fromAI`-Slug nur nach Rückfrage (ein geratener Slug trifft die falsche Person).
+- **Ein Haushalts-Register, symmetrisch:** Einträge person-zugeordnet über `owner_person_id` (NULL = Haushalt); Lesen/Schreiben für Erwachsene (household + `adults_only`, nicht per_user wie career). Jede Write-fn prüft den `adults_only`-Backstop über `core.fn_check_write_permission` (Kind → `{ok:false}`, je fn ein Kind-Reject-db_test). Person via `core.fn_resolve_person`, nie `$fromAI`-Slug.
 
 ## Regeln
 

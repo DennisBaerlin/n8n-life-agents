@@ -187,4 +187,25 @@ BEGIN
   RAISE NOTICE 'PASS reconcile [fehlender/leerer Saldo -> ok:false, nichts gestempelt]';
 END $$;
 
+-- Abgleich-Zeile (finance.reconciliations): reconciliation_id zeigt auf die Zeile mit Stand davor, Skips und Korrektur;
+-- ohne Differenz eine Zeile ohne Buchung. Ruecknahme-Faelle: test_reconcile_undo.sql.
+DO $$
+DECLARE v_a INT; v_r1 JSONB; v_r2 JSONB; v_row finance.reconciliations%ROWTYPE;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__test_rca_row__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_a, 250, core.fn_today() - 9, 'other');
+  v_r1 := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 240, 'reconciliation_date', (core.fn_today() - 5)::text));
+  SELECT * INTO v_row FROM finance.reconciliations WHERE id = (v_r1->>'reconciliation_id')::int;
+  IF v_row.id IS NULL OR v_row.reconciliation_tx_id IS DISTINCT FROM (v_r1->>'reconciliation_tx_id')::int
+     OR v_row.confirmed_balance IS DISTINCT FROM 240.00 OR v_row.prev_last_reconciled_at IS NOT NULL
+     OR v_row.prev_last_reconciled_balance IS NOT NULL OR NOT v_row.prev_known THEN
+    RAISE EXCEPTION 'FAIL reconcile [Abgleich-Zeile 1]: % / %', to_jsonb(v_row), v_r1; END IF;
+  v_r2 := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 240));
+  SELECT * INTO v_row FROM finance.reconciliations WHERE id = (v_r2->>'reconciliation_id')::int;
+  IF v_row.id IS NULL OR v_row.id <= (v_r1->>'reconciliation_id')::int OR v_row.reconciliation_tx_id IS NOT NULL
+     OR v_row.prev_last_reconciled_at IS DISTINCT FROM core.fn_today() - 5 OR v_row.prev_last_reconciled_balance IS DISTINCT FROM 240.00 THEN
+    RAISE EXCEPTION 'FAIL reconcile [Abgleich-Zeile 2]: % / %', to_jsonb(v_row), v_r2; END IF;
+  RAISE NOTICE 'PASS reconcile [reconciliation_id: Zeile mit Stand davor und Korrektur]';
+END $$;
+
 ROLLBACK;

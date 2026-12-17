@@ -28,6 +28,11 @@ function Invoke-Cli([string]$Name, [string[]]$CliArgs, [string]$Dir = $sandbox) 
     try { $out = & $Exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "$Name.ps1") @CliArgs 2>&1 | Out-String } finally { Pop-Location }
     return @{ Out = $out; Code = $LASTEXITCODE }
 }
+# sprint_evidence.ps1 im selben Prozess, nach der ersten Ausgabezeile abgeschnitten.
+function Invoke-Cut([string]$ArgLine, [string]$Dir) {
+    Push-Location $Dir
+    try { return (& $Exe -NoProfile -ExecutionPolicy Bypass -Command "& '$(Join-Path $PSScriptRoot 'sprint_evidence.ps1')' $ArgLine | Select-Object -First 1" 2>&1 | Out-String) } finally { Pop-Location }
+}
 function Write-Into([string]$Dir, [hashtable]$Files) {
     foreach ($k in $Files.Keys) {
         $p = Join-Path $Dir $k
@@ -571,6 +576,15 @@ try {
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Auf der Liste: Meldung 1' -and $rec.reason -ceq 'Betrifft nur die Doku, nicht das Fertig-wenn.' -and $rec.backlog_date -ceq '2030-01-10' -and (@($rec.places) -join ',') -ceq "$($Guide):2") 'liste_leitung_setzt_auf_die_liste'
     Assert-That (@(Get-DiaryRows | Where-Object { $_ -cmatch "^- .+ \| Deferred \| $S-li $li12 finding=1 beleg=[0-9a-f]{12} \| $([regex]::Escape($Guide)):2: Betrifft nur die Doku" }).Count -eq 1) 'liste_tagebuch_zeile_deferred'
     Assert-That ((Invoke-Cli 'journal_check' @('-MainRoot', $sandbox)).Out -notmatch 'deferred-') 'liste_tagebuch_zeile_zaehlt_als_beleg_zeile'
+    # Abgeschnittener Aufruf (im selben Prozess, | Select-Object -First 1): Beleg und Listen-Eintrag haben trotzdem ihre Zeile.
+    $wtAb = New-Case 'ab' @('scripts/dev/tool_*.ps1')
+    $null = Add-Commit $wtAb @{ $TA = "# a ab`n" }
+    $abHead = Get-Head $wtAb; $ab12 = $abHead.Substring(0, 12)
+    $rep = New-FindingReport $abHead @("- code-check · $($Guide):2 · Satz veraltet · Satz kürzen") 1
+    $out = Invoke-Cut "-Sprint $S -Paket ab -Pruefung code -Bericht '$rep' -MainRoot '$sandbox'" $wtAb
+    Assert-That ($out -match 'Beleg code' -and @(Get-Entry 'Beleg' 'ab' $abHead (Get-EvidenceFile 'ab' "code-$abHead")).Count -eq 1) 'abgeschnitten_beleg_mit_tagebuch_zeile'
+    $out = Invoke-Cut "-Sprint $S -Paket ab -Defer $ab12/1 -Reason 'Nur Doku.' -Entry 'Satz veraltet erfunden' -MainRoot '$sandbox' -SessionId $Lead" $wtAb
+    Assert-That ($out -match 'Auf der Liste' -and @(Get-DiaryRows | Where-Object { $_ -cmatch "\| Deferred \| $S-ab $ab12 finding=1 " }).Count -eq 1) 'abgeschnitten_liste_mit_tagebuch_zeile'
     $r = Invoke-Defer 'li' "$li12/1"
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'steht schon auf der Liste') 'liste_zweimal_abgelehnt'
     $m = Test-Merge 'li'

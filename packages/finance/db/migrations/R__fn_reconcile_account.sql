@@ -20,9 +20,10 @@
 --   (NULL ohne Differenz), currency, balance_after (heutiger Saldo nach der Korrektur), skipped_occurrences (Anzahl so
 --   geschlossener Vorkommen), skipped (Handles: [{recurring_payment_id, due_date} | {interest_period_end}] — die
 --   Ruecknahme eines Kontoauszugs hebt genau diese wieder auf), effective (aufgeloeste relative Datumsangaben +
---   reconciliation_date)}.
+--   reconciliation_date), reconciliation_id (Zeile in finance.reconciliations)}.
 --   Seiteneffekte: sperrt die Saldo-Zeile (keine Saldo-Zeile -> RAISE); setzt last_reconciled_*; Korrekturbuchung
---   (Trigger pflegt den Saldo); Skip-Zeilen in recurring_payment_skips/interest_skips.
+--   (Trigger pflegt den Saldo); Skip-Zeilen in recurring_payment_skips/interest_skips; eine Zeile in
+--   finance.reconciliations (Stand davor, gesetzte Skips, Korrektur) fuer die Ruecknahme (fn_void_bank_statement).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_reconcile_account(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -41,6 +42,9 @@ DECLARE
     v_skip_list JSONB;
     v_dates     JSONB;
     v_nums      JSONB;
+    v_prev_at   DATE;
+    v_prev_bal  NUMERIC;
+    v_rec_id    INT;
 BEGIN
     v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['confirmed_balance']);
     IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
@@ -67,7 +71,8 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', v_reason);
     END IF;
 
-    SELECT a.currency INTO v_currency FROM finance.accounts a WHERE a.id = v_account;
+    SELECT a.currency, a.last_reconciled_at, a.last_reconciled_balance INTO v_currency, v_prev_at, v_prev_bal
+    FROM finance.accounts a WHERE a.id = v_account;
 
     v_confirmed := finance.fn_round_money(v_confirmed, v_currency);
     v_db_bal    := finance.fn_get_balance_as_of(v_account, v_date);
@@ -117,6 +122,11 @@ BEGIN
     INTO v_skip_list;
     v_skipped := jsonb_array_length(v_skip_list);
 
+    INSERT INTO finance.reconciliations (account_id, reconciled_at, confirmed_balance, prev_last_reconciled_at,
+                                         prev_last_reconciled_balance, prev_known, skipped, reconciliation_tx_id)
+    VALUES (v_account, v_date, v_confirmed, v_prev_at, v_prev_bal, true, v_skip_list, v_tx_id)
+    RETURNING id INTO v_rec_id;
+
     RETURN jsonb_build_object(
         'ok',                   true,
         'db_balance_before',    v_db_bal,
@@ -127,7 +137,8 @@ BEGIN
         'balance_after',        v_after,
         'skipped_occurrences',  v_skipped,
         'skipped',              v_skip_list,
-        'effective',            (v_dates->'resolved') || jsonb_build_object('reconciliation_date', v_date)
+        'effective',            (v_dates->'resolved') || jsonb_build_object('reconciliation_date', v_date),
+        'reconciliation_id',    v_rec_id
     );
 END;
 $$;

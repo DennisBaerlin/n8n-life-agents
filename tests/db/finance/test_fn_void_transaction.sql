@@ -380,4 +380,24 @@ BEGIN
   RAISE NOTICE 'PASS void [fremder Storno laesst abgeloesten Altbestand-Kredit stehen]';
 END $$;
 
+-- Korrekturbuchung eines Abgleichs: nie einzeln geloescht (code reconciliation_booking, Grund nennt den Rueckweg),
+-- nichts geaendert. Ruecknahme und weitere Varianten: test_reconcile_undo.sql.
+DO $$
+DECLARE v_a INT; v_r JSONB; v_res JSONB; v_n BIGINT;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__test_void_rec__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_a, 80, core.fn_today() - 6, 'other');
+  v_r := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 75));
+  SELECT count(*) INTO v_n FROM finance.transaction_audit;
+  v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', (v_r->>'reconciliation_tx_id')::int));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'code' IS DISTINCT FROM 'reconciliation_booking'
+     OR (v_res->>'latest')::boolean IS DISTINCT FROM true OR (v_res->>'undoable')::boolean IS DISTINCT FROM true
+     OR (v_res->>'reconciled_at')::date IS DISTINCT FROM core.fn_today()
+     OR position('tool_void_bank_statement' in v_res->>'reason') = 0
+     OR finance.fn_get_balance(v_a) IS DISTINCT FROM 75.00
+     OR (SELECT count(*) FROM finance.transaction_audit) <> v_n THEN
+    RAISE EXCEPTION 'FAIL void [Korrekturbuchung]: %', v_res; END IF;
+  RAISE NOTICE 'PASS void [Korrekturbuchung eines Abgleichs -> reconciliation_booking, nichts geaendert]';
+END $$;
+
 ROLLBACK;

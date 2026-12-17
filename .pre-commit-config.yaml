@@ -434,7 +434,7 @@ repos:
         files: ^(\.claude/hooks/(enforce_sub_session_questions|enforce_lead_start_first|enforce_no_push)|scripts/lib/session_role|scripts/dev/lead_guard_hook_test)\.ps1$
 
       - id: guard-gate-test
-        # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen, stoert so keine Zeitmessung
+        # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen ausser wait-bound-hook-test (Rangzahl 31) und git-config-guard (Rangzahl 90), stoert so keine Zeitmessung
         priority: 30
         stages: [manual]
         name: guard_gate_test (pre-filter in front of the shell/file guards skips only provably harmless calls; fail-closed dispatcher; every deny class through the real gate, with a counter-check)
@@ -1116,8 +1116,8 @@ repos:
         files: ^scripts/(check_ci_status|dev/watch_bounded|dev/watch_bounded_test|lib/bounded_process)\.ps1$
 
       - id: wait-bound-hook-test
-        # startet viele Git-Bash- und PowerShell-Prozesse: allein nach allen anderen, stoert so keine Zeitmessung
-        priority: 30
+        # startet viele Git-Bash- und PowerShell-Prozesse: allein auf Rangzahl 31 hinter guard-gate-test (Rangzahl 30), stoert so keine Zeitmessung
+        priority: 31
         stages: [manual]
         name: wait_bound_hook_test (the lead starts no background watch without a deadline enforced on its own clock - every lock red and green incl. packaging bypasses, session_watch exception, Monitor/ScheduleWakeup, hook failure visible; through the real gate)
         language: system

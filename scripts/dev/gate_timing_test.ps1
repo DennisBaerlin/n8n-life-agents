@@ -80,9 +80,60 @@ Check 'Budget: ausgenommener Job zaehlt nicht' (@($v.Warn | Where-Object { $_.Na
 $v = Get-GateBudgetVerdict -Timing $b -WarnMin 5 -FailMin 10
 Check 'Budget: ueber der Sperr-Grenze rot (und nicht doppelt als Warnung)' (@($v.Fail).Count -eq 1 -and $v.Fail[0].Name -eq 'lang' -and @($v.Warn | Where-Object { $_.Name -eq 'lang' }).Count -eq 0) ($v | Out-String)
 
+# Die Grenzen der Urteile haben keine Standardwerte in der Bibliothek: ohne sie wirft der Aufruf, und jeder Aufruf im Repo gibt sie an.
+# Gepruefte Aufrufer: alle Skripte ausser diesem Test und der Bibliothek selbst. Der Scan liest zeilenweise: ein Aufruf ueber mehrere
+# Zeilen oder mit Splatting gilt als ohne Grenzen, und eine Zahl ueber eine Variable (-LimitMin $cap mit $cap = 10) faengt er nicht.
+# Den Hook-Filter loest nur eine Aenderung an den Dateien aus, die er nennt; ein neuer Aufrufer in einem anderen Skript faellt erst im
+# vollen Lauf auf.
+$limits = [ordered]@{ 'Get-GateBudgetVerdict' = @('WarnMin', 'FailMin'); 'Get-GateSetupVerdict' = @('WarnSec', 'FailSec'); 'Get-GateTimingFindings' = @('LimitMin') }
+$bareCalls = @{
+    'Get-GateBudgetVerdict'  = { Get-GateBudgetVerdict -Timing $b }
+    'Get-GateSetupVerdict'   = { Get-GateSetupVerdict -Timing $b }
+    'Get-GateTimingFindings' = { Get-GateTimingFindings -Timings @() }
+}
+$partCalls = @{
+    'Get-GateBudgetVerdict'  = { Get-GateBudgetVerdict -Timing $b -WarnMin 5 }
+    'Get-GateSetupVerdict'   = { Get-GateSetupVerdict -Timing $b -WarnSec 120 }
+}
+foreach ($fn in $limits.Keys) {
+    $msg = ''; try { [void](& $bareCalls[$fn]) } catch { $msg = $_.Exception.Message }
+    Check "Grenzen: $fn ohne Grenze wirft die Grenzen-Meldung (kein Standardwert in der Bibliothek)" ($msg -match 'Grenze angeben') $msg
+    if ($partCalls.ContainsKey($fn)) {
+        $msg = ''; try { [void](& $partCalls[$fn]) } catch { $msg = $_.Exception.Message }
+        Check "Grenzen: $fn mit nur einer von zwei Grenzen wirft die Grenzen-Meldung" ($msg -match 'Grenze angeben') $msg
+    }
+}
+$repo = Join-Path $PSScriptRoot '..\..'
+$calls = @(Get-ChildItem -LiteralPath (Join-Path $repo 'scripts') -Recurse -Filter '*.ps1' | Where-Object { $_.Name -notin 'gate_timing_test.ps1', 'gate_timing.ps1' } | ForEach-Object {
+        $f = $_
+        foreach ($l in [System.IO.File]::ReadAllLines($f.FullName)) {
+            foreach ($fn in $limits.Keys) { if ($l -match "^[^#]*\b$fn\b") { [pscustomobject]@{ File = $f.Name; Path = $f.FullName; Fn = $fn; Line = $l } } }
+        }
+    })
+Check 'Grenzen: es gibt Aufrufer ausser diesem Test und der Bibliothek (sonst prueft der naechste Fall nichts)' (@($calls | Select-Object -ExpandProperty Fn -Unique).Count -eq $limits.Count) ((@($calls | ForEach-Object Fn | Select-Object -Unique)) -join ',')
+$bare = @($calls | Where-Object { $c = $_; @($limits[$c.Fn] | Where-Object { $c.Line -notmatch "-$_\s" }).Count })
+Check 'Grenzen: jeder Aufruf im Repo gibt seine Grenzen an' (-not $bare) (($bare | ForEach-Object { "$($_.File): $($_.Line.Trim())" }) -join ' | ')
+
+# Die Zahlen stehen nur in der Parameterliste von scripts/ci_job_budget.ps1: kein anderer Aufrufer traegt eine eigene (weder als
+# Standardwert eines Parameters noch als Zahl hinter einer Grenze), er darf sie nur ueberschreiben lassen.
+$ownLimit = '(?m)^[^#\r\n]*(\$(WarnMin|FailMin|WarnSetupSec|FailSetupSec|LimitMin)\s*=\s*\d|-(WarnMin|FailMin|WarnSec|FailSec|LimitMin)\s+\d)'
+$ownFiles = @($calls | Where-Object { $_.File -ne 'ci_job_budget.ps1' } | Select-Object -ExpandProperty Path -Unique | Where-Object { [System.IO.File]::ReadAllText($_) -match $ownLimit })
+Check 'Grenzen: kein Aufrufer ausser ci_job_budget.ps1 traegt eine eigene Zahl' (-not $ownFiles) ($ownFiles -join ' | ')
+Check 'Grenzen: Gegenprobe, ein Standardwert im Parameter wird als eigene Zahl gefunden' ('param([double]$LimitMin = 10)' -match $ownLimit) ''
+Check 'Grenzen: Gegenprobe, eine Zahl hinter -LimitMin wird als eigene Zahl gefunden' ('$f = Get-GateTimingFindings -Timings $t -LimitMin 10' -match $ownLimit) ''
+Check 'Grenzen: Gegenprobe, eine Variable hinter -LimitMin und eine Kommentarzeile sind keine eigene Zahl' (('$f = Get-GateTimingFindings -Timings $t -LimitMin $LimitMin' -notmatch $ownLimit) -and ('# Beispiel: -LimitMin 10' -notmatch $ownLimit)) ''
+$budgetFile = Join-Path $repo 'scripts\ci_job_budget.ps1'
+$budgetText = [System.IO.File]::ReadAllText($budgetFile)
+foreach ($name in 'WarnMin', 'FailMin', 'WarnSetupSec', 'FailSetupSec') {
+    $literal = [double][regex]::Match($budgetText, "\[(?:double|int)\]\`$$name\s*=\s*(\d+(?:\.\d+)?)").Groups[1].Value
+    Check "Grenzen: Get-GateJobBudgetLimit $name liest den Standardwert aus ci_job_budget.ps1 ($literal)" ((Get-GateJobBudgetLimit $name) -eq $literal) "$(Get-GateJobBudgetLimit $name)"
+}
+$reportText = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\gate_timing_report.ps1'))
+Check 'Grenzen: gate_timing_report.ps1 liest die Wanduhr-Grenze aus ci_job_budget.ps1 (FailMin), wenn -LimitMin fehlt' ($reportText -match "(?m)^if \(-not \`$PSBoundParameters\.ContainsKey\('LimitMin'\)\) \{ \`$LimitMin = Get-GateJobBudgetLimit 'FailMin' \}\s*$") ''
+
 # Setup-Zeit: nur die Schritte, die besorgen oder aufbauen (auch ihr Nachlauf "Post ..."), nicht die Pruefung selbst
 function New-FakeStep([string]$Name, [int]$Start, [int]$End) { [pscustomobject]@{ name = $Name; started_at = (T $Start); completed_at = (T $End) } }
-$withSteps = New-FakeJob 'prek-part (1/6)' 0 1 600
+$withSteps = New-FakeJob 'shard-job (a)' 0 1 600
 $withSteps | Add-Member -NotePropertyName steps -NotePropertyValue @(
     (New-FakeStep 'Set up job' 1 3), (New-FakeStep 'Checkout' 3 13), (New-FakeStep 'Cache pinned programs (prek, squawk)' 13 15), (New-FakeStep 'Install prek (pinned)' 15 18),
     (New-FakeStep 'Restore hook environments' 18 28), (New-FakeStep 'Prepare hook environments (this part)' 28 58), (New-FakeStep 'prek run (commit- and manual-stage hooks, one part)' 58 590),
@@ -90,14 +141,14 @@ $withSteps | Add-Member -NotePropertyName steps -NotePropertyValue @(
     (New-FakeStep 'Post Cache pinned programs (prek, squawk)' 590 593), (New-FakeStep 'Complete job' 593 600))
 $plain = New-FakeJob 'ohne-schritte' 0 1 50
 $t = Get-GateRunTiming -Run (New-FakeRun 50 'ci' 0 700) -Jobs @($withSteps, $plain)
-$one = @($t.Jobs | Where-Object { $_.Name -like 'prek-part*' })[0]
+$one = @($t.Jobs | Where-Object { $_.Name -like 'shard-job*' })[0]
 Check 'Setup-Zeit = Summe der Besorge-Schritte samt Post, ohne die Pruefung' ($one.SetupSec -eq 60) "$($one.SetupSec)"
 Check 'Job ohne Schritt-Liste hat Setup 0' (@($t.Jobs | Where-Object { $_.Name -eq 'ohne-schritte' })[0].SetupSec -eq 0) ''
 $sv = Get-GateSetupVerdict -Timing $t -WarnSec 30 -FailSec 100
 Check 'Setup ueber der Warn-Grenze warnt, nicht rot' (@($sv.Warn).Count -eq 1 -and @($sv.Fail).Count -eq 0 -and $sv.Total -eq 60) ($sv | Out-String)
 $sv = Get-GateSetupVerdict -Timing $t -WarnSec 20 -FailSec 50
 Check 'Setup ueber der Sperr-Grenze rot (und nicht doppelt als Warnung)' (@($sv.Fail).Count -eq 1 -and @($sv.Warn).Count -eq 0) ($sv | Out-String)
-$sv = Get-GateSetupVerdict -Timing $t -WarnSec 20 -FailSec 50 -ExcludeJob 'prek-part'
+$sv = Get-GateSetupVerdict -Timing $t -WarnSec 20 -FailSec 50 -ExcludeJob 'shard-job'
 Check 'Setup: ausgenommener Job zaehlt nicht' (@($sv.Fail).Count -eq 0 -and $sv.Total -eq 0) ($sv | Out-String)
 
 # Echte Workflows: der Schluss-Job job-budget wartet auf jeden anderen Job (sonst liefe er vor einem neuen Job und saehe ihn nie).

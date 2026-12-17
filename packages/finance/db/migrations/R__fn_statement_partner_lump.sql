@@ -13,7 +13,7 @@
 --   exact: Rest-Buchung vorhanden und (open = Bein oder other = Bein), source open|other. Der Netto-Rest allein ist nie
 --   exact: +900/-800 ergibt 100, ohne dass es eine solche Zeile gibt. possible: Zeile <= letzter Abgleich des Gegenkontos und
 --   |Bein| <= |open|; oder other mit passendem Vorzeichen und |Bein| <= |other|; oder Saldo-Abgleich per Chat
---   (source chat, ohne Auszug: kein Zeitraum, nicht ruecknehmbar, daher nie exact) mit passendem Vorzeichen, |Bein| <= |Buchung|,
+--   (source chat, ohne Auszug: kein Zeitraum und keine Aggregate, daher nie exact) mit passendem Vorzeichen, |Bein| <= |Buchung|,
 --   Stichtag-5 <= Zeile <= Stichtag. Bleibt das Vorzeichen-/Betrags-Bild offen -> NULL (Verhalten wie ohne Fund).
 --   Auswahl: der Auszug, dessen Zeitraum die Zeile enthaelt, vor anderen; zwei exact ausserhalb -> possible (nie raten).
 --   offset_date = Datum des Gegenbeins: im bestaetigten Zeitraum des Auszugs, nie vor seinem Vor-Abgleich bzw. Startsaldo.

@@ -210,6 +210,11 @@ BEGIN
        OR finance.fn_get_balance_as_of(b, pe) <> 1100 THEN
         RAISE EXCEPTION 'FAIL [S1h Aggregat + bestaetigter Stand]';
     END IF;
+    -- Abgleich-Zeile von B bleibt (Reihenfolge der Ruecknahme), ihr Verweis auf den weggefallenen Rest ist leer
+    IF NOT EXISTS (SELECT 1 FROM finance.reconciliations r JOIN finance.bank_statements s ON s.id = r.bank_statement_id
+                   WHERE s.account_id = b AND r.reconciled_at = pe AND r.reconciliation_tx_id IS NULL) THEN
+        RAISE EXCEPTION 'FAIL [S1j Abgleich-Zeile von B]: %', (SELECT jsonb_agg(to_jsonb(r)) FROM finance.reconciliations r WHERE account_id = b);
+    END IF;
     -- Rueckgabe: je Verrechnung Konto, Betrag, Datum, Rest und Saldo danach; transfers[] markiert sie
     IF jsonb_array_length(v_app->'lump_offsets') <> 1 OR v_app->'lump_offsets'->0->>'account_name' <> nb
        OR v_app->'lump_offsets'->0->>'account_label' IS DISTINCT FROM (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = b)

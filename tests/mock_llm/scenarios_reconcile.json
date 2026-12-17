@@ -1,0 +1,4 @@
+[
+  {"_comment": "tc206 Korrekturbuchung eines Kontoabgleichs: nicht einzeln loeschen, der Agent bietet das Zuruecknehmen an (tool_void_bank_statement, Karte im Test abgelehnt).", "match": "Korrekturbuchung vom letzten Kontoabgleich auf __E2E__ RU Giro", "calls": [{"tool": "tool_void_bank_statement", "args": {"account_name": "__E2E__ RU Giro"}}], "final": "Die Buchung ist die Korrektur aus deinem Kontoabgleich. Sie verschwindet, wenn du den Abgleich zuruecknimmst. Bisher ist nichts geaendert."},
+  {"_comment": "tc207 Letzten Chat-Abgleich zuruecknehmen: Abfrage der juengsten Abgleich-Zeile, Titel und Kartenzeilen des Chat-Abgleichs.", "match": "Nimm den letzten Kontoabgleich von __E2E__ RU Bar zurueck", "calls": [{"tool": "tool_void_bank_statement", "args": {"account_name": "__E2E__ RU Bar"}}], "final": "Du hast die Karte abgelehnt, der Kontoabgleich bleibt bestehen."}
+]

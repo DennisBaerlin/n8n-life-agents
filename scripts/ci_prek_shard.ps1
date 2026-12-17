@@ -62,12 +62,12 @@ if ($Fingerprint) {
 # groesste Wert der durch den Faktor geteilten Zeiten. Haken unter 5 s zaehlen 2, wenn sie keinen Test starten (entry: *_test.ps1):
 # jeder Test-Haken steht hier, der Selbsttest wird sonst rot. Nur fuer die Verteilung: eine falsche Zahl macht die Teile ungleich,
 # nie unvollstaendig. Die vier Haken privacy-review-hook-test-1..4 sind ein in vier geteilter Test (der ganze brauchte 396 s im groessten
-# Lauf, mehr als die Warngrenze eines Teils); ihre Gewichte sind aus den lokalen Zeiten der Abschnitte auf diese 396 verteilt (je etwa
-# 5 Einheiten Anlauf dazu, zusammen 416), geschaetzt und nicht gemessen. Die echte Dauer meldet job-budget. Der Selbsttest ci-prek-shard-test ruft dieses Skript etwa zwoelfmal auf und
+# Lauf, mehr als die Warngrenze eines Teils); ihre Gewichte sind der groessere Wert aus Rohzeit und durch den Faktor des Teils
+# geteilter Zeit eines ci-Laufs (ein Lauf, die Streuung des Faktors von Teil zu Teil war 0,68-1,39). Die echte Dauer meldet job-budget. Der Selbsttest ci-prek-shard-test ruft dieses Skript etwa zwoelfmal auf und
 # braucht lokal 9-16 s (das Gewicht 14 passt); wird er langsamer, zeigt job-budget es, dann das Gewicht neu messen.
 $Weight = @{
     'privacy-review-stamp-test' = 270; 'sprint-evidence-test' = 227; 'ps-lint' = 179; 'ui-text-review-stamp-test' = 152
-    'privacy-review-hook-test-3' = 118; 'privacy-review-hook-test-1' = 108; 'privacy-review-hook-test-2' = 102; 'privacy-review-hook-test-4' = 88
+    'privacy-review-hook-test-3' = 144; 'privacy-review-hook-test-1' = 132; 'privacy-review-hook-test-2' = 136; 'privacy-review-hook-test-4' = 133
     'sprint-start-test' = 149; 'privacy-lint-test' = 128; 'release-pin-guard-test' = 126
     'workflow-drift-test' = 126; 'app-window-hook-test' = 122; 'ratchet-guard-test' = 119; 'push-branch-test' = 116
     'sprint-end-cleanup-test' = 116; 'worktree-audit-test' = 113; 'lage-test' = 111; 'sprint-merge-test' = 111

@@ -3,7 +3,12 @@
     "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "6"
   },
   "permissions": {
-    "disableBypassPermissionsMode": "disable"
+    "disableBypassPermissionsMode": "disable",
+    "ask": [
+      "PowerShell(*sprint_end_remove_worktree* -R*)",
+      "Bash(*sprint_end_remove_worktree* -R*)",
+      "Bash(*sprint_end_remove_worktree* -r*)"
+    ]
   },
   "hooks": {
     "PreToolUse": [

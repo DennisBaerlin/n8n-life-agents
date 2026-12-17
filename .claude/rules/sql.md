@@ -6,7 +6,7 @@ paths:
 
 # DB-Gesetze (lädt beim Öffnen einer `.sql`-Datei unter `packages/*/db/` oder `tests/db/`)
 
-Leitlinie → Root-`CLAUDE.md` *Arbeitsweise* (Daten-Integrität). Mechanik (Phasen-Tabelle, Rollen-Kette, Apply-Treiber) → `docs/reference/packages.md` *Migrations-Modell*; fn-Verträge → `docs/fn_catalog.md` (generiert).
+Mechanik (Phasen-Tabelle, Rollen-Kette, Apply-Treiber) → `docs/reference/packages.md` *Migrations-Modell*; fn-Verträge → `docs/fn_catalog.md` (generiert).
 
 ## Migrations-Modell
 
@@ -30,22 +30,22 @@ Jedes Paket: `packages/<pkg>/db/*.sql` (Baseline-Inits, bei jedem Apply, idempot
 
 ## Integritäts-Konventionen
 
-- **`ON DELETE`:** Ledger-FKs `RESTRICT` (keine verwaisten Buchungen), Config/Children `CASCADE`, Sonderfälle `savings_goal_reserve_entries.source_tx_id` und `real_estate.sale_tx_id` `SET NULL` (Provenienz-Links; die Void-fn wertet sie vor dem Löschen aus), `reconciliations.reconciliation_tx_id` `RESTRICT` (schützt die Korrekturbuchung eines Abgleichs; wer sie löscht, löscht erst die Zeile). Sonst zeigt kein FK auf `finance.transactions`.
+- **`ON DELETE`:** Ledger-FKs `RESTRICT` (keine verwaisten Buchungen), Config/Children `CASCADE`, Sonderfälle `savings_goal_reserve_entries.source_tx_id` und `real_estate.sale_tx_id` `SET NULL` (Provenienz-Links; die Void-fn wertet sie vor dem Löschen aus), `reconciliations.reconciliation_tx_id` `RESTRICT`. Sonst zeigt kein FK auf `finance.transactions`.
 - **Keine ableitbaren Spalten.** Ein Wert, der sich aus anderen gespeicherten Fakten (+ heute/Config) ergibt, wird nicht gespeichert, sondern GENERATED, VIEW oder `fn_*` (render-at-fetch). Prüffrage je neuer Spalte/Fakt: „Wird er falsch, wenn sich ein anderer Fakt ändert?" → dann ableiten. Ausnahmen nur (a) Ledger-Aggregate mit Recompute-Trigger (balance/shares/avg), (b) FK-Read-Model (`agent.persons`), (c) Provenienz/Audit/Snapshot mit Stempel; die Ausnahme steht im Spaltenkommentar. Spiegelbild für Write-fns: Pflicht-Input nur, was nicht ableitbar ist (sonst Default/Ableitung in der fn); Slugs/IDs und Stempel (`as_of`) vergibt die fn, relative Zeitangaben („in drei Wochen") nimmt sie roh und rechnet selbst.
 - Neue Invariante = Constraint im `packages/<pkg>/db/*_init.sql` + Test in `tests/db/<pkg>/`.
 - **Schwellen aus der Config:** eine Zahl, die eine Entscheidung trägt (Frist, Puffer, Prozent, Anzahl), liest die fn per `core.fn_config_require` (Standard nur im Manifest, kein Ersatzwert im Code, Wächter `config_fallback_lint`; ein Key wird erst abgeschafft, wenn kein Leser mehr existiert); feste Zahlen in Vergleichen und Intervallen nur für Gesetz, Tatsache oder Technik, begründet in `scripts/build/threshold_literal_allowlist.json` (Wächter `threshold_literal_lint`).
 - **Constraints vor Triggern** für Cross-Row-/Cross-Table-Invarianten (`UNIQUE`/`EXCLUDE`/`CHECK`/`FK`); Gate-Trigger über andere Zeilen haben MVCC-Races. Recompute-Trigger = Ausnahme (a) oben.
 - **Multi-Leg = eine `group_id` (UUID)** je Write-fn, `fn_void_transaction` löscht die ganze Gruppe: ein Write = eine `group_id` = ein Void.
-- **`payment_status` nie roh lesen:** `finance.active_recurring_payments` ist die eine Quelle für „läuft gerade"; eigene Queries replizieren exakt deren Prädikat.
+- **`payment_status` roh lesen nur nach Rückfrage:** `finance.active_recurring_payments` ist die eine Quelle für „läuft gerade"; eigene Queries replizieren exakt deren Prädikat.
 - **Bewusste Nicht-Ziele** (nicht „reparieren"): Hard-DELETE statt Storno-Ledger; kein globales Double-Entry (`book_transaction` bucht einbeinig gegen externe Gegenparteien); keine `entity↔recurring_payment`-Exklusivität als FK; keine UNIQUE auf Namen (Bestands-Duplikate legitim → Resolver erst exakt, dann ohne Groß-/Kleinschreibung (`fn_name_matches`) + Dubletten-Backstop in der `fn_create_*`, die der Probelauf vor der Karte meldet; MVCC-Race bei Single-User hingenommen).
-- **Naming:** `snake_case`, Englisch, nie für Sprache umbenennen. Suffixe tragen Bedeutung: `_id`, `_at` (timestamptz), `_date`, `_eur`, `_pct` (0..100); rollen-präzise `settlement_/disbursement_/debit_account_id`; Intervall-Trio `schedule_interval/_unit/_day_of_month` (+ `schedule_days_of_month` für feste Monatstage statt des Einzeltags). fn-Verben (Write und Read) samt Semantik → `packages/CLAUDE.md` *Verb-Taxonomie*.
+- **Naming:** `snake_case`. Suffixe tragen Bedeutung: `_id`, `_at` (timestamptz), `_date`, `_eur`, `_pct` (0..100); rollen-präzise `settlement_/disbursement_/debit_account_id`; Intervall-Trio `schedule_interval/_unit/_day_of_month` (+ `schedule_days_of_month` für feste Monatstage statt des Einzeltags). fn-Verben (Write und Read) samt Semantik → `packages/CLAUDE.md` *Verb-Taxonomie*.
 
 ## Rollen & Cross-Schema-Read-Regel (D10)
 
 - Schemas: `core` = geteilte Infra inkl. aller publizierten Brücken-Lesefenster; `agent` = Agent-Plattform; `<pkg>` = Domäne. Rollen `<pkg>_rw/_ro` eng auf ihr Schema; `core_ro` liest in `agent`+`core` nur die Erlaubnisliste in `util_create_core_ro.sql` (neue Tabelle bleibt unsichtbar, bis sie dort mit Lesepfad eingetragen ist) + je installiertem Paket ein Lesefenster (search_path-Tail generisch via `core.fn_sync_role_search_paths` — bleibt, weil monitor/guide Frei-SQL fahren); `context_ro` nur `core_contexts`. Vertrag → `docs/package-contract.md` §4.
-- **Regel:** eine fn, die unter einer engen Rolle läuft und ein Schema liest, das die Rolle nicht sieht, **muss `SECURITY DEFINER`** sein (publiziertes Fenster in `core`) — nie nackter INVOKER cross-schema. Decision-Rule: käme ohne DEFINER `permission denied for schema X` → DEFINER + Härtung; ruft ohnehin nur Owner/Superuser → INVOKER ok.
+- **Regel:** eine fn, die unter einer engen Rolle läuft und ein Schema liest, das die Rolle nicht sieht, **muss `SECURITY DEFINER`** sein (publiziertes Fenster in `core`) — nie nackter INVOKER cross-schema (der Rollen-Perspektiv-Test unten fängt es). Decision-Rule: käme ohne DEFINER `permission denied for schema X` → DEFINER + Härtung; ruft ohnehin nur Owner/Superuser → INVOKER ok.
 - **DEFINER-Checkliste:** (1) `SET search_path` gepinnt, `pg_temp` zuletzt [Lint], (2) `REVOKE ALL … FROM PUBLIC` + explizite Grants [Lint], (3) Body schema-qualifiziert, (4) kein Caller-Input im dynamischen `EXECUTE`, (5) owned by der DDL-Credential.
-- **Cross-Paket-Read** (Consumer liest Provider-Paket): Provider publiziert eine eigene Lese-fn (`provides.reads`), Consumer doppel-guardet (`core.fn_package_active` + `to_regprocedure`) → graceful NULL; nie eine `core.fn_*`, die `<pkg>.*`-Tabellen hartkodiert. → `docs/package-contract.md` §4.2.
+- **Cross-Paket-Read** (Consumer liest Provider-Paket): Provider publiziert eine eigene Lese-fn (`provides.reads`), Consumer doppel-guardet (`core.fn_package_active` + `to_regprocedure`) → graceful NULL; nie eine `core.fn_*`, die `<pkg>.*`-Tabellen hartkodiert (`core_literal_lint`). → `docs/package-contract.md` §4.2.
 
 ## DB-Tests: Pattern
 

@@ -5,7 +5,7 @@ description: Rückblick am Sprint-Ende – höchstens drei Vorschläge aus Tageb
 
 # Rückblick (`/sprint-retro`)
 
-Einziger Ort für Vorschläge zu Regeln und Ablauf; anderswo werden sie ein Fund im Backlog. An den Owner geht eine offene Frage nur, wenn die Ablauf-Datei sie als seinen Schritt führt, sonst als Fund an die nächste Leitung.
+Einziger Ort für Vorschläge zu Regeln und Ablauf. An den Owner geht eine offene Frage nur, wenn die Ablauf-Datei sie als seinen Schritt führt, sonst als Fund an die nächste Leitung.
 
 ## Lesen
 

@@ -42,8 +42,9 @@ $listed = @(foreach ($stage in 'pre-commit', 'manual') {
         $hooks
     })
 # Jeder Haken, der einen Test startet (entry: ... *_test.ps1), hat ein Gewicht in der Tabelle des Skripts: ohne Eintrag zaehlt er 2 und die
-# Verteilung sieht ihn nicht. Gepruft wird nur, dass der Eintrag da ist, nicht
-# dass die Zahl stimmt; die Zahl wird nur durch neues Messen richtig. Haken aus $Elsewhere laufen in einem eigenen Job und brauchen keins.
+# Verteilung sieht ihn nicht. Gepruft wird nur, dass der Eintrag da ist, nicht dass die Zahl stimmt; die Zahl wird nur durch neues
+# Messen richtig. Erkannt wird nur ein einzeiliger entry mit dem Wortlaut _test.ps1 (kein mehrzeiliger entry, kein Test ueber args).
+# Haken aus $Elsewhere laufen in einem eigenen Job und brauchen keins.
 function Get-UnweightedTestHooks([string]$ConfigText, [string[]]$HookIds, $WeightTable, [string[]]$Skip) {
     $found = @()
     foreach ($b in ([regex]::Split($ConfigText, '(?m)^\s+- id:\s*') | Select-Object -Skip 1)) {

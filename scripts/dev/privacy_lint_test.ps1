@@ -333,6 +333,7 @@ try {
 }
 finally {
     foreach ($k in $savedTmp.Keys) { Set-Item "Env:$k" $savedTmp[$k] }
+    Remove-Item Env:PRIVACY_LINT_TEST_PCRE_DROP -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $foreignTmp, $ownTmp -Recurse -Force -ErrorAction SilentlyContinue
 }
 Remove-TestRepo $r

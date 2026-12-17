@@ -81,8 +81,10 @@ $v = Get-GateBudgetVerdict -Timing $b -WarnMin 5 -FailMin 10
 Check 'Budget: ueber der Sperr-Grenze rot (und nicht doppelt als Warnung)' (@($v.Fail).Count -eq 1 -and $v.Fail[0].Name -eq 'lang' -and @($v.Warn | Where-Object { $_.Name -eq 'lang' }).Count -eq 0) ($v | Out-String)
 
 # Die Grenzen der Urteile haben keine Standardwerte in der Bibliothek: ohne sie wirft der Aufruf, und jeder Aufruf im Repo gibt sie an.
-# Gepruefte Aufrufer: alle Skripte ausser diesem Test und der Bibliothek selbst. Den Hook-Filter loest nur eine Aenderung an den Dateien
-# aus, die er nennt; ein neuer Aufrufer in einem anderen Skript faellt erst im vollen Lauf auf.
+# Gepruefte Aufrufer: alle Skripte ausser diesem Test und der Bibliothek selbst. Der Scan liest zeilenweise: ein Aufruf ueber mehrere
+# Zeilen oder mit Splatting gilt als ohne Grenzen, und eine Zahl ueber eine Variable (-LimitMin $cap mit $cap = 10) faengt er nicht.
+# Den Hook-Filter loest nur eine Aenderung an den Dateien aus, die er nennt; ein neuer Aufrufer in einem anderen Skript faellt erst im
+# vollen Lauf auf.
 $limits = [ordered]@{ 'Get-GateBudgetVerdict' = @('WarnMin', 'FailMin'); 'Get-GateSetupVerdict' = @('WarnSec', 'FailSec'); 'Get-GateTimingFindings' = @('LimitMin') }
 $bareCalls = @{
     'Get-GateBudgetVerdict'  = { Get-GateBudgetVerdict -Timing $b }
@@ -127,7 +129,7 @@ foreach ($name in 'WarnMin', 'FailMin', 'WarnSetupSec', 'FailSetupSec') {
     Check "Grenzen: Get-GateJobBudgetLimit $name liest den Standardwert aus ci_job_budget.ps1 ($literal)" ((Get-GateJobBudgetLimit $name) -eq $literal) "$(Get-GateJobBudgetLimit $name)"
 }
 $reportText = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\gate_timing_report.ps1'))
-Check 'Grenzen: gate_timing_report.ps1 liest die Wanduhr-Grenze aus ci_job_budget.ps1 (FailMin), wenn -LimitMin fehlt' ($reportText -match "Get-GateJobBudgetLimit 'FailMin'") ''
+Check 'Grenzen: gate_timing_report.ps1 liest die Wanduhr-Grenze aus ci_job_budget.ps1 (FailMin), wenn -LimitMin fehlt' ($reportText -match "(?m)^if \(-not \`$PSBoundParameters\.ContainsKey\('LimitMin'\)\) \{ \`$LimitMin = Get-GateJobBudgetLimit 'FailMin' \}") ''
 
 # Setup-Zeit: nur die Schritte, die besorgen oder aufbauen (auch ihr Nachlauf "Post ..."), nicht die Pruefung selbst
 function New-FakeStep([string]$Name, [int]$Start, [int]$End) { [pscustomobject]@{ name = $Name; started_at = (T $Start); completed_at = (T $End) } }

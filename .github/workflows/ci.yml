@@ -26,14 +26,16 @@ concurrency:
   queue: max
 
 jobs:
-  # Commit- und manual-Haken in sechs Teilen auf sechs Windows-Runnern (scripts/ci_prek_shard.ps1: jeder Haken in genau einem Teil); der
+  # Commit- und manual-Haken in den Teilen der Matrix, je ein Windows-Runner (scripts/ci_prek_shard.ps1: jeder Haken in genau einem Teil);
+  # die Matrix ist der einzige Ort der Zahl der Teile, und der Selbsttest scripts/dev/ci_prek_shard_test.ps1 prueft, dass kein Teil laut
+  # Modell die Warngrenze des Job-Waechters ueberschreitet (Grund und Zahlen im Kopf von ci_prek_shard.ps1). Der
   # Sammel-Job prek traegt den Namen des Pflicht-Checks im Ruleset und ist nur gruen, wenn jeder Teil gruen ist.
   prek-part:
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']
+        shard: ['1/10', '2/10', '3/10', '4/10', '5/10', '6/10', '7/10', '8/10', '9/10', '10/10']
     env:
       # Two hooks are skipped here, each with a dedicated alternative:
       #  - dotenv-linter: local-only style hook (prebuilt binary on the dev PATH; prek can't pull

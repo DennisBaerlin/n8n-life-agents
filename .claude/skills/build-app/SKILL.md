@@ -7,7 +7,7 @@ description: Zusatz zum Weg für die Telegram-Mini-App (Übersicht) – App-Flä
 
 Kommt zum Weg (`/build-feature`) und zu `/build-ui` dazu; Grundregel ist der Schritt `special.app` in `config/process.json`.
 
-Die Mini-App ändert sich nur mit Zustimmung des Owners und eigenem Plan (Sperre: App-Fenster, §3). Der Owner ist mit dem jetzigen Stand sehr zufrieden: so wenig ändern wie möglich, kein Umbau, das Nutzungsgefühl bleibt.
+Die Mini-App ändert sich nur mit Zustimmung des Owners und eigenem Plan (Sperre: App-Fenster, §3, nur für die App-Fläche). Der Owner ist mit dem jetzigen Stand sehr zufrieden: so wenig ändern wie möglich, kein Umbau, das Nutzungsgefühl bleibt.
 
 ## 1. Lage klären (nichts ändern)
 

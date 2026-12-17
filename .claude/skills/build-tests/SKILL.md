@@ -48,7 +48,7 @@ Für jede Datei im Umfang (`tests/agent/<pkg>/*_cases.json`, `tests/agent/cross/
 - Wähle die billigste Schicht, die den Fehler fängt (Root-`CLAUDE.md` *Testing*): Daten-Korrektheit ⟹ DB-Test `tests/db/<pkg>/test_fn_*.sql` (hart, gratis, bevorzugt); Routing/Prompt ⟹ Golden-Case + Mock-Szenario; Schreib-Schema/Payload ⟹ E2E-Case; mehrere Gesprächsrunden ⟹ `multiturn_cases.json`; Injection/Excessive Agency ⟹ `security_cases.json`.
 - Golden: `id` fortlaufend aus dem Bestand ablesen (nicht raten), `name`, `task` (so formuliert, wie ein Laie schreibt, mit der Mehrdeutigkeit des Befunds), `chat_id`, `expected_tool` (oder `null` bei „kein Write“), `expected_behavior` als Rubric, `notes` mit Datum und Befund in einem Satz (erfunden).
 - E2E: Ein Fall mit `setup_sql` bekommt ein `precondition_sql`, das den Zustand belegt, den seine Rubrik voraussetzt (Mechanik → `docs/reference/tests.md`); der gratis Mock-Lauf prüft es, bevor der bezahlte Lauf Geld kostet.
-- Liegt der Fix außerhalb deiner Dateien: Test als `quarantined` mit Trigger „bis Fix X“ ablegen und den Fund melden.
+- Liegt der Fix des Befunds außerhalb deiner Dateien: Test als `quarantined` mit Trigger „bis Fix X“ ablegen und den Fund melden.
 - Die Bewerter-Eichung (`tests/agent/cross/judge_labels.json`, Agreement/Kappa) nur ändern, wenn sich Bewerter-Modell oder Rubric-Stil ändert; eine neue Kalibrierung ist ein bezahlter Lauf ⟹ empfehlen, nicht starten.
 
 ## 5. Läufe und Einordnung

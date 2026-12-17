@@ -19,10 +19,11 @@ Beim Start rechnet es aus den Dateien des Briefs; die Prüfung vor der Anfrage n
 
 ## 2. Plan
 
-Eine Datei, die der Owner lesen kann. Was nicht zutrifft, steht kurz als „n/a“.
+Der Plan ist eine Datei, die der Owner lesen kann. Was nicht zutrifft, steht kurz als „n/a“.
 
 - **Ohne Brief:** Plan als Datei unter `.claude/plans/` im eigenen Arbeitsordner oder im Plan-Modus; die kurze Prüfung Plan fährt die Session selbst (`/review-plan`), ihr Ergebnis steht in der Zeile `Plan-Reviewer:`.
-- **Vorhandenes:** Orte der Suche sind der Katalog der Analoge im Paket-Vertrag, der Katalog der fn-Funktionen und `scripts/lib`. Vorhandenes und harte Vorgaben gehen vor, ein Muster aus der Recherche ersetzt sie nur mit belegtem Grund. Ein Bau daneben und ein Umbau von Vorhandenem sind eigene Entscheidungen: vorher den Owner fragen, denn beides ändert Verhalten, das der Auftrag nicht verlangt (`sprint_merge_check` sperrt nur Dateien außerhalb des Briefs, `work.8`).
+- **Vorhandenes:** Orte der Suche sind der Katalog der Analoge im Paket-Vertrag, der Katalog der fn-Funktionen und `scripts/lib`. Vorhandenes und harte Vorgaben gehen vor, ein Muster aus der Recherche ersetzt sie nur mit belegtem Grund. Ein Bau daneben und ein Umbau von Vorhandenem sind eigene Entscheidungen: vorher fragen (im Sprint über die Leitung, sonst den Owner), denn beides ändert Verhalten, das der Auftrag nicht verlangt; `sprint_merge_check` sperrt nur Dateien außerhalb des Briefs (`work.8`).
+- **Analog:** Der Plan benennt das Referenz-Analog einer neuen Oberfläche (CLAUDE.md *Arbeitsweise*), sonst „n/a“.
 
 - **Scope** als EARS-Kriterien; Annahmen explizit; bei Unklarem fragen statt raten.
 - **Berührte Oberflächen** (DB/fn, Tool, Prompt, Routing, Build, Provisioning) → die Blast-Radius-Matrix fixiert die Gates:
@@ -59,7 +60,7 @@ Sagt die Ausgabe, dass das Ja des Owners nötig ist: Plan-Pfad, „Kurz gesagt�
 
 ## 4. Prüfen und abschließen
 
-- **Commit** (Conventional Commits) vor den Prüfungen, sie lesen den committeten Stand; eingearbeitete Funde neu committen. `privacy_lint` prüft Message und Push.
+- **Commit** (Conventional Commits) vor den Prüfungen, sie lesen den committeten Stand; eingearbeitete Funde neu committen. Commit-Texte sind öffentlich: einen Befund nur mit seiner Eigenschaft beschreiben (`tests/fixtures/README.md`); `privacy_lint` prüft Message und Push.
 - **Prüfung Code:** `/review-code` auf den Diff; Funde einarbeiten.
 - Neue Paket-Oberfläche (neues Paket, neues `tool_*`-/`fn_*`-Analog, Core-Single-Paket-Naht)? → Prüfung Parität (`/review-parity`) mit den neuen Dateien und dem Referenz-Analog.
 - Vor „fertig“ lokal `db_test.ps1 -Filter` für die eigenen Dateien und einmal `scripts/pre_push_check.ps1 -Branch` (die schweren Prüfungen ohne Docker auf den Dateien des Branches). Rot ⟹ fixen (`--no-verify` sperrt `scripts/lib/rule_guards.ps1`, R6).

@@ -1871,7 +1871,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_cleanup_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|scripts/(dev/(backlog_add|sprint_end_cleanup_card|sprint_end_cleanup_test|sprint_end_remove_worktree)|lib/(backlog|docker_cleanup_select|dotenv|git_sandbox|glob|live_read|owner_vermerk|process|sprint_end_cleanup|sprint_end_common|sprint_end_data|sprint_end|sprint_start|substrate_reservations|test_capacity|version_pins|session_role)|worktree_audit)\.ps1)$
+        files: ^(\.claude/settings\.json|config/process\.json|scripts/(dev/(backlog_add|sprint_end_cleanup_card|sprint_end_cleanup_test|sprint_end_remove_worktree)|lib/(backlog|docker_cleanup_select|dotenv|git_sandbox|glob|live_read|owner_vermerk|process|sprint_end_cleanup|sprint_end_common|sprint_end_data|sprint_end|sprint_start|substrate_reservations|test_capacity|version_pins|session_role)|worktree_audit)\.ps1)$
 
       - id: sprint-end-compare-test
         priority: 10

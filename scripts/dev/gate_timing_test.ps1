@@ -80,8 +80,9 @@ Check 'Budget: ausgenommener Job zaehlt nicht' (@($v.Warn | Where-Object { $_.Na
 $v = Get-GateBudgetVerdict -Timing $b -WarnMin 5 -FailMin 10
 Check 'Budget: ueber der Sperr-Grenze rot (und nicht doppelt als Warnung)' (@($v.Fail).Count -eq 1 -and $v.Fail[0].Name -eq 'lang' -and @($v.Warn | Where-Object { $_.Name -eq 'lang' }).Count -eq 0) ($v | Out-String)
 
-# Die Grenzen der Urteile haben keine Standardwerte in der Bibliothek (die eine Adresse der Job-Grenze ist scripts/ci_job_budget.ps1): ohne sie
-# wirft der Aufruf, und jeder Aufruf im Repo gibt sie an. Gepruefte Aufrufer: alle Skripte ausser diesem Test und der Bibliothek selbst.
+# Die Grenzen der Urteile haben keine Standardwerte in der Bibliothek: ohne sie wirft der Aufruf, und jeder Aufruf im Repo gibt sie an.
+# Gepruefte Aufrufer: alle Skripte ausser diesem Test und der Bibliothek selbst. Den Hook-Filter loest nur eine Aenderung an den Dateien
+# aus, die er nennt; ein neuer Aufrufer in einem anderen Skript faellt erst im vollen Lauf auf.
 $limits = [ordered]@{ 'Get-GateBudgetVerdict' = @('WarnMin', 'FailMin'); 'Get-GateSetupVerdict' = @('WarnSec', 'FailSec'); 'Get-GateTimingFindings' = @('LimitMin') }
 $bareCalls = @{
     'Get-GateBudgetVerdict'  = { Get-GateBudgetVerdict -Timing $b }

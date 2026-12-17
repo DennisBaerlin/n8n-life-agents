@@ -5,7 +5,7 @@ description: Zusatz zum Weg für Sichtbares und Nutzer-Texte (Mini-App, Wizard, 
 
 # Zusatz Oberfläche (`/build-ui`)
 
-Kommt zum Weg (`/build-feature`) dazu; Grundregel ist der Schritt `special.visible` in `config/process.json`. Welche Dateien als Oberfläche zählen, steht dort unter `surfaces`. Gestaltungsregeln: `docs/reference/ui.md`, Farben: `config/ui.tokens.json`. Das Repo ist öffentlich: Vorschau und Beispiele nur mit erfundenen Werten. Je Oberfläche dazu `/build-app` oder `/build-docs`.
+Kommt zum Weg (`/build-feature`) dazu; Grundregel ist der Schritt `special.visible` in `config/process.json`. Welche Dateien als Oberfläche zählen, steht dort unter `surfaces`. Gestaltungsregeln: `docs/reference/ui.md`, Farben: `config/ui.tokens.json`. Je Oberfläche dazu `/build-app` oder `/build-docs`.
 
 ## 1. Welche Freigabe je Änderung
 
@@ -49,7 +49,7 @@ Doku-Seite: erst `.\scripts\build_site.ps1`, dann zusätzlich `-Surface site -Pa
 
 Bot-Texte: nach dem Commit `.\scripts\dev\build_text_review.ps1 -Name <kurzname>`, dann je Nachricht „Wann“ und „Wer“ ausfüllen.
 
-Erfundene Werte kommen aus dem Datenmodell der Oberfläche; ein neuer Zustand kommt dort zuerst hinein. Auf eine Vorschau kommen keine Live-Daten: Echte Formen nur lesend, Zahlen und Namen neu erfinden, die Eigenschaft behalten (`tests/fixtures/README.md`).
+Erfundene Werte kommen aus dem Datenmodell der Oberfläche; ein neuer Zustand kommt dort zuerst hinein. Echte Formen nur lesend, Zahlen und Namen neu erfinden, die Eigenschaft behalten (`tests/fixtures/README.md`).
 
 Farben nur als `var(--token)`. Neue Farbe: Token mit Paarung in `config/ui.tokens.json`, `.\scripts\build_ui_tokens.ps1`, bei der Doku-Seite danach `.\scripts\build_site.ps1`.
 
@@ -65,8 +65,6 @@ Ist der Owner am Rechner, öffnest du die Seite im Browser-Bereich (`preview_sta
 ## 4. Prüfung Sicht und Laien (vor jeder Vorlage)
 
 Vor jeder Vorlage: `/review-ui` mit dem Ordner der Bilder oder Texte und einem Satz, was sich geändert hat. Prüfliste, Ergebnis-Form, Beleg und die zwei Stempel (Vorschau-Stempel, Laien-Stempel bei `locales/*.json` oder Karten-Vorlagen) stehen dort. Jede Meldung beheben, in einem Satz begründen oder als Wahl mit Empfehlung vorlegen; das Ergebnis mit in die Vorschau-Nachricht. Gilt auch für Beispiel-Texte (Regeln, Vorlagen). Bei reinem Text der Doku-Seite: Aufnahme `-Capture nachher` der geänderten Seiten, dann `/review-ui`, ohne Vorlage an den Owner.
-
-Den Laientest besteht niemand, der die Wörter aus dem Bau kennt.
 
 ## 5. Vorschau zeigen
 

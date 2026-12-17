@@ -7,7 +7,7 @@ description: Zusatz zum Weg für die Telegram-Mini-App (Übersicht) – App-Flä
 
 Kommt zum Weg (`/build-feature`) und zu `/build-ui` dazu; Grundregel ist der Schritt `special.app` in `config/process.json`.
 
-Die Mini-App ändert sich nur mit Zustimmung des Owners und eigenem Plan, die Darstellung ist nie Nebenwirkung eines Feature-Plans. Der Owner ist mit dem jetzigen Stand sehr zufrieden: so wenig ändern wie möglich, kein Umbau, das Nutzungsgefühl bleibt.
+Die Mini-App ändert sich nur mit Zustimmung des Owners und eigenem Plan (Sperre: App-Fenster, §3). Der Owner ist mit dem jetzigen Stand sehr zufrieden: so wenig ändern wie möglich, kein Umbau, das Nutzungsgefühl bleibt.
 
 ## 1. Lage klären (nichts ändern)
 
@@ -40,7 +40,7 @@ Feature-Pläne führen App-Ideen nur als „offen, eigener Plan“. Taucht die A
 ## 5. Umsetzung (erst nach Ja und offenem Fenster)
 
 - Ändern sich nur Seite oder Text, braucht es keinen neuen Test.
-- Texte nur im Katalog (`<pkg>.app.*`, deutsch; Modell-Instruktionen bleiben englisch), `locale_lint`/`ui_literal_lint` beachten. Neue Key-Namen folgen den vorhandenen.
+- Texte nur im Katalog (`<pkg>.app.*`, deutsch), `locale_lint`/`ui_literal_lint` beachten. Neue Key-Namen folgen den vorhandenen.
 
 ## 6. Vorschau-Server
 

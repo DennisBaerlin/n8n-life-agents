@@ -22,7 +22,7 @@ Nur Richtigkeit, kein Stil.
 2. `code-check`: Der Diff erfüllt das „Fertig ist es, wenn“ der Story.
 3. `code-check`: Der Diff baut, was der Plan sagt. Kein Plan-Schritt fehlt, und nichts ist gebaut, was der Plan nicht nennt.
 4. `code-check`, fester Punkt: Sagt eine geänderte Zeile einer Session, wie sie sich verhalten soll? Außerhalb der geschützten Zone ist jede solche Zeile ein Fund, auch in Kommentaren, Test-Notizen und Wissens-Dateien. Das ergänzt `scripts/dev/knowledge_check.ps1`, das nur Ablauf-Wörter findet.
-5. `code-check`: Neue Namen im Diff sind englisch (Root-`CLAUDE.md` *Sprachpolitik*, Zeile Code-Identifier). Deutsch bleibt nur, was `names.legacy` in `config/process.json` nennt; die Liste wird nie länger.
+5. `code-check`: Neue Namen im Diff sind englisch (Root-`CLAUDE.md` *Sprachpolitik*, Zeile Code-Identifier). Deutsch bleibt nur, was `names.legacy` in `config/process.json` nennt; die Liste darf nur kürzer werden (`scripts/dev/process_test.ps1`).
 
 ## Ergebnis
 
@@ -47,4 +47,4 @@ Im Arbeitspaket, alles committet:
 1. `.\scripts\dev\review_form_check.ps1 -Ergebnis <ergebnis-datei> -Pruefung code`: Passt der Kopf nicht zu den Zeilen, nennt es die richtigen Zahlen.
 2. `.\scripts\dev\sprint_evidence.ps1 -Sprint <s> -Paket <p> -Pruefung code -Bericht <ergebnis-datei>`.
 
-Offene Meldungen: einarbeiten (bei einer Änderung an `fn_*` zuerst der Test), committen, die Prüfung über die Änderung noch einmal, neuer Beleg mit `Erledigt:`. Muss dasselbe Teil wegen Prüf-Funden ein zweites Mal neu geschrieben werden, baut die Session an diesem Teil nicht weiter und meldet der Leitung „Ansatz prüfen“; die Leitung prüft den Ansatz und antwortet, ohne den Owner. Funde in den Dateien des Pakets werden behoben oder bleiben rot. Einen Fund außerhalb der Dateien des Briefs, der das Fertig-wenn nicht bricht, setzt nur die Leitung mit Grund und Backlog-Eintrag auf die Liste (`.\scripts\dev\sprint_evidence.ps1 -Sprint <s> -Paket <p> -Defer <stand12>/<nr> -Reason '<ein Satz>' -Entry '<Stück des Backlog-Eintrags>'`); die bauende Session schreibt an einen Code-Fund nie `-> begründet: auf der Liste`, der Beleg lehnt das ab. Ohne Arbeitspaket im Register gibt es keinen Beleg; dann steht das Ergebnis im Bericht an die Leitung.
+Offene Meldungen: einarbeiten, committen, die Prüfung über die Änderung noch einmal, neuer Beleg mit `Erledigt:`. Funde in den Dateien des Pakets werden behoben oder bleiben rot. Einen Fund außerhalb der Dateien des Briefs, der das Fertig-wenn nicht bricht, setzt nur die Leitung mit Grund und Backlog-Eintrag auf die Liste (`.\scripts\dev\sprint_evidence.ps1 -Sprint <s> -Paket <p> -Defer <stand12>/<nr> -Reason '<ein Satz>' -Entry '<Stück des Backlog-Eintrags>'`); die bauende Session schreibt an einen Code-Fund nie `-> begründet: auf der Liste`, der Beleg lehnt das ab. Ohne Arbeitspaket im Register gibt es keinen Beleg; dann steht das Ergebnis im Bericht an die Leitung.

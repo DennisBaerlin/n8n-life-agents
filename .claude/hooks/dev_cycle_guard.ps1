@@ -26,6 +26,12 @@
 #     -> 'deny'. Test: scripts/dev/privacy_review_hook_test.ps1.
 # (7) echter 'git push' -> scripts/ratchet_guard.ps1 -Outgoing je Ziel: prek sieht bei mehreren Zielen nur das erste. Rot = 'deny'.
 #     Test: scripts/dev/privacy_review_hook_test.ps1.
+# (8) 'gh pr create/new' und 'gh pr edit' mit Titel oder Text -> Stempel des Datenschutz-Lesers fuer genau diese Angaben
+#     (scripts/privacy_review_stamp.ps1 -Check, gilt nur auf der Owner-Maschine). Frei ist nur die klare Form: jede Nennung
+#     ausserhalb eines Zitats ist ein lesbarer Aufruf, jedes Argument woertlich, Text per --body-file; alles andere = 'deny',
+#     auch ein Befehl, der 'gh pr create' nur erwaehnt. Feste Grenze statt einer Liste gefaehrlicher Formen.
+#     Sieht nur, dass das Stempel-Skript fuer diesen Text lief, nicht ob der Leser lief.
+#     Test: scripts/dev/privacy_review_stamp_test.ps1.
 # Kein jq -> native ConvertFrom-Json. ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gestartet: stdin
 $ErrorActionPreference = 'Stop'
@@ -52,7 +58,7 @@ $stampProbe = if (-not $j) { [string]$raw }
 $stampDirs = [ordered]@{ privacy_review_stamps = 'scripts/privacy_review_stamp.ps1'; ui_text_review_stamps = 'scripts/ui_text_review_stamp.ps1'; preview_review_stamps = 'scripts/preview_review_stamp.ps1' }
 # Frei: die Skriptnamen (auch ohne Endung, etwa in einer Commit-Message), nicht aber stamps oder stamp mit Platzhalter.
 $stampFree = '(?:stamp(?:\.ps1|_test\.ps1|\b(?![s*?\[]))|hook_test\.ps1)'
-$stampDeny = { param($d, $hint) Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit $(if ($d -like 'preview_*') { '.claude/hooks/enforce_preview_review.ps1' } else { 'scripts/privacy_outgoing.ps1 -Check' }). Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen.$hint" }
+$stampDeny = { param($d, $hint) Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit $(if ($d -like 'preview_*') { '.claude/hooks/enforce_preview_review.ps1' } else { 'scripts/privacy_outgoing.ps1 -Check (Anfrage-Text: scripts/privacy_review_stamp.ps1 -Check)' }). Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen.$hint" }
 foreach ($d in $stampDirs.Keys) {
   $stem = ($d -split '_review_')[0] + '_review_'
   if ($stampProbe -match ('(?i)' + [regex]::Escape($stem) + '(?!' + $stampFree + ')')) { & $stampDeny $d }
@@ -111,34 +117,53 @@ function Get-StampProblem([string[]]$ExtraArgs = @()) {
   return "[FAIL] Pruefstempel nicht pruefbar (Exit $LASTEXITCODE)"
 }
 $unverifiable = 'OEFFENTLICHER TEXT NICHT PRUEFBAR ({0}). Den Text in eine Datei schreiben und per --body-file/--notes-file mit literalem Pfad uebergeben (bzw. gh api -F feld=@datei).'
+$tok = '("[^"]*"|''[^'']*''|[^\s;&|]+)'
+# Regexe nur aus '..'-Strings: in "..." wuerde PowerShell '$?' als Variable einsetzen.
+$assign = '(?:^|[;&|\s])\$?([A-Za-z_]\w*)\s*=\s*'
+$base = if ($j.cwd) { [string]$j.cwd } else { (Get-Location).Path }
+# Variablen-Zuweisungen (PowerShell $p = '..', Bash p=..) fuer Pfad-Argumente.
+function Get-ShellVars([string]$Command) {
+  $vars = @{}
+  foreach ($m in [regex]::Matches($Command, $assign + $tok)) { $vars[$m.Groups[1].Value] = $m.Groups[2].Value.Trim('"', "'") }
+  return $vars
+}
+# Text-Datei eines gh-Befehls: Variable, ~ und Git-Bash-Pfad aufloesen. Liefert @{ Path } oder @{ Why }.
+function Resolve-TextFile([string]$Arg, [hashtable]$Vars) {
+  # Unquotiert kann die schliessende Klammer eines '$(gh .. --body-file x.md)' mitgefangen sein.
+  $f = if ($Arg -match '^["'']') { $Arg.Trim('"', "'") } else { $Arg.TrimEnd(')') }
+  if ($f -match '^\$\{?(\w+)\}?$' -and $Vars.ContainsKey($Matches[1])) { $f = $Vars[$Matches[1]] }
+  if ($f -eq '-' -or $f -match '\$') { return @{ Why = "Pfad '$f' nicht aufloesbar" } }
+  if ($f -match '^~[\\/]') { $f = Join-Path $HOME $f.Substring(2) }
+  elseif ($f -match '^/([A-Za-z])/(.*)$') { $f = $Matches[1] + ':\' + $Matches[2] }   # Bash-Pfad /c/Users/.. -> C:\Users\..
+  $rooted = [System.IO.Path]::IsPathRooted($f)
+  $path = if ($rooted) { $f } else { Join-Path $base $f }
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return @{ Why = "Datei '$f' nicht lesbar" } }
+  return @{ Path = $path; Rooted = $rooted }
+}
 
 $isGh = $cmd -match '\bgh\s+(pr|issue|release|gist|repo|label|discussion|api)\b'
 $ghRead = ($cmd -match '\bgh\s+(pr|issue|release|gist|repo|label)\s+(view|list|diff|status|checks|download|checkout|clone|watch)\b') -or
           ($cmd -match '\bgh\s+api\b' -and $cmd -notmatch '\s(-f|-F|--field|--raw-field|--input)[\s=]')
-if ($isGh -and -not $ghRead) {
+# Ein Lesebefehl im selben Aufruf befreit einen schreibenden nicht.
+$ghWrite = ($cmd -match '\bgh\s+(pr|issue|release|gist|repo|label|discussion)\s+(create|new|edit|comment|review|close|reopen|merge|upload)\b') -or
+           ($cmd -match '\bgh\s+api\b' -and $cmd -match '\s(-f|-F|--field|--raw-field|--input)[\s=]')
+if ($isGh -and (-not $ghRead -or $ghWrite)) {
   try {
     $u8 = New-Object System.Text.UTF8Encoding($false)
-    $base = if ($j.cwd) { [string]$j.cwd } else { (Get-Location).Path }
     $isApi = $cmd -match '\bgh\s+api\b'
-    $tok = '("[^"]*"|''[^'']*''|[^\s;&|]+)'
     # Datei in eine Kommando-Substitution eingelesen (Heredoc '$(cat <<' ist inline und damit pruefbar).
     if ($cmd -match '\$\(\s*(cat\s+(?!<<)|<|Get-Content\b|gc\s|type\s)') { Out-Decision 'deny' ($unverifiable -f 'Datei per Kommando-Substitution eingelesen') }
-    # Variablen-Zuweisungen (PowerShell $p = '..', Bash p=..) fuer Pfad-Argumente aufloesen.
-    $vars = @{}
-    # Regexe nur aus '..'-Strings: in "..." wuerde PowerShell '$?' als Variable einsetzen.
-    $assign = '(?:^|[;&|\s])\$?([A-Za-z_]\w*)\s*=\s*'
-    foreach ($m in [regex]::Matches($cmd, $assign + $tok)) { $vars[$m.Groups[1].Value] = $m.Groups[2].Value.Trim('"', "'") }
+    $vars = Get-ShellVars $cmd
     $fileArg = if ($isApi) { '(?:--input(?:\s+|=)|=@)' + $tok } else { '(?:--body-file|--notes-file|--input|(?<=\s)-F)(?:\s+|=)' + $tok }
+    # Neben 'gh api' ein schreibendes gh: beide Formen; '-F name=wert' ist dort ein Feld, keine Datei.
+    if ($isApi -and $cmd -match '\bgh\s+(pr|issue|release|gist|repo|label|discussion)\s+(create|new|edit|comment|review|close|reopen|merge|upload)\b') {
+      $fileArg = '(?:(?:--input(?:\s+|=)|=@)|(?:--body-file|--notes-file)(?:\s+|=)|(?<=\s)-F(?:\s+|=)(?!["'']?[^\s"'';&|=]+=))' + $tok
+    }
     $files = @()
     foreach ($m in [regex]::Matches($cmd, $fileArg)) {
-      $f = $m.Groups[1].Value.Trim('"', "'")
-      if ($f -match '^\$\{?(\w+)\}?$' -and $vars.ContainsKey($Matches[1])) { $f = $vars[$Matches[1]] }
-      if ($f -eq '-' -or $f -match '\$') { Out-Decision 'deny' ($unverifiable -f "Pfad '$f' nicht aufloesbar") }
-      if ($f -match '^~[\\/]') { $f = Join-Path $HOME $f.Substring(2) }
-      elseif ($f -match '^/([A-Za-z])/(.*)$') { $f = $Matches[1] + ':\' + $Matches[2] }   # Bash-Pfad /c/Users/.. -> C:\Users\..
-      $path = if ([System.IO.Path]::IsPathRooted($f)) { $f } else { Join-Path $base $f }
-      if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Out-Decision 'deny' ($unverifiable -f "Datei '$f' nicht lesbar") }
-      $files += $path
+      $r = Resolve-TextFile $m.Groups[1].Value $vars
+      if ($r.Why) { Out-Decision 'deny' ($unverifiable -f $r.Why) }
+      $files += $r.Path
     }
     # Veroeffentlicht wird der Befehlstext ohne lokale Pfade: Datei-Argumente und Pfad-Zuweisungen entfernen.
     $text = [regex]::Replace($cmd, $fileArg, ' ')
@@ -168,6 +193,137 @@ if ($isGh -and -not $ghRead) {
       $why = Get-StampProblem
     } catch { $why = "[FAIL] Hook-Fehler: $($_.Exception.Message)" }
     if ($why) { Out-Decision 'deny' "RELEASE GESPERRT (Repo ist public): $why. Nicht umgehen." }
+  }
+}
+# (8) Titel und Text einer Anfrage. Gelesen wird mit dem PowerShell-Parser: nur ein echter Aufruf zaehlt, kein Zitat.
+$textForm = 'ANFRAGE NICHT ABLESBAR ({0}). Feste Form, jeder Wert woertlich und ohne Variable: gh pr create --base main --head <zweig> --title ''<titel>'' --body-file <datei> (aendern: gh pr edit <nummer> --title ''<titel>'' --body-file <datei>). Die Datei in einem frueheren Aufruf schreiben. Nur erwaehnt: in Anfuehrungszeichen setzen.'
+$textStamp = 'ANFRAGE OHNE PRUEFSTEMPEL (Repo ist public): {0}. Skill /privacy-review, Abschnitt Anfrage-Text: Leser laufen lassen, dann in einem eigenen Aufruf .\scripts\privacy_review_stamp.ps1 mit denselben -Title und -BodyFile. Nicht umgehen.'
+$stampScript = Join-Path $PSScriptRoot '..\..\scripts\privacy_review_stamp.ps1'
+# Argumente hinter jedem 'gh pr create|new|edit' eines Befehls; gh darf hinter Praefixen stehen (Bash X=1 gh ..), -R vor pr.
+function Get-PrCalls($Ast) {
+  foreach ($c in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+    $el = @($c.CommandElements)
+    $w = @($el | ForEach-Object { $_.Extent.Text })
+    for ($i = 0; $i -lt $w.Count; $i++) {
+      if ($w[$i].Trim('"', "'") -notmatch '(^|[\\/])gh(\.exe)?$') { continue }
+      $k = $i + 1
+      $path = @()
+      while ($k -lt $w.Count -and $path.Count -lt 2) {
+        if ($w[$k] -cmatch '^(-R|--repo)$') { $k += 2; continue }
+        if ($w[$k] -cmatch '^(-R|--repo)=?.') { $k++; continue }
+        $path += $w[$k].Trim('"', "'"); $k++
+      }
+      if ($path.Count -eq 2 -and $path[0] -ceq 'pr' -and $path[1] -cmatch '^(create|new|edit)$') {
+        [pscustomobject]@{ Verb = $path[1]; Words = @($w | Select-Object -Skip $k); Gh = $el[$i].Extent; Args = @($el | Select-Object -Skip ($i + 1)) }
+        break
+      }
+    }
+  }
+}
+# Geprueft wird der Text im Befehl, nicht was der Parser daraus macht; nur was Bash und PowerShell gleich lesen: ein Schalter
+# ohne Anfuehrungszeichen (Wert nach '=') oder ein Wert ganz in Anfuehrungszeichen (dann nicht mit '-' beginnend) oder ganz
+# ohne, jedes Wort durch Leerraum getrennt. Nackte Backslashes sind nur fuer Bash ein Escape.
+function Test-PlainArgs($Elements, [bool]$IsBash) {
+  $bare = '[^\s''"$`(){}@,;&|<>*?\[%' + $(if ($IsBash) { '\\' }) + ']+'
+  $quoted = '''[^'']*''|"(?:[^"$`\\]|\\(?![$`"\\\r\n]))*"'
+  $form = '^(?:-{1,2}[A-Za-z][\w-]*=(?:' + $quoted + '|' + $bare + ')|(?![''"]-)(?:' + $quoted + ')|' + $bare + ')$'
+  for ($i = 0; $i -lt $Elements.Count; $i++) {
+    $e = $Elements[$i].Extent
+    if ($e.Text -cnotmatch $form) { return $false }
+    # Ausnahme: '-F.datei' trennt der Parser am Punkt; Bash und das Ablesen nehmen beide den Rest als Wert.
+    if ($i -gt 0 -and $e.StartOffset -eq $Elements[$i - 1].Extent.EndOffset -and
+      -not ($Elements[$i - 1].Extent.Text -cmatch '^-[A-Za-z]$' -and $e.Text -cmatch ('^' + $bare + '$'))) { return $false }
+  }
+  return $true
+}
+# Nennungen, die weder Zitat noch zerlegter Aufruf sind. Zitat = die ganze Nennung steht in einem String in
+# Anfuehrungszeichen; "$(..)" und Backticks in doppelten Zeichen fuehrt die Shell aus, das zitiert nichts. -NoQuotes: kein
+# Zitat befreit, weil Parser und Shell die Grenzen verschieden schneiden koennen.
+function Get-LooseMentions($Ast, [string]$Text, [string]$Pattern, $Calls, [switch]$NoQuotes) {
+  $quotes = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst] }, $true) |
+    Where-Object { [string]$_.StringConstantType -like 'SingleQuoted*' -or ([string]$_.StringConstantType -like 'DoubleQuoted*' -and $_.Extent.Text -notmatch '\$\(|`') } |
+    ForEach-Object { $_.Extent })
+  if ($NoQuotes) { $quotes = @() }
+  foreach ($m in [regex]::Matches($Text, $Pattern, 'IgnoreCase')) {
+    if ($quotes | Where-Object { $_.StartOffset -le $m.Index -and $_.EndOffset -ge $m.Index + $m.Length }) { continue }
+    if ($Calls | Where-Object { $_.Gh.StartOffset -le $m.Index -and $_.Gh.EndOffset -gt $m.Index }) { continue }
+    $m.Value
+  }
+}
+# Titel (woertlich) und Text-Datei eines Aufrufs; Why = nicht sicher ablesbar.
+function Read-PrText($Call) {
+  $res = @{ Title = $null; File = $null; Why = ''; Help = $false }
+  $w = $Call.Words
+  for ($i = 0; $i -lt $w.Count; $i++) {
+    $flag = $w[$i]; $val = $null
+    if ($flag -cmatch '(?s)^(--[\w-]+|-[A-Za-z])=(.*)$') { $flag = $Matches[1]; $val = $Matches[2] }
+    if ($flag -cmatch '^(--help|-h)$') { $res.Help = $true; return $res }
+    if ($flag -cmatch '^(--body|-b)$') { $res.Why = 'Text steht im Befehl statt in einer Datei'; return $res }
+    $key = if ($flag -cmatch '^(--title|-t)$') { 'Title' } elseif ($flag -cmatch '^(--body-file|-F)$') { 'File' } else { '' }
+    if (-not $key) {
+      if ($w[$i] -cmatch '^-[A-Za-z]*[tbF].' -or $w[$i] -cmatch '^-[A-Za-z]+[tbF]$') { $res.Why = "Kurz-Schalter '$($w[$i])' zusammengezogen"; return $res }
+      continue
+    }
+    if ($null -eq $val) {
+      if ($i + 1 -ge $w.Count) { $res.Why = "Wert zu $flag fehlt"; return $res }
+      $i++; $val = $w[$i]
+    }
+    if ($null -ne $res[$key]) { $res.Why = "$flag steht doppelt"; return $res }
+    if ($key -eq 'File') { $res.File = $val; continue }
+    # Nur Formen, die PowerShell und Bash gleich lesen: keine Einsetzung, kein Escape, kein verdoppeltes Anfuehrungszeichen.
+    if ($val -cmatch '^''([^'']*)''$' -or $val -cmatch '^"([^"$`\\]*)"$' -or $val -cmatch '^([^\s''"$`\\(){}@,;&|<>]+)$') { $res.Title = $Matches[1] }
+    else { $res.Why = 'Titel ist nicht woertlich'; return $res }
+  }
+  return $res
+}
+if ($cmd -match '\bgh\b' -and $cmd -match '\bpr\b') {
+  try {
+    # Heredoc-Inhalt mit zitierter Marke ist Text, kein Befehl (ohne Zeichen fuehrt die Shell '$(..)' darin aus); die
+    # Bash-Fortsetzungszeile ('\' am Zeilenende) kennt der Parser nicht.
+    $probe = [regex]::Replace($cmd, '(?s)<<-?\s*([''"])([A-Za-z_]\w*)\1([^\r\n]*)\r?\n.*?\r?\n\s*\2(?!\w)', '$3') -replace '\\\r?\n', ' '
+    $tokens = $null; $parseErrors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($probe, [ref]$tokens, [ref]$parseErrors)
+    $calls = @(Get-PrCalls $ast)
+    $verb = '(?<![\w.-])gh(?:\.exe)?["'']?\s+(?:(?:-R|--repo)(?:\s+|=)\S+\s+)?["'']?pr["'']?\s+(?:(?:-R|--repo)(?:\s+|=)\S+\s+)?["'']?(?:create|new|edit)\b'
+    # Etwa Bash 'x=$(gh ..)': der Parser liest ein Wort, der Aufruf darin bliebe unsichtbar.
+    # Bash '\"' und '\'' oeffnen keinen String, der PowerShell-Parser sieht das anders; typografische Zeichen sind nur fuer ihn
+    # Anfuehrungszeichen; ein Heredoc ohne zitierte Marke bleibt stehen, seine Apostrophe liest nur der Parser als Zitat.
+    $blind = [string]$j.tool_name -eq 'Bash' -and $probe -match '\\["'']|[\u2018-\u201E]|(?<!<)<<(?!<)'
+    $loose = @(Get-LooseMentions $ast $probe $verb $calls -NoQuotes:$blind)
+    # Wie beim Push-Stempel: Beitraege von aussen brauchen keinen Stempel und keine feste Form. Erst bei einem Treffer
+    # gefragt, denn die Frage startet git und 'gh pr list' oder 'view' sollen das nicht zahlen.
+    if ($calls.Count -gt 0 -or $loose.Count -gt 0) {
+      . (Join-Path $PSScriptRoot '..\..\scripts\lib\owner_machine.ps1')
+      if (-not (Test-OwnerMachine (Get-MainCheckoutRoot (Join-Path $PSScriptRoot '..\..')))) { $calls = @(); $loose = @() }
+    }
+    if ($parseErrors.Count -gt 0 -and ($calls.Count -gt 0 -or $loose.Count -gt 0)) { Out-Decision 'deny' ($textForm -f 'Befehl nicht zerlegbar, gh pr einzeln aufrufen') }
+    if ($loose.Count -gt 0) { Out-Decision 'deny' ($textForm -f 'gh pr steht im Befehl, ohne als Aufruf lesbar zu sein') }
+    $moves = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -match '^(cd|chdir|sl|pushd|Set-Location|Push-Location)$' }, $true)).Count
+    foreach ($call in $calls) {
+      $pr = Read-PrText $call
+      if ($pr.Help) { continue }
+      if ($pr.Why) { Out-Decision 'deny' ($textForm -f $pr.Why) }
+      if (-not (Test-PlainArgs $call.Args ([string]$j.tool_name -eq 'Bash'))) { Out-Decision 'deny' ($textForm -f 'ein Argument ist nicht woertlich') }
+      $isEdit = $call.Verb -ceq 'edit'
+      if ($isEdit -and $null -eq $pr.Title -and $null -eq $pr.File) { continue }
+      if (-not $isEdit -and ($null -eq $pr.Title -or $null -eq $pr.File)) { Out-Decision 'deny' ($textForm -f 'beim Oeffnen braucht es --title und --body-file') }
+      $check = @{ Check = $true }
+      if ($null -ne $pr.Title) { $check.Title = $pr.Title }
+      if ($null -ne $pr.File) {
+        $r = Resolve-TextFile $pr.File @{}
+        if ($r.Why) { Out-Decision 'deny' ($textForm -f $r.Why) }
+        if ($moves -gt 0 -and -not $r.Rooted) { Out-Decision 'deny' ($textForm -f 'relativer Pfad nach Verzeichniswechsel, vollen Pfad nennen') }
+        # Der Hook liest die Datei vor dem Befehl: nennt der sie noch einmal, kann er sie bis zum Senden aendern.
+        $leaf = '(?<![\w-])' + [regex]::Escape((Split-Path $r.Path -Leaf)) + '(?![\w-])'
+        if ([regex]::Matches($cmd, $leaf, 'IgnoreCase').Count -gt 1) { Out-Decision 'deny' ($textForm -f 'die Text-Datei kommt im Befehl mehrfach vor') }
+        $check.BodyFile = $r.Path
+      }
+      if (-not (Test-Path -LiteralPath $stampScript)) { Out-Decision 'deny' ($textStamp -f 'scripts/privacy_review_stamp.ps1 fehlt') }
+      & $stampScript @check
+      if ($LASTEXITCODE -ne 0) { Out-Decision 'deny' ($textStamp -f 'Fuer genau diesen Titel und Text fehlt der Stempel des Datenschutz-Lesers') }
+    }
+  } catch {
+    Out-Decision 'deny' ($textForm -f "Hook-Fehler: $($_.Exception.Message)")
   }
 }
 # 'git tag <v..> [stand]' legt einen Release-Tag an (Liste/Loeschen/Pruefen nicht). Werte von -m/-F/-u/--cleanup/--trailer

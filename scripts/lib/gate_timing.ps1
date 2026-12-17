@@ -57,11 +57,10 @@ function Get-GateRunTiming {
     }
 }
 
-# Die Grenzen der Urteile haben keinen Standardwert in der Bibliothek: ihre eine Adresse ist die Parameterliste von
-# scripts/ci_job_budget.ps1, jeder Aufrufer gibt sie an (Test: scripts/dev/gate_timing_test.ps1).
+# Die Grenzen der Urteile haben keinen Standardwert in der Bibliothek, jeder Aufrufer gibt sie an (Test: scripts/dev/gate_timing_test.ps1).
 function Assert-GateLimits($Bound, [string]$Function, [string[]]$Names) {
     $missing = @($Names | Where-Object { -not $Bound.ContainsKey($_) })
-    if ($missing) { throw "$Function`: Grenze angeben: -$($missing -join ', -') (die Grenzen stehen in scripts/ci_job_budget.ps1)" }
+    if ($missing) { throw "$Function`: Grenze angeben: -$($missing -join ', -')" }
 }
 
 # Get-GateBudgetVerdict -Timing <ein Lauf> -> @{ Warn; Fail }: Jobs ueber -WarnMin bzw. -FailMin (ein Job steht nur in einer Liste).

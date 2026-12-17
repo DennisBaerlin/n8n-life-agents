@@ -106,8 +106,8 @@ $NoEnvLanguages = @('system', 'script', 'pygrep', 'fail', 'docker', 'docker_imag
 # Haken, die selbst prek in einem Wegwerf-Repo starten und dafuer die Umgebung eines Python-Hakens brauchen.
 $AlsoNeedsEnv = @('shellcheck-full-test')
 # Modell der Teil-Dauer (-Model): Anlauf + SecPerWeight x gerechnete Zeit des Teils. Gerechnet wird wie prek startet: 4 Kerne je Runner
-# ($Cores), je Stufe nacheinander, je Rangzahl-Gruppe nacheinander; nur die Gruppe $ParallelPriority laeuft auf allen Kernen, jede andere
-# (die Haken, die laut Konfiguration allein laufen sollen) zaehlt nacheinander. Die Rechnung haengt an der gepinnten prek-Version und an
+# ($Cores), je Stufe nacheinander, je Rangzahl-Gruppe nacheinander, innerhalb einer Gruppe auf allen Kernen (eine Gruppe mit einem Haken
+# heisst: der Haken laeuft allein). Die Rechnung haengt an der gepinnten prek-Version und an
 # 4 Kernen je Runner; aendert sich eines davon, stimmt sie still nicht mehr (die Teile werden dann ungleich, nie unvollstaendig).
 # SecPerWeight = Median von gemessener Zeit des Schritts `prek run` zu gerechneter Zeit ueber 60 Teile (mittlere Maschine, Faktor 1; die
 # Gewichte sind je Haken der groesste Wert, daher unter 1). Anlauf = Job minus Schritt `prek run`, gemessen 17-30 s. Das Modell
@@ -116,7 +116,6 @@ $AlsoNeedsEnv = @('shellcheck-full-test')
 # und einen weiteren Teil verlangen (Matrix in ci.yml). Die Modellzeit ist eine Rechnung aus den festen Gewichten, keine Messung:
 # langsamer werdende Haken aendern ihr Gewicht nicht; die echte Dauer meldet job-budget je Lauf.
 $Cores = 4
-$ParallelPriority = 10
 $StartupSec = 30
 $SecPerWeight = 0.95
 if ($Weights) { $Weight | ConvertTo-Json -Compress; exit 0 }
@@ -136,7 +135,7 @@ function Get-PartWall([double[]]$Keys, [double[]]$Times, [double]$CKey = -1, [do
             $mx = 0.0; for ($c = 0; $c -lt $nfree; $c++) { if ($free[$c] -gt $mx) { $mx = $free[$c] } }
             $total += $mx
             $group = $g
-            $nfree = $(if (($g % 1000) -eq $ParallelPriority) { $Cores } else { 1 })
+            $nfree = $Cores
             for ($c = 0; $c -lt $nfree; $c++) { $free[$c] = 0.0 }
         }
         $m = 0

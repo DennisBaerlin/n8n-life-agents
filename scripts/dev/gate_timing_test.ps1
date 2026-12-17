@@ -88,12 +88,18 @@ $bareCalls = @{
     'Get-GateSetupVerdict'   = { Get-GateSetupVerdict -Timing $b }
     'Get-GateTimingFindings' = { Get-GateTimingFindings -Timings @() }
 }
-foreach ($fn in $limits.Keys) {
-    $threw = $false; try { [void](& $bareCalls[$fn]) } catch { $threw = $true }
-    Check "Grenzen: $fn ohne Grenze wirft (kein Standardwert in der Bibliothek)" $threw ''
+$partCalls = @{
+    'Get-GateBudgetVerdict'  = { Get-GateBudgetVerdict -Timing $b -WarnMin 5 }
+    'Get-GateSetupVerdict'   = { Get-GateSetupVerdict -Timing $b -WarnSec 120 }
 }
-$threw = $false; try { [void](Get-GateBudgetVerdict -Timing $b -WarnMin 5) } catch { $threw = $true }
-Check 'Grenzen: auch mit nur einer von zwei Grenzen wirft der Aufruf' $threw ''
+foreach ($fn in $limits.Keys) {
+    $msg = ''; try { [void](& $bareCalls[$fn]) } catch { $msg = $_.Exception.Message }
+    Check "Grenzen: $fn ohne Grenze wirft die Grenzen-Meldung (kein Standardwert in der Bibliothek)" ($msg -match 'Grenze angeben') $msg
+    if ($partCalls.ContainsKey($fn)) {
+        $msg = ''; try { [void](& $partCalls[$fn]) } catch { $msg = $_.Exception.Message }
+        Check "Grenzen: $fn mit nur einer von zwei Grenzen wirft die Grenzen-Meldung" ($msg -match 'Grenze angeben') $msg
+    }
+}
 $repo = Join-Path $PSScriptRoot '..\..'
 $calls = @(Get-ChildItem -LiteralPath (Join-Path $repo 'scripts') -Recurse -Filter '*.ps1' | Where-Object { $_.Name -notin 'gate_timing_test.ps1', 'gate_timing.ps1' } | ForEach-Object {
         $f = $_

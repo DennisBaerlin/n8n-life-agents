@@ -52,12 +52,12 @@ Eine Start-Karte (`initiation: "own_initiative"` mit vollständigem Brief) start
 
 ## Substrat-Plätze
 
-Der Bootstrap erkennt den eigenen DB-Platz nur am Container-Namen aus `-By` und lehnt den Port sonst als belegt ab. Kalte Läufe laufen auf GitHub-Runnern. Zwei Git-Schritte gleichzeitig in einem Worktree (Merge, Checkout, Regenerieren per post-merge-Hook) stoßen auf die Sperre des anderen.
+Der Bootstrap erkennt den eigenen DB-Platz (`scripts/reserve_substrate_slot.ps1 -By`) nur am Container-Namen aus `-By` und lehnt den Port sonst als belegt ab. Kalte Läufe laufen auf GitHub-Runnern. Zwei Git-Schritte gleichzeitig in einem Worktree (Merge, Checkout, Regenerieren per post-merge-Hook) stoßen auf die Sperre des anderen.
 
 ## Leitung im Paket
 
-- **Nachschau-Punkt** (`work.11`): Start ist allein der Eintrag `-Laeuft` im Register (`laeuft_at`). Bei jeder Notiz einer laufenden Session ruft die Leitung `.\scripts\dev\sprint_end_numbers.ps1 -NoFetch` auf; meldet es den Punkt, stößt sie bei der Session die zweite Prüfung Plan an (kurz, eine Runde). Gezählt wird die Uhrzeit seit dem Start ohne das Warten auf das Ja zum Plan; Nacht und Leerlauf zählen mit. Die Prozent des Wochen-Kontingents rechnet kein Skript: Die Leitung notiert den Startwert und meldet sie von Hand.
-- **Auf der Liste** (`fallback.code`): Der Listen-Eintrag der Leitung: zuerst `.\scripts\dev\backlog_add.ps1`, dann `.\scripts\dev\sprint_evidence.ps1 -Sprint s<n> -Paket <p> -Defer <stand12>/<nr> -Reason '<ein Satz>' -Entry '<Stück des Backlog-Eintrags>'`. Der Grund ist öffentlich. Die Einträge stehen danach in `request-<kopf12>.md` (*Release-Ablauf* 3); „von selbst im Text der Anfrage“ gilt nur, wenn die Leitung diese Datei als `--body-file` nimmt, das prüft nichts.
+- **Nachschau-Punkt** (`work.11`): Start ist allein der Eintrag `-Laeuft` im Register (`sprint_slot.ps1`, `laeuft_at`). Bei jeder Notiz einer laufenden Session ruft die Leitung `.\scripts\dev\sprint_end_numbers.ps1 -NoFetch` auf; meldet es den Punkt, stößt sie bei der Session die zweite Prüfung Plan an (kurz, eine Runde). Gezählt wird die Uhrzeit seit dem Start ohne das Warten auf das Ja zum Plan; Nacht und Leerlauf zählen mit. Die Prozent des Wochen-Kontingents rechnet kein Skript: Die Leitung notiert den Startwert und meldet sie von Hand.
+- **Auf der Liste** (`fallback.code`): Den Listen-Eintrag eines Funds außerhalb der Dateien des Briefs setzt nur die Leitung: zuerst `.\scripts\dev\backlog_add.ps1`, dann `.\scripts\dev\sprint_evidence.ps1 -Sprint s<n> -Paket <p> -Defer <stand12>/<nr> -Reason '<ein Satz>' -Entry '<Stück des Backlog-Eintrags>'`. Der Grund ist öffentlich. Die Einträge stehen danach in `request-<kopf12>.md` (*Release-Ablauf* 3); „von selbst im Text der Anfrage“ gilt nur, wenn die Leitung diese Datei als `--body-file` nimmt, das prüft nichts.
 - **Recherche:** Es recherchiert, wer an der Sache im Einzelnen arbeitet: im Paket die bauende Session, bei Fragen ohne Paket die Leitung über `/arch-challenge`.
 
 ## Release-Ablauf

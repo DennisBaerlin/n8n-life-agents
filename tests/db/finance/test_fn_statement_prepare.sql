@@ -317,4 +317,27 @@ BEGIN
     IF (v_app->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [SO5 apply mit geplanter Aenderung]: %', v_app; END IF;
     RAISE NOTICE 'PASS [SO4-SO5 geplante kuenftige Aenderung bleibt, Auszug bucht]';
 END $$;
+-- Nach der Ruecknahme eines Chat-Abgleichs ist ein Auszug bis gestern nicht mehr already_covered.
+DO $$
+DECLARE
+  d0 DATE := core.fn_today() - 40;
+  v_a INT; v_stmt JSONB; v_res JSONB;
+BEGIN
+  v_a := (finance.fn_create_account(jsonb_build_object('name', '__t_sp_undo__', 'account_type', 'cash',
+            'account_number', 'DE02000000000000000030', 'opening_balance', '500', 'opening_balance_date', d0::text))->>'account_id')::int;
+  v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 490,
+             'reconciliation_date', (core.fn_today() - 1)::text));
+  v_stmt := jsonb_build_object('account_number', 'DE02000000000000000030', 'currency', 'EUR',
+              'period_start', d0 + 1, 'period_end', core.fn_today() - 1, 'opening_balance', 500, 'closing_balance', 490,
+              'lines', jsonb_build_array(jsonb_build_object('date', d0 + 4, 'amount', -10, 'counterparty', 'Kiosk Test')));
+  v_res := finance.fn_statement_prepare(v_stmt);
+  IF v_res->>'code' IS DISTINCT FROM 'already_covered' THEN RAISE EXCEPTION 'FAIL [Undo-1 vorher already_covered]: %', v_res; END IF;
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_a));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [Undo-2 Ruecknahme]: %', v_res; END IF;
+  v_res := finance.fn_statement_prepare(v_stmt);
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'code' IS NOT DISTINCT FROM 'already_covered' THEN
+    RAISE EXCEPTION 'FAIL [Undo-3 Auszug danach]: %', v_res; END IF;
+  RAISE NOTICE 'PASS [Undo: nach der Ruecknahme eines Chat-Abgleichs ist der Auszug wieder einspielbar]';
+END $$;
+
 ROLLBACK;

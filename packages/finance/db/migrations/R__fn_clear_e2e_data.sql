@@ -61,6 +61,8 @@ BEGIN
     ) s;
 
     -- Loeschreihenfolge (FK-sicher; alles sentinel-/account-scoped):
+    -- 0. Abgleich-Zeilen der Sentinel-Konten (ihr FK RESTRICT schuetzt die Korrekturbuchungen)
+    DELETE FROM finance.reconciliations WHERE account_id = ANY(v_acct);
     -- 1. Transaktionen der Sentinel-Konten (oder via Sentinel-Holding/-Loan referenziert)
     DELETE FROM finance.transactions
      WHERE account_id = ANY(v_acct)

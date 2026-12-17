@@ -5,7 +5,7 @@ description: Prüfung Plan – frischer Blick auf jeden Plan vor dem Bau, kurz m
 
 # Prüfung Plan (`/review-plan`)
 
-Wann: für jeden Plan vor dem Bau und erneut am Nachschau-Punkt, auch ohne Brief und außerhalb eines Sprints. Welche Form gilt, sagt `sprint_way.ps1` (`config/process.json`, `way.evidence`): voll bei riskanten Plänen, sonst kurz. Jede Runde liest die neue Fassung ganz.
+Wann: für jeden Plan vor dem Bau und erneut am Nachschau-Punkt, auch ohne Brief und außerhalb eines Sprints. Welche Form gilt, sagt `sprint_way.ps1` (`config/process.json`, `way.evidence`). Jede Runde liest die neue Fassung ganz.
 
 ## Formen
 
@@ -19,7 +19,7 @@ Die vier Fragen (beide Formen):
 3. Entsteht etwas, das selbst geprüft und gepflegt werden muss?
 4. Gibt es im Repo schon etwas, das das tut oder das man erweitern kann (Katalog der Analoge im Paket-Vertrag, Katalog der fn-Funktionen, scripts/lib)?
 
-Zu Frage 4 prüft der Prüfer die Zeile `Vorhandenes:` des Plans nach und sucht selbst an den drei Orten (`docs/package-contract.md` §8, `docs/fn_catalog.md`, `scripts/lib/`). Vorhandenes und harte Vorgaben gehen vor, ein Muster aus der Recherche ersetzt sie nur mit belegtem Grund; daneben bauen ist verboten, und ein Umbau von Vorhandenem ist eine eigene Entscheidung, nie Teil des Pakets ohne das Wort des Owners.
+Zu Frage 4 prüft der Prüfer die Zeile `Vorhandenes:` des Plans nach und sucht selbst an den drei Orten (`docs/package-contract.md` §8, `docs/fn_catalog.md`, `scripts/lib/`). Vorrang des Vorhandenen und Umbau: `/build-feature` §2 (*Vorhandenes*).
 
 ## Liest
 
@@ -55,7 +55,7 @@ Meldungen:
 Nicht geprüft: <was der Ausführer nicht prüfen konnte>
 ```
 
-Höchstens 10 Meldungen, die wichtigsten zuerst; ohne Meldung steht unter `Meldungen:` die Zeile `Keine Meldung.`. Die Zahlen im Kopf sind genau die Zeilen darunter: `Funde` = alle Meldungen, `Abgelehnt` = Meldungen mit `-> begründet: <Grund>`. Eine Meldung ohne Endung ist offen und wird eingearbeitet; `-> behoben` gibt es hier nicht, die nächste Runde prüft die neue Fassung. Ein Fund, der das Fertig-wenn nicht bricht, kommt auf die Liste und vergrößert das Paket nicht: Die Session trägt ihn mit `.\scripts\dev\backlog_add.ps1` ein und schreibt an die Meldung `-> begründet: auf der Liste (<Backlog-Eintrag>)`.
+Höchstens 10 Meldungen, die wichtigsten zuerst; ohne Meldung steht unter `Meldungen:` die Zeile `Keine Meldung.`. Die Zahlen im Kopf sind genau die Zeilen darunter: `Funde` = alle Meldungen, `Abgelehnt` = Meldungen mit `-> begründet: <Grund>`. Eine Meldung ohne Endung ist offen und wird eingearbeitet; `-> behoben` gibt es hier nicht, die nächste Runde prüft die neue Fassung. Ein Fund, der das Fertig-wenn nicht bricht, kommt auf die Liste: Die Session trägt ihn mit `.\scripts\dev\backlog_add.ps1` ein und schreibt an die Meldung `-> begründet: auf der Liste (<Backlog-Eintrag>)`.
 
 ## Beleg
 
@@ -65,4 +65,4 @@ Im Arbeitspaket:
 2. `.\scripts\dev\review_form_check.ps1 -Ergebnis <ergebnis-datei> -Pruefung plan`: Passt der Kopf nicht zu den Zeilen, nennt es die richtigen Zahlen.
 3. `.\scripts\dev\sprint_evidence.ps1 -Sprint <s> -Paket <p> -Pruefung plan -Bericht <ergebnis-datei>`; jede Runde ein eigener Beleg.
 
-Die Plan-Zeile `Plan-Reviewer:` nennt Form, Runde, Funde und abgelehnte. Ohne Arbeitspaket im Register (Änderung ohne Brief) gibt es keinen Beleg; dann fährt die Session die kurze Form selbst (Unteragent `plan-reviewer`), und die Plan-Zeile trägt das Ergebnis.
+Die Plan-Zeile `Plan-Reviewer:` nennt Form, Runde, Funde und abgelehnte. Ohne Arbeitspaket im Register (Änderung ohne Brief) gibt es keinen Beleg (`/build-feature` §2, *Ohne Brief*).

@@ -12,8 +12,9 @@
 #   3. Tagebuch: Einspielen "<sprint>-<paket> <kopf12>" (scripts/lib/journal.ps1; die Messreihe liest genau diesen Bezug, das
 #      Erweitern eines fertigen Pakets ebenso).
 #   4. sprint_slot.ps1 -Fertig, wenn das Paket noch nicht fertig ist.
-#   5. Text der Anfrage: request-<kopf12>.md im Beleg-Ordner, je Eintrag auf der Liste eine Zeile, ohne Eintrag "Auf der Liste: 0"
-#      (Get-SprintRequestText, scripts/lib/sprint_evidence.ps1).
+#   5. Text der Anfrage: request-<kopf12>.md im Beleg-Ordner, je Eintrag auf der Liste eine Zeile, ohne Eintrag "Auf der Liste: 0";
+#      die zweite Zeile "Abgelehnt aus Vorrunde: <Zahl>" zaehlt die offenen Funde frueherer Runden, die eine Session mit Grund
+#      abgelehnt hat (eigene Zahl, nicht in "Abgelehnt"); der Ablauf zeigt beide Zeilen (Get-SprintRequestText, scripts/lib/sprint_evidence.ps1).
 #   5b. Messpunkt: sprint_end_numbers.ps1 (ohne -Record); sein Ergebnis aendert den Exit nicht. Zuletzt, weil er als einziger Schritt
 #      ins Netz geht.
 #   6. Ausgabe der naechsten Schritte: hochladen, wenn origin/<zweig> nicht auf dem Kopf steht; Anfrage oeffnen mit --body-file <Text der
@@ -107,7 +108,7 @@ try {
     $pk = Get-SprintPackage $main $Sprint $Package
     $body = Join-Path $pk.Dir "request-$($head.Substring(0, 12)).md"
     Write-SprintFile $body (Get-SprintRequestText $pk "$($pk.Brief.start.commit)" $head)
-    $log.Add("Text der Anfrage: $body ($((Get-Content -LiteralPath $body -TotalCount 1)))")
+    $log.Add("Text der Anfrage: $body ($(@(Get-Content -LiteralPath $body -TotalCount 2) -join ' | '))")
     $null = $todo.Remove('Text der Anfrage')
 
     & (Join-Path $PSScriptRoot 'sprint_end_numbers.ps1') -NoFetch:$NoFetch @pass | ForEach-Object { $log.Add("$_") }

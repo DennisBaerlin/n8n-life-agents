@@ -326,7 +326,7 @@ try {
     Remove-Item Env:PRIVACY_LINT_TEST_PCRE_DROP
     Assert-Lint 'Selbstprobe: Rueckfall wird gemeldet, ohne Begriff in der Ausgabe' $false $(if (@($dropOut | Where-Object { $_ -match 'Selbstprobe fehlgeschlagen, alter Weg' }).Count -eq 1 -and @($dropOut | Where-Object { $_ -match 'Zauberwort' }).Count -eq 0) { 0 } else { 1 })
     Assert-Lint 'Selbstprobe: keine Temp-Datei mit Begriffen bleibt liegen' $false $(if ((Get-PlpCount) -le $tmpBefore) { 0 } else { 1 })
-    Assert-Lint 'Selbstprobe: ein fremder plp_-Ordner im gemeinsamen Temp-Ordner stoert nicht' $false $(if ((Test-Path -LiteralPath $foreignTmp) -and (Get-PlpCount) -le $tmpBefore) { 0 } else { 1 })
+    Assert-Lint 'Selbstprobe: ein fremder plp_-Ordner im gemeinsamen Temp-Ordner stoert nicht' $false $(if ((Test-Path -LiteralPath $foreignTmp) -and $tmpBefore -eq 0 -and (Get-PlpCount) -le $tmpBefore) { 0 } else { 1 })
     # Gegenprobe: ein liegen gebliebener Ordner im eigenen Temp-Ordner macht den Zaehler rot.
     New-Item -ItemType Directory -Force (Join-Path $ownTmp ('plp_' + [guid]::NewGuid().ToString('N'))) | Out-Null
     Assert-Lint 'Selbstprobe: ein liegen gebliebener plp_-Ordner im eigenen Temp-Ordner wird gefunden' $true $(if ((Get-PlpCount) -le $tmpBefore) { 0 } else { 1 })

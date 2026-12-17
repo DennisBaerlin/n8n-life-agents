@@ -24,6 +24,10 @@
 # ([Environment]::GetFolderPath), sieht den echten. Den Weg nach aussen sperren davon unabhaengig Proxy, DOCKER_HOST und GIT_ALLOW_PROTOCOL.
 # Was dadurch nicht nachgestellt wird, steht je Sperre in $NotReplayed, im Bericht und im Vermerk.
 #
+# Zeit: je Aufruf die Dauer der alten und der neuen Fassung (ohne das Schreiben des Ausschnitts), in Ausgabe und Bericht als Median
+# und langsamstes Zehntel. Sie zeigt die Kosten der Pruef-Logik selbst; Grenzen der Zahl stehen an der Zeile $timeLine.
+# Urteile: je Fassung, wie viele Aufrufe sie gesperrt hat und wie viele abgestuerzt sind (im Betrieb sperrt der Verteiler dann).
+#
 # Vermerk und Commit-Haken: Ein Lauf gegen den Arbeitsbaum schreibt .local/hook_replay/stamp.json im Haupt-Checkout (je Sperre die
 # Pruefsummen ihrer Dateien: Hook-Skript und alles, was es per Dot-Sourcing laedt). -Check (pre-commit, nur Owner-Maschine) laesst
 # einen Commit, der eine dieser Dateien aendert, nur mit frischem Vermerk (24 h) passend zum Datei-Stand durch, fuer jede betroffene
@@ -115,20 +119,21 @@ foreach ($s in $StateCopy) { if ($s -match '(?i)(^|/)\.env|proxmox|\.pem$|\.key$
 function Get-MainRoot([string]$From) { return Split-Path -Parent ((git -C $From rev-parse --path-format=absolute --git-common-dir).Trim()) }
 function Get-RepoRoot([string]$From) { return (git -C $From rev-parse --show-toplevel).Trim() }
 
-# Dateien einer Sperre: das Skript und rekursiv alles, was es per `. (Join-Path $PSScriptRoot '...')` laedt, auch hinter `try {` oder `;`
-# (Pfade relativ zum Repo). -AllRefs folgt zusaetzlich jedem `Join-Path $<var> '...ps1'` (aufgerufene Skripte, Laden ueber $repo),
-# relativ zum Ordner der Datei und zum Repo.
+# Dateien einer Sperre: das Skript und rekursiv alles, was es per `. (Join-Path $<var> '...')` laedt, auch hinter `try {` oder `;`
+# (Pfade relativ zum Repo): $PSScriptRoot relativ zum Ordner der Datei, jede andere Variable (enforce_owner_rules laedt ueber $repo)
+# relativ zum Ordner der Datei und zum Repo; was es dort nicht gibt, faellt weg. -AllRefs folgt zusaetzlich jedem
+# `Join-Path $<var> '...ps1'` (aufgerufene Skripte), relativ zum Ordner der Datei und zum Repo.
 function Get-HookFiles([string]$Root, [string]$Rel, [switch]$AllRefs) {
-    $rx = if ($AllRefs) { "Join-Path\s+\`$\w+\s+'([^']+\.ps1)'" } else { "(?m)(?:^|[;{])\s*\.\s*\(\s*Join-Path\s+\`$PSScriptRoot\s+'([^']+\.ps1)'\s*\)" }
+    $rx = if ($AllRefs) { "Join-Path\s+\`$(\w+)\s+'([^']+\.ps1)'" } else { "(?m)(?:^|[;{])\s*\.\s*\(\s*Join-Path\s+\`$(\w+)\s+'([^']+\.ps1)'\s*\)" }
     $seen = [System.Collections.Generic.List[string]]::new(); $todo = [System.Collections.Generic.Queue[string]]::new(); $todo.Enqueue($Rel)
     while ($todo.Count) {
         $r = $todo.Dequeue(); if ($seen.Contains($r)) { continue }
         $abs = Join-Path $Root $r; if (-not (Test-Path -LiteralPath $abs -PathType Leaf)) { continue }
         $seen.Add($r)
-        $dirs = @(Join-Path $Root (Split-Path $r -Parent)); if ($AllRefs) { $dirs += $Root }
         foreach ($m in [regex]::Matches([IO.File]::ReadAllText($abs), $rx)) {
+            $dirs = @(Join-Path $Root (Split-Path $r -Parent)); if ($AllRefs -or $m.Groups[1].Value -ne 'PSScriptRoot') { $dirs += $Root }
             foreach ($dir in $dirs) {
-                $p = [IO.Path]::GetFullPath((Join-Path $dir $m.Groups[1].Value))
+                $p = [IO.Path]::GetFullPath((Join-Path $dir $m.Groups[2].Value))
                 $todo.Enqueue([IO.Path]::GetRelativePath($Root, $p).Replace('\', '/'))
             }
         }
@@ -146,6 +151,13 @@ function ConvertTo-StampUtc($v) { if ($v -is [datetime]) { return $v.ToUniversal
 function Read-Stamp([string]$File) {
     if (-not (Test-Path -LiteralPath $File)) { return @() }
     try { return @(([IO.File]::ReadAllText($File, $Utf8) | ConvertFrom-Json).entries) } catch { return @() }
+}
+# Zeit je Aufruf in ms -> Anzahl, Median (Get-GateMedian, scripts/lib/gate_timing.ps1), langsamstes Zehntel (90. Perzentil,
+# naechster Rang) und Summe in Sekunden (Rangfolge der Ursachen: eine Sperre an jedem Befehl kostet mehr als eine seltene teure).
+function Get-ReplayTime([double[]]$Ms) {
+    $v = @($Ms | Sort-Object)
+    if (-not $v.Count) { return [pscustomobject]@{ N = 0; Median = $null; P90 = $null; SumSec = 0 } }
+    return [pscustomobject]@{ N = $v.Count; Median = (Get-GateMedian $v); P90 = $v[[int][math]::Ceiling(0.9 * $v.Count) - 1]; SumSec = ($v | Measure-Object -Sum).Sum / 1000 }
 }
 
 # ---------------------------------------------------------------- Arbeitsprozess
@@ -202,9 +214,17 @@ if ($WorkerJob) {
         return @{ D = 'allow'; R = '' }
     }
     function Compare-Event([datetime]$AtUtc, [string]$File, [string]$Tool, [string]$HookJson, [string]$Excerpt, [string]$Key) {
-        $script:n++; $keys.WriteLine($Key)
-        $o = Invoke-One $job.OldHook $HookJson
-        $w = Invoke-One $job.NewHook $HookJson
+        $script:n++
+        # Reihenfolge je Aufruf abwechselnd: die zweite Fassung findet Datei- und git-Caches warm vor.
+        $sw = [Diagnostics.Stopwatch]::new()
+        if ($script:n % 2) {
+            $sw.Restart(); $o = Invoke-One $job.OldHook $HookJson; $msOld = $sw.Elapsed.TotalMilliseconds
+            $sw.Restart(); $w = Invoke-One $job.NewHook $HookJson; $msNew = $sw.Elapsed.TotalMilliseconds
+        } else {
+            $sw.Restart(); $w = Invoke-One $job.NewHook $HookJson; $msNew = $sw.Elapsed.TotalMilliseconds
+            $sw.Restart(); $o = Invoke-One $job.OldHook $HookJson; $msOld = $sw.Elapsed.TotalMilliseconds
+        }
+        $keys.WriteLine([string]::Format([cultureinfo]::InvariantCulture, "{0}`t{1:0.0}`t{2:0.0}`t{3}`t{4}", $Key, $msOld, $msNew, $o.D, $w.D))
         # Grund nur grob vergleichen: die Sperr-Kennung vor dem ersten Doppelpunkt (Texte mit Zeiten/IDs sonst immer verschieden).
         $ok = { param($r) ([string]$r -split '[:(]')[0].Trim() }
         if ($o.D -ne $w.D -or (& $ok $o.R) -ne (& $ok $w.R)) {
@@ -417,14 +437,34 @@ try {
     $procs | Wait-Process
     # Abgezweigte Sessions tragen den Verlauf ihrer Quelle mit: derselbe Aufruf steht in mehreren Protokollen und zaehlt einmal.
     $rows = @(); $seen = [System.Collections.Generic.HashSet[string]]::new(); $rowSeen = [System.Collections.Generic.HashSet[string]]::new()
+    $msOld = [System.Collections.Generic.List[double]]::new(); $msNew = [System.Collections.Generic.List[double]]::new()
+    # Urteile je Fassung: "0 verschieden" sagt erst mit der Zahl der Sperren etwas (bei 0 gesperrt prueft die Probe nichts).
+    $verdicts = @{ OldBlock = 0; OldError = 0; NewBlock = 0; NewError = 0 }
     for ($i = 0; $i -lt $w; $i++) {
         $of = Join-Path $work "out$i.jsonl"
         if (-not (Test-Path $of)) { throw "Arbeitsprozess $i ohne Ergebnis" }
-        foreach ($k in [IO.File]::ReadLines("$of.keys")) { [void]$seen.Add($k) }
+        foreach ($k in [IO.File]::ReadLines("$of.keys")) {
+            $p = $k.Split("`t")
+            if ($seen.Add($p[0])) {
+                $msOld.Add([double]::Parse($p[1], [cultureinfo]::InvariantCulture)); $msNew.Add([double]::Parse($p[2], [cultureinfo]::InvariantCulture))
+                if ($p[3] -in 'deny', 'block') { $verdicts.OldBlock++ } elseif ($p[3] -eq 'error') { $verdicts.OldError++ }
+                if ($p[4] -in 'deny', 'block') { $verdicts.NewBlock++ } elseif ($p[4] -eq 'error') { $verdicts.NewError++ }
+            }
+        }
         foreach ($l in [IO.File]::ReadAllLines($of, $Utf8)) { $o = $l | ConvertFrom-Json; if (-not $o.summary -and $rowSeen.Add([string]$o.key)) { $rows += $o } }
         if (-not ([IO.File]::ReadAllText($of) -match '"summary"')) { throw "Arbeitsprozess $i nicht zu Ende gelaufen" }
     }
     $events = $seen.Count
+    . (Join-Path $PSScriptRoot '..\lib\gate_timing.ps1')
+    $tOld = Get-ReplayTime $msOld; $tNew = Get-ReplayTime $msNew
+    # Param/Transcript laufen warm im Arbeitsprozess (Skript schon geparst); im Betrieb kommen PowerShell-Start und erstes Parsen
+    # dazu, die misst scripts/dev/hook_timing.ps1. Stdin startet je Aufruf eine PowerShell. gh/ssh/docker sind Attrappen, die sofort
+    # scheitern; Protokoll-Leser sehen nur den Ausschnitt; das Tor guard_gate.sh, das im Betrieb harmlose Befehle vorher durchlaesst,
+    # laeuft hier nicht: gezaehlt wird jeder passende Aufruf.
+    $how = if ($ad.Call -eq 'Stdin') { 'mit PowerShell-Start je Aufruf' } else { 'warm, ohne PowerShell-Start' }
+    $fmt = { param($t) if (-not $t.N) { 'keine' } else { [string]::Format([cultureinfo]::InvariantCulture, 'Median {0:0}, langsamstes Zehntel ab {1:0}, Summe {2:0} s', $t.Median, $t.P90, $t.SumSec) } }
+    $timeLine = "Zeit je Aufruf (ms, $how, $events Aufrufe): alt $(& $fmt $tOld); neu $(& $fmt $tNew)"
+    $verdictLine = "Urteile ($events Aufrufe): alt gesperrt $($verdicts.OldBlock), abgestuerzt $($verdicts.OldError); neu gesperrt $($verdicts.NewBlock), abgestuerzt $($verdicts.NewError)"
     $rows = @($rows | Sort-Object { [datetime]$_.at })
     $kind = { param($r) if ($r.old.D -eq 'allow' -and $r.new.D -ne 'allow') { 'neu abgelehnt' } elseif ($r.old.D -ne 'allow' -and $r.new.D -eq 'allow') { 'neu durchgelassen' } else { 'anderer Grund' } }
 
@@ -433,7 +473,7 @@ try {
     $report = Join-Path $repDir ("{0}-{1}.md" -f ([IO.Path]::GetFileNameWithoutExtension($rel)), $stamp)
     $role = if ($sr.Lead) { 'Leitung' } else { 'keine Leitung bekannt (erfundene Kennung)' }
     $top = @("# Sperren-Probe $rel", '', "Alt: $Base, neu: $(if ($Head) { $Head } else { 'Arbeitsbaum' }). $($tr.Count) Protokolle, $Days Tage$(if ($Until) { " bis $Until" }), $events Aufrufe geprobt, $($rows.Count) verschieden.", '',
-              "Zustand: Kopie vom $copyTime, Rolle: $role", "Nicht nachgestellt: $($NotReplayed[$rel] ?? 'nicht eingetragen')", '')
+              "Zustand: Kopie vom $copyTime, Rolle: $role", "Nicht nachgestellt: $($NotReplayed[$rel] ?? 'nicht eingetragen')", $verdictLine, $timeLine, '')
     foreach ($g in ($rows | Group-Object { & $kind $_ })) { $top += "- $($g.Name): $($g.Count)" }
     # Benutzer-Teil von Pfaden ersetzen (privacy_lint: Windows-Benutzerpfad); '<' ist kein Buchstabe, der Pfad bleibt lesbar.
     $cell = { param($s) $t = ([string]$s -replace '\|', '/' -replace '\s+', ' ' -replace '(?i)(\b[a-z]:[\\/]+users[\\/]+|(?<![a-z0-9_./~-])/(mnt/)?[a-z][\\/]+users[\\/]+|/home/)[^\\/\s"''<]+', '${1}<name>'); $t.Substring(0, [Math]::Min(140, $t.Length)) }
@@ -451,10 +491,14 @@ try {
     [IO.File]::WriteAllLines($report, [string[]]$(if ($clean) { $full } else { $short }), $Utf8)
     Write-Host "$events Aufrufe geprobt, $($rows.Count) verschieden." -ForegroundColor $(if ($rows.Count) { 'Yellow' } else { 'Green' })
     foreach ($g in ($rows | Group-Object { & $kind $_ })) { Write-Host "  $($g.Name): $($g.Count)" }
+    Write-Host $verdictLine
+    Write-Host $timeLine
     Write-Host "Bericht: $report"
 
     if (-not $Head -and -not $Until) {
-        $files = [ordered]@{}; foreach ($hf in (Get-HookFiles $repo $rel)) { $files[$hf] = Get-FileHash1 $repo $hf }
+        # Fingerabdruecke aus dem geprobten Klon, nicht aus $repo: aendert sich der Arbeitsbaum waehrend der Probe, buergte der
+        # Vermerk sonst fuer einen Stand, den keine Probe gesehen hat.
+        $files = [ordered]@{}; foreach ($hf in (Get-HookFiles $newRoot $rel)) { $files[$hf] = Get-FileHash1 $newRoot $hf }
         # Eine Datei fuer alle Worktrees: ersetzt wird nur der Eintrag derselben Sperre aus demselben Worktree, Abgelaufenes faellt weg.
         $old = [datetime]::UtcNow.AddHours(-24)
         $entries = @(Read-Stamp $StampFile | Where-Object { ($_.hook -ne $rel -or [string]$_.tree -ne $repo) -and (ConvertTo-StampUtc $_.at) -gt $old })

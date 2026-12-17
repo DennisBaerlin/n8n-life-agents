@@ -37,7 +37,7 @@ try {
     Initialize-GitSandbox $sandbox
     $copy = { param($rel) $dst = Join-Path $sandbox $rel; New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; Copy-Item -LiteralPath (Join-Path $repo $rel) $dst }
     foreach ($r in 'scripts/dev/hook_replay.ps1', 'scripts/lib/git_sandbox.ps1', 'scripts/lib/owner_machine.ps1', 'scripts/lib/session_role.ps1',
-                   'scripts/privacy_lint.ps1', 'scripts/lib/lint_allowlist.ps1', 'scripts/build/privacy_lint_allowlist.json') { & $copy $r }
+                   'scripts/lib/gate_timing.ps1', 'scripts/privacy_lint.ps1', 'scripts/lib/lint_allowlist.ps1', 'scripts/build/privacy_lint_allowlist.json') { & $copy $r }
     $clones = Join-Path $tmp 'clones'
     Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'ohne Sperre')
     foreach ($r in 'scripts/dev/lead_handover_guard.ps1', 'scripts/lib/lead_start_text.ps1') { & $copy $r }
@@ -63,6 +63,13 @@ try {
     $rep = if ($out -match 'Bericht: (.+\.md)') { $Matches[1].Trim() }
     Assert-That ($rep -and (Test-Path -LiteralPath $rep) -and ([IO.File]::ReadAllText($rep) -match 'Du bist die Leitung')) 'Bericht nennt den Aufruf'
     Assert-That ($rep -and [IO.Path]::GetFullPath($rep).StartsWith([IO.Path]::GetFullPath($sandbox), [StringComparison]::OrdinalIgnoreCase)) 'Bericht im Wegwerf-Repo, nicht im echten Haupt-Checkout'
+    $timeRx = 'Zeit je Aufruf \(ms, [^)]+, 2 Aufrufe\): alt Median \d+, langsamstes Zehntel ab \d+, Summe \d+ s; neu Median \d+, langsamstes Zehntel ab \d+, Summe \d+ s'
+    Assert-That ($out -match $timeRx) "Ausgabe nennt die Zeit je Aufruf, alt und neu ($($out.Trim() -replace '\s+', ' '))"
+    Assert-That ($rep -and ([IO.File]::ReadAllText($rep) -match $timeRx)) 'Bericht nennt die Zeit je Aufruf, alt und neu'
+    # Urteile je Fassung: alt (ohne Sperre) laesst beide Aufrufe durch, neu sperrt den Leitungs-Start.
+    $verdictRx = 'Urteile \(2 Aufrufe\): alt gesperrt 0, abgestuerzt 0; neu gesperrt 1, abgestuerzt 0'
+    Assert-That ($out -match $verdictRx) "Ausgabe nennt die Urteile je Fassung ($($out.Trim() -replace '\s+', ' '))"
+    Assert-That ($rep -and ([IO.File]::ReadAllText($rep) -match $verdictRx)) 'Bericht nennt die Urteile je Fassung'
     Assert-That (-not (Test-Path -LiteralPath $stamp)) 'mit -Head kein Vermerk (Nachweis an altem Stand)'
     Assert-That (($wtAfter -join '|') -eq ($wtBefore -join '|')) 'kein Worktree im echten Repo angelegt'
 
@@ -109,6 +116,16 @@ try {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
     $listOf = { param($name) $a = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] -and $x.Left.Extent.Text -eq $name }, $true); if ($a) { & ([scriptblock]::Create($a.Right.Extent.Text)) } }
     $stateCopy = @(& $listOf '$StateCopy'); $notRep = & $listOf '$NotReplayed'; $adapters = & $listOf '$Adapters'
+    # Zeit-Rechnung der Probe mit festen Werten: Median wie Get-GateMedian, langsamstes Zehntel = 90. Perzentil (naechster Rang).
+    . (Join-Path $repo 'scripts/lib/gate_timing.ps1')
+    $fnAst = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Get-ReplayTime' }, $true)
+    if ($fnAst) { . ([scriptblock]::Create($fnAst.Extent.Text)) }
+    $t10 = if ($fnAst) { Get-ReplayTime @(10, 3, 1, 2, 9, 4, 8, 5, 7, 6) }
+    $t1 = if ($fnAst) { Get-ReplayTime @(7) }
+    $t0 = if ($fnAst) { Get-ReplayTime @() }
+    Assert-That ($t10 -and $t10.N -eq 10 -and $t10.Median -eq 5.5 -and $t10.P90 -eq 9 -and $t10.SumSec -eq 0.055) "Zeit 1..10: Median 5,5, langsamstes Zehntel ab 9, Summe 0,055 s ($($t10 | ConvertTo-Json -Compress))"
+    Assert-That ($t1 -and $t1.N -eq 1 -and $t1.Median -eq 7 -and $t1.P90 -eq 7) 'Zeit eines Aufrufs: Median und Zehntel gleich'
+    Assert-That ($t0 -and $t0.N -eq 0 -and $null -eq $t0.Median) 'Zeit ohne Aufruf: keine Zahl'
     Assert-That ($stateCopy.Count -and -not @($stateCopy | Where-Object { $_ -match '(?i)(^|/)\.env|proxmox|\.pem$|\.key$|ssh' }).Count) 'Kopier-Liste ohne .env, Proxmox-Dateien und Schluessel'
     Assert-That (-not @($stateCopy | Where-Object { $_ -match '^\.local/\*|^\.local/?$|\*\*' }).Count) 'Kopier-Liste ohne Platzhalter ueber .local'
     Assert-That ($notRep -and -not @($adapters.Keys | Where-Object { -not $notRep.Contains($_) }).Count) 'jede Sperre hat eine Zeile "nicht nachgestellt"'
@@ -167,9 +184,14 @@ $r.schalter = if (Get-TestOnlySwitchReason -Switch 'Probe' -MainRoot $main -Scri
 [IO.File]::WriteAllText((Join-Path $main '.local/owner_vermerke/probe.txt'), 'x')
 [IO.File]::AppendAllText((Join-Path $main '.claude/sprint/lead.json'), "probe`n")
 [IO.File]::AppendAllText('__MARKER__', ($r | ConvertTo-Json -Compress) + "`n")
+[IO.File]::AppendAllText('__SELF__', "# waehrend der Probe geaendert`n")
 '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"PROBE: Quarkwiese42 __USERPATH__"}}'
 '@
-        & $write $guard $outward.Replace('__MARKER__', $marker).Replace('__USERPATH__', $userPathJson)
+        # __SELF__: die Sperre aendert waehrend der Probe ihre Datei im echten Arbeitsbaum; der Vermerk gilt dem geprobten Stand.
+        $guardPath = Join-Path $sandbox $guard
+        $outwardText = $outward.Replace('__MARKER__', $marker).Replace('__USERPATH__', $userPathJson).Replace('__SELF__', $guardPath)
+        & $write $guard $outwardText
+        $guardHash = (git -C $sandbox hash-object -- $guardPath).Trim()
         $stateFiles = @(foreach ($s in @($stateCopy) + '.claude/sprint/lead.json', '.local/owner_vermerke/v.txt', '.local/privacy_denylist.txt', '.env') {
             $p = Join-Path $sandbox $s; Get-ChildItem -Path (Split-Path $p) -Filter (Split-Path $p -Leaf) -Recurse -File -Force -ErrorAction SilentlyContinue })
         $snap = {
@@ -214,6 +236,9 @@ $r.schalter = if (Get-TestOnlySwitchReason -Switch 'Probe' -MainRoot $main -Scri
         Assert-That ($rep -notmatch 'Quarkwiese42' -and $rep -notmatch 'Erika' -and $rep -match 'Spalten alt, neu und Aufruf weggelassen') 'Listen-Wert und Benutzername nicht im Bericht'
         $ent = @((Get-Content -Raw -LiteralPath $stamp2 | ConvertFrom-Json).entries)[0]
         Assert-That ($ent.state -match '^Kopie vom ' -and $ent.notReplayed -match 'GitHub') 'Vermerk traegt Zustand und "nicht nachgestellt"'
+        $guardNow = (git -C $sandbox hash-object -- $guardPath).Trim()
+        Assert-That ($guardNow -ne $guardHash -and $ent.files.$guard -eq $guardHash) "Vermerk nennt den geprobten Stand, nicht den waehrend der Probe geaenderten ($($ent.files.$guard) / vorher $guardHash / jetzt $guardNow)"
+        & $write $guard $outwardText
         $left = @(Get-ChildItem -LiteralPath $clones -Directory | ForEach-Object Name)
         Assert-That (($left -join ',') -eq (Split-Path $live -Leaf)) "Klone geraeumt, Reste beendeter Laeufe weg, laufender bleibt ($($left -join ','))"
 
@@ -278,6 +303,8 @@ $r.schalter = if (Get-TestOnlySwitchReason -Switch 'Probe' -MainRoot $main -Scri
     Assert-That ($res[-1] -eq 1 -and ($res -join '') -match 'enforce_wait_bound') 'Hook-Bibliothek der Wache gesperrt'
     $res = & $run @('.claude/hooks/lib/grant_window.ps1')
     Assert-That ($res[-1] -eq 1 -and ($res -join '') -match 'enforce_owner_window' -and ($res -join '') -notmatch 'ohne Probe') 'Bibliothek hinter try { gefunden (Fenster-Sperren)'
+    $res = & $run @('scripts/lib/rule_guards.ps1')
+    Assert-That ($res[-1] -eq 1 -and ($res -join '') -match 'enforce_owner_rules') 'Bibliothek ueber Join-Path $repo geladen (Charta-Sperren) gesperrt'
     $res = & $run @('.claude/hooks/neue_sperre.ps1')
     Assert-That ($res[-1] -eq 1 -and ($res -join '') -match 'ohne Probe') 'Hook-Datei ohne Adapter gesperrt'
     $res = & $run @('.claude/hooks/check_ci_status.ps1', 'docs/reference/sessions.md')

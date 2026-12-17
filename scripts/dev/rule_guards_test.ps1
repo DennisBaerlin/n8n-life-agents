@@ -8,6 +8,27 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\lib\rule_guards.ps1')
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
 
+# Wort-Tor des Hooks (.claude/hooks/enforce_owner_rules.ps1): Tabelle und Tor kommen per AST aus dem Hook, keine Kopie.
+$gateHook = Join-Path $PSScriptRoot '..\..\.claude\hooks\enforce_owner_rules.ps1'
+$gateAst = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $gateHook).Path, [ref]$null, [ref]$null)
+foreach ($fn in 'Get-RuleGuardWords', 'Test-RuleGuardWord', 'Test-RuleGuardGate') {
+    $def = $gateAst.Find({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq $fn }, $true)
+    if (-not $def) { throw "enforce_owner_rules.ps1: Funktion $fn fehlt (Wort-Tor)" }
+    . ([scriptblock]::Create($def.Extent.Text))
+}
+# Waechter (a): jede Regel, die Invoke-RuleGuards ruft, bekommt eine gleichnamige Huelle, die jedes Sperr-Urteil mit Befehl merkt.
+# So zaehlen auch die Faelle ueber Huellen wie Main/Role, vorab berechnetes $r und Invoke-RuleGuards selbst.
+$rgAst = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path (Join-Path $PSScriptRoot '..\lib\rule_guards.ps1')).Path, [ref]$null, [ref]$null)
+$irgAst = $rgAst.Find({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Invoke-RuleGuards' }, $true)
+$irgCalls = @($irgAst.Body.FindAll({ param($a) $a -is [System.Management.Automation.Language.CommandAst] }, $true))
+$script:ruleNames = @($irgCalls | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -like 'Test-*Rule' } | Select-Object -Unique)
+$script:ruleOrig = @{}; $script:ruleVerdicts = [System.Collections.Generic.List[object]]::new()
+foreach ($rn in $script:ruleNames) {
+    $script:ruleOrig[$rn] = (Get-Item "function:$rn").ScriptBlock
+    Set-Item "function:script:$rn" ([scriptblock]::Create(
+        "`$r = & `$script:ruleOrig['$rn'] @args; if (`$r) { `$script:ruleVerdicts.Add([pscustomobject]@{ Rule = '$rn'; Command = [string]`$args[0] }) }; `$r"))
+}
+
 $script:fails = 0; $script:passes = 0
 function Assert([string]$Name, [bool]$Ok) {
     if ($Ok) { $script:passes++; Write-Host "  [PASS] $Name" -ForegroundColor Green }
@@ -515,6 +536,66 @@ try {
 }
 $codeLines = @([System.IO.File]::ReadAllLines((Join-Path $PSScriptRoot '..\lib\rule_guards.ps1')) | Where-Object { $_ -notmatch '^\s*#' })
 Assert 'rule_guards.ps1 ruft kein gh (nur das Wort der Befehls-Erkennung)' (-not @($codeLines | Where-Object { $_ -match '&\s*gh\b' }).Count)
+
+Write-Host '(8) Heute gesperrte Umgehungsformen: Regel sperrt und Wort-Tor trifft'
+# Nur Formen, die eine Regel heute sperrt; ein verschluesseltes git (pwsh -EncodedCommand) liest Test-NoVerifyRule nicht.
+$encSm = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("& $sm -Sprint s13 -Package d2"))
+$encPm = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $('c' * 40)"))
+$evasions = @(
+    @('bash -c', { Test-NoVerifyRule 'bash -c "git commit --no-verify -m x"' }, 'bash -c "git commit --no-verify -m x"'),
+    @('cmd /c', { Test-NoVerifyRule 'cmd /c git commit --no-verify -m x' }, 'cmd /c git commit --no-verify -m x'),
+    @('-EncodedCommand (sprint_merge)', { Role "powershell -EncodedCommand $encSm" 'work-1' }, "powershell -EncodedCommand $encSm"),   # ps-edition: muster
+    @('-EncodedCommand (pr_merge)', { Main "pwsh -enc $encPm" }, "pwsh -enc $encPm"),
+    @('unklar: -EncodedCommand nicht lesbar', { Role 'pwsh -EncodedCommand !!nicht-lesbar!!' 'work-1' }, 'pwsh -EncodedCommand !!nicht-lesbar!!'),
+    @('unklar: Variablen-Kopf', { Role "`$x = '$sm'; & `$x -Sprint s13" 'work-1' }, "`$x = '$sm'; & `$x -Sprint s13"),
+    @('unklar: Invoke-Command', { Role "Invoke-Command -ScriptBlock { $sm -Sprint s13 }" 'work-1' }, "Invoke-Command -ScriptBlock { $sm -Sprint s13 }"),
+    @('unklar: Start-Job', { Role "Start-Job { & $sm -Sprint s13 }" 'work-1' }, "Start-Job { & $sm -Sprint s13 }"),
+    @('unklar: pwsh -File mit Variable', { Role "`$p = '$sm'; pwsh -File `$p -Sprint s13" 'work-1' }, "`$p = '$sm'; pwsh -File `$p -Sprint s13"),
+    @('Start-Process mit Variable', { Role "`$e = '$sm'; Start-Process `$e" 'work-1' }, "`$e = '$sm'; Start-Process `$e"),
+    @('Start-Process mit Argument-Variable', { Main "`$a = '-File scripts/dev/pr_merge.ps1 -Pr 24'; Start-Process pwsh -ArgumentList `$a" }, "`$a = '-File scripts/dev/pr_merge.ps1 -Pr 24'; Start-Process pwsh -ArgumentList `$a")
+)
+foreach ($e in $evasions) {
+    Assert "Umgehung $($e[0]): Regel sperrt" ([bool](& $e[1]))
+    Assert "Umgehung $($e[0]): Tor trifft" (Test-RuleGuardGate $e[2])
+}
+
+Write-Host '(9) Waechter Wort-Tor: Tabelle Regel -> Woerter gegen Sperr-Urteile und Code'
+# (a) Jedes Sperr-Urteil dieses Tests traf ein Wort aus der Tabellen-Zeile seiner Regel; das Tor selbst trifft.
+function Get-GateMiss($Table) {
+    @($script:ruleVerdicts | Where-Object { $v = $_; -not $Table.Contains($v.Rule) -or -not @($Table[$v.Rule] | Where-Object { Test-RuleGuardWord $v.Command $_ }).Count })
+}
+$words = Get-RuleGuardWords
+$miss = Get-GateMiss $words
+Assert "(a) $($script:ruleVerdicts.Count) Sperr-Urteile, jedes mit einem Wort seiner Tabellen-Zeile$(if ($miss) { ': fehlt bei ' + (($miss | ForEach-Object { "$($_.Rule) <$($_.Command)>" }) -join '; ') })" (-not $miss.Count)
+$gateMiss = @($script:ruleVerdicts | Where-Object { -not (Test-RuleGuardGate $_.Command) })
+Assert '(a) das Tor trifft jeden gesperrten Befehl' (-not $gateMiss.Count)
+$unseen = @($words.Keys | Where-Object { $k = $_; -not @($script:ruleVerdicts | Where-Object { $_.Rule -eq $k }).Count })
+Assert "(a) jede Regel der Tabelle hat mindestens ein Sperr-Urteil$(if ($unseen) { ': ohne ' + ($unseen -join ', ') })" (-not $unseen.Count)
+$noGit = [ordered]@{}; foreach ($k in $words.Keys) { $noGit[$k] = @($words[$k] | Where-Object { $_ -ne 'git' }) }
+Assert '(a) Gegenprobe: Tabelle ohne "git" faellt auf' ([bool](Get-GateMiss $noGit).Count)
+# (b) Jeder Aufruf in Invoke-RuleGuards ist eine Regel der Tabelle oder ein bekannter Helfer, jede Regel der Tabelle wird gerufen;
+# ein eigenes return mit Grund waere eine Sperre ohne Tabellen-Zeile. Aufrufe ueber Variablen nur in den Hilfs-Bloecken.
+$helpers = 'Get-OwnerMainRoot', 'Get-SessionRole', 'Join-Path', 'Test-Path', 'Read-FirstLine', 'git'
+function Get-TableDrift($Table) {
+    $bad = [System.Collections.Generic.List[string]]::new()
+    foreach ($c in $irgCalls) {
+        $n = $c.GetCommandName()
+        if ($n) { if ($n -notin $helpers -and -not $Table.Contains($n)) { $bad.Add("Aufruf ohne Tabellen-Zeile: $n") }; continue }
+        $p = $c.Parent; while ($p -and $p -ne $irgAst.Body -and $p -isnot [System.Management.Automation.Language.ScriptBlockExpressionAst]) { $p = $p.Parent }
+        if ($p -eq $irgAst.Body) { $bad.Add("Aufruf ueber Variable: $($c.Extent.Text)") }
+    }
+    $called = @($irgCalls | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
+    foreach ($k in $Table.Keys) { if ($k -notin $called) { $bad.Add("Tabellen-Zeile ohne Aufruf: $k") } }
+    foreach ($r in $irgAst.Body.FindAll({ param($a) $a -is [System.Management.Automation.Language.ReturnStatementAst] }, $true)) {
+        $p = $r.Parent; while ($p -and $p -ne $irgAst.Body -and $p -isnot [System.Management.Automation.Language.ScriptBlockExpressionAst]) { $p = $p.Parent }
+        if ($p -eq $irgAst.Body -and $r.Extent.Text -notin 'return $r', 'return $null') { $bad.Add("eigenes return: $($r.Extent.Text)") }
+    }
+    return , $bad
+}
+$drift = Get-TableDrift $words
+Assert "(b) Tabelle und Invoke-RuleGuards stimmen ueberein$(if ($drift.Count) { ': ' + ($drift -join '; ') })" (-not $drift.Count)
+$short = [ordered]@{}; foreach ($k in $words.Keys) { if ($k -ne 'Test-ProxmoxRule') { $short[$k] = $words[$k] } }
+Assert '(b) Gegenprobe: Tabelle ohne eine Regel faellt auf' ([bool](Get-TableDrift $short).Count)
 
 Write-Host ''
 Write-Host "rule_guards_test: $($script:passes) bestanden, $($script:fails) fehlgeschlagen."

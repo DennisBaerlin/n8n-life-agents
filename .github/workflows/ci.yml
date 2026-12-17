@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/7', '2/7', '3/7', '4/7', '5/7', '6/7', '7/7']
+        shard: ['1/10', '2/10', '3/10', '4/10', '5/10', '6/10', '7/10', '8/10', '9/10', '10/10']
     env:
       # Two hooks are skipped here, each with a dedicated alternative:
       #  - dotenv-linter: local-only style hook (prebuilt binary on the dev PATH; prek can't pull

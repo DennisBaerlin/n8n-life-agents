@@ -2,7 +2,7 @@
 # Selbsttest von scripts/ci_prek_shard.ps1: die Teile 1..n zusammen sind genau die Commit- und Voll-Haken (jeder einmal), kein Teil leer,
 # jeder Haken der Stufe manual laeuft in einem Teil oder in dem Job, den $Elsewhere nennt, ein ungueltiger Teil wirft. Dazu: Haken mit eigener
 # Umgebung in Teil 1, kein --dry-run, -Fingerprint folgt dem Inhalt von PREK_HOME. Das Modell (-Model) haelt zwei Grenzen: kein Teil ueber der
-# Warngrenze des Job-Waechters und der laengste Teil hoechstens 1,3-mal der kuerzeste. Jeder Haken, der einen Test startet, hat ein Gewicht
+# Warngrenze des Job-Waechters und kein Teil laenger als der schwerste einzelne Haken (Regressions-Test, kein Ziel). Jeder Haken, der einen Test startet, hat ein Gewicht
 # (-Weights), samt Gegenprobe, und kein Teil hat mehr als einen schweren Haken (solange es genug Teile gibt). Braucht prek im PATH; startet keinen Haken.
 # Usage:  .\scripts\dev\ci_prek_shard_test.ps1   Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
@@ -35,10 +35,7 @@ $all = @($parts | ForEach-Object { $_ })
 Check 'kein Teil leer' (-not @($parts | Where-Object { $_.Count -eq 0 }).Count) (($parts | ForEach-Object { $_.Count }) -join '/')
 Check 'jeder Haken genau einmal' (@($all | Group-Object | Where-Object { $_.Count -gt 1 }).Count -eq 0) (($all | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object Name) -join ',')
 Check 'die Teile enthalten die Commit-Haken (Stichproben aus der Konfiguration)' ((@('end-of-file-fixer', 'ps-lint', 'gate-timing-test') | Where-Object { $_ -notin $all }).Count -eq 0) ($all -join ',')
-# Die Teile sind laut Modell gleich lang (Rechnung des Skripts, mittlere Maschine): der laengste hoechstens 1,3-mal der kuerzeste. Das Modell
-# kennt die Streuung der Maschinen je Teil nicht; die gemessene Streuung eines Laufs steht im Bericht des Pakets, nicht in diesem Test.
 $modelWeights = @($model | ForEach-Object { [double]$_.weight })
-Check 'laengster Teil laut Modell hoechstens 1,3-mal der kuerzeste' ($modelWeights.Count -gt 0 -and ($modelWeights | Measure-Object -Minimum).Minimum -gt 0 -and ($modelWeights | Measure-Object -Maximum).Maximum -le 1.3 * ($modelWeights | Measure-Object -Minimum).Minimum) (($model | ForEach-Object { "$($_.part):$($_.weight)" }) -join ' ')
 # Nur ein Teil installiert Umgebungen: jeder Haken mit eigener Sprache (und der Wegwerf-Repo-Test, der eine braucht) liegt in Teil 1.
 $noEnv = @('system', 'script', 'pygrep', 'fail', 'docker', 'docker_image', 'docker-image')
 $listed = @(foreach ($stage in 'pre-commit', 'manual') {
@@ -61,6 +58,29 @@ $wt = @{}; foreach ($p in ((& $script -Weights | Out-String) | ConvertFrom-Json)
 $listedIds = @($listed | ForEach-Object { $_.id })
 $skipIds = @(((& $script -Elsewhere | Out-String) | ConvertFrom-Json).PSObject.Properties.Name)
 Check 'die Tabelle der Gewichte ist lesbar und nicht leer' ($wt.Count -ge 50) "$($wt.Count)"
+# Regressions-Test (kein Ziel): Kein Teil ist laut Modell (Rechnung des Skripts, mittlere Maschine) laenger als der schwerste einzelne Haken, der
+# Untergrenze jedes Teils. Er wird rot, wenn die Verteilung leichte Haken zum schwersten legt, die ihn verlaengern, zum Beispiel einen
+# Haken einer spaeteren Rangzahl-Gruppe (30 oder 31): der laeuft erst, wenn die Gruppe des schwersten fertig ist, und haengt sich hinten an. Er begrenzt nicht, wie
+# schwer der schwerste Haken wird; das tut nur die Warngrenze oben: waechst der Test, waechst die Untergrenze mit, bis der Teil sie erreicht.
+# Das Modell kennt die Streuung der Maschinen je Teil nicht; die gemessene Streuung eines Laufs steht im Bericht des Pakets, nicht hier.
+function Test-ModelFloor([double[]]$Walls, [double]$Floor) {
+    if ($Walls.Count -eq 0 -or $Floor -le 0) { return $false }
+    return (($Walls | Measure-Object -Maximum).Maximum -le $Floor)
+}
+$floor = [double](@($all | Where-Object { $wt.ContainsKey($_) } | ForEach-Object { $wt[$_] }) | Measure-Object -Maximum).Maximum
+Check 'Regressions-Test: kein Teil laut Modell laenger als der schwerste einzelne Haken' ($floor -gt 0 -and (Test-ModelFloor $modelWeights $floor)) ("Boden $floor; " + (($model | ForEach-Object { "$($_.part):$($_.weight)" }) -join ' '))
+Check 'Gegenprobe: ein Teil am Boden ist erlaubt, einer darueber wird gefunden' ((Test-ModelFloor @(272, 119) 272) -and -not (Test-ModelFloor @(300, 119) 272)) ''
+# Ein in Teilen geteilter Test (privacy_review_hook_test.ps1 -Part) laeuft nur ganz, wenn jeder Teil einen Haken hat: ein fehlender Haken
+# liesse seine Faelle still weg. Die Teile stehen im ValidateSet des Tests (ohne 'all').
+$partSrc = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'privacy_review_hook_test.ps1'))
+$partNumbers = @([regex]::Matches([regex]::Match($partSrc, 'ValidateSet\(([^)]*)\)').Groups[1].Value, "'(\d+)'") | ForEach-Object { $_.Groups[1].Value })
+function Get-PartHooks([string]$ConfigText) {
+    return @([regex]::Matches($ConfigText, '(?m)^\s+entry:\s*pwsh\b.*privacy_review_hook_test\.ps1 -Part (\d+)\s*$') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+}
+$partHooks = Get-PartHooks $cfg
+Check 'jeder Teil von privacy_review_hook_test hat genau einen Haken' ($partNumbers.Count -ge 2 -and (($partNumbers | Sort-Object) -join ',') -eq ($partHooks -join ',')) "Teile: $($partNumbers -join ',') Haken: $($partHooks -join ',')"
+$cfgMissing = [regex]::Replace($cfg, '(?m)^(\s+entry:\s*pwsh\b.*privacy_review_hook_test\.ps1) -Part 2\s*$', '$1 -Part 7')
+Check 'Gegenprobe: eine Konfiguration ohne den Haken eines Teils wird gefunden' ($partNumbers.Count -ge 2 -and (($partNumbers | Sort-Object) -join ',') -ne ((Get-PartHooks $cfgMissing) -join ',')) ''
 # Mehrere schwere Haken in einem Teil laufen zugleich und bremsen sich (gemessen 1,5-2,0 gegen die Gewichte); die Rechnung des Modells gilt
 # nur mit hoechstens einem je Teil, solange es genug Teile gibt.
 $heavy = [double][regex]::Match([System.IO.File]::ReadAllText($script), '\$HeavyWeight\s*=\s*([0-9]+)').Groups[1].Value

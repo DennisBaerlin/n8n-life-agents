@@ -5,8 +5,13 @@
 # Release-Ablauf per git push gegen das Wegwerf-Remote; ohne prek entfaellt dieser Teil (skip).
 # Der Hook laeuft wie in settings.json ueber .claude/hooks/guard_gate.sh und lib/guard_dispatch.ps1 (Pflicht-Nachweis:
 # kein Sperr-Fall faellt am Tor durch; scripts/lib/hook_runner.ps1, braucht Git-Bash). HOOK_VIA_GATE=0: direkt.
-# Usage:  .\scripts\dev\privacy_review_hook_test.ps1
+# Der Test hat vier Teile (-Part 1..4), je ein Haken in .pre-commit-config.yaml: Als ein Haken lief er 319 s lokal und brauchte in der CI
+# mehr als die Warngrenze eines Teils. Ohne -Part laufen alle vier nacheinander. Jeder Teil stellt per git den Zustand her, den seine
+# Abschnitte brauchen (Restore-PartState); jeder Pruefabschnitt steht in genau einem Teil-Block (ein Abschnitt ausserhalb liefe in jedem Teil),
+# die Faelle jedes Laufs zaehlt die letzte Zeile (mit prek 31 + 55 + 35 + 15 = 136; ohne prek entfaellt der Release-Ablauf in Teil 4).
+# Usage:  .\scripts\dev\privacy_review_hook_test.ps1 [-Part 1|2|3|4]
 # Exit-Code = Anzahl Fehler.
+param([ValidateSet('all', '1', '2', '3', '4')][string]$Part = 'all')
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $u8 = New-Object System.Text.UTF8Encoding($false)
@@ -20,6 +25,7 @@ $sandbox = Join-Path $env:TEMP "privrev_hook_$id"
 $bare = Join-Path $env:TEMP "privrev_remote_$id"
 New-Item -ItemType Directory -Force $sandbox, $bare | Out-Null
 $failed = 0
+$cases = 0
 
 function New-SandboxCommit([string]$Message, [string]$Line = $Message) {
     Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value $Line -Encoding UTF8
@@ -51,6 +57,7 @@ Invoke-SandboxGit @('commit', '-q', '-am', 'pin')
 Invoke-SandboxGit @('remote', 'add', 'origin', $bare)
 $hook = Join-Path $sandbox '.claude\hooks\dev_cycle_guard.ps1'
 $outgoing = Join-Path $sandbox 'scripts\privacy_outgoing.ps1'
+$text = Join-Path $sandbox '.local\outgoing.txt'
 $stampDir = Join-Path $sandbox '.local\privacy_review_stamps'
 
 function Get-HookOutput([string]$Command) {
@@ -63,10 +70,12 @@ function Test-Denied([string]$Command) {
 }
 function Assert-Case([string]$Name, [bool]$ExpectDeny, [string]$Command) {
     $denied = Test-Denied $Command
+    $script:cases++
     if ($denied -eq $ExpectDeny) { Write-Host "  [PASS] $Name" }
     else { Write-Host "  [FAIL] $Name (erwartet deny=$ExpectDeny, got $denied)" -ForegroundColor Red; $script:failed++ }
 }
 function Assert-True([string]$Name, [bool]$Ok) {
+    $script:cases++
     if ($Ok) { Write-Host "  [PASS] $Name" } else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
 }
 # Ruft privacy_outgoing.ps1 als eigenen Prozess; liefert Exit-Code und Hash.
@@ -99,6 +108,30 @@ function Get-ReviewText([string]$Source, [string]$File) {
 $publish = 'git ' + 'push origin'
 $publishBare = 'git ' + 'push'
 
+# Ein Teil (-Part 1..4) fuehrt nur seine Abschnitte aus und stellt den Zustand her, den die davor gelaufenen Teile hinterlassen haetten
+# (nur git, ohne Hook-Aufrufe: die kosten fast die ganze Laufzeit). Ohne -Part laufen alle Abschnitte nacheinander.
+function Test-Part([string]$Number) { return ($Part -eq 'all' -or $Part -eq $Number) }
+function Restore-PartState([int]$Number) {
+    if ($Number -ge 2) {
+        # Nach Teil 1: main mit den Commits des Teils liegt im Remote; feat/a hat einen eigenen, noch unbekannten Commit
+        New-SandboxCommit 'zwei anders'
+        New-SandboxCommit 'auf-main' 'Zeile-main'
+        Invoke-SandboxGit @('push', '-q', 'origin', 'main')
+        Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/a')
+        New-SandboxCommit 'hin' 'Zeile-hin'
+        Invoke-SandboxGit @('checkout', '-q', 'main')
+    }
+    if ($Number -ge 3) {
+        # Nach Teil 2: der Tag v1.0.0 ist im Remote bekannt
+        Invoke-SandboxGit @('tag', '-a', 'v1.0.0', '-m', 'Text-zwei')
+        Invoke-SandboxGit @('push', '-q', 'origin', 'v1.0.0')
+    }
+}
+if ($Part -ne 'all') { Restore-PartState ([int]$Part) }
+
+# ==== Teil 1: Sperre ohne und mit Stempel, Ziele, neue Branches ====
+if (Test-Part '1') {
+Write-Host 'Teil 1 von 4: Sperre ohne und mit Stempel, Ziele, neue Branches'
 Write-Host 'Ohne Stempel:'
 Assert-Case 'Neuer Stand gesperrt'           $true  "$publish main"
 Assert-Case 'Ohne Refspec gesperrt'          $true  $publishBare
@@ -140,7 +173,6 @@ $before = Get-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Encoding UTF8
 [System.IO.File]::WriteAllLines((Join-Path $sandbox 'doc.txt'), [string[]]$before, $u8)
 Invoke-SandboxGit @('add', '-A')
 Invoke-SandboxGit @('commit', '-q', '-m', 'weg')
-$text = Join-Path $sandbox '.local\outgoing.txt'
 $content = Get-ReviewText 'feat/a' $text
 Assert-True 'Text zeigt die wieder geloeschte Zeile' ($content -match '\+Zeile-hin')
 Assert-True 'Text zeigt beide Commit-Texte'   (($content -match 'hin') -and ($content -match 'weg'))
@@ -170,7 +202,11 @@ Invoke-SandboxGit @('add', '-A')
 Invoke-SandboxGit @('commit', '-q', '--amend', '-m', 'nur-generiert')
 Assert-True 'Hash deckt generierte Dateien ab' ((Invoke-Outgoing @('-Ref', 'feat/a')).hash -ne $withGenerated)
 Invoke-SandboxGit @('checkout', '-q', 'main')
+}
 
+# ==== Teil 2: Tags, gh release, Test-Container, Stempel-Ordner ====
+if (Test-Part '2') {
+Write-Host 'Teil 2 von 4: Tags, gh release, Test-Container, Stempel-Ordner'
 Write-Host 'Tags:'
 Invoke-SandboxGit @('tag', '-a', 'v1.0.0', '-m', 'Text-eins')
 Assert-Case 'Tag-Push gesperrt'               $true  "$publish v1.0.0"
@@ -255,7 +291,11 @@ Assert-True 'Vorschau-Stempel-Bericht per Write gesperrt' (Test-RawDenied 'Write
 Assert-True 'Stempel-Skript per Edit frei'    (-not (Test-RawDenied 'Edit' (New-FilePayload 'Edit' (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1'))))
 Assert-True 'kaputte Eingabe mit Stempel-Ordner gesperrt' (Test-RawDenied '' '{kaputt echo x > .local/privacy_review_stamps/a.json')
 Assert-True 'kaputte Eingabe ohne Bezug frei' (-not (Test-RawDenied '' '{kaputt git status'))
+}
 
+# ==== Teil 3: prek pre-push, fail-closed, Stempel-Skript, Tag-Text, Teilmengen ====
+if (Test-Part '3') {
+Write-Host 'Teil 3 von 4: prek pre-push, fail-closed, Stempel-Skript, Tag-Text, Teilmengen'
 Write-Host 'Wie prek pre-push (nur Umgebungsvariablen):'
 Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/b')
 New-SandboxCommit 'bee'
@@ -294,6 +334,7 @@ function Invoke-Stamp([string[]]$ScriptArgs = @()) {
 }
 function Assert-Stamp([string]$Name, [bool]$ExpectStamp, [string[]]$ScriptArgs = @()) {
     if (Test-Path $stampDir) { Remove-Item $stampDir -Recurse -Force }
+    $script:cases++
     $code = Invoke-Stamp $ScriptArgs
     $hash = (Invoke-Outgoing $ScriptArgs).hash
     $ok = if ($ExpectStamp) { $code -eq 0 -and (Test-Path (Join-Path $stampDir "$hash.json")) } else { $code -ne 0 -and -not (Test-Path $stampDir) }
@@ -333,13 +374,13 @@ Invoke-SandboxGit @('tag', '-d', 'v4.1.0')
 Write-Host 'Remote kennt einen Teil schon:'
 Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/c')
 New-SandboxCommit 'ce-eins'
-$part = [string](& git -C $sandbox rev-parse HEAD)
+$knownTip = [string](& git -C $sandbox rev-parse HEAD)
 New-SandboxCommit 'ce-zwei'
 $branchC = @('-Ref', 'feat/c', '-Remote', 'origin', '-DestRef', 'feat/c')
 if (Test-Path $stampDir) { Remove-Item $stampDir -Recurse -Force }
 Assert-True 'Stempel ueber den ganzen Branch' ((Invoke-Stamp $branchC) -eq 0)
 $fullHash = (Invoke-Outgoing $branchC).hash
-Invoke-SandboxGit @('push', '-q', 'origin', "${part}:refs/heads/integ")
+Invoke-SandboxGit @('push', '-q', 'origin', "${knownTip}:refs/heads/integ")
 Assert-True 'Teil oeffentlich: anderer Hash'  ((Invoke-Outgoing $branchC).hash -ne $fullHash)
 Assert-True 'Teil oeffentlich: Stempel gilt weiter' ((Invoke-Outgoing (@('-Check') + $branchC)).code -eq 0)
 Assert-Case 'Hook: Teil oeffentlich frei'     $false "$publish feat/c"
@@ -371,7 +412,11 @@ Write-SandboxFile 'adresse.txt' ('192.168.' + '178.99' + "`n")
 Invoke-SandboxGit @('add', '-A')
 Invoke-SandboxGit @('commit', '-q', '-m', 'vier')
 Assert-Stamp 'Lint rot: kein Stempel' $false
+}
 
+# ==== Teil 4: mehrere Ziele, echter Release-Ablauf ====
+if (Test-Part '4') {
+Write-Host 'Teil 4 von 4: mehrere Ziele, echter Release-Ablauf'
 # --- Mehrere Ziele in einem Push: prek prueft nur das erste, der Hook jedes ---------------------------------------------------
 Write-Host 'Mehrere Ziele in einem Push: jede Quelle auf angehobene Grenzen (ratchet_guard -Outgoing):'
 $capOld = '{"headroom_pct":10,"files":[{"path":"a.ps1","lines":900}]}'
@@ -429,7 +474,8 @@ if (-not $prek) {
     Assert-True 'Tag liegt im Remote' ([bool](& git -C $sandbox ls-remote --tags origin 'refs/tags/v3.0.0'))
     Assert-True 'danach nichts mehr ausgehend' (-not (Invoke-Outgoing @('-Ref', 'v3.0.0')).hash)
 }
+}
 
 Remove-Item $sandbox, $bare -Recurse -Force -ErrorAction SilentlyContinue
-Write-Host "privacy_review_hook_test: $failed Fehler."
+Write-Host "privacy_review_hook_test (Teil $Part): $cases Faelle, $failed Fehler."
 exit $failed

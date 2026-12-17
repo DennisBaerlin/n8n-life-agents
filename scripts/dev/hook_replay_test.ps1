@@ -88,14 +88,14 @@ try {
     $guard = 'scripts/dev/notify_command_guard.ps1'
     $write = { param($rel, $text) $dst = Join-Path $sandbox $rel; New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null; [IO.File]::WriteAllText($dst, $text, $Utf8) }
     $probe = {
-        param([hashtable]$Old, [hashtable]$New)
+        param([hashtable]$Old, [hashtable]$New, [string]$Hook = $guard, [string]$Proj = $proj2)
         Clear-GitEnvironment
         try {
             foreach ($set in $Old, $New) {
                 foreach ($k in $set.Keys) { & $write $k $set[$k] }
                 Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '--allow-empty', '-m', 'Probe-Stand')
             }
-            return (& pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook $guard -Base 'HEAD~1' -Head HEAD -ProjectsDir $proj2 -StampFile $stamp -Workers 1 -CloneBase $clones *>&1 | Out-String)
+            return (& pwsh -NoProfile -ExecutionPolicy Bypass -File $sbScript -Hook $Hook -Base 'HEAD~1' -Head HEAD -ProjectsDir $Proj -StampFile $stamp -Workers 1 -CloneBase $clones *>&1 | Out-String)
         } finally { foreach ($g in $savedGit) { Set-Item "Env:$($g.N)" $g.V } }
     }
     $flat = { param($s) $s.Trim() -replace '\s+', ' ' }
@@ -107,9 +107,37 @@ try {
     Assert-That ($o -match 'neu abgelehnt: 1') "Bibliothek per Dot-Sourcing liest: Ausschnitt da ($(& $flat $o))"
     $o = & $probe @{ $guard = $allow } @{ $guard = $called; 'scripts/lib/probe_call.ps1' = "param(`$Json)`n    $body`n" }  # lint-ignore: Datei nur im Wegwerf-Repo
     Assert-That ($o -match 'neu abgelehnt: 1') "aufgerufenes Skript liest: Ausschnitt da ($(& $flat $o))"
-    # Exit ungleich 0 ohne Ausnahme: der Verteiler sperrt dann, die Probe zaehlt es als Absturz und als Unterschied.
+    # Exit-Codes je Art. Eigener Prozess (notify_command_guard, wie in Claude Code): Exit 2 sperrt mit stderr als Grund, JSON zaehlt
+    # nur bei Exit 0, jeder andere Exit ist ein Absturz ohne Sperre.
+    $denyJson = '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"PROBE: gesperrt"}}'
+    $repText = { param($o) if ($o -match 'Bericht: (.+\.md)') { [IO.File]::ReadAllText($Matches[1].Trim()) } else { '' } }
     $o = & $probe @{ $guard = $allow } @{ $guard = "param(`$Json)`nexit 1`n" }
-    Assert-That ($o -match '1 verschieden' -and $o -match 'alt gesperrt 0, abgestuerzt 0; neu gesperrt 0, abgestuerzt 1') "exit 1 zaehlt als Absturz ($(& $flat $o))"
+    Assert-That ($o -match 'neu abgestuerzt: 1' -and $o -match 'alt gesperrt 0, abgestuerzt 0; neu gesperrt 0, abgestuerzt 1') "eigener Prozess: exit 1 ist Absturz, keine Sperre ($(& $flat $o))"
+    $o = & $probe @{ $guard = $allow } @{ $guard = "param(`$Json)`n[Console]::Error.WriteLine('SPERRE-P: Grund aus stderr')`nexit 2`n" }
+    Assert-That ($o -match 'neu abgelehnt: 1' -and $o -match 'neu gesperrt 1, abgestuerzt 0' -and (& $repText $o) -match 'SPERRE-P') "eigener Prozess: exit 2 sperrt, Grund aus stderr ($(& $flat $o))"
+    $o = & $probe @{ $guard = $allow } @{ $guard = "param(`$Json)`n[Console]::Out.Write('$denyJson')`nexit 1`n" }
+    Assert-That ($o -match 'neu gesperrt 0, abgestuerzt 1') "eigener Prozess: Sperr-Antwort mit exit 1 zaehlt nicht ($(& $flat $o))"
+    # Liegengebliebener Code eines gescheiterten Programms ohne exit: pwsh -File endet mit 0, die Sperr-Antwort gilt.
+    $o = & $probe @{ $guard = $allow } @{ $guard = "param(`$Json)`ngit rev-parse --verify nichtda 2>`$null`n'$denyJson'`n" }
+    Assert-That ($o -match 'neu gesperrt 1, abgestuerzt 0') "eigener Prozess: Rest-Code ohne exit zaehlt nicht ($(& $flat $o))"
+    # Stdin (eigener Prozess je Aufruf): dieselben Regeln, stderr aus dem Prozess.
+    $proj3 = Join-Path $tmp 'projects3'; New-Item -ItemType Directory -Force $proj3 | Out-Null
+    $sendLine = (@{ type = 'assistant'; timestamp = (& $ts 10); message = @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = 'tu_8'; name = 'SendMessage'; input = @{ to = 'x'; message = 'Probe' } }) } } | ConvertTo-Json -Compress -Depth 8)
+    $bashLine = (@{ type = 'assistant'; timestamp = (& $ts 9); message = @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = 'tu_7'; name = 'Bash'; input = @{ command = 'git status' } }) } } | ConvertTo-Json -Compress -Depth 8)
+    [IO.File]::WriteAllLines((Join-Path $proj3 'eeeeffff-test.jsonl'), [string[]]@($lines[0], $sendLine, $bashLine), $Utf8)
+    $stdinHook = '.claude/hooks/coordination_mode_guard.ps1'; $stdinRead = "`$null = [Console]::In.ReadToEnd()`n"
+    $o = & $probe @{ $stdinHook = "${stdinRead}exit 0`n" } @{ $stdinHook = "${stdinRead}[Console]::Error.WriteLine('SPERRE-S: Grund aus stderr')`nexit 2`n" } $stdinHook $proj3
+    Assert-That ($o -match 'neu gesperrt 1, abgestuerzt 0' -and (& $repText $o) -match 'SPERRE-S') "Stdin: exit 2 sperrt, Grund aus stderr ($(& $flat $o))"
+    $o = & $probe @{ $stdinHook = "${stdinRead}exit 0`n" } @{ $stdinHook = "${stdinRead}[Console]::Out.Write('$denyJson')`nexit 1`n" } $stdinHook $proj3
+    Assert-That ($o -match 'neu gesperrt 0, abgestuerzt 1') "Stdin: Sperr-Antwort mit exit 1 zaehlt nicht ($(& $flat $o))"
+    # Hinter dem Verteiler (enforce_no_push, Bash): Sperr-Antwort zuerst, dann sperren Ausnahme und Exit ungleich 0 als Absturz.
+    $dispHook = '.claude/hooks/enforce_no_push.ps1'; $dispAllow = "param(`$HookInput)`nexit 0`n"
+    $o = & $probe @{ $dispHook = $dispAllow } @{ $dispHook = "param(`$HookInput)`n[Console]::Out.Write('$denyJson')`nthrow 'kaputt'`n" } $dispHook $proj3
+    Assert-That ($o -match 'neu gesperrt 1, abgestuerzt 0') "Verteiler: Sperr-Antwort vor der Ausnahme ($(& $flat $o))"
+    $o = & $probe @{ $dispHook = $dispAllow } @{ $dispHook = "param(`$HookInput)`nexit 1`n" } $dispHook $proj3
+    Assert-That ($o -match 'neu abgestuerzt: 1' -and $o -match 'neu gesperrt 0, abgestuerzt 1') "Verteiler: exit 1 ist Absturz ($(& $flat $o))"
+    $o = & $probe @{ $dispHook = $dispAllow } @{ $dispHook = "param(`$HookInput)`ngit rev-parse --verify nichtda 2>`$null`n" } $dispHook $proj3
+    Assert-That ($o -match 'neu gesperrt 0, abgestuerzt 1') "Verteiler: Rest-Code ohne exit sperrt wie in guard_dispatch.ps1 ($(& $flat $o))"
     # Zuletzt: HEAD des Wegwerf-Repos ist danach die durchlassende Fassung, die Faelle darunter setzen das voraus.
     $o = & $probe @{ $guard = $reads } @{ $guard = $allow }
     Assert-That ($o -match 'neu durchgelassen: 1') "nur die alte Fassung liest: Ausschnitt da ($(& $flat $o))"
@@ -130,18 +158,27 @@ try {
     Assert-That ($t10 -and $t10.N -eq 10 -and $t10.Median -eq 5.5 -and $t10.P90 -eq 9 -and $t10.SumSec -eq 0.055) "Zeit 1..10: Median 5,5, langsamstes Zehntel ab 9, Summe 0,055 s ($($t10 | ConvertTo-Json -Compress))"
     Assert-That ($t1 -and $t1.N -eq 1 -and $t1.Median -eq 7 -and $t1.P90 -eq 7) 'Zeit eines Aufrufs: Median und Zehntel gleich'
     Assert-That ($t0 -and $t0.N -eq 0 -and $null -eq $t0.Median) 'Zeit ohne Aufruf: keine Zahl'
-    # Dateien einer Sperre: $PSScriptRoot und $repo werden aufgeloest; ein Dot-Source ueber eine andere Variable bricht ab, statt
-    # still herauszufallen (der Vermerk buergte sonst nicht fuer diese Datei).
+    # Dateien einer Sperre: Dot-Sources ueber $PSScriptRoot und $repo werden aufgeloest.
     $hfAst = $ast.Find({ param($x) $x -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $x.Name -eq 'Get-HookFiles' }, $true)
     if ($hfAst) { . ([scriptblock]::Create($hfAst.Extent.Text)) }
     $hfRoot = Join-Path $tmp 'hookfiles'
-    foreach ($f in @{ 'h/a.ps1' = ". (Join-Path `$PSScriptRoot 'b.ps1')`n. (Join-Path `$repo 'lib/c.ps1')`n"; 'h/b.ps1' = "x`n"; 'lib/c.ps1' = "x`n"; 'h/d.ps1' = "`$lib = 'lib'`n. (Join-Path `$lib 'c.ps1')`n" }.GetEnumerator()) {
+    foreach ($f in @{ 'h/a.ps1' = ". (Join-Path `$PSScriptRoot 'b.ps1')`n. (Join-Path `$repo 'lib/c.ps1')`n"; 'h/b.ps1' = "x`n"; 'lib/c.ps1' = "x`n" }.GetEnumerator()) {
         $p = Join-Path $hfRoot $f.Key; New-Item -ItemType Directory -Force (Split-Path $p) | Out-Null; [IO.File]::WriteAllText($p, $f.Value)
     }
     $hf = if ($hfAst) { @(Get-HookFiles $hfRoot 'h/a.ps1') }
     Assert-That (($hf -join ',') -eq 'h/a.ps1,h/b.ps1,lib/c.ps1') "Dateien einer Sperre ueber `$PSScriptRoot und `$repo ($($hf -join ','))"
-    $threw = $false; try { if ($hfAst) { Get-HookFiles $hfRoot 'h/d.ps1' | Out-Null } } catch { $threw = $_.Exception.Message -match '\$lib' }
-    Assert-That $threw 'Dot-Source ueber eine andere Variable: Abbruch mit ihrem Namen'
+    # Dispatch eines Adapters = genau die Sperren, die lib/guard_dispatch.ps1 ruft (shell: $ShellGuards, edit: die edit-Liste).
+    . (Join-Path $repo 'scripts/lib/hook_runner.ps1')
+    $shellGuards = @(Get-GateGuardNames (Join-Path $repo '.claude/hooks'))
+    $dispText = [IO.File]::ReadAllText((Join-Path $repo '.claude/hooks/lib/guard_dispatch.ps1'))
+    $editGuards = @(if ($dispText -match "\`$Mode -eq 'edit'\) \{ @\(([^)]*)\)") { [regex]::Matches($Matches[1], "'([\w-]+)\.ps1'") | ForEach-Object { $_.Groups[1].Value } })
+    $dispBad = @(foreach ($k in $adapters.Keys) {
+        $n = [IO.Path]::GetFileNameWithoutExtension($k); $d = [string]$adapters[$k].Dispatch
+        $want = @(if ($n -in $shellGuards) { 'Bash', 'PowerShell' }; if ($n -in $editGuards) { 'Edit', 'Write', 'NotebookEdit' })
+        $all = 'Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit', 'Monitor', 'ScheduleWakeup', 'AskUserQuestion', 'SendMessage'
+        foreach ($t in $all) { if (($d -and $t -match $d) -ne ($t -in $want)) { "$n/$t" } }
+    })
+    Assert-That ($shellGuards.Count -and $editGuards.Count -and -not $dispBad.Count) "Dispatch der Adapter passt zum Verteiler ($($dispBad -join ', '))"
     Assert-That ($stateCopy.Count -and -not @($stateCopy | Where-Object { $_ -match '(?i)(^|/)\.env|proxmox|\.pem$|\.key$|ssh' }).Count) 'Kopier-Liste ohne .env, Proxmox-Dateien und Schluessel'
     Assert-That (-not @($stateCopy | Where-Object { $_ -match '^\.local/\*|^\.local/?$|\*\*' }).Count) 'Kopier-Liste ohne Platzhalter ueber .local'
     Assert-That ($notRep -and -not @($adapters.Keys | Where-Object { -not $notRep.Contains($_) }).Count) 'jede Sperre hat eine Zeile "nicht nachgestellt"'

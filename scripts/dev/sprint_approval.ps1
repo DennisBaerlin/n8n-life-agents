@@ -5,8 +5,9 @@
 # -Plan nennt den Fingerabdruck der Fassung, die der Owner gesehen hat: Ist inzwischen eine andere abgelegt, wird nichts
 # festgehalten. Die Freigabe gilt nur fuer genau diese Fassung; ein neu abgelegter Plan braucht ein neues Ja.
 # Schreibt nur in den Haupt-Checkout (.claude/sprint/belege/<sprint>/<paket>/freigabe-<sha12>.json) und haengt danach die Zeile
-# zur Freigabe an das Tagebuch (scripts/lib/journal.ps1). Scheitert die Zeile, bleibt die Freigabe.
-# Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
+# zur Freigabe an das Tagebuch (scripts/lib/journal.ps1). Scheitert die Zeile, bleibt die Freigabe. Ausgegeben wird erst nach der
+# Zeile: So schreibt auch ein abgeschnittener Aufruf (| Select-Object -First) beides.
+# Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_approval_test.ps1, scripts/dev/sprint_evidence_test.ps1.
 # Usage: .\scripts\dev\sprint_approval.ps1 -Sprint s12 -Paket d2 -Plan <Fingerabdruck, mindestens 12 Zeichen>
 #        -MainRoot nur fuer den Test.
 # Exit-Code 0 = festgehalten samt Tagebuch-Zeile; 1 = abgelehnt; 2 = festgehalten, Tagebuch-Zeile fehlt (Grund auf stderr).
@@ -19,15 +20,11 @@ $ErrorActionPreference = 'Stop'
 try {
     if (-not $Sprint -or -not $Paket -or -not $Plan) { throw '-Sprint, -Paket und -Plan angeben.' }
     $f = Save-SprintApproval $MainRoot $Sprint $Paket $Plan
-    Write-Output "Ja des Owners festgehalten für $Sprint-$Paket, Plan-Fassung $($f.plan_sha256.Substring(0, 12)) ($(@($f.gruende) -join '; '))."
 } catch {
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
 }
-try {
-    $null = Add-JournalEvidence -Main (Get-SprintMainRoot $MainRoot) -Obj $f
-} catch {
-    [Console]::Error.WriteLine("Freigabe steht, Tagebuch-Zeile fehlt: $($_.Exception.Message) Nachtragen: .\scripts\dev\journal_add.ps1 -Nachtragen.")
-    exit 2
-}
-exit 0
+$code = Add-SprintJournalRow $MainRoot $f 'Freigabe steht'
+$global:LASTEXITCODE = $code
+Write-Output "Ja des Owners festgehalten für $Sprint-$Paket, Plan-Fassung $($f.plan_sha256.Substring(0, 12)) ($(@($f.gruende) -join '; '))."
+exit $code

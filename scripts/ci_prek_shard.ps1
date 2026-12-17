@@ -41,31 +41,47 @@ if ($Fingerprint) {
 }
 if ($Shard -notmatch '^([1-9][0-9]*)/([1-9][0-9]*)$' -or [int]$Matches[1] -gt [int]$Matches[2]) { throw "Shard '$Shard' ungueltig (k/n mit 1 <= k <= n)." }
 $k = [int]$Matches[1]; $n = [int]$Matches[2]
-# Sekunden je Haken auf dem Windows-Runner, gemessen (`- duration:` aus prek -v, alle sechs Teile des ci-Laufs 46456473395;
-# workflow-drift-test und hook-filter-lint-test aus dem ci-Lauf 46763402447);
-# Haken unter 5 s zaehlen 2. Nur fuer die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte
-# Dauer meldet job-budget; zum Nachmessen die `- duration:`-Zeilen der prek-part-Protokolle eines gruenen Laufs uebernehmen.
+# Sekunden je Haken auf dem Windows-Runner (`- duration:` aus prek -v, prek-part-Protokolle), je Haken der groessere Wert
+# aus zwei ci-Laeufen: ein Wert aus nur einem Lauf kann um etwa ein Drittel schwanken. Haken unter 5 s zaehlen 2. Nur fuer
+# die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte Dauer meldet job-budget.
 $Weight = @{
-    'privacy-review-hook-test' = 272; 'workflow-drift-test' = 120; 'ps-lint' = 112; 'privacy-lint-test' = 104
-    'release-pin-guard-test' = 84; 'main-push-guard-test' = 83; 'ui-text-review-stamp-test' = 80; 'sqlfluff-lint' = 80; 'shellcheck' = 80
-    'standin-lint-test' = 60; 'owner-window-hook-test' = 59; 'hook-filter-lint-test' = 49; 'app-window-hook-test' = 45; 'size-lint-test' = 42; 'hook-path-lint' = 42
-    'backup-migration-lint-test' = 40; 'core-literal-lint' = 38; 'lead-guard-hook-test' = 37; 'layout-lint' = 37; 'threshold-literal-lint-test' = 31
-    'hook-filter-lint' = 30; 'push-branch-test' = 29; 'case-abort-test' = 29; 'substrate-reservation-test' = 28; 'config-fallback-lint-test' = 26
-    'capabilities-catalog' = 25; 'run-watched-test' = 24; 'skill-ref-lint-test' = 23; 'ui-literal-lint-test' = 22; 'session-hook-test' = 22
-    'ui-literal-lint' = 20; 'installer-shell-lint-test' = 20; 'secret-stdin-lint-test' = 19; 'desktop-paths-lint-test' = 18; 'docker-volume-cleanup-test' = 17
-    'release-images-test' = 16; 'ci-prek-shard-test' = 16; 'worktree-audit-test' = 15; 'session-status-hook-test' = 15; 'privacy-lint' = 15
-    'post-merge-regenerate-test' = 15; 'docker-cleanup-test' = 15; 'contract-lint' = 15; 'ps-glue-lint-test' = 14; 'pre-push-check-test' = 14
-    'derived-input-lint-test' = 14; 'config-fallback-lint' = 14; 'version-pin-lint-test' = 13; 'reset-dev-guard-test' = 13; 'release-notes-check-test' = 13
-    'lage-test' = 12; 'secret-stdin-test' = 11; 'locale-lint' = 10; 'dbtest-reuse-test' = 10; 'git-sandbox-test' = 9
-    'gate-wiring-lint-test' = 9; 'workflow-lint' = 8; 'doc-lint' = 8; 'comment-lint-test' = 8; 'secret-stdin-lint' = 7; 'ps-glue-lint' = 7
-    'mock-lint' = 7; 'cron-toggle-lint-test' = 7; 'session-watch-test' = 6; 'role-test-lint' = 6; 'prop-test-lint-test' = 6; 'date-placeholder-test' = 6
-    'config-catalog' = 6; 'test-stack-test' = 5; 'layout-lint-test' = 5; 'cron-toggle-lint' = 5
-    # Noch ohne CI-Messung: Schaetzwerte, beim naechsten Nachmessen ersetzen.
-    'guard-gate-test' = 130; 'container-lock-test' = 30; 'ci-download-lint-test' = 20; 'ci-download-test' = 5; 'ps-edition-lint-test' = 20; 'ps-edition-lint' = 10
-    # Tests der Stufe manual ohne CI-Messung: 0,4 x die lokale Zeit (Messung auf dem Entwickler-Rechner, dort etwa 2- bis 6-mal so
-    # langsam wie auf dem Runner).
-    'process-test' = 110; 'sprint-merge-test' = 90; 'sprint-evidence-test' = 65; 'sprint-start-test' = 45; 'review-form-check-test' = 40
-    'workflow-run-test' = 17; 'local-runs-test' = 15; 'n8n-workflows-test' = 11; 'github-public-test' = 9; 'names-test' = 5
+    'privacy-review-hook-test' = 410; 'privacy-lint-test' = 312; 'privacy-review-stamp-test' = 246
+    'ratchet-guard-test' = 218; 'ps-lint' = 215; 'sprint-evidence-test' = 178; 'ui-text-review-stamp-test' = 171
+    'workflow-drift-test' = 160; 'sprint-end-cleanup-test' = 157; 'lage-test' = 149; 'process-test' = 146
+    'sprint-merge-test' = 136; 'main-push-guard-test' = 133; 'worktree-audit-test' = 130; 'guard-gate-test' = 122
+    'sprint-start-test' = 118; 'owner-window-hook-test' = 117; 'release-pin-guard-test' = 114
+    'ci-suite-paths-lint-test' = 105; 'lead-guard-hook-test' = 105; 'shellcheck' = 105; 'hook-path-lint' = 101
+    'wait-bound-hook-test' = 100; 'ps-edition-lint-test' = 99; 'app-window-hook-test' = 86; 'push-branch-test' = 83
+    'pr-merge-test' = 81; 'hook-replay-test' = 78; 'review-form-check-test' = 72; 'ci-images-test' = 68
+    'watch-bounded-test' = 68; 'journal-test' = 67; 'preview-review-stamp-test' = 61; 'rule-changes-test' = 61
+    'sprint-end-numbers-test' = 56; 'sqlfluff-lint' = 56; 'hook-filter-lint-test' = 50; 'capabilities-catalog' = 49
+    'live-update-test' = 44; 'config-fallback-lint-test' = 43; 'ci-download-lint-test' = 42; 'layout-lint' = 41
+    'size-lint-test' = 39; 'substrate-reservation-test' = 37; 'account-label-lint-test' = 36
+    'rule-guards-test' = 33; 'workflow-run-test' = 33; 'run-watched-test' = 32; 'standin-lint-test' = 31
+    'routine-check-test' = 30; 'session-hook-test' = 30; 'session-status-hook-test' = 30; 'workflow-lint' = 30
+    'owner-rules-hook-test' = 29; 'skill-ref-lint-test' = 29; 'privacy-lint' = 28; 'contract-lint' = 27
+    'sprint-end-archive-test' = 27; 'threshold-literal-lint-test' = 27; 'app-window-commit-guard-test' = 26
+    'core-literal-lint' = 26; 'git-sandbox-test' = 26; 'secret-stdin-lint-test' = 26
+    'installer-shell-lint-test' = 25; 'locale-lint' = 24; 'ui-literal-lint-test' = 24; 'case-abort-test' = 23
+    'post-merge-regenerate-test' = 23; 'answer-guard-test' = 22; 'knowledge-check-test' = 22; 'test-stack-test' = 21
+    'backup-migration-lint-test' = 20; 'ci-tempo-lint-test' = 20; 'ps-glue-lint-test' = 20; 'dbtest-reuse-test' = 19
+    'container-lock-test' = 17; 'pre-push-check-test' = 17; 'release-images-test' = 17; 'ui-literal-lint' = 17
+    'desktop-paths-lint-test' = 16; 'inline-allowlist-lint-test' = 16; 'secret-stdin-lint' = 16
+    'release-notes-check-test' = 15; 'ps-glue-lint' = 14; 'sprint-end-compare-test' = 14; 'ci-suite-paths-lint' = 13
+    'comment-lint-test' = 13; 'commit-checked-test' = 13; 'mock-lint' = 13; 'next-step-marker-test' = 13
+    'account-label-lint' = 12; 'docker-volume-cleanup-test' = 12; 'gate-wiring-lint-test' = 12
+    'release-text-test' = 12; 'run-free-gates-filter-test' = 12; 'sprint-approval-test' = 12
+    'threshold-literal-lint' = 12; 'ci-wait-test' = 11; 'cron-toggle-lint-test' = 11; 'github-public-test' = 11
+    'hook-filter-lint' = 11; 'pwsh-traps-test' = 11; 'reset-dev-guard-test' = 11; 'secret-stdin-test' = 11
+    'size-lint' = 11; 'sprint-end-data-test' = 11; 'sprint-way-test' = 11; 'derived-input-lint-test' = 10
+    'doc-lint' = 10; 'inline-allowlist-lint' = 10; 'installer-shell-lint' = 10; 'prop-test-lint-test' = 10
+    'ci-download-lint' = 9; 'ci-prek-shard-test' = 9; 'comment-lint' = 9; 'lint-git-fail-test' = 9
+    'session-watch-test' = 9; 'date-placeholder-test' = 8; 'prop-test-lint' = 8; 'role-test-lint' = 8
+    'skill-ref-lint' = 8; 'config-catalog' = 7; 'config-fallback-lint' = 7; 'hook-path-lint-first' = 7
+    'layout-lint-test' = 7; 'lead-handover-guard-test' = 7; 'stop-test-containers-test' = 7
+    'test-filter-hit-test' = 7; 'docker-cleanup-test' = 6; 'local-runs-test' = 6; 'markdownlint-cli2' = 6
+    'n8ntest-state-file-test' = 6; 'seed-reconcile-lint-test' = 6; 'session-role-test' = 6; 'ci-hub-lint' = 5
+    'cron-toggle-lint' = 5; 'names-test' = 5; 'ps-edition-lint' = 5; 'ui-token-lint' = 5
 }
 # Sprachen, fuer die prek keine Umgebung baut.
 $NoEnvLanguages = @('system', 'script', 'pygrep', 'fail', 'docker', 'docker_image', 'docker-image')

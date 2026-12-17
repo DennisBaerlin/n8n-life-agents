@@ -208,6 +208,12 @@ try {
     Assert-That ((@($d4.protected_files) -join ',') -eq 'CLAUDE.md,.claude/rules/neu.md') 'e03_zone_nur_einzeln_genannt'
     $rows = @(if ([IO.File]::Exists($diaryFile)) { [IO.File]::ReadAllLines($diaryFile, $Utf8) })
     Assert-That (@($rows | Where-Object { $_ -cmatch "^- .* \| Extension \| s7-p4 \| ${Lead}: docs/neu\.md, config/\*\.json, \.claude/rules/neu\.md \| [0-9a-f]{12}\z" }).Count -eq 1) 'e04_tagebuch_zeile_erweiterung'
+    # Abgeschnittener Aufruf im selben Prozess, -Dateien ohne Anfuehrungszeichen: Brief und Zeile stehen, zwei Dateien bleiben zwei.
+    $cmd = "& '$(Join-Path $PSScriptRoot 'sprint_brief.ps1')' -Extend -Paket p4 -Dateien docs/t1.md,docs/t2.md -SessionId $Lead -MainRoot '$sandbox' -ProcessFile '$proc' | Select-Object -First 1"  # lint-ignore: erfundene Pfade
+    $null = & $Exe -NoProfile -ExecutionPolicy Bypass -Command $cmd 2>&1
+    $files = @((Read-SprintBrief $b4).files)
+    Assert-That ($files -contains 'docs/t1.md' -and $files -contains 'docs/t2.md' -and  # lint-ignore: erfundene Pfade
+        @([IO.File]::ReadAllLines($diaryFile, $Utf8) | Where-Object { $_ -cmatch '\| Extension \| s7-p4 \| .*docs/t1\.md, docs/t2\.md \|' }).Count -eq 1) 'e04b_abgeschnitten_brief_und_zeile_liste_bleibt_liste'
     $r = & $ext 'p5' 'config/*'
     Assert-That ($r.Code -eq 0 -and @((Read-SprintBrief $b5).files) -contains 'config/*') 'e05_muster_ohne_gemeinsame_datei_in_main_frei'
     $r = & $ext 'p5' 'docs/neu.md'  # lint-ignore: erfundener Pfad

@@ -388,6 +388,15 @@ repos:
         pass_filenames: false
         files: ^(\.claude/hooks/dev_cycle_guard|scripts/dev/privacy_review_hook_test|scripts/privacy_review_stamp|scripts/privacy_outgoing|scripts/ratchet_guard|scripts/lib/(git_sandbox|owner_machine|ratchet|owner_vermerk|session_role))\.ps1$
 
+      - id: privacy-review-stamp-test
+        priority: 10
+        stages: [manual]
+        name: privacy_review_stamp_test (a request title and body need the review stamp; tested in a throwaway repo, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/privacy_review_stamp_test.ps1
+        pass_filenames: false
+        files: ^(\.claude/hooks/dev_cycle_guard\.ps1|docs/reference/sessions\.md|scripts/build/privacy_lint_allowlist\.json|scripts/(dev/privacy_review_stamp_test|privacy_review_stamp|privacy_outgoing|privacy_lint|owner_fact_lint|lib/(git_sandbox|hook_runner|owner_machine|ui_text_review|lint_allowlist))\.ps1)$
+
       - id: release-pin-guard-test
         priority: 10
         stages: [manual]
@@ -1791,6 +1800,15 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_evidence_test.ps1
         pass_filenames: false
         files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(journal_add|journal_check|sprint_approval|sprint_evidence_test|sprint_evidence|sprint_merge_check|sprint_report|sprint_slot|sprint_way)|lib/(backlog|git_sandbox|glob|journal|merge_record|process_words|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
+
+      - id: sprint-approval-test
+        priority: 10
+        stages: [manual]
+        name: sprint_approval_test (the approval of a plan never stops half way - cut off call, failing diary line; throwaway repo, no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_approval_test.ps1
+        pass_filenames: false
+        files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(journal_add|sprint_approval|sprint_approval_test)|lib/(backlog|git_sandbox|glob|journal|process_words|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
 
       - id: sprint-start-test
         priority: 10

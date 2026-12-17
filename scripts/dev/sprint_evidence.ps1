@@ -5,7 +5,11 @@
 #   Funde: <Zahl>
 #   Abgelehnt: <Zahl>    (abgelehnte Funde, je mit Grund im Text)
 # und hoechstens eine Zeile Erledigt: <Zahl> (offene Funde des Belegs davor, die dieser Lauf als behoben gesehen hat; ohne die
-# Zeile bleiben sie offen).
+# Zeile bleiben sie offen). Ein offener Fund einer frueheren Runde laesst sich auch mit Grund ablehnen: je Meldung
+# '-> begründet aus Vorrunde <stand12>/<nr>: <Grund>' (stand12: erste 12 Zeichen des Stands des Belegs, nr: Zeile unter Meldungen: in dessen
+# Ergebnis-Text; der Text der Zeile bleibt wie dort) und im Kopf eine eigene Zeile "Abgelehnt aus Vorrunde: <Zahl>", die weder in Funde noch in Abgelehnt eingeht; ohne Grund, mit
+# unbekannter oder schon geschlossener Nummer oder zwei Nummern in einer Zeile gibt es keinen Beleg. Die Schranke sieht nur, dass Grund und
+# Nummer dastehen, nicht ob der Grund stimmt. Die Ausgabe nennt die Zahl und, bei offenen Funden, wie viele noch ohne Entscheid sind.
 # Code-Pruefungen (code, sicht, paritaet; bezahlt und recherche nur als Form): Stand = sauberer Kopf des Arbeitsordners, in dem der Aufruf laeuft.
 # Der Beleg deckt den Bereich vom Ende der bisherigen Kette dieser Pruefung (am Anfang start.commit des Briefs) bis zum Kopf.
 # Pruefung plan: Stand = eine mit scripts/dev/sprint_way.ps1 -Plan abgelegte Fassung; jede Runde ein eigener Beleg.
@@ -67,7 +71,24 @@ $global:LASTEXITCODE = $code
 if ($Pruefung -ceq $SprintPlanCheck) {
     Write-Output "Beleg plan Runde $($b.runde): Fassung $($b.plan_sha256.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), offen $($b.offen)."
 } else {
-    Write-Output "Beleg ${Pruefung}: $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $([int]$b.erledigt) von $([int]$b.offen_vorher), offen $($b.offen)."
-    if ($b.offen) { Write-Output 'Offene Funde: einarbeiten, committen, Prüfung über die Änderung noch einmal laufen lassen und neu belegen; ihr Ergebnis-Text nennt die behobenen mit Erledigt: <Zahl>.' }
+    Write-Output "Beleg ${Pruefung}: $($b.von.Substring(0, 12))..$($b.bis.Substring(0, 12)), Funde $($b.funde), abgelehnt $($b.abgelehnt), erledigt $([int]$b.erledigt) von $([int]$b.offen_vorher), offen $($b.offen), Abgelehnt aus Vorrunde: $([int]$b.rejected_prior)."
+    # Ein Fund auf der Liste ist entschieden (die Leitung fuehrt ihn im Backlog) und zaehlt nicht als ohne Entscheid.
+    # Der Beleg steht schon; scheitert das Lesen der Liste, zaehlt die Ausgabe ohne sie.
+    $live = @()
+    if ($Pruefung -ceq $SprintDeferCheck) {
+        try { $pkg = Get-SprintPackage $MainRoot $Sprint $Paket; $live = @((Get-SprintListed $pkg "$($pkg.Brief.start.commit)" $b.bis).Live) }
+        catch { Write-Output "Hinweis: Die Liste liess sich nicht lesen ($($_.Exception.Message)); die Zahlen unten zaehlen sie nicht mit." }
+    }
+    $onList = $live.Count
+    $undecided = [int]$b.offen - $onList
+    if ($onList) { Write-Output "$onList Funde stehen auf der Liste (Backlog der Leitung)." }
+    if ($undecided -gt 0) {
+        # Ein Fund ohne Endung ist keine Entscheidung: Er bleibt offen, bis eine Runde ihn behebt oder mit Grund ablehnt (die Pruefung vor dem Einspielen lehnt solange ab).
+        # Auf der Liste steht ein Fund dieser Runde nur, wenn sein Eintrag am Stand dieses Belegs haengt.
+        $thisRound = [Math]::Min([Math]::Max(0, [int]$b.funde - [int]$b.abgelehnt - @($live | Where-Object { "$($_.stand)" -ceq "$($b.bis)" }).Count), $undecided)
+        Write-Output "$undecided Funde ohne Entscheid (diese Runde $thisRound, aus Vorrunden $($undecided - $thisRound)): einarbeiten oder mit Grund ablehnen."
+        Write-Output "  Einarbeiten: committen, die Prüfung über die Änderung noch einmal laufen lassen, neu belegen; ihr Ergebnis-Text nennt die behobenen mit Erledigt: <Zahl> und '-> behoben' je Meldung."
+        Write-Output "  Ablehnen: je Meldung '-> begründet: <Grund>' (Fund dieser Runde) oder '-> begründet aus Vorrunde <stand12>/<nr>: <Grund>' (offener Fund einer früheren Runde, im Kopf Abgelehnt aus Vorrunde: <Zahl>); je Meldung ein eigener Grund, kein Sammel-Grund."
+    }
 }
 exit $code

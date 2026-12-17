@@ -38,6 +38,11 @@ function New-Report([string]$Stand) {
     [IO.File]::WriteAllText($f, "Ergebnis der Prüfung (erfunden)`nStand: $Stand`nFunde: 0`nAbgelehnt: 0`n", $Utf8)
     return $f
 }
+function New-LineReport([string]$Stand, [string[]]$Lines, [int]$Funde, [int]$Vor = 0) {
+    $f = Join-Path $root ('rep-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.md')
+    [IO.File]::WriteAllText($f, "Stand: $Stand`nFunde: $Funde`nAbgelehnt: 0`n$(if ($Vor) { "Abgelehnt aus Vorrunde: $Vor`n" })Meldungen:`n$($Lines -join "`n")`n", $Utf8)
+    return $f
+}
 # Paket bis "laeuft" mit Zweig im Register; -NoBranch laesst es auf "belegt" (Eintrag ohne Zweig).
 function New-Package([string]$P, [switch]$NoBranch) {
     $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket $P -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files $Files -ProcessFile $proc
@@ -126,6 +131,8 @@ try {
     $body = Join-Path $sandbox ".claude\sprint\belege\$S\p1\request-$($p1Head.Substring(0, 12)).md"
     Assert-That ((Test-Path -LiteralPath $body) -and ([IO.File]::ReadAllText($body, $Utf8)) -match '^Auf der Liste: 0 ' -and $r.Out.Contains("--body-file $body")) 'sauber_anfrage_text_mit_liste_null_und_body_file'
 
+    Assert-That (([IO.File]::ReadAllText($body, $Utf8)) -match '(?m)^Abgelehnt aus Vorrunde: 0 ' -and $r.Out -match 'Text der Anfrage: .+\(Auf der Liste: 0 .+ \| Abgelehnt aus Vorrunde: 0 ') 'sauber_anfrage_text_nennt_vorrunde_null_auch_im_ablauf'
+
     $r = Invoke-Prepare 'p1'
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Zeile stand schon da' -and @(Get-PrepRows 'p1').Count -eq 1 -and (Get-State 'p1') -eq 'fertig') 'zweiter_aufruf_nichts_doppelt'
 
@@ -149,6 +156,21 @@ try {
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'Zweig fehlt im Register' -and $r.Out -match '-Branch') 'ohne_register_zweig_abgelehnt'
     $r = Invoke-Prepare 'nb' @('-Branch', 'feat/nb')
     Assert-That ($r.Code -eq 0 -and @(Get-PrepRows 'nb').Count -eq 1 -and (Get-State 'nb') -eq 'fertig') 'mit_branch_vorbereitet'
+
+    # Fund einer Vorrunde mit Grund abgelehnt: Runde 1 meldet zwei offene Funde, Runde 2 lehnt sie als Verweise ab; die Zahl steht im Text der Anfrage.
+    $wtVm = New-Package 'vm'; $null = Add-Commit $wtVm $TB "# b von vm 1`n"
+    $vm1 = Get-Head $wtVm
+    $null = Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'vm' -Check 'code' -ReportFile (New-LineReport $vm1 @("- code-check · $($TB):1 · Fund eins · beheben", "- code-check · $($TB):2 · Fund zwei · beheben") 2) -RepoDir $wtVm
+    $null = Add-Commit $wtVm $TB "# b von vm 2`n"
+    $vm2 = Get-Head $wtVm
+    $r = Invoke-Prepare 'vm'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'ABGELEHNT\s+beleg code: letzter Beleg|ABGELEHNT\s+beleg code: kein Beleg') 'vorrunde_ohne_entscheid_keine_anfrage'
+    $null = Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'vm' -Check 'code' -ReportFile (New-LineReport $vm2 @("- code-check · $($TB):1 · Fund eins · beheben -> begründet aus Vorrunde $($vm1.Substring(0, 12))/1: eins ist Absicht", "- code-check · $($TB):2 · Fund zwei · beheben -> begründet aus Vorrunde $($vm1.Substring(0, 12))/2: zwei steht im Plan") 0 2) -RepoDir $wtVm
+    $r = Invoke-Prepare 'vm'
+    $vmBody = Join-Path $sandbox ".claude\sprint\belege\$S\vm\request-$($vm2.Substring(0, 12)).md"
+    $vmText = if (Test-Path -LiteralPath $vmBody) { [IO.File]::ReadAllText($vmBody, $Utf8) } else { '' }
+    Assert-That ($r.Code -eq 0 -and $vmText -match '(?m)^Auf der Liste: 0 ' -and $vmText -match '(?m)^Abgelehnt aus Vorrunde: 2 ' -and $r.Out -match 'Text der Anfrage: .+\(Auf der Liste: 0 .+ \| Abgelehnt aus Vorrunde: 2 ') 'vorrunde_zahl_im_text_der_anfrage_und_im_ablauf'
+    if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
 
     # Abgeschnittener Aufruf: Select-Object -First beendet das Skript still an der naechsten Ausgabezeile.
     $wtAb = New-Package 'ab'; $null = Add-Commit $wtAb $TB "# b von ab`n"; Add-CodeEvidence 'ab' $wtAb

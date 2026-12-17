@@ -63,7 +63,7 @@ if ($Fingerprint) {
 # jeder Test-Haken steht hier, der Selbsttest wird sonst rot. Nur fuer die Verteilung: eine falsche Zahl macht die Teile ungleich,
 # nie unvollstaendig. Die vier Haken privacy-review-hook-test-1..4 sind ein in vier geteilter Test (der ganze brauchte 396 s im groessten
 # Lauf, mehr als die Warngrenze eines Teils); ihre Gewichte sind der groessere Wert aus Rohzeit und durch den Faktor des Teils
-# geteilter Zeit eines ci-Laufs (ein Lauf, die Streuung des Faktors von Teil zu Teil war 0,68-1,39). Die echte Dauer meldet job-budget. Der Selbsttest ci-prek-shard-test ruft dieses Skript etwa zwoelfmal auf und
+# geteilter Zeit eines ci-Laufs. Die echte Dauer meldet job-budget. Der Selbsttest ci-prek-shard-test ruft dieses Skript etwa zwoelfmal auf und
 # braucht lokal 9-16 s (das Gewicht 14 passt); wird er langsamer, zeigt job-budget es, dann das Gewicht neu messen.
 $Weight = @{
     'privacy-review-stamp-test' = 270; 'sprint-evidence-test' = 227; 'ps-lint' = 179; 'ui-text-review-stamp-test' = 152

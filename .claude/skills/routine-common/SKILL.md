@@ -5,8 +5,6 @@ description: Gemeinsame Regeln aller Routinen (geplante Aufgaben) – nur lesen,
 
 # Rahmen aller Routinen (`/routine-common`)
 
-Welche Routinen es gibt, mit Takt und Ergebnis, steht in `.claude/skills/routine-common/routines.json`. Der Kalender-Eintrag der Desktop-App (`~/.claude/scheduled-tasks/<taskId>/SKILL.md`) enthält nur den Zeiger aus dieser Liste; der Ablauf steht im Skill der Routine.
-
 ## Grenzen jedes Laufs
 
 - Eine Routine-Session ist gebunden wie eine Arbeits-Session und liest nur: keine Repo-Datei ändern, nicht committen, nicht pushen. Schreiben darf sie nur ihre Zeile im Backlog und was ihr Skill ausdrücklich unter `.local/` ablegt.
@@ -29,7 +27,7 @@ Mit Befund, nach dem Veröffentlichen des Berichts:
    .\scripts\dev\backlog_add.ps1 -Quelle <taskId> -Text '<Kern>' -Bericht '<Link>'
    ```
 
-   Der Kern ist ein Satz (höchstens 400 Zeichen), der ohne den Bericht verständlich ist. Eilig nur in zwei Fällen: ein Fehler, der im echten System Schaden macht (`-Eilig schaden`), oder Persönliches, das ab Schwere mittel öffentlich liegt (`-Eilig oeffentlich`). Aus Datenschutz-Funden kommen nie Werte in die Zeile, nur Anzahl, Art und Ort.
+   Der Kern ist ein Satz, der ohne den Bericht verständlich ist. Eilig nur in zwei Fällen: ein Fehler, der im echten System Schaden macht (`-Eilig schaden`), oder Persönliches, das ab Schwere mittel öffentlich liegt (`-Eilig oeffentlich`). Aus Datenschutz-Funden kommen nie Werte in die Zeile, nur Anzahl, Art und Ort.
 
 2. Session-Titel setzen: `mcp__ccd_session_mgmt__set_session_title` mit `session_id: "self"` auf `🔔 <taskId> <TT.MM.>: <Kern, kurz>`. Scheitert das, weitermachen. Andere Meldewege gibt es nicht: Remote Control, PushNotification und „ungelesen“ scheitern in unbeaufsichtigten Läufen.
 

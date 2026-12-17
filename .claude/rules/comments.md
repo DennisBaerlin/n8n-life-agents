@@ -45,4 +45,4 @@ Maßstab im Zweifel: Ein Kommentar bleibt, wenn er Information trägt, die im Co
 
 - Wer Code ändert, liest die Kommentare der Stelle mit; ein falscher Kommentar ist ein Bug.
 - Angewandte `V__`-Migrationen bleiben auch für Kommentare unverändert (Prüfsumme).
-- Sprache: Deutsch wie die Entwickler-Doku, Hooks ASCII; Identifier Englisch.
+- Sprache: Hooks ASCII.

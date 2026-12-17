@@ -679,7 +679,7 @@ try {
     $lePk = Get-SprintPackage $sandbox $S 'le'
     Assert-That ($r.Code -eq 0 -and @((Get-SprintListed $lePk $lePk.Brief.start.commit '').Live).Count -eq 1) 'liste_endung_vor_dem_stand_zaehlt_nicht'
 
-    # --- Ablehnen aus einer Vorrunde: je Meldung Stand/Nummer der Vorrunde und eigener Grund, eigene Zahl (Bedingung 1 bis 4) ---
+    # --- Ablehnen aus einer Vorrunde: je Meldung Stand/Nummer der Vorrunde und eigener Grund, eigene Zahl ---
     $wt = New-Case 'vr' @('scripts/dev/tool_*.ps1')
     $vrPlan12 = (Get-SprintFileSha256 (Get-SprintPlanPath $sandbox $S 'vr')).Substring(0, 12)
     $null = Add-Commit $wt @{ $TA = "# a vr 1`n" }
@@ -698,7 +698,7 @@ try {
     $vr3 = Get-Head $wt
     function Get-VrLine([int]$I, [string]$Ref, [string]$Reason) { return "$($vrL[$I]) -> begründet aus Vorrunde ${Ref}: $Reason" }
     function Write-VrRound([string[]]$Lines, [int]$Vor, [int]$Erledigt = -1) { return (Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'vr' -Check 'code' -RepoDir $wt -ReportFile (New-FindingReport $vr3 $Lines 0 0 $Erledigt $Vor)) }
-    $vrOk = @((Get-VrLine 2 "$vr112/3" 'Fund 3 ist Absicht, steht im Plan'), (Get-VrLine 3 "$vr112/4" 'Fund 4 betrifft nur den Test'), ("$($vrL[6] -replace 'kürzen', 'gekürzt') -> begründet aus Vorrunde $vr112/7: Fund 7 liegt außerhalb des Auftrags"))
+    $vrOk = @((Get-VrLine 2 "$vr112/3" 'Fund 3 ist Absicht, steht im Plan'), (Get-VrLine 3 "$vr112/4" 'Fund 4 betrifft nur den Test'), (Get-VrLine 6 "$vr112/7" 'Fund 7 liegt außerhalb des Auftrags'))
     $vrDone = @("$($vrL[0]) -> behoben", "$($vrL[1]) -> behoben")
     Assert-Throws { Write-VrRound $vrOk 0 } 'Abgelehnt aus Vorrunde: 0 im Kopf, aber 3' 'vorrunde_zeilen_ohne_zahl_im_kopf_rot'
     Assert-Throws { Write-VrRound $vrOk 4 } 'Abgelehnt aus Vorrunde: 4 im Kopf, aber 3' 'vorrunde_zahl_im_kopf_ohne_zeilen_rot'
@@ -710,6 +710,8 @@ try {
     Assert-Throws { Write-VrRound @("- code-check · $($TA):9 · Fund 6 · beheben -> begründet aus Vorrunde $vr112/6: Grund") 1 } 'schon eine Endung' 'vorrunde_nummer_mit_endung_rot'
     Assert-Throws { Write-VrRound @(Get-VrLine 4 "$vr112/5" 'Grund') 1 } 'steht auf der Liste' 'vorrunde_nummer_auf_der_liste_rot'
     Assert-Throws { Write-VrRound @((Get-VrLine 2 "$vr112/3" 'Grund eins'), (Get-VrLine 2 "$vr112/3" 'Grund zwei')) 2 } 'zweimal' 'vorrunde_derselbe_verweis_zweimal_rot'
+    Assert-Throws { Write-VrRound @("- code-check · $($TA):1 · ganz anderer Text · wirklich -> begründet aus Vorrunde $vr112/3: Grund") 1 } 'Text der Zeile gleicht nicht' 'vorrunde_text_passt_nicht_zur_nummer_rot'
+    Assert-Throws { Write-VrRound @((Get-VrLine 2 "$vr112/3" 'Grund'), "$($vrL[2]) -> behoben") 1 1 } 'im selben Ergebnis-Text' 'vorrunde_behoben_und_verweis_zugleich_rot'
     Assert-Throws { Write-VrRound ($vrOk + $vrDone) 3 2 } 'zusammen groesser' 'vorrunde_mehr_als_offene_funde_rot'
     Assert-Throws { Write-VrRound ($vrOk + $vrDone[0]) 3 1 } 'zusammen groesser .* ohne die auf der Liste' 'vorrunde_mehr_als_offene_funde_ohne_die_auf_der_liste_rot'
     Assert-Throws { Write-VrRound ($vrOk + $vrDone) 3 1 } 'Erledigt: 1 im Kopf, aber 2' 'vorrunde_erledigt_zahl_gegen_behoben_zeilen_rot'
@@ -719,18 +721,15 @@ try {
     Assert-That ($b3 -and $b3.rejected_prior -eq 3 -and $b3.abgelehnt -eq 0 -and $b3.funde -eq 0 -and $b3.erledigt -eq 0 -and $b3.offen_vorher -eq 4 -and $b3.offen -eq 1 -and (@($b3.prior_refs) -join ',') -ceq "$vr112/3,$vr112/4,$vr112/7") 'vorrunde_gruen_eigene_zahl_nicht_in_abgelehnt'
     $r = Invoke-Defer 'vr' "$vr112/7"
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'im späteren Beleg [0-9a-f]{12} schon mit Endung') 'vorrunde_danach_nicht_mehr_auf_die_liste'
-    $m = Test-Merge 'vr'
-    Assert-Ok $m 'vorrunde_pruefung_vor_dem_einspielen_gruen_mit_liste'
+    $m = Test-Merge 'vr'; Assert-Ok $m 'vorrunde_pruefung_vor_dem_einspielen_gruen_mit_liste'
     Assert-That (@($m.Results | Where-Object Punkt -EQ 'beleg code')[0].Note -ceq 'auf der Liste: 1') 'vorrunde_liste_und_vorrunde_zusammen'
-    $text = Get-SprintRequestText (Get-SprintPackage $sandbox $S 'vr') $m.Pk.Brief.start.commit $vr3
-    Assert-That ($text -match '(?m)^Auf der Liste: 1 ' -and $text -match '(?m)^Abgelehnt aus Vorrunde: 3 ') 'vorrunde_zahl_im_text_der_anfrage'
+    $text = Get-SprintRequestText (Get-SprintPackage $sandbox $S 'vr') $m.Pk.Brief.start.commit $vr3; Assert-That ($text -match '(?m)^Auf der Liste: 1 ' -and $text -match '(?m)^Abgelehnt aus Vorrunde: 3 ') 'vorrunde_zahl_im_text_der_anfrage'
     $r = Invoke-Cli 'sprint_report' @('-Sprint', $S, '-Paket', 'vr', '-MainRoot', $sandbox) $wt
     Assert-That ($r.Out -match 'code [0-9a-f]{12}\.\.[0-9a-f]{12}: Funde 0, abgelehnt 0, erledigt 0 von 4, offen 1, Abgelehnt aus Vorrunde: 3' -and $r.Out -match 'nicht ob er stimmt') 'vorrunde_zahl_und_ehrliche_zeile_im_bericht'
     Assert-That ($text -match 'nicht ob er stimmt' -and -not $text.Contains('Fund 3 ist Absicht')) 'vorrunde_ehrliche_zeile_ohne_gruende_im_text_der_anfrage'
-    # Ein Verweis auf eine Nummer, die ein Beleg davor schon als Verweis geschlossen hat (auch mit anderem Text dort), ist rot; der Commit bewegt den Kopf, darum zuletzt.
-    $null = Add-Commit $wt @{ $TA = "# a vr 4`n" }; $vr4 = Get-Head $wt
+    $null = Add-Commit $wt @{ $TA = "# a vr 4`n" }; $vr4 = Get-Head $wt  # Verweis auf eine schon per Verweis geschlossene Nummer: rot; der Commit bewegt den Kopf, darum zuletzt
     Assert-Throws { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'vr' -Check 'code' -RepoDir $wt -ReportFile (New-FindingReport $vr4 @(Get-VrLine 6 "$vr112/7" 'Noch einmal') 0 0 -1 1) } "im späteren Beleg $($vr3.Substring(0, 12)) schon geschlossen" 'vorrunde_nummer_schon_als_verweis_geschlossen_rot'
-    # Die Lage von text-routine: 12 Funde, Runde 2 behebt 5 und lehnt 7 als "neue" Funde ab (offen bleibt 7), Runde 3 lehnt die 7 aus der Vorrunde ab.
+    # Über das Skript: 12 Funde, Runde 2 behebt 5 und lehnt 7 als "neue" Funde ab (offen bleibt 7), Runde 3 lehnt die 7 aus der Vorrunde ab.
     $wt = New-Case 'vt' @('scripts/dev/tool_*.ps1')
     $null = Add-Commit $wt @{ $TA = "# a vt 1`n" }
     $vt1 = Get-Head $wt; $vt112 = $vt1.Substring(0, 12)
@@ -763,8 +762,7 @@ try {
     $vs1 = Get-Head $wt; $vs112 = $vs1.Substring(0, 12)
     $vsL = @(1..12 | ForEach-Object { "- code-review · $($TA):$_ · Meldung $_ · Satz zurück" })
     $null = Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'vs' -Check 'code' -RepoDir $wt -ReportFile (New-FindingReport $vs1 $vsL 12)
-    $null = Add-Commit $wt @{ $TA = "# a vs 2`n" }
-    $vs2 = Get-Head $wt
+    $null = Add-Commit $wt @{ $TA = "# a vs 2`n" }; $vs2 = Get-Head $wt
     $vsDone = @(1..12 | Where-Object { $rejectNo -notcontains $_ } | ForEach-Object { "$($vsL[$_ - 1]) -> behoben" })
     $vsOld = @($rejectNo | ForEach-Object { "$($vsL[$_ - 1]) -> begründet: Grund zu Meldung $_" })
     $vsRef = @($rejectNo | ForEach-Object { "$($vsL[$_ - 1]) -> begründet aus Vorrunde $vs112/${_}: Grund zu Meldung $_, eigener Satz" })
@@ -776,6 +774,8 @@ try {
     $bs = try { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'vs' -Check 'code' -RepoDir $wt -ReportFile (New-FindingReport $vs2 ($vsDone + $vsRef) 0 0 5 7) } catch { Write-Host "         $($_.Exception.Message)"; $null }
     Assert-That ($bs -and $bs.von -eq $vs1 -and $bs.offen_vorher -eq 12 -and $bs.erledigt -eq 5 -and $bs.rejected_prior -eq 7 -and $bs.offen -eq 0) 'vorrunde_gleicher_stand_ersetzt_beleg_offen_null'
     Assert-Ok (Test-Merge 'vs') 'vorrunde_gleicher_stand_pruefung_gruen'
+    $bs = try { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'vs' -Check 'code' -RepoDir $wt -ReportFile (New-FindingReport $vs2 ($vsDone + $vsRef) 0 0 5 7) } catch { $null }; Assert-That ($bs -and $bs.von -eq $vs1 -and $bs.rejected_prior -eq 7 -and $bs.offen -eq 0) 'vorrunde_gleicher_stand_erneuter_lauf_gleich'
+    $bs = try { Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'vs' -Check 'code' -RepoDir $wt -ReportFile (New-FindingReport $vs2 ($vsDone + $vsRef[0..2]) 0 0 5 3) } catch { $null }; Assert-That ($bs -and $bs.rejected_prior -eq 3 -and $bs.offen -eq 4) 'vorrunde_gleicher_stand_weniger_verweise_offen_steigt'
 
     # --- Aufruf-Ort und Bericht ---
     # Kopie des Skripts in eigenem Wegwerf-Repo mit Arbeitsordner: Das echte liegt bei GitHub im Haupt-Ordner des Klons.

@@ -16,7 +16,7 @@
 # start.commit des Briefs bis zum Kopf; aendert ein Commit danach Dateien dieser Pruefung, fehlt der Beleg fuer den neuen Stand.
 # Die Session startet die Skripte, die hier schreiben; ob eine Pruefung wirklich lief, sieht kein Skript, geprueft werden nur Stand
 # und Zahlen ihres Ergebnis-Texts. Offene Funde wandern die Kette entlang: Ein Folge-Beleg traegt sie weiter, bis sein Ergebnis-Text
-# sie mit Erledigt: <Zahl> als behoben nennt oder eine Meldung sie mit '-> begruendet aus Vorrunde <stand12>/<nr>: <Grund>' ablehnt (Kopfzeile
+# sie mit Erledigt: <Zahl> als behoben nennt oder eine Meldung sie mit '-> begruendet aus Vorrunde <stand12>/<nr>: <Grund>' ablehnt (Text der Zeile wie in der Meldung dort; Kopfzeile
 # Abgelehnt aus Vorrunde: <Zahl>, eigene Zahl, weder in Funde noch in Abgelehnt); vergisst er beides, bleiben sie offen und die Pruefung vor dem
 # Einspielen lehnt ab. Die Schranke sieht bei einem Verweis nur, dass Stand, Nummer und ein Grund dastehen und die Nummer ein offener Fund der
 # Kette ist, nicht ob der Grund stimmt (wie beim '-> begruendet:' der ersten Runde). Ebenso ist Erledigt ohne Verweise nur eine Zahl: Dass
@@ -293,7 +293,8 @@ function Write-SprintEvidence {
         # Ein zweiter Lauf am selben Stand ersetzt den Beleg nur ohne weniger Funde: Ein Pruef-Agent antwortet nicht jedes Mal gleich,
         # und Funde verschwinden nur durch Ablehnen mit Grund oder einen Commit.
         # Neue Verweise auf Funde einer Vorrunde ersetzen nur Funde, die der Lauf davor schon als abgelehnt fuehrte (dieselbe Sache, jetzt am
-        # richtigen Ort); ein offener Fund des Laufs davor verschwindet dadurch nicht.
+        # richtigen Ort); ein offener Fund des Laufs davor verschwindet dadurch nicht. Weniger Verweise als im Lauf davor sind erlaubt: Die
+        # Funde sind dann wieder offen (offen steigt).
         $converted = if ($same) { [Math]::Min([Math]::Max(0, $rep.RejectedPrior - [int]$same.rejected_prior), [int]$same.abgelehnt) } else { 0 }
         if ($same -and ($rep.Funde + $converted) -lt [int]$same.funde) {
             throw "Am Stand $($head.Substring(0, 12)) meldete der Lauf davor $($same.funde) Funde ($([int]$same.abgelehnt) abgelehnt), dieser $($rep.Funde) (dazu $converted vorher abgelehnte, jetzt als Verweis auf eine Vorrunde): Funde verschwinden nicht durch einen zweiten Lauf. Am selben Stand Funde: $($same.funde) mit Abgelehnt: <Zahl> und Grund je Fund belegen (nur ein schon abgelehnter Fund wird zum Verweis '-> begründet aus Vorrunde <stand12>/<nr>: <Grund>'), oder beheben, committen und neu pruefen; kein Beleg."
@@ -316,7 +317,7 @@ function Write-SprintEvidence {
                 throw "Erledigt: $($rep.Erledigt) im Kopf, aber $doneLines Meldungen mit '-> behoben': Mit Verweisen auf eine Vorrunde nennt jede erledigte Meldung ihre Zeile, sonst lässt sich nicht prüfen, ob ein Verweis einen schon behobenen Fund trifft; kein Beleg."
             }
             $order = @((Get-SprintChainReach $pk.Main $start $head $list).Values | Where-Object { $_ -and "$($_.bis)" -cne $head })
-            Assert-SprintPriorRejections $pk $Check $refs $order $listed
+            Assert-SprintPriorRejections $pk $Check $refs $order $listed @($lines | Where-Object { $_.State -eq 'done' })
             if ($rep.Erledigt + $rep.RejectedPrior -gt $carried - $before) {
                 throw "Erledigt ($($rep.Erledigt)) und Abgelehnt aus Vorrunde ($($rep.RejectedPrior)) zusammen groesser als die offenen Funde des Belegs davor ohne die auf der Liste ($carried - $before); kein Beleg."
             }
@@ -455,7 +456,7 @@ function Get-SprintEvidenceFinding($Pk, $Beleg, [int]$Nr, [string]$Check = $Spri
 # Verweise '-> begründet aus Vorrunde <stand12>/<nr>: <Grund>' eines Ergebnis-Texts gegen die Kette: $Order = Belege dieser Pruefung vor dem
 # neuen (ohne den Beleg am selben Stand, den der Lauf ersetzt), $Live = Eintraege auf der Liste. Wirft beim ersten Verweis, der nicht gilt.
 # Der Grund selbst wird nicht gelesen; hier steht nur, dass er da ist (die Endung verlangt ihn) und dass die Nummer einen offenen Fund trifft.
-function Assert-SprintPriorRejections($Pk, [string]$Check, [object[]]$Refs, [object[]]$Order, [object[]]$Live) {
+function Assert-SprintPriorRejections($Pk, [string]$Check, [object[]]$Refs, [object[]]$Order, [object[]]$Live, [object[]]$Done = @()) {
     $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     foreach ($r in $Refs) {
         $where = "Zeile $($r.No): Meldung $($r.PrevNo) des Belegs $($r.Ref)"
@@ -466,6 +467,8 @@ function Assert-SprintPriorRejections($Pk, [string]$Check, [object[]]$Refs, [obj
         $f = Get-SprintEvidenceFinding $Pk $b $r.PrevNo $Check
         if (-not $f) { throw "Zeile $($r.No): Beleg $($r.Ref) hat keine Meldung $($r.PrevNo); kein Beleg." }
         if ($f.State -ne 'open') { throw "${where} hat schon eine Endung ($($f.End)); abgelehnt wird nur ein offener Fund einer Vorrunde; kein Beleg." }
+        if ($r.Text -cne $f.Text) { throw "${where}: Der Text der Zeile gleicht nicht der Meldung des Belegs davor (übernehmen, wie dort geschrieben); eine falsche Nummer würde einen fremden Fund schließen; kein Beleg." }
+        if (@($Done | Where-Object { $_.Text -ceq $f.Text }).Count) { throw "${where} steht im selben Ergebnis-Text schon mit '-> behoben'; ein Fund wird einmal geschlossen; kein Beleg." }
         for ($i = $at[0] + 1; $i -lt $Order.Count; $i++) {
             $md = Join-Path $Pk.Dir "$Check-$($Order[$i].bis).md"
             if (-not [System.IO.File]::Exists($md)) { continue }

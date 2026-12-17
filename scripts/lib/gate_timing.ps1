@@ -57,7 +57,8 @@ function Get-GateRunTiming {
     }
 }
 
-# Die Grenzen der Urteile haben keinen Standardwert in der Bibliothek, jeder Aufrufer gibt sie an (Test: scripts/dev/gate_timing_test.ps1).
+# Die Grenzen der Urteile (Job, Setup, Wanduhr -LimitMin) haben keinen Standardwert in der Bibliothek, jeder Aufrufer gibt sie an (Test:
+# scripts/dev/gate_timing_test.ps1); Faktor, Warte-Grenze und Trend-Mindestzeit der Befunde behalten ihren Standard.
 function Assert-GateLimits($Bound, [string]$Function, [string[]]$Names) {
     $missing = @($Names | Where-Object { -not $Bound.ContainsKey($_) })
     if ($missing) { throw "$Function`: Grenze angeben: -$($missing -join ', -')" }

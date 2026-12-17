@@ -56,7 +56,8 @@ if ($Fingerprint) {
 # Faktor je Teil und Lauf kommt aus den Messwerten selbst (Haken-Zeit / Gewicht, wiederholt bis stabil, Mittel 1), je Haken zaehlt der
 # groesste Wert der durch den Faktor geteilten Zeiten. Haken unter 5 s zaehlen 2, wenn sie keinen Test starten (entry: *_test.ps1):
 # jeder Test-Haken steht hier, der Selbsttest wird sonst rot. Nur fuer die Verteilung: eine falsche Zahl macht die Teile ungleich,
-# nie unvollstaendig. Die echte Dauer meldet job-budget.
+# nie unvollstaendig. Die echte Dauer meldet job-budget. Der Selbsttest ci-prek-shard-test ruft dieses Skript etwa zwoelfmal auf und
+# braucht lokal 9-16 s (das Gewicht 14 passt); wird er langsamer, zeigt job-budget es, dann das Gewicht neu messen.
 $Weight = @{
     'privacy-review-hook-test' = 272; 'privacy-review-stamp-test' = 231; 'sprint-evidence-test' = 184; 'ps-lint' = 179
     'ui-text-review-stamp-test' = 152; 'sprint-start-test' = 149; 'privacy-lint-test' = 128; 'release-pin-guard-test' = 126

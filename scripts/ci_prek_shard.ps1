@@ -5,8 +5,8 @@
 # was hier gruen ist (main_push_guard). Ein neuer Haken landet so immer in genau einem Teil. Mehrere Runner statt Parallelitaet auf
 # einem: die Haken sind rechenlastig, auf einem Runner mit vier Kernen bremsen sie sich gegenseitig.
 # Verteilt wird nach der Zeit, die prek fuer den Teil braucht, nicht nach der Summe der Gewichte: prek faehrt die Haken je Stufe
-# (pre-commit, dann manual) nach Rangzahl (`priority`) gruppiert auf vier Kernen, eine Gruppe mit eigener Rangzahl (20, 30, 90: die
-# Haken, die allein laufen sollen) zaehlt das Modell nacheinander. Diese Rechnung traf 60 gemessene Teile auf +-4 %, die Summe der
+# (pre-commit, dann manual) nach Rangzahl (`priority`) gruppiert auf vier Kernen, die Gruppen nacheinander (eine Rangzahl mit einem
+# Haken: der Haken laeuft allein). Diese Rechnung traf 60 gemessene Teile auf +-4 %, die Summe der
 # Gewichte nicht (Verhaeltnis Zeit zu Summe 0,28-0,61). Der schwerste Haken geht zuerst in den Teil, den er laut Rechnung am wenigsten
 # verlaengert; was einen Teil nicht verlaengert, kommt vorab in den Teil mit der kleinsten Summe, damit jeder Teil Mitlaeufer hat. Die
 # Untergrenze jedes Teils ist sein schwerster einzelner Haken: mehr Teile als etwa Summe / Untergrenze machen die anderen Teile kuerzer, nicht

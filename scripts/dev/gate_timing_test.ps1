@@ -129,7 +129,7 @@ foreach ($name in 'WarnMin', 'FailMin', 'WarnSetupSec', 'FailSetupSec') {
     Check "Grenzen: Get-GateJobBudgetLimit $name liest den Standardwert aus ci_job_budget.ps1 ($literal)" ((Get-GateJobBudgetLimit $name) -eq $literal) "$(Get-GateJobBudgetLimit $name)"
 }
 $reportText = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts\dev\gate_timing_report.ps1'))
-Check 'Grenzen: gate_timing_report.ps1 liest die Wanduhr-Grenze aus ci_job_budget.ps1 (FailMin), wenn -LimitMin fehlt' ($reportText -match "(?m)^if \(-not \`$PSBoundParameters\.ContainsKey\('LimitMin'\)\) \{ \`$LimitMin = Get-GateJobBudgetLimit 'FailMin' \}") ''
+Check 'Grenzen: gate_timing_report.ps1 liest die Wanduhr-Grenze aus ci_job_budget.ps1 (FailMin), wenn -LimitMin fehlt' ($reportText -match "(?m)^if \(-not \`$PSBoundParameters\.ContainsKey\('LimitMin'\)\) \{ \`$LimitMin = Get-GateJobBudgetLimit 'FailMin' \}\s*$") ''
 
 # Setup-Zeit: nur die Schritte, die besorgen oder aufbauen (auch ihr Nachlauf "Post ..."), nicht die Pruefung selbst
 function New-FakeStep([string]$Name, [int]$Start, [int]$End) { [pscustomobject]@{ name = $Name; started_at = (T $Start); completed_at = (T $End) } }

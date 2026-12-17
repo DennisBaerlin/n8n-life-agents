@@ -6,7 +6,7 @@ paths:
 
 # DB-Gesetze (lädt beim Öffnen einer `.sql`-Datei unter `packages/*/db/` oder `tests/db/`)
 
-Leitlinie → Root-`CLAUDE.md` *Arbeitsweise* (Daten-Integrität). Mechanik (Phasen-Tabelle, Rollen-Kette, Apply-Treiber) → `docs/reference/packages.md` *Migrations-Modell*; fn-Verträge → `docs/fn_catalog.md` (generiert).
+Mechanik (Phasen-Tabelle, Rollen-Kette, Apply-Treiber) → `docs/reference/packages.md` *Migrations-Modell*; fn-Verträge → `docs/fn_catalog.md` (generiert).
 
 ## Migrations-Modell
 
@@ -38,14 +38,14 @@ Jedes Paket: `packages/<pkg>/db/*.sql` (Baseline-Inits, bei jedem Apply, idempot
 - **Multi-Leg = eine `group_id` (UUID)** je Write-fn, `fn_void_transaction` löscht die ganze Gruppe: ein Write = eine `group_id` = ein Void.
 - **`payment_status` nie roh lesen:** `finance.active_recurring_payments` ist die eine Quelle für „läuft gerade"; eigene Queries replizieren exakt deren Prädikat.
 - **Bewusste Nicht-Ziele** (nicht „reparieren"): Hard-DELETE statt Storno-Ledger; kein globales Double-Entry (`book_transaction` bucht einbeinig gegen externe Gegenparteien); keine `entity↔recurring_payment`-Exklusivität als FK; keine UNIQUE auf Namen (Bestands-Duplikate legitim → Resolver erst exakt, dann ohne Groß-/Kleinschreibung (`fn_name_matches`) + Dubletten-Backstop in der `fn_create_*`, die der Probelauf vor der Karte meldet; MVCC-Race bei Single-User hingenommen).
-- **Naming:** `snake_case`, Englisch, nie für Sprache umbenennen. Suffixe tragen Bedeutung: `_id`, `_at` (timestamptz), `_date`, `_eur`, `_pct` (0..100); rollen-präzise `settlement_/disbursement_/debit_account_id`; Intervall-Trio `schedule_interval/_unit/_day_of_month` (+ `schedule_days_of_month` für feste Monatstage statt des Einzeltags). fn-Verben (Write und Read) samt Semantik → `packages/CLAUDE.md` *Verb-Taxonomie*.
+- **Naming:** `snake_case`. Suffixe tragen Bedeutung: `_id`, `_at` (timestamptz), `_date`, `_eur`, `_pct` (0..100); rollen-präzise `settlement_/disbursement_/debit_account_id`; Intervall-Trio `schedule_interval/_unit/_day_of_month` (+ `schedule_days_of_month` für feste Monatstage statt des Einzeltags). fn-Verben (Write und Read) samt Semantik → `packages/CLAUDE.md` *Verb-Taxonomie*.
 
 ## Rollen & Cross-Schema-Read-Regel (D10)
 
 - Schemas: `core` = geteilte Infra inkl. aller publizierten Brücken-Lesefenster; `agent` = Agent-Plattform; `<pkg>` = Domäne. Rollen `<pkg>_rw/_ro` eng auf ihr Schema; `core_ro` liest in `agent`+`core` nur die Erlaubnisliste in `util_create_core_ro.sql` (neue Tabelle bleibt unsichtbar, bis sie dort mit Lesepfad eingetragen ist) + je installiertem Paket ein Lesefenster (search_path-Tail generisch via `core.fn_sync_role_search_paths` — bleibt, weil monitor/guide Frei-SQL fahren); `context_ro` nur `core_contexts`. Vertrag → `docs/package-contract.md` §4.
-- **Regel:** eine fn, die unter einer engen Rolle läuft und ein Schema liest, das die Rolle nicht sieht, **muss `SECURITY DEFINER`** sein (publiziertes Fenster in `core`) — nie nackter INVOKER cross-schema. Decision-Rule: käme ohne DEFINER `permission denied for schema X` → DEFINER + Härtung; ruft ohnehin nur Owner/Superuser → INVOKER ok.
+- **Regel:** eine fn, die unter einer engen Rolle läuft und ein Schema liest, das die Rolle nicht sieht, **muss `SECURITY DEFINER`** sein (publiziertes Fenster in `core`) — nie nackter INVOKER cross-schema (der Rollen-Perspektiv-Test unten fängt es). Decision-Rule: käme ohne DEFINER `permission denied for schema X` → DEFINER + Härtung; ruft ohnehin nur Owner/Superuser → INVOKER ok.
 - **DEFINER-Checkliste:** (1) `SET search_path` gepinnt, `pg_temp` zuletzt [Lint], (2) `REVOKE ALL … FROM PUBLIC` + explizite Grants [Lint], (3) Body schema-qualifiziert, (4) kein Caller-Input im dynamischen `EXECUTE`, (5) owned by der DDL-Credential.
-- **Cross-Paket-Read** (Consumer liest Provider-Paket): Provider publiziert eine eigene Lese-fn (`provides.reads`), Consumer doppel-guardet (`core.fn_package_active` + `to_regprocedure`) → graceful NULL; nie eine `core.fn_*`, die `<pkg>.*`-Tabellen hartkodiert. → `docs/package-contract.md` §4.2.
+- **Cross-Paket-Read** (Consumer liest Provider-Paket): Provider publiziert eine eigene Lese-fn (`provides.reads`), Consumer doppel-guardet (`core.fn_package_active` + `to_regprocedure`) → graceful NULL; nie eine `core.fn_*`, die `<pkg>.*`-Tabellen hartkodiert (`core_literal_lint`). → `docs/package-contract.md` §4.2.
 
 ## DB-Tests: Pattern
 

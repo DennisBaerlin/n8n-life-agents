@@ -5,7 +5,7 @@ description: Prüfung Sicht und Laien – vor jeder Vorlage an den Owner und bei
 
 # Prüfung Sicht und Laien (`/review-ui`)
 
-Wann: vor jeder Vorlage an den Owner (Bilder, Vergleich, Text-Vorschau), auch auf seinen Wunsch, und bei geänderten Nutzer-Texten (`/build-ui` §1). Modelle finden dabei nicht alles und melden auch Falsches; die Prüfung ersetzt den Owner nicht.
+Wann: vor jeder Vorlage an den Owner (Bilder, Vergleich, Text-Vorschau) und bei geänderten Nutzer-Texten (`/build-ui` §1). Modelle finden dabei nicht alles und melden auch Falsches.
 
 ## Liest
 

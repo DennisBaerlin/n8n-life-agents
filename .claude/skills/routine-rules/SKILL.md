@@ -5,13 +5,13 @@ description: Monatliche Routine – prüft CLAUDE.md-Dateien, Regeln, Skills, Ho
 
 # Regelwerk-Check (`/routine-rules`)
 
-Rahmen (Grenzen, Bericht, letzter Schritt): `/routine-common`. Das Regelwerk der Entwicklungs-Sessions wächst mit jedem Sprint: Root- und Sub-`CLAUDE.md`, `.claude/rules/`, Skills, Agenten, Texte in `.claude/hooks/`, `docs/reference/sessions.md`. Veraltete, doppelte oder widersprüchliche Sätze kosten jede Session Kontext und führen zu Fehlern. `/doctor` darf nur der Owner tippen; diese Routine nutzt die gleichwertige Prüfung des Skills `claude-api` (`prompt-audit`). Sie meldet, was sie findet, und schlägt keine Maßnahme vor.
+Rahmen (Grenzen, Bericht, letzter Schritt): `/routine-common`. Das Regelwerk der Entwicklungs-Sessions wächst mit jedem Sprint: Root- und Sub-`CLAUDE.md`, `.claude/rules/`, Skills, Agenten, Texte in `.claude/hooks/`, `docs/reference/sessions.md`. `/doctor` darf nur der Owner tippen; diese Routine nutzt die gleichwertige Prüfung des Skills `claude-api` (`prompt-audit`). Sie meldet, was sie findet.
 
 ## Harte Grenzen
 
 - Nur lesen: keine Suite, kein Container, kein bezahlter Lauf. Änderungsvorschläge des Audits kommen nicht in den Bericht.
 - Jede Aussage nennt Datei und Zeile. Was nicht geprüft wurde, steht unter „Nicht geprüft“.
-- Der Bericht ist privat (Artefakt, nicht teilen), nie im Repo. Keine Werte, Namen, Session-IDs oder Stand-Datei-Inhalte wiederholen.
+- Keine Werte, Namen, Session-IDs oder Stand-Datei-Inhalte wiederholen.
 
 ## Kosten-Politik
 

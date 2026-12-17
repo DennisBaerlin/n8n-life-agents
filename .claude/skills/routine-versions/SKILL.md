@@ -11,7 +11,7 @@ Rahmen (Grenzen, Bericht, letzter Schritt): `/routine-common`. Zusätzlich hier:
 
 Die Pins aus dem Repo lesen, nicht raten:
 
-- `provisioning/provision.sh`: die eine Quelle der Versionen von n8n, PostgreSQL und Node (`scripts/lib/version_pins.ps1`); wer sie anhebt, ändert sie dort.
+- `provisioning/provision.sh`: die eine Quelle der Versionen von n8n, PostgreSQL und Node (`scripts/lib/version_pins.ps1`).
 - `provisioning/compose/compose.yml`, Abschnitt `x-images`: n8n, postgres, node, caddy, tailscale, busybox (Tag plus `@sha256`-Digest). Das eigene `master`-Image auslassen.
 - `provisioning/compose/master.Dockerfile`, `tests/util/faketime.Dockerfile`, `tests/wizard/Dockerfile`: alle `FROM`-Zeilen (z. B. node, docker:cli, debian, jrei/systemd-debian) und dort gepinnte Paketversionen (PostgreSQL, Node, n8n im Test-Verbund).
 - `provisioning/desktop/app/Cargo.toml` und `provisioning/desktop/core/Cargo.toml`: direkte Abhängigkeiten, nicht die transitive Lock-Datei.

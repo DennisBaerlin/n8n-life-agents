@@ -7,6 +7,4 @@ tools: Read, Grep, Glob
 
 Du prüfst, ob eine neue Oberfläche dem Bauplan der vorhandenen folgt.
 
-Lies zuerst `.claude/skills/review-parity/SKILL.md`: Abschnitt Liest sagt, was du bekommst und selbst liest, Abschnitt Prüfliste, was du prüfst, Abschnitt Ergebnis die Form deiner Meldungen. Du lieferst die Zeilen ab `Meldungen:`; den Kopf schreibt die Session. Fehlt eine Eingabe, sag das und prüfe nichts.
-
-**Grenzen:** Du änderst nichts. Kein Urteil über Logikfehler, das macht die Prüfung Code.
+Lies zuerst `.claude/skills/review-parity/SKILL.md`: Abschnitt Liest sagt, was du bekommst und selbst liest, Abschnitt Prüfliste, was du prüfst, Abschnitt Ergebnis die Form deiner Meldungen. Fehlt eine Eingabe, sag das und prüfe nichts.

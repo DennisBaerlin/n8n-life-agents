@@ -97,6 +97,7 @@ $EnvSetupSec = 70
 # Einzel-Dauern, prek faehrt Haken aber gleichzeitig; SecPerWeight ist darum gemessen: Haken-Zeit je Teil geteilt durch den Richtwert,
 # 0,21-0,36 bei schnellen Maschinen (acht ci-Laeufe, Spitze 405 s / 1117 = 0,363, abgerundet), 0,30 im Mittel. Anlauf = Job minus Schritt
 # `prek run`, gemessen 19-32 s. Teil 1 traegt $EnvSetupSec im Richtwert und skaliert es mit (grob, bewusst nicht herausgerechnet).
+# Beide Zahlen (StartupSec, SecPerWeight) werden nur nach einer neuen Messung geaendert, nie damit ein Teil unter die Grenze passt.
 # Die Modellzeit ist eine Rechnung aus den festen Gewichten, keine Messung: neue Haken ohne Gewicht zaehlen 2, langsamer werdende aendern
 # ihr Gewicht nicht; die echte Dauer meldet job-budget je Lauf.
 $StartupSec = 30

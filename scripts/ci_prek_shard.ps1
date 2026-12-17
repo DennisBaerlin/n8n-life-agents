@@ -10,7 +10,8 @@
 # Gewichte nicht (Verhaeltnis Zeit zu Summe 0,28-0,61). Der schwerste Haken geht zuerst in den Teil, den er laut Rechnung am wenigsten
 # verlaengert; was einen Teil nicht verlaengert, kommt vorab in den Teil mit der kleinsten Summe, damit jeder Teil Mitlaeufer hat. Die
 # Untergrenze jedes Teils ist sein schwerster einzelner Haken: mehr Teile als etwa Summe / Untergrenze machen die anderen Teile kuerzer, nicht
-# den laengsten (der Selbsttest haelt dann das Verhaeltnis 1,3 nicht).
+# den laengsten (der Selbsttest haelt dann das Verhaeltnis 1,3 nicht). Schwere Haken (Gewicht ab $HeavyWeight) liegen in verschiedenen Teilen,
+# solange es genug Teile gibt (Konstante und Grund unten).
 # Haken mit eigener Umgebung (python, node, golang ...) liegen alle zusammen in Teil 1, damit nur ein Runner je Lauf sie
 # installiert (aus dem Zwischenspeicher, 2-6 s; kalt einmalig 54-96 s, das meldet der Job-Waechter als Warnung). `prek list`
 # installiert nichts; `prek run --dry-run` dagegen installiert alle Umgebungen (ci_download_lint (D)).
@@ -203,7 +204,7 @@ try {
         $open = @(0..($n - 1))
         if ($h.W -ge $HeavyWeight) {
             $noHeavy = @($open | Where-Object { @($bins[$_].Times | Where-Object { $_ -ge $HeavyWeight }).Count -eq 0 })
-            if ($noHeavy) { $open = $noHeavy }
+            if ($noHeavy.Count -gt 0) { $open = $noHeavy }
         }
         $cand = @(foreach ($j in $open) {
                 $w = Get-PartWall $bins[$j].KeyArray $bins[$j].TimeArray $h.Key $h.W

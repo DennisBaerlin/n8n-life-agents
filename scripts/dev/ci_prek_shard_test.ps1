@@ -3,7 +3,7 @@
 # jeder Haken der Stufe manual laeuft in einem Teil oder in dem Job, den $Elsewhere nennt, ein ungueltiger Teil wirft. Dazu: Haken mit eigener
 # Umgebung in Teil 1, kein --dry-run, -Fingerprint folgt dem Inhalt von PREK_HOME. Das Modell (-Model) haelt zwei Grenzen: kein Teil ueber der
 # Warngrenze des Job-Waechters und der laengste Teil hoechstens 1,3-mal der kuerzeste. Jeder Haken, der einen Test startet, hat ein Gewicht
-# (-Weights), samt Gegenprobe. Braucht prek im PATH; startet keinen Haken.
+# (-Weights), samt Gegenprobe, und kein Teil hat mehr als einen schweren Haken (solange es genug Teile gibt). Braucht prek im PATH; startet keinen Haken.
 # Usage:  .\scripts\dev\ci_prek_shard_test.ps1   Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -69,7 +69,7 @@ function Get-CrowdedParts($PartLists, $WeightTable, [double]$Limit) {
     foreach ($ids in $PartLists) { $i++; if (@($ids | Where-Object { $WeightTable.ContainsKey($_) -and $WeightTable[$_] -ge $Limit }).Count -gt 1) { $out += $i } }
     return $out
 }
-$heavyHooks = @($wt.Keys | Where-Object { $wt[$_] -ge $heavy })
+$heavyHooks = @($wt.Keys | Where-Object { $wt[$_] -ge $heavy -and $_ -in $all })
 Check 'die Schwelle fuer schwere Haken ist lesbar' ($heavy -gt 0 -and $heavyHooks.Count -gt 1) "$heavy / $($heavyHooks.Count)"
 Check 'hoechstens ein schwerer Haken je Teil (solange es genug Teile gibt)' ($heavyHooks.Count -gt $n -or -not (Get-CrowdedParts $parts $wt $heavy)) ((Get-CrowdedParts $parts $wt $heavy) -join ',')
 Check 'Gegenprobe: zwei schwere Haken in einem Teil werden gefunden' ((Get-CrowdedParts @(, @($heavyHooks[0], $heavyHooks[1])) $wt $heavy) -contains 1) ''

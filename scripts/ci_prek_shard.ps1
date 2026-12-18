@@ -45,7 +45,7 @@ if ($Fingerprint) {
     exit 0
 }
 # Sekunden je Haken auf dem Windows-Runner (`- duration:` aus prek -v, prek-part-Protokolle), je Haken der Median aus
-# sechs ci-Laeufen am selben Stand: ein Wert aus nur einem Lauf kann um etwa ein Drittel schwanken. Haken unter 5 s zaehlen 2. Nur fuer
+# sechs ci-Laeufen: ein Wert aus nur einem Lauf kann um etwa ein Drittel schwanken. Haken unter 5 s zaehlen 2. Nur fuer
 # die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte Dauer meldet job-budget.
 # Jeder Haken, der einen Test startet (entry: *_test.ps1), steht hier, ausser den Haken aus $Elsewhere (eigener Job): ohne Eintrag zaehlt er 2 und die Verteilung sieht ihn nicht, darum
 # ist der Selbsttest ci_prek_shard_test dann rot.
@@ -88,7 +88,7 @@ $Weight = @{
     'test-filter-hit-test' = 9; 'docker-cleanup-test' = 5; 'local-runs-test' = 8; 'markdownlint-cli2' = 5
     'n8ntest-state-file-test' = 8; 'seed-reconcile-lint-test' = 4; 'session-role-test' = 6; 'ci-hub-lint' = 8
     'cron-toggle-lint' = 4; 'names-test' = 4; 'ps-edition-lint' = 9; 'ui-token-lint' = 7
-    # Ab hier: kleine Haken (Gewicht 13 oder weniger), je Haken nur grob angesetzt; sie stehen hier, weil der Selbsttest ci_prek_shard_test es verlangt.
+    # Ab hier: kleine Haken (kleine Gewichte), je Haken nur grob angesetzt; sie stehen hier, weil der Selbsttest ci_prek_shard_test es verlangt.
     'config-test' = 4; 'role-gap-lint-test' = 2; 'paid-guard-test' = 4; 'version-pin-lint-test' = 3
     'precondition-lint-test' = 2; 'choices-marker-test' = 2; 'case-teardown-test' = 2; 'chat-sender-test' = 2
     'tool-call-order-test' = 3; 'judge-prompt-test' = 6; 'router-history-test' = 3; 'lay-metrics-test' = 2

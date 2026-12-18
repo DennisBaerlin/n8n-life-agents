@@ -263,6 +263,8 @@ try {
     Assert-That ($r.Code -eq 1 -and $r.Out -match '-Text <datei> mit dem Satz heute → künftig' -and -not (& $tip 'integ/s7')) 'sammel_ohne_text_abgelehnt'
     $r = Invoke-Prepare 'q1' @('-Text', $ohnePfeil)
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'Zeile heute → künftig' -and -not (& $tip 'integ/s7')) 'sammel_text_ohne_pfeil_abgelehnt'
+    $r = Invoke-Prepare 'q1' @('-Text', $satz, '-Voraus')
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'nicht beides' -and -not (& $tip 'integ/s7')) 'text_und_voraus_abgelehnt'
     $mainNow = Get-Head $sandbox 'refs/heads/main'
     $r = Invoke-Prepare 'q1' @('-Text', $satz)
     $ev = Read-SprintJson (Join-Path $sandbox ".claude\sprint\belege\$S\q1\sammel-$($q1Head.Substring(0, 12)).json")
@@ -300,12 +302,13 @@ try {
     if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
 
     # Haken nach dem Merge: erzeugte Datei kommt per --amend in denselben Merge; lehnt ein Haken den Nachtrag ab, bleibt der Zweig.
+    # q3 zweigt erst nach dem vorausgegangenen v1 ab (Paket auf dem neuen main): wird gruen eingespielt.
     & $setHook 'post-merge' 'echo "# erzeugt $$" > scripts/dev/tool_gen.ps1'
     $wtQ3 = & $newPkg 'q3' 'scripts/dev/tool_q3.ps1'  # lint-ignore: erfundener Pfad
     $r = Invoke-Prepare 'q3' @('-Text', $satz)
     $t3 = & $tip 'integ/s7-2'
     $sammelDir = Join-Path $sandbox '.claude\worktrees\lead-sammel'
-    Assert-That ($r.Code -eq 0 -and (& $hasFile $t3 'scripts/dev/tool_gen.ps1') -and @((& git -C $sandbox rev-list --parents -n 1 $t3) -split ' ').Count -eq 3 -and -not @(& git -C $sammelDir status --porcelain).Count) 'nachtrag_im_selben_merge'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Nachtrag der Haken im selben Merge: scripts/dev/tool_gen\.ps1' -and (& $hasFile $t3 'scripts/dev/tool_gen.ps1') -and @((& git -C $sandbox rev-list --parents -n 1 $t3) -split ' ').Count -eq 3 -and -not @(& git -C $sammelDir status --porcelain).Count) 'nachtrag_im_selben_merge'  # lint-ignore: erfundener Pfad
     $wtQ4 = & $newPkg 'q4' 'scripts/dev/tool_q4.ps1'  # lint-ignore: erfundener Pfad
     & $setHook 'pre-commit' 'exit 1'
     $q4Head = Get-Head $wtQ4
@@ -314,6 +317,16 @@ try {
         -not (Test-Path -LiteralPath (Join-Path $sandbox ".claude\sprint\belege\$S\q4\sammel-$($q4Head.Substring(0, 12)).json")) -and -not @(Get-PrepRows 'q4').Count) 'nachtrag_abgelehnt_zweig_bleibt'
     & $setHook 'pre-commit' $null; & $setHook 'post-merge' $null
     $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'q4' -State 'fertig'
+
+    # Konflikt mit einem schon eingespielten Paket und unsauberer Sammel-Ordner: nichts eingespielt, Exit 1, Zweig wie vorher.
+    $wtK = & $newPkg 'qk' 'scripts/dev/tool_q2.ps1'  # lint-ignore: erfundener Pfad
+    $r = Invoke-Prepare 'qk' @('-Text', $satz)
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Nicht eingespielt: Konflikt in scripts/dev/tool_q2\.ps1' -and (& $tip 'integ/s7-2') -eq $t3 -and -not @(& git -C $sammelDir status --porcelain).Count -and -not @(Get-PrepRows 'qk').Count) 'konflikt_nichts_eingespielt'  # lint-ignore: erfundener Pfad
+    [IO.File]::WriteAllText((Join-Path $sammelDir 'von_hand.txt'), "x`n", $Utf8)
+    $r = Invoke-Prepare 'q4' @('-Text', $satz)
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Nicht eingespielt: Sammel-Ordner .+uncommittete' -and (& $tip 'integ/s7-2') -eq $t3) 'unsauberer_sammel_ordner_abgelehnt'
+    Remove-Item -LiteralPath (Join-Path $sammelDir 'von_hand.txt')
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'qk' -State 'fertig'
 
     # Rotes Paket: ohne q1 neu aufbauen, reparieren, wieder einspielen; alte und neue Aenderung stehen drin, nur Merges.
     $r = Invoke-Prepare '' @('-Neu', '-Ohne', 'q1')
@@ -365,6 +378,17 @@ try {
     Assert-That ($r.Code -eq 0 -and ((& $trailers 'integ/s7-4') -join ',') -ceq 'q6,q3,q1,q2') 'eingefroren_herausgenommenes_darf_zurueck'
     if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
     $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'q5' -State 'fertig'
+
+    # Ein eingespieltes Paket geht doch voraus (eigene Anfrage, nach main): Neu-Aufbau laesst es weg, die Anfrage nennt es nicht als herausgenommen.
+    $r = Invoke-Prepare 'q3' @('-Voraus')
+    Assert-That ($r.Code -eq 0 -and (Test-MergeRecord $sandbox (Get-Head $wtQ3) 'main') -and ((& $trailers 'integ/s7-4') -join ',') -ceq 'q6,q3,q1,q2') 'voraus_nach_einspielen_sammel_unveraendert'
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', 'Merge feat/q3', 'feat/q3')
+    $r = Invoke-Prepare '' @('-Neu')
+    Assert-That ($r.Code -eq 0 -and ((& $trailers 'integ/s7-5') -join ',') -ceq 'q6,q1,q2' -and $r.Out -match 'Schon in main, nicht neu eingespielt: s7-q3') 'neu_laesst_voraus_paket_weg'
+    $r = Invoke-Prepare '' @('-Sammel')
+    $req = Join-Path $sandbox ".claude\sprint\belege\$S\sammel.zweig\request-$((& $tip 'integ/s7-5').Substring(0, 12)).md"
+    Assert-That ($r.Code -eq 0 -and [IO.File]::ReadAllText($req, $Utf8) -match '(?m)^Pakete: 3; herausgenommen: keine') 'voraus_paket_nicht_herausgenommen'
+    if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
 
     # Aufruf-Ort: Kopie des Skripts in eigenem Wegwerf-Repo mit Arbeitsordner, in beide Richtungen.
     $pair = New-ScriptCheckoutPair (Join-Path $root 'ort') @('scripts/dev/sprint_merge.ps1')

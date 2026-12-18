@@ -67,6 +67,8 @@ try {
     if (-not $Sprint) { Stop-SprintMerge '-Sprint angeben.' }
     if (@($Sammel, $Neu, [bool]$Package | Where-Object { $_ }).Count -ne 1) { Stop-SprintMerge 'Genau eins angeben: -Package <paket>, -Neu oder -Sammel.' }
     if ($Ohne -and -not $Neu) { Stop-SprintMerge '-Ohne gibt es nur mit -Neu.' }
+    if (($Text -or $Voraus) -and -not $Package) { Stop-SprintMerge '-Text und -Voraus gibt es nur mit -Package.' }
+    if ($Text -and $Voraus) { Stop-SprintMerge '-Text oder -Voraus, nicht beides: -Voraus schickt das Paket als eigene Anfrage nach main.' }
     $main = Get-SprintMainRoot $MainRoot
     if (-not $MainRoot) {
         $own = [System.IO.Path]::GetFullPath("$(Invoke-SprintGit $PSScriptRoot @('rev-parse', '--show-toplevel'))".Trim()).TrimEnd('\', '/')
@@ -78,6 +80,7 @@ try {
     $base = Get-SprintCollectBase (Get-SprintMainDef $main) $Sprint
     if ($mode -ne 'paket' -and -not $base) { Stop-SprintMerge "Sprint $Sprint liegt vor collect.from_sprint (config/process.json); dort gibt es keinen Sammel-Zweig." }
     $collect = $mode -eq 'paket' -and $base -and -not $Voraus
+    if ($Text -and -not $base) { Stop-SprintMerge "Sprint $Sprint liegt vor collect.from_sprint: Dort gibt es keinen Sammel-Zweig, -Text weglassen." }
     if ($mode -eq 'paket') {
         $entry = Get-SprintEntry (Read-SprintRegister $main $Sprint) $Package
         if (-not $entry) { Stop-SprintMerge "Paket $Package steht nicht im Register von $Sprint (scripts/dev/sprint_brief.ps1)." }
@@ -114,7 +117,7 @@ try {
         $inMain = @($pkgs | Where-Object { $_.Paket -cne $Ohne -and (Test-SprintAncestor $main $_.Head $mh.Head) })
         $keep = @($pkgs | Where-Object { $_.Paket -cne $Ohne -and $inMain -notcontains $_ })
         $name = Get-SprintCollectNextName $base $br
-        $wt = Initialize-SprintCollectWorktree $main $mh.Head
+        $wt = try { Initialize-SprintCollectWorktree $main $mh.Head } catch { Stop-SprintMerge "Kein Neu-Aufbau: $($_.Exception.Message)" }
         foreach ($p in $keep) {
             $ev = Read-SprintJson (Get-SprintCollectEvidencePath $main $Sprint $p.Paket $p.Head)
             $r = Invoke-SprintCollectMerge $wt $p.Head (Get-SprintCollectMessage $Sprint $p.Paket "$($ev.zweig)" $p.Head)
@@ -139,6 +142,7 @@ try {
         if (-not (Test-MergeRecord $main $cur.Head 'main')) { throw "Beleg für $($cur.Head.Substring(0, 12)) fehlt nach der Prüfung." }
         $todo.AddRange([string[]]@('Text der Anfrage', 'Tagebuch-Zeile'))
         $chk = Test-SprintCollect $main $Sprint
+        if ($chk.Head -cne $cur.Head) { Stop-SprintMerge "$($cur.Name) hat sich nach der Prüfung bewegt; denselben Aufruf wiederholen." }
         $body = Join-Path (Get-SprintCollectRecordDir $main $Sprint) "request-$($cur.Head.Substring(0, 12)).md"
         Write-SprintFile $body (Get-SprintCollectText $main $Sprint $chk)
         $null = $todo.Remove('Text der Anfrage')
@@ -183,13 +187,16 @@ try {
             $tip = if ($br.Count) { $br[-1].Head } else { $mh.Head }
             if (-not $tip) { throw 'weder origin/main noch main gefunden.' }
             if (Test-SprintAncestor $main $head $tip) {
-                $merge = @((Get-SprintCollectPackages $main $tip $(if ($mh.Head -and (Test-SprintAncestor $main $mh.Head $tip)) { $mh.Head } else { "$(Invoke-SprintGit $main @('merge-base', $tip, $head))".Trim() })).All | Where-Object { $_.Paket -ceq $Package -and $_.Head -ceq $head })[-1].Merge
+                $hit = @((Get-SprintCollectPackages $main $tip $(if ($mh.Head -and (Test-SprintAncestor $main $mh.Head $tip)) { $mh.Head } else { "$(Invoke-SprintGit $main @('merge-base', $tip, $head))".Trim() })).All | Where-Object { $_.Paket -ceq $Package -and $_.Head -ceq $head })
+                if (-not $hit.Count) { Stop-SprintMerge "Kopf $($head.Substring(0, 12)) steckt schon in $name, aber ohne eigene Zeile Sammel-Paket (über ein anderes Paket hereingekommen?): prüfen, welches Paket ihn mitbringt." }
+                $merge = $hit[-1].Merge
                 $log.Add("Sammel-Zweig: $Package mit $($head.Substring(0, 12)) steckt schon in $name; nicht noch einmal eingespielt.")
             } else {
-                $wt = Initialize-SprintCollectWorktree $main $tip
+                $wt = try { Initialize-SprintCollectWorktree $main $tip } catch { $todo.Clear(); Stop-SprintMerge "Nicht eingespielt: $($_.Exception.Message)" }
                 $r = Invoke-SprintCollectMerge $wt $head (Get-SprintCollectMessage $Sprint $Package $Branch $head)
                 if (-not $r.Ok) { $todo.Clear(); Stop-SprintMerge "Nicht eingespielt: $($r.Reason). $name bleibt bei $($tip.Substring(0, 12))." }
                 $merge = $r.Commit
+                if ($r.Added.Count) { $log.Add("Nachtrag der Haken im selben Merge: $($r.Added -join ', ')") }
                 $null = Invoke-SprintGit $main @('update-ref', "refs/heads/$name", $merge, $(if ($br.Count) { $tip } else { '0000000000000000000000000000000000000000' }))
                 $log.Add("Sammel-Zweig: $Package ($Branch bei $($head.Substring(0, 12))) in $name eingespielt als $($merge.Substring(0, 12)).")
             }

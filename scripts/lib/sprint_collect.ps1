@@ -105,23 +105,27 @@ function Invoke-SprintCollectMerge([string]$Wt, [string]$Head, [string]$Message)
     $fail = { param($Why)
         if (& git -C $Wt rev-parse -q --verify MERGE_HEAD 2>$null) { $null = & git -C $Wt merge --abort 2>&1 }
         $null = & git -C $Wt reset -q --hard $before 2>&1
-        return [pscustomobject]@{ Ok = $false; Commit = $null; Reason = $Why }
+        return [pscustomobject]@{ Ok = $false; Commit = $null; Reason = $Why; Added = @() }
     }
     # Ohne diese Pruefung meldete git "Already up to date" mit Exit 0, und ein Beleg zeigte auf einen Merge, den es nicht gibt.
-    if (Test-SprintAncestor $Wt $Head $before) { return [pscustomobject]@{ Ok = $false; Commit = $null; Reason = "Kopf $($Head.Substring(0, 12)) ist schon enthalten" } }
+    if (Test-SprintAncestor $Wt $Head $before) { return [pscustomobject]@{ Ok = $false; Commit = $null; Reason = "Kopf $($Head.Substring(0, 12)) ist schon enthalten"; Added = @() } }
     $out = @(& git -C $Wt merge -q --no-ff --log -m $Message $Head 2>&1 | ForEach-Object { "$_" })
     if ($LASTEXITCODE -ne 0) {
         $conf = @(& git -C $Wt diff --name-only --diff-filter=U 2>$null)
         $why = if ($conf.Count) { "Konflikt in $($conf -join ', ')" } else { "git merge Exit $LASTEXITCODE`: $(@($out | Select-Object -First 3) -join ' | ')" }
         return (& $fail $why)
     }
+    # Den Nachtrag nennt der Aufrufer Datei fuer Datei: Was ein Haken ausser neu erzeugten Katalogen hinterlaesst, faellt so auf, und
+    # -Sammel lehnt eine Datei ausserhalb jedes Briefs ohnehin ab (Punkt dateien).
+    $added = @()
     if (@(& git -C $Wt status --porcelain 2>$null).Count) {
         $null = & git -C $Wt add -A 2>&1
+        $added = @(& git -C $Wt diff --cached --name-only 2>$null)
         $a = @(& git -C $Wt commit -q --amend --no-edit 2>&1 | ForEach-Object { "$_" })
         if ($LASTEXITCODE -ne 0) { return (& $fail "Nachtrag der neu erzeugten Dateien abgelehnt (git commit --amend Exit $LASTEXITCODE): $(@($a | Select-Object -First 3) -join ' | ')") }
         if (@(& git -C $Wt status --porcelain 2>$null).Count) { return (& $fail 'Ordner nach dem Nachtrag nicht sauber') }
     }
-    return [pscustomobject]@{ Ok = $true; Commit = "$(Invoke-SprintGit $Wt @('rev-parse', 'HEAD'))".Trim(); Reason = $null }
+    return [pscustomobject]@{ Ok = $true; Commit = "$(Invoke-SprintGit $Wt @('rev-parse', 'HEAD'))".Trim(); Reason = $null; Added = $added }
 }
 
 function Get-SprintCollectMessage([string]$Sprint, [string]$Paket, [string]$Zweig, [string]$Head) {
@@ -190,7 +194,10 @@ function Get-SprintCollectText([string]$MainRoot, [string]$Sprint, $Check) {
     $def = Get-SprintMainDef $main
     $L = [System.Collections.Generic.List[string]]::new()
     $in = @($Check.Packages | ForEach-Object Paket)
-    $out = @((Read-SprintRegister $main $Sprint).pakete | Where-Object { $_ -and "$($_.paket)" -cnotin $in -and (Test-SprintCollectEverIn $main $Sprint "$($_.paket)") } | ForEach-Object { "$Sprint-$($_.paket)" })
+    # Herausgenommen = einmal eingespielt, jetzt nicht drin und auch nicht selbst nach main gegangen (-Voraus).
+    $out = @((Read-SprintRegister $main $Sprint).pakete | Where-Object { $_ -and "$($_.paket)" -cnotin $in -and (Test-SprintCollectEverIn $main $Sprint "$($_.paket)") } |
+            Where-Object { $h = "$((Get-SprintPackage $main $Sprint "$($_.paket)").Entry.branch)"; -not $h -or -not ($t = "$(& git -C $main rev-parse --verify --quiet "refs/heads/$h^{commit}" 2>$null)".Trim()) -or -not (Test-SprintAncestor $main $t $Check.MainHead) } |
+            ForEach-Object { "$Sprint-$($_.paket)" })
     $L.Add("Sammel-Anfrage $Sprint`: $($Check.Branch) bei $($Check.Head.Substring(0, 12)), geprüft gegen main $($Check.MainHead.Substring(0, 12))")
     $L.Add("Pakete: $($in.Count); herausgenommen: $(if ($out.Count) { $out -join ', ' } else { 'keine' })")
     foreach ($p in $Check.Packages) {
@@ -212,12 +219,19 @@ function Get-SprintCollectText([string]$MainRoot, [string]$Sprint, $Check) {
         foreach ($r in (Get-SprintRequestText $pk "$($pk.Brief.start.commit)" $p.Head).TrimEnd("`n").Split("`n")) { $L.Add("- $($r.TrimStart('- '))") }
     }
     $zone = @($Check.Changed | Where-Object { Test-ProtectedPath $_.Path $def })
-    $L.Add(''); $L.Add("## Geschützte Zone (Regel-Zeilen zeigt der Check rule-changes)"); $L.Add('')
-    if (-not $zone.Count) { $L.Add('keine') }
+    $L.Add(''); $L.Add('## Geschützte Zone: geänderte Zeilen'); $L.Add('')
     $mb = "$(Invoke-SprintGit $main @('merge-base', $Check.Head, $Check.MainHead))".Trim()
-    foreach ($z in $zone) {
-        $ns = "$(Invoke-SprintGit $main @('diff', '--numstat', $mb, $Check.Head, '--', $z.Path))".Trim().Split("`t")
-        $L.Add("- $($z.Path) (+$($ns[0]) −$($ns[1]))")
-    }
+    foreach ($x in (Get-SprintCollectZoneLines $main $mb $Check.Head @($zone | ForEach-Object Path))) { $L.Add($x) }
     return (($L -join "`n") + "`n")
+}
+
+# Je Datei der Zone Zahl und Wortlaut der geaenderten Zeilen: Das eine Ja zu main soll nicht weniger zeigen als die Anfragen je Paket.
+function Get-SprintCollectZoneLines([string]$Main, [string]$From, [string]$To, [string[]]$Paths) {
+    if (-not $Paths.Count) { return @('keine') }
+    return @(foreach ($p in $Paths) {
+            $ns = "$(Invoke-SprintGit $Main @('diff', '--numstat', $From, $To, '--', $p))".Trim().Split("`t")
+            "- $p (+$($ns[0]) −$($ns[1]))"
+            $d = @(Invoke-SprintGit $Main @('diff', '-U0', '--no-color', $From, $To, '--', $p) | Where-Object { "$_" -cmatch '^[+-]' -and "$_" -cnotmatch '^(\+\+\+|---) ' })
+            if ($d.Count) { '  ```diff'; foreach ($x in $d) { "  $x" }; '  ```' }
+        })
 }

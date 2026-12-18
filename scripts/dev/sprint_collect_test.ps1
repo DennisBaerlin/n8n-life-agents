@@ -2,7 +2,7 @@
 # sprint_collect_test.ps1 -- prueft die Bausteine von scripts/lib/sprint_collect.ps1 in einem Wegwerf-Repo: Name und Reihenfolge der
 # Sammel-Zweige, Lesen der Zeilen "Sammel-Paket:", Merge im Ordner lead-sammel (Konflikt und unsauberer Ordner lassen den Stand, wie er
 # war). Den ganzen Ablauf mit Register, Belegen und Anfrage prueft scripts/dev/sprint_merge_test.ps1. Kein Docker, kein Netz.
-# gate: manual (Haken folgt nach testtempo; bis dahin von Hand starten, mit dem Einhaengen entfaellt diese Zeile)
+# gate: manual (Haken folgt nach testtempo)
 # Usage: .\scripts\dev\sprint_collect_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -51,6 +51,8 @@ try {
     Assert-That (-not $r3.Ok -and $r3.Reason -match 'Konflikt in gemeinsam\.txt' -and "$(& git -C $wt rev-parse HEAD)".Trim() -ceq $r2.Commit -and -not @(& git -C $wt status --porcelain).Count) 'konflikt_stand_wie_davor'
 
     $null = & $git @('update-ref', 'refs/heads/integ/s15', $r2.Commit)
+    $z = @(Get-SprintCollectZoneLines $sb $main $r2.Commit @('gemeinsam.txt'))
+    Assert-That (($z -join '|') -ceq '- gemeinsam.txt (+1 −1)|  ```diff|  -eins|  +von b|  ```' -and (@(Get-SprintCollectZoneLines $sb $main $r2.Commit @()) -join '|') -ceq 'keine') 'zone_zeigt_geaenderte_zeilen'
     $c = Get-SprintCollectPackages $sb $r2.Commit $main
     Assert-That ((($c.Packages | ForEach-Object { "$($_.Paket)=$($_.Head)" }) -join ',') -ceq "a=$ha,b=$hb" -and -not $c.Bad.Count -and $c.All[1].Merge -ceq $r2.Commit) 'pakete_aus_den_zeilen'
     $hand = "$(& $git @('commit-tree', "$($r2.Commit)^{tree}", '-p', $r2.Commit, '-m', "von Hand`n`nSammel-Paket: s15-a $ha"))".Trim()

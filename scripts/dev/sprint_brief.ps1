@@ -38,7 +38,9 @@ try {
         $lead = Get-SprintLeadFor $main $SessionId
         # Pakete mit vorbereiteter Anfrage: Bezug der Einspielen-Zeile ist "<sprint>-<paket> <kopf12>" (scripts/dev/sprint_merge.ps1).
         $rx = '^' + [regex]::Escape("$($lead.sprint)-") + '(?<p>[a-z0-9][a-z0-9-]{0,11}) [0-9a-f]{12}\z'
-        $prepared = @(Get-SprintCloseDiary $main 3>$null | Where-Object { $_.Art -ceq 'Einspielen' -and $_.Bezug -cmatch $rx } | ForEach-Object { [regex]::Match($_.Bezug, $rx).Groups['p'].Value } | Select-Object -Unique)
+        # Nach dem Sprint-Ende-Neubeginn des Tagebuchs steht die Zeile im Archiv des Sprints.
+        $rows = @(Get-SprintCloseDiary $main 3>$null) + @(foreach ($f in @(Get-JournalArchived $main $lead.sprint)) { Get-SprintCloseDiary $main $f 3>$null })
+        $prepared = @($rows | Where-Object { $_.Art -ceq 'Einspielen' -and $_.Bezug -cmatch $rx } | ForEach-Object { [regex]::Match($_.Bezug, $rx).Groups['p'].Value } | Select-Object -Unique)
         $x = Expand-SprintBrief -MainRoot $MainRoot -SessionId $SessionId -Paket $Paket -Files @($Dateien) -Prepared $prepared -ProcessFile $ProcessFile
         # Select-Object -First beendet das Skript an der ersten Ausgabezeile still: erst die Zeile schreiben, dann ausgeben.
         $row = $false; $lost = ''

@@ -280,6 +280,16 @@ try {
     Check 'die nicht verfolgten Dateien sind verschoben' ((Test-IsFile "$arch\plans\plan-b.md") -and -not (Test-IsFile '.claude\plans\s99\plan-b.md') -and (Test-IsFile "$arch\plans\soll-liste.md"))
     Check 'Ausgabe und Uebergabe nennen die verfolgten Dateien' ($r.Text -match 'Bleibt liegen: \.claude/plans/s99/plan-a\.md \(git verfolgt' -and $u -match '(?m)^Bleibt liegen: \.claude/plans/s99/tief/notiz\.md \(git verfolgt') "($($r.Text))"
 
+    Write-Host 'Neubeginn-Zeile scheitert nach dem Verschieben des Tagebuchs:'
+    $null = New-Trial 'neubeginn'
+    function Add-JournalLine { throw 'erfundener Schreibfehler' }
+    $res = Invoke-SprintCloseArchive -MainRoot $box -Sprint 's99'
+    $oneSpot = (Test-IsFile "$arch\tagebuch.md") -and -not (Test-IsFile '.claude\sprint\tagebuch.md')
+    Remove-Item Function:\Add-JournalLine
+    . (Join-Path $PSScriptRoot '..\lib\journal.ps1')
+    $res2 = Invoke-SprintCloseArchive -MainRoot $box -Sprint 's99'
+    Check 'Abbruch: Exit 2, Tagebuch nur im Archiv; Wiederholung legt das neue an und schreibt die Uebergabe' ($res.Code -eq 2 -and $oneSpot -and $res2.Code -eq 0 -and (Get-BoxText '.claude\sprint\tagebuch.md') -like '*| tagebuch-neu | Neubeginn nach s99;*' -and -not (Test-IsFile "$arch\tagebuch~2.md") -and (Get-BoxText '.claude\sprint\handover.md')) "($($res.Lines -join ' | ') // $($res2.Lines -join ' | '))"
+
     Write-Host 'git antwortet nicht, obwohl ein Repo da sein soll: nichts bewegt sich:'
     $null = New-Trial 'gitkaputt'
     New-Item -ItemType Directory -Force (Join-Path $box '.git') | Out-Null
@@ -290,11 +300,11 @@ try {
     Write-Host 'Gehaltene Tagebuch-Sperre:'
     $null = New-Trial 'sperre'
     $flag = Join-Path $box 'gehalten.flag'
-    $job = Start-Job -ArgumentList (Get-SprintLockName (Get-JournalPath $box)), $flag -ScriptBlock {
+    $job = Start-Job -ScriptBlock {
         param($Name, $Flag)
         $m = [System.Threading.Mutex]::new($false, $Name); $null = $m.WaitOne()
         [System.IO.File]::WriteAllText($Flag, 'x'); Start-Sleep -Seconds 3; $m.ReleaseMutex()
-    }
+    } -ArgumentList (Get-SprintLockName (Get-JournalPath $box)), $flag
     for ($i = 0; $i -lt 100 -and -not (Test-Path $flag); $i++) { Start-Sleep -Milliseconds 100 }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $r = Run

@@ -13,7 +13,8 @@
 #
 # Schnittstelle Brief (die Pruefung vor dem Einspielen liest sie): Der ganze Text ist eine reine Funktion des Blocks mit der Kopfzeile
 # $SprintBriefFence (ConvertTo-SprintBriefText); Test-SprintBrief erzeugt ihn neu und vergleicht Byte fuer Byte, so faellt eine
-# einseitige Hand-Aenderung auf. Eine an Text und Block gleiche Aenderung (etwa am Owner-Wortlaut) faengt erst der Fingerabdruck:
+# einseitige Hand-Aenderung auf. Ab version 2 stehen Wortlaut, Aufgabe und Weg nur im Block: eine Aenderung dort sieht der Vergleich
+# nicht, sie faengt allein der Fingerabdruck; bei version 1 gilt das fuer eine an Text und Block gleiche Aenderung (etwa am Wortlaut):
 # Jedes Schreiben durch diese Skripte (Brief, Belegen) legt den sha256 des Briefs als brief_sha256 ins Register;
 # Test-SprintBriefUnchanged vergleicht (Aufrufer: das Belegen; die Pruefung vor dem Einspielen und die Sperren kommen dazu).
 # Felder: files = repo-relative Muster wie in config/process.json (scripts/lib/glob.ps1); protected_files = die einzeln

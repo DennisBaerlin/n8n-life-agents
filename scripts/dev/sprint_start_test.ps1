@@ -249,6 +249,14 @@ try {
     if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
     $r = & $ext 'p4' 'docs/p1.md'  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'offenen Paket p1') 'e14_datei_eines_fertigen_pakets_mit_offener_anfrage_abgelehnt'
+    # Nach dem Neubeginn des Tagebuchs (Sprint-Ende) steht die Einspielen-Zeile im Archiv des Sprints: p1 bleibt offen, p3 ohne Zweig nicht.
+    $arch7 = Join-Path $sandbox '.local\sprint-archive\s7'
+    $null = New-Item -ItemType Directory -Force $arch7
+    Move-Item -LiteralPath $diaryFile -Destination (Join-Path $arch7 'tagebuch.md')
+    $r = & $ext 'p1' 'docs/p1c.md'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -eq 0 -and @((Read-SprintBrief $briefPath).files) -contains 'docs/p1c.md') 'e14b_offenes_paket_mit_zeile_im_archivierten_tagebuch_erweiterbar'  # lint-ignore: erfundener Pfad
+    Remove-Item -LiteralPath $diaryFile -Force -ErrorAction SilentlyContinue
+    Move-Item -LiteralPath (Join-Path $arch7 'tagebuch.md') -Destination $diaryFile
     Invoke-SandboxGit @('merge', '-q', '--no-edit', 'feat/p1')
     $r = & $ext 'p1' 'docs/p1b.md'  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'nicht offen') 'e15_eingespielt_nicht_offen'

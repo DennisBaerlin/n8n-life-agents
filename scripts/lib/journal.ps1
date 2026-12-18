@@ -14,7 +14,8 @@
 #          Owner-Wort-Zeile ist keine Freigabe. Red und Green schreibt nichts mehr; alte Zeilen dieser Arten bleiben lesbar.
 #          Einspielen schreibt scripts/dev/sprint_merge.ps1: Bezug s<n>-<paket> <kopf12> = Anfrage nach main vorbereitet oder (ab
 #          collect.from_sprint) in den Sammel-Zweig eingespielt; Bezug <sammel-zweig> <kopf12> = Sammel-Zweig neu aufgebaut oder
-#          seine Anfrage nach main vorbereitet (scripts/lib/sprint_collect.ps1). Extension scripts/dev/sprint_brief.ps1
+#          seine Anfrage nach main vorbereitet (scripts/lib/sprint_collect.ps1); Bezug main <kopf12> schreibt scripts/dev/pr_merge.ps1
+#          (Anfrage nach main eingespielt). Extension scripts/dev/sprint_brief.ps1
 #          -Extend (Bezug s<n>-<paket>, Text: Kennung der Leitung und die neuen Dateien). Deferred schreibt
 #          scripts/dev/sprint_evidence.ps1 -Defer (Bezug s<n>-<paket> <stand12> finding=<nr> beleg=<sha12 der deferred-Datei>, Text:
 #          Orte und Grund); journal_check und -Nachtragen behandeln die deferred-Dateien wie Belege.

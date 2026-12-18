@@ -606,7 +606,7 @@ function Expand-SprintBrief {
         if (-not $entry) { throw "Paket $Paket steht nicht im Register." }
         $base = Get-SprintBase $main $lead.sprint
         if (-not (Test-SprintEntryOpen $main $entry $Prepared $base.Commit)) {
-            throw "Paket $Paket ist nicht offen ($($entry.state)): erweitert wird nur ein belegtes, laufendes oder fertiges mit vorbereiteter, noch nicht eingespielter Anfrage. Ein bereites Paket bekommt einen neuen Brief ohne -Extend."
+            throw "Paket $Paket ist nicht offen ($($entry.state)): erweitert wird nur ein belegtes, laufendes oder fertiges, das eingespielt (Anfrage nach main vorbereitet oder im Sammel-Zweig), aber noch nicht in main ist. Ein bereites Paket bekommt einen neuen Brief ohne -Extend."
         }
         $path = Join-Path $main $entry.brief
         if (-not (Test-SprintBrief $path)) { throw "Brief von Hand geändert oder unlesbar: $path." }

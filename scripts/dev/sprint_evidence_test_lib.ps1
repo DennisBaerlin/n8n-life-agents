@@ -114,7 +114,7 @@ function Invoke-Defer([string]$P, [string]$Ref, [string]$Reason = 'Betrifft nur 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('sprint_evidence_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $sandbox = Join-Path $root 'main'
 $diary = Join-Path $sandbox '.claude\sprint\tagebuch.md'
-# Aufbau des Wegwerf-Repos; im try-Block des Tests mit `. $InitSandbox` im selben Bereich ausfuehren, davor Clear-GitEnvironment im Test (hook_path_lint).
+# Aufbau des Wegwerf-Repos; im try-Block des Tests mit `. $InitSandbox` im selben Bereich ausfuehren, davor Clear-GitEnvironment im Test (hook_path_lint) und hier (git_sandbox_test liest nur die Datei mit dem Aufruf).
 $InitSandbox = {
     New-Item -ItemType Directory -Force $sandbox | Out-Null
     Clear-GitEnvironment

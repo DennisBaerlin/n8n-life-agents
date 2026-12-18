@@ -3,6 +3,7 @@
 # oder Aendern einer Anfrage in .claude/hooks/dev_cycle_guard.ps1, beide als Kopie in einem Wegwerf-Repo. Kein Substrat, keine
 # Kosten, kein Netz, alle Werte erfunden. Den Push-Stempel prueft scripts/dev/privacy_review_hook_test.ps1.
 # Der Hook laeuft wie in settings.json ueber guard_gate.sh (scripts/lib/hook_runner.ps1, braucht Git-Bash). HOOK_VIA_GATE=0: direkt.
+# Die Urteile (Assert-Verdict) einer Folge ohne Zustandswechsel werten gleichzeitig aus (Invoke-HookCases in hook_runner.ps1).
 # Usage:  .\scripts\dev\privacy_review_stamp_test.ps1
 # Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
@@ -47,31 +48,46 @@ Write-SandboxFile '.local\other.md' "Ganz anderer Text.`n"
 Write-SandboxFile '.local\word.md' "Ein Zauberwort.`n"
 
 function Assert-True([string]$Name, [bool]$Ok) {
+    Complete-Verdicts
     if ($Ok) { Write-Host "  [PASS] $Name" } else { Write-Host "  [FAIL] $Name" -ForegroundColor Red; $script:failed++ }
 }
 function Invoke-Stamp([string[]]$ScriptArgs) {
+    Complete-Verdicts
     & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $stampScript @ScriptArgs *> $null; return $LASTEXITCODE
 }
-function Reset-Stamps { if (Test-Path $stampDir) { Remove-Item $stampDir -Recurse -Force } }
+function Reset-Stamps { Complete-Verdicts; if (Test-Path $stampDir) { Remove-Item $stampDir -Recurse -Force } }
 function Get-StampCount { @(Get-ChildItem $stampDir -Filter '*.json' -ErrorAction SilentlyContinue).Count }
-# Ergebnis des Hooks nach Grund, damit kein Fall aus dem falschen Grund gruen wird.
-function Get-Verdict([string]$Command, [string]$Tool = 'PowerShell') {
-    $payload = @{ tool_name = $Tool; tool_input = @{ command = $Command }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5
-    $out = [string](Invoke-HookProcess -Hook $hook -Payload $payload -Tool $Tool -WorkingDirectory $sandbox)
+function Write-Section([string]$Text) { Complete-Verdicts; Write-Host $Text }
+# Ergebnis des Hooks nach Grund, damit kein Fall aus dem falschen Grund gruen wird. Ein Urteil ist ein reiner Hook-Aufruf (Befehl ->
+# Urteil, der Hook liest nur): Assert-Verdict merkt den Fall vor, Complete-Verdicts wertet die Folge gleichzeitig aus (Invoke-HookCases)
+# und gibt sie in der Reihenfolge des Vormerkens aus. Jede Anweisung, die Stempel, Dateien oder den Hook aendert, ruft vorher
+# Complete-Verdicts (die Helfer oben tun es selbst), sonst saehe ein vorgemerkter Fall den neuen Zustand.
+$VerdictRun = {
+    param($c, $ctx)
+    $payload = @{ tool_name = $c.Tool; tool_input = @{ command = $c.Command }; cwd = $ctx.Sandbox } | ConvertTo-Json -Compress -Depth 5
+    $out = [string](Invoke-HookProcess -Hook $ctx.Hook -Payload $payload -Tool $c.Tool -WorkingDirectory $ctx.Sandbox)
     if ($out -notmatch '"permissionDecision":"deny"') { return 'allow' }
     if ($out -match 'ANFRAGE OHNE PRUEFSTEMPEL') { return 'stamp' }
     if ($out -match 'ANFRAGE NICHT ABLESBAR') { return 'form' }
     if ($out -match 'PERSOENLICHE DATEN') { return 'lint' }
     return 'other'
 }
+$script:queue = [System.Collections.Generic.List[hashtable]]::new()
+function Complete-Verdicts {
+    if (-not $script:queue.Count) { return }
+    $cases = @($script:queue); $script:queue.Clear()
+    $got = @(Invoke-HookCases -Cases $cases -Run $VerdictRun -Context @{ Hook = $hook; Sandbox = $sandbox })
+    for ($i = 0; $i -lt $cases.Count; $i++) {
+        if ($got[$i] -eq $cases[$i].Expected) { Write-Host "  [PASS] $($cases[$i].Name)" }
+        else { Write-Host "  [FAIL] $($cases[$i].Name) (erwartet $($cases[$i].Expected), got $($got[$i]))" -ForegroundColor Red; $script:failed++ }
+    }
+}
 function Assert-Verdict([string]$Name, [string]$Expected, [string]$Command, [string]$Tool = 'PowerShell') {
-    $v = Get-Verdict $Command $Tool
-    if ($v -eq $Expected) { Write-Host "  [PASS] $Name" }
-    else { Write-Host "  [FAIL] $Name (erwartet $Expected, got $v)" -ForegroundColor Red; $script:failed++ }
+    $script:queue.Add(@{ Name = $Name; Expected = $Expected; Command = $Command; Tool = $Tool })
 }
 $create = "gh pr create --base main --head feat/a --title '$title' --body-file .local/body.md"
 
-Write-Host 'Stempel-Skript:'
+Write-Section 'Stempel-Skript:'
 Reset-Stamps
 Assert-True 'ohne Stempel: -Check Exit 1'        ((Invoke-Stamp @('-Check', '-Title', $title, '-BodyFile', $body)) -eq 1)
 Assert-True 'Stempel: Exit 0'                    ((Invoke-Stamp @('-Title', $title, '-BodyFile', $body)) -eq 0)
@@ -96,7 +112,7 @@ $seen = if (Test-Path $review) { [System.IO.File]::ReadAllText($review, $u8) } e
 Assert-True 'Pruef-Text nennt Titel und Text'    ($seen.Contains($title) -and $seen.Contains('Zweite Zeile.'))
 Assert-True '-OutFile setzt keinen Stempel'      ((Get-StampCount) -eq 0)
 
-Write-Host 'Anfrage oeffnen:'
+Write-Section 'Anfrage oeffnen:'
 Reset-Stamps
 Assert-Verdict 'ohne Stempel gesperrt'           'stamp' $create
 Assert-Verdict 'ohne Stempel, Bash'              'stamp' $create 'Bash'
@@ -121,11 +137,13 @@ Assert-Verdict 'feste Form, voller Pfad frei'    'allow' (Get-LeadCommand "`"$ti
 Assert-Verdict 'feste Form, anderer Titel'       'stamp' (Get-LeadCommand "'anders'" '.local/body.md')
 Assert-Verdict 'anderer Titel gesperrt'          'stamp' "gh pr create --title 'anders' --body-file .local/body.md"
 Assert-Verdict 'anderer Text gesperrt'           'stamp' "gh pr create --title '$title' --body-file .local/other.md"
+Complete-Verdicts
 Write-SandboxFile '.local\body.md' "Erste Zeile.`nGeaendert.`n"
 Assert-Verdict 'geaenderte Datei gesperrt'       'stamp' $create
+Complete-Verdicts
 Write-SandboxFile '.local\body.md' "Erste Zeile.`nZweite Zeile.`n"
 
-Write-Host 'Nicht sicher ablesbar:'
+Write-Section 'Nicht sicher ablesbar:'
 Assert-Verdict 'ohne Titel'                      'form' 'gh pr create --body-file .local/body.md'
 Assert-Verdict 'ohne Text'                       'form' "gh pr create --title '$title'"
 Assert-Verdict '--fill'                          'form' 'gh pr create --fill'
@@ -150,7 +168,7 @@ Assert-Verdict 'Verzeichniswechsel, voll frei'   'allow' "cd .local; gh pr creat
 Assert-Verdict 'Datei-Variable wird beschrieben' 'form' "`$f = '.local/body.md'; Set-Content `$f 'x'; gh pr create --title '$title' --body-file `$f"
 Assert-Verdict '--help frei'                     'allow' 'gh pr create --help'
 
-Write-Host 'Nur die klare Form:'
+Write-Section 'Nur die klare Form:'
 $null = Invoke-Stamp @('-Title', $title, '-BodyFile', $body)
 $tail = "--title '$title' --body-file"
 Assert-Verdict 'Bash-Ausgabe mit Variable davor' 'form' 'url=$(GH_TOKEN=x gh pr create --fill)' 'Bash'
@@ -189,7 +207,7 @@ Assert-Verdict 'Zitat ohne Maskierung, Bash frei' 'allow' 'echo "gh pr create"' 
 $denied = [string](Invoke-HookProcess -Hook $hook -Payload (@{ tool_name = 'PowerShell'; tool_input = @{ command = 'gh pr create --fill' }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5) -Tool 'PowerShell' -WorkingDirectory $sandbox)
 Assert-True 'Meldung: Befehl der festen Form'    ($denied.Contains('gh pr create --base main --head'))
 
-Write-Host 'Anfrage aendern:'
+Write-Section 'Anfrage aendern:'
 Reset-Stamps
 Assert-Verdict 'Titel und Text ohne Stempel'     'stamp' "gh pr edit 5 --title '$title' --body-file .local/body.md"
 Assert-Verdict 'nur Titel ohne Stempel'          'stamp' "gh pr edit 5 --title '$title'"
@@ -207,7 +225,7 @@ Assert-Verdict 'Titel und Text mit Stempel frei' 'allow' "gh pr edit 5 --title '
 Assert-Verdict 'neuer Titel braucht neuen'       'stamp' "gh pr edit 5 --title 'neu'"
 Assert-Verdict 'Lesen daneben: ohne Stempel'     'stamp' "gh pr view 5; gh pr edit 5 --title 'neu'"
 
-Write-Host 'Wort-Filter bleibt davor:'
+Write-Section 'Wort-Filter bleibt davor:'
 Assert-Verdict 'Wort im Text'                    'lint' "gh pr create --title '$title' --body-file .local/word.md"
 Assert-Verdict 'Wort im Titel neben Lesebefehl'  'lint' "gh pr view 5; gh pr edit 5 --title 'Zauberwort'"
 Assert-Verdict 'Wort in gh api neben Lesebefehl' 'lint' 'gh pr view 5; gh api repos/o/r/issues -f title=Zauberwort'
@@ -217,21 +235,22 @@ Assert-Verdict 'gh api -F neben Kommentar frei'  'allow' 'gh api repos/o/r/issue
 # Ein Datei-Argument als Ausdruck ist nicht lesbar und bleibt gesperrt.
 Assert-Verdict 'Datei als Ausdruck gesperrt'     'other' "gh issue comment 5 --body-file (Join-Path .local 'word.md')"
 
-Write-Host 'Kein Aufruf:'
+Write-Section 'Kein Aufruf:'
 Assert-Verdict 'Befehl nur zitiert'              'allow' "Write-Output 'gh pr create --fill'"
 Assert-Verdict 'Liste lesen'                     'allow' 'gh pr list'
 Assert-Verdict 'Kommentar am Issue'              'allow' 'gh issue comment 5 --body-file .local/other.md'
 
-Write-Host 'Nur auf der Owner-Maschine:'
+Write-Section 'Nur auf der Owner-Maschine:'
 Reset-Stamps
 $list = Join-Path $sandbox '.local\privacy_denylist.txt'
 Remove-Item $list, (Join-Path $sandbox '.env')
 Assert-Verdict 'Mitwirkende ohne Stempel frei'   'allow' $create
 Assert-Verdict 'Mitwirkende: keine Form-Pflicht' 'allow' 'gh pr create --fill'
+Complete-Verdicts
 Write-SandboxFile '.env' "OWNER_CHAT_ID=12345678`n"
 Write-SandboxFile '.local\privacy_denylist.txt' "Zauberwort`n"
 
-Write-Host 'Text-Stempel und Push-Stempel bleiben getrennt:'
+Write-Section 'Text-Stempel und Push-Stempel bleiben getrennt:'
 Reset-Stamps
 $null = Invoke-Stamp @('-Title', $title, '-BodyFile', $body)
 & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sandbox 'scripts\privacy_outgoing.ps1') -Check *> $null
@@ -242,12 +261,14 @@ Assert-True 'Push-Stempel gesetzt'               ((Invoke-Stamp @()) -eq 0 -and 
 Assert-True 'mit Push-Stempel bleibt Push frei'  ($LASTEXITCODE -eq 0)
 Assert-Verdict 'Push-Stempel deckt keine Anfrage' 'stamp' $create
 
-Write-Host 'Fail-closed:'
+Write-Section 'Fail-closed:'
 $null = Invoke-Stamp @('-Title', $title, '-BodyFile', $body)
 Move-Item $stampScript "$stampScript.weg"
 Assert-Verdict 'Stempel-Skript fehlt: gesperrt'  'stamp' $create
+Complete-Verdicts
 Move-Item "$stampScript.weg" $stampScript
 
+Complete-Verdicts
 Remove-Item $sandbox, $bare -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host "privacy_review_stamp_test: $failed Fehler."
 exit $failed

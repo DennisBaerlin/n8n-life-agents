@@ -12,6 +12,7 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $script = Join-Path $PSScriptRoot 'approval_request.ps1'
 $shell = (Get-Process -Id $PID).Path
 . (Join-Path $PSScriptRoot '..\lib\github_app.ps1')
+. (Join-Path $PSScriptRoot '..\lib\sprint_start.ps1')
 $failed = 0
 function Check([string]$Name, [bool]$Ok, $Got = '') {
     if ($Ok) { Write-Host "  [PASS] $Name" } else { Write-Host "  [FAIL] $Name $(if ($Got -is [string]) { $Got } else { "(Exit $($Got.Code)) $($Got.Out)" })" -ForegroundColor Red; $script:failed++ }
@@ -27,6 +28,9 @@ $calls = Join-Path $tmp 'calls.jsonl'
 $counts = Join-Path $tmp 'counts.json'
 $slug = Get-GitHubRepoSlug $repo
 $owner = $slug.Split('/')[0]
+$lead = 'local_11111111-2222-3333-4444-555555555555'
+$other = 'local_99999999-8888-7777-6666-555555555555'
+$null = Register-SprintLead -MainRoot $tmp -Id $lead -Sprint 's99'
 $H = '1234567890abcdef1234567890abcdef12345678'
 $H2 = 'fedcba0987654321fedcba0987654321fedcba09'
 $gate = @((Get-Content -LiteralPath (Join-Path $repo 'config\process.json') -Raw | ConvertFrom-Json).github_gate)
@@ -48,7 +52,7 @@ function New-Runs([hashtable]$Override = @{}, [object[]]$Extra = @()) {
 
 # Szenario: Schluessel "METHODE pfad" -> Liste von Antworten, der Reihe nach (die letzte gilt weiter). @{ __status = 422 } wirft wie GitHub,
 # @{ __status = 0 } wie ein Netzfehler, @{ __list = @(...) } ist eine JSON-Liste.
-function Invoke-Ar([hashtable]$Scenario, [string[]]$ScriptArgs = @('-Pr', '7', '-Head', $H), [string]$Main = $tmp) {
+function Invoke-Ar([hashtable]$Scenario, [string[]]$ScriptArgs = @('-Pr', '7', '-Head', $H), [string]$Main = $tmp, [string]$Session = $lead) {
     foreach ($f in $calls, $counts) { Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue }
     [System.IO.File]::WriteAllText($scen, ($Scenario | ConvertTo-Json -Depth 10), $Utf8)
     $rest = @'
@@ -70,7 +74,7 @@ if ($resp -is [hashtable] -and $resp.ContainsKey('__list')) { return , @($resp._
 return $resp
 '@
     $rest = $rest.Replace('__CALLS__', $calls).Replace('__SCEN__', $scen).Replace('__COUNTS__', $counts)
-    $cmd = "& '$script' $($ScriptArgs -join ' ') -MainRoot '$Main' -TokenScript '$tokenScript' -Rest ([scriptblock]::Create(@'`n$rest`n'@)) *>&1; exit `$LASTEXITCODE"
+    $cmd = "& '$script' $($ScriptArgs -join ' ') -MainRoot '$Main' -SessionId '$Session' -TokenScript '$tokenScript' -Rest ([scriptblock]::Create(@'`n$rest`n'@)) *>&1; exit `$LASTEXITCODE"
     $out = @(& $shell -NoProfile -NonInteractive -Command $cmd) -join "`n"
     $log = @(if (Test-Path -LiteralPath $calls) { Get-Content -LiteralPath $calls | ForEach-Object { $_ | ConvertFrom-Json } })
     return [pscustomobject]@{ Code = $LASTEXITCODE; Out = $out; First = (@($out -split "`n" | Where-Object { $_.Trim() })[0]); Calls = $log }
@@ -93,6 +97,11 @@ try {
     Write-Host 'Aufruf und Testbetrieb:'
     $r = Invoke-Ar $ok -Main $repo
     Check '01_testschalter_ausserhalb_temp_exit2_ohne_abruf' ($r.Code -eq 2 -and -not $r.Calls.Count -and $r.Out -match 'abgelehnt') $r
+    # Wie pr_merge.ps1: nur die angemeldete Leitung fordert an; jede andere Session (und eine ohne Kennung) endet vor dem ersten Abruf.
+    $r = Invoke-Ar $ok -Session $other
+    Check '01b_nicht_leitung_exit2_ohne_abruf' ($r.Code -eq 2 -and -not $r.Calls.Count -and $r.Out -match 'nicht als Sprint-Leitung') $r
+    $r = Invoke-Ar $ok -Session ''
+    Check '01c_ohne_kennung_exit2_ohne_abruf' ($r.Code -eq 2 -and -not $r.Calls.Count -and $r.Out -match 'nicht als Sprint-Leitung') $r
     $r = Invoke-Ar $ok -ScriptArgs @('-Pr', '7', '-Head', 'abc123')
     Check '02_head_kein_voller_hash_exit2' ($r.Code -eq 2 -and -not $r.Calls.Count) $r
     $r = Invoke-Ar $ok -ScriptArgs @('-Head', $H)

@@ -1,18 +1,18 @@
 #Requires -Version 7.6
 # sprint_merge.ps1 -- spielt ein fertig geprueftes Paket ein (nur die angemeldete Sprint-Leitung, nur aus dem Haupt-Checkout). Der Weg
 # steht in config/process.json work.8; welcher gilt, sagt collect.from_sprint (scripts/lib/sprint_collect.ps1):
-#   vor from_sprint und mit -Voraus: Anfrage des Paket-Zweigs nach main vorbereiten (alter Weg, Schritte 0-6 unten). Fuehrt nichts
+#   vor from_sprint und mit -Ahead: Anfrage des Paket-Zweigs nach main vorbereiten (alter Weg, Schritte 0-6 unten). Fuehrt nichts
 #     zusammen: Eingespielt wird nur die Anfrage bei GitHub ueber scripts/dev/pr_merge.ps1 nach dem Ja des Owners, und die
 #     Einspiel-Sperre R13 (scripts/lib/rule_guards.ps1) verlangt dafuer den Beleg, den dieser Schritt schreibt.
 #   ab from_sprint mit -Text <datei>: Paket in den aktuellen Sammel-Zweig einspielen (Schritte 0-2 wie unten ohne Beleg mit Ziel main,
-#     dann Merge im Ordner lead-sammel, Beleg sammel-<kopf12>.json, Text sammel-text-<kopf12>.md, Tagebuch, Platz fertig, Messpunkt).
+#     dann Merge im Ordner lead-collect, Beleg collect-<kopf12>.json, Text collect-text-<kopf12>.md, Tagebuch, Platz fertig, Messpunkt).
 #     Der Text braucht mindestens eine Zeile mit "→" (Satz heute → kuenftig der Leitung). Eingefroren (Anfrage des Sammel-Zweigs
 #     vorbereitet): nur ein Paket, das schon einmal drin war.
-#   -Neu [-Ohne <paket>]: neuer Sammel-Zweig vom Kopf von main mit allen Paketen des aktuellen ausser <paket>, je mit ihrem eingespielten
+#   -Rebuild [-Without <paket>]: neuer Sammel-Zweig vom Kopf von main mit allen Paketen des aktuellen ausser <paket>, je mit ihrem eingespielten
 #     Kopf, ohne neue Paket-Pruefung (nach einem vorausgegangenen Paket enthaelt kein Paket-Kopf den neuen main; den Stand prueft
-#     -Sammel). Fuer ein rotes oder verworfenes Paket und nach einem neuen main.
-#   -Sammel: Pruefung des Sammel-Zweigs mit Beleg (sprint_merge_check.ps1 -Sammel -Record), Text der Anfrage request-<kopf12>.md im
-#     Ordner sammel.zweig, Tagebuch; nennt Datenschutz, Hochladen, Anfrage und pr_merge.
+#     -Final). Fuer ein rotes oder verworfenes Paket und nach einem neuen main.
+#   -Final: Pruefung des Sammel-Zweigs mit Beleg (sprint_merge_check.ps1 -Final -Record), Text der Anfrage request-<kopf12>.md im
+#     Ordner collect.branch, Tagebuch; nennt Datenschutz, Hochladen, Anfrage und pr_merge.
 # Alter Weg im Einzelnen:
 #   0. Anmeldung: Diese Session ist die Leitung des Sprints (scripts/dev/sprint_lead.ps1).
 #   1. origin/main holen (git fetch origin main), damit Punkt main gegen den Stand bei GitHub prueft; nur mit Remote origin und ohne
@@ -38,14 +38,14 @@
 # Der Zweig kommt aus -Branch, sonst aus dem Register (sprint_slot.ps1 -Laeuft -Branch). Test: scripts/dev/sprint_merge_test.ps1.
 # Usage: .\scripts\dev\sprint_merge.ps1 -Sprint s13 -Package d2 [-Branch <zweig>] [-NoFetch]          alter Weg
 #        .\scripts\dev\sprint_merge.ps1 -Sprint s15 -Package d2 -Text <datei> [-Branch <zweig>]       in den Sammel-Zweig
-#        .\scripts\dev\sprint_merge.ps1 -Sprint s15 -Package d2 -Voraus                               eigene Anfrage nach main
-#        .\scripts\dev\sprint_merge.ps1 -Sprint s15 -Neu [-Ohne <paket>]                              Sammel-Zweig neu aufbauen
-#        .\scripts\dev\sprint_merge.ps1 -Sprint s15 -Sammel                                           Anfrage des Sammel-Zweigs
+#        .\scripts\dev\sprint_merge.ps1 -Sprint s15 -Package d2 -Ahead                                eigene Anfrage nach main
+#        .\scripts\dev\sprint_merge.ps1 -Sprint s15 -Rebuild [-Without <paket>]                       Sammel-Zweig neu aufbauen
+#        .\scripts\dev\sprint_merge.ps1 -Sprint s15 -Final                                            Anfrage des Sammel-Zweigs
 #        -MainRoot, -SessionId nur fuer den Test (an Pruefung, Platz und Messung durchgereicht); -NoFetch: weder origin/main holen
 #        noch in der Messung GitHub lesen.
 # Exit-Code 0 = vorbereitet bzw. eingespielt und eingetragen; 1 = abgelehnt; 2 = Fehler.
 param([string]$Sprint, [string]$Package, [string]$Branch, [string]$MainRoot, [string]$SessionId = $env:CLAUDE_CODE_HOST_SESSION_ID,
-    [switch]$NoFetch, [string]$Text, [switch]$Voraus, [switch]$Neu, [string]$Ohne, [switch]$Sammel)
+    [switch]$NoFetch, [string]$Text, [switch]$Ahead, [switch]$Rebuild, [string]$Without, [switch]$Final)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -59,16 +59,16 @@ function Stop-SprintMerge([string]$Message) { throw [SprintMergeRejected]::new($
 # Select-Object -First beendet das Skript an der naechsten Ausgabezeile still (Exit 0): darum sammeln statt sofort ausgeben.
 $log = [System.Collections.Generic.List[string]]::new()
 $todo = [System.Collections.Generic.List[string]]::new()
-$mode = if ($Sammel) { 'sammel' } elseif ($Neu) { 'neu' } else { 'paket' }
-$again = ".\scripts\dev\sprint_merge.ps1 -Sprint $Sprint$(if ($Package) { " -Package $Package" })$(if ($Branch) { " -Branch $Branch" })$(if ($Text) { " -Text $Text" })$(if ($Voraus) { ' -Voraus' })$(if ($Neu) { ' -Neu' })$(if ($Ohne) { " -Ohne $Ohne" })$(if ($Sammel) { ' -Sammel' })$(if ($NoFetch) { ' -NoFetch' })"
+$mode = if ($Final) { 'final' } elseif ($Rebuild) { 'rebuild' } else { 'paket' }
+$again = ".\scripts\dev\sprint_merge.ps1 -Sprint $Sprint$(if ($Package) { " -Package $Package" })$(if ($Branch) { " -Branch $Branch" })$(if ($Text) { " -Text $Text" })$(if ($Ahead) { ' -Ahead' })$(if ($Rebuild) { ' -Rebuild' })$(if ($Without) { " -Without $Without" })$(if ($Final) { ' -Final' })$(if ($NoFetch) { ' -NoFetch' })"
 $code = 0
 
 try {
     if (-not $Sprint) { Stop-SprintMerge '-Sprint angeben.' }
-    if (@($Sammel, $Neu, [bool]$Package | Where-Object { $_ }).Count -ne 1) { Stop-SprintMerge 'Genau eins angeben: -Package <paket>, -Neu oder -Sammel.' }
-    if ($Ohne -and -not $Neu) { Stop-SprintMerge '-Ohne gibt es nur mit -Neu.' }
-    if (($Text -or $Voraus) -and -not $Package) { Stop-SprintMerge '-Text und -Voraus gibt es nur mit -Package.' }
-    if ($Text -and $Voraus) { Stop-SprintMerge '-Text oder -Voraus, nicht beides: -Voraus schickt das Paket als eigene Anfrage nach main.' }
+    if (@($Final, $Rebuild, [bool]$Package | Where-Object { $_ }).Count -ne 1) { Stop-SprintMerge 'Genau eins angeben: -Package <paket>, -Rebuild oder -Final.' }
+    if ($Without -and -not $Rebuild) { Stop-SprintMerge '-Without gibt es nur mit -Rebuild.' }
+    if (($Text -or $Ahead) -and -not $Package) { Stop-SprintMerge '-Text und -Ahead gibt es nur mit -Package.' }
+    if ($Text -and $Ahead) { Stop-SprintMerge '-Text oder -Ahead, nicht beides: -Ahead schickt das Paket als eigene Anfrage nach main.' }
     $main = Get-SprintMainRoot $MainRoot
     if (-not $MainRoot) {
         $own = [System.IO.Path]::GetFullPath("$(Invoke-SprintGit $PSScriptRoot @('rev-parse', '--show-toplevel'))".Trim()).TrimEnd('\', '/')
@@ -79,7 +79,7 @@ try {
     $pass = @{}; if ($MainRoot) { $pass.MainRoot = $main }
     $base = Get-SprintCollectBase (Get-SprintMainDef $main) $Sprint
     if ($mode -ne 'paket' -and -not $base) { Stop-SprintMerge "Sprint $Sprint liegt vor collect.from_sprint (config/process.json); dort gibt es keinen Sammel-Zweig." }
-    $collect = $mode -eq 'paket' -and $base -and -not $Voraus
+    $collect = $mode -eq 'paket' -and $base -and -not $Ahead
     if ($Text -and -not $base) { Stop-SprintMerge "Sprint $Sprint liegt vor collect.from_sprint: Dort gibt es keinen Sammel-Zweig, -Text weglassen." }
     if ($mode -eq 'paket') {
         $entry = Get-SprintEntry (Read-SprintRegister $main $Sprint) $Package
@@ -87,12 +87,12 @@ try {
         if (-not $Branch) { $Branch = "$($entry.branch)" }
         if (-not $Branch) { Stop-SprintMerge "Zweig fehlt im Register für Paket $Package; -Branch angeben." }
         if ($collect) {
-            if (-not $Text) { Stop-SprintMerge "Ab collect.from_sprint geht ein Paket in den Sammel-Zweig: -Text <datei> mit dem Satz heute → künftig angeben (oder -Voraus für eine eigene Anfrage nach main)." }
+            if (-not $Text) { Stop-SprintMerge "Ab collect.from_sprint geht ein Paket in den Sammel-Zweig: -Text <datei> mit dem Satz heute → künftig angeben (oder -Ahead für eine eigene Anfrage nach main)." }
             if (-not [System.IO.File]::Exists($Text)) { Stop-SprintMerge "Datei für -Text fehlt: $Text" }
-            $satz = [System.IO.File]::ReadAllText($Text, $SprintUtf8).Replace("`r`n", "`n")
-            if (-not @($satz.Split("`n") | Where-Object { $_.Contains('→') }).Count) { Stop-SprintMerge "Im Text fehlt die Zeile heute → künftig (mindestens eine Zeile mit →): $Text" }
+            $sentence = [System.IO.File]::ReadAllText($Text, $SprintUtf8).Replace("`r`n", "`n")
+            if (-not @($sentence.Split("`n") | Where-Object { $_.Contains('→') }).Count) { Stop-SprintMerge "Im Text fehlt die Zeile heute → künftig (mindestens eine Zeile mit →): $Text" }
             if ((Test-SprintCollectFrozen $main $Sprint) -and -not (Test-SprintCollectEverIn $main $Sprint $Package)) {
-                Stop-SprintMerge "Der Sammel-Zweig von $Sprint ist eingefroren (Anfrage nach main vorbereitet): Es kommt kein neues Paket mehr hinein; $Package geht in den nächsten Sprint oder mit -Voraus."
+                Stop-SprintMerge "Der Sammel-Zweig von $Sprint ist eingefroren (Anfrage nach main vorbereitet): Es kommt kein neues Paket mehr hinein; $Package geht in den nächsten Sprint oder mit -Ahead."
             }
         }
     }
@@ -106,16 +106,16 @@ try {
     }
     $mh = Get-SprintMainHead $main
 
-    if ($mode -eq 'neu') {
+    if ($mode -eq 'rebuild') {
         if (-not $mh.Head) { throw 'weder origin/main noch main gefunden.' }
         $br = @(Get-SprintCollectBranches $main $base)
         if (-not $br.Count) { Stop-SprintMerge "Kein Sammel-Zweig $base; neu aufbauen geht erst, wenn ein Paket eingespielt ist." }
         $cur = $br[-1]
         $pkgs = @((Get-SprintCollectPackages $main $cur.Head $(if (Test-SprintAncestor $main $mh.Head $cur.Head) { $mh.Head } else { "$(Invoke-SprintGit $main @('merge-base', $cur.Head, $mh.Head))".Trim() })).Packages)
-        if ($Ohne -and $pkgs.Paket -cnotcontains $Ohne) { Stop-SprintMerge "Paket $Ohne ist nicht im Sammel-Zweig $($cur.Name) ($(if ($pkgs.Count) { $pkgs.Paket -join ', ' } else { 'leer' }))." }
-        # Ein Paket, das inzwischen selbst nach main ging (-Voraus), steckt schon im neuen Anfang und faellt aus dem Sammel-Zweig.
-        $inMain = @($pkgs | Where-Object { $_.Paket -cne $Ohne -and (Test-SprintAncestor $main $_.Head $mh.Head) })
-        $keep = @($pkgs | Where-Object { $_.Paket -cne $Ohne -and $inMain -notcontains $_ })
+        if ($Without -and $pkgs.Paket -cnotcontains $Without) { Stop-SprintMerge "Paket $Without ist nicht im Sammel-Zweig $($cur.Name) ($(if ($pkgs.Count) { $pkgs.Paket -join ', ' } else { 'leer' }))." }
+        # Ein Paket, das inzwischen selbst nach main ging (-Ahead), steckt schon im neuen Anfang und faellt aus dem Sammel-Zweig.
+        $inMain = @($pkgs | Where-Object { $_.Paket -cne $Without -and (Test-SprintAncestor $main $_.Head $mh.Head) })
+        $keep = @($pkgs | Where-Object { $_.Paket -cne $Without -and $inMain -notcontains $_ })
         $name = Get-SprintCollectNextName $base $br
         $wt = try { Initialize-SprintCollectWorktree $main $mh.Head } catch { Stop-SprintMerge "Kein Neu-Aufbau: $($_.Exception.Message)" }
         foreach ($p in $keep) {
@@ -125,19 +125,19 @@ try {
         }
         $tip = "$(Invoke-SprintGit $wt @('rev-parse', 'HEAD'))".Trim()
         $null = Invoke-SprintGit $main @('update-ref', "refs/heads/$name", $tip, '0000000000000000000000000000000000000000')
-        $why = "neu aufgebaut$(if ($Ohne) { " ohne $Sprint-$Ohne" }) auf main $($mh.Head.Substring(0, 12)), vorher $($cur.Name)"
+        $why = "neu aufgebaut$(if ($Without) { " ohne $Sprint-$Without" }) auf main $($mh.Head.Substring(0, 12)), vorher $($cur.Name)"
         $line = Add-JournalLine $main 'Einspielen' "$name $($tip.Substring(0, 12))" "$why`: $(if ($keep.Count) { ($keep | ForEach-Object { "$Sprint-$($_.Paket)" }) -join ', ' } else { 'kein Paket' })" -NurEinmal
         $log.Add("Tagebuch: $line")
         if ($inMain.Count) { $log.Add("Schon in main, nicht neu eingespielt: $(($inMain | ForEach-Object { "$Sprint-$($_.Paket)" }) -join ', ')") }
         $log.Add("Sammel-Zweig $name bei $tip ($why; $($keep.Count) Pakete). Weiter (Leitung):")
         $log.Add("  1. Datenschutz-Prüfung über $name (/privacy-review), dann hochladen: .\scripts\dev\push_branch.ps1 -Branch $name")
-        if ($Ohne) { $log.Add("  2. $Sprint-$Ohne geht an seine Session zurück; nach der Reparatur wieder einspielen: .\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Package $Ohne -Text <datei>") }
+        if ($Without) { $log.Add("  2. $Sprint-$Without geht an seine Session zurück; nach der Reparatur wieder einspielen: .\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Package $Without -Text <datei>") }
         $log.Add("  Der alte Sammel-Zweig $($cur.Name) bleibt liegen (Aufräum-Karte am Sprint-Ende).")
-    } elseif ($mode -eq 'sammel') {
+    } elseif ($mode -eq 'final') {
         $br = @(Get-SprintCollectBranches $main $base)
         if (-not $br.Count) { Stop-SprintMerge "Kein Sammel-Zweig $base; erst Pakete einspielen." }
         $cur = $br[-1]
-        & (Join-Path $PSScriptRoot 'sprint_merge_check.ps1') -Sprint $Sprint -Sammel -Record @pass | ForEach-Object { $log.Add("$_") }
+        & (Join-Path $PSScriptRoot 'sprint_merge_check.ps1') -Sprint $Sprint -Final -Record @pass | ForEach-Object { $log.Add("$_") }
         if ($LASTEXITCODE -ne 0) { Stop-SprintMerge 'Keine Anfrage vorbereitet: Die Prüfung des Sammel-Zweigs hat abgelehnt (Meldungen in der Ausgabe).' }
         if (-not (Test-MergeRecord $main $cur.Head 'main')) { throw "Beleg für $($cur.Head.Substring(0, 12)) fehlt nach der Prüfung." }
         $todo.AddRange([string[]]@('Text der Anfrage', 'Tagebuch-Zeile'))
@@ -188,7 +188,7 @@ try {
             if (-not $tip) { throw 'weder origin/main noch main gefunden.' }
             if (Test-SprintAncestor $main $head $tip) {
                 $hit = @((Get-SprintCollectPackages $main $tip $(if ($mh.Head -and (Test-SprintAncestor $main $mh.Head $tip)) { $mh.Head } else { "$(Invoke-SprintGit $main @('merge-base', $tip, $head))".Trim() })).All | Where-Object { $_.Paket -ceq $Package -and $_.Head -ceq $head })
-                if (-not $hit.Count) { Stop-SprintMerge "Kopf $($head.Substring(0, 12)) steckt schon in $name, aber ohne eigene Zeile Sammel-Paket (über ein anderes Paket hereingekommen?): prüfen, welches Paket ihn mitbringt." }
+                if (-not $hit.Count) { Stop-SprintMerge "Kopf $($head.Substring(0, 12)) steckt schon in $name, aber ohne eigene Zeile Collect-Package (über ein anderes Paket hereingekommen?): prüfen, welches Paket ihn mitbringt." }
                 $merge = $hit[-1].Merge
                 $log.Add("Sammel-Zweig: $Package mit $($head.Substring(0, 12)) steckt schon in $name; nicht noch einmal eingespielt.")
             } else {
@@ -201,11 +201,11 @@ try {
                 $log.Add("Sammel-Zweig: $Package ($Branch bei $($head.Substring(0, 12))) in $name eingespielt als $($merge.Substring(0, 12)).")
             }
             $null = $todo.Remove('Einspielen in den Sammel-Zweig')
-            $textPath = Get-SprintCollectEvidencePath $main $Sprint $Package $head 'sammel-text'
-            if (-not [System.IO.File]::Exists($textPath)) { Write-SprintFile $textPath $satz }
+            $textPath = Get-SprintCollectEvidencePath $main $Sprint $Package $head 'collect-text'
+            if (-not [System.IO.File]::Exists($textPath)) { Write-SprintFile $textPath $sentence }
             $evPath = Get-SprintCollectEvidencePath $main $Sprint $Package $head
             if (-not [System.IO.File]::Exists($evPath)) {
-                Write-SprintJson $evPath ([ordered]@{ art = 'sammel'; sprint = $Sprint; paket = $Package; zweig = $Branch; head = $head; merge = $merge; sammel_zweig = $name
+                Write-SprintJson $evPath ([ordered]@{ art = 'collect'; sprint = $Sprint; paket = $Package; zweig = $Branch; head = $head; merge = $merge; collect_branch =$name
                         main = $mh.Head; text_sha256 = (Get-SprintFileSha256 $textPath); geschrieben = (Get-SprintNow) })
             }
             $null = $todo.Remove('Beleg des Einspielens')
@@ -241,7 +241,7 @@ try {
         if ($collect) {
             $log.Add("Eingespielt in den Sammel-Zweig $name, nichts nach main. Weiter (Leitung):")
             $log.Add("  1. Datenschutz-Prüfung über $name (/privacy-review), dann hochladen: .\scripts\dev\push_branch.ps1 -Branch $name")
-            $log.Add("  2. Ist der kleine Lauf ci auf $name rot: ohne das Paket neu aufbauen: .\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Neu -Ohne $Package")
+            $log.Add("  2. Ist der kleine Lauf ci auf $name rot: ohne das Paket neu aufbauen: .\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Rebuild -Without $Package")
         } else {
             $remote = "$(& git -C $main rev-parse --verify --quiet "refs/remotes/origin/$Branch" 2>$null)".Trim()
             $log.Add("Anfrage vorbereitet: $Branch bei $head, nichts zusammengeführt. Weiter (Leitung):")
@@ -249,7 +249,7 @@ try {
             if ($remote -cne $head) { $n++; $log.Add("  $n. Hochladen (nach Datenschutz-Prüfung und Stempel): .\scripts\dev\push_branch.ps1 -Branch $Branch") }
             $n++; $log.Add("  $n. Anfrage nach main öffnen (feste Form, docs/reference/sessions.md Release-Ablauf 6): gh pr create --base main --head $Branch --body-file $body (eigenen Text dazuschreiben)")
             $n++; $log.Add("  $n. Nach grünen Läufen und dem Ja des Owners: .\scripts\dev\pr_merge.ps1 -Pr <Nummer der Anfrage> -Head $head")
-            if ($base) { $log.Add("  Danach den Sammel-Zweig auf dem neuen main neu aufbauen: .\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Neu") }
+            if ($base) { $log.Add("  Danach den Sammel-Zweig auf dem neuen main neu aufbauen: .\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Rebuild") }
         }
     }
 } catch [SprintMergeRejected] {

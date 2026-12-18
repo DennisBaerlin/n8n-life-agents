@@ -14,28 +14,28 @@
 #   wissen                  eine Wissens-Datei ausserhalb der Zone bekommt einen neuen Satz zum Ablauf;
 #   konfig                  die gemeinsame .git/config traegt einen fremden core.worktree oder ist nicht lesbar
 #                           (Get-SharedWorktreeConfig, scripts/lib/git_sandbox.ps1).
-# Mit -Sammel prueft es statt eines Pakets den aktuellen Sammel-Zweig des Sprints (scripts/lib/sprint_collect.ps1, Test-SprintCollect):
-#   main                    der Sammel-Zweig enthaelt den Kopf von main nicht (Weg: sprint_merge.ps1 -Neu);
-#   kette                   ein Commit seiner ersten Eltern-Linie seit main ist kein Merge mit Zeile "Sammel-Paket:";
-#   pakete                  ein eingespieltes Paket hat keinen Beleg sammel-<kopf12>.json oder keinen Text fuer genau diesen Kopf;
+# Mit -Final prueft es statt eines Pakets den aktuellen Sammel-Zweig des Sprints (scripts/lib/sprint_collect.ps1, Test-SprintCollect):
+#   main                    der Sammel-Zweig enthaelt den Kopf von main nicht (Weg: sprint_merge.ps1 -Rebuild);
+#   kette                   ein Commit seiner ersten Eltern-Linie seit main ist kein Merge mit Zeile "Collect-Package:";
+#   pakete                  ein eingespieltes Paket hat keinen Beleg collect-<kopf12>.json oder keinen Text fuer genau diesen Kopf;
 #   dateien / zone          eine geaenderte Datei passt zu keinem Brief der eingespielten Pakete bzw. steht als Datei der Zone in keinem
-#                           einzeln; dazu konfig wie oben. Der Beleg mit -Record liegt im Ordner sammel.zweig.
+#                           einzeln; dazu konfig wie oben. Der Beleg mit -Record liegt im Ordner collect.branch.
 # Laeuft nur aus dem Haupt-Checkout: Skript, Zonen-Liste, Ablauf-Datei, Register und Belege sind dann die des Haupt-Checkouts,
 # vom Zweig zaehlen nur seine Commits. Nur lesend; mit -Record schreibt es bei Exit 0 den Beleg einspielen-<kopf12>.json mit Ziel main
 # und dem geprueften Kopf von main, den R13 vor pr_merge.ps1 verlangt (scripts/lib/merge_record.ps1). Bibliothek:
 # scripts/lib/sprint_evidence.ps1, scripts/lib/sprint_collect.ps1. Test: scripts/dev/sprint_evidence_test.ps1, sprint_merge_test.ps1.
 # Usage: .\scripts\dev\sprint_merge_check.ps1 -Sprint s12 -Paket d2 -Zweig <Arbeitszweig> [-Record]
-#        .\scripts\dev\sprint_merge_check.ps1 -Sprint s15 -Sammel [-Record]
+#        .\scripts\dev\sprint_merge_check.ps1 -Sprint s15 -Final [-Record]
 #        -MainRoot nur fuer den Test (hebt die Pruefung "aus dem Haupt-Checkout" auf).
 # Exit-Code 0 = OK; 1 = abgelehnt oder Fehlbedienung.
-param([string]$Sprint, [string]$Paket, [string]$Zweig, [string]$MainRoot, [switch]$Record, [switch]$Sammel)
+param([string]$Sprint, [string]$Paket, [string]$Zweig, [string]$MainRoot, [switch]$Record, [switch]$Final)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\sprint_collect.ps1')
 
 try {
-    if ($Sammel) { if (-not $Sprint -or $Paket -or $Zweig) { throw 'Mit -Sammel nur -Sprint angeben (kein -Paket, kein -Zweig).' } }
+    if ($Final) { if (-not $Sprint -or $Paket -or $Zweig) { throw 'Mit -Final nur -Sprint angeben (kein -Paket, kein -Zweig).' } }
     elseif (-not $Sprint -or -not $Paket -or -not $Zweig) { throw '-Sprint, -Paket und -Zweig angeben.' }
     if (-not $MainRoot) {
         $own = [System.IO.Path]::GetFullPath("$(Invoke-SprintGit $PSScriptRoot @('rev-parse', '--show-toplevel'))".Trim()).TrimEnd('\', '/')
@@ -49,7 +49,7 @@ try {
         if ($c.Value) { "core.worktree = $($c.Value) in $($c.ConfigPath); entfernen: .\scripts\git_config_guard.ps1" }
     } catch { "gemeinsame git-Config nicht lesbar: $($_.Exception.Message)" }
     Write-Output $(if ($cfgBad) { "ABGELEHNT  konfig: $cfgBad" } else { 'OK         konfig' })
-    if ($Sammel) {
+    if ($Final) {
         $m = Test-SprintCollect $MainRoot $Sprint
         $Paket = $SprintCollectDirName; $Zweig = $m.Branch
     } else { $m = Test-SprintMerge $MainRoot $Sprint $Paket $Zweig }

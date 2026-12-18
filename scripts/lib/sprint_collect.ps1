@@ -1,19 +1,19 @@
 #Requires -Version 7.6
 # sprint_collect.ps1 -- Sammel-Zweig eines Sprints (config/process.json collect, Weg work.8): Pakete werden nach ihrer Pruefung per
 # Merge eingespielt, am Sprint-Ende geht der Sammel-Zweig mit einer Anfrage und einem Ja des Owners nach main. Dot-sourcen (bringt
-# scripts/lib/sprint_evidence.ps1 und merge_record.ps1 mit). Bedienung: scripts/dev/sprint_merge.ps1 (-Text, -Neu, -Sammel) und
-# scripts/dev/sprint_merge_check.ps1 -Sammel. Test: scripts/dev/sprint_collect_test.ps1, Ablauf in scripts/dev/sprint_merge_test.ps1.
+# scripts/lib/sprint_evidence.ps1 und merge_record.ps1 mit). Bedienung: scripts/dev/sprint_merge.ps1 (-Text, -Rebuild, -Final) und
+# scripts/dev/sprint_merge_check.ps1 -Final. Test: scripts/dev/sprint_collect_test.ps1, Ablauf in scripts/dev/sprint_merge_test.ps1.
 #
 # Namen: der erste Sammel-Zweig heisst wie collect.branch (integ/<sprint>), jeder Neu-Aufbau <name>-<k> (k = 2, 3, ...); der aktuelle
 # ist der mit dem groessten k. Ein Neu-Aufbau legt einen neuen Zweig an statt den alten umzuschreiben: kein Force-Push, und der Zweig
 # traegt nur Merges, die ratchet_guard gegen alle Eltern prueft (ein git revert waere ein Commit mit Regel-Zeilen und verlangte je
 # Ruecknahme ein neues Owner-Wort).
-# Jeder Commit der ersten Eltern-Linie seit main ist ein Merge mit der Zeile "Sammel-Paket: <sprint>-<paket> <kopf40>"; daraus liest
+# Jeder Commit der ersten Eltern-Linie seit main ist ein Merge mit der Zeile "Collect-Package: <sprint>-<paket> <kopf40>"; daraus liest
 # alles hier, welche Pakete mit welchem Kopf drin sind (ein wieder eingespieltes Paket zaehlt mit seinem letzten Kopf).
-# Gemerged wird im Ordner <Haupt-Checkout>\.claude\worktrees\lead-sammel, losgeloest (detached): Der Zweig bekommt seinen neuen Kopf erst
+# Gemerged wird im Ordner <Haupt-Checkout>\.claude\worktrees\lead-collect, losgeloest (detached): Der Zweig bekommt seinen neuen Kopf erst
 # per update-ref, wenn Merge und Nachtrag gelungen sind; scheitert ein Schritt, bleibt der Zweig, wie er war.
-# Ablage je Paket in .claude/sprint/belege/<sprint>/<paket>/: sammel-<kopf12>.json (Beleg des Einspielens) und sammel-text-<kopf12>.md
-# (Satz heute -> kuenftig der Leitung). Der Sammel-Zweig selbst hat den Ordner sammel.zweig (Paket-Namen haben keinen Punkt):
+# Ablage je Paket in .claude/sprint/belege/<sprint>/<paket>/: collect-<kopf12>.json (Beleg des Einspielens) und collect-text-<kopf12>.md
+# (Satz heute -> kuenftig der Leitung). Der Sammel-Zweig selbst hat den Ordner collect.branch (Paket-Namen haben keinen Punkt):
 # einspielen-<kopf12>.json mit Ziel main (scripts/lib/merge_record.ps1, die Einspiel-Sperre R13 liest jeden Ordner) und
 # request-<kopf12>.md (Text der Anfrage). Liegt dort ein Beleg mit Ziel main, ist der Sprint eingefroren: Es kommt kein Paket mehr
 # hinein, das noch nie eingespielt war; ein herausgenommenes darf repariert zurueck.
@@ -21,8 +21,8 @@
 . (Join-Path $PSScriptRoot 'sprint_evidence.ps1')
 . (Join-Path $PSScriptRoot 'merge_record.ps1')
 
-$SprintCollectDirName = 'sammel.zweig'
-$SprintCollectTrailerRx = '(?m)^Sammel-Paket: (?<sprint>s[0-9]{1,3})-(?<paket>[a-z0-9][a-z0-9-]{0,11}) (?<head>[0-9a-f]{40})\s*$'
+$SprintCollectDirName = 'collect.branch'
+$SprintCollectTrailerRx = '(?m)^Collect-Package: (?<sprint>s[0-9]{1,3})-(?<paket>[a-z0-9][a-z0-9-]{0,11}) (?<head>[0-9a-f]{40})\s*$'
 $SprintCollectNotCheckedRx = '^(Nicht geprüft|Nicht gelesen):'
 
 # $null, solange der Sprint vor collect.from_sprint liegt (alter Weg: je Paket eine Anfrage nach main); sonst der Grundname des Zweigs.
@@ -50,7 +50,7 @@ function Get-SprintCollectNextName([string]$Base, [object[]]$Branches) {
 }
 
 # Commits der ersten Eltern-Linie von $Tip seit $MainHead, aeltester zuerst. Packages: je Paket der letzte Kopf (Reihenfolge des ersten
-# Einspielens); Bad: Commits ohne Merge oder ohne Zeile Sammel-Paket.
+# Einspielens); Bad: Commits ohne Merge oder ohne Zeile Collect-Package.
 function Get-SprintCollectPackages([string]$Main, [string]$Tip, [string]$MainHead) {
     $raw = @(Invoke-SprintGit $Main @('log', '--first-parent', '--reverse', '--format=%H%x1f%P%x1f%B%x1e', $Tip, "^$MainHead")) -join "`n"
     $pk = [ordered]@{}; $bad = [System.Collections.Generic.List[string]]::new(); $all = [System.Collections.Generic.List[object]]::new()
@@ -66,8 +66,8 @@ function Get-SprintCollectPackages([string]$Main, [string]$Tip, [string]$MainHea
 }
 
 function Get-SprintCollectRecordDir([string]$Main, [string]$Sprint) { return (Get-SprintEvidenceDir $Main $Sprint $SprintCollectDirName) }
-function Get-SprintCollectEvidencePath([string]$Main, [string]$Sprint, [string]$Paket, [string]$Head, [string]$Kind = 'sammel') {
-    $ext = if ($Kind -ceq 'sammel-text') { 'md' } else { 'json' }
+function Get-SprintCollectEvidencePath([string]$Main, [string]$Sprint, [string]$Paket, [string]$Head, [string]$Kind = 'collect') {
+    $ext = if ($Kind -ceq 'collect-text') { 'md' } else { 'json' }
     return (Join-Path (Get-SprintEvidenceDir $Main $Sprint $Paket) "$Kind-$($Head.Substring(0, 12)).$ext")
 }
 
@@ -78,12 +78,12 @@ function Test-SprintCollectFrozen([string]$Main, [string]$Sprint) {
 }
 function Test-SprintCollectEverIn([string]$Main, [string]$Sprint, [string]$Paket) {
     $d = Get-SprintEvidenceDir $Main $Sprint $Paket
-    return ([System.IO.Directory]::Exists($d) -and @([System.IO.Directory]::GetFiles($d, 'sammel-*.json')).Count -gt 0)
+    return ([System.IO.Directory]::Exists($d) -and @([System.IO.Directory]::GetFiles($d, 'collect-*.json')).Count -gt 0)
 }
 
-# Ordner lead-sammel losgeloest auf $Commit; legt ihn an. Wirft, wenn er uncommittete Aenderungen hat: Dort arbeitet niemand von Hand.
+# Ordner lead-collect losgeloest auf $Commit; legt ihn an. Wirft, wenn er uncommittete Aenderungen hat: Dort arbeitet niemand von Hand.
 function Initialize-SprintCollectWorktree([string]$Main, [string]$Commit) {
-    $wt = [System.IO.Path]::GetFullPath((Join-Path $Main '.claude\worktrees\lead-sammel'))
+    $wt = [System.IO.Path]::GetFullPath((Join-Path $Main '.claude\worktrees\lead-collect'))
     $known = @(Invoke-SprintGit $Main @('worktree', 'list', '--porcelain') | Where-Object { "$_" -match '^worktree (.+)$' -and [System.IO.Path]::GetFullPath($Matches[1]) -eq $wt }).Count
     if (-not $known) {
         if ([System.IO.Directory]::Exists($wt)) { throw "Ordner $wt liegt da, ist aber kein Arbeitsordner von git: prüfen, dann entfernen." }
@@ -111,13 +111,14 @@ function Invoke-SprintCollectMerge([string]$Wt, [string]$Head, [string]$Message)
     # Ohne diese Pruefung meldete git "Already up to date" mit Exit 0, und ein Beleg zeigte auf einen Merge, den es nicht gibt.
     if (Test-SprintAncestor $Wt $Head $before) { return [pscustomobject]@{ Ok = $false; Commit = $null; Reason = "Kopf $($Head.Substring(0, 12)) ist schon enthalten"; Added = @() } }
     $out = @(& git -C $Wt merge -q --no-ff --log -m $Message $Head 2>&1 | ForEach-Object { "$_" })
-    if ($LASTEXITCODE -ne 0) {
+    $mergeExit = $LASTEXITCODE
+    if ($mergeExit -ne 0) {
         $conf = @(& git -C $Wt diff --name-only --diff-filter=U 2>$null)
-        $why = if ($conf.Count) { "Konflikt in $($conf -join ', ')" } else { "git merge Exit $LASTEXITCODE`: $(@($out | Select-Object -First 3) -join ' | ')" }
+        $why = if ($conf.Count) { "Konflikt in $($conf -join ', ')" } else { "git merge Exit $mergeExit`: $(@($out | Select-Object -First 3) -join ' | ')" }
         return (& $fail $why)
     }
     # Den Nachtrag nennt der Aufrufer Datei fuer Datei: Was ein Haken ausser neu erzeugten Katalogen hinterlaesst, faellt so auf, und
-    # -Sammel lehnt eine Datei ausserhalb jedes Briefs ohnehin ab (Punkt dateien).
+    # -Final lehnt eine Datei ausserhalb jedes Briefs ohnehin ab (Punkt dateien).
     $added = @()
     $dirty = @(& git -C $Wt status --porcelain 2>$null)
     if ($dirty.Count) {
@@ -132,7 +133,7 @@ function Invoke-SprintCollectMerge([string]$Wt, [string]$Head, [string]$Message)
 }
 
 function Get-SprintCollectMessage([string]$Sprint, [string]$Paket, [string]$Zweig, [string]$Head) {
-    return "Sammel: $Sprint-$Paket ($Zweig)`n`nSammel-Paket: $Sprint-$Paket $Head"
+    return "Collect: $Sprint-$Paket ($Zweig)`n`nCollect-Package: $Sprint-$Paket $Head"
 }
 
 # Pruefung des Sammel-Zweigs vor der Anfrage nach main. Ergebnis wie Test-SprintMerge: Results (Punkt, Ok, Grund, Note), Ok, Branch,
@@ -152,14 +153,14 @@ function Test-SprintCollect([string]$MainRoot, [string]$Sprint) {
     $mh = Get-SprintMainHead $main
     $o.MainHead = $mh.Head
     if (-not $mh.Head) { & $add 'main' 'weder origin/main noch main gefunden'; return (& $done) }
-    & $add 'main' $(if (-not (Test-SprintAncestor $main $mh.Head $o.Head)) { "$($o.Branch) enthält den Kopf von main ($($mh.Head.Substring(0, 12)), $($mh.Ref)) nicht; neu aufbauen: .\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Neu" })
+    & $add 'main' $(if (-not (Test-SprintAncestor $main $mh.Head $o.Head)) { "$($o.Branch) enthält den Kopf von main ($($mh.Head.Substring(0, 12)), $($mh.Ref)) nicht; neu aufbauen: .\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Rebuild" })
     $c = Get-SprintCollectPackages $main $o.Head $mh.Head
     $o.Packages = $c.Packages
     $foreign = @($c.All | Where-Object { $_.Sprint -cne $Sprint } | ForEach-Object { "$($_.Sprint)-$($_.Paket)" })
-    & $add 'kette' $(if ($c.Bad.Count) { "kein Skript-Merge (Zeile Sammel-Paket fehlt oder kein Merge): $(@($c.Bad | ForEach-Object { $_.Substring(0, 12) }) -join ', ')" } elseif ($foreign.Count) { "Paket eines anderen Sprints: $($foreign -join ', ')" })
+    & $add 'kette' $(if ($c.Bad.Count) { "kein Skript-Merge (Zeile Collect-Package fehlt oder kein Merge): $(@($c.Bad | ForEach-Object { $_.Substring(0, 12) }) -join ', ')" } elseif ($foreign.Count) { "Paket eines anderen Sprints: $($foreign -join ', ')" })
     if (-not $c.Packages.Count) { & $add 'pakete' 'kein Paket eingespielt'; return (& $done) }
     $miss = @(foreach ($p in $c.Packages) {
-            foreach ($k in 'sammel', 'sammel-text') { if (-not [System.IO.File]::Exists((Get-SprintCollectEvidencePath $main $Sprint $p.Paket $p.Head $k))) { "$($p.Paket) ($k-$($p.Head.Substring(0, 12)))" } }
+            foreach ($k in 'collect', 'collect-text') { if (-not [System.IO.File]::Exists((Get-SprintCollectEvidencePath $main $Sprint $p.Paket $p.Head $k))) { "$($p.Paket) ($k-$($p.Head.Substring(0, 12)))" } }
         })
     & $add 'pakete' $(if ($miss.Count) { "Beleg oder Text des Einspielens fehlt: $($miss -join ', ')" })
 
@@ -197,7 +198,7 @@ function Get-SprintCollectText([string]$MainRoot, [string]$Sprint, $Check) {
     $def = Get-SprintMainDef $main
     $L = [System.Collections.Generic.List[string]]::new()
     $in = @($Check.Packages | ForEach-Object Paket)
-    # Herausgenommen = einmal eingespielt, jetzt nicht drin und auch nicht selbst nach main gegangen (-Voraus).
+    # Herausgenommen = einmal eingespielt, jetzt nicht drin und auch nicht selbst nach main gegangen (-Ahead).
     $out = @((Read-SprintRegister $main $Sprint).pakete | Where-Object { $_ -and "$($_.paket)" -cnotin $in -and (Test-SprintCollectEverIn $main $Sprint "$($_.paket)") } |
             Where-Object { $h = "$((Get-SprintPackage $main $Sprint "$($_.paket)").Entry.branch)"; -not $h -or -not ($t = "$(& git -C $main rev-parse --verify --quiet "refs/heads/$h^{commit}" 2>$null)".Trim()) -or -not (Test-SprintAncestor $main $t $Check.MainHead) } |
             ForEach-Object { "$Sprint-$($_.paket)" })
@@ -209,7 +210,7 @@ function Get-SprintCollectText([string]$MainRoot, [string]$Sprint, $Check) {
         $L.Add(''); $L.Add("## $Sprint-$($p.Paket)"); $L.Add('')
         $L.Add("- Zweig $($ev.zweig), Kopf $($p.Head.Substring(0, 12)), im Sammel-Zweig als $($p.Merge.Substring(0, 12))")
         $L.Add('- Heute → künftig:')
-        foreach ($t in (Read-SprintText (Get-SprintCollectEvidencePath $main $Sprint $p.Paket $p.Head 'sammel-text')).TrimEnd("`n").Split("`n")) { $L.Add("  $t") }
+        foreach ($t in (Read-SprintText (Get-SprintCollectEvidencePath $main $Sprint $p.Paket $p.Head 'collect-text')).TrimEnd("`n").Split("`n")) { $L.Add("  $t") }
         $checks = @(Get-SprintCollectChecks $pk)
         $L.Add("- Prüfungen: $(if (-not $checks.Count) { 'keine Belege' })")
         foreach ($c in $checks) {

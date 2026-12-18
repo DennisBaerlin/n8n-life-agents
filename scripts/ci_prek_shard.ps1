@@ -116,6 +116,20 @@ $EnvSetupSec = 70
 # ihr Gewicht nicht; die echte Dauer meldet job-budget je Lauf.
 $StartupSec = 30
 $SecPerWeight = 0.41
+# prek fuehrt die Haken einer priority gemeinsam aus, die Gruppen nacheinander. Nur die Standard-Gruppe laeuft gleichzeitig (darauf beruht
+# SecPerWeight); ein Haken mit anderer priority laeuft allein, seine Zeit zaehlt voll (Gewicht / SecPerWeight im Richtwert). Zwei davon ab
+# $SerialHeavyMin s Gewicht kommen nie in denselben Teil, sonst addieren sich ihre vollen Zeiten (Teil mit zwei Haken: 100 s + 100 s hinter der Standard-Gruppe).
+$StandardPriority = 10
+$SerialHeavyMin = 20
+
+function Get-SerialIds([string]$ConfigPath) {
+    $prio = @{}; $id = $null
+    foreach ($l in [System.IO.File]::ReadLines($ConfigPath)) {
+        if ($l -match '^\s+- id:\s*(\S+)') { $id = $Matches[1]; $prio[$id] = 0 }   # ohne priority-Zeile gilt 0 (prek-Standard)
+        elseif ($id -and $l -match '^\s+priority:\s*(\d+)') { $prio[$id] = [int]$Matches[1] }
+    }
+    @($prio.Keys | Where-Object { $prio[$_] -ne $StandardPriority })
+}
 
 function Get-StageHooks([string]$Stage) {
     $json = Invoke-CiRetry -What "prek list ($Stage)" -Attempts 3 {
@@ -141,14 +155,22 @@ try {
     $manualIds = @($manualHooks | ForEach-Object { $_.id })
     $ids = @($commitIds) + @($manualIds)
     $envIds = @(@($commitHooks) + @($manualHooks) | Where-Object { $NoEnvLanguages -notcontains $_.language -or $AlsoNeedsEnv -contains $_.id } | ForEach-Object { $_.id })
-    $bins = @(for ($i = 0; $i -lt $n; $i++) { [pscustomobject]@{ Sum = 0; Ids = New-Object System.Collections.Generic.List[string] } })
-    $order = @(for ($i = 0; $i -lt $ids.Count; $i++) { [pscustomobject]@{ Id = $ids[$i]; Pos = $i; W = $(if ($Weight.ContainsKey($ids[$i])) { $Weight[$ids[$i]] } else { 2 }) } })
+    $bins = @(for ($i = 0; $i -lt $n; $i++) { [pscustomobject]@{ Sum = 0; Serial = 0; Ids = New-Object System.Collections.Generic.List[string] } })
+    $serialIds = @(Get-SerialIds (Join-Path (Get-Location) '.pre-commit-config.yaml'))
+    $order = @(for ($i = 0; $i -lt $ids.Count; $i++) {
+            $raw = $(if ($Weight.ContainsKey($ids[$i])) { $Weight[$ids[$i]] } else { 2 })
+            $ser = $serialIds -contains $ids[$i]
+            [pscustomobject]@{ Id = $ids[$i]; Pos = $i; Heavy = ($ser -and $raw -ge $SerialHeavyMin); W = $(if ($ser) { [int][math]::Ceiling($raw / $SecPerWeight) } else { $raw }) }
+        })
     # Teil 1 beginnt mit allen Haken, die eine Umgebung brauchen.
     foreach ($h in @($order | Where-Object { $envIds -contains $_.Id })) { $bins[0].Ids.Add($h.Id); $bins[0].Sum += $h.W }
     if ($envIds) { $bins[0].Sum += $EnvSetupSec }
     foreach ($h in (@($order | Where-Object { $envIds -notcontains $_.Id }) | Sort-Object @{ Expression = 'W'; Descending = $true }, Pos)) {
-        $b = $bins | Sort-Object Sum, { [array]::IndexOf($bins, $_) } | Select-Object -First 1
+        $cand = @($bins)
+        if ($h.Heavy -and @($bins | Where-Object { $_.Serial -eq 0 })) { $cand = @($bins | Where-Object { $_.Serial -eq 0 }) }
+        $b = $cand | Sort-Object Sum, { [array]::IndexOf($bins, $_) } | Select-Object -First 1
         $b.Ids.Add($h.Id); $b.Sum += $h.W
+        if ($h.Heavy) { $b.Serial++ }
     }
     # Im Teil wieder in der Reihenfolge der Konfiguration (die priority-Gruppen gelten weiter).
     $mineCommit = @($commitIds | Where-Object { $bins[$k - 1].Ids.Contains($_) })

@@ -404,6 +404,7 @@ function Get-SprintCloseUsage([string]$Main, [string]$Sprint, [datetime]$Since, 
 $SprintCloseAmountSkills = 'sprint-package', 'build-feature', 'review-plan', 'review-code'
 # Beispiel-Pfade (echte Dateien, doc_lint haelt sie aktuell): je Weg die CLAUDE.md der Ordner und die Regeln, deren paths: passen. Fach = beide Pfade zusammen, jede Datei einmal.
 $SprintCloseAmountLabels = @{ process = 'Prozess'; domain = 'Fach' }
+$SprintCloseStartLabels = @{ main_claude_md = 'Haupt-CLAUDE.md'; skill_descriptions = 'Skill-Beschreibungen'; agents = 'Agenten'; rules_without_paths = 'Regeln ohne Pfad'; memory = 'Gedächtnis'; start_hook = 'Start-Hook' }
 $SprintCloseAmountWays = [ordered]@{ process = @('scripts/dev/sprint_end_numbers.ps1'); domain = @('packages/finance/db/migrations/R__finance_views.sql', 'packages/finance/build/workflows/agent.finance.ps1') }
 
 function Format-SprintCloseBytes([long]$Value) { return $Value.ToString('#,0', [cultureinfo]::InvariantCulture).Replace(',', '.') }
@@ -451,17 +452,17 @@ function Get-SprintCloseRules([string]$Main) {
 # Start-Menge: was jede Session beim Start laedt. Teile mit Wert $null fehlen.
 function Get-SprintCloseStartAmount([string]$Main, $Rules, [string]$MemoryDir) {
     $parts = [ordered]@{}
-    $parts['Haupt-CLAUDE.md'] = Get-SprintCloseLfBytes (Join-Path $Main 'CLAUDE.md')
+    $parts['main_claude_md'] = Get-SprintCloseLfBytes (Join-Path $Main 'CLAUDE.md')
     $skills = @(foreach ($d in (Get-SprintCloseOrdinal ([string[]]@(if ([System.IO.Directory]::Exists((Join-Path $Main '.claude\skills'))) { [System.IO.Directory]::GetDirectories((Join-Path $Main '.claude\skills')) })))) { Get-SprintCloseDescriptionBytes (Join-Path $d 'SKILL.md') -SkipHidden })
-    $parts['Skill-Beschreibungen'] = $(if ([System.IO.Directory]::Exists((Join-Path $Main '.claude\skills'))) { [long]($skills | Measure-Object -Sum).Sum })
+    $parts['skill_descriptions'] = $(if ([System.IO.Directory]::Exists((Join-Path $Main '.claude\skills'))) { [long]($skills | Measure-Object -Sum).Sum })
     $agents = @(foreach ($f in (Get-SprintCloseFiles (Join-Path $Main '.claude\agents') '*.md')) { Get-SprintCloseDescriptionBytes $f })
-    $parts['Agenten'] = $(if ([System.IO.Directory]::Exists((Join-Path $Main '.claude\agents'))) { [long]($agents | Measure-Object -Sum).Sum })
-    $parts['Regeln ohne Pfad'] = $(if ([System.IO.Directory]::Exists((Join-Path $Main '.claude\rules'))) { [long](@($Rules | Where-Object { -not $_.Paths.Count }) | Measure-Object -Property Bytes -Sum).Sum })
-    $parts['Gedächtnis'] = $(if ($MemoryDir) { Get-SprintCloseLfBytes (Join-Path $MemoryDir 'MEMORY.md') })
+    $parts['agents'] = $(if ([System.IO.Directory]::Exists((Join-Path $Main '.claude\agents'))) { [long]($agents | Measure-Object -Sum).Sum })
+    $parts['rules_without_paths'] = $(if ([System.IO.Directory]::Exists((Join-Path $Main '.claude\rules'))) { [long](@($Rules | Where-Object { -not $_.Paths.Count }) | Measure-Object -Property Bytes -Sum).Sum })
+    $parts['memory'] = $(if ($MemoryDir) { Get-SprintCloseLfBytes (Join-Path $MemoryDir 'MEMORY.md') })
     # Der Text des Start-Hooks steht im Skript; ausgefuehrt wird er nicht.
     $hook = Read-SprintCloseText (Join-Path $Main '.claude\hooks\session_coordination.ps1')
     $m = [regex]::Match($hook, '\$ctx\s*=\s*''((?:[^'']|'''')*)''')
-    $parts['Start-Hook'] = $(if ($m.Success) { [long]$SprintCloseUtf8.GetByteCount($m.Groups[1].Value.Replace("''", "'")) })
+    $parts['start_hook'] = $(if ($m.Success) { [long]$SprintCloseUtf8.GetByteCount($m.Groups[1].Value.Replace("''", "'")) })
     $missing = @($parts.Keys | Where-Object { $null -eq $parts[$_] })
     return [pscustomobject]@{ Parts = $parts; Missing = $missing; Total = [long](@($parts.Values | Where-Object { $null -ne $_ }) | Measure-Object -Sum).Sum }
 }
@@ -540,8 +541,8 @@ function Get-SprintCloseAmounts([string]$Main, [string]$Sprint, $Previous, [stri
     $rules = @(Get-SprintCloseRules $Main)
     $start = Get-SprintCloseStartAmount $Main $rules $memory
     $missing = $start.Missing -join ', '
-    $words = @{ 'Gedächtnis' = 'nicht vorhanden'; 'Haupt-CLAUDE.md' = 'nicht vorhanden' }
-    $partText = @($start.Parts.Keys | ForEach-Object { "$_ $(if ($null -eq $start.Parts[$_]) { $(if ($words[$_]) { $words[$_] } else { 'nicht messbar' }) } else { Format-SprintCloseBytes $start.Parts[$_] })" }) -join ', '
+    $words = @{ memory = 'nicht vorhanden'; main_claude_md = 'nicht vorhanden' }
+    $partText = @($start.Parts.Keys | ForEach-Object { "$($SprintCloseStartLabels[$_]) $(if ($null -eq $start.Parts[$_]) { $(if ($words[$_]) { $words[$_] } else { 'nicht messbar' }) } else { Format-SprintCloseBytes $start.Parts[$_] })" }) -join ', '
     $prevStart = if ($Previous) { $Previous.start_bytes }
     $comparable = $null -ne $prevStart -and "$($Previous.start_missing)" -ceq $missing
     $change = if ($null -eq $prevStart) { 'erster Wert' } elseif (-not $comparable) { 'Vorwert nicht vergleichbar (ein anderer Teil fehlte oder fehlt)' } else { Get-SprintCloseChangeText $prevStart $start.Total }
@@ -549,11 +550,12 @@ function Get-SprintCloseAmounts([string]$Main, [string]$Sprint, $Previous, [stri
 
     $briefs = @(Get-SprintCloseFiles (Join-Path $Main ".claude\plans\$Sprint") 'brief-*.md' | ForEach-Object { Get-SprintCloseLfBytes $_ })
     $json = [ordered]@{ start_bytes = $start.Total; start_missing = $missing; package_process_bytes = $null; package_domain_bytes = $null }
+    $skillBytes = 0L; $lost = @()
+    foreach ($s in $SprintCloseAmountSkills) { $b = Get-SprintCloseLfBytes (Join-Path $Main ".claude\skills\$s\SKILL.md"); if ($null -eq $b) { $lost += $s } else { $skillBytes += $b } }
     if (-not $briefs.Count) { $lines.Add('Menge je Paket: nicht messbar (kein Brief dieses Sprints)') }
+    elseif ($lost.Count) { $lines.Add("Menge je Paket: nicht messbar (Skill nicht gefunden: $($lost -join ', '))") }
     else {
         $briefMean = [long][math]::Round(($briefs | Measure-Object -Average).Average)
-        $skillBytes = 0L; $lost = @()
-        foreach ($s in $SprintCloseAmountSkills) { $b = Get-SprintCloseLfBytes (Join-Path $Main ".claude\skills\$s\SKILL.md"); if ($null -eq $b) { $lost += $s } else { $skillBytes += $b } }
         $texts = @()
         foreach ($way in $SprintCloseAmountWays.Keys) {
             $value = $start.Total + $briefMean + $skillBytes + (Get-SprintCloseFolderBytes $Main $rules $SprintCloseAmountWays[$way])
@@ -563,7 +565,7 @@ function Get-SprintCloseAmounts([string]$Main, [string]$Sprint, $Previous, [stri
             $texts += "$($SprintCloseAmountLabels[$way]) $(Format-SprintCloseBytes $value) Byte ($(if (-not $comparable -and $null -ne $prevStart) { 'Vorwert nicht vergleichbar' } else { Get-SprintCloseChangeText $old $value }))"
         }
         $lines.Add("Menge je Paket: $($texts -join ', ')")
-        $lines.Add("Annahmen Menge je Paket: Start-Menge + Mittel von $(Get-SprintCloseCountText $briefs.Count 'Brief' 'Briefen') des Sprints ($(Format-SprintCloseBytes $briefMean) Byte) + Skills $($SprintCloseAmountSkills -join ', ')$(if ($lost) { " (nicht gefunden: $($lost -join ', '))" }) + CLAUDE.md der Ordner und Regeln mit passendem paths:; Prozess = scripts/dev/*.ps1, Fach = packages/finance/db/*.sql und packages/finance/build/*.ps1 zusammen")
+        $lines.Add("Annahmen Menge je Paket: Start-Menge + Mittel von $(Get-SprintCloseCountText $briefs.Count 'Brief' 'Briefen') des Sprints ($(Format-SprintCloseBytes $briefMean) Byte) + Skills $($SprintCloseAmountSkills -join ', ') + CLAUDE.md der Ordner und Regeln mit passendem paths:; Prozess = scripts/dev/*.ps1, Fach = packages/finance/db/*.sql und packages/finance/build/*.ps1 zusammen")
     }
 
     $notes = Get-SprintCloseNoteStats $Main $memory

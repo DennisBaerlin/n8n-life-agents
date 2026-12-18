@@ -478,6 +478,10 @@ try {
     Remove-Item (Join-Path $script:box '.claude\skills') -Recurse -Force; Set-BoxFile '.local\BACKLOG.md' ''
     $r = Invoke-Numbers -NoFetch
     Check 'Ordner der Skills fehlt: nicht messbar statt 0; leeres Backlog: 0 Zeilen' ((Get-Line $r 'Start-Menge*') -like '*Skill-Beschreibungen nicht messbar*' -and (Get-Line $r 'Notizen*') -like '*Backlog 0 Zeilen*') "($(Get-Line $r 'Start-Menge*'))"
+    New-AmountBox -Previous @{ v = 1; sprint = 's98'; start_bytes = $start; start_missing = ''; package_process_bytes = 1; package_domain_bytes = 1 }
+    Remove-Item (Join-Path $script:box '.claude\skills\review-code') -Recurse -Force
+    $r = Invoke-Numbers -NoFetch
+    Check 'Skill fehlt: Menge je Paket nicht messbar, kein Vergleich mit dem Vorwert' ((Get-Line $r 'Menge je Paket*') -like '*nicht messbar*Skill nicht gefunden: review-code*' -and (Get-Line $r 'Menge je Paket*') -notlike '*vorher*') "($(Get-Line $r 'Menge je Paket*'))"
 
     Write-Host 'Verbrauch je Paket (erfundene Protokolle):'
     function New-UsageBox([string]$StateOfB = 'laeuft') {

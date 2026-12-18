@@ -3,6 +3,8 @@
 # fuer die Aufgabenart, Dateien mit Satz zum Besitz, Satz zur geschuetzten Zone, Modell und Denkstufe der Rolle, Nachschau-Punkt
 # (review_point der Ablauf-Datei; fehlt er oder ist er keine positive Zahl, kein Brief). Das Paket steht danach
 # als "bereit" im Register; Abzweig und Container fuellt erst scripts/dev/sprint_slot.ps1 -Belegen ein.
+# Wortlaut, Aufgabe und Weg stehen nur im Maschinenteil (version 2); der Text verweist darauf. Ein Brief mit version 1 traegt sie
+# noch im Text, bleibt lesbar und behaelt seine Form (Neuschreiben, Belegen, -Extend).
 # Nur die angemeldete Sprint-Leitung (scripts/dev/sprint_lead.ps1). Aufbau, Ort und Maschinenteil: scripts/lib/sprint_start.ps1.
 # Einen eigenen Brief im Zustand bereit schreibt ein erneuter Aufruf neu; einen belegten oder einen, den das Register nicht kennt, nie.
 # -Extend -Paket p -Dateien '<a>,<b>': ergaenzt die Dateien eines offenen Pakets (belegt, laeuft oder fertig mit vorbereiteter, noch
@@ -36,7 +38,9 @@ try {
         $lead = Get-SprintLeadFor $main $SessionId
         # Pakete mit vorbereiteter Anfrage: Bezug der Einspielen-Zeile ist "<sprint>-<paket> <kopf12>" (scripts/dev/sprint_merge.ps1).
         $rx = '^' + [regex]::Escape("$($lead.sprint)-") + '(?<p>[a-z0-9][a-z0-9-]{0,11}) [0-9a-f]{12}\z'
-        $prepared = @(Get-SprintCloseDiary $main 3>$null | Where-Object { $_.Art -ceq 'Einspielen' -and $_.Bezug -cmatch $rx } | ForEach-Object { [regex]::Match($_.Bezug, $rx).Groups['p'].Value } | Select-Object -Unique)
+        # Nach dem Sprint-Ende-Neubeginn des Tagebuchs steht die Zeile im Archiv des Sprints.
+        $rows = @(Get-SprintCloseDiary $main 3>$null) + @(foreach ($f in @(Get-JournalArchived $main $lead.sprint)) { Get-SprintCloseDiary $main $f 3>$null })
+        $prepared = @($rows | Where-Object { $_.Art -ceq 'Einspielen' -and $_.Bezug -cmatch $rx } | ForEach-Object { [regex]::Match($_.Bezug, $rx).Groups['p'].Value } | Select-Object -Unique)
         $x = Expand-SprintBrief -MainRoot $MainRoot -SessionId $SessionId -Paket $Paket -Files @($Dateien) -Prepared $prepared -ProcessFile $ProcessFile
         # Select-Object -First beendet das Skript an der ersten Ausgabezeile still: erst die Zeile schreiben, dann ausgeben.
         $row = $false; $lost = ''

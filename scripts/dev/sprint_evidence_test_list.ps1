@@ -173,25 +173,25 @@ try {
     $ulRep = New-FindingReport $ul2 @("- code-check · $($Guide):4 · neu · kürzen") 1
     $ulJson = Get-EvidenceFile 'ul' "code-$ul2"
     $mutex = [System.Threading.Mutex]::new($false, (Get-SprintLockName $diary))
-    $held = $false; $lock = $null; $proc = $null; $ulOut = ''; $ulCode = -1
+    $held = $false; $lock = $null; $ulProc = $null; $ulOut = ''; $ulCode = -1
     try {
         $held = $mutex.WaitOne(10000)
         $psi = [System.Diagnostics.ProcessStartInfo]::new($Exe)
         foreach ($a in @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'sprint_evidence.ps1'), '-Sprint', $S, '-Paket', 'ul', '-Pruefung', 'code', '-Bericht', $ulRep, '-MainRoot', $sandbox)) { $psi.ArgumentList.Add($a) }
         $psi.WorkingDirectory = $wt; $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-        $proc = [System.Diagnostics.Process]::Start($psi)
-        $outTask = $proc.StandardOutput.ReadToEndAsync(); $errTask = $proc.StandardError.ReadToEndAsync()
+        $ulProc = [System.Diagnostics.Process]::Start($psi)
+        $outTask = $ulProc.StandardOutput.ReadToEndAsync(); $errTask = $ulProc.StandardError.ReadToEndAsync()
         $until = [DateTime]::UtcNow.AddSeconds(25)
-        while ($held -and -not [IO.File]::Exists($ulJson) -and -not $proc.HasExited -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 5 }
+        while ($held -and -not [IO.File]::Exists($ulJson) -and -not $ulProc.HasExited -and [DateTime]::UtcNow -lt $until) { Start-Sleep -Milliseconds 5 }
         if ($held -and [IO.File]::Exists($ulJson)) { $lock = [IO.File]::Open($backlog, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None) }
         if ($held) { $mutex.ReleaseMutex(); $held = $false }
-        if (-not $proc.WaitForExit(60000)) { $proc.Kill() }
-        $ulOut = $outTask.Result + $errTask.Result; $ulCode = $proc.ExitCode
+        if (-not $ulProc.WaitForExit(60000)) { $ulProc.Kill() }
+        $ulOut = $outTask.Result + $errTask.Result; $ulCode = $ulProc.ExitCode
     } finally {
         if ($lock) { $lock.Dispose() }
         if ($held) { $mutex.ReleaseMutex() }
         $mutex.Dispose()
-        if ($proc) { $proc.Dispose() }
+        if ($ulProc) { $ulProc.Dispose() }
     }
     # Gegenprobe im selben Fall: Ist die Liste wieder lesbar, steht der Hinweis nicht da und der Eintrag der Vorrunde zaehlt.
     $again = Invoke-Cli 'sprint_evidence' @('-Sprint', $S, '-Paket', 'ul', '-Pruefung', 'code', '-Bericht', $ulRep, '-MainRoot', $sandbox) $wt

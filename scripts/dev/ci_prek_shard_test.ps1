@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Selbsttest von scripts/ci_prek_shard.ps1: die Teile 1..n zusammen sind genau die Commit- und Voll-Haken (jeder einmal), kein Teil leer,
 # jeder Haken der Stufe manual laeuft in einem Teil oder in dem Job, den $Elsewhere nennt, ein ungueltiger Teil wirft. Dazu: Haken mit eigener Umgebung in Teil 1,
 # kein --dry-run, -Fingerprint folgt dem Inhalt von PREK_HOME. Braucht prek im PATH; startet keinen Haken.
@@ -43,14 +43,14 @@ $listed = @(foreach ($stage in 'pre-commit', 'manual') {
     })
 # Jeder Haken, der einen Test startet (entry: ... *_test.ps1), hat ein Gewicht in der Tabelle des Skripts: ohne Eintrag zaehlt er 2 und die
 # Verteilung sieht ihn nicht. Gepruft wird nur, dass der Eintrag da ist, nicht dass die Zahl stimmt; die Zahl wird nur durch neues
-# Messen richtig. Erkannt wird nur ein einzeiliger entry mit dem Wortlaut _test.ps1 (kein mehrzeiliger entry, kein Test ueber args).
+# Messen richtig. Erkannt wird nur ein einzeiliger entry mit dem Wortlaut _test.ps1 oder _test_<teil>.ps1 (kein mehrzeiliger entry, kein Test ueber args).
 # Haken aus $Elsewhere laufen in einem eigenen Job und brauchen keins.
 function Get-UnweightedTestHooks([string]$ConfigText, [string[]]$HookIds, $WeightTable, [string[]]$Skip) {
     $found = @()
     foreach ($b in ([regex]::Split($ConfigText, '(?m)^\s+- id:\s*') | Select-Object -Skip 1)) {
         $id = ($b -split "\r?\n", 2)[0].Trim()
         $entry = [regex]::Match($b, '(?m)^\s+entry:\s*(.+)$').Groups[1].Value
-        if ($HookIds -contains $id -and $Skip -notcontains $id -and $entry -match '_test\.ps1' -and -not $WeightTable.ContainsKey($id)) { $found += $id }
+        if ($HookIds -contains $id -and $Skip -notcontains $id -and $entry -match '_test(_[a-z_]+)?\.ps1' -and -not $WeightTable.ContainsKey($id)) { $found += $id }
     }
     return @($found | Select-Object -Unique)
 }
@@ -61,10 +61,11 @@ Check 'die Tabelle der Gewichte ist lesbar und nicht leer' ($wt.Count -ge 50) "$
 $noWeight = Get-UnweightedTestHooks $cfg $listedIds $wt $skipIds
 Check 'jeder Haken, der einen Test startet, hat ein Gewicht' (-not $noWeight) ($noWeight -join ',')
 # Gegenprobe: dieselbe Pruefung muss einen erfundenen Test-Haken ohne Gewicht finden, und mit Gewicht nicht mehr.
-$fakeCfg = $cfg + "`n      - id: zz-fake-test`n        stages: [manual]`n        entry: pwsh -NoProfile -File scripts/dev/zz_fake_test.ps1`n"
-$fakeIds = $listedIds + 'zz-fake-test'
+$fakeCfg = $cfg + "`n      - id: zz-fake-test`n        stages: [manual]`n        entry: pwsh -NoProfile -File scripts/dev/zz_fake_test.ps1`n      - id: zz-fake-test-part`n        stages: [manual]`n        entry: pwsh -NoProfile -File scripts/dev/zz_fake_test_part.ps1`n"
+$fakeIds = $listedIds + 'zz-fake-test' + 'zz-fake-test-part'
 Check 'Gegenprobe: ein erfundener Test-Haken ohne Gewicht wird gefunden' ((Get-UnweightedTestHooks $fakeCfg $fakeIds $wt $skipIds) -contains 'zz-fake-test') ''
 $wt2 = $wt.Clone(); $wt2['zz-fake-test'] = 5
+Check 'Gegenprobe: ein erfundener Test-Haken mit Teil-Namen (_test_<teil>.ps1) ohne Gewicht wird gefunden' ((Get-UnweightedTestHooks $fakeCfg $fakeIds $wt $skipIds) -contains 'zz-fake-test-part') ''
 Check 'Gegenprobe: derselbe Haken mit Gewicht wird nicht gemeldet' ((Get-UnweightedTestHooks $fakeCfg $fakeIds $wt2 $skipIds) -notcontains 'zz-fake-test') ''
 $someTest = @($wt.Keys | Where-Object { $_ -match '-test$' -and $_ -in $listedIds } | Select-Object -First 1)[0]
 $wt3 = $wt.Clone(); $wt3.Remove($someTest)

@@ -237,6 +237,19 @@ Sag „ja“ | oder ‚nein‘,  zwei Leerzeichen: nie kürzen.
     $r = Invoke-DiaryCheck $m
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'belege/s5/hh/') 'archiv_ohne_archiviertes_tagebuch_wieder_gemeldet'
 
+    # -NurEinmal: Eine Zeile, die schon im archivierten Tagebuch ihres Sprints steht, wird nach dem Neubeginn nicht noch einmal geschrieben.
+    $m = New-Main 'archiv_einmal'
+    $null = Add-JournalLine $m 'Einspielen' 's5-hh 0123456789ab' 'erfunden'
+    $archDir = Join-Path $m '.local\sprint-archive\s5'
+    $null = New-Item -ItemType Directory -Force $archDir
+    Move-Item -LiteralPath (Get-Diary $m) -Destination (Join-Path $archDir 'tagebuch.md')
+    $r = Add-JournalLine $m 'Einspielen' 's5-hh 0123456789ab' 'erfunden' -NurEinmal
+    Assert-That ($null -eq $r -and @(Get-Rows $m).Count -eq 0) 'archiv_nur_einmal_schreibt_archivierte_zeile_nicht_noch_einmal'
+    $null = Add-JournalLine $m 'Einspielen' 's5-hh 0123456789ab' 'erfunden'
+    $null = Add-JournalLine $m 'Einspielen' 's5-hh ba9876543210' 'erfunden' -NurEinmal
+    $null = Add-JournalLine $m 'Einspielen' 's6-hh 0123456789ab' 'erfunden' -NurEinmal
+    Assert-That (@(Get-Rows $m).Count -eq 3) 'archiv_nur_einmal_schreibt_andere_zeilen_und_ohne_schalter_immer'
+
     # Ein Ordner am Ort des Tagebuchs: Ein Schreibfehler trifft jede Datei und bricht beim ersten Mal ab.
     $m = New-Main 'zu'
     Add-Evidence $m 's5' 'gg' "code-$('a' * 40)" (New-Code 'a')

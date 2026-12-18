@@ -7,6 +7,7 @@
 #     Test, und jeder Fall prueft Tor + Verteiler + diesen Waechter (Pflicht-Nachweis: kein Sperr-Fall faellt am Tor durch).
 #   HOOK_VIA_GATE=0: direkt pwsh -File <hook>, zur Eingrenzung eines Fehlers.
 # HOOK_GATE_SOURCE ersetzt das Tor (Gegenprobe in scripts/dev/guard_gate_test.ps1).
+# Invoke-HookCases wertet Folgen unabhaengiger Faelle gleichzeitig aus; nur fuer Folgen, in denen kein Fall den Zustand aendert, den ein anderer liest.
 $script:HookSourceDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\.claude\hooks')).Path
 $script:HookGateAnnounced = $false
 
@@ -64,6 +65,46 @@ function Invoke-InOemConsole([scriptblock]$Body) {
     try { [Console]::InputEncoding = [System.Text.Encoding]::GetEncoding(850); return (& $Body) } finally { [Console]::InputEncoding = $prev }
 }
 
+function Write-HookGateNote {
+    if (-not (Test-HookViaGate) -or $script:HookGateAnnounced) { return }
+    Write-Host '  (Hook-Weg: guard_gate.sh -> lib/guard_dispatch.ps1)'
+    $script:HookGateAnnounced = $true
+}
+
+# Wertet voneinander unabhaengige Faelle gleichzeitig aus und liefert die Ergebnisse in der Reihenfolge von $Cases. Fuer Folgen von
+# Hook-Aufrufen, in denen kein Fall den Zustand aendert, den ein anderer liest (Dateien, Stempel, git); vor jedem Zustandswechsel
+# des Tests ist die Folge fertig auszuwerten. $Run ist ein Skriptblock param($Case, $Context) -> Ergebnis; er laeuft in einem eigenen
+# Runspace, der hook_runner.ps1 selbst laedt (Funktionen und $script:-Werte der Aufrufer-Sitzung kommen nicht mit) und nur ueber
+# $Context (Hashtable, nur lesen) an Werte des Aufrufers kommt. GIT_OPTIONAL_LOCKS=0: Auch lesende git-Befehle der Hooks
+# (status, diff) wuerden sonst die Index-Sperre anfassen und einen gleichzeitigen Fall stoeren. Ein Fehler in einem Fall bricht ab.
+function Invoke-HookCases {
+    param([object[]]$Cases, [scriptblock]$Run, [hashtable]$Context = @{}, [int]$Throttle = 3)
+    Write-HookGateNote
+    if ($Cases.Count -lt 2 -or $Throttle -lt 2) { return @($Cases | ForEach-Object { & $Run $_ $Context }) }
+    $i = 0
+    $items = @(foreach ($c in $Cases) { [pscustomobject]@{ I = $i++; C = $c } })
+    $runner = Join-Path $PSScriptRoot 'hook_runner.ps1'
+    $text = $Run.ToString()
+    $prev = $env:GIT_OPTIONAL_LOCKS
+    $env:GIT_OPTIONAL_LOCKS = '0'
+    try {
+        $raw = @($items | ForEach-Object -ThrottleLimit $Throttle -Parallel {
+                $item = $_
+                $loader = $using:runner
+                . $loader
+                $script:HookGateAnnounced = $true
+                $sb = [scriptblock]::Create($using:text)
+                try { [pscustomobject]@{ I = $item.I; R = (. $sb $item.C $using:Context) } } catch { [pscustomobject]@{ I = $item.I; Err = $_.Exception.Message } }
+            })
+    } finally {
+        if ($null -eq $prev) { Remove-Item Env:GIT_OPTIONAL_LOCKS -ErrorAction SilentlyContinue } else { $env:GIT_OPTIONAL_LOCKS = $prev }
+    }
+    $bad = @($raw | Where-Object { $_.Err })
+    if ($bad.Count) { throw "Invoke-HookCases: Fall $($bad[0].I) scheiterte: $($bad[0].Err)" }
+    if ($raw.Count -ne $items.Count) { throw "Invoke-HookCases: $($raw.Count) Ergebnisse fuer $($items.Count) Faelle" }
+    return @($raw | Sort-Object I | ForEach-Object { $_.R })
+}
+
 # Startet den Hook und liefert stdout. $Tool waehlt im Tor-Weg den Modus (Edit/Write/NotebookEdit = edit, sonst shell).
 function Invoke-HookProcess {
     param([string]$Hook, [string]$Payload, [string]$Tool = '', [hashtable]$Env = @{}, [string]$WorkingDirectory = '', [switch]$RemoveGitEnv)
@@ -71,7 +112,7 @@ function Invoke-HookProcess {
     $hooksDir = Split-Path $Hook -Parent
     $name = [System.IO.Path]::GetFileNameWithoutExtension($Hook)
     if ((Test-HookViaGate) -and ((Get-GateGuardNames $hooksDir) -contains $name)) {
-        if (-not $script:HookGateAnnounced) { Write-Host '  (Hook-Weg: guard_gate.sh -> lib/guard_dispatch.ps1)'; $script:HookGateAnnounced = $true }
+        Write-HookGateNote
         $mode = if ($Tool -in @('Edit', 'Write', 'NotebookEdit')) { 'edit' } else { 'shell' }
         $psi.FileName = Get-GitBash
         $psi.Arguments = "-c `"source '$((Join-Path $hooksDir 'guard_gate.sh').Replace('\', '/'))' $mode`""

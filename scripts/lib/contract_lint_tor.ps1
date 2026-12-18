@@ -51,8 +51,19 @@ function Get-ResetServiceIssues([string]$Pkg, $Services) {
     return , $out
 }
 
-# docker in Befehls-Stellung (Zeilenanfang, nach ; & | ( { =, optional hinter &) oder als Ziel von Invoke-<irgendwas> / Invoke-*Docker*.
-$script:torDockerCall = '(?:(?:^|[;&|({=])\s*(?:&\s*)?docker(?:\.exe)?(?=[\s@(])|\bInvoke-\w+\s+[''"]?docker(?:\.exe)?[''"]?(?=[\s@(])|\bInvoke-\w*Docker\w*(?=[\s@(]))'
+# docker oder Invoke-<x> docker / Invoke-*Docker* in Befehls-Stellung (Zeilenanfang, nach ; & | ( { =, optional hinter &); Text in einem String davor zaehlt nicht.
+$script:torDockerCall = '(?:^|[;&|({=])\s*(?:&\s*)?(?:docker(?:\.exe)?(?=[\s@(])|Invoke-\w+\s+[''"]?docker(?:\.exe)?[''"]?(?=[\s@(])|Invoke-\w*Docker\w*(?=[\s@(]))'
+# Steht Zeichen $Idx der PowerShell-Zeile in einem "..."- oder '...'-Text (Backtick und doppeltes '' maskieren)?
+function Test-TorInString([string]$Line, [int]$Idx) {
+    $q = ''
+    for ($i = 0; $i -lt $Idx; $i++) {
+        $ch = $Line[$i]
+        if ($q -eq '"') { if ($ch -eq '`') { $i++ } elseif ($ch -eq '"') { $q = '' } }
+        elseif ($q -eq "'") { if ($ch -eq "'") { $q = '' } }
+        elseif ($ch -eq '"' -or $ch -eq "'") { $q = [string]$ch }
+    }
+    return ($q -ne '')
+}
 function Get-BroadDockerWord([string]$Args1) {
     if ($Args1 -match '(?<![\w-])prune(?![\w-])') { return 'prune' }
     if ($Args1 -match '(?<![\w-])(rm|rmi|kill|stop|down)(?![\w-])' -and $Args1 -match '(?<![\w-])(--all|-a|-aq|-qa)(?![\w-])') { return $Matches[1] }
@@ -72,7 +83,7 @@ function Get-ScriptDockerBroadIssues([string]$Rel, [string]$Text) {
         $no++
         if ($ln -match '^\s*#') { continue }
         $c = [regex]::Match($ln, $script:torDockerCall)
-        if (-not $c.Success) { continue }
+        if (-not $c.Success -or (Test-TorInString $ln $c.Index)) { continue }
         $b = Get-BroadDockerWord $ln.Substring($c.Index)
         if ($b) { $out.Add("DOCKER-SCRIPTS: ${Rel}:$no -- docker mit '$b' trifft fremde Container; eigene Objekte einzeln per Name (scripts/dev/docker_cleanup.ps1).") }
     }
@@ -146,6 +157,7 @@ foreach ($sa in @(
     @{ n = '778 git worktree prune';         t = "  git -C `$d worktree prune`n  git fetch --prune origin`n";      want = 0 },
     @{ n = '778 Kommentar';                  t = "  # nie docker system prune`n";                                 want = 0 },
     @{ n = '778 Text im String';             t = "  `$t = `"  docker system prune -f`"`n";                         want = 0 },
+    @{ n = '778 Aufruf als String-Text';    t = "  `$t = `"Invoke-Native docker @('system', 'prune')`"`n";    want = 0 },
     @{ n = '778 Text in Ausgabe';            t = "  Write-Host 'nie docker prune oder --all'`n";                  want = 0 })) {
     $got = (Get-ScriptDockerBroadIssues $(if ($sa.r) { $sa.r } else { 'x.ps1' }) $sa.t).Count
     if ($got -ne $sa.want) { $errors.Add("DOCKER-SCRIPTS SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 49 ist defekt.") }

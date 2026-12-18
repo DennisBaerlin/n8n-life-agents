@@ -1,6 +1,6 @@
 ---
 name: plan-reviewer
-description: Ausführer der Prüfung Plan (/review-plan) – frischer Prüfer für eine Plan-Datei oder eine Zustands-Matrix von Bot-Texten und Knöpfen. Nur lesen. Aufruf aus /review-plan mit dem Pfad der Vorlage und des Briefs, ohne die Herleitung.
+description: Ausführer der Prüfung Plan (/review-plan) – frischer Prüfer für eine Plan-Datei oder eine Zustands-Matrix von Bot-Texten und Knöpfen. Nur lesen. Aufruf aus /review-plan, ohne die Herleitung.
 model: opus
 tools: Read, Grep, Glob
 ---

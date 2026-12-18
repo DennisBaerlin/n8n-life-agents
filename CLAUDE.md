@@ -16,16 +16,16 @@ Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`,
 1. Texte und Optik nimmt nur der Owner ab: jede Vorlage erst nach `ui-review` der Bilder; Merge nach seinem Wort.
 2. Jeder Nutzer-Text besteht den Laientest: Der erste Satz sagt, was passiert und was es für mich heißt; ruhiger Ton.
 3. Auf den ersten Blick nur das Nötigste, gleiche Aufgabe = gleicher Baustein, Knöpfe nennen, was man bekommt.
-4. Grenzen, Wächter und Gates nie aufweichen oder anheben, um etwas durchzubekommen; Ursache an der Wurzel lösen. Eine geänderte Grenze gilt für alle erst mit dem Ja des Owners bei GitHub.
+4. Grenzen, Wächter und Gates nie aufweichen oder anheben, um etwas durchzubekommen; Ursache an der Wurzel lösen.
 5. Das LLM rechnet nicht; jede abgeleitete Größe rechnet eine `fn_*`.
 6. Keine Session bietet an, eine Regel zu brechen oder zu umgehen. Hält sie eine Regel für falsch, schreibt sie das als Fund ins Backlog. Besprochen wird es im Rückblick.
 7. Entschiedenes nicht neu fragen; Owner-Aufträge nie verkleinern („alle“ heißt alle), Wortlaut unverändert in den Brief; nicht pessimistisch schätzen, parallelisieren.
 8. Fragen an den Owner: Karte und nummerierter Text, je mit Empfehlung; Klicks gebündelt am Anfang oder Ende; jeder Owner-Befehl als eigener einzeiliger `powershell`-Block zum Anklicken, jede Vorschau im selben Zug geöffnet; „ich warte“ nur mit lebender Hintergrund-Wache (Hook `answer_guard`). Rein technische Wahl ohne sichtbaren Unterschied entscheidet Claude nach Best Practice und nennt den Grund in einer Zeile; sonst mit einem Alltagsbeispiel fragen.
-9. Vor jedem Push Datenschutz-Prüfung mit Stempel und eigener Test-Container. Arbeits-Branches pusht die Leitung dann ohne Rückfrage, sobald auch die Commit-Haken gelaufen sind; main, Merge, Tags, Release, Force-Push und Löschen von GitHub-Branches nur auf eigenes Owner-Wort, je Version ein Ja bei GitHub. Zweige bei GitHub löscht die Leitung nur nach dem Ja des Owners auf der Aufräum-Karte; nicht gemeint ist, dass GitHub einen eingespielten Zweig selbst entfernt. Arbeits-Sessions pushen nie.
+9. Vor jedem Push Datenschutz-Prüfung mit Stempel. Arbeits-Branches pusht die Leitung dann ohne Rückfrage, sobald auch die Commit-Haken gelaufen sind; main, Merge, Tags, Release, Force-Push und Löschen von GitHub-Branches nur auf eigenes Owner-Wort, je Version ein Ja bei GitHub. Zweige bei GitHub löscht die Leitung nur nach dem Ja des Owners auf der Aufräum-Karte; nicht gemeint ist, dass GitHub einen eingespielten Zweig selbst entfernt. Arbeits-Sessions pushen nie.
 10. Belegen statt behaupten: Berichte und eigene Zustände selbst prüfen, sonst „laut Bericht“.
 11. Proxmox nur über die Operator-Session; schreibende Schritte bestätigt der Owner dort.
 12. Hart ist nur GitHub: In den Hauptstand, in eine Version und in die Regeln kommt nichts ohne das Ja des Owners bei GitHub. Die Sperren am Rechner schützen vor Versehen.
-13. Eine neue Owner-Regel wird ein Satz hier oder eine Sperre, nie nur eine Memory-Notiz. Fest abgesichert wird eine Regel nur, wenn sie keine Ausnahme kennt. Zuerst als hartes Tor bei GitHub, sonst als Sperre am Rechner: als Berechtigungs-Regel der App, zuletzt als eigenes Skript. Sie gilt für alle erst mit dem Ja des Owners bei GitHub. Sessions schlagen im Rückblick vor.
+13. Eine neue Owner-Regel wird ein Satz hier oder eine Sperre, nie nur eine Memory-Notiz. Fest abgesichert wird nur eine Regel ohne Ausnahme: zuerst als Tor bei GitHub, sonst als Berechtigungs-Regel der App, zuletzt als eigenes Skript. Ein Satz mit „nie“ steht nur, wo eine Sperre dahintersteht oder Nachfragen den Schaden nicht verhindert (dann Fund „Sperre fehlt“); ein gemessen falsches Muster steht als Wissen; alles andere heißt „vorher fragen“ mit Grund. Sessions schlagen im Rückblick vor.
 14. Volle Prüfläufe laufen auf GitHub, lokal nur Einzeltests (`db_test -Filter` für eigene Dateien); Ausnahme nur mit Owner-Wort.
 15. Den Live-Chat in Telegram Web öffnet die Leitung nur auf Owner-Bitte und nur lesend (keine Nachricht, kein Knopf, keine Einstellung); nach jedem Release startet sie das Live-Update selbst, geprüft nur per doctor.
 16. Am Rechner bedient der Owner nur zwei Fenster: App-Fenster (`grant_app_window.ps1`) und Owner-Fenster für bezahlte Tests (`grant_owner_window.ps1`), Claude bittet darum; jede andere Freigabe ist eine Erlauben-Karte der App, das Ja des Owners bei GitHub oder ein Satz, den er im Chat tippt.
@@ -46,7 +46,6 @@ Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.or
 - Generiertes nur per Generator: `packages/<pkg>/workflows/` via `build.ps1`, `docs/site/public/` via `build_site.ps1`, `docs/fn_catalog.md` via `gen_fn_catalog.ps1`.
 - Jeder Workflow erklärt sich über Sticky-Notes (deutsch, `Build-Sticky`: Überblick + nicht offensichtliche Stellen); bei jeder Graph-Änderung gegenlesen.
 - Ein Fakt, eine Adresse (`docs/reference/sources-of-truth.md`): Repo-Fakten (Listen, Counts, ID-Ranges) nie in Doku spiegeln (`doc_lint`). Neue Regel ersetzt Widersprechendes statt anzuhängen.
-- Oberfläche → `/build-ui`.
 
 ## Sprachpolitik
 

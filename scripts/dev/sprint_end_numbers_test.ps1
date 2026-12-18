@@ -452,20 +452,20 @@ try {
     $r = Invoke-Numbers -NoFetch
     $l = Get-Line $r 'Start-Menge*'
     Check 'Start-Menge: Summe der Teile (LF, Skills ohne disable-model-invocation, Regel ohne Pfad), erster Wert' ($l -ceq "Start-Menge: $start Byte (Haupt-CLAUDE.md 10, Skill-Beschreibungen 15, Agenten 6, Regeln ohne Pfad $always, Gedächtnis 40, Start-Hook 15), erster Wert") "($l)"
-    $prozess = $start + 150 + $skillsLen + 50 + $psLen; $fach = $start + 150 + $skillsLen + 130 + $psLen + $sqlLen
+    $processBytes = $start + 150 + $skillsLen + 50 + $psLen; $domainBytes = $start + 150 + $skillsLen + 130 + $psLen + $sqlLen
     $l = Get-Line $r 'Menge je Paket:*'
-    Check 'Menge je Paket: Brief im Mittel, Ordner-CLAUDE.md und passende Regeln, Fach ohne Doppelzaehlung' ($l -ceq "Menge je Paket: Prozess $prozess Byte (erster Wert), Fach $fach Byte (erster Wert)") "($l / erwartet $prozess, $fach)"
+    Check 'Menge je Paket: Brief im Mittel, Ordner-CLAUDE.md und passende Regeln, Fach ohne Doppelzaehlung' ($l -ceq "Menge je Paket: Prozess $processBytes Byte (erster Wert), Fach $domainBytes Byte (erster Wert)") "($l / erwartet $processBytes, $domainBytes)"
     $l = Get-Line $r 'Annahmen Menge je Paket*'
     Check 'Annahmen in einer Zeile: Skills, Ordner, Zahl der Briefe, Mittel' ($l -like '*2 Briefen*150 Byte*sprint-package, build-feature, review-plan, review-code*scripts/dev/*packages/finance/db*') "($l)"
     $l = Get-Line $r 'Notizen*'
     Check 'Notizen: je Kategorie Zahl, Repo-.md samt Regeltext, Backlog in Zeilen, ohne Namen aus .local und Gedaechtnis' ($l -like '*Repo-.md samt Regeltext 17 Dateien*Pläne 3 Dateien*Archiv 1 Datei, 7 Byte*Backlog 3 Zeilen*Gedächtnis 2 Dateien, 50 Byte*' -and (Get-Text $r) -notlike '*geheim*') "($l)"
     $r2 = Invoke-Numbers -NoFetch -Archive
-    Check 'mit -Archive: die Zeilen stehen in numbers.txt, die Werte in numbers.json' ((Get-Content (Join-Path $script:box '.local\sprint-archive\s99\numbers.txt') -Raw) -like "*Start-Menge: $start Byte*Menge je Paket: Prozess $prozess*Notizen*" -and (Get-Content (Join-Path $script:box '.local\sprint-archive\s99\numbers.json') -Raw | ConvertFrom-Json).start_bytes -eq $start)
+    Check 'mit -Archive: die Zeilen stehen in numbers.txt, die Werte in numbers.json' ((Get-Content (Join-Path $script:box '.local\sprint-archive\s99\numbers.txt') -Raw) -like "*Start-Menge: $start Byte*Menge je Paket: Prozess $processBytes*Notizen*" -and (Get-Content (Join-Path $script:box '.local\sprint-archive\s99\numbers.json') -Raw | ConvertFrom-Json).start_bytes -eq $start)
 
-    New-AmountBox -Previous @{ v = 1; sprint = 's98'; start_bytes = ($start - 10); start_missing = ''; package_process_bytes = ($prozess + 5); package_fach_bytes = $fach
+    New-AmountBox -Previous @{ v = 1; sprint = 's98'; start_bytes = ($start - 10); start_missing = ''; package_process_bytes = ($processBytes + 5); package_domain_bytes = $domainBytes
         notes = @{ repo_md = @{ files = 17; bytes = 1 }; plans = @{ files = 3; bytes = 1 }; archive = @{ files = 1; bytes = 7 }; backlog = @{ lines = 1 }; memory = @{ files = 2; bytes = 50 } } }
     $r = Invoke-Numbers -NoFetch
-    Check 'Vorwert: gewachsen um, gesunken um, unveraendert je Zeile' ((Get-Line $r 'Start-Menge*') -like '*vorher *, gewachsen um 10 Byte*' -and (Get-Line $r 'Menge je Paket*') -like "*Prozess $prozess Byte (vorher $($prozess + 5), gesunken um 5 Byte), Fach $fach Byte (vorher $fach, unverändert)*" -and (Get-Line $r 'Notizen*') -like '*Backlog 3 Zeilen (vorher 1, gewachsen um 2)*Gedächtnis 2 Dateien, 50 Byte (vorher 2 Dateien, 50 Byte, unverändert)*') "($(Get-Text $r))"
+    Check 'Vorwert: gewachsen um, gesunken um, unveraendert je Zeile' ((Get-Line $r 'Start-Menge*') -like '*vorher *, gewachsen um 10 Byte*' -and (Get-Line $r 'Menge je Paket*') -like "*Prozess $processBytes Byte (vorher $($processBytes + 5), gesunken um 5 Byte), Fach $domainBytes Byte (vorher $domainBytes, unverändert)*" -and (Get-Line $r 'Notizen*') -like '*Backlog 3 Zeilen (vorher 1, gewachsen um 2)*Gedächtnis 2 Dateien, 50 Byte (vorher 2 Dateien, 50 Byte, unverändert)*') "($(Get-Text $r))"
     Check 'Wachstum gegen den Vorwert ist kein Fund' (-not $r.Findings.Count -and (Get-Text $r) -notlike '*FUND*') "($($r.Findings -join ' // '))"
 
     New-AmountBox -NoMemory -Previous @{ v = 1; sprint = 's98'; start_bytes = $start; start_missing = ''; notes = @{ memory = @{ files = 2; bytes = 50 } } }
@@ -475,6 +475,9 @@ try {
     $r = Invoke-Numbers -NoFetch
     Check 'Gedaechtnis fehlt: nicht vorhanden statt Fehler, Vorwert mit Gedaechtnis nicht vergleichbar' ((Get-Line $r 'Start-Menge*') -like '*Gedächtnis nicht vorhanden*nicht vergleichbar*' -and (Get-Line $r 'Notizen*') -like '*Gedächtnis nicht vorhanden*' -and $r.Lines.Count -gt 5)  "($(Get-Text $r))"
     Check 'Hook-Muster trifft nicht und keine Briefe: nicht messbar, nie 0' ((Get-Line $r 'Start-Menge*') -like '*Start-Hook nicht messbar*' -and (Get-Line $r 'Menge je Paket*') -like '*nicht messbar*kein Brief*') "($(Get-Text $r))"
+    Remove-Item (Join-Path $script:box '.claude\skills') -Recurse -Force; Set-BoxFile '.local\BACKLOG.md' ''
+    $r = Invoke-Numbers -NoFetch
+    Check 'Ordner der Skills fehlt: nicht messbar statt 0; leeres Backlog: 0 Zeilen' ((Get-Line $r 'Start-Menge*') -like '*Skill-Beschreibungen nicht messbar*' -and (Get-Line $r 'Notizen*') -like '*Backlog 0 Zeilen*') "($(Get-Line $r 'Start-Menge*'))"
 
     Write-Host 'Verbrauch je Paket (erfundene Protokolle):'
     function New-UsageBox([string]$StateOfB = 'laeuft') {

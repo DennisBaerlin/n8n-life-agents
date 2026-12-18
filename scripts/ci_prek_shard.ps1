@@ -51,7 +51,8 @@ if ($Fingerprint) {
 # ist der Selbsttest ci_prek_shard_test dann rot.
 $Weight = @{
     'privacy-review-hook-test' = 410; 'privacy-lint-test' = 312; 'privacy-review-stamp-test' = 246
-    'ratchet-guard-test' = 218; 'ps-lint' = 215; 'sprint-evidence-test' = 178; 'ui-text-review-stamp-test' = 171
+    'ratchet-guard-test' = 218; 'ps-lint' = 215; 'ui-text-review-stamp-test' = 171
+    'sprint-evidence-test' = 60; 'sprint-evidence-test-plan' = 45; 'sprint-evidence-test-list' = 50; 'sprint-evidence-test-prior-round' = 40
     'workflow-drift-test' = 160; 'sprint-end-cleanup-test' = 157; 'lage-test' = 149; 'process-test' = 146
     'sprint-merge-test' = 136; 'main-push-guard-test' = 133; 'worktree-audit-test' = 130; 'guard-gate-test' = 122
     'sprint-start-test' = 118; 'owner-window-hook-test' = 117; 'release-pin-guard-test' = 114

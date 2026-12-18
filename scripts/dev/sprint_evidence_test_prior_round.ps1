@@ -126,7 +126,7 @@ try {
     $r = Invoke-Defer 'tr' "$tr212/1" -Entry 'zweiter erfundener Eintrag'
     if ($r.Code -ne 0) { throw "Aufbau tr: $($r.Out)" }
     $r = Invoke-Cli 'sprint_evidence' @('-Sprint', $S, '-Paket', 'tr', '-Pruefung', 'code', '-Bericht', $trRep, '-MainRoot', $sandbox) $wt
-    Assert-That ($r.Code -eq 0 -and $r.Out -match 'offen 5' -and $r.Out -match '2 Funde stehen auf der Liste' -and $r.Out -match '3 Funde ohne Entscheid \(diese Runde 1, aus Vorrunden 2\)') 'trennung_nach_stand_der_liste_diese_runde_und_vorrunden'
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'offen 5' -and $r.Out -match '2 Funde stehen auf der Liste' -and $r.Out -match '3 Funde ohne Entscheid \(diese Runde 1, aus Vorrunden 2\)') 'output_split_by_state_of_list_this_round_and_prior_rounds'
     if ($r.Code -ne 0 -or $r.Out -notmatch 'diese Runde 1, aus Vorrunden 2') { Write-Host "         $($r.Out)" }
 } finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

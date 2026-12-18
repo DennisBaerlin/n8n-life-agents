@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # hook_runner.ps1 -- startet einen Hook der Hook-Tests wie Claude Code (JSON auf stdin) und legt dafuer die Hook-Kopie an.
 # Laden per Dot-Sourcing. Zwei Wege:
 #   ueber das Tor (Standard, der echte Weg): die Waechter, die lib/guard_dispatch.ps1 in $ShellGuards nennt, laufen wie in
@@ -7,6 +7,7 @@
 #     Test, und jeder Fall prueft Tor + Verteiler + diesen Waechter (Pflicht-Nachweis: kein Sperr-Fall faellt am Tor durch).
 #   HOOK_VIA_GATE=0: direkt pwsh -File <hook>, zur Eingrenzung eines Fehlers.
 # HOOK_GATE_SOURCE ersetzt das Tor (Gegenprobe in scripts/dev/guard_gate_test.ps1).
+# Invoke-HookCases wertet Folgen unabhaengiger Faelle gleichzeitig aus; nur fuer Folgen, in denen kein Fall den Zustand aendert, den ein anderer liest.
 $script:HookSourceDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..\.claude\hooks')).Path
 $script:HookGateAnnounced = $false
 

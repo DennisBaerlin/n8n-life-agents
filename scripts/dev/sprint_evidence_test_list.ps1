@@ -195,7 +195,7 @@ try {
     }
     # Gegenprobe im selben Fall: Ist die Liste wieder lesbar, steht der Hinweis nicht da und der Eintrag der Vorrunde zaehlt.
     $again = Invoke-Cli 'sprint_evidence' @('-Sprint', $S, '-Paket', 'ul', '-Pruefung', 'code', '-Bericht', $ulRep, '-MainRoot', $sandbox) $wt
-    Assert-That ($null -ne $lock -and $ulCode -eq 0 -and $ulOut -match 'Beleg code' -and $ulOut -match 'Hinweis: Die Liste liess sich nicht lesen' -and $ulOut -match 'die Zahlen unten zaehlen sie nicht mit' -and $ulOut -match '3 Funde ohne Entscheid \(diese Runde 1, aus Vorrunden 2\)' -and $ulOut -notmatch 'stehen auf der Liste' -and [IO.File]::Exists($ulJson) -and $again.Out -notmatch 'Hinweis: Die Liste' -and $again.Out -match '1 Funde stehen auf der Liste' -and $again.Out -match '2 Funde ohne Entscheid \(diese Runde 1, aus Vorrunden 1\)') 'liste_nicht_lesbar_beleg_steht_hinweis_exit_null'
+    Assert-That ($null -ne $lock -and $ulCode -eq 0 -and $ulOut -match 'Beleg code' -and $ulOut -match 'Hinweis: Die Liste liess sich nicht lesen' -and $ulOut -match 'die Zahlen unten zaehlen sie nicht mit' -and $ulOut -match '3 Funde ohne Entscheid \(diese Runde 1, aus Vorrunden 2\)' -and $ulOut -notmatch 'stehen auf der Liste' -and [IO.File]::Exists($ulJson) -and $again.Out -notmatch 'Hinweis: Die Liste' -and $again.Out -match '1 Funde stehen auf der Liste' -and $again.Out -match '2 Funde ohne Entscheid \(diese Runde 1, aus Vorrunden 1\)') 'list_unreadable_proof_stays_hint_exit_zero'
     if ($ulCode -ne 0 -or $ulOut -notmatch 'Hinweis: Die Liste' -or $again.Out -match 'Hinweis: Die Liste') { Write-Host "         Exit $ulCode; $ulOut; danach: $($again.Out)" }
 } finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

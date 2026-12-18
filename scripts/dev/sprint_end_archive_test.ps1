@@ -300,11 +300,11 @@ try {
     Write-Host 'Gehaltene Tagebuch-Sperre:'
     $null = New-Trial 'sperre'
     $flag = Join-Path $box 'gehalten.flag'
+    $lockName = Get-SprintLockName (Get-JournalPath $box)
     $job = Start-Job -ScriptBlock {
-        param($Name, $Flag)
-        $m = [System.Threading.Mutex]::new($false, $Name); $null = $m.WaitOne()
-        [System.IO.File]::WriteAllText($Flag, 'x'); Start-Sleep -Seconds 3; $m.ReleaseMutex()
-    } -ArgumentList (Get-SprintLockName (Get-JournalPath $box)), $flag
+        $m = [System.Threading.Mutex]::new($false, $using:lockName); $null = $m.WaitOne()
+        [System.IO.File]::WriteAllText($using:flag, 'x'); Start-Sleep -Seconds 3; $m.ReleaseMutex()
+    }
     for ($i = 0; $i -lt 100 -and -not (Test-Path $flag); $i++) { Start-Sleep -Milliseconds 100 }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $r = Run

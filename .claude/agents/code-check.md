@@ -1,6 +1,6 @@
 ---
 name: code-check
-description: Ausführer der Prüfung Code (/review-code) neben /code-review – prüft einen Diff gegen Story, Plan und den festen Punkt (geänderte Zeilen, die einer Session ein Verhalten vorschreiben). Nur lesen. Aufruf aus /review-code mit Diff-Datei, Brief und Plan, ohne die Herleitung.
+description: Ausführer der Prüfung Code (/review-code) neben /code-review – prüft einen Diff gegen Story, Plan und den festen Punkt. Nur lesen. Aufruf aus /review-code, ohne die Herleitung.
 model: sonnet
 omitClaudeMd: true
 tools: Read, Grep, Glob

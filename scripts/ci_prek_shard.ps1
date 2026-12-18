@@ -125,7 +125,7 @@ $SerialHeavyMin = 20
 function Get-SerialIds([string]$ConfigPath) {
     $prio = @{}; $id = $null
     foreach ($l in [System.IO.File]::ReadLines($ConfigPath)) {
-        if ($l -match '^\s+- id:\s*(\S+)') { $id = $Matches[1]; $prio[$id] = 0 }   # ohne priority-Zeile gilt 0 (prek-Standard)
+        if ($l -match '^\s+- id:\s*(\S+)') { $id = $Matches[1]; $prio[$id] = 0 }   # ohne priority-Zeile laeuft der Haken allein (implizite Rangzahl): zaehlt als seriell
         elseif ($id -and $l -match '^\s+priority:\s*(\d+)') { $prio[$id] = [int]$Matches[1] }
     }
     @($prio.Keys | Where-Object { $prio[$_] -ne $StandardPriority })
@@ -163,7 +163,7 @@ try {
             [pscustomobject]@{ Id = $ids[$i]; Pos = $i; Heavy = ($ser -and $raw -ge $SerialHeavyMin); W = $(if ($ser) { [int][math]::Ceiling($raw / $SecPerWeight) } else { $raw }) }
         })
     # Teil 1 beginnt mit allen Haken, die eine Umgebung brauchen.
-    foreach ($h in @($order | Where-Object { $envIds -contains $_.Id })) { $bins[0].Ids.Add($h.Id); $bins[0].Sum += $h.W }
+    foreach ($h in @($order | Where-Object { $envIds -contains $_.Id })) { $bins[0].Ids.Add($h.Id); $bins[0].Sum += $h.W; if ($h.Heavy) { $bins[0].Serial++ } }
     if ($envIds) { $bins[0].Sum += $EnvSetupSec }
     foreach ($h in (@($order | Where-Object { $envIds -notcontains $_.Id }) | Sort-Object @{ Expression = 'W'; Descending = $true }, Pos)) {
         $cand = @($bins)

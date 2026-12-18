@@ -138,8 +138,8 @@ try {
             @{ event = 'review_requested'; created_at = '2026-12-18T17:00:00Z'; requested_reviewer = @{ login = 'jemand-anders' } },
             @{ event = 'labeled'; created_at = '2026-12-18T18:00:00Z' }) }
     $r = Invoke-Ar (Scen @{ 'GET pulls/7' = @(Pr @{ requested_reviewers = @(@{ login = $owner }) }); 'GET issues/7/events' = @($ev) })
-    $seit = ([datetime]'2026-12-18T15:40:00Z').ToLocalTime().ToString('dd.MM. HH:mm', [cultureinfo]::InvariantCulture)
-    Check '15_angefordert_nichts_getan_mit_zeit' ($r.Code -eq 0 -and $r.First -match 'schon angefordert, seit ' -and $r.First.Contains($seit) -and -not (Posts $r).Count -and -not (Count-Calls $r 'GET' '*/check-runs*')) $r
+    $since = ([datetime]'2026-12-18T15:40:00Z').ToLocalTime().ToString('dd.MM. HH:mm', [cultureinfo]::InvariantCulture)
+    Check '15_angefordert_nichts_getan_mit_zeit' ($r.Code -eq 0 -and $r.First -match 'schon angefordert, seit ' -and $r.First.Contains($since) -and -not (Posts $r).Count -and -not (Count-Calls $r 'GET' '*/check-runs*')) $r
     $r = Invoke-Ar (Scen @{ 'GET pulls/7' = @(Pr @{ requested_reviewers = @(@{ login = $owner.ToUpperInvariant() }) }); 'GET issues/7/events' = @(@{ __status = 500 }) })
     Check '16_angefordert_ohne_lesbare_zeit' ($r.Code -eq 0 -and $r.First -match 'schon angefordert' -and $r.First -match 'Zeitpunkt' -and -not (Posts $r).Count) $r
     $r = Invoke-Ar (Scen @{ 'GET pulls/7' = @(Pr @{ requested_reviewers = @(@{ login = $owner }) }); 'GET issues/7/events' = @(@{ __list = @(@{ event = 'review_requested'; created_at = 'kein-datum'; requested_reviewer = @{ login = $owner } }) }) })
@@ -156,6 +156,9 @@ try {
     $r = Invoke-Ar (Scen @{ "GET compare/main...$H" = @(@{ behind_by = 2 }); 'GET pulls/7/reviews' = @(@{ __list = @(New-Review 'APPROVED') }) })
     Check '17d_freigabe_am_kopf_vor_dem_abstand_gelesen' ($r.Code -eq 0 -and $r.First -match 'liegt.*schon vor' -and -not (Count-Calls $r 'GET' '*/compare/*')) $r
 
+    $r = Invoke-Ar (Scen @{ "GET compare/main...$H" = @(@{ behind_by = 2 }); 'GET pulls/7' = @(Pr @{ requested_reviewers = @(@{ login = $owner }) }) })
+    Check '17e_offene_anforderung_vor_dem_abstand_gelesen' ($r.Code -eq 0 -and $r.First -match 'schon angefordert' -and -not (Posts $r).Count -and -not (Count-Calls $r 'GET' '*/compare/*')) $r
+
     Write-Host 'Fall 3: Pflicht-Checks nicht gruen -> nichts, Grund:'
     $bad = @{}
     $bad[$gate[0]] = New-Run $gate[0] '' 1 'in_progress'
@@ -164,7 +167,7 @@ try {
     $bad[$gate[3]] = New-Run $gate[3] 'skipped'
     $bad[$gate[4]] = New-Run $gate[4] 'neutral'
     $r = Invoke-Ar (Scen @{ "GET commits/$H/check-runs" = @(New-Runs $bad) })
-    Check '18_nicht_gruen_nichts_angefordert' ($r.Code -eq 1 -and -not (Posts $r).Count -and $r.First -match 'nicht alle Pflicht-Checks gr' -and $r.First -match "\(2 von $($gate.Count)\)") $r
+    Check '18_nicht_gruen_nichts_angefordert' ($r.Code -eq 1 -and -not (Posts $r).Count -and $r.First -match 'nicht alle Pflicht-Checks gr' -and $r.First -match "\($($gate.Count - 3) von $($gate.Count)\)") $r
     Check '19_grund_je_name' ($r.Out -match [regex]::Escape("$($gate[0]): läuft") -and $r.Out -match [regex]::Escape("$($gate[1]): noch nicht gemeldet") -and
         $r.Out -match [regex]::Escape("$($gate[2]): rot (failure)") -and $r.Out -notmatch [regex]::Escape("$($gate[3]):") -and $r.Out -notmatch [regex]::Escape("$($gate[4]):")) $r
     $r = Invoke-Ar (Scen @{ "GET commits/$H/check-runs" = @(New-Runs @{} @((New-Run 'frei-erfunden' 'failure'))) })

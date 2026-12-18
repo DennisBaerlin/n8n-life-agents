@@ -1,11 +1,12 @@
 #Requires -Version 7.6
 # approval_request.ps1 -- bittet den Repo-Besitzer bei GitHub um sein Ja zu einer Anfrage nach main, aber nur wenn es nötig ist, damit
-# sich GitHub genau einmal je Anfrage bei ihm meldet, und zwar wenn alles grün ist und nur noch sein Ja fehlt. Es ersetzt die frei geschriebene
-# Bitte (Weg der Leitung: docs/reference/sessions.md Release-Ablauf 6). Beim Push hängt es nicht dran: Dort sind die Checks nie grün.
+# sich GitHub genau einmal je Anfrage bei ihm meldet, und zwar wenn alles grün ist und nur noch sein Ja fehlt. Beim Push hängt es nicht dran:
+# Dort sind die Checks nie grün.
 # Reihenfolge, jede Stufe endet mit einem Satz; nur die letzte schreibt bei GitHub (genau eine Anforderung, kein Approve, kein Einspielen):
 #   1. Anfrage offen, kein Entwurf, base main, Kopf = -Head (jedes einzeln geprüft, wie pr_merge.ps1).
 #   2. Letzte Entscheidung des Repo-Besitzers (pulls/<n>/reviews, chronologisch) ist APPROVED und gilt genau -Head: nichts tun. Eine
 #      Freigabe, die ein Push verworfen hat (GitHub zeigt sie als DISMISSED, dismiss_stale_reviews), oder eine an einem früheren Kopf zählt nicht.
+#      Ist es CHANGES_REQUESTED an genau diesem Kopf, wird ebenfalls nichts angefordert (ohne neuen Stand wäre es eine leere zweite Meldung).
 #   3. Der Repo-Besitzer steht schon in requested_reviewers: nichts tun, "angefordert seit <Zeit>" (Zeit aus issues/<n>/events, der letzte
 #      review_requested für ihn, höchstens 1000 Ereignisse gelesen; nicht lesbar = "Zeitpunkt nicht lesbar", kein Fehler). Eine offene Anforderung hängt an keinem Kopf und
 #      bleibt über einen Push stehen; sie gilt hier ohne Rücksicht auf den Kopf, weil der Owner sie schon in seiner Liste hat.
@@ -14,13 +15,14 @@
 #   5. Jeder Pflicht-Check aus config/process.json github_gate hat am Kopf einen Check-Run (der neueste dieses Namens) mit success, skipped
 #      oder neutral (so zählt GitHub einen Pflicht-Check); sonst nichts anfordern, der Satz nennt je Name den Zustand. Grenze: Die Quelle des
 #      Check-Runs (Actions) wird nicht geprüft, das tut GitHub beim Einspielen.
-#   6. POST pulls/<n>/requested_reviewers {reviewers: [<Repo-Besitzer>]}; die Antwort muss ihn nennen. Satz für den Chat mit Link.
+#   6. Vor dem Schreiben pulls/<n> noch einmal lesen: Kopf bewegt oder inzwischen angefordert (gleichzeitiger Aufruf) = nichts schreiben.
+#   7. POST pulls/<n>/requested_reviewers {reviewers: [<Repo-Besitzer>]}; die Antwort muss ihn nennen. Satz für den Chat mit Link.
 # Das Token der App lebt nur im Speicher dieses Prozesses (nie in der Umgebung, nie in einer Datei, nie in einer Ausgabe).
 # Usage: .\scripts\dev\approval_request.ps1 -Pr 24 -Head <sha40>
 #        -MainRoot, -Rest { param($Method, $Uri, $Token, $Body) }, -TokenScript nur für den Test (scripts/dev/approval_request_test.ps1),
 #        und nur mit -MainRoot in einem Wegwerf-Ordner im Temp-Ordner, sonst Exit 2.
-# Exit-Code 0 = angefordert oder nichts nötig (Freigabe liegt vor, schon angefordert); 1 = nicht angefordert (Anfrage nicht offen oder Kopf
-#           bewegt, Kopf hinter main, Pflicht-Checks nicht grün); 2 = Fehler (Aufruf, App, GitHub-Antwort unlesbar, Ausgang der Anforderung offen).
+# Exit-Code 0 = angefordert oder nichts nötig (Freigabe liegt vor, schon angefordert); 1 = nicht angefordert (Anfrage nicht offen oder Entwurf, Kopf
+#           bewegt, Änderungswunsch an diesem Kopf, Kopf hinter main, Pflicht-Checks nicht grün); 2 = Fehler (Aufruf, App, GitHub-Antwort unlesbar, Ausgang der Anforderung offen).
 param([string]$Pr, [string]$Head, [string]$MainRoot, [scriptblock]$Rest, [string]$TokenScript)
 
 $ErrorActionPreference = 'Stop'
@@ -133,7 +135,7 @@ try {
     }
 } catch { Exit-With 2 "Fehler: $(Hide-GitHubAppToken $_.Exception.Message $token); nichts angefordert." }
 
-# 6. Die eine Anforderung. Bei offenem Ausgang (Fehler, keine Antwort) nicht wiederholen: Eine zweite Anforderung wäre eine zweite Meldung.
+# 7. Die eine Anforderung. Bei offenem Ausgang (Fehler, keine Antwort) nicht wiederholen: Eine zweite Anforderung wäre eine zweite Meldung.
 try { $res = & $Rest 'POST' "https://api.github.com/repos/$slug/pulls/$Pr/requested_reviewers" $token (@{ reviewers = @($ownerLogin) } | ConvertTo-Json -Compress) }
 catch {
     $code = Get-CliHttpStatus $_

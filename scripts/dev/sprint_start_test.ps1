@@ -249,7 +249,7 @@ try {
     if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
     $r = & $ext 'p4' 'docs/p1.md'  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'offenen Paket p1') 'e14_datei_eines_fertigen_pakets_mit_offener_anfrage_abgelehnt'
-    # Nach dem Neubeginn des Tagebuchs (Sprint-Ende) steht die Einspielen-Zeile im Archiv des Sprints: p1 bleibt offen, p3 ohne Zweig nicht.
+    # Nach dem Neubeginn des Tagebuchs (Sprint-Ende) steht die Einspielen-Zeile im Archiv des Sprints: p1 bleibt offen.
     $arch7 = Join-Path $sandbox '.local\sprint-archive\s7'
     $null = New-Item -ItemType Directory -Force $arch7
     Move-Item -LiteralPath $diaryFile -Destination (Join-Path $arch7 'tagebuch.md')

@@ -13,7 +13,7 @@
 #   3. Der Repo-Besitzer steht schon in requested_reviewers: nichts tun, "angefordert seit <Zeit>" (Zeit aus issues/<n>/events, der letzte
 #      review_requested für ihn, höchstens 1000 Ereignisse gelesen; nicht lesbar = "Zeitpunkt nicht lesbar", kein Fehler). Eine offene Anforderung hängt an keinem Kopf und
 #      bleibt über einen Push stehen; sie gilt hier ohne Rücksicht auf den Kopf, weil der Owner sie schon in seiner Liste hat. Ist nach
-#      der Anforderung Nachschub gekommen und der Stand nicht bereit (Stufen 4 und 5), hängt der Satz den Grund an; Exit 0 und Schreiben bleiben, ein Lesefehler lässt die Zugabe weg.
+#      der Anforderung Nachschub gekommen und der Stand nicht bereit (Stufen 4 und 5), hängt der Satz den Grund an; Exit 0 bleibt und es wird nichts geschrieben, ein Lesefehler lässt die Zugabe weg.
 #   4. Der Kopf liegt nicht hinter main (compare/main...<Kopf>, behind_by 0; der Regelsatz von main verlangt einen aktuellen Zweig, und der Einmisch-Push
 #      verwürfe das Ja gleich wieder): sonst nichts anfordern, "erst main einmischen".
 #   5. Jeder Pflicht-Check aus config/process.json github_gate hat am Kopf einen Check-Run (der neueste dieses Namens) mit success, skipped

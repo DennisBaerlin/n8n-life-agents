@@ -188,7 +188,7 @@ function Get-SprintCollectChecks($Pk) {
 }
 
 # Text der Sammel-Anfrage nach main: oben der Zweig, darunter je Paket Satz heute -> kuenftig, Pruefungen, was nicht geprueft wurde,
-# Liste und Vorrunde (Get-SprintRequestText) und geaenderte Dateien der Zone mit Zeilen; die Zeilen selbst zeigt GitHub (rule-changes).
+# Liste und Vorrunde (Get-SprintRequestText); am Ende je Datei der Zone Zahl und Wortlaut der geaenderten Zeilen.
 function Get-SprintCollectText([string]$MainRoot, [string]$Sprint, $Check) {
     $main = Get-SprintMainRoot $MainRoot
     $def = Get-SprintMainDef $main
@@ -231,7 +231,11 @@ function Get-SprintCollectZoneLines([string]$Main, [string]$From, [string]$To, [
     return @(foreach ($p in $Paths) {
             $ns = "$(Invoke-SprintGit $Main @('diff', '--numstat', $From, $To, '--', $p))".Trim().Split("`t")
             "- $p (+$($ns[0]) −$($ns[1]))"
-            $d = @(Invoke-SprintGit $Main @('diff', '-U0', '--no-color', $From, $To, '--', $p) | Where-Object { "$_" -cmatch '^[+-]' -and "$_" -cnotmatch '^(\+\+\+|---) ' })
+            # Erst ab dem ersten @@: Eine Zeile "-- x" erscheint entfernt als "--- x" und saehe sonst aus wie der Datei-Kopf.
+            $body = $false
+            $d = @(foreach ($x in @(Invoke-SprintGit $Main @('diff', '-U0', '--no-color', $From, $To, '--', $p))) {
+                    if ("$x".StartsWith('@@', [StringComparison]::Ordinal)) { $body = $true } elseif ($body -and "$x" -cmatch '^[+-]') { "$x" }
+                })
             if ($d.Count) { '  ```diff'; foreach ($x in $d) { "  $x" }; '  ```' }
         })
 }

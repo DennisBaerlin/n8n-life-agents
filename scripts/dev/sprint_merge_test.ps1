@@ -257,6 +257,12 @@ try {
     $trailers = { param($B) @((& git -C $sandbox log --first-parent --reverse --format=%B "$B" '^main') -join "`n" | Select-String -AllMatches -Pattern '(?m)^Sammel-Paket: s7-(\S+) ' | ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value }) }
     $hasFile = { param($B, $F) $null = & git -C $sandbox cat-file -e "${B}:$F" 2>$null; $LASTEXITCODE -eq 0 }
     $newPkg = { param($P, $F) $w = New-Package $P; $null = Add-Commit $w $F "# $P`n"; Add-CodeEvidence $P $w; $w }
+    # Rueckweg: Pakete gehen auch ab from_sprint ohne Sammel-Zweig einzeln nach main (-Voraus), alles wie vor collect.
+    foreach ($v in 'w1', 'w2') {
+        $wv = & $newPkg $v "scripts/dev/tool_$v.ps1"  # lint-ignore: erfundener Pfad
+        $r = Invoke-Prepare $v @('-Voraus')
+        Assert-That ($r.Code -eq 0 -and (Test-MergeRecord $sandbox (Get-Head $wv) 'main') -and -not (& $tip 'integ/s7') -and $r.Out -match "gh pr create --base main --head feat/$v") "rueckweg_voraus_ohne_sammel_$v"
+    }
     $wtQ1 = & $newPkg 'q1' 'scripts/dev/tool_q1.ps1'  # lint-ignore: erfundener Pfad
     $q1Head = Get-Head $wtQ1
     $r = Invoke-Prepare 'q1'

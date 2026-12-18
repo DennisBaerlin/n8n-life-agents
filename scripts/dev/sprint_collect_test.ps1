@@ -33,7 +33,7 @@ try {
     Initialize-GitSandbox $sb
     foreach ($kv in @(@('user.name', 'Test'), @('user.email', 'test@example.com'))) { & git -C $sb config $kv[0] $kv[1] }
     [IO.File]::WriteAllText((Join-Path $sb '.gitignore'), ".claude/`n", $Utf8)
-    [IO.File]::WriteAllText((Join-Path $sb 'gemeinsam.txt'), "eins`n", $Utf8)
+    [IO.File]::WriteAllText((Join-Path $sb 'gemeinsam.txt'), "eins`n-- kommentar`n", $Utf8)
     $null = & $git @('add', '-A'); $null = & $git @('commit', '-q', '-m', 'start')
     $main = "$(& $git @('rev-parse', 'HEAD'))".Trim()
     foreach ($b in 'feat/a', 'feat/b', 'feat/c') { $null = & $git @('branch', $b, $main) }
@@ -52,7 +52,7 @@ try {
 
     $null = & $git @('update-ref', 'refs/heads/integ/s15', $r2.Commit)
     $z = @(Get-SprintCollectZoneLines $sb $main $r2.Commit @('gemeinsam.txt'))
-    Assert-That (($z -join '|') -ceq '- gemeinsam.txt (+1 −1)|  ```diff|  -eins|  +von b|  ```' -and (@(Get-SprintCollectZoneLines $sb $main $r2.Commit @()) -join '|') -ceq 'keine') 'zone_zeigt_geaenderte_zeilen'
+    Assert-That (($z -join '|') -ceq '- gemeinsam.txt (+1 −2)|  ```diff|  -eins|  --- kommentar|  +von b|  ```' -and (@(Get-SprintCollectZoneLines $sb $main $r2.Commit @()) -join '|') -ceq 'keine') 'zone_zeigt_geaenderte_zeilen'
     $c = Get-SprintCollectPackages $sb $r2.Commit $main
     Assert-That ((($c.Packages | ForEach-Object { "$($_.Paket)=$($_.Head)" }) -join ',') -ceq "a=$ha,b=$hb" -and -not $c.Bad.Count -and $c.All[1].Merge -ceq $r2.Commit) 'pakete_aus_den_zeilen'
     $hand = "$(& $git @('commit-tree', "$($r2.Commit)^{tree}", '-p', $r2.Commit, '-m', "von Hand`n`nSammel-Paket: s15-a $ha"))".Trim()

@@ -69,13 +69,16 @@ try {
     Assert-That ($r.Code -eq 0 -and (Test-Path $briefPath)) '08_brief_geschrieben'
     $text = if (Test-Path $briefPath) { [IO.File]::ReadAllText($briefPath, $Utf8) } else { '' }
     $wordingLf = $wording.TrimEnd("`n")
-    Assert-That ($text.Contains($wordingLf)) '09_wortlaut_unveraendert'
+    # Ab version 2 steht Wortlaut, Aufgabe und Weg nur einmal im Brief: im Maschinenteil (der Text verweist darauf).
+    $data0 = Read-SprintBrief $briefPath
+    $prose = $text.Substring(0, $text.IndexOf('## Maschinenteil'))
+    Assert-That ($data0.wortlaut -ceq $wordingLf -and -not $prose.Contains($wordingLf) -and $text -match 'stehen nur im Maschinenteil') '09_wortlaut_unveraendert_einmal_im_maschinenteil'
     Assert-That ($text -match 'Bei Widerspruch gilt die geschützte Zone\.') '10_satz_geschuetzte_zone'
     Assert-That ($text -match 'gehören in diesem Sprint nur diesem Arbeitspaket') '11_satz_besitz'
     Assert-That ($text -match 'Modell opus, Denkstufe high') '12_modell_denkstufe_aus_rolle'
     $steps = @(($def.phases | Where-Object id -EQ 'work').steps)
-    Assert-That (@($steps | Where-Object { -not $text.Contains($_.text) }).Count -eq 0 -and $steps.Count -gt 0) '13_weg_aus_ablauf_datei'
-    Assert-That ($text -match 'AUFGABE_X' -and $text -match 'FERTIG_Y') '14_aufgabe'
+    Assert-That ($steps.Count -gt 0 -and @($data0.way).Count -eq $steps.Count -and @($steps | Where-Object { @($data0.way.text) -cnotcontains $_.text }).Count -eq 0 -and @($steps | Where-Object { $prose.Contains($_.text) }).Count -eq 0) '13_weg_aus_ablauf_datei_einmal_im_maschinenteil'
+    Assert-That ($data0.aufgabe -match 'AUFGABE_X' -and $data0.aufgabe -match 'FERTIG_Y' -and $prose -notmatch 'AUFGABE_X') '14_aufgabe_einmal_im_maschinenteil'
     Assert-That ($text.Contains('`/build-ui`')) '15_zusatz_mit_skill_namen'
     $data = Read-SprintBrief $briefPath
     Assert-That ($data.wortlaut -eq $wordingLf -and $data.model -eq 'opus' -and $data.effort -eq 'high' -and $null -eq $data.start) '16_maschinenteil'
@@ -125,7 +128,7 @@ try {
     # Hand-Aenderungen fallen auf.
     $copy = Join-Path $root 'copy.md'
     # Nur die erste Stelle (Text), nicht den Maschinenteil: sonst passen beide wieder zusammen.
-    [IO.File]::WriteAllText($copy, ([regex]'AUFGABE_X').Replace($text, 'AUFGABE_Z', 1), $Utf8)
+    [IO.File]::WriteAllText($copy, $text.Replace('Modell opus', 'Modell sonnet'), $Utf8)
     Assert-That (-not (Test-SprintBrief $copy)) '22_text_geaendert_rot'
     [IO.File]::WriteAllText($copy, $text.Replace('"scripts/dev/neu_*.ps1"', '"scripts/**"'), $Utf8)
     Assert-That (-not (Test-SprintBrief $copy)) '23_maschinenteil_geaendert_rot'
@@ -224,7 +227,7 @@ try {
     $r = & $ext 'p5' '*.txt'
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'offenen Paket p4 \(Muster b\*\.txt\)') 'e08_muster_mit_gemeinsamer_datei_in_main_abgelehnt'
     $keep = [IO.File]::ReadAllBytes($b5)
-    [IO.File]::WriteAllText($b5, ([regex]'AUFGABE_X').Replace([IO.File]::ReadAllText($b5, $Utf8), 'AUFGABE_Z', 1), $Utf8)
+    [IO.File]::WriteAllText($b5, ([regex]'Bei Widerspruch').Replace([IO.File]::ReadAllText($b5, $Utf8), 'Bei Widerspruch nicht', 1), $Utf8)
     $r = & $ext 'p5' 'docs/p5.md'  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'von Hand') 'e09_brief_von_hand_geaendert_abgelehnt'
     [IO.File]::WriteAllBytes($b5, $keep)
@@ -246,6 +249,14 @@ try {
     if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
     $r = & $ext 'p4' 'docs/p1.md'  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'offenen Paket p1') 'e14_datei_eines_fertigen_pakets_mit_offener_anfrage_abgelehnt'
+    # Nach dem Neubeginn des Tagebuchs (Sprint-Ende) steht die Einspielen-Zeile im Archiv des Sprints: p1 bleibt offen.
+    $arch7 = Join-Path $sandbox '.local\sprint-archive\s7'
+    $null = New-Item -ItemType Directory -Force $arch7
+    Move-Item -LiteralPath $diaryFile -Destination (Join-Path $arch7 'tagebuch.md')
+    $r = & $ext 'p1' 'docs/p1c.md'  # lint-ignore: erfundener Pfad
+    Assert-That ($r.Code -eq 0 -and @((Read-SprintBrief $briefPath).files) -contains 'docs/p1c.md') 'e14b_offenes_paket_mit_zeile_im_archivierten_tagebuch_erweiterbar'  # lint-ignore: erfundener Pfad
+    Remove-Item -LiteralPath $diaryFile -Force -ErrorAction SilentlyContinue
+    Move-Item -LiteralPath (Join-Path $arch7 'tagebuch.md') -Destination $diaryFile
     Invoke-SandboxGit @('merge', '-q', '--no-edit', 'feat/p1')
     $r = & $ext 'p1' 'docs/p1b.md'  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'nicht offen') 'e15_eingespielt_nicht_offen'
@@ -369,6 +380,56 @@ try {
     Assert-That ($script:hostPortReads -eq 1 -and $pr.db_port -is [int] -and $pr.db_port -ne 55433) '63_ohne_liste_liest_einmal'
     Remove-SprintPorts $sandbox $pr
     Remove-Item Function:\Get-DockerHostPorts
+
+    # --- Brief nur einmal (version 2) und alte Briefe (version 1) ---
+    # Plaetze frei machen (Hoechstzahl 2), egal in welchem Zustand die Pakete davor enden.
+    foreach ($p in 'p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8') { $null = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', $p, '-SessionId', $Lead) + $common) }
+    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'v2', '-SessionId', $Lead) + $briefArgs + $common)
+    if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
+    $v2Path = Join-Path $sandbox '.claude\plans\s8\brief-v2.md'
+    $v2 = Read-SprintBrief $v2Path
+    $v2Text = [IO.File]::ReadAllText($v2Path, $Utf8)
+    # Dieselben Eingaben als Brief alter Form (version 1): der Text traegt Wortlaut, Aufgabe und Weg noch einmal.
+    $v1Path = Join-Path $root 'brief-v1.md'
+    $v1 = Read-SprintBrief $v2Path; $v1.version = 1
+    Write-SprintBrief $v1Path $v1
+    $v1Text = [IO.File]::ReadAllText($v1Path, $Utf8)
+    $wayBytes = $Utf8.GetByteCount(((@($v2.way) | ForEach-Object { $_.text }) -join "`n"))
+    Write-Host "         Brief-Groesse (Byte, LF): version 1 = $($Utf8.GetByteCount($v1Text)), version 2 = $($Utf8.GetByteCount($v2Text))"
+    Assert-That ($v2.version -eq 2 -and (Test-SprintBrief $v2Path)) 'v2_60_neuer_brief_ist_version_2_und_intakt'
+    Assert-That ($Utf8.GetByteCount($v1Text) - $Utf8.GetByteCount($v2Text) -gt $wayBytes) 'v2_61_neuer_brief_um_mehr_als_den_weg_kuerzer'
+    Assert-That ($v1Text.Contains($wordingLf) -and $v1Text.Contains($v2.way[0].text) -and $v1Text -match 'AUFGABE_X' -and (Test-SprintBrief $v1Path)) 'v2_62_version_1_traegt_text_wie_frueher_und_ist_intakt'
+    $norm = { param($d) $c = ($d | ConvertTo-Json -Depth 20 | ConvertFrom-Json -DateKind String); $c.PSObject.Properties.Remove('version'); ($c | ConvertTo-Json -Depth 20 -Compress) }
+    Assert-That ((& $norm (Read-SprintBrief $v1Path)) -ceq (& $norm $v2)) 'v2_63_maschinenteil_version_1_und_2_gleich_in_jedem_feld'
+    Assert-That ((Read-SprintBrief $v1Path).version -eq 1 -and (Test-SprintBrief $v1Path)) 'v2_64_version_1_bleibt_nach_dem_neu_schreiben_version_1'
+    # Ein laufendes Paket mit altem Brief: Belegen, Erweitern und die Leser der Pruefung vor der Anfrage lesen ihn weiter.
+    $reg = Read-SprintRegister $sandbox 's8'
+    $entry = Get-SprintEntry $reg 'v2'
+    $oldRel = '.claude/plans/s8/brief-v2.md'
+    Copy-Item $v1Path (Join-Path $sandbox '.claude\plans\s8\brief-v2.md') -Force
+    $entry | Add-Member -NotePropertyName brief_sha256 -NotePropertyValue (Get-SprintFileSha256 (Join-Path $sandbox $oldRel)) -Force
+    Write-SprintRegister $sandbox $reg
+    Assert-That ((Test-SprintBrief $v2Path) -and (Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's8' -Paket 'v2')) 'v2_65_alter_brief_wird_gelesen'
+    $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'v2', '-SessionId', $Lead, '-InUsePorts', '') + $common)
+    $b1 = Read-SprintBrief $v2Path
+    Assert-That ($r.Code -eq 0 -and $b1.version -eq 1 -and $b1.start.commit -and (Test-SprintBrief $v2Path) -and ([IO.File]::ReadAllText($v2Path, $Utf8)).Contains($wordingLf)) 'v2_66_belegen_laesst_alten_brief_in_alter_form'
+    $r = & $ext 'v2' 'docs/package-contract.md'
+    $b2 = Read-SprintBrief $v2Path
+    Assert-That ($r.Code -eq 0 -and $b2.version -eq 1 -and @($b2.files) -contains 'docs/package-contract.md' -and (Test-SprintBrief $v2Path) -and (Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's8' -Paket 'v2')) 'v2_67_erweitern_laesst_alten_brief_in_alter_form'
+    . (Join-Path $PSScriptRoot '..\lib\sprint_evidence.ps1')
+    $pk = Get-SprintPackage $sandbox 's8' 'v2' -Strict
+    Assert-That ($pk.BriefForm -and $pk.BriefSame -and $pk.Brief.start.commit -and @($pk.Brief.files) -contains 'docs/package-contract.md') 'v2_68_pruefung_vor_der_anfrage_liest_alten_brief'
+    $null = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'v2', '-SessionId', $Lead) + $common)
+    # Neuer Brief durch dieselben Leser.
+    $null = Invoke-Cli 'sprint_brief' (@('-Paket', 'v3', '-SessionId', $Lead) + $briefArgs + $common)
+    $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'v3', '-SessionId', $Lead, '-InUsePorts', '') + $common)
+    $r2 = & $ext 'v3' 'docs/reference/ui.md'
+    $pk3 = Get-SprintPackage $sandbox 's8' 'v3' -Strict
+    Assert-That ($r.Code -eq 0 -and $r2.Code -eq 0 -and $pk3.Brief.version -eq 2 -and $pk3.BriefForm -and $pk3.BriefSame -and @($pk3.Brief.files) -contains 'docs/reference/ui.md' -and $pk3.Brief.wortlaut -ceq $wordingLf) 'v2_69_neuer_brief_belegen_erweitern_und_lesen'
+    $null = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'v3', '-SessionId', $Lead) + $common)
+    # Das Weglassen von Wortlaut, Aufgabe und Weg im Text ist kein Verlust: Der Fingerabdruck faengt die Aenderung im Maschinenteil.
+    $v2d = Read-SprintBrief (Join-Path $sandbox '.claude\plans\s8\brief-v3.md'); $v2d.wortlaut = 'geaendert'; Write-SprintBrief (Join-Path $sandbox '.claude\plans\s8\brief-v3.md') $v2d
+    Assert-That (-not (Test-SprintBriefUnchanged -MainRoot $sandbox -Sprint 's8' -Paket 'v3')) 'v2_70_aenderung_des_wortlauts_im_maschinenteil_faellt_am_fingerabdruck_auf'
 
     # --- Fremde Kennung nur im Testbetrieb (Get-TestOnlySwitchReason): ohne -MainRoot und gegen diesen Arbeitsordner Exit 2;
     # nur lesende Modi bzw. ohne Pflicht-Angaben, damit eine Fassung ohne die Pruefung nichts ins echte Register schreibt. ---

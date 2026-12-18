@@ -13,7 +13,8 @@
 #
 # Schnittstelle Brief (die Pruefung vor dem Einspielen liest sie): Der ganze Text ist eine reine Funktion des Blocks mit der Kopfzeile
 # $SprintBriefFence (ConvertTo-SprintBriefText); Test-SprintBrief erzeugt ihn neu und vergleicht Byte fuer Byte, so faellt eine
-# einseitige Hand-Aenderung auf. Eine an Text und Block gleiche Aenderung (etwa am Owner-Wortlaut) faengt erst der Fingerabdruck:
+# einseitige Hand-Aenderung auf. Ab version 2 stehen Wortlaut, Aufgabe und Weg nur im Block: eine Aenderung dort sieht der Vergleich
+# nicht, sie faengt allein der Fingerabdruck; bei version 1 gilt das fuer eine an Text und Block gleiche Aenderung (etwa am Wortlaut):
 # Jedes Schreiben durch diese Skripte (Brief, Belegen) legt den sha256 des Briefs als brief_sha256 ins Register;
 # Test-SprintBriefUnchanged vergleicht (Aufrufer: das Belegen; die Pruefung vor dem Einspielen und die Sperren kommen dazu).
 # Felder: files = repo-relative Muster wie in config/process.json (scripts/lib/glob.ps1); protected_files = die einzeln
@@ -292,13 +293,20 @@ function ConvertTo-SprintBriefText($Data) {
         $L.Add("- Eigene Container: ``DBTEST_CONTAINER=$($s.db_container)``, ``DBTEST_PG_PORT=$($s.db_port)``, ``N8NTEST_CONTAINER=$($s.n8n_container)``, ``N8NTEST_PORT=$($s.n8n_port)``; in jedem Aufruf setzen.")
     }
     $L.Add("- Lade zuerst den Skill $($Data.package_skill)."); $L.Add('')
-    $L.Add('## Wortlaut des Owners (unverändert)'); $L.Add(''); $L.Add($Data.wortlaut); $L.Add('')
-    $L.Add('## Aufgabe'); $L.Add(''); $L.Add($Data.aufgabe); $L.Add('')
-    $L.Add('## Weg'); $L.Add('')
-    $L.Add("Skill $($Data.way_skill). Die Schritte aus der Ablauf-Datei:"); $L.Add('')
-    $n = 0
-    foreach ($st in @($Data.way)) { $n++; $L.Add("$n. $($st.text)") }
-    $L.Add(''); $L.Add('## Zusatz'); $L.Add('')
+    # Briefe der Form 1 tragen Wortlaut, Aufgabe und Weg im Text und im Maschinenteil (bleiben byte-gleich lesbar); ab Form 2 steht jedes nur im Maschinenteil.
+    if ($Data.PSObject.Properties['version'] -and [int]$Data.version -ge 2) {
+        $L.Add('## Wortlaut, Aufgabe und Weg'); $L.Add('')
+        $L.Add("Der Wortlaut des Owners (unverändert, Feld ``wortlaut``), die Aufgabe (``aufgabe``, samt dem Fertig-wenn) und die Schritte des Wegs (``way``, Skill $($Data.way_skill)) stehen nur im Maschinenteil am Ende dieses Briefs; lies sie dort vollständig, bevor du anfängst."); $L.Add('')
+    } else {
+        $L.Add('## Wortlaut des Owners (unverändert)'); $L.Add(''); $L.Add($Data.wortlaut); $L.Add('')
+        $L.Add('## Aufgabe'); $L.Add(''); $L.Add($Data.aufgabe); $L.Add('')
+        $L.Add('## Weg'); $L.Add('')
+        $L.Add("Skill $($Data.way_skill). Die Schritte aus der Ablauf-Datei:"); $L.Add('')
+        $n = 0
+        foreach ($st in @($Data.way)) { $n++; $L.Add("$n. $($st.text)") }
+        $L.Add('')
+    }
+    $L.Add('## Zusatz'); $L.Add('')
     $addons = @($Data.addons)
     if ($addons.Count) { foreach ($a in $addons) { $L.Add("- $($a.show)") } } else { $L.Add('- keiner') }
     $L.Add(''); $L.Add('## Dateien'); $L.Add('')
@@ -351,7 +359,7 @@ function New-SprintBrief {
     $addonList = @(@($Addons -split ',') | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
     foreach ($a in $addonList) { if ($a -cnotin $allowed) { throw "Zusatz '$a' ungueltig; erlaubt: $($allowed -join ', ') (Gruppe build der Ablauf-Datei ohne $SprintWaySkill)." } }
     $data = [ordered]@{
-        version = 1; sprint = $lead.sprint; paket = $Paket; role = $Role; model = $r.model; effort = $r.effort; lead = $lead.id
+        version = 2; sprint = $lead.sprint; paket = $Paket; role = $Role; model = $r.model; effort = $r.effort; lead = $lead.id
         review_point = $rp
         package_skill = (Get-SprintSkillShow $def $SprintPackageSkill $RepoRoot)
         way_skill = (Get-SprintSkillShow $def $SprintWaySkill $RepoRoot)

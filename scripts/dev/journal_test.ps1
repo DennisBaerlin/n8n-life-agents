@@ -219,6 +219,37 @@ Sag „ja“ | oder ‚nein‘,  zwei Leerzeichen: nie kürzen.
     $null = Add-JournalEvidence -Main $m -Obj $obj -Sprint 's1' -Paket 'ff' -Sha ('1' * 64)
     Assert-That (@(Get-Rows $m).Count -eq 2) 'zitat_im_text_ist_keine_beleg_zeile'
 
+    # Das Tagebuch beginnt je Sprint neu: Die Zeile eines Belegs steht dann im archivierten Tagebuch (Archiv des Sprints); die Leser finden sie dort.
+    $m = New-Main 'archiv'
+    Add-Evidence $m 's5' 'hh' "code-$('a' * 40)" (New-Code 'a')
+    $null = Add-Hand $m @('-Nachtragen')
+    Assert-That (@(Get-Rows $m).Count -eq 1) 'archiv_beleg_zeile_vor_dem_neubeginn'
+    $archDir = Join-Path $m '.local\sprint-archive\s5'
+    $null = New-Item -ItemType Directory -Force $archDir
+    Move-Item -LiteralPath (Get-Diary $m) -Destination (Join-Path $archDir 'tagebuch.md')
+    $null = Add-Hand $m @('-Art', 'Gehakt', '-Text', 'Neubeginn nach s5')
+    Assert-Found $m @() 'archiv_beleg_ohne_zeile_nicht_gemeldet_nach_neubeginn'
+    $r = Add-Hand $m @('-Nachtragen')
+    Assert-That ($r.Code -eq 0 -and @(Get-Rows $m).Count -eq 1) 'archiv_nachtragen_schreibt_nichts_nach'
+    $fromArchive = @(Get-SprintCloseDiary $m (Join-Path $archDir 'tagebuch.md'))
+    Assert-That ($fromArchive.Count -eq 1 -and $fromArchive[0].Art -ceq 'Beleg' -and @(Get-SprintCloseDiary $m).Count -eq 1) 'archiv_leser_nimmt_eine_datei_zur_wahl'
+    Remove-Item -LiteralPath (Join-Path $archDir 'tagebuch.md')
+    $r = Invoke-DiaryCheck $m
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'belege/s5/hh/') 'archiv_ohne_archiviertes_tagebuch_wieder_gemeldet'
+
+    # -NurEinmal: Eine Zeile, die schon im archivierten Tagebuch ihres Sprints steht, wird nach dem Neubeginn nicht noch einmal geschrieben.
+    $m = New-Main 'archiv_einmal'
+    $null = Add-JournalLine $m 'Einspielen' 's5-hh 0123456789ab' 'erfunden'
+    $archDir = Join-Path $m '.local\sprint-archive\s5'
+    $null = New-Item -ItemType Directory -Force $archDir
+    Move-Item -LiteralPath (Get-Diary $m) -Destination (Join-Path $archDir 'tagebuch.md')
+    $r = Add-JournalLine $m 'Einspielen' 's5-hh 0123456789ab' 'erfunden' -NurEinmal
+    Assert-That ($null -eq $r -and @(Get-Rows $m).Count -eq 0) 'archiv_nur_einmal_schreibt_archivierte_zeile_nicht_noch_einmal'
+    $null = Add-JournalLine $m 'Einspielen' 's5-hh 0123456789ab' 'erfunden'
+    $null = Add-JournalLine $m 'Einspielen' 's5-hh ba9876543210' 'erfunden' -NurEinmal
+    $null = Add-JournalLine $m 'Einspielen' 's6-hh 0123456789ab' 'erfunden' -NurEinmal
+    Assert-That (@(Get-Rows $m).Count -eq 3) 'archiv_nur_einmal_schreibt_andere_zeilen_und_ohne_schalter_immer'
+
     # Ein Ordner am Ort des Tagebuchs: Ein Schreibfehler trifft jede Datei und bricht beim ersten Mal ab.
     $m = New-Main 'zu'
     Add-Evidence $m 's5' 'gg' "code-$('a' * 40)" (New-Code 'a')

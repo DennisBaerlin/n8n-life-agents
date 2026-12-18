@@ -4,7 +4,9 @@
 # scripts/dev/journal_add.ps1, journal_check.ps1; Belege und Freigaben tragen scripts/dev/sprint_evidence.ps1 und
 # sprint_approval.ps1 ein. Test: scripts/dev/journal_test.ps1, scripts/dev/sprint_evidence_test.ps1.
 #
-# Ort: <Haupt-Checkout>\.claude\sprint\tagebuch.md (gitignored ueber .claude/*).
+# Ort: <Haupt-Checkout>\.claude\sprint\tagebuch.md (gitignored ueber .claude/*). Es beginnt je Sprint neu: Das Sprint-Ende verschiebt es
+# nach .local/sprint-archive/<sprint>/tagebuch.md (scripts/lib/sprint_end_archive.ps1); Leser, die ueber die Grenze brauchen, was dort steht
+# (Zeilen der Belege, Einspielen), lesen die archivierten Dateien mit (Get-JournalArchived).
 # Zeile:
 #   - <yyyy-MM-dd HH:mm:sszzz> | <Art> | <Bezug> | <Text> | <Kette>
 #   Zeit   Get-Date, Ortszeit mit Abstand zur Weltzeit (eindeutig auch bei der Zeitumstellung).
@@ -51,8 +53,8 @@ function Split-JournalText([string]$Text) {
 # Zeilen des Tagebuchs als Objekte (At in UTC), in Datei-Reihenfolge. Die Kette prueft scripts/dev/journal_check.ps1, hier wird nur
 # gelesen. Eine Zeile in Tagebuch-Form mit unbekannter Art kommt mit Known = $false und einer Warnung (Zeilennummer und Art), damit
 # eine neue Art nicht still verloren geht; Leser, die nach Art filtern, sehen sie nicht als bekannte Art.
-function Get-SprintCloseDiary([string]$Main) {
-    $file = Get-JournalPath $Main
+function Get-SprintCloseDiary([string]$Main, [string]$File) {
+    $file = if ($File) { $File } else { Get-JournalPath $Main }
     $n = 0
     foreach ($line in (Split-JournalText $(if ([System.IO.File]::Exists($file)) { Read-SprintText $file }))) {
         $n++
@@ -66,6 +68,22 @@ function Get-SprintCloseDiary([string]$Main) {
         [pscustomobject]@{ At = $at.UtcDateTime; Art = $m.Groups['art'].Value; Bezug = $m.Groups['bezug'].Value.Trim(); Known = $known }
     }
 }
+
+# Das Tagebuch beginnt je Sprint neu (scripts/lib/sprint_end_archive.ps1): die bisherigen liegen im Archiv des Sprints als
+# tagebuch.md, tagebuch~2.md, ... Ohne $Sprint die aller Sprints. Nur Dateien dieser Namen, nur eine Ebene tief.
+function Get-JournalArchived([string]$Main, [string]$Sprint) {
+    $root = Join-Path $Main '.local\sprint-archive'
+    if (-not [System.IO.Directory]::Exists($root)) { return @() }
+    $dirs = if ($Sprint) { @(Join-Path $root $Sprint) } else { @([System.IO.Directory]::GetDirectories($root)) }
+    $found = foreach ($d in $dirs) {
+        if (-not [System.IO.Directory]::Exists($d)) { continue }
+        foreach ($f in [System.IO.Directory]::GetFiles($d, 'tagebuch*.md')) { if ([System.IO.Path]::GetFileName($f) -cmatch '^tagebuch(~[0-9]+)?\.md\z') { $f } }
+    }
+    $list = [string[]]@($found)
+    [System.Array]::Sort($list, [System.StringComparer]::Ordinal)
+    return $list
+}
+
 # Haengt genau eine Zeile an und schreibt nie den Bestand neu. Vorzeile lesen und anhaengen geschehen unter derselben Sperre,
 # daran haengt die Kette. Ein kaputter Bestand haelt das Schreiben nicht auf: Die Zeile knuepft an die rohe letzte Zeile an.
 # -NurEinmal schreibt nichts, wenn Art und Bezug schon stehen: Nachtragen neben einem laufenden Beleg verdoppelte sonst.
@@ -149,6 +167,13 @@ function Get-JournalMissing([string]$Main, [string[]]$Lines) {
     foreach ($l in $Lines) {
         if ($l -cnotmatch $JournalLineRx -or $Matches.art -cnotin 'Beleg', 'Freigabe', 'Deferred') { continue }
         if ($Matches.bezug -cmatch '^(?<sprint>s[0-9]{1,3})-\S+ \S+(?: finding=[0-9]+)? beleg=(?<id>[0-9a-f]{12})\z') { $null = $sprints.Add($Matches.sprint); $null = $known.Add($Matches.id) }
+    }
+    # Belege eines frueheren Sprints haben ihre Zeile im archivierten Tagebuch; nur die Kennungen zaehlen, die Sprints bestimmen allein die Zeilen des laufenden.
+    foreach ($f in @(Get-JournalArchived $Main)) {
+        foreach ($l in (Split-JournalText (Read-SprintText $f))) {
+            if ($l -cnotmatch $JournalLineRx -or $Matches.art -cnotin 'Beleg', 'Freigabe', 'Deferred') { continue }
+            if ($Matches.bezug -cmatch '^s[0-9]{1,3}-\S+ \S+(?: finding=[0-9]+)? beleg=(?<id>[0-9a-f]{12})\z') { $null = $known.Add($Matches.id) }
+        }
     }
     $lead = Get-SprintLead $Main
     if ($lead) { $null = $sprints.Add($lead.sprint) }

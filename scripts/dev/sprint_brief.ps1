@@ -3,6 +3,8 @@
 # fuer die Aufgabenart, Dateien mit Satz zum Besitz, Satz zur geschuetzten Zone, Modell und Denkstufe der Rolle, Nachschau-Punkt
 # (review_point der Ablauf-Datei; fehlt er oder ist er keine positive Zahl, kein Brief). Das Paket steht danach
 # als "bereit" im Register; Abzweig und Container fuellt erst scripts/dev/sprint_slot.ps1 -Belegen ein.
+# Wortlaut, Aufgabe und Weg stehen nur im Maschinenteil (version 2); der Text verweist darauf. Ein Brief mit version 1 traegt sie
+# noch im Text, bleibt lesbar und behaelt seine Form (Neuschreiben, Belegen, -Extend).
 # Nur die angemeldete Sprint-Leitung (scripts/dev/sprint_lead.ps1). Aufbau, Ort und Maschinenteil: scripts/lib/sprint_start.ps1.
 # Einen eigenen Brief im Zustand bereit schreibt ein erneuter Aufruf neu; einen belegten oder einen, den das Register nicht kennt, nie.
 # -Extend -Paket p -Dateien '<a>,<b>': ergaenzt die Dateien eines offenen Pakets (belegt, laeuft oder fertig mit vorbereiteter, noch

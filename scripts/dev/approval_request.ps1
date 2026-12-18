@@ -1,0 +1,128 @@
+#Requires -Version 7.6
+# approval_request.ps1 -- bittet den Repo-Besitzer bei GitHub um sein Ja zu einer Anfrage nach main, aber nur wenn es nötig ist, damit
+# sich sein Handy genau einmal je Anfrage meldet, und zwar wenn alles grün ist und nur noch sein Ja fehlt. Die Leitung ruft es statt
+# der frei geschriebenen Bitte (docs/reference/sessions.md Release-Ablauf 6). Beim Push hängt es nicht dran: Dort sind die Checks nie grün.
+# Reihenfolge, jede Stufe endet mit einem Satz; nur die letzte schreibt bei GitHub (genau eine Anforderung, kein Approve, kein Einspielen):
+#   1. Anfrage offen, kein Entwurf, base main, Kopf = -Head (jedes einzeln geprüft, wie pr_merge.ps1).
+#   2. Letzte Entscheidung des Repo-Besitzers (pulls/<n>/reviews, chronologisch) ist APPROVED und gilt genau -Head: nichts tun. Eine
+#      Freigabe, die ein Push verworfen hat (GitHub zeigt sie als DISMISSED, dismiss_stale_reviews), oder eine an einem früheren Kopf zählt nicht.
+#   3. Der Repo-Besitzer steht schon in requested_reviewers: nichts tun, "angefordert seit <Zeit>" (Zeit aus issues/<n>/events, der letzte
+#      review_requested für ihn; nicht lesbar = "Zeitpunkt nicht lesbar", kein Fehler). Eine offene Anforderung hängt an keinem Kopf und
+#      bleibt über einen Push stehen; sie gilt hier ohne Rücksicht auf den Kopf, weil der Owner sie schon in seiner Liste hat.
+#   4. Jeder Pflicht-Check aus config/process.json github_gate hat am Kopf einen Check-Run (der neueste dieses Namens) mit success, skipped
+#      oder neutral (so zählt GitHub einen Pflicht-Check); sonst nichts anfordern, der Satz nennt je Name den Zustand. Grenze: Die Quelle des
+#      Check-Runs (Actions) wird nicht geprüft, das tut GitHub beim Einspielen.
+#   5. POST pulls/<n>/requested_reviewers {reviewers: [<Repo-Besitzer>]}; die Antwort muss ihn nennen. Satz für den Chat mit Link.
+# Das Token der App lebt nur im Speicher dieses Prozesses (nie in der Umgebung, nie in einer Datei, nie in einer Ausgabe).
+# Usage: .\scripts\dev\approval_request.ps1 -Pr 24 -Head <sha40>
+#        -MainRoot, -Rest { param($Method, $Uri, $Token, $Body) }, -TokenScript nur für den Test (scripts/dev/approval_request_test.ps1),
+#        und nur mit -MainRoot in einem Wegwerf-Ordner im Temp-Ordner, sonst Exit 2.
+# Exit-Code 0 = angefordert oder nichts nötig (Freigabe liegt vor, schon angefordert); 1 = nicht angefordert (Anfrage nicht offen oder Kopf
+#           bewegt, Pflicht-Checks nicht grün); 2 = Fehler (Aufruf, App, GitHub-Antwort unlesbar, Ausgang der Anforderung offen).
+param([string]$Pr, [string]$Head, [string]$MainRoot, [scriptblock]$Rest, [string]$TokenScript)
+
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+. (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+. (Join-Path $PSScriptRoot '..\lib\github_app_cli.ps1')
+. (Join-Path $PSScriptRoot '..\lib\gate_timing.ps1')
+
+function Exit-With([int]$Code, [string]$First, [string[]]$More = @()) {
+    Write-Host $First
+    foreach ($m in $More) { Write-Host $m }
+    exit $Code
+}
+
+$test = @(@(if ($MainRoot) { 'MainRoot' }; if ($Rest) { 'Rest' }; if ($TokenScript) { 'TokenScript' }))
+if ($test.Count) {
+    $why = Get-TestOnlySwitchReason -Switch ($test -join '/-') -MainRoot $MainRoot -ScriptRoot $PSScriptRoot -Instead 'Zugang kommt aus der Umgebung.'
+    if ($why) { Exit-With 2 $why }
+}
+if ($Pr -notmatch '^\d+$') { Exit-With 2 "Fehler: -Pr <nummer> fehlt oder ist keine Nummer ('$Pr')." }
+if ($Head -cnotmatch '^[0-9a-f]{40}$') { Exit-With 2 "Fehler: -Head muss der volle Kopf der Anfrage sein (40 Zeichen, klein), nicht '$Head'." }
+
+$gate = @()
+try { $gate = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\config\process.json') -Raw | ConvertFrom-Json).github_gate | Where-Object { $_ }) }
+catch { Exit-With 2 "Fehler: config/process.json nicht lesbar ($($_.Exception.Message))." }
+if (-not $gate.Count) { Exit-With 2 'Fehler: github_gate in config/process.json ist leer; ohne Liste der Pflicht-Checks wird nichts angefordert.' }
+
+$token = ''
+try {
+    $slug = Get-GitHubRepoSlug $PSScriptRoot
+    $token = Get-CliGitHubAppToken $slug '' $TokenScript
+} catch { Exit-With 2 "Fehler: kein Zugang über die App: $(Hide-GitHubAppToken $_.Exception.Message $token)" }
+if (-not $Rest) { $Rest = $script:GitHubAppCliRest }
+$ownerLogin = $slug.Split('/')[0]
+$h12 = $Head.Substring(0, 12)
+$tag = "Anfrage #$Pr"
+
+# GET; wirft mit Pfad und Status, nie mit der GitHub-Meldung (sie kann Kopfzeilen tragen).
+function Get-Api([string]$Path) {
+    try { return (& $Rest 'GET' "https://api.github.com/repos/$slug/$Path" $token $null) }
+    catch {
+        $code = Get-CliHttpStatus $_
+        throw "GitHub liefert $($Path -replace '\?.*$', '') nicht$(if ($code) { " (HTTP $code)" } else { ' (keine Antwort)' })"
+    }
+}
+function Get-ApiPages([string]$Path, [string]$Field) {
+    $all = [System.Collections.Generic.List[object]]::new()
+    for ($page = 1; $page -le 10; $page++) {
+        $resp = Get-Api "${Path}?per_page=100&page=$page"
+        $items = if ($Field) { @($resp.$Field | ForEach-Object { $_ }) } else { @($resp | ForEach-Object { $_ }) }
+        foreach ($i in $items) { $all.Add($i) }
+        if ($items.Count -lt 100 -or ($Field -and $all.Count -ge [int]"$($resp.total_count)")) { break }
+    }
+    return , $all.ToArray()
+}
+
+try {
+    $pull = Get-Api "pulls/$Pr"
+    if ("$($pull.state)" -cne 'open') { Exit-With 1 "Nicht angefordert: $tag ist nicht offen (state $($pull.state))." }
+    if ($pull.draft -ne $false) { Exit-With 1 "Nicht angefordert: $tag ist ein Entwurf (draft)." }
+    if ("$($pull.base.ref)" -cne 'main') { Exit-With 1 "Nicht angefordert: $tag zielt auf '$($pull.base.ref)', nicht auf main." }
+    $now = "$($pull.head.sha)"
+    if ($now -cne $Head) { Exit-With 1 "Nicht angefordert: Der Kopf von $tag ist jetzt $(if ($now.Length -ge 12) { $now.Substring(0, 12) } else { "'$now'" }), nicht $h12; erst den neuen Stand prüfen." }
+
+    # 2. Freigabe: Der letzte Eintrag des Repo-Besitzers mit APPROVED, CHANGES_REQUESTED oder DISMISSED entscheidet; ein verworfenes APPROVED steht als DISMISSED da.
+    $decisive = @((Get-ApiPages "pulls/$Pr/reviews" '') | Where-Object { "$($_.user.login)" -ieq $ownerLogin -and "$($_.state)" -cin @('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED') })
+    $last = if ($decisive.Count) { $decisive[-1] } else { $null }
+    if ($last -and "$($last.state)" -ceq 'APPROVED' -and "$($last.commit_id)" -ceq $Head) {
+        Exit-With 0 "Nichts zu tun: Dein Ja zu $tag liegt für den aktuellen Stand schon vor."
+    }
+
+    # 3. Schon angefordert und offen.
+    if (@(@($pull.requested_reviewers | ForEach-Object { $_ }) | Where-Object { "$($_.login)" -ieq $ownerLogin }).Count) {
+        $since = ''
+        try {
+            $ev = @((Get-ApiPages "issues/$Pr/events" '') | Where-Object { "$($_.event)" -ceq 'review_requested' -and "$($_.requested_reviewer.login)" -ieq $ownerLogin })
+            if ($ev.Count) { $since = (ConvertTo-GateUtc $ev[-1].created_at).ToLocalTime().ToString('dd.MM. HH:mm', [cultureinfo]::InvariantCulture) }
+        } catch { $since = '' }
+        $when = if ($since) { ", seit $since" } else { ' (Zeitpunkt nicht lesbar)' }
+        Exit-With 0 "Nichts zu tun: Dein Ja zu $tag ist schon angefordert$when; dein Handy meldet sich dafür nicht noch einmal."
+    }
+
+    # 4. Pflicht-Checks am Kopf.
+    $runs = @((Get-ApiPages "commits/$Head/check-runs" 'check_runs'))
+    $lines = @(); $green = 0
+    foreach ($name in $gate) {
+        $run = @($runs | Where-Object { "$($_.name)" -ceq $name } | Sort-Object { [long]$_.id } | Select-Object -Last 1)
+        $state = if (-not $run.Count) { 'noch nicht gemeldet' }
+                 elseif ("$($run[0].status)" -cne 'completed') { 'läuft' }
+                 elseif ("$($run[0].conclusion)" -cin @('success', 'skipped', 'neutral')) { '' }
+                 else { "rot ($($run[0].conclusion))" }
+        if ($state) { $lines += "  - ${name}: $state" } else { $green++ }
+    }
+    if ($lines.Count) { Exit-With 1 "Noch nicht angefordert: Bei $tag sind nicht alle Pflicht-Checks grün ($green von $($gate.Count))." $lines }
+} catch { Exit-With 2 "Fehler: $(Hide-GitHubAppToken $_.Exception.Message $token); nichts angefordert." }
+
+# 5. Die eine Anforderung. Bei offenem Ausgang (Fehler, keine Antwort) nicht wiederholen: Eine zweite Anforderung wäre eine zweite Meldung.
+try { $res = & $Rest 'POST' "https://api.github.com/repos/$slug/pulls/$Pr/requested_reviewers" $token (@{ reviewers = @($ownerLogin) } | ConvertTo-Json -Compress) }
+catch {
+    $code = Get-CliHttpStatus $_
+    if ($code -and $code -lt 500) { Exit-With 2 "Fehler: GitHub lehnt die Anforderung für $tag ab (HTTP $code); nichts weiter versucht." }
+    Exit-With 2 "Fehler: Ob die Freigabe für $tag angefordert wurde, ist offen ($(if ($code) { "HTTP $code" } else { 'keine Antwort von GitHub' })); erst die Anfrage bei GitHub ansehen, nicht wiederholen."
+}
+if (-not @(@($res.requested_reviewers | ForEach-Object { $_ }) | Where-Object { "$($_.login)" -ieq $ownerLogin }).Count) {
+    Exit-With 2 "Fehler: GitHub nennt den Repo-Besitzer in der Antwort nicht als angeforderten Prüfer von $tag; nichts weiter versucht."
+}
+Exit-With 0 "$tag ist fertig geprüft und alles ist grün; es fehlt nur noch dein Ja bei GitHub. Dein Handy meldet sich jetzt einmal: https://github.com/$slug/pull/$Pr"

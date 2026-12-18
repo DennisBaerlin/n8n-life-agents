@@ -33,8 +33,26 @@ Check 'kein Teil leer' (-not @($parts | Where-Object { $_.Count -eq 0 }).Count) 
 Check 'jeder Haken genau einmal' (@($all | Group-Object | Where-Object { $_.Count -gt 1 }).Count -eq 0) (($all | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object Name) -join ',')
 Check 'die Teile enthalten die Commit-Haken (Stichproben aus der Konfiguration)' ((@('end-of-file-fixer', 'ps-lint', 'gate-timing-test') | Where-Object { $_ -notin $all }).Count -eq 0) ($all -join ',')
 # Teil 1 traegt fest die Haken mit eigener Umgebung; shellcheck steht fuer ihn, daneben die fuenf schwersten ohne Umgebung.
-$heavy = @('privacy-review-hook-test', 'privacy-review-stamp-test', 'ratchet-guard-test', 'ps-lint', 'privacy-lint-test', 'shellcheck')
+$heavy = @('privacy-review-hook-test', 'ps-lint', 'lage-test', 'ratchet-guard-test', 'workflow-drift-test', 'shellcheck')
 Check 'die fuenf schwersten Haken und shellcheck stehen in verschiedenen Teilen' (@($parts | Where-Object { @($_ | Where-Object { $_ -in $heavy }).Count -gt 1 }).Count -eq 0) (($parts | ForEach-Object { @($_ | Where-Object { $_ -in $heavy }) -join '+' }) -join ' | ')
+# Haken mit eigener priority laufen in prek nicht gleichzeitig mit den anderen, sondern jede Gruppe nacheinander (Standard-Gruppe: priority 10).
+# Aus der Konfiguration gelesen, unabhaengig vom Skript: zwei solche Haken ab 20 s Gewicht im selben Teil addieren ihre volle Zeit zum Teil.
+$wtNow = @{}; foreach ($p in ((& $script -Weights | Out-String) | ConvertFrom-Json).PSObject.Properties) { $wtNow[$p.Name] = [int]$p.Value }
+$prio = @{}
+foreach ($b in ([regex]::Split($cfg, '(?m)^\s+- id:\s*') | Select-Object -Skip 1)) {
+    $prio[($b -split "\r?\n", 2)[0].Trim()] = $(if ($b -match '(?m)^\s+priority:\s*(\d+)') { [int]$Matches[1] } else { 0 })
+}
+$serialHeavy = @($prio.Keys | Where-Object { $prio[$_] -ne 10 -and $wtNow.ContainsKey($_) -and $wtNow[$_] -ge 20 })
+Check 'es gibt mindestens zwei Haken mit eigener priority und Gewicht ab 20 s (sonst prueft der naechste Fall nichts)' ($serialHeavy.Count -ge 2) ($serialHeavy -join ',')
+$twice = @($parts | Where-Object { @($_ | Where-Object { $_ -in $serialHeavy }).Count -gt 1 } | ForEach-Object { (@($_ | Where-Object { $_ -in $serialHeavy })) -join '+' })
+Check 'nie zwei Haken mit eigener priority (Gewicht ab 20 s) im selben Teil' (-not $twice) ($twice -join ' | ')
+# Das Modell zaehlt einen allein laufenden Haken voll: ein Teil mit solchem Haken wiegt im Modell mehr als die Summe der Tabellen-Gewichte (Teil 1 ausgenommen: dort steht der Richtwert fuer die Umgebungen).
+$lightModel = @(1..$n | Where-Object { $_ -gt 1 } | Where-Object {
+        $mine = @($parts[$_ - 1] | Where-Object { $prio.ContainsKey($_) -and $prio[$_] -ne 10 })
+        $raw = ($parts[$_ - 1] | ForEach-Object { if ($wtNow.ContainsKey($_)) { $wtNow[$_] } else { 2 } } | Measure-Object -Sum).Sum
+        $mine.Count -gt 0 -and $model[$_ - 1].weight -le $raw
+    })
+Check 'das Modell zaehlt Haken mit eigener priority mit voller Zeit' (-not $lightModel) ($lightModel -join ',')
 # Nur ein Teil installiert Umgebungen: jeder Haken mit eigener Sprache (und der Wegwerf-Repo-Test, der eine braucht) liegt in Teil 1.
 $noEnv = @('system', 'script', 'pygrep', 'fail', 'docker', 'docker_image', 'docker-image')
 $listed = @(foreach ($stage in 'pre-commit', 'manual') {
@@ -43,14 +61,14 @@ $listed = @(foreach ($stage in 'pre-commit', 'manual') {
     })
 # Jeder Haken, der einen Test startet (entry: ... *_test.ps1), hat ein Gewicht in der Tabelle des Skripts: ohne Eintrag zaehlt er 2 und die
 # Verteilung sieht ihn nicht. Gepruft wird nur, dass der Eintrag da ist, nicht dass die Zahl stimmt; die Zahl wird nur durch neues
-# Messen richtig. Erkannt wird nur ein einzeiliger entry mit dem Wortlaut _test.ps1 (kein mehrzeiliger entry, kein Test ueber args).
+# Messen richtig. Erkannt wird nur ein einzeiliger entry mit dem Wortlaut _test.ps1 oder _test_<teil>.ps1 (kein mehrzeiliger entry, kein Test ueber args).
 # Haken aus $Elsewhere laufen in einem eigenen Job und brauchen keins.
 function Get-UnweightedTestHooks([string]$ConfigText, [string[]]$HookIds, $WeightTable, [string[]]$Skip) {
     $found = @()
     foreach ($b in ([regex]::Split($ConfigText, '(?m)^\s+- id:\s*') | Select-Object -Skip 1)) {
         $id = ($b -split "\r?\n", 2)[0].Trim()
         $entry = [regex]::Match($b, '(?m)^\s+entry:\s*(.+)$').Groups[1].Value
-        if ($HookIds -contains $id -and $Skip -notcontains $id -and $entry -match '_test\.ps1' -and -not $WeightTable.ContainsKey($id)) { $found += $id }
+        if ($HookIds -contains $id -and $Skip -notcontains $id -and $entry -match '_test(_[a-z_]+)?\.ps1' -and -not $WeightTable.ContainsKey($id)) { $found += $id }
     }
     return @($found | Select-Object -Unique)
 }
@@ -61,10 +79,11 @@ Check 'die Tabelle der Gewichte ist lesbar und nicht leer' ($wt.Count -ge 50) "$
 $noWeight = Get-UnweightedTestHooks $cfg $listedIds $wt $skipIds
 Check 'jeder Haken, der einen Test startet, hat ein Gewicht' (-not $noWeight) ($noWeight -join ',')
 # Gegenprobe: dieselbe Pruefung muss einen erfundenen Test-Haken ohne Gewicht finden, und mit Gewicht nicht mehr.
-$fakeCfg = $cfg + "`n      - id: zz-fake-test`n        stages: [manual]`n        entry: pwsh -NoProfile -File scripts/dev/zz_fake_test.ps1`n"
-$fakeIds = $listedIds + 'zz-fake-test'
+$fakeCfg = $cfg + "`n      - id: zz-fake-test`n        stages: [manual]`n        entry: pwsh -NoProfile -File scripts/dev/zz_fake_test.ps1`n      - id: zz-fake-test-part`n        stages: [manual]`n        entry: pwsh -NoProfile -File scripts/dev/zz_fake_test_part.ps1`n"
+$fakeIds = $listedIds + 'zz-fake-test' + 'zz-fake-test-part'
 Check 'Gegenprobe: ein erfundener Test-Haken ohne Gewicht wird gefunden' ((Get-UnweightedTestHooks $fakeCfg $fakeIds $wt $skipIds) -contains 'zz-fake-test') ''
 $wt2 = $wt.Clone(); $wt2['zz-fake-test'] = 5
+Check 'Gegenprobe: ein erfundener Test-Haken mit Teil-Namen (_test_<teil>.ps1) ohne Gewicht wird gefunden' ((Get-UnweightedTestHooks $fakeCfg $fakeIds $wt $skipIds) -contains 'zz-fake-test-part') ''
 Check 'Gegenprobe: derselbe Haken mit Gewicht wird nicht gemeldet' ((Get-UnweightedTestHooks $fakeCfg $fakeIds $wt2 $skipIds) -notcontains 'zz-fake-test') ''
 $someTest = @($wt.Keys | Where-Object { $_ -match '-test$' -and $_ -in $listedIds } | Select-Object -First 1)[0]
 $wt3 = $wt.Clone(); $wt3.Remove($someTest)

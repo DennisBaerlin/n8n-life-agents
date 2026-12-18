@@ -103,7 +103,8 @@ function Initialize-SprintCollectWorktree([string]$Main, [string]$Commit) {
 function Invoke-SprintCollectMerge([string]$Wt, [string]$Head, [string]$Message) {
     $before = "$(Invoke-SprintGit $Wt @('rev-parse', 'HEAD'))".Trim()
     $fail = { param($Why)
-        if (& git -C $Wt rev-parse -q --verify MERGE_HEAD 2>$null) { $null = & git -C $Wt merge --abort 2>&1 }
+        $null = & git -C $Wt rev-parse -q --verify MERGE_HEAD 2>$null
+        if ($LASTEXITCODE -eq 0) { $null = & git -C $Wt merge --abort 2>&1 }
         $null = & git -C $Wt reset -q --hard $before 2>&1
         return [pscustomobject]@{ Ok = $false; Commit = $null; Reason = $Why; Added = @() }
     }
@@ -118,12 +119,14 @@ function Invoke-SprintCollectMerge([string]$Wt, [string]$Head, [string]$Message)
     # Den Nachtrag nennt der Aufrufer Datei fuer Datei: Was ein Haken ausser neu erzeugten Katalogen hinterlaesst, faellt so auf, und
     # -Sammel lehnt eine Datei ausserhalb jedes Briefs ohnehin ab (Punkt dateien).
     $added = @()
-    if (@(& git -C $Wt status --porcelain 2>$null).Count) {
+    $dirty = @(& git -C $Wt status --porcelain 2>$null)
+    if ($dirty.Count) {
         $null = & git -C $Wt add -A 2>&1
         $added = @(& git -C $Wt diff --cached --name-only 2>$null)
         $a = @(& git -C $Wt commit -q --amend --no-edit 2>&1 | ForEach-Object { "$_" })
         if ($LASTEXITCODE -ne 0) { return (& $fail "Nachtrag der neu erzeugten Dateien abgelehnt (git commit --amend Exit $LASTEXITCODE): $(@($a | Select-Object -First 3) -join ' | ')") }
-        if (@(& git -C $Wt status --porcelain 2>$null).Count) { return (& $fail 'Ordner nach dem Nachtrag nicht sauber') }
+        $left = @(& git -C $Wt status --porcelain 2>$null)
+        if ($left.Count) { return (& $fail 'Ordner nach dem Nachtrag nicht sauber') }
     }
     return [pscustomobject]@{ Ok = $true; Commit = "$(Invoke-SprintGit $Wt @('rev-parse', 'HEAD'))".Trim(); Reason = $null; Added = $added }
 }

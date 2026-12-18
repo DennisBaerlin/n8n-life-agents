@@ -431,7 +431,7 @@ try {
         Set-BoxFile '.claude\rules\always.md' "---`nname: always`n---`nimmer`n"
         Set-BoxFile '.claude\rules\ps.md' "---`npaths:`n  - `"**/*.ps1`"`n---`nregel-a`n"
         Set-BoxFile '.claude\rules\sql.md' "---`npaths:`n  - `"packages/*/db/**/*.sql`"`n---`nsql`n"
-        Set-BoxFile '.claude\rules\ui.md' "---`npaths:`n  - `"docs/site/**`"`n---`nui`n"
+        Set-BoxFile '.claude\rules\ui.md' "---`npaths: [`"docs/site/**`", `"x/**`"]`n---`nui`n"
         Set-BoxFile '.claude\hooks\session_coordination.ps1' "`$ctx = 'start-hook-text'`n"
         Set-BoxFile 'scripts\CLAUDE.md' ('s' * 49 + "`n"); Set-BoxFile 'packages\CLAUDE.md' ('p' * 59 + "`n"); Set-BoxFile 'packages\finance\CLAUDE.md' ('f' * 69 + "`n")
         Set-BoxFile 'docs\x.md' "doc`n"
@@ -469,6 +469,8 @@ try {
     Check 'Wachstum gegen den Vorwert ist kein Fund' (-not $r.Findings.Count -and (Get-Text $r) -notlike '*FUND*') "($($r.Findings -join ' // '))"
 
     New-AmountBox -NoMemory -Previous @{ v = 1; sprint = 's98'; start_bytes = $start; start_missing = ''; notes = @{ memory = @{ files = 2; bytes = 50 } } }
+    $r = Invoke-Numbers -NoFetch
+    Check 'Vorwert nicht vergleichbar gilt auch fuer die Menge je Paket' ((Get-Line $r 'Menge je Paket*') -like '*Prozess * Byte (Vorwert nicht vergleichbar), Fach * Byte (Vorwert nicht vergleichbar)*') "($(Get-Line $r 'Menge je Paket*'))"
     Remove-Item (Join-Path $script:box '.claude\plans\s99\brief-a.md'), (Join-Path $script:box '.claude\plans\s99\brief-b.md'); Set-BoxFile '.claude\hooks\session_coordination.ps1' "kein ctx`n"
     $r = Invoke-Numbers -NoFetch
     Check 'Gedaechtnis fehlt: nicht vorhanden statt Fehler, Vorwert mit Gedaechtnis nicht vergleichbar' ((Get-Line $r 'Start-Menge*') -like '*Gedächtnis nicht vorhanden*nicht vergleichbar*' -and (Get-Line $r 'Notizen*') -like '*Gedächtnis nicht vorhanden*' -and $r.Lines.Count -gt 5)  "($(Get-Text $r))"

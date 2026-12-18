@@ -437,6 +437,7 @@ function Get-SprintCloseRules([string]$Main) {
         $text = Read-SprintCloseText $f
         $paths = [System.Collections.Generic.List[string]]::new(); $in = $false
         foreach ($line in ((Get-SprintCloseFrontmatter $text) -split '\r?\n')) {
+            if ($line -match '^paths:\s*\[(.*)\]\s*$') { foreach ($p in ($Matches[1] -split ',')) { if ($p.Trim()) { $paths.Add($p.Trim().Trim('"', "'")) } }; continue }
             if ($line -match '^paths:\s*$') { $in = $true; continue }
             if ($in -and $line -match '^\s+-\s+(.+?)\s*$') { $paths.Add($Matches[1].Trim('"', "'")); continue }
             $in = $false
@@ -558,7 +559,7 @@ function Get-SprintCloseAmounts([string]$Main, [string]$Sprint, $Previous, [stri
             $key = if ($way -ceq 'Prozess') { 'package_process_bytes' } else { 'package_fach_bytes' }
             $json[$key] = $value
             $old = if ($comparable) { $Previous.$key }
-            $texts += "$way $(Format-SprintCloseBytes $value) Byte ($(Get-SprintCloseChangeText $old $value))"
+            $texts += "$way $(Format-SprintCloseBytes $value) Byte ($(if (-not $comparable -and $null -ne $prevStart) { 'Vorwert nicht vergleichbar' } else { Get-SprintCloseChangeText $old $value }))"
         }
         $lines.Add("Menge je Paket: $($texts -join ', ')")
         $lines.Add("Annahmen Menge je Paket: Start-Menge + Mittel von $(Get-SprintCloseCountText $briefs.Count 'Brief' 'Briefen') des Sprints ($(Format-SprintCloseBytes $briefMean) Byte) + Skills $($SprintCloseAmountSkills -join ', ')$(if ($lost) { " (nicht gefunden: $($lost -join ', '))" }) + CLAUDE.md der Ordner und Regeln mit passendem paths:; Prozess = scripts/dev/*.ps1, Fach = packages/finance/db/*.sql und packages/finance/build/*.ps1 zusammen")

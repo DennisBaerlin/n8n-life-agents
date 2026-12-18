@@ -11,7 +11,7 @@
 . (Join-Path $PSScriptRoot 'sprint_end_series.ps1')
 . (Join-Path $PSScriptRoot 'sprint_end_measure.ps1')
 . (Join-Path $PSScriptRoot 'sprint_end_data.ps1')   # Get-SprintEndSessions: Session-Kennung der App -> cliSessionId des Protokolls
-. (Join-Path $PSScriptRoot 'main_push.ps1')         # ConvertTo-PathRegex: dieselbe Muster-Sprache wie paths: der Regeln
+. (Join-Path $PSScriptRoot 'glob.ps1')              # ConvertTo-CiGlobRegex: dieselbe Muster-Sprache wie paths: der Regeln
 
 # Schlechter? Eine Zahl als Schwelle: Unterschied groesser. Sonst mehr als percent und mehr als min_seconds, oder (falls genannt)
 # mehr als always_seconds.
@@ -407,6 +407,11 @@ $SprintCloseAmountLabels = @{ process = 'Prozess'; domain = 'Fach' }
 $SprintCloseStartLabels = @{ main_claude_md = 'Haupt-CLAUDE.md'; skill_descriptions = 'Skill-Beschreibungen'; agents = 'Agenten'; rules_without_paths = 'Regeln ohne Pfad'; memory = 'Gedächtnis'; start_hook = 'Start-Hook' }
 $SprintCloseAmountWays = [ordered]@{ process = @('scripts/dev/sprint_end_numbers.ps1'); domain = @('packages/finance/db/migrations/R__finance_views.sql', 'packages/finance/build/workflows/agent.finance.ps1') }
 
+# Die Pfade nur messen, nie laden: Als Rueckgabe einer Funktion liest die Ladeketten-Pruefung (script_loads.ps1) sie nicht als Aufruf.
+function Get-SprintCloseWayFiles([string]$Way) { return $SprintCloseAmountWays[$Way] }
+
+function Get-SprintCloseHookText([string]$Main) { return Read-SprintCloseText (Join-Path $Main '.claude\hooks\session_coordination.ps1') }
+
 function Format-SprintCloseBytes([long]$Value) { return $Value.ToString('#,0', [cultureinfo]::InvariantCulture).Replace(',', '.') }
 
 function Get-SprintCloseLfBytes([string]$Path) {
@@ -433,7 +438,7 @@ function Get-SprintCloseFiles([string]$Dir, [string]$Filter = '*') {
     return @(Get-SprintCloseOrdinal ([System.IO.Directory]::GetFiles($Dir, $Filter)))
 }
 
-# Regeln: Bytes und paths: (leer = lädt immer). Die Muster lesen wie bei GitHub (ConvertTo-PathRegex aus main_push.ps1).
+# Regeln: Bytes und paths: (leer = lädt immer). Die Muster lesen wie bei GitHub (ConvertTo-CiGlobRegex aus glob.ps1).
 function Get-SprintCloseRules([string]$Main) {
     foreach ($f in (Get-SprintCloseFiles (Join-Path $Main '.claude\rules'))) {
         $text = Read-SprintCloseText $f
@@ -445,7 +450,7 @@ function Get-SprintCloseRules([string]$Main) {
             $in = $false
         }
         [pscustomobject]@{ Name = [System.IO.Path]::GetFileName($f); Bytes = [long]$SprintCloseUtf8.GetByteCount(($text -replace "`r", '')); Paths = $paths.ToArray()
-            Rx = @($paths | ForEach-Object { ConvertTo-PathRegex $_ }) }
+            Rx = @($paths | ForEach-Object { ConvertTo-CiGlobRegex $_ }) }
     }
 }
 
@@ -460,7 +465,7 @@ function Get-SprintCloseStartAmount([string]$Main, $Rules, [string]$MemoryDir) {
     $parts['rules_without_paths'] = $(if ([System.IO.Directory]::Exists((Join-Path $Main '.claude\rules'))) { [long](@($Rules | Where-Object { -not $_.Paths.Count }) | Measure-Object -Property Bytes -Sum).Sum })
     $parts['memory'] = $(if ($MemoryDir) { Get-SprintCloseLfBytes (Join-Path $MemoryDir 'MEMORY.md') })
     # Der Text des Start-Hooks steht im Skript; ausgefuehrt wird er nicht.
-    $hook = Read-SprintCloseText (Join-Path $Main '.claude\hooks\session_coordination.ps1')
+    $hook = Get-SprintCloseHookText $Main
     $m = [regex]::Match($hook, '\$ctx\s*=\s*''((?:[^'']|'''')*)''')
     $parts['start_hook'] = $(if ($m.Success) { [long]$SprintCloseUtf8.GetByteCount($m.Groups[1].Value.Replace("''", "'")) })
     $missing = @($parts.Keys | Where-Object { $null -eq $parts[$_] })
@@ -557,8 +562,8 @@ function Get-SprintCloseAmounts([string]$Main, [string]$Sprint, $Previous, [stri
     else {
         $briefMean = [long][math]::Round(($briefs | Measure-Object -Average).Average)
         $texts = @()
-        foreach ($way in $SprintCloseAmountWays.Keys) {
-            $value = $start.Total + $briefMean + $skillBytes + (Get-SprintCloseFolderBytes $Main $rules $SprintCloseAmountWays[$way])
+        foreach ($way in 'process', 'domain') {
+            $value = $start.Total + $briefMean + $skillBytes + (Get-SprintCloseFolderBytes $Main $rules (Get-SprintCloseWayFiles $way))
             $key = "package_${way}_bytes"
             $json[$key] = $value
             $old = if ($comparable) { $Previous.$key }

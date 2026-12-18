@@ -242,6 +242,129 @@ try {
     Invoke-SandboxGit @('remote', 'set-url', 'origin', (Join-Path $root 'gibtsnicht.git'))
     $r = Invoke-Prepare 'og' -Fetch
     Assert-That ($r.Code -eq 1 -and $r.Out -match 'origin/main nicht geholt' -and (& $noRecord 'og' $ogHead)) 'holen_scheitert_abgelehnt'
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'og' -State 'fertig'
+    Invoke-SandboxGit @('remote', 'remove', 'origin')
+
+    # --- Sammel-Weg (config/process.json collect, hier ab s7): Pakete gehen per Merge in integ/s7, nicht einzeln nach main. ---
+    $def.collect.from_sprint = 7
+    Write-SandboxFile 'config/process.json' ($def | ConvertTo-Json -Depth 30)
+    Invoke-SandboxGit @('commit', '-q', '-am', 'collect ab s7')
+    $satz = Join-Path $root 'satz.md'; [IO.File]::WriteAllText($satz, "Heute geht es einzeln → künftig gesammelt.`n", $Utf8)
+    $ohnePfeil = Join-Path $root 'ohne.md'; [IO.File]::WriteAllText($ohnePfeil, "Nur ein Satz.`n", $Utf8)
+    $hooks = Join-Path $sandbox '.git\hooks'
+    $setHook = { param($Name, $Body) if ($Body) { [IO.File]::WriteAllText((Join-Path $hooks $Name), "#!/bin/sh`n$Body`n", $Utf8) } else { Remove-Item -LiteralPath (Join-Path $hooks $Name) -Force -ErrorAction SilentlyContinue } }
+    $tip = { param($B) "$(& git -C $sandbox rev-parse --verify --quiet "refs/heads/$B" 2>$null)".Trim() }
+    $trailers = { param($B) @((& git -C $sandbox log --first-parent --reverse --format=%B "$B" '^main') -join "`n" | Select-String -AllMatches -Pattern '(?m)^Sammel-Paket: s7-(\S+) ' | ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value }) }
+    $hasFile = { param($B, $F) $null = & git -C $sandbox cat-file -e "${B}:$F" 2>$null; $LASTEXITCODE -eq 0 }
+    $newPkg = { param($P, $F) $w = New-Package $P; $null = Add-Commit $w $F "# $P`n"; Add-CodeEvidence $P $w; $w }
+    $wtQ1 = & $newPkg 'q1' 'scripts/dev/tool_q1.ps1'  # lint-ignore: erfundener Pfad
+    $q1Head = Get-Head $wtQ1
+    $r = Invoke-Prepare 'q1'
+    Assert-That ($r.Code -eq 1 -and $r.Out -match '-Text <datei> mit dem Satz heute → künftig' -and -not (& $tip 'integ/s7')) 'sammel_ohne_text_abgelehnt'
+    $r = Invoke-Prepare 'q1' @('-Text', $ohnePfeil)
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Zeile heute → künftig' -and -not (& $tip 'integ/s7')) 'sammel_text_ohne_pfeil_abgelehnt'
+    $mainNow = Get-Head $sandbox 'refs/heads/main'
+    $r = Invoke-Prepare 'q1' @('-Text', $satz)
+    $ev = Read-SprintJson (Join-Path $sandbox ".claude\sprint\belege\$S\q1\sammel-$($q1Head.Substring(0, 12)).json")
+    $ok = ($r.Code -eq 0 -and (& $tip 'integ/s7') -and (& $trailers 'integ/s7') -ceq 'q1' -and $ev.head -ceq $q1Head -and $ev.sammel_zweig -ceq 'integ/s7' -and
+        (Test-Path -LiteralPath (Join-Path $sandbox ".claude\sprint\belege\$S\q1\sammel-text-$($q1Head.Substring(0, 12)).md")) -and -not (Test-MergeRecord $sandbox $q1Head 'main') -and
+        (Get-Head $sandbox 'refs/heads/main') -eq $mainNow -and (Get-State 'q1') -eq 'fertig' -and @(Get-PrepRows 'q1').Count -eq 1 -and @(Get-PrepRows 'q1')[0] -match 'in den Sammel-Zweig integ/s7 eingespielt: feat/q1')
+    Assert-That $ok 'sammel_eingespielt_beleg_text_zeile_kein_main'
+    if (-not $ok) { Write-Host "         $($r.Out)" }
+    Assert-That ($r.Out -match 'push_branch\.ps1 -Branch integ/s7' -and $r.Out -match '-Neu -Ohne q1') 'sammel_nennt_hochladen_und_neu_aufbau'
+    $s7 = & $tip 'integ/s7'
+    $r = Invoke-Prepare 'q1' @('-Text', $satz)
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'steckt schon in integ/s7' -and (& $tip 'integ/s7') -eq $s7 -and @(Get-PrepRows 'q1').Count -eq 1) 'sammel_zweiter_aufruf_nichts_doppelt'
+    $wtQ2 = & $newPkg 'q2' 'scripts/dev/tool_q2.ps1'  # lint-ignore: erfundener Pfad
+    $r = Invoke-Prepare 'q2' @('-Text', $satz)
+    Assert-That ($r.Code -eq 0 -and ((& $trailers 'integ/s7') -join ',') -ceq 'q1,q2') 'sammel_zweites_paket'
+
+    # Voraus (Paket, auf das andere warten): alter Weg mit Beleg Ziel main; danach ist main weiter, und der Sammel-Zweig wird neu gebaut.
+    $wtQ6 = & $newPkg 'q6' 'scripts/dev/tool_q6.ps1'  # lint-ignore: erfundener Pfad
+    $wtV1 = & $newPkg 'v1' 'scripts/dev/tool_v1.ps1'  # lint-ignore: erfundener Pfad
+    $v1Head = Get-Head $wtV1
+    $r = Invoke-Prepare 'v1' @('-Voraus')
+    Assert-That ($r.Code -eq 0 -and (Test-MergeRecord $sandbox $v1Head 'main') -and @(Get-PrepRows 'v1')[0] -match 'Anfrage nach main vorbereitet' -and $r.Out -match 'Sammel-Zweig auf dem neuen main neu aufbauen: .+-Neu') 'voraus_alter_weg_beleg_ziel_main'
+    Invoke-SandboxGit @('merge', '-q', '--no-ff', '-m', 'Merge feat/v1', 'feat/v1')
+    $out = & $Exe -NoProfile -File (Join-Path $PSScriptRoot 'sprint_merge_check.ps1') -Sprint $S -Sammel -MainRoot $sandbox 2>&1 | Out-String
+    Assert-That ($LASTEXITCODE -eq 1 -and $out -match 'ABGELEHNT\s+main: integ/s7 enthält den Kopf von main .+-Neu') 'sammel_ohne_neuen_main_rot_nennt_neu'
+    if ($out -notmatch 'ABGELEHNT\s+main') { Write-Host "         $out" }
+    $r = Invoke-Prepare 'q6' @('-Text', $satz)
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'ABGELEHNT\s+main' -and -not ((& $trailers 'integ/s7') -contains 'q6')) 'abhaengig_alter_abzweig_rot_main'
+    Invoke-SandboxGit @('merge', '-q', '--no-edit', 'main') -Dir $wtQ6; Add-CodeEvidence 'q6' $wtQ6
+    $r = Invoke-Prepare 'q6' @('-Text', $satz)
+    Assert-That ($r.Code -eq 0 -and ((& $trailers 'integ/s7') -join ',') -ceq 'q1,q2,q6') 'abhaengig_main_hereingeholt_gruen'
+    $s7 = & $tip 'integ/s7'
+    $r = Invoke-Prepare '' @('-Neu')
+    Assert-That ($r.Code -eq 0 -and (Test-SprintAncestor $sandbox (Get-Head $sandbox 'refs/heads/main') (& $tip 'integ/s7-2')) -and ((& $trailers 'integ/s7-2') -join ',') -ceq 'q1,q2,q6' -and (& $tip 'integ/s7') -eq $s7) 'neu_auf_neuem_main'
+    if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
+
+    # Haken nach dem Merge: erzeugte Datei kommt per --amend in denselben Merge; lehnt ein Haken den Nachtrag ab, bleibt der Zweig.
+    & $setHook 'post-merge' 'echo "# erzeugt $$" > scripts/dev/tool_gen.ps1'
+    $wtQ3 = & $newPkg 'q3' 'scripts/dev/tool_q3.ps1'  # lint-ignore: erfundener Pfad
+    $r = Invoke-Prepare 'q3' @('-Text', $satz)
+    $t3 = & $tip 'integ/s7-2'
+    $sammelDir = Join-Path $sandbox '.claude\worktrees\lead-sammel'
+    Assert-That ($r.Code -eq 0 -and (& $hasFile $t3 'scripts/dev/tool_gen.ps1') -and @((& git -C $sandbox rev-list --parents -n 1 $t3) -split ' ').Count -eq 3 -and -not @(& git -C $sammelDir status --porcelain).Count) 'nachtrag_im_selben_merge'  # lint-ignore: erfundener Pfad
+    $wtQ4 = & $newPkg 'q4' 'scripts/dev/tool_q4.ps1'  # lint-ignore: erfundener Pfad
+    & $setHook 'pre-commit' 'exit 1'
+    $q4Head = Get-Head $wtQ4
+    $r = Invoke-Prepare 'q4' @('-Text', $satz)
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Nachtrag der neu erzeugten Dateien abgelehnt' -and (& $tip 'integ/s7-2') -eq $t3 -and -not @(& git -C $sammelDir status --porcelain).Count -and
+        -not (Test-Path -LiteralPath (Join-Path $sandbox ".claude\sprint\belege\$S\q4\sammel-$($q4Head.Substring(0, 12)).json")) -and -not @(Get-PrepRows 'q4').Count) 'nachtrag_abgelehnt_zweig_bleibt'
+    & $setHook 'pre-commit' $null; & $setHook 'post-merge' $null
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'q4' -State 'fertig'
+
+    # Rotes Paket: ohne q1 neu aufbauen, reparieren, wieder einspielen; alte und neue Aenderung stehen drin, nur Merges.
+    $r = Invoke-Prepare '' @('-Neu', '-Ohne', 'q1')
+    $t = & $tip 'integ/s7-3'
+    Assert-That ($r.Code -eq 0 -and ((& $trailers 'integ/s7-3') -join ',') -ceq 'q2,q6,q3' -and -not (& $hasFile $t 'scripts/dev/tool_q1.ps1') -and (& $hasFile $t 'scripts/dev/tool_q2.ps1') -and  # lint-ignore: erfundene Pfade
+        (& $tip 'integ/s7-2') -eq $t3 -and -not @(& git -C $sandbox rev-list --first-parent --no-merges $t '^main').Count -and $r.Out -match 'neu aufgebaut ohne s7-q1') 'neu_ohne_paket'
+    Invoke-SandboxGit @('merge', '-q', '--no-edit', 'main') -Dir $wtQ1
+    $null = Add-Commit $wtQ1 'scripts/dev/tool_q1b.ps1' "# q1 repariert`n"  # lint-ignore: erfundener Pfad
+    $rep = Join-Path $root 'rep-q1.md'
+    [IO.File]::WriteAllText($rep, "Stand: $(Get-Head $wtQ1)`nFunde: 0`nAbgelehnt: 0`nMeldungen:`nKeine Meldung.`nNicht geprüft: Netz (erfunden)`n", $Utf8)
+    $null = Write-SprintEvidence -MainRoot $sandbox -Sprint $S -Paket 'q1' -Check 'code' -ReportFile $rep -RepoDir $wtQ1
+    $r = Invoke-Prepare 'q1' @('-Text', $satz)
+    $t = & $tip 'integ/s7-3'
+    Assert-That ($r.Code -eq 0 -and (& $hasFile $t 'scripts/dev/tool_q1.ps1') -and (& $hasFile $t 'scripts/dev/tool_q1b.ps1') -and ((& $trailers 'integ/s7-3') -join ',') -ceq 'q2,q6,q3,q1') 'wieder_eingespielt_alt_und_neu'  # lint-ignore: erfundene Pfade
+
+    # Kette: ein Commit ohne Skript-Zeile, und ein Skript-Merge mit fremder Datei.
+    $bad = "$(& git -C $sandbox commit-tree "$t^{tree}" -p $t -m 'von Hand')".Trim()
+    Invoke-SandboxGit @('update-ref', 'refs/heads/integ/s7-3', $bad)
+    $out = & $Exe -NoProfile -File (Join-Path $PSScriptRoot 'sprint_merge_check.ps1') -Sprint $S -Sammel -MainRoot $sandbox 2>&1 | Out-String
+    Assert-That ($LASTEXITCODE -eq 1 -and $out -match "ABGELEHNT\s+kette: kein Skript-Merge .+$($bad.Substring(0, 12))") 'sammel_hand_commit_rot_kette'
+    Invoke-SandboxGit @('checkout', '-q', '--detach', $t) -Dir $sammelDir
+    [IO.File]::WriteAllText((Join-Path $sammelDir 'docs/fremd.md'), "fremd`n", $Utf8)  # lint-ignore: erfundener Pfad
+    Invoke-SandboxGit @('add', '-A') -Dir $sammelDir
+    $tree = "$(& git -C $sammelDir write-tree)".Trim()
+    $bad = "$(& git -C $sandbox commit-tree $tree -p $t -p (Get-Head $wtQ2) -m "x`n`nSammel-Paket: s7-q2 $(Get-Head $wtQ2)")".Trim()
+    Invoke-SandboxGit @('reset', '-q', '--hard', $t) -Dir $sammelDir
+    Invoke-SandboxGit @('update-ref', 'refs/heads/integ/s7-3', $bad)
+    $out = & $Exe -NoProfile -File (Join-Path $PSScriptRoot 'sprint_merge_check.ps1') -Sprint $S -Sammel -MainRoot $sandbox 2>&1 | Out-String
+    Assert-That ($LASTEXITCODE -eq 1 -and $out -match 'ABGELEHNT\s+dateien: in keinem Brief .+docs/fremd\.md' -and $out -match 'OK\s+kette') 'sammel_fremde_datei_rot_dateien'
+    Invoke-SandboxGit @('update-ref', 'refs/heads/integ/s7-3', $t)
+
+    # Anfrage des Sammel-Zweigs: Beleg Ziel main fuer seinen Kopf, Text je Paket, danach eingefroren.
+    $r = Invoke-Prepare '' @('-Sammel')
+    $req = Join-Path $sandbox ".claude\sprint\belege\$S\sammel.zweig\request-$($t.Substring(0, 12)).md"
+    $txt = if (Test-Path -LiteralPath $req) { [IO.File]::ReadAllText($req, $Utf8) } else { '' }
+    $ok = ($r.Code -eq 0 -and (Test-MergeRecord $sandbox $t 'main') -and $txt -match '(?m)^Sammel-Anfrage s7: integ/s7-3 ' -and $txt -match '(?m)^Pakete: 4; herausgenommen: keine' -and
+        $txt -match '(?m)^## s7-q1' -and $txt -match '(?m)^  Heute geht es einzeln → künftig gesammelt\.' -and $txt -match '(?m)^  - plan Runde 1: Funde 0' -and
+        $txt -match '(?m)^  - code: Nicht geprüft: Netz \(erfunden\)' -and $txt -match '(?m)^- Auf der Liste: 0' -and $txt -match '(?m)^## Geschützte Zone')
+    Assert-That $ok 'sammel_anfrage_beleg_und_text_je_paket'
+    if (-not $ok) { Write-Host "         $($r.Out)`n$txt" }
+    Assert-That ($r.Out -match 'privacy_lint\.ps1 -TextFile .+request-' -and $r.Out -match 'gh pr create --base main --head integ/s7-3 --body-file' -and $r.Out -match "pr_merge\.ps1 -Pr <Nummer der Anfrage> -Head $t") 'sammel_nennt_datenschutz_anfrage_pr_merge'
+    $wtQ5 = & $newPkg 'q5' 'scripts/dev/tool_q5.ps1'  # lint-ignore: erfundener Pfad
+    $r = Invoke-Prepare 'q5' @('-Text', $satz)
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'eingefroren' -and (& $tip 'integ/s7-3') -eq $t) 'eingefroren_neues_paket_abgelehnt'
+    $r = Invoke-Prepare '' @('-Neu', '-Ohne', 'q2')
+    Assert-That ($r.Code -eq 0 -and ((& $trailers 'integ/s7-4') -join ',') -ceq 'q6,q3,q1') 'eingefroren_neu_ohne_geht'
+    Invoke-SandboxGit @('merge', '-q', '--no-edit', 'main') -Dir $wtQ2; Add-CodeEvidence 'q2' $wtQ2
+    $r = Invoke-Prepare 'q2' @('-Text', $satz)
+    Assert-That ($r.Code -eq 0 -and ((& $trailers 'integ/s7-4') -join ',') -ceq 'q6,q3,q1,q2') 'eingefroren_herausgenommenes_darf_zurueck'
+    if ($r.Code -ne 0) { Write-Host "         $($r.Out)" }
+    $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket 'q5' -State 'fertig'
 
     # Aufruf-Ort: Kopie des Skripts in eigenem Wegwerf-Repo mit Arbeitsordner, in beide Richtungen.
     $pair = New-ScriptCheckoutPair (Join-Path $root 'ort') @('scripts/dev/sprint_merge.ps1')

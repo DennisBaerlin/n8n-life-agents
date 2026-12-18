@@ -110,12 +110,12 @@ $AlsoNeedsEnv = @('shellcheck-full-test')
 $EnvSetupSec = 70
 # Modell der Teil-Dauer auf einer schnellen Maschine (-Model): Anlauf + SecPerWeight x Richtwert. Der Richtwert ist eine Summe von
 # Einzel-Dauern, prek faehrt Haken aber gleichzeitig; SecPerWeight ist darum ein Verhaeltnis (Job-Zeit ohne Anlauf zu Richtwert, aus
-# denselben sechs Laeufen gemessen: 0,41), nicht 1. Anlauf = Job minus Schritt `prek run`. Teil 1 traegt $EnvSetupSec im Richtwert und
+# denselben sechs Laeufen gemessen: 0,35), nicht 1. Anlauf = Job minus Schritt `prek run`. Teil 1 traegt $EnvSetupSec im Richtwert und
 # skaliert es mit (grob, bewusst nicht herausgerechnet).
 # Die Modellzeit ist eine Rechnung aus den festen Gewichten, keine Messung: neue Haken ohne Gewicht zaehlen 2, langsamer werdende aendern
 # ihr Gewicht nicht; die echte Dauer meldet job-budget je Lauf.
 $StartupSec = 30
-$SecPerWeight = 0.41
+$SecPerWeight = 0.35
 
 function Get-StageHooks([string]$Stage) {
     $json = Invoke-CiRetry -What "prek list ($Stage)" -Attempts 3 {

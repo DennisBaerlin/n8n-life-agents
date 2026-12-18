@@ -21,7 +21,7 @@
 # Usage: .\scripts\dev\approval_request.ps1 -Pr 24 -Head <sha40>
 #        -MainRoot, -Rest { param($Method, $Uri, $Token, $Body) }, -TokenScript nur für den Test (scripts/dev/approval_request_test.ps1),
 #        und nur mit -MainRoot in einem Wegwerf-Ordner im Temp-Ordner, sonst Exit 2.
-# Exit-Code 0 = angefordert oder nichts nötig (Freigabe liegt vor, schon angefordert); 1 = nicht angefordert (Anfrage nicht offen oder Entwurf, Kopf
+# Exit-Code 0 = angefordert oder nichts nötig (Freigabe liegt vor, schon angefordert); 1 = nicht angefordert (Anfrage nicht offen, Entwurf oder nicht auf main gerichtet, Kopf
 #           bewegt, Änderungswunsch an diesem Kopf, Kopf hinter main, Pflicht-Checks nicht grün); 2 = Fehler (Aufruf, App, GitHub-Antwort unlesbar, Ausgang der Anforderung offen).
 param([string]$Pr, [string]$Head, [string]$MainRoot, [scriptblock]$Rest, [string]$TokenScript)
 

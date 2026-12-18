@@ -4,11 +4,14 @@
 # (nur Anzeige, kein Urteil). Fund nur ueber der Schwelle
 # aus der Ablauf-Datei und bei genug Punkten auf beiden Seiten;
 # Owner-Zeiten haben keine Schwelle. Fehlendes heisst "nicht messbar" oder "unvollstaendig", nie 0.
+# Dazu drei Zeilen zur Menge, nur Anzeige gegen den vorigen Sprint ("gewachsen um" / "gesunken um", nie ein Fund): Start-Menge, Menge je
+# Paket (Prozess und Fach) und Notizen; Messweg und Annahmen bei Get-SprintCloseAmounts.
 # Ergebnis: .local/sprint-archive/<sprint>/numbers.txt (nur Zahlen und Mediane, geht in die Uebergabe) und numbers.json (Vergleich
 # des naechsten Sprints). Dot-sourcen; Einstieg scripts/dev/sprint_end_numbers.ps1.
 . (Join-Path $PSScriptRoot 'sprint_end_series.ps1')
 . (Join-Path $PSScriptRoot 'sprint_end_measure.ps1')
 . (Join-Path $PSScriptRoot 'sprint_end_data.ps1')   # Get-SprintEndSessions: Session-Kennung der App -> cliSessionId des Protokolls
+. (Join-Path $PSScriptRoot 'main_push.ps1')         # ConvertTo-PathRegex: dieselbe Muster-Sprache wie paths: der Regeln
 
 # Schlechter? Eine Zahl als Schwelle: Unterschied groesser. Sonst mehr als percent und mehr als min_seconds, oder (falls genannt)
 # mehr als always_seconds.
@@ -393,6 +396,187 @@ function Get-SprintCloseUsage([string]$Main, [string]$Sprint, [datetime]$Since, 
     return $out
 }
 
+# --- Menge: Start, je Paket, Notizen (nur Anzeige, nie ein Fund) -----------------------------------------------------------
+# Messweg wie menge-urteil.md Abschnitt 2: Bytes in UTF-8 nach CRLF -> LF; gemessen wird der Arbeitsbaum des Haupt-Checkouts. Ein Teil, der
+# fehlt, heisst "nicht vorhanden" oder "nicht messbar" und zaehlt nie als 0; ein Vorwert gilt nur, wenn derselbe Teil fehlte (start_missing).
+# Ausgabe nennt nur Zahlen, nie Namen oder Inhalte aus .local und dem Gedaechtnis.
+
+$SprintCloseAmountSkills = 'sprint-package', 'build-feature', 'review-plan', 'review-code'
+# Beispiel-Pfade (echte Dateien, doc_lint haelt sie aktuell): je Weg die CLAUDE.md der Ordner und die Regeln, deren paths: passen. Fach = beide Pfade zusammen, jede Datei einmal.
+$SprintCloseAmountWays = [ordered]@{ Prozess = @('scripts/dev/sprint_end_numbers.ps1'); Fach = @('packages/finance/db/migrations/R__finance_views.sql', 'packages/finance/build/workflows/agent.finance.ps1') }
+
+function Format-SprintCloseBytes([long]$Value) { return $Value.ToString('#,0', [cultureinfo]::InvariantCulture).Replace(',', '.') }
+
+function Get-SprintCloseLfBytes([string]$Path) {
+    if (-not [System.IO.File]::Exists($Path)) { return $null }
+    return [long]$SprintCloseUtf8.GetByteCount(((Read-SprintCloseText $Path) -replace "`r", ''))
+}
+
+function Get-SprintCloseFrontmatter([string]$Text) {
+    $m = [regex]::Match($Text, '(?s)^---\r?\n(.*?)\r?\n---')
+    return $(if ($m.Success) { $m.Groups[1].Value } else { '' })
+}
+
+# Bytes der description im Kopf; $null ohne Datei oder ohne description. -SkipHidden: ein Skill mit disable-model-invocation steht nicht in der Liste.
+function Get-SprintCloseDescriptionBytes([string]$File, [switch]$SkipHidden) {
+    if (-not [System.IO.File]::Exists($File)) { return $null }
+    $fm = Get-SprintCloseFrontmatter (Read-SprintCloseText $File)
+    if ($SkipHidden -and $fm -match '(?m)^disable-model-invocation:\s*true') { return $null }
+    $m = [regex]::Match($fm, '(?m)^description:[ \t]*(.*?)\r?$')
+    return $(if ($m.Success) { [long]$SprintCloseUtf8.GetByteCount($m.Groups[1].Value) } else { $null })
+}
+
+function Get-SprintCloseFiles([string]$Dir, [string]$Filter = '*') {
+    if (-not [System.IO.Directory]::Exists($Dir)) { return @() }
+    return @(Get-SprintCloseOrdinal ([System.IO.Directory]::GetFiles($Dir, $Filter)))
+}
+
+# Regeln: Bytes und paths: (leer = lädt immer). Die Muster lesen wie bei GitHub (ConvertTo-PathRegex aus main_push.ps1).
+function Get-SprintCloseRules([string]$Main) {
+    foreach ($f in (Get-SprintCloseFiles (Join-Path $Main '.claude\rules'))) {
+        $text = Read-SprintCloseText $f
+        $paths = [System.Collections.Generic.List[string]]::new(); $in = $false
+        foreach ($line in ((Get-SprintCloseFrontmatter $text) -split '\r?\n')) {
+            if ($line -match '^paths:\s*$') { $in = $true; continue }
+            if ($in -and $line -match '^\s+-\s+(.+?)\s*$') { $paths.Add($Matches[1].Trim('"', "'")); continue }
+            $in = $false
+        }
+        [pscustomobject]@{ Name = [System.IO.Path]::GetFileName($f); Bytes = [long]$SprintCloseUtf8.GetByteCount(($text -replace "`r", '')); Paths = $paths.ToArray()
+            Rx = @($paths | ForEach-Object { ConvertTo-PathRegex $_ }) }
+    }
+}
+
+# Start-Menge: was jede Session beim Start laedt. Teile mit Wert $null fehlen.
+function Get-SprintCloseStartAmount([string]$Main, $Rules, [string]$MemoryDir) {
+    $parts = [ordered]@{}
+    $parts['Haupt-CLAUDE.md'] = Get-SprintCloseLfBytes (Join-Path $Main 'CLAUDE.md')
+    $skills = @(foreach ($d in (Get-SprintCloseOrdinal ([string[]]@(if ([System.IO.Directory]::Exists((Join-Path $Main '.claude\skills'))) { [System.IO.Directory]::GetDirectories((Join-Path $Main '.claude\skills')) })))) { Get-SprintCloseDescriptionBytes (Join-Path $d 'SKILL.md') -SkipHidden })
+    $parts['Skill-Beschreibungen'] = [long]($skills | Measure-Object -Sum).Sum
+    $agents = @(foreach ($f in (Get-SprintCloseFiles (Join-Path $Main '.claude\agents') '*.md')) { Get-SprintCloseDescriptionBytes $f })
+    $parts['Agenten'] = [long]($agents | Measure-Object -Sum).Sum
+    $parts['Regeln ohne Pfad'] = [long](@($Rules | Where-Object { -not $_.Paths.Count }) | Measure-Object -Property Bytes -Sum).Sum
+    $parts['Gedächtnis'] = $(if ($MemoryDir) { Get-SprintCloseLfBytes (Join-Path $MemoryDir 'MEMORY.md') })
+    # Der Text des Start-Hooks steht im Skript; ausgefuehrt wird er nicht.
+    $hook = Read-SprintCloseText (Join-Path $Main '.claude\hooks\session_coordination.ps1')
+    $m = [regex]::Match($hook, '\$ctx\s*=\s*''((?:[^'']|'''')*)''')
+    $parts['Start-Hook'] = $(if ($m.Success) { [long]$SprintCloseUtf8.GetByteCount($m.Groups[1].Value.Replace("''", "'")) })
+    $missing = @($parts.Keys | Where-Object { $null -eq $parts[$_] })
+    return [pscustomobject]@{ Parts = $parts; Missing = $missing; Total = [long](@($parts.Values | Where-Object { $null -ne $_ }) | Measure-Object -Sum).Sum }
+}
+
+# Bytes der CLAUDE.md-Ordner auf dem Weg zu den Beispiel-Pfaden und der Regeln mit passendem paths:, jede Datei einmal.
+function Get-SprintCloseFolderBytes([string]$Main, $Rules, [string[]]$Examples) {
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal); $sum = 0L
+    foreach ($ex in $Examples) {
+        $acc = ''
+        foreach ($d in @($ex -split '/' | Select-Object -SkipLast 1)) {
+            $acc = if ($acc) { "$acc/$d" } else { $d }
+            $b = Get-SprintCloseLfBytes (Join-Path $Main "$acc\CLAUDE.md")
+            if ($null -ne $b -and $seen.Add("$acc/CLAUDE.md")) { $sum += $b }
+        }
+        foreach ($r in @($Rules | Where-Object { $_.Paths.Count })) {
+            if (@($r.Rx | Where-Object { $ex -match $_ }).Count -and $seen.Add("rule:$($r.Name)")) { $sum += $r.Bytes }
+        }
+    }
+    return $sum
+}
+
+function Get-SprintCloseTreeStats([string]$Dir) {
+    if (-not [System.IO.Directory]::Exists($Dir)) { return $null }
+    $n = 0; $bytes = 0L
+    foreach ($f in [System.IO.DirectoryInfo]::new($Dir).EnumerateFiles('*', [System.IO.SearchOption]::AllDirectories)) { $n++; $bytes += $f.Length }
+    return [ordered]@{ files = $n; bytes = $bytes }
+}
+
+function Get-SprintCloseNoteStats([string]$Main, [string]$MemoryDir) {
+    $tracked = (Invoke-SprintCloseGit $Main @('ls-files'))
+    $repo = $null
+    if ($tracked.Code -eq 0) {
+        $n = 0; $bytes = 0L
+        foreach ($p in @($tracked.Out | Where-Object { $_ -cmatch '\.md\z' -and -not $_.StartsWith('.claude/plans/', [StringComparison]::Ordinal) })) {
+            $f = Join-Path $Main $p
+            if ([System.IO.File]::Exists($f)) { $n++; $bytes += ([System.IO.FileInfo]::new($f)).Length }
+        }
+        $repo = [ordered]@{ files = $n; bytes = $bytes }
+    }
+    $backlogFile = Join-Path $Main '.local\BACKLOG.md'
+    $backlog = $null
+    if ([System.IO.File]::Exists($backlogFile)) {
+        $text = Read-BacklogText $backlogFile
+        $backlog = [ordered]@{ lines = @($text -split '\r?\n').Count - $(if ($text -match '\n\z') { 1 } else { 0 }) }
+    }
+    return [ordered]@{ repo_md = $repo; plans = (Get-SprintCloseTreeStats (Join-Path $Main '.claude\plans')); archive = (Get-SprintCloseTreeStats (Join-Path $Main '.local\sprint-archive'))
+        backlog = $backlog; memory = $(if ($MemoryDir) { Get-SprintCloseTreeStats $MemoryDir }) }
+}
+
+# "vorher X, gewachsen um D" / "vorher X, unveraendert" / "erster Wert"; ohne Urteil, ob das gut oder schlecht ist.
+function Get-SprintCloseChangeText($Old, [long]$New, [string]$Unit = ' Byte') {
+    if ($null -eq $Old) { return 'erster Wert' }
+    $d = $New - [long]$Old
+    if ($d -eq 0) { return "vorher $(Format-SprintCloseBytes $Old), unverändert" }
+    return "vorher $(Format-SprintCloseBytes $Old), $(if ($d -gt 0) { 'gewachsen' } else { 'gesunken' }) um $(Format-SprintCloseBytes ([math]::Abs($d)))$Unit"
+}
+
+function Get-SprintCloseCountText([long]$N, [string]$One, [string]$Many) { return "$(Format-SprintCloseBytes $N) $(if ($N -eq 1) { $One } else { $Many })" }
+
+# Eine Notiz-Kategorie: "Name 3 Dateien, 40 Byte (vorher ..., gewachsen um ...)"; Vorwert in $Old (files, bytes) oder $null.
+function Get-SprintCloseNoteText([string]$Name, $Now, $Old) {
+    if ($null -eq $Now) { return "$Name nicht vorhanden" }
+    $text = "$Name $(Get-SprintCloseCountText $Now.files 'Datei' 'Dateien'), $(Format-SprintCloseBytes $Now.bytes) Byte"
+    if ($null -eq $Old -or $null -eq $Old.files) { return "$text (erster Wert)" }
+    $oldText = "$(Get-SprintCloseCountText $Old.files 'Datei' 'Dateien'), $(Format-SprintCloseBytes $Old.bytes) Byte"
+    if ($Now.bytes -eq $Old.bytes -and $Now.files -eq $Old.files) { return "$text (vorher $oldText, unverändert)" }
+    $d = if ($Now.bytes -ne $Old.bytes) { Get-SprintCloseChangeText $Old.bytes $Now.bytes } else { Get-SprintCloseChangeText $Old.files $Now.files ' Dateien' }
+    return "$text (vorher $oldText, $($d -replace '^vorher [^,]+, ', ''))"
+}
+
+# -> Lines (fuer Ausgabe und numbers.txt), Json (Felder fuer numbers.json, Vergleich des naechsten Sprints).
+function Get-SprintCloseAmounts([string]$Main, [string]$Sprint, $Previous, [string]$LogRoot) {
+    $memory = Join-Path (Join-Path $LogRoot ($Main -replace '[^A-Za-z0-9-]', '-')) 'memory'
+    if (-not [System.IO.Directory]::Exists($memory)) { $memory = $null }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $rules = @(Get-SprintCloseRules $Main)
+    $start = Get-SprintCloseStartAmount $Main $rules $memory
+    $missing = $start.Missing -join ', '
+    $words = @{ 'Gedächtnis' = 'nicht vorhanden'; 'Haupt-CLAUDE.md' = 'nicht vorhanden' }
+    $partText = @($start.Parts.Keys | ForEach-Object { "$_ $(if ($null -eq $start.Parts[$_]) { $(if ($words[$_]) { $words[$_] } else { 'nicht messbar' }) } else { Format-SprintCloseBytes $start.Parts[$_] })" }) -join ', '
+    $prevStart = if ($Previous) { $Previous.start_bytes }
+    $comparable = $null -ne $prevStart -and "$($Previous.start_missing)" -ceq $missing
+    $change = if ($null -eq $prevStart) { 'erster Wert' } elseif (-not $comparable) { 'Vorwert nicht vergleichbar (ein anderer Teil fehlte oder fehlt)' } else { Get-SprintCloseChangeText $prevStart $start.Total }
+    $lines.Add("Start-Menge: $(Format-SprintCloseBytes $start.Total) Byte ($partText), $change")
+
+    $briefs = @(Get-SprintCloseFiles (Join-Path $Main ".claude\plans\$Sprint") 'brief-*.md' | ForEach-Object { Get-SprintCloseLfBytes $_ })
+    $json = [ordered]@{ start_bytes = $start.Total; start_missing = $missing; package_process_bytes = $null; package_fach_bytes = $null }
+    if (-not $briefs.Count) { $lines.Add('Menge je Paket: nicht messbar (kein Brief dieses Sprints)') }
+    else {
+        $briefMean = [long][math]::Round(($briefs | Measure-Object -Average).Average)
+        $skillBytes = 0L; $lost = @()
+        foreach ($s in $SprintCloseAmountSkills) { $b = Get-SprintCloseLfBytes (Join-Path $Main ".claude\skills\$s\SKILL.md"); if ($null -eq $b) { $lost += $s } else { $skillBytes += $b } }
+        $texts = @()
+        foreach ($way in $SprintCloseAmountWays.Keys) {
+            $value = $start.Total + $briefMean + $skillBytes + (Get-SprintCloseFolderBytes $Main $rules $SprintCloseAmountWays[$way])
+            $key = if ($way -ceq 'Prozess') { 'package_process_bytes' } else { 'package_fach_bytes' }
+            $json[$key] = $value
+            $old = if ($comparable) { $Previous.$key }
+            $texts += "$way $(Format-SprintCloseBytes $value) Byte ($(Get-SprintCloseChangeText $old $value))"
+        }
+        $lines.Add("Menge je Paket: $($texts -join ', ')")
+        $lines.Add("Annahmen Menge je Paket: Start-Menge + Mittel von $(Get-SprintCloseCountText $briefs.Count 'Brief' 'Briefen') des Sprints ($(Format-SprintCloseBytes $briefMean) Byte) + Skills $($SprintCloseAmountSkills -join ', ')$(if ($lost) { " (nicht gefunden: $($lost -join ', '))" }) + CLAUDE.md der Ordner und Regeln mit passendem paths:; Prozess = scripts/dev/*.ps1, Fach = packages/finance/db/*.sql und packages/finance/build/*.ps1 zusammen")
+    }
+
+    $notes = Get-SprintCloseNoteStats $Main $memory
+    $old = if ($Previous) { $Previous.notes }
+    $parts = @(
+        Get-SprintCloseNoteText 'Repo-.md samt Regeltext' $notes.repo_md $old.repo_md
+        Get-SprintCloseNoteText 'Pläne' $notes.plans $old.plans
+        Get-SprintCloseNoteText 'Archiv' $notes.archive $old.archive
+        $(if ($null -eq $notes.backlog) { 'Backlog nicht vorhanden' } else { "Backlog $(Get-SprintCloseCountText $notes.backlog.lines 'Zeile' 'Zeilen') ($(Get-SprintCloseChangeText $old.backlog.lines $notes.backlog.lines ''))" })
+        Get-SprintCloseNoteText 'Gedächtnis' $notes.memory $old.memory)
+    $lines.Add("Notizen (Unterschied der Summen gegen den vorigen Sprint): $($parts -join '; ')")
+    $json['notes'] = $notes
+    return [pscustomobject]@{ Lines = $lines.ToArray(); Json = $json }
+}
+
 # -> Code (0 ohne Fund, 1 Fund, 2 unvollstaendig), Lines, Findings (mit Werten), Records (fuers Backlog). Schreibt Messpunkte und numbers.json;
 # numbers.txt (Teil der Uebergabe, scripts/lib/sprint_end_archive.ps1) nur mit -Archive: Der Lauf nach jedem Einspielen ist eine Probe
 # und zaehlte sonst als Zahlen des Sprint-Endes.
@@ -460,6 +644,9 @@ function Invoke-SprintCloseNumbers {
     $peak = Get-SprintClosePeakJobs $points $since
     $state.Lines.Add("Höchste gleichzeitige Jobs bei GitHub (Sprint-Läufe): $(if ($peak) { $peak } else { 'nicht messbar' })")
     $state.Lines.AddRange([string[]]@(Get-SprintCloseOwnerLines $points $since))
+    if (-not $LogRoot) { $LogRoot = Join-Path (Join-Path ([Environment]::GetFolderPath('UserProfile')) '.claude') 'projects' }
+    $amount = Get-SprintCloseAmounts $main $info.Name $previous $LogRoot
+    $state.Lines.AddRange([string[]]$amount.Lines)
     # Ein Fehler im Protokoll-Format bricht den Lauf laut ab, aber erst nach numbers.json: Der Vergleich des naechsten Sprints braucht es.
     $usageError = $null
     try {
@@ -474,8 +661,10 @@ function Invoke-SprintCloseNumbers {
     $summary = @($state.Lines) + @($state.Findings | ForEach-Object { "FUND: $_" })
     if ($incomplete) { $summary += 'Unvollständig gemessen.' }
     if ($Archive -and -not $usageError) { [System.IO.File]::WriteAllText((Join-Path $archiveDir 'numbers.txt'), (($summary -join "`n") + "`n"), $SprintCloseUtf8) }
-    Write-SprintJson (Join-Path $archiveDir 'numbers.json') ([ordered]@{ v = 1; sprint = $info.Name; complete = (-not ($incomplete -or $usageError))
-            idle_share_points = $idle; version_errors = $errors; correction_versions = $corrections; github_peak_jobs = $peak })
+    $numbers = [ordered]@{ v = 1; sprint = $info.Name; complete = (-not ($incomplete -or $usageError))
+        idle_share_points = $idle; version_errors = $errors; correction_versions = $corrections; github_peak_jobs = $peak }
+    foreach ($k in $amount.Json.Keys) { $numbers[$k] = $amount.Json[$k] }
+    Write-SprintJson (Join-Path $archiveDir 'numbers.json') $numbers
     if ($usageError) { throw $usageError }
 
     $review = @(Get-SprintCloseReviewPointLines $main $def $info.Name $Now)

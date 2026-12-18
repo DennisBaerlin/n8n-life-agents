@@ -59,7 +59,7 @@ function Stop-SprintMerge([string]$Message) { throw [SprintMergeRejected]::new($
 # Select-Object -First beendet das Skript an der naechsten Ausgabezeile still (Exit 0): darum sammeln statt sofort ausgeben.
 $log = [System.Collections.Generic.List[string]]::new()
 $todo = [System.Collections.Generic.List[string]]::new()
-$mode = if ($Final) { 'final' } elseif ($Rebuild) { 'rebuild' } else { 'paket' }
+$mode = if ($Final) { 'final' } elseif ($Rebuild) { 'rebuild' } else { 'package' }
 $again = ".\scripts\dev\sprint_merge.ps1 -Sprint $Sprint$(if ($Package) { " -Package $Package" })$(if ($Branch) { " -Branch $Branch" })$(if ($Text) { " -Text $Text" })$(if ($Ahead) { ' -Ahead' })$(if ($Rebuild) { ' -Rebuild' })$(if ($Without) { " -Without $Without" })$(if ($Final) { ' -Final' })$(if ($NoFetch) { ' -NoFetch' })"
 $code = 0
 
@@ -78,10 +78,10 @@ try {
     if ($lead.sprint -cne $Sprint) { Stop-SprintMerge "Die angemeldete Leitung führt Sprint $($lead.sprint), nicht $Sprint." }
     $pass = @{}; if ($MainRoot) { $pass.MainRoot = $main }
     $base = Get-SprintCollectBase (Get-SprintMainDef $main) $Sprint
-    if ($mode -ne 'paket' -and -not $base) { Stop-SprintMerge "Sprint $Sprint liegt vor collect.from_sprint (config/process.json); dort gibt es keinen Sammel-Zweig." }
-    $collect = $mode -eq 'paket' -and $base -and -not $Ahead
+    if ($mode -ne 'package' -and -not $base) { Stop-SprintMerge "Sprint $Sprint liegt vor collect.from_sprint (config/process.json); dort gibt es keinen Sammel-Zweig." }
+    $collect = $mode -eq 'package' -and $base -and -not $Ahead
     if ($Text -and -not $base) { Stop-SprintMerge "Sprint $Sprint liegt vor collect.from_sprint: Dort gibt es keinen Sammel-Zweig, -Text weglassen." }
-    if ($mode -eq 'paket') {
+    if ($mode -eq 'package') {
         $entry = Get-SprintEntry (Read-SprintRegister $main $Sprint) $Package
         if (-not $entry) { Stop-SprintMerge "Paket $Package steht nicht im Register von $Sprint (scripts/dev/sprint_brief.ps1)." }
         if (-not $Branch) { $Branch = "$($entry.branch)" }

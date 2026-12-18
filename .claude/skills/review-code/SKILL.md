@@ -12,17 +12,21 @@ Wann: nach jedem Bau, vor der Fertig-Meldung; nach dem Einarbeiten noch einmal �
 Ausführer: `/code-review` (eingebaut, Logikfehler) und `code-check` (Sonnet, nur lesen: Story, Plan, fester Punkt), beide ohne die Herleitung.
 
 - Bereich: vom Ende der Beleg-Kette bis `HEAD`, Arbeitsordner sauber. Ende der Kette ist am Anfang der Ausgangs-Commit des Briefs, danach der Stand `bis` des letzten Belegs `code` (Ausgabe von `sprint_evidence.ps1`).
-- Für `code-check`: `git diff <von>..HEAD` als Datei im Scratchpad, Pfad des Briefs mit der Story, Pfad der Plan-Datei (jeder Bau hat einen Plan, `/build-feature` §2). Er liest selbst `config/process.json` (`protected_zone`) und die Dateien des Diffs.
+- Für `code-check`: `git diff <von>..HEAD` als Datei im Scratchpad, Pfad des Briefs mit der Story, Pfad der Plan-Datei, im Sprint der Beleg-Ordner des Pakets. Er liest selbst `config/process.json` (`protected_zone`), Root-`CLAUDE.md` und die Dateien des Diffs.
+- Folgerunde: Sie sucht nicht neu, es zählen nur der Bereich und die offenen Meldungen des letzten Belegs. Was sie an unveränderter Stelle trotzdem sieht, ist nur dann eine Meldung, wenn es ein Verhalten oder das Fertig-wenn bricht; Wortlaut, Kommentar und Stil nennt die Session nur im Bericht.
 
 ## Prüfliste
 
 Nur Richtigkeit, kein Stil.
 
-1. Logikfehler im Diff: `/code-review high` mit dem eigenen Zweig als Ziel.
+1. Logikfehler im Bereich: `/code-review high <von>..HEAD`.
 2. `code-check`: Der Diff erfüllt das „Fertig ist es, wenn“ der Story.
 3. `code-check`: Der Diff baut, was der Plan sagt. Kein Plan-Schritt fehlt, und nichts ist gebaut, was der Plan nicht nennt.
-4. `code-check`, fester Punkt: Sagt eine geänderte Zeile einer Session, wie sie sich verhalten soll? Außerhalb der geschützten Zone ist jede solche Zeile ein Fund, auch in Kommentaren, Test-Notizen und Wissens-Dateien. Das ergänzt `scripts/dev/knowledge_check.ps1`, das nur Ablauf-Wörter findet.
+4. `code-check`, fester Punkt: Sagt eine geänderte Zeile einer Session, wie sie sich verhalten soll? Außerhalb der geschützten Zone ist jede solche Zeile ein Fund, auch in Kommentaren, Test-Notizen und Wissens-Dateien.
 5. `code-check`: Neue Namen im Diff sind englisch (Root-`CLAUDE.md` *Sprachpolitik*, Zeile Code-Identifier). Deutsch bleibt nur, was `names.legacy` in `config/process.json` nennt; die Liste darf nur kürzer werden (`scripts/dev/process_test.ps1`).
+6. `code-check`: Streicht der Diff einen Satz, weil ein anderer Ort ihn trägt: Trägt der genannte Fundort den Satz? Die Streichung allein ist kein Fund.
+7. `code-check`: Ein neues „nie“ hält Root-`CLAUDE.md` Charta 13 ein; ein gestrichenes oder abgeschwächtes ist ein Fund, außer der Plan nennt genau diesen Satz.
+8. `code-check`: Ändert der Diff Nutzer-Text (auch `docs/releases/`), liegt im Beleg-Ordner ein Beleg `sicht-*` oder der Plan nennt ihn als ausstehend.
 
 ## Ergebnis
 
@@ -38,7 +42,7 @@ Meldungen:
 Nicht geprüft: <was entfiel>
 ```
 
-Ohne Meldung steht unter `Meldungen:` die Zeile `Keine Meldung.`. Die Zahlen im Kopf sind genau die Zeilen darunter: `Funde` = Meldungen ohne `-> behoben`, `Abgelehnt` = mit `-> begründet: <Grund>`, `Erledigt` = mit `-> behoben` (ohne Folge-Lauf entfällt die Zeile). Eine Meldung ohne Endung ist offen. `-> behoben` steht nur im Folge-Lauf an einer offenen Meldung des Belegs davor; was dort noch offen ist, steht nicht noch einmal da.
+Ohne Meldung steht unter `Meldungen:` die Zeile `Keine Meldung.`. Endungen: keine = offen; `-> begründet: <Grund>` = abgelehnt; `-> behoben` = erledigt, nur im Folge-Lauf an einer offenen Meldung des Belegs davor (was dort offen bleibt, steht nicht noch einmal da); einen offenen Fund einer früheren Runde lehnt die Session mit `-> begründet aus Vorrunde <stand12>/<nr>: <Grund>` ab, Kopfzeile `Abgelehnt aus Vorrunde: <Zahl>`. Ein Wortlaut-Fund (gleicher Sinn, andere Worte) öffnet allein keine Runde: mit Grund ablehnen oder in einen ohnehin nötigen Korrektur-Commit mitnehmen. Sagt ein Regel- oder Nutzer-Satz etwas anderes als Brief oder Plan, ist das ein Fund im Verhalten.
 
 ## Beleg
 
@@ -47,4 +51,4 @@ Im Arbeitspaket, alles committet:
 1. `.\scripts\dev\review_form_check.ps1 -Ergebnis <ergebnis-datei> -Pruefung code`: Passt der Kopf nicht zu den Zeilen, nennt es die richtigen Zahlen.
 2. `.\scripts\dev\sprint_evidence.ps1 -Sprint <s> -Paket <p> -Pruefung code -Bericht <ergebnis-datei>`.
 
-Offene Meldungen: einarbeiten, committen, die Prüfung über die Änderung noch einmal, neuer Beleg mit `Erledigt:`. Muss dasselbe Teil wegen Prüf-Funden ein zweites Mal neu geschrieben werden, baut die Session an diesem Teil nicht weiter und meldet der Leitung „Ansatz prüfen“; die Leitung prüft den Ansatz und antwortet, ohne den Owner. Funde in den Dateien des Pakets werden behoben oder bleiben rot. Einen Fund außerhalb der Dateien des Briefs, der das Fertig-wenn nicht bricht, setzt nur die Leitung mit Grund und Backlog-Eintrag auf die Liste (`.\scripts\dev\sprint_evidence.ps1 -Sprint <s> -Paket <p> -Defer <stand12>/<nr> -Reason '<ein Satz>' -Entry '<Stück des Backlog-Eintrags>'`); die bauende Session schreibt an einen Code-Fund nie `-> begründet: auf der Liste`, der Beleg lehnt das ab. Ohne Arbeitspaket im Register gibt es keinen Beleg; dann steht das Ergebnis im Bericht an die Leitung.
+Offene Meldungen: einarbeiten, committen, die Prüfung über die Änderung noch einmal, neuer Beleg mit `Erledigt:`. Muss dasselbe Teil wegen Prüf-Funden ein zweites Mal neu geschrieben werden, baut die Session an diesem Teil nicht weiter und meldet der Leitung „Ansatz prüfen“; die Leitung prüft den Ansatz und antwortet, ohne den Owner. Meldungen in den Dateien des Pakets werden behoben oder bleiben rot. Einen Fund außerhalb der Dateien des Briefs, der das Fertig-wenn nicht bricht, setzt nur die Leitung auf die Liste (`docs/reference/sessions.md` *Auf der Liste*); `-> begründet: auf der Liste` an einem Code-Fund lehnt der Beleg ab. Ohne Arbeitspaket im Register gibt es keinen Beleg; dann steht das Ergebnis im Bericht an die Leitung.

@@ -418,6 +418,7 @@
     { "name": "installer-meldungen", "paths": ["provisioning/lib/*.sh"] },
     { "name": "bot-profil", "paths": ["packages/core/build/bot_profile/**", "packages/core/build/stickers/**"] },
     { "name": "doku-seite", "paths": ["docs/site/**"] },
+    { "name": "release-text", "paths": ["docs/releases/v*.md"] },
     { "name": "gestaltung", "paths": ["config/ui.*"] }
   ],
   "way": {

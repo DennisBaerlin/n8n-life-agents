@@ -1,30 +1,29 @@
 #Requires -Version 7.6
 # Dot-gesourct von scripts/contract_lint.ps1 (nutzt dessen $RepoRoot, $Utf8NoBom, $errors): Pruefungen (47) bis (49).
 # Jede stellt nur Namen und Schreibweise im Quelltext fest, nie die Bedeutung: ein anders benanntes Feld mit demselben Inhalt
-# oder ein Docker-Aufruf ueber mehrere Zeilen bleibt unsichtbar. Sie ersetzt das "nie" in der CLAUDE.md nicht, sie haelt es bei GitHub an.
+# bleibt unsichtbar. Die Regel steht in der CLAUDE.md des Ordners; die Pruefung haelt sie bei GitHub an.
 # ---------------------------------------------------------------
-# (47) Vertrauensgrenze-Schluessel: kein `$fromAI('<key>'`, egal in welchem Knoten eines Workflows, mit
-#     package / p_package (Purge-Schluessel, je Binding fest), slug / *_slug oder *_person_id (Person kommt als Name,
-#     aufgeloest ueber core.fn_resolve_person; das blanke person_id/chat_id im Werkzeug-Knoten prueft (4), nicht doppelt).
+# (47) Vertrauensgrenze-Schluessel: kein `$fromAI('<key>'` mit package, p_package, slug, *_slug oder *_person_id in irgendeinem
+#     Knoten eines Workflows (auch mit maskierten Anfuehrungszeichen). Das blanke person_id/chat_id im Werkzeug-Knoten prueft (4).
 # (48) kein reset_*-Werkzeug: kein Werkzeug-Workflow *.tool_reset_*, kein toolWorkflow-Knoten tool_reset_*/reset_*, kein
-#     provides.services-Alias reset_*, und kein Aufruf einer fn_reset_* in einem Werkzeug-Workflow oder postgresTool-Knoten
-#     (loescht Daten, nur Owner-Operation). Ein Feld oder eine fn, die nur "reset" im Namen traegt (reset_peak, fn_monitor_reset_unsent), bleibt erlaubt.
-# (49) Docker in scripts/: Fortsetzung von (32) fuer scripts/**/*.ps1|sh: ein docker-Aufruf (Befehls-Stellung oder Invoke-*Docker*)
-#     mit prune in derselben Zeile, oder mit --all/-a/-aq/-qa zusammen mit einem loeschenden Unterbefehl (rm, rmi, kill, stop, down),
-#     trifft fremde Container; Listen mit --all/-a (ps -a, image ls --all) bleiben erlaubt. Kommentare, Text in Strings und git ... --prune zaehlen nicht;
-#     die Woerter eines Aufrufs ueber mehrere Zeilen werden nicht zusammengesetzt; ein Loeschen ueber eine Liste aus einer anderen Zeile ($ids = docker ps -a -q, danach
-#     ein spaeterer Loesch-Aufruf mit $ids) bleibt unsichtbar. Woerter in einem @(...)-Argument hinter docker zaehlen, anderer String-Text nicht.
-#     .sh-Dateien liest der Lexer von (32) (Get-ShellCommandWords), .ps1 eine Zeile.
+#     provides.services-Alias reset_*, kein Aufruf einer fn_reset_* in einem Werkzeug-Workflow oder postgresTool-Knoten.
+#     Ein Feld oder eine fn, die nur "reset" im Namen traegt (reset_peak, fn_monitor_reset_unsent), bleibt erlaubt.
+# (49) Docker in scripts/: Fortsetzung von (32) fuer scripts/**/*.ps1|sh. Treffer: ein docker-Aufruf (Befehls-Stellung, Invoke-<x> docker,
+#     Invoke-*Docker*) mit prune in derselben Zeile, oder mit --all/-a/-aq/-qa zusammen mit rm, rmi, kill, stop oder down.
+#     Listen (ps -a, image ls --all) bleiben erlaubt. Der Rest der Zeile zaehlt samt Strings; ein docker-Aufruf in einem Text davor,
+#     Kommentarzeilen und git ... --prune zaehlen nicht. Unsichtbar: ein Aufruf ueber mehrere Zeilen, eine Liste aus einer anderen Zeile,
+#     docker stop|kill|rm mit ps -q ohne -a, ein docker-Aufruf ueber eine andere Funktion als Invoke-*, und jede Zeile in einem
+#     Here-String oder Block-Kommentar (kann auch fehlalarmen). .sh-Dateien liest der Lexer von (32) (Get-ShellCommandWords), .ps1 eine Zeile.
 # Selbst-Asserts je Pruefung am Ende: Treffer und Gegenbeispiele.
 # ---------------------------------------------------------------
 function Get-AiTrustKeyIssues([string]$Where, [string]$Text) {
     $out = New-Object System.Collections.Generic.List[string]
-    foreach ($m in [regex]::Matches($Text, '\$fromAI\(\s*[''"`]([A-Za-z0-9_]+)[''"`]')) {
+    foreach ($m in [regex]::Matches($Text, '\$fromAI\(\s*\\?[''"`]([A-Za-z0-9_]+)\\?[''"`]')) {
         $k = $m.Groups[1].Value
         if ($k -in @('package', 'p_package')) {
-            $out.Add("VERTRAUENSGRENZE: $Where nimmt '$k' als `$fromAI -- die Paket-Kennung (Purge-Schluessel) steht je Binding fest im Knoten, nie vom Modell.")
+            $out.Add("VERTRAUENSGRENZE: $Where hat '$k' als `$fromAI (Pruefung 47).")
         } elseif ($k -match '(^|_)slug$|.+_person_id$') {
-            $out.Add("VERTRAUENSGRENZE: $Where nimmt '$k' als `$fromAI -- eine Person kommt als Name und wird in der fn ueber core.fn_resolve_person aufgeloest, nie als Slug oder ID vom Modell.")
+            $out.Add("VERTRAUENSGRENZE: $Where hat '$k' als `$fromAI (Pruefung 47).")
         }
     }
     return , $out
@@ -33,11 +32,11 @@ function Get-AiTrustKeyIssues([string]$Where, [string]$Text) {
 function Get-ResetToolIssues([string]$Where, [string]$WfName, $Nodes) {
     $out = New-Object System.Collections.Generic.List[string]
     $isTool = ($WfName -match '(^|\.)tool_')
-    if ($WfName -match '(^|\.)tool_reset_') { $out.Add("RESET-WERKZEUG: $Where heisst '$WfName' -- reset_* loescht Daten und ist nie ein Agent-Werkzeug (Owner-Operation).") }
+    if ($WfName -match '(^|\.)tool_reset_') { $out.Add("RESET-WERKZEUG: $Where heisst '$WfName' (Pruefung 48).") }
     foreach ($n in $Nodes) {
-        if ("$($n.type)" -like '*toolWorkflow' -and "$($n.name)" -match '^(tool_)?reset_') { $out.Add("RESET-WERKZEUG: $Where Knoten '$($n.name)' ist ein reset_*-Werkzeug -- loescht Daten, nie fuer den Agenten.") }
+        if ("$($n.type)" -like '*toolWorkflow' -and "$($n.name)" -match '^(tool_)?reset_') { $out.Add("RESET-WERKZEUG: $Where Knoten '$($n.name)' ist ein reset_*-Werkzeug (Pruefung 48).") }
         if ("$($n.type)" -match 'postgres' -and ($isTool -or "$($n.type)" -like '*postgresTool')) {
-            foreach ($m in [regex]::Matches("$($n.parameters.query)", '\bfn_reset_[a-z0-9_]+')) { $out.Add("RESET-WERKZEUG: $Where Knoten '$($n.name)' ruft $($m.Value) als Werkzeug -- reset_* loescht Daten, nur als Owner-Operation.") }
+            foreach ($m in [regex]::Matches("$($n.parameters.query)", '\bfn_reset_[a-z0-9_]+')) { $out.Add("RESET-WERKZEUG: $Where Knoten '$($n.name)' ruft $($m.Value) als Werkzeug (Pruefung 48).") }
         }
     }
     return , $out
@@ -46,15 +45,15 @@ function Get-ResetToolIssues([string]$Where, [string]$WfName, $Nodes) {
 function Get-ResetServiceIssues([string]$Pkg, $Services) {
     $out = New-Object System.Collections.Generic.List[string]
     foreach ($a in @($Services.PSObject.Properties.Name)) {
-        if ($a -match '^reset_') { $out.Add("RESET-WERKZEUG: packages/$Pkg/manifest.json provides.services '$a' -- reset_* loescht Daten und ist nie ein Agent-Werkzeug.") }
+        if ($a -match '^reset_') { $out.Add("RESET-WERKZEUG: packages/$Pkg/manifest.json provides.services '$a' (Pruefung 48).") }
     }
     return , $out
 }
 
 # docker oder Invoke-<x> docker / Invoke-*Docker* in Befehls-Stellung (Zeilenanfang, nach ; & | ( { =, optional hinter &); Text in einem String davor zaehlt nicht.
-$script:torDockerCall = '(?:^|[;&|({=])\s*(?:&\s*)?(?:docker(?:\.exe)?(?=[\s@(])|Invoke-\w+\s+[''"]?docker(?:\.exe)?[''"]?(?=[\s@(])|Invoke-\w*Docker\w*(?=[\s@(]))'
+$script:gateDockerCall = '(?:^|[;&|({=])\s*(?:&\s*)?(?:docker(?:\.exe)?(?=[\s@(])|Invoke-\w+\s+(?:-FilePath\s+)?[''"]?docker(?:\.exe)?[''"]?(?=[\s@(])|Invoke-\w*Docker\w*(?=[\s@(]))'
 # Steht Zeichen $Idx der PowerShell-Zeile in einem "..."- oder '...'-Text (Backtick und doppeltes '' maskieren)?
-function Test-TorInString([string]$Line, [int]$Idx) {
+function Test-GateInString([string]$Line, [int]$Idx) {
     $q = ''
     for ($i = 0; $i -lt $Idx; $i++) {
         $ch = $Line[$i]
@@ -66,7 +65,10 @@ function Test-TorInString([string]$Line, [int]$Idx) {
 }
 function Get-BroadDockerWord([string]$Args1) {
     if ($Args1 -match '(?<![\w-])prune(?![\w-])') { return 'prune' }
-    if ($Args1 -match '(?<![\w-])(rm|rmi|kill|stop|down)(?![\w-])' -and $Args1 -match '(?<![\w-])(--all|-a|-aq|-qa)(?![\w-])') { return $Matches[1] }
+    if ($Args1 -match '(?<![\w-])(rm|rmi|kill|stop|down)(?![\w-])') {
+        $verb = $Matches[1]
+        if ($Args1 -match '(?<![\w-])(--all|-a|-aq|-qa)(?![\w-])') { return "$verb $($Matches[1])" }
+    }
     return $null
 }
 function Get-ScriptDockerBroadIssues([string]$Rel, [string]$Text) {
@@ -74,7 +76,7 @@ function Get-ScriptDockerBroadIssues([string]$Rel, [string]$Text) {
     if ($Rel -match '\.sh$') {
         foreach ($c in (Get-ShellCommandWords $Text @('docker'))) {
             $b = Get-BroadDockerWord $c.Rest
-            if ($b) { $out.Add("DOCKER-SCRIPTS: ${Rel}:$($c.Line) -- docker mit '$b' trifft fremde Container; eigene Objekte einzeln per Name (scripts/dev/docker_cleanup.ps1).") }
+            if ($b) { $out.Add("DOCKER-SCRIPTS: ${Rel}:$($c.Line) -- docker mit '$b' (Pruefung 49).") }
         }
         return , $out
     }
@@ -82,10 +84,10 @@ function Get-ScriptDockerBroadIssues([string]$Rel, [string]$Text) {
     foreach ($ln in ($Text -split "`r?`n")) {
         $no++
         if ($ln -match '^\s*#') { continue }
-        $c = [regex]::Match($ln, $script:torDockerCall)
-        if (-not $c.Success -or (Test-TorInString $ln $c.Index)) { continue }
+        $c = [regex]::Match($ln, $script:gateDockerCall)
+        if (-not $c.Success -or (Test-GateInString $ln $c.Index)) { continue }
         $b = Get-BroadDockerWord $ln.Substring($c.Index)
-        if ($b) { $out.Add("DOCKER-SCRIPTS: ${Rel}:$no -- docker mit '$b' trifft fremde Container; eigene Objekte einzeln per Name (scripts/dev/docker_cleanup.ps1).") }
+        if ($b) { $out.Add("DOCKER-SCRIPTS: ${Rel}:$no -- docker mit '$b' (Pruefung 49).") }
     }
     return , $out
 }
@@ -107,31 +109,32 @@ foreach ($f in @(git -C $RepoRoot ls-files -- scripts | Where-Object { $_ -match
 }
 
 # Selbst-Asserts. `$fromAI(...)`-Text wie im Workflow-JSON (einfache Anfuehrungszeichen).
-$torAi = '$fromAI'
+$gateAi = '$fromAI'
 foreach ($sa in @(
-    @{ n = '769 package als fromAI';         t = "package: $torAi('package', 'x', 'string')";             want = 1 },
-    @{ n = '769 fester Paket-Wert';          t = "package: 'finance', other: $torAi('other', 'x', 'string')"; want = 0 },
-    @{ n = '769 anderer Schluessel';         t = "$torAi('package_name', 'x', 'string')";                 want = 0 },
-    @{ n = '770 p_package als fromAI';       t = "p_package: $torAi('p_package', 'x', 'string')";         want = 1 },
-    @{ n = '770 fester p_package-Wert';      t = "p_package: 'core', note: 'nie $torAi(p_package)'";      want = 0 },
-    @{ n = '771 Person-Slug als fromAI';     t = "$torAi('owner_person_slug', 'x', 'string')";            want = 1 },
-    @{ n = '771 slug';                       t = "$torAi('slug', 'x', 'string')";                         want = 1 },
-    @{ n = '771 Personen-ID';                t = "$torAi('beneficiary_person_id', 'x', 'string')";        want = 1 },
-    @{ n = '771 Vorname bleibt erlaubt';     t = "$torAi('owner_person', 'first name', 'string', '')";    want = 0 },
-    @{ n = '771 person_id gehoert zu (4)';   t = "$torAi('person_id', 'x', 'string')";                    want = 0 })) {
+    @{ n = '769 package als fromAI';         t = "package: $gateAi('package', 'x', 'string')";             want = 1 },
+    @{ n = '769 fester Paket-Wert';          t = "package: 'finance', other: $gateAi('other', 'x', 'string')"; want = 0 },
+    @{ n = '769 anderer Schluessel';         t = "$gateAi('package_name', 'x', 'string')";                 want = 0 },
+    @{ n = '770 p_package als fromAI';       t = "p_package: $gateAi('p_package', 'x', 'string')";         want = 1 },
+    @{ n = '770 fester p_package-Wert';      t = "p_package: 'core', note: 'nie $gateAi(p_package)'";      want = 0 },
+    @{ n = '771 Person-Slug als fromAI';     t = "$gateAi('owner_person_slug', 'x', 'string')";            want = 1 },
+    @{ n = '771 slug';                       t = "$gateAi('slug', 'x', 'string')";                         want = 1 },
+    @{ n = '771 Personen-ID';                t = "$gateAi('beneficiary_person_id', 'x', 'string')";        want = 1 },
+    @{ n = '771 Vorname bleibt erlaubt';     t = "$gateAi('owner_person', 'first name', 'string', '')";    want = 0 },
+    @{ n = '769 Schluessel im JSON-Text mit \"';  t = '$fromAI(\"package\", \"x\")';             want = 1 },
+    @{ n = '771 person_id gehoert zu (4)';   t = "$gateAi('person_id', 'x', 'string')";                    want = 0 })) {
     $got = (Get-AiTrustKeyIssues 'x.json' $sa.t).Count
     if ($got -ne $sa.want) { $errors.Add("VERTRAUENSGRENZE SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 47 ist defekt.") }
 }
 
-$torNode = { param($name, $type, $query) [pscustomobject]@{ name = $name; type = $type; parameters = [pscustomobject]@{ query = $query } } }
-$torTw = '@n8n/n8n-nodes-langchain.toolWorkflow'; $torPg = 'n8n-nodes-base.postgres'; $torPgTool = 'n8n-nodes-base.postgresTool'
+$gateNode = { param($name, $type, $query) [pscustomobject]@{ name = $name; type = $type; parameters = [pscustomobject]@{ query = $query } } }
+$gateTw = '@n8n/n8n-nodes-langchain.toolWorkflow'; $gatePg = 'n8n-nodes-base.postgres'; $gatePgTool = 'n8n-nodes-base.postgresTool'
 foreach ($sa in @(
     @{ n = '772 Werkzeug-Workflow reset_*';  w = 'agent.tool_reset_data'; nodes = @(); want = 1 },
-    @{ n = '772 Werkzeug-Knoten reset_*';    w = 'agent.finance'; nodes = @((& $torNode 'tool_reset_depot' $torTw '')); want = 1 },
-    @{ n = '772 fn_reset_ im Werkzeug';      w = 'agent.tool_x'; nodes = @((& $torNode 'Run' $torPg 'SELECT core.fn_reset_user_data($1::jsonb)')); want = 1 },
-    @{ n = '772 fn_reset_ im postgresTool';  w = 'agent.finance'; nodes = @((& $torNode 'Tool' $torPgTool 'SELECT core.fn_reset_x($1)')); want = 1 },
-    @{ n = '772 nur reset im Namen';         w = 'agent.tool_set_monitor_trigger'; nodes = @((& $torNode 'Write' $torPg 'SELECT agent.fn_monitor_reset_unsent($1)'), (& $torNode 'tool_preset_x' $torTw '')); want = 0 },
-    @{ n = '772 Owner-Operation im Cron';    w = 'core.cron_x'; nodes = @((& $torNode 'Run' $torPg 'SELECT core.fn_reset_user_data($1::jsonb)')); want = 0 })) {
+    @{ n = '772 Werkzeug-Knoten reset_*';    w = 'agent.finance'; nodes = @((& $gateNode 'tool_reset_depot' $gateTw '')); want = 1 },
+    @{ n = '772 fn_reset_ im Werkzeug';      w = 'agent.tool_x'; nodes = @((& $gateNode 'Run' $gatePg 'SELECT core.fn_reset_user_data($1::jsonb)')); want = 1 },
+    @{ n = '772 fn_reset_ im postgresTool';  w = 'agent.finance'; nodes = @((& $gateNode 'Tool' $gatePgTool 'SELECT core.fn_reset_x($1)')); want = 1 },
+    @{ n = '772 nur reset im Namen';         w = 'agent.tool_set_monitor_trigger'; nodes = @((& $gateNode 'Write' $gatePg 'SELECT agent.fn_monitor_reset_unsent($1)'), (& $gateNode 'tool_preset_x' $gateTw '')); want = 0 },
+    @{ n = '772 Owner-Operation im Cron';    w = 'core.cron_x'; nodes = @((& $gateNode 'Run' $gatePg 'SELECT core.fn_reset_user_data($1::jsonb)')); want = 0 })) {
     $got = (Get-ResetToolIssues 'x' $sa.w $sa.nodes).Count
     if ($got -ne $sa.want) { $errors.Add("RESET-WERKZEUG SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 48 ist defekt.") }
 }
@@ -158,6 +161,8 @@ foreach ($sa in @(
     @{ n = '778 Kommentar';                  t = "  # nie docker system prune`n";                                 want = 0 },
     @{ n = '778 Text im String';             t = "  `$t = `"  docker system prune -f`"`n";                         want = 0 },
     @{ n = '778 Aufruf als String-Text';    t = "  `$t = `"Invoke-Native docker @('system', 'prune')`"`n";    want = 0 },
+    @{ n = '778 Trenner im String';         t = "  Write-Host `"a; docker system prune`"`n";                         want = 0 },
+    @{ n = '778 -FilePath docker';          t = "  Invoke-NativeStdinBytes -FilePath docker -ArgumentList @('system', 'prune')`n"; want = 1 },
     @{ n = '778 Text in Ausgabe';            t = "  Write-Host 'nie docker prune oder --all'`n";                  want = 0 })) {
     $got = (Get-ScriptDockerBroadIssues $(if ($sa.r) { $sa.r } else { 'x.ps1' }) $sa.t).Count
     if ($got -ne $sa.want) { $errors.Add("DOCKER-SCRIPTS SELBST-ASSERT '$($sa.n)': erwartet $($sa.want), gefunden $got -- Check 49 ist defekt.") }

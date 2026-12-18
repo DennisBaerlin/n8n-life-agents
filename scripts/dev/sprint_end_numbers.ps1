@@ -8,6 +8,7 @@
 #        kein Urteil). -MainRoot, -BacklogFile, -ProcessFile, -LogRoot, -AppRoot nur fuer den Test.
 # Dazu der Verbrauch je Paket und Modell aus den Sitzungs-Protokollen von Claude Code (Eingabe, Ausgabe, Cache geschrieben, Cache gelesen
 # getrennt, je Antwort einmal, Unteragenten mit); ein fehlendes Feld in einer Protokoll-Zeile ist ein Fehler (Exit 2).
+# Dazu Start-Menge, Menge je Paket und Notizen in Byte mit Vorwert (nur Anzeige; fehlender Gedaechtnis-Ordner heisst "nicht vorhanden").
 # Exit-Code 0 = ohne Fund, 1 = Fund, 2 = unvollstaendig oder Fehler (nie als gruen werten).
 param([switch]$Record, [switch]$NoFetch, [string]$MainRoot, [string]$BacklogFile, [string]$ProcessFile, [string]$LogRoot, [string]$AppRoot)
 $ErrorActionPreference = 'Stop'

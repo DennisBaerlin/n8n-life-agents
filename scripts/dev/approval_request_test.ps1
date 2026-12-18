@@ -2,7 +2,8 @@
 # approval_request_test.ps1 -- Test von scripts/dev/approval_request.ps1 ohne Netz und ohne App-Schluessel: -Rest ersetzt den Abruf (feste
 # GitHub-Antworten je "METHODE pfad", der Reihe nach; jeder Abruf landet in einer Liste), -TokenScript liefert ein erfundenes Token.
 # Prueft die vier Faelle (Freigabe liegt fuer den Kopf vor / schon angefordert / Checks nicht gruen / sonst genau eine Anforderung), die
-# Raender (Anfrage, Fehler, Aufruf) und dass nie etwas anderes geschrieben wird als die eine Anforderung.
+# Raender (Anfrage, Fehler, Aufruf, Rolle: nur die angemeldete Leitung) und dass nie etwas anderes geschrieben wird als die eine Anforderung.
+# Die Leitung ist im Temp-Ordner (-MainRoot) angemeldet, wie in pr_merge_test.ps1.
 # gate: manual (der Haken in .pre-commit-config.yaml und das Gewicht in scripts/ci_prek_shard.ps1 folgen, sobald testtempo in main ist; mit dem Einhaengen entfaellt diese Zeile)
 # Usage: .\scripts\dev\approval_request_test.ps1   Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'

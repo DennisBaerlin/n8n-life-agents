@@ -280,6 +280,13 @@ try {
     Check 'die nicht verfolgten Dateien sind verschoben' ((Test-IsFile "$arch\plans\plan-b.md") -and -not (Test-IsFile '.claude\plans\s99\plan-b.md') -and (Test-IsFile "$arch\plans\soll-liste.md"))
     Check 'Ausgabe und Uebergabe nennen die verfolgten Dateien' ($r.Text -match 'Bleibt liegen: \.claude/plans/s99/plan-a\.md \(git verfolgt' -and $u -match '(?m)^Bleibt liegen: \.claude/plans/s99/tief/notiz\.md \(git verfolgt') "($($r.Text))"
 
+    Write-Host 'git antwortet nicht, obwohl ein Repo da sein soll: nichts bewegt sich:'
+    $null = New-Trial 'gitkaputt'
+    New-Item -ItemType Directory -Force (Join-Path $box '.git') | Out-Null
+    $r = Run
+    $stay = @($moved | Where-Object { -not (Test-IsFile (Get-Live $_)) })
+    Check 'Exit 2, Meldung, nichts verschoben, Tagebuch unveraendert' ($r.Code -eq 2 -and $r.Text -like '*ls-files scheiterte*' -and $stay.Count -eq 0 -and (Get-BoxText '.claude\sprint\tagebuch.md') -like '*erfunden eins*') "(Exit $($r.Code): $($r.Text))"
+
     Write-Host 'Gehaltene Tagebuch-Sperre:'
     $null = New-Trial 'sperre'
     $flag = Join-Path $box 'gehalten.flag'

@@ -164,6 +164,8 @@ function Invoke-SprintCloseArchive {
     $tracked = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $git = Invoke-SprintCloseGit $main @('ls-files', '--', ".claude/plans/$($info.Name)")
     if ($git.Code -eq 0) { foreach ($t in $git.Out) { $null = $tracked.Add($t.Trim()) } }
+    # Ein echtes Repo, dessen Liste nicht kommt: Ohne sie wuerden verfolgte Dateien verschoben (git sieht dann Loeschungen).
+    elseif (Test-Path -LiteralPath (Join-Path $main '.git')) { $lines.Add("git ls-files scheiterte (Exit $($git.Code)): Ohne die Liste der verfolgten Dateien wird nichts verschoben."); return (& $done 2) }
 
     # Offene Pakete (Register): Brief und Plan bleiben, damit die Pruefung vor der Anfrage, sprint_merge und sprint_report sie lesen.
     # Ein Paket, das nicht fertig ist, ist offen; ein fertiges, wenn seine Anfrage vorbereitet und noch nicht in main ist. Nicht pruefbar = offen.

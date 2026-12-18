@@ -1335,7 +1335,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/git_sandbox_test.ps1
         pass_filenames: false
-        files: ^(scripts/(git_config_guard|lib/git_sandbox|dev/[a-z0-9_]+_test)\.ps1|\.pre-commit-config\.yaml)$
+        files: ^(scripts/(git_config_guard|lib/git_sandbox|dev/[a-z0-9_]+_test(_[a-z0-9_]+)?)\.ps1|\.pre-commit-config\.yaml)$
 
       # Letzte Gruppe: prek startet sie auch, wenn ein frueherer Haken scheitert. Ein Test, der unter den Haken-Variablen git init
       # aufruft, hat bis hierhin core.worktree in die gemeinsame Config geschrieben; der Waechter entfernt es und meldet den Lauf rot.

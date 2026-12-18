@@ -117,6 +117,7 @@ $diary = Join-Path $sandbox '.claude\sprint\tagebuch.md'
 # Aufbau des Wegwerf-Repos; im try-Block des Tests mit `. $InitSandbox` im selben Bereich ausfuehren, davor Clear-GitEnvironment im Test (hook_path_lint).
 $InitSandbox = {
     New-Item -ItemType Directory -Force $sandbox | Out-Null
+    Clear-GitEnvironment
     Initialize-GitSandbox $sandbox
     Write-SandboxFile '.gitignore' ".claude/`n"
     Write-SandboxFile 'README.md' "erfunden`n"

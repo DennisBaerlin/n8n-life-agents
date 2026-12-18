@@ -30,6 +30,7 @@ $owner = $slug.Split('/')[0]
 $H = '1234567890abcdef1234567890abcdef12345678'
 $H2 = 'fedcba0987654321fedcba0987654321fedcba09'
 $gate = @((Get-Content -LiteralPath (Join-Path $repo 'config\process.json') -Raw | ConvertFrom-Json).github_gate)
+if ($gate.Count -lt 5) { throw "Der Test braucht mindestens 5 Pflicht-Checks in github_gate (hat $($gate.Count)); die Faelle 18 und 19 greifen auf die ersten fuenf zu." }
 
 function Pr([hashtable]$Over = @{}) {
     $p = [ordered]@{ number = 7; state = 'open'; draft = $false; base = @{ ref = 'main' }; head = @{ sha = $H }; requested_reviewers = @() }
@@ -81,6 +82,7 @@ function Posts($R) { return @($R.Calls | Where-Object { $_.m -ne 'GET' }) }
 $ok = @{
     'GET pulls/7'                    = @(Pr)
     'GET pulls/7/reviews'            = @(@{ __list = @() })
+    "GET compare/main...$H"          = @(@{ ahead_by = 3; behind_by = 0 })
     "GET commits/$H/check-runs"      = @(New-Runs)
     'POST pulls/7/requested_reviewers' = @(@{ number = 7; requested_reviewers = @(@{ login = $owner }) })
     'GET issues/7/events'            = @(@{ __list = @() })
@@ -108,7 +110,7 @@ try {
 
     Write-Host 'Fall 1: Freigabe fuer den aktuellen Kopf liegt vor -> nichts:'
     $r = Invoke-Ar (Scen @{ 'GET pulls/7/reviews' = @(@{ __list = @(New-Review 'APPROVED') }) })
-    Check '07_freigabe_am_kopf_nichts_getan' ($r.Code -eq 0 -and $r.First -match 'liegt.*schon vor' -and -not (Posts $r).Count -and -not (Count-Calls $r 'GET' '*/check-runs')) $r
+    Check '07_freigabe_am_kopf_nichts_getan' ($r.Code -eq 0 -and $r.First -match 'liegt.*schon vor' -and -not (Posts $r).Count -and -not (Count-Calls $r 'GET' '*/check-runs*')) $r
     $r = Invoke-Ar (Scen @{ 'GET pulls/7/reviews' = @(@{ __list = @((New-Review 'CHANGES_REQUESTED'), (New-Review 'APPROVED' $owner.ToUpperInvariant()), (New-Review 'COMMENTED')) }) })
     Check '08_kommentar_nach_freigabe_zaehlt_nicht' ($r.Code -eq 0 -and $r.First -match 'liegt.*schon vor' -and -not (Posts $r).Count) $r
     # Die Luecke von #54: Der Push verwarf die Freigabe, GitHub zeigt sie als DISMISSED (am alten Kopf); sie darf nicht als Freigabe gelten.
@@ -117,13 +119,17 @@ try {
         '10_verworfene_am_selben_kopf_zaehlt_nicht' = @((New-Review 'DISMISSED'))
         '11_freigabe_am_alten_kopf_zaehlt_nicht'    = @((New-Review 'APPROVED' $owner $H2))
         '12_freigabe_von_jemand_anderem'            = @((New-Review 'APPROVED' 'jemand-anders'))
-        '13_aenderungswunsch_nach_freigabe'         = @((New-Review 'APPROVED'), (New-Review 'CHANGES_REQUESTED'))
+        '13_aenderungswunsch_am_alten_kopf_nach_freigabe' = @((New-Review 'APPROVED'), (New-Review 'CHANGES_REQUESTED' $owner $H2))
         '14_nur_kommentar'                          = @((New-Review 'COMMENTED'))
     }
     foreach ($k in $cases.Keys) {
         $r = Invoke-Ar (Scen @{ 'GET pulls/7/reviews' = @(@{ __list = $cases[$k] }) })
         Check $k ($r.Code -eq 0 -and (Posts $r).Count -eq 1 -and (Posts $r)[0].u -like '*/pulls/7/requested_reviewers') $r
     }
+
+    # Ein Aenderungswunsch an genau diesem Kopf ist keine offene Bitte um ein Ja: ohne neuen Stand keine zweite Meldung.
+    $r = Invoke-Ar (Scen @{ 'GET pulls/7/reviews' = @(@{ __list = @((New-Review 'APPROVED'), (New-Review 'CHANGES_REQUESTED')) }) })
+    Check '13b_aenderungswunsch_am_kopf_keine_zweite_meldung' ($r.Code -eq 1 -and $r.First -match 'Änderungen verlangt' -and -not (Posts $r).Count) $r
 
     Write-Host 'Fall 2: schon angefordert und offen -> nichts, "angefordert seit":'
     $ev = @{ __list = @(
@@ -133,13 +139,22 @@ try {
             @{ event = 'labeled'; created_at = '2026-12-18T18:00:00Z' }) }
     $r = Invoke-Ar (Scen @{ 'GET pulls/7' = @(Pr @{ requested_reviewers = @(@{ login = $owner }) }); 'GET issues/7/events' = @($ev) })
     $seit = ([datetime]'2026-12-18T15:40:00Z').ToLocalTime().ToString('dd.MM. HH:mm', [cultureinfo]::InvariantCulture)
-    Check '15_angefordert_nichts_getan_mit_zeit' ($r.Code -eq 0 -and $r.First -match 'schon angefordert, seit ' -and $r.First.Contains($seit) -and -not (Posts $r).Count -and -not (Count-Calls $r 'GET' '*/check-runs')) $r
+    Check '15_angefordert_nichts_getan_mit_zeit' ($r.Code -eq 0 -and $r.First -match 'schon angefordert, seit ' -and $r.First.Contains($seit) -and -not (Posts $r).Count -and -not (Count-Calls $r 'GET' '*/check-runs*')) $r
     $r = Invoke-Ar (Scen @{ 'GET pulls/7' = @(Pr @{ requested_reviewers = @(@{ login = $owner.ToUpperInvariant() }) }); 'GET issues/7/events' = @(@{ __status = 500 }) })
     Check '16_angefordert_ohne_lesbare_zeit' ($r.Code -eq 0 -and $r.First -match 'schon angefordert' -and $r.First -match 'Zeitpunkt' -and -not (Posts $r).Count) $r
     $r = Invoke-Ar (Scen @{ 'GET pulls/7' = @(Pr @{ requested_reviewers = @(@{ login = $owner }) }); 'GET issues/7/events' = @(@{ __list = @(@{ event = 'review_requested'; created_at = 'kein-datum'; requested_reviewer = @{ login = $owner } }) }) })
     Check '16b_angefordert_zeit_unlesbar_keine_erfundene_uhrzeit' ($r.Code -eq 0 -and $r.First -match 'Zeitpunkt nicht lesbar' -and $r.First -notmatch 'seit ' -and -not (Posts $r).Count) $r
     $r = Invoke-Ar (Scen @{ 'GET pulls/7' = @(Pr @{ requested_reviewers = @(@{ login = 'jemand-anders' }) }) })
     Check '17_andere_anforderung_zaehlt_nicht' ($r.Code -eq 0 -and (Posts $r).Count -eq 1) $r
+
+    Write-Host 'Zweig hinter main -> nichts, erst main einmischen (ein Einmisch-Push verwirft das Ja gleich wieder):'
+    $r = Invoke-Ar (Scen @{ "GET compare/main...$H" = @(@{ ahead_by = 3; behind_by = 2 }) })
+    Check '17b_hinter_main_nichts_angefordert' ($r.Code -eq 1 -and $r.First -match 'erst main einmischen' -and $r.First -match '2 Commit' -and -not (Posts $r).Count -and -not (Count-Calls $r 'GET' '*/check-runs*')) $r
+    $r = Invoke-Ar (Scen @{ "GET compare/main...$H" = @(@{ ahead_by = 3 }) })
+    Check '17c_abstand_unbekannt_exit2_nichts_angefordert' ($r.Code -eq 2 -and -not (Posts $r).Count) $r
+    # Eine Freigabe am Kopf oder eine offene Anforderung gelten auch, wenn der Zweig hinter main liegt: Es bleibt bei "nichts tun".
+    $r = Invoke-Ar (Scen @{ "GET compare/main...$H" = @(@{ behind_by = 2 }); 'GET pulls/7/reviews' = @(@{ __list = @(New-Review 'APPROVED') }) })
+    Check '17d_freigabe_am_kopf_vor_dem_abstand_gelesen' ($r.Code -eq 0 -and $r.First -match 'liegt.*schon vor' -and -not (Count-Calls $r 'GET' '*/compare/*')) $r
 
     Write-Host 'Fall 3: Pflicht-Checks nicht gruen -> nichts, Grund:'
     $bad = @{}
@@ -169,7 +184,7 @@ try {
     $body = if ($post.Count) { $post[0].b | ConvertFrom-Json } else { $null }
     Check '24_genau_eine_anforderung_mit_besitzer' ($r.Code -eq 0 -and $post.Count -eq 1 -and $post[0].m -eq 'POST' -and $post[0].u -like '*/pulls/7/requested_reviewers' -and
         @($body.reviewers).Count -eq 1 -and $body.reviewers[0] -ceq $owner -and $post[0].t -ceq $fake) "$($post | ConvertTo-Json -Compress)"
-    Check '25_satz_fuer_den_chat_mit_link_ohne_token' ($r.First -match 'Anfrage #7 ist fertig geprüft' -and $r.First -match 'Dein Ja' -and $r.First.Contains("https://github.com/$slug/pull/7") -and -not $r.Out.Contains($fake)) $r
+    Check '25_satz_fuer_den_chat_mit_link_ohne_token' ($r.First -match 'Anfrage #7 ist fertig geprüft' -and $r.First -match 'Dein Ja' -and $r.First -match 'GitHub benachrichtigt dich jetzt einmal' -and $r.First -notmatch 'Handy' -and $r.First.Contains("https://github.com/$slug/pull/7") -and -not $r.Out.Contains($fake)) $r
     Check '26_nur_lesen_und_die_eine_anforderung' (@($r.Calls | Where-Object { $_.m -notin @('GET', 'POST') }).Count -eq 0 -and @($r.Calls | Where-Object { $_.m -eq 'POST' -and $_.u -notlike '*/requested_reviewers' }).Count -eq 0) $r
     # Antwort ohne den Besitzer: GitHub hat nicht angefordert (z. B. Besitzer ist der Verfasser) -> Fehler statt falscher Meldung.
     $r = Invoke-Ar (Scen @{ 'POST pulls/7/requested_reviewers' = @(@{ number = 7; requested_reviewers = @() }) })
@@ -179,8 +194,23 @@ try {
     $r = Invoke-Ar (Scen @{ 'POST pulls/7/requested_reviewers' = @(@{ __status = 0 }) })
     Check '29_post_ohne_antwort_exit2_offen_ohne_zweiten_versuch' ($r.Code -eq 2 -and (Posts $r).Count -eq 1 -and $r.First -match 'offen') $r
 
+    Write-Host 'Vor dem Schreiben noch einmal gelesen:'
+    $r = Invoke-Ar (Scen @{ 'GET pulls/7' = @((Pr), (Pr @{ head = @{ sha = $H2 } })) })
+    Check '29b_kopf_bewegt_waehrend_der_pruefung_nichts_angefordert' ($r.Code -eq 1 -and $r.Out -match 'bewegt' -and $r.Out -match $H2.Substring(0, 12) -and -not (Posts $r).Count -and (Count-Calls $r 'GET' '*/pulls/7') -eq 2) $r
+    $r = Invoke-Ar (Scen @{ 'GET pulls/7' = @((Pr), (Pr @{ requested_reviewers = @(@{ login = $owner }) })) })
+    Check '29c_inzwischen_angefordert_nichts_angefordert' ($r.Code -eq 0 -and $r.First -match 'inzwischen schon angefordert' -and -not (Posts $r).Count) $r
+
+    Write-Host 'Zweite Seite (Antworten der Reihe nach: erst 100 fremde Eintraege, dann der entscheidende):'
+    $filler = @(1..100 | ForEach-Object { New-Review 'COMMENTED' 'jemand-anders' })
+    $r = Invoke-Ar (Scen @{ 'GET pulls/7/reviews' = @(@{ __list = $filler }, @{ __list = @(New-Review 'APPROVED') }) })
+    Check '30a_freigabe_auf_seite_zwei_wird_gelesen' ($r.Code -eq 0 -and $r.First -match 'liegt.*schon vor' -and (Count-Calls $r 'GET' '*/pulls/7/reviews*') -eq 2 -and -not (Posts $r).Count) $r
+    $fillerRuns = @(1..100 | ForEach-Object { New-Run "fremd-$_" 'success' $_ })
+    $page2 = New-Runs
+    $r = Invoke-Ar (Scen @{ "GET commits/$H/check-runs" = @(@{ total_count = 100 + $gate.Count; check_runs = $fillerRuns }, $page2) })
+    Check '30b_pflicht_checks_auf_seite_zwei_werden_gelesen' ($r.Code -eq 0 -and (Count-Calls $r 'GET' '*/check-runs*') -eq 2 -and (Posts $r).Count -eq 1) $r
+
     Write-Host 'Lesefehler -> nichts angefordert:'
-    foreach ($k in @('GET pulls/7', 'GET pulls/7/reviews', "GET commits/$H/check-runs")) {
+    foreach ($k in @('GET pulls/7', 'GET pulls/7/reviews', "GET compare/main...$H", "GET commits/$H/check-runs")) {
         $r = Invoke-Ar (Scen @{ $k = @(@{ __status = 500 }) })
         Check "30_lesefehler_$($k -replace '[^a-z0-9]+', '_')_exit2" ($r.Code -eq 2 -and -not (Posts $r).Count -and -not $r.Out.Contains($fake)) $r
     }

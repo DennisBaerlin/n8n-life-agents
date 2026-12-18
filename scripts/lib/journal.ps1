@@ -12,7 +12,9 @@
 #   Zeit   Get-Date, Ortszeit mit Abstand zur Weltzeit (eindeutig auch bei der Zeitumstellung).
 #   Art    Einspielen, Hochladen, Beleg, Freigabe, Extension (nur fuer die Technik); Gehakt, Owner-Wort (Hand). Eine
 #          Owner-Wort-Zeile ist keine Freigabe. Red und Green schreibt nichts mehr; alte Zeilen dieser Arten bleiben lesbar.
-#          Einspielen schreibt scripts/dev/sprint_merge.ps1 (Anfrage nach main vorbereitet), Extension scripts/dev/sprint_brief.ps1
+#          Einspielen schreibt scripts/dev/sprint_merge.ps1: Bezug s<n>-<paket> <kopf12> = Anfrage nach main vorbereitet oder (ab
+#          collect.from_sprint) in den Sammel-Zweig eingespielt; Bezug <sammel-zweig> <kopf12> = Sammel-Zweig neu aufgebaut oder
+#          seine Anfrage nach main vorbereitet (scripts/lib/sprint_collect.ps1). Extension scripts/dev/sprint_brief.ps1
 #          -Extend (Bezug s<n>-<paket>, Text: Kennung der Leitung und die neuen Dateien). Deferred schreibt
 #          scripts/dev/sprint_evidence.ps1 -Defer (Bezug s<n>-<paket> <stand12> finding=<nr> beleg=<sha12 der deferred-Datei>, Text:
 #          Orte und Grund); journal_check und -Nachtragen behandeln die deferred-Dateien wie Belege.

@@ -421,8 +421,9 @@ function Test-SprintBriefUnchanged([string]$MainRoot, [string]$Sprint, [string]$
 
 # --- Plaetze ---
 
-# Abzweig: immer main, und zwar origin/main (Stand bei GitHub, so weit zuletzt geholt), ohne Remote der lokale main. Jedes Paket geht
-# als eigene Anfrage nach main. Grenze: kein Abruf hier; hinkt origin/main hinter GitHub her, holt die Session main vor der Anfrage
+# Abzweig: immer main, und zwar origin/main (Stand bei GitHub, so weit zuletzt geholt), ohne Remote der lokale main, auch ab
+# collect.from_sprint: Das Paket geht dann in den Sammel-Zweig, sonst und mit -Ahead als eigene Anfrage nach main (config/process.json
+# work.8). Grenze: kein Abruf hier; hinkt origin/main hinter GitHub her, holt die Session main vor dem Einspielen
 # herein (Punkt main der Pruefung, scripts/lib/sprint_evidence.ps1). Branch ist immer 'main', denn er wird source_branch von
 # start_session und muss ein Zweigname sein ('origin/main' ist keiner); wie die App schneidet: docs/reference/sessions.md *Brief*.
 function Get-SprintBase([string]$Main, [string]$Sprint) {
@@ -560,8 +561,8 @@ function Set-SprintSlotState {
 # Belege der Pruefungen eines Pakets (scripts/lib/sprint_evidence.ps1).
 function Get-SprintEvidenceDir([string]$Main, [string]$Sprint, [string]$Paket) { return (Join-Path $Main ".claude\sprint\belege\$Sprint\$Paket") }
 
-# Offen: belegt oder laeuft, oder fertig mit vorbereiteter Anfrage, die noch nicht in main steckt ($Prepared: Pakete mit Tagebuch-Zeile
-# Einspielen, liest der Aufrufer aus scripts/lib/journal.ps1; Zweig im Register, lokal vorhanden und kein Vorfahre von $BaseCommit).
+# Offen: belegt oder laeuft, oder fertig und eingespielt (Anfrage nach main vorbereitet oder im Sammel-Zweig), aber noch nicht in main
+# ($Prepared: Pakete mit Tagebuch-Zeile Einspielen, liest der Aufrufer aus scripts/lib/journal.ps1; Zweig im Register, lokal vorhanden und kein Vorfahre von $BaseCommit).
 # Fertig ohne Zweig (nie gestartet) oder ohne Einspielen-Zeile (verworfen) ist nicht offen; ein geloeschter Zweig auch nicht.
 function Test-SprintEntryOpen([string]$Main, $Entry, [string[]]$Prepared, [string]$BaseCommit) {
     if ($Entry.state -in 'belegt', 'laeuft') { return $true }

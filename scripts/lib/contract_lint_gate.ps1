@@ -106,7 +106,7 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
         foreach ($i in (Get-ResetServiceIssues $pdir.Name $mf.provides.services)) { $errors.Add($i) }
     }
 }
-foreach ($f in @(git -C $RepoRoot ls-files -- scripts | Where-Object { $_ -match '\.(ps1|sh)$' })) {
+foreach ($f in @(git -C $RepoRoot ls-files -- scripts | Where-Object { $_ -match '\.(ps1|sh)$' -and (Test-Path -LiteralPath (Join-Path $RepoRoot $_)) })) {
     foreach ($i in (Get-ScriptDockerBroadIssues $f ([System.IO.File]::ReadAllText((Join-Path $RepoRoot $f), $Utf8NoBom)))) { $errors.Add($i) }
 }
 

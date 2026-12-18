@@ -2075,6 +2075,16 @@ repos:
         # Variable) und config/process.json, das scripts/lib/process.ps1 liest.
         files: ^(config/process\.json|scripts/(dev/pr_merge(_test)?|lib/(backlog|git_sandbox|github_app|github_app_cli|glob|journal|process|process_words|session_role|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity))\.ps1)$
 
+      - id: approval-request-test
+        priority: 10
+        stages: [manual]
+        name: approval_request_test (ask the owner for the approval of a pull request only when it is needed - lead only, approval for the head, request already open, behind main, required checks, exactly one request; no network)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/approval_request_test.ps1
+        pass_filenames: false
+        # Ladekette von Test und Skript (Get-TestChain aus process_test, beide Einstiege) und config/process.json (github_gate).
+        files: ^(config/process\.json|scripts/(dev/approval_request(_test)?|lib/(backlog|gate_timing|git_sandbox|github_app|github_app_cli|glob|journal|process|process_words|session_role|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity))\.ps1)$
+
       - id: release-text-test
         priority: 10
         stages: [manual]

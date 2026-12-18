@@ -58,7 +58,7 @@ $Weight = @{
     'sprint-start-test' = 118; 'owner-window-hook-test' = 117; 'release-pin-guard-test' = 116
     'ci-suite-paths-lint-test' = 96; 'lead-guard-hook-test' = 111; 'shellcheck' = 2; 'hook-path-lint' = 93
     'wait-bound-hook-test' = 98; 'ps-edition-lint-test' = 63; 'app-window-hook-test' = 93; 'push-branch-test' = 93
-    'pr-merge-test' = 83; 'hook-replay-test' = 117; 'review-form-check-test' = 123; 'ci-images-test' = 64
+    'pr-merge-test' = 83; 'approval-request-test' = 70; 'hook-replay-test' = 117; 'review-form-check-test' = 123; 'ci-images-test' = 64
     'watch-bounded-test' = 66; 'journal-test' = 54; 'preview-review-stamp-test' = 35; 'rule-changes-test' = 47
     'sprint-end-numbers-test' = 47; 'sqlfluff-lint' = 57; 'hook-filter-lint-test' = 54; 'capabilities-catalog' = 43
     'live-update-test' = 45; 'config-fallback-lint-test' = 38; 'ci-download-lint-test' = 45; 'layout-lint' = 24

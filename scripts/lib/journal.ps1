@@ -86,7 +86,8 @@ function Get-JournalArchived([string]$Main, [string]$Sprint) {
 
 # Haengt genau eine Zeile an und schreibt nie den Bestand neu. Vorzeile lesen und anhaengen geschehen unter derselben Sperre,
 # daran haengt die Kette. Ein kaputter Bestand haelt das Schreiben nicht auf: Die Zeile knuepft an die rohe letzte Zeile an.
-# -NurEinmal schreibt nichts, wenn Art und Bezug schon stehen: Nachtragen neben einem laufenden Beleg verdoppelte sonst.
+# -NurEinmal schreibt nichts, wenn Art und Bezug schon stehen, auch im archivierten Tagebuch: Nachtragen neben einem laufenden Beleg
+# verdoppelte sonst.
 function Add-JournalLine([string]$Main, [string]$Art, [string]$Bezug, [string]$Text, [switch]$NurEinmal) {
     if ($Art -cnotin @($JournalTechArts + $JournalHandArts)) { throw "Art '$Art' unbekannt; erlaubt: $(@($JournalTechArts + $JournalHandArts) -join ', ')." }
     if (-not "$Bezug".Trim() -or $Bezug.Contains('|') -or $Bezug -match $JournalControlRx) { throw 'Bezug ungültig: eine Zeile ohne |, ohne Bezug "-".' }
@@ -102,7 +103,13 @@ function Add-JournalLine([string]$Main, [string]$Art, [string]$Bezug, [string]$T
         $old = if ([System.IO.File]::Exists($file)) { Read-BacklogText $file } else { '' }
         $lines = Split-JournalText $old
         # Felder vergleichen: Ein Hand-Eintrag darf eine Beleg-Zeile im Text zitieren.
-        if ($NurEinmal -and @($lines | Where-Object { $_ -cmatch $JournalLineRx -and $Matches.art -ceq $Art -and $Matches.bezug -ceq $Bezug }).Count) { return }
+        if ($NurEinmal) {
+            $same = { param($rows) @($rows | Where-Object { $_ -cmatch $JournalLineRx -and $Matches.art -ceq $Art -and $Matches.bezug -ceq $Bezug }).Count }
+            if (& $same $lines) { return }
+            # Nach dem Neubeginn je Sprint steht die Zeile im archivierten Tagebuch des Sprints, den der Bezug nennt (ohne Sprint: aller).
+            $sprint = if ($Bezug -cmatch '^(?<s>s[0-9]{1,3})-') { $Matches.s }
+            foreach ($f in @(Get-JournalArchived $Main $sprint)) { if (& $same (Split-JournalText (Read-SprintText $f))) { return } }
+        }
         $prev = if ($lines.Count) { $lines[-1] } else { '' }
         $when = (Get-Date).ToString('yyyy-MM-dd HH:mm:sszzz', [System.Globalization.CultureInfo]::InvariantCulture)
         $body = "- $when | $Art | $Bezug | $Text"

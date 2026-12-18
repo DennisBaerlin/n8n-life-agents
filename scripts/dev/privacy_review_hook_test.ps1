@@ -23,6 +23,7 @@ New-Item -ItemType Directory -Force $sandbox, $bare | Out-Null
 $failed = 0
 
 function New-SandboxCommit([string]$Message, [string]$Line = $Message) {
+    Complete-Cases
     Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value $Line -Encoding UTF8
     Invoke-SandboxGit @('add', '-A')
     Invoke-SandboxGit @('commit', '-q', '-m', $Message)
@@ -62,7 +63,7 @@ function Get-HookOutput([string]$Command) {
 function Test-Denied([string]$Command) {
     return (Get-HookOutput $Command) -match '"permissionDecision":"deny"'
 }
-# Ein Hook-Fall ist ein reiner Aufruf (Nutzlast -> Ausgabe des Hooks): Assert-Case, Assert-Container und Assert-Raw merken ihn vor,
+# Ein Hook-Fall ist ein reiner Aufruf (Nutzlast -> Ausgabe des Hooks): Assert-Case, Assert-Raw und die Container-Faelle (Add-HookCase) merken ihn vor,
 # Complete-Cases wertet die Folge gleichzeitig aus und gibt sie in der Reihenfolge des Vormerkens aus. Jede Anweisung, die Stempel,
 # Dateien, Git-Stand oder Skripte des Wegwerf-Repos aendert, ruft vorher Complete-Cases (die Helfer unten tun es selbst), sonst saehe
 # ein vorgemerkter Fall den neuen Zustand. Die Pruefung der Ausgabe ($Check) laeuft im Haupt-Prozess.
@@ -129,6 +130,7 @@ function Add-Stamp([string[]]$ScriptArgs) {
 }
 # Schreibt den Pruef-Text; ein Fehler darf nie als leerer oder alter Text durchgehen.
 function Get-ReviewText([string]$Source, [string]$File) {
+    Complete-Cases
     if (Test-Path -LiteralPath $File) { Remove-Item -LiteralPath $File }
     $r = Invoke-Outgoing @('-Ref', $Source, '-OutFile', $File)
     if ($r.code -ne 0 -or -not $r.hash) { throw "Pruef-Text nicht erzeugt (Exit $($r.code))" }

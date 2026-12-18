@@ -19,9 +19,10 @@ Nennt der Brief eine Plan-Datei, zuerst lesen; ist der Plan abgelegt und, wo nö
 
 Der Plan ist eine Datei, die der Owner lesen kann. Was nicht zutrifft, steht kurz als „n/a“.
 
-- **Ohne Brief:** Plan als Datei unter `.claude/plans/` im eigenen Arbeitsordner oder im Plan-Modus; die kurze Prüfung Plan läuft über `/review-plan`, ihr Ergebnis steht in der Zeile `Plan-Reviewer:`.
+- **Ohne Brief:** Plan als Datei unter `.claude/plans/` im eigenen Arbeitsordner oder im Plan-Modus; die kurze Prüfung Plan läuft über `/review-plan`.
 - **Vorhandenes:** Orte der Suche sind der Katalog der Analoge im Paket-Vertrag, der Katalog der fn-Funktionen und `scripts/lib`. Vorhandenes und harte Vorgaben gehen vor, ein Muster aus der Recherche ersetzt sie nur mit belegtem Grund. Ein Bau daneben und ein Umbau von Vorhandenem sind eigene Entscheidungen: vorher den Owner fragen (im Sprint über die Leitung), denn beides ändert Verhalten, das der Auftrag nicht verlangt; `sprint_merge_check` sperrt nur Dateien außerhalb des Briefs (`work.8`).
 - **Messung vorher:** Nennt das Fertig-wenn eine Zahl (Zeit, Größe, Anteil): Ausgangswert am echten Ort und Weg dahin, sonst „n/a“; eine Rechnung nur als „Rechnung im Modell“. Ist das Ziel laut Messung unerreichbar, geht der Brief vor dem Bau zur Leitung zurück.
+- **Fällt zuerst weg:** welcher Teil zuerst gestrichen wird, wenn das Paket zu groß wird.
 - **Analog:** Der Plan benennt das Referenz-Analog einer neuen Oberfläche (Root-`CLAUDE.md` *Arbeitsweise*), sonst „n/a“.
 
 - **Scope** als EARS-Kriterien; Annahmen explizit; bei Unklarem fragen statt raten.

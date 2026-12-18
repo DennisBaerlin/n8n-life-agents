@@ -12,14 +12,14 @@ Wann: nach jedem Bau, vor der Fertig-Meldung; nach dem Einarbeiten noch einmal �
 Ausführer: `/code-review` (eingebaut, Logikfehler) und `code-check` (Sonnet, nur lesen: Story, Plan, fester Punkt), beide ohne die Herleitung.
 
 - Bereich: vom Ende der Beleg-Kette bis `HEAD`, Arbeitsordner sauber. Ende der Kette ist am Anfang der Ausgangs-Commit des Briefs, danach der Stand `bis` des letzten Belegs `code` (Ausgabe von `sprint_evidence.ps1`).
-- Für `code-check`: `git diff <von>..HEAD` als Datei im Scratchpad, Pfad des Briefs mit der Story, Pfad der Plan-Datei (jeder Bau hat einen Plan, `/build-feature` §2), im Sprint der Beleg-Ordner des Pakets. Er liest selbst `config/process.json` (`protected_zone`), Root-`CLAUDE.md` und die Dateien des Diffs.
+- Für `code-check`: `git diff <von>..HEAD` als Datei im Scratchpad, Pfad des Briefs mit der Story, Pfad der Plan-Datei, im Sprint der Beleg-Ordner des Pakets. Er liest selbst `config/process.json` (`protected_zone`), Root-`CLAUDE.md` und die Dateien des Diffs.
 - Folgerunde: Sie sucht nicht neu, es zählen nur der Bereich und die offenen Meldungen des letzten Belegs. Was sie an unveränderter Stelle trotzdem sieht, ist nur dann eine Meldung, wenn es ein Verhalten oder das Fertig-wenn bricht; Wortlaut, Kommentar und Stil nennt die Session nur im Bericht.
 
 ## Prüfliste
 
 Nur Richtigkeit, kein Stil.
 
-1. Logikfehler im Diff: `/code-review high` mit dem eigenen Zweig als Ziel.
+1. Logikfehler im Bereich: `/code-review high <von>..HEAD`.
 2. `code-check`: Der Diff erfüllt das „Fertig ist es, wenn“ der Story.
 3. `code-check`: Der Diff baut, was der Plan sagt. Kein Plan-Schritt fehlt, und nichts ist gebaut, was der Plan nicht nennt.
 4. `code-check`, fester Punkt: Sagt eine geänderte Zeile einer Session, wie sie sich verhalten soll? Außerhalb der geschützten Zone ist jede solche Zeile ein Fund, auch in Kommentaren, Test-Notizen und Wissens-Dateien.

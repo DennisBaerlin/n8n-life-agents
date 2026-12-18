@@ -90,11 +90,11 @@ function Get-ApiPages([string]$Path, [string]$Field) {
     return , $all.ToArray()
 }
 
-# Warum der Stand nicht bereit ist (Text ohne Schlusspunkt, dazu eine Zeile je Pflicht-Check), oder $null. Wirft, wenn GitHub etwas nicht liefert.
+# Warum der Stand nicht bereit ist (Text für die Zugabe, Full für die Absage mit Anfragenamen, beide ohne Schlusspunkt; dazu eine Zeile je Pflicht-Check), oder $null. Wirft, wenn GitHub etwas nicht liefert.
 function Get-NotReady {
     $cmp = Get-Api "compare/main...${Head}?per_page=1"
     if ("$($cmp.behind_by)" -notmatch '^\d+$') { throw 'GitHub nennt den Abstand zu main nicht (compare ohne behind_by)' }
-    if ([int]"$($cmp.behind_by)" -gt 0) { return @{ Text = "erst main einmischen ($tag liegt $($cmp.behind_by) Commit(s) hinter main)"; Lines = @() } }
+    if ([int]"$($cmp.behind_by)" -gt 0) { return @{ Text = "erst main einmischen (der Kopf liegt $($cmp.behind_by) Commit(s) hinter main)"; Full = "erst main einmischen ($tag liegt $($cmp.behind_by) Commit(s) hinter main)"; Lines = @() } }
     $runs = @((Get-ApiPages "commits/$Head/check-runs" 'check_runs'))
     $lines = @(); $green = 0
     foreach ($name in $gate) {
@@ -105,7 +105,7 @@ function Get-NotReady {
                  else { "rot ($($run[0].conclusion))" }
         if ($state) { $lines += "  - ${name}: $state" } else { $green++ }
     }
-    if ($lines.Count) { return @{ Text = "Bei $tag sind nicht alle Pflicht-Checks grün ($green von $($gate.Count))"; Lines = $lines } }
+    if ($lines.Count) { return @{ Text = "nicht alle Pflicht-Checks grün ($green von $($gate.Count))"; Full = "Bei $tag sind nicht alle Pflicht-Checks grün ($green von $($gate.Count))"; Lines = $lines } }
     return $null
 }
 
@@ -144,7 +144,7 @@ try {
 
     # 4. und 5. Zweig aktuell (der Regelsatz von main verlangt es; sonst verwirft der Einmisch-Push das Ja gleich wieder) und alle Pflicht-Checks am Kopf grün.
     $nr = Get-NotReady
-    if ($nr) { Exit-With 1 "Noch nicht angefordert: $($nr.Text)." $nr.Lines }
+    if ($nr) { Exit-With 1 "Noch nicht angefordert: $($nr.Full)." $nr.Lines }
 
     # Vor dem Schreiben noch einmal lesen: Ein Nachschub hat den Kopf verschoben, oder ein gleichzeitiger Aufruf hat schon angefordert.
     $again = Get-Api "pulls/$Pr"

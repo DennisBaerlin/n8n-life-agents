@@ -166,15 +166,17 @@ try {
     Check '17d_freigabe_am_kopf_vor_dem_abstand_gelesen' ($r.Code -eq 0 -and $r.First -match 'liegt.*schon vor' -and -not (Count-Calls $r 'GET' '*/compare/*')) $r
 
     $r = Invoke-Ar (Scen @{ "GET compare/main...$H" = @(@{ behind_by = 2 }); 'GET pulls/7' = @(Pr @{ requested_reviewers = @(@{ login = $owner }) }) })
-    Check '17e_offene_anforderung_hinter_main_exit0_mit_stand' ($r.Code -eq 0 -and $r.First -match 'schon angefordert' -and $r.First -match 'Der Stand ist gerade nicht bereit: erst main einmischen' -and -not (Posts $r).Count) $r
+    Check '17e_offene_anforderung_hinter_main_exit0_mit_stand' ($r.Code -eq 0 -and $r.First -match 'schon angefordert' -and $r.First -match 'Der Stand ist gerade nicht bereit: erst main einmischen \(der Kopf liegt 2 Commit' -and $r.Out -notmatch 'Anfrage #7 liegt' -and -not (Posts $r).Count) $r
 
     # Schon angefordert, aber nach der Anforderung kam Nachschub und der Stand ist rot: Exit 0 bleibt, der Satz nennt den Stand dazu.
     $redRuns = @{}; $redRuns[$gate[0]] = New-Run $gate[0] 'failure'; $redRuns[$gate[1]] = New-Run $gate[1] '' 1 'in_progress'
     $r = Invoke-Ar (Scen @{ 'GET pulls/7' = @(Pr @{ requested_reviewers = @(@{ login = $owner }) }); "GET commits/$H/check-runs" = @(New-Runs $redRuns) })
-    Check '17f_offene_anforderung_checks_rot_exit0_mit_stand_und_namen' ($r.Code -eq 0 -and $r.First -match 'schon angefordert' -and $r.First -match 'Der Stand ist gerade nicht bereit: Bei Anfrage #7 sind nicht alle Pflicht-Checks gr' -and $r.Out -match [regex]::Escape("$($gate[0]): rot (failure)") -and $r.Out -match [regex]::Escape("$($gate[1]): läuft") -and -not (Posts $r).Count) $r
+    Check '17f_offene_anforderung_checks_rot_exit0_mit_stand_und_namen' ($r.Code -eq 0 -and $r.First -match 'schon angefordert' -and $r.First -match 'Der Stand ist gerade nicht bereit: nicht alle Pflicht-Checks gr' -and $r.First -notmatch 'Bei Anfrage #7 sind' -and $r.Out -match [regex]::Escape("$($gate[0]): rot (failure)") -and $r.Out -match [regex]::Escape("$($gate[1]): läuft") -and -not (Posts $r).Count) $r
     # Der Stand ist nur eine Zugabe: Scheitert sein Lesen, bleibt es bei "schon angefordert", Exit 0, ohne Fehler und ohne Stand.
     $r = Invoke-Ar (Scen @{ 'GET pulls/7' = @(Pr @{ requested_reviewers = @(@{ login = $owner }) }); "GET compare/main...$H" = @(@{ __status = 500 }) })
     Check '17g_offene_anforderung_stand_nicht_lesbar_exit0_ohne_stand' ($r.Code -eq 0 -and $r.First -match 'schon angefordert' -and $r.Out -notmatch 'nicht bereit' -and $r.Out -notmatch 'Fehler' -and -not (Posts $r).Count) $r
+    $r = Invoke-Ar (Scen @{ 'GET pulls/7' = @(Pr @{ requested_reviewers = @(@{ login = $owner }) }); "GET commits/$H/check-runs" = @(@{ __status = 500 }) })
+    Check '17h_offene_anforderung_checks_nicht_lesbar_exit0_ohne_stand' ($r.Code -eq 0 -and $r.First -match 'schon angefordert' -and $r.Out -notmatch 'nicht bereit' -and $r.Out -notmatch 'Fehler' -and -not (Posts $r).Count) $r
 
     Write-Host 'Fall 3: Pflicht-Checks nicht gruen -> nichts, Grund:'
     $bad = @{}

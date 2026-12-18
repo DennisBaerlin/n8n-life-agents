@@ -407,9 +407,11 @@ $SprintCloseAmountLabels = @{ process = 'Prozess'; domain = 'Fach' }
 $SprintCloseStartLabels = @{ main_claude_md = 'Haupt-CLAUDE.md'; skill_descriptions = 'Skill-Beschreibungen'; agents = 'Agenten'; rules_without_paths = 'Regeln ohne Pfad'; memory = 'Gedächtnis'; start_hook = 'Start-Hook' }
 $SprintCloseAmountWays = [ordered]@{ process = @('scripts/dev/sprint_end_numbers.ps1'); domain = @('packages/finance/db/migrations/R__finance_views.sql', 'packages/finance/build/workflows/agent.finance.ps1') }
 
-# Die Pfade nur messen, nie laden: Als Rueckgabe einer Funktion liest die Ladeketten-Pruefung (script_loads.ps1) sie nicht als Aufruf.
+# Umweg: Die Pfade werden nur gemessen, nie geladen. Als Wert einer Variablen oder als Argument eines Aufrufs hielte Get-LoadedScripts (script_loads.ps1) sie fuer ein Laden;
+# als Rueckgabe einer Funktion folgt es ihnen nicht. Faellt weg, sobald die Pruefung nur Ladezeilen liest (Backlog: Fehlalarm script_loads bei nur gemessenen Pfaden).
 function Get-SprintCloseWayFiles([string]$Way) { return $SprintCloseAmountWays[$Way] }
 
+# Gleicher Umweg wie bei Get-SprintCloseWayFiles: der Pfad wird nur gelesen.
 function Get-SprintCloseHookText([string]$Main) { return Read-SprintCloseText (Join-Path $Main '.claude\hooks\session_coordination.ps1') }
 
 function Format-SprintCloseBytes([long]$Value) { return $Value.ToString('#,0', [cultureinfo]::InvariantCulture).Replace(',', '.') }

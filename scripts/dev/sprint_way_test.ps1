@@ -46,6 +46,14 @@ $w = Get-W @(F 'docs/site/content/seite.md')  # lint-ignore: erfundener Pfad
 Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and -not $w.StateTable -and ($w.Checks -join ',') -eq 'code,plan,sicht') '13_doku_seite_ohne_zustands_tabelle'
 $w = Get-W @(F 'scripts/dev/answer_guard.ps1')
 Assert-That ((Get-KindNames $w) -eq 'regeln' -and -not $w.Risky) '14_regeln_aus_zone'
+# Text einer Version (steht auf der Update-Karte im Chat): Nutzer-Text mit Beleg Sicht und Laien, ohne Zustands-Tabelle. Maschinen-Datei und Ordner-Beschreibung nicht.
+$w = Get-W @(F 'docs/releases/v0.58.0.md')
+Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and -not $w.StateTable -and ($w.Checks -join ',') -eq 'code,plan,sicht' -and -not $w.Risky) '14b_versionstext_ist_nutzer_text'
+$w = Get-W @(F 'docs/releases/v0.58.0-rc.1.md' 'A')
+Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and ($w.Checks -join ',') -eq 'code,plan,sicht') '14c_vorab_version_ist_nutzer_text'
+$w = Get-W @((F 'docs/releases/v0.58.0.paid.json'), (F 'docs/releases/README.md'))
+Assert-That (-not $w.Normal -and ($w.Checks -join ',') -eq 'code,plan') '14d_maschinen_datei_und_readme_ohne_art'
+Assert-That ((Test-SprintCheckFile $def 'sicht' 'docs/releases/v0.58.0.md') -and -not (Test-SprintCheckFile $def 'sicht' 'docs/releases/v0.58.0.paid.json')) '14e_umfang_sicht_nur_der_text'
 # Ein Test ausserhalb der Zone, aus der Ablauf-Datei bestimmt: Ein fest genannter wandert sonst mit jeder Zonen-Erweiterung hinein.
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $tests = [System.Collections.Generic.List[string]]::new([string[]]@(& git -C $repoRoot ls-files ':(glob)scripts/dev/*_test.ps1'))

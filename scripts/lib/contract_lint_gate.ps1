@@ -1,5 +1,6 @@
 #Requires -Version 7.6
-# Dot-gesourct von scripts/contract_lint.ps1 (nutzt dessen $RepoRoot, $Utf8NoBom, $errors): Pruefungen (47) bis (49).
+# Dot-gesourct von scripts/contract_lint.ps1 nach Check 32 (nutzt dessen $RepoRoot, $Utf8NoBom, $errors, $wfFiles, $workflows, $pkgDir,
+# Read-Manifest, Get-ShellCommandWords): Pruefungen (47) bis (49).
 # Jede stellt nur Namen und Schreibweise im Quelltext fest, nie die Bedeutung: ein anders benanntes Feld mit demselben Inhalt
 # bleibt unsichtbar. Die Regel steht in der CLAUDE.md des Ordners; die Pruefung haelt sie bei GitHub an.
 # ---------------------------------------------------------------
@@ -84,8 +85,9 @@ function Get-ScriptDockerBroadIssues([string]$Rel, [string]$Text) {
     foreach ($ln in ($Text -split "`r?`n")) {
         $no++
         if ($ln -match '^\s*#') { continue }
-        $c = [regex]::Match($ln, $script:gateDockerCall)
-        if (-not $c.Success -or (Test-GateInString $ln $c.Index)) { continue }
+        $c = $null
+        foreach ($cand in [regex]::Matches($ln, $script:gateDockerCall)) { if (-not (Test-GateInString $ln $cand.Index)) { $c = $cand; break } }
+        if ($null -eq $c) { continue }
         $b = Get-BroadDockerWord $ln.Substring($c.Index)
         if ($b) { $out.Add("DOCKER-SCRIPTS: ${Rel}:$no -- docker mit '$b' (Pruefung 49).") }
     }
@@ -161,6 +163,9 @@ foreach ($sa in @(
     @{ n = '778 Kommentar';                  t = "  # nie docker system prune`n";                                 want = 0 },
     @{ n = '778 Text im String';             t = "  `$t = `"  docker system prune -f`"`n";                         want = 0 },
     @{ n = '778 Aufruf als String-Text';    t = "  `$t = `"Invoke-Native docker @('system', 'prune')`"`n";    want = 0 },
+    @{ n = '778 echter Aufruf nach String';  t = "  Write-Host `"x; docker ps`"; docker system prune`n";              want = 1 },
+    @{ n = '778 Backtick im String';         t = "  Write-Host `"a ```" ; docker system prune`"`n";                  want = 0 },
+    @{ n = '778 doppeltes Apostroph';        t = "  `$t = 'it''s'; docker system prune`n";                         want = 1 },
     @{ n = '778 Trenner im String';         t = "  Write-Host `"a; docker system prune`"`n";                         want = 0 },
     @{ n = '778 -FilePath docker';          t = "  Invoke-NativeStdinBytes -FilePath docker -ArgumentList @('system', 'prune')`n"; want = 1 },
     @{ n = '778 Text in Ausgabe';            t = "  Write-Host 'nie docker prune oder --all'`n";                  want = 0 })) {

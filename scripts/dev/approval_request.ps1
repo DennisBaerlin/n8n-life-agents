@@ -12,7 +12,8 @@
 #      Ist es CHANGES_REQUESTED an genau diesem Kopf, wird ebenfalls nichts angefordert (ohne neuen Stand wäre es eine leere zweite Meldung).
 #   3. Der Repo-Besitzer steht schon in requested_reviewers: nichts tun, "angefordert seit <Zeit>" (Zeit aus issues/<n>/events, der letzte
 #      review_requested für ihn, höchstens 1000 Ereignisse gelesen; nicht lesbar = "Zeitpunkt nicht lesbar", kein Fehler). Eine offene Anforderung hängt an keinem Kopf und
-#      bleibt über einen Push stehen; sie gilt hier ohne Rücksicht auf den Kopf, weil der Owner sie schon in seiner Liste hat.
+#      bleibt über einen Push stehen; sie gilt hier ohne Rücksicht auf den Kopf, weil der Owner sie schon in seiner Liste hat. Ist nach
+#      der Anforderung Nachschub gekommen und der Stand nicht bereit (Stufen 4 und 5), hängt der Satz den Grund an; Exit 0 und Schreiben bleiben, ein Lesefehler lässt die Zugabe weg.
 #   4. Der Kopf liegt nicht hinter main (compare/main...<Kopf>, behind_by 0; der Regelsatz von main verlangt einen aktuellen Zweig, und der Einmisch-Push
 #      verwürfe das Ja gleich wieder): sonst nichts anfordern, "erst main einmischen".
 #   5. Jeder Pflicht-Check aus config/process.json github_gate hat am Kopf einen Check-Run (der neueste dieses Namens) mit success, skipped
@@ -89,6 +90,25 @@ function Get-ApiPages([string]$Path, [string]$Field) {
     return , $all.ToArray()
 }
 
+# Warum der Stand nicht bereit ist (Text ohne Schlusspunkt, dazu eine Zeile je Pflicht-Check), oder $null. Wirft, wenn GitHub etwas nicht liefert.
+function Get-NotReady {
+    $cmp = Get-Api "compare/main...${Head}?per_page=1"
+    if ("$($cmp.behind_by)" -notmatch '^\d+$') { throw 'GitHub nennt den Abstand zu main nicht (compare ohne behind_by)' }
+    if ([int]"$($cmp.behind_by)" -gt 0) { return @{ Text = "erst main einmischen ($tag liegt $($cmp.behind_by) Commit(s) hinter main)"; Lines = @() } }
+    $runs = @((Get-ApiPages "commits/$Head/check-runs" 'check_runs'))
+    $lines = @(); $green = 0
+    foreach ($name in $gate) {
+        $run = @($runs | Where-Object { "$($_.name)" -ceq $name } | Sort-Object { [long]$_.id } | Select-Object -Last 1)
+        $state = if (-not $run.Count) { 'noch nicht gemeldet' }
+                 elseif ("$($run[0].status)" -cne 'completed') { 'läuft' }
+                 elseif ("$($run[0].conclusion)" -cin @('success', 'skipped', 'neutral')) { '' }
+                 else { "rot ($($run[0].conclusion))" }
+        if ($state) { $lines += "  - ${name}: $state" } else { $green++ }
+    }
+    if ($lines.Count) { return @{ Text = "Bei $tag sind nicht alle Pflicht-Checks grün ($green von $($gate.Count))"; Lines = $lines } }
+    return $null
+}
+
 try {
     $pull = Get-Api "pulls/$Pr"
     if ("$($pull.state)" -cne 'open') { Exit-With 1 "Nicht angefordert: $tag ist nicht offen (state $($pull.state))." }
@@ -116,26 +136,15 @@ try {
             if ($ev.Count) { $since = (ConvertTo-GateUtc $ev[-1].created_at).ToLocalTime().ToString('dd.MM. HH:mm', [cultureinfo]::InvariantCulture) }
         } catch { $since = '' }
         $when = if ($since) { ", seit $since" } else { ' (Zeitpunkt nicht lesbar)' }
-        Exit-With 0 "Nichts zu tun: Dein Ja zu $tag ist schon angefordert$when; GitHub benachrichtigt dich dafür nicht noch einmal."
+        # Nach der Anforderung kann Nachschub gekommen sein: Der Stand kommt als Zugabe dazu und ändert Exit und Schreiben nicht; Lesefehler = ohne Zugabe.
+        $note = ''; $noteLines = @()
+        try { $nr = Get-NotReady; if ($nr) { $note = " Der Stand ist gerade nicht bereit: $($nr.Text)."; $noteLines = $nr.Lines } } catch { $note = '' }
+        Exit-With 0 "Nichts zu tun: Dein Ja zu $tag ist schon angefordert$when; GitHub benachrichtigt dich dafür nicht noch einmal.$note" $noteLines
     }
 
-    # 4. Zweig aktuell (der Regelsatz von main verlangt es): Liegt der Kopf hinter main, verwirft der nötige Einmisch-Push das Ja gleich wieder.
-    $cmp = Get-Api "compare/main...${Head}?per_page=1"
-    if ("$($cmp.behind_by)" -notmatch '^\d+$') { throw 'GitHub nennt den Abstand zu main nicht (compare ohne behind_by)' }
-    if ([int]"$($cmp.behind_by)" -gt 0) { Exit-With 1 "Noch nicht angefordert: erst main einmischen ($tag liegt $($cmp.behind_by) Commit(s) hinter main)." }
-
-    # 5. Pflicht-Checks am Kopf.
-    $runs = @((Get-ApiPages "commits/$Head/check-runs" 'check_runs'))
-    $lines = @(); $green = 0
-    foreach ($name in $gate) {
-        $run = @($runs | Where-Object { "$($_.name)" -ceq $name } | Sort-Object { [long]$_.id } | Select-Object -Last 1)
-        $state = if (-not $run.Count) { 'noch nicht gemeldet' }
-                 elseif ("$($run[0].status)" -cne 'completed') { 'läuft' }
-                 elseif ("$($run[0].conclusion)" -cin @('success', 'skipped', 'neutral')) { '' }
-                 else { "rot ($($run[0].conclusion))" }
-        if ($state) { $lines += "  - ${name}: $state" } else { $green++ }
-    }
-    if ($lines.Count) { Exit-With 1 "Noch nicht angefordert: Bei $tag sind nicht alle Pflicht-Checks grün ($green von $($gate.Count))." $lines }
+    # 4. und 5. Zweig aktuell (der Regelsatz von main verlangt es; sonst verwirft der Einmisch-Push das Ja gleich wieder) und alle Pflicht-Checks am Kopf grün.
+    $nr = Get-NotReady
+    if ($nr) { Exit-With 1 "Noch nicht angefordert: $($nr.Text)." $nr.Lines }
 
     # Vor dem Schreiben noch einmal lesen: Ein Nachschub hat den Kopf verschoben, oder ein gleichzeitiger Aufruf hat schon angefordert.
     $again = Get-Api "pulls/$Pr"

@@ -2,7 +2,6 @@
 # sprint_collect_test.ps1 -- prueft die Bausteine von scripts/lib/sprint_collect.ps1 in einem Wegwerf-Repo: Name und Reihenfolge der
 # Sammel-Zweige, Lesen der Zeilen "Collect-Package:", Merge im Ordner lead-collect (Konflikt und unsauberer Ordner lassen den Stand, wie er
 # war). Den ganzen Ablauf mit Register, Belegen und Anfrage prueft scripts/dev/sprint_merge_test.ps1. Kein Docker, kein Netz.
-# gate: manual (Haken folgt nach testtempo)
 # Usage: .\scripts\dev\sprint_collect_test.ps1   Exit-Code = Anzahl roter Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8

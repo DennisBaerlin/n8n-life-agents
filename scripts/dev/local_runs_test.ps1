@@ -30,6 +30,7 @@ try {
     Check 'Weg ueber GitHub als Hinweis an die Session' ($m -match '(?m)^Fuer die Session: Ohne Fenster pusht die Leitung' -and $m -match 'workflow_run\.ps1 -Workflow free-gates') $m
     Check 'Meldung nennt, was ohne Fenster erlaubt bleibt' ($m -match 'db_test\.ps1 -Filter' -and $m -match 'Commit-Haken') $m
     Check 'Meldung ist ASCII (Aufrufer stellen UTF-8 erst danach)' ($m -notmatch '[^\x00-\x7F]') $m
+    Check 'Teil fuer den Owner steht fuer sich: Leerzeile nach dem Befehl, dann der Absatz an die Session' ($m -match '(?m)^\s*\.\\scripts\\grant_owner_window\.ps1\n\nFuer die Session:') $m
     Check 'auf einem GitHub-Runner frei' ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -EnvCi 'true' -OwnerWindow $false }) -eq '') ''
     Check 'im offenen Owner-Fenster frei (unbezahlter voller Lauf)' ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -EnvCi '' -OwnerWindow $true }) -eq '') ''
     Check 'bezahlter Lauf im offenen Owner-Fenster frei' ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -PaidRun -EnvCi '' -OwnerWindow $true }) -eq '') ''
@@ -48,6 +49,12 @@ try {
     $open = ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -EnvCi '' }) -eq '')
     Check 'ohne -OwnerWindow gilt dasselbe Fenster wie fuer die Hooks' ($open -eq $hook) "Sperre=$open Hook=$hook"
 } finally { $env:LIFEAGENTS_LOCAL_FULL = $savedFull }
+# Die Ausgabe beim Oeffnen des Fensters nennt alles, was das Fenster freigibt, samt Loeschen. Als Text geprueft: Das Skript
+# startet nur der Owner.
+$win = [System.IO.File]::ReadAllText((Join-Path (git -C $PSScriptRoot rev-parse --show-toplevel) 'scripts/grant_owner_window.ps1')) -replace '"\s*\+\s*\r?\n\s*''', ''
+$winRx = 'Owner-Fenster offen fuer \$Minutes Min \(bis \$\(.+?\)\. Solange es offen ist, darf jede Session auf diesem Rechner bezahlte Tests starten, ' +
+    'volle Prueflaeufe starten und die Dev-Instanz zuruecksetzen \(loescht deren Daten, reset_dev_instance\)\.'
+Check 'Ausgabe des Owner-Fensters nennt bezahlte Tests, volle Prueflaeufe und das Loeschen der Dev-Instanz' ($win -match $winRx) ''
 $txt = [System.IO.File]::ReadAllText((Join-Path (git -C $PSScriptRoot rev-parse --show-toplevel) 'scripts/dev/bootstrap_test_stack.ps1'))
 Check 'Test-Verbund meldet -RealLlm als bezahlten Lauf' ($txt -match 'Assert-LocalFullRunAllowed -What [^\r\n]*-PaidRun:\$RealLlm') ''
 

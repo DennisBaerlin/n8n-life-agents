@@ -1,7 +1,8 @@
 ﻿#Requires -Version 7.6
 # Oeffnet das Owner-Fenster (Default 30 Min) fuer die Aktionen, die der PreToolUse-Hook
 # .claude/hooks/enforce_owner_window.ps1 sonst hart blockt: die LLM-kostenden Test-Suiten und reset_dev_instance.ps1
-# (zerstoert die Dev-Instanz-Daten, kein Backup). Welche Aufrufe genau, steht nur im Kopf des Hooks.
+# (zerstoert die Dev-Instanz-Daten, kein Backup), dazu die vollen Prueflaeufe am Rechner (Sperre in scripts/lib/local_runs.ps1).
+# Welche Aufrufe genau, steht nur im Kopf des Hooks.
 #
 # Maker-Checker: nur der Owner fuehrt dieses Skript aus, im Terminal. Der Hook verweigert es Claude
 # immer -- ein Hook-'ask' (Rueckfrage) wuerde in der VS-Code-Erweiterung still durchgewinkt, deshalb
@@ -22,5 +23,6 @@ $until = [datetime]::UtcNow.AddMinutes($Minutes)
 $body  = $until.ToString('o') + "`r`n# Owner-Fenster bis $($until.ToLocalTime().ToString('HH:mm:ss')) lokal; gesetzt $((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))"
 [System.IO.File]::WriteAllText($grant, $body, (New-Object System.Text.UTF8Encoding($false)))
 
-Write-Host "Owner-Fenster offen fuer $Minutes Min (bis $($until.ToLocalTime().ToString('HH:mm:ss'))): LLM-Suiten + reset_dev_instance." -ForegroundColor Green
+Write-Host ("Owner-Fenster offen fuer $Minutes Min (bis $($until.ToLocalTime().ToString('HH:mm:ss'))). Solange es offen ist, darf jede Session " +
+    'auf diesem Rechner bezahlte Tests starten, volle Prueflaeufe starten und die Dev-Instanz zuruecksetzen (loescht deren Daten, reset_dev_instance).') -ForegroundColor Green
 Write-Host "Datei: $grant (gitignored; der Hook loescht sie nach Ablauf selbst)." -ForegroundColor DarkGray

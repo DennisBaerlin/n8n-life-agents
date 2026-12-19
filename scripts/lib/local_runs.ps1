@@ -69,5 +69,6 @@ function Assert-LocalFullRunAllowed {
     }
     # Eine gesetzte LIFEAGENTS_LOCAL_FULL bewirkt nichts; die Meldung sagt es, damit niemand auf sie als Ausnahme baut.
     $old = if ("$env:LIFEAGENTS_LOCAL_FULL".Trim()) { "`nDie Variable LIFEAGENTS_LOCAL_FULL gibt nichts mehr frei." } else { '' }
-    throw "$first`n$open`n    .\scripts\grant_owner_window.ps1`n$rest$old"
+    # Der Teil fuer den Owner (zwei Saetze und Befehl) steht fuer sich; nach einer Leerzeile folgt der Absatz an die Session.
+    throw "$first`n$open`n    .\scripts\grant_owner_window.ps1`n`n$rest$old"
 }

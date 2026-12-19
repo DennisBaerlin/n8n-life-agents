@@ -131,7 +131,7 @@ try {
         if ($inMain.Count) { $log.Add("Schon in main, nicht neu eingespielt: $(($inMain | ForEach-Object { "$Sprint-$($_.Paket)" }) -join ', ')") }
         $log.Add("Sammel-Zweig $name bei $tip ($why; $($keep.Count) Pakete). Weiter (Leitung):")
         $log.Add("  1. Datenschutz-Prüfung über $name (/privacy-review), dann hochladen: .\scripts\dev\push_branch.ps1 -Branch $name")
-        if ($Without) { $log.Add("  2. $Sprint-$Without geht an seine Session zurück; nach der Reparatur wieder einspielen: .\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Package $Without -Text <datei>") }
+        if ($Without) { $log.Add("  2. Folgen für $Sprint-${Without}: fallback.small_red, fallback.big_red, fallback.no (config/process.json). Wieder einspielen: .\scripts\dev\sprint_merge.ps1 -Sprint $Sprint -Package $Without -Text <datei>") }
         $log.Add("  Der alte Sammel-Zweig $($cur.Name) bleibt liegen (Aufräum-Karte am Sprint-Ende).")
     } elseif ($mode -eq 'final') {
         $br = @(Get-SprintCollectBranches $main $base)

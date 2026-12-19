@@ -339,6 +339,7 @@ try {
     $t = & $tip 'integ/s7-3'
     Assert-That ($r.Code -eq 0 -and ((& $trailers 'integ/s7-3') -join ',') -ceq 'q2,q6,q3' -and -not (& $hasFile $t 'scripts/dev/tool_q1.ps1') -and (& $hasFile $t 'scripts/dev/tool_q2.ps1') -and  # lint-ignore: erfundene Pfade
         (& $tip 'integ/s7-2') -eq $t3 -and -not @(& git -C $sandbox rev-list --first-parent --no-merges $t '^main').Count -and $r.Out -match 'neu aufgebaut ohne s7-q1') 'neu_ohne_paket'
+    Assert-That ($r.Out -match 'Folgen für s7-q1: fallback\.small_red, fallback\.big_red, fallback\.no \(config/process\.json\)' -and $r.Out -notmatch 'an seine Session') 'neu_ohne_paket_verweist_auf_folgen'
     Invoke-SandboxGit @('merge', '-q', '--no-edit', 'main') -Dir $wtQ1
     $null = Add-Commit $wtQ1 'scripts/dev/tool_q1b.ps1' "# q1 repariert`n"  # lint-ignore: erfundener Pfad
     $rep = Join-Path $root 'rep-q1.md'

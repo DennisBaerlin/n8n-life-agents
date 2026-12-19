@@ -29,7 +29,7 @@ Leitung S<n>: `<local_ID>` <Titel, seit wann>
 
 ## Bypass-Modus
 
-Eine Session mit „Bypass permissions“ kann sich mit den übrigen nicht austauschen: Nachrichten an sie bleiben zur Freigabe hängen, bis sie verfallen. Claude kann den Modus nicht selbst umstellen. `.claude/hooks/coordination_mode_guard.ps1` lehnt `ListAgents` und `SendMessage` im Bypass-Modus ab. Steht `disableBypassPermissionsMode: "disable"` in der Projekt-`settings.json`, lässt sich der Modus gar nicht wählen (Probe A2, 10.12.2026). Nach einer Plan-Freigabe hält schlichtes „Akzeptieren“ den Modus Auto; andere Knöpfe stellen still auf `acceptEdits`.
+Eine Session mit „Bypass permissions“ kann sich mit den übrigen nicht austauschen: Nachrichten an sie bleiben zur Freigabe hängen, bis sie verfallen. Claude kann den Modus nicht selbst umstellen. Die Projekt-`settings.json` setzt `disableBypassPermissionsMode: "disable"`, darum lässt sich der Modus gar nicht wählen (Probe A2, 10.12.2026). Nach einer Plan-Freigabe hält schlichtes „Akzeptieren“ den Modus Auto; andere Knöpfe stellen still auf `acceptEdits`.
 
 ## Berechtigungs-Regeln
 

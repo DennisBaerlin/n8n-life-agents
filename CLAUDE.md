@@ -26,14 +26,14 @@ Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`,
 11. Proxmox nur über die Operator-Session; schreibende Schritte bestätigt der Owner dort.
 12. Hart ist nur GitHub: In den Hauptstand, in eine Version und in die Regeln kommt nichts ohne das Ja des Owners bei GitHub. Die Sperren am Rechner schützen vor Versehen.
 13. Eine neue Owner-Regel wird ein Satz hier oder eine Sperre, nie nur eine Memory-Notiz. Fest abgesichert wird nur eine Regel ohne Ausnahme: zuerst als Tor bei GitHub, sonst als Berechtigungs-Regel der App, zuletzt als eigenes Skript. Ein Satz mit „nie“ steht nur, wo eine Sperre dahintersteht oder Nachfragen den Schaden nicht verhindert (dann Fund „Sperre fehlt“); ein gemessen falsches Muster steht als Wissen; alles andere heißt „vorher fragen“ mit Grund. Sessions schlagen im Rückblick vor.
-14. Volle Prüfläufe laufen auf GitHub, lokal nur Einzeltests (`db_test -Filter` für eigene Dateien); Ausnahme nur mit Owner-Wort.
+14. Volle Prüfläufe laufen auf GitHub, lokal nur Einzeltests (`db_test -Filter` für eigene Dateien); Ausnahme nur im Owner-Fenster.
 15. Den Live-Chat in Telegram Web öffnet die Leitung nur auf Owner-Bitte und nur lesend (keine Nachricht, kein Knopf, keine Einstellung); nach jedem Release startet sie das Live-Update selbst, geprüft nur per doctor.
-16. Am Rechner bedient der Owner nur zwei Fenster: App-Fenster (`grant_app_window.ps1`) und Owner-Fenster für bezahlte Tests (`grant_owner_window.ps1`), Claude bittet darum; jede andere Freigabe ist eine Erlauben-Karte der App, das Ja des Owners bei GitHub oder ein Satz, den er im Chat tippt.
+16. Am Rechner bedient der Owner nur zwei Fenster: App-Fenster (`grant_app_window.ps1`) und Owner-Fenster für bezahlte Tests und volle Prüfläufe (`grant_owner_window.ps1`), Claude bittet darum; jede andere Freigabe ist eine Erlauben-Karte der App, das Ja des Owners bei GitHub oder ein Satz, den er im Chat tippt.
 17. Das Entwicklungstempo wird bei jedem Sprint-Ende gemessen. Eine Verschlechterung ist ein Fund wie ein Fehler und wird an der Wurzel behoben.
 
 ## Projekt
 
-Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.orchestrator` → Spezialisten-Agenten als Sub-Workflows, Daten und Agenten-Instruktionen in PostgreSQL. Paket-Vertrag `docs/package-contract.md`. Zielgruppe: Familien (`docs/reference/ui.md`).
+Persönliches Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.orchestrator` → Spezialisten-Agenten als Sub-Workflows, Daten und Agenten-Instruktionen in PostgreSQL. Zielgruppe: Familien (`docs/reference/ui.md`).
 
 ## Arbeitsweise (Gotchas, die der Code nicht zeigt)
 

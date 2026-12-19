@@ -340,8 +340,8 @@ db functions).
 1. Read [AGENTS.md](AGENTS.md) for the conventions, then the relevant `CLAUDE.md` for the area you
    touch (`packages/` + `packages/<pkg>/`, `scripts/`, `tests/`, …); mechanics and case histories live in `docs/reference/<area>.md`, SQL/PowerShell rules in `.claude/rules/` (loaded when matching files are opened).
 2. **Plan first**: branch off `main`; what a plan contains and how it is reviewed is in skill
-   `/build-feature` §2 and `config/process.json` (steps `work.1`, `work.2`); the ExitPlanMode hook
-   `.claude/hooks/dev_cycle_plan_gate.ps1` checks its marker lines. New architecture/mechanism:
+   `/build-feature` §2 and `config/process.json` (steps `work.1`, `work.2`); `scripts/dev/sprint_way.ps1 -Plan`
+   checks its marker lines when filing it. New architecture/mechanism:
    **Established-Pattern Check** (skill `/arch-challenge`).
 3. Make surgical changes against the approved plan.
 4. TDD for any `fn_*` / schema change: write `tests/db/<pkg>/test_*.sql` first; iterate with

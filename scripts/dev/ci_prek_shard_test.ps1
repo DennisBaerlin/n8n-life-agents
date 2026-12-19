@@ -33,7 +33,7 @@ Check 'kein Teil leer' (-not @($parts | Where-Object { $_.Count -eq 0 }).Count) 
 Check 'jeder Haken genau einmal' (@($all | Group-Object | Where-Object { $_.Count -gt 1 }).Count -eq 0) (($all | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object Name) -join ',')
 Check 'die Teile enthalten die Commit-Haken (Stichproben aus der Konfiguration)' ((@('end-of-file-fixer', 'ps-lint', 'gate-timing-test') | Where-Object { $_ -notin $all }).Count -eq 0) ($all -join ',')
 # Teil 1 traegt fest die Haken mit eigener Umgebung; shellcheck steht fuer ihn, daneben die fuenf schwersten ohne Umgebung.
-$heavy = @('privacy-review-hook-test', 'ps-lint', 'lage-test', 'ratchet-guard-test', 'workflow-drift-test', 'shellcheck')
+$heavy = @('privacy-review-hook-test', 'privacy-lint-test', 'ps-lint', 'workflow-drift-test', 'lage-test', 'shellcheck')
 Check 'die fuenf schwersten Haken und shellcheck stehen in verschiedenen Teilen' (@($parts | Where-Object { @($_ | Where-Object { $_ -in $heavy }).Count -gt 1 }).Count -eq 0) (($parts | ForEach-Object { @($_ | Where-Object { $_ -in $heavy }) -join '+' }) -join ' | ')
 # Haken mit eigener priority laufen in prek nicht gleichzeitig mit den anderen, sondern jede Gruppe nacheinander (Standard-Gruppe: priority 10).
 # Aus der Konfiguration gelesen, unabhaengig vom Skript: zwei solche Haken ab 20 s Gewicht im selben Teil addieren ihre volle Zeit zum Teil.

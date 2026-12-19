@@ -4,7 +4,7 @@
 # Kein Lauf-Check hier (die Session-Liste kennt nur Claude via ListAgents) -> immer derselbe kurze Kontext.
 # ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage). Nie ein Fehler-Exit.
 try {
-    $ctx = 'SESSION-KOORDINATION: Pruefe vor der Arbeit mit ListAgents, ob parallele Sessions in diesem Repo laufen, und folge dem Skill /sprint-package; eine von der Leitung gestartete Session fragt nicht herum. Laeuft diese Session mit "Bypass permissions", zuerst anhalten und den Owner bitten, auf "Auto" zu wechseln: im Bypass-Modus bleiben Nachrichten anderer Sessions haengen.'
+    $ctx = 'SESSION-KOORDINATION: Pruefe vor der Arbeit mit ListAgents, ob parallele Sessions in diesem Repo laufen, und folge dem Skill /sprint-package; eine von der Leitung gestartete Session fragt nicht herum.'
     $out = @{ hookSpecificOutput = @{ hookEventName = 'SessionStart'; additionalContext = $ctx } } | ConvertTo-Json -Compress -Depth 5
     Write-Output $out
 } catch { }

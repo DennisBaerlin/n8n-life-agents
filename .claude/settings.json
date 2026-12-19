@@ -77,29 +77,11 @@
         ]
       },
       {
-        "matcher": "ListAgents|SendMessage",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/coordination_mode_guard.ps1\""
-          }
-        ]
-      },
-      {
         "matcher": "Monitor|ScheduleWakeup",
         "hooks": [
           {
             "type": "command",
             "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/enforce_wait_bound.ps1\""
-          }
-        ]
-      },
-      {
-        "matcher": "ExitPlanMode",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$CLAUDE_PROJECT_DIR/.claude/hooks/dev_cycle_plan_gate.ps1\""
           }
         ]
       }

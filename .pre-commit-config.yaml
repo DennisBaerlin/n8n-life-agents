@@ -1000,11 +1000,11 @@ repos:
       - id: session-hook-test
         priority: 10
         stages: [manual]
-        name: session_hook_test (the SessionStart hooks, the bypass-mode guard and the plan gate; throwaway repo, stubbed CI lookup, no network)
+        name: session_hook_test (the SessionStart hooks; throwaway repo, stubbed CI lookup, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/session_hook_test.ps1
         pass_filenames: false
-        files: ^(\.claude/hooks/(session_coordination|check_dev_env|check_ci_status|coordination_mode_guard|dev_cycle_plan_gate)|scripts/(check_ci_status|lib/(ci_wait|devenv|git_sandbox)|dev/session_hook_test))\.ps1$
+        files: ^(\.claude/hooks/(session_coordination|check_dev_env|check_ci_status)|scripts/(check_ci_status|lib/(ci_wait|devenv|git_sandbox)|dev/session_hook_test))\.ps1$
 
       - id: worktree-audit-test
         priority: 10

@@ -122,10 +122,10 @@ try {
     Assert-That ($o -match 'neu gesperrt 1, abgestuerzt 0') "eigener Prozess: Rest-Code ohne exit zaehlt nicht ($(& $flat $o))"
     # Stdin (eigener Prozess je Aufruf): dieselben Regeln, stderr aus dem Prozess.
     $proj3 = Join-Path $tmp 'projects3'; New-Item -ItemType Directory -Force $proj3 | Out-Null
-    $sendLine = (@{ type = 'assistant'; timestamp = (& $ts 10); message = @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = 'tu_8'; name = 'SendMessage'; input = @{ to = 'x'; message = 'Probe' } }) } } | ConvertTo-Json -Compress -Depth 8)
+    $sendLine = (@{ type = 'assistant'; timestamp = (& $ts 10); message = @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = 'tu_8'; name = 'Agent'; input = @{ description = 'x'; prompt = 'Probe' } }) } } | ConvertTo-Json -Compress -Depth 8)
     $bashLine = (@{ type = 'assistant'; timestamp = (& $ts 9); message = @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = 'tu_7'; name = 'Bash'; input = @{ command = 'git status' } }) } } | ConvertTo-Json -Compress -Depth 8)
     [IO.File]::WriteAllLines((Join-Path $proj3 'eeeeffff-test.jsonl'), [string[]]@($lines[0], $sendLine, $bashLine), $Utf8)
-    $stdinHook = '.claude/hooks/coordination_mode_guard.ps1'; $stdinRead = "`$null = [Console]::In.ReadToEnd()`n"
+    $stdinHook = '.claude/hooks/enforce_lead_start_first.ps1'; $stdinRead = "`$null = [Console]::In.ReadToEnd()`n"
     $o = & $probe @{ $stdinHook = "${stdinRead}exit 0`n" } @{ $stdinHook = "${stdinRead}[Console]::Error.WriteLine('SPERRE-S: Grund aus stderr')`nexit 2`n" } $stdinHook $proj3
     Assert-That ($o -match 'neu gesperrt 1, abgestuerzt 0' -and (& $repText $o) -match 'SPERRE-S') "Stdin: exit 2 sperrt, Grund aus stderr ($(& $flat $o))"
     $o = & $probe @{ $stdinHook = "${stdinRead}exit 0`n" } @{ $stdinHook = "${stdinRead}[Console]::Out.Write('$denyJson')`nexit 1`n" } $stdinHook $proj3

@@ -47,18 +47,20 @@ if ($Fingerprint) {
 # Sekunden je Haken auf dem Windows-Runner (`- duration:` aus prek -v, prek-part-Protokolle), je Haken der Median aus
 # drei ci-Laeufen am selben Stand: ein Wert aus nur einem Lauf kann um etwa ein Drittel schwanken. Nur fuer
 # die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte Dauer meldet job-budget.
+# Quelle von ps-lint (179) und privacy-lint-test (212): ci-Laeufe 50347365841, 50347384499, 50347391283 am Stand 12158e11d95a (163/179/241 s und 187/212/241 s).
+# Quelle von approval-request-test (101): Median der ci-Laeufe 50373654158, 50375256694, 50375268110, 50379049614 an drei Staenden (121/104/69/99 s), die Testdatei in allen unveraendert.
 # Jeder Haken, der einen Test startet (entry: *_test.ps1), steht hier, ausser den Haken aus $Elsewhere (eigener Job): ohne Eintrag zaehlt er 2 und die Verteilung sieht ihn nicht, darum
 # ist der Selbsttest ci_prek_shard_test dann rot.
 $Weight = @{
-    'privacy-review-hook-test' = 258; 'privacy-lint-test' = 123; 'privacy-review-stamp-test' = 143
-    'ratchet-guard-test' = 146; 'ps-lint' = 148; 'ui-text-review-stamp-test' = 140
+    'privacy-review-hook-test' = 258; 'privacy-lint-test' = 212; 'privacy-review-stamp-test' = 143
+    'ratchet-guard-test' = 146; 'ps-lint' = 179; 'ui-text-review-stamp-test' = 140
     'sprint-evidence-test' = 109; 'sprint-evidence-test-plan' = 113; 'sprint-evidence-test-list' = 110; 'sprint-evidence-test-prior-round' = 112
     'workflow-drift-test' = 160; 'sprint-end-cleanup-test' = 122; 'lage-test' = 154; 'process-test' = 145
     'sprint-merge-test' = 144; 'main-push-guard-test' = 142; 'worktree-audit-test' = 104; 'guard-gate-test' = 81
     'sprint-start-test' = 118; 'owner-window-hook-test' = 117; 'release-pin-guard-test' = 116
     'ci-suite-paths-lint-test' = 96; 'lead-guard-hook-test' = 111; 'shellcheck' = 2; 'hook-path-lint' = 93
     'wait-bound-hook-test' = 98; 'ps-edition-lint-test' = 63; 'app-window-hook-test' = 93; 'push-branch-test' = 93
-    'pr-merge-test' = 83; 'approval-request-test' = 70; 'hook-replay-test' = 117; 'review-form-check-test' = 123; 'ci-images-test' = 64
+    'pr-merge-test' = 83; 'approval-request-test' = 101; 'hook-replay-test' = 117; 'review-form-check-test' = 123; 'ci-images-test' = 64
     'watch-bounded-test' = 66; 'journal-test' = 54; 'preview-review-stamp-test' = 35; 'rule-changes-test' = 47
     'sprint-end-numbers-test' = 47; 'sqlfluff-lint' = 57; 'hook-filter-lint-test' = 54; 'capabilities-catalog' = 43
     'live-update-test' = 45; 'config-fallback-lint-test' = 38; 'ci-download-lint-test' = 45; 'layout-lint' = 24

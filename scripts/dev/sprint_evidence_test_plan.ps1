@@ -137,7 +137,7 @@ try {
     Assert-That ($r.Code -eq 0 -and @(Get-DiaryRows).Count -eq $count + 3) 'tagebuch_fehlerfall_nachgetragen'
 
     # --- main zieht weiter: Punkt main, Dateien und Belege ab merge-base(Kopf, main) ---
-    # (a)/(c) main bringt nur fremde Dateien (Zone, Wissens-Satz, eine Code-Datei): nach dem Hereinholen bleiben dateien, zone, wissen
+    # (a)/(c) main bringt nur fremde Dateien (Zone, Wissens-Satz, eine Code-Datei): nach dem Hereinholen bleiben dateien, zone
     # und der Code-Beleg gruen, der Weg bleibt klein. Vorher ist nur der Punkt main rot.
     $wt = New-Case 'mn' @('scripts/dev/tool_*.ps1')
     $null = Add-Commit $wt @{ $TA = "# a, Paket mn`n" }

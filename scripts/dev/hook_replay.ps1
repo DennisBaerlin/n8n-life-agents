@@ -72,10 +72,8 @@ $Adapters = [ordered]@{
     'scripts/dev/notify_command_guard.ps1'    = @{ Tools = '^(AskUserQuestion|PushNotification)$'; Call = 'Param:Json' }
     '.claude/hooks/enforce_preview_review.ps1' = @{ Tools = '^(SendUserFile|AskUserQuestion|mcp__claude-artifacts__publish_files)$'; Call = 'Param:HookInput' }
     'scripts/dev/answer_guard.ps1'            = @{ Tools = 'Stop'; Call = 'Transcript'; LeadOnly = $true }
-    '.claude/hooks/coordination_mode_guard.ps1'        = @{ Tools = '^(ListAgents|SendMessage)$'; Call = 'Stdin' }
     '.claude/hooks/enforce_lead_start_first.ps1'       = @{ Tools = '^(Agent|Task)$'; Call = 'Stdin' }
     '.claude/hooks/enforce_sub_session_questions.ps1'  = @{ Tools = '^(AskUserQuestion|mcp__ccd_turn__wrap_up)$'; Call = 'Stdin' }
-    '.claude/hooks/dev_cycle_plan_gate.ps1'            = @{ Tools = '^ExitPlanMode$'; Call = 'Stdin' }
 }
 # Hook-Dateien ohne Probe, je mit Grund. Eine neue Datei hier eintragen ist eine sichtbare Aenderung im Diff.
 $NoReplay = [ordered]@{
@@ -103,10 +101,8 @@ $NotReplayed = [ordered]@{
     'scripts/dev/notify_command_guard.ps1'    = 'laufende GitHub-Laeufe (in alt und neu: keiner aktiv)'
     '.claude/hooks/enforce_preview_review.ps1' = 'nichts'
     'scripts/dev/answer_guard.ps1'            = 'laufende GitHub-Laeufe (in alt und neu: keiner aktiv)'
-    '.claude/hooks/coordination_mode_guard.ps1'        = 'nichts'
     '.claude/hooks/enforce_lead_start_first.ps1'       = 'nichts'
     '.claude/hooks/enforce_sub_session_questions.ps1'  = 'das Urteil fuer Unter-Sessions (die Probe laeuft als Leitung, gesperrt wird nur die Rolle work)'
-    '.claude/hooks/dev_cycle_plan_gate.ps1'            = 'nichts'
 }
 # Nicht getrackte Zustands-Dateien des Haupt-Ordners, die Sperren lesen; nur diese kommen als Kopie in die Klone (Ordner ganz,
 # Muster genau wie der Leser: s*.json wie session_role.ps1 und sprint_start.ps1, Test haelt es gleich). Eine neue Datei kommt nur

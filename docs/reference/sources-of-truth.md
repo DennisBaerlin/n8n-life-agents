@@ -19,7 +19,7 @@ Rangfolge bei Widerspruch zwischen Stellen derselben Art: leitend vor folgend. B
 | Bestätigungs-Pflicht | `approval_matrix` im Manifest | fn-Rückhalt → Gate im Workflow → Prompt | `docs/package-contract.md` §3.10 | `scripts/approval_lint.ps1` |
 | Workflows | Bau-Quelle `packages/<pkg>/build/**` | generiertes `packages/<pkg>/workflows/*.json` | Root *Arbeitsweise* (Generiertes nur per Generator) | `build.ps1 -VerifyWorkflows`, `scripts/dev/workflow_drift_test.ps1` |
 | Generierte Doku und Site | Generatoren (`gen_fn_catalog.ps1`, `build_site.ps1`, `gen_config_catalog.ps1`) | `docs/fn_catalog.md`, `docs/config_catalog.md`, `docs/site/public/` | Root *Arbeitsweise* | die `-Verify`-Läufe der Generatoren |
-| Paket-Vertrag | `docs/package-contract.md` | Manifeste → Build → Workflows | Root *Projekt* | `scripts/contract_lint.ps1`, `scripts/layout_lint.ps1` |
+| Paket-Vertrag | `docs/package-contract.md` | Manifeste → Build → Workflows | Root *Arbeitsweise* | `scripts/contract_lint.ps1`, `scripts/layout_lint.ps1` |
 | Laufzeit-Versionen (n8n, PostgreSQL, Node) | Standardwerte in `provisioning/provision.sh` | Compose, Dockerfiles, Doku, CI | Root *Versionen & Deploy-Modell* | `scripts/doc_lint.ps1` (Check 11b) |
 | Werkzeug-Versionen der Entwicklung | `$DevEnvPins` in `scripts/lib/devenv.ps1` | CI-Workflows, `CONTRIBUTING.md`, Skripte | `.claude/rules/powershell.md` | `scripts/doc_lint.ps1` (Check 11) |
 | Release-Prüfsummen und Signatur | `SHA256SUMS` + Unterschrift (Job `sign` in `.github/workflows/release.yml`) | `lifeagents update` prüft nur sie; kein `.sha256` neben einzelnen Dateien | `docs/reference/provisioning.md` *Release-Signatur* | `scripts/dev/release_images_test.ps1`, `scripts/dev/release_fetch_test.ps1` |

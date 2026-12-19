@@ -89,7 +89,7 @@ $l = Get-SprintPlanLines "# P`nKosten: keine (keine bezahlte Suite)`nAbweichung:
 Assert-That ((Test-SprintPlanLineNone $l['Kosten']) -and -not (Test-SprintPlanLineNone $l['Abweichung'])) '22_zeilen_keine_und_etwas'
 $l = Get-SprintPlanLines "# P`nKosten: 2 Euro`nAbweichungen gibt es keine`n" $def
 Assert-That (-not (Test-SprintPlanLineNone $l['Kosten']) -and $null -eq $l['Abweichung']) '23_zeile_fehlt_null'
-# Dieselben Formen wie der Hook dev_cycle_plan_gate: eingerueckt, fett, Aufzaehlung, Tabelle.
+# Jede Form einer Plan-Zeile: eingerueckt, fett, Aufzaehlung, Tabelle.
 $fancy = "# P`n  vorhandenes: scripts/lib/x.ps1`n- **Fällt zuerst weg:** Teil 2`n| Kosten | 2 Euro |`n> **Abweichung**: keine`n"
 $miss = @(Get-SprintPlanMissing $fancy $def)
 $l = Get-SprintPlanLines $fancy $def

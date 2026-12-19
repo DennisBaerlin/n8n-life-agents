@@ -12,11 +12,15 @@ function Check([string]$Name, [bool]$Ok, [string]$Got) {
 
 $savedFull = $env:LIFEAGENTS_LOCAL_FULL; $savedCi = $env:GITHUB_ACTIONS; $savedC = $env:DBTEST_CONTAINER
 try {
-    $env:LIFEAGENTS_LOCAL_FULL = ''; $env:GITHUB_ACTIONS = ''; $env:DBTEST_CONTAINER = 'local-runs-probe-nie-angelegt'
+    # Eine gesetzte LIFEAGENTS_LOCAL_FULL gibt nichts frei. Ein offenes Owner-Fenster liesse den Lauf starten: dann ist der
+    # Fall nicht pruefbar und wird uebersprungen statt Docker zu starten.
+    $env:LIFEAGENTS_LOCAL_FULL = 'Owner 30.11.: GitHub gestoert'; $env:GITHUB_ACTIONS = ''; $env:DBTEST_CONTAINER = 'local-runs-probe-nie-angelegt'
+    . (Join-Path $PSScriptRoot '..\lib\local_runs.ps1')
+    if (Test-OwnerWindowOpen) { Write-Host '  SKIP Owner-Fenster offen: der echte db_test.ps1 wuerde voll starten' -ForegroundColor Yellow; exit 0 }
     $shell = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
     $out = (& $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot '..\db_test.ps1') 2>&1 | Out-String)
     $code = $LASTEXITCODE
-    Check 'db_test.ps1 ohne -Filter: Abbruch mit der Sperr-Meldung' ($code -ne 0 -and $out -match 'Voller Lauf lokal gesperrt') $out.Trim()
+    Check 'db_test.ps1 ohne -Filter: Abbruch mit der Sperr-Meldung, auch mit gesetzter LIFEAGENTS_LOCAL_FULL' ($code -ne 0 -and $out -match 'voller Prueflauf gestoppt') $out.Trim()
     Check 'db_test.ps1 ohne -Filter: kein Container angelegt' ($out -notmatch 'Starte .* als local-runs-probe') $out.Trim()
 } finally { $env:LIFEAGENTS_LOCAL_FULL = $savedFull; $env:GITHUB_ACTIONS = $savedCi; $env:DBTEST_CONTAINER = $savedC }
 

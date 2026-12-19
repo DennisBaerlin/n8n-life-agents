@@ -1,12 +1,12 @@
 #Requires -Version 7.6
 # notes_check.ps1 -- sagt, wo im Gedaechtnis der Sessions oder im Stand der Leitung etwas steht, das dort nicht hingehoert.
-# Gedaechtnis = nur Fakten zur Umgebung: keine Regel, keine Freigabe, kein Sprint-Stand. Stand = nur der laufende Sprint in fester
+# Gedaechtnis = nur Fakten zur Umgebung: keine Regel, kein Sprint-Stand. Stand = nur der laufende Sprint in fester
 # Form: Kopfzeilen "Schluessel: Wert" mit den Schluesseln aus $HeaderRx (genau eine "Sprint: S<n>"), dazu die Abschnitte
 # ## Sprint-Umfang, ## Arbeitspakete ("- <Kennung> | <Zustand> | <ein Satz>") und ## Offene Fragen an den Owner.
 # Nur lesend. Gemeldet werden Datei, Zeile und Art, nie der Inhalt (die Notizen sind privat).
 #
-# Arten: regel, freigabe, sprint, form. Erkannt werden markierte Formulierungen, nicht jeder sinngemaesse Satz: Ein Fund kann ein
-# Fakt sein ("muss"), und eine Regel ohne Signalwort faellt nicht auf.
+# Arten: regel (Notiz vom Typ feedback), sprint (Notiz-Datei sprint-*), form (Stand). Nur Feld, Dateiname und Form, keine Woerter:
+# Ob ein Satz eine Regel oder Freigabe ist, liest der Owner am Sprint-Ende (end.5) und /routine-rules Schritt 4f.
 #
 # Usage:  .\scripts\dev\notes_check.ps1                        Gedaechtnis und Stand an ihren Standard-Orten
 #         .\scripts\dev\notes_check.ps1 -MemoryDir <ordner>    nur diesen Gedaechtnis-Ordner
@@ -17,12 +17,6 @@ param([string]$MemoryDir, [string]$StandFile)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-. (Join-Path $PSScriptRoot '..' 'lib' 'process_words.ps1')
-# "approve" fehlt bewusst: In den Notizen ist es der Knopf bei GitHub, kein Owner-Wort. Die Owner-Wendungen teilt sich die Liste mit
-# der Wissens-Pruefung ($OwnerPhraseRx).
-$ApprovalRx = '(?i)frei(g[aei]b|gegeben)|\bgibt\b[^.]*\bfrei\b|erlaub|\bdarf(st)?\b|\bdürfen\b|' + $OwnerPhraseRx + '|\bpermission\b(?! denied)|\ballow(s|ed)?\b'
-$RuleRx = '(?i)\bnie\b|\bniemals\b|\bimmer\b|\bmuss(t)?\b|\bmüss(en|t)\b|\bnever\b|\balways\b|how to apply|\*\*why\b|nicht (mehr |erneut |wieder )*(vorschlagen|fragen)'
-$SprintRx = '(?i)\bsprint[ -]?S?\d+\b'
 $HeaderRx = '^(Sprint|Sprint-Start|Sprint-Ende|Sprint läuft weiter|Vorgänger|Übergabe|Leitung( S\d+)?|bleibt|Owner klärt):\s*\S'
 $Sections = 'Sprint-Umfang', 'Arbeitspakete', 'Offene Fragen an den Owner'
 $PackageRx = '^- [^|]+\|\s*(offen|Plan|Bau|Prüfung|fertig|zusammengeführt|vertagt)\s*\|\s*\S'
@@ -32,11 +26,6 @@ function Add-Finding([string]$File, [int]$Line, [string]$Kind, [string]$Reason) 
     $findings.Add("${File}:$Line $Kind" + $(if ($Reason) { " ($Reason)" }))
 }
 
-function Test-Markers([string]$File, [int]$Line, [string]$Text) {
-    if ($Text -match $ApprovalRx) { Add-Finding $File $Line 'freigabe' }
-    if ($Text -match $RuleRx) { Add-Finding $File $Line 'regel' }
-}
-
 function Test-MemoryNote([System.IO.FileInfo]$Note) {
     $lines = [System.IO.File]::ReadAllLines($Note.FullName)
     if ($Note.Name -like 'sprint-*') { Add-Finding $Note.Name 1 'sprint' }
@@ -44,8 +33,6 @@ function Test-MemoryNote([System.IO.FileInfo]$Note) {
     for ($i = 0; $i -lt $lines.Count; $i++) {
         if ($inHead -and $i -gt 0 -and $lines[$i] -eq '---') { $inHead = $false }
         if ($inHead -and $lines[$i] -match '^\s*type:\s*feedback\s*$') { Add-Finding $Note.Name ($i + 1) 'regel' }
-        Test-Markers $Note.Name ($i + 1) $lines[$i]
-        if ($Note.Name -notlike 'sprint-*' -and $lines[$i] -match $SprintRx) { Add-Finding $Note.Name ($i + 1) 'sprint' }
     }
 }
 
@@ -72,10 +59,6 @@ function Test-StateFile([System.IO.FileInfo]$File) {
         } elseif ($section -ceq 'Arbeitspakete' -and $line -cnotmatch $PackageRx) {
             Add-Finding $name $nr 'form' 'Paketzeile ohne Zustand'
         }
-        # Eine Frage an den Owner ist weder Regel noch Freigabe, auch wenn sie "darf" oder "immer" sagt: Dort zaehlt nur, was nach dem
-        # letzten "?" steht. Nicht an Satzzeichen davor trennen, sonst zerfaellt "bis 10.12." in zwei Saetze.
-        if ($section -ceq 'Offene Fragen an den Owner') { $line = $line.Substring($line.LastIndexOf('?') + 1) }
-        Test-Markers $name $nr $line
     }
     if ($sprintLines -ne 1) { Add-Finding $name 1 'form' 'Zeile Sprint: S<n> fehlt oder doppelt' }
     foreach ($s in $Sections) { if (-not $seen[$s]) { Add-Finding $name 1 'form' "Abschnitt fehlt: $s" } }

@@ -4,14 +4,13 @@
 #   zweig / abzweig         Zweig fehlt oder start.commit des Briefs ist kein Vorfahre;
 #   main                    der Zweig enthaelt den Kopf von main nicht (origin/main, ohne Remote main);
 #   dateien                 eine geaenderte Datei trifft kein Muster des Briefs (geaendert = merge-base(Kopf, main)..Kopf, auch fuer
-#                           zone, plan, beleg und wissen);
+#                           zone, plan und beleg);
 #   zone                    eine geaenderte Datei der geschuetzten Zone steht nicht einzeln im Brief;
 #   plan                    kein abgelegter Plan (jedes Paket legt vor dem Bau einen ab);
 #   beleg <pruefung>        verlangter Beleg fehlt fuer den Stand des Zweigs oder hat offene Funde (plan: kein Beleg zu einer Fassung);
 #                           bei code zaehlen Eintraege auf der Liste nicht als offen, solange ihre Backlog-Zeile steht; die Zahl steht
 #                           auch bei OK dahinter (auf der Liste: n).
 #   freigabe                riskanter Plan oder Kosten/Abweichung ohne Ja des Owners zur zuletzt abgelegten Fassung;
-#   wissen                  eine Wissens-Datei ausserhalb der Zone bekommt einen neuen Satz zum Ablauf;
 #   konfig                  die gemeinsame .git/config traegt einen fremden core.worktree oder ist nicht lesbar
 #                           (Get-SharedWorktreeConfig, scripts/lib/git_sandbox.ps1).
 # Mit -Final prueft es statt eines Pakets den aktuellen Sammel-Zweig des Sprints (scripts/lib/sprint_collect.ps1, Test-SprintCollect):

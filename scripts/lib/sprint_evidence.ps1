@@ -25,7 +25,6 @@
 
 . (Join-Path $PSScriptRoot 'sprint_start.ps1')
 . (Join-Path $PSScriptRoot 'sprint_way.ps1')
-. (Join-Path $PSScriptRoot 'process_words.ps1')
 . (Join-Path $PSScriptRoot 'backlog.ps1')   # Get-BacklogFile, Read-BacklogEntries: Eintraege auf der Liste
 
 # Pruefungen, die nur die Beleg-Form kennen (noch kein Schritt in way.evidence verlangt sie). recherche: Ob ein Plan neue Technik
@@ -622,8 +621,6 @@ function Test-SprintMerge([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
         $fr = if ($plan) { Read-SprintJson (Join-Path $pk.Dir "freigabe-$($plan.Sha.Substring(0, 12)).json") }
         & $add 'freigabe' $(if (-not $plan -or -not $plan.Filed) { "Ja des Owners nötig ($why), aber kein abgelegter Plan" } elseif (-not $fr -or $fr.plan_sha256 -cne $plan.Sha) { "Ja des Owners zur Fassung $($plan.Sha.Substring(0, 12)) fehlt ($why)" })
     }
-    $wissen = @(Get-KnowledgeFindings -RepoDir $pk.Main -Range "$base..$head" -Def $def)
-    & $add 'wissen' $(if ($wissen.Count) { "neuer Satz zum Ablauf in Wissen (gehört in die Zone): $(@($wissen | Select-Object -First 5 | ForEach-Object { "$($_.File):$($_.Line) '$($_.Word)'" }) -join ', ')" })
     return (& $done)
 }
 

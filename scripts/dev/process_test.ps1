@@ -464,7 +464,6 @@ $ChainHooks = [ordered]@{
     'sprint-evidence-test'       = 'config/process.json', '.claude/skills/*/SKILL.md'
     'sprint-start-test'          = 'config/process.json', '.gitignore', '.claude/skills/*/SKILL.md'
     'sprint-merge-test'          = 'config/process.json', '.claude/skills/*/SKILL.md'
-    'knowledge-check-test'       = @('config/process.json')
     'journal-test'               = @('config/process.json')
     'review-form-check-test'     = 'config/process.json', '.claude/skills/*/SKILL.md', '.claude/agents/*.md', 'scripts/*_stamp.ps1'
     'sprint-end-archive-test'    = @('config/process.json')

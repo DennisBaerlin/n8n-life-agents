@@ -20,8 +20,8 @@
 # Wo es laeuft: Ein Lauf ist ein voller Lauf und laeuft auf GitHub (.github/workflows/free-gates.yml, auch einzelne Suiten:
 #   .\scripts\dev\workflow_run.ps1 -Workflow free-gates -Ref <branch> -Field suites=<suite>). Auf dem eigenen Rechner bricht jeder
 #   Lauf vor dem ersten Container mit der Sperre aus scripts/lib/local_runs.ps1 ab, auch gegen einen schon laufenden Verbund;
-#   frei bleiben dort nur -ListSuites, -ListJobs, -ListPlan und -ListScripts. Ausnahme mit Begruendung wie bei db_test
-#   (LIFEAGENTS_LOCAL_FULL, Kopf von local_runs.ps1). Die Aufrufe unten gelten auf einem GitHub-Runner oder mit dieser Ausnahme.
+#   frei bleiben dort nur -ListSuites, -ListJobs, -ListPlan und -ListScripts. Ausnahme nur im offenen Owner-Fenster (Kopf von
+#   local_runs.ps1). Die Aufrufe unten gelten auf einem GitHub-Runner oder im Fenster.
 # Usage (eigene Container, Pflicht — nie die geteilten Defaults):
 #   $env:N8NTEST_CONTAINER='stackxx'; $env:N8NTEST_PORT='57xx'; $env:N8NTEST_STACK_PORTS='57xx0-57xx9'
 #   $env:DBTEST_CONTAINER='dbtest-xx'; $env:DBTEST_PG_PORT='554xx'

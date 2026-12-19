@@ -72,7 +72,7 @@ $Weight = @{
     'sprint-end-archive-test' = 28; 'threshold-literal-lint-test' = 35; 'app-window-commit-guard-test' = 25
     'core-literal-lint' = 19; 'git-sandbox-test' = 21; 'secret-stdin-lint-test' = 25
     'installer-shell-lint-test' = 21; 'locale-lint' = 20; 'ui-literal-lint-test' = 22; 'case-abort-test' = 23
-    'post-merge-regenerate-test' = 19; 'answer-guard-test' = 27; 'knowledge-check-test' = 20; 'test-stack-test' = 27
+    'post-merge-regenerate-test' = 19; 'answer-guard-test' = 27; 'test-stack-test' = 27
     'backup-migration-lint-test' = 14; 'ci-tempo-lint-test' = 21; 'ps-glue-lint-test' = 15; 'dbtest-reuse-test' = 17
     'container-lock-test' = 15; 'pre-push-check-test' = 30; 'release-images-test' = 15; 'ui-literal-lint' = 16
     'desktop-paths-lint-test' = 17; 'inline-allowlist-lint-test' = 18; 'secret-stdin-lint' = 12

@@ -86,19 +86,9 @@ try {
     } @()
     Test-Memory 'feedback' @{ 'a.md' = New-Note 'feedback' @($fact) } @('a.md:4 regel')
     Test-Memory 'typ_nur_im_text' @{ 'a.md' = New-Note 'reference' @('type: feedback') } @()
-    Test-Memory 'freigabe' @{ 'a.md' = New-Note 'reference' @($fact, 'Die Beispiel-Session darf den Schlauch nehmen.') } @('a.md:8 freigabe')
-    Test-Memory 'freigabe_englisch' @{ 'a.md' = New-Note 'reference' @('The example owner allows watering.', 'Cutting the hose needs owner approval.') } @('a.md:7 freigabe', 'a.md:8 freigabe')
-    Test-Memory 'owner_wort' @{ 'a.md' = New-Note 'reference' @('Abbauen nur auf Owner-Wort.') } @('a.md:7 freigabe')
-    Test-Memory 'umschrieben' @{ 'a.md' = New-Note 'reference' @('Den Schlauch erst nach seinem Wort kappen.', 'Alles giessen nur nach Rückfrage.') } @('a.md:7 freigabe', 'a.md:8 freigabe')
-    Test-Memory 'technikbegriffe' @{ 'a.md' = New-Note 'reference' @('Die Anfrage braucht bei GitHub ein Approve.', 'Meldung: Permission denied.') } @()
-    Test-Memory 'regel' @{ 'a.md' = New-Note 'reference' @('Nie den Beispielschalter drehen.', '**How to apply:** so.') } @('a.md:7 regel', 'a.md:8 regel')
-    $forms = 'The sub session is allowed to water.', 'Die Leitung kann den Hahn freigeben.', 'Sie gibt den Hahn dafuer frei.', 'Wir erlauben das Giessen.',
-        "It needs the owner's approval.", 'Der Owner-Wortlaut liegt bei.'
-    Test-Memory 'wortformen_freigabe' @{ 'a.md' = New-Note 'reference' $forms } @(7..12 | ForEach-Object { "a.md:$_ freigabe" })
-    Test-Memory 'wortformen_regel' @{ 'a.md' = New-Note 'reference' @('Du musst giessen.', 'Ihr müsst giessen.') } @('a.md:7 regel', 'a.md:8 regel')
-    Test-Memory 'zwei_arten_eine_zeile'@{ 'a.md' = New-Note 'reference' @('Immer erlaubt.') } @('a.md:7 freigabe', 'a.md:7 regel')
+    # Woerter allein sind kein Fund (Sinn lesen end.5 und /routine-rules 4f).
+    Test-Memory 'woerter_ohne_fund' @{ 'a.md' = New-Note 'reference' @('Nie den Beispielschalter drehen.', 'Abbauen nur auf Owner-Wort.', 'Sprint S9 beendet.') } @()
     Test-Memory 'sprint_datei' @{ 'sprint-9-notiz.md' = New-Note 'reference' @($fact) } @('sprint-9-notiz.md:1 sprint')
-    Test-Memory 'sprint_text' @{ 'MEMORY.md' = @('# Memory Index', '- Sprint S9 beendet') } @('MEMORY.md:2 sprint')
 
     Test-StateFile 'sauber' $state @()
     Test-StateFile 'fremder_abschnitt' ($state + @('', '## Sonstiges', '- Text')) @('15 form (Abschnitt unbekannt)')
@@ -110,18 +100,14 @@ try {
     Test-StateFile 'kopftext' (Set-Line 5 'Ein freier Absatz.') @('5 form (Kopfzeile unbekannt)')
     Test-StateFile 'paket_ohne_zustand' (Set-Line 10 '- X1 Schlauch aufrollen.') @('10 form (Paketzeile ohne Zustand)')
     Test-StateFile 'paket_fremder_zustand' (Set-Line 10 '- X1 | halb | Schlauch aufrollen.') @('10 form (Paketzeile ohne Zustand)')
-    Test-StateFile 'freigabe' (Set-Line 7 '- Owner-Freigabe: Schlauch holen.') @('7 freigabe')
-    Test-StateFile 'regel' (Set-Line 10 '- X1 | Bau | Den Schlauch nie knicken.') @('10 regel')
-    Test-StateFile 'aussage_statt_frage' (Set-Line 13 '1. Der Schlauch darf draussen liegen.') @('13 freigabe')
-    Test-StateFile 'frage_mit_empfehlung' (Set-Line 13 '1. Darf der Schlauch bis 10.12. draussen liegen? Empfehlung: ja.') @()
-    Test-StateFile 'aussage_nach_frage' (Set-Line 13 '1. Liegt er draussen? Er darf das.') @('13 freigabe')
+    Test-StateFile 'woerter_ohne_fund' (Set-Line 10 '- X1 | Bau | Den Schlauch nie knicken, Owner-Freigabe liegt vor.') @()
     Test-StateFile 'kopfzeile_leitung' (Set-Line 5 'Leitung S9: local_beispiel') @()
     Test-StateFile 'abschnitt_mit_zusatz' (Set-Line 9 '## Arbeitspakete (Kennung | Zustand | Satz)') @()
 
-    $both = Invoke-Check @('-MemoryDir', (Join-Path $tmp 'm_freigabe'), '-StandFile', (Join-Path $tmp 'gibt-es-nicht.md'))
-    Check 'fehlender_stand_behaelt_funde' (($both.Code -ne 0) -and ($both.Found -contains 'a.md:8 freigabe') -and ($both.All -match '^\[FAIL\]')) (@("exit $($both.Code)") + $both.All)
+    $both = Invoke-Check @('-MemoryDir', (Join-Path $tmp 'm_feedback'), '-StandFile', (Join-Path $tmp 'gibt-es-nicht.md'))
+    Check 'fehlender_stand_behaelt_funde' (($both.Code -ne 0) -and ($both.Found -contains 'a.md:4 regel') -and ($both.All -match '^\[FAIL\]')) (@("exit $($both.Code)") + $both.All)
 
-    $secret = Invoke-Check @('-MemoryDir', (Join-Path $tmp 'm_freigabe'))
+    $secret = Invoke-Check @('-MemoryDir', (Join-Path $tmp 'm_feedback'))
     Check 'ausgabe_ohne_inhalt' (($secret.Found.Count -gt 0) -and -not ($secret.All -match 'Schlauch|Beispiel')) $secret.All
 
     New-Item -ItemType Directory -Path (Join-Path $tmp 'leer') | Out-Null

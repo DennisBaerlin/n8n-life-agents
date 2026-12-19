@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# sprint_evidence_test.ps1 -- prueft die Belege der Pruefungen (Kette, Dateien, Zone, Brief, Abzweig, Sichtbares, Wissen, Beleg-Form),
+# sprint_evidence_test.ps1 -- prueft die Belege der Pruefungen (Kette, Dateien, Zone, Brief, Abzweig, Sichtbares, Beleg-Form),
 # den Zweig im Register und den Aufruf-Ort samt Bericht (scripts/lib/sprint_evidence.ps1, scripts/dev/sprint_evidence.ps1,
 # sprint_merge_check.ps1, sprint_report.ps1) in einem Wegwerf-Repo als Haupt-Checkout mit Arbeitsordnern je Paket. Kein Docker, kein Netz.
 # Die uebrigen Themen stehen in sprint_evidence_test_plan.ps1 (Plan, Freigabe, Tagebuch, main zieht weiter), _list.ps1 (Auf der Liste)
@@ -201,12 +201,6 @@ try {
     $m = Test-Merge 'pw'
     Assert-Rejected $m 'beleg paritaet' 'kein Beleg' 'paritaet_neues_werkzeug'
     Assert-That (@($m.Results | Where-Object { -not $_.Ok }).Count -eq 1 -and @($m.Way.RiskyKinds) -contains 'werkzeug') 'paritaet_einziger_fund'
-
-    # --- Wissen ---
-    $wt = New-Case 'wn' @($Guide)
-    $null = Add-Commit $wt @{ $Guide = "Ein Leitfaden.`nZweite Zeile.`nVor dem Mergen fragt die Session den Owner.`n" }
-    $null = Add-Evidence 'wn' 'code' $wt
-    Assert-Rejected (Test-Merge 'wn') 'wissen' 'leitfaden\.md:3' 'wissen_neuer_satz'
 
     # --- Beleg-Form ---
     $wt = New-Case 'bs' @('scripts/dev/tool_*.ps1') -NoPlan

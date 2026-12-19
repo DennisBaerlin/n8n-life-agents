@@ -1,16 +1,14 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Volle Prueflaeufe mit Docker laufen auf GitHub, nicht auf dem Entwickler-Rechner: mehrere Sessions mit eigenen Containern brachten
 # Docker Desktop an seine Speichergrenze (WSL-Distro gestoppt, alle Laeufe tot). Lokal bleiben db_test -Filter (einzelne Dateien) und
 # die Commit-Haken ohne Docker. Jeder volle Lauf ruft am Anfang Assert-LocalFullRunAllowed und bricht ohne Ausnahme sofort ab,
 # bevor ein Container startet. Test: scripts/dev/local_runs_test.ps1 (auch, dass jeder dieser Starts die Sperre ruft).
 #
-# Ausnahme (z. B. GitHub gestoert) nur mit Owner-Wort: $env:LIFEAGENTS_LOCAL_FULL='<Begruendung, wer hat es wann erlaubt>'.
-# Bezahlte Suiten (Verbund mit echter KI, -PaidRun) laufen nur lokal: Dort ist das offene Owner-Fenster (grant_owner_window.ps1)
-# das Owner-Wort, ein zweites davor hielte jeden bezahlten Lauf an. Nur dort, damit ein Push im Fenster nicht die Docker-Haken
-# lokal faehrt (pre_push_check.ps1 fragt Test-LocalFullRunAllowed).
+# Ausnahme (z. B. GitHub gestoert, bezahlte Suiten mit -PaidRun) nur im offenen Owner-Fenster (scripts/grant_owner_window.ps1).
+# Die Sperre sieht nur eine gueltige Fenster-Datei im Haupt-Checkout; dass der Owner sie oeffnete, sichern die Text-Abgleiche der
+# Hooks enforce_owner_window (Shell) und enforce_app_window (Edit/Write) (Schutz vor Versehen). Ein offenes Fenster gibt allen Sessions zugleich volle Laeufe frei.
+# pre_push_check.ps1 (Test-LocalFullRunAllowed) faehrt die Docker-Haken trotzdem nur auf GitHub, damit ein Push im Fenster leicht bleibt.
 # Auf GitHub-Runnern (GITHUB_ACTIONS=true) gehoert der Rechner dem Lauf: dort gilt die Sperre nicht.
-
-$LocalFullRunMinReason = 15
 
 # Die eine Liste der Skripte, die einen vollen Lauf starten, mit ihrem Haken der Stufe manual ('' = ohne eigenen Haken; der
 # Test-Verbund startet aus den Suiten). Jedes ruft die Sperre vor dem ersten Docker-Schritt; scripts/dev/local_runs_test.ps1
@@ -40,32 +38,36 @@ function Test-OwnerWindowOpen {
     } catch { return $false }
 }
 
-# $true, wenn ein voller Lauf hier laufen darf; -Env* nur fuer den Test.
+# $true, wenn pre_push_check.ps1 die Docker-Haken fahren soll: nur auf einem GitHub-Runner. -EnvCi nur fuer den Test.
 function Test-LocalFullRunAllowed {
-    param([string]$EnvReason = $env:LIFEAGENTS_LOCAL_FULL, [string]$EnvCi = $env:GITHUB_ACTIONS)
-    if ($EnvCi -eq 'true') { return $true }
-    return ("$EnvReason".Trim().Length -ge $LocalFullRunMinReason)
+    param([string]$EnvCi = $env:GITHUB_ACTIONS)
+    return ($EnvCi -eq 'true')
 }
 
-# -What: was gestartet werden sollte (fuer die Meldung). -PaidRun: Lauf fuer bezahlte Suiten, das offene Owner-Fenster gibt frei.
-# Wirft mit dem Weg ueber GitHub; mit Ausnahme nur ein Hinweis. -Env*/-OwnerWindow nur fuer den Test.
+# -What: was gestartet werden sollte (fuer die Meldung). -PaidRun: Lauf fuer bezahlte Suiten (eigener erster Satz, kein Weg ueber
+# GitHub). Frei auf einem GitHub-Runner oder im offenen Owner-Fenster, sonst wirft es mit dem Befehl fuer das Fenster samt Ort.
+# Die Meldung liest der Owner: erster Satz, was passiert und was es heisst. ASCII, weil Aufrufer die Ausgabe erst danach auf UTF-8
+# stellen (apt_repo_test, schema_upgrade_test). -EnvCi/-OwnerWindow nur fuer den Test.
 function Assert-LocalFullRunAllowed {
-    param([Parameter(Mandatory)][string]$What, [switch]$PaidRun, [string]$EnvReason = $env:LIFEAGENTS_LOCAL_FULL,
-          [string]$EnvCi = $env:GITHUB_ACTIONS, [object]$OwnerWindow = $null)
+    param([Parameter(Mandatory)][string]$What, [switch]$PaidRun, [string]$EnvCi = $env:GITHUB_ACTIONS, [object]$OwnerWindow = $null)
     if ($EnvCi -eq 'true') { return }
-    $reason = "$EnvReason".Trim()
-    if ($reason.Length -ge $LocalFullRunMinReason) {
-        Write-Host "Voller Lauf lokal als Ausnahme ($What): $reason" -ForegroundColor Yellow
-        return
-    }
+    if ($null -eq $OwnerWindow) { $OwnerWindow = Test-OwnerWindowOpen }
+    $kind = if ($PaidRun) { 'Bezahlter Lauf' } else { 'Voller Lauf' }
+    if ($OwnerWindow) { Write-Host "$kind lokal im Owner-Fenster ($What)." -ForegroundColor Yellow; return }
+    # Fester Ort fuer den Owner: Das Skript schreibt von jedem Checkout in den Haupt-Ordner, die Meldung nennt dessen Pfad.
+    $main = try { Split-Path ([string](& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null)) -Parent } catch { '' }
+    $where = if ($main) { "im Haupt-Ordner des Repos ($main)" } else { 'im Haupt-Ordner des Repos' }
     if ($PaidRun) {
-        if ($null -eq $OwnerWindow) { $OwnerWindow = Test-OwnerWindowOpen }
-        if ($OwnerWindow) { Write-Host "Bezahlter Lauf lokal im Owner-Fenster ($What)." -ForegroundColor Yellow; return }
+        $first = "Hier ist ein bezahlter Testlauf gestoppt ($What): Er laeuft nur auf diesem Rechner und nur bei offenem Owner-Fenster."
+        $open = "Soll er laufen, oeffnet der Owner das Fenster im Terminal $where, danach startet die Session den Lauf neu:"
+        $rest = 'Fuer die Session: Ohne Fenster bleibt der Lauf aus; erlaubt bleiben db_test.ps1 -Filter fuer die eigenen Dateien und die Commit-Haken.'
+    } else {
+        $first = "Hier ist ein voller Prueflauf gestoppt ($What): Er braucht viel Speicher und laeuft deshalb auf GitHub, auf diesem Rechner nur bei offenem Owner-Fenster."
+        $open = "Soll er doch hier laufen (etwa weil GitHub gestoert ist), oeffnet der Owner das Fenster im Terminal $where, danach startet die Session den Lauf neu:"
+        $rest = 'Fuer die Session: Ohne Fenster pusht die Leitung den Zweig und startet den Lauf auf GitHub (.\scripts\dev\workflow_run.ps1 -Workflow free-gates -Ref <branch>, ' +
+                'fuer ci oder genericity derselbe Befehl). Erlaubt bleiben db_test.ps1 -Filter fuer die eigenen Dateien und die Commit-Haken.'
     }
-    $short = if ($reason) { " (Begruendung '$reason' zu kurz, mindestens $LocalFullRunMinReason Zeichen)" } else { '' }
-    $paid = if ($PaidRun) { ' Bezahlter Lauf: Owner-Fenster ist zu, der Owner oeffnet es mit scripts/grant_owner_window.ps1.' } else { '' }
-    throw ("Voller Lauf lokal gesperrt: $What laeuft auf GitHub. Weg: die Leitung pusht den Branch, dann Handstart " +
-           "(.\scripts\dev\workflow_run.ps1 -Workflow free-gates bzw. ci/genericity -Ref <branch>). Lokal erlaubt: db_test.ps1 -Filter fuer die " +
-           "eigenen Dateien, die Commit-Haken und bezahlte Suiten im offenen Owner-Fenster. Ausnahme nur mit Owner-Wort: " +
-           "`$env:LIFEAGENTS_LOCAL_FULL='<Begruendung>'$short.$paid")
+    # Eine gesetzte LIFEAGENTS_LOCAL_FULL bewirkt nichts; die Meldung sagt es, damit niemand auf sie als Ausnahme baut.
+    $old = if ("$env:LIFEAGENTS_LOCAL_FULL".Trim()) { "`nDie Variable LIFEAGENTS_LOCAL_FULL gibt nichts mehr frei." } else { '' }
+    throw "$first`n$open`n    .\scripts\grant_owner_window.ps1`n$rest$old"
 }

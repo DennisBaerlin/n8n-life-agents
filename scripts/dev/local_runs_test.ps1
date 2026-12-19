@@ -1,6 +1,7 @@
 ﻿#Requires -Version 7.6
-# Sperre fuer volle Docker-Laeufe auf dem Entwickler-Rechner (scripts/lib/local_runs.ps1): ohne Ausnahme gesperrt mit dem Weg ueber
-# GitHub, auf einem GitHub-Runner frei, Ausnahme mit Begruendung ausreichender Laenge; bezahlte Laeufe (-PaidRun) frei im offenen Owner-Fenster. Waechter: jedes
+# Sperre fuer volle Docker-Laeufe auf dem Entwickler-Rechner (scripts/lib/local_runs.ps1): ohne Owner-Fenster gestoppt mit dem Befehl
+# fuer das Fenster und dem Weg ueber GitHub, auch mit gesetzter LIFEAGENTS_LOCAL_FULL; im offenen Owner-Fenster (bezahlt oder nicht) und
+# auf einem GitHub-Runner frei; pre_push_check faehrt die Docker-Haken nur auf dem Runner. Waechter: jedes
 # Skript aus $LocalFullRunScripts ruft die Sperre vor dem ersten Docker-Schritt (als Text geprueft, nichts gestartet), jedes Skript
 # mit Sperr-Aufruf steht dort, und die Haken-Liste fuer pre_push_check.ps1 nennt genau deren Haken. Jedes Skript (ohne *_test.ps1),
 # das bootstrap_test_db/-stack startet, steht dort oder in $LocalContainerScripts. Die Gegenprobe am echten db_test.ps1 steht in
@@ -15,28 +16,38 @@ function Check([string]$Name, [bool]$Ok, [string]$Got) {
 }
 function Get-Throw([scriptblock]$Do) { try { & $Do; return '' } catch { return $_.Exception.Message } }
 
-$m = Get-Throw { Assert-LocalFullRunAllowed -What 'db_test ueber alle Dateien' -EnvReason '' -EnvCi '' }
-Check 'ohne Ausnahme gesperrt' ($m -match 'Voller Lauf lokal gesperrt') $m
-Check 'Meldung nennt den Weg ueber GitHub (Leitung pusht, Handstart)' ($m -match 'Leitung pusht' -and $m -match 'workflow_run\.ps1 -Workflow free-gates') $m
-Check 'Meldung nennt, was lokal erlaubt bleibt (auch bezahlte Suiten im Owner-Fenster)' ($m -match 'db_test\.ps1 -Filter' -and $m -match 'Owner-Fenster') $m
-Check 'Meldung nennt, was gestartet werden sollte' ($m -match 'db_test ueber alle Dateien') $m
-Check 'auf einem GitHub-Runner frei' ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -EnvReason '' -EnvCi 'true' }) -eq '') ''
-Check 'Ausnahme mit Begruendung frei' ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -EnvReason 'Owner 30.11.: GitHub gestoert' -EnvCi '' }) -eq '') ''
-$m = Get-Throw { Assert-LocalFullRunAllowed -What 'x' -EnvReason 'weil' -EnvCi '' }
-Check 'zu kurze Begruendung gesperrt, Meldung sagt warum' ($m -match 'zu kurz') $m
-Check 'Test-LocalFullRunAllowed folgt derselben Regel' (-not (Test-LocalFullRunAllowed -EnvReason '' -EnvCi '') -and (Test-LocalFullRunAllowed -EnvReason '' -EnvCi 'true')) ''
-
-# --- Bezahlte Suiten: das offene Owner-Fenster ist das Owner-Wort, nur fuer -PaidRun -------------------------------------------
-Check 'bezahlter Lauf im offenen Owner-Fenster frei' ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -PaidRun -EnvReason '' -EnvCi '' -OwnerWindow $true }) -eq '') ''
-$m = Get-Throw { Assert-LocalFullRunAllowed -What 'x' -PaidRun -EnvReason '' -EnvCi '' -OwnerWindow $false }
-Check 'bezahlter Lauf bei geschlossenem Fenster gesperrt, Meldung nennt das Fenster' ($m -match 'Voller Lauf lokal gesperrt' -and $m -match 'Owner-Fenster ist zu') $m
-$m = Get-Throw { Assert-LocalFullRunAllowed -What 'x' -EnvReason '' -EnvCi '' -OwnerWindow $true }
-Check 'Owner-Fenster gibt ohne -PaidRun nichts frei (Push faehrt keine Docker-Haken lokal)' ($m -match 'Voller Lauf lokal gesperrt') $m
-# Ohne -OwnerWindow fragt die Sperre die Datei im Haupt-Checkout; das Urteil muss dem der Hooks gleichen.
-. (Join-Path $PSScriptRoot '..\..\.claude\hooks\lib\grant_window.ps1')
-$hook = [bool](Test-GrantWindow 'owner_grant.txt')
-$open = ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -PaidRun -EnvReason '' -EnvCi '' }) -eq '')
-Check 'ohne -OwnerWindow gilt dasselbe Fenster wie fuer die Hooks' ($open -eq $hook) "Sperre=$open Hook=$hook"
+# Die alte Ausnahme-Variable gibt nichts mehr frei: jeder Fall unten laeuft mit gesetzter Variable.
+$savedFull = $env:LIFEAGENTS_LOCAL_FULL
+$env:LIFEAGENTS_LOCAL_FULL = 'Owner 30.11.: GitHub gestoert'
+try {
+    $m = Get-Throw { Assert-LocalFullRunAllowed -What 'db_test ueber alle Dateien' -EnvCi '' -OwnerWindow $false }
+    Check 'ohne Owner-Fenster gestoppt, auch mit gesetzter LIFEAGENTS_LOCAL_FULL' ($m -match 'voller Prueflauf gestoppt') $m
+    $first = ($m -split "`n")[0]
+    Check 'erster Satz: was passiert, warum GitHub, dass es am Owner-Fenster haengt' ($first -match 'gestoppt' -and $first -match 'db_test ueber alle Dateien' -and $first -match 'GitHub' -and $first -match 'Owner-Fenster') $first
+    Check 'Meldung nennt den Befehl fuer das Fenster auf eigener Zeile' ($m -match '(?m)^\s*\.\\scripts\\grant_owner_window\.ps1\s*$') $m
+    Check 'Meldung nennt den Ort des Befehls und wer neu startet' ($m -match 'im Haupt-Ordner des Repos' -and $m -match 'startet die Session den Lauf neu') $m
+    Check 'Meldung sagt, dass die Variable nichts mehr freigibt' ($m -match 'LIFEAGENTS_LOCAL_FULL gibt nichts mehr frei') $m
+    Check 'Weg ueber GitHub als Hinweis an die Session' ($m -match '(?m)^Fuer die Session: Ohne Fenster pusht die Leitung' -and $m -match 'workflow_run\.ps1 -Workflow free-gates') $m
+    Check 'Meldung nennt, was ohne Fenster erlaubt bleibt' ($m -match 'db_test\.ps1 -Filter' -and $m -match 'Commit-Haken') $m
+    Check 'Meldung ist ASCII (Aufrufer stellen UTF-8 erst danach)' ($m -notmatch '[^\x00-\x7F]') $m
+    Check 'auf einem GitHub-Runner frei' ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -EnvCi 'true' -OwnerWindow $false }) -eq '') ''
+    Check 'im offenen Owner-Fenster frei (unbezahlter voller Lauf)' ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -EnvCi '' -OwnerWindow $true }) -eq '') ''
+    Check 'bezahlter Lauf im offenen Owner-Fenster frei' ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -PaidRun -EnvCi '' -OwnerWindow $true }) -eq '') ''
+    $m = Get-Throw { Assert-LocalFullRunAllowed -What 'x' -PaidRun -EnvCi '' -OwnerWindow $false }
+    $first = ($m -split "`n")[0]
+    Check 'bezahlter Lauf bei geschlossenem Fenster gestoppt, Meldung nennt den Befehl' ($first -match 'bezahlter Testlauf gestoppt' -and $m -match '(?m)^\s*\.\\scripts\\grant_owner_window\.ps1\s*$') $m
+    Check 'bezahlter Lauf: kein Weg ueber GitHub (laeuft nur am Rechner)' ($m -notmatch 'GitHub' -and $m -notmatch 'workflow_run') $m
+    # pre_push_check.ps1 faehrt die Docker-Haken nur auf einem GitHub-Runner, auch im offenen Fenster (ein Push im Fenster bleibt leicht).
+    Check 'Test-LocalFullRunAllowed: mit Variable falsch, auf GitHub-Runner wahr' (-not (Test-LocalFullRunAllowed -EnvCi '') -and (Test-LocalFullRunAllowed -EnvCi 'true')) ''
+    $env:LIFEAGENTS_LOCAL_FULL = ''
+    $m = Get-Throw { Assert-LocalFullRunAllowed -What 'x' -EnvCi '' -OwnerWindow $false }
+    Check 'ohne Variable kein Satz ueber die Variable' ($m -notmatch 'LIFEAGENTS_LOCAL_FULL') $m
+    # Ohne -OwnerWindow fragt die Sperre die Datei im Haupt-Checkout; das Urteil muss dem der Hooks gleichen.
+    . (Join-Path $PSScriptRoot '..\..\.claude\hooks\lib\grant_window.ps1')
+    $hook = [bool](Test-GrantWindow 'owner_grant.txt')
+    $open = ((Get-Throw { Assert-LocalFullRunAllowed -What 'x' -EnvCi '' }) -eq '')
+    Check 'ohne -OwnerWindow gilt dasselbe Fenster wie fuer die Hooks' ($open -eq $hook) "Sperre=$open Hook=$hook"
+} finally { $env:LIFEAGENTS_LOCAL_FULL = $savedFull }
 $txt = [System.IO.File]::ReadAllText((Join-Path (git -C $PSScriptRoot rev-parse --show-toplevel) 'scripts/dev/bootstrap_test_stack.ps1'))
 Check 'Test-Verbund meldet -RealLlm als bezahlten Lauf' ($txt -match 'Assert-LocalFullRunAllowed -What [^\r\n]*-PaidRun:\$RealLlm') ''
 

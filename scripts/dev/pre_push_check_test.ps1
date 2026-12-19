@@ -54,11 +54,15 @@ try {
     $r = Invoke-Check '' 'pre-push'
     Check 'rote Push-Stufe -> Exit 1' ($r.Code -eq 1) "Exit $($r.Code)"
 
-    # Gegenprobe: mit Ausnahme-Schalter laufen die Docker-Haken mit.
+    # Die alte Ausnahme-Variable gibt nichts frei: die Docker-Haken bleiben lokal uebersprungen. Gegenprobe: auf einem GitHub-Runner laufen sie mit.
     $env:LIFEAGENTS_LOCAL_FULL = 'Owner erlaubt: GitHub gestoert'
     $r = Invoke-Check '' 'nie-rot'
-    Check 'mit Ausnahme: manual-Stufe ohne SKIP' (($r.Calls[1] -split '\|SKIP=')[1] -eq '') ($r.Calls -join ' ## ')
+    Check 'LIFEAGENTS_LOCAL_FULL gesetzt: Docker-Haken bleiben uebersprungen' (($r.Calls[1] -split '\|SKIP=')[1] -ceq $docker) ($r.Calls -join ' ## ')
     $env:LIFEAGENTS_LOCAL_FULL = ''
+    $env:GITHUB_ACTIONS = 'true'
+    $r = Invoke-Check '' 'nie-rot'
+    Check 'auf einem GitHub-Runner: manual-Stufe ohne SKIP' (($r.Calls[1] -split '\|SKIP=')[1] -eq '') ($r.Calls -join ' ## ')
+    $env:GITHUB_ACTIONS = ''
 
     # -Branch laeuft als Kopie in einem Wegwerf-Repo: fester Verlauf, unabhaengig von der Tiefe des echten Checkouts.
     New-Item -ItemType Directory -Force $sandbox | Out-Null

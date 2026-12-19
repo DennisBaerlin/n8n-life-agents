@@ -49,6 +49,7 @@ if ($Fingerprint) {
 # die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte Dauer meldet job-budget.
 # Quelle von ps-lint (179) und privacy-lint-test (212): ci-Laeufe 50347365841, 50347384499, 50347391283 am Stand 12158e11d95a (163/179/241 s und 187/212/241 s).
 # Quelle von approval-request-test (101): ci-Laeufe 50373654158, 50375256694, 50375268110, 50379049614 an drei Staenden (121/104/69/99 s, Median 101,5 abgerundet), die Testdatei in allen unveraendert.
+# Quelle von sprint-collect-test (3): geschaetzt, noch kein ci-Lauf; lokal 5,2 s (drei Laeufe) gegen 334 s fuer sprint-merge-test (Gewicht 144) auf derselben Maschine, 5,2 * 144 / 334 = 2,2, aufgerundet.
 # Jeder Haken, der einen Test startet (entry: *_test.ps1), steht hier, ausser den Haken aus $Elsewhere (eigener Job): ohne Eintrag zaehlt er 2 und die Verteilung sieht ihn nicht, darum
 # ist der Selbsttest ci_prek_shard_test dann rot.
 $Weight = @{
@@ -77,7 +78,7 @@ $Weight = @{
     'desktop-paths-lint-test' = 17; 'inline-allowlist-lint-test' = 18; 'secret-stdin-lint' = 12
     'release-notes-check-test' = 27; 'ps-glue-lint' = 11; 'sprint-end-compare-test' = 11; 'ci-suite-paths-lint' = 15
     'comment-lint-test' = 16; 'commit-checked-test' = 11; 'mock-lint' = 7; 'next-step-marker-test' = 9
-    'account-label-lint' = 5; 'docker-volume-cleanup-test' = 19; 'gate-wiring-lint-test' = 15
+    'account-label-lint' = 5; 'docker-volume-cleanup-test' = 19; 'gate-wiring-lint-test' = 15; 'sprint-collect-test' = 3
     'release-text-test' = 9; 'run-free-gates-filter-test' = 6; 'sprint-approval-test' = 11
     'threshold-literal-lint' = 6; 'ci-wait-test' = 12; 'cron-toggle-lint-test' = 8; 'github-public-test' = 10
     'hook-filter-lint' = 11; 'pwsh-traps-test' = 13; 'reset-dev-guard-test' = 8; 'secret-stdin-test' = 10

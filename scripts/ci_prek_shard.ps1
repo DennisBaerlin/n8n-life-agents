@@ -48,7 +48,7 @@ if ($Fingerprint) {
 # drei ci-Laeufen am selben Stand: ein Wert aus nur einem Lauf kann um etwa ein Drittel schwanken. Nur fuer
 # die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte Dauer meldet job-budget.
 # Quelle von ps-lint (179) und privacy-lint-test (212): ci-Laeufe 50347365841, 50347384499, 50347391283 am Stand 12158e11d95a (163/179/241 s und 187/212/241 s).
-# Quelle von approval-request-test (101): Median der ci-Laeufe 50373654158, 50375256694, 50375268110, 50379049614 an drei Staenden (121/104/69/99 s), die Testdatei in allen unveraendert.
+# Quelle von approval-request-test (101): ci-Laeufe 50373654158, 50375256694, 50375268110, 50379049614 an drei Staenden (121/104/69/99 s, Median 101,5 abgerundet), die Testdatei in allen unveraendert.
 # Jeder Haken, der einen Test startet (entry: *_test.ps1), steht hier, ausser den Haken aus $Elsewhere (eigener Job): ohne Eintrag zaehlt er 2 und die Verteilung sieht ihn nicht, darum
 # ist der Selbsttest ci_prek_shard_test dann rot.
 $Weight = @{

@@ -87,7 +87,7 @@ try {
     Test-Memory 'feedback' @{ 'a.md' = New-Note 'feedback' @($fact) } @('a.md:4 regel')
     Test-Memory 'typ_nur_im_text' @{ 'a.md' = New-Note 'reference' @('type: feedback') } @()
     # Woerter allein sind kein Fund (Sinn lesen end.5 und /routine-rules 4f).
-    Test-Memory 'woerter_ohne_fund' @{ 'a.md' = New-Note 'reference' @('Nie den Beispielschalter drehen.', 'Abbauen nur auf Owner-Wort.', 'Sprint S9 beendet.') } @()
+    Test-Memory 'words_without_finding' @{ 'a.md' = New-Note 'reference' @('Nie den Beispielschalter drehen.', 'Abbauen nur auf Owner-Wort.', 'Sprint S9 beendet.') } @()
     Test-Memory 'sprint_datei' @{ 'sprint-9-notiz.md' = New-Note 'reference' @($fact) } @('sprint-9-notiz.md:1 sprint')
 
     Test-StateFile 'sauber' $state @()
@@ -100,7 +100,7 @@ try {
     Test-StateFile 'kopftext' (Set-Line 5 'Ein freier Absatz.') @('5 form (Kopfzeile unbekannt)')
     Test-StateFile 'paket_ohne_zustand' (Set-Line 10 '- X1 Schlauch aufrollen.') @('10 form (Paketzeile ohne Zustand)')
     Test-StateFile 'paket_fremder_zustand' (Set-Line 10 '- X1 | halb | Schlauch aufrollen.') @('10 form (Paketzeile ohne Zustand)')
-    Test-StateFile 'woerter_ohne_fund' (Set-Line 10 '- X1 | Bau | Den Schlauch nie knicken, Owner-Freigabe liegt vor.') @()
+    Test-StateFile 'words_without_finding' (Set-Line 10 '- X1 | Bau | Den Schlauch nie knicken, Owner-Freigabe liegt vor.') @()
     Test-StateFile 'kopfzeile_leitung' (Set-Line 5 'Leitung S9: local_beispiel') @()
     Test-StateFile 'abschnitt_mit_zusatz' (Set-Line 9 '## Arbeitspakete (Kennung | Zustand | Satz)') @()
 

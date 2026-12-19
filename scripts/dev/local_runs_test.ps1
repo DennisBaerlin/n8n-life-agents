@@ -16,7 +16,7 @@ function Check([string]$Name, [bool]$Ok, [string]$Got) {
 }
 function Get-Throw([scriptblock]$Do) { try { & $Do; return '' } catch { return $_.Exception.Message } }
 
-# Die alte Ausnahme-Variable gibt nichts mehr frei: jeder Fall unten laeuft mit gesetzter Variable.
+# Eine gesetzte LIFEAGENTS_LOCAL_FULL gibt nichts frei: jeder Fall unten laeuft mit gesetzter Variable.
 $savedFull = $env:LIFEAGENTS_LOCAL_FULL
 $env:LIFEAGENTS_LOCAL_FULL = 'Owner 30.11.: GitHub gestoert'
 try {

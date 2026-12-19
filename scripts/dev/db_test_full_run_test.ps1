@@ -12,7 +12,7 @@ function Check([string]$Name, [bool]$Ok, [string]$Got) {
 
 $savedFull = $env:LIFEAGENTS_LOCAL_FULL; $savedCi = $env:GITHUB_ACTIONS; $savedC = $env:DBTEST_CONTAINER
 try {
-    # Die alte Ausnahme-Variable ist gesetzt und gibt nichts frei. Ein offenes Owner-Fenster liesse den Lauf starten: dann ist der
+    # Eine gesetzte LIFEAGENTS_LOCAL_FULL gibt nichts frei. Ein offenes Owner-Fenster liesse den Lauf starten: dann ist der
     # Fall nicht pruefbar und wird uebersprungen statt Docker zu starten.
     $env:LIFEAGENTS_LOCAL_FULL = 'Owner 30.11.: GitHub gestoert'; $env:GITHUB_ACTIONS = ''; $env:DBTEST_CONTAINER = 'local-runs-probe-nie-angelegt'
     . (Join-Path $PSScriptRoot '..\lib\local_runs.ps1')

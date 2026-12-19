@@ -54,7 +54,7 @@ try {
     $r = Invoke-Check '' 'pre-push'
     Check 'rote Push-Stufe -> Exit 1' ($r.Code -eq 1) "Exit $($r.Code)"
 
-    # Die alte Ausnahme-Variable gibt nichts frei: die Docker-Haken bleiben lokal uebersprungen. Gegenprobe: auf einem GitHub-Runner laufen sie mit.
+    # Eine gesetzte LIFEAGENTS_LOCAL_FULL gibt nichts frei: die Docker-Haken bleiben lokal uebersprungen. Gegenprobe: auf einem GitHub-Runner laufen sie mit.
     $env:LIFEAGENTS_LOCAL_FULL = 'Owner erlaubt: GitHub gestoert'
     $r = Invoke-Check '' 'nie-rot'
     Check 'LIFEAGENTS_LOCAL_FULL gesetzt: Docker-Haken bleiben uebersprungen' (($r.Calls[1] -split '\|SKIP=')[1] -ceq $docker) ($r.Calls -join ' ## ')

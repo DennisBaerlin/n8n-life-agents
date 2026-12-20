@@ -1,4 +1,7 @@
 [
   {"_comment": "ri190 Router einmal leer (real_ingress): der Marker im Text leert die erste Antwort (server.js, emptyReply), die Wiederholung liefert final.", "match": "Leerprobe Router einmal", "per_run": true, "final": "Router-Neuversuch: hier ist die Antwort."},
-  {"_comment": "ri191 Router bleibt leer (real_ingress).", "match": "Leerprobe Router immer", "per_run": true, "final": "Unbenutzt."}
+  {"_comment": "ri191 Router bleibt leer (real_ingress).", "match": "Leerprobe Router immer", "per_run": true, "final": "Unbenutzt."},
+  {"_comment": "oc84: CSV bei offener Berater-Frage und Rollout-Turns -> Buchhalter.", "match": "fin_oc84_001", "calls": [{"tool": "Call_agent_finance_", "args": {"task": "Der Nutzer hat ein Dokument ohne Bildunterschrift gesendet. [attachment file_id=fin_oc84_001 type=document ext=csv]"}}], "final": "Der Buchhalter liest den Export ein."},
+  {"_comment": "oc85: wie oc84 mit Knopf-Turns.", "match": "fin_oc85_001", "calls": [{"tool": "Call_agent_finance_", "args": {"task": "Der Nutzer hat ein Dokument ohne Bildunterschrift gesendet. [attachment file_id=fin_oc85_001 type=document ext=csv]"}}], "final": "Der Buchhalter liest den Export ein."},
+  {"_comment": "oc86: CSV waehrend laufender Einrichtung -> Buchhalter.", "match": "fin_oc86_001", "calls": [{"tool": "Call_agent_finance_", "args": {"task": "Der Nutzer hat ein Dokument ohne Bildunterschrift gesendet. [attachment file_id=fin_oc86_001 type=document ext=csv]"}}], "final": "Der Buchhalter liest den Export ein."}
 ]

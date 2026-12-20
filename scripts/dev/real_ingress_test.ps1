@@ -56,6 +56,7 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 # Orchestrator-Workflow abgeleitet; Verbindung kommt aus dem Substrat-State.
 . "$PSScriptRoot\test_n8n_state.ps1"
 . "$PSScriptRoot\lib\card_case_checks.ps1"   # Set-TestCardRenderer, Test-CasePhotos (Bild-Karten-Faelle)
+. "$PSScriptRoot\lib\run_outcome_checks.ps1"   # node_ran: expected_status, expected_error, expected_node_runs (Selbst-Assert beim Laden)
 $conn      = Get-TestN8nConnection
 $N8nUrl    = $conn.Url
 $ApiKey    = $conn.ApiKey
@@ -258,7 +259,7 @@ $cases = @(if ($Id) { $allCases | Where-Object { $_.id -in $Id } } else { $allCa
 $cases = @(Select-TestShard -Items $cases -Shard $Shard -StickToPrevious { param($c) [bool]$c.shard_with_previous })
 # Jede genannte id muss es geben: sonst liefe ein Tippfehler still als kleinerer, gruener Lauf.
 $missing = @(foreach ($one in @($Id)) { if ($one -and $one -notin @($allCases.id)) { $one } })
-if ($missing.Count) { throw "Testfall nicht gefunden in real_ingress_cases*.json: $($missing -join ', ')." }
+if ($missing.Count) { throw "Testfall nicht gefunden in real_ingress_cases*.json: $($missing -join ', ')." }; Assert-RunOutcomeFields $allCases
 if (-not $cases) { throw "Keine Testfaelle in real_ingress_cases*.json." }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
 
@@ -1164,8 +1165,8 @@ foreach ($tc in $cases) {
                 }
             }
             if ($tc.persona_person) { [void](Set-TestPersonaFact -Container $Container -PersonId "$($tc.persona_person)" -Code '') }   # self-contained: neutral hinterlassen
-            Write-Host "    Orchestrator: id=$($orch.id) status=$($orch.status) ranNode($($tc.expected_node))=$ranNode outputOk=$outOk notRanOk=$notRanOk texts=$txtOk"
-            if ($orch.status -eq 'success' -and $ranNode -and $outOk -and $notRanOk -and $txtOk) {
+            $outcome = @(Get-RunOutcomeProblems $tc $orch); foreach ($op in $outcome) { Write-Host "    $op" -ForegroundColor Red }; Write-Host "    Orchestrator: id=$($orch.id) status=$($orch.status) ranNode($($tc.expected_node))=$ranNode outputOk=$outOk notRanOk=$notRanOk texts=$txtOk"
+            if ($outcome.Count -eq 0 -and $ranNode -and $outOk -and $notRanOk -and $txtOk) {
                 $passed++; Write-Host "    [PASS]" -ForegroundColor Green
             } else {
                 # diag_nodes (Case-Feld): bei Rot die Ausgabe dieser Orchestrator-Knoten (gekuerzt), z. B. die Kette des Abgabe-Netzes.

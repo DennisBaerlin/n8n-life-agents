@@ -32,6 +32,8 @@
 # x-should-retry:false bei dauerhaften Codes, err in der usage-Zeile, Zustand unter /__llm_status, Stream-Fehler, Netz weg, kein Text im Journal.
 # (q) leere Router-Antwort (end_turn ohne Text/Werkzeug, auch Leerraum, nur Denk-Block, SSE): genau ein Neuversuch, beide Aufrufe gemessen; kein
 # Neuversuch fuer andere Workflows, nach einem Werkzeug-Ergebnis, bei max_tokens oder Antwort mit Text.
+# (r) unbekanntes Werkzeug (Messgeraet): Name aus System-Prompt oder Verlauf -> tool_miss + Name, sonst unlisted, fremde Form
+# invalid; angeboten oder Text -> kein Feld; JSON und SSE, Antwort unveraendert, kein Nachrichtentext in usage.jsonl.
 # Der echte Gateway-Container <p>-gateway bleibt unberuehrt und wird am Ende neu gestartet und auf Gesundheit und Privacy-Log
 # geprueft (Fall n).
 #
@@ -518,6 +520,83 @@ try {
     $bad = @($no.Keys | Where-Object { $no[$_].Status -ne '200' -or $no[$_].Upstream -ne 1 -or $no[$_].Retries -ne 0 })
     if ($bad.Count -eq 0) { Pass 'kein Neuversuch: anderer Workflow, ohne Kennung, nach Werkzeug-Ergebnis, max_tokens, Antwort mit Text' }
     else { Fail "Neuversuch zu viel: $(($bad | ForEach-Object { "$_ : $(Get-QInfo $no[$_])" }) -join ' | ')" }
+
+    # (r) Messgeraet unbekanntes Werkzeug: die Attrappe ruft den Namen aus __mock_unknown_tool[<name>]__ (tests/mock_llm/server.js).
+    Write-Host '  (r) unbekanntes Werkzeug -> tool_miss in der usage-Zeile, Antwort unveraendert'
+    $routeTool = [ordered]@{ name = 'Call_agent_test_'; description = 'R'; input_schema = [ordered]@{ type = 'object'; properties = @{} } }
+    $rSystem = "<<la-wf:agent.orchestrator.main_route>>`nSYS Use tool_named_in_prompt when asked. Plainword and some_handle stay here."
+    function Send-R([string]$Name, $History = @(), [switch]$Stream) {
+        $msgs = @($History) + @(@{ role = 'user'; content = "r $Canary __mock_unknown_tool[$Name]__" })
+        $b = [ordered]@{ model = 'claude-haiku-5-5'; max_tokens = 10; system = $rSystem; tools = @($routeTool); messages = $msgs }
+        if ($Stream) { $b['stream'] = $true }
+        $before = @(Get-UnitJournal $Units.gw)
+        $res = Send-Gw 8095 '/v1/messages' (ConvertTo-Body $b)
+        $rows = @(Get-UnitJournal $Units.gw | Select-Object -Skip $before.Count | Where-Object { $_ -match '"ev":"usage"' } | ForEach-Object { $_ | ConvertFrom-Json })
+        $j = $null
+        if (-not $Stream) { try { $j = $res.Body | ConvertFrom-Json } catch { } }
+        return [pscustomobject]@{ Status = $res.Status; Body = $res.Body; Json = $j; Rows = $rows }
+    }
+    function Get-RInfo($r) { "Status=$($r.Status) rows=$($r.Rows.Count) miss=$($r.Rows | ForEach-Object { "$($_.tool_miss)/$($_.tool_miss_name)" })" }
+    $r1 = Send-R 'tool_named_in_prompt'
+    if ($r1.Status -eq '200' -and $r1.Rows.Count -eq 1 -and $r1.Rows[0].tool_miss -eq 'unknown_tool' -and $r1.Rows[0].tool_miss_name -eq 'tool_named_in_prompt' -and
+        @($r1.Json.content | Where-Object { $_.type -eq 'tool_use' })[0].name -eq 'tool_named_in_prompt') { Pass 'Name aus dem System-Prompt -> tool_miss + Name, Antwort durchgereicht' }
+    else { Fail "Name aus dem Prompt: $(Get-RInfo $r1)" }
+    $hist = @(
+        @{ role = 'user'; content = 'r0' }
+        @{ role = 'assistant'; content = @(@{ type = 'tool_use'; id = 'toolu_r0'; name = 'Call_agent_gone_'; input = @{} }) }
+        @{ role = 'user'; content = @(@{ type = 'tool_result'; tool_use_id = 'toolu_r0'; content = 'ok' }) }
+        @{ role = 'assistant'; content = 'NOFRAME' })
+    $r1b = Send-R 'Call_agent_gone_' -History $hist
+    $r1c = Send-R 'tool_made_up_somewhere'
+    if ($r1b.Rows[0].tool_miss_name -eq 'Call_agent_gone_' -and $r1c.Rows[0].tool_miss -eq 'unknown_tool' -and $r1c.Rows[0].tool_miss_name -eq 'unlisted') {
+        Pass 'Name aus dem Verlauf -> Name; Name nirgends in Prompt oder Verlauf -> unlisted' }
+    else { Fail "Verlauf/unlisted: $(Get-RInfo $r1b) | $(Get-RInfo $r1c)" }
+    # Gespeicherte Docs im System-Prompt: ein Wort daraus (auch mit Unterstrich) oder ein Teilstueck eines Namens wird nie mitgeschrieben.
+    $r1d = Send-R 'Plainword'
+    $r1e = Send-R 'tool_named'
+    $r1f = Send-R 'some_handle'
+    if ($r1d.Rows[0].tool_miss_name -eq 'unlisted' -and $r1e.Rows[0].tool_miss_name -eq 'unlisted' -and $r1f.Rows[0].tool_miss_name -eq 'unlisted') {
+        Pass 'Wort aus dem Prompt ohne Werkzeug-Form (auch mit Unterstrich) und Teilstueck eines Namens -> unlisted' }
+    else { Fail "Wort/Teilstueck: $(Get-RInfo $r1d) | $(Get-RInfo $r1e) | $(Get-RInfo $r1f)" }
+    # Werkzeug-Form (OWN_TOOL_PREFIXES/OWN_TOOL_NAMES in server.js) gegen die ai_tool-Knoten aller Workflows; n8n macht aus dem
+    # Knotennamen den Werkzeug-Namen, indem es jede Folge anderer Zeichen durch _ ersetzt. Gegenprobe: ohne einen Listen-Namen rot.
+    $gwSrc = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning/llm_gateway/server.js'))
+    $listOf = { param($c) @([regex]::Matches([regex]::Match($gwSrc, "const $c = \[([^\]]*)\]").Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value }) }
+    $ownPre = & $listOf 'OWN_TOOL_PREFIXES'; $ownNames = & $listOf 'OWN_TOOL_NAMES'
+    $wfTools = @(foreach ($wfFile in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Recurse -Filter *.json | Where-Object { $_.Directory.Name -eq 'workflows' })) {
+        $wfj = [System.IO.File]::ReadAllText($wfFile.FullName) | ConvertFrom-Json -AsHashtable
+        if ($wfj -isnot [System.Collections.IDictionary] -or -not $wfj['connections']) { continue }
+        foreach ($cn in $wfj['connections'].GetEnumerator()) { if ($cn.Value.ContainsKey('ai_tool')) { $cn.Key -replace '[^A-Za-z0-9_-]+', '_' } }
+    }) | Sort-Object -Unique
+    $shapeMiss = { param($names) @($wfTools | Where-Object { $t = $_; -not (@($ownPre | Where-Object { $t.StartsWith($_, [StringComparison]::Ordinal) }).Count) -and $t -cnotin $names }) }
+    $missNow = & $shapeMiss $ownNames
+    $missCounter = & $shapeMiss @($ownNames | Select-Object -Skip 1)
+    if ($wfTools.Count -gt 10 -and $ownPre.Count -eq 2 -and $ownNames.Count -ge 1 -and $missNow.Count -eq 0 -and $missCounter.Count -ge 1) {
+        Pass "Werkzeug-Form deckt alle $($wfTools.Count) Werkzeug-Namen der Workflows; ohne '$($ownNames[0])' rot" }
+    elseif ($missNow.Count) { Fail "Werkzeug-Name ohne Praefix tool_/Call_agent_: $($missNow -join ', ') -> in OWN_TOOL_NAMES in provisioning/llm_gateway/server.js aufnehmen" }
+    else { Fail "Werkzeug-Form: $($wfTools.Count) Namen, Praefixe $($ownPre -join '/'), Liste $($ownNames.Count); Gegenprobe ohne '$($ownNames[0])' blieb gruen" }
+    $r2 = Send-R 'Call_agent_test_'
+    $r2b = Send-Q 'r2b'
+    if ($r2.Status -eq '200' -and $r2.Rows.Count -eq 1 -and $null -eq $r2.Rows[0].tool_miss -and (@(Get-UnitJournal $Units.gw | Where-Object { $_ -match '"ev":"usage"' })[-1] -notmatch 'tool_miss')) {
+        Pass 'angebotenes Werkzeug und Text-Antwort -> kein tool_miss' }
+    else { Fail "angeboten: $(Get-RInfo $r2) / Text: $($r2b.Status)" }
+    $r3 = Send-R 'bad name!'
+    $r3b = Send-R ('t' * 65)
+    $r3c = Send-R 'Call_agent_test_: wq/zx'
+    function Get-RInv($r) { $w = $r.Rows[0]; "$($w.tool_miss_name)|$($w.tool_miss_len)|$($w.tool_miss_chars)|$($w.tool_miss_near)" }
+    if ((Get-RInv $r3) -ceq 'invalid|9|space+other|none' -and (Get-RInv $r3b) -ceq 'invalid|65|none|none' -and
+        (Get-RInv $r3c) -ceq 'invalid|23|space+colon+slash|Call_agent_test_') { Pass 'fremde Zeichen oder ueber 64 Zeichen -> invalid mit Laenge, Zeichen-Marken, naechstem angebotenen Namen' }
+    else { Fail "invalid: $(Get-RInv $r3) / $(Get-RInv $r3b) / $(Get-RInv $r3c)" }
+    $mangled = @(Get-UnitJournal $Units.gw) + @((Invoke-InU $Units.gw @('cat', "$UsageDir/usage.jsonl")).Output)
+    if (@($mangled | Where-Object { $_ -match 'bad name|wq/zx|t{65}' }).Count -eq 0) { Pass 'der verstuemmelte Name steht nie in Journal oder usage.jsonl' }
+    else { Fail 'verstuemmelter Name in Journal oder usage.jsonl' }
+    $r4 = Send-R 'tool_named_in_prompt' -Stream
+    if ($r4.Status -eq '200' -and $r4.Rows.Count -eq 1 -and $r4.Rows[0].tool_miss_name -eq 'tool_named_in_prompt' -and $r4.Body -match '"name":"tool_named_in_prompt"') {
+        Pass 'Streaming -> gleiches Ergebnis, Antwort durchgereicht' }
+    else { Fail "Streaming: $(Get-RInfo $r4)" }
+    $uf = @((Invoke-InU $Units.gw @('cat', "$UsageDir/usage.jsonl")).Output | Where-Object { $_ -match '"tool_miss"' })
+    if ($uf.Count -ge 5 -and @($uf | Where-Object { $_ -match 'CANARY|made_up' }).Count -eq 0) { Pass 'usage.jsonl traegt tool_miss, nie den Nachrichtentext oder einen erfundenen Namen' }
+    else { Fail "usage.jsonl: $($uf.Count) Zeilen mit tool_miss: $($uf -join ' | ')" }
 
     # (f) Privacy: Kanarien + Schluessel nie im Journal (inkl. kaputtem JSON)
     Write-Host '  (f) Privacy: Prompt-Inhalt und Schluessel nie im Journal'

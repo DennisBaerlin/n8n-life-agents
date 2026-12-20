@@ -367,6 +367,19 @@ function emptyReply(payload, messages, raw) {
   return Object.assign({}, payload, { content, stop_reason: m[2] === 'maxtokens' ? 'max_tokens' : 'end_turn' });
 }
 
+// Test-Ausloeser Werkzeug-Name (llm_gateway_test (r); real_ingress nutzt das Szenario-Feld router_unknown_tool): __mock_unknown_tool[<name>]__ in der letzten
+// Nachricht einer Router-Anfrage (bietet ein Call_*-Werkzeug an) -> tool_use mit genau diesem Namen, in jeder Runde, auch
+// wenn die Anfrage ihn nicht anbietet. So ruft das Modell ein Werkzeug, das n8n nicht kennt: n8n verwirft den Aufruf und
+// fragt erneut, bis maxIterations greift. Nur Router-Anfragen: der Spezialist bekommt dieselbe Nutzer-Nachricht und soll
+// normal antworten.
+const UNKNOWN_TOOL_RE = /__mock_unknown_tool\[([^\]]{1,200})\]__/;
+function unknownToolReply(body) {
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  if (!anthropicOffered(body).some((t) => /^Call_/.test(t))) return null;
+  const m = UNKNOWN_TOOL_RE.exec(JSON.stringify(messages[messages.length - 1] || ''));
+  return m ? anthropicToolUse([{ tool: m[1], args: {} }], 0, null) : null;
+}
+
 // Echtes Anthropic-SSE (message_start / content_block_* / message_delta / message_stop) aus einem Payload —
 // usage-Eingabefelder in message_start, output_tokens in message_delta (wie die echte API).
 function sseFrames(p) {
@@ -451,6 +464,11 @@ function decide(body) {
   // Signal FRAME/NOFRAME (Prompt-Regel 6) — der Workflow haengt die Spezialisten-Antwort selbst an. Der Router ist der
   // Request, der Call_*-Tools anbietet; final_router (optional) ersetzt dort das Spezialisten-final, Default NOFRAME.
   const isRouter = offered.some((t) => /^Call_/.test(t));
+  // router_unknown_tool (Szenario-Feld, real_ingress ri193/ri195): nach den gescripteten Aufrufen ruft der Router in jeder weiteren
+  // Runde dieses nicht angebotene Werkzeug; n8n verwirft den Aufruf und fragt neu, bis maxIterations greift.
+  if (isRouter && typeof scenario.router_unknown_tool === 'string' && scenario.router_unknown_tool) {
+    return { payload: anthropicToolUse([{ tool: scenario.router_unknown_tool, args: {} }], k, null), why: 'router-unknown-tool', offered, task, delay, replay_lost };
+  }
   if (isRouter && eligible.length > 0) {
     return { payload: anthropicText(scenario.final_router || 'NOFRAME'), why: 'router-signal-after-' + eligible.length + '-calls', offered, task, delay, replay_lost };
   }
@@ -547,6 +565,8 @@ const server = http.createServer((req, res) => {
     try { out = decide(body); }
     catch (e) { out = { payload: anthropicText('mock-error'), why: 'exception:' + (e && e.message), offered: [], task: '' }; }
     if (slow) out.delay = Number(slow[1]);
+    const unknownTool = body ? unknownToolReply(body) : null;
+    if (unknownTool) { out.payload = unknownTool; out.why = 'unknown-tool'; }
     // Direkte JSON-Schema-Aufrufe (output_config.format) ohne gescriptete Antwort bekommen statt Freitext einen
     // schema-plausiblen Platzhalter (vorher auch MIT Szenario -> tc49/tc51 lasen nie ihre Szenario-Werte).
     const fmt = body && body.output_config && body.output_config.format;

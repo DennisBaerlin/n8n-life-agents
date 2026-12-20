@@ -28,6 +28,9 @@
 //   Upstream-Verbindung, Schalter LLM_GATEWAY_UPSTREAM_IDLE_MS (Begruendung an UP_IDLE_MS).
 // LEERE ROUTER-ANTWORT: kommt der Router mit end_turn ohne Text und Werkzeug zurueck (nicht nach einem Werkzeug-
 //   Ergebnis), geht dieselbe Anfrage genau einmal neu raus (Abschnitt "Leere Router-Antwort"), Journal-Code empty_reply_retry.
+// UNBEKANNTES WERKZEUG: ruft das Modell ein nicht angebotenes Werkzeug, traegt die usage-Zeile tool_miss + Namen
+//   (nur ein Name in der Form eines eigenen Werkzeugs, der als ganzes Wort in System-Prompt oder Verlauf steht, sonst "unlisted"; fremde
+//   Form "invalid" mit Laenge, Zeichen-Marken, naechstem angebotenen Namen; Abschnitt "Unbekanntes Werkzeug").
 // MESSUNG (12-Factor): je Anfrage EINE JSON-Zeile {"ev":"usage",...} auf stdout → systemd-Journal. Bewusst die
 //   Anthropic-Feldnamen (input_tokens = UNGECACHTER Rest; Gesamt-Eingabe = input + cache_creation + cache_read),
 //   nicht OTel-GenAI (dort noch "Development"). Zusaetzlich haengt sie (mit id + Workflow) an
@@ -43,7 +46,7 @@
 //   x-should-retry:false; usage-Zeile `err`, Zustand unter GET /__llm_status (n8n-Agenten-Fehlerausgang verliert den Body).
 // PRIVACY: es werden NIE Header, Schluessel, Prompt- oder Antwort-Inhalte geloggt oder gespeichert (der Keep-Alive haelt
 //   den Anfang einer Agenten-Anfrage samt Auth-Header nur im Arbeitsspeicher, nie das Gespraech; usage.jsonl traegt nur
-//   Zahlen, Modell, Workflow-Name, Zeit) — Fehler nur als feste Codes (nie err.message: Node-Parse-Fehler zitieren
+//   Zahlen, Modell, Workflow-Name, Zeit und bei einem Fehlgriff einen Werkzeug-Namen aus dem eigenen Prompt) — Fehler nur als feste Codes (nie err.message: Node-Parse-Fehler zitieren
 //   Eingabe-Stuecke).
 //
 // TELEGRAM-RELAY (zweite Aufgabe, Bot mit Gesicht 2026-10-30): POST /__telegram/<methode> fuer genau die Bot-API-
@@ -460,7 +463,7 @@ function emptyUsage() {
 
 // SSE: usage kommt in message_start (Eingabe-/Cache-Felder) und message_delta (Ausgabe, Server-Tools); ein `error`-Ereignis
 // (Anthropic: nach HTTP 200 moeglich, z. B. overloaded_error) geht an onError.
-function sseTap(acc, onError) {
+function sseTap(acc, onError, onToolUse) {
   let buf = '';
   return (chunk) => {
     buf += chunk.toString('utf8');
@@ -474,8 +477,73 @@ function sseTap(acc, onError) {
       if (ev && ev.type === 'message_start' && ev.message) mergeUsage(acc, ev.message.usage);
       else if (ev && ev.type === 'message_delta') mergeUsage(acc, ev.usage);
       else if (ev && ev.type === 'error' && onError) onError(ev);
+      else if (ev && ev.type === 'content_block_start' && ev.content_block && ev.content_block.type === 'tool_use' && onToolUse) onToolUse(ev.content_block.name);
     }
   };
+}
+
+// ---- Unbekanntes Werkzeug (Messgeraet) -----------------------------------------------------------
+// WARUM: ruft das Modell ein Werkzeug, das die Anfrage nicht anbietet, verwirft n8n den Aufruf still (createEngineRequests)
+// und fragt erneut, bis maxIterations greift; den Namen speichert n8n nirgends. Die usage-Zeile bekommt dann
+// tool_miss:"unknown_tool" und tool_miss_name. Der Name steht nur da, wenn er die Form eines eigenen Werkzeugs hat
+// (OWN_TOOL_PREFIXES / OWN_TOOL_NAMES) und als ganzes Wort im System-Prompt oder als frueherer tool_use im Verlauf vorkommt:
+// Der System-Prompt traegt auch gespeicherte Docs, ein Wort daraus (auch ein Name mit Unterstrich) koennte eine Angabe des
+// Nutzers sein. Jeder andere gueltige Name zaehlt nur als "unlisted" (ein frei erfundener bleibt so unsichtbar), eine fremde Form als "invalid". Bei "invalid" stehen nur
+// tool_miss_len (Laenge), tool_miss_chars (Marken space/colon/slash/other, sonst none) und tool_miss_near (angebotenes Werkzeug,
+// dem der Name ohne fremde Zeichen gleicht oder mit dem er beginnt, sonst none) da; der verstuemmelte Name selbst nie, auch nicht
+// gekuerzt. Kein Neu-Senden, die Antwort bleibt unveraendert. Test: llm_gateway_test (r).
+const TOOL_MISS_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+// Form der eigenen Werkzeuge (n8n-Name der ai_tool-Knoten): nur sie darf in die Mitschrift, damit nie ein Wort des Nutzers
+// dort steht. Das Gateway kann die Workflows nicht lesen; llm_gateway_test (r) gleicht die Liste mit den ai_tool-Knoten aller
+// Workflows in packages/*/workflows ab und wird rot, wenn ein Werkzeug weder ein Praefix hat noch hier steht.
+const OWN_TOOL_PREFIXES = ['tool_', 'Call_agent_'];
+const OWN_TOOL_NAMES = ['expert_panel', 'load_context', 'postgres_select', 'read_job_matches', 'read_plan', 'web_search'];
+function ownToolShape(name) {
+  return OWN_TOOL_PREFIXES.some((p) => name.startsWith(p)) || OWN_TOOL_NAMES.indexOf(name) !== -1;
+}
+function toolMissInvalid(name, offered) {
+  const marks = [];
+  if (/\s/.test(name)) marks.push('space');
+  if (name.indexOf(':') !== -1) marks.push('colon');
+  if (name.indexOf('/') !== -1) marks.push('slash');
+  if (/[^A-Za-z0-9_.\-\s:/]/.test(name)) marks.push('other');
+  const clean = name.replace(/[^A-Za-z0-9_.-]/g, '');
+  let near = '';
+  for (const o of offered) if ((clean === o || clean.startsWith(o)) && o.length > near.length) near = o;
+  return { name: 'invalid', len: name.length, chars: marks.join('+') || 'none', near: near || 'none' };
+}
+function wholeTokenIn(text, name) {
+  for (let i = text.indexOf(name); i !== -1; i = text.indexOf(name, i + 1)) {
+    if (!/[A-Za-z0-9_-]/.test(text[i - 1] || '') && !/[A-Za-z0-9_-]/.test(text[i + name.length] || '')) return true;
+  }
+  return false;
+}
+function toolMissCheck(body) {
+  const tools = Array.isArray(body.tools) ? body.tools : [];
+  if (!tools.length) return null;
+  const offered = new Set(tools.map((t) => t && t.name).filter((n) => typeof n === 'string'));
+  const sys = typeof body.system === 'string' ? body.system
+    : (Array.isArray(body.system) ? body.system.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('\n') : '');
+  const used = new Set();
+  for (const m of Array.isArray(body.messages) ? body.messages : []) {
+    if (!m || !Array.isArray(m.content)) continue;
+    for (const b of m.content) if (b && b.type === 'tool_use' && typeof b.name === 'string') used.add(b.name);
+  }
+  return (name) => {
+    if (typeof name !== 'string' || offered.has(name)) return null;
+    if (!TOOL_MISS_NAME.test(name)) return toolMissInvalid(name, offered);
+    return ownToolShape(name) && (used.has(name) || wholeTokenIn(sys, name)) ? name : 'unlisted';
+  };
+}
+function noteToolMiss(usage, check, name) {
+  if (!check || usage.tool_miss) return;
+  try {
+    const n = check(name);
+    if (!n) return;
+    usage.tool_miss = 'unknown_tool';
+    if (typeof n === 'string') { usage.tool_miss_name = n; return; }
+    usage.tool_miss_name = n.name; usage.tool_miss_len = n.len; usage.tool_miss_chars = n.chars; usage.tool_miss_near = n.near;
+  } catch (e) { diag('tool_miss_error'); }
 }
 
 // ---- Leere Router-Antwort: ein Neuversuch --------------------------------------------------------
@@ -588,7 +656,8 @@ function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
     const usage = emptyUsage();
     const isSse = String(up.headers['content-type'] || '').indexOf('text/event-stream') !== -1;
     let sseErr = null;
-    const tap = meta.measure && isSse ? sseTap(usage, (ev) => { sseErr = classifyUpstreamError(status, ev); }) : null;
+    const tap = meta.measure && isSse ? sseTap(usage, (ev) => { sseErr = classifyUpstreamError(status, ev); },
+      (name) => noteToolMiss(usage, meta.toolMiss, name)) : null;
     const jsonParts = [];
     let jsonLen = 0;
     up.on('data', (c) => {
@@ -600,7 +669,13 @@ function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
     up.on('end', () => {
       if (!held) res.end();
       if (meta.measure && !tap && jsonLen < MAX_USAGE_SCAN) {
-        try { mergeUsage(usage, JSON.parse(Buffer.concat(jsonParts).toString('utf8')).usage); }
+        try {
+          const j = JSON.parse(Buffer.concat(jsonParts).toString('utf8'));
+          mergeUsage(usage, j.usage);
+          if (status === 200 && Array.isArray(j.content)) {
+            for (const b of j.content) if (b && b.type === 'tool_use') noteToolMiss(usage, meta.toolMiss, b.name);
+          }
+        }
         catch (e) { /* kein JSON (z. B. Fehlerseite) → Nullen */ }
       }
       finish(status, usage, sseErr);
@@ -879,6 +954,7 @@ const server = http.createServer((req, res) => {
       }
     } catch (e) { diag('wf_tag_error'); forward(req, res, original, meta, null); return; }
     meta.emptyRetry = wantsEmptyRetry(meta.wf, body);
+    try { meta.toolMiss = toolMissCheck(body); } catch (e) { diag('tool_miss_error'); }
     let cached = false;
     let serial = false;
     try { cached = applyCaching(body); serial = applySerialTools(body); }

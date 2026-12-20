@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # inline_allowlist_lint.ps1 -- Keine Ausnahmeliste im Code eines Lints: Ausnahmen stehen in scripts/build/<lint>_allowlist.json
-# (Leser scripts/lib/lint_allowlist.ps1), wo scripts/ratchet_guard.ps1 jeden neuen Eintrag als Anhebung sperrt, die nur ein
-# Owner-Wort freigibt. Im Skript-Code saehe keine Sperre einen neuen Eintrag.
+# (Leser scripts/lib/lint_allowlist.ps1): Dort zeigt der Pflicht-Check rule-changes jeden neuen Eintrag in der Anfrage bei GitHub,
+# wo das Ja des Owners zaehlt. Im Skript-Code saehe ihn keine Pruefung.
 # Geprueft (Syntaxbaum, nicht Text): alle Skripte scripts/*lint*.ps1, scripts/lib/*lint*.ps1 und scripts/build/*lint*.ps1 ausser
 # Tests. Rot ist eine Zuweisung an eine Variable, deren Name eine Ausnahme nennt (allow, except, exempt, whitelist, ignore;
 # Endung Ok), wenn rechts eine Liste oder Tabelle nur aus festen Werten steht und mindestens ein Text darin vorkommt. Frei bleiben

@@ -373,7 +373,7 @@ Invoke-SandboxGit @('commit', '-q', '-m', 'vier')
 Assert-Stamp 'Lint rot: kein Stempel' $false
 
 # --- Mehrere Ziele in einem Push: prek prueft nur das erste, der Hook jedes ---------------------------------------------------
-Write-Host 'Mehrere Ziele in einem Push: jede Quelle auf angehobene Grenzen (ratchet_guard -Outgoing):'
+Write-Host 'Angehobene Grenze im Push: frei, die Anhebung zeigt rule-changes in der Anfrage bei GitHub:'
 $capOld = '{"headroom_pct":10,"files":[{"path":"a.ps1","lines":900}]}'
 Invoke-SandboxGit @('checkout', '-q', 'main')
 Write-SandboxFile 'scripts\build\size_budget.json' $capOld
@@ -384,9 +384,8 @@ Write-SandboxFile 'scripts\build\size_budget.json' ($capOld -replace '900', '970
 Invoke-SandboxGit @('commit', '-q', '-am', 'hebt')
 Add-Stamp @('-Ref', 'feat/sauber', '-DestRef', 'feat/sauber'); Add-Stamp @('-Ref', 'feat/hebt', '-DestRef', 'feat/hebt')
 Assert-Case 'Nur das saubere Ziel: frei'                 $false "$publish feat/sauber"
-Assert-Case 'Nur das Ziel mit Anhebung: gesperrt'        $true  "$publish feat/hebt"
-Assert-Case 'Zwei Ziele, das zweite hebt an: gesperrt'   $true  "$publish feat/sauber feat/hebt"
-Assert-True 'Sperre nennt die Anhebung'                  ((Get-HookOutput "$publish feat/sauber feat/hebt") -match '900 -\\u003e 970|900 -> 970')
+Assert-Case 'Nur das Ziel mit Anhebung: frei'            $false "$publish feat/hebt"
+Assert-Case 'Zwei Ziele, das zweite hebt an: frei'       $false "$publish feat/sauber feat/hebt"
 Assert-Case 'Zwei Ziele ohne Anhebung: frei'             $false "$publish feat/sauber main"
 Invoke-SandboxGit @('checkout', '-q', 'main')
 

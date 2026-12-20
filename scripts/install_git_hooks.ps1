@@ -5,7 +5,7 @@
 #
 # prek liest .pre-commit-config.yaml (die Single-Source der Durchsetzung). Stages:
 #   pre-commit  = deterministische Domaenen-Linter (doc/config/workflow/contract/catalog/fn) + Hygiene
-#   pre-merge-commit = nur ratchet_guard: ein sauberer Merge loest pre-commit nicht aus
+#   pre-merge-commit = ohne Haken (ein sauberer Merge loest pre-commit nicht aus)
 #   pre-push    = LAN/live + langsam (db_test/infra_test) + LLM-Suiten-Empfehlung
 #   post-merge/post-commit = generierte Dateien nach Merge neu bauen (post-commit nur fuer einen von Hand aufgeloesten Konflikt-Merge)
 #   commit-msg  = Conventional Commits

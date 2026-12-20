@@ -1,10 +1,10 @@
 ﻿#Requires -Version 7.6
 # release_ready.ps1 -- Waechter der Leitung gegen Zurueckhalten (eingeblendet bei jedem Zug der Leit-Session):
-#   Release bereit: Ist seit dem letzten Tag Nutzer-Sichtbares auf main, jedes Stueck davon und der Kopf des
-#     Stands vom Owner abgenommen (Vermerk abnahme) und sind ci, free-gates und genericity dort mit vollem Lauf gruen, sagt er "Release
-#     bereit: <Umfang> - dem Owner das Release vorschlagen", bis ein neuer Tag existiert. Fehlt nur die Abnahme des Kopfs, sagt er
-#     "Release fast bereit" und bittet um Vorher/Nachher des Gesamtstands. Unterbau-Aenderungen allein loesen ihn nie aus
-#     (Urteil: scripts/lib/release_ready.ps1, Pfadliste Test-UiSurfacePath wie die Abnahme-Sperre).
+#   Release bereit: Ist seit dem letzten Tag Nutzer-Sichtbares auf main, hat jedes Stueck davon das Ja des Owners am Kopf seiner
+#     Anfrage nach main (Abruf ueber Claudes App-Kennung: commits/<commit>/pulls, pulls/<n>/reviews) und sind ci, free-gates und
+#     genericity dort mit vollem Lauf gruen, sagt er "Release bereit: <Umfang> - dem Owner das Release vorschlagen, mit Vorher/Nachher
+#     des Gesamtstands auf derselben Karte", bis ein neuer Tag existiert. Unterbau-Aenderungen allein loesen ihn nie aus
+#     (Urteil: scripts/lib/release_ready.ps1, Pfadliste Test-UiSurfacePath).
 #   Push-bereit: je lokalem Branch, dessen Kopf origin nicht kennt und dessen Datenschutz-Stempel fuer sein eigenes Ziel gilt
 #     (scripts/privacy_outgoing.ps1 -Check), eine Zeile "Push-bereit, noch nicht auf origin: <branch> @ <hash>".
 # -Hook: Einblendung (UserPromptSubmit) nur in der Leit-Session, still in jeder anderen und bei Fehlern. Zeigt den Stand aus
@@ -12,8 +12,7 @@
 #   (Stempel-Pruefung und GitHub-Abruf dauern Sekunden, der Zug wartet nicht darauf).
 # -Refresh: rechnet neu (mit git fetch) und schreibt den Zwischenspeicher.
 #
-# Stand: origin/main (dort zaehlt die Abnahme des zweiten Elters eines Merge-Kopfs, und fehlende Laeufe nennt er als Handstart
-#   scripts/dev/workflow_run.ps1).
+# Stand: origin/main (fehlende Laeufe nennt er als Handstart scripts/dev/workflow_run.ps1).
 # Usage:  .\scripts\dev\release_ready.ps1 [-NoFetch]
 #         .\scripts\dev\release_ready.ps1 -Hook [-MaxAgeMin 10]
 # Exit (ohne -Hook/-Refresh): 0 release-bereit, 1 nicht (Gruende in der Ausgabe), 2 nicht entschieden (kein Tag,
@@ -32,6 +31,7 @@ if ($Hook) {
 }
 . (Join-Path $PSScriptRoot '..\lib\release_ready.ps1')
 . (Join-Path $PSScriptRoot '..\lib\github_runs.ps1')
+. (Join-Path $PSScriptRoot '..\lib\github_app_cli.ps1')
 
 $u8 = [System.Text.UTF8Encoding]::new($false)
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -42,6 +42,29 @@ $refreshLock = Join-Path $mainRoot '.local\release_ready_refresh.lock'
 
 function Invoke-Git([string[]]$GitArgs) {
     $o = (& git -C $repo @GitArgs 2>$null); if ($LASTEXITCODE -ne 0) { return $null }; return $o
+}
+
+# GET ueber Claudes App-Kennung; wirft mit Pfad und Status, nie mit der GitHub-Meldung (sie kann Kopfzeilen tragen).
+$script:ghSlug = ''; $script:ghToken = ''
+function Get-ReleaseApi([string]$Path) {
+    if (-not $script:ghToken) {
+        try { $script:ghSlug = Get-GitHubRepoSlug $repo; $script:ghToken = Get-CliGitHubAppToken $script:ghSlug '' '' }
+        catch { throw 'kein Zugang ueber Claudes App-Kennung (Repo-Name oder Token nicht lesbar)' }
+    }
+    try { return (& $script:GitHubAppCliRest 'GET' "https://api.github.com/repos/$($script:ghSlug)/$Path" $script:ghToken $null) }
+    catch {
+        $code = Get-CliHttpStatus $_
+        throw "GitHub liefert $($Path -replace '\?.*$', '') nicht$(if ($code) { " (HTTP $code)" } else { ' (keine Antwort)' })"
+    }
+}
+function Get-ReleaseApiPages([string]$Path) {
+    $all = [System.Collections.Generic.List[object]]::new()
+    for ($page = 1; $page -le 10; $page++) {
+        $items = @((Get-ReleaseApi "${Path}?per_page=100&page=$page") | ForEach-Object { $_ })
+        foreach ($i in $items) { $all.Add($i) }
+        if ($items.Count -lt 100) { break }
+    }
+    return , $all.ToArray()
 }
 
 # Rueckgabe: @{ Decided; Ready; Line; Reasons }.
@@ -66,12 +89,10 @@ function Get-CurrentReadiness {
         $verdicts = @{}; foreach ($k in $full.Keys) { $verdicts[$k] = "$($full[$k].verdict)" }
     } catch { return @{ Decided = $false; Reasons = @("GitHub nicht abrufbar: $($_.Exception.Message)") } }
 
-    $root = $mainRoot
-    $tov = ${function:Test-OwnerVermerk}   # Verweis: ein GetNewClosure-Block saehe die Funktion dieses Skripts nicht
-    # Auf main ist der Kopf der Merge-Commit der Anfrage; abgenommen wurde dessen zweiter Elter (der Kopf des Zweigs der Anfrage).
-    $tipAlt = ([string](Invoke-Git @('rev-parse', '--verify', '--quiet', "$tip^2"))).Trim()
-    $has = { param($art, $r) (& $tov $root $art $r) -or ($tipAlt -and $art -eq 'abnahme' -and $r -eq $tip -and (& $tov $root $art $tipAlt)) }.GetNewClosure()
-    $res = Get-ReleaseReadiness $items $verdicts $has "$tag ($ref)" $tip
+    # Abgenommen wird mit dem Ja des Owners (Besitzer des Repos) am Kopf der Anfrage, die den Commit nach main brachte.
+    try { $script:releaseOwner = (Get-GitHubRepoSlug $repo).Split('/')[0] } catch { return @{ Decided = $false; Reasons = @("Repo-Name nicht lesbar: $($_.Exception.Message)") } }
+    $has = { param($item) Get-ReleaseApprovalState $item @(Get-ReleaseApiPages "commits/$($item.Commit)/pulls") { param($n) Get-ReleaseApiPages "pulls/$n/reviews" } $script:releaseOwner }
+    $res = Get-ReleaseReadiness $items $verdicts $has "$tag ($ref)"
     return @{ Decided = $true; Ready = $res.Ready; Line = $res.Line; Reasons = @($res.Reasons) }
 }
 

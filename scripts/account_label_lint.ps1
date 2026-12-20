@@ -20,7 +20,7 @@
 #   settlement_name, ...) -> rot; ein Label-Key aus der Konto-Vokabel muss einen Ausdruck mit "label" lesen.
 #   Bedingungen (-If "...") zaehlen nicht.
 # Ausnahmen: scripts/build/account_label_allowlist.json (scripts/lib/lint_allowlist.ps1, Form {name, reason}; neue Eintraege
-#   deckt der Owner-Vermerk von scripts/ratchet_guard.ps1). Listen: "sql" und "workflow" (dauerhaft, mit Grund),
+#   zeigt rule-changes in der Anfrage bei GitHub, das Ja des Owners gibt sie frei). Listen: "sql" und "workflow" (dauerhaft, mit Grund),
 #   "followup" (Stelle mit beschlossenem Folgeplan: Mini-App, Monats-Check-Welle, Datei einer anderen Session; Treffer
 #   werden gemeldet, nicht als Fehler gezaehlt). Name =
 #   "<pfad>|<fn oder Datei>|<Ausdruck>". Ein Eintrag ohne Treffer ist rot (Liste schrumpft nur).

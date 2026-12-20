@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # rule_guards_test.ps1 -- Sperren aus scripts/lib/rule_guards.ps1 und Vermerke aus scripts/lib/owner_vermerk.ps1: jede Regel
 # sperrt ihren Fall und laesst die Gegenprobe durch. Pruef-Funktionen mit Attrappen-Abfragen, Invoke-RuleGuards und
-# scripts/dev/owner_vermerk.ps1 gegen ein Wegwerf-Repo; Anfrage-Daten (R1, R13) kommen aus einer Attrappe der App. Kein Docker, kein Netz.
+# scripts/dev/owner_vermerk.ps1 gegen ein Wegwerf-Repo; Anfrage-Daten (R13) kommen aus einer Attrappe der App. Kein Docker, kein Netz.
 # Usage: .\scripts\dev\rule_guards_test.ps1    Exit-Code = Anzahl Fehlschlaege.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -152,62 +152,13 @@ $approved["push|$('b' * 40)"] = $true
 Passes 'main mit Vermerk' (Test-ProtectedPushRule 'git push origin main' $resolve $isTag $onFeat $has)
 Blocks 'Vermerk fuer anderen Stand zaehlt nicht' (Test-ProtectedPushRule 'git push origin HEAD:main' $resolve $isTag $onFeat $has) 'PUSH-SPERRE'
 
-Write-Host '(5) Merge mit Oberflaechen-Aenderung nur mit Owner-Abnahme'
-$files = @{ 'feat/ui' = @('packages/finance/locales/de.json', 'scripts/x.ps1'); 'feat/db' = @('packages/finance/db/migrations/R__fn_x.sql') }  # lint-ignore: erfundener Pfad im Wegwerf-Repo
-$changed = { param($base, $rev) $files[$rev] }.GetNewClosure()
-$hashOf['feat/ui'] = 'e' * 40; $hashOf['feat/db'] = 'f' * 40
-$onRel = { 'rel/s5-2026-12' }
-Blocks 'Merge UI nach main mit -m' (Test-MergeAbnahmeRule 'git merge --no-ff feat/ui -m "Merge"' $onMain $resolve $changed $has) 'noch nicht abgenommen'
-Blocks 'Meldung nennt Datei und Aufruf' (Test-MergeAbnahmeRule 'git merge feat/ui' $onMain $resolve $changed $has) 'locales/de.json'
-Blocks 'signierter Merge (-S)' (Test-MergeAbnahmeRule 'git merge -S feat/ui' $onMain $resolve $changed $has) 'ABNAHME-SPERRE'
-Blocks 'Merge UI nach main' (Test-MergeAbnahmeRule 'git merge feat/ui' $onMain $resolve $changed $has) 'ABNAHME-SPERRE'
-Blocks 'Merge UI nach master' (Test-MergeAbnahmeRule 'git merge feat/ui' { 'master' } $resolve $changed $has) 'ABNAHME-SPERRE'
-Passes 'Merge UI in einen anderen Zweig mit Schraegstrich' (Test-MergeAbnahmeRule 'git merge feat/ui' $onRel $resolve $changed $has)
-$hashOf['origin/feat/ui'] = '1' * 40; $files['origin/feat/ui'] = $files['feat/ui']
-$cfiles = { param($rev) if ($rev -like '*ui*') { @('packages/core/build/app/index.html') } else { @('scripts/y.ps1') } }  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+Write-Host '(5) Merge eines Stands mit Nutzer-Oberflaeche: kein Abnahme-Vermerk (Abnahme = Ja des Owners bei GitHub)'
+Assert 'die Abnahme-Sperre (R1) gibt es nicht mehr' (-not (Get-Command Test-MergeAbnahmeRule -ErrorAction SilentlyContinue))
 $prs = @{ '12' = @{ Base = 'main'; HeadOid = '2' * 40; Files = @('docs/site/content/x.md') }; '13' = @{ Base = 'feat/x'; HeadOid = '3' * 40; Files = @('docs/site/content/x.md') } }  # lint-ignore: erfundene Pfade
 $pr = { param($s) $prs[$s] }.GetNewClosure()
-Blocks 'pull in main' (Test-MergeAbnahmeRule 'git pull origin feat/ui' $onMain $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
-Blocks 'pull mit unbekanntem Stand' (Test-MergeAbnahmeRule 'git pull origin gibts-nicht' $onMain $resolve $changed $has $cfiles $pr) 'nicht pruefbar'
-Passes 'pull im Arbeits-Branch' (Test-MergeAbnahmeRule 'git pull origin feat/ui' $onFeat $resolve $changed $has $cfiles $pr)
-Blocks 'cherry-pick in main' (Test-MergeAbnahmeRule 'git cherry-pick feat/ui' $onMain $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
-Blocks 'cherry-pick-Bereich in main' (Test-MergeAbnahmeRule 'git cherry-pick main..feat/ui' $onMain $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
-Passes 'cherry-pick ohne Oberflaeche' (Test-MergeAbnahmeRule 'git cherry-pick feat/db' $onMain $resolve $changed $has $cfiles $pr)
-Passes 'cherry-pick --continue' (Test-MergeAbnahmeRule 'git cherry-pick --continue' $onMain $resolve $changed $has $cfiles $pr)
-Blocks 'rebase von main auf UI-Stand' (Test-MergeAbnahmeRule 'git rebase feat/ui' $onMain $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
-Blocks 'rebase mit Ziel-Branch main' (Test-MergeAbnahmeRule 'git rebase feat/ui main' $onFeat $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
-Passes 'rebase des Arbeits-Branch' (Test-MergeAbnahmeRule 'git rebase feat/ui' $onFeat $resolve $changed $has $cfiles $pr)
-Blocks 'gh pr merge nach main' (Test-MergeAbnahmeRule 'gh pr merge 12 --squash' $onFeat $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
-Passes 'gh pr merge in Arbeits-Branch' (Test-MergeAbnahmeRule 'gh pr merge 13' $onFeat $resolve $changed $has $cfiles $pr)
-Blocks 'gh pr merge nicht lesbar' (Test-MergeAbnahmeRule 'gh pr merge 99' $onFeat $resolve $changed $has $cfiles $pr) 'nicht pruefbar'
-Passes 'gh pr merge --disable-auto bringt nichts hinein' (Test-MergeAbnahmeRule 'gh pr merge 99 --disable-auto' $onFeat $resolve $changed $has $cfiles $pr)
-$approved["abnahme|$('2' * 40)"] = $true
-Passes 'gh pr merge mit Abnahme' (Test-MergeAbnahmeRule 'gh pr merge 12' $onFeat $resolve $changed $has $cfiles $pr)
-# scripts/dev/pr_merge.ps1 spielt ueber die App nach main ein: wie gh pr merge (Ziel, Kopf und Dateien aus der Anfrage); -Check liest nur.
 $prs['24'] = @{ Base = 'main'; HeadOid = '4' * 40; Files = @('docs/site/content/x.md') }  # lint-ignore: erfundener Pfad
 $prs['25'] = @{ Base = 'main'; HeadOid = '5' * 40; Files = @('scripts/y.ps1') }  # lint-ignore: erfundener Pfad
 $pmH = '4' * 40
-Blocks 'pr_merge.ps1 nach main ohne Abnahme' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $pmH" $onFeat $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE: Owner hat PR 24'
-Blocks 'pr_merge.ps1 ueber pwsh -File' (Test-MergeAbnahmeRule "pwsh -NoProfile -File scripts/dev/pr_merge.ps1 -Pr 24 -Head $pmH" $onFeat $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE: Owner hat PR 24'
-Blocks 'pr_merge.ps1 mit Kurzform -P und Stellung' (Test-MergeAbnahmeRule "& .\scripts\dev\pr_merge.ps1 24 $pmH" $onFeat $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE: Owner hat PR 24'
-Blocks 'pr_merge.ps1 ohne -Pr' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Head $pmH" $onFeat $resolve $changed $has $cfiles $pr) 'nicht pruefbar'
-Blocks 'pr_merge.ps1 Anfrage nicht lesbar' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Pr 99 -Head $pmH" $onFeat $resolve $changed $has $cfiles $pr) 'nicht pruefbar'
-Blocks 'pr_merge.ps1 mit Variable' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Pr `$n -Head $pmH" $onFeat $resolve $changed $has $cfiles $pr) 'nicht pruefbar'
-Blocks 'pr_merge.ps1 ueber Invoke-Expression' (Test-MergeAbnahmeRule "Invoke-Expression '.\scripts\dev\pr_merge.ps1 -Pr 24 -Head $pmH'" $onFeat $resolve $changed $has $cfiles $pr) 'Edit-Werkzeug'
-Blocks 'pr_merge.ps1 ueber Start-Process' (Test-MergeAbnahmeRule "Start-Process pwsh -ArgumentList '-File scripts/dev/pr_merge.ps1 -Pr 24'" $onFeat $resolve $changed $has $cfiles $pr) 'ABNAHME-SPERRE'
-Passes 'pr_merge.ps1 ohne Oberflaeche' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Pr 25 -Head $('5' * 40)" $onFeat $resolve $changed $has $cfiles $pr)
-Passes 'pr_merge.ps1 -Check liest nur' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $pmH -Check" $onFeat $resolve $changed $has $cfiles $pr)
-Passes 'pr_merge.ps1 lesen' (Test-MergeAbnahmeRule 'Get-Content scripts\dev\pr_merge.ps1; Select-String -Path scripts\dev\pr_merge.ps1 -Pattern Pr' $onFeat $resolve $changed $has $cfiles $pr)
-Passes 'pr_merge.ps1 im Commit-Text' (Test-MergeAbnahmeRule 'git commit -m "feat: scripts/dev/pr_merge.ps1 -Pr 24"' $onFeat $resolve $changed $has $cfiles $pr)
-Passes 'anderes Skript' (Test-MergeAbnahmeRule '.\scripts\dev\sprint_merge_check.ps1 -Sprint s5 -Package a' $onFeat $resolve $changed $has $cfiles $pr)
-$approved["abnahme|$pmH"] = $true
-Passes 'pr_merge.ps1 mit Abnahme' (Test-MergeAbnahmeRule ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $pmH" $onFeat $resolve $changed $has $cfiles $pr)
-Blocks 'Dateiliste wirft: gesperrt statt frei' (Test-MergeAbnahmeRule 'git merge feat/ui' $onMain $resolve { throw 'git diff: Exit 128' } $has) 'nicht lesbar'
-Passes 'Merge ohne Oberflaeche' (Test-MergeAbnahmeRule 'git merge feat/db' $onMain $resolve $changed $has)
-Passes 'Merge in Arbeits-Branch' (Test-MergeAbnahmeRule 'git merge feat/ui' $onFeat $resolve $changed $has)
-Passes 'merge --abort' (Test-MergeAbnahmeRule 'git merge --abort' $onMain $resolve $changed $has)
-$approved["abnahme|$('e' * 40)"] = $true
-Passes 'Merge mit Abnahme' (Test-MergeAbnahmeRule 'git merge feat/ui' $onMain $resolve $changed $has)
 
 Write-Host '(5b) Einspielen nach main nur ueber pr_merge.ps1 mit Beleg fuer genau den Kopf (R13)'
 $recs = @{}
@@ -239,7 +190,7 @@ Blocks 'gh pr merge, Anfrage nicht lesbar' (Main 'gh pr merge 99') 'EINSPIEL-SPE
 Blocks 'gh pr merge --auto, Anfrage nicht lesbar' (Main 'gh pr merge 99 --auto') '--auto'
 Passes 'gh pr merge --disable-auto schaltet nur ab' (Main 'gh pr merge 12 --disable-auto')
 Passes 'gh pr merge in einen Arbeits-Branch' (Main 'gh pr merge 13')
-Passes 'lokales git merge in main: Sache von R1 und R12b' (Main 'git merge feat/db')
+Passes 'lokales git merge in main: Sache von R12b' (Main 'git merge feat/db')
 Passes 'normaler Befehl' (Main 'git commit -F msg.txt')
 
 Write-Host '(5c) sprint_merge.ps1 (Anfrage vorbereiten) nur durch die Leitung; Aufrufe werden sicher gelesen'
@@ -349,34 +300,27 @@ try {
     Invoke-SandboxGit @('checkout', '-q', 'main')
     $writer = Join-Path $PSScriptRoot 'owner_vermerk.ps1'
 
-    $r = Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox
-    Blocks 'echter Merge ohne Vermerk' $r 'ABNAHME-SPERRE'
-    & pwsh -NoProfile -File $writer -Art abnahme -Ref feat/ui -MainRoot $sandbox -Wortlaut '  ' | Out-Null
+    Passes 'echter Merge eines Stands mit Nutzer-Oberflaeche in main: frei (den Push sperrt R12b)' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox)
+    Passes 'echter cherry-pick eines Stands mit Nutzer-Oberflaeche in main: frei' (Invoke-RuleGuards 'git cherry-pick feat/ui' $sandbox 'local_a' $sandbox)
+    & pwsh -NoProfile -File $writer -Art push -Ref feat/ui -MainRoot $sandbox -Wortlaut '  ' | Out-Null
     Assert 'Vermerk ohne Wortlaut abgelehnt' ($LASTEXITCODE -eq 1)
-    Assert 'kein Vermerk geschrieben' (-not (Test-OwnerVermerk $sandbox 'abnahme' $tip))
-    & pwsh -NoProfile -File $writer -Art abnahme -Ref feat/x-gibts-nicht -MainRoot $sandbox -Wortlaut 'ja' | Out-Null
+    Assert 'kein Vermerk geschrieben' (-not (Test-OwnerVermerk $sandbox 'push' $tip))
+    & pwsh -NoProfile -File $writer -Art push -Ref feat/x-gibts-nicht -MainRoot $sandbox -Wortlaut 'ja' | Out-Null
     Assert 'unbekannter Branch abgelehnt' ($LASTEXITCODE -eq 1)
-    & pwsh -NoProfile -File $writer -Art abnahme -Ref feat/ui -MainRoot $sandbox -Wortlaut 'ja, so mergen' -Datum '2026-12-01 10:00' | Out-Null
-    Assert 'Vermerk geschrieben' ($LASTEXITCODE -eq 0 -and (Test-OwnerVermerk $sandbox 'abnahme' $tip))
+    & pwsh -NoProfile -File $writer -Art push -Ref feat/ui -MainRoot $sandbox -Wortlaut 'ja, so pushen' -Datum '2026-12-01 10:00' | Out-Null
+    Assert 'Vermerk geschrieben' ($LASTEXITCODE -eq 0 -and (Test-OwnerVermerk $sandbox 'push' $tip))
     # Fremde -Session nur im Testbetrieb: ohne -MainRoot und gegen das echte Repo Exit 2 (nur -List, liest), im Wegwerf-Repo frei.
     $foreignSession = if ("$env:CLAUDE_CODE_HOST_SESSION_ID" -ceq 'local_fremd') { 'local_fremd2' } else { 'local_fremd' }
     $o = & pwsh -NoProfile -File $writer -List -Session $foreignSession 2>&1 | Out-String
     Assert 'Vermerk mit fremder -Session ohne -MainRoot: Exit 2' ($LASTEXITCODE -eq 2 -and $o -match '-Session abgelehnt: Die eigene Kennung kommt aus der Umgebung')
     & pwsh -NoProfile -File $writer -List -Session $foreignSession -MainRoot (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path *> $null
     Assert 'Vermerk mit fremder -Session gegen das echte Repo: Exit 2' ($LASTEXITCODE -eq 2)
-    & pwsh -NoProfile -File $writer -Art abnahme -Ref feat/ui -MainRoot $sandbox -Wortlaut 'ja, so mergen' -Session $foreignSession -Datum '2026-12-01 10:00' | Out-Null
+    & pwsh -NoProfile -File $writer -Art push -Ref feat/ui -MainRoot $sandbox -Wortlaut 'ja, so pushen' -Session $foreignSession -Datum '2026-12-01 10:00' | Out-Null
     Assert 'Vermerk mit fremder -Session im Wegwerf-Repo: frei' ($LASTEXITCODE -eq 0)
-    Passes 'echter Merge mit Abnahme in main (lokal; den Push sperrt R12b)' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox)
-    & pwsh -NoProfile -File $writer -Art merge-ungeprueft -Ref feat/ui -MainRoot $sandbox -Wortlaut 'ja' *> $null
-    Assert 'Vermerk-Art merge-ungeprueft gibt es nicht mehr' ($LASTEXITCODE -ne 0 -and -not (Test-OwnerVermerk $sandbox 'merge-ungeprueft' $tip))
-    Invoke-SandboxGit @('checkout', '-q', 'feat/ui')
-    Write-SandboxFile 'packages/demo/locales/de.json' "{`"a`":1}`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'mehr text')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
-    Invoke-SandboxGit @('checkout', '-q', 'main')
-    Blocks 'neuer Stand braucht neue Abnahme' (Invoke-RuleGuards 'git merge feat/ui' $sandbox 'local_a' $sandbox) 'ABNAHME-SPERRE'
-    Blocks 'echter cherry-pick ohne Abnahme' (Invoke-RuleGuards 'git cherry-pick feat/ui' $sandbox 'local_a' $sandbox) 'ABNAHME-SPERRE'
-    Blocks 'echter Merge nach main: Dateiliste nicht lesbar ist nie frei' (Invoke-RuleGuards 'git merge gibts-nicht' $sandbox 'local_a' $sandbox) 'nicht lesbar'
-    & pwsh -NoProfile -File $writer -Art decke -Ref 'ohne-raute' -MainRoot $sandbox -Wortlaut 'ja' | Out-Null
-    Assert 'decke ohne Datei#Eintrag abgelehnt' ($LASTEXITCODE -eq 1)
+    foreach ($gone in 'merge-ungeprueft', 'abnahme', 'decke') {
+        & pwsh -NoProfile -File $writer -Art $gone -Ref feat/ui -MainRoot $sandbox -Wortlaut 'ja' *> $null
+        Assert "Vermerk-Art $gone gibt es nicht mehr" ($LASTEXITCODE -ne 0 -and -not (Test-OwnerVermerk $sandbox $gone $tip))
+    }
     Blocks 'echter Push main' (Invoke-RuleGuards 'git push origin main' $sandbox 'local_a' $sandbox) 'PUSH-SPERRE'
 
     # Anmeldung der Leitung wie scripts/lib/sprint_start.ps1 (Register-SprintLead) sie schreibt.
@@ -400,39 +344,7 @@ try {
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
 }
 
-Write-Host '(7b) Ordner des Befehls: Merge in einem anderen Worktree (dort master)'
-$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-Clear-GitEnvironment
-$sb2 = Join-Path ([System.IO.Path]::GetTempPath()) ("rule_guards_wt_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
-try {
-    New-Item -ItemType Directory -Force -Path $sb2 | Out-Null
-    $sandbox = $sb2   # Invoke-SandboxGit/Write-SandboxFile arbeiten in $sandbox des Aufrufers
-    Initialize-GitSandbox $sb2
-    Invoke-SandboxGit @('config', 'user.email', 'test@example.test'); Invoke-SandboxGit @('config', 'user.name', 'Test')
-    Write-SandboxFile 'README.md' "x`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'base')
-    Invoke-SandboxGit @('branch', '-M', 'main'); Invoke-SandboxGit @('checkout', '-q', '-b', 'master')
-    Write-SandboxFile 'packages/demo/locales/de.json' "{}`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'ui, schon abgenommen')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
-    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/x')
-    Write-SandboxFile 'scripts/x.ps1' "x`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'nur Skript')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
-    Invoke-SandboxGit @('checkout', '-q', 'master'); Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/y')
-    Write-SandboxFile 'packages/demo/locales/fr.json' "{}`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'neue UI-Datei')  # lint-ignore: erfundener Pfad im Wegwerf-Repo
-    Invoke-SandboxGit @('checkout', '-q', 'main')
-    $wt = Join-Path $sb2 '.claude\worktrees\rel-wt'
-    Invoke-SandboxGit @('worktree', 'add', '-q', $wt, 'master')
-    Passes 'Set-Location in den Worktree, Merge ohne neue UI-Datei: still' (Invoke-RuleGuards "Set-Location $wt; git merge --no-ff feat/x" $sb2 'local_a' $sb2)
-    Passes 'cd in den Worktree, Merge ohne neue UI-Datei: still' (Invoke-RuleGuards "cd $wt && git merge --no-ff feat/x" $sb2 'local_a' $sb2)
-    Passes 'git -C Worktree, Merge ohne neue UI-Datei: still' (Invoke-RuleGuards "git -C $wt merge --no-ff feat/x" $sb2 'local_a' $sb2)
-    Passes 'Session-Ordner ist der Worktree selbst: still' (Invoke-RuleGuards 'git merge --no-ff feat/x' $wt 'local_a' $sb2)
-    Blocks 'dasselbe in main (kein Ordnerwechsel): geerbte UI-Datei zaehlt, bleibt gesperrt' (Invoke-RuleGuards 'git merge --no-ff feat/x' $sb2 'local_a' $sb2) 'ABNAHME-SPERRE'
-    Blocks 'Worktree: eine echte neue UI-Datei blockt weiter' (Invoke-RuleGuards "Set-Location $wt; git merge --no-ff feat/y" $sb2 'local_a' $sb2) 'ABNAHME-SPERRE'
-    Blocks 'git -C Worktree: eine echte neue UI-Datei blockt weiter' (Invoke-RuleGuards "git -C $wt merge --no-ff feat/y" $sb2 'local_a' $sb2) 'ABNAHME-SPERRE'
-    Blocks 'Ordner, den es nicht gibt: Standard (Arbeitsordner), nicht weniger streng' (Invoke-RuleGuards "Set-Location $(Join-Path $sb2 'gibt-es-nicht'); git merge --no-ff feat/x" $sb2 'local_a' $sb2) 'ABNAHME-SPERRE'
-} finally {
-    $ErrorActionPreference = $prevEap
-    if (Test-Path $sb2) { & git -C $sb2 worktree prune 2>$null; Remove-Item -Recurse -Force $sb2 -ErrorAction SilentlyContinue }
-}
-
-Write-Host '(7c) Anfrage-Daten der Merge-Sperre ueber die App (kein gh, Abruf scheitert = gesperrt)'
+Write-Host '(7c) Anfrage-Daten der Einspiel-Sperre ueber die App (kein gh, Abruf scheitert = gesperrt)'
 # Attrappe statt GitHub (ueberdeckt Invoke-GitHubRepoApi aus github_runs.ps1): Pfad -> Antwort oder Skriptblock; unbekannt = 404-Wurf.
 $script:fakeApi = @{}; $script:apiCalls = [System.Collections.Generic.List[string]]::new()
 function Invoke-GitHubRepoApi([string]$PathAndQuery) {
@@ -509,14 +421,14 @@ try {
     $env:PATH = $ghDir + [System.IO.Path]::PathSeparator + $env:PATH
     $script:fakeApi = @{}
     $r = Invoke-RuleGuards 'gh pr merge 12 --squash' $sb3 'local_a' $sb3
-    Blocks 'Abruf scheitert: gesperrt mit "nicht pruefbar"' $r 'nicht pruefbar'
+    Blocks 'Abruf scheitert: zaehlt als main, gesperrt (R13)' $r 'EINSPIEL-SPERRE'
     Assert 'die Sperre ruft kein gh' (-not (Test-Path $ghLog))
     Set-FakePr '12' 'feat/x' $h40 @('scripts/y.ps1')  # lint-ignore: erfundener Pfad
     Passes 'Abruf gelingt, Ziel Arbeits-Branch, keine UI-Datei: frei' (Invoke-RuleGuards 'gh pr merge 12 --squash' $sb3 'local_a' $sb3)
     Assert 'gh auch dann nicht gerufen' (-not (Test-Path $ghLog))
     Set-FakePr '12' 'main' $h40 @('packages/demo/locales/de.json')  # lint-ignore: erfundener Pfad
-    Blocks 'UI-Datei nach main ohne Vermerk: ABNAHME-SPERRE wie bisher' (Invoke-RuleGuards 'gh pr merge 12' $sb3 'local_a' $sb3) 'ABNAHME-SPERRE'
-    Blocks 'ohne Nummer: gesperrt (nicht pruefbar)' (Invoke-RuleGuards 'gh pr merge --auto' $sb3 'local_a' $sb3) 'nicht pruefbar'
+    Blocks 'gh pr merge nach main mit UI-Datei: weiter gesperrt (R13)' (Invoke-RuleGuards 'gh pr merge 12' $sb3 'local_a' $sb3) 'EINSPIEL-SPERRE'
+    Blocks 'ohne Nummer: gesperrt (R13)' (Invoke-RuleGuards 'gh pr merge --auto' $sb3 'local_a' $sb3) '--auto'
     # Einspiel-Sperre (R13) durch das Tor: Beleg im Haupt-Checkout des Wegwerf-Repos, Anfrage-Daten aus der Attrappe der App.
     Set-FakePr '24' 'main' $h40 @('scripts/y.ps1')  # lint-ignore: erfundener Pfad
     Blocks 'pr_merge.ps1 nach main ohne Beleg' (Invoke-RuleGuards ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $h40" $sb3 'local_a' $sb3) 'fehlt der Beleg'
@@ -529,7 +441,9 @@ try {
     Passes 'gh pr merge --disable-auto: frei' (Invoke-RuleGuards 'gh pr merge 24 --disable-auto' $sb3 'local_a' $sb3)
     Assert 'gh auch bei der Einspiel-Sperre nicht gerufen' (-not (Test-Path $ghLog))
     $script:fakeApi = @{}
-    Blocks 'pr_merge.ps1: Anfrage nicht abrufbar -> gesperrt' (Invoke-RuleGuards ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $h40" $sb3 'local_a' $sb3) 'nicht pruefbar'
+    # Ohne R1: Eine nicht abrufbare Anfrage zaehlt als main; mit Beleg fuer genau diesen Kopf frei, pr_merge.ps1 prueft das Ja selbst.
+    Passes 'pr_merge.ps1: Anfrage nicht abrufbar, Beleg fuer genau diesen Kopf: frei' (Invoke-RuleGuards ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $h40" $sb3 'local_a' $sb3)
+    Blocks 'pr_merge.ps1: Anfrage nicht abrufbar, ohne Beleg: gesperrt' (Invoke-RuleGuards ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $('c' * 40)" $sb3 'local_a' $sb3) 'fehlt der Beleg'
 } finally {
     $env:PATH = $prevPath
     if (Test-Path $sb3) { Remove-Item -Recurse -Force $sb3 -ErrorAction SilentlyContinue }

@@ -3,13 +3,12 @@
 # lib/guard_dispatch.ps1 (scripts/lib/hook_runner.ps1; die anderen Waechter sind stumme Attrappen, es entscheidet nur dieser):
 # jede Charta-Sperre fuer Shell-Befehle sperrt ihren Fall und laesst die Gegenprobe durch. Die Regeln selbst prueft
 # scripts/dev/rule_guards_test.ps1 ausfuehrlich; hier zaehlt der Weg vom Tool-Aufruf bis zum deny. Wegwerf-Repo, kein Netz (die Anfrage-Daten
-# der Sperren R1 und R13 liefert eine Attrappe von github_runs.ps1 aus fake_pr.json).
+# der Sperre R13 liefert eine Attrappe von github_runs.ps1 aus fake_pr.json).
 # Usage:  .\scripts\dev\owner_rules_hook_test.ps1    Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\hook_runner.ps1')
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
-. (Join-Path $PSScriptRoot '..\lib\owner_vermerk.ps1')
 . (Join-Path $PSScriptRoot '..\lib\merge_record.ps1')
 $sandbox = Join-Path $env:TEMP ('owner_rules_hook_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $failed = 0
@@ -69,17 +68,14 @@ function Get-PullRequestInfo([string]$Selector) {
     Test-Case 'Leitung pusht aus lead-push: frei' $false 'git push origin feat/ui' -Cwd $leadPush
     Test-Case 'Leitung pusht main ohne Vermerk: gesperrt' $true 'git push origin main' -Cwd $leadPush
 
-    Write-Host '(3) Abnahme vor Merge nach main'
-    Test-Case 'Merge mit Nutzer-Text ohne Abnahme: gesperrt' $true 'git merge feat/ui' -Contains 'ABNAHME-SPERRE'
-    $vp = Get-OwnerVermerkPath $sandbox 'abnahme' $uiHead
-    New-Item -ItemType Directory -Force (Split-Path $vp) | Out-Null
-    [System.IO.File]::WriteAllText($vp, "Art: abnahme`nRef: $uiHead`nWortlaut: ja, passt`n")
-    Test-Case 'lokaler Merge mit Abnahme: frei (Gegenprobe; den Push sperrt R12b)' $false 'git merge feat/ui'
+    Write-Host '(3) Merge nach main: keine Abnahme-Sperre mehr (Abnahme = Ja des Owners bei GitHub)'
+    Test-Case 'lokaler Merge mit Nutzer-Text ohne Vermerk: frei (den Push sperrt R12b)' $false 'git merge feat/ui'
 
     Write-Host '(3b) Einspielen nach main nur ueber pr_merge.ps1 mit Beleg fuer genau den Kopf'
     [System.IO.File]::WriteAllText($fakePr, (@{ number = 7; base = 'main'; head = $uiHead; files = @('packages/core/locales/de.json') } | ConvertTo-Json))
     $pm = ".\scripts\dev\pr_merge.ps1 -Pr 7 -Head $uiHead"
-    Test-Case 'pr_merge.ps1 mit Abnahme, ohne Beleg: gesperrt' $true $pm -Contains 'fehlt der Beleg'
+    Test-Case 'gh pr merge nach main mit Nutzer-Text: weiter gesperrt (R13)' $true 'gh pr merge 7' -Contains 'EINSPIEL-SPERRE'
+    Test-Case 'pr_merge.ps1 ohne Beleg: gesperrt' $true $pm -Contains 'fehlt der Beleg'
     $other = 'c' * 40
     $rec = Get-MergeRecordPath $sandbox 's1' 'p1' $other
     New-Item -ItemType Directory -Force (Split-Path $rec) | Out-Null
@@ -87,7 +83,7 @@ function Get-PullRequestInfo([string]$Selector) {
     Test-Case 'pr_merge.ps1 mit Beleg fuer einen anderen Kopf: gesperrt' $true $pm -Contains 'EINSPIEL-SPERRE'
     $rec = Get-MergeRecordPath $sandbox 's1' 'p1' $uiHead
     [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's1' 'p1' 'feat/ui' $uiHead '2026-01-01T10:00:00Z' 'main' ('b' * 40)))
-    Test-Case 'pr_merge.ps1 mit Abnahme und Beleg: frei (Gegenprobe)' $false $pm
+    Test-Case 'pr_merge.ps1 mit Beleg: frei (Gegenprobe)' $false $pm
     Test-Case 'gh pr merge mit Beleg und --match-head-commit: gesperrt' $true "gh pr merge 7 --match-head-commit $uiHead" -Contains 'auch mit Beleg'
     Test-Case 'gh pr merge --auto mit Beleg: gesperrt' $true 'gh pr merge 7 --auto' -Contains '--auto'
     Test-Case 'gh pr merge --disable-auto: frei' $false 'gh pr merge 7 --disable-auto'

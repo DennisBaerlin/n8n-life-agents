@@ -1,10 +1,6 @@
 ﻿#Requires -Version 7.6
 # rule_guards.ps1 -- Sperren fuer Shell-Befehle aus der Owner-Charta (Root-CLAUDE.md): Claude merkt am Ort des Fehlers, was fehlt.
 # Schutz gegen Vergessen, nicht gegen Absicht (Owner-Charta, Root-CLAUDE.md); Textabgleich wie alle Shell-Waechter.
-#   R1 Abnahme:   git merge, pull, cherry-pick, rebase, gh pr merge und scripts/dev/pr_merge.ps1 nach main eines Stands, der
-#                 Nutzer-Oberflaeche aendert -> Owner-Vermerk abnahme fuer dessen Commit. Nicht pruefbar (pull ohne bekannten Stand, PR
-#                 nicht lesbar) -> gesperrt. Nicht erkannt: git am, git apply, Datei-Kopien; deren Commit faengt
-#                 scripts/app_window_commit_guard.ps1 nur fuer die Mini-App ab.
 #   R13 Einspielen: eine Anfrage nach main kommt nur ueber scripts/dev/pr_merge.ps1 -Pr <n> -Head <sha40> hinein, und nur mit dem
 #                 Beleg der Pruefung vor dem Einspielen (scripts/lib/merge_record.ps1) fuer genau diesen Kopf. pr_merge.ps1 selbst
 #                 spielt nur bei clean mit Owner-Ja am Kopf ein; unstable und behind lehnt es ab. gh pr merge nach main ist darum
@@ -89,24 +85,6 @@ function Get-GitInvocation([string[]]$Tokens) {
     }
     if ($i -ge $Tokens.Count) { return $null }
     return @{ Sub = $Tokens[$i]; Args = @($Tokens | Select-Object -Skip ($i + 1)); Config = $config; Dir = $dir }
-}
-
-# Wie Get-GitCalls, mit WorkDir je Aufruf: git -C <pfad>, sonst der zuletzt per cd/Set-Location/Push-Location gesetzte Ordner, sonst
-# $Cwd (Arbeitsordner der Session). Unbekannter Ordner (kein $Cwd und relativer Pfad) = '' (die Abfragen nehmen dann den Standard).
-function Get-GitCallsAt([string]$Command, [string]$Cwd) {
-    $cur = $Cwd; $calls = @()
-    foreach ($tokens in (Split-GuardCommand $Command)) {
-        if ($tokens.Count -ge 2 -and $tokens[0] -in @('cd', 'Set-Location', 'sl', 'Push-Location', 'pushd', 'chdir')) {
-            $arg = @($tokens | Select-Object -Skip 1 | Where-Object { $_ -notin @('-Path', '-LiteralPath') } | Select-Object -First 1)
-            if ($arg.Count) { $cur = if ([System.IO.Path]::IsPathRooted($arg[0]) -or $cur) { Resolve-GuardPath $arg[0] $cur } else { '' } }
-            continue
-        }
-        $g = Get-GitInvocation $tokens
-        if (-not $g) { continue }
-        $g.WorkDir = if ($g.Dir) { if ([System.IO.Path]::IsPathRooted($g.Dir) -or $cur) { Resolve-GuardPath $g.Dir $cur } else { '' } } else { $cur }
-        $calls += , $g
-    }
-    return $calls
 }
 
 function Get-GitCalls([string]$Command) {
@@ -250,98 +228,6 @@ function Test-ProtectedPushRule([string]$Command, [scriptblock]$ResolveCommit, [
         }
     }
     return $null
-}
-
-# Positionale Argumente eines git-Aufrufs; $Values: Schalter, die den naechsten Wert nehmen (Gross-/Kleinschreibung zaehlt).
-function Get-GitPositional([string[]]$GitArgs, [string[]]$Values) {
-    $out = @(); $skipNext = $false
-    foreach ($a in $GitArgs) {
-        if ($skipNext) { $skipNext = $false; continue }
-        if ($a -cin $Values) { $skipNext = $true; continue }
-        if ($a.StartsWith('-')) { continue }
-        $out += $a
-    }
-    return , $out
-}
-
-# Was ein Befehl in einen Branch bringt: Liste @{Target; Rev; Tip; Files} (Files = Scriptblock ohne Argument) oder ein Text, wenn
-# der Stand nicht pruefbar ist. Abgedeckt: git merge, pull, cherry-pick, rebase, gh pr merge und scripts/dev/pr_merge.ps1.
-# Abfragen: $CurrentBranch { param($dir) -> Name }; $ResolveCommit { param($rev, $dir) -> Hash }; $ChangedFiles { param($base, $rev, $dir) -> Pfade,
-# die $rev gegenueber dem gemeinsamen Vorfahren mit $base aendert }; $CommitFiles { param($rev, $dir) -> Pfade dieses einen Commits bzw.
-# Bereichs a..b }; $PrInfo { param($sel) -> @{Base; HeadOid; Files} oder $null }. $dir = Ordner, in dem der git-Aufruf des Befehls laeuft
-# (Set-Location/cd/git -C im Befehl, sonst $Cwd; leer = Standard der Abfrage): Ein Merge in einem anderen Worktree wird gegen
-# dessen HEAD und dessen Zweig geprueft, nicht gegen den Haupt-Checkout. Ohne $Cwd bleibt es beim Standard (Attrappen der Tests).
-# gh pr merge --disable-auto bringt nichts hinein (schaltet nur Auto-Merge ab) und zaehlt nicht.
-function Get-IncomingChanges([string]$Command, [scriptblock]$CurrentBranch, [scriptblock]$ResolveCommit, [scriptblock]$ChangedFiles,
-    [scriptblock]$CommitFiles, [scriptblock]$PrInfo, [string]$Cwd = '') {
-    $items = @()
-    $control = @('--abort', '--continue', '--quit', '--skip', '--edit-todo', '--show-current-patch')
-    foreach ($g in (Get-GitCallsAt $Command $Cwd)) {
-        if ($g.Sub -notin @('merge', 'pull', 'cherry-pick', 'rebase')) { continue }
-        if (@($g.Args | Where-Object { $_ -in $control }).Count) { continue }
-        $wd = [string]$g.WorkDir
-        $cur = & $CurrentBranch $wd
-        switch ($g.Sub) {
-            'merge' {
-                foreach ($rev in (Get-GitPositional $g.Args @('-m', '-F', '-s', '-X', '--strategy', '--strategy-option', '--file', '--into-name'))) {
-                    $r = $rev; $items += @{ Target = $cur; Rev = $r; Tip = $r; Dir = $wd; Files = { & $ChangedFiles 'HEAD' $r $wd }.GetNewClosure() }
-                }
-            }
-            'pull' {
-                $pos = Get-GitPositional $g.Args @('-s', '-X', '--strategy', '--strategy-option', '--depth', '--deepen', '--shallow-since', '--shallow-exclude', '-o', '--server-option', '--upload-pack')
-                $revs = if ($pos.Count -ge 2) { @($pos | Select-Object -Skip 1 | ForEach-Object { "$($pos[0])/$(($_ -split ':')[0])" }) } else { @('@{u}') }
-                foreach ($rev in $revs) {
-                    $r = $rev
-                    if ($cur -match $script:ProtectedMergeTarget -and -not (& $ResolveCommit $r $wd)) {
-                        return "ABNAHME-SPERRE: git pull in $cur ist nicht pruefbar ($r unbekannt). Erst git fetch, dann git merge <remote>/<branch>."
-                    }
-                    $items += @{ Target = $cur; Rev = $r; Tip = $r; Dir = $wd; Files = { & $ChangedFiles 'HEAD' $r $wd }.GetNewClosure() }
-                }
-            }
-            'cherry-pick' {
-                foreach ($rev in (Get-GitPositional $g.Args @('-m', '--mainline', '-X', '--strategy', '--strategy-option', '-S'))) {
-                    $r = $rev
-                    $tip = if ($r -match '\.\.\.?(.+)$') { $Matches[1] } else { $r }
-                    $items += @{ Target = $cur; Rev = $r; Tip = $tip; Dir = $wd; Files = { & $CommitFiles $r $wd }.GetNewClosure() }
-                }
-            }
-            'rebase' {
-                $onto = $null; $prevArg = $null
-                foreach ($a in $g.Args) { if ($prevArg -eq '--onto') { $onto = $a }; if ($a -match '^--onto=(.+)$') { $onto = $Matches[1] }; $prevArg = $a }
-                $pos = Get-GitPositional $g.Args @('--onto', '-s', '-X', '--strategy', '--strategy-option', '-x', '--exec')
-                $target = if ($pos.Count -ge 2) { $pos[1] } else { $cur }
-                $up = if ($onto) { $onto } elseif ($pos.Count -ge 1) { $pos[0] } else { '@{u}' }
-                $t = $target; $u = $up
-                $items += @{ Target = $t; Rev = $u; Tip = $u; Dir = $wd; Files = { & $ChangedFiles $t $u $wd }.GetNewClosure() }
-            }
-        }
-    }
-    foreach ($tokens in (Split-GuardCommand $Command)) {
-        $i = [array]::IndexOf([string[]]$tokens, 'gh')
-        if ($i -lt 0 -or $tokens.Count -lt $i + 3 -or $tokens[$i + 1] -ne 'pr' -or $tokens[$i + 2] -ne 'merge') { continue }
-        if (@($tokens | Select-Object -Skip ($i + 3) | Where-Object { $_ -ceq '--disable-auto' }).Count) { continue }
-        $sel = @($tokens | Select-Object -Skip ($i + 3) | Where-Object { -not $_.StartsWith('-') } | Select-Object -First 1)
-        $s = if ($sel.Count) { $sel[0] } else { '' }
-        $info = & $PrInfo $s
-        if (-not $info) { return "ABNAHME-SPERRE: gh pr merge $s ist nicht pruefbar (Ziel-Branch und Dateien nicht lesbar). Lokal per git merge zusammenfuehren." }
-        $f = @($info.Files)
-        $items += @{ Target = [string]$info.Base; Rev = "PR $s"; Tip = [string]$info.HeadOid; Dir = ''; Files = { $f }.GetNewClosure() }
-    }
-    # scripts/dev/pr_merge.ps1 spielt ueber die App ein, am Befehlstext ohne gh und git: geprueft wie gh pr merge. -Check liest nur.
-    $pm = Get-ScriptCalls $Command 'pr_merge'
-    if ($pm.Unresolved) { return 'ABNAHME-SPERRE: Der Befehl nennt pr_merge.ps1 weder als Aufruf noch zum Lesen (Variable, Ausdruck, Block, Hueller wie Invoke-Command oder eine weitere Shell); welche Anfrage eingespielt wird, ist nicht pruefbar. Aufruf woertlich und allein: .\scripts\dev\pr_merge.ps1 -Pr <n> -Head <sha40>; Datei aendern: mit dem Edit-Werkzeug.' }
-    foreach ($words in $pm.Calls) {
-        if ($null -eq $words) { return 'ABNAHME-SPERRE: pr_merge.ps1 ueber Start-Process ist nicht pruefbar (Argumente nicht lesbar). Aufruf woertlich: .\scripts\dev\pr_merge.ps1 -Pr <n> -Head <sha40>' }
-        $a = ConvertFrom-ScriptArgs $words @('Pr', 'Head', 'Check', 'MainRoot', 'SessionId', 'Rest', 'TokenScript') @('Check')
-        if ($a -is [string]) { return "ABNAHME-SPERRE: Aufruf von pr_merge.ps1 nicht pruefbar ($a). Aufruf woertlich: .\scripts\dev\pr_merge.ps1 -Pr <n> -Head <sha40>" }
-        if ($a.Check) { continue }
-        $n = [string]$a.Pr
-        $info = if ($n -match '^\d+$') { & $PrInfo $n } else { $null }
-        if (-not $info) { return "ABNAHME-SPERRE: pr_merge.ps1 -Pr $n ist nicht pruefbar (Nummer, Ziel-Branch oder Dateien nicht lesbar). Aufruf: .\scripts\dev\pr_merge.ps1 -Pr <n> -Head <sha40>" }
-        $f = @($info.Files)
-        $items += @{ Target = [string]$info.Base; Rev = "PR $n"; Tip = [string]$info.HeadOid; Dir = ''; Files = { $f }.GetNewClosure() }
-    }
-    return , $items
 }
 
 # Aufrufe des Repo-Skripts <$Name>.ps1 (Name ohne Endung) in Aufruf-Position: am Anfang eines Teilbefehls (auch nach $x =), nach & oder .,
@@ -524,26 +410,6 @@ function Test-SprintMergeRoleRule([string]$Command, [string]$SessionId, [string]
     return "EINSPIEL-SPERRE: Nur die angemeldete Sprint-Leitung bereitet eine Anfrage nach main vor (Leitung ist $(if ($LeadId) { $LeadId } else { 'nicht eindeutig' })). Commit-Hash und Stempel per SendMessage an die Leitung."
 }
 
-function Test-MergeAbnahmeRule([string]$Command, [scriptblock]$CurrentBranch, [scriptblock]$ResolveCommit, [scriptblock]$ChangedFiles,
-    [scriptblock]$HasVermerk, [scriptblock]$CommitFiles = { param($r) @() }, [scriptblock]$PrInfo = { param($s) $null }, [string]$Cwd = '') {
-    $items = Get-IncomingChanges $Command $CurrentBranch $ResolveCommit $ChangedFiles $CommitFiles $PrInfo $Cwd
-    if ($items -is [string]) { return $items }
-    foreach ($it in @($items)) {
-        if ($it.Target -notmatch $script:ProtectedMergeTarget) { continue }
-        try { $files = @(& $it.Files) }
-        catch { return "ABNAHME-SPERRE: Dateien von $($it.Rev) fuer $($it.Target) nicht lesbar ($($_.Exception.Message)); ohne Dateiliste keine Pruefung. Erst git fetch, dann erneut." }
-        $ui = @($files | Where-Object { $_ -and (Test-UiSurfacePath $_) })
-        if (-not $ui.Count) { continue }
-        $hash = if ($it.Tip -match '^[0-9a-f]{40}$') { $it.Tip } else { & $ResolveCommit $it.Tip $it.Dir }
-        if ($hash -and (& $HasVermerk 'abnahme' $hash)) { continue }
-        $shown = ($ui | Select-Object -First 5) -join ', '
-        $more = if ($ui.Count -gt 5) { " und $($ui.Count - 5) weitere" } else { '' }
-        $ref = if ($hash) { $hash } else { $it.Tip }
-        return "ABNAHME-SPERRE: Owner hat $($it.Rev) ($(([string]$ref).Substring(0, [Math]::Min(8, ([string]$ref).Length)))) fuer $($it.Target) noch nicht abgenommen: $shown$more. Erst Vorher/Nachher vorlegen (Skill /build-ui), nach seinem Wort: $(Get-OwnerVermerkHint 'abnahme' $ref)"
-    }
-    return $null
-}
-
 # Einspielen nach main (R13). $PrInfo { param($sel) -> @{Base; HeadOid; Files} oder $null }; $HasRecord { param($hash) -> bool: Beleg
 # mit Ziel main fuer genau diesen vollen Hash }. Eine Anfrage mit anderem Ziel bleibt frei; eine nicht lesbare zaehlt als main (im
 # Zweifel gesperrt). Ein Beleg verfaellt nicht, wenn main weiterlaeuft: Den neuesten Hauptstand verlangt GitHub ("Zweig aktuell"),
@@ -619,24 +485,10 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     $resolve = { param($rev, $dir) $h = & $git @('rev-parse', '--verify', '--quiet', "$rev^{commit}") $dir; if ($h) { ([string]$h).Trim() } }.GetNewClosure()
     $isTag = { param($name) [bool](& $git @('rev-parse', '--verify', '--quiet', "refs/tags/$name")) }.GetNewClosure()
     $branch = { param($dir) $b = & $git @('rev-parse', '--abbrev-ref', 'HEAD') $dir; if ($b) { ([string]$b).Trim() } }.GetNewClosure()
-    # Dateilisten werfen bei git-Fehler: $git gibt dann wie bei "keine Datei" $null zurueck, und eine leere Liste hiesse "frei".
-    $diffNames = {
-        param([string[]]$Range, [string]$Dir)
-        $d = if ($Dir -and (Test-Path -LiteralPath $Dir -PathType Container)) { $Dir } else { $RepoDir }
-        $o = @(& git -C $d diff --name-only @Range 2>$null); if ($LASTEXITCODE -ne 0) { throw "git diff $($Range -join ' '): Exit $LASTEXITCODE" }; $o
-    }.GetNewClosure()
-    $changed = { param($base, $rev, $dir) & $diffNames @("$base...$rev") $dir }.GetNewClosure()
-    $commitFiles = {
-        param($rev, $dir)
-        if ($rev -match '\.\.') { & $diffNames @($rev) $dir } else { & $diffNames @("$rev^", $rev) $dir }
-    }.GetNewClosure()
-    # Anfrage-Daten ueber die App (Get-PullRequestInfo, github_runs.ps1): Funktion als Verweis wie $gwr unten (im Closure sind die
+    # Anfrage-Daten ueber die App (Get-PullRequestInfo, github_runs.ps1): Funktion als Verweis wie $tov unten (im Closure sind die
     # Funktionen dieser Datei nicht sichtbar). Fehlt sie oder scheitert der Abruf, bleibt $null und die Sperre sagt "nicht pruefbar".
     $gpi = ${function:Get-PullRequestInfo}
     $prInfo = { param($sel) if (-not $gpi) { return $null }; try { return (& $gpi $sel) } catch { return $null } }.GetNewClosure()
-    # R1 und R13 fragen dieselbe PR-Info: einmal je Auswahl, nicht zweimal die API.
-    $prMemo = @{}; $prInfoRaw = $prInfo
-    $prInfo = { param($sel) $k = [string]$sel; if (-not $prMemo.ContainsKey($k)) { $prMemo[$k] = & $prInfoRaw $sel }; return $prMemo[$k] }.GetNewClosure()
     $main = $MainRoot
     # Funktion als Verweis: Ein GetNewClosure-Block sieht nur globale Funktionen, nicht die des Hook-Skripts, das diese Datei laedt.
     $tov = ${function:Test-OwnerVermerk}
@@ -655,7 +507,6 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     $r = Test-SprintMergeRoleRule $Command $SessionId $lead; if ($r) { return $r }
     $ter = ${function:Test-MergeRecord}
     $hasRecord = { param($hash) & $ter $main $hash 'main' }.GetNewClosure()
-    $r = Test-MergeAbnahmeRule $Command $branch $resolve $changed $has $commitFiles $prInfo $RepoDir; if ($r) { return $r }
     $r = Test-MainMergeRule $Command $prInfo $hasRecord; if ($r) { return $r }
     if ($MainRoot) {
         $hostFile = Join-Path $MainRoot '.local\proxmox_hosts.txt'

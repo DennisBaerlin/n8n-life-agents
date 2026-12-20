@@ -1744,35 +1744,14 @@ repos:
         pass_filenames: false
         files: ^scripts/(dev/auslastung(_test)?|lib/auslastung)\.ps1$
 
-      - id: ratchet-guard
-        priority: 10
-        name: ratchet_guard (size ceilings and allowlists only shrink, rule files - every CLAUDE.md, rules, skills, agents, locks - change only on the owner's word; a raise, new entry or changed rule line needs an owner note written by the lead after the owner's word)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ratchet_guard.ps1
-        pass_filenames: false
-        # Ohne files-Filter: die Liste der Regel-Dateien steht nur in scripts/lib/ratchet.ps1 (ein Fakt, eine Adresse).
-        always_run: true
-        # Auch beim sauberen Merge (pre-merge-commit); ein Konflikt-Merge laeuft ueber pre-commit.
-        stages: [pre-commit, pre-merge-commit]
-
-      # Vor dem Hochladen: was ohne Haken entstand (cherry-pick, rebase, Fast-Forward), je ausgehendem Commit. Nur Owner-Maschine.
-      - id: ratchet-guard-outgoing
-        priority: 10
-        name: ratchet_guard -Outgoing (every outgoing commit on its own against its parents; owner machine only)
-        language: system
-        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/ratchet_guard.ps1 -Outgoing
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push]
-
       - id: ratchet-guard-test
         priority: 10
         stages: [manual]
-        name: ratchet_guard_test (raised ceiling, new entry, higher count and new allowlist turn red without owner note; shrink, reorder and new reasons stay green; throwaway repo, no Docker)
+        name: ratchet_guard_test (raised ceiling, new entry, higher count, new allowlist and changed rule lines are reported, never blocked; shrink, reorder and new reasons stay silent; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/ratchet_guard_test.ps1
         pass_filenames: false
-        files: ^scripts/(ratchet_guard|lib/(ratchet|owner_vermerk|git_sandbox|owner_machine|devenv)|dev/(ratchet_guard_test|owner_vermerk))\.ps1$
+        files: ^scripts/(ratchet_guard|lib/(ratchet|git_sandbox)|dev/ratchet_guard_test)\.ps1$
 
       - id: process-test
         priority: 10
@@ -1952,7 +1931,7 @@ repos:
       - id: rule-guards-test
         priority: 10
         stages: [manual]
-        name: rule_guards_test (owner charter locks - merge with UI change needs approval note, --no-verify, sub-session push, main/tag push needs owner note, merge into main needs the record for its head, Proxmox only from the operator session; owner notes need the wording; throwaway repo, no Docker)
+        name: rule_guards_test (owner charter locks - --no-verify, sub-session push, main/tag push needs owner note, merge into main needs the record for its head, Proxmox only from the operator session; owner notes need the wording; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/rule_guards_test.ps1
         pass_filenames: false
@@ -1960,7 +1939,7 @@ repos:
 
       - id: inline-allowlist-lint
         priority: 10
-        name: inline_allowlist_lint (no exception list from fixed values in the code of a lint - exceptions live in scripts/build/<lint>_allowlist.json where ratchet_guard sees every new entry; no Docker)
+        name: inline_allowlist_lint (no exception list from fixed values in the code of a lint - exceptions live in scripts/build/<lint>_allowlist.json where rule-changes shows every new entry in the pull request; no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/inline_allowlist_lint.ps1
         pass_filenames: false
@@ -1987,7 +1966,7 @@ repos:
       - id: owner-rules-hook-test
         priority: 10
         stages: [manual]
-        name: owner_rules_hook_test (charter locks through guard_gate.sh and the dispatcher - no-verify, sub-session push, push folder of the lead, main without owner note, merge without approval are denied, their counter-checks pass, a missing library denies; throwaway repo, no Docker)
+        name: owner_rules_hook_test (charter locks through guard_gate.sh and the dispatcher - no-verify, sub-session push, push folder of the lead, main without owner note, gh pr merge into main are denied, their counter-checks pass, a missing library denies; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/owner_rules_hook_test.ps1
         pass_filenames: false
@@ -2040,7 +2019,7 @@ repos:
       - id: release-ready-test
         priority: 10
         stages: [manual]
-        name: release_ready_test (release-ready notice only when user-visible changes since the last tag are approved and ci, free-gates and genericity are green; infrastructure never triggers or blocks it; throwaway repo, no Docker, no network)
+        name: release_ready_test (release-ready notice only when user-visible changes since the last tag carry the owner's approval at the head of their pull request to main and ci, free-gates and genericity are green; infrastructure never triggers or blocks it; throwaway repo, no Docker, no network)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/release_ready_test.ps1
         pass_filenames: false

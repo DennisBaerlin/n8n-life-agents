@@ -264,9 +264,14 @@ try {
     $lines = @($r.Out -split "`r?`n")
     Assert-That ($r.Code -eq 0 -and $r.Out -match '## Vorschau, nicht die Prüfung der Leitung \(Code aus dem Arbeitsordner\)' -and $r.Out -match 'beleg code: würde abgelehnt') 'bericht_vorschau'
     Assert-That (-not @($lines | Where-Object { $_ -match '^(OK|ABGELEHNT)\b|Prüfung vor dem Einspielen:' }).Count) 'bericht_ohne_ergebnis_der_leitung'
-    Assert-That ($r.Out -match 'aendert Regeln: nein' -and $r.Out -match 'M scripts/dev/tool_a\.ps1' -and $r.Out -match 'OFFEN_Z') 'bericht_inhalt'
+    Assert-That ($r.Out -match 'aendert Regeln: nein' -and $r.Out -match 'aendert Grenzen: nein' -and $r.Out -match 'M scripts/dev/tool_a\.ps1' -and $r.Out -match 'OFFEN_Z') 'bericht_inhalt'
     $r = Invoke-Cli 'sprint_report' @('-Sprint', $S, '-Paket', 'zb', '-MainRoot', $sandbox) (Join-Path $root 'wt-zb')
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'aendert Regeln: ja \(scripts/lib/process\.ps1\)' -and $r.Out -match 'code [0-9a-f]{12}\.\.[0-9a-f]{12}: Funde 0') 'bericht_regeln_und_belege'
+    # Grenz-Dateien (config/process.json limit_files) nennt der Bericht eigens: Ihr Ja faellt bei GitHub (rule-changes).
+    $wt = New-Case 'gb' @('scripts/build/size_budget.json')
+    $null = Add-Commit $wt @{ 'scripts/build/size_budget.json' = "{`"files`":[]}`n" }
+    $r = Invoke-Cli 'sprint_report' @('-Sprint', $S, '-Paket', 'gb', '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'aendert Grenzen: ja \(scripts/build/size_budget\.json\)') 'bericht_grenzen'
 } finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }

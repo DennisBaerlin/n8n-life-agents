@@ -1,5 +1,5 @@
 {
-  "_comment": "Ausnahmen von scripts/cron_toggle_lint.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
+  "_comment": "Ausnahmen von scripts/cron_toggle_lint.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Nur schrumpfen: ein neuer Eintrag braucht das Ja des Owners bei GitHub (rule-changes).",
   "exemptSchedule": [
     { "name": "monitor_triggers", "reason": "Herzschlag der vom Nutzer selbst bestellten Waechter (geschaltet je Trigger ueber den Monitor-Agenten, Wert-Waechter melden bewusst sofort)" },
     { "name": "heartbeat_watch", "reason": "Betriebs-Waechter (nur an den Owner, nicht abschaltbar im Chat; das Fenster prueft core.fn_heartbeat_claim, der Zeitplan laeuft rund um die Uhr)" }

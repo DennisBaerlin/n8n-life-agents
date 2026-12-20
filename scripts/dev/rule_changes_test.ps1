@@ -24,7 +24,11 @@ foreach ($c in @(
         # Ein einzeln genannter Waechter-Test ist Zone, jeder andere Test bleibt frei.
         @{ p = 'scripts/dev/rule_changes_test.ps1'; w = 'zone' }, @{ p = 'scripts/dev/account_label_lint_test.ps1'; w = $null },
         @{ p = 'README.md'; w = $null }, @{ p = 'packages/core/db/x.sql'; w = $null },  # lint-ignore: erfundener Pfad
-        @{ p = 'CLAUDE.md.'; w = 'zone' })) {
+        @{ p = 'CLAUDE.md.'; w = 'zone' },
+        # Gleiche Sichtbarkeit fuer Ablauf-Datei, Skills und sessions.md; Grenz-Dateien (limit_files) als eigene Klasse.
+        @{ p = '.claude/skills/sprint-lead/SKILL.md'; w = 'zone' }, @{ p = 'docs/reference/sessions.md'; w = 'zone' },
+        @{ p = 'scripts/build/size_budget.json'; w = 'limit' }, @{ p = 'scripts/build/x_allowlist.json'; w = 'limit' },  # lint-ignore: erfundener Pfad
+        @{ p = 'tests/util/y_allowlist.json'; w = 'limit' })) {  # lint-ignore: erfundener Pfad
     $got = Get-RuleChangeClass $c.p $def
     Check "klasse '$($c.p)' = $(if ($c.w) { $c.w } else { 'keine' })" ($got -eq $c.w) $got
 }
@@ -64,6 +68,13 @@ $r = Get-RuleChangeReport @('README.md') $diff $def
 Check 'bericht_leer_success' ($r.Conclusion -eq 'success' -and $r.Title -eq 'no rule file' -and -not $r.Text) $r
 $r = Get-RuleChangeReport @() @() $def
 Check 'bericht_ohne_dateien_success' ($r.Conclusion -eq 'success' -and -not $r.Zone.Count) $r
+# Grenz-Dateien: angehobene Decke und neuer Ausnahme-Eintrag stehen im eigenen Abschnitt und zaehlen im Titel mit.
+$limDiff = @{ 'scripts/build/size_budget.json' = [string[]]@('-    "x.ps1": 900', '+    "x.ps1": 970'); 'scripts/build/x_allowlist.json' = [string[]]@('+  "neu": "Grund"'); 'CLAUDE.md' = [string[]]@('+Regel') }  # lint-ignore: erfundener Pfad
+$r = Get-RuleChangeReport @('scripts/build/x_allowlist.json', 'scripts/build/size_budget.json', 'README.md') $limDiff $def  # lint-ignore: erfundener Pfad
+Check 'grenzen_im_titel_und_abschnitt' ($r.Title -eq 'changes rules: 2 files' -and ($r.Limit -join ',') -eq 'scripts/build/size_budget.json,scripts/build/x_allowlist.json' -and $r.Text -match '## Limits \(size ceilings, exception lists\) \(2\)' -and $r.Text -match '\+    "x\.ps1": 970' -and $r.Text -notmatch 'Protected zone') $r  # lint-ignore: erfundener Pfad
+Check 'grenzen_in_summary' ($r.Summary -match 'Protected zone: 0 file\(s\)\. Limits: 2 file\(s\)\. Knowledge: 0 file\(s\)\.') $r.Summary
+$r = Get-RuleChangeReport @('scripts/build/size_budget.json', 'CLAUDE.md', 'docs/reference/scripts.md') $limDiff $def
+Check 'grenzen_zwischen_zone_und_wissen' ($r.Title -eq 'changes rules: 2 files' -and $r.Text.IndexOf('## Protected zone') -lt $r.Text.IndexOf('## Limits') -and $r.Text.IndexOf('## Limits') -lt $r.Text.IndexOf('## Knowledge')) $r.Text
 $long = @('diff --git a/CLAUDE.md b/CLAUDE.md', '--- a/CLAUDE.md', '+++ b/CLAUDE.md', '@@ -1,0 +1,50 @@') + @(1..50 | ForEach-Object { "+Zeile $_" })
 $r = Get-RuleChangeReport @('CLAUDE.md') $long $def -MaxLines 5
 Check 'bericht_kuerzt_je_datei' ($r.Text -match '\+Zeile 5\b' -and $r.Text -notmatch '\+Zeile 6\b' -and $r.Text -match '45 more lines') $r.Text
@@ -179,6 +190,13 @@ try {
     Invoke-SandboxGit @('commit', '-qam', 'anfrage')
     $head = "$(& git -C $work rev-parse HEAD)".Trim()
     Invoke-SandboxGit @('push', '-q', 'origin', "${head}:refs/pull/7/head")
+    # Anfrage 25: nur eine Grenz-Datei (Decke angehoben), eigener Zweig ab main.
+    Invoke-SandboxGit @('checkout', '-qb', 'feat/limit', 'main')
+    Write-SandboxFile 'scripts/build/size_budget.json' "{`"files`":[{`"path`":`"a.ps1`",`"lines`":970}]}`n"
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-qm', 'decke')
+    $head25 = "$(& git -C $work rev-parse HEAD)".Trim()
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head25}:refs/pull/25/head")
+    Invoke-SandboxGit @('checkout', '-q', 'feat/x')
     # Anfrage 8: Regel-Datei mit " im Namen (Windows kann die Datei nicht anlegen, darum nur im Index). Ohne -z gaebe git den Namen
     # in Anfuehrungszeichen mit Escapes aus, und kein Muster der Zone traefe ihn.
     Write-SandboxFile 'blob.txt' "Neue Regel`n"
@@ -292,6 +310,7 @@ try {
         $bad = & $call @{ Number = '7'; HeadSha = ('0' * 40); CheckRunId = '4243'; SummaryFile = (& $sum 'bad') }
         $inj = & $call @{ Number = '7; rm'; HeadSha = $head; CheckRunId = '4244' }
         $odd = & $call @{ Number = '8'; HeadSha = $head8; CheckRunId = '4245' }
+        $lim = & $call @{ Number = '25'; HeadSha = $head25; CheckRunId = '4276' }
         $noId = & $call @{ Number = '7'; HeadSha = $head; CheckRunId = ''; SummaryFile = (& $sum 'noid') }
         $badId = & $call @{ Number = '7'; HeadSha = $head; CheckRunId = '12; rm' }
         # $ in .NET passt auch vor einem Zeilenende am Schluss; ein Kopf in Grossbuchstaben ist nicht die Form von GitHub.
@@ -394,6 +413,9 @@ try {
         -not $b.PSObject.Properties['conclusion'] -and -not $b.PSObject.Properties['status'] -and -not $b.PSObject.Properties['head_sha']) $b
     Check 'check_zaehlt_nur_zone' ($ok.R.Conclusion -eq 'success' -and $b.output.title -eq 'changes rules: 1 file' -and $b.output.text -match '\+Regel neu' -and $b.output.summary -match 'from main') $b.output
     Check 'check_rechnet_mit_main_vom_checkout' ($ok.R.Zone -contains 'CLAUDE.md' -and $ok.R.Zone.Count -eq 1) $ok.R
+    $lb = if ($lim.P.Count) { $lim.P[0].Body } else { $null }
+    Check 'check_zeigt_grenz_datei' ($lim.R.Conclusion -eq 'success' -and $lb -and $lb.output.title -eq 'changes rules: 1 file' -and
+        $lb.output.text -match '## Limits' -and $lb.output.text -match '"lines":970' -and ($lim.R.Limit -join ',') -eq 'scripts/build/size_budget.json') $lim.R
     $s = & $sumText 'ok'
     Check 'job_summary_has_title_and_list' ($s -match '(?m)^# rule-changes: changes rules: 1 file\s*$' -and $s -match '## Protected zone \(1\)' -and $s -match '\+Regel neu' -and $s -match 'no code') $s
     Check 'neuer_kopf_heisst_failure' ($bad.R.Conclusion -eq 'failure' -and $bad.P.Count -eq 1 -and $bad.P[0].Body.output.summary -match 'is now' -and (& $sumText 'bad') -match 'computation failed') $bad.P

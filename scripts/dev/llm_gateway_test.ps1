@@ -573,7 +573,8 @@ try {
     $missCounter = & $shapeMiss @($ownNames | Select-Object -Skip 1)
     if ($wfTools.Count -gt 10 -and $ownPre.Count -eq 2 -and $ownNames.Count -ge 1 -and $missNow.Count -eq 0 -and $missCounter.Count -ge 1) {
         Pass "Werkzeug-Form deckt alle $($wfTools.Count) Werkzeug-Namen der Workflows; ohne '$($ownNames[0])' rot" }
-    else { Fail "Werkzeug-Form: $($wfTools.Count) Namen, ohne Form: $($missNow -join ', '); Gegenprobe ohne '$($ownNames[0])': $($missCounter -join ', ')" }
+    elseif ($missNow.Count) { Fail "Werkzeug-Name ohne Praefix tool_/Call_agent_: $($missNow -join ', ') -> in OWN_TOOL_NAMES in provisioning/llm_gateway/server.js aufnehmen" }
+    else { Fail "Werkzeug-Form: $($wfTools.Count) Namen, Praefixe $($ownPre -join '/'), Liste $($ownNames.Count); Gegenprobe ohne '$($ownNames[0])' blieb gruen" }
     $r2 = Send-R 'Call_agent_test_'
     $r2b = Send-Q 'r2b'
     if ($r2.Status -eq '200' -and $r2.Rows.Count -eq 1 -and $null -eq $r2.Rows[0].tool_miss -and (@(Get-UnitJournal $Units.gw | Where-Object { $_ -match '"ev":"usage"' })[-1] -notmatch 'tool_miss')) {

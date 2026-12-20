@@ -11,7 +11,7 @@ Leitfaden für Claude Code in diesem Repo: nur, was der Code nicht zeigt. Prozed
 
 ## Owner-Charta (vor jeder Antwort, Option, Empfehlung, Abnahme und jedem Brief)
 
-Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`, `scripts/ratchet_guard.ps1`).
+Messbares sperrt ein Wächter am Ort des Fehlers (`scripts/lib/rule_guards.ps1`).
 
 1. Texte und Optik nimmt nur der Owner ab: jede Vorlage erst nach `ui-review` der Bilder; Merge nach seinem Wort.
 2. Jeder Nutzer-Text besteht den Laientest: Der erste Satz sagt, was passiert und was es für mich heißt; ruhiger Ton.

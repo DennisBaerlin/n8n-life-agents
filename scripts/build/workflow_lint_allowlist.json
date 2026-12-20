@@ -1,5 +1,5 @@
 {
-  "_comment": "Ausnahmen von scripts/workflow_lint.ps1 und scripts/lib/workflow_lint_show_list.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Schluessel 'wf :: node'; *Like-Listen mit Wildcard. Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
+  "_comment": "Ausnahmen von scripts/workflow_lint.ps1 und scripts/lib/workflow_lint_show_list.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Schluessel 'wf :: node'; *Like-Listen mit Wildcard. Nur schrumpfen: ein neuer Eintrag braucht das Ja des Owners bei GitHub (rule-changes).",
   "staleTapExempt": [],
   "sendAndWaitAllow": [
     { "name": "agent.finance.cron_remind_interest", "reason": "fragt bis Paket P6 mit der n8n-Karte (zwei Fragen, New-StaleTapGuard dazwischen); P6 stellt auf New-HitlCardWait um und entfernt den Eintrag" },

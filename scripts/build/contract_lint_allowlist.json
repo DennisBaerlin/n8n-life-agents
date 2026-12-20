@@ -1,5 +1,5 @@
 {
-  "_comment": "Ausnahmen von scripts/contract_lint.ps1 und scripts/lib/contract_lint_button_exit.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Nur schrumpfen: ein neuer Eintrag braucht ein Owner-Wort (scripts/ratchet_guard.ps1).",
+  "_comment": "Ausnahmen von scripts/contract_lint.ps1 und scripts/lib/contract_lint_button_exit.ps1 (Leser: scripts/lib/lint_allowlist.ps1). Nur schrumpfen: ein neuer Eintrag braucht das Ja des Owners bei GitHub (rule-changes).",
   "appHeadExcept": [],
   "promptAllow": [
     { "name": "provisioning/lib/release_inputs.sh", "value": ["ui_input", "ui_choose"], "reason": "Release-Eingaben" },

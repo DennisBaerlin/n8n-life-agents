@@ -370,6 +370,9 @@ $freeTest = @($tracked -cmatch '^scripts/dev/[^/]*_test\.ps1$' | Where-Object { 
 foreach ($p in $freeTest, 'docs/reference/scripts.md', 'tests/mock_llm/server.js', 'README.md') {
     Check "frei $p" (-not (Test-ProtectedPath $p))
 }
+# Satz aus _doc: eine einzeln genannte Datei ist geschuetzt, ein nicht genannter Test daneben nicht (Pfad zusammengesetzt, s. o.).
+Check 'einzeln_genannt scripts/dev/process_test.ps1' (Test-ProtectedPath 'scripts/dev/process_test.ps1') $null
+Check 'nicht_genannt x_test' (-not (Test-ProtectedPath ('scripts/dev/' + 'x_test.ps1'))) $null
 # Eine einzeln genannte Datei gilt gegen exclude, ein Muster nicht; die anderen Dateien unter dem exclude bleiben frei.
 # Beispiele ohne Skript-Endung: process_test liegt selbst in der Zone, ein genannter Skript-Pfad zaehlte hier als geladen.
 $copy = Get-ProcessDef
@@ -533,6 +536,16 @@ $guard = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $Root 'scripts/
 $theirs = @(if ($guard) { $tracked -cmatch $guard })
 $ours = @($tracked | Where-Object { Test-CiGlob $_ (Get-LimitFiles) })
 Check 'grenz_dateien_wie_die_sperre' ($theirs.Count -and ($theirs -join "`n") -ceq ($ours -join "`n")) (Compare-Object $theirs $ours)
+# Grenzen und Regel-Zeilen halten am Rechner nichts an (das Ja faellt bei GitHub, rule-changes): kein Haken und kein Hook ruft
+# ratchet_guard ausser mit -Report, und der einzige Owner-Vermerk ist push (R12b).
+$ratchetCalls = @(foreach ($f in @('.pre-commit-config.yaml') + @($tracked -cmatch '^\.claude/hooks/.*\.ps1$')) {
+        foreach ($l in [System.IO.File]::ReadAllLines((Join-Path $Root $f), $u8)) {
+            if ($l -match 'ratchet_guard\.ps1' -and $l -notmatch '-Report' -and ($f -ne '.pre-commit-config.yaml' -or $l -match '^\s*entry:')) { "${f}: $($l.Trim())" }
+        }
+    })
+Check 'kein_haken_ruft_ratchet_guard_ohne_report' (-not $ratchetCalls.Count) $ratchetCalls
+. (Join-Path $Root 'scripts/lib/owner_vermerk.ps1')
+Check 'vermerk_arten_nur_push' ((@($script:OwnerVermerkArten) -join ',') -ceq 'push') $script:OwnerVermerkArten
 
 # --- Gegenfaelle an verdorbenen Kopien ---------------------------------------------------------------------------
 function Test-Red([string]$Name, [string]$Expect, [scriptblock]$Break, [string]$Settings = $settings, [string]$HookFilter = $filter, [string[]]$Files = $tracked) {

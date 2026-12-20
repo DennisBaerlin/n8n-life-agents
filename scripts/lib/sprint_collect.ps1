@@ -6,8 +6,7 @@
 #
 # Namen: der erste Sammel-Zweig heisst wie collect.branch (integ/<sprint>), jeder Neu-Aufbau <name>-<k> (k = 2, 3, ...); der aktuelle
 # ist der mit dem groessten k. Ein Neu-Aufbau legt einen neuen Zweig an statt den alten umzuschreiben: kein Force-Push, und der Zweig
-# traegt nur Merges, die ratchet_guard gegen alle Eltern prueft (ein git revert waere ein Commit mit Regel-Zeilen und verlangte je
-# Ruecknahme ein neues Owner-Wort).
+# traegt nur Merges (ein git revert waere ein eigener Commit mit Regel-Zeilen in der Anfrage nach main).
 # Jeder Commit der ersten Eltern-Linie seit main ist ein Merge mit der Zeile "Collect-Package: <sprint>-<paket> <kopf40>"; daraus liest
 # alles hier, welche Pakete mit welchem Kopf drin sind (ein wieder eingespieltes Paket zaehlt mit seinem letzten Kopf).
 # Gemerged wird im Ordner <Haupt-Checkout>\.claude\worktrees\lead-collect, losgeloest (detached): Der Zweig bekommt seinen neuen Kopf erst

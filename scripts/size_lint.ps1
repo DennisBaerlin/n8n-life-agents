@@ -22,8 +22,9 @@
 # Aufruf: .\scripts\size_lint.ps1 [-Update] [-Root <Baum>]
 #   -Update    schreibt size_budget.json neu und senkt dabei nur: zu hohe Decken sinken auf den gemessenen Wert, Eintraege ohne Anlass
 #              entfallen, ein fehlender Agent kommt dazu (size_lint verlangt ihn). Liegt ein Wert ueber seiner Decke oder ueber einer
-#              Grenze ohne Decke, bleibt der Eintrag, wie er ist, und der Lauf endet rot: aufteilen oder verdichten, sonst
-#              Owner-Vermerk (scripts/ratchet_guard.ps1), auch nach dem Zusammenfuehren von Zweigen.
+#              Grenze ohne Decke, bleibt der Eintrag, wie er ist, und der Lauf endet rot, auch nach dem Zusammenfuehren von Zweigen:
+#              Datei teilen oder verdichten; anheben nur mit dem Ja des Owners, die Anhebung erscheint in der Anfrage bei GitHub
+#              (rule-changes).
 #              Loest auch Konfliktmarken in size_budget.json selbst, solange sie nur Bestands-Eintraege betreffen: je Eintrag gilt die
 #              niedrigere Decke, die Begruendungen beider Seiten bleiben. Vorher alle anderen Konflikte loesen und die Workflows bauen.
 #   -Root      prueft einen anderen Baum und nimmt dort alle Dateien statt der git-getrackten (nur scripts/dev/size_lint_test.ps1).
@@ -250,7 +251,7 @@ if ($Update) {
     Write-Host "size_lint -Update: scripts/build/size_budget.json neu geschrieben ($($fileRows.Count) Datei(en), $($agentRows.Count) Agent(en), $($stickyRows.Count) Sticky-Note(s)); Aenderungen mit git diff pruefen." -ForegroundColor Yellow
     if ($over.Count -gt 0) {
         foreach ($o in $over) { Write-Host "  [FAIL] $o" -ForegroundColor Red }
-        Write-Host '  -Update hebt keine Decke an und legt keine an: Datei teilen oder verdichten; nur auf Owner-Wort von Hand eintragen (Vermerk: scripts/ratchet_guard.ps1).' -ForegroundColor Red
+        Write-Host '  -Update hebt keine Decke an und legt keine an: Datei teilen oder verdichten; anheben nur mit dem Ja des Owners, die Anhebung erscheint in der Anfrage bei GitHub (rule-changes).' -ForegroundColor Red
         exit 1
     }
     exit 0

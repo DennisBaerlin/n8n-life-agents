@@ -26,7 +26,7 @@ Rangfolge bei Widerspruch zwischen Stellen derselben Art: leitend vor folgend. B
 | Tick-Pause für Tests | Merker `UPDATE_TICK_PAUSE_FILE` in `provisioning/lib/update_runner.sh` | `Get-TestStackTickScript` (`scripts/lib/test_stack.ps1`) und der Genericity-Lauf legen und löschen ihn | `docs/reference/scripts.md` *Suiten im Verbund* | `scripts/dev/test_stack_test.ps1` |
 | Test-Fixtures | `tests/fixtures/fixtures.json` | Seed `util_seed_test_fixtures.sql`, Routing-Fälle | `tests/CLAUDE.md` | `scripts/doc_lint.ps1`, `scripts/mock_lint.ps1`, `scripts/standin_lint.ps1` |
 | Ableitbare Repo-Fakten in Doku (Listen, Zähler, ID-Bereiche) | der Code | Doku verweist auf Stelle oder Befehl | Root *Arbeitsweise* (Ein Fakt, eine Adresse) | `scripts/doc_lint.ps1` |
-| Messbare Owner-Regeln | Wächter in `scripts/lib/rule_guards.ps1` und `scripts/ratchet_guard.ps1` | Root-Charta nennt die Regel in einem Satz | Root *Owner-Charta* (Satz 13) | `scripts/dev/rule_guards_test.ps1`, `scripts/dev/ratchet_guard_test.ps1` |
+| Messbare Owner-Regeln | Wächter in `scripts/lib/rule_guards.ps1`; Grenzen und Regel-Dateien zeigt rule-changes in der Anfrage bei GitHub (`scripts/lib/rule_changes.ps1`) | Root-Charta nennt die Regel in einem Satz | Root *Owner-Charta* (Satz 13) | `scripts/dev/rule_guards_test.ps1`, `scripts/dev/rule_changes_test.ps1` |
 | Regeln für Claude-Sessions | siehe Rangfolge oben | `AGENTS.md` und `CONTRIBUTING.md` folgen der Root-`CLAUDE.md` | Root, Kopfzeile | `scripts/doc_lint.ps1` |
 | Git-Commit aus einer Kette | `scripts/dev/commit_checked.ps1` | Hintergrund-Ketten rufen es statt `git commit` | `docs/reference/scripts.md` *Commit aus einer Kette* | `scripts/dev/commit_checked_test.ps1` |
 

@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # rule_changes.ps1 -- Rechnung hinter dem Check "rule-changes" einer Anfrage auf main (.github/workflows/rules.yml): welche geaenderten Dateien
-# zur geschuetzten Zone gehoeren und welche zum Wissen (config/process.json, protected_zone und knowledge), mit den geaenderten Zeilen
+# zur geschuetzten Zone gehoeren, welche zu den Grenz-Dateien und welche zum Wissen (config/process.json, protected_zone, limit_files und knowledge), mit den geaenderten Zeilen
 # je Datei. Laeuft im Job "rule-changes" unter pull_request_target, nur aus dem Stand von main: Skript, Zonen-Liste und Ablauf-Datei sind
 # die des Hauptstands, von der Anfrage wird nur gelesen (git fetch, git diff ohne externe Diff-Programme und ohne textconv), nie Code
 # ausgefuehrt. Der Job ist selbst der Check; das Skript schreibt Titel und Liste per PATCH in dessen eigenen Check-Run und in die
@@ -9,13 +9,14 @@
 . (Join-Path $PSScriptRoot 'process.ps1')
 . (Join-Path $PSScriptRoot 'git_names.ps1')   # Get-GitDiffNameBytes, ConvertFrom-RuleNameList
 
-# 'zone' | 'knowledge' | $null. Zone geht vor (die Unter-CLAUDE.md sind beides, bis ihr backlog-Ausloeser in config/process.json
+# 'zone' | 'limit' | 'knowledge' | $null. Zone geht vor, dann Grenz-Dateien (die Unter-CLAUDE.md sind beides, bis ihr backlog-Ausloeser in config/process.json
 # erfuellt ist). Ein Pfad, den Test-ProtectedPath nicht lesen kann (Punkt oder Leerzeichen am Ende, Doppelpunkt), zaehlt als Zone:
 # im Zweifel sichtbar.
 function Get-RuleChangeClass([string]$Path, $Def) {
     $p = $Path -replace '\\', '/'
     $zone = try { Test-ProtectedPath $p $Def } catch { $true }
     if ($zone) { return 'zone' }
+    foreach ($g in @(Get-LimitFiles $Def)) { if ($p -match (ConvertTo-CiGlobRegex $g)) { return 'limit' } }
     foreach ($g in @($Def.knowledge | Where-Object { $_ })) { if ($p -match (ConvertTo-CiGlobRegex $g)) { return 'knowledge' } }
     return $null
 }
@@ -96,18 +97,18 @@ function Get-RuleFileDiff([string]$Range, [string[]]$Spec, [string]$Out) {
     return , [System.IO.File]::ReadAllBytes($Out)
 }
 
-# Regel-Dateien in Bericht-Reihenfolge: ohne Doppelte, ordinal sortiert, Zone vor Wissen. Namen woertlich wie von git: Sie sind die
+# Regel-Dateien in Bericht-Reihenfolge: ohne Doppelte, ordinal sortiert, Zone vor Grenz-Dateien vor Wissen. Namen woertlich wie von git: Sie sind die
 # Schluessel der Zeilen (ein \ im Namen ist unter Linux ein Zeichen); nur die Einordnung liest \ als / (im Zweifel Zone). Bericht und
 # Invoke-RuleCheck (Zeichen-Grenze beim Lesen) nutzen dieselbe Reihenfolge.
 function Get-RuleReportFiles([string[]]$Files, $Def) {
     $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $list = [string[]]@($Files | Where-Object { $_ } | ForEach-Object { "$_" } | Where-Object { $seen.Add($_) })
     [Array]::Sort($list, [StringComparer]::Ordinal)
-    $zone = @(); $know = @()
+    $zone = @(); $limit = @(); $know = @()
     foreach ($f in $list) {
-        switch (Get-RuleChangeClass $f $Def) { 'zone' { $zone += $f } 'knowledge' { $know += $f } }
+        switch (Get-RuleChangeClass $f $Def) { 'zone' { $zone += $f } 'limit' { $limit += $f } 'knowledge' { $know += $f } }
     }
-    return [pscustomobject]@{ Zone = $zone; Knowledge = $know }
+    return [pscustomobject]@{ Zone = $zone; Limit = $limit; Knowledge = $know }
 }
 
 # Geaenderte Zeilen je Datei aus `git diff -U0` mehrerer Dateien (ohne Farbe): Pfad -> Liste der Zeilen mit + oder - davor. Geloeschte
@@ -127,13 +128,13 @@ function ConvertFrom-RuleDiff([string[]]$DiffLines) {
     return $files
 }
 
-# Bericht fuer den Check: @{ Conclusion; Title; Summary; Text; Zone; Knowledge }. Immer success (ein Job kennt kein neutral; failure
-# setzt nur Invoke-RuleCheck); "changes rules: N files" bei Zone, sonst "no rule file"; Wissen steht getrennt im Text.
+# Bericht fuer den Check: @{ Conclusion; Title; Summary; Text; Zone; Limit; Knowledge }. Immer success (ein Job kennt kein neutral; failure
+# setzt nur Invoke-RuleCheck); "changes rules: N files" zaehlt Zone und Grenz-Dateien, sonst "no rule file"; Wissen steht getrennt im Text.
 # $Diff: Zeilen von `git diff -U0` oder schon Pfad -> Zeilen.
 # Je Datei hoechstens $MaxLines Zeilen, der Text hoechstens $MaxChars Zeichen (GitHub nimmt je Feld 65535).
 function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30, [int]$MaxChars = 60000) {
     $diff = if ($Diff -is [System.Collections.IDictionary]) { $Diff } else { ConvertFrom-RuleDiff @($Diff) }
-    $rf = Get-RuleReportFiles $Files $Def; $zone = @($rf.Zone); $know = @($rf.Knowledge)
+    $rf = Get-RuleReportFiles $Files $Def; $zone = @($rf.Zone); $limit = @($rf.Limit); $know = @($rf.Knowledge)
     # Nicht gelesene Zeile (Get-RuleDiffLines): Merkzeichen, das keine gezeigte Zeile enthalten kann (NUL zeigt sie als \u{0000}).
     $unread = "$([char]0)unread$([char]0)"
     $block = {
@@ -155,6 +156,7 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
     }
     $text = @()
     if ($zone.Count) { $text += & $block 'Protected zone' $zone }
+    if ($limit.Count) { $text += & $block 'Limits (size ceilings, exception lists)' $limit }
     if ($know.Count) { $text += & $block 'Knowledge' $know }
     $t = ($text -join "`n")
     if ($t.Length -gt $MaxChars) {
@@ -168,11 +170,12 @@ function Get-RuleChangeReport([string[]]$Files, $Diff, $Def, [int]$MaxLines = 30
         $t = ($keep -join "`n") + "`n`n_List shortened; the full list is in the Files changed tab._"
     }
     if ($t.Contains($unread)) { throw 'An unread rule line would be shown (limits or file order differ between reading and report)' }
-    $title = if ($zone.Count) { "changes rules: $($zone.Count) $(if ($zone.Count -eq 1) { 'file' } else { 'files' })" } else { 'no rule file' }
-    $summary = "Protected zone: $($zone.Count) file(s). Knowledge: $($know.Count) file(s). Computed with the zone list and script from main; no code from the pull request runs."
+    $n = $zone.Count + $limit.Count
+    $title = if ($n) { "changes rules: $n $(if ($n -eq 1) { 'file' } else { 'files' })" } else { 'no rule file' }
+    $summary = "Protected zone: $($zone.Count) file(s). Limits: $($limit.Count) file(s). Knowledge: $($know.Count) file(s). Computed with the zone list and script from main; no code from the pull request runs."
     return [pscustomobject]@{
         Conclusion = 'success'
-        Title = $title; Summary = $summary; Text = $t; Zone = $zone; Knowledge = $know
+        Title = $title; Summary = $summary; Text = $t; Zone = $zone; Limit = $limit; Knowledge = $know
     }
 }
 
@@ -243,7 +246,7 @@ function Invoke-RuleCheck {
         # Wechsel LF -> CRLF waere sonst ein gleich aussehendes -/+ Paar.
         # Dateien in der Reihenfolge des Berichts: Die Zeichen-Grenze trifft dann dieselben Zeilen wie die Kuerzung im Bericht.
         $maxLines = 30; $maxChars = 60000; $budget = @{ Chars = $maxChars }
-        $rf = Get-RuleReportFiles $c.Files $def; $ordered = @($rf.Zone) + @($rf.Knowledge)
+        $rf = Get-RuleReportFiles $c.Files $def; $ordered = @($rf.Zone) + @($rf.Limit) + @($rf.Knowledge)
         $out = [System.IO.Path]::GetTempFileName()
         try {
             foreach ($f in $ordered) {

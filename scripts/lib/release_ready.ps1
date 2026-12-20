@@ -1,5 +1,6 @@
 ﻿#Requires -Version 7.6
-# release_ready.ps1 -- Urteil "Release bereit": Nutzer-Sichtbares seit dem letzten Tag ist da, samt Gesamtstand abgenommen und gruen.
+# release_ready.ps1 -- Urteil "Release bereit": Nutzer-Sichtbares seit dem letzten Tag ist da, jedes Stueck mit dem Ja des Owners am
+# Kopf seiner Anfrage nach main (abgenommen bei GitHub), und der Stand ist gruen.
 # Release-Umfang = Nutzer-Sichtbares; Unterbau (keine Datei nach Test-UiSurfacePath) loest das Urteil nie aus und haelt es nie auf.
 # Getrennt vom Abruf (git, GitHub), damit scripts/dev/release_ready_test.ps1 es an erfundenen Staenden prueft.
 # Aufruf und Einblendung: scripts/dev/release_ready.ps1. Dot-sourcen.
@@ -10,8 +11,8 @@
 # Workflows und Urteil je Workflow: $CiReleaseWorkflows und Get-ReleaseVerdicts in ci_wait.ps1 (hier selbst geladen),
 # dieselbe Rechnung wie der Job overview in version.yml.
 
-# Ein Eintrag je Commit der ersten Eltern-Linie seit dem Tag: ein Merge bringt den Stand seines zweiten Elters (die Abnahme gilt
-# dessen Commit, wie bei Test-MergeAbnahmeRule), ein direkter Commit sich selbst.
+# Ein Eintrag je Commit der ersten Eltern-Linie seit dem Tag: ein Merge bringt den Stand seines zweiten Elters (Kopf der Anfrage), ein
+# direkter Commit sich selbst. Commit = der Commit auf main (merge_commit_sha der Anfrage), SecondParent = zweiter Elter oder ''.
 # $Lines: Ausgabe von git rev-list --first-parent --parents <tag>..<main> ("<commit> <eltern...>").
 # $Subject: { param($rev) Betreffzeile }; $ChangedFiles: { param($base, $rev) Dateien von base...rev };
 # $CommitFiles: { param($rev) Dateien des Commits }.
@@ -23,13 +24,40 @@ function Get-ReleaseItems([string[]]$Lines, [scriptblock]$Subject, [scriptblock]
         $subj = [string](& $Subject $p[0])
         if ($p.Count -ge 3) {
             $label = $subj
-            if ($subj -match "^Merge (?:branch |remote-tracking branch )?'?([^'\s]+)'?") { $label = $Matches[1] }
-            $items += [pscustomobject]@{ Rev = $p[2]; Label = $label; Files = @(& $ChangedFiles $p[1] $p[2]) }
+            if ($subj -match "^Merge (?:pull request #\d+ from |branch |remote-tracking branch )?'?([^'\s]+)'?") { $label = $Matches[1] }
+            $items += [pscustomobject]@{ Rev = $p[2]; Label = $label; Files = @(& $ChangedFiles $p[1] $p[2]); Commit = $p[0]; SecondParent = $p[2] }
         } else {
-            $items += [pscustomobject]@{ Rev = $p[0]; Label = $subj; Files = @(& $CommitFiles $p[0]) }
+            $items += [pscustomobject]@{ Rev = $p[0]; Label = $subj; Files = @(& $CommitFiles $p[0]); Commit = $p[0]; SecondParent = '' }
         }
     }
     return , $items
+}
+
+# Die Anfrage, die $Commit nach main brachte: gemergt, Ziel main, merge_commit_sha = $Commit; bei einem Merge-Commit zusaetzlich
+# head.sha = $SecondParent (Squash und Direkt-Commit haben keinen). $Pulls: Antwort von commits/<commit>/pulls. Kein oder mehr als ein
+# Treffer -> $null: Dann ist unklar, wessen Ja zaehlt.
+function Select-ReleasePull([object[]]$Pulls, [string]$Commit, [string]$SecondParent) {
+    $hit = @($Pulls | Where-Object { $_ -and $_.merged_at -and "$($_.base.ref)" -ceq 'main' -and "$($_.merge_commit_sha)" -ceq $Commit -and
+            (-not $SecondParent -or "$($_.head.sha)" -ceq $SecondParent) })
+    if ($hit.Count -ne 1) { return $null }
+    return $hit[0]
+}
+
+# Ja des Owners an genau $Head: Der letzte Eintrag von $Owner mit APPROVED, CHANGES_REQUESTED oder DISMISSED entscheidet (Regel wie
+# scripts/dev/approval_request.ps1 und pr_merge.ps1); ein verworfenes APPROVED steht als DISMISSED da. $Reviews chronologisch.
+function Test-OwnerApprovedHead([object[]]$Reviews, [string]$Owner, [string]$Head) {
+    $decisive = @($Reviews | Where-Object { $_ -and "$($_.user.login)" -ieq $Owner -and "$($_.state)" -cin @('APPROVED', 'CHANGES_REQUESTED', 'DISMISSED') })
+    if (-not $decisive.Count) { return $false }
+    $last = $decisive[-1]
+    return ("$($last.state)" -ceq 'APPROVED' -and "$($last.commit_id)" -ceq $Head)
+}
+
+# 'approved' | 'missing' | 'no-pull' fuer einen Eintrag. $Reviews: { param($number) Reviews der Anfrage }; wirft, wenn GitHub nicht antwortet.
+function Get-ReleaseApprovalState($Item, [object[]]$Pulls, [scriptblock]$Reviews, [string]$Owner) {
+    $pull = Select-ReleasePull $Pulls $Item.Commit $Item.SecondParent
+    if (-not $pull) { return 'no-pull' }
+    if (Test-OwnerApprovedHead @(& $Reviews $pull.number) $Owner "$($pull.head.sha)") { return 'approved' }
+    return 'missing'
 }
 
 # Push-bereit: lokaler Branch, dessen Kopf origin noch nicht kennt und dessen Datenschutz-Stempel fuer sein eigenes Ziel gilt.
@@ -46,16 +74,24 @@ function Get-PushReadyLines([object[]]$Branches, [scriptblock]$UnknownToOrigin, 
     return $lines
 }
 
-# $Verdicts: @{ <workflow> ='green'|'red'|'pending'|'none'|'skipped' }; $HasVermerk: { param($art, $ref) bool }; $Tip: Kopf des
-# Stands (main). Er braucht die Abnahme selbst: Die Abnahme-Sperre prueft den Commit, der geholt wird, nicht dessen Teile.
-# Rueckgabe: Ready, Line (Einblendung: bereit, oder es fehlt nur die Abnahme des Kopfs; sonst leer), Reasons (warum nicht).
-function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblock]$HasVermerk, [string]$Tag, [string]$Tip) {
+# $Verdicts: @{ <workflow> ='green'|'red'|'pending'|'none'|'skipped' }; $HasApproval: { param($item) } -> Get-ReleaseApprovalState
+# (nur fuer Nutzer-Sichtbares gefragt); wirft er, ist nichts entschieden und nie bereit.
+# Rueckgabe: Ready, Line (Einblendung nur wenn bereit, sonst leer), Reasons (warum nicht).
+function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblock]$HasApproval, [string]$Tag) {
     $reasons = @()
     $short = { param($r) ([string]$r).Substring(0, [Math]::Min(8, ([string]$r).Length)) }
     $ui = @($Items | Where-Object { $_ -and @($_.Files | Where-Object { $_ -and (Test-UiSurfacePath $_) }).Count -gt 0 })
     if ($ui.Count -eq 0) { $reasons += "keine nutzer-sichtbare Aenderung seit $Tag" }
-    $missing = @($ui | Where-Object { -not (& $HasVermerk 'abnahme' $_.Rev) })
-    if ($missing.Count) { $reasons += 'Abnahme fehlt: ' + (($missing | ForEach-Object { "$($_.Label) ($(& $short $_.Rev))" }) -join ', ') }
+    $missing = @(); $noPull = @()
+    try {
+        foreach ($it in $ui) {
+            $state = & $HasApproval $it
+            if ($state -ceq 'no-pull') { $noPull += $it } elseif ($state -cne 'approved') { $missing += $it }
+        }
+    } catch { $reasons += "GitHub nicht abrufbar: $($_.Exception.Message)" }
+    $name = { param($list) ($list | ForEach-Object { "$($_.Label) ($(& $short $_.Rev))" }) -join ', ' }
+    if ($missing.Count) { $reasons += 'Ja bei GitHub fehlt: ' + (& $name $missing) }
+    if ($noPull.Count) { $reasons += 'keine eindeutige Anfrage nach main: ' + (& $name $noPull) }
     $noRun = $false; $skipped = @()
     foreach ($w in $script:CiReleaseWorkflows) {
         $v = if ($Verdicts -and $Verdicts.ContainsKey($w)) { [string]$Verdicts[$w] } else { 'none' }
@@ -72,18 +108,11 @@ function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblo
         $reasons += 'kein voller Lauf (Pruef-Teil uebersprungen oder Jobs nicht lesbar); nach dem Merge ohne Auswahl auf main starten: ' +
             (& $start $skipped 'main')
     }
-    $onlyTip = $false
-    if ($ui.Count -and -not ($Tip -and (& $HasVermerk 'abnahme' $Tip))) {
-        $onlyTip = [bool]$Tip -and $reasons.Count -eq 0
-        $reasons += "Abnahme des Gesamtstands fehlt ($(& $short $Tip)): erst Vorher/Nachher des Gesamtstands (Skill /build-ui), Abnahme und Release auf eine Karte"
-    }
     $line = $null
     $labels = @($ui | ForEach-Object { $_.Label } | Select-Object -Unique)
     $scope = "$($labels.Count) nutzer-sichtbare Aenderung(en) seit $Tag ($($labels -join ', '))"
     if ($reasons.Count -eq 0) {
-        $line = "Release bereit: $scope - dem Owner das Release vorschlagen (ein rc nur bei bekanntem Live-Risiko, mit Begruendung)."
-    } elseif ($onlyTip) {
-        $line = "Release fast bereit: $scope - erst Vorher/Nachher des Gesamtstands $(& $short $Tip) zeigen (Skill /build-ui), dann Abnahme und Release auf eine Karte."
+        $line = "Release bereit: $scope - dem Owner das Release vorschlagen, mit Vorher/Nachher des Gesamtstands auf derselben Karte (Skill /build-ui; ein rc nur bei bekanntem Live-Risiko, mit Begruendung)."
     }
     return [pscustomobject]@{ Ready = ($reasons.Count -eq 0); Line = $line; Reasons = $reasons }
 }

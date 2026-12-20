@@ -636,6 +636,9 @@ function Get-SprintReport([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
     $L.Add("- Zweig: ``$branch`` bei ``$(if ($m.Head) { $m.Head.Substring(0, 12) } else { '?' })``")
     $rules = @($m.Changed | Where-Object { Test-ProtectedPath $_.Path $def })
     $L.Add("- aendert Regeln: $(if ($rules.Count) { "ja ($(@($rules | ForEach-Object Path) -join ', '))" } else { 'nein' })")
+    # Grenz-Dateien (limit_files): Ihr Ja faellt bei GitHub, rule-changes zeigt sie in der Anfrage; der Bericht nennt sie vorab.
+    $limits = @($m.Changed | Where-Object { Test-CiGlob $_.Path @(Get-LimitFiles $def) })
+    $L.Add("- aendert Grenzen: $(if ($limits.Count) { "ja ($(@($limits | ForEach-Object Path) -join ', '))" } else { 'nein' })")
     $plan = Get-SprintCurrentPlan $pk $def
     $L.Add("- Plan: $(if ($plan) { "``$((Resolve-Path -LiteralPath $pk.PlanPath).Path)``, Fassung $($plan.Sha.Substring(0, 12))" } else { 'keiner abgelegt' })")
     $L.Add(''); $L.Add('## Weg'); $L.Add('')

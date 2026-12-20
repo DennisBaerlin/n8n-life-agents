@@ -1,5 +1,5 @@
-# Check "rule-changes" an jeder Anfrage auf main: welche geaenderten Dateien zur geschuetzten Zone und welche zum Wissen gehoeren, mit den
-# geaenderten Zeilen (Rechnung scripts/lib/rule_changes.ps1, Listen in config/process.json). Der Job selbst ist der Check (Anzeigename
+# Check "rule-changes" an jeder Anfrage auf main: welche geaenderten Dateien zur geschuetzten Zone, zu den Grenz-Dateien (Decken,
+# Ausnahmelisten) und zum Wissen gehoeren, mit den geaenderten Zeilen (Rechnung scripts/lib/rule_changes.ps1, Listen in config/process.json). Der Job selbst ist der Check (Anzeigename
 # rule-changes): Titel "changes rules: N files" oder "no rule file", Ergebnis success, failure nur, wenn Rechnung oder Schreiben scheitern.
 # Titel und Liste schreibt das Skript per PATCH in den eigenen Check-Run (job.check_run_id), in die Job-Zusammenfassung und den Titel
 # als Annotation (notice, bei failure error) an den Lauf; das Echo im Log laeuft ohne Workflow-Befehle (stop-commands).

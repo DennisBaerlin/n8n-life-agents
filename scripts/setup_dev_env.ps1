@@ -346,8 +346,8 @@ if ($prek) {
             else { Write-SoftWarn "prek install ergab Exit $($r.Code) -- scripts/install_git_hooks.ps1 pruefen." }
         } finally { Pop-Location }
     } else {
-        # Ein Clone, der vor pre-merge-commit/post-merge/post-commit verdrahtet wurde, hat sie nie: ein sauberer Merge bleibt ohne
-        # ratchet_guard, die Site wird nach Merges nicht neu gebaut.
+        # Ein Clone, der vor pre-merge-commit/post-merge/post-commit verdrahtet wurde, hat sie nie: die Site wird nach Merges
+        # nicht neu gebaut.
         $hooksDir = (git -C $RepoRoot rev-parse --path-format=absolute --git-path hooks 2>$null)
         $absent = @('pre-commit', 'pre-merge-commit', 'pre-push', 'commit-msg', 'post-merge', 'post-commit') | Where-Object { -not (Test-Path (Join-Path $hooksDir $_)) }
         if ($absent) { Write-Miss 'git-hooks' ("Git-Hook(s) nicht verdrahtet: {0} -> scripts/install_git_hooks.ps1." -f ($absent -join ', ')) }

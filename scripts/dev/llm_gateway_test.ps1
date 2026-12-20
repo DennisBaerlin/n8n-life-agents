@@ -558,8 +558,14 @@ try {
     else { Fail "angeboten: $(Get-RInfo $r2) / Text: $($r2b.Status)" }
     $r3 = Send-R 'bad name!'
     $r3b = Send-R ('t' * 65)
-    if ($r3.Rows[0].tool_miss_name -eq 'invalid' -and $r3b.Rows[0].tool_miss_name -eq 'invalid') { Pass 'fremde Zeichen oder ueber 64 Zeichen -> invalid' }
-    else { Fail "invalid: $(Get-RInfo $r3) | $(Get-RInfo $r3b)" }
+    $r3c = Send-R 'Call_agent_test_: wq/zx'
+    function Get-RInv($r) { $w = $r.Rows[0]; "$($w.tool_miss_name)|$($w.tool_miss_len)|$($w.tool_miss_chars)|$($w.tool_miss_near)" }
+    if ((Get-RInv $r3) -ceq 'invalid|9|space+other|none' -and (Get-RInv $r3b) -ceq 'invalid|65|none|none' -and
+        (Get-RInv $r3c) -ceq 'invalid|23|space+colon+slash|Call_agent_test_') { Pass 'fremde Zeichen oder ueber 64 Zeichen -> invalid mit Laenge, Zeichen-Marken, naechstem angebotenen Namen' }
+    else { Fail "invalid: $(Get-RInv $r3) / $(Get-RInv $r3b) / $(Get-RInv $r3c)" }
+    $mangled = @(Get-UnitJournal $Units.gw) + @((Invoke-InU $Units.gw @('cat', "$UsageDir/usage.jsonl")).Output)
+    if (@($mangled | Where-Object { $_ -match 'bad name|wq/zx|t{65}' }).Count -eq 0) { Pass 'der verstuemmelte Name steht nie in Journal oder usage.jsonl' }
+    else { Fail 'verstuemmelter Name in Journal oder usage.jsonl' }
     $r4 = Send-R 'tool_named_in_prompt' -Stream
     if ($r4.Status -eq '200' -and $r4.Rows.Count -eq 1 -and $r4.Rows[0].tool_miss_name -eq 'tool_named_in_prompt' -and $r4.Body -match '"name":"tool_named_in_prompt"') {
         Pass 'Streaming -> gleiches Ergebnis, Antwort durchgereicht' }

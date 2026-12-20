@@ -486,9 +486,22 @@ function sseTap(acc, onError, onToolUse) {
 // und fragt erneut, bis maxIterations greift; den Namen speichert n8n nirgends. Die usage-Zeile bekommt dann
 // tool_miss:"unknown_tool" und tool_miss_name. Der Name steht nur da, wenn er woertlich im System-Prompt oder als frueherer
 // tool_use im Verlauf vorkommt (also aus unserem Prompt bzw. Gedaechtnis stammt); ein frei erfundener Name koennte Woerter
-// aus der Nachricht tragen und wird nur als "unlisted" gezaehlt, eine fremde Form als "invalid". Kein Neu-Senden, die
-// Antwort bleibt unveraendert. Test: llm_gateway_test (r).
+// aus der Nachricht tragen und wird nur als "unlisted" gezaehlt, eine fremde Form als "invalid". Bei "invalid" stehen nur
+// tool_miss_len (Laenge), tool_miss_chars (Marken space/colon/slash/other, sonst none) und tool_miss_near (angebotenes Werkzeug,
+// dem der Name ohne fremde Zeichen gleicht oder mit dem er beginnt, sonst none) da; der verstuemmelte Name selbst nie, auch nicht
+// gekuerzt. Kein Neu-Senden, die Antwort bleibt unveraendert. Test: llm_gateway_test (r).
 const TOOL_MISS_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+function toolMissInvalid(name, offered) {
+  const marks = [];
+  if (/\s/.test(name)) marks.push('space');
+  if (name.indexOf(':') !== -1) marks.push('colon');
+  if (name.indexOf('/') !== -1) marks.push('slash');
+  if (/[^A-Za-z0-9_.\-\s:/]/.test(name)) marks.push('other');
+  const clean = name.replace(/[^A-Za-z0-9_.-]/g, '');
+  let near = '';
+  for (const o of offered) if ((clean === o || clean.startsWith(o)) && o.length > near.length) near = o;
+  return { name: 'invalid', len: name.length, chars: marks.join('+') || 'none', near: near || 'none' };
+}
 function toolMissCheck(body) {
   const tools = Array.isArray(body.tools) ? body.tools : [];
   if (!tools.length) return null;
@@ -502,7 +515,7 @@ function toolMissCheck(body) {
   }
   return (name) => {
     if (typeof name !== 'string' || offered.has(name)) return null;
-    if (!TOOL_MISS_NAME.test(name)) return 'invalid';
+    if (!TOOL_MISS_NAME.test(name)) return toolMissInvalid(name, offered);
     return used.has(name) || sys.indexOf(name) !== -1 ? name : 'unlisted';
   };
 }
@@ -510,7 +523,10 @@ function noteToolMiss(usage, check, name) {
   if (!check || usage.tool_miss) return;
   try {
     const n = check(name);
-    if (n) { usage.tool_miss = 'unknown_tool'; usage.tool_miss_name = n; }
+    if (!n) return;
+    usage.tool_miss = 'unknown_tool';
+    if (typeof n === 'string') { usage.tool_miss_name = n; return; }
+    usage.tool_miss_name = n.name; usage.tool_miss_len = n.len; usage.tool_miss_chars = n.chars; usage.tool_miss_near = n.near;
   } catch (e) { diag('tool_miss_error'); }
 }
 

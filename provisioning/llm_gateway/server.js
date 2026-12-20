@@ -29,7 +29,7 @@
 // LEERE ROUTER-ANTWORT: kommt der Router mit end_turn ohne Text und Werkzeug zurueck (nicht nach einem Werkzeug-
 //   Ergebnis), geht dieselbe Anfrage genau einmal neu raus (Abschnitt "Leere Router-Antwort"), Journal-Code empty_reply_retry.
 // UNBEKANNTES WERKZEUG: ruft das Modell ein nicht angebotenes Werkzeug, traegt die usage-Zeile tool_miss + Namen
-//   (nur ein Bezeichner mit Unterstrich, der als ganzes Wort in System-Prompt oder Verlauf steht, sonst "unlisted"; fremde
+//   (nur ein Name in der Form eines eigenen Werkzeugs, der als ganzes Wort in System-Prompt oder Verlauf steht, sonst "unlisted"; fremde
 //   Form "invalid" mit Laenge, Zeichen-Marken, naechstem angebotenen Namen; Abschnitt "Unbekanntes Werkzeug").
 // MESSUNG (12-Factor): je Anfrage EINE JSON-Zeile {"ev":"usage",...} auf stdout → systemd-Journal. Bewusst die
 //   Anthropic-Feldnamen (input_tokens = UNGECACHTER Rest; Gesamt-Eingabe = input + cache_creation + cache_read),
@@ -485,14 +485,22 @@ function sseTap(acc, onError, onToolUse) {
 // ---- Unbekanntes Werkzeug (Messgeraet) -----------------------------------------------------------
 // WARUM: ruft das Modell ein Werkzeug, das die Anfrage nicht anbietet, verwirft n8n den Aufruf still (createEngineRequests)
 // und fragt erneut, bis maxIterations greift; den Namen speichert n8n nirgends. Die usage-Zeile bekommt dann
-// tool_miss:"unknown_tool" und tool_miss_name. Der Name steht nur da, wenn er Bezeichner-Form hat (mit Unterstrich, wie
-// Call_agent_x_ oder tool_x) und als ganzes Wort im System-Prompt oder als frueherer tool_use im Verlauf vorkommt: Der
-// System-Prompt traegt auch gespeicherte Docs, ein gewoehnliches Wort daraus koennte eine Angabe des Nutzers sein. Jeder
-// andere gueltige Name zaehlt nur als "unlisted" (ein frei erfundener bleibt so unsichtbar), eine fremde Form als "invalid". Bei "invalid" stehen nur
+// tool_miss:"unknown_tool" und tool_miss_name. Der Name steht nur da, wenn er die Form eines eigenen Werkzeugs hat
+// (OWN_TOOL_PREFIXES / OWN_TOOL_NAMES) und als ganzes Wort im System-Prompt oder als frueherer tool_use im Verlauf vorkommt:
+// Der System-Prompt traegt auch gespeicherte Docs, ein Wort daraus (auch ein Name mit Unterstrich) koennte eine Angabe des
+// Nutzers sein. Jeder andere gueltige Name zaehlt nur als "unlisted" (ein frei erfundener bleibt so unsichtbar), eine fremde Form als "invalid". Bei "invalid" stehen nur
 // tool_miss_len (Laenge), tool_miss_chars (Marken space/colon/slash/other, sonst none) und tool_miss_near (angebotenes Werkzeug,
 // dem der Name ohne fremde Zeichen gleicht oder mit dem er beginnt, sonst none) da; der verstuemmelte Name selbst nie, auch nicht
 // gekuerzt. Kein Neu-Senden, die Antwort bleibt unveraendert. Test: llm_gateway_test (r).
 const TOOL_MISS_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+// Form der eigenen Werkzeuge (n8n-Name der ai_tool-Knoten): nur sie darf in die Mitschrift, damit nie ein Wort des Nutzers
+// dort steht. Das Gateway kann die Workflows nicht lesen; llm_gateway_test (r) gleicht die Liste mit den ai_tool-Knoten aller
+// Workflows in packages/*/workflows ab und wird rot, wenn ein Werkzeug weder ein Praefix hat noch hier steht.
+const OWN_TOOL_PREFIXES = ['tool_', 'Call_agent_'];
+const OWN_TOOL_NAMES = ['expert_panel', 'load_context', 'postgres_select', 'read_job_matches', 'read_plan', 'web_search'];
+function ownToolShape(name) {
+  return OWN_TOOL_PREFIXES.some((p) => name.startsWith(p)) || OWN_TOOL_NAMES.indexOf(name) !== -1;
+}
 function toolMissInvalid(name, offered) {
   const marks = [];
   if (/\s/.test(name)) marks.push('space');
@@ -524,7 +532,7 @@ function toolMissCheck(body) {
   return (name) => {
     if (typeof name !== 'string' || offered.has(name)) return null;
     if (!TOOL_MISS_NAME.test(name)) return toolMissInvalid(name, offered);
-    return name.indexOf('_') !== -1 && (used.has(name) || wholeTokenIn(sys, name)) ? name : 'unlisted';
+    return ownToolShape(name) && (used.has(name) || wholeTokenIn(sys, name)) ? name : 'unlisted';
   };
 }
 function noteToolMiss(usage, check, name) {

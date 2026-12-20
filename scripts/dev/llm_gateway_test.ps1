@@ -524,7 +524,7 @@ try {
     # (r) Messgeraet unbekanntes Werkzeug: die Attrappe ruft den Namen aus __mock_unknown_tool[<name>]__ (tests/mock_llm/server.js).
     Write-Host '  (r) unbekanntes Werkzeug -> tool_miss in der usage-Zeile, Antwort unveraendert'
     $routeTool = [ordered]@{ name = 'Call_agent_test_'; description = 'R'; input_schema = [ordered]@{ type = 'object'; properties = @{} } }
-    $rSystem = "<<la-wf:agent.orchestrator.main_route>>`nSYS Use tool_named_in_prompt when asked. Plainword stays here."
+    $rSystem = "<<la-wf:agent.orchestrator.main_route>>`nSYS Use tool_named_in_prompt when asked. Plainword and some_handle stay here."
     function Send-R([string]$Name, $History = @(), [switch]$Stream) {
         $msgs = @($History) + @(@{ role = 'user'; content = "r $Canary __mock_unknown_tool[$Name]__" })
         $b = [ordered]@{ model = 'claude-haiku-5-5'; max_tokens = 10; system = $rSystem; tools = @($routeTool); messages = $msgs }
@@ -551,12 +551,29 @@ try {
     if ($r1b.Rows[0].tool_miss_name -eq 'Call_agent_gone_' -and $r1c.Rows[0].tool_miss -eq 'unknown_tool' -and $r1c.Rows[0].tool_miss_name -eq 'unlisted') {
         Pass 'Name aus dem Verlauf -> Name; Name nirgends in Prompt oder Verlauf -> unlisted' }
     else { Fail "Verlauf/unlisted: $(Get-RInfo $r1b) | $(Get-RInfo $r1c)" }
-    # Gespeicherte Docs im System-Prompt: ein gewoehnliches Wort daraus oder ein Teilstueck eines Namens wird nie mitgeschrieben.
+    # Gespeicherte Docs im System-Prompt: ein Wort daraus (auch mit Unterstrich) oder ein Teilstueck eines Namens wird nie mitgeschrieben.
     $r1d = Send-R 'Plainword'
     $r1e = Send-R 'tool_named'
-    if ($r1d.Rows[0].tool_miss_name -eq 'unlisted' -and $r1e.Rows[0].tool_miss_name -eq 'unlisted') {
-        Pass 'Wort ohne Unterstrich aus dem Prompt und Teilstueck eines Namens -> unlisted' }
-    else { Fail "Wort/Teilstueck: $(Get-RInfo $r1d) | $(Get-RInfo $r1e)" }
+    $r1f = Send-R 'some_handle'
+    if ($r1d.Rows[0].tool_miss_name -eq 'unlisted' -and $r1e.Rows[0].tool_miss_name -eq 'unlisted' -and $r1f.Rows[0].tool_miss_name -eq 'unlisted') {
+        Pass 'Wort aus dem Prompt ohne Werkzeug-Form (auch mit Unterstrich) und Teilstueck eines Namens -> unlisted' }
+    else { Fail "Wort/Teilstueck: $(Get-RInfo $r1d) | $(Get-RInfo $r1e) | $(Get-RInfo $r1f)" }
+    # Werkzeug-Form (OWN_TOOL_PREFIXES/OWN_TOOL_NAMES in server.js) gegen die ai_tool-Knoten aller Workflows; n8n macht aus dem
+    # Knotennamen den Werkzeug-Namen, indem es jede Folge anderer Zeichen durch _ ersetzt. Gegenprobe: ohne einen Listen-Namen rot.
+    $gwSrc = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'provisioning/llm_gateway/server.js'))
+    $listOf = { param($c) @([regex]::Matches([regex]::Match($gwSrc, "const $c = \[([^\]]*)\]").Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value }) }
+    $ownPre = & $listOf 'OWN_TOOL_PREFIXES'; $ownNames = & $listOf 'OWN_TOOL_NAMES'
+    $wfTools = @(foreach ($wfFile in (Get-ChildItem (Join-Path $RepoRoot 'packages') -Recurse -Filter *.json | Where-Object { $_.Directory.Name -eq 'workflows' })) {
+        $wfj = [System.IO.File]::ReadAllText($wfFile.FullName) | ConvertFrom-Json -AsHashtable
+        if ($wfj -isnot [System.Collections.IDictionary] -or -not $wfj['connections']) { continue }
+        foreach ($cn in $wfj['connections'].GetEnumerator()) { if ($cn.Value.ContainsKey('ai_tool')) { $cn.Key -replace '[^A-Za-z0-9_-]+', '_' } }
+    }) | Sort-Object -Unique
+    $shapeMiss = { param($names) @($wfTools | Where-Object { $t = $_; -not (@($ownPre | Where-Object { $t.StartsWith($_, [StringComparison]::Ordinal) }).Count) -and $t -cnotin $names }) }
+    $missNow = & $shapeMiss $ownNames
+    $missCounter = & $shapeMiss @($ownNames | Select-Object -Skip 1)
+    if ($wfTools.Count -gt 10 -and $ownPre.Count -eq 2 -and $ownNames.Count -ge 1 -and $missNow.Count -eq 0 -and $missCounter.Count -ge 1) {
+        Pass "Werkzeug-Form deckt alle $($wfTools.Count) Werkzeug-Namen der Workflows; ohne '$($ownNames[0])' rot" }
+    else { Fail "Werkzeug-Form: $($wfTools.Count) Namen, ohne Form: $($missNow -join ', '); Gegenprobe ohne '$($ownNames[0])': $($missCounter -join ', ')" }
     $r2 = Send-R 'Call_agent_test_'
     $r2b = Send-Q 'r2b'
     if ($r2.Status -eq '200' -and $r2.Rows.Count -eq 1 -and $null -eq $r2.Rows[0].tool_miss -and (@(Get-UnitJournal $Units.gw | Where-Object { $_ -match '"ev":"usage"' })[-1] -notmatch 'tool_miss')) {

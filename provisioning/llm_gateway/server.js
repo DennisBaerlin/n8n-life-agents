@@ -29,7 +29,8 @@
 // LEERE ROUTER-ANTWORT: kommt der Router mit end_turn ohne Text und Werkzeug zurueck (nicht nach einem Werkzeug-
 //   Ergebnis), geht dieselbe Anfrage genau einmal neu raus (Abschnitt "Leere Router-Antwort"), Journal-Code empty_reply_retry.
 // UNBEKANNTES WERKZEUG: ruft das Modell ein nicht angebotenes Werkzeug, traegt die usage-Zeile tool_miss + Namen
-//   (nur ein Name aus System-Prompt oder Verlauf, sonst "unlisted"; Abschnitt "Unbekanntes Werkzeug").
+//   (nur ein Bezeichner mit Unterstrich, der als ganzes Wort in System-Prompt oder Verlauf steht, sonst "unlisted"; fremde
+//   Form "invalid" mit Laenge, Zeichen-Marken, naechstem angebotenen Namen; Abschnitt "Unbekanntes Werkzeug").
 // MESSUNG (12-Factor): je Anfrage EINE JSON-Zeile {"ev":"usage",...} auf stdout → systemd-Journal. Bewusst die
 //   Anthropic-Feldnamen (input_tokens = UNGECACHTER Rest; Gesamt-Eingabe = input + cache_creation + cache_read),
 //   nicht OTel-GenAI (dort noch "Development"). Zusaetzlich haengt sie (mit id + Workflow) an
@@ -484,9 +485,10 @@ function sseTap(acc, onError, onToolUse) {
 // ---- Unbekanntes Werkzeug (Messgeraet) -----------------------------------------------------------
 // WARUM: ruft das Modell ein Werkzeug, das die Anfrage nicht anbietet, verwirft n8n den Aufruf still (createEngineRequests)
 // und fragt erneut, bis maxIterations greift; den Namen speichert n8n nirgends. Die usage-Zeile bekommt dann
-// tool_miss:"unknown_tool" und tool_miss_name. Der Name steht nur da, wenn er woertlich im System-Prompt oder als frueherer
-// tool_use im Verlauf vorkommt (also aus unserem Prompt bzw. Gedaechtnis stammt); ein frei erfundener Name koennte Woerter
-// aus der Nachricht tragen und wird nur als "unlisted" gezaehlt, eine fremde Form als "invalid". Bei "invalid" stehen nur
+// tool_miss:"unknown_tool" und tool_miss_name. Der Name steht nur da, wenn er Bezeichner-Form hat (mit Unterstrich, wie
+// Call_agent_x_ oder tool_x) und als ganzes Wort im System-Prompt oder als frueherer tool_use im Verlauf vorkommt: Der
+// System-Prompt traegt auch gespeicherte Docs, ein gewoehnliches Wort daraus koennte eine Angabe des Nutzers sein. Jeder
+// andere gueltige Name zaehlt nur als "unlisted" (ein frei erfundener bleibt so unsichtbar), eine fremde Form als "invalid". Bei "invalid" stehen nur
 // tool_miss_len (Laenge), tool_miss_chars (Marken space/colon/slash/other, sonst none) und tool_miss_near (angebotenes Werkzeug,
 // dem der Name ohne fremde Zeichen gleicht oder mit dem er beginnt, sonst none) da; der verstuemmelte Name selbst nie, auch nicht
 // gekuerzt. Kein Neu-Senden, die Antwort bleibt unveraendert. Test: llm_gateway_test (r).
@@ -502,6 +504,12 @@ function toolMissInvalid(name, offered) {
   for (const o of offered) if ((clean === o || clean.startsWith(o)) && o.length > near.length) near = o;
   return { name: 'invalid', len: name.length, chars: marks.join('+') || 'none', near: near || 'none' };
 }
+function wholeTokenIn(text, name) {
+  for (let i = text.indexOf(name); i !== -1; i = text.indexOf(name, i + 1)) {
+    if (!/[A-Za-z0-9_-]/.test(text[i - 1] || '') && !/[A-Za-z0-9_-]/.test(text[i + name.length] || '')) return true;
+  }
+  return false;
+}
 function toolMissCheck(body) {
   const tools = Array.isArray(body.tools) ? body.tools : [];
   if (!tools.length) return null;
@@ -516,7 +524,7 @@ function toolMissCheck(body) {
   return (name) => {
     if (typeof name !== 'string' || offered.has(name)) return null;
     if (!TOOL_MISS_NAME.test(name)) return toolMissInvalid(name, offered);
-    return used.has(name) || sys.indexOf(name) !== -1 ? name : 'unlisted';
+    return name.indexOf('_') !== -1 && (used.has(name) || wholeTokenIn(sys, name)) ? name : 'unlisted';
   };
 }
 function noteToolMiss(usage, check, name) {

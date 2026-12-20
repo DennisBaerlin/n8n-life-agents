@@ -28,6 +28,8 @@
 //   Upstream-Verbindung, Schalter LLM_GATEWAY_UPSTREAM_IDLE_MS (Begruendung an UP_IDLE_MS).
 // LEERE ROUTER-ANTWORT: kommt der Router mit end_turn ohne Text und Werkzeug zurueck (nicht nach einem Werkzeug-
 //   Ergebnis), geht dieselbe Anfrage genau einmal neu raus (Abschnitt "Leere Router-Antwort"), Journal-Code empty_reply_retry.
+// UNBEKANNTES WERKZEUG: ruft das Modell ein nicht angebotenes Werkzeug, traegt die usage-Zeile tool_miss + Namen
+//   (nur ein Name aus System-Prompt oder Verlauf, sonst "unlisted"; Abschnitt "Unbekanntes Werkzeug").
 // MESSUNG (12-Factor): je Anfrage EINE JSON-Zeile {"ev":"usage",...} auf stdout → systemd-Journal. Bewusst die
 //   Anthropic-Feldnamen (input_tokens = UNGECACHTER Rest; Gesamt-Eingabe = input + cache_creation + cache_read),
 //   nicht OTel-GenAI (dort noch "Development"). Zusaetzlich haengt sie (mit id + Workflow) an
@@ -43,7 +45,7 @@
 //   x-should-retry:false; usage-Zeile `err`, Zustand unter GET /__llm_status (n8n-Agenten-Fehlerausgang verliert den Body).
 // PRIVACY: es werden NIE Header, Schluessel, Prompt- oder Antwort-Inhalte geloggt oder gespeichert (der Keep-Alive haelt
 //   den Anfang einer Agenten-Anfrage samt Auth-Header nur im Arbeitsspeicher, nie das Gespraech; usage.jsonl traegt nur
-//   Zahlen, Modell, Workflow-Name, Zeit) — Fehler nur als feste Codes (nie err.message: Node-Parse-Fehler zitieren
+//   Zahlen, Modell, Workflow-Name, Zeit und bei einem Fehlgriff einen Werkzeug-Namen aus dem eigenen Prompt) — Fehler nur als feste Codes (nie err.message: Node-Parse-Fehler zitieren
 //   Eingabe-Stuecke).
 //
 // TELEGRAM-RELAY (zweite Aufgabe, Bot mit Gesicht 2026-10-30): POST /__telegram/<methode> fuer genau die Bot-API-
@@ -460,7 +462,7 @@ function emptyUsage() {
 
 // SSE: usage kommt in message_start (Eingabe-/Cache-Felder) und message_delta (Ausgabe, Server-Tools); ein `error`-Ereignis
 // (Anthropic: nach HTTP 200 moeglich, z. B. overloaded_error) geht an onError.
-function sseTap(acc, onError) {
+function sseTap(acc, onError, onToolUse) {
   let buf = '';
   return (chunk) => {
     buf += chunk.toString('utf8');
@@ -474,8 +476,42 @@ function sseTap(acc, onError) {
       if (ev && ev.type === 'message_start' && ev.message) mergeUsage(acc, ev.message.usage);
       else if (ev && ev.type === 'message_delta') mergeUsage(acc, ev.usage);
       else if (ev && ev.type === 'error' && onError) onError(ev);
+      else if (ev && ev.type === 'content_block_start' && ev.content_block && ev.content_block.type === 'tool_use' && onToolUse) onToolUse(ev.content_block.name);
     }
   };
+}
+
+// ---- Unbekanntes Werkzeug (Messgeraet) -----------------------------------------------------------
+// WARUM: ruft das Modell ein Werkzeug, das die Anfrage nicht anbietet, verwirft n8n den Aufruf still (createEngineRequests)
+// und fragt erneut, bis maxIterations greift; den Namen speichert n8n nirgends. Die usage-Zeile bekommt dann
+// tool_miss:"unknown_tool" und tool_miss_name. Der Name steht nur da, wenn er woertlich im System-Prompt oder als frueherer
+// tool_use im Verlauf vorkommt (also aus unserem Prompt bzw. Gedaechtnis stammt); ein frei erfundener Name koennte Woerter
+// aus der Nachricht tragen und wird nur als "unlisted" gezaehlt, eine fremde Form als "invalid". Kein Neu-Senden, die
+// Antwort bleibt unveraendert. Test: llm_gateway_test (r).
+const TOOL_MISS_NAME = /^[A-Za-z0-9_.-]{1,64}$/;
+function toolMissCheck(body) {
+  const tools = Array.isArray(body.tools) ? body.tools : [];
+  if (!tools.length) return null;
+  const offered = new Set(tools.map((t) => t && t.name).filter((n) => typeof n === 'string'));
+  const sys = typeof body.system === 'string' ? body.system
+    : (Array.isArray(body.system) ? body.system.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('\n') : '');
+  const used = new Set();
+  for (const m of Array.isArray(body.messages) ? body.messages : []) {
+    if (!m || !Array.isArray(m.content)) continue;
+    for (const b of m.content) if (b && b.type === 'tool_use' && typeof b.name === 'string') used.add(b.name);
+  }
+  return (name) => {
+    if (typeof name !== 'string' || offered.has(name)) return null;
+    if (!TOOL_MISS_NAME.test(name)) return 'invalid';
+    return used.has(name) || sys.indexOf(name) !== -1 ? name : 'unlisted';
+  };
+}
+function noteToolMiss(usage, check, name) {
+  if (!check || usage.tool_miss) return;
+  try {
+    const n = check(name);
+    if (n) { usage.tool_miss = 'unknown_tool'; usage.tool_miss_name = n; }
+  } catch (e) { diag('tool_miss_error'); }
 }
 
 // ---- Leere Router-Antwort: ein Neuversuch --------------------------------------------------------
@@ -588,7 +624,8 @@ function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
     const usage = emptyUsage();
     const isSse = String(up.headers['content-type'] || '').indexOf('text/event-stream') !== -1;
     let sseErr = null;
-    const tap = meta.measure && isSse ? sseTap(usage, (ev) => { sseErr = classifyUpstreamError(status, ev); }) : null;
+    const tap = meta.measure && isSse ? sseTap(usage, (ev) => { sseErr = classifyUpstreamError(status, ev); },
+      (name) => noteToolMiss(usage, meta.toolMiss, name)) : null;
     const jsonParts = [];
     let jsonLen = 0;
     up.on('data', (c) => {
@@ -600,7 +637,13 @@ function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
     up.on('end', () => {
       if (!held) res.end();
       if (meta.measure && !tap && jsonLen < MAX_USAGE_SCAN) {
-        try { mergeUsage(usage, JSON.parse(Buffer.concat(jsonParts).toString('utf8')).usage); }
+        try {
+          const j = JSON.parse(Buffer.concat(jsonParts).toString('utf8'));
+          mergeUsage(usage, j.usage);
+          if (status === 200 && Array.isArray(j.content)) {
+            for (const b of j.content) if (b && b.type === 'tool_use') noteToolMiss(usage, meta.toolMiss, b.name);
+          }
+        }
         catch (e) { /* kein JSON (z. B. Fehlerseite) → Nullen */ }
       }
       finish(status, usage, sseErr);
@@ -879,6 +922,7 @@ const server = http.createServer((req, res) => {
       }
     } catch (e) { diag('wf_tag_error'); forward(req, res, original, meta, null); return; }
     meta.emptyRetry = wantsEmptyRetry(meta.wf, body);
+    try { meta.toolMiss = toolMissCheck(body); } catch (e) { diag('tool_miss_error'); }
     let cached = false;
     let serial = false;
     try { cached = applyCaching(body); serial = applySerialTools(body); }

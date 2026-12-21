@@ -18,6 +18,8 @@
 #                  optional expect_texts, forbid_texts, expect_agent, expect_node, hitl (ueberschreibt die Fall-Vorgabe fuer diese Runde),
 #                  timeout_s, expect_sql: [ { sql: "SELECT ...", equals: "<Wert>" } ] (nach der Runde, erste Zeile gleich equals),
 #                  lay: "off" (Runde ohne Laien-Messung, nur zusammen mit notes: Grund), expect_cards: <Zahl der Karten dieser Runde>,
+#                  expect_card_texts / forbid_card_texts: [Texte] im / nicht im Text einer Karte dieser Runde, je Karte geprueft, die
+#                  Antwort zaehlt nicht (Get-CardTextFailures, dev/lib/run_outcome_checks.ps1; ohne Karte: expect rot, forbid erfuellt),
 #                  stop_on_fail: true (rote Runde bricht den Fall ab, die Folgerunden haetten keinen Boden),
 #                  expected_behavior: Rubric fuer judge_eval (nur -Real, ein Eintrag je Runde im Judge-Bundle) ] }
 # Ein /befehl ist ein Text mit fuehrendem Schraegstrich. Startzustand: alle Onboarding-Abschnitte completed, keine
@@ -42,6 +44,7 @@
 # "da sind gerade 1.200 Euro drauf", "Das Gehalt sind 3000 netto, das kommt am 1." (Mock-Szenarien matchen woertlich, mock_lint C2).
 # s6 (Mock-Treffer): "Wir sind nur zu zweit im Haushalt", "Der Haushalt ist damit fertig", "Mein Girokonto ist das __E2E__ Erlenbank Giro",
 # "Das waren alle Konten", "Buche bitte am 17.03.2000 eine Ausgabe von 37,40 Euro", "Kontoauszug März von der Erlenbank", "Sparziele überspringe ich erst einmal", "Gehalt sind 2.400 netto".
+# ct01 (Mock-Treffer, conversation_cases_router.json): "Kartenprobe: buche eine Ausgabe von 12,34 Euro".
 # Voraussetzung: Substrat (bootstrap_test_stack.ps1) + enable_mock_telegram.ps1; ohne -Real zusaetzlich enable_mock_llm.ps1,
 # mit -Real das Gegenteil (Assert-LlmGatewayUpstream prueft den tatsaechlichen Upstream); -Real sperrt der Owner-Fenster-Hook.
 # Ausgabe: .local/conversation_runs/<Zeit>-<mock|real>.md (lesbar) + .json (maschinenlesbar), Pfad am Ende.
@@ -67,6 +70,7 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\dev\test_n8n_state.ps1"
 . "$PSScriptRoot\lib\paid_guard.ps1"
 . "$PSScriptRoot\lib\judge_card_text.ps1"
+. "$PSScriptRoot\dev\lib\run_outcome_checks.ps1"
 . "$PSScriptRoot\lib\lay_metrics.ps1"
 $conn      = Get-TestN8nConnection
 $N8nUrl    = $conn.Url
@@ -276,6 +280,7 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
     $hay = Get-OutputText $conv.outputs
     foreach ($e in @($Turn.expect_texts)) { if ($e -and -not $hay.Contains("$e")) { $fails += "Text fehlt: '$e'" } }
     foreach ($e in @($Turn.forbid_texts)) { if ($e -and $hay.Contains("$e")) { $fails += "Text darf nicht vorkommen: '$e'" } }
+    foreach ($f in @(Get-CardTextFailures $Turn $conv.outputs)) { $fails += $f }
     if ($Turn.PSObject.Properties['expect_agent'] -and $Turn.expect_agent -and $agents -notcontains "$($Turn.expect_agent)") {
         $fails += "Agent '$($Turn.expect_agent)' nicht gerufen (gerufen: $($agents -join ', '))"
     }

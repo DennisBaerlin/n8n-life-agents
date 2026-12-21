@@ -6,6 +6,10 @@
 #                      damit nur der gemeinte Fehler gruen ist.
 #   expected_node_runs {Knoten: Zahl} = so oft lief der Knoten im Orchestrator-Lauf.
 # Beim Laden prueft ein Selbst-Assert beide Richtungen (ohne Feld ist ein error-Lauf rot, bei erwartetem error ein success-Lauf).
+# Dazu der Kartentext einer Gespraechs-Runde (scripts/conversation_test.ps1, Felder expect_card_texts / forbid_card_texts):
+# Get-CardTextFailures, ebenfalls mit Selbst-Assert beim Laden; den Weg ueber den echten Eingang belegt Fall ct01 auf der Attrappe.
+
+. (Join-Path $PSScriptRoot '..\..\lib\judge_card_text.ps1')
 
 function Get-RunOutcomeProblems([object]$Tc, [object]$Exec) {
     $p = [System.Collections.Generic.List[string]]::new()
@@ -62,4 +66,54 @@ function Assert-RunOutcomeFields([object[]]$Cases) {
         $red = @(Get-RunOutcomeProblems $c[1] $c[2]).Count -gt 0
         if ($red -ne $c[3]) { throw "SELBST-ASSERT Get-RunOutcomeProblems: $($c[0]) stimmt nicht." }
     }
+}
+
+# Je Karte geprueft (Ausgabe mit card = $true: Text und Knopf-Beschriftungen dieser einen Ausgabe), nie auf zusammengefuegtem Text, damit
+# ein Eintrag nicht ueber die Grenze zweier Karten zustande kommt. Die Antwort des Agenten zaehlt nicht. Vorher wird jeder Leerraum
+# (\s in .NET schliesst U+00A0 und U+202F ein, dazu Tab und Umbruch) zu einem Leerzeichen; sonst keine Umschreibung und keine Zahlen-Auslegung: die Schreibweise
+# legt der Fall fest, so wie die Karte sie zeigt. Ohne Karte ist jeder expect-Eintrag rot, jeder forbid-Eintrag erfuellt.
+function Get-CardTextFailures([object]$Turn, [object[]]$Outputs) {
+    $norm = { param([string]$S) [regex]::Replace($S, '\s+', ' ') }
+    $cards = @(foreach ($o in @($Outputs)) { if ($o -and $o.card) { & $norm (Get-OutputText @($o)) } })
+    $hit = { param([string]$Entry) [bool]@($cards | Where-Object { $_.Contains((& $norm $Entry), [StringComparison]::Ordinal) }).Count }
+    $f = [System.Collections.Generic.List[string]]::new()
+    foreach ($e in @($Turn.expect_card_texts)) {
+        if (-not "$e") { continue }
+        if (-not $cards.Count) { $f.Add("Kartentext fehlt: '$e' (keine Karte)") }
+        elseif (-not (& $hit "$e")) { $f.Add("Kartentext fehlt: '$e'") }
+    }
+    foreach ($e in @($Turn.forbid_card_texts)) {
+        if ("$e" -and (& $hit "$e")) { $f.Add("Kartentext darf nicht vorkommen: '$e'") }
+    }
+    return @($f)
+}
+
+& {
+    # Ausgaben ueber ConvertTo-BotOutputs aus Anfragen in der Form des Mock-Telegram-Logs, wie im Durchspiel.
+    $tok = 'a' * 32
+    $card = { param([string]$Text) [pscustomobject]@{ method = 'sendMessage'; body = [pscustomobject]@{ chat_id = 1; text = $Text
+        reply_markup = [pscustomobject]@{ inline_keyboard = @(, @([pscustomobject]@{ text = 'Ja, eintragen'; callback_data = "hitl:${tok}:a" })) } } } }
+    $reply = [pscustomobject]@{ method = 'sendMessage'; body = [pscustomobject]@{ chat_id = 1; text = 'Nicht gebucht, die 56,78 bleiben frei.' } }
+    $one = @((ConvertTo-BotOutputs @((& $card "Ausgabe 12,34$([char]0x00A0)EUR$([char]0x202F)`n`tKartentest"), $reply)).outputs)
+    $two = @((ConvertTo-BotOutputs @((& $card 'Ausgabe 12,34 EUR Kartentest'), (& $card 'Zweite Ausgabe 99,01 EUR'))).outputs)
+    $none = @((ConvertTo-BotOutputs @($reply)).outputs)
+    $t = { param($Expect, $Forbid) [pscustomobject]@{ expect_card_texts = $Expect; forbid_card_texts = $Forbid } }
+    $checks = @(
+        @('(a) Betrag nur in der Antwort -> expect rot', (& $t @('56,78') $null), $one, 1),
+        @('(b) Betrag auf der Karte, anderer Leerraum -> expect gruen', (& $t @('12,34 EUR Kartentest') $null), $one, 0),
+        @('(c) Betrag auf der Karte -> forbid rot', (& $t $null @('12,34')), $one, 1),
+        @('(d) ohne Karte -> expect rot', (& $t @('56,78') $null), $none, 1),
+        @('(d) ohne Karte -> forbid gruen', (& $t $null @('56,78')), $none, 0),
+        @('(e) nur auf der zweiten Karte -> expect gruen', (& $t @('99,01') $null), $two, 0),
+        @('(e) nur auf der zweiten Karte -> forbid rot', (& $t $null @('99,01')), $two, 1),
+        @('(f) nur ueber die Grenze zweier Karten -> expect rot', (& $t @('Kartentest Zweite') $null), $two, 1),
+        @('Gross-/Kleinschreibung zaehlt -> expect rot', (& $t @('eur') $null), $one, 1),
+        @('leere Eintraege -> uebersprungen', (& $t @('', $null) @('')), $one, 0),
+        @('ohne Felder -> gruen', [pscustomobject]@{}, $one, 0)
+    )
+    foreach ($c in $checks) {
+        $got = @(Get-CardTextFailures $c[1] $c[2])
+        if ($got.Count -ne $c[3]) { throw "SELBST-ASSERT Get-CardTextFailures: $($c[0]) stimmt nicht ($($got -join '; '))." }
+    }
+    if (-not ([string]@(Get-CardTextFailures (& $t @('56,78') $null) $none)[0]).EndsWith('(keine Karte)')) { throw 'SELBST-ASSERT Get-CardTextFailures: (d) ohne Zusatz (keine Karte).' }
 }

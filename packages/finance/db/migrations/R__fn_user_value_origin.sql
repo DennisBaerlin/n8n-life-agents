@@ -189,12 +189,12 @@ RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 BEGIN
     IF NOT finance.fn_stated_amount(p_amount, p_task) THEN
         RETURN jsonb_build_object('ok', false, 'code', 'balance_not_stated', 'ask', 'balance_in_digits', 'account_name', p_what,
-            'reason', 'The balance for "' || COALESCE(p_what, '') || '" is not in the current message (one from an earlier message '
+            'reason', 'The balance' || COALESCE(' for "' || p_what || '"', '') || ' is not in the current message (one from an earlier message '
                    || 'or written in words does not count) - ask the user for the balance exactly as the bank shows it, in digits, then call again.');
     END IF;
     IF NOT finance.fn_stated_date(p_date, p_task) THEN
         RETURN jsonb_build_object('ok', false, 'code', 'date_not_stated', 'account_name', p_what,
-            'reason', 'The day of the balance for "' || COALESCE(p_what, '') || '" does not match the current message - '
+            'reason', 'The day of the balance' || COALESCE(' for "' || p_what || '"', '') || ' does not match the current message - '
                    || 'ask the user which day the balance applies to, then call again with that day.');
     END IF;
     RETURN NULL;

@@ -446,7 +446,7 @@ $nToolImportSetup = New-ToolWorkflowNode 'tool_import_setup' `
         ,@('action', 'continue (default), cancel or reanchor', 'string', '')
         ,@('question_key', 'ask.key of the question the user answered; empty otherwise', 'string', '')
         ,@('answer', 'The answer as the user gave it: a balance, yes/no, skip, accept, total or per_share', 'string', '')
-        ,@('amount', 'A cost the user named, exactly as said; empty otherwise', 'string', '')
+        ,@('amount', 'A cost the user named in the CURRENT message, exactly as said; empty otherwise (never one from an earlier message)', 'string', '')
     ) @(3120, 680)
 
 $nToolCommitImport = New-ToolWorkflowNode 'tool_commit_import' `

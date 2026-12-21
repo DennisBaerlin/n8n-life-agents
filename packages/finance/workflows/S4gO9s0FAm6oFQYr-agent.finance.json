@@ -7480,7 +7480,8 @@
             "action": "={{ $fromAI('action', 'continue (default), cancel or reanchor', 'string', '') }}",
             "question_key": "={{ $fromAI('question_key', 'ask.key of the question the user answered; empty otherwise', 'string', '') }}",
             "answer": "={{ $fromAI('answer', 'The answer as the user gave it: a balance, yes/no, skip, accept, total or per_share', 'string', '') }}",
-            "amount": "={{ $fromAI('amount', 'A cost the user named, exactly as said; empty otherwise', 'string', '') }}",
+            "amount": "={{ $fromAI('amount', 'A cost the user named in the CURRENT message, exactly as said; empty otherwise (never one from an earlier message)', 'string', '') }}",
+            "user_message": "={{ $('Start agent.finance').item.json.task }}",
             "chat_id": "={{ $('Start agent.finance').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -7518,6 +7519,16 @@
             {
               "id": "amount",
               "displayName": "amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "user_message",
+              "displayName": "user_message",
               "required": false,
               "defaultMatch": false,
               "display": true,

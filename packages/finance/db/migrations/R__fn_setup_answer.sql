@@ -6,6 +6,11 @@
 --   answer skip, accept (uebernimmt item.suggested_amount), total|per_share (nach Rueckfrage) oder amount, die Lesart klaert
 --   fn_resolve_cost_basis (item.ref_price). Einstand 0 gibt es nicht.
 --   Nicht aus der Datei ableitbare Punkte (mixed_currency, position_incomplete, merger_unclear) kennen nur skip.
+--   user_message (opt; Auftrag des Werkzeugs): Stand und Einstand gelten nur, wenn sie in der aktuellen Nachricht stehen
+--   (finance.fn_unstated_value -> {ok:false, code:'balance_not_stated'}); accept braucht keine Zahl (Wert aus der DB). Ein
+--   genannter Stand wird ein Sitzungs-Angebot fuer die Konto-Anlage (fn_offer_opening_balance, Herkunft message). Vor der
+--   Rueckfrage pro Stueck/gesamt merkt sich die Sitzung den geprueften Betrag (decisions.cost_pending); die Antwort
+--   per_share|total nimmt ihn von dort, ein Betrag des Modells zaehlt dann nicht. Ohne user_message wie bisher.
 --   RUECKGABE: {ok:true, saved:true} | {ok:true, saved:false, ask:{key, as_per_share, as_total}, say} (genau eine Rueckfrage)
 --   | {ok:false, reason}.
 -- ============================================================
@@ -19,6 +24,7 @@ DECLARE
     v_basis  JSONB;
     v_val    JSONB;
     v_s      finance.setup_session%ROWTYPE;
+    v_unstated JSONB;
 BEGIN
     SELECT * INTO v_s FROM finance.setup_session
     WHERE chat_id = p->>'chat_id' AND created_at > now() - interval '7 days' ORDER BY updated_at DESC LIMIT 1;
@@ -30,6 +36,13 @@ BEGIN
         v_amount := round(finance.fn_parse_numeric_or_null(p->>'answer', true), 2);
         IF v_amount IS NULL THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'The balance "' || COALESCE(p->>'answer', '') || '" is not a number - ask again.');
+        END IF;
+        IF p ? 'user_message' THEN
+            v_unstated := finance.fn_unstated_value(v_amount, NULL, p->>'user_message', NULL);
+            IF v_unstated IS NOT NULL THEN RETURN v_unstated; END IF;
+            -- genannter Stand traegt die Konto-Anlage danach (tool_create_account liest ihn aus dem Angebot, nicht vom Modell)
+            PERFORM finance.fn_offer_opening_balance(jsonb_build_object('chat_id', p->>'chat_id', 'amount', v_amount,
+                'balance_date', core.fn_today()::text, 'origin', 'message', 'setup_session_id', v_s.id::text));
         END IF;
         v_val := to_jsonb(v_amount);
     ELSIF v_key = 'confirm_account' THEN
@@ -56,6 +69,14 @@ BEGIN
             v_val := jsonb_build_object('amount', (v_item->>'suggested_amount')::numeric);
         ELSE
             v_amount := finance.fn_parse_numeric_or_null(p->>'amount', true);
+            -- Antwort auf die Rueckfrage pro Stueck/gesamt: der Betrag ist der schon gepruefte aus der Sitzung, ein anderer
+            -- des Modells zaehlt nicht ("insgesamt" traegt keine Zahl)
+            IF p ? 'user_message' AND v_answer IN ('per_share', 'total') AND v_s.decisions->'cost_pending'->>'key' = v_key THEN
+                v_amount := (v_s.decisions->'cost_pending'->>'amount')::numeric;
+            ELSIF p ? 'user_message' AND v_amount IS NOT NULL THEN
+                v_unstated := finance.fn_unstated_value(v_amount, NULL, p->>'user_message', NULL);
+                IF v_unstated IS NOT NULL THEN RETURN v_unstated; END IF;
+            END IF;
             IF v_amount IS NULL OR v_amount <= 0 THEN
                 RETURN jsonb_build_object('ok', false, 'reason', 'A cost above 0 is needed, or leave the position out (answer skip).');
             END IF;
@@ -66,6 +87,8 @@ BEGIN
             ELSE
                 v_basis := finance.fn_resolve_cost_basis(v_amount, (v_item->>'shares')::numeric, (v_item->>'ref_price')::numeric);
                 IF v_basis->>'kind' = 'ask' THEN
+                    UPDATE finance.setup_session SET decisions = decisions || jsonb_build_object('cost_pending',
+                        jsonb_build_object('key', v_key, 'amount', v_amount)), updated_at = now() WHERE id = v_s.id;
                     RETURN jsonb_build_object('ok', true, 'saved', false, 'ask', jsonb_build_object('key', v_key,
                         'as_per_share', v_basis->'as_per_share', 'as_total', v_basis->'as_total'),
                         'say', 'Ask once whether the amount is per unit or in total, then call tool_import_setup with the same amount and answer per_share or total.');
@@ -75,7 +98,8 @@ BEGIN
         END IF;
     END IF;
 
-    UPDATE finance.setup_session SET decisions = decisions || jsonb_build_object(v_key, v_val), updated_at = now() WHERE id = v_s.id;
+    UPDATE finance.setup_session SET decisions = (decisions - 'cost_pending') || jsonb_build_object(v_key, v_val), updated_at = now()
+    WHERE id = v_s.id;
     RETURN jsonb_build_object('ok', true, 'saved', true);
 END;
 $$;

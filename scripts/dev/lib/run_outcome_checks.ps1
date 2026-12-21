@@ -8,6 +8,7 @@
 # Beim Laden prueft ein Selbst-Assert beide Richtungen (ohne Feld ist ein error-Lauf rot, bei erwartetem error ein success-Lauf).
 # Dazu der Kartentext einer Gespraechs-Runde (scripts/conversation_test.ps1, Felder expect_card_texts / forbid_card_texts):
 # Get-CardTextFailures, ebenfalls mit Selbst-Assert beim Laden; den Weg ueber den echten Eingang belegt Fall ct01 auf der Attrappe.
+# Select-RunnableCase (mock_only mit -Real ueberspringen), mit Selbst-Assert beim Laden.
 
 . (Join-Path $PSScriptRoot '..\..\lib\judge_card_text.ps1')
 
@@ -116,4 +117,27 @@ function Get-CardTextFailures([object]$Turn, [object[]]$Outputs) {
         if ($got.Count -ne $c[3]) { throw "SELBST-ASSERT Get-CardTextFailures: $($c[0]) stimmt nicht ($($got -join '; '))." }
     }
     if (-not ([string]@(Get-CardTextFailures (& $t @('56,78') $null) $none)[0]).EndsWith('(keine Karte)')) { throw 'SELBST-ASSERT Get-CardTextFailures: (d) ohne Zusatz (keine Karte).' }
+}
+
+# Faelle eines Laufs ohne die nur fuer die Attrappe gedachten: mock_only: true faellt mit -Real weg (z. B. Selbsttests, deren
+# Erwartung auf ein Attrappen-Szenario zugeschnitten ist); bleibt keiner, bricht der Lauf ab statt leer gruen zu enden.
+function Select-RunnableCase([object[]]$Cases, [switch]$Real) {
+    if (-not $Real) { return @($Cases) }
+    $mockOnly = @($Cases | Where-Object { $_.PSObject.Properties['mock_only'] -and [bool]$_.mock_only })
+    foreach ($m in $mockOnly) { Write-Host "  [$($m.id)] nur Attrappe (mock_only), mit -Real uebersprungen." -ForegroundColor DarkGray }
+    $left = @($Cases | Where-Object { $_ -notin $mockOnly })
+    if (-not $left) { throw 'Alle ausgewaehlten Faelle sind mock_only.' }
+    return $left
+}
+
+# Selbst-Assert Select-RunnableCase: mock_only-Faelle fallen mit -Real weg, ohne -Real nicht; bleibt mit -Real keiner, wirft es.
+& {
+    $a = [pscustomobject]@{ id = 'a' }
+    $m = [pscustomobject]@{ id = 'm'; mock_only = $true }
+    $f = [pscustomobject]@{ id = 'f'; mock_only = $false }
+    if ((@(Select-RunnableCase @($a, $m, $f) -Real 6>$null).id -join ',') -cne 'a,f') { throw 'SELBST-ASSERT Select-RunnableCase: mit -Real bleibt mock_only stehen.' }
+    if ((@(Select-RunnableCase @($a, $m, $f)).id -join ',') -cne 'a,m,f') { throw 'SELBST-ASSERT Select-RunnableCase: ohne -Real faellt ein Fall weg.' }
+    $threw = $false
+    try { $null = Select-RunnableCase @($m) -Real 6>$null } catch { $threw = $_.Exception.Message -ceq 'Alle ausgewaehlten Faelle sind mock_only.' }
+    if (-not $threw) { throw 'SELBST-ASSERT Select-RunnableCase: nur mock_only mit -Real bricht nicht ab.' }
 }

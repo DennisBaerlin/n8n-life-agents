@@ -7,6 +7,7 @@
     "name": "CT01 Kartentext je Karte: Betrag steht auf der Karte, der Antwort-Text zaehlt nicht, ohne Karte ist forbid erfuellt",
     "sender": "owner",
     "start": "onboarding_done",
+    "mock_only": true,
     "hitl": "decline",
     "mock_fresh_memory": true,
     "notes": "Weg der Felder expect_card_texts/forbid_card_texts ueber den echten Eingang (Attrappe). Die roten Richtungen prueft der Selbst-Assert in scripts/dev/lib/run_outcome_checks.ps1 beim Laden. Die Karte wird abgelehnt, es wird nichts gebucht.",

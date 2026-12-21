@@ -263,7 +263,7 @@ $$;
 -- ============================================================
 -- fn_setup_offer_card (WRITE) -- legt den gedruckten Stand einer Einrichtungs-Karte als Sitzungs-Angebot ab
 --   Eingabe: p_chat text, p_next jsonb (fn_setup_next). Nur bei balance_origin 'file' und einer Karte mit Startstand: Angebot an
---   die Einrichtungs-Sitzung (setup_session_id aus fn_setup_next) (fn_offer_opening_balance, Herkunft file, Tag aus card.params), sonst nichts.
+--   die Einrichtungs-Sitzung (setup_session_id aus fn_setup_next) (fn_offer_user_value, Herkunft file, Tag aus card.params), sonst nichts.
 --   Tests: tests/db/finance/test_fn_setup_printed_balance.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_setup_offer_card(p_chat text, p_next jsonb)
@@ -272,7 +272,7 @@ DECLARE
     v_par JSONB := p_next->'card'->'params';
 BEGIN
     IF p_next->>'balance_origin' IS DISTINCT FROM 'file' OR NULLIF(v_par->>'opening_balance', '') IS NULL THEN RETURN; END IF;
-    PERFORM finance.fn_offer_opening_balance(jsonb_build_object('chat_id', p_chat, 'setup_session_id', p_next->>'setup_session_id',
+    PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', p_chat, 'setup_session_id', p_next->>'setup_session_id',
         'amount', v_par->>'opening_balance', 'balance_date', v_par->>'opening_balance_date', 'origin', 'file'));
 END;
 $$;
@@ -281,7 +281,7 @@ $$;
 -- fn_offer_statement_balance (WRITE) -- gedruckter Endstand eines unbekannten Kontos (fn_statement_prepare) als Angebot
 --   Eingabe: p_prep jsonb (Rueckgabe von fn_statement_prepare), p_chat text, p_origin text (statement = Auszug, file = Export).
 --   Nur bei code account_unknown mit Saldo-Probe (balance_verified) und gedruckter Kontonummer: Angebot an diese Nummer
---   (fn_offer_opening_balance); tool_create_account bucht den Stand dann ohne Rueckfrage. Sonst nichts (ohne Nummer fragt der Bot).
+--   (fn_offer_user_value); tool_create_account bucht den Stand dann ohne Rueckfrage. Sonst nichts (ohne Nummer fragt der Bot).
 --   Aufrufer: statement_chain.ps1 'Offer opening balance'. Tests: tests/db/finance/test_fn_user_value_origin.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_offer_statement_balance(p_prep jsonb, p_chat text, p_origin text)
@@ -291,7 +291,7 @@ BEGIN
        OR NULLIF(p_prep->>'closing_balance', '') IS NULL THEN
         RETURN jsonb_build_object('ok', true, 'offered', false);
     END IF;
-    RETURN finance.fn_offer_opening_balance(jsonb_build_object('chat_id', p_chat, 'account_number', p_prep->>'account_number',
+    RETURN finance.fn_offer_user_value(jsonb_build_object('chat_id', p_chat, 'account_number', p_prep->>'account_number',
         'amount', p_prep->>'closing_balance', 'balance_date', p_prep->>'balance_date', 'origin', p_origin));
 END;
 $$;

@@ -8,7 +8,7 @@
 --   Nicht aus der Datei ableitbare Punkte (mixed_currency, position_incomplete, merger_unclear) kennen nur skip.
 --   user_message (opt; Auftrag des Werkzeugs): Stand und Einstand gelten nur, wenn sie in der aktuellen Nachricht stehen
 --   (finance.fn_unstated_value -> {ok:false, code:'balance_not_stated'}); accept braucht keine Zahl (Wert aus der DB). Ein
---   genannter Stand wird ein Sitzungs-Angebot fuer die Konto-Anlage (fn_offer_opening_balance, Herkunft message). Vor der
+--   genannter Stand wird ein Sitzungs-Angebot fuer die Konto-Anlage (fn_offer_user_value, Herkunft message). Vor der
 --   Rueckfrage pro Stueck/gesamt merkt sich die Sitzung den geprueften Betrag (decisions.cost_pending); die Antwort
 --   per_share|total nimmt ihn von dort, ein Betrag des Modells zaehlt dann nicht. Ohne user_message wie bisher.
 --   RUECKGABE: {ok:true, saved:true} | {ok:true, saved:false, ask:{key, as_per_share, as_total}, say} (genau eine Rueckfrage)
@@ -41,7 +41,7 @@ BEGIN
             v_unstated := finance.fn_unstated_value(v_amount, NULL, p->>'user_message', NULL);
             IF v_unstated IS NOT NULL THEN RETURN v_unstated; END IF;
             -- genannter Stand traegt die Konto-Anlage danach (tool_create_account liest ihn aus dem Angebot, nicht vom Modell)
-            PERFORM finance.fn_offer_opening_balance(jsonb_build_object('chat_id', p->>'chat_id', 'amount', v_amount,
+            PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', p->>'chat_id', 'amount', v_amount,
                 'balance_date', core.fn_today()::text, 'origin', 'message', 'setup_session_id', v_s.id::text));
         END IF;
         v_val := to_jsonb(v_amount);

@@ -371,13 +371,14 @@ function emptyReply(payload, messages, raw) {
 // Objekt ist, das sich nicht in einen Text wandeln laesst ({"toString":1,"valueOf":1}): String() wirft. So wirft der Zaehler der
 // Antwort-Form im Gateway (JSON und Stream), ohne dass der Gateway dafuer einen Test-Schalter braucht. Feste usage-Zahlen, damit die
 // Antwort direkt und ueber den Gateway Byte fuer Byte gleich ist. __mock_shape_unreadable__ -> Status 200 mit einem Body, der kein
-// JSON ist (der Gateway kann die Form nicht lesen).
-const POISON_RE = /__mock_shape_(poison|unreadable)__/;
+// JSON ist (der Gateway kann die Form nicht lesen); __mock_shape_array__ -> Status 200 mit dem Body [] (JSON, aber kein Objekt).
+const POISON_RE = /__mock_shape_(poison|unreadable|array)__/;
 function poisonReply(body) {
   const messages = body && Array.isArray(body.messages) ? body.messages : [];
   const m = POISON_RE.exec(JSON.stringify(messages[messages.length - 1] || ''));
   if (!m) return null;
   if (m[1] === 'unreadable') return { raw: 'mock: no json' };
+  if (m[1] === 'array') return { raw: '[]' };
   return { id: 'msg_poison', type: 'message', role: 'assistant', model: 'claude-mock',
     content: [{ type: 'text', text: { toString: 1, valueOf: 1 } }], stop_reason: 'end_turn', stop_sequence: null,
     usage: { input_tokens: 1, output_tokens: 1 } };

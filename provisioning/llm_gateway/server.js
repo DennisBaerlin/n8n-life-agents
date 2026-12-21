@@ -490,8 +490,8 @@ function sseTap(acc, onError, onToolUse, shape) {
 // ausser Denken. Die usage-Zeile bekommt darum bei angebotenen Werkzeugen stop (Wort aus STOP_REASONS, sonst other, fehlend
 // none), tool_uses (Zahl der tool_use-Bloecke) und texts (Textbloecke mit mehr als Leerraum). Nie ein Inhalt; ein Fehler beim
 // Zaehlen aendert die Antwort nicht und laesst die drei Felder weg (halbe Zahlen saehen wie eine echte Form aus), einmal
-// shape_error je Antwort; ebenso ohne Felder bleibt eine JSON-Antwort, die nicht gelesen wurde (kein JSON, ueber MAX_USAGE_SCAN).
-// Im Stream heisst fehlendes message_delta stop none. Test: llm_gateway_test (s), Fehlerfaelle (s7).
+// shape_error je Antwort; ebenso ohne Felder bleibt eine JSON-Antwort, die nicht gelesen wurde (kein JSON, JSON ohne Objekt,
+// ueber MAX_USAGE_SCAN). Im Stream heisst fehlendes message_delta stop none. Test: llm_gateway_test (s), Fehlerfaelle (s7).
 const STOP_REASONS = ['end_turn', 'tool_use', 'max_tokens', 'stop_sequence', 'pause_turn', 'refusal', 'model_context_window_exceeded'];
 function newShape() { return { stop: null, tool_uses: 0, text_idx: new Set(), broken: false, counted: false }; }
 function shapeBroken(shape) { if (!shape.broken) diag('shape_error'); shape.broken = true; }
@@ -511,6 +511,7 @@ function shapeEvent(shape, ev) {
   } catch (e) { shapeBroken(shape); }
 }
 function shapeJson(shape, j) {
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return;   // kein Antwort-Objekt: ungelesen wie kein JSON
   try {
     shape.stop = j.stop_reason;
     (Array.isArray(j.content) ? j.content : []).forEach((b, i) => {

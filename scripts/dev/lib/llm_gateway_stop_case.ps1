@@ -50,8 +50,9 @@ else { Fail "(s6) usage.jsonl: $($uf.Count) Zeilen mit stop, $($badRows.Count) m
 # (s7) Ein Fehler beim Zaehlen aendert die Antwort nicht: die Attrappe schickt einen Textblock, an dem String() wirft
 # (__mock_shape_poison__). Die Antwort ueber den Gateway ist Byte fuer Byte dieselbe wie direkt von der Attrappe (sha256), die
 # usage-Zeile steht da, aber ohne Form-Felder (keine halben Zahlen), und das Journal traegt genau einmal shape_error. Eine
-# JSON-Antwort, die kein JSON ist (__mock_shape_unreadable__), bleibt ebenso ohne Felder, ohne shape_error (nichts warf).
-foreach ($v in @(@('JSON', 'poison', $false, 1), @('Stream', 'poison', $true, 1), @('JSON unlesbar', 'unreadable', $false, 0))) {
+# JSON-Antwort, die kein JSON ist (__mock_shape_unreadable__) oder JSON ohne Objekt (__mock_shape_array__, Antwort []), bleibt
+# ebenso ohne Felder, ohne shape_error (nichts warf).
+foreach ($v in @(@('JSON', 'poison', $false, 1), @('Stream', 'poison', $true, 1), @('JSON unlesbar', 'unreadable', $false, 0), @('JSON kein Objekt', 'array', $false, 0))) {
     $label, $kind, $st, $wantDiag = $v
     $b = [ordered]@{ model = 'claude-haiku-5-5'; max_tokens = 10; system = $routerTag; tools = @($tool1); messages = @(@{ role = 'user'; content = "s7 $Canary __mock_shape_${kind}__" }) }
     if ($st) { $b['stream'] = $true }
@@ -62,7 +63,7 @@ foreach ($v in @(@('JSON', 'poison', $false, 1), @('Stream', 'poison', $true, 1)
     $new = @(Get-UnitJournal $Units.gw | Select-Object -Skip $before.Count)
     $rows = @($new | Where-Object { $_ -match '"ev":"usage"' } | ForEach-Object { $_ | ConvertFrom-Json })
     $diagN = @($new | Where-Object { $_ -match '"ev":"error"' -and $_ -match '"code":"shape_error"' }).Count
-    $marker = if ($kind -eq 'poison') { '{"toString":1,"valueOf":1}' } else { 'mock: no json' }
+    $marker = switch ($kind) { 'poison' { '{"toString":1,"valueOf":1}' } 'array' { '[]' } default { 'mock: no json' } }
     $sameBody = $direct.Status -eq '200' -and $via.Status -eq '200' -and $via.Hash -and $via.Hash -ceq $direct.Hash -and $via.Body.Contains($marker)
     $cleanRow = $rows.Count -eq 1 -and $null -ne $rows[0].output_tokens -and -not (@('stop', 'tool_uses', 'texts') | Where-Object { $rows[0].PSObject.Properties.Name -contains $_ })
     if ($sameBody -and $cleanRow -and $diagN -eq $wantDiag) { Pass "(s7) $label -> Antwort byte-gleich wie direkt, usage-Zeile ohne Form-Felder, shape_error ${diagN}x" }

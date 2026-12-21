@@ -2,11 +2,12 @@
 -- fn_reconcile_accounts (ATOMIC BATCH WRITE)
 --   Gleicht mehrere Konten in einer Transaktion ab (alles-oder-nichts): ein HITL-Gate
 --   im Tool deckt den ganzen Batch ab (analog Multi-Leg = ein logischer Write).
---   Eingabe jsonb: { accounts: [{account_name, confirmed_balance, reconciliation_date?, notes?}, ...], user_message? }
---   Mit user_message (Auftrag des Werkzeugs) prueft Pass 1 jeden Stand und Stichtag (finance.fn_unstated_value:
+--   Eingabe jsonb: { accounts: [{account_name, confirmed_balance, reconciliation_date?, notes?}, ...], chat_id?, user_message? }
+--   Mit user_message (Auftrag des Werkzeugs) prueft Pass 1 jeden Stand und Stichtag gegen Nachricht und Angebot an das
+--   Konto (finance.fn_stated_or_offered; ohne genannten Tag gilt der Tag des Angebots, fuer Blocker und Buchung;
 --   {ok:false, code:'balance_not_stated'|'date_not_stated', account_name, account_names = alle so fehlenden Konten,
---   finance.fn_unstated_values}), Pass 2 reicht ihn an fn_reconcile_account
---   weiter (erneute Pruefung, value_origin 'message' je Zeile).
+--   finance.fn_unstated_values}), Pass 2 reicht chat_id und user_message an fn_reconcile_account weiter (erneute
+--   Pruefung, Einloesen des Angebots, Herkunft je Zeile).
 --   Zwei Paesse fuer echte Atomaritaet:
 --     Pass 1: alle Namen aufloesen. Faellt einer (0/>1) -> RETURN {ok:false} bevor irgendetwas
 --             geschrieben wurde (RETURN ohne RAISE committed den bisherigen TX-Stand -> ein
@@ -41,7 +42,7 @@ DECLARE
     v_reject  JSONB;
     v_dates   JSONB;
     v_eff     JSONB := '[]'::jsonb;   -- accounts mit aufgeloestem Stichtag (effective -> der Write nach der Karte)
-    v_unstated JSONB;
+    v_origin   JSONB;
     v_missing  JSONB := '[]'::jsonb;
 BEGIN
     IF jsonb_typeof(p->'accounts') IS DISTINCT FROM 'array' OR jsonb_array_length(p->'accounts') = 0 THEN
@@ -62,10 +63,6 @@ BEGIN
             RETURN v_dates || jsonb_build_object('reason', format('Account %L: %s',
                 v_acct->>'account_name', v_dates->>'reason'));
         END IF;
-        v_acct := (v_dates->'p') || jsonb_build_object('reconciliation_date',
-                      COALESCE(NULLIF(v_dates->'p'->>'reconciliation_date', ''), to_char(core.fn_today(), 'YYYY-MM-DD')));
-        v_eff := v_eff || jsonb_build_array(v_acct);
-
         SELECT id, hit_count INTO v_id, v_hit
         FROM finance.fn_resolve_account(v_acct->>'account_name');
 
@@ -80,15 +77,18 @@ BEGIN
             RETURN jsonb_build_object('ok', false, 'reason', format(
                 'Account %L is listed more than once; reconcile each account once per batch.', v_acct->>'account_name'));
         END IF;
+        -- Herkunft wie Vorschau und Einzel-Abgleich (eine Adresse), vor dem Blocker: ein Angebot traegt den Stichtag
+        v_origin := finance.fn_stated_or_offered(p, (v_acct->>'confirmed_balance')::numeric,
+                        NULLIF(v_dates->'p'->>'reconciliation_date', '')::date,
+                        jsonb_build_object('account_id', v_id, 'currency', (SELECT a.currency FROM finance.accounts a WHERE a.id = v_id)),
+                        v_acct->>'account_name');
+        IF NOT (v_origin->>'ok')::boolean THEN v_missing := v_missing || v_origin; CONTINUE; END IF;
+        v_acct := (v_dates->'p') || jsonb_build_object('reconciliation_date', to_char(COALESCE((v_origin->>'balance_date')::date,
+                      NULLIF(v_dates->'p'->>'reconciliation_date', '')::date, core.fn_today()), 'YYYY-MM-DD'));
+        v_eff := v_eff || jsonb_build_array(v_acct);
         v_reason := finance.fn_reconcile_blocker(v_id, (v_acct->>'reconciliation_date')::date);
         IF v_reason IS NOT NULL THEN
             RETURN jsonb_build_object('ok', false, 'reason', v_reason);
-        END IF;
-        -- Herkunft wie Vorschau und Einzel-Abgleich (eine Adresse); der Stichtag ist hier schon ein Tag (leer = heute)
-        IF p ? 'user_message' THEN
-            v_unstated := finance.fn_unstated_value((v_acct->>'confirmed_balance')::numeric,
-                              NULLIF(v_dates->'p'->>'reconciliation_date', '')::date, p->>'user_message', v_acct->>'account_name');
-            IF v_unstated IS NOT NULL THEN v_missing := v_missing || v_unstated; CONTINUE; END IF;
         END IF;
 
         v_resolved := v_resolved || jsonb_build_array(jsonb_build_object(
@@ -106,13 +106,14 @@ BEGIN
     -- kein Teilzustand und kein Owner-Alarm. Echte Exceptions der delegierten fn werden nicht abgefangen.
     BEGIN
         FOR v_acct IN SELECT * FROM jsonb_array_elements(v_resolved) LOOP
-            -- user_message weiter: fn_reconcile_account prueft erneut und setzt value_origin der Zeile
+            -- chat_id + user_message weiter: fn_reconcile_account prueft erneut, loest das Angebot ein, setzt value_origin
             SELECT finance.fn_reconcile_account(jsonb_build_object(
                 'account_id',          (v_acct->>'account_id')::int,
                 'confirmed_balance',   (v_acct->>'confirmed_balance')::numeric,
                 'reconciliation_date', v_acct->>'reconciliation_date',
                 'notes',               v_acct->>'notes'
-            ) || CASE WHEN p ? 'user_message' THEN jsonb_build_object('user_message', p->>'user_message') ELSE '{}'::jsonb END) INTO v_one;
+            ) || CASE WHEN p ? 'user_message' THEN jsonb_build_object('user_message', p->>'user_message', 'chat_id', p->>'chat_id')
+                      ELSE '{}'::jsonb END) INTO v_one;
             IF (v_one->>'ok')::boolean IS DISTINCT FROM true THEN
                 v_reject := jsonb_build_object('ok', false, 'account_name', v_acct->>'account_name',
                     'reason', 'Account "' || (v_acct->>'account_name') || '": ' || COALESCE(v_one->>'reason', 'rejected')

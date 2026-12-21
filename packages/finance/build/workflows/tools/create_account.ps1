@@ -102,7 +102,7 @@ function Build-CreateAccount {
             fee_interval                  = '$(''Start'').item.json.fee_interval'
             fee_day_of_month              = '$(''Start'').item.json.fee_day_of_month'
             fee_first_date                = '$(''Start'').item.json.fee_first_date'
-            chat_id                       = 'String($(''Start'').item.json.chat_id || '''')'   # Angebot desselben Chats (fn_opening_balance_origin)
+            chat_id                       = 'String($(''Start'').item.json.chat_id || '''')'   # Angebot desselben Chats (fn_stated_or_offered)
             user_message                  = 'String($(''Start'').item.json.user_message ?? '''')'
         })
 

@@ -5,8 +5,9 @@
 --   berechnet die Differenz zum auf die Waehrungseinheit gerundeten bestaetigten Saldo. Dieselben
 --   Ablehnungen wie die Buchung (doppeltes Konto, finance.fn_reconcile_blocker) -> Vorschau = Buchung.
 --   Eingabe jsonb: { accounts: [{account_name, confirmed_balance, reconciliation_date?, notes? (ignoriert)}, ...],
---     user_message? (Auftrag des Werkzeugs: jeder Stand und Stichtag muss darin stehen, finance.fn_unstated_value,
---     wie fn_reconcile_accounts) }. Zeilen tragen confirmed_value (Kartenwert, mit user_message samt Herkunft,
+--     chat_id?, user_message? (Auftrag des Werkzeugs: jeder Stand und Stichtag steht darin oder gleicht dem Angebot eines
+--     Dokuments an das Konto, finance.fn_stated_or_offered, wie fn_reconcile_accounts; ohne genannten Tag gilt der Tag
+--     des Angebots) }. Zeilen tragen confirmed_value (Kartenwert, mit user_message samt Herkunft der Zeile,
 --     finance.fn_ui_value_origin; den Stichtag zeigt die Zeile selbst).
 --   Rueckgabe:
 --     - bei 0/>1 Treffer oder leerer Liste: { ok:false, reason, candidates? }  (Tool -> Build-ToolError)
@@ -35,7 +36,7 @@ DECLARE
     v_reason TEXT;
     v_rows  JSONB := '[]'::jsonb;
     v_dates JSONB;
-    v_unstated JSONB;
+    v_origin   JSONB;
     v_missing  JSONB := '[]'::jsonb;
 BEGIN
     IF jsonb_typeof(p->'accounts') IS DISTINCT FROM 'array' OR jsonb_array_length(p->'accounts') = 0 THEN
@@ -55,8 +56,6 @@ BEGIN
             RETURN v_dates || jsonb_build_object('reason', format('Account %L: %s',
                 v_acct->>'account_name', v_dates->>'reason'));
         END IF;
-        v_date := COALESCE(NULLIF(v_dates->'p'->>'reconciliation_date', '')::date, core.fn_today());
-
         SELECT id, hit_count, candidates INTO v_id, v_hit, v_cand
         FROM finance.fn_resolve_account(v_acct->>'account_name');
 
@@ -73,18 +72,17 @@ BEGIN
             RETURN jsonb_build_object('ok', false, 'reason', format(
                 'Account %L is listed more than once; reconcile each account once per batch.', v_acct->>'account_name'));
         END IF;
+        SELECT a.currency INTO v_cur FROM finance.accounts a WHERE a.id = v_id;
+        -- vor dem Blocker: ein Angebot traegt den Stichtag; sammeln statt abbrechen (eine Rueckfrage, fn_unstated_values)
+        v_origin := finance.fn_stated_or_offered(p, (v_acct->>'confirmed_balance')::numeric,
+                        NULLIF(v_dates->'p'->>'reconciliation_date', '')::date,
+                        jsonb_build_object('account_id', v_id, 'currency', v_cur), v_acct->>'account_name');
+        IF NOT (v_origin->>'ok')::boolean THEN v_missing := v_missing || v_origin; CONTINUE; END IF;
+        v_date := COALESCE((v_origin->>'balance_date')::date, NULLIF(v_dates->'p'->>'reconciliation_date', '')::date, core.fn_today());
         v_reason := finance.fn_reconcile_blocker(v_id, v_date);
         IF v_reason IS NOT NULL THEN
             RETURN jsonb_build_object('ok', false, 'reason', v_reason);
         END IF;
-        IF p ? 'user_message' THEN
-            v_unstated := finance.fn_unstated_value((v_acct->>'confirmed_balance')::numeric,
-                              NULLIF(v_dates->'p'->>'reconciliation_date', '')::date, p->>'user_message', v_acct->>'account_name');
-            -- sammeln statt abbrechen: eine Rueckfrage nach allen fehlenden Staenden (fn_unstated_values)
-            IF v_unstated IS NOT NULL THEN v_missing := v_missing || v_unstated; CONTINUE; END IF;
-        END IF;
-
-        SELECT a.currency INTO v_cur FROM finance.accounts a WHERE a.id = v_id;
         v_bal  := finance.fn_get_balance_as_of(v_id, v_date);
         v_conf := finance.fn_round_money((v_acct->>'confirmed_balance')::numeric, v_cur);
 
@@ -101,7 +99,7 @@ BEGIN
             'diff',       v_conf - v_bal,
             'reconciliation_date', to_char(v_date, 'YYYY-MM-DD'),
             'confirmed_value', finance.fn_ui_value_origin(core.fn_ui_money(v_conf, v_cur),
-                                   CASE WHEN p ? 'user_message' THEN 'message' END, NULL),
+                                   v_origin->>'value_origin', NULL),
             'skip_count', v_skip_n,
             -- spaetester Termin dieser Menge -> die Karte nennt ein Datum statt "10 Tage vor"
             'skip_until', v_skip_until));

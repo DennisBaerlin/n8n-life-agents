@@ -20,8 +20,8 @@
 --     fee_amount (optional, positiver Betrag je Abbuchung, Text wie genannt oder Zahl), fee_unit (Pflicht mit Betrag,
 --     day/week/month/year, nie angenommen), fee_interval (optional -> 1), fee_day_of_month (Pflicht bei month/year),
 --     fee_first_date (optional, erster Abbuchungstag; leer = naechster passender Tag ab heute)
---     chat_id + user_message (opt.): Startstand nur aus der Nachricht oder gleich dem gebundenen Angebot (Tag aus dem Angebot,
---     verbraucht), sonst {ok:false, code:'balance_not_stated'|'date_not_stated'} (fn_opening_balance_origin); ohne wie bisher.
+--     chat_id + user_message (opt.): Startstand (nicht 0) aus der Nachricht oder dem Angebot an Kontonummer/Sitzung (Tag aus dem
+--     Angebot, vor dem ersten Write eingeloest), sonst {ok:false, code:'balance_not_stated'|'date_not_stated'} (fn_stated_or_offered).
 --   Gebuehr (Pruefung fn_account_fee_fields): eigene Ausgabe-Zeile (Name aus finance.recurring_name.account_fee bzw. .depot_fee in Owner-Sprache, core.fn_owner_ui_text) vom Konto, beim Depot vom
 --   Verrechnungskonto (Depots buchen nie); Anker fn_schedule_first_occurrence, valid_from fn_recurring_valid_from; das Konto
 --   verweist per fee_recurring_payment_id darauf.
@@ -89,7 +89,7 @@ DECLARE
     v_fee_first  DATE;
     v_fee_acct   INT;
     v_fee_rp     INT;
-    v_origin     JSONB;   -- fn_opening_balance_origin
+    v_origin     JSONB;   -- fn_stated_or_offered
 BEGIN
     -- relative Datumsangaben ("yesterday", "-3 days") -> ISO; nicht aufloesbar (auch "01.10.2026": ein
     -- DateStyle-abhaengiger Cast machte das still zum 10. Januar) -> {ok:false, code:'invalid_date'}.
@@ -298,9 +298,10 @@ BEGIN
             'reason', 'The account currency (' || v_currency || ') must match the currency of its settlement account ('
                    || (SELECT currency FROM finance.accounts WHERE id = (p->>'settlement_id')::int) || ').');
     END IF;
-    v_origin := finance.fn_opening_balance_origin(p, v_opening, v_open_raw::date, v_number);
+    v_origin := finance.fn_stated_or_offered(p, NULLIF(v_opening, 0), v_open_raw::date, jsonb_build_object('account_number', v_number, 'setup_session', true, 'currency', v_currency));
     IF NOT (v_origin->>'ok')::boolean THEN RETURN v_origin; END IF;
     v_open_date := COALESCE((v_origin->>'balance_date')::date, v_open_date);
+    IF NOT finance.fn_redeem_offer(v_origin) THEN RETURN finance.fn_offer_replaced(NULL); END IF;   -- vor dem ersten Write
 
     INSERT INTO finance.accounts
         (name, account_type, bank, account_number, settlement_account_id, owner_person_id, currency, status,
@@ -377,7 +378,6 @@ BEGIN
                 'account', finance.fn_account_label_of(v_fee_acct, NULL))));
     END IF;
 
-    DELETE FROM finance.import_staging WHERE id = (v_origin->>'offer_id')::int;
     SELECT balance INTO v_balance FROM finance.account_balances WHERE account_id = v_account_id;
 
     RETURN jsonb_build_object(

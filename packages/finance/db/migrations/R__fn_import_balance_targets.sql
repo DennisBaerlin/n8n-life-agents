@@ -12,8 +12,9 @@
 --   (sonst Doppelbuchung, fn_get_balance_as_of zum Druckdatum waere 0). Pflicht: balance + balance_date
 --   (nie "heute" raten: ein alter Stand ueberschriebe einen neueren). Zweite Zeile fuer dasselbe Konto = Fehler.
 --   Blocker wie die Buchung (fn_reconcile_blocker: Depot-/Kreditkonto, Zukunft, vor dem letzten Abgleich).
---   Rueckgabe jsonb-Array, je Zeile {ok:true, account_name, account_label, currency, balance_date, balance_before, balance,
---   difference, skip_count} | {ok:false, error, row}. balance_before = fn_get_balance_as_of(Konto, Druckdatum);
+--   Rueckgabe jsonb-Array, je Zeile {ok:true, account_id, account_name, account_label, currency, balance_date, balance_before,
+--   balance, difference, skip_count} | {ok:false, error, row} | Depot neu im Stapel {ok:false, code:'depot_new_in_batch',
+--   error, row, batch_id, balance, balance_date} (fn_offer_balance_targets bietet den Stand an den Stapel an). balance_before = fn_get_balance_as_of(Konto, Druckdatum);
 --   skip_count = fn_reconcile_open_due (was der Abgleich als erledigt markiert).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_import_balance_targets(p_batch_id uuid, p_rows jsonb)
@@ -33,10 +34,11 @@ DECLARE
     v_bal     NUMERIC;
     v_date    DATE;
     v_before  NUMERIC;
+    v_code    TEXT;
 BEGIN
     IF jsonb_typeof(p_rows) IS DISTINCT FROM 'array' THEN RETURN '[]'::jsonb; END IF;
     FOR v_row IN SELECT * FROM jsonb_array_elements(p_rows) LOOP
-        v_err := NULL; v_acct := NULL; v_bal := NULL; v_date := NULL; v_depot_id := NULL;
+        v_err := NULL; v_code := NULL; v_acct := NULL; v_bal := NULL; v_date := NULL; v_depot_id := NULL;
 
         -- Betrag (Zahl oder deutsche Schreibweise "1.234,56") und Druckdatum
         BEGIN
@@ -62,6 +64,7 @@ BEGIN
                           WHERE s.batch_id = p_batch_id AND s.entity_type = 'account' AND s.status <> 'committed'
                             AND lower(s.payload->>'name') = lower(v_depot)) THEN
                 v_err := format('depot "%s" is new in this import - put the cash balance as opening_balance on its settlement account row instead', v_depot);
+                v_code := 'depot_new_in_batch';
             ELSE
                 v_err := finance.fn_import_depot_conflict(p_batch_id, v_row || jsonb_build_object('depot', v_depot));
             END IF;
@@ -84,7 +87,9 @@ BEGIN
         END IF;
 
         IF v_err IS NOT NULL THEN
-            v_out := v_out || jsonb_build_array(jsonb_build_object('ok', false, 'error', v_err, 'row', v_row));
+            v_out := v_out || jsonb_build_array(jsonb_build_object('ok', false, 'error', v_err, 'row', v_row)
+                || CASE WHEN v_code IS NULL THEN '{}'::jsonb
+                        ELSE jsonb_build_object('code', v_code, 'batch_id', p_batch_id, 'balance', v_bal, 'balance_date', v_date) END);
             CONTINUE;
         END IF;
 
@@ -95,7 +100,7 @@ BEGIN
         v_bal    := finance.fn_round_money(v_bal, v_ccy);   -- wie fn_reconcile_account
         v_before := finance.fn_get_balance_as_of(v_acct, v_date);
         v_out := v_out || jsonb_build_array(jsonb_build_object(
-            'ok', true, 'account_name', v_name, 'account_label', v_label, 'currency', v_ccy, 'balance_date', v_date,
+            'ok', true, 'account_id', v_acct, 'account_name', v_name, 'account_label', v_label, 'currency', v_ccy, 'balance_date', v_date,
             'balance_before', v_before, 'balance', v_bal, 'difference', v_bal - v_before,
             'skip_count', (SELECT count(*) FROM finance.fn_reconcile_open_due(v_acct, v_date))::int));
     END LOOP;

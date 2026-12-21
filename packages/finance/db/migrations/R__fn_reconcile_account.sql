@@ -6,10 +6,12 @@
 --   last_reconciled_balance/last_reconciled_at. Der bestaetigte Saldo wird auf die Waehrungseinheit des Kontos
 --   gerundet (fn_round_money), bevor verglichen/gespeichert wird.
 --   Eingabe jsonb: account_id, confirmed_balance (Pflicht), reconciliation_date (opt -> heute; relativ wie "yesterday"
---   erlaubt), notes (opt), user_message (opt; Auftrag des Werkzeugs): mit dem Schluessel gelten Betrag und Stichtag
---   nur, wenn sie in der aktuellen Nachricht stehen (finance.fn_unstated_value: {ok:false, code:'balance_not_stated'|
---   'date_not_stated'} vor jedem Write), und die Abgleich-Zeile traegt value_origin 'message'; interne Aufrufer ohne ihn
---   pruefen nicht.
+--   erlaubt), notes (opt), chat_id + user_message (opt; Auftrag des Werkzeugs): mit dem Schluessel gelten Betrag und
+--   Stichtag nur, wenn sie in der aktuellen Nachricht stehen oder dem Angebot eines mitgeschickten Dokuments an dieses
+--   Konto gleichen (finance.fn_stated_or_offered; ohne genannten Tag gilt der Tag des Angebots, auch fuer den Blocker),
+--   sonst {ok:false, code:'balance_not_stated'|'date_not_stated'} vor jedem Write; das Angebot wird vor dem ersten Write
+--   eingeloest (fn_redeem_offer; inzwischen ersetzt -> fn_offer_replaced, keine Buchung). Die Abgleich-Zeile traegt die
+--   Herkunft (message|statement|file); interne Aufrufer ohne user_message pruefen nicht.
 --   Betraege nativ in der Kontowaehrung (currency im Return fuer Tool/Approval).
 --   Korrigierbar (kein Write) -> {ok:false, reason} ueber finance.fn_reconcile_blocker (eine Adresse mit Batch +
 --   Vorschau): Depot-/Kreditkonto; Stichtag in der Zukunft; Stichtag vor dem letzten Abgleich; vorher (ohne Sperre)
@@ -48,7 +50,7 @@ DECLARE
     v_prev_at   DATE;
     v_prev_bal  NUMERIC;
     v_rec_id    INT;
-    v_unstated  JSONB;
+    v_origin    JSONB;   -- fn_stated_or_offered
 BEGIN
     v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['confirmed_balance']);
     IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
@@ -64,9 +66,12 @@ BEGIN
             'reason', 'The confirmed balance (confirmed_balance) is missing - ask the user for the balance shown by the bank.');
     END IF;
     IF p ? 'user_message' THEN
-        v_unstated := finance.fn_unstated_value(v_confirmed, NULLIF(p->>'reconciliation_date', '')::date, p->>'user_message',
-                                                finance.fn_account_label_of(v_account));
-        IF v_unstated IS NOT NULL THEN RETURN v_unstated; END IF;
+        v_origin := finance.fn_stated_or_offered(p, v_confirmed, NULLIF(p->>'reconciliation_date', '')::date,
+                        jsonb_build_object('account_id', v_account,
+                                           'currency', (SELECT a.currency FROM finance.accounts a WHERE a.id = v_account)),
+                        finance.fn_account_label_of(v_account));
+        IF NOT (v_origin->>'ok')::boolean THEN RETURN v_origin; END IF;
+        v_date := COALESCE((v_origin->>'balance_date')::date, v_date);
     END IF;
     -- FOR UPDATE: Saldo-Zeile sperren (Cron parallel Chat) -> Differenz/Korrekturbuchung auf konsistentem Stand.
     PERFORM 1 FROM finance.account_balances WHERE account_id = v_account FOR UPDATE;
@@ -79,6 +84,8 @@ BEGIN
     IF v_reason IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', v_reason);
     END IF;
+    -- vor dem ersten Write: ein inzwischen ersetztes Angebot bucht nicht (danach gibt es keine Ablehnung mehr)
+    IF NOT finance.fn_redeem_offer(v_origin) THEN RETURN finance.fn_offer_replaced(finance.fn_account_label_of(v_account)); END IF;
 
     SELECT a.currency, a.last_reconciled_at, a.last_reconciled_balance INTO v_currency, v_prev_at, v_prev_bal
     FROM finance.accounts a WHERE a.id = v_account;
@@ -134,7 +141,7 @@ BEGIN
     INSERT INTO finance.reconciliations (account_id, reconciled_at, confirmed_balance, prev_last_reconciled_at,
                                          prev_last_reconciled_balance, prev_known, skipped, reconciliation_tx_id, value_origin)
     VALUES (v_account, v_date, v_confirmed, v_prev_at, v_prev_bal, true, v_skip_list, v_tx_id,
-            CASE WHEN p ? 'user_message' THEN 'message' END)
+            v_origin->>'value_origin')
     RETURNING id INTO v_rec_id;
 
     RETURN jsonb_build_object(

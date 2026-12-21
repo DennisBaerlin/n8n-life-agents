@@ -381,8 +381,10 @@ BEGIN
   -- das gelesene, unveraenderte Angebot wird eingeloest und geloescht; ohne Angebot gibt es nichts einzuloesen
   v_r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_uvo_rd', 'user_message', 'Gleich abgleichen.'), 640, NULL,
            jsonb_build_object('account_id', v_a));
-  IF NOT finance.fn_redeem_offer(v_r) OR EXISTS (SELECT 1 FROM finance.import_staging WHERE id = v_id) THEN
-    RAISE EXCEPTION 'FAIL fn_redeem_offer [gleiches Angebot eingeloest]'; END IF;
+  -- eigene Anweisung: ein EXISTS im selben Ausdruck saehe den Stand vor dem Loeschen (Snapshot der Anweisung)
+  IF NOT finance.fn_redeem_offer(v_r) THEN RAISE EXCEPTION 'FAIL fn_redeem_offer [gleiches Angebot eingeloest]'; END IF;
+  IF EXISTS (SELECT 1 FROM finance.import_staging WHERE id = v_id) THEN
+    RAISE EXCEPTION 'FAIL fn_redeem_offer [gleiches Angebot geloescht]'; END IF;
   IF NOT finance.fn_redeem_offer('{"ok":true,"value_origin":"message"}'::jsonb) THEN
     RAISE EXCEPTION 'FAIL fn_redeem_offer [ohne Angebot]'; END IF;
   RAISE NOTICE 'PASS fn_redeem_offer [ersetzt -> nicht eingeloest, gleich -> geloescht, ohne Angebot -> nichts]';

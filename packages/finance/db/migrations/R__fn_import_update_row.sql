@@ -2,7 +2,10 @@
 -- fn_import_update_row (Korrektur vor dem Gate — kein HITL: Staging ist keine Domaenen-Daten)
 --   "Zeile 7: Saldo 5.230" -> Key-Merge in den Row-Payload + Revalidate des Batches.
 --   Payload p: { batch_id, row_no, payload_merge (opt: Keys mergen; null-Wert = Key entfernen),
---                delete_row (opt true: Row entfernen) }
+--                delete_row (opt true: Row entfernen), user_message (opt), chat_id (opt) }
+--   Herkunft: mit user_message muss jeder geaenderte Wert der Feldliste in der Nachricht stehen, auch an Datei-Zeilen
+--   (finance.fn_import_row_origin; opening_balance auch als Angebot an den Stapel der Zeile, eingeloest vor dem Write);
+--   sonst die Ablehnung von dort, die Zeile bleibt unveraendert. Ohne user_message (tool_commit_import) ungeprueft.
 --   Rueckgabe: {ok:true, row_no, status, validation_error, valid, invalid} |
 --              {ok:true, deleted_row, valid, invalid} bei delete_row |
 --              {ok:false, reason} (Row fehlt, Row bereits committed, nichts zu tun, batch_id/row_no/
@@ -19,6 +22,7 @@ DECLARE
     v_summary JSONB;
     v_status  TEXT;
     v_err     TEXT;
+    v_origin  JSONB;
 BEGIN
     IF COALESCE(p->>'batch_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
         RETURN jsonb_build_object('ok', false,
@@ -67,6 +71,16 @@ BEGIN
     -- Zahl-Felder wieder kanonisieren (dieselbe Stelle wie beim Stage-Insert; eine Korrektur
     -- "Zeile 7: Saldo 5.230,50" wird genauso normalisiert wie der Erst-Import).
     v_payload := finance.fn_import_normalize_payload(v_row.entity_type, v_payload);
+
+    IF p ? 'user_message' THEN
+        v_origin := finance.fn_import_row_origin(p, v_row.entity_type,
+            (SELECT COALESCE(jsonb_object_agg(k, v_payload->k), '{}'::jsonb) FROM jsonb_object_keys(p->'payload_merge') k
+             WHERE v_payload ? k) || jsonb_build_object('currency', v_payload->'currency'),
+            v_batch, v_payload->>'name');
+        IF NOT (v_origin->>'ok')::boolean THEN RETURN v_origin; END IF;
+        v_origin := finance.fn_import_redeem_offers(v_origin->'offers');
+        IF v_origin IS NOT NULL THEN RETURN v_origin; END IF;
+    END IF;
 
     UPDATE finance.import_staging SET payload = v_payload WHERE id = v_row.id;
 

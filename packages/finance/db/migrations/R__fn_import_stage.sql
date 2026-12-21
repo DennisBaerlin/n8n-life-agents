@@ -3,8 +3,12 @@
 --   Legt einen Batch an (oder erweitert einen bestehenden) und validiert sofort. Zahl-Felder
 --   werden beim Insert via fn_import_normalize_payload kanonisiert (deutsche Schreibweise ->
 --   plain), damit der spaetere ::numeric-Cast nie an "4.200,50" scheitert.
---   Payload p: { batch_id (opt — weglassen = neuer Batch), source (chat|vision|csv, def chat),
---                rows: [ {entity_type, ...raw payload, Namen statt IDs} ] }
+--   Payload p: { batch_id (opt — weglassen = neuer Batch), source (chat|vision|csv, def chat; setzt das Werkzeug fest),
+--                rows: [ {entity_type, ...raw payload, Namen statt IDs} ], user_message (opt), chat_id (opt) }
+--   Herkunft: mit user_message prueft ein chat-Stapel vor jedem Write je Zeile die Feldliste gegen die Nachricht
+--   (finance.fn_import_row_origin; opening_balance auch als Angebot an genau diesen Stapel, eingeloest vor dem ersten
+--   Write); Ablehnung {ok:false, code (value_not_stated|date_not_stated|balance_not_stated), field, name, reason}, nichts
+--   eingestellt. vision/csv-Zeilen stammen aus der Datei und bleiben ungeprueft.
 --   Hygiene: der 7-Tage-Verfall laeuft nur beim Anlegen eines neuen Batches (fn_import_sweep) —
 --   nicht als Seiteneffekt jedes Stage-Calls.
 --   Depot-Positionen: das Depot bestimmt fn_import_resolve_depot aus gedruckter Depotnummer/Inhaber, wo moeglich.
@@ -40,6 +44,8 @@ DECLARE
     v_exist   TEXT;
     v_exist_id INT;
     v_rep     JSONB;   -- fn_entity_name_report
+    v_origin  JSONB;
+    v_offers  JSONB := '[]'::jsonb;
 BEGIN
     IF jsonb_typeof(p->'rows') IS DISTINCT FROM 'array' OR jsonb_array_length(p->'rows') = 0 THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'rows must be a non-empty array');
@@ -71,7 +77,21 @@ BEGIN
             RETURN jsonb_build_object('ok', false,
                 'reason', 'this batch is already committed — start a new one (omit batch_id)');
         END IF;
-    ELSE
+    END IF;
+
+    -- Herkunft vor jedem Write (auch vor dem Aufraeumen): alles-oder-nichts wie die Typ-Pruefung
+    IF v_source = 'chat' AND p ? 'user_message' THEN
+        FOR v_row IN SELECT * FROM jsonb_array_elements(p->'rows') LOOP
+            v_origin := finance.fn_import_row_origin(p, v_row->>'entity_type',
+                finance.fn_import_normalize_payload(v_row->>'entity_type', (v_row - 'entity_type')), v_batch, v_row->>'name');
+            IF NOT (v_origin->>'ok')::boolean THEN RETURN v_origin; END IF;
+            v_offers := v_offers || (v_origin->'offers');
+        END LOOP;
+        v_origin := finance.fn_import_redeem_offers(v_offers);
+        IF v_origin IS NOT NULL THEN RETURN v_origin; END IF;
+    END IF;
+
+    IF v_batch IS NULL THEN
         v_batch := gen_random_uuid();
         PERFORM finance.fn_import_sweep(7);   -- GC nur am natuerlichen Punkt: neuer Batch
     END IF;

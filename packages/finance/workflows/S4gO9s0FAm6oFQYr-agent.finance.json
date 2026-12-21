@@ -7276,7 +7276,7 @@
           "value": {
             "rows": "={{ $fromAI('rows', 'JSON array string of rows, each {entity_type, ...raw fields with NAMES not ids}', 'string') }}",
             "batch_id": "={{ $fromAI('batch_id', 'Existing batch UUID to extend. Empty = start a new batch.', 'string', '') }}",
-            "source": "={{ $fromAI('source', 'Where the data came from: chat (default), vision or csv', 'string', '') }}",
+            "user_message": "={{ $('Start agent.finance').item.json.task }}",
             "chat_id": "={{ $('Start agent.finance').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -7302,8 +7302,8 @@
               "removed": false
             },
             {
-              "id": "source",
-              "displayName": "source",
+              "id": "user_message",
+              "displayName": "user_message",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -7353,6 +7353,7 @@
             "row_no": "={{ $fromAI('row_no', 'Internal row number to correct (from the staged list; never shown to the user, who names the row by its name)', 'string') }}",
             "payload_merge": "={{ $fromAI('payload_merge', 'JSON object string of keys to merge, e.g. {\"opening_balance\": 5230}. JSON null removes a key.', 'string', '') }}",
             "delete_row": "={{ $fromAI('delete_row', 'true to remove the row entirely', 'string', '') }}",
+            "user_message": "={{ $('Start agent.finance').item.json.task }}",
             "chat_id": "={{ $('Start agent.finance').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -7390,6 +7391,16 @@
             {
               "id": "delete_row",
               "displayName": "delete_row",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "user_message",
+              "displayName": "user_message",
               "required": false,
               "defaultMatch": false,
               "display": true,

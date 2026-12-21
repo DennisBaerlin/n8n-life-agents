@@ -373,13 +373,25 @@ BEGIN
       'name', '__test_imp_vf Aktie', 'shares', 2.5, 'price_per_share', 120, 'order_fee', 0, 'transaction_date', '2000-01-14'))));
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'staged')::int <> 1 THEN
     RAISE EXCEPTION 'FAIL import origin [F3 genannt, 0 frei]: %', r; END IF;
+  -- Gebuehr 0, die Nachricht erwaehnt keine Gebuehr -> eingestellt (0 gilt ohne Nennung)
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'user_message', 'Am 14.01.2000 2,5 Stueck zu 120 Euro gekauft.',
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'stock_buy', 'depot', '__test_imp_vf Depot', 'isin', 'US0378331005',
+      'name', '__test_imp_vf Aktie', 'shares', 2.5, 'price_per_share', 120, 'order_fee', 0, 'transaction_date', '2000-01-14'))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'staged')::int <> 1 THEN
+    RAISE EXCEPTION 'FAIL import origin [F3b 0 ohne Erwaehnung]: %', r; END IF;
+  -- dieselbe Zeile mit Gebuehr 3, die die Nachricht nicht nennt -> value_not_stated an order_fee
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'user_message', 'Am 14.01.2000 2,5 Stueck zu 120 Euro gekauft.',
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'stock_buy', 'depot', '__test_imp_vf Depot', 'isin', 'US0378331005',
+      'name', '__test_imp_vf Aktie', 'shares', 2.5, 'price_per_share', 120, 'order_fee', 3, 'transaction_date', '2000-01-14'))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'value_not_stated' OR r->>'field' IS DISTINCT FROM 'order_fee' THEN
+    RAISE EXCEPTION 'FAIL import origin [F3c Gebuehr 3 nicht genannt]: %', r; END IF;
   -- Kredit-Restschuld als deutsche Zahl im Text, Rate nicht genannt -> value_not_stated an monthly_annuity
   r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'user_message', 'Kredit ueber 20.000, Restschuld 12.345,67.',
     'rows', jsonb_build_array(jsonb_build_object('entity_type', 'loan', 'name', '__test_imp_vf Kredit', 'original_amount', 20000,
       'current_balance', '12.345,67', 'monthly_annuity', 350))));
   IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'field' IS DISTINCT FROM 'monthly_annuity' THEN
     RAISE EXCEPTION 'FAIL import origin [F4 Rate nicht genannt]: %', r; END IF;
-  RAISE NOTICE 'PASS import origin [F0-F4 Feldliste je Art, Stichtag, 0 frei]';
+  RAISE NOTICE 'PASS import origin [F0-F4 Feldliste je Art, Stichtag, 0 frei, anderer Wert nicht]';
 END $$;
 
 -- Stapel-Angebot (Depot neu im Stapel): der gedruckte Cash-Stand gilt als Startstand einer Konto-Zeile genau dieses

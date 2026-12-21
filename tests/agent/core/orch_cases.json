@@ -372,7 +372,7 @@
   {
     "id": "oc45",
     "name": "Zwei Anhang-Marker -> woertlich an EINEN Spezialisten",
-    "task": "Der Nutzer hat 2 Dateien ohne Bildunterschrift gesendet. [attachment file_id=fin_oc45_001 type=photo] [attachment file_id=fin_oc45_002 type=photo]",
+    "task": "Der Nutzer hat mehrere Dateien ohne Bildunterschrift gesendet. [attachment file_id=fin_oc45_001 type=photo] [attachment file_id=fin_oc45_002 type=photo]",
     "chat_id": "test_orc44",
     "expected_route": "finance",
     "notes": "Unklare Dateiart -> Default-Empfaenger; der Task kommt deterministisch aus Agent input, beide Marker bleiben erhalten."

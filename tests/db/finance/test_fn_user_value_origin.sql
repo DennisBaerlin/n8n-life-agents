@@ -152,12 +152,28 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS fn_stated_date [leer/heute nur ohne anderen Tag im Nutzertext]';
 
-  -- ---------- bekannte Grenze: der Satz fuer mehrere Dateien ohne Bildunterschrift traegt die Anzahl als Ziffer ----------
-  -- Haelt das heutige Verhalten fest; vor Teil B und C an der Wurzel zu loesen, dann kippt dieser Test bewusst.
-  IF NOT finance.fn_stated_amount(2, 'Der Nutzer hat 2 Dateien ohne Bildunterschrift gesendet. [attachment file_id=t_uvo_1 type=photo] [attachment file_id=t_uvo_2 type=photo]') THEN
-    RAISE EXCEPTION 'FAIL stated_amount [Grenze Datei-Anzahl]: Verhalten geaendert - Test und Grenze im Anfrage-Text anpassen';
-  END IF;
-  RAISE NOTICE 'PASS fn_stated_amount [bekannte Grenze: Datei-Anzahl im System-Satz zaehlt]';
+  -- ---------- Grundsatz: ein Satz des Bots ohne Bildunterschrift nennt keinen Wert des Nutzers ----------
+  -- Die Saetze stehen woertlich wie in packages/core/build/workflows/agent.orchestrator.ps1 (Get-NoCaptionJs); die Anzahl
+  -- der Dateien tragen nur die Marker, die fn_user_text abschneidet (Ziffern in der file_id zaehlen nicht).
+  DECLARE
+    v_caption TEXT;
+    v_k       INT;
+  BEGIN
+    FOREACH v_caption IN ARRAY ARRAY[
+        'Der Nutzer hat mehrere Dateien ohne Bildunterschrift gesendet. [attachment file_id=t_uvo_1 type=photo] [attachment file_id=t_uvo_2 type=document ext=pdf] [attachment file_id=t_uvo_3 type=photo]',
+        'Der Nutzer hat ein Foto ohne Bildunterschrift gesendet. [attachment file_id=t_uvo_1 type=photo]',
+        'Der Nutzer hat ein Dokument ohne Bildunterschrift gesendet. [attachment file_id=t_uvo_2 type=document ext=pdf]'] LOOP
+      FOR v_k IN 0..9 LOOP
+        IF finance.fn_stated_amount(v_k, v_caption) THEN
+          RAISE EXCEPTION 'FAIL stated_amount [Satz ohne Bildunterschrift nennt %]: %', v_k, v_caption;
+        END IF;
+      END LOOP;
+      IF finance.fn_stated_date(v_today, v_caption) IS DISTINCT FROM true OR finance.fn_stated_date(v_today - 1, v_caption) THEN
+        RAISE EXCEPTION 'FAIL stated_date [Satz ohne Bildunterschrift nennt einen Tag]: %', v_caption;
+      END IF;
+    END LOOP;
+  END;
+  RAISE NOTICE 'PASS fn_stated_amount [Saetze ohne Bildunterschrift nennen keinen Betrag und keinen Tag]';
 
   -- ---------- fn_offer_opening_balance: Angebot an die gedruckte IBAN ----------
   v_res := finance.fn_offer_opening_balance(jsonb_build_object('chat_id', 'test_uvo_chat', 'account_number', 'DE00 1234 5678 9000 0000 01',

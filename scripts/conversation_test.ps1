@@ -17,7 +17,8 @@
 #         router_history (wie orch_test: fruehere Spezialisten-Zuege im Gedaechtnis von Router und Agenten, lib/router_history.ps1),
 #         memory_sql (SQL-Bedingung, unmittelbar vor Runde 1 geprueft, z. B. Zahl der proaktiven Zeilen; falsch = Fall bricht ab),
 #         expect_shape: {"<Knoten>": {"<Feld>": "<Text wie exec_shape>"}} (in jeder Runde gegen die Form des Laufs; Abweichung =
-#         rot als "Zustand verfehlt", zaehlt nicht zu F; Get-ExpectShapeFailures in dev/lib/run_outcome_checks.ps1),
+#         rot als "Zustand verfehlt", zaehlt nicht zu F; Get-ExpectShapeFailures in dev/lib/run_outcome_checks.ps1; nur fuer Faelle,
+#         deren Runden den Knoten durchlaufen: ein Knopf-Tipp am Router vorbei ergibt "missing"),
 #         mock_only: true (nur Attrappe, mit -Real uebersprungen),
 #         turns: [ { text: "hallo" } | { tap: "<callback_data>" } | { doc: "<file_id>", caption: "...", [file_name, mime_type] },
 #                  optional expect_texts, forbid_texts, expect_agent, expect_node, hitl (ueberschreibt die Fall-Vorgabe fuer diese Runde),
@@ -56,7 +57,8 @@
 # "Das waren alle Konten", "Buche bitte am 17.03.2000 eine Ausgabe von 37,40 Euro", "Kontoauszug März von der Erlenbank", "Sparziele überspringe ich erst einmal", "Gehalt sind 2.400 netto".
 # ct01 (Mock-Treffer, conversation_cases_router.json): "Kartenprobe: buche eine Ausgabe von 12,34 Euro".
 # cr01/cr02/cr04 (Mock-Treffer, conversation_cases_router.json): "Wie viel liegt gerade auf dem Lindenbank Giro";
-#   cr06: "Mach den letzten Kontoabgleich beim Girokonto"; cr05: "Leerprobe Verteiler immer leer".
+#   cr06: "Mach den letzten Kontoabgleich beim Girokonto"; cr05: "Leerprobe Verteiler immer leer";
+#   cr07: "Kontostand-Abgleich fuer zwei Konten".
 #   cr03 (Datei ohne Bildunterschrift, Text des Eingangs): "ohne Bildunterschrift gesendet. [attachment file_id=mock_photo_after_period".
 # Voraussetzung: Substrat (bootstrap_test_stack.ps1) + enable_mock_telegram.ps1; ohne -Real zusaetzlich enable_mock_llm.ps1,
 # mit -Real das Gegenteil (Assert-LlmGatewayUpstream prueft den tatsaechlichen Upstream); -Real sperrt der Owner-Fenster-Hook.
@@ -210,6 +212,9 @@ function Initialize-ConversationState($Tc) {
     Restore-ClosedAccounts   # Rest eines frueheren Falls/Abbruchs, bevor der Fixture-Seed laeuft
     $fresh = ("$($Tc.start)" -eq 'fresh_household')
     if ($fresh) { Reset-ToFreshHousehold } else { Initialize-AgentTestState -Container $Container -RepoRoot $RepoRoot }
+    # Folge-Bindung eines Knopf-Tipps aus einem frueheren Fall (gilt 30 Min) setzte sonst followup_agent im naechsten Fall.
+    $r = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', "DO `$`$ BEGIN IF to_regclass('agent.dispatch_followup') IS NOT NULL THEN DELETE FROM agent.dispatch_followup; END IF; END `$`$;")
+    if ($r.Code -ne 0) { throw "Folge-Bindung leeren fehlgeschlagen: $($r.Output -join ' ')" }
     $pairSql = @"
 UPDATE agent.core_contexts
 SET metadata = jsonb_set(metadata, '{facts,persons}',

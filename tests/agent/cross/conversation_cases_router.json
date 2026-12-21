@@ -178,6 +178,22 @@
     ]
   },
   {
+    "id": "cr07",
+    "name": "CR07 ohne Berater-Zustand: zwei Kontostaende abgleichen -> Buchhalter",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "expect_shape": {"Interview pin": {"interview_advisor": "null", "paused_advisor": "null", "open_prompt_agent": "null"}, "Followup pin": {"followup_agent": "null"}},
+    "hitl": "decline",
+    "notes": "Form der Selbst-Antworten ohne Berater-Zustand: mehrere Fixture-Konten mit erfundenen Staenden in einer Nachricht und die Bitte, beide abzugleichen; die Karte wird abgelehnt.",
+    "memory_sql": "(SELECT count(*) FROM agent.orchestrator_chat_memory WHERE session_id = '880055071' AND message->>'type' = 'human' AND message->>'content' = '[Proactive message]') = 0",
+    "turns": [
+      {
+        "text": "Kontostand-Abgleich fuer zwei Konten: Lindenbank Giro steht bei 1.540,20 Euro, Bargeld bei 62,50 Euro. Gleich beide ab.",
+        "expect_agent": "finance"
+      }
+    ]
+  },
+  {
     "id": "ct01",
     "name": "CT01 Kartentext je Karte: Betrag steht auf der Karte, der Antwort-Text zaehlt nicht, ohne Karte ist forbid erfuellt",
     "sender": "owner",

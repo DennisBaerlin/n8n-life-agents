@@ -276,11 +276,13 @@ function Get-ExecShapeById([string]$Id, [string]$Url, [string]$ApiKey) {
 
 # expect_shape eines Falls: {"<Knoten>": {"<Feld>": "<Text wie exec_shape>"}} gegen die Form des Laufs; je Abweichung eine Meldung
 # "Zustand verfehlt: ...". Ein Knoten, der nicht lief, oder ein fehlendes Feld gilt als missing. Ohne Feld keine Meldung.
+# Erwartete Werte sind Text ("null", "str:21"); JSON-null oder eine Zahl waere sonst still ein anderer Text -> eigene Meldung.
 function Get-ExpectShapeFailures([object]$Expect, [object]$Shape) {
     if ($null -eq $Expect) { return @() }
     $out = @()
     foreach ($nd in $Expect.PSObject.Properties) {
         foreach ($fd in $nd.Value.PSObject.Properties) {
+            if ($fd.Value -isnot [string]) { $out += "expect_shape ungueltig: $($nd.Name).$($fd.Name) ist kein Text (z. B. ""null"" statt null)"; continue }
             $x = Get-ShapeField $Shape $nd.Name $fd.Name
             $got = if ($null -eq $x) { 'missing' } else { "$($x.text)" }
             if ($got -cne "$($fd.Value)") { $out += "Zustand verfehlt: $($nd.Name).$($fd.Name)=$got (erwartet $($fd.Value))" }
@@ -291,7 +293,8 @@ function Get-ExpectShapeFailures([object]$Expect, [object]$Shape) {
 
 # Zaehlung des Weiterleitens ueber Runden (conversation_test, auch mit -Repeat). Eine Zeile je Fall (Id ohne #<lauf>).
 # $Row: {id, wants_route, status, route (Liste), symptom, class, wrong, state_miss}. F = Runde verlangt Weiterleiten und kein Route-Knoten lief;
-# eine Runde mit state_miss (expect_shape verfehlt) lief im falschen Zustand: sie zaehlt nur als "Zustand verfehlt", nie zu F oder Klasse;
+# eine Runde mit state_miss (expect_shape verfehlt) lief im falschen Zustand: sie zaehlt nur als "Zustand verfehlt", nie zu F oder Klasse,
+# auch vor Timeout (ein unfertiger Lauf im falschen Zustand sagt nichts ueber das Weiterleiten);
 # getrennt und nicht als F zaehlen ein unfertiger Lauf (Timeout: Status timeout, running, new oder waiting; Wait-ExecResolvingGates gibt
 # nach der Frist den laufenden Lauf zurueck) und eine Runde, deren Form nicht lesbar war (symptom unread). $Planned = alle geplanten Ids:
 # ein Lauf ohne Runde (Abbruch, Kostengrenze) steht als "ohne Ergebnis".
@@ -374,7 +377,8 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @()) {
         @('Laenge anders -> rot', (& $exp '{"Interview pin":{"open_prompt_agent":"str:13"}}'), 1),
         @('Feld fehlt -> rot', (& $exp '{"Interview pin":{"paused_advisor":"str:21"}}'), 1),
         @('Knoten lief nicht -> rot', (& $exp '{"Onboarding pin":{"onboarding_in_progress":"false"}}'), 1),
-        @('ohne Feld -> gruen', $null, 0)
+        @('ohne Feld -> gruen', $null, 0),
+        @('JSON-null statt Text -> rot', (& $exp '{"Followup pin":{"followup_agent":null}}'), 1)
     )
     foreach ($c in $shapeChecks) {
         $got = @(Get-ExpectShapeFailures $c[1] $shape)

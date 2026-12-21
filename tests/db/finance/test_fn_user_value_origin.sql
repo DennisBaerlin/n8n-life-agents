@@ -303,7 +303,7 @@ END $$;
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'finance' AND indexname = 'import_staging_value_offer_uq'
-                   AND indexdef LIKE '%UNIQUE%' AND indexdef LIKE '%value_offer%') THEN
+                   AND indexdef LIKE '%UNIQUE%' AND indexdef LIKE '%value_offer%' AND indexdef LIKE '%depot%') THEN
     RAISE EXCEPTION 'FAIL value_offer index [eindeutiger Teil-Index fehlt]'; END IF;
   INSERT INTO finance.import_staging (batch_id, row_no, entity_type, payload, origin, chat_id)
   VALUES (gen_random_uuid(), 1, 'account', '{"account_id": 4711, "amount": 1}'::jsonb, 'value_offer', 'test_uvo_uq');

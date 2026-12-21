@@ -105,6 +105,15 @@ COMMENT ON COLUMN finance.import_staging.recurring_payment_id IS
 
 -- Ein offenes Angebot je Chat und Bindung: fn_offer_user_value ersetzt per ON CONFLICT in derselben Zeile (gleiche id),
 -- fn_redeem_offer erkennt den Ersatz am Stand. Die Ausdruecke muessen dem Konfliktziel dort gleichen.
+-- IF NOT EXISTS vergleicht die Definition nicht: ein Index ohne den Depot-Ausdruck passte nicht zum Konfliktziel (jedes
+-- Angebot wuerfe), darum wird er vorher ersetzt.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'finance' AND indexname = 'import_staging_value_offer_uq'
+                 AND indexdef NOT LIKE '%depot%') THEN
+        DROP INDEX finance.import_staging_value_offer_uq;
+    END IF;
+END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS import_staging_value_offer_uq ON finance.import_staging
     (chat_id, coalesce(payload->>'account_number', ''), coalesce(payload->>'setup_session_id', ''),
      coalesce(payload->>'account_id', ''), coalesce(payload->>'batch_id', ''), coalesce(payload->>'depot', ''))

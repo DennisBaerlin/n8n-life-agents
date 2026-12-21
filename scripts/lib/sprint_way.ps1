@@ -19,8 +19,15 @@ function Get-SprintWayDef($Def) {
     }
     if (-not $Def.way.PSObject.Properties['plan_lines'] -or -not @($Def.way.plan_lines | Where-Object { $_ }).Count) { throw 'Ablauf-Datei ohne way.plan_lines: Pflicht-Zeilen des Plans unbekannt.' }
     if (-not @($Def.surfaces | Where-Object { $_ }).Count) { throw 'Ablauf-Datei ohne surfaces: Weg nicht berechenbar.' }
+    # process_test prueft fremde Felder einer Art nicht; ein leeres except liesse die Art unbemerkt wie ohne except wirken.
+    foreach ($k in @($Def.way.kinds | Where-Object { $_ -and $_.PSObject.Properties['except'] })) {
+        if (-not @($k.except | Where-Object { "$_".Trim() }).Count) { throw "Art $($k.name): except ist leer (Muster fehlen oder Feld weg)." }
+    }
     return $Def.way
 }
+
+# Art, deren Dateien je einen Beleg "Fall gelaufen" brauchen (Test-SprintMerge, Punkt testrun).
+$SprintTestCaseKind = 'test-case'
 
 function ConvertTo-SprintGlobRegex([object[]]$Globs) {
     $g = @($Globs | Where-Object { $_ } | ForEach-Object { ConvertTo-CiGlobRegex "$_" })
@@ -94,7 +101,9 @@ function Test-SprintMatch([string]$Path, [object[]]$Globs, [bool]$Glob, $Known) 
 }
 
 # Trifft $Path die Art? -AnyStatus: Muster aus added auch fuer schon vorhandene Dateien (Umfang einer Pruefung, nicht Weg).
+# except nimmt nur einzelne Dateien heraus: Ein Brief-Muster mit * kann auch Ausfuehrbares anlegen, und eine Art zu viel kostet nur eine Pruefung.
 function Test-SprintKind($Kind, [string]$Path, [bool]$Added, $Def, [switch]$AnyStatus, [switch]$Glob, $Known) {
+    if (-not $Glob -and $Kind.PSObject.Properties['except'] -and ($Path -match (ConvertTo-SprintGlobRegex $Kind.except))) { return $false }
     if ($Kind.PSObject.Properties['paths']) { return (Test-SprintMatch $Path $Kind.paths $Glob $Known) }
     if ($Kind.PSObject.Properties['added']) { return (($Added -or $AnyStatus) -and (Test-SprintMatch $Path $Kind.added $Glob $Known)) }
     switch ("$($Kind.from)") {
@@ -204,6 +213,7 @@ function Format-SprintWay($Way) {
     } else { $L.Add('Arten: keine') }
     $L.Add("Riskant: $(if ($Way.Risky) { "ja ($($Way.RiskyKinds -join ', '))" } else { 'nein' })")
     $L.Add("Prüfungen mit Beleg: $($Way.Checks -join ', ')")
+    if (@($Way.Kinds | Where-Object { $_.Name -ceq $SprintTestCaseKind }).Count) { $L.Add('Fall-Beleg: ja (je neue oder geänderte Fall-Datei, scripts/dev/sprint_evidence.ps1 -TestFile)') }
     $none = 'nur wenn eine der Zeilen {0} nicht "keine" sagt' -f ($Way.CardLines -join ', ')
     $L.Add("Ja des Owners zum Plan: $(if ($Way.PlanCard) { 'ja (riskant)' } else { $none })")
     return , $L.ToArray()

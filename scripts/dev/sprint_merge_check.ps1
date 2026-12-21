@@ -11,6 +11,12 @@
 #                           bei code zaehlen Eintraege auf der Liste nicht als offen, solange ihre Backlog-Zeile steht; die Zahl steht
 #                           auch bei OK dahinter (auf der Liste: n).
 #   freigabe                riskanter Plan oder Kosten/Abweichung ohne Ja des Owners zur zuletzt abgelegten Fassung;
+#   testrun                 eine im Zweig angelegte oder geaenderte Testdatei (Art test-case) hat keinen gruenen Beleg "Fall gelaufen" zu
+#                           ihrem heutigen Inhalt (sprint_evidence.ps1 -TestFile); eine geloeschte braucht keinen;
+#   repro                   Fehler-Paket (Brief cause: bug) ohne Nachstellung, oder "über <Eingang>" ohne roten Fall-Beleg auf einem
+#                           frueheren und gruenen auf einem spaeteren Stand mit gleichem Inhalt der Testdatei. testrun und repro nur fuer
+#                           Briefe ab Form 3; aeltere zeigen "Brief vor der Regel" (Uebergang). Ob das Rot der Fehler war und der Lauf die
+#                           Testdatei fuhr, liest die Pruefung Code;
 #   konfig                  die gemeinsame .git/config traegt einen fremden core.worktree oder ist nicht lesbar
 #                           (Get-SharedWorktreeConfig, scripts/lib/git_sandbox.ps1).
 # Mit -Final prueft es statt eines Pakets den aktuellen Sammel-Zweig des Sprints (scripts/lib/sprint_collect.ps1, Test-SprintCollect):

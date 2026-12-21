@@ -367,6 +367,23 @@ function emptyReply(payload, messages, raw) {
   return Object.assign({}, payload, { content, stop_reason: m[2] === 'maxtokens' ? 'max_tokens' : 'end_turn' });
 }
 
+// Test-Ausloeser Zaehl-Fehler (llm_gateway_test (s7)): __mock_shape_poison__ in der letzten Nachricht -> ein Textblock, dessen text ein
+// Objekt ist, das sich nicht in einen Text wandeln laesst ({"toString":1,"valueOf":1}): String() wirft. So wirft der Zaehler der
+// Antwort-Form im Gateway (JSON und Stream), ohne dass der Gateway dafuer einen Test-Schalter braucht. Feste usage-Zahlen, damit die
+// Antwort direkt und ueber den Gateway Byte fuer Byte gleich ist. __mock_shape_unreadable__ -> Status 200 mit einem Body, der kein
+// JSON ist (der Gateway kann die Form nicht lesen); __mock_shape_array__ -> Status 200 mit dem Body [] (JSON, aber kein Objekt).
+const POISON_RE = /__mock_shape_(poison|unreadable|array)__/;
+function poisonReply(body) {
+  const messages = body && Array.isArray(body.messages) ? body.messages : [];
+  const m = POISON_RE.exec(JSON.stringify(messages[messages.length - 1] || ''));
+  if (!m) return null;
+  if (m[1] === 'unreadable') return { raw: 'mock: no json' };
+  if (m[1] === 'array') return { raw: '[]' };
+  return { id: 'msg_poison', type: 'message', role: 'assistant', model: 'claude-mock',
+    content: [{ type: 'text', text: { toString: 1, valueOf: 1 } }], stop_reason: 'end_turn', stop_sequence: null,
+    usage: { input_tokens: 1, output_tokens: 1 } };
+}
+
 // Test-Ausloeser Werkzeug-Name (llm_gateway_test (r); real_ingress nutzt das Szenario-Feld router_unknown_tool): __mock_unknown_tool[<name>]__ in der letzten
 // Nachricht einer Router-Anfrage (bietet ein Call_*-Werkzeug an) -> tool_use mit genau diesem Namen, in jeder Runde, auch
 // wenn die Anfrage ihn nicht anbietet. So ruft das Modell ein Werkzeug, das n8n nicht kennt: n8n verwirft den Aufruf und
@@ -579,6 +596,9 @@ const server = http.createServer((req, res) => {
     const empty = emptyReply(out.payload, (body && body.messages) || [], raw);
     if (empty) { out.payload = empty; out.why += '+empty'; }
     out.payload.usage = Object.assign(mockUsage(markers), { output_tokens: 1 });
+    const poison = poisonReply(body);
+    if (poison && poison.raw) { out.raw = poison.raw; out.why = 'shape-unreadable'; }
+    else if (poison) { out.payload = poison; out.why = 'shape-poison'; }
     // Aufzeichnung (eine JSON-Zeile je Call; der Harness liest sie via `docker exec cat`).
     // system_tail: die letzten Zeichen des System-Prompts (dort stehen die wechselnden Runtime-Flags, z. B.
     // "persona: butler") -> real_ingress_test prueft gratis, dass ein Flag das Modell erreicht.
@@ -597,7 +617,10 @@ const server = http.createServer((req, res) => {
     // Streaming (body.stream) -> echtes Anthropic-SSE; sonst JSON. Recherche-verifiziert: der Node ruft
     // non-streaming (JSON) -> der JSON-Pfad ist der Live-Pfad; SSE deckt den Gateway-Test ab.
     const send = () => {
-      if (out.http_status) {
+      if (out.raw) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(out.raw);
+      } else if (out.http_status) {
         res.writeHead(out.http_status, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'mock: forced http ' + out.http_status } }));
       } else if (body && body.stream === true) {

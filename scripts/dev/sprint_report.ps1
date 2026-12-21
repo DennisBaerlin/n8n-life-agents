@@ -1,6 +1,7 @@
 #Requires -Version 7.6
 # sprint_report.ps1 -- Bericht einer Arbeits-Session an die Leitung, erzeugt aus Brief, Belegen, Plan und Diff des Zweigs, in dem
-# der Aufruf laeuft: Weg, Belege mit Zahlen, Plan-Runden, geaenderte Dateien, Zeile "aendert Regeln: ja/nein" und eine Vorschau der
+# der Aufruf laeuft: Weg, Belege mit Zahlen, Plan-Runden, Faelle gelaufen (je Beleg Ort, Ergebnis, Stand, Testdateien), Zeile
+# "Nachstellung: ...", geaenderte Dateien, Zeile "aendert Regeln: ja/nein" und eine Vorschau der
 # Pruefung vor dem Einspielen. Die Vorschau laeuft mit dem Code des Arbeitsordners und ist nicht die Pruefung der Leitung
 # (scripts/dev/sprint_merge_check.ps1 aus dem Haupt-Checkout). Frei geschrieben wird nur der Abschnitt Offen (-Offen <datei>).
 # Nur lesend; Ausgabe auf stdout. Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.

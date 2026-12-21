@@ -8,6 +8,8 @@
 # Beim Laden prueft ein Selbst-Assert beide Richtungen (ohne Feld ist ein error-Lauf rot, bei erwartetem error ein success-Lauf).
 # Dazu der Kartentext einer Gespraechs-Runde (scripts/conversation_test.ps1, Felder expect_card_texts / forbid_card_texts):
 # Get-CardTextFailures, ebenfalls mit Selbst-Assert beim Laden; den Weg ueber den echten Eingang belegt Fall ct01 auf der Attrappe.
+# Dazu die Form eines Laufs ohne Inhalt samt Symptom und Klasse einer Runde ohne Weiterleitung (scripts/dev/exec_shape.ps1,
+# conversation_test) und die Zaehlung Get-RouterFailSummary (Selbst-Assert beim Laden; den Weg belegt Fall cr05 auf der Attrappe).
 
 . (Join-Path $PSScriptRoot '..\..\lib\judge_card_text.ps1')
 
@@ -116,4 +118,199 @@ function Get-CardTextFailures([object]$Turn, [object[]]$Outputs) {
         if ($got.Count -ne $c[3]) { throw "SELBST-ASSERT Get-CardTextFailures: $($c[0]) stimmt nicht ($($got -join '; '))." }
     }
     if (-not ([string]@(Get-CardTextFailures (& $t @('56,78') $null) $none)[0]).EndsWith('(keine Karte)')) { throw 'SELBST-ASSERT Get-CardTextFailures: (d) ohne Zusatz (keine Karte).' }
+}
+
+# --- Form eines Laufs ohne Inhalt (scripts/dev/exec_shape.ps1, scripts/conversation_test.ps1) ---------------------------------
+# Liest runData eines Orchestrator-Laufs und gibt je Knoten nur Laeufe, Status und je Ausgabe-Feld (data.main[0][0].json des letzten
+# Laufs) den Typ mit Laenge oder Anzahl aus, Zahl und Wahrheitswert als Wert; nie einen Text. Zwei Quellen, dieselbe Ausgabe:
+# die API (includeData, schon entpackt) und die Spalte execution_data.data im flatted-Format von n8n (JSON-Liste, jeder Text in
+# einem Objekt oder einer Liste ist die Stelle seines Werts in der Liste). Gelesen wird nur der Pfad bis zu den Feldern, Stelle
+# fuer Stelle; ein Zyklus im Rest stoert darum nicht. Fehler nur als feste Codes (Ausnahme-Text = Code): parse_error, no_rundata.
+# Test: scripts/dev/exec_shape_test.ps1.
+$script:ShapeFieldName = '^[A-Za-z0-9_.-]{1,64}$'
+$script:ShapeNodeName = "^[A-Za-z0-9 _.,'()?!:/+&#-]{1,80}$"
+
+function ConvertFrom-ShapeJson([string]$Text) {
+    try { return , ($Text.Trim() | ConvertFrom-Json -AsHashtable -DateKind String -NoEnumerate) } catch { throw 'parse_error' }
+}
+
+# Ein Schritt: in der flatted-Liste fuehrt ein Text zu seiner Stelle, sonst bleibt der Wert.
+function Get-ShapeHop($Flat, $V) {
+    if ($null -eq $Flat -or $V -isnot [string]) { return , $V }
+    $i = 0
+    if (-not [int]::TryParse($V, [Globalization.NumberStyles]::None, [Globalization.CultureInfo]::InvariantCulture, [ref]$i) -or $i -ge $Flat.Count) { throw 'parse_error' }
+    return , $Flat[$i]
+}
+
+function Get-ShapeMember($Flat, $Obj, [string]$Key) {
+    if ($Obj -isnot [System.Collections.IDictionary] -or -not $Obj.Contains($Key)) { return $null }
+    return , (Get-ShapeHop $Flat $Obj[$Key])
+}
+
+function Get-ShapeItem($Flat, $List, [int]$Index) {
+    if ($List -isnot [System.Collections.IList] -or $List.Count -le $Index) { return $null }
+    return , (Get-ShapeHop $Flat $List[$Index])
+}
+
+function ConvertTo-ShapeValue($V) {
+    if ($null -eq $V) { return [pscustomobject]@{ kind = 'null'; value = $null; size = 0; text = 'null' } }
+    if ($V -is [bool]) { return [pscustomobject]@{ kind = 'bool'; value = $V; size = 0; text = $(if ($V) { 'true' } else { 'false' }) } }
+    if ($V -is [string]) { return [pscustomobject]@{ kind = 'str'; value = $null; size = $V.Length; text = "str:$($V.Length)" } }
+    if ($V -is [System.Collections.IDictionary]) { return [pscustomobject]@{ kind = 'obj'; value = $null; size = $V.Count; text = "obj:$($V.Count)" } }
+    if ($V -is [System.Collections.IList]) { return [pscustomobject]@{ kind = 'list'; value = $null; size = $V.Count; text = "list:$($V.Count)" } }
+    if ($V -is [double]) { return [pscustomobject]@{ kind = 'num'; value = $V; size = 0; text = $V.ToString('R', [Globalization.CultureInfo]::InvariantCulture) } }
+    if ($V -is [ValueType] -and $V -is [IFormattable]) { return [pscustomobject]@{ kind = 'num'; value = $V; size = 0; text = $V.ToString($null, [Globalization.CultureInfo]::InvariantCulture) } }
+    return [pscustomobject]@{ kind = 'other'; value = $null; size = 0; text = 'other' }
+}
+
+# $Root = die Wurzel der Lauf-Daten (API: .data, flatted: Stelle 0); $Flat = die flatted-Liste oder $null (API).
+# Liefert @{ nodes = [{ name; runs; status; fields = [{ name; kind; value; size; text }] }]; start_ms; end_ms }.
+function Get-ExecShape($Root, $Flat = $null) {
+    $rd = Get-ShapeMember $Flat (Get-ShapeMember $Flat $Root 'resultData') 'runData'
+    if ($rd -isnot [System.Collections.IDictionary]) { throw 'no_rundata' }
+    $start = $null; $end = $null
+    $names = [string[]]@($rd.Keys); [Array]::Sort($names, [StringComparer]::Ordinal)
+    $nodes = foreach ($n in $names) {
+        $runs = Get-ShapeHop $Flat $rd[$n]
+        if ($runs -isnot [System.Collections.IList] -or $runs.Count -eq 0) { continue }
+        $last = $null
+        foreach ($i in 0..($runs.Count - 1)) {
+            $run = Get-ShapeItem $Flat $runs $i
+            $last = $run
+            $t0 = Get-ShapeMember $Flat $run 'startTime'; $dt = Get-ShapeMember $Flat $run 'executionTime'
+            if ($t0 -is [ValueType] -and $t0 -isnot [bool]) {
+                $s = [double]$t0; $e = $s + $(if ($dt -is [ValueType] -and $dt -isnot [bool]) { [double]$dt } else { 0 })
+                if ($null -eq $start -or $s -lt $start) { $start = $s }
+                if ($null -eq $end -or $e -gt $end) { $end = $e }
+            }
+        }
+        $st = Get-ShapeMember $Flat $last 'executionStatus'
+        $status = if ($null -eq $st) { 'none' } elseif ($st -is [string] -and $st -cmatch '^[a-z]{1,20}$') { $st } else { 'invalid' }
+        $json = Get-ShapeMember $Flat (Get-ShapeItem $Flat (Get-ShapeItem $Flat (Get-ShapeMember $Flat (Get-ShapeMember $Flat $last 'data') 'main') 0) 0) 'json'
+        $fields = @(if ($json -is [System.Collections.IDictionary]) {
+                foreach ($k in @($json.Keys)) {
+                    $f = ConvertTo-ShapeValue (Get-ShapeHop $Flat $json[$k])
+                    $f | Add-Member -NotePropertyName name -NotePropertyValue $(if ("$k" -cmatch $script:ShapeFieldName) { "$k" } else { 'invalid' }) -PassThru
+                }
+            })
+        [pscustomobject]@{ name = $(if ($n -cmatch $script:ShapeNodeName) { $n } else { 'invalid' }); runs = $runs.Count; status = $status; fields = $fields }
+    }
+    return [pscustomobject]@{ nodes = @($nodes); start_ms = $start; end_ms = $end }
+}
+
+function Get-ShapeField($Shape, [string]$Node, [string]$Field) {
+    $nd = @($Shape.nodes | Where-Object { $_.name -ceq $Node })
+    if (-not $nd.Count) { return $null }
+    return @($nd[0].fields | Where-Object { $_.name -ceq $Field })[0]
+}
+
+# Route-Knoten, die liefen (F = keiner, obwohl der Fall Weiterleiten verlangt).
+function Get-ShapeRoute($Shape) { return @($Shape.nodes | Where-Object { $_.name -cmatch "^Call 'agent\." } | ForEach-Object { $_.name }) }
+
+# Symptom eines Laufs ohne Route-Knoten, genau eines, in dieser Reihenfolge (Werte, die die Workflows selbst nutzen):
+# step_limit (Agent error reply.step_limit), net (Handover check.net oder Relay compose.net_parts >= 1), self_answer, empty_notice, other.
+function Get-RouterFailSymptom($Shape) {
+    if ((Get-ShapeRoute $Shape).Count) { return 'routed' }
+    $is = { param($N, $F, $Want) $x = Get-ShapeField $Shape $N $F; $null -ne $x -and $x.kind -in @('bool', 'num') -and $x.value -eq $Want }
+    $num = { param($N, $F) $x = Get-ShapeField $Shape $N $F; if ($x -and $x.kind -eq 'num') { [double]$x.value } else { $null } }
+    if (& $is 'Agent error reply' 'step_limit' $true) { return 'step_limit' }
+    $netParts = & $num 'Relay compose' 'net_parts'
+    if ((& $is 'Handover check' 'net' $true) -or ($null -ne $netParts -and $netParts -ge 1)) { return 'net' }
+    $rc = 'Relay compose'
+    if ((& $is $rc 'tool_called' $false) -and $netParts -eq 0) {
+        if ((& $is $rc 'reply_ok' $true) -and (& $is $rc 'has_text' $true) -and (& $is $rc 'react_only' $false)) { return 'self_answer' }
+        $body = Get-ShapeField $Shape $rc 'body'
+        if ((& $is $rc 'reply_ok' $false) -and (& $is $rc 'open' $false) -and $body -and $body.kind -eq 'str' -and $body.size -gt 0) { return 'empty_notice' }
+    }
+    return 'other'
+}
+
+function Get-UsageRowField($Row, [string]$Name) {
+    if ($Row -is [System.Collections.IDictionary]) { if ($Row.Contains($Name)) { return $Row[$Name] }; return $null }
+    $p = $Row.PSObject.Properties[$Name]; if ($p) { return $p.Value }; return $null
+}
+
+# Klasse aus den main_route-Zeilen einer gescheiterten Runde (Plan-Tabelle): A letzte Zeile mit Aufruf, B Text statt Aufruf,
+# C3 zwei leere Zeilen (Neuversuch ebenso leer), C1 eine leere Zeile mit end_turn, C2 leer mit anderem Ende, X sonst;
+# offen, wenn einer Zeile die Felder stop/tool_uses/texts fehlen (Zeile vor dem Messgeraet).
+function Get-RouterFailClass([object[]]$Rows) {
+    $rows = @($Rows | Where-Object { $null -ne $_ })
+    if (-not $rows.Count) { return 'X' }
+    foreach ($r in $rows) { foreach ($f in @('stop', 'tool_uses', 'texts')) { if ($null -eq (Get-UsageRowField $r $f)) { return 'offen' } } }
+    $emp = { param($r) [long](Get-UsageRowField $r 'tool_uses') -eq 0 -and [long](Get-UsageRowField $r 'texts') -eq 0 }
+    $last = $rows[-1]
+    if ([long](Get-UsageRowField $last 'tool_uses') -ge 1) { return 'A' }
+    if ([long](Get-UsageRowField $last 'texts') -ge 1) { return 'B' }
+    if ($rows.Count -eq 2 -and (& $emp $rows[0]) -and (& $emp $rows[1])) { return 'C3' }
+    if ($rows.Count -eq 1 -and (Get-UsageRowField $last 'stop') -ceq 'end_turn') { return 'C1' }
+    if ((Get-UsageRowField $last 'stop') -cne 'end_turn') { return 'C2' }
+    return 'X'
+}
+
+function Format-UsageShapeRow($Row) {
+    $v = { param($N) $x = Get-UsageRowField $Row $N; if ($null -eq $x) { 'fehlt' } elseif ($x -is [string]) { if ($x -cmatch '^[a-z_]{1,40}$') { $x } else { 'invalid' } } else { [string]$x } }
+    $miss = Get-UsageRowField $Row 'tool_miss_name'
+    $missText = if ($null -eq (Get-UsageRowField $Row 'tool_miss')) { 'none' } elseif ("$miss" -cmatch $script:ShapeFieldName) { "$miss" } else { 'invalid' }
+    return "main_route stop=$(& $v 'stop') tool_uses=$(& $v 'tool_uses') texts=$(& $v 'texts') output_tokens=$(& $v 'output_tokens') tool_miss=$missText"
+}
+
+function Format-ExecShape($Shape) {
+    $out = foreach ($nd in $Shape.nodes) {
+        "node $($nd.name) | runs=$($nd.runs) | status=$($nd.status)"
+        foreach ($f in $nd.fields) { "  $($f.name)=$($f.text)" }
+    }
+    $route = Get-ShapeRoute $Shape
+    return @($out) + @("route=$(if ($route.Count) { $route -join ',' } else { 'none' })", "symptom=$(Get-RouterFailSymptom $Shape)")
+}
+
+# Form eines Laufs ueber die API (includeData). Fehler nur als Code: not_found, fetch_error, parse_error, no_rundata.
+function Get-ExecShapeById([string]$Id, [string]$Url, [string]$ApiKey) {
+    if ($Id -notmatch '^\d{1,12}$') { throw 'not_found' }
+    try { $resp = Invoke-WebRequest -Uri "$Url/api/v1/executions/$Id`?includeData=true" -Headers @{ 'X-N8N-API-KEY' = $ApiKey } -Method Get }
+    catch { if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) { throw 'not_found' }; throw 'fetch_error' }
+    return (Get-ExecShape (Get-ShapeMember $null (ConvertFrom-ShapeJson ([string]$resp.Content)) 'data'))
+}
+
+# Zaehlung des Weiterleitens ueber Runden (conversation_test, auch mit -Repeat). Eine Zeile je Fall (Id ohne #<lauf>).
+# $Row: {id, wants_route, status, route (Liste), symptom, class, wrong}. F = Runde verlangt Weiterleiten und kein Route-Knoten lief;
+# eine Zeitueberschreitung zaehlt getrennt, nicht als F (der Lauf ist dann nicht zu Ende gelesen). $Planned = alle geplanten Ids:
+# ein Lauf ohne Runde (Abbruch, Kostengrenze) steht als "ohne Ergebnis".
+function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @()) {
+    $Row = @($Row | Where-Object { $null -ne $_ })
+    $base = { param($i) ([string]$i -split '#')[0] }
+    $ids = [System.Collections.Generic.List[string]]::new()
+    foreach ($i in @(@($Planned) + @($Row.id))) { $b = & $base $i; if ($b -and -not $ids.Contains($b)) { $ids.Add($b) } }
+    $count = {
+        param($Items)
+        $n = [System.Collections.Generic.SortedDictionary[string, int]]::new([StringComparer]::Ordinal)
+        foreach ($x in @($Items)) { $k = [string]$x; if (-not $k) { $k = '-' }; $n[$k] = 1 + $(if ($n.ContainsKey($k)) { $n[$k] } else { 0 }) }
+        (@($n.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ')
+    }
+    foreach ($b in $ids) {
+        $rs = @($Row | Where-Object { (& $base $_.id) -ceq $b -and $_.wants_route })
+        $timeout = @($rs | Where-Object { $_.status -eq 'timeout' })
+        $read = @($rs | Where-Object { $_.status -ne 'timeout' })
+        $f = @($read | Where-Object { @($_.route).Count -eq 0 })
+        $noResult = @($Planned | Where-Object { (& $base $_) -ceq $b -and $_ -cnotin @($Row.id) }).Count
+        $sym = & $count @($f | ForEach-Object { $_.symptom })
+        $cls = & $count @($f | ForEach-Object { $_.class })
+        "${b}: n=$($rs.Count), F=$($f.Count) (Symptome: $(if ($sym) { $sym } else { '-' }); Klassen: $(if ($cls) { $cls } else { '-' })), falsch geroutet $(@($read | Where-Object { $_.wrong }).Count), Timeout $($timeout.Count)$(if ($noResult) { ", ohne Ergebnis $noResult" })"
+    }
+}
+
+& {
+    $r = { param($Id, $Route, $Sym, $Cls, $Status = 'success', $Wrong = $false) [pscustomobject]@{ id = $Id; wants_route = $true; status = $Status; route = $Route; symptom = $Sym; class = $Cls; wrong = $Wrong } }
+    $rows = @(
+        (& $r 'cr01#1' @("Call 'agent.finance'") 'routed' ''),
+        (& $r 'cr01#2' @() 'self_answer' 'B'),
+        (& $r 'cr01#3' @() 'net' 'C1'),
+        (& $r 'cr02#1' @() '' '' 'timeout'),
+        (& $r 'cr02#2' @("Call 'agent.monitor'") 'routed' '' 'success' $true),
+        [pscustomobject]@{ id = 'cr04#1'; wants_route = $false; status = 'success'; route = @(); symptom = 'self_answer'; class = 'B'; wrong = $false }
+    )
+    $got = @(Get-RouterFailSummary $rows @('cr01#1', 'cr01#2', 'cr01#3', 'cr02#1', 'cr02#2', 'cr02#3', 'cr04#1')) -join '|'
+    $want = 'cr01: n=3, F=2 (Symptome: net 1, self_answer 1; Klassen: B 1, C1 1), falsch geroutet 0, Timeout 0|' +
+        'cr02: n=2, F=0 (Symptome: -; Klassen: -), falsch geroutet 1, Timeout 1, ohne Ergebnis 1|' +
+        'cr04: n=0, F=0 (Symptome: -; Klassen: -), falsch geroutet 0, Timeout 0'
+    if ($got -cne $want) { throw "SELBST-ASSERT Get-RouterFailSummary: '$got'" }
 }

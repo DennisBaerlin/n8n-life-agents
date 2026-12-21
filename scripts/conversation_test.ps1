@@ -14,6 +14,9 @@
 #         hitl: decline|approve (Default decline), mock_fresh_memory: true (nur Mock: Chat-Gedaechtnis vor jeder Runde leeren),
 #         setup_sql / precondition_sql / teardown_sql (optional, nach dem Startzustand; Regeln wie in den anderen Treibern:
 #         Invoke-TestCaseSetup / Register-TestCaseTeardown in dev/test_n8n_state.ps1, __E2E__-Entitaeten, fn_clear_e2e_data danach),
+#         router_history (wie orch_test: fruehere Spezialisten-Zuege im Gedaechtnis von Router und Agenten, lib/router_history.ps1),
+#         memory_sql (SQL-Bedingung, unmittelbar vor Runde 1 geprueft, z. B. Zahl der proaktiven Zeilen; falsch = Fall bricht ab),
+#         mock_only: true (nur Attrappe, mit -Real uebersprungen),
 #         turns: [ { text: "hallo" } | { tap: "<callback_data>" } | { doc: "<file_id>", caption: "...", [file_name, mime_type] },
 #                  optional expect_texts, forbid_texts, expect_agent, expect_node, hitl (ueberschreibt die Fall-Vorgabe fuer diese Runde),
 #                  timeout_s, expect_sql: [ { sql: "SELECT ...", equals: "<Wert>" } ] (nach der Runde, erste Zeile gleich equals),
@@ -21,6 +24,8 @@
 #                  expect_card_texts / forbid_card_texts: [Texte] im / nicht im Text einer Karte dieser Runde, je Karte geprueft, die
 #                  Antwort zaehlt nicht (Get-CardTextFailures, dev/lib/run_outcome_checks.ps1; ohne Karte: expect rot, forbid erfuellt),
 #                  stop_on_fail: true (rote Runde bricht den Fall ab, die Folgerunden haetten keinen Boden),
+#                  expect_fail: {symptom, class, main_route_rows} (die Runde verlangt Weiterleiten und muss genau so scheitern:
+#                  Symptom und Klasse aus Get-RouterFailSymptom / Get-RouterFailClass in dev/lib/run_outcome_checks.ps1),
 #                  expected_behavior: Rubric fuer judge_eval (nur -Real, ein Eintrag je Runde im Judge-Bundle) ] }
 # Ein /befehl ist ein Text mit fuehrendem Schraegstrich. Startzustand: alle Onboarding-Abschnitte completed, keine
 # Berater-Plaene, Owner (Fixture-Person) und Mitglied (Fixture-Person Lena) gepairt, Sprache de, Persona neutral.
@@ -38,6 +43,9 @@
 #
 # Usage:  .\scripts\conversation_test.ps1 [-Id s1,s2] [-Timeout 120] [-OutDir <Ordner>] [-Verbose]       # gratis, Mock-Modell
 #         -MaxCostUsd 2.0 (nur -Real): haelt den Lauf vor der naechsten Runde an, sobald die Summe darueber liegt (0 = aus)
+#         -Repeat n: jeder Fall n-mal als <id>#<lauf>, reihum, je Lauf frischer Startzustand; -MaxCostUsd gilt ueber alle Laeufe.
+#         Am Ende je Fall die Weiterleit-Zaehlung (Get-RouterFailSummary): n, F (Runde verlangt Weiterleiten, kein Route-Knoten lief),
+#         Symptome, Klassen, falsch geroutet, Timeout; je Runde in .md/.json die Form des Laufs (exec_shape) und die main_route-Zeilen.
 #         -ForceAbortId s2: wirft am Anfang dieses Falls (zeigt den Abbruch-Pfad ohne Kosten; gemeinsame Absicherung: lib/paid_guard.ps1)
 #         .\scripts\conversation_test.ps1 -Real [-Id s2]                                                   # kostet LLM-Credits
 # Beispiel-Runden der Faelle: "hallo", "und jetzt?", "kannst du mich beraten?", "wie viel Geld haben wir?", "/help",
@@ -45,6 +53,9 @@
 # s6 (Mock-Treffer): "Wir sind nur zu zweit im Haushalt", "Der Haushalt ist damit fertig", "Mein Girokonto ist das __E2E__ Erlenbank Giro",
 # "Das waren alle Konten", "Buche bitte am 17.03.2000 eine Ausgabe von 37,40 Euro", "Kontoauszug März von der Erlenbank", "Sparziele überspringe ich erst einmal", "Gehalt sind 2.400 netto".
 # ct01 (Mock-Treffer, conversation_cases_router.json): "Kartenprobe: buche eine Ausgabe von 12,34 Euro".
+# cr01/cr02/cr04 (Mock-Treffer, conversation_cases_router.json): "Wie viel liegt gerade auf dem Lindenbank Giro";
+#   cr06: "Mach den letzten Kontoabgleich beim Girokonto"; cr05: "Leerprobe Verteiler immer leer".
+#   cr03 (Datei ohne Bildunterschrift, Text des Eingangs): "ohne Bildunterschrift gesendet. [attachment file_id=mock_photo_after_period".
 # Voraussetzung: Substrat (bootstrap_test_stack.ps1) + enable_mock_telegram.ps1; ohne -Real zusaetzlich enable_mock_llm.ps1,
 # mit -Real das Gegenteil (Assert-LlmGatewayUpstream prueft den tatsaechlichen Upstream); -Real sperrt der Owner-Fenster-Hook.
 # Ausgabe: .local/conversation_runs/<Zeit>-<mock|real>.md (lesbar) + .json (maschinenlesbar), Pfad am Ende.
@@ -57,6 +68,7 @@ param(
     [int]$Timeout = 120,
     [double]$MaxCostUsd = 2.0,
     [string]$ForceAbortId,
+    [ValidateRange(1, 30)][int]$Repeat = 1,
     [string]$CasesFile,
     [string]$OutDir,
     [switch]$Verbose
@@ -71,6 +83,7 @@ $RepoRoot = git -C $PSScriptRoot rev-parse --show-toplevel
 . "$PSScriptRoot\lib\paid_guard.ps1"
 . "$PSScriptRoot\lib\judge_card_text.ps1"
 . "$PSScriptRoot\dev\lib\run_outcome_checks.ps1"
+. "$PSScriptRoot\lib\router_history.ps1"
 . "$PSScriptRoot\lib\lay_metrics.ps1"
 $conn      = Get-TestN8nConnection
 $N8nUrl    = $conn.Url
@@ -101,6 +114,14 @@ $missing  = @(foreach ($one in @($Id)) { if ($one -and $one -notin @($allCases.i
 if ($missing.Count) { throw "Fall nicht gefunden: $($missing -join ', ')." }
 if (-not $cases) { throw "Keine Faelle in $CasesFile." }
 if ($ForceAbortId -and $ForceAbortId -notin @($cases.id)) { throw "-ForceAbortId $ForceAbortId ist nicht unter den ausgewaehlten Faellen." }
+if ($Real) {
+    $mockOnly = @($cases | Where-Object { $_.PSObject.Properties['mock_only'] -and [bool]$_.mock_only })
+    foreach ($m in $mockOnly) { Write-Host "  [$($m.id)] nur Attrappe (mock_only), mit -Real uebersprungen." -ForegroundColor DarkGray }
+    $cases = @($cases | Where-Object { $_ -notin $mockOnly })
+    if (-not $cases) { throw 'Alle ausgewaehlten Faelle sind mock_only.' }
+}
+$cases = @(Expand-RepeatedCase $cases $Repeat)
+if ($ForceAbortId -and $Repeat -gt 1) { $ForceAbortId = "$ForceAbortId#1" }
 
 # Start no_cash_account: schliesst die aktiven Fixture-Geldkonten voruebergehend. Die Merkdatei haelt id+Name der
 # geschlossenen Konten; sie wird VOR dem Schliessen geschrieben und heilt jeden Abbruch (Ctrl-C, Absturz, Kill) beim
@@ -275,8 +296,25 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
     $models = @($usage | Group-Object { "$($_.model)" } | ForEach-Object { "$($_.Name) x$($_.Count)" })
 
     $status = if ($ex) { "$($ex.status)" } else { 'timeout' }
+    # Form des Laufs ohne Inhalt und die main_route-Zeilen der Runde (Zaehlung des Weiterleitens, dev/lib/run_outcome_checks.ps1).
+    $shapeLines = @(); $route = @(); $symptom = ''; $shapeErr = ''
+    if ($ex) {
+        try { $shape = Get-ExecShapeById "$($ex.id)" $N8nUrl $ApiKey; $shapeLines = @(Format-ExecShape $shape); $route = @(Get-ShapeRoute $shape); $symptom = Get-RouterFailSymptom $shape }
+        catch { $shapeErr = "$($_.Exception.Message)"; $symptom = 'unread' }
+    }
+    $mainRows = @($usage | Where-Object { "$(Get-UsageRowField $_ 'wf')" -ceq 'agent.orchestrator.main_route' })
+    $class = if ($ex -and -not $route.Count) { Get-RouterFailClass $mainRows } else { '' }
     $fails = @()
+    if ($shapeErr) { $fails += "Form des Laufs nicht lesbar: $shapeErr" }
     if ($status -ne 'success') { $fails += "Execution-Status '$status' (erwartet success)" }
+    # expect_fail: die Runde verlangt Weiterleiten und muss genau so scheitern (Attrappe, Weg einer gescheiterten Runde).
+    if (Test-HasField $Turn 'expect_fail') {
+        $ef = $Turn.expect_fail
+        if ($route.Count) { $fails += "expect_fail: Route-Knoten lief ($($route -join ', '))" }
+        if ($symptom -cne "$($ef.symptom)") { $fails += "expect_fail: Symptom '$symptom' (erwartet '$($ef.symptom)')" }
+        if ($class -cne "$($ef.class)") { $fails += "expect_fail: Klasse '$class' (erwartet '$($ef.class)')" }
+        if ($mainRows.Count -ne [int]$ef.main_route_rows) { $fails += "expect_fail: $($mainRows.Count) main_route-Zeilen (erwartet $($ef.main_route_rows))" }
+    }
     $hay = Get-OutputText $conv.outputs
     foreach ($e in @($Turn.expect_texts)) { if ($e -and -not $hay.Contains("$e")) { $fails += "Text fehlt: '$e'" } }
     foreach ($e in @($Turn.forbid_texts)) { if ($e -and $hay.Contains("$e")) { $fails += "Text darf nicht vorkommen: '$e'" } }
@@ -316,6 +354,9 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
         outputs = $conv.outputs; other_calls = $conv.other; lay = $lay; lay_off = $layOff; functional_failures = $functional
         usage = [pscustomobject]@{ requests = $usage.Count; cost_usd = [Math]::Round($cost, 4); unpriced = $unpriced; models = $models }
         nodes = $nodes; failures = $fails; sql_checks = $sqlChecks; rubric = $rubric; stop_on_fail = $stopOnFail
+        wants_route = ((Test-HasField $Turn 'expect_agent') -or (Test-HasField $Turn 'expect_fail')); route = $route; symptom = $symptom; class = $class
+        wrong = ((Test-HasField $Turn 'expect_agent') -and $route.Count -gt 0 -and $agents -notcontains "$($Turn.expect_agent)")
+        shape = $shapeLines; main_route = @($mainRows | ForEach-Object { Format-UsageShapeRow $_ })
     }
 }
 
@@ -342,8 +383,20 @@ foreach ($tc in $cases) {
         Test-ForceAbort $tc.id $ForceAbortId   # zeigt den Abbruch-Pfad (roter Fall, Lauf geht weiter) ohne LLM-Kosten
         Initialize-ConversationState $tc
         Register-TestCaseTeardown $tc   # vor dem setup_sql: laeuft auch, wenn die Vorbereitung mittendrin scheitert
+        # Leeren vor Verlauf und setup_sql: setup_sql schreibt selbst ins Gedaechtnis (z. B. agent.fn_note_proactive_turn), ein spaeteres
+        # Leeren loeschte das still. Danach bauen die Runden aufeinander auf.
+        Clear-ChatSessionMemory -Container $Container -SessionId "$uid"
+        if (Test-HasField $tc 'router_history') {
+            Set-TestRouterHistory -Container $Container -SessionId "$uid" -Turn $tc.router_history
+            foreach ($mh in @(Get-AgentMemoryHistory $tc.router_history)) { Set-TestChatHistory -Container $Container -SessionId "$uid" -ChatHistory $mh }
+        }
         if (Test-HasField $tc 'setup_sql') { Invoke-TestCaseSetup -Container $Container -Sql "$($tc.setup_sql)" -Precondition "$($tc.precondition_sql)" }
-        Clear-ChatSessionMemory -Container $Container -SessionId "$uid"   # einmal je Fall: Runden bauen aufeinander auf
+        # Unmittelbar vor Runde 1: Verlauf und proaktive Runden muessen jetzt im Gedaechtnis stehen, sonst laeuft die (bezahlte) Runde
+        # in einem anderen Zustand, als der Fall behauptet.
+        if (Test-HasField $tc 'memory_sql') {
+            $memOk = Get-SqlValue "SELECT CASE WHEN ($($tc.memory_sql)) THEN 'ok' ELSE 'nein' END;"
+            if ($memOk -ne 'ok') { throw "memory_sql nicht erfuellt (Gedaechtnis vor Runde 1): $($tc.memory_sql)" }
+        }
     } catch {
         Write-Host "    [FAIL] Setup: $($_.Exception.Message)" -ForegroundColor Red
         Write-CaseAbort -ErrorRecord $_ -CaseId "$($tc.id)"
@@ -450,18 +503,31 @@ foreach ($r in $results) {
         }
         if ($rd.other_calls) { [void]$md.AppendLine(""); [void]$md.AppendLine("*($($rd.other_calls) weitere technische Telegram-Aufrufe)*") }
         if ($rd.lay_off) { [void]$md.AppendLine(""); [void]$md.AppendLine("*Laien-Messung fuer diese Runde ausgeschaltet (Grund in der Fall-Datei).*") }
+        if ($rd.wants_route) {
+            [void]$md.AppendLine("")
+            [void]$md.AppendLine("Weiterleiten: route=$(if (@($rd.route).Count) { @($rd.route) -join ',' } else { 'none' }), Symptom $($rd.symptom)$(if ($rd.class) { ", Klasse $($rd.class)" })")
+            foreach ($l in @($rd.main_route)) { [void]$md.AppendLine("- $l") }
+        }
+        if (@($rd.shape).Count) { [void]$md.AppendLine(""); [void]$md.AppendLine('```text'); foreach ($l in @($rd.shape)) { [void]$md.AppendLine($l) }; [void]$md.AppendLine('```') }
         foreach ($c in @($rd.sql_checks)) { [void]$md.AppendLine("");[void]$md.AppendLine("DB-Pruefung $(if ($c.ok) { 'ok' } else { 'ROT' }): ``$($c.sql)`` = '$($c.got)' (erwartet '$($c.equals)')") }
         foreach ($f in $rd.failures) { [void]$md.AppendLine(""); [void]$md.AppendLine("**Pruefung:** $f") }
     }
 }
+$routeRows = @(foreach ($r in $results) { foreach ($rd in @($r.rounds)) { [pscustomobject]@{ id = $r.id; wants_route = $rd.wants_route; status = $rd.status; route = $rd.route; symptom = $rd.symptom; class = $rd.class; wrong = $rd.wrong } } })
+$routeSummary = @(if (@($routeRows | Where-Object wants_route).Count) { Get-RouterFailSummary $routeRows @($cases.id) })
+if ($routeSummary.Count) {
+    [void]$md.AppendLine(""); [void]$md.AppendLine("## Weiterleiten (je Fall)"); [void]$md.AppendLine("")
+    foreach ($l in $routeSummary) { [void]$md.AppendLine("- $l") }
+}
 [System.IO.File]::WriteAllText("$base.md", $md.ToString(), $Utf8NoBom)
 # Vor Aufzeichnung und Schlusszeile: beide tragen die Fehlerzahl, auf die sich der Exit-Code stuetzt.
 $failed += Assert-ForceAbortFired $ForceAbortId
-[System.IO.File]::WriteAllText("$base.json", (ConvertTo-Json -InputObject ([pscustomobject]@{ mode = $mode; started = $runStart.ToUniversalTime().ToString('o'); failures = $failed; cases = $results }) -Depth 14), $Utf8NoBom)
+[System.IO.File]::WriteAllText("$base.json", (ConvertTo-Json -InputObject ([pscustomobject]@{ mode = $mode; started = $runStart.ToUniversalTime().ToString('o'); failures = $failed; route_summary = $routeSummary; cases = $results }) -Depth 14), $Utf8NoBom)
 
 Write-Host ""
 Write-Host ("-" * 64)
 Write-AbortedCases
+if ($routeSummary.Count) { Write-Host "Weiterleiten (F = Runde verlangt Weiterleiten, kein Route-Knoten lief):"; foreach ($l in $routeSummary) { Write-Host "  $l" } }
 $color = if ($failed -eq 0) { 'Green' } else { 'Red' }
 $verdict = if ($failed -eq 0) { 'bestanden' } else { 'FAIL' }   # run_free_gates liest die letzte Zeile mit einem dieser Woerter
 Write-Host "$($cases.Count) Fall/Faelle gespielt, $failed Fehler -- $verdict." -ForegroundColor $color

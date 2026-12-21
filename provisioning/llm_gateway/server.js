@@ -31,6 +31,8 @@
 // UNBEKANNTES WERKZEUG: ruft das Modell ein nicht angebotenes Werkzeug, traegt die usage-Zeile tool_miss + Namen
 //   (nur ein Name in der Form eines eigenen Werkzeugs, der als ganzes Wort in System-Prompt oder Verlauf steht, sonst "unlisted"; fremde
 //   Form "invalid" mit Laenge, Zeichen-Marken, naechstem angebotenen Namen; Abschnitt "Unbekanntes Werkzeug").
+// FORM DER ANTWORT: bei angebotenen Werkzeugen traegt die usage-Zeile stop, tool_uses, texts (nur Zahlen und ein Wort einer
+//   festen Liste; Abschnitt "Form der Antwort").
 // MESSUNG (12-Factor): je Anfrage EINE JSON-Zeile {"ev":"usage",...} auf stdout → systemd-Journal. Bewusst die
 //   Anthropic-Feldnamen (input_tokens = UNGECACHTER Rest; Gesamt-Eingabe = input + cache_creation + cache_read),
 //   nicht OTel-GenAI (dort noch "Development"). Zusaetzlich haengt sie (mit id + Workflow) an
@@ -463,7 +465,7 @@ function emptyUsage() {
 
 // SSE: usage kommt in message_start (Eingabe-/Cache-Felder) und message_delta (Ausgabe, Server-Tools); ein `error`-Ereignis
 // (Anthropic: nach HTTP 200 moeglich, z. B. overloaded_error) geht an onError.
-function sseTap(acc, onError, onToolUse) {
+function sseTap(acc, onError, onToolUse, shape) {
   let buf = '';
   return (chunk) => {
     buf += chunk.toString('utf8');
@@ -478,9 +480,43 @@ function sseTap(acc, onError, onToolUse) {
       else if (ev && ev.type === 'message_delta') mergeUsage(acc, ev.usage);
       else if (ev && ev.type === 'error' && onError) onError(ev);
       else if (ev && ev.type === 'content_block_start' && ev.content_block && ev.content_block.type === 'tool_use' && onToolUse) onToolUse(ev.content_block.name);
+      if (shape) shapeEvent(shape, ev);
     }
   };
 }
+
+// ---- Form der Antwort (Messgeraet) ---------------------------------------------------------------
+// WARUM: endet ein Router-Lauf ohne Weiterleitung, zeigt n8n nicht, ob das Modell einen Aufruf schickte, Text oder nichts
+// ausser Denken. Die usage-Zeile bekommt darum bei angebotenen Werkzeugen stop (Wort aus STOP_REASONS, sonst other, fehlend
+// none), tool_uses (Zahl der tool_use-Bloecke) und texts (Textbloecke mit mehr als Leerraum). Nie ein Inhalt; ein Fehler beim
+// Zaehlen aendert die Antwort nicht. Test: llm_gateway_test (s).
+const STOP_REASONS = ['end_turn', 'tool_use', 'max_tokens', 'stop_sequence', 'pause_turn', 'refusal', 'model_context_window_exceeded'];
+function newShape() { return { stop: null, tool_uses: 0, text_idx: new Set() }; }
+function stopWord(v) { return v === null || v === undefined ? 'none' : (STOP_REASONS.indexOf(v) !== -1 ? v : 'other'); }
+function shapeEvent(shape, ev) {
+  try {
+    if (!ev) return;
+    const cb = ev.content_block;
+    if (ev.type === 'content_block_start' && cb) {
+      if (cb.type === 'tool_use') shape.tool_uses++;
+      else if (cb.type === 'text' && String(cb.text || '').trim()) shape.text_idx.add(ev.index);
+    } else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta' && String(ev.delta.text || '').trim()) {
+      shape.text_idx.add(ev.index);
+    } else if (ev.type === 'message_delta' && ev.delta && 'stop_reason' in ev.delta) {
+      shape.stop = ev.delta.stop_reason;
+    }
+  } catch (e) { diag('shape_error'); }
+}
+function shapeJson(shape, j) {
+  try {
+    shape.stop = j.stop_reason;
+    (Array.isArray(j.content) ? j.content : []).forEach((b, i) => {
+      if (b && b.type === 'tool_use') shape.tool_uses++;
+      else if (b && b.type === 'text' && String(b.text || '').trim()) shape.text_idx.add(i);
+    });
+  } catch (e) { diag('shape_error'); }
+}
+function shapeFields(shape) { return { stop: stopWord(shape.stop), tool_uses: shape.tool_uses, texts: shape.text_idx.size }; }
 
 // ---- Unbekanntes Werkzeug (Messgeraet) -----------------------------------------------------------
 // WARUM: ruft das Modell ein Werkzeug, das die Anfrage nicht anbietet, verwirft n8n den Aufruf still (createEngineRequests)
@@ -597,7 +633,8 @@ function responseHeaders(upHeaders) {
   return h;
 }
 
-// meta: { measure, model, stream, cached, fallback, started, emptyRetry (Antwort puffern, leer = einmal neu senden) }
+// meta: { measure, model, stream, cached, fallback, started, emptyRetry (Antwort puffern, leer = einmal neu senden),
+//   toolMiss, shape (Werkzeuge angeboten: Form der Antwort mitschreiben) }
 // staleRetry (nur mit Wiederverwendung, UP_IDLE_MS > 0): einmalige Wiederholung, wenn eine wiederverwendete Verbindung schon vor der Antwort
 // zurueckgesetzt wurde (Node-Doku request.reusedSocket) — upstream wurde dann nichts verarbeitet.
 function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
@@ -656,8 +693,9 @@ function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
     const usage = emptyUsage();
     const isSse = String(up.headers['content-type'] || '').indexOf('text/event-stream') !== -1;
     let sseErr = null;
+    const shape = meta.shape && status === 200 ? newShape() : null;
     const tap = meta.measure && isSse ? sseTap(usage, (ev) => { sseErr = classifyUpstreamError(status, ev); },
-      (name) => noteToolMiss(usage, meta.toolMiss, name)) : null;
+      (name) => noteToolMiss(usage, meta.toolMiss, name), shape) : null;
     const jsonParts = [];
     let jsonLen = 0;
     up.on('data', (c) => {
@@ -675,9 +713,11 @@ function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
           if (status === 200 && Array.isArray(j.content)) {
             for (const b of j.content) if (b && b.type === 'tool_use') noteToolMiss(usage, meta.toolMiss, b.name);
           }
+          if (shape) shapeJson(shape, j);
         }
         catch (e) { /* kein JSON (z. B. Fehlerseite) → Nullen */ }
       }
+      if (shape && meta.measure) Object.assign(usage, shapeFields(shape));
       finish(status, usage, sseErr);
       if (!held) return;
       const whole = Buffer.concat(held);
@@ -955,6 +995,7 @@ const server = http.createServer((req, res) => {
     } catch (e) { diag('wf_tag_error'); forward(req, res, original, meta, null); return; }
     meta.emptyRetry = wantsEmptyRetry(meta.wf, body);
     try { meta.toolMiss = toolMissCheck(body); } catch (e) { diag('tool_miss_error'); }
+    meta.shape = Array.isArray(body.tools) && body.tools.length > 0;
     let cached = false;
     let serial = false;
     try { cached = applyCaching(body); serial = applySerialTools(body); }

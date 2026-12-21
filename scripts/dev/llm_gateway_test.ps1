@@ -34,6 +34,7 @@
 # Neuversuch fuer andere Workflows, nach einem Werkzeug-Ergebnis, bei max_tokens oder Antwort mit Text.
 # (r) unbekanntes Werkzeug (Messgeraet): Name aus System-Prompt oder Verlauf -> tool_miss + Name, sonst unlisted, fremde Form
 # invalid; angeboten oder Text -> kein Feld; JSON und SSE, Antwort unveraendert, kein Nachrichtentext in usage.jsonl.
+# (s) Form der Antwort (lib/llm_gateway_stop_case.ps1): stop, tool_uses, texts in der usage-Zeile bei angebotenen Werkzeugen.
 # Der echte Gateway-Container <p>-gateway bleibt unberuehrt und wird am Ende neu gestartet und auf Gesundheit und Privacy-Log
 # geprueft (Fall n).
 #
@@ -597,6 +598,8 @@ try {
     $uf = @((Invoke-InU $Units.gw @('cat', "$UsageDir/usage.jsonl")).Output | Where-Object { $_ -match '"tool_miss"' })
     if ($uf.Count -ge 5 -and @($uf | Where-Object { $_ -match 'CANARY|made_up' }).Count -eq 0) { Pass 'usage.jsonl traegt tool_miss, nie den Nachrichtentext oder einen erfundenen Namen' }
     else { Fail "usage.jsonl: $($uf.Count) Zeilen mit tool_miss: $($uf -join ' | ')" }
+
+    . (Join-Path $PSScriptRoot 'lib\llm_gateway_stop_case.ps1')   # (s)
 
     # (f) Privacy: Kanarien + Schluessel nie im Journal (inkl. kaputtem JSON)
     Write-Host '  (f) Privacy: Prompt-Inhalt und Schluessel nie im Journal'

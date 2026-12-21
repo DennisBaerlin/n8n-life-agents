@@ -9,14 +9,15 @@ function Build-ReconcileAccountsBatch {
     # Enge Paket-Schreibrolle (finance_rw) statt Owner-Cred; Build-Pg liest $CRED_POSTGRES per Dynamic-Scope.
     $CRED_POSTGRES = $CRED_FINANCE_RW
     # user_message = Auftrag des Agenten, fest gebunden (import_tool_specs.ps1 USER_VALUE_TOOLS): Vorschau und Buchung nehmen
-    # jeden Stand und Stichtag nur, wenn er in der aktuellen Nachricht steht (finance.fn_unstated_value).
+    # jeden Stand und Stichtag nur aus der aktuellen Nachricht oder dem Angebot eines Dokuments an das Konto desselben Chats
+    # (finance.fn_stated_or_offered; ohne genannten Tag gilt der Tag des Angebots); chat_id fest aus dem Start-Knoten.
     $trig = Build-Trigger @('accounts', 'user_message')
 
     # accounts kommt vom Agenten als JSON-String -> geschuetztes JSON.parse (ungueltig -> Sentinel -> die fn lehnt mit
     # {ok:false} ab, kein Execution-Abbruch), dann als jsonb in die fn (Standard jsonb-Param).
     $preview = Build-Pg 'Preview reconcile' @(220, 0) `
         "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->'rows' AS rows, r->'candidates' AS candidates FROM finance.fn_reconcile_accounts_preview(`$1::jsonb) AS r;" `
-        ([ordered]@{ accounts = (Get-GuardedJsonExpr 'JSON.parse($(''Start'').item.json.accounts)'); user_message = "String(`$('Start').first().json.user_message ?? '')" })
+        ([ordered]@{ accounts = (Get-GuardedJsonExpr 'JSON.parse($(''Start'').item.json.accounts)'); user_message = "String(`$('Start').first().json.user_message ?? '')"; chat_id = 'String($(''Start'').item.json.chat_id || '''')' })
 
     $ifPreview = Build-If 'Preview ok?' @(440, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
 
@@ -38,7 +39,7 @@ function Build-ReconcileAccountsBatch {
     $wg = New-FnWriteGate -Fn 'finance.fn_reconcile_accounts' -DryPos @(660, 0) -WritePos @(1980, 0) `
         -WriteName 'Reconcile batch (atomic)' `
         -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'count')::int AS count, r->'results' AS results" `
-        -Params ([ordered]@{ accounts = (Get-GuardedJsonExpr 'JSON.parse($(''Start'').item.json.accounts)'); user_message = "String(`$('Start').first().json.user_message ?? '')" })
+        -Params ([ordered]@{ accounts = (Get-GuardedJsonExpr 'JSON.parse($(''Start'').item.json.accounts)'); user_message = "String(`$('Start').first().json.user_message ?? '')"; chat_id = 'String($(''Start'').item.json.chat_id || '''')' })
 
     $summary = New-HitlSummary -Kind book -Pos @(1320, 0) -Title 'finance.hitl.reconcile_accounts_batch' -LinesExpr "$linesExpr.concat($($wg.CardLinesExpr))"
 

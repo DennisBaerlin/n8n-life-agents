@@ -123,9 +123,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=WITH x AS (SELECT a.id, a.currency, c.minor_unit, COALESCE(core.fn_resolve_date(NULLIF(($1::jsonb)->>'reconciliation_date', '')), core.fn_today()) AS d FROM finance.accounts a JOIN finance.currencies c ON c.code = a.currency WHERE a.id = (($1::jsonb)->>'account_id')::int) SELECT finance.fn_get_balance_as_of(x.id, x.d) AS db_balance, x.currency, x.d::text AS reconciliation_date, finance.fn_reconcile_blocker(x.id, x.d) AS blocker, ROUND((($1::jsonb)->>'confirmed_balance')::numeric, x.minor_unit) AS confirmed, ROUND((($1::jsonb)->>'confirmed_balance')::numeric, x.minor_unit) - finance.fn_get_balance_as_of(x.id, x.d) AS diff, od.n AS skip_count, od.until AS skip_until, finance.fn_ui_value_origin(core.fn_ui_money(ROUND((($1::jsonb)->>'confirmed_balance')::numeric, x.minor_unit), x.currency), CASE WHEN ($1::jsonb) ? 'user_message' THEN 'message' END, NULL) AS confirmed_value FROM x CROSS JOIN LATERAL (SELECT count(*)::int AS n, to_char(max(COALESCE(o.due_date, o.interest_period_end)), 'YYYY-MM-DD') AS until FROM finance.fn_reconcile_open_due(x.id, x.d) o) od;",
+        "query": "=WITH s AS (SELECT a.id, a.currency, c.minor_unit, core.fn_resolve_date(NULLIF(($1::jsonb)->>'reconciliation_date', '')) AS sd FROM finance.accounts a JOIN finance.currencies c ON c.code = a.currency WHERE a.id = (($1::jsonb)->>'account_id')::int), o AS (SELECT s.*, finance.fn_stated_or_offered($1::jsonb, (($1::jsonb)->>'confirmed_balance')::numeric, s.sd, jsonb_build_object('account_id', s.id, 'currency', s.currency)) AS org FROM s), x AS (SELECT o.*, COALESCE((o.org->>'balance_date')::date, o.sd, core.fn_today()) AS d FROM o) SELECT finance.fn_get_balance_as_of(x.id, x.d) AS db_balance, x.currency, x.d::text AS reconciliation_date, finance.fn_reconcile_blocker(x.id, x.d) AS blocker, ROUND((($1::jsonb)->>'confirmed_balance')::numeric, x.minor_unit) AS confirmed, ROUND((($1::jsonb)->>'confirmed_balance')::numeric, x.minor_unit) - finance.fn_get_balance_as_of(x.id, x.d) AS diff, od.n AS skip_count, od.until AS skip_until, finance.fn_ui_value_origin(core.fn_ui_money(ROUND((($1::jsonb)->>'confirmed_balance')::numeric, x.minor_unit), x.currency), x.org->>'value_origin', NULL) AS confirmed_value FROM x CROSS JOIN LATERAL (SELECT count(*)::int AS n, to_char(max(COALESCE(o.due_date, o.interest_period_end)), 'YYYY-MM-DD') AS until FROM finance.fn_reconcile_open_due(x.id, x.d) o) od;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ account_id: $('Resolve Account').item.json.id, confirmed_balance: $('Start').item.json.confirmed_balance, reconciliation_date: $('Start').item.json.reconciliation_date, user_message: String($('Start').first().json.user_message ?? '') }) }}"
+          "queryReplacement": "={{ JSON.stringify({ account_id: $('Resolve Account').item.json.id, confirmed_balance: $('Start').item.json.confirmed_balance, reconciliation_date: $('Start').item.json.reconciliation_date, user_message: String($('Start').first().json.user_message ?? ''), chat_id: String($('Start').item.json.chat_id || '') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -210,7 +210,7 @@
         "operation": "executeQuery",
         "query": "=SELECT core.fn_dry_run('finance.fn_reconcile_account(jsonb)'::regprocedure, $1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ account_id: $('Resolve Account').item.json.id, confirmed_balance: $('Start').item.json.confirmed_balance, reconciliation_date: $('Start').item.json.reconciliation_date, notes: $('Start').item.json.notes, user_message: String($('Start').first().json.user_message ?? '') }) }}"
+          "queryReplacement": "={{ JSON.stringify({ account_id: $('Resolve Account').item.json.id, confirmed_balance: $('Start').item.json.confirmed_balance, reconciliation_date: $('Start').item.json.reconciliation_date, notes: $('Start').item.json.notes, user_message: String($('Start').first().json.user_message ?? ''), chat_id: String($('Start').item.json.chat_id || '') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -312,7 +312,7 @@
         "operation": "executeQuery",
         "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'db_balance_before')::numeric AS db_balance_before, (r->>'confirmed_balance')::numeric AS confirmed_balance, (r->>'difference')::numeric AS difference, (r->>'reconciliation_tx_id') AS reconciliation_tx_id, r->>'currency' AS currency, (r->>'balance_after')::numeric AS balance_after FROM finance.fn_reconcile_account(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ account_id: $('Resolve Account').item.json.id, confirmed_balance: $('Start').item.json.confirmed_balance, reconciliation_date: $('Start').item.json.reconciliation_date, notes: $('Start').item.json.notes, user_message: String($('Start').first().json.user_message ?? ''), _effective: ($('Dry run').item.json.r.effective || null) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ account_id: $('Resolve Account').item.json.id, confirmed_balance: $('Start').item.json.confirmed_balance, reconciliation_date: $('Start').item.json.reconciliation_date, notes: $('Start').item.json.notes, user_message: String($('Start').first().json.user_message ?? ''), chat_id: String($('Start').item.json.chat_id || ''), _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -603,7 +603,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**trg_finance_balance_update (bei Korrekturbuchung)**\n\nKarte und Buchung lesen dieselben fns: Saldo ZUM STICHTAG (fn_get_balance_as_of; Buchungen danach zählen nicht als Differenz), Ablehnungen aus fn_reconcile_blocker (Depot-/Kreditkonto, Stichtag in der Zukunft oder vor dem letzten Abgleich) schon VOR der Karte, bestätigter Saldo auf die Währungseinheit gerundet. fn_reconcile_account atomar: (1) UPDATE finance.accounts.last_reconciled_balance/_at, (2) nur bei Differenz != 0: INSERT reconciliation-Transaktion am Stichtag (amount=Diff). DB-Trigger pflegt den Saldo; balance_after = heutiger Saldo danach.",
+        "content": "## DB-Automatik\n**trg_finance_balance_update (bei Korrekturbuchung)**\n\nKarte und Buchung lesen dieselben fns: Saldo ZUM STICHTAG (fn_get_balance_as_of; Buchungen danach zählen nicht als Differenz), Ablehnungen aus fn_reconcile_blocker (Depot-/Kreditkonto, Stichtag in der Zukunft oder vor dem letzten Abgleich) schon VOR der Karte, bestätigter Saldo auf die Währungseinheit gerundet, Stand und Tag aus der Nachricht oder dem Angebot eines Dokuments (fn_stated_or_offered, vor dem Write eingelöst). fn_reconcile_account atomar: (1) UPDATE finance.accounts.last_reconciled_balance/_at, (2) nur bei Differenz != 0: INSERT reconciliation-Transaktion am Stichtag (amount=Diff). DB-Trigger pflegt den Saldo; balance_after = heutiger Saldo danach.",
         "height": 240,
         "width": 520,
         "color": 4

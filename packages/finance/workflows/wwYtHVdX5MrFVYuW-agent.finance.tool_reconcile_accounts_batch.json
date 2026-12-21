@@ -32,7 +32,7 @@
         "operation": "executeQuery",
         "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->'rows' AS rows, r->'candidates' AS candidates FROM finance.fn_reconcile_accounts_preview($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ accounts: (() => { try { return JSON.parse($('Start').item.json.accounts); } catch (e) { return '__invalid_json__'; } })(), user_message: String($('Start').first().json.user_message ?? '') }) }}"
+          "queryReplacement": "={{ JSON.stringify({ accounts: (() => { try { return JSON.parse($('Start').item.json.accounts); } catch (e) { return '__invalid_json__'; } })(), user_message: String($('Start').first().json.user_message ?? ''), chat_id: String($('Start').item.json.chat_id || '') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -116,7 +116,7 @@
         "operation": "executeQuery",
         "query": "=SELECT core.fn_dry_run('finance.fn_reconcile_accounts(jsonb)'::regprocedure, $1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ accounts: (() => { try { return JSON.parse($('Start').item.json.accounts); } catch (e) { return '__invalid_json__'; } })(), user_message: String($('Start').first().json.user_message ?? '') }) }}"
+          "queryReplacement": "={{ JSON.stringify({ accounts: (() => { try { return JSON.parse($('Start').item.json.accounts); } catch (e) { return '__invalid_json__'; } })(), user_message: String($('Start').first().json.user_message ?? ''), chat_id: String($('Start').item.json.chat_id || '') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -218,7 +218,7 @@
         "operation": "executeQuery",
         "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'count')::int AS count, r->'results' AS results FROM finance.fn_reconcile_accounts(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ accounts: (() => { try { return JSON.parse($('Start').item.json.accounts); } catch (e) { return '__invalid_json__'; } })(), user_message: String($('Start').first().json.user_message ?? ''), _effective: ($('Dry run').item.json.r.effective || null) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ accounts: (() => { try { return JSON.parse($('Start').item.json.accounts); } catch (e) { return '__invalid_json__'; } })(), user_message: String($('Start').first().json.user_message ?? ''), chat_id: String($('Start').item.json.chat_id || ''), _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",

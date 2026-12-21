@@ -8,13 +8,15 @@
 function Build-ReconcileAccountsBatch {
     # Enge Paket-Schreibrolle (finance_rw) statt Owner-Cred; Build-Pg liest $CRED_POSTGRES per Dynamic-Scope.
     $CRED_POSTGRES = $CRED_FINANCE_RW
-    $trig = Build-Trigger @('accounts')
+    # user_message = Auftrag des Agenten, fest gebunden (import_tool_specs.ps1 USER_VALUE_TOOLS): Vorschau und Buchung nehmen
+    # jeden Stand und Stichtag nur, wenn er in der aktuellen Nachricht steht (finance.fn_unstated_value).
+    $trig = Build-Trigger @('accounts', 'user_message')
 
     # accounts kommt vom Agenten als JSON-String -> geschuetztes JSON.parse (ungueltig -> Sentinel -> die fn lehnt mit
     # {ok:false} ab, kein Execution-Abbruch), dann als jsonb in die fn (Standard jsonb-Param).
     $preview = Build-Pg 'Preview reconcile' @(220, 0) `
         "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->'rows' AS rows, r->'candidates' AS candidates FROM finance.fn_reconcile_accounts_preview(`$1::jsonb) AS r;" `
-        ([ordered]@{ accounts = (Get-GuardedJsonExpr 'JSON.parse($(''Start'').item.json.accounts)') })
+        ([ordered]@{ accounts = (Get-GuardedJsonExpr 'JSON.parse($(''Start'').item.json.accounts)'); user_message = "String(`$('Start').first().json.user_message ?? '')" })
 
     $ifPreview = Build-If 'Preview ok?' @(440, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
 
@@ -26,7 +28,7 @@ function Build-ReconcileAccountsBatch {
     # fn_reconcile_accounts_preview, relativ wie "yesterday" erlaubt) und typisierten Betraegen.
     $linesExpr = "`$('Preview reconcile').item.json.rows.map(r => ({ label: r.label || r.name, kind: 'tpl', " +
         "value: (r.diff != 0 ? 'finance.tpl.reconcile_row_correction' : 'finance.tpl.reconcile_row_nochange'), " +
-        "params: { date: { kind: 'date', value: r.reconciliation_date }, db: { kind: 'money', value: r.db_balance, currency: r.currency }, confirmed: { kind: 'money', value: r.confirmed, currency: r.currency }, diff: { kind: 'money', value: r.diff, currency: r.currency } } }))" +
+        "params: { date: { kind: 'date', value: r.reconciliation_date }, db: { kind: 'money', value: r.db_balance, currency: r.currency }, confirmed: r.confirmed_value, diff: { kind: 'money', value: r.diff, currency: r.currency } } }))" +
         # Wie die Einzel-Karte (tool_reconcile_account): je Konto ein Hinweis, wenn der Abgleich offene regelmaessige
         # Vorkommen <= Stichtag-10 als erledigt markiert (skip_count aus fn_reconcile_open_due, dieselbe Menge wie der Write).
         ".concat(`$('Preview reconcile').item.json.rows.filter(r => Number(r.skip_count) > 0).map(r => ({ kind: 'note', " +
@@ -36,7 +38,7 @@ function Build-ReconcileAccountsBatch {
     $wg = New-FnWriteGate -Fn 'finance.fn_reconcile_accounts' -DryPos @(660, 0) -WritePos @(1980, 0) `
         -WriteName 'Reconcile batch (atomic)' `
         -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'count')::int AS count, r->'results' AS results" `
-        -Params ([ordered]@{ accounts = (Get-GuardedJsonExpr 'JSON.parse($(''Start'').item.json.accounts)') })
+        -Params ([ordered]@{ accounts = (Get-GuardedJsonExpr 'JSON.parse($(''Start'').item.json.accounts)'); user_message = "String(`$('Start').first().json.user_message ?? '')" })
 
     $summary = New-HitlSummary -Kind book -Pos @(1320, 0) -Title 'finance.hitl.reconcile_accounts_batch' -LinesExpr "$linesExpr.concat($($wg.CardLinesExpr))"
 

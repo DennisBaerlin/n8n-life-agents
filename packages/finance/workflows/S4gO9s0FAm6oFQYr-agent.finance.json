@@ -2799,9 +2799,10 @@
           "mappingMode": "defineBelow",
           "value": {
             "account_name": "={{ $fromAI('account_name', 'Exact name of the account to reconcile', 'string') }}",
-            "confirmed_balance": "={{ $fromAI('confirmed_balance', 'Real-world balance in the account own currency as seen in the bank app or statement (signed)', 'number') }}",
+            "confirmed_balance": "={{ $fromAI('confirmed_balance', 'Balance as written in the CURRENT message (signed, account own currency); never reuse one from an earlier message (the tool asks)', 'number') }}",
             "reconciliation_date": "={{ $fromAI('reconciliation_date', 'Date of the confirmed balance (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself), only if the user names a date (empty = today)', 'string', '') }}",
             "notes": "={{ $fromAI('notes', 'Optional reason for any drift (e.g. \"bank fees pending\")', 'string', '') }}",
+            "user_message": "={{ $('Start agent.finance').item.json.task }}",
             "chat_id": "={{ $('Start agent.finance').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -2847,6 +2848,16 @@
               "removed": false
             },
             {
+              "id": "user_message",
+              "displayName": "user_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
               "id": "chat_id",
               "displayName": "chat_id",
               "required": false,
@@ -2884,7 +2895,8 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "accounts": "={{ $fromAI('accounts', 'JSON array string of accounts to reconcile, each {account_name, confirmed_balance, reconciliation_date? (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself), notes?}', 'string') }}",
+            "accounts": "={{ $fromAI('accounts', 'JSON array string of accounts to reconcile, each {account_name, confirmed_balance (as written in the CURRENT message), reconciliation_date? (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself), notes?}', 'string') }}",
+            "user_message": "={{ $('Start agent.finance').item.json.task }}",
             "chat_id": "={{ $('Start agent.finance').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -2892,6 +2904,16 @@
             {
               "id": "accounts",
               "displayName": "accounts",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "user_message",
+              "displayName": "user_message",
               "required": false,
               "defaultMatch": false,
               "display": true,

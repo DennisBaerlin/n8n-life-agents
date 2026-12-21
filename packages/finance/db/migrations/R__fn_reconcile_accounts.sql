@@ -2,7 +2,11 @@
 -- fn_reconcile_accounts (ATOMIC BATCH WRITE)
 --   Gleicht mehrere Konten in einer Transaktion ab (alles-oder-nichts): ein HITL-Gate
 --   im Tool deckt den ganzen Batch ab (analog Multi-Leg = ein logischer Write).
---   Eingabe jsonb: { accounts: [{account_name, confirmed_balance, reconciliation_date?, notes?}, ...] }
+--   Eingabe jsonb: { accounts: [{account_name, confirmed_balance, reconciliation_date?, notes?}, ...], user_message? }
+--   Mit user_message (Auftrag des Werkzeugs) prueft Pass 1 jeden Stand und Stichtag (finance.fn_unstated_value:
+--   {ok:false, code:'balance_not_stated'|'date_not_stated', account_name, account_names = alle so fehlenden Konten,
+--   finance.fn_unstated_values}), Pass 2 reicht ihn an fn_reconcile_account
+--   weiter (erneute Pruefung, value_origin 'message' je Zeile).
 --   Zwei Paesse fuer echte Atomaritaet:
 --     Pass 1: alle Namen aufloesen. Faellt einer (0/>1) -> RETURN {ok:false} bevor irgendetwas
 --             geschrieben wurde (RETURN ohne RAISE committed den bisherigen TX-Stand -> ein
@@ -37,6 +41,8 @@ DECLARE
     v_reject  JSONB;
     v_dates   JSONB;
     v_eff     JSONB := '[]'::jsonb;   -- accounts mit aufgeloestem Stichtag (effective -> der Write nach der Karte)
+    v_unstated JSONB;
+    v_missing  JSONB := '[]'::jsonb;
 BEGIN
     IF jsonb_typeof(p->'accounts') IS DISTINCT FROM 'array' OR jsonb_array_length(p->'accounts') = 0 THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'No accounts provided to reconcile (accounts must be a JSON array).');
@@ -78,6 +84,12 @@ BEGIN
         IF v_reason IS NOT NULL THEN
             RETURN jsonb_build_object('ok', false, 'reason', v_reason);
         END IF;
+        -- Herkunft wie Vorschau und Einzel-Abgleich (eine Adresse); der Stichtag ist hier schon ein Tag (leer = heute)
+        IF p ? 'user_message' THEN
+            v_unstated := finance.fn_unstated_value((v_acct->>'confirmed_balance')::numeric,
+                              NULLIF(v_dates->'p'->>'reconciliation_date', '')::date, p->>'user_message', v_acct->>'account_name');
+            IF v_unstated IS NOT NULL THEN v_missing := v_missing || v_unstated; CONTINUE; END IF;
+        END IF;
 
         v_resolved := v_resolved || jsonb_build_array(jsonb_build_object(
             'account_id',          v_id,
@@ -86,6 +98,7 @@ BEGIN
             'reconciliation_date', v_acct->>'reconciliation_date',
             'notes',               v_acct->>'notes'));
     END LOOP;
+    IF jsonb_array_length(v_missing) > 0 THEN RETURN finance.fn_unstated_values(v_missing); END IF;
 
     -- Pass 2: jetzt schreiben. Pass 1 hat gegen den Altstand geprueft; ein Konto kann sich seitdem geaendert haben
     -- -> eine Ablehnung hier rollt den ganzen Stapel zurueck (Block-Savepoint,
@@ -93,12 +106,13 @@ BEGIN
     -- kein Teilzustand und kein Owner-Alarm. Echte Exceptions der delegierten fn werden nicht abgefangen.
     BEGIN
         FOR v_acct IN SELECT * FROM jsonb_array_elements(v_resolved) LOOP
+            -- user_message weiter: fn_reconcile_account prueft erneut und setzt value_origin der Zeile
             SELECT finance.fn_reconcile_account(jsonb_build_object(
                 'account_id',          (v_acct->>'account_id')::int,
                 'confirmed_balance',   (v_acct->>'confirmed_balance')::numeric,
                 'reconciliation_date', v_acct->>'reconciliation_date',
                 'notes',               v_acct->>'notes'
-            )) INTO v_one;
+            ) || CASE WHEN p ? 'user_message' THEN jsonb_build_object('user_message', p->>'user_message') ELSE '{}'::jsonb END) INTO v_one;
             IF (v_one->>'ok')::boolean IS DISTINCT FROM true THEN
                 v_reject := jsonb_build_object('ok', false, 'account_name', v_acct->>'account_name',
                     'reason', 'Account "' || (v_acct->>'account_name') || '": ' || COALESCE(v_one->>'reason', 'rejected')

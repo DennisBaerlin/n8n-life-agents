@@ -4,7 +4,10 @@
 --   auf, liest den DB-Saldo zum Stichtag (fn_get_balance_as_of; reconciliation_date, Default heute) + Waehrung und
 --   berechnet die Differenz zum auf die Waehrungseinheit gerundeten bestaetigten Saldo. Dieselben
 --   Ablehnungen wie die Buchung (doppeltes Konto, finance.fn_reconcile_blocker) -> Vorschau = Buchung.
---   Eingabe jsonb: { accounts: [{account_name, confirmed_balance, reconciliation_date?, notes? (ignoriert)}, ...] }
+--   Eingabe jsonb: { accounts: [{account_name, confirmed_balance, reconciliation_date?, notes? (ignoriert)}, ...],
+--     user_message? (Auftrag des Werkzeugs: jeder Stand und Stichtag muss darin stehen, finance.fn_unstated_value,
+--     wie fn_reconcile_accounts) }. Zeilen tragen confirmed_value (Kartenwert, mit user_message samt Herkunft,
+--     finance.fn_ui_value_origin; den Stichtag zeigt die Zeile selbst).
 --   Rueckgabe:
 --     - bei 0/>1 Treffer oder leerer Liste: { ok:false, reason, candidates? }  (Tool -> Build-ToolError)
 --     - sonst: { ok:true, n, rows:[{account_id, name, label (mit Konto-Zeichen), currency, db_balance, confirmed, diff, reconciliation_date
@@ -32,6 +35,8 @@ DECLARE
     v_reason TEXT;
     v_rows  JSONB := '[]'::jsonb;
     v_dates JSONB;
+    v_unstated JSONB;
+    v_missing  JSONB := '[]'::jsonb;
 BEGIN
     IF jsonb_typeof(p->'accounts') IS DISTINCT FROM 'array' OR jsonb_array_length(p->'accounts') = 0 THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'No accounts provided to reconcile (accounts must be a JSON array).');
@@ -72,6 +77,12 @@ BEGIN
         IF v_reason IS NOT NULL THEN
             RETURN jsonb_build_object('ok', false, 'reason', v_reason);
         END IF;
+        IF p ? 'user_message' THEN
+            v_unstated := finance.fn_unstated_value((v_acct->>'confirmed_balance')::numeric,
+                              NULLIF(v_dates->'p'->>'reconciliation_date', '')::date, p->>'user_message', v_acct->>'account_name');
+            -- sammeln statt abbrechen: eine Rueckfrage nach allen fehlenden Staenden (fn_unstated_values)
+            IF v_unstated IS NOT NULL THEN v_missing := v_missing || v_unstated; CONTINUE; END IF;
+        END IF;
 
         SELECT a.currency INTO v_cur FROM finance.accounts a WHERE a.id = v_id;
         v_bal  := finance.fn_get_balance_as_of(v_id, v_date);
@@ -89,10 +100,13 @@ BEGIN
             'confirmed',  v_conf,
             'diff',       v_conf - v_bal,
             'reconciliation_date', to_char(v_date, 'YYYY-MM-DD'),
+            'confirmed_value', finance.fn_ui_value_origin(core.fn_ui_money(v_conf, v_cur),
+                                   CASE WHEN p ? 'user_message' THEN 'message' END, NULL),
             'skip_count', v_skip_n,
             -- spaetester Termin dieser Menge -> die Karte nennt ein Datum statt "10 Tage vor"
             'skip_until', v_skip_until));
     END LOOP;
+    IF jsonb_array_length(v_missing) > 0 THEN RETURN finance.fn_unstated_values(v_missing); END IF;
 
     RETURN jsonb_build_object('ok', true, 'n', jsonb_array_length(v_rows), 'rows', v_rows);
 END;

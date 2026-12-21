@@ -7,6 +7,8 @@
 --   fn_offer_opening_balance({chat_id, amount, balance_date, origin, account_number | setup_session_id}) ->
 --   {ok, offered}: Startstand aus Datei oder Sitzung als Angebot in finance.import_staging (origin value_offer).
 --   fn_ui_value_origin(wert, herkunft, tag) -> jsonb: Kartenwert mit Herkunft und Stichtag.
+--   fn_unstated_value(betrag, tag, task, konto) -> jsonb|NULL: Ablehnung balance_not_stated / date_not_stated.
+--   fn_unstated_values(ablehnungen) -> jsonb: eine Ablehnung fuer alle Konten eines Stapels.
 --   Tests: tests/db/finance/test_fn_user_value_origin.sql
 -- ============================================================
 
@@ -152,8 +154,10 @@ $$;
 
 -- ============================================================
 -- fn_ui_value_origin (rein, IMMUTABLE) -- Kartenwert mit Herkunft und Stichtag (finance.tpl.value_origin)
---   Eingabe: p_value jsonb (core.fn_ui_money/-num), p_origin text (message|file|statement; NULL = unbekannt), p_date date.
---   Rueckgabe: core.fn_ui_tpl-Struktur "<Wert> - <Herkunft>, Stand <Tag>"; ohne Herkunft der Wert unveraendert.
+--   Eingabe: p_value jsonb (core.fn_ui_money/-num), p_origin text (message|file|statement; NULL = unbekannt), p_date date
+--   (NULL = Karte zeigt den Stichtag selbst).
+--   Rueckgabe: core.fn_ui_tpl-Struktur "<Wert> - <Herkunft>, Stand <Tag>" bzw. ohne Tag "<Wert> - <Herkunft>"
+--   (finance.tpl.value_origin_plain); ohne Herkunft der Wert unveraendert.
 --   Eine Adresse fuer jede Karte, die einen Nutzer-Wert zeigt (Monats-Check, Abgleich, Konto anlegen).
 --   Tests: tests/db/finance/test_bank_statement_csv.sql (Kartenzeile App-Stand)
 -- ============================================================
@@ -161,8 +165,58 @@ CREATE OR REPLACE FUNCTION finance.fn_ui_value_origin(p_value jsonb, p_origin te
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
 BEGIN
     IF p_origin IS NULL THEN RETURN p_value; END IF;
-    RETURN core.fn_ui_tpl('finance.tpl.value_origin', jsonb_build_object('value', p_value, 'date', core.fn_ui_date(p_date),
+    -- ohne Tag: die Karte zeigt den Stichtag in eigener Zeile (Abgleich), sonst stuende er doppelt
+    RETURN core.fn_ui_tpl(CASE WHEN p_date IS NULL THEN 'finance.tpl.value_origin_plain' ELSE 'finance.tpl.value_origin' END,
+        jsonb_build_object('value', p_value) || CASE WHEN p_date IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('date', core.fn_ui_date(p_date)) END
+        || jsonb_build_object(
         'origin', CASE p_origin WHEN 'message' THEN core.fn_ui_tpl('finance.enum.value_origin.message')
                                 WHEN 'file' THEN core.fn_ui_tpl('finance.enum.value_origin.file') END));
 END;
+$$;
+
+-- ============================================================
+-- fn_unstated_value (STABLE) -- Ablehnung fuer einen Nutzer-Wert, der nicht in der aktuellen Nachricht steht
+--   Eine Adresse fuer jede Werkzeug-fn mit user_message (Abgleich einzeln, Vorschau, Stapel): dieselbe Pruefung vor
+--   der Karte und vor dem Write.
+--   Eingabe: p_amount numeric, p_date date (NULL = heute), p_task text (Auftrag), p_what text (Kontoname fuer den reason).
+--   Rueckgabe: NULL, wenn Betrag (fn_stated_amount) und Tag (fn_stated_date) genannt sind; sonst
+--   {ok:false, code:'balance_not_stated', ask:'balance_in_digits', account_name, reason} bzw.
+--   {ok:false, code:'date_not_stated', account_name, reason}.
+--   Tests: tests/db/finance/test_fn_reconcile_account.sql, test_fn_reconcile_accounts.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_unstated_value(p_amount numeric, p_date date, p_task text, p_what text)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    IF NOT finance.fn_stated_amount(p_amount, p_task) THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'balance_not_stated', 'ask', 'balance_in_digits', 'account_name', p_what,
+            'reason', 'The balance for "' || COALESCE(p_what, '') || '" is not in the current message (one from an earlier message '
+                   || 'or written in words does not count) - ask the user for the balance exactly as the bank shows it, in digits, then call again.');
+    END IF;
+    IF NOT finance.fn_stated_date(p_date, p_task) THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'date_not_stated', 'account_name', p_what,
+            'reason', 'The day of the balance for "' || COALESCE(p_what, '') || '" does not match the current message - '
+                   || 'ask the user which day the balance applies to, then call again with that day.');
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+-- ============================================================
+-- fn_unstated_values (rein, IMMUTABLE) -- eine Ablehnung fuer alle Konten eines Stapels ohne genannten Stand/Tag
+--   Vorschau und Stapel (fn_reconcile_accounts_preview, fn_reconcile_accounts) sammeln je Konto das Ergebnis von
+--   fn_unstated_value und antworten einmal: der Agent fragt dann in einer Nachricht nach allen Staenden statt je Runde
+--   nach einem.
+--   Eingabe: p_items jsonb (Array der Ablehnungen aus fn_unstated_value, nicht leer).
+--   Rueckgabe: erste Ablehnung (code, ask, account_name) || {account_names:[...], reason (alle Konten)}.
+--   Tests: tests/db/finance/test_fn_reconcile_accounts.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_unstated_values(p_items jsonb)
+RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+    SELECT (p_items->0) || jsonb_build_object(
+        'account_names', (SELECT jsonb_agg(i->'account_name' ORDER BY n) FROM jsonb_array_elements(p_items) WITH ORDINALITY AS t(i, n)),
+        'reason', 'Not in the current message (one from an earlier message or written in words does not count): '
+               || (SELECT string_agg('"' || (i->>'account_name') || '" '
+                          || CASE i->>'code' WHEN 'date_not_stated' THEN 'day of the balance' ELSE 'balance' END, ', ' ORDER BY n)
+                   FROM jsonb_array_elements(p_items) WITH ORDINALITY AS t(i, n))
+               || ' - ask the user for all of them in ONE message (balances in digits, as the bank shows them), then call again.');
 $$;

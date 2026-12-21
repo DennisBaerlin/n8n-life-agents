@@ -2397,6 +2397,12 @@ COMMENT ON COLUMN finance.reconciliations.prev_known IS
     'false = nachgetragene Zeile ohne gemerkten Stand davor: Korrektur geschuetzt, Abgleich nicht ruecknehmbar.';
 COMMENT ON COLUMN finance.reconciliations.skipped IS
     'Die Skips, die die Ruecknahme freigibt: von diesem Abgleich gesetzte und vom Abgleich eines anderen Kontos uebergebene (fn_reconciliation_release_skips).';
+ALTER TABLE finance.reconciliations ADD COLUMN IF NOT EXISTS value_origin text;
+ALTER TABLE finance.reconciliations DROP CONSTRAINT IF EXISTS finance_reconciliations_value_origin_chk;
+ALTER TABLE finance.reconciliations ADD CONSTRAINT finance_reconciliations_value_origin_chk
+    CHECK (value_origin IS NULL OR (value_origin = 'message' AND bank_statement_id IS NULL));
+COMMENT ON COLUMN finance.reconciliations.value_origin IS
+    'Herkunft des bestaetigten Saldos ohne Auszug (Provenienz, Ausnahme (c)): message = in der Nachricht des Abgleichs genannt (fn_stated_amount); NULL = interner Aufrufer oder vor dieser Pruefung, unbekannt. Mit Auszug steht die Herkunft in bank_statements.balance_source.';
 CREATE INDEX IF NOT EXISTS idx_reconciliations_account ON finance.reconciliations (account_id, id);
 CREATE INDEX IF NOT EXISTS idx_reconciliations_statement ON finance.reconciliations (bank_statement_id)
     WHERE bank_statement_id IS NOT NULL;

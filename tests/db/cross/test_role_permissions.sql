@@ -2337,4 +2337,28 @@ EXCEPTION WHEN OTHERS THEN
   RAISE EXCEPTION 'FAIL [finance_rw -> Preis gestiegen]: %', SQLERRM;
 END $$;
 
+-- Saldo-Abgleich mit Herkunft unter der Tool-Cred finance_rw: Kartenwert im Read-Knoten (finance.fn_ui_value_origin,
+-- core.fn_ui_money), Pruefung + Abgleich-Zeile mit value_origin (fn_reconcile_account), Vorschau (fn_reconcile_accounts_preview).
+DO $$
+DECLARE v_a INT; v_res JSONB;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__t_role_rca__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
+  SET LOCAL ROLE finance_rw;
+  v_res := finance.fn_ui_value_origin(core.fn_ui_money(120, 'EUR'), 'message', NULL);
+  IF v_res->>'value' IS DISTINCT FROM 'finance.tpl.value_origin_plain' THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_ui_value_origin]: %', v_res; END IF;
+  v_res := finance.fn_reconcile_accounts_preview(jsonb_build_object('user_message', 'Es sind 120 Euro.',
+             'accounts', jsonb_build_array(jsonb_build_object('account_name', '__t_role_rca__', 'confirmed_balance', 120))));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_reconcile_accounts_preview user_message]: %', v_res; END IF;
+  v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 120, 'user_message', 'Es sind 120 Euro.'));
+  RESET ROLE;
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true
+     OR (SELECT value_origin FROM finance.reconciliations WHERE id = (v_res->>'reconciliation_id')::int) IS DISTINCT FROM 'message' THEN
+    RAISE EXCEPTION 'FAIL [finance_rw -> fn_reconcile_account user_message]: %', v_res; END IF;
+  RAISE NOTICE 'PASS [finance_rw -> Saldo-Abgleich mit Herkunft: Kartenwert, Vorschau, Abgleich-Zeile]';
+EXCEPTION WHEN OTHERS THEN
+  RESET ROLE;
+  IF SQLERRM LIKE 'FAIL %' THEN RAISE; END IF;
+  RAISE EXCEPTION 'FAIL [finance_rw -> Saldo-Abgleich mit Herkunft]: %', SQLERRM;
+END $$;
+
 ROLLBACK;

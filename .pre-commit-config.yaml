@@ -1778,7 +1778,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_evidence_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(journal_add|journal_check|sprint_approval|sprint_evidence_test[^/]*|sprint_evidence|sprint_merge_check|sprint_report|sprint_slot|sprint_way)|lib/(backlog|git_sandbox|glob|journal|merge_record|process|sprint_collect|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
+        files: ^(config/process\.json|\.claude/hooks/(enforce_owner_window|lib/grant_window)\.ps1|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(journal_add|journal_check|sprint_approval|sprint_evidence_test[^/]*|sprint_evidence|sprint_merge_check|sprint_report|sprint_slot|sprint_way)|lib/(backlog|git_sandbox|github_app|github_public|glob|journal|merge_record|process|sprint_collect|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
       - id: sprint-evidence-test-plan
         priority: 10
         stages: [manual]
@@ -1820,7 +1820,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_start_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|\.gitignore|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(sprint_brief|sprint_lead_release|sprint_lead|sprint_slot|sprint_start_test)|lib/(backlog|git_sandbox|glob|journal|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
+        files: ^(config/process\.json|\.claude/hooks/(enforce_owner_window|lib/grant_window)\.ps1|\.gitignore|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(sprint_brief|sprint_lead_release|sprint_lead|sprint_slot|sprint_start_test)|lib/(backlog|git_sandbox|github_app|github_public|glob|journal|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
 
       - id: sprint-merge-test
         priority: 10
@@ -1829,7 +1829,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_merge_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(backlog_add|sprint_end_numbers|sprint_integ_worktree|sprint_merge_check|sprint_merge_test|sprint_merge|sprint_slot)|lib/(backlog|ci_wait|devenv|gate_timing|git_sandbox|github_app|github_public|github_runs|glob|integ_head|journal|merge_record|owner_vermerk|process|rule_guards|session_role|sprint_collect|sprint_end_common|sprint_end_data|sprint_end_measure|sprint_end_numbers|sprint_end_series|sprint_end|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common|ui_text_review))\.ps1)$
+        files: ^(config/process\.json|\.claude/hooks/(enforce_owner_window|lib/grant_window)\.ps1|\.claude/skills/[^/]+/SKILL\.md|scripts/(dev/(backlog_add|sprint_end_numbers|sprint_integ_worktree|sprint_merge_check|sprint_merge_test|sprint_merge|sprint_slot)|lib/(backlog|ci_wait|devenv|gate_timing|git_sandbox|github_app|github_public|github_runs|glob|integ_head|journal|merge_record|owner_vermerk|process|rule_guards|session_role|sprint_collect|sprint_end_common|sprint_end_data|sprint_end_measure|sprint_end_numbers|sprint_end_series|sprint_end|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common|ui_text_review))\.ps1)$
 
       - id: sprint-collect-test
         priority: 10
@@ -1847,7 +1847,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/journal_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|scripts/(dev/(journal_add|journal_check|journal_test)|lib/(backlog|git_sandbox|glob|journal|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
+        files: ^(config/process\.json|\.claude/hooks/(enforce_owner_window|lib/grant_window)\.ps1|scripts/(dev/(journal_add|journal_check|journal_test)|lib/(backlog|git_sandbox|github_app|github_public|glob|journal|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
 
       - id: review-form-check-test
         priority: 10
@@ -1856,7 +1856,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/review_form_check_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|\.claude/skills/[^/]+/SKILL\.md|\.claude/agents/[^/]+\.md|scripts/[^/]+_stamp\.ps1|scripts/(dev/(review_form_check_test|review_form_check)|lib/(backlog|git_sandbox|glob|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
+        files: ^(config/process\.json|\.claude/hooks/(enforce_owner_window|lib/grant_window)\.ps1|\.claude/skills/[^/]+/SKILL\.md|\.claude/agents/[^/]+\.md|scripts/[^/]+_stamp\.ps1|scripts/(dev/(review_form_check_test|review_form_check)|lib/(backlog|git_sandbox|github_app|github_public|glob|process|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity|test_common))\.ps1)$
 
       - id: sprint-end-archive-test
         priority: 10
@@ -1865,7 +1865,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_archive_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|scripts/(dev/(backlog_add|sprint_end_archive_test|sprint_end_archive)|lib/(backlog|git_sandbox|glob|journal|process|sprint_end_archive|sprint_end_common|sprint_end|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity))\.ps1)$
+        files: ^(config/process\.json|\.claude/hooks/(enforce_owner_window|lib/grant_window)\.ps1|scripts/(dev/(backlog_add|sprint_end_archive_test|sprint_end_archive)|lib/(backlog|git_sandbox|github_app|github_public|glob|journal|process|sprint_end_archive|sprint_end_common|sprint_end|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity))\.ps1)$
 
       - id: sprint-end-cleanup-test
         priority: 10
@@ -1892,7 +1892,7 @@ repos:
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/sprint_end_numbers_test.ps1
         pass_filenames: false
-        files: ^(config/process\.json|scripts/(dev/(backlog_add|sprint_end_numbers_test|sprint_end_numbers)|lib/(backlog|ci_wait|gate_timing|git_sandbox|github_app|github_public|glob|journal|owner_vermerk|process|session_role|sprint_end_common|sprint_end_data|sprint_end_measure|sprint_end_numbers|sprint_end_series|sprint_end|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity))\.ps1)$
+        files: ^(config/process\.json|\.claude/hooks/(enforce_owner_window|lib/grant_window)\.ps1|scripts/(dev/(backlog_add|sprint_end_numbers_test|sprint_end_numbers)|lib/(backlog|ci_wait|gate_timing|git_sandbox|github_app|github_public|glob|journal|owner_vermerk|process|session_role|sprint_end_common|sprint_end_data|sprint_end_measure|sprint_end_numbers|sprint_end_series|sprint_end|sprint_evidence|sprint_start|sprint_way|substrate_reservations|test_capacity))\.ps1)$
 
       - id: names-test
         priority: 10

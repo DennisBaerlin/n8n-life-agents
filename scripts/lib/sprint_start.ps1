@@ -285,6 +285,10 @@ function ConvertTo-SprintBriefText($Data) {
     if ($Data.review_point) {
         $L.Add("- Nachschau-Punkt: $($Data.review_point.work_hours) Stunden seit dem Start ohne Warten auf das Ja des Owners zum Plan oder $($Data.review_point.quota_points) Prozentpunkte Wochen-Kontingent, was zuerst kommt (Weg, Schritt 11). Start ist der Eintrag der Leitung beim Start.")
     }
+    # Briefe der Form 2 tragen kein cause und bleiben gueltig (Uebergang; Test-SprintMerge prueft Nachstellung und Fall-Beleg nur ab Form 3).
+    if ($Data.PSObject.Properties['cause']) {
+        $L.Add($(if ("$($Data.cause)" -ceq 'bug') { '- Anlass laut Leitung: Fehler (`cause: bug`). Das Paket kommt nur mit der Zeile Nachstellung weiter (Weg, Schritt 4; `scripts/dev/sprint_evidence.ps1 -Repro`).' } else { '- Anlass laut Leitung: Auftrag (`cause: task`), kein Fehler-Paket.' }))
+    }
     if ($null -eq $Data.start) {
         $L.Add('- Abzweig und eigene Container fehlen noch: Sie kommen mit `scripts/dev/sprint_slot.ps1 -Belegen`; vorher startet keine Session.')
     } else {
@@ -344,8 +348,10 @@ function Write-SprintBrief([string]$Path, $Data) {
 
 function New-SprintBrief {
     param([string]$MainRoot, [string]$SessionId, [string]$Paket, [string]$Role, [string]$WortlautFile, [string]$AufgabeFile,
-        [string[]]$Files, [string[]]$Addons, [string]$ProcessFile, [string]$RepoRoot = (Join-Path $PSScriptRoot '..\..'))
+        [string[]]$Files, [string[]]$Addons, [string]$ProcessFile, [string]$RepoRoot = (Join-Path $PSScriptRoot '..\..'), [string]$Cause)
     if ($Paket -cnotmatch '^[a-z0-9][a-z0-9-]{0,11}\z') { throw "Paket '$Paket' ungueltig: 1-12 Zeichen a-z, 0-9, Bindestrich." }
+    # Ohne -Cause entsteht noch Form 2 (Test-Helfer rufen die Bibliothek direkt); sprint_brief.ps1 verlangt -Cause. Ende: Backlog-Story "Übergang Brief Form 2 beenden".
+    if ($Cause -and $Cause -cnotin 'bug', 'task') { throw "cause '$Cause' ungueltig: bug (Fehler-Paket) oder task (Auftrag)." }
     $main = Get-SprintMainRoot $MainRoot
     $def = if ($ProcessFile) { Get-ProcessDef $ProcessFile } else { Get-ProcessDef }
     $lead = Get-SprintLeadFor $main $SessionId
@@ -369,6 +375,10 @@ function New-SprintBrief {
         files = @($fileList)
         protected_files = @($fileList | Where-Object { $_ -notmatch '[*?]' -and (Test-ProtectedPath $_ $def) })
         start = $null
+    }
+    if ($Cause) {
+        $data.version = 3
+        $data.Insert(([array]$data.Keys).IndexOf('review_point') + 1, 'cause', $Cause)
     }
     if (-not @($data.way).Count) { throw 'Ablauf-Datei ohne Schritte der Phase work.' }
     $rel = ".claude/plans/$($lead.sprint)/brief-$Paket.md"

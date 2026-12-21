@@ -27,6 +27,7 @@ Nur Richtigkeit, kein Stil.
 6. `code-check`: Streicht der Diff einen Satz, weil ein anderer Ort ihn trägt: Trägt der genannte Fundort den Satz? Die Streichung allein ist kein Fund.
 7. `code-check`: Ein neues „nie“ hält Root-`CLAUDE.md` Charta 13 ein; ein gestrichenes oder abgeschwächtes ist ein Fund, außer der Plan nennt genau diesen Satz.
 8. `code-check`: Ändert der Diff Nutzer-Text (auch `docs/releases/`), liegt im Beleg-Ordner ein Beleg `sicht-*` oder der Plan nennt ihn als ausstehend.
+9. `code-check`: Bei einem Fehler-Paket (`cause: bug` im Brief) liest er die Nachstellung (`repro.json` im Beleg-Ordner) gegen den Test: Läuft er über den genannten Eingang, trifft er den Fall, und war das Rot des roten Laufs der Fehler und kein fehlender Container? Bei jedem Beleg „Fall gelaufen“ (`testrun-*.json`) prüft er, ob der gestartete Befehl oder die Jobs des Laufs die genannte Testdatei wirklich fahren.
 
 ## Ergebnis
 

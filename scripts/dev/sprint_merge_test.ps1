@@ -132,6 +132,8 @@ try {
     Assert-That ((Test-Path -LiteralPath $body) -and ([IO.File]::ReadAllText($body, $Utf8)) -match '^Auf der Liste: 0 ' -and $r.Out.Contains("--body-file $body")) 'sauber_anfrage_text_mit_liste_null_und_body_file'
 
     Assert-That (([IO.File]::ReadAllText($body, $Utf8)) -match '(?m)^Abgelehnt aus Vorrunde: 0 ' -and $r.Out -match 'Text der Anfrage: .+\(Auf der Liste: 0 .+ \| Abgelehnt aus Vorrunde: 0 ') 'sauber_anfrage_text_nennt_vorrunde_null_auch_im_ablauf'
+    # Nachstellung und Faelle stehen im Text der Anfrage und im Ablauf, auch fuer einen Brief vor der Regel.
+    Assert-That (([IO.File]::ReadAllText($body, $Utf8)) -match '(?m)^Nachstellung: ' -and ([IO.File]::ReadAllText($body, $Utf8)) -match '(?m)^Fälle gelaufen: 0 ' -and $r.Out -match 'Text der Anfrage: .+ \| Nachstellung: .+ \| Fälle gelaufen: 0 ') 'sauber_anfrage_text_nennt_nachstellung_und_faelle'
 
     $r = Invoke-Prepare 'p1'
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'Zeile stand schon da' -and @(Get-PrepRows 'p1').Count -eq 1 -and (Get-State 'p1') -eq 'fertig') 'zweiter_aufruf_nichts_doppelt'

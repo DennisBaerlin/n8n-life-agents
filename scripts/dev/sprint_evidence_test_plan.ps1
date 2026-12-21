@@ -58,7 +58,8 @@ try {
     $r = Invoke-Cli 'sprint_approval' @('-Sprint', $S, '-Paket', 'rf', '-Plan', $sha.Substring(0, 12), '-MainRoot', $sandbox)
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'andere Fassung') 'freigabe_nur_fuer_neueste_fassung'
 
-    $wt = New-Case 'kk' @('scripts/dev/tool_*.ps1')
+    # Einzeln genannt: Das Muster scripts/dev/tool_*.ps1 koennte einen Lint anlegen (Art checker, riskant) und gaebe beim Start den vollen Weg.
+    $wt = New-Case 'kk' @($TA)
     $null = Add-Commit $wt @{ $TA = "# a2`n" }
     $null = Add-Evidence 'kk' 'code' $wt
     $r = Invoke-Cli 'sprint_way' @('-Sprint', $S, '-Paket', 'kk', '-Plan', (New-PlanFile 'Teurer Lauf.' 'etwa 2 Euro'), '-MainRoot', $sandbox)

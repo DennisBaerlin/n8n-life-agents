@@ -135,7 +135,9 @@ try {
     $wt = New-Case 'zb' @('scripts/lib/process.ps1')
     $null = Add-Commit $wt @{ 'scripts/lib/process.ps1' = "# zone2`n" }
     $null = Add-Evidence 'zb' 'code' $wt
-    $null = Save-Plan 'zb' 'Regel-Datei anpassen.'
+    # Eine Datei der Zone ist Art guard (riskant): Der Plan braucht das Ja des Owners.
+    $zbSha = Save-Plan 'zb' 'Regel-Datei anpassen.'
+    $null = Save-SprintApproval $sandbox $S 'zb' $zbSha.Substring(0, 12)
     $m = Test-Merge 'zb'
     Assert-Ok $m 'zone_im_brief'
     Assert-That (@($m.Way.Kinds.Name) -contains 'regeln') 'zone_im_brief_weg_regeln'
@@ -272,6 +274,227 @@ try {
     $null = Add-Commit $wt @{ 'scripts/build/size_budget.json' = "{`"files`":[]}`n" }
     $r = Invoke-Cli 'sprint_report' @('-Sprint', $S, '-Paket', 'gb', '-MainRoot', $sandbox) $wt
     Assert-That ($r.Code -eq 0 -and $r.Out -match 'aendert Grenzen: ja \(scripts/build/size_budget\.json\)') 'bericht_grenzen'
+
+    # --- Nachstellung und Fall gelaufen (Brief Form 3 mit cause) ---
+    # Erfundener Fall: gruen, wenn tool_a.ps1 "fix" enthaelt (Soll-Erwartung); $CaseOld haelt das alte Verhalten als gruen fest.
+    $Case = 'scripts/dev/case_test.ps1'; $Other = 'scripts/dev/second_test.ps1'; $Conv = 'scripts/dev/conversation_test.ps1'  # lint-ignore: erfundene Pfade
+    $Repeat = 'scripts/dev/tool_repeat.ps1'  # lint-ignore: erfundener Pfad
+    $CaseExpected = "`$t = [IO.File]::ReadAllText((Join-Path `$PSScriptRoot 'tool_a.ps1'))`nif (`$t -match 'fix') { 'gruen'; exit 0 }`n'`e[31mrot: Soll-Erwartung verfehlt`e[0m'`nexit 1`n"
+    $CaseExpected2 = $CaseExpected.Replace("'gruen'", "'gruen, zweite Fassung'")
+    $CaseOld = "`$t = [IO.File]::ReadAllText((Join-Path `$PSScriptRoot 'tool_a.ps1'))`nif (`$t -notmatch 'fix') { 'altes Verhalten'; exit 0 }`nexit 1`n"
+    # Fehler nur manchmal: drei Laeufe des Falls, Schwelle 1 Fehlschlag (steht im Plan), dann Ende 1.
+    $RepeatText = "`$fails = 0`nforeach (`$i in 1..3) { & (Get-Process -Id `$PID).Path -NoProfile -File (Join-Path `$PSScriptRoot 'case_test.ps1') | Out-Null; if (`$LASTEXITCODE -ne 0) { `$fails++ } }`n`"Fehlschlaege: `$fails von 3`"`nexit `$(if (`$fails -ge 1) { 1 } else { 0 })`n"
+    $Fix = @{ $TA = "# a fix`n" }
+    $CaseFiles = @('scripts/dev/tool_*.ps1', $Case)
+    # Kopie des Owner-Fenster-Hooks im Wegwerf-Repo: Sie sucht die Fenster-Datei ueber ihren eigenen Ort, also im Wegwerf-Repo;
+    # ein offenes Fenster im echten Haupt-Checkout kippt den Test nicht.
+    $HookCopy = Join-Path $sandbox '.claude\hooks\enforce_owner_window.ps1'
+    New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude\hooks\lib') | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot '..\..\.claude\hooks\enforce_owner_window.ps1') $HookCopy
+    Copy-Item (Join-Path $PSScriptRoot '..\..\.claude\hooks\lib\grant_window.ps1') (Join-Path $sandbox '.claude\hooks\lib\grant_window.ps1')
+    $GrantFile = Join-Path $sandbox '.claude\owner_grant.txt'
+    function Add-Run([string]$P, [string]$Wt, [string[]]$Files = @($Case), [string]$Script = $Case, [string[]]$RunArgs) {
+        return (Save-SprintTestRun -MainRoot $sandbox -Sprint $S -Paket $P -TestFiles $Files -RepoDir $Wt -Run $Script -RunArgs $RunArgs -HookPath $HookCopy)
+    }
+    function Get-Runs([string]$P) { return @(Get-ChildItem (Join-Path $sandbox ".claude\sprint\belege\$S\$P") -Filter 'testrun-*.json' -ErrorAction SilentlyContinue) }
+    function Save-Repro([string]$P, [string]$Text) { return (Save-SprintRepro $sandbox $S $P $Text) }
+    function New-Rest([hashtable]$Run, [object[]]$Jobs) {
+        $runJson = $Run | ConvertTo-Json -Compress
+        $jobsJson = @{ total_count = @($Jobs).Count; jobs = @($Jobs) } | ConvertTo-Json -Depth 5 -Compress
+        return { param($Uri) [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = $(if ($Uri -match '/jobs\?') { $jobsJson } else { $runJson }) } }.GetNewClosure()
+    }
+    function Add-GitHubRun([string]$P, [string]$Wt, [string]$Sha, [string]$Status = 'completed', [string]$Conclusion = 'success', [object[]]$Jobs = @(@{ name = 'db'; conclusion = 'success' })) {
+        $rest = New-Rest @{ id = 4711; name = 'free-gates'; head_sha = $Sha; status = $Status; conclusion = $Conclusion } $Jobs
+        return (Save-SprintTestRun -MainRoot $sandbox -Sprint $S -Paket $P -TestFiles @($Case) -RepoDir $Wt -GitHubRun '4711' -Rest $rest -Slug 'beispiel/repo')
+    }
+
+    # Fehler-Paket, Muster Soll-Erwartung: Fall auf dem alten Stand rot, Bau, derselbe Fall gruen.
+    $wt = New-Case 'rv' $CaseFiles -Cause 'bug'
+    $null = Add-Commit $wt @{ $Case = $CaseExpected }
+    $red = Add-Run 'rv' $wt
+    Assert-That ($red -and -not $red.ok -and $red.exit_code -eq 1 -and $red.where -ceq 'local' -and (@($red.output_tail) -join ' ') -match '^rot: Soll-Erwartung verfehlt$') 'fall_run_rot_auf_altem_stand'
+    $null = Add-Commit $wt $Fix
+    $green = Add-Run 'rv' $wt
+    Assert-That ($green.ok -and $green.exit_code -eq 0 -and @($green.files)[0].blob -ceq @($red.files)[0].blob) 'fall_run_gruen_gleicher_inhalt'
+    $null = Add-Evidence 'rv' 'code' $wt
+    Assert-Rejected (Test-Merge 'rv') 'repro' 'ohne Nachstellung' 'repro_fehler_paket_ohne_nachstellung'
+    $r = Invoke-Cli 'sprint_evidence' @('-Sprint', $S, '-Paket', 'rv', '-Repro', 'über Telegram-Nachricht: Betrag mit Komma wird erkannt', '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Code -eq 0 -and $r.Out -match 'Nachstellung festgehalten') 'repro_cli_festgehalten'
+    $before = [IO.File]::ReadAllText((Join-Path (Get-SprintPackage $sandbox $S 'rv').Dir 'repro.json'))
+    $r = Invoke-Cli 'sprint_evidence' @('-Sprint', $S, '-Paket', 'rv', '-Defer', '0123456789ab/1', '-Reason', 'x', '-Entry', 'y', '-Repro', 'über Telegram-Nachricht: anderer Fall', '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'ohne -Pruefung, -Bericht und -Defer' -and [IO.File]::ReadAllText((Join-Path (Get-SprintPackage $sandbox $S 'rv').Dir 'repro.json')) -ceq $before) 'repro_mit_defer_abgelehnt'
+    $m = Test-Merge 'rv'
+    Assert-Ok $m 'repro_rot_vor_gruen_geht_durch'
+    Assert-That (@($m.Results | Where-Object { $_.Punkt -eq 'repro' -and $_.Ok -and $_.Note -match '^Nachstellung: über Telegram' }).Count -eq 1) 'repro_punkt_nennt_satz'
+    $text = Get-SprintRequestText $m.Pk $m.Pk.Brief.start.commit $m.Head
+    Assert-That ($text -match '(?m)^Nachstellung: über Telegram-Nachricht: Betrag mit Komma wird erkannt$' -and $text -match '(?m)^Fälle gelaufen: 2 \(lokal 2, bei GitHub 0; grün 1, rot 1\)$') 'anfrage_nachstellung_und_faelle'
+    $r = Invoke-Cli 'sprint_report' @('-Sprint', $S, '-Paket', 'rv', '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Code -eq 0 -and $r.Out -match '- Nachstellung: über Telegram' -and $r.Out -match '- Fall gelaufen: rot, lokal, scripts/dev/case_test\.ps1, Ende 1, Stand [0-9a-f]{12}, Dateien scripts/dev/case_test\.ps1' -and $r.Out -match '- Fall gelaufen: grün, lokal') 'bericht_nachstellung_und_faelle'
+    $r = Invoke-Cli 'sprint_evidence' @('-Sprint', $S, '-Paket', 'rv', '-Pruefung', 'testrun', '-Bericht', (New-Report (Get-Head $wt)), '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Code -eq 1 -and $r.Out -match "Pruefung 'testrun' unbekannt") 'testrun_ist_keine_pruefung'
+    # Danach die Testdatei geaendert: Der gruene Beleg gilt nicht mehr fuer den heutigen Inhalt.
+    $null = Add-Commit $wt @{ $Case = $CaseExpected2 }
+    $null = Add-Evidence 'rv' 'code' $wt
+    Assert-Rejected (Test-Merge 'rv') 'testrun' 'kein grüner Beleg Fall gelaufen zum heutigen Inhalt: scripts/dev/case_test\.ps1' 'testrun_datei_danach_geaendert'
+    $null = Add-Run 'rv' $wt
+    Assert-Ok (Test-Merge 'rv') 'testrun_neu_gelaufen_geht_durch'
+
+    # Nur gruen (Test und Bau in einem Commit): rot vor gruen fehlt; die Ablehnung nennt den Weg.
+    $wt = New-Case 'rg' $CaseFiles -Cause 'bug'
+    $null = Add-Commit $wt (@{ $Case = $CaseExpected } + $Fix)
+    $null = Add-Run 'rg' $wt
+    $null = Add-Evidence 'rg' 'code' $wt
+    $null = Save-Repro 'rg' 'über Telegram-Nachricht: Betrag mit Komma'
+    $m = Test-Merge 'rg'
+    Assert-Rejected $m 'repro' 'ohne roten Beleg Fall gelaufen vor einem grünen.*auf dem alten Stand über -Run fahren \(rot\), die Testdatei danach nicht ändern' 'repro_nur_gruen_abgelehnt_mit_weg'
+    Assert-That (-not (Get-Fail $m 'testrun')) 'repro_nur_gruen_testrun_ok'
+
+    # Ohne Schalter: Der Fall lief nur im Arbeitsordner, ohne Beleg.
+    $wt = New-Case 'rs' $CaseFiles -Cause 'bug'
+    $null = Add-Commit $wt @{ $Case = $CaseExpected }
+    Push-Location $wt; try { & $Exe -NoProfile -File (Join-Path $wt $Case) | Out-Null } finally { Pop-Location }
+    $null = Add-Commit $wt $Fix
+    Push-Location $wt; try { & $Exe -NoProfile -File (Join-Path $wt $Case) | Out-Null } finally { Pop-Location }
+    $null = Add-Evidence 'rs' 'code' $wt
+    $null = Save-Repro 'rs' 'über Telegram-Nachricht: Betrag mit Komma'
+    $m = Test-Merge 'rs'
+    Assert-Rejected $m 'testrun' 'kein grüner Beleg' 'ohne_schalter_kein_fall_beleg'
+    Assert-Rejected $m 'repro' 'ohne roten Beleg' 'ohne_schalter_kein_rot_vor_gruen'
+    $r = Invoke-Cli 'sprint_evidence' @('-Sprint', $S, '-Paket', 'rs', '-TestFile', $Case, '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'braucht -Run' -and -not (Get-Runs 'rs').Count) 'testfile_ohne_weg_kein_beleg'
+    # Ohne Hook-Kopie (Arbeitsordner ohne .claude/hooks) startet nichts: fail-closed.
+    $r = Invoke-Cli 'sprint_evidence' @('-Sprint', $S, '-Paket', 'rs', '-TestFile', $Case, '-Run', $Case, '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Code -eq 1 -and $r.Out -match 'Hook des Owner-Fensters fehlt' -and -not (Get-Runs 'rs').Count) 'run_ohne_hook_startet_nicht'
+
+    # Rot nach gruen zaehlt nicht.
+    $wt = New-Case 'rn' $CaseFiles -Cause 'bug'
+    $null = Add-Commit $wt (@{ $Case = $CaseExpected } + $Fix)
+    $null = Add-Run 'rn' $wt
+    $null = Add-Commit $wt @{ $TA = "# a kaputt`n" }
+    $red = Add-Run 'rn' $wt
+    $null = Add-Evidence 'rn' 'code' $wt
+    $null = Save-Repro 'rn' 'über Telegram-Nachricht: Betrag mit Komma'
+    Assert-That (-not $red.ok) 'rot_nach_gruen_lauf_rot'
+    Assert-Rejected (Test-Merge 'rn') 'repro' 'ohne roten Beleg' 'rot_nach_gruen_zaehlt_nicht'
+
+    # Rot und gruen mit verschiedenem Inhalt der Testdatei zaehlen nicht.
+    $wt = New-Case 'rd' $CaseFiles -Cause 'bug'
+    $null = Add-Commit $wt @{ $Case = $CaseExpected }
+    $null = Add-Run 'rd' $wt
+    $null = Add-Commit $wt (@{ $Case = $CaseExpected2 } + $Fix)
+    $null = Add-Run 'rd' $wt
+    $null = Add-Evidence 'rd' 'code' $wt
+    $null = Save-Repro 'rd' 'über Telegram-Nachricht: Betrag mit Komma'
+    Assert-Rejected (Test-Merge 'rd') 'repro' 'ohne roten Beleg' 'rot_gruen_anderer_inhalt_zaehlt_nicht'
+
+    # Gegenstueck zum Muster: altes Verhalten als gruen festgehalten, danach umgeschrieben.
+    $wt = New-Case 'ro' $CaseFiles -Cause 'bug'
+    $null = Add-Commit $wt @{ $Case = $CaseOld }
+    $old = Add-Run 'ro' $wt
+    $null = Add-Commit $wt (@{ $Case = $CaseExpected } + $Fix)
+    $null = Add-Run 'ro' $wt
+    $null = Add-Evidence 'ro' 'code' $wt
+    $null = Save-Repro 'ro' 'über Telegram-Nachricht: Betrag mit Komma'
+    Assert-That ($old.ok) 'altes_verhalten_lauf_gruen'
+    Assert-Rejected (Test-Merge 'ro') 'repro' 'Soll-Erwartung schreiben und committen, auf dem alten Stand über -Run fahren' 'altes_verhalten_umgeschrieben_abgelehnt_mit_weg'
+
+    # Fehler nur manchmal: Lauf mit Wiederholungen, Schwelle erreicht -> rot; nach dem Bau gruen.
+    $wt = New-Case 'rw' $CaseFiles -Cause 'bug'
+    $null = Add-Commit $wt @{ $Case = $CaseExpected; $Repeat = $RepeatText }
+    $red = Add-Run 'rw' $wt @($Case) $Repeat
+    $null = Add-Commit $wt $Fix
+    $green = Add-Run 'rw' $wt @($Case) $Repeat
+    $null = Add-Evidence 'rw' 'code' $wt
+    $null = Save-Repro 'rw' 'über Telegram-Nachricht: Betrag mit Komma, Fehler nur manchmal'
+    Assert-That (-not $red.ok -and $green.ok -and (@($red.output_tail) -join ' ') -match 'Fehlschlaege: 3 von 3') 'wiederholung_rot_dann_gruen'
+    Assert-Ok (Test-Merge 'rw') 'wiederholung_geht_durch'
+
+    # Nur ein roter Lauf; ein Lauf, der eine andere Testdatei nennt.
+    $wt = New-Case 'ro2' @('scripts/dev/tool_*.ps1', $Case, $Other) -Cause 'task'
+    $null = Add-Commit $wt @{ $Case = $CaseExpected; $Other = "'zweiter Fall'`n" }
+    $null = Add-Run 'ro2' $wt
+    $null = Add-Evidence 'ro2' 'code' $wt
+    $m = Test-Merge 'ro2'
+    Assert-Rejected $m 'testrun' 'kein grüner Beleg.*scripts/dev/case_test\.ps1' 'nur_roter_lauf_abgelehnt'
+    Assert-That ((Get-Fail $m 'testrun').Grund -match 'second_test') 'geaenderte_testdatei_ohne_beleg_abgelehnt'
+    Assert-That (-not @($m.Results | Where-Object { $_.Punkt -eq 'repro' }).Count) 'auftrag_kein_punkt_repro'
+    Assert-That ((Get-SprintRequestText $m.Pk $m.Pk.Brief.start.commit $m.Head) -match '(?m)^Nachstellung: kein Fehler-Paket laut Brief \(cause: task\)$') 'auftrag_anfrage_kein_fehler_paket'
+    Assert-Throws { Save-Repro 'ro2' 'über Telegram-Nachricht: x' } 'kein Fehler-Paket' 'auftrag_repro_abgelehnt'
+    $null = Add-Run 'ro2' $wt @($Other) $Other
+    Assert-That ((Get-Fail (Test-Merge 'ro2') 'testrun').Grund -match 'case_test' -and (Get-Fail (Test-Merge 'ro2') 'testrun').Grund -notmatch 'second_test') 'lauf_anderer_testdatei_deckt_nicht'
+    Assert-Throws { Add-Run 'ro2' $wt @($TA) } 'Keine Fall-Datei' 'testfile_keine_fall_datei'
+    Write-Into $wt @{ $TB = "# ungespeichert`n" }
+    Assert-Throws { Add-Run 'ro2' $wt } 'nicht sauber' 'run_arbeitsordner_schmutzig'
+    Invoke-SandboxGit @('checkout', '--', $TB) -Dir $wt
+
+    # Nachstellung: Form des Satzes.
+    $wt = New-Case 'rf' $CaseFiles -Cause 'bug'
+    Assert-Throws { Save-Repro 'rf' 'nicht nachgestellt' } 'keinen Auslöser' 'repro_nicht_nachgestellt_ohne_ausloeser'
+    Assert-Throws { Save-Repro 'rf' "über Telegram-Nachricht: Betrag`nzweite Zeile" } 'eine[rm]? Zeile' 'repro_mehrzeilig'
+    Assert-Throws { Save-Repro 'rf' 'über Telegram-Nachricht: Betrag | Rest' } 'ohne \|' 'repro_mit_trenner'
+    Assert-Throws { Save-Repro 'rf' ('über Telegram-Nachricht: ' + ('x' * 200)) } 'höchstens 200' 'repro_zu_lang'
+    Assert-Throws { Save-Repro 'rf' 'Telegram-Nachricht mit Komma' } 'keine der zwei Formen' 'repro_ohne_form'
+    Assert-That (-not (Test-Path -LiteralPath (Join-Path $sandbox ".claude\sprint\belege\$S\rf\repro.json"))) 'repro_form_nichts_festgehalten'
+    $rp = Save-Repro 'rf' 'nicht nachgestellt; neu lesen bei: der nächsten Meldung eines Nutzers'
+    Assert-That ($rp.form -ceq 'none') 'repro_nicht_nachgestellt_mit_ausloeser'
+    Assert-Ok (Test-Merge 'rf') 'repro_nicht_nachgestellt_ohne_fall_geht_durch'
+
+    # Owner-Fenster: -RunArgs '-Real' versteckt den bezahlten Modus nicht; mit offenem Fenster der Kopie laeuft es.
+    $wt = New-Case 'ow' @('scripts/dev/tool_*.ps1', $Conv) -Cause 'task'
+    $marker = Join-Path $root 'conv-marker.txt'
+    $null = Add-Commit $wt @{ $Conv = "param([switch]`$Real)`n[IO.File]::WriteAllText(`$env:FALL_MARKER, `"real=`$Real`")`n'gelaufen'`n" }
+    $env:FALL_MARKER = $marker
+    try {
+        Remove-Item -LiteralPath $GrantFile -Force -ErrorAction SilentlyContinue
+        Assert-Throws { Add-Run 'ow' $wt @($Conv) $Conv @('-Real') } 'nicht zu: .*owner-gegatet' 'fenster_zu_real_startet_nicht'
+        Assert-That (-not (Test-Path -LiteralPath $marker) -and -not (Get-Runs 'ow').Count) 'fenster_zu_nichts_gelaufen_kein_beleg'
+        $free = Add-Run 'ow' $wt @($Conv) $Conv
+        Assert-That ($free.ok -and [IO.File]::ReadAllText($marker) -ceq 'real=False') 'fenster_zu_gratis_lauf_frei'
+        [IO.File]::WriteAllText($GrantFile, [datetime]::UtcNow.AddMinutes(5).ToString('o'))
+        $paid = Add-Run 'ow' $wt @($Conv) $Conv @('-Real')
+        Assert-That ($paid.ok -and $paid.command -ceq "$Conv -Real" -and [IO.File]::ReadAllText($marker) -ceq 'real=True') 'fenster_offen_real_laeuft'
+    } finally {
+        Remove-Item -LiteralPath $GrantFile -Force -ErrorAction SilentlyContinue
+        Remove-Item Env:FALL_MARKER -ErrorAction SilentlyContinue
+    }
+
+    # Lauf bei GitHub, Antworten nachgestellt (-Rest).
+    $wt = New-Case 'gh' $CaseFiles -Cause 'task'
+    $ghHead = Add-Commit $wt (@{ $Case = $CaseExpected } + $Fix)
+    $g = Add-GitHubRun 'gh' $wt $ghHead -Jobs @(@{ name = 'db'; conclusion = 'success' }, @{ name = 'genericity'; conclusion = 'skipped' })
+    Assert-That ($g.ok -and $g.where -ceq 'github' -and $g.run_id -eq 4711 -and @($g.skipped_jobs) -contains 'genericity' -and $g.stand -ceq $ghHead) 'github_lauf_gruen_mit_uebersprungenem_job'
+    $null = Add-Evidence 'gh' 'code' $wt
+    $m = Test-Merge 'gh'
+    Assert-Ok $m 'github_lauf_deckt_testdatei'
+    Assert-That ((Get-SprintRequestText $m.Pk $m.Pk.Brief.start.commit $m.Head) -match '(?m)^Fälle gelaufen: 1 \(lokal 0, bei GitHub 1; grün 1, rot 0\)$') 'github_lauf_in_der_anfrage'
+    $r = Invoke-Cli 'sprint_report' @('-Sprint', $S, '-Paket', 'gh', '-MainRoot', $sandbox) $wt
+    Assert-That ($r.Out -match '- Fall gelaufen: grün, bei GitHub, Lauf 4711 \(free-gates\), übersprungen: genericity') 'github_lauf_im_bericht'
+    Assert-Throws { Add-GitHubRun 'gh' $wt $rootCommit } 'liegt nicht im Zweig' 'github_kopf_ausserhalb'
+    Assert-Throws { Add-GitHubRun 'gh' $wt $ghHead -Status 'in_progress' -Conclusion '' } 'noch nicht fertig' 'github_lauf_nicht_fertig'
+    $bad = Add-GitHubRun 'gh' $wt $ghHead -Conclusion 'failure' -Jobs @(@{ name = 'db'; conclusion = 'failure' }, @{ name = 'lint'; conclusion = 'success' })
+    Assert-That (-not $bad.ok -and @($bad.red_jobs) -contains 'db') 'github_job_rot_macht_rot'
+    Assert-That (@(Get-Runs 'gh').Count -eq 2) 'github_nur_gelesene_laeufe_festgehalten'
+
+    $wt = New-Case 'gw' @($Case, '.github/workflows/demo.yml') -Cause 'task'
+    $gwHead = Add-Commit $wt @{ $Case = $CaseExpected; '.github/workflows/demo.yml' = "name: demo`n" }
+    Assert-Throws { Add-GitHubRun 'gw' $wt $gwHead } 'ändert bis zum Kopf des Laufs die Abläufe' 'github_zweig_mit_ablauf_aenderung'
+
+    # Brief vor der Regel (Form 2): Punkte OK mit Vermerk; geloeschte Testdatei braucht keinen Beleg.
+    $wt = New-Case 'f2' $CaseFiles
+    $null = Add-Commit $wt @{ $Case = $CaseExpected }
+    $null = Add-Evidence 'f2' 'code' $wt
+    $m = Test-Merge 'f2'
+    Assert-Ok $m 'form_2_ohne_fall_beleg_geht_durch'
+    Assert-That (@($m.Results | Where-Object { $_.Punkt -in 'repro', 'testrun' -and $_.Ok -and $_.Note -match 'Brief vor der Regel' }).Count -eq 2) 'form_2_vermerk_brief_vor_der_regel'
+    Write-Into $sandbox @{ $Other = "'alter Fall'`n" }
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'alter fall')
+    $wt = New-Case 'dl' @('scripts/dev/tool_*.ps1', $Other) -Cause 'task'
+    Remove-Item -LiteralPath (Join-Path $wt $Other)
+    Invoke-SandboxGit @('add', '-A') -Dir $wt; Invoke-SandboxGit @('commit', '-q', '-m', 'fall weg') -Dir $wt
+    $null = Add-Evidence 'dl' 'code' $wt
+    $m = Test-Merge 'dl'
+    Assert-Ok $m 'geloeschte_testdatei_braucht_keinen_beleg'
+    Assert-That (@($m.Changed | Where-Object { $_.Status -eq 'D' -and $_.Path -ceq $Other }).Count -eq 1) 'geloeschte_testdatei_im_zweig'
 } finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }

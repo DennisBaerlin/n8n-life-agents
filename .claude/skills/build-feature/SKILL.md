@@ -48,7 +48,12 @@ Im Arbeitspaket geht der Plan nur über `sprint_way.ps1 -Plan` (kein Plan-Modus,
 ## 3. Bauen
 
 - **TDD Red:** neue oder geänderte `fn_*` → `tests/db/<pkg>/test_fn_*.sql` zuerst; Inner Loop `db_apply` → `db_test.ps1 -Filter '*<subject>*'`.
-- **Nachweis eines Fixes = der echte Weg:** Der rote Test läuft über den Weg, auf dem der Fehler passiert ist (Antwort an den Nutzer → E2E-/Golden-Case mit Bewerter), und ein Gegenlauf auf dem alten Stand muss rot sein. Eine erweiterte Attrappe (`tests/mock_*`) beweist nur die Attrappe; sie zählt allein dort, wo der echte Weg im Test nicht erreichbar ist, und das steht dann im Plan.
+- **Nachweis eines Fixes** (Regel: `work.4`; der Brief sagt mit `cause: bug`, dass das Paket einen Fehler behebt):
+  - Der Fall läuft über den echten Eingang, auf dem der Fehler passiert ist (Antwort an den Nutzer → E2E-/Golden-Case mit Bewerter).
+  - Den Fall gleich mit der Soll-Erwartung schreiben, committen und auf dem alten Stand fahren: Dort ist er rot. Danach bleibt die Testdatei unverändert, der Bau macht ihn grün. Ein Fall, der erst das alte Verhalten als grün festhält und danach umgeschrieben wird, zählt nicht: Rot und grün hätten verschiedenen Inhalt.
+  - Ein Fehler, der nur manchmal auftritt: Als Rot zählt ein Lauf mit Wiederholungen. Zahl und Schwelle stehen vorher im Plan, der Befehl endet rot, sobald die Schwelle erreicht ist.
+  - Rot und grün laufen über `.\scripts\dev\sprint_evidence.ps1 -Sprint <s> -Paket <p> -TestFile <testdatei> -Run <skript.ps1> [-RunArgs ...]` oder `-GitHubRun <id>`; ein Lauf ohne diesen Schalter hinterlässt keinen Beleg.
+  - Die Zeile dazu: `.\scripts\dev\sprint_evidence.ps1 -Sprint <s> -Paket <p> -Repro 'über <Eingang>: <Fall>'`. Ist der echte Eingang im Test nicht erreichbar, heißt sie `'nicht nachgestellt; neu lesen bei: <Auslöser>'`; eine Attrappe zählt dann nicht als Nachstellung.
 - **Build & Deploy:** `build.ps1` → Stickies gegen den neuen Graphen gegenlesen. Den kalten Nachweis für einen geänderten Install-Kern liefert `genericity` (`scripts/CLAUDE.md` *Schnappschuss vs. kalt*). LLM-Suiten nur im Owner-Fenster, sonst das exakte Kommando empfehlen.
 - **Doku:** `CLAUDE.md`-Familie nur Deltas; nutzer-sichtbare Änderung ⟹ zusätzlich `/build-docs`.
 

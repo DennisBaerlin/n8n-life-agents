@@ -19,7 +19,7 @@ Der Brief nennt Abzweig, Container, Dateien, Weg-Skill und Zusätze; der Weg-Ski
 
 ## Fertig melden
 
-1. Committet auf dem eigenen Zweig, Belege der Prüfungen geschrieben.
+1. Committet auf dem eigenen Zweig, Belege der Prüfungen geschrieben. Je neue oder geänderte Testdatei ein Beleg „Fall gelaufen“ zu ihrem heutigen Inhalt (`.\scripts\dev\sprint_evidence.ps1 -Sprint s<n> -Paket <p> -TestFile <datei> -Run <skript.ps1>`), bei einem Fehler-Paket dazu die Zeile `-Repro`. Braucht ein Fall den Test-Verbund: im Owner-Fenster oder als Lauf bei GitHub, den die Leitung startet (`-GitHubRun <id>`).
 2. `/privacy-review` über den eigenen Zweig, Stempel setzen; jeder weitere Commit braucht einen neuen Stempel.
 3. Bericht: `.\scripts\dev\sprint_report.ps1 -Sprint s<n> -Paket <p> [-Offen <datei>]`, die Ausgabe per `SendMessage` an die Leitung.
 4. Eigene Container abbauen; den Arbeitsordner räumt die Leitung am Sprint-Ende.

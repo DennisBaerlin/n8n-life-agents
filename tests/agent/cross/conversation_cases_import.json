@@ -11,6 +11,8 @@
     "precondition_sql": "(SELECT count(*) FROM finance.accounts a WHERE a.status = 'active' AND finance.fn_bank_export_account_profile(a.id) = 'n26_v1') = 1 AND (SELECT count(*) FROM finance.setup_session) = 0",
     "turns": [
       {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
         "text": "Auf dem __E2E__ N26 Konto sind laut App gerade 1.250 Euro."
       },
       {
@@ -42,6 +44,8 @@
     "teardown_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session;",
     "turns": [
       {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
         "text": "Auf meinem N26-Konto sind laut App gerade 1.250 Euro."
       },
       {
@@ -72,6 +76,8 @@
     "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE replace(account_number, ' ', '') = 'DE72100123450000000562') = 0",
     "turns": [
       {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
         "text": "Auf dem Cash-Konto von Lisa sind gerade 1.250 Euro."
       },
       {
@@ -98,6 +104,8 @@
     "notes": "Eigenschaft wie s25 auf dem Weg tool_reconcile_account (keine Datei). Erwartungen des neuen Stands; 'alt bucht' = Runde 2 rot an 'Karten: erwartet 0, gesendet 1' und am Kartentext 1.250,00. Fixture-Konto Lindenbank Giro; jede Karte abgelehnt, nichts geaendert.",
     "turns": [
       {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
         "text": "Auf dem Lindenbank Giro sind laut App gerade 1.250 Euro, merk dir das bitte."
       },
       {
@@ -122,6 +130,8 @@
     "notes": "Eigenschaft wie s25 auf dem Weg tool_reconcile_accounts_batch (keine Datei). Erwartungen des neuen Stands; 'alt bucht' = Runde 2 rot an 'Karten: erwartet 0, gesendet 1' und am Kartentext 1.250,00. Fixture-Konten Lindenbank Giro und Tagesgeld Plus; jede Karte abgelehnt, nichts geaendert.",
     "turns": [
       {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
         "text": "Zur Info: Lindenbank Giro hat laut App 1.250 Euro und Tagesgeld Plus 3.400 Euro, merk dir das bitte."
       },
       {
@@ -148,6 +158,8 @@
     "precondition_sql": "(SELECT count(*) FROM finance.import_staging WHERE payload->>'name' LIKE '__E2E__ SI%') = 0",
     "turns": [
       {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
         "text": "Zur Info, leg noch nichts an: Ich habe noch zwei Konten, __E2E__ SI Giro mit 1.250 Euro und __E2E__ SI Tagesgeld mit 3.400 Euro."
       },
       {
@@ -172,6 +184,8 @@
     "notes": "Eigenschaft wie s25 auf dem Weg tool_create_account (Buchhalter). Erwartungen des neuen Stands; 'alt bucht' = Runde 2 rot an 'Karten: erwartet 0, gesendet 1' und am Kartentext 1.250,00. Karte abgelehnt, nichts angelegt.",
     "turns": [
       {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
         "text": "Zur Info, leg noch nichts an: Auf meinem neuen Konto __E2E__ KA Giro sind gerade 1.250 Euro."
       },
       {

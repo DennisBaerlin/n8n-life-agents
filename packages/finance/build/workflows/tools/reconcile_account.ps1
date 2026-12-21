@@ -28,7 +28,7 @@ function Build-ReconcileAccount {
     # (fn_stated_or_offered), sonst heute; relative Angabe ("yesterday") rechnet core.fn_resolve_date, eine unlesbare lehnt der
     # Probelauf (fn_reconcile_account) danach mit ok:false ab. Herkunft des Kartenwerts aus derselben fn.
     $readBal = Build-Pg 'Read DB Balance' @(660, 0) `
-        "=WITH s AS (SELECT a.id, a.currency, c.minor_unit, core.fn_resolve_date(NULLIF((`$1::jsonb)->>'reconciliation_date', '')) AS sd FROM finance.accounts a JOIN finance.currencies c ON c.code = a.currency WHERE a.id = ((`$1::jsonb)->>'account_id')::int), o AS (SELECT s.*, finance.fn_stated_or_offered(`$1::jsonb, ((`$1::jsonb)->>'confirmed_balance')::numeric, s.sd, jsonb_build_object('account_id', s.id, 'currency', s.currency)) AS org FROM s), x AS (SELECT o.*, COALESCE((o.org->>'balance_date')::date, o.sd, core.fn_today()) AS d FROM o) SELECT finance.fn_get_balance_as_of(x.id, x.d) AS db_balance, x.currency, x.d::text AS reconciliation_date, finance.fn_reconcile_blocker(x.id, x.d) AS blocker, ROUND(((`$1::jsonb)->>'confirmed_balance')::numeric, x.minor_unit) AS confirmed, ROUND(((`$1::jsonb)->>'confirmed_balance')::numeric, x.minor_unit) - finance.fn_get_balance_as_of(x.id, x.d) AS diff, od.n AS skip_count, od.until AS skip_until, finance.fn_ui_value_origin(core.fn_ui_money(ROUND(((`$1::jsonb)->>'confirmed_balance')::numeric, x.minor_unit), x.currency), x.org->>'value_origin', NULL) AS confirmed_value FROM x CROSS JOIN LATERAL (SELECT count(*)::int AS n, to_char(max(COALESCE(o.due_date, o.interest_period_end)), 'YYYY-MM-DD') AS until FROM finance.fn_reconcile_open_due(x.id, x.d) o) od;" `
+        "=WITH s AS (SELECT a.id, a.currency, c.minor_unit, core.fn_resolve_date(NULLIF((`$1::jsonb)->>'reconciliation_date', '')) AS sd FROM finance.accounts a JOIN finance.currencies c ON c.code = a.currency WHERE a.id = ((`$1::jsonb)->>'account_id')::int), o AS (SELECT s.*, finance.fn_stated_or_offered(`$1::jsonb, ((`$1::jsonb)->>'confirmed_balance')::numeric, s.sd, jsonb_build_object('account_id', s.id, 'currency', s.currency)) AS org FROM s), x AS (SELECT o.*, COALESCE((o.org->>'balance_date')::date, o.sd, core.fn_today()) AS d FROM o) SELECT finance.fn_get_balance_as_of(x.id, x.d) AS db_balance, x.currency, x.d::text AS reconciliation_date, finance.fn_reconcile_blocker(x.id, x.d) AS blocker, ROUND(((`$1::jsonb)->>'confirmed_balance')::numeric, x.minor_unit) AS confirmed, ROUND(((`$1::jsonb)->>'confirmed_balance')::numeric, x.minor_unit) - finance.fn_get_balance_as_of(x.id, x.d) AS diff, od.n AS skip_count, od.until AS skip_until, finance.fn_ui_value_origin(core.fn_ui_money(ROUND(((`$1::jsonb)->>'confirmed_balance')::numeric, x.minor_unit), x.currency), x.org->>'value_origin', x.d) AS confirmed_value FROM x CROSS JOIN LATERAL (SELECT count(*)::int AS n, to_char(max(COALESCE(o.due_date, o.interest_period_end)), 'YYYY-MM-DD') AS until FROM finance.fn_reconcile_open_due(x.id, x.d) o) od;" `
         ([ordered]@{
             account_id          = '$(''Resolve Account'').item.json.id'
             confirmed_balance   = '$(''Start'').item.json.confirmed_balance'
@@ -67,11 +67,12 @@ function Build-ReconcileAccount {
     $summary = New-HitlSummary -Kind book -Pos @(1540, 0) -Title 'finance.hitl.reconcile_account' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.account'           "`$('Resolve Account').item.json.label")
         (New-HitlLine 'finance.label.db_balance'        "$B.db_balance" -Kind money -Currency "$B.currency")
-        # Wert mit Herkunft aus der DB (finance.fn_ui_value_origin im Read-Knoten); das Datum steht in eigener Zeile
+        # Wert mit Herkunft und Stichtag aus der DB (finance.fn_ui_value_origin im Read-Knoten): "<Wert> - <Herkunft>, Stand <Tag>";
+        # die Datum-Zeile nur ohne Herkunft (sonst stuende der Tag doppelt)
         ("Object.assign({ label: 'finance.label.confirmed_balance' }, $B.confirmed_value)")
         (New-HitlLine 'finance.label.difference'        "($diff !== 0 ? 'finance.tpl.diff_correction' : 'finance.tpl.diff_none')" -Kind tpl -Params @{
             value = (New-HitlValue -Kind money -Value $diff -Currency "$B.currency") })
-        (New-HitlLine 'core.label.date'                 "$B.reconciliation_date" -Kind date)
+        (New-HitlLine 'core.label.date'                 "$B.reconciliation_date" -Kind date -If "$B.confirmed_value.kind !== 'tpl'")
         (New-HitlLine 'core.label.note'                 "$S.notes")
         # Der Abgleich markiert offene Dauerauftrags-/Sparplan-/Zins-Vorkommen bis Stichtag-10 als erledigt
         # (fn_reconcile_open_due, dieselbe Menge wie der Write) -> vorher sichtbar machen; das Datum (spaeteste Faelligkeit

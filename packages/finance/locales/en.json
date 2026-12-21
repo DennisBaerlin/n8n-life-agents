@@ -1585,7 +1585,7 @@
   "finance.note.manual_rate_far_down": "Your price for {name} is {pct} % below the last price from {date}. Is the number right? Then tap “Change” so I save it, otherwise send me the correct one.",
   "finance.tpl.value_origin": "{value} – {origin}, as of {date}",
   "finance.tpl.value_origin_plain": "{value} – {origin}",
-  "finance.enum.value_origin.message": "from your message",
-  "finance.enum.value_origin.file": "from the file",
-  "finance.enum.value_origin.statement": "from the bank statement"
+  "finance.enum.value_origin.message": "stated in the message",
+  "finance.enum.value_origin.file": "per the file",
+  "finance.enum.value_origin.statement": "per the bank statement"
 }

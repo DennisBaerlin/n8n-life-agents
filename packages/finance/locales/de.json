@@ -1585,7 +1585,7 @@
   "finance.note.manual_rate_far_down": "Dein Kurs für {name} liegt {pct} % unter dem letzten Kurs vom {date}. Stimmt die Zahl? Dann tippe auf „Ändern“, damit ich ihn übernehme, sonst schreib mir den richtigen.",
   "finance.tpl.value_origin": "{value} – {origin}, Stand {date}",
   "finance.tpl.value_origin_plain": "{value} – {origin}",
-  "finance.enum.value_origin.message": "aus deiner Nachricht",
-  "finance.enum.value_origin.file": "aus der Datei",
-  "finance.enum.value_origin.statement": "aus dem Kontoauszug"
+  "finance.enum.value_origin.message": "in der Nachricht genannt",
+  "finance.enum.value_origin.file": "laut Datei",
+  "finance.enum.value_origin.statement": "laut Kontoauszug"
 }

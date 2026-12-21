@@ -50,7 +50,7 @@ try {
                 if ($ms -ge $shape.start_ms - 1000 -and $ms -le $shape.end_ms + 2000) { $r }
             })
         $lines += @($rows | ForEach-Object { Format-UsageShapeRow $_ })
-        $lines += "class=$(Get-RouterFailClass $rows)"
+        $lines += "class=$(Get-RouterFailClass $rows -Symptom (Get-RouterFailSymptom $shape))"
     }
     $lines
     exit 0

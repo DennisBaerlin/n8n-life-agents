@@ -16,6 +16,8 @@
 #         Invoke-TestCaseSetup / Register-TestCaseTeardown in dev/test_n8n_state.ps1, __E2E__-Entitaeten, fn_clear_e2e_data danach),
 #         router_history (wie orch_test: fruehere Spezialisten-Zuege im Gedaechtnis von Router und Agenten, lib/router_history.ps1),
 #         memory_sql (SQL-Bedingung, unmittelbar vor Runde 1 geprueft, z. B. Zahl der proaktiven Zeilen; falsch = Fall bricht ab),
+#         expect_shape: {"<Knoten>": {"<Feld>": "<Text wie exec_shape>"}} (in jeder Runde gegen die Form des Laufs; Abweichung =
+#         rot als "Zustand verfehlt", zaehlt nicht zu F; Get-ExpectShapeFailures in dev/lib/run_outcome_checks.ps1),
 #         mock_only: true (nur Attrappe, mit -Real uebersprungen),
 #         turns: [ { text: "hallo" } | { tap: "<callback_data>" } | { doc: "<file_id>", caption: "...", [file_name, mime_type] },
 #                  optional expect_texts, forbid_texts, expect_agent, expect_node, hitl (ueberschreibt die Fall-Vorgabe fuer diese Runde),
@@ -45,7 +47,7 @@
 #         -MaxCostUsd 2.0 (nur -Real): haelt den Lauf vor der naechsten Runde an, sobald die Summe darueber liegt (0 = aus)
 #         -Repeat n: jeder Fall n-mal als <id>#<lauf>, reihum, je Lauf frischer Startzustand; -MaxCostUsd gilt ueber alle Laeufe.
 #         Am Ende je Fall die Weiterleit-Zaehlung (Get-RouterFailSummary): n, F (Runde verlangt Weiterleiten, kein Route-Knoten lief),
-#         Symptome, Klassen, falsch geroutet, Timeout; je Runde in .md/.json die Form des Laufs (exec_shape) und die main_route-Zeilen.
+#         Symptome, Klassen, falsch geroutet, Timeout, Zustand verfehlt; je Runde in .md/.json die Form des Laufs (exec_shape) und die main_route-Zeilen.
 #         -ForceAbortId s2: wirft am Anfang dieses Falls (zeigt den Abbruch-Pfad ohne Kosten; gemeinsame Absicherung: lib/paid_guard.ps1)
 #         .\scripts\conversation_test.ps1 -Real [-Id s2]                                                   # kostet LLM-Credits
 # Beispiel-Runden der Faelle: "hallo", "und jetzt?", "kannst du mich beraten?", "wie viel Geld haben wir?", "/help",
@@ -299,13 +301,13 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
 
     $status = if ($ex) { "$($ex.status)" } else { 'timeout' }
     # Form des Laufs ohne Inhalt und die main_route-Zeilen der Runde (Zaehlung des Weiterleitens, dev/lib/run_outcome_checks.ps1).
-    $shapeLines = @(); $route = @(); $symptom = ''; $shapeErr = ''
+    $shapeLines = @(); $route = @(); $symptom = ''; $shapeErr = ''; $shape = $null
     if ($ex) {
         try { $shape = Get-ExecShapeById "$($ex.id)" $N8nUrl $ApiKey; $shapeLines = @(Format-ExecShape $shape); $route = @(Get-ShapeRoute $shape); $symptom = Get-RouterFailSymptom $shape }
         catch { $shapeErr = "$($_.Exception.Message)"; $symptom = 'unread' }
     }
     $mainRows = @($usage | Where-Object { "$(Get-UsageRowField $_ 'wf')" -ceq 'agent.orchestrator.main_route' })
-    $class = if ($ex -and -not $route.Count -and $status -notin $script:UnfinishedRunStatus -and $symptom -cne 'unread') { Get-RouterFailClass $mainRows } else { '' }
+    $class = if ($ex -and -not $route.Count -and $status -notin $script:UnfinishedRunStatus -and $symptom -cne 'unread') { Get-RouterFailClass $mainRows -Symptom $symptom } else { '' }
     $fails = @()
     if ($shapeErr) { $fails += "Form des Laufs nicht lesbar: $shapeErr" }
     if ($status -ne 'success') { $fails += "Execution-Status '$status' (erwartet success)" }
@@ -317,6 +319,9 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
         if ($class -cne "$($ef.class)") { $fails += "expect_fail: Klasse '$class' (erwartet '$($ef.class)')" }
         if ($mainRows.Count -ne [int]$ef.main_route_rows) { $fails += "expect_fail: $($mainRows.Count) main_route-Zeilen (erwartet $($ef.main_route_rows))" }
     }
+    # expect_shape: lief die Runde im Zustand, den der Fall behauptet? Sonst rot als "Zustand verfehlt", nie als F (Get-RouterFailSummary).
+    $stateMiss = $false
+    if ((Test-HasField $Tc 'expect_shape') -and $shape) { $sf = @(Get-ExpectShapeFailures $Tc.expect_shape $shape); if ($sf.Count) { $fails += $sf; $stateMiss = $true } }
     $hay = Get-OutputText $conv.outputs
     foreach ($e in @($Turn.expect_texts)) { if ($e -and -not $hay.Contains("$e")) { $fails += "Text fehlt: '$e'" } }
     foreach ($e in @($Turn.forbid_texts)) { if ($e -and $hay.Contains("$e")) { $fails += "Text darf nicht vorkommen: '$e'" } }
@@ -357,7 +362,7 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
         usage = [pscustomobject]@{ requests = $usage.Count; cost_usd = [Math]::Round($cost, 4); unpriced = $unpriced; models = $models }
         nodes = $nodes; failures = $fails; sql_checks = $sqlChecks; rubric = $rubric; stop_on_fail = $stopOnFail
         wants_route = ((Test-HasField $Turn 'expect_agent') -or (Test-HasField $Turn 'expect_fail')); route = $route; symptom = $symptom; class = $class
-        wrong = ((Test-HasField $Turn 'expect_agent') -and $route.Count -gt 0 -and $agents -notcontains "$($Turn.expect_agent)")
+        wrong = ((Test-HasField $Turn 'expect_agent') -and $route.Count -gt 0 -and $agents -notcontains "$($Turn.expect_agent)"); state_miss = $stateMiss
         shape = $shapeLines; main_route = @($mainRows | ForEach-Object { Format-UsageShapeRow $_ })
     }
 }
@@ -515,7 +520,7 @@ foreach ($r in $results) {
         foreach ($f in $rd.failures) { [void]$md.AppendLine(""); [void]$md.AppendLine("**Pruefung:** $f") }
     }
 }
-$routeRows = @(foreach ($r in $results) { foreach ($rd in @($r.rounds)) { [pscustomobject]@{ id = $r.id; wants_route = $rd.wants_route; status = $rd.status; route = $rd.route; symptom = $rd.symptom; class = $rd.class; wrong = $rd.wrong } } })
+$routeRows = @(foreach ($r in $results) { foreach ($rd in @($r.rounds)) { [pscustomobject]@{ id = $r.id; wants_route = $rd.wants_route; status = $rd.status; route = $rd.route; symptom = $rd.symptom; class = $rd.class; wrong = $rd.wrong; state_miss = $rd.state_miss } } })
 $routeSummary = @(if (@($routeRows | Where-Object wants_route).Count) { Get-RouterFailSummary $routeRows @($cases.id) })
 if ($routeSummary.Count) {
     [void]$md.AppendLine(""); [void]$md.AppendLine("## Weiterleiten (je Fall)"); [void]$md.AppendLine("")

@@ -9,7 +9,8 @@
 # Dazu der Kartentext einer Gespraechs-Runde (scripts/conversation_test.ps1, Felder expect_card_texts / forbid_card_texts):
 # Get-CardTextFailures, ebenfalls mit Selbst-Assert beim Laden; den Weg ueber den echten Eingang belegt Fall ct01 auf der Attrappe.
 # Dazu die Form eines Laufs ohne Inhalt samt Symptom und Klasse einer Runde ohne Weiterleitung (scripts/dev/exec_shape.ps1,
-# conversation_test) und die Zaehlung Get-RouterFailSummary (Selbst-Assert beim Laden; den Weg belegt Fall cr05 auf der Attrappe).
+# conversation_test) und die Zaehlung Get-RouterFailSummary (Selbst-Assert beim Laden; den Weg belegt Fall cr05 auf der Attrappe), dazu
+# der Zustand einer Runde (Get-ExpectShapeFailures, Fall-Feld expect_shape) und Klasse D, beide mit Selbst-Assert beim Laden.
 
 . (Join-Path $PSScriptRoot '..\..\lib\judge_card_text.ps1')
 
@@ -230,11 +231,13 @@ function Get-UsageRowField($Row, [string]$Name) {
     $p = $Row.PSObject.Properties[$Name]; if ($p) { return $p.Value }; return $null
 }
 
-# Klasse aus den main_route-Zeilen einer gescheiterten Runde (Plan-Tabelle): A letzte Zeile mit Aufruf, B Text statt Aufruf,
-# C3 zwei leere Zeilen (Neuversuch ebenso leer), C1 eine leere Zeile mit end_turn, C2 leer mit anderem Ende, X sonst;
-# open, wenn einer Zeile die Felder stop/tool_uses/texts fehlen (Zeile vor dem Messgeraet).
-function Get-RouterFailClass([object[]]$Rows) {
+# Klasse aus den main_route-Zeilen einer gescheiterten Runde (Plan-Tabelle): D Schleife bis zur Schrittgrenze (Symptom step_limit,
+# mindestens 3 Zeilen, keine mit tool_miss; vor open geprueft, braucht die Form-Felder nicht; ab 3 Zeilen hat n8n selbst neu gefragt,
+# C3 sind genau 2), A letzte Zeile mit Aufruf, B Text statt Aufruf, C3 zwei leere Zeilen (Neuversuch ebenso leer), C1 eine leere
+# Zeile mit end_turn, C2 leer mit anderem Ende, X sonst; open, wenn einer Zeile die Felder stop/tool_uses/texts fehlen.
+function Get-RouterFailClass([object[]]$Rows, [string]$Symptom = '') {
     $rows = @($Rows | Where-Object { $null -ne $_ })
+    if ($Symptom -ceq 'step_limit' -and $rows.Count -ge 3 -and -not @($rows | Where-Object { $null -ne (Get-UsageRowField $_ 'tool_miss') }).Count) { return 'D' }
     if (-not $rows.Count) { return 'X' }
     foreach ($r in $rows) { foreach ($f in @('stop', 'tool_uses', 'texts')) { if ($null -eq (Get-UsageRowField $r $f)) { return 'open' } } }
     $emp = { param($r) [long](Get-UsageRowField $r 'tool_uses') -eq 0 -and [long](Get-UsageRowField $r 'texts') -eq 0 }
@@ -271,8 +274,24 @@ function Get-ExecShapeById([string]$Id, [string]$Url, [string]$ApiKey) {
     return (Get-ExecShape (Get-ShapeMember $null (ConvertFrom-ShapeJson ([string]$resp.Content)) 'data'))
 }
 
+# expect_shape eines Falls: {"<Knoten>": {"<Feld>": "<Text wie exec_shape>"}} gegen die Form des Laufs; je Abweichung eine Meldung
+# "Zustand verfehlt: ...". Ein Knoten, der nicht lief, oder ein fehlendes Feld gilt als missing. Ohne Feld keine Meldung.
+function Get-ExpectShapeFailures([object]$Expect, [object]$Shape) {
+    if ($null -eq $Expect) { return @() }
+    $out = @()
+    foreach ($nd in $Expect.PSObject.Properties) {
+        foreach ($fd in $nd.Value.PSObject.Properties) {
+            $x = Get-ShapeField $Shape $nd.Name $fd.Name
+            $got = if ($null -eq $x) { 'missing' } else { "$($x.text)" }
+            if ($got -cne "$($fd.Value)") { $out += "Zustand verfehlt: $($nd.Name).$($fd.Name)=$got (erwartet $($fd.Value))" }
+        }
+    }
+    return $out
+}
+
 # Zaehlung des Weiterleitens ueber Runden (conversation_test, auch mit -Repeat). Eine Zeile je Fall (Id ohne #<lauf>).
-# $Row: {id, wants_route, status, route (Liste), symptom, class, wrong}. F = Runde verlangt Weiterleiten und kein Route-Knoten lief;
+# $Row: {id, wants_route, status, route (Liste), symptom, class, wrong, state_miss}. F = Runde verlangt Weiterleiten und kein Route-Knoten lief;
+# eine Runde mit state_miss (expect_shape verfehlt) lief im falschen Zustand: sie zaehlt nur als "Zustand verfehlt", nie zu F oder Klasse;
 # getrennt und nicht als F zaehlen ein unfertiger Lauf (Timeout: Status timeout, running, new oder waiting; Wait-ExecResolvingGates gibt
 # nach der Frist den laufenden Lauf zurueck) und eine Runde, deren Form nicht lesbar war (symptom unread). $Planned = alle geplanten Ids:
 # ein Lauf ohne Runde (Abbruch, Kostengrenze) steht als "ohne Ergebnis".
@@ -290,15 +309,16 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @()) {
     }
     foreach ($b in $ids) {
         $rs = @($Row | Where-Object { (& $base $_.id) -ceq $b -and $_.wants_route })
-        $timeout = @($rs | Where-Object { $_.status -in $script:UnfinishedRunStatus })
-        $done = @($rs | Where-Object { $_.status -notin $script:UnfinishedRunStatus })
+        $miss = @($rs | Where-Object { $_.PSObject.Properties['state_miss'] -and [bool]$_.state_miss })
+        $timeout = @($rs | Where-Object { $_ -notin $miss -and $_.status -in $script:UnfinishedRunStatus })
+        $done = @($rs | Where-Object { $_ -notin $miss -and $_.status -notin $script:UnfinishedRunStatus })
         $unread = @($done | Where-Object { $_.symptom -ceq 'unread' })
         $read = @($done | Where-Object { $_.symptom -cne 'unread' })
         $f = @($read | Where-Object { @($_.route).Count -eq 0 })
         $noResult = @($Planned | Where-Object { (& $base $_) -ceq $b -and $_ -cnotin @($Row.id) }).Count
         $sym = & $count @($f | ForEach-Object { $_.symptom })
         $cls = & $count @($f | ForEach-Object { $_.class })
-        "${b}: n=$($rs.Count), F=$($f.Count) (Symptome: $(if ($sym) { $sym } else { '-' }); Klassen: $(if ($cls) { $cls } else { '-' })), falsch geroutet $(@($read | Where-Object { $_.wrong }).Count), Timeout $($timeout.Count)$(if ($noResult) { ", ohne Ergebnis $noResult" })$(if ($unread.Count) { ", nicht gelesen $($unread.Count)" })"
+        "${b}: n=$($rs.Count), F=$($f.Count) (Symptome: $(if ($sym) { $sym } else { '-' }); Klassen: $(if ($cls) { $cls } else { '-' })), falsch geroutet $(@($read | Where-Object { $_.wrong }).Count), Timeout $($timeout.Count)$(if ($noResult) { ", ohne Ergebnis $noResult" })$(if ($unread.Count) { ", nicht gelesen $($unread.Count)" })$(if ($miss.Count) { ", Zustand verfehlt $($miss.Count)" })"
     }
 }
 
@@ -320,4 +340,48 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @()) {
         'cr03: n=1, F=0 (Symptome: -; Klassen: -), falsch geroutet 0, Timeout 0, nicht gelesen 1|' +
         'cr04: n=0, F=0 (Symptome: -; Klassen: -), falsch geroutet 0, Timeout 0'
     if ($got -cne $want) { throw "SELBST-ASSERT Get-RouterFailSummary: '$got'" }
+}
+
+# Selbst-Assert Klasse D und Zustand: synthetische main_route-Zeilen (Plan-Nachtrag, Klasse D) und expect_shape gegen eine Lauf-Form.
+& {
+    $row = { param($Stop, $Uses, $Texts, $Miss = $null) $o = [ordered]@{ wf = 'agent.orchestrator.main_route'; output_tokens = 180 }
+        if ($null -ne $Stop) { $o.stop = $Stop; $o.tool_uses = $Uses; $o.texts = $Texts }
+        if ($Miss) { $o.tool_miss = $Miss }; [pscustomobject]$o }
+    $six = @(1..6 | ForEach-Object { & $row 'end_turn' 0 1 })
+    $sixMiss = @(1..6 | ForEach-Object { & $row 'tool_use' 1 0 'unknown_tool' })
+    $sixOld = @(1..6 | ForEach-Object { & $row $null 0 0 })
+    $two = @((& $row 'end_turn' 0 0), (& $row 'end_turn' 0 0))
+    $three = @(1..3 | ForEach-Object { & $row 'end_turn' 0 1 })
+    $checks = @(
+        @('6 Zeilen ohne tool_miss an der Schrittgrenze -> D', $six, 'step_limit', 'D'),
+        @('6 Zeilen mit tool_miss an der Schrittgrenze -> A', $sixMiss, 'step_limit', 'A'),
+        @('2 leere Zeilen an der Schrittgrenze -> C3', $two, 'step_limit', 'C3'),
+        @('3 Zeilen ohne tool_miss an der Schrittgrenze -> D', $three, 'step_limit', 'D'),
+        @('6 Zeilen ohne Form-Felder an der Schrittgrenze -> D (vor open)', $sixOld, 'step_limit', 'D'),
+        @('6 Zeilen ohne tool_miss, anderes Symptom -> B', $six, 'self_answer', 'B'),
+        @('6 Zeilen ohne tool_miss, ohne Symptom -> B', $six, '', 'B')
+    )
+    foreach ($c in $checks) {
+        $got = Get-RouterFailClass $c[1] -Symptom $c[2]
+        if ($got -cne $c[3]) { throw "SELBST-ASSERT Get-RouterFailClass: $($c[0]) ergab '$got'." }
+    }
+    $f = { param($N, $Fields) [pscustomobject]@{ name = $N; runs = 1; status = 'success'; fields = @($Fields.GetEnumerator() | ForEach-Object { [pscustomobject]@{ name = $_.Key; text = $_.Value } }) } }
+    $shape = [pscustomobject]@{ nodes = @((& $f 'Interview pin' ([ordered]@{ interview_advisor = 'null'; open_prompt_agent = 'str:21' })), (& $f 'Followup pin' ([ordered]@{ followup_agent = 'null' }))) }
+    $exp = { param($Json) $Json | ConvertFrom-Json }
+    $shapeChecks = @(
+        @('alle Werte gleich -> gruen', (& $exp '{"Interview pin":{"interview_advisor":"null","open_prompt_agent":"str:21"},"Followup pin":{"followup_agent":"null"}}'), 0),
+        @('ein Wert anders -> rot', (& $exp '{"Interview pin":{"open_prompt_agent":"null"}}'), 1),
+        @('Laenge anders -> rot', (& $exp '{"Interview pin":{"open_prompt_agent":"str:13"}}'), 1),
+        @('Feld fehlt -> rot', (& $exp '{"Interview pin":{"paused_advisor":"str:21"}}'), 1),
+        @('Knoten lief nicht -> rot', (& $exp '{"Onboarding pin":{"onboarding_in_progress":"false"}}'), 1),
+        @('ohne Feld -> gruen', $null, 0)
+    )
+    foreach ($c in $shapeChecks) {
+        $got = @(Get-ExpectShapeFailures $c[1] $shape)
+        if ($got.Count -ne $c[2]) { throw "SELBST-ASSERT Get-ExpectShapeFailures: $($c[0]) ($($got -join '; '))." }
+    }
+    if (-not ([string]@(Get-ExpectShapeFailures (& $exp '{"Interview pin":{"paused_advisor":"str:21"}}') $shape)[0]).StartsWith('Zustand verfehlt: ')) { throw 'SELBST-ASSERT Get-ExpectShapeFailures: Meldung ohne Zustand verfehlt.' }
+    $sr = { param($Id, $Sym, $Cls, $Miss) [pscustomobject]@{ id = $Id; wants_route = $true; status = 'success'; route = @(); symptom = $Sym; class = $Cls; wrong = $false; state_miss = $Miss } }
+    $got = @(Get-RouterFailSummary @((& $sr 'cr06#1' 'self_answer' 'B' $false), (& $sr 'cr06#2' 'self_answer' 'B' $true), (& $sr 'cr06#3' 'step_limit' 'D' $true))) -join '|'
+    if ($got -cne 'cr06: n=3, F=1 (Symptome: self_answer 1; Klassen: B 1), falsch geroutet 0, Timeout 0, Zustand verfehlt 2') { throw "SELBST-ASSERT Get-RouterFailSummary (Zustand verfehlt): '$got'" }
 }

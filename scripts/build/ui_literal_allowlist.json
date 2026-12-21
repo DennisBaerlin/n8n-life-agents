@@ -81,13 +81,13 @@
                   },
                   {
                       "where":  "agent.orchestrator.main_route / Chat message normalization document",
-                      "literal":  "Der Nutzer hat ",
+                      "literal":  "Der Nutzer hat mehrere Dateien ohne Bildunterschrift gesendet.",
                       "count":  1,
                       "reason":  "model:agent-eingabe (Satz bei mehreren Dateien ohne Bildunterschrift, fuer das Sprachmodell)"
                   },
                   {
                       "where":  "agent.orchestrator.main_route / Chat message normalization photo",
-                      "literal":  "Der Nutzer hat ",
+                      "literal":  "Der Nutzer hat mehrere Dateien ohne Bildunterschrift gesendet.",
                       "count":  1,
                       "reason":  "model:agent-eingabe (Satz bei mehreren Dateien ohne Bildunterschrift, fuer das Sprachmodell)"
                   },

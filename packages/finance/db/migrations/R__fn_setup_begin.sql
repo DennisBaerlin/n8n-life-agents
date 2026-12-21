@@ -6,6 +6,7 @@
 --   Datei ersetzt file_id, solange keine Position bestaetigt ist. Schritt statement oder done: Lauf endet hier, die Datei laeuft als Monats-Check.
 --   RUECKGABE: {ok:true, setup:false} (normaler Monats-Check) | {ok:true, setup:true, ...fn_setup_next}
 --   | {ok:false, code:'setup_file_changed'|'setup_in_progress', reason}. Datei unlesbar -> setup:false (der normale Weg meldet es).
+--   Karte mit gedrucktem Stand (balance_origin file) -> Sitzungs-Angebot fuer tool_create_account (finance.fn_setup_offer_card).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_setup_begin(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -73,6 +74,7 @@ BEGIN
         PERFORM finance.fn_setup_close(jsonb_build_object('chat_id', v_chat, 'profile', v_norm->>'profile'));
         RETURN jsonb_build_object('ok', true, 'setup', false);
     END IF;
+    PERFORM finance.fn_setup_offer_card(v_chat, v_next);
     -- Positionen stellt erst tool_import_setup ein (dort liegt auch der Kurs-Abruf)
     RETURN jsonb_build_object('setup', true) || v_next
         || CASE WHEN v_next->>'phase' IN ('positions', 'open_items')

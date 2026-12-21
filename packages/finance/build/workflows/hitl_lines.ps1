@@ -121,9 +121,12 @@ function Get-FinanceHitlLines {
                 (New-HitlLine 'finance.label.bank'               "$S.bank" -OmitEmpty)
                 (New-HitlLine 'finance.label.iban_number'        "$S.account_number" -OmitEmpty)
                 (& $own 'finance.label.owner_person' (& $need 'Person'))
-                (New-HitlLine 'finance.label.balance'            "($S.opening_balance || 0)" -Kind money -Currency (& $need 'Ccy') -If "!$isDepot")
-                # Stichtag des Saldos (Konto aus Kontoauszug): Wert aus dem Probelauf der fn, nur im Einzel-Tool (-D.BalanceDate)
-                if ($D.ContainsKey('BalanceDate')) { New-HitlLine 'finance.label.statement_date' $D['BalanceDate'] -Kind date -If "!!$S.opening_balance_date" }
+                # Einzel-Tool: Startstand mit Herkunft und Stichtag aus dem Probelauf (fn_create_account opening_balance_value,
+                # -D.BalanceValue/-D.BalanceOrigin); mit Herkunft steht der Tag schon im Wert, die Stichtag-Zeile entfaellt.
+                if ($D.ContainsKey('BalanceValue')) { "((!$isDepot) ? Object.assign({ label: 'finance.label.balance' }, $($D['BalanceValue'])) : null)" }
+                else { New-HitlLine 'finance.label.balance' "($S.opening_balance || 0)" -Kind money -Currency (& $need 'Ccy') -If "!$isDepot" }
+                $noOrigin = if ($D.ContainsKey('BalanceOrigin')) { " && !$($D['BalanceOrigin'])" } else { '' }
+                if ($D.ContainsKey('BalanceDate')) { New-HitlLine 'finance.label.statement_date' $D['BalanceDate'] -Kind date -If "!!$S.opening_balance_date$noOrigin" }
                 (& $settle (& $need 'SettlementLabel') "($isDepot || !!$S.settlement_account_name)")
                 (New-HitlLine 'finance.label.interest'           "($hasInt ? 'finance.tpl.percent_pa' : 'finance.value.none')" -Kind tpl -Params @{ value = "$S.interest_rate" } -If "((!$isDepot && $S.account_type !== 'wallet') || $hasInt)")
                 (Get-FinanceInterestScheduleLines -If $hasInt -Unit "$S.interest_credit_unit" -Interval "$S.interest_credit_interval" `

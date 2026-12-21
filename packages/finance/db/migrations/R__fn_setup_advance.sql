@@ -6,6 +6,7 @@
 --   RUECKGABE: fn_setup_next + {batch_id, staged, invalid, errors, card} (Schritt positions; positions = Anzahl, nicht die
 --   Liste), + {closed:true} bei done, {ok:true, closed, phase:'cancelled', say} bei cancel, sonst die Rueckfrage/Ablehnung
 --   von fn_setup_answer; ok:false von fn_setup_next und fn_import_positions_from_export unveraendert.
+--   Karte mit gedrucktem Stand (balance_origin file) -> Sitzungs-Angebot (finance.fn_setup_offer_card), wie fn_setup_begin.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_setup_advance(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -52,6 +53,7 @@ BEGIN
         PERFORM finance.fn_setup_close(jsonb_build_object('chat_id', p->>'chat_id', 'profile', v_next->>'profile'));
         RETURN v_next || '{"closed":true}'::jsonb;
     END IF;
+    PERFORM finance.fn_setup_offer_card(p->>'chat_id', v_next);
     RETURN v_next;
 END;
 $$;

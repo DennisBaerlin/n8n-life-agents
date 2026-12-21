@@ -201,4 +201,25 @@ BEGIN
   END;
 END $$;
 
+-- ---------- fn_offer_statement_balance: Auszug eines unbekannten Kontos -> Angebot an die gedruckte IBAN ----------
+DO $$
+DECLARE
+  T     date := core.fn_today();
+  v_pre jsonb := jsonb_build_object('ok', false, 'code', 'account_unknown', 'balance_verified', true,
+                   'account_number', 'DE00123456789000000002', 'closing_balance', 812.40, 'balance_date', (T - 5)::text);
+  v_n   int;
+BEGIN
+  PERFORM finance.fn_offer_statement_balance(v_pre || '{"balance_verified":false}', 'test_uvo_st', 'statement');
+  PERFORM finance.fn_offer_statement_balance(v_pre || '{"code":"account_ambiguous"}', 'test_uvo_st', 'statement');
+  PERFORM finance.fn_offer_statement_balance(v_pre - 'account_number', 'test_uvo_st', 'statement');
+  SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_st';
+  IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL fn_offer_statement_balance [ohne Probe, mehrdeutig, ohne IBAN: kein Angebot]: %', v_n; END IF;
+  PERFORM finance.fn_offer_statement_balance(v_pre, 'test_uvo_st', 'statement');
+  IF NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_st'
+                 AND payload->>'account_number' = 'DE00123456789000000002' AND (payload->>'amount')::numeric = 812.40
+                 AND (payload->>'balance_date')::date = T - 5 AND payload->>'value_origin' = 'statement') THEN
+    RAISE EXCEPTION 'FAIL fn_offer_statement_balance [Angebot mit gedrucktem Stand und Tag]'; END IF;
+  RAISE NOTICE 'PASS fn_offer_statement_balance [nur account_unknown mit Saldo-Probe und IBAN]';
+END $$;
+
 ROLLBACK;

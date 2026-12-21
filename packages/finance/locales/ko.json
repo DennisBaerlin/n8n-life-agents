@@ -1586,5 +1586,6 @@
   "finance.tpl.value_origin": "{value} – {origin}, {date} 기준",
   "finance.tpl.value_origin_plain": "{value} – {origin}",
   "finance.enum.value_origin.message": "메시지에서",
-  "finance.enum.value_origin.file": "파일에서"
+  "finance.enum.value_origin.file": "파일에서",
+  "finance.enum.value_origin.statement": "은행 명세서에서"
 }

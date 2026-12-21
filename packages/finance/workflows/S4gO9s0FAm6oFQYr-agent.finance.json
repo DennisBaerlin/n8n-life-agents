@@ -1201,7 +1201,7 @@
           "value": {
             "name": "={{ $fromAI('name', 'Account display name (e.g. \"Lindenbank Giro\")', 'string') }}",
             "account_type": "={{ $fromAI('account_type', 'One of: cash, wallet, p2p, stocks_depot, crypto_depot, fixed_deposit', 'string') }}",
-            "opening_balance": "={{ $fromAI('opening_balance', 'The current balance the user states, as a plain number in the account currency (negative if overdrawn). Booked as the opening balance (not a reconciliation). Leave empty if not stated; never for depots.', 'string', '') }}",
+            "opening_balance": "={{ $fromAI('opening_balance', 'The current balance the user states in the CURRENT message (or card.params of the setup), as a plain number in the account currency (negative if overdrawn). Booked as the opening balance (not a reconciliation). Leave empty if not stated; never for depots; never one from an earlier message (the tool asks).', 'string', '') }}",
             "opening_balance_date": "={{ $fromAI('opening_balance_date', 'OPTIONAL, (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself): the day opening_balance refers to - only the balance_date from a tool_reconcile_bank_statement account_unknown result. Empty = today.', 'string', '') }}",
             "bank": "={{ $fromAI('bank', 'Bank/broker name (optional)', 'string', '') }}",
             "account_number": "={{ $fromAI('account_number', 'IBAN, depot number, P2P account id exactly as the user gives it (spaces allowed; the database normalizes it)', 'string', '') }}",
@@ -1224,6 +1224,7 @@
             "fee_interval": "={{ $fromAI('fee_interval', 'Every N units (default 1).', 'string', '') }}",
             "fee_day_of_month": "={{ $fromAI('fee_day_of_month', 'Debit day 1-28, -1 = last day (month/year). Ask, never assume.', 'string', '') }}",
             "fee_first_date": "={{ $fromAI('fee_first_date', 'First debit day (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself); empty = next matching day.', 'string', '') }}",
+            "user_message": "={{ $('Start agent.finance').item.json.task }}",
             "chat_id": "={{ $('Start agent.finance').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -1471,6 +1472,16 @@
             {
               "id": "fee_first_date",
               "displayName": "fee_first_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "user_message",
+              "displayName": "user_message",
               "required": false,
               "defaultMatch": false,
               "display": true,

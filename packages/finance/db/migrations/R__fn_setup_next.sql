@@ -4,8 +4,9 @@
 --   zurueck auf den Konto-Schritt. Eingabe: chat_id, table:{rows}, historic_price (opt, Schlusskurs fuer den offenen Punkt).
 --   phase: confirm_account | cash_account | reanchor | depot | crypto_depot | positions | open_items | statement | done.
 --   RUECKGABE (einheitlich): {ok, phase, say (Anweisung an den Agenten, Englisch), ask?:{key, type, ...}, card?:{tool, params}, done?,
---   account_id, account_name, account_label (Anzeigename; auch im ask von confirm_account), file_id, profile, currency, bank, interest_source, notes[]/held[] (nur Broker-Profil),
---   positions[] (phase positions), open_count (phase open_items)} | {ok:false, code:'no_open_setup', reason} | ok:false
+--   account_id, account_name, account_label (Anzeigename; auch im ask von confirm_account), file_id, setup_session_id, profile, currency, bank, interest_source, notes[]/held[] (nur Broker-Profil),
+--   positions[] (phase positions), open_count (phase open_items), balance_origin ('file': card.params traegt den gedruckten Stand;
+--   fn_setup_offer_card legt ihn als Angebot ab)} | {ok:false, code:'no_open_setup', reason} | ok:false
 --   von fn_bank_export_normalize unveraendert.
 --   ask.suggested_amount = Stueck x historic_price (estimated:true, ref_price = historic_price), die fn rechnet.
 -- ============================================================
@@ -57,7 +58,7 @@ BEGIN
     END IF;
 
     v_ccy := COALESCE(v_acct.currency, v_norm->'currencies'->>0, 'EUR');
-    v_base := jsonb_build_object('ok', true, 'file_id', v_s.file_id, 'profile', v_s.profile, 'currency', v_ccy,
+    v_base := jsonb_build_object('ok', true, 'file_id', v_s.file_id, 'setup_session_id', v_s.id, 'profile', v_s.profile, 'currency', v_ccy,
         'bank', v_prof->>'bank', 'interest_source', v_prof->>'interest_source',
         'account_id', v_acct.id, 'account_name', v_acct.name, 'account_label', finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name));
 
@@ -65,7 +66,7 @@ BEGIN
         v_load := finance.fn_bank_export_load(jsonb_build_object('table', p->'table'));
         v_plan := v_load->'opening_anchor';
         IF (v_plan->>'balance_verified')::boolean THEN
-            RETURN v_base || jsonb_build_object('phase', 'cash_account',
+            RETURN v_base || jsonb_build_object('phase', 'cash_account', 'balance_origin', 'file',
                 'say', 'Create the account with tool_create_account using card.params verbatim. Do not ask for the balance and do not enter interest: the real interest comes from this file. Afterwards call tool_import_setup.',
                 'card', jsonb_build_object('tool', 'tool_create_account', 'params', jsonb_build_object(
                     'name', v_prof->>'bank', 'bank', v_prof->>'bank', 'account_type', v_prof->>'default_account_type', 'currency', v_ccy,

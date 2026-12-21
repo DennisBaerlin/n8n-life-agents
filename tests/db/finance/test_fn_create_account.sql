@@ -508,6 +508,8 @@ BEGIN
   v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo3__', 'account_type', 'cash', 'currency', 'EUR',
            'chat_id', 'test_ca_vo', 'user_message', 'Leg ein leeres Konto an.'));
   IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL create_account origin [O4 ohne Stand]: %', v_r; END IF;
+  IF v_r->'opening_balance_value'->>'kind' IS DISTINCT FROM 'money' OR (v_r->'opening_balance_value'->>'value')::numeric IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'FAIL create_account origin [O5 Kartenwert ohne Stand = 0 ohne Herkunft]: %', v_r->'opening_balance_value'; END IF;
   RAISE NOTICE 'PASS create_account origin [O1-O4 Stand und Stichtag aus der Nachricht]';
 
   -- Angebot an die gedruckte IBAN: anderes Konto -> Ablehnung; anderer Betrag -> Ablehnung; gleich -> angelegt, verbraucht
@@ -527,6 +529,12 @@ BEGIN
   IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'value_origin' IS DISTINCT FROM 'statement'
      OR (v_r->>'opening_balance_date')::date IS DISTINCT FROM T - 30 THEN
     RAISE EXCEPTION 'FAIL create_account offer [P3 gedruckter Stand]: %', v_r; END IF;
+  -- Kartenwert: Betrag mit Herkunft und Stichtag aus derselben fn
+  IF v_r->'opening_balance_value'->>'value' IS DISTINCT FROM 'finance.tpl.value_origin'
+     OR (v_r->'opening_balance_value'->'params'->'value'->>'value')::numeric IS DISTINCT FROM 150
+     OR v_r->'opening_balance_value'->'params'->'origin'->>'value' IS DISTINCT FROM 'finance.enum.value_origin.statement'
+     OR (v_r->'opening_balance_value'->'params'->'date'->>'value')::date IS DISTINCT FROM T - 30 THEN
+    RAISE EXCEPTION 'FAIL create_account offer [P3b Kartenwert mit Herkunft]: %', v_r->'opening_balance_value'; END IF;
   SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_ca_vo';
   IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL create_account offer [P4 Angebot verbraucht]: % Zeilen', v_n; END IF;
   RAISE NOTICE 'PASS create_account offer [P1-P4 IBAN-Bindung, gedruckter Betrag, Verbrauch]';

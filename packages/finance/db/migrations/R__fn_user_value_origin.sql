@@ -9,6 +9,9 @@
 --   fn_ui_value_origin(wert, herkunft, tag) -> jsonb: Kartenwert mit Herkunft und Stichtag.
 --   fn_unstated_value(betrag, tag, task, konto) -> jsonb|NULL: Ablehnung balance_not_stated / date_not_stated.
 --   fn_unstated_values(ablehnungen) -> jsonb: eine Ablehnung fuer alle Konten eines Stapels.
+--   fn_opening_balance_origin(p, betrag, tag, kontonummer) -> jsonb: Startstand aus Angebot oder Nachricht, sonst Ablehnung.
+--   fn_setup_offer_card(chat, naechster_schritt): gedruckter Stand einer Einrichtungs-Karte -> Sitzungs-Angebot.
+--   fn_offer_statement_balance(prepare, chat, herkunft) -> jsonb: gedruckter Endstand eines unbekannten Kontos -> Angebot.
 --   Tests: tests/db/finance/test_fn_user_value_origin.sql
 -- ============================================================
 
@@ -170,7 +173,8 @@ BEGIN
         jsonb_build_object('value', p_value) || CASE WHEN p_date IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('date', core.fn_ui_date(p_date)) END
         || jsonb_build_object(
         'origin', CASE p_origin WHEN 'message' THEN core.fn_ui_tpl('finance.enum.value_origin.message')
-                                WHEN 'file' THEN core.fn_ui_tpl('finance.enum.value_origin.file') END));
+                                WHEN 'file' THEN core.fn_ui_tpl('finance.enum.value_origin.file')
+                                WHEN 'statement' THEN core.fn_ui_tpl('finance.enum.value_origin.statement') END));
 END;
 $$;
 
@@ -219,4 +223,75 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
                           || CASE i->>'code' WHEN 'date_not_stated' THEN 'day of the balance' ELSE 'balance' END, ', ' ORDER BY n)
                    FROM jsonb_array_elements(p_items) WITH ORDINALITY AS t(i, n))
                || ' - ask the user for all of them in ONE message (balances in digits, as the bank shows them), then call again.');
+$$;
+
+-- ============================================================
+-- fn_opening_balance_origin (STABLE) -- Herkunft eines Startstands beim Anlegen eines Kontos (fn_create_account)
+--   Der Startstand gilt, wenn er dem gebundenen Angebot gleicht (finance.import_staging origin value_offer desselben Chats:
+--   gedruckte Kontonummer = account_number des neuen Kontos, oder die Einrichtungs-Sitzung, solange sie besteht: fn_setup_close
+--   und fn_setup_begin (abgelaufene) loeschen sie, ein Angebot ohne Sitzung gilt nicht),
+--   sonst nur, wenn Betrag und genannter Tag in der aktuellen Nachricht stehen (fn_unstated_value).
+--   Eingabe: p jsonb (chat_id, user_message), p_amount numeric (Startstand), p_date date (genannter Stichtag oder NULL),
+--   p_number text (Kontonummer in Normalform oder NULL).
+--   Rueckgabe: {ok:true, value_origin, balance_date (Tag des Angebots, sonst p_date), offer_id (verbraucht der Aufrufer
+--   nach dem Write)} | die Ablehnung aus fn_unstated_value. Ohne user_message oder ohne Betrag (0/NULL): {ok:true}.
+--   Tests: tests/db/finance/test_fn_create_account.sql, test_fn_setup_flow.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_opening_balance_origin(p jsonb, p_amount numeric, p_date date, p_number text)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_offer finance.import_staging%ROWTYPE;
+    v_rej   JSONB;
+BEGIN
+    IF NOT p ? 'user_message' OR COALESCE(p_amount, 0) = 0 THEN RETURN '{"ok":true}'::jsonb; END IF;
+    SELECT s.* INTO v_offer FROM finance.import_staging s
+    WHERE s.origin = 'value_offer' AND s.chat_id = p->>'chat_id' AND (s.payload->>'amount')::numeric = p_amount
+      AND ((p_number IS NOT NULL AND s.payload->>'account_number' = p_number)
+           OR EXISTS (SELECT 1 FROM finance.setup_session ss WHERE ss.id::text = s.payload->>'setup_session_id'
+                        AND ss.chat_id = s.chat_id))
+    ORDER BY s.id DESC LIMIT 1;
+    IF v_offer.id IS NOT NULL THEN
+        RETURN jsonb_build_object('ok', true, 'value_origin', v_offer.payload->>'value_origin', 'offer_id', v_offer.id,
+            'balance_date', COALESCE((v_offer.payload->>'balance_date')::date, p_date));
+    END IF;
+    v_rej := finance.fn_unstated_value(p_amount, p_date, p->>'user_message', NULL);
+    IF v_rej IS NOT NULL THEN RETURN v_rej; END IF;
+    RETURN jsonb_build_object('ok', true, 'value_origin', 'message', 'balance_date', p_date);
+END;
+$$;
+
+-- ============================================================
+-- fn_setup_offer_card (WRITE) -- legt den gedruckten Stand einer Einrichtungs-Karte als Sitzungs-Angebot ab
+--   Eingabe: p_chat text, p_next jsonb (fn_setup_next). Nur bei balance_origin 'file' und einer Karte mit Startstand: Angebot an
+--   die Einrichtungs-Sitzung (setup_session_id aus fn_setup_next) (fn_offer_opening_balance, Herkunft file, Tag aus card.params), sonst nichts.
+--   Tests: tests/db/finance/test_fn_setup_printed_balance.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_setup_offer_card(p_chat text, p_next jsonb)
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    v_par JSONB := p_next->'card'->'params';
+BEGIN
+    IF p_next->>'balance_origin' IS DISTINCT FROM 'file' OR NULLIF(v_par->>'opening_balance', '') IS NULL THEN RETURN; END IF;
+    PERFORM finance.fn_offer_opening_balance(jsonb_build_object('chat_id', p_chat, 'setup_session_id', p_next->>'setup_session_id',
+        'amount', v_par->>'opening_balance', 'balance_date', v_par->>'opening_balance_date', 'origin', 'file'));
+END;
+$$;
+
+-- ============================================================
+-- fn_offer_statement_balance (WRITE) -- gedruckter Endstand eines unbekannten Kontos (fn_statement_prepare) als Angebot
+--   Eingabe: p_prep jsonb (Rueckgabe von fn_statement_prepare), p_chat text, p_origin text (statement = Auszug, file = Export).
+--   Nur bei code account_unknown mit Saldo-Probe (balance_verified) und gedruckter Kontonummer: Angebot an diese Nummer
+--   (fn_offer_opening_balance); tool_create_account bucht den Stand dann ohne Rueckfrage. Sonst nichts (ohne Nummer fragt der Bot).
+--   Aufrufer: statement_chain.ps1 'Offer opening balance'. Tests: tests/db/finance/test_fn_user_value_origin.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_offer_statement_balance(p_prep jsonb, p_chat text, p_origin text)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+BEGIN
+    IF p_prep->>'code' IS DISTINCT FROM 'account_unknown' OR (p_prep->>'balance_verified')::boolean IS DISTINCT FROM true
+       OR NULLIF(p_prep->>'closing_balance', '') IS NULL THEN
+        RETURN jsonb_build_object('ok', true, 'offered', false);
+    END IF;
+    RETURN finance.fn_offer_opening_balance(jsonb_build_object('chat_id', p_chat, 'account_number', p_prep->>'account_number',
+        'amount', p_prep->>'closing_balance', 'balance_date', p_prep->>'balance_date', 'origin', p_origin));
+END;
 $$;

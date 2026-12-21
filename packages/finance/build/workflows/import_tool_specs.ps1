@@ -43,7 +43,8 @@ function Get-ImportToolSpec([string]$Key) {
 # (finance.fn_stated_amount/fn_stated_date). Der Agent gibt dafuer seinen Auftrag (task = Nachricht woertlich plus
 # System-Zutaten, die die fn abschneidet) fest als user_message mit, nie per $fromAI. Das Werkzeug traegt user_message
 # im Build-Trigger, sonst verwirft n8n den Wert und die fn fragt immer.
-$script:USER_VALUE_TOOLS = @('tool_import_bank_export', 'tool_reconcile_account', 'tool_reconcile_accounts_batch', 'tool_import_setup')
+$script:USER_VALUE_TOOLS = @('tool_import_bank_export', 'tool_reconcile_account', 'tool_reconcile_accounts_batch', 'tool_import_setup',
+    'tool_create_account')
 
 function Get-UserMessageInput([string]$StartNode) {
     [ordered]@{ user_message = "={{ `$('$StartNode').item.json.task }}" }

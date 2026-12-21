@@ -20,6 +20,8 @@
 --     fee_amount (optional, positiver Betrag je Abbuchung, Text wie genannt oder Zahl), fee_unit (Pflicht mit Betrag,
 --     day/week/month/year, nie angenommen), fee_interval (optional -> 1), fee_day_of_month (Pflicht bei month/year),
 --     fee_first_date (optional, erster Abbuchungstag; leer = naechster passender Tag ab heute)
+--     chat_id + user_message (opt.): Startstand nur aus der Nachricht oder gleich dem gebundenen Angebot (Tag aus dem Angebot,
+--     verbraucht), sonst {ok:false, code:'balance_not_stated'|'date_not_stated'} (fn_opening_balance_origin); ohne wie bisher.
 --   Gebuehr (Pruefung fn_account_fee_fields): eigene Ausgabe-Zeile (Name aus finance.recurring_name.account_fee bzw. .depot_fee in Owner-Sprache, core.fn_owner_ui_text) vom Konto, beim Depot vom
 --   Verrechnungskonto (Depots buchen nie); Anker fn_schedule_first_occurrence, valid_from fn_recurring_valid_from; das Konto
 --   verweist per fee_recurring_payment_id darauf.
@@ -36,7 +38,7 @@
 --   name mit fuehrendem Listen-Zeichen -> {ok:false, code:'emoji_in_name'}, vor der Namens-Dublette.
 --   Fremdwaehrung: fn_ensure_currency traegt einen fehlenden gueltigen Code in finance.currencies ein.
 --   Rueckgabe: Erfolg -> {ok:true, account_id, interest_added, balance, opening_balance_date, currency, emoji (wirksam), label,
---   effective, card_lines} (currency = abgeleitete Kontowaehrung: genannt, sonst die des Verrechnungskontos, sonst EUR - die
+--   effective, card_lines, value_origin (message|statement|file|NULL), opening_balance_value (Kartenwert, fn_ui_value_origin)} (currency = abgeleitete Kontowaehrung: genannt, sonst die des Verrechnungskontos, sonst EUR - die
 --   Karte liest sie von hier; balance = Post-State nach dem Saldo-Trigger, in derselben Transaktion gelesen;
 --   opening_balance_date = geschriebener Stichtag oder NULL ohne Saldo — die Karte liest ihn aus dem Probelauf;
 --   card_lines = weicher Hinweis "aehnliches Konto vorhanden", kein Block, mit Gebuehr die Zeile finance.hitl.line.account_fee
@@ -87,6 +89,7 @@ DECLARE
     v_fee_first  DATE;
     v_fee_acct   INT;
     v_fee_rp     INT;
+    v_origin     JSONB;   -- fn_opening_balance_origin
 BEGIN
     -- relative Datumsangaben ("yesterday", "-3 days") -> ISO; nicht aufloesbar (auch "01.10.2026": ein
     -- DateStyle-abhaengiger Cast machte das still zum 10. Januar) -> {ok:false, code:'invalid_date'}.
@@ -295,6 +298,9 @@ BEGIN
             'reason', 'The account currency (' || v_currency || ') must match the currency of its settlement account ('
                    || (SELECT currency FROM finance.accounts WHERE id = (p->>'settlement_id')::int) || ').');
     END IF;
+    v_origin := finance.fn_opening_balance_origin(p, v_opening, v_open_raw::date, v_number);
+    IF NOT (v_origin->>'ok')::boolean THEN RETURN v_origin; END IF;
+    v_open_date := COALESCE((v_origin->>'balance_date')::date, v_open_date);
 
     INSERT INTO finance.accounts
         (name, account_type, bank, account_number, settlement_account_id, owner_person_id, currency, status,
@@ -371,6 +377,7 @@ BEGIN
                 'account', finance.fn_account_label_of(v_fee_acct, NULL))));
     END IF;
 
+    DELETE FROM finance.import_staging WHERE id = (v_origin->>'offer_id')::int;
     SELECT balance INTO v_balance FROM finance.account_balances WHERE account_id = v_account_id;
 
     RETURN jsonb_build_object(
@@ -384,6 +391,8 @@ BEGIN
         'label', finance.fn_account_label(v_emoji, v_acct_type, p->>'name'),
         'effective', v_dates->'resolved',
         'card_lines', COALESCE(v_similar, '[]'::jsonb),
+        'value_origin', v_origin->>'value_origin',
+        'opening_balance_value', finance.fn_ui_value_origin(core.fn_ui_money(COALESCE(v_opening, 0), v_currency), v_origin->>'value_origin', v_open_date),
         'existing_names', v_names->'existing_names', 'similar_names', v_names->'similar'
     ) || CASE WHEN v_fee_rp IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
         'fee_recurring_payment_id', v_fee_rp, 'fee_account_id', v_fee_acct, 'fee_amount', (v_fee_f->>'amount')::numeric, 'fee_first_date', v_fee_first) END;

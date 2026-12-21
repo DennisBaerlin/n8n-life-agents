@@ -1586,5 +1586,6 @@
   "finance.tpl.value_origin": "{value} – {origin}, Stand {date}",
   "finance.tpl.value_origin_plain": "{value} – {origin}",
   "finance.enum.value_origin.message": "aus deiner Nachricht",
-  "finance.enum.value_origin.file": "aus der Datei"
+  "finance.enum.value_origin.file": "aus der Datei",
+  "finance.enum.value_origin.statement": "aus dem Kontoauszug"
 }

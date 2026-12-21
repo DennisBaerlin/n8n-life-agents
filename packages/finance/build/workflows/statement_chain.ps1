@@ -47,7 +47,13 @@ function New-StatementGateChain {
         ,@('covered_until', "={{ $P.covered_until || '' }}", 'string')
         ,@('useful_from', "={{ $P.useful_from || '' }}", 'string')
     ) + $NotReadyExtra
-    $errPrep = Build-Set 'Statement not ready' @(($X + 440), 200) $notReadyFields
+    $errPrep = Build-Set 'Statement not ready' @(($X + 550), 200) $notReadyFields
+    # Unbekanntes Konto mit gedrucktem, geprueftem Endstand: Angebot an die gedruckte Nummer, damit tool_create_account den Stand
+    # ohne Rueckfrage bucht (fn_create_account nimmt ihn nur bei Gleichheit). Ein Fehler hier kippt die Antwort nie.
+    $offerOrigin = if ($StmtParams.Contains('source')) { $StmtParams['source'] } else { "'statement'" }
+    $offer = Build-Pg 'Offer opening balance' @(($X + 330), 200) "=SELECT finance.fn_offer_statement_balance((`$1::jsonb)->'prep', (`$1::jsonb)->>'chat_id', (`$1::jsonb)->>'origin') AS r;" `
+        ([ordered]@{ prep = $P; chat_id = "String(`$('Start').first().json.chat_id || '')"; origin = $offerOrigin })
+    $offer['onError'] = 'continueRegularOutput'
 
     $summary = New-HitlSummary -Kind book -Pos @(($X + 440), 0) -Title $Title `
         -TitleParams @{ account = "$P.account_label" } -LinesExpr "($P.card_lines || [])"
@@ -132,10 +138,11 @@ function New-StatementGateChain {
     }
     $ret = Build-Return @(($X + 1540), 0) $retList
 
-    $nodes = @($prepare, $ifPrep, $errPrep, $summary, $reqApproval, $ifApproved, $retCancelled, $apply, $ifApplied, $errApply, $ret) + $recNodes
+    $nodes = @($prepare, $ifPrep, $offer, $errPrep, $summary, $reqApproval, $ifApproved, $retCancelled, $apply, $ifApplied, $errApply, $ret) + $recNodes
     $conns = [ordered]@{
         'Prepare statement'      = @{ main = @( ,@( E 'Statement ok?' ) ) }
-        'Statement ok?'          = @{ main = @( @( E 'Build Approval Summary' ), @( E 'Statement not ready' ) ) }
+        'Statement ok?'          = @{ main = @( @( E 'Build Approval Summary' ), @( E 'Offer opening balance' ) ) }
+        'Offer opening balance'  = @{ main = @( ,@( E 'Statement not ready' ) ) }
         'Build Approval Summary' = @{ main = @( ,@( E 'Request Approval' ) ) }
         'Request Approval'       = @{ main = @( ,@( E 'Approved?' ) ) }
         'Approved?'              = @{ main = @( @( E 'Apply statement' ), @( E 'Return cancelled' ) ) }
@@ -144,7 +151,7 @@ function New-StatementGateChain {
     }
     if ($RecurringParams) {
         $conns['Statement ok?']      = @{ main = @( @( E 'Build Approval Summary' ), @( E 'Covered month?' ) ) }
-        $conns['Covered month?']     = @{ main = @( @( E 'Stage recurring' ), @( E 'Statement not ready' ) ) }
+        $conns['Covered month?']     = @{ main = @( @( E 'Stage recurring' ), @( E 'Offer opening balance' ) ) }
         $conns['Stage recurring']    = @{ main = @( ,@( E 'Return covered' ) ) }
         $conns['Booked?']            = @{ main = @( @( E 'Collect recurring?' ), @( E 'Not booked' ) ) }
         $conns['Collect recurring?'] = @{ main = @( @( E 'Stage after check' ), @( E 'Return' ) ) }

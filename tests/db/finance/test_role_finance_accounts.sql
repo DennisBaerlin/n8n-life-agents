@@ -347,6 +347,13 @@ BEGIN
          'amount', 150, 'balance_date', (core.fn_today() - 30)::text, 'origin', 'statement'));
   RESET ROLE;
   IF (r->>'offered')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [fn_offer_opening_balance finance_rw]: %', r; END IF;
+  -- Knoten 'Offer opening balance' der Auszugs-Kette (statement_chain.ps1)
+  SET LOCAL ROLE finance_rw;
+  r := finance.fn_offer_statement_balance(jsonb_build_object('code', 'account_unknown', 'balance_verified', true,
+         'account_number', 'DE00123456789000000003', 'closing_balance', 90, 'balance_date', (core.fn_today() - 3)::text),
+         'test_role_vo_st', 'statement');
+  RESET ROLE;
+  IF (r->>'offered')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [fn_offer_statement_balance finance_rw]: %', r; END IF;
 
   SET LOCAL ROLE finance_rw;
   r := finance.fn_create_account(jsonb_build_object('name', 'Rolle Konto Angebot', 'account_type', 'cash', 'currency', 'EUR',

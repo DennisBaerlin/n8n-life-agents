@@ -6,7 +6,8 @@ function Build-CreateAccount {
     # Enge Paket-Schreibrolle (finance_rw) statt Owner-Cred; Build-Pg liest $CRED_POSTGRES per Dynamic-Scope.
     $CRED_POSTGRES = $CRED_FINANCE_RW
     $trig = Build-Trigger @('name','account_type','bank','account_number','settlement_account_name','owner_person','currency','opening_balance','opening_balance_date','interest_rate','interest_credit_unit','interest_credit_interval','interest_credit_day_of_month','interest_day_count_convention','interest_posting_day_of_month','interest_auto_post','interest_valid_from','fixed_deposit_maturity_date','fixed_deposit_auto_renew','emoji',
-                         'fee_amount','fee_unit','fee_interval','fee_day_of_month','fee_first_date')  # Gebuehr (fn_account_fee_fields)
+                         'fee_amount','fee_unit','fee_interval','fee_day_of_month','fee_first_date',  # Gebuehr (fn_account_fee_fields)
+                         'user_message')  # Auftrag des Agenten, fest gebunden (import_tool_specs.ps1 USER_VALUE_TOOLS): Startstand nur aus der Nachricht oder dem Angebot
 
     # Vorab-Spiegel der korrigierbaren fn_create_account-Ablehnungen (die fn ist das Gesetz; hier nur, damit der
     # Nutzer keine Karte bestaetigt, die danach scheitert): Typ loan (Kredite nur ueber tool_create_loan) und ein
@@ -101,6 +102,8 @@ function Build-CreateAccount {
             fee_interval                  = '$(''Start'').item.json.fee_interval'
             fee_day_of_month              = '$(''Start'').item.json.fee_day_of_month'
             fee_first_date                = '$(''Start'').item.json.fee_first_date'
+            chat_id                       = 'String($(''Start'').item.json.chat_id || '''')'   # Angebot desselben Chats (fn_opening_balance_origin)
+            user_message                  = 'String($(''Start'').item.json.user_message ?? '''')'
         })
 
     # --- HITL approval gate (before the write) ---
@@ -112,7 +115,8 @@ function Build-CreateAccount {
     $summary = New-HitlSummary -Kind create -Pos @(1560, 0) -Title 'finance.hitl.create_account' -LinesExpr $wg.CardLinesExpr -Lines (Get-FinanceHitlLines -Entity account -S (Get-WritePayloadExpr) -D @{
         Person = "$P.full_name"; Ccy = "`$('Dry run').item.json.r.currency"
         Conv = "$D.conv"; ConvReason = "$D.conv_reason"; AutoPost = "$D.auto_post"; ValidFrom = "$D.valid_from"; FirstCredit = "$D.first_credit_date"
-        BalanceDate = "`$('Dry run').item.json.r.opening_balance_date"; Emoji = "`$('Dry run').item.json.r.emoji"
+        BalanceDate = "`$('Dry run').item.json.r.opening_balance_date"; BalanceValue = "`$('Dry run').item.json.r.opening_balance_value"
+        BalanceOrigin = "`$('Dry run').item.json.r.value_origin"; Emoji = "`$('Dry run').item.json.r.emoji"
         NewLabel = "`$('Dry run').item.json.r.label"; SettlementLabel = "`$('Resolve Settlement').item.json.label" })
 
     $gateId = $GateId

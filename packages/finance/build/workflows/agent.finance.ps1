@@ -221,7 +221,7 @@ $nToolCreateAccount = New-ToolWorkflowNode 'tool_create_account' `
     @(
         ,@('name', 'Account display name (e.g. "Lindenbank Giro")', 'string')
         ,@('account_type', 'One of: cash, wallet, p2p, stocks_depot, crypto_depot, fixed_deposit', 'string')
-        ,@('opening_balance', 'The current balance the user states, as a plain number in the account currency (negative if overdrawn). Booked as the opening balance (not a reconciliation). Leave empty if not stated; never for depots.', 'string', '')
+        ,@('opening_balance', 'The current balance the user states in the CURRENT message (or card.params of the setup), as a plain number in the account currency (negative if overdrawn). Booked as the opening balance (not a reconciliation). Leave empty if not stated; never for depots; never one from an earlier message (the tool asks).', 'string', '')
         ,@('opening_balance_date', ('OPTIONAL, (' + (Get-DateParamHint) + '): the day opening_balance refers to - only the balance_date from a tool_reconcile_bank_statement account_unknown result. Empty = today.'), 'string', '')
         ,@('bank', 'Bank/broker name (optional)', 'string', '')
         ,@('account_number', 'IBAN, depot number, P2P account id exactly as the user gives it (spaces allowed; the database normalizes it)', 'string', '')

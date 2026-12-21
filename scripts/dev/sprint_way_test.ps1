@@ -26,10 +26,10 @@ $w = Get-W @(F 'packages/finance/db/migrations/V100__demo.sql' 'A')  # lint-igno
 Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'datenbank') '03_datenbank'
 $w = Get-W @(F 'provisioning/templates/Caddyfile.tpl')
 Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'anmeldung') '04_anmeldung'
-$w = Get-W @(F 'packages/core/build/workflows/agent.orchestrator.ps1')
+$w = Get-W @(F 'packages/demo/build/workflows/core.demo.ps1')  # lint-ignore: erfundener Pfad
 Assert-That ($w.Normal -and -not $w.Risky -and (Get-KindNames $w) -eq 'ablaeufe' -and -not $w.PlanCard) '05_ablaeufe_nicht_riskant'
 $w = Get-W @(F 'packages/core/build/workflows/orchestrator/callbacks.ps1')
-Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'anmeldung,ablaeufe') '06_knopf_pruefung_riskant'
+Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'anmeldung,ablaeufe,dispatcher') '06_knopf_pruefung_riskant'
 $w = Get-W @(F 'packages/demo/build/workflows/agent.demo.ps1')  # lint-ignore: erfundener Pfad
 Assert-That (-not $w.Risky -and (Get-KindNames $w) -eq 'ablaeufe') '07_agent_geaendert_nicht_neu'
 $w = Get-W @(F 'packages/demo/build/workflows/agent.demo.ps1' 'A')  # lint-ignore: erfundener Pfad
@@ -45,7 +45,9 @@ Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and $w.StateTable -and ($w.Che
 $w = Get-W @(F 'docs/site/content/seite.md')  # lint-ignore: erfundener Pfad
 Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and -not $w.StateTable -and ($w.Checks -join ',') -eq 'code,plan,sicht') '13_doku_seite_ohne_zustands_tabelle'
 $w = Get-W @(F 'scripts/dev/answer_guard.ps1')
-Assert-That ((Get-KindNames $w) -eq 'regeln' -and -not $w.Risky) '14_regeln_aus_zone'
+Assert-That ((Get-KindNames $w) -eq 'regeln,guard' -and $w.Risky -and $w.PlanForm -ceq 'full' -and $w.PlanCard) '14_sperre_aus_zone_riskant'
+$w = Get-W @(F 'docs/reference/sessions.md')
+Assert-That ((Get-KindNames $w) -eq 'regeln' -and -not $w.Risky) '14f_regel_text_aus_zone_nicht_riskant'
 # Text einer Version (steht auf der Update-Karte im Chat): Nutzer-Text mit Beleg Sicht und Laien, ohne Zustands-Tabelle. Maschinen-Datei und Ordner-Beschreibung nicht.
 $w = Get-W @(F 'docs/releases/v0.58.0.md')
 Assert-That ((Get-KindNames $w) -eq 'sichtbares' -and -not $w.StateTable -and ($w.Checks -join ',') -eq 'code,plan,sicht' -and -not $w.Risky) '14b_versionstext_ist_nutzer_text'
@@ -59,14 +61,14 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $tests = [System.Collections.Generic.List[string]]::new([string[]]@(& git -C $repoRoot ls-files ':(glob)scripts/dev/*_test.ps1'))
 $tests.Sort([System.StringComparer]::Ordinal)
 $freeTest = $null
-foreach ($t in $tests) { if (-not (Test-ProtectedPath $t $def)) { $freeTest = $t; break } }
+foreach ($t in $tests) { if (-not (Test-ProtectedPath $t $def) -and $t -notmatch 'lint') { $freeTest = $t; break } }  # ein Lint-Test ist zugleich checker
 Assert-That ([bool]$freeTest) '15_vorbedingung_freier_test_gefunden'
 $w = Get-W @(F "$freeTest")
-Assert-That (-not $w.Normal -and $w.PlanForm -ceq 'short') "15_zone_ausnahme_test ($freeTest)"
+Assert-That ((Get-KindNames $w) -eq 'test-case' -and -not $w.Risky -and $w.PlanForm -ceq 'short') "15_zone_ausnahme_test_ist_fall ($freeTest)"
 $zoneTest = $null
 foreach ($t in $tests) { if (Test-ProtectedPath $t $def) { $zoneTest = $t; break } }
 $w = Get-W @(F "$zoneTest")
-Assert-That ($zoneTest -and $w.Normal -and (Get-KindNames $w) -eq 'regeln') "15b_test_in_der_zone_normaler_weg ($zoneTest)"
+Assert-That ($zoneTest -and $w.Risky -and (Get-KindNames $w) -eq 'regeln,guard,test-case') "15b_test_in_der_zone_sperre_und_fall ($zoneTest)"
 $w = Get-W @(F 'Packages/Finance/DB/x.sql')  # lint-ignore: erfundener Pfad
 Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'datenbank') '16_gross_klein_egal'
 $w = Get-W @()
@@ -76,7 +78,47 @@ Assert-That ($txt -match 'Plan ablegen' -and $txt -match 'Prüfung Plan: voll' -
 $txt = (Format-SprintWay (Get-W @(F 'docs/reference/scripts.md'))) -join "`n"
 Assert-That ($txt -match 'Plan ablegen' -and $txt -match 'Prüfung Plan: kurz' -and $txt -notmatch 'Kleiner Weg') '18b_text_ohne_art_plan_kurz'
 $txt = (Format-SprintWay (Get-W @(F 'packages/core/locales/de.json'))) -join "`n"
-Assert-That ($txt -match 'Prüfung Plan: kurz' -and $txt -match 'Zustands-Tabelle') '18c_text_kurz_mit_zustands_tabelle'
+Assert-That ($txt -match 'Prüfung Plan: kurz' -and $txt -match 'Zustands-Tabelle' -and $txt -notmatch 'Fall-Beleg') '18c_text_kurz_mit_zustands_tabelle'
+$txt = (Format-SprintWay (Get-W @(F 'tests/db/demo/test_fn_demo.sql' 'A'))) -join "`n"  # lint-ignore: erfundener Pfad
+Assert-That ($txt -match 'Fall-Beleg: ja' -and $txt -match 'sprint_evidence\.ps1 -TestFile') '18d_text_fall_beleg'
+
+# --- Verteiler, Gateway, Sperren, Faelle ---
+foreach ($p in 'packages/core/build/workflows/agent.orchestrator.ps1', 'packages/core/build/workflows/agent.sub_dispatch_tool.ps1', 'packages/core/build/workflows/core.sub_send_messages.ps1', 'packages/core/workflows/OXCkBEPjtixssZXK-core.sub_send_messages.json') {
+    $w = Get-W @(F $p)
+    Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'ablaeufe,dispatcher' -and $w.PlanForm -ceq 'full') "27_verteiler_riskant ($p)"
+}
+$w = Get-W @(F 'packages/core/contexts/orchestrator_agent_instructions.md')
+Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'dispatcher') '27b_verteiler_kontext_riskant'
+$w = Get-W @(F 'provisioning/llm_gateway/server.js')
+Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'gateway' -and $w.PlanCard) '28_gateway_riskant'
+foreach ($p in '.claude/hooks/demo_guard.ps1', 'scripts/lib/rule_guards.ps1', '.github/workflows/ci.yml', '.pre-commit-config.yaml') {  # lint-ignore: erfundener Pfad
+    $w = Get-W @(F $p)
+    Assert-That ($w.Risky -and @($w.RiskyKinds) -ccontains 'guard') "29_sperre_riskant ($p)"
+}
+$w = Get-W @(F '.claude/skills/demo/SKILL.md' 'A')  # lint-ignore: erfundener Pfad
+Assert-That ((Get-KindNames $w) -eq 'regeln' -and -not $w.Risky) '30_skill_nur_regeln'
+foreach ($p in 'scripts/lib/demo_lint_rules.ps1', 'scripts/doc_lint.ps1', 'scripts/lib/paid_guard.ps1', 'scripts/pre_push_check.ps1', 'scripts/dev/commit_checked.ps1') {  # lint-ignore: erfundener Pfad
+    $w = Get-W @(F $p)
+    Assert-That ($w.Risky -and @($w.RiskyKinds) -ccontains 'checker' -and @($w.RiskyKinds) -cnotcontains 'guard') "31_waechter_nach_muster ($p)"
+}
+foreach ($p in 'tests/db/core/test_fn_demo.sql', 'tests/agent/core/demo_cases.json', 'tests/cards/demo.test.mjs', 'tests/mock_llm/scenarios_demo.json', 'scripts/dev/demo_test_teil.ps1') {  # lint-ignore: erfundener Pfad
+    $w = Get-W @(F $p 'A')
+    Assert-That ((Get-KindNames $w) -eq 'test-case' -and -not $w.Risky) "32_fall_datei ($p)"
+}
+foreach ($p in 'tests/fixtures/demo.json', 'tests/mock_llm/server.js', 'tests/util/demo_allowlist.json', 'tests/README.md') {  # lint-ignore: erfundener Pfad
+    $w = Get-W @(F $p)
+    Assert-That (@($w.Kinds | ForEach-Object Name) -cnotcontains 'test-case') "33_keine_fall_datei ($p)"
+}
+$w = Get-W @(F 'tests/db/core/test_fn_demo.sql' 'D')  # lint-ignore: erfundener Pfad
+Assert-That ((Get-KindNames $w) -eq 'test-case') '34_geloeschte_fall_datei_bleibt_art'
+# except greift nur bei Dateien; ein Brief-Muster mit * in der Zone bleibt guard (eine Art zu viel kostet nur eine Pruefung).
+$repoKnown0 = [System.Collections.Generic.HashSet[string]]::new([string[]]@(& git -C (Join-Path $PSScriptRoot '..\..') -c core.quotepath=false ls-tree -r --name-only HEAD), [System.StringComparer]::OrdinalIgnoreCase)
+$w = Get-W @([pscustomobject]@{ Path = '.claude/skills/**'; Status = 'A'; Glob = $true; Known = $repoKnown0 })
+Assert-That ($w.Risky -and @($w.RiskyKinds) -ccontains 'guard') '35_brief_muster_in_der_zone_bleibt_sperre'
+$copy = $def | ConvertTo-Json -Depth 30 | ConvertFrom-Json
+@($copy.way.kinds | Where-Object name -CEQ 'guard')[0].except = @()
+$msg = $null; try { $null = Get-SprintWay $copy @() } catch { $msg = "$_" }
+Assert-That ($msg -match 'except') '36_leeres_except_laut'
 
 # --- Umfang einer Code-Pruefung ---
 Assert-That ((Test-SprintCheckFile $def 'code' 'irgendwas.txt') -and (Test-SprintCheckFile $def 'sicht' 'docs/site/x.md') -and -not (Test-SprintCheckFile $def 'sicht' 'scripts/x.ps1')) '19_umfang_code_sicht'  # lint-ignore: erfundener Pfad
@@ -118,11 +160,12 @@ Assert-That ($w.Risky -and (Get-KindNames $w) -eq 'ablaeufe,werkzeug') '26c_must
 $neuGlob = 'scripts/dev/neu_werkzeug_*.ps1'  # lint-ignore: erfundenes Muster
 $zoneHit = @((Get-ProtectedZone $def).include.path | Where-Object { $_ -and (Test-SprintMatch $neuGlob @("$_") $true $repoKnown) })
 Assert-That (-not $zoneHit.Count) "26d_vorbedingung_kein_zonen_eintrag ($($zoneHit -join ', '))"
+# Ein Muster unter scripts/ kann einen Lint oder Test anlegen: checker und test-case ueberlappen, die Zone nicht.
 $w = Get-W @([pscustomobject]@{ Path = $neuGlob; Status = 'A'; Glob = $true; Known = $repoKnown })
-Assert-That (-not $w.Normal) '26d_muster_ohne_zone_eintrag_ohne_art'
-# Ein Muster, das nur schon vorhandene Zonen-Dateien trifft (einzeln genannt), macht keinen normalen Weg: Vorhandenes kennt der Commit.
+Assert-That ((Get-KindNames $w) -ceq 'checker,test-case') "26d_muster_ohne_zone_eintrag_ohne_zonen_art ($(Get-KindNames $w))"
+# Ein Muster, das nur schon vorhandene Zonen-Dateien trifft (einzeln genannt), macht keine Zonen-Art: Vorhandenes kennt der Commit.
 $w = Get-W @([pscustomobject]@{ Path = 'scripts/dev/docker_*.ps1'; Status = 'A'; Glob = $true; Known = $repoKnown })
-Assert-That (-not $w.Normal) '26f_muster_trifft_nur_vorhandene_zonen_dateien_ohne_art'
+Assert-That (@($w.Kinds | ForEach-Object Name | Where-Object { $_ -cin 'regeln', 'guard' }).Count -eq 0) "26f_muster_trifft_nur_vorhandene_zonen_dateien_ohne_zonen_art ($(Get-KindNames $w))"
 $known = [System.Collections.Generic.HashSet[string]]::new([string[]]@('scripts/dev/alt_guard.ps1'), [System.StringComparer]::OrdinalIgnoreCase)  # lint-ignore: erfundener Pfad
 Assert-That ((Test-SprintMatch 'scripts/dev/*.ps1' @('scripts/dev/neu_guard.ps1') $true $known) -and -not (Test-SprintMatch 'scripts/dev/*.ps1' @('Scripts/dev/alt_guard.ps1') $true $known) -and -not (Test-SprintMatch 'docs/*.md' @('scripts/dev/neu_guard.ps1') $true $known)) '26e_einzelner_pfad_nur_wenn_neu'  # lint-ignore: erfundene Pfade
 

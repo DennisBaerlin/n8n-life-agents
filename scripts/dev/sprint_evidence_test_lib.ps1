@@ -43,8 +43,9 @@ function Add-Commit([string]$Wt, [hashtable]$Files) {
 }
 # Paket mit Brief und Platz, danach Platz frei (zaehlt nicht mehr gegen die Hoechstzahl; Brief und Abzweig bleiben).
 # Ohne -NoPlan liegen Plan und Beleg der Pruefung Plan schon da (Punkte plan und beleg plan gruen), ueber die Bibliothek (ohne Tagebuch-Zeile).
-function New-Case([string]$P, [string[]]$Files, [string]$At, [switch]$NoPlan) {
-    $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket $P -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files $Files -ProcessFile $proc
+# -Cause bug|task schreibt den Brief in Form 3 (Nachstellung, Fall gelaufen); ohne ihn Form 2 wie vor der Regel.
+function New-Case([string]$P, [string[]]$Files, [string]$At, [switch]$NoPlan, [string]$Cause) {
+    $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket $P -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files $Files -ProcessFile $proc -Cause $Cause
     $slot = Add-SprintSlot -MainRoot $sandbox -SessionId $Lead -Paket $P -ProcessFile $proc -InUse @()
     $null = Set-SprintSlotState -MainRoot $sandbox -SessionId $Lead -Paket $P -State 'fertig'
     if (-not $NoPlan) { $null = Add-PlanEvidence $P (Save-Plan $P 'Kleiner Plan.') }

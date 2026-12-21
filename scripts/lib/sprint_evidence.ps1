@@ -12,6 +12,8 @@
 #     freigabe-<sha12>.json                                 Ja des Owners zu genau dieser Fassung
 #     deferred-<stand12>-<nr>.json                          Meldung <nr> des Belegs code <stand12> auf der Liste (nur die Leitung)
 #     request-<kopf12>.md                                   Text der Anfrage nach main mit den Eintraegen auf der Liste (sprint_merge.ps1)
+#     repro.json                                            Nachstellung eines Fehler-Pakets (Brief mit cause: bug), der neueste Satz zaehlt
+#     testrun-<stand12>-<n>.json                            Beleg "Fall gelaufen": Lauf am Stand, Ende, Inhalt (Blob) je genannter Testdatei
 # Ein Beleg gilt fuer genau einen Stand (wie ein Pruefstempel je Commit): Belege einer Code-Pruefung bilden eine Kette von
 # start.commit des Briefs bis zum Kopf; aendert ein Commit danach Dateien dieser Pruefung, fehlt der Beleg fuer den neuen Stand.
 # Die Session startet die Skripte, die hier schreiben; ob eine Pruefung wirklich lief, sieht kein Skript, geprueft werden nur Stand
@@ -26,6 +28,7 @@
 . (Join-Path $PSScriptRoot 'sprint_start.ps1')
 . (Join-Path $PSScriptRoot 'sprint_way.ps1')
 . (Join-Path $PSScriptRoot 'backlog.ps1')   # Get-BacklogFile, Read-BacklogEntries: Eintraege auf der Liste
+. (Join-Path $PSScriptRoot 'github_public.ps1')   # Invoke-GitHubPublic: Lauf bei GitHub ohne Anmeldung (Fall gelaufen)
 
 # Pruefungen, die nur die Beleg-Form kennen (noch kein Schritt in way.evidence verlangt sie). recherche: Ob ein Plan neue Technik
 # bringt, erkennt kein Datei-Muster; ein when in way.evidence wuerde den Beleg immer oder nie verlangen.
@@ -374,6 +377,108 @@ function Add-SprintJournalRow([string]$MainRoot, $Obj, [string]$Lost) {
     return $(if ($row) { 0 } else { 2 })
 }
 
+# --- Nachstellung und Fall gelaufen (Briefe ab Form 3: Feld cause, scripts/dev/sprint_brief.ps1 -Cause) ---
+# Keine Pruefung mit Ergebnis-Text: nicht in way.evidence, keine Tagebuch-Zeile; gezeigt im Bericht, in der Anfrage und an den Punkten repro, testrun.
+$SprintReproName = 'repro.json'; $SprintTestRunRx = '^testrun-[0-9a-f]{12}-[0-9]{1,4}\.json\z'; $SprintReproViaRx = '^über \S[^:]*: *\S'; $SprintReproNoneRx = '^nicht nachgestellt; neu lesen bei: *\S'
+$SprintRunRedJobs = @('failure', 'cancelled', 'timed_out', 'action_required', 'startup_failure', 'stale') # macht einen Lauf rot; skipped steht mit Namen im Beleg
+
+function Test-SprintBriefRule($Brief) { return [bool]($Brief -and $Brief.PSObject.Properties['cause'] -and [int]$Brief.version -ge 3) }
+function Get-SprintTestRuns($Pk) { return @(Get-SprintEvidenceList $Pk $SprintTestRunRx) }
+
+# Der Satz steht oeffentlich im Text der Anfrage: eine Zeile, ohne | (Trenner im Ablauf von sprint_merge.ps1), hoechstens 200 Zeichen.
+function Save-SprintRepro([string]$MainRoot, [string]$Sprint, [string]$Paket, [string]$Text) {
+    $pk = Get-SprintPackage $MainRoot $Sprint $Paket -Strict
+    if (-not (Test-SprintBriefRule $pk.Brief)) { throw "Brief von $Sprint-$Paket ist vor der Regel geschrieben (Form 2, ohne cause): Er verlangt keine Nachstellung; nichts festgehalten." }
+    if ("$($pk.Brief.cause)" -cne 'bug') { throw "Paket $Paket ist laut Brief kein Fehler-Paket (cause: $($pk.Brief.cause)); nichts festgehalten." }
+    $t = "$Text".Trim(); if (-not $t -or $t.Length -gt 200 -or $t -match '[\x00-\x1f\x7f|]') { throw '-Repro: ein Satz in einer Zeile, ohne |, höchstens 200 Zeichen; er steht öffentlich im Text der Anfrage. Nichts festgehalten.' }
+    $form = if ($t -cmatch $SprintReproViaRx) { 'via' } elseif ($t -cmatch $SprintReproNoneRx) { 'none' }
+    elseif ($t -cmatch '^nicht nachgestellt') { throw "-Repro nennt keinen Auslöser: 'nicht nachgestellt; neu lesen bei: <Auslöser>'. Nichts festgehalten." }
+    else { throw "-Repro passt in keine der zwei Formen: 'über <Eingang>: <Fall>' oder 'nicht nachgestellt; neu lesen bei: <Auslöser>'. Nichts festgehalten." }
+    $obj = [ordered]@{ version = 1; sprint = $Sprint; paket = $Paket; form = $form; text = $t; geschrieben = (Get-SprintNow) }
+    Use-SprintLock $pk.Main { Write-SprintJson (Join-Path $pk.Dir $SprintReproName) $obj }; return [pscustomobject]$obj
+}
+
+# Beleg "Fall gelaufen" zu Testdateien der Art test-case, auch ein roter (rot vor gruen der Nachstellung). -Run startet das Skript im sauberen
+# Arbeitsordner, erst wenn der Hook des Owner-Fensters den Befehl samt RunArgs erlaubt (-HookPath nur fuer den Test). -GitHubRun liest Lauf und Jobs
+# ohne Anmeldung; Ablaeufe im Zweig unveraendert, sonst braechte der Zweig seinen eigenen Beweis mit. Nicht gesehen: ob der Lauf die Dateien fuhr.
+function Save-SprintTestRun {
+    param([string]$MainRoot, [string]$Sprint, [string]$Paket, [string[]]$TestFiles, [string]$RepoDir, [string]$Run, [string[]]$RunArgs,
+        [string]$GitHubRun, [string]$HookPath, [scriptblock]$Rest, [string]$Slug)
+    $pk = Get-SprintPackage $MainRoot $Sprint $Paket -Strict; $def = Get-SprintMainDef $pk.Main
+    $files = @($TestFiles | ForEach-Object { "$_" -split ',' } | ForEach-Object { ConvertTo-SprintRepoPath $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+    if (-not $files.Count) { throw '-TestFile fehlt: je neue oder geänderte Testdatei ihr Pfad im Repo (Komma-Liste).' }
+    if ([bool]$Run -eq [bool]$GitHubRun) { throw 'Genau einer der Wege: -Run <skript.ps1> [-RunArgs ...] (startet den Lauf hier) oder -GitHubRun <id> (liest einen Lauf bei GitHub ab). Ein Lauf ohne sie hinterlässt keinen Beleg.' }
+    $kind = @((Get-SprintWayDef $def).kinds | Where-Object { "$($_.name)" -ceq $SprintTestCaseKind })[0]; $notCase = @($files | Where-Object { -not $kind -or -not (Test-SprintKind $kind $_ $false $def) })
+    if ($notCase.Count) { throw "Keine Fall-Datei (Art $SprintTestCaseKind, config/process.json): $($notCase -join ', '); nichts festgehalten." }
+    if (-not $RepoDir) { throw 'Arbeitsordner fehlt.' }; $top = "$(Invoke-SprintGit $RepoDir @('rev-parse', '--show-toplevel'))".Trim()
+    $head = "$(Invoke-SprintGit $top @('rev-parse', 'HEAD'))".Trim(); $start = "$($pk.Brief.start.commit)"; $obj = [ordered]@{ version = 1; sprint = $Sprint; paket = $Paket }
+    if (-not (Test-SprintAncestor $top $start $head)) { throw "Abzweig $($start.Substring(0, 12)) des Briefs ist kein Vorfahre von $($head.Substring(0, 12)); nichts festgehalten." }
+    if ($Run) {
+        if (@(Invoke-SprintGit $top @('status', '--porcelain')).Count) { throw "Arbeitsordner nicht sauber ($top): erst committen, dann laufen lassen; nichts gestartet." }
+        $stand = $head; $rel = ConvertTo-SprintRepoPath $Run; $script = Join-Path $top $rel
+        if ($rel -notmatch '\.ps1\z' -or $rel -match '(^|/)\.\.(/|$)' -or -not [System.IO.File]::Exists($script)) { throw "-Run '$Run': ein .ps1-Skript im Arbeitsordner, Pfad ab der Wurzel des Repos; nichts gestartet." }
+    } else {
+        if ($GitHubRun -cnotmatch '^[1-9][0-9]{0,19}\z') { throw "-GitHubRun '$GitHubRun': die Nummer des Laufs bei GitHub (actions/runs/<id>)." }
+        $r = Invoke-GitHubPublic "actions/runs/$GitHubRun" -Slug $Slug -Rest $Rest
+        if (-not $r.Ok) { throw "Lauf $GitHubRun bei GitHub nicht lesbar ($($r.Reason)); nichts festgehalten." }
+        $stand = "$($r.Data.head_sha)"
+        if ($stand -notmatch '^[0-9a-f]{40}$' -or $stand -ceq $start -or -not (Test-SprintCommit $top $stand) -or -not (Test-SprintAncestor $top $start $stand) -or -not (Test-SprintAncestor $top $stand $head)) {
+            throw "Kopf des Laufs $GitHubRun ($(if ($stand.Length -ge 12) { $stand.Substring(0, 12) } else { '?' })) liegt nicht im Zweig: nach dem Abzweig $($start.Substring(0, 12)), vor oder auf dem Kopf $($head.Substring(0, 12)); nichts festgehalten."
+        }
+        if ("$($r.Data.status)" -cne 'completed') { throw "Lauf $GitHubRun ist noch nicht fertig (Status $($r.Data.status)); nichts festgehalten." }
+        $wf = @(Get-SprintChanged $top $start $stand | Where-Object { $_.Path.StartsWith('.github/workflows/', [StringComparison]::Ordinal) } | ForEach-Object { $_.Path })
+        if ($wf.Count) { throw "Der Zweig ändert bis zum Kopf des Laufs die Abläufe bei GitHub ($(@($wf | Select-Object -First 3) -join ', ')); so ein Lauf belegt nichts. Den Fall über -Run festhalten; nichts festgehalten." }
+        $j = Invoke-GitHubPublicAll "actions/runs/$GitHubRun/jobs" -Slug $Slug -Rest $Rest
+        if (-not $j.Ok) { throw "Jobs des Laufs $GitHubRun nicht lesbar ($($j.Reason)); nichts festgehalten." }
+        $red = @($j.Data | Where-Object { "$($_.conclusion)" -cin $SprintRunRedJobs } | ForEach-Object { "$($_.name)" }); $ran = @($j.Data | Where-Object { "$($_.conclusion)" -ceq 'success' }).Count
+        $obj += [ordered]@{ where = 'github'; run_id = [long]$GitHubRun; workflow = "$($r.Data.name)"; conclusion = "$($r.Data.conclusion)"; ok = ("$($r.Data.conclusion)" -ceq 'success' -and -not $red.Count -and $ran -gt 0)
+            red_jobs = $red; skipped_jobs = @($j.Data | Where-Object { "$($_.conclusion)" -ceq 'skipped' } | ForEach-Object { "$($_.name)" }) }
+    }
+    $blobs = @(foreach ($f in $files) {
+            $b = "$(& git -C $top rev-parse --verify --quiet "${stand}:$f" 2>$null)".Trim()
+            if ($LASTEXITCODE -ne 0 -or $b -notmatch '^[0-9a-f]{40}$') { throw "Testdatei $f gibt es am Stand $($stand.Substring(0, 12)) nicht; nichts festgehalten." } else { [ordered]@{ path = $f; blob = $b } }
+        })
+    if ($Run) {
+        $cmd = (@($rel) + @($RunArgs | Where-Object { "$_" -ne '' })) -join ' '; $exe = (Get-Process -Id $PID).Path
+        $hook = if ($HookPath) { $HookPath } else { Join-Path $top '.claude' 'hooks' 'enforce_owner_window.ps1' }; if (-not [System.IO.File]::Exists($hook)) { throw "Hook des Owner-Fensters fehlt ($hook); nichts gestartet." }
+        $hout = (& $exe -NoProfile -ExecutionPolicy Bypass -File $hook -HookInput (@{ tool_name = 'PowerShell'; tool_input = @{ command = $cmd } } | ConvertTo-Json -Compress) 2>$null | Out-String).Trim()
+        # Fail-closed: Jede Ausgabe des Hooks ist eine Entscheidung gegen den Befehl, ebenso ein Abbruch.
+        if ($LASTEXITCODE -ne 0 -or $hout) {
+            $why = try { "$(($hout | ConvertFrom-Json).hookSpecificOutput.permissionDecisionReason)" } catch { '' }
+            throw "Der Hook des Owner-Fensters lässt '$cmd' nicht zu$(if ($why) { ": $why" } else { " (Exit $LASTEXITCODE)" }); nichts gestartet, kein Beleg."
+        }
+        Push-Location $top
+        try { $out = @(& $exe -NoProfile -ExecutionPolicy Bypass -File $script @RunArgs 2>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE } finally { Pop-Location }
+        $after = "$(Invoke-SprintGit $top @('rev-parse', 'HEAD'))".Trim(); if ($after -cne $head) { throw "Der Kopf hat sich während des Laufs geändert ($($head.Substring(0, 12)) -> $($after.Substring(0, 12))); nichts festgehalten." }
+        $tail = @($out | Select-Object -Last 20 | ForEach-Object { $l = $_ -replace '\x1b\[[0-9;]*[A-Za-z]', '' -replace '[\x00-\x08\x0b-\x1f\x7f]', ''; if ($l.Length -gt 300) { $l.Substring(0, 300) } else { $l } })
+        $obj += [ordered]@{ where = 'local'; command = $cmd; exit_code = [int]$code; ok = ($code -eq 0); output_tail = $tail }
+    }
+    return (Use-SprintLock $pk.Main {
+        $full = $obj + [ordered]@{ stand = $stand; files = $blobs; geschrieben = (Get-SprintNow) }
+        Write-SprintJson (Join-Path $pk.Dir "testrun-$($stand.Substring(0, 12))-$(@(Get-SprintTestRuns $pk | Where-Object { "$($_.stand)" -ceq $stand }).Count + 1).json") $full
+        [pscustomobject]$full })
+}
+
+# Gibt es zu einer Testdatei einen roten Fall-Beleg auf einem frueheren Stand und einen gruenen auf einem spaeteren, mit demselben Inhalt?
+function Test-SprintRedBeforeGreen([string]$Dir, [object[]]$Runs) {
+    foreach ($g in @($Runs | Where-Object { $_.ok })) {
+        foreach ($r in @($Runs | Where-Object { -not $_.ok -and "$($_.stand)" -cne "$($g.stand)" -and (Test-SprintAncestor $Dir "$($_.stand)" "$($g.stand)") })) {
+            foreach ($f in @($r.files)) { if (@($g.files | Where-Object { "$($_.path)" -ceq "$($f.path)" -and "$($_.blob)" -ceq "$($f.blob)" }).Count) { return $true } }
+        }
+    }
+    return $false
+}
+
+# Fall-Belege, deren Stand git kennt und (mit $Head) im Zweig bis $Head liegt; dazu die Zeilen fuer Bericht und Anfrage.
+function Get-SprintBranchRuns($Pk, [string]$Head) { return @(Get-SprintTestRuns $Pk | Where-Object { (Test-SprintCommit $Pk.Main "$($_.stand)") -and (-not $Head -or (Test-SprintAncestor $Pk.Main "$($_.stand)" $Head)) }) }
+function Get-SprintReproLine($Pk) {
+    if (-not (Test-SprintBriefRule $Pk.Brief)) { return 'Nachstellung: nicht verlangt, Brief vor der Regel (Form 2, ohne cause)' }
+    if ("$($Pk.Brief.cause)" -cne 'bug') { return 'Nachstellung: kein Fehler-Paket laut Brief (cause: task)' }
+    $rp = Read-SprintJson (Join-Path $Pk.Dir $SprintReproName); return $(if ($rp) { "Nachstellung: $($rp.text)" } else { 'Nachstellung: fehlt (Fehler-Paket laut Brief)' }) }
+function Get-SprintTestRunLine($Pk, [string]$Head) {
+    $runs = @(Get-SprintBranchRuns $Pk $Head); $gh = @($runs | Where-Object { "$($_.where)" -ceq 'github' }).Count; $green = @($runs | Where-Object { $_.ok }).Count
+    return "Fälle gelaufen: $($runs.Count) (lokal $($runs.Count - $gh), bei GitHub $gh; grün $green, rot $($runs.Count - $green))" }
+
 # --- Pruefung vor dem Einspielen ---
 
 # Deckt die Kette einer Code-Pruefung den Kopf? Ende der Kette ohne offene Funde, danach keine Datei dieser Pruefung geaendert, die
@@ -548,13 +653,15 @@ function Save-SprintDeferral([string]$MainRoot, [string]$Sprint, [string]$Paket,
 }
 
 # Text der Anfrage nach main: je Eintrag auf der Liste eine Zeile (Ort, Grund, Datum des Backlog-Eintrags; Quelle und Text des Backlogs
-# bleiben privat), ohne Eintrag "auf der Liste: 0". Die Leitung schreibt ihren Text dazu; gh pr create --body-file nimmt die Datei.
+# bleiben privat), ohne Eintrag "auf der Liste: 0"; dazu die Zeilen Nachstellung und Faelle gelaufen. Die Leitung schreibt ihren Text dazu;
+# gh pr create --body-file nimmt die Datei.
 function Get-SprintRequestText($Pk, [string]$Start, [string]$Head) {
     $l = Get-SprintListed $Pk $Start $Head
     # Zweite Zeile: eigene Zahl, nicht in "Abgelehnt" eingerechnet; die Gruende stehen nur in den Ergebnis-Texten der Belege, nicht hier.
     $prior = Get-SprintPriorRejected $Pk $Start $Head
     $out = @("Auf der Liste: $($l.Live.Count) (Funde der Prüfung Code außerhalb der Dateien des Pakets, von der Leitung mit Grund ins Backlog gestellt)"
         "Abgelehnt aus Vorrunde: $prior (offene Funde früherer Runden, von der Session mit Grund abgelehnt$(if ($prior) { '; die Schranke prüft nur, dass je Nummer ein Grund dasteht, nicht ob er stimmt' }))")
+    $out += @((Get-SprintReproLine $Pk), (Get-SprintTestRunLine $Pk $Head))
     foreach ($d in $l.Live) { $out += "- $(@($d.places) -join ', '): $($d.reason) (Backlog-Eintrag vom $($d.backlog_date))" }
     return (($out -join "`n") + "`n")
 }
@@ -621,6 +728,20 @@ function Test-SprintMerge([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
         $fr = if ($plan) { Read-SprintJson (Join-Path $pk.Dir "freigabe-$($plan.Sha.Substring(0, 12)).json") }
         & $add 'freigabe' $(if (-not $plan -or -not $plan.Filed) { "Ja des Owners nötig ($why), aber kein abgelegter Plan" } elseif (-not $fr -or $fr.plan_sha256 -cne $plan.Sha) { "Ja des Owners zur Fassung $($plan.Sha.Substring(0, 12)) fehlt ($why)" })
     }
+    # Nachstellung und Fall gelaufen nur ab Form 3; ein Brief vor der Regel laeuft ohne die Punkte zu Ende (Uebergang).
+    if (-not (Test-SprintBriefRule $pk.Brief)) { foreach ($p in 'repro', 'testrun') { & $add $p $null 'Brief vor der Regel (Form 2, ohne cause), nicht geprüft' }; return (& $done) }
+    $runs = @(Get-SprintBranchRuns $pk $head); $cases = @($way.Kinds | Where-Object { $_.Name -ceq $SprintTestCaseKind } | ForEach-Object { $_.Files })
+    # Gefordert ist "einmal gelaufen" zum heutigen Inhalt: Ein Commit an anderem Code macht den Beleg nicht ungueltig.
+    $unrun = @(foreach ($c in @($changed | Where-Object { $_.Status -cne 'D' -and $cases -ccontains $_.Path })) {
+            $blob = "$(Invoke-SprintGit $pk.Main @('rev-parse', "${head}:$($c.Path)"))".Trim()
+            if (-not @($runs | Where-Object { $_.ok -and @($_.files | Where-Object { "$($_.path)" -ceq $c.Path -and "$($_.blob)" -ceq $blob }).Count }).Count) { $c.Path } })
+    & $add 'testrun' $(if ($unrun.Count) { "kein grüner Beleg Fall gelaufen zum heutigen Inhalt: $(@($unrun | Select-Object -First 5) -join ', ') (scripts/dev/sprint_evidence.ps1 -TestFile <datei> -Run <skript.ps1> oder -GitHubRun <id>)" }) (Get-SprintTestRunLine $pk $head)
+    if ("$($pk.Brief.cause)" -ceq 'bug') {
+        $rp = Read-SprintJson (Join-Path $pk.Dir $SprintReproName)
+        $why = if (-not $rp) { "Fehler-Paket laut Brief ohne Nachstellung (scripts/dev/sprint_evidence.ps1 -Repro 'über <Eingang>: <Fall>' oder 'nicht nachgestellt; neu lesen bei: <Auslöser>')" }
+        elseif ("$($rp.form)" -ceq 'via' -and -not (Test-SprintRedBeforeGreen $pk.Main $runs)) { 'Nachstellung über einen Eingang ohne roten Beleg Fall gelaufen vor einem grünen mit gleichem Inhalt der Testdatei: den Fall mit der Soll-Erwartung schreiben und committen, auf dem alten Stand über -Run fahren (rot), die Testdatei danach nicht ändern, nach dem Bau noch einmal (grün)' }
+        & $add 'repro' $why (Get-SprintReproLine $pk)
+    }
     return (& $done)
 }
 
@@ -641,6 +762,7 @@ function Get-SprintReport([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
     $L.Add("- aendert Grenzen: $(if ($limits.Count) { "ja ($(@($limits | ForEach-Object Path) -join ', '))" } else { 'nein' })")
     $plan = Get-SprintCurrentPlan $pk $def
     $L.Add("- Plan: $(if ($plan) { "``$((Resolve-Path -LiteralPath $pk.PlanPath).Path)``, Fassung $($plan.Sha.Substring(0, 12))" } else { 'keiner abgelegt' })")
+    if ($pk.BriefForm) { $L.Add("- $(Get-SprintReproLine $pk)"); $L.Add("- $(Get-SprintTestRunLine $pk $m.Head)") }
     $L.Add(''); $L.Add('## Weg'); $L.Add('')
     if ($m.Way) { foreach ($x in (Format-SprintWay $m.Way)) { $L.Add($x) } } else { $L.Add('nicht berechenbar (siehe Vorschau)') }
     $L.Add(''); $L.Add('## Belege'); $L.Add('')
@@ -659,6 +781,10 @@ function Get-SprintReport([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
     }
     foreach ($d in @(Get-SprintEvidenceList $pk $SprintDeferRx)) { $any = $true; $L.Add("- auf der Liste: $SprintDeferCheck $("$($d.stand)".Substring(0, 12)) Meldung $($d.finding) ($(@($d.places) -join ', ')): $($d.reason) ($($d.geschrieben))") }
     foreach ($f in @(Get-SprintEvidenceList $pk '^freigabe-[0-9a-f]{12}\.json\z')) { $any = $true; $L.Add("- Freigabe des Owners: Fassung $($f.plan_sha256.Substring(0, 12)) ($($f.geschrieben))") }
+    foreach ($t in @(Get-SprintTestRuns $pk | Sort-Object { "$($_.geschrieben)" })) {
+        $any = $true; $where = if ("$($t.where)" -ceq 'github') { "bei GitHub, Lauf $($t.run_id) ($($t.workflow))$(if (@($t.skipped_jobs).Count) { ", übersprungen: $(@($t.skipped_jobs) -join ', ')" })" } else { "lokal, $($t.command), Ende $($t.exit_code)" }
+        $L.Add("- Fall gelaufen: $(if ($t.ok) { 'grün' } else { 'rot' }), $where, Stand $("$($t.stand)".Substring(0, 12)), Dateien $(@($t.files | ForEach-Object { $_.path }) -join ', ') ($($t.geschrieben))")
+    }
     if (-not $any) { $L.Add('keine') }
     $L.Add(''); $L.Add('## Geänderte Dateien'); $L.Add('')
     if ($m.Changed.Count) { foreach ($c in $m.Changed) { $L.Add("- $($c.Status) $($c.Path)") } } else { $L.Add('keine') }

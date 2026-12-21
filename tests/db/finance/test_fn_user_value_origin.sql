@@ -222,4 +222,35 @@ BEGIN
   RAISE NOTICE 'PASS fn_offer_statement_balance [nur account_unknown mit Saldo-Probe und IBAN]';
 END $$;
 
+-- ---------- fn_offer_balance_targets: zugeordneter Cash-Stand eines Dokuments -> Angebot an das Konto ----------
+DO $$
+DECLARE v_a INT; v_n INT; v_bal JSONB;
+        v_doc_origin TEXT := 'file';   -- Herkunft eines gedruckten Stands aus einer mitgeschickten Datei (Karte: laut Datei)
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__test_uvo_bt__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  v_bal := jsonb_build_array(
+    jsonb_build_object('ok', true, 'account_id', v_a, 'balance', 1234.56, 'balance_date', (core.fn_today() - 7)::text),
+    jsonb_build_object('ok', false, 'error', 'depot not found', 'row', jsonb_build_object('balance', 99)));
+  PERFORM finance.fn_offer_balance_targets(v_bal, 'test_uvo_bt');
+  SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_bt';
+  IF v_n <> 1 THEN RAISE EXCEPTION 'FAIL fn_offer_balance_targets [nur die zugeordnete Zeile]: %', v_n; END IF;
+  IF NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_bt'
+                   AND (payload->>'account_id')::int = v_a AND (payload->>'amount')::numeric = 1234.56
+                   AND payload->>'balance_date' = (core.fn_today() - 7)::text AND payload->>'value_origin' = v_doc_origin) THEN
+    RAISE EXCEPTION 'FAIL fn_offer_balance_targets [Angebot mit Konto, Stand, Tag, Herkunft %]', v_doc_origin; END IF;
+  -- ein juengeres Dokument fuer dasselbe Konto ersetzt das aeltere Angebot
+  PERFORM finance.fn_offer_balance_targets(jsonb_build_array(jsonb_build_object('ok', true, 'account_id', v_a,
+            'balance', 1300, 'balance_date', (core.fn_today() - 2)::text)), 'test_uvo_bt');
+  SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_bt';
+  IF v_n <> 1 OR NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_bt'
+                               AND (payload->>'amount')::numeric = 1300) THEN
+    RAISE EXCEPTION 'FAIL fn_offer_balance_targets [Ersatz durch das juengere]: %', v_n; END IF;
+  -- leere oder fehlende Liste: nichts
+  PERFORM finance.fn_offer_balance_targets('[]'::jsonb, 'test_uvo_bt2');
+  PERFORM finance.fn_offer_balance_targets(NULL, 'test_uvo_bt2');
+  IF EXISTS (SELECT 1 FROM finance.import_staging WHERE chat_id = 'test_uvo_bt2') THEN
+    RAISE EXCEPTION 'FAIL fn_offer_balance_targets [leere Liste]'; END IF;
+  RAISE NOTICE 'PASS fn_offer_balance_targets [nur ok-Zeilen, Bindung ans Konto, Ersatz, leer = nichts]';
+END $$;
+
 ROLLBACK;

@@ -263,7 +263,8 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
     # Runden sollen aufeinander aufbauen).
     if (-not $Real -and (Test-HasField $Tc 'mock_fresh_memory') -and [bool]$Tc.mock_fresh_memory) { Clear-ChatSessionMemory -Container $Container -SessionId "$Uid" }
     Clear-MockTelegramRequests -Container $Container
-    Clear-HitlPending -Container $Container
+    # Nur die Karten-Sperre: offene Fragen aus setup_sql oder Vorrunde sind Zustand dieser Runde (Fall-Start raeumt beides).
+    Clear-HitlPending -Container $Container -KeepPrompts
     Clear-ThinkingLease -Container $Container
     $base   = Get-MaxExecId -WfId $OrchWfId -BridgeUrl $N8nUrl -ApiKey $ApiKey
     $cursor = Get-LlmUsageCursor -Container $Container

@@ -186,11 +186,15 @@ function Set-TestCardPicture {
 # Ebenso die offenen Fragen (agent.chat_prompts, fluechtig): alle Router-Faelle laufen im selben Owner-Chat, eine offene
 # Frage eines Vorfalls setzte sonst open_prompt_agent (Router-Regel 2c) und lenkte den naechsten Fall zum Berater.
 # Tabelle fehlt (altes Substrat) -> to_regclass-Guard, kein Fehler.
-$script:ClearHitlPendingSql = "DO `$`$ BEGIN IF to_regclass('agent.hitl_pending') IS NOT NULL THEN DELETE FROM agent.hitl_pending; END IF; IF to_regclass('agent.chat_prompts') IS NOT NULL THEN DELETE FROM agent.chat_prompts; END IF; END `$`$;"
+# -KeepPrompts: nur die Karten-Sperre, die offenen Fragen bleiben. Fuer Runden eines Falls, die aufeinander aufbauen
+# (conversation_test): eine Frage aus dem setup_sql oder der Runde davor gehoert zum Zustand der naechsten Runde.
+$script:ClearHitlOnlySql = "IF to_regclass('agent.hitl_pending') IS NOT NULL THEN DELETE FROM agent.hitl_pending; END IF;"
+$script:ClearHitlPendingSql = "DO `$`$ BEGIN $script:ClearHitlOnlySql IF to_regclass('agent.chat_prompts') IS NOT NULL THEN DELETE FROM agent.chat_prompts; END IF; END `$`$;"
 function Clear-HitlPending {
-    param([Parameter(Mandatory)][string]$Container)
+    param([Parameter(Mandatory)][string]$Container, [switch]$KeepPrompts)
     Enter-TestSubstrateLock
-    $res = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', $script:ClearHitlPendingSql)
+    $sql = if ($KeepPrompts) { "DO `$`$ BEGIN $script:ClearHitlOnlySql END `$`$;" } else { $script:ClearHitlPendingSql }
+    $res = Invoke-TestN8nPsql -Container $Container -PsqlArgs @('-tAc', $sql)
     if ($res.Code -ne 0) { throw "Clear-HitlPending fehlgeschlagen: $($res.Output -join "`n")" }
 }
 

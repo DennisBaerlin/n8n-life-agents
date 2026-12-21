@@ -435,6 +435,22 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'staged')::int <> 1
      OR EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND payload->>'batch_id' = v_b::text) THEN
     RAISE EXCEPTION 'FAIL import offer [S5 neue Zeile aus dem Angebot]: %', r; END IF;
+  -- zwei neue Depots im Stapel: je Verrechnungskonto sein gedruckter Stand (zwei Angebote, beide eingeloest)
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', v_chat, 'batch_id', v_b, 'depot', '__test_imp_so DepotA', 'amount', 1000, 'origin', 'file'));
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', v_chat, 'batch_id', v_b, 'depot', '__test_imp_so DepotB', 'amount', 2000, 'origin', 'file'));
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'batch_id', v_b, 'chat_id', v_chat, 'user_message', v_msg,
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'account', 'name', '__test_imp_so CashA', 'account_type', 'cash', 'opening_balance', 1000),
+                              jsonb_build_object('entity_type', 'account', 'name', '__test_imp_so CashB', 'account_type', 'cash', 'opening_balance', 2000))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'staged')::int <> 2
+     OR EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND payload->>'batch_id' = v_b::text) THEN
+    RAISE EXCEPTION 'FAIL import offer [S6 zwei Depots, zwei Angebote]: %', r; END IF;
+  -- zwei Zeilen mit demselben angebotenen Stand: das eine Angebot traegt beide (keine Ablehnung "ersetzt")
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', v_chat, 'batch_id', v_b, 'amount', 77, 'origin', 'file'));
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'batch_id', v_b, 'chat_id', v_chat, 'user_message', v_msg,
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'account', 'name', '__test_imp_so CashC1', 'account_type', 'cash', 'opening_balance', 77),
+                              jsonb_build_object('entity_type', 'account', 'name', '__test_imp_so CashC2', 'account_type', 'cash', 'opening_balance', 77))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'staged')::int <> 2 THEN
+    RAISE EXCEPTION 'FAIL import offer [S7 ein Angebot, zwei Zeilen]: %', r; END IF;
   RAISE NOTICE 'PASS import offer [S1-S5 Stapel-Angebot nur fuer opening_balance einer Konto-Zeile dieses Stapels und Chats]';
 END $$;
 

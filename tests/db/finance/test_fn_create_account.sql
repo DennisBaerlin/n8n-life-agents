@@ -488,6 +488,7 @@ DECLARE
   v_r    JSONB;
   v_sid  UUID;
   v_n    INT;
+  v_p    JSONB;
 BEGIN
   -- Stand nicht in der Nachricht -> Rueckfrage, kein Konto
   v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo1__', 'account_type', 'cash', 'currency', 'EUR',
@@ -555,6 +556,23 @@ BEGIN
     RAISE EXCEPTION 'FAIL create_account offer [P6 Nachricht vor Angebot]: % / % Angebote', v_r, v_n; END IF;
   DELETE FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_ca_vo';
   RAISE NOTICE 'PASS create_account offer [P5-P6 Stichtag gebunden, Nachricht zuerst]';
+
+  -- Karte = Buchung: der Probelauf heftet den Tag des Angebots an den Write (effective); ersetzt ein neueres Dokument
+  -- das Angebot mit demselben Betrag, aber anderem Tag, bucht der Write nicht
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_ca_vo', 'account_number', 'DE02120300000000202051',
+    'amount', 150, 'balance_date', (T - 30)::text, 'origin', 'statement'));
+  v_p := jsonb_build_object('name', '__test_ca_vo6__', 'account_type', 'cash', 'currency', 'EUR',
+           'account_number', 'DE02120300000000202051', 'opening_balance', 150, 'chat_id', 'test_ca_vo', 'user_message', 'Ja, anlegen.');
+  v_r := core.fn_dry_run('finance.fn_create_account(jsonb)'::regprocedure, v_p);
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->'effective'->>'opening_balance_date')::date IS DISTINCT FROM T - 30 THEN
+    RAISE EXCEPTION 'FAIL create_account offer [P7 Tag des Angebots in effective]: %', v_r; END IF;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_ca_vo', 'account_number', 'DE02120300000000202051',
+    'amount', 150, 'balance_date', (T - 20)::text, 'origin', 'statement'));
+  v_r := finance.fn_create_account(v_p || (v_r->'effective'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL create_account offer [P7b ersetzt mit anderem Tag -> keine Anlage]: %', v_r; END IF;
+  DELETE FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_ca_vo';
+  RAISE NOTICE 'PASS create_account offer [P7 Karte und Anlage mit demselben Stichtag]';
 
   -- Sitzungs-Angebot: Stand in einer frueheren Antwort der Einrichtung geprueft, Konto eine Nachricht spaeter (Zins-Rueckfrage)
   INSERT INTO finance.setup_session (profile, chat_id, file_id, file_hash)

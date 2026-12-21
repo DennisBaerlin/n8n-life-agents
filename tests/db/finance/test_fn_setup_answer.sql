@@ -170,5 +170,19 @@ BEGIN
        OR ((SELECT decisions FROM finance.setup_session WHERE id = v_sid)->'pos_vask'->>'amount')::numeric IS DISTINCT FROM 100 THEN
         RAISE EXCEPTION 'FAIL [V6 Betrag aus der Sitzung]: % / %', v_r, (SELECT decisions FROM finance.setup_session WHERE id = v_sid); END IF;
     RAISE NOTICE 'PASS [V3-V6] Einstand nur aus der Nachricht oder der Sitzung';
+
+    -- Stand eines anderen Tags: die Einrichtung braucht den heutigen (sie bucht heute) -> Rueckfrage nach heute, ohne Tag-Eingabe
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'current_balance', 'answer', '1250',
+        'user_message', 'Stand vorgestern: 1.250 Euro.'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'code' IS DISTINCT FROM 'date_not_stated'
+       OR v_r->>'ask' IS DISTINCT FROM 'balance_today' THEN
+        RAISE EXCEPTION 'FAIL [V7 Stand eines anderen Tags]: %', v_r; END IF;
+    -- Einstand mit Kaufdatum in der Nachricht: ein Tag zaehlt beim Einstand nicht
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_vdate', 'answer', 'total', 'amount', '100',
+        'item', jsonb_build_object('key', 'pos_vdate', 'type', 'free_receipt', 'shares', 10),
+        'user_message', 'Gekauft am 03.06.2026 fuer 100 Euro insgesamt.'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'saved')::boolean IS DISTINCT FROM true THEN
+        RAISE EXCEPTION 'FAIL [V8 Einstand mit Kaufdatum]: %', v_r; END IF;
+    RAISE NOTICE 'PASS [V7-V8] Stand nur von heute, Einstand ohne Tag-Pruefung';
 END $$;
 ROLLBACK;

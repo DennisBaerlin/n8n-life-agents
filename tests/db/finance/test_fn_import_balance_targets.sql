@@ -53,7 +53,8 @@ BEGIN
   IF v->0->>'error' NOT LIKE '%new in this import%opening_balance%' THEN RAISE EXCEPTION 'FAIL (2) Batch-Depot: %', v; END IF;
   -- Stapel, Stand und Drucktag als Werte: tool_extract_finance_document bietet den Stand an den Stapel an (fn_offer_balance_targets)
   IF v->0->>'code' IS DISTINCT FROM 'depot_new_in_batch' OR (v->0->>'batch_id')::uuid IS DISTINCT FROM (v_res->>'batch_id')::uuid
-     OR (v->0->>'balance')::numeric IS DISTINCT FROM 5 OR (v->0->>'balance_date')::date IS DISTINCT FROM CURRENT_DATE THEN
+     OR (v->0->>'balance')::numeric IS DISTINCT FROM 5 OR (v->0->>'balance_date')::date IS DISTINCT FROM CURRENT_DATE
+     OR v->0->>'depot' IS DISTINCT FROM '__t_bt_new_depot__' THEN
     RAISE EXCEPTION 'FAIL (2) Batch-Depot Werte: %', v; END IF;
   RAISE NOTICE 'PASS (2) Datum fehlt/Zukunft, unbekannt, Nummern-Widerspruch, doppelt, Batch-Depot';
 

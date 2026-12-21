@@ -195,6 +195,12 @@ BEGIN
   IF (v_res->>'offered')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL fn_offer_user_value [ohne IBAN]: %', v_res; END IF;
   SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_chat2';
   IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL fn_offer_user_value [ohne IBAN, Zeile da]: %', v_n; END IF;
+  -- ohne Chat: kein Angebot (ein leerer Chat teilte es mit jedem Aufruf ohne Chat)
+  v_res := finance.fn_offer_user_value(jsonb_build_object('chat_id', '', 'account_number', 'DE00123456789000000001',
+    'amount', 150, 'balance_date', (v_today - 30)::text, 'origin', 'statement'));
+  IF (v_res->>'offered')::boolean IS DISTINCT FROM false
+     OR EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = '') THEN
+    RAISE EXCEPTION 'FAIL fn_offer_user_value [leerer Chat]: %', v_res; END IF;
   -- Angebot steht in keinem Stapel und keinem Vorschlag; fn_import_sweep laesst es stehen
   -- eigener batch_id je Angebot: keine Stapel-Zeile (origin NULL) und kein Vorschlag teilt ihn
   SELECT count(*) INTO v_n FROM finance.import_staging o JOIN finance.import_staging s ON s.batch_id = o.batch_id AND s.id <> o.id
@@ -281,7 +287,16 @@ BEGIN
                    AND payload->>'balance_date' = (core.fn_today() - 4)::text AND payload->>'value_origin' = 'file'
                    AND NOT payload ? 'account_id') THEN
     RAISE EXCEPTION 'FAIL fn_offer_balance_targets [Depot neu im Stapel -> Angebot an den Stapel]'; END IF;
-  RAISE NOTICE 'PASS fn_offer_balance_targets [Depot neu im Stapel -> Bindung an den Stapel]';
+  -- zwei neue Depots im selben Stapel: je Depot ein Angebot, keins ersetzt das andere
+  PERFORM finance.fn_offer_balance_targets(jsonb_build_array(
+    jsonb_build_object('ok', false, 'code', 'depot_new_in_batch', 'batch_id', v_batch, 'depot', '__test_uvo Depot A',
+      'balance', 1000, 'balance_date', (core.fn_today() - 4)::text),
+    jsonb_build_object('ok', false, 'code', 'depot_new_in_batch', 'batch_id', v_batch, 'depot', '__test_uvo Depot B',
+      'balance', 2000, 'balance_date', (core.fn_today() - 4)::text)), 'test_uvo_btb2');
+  IF (SELECT count(*) FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_btb2'
+        AND payload->>'batch_id' = v_batch::text) <> 2 THEN
+    RAISE EXCEPTION 'FAIL fn_offer_balance_targets [zwei Depots im Stapel -> zwei Angebote]'; END IF;
+  RAISE NOTICE 'PASS fn_offer_balance_targets [Depot neu im Stapel -> Bindung an den Stapel, je Depot]';
 END $$;
 
 -- ---------- ein offenes Angebot je Chat und Bindung: eindeutiger Teil-Index ----------

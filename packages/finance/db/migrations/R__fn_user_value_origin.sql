@@ -3,7 +3,7 @@
 --   Ein Kontostand oder Stichtag, den das Modell an ein Werkzeug gibt, gilt nur, wenn er im Nutzertext der aktuellen
 --   Nachricht steht (Schluessel user_message = Auftrag des Agenten, fest gebunden) oder einem gebundenen Angebot gleicht.
 --   fn_user_text(task) -> text: Nutzertext ohne System-Zutaten. fn_stated_amount(wert, task) -> boolean: Betrag als
---   Ziffern genannt. fn_stated_date(datum, task) -> boolean: Stichtag genannt (leer/heute = true).
+--   Ziffern genannt. fn_stated_date(datum, task[, heute]) -> boolean: Stichtag genannt (leer/heute nur ohne anderen genannten Tag).
 --   fn_offer_opening_balance({chat_id, amount, balance_date, origin, account_number | setup_session_id}) ->
 --   {ok, offered}: Startstand aus Datei oder Sitzung als Angebot in finance.import_staging (origin value_offer).
 --   fn_ui_value_origin(wert, herkunft, tag) -> jsonb: Kartenwert mit Herkunft und Stichtag.
@@ -76,44 +76,47 @@ $$;
 
 -- ============================================================
 -- fn_stated_date (STABLE) -- steht ein Stichtag im Nutzertext der aktuellen Nachricht?
---   Eingabe: p_date date, p_task text (Auftrag; geschnitten per fn_user_text). Rueckgabe: boolean.
---   Leer oder heute -> true (ohne Angabe gilt der Tag der Nachricht; ein vom Modell eingesetztes Heute ist dasselbe).
---   Sonst muss eine feste Form im Text auf denselben Tag fallen: TT.MM.JJJJ, JJJJ-MM-TT, JJJJ.MM.TT, TT.MM. (juengster
---   solcher Tag bis heute), heute/gestern/vorgestern, today/yesterday, 오늘/어제/그제, "letzten <Wochentag>" und
---   "last <weekday>" (1 bis 7 Tage zurueck). Andere Formen ("Ende letzter Woche") zaehlen nicht: der Bot fragt nach dem Tag.
+--   Eingabe: p_date date, p_task text (Auftrag; geschnitten per fn_user_text), p_today date (optional, Bezugstag fuer
+--   Tests wie core.fn_resolve_date; NULL = core.fn_today()). Rueckgabe: boolean.
+--   Genannte Tage: TT.MM.JJJJ, JJJJ-MM-TT, JJJJ.MM.TT, TT.MM. (juengster solcher Tag bis heute), gestern/vorgestern,
+--   yesterday, 어제/그제, "letzten <Wochentag>" und "last <weekday>" (1 bis 7 Tage zurueck, gleicher Tag wie
+--   core.fn_resolve_date). Andere Formen ("Ende letzter Woche") zaehlen nicht: der Bot fragt nach dem Tag.
+--   Leer oder heute -> true, wenn der Text keinen Tag nennt oder heute als Datum (ein vom Modell eingesetztes Heute ist
+--   dann dasselbe wie leer); nennt er einen anderen Tag ("gestern waren es ..."), false. Sonst muss p_date ein genannter Tag sein.
 --   Tests: tests/db/finance/test_fn_user_value_origin.sql
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_stated_date(p_date date, p_task text)
+DROP FUNCTION IF EXISTS finance.fn_stated_date(date, text);
+CREATE OR REPLACE FUNCTION finance.fn_stated_date(p_date date, p_task text, p_today date DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    v_today DATE := core.fn_today();
+    v_today DATE := COALESCE(p_today, core.fn_today());
     v_txt   TEXT := lower(finance.fn_user_text(p_task));
+    v_days  DATE[] := '{}';
     m       TEXT[];
     v_d     DATE;
-    v_wd    TEXT;
 BEGIN
-    IF p_date IS NULL OR p_date = v_today THEN RETURN true; END IF;
     FOR m IN SELECT regexp_matches(v_txt, '(?:^|[^\d.])(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)', 'g') LOOP
-        IF pg_input_is_valid(m[3] || '-' || m[2] || '-' || m[1], 'date') AND (m[3] || '-' || m[2] || '-' || m[1])::date = p_date THEN RETURN true; END IF;
+        IF pg_input_is_valid(m[3] || '-' || m[2] || '-' || m[1], 'date') THEN v_days := v_days || (m[3] || '-' || m[2] || '-' || m[1])::date; END IF;
     END LOOP;
     FOR m IN SELECT regexp_matches(v_txt, '(?:^|\D)(\d{4})[-.](\d{1,2})[-.](\d{1,2})(?!\d)', 'g') LOOP
-        IF pg_input_is_valid(m[1] || '-' || m[2] || '-' || m[3], 'date') AND (m[1] || '-' || m[2] || '-' || m[3])::date = p_date THEN RETURN true; END IF;
+        IF pg_input_is_valid(m[1] || '-' || m[2] || '-' || m[3], 'date') THEN v_days := v_days || (m[1] || '-' || m[2] || '-' || m[3])::date; END IF;
     END LOOP;
     FOR m IN SELECT regexp_matches(v_txt, '(?:^|[^\d.])(\d{1,2})\.(\d{1,2})\.(?!\d)', 'g') LOOP
         CONTINUE WHEN NOT pg_input_is_valid(extract(year FROM v_today)::int || '-' || m[2] || '-' || m[1], 'date');
         v_d := (extract(year FROM v_today)::int || '-' || m[2] || '-' || m[1])::date;
         IF v_d > v_today THEN v_d := v_d - interval '1 year'; END IF;
-        IF v_d = p_date THEN RETURN true; END IF;
+        v_days := v_days || v_d;
     END LOOP;
-    IF p_date = v_today - 1 AND (v_txt ~ '\m(gestern|yesterday)\M' OR position('어제' IN v_txt) > 0) THEN RETURN true; END IF;
-    IF p_date = v_today - 2 AND (v_txt ~ '\mvorgestern\M' OR position('그제' IN v_txt) > 0) THEN RETURN true; END IF;
-    -- "letzten <Wochentag>" / "last <weekday>" = dieser Wochentag 1 bis 7 Tage vor heute (wie core.fn_resolve_date);
-    -- englische Namen aus to_char (ohne TM-Praefix immer englisch)
-    IF p_date BETWEEN v_today - 7 AND v_today - 1 THEN
-        v_wd := (ARRAY['montag','dienstag','mittwoch','donnerstag','freitag','samstag','sonntag'])[extract(isodow FROM p_date)::int];
-        IF v_txt ~ ('\m(?:letzte[nm]?\s+' || v_wd || '|last\s+' || lower(to_char(p_date, 'FMDay')) || ')\M') THEN RETURN true; END IF;
-    END IF;
-    RETURN false;
+    IF v_txt ~ '\m(gestern|yesterday)\M' OR position('어제' IN v_txt) > 0 THEN v_days := v_days || (v_today - 1); END IF;
+    IF v_txt ~ '\mvorgestern\M' OR position('그제' IN v_txt) > 0 THEN v_days := v_days || (v_today - 2); END IF;
+    -- "letzten <Wochentag>" / "last <weekday>": dieser Wochentag in der Woche vor heute; englische Namen aus to_char
+    -- (ohne TM-Praefix immer englisch)
+    FOR v_d IN SELECT generate_series(v_today - 7, v_today - 1, interval '1 day')::date LOOP
+        IF v_txt ~ ('\m(?:letzte[nm]?\s+' || (ARRAY['montag','dienstag','mittwoch','donnerstag','freitag','samstag','sonntag'])[extract(isodow FROM v_d)::int]
+                    || '|last\s+' || lower(to_char(v_d, 'FMDay')) || ')\M') THEN v_days := v_days || v_d; END IF;
+    END LOOP;
+    IF p_date IS NULL OR p_date = v_today THEN RETURN cardinality(v_days) = 0 OR v_today = ANY(v_days); END IF;
+    RETURN p_date = ANY(v_days);
 END;
 $$;
 

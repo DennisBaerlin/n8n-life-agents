@@ -13,6 +13,8 @@ DECLARE
   v_n     INT;
   v_wd    TEXT;
   v_wd_en TEXT;
+  v_ref   DATE;
+  v_exp   DATE;
 BEGIN
   -- ---------- fn_user_text: Marker und System-Block weg, Nutzertext bleibt ----------
   IF finance.fn_user_text('Hier ist der Export [attachment file_id=mock_photo_083 type=document ext=csv]') LIKE '%083%' THEN
@@ -114,6 +116,48 @@ BEGIN
     RAISE EXCEPTION 'FAIL stated_date [Datum aus System-Block]';
   END IF;
   RAISE NOTICE 'PASS fn_stated_date [Woerter de/en/ko, letzten/last Wochentag, Ende letzter Woche zaehlt nicht]';
+
+  -- ---------- letzten/last <Wochentag> = derselbe Tag wie core.fn_resolve_date('last <weekday>'), 14 Bezugstage x 7 Wochentage ----------
+  FOR t IN 0..13 LOOP
+    v_ref := v_today - t;
+    FOR i IN 1..7 LOOP
+      v_wd_en := (ARRAY['monday','tuesday','wednesday','thursday','friday','saturday','sunday'])[i];
+      v_wd    := (ARRAY['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'])[i];
+      v_exp   := core.fn_resolve_date('last ' || v_wd_en, v_ref);
+      FOR g IN 1..8 LOOP
+        IF finance.fn_stated_date(v_ref - g, 'it was 1,250 last ' || v_wd_en, v_ref) IS DISTINCT FROM (v_ref - g = v_exp) THEN
+          RAISE EXCEPTION 'FAIL stated_date [last % am %, Tag %]: erwartet %', v_wd_en, v_ref, v_ref - g, (v_ref - g = v_exp);
+        END IF;
+        IF finance.fn_stated_date(v_ref - g, 'letzten ' || v_wd || ' waren es 1.250', v_ref) IS DISTINCT FROM (v_ref - g = v_exp) THEN
+          RAISE EXCEPTION 'FAIL stated_date [letzten % am %, Tag %]: erwartet %', v_wd, v_ref, v_ref - g, (v_ref - g = v_exp);
+        END IF;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+  -- Grenzfall: heute ist Dienstag, "letzter Dienstag" ist vor sieben Tagen, nicht heute
+  v_ref := v_today - ((extract(isodow FROM v_today)::int - 2 + 7) % 7);
+  IF NOT finance.fn_stated_date(v_ref - 7, 'last tuesday it was 1,250', v_ref) THEN RAISE EXCEPTION 'FAIL stated_date [Dienstag: last tuesday = vor 7 Tagen]'; END IF;
+  IF finance.fn_stated_date(v_ref, 'last tuesday it was 1,250', v_ref) THEN RAISE EXCEPTION 'FAIL stated_date [Dienstag: last tuesday ist nicht heute]'; END IF;
+  IF finance.fn_stated_date(v_ref, 'letzten Dienstag waren es 1.250', v_ref) THEN RAISE EXCEPTION 'FAIL stated_date [Dienstag: letzten Dienstag ist nicht heute]'; END IF;
+  RAISE NOTICE 'PASS fn_stated_date [letzten/last Wochentag wie core.fn_resolve_date, Grenzfall heute Dienstag]';
+
+  -- ---------- leer oder heute gilt nur, wenn der Nutzertext keinen anderen Tag nennt ----------
+  IF finance.fn_stated_date(v_today, 'gestern waren es 1.250') THEN RAISE EXCEPTION 'FAIL stated_date [heute, Text sagt gestern]'; END IF;
+  IF finance.fn_stated_date(NULL, 'gestern waren es 1.250') THEN RAISE EXCEPTION 'FAIL stated_date [leer, Text sagt gestern]'; END IF;
+  IF finance.fn_stated_date(v_today, 'Stand am ' || to_char(v_today - 10, 'DD.MM.YYYY') || ': 1.250') THEN RAISE EXCEPTION 'FAIL stated_date [heute, Text nennt anderen Tag]'; END IF;
+  IF finance.fn_stated_date(v_today, 'heute 1.250, gestern waren es 1.300') THEN RAISE EXCEPTION 'FAIL stated_date [heute neben gestern: Bot fragt nach dem Tag]'; END IF;
+  IF NOT finance.fn_stated_date(v_today, 'Stand am ' || to_char(v_today, 'DD.MM.YYYY')) THEN RAISE EXCEPTION 'FAIL stated_date [heute als Datum genannt]'; END IF;
+  IF NOT finance.fn_stated_date(v_today, E'Gleich ab\n\n[System context, not written by the user: Previous reply: "Stand ' || to_char(v_today - 10, 'DD.MM.YYYY') || '"]') THEN
+    RAISE EXCEPTION 'FAIL stated_date [Tag nur im System-Block sperrt heute nicht]';
+  END IF;
+  RAISE NOTICE 'PASS fn_stated_date [leer/heute nur ohne anderen Tag im Nutzertext]';
+
+  -- ---------- bekannte Grenze: der Satz fuer mehrere Dateien ohne Bildunterschrift traegt die Anzahl als Ziffer ----------
+  -- Haelt das heutige Verhalten fest; vor Teil B und C an der Wurzel zu loesen, dann kippt dieser Test bewusst.
+  IF NOT finance.fn_stated_amount(2, 'Der Nutzer hat 2 Dateien ohne Bildunterschrift gesendet. [attachment file_id=t_uvo_1 type=photo] [attachment file_id=t_uvo_2 type=photo]') THEN
+    RAISE EXCEPTION 'FAIL stated_amount [Grenze Datei-Anzahl]: Verhalten geaendert - Test und Grenze im Anfrage-Text anpassen';
+  END IF;
+  RAISE NOTICE 'PASS fn_stated_amount [bekannte Grenze: Datei-Anzahl im System-Satz zaehlt]';
 
   -- ---------- fn_offer_opening_balance: Angebot an die gedruckte IBAN ----------
   v_res := finance.fn_offer_opening_balance(jsonb_build_object('chat_id', 'test_uvo_chat', 'account_number', 'DE00 1234 5678 9000 0000 01',

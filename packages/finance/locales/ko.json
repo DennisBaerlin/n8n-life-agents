@@ -1584,6 +1584,6 @@
   "finance.note.manual_rate_far_up": "{name}에 입력하신 시세가 {date}의 마지막 시세보다 {pct}% 높아요. 숫자가 맞나요? 그렇다면 ‘변경하기’를 눌러 저장하고, 아니면 맞는 시세를 보내 주세요.",
   "finance.note.manual_rate_far_down": "{name}에 입력하신 시세가 {date}의 마지막 시세보다 {pct}% 낮아요. 숫자가 맞나요? 그렇다면 ‘변경하기’를 눌러 저장하고, 아니면 맞는 시세를 보내 주세요.",
   "finance.tpl.value_origin": "{value} – {origin}, {date} 기준",
-  "finance.enum.value_origin.message": "메시지에 적힌 값",
-  "finance.enum.value_origin.file": "파일에 적힌 값"
+  "finance.enum.value_origin.message": "메시지에서",
+  "finance.enum.value_origin.file": "파일에서"
 }

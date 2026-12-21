@@ -21,7 +21,7 @@ BEGIN
          jsonb_build_object('depot_number','9000 000044','balance','1.450,50','balance_date', to_char(CURRENT_DATE,'YYYY-MM-DD'))));
   IF (v->0->>'ok')::boolean IS DISTINCT FROM true OR v->0->>'account_name' IS DISTINCT FROM '__t_bt_cash__'
      OR (v->0->>'balance_before')::numeric <> 1500.50 OR (v->0->>'balance')::numeric <> 1450.50
-     OR (v->0->>'difference')::numeric <> -50.00 THEN
+     OR (v->0->>'difference')::numeric <> -50.00 OR (v->0->>'account_id')::int IS DISTINCT FROM v_cash THEN
     RAISE EXCEPTION 'FAIL (1) Zuordnung: %', v; END IF;
   RAISE NOTICE 'PASS (1) Depotnummer -> Verrechnungskonto, Differenz -50,00';
 
@@ -51,6 +51,10 @@ BEGIN
   v := finance.fn_import_balance_targets((v_res->>'batch_id')::uuid, jsonb_build_array(
          jsonb_build_object('depot','__t_bt_new_depot__','balance',5,'balance_date', to_char(CURRENT_DATE,'YYYY-MM-DD'))));
   IF v->0->>'error' NOT LIKE '%new in this import%opening_balance%' THEN RAISE EXCEPTION 'FAIL (2) Batch-Depot: %', v; END IF;
+  -- Stapel, Stand und Drucktag als Werte: tool_extract_finance_document bietet den Stand an den Stapel an (fn_offer_balance_targets)
+  IF v->0->>'code' IS DISTINCT FROM 'depot_new_in_batch' OR (v->0->>'batch_id')::uuid IS DISTINCT FROM (v_res->>'batch_id')::uuid
+     OR (v->0->>'balance')::numeric IS DISTINCT FROM 5 OR (v->0->>'balance_date')::date IS DISTINCT FROM CURRENT_DATE THEN
+    RAISE EXCEPTION 'FAIL (2) Batch-Depot Werte: %', v; END IF;
   RAISE NOTICE 'PASS (2) Datum fehlt/Zukunft, unbekannt, Nummern-Widerspruch, doppelt, Batch-Depot';
 
   -- (3) offener Dauerauftrag auf dem Verrechnungskonto, faellig vor 30 Tagen -> skip_count 1; der Abgleich markiert genau ihn

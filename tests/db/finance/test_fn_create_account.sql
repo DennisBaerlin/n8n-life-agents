@@ -539,6 +539,23 @@ BEGIN
   IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL create_account offer [P4 Angebot verbraucht]: % Zeilen', v_n; END IF;
   RAISE NOTICE 'PASS create_account offer [P1-P4 IBAN-Bindung, gedruckter Betrag, Verbrauch]';
 
+  -- anderer Stichtag als gedruckt -> kein Angebot; der Betrag in der Nachricht geht vor dem Angebot (bleibt liegen)
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_ca_vo', 'account_number', 'DE75512108001245126199',
+    'amount', 150, 'balance_date', (T - 30)::text, 'origin', 'statement'));
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo5__', 'account_type', 'cash', 'currency', 'EUR',
+           'account_number', 'DE75512108001245126199', 'opening_balance', 150, 'opening_balance_date', (T - 29)::text,
+           'chat_id', 'test_ca_vo', 'user_message', 'Ja, neues Konto.'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL create_account offer [P5 anderer Stichtag]: %', v_r; END IF;
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo5__', 'account_type', 'cash', 'currency', 'EUR',
+           'account_number', 'DE75512108001245126199', 'opening_balance', 150,
+           'chat_id', 'test_ca_vo', 'user_message', 'Es sind 150 Euro.'));
+  SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_ca_vo';
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'value_origin' IS DISTINCT FROM 'message'
+     OR (v_r->>'opening_balance_date')::date IS DISTINCT FROM T OR v_n <> 1 THEN
+    RAISE EXCEPTION 'FAIL create_account offer [P6 Nachricht vor Angebot]: % / % Angebote', v_r, v_n; END IF;
+  DELETE FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_ca_vo';
+  RAISE NOTICE 'PASS create_account offer [P5-P6 Stichtag gebunden, Nachricht zuerst]';
+
   -- Sitzungs-Angebot: Stand in einer frueheren Antwort der Einrichtung geprueft, Konto eine Nachricht spaeter (Zins-Rueckfrage)
   INSERT INTO finance.setup_session (profile, chat_id, file_id, file_hash)
   VALUES ('n26_v1', 'test_ca_vs', '__test_ca_vs_file__', '__test_ca_vs_hash__') RETURNING id INTO v_sid;

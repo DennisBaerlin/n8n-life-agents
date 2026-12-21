@@ -224,6 +224,50 @@ BEGIN
   RAISE NOTICE 'PASS reconcile batch origin [Vorschau und Stapel fragen, genannt -> 2 Zeilen message]';
 END $$;
 
+-- Stand aus einem Dokument-Angebot (an das Konto gebunden): ohne Tag gilt der Drucktag in Vorschau, Blocker und Buchung,
+-- Herkunft je Zeile; das Angebot wird eingeloest, ein anderes Konto im Stapel bleibt bei der Nachricht.
+DO $$
+DECLARE r JSONB; v_a INT; v_b INT; v_n INT;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__rca_of_a__","account_type":"cash","opening_balance":1000}'::jsonb)->>'account_id')::int;
+  v_b := (finance.fn_create_account('{"name":"__rca_of_b__","account_type":"cash","opening_balance":3000}'::jsonb)->>'account_id')::int;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_rca_of', 'account_id', v_a,
+            'amount', 1180.25, 'balance_date', (core.fn_today() - 3)::text, 'origin', 'file'));
+
+  r := finance.fn_reconcile_accounts_preview(jsonb_build_object('chat_id', 'test_rca_of', 'user_message', 'Konto B hat 3.400 Euro.',
+         'accounts', jsonb_build_array(
+           jsonb_build_object('account_name', '__rca_of_a__', 'confirmed_balance', 1180.25),
+           jsonb_build_object('account_name', '__rca_of_b__', 'confirmed_balance', 3400))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true
+     OR (r->'rows'->0->>'reconciliation_date')::date IS DISTINCT FROM core.fn_today() - 3
+     OR (r->'rows'->1->>'reconciliation_date')::date IS DISTINCT FROM core.fn_today()
+     OR r->'rows'->0->'confirmed_value'->'params'->'origin'->>'value' IS DISTINCT FROM 'finance.enum.value_origin.file'
+     OR r->'rows'->1->'confirmed_value'->'params'->'origin'->>'value' IS DISTINCT FROM 'finance.enum.value_origin.message' THEN
+    RAISE EXCEPTION 'FAIL reconcile batch offer [Vorschau mit Drucktag und Herkunft je Zeile]: %', r; END IF;
+  IF NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_rca_of') THEN
+    RAISE EXCEPTION 'FAIL reconcile batch offer [Vorschau hat verbraucht]'; END IF;
+
+  -- ohne chat_id kein Angebot -> Rueckfrage nach dem Stand von Konto A
+  r := finance.fn_reconcile_accounts(jsonb_build_object('user_message', 'Konto B hat 3.400 Euro.',
+         'accounts', jsonb_build_array(
+           jsonb_build_object('account_name', '__rca_of_a__', 'confirmed_balance', 1180.25),
+           jsonb_build_object('account_name', '__rca_of_b__', 'confirmed_balance', 3400))));
+  IF r->>'code' IS DISTINCT FROM 'balance_not_stated' OR r->'account_names' IS DISTINCT FROM '["__rca_of_a__"]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL reconcile batch offer [ohne chat_id]: %', r; END IF;
+
+  r := finance.fn_reconcile_accounts(jsonb_build_object('chat_id', 'test_rca_of', 'user_message', 'Konto B hat 3.400 Euro.',
+         'accounts', jsonb_build_array(
+           jsonb_build_object('account_name', '__rca_of_a__', 'confirmed_balance', 1180.25),
+           jsonb_build_object('account_name', '__rca_of_b__', 'confirmed_balance', 3400))));
+  SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_rca_of';
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR v_n <> 0
+     OR (SELECT value_origin FROM finance.reconciliations WHERE account_id = v_a) IS DISTINCT FROM 'file'
+     OR (SELECT reconciled_at FROM finance.reconciliations WHERE account_id = v_a) IS DISTINCT FROM core.fn_today() - 3
+     OR (SELECT value_origin FROM finance.reconciliations WHERE account_id = v_b) IS DISTINCT FROM 'message' THEN
+    RAISE EXCEPTION 'FAIL reconcile batch offer [Buchung mit Drucktag, Herkunft je Zeile, verbraucht]: % / % Angebote', r, v_n; END IF;
+  RAISE NOTICE 'PASS reconcile batch offer [Drucktag in Vorschau und Buchung, Herkunft je Zeile, eingeloest]';
+END $$;
+
 -- Rennen/Pass-2-Ablehnung (ein RAISE waere Owner-Alarm): Pass 1 prueft gegen den Altstand;
 -- aendert sich ein Konto bis Pass 2, lehnt fn_reconcile_account dort ab. In einer Test-TX nicht natuerlich erreichbar
 -- -> fn_reconcile_account wird in dieser TX (ROLLBACK unten stellt sie wieder her) fuer das zweite Konto auf

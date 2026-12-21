@@ -294,6 +294,10 @@ BEGIN
     RAISE EXCEPTION 'FAIL reconcile offer [gleich -> Herkunft des Angebots, Tag des Angebots]: % / %', to_jsonb(v_row), v_r; END IF;
   SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_rca_offer';
   IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL reconcile offer [nicht verbraucht]: %', v_n; END IF;
+  -- einmal einloesbar: ein zweiter Abgleich mit demselben Betrag ohne Stand im Text fragt nach
+  v_r := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 812.40, 'chat_id', 'test_rca_offer',
+           'user_message', v_msg));
+  IF v_r->>'code' IS DISTINCT FROM 'balance_not_stated' THEN RAISE EXCEPTION 'FAIL reconcile offer [zweites Einloesen]: %', v_r; END IF;
 
   -- die Nachricht geht vor: derselbe Betrag heute genannt -> Herkunft message, Tag heute, das Angebot bleibt liegen
   PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_rca_offer', 'account_id', v_a,
@@ -333,6 +337,36 @@ BEGIN
   EXCEPTION WHEN check_violation THEN
     RAISE NOTICE 'PASS reconciliations value_origin_chk [statement/file nur ohne Auszug]';
   END;
+END $$;
+
+-- Angebot zwischen Lesen und Buchen ersetzt -> keine Buchung des alten Werts. Ein neueres Dokument ersetzt das Angebot
+-- derselben Bindung (ON CONFLICT ... DO UPDATE: gleiche id, anderer Stand). In einer Test-TX nicht natuerlich
+-- erreichbar -> fn_stated_or_offered wird in dieser TX (ROLLBACK stellt sie wieder her) auf das gelesene alte Angebot
+-- festgelegt; die Zeile traegt da schon den neuen Stand. Erwartet: kein Abgleich, Rueckfrage, das neue Angebot bleibt.
+CREATE OR REPLACE FUNCTION finance.fn_stated_or_offered(p jsonb, p_amount numeric, p_date date, p_binding jsonb, p_what text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql AS $f$
+BEGIN
+    RETURN jsonb_build_object('ok', true, 'value_origin', 'file', 'balance_date', core.fn_today() - 6,
+        'offer_id', (SELECT id FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_rca_race'),
+        'offer_amount', 500, 'offer_date', (core.fn_today() - 6)::text);
+END $f$;
+
+DO $$
+DECLARE v_a INT; v_r JSONB;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__test_rca_race__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_rca_race', 'account_id', v_a,
+            'amount', 640, 'balance_date', (core.fn_today() - 1)::text, 'origin', 'file'));
+  v_r := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 500, 'chat_id', 'test_rca_race',
+           'user_message', 'Gleich abgleichen.'));
+  IF v_r->>'code' IS DISTINCT FROM 'balance_not_stated' THEN RAISE EXCEPTION 'FAIL reconcile race [alter Wert gebucht]: %', v_r; END IF;
+  IF EXISTS (SELECT 1 FROM finance.reconciliations WHERE account_id = v_a)
+     OR (SELECT last_reconciled_at FROM finance.accounts WHERE id = v_a) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL reconcile race [geschrieben]'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_rca_race'
+                   AND (payload->>'amount')::numeric = 640) THEN
+    RAISE EXCEPTION 'FAIL reconcile race [neues Angebot verbraucht]'; END IF;
+  RAISE NOTICE 'PASS reconcile race [ersetztes Angebot -> keine Buchung des alten Werts, Rueckfrage]';
 END $$;
 
 ROLLBACK;

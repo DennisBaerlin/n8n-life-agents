@@ -269,4 +269,123 @@ BEGIN
   RAISE NOTICE 'PASS fn_offer_balance_targets [nur ok-Zeilen, Bindung ans Konto, Ersatz, leer = nichts]';
 END $$;
 
+-- ---------- fn_offer_balance_targets: Depot neu im Stapel -> Angebot an den Stapel ----------
+DO $$
+DECLARE v_batch UUID := gen_random_uuid();
+BEGIN
+  PERFORM finance.fn_offer_balance_targets(jsonb_build_array(jsonb_build_object('ok', false, 'code', 'depot_new_in_batch',
+            'error', 'depot "x" is new in this import', 'batch_id', v_batch, 'balance', 432.10,
+            'balance_date', (core.fn_today() - 4)::text)), 'test_uvo_btb');
+  IF NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_btb'
+                   AND payload->>'batch_id' = v_batch::text AND (payload->>'amount')::numeric = 432.10
+                   AND payload->>'balance_date' = (core.fn_today() - 4)::text AND payload->>'value_origin' = 'file'
+                   AND NOT payload ? 'account_id') THEN
+    RAISE EXCEPTION 'FAIL fn_offer_balance_targets [Depot neu im Stapel -> Angebot an den Stapel]'; END IF;
+  RAISE NOTICE 'PASS fn_offer_balance_targets [Depot neu im Stapel -> Bindung an den Stapel]';
+END $$;
+
+-- ---------- ein offenes Angebot je Chat und Bindung: eindeutiger Teil-Index ----------
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'finance' AND indexname = 'import_staging_value_offer_uq'
+                   AND indexdef LIKE '%UNIQUE%' AND indexdef LIKE '%value_offer%') THEN
+    RAISE EXCEPTION 'FAIL value_offer index [eindeutiger Teil-Index fehlt]'; END IF;
+  INSERT INTO finance.import_staging (batch_id, row_no, entity_type, payload, origin, chat_id)
+  VALUES (gen_random_uuid(), 1, 'account', '{"account_id": 4711, "amount": 1}'::jsonb, 'value_offer', 'test_uvo_uq');
+  BEGIN
+    INSERT INTO finance.import_staging (batch_id, row_no, entity_type, payload, origin, chat_id)
+    VALUES (gen_random_uuid(), 1, 'account', '{"account_id": 4711, "amount": 2}'::jsonb, 'value_offer', 'test_uvo_uq');
+    RAISE EXCEPTION 'FAIL value_offer index [zweite offene Zeile derselben Bindung angenommen]';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+  -- andere Bindung desselben Chats und dieselbe Bindung eines anderen Chats bleiben moeglich
+  INSERT INTO finance.import_staging (batch_id, row_no, entity_type, payload, origin, chat_id)
+  VALUES (gen_random_uuid(), 1, 'account', '{"account_id": 4712, "amount": 1}'::jsonb, 'value_offer', 'test_uvo_uq'),
+         (gen_random_uuid(), 1, 'account', '{"account_id": 4711, "amount": 1}'::jsonb, 'value_offer', 'test_uvo_uq2');
+  RAISE NOTICE 'PASS value_offer index [eine offene Zeile je Chat und Bindung]';
+END $$;
+
+-- ---------- fn_stated_or_offered: die Nachricht zuerst, dann das gebundene Angebot ----------
+DO $$
+DECLARE v_a INT; v_r JSONB; v_id INT;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__test_uvo_so__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_uvo_so', 'account_id', v_a,
+            'amount', 812.40, 'balance_date', (core.fn_today() - 5)::text, 'origin', 'file'));
+  SELECT id INTO v_id FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_so';
+
+  -- ohne user_message: keine Pruefung, keine Herkunft
+  v_r := finance.fn_stated_or_offered('{"chat_id":"test_uvo_so"}'::jsonb, 812.40, NULL, jsonb_build_object('account_id', v_a));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r ? 'value_origin' THEN RAISE EXCEPTION 'FAIL stated_or_offered [ohne user_message]: %', v_r; END IF;
+  -- genau gleich, ohne Tag: Angebot mit Herkunft und Tag, id und gelesene Werte fuer das Einloesen
+  v_r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_uvo_so', 'user_message', 'Gleich abgleichen.'), 812.4, NULL,
+           jsonb_build_object('account_id', v_a, 'currency', 'EUR'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'value_origin' IS DISTINCT FROM 'file'
+     OR (v_r->>'balance_date')::date IS DISTINCT FROM core.fn_today() - 5 OR (v_r->>'offer_id')::int IS DISTINCT FROM v_id
+     OR (v_r->>'offer_amount')::numeric IS DISTINCT FROM 812.40 OR v_r->>'offer_date' IS DISTINCT FROM (core.fn_today() - 5)::text THEN
+    RAISE EXCEPTION 'FAIL stated_or_offered [Angebot ohne Tag]: %', v_r; END IF;
+  -- nach der Rundung der Waehrung gleich (812,404 -> 812,40)
+  v_r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_uvo_so', 'user_message', 'Gleich abgleichen.'), 812.404, NULL,
+           jsonb_build_object('account_id', v_a, 'currency', 'EUR'));
+  IF v_r->>'value_origin' IS DISTINCT FROM 'file' THEN RAISE EXCEPTION 'FAIL stated_or_offered [Rundung]: %', v_r; END IF;
+  -- Tag des Angebots genannt: passt; anderer Tag: Ablehnung aus der Nachricht
+  v_r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_uvo_so', 'user_message', 'Gleich abgleichen.'), 812.40,
+           core.fn_today() - 5, jsonb_build_object('account_id', v_a));
+  IF v_r->>'value_origin' IS DISTINCT FROM 'file' THEN RAISE EXCEPTION 'FAIL stated_or_offered [Drucktag genannt]: %', v_r; END IF;
+  v_r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_uvo_so', 'user_message', 'Gleich abgleichen.'), 812.40,
+           core.fn_today() - 4, jsonb_build_object('account_id', v_a));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r ? 'offer_id' THEN RAISE EXCEPTION 'FAIL stated_or_offered [anderer Tag]: %', v_r; END IF;
+  -- anderer Betrag, andere Bindung, anderer Chat: Ablehnung balance_not_stated
+  v_r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_uvo_so', 'user_message', 'Gleich abgleichen.'), 812.41, NULL,
+           jsonb_build_object('account_id', v_a));
+  IF v_r->>'code' IS DISTINCT FROM 'balance_not_stated' THEN RAISE EXCEPTION 'FAIL stated_or_offered [anderer Betrag]: %', v_r; END IF;
+  v_r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_uvo_so', 'user_message', 'Gleich abgleichen.'), 812.40, NULL,
+           jsonb_build_object('account_id', v_a + 1));
+  IF v_r->>'code' IS DISTINCT FROM 'balance_not_stated' THEN RAISE EXCEPTION 'FAIL stated_or_offered [anderes Konto]: %', v_r; END IF;
+  v_r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_uvo_so2', 'user_message', 'Gleich abgleichen.'), 812.40, NULL,
+           jsonb_build_object('account_id', v_a));
+  IF v_r->>'code' IS DISTINCT FROM 'balance_not_stated' THEN RAISE EXCEPTION 'FAIL stated_or_offered [anderer Chat]: %', v_r; END IF;
+  -- die Nachricht geht vor: derselbe Betrag genannt -> message, Tag wie genannt (leer bleibt leer = heute beim Aufrufer)
+  v_r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_uvo_so', 'user_message', 'Es sind 812,40 Euro.'), 812.40, NULL,
+           jsonb_build_object('account_id', v_a));
+  IF v_r->>'value_origin' IS DISTINCT FROM 'message' OR v_r ? 'offer_id' OR v_r->>'balance_date' IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL stated_or_offered [Nachricht zuerst]: %', v_r; END IF;
+  -- Betrag in der Nachricht, Tag nur im Angebot: das Angebot traegt Betrag und Tag
+  v_r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_uvo_so', 'user_message', 'Es sind 812,40 Euro.'), 812.40,
+           core.fn_today() - 5, jsonb_build_object('account_id', v_a));
+  IF v_r->>'value_origin' IS DISTINCT FROM 'file' OR (v_r->>'balance_date')::date IS DISTINCT FROM core.fn_today() - 5 THEN
+    RAISE EXCEPTION 'FAIL stated_or_offered [Drucktag mit genanntem Betrag]: %', v_r; END IF;
+  -- liest nur: das Angebot liegt weiter
+  IF NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE id = v_id) THEN RAISE EXCEPTION 'FAIL stated_or_offered [hat verbraucht]'; END IF;
+  RAISE NOTICE 'PASS fn_stated_or_offered [Nachricht zuerst, Angebot nur genau gleich, Tag des Angebots, Bindung, liest nur]';
+END $$;
+
+-- ---------- fn_redeem_offer: ein zwischen Lesen und Buchen ersetztes Angebot wird nicht eingeloest ----------
+DO $$
+DECLARE v_a INT; v_r JSONB; v_id INT;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__test_uvo_rd__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_uvo_rd', 'account_id', v_a,
+            'amount', 500, 'balance_date', (core.fn_today() - 6)::text, 'origin', 'file'));
+  v_r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_uvo_rd', 'user_message', 'Gleich abgleichen.'), 500, NULL,
+           jsonb_build_object('account_id', v_a));
+  v_id := (v_r->>'offer_id')::int;
+  -- ein neueres Dokument ersetzt das Angebot derselben Bindung (gleiche id, anderer Stand)
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_uvo_rd', 'account_id', v_a,
+            'amount', 640, 'balance_date', (core.fn_today() - 1)::text, 'origin', 'file'));
+  IF (SELECT id FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_rd') IS DISTINCT FROM v_id THEN
+    RAISE EXCEPTION 'FAIL fn_offer_user_value [Ersatz behaelt die Zeile]'; END IF;
+  IF finance.fn_redeem_offer(v_r) THEN RAISE EXCEPTION 'FAIL fn_redeem_offer [ersetztes Angebot eingeloest]'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE id = v_id AND (payload->>'amount')::numeric = 640) THEN
+    RAISE EXCEPTION 'FAIL fn_redeem_offer [neueres Angebot geloescht]'; END IF;
+  -- das gelesene, unveraenderte Angebot wird eingeloest und geloescht; ohne Angebot gibt es nichts einzuloesen
+  v_r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_uvo_rd', 'user_message', 'Gleich abgleichen.'), 640, NULL,
+           jsonb_build_object('account_id', v_a));
+  IF NOT finance.fn_redeem_offer(v_r) OR EXISTS (SELECT 1 FROM finance.import_staging WHERE id = v_id) THEN
+    RAISE EXCEPTION 'FAIL fn_redeem_offer [gleiches Angebot eingeloest]'; END IF;
+  IF NOT finance.fn_redeem_offer('{"ok":true,"value_origin":"message"}'::jsonb) THEN
+    RAISE EXCEPTION 'FAIL fn_redeem_offer [ohne Angebot]'; END IF;
+  RAISE NOTICE 'PASS fn_redeem_offer [ersetzt -> nicht eingeloest, gleich -> geloescht, ohne Angebot -> nichts]';
+END $$;
+
 ROLLBACK;

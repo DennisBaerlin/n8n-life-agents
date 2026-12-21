@@ -371,7 +371,24 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM true
      OR (SELECT value_origin FROM finance.reconciliations WHERE id = (r->>'reconciliation_id')::int) IS DISTINCT FROM 'message' THEN
     RAISE EXCEPTION 'FAIL [fn_reconcile_account value_origin finance_rw]: %', r; END IF;
-  RAISE NOTICE 'PASS test_role_finance_accounts [Herkunft: Baustein, Angebot, Konto, Abgleich]';
+
+  -- Angebot je Konto: Vorschau (fn_stated_or_offered, liest nur), Abgleich aus dem Angebot (fn_redeem_offer)
+  SET LOCAL ROLE finance_rw;
+  PERFORM finance.fn_offer_balance_targets(jsonb_build_array(jsonb_build_object('ok', true, 'account_id', v_a,
+            'balance', 175, 'balance_date', (core.fn_today() - 2)::text)), 'test_role_vo_acc');
+  r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', 'test_role_vo_acc', 'user_message', 'Gleich abgleichen.'), 175, NULL,
+         jsonb_build_object('account_id', v_a));
+  RESET ROLE;
+  IF r->>'value_origin' IS DISTINCT FROM 'file'
+     OR NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_role_vo_acc') THEN
+    RAISE EXCEPTION 'FAIL [fn_stated_or_offered finance_rw]: %', r; END IF;
+  SET LOCAL ROLE finance_rw;
+  v_ok := finance.fn_redeem_offer(r);
+  RESET ROLE;
+  IF v_ok IS DISTINCT FROM true
+     OR EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_role_vo_acc') THEN
+    RAISE EXCEPTION 'FAIL [fn_redeem_offer finance_rw]'; END IF;
+  RAISE NOTICE 'PASS test_role_finance_accounts [Herkunft: Baustein, Angebot, Konto, Abgleich, Angebot je Konto]';
 END $$;
 
 ROLLBACK;

@@ -440,7 +440,7 @@ function Save-SprintTestRun {
         })
     if ($Run) {
         $cmd = (@($rel) + @($RunArgs | Where-Object { "$_" -ne '' })) -join ' '; $exe = (Get-Process -Id $PID).Path
-        $hook = if ($HookPath) { $HookPath } else { Join-Path $top '.claude\hooks\enforce_owner_window.ps1' }; if (-not [System.IO.File]::Exists($hook)) { throw "Hook des Owner-Fensters fehlt ($hook); nichts gestartet." }
+        $hook = if ($HookPath) { $HookPath } else { Join-Path $top '.claude' 'hooks' 'enforce_owner_window.ps1' }; if (-not [System.IO.File]::Exists($hook)) { throw "Hook des Owner-Fensters fehlt ($hook); nichts gestartet." }
         $hout = (& $exe -NoProfile -ExecutionPolicy Bypass -File $hook -HookInput (@{ tool_name = 'PowerShell'; tool_input = @{ command = $cmd } } | ConvertTo-Json -Compress) 2>$null | Out-String).Trim()
         # Fail-closed: Jede Ausgabe des Hooks ist eine Entscheidung gegen den Befehl, ebenso ein Abbruch.
         if ($LASTEXITCODE -ne 0 -or $hout) {
@@ -450,7 +450,7 @@ function Save-SprintTestRun {
         Push-Location $top
         try { $out = @(& $exe -NoProfile -ExecutionPolicy Bypass -File $script @RunArgs 2>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE } finally { Pop-Location }
         $after = "$(Invoke-SprintGit $top @('rev-parse', 'HEAD'))".Trim(); if ($after -cne $head) { throw "Der Kopf hat sich während des Laufs geändert ($($head.Substring(0, 12)) -> $($after.Substring(0, 12))); nichts festgehalten." }
-        $tail = @($out | Select-Object -Last 20 | ForEach-Object { $l = $_ -replace '[\x00-\x08\x0b-\x1f\x7f]', ''; if ($l.Length -gt 300) { $l.Substring(0, 300) } else { $l } })
+        $tail = @($out | Select-Object -Last 20 | ForEach-Object { $l = $_ -replace '\x1b\[[0-9;]*[A-Za-z]', '' -replace '[\x00-\x08\x0b-\x1f\x7f]', ''; if ($l.Length -gt 300) { $l.Substring(0, 300) } else { $l } })
         $obj += [ordered]@{ where = 'local'; command = $cmd; exit_code = [int]$code; ok = ($code -eq 0); output_tail = $tail }
     }
     return (Use-SprintLock $pk.Main {

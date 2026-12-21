@@ -56,7 +56,11 @@ $ErrorActionPreference = 'Stop'
 $why = if ("$SessionId" -cne "$env:CLAUDE_CODE_HOST_SESSION_ID") { Get-TestOnlySwitchReason -Switch SessionId -MainRoot $MainRoot -ScriptRoot $PSScriptRoot -Instead 'Die eigene Kennung kommt aus der Umgebung (CLAUDE_CODE_HOST_SESSION_ID).' }
 if ($why) { [Console]::Error.WriteLine($why); exit 2 }
 
-if ($Defer -or $PSBoundParameters.ContainsKey('Defer')) {
+$isDefer = $Defer -or $PSBoundParameters.ContainsKey('Defer')
+if ($isDefer -and ($PSBoundParameters.ContainsKey('Repro') -or $PSBoundParameters.ContainsKey('TestFile') -or $Run -or $GitHubRun)) {
+    [Console]::Error.WriteLine('-Repro und -TestFile stehen ohne -Pruefung, -Bericht und -Defer.'); exit 1
+}
+if ($isDefer) {
     try {
         if (-not $Sprint -or -not $Paket) { throw '-Sprint und -Paket angeben.' }
         if ($Pruefung -or $Bericht) { throw '-Defer steht ohne -Pruefung und -Bericht.' }

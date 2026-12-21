@@ -102,7 +102,7 @@ try {
         $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'rp', '-SessionId', $Lead) + $briefArgs + @('-MainRoot', $sandbox, '-ProcessFile', $proc3))
         Assert-That ($r.Code -ne 0 -and $r.Out -match 'review_point' -and -not (Test-Path (Join-Path $sandbox '.claude\plans\s7\brief-rp.md'))) $case.n
     }
-    # Anlass (Feld cause, Form 3): Die Leitung entscheidet bei jedem Brief; ohne Angabe oder mit fremdem Wert kein Brief.
+    # Anlass (Feld cause, Form 3): ohne Angabe oder mit fremdem Wert schreibt das Skript keinen Brief.
     Assert-That ("$($data0.cause)" -ceq 'task' -and [int]$data0.version -eq 3 -and $text.Contains('- Anlass laut Leitung: Auftrag (`cause: task`), kein Fehler-Paket.')) '18h_anlass_auftrag_form_3'
     $noCause = @($briefArgs[0..($briefArgs.Count - 3)])
     $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'cz', '-SessionId', $Lead) + $noCause + $common)

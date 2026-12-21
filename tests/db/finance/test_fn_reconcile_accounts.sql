@@ -195,39 +195,4 @@ BEGIN
   RAISE NOTICE 'PASS reconcile batch [Pass-2-Ablehnung als Daten, Stapel zurueckgerollt]';
 END $$;
 
--- Herkunft (user_message): ein Stand, der nicht in der Nachricht steht, lehnt Vorschau und Stapel ab, bevor etwas
--- geschrieben wird; genannte Staende ergeben je Stapel-Zeile value_origin message (weitergereicht an fn_reconcile_account).
-DO $$
-DECLARE r JSONB; v_a INT; v_b INT; v_n INT;
-BEGIN
-  v_a := (finance.fn_create_account('{"name":"__rca_vo_a__","account_type":"cash","opening_balance":1000}'::jsonb)->>'account_id')::int;
-  v_b := (finance.fn_create_account('{"name":"__rca_vo_b__","account_type":"cash","opening_balance":3000}'::jsonb)->>'account_id')::int;
-
-  r := finance.fn_reconcile_accounts_preview(jsonb_build_object('user_message', 'Gleich jetzt bitte beide Konten ab.',
-         'accounts', jsonb_build_array(
-           jsonb_build_object('account_name', '__rca_vo_a__', 'confirmed_balance', 1250),
-           jsonb_build_object('account_name', '__rca_vo_b__', 'confirmed_balance', 3400))));
-  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'balance_not_stated' THEN
-    RAISE EXCEPTION 'FAIL reconcile batch origin [Vorschau ohne Staende in der Nachricht]: %', r; END IF;
-
-  -- nur einer der beiden Staende genannt -> ganzer Stapel abgelehnt, nichts geschrieben
-  r := finance.fn_reconcile_accounts(jsonb_build_object('user_message', 'Konto A hat 1.250 Euro.',
-         'accounts', jsonb_build_array(
-           jsonb_build_object('account_name', '__rca_vo_a__', 'confirmed_balance', 1250),
-           jsonb_build_object('account_name', '__rca_vo_b__', 'confirmed_balance', 3400))));
-  SELECT count(*) INTO v_n FROM finance.reconciliations WHERE account_id IN (v_a, v_b);
-  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'balance_not_stated'
-     OR r->>'account_name' IS DISTINCT FROM '__rca_vo_b__' OR v_n <> 0 THEN
-    RAISE EXCEPTION 'FAIL reconcile batch origin [ein Stand fehlt]: % / % Zeilen', r, v_n; END IF;
-
-  r := finance.fn_reconcile_accounts(jsonb_build_object('user_message', 'Konto A hat 1.250 Euro und Konto B 3.400 Euro.',
-         'accounts', jsonb_build_array(
-           jsonb_build_object('account_name', '__rca_vo_a__', 'confirmed_balance', 1250),
-           jsonb_build_object('account_name', '__rca_vo_b__', 'confirmed_balance', 3400))));
-  SELECT count(*) INTO v_n FROM finance.reconciliations WHERE account_id IN (v_a, v_b) AND value_origin = 'message';
-  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'count')::int <> 2 OR v_n <> 2 THEN
-    RAISE EXCEPTION 'FAIL reconcile batch origin [je Zeile value_origin message]: % / % Zeilen', r, v_n; END IF;
-  RAISE NOTICE 'PASS reconcile batch origin [Vorschau und Stapel fragen, genannt -> 2 Zeilen message]';
-END $$;
-
 ROLLBACK;

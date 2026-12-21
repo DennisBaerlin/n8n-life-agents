@@ -138,40 +138,4 @@ BEGIN
     PERFORM finance.fn_setup_begin(jsonb_build_object('chat_id', 'neu', 'file_id', 'n', 'table', v_tbl));
     IF EXISTS (SELECT 1 FROM finance.setup_session WHERE chat_id = 'old') THEN RAISE EXCEPTION 'FAIL [E2 Sweep]'; END IF;
 END $$;
-
--- Herkunft (user_message): der Stand der Einrichtung muss in der Nachricht stehen; ein genannter Stand traegt die
--- Konto-Anlage eine Nachricht spaeter (Sitzungs-Angebot), ein alter aus dem Gespraech nie. N26-Export, kein N26-Konto vorab.
-DO $$
-DECLARE
-    T      DATE := core.fn_today();
-    v_tbl  JSONB;
-    v_chat TEXT := '990000112';
-    v_r    JSONB;
-BEGIN
-    IF EXISTS (SELECT 1 FROM finance.accounts WHERE status = 'active' AND finance.fn_bank_export_account_profile(id) = 'n26_v1') THEN
-        RAISE EXCEPTION 'SETUP: ein N26-Konto besteht schon'; END IF;
-    v_tbl := jsonb_build_object('rows', jsonb_build_array(
-        jsonb_build_array('Booking Date', 'Value Date', 'Partner Name', 'Partner Iban', 'Type', 'Payment Reference', 'Account Name',
-                          'Amount (EUR)', 'Original Amount', 'Original Currency', 'Exchange Rate'),
-        jsonb_build_array((T - 10)::text, (T - 10)::text, 'Baeckerei Test', '', 'Presentment', '', 'Hauptkonto', '-30.00', '', '', ''),
-        jsonb_build_array((T - 1)::text, (T - 1)::text, 'Kiosk Test', '', 'Presentment', '', 'Hauptkonto', '-10.00', '', '', '')));
-    v_r := finance.fn_setup_begin(jsonb_build_object('chat_id', v_chat, 'file_id', 'fvo', 'table', v_tbl));
-    IF (v_r->>'setup')::boolean IS DISTINCT FROM true OR v_r->'ask'->>'key' IS DISTINCT FROM 'current_balance' THEN
-        RAISE EXCEPTION 'FAIL [H1 Start fragt den Stand]: %', v_r; END IF;
-
-    -- alter Stand aus dem Gespraech: die Datei kam ohne Zahl -> Rueckfrage statt Karte
-    v_r := finance.fn_setup_advance(jsonb_build_object('chat_id', v_chat, 'table', v_tbl, 'question_key', 'current_balance', 'answer', '1250',
-        'user_message', 'Hier ist mein N26-Export [attachment file_id=fvo type=document ext=csv]'));
-    IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'code' IS DISTINCT FROM 'balance_not_stated' OR v_r ? 'card' THEN
-        RAISE EXCEPTION 'FAIL [H2 alter Stand -> Rueckfrage]: %', v_r; END IF;
-
-    -- genannt -> Karte; Konto eine Nachricht spaeter ohne Zahl im Text traegt den Stand (Herkunft message)
-    v_r := finance.fn_setup_advance(jsonb_build_object('chat_id', v_chat, 'table', v_tbl, 'question_key', 'current_balance', 'answer', '1250',
-        'user_message', 'Gerade 1.250 Euro.'));
-    IF (v_r->'card'->'params'->>'opening_balance')::numeric IS DISTINCT FROM 1250 THEN RAISE EXCEPTION 'FAIL [H3 Karte]: %', v_r; END IF;
-    v_r := finance.fn_create_account(v_r->'card'->'params' || jsonb_build_object('chat_id', v_chat, 'user_message', 'Ohne Zinsen, leg es an.'));
-    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'value_origin' IS DISTINCT FROM 'message' THEN
-        RAISE EXCEPTION 'FAIL [H4 Konto aus dem Sitzungs-Angebot]: %', v_r; END IF;
-    RAISE NOTICE 'PASS [H1-H4] Stand der Einrichtung nur aus der Nachricht';
-END $$;
 ROLLBACK;

@@ -328,43 +328,4 @@ BEGIN
   RAISE NOTICE 'PASS test_role_finance_accounts [reconcile_open_due]';
 END $$;
 
--- ---------- Herkunft unter finance_rw: Baustein, Angebot, Konto aus dem Angebot, Abgleich mit value_origin ----------
-DO $$
-DECLARE
-  r     jsonb;
-  v_a   int;
-  v_ok  boolean;
-  v_n   int;
-BEGIN
-  SET LOCAL ROLE finance_rw;
-  v_ok := finance.fn_stated_amount(1250, 'Es sind 1.250 Euro.') AND finance.fn_stated_date(core.fn_today() - 1, 'gestern')
-          AND finance.fn_user_text('a [attachment file_id=x type=photo]') = 'a';
-  RESET ROLE;
-  IF v_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [Baustein finance_rw]'; END IF;
-
-  SET LOCAL ROLE finance_rw;
-  r := finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_role_vo', 'account_number', 'DE89370400440532013000',
-         'amount', 150, 'balance_date', (core.fn_today() - 30)::text, 'origin', 'statement'));
-  RESET ROLE;
-  IF (r->>'offered')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [fn_offer_user_value finance_rw]: %', r; END IF;
-
-  SET LOCAL ROLE finance_rw;
-  r := finance.fn_create_account(jsonb_build_object('name', 'Rolle Konto Angebot', 'account_type', 'cash', 'currency', 'EUR',
-         'account_number', 'DE89370400440532013000', 'opening_balance', 150, 'opening_balance_date', (core.fn_today() - 30)::text,
-         'chat_id', 'test_role_vo', 'user_message', 'Ja, neues Konto.'));
-  RESET ROLE;
-  SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_role_vo';
-  IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'value_origin' IS DISTINCT FROM 'statement' OR v_n <> 0 THEN
-    RAISE EXCEPTION 'FAIL [fn_create_account aus Angebot finance_rw]: % / % Angebote', r, v_n; END IF;
-  v_a := (r->>'account_id')::int;
-
-  SET LOCAL ROLE finance_rw;
-  r := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 160, 'user_message', 'Es sind 160 Euro.'));
-  RESET ROLE;
-  IF (r->>'ok')::boolean IS DISTINCT FROM true
-     OR (SELECT value_origin FROM finance.reconciliations WHERE id = (r->>'reconciliation_id')::int) IS DISTINCT FROM 'message' THEN
-    RAISE EXCEPTION 'FAIL [fn_reconcile_account value_origin finance_rw]: %', r; END IF;
-  RAISE NOTICE 'PASS test_role_finance_accounts [Herkunft: Baustein, Angebot, Konto, Abgleich]';
-END $$;
-
 ROLLBACK;

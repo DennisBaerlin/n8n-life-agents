@@ -135,7 +135,8 @@ function Select-RunnableCase([object[]]$Cases, [switch]$Real) {
     $a = [pscustomobject]@{ id = 'a' }
     $m = [pscustomobject]@{ id = 'm'; mock_only = $true }
     $f = [pscustomobject]@{ id = 'f'; mock_only = $false }
-    if ((@(Select-RunnableCase @($a, $m, $f) -Real 6>$null).id -join ',') -cne 'a,f') { throw 'SELBST-ASSERT Select-RunnableCase: mit -Real bleibt mock_only stehen.' }
+    $real = @(Select-RunnableCase @($a, $m, $f) -Real 6>$null)
+    if (($real.id -join ',') -cne 'a,f') { throw 'SELBST-ASSERT Select-RunnableCase: mit -Real bleibt mock_only stehen.' }
     if ((@(Select-RunnableCase @($a, $m, $f)).id -join ',') -cne 'a,m,f') { throw 'SELBST-ASSERT Select-RunnableCase: ohne -Real faellt ein Fall weg.' }
     $threw = $false
     try { $null = Select-RunnableCase @($m) -Real 6>$null } catch { $threw = $_.Exception.Message -ceq 'Alle ausgewaehlten Faelle sind mock_only.' }

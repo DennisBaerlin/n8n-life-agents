@@ -1219,7 +1219,8 @@
     "expect_processed": 1,
     "together_node": "Chat message normalization photo",
     "expect_together": ["Der Nutzer hat mehrere Dateien ohne Bildunterschrift gesendet.", "[attachment file_id=burst_photo_76a type=photo]", "[attachment file_id=burst_photo_76b type=photo]"],
-    "notes": "Befund: zwei Fotos im Abstand von Sekundenbruchteilen. Die Reihenfolge der Marker folgt der message_id."
+    "forbid_together": ["hat 2 ", "2 Dateien"],
+    "notes": "Befund: zwei Fotos im Abstand von Sekundenbruchteilen. Die Reihenfolge der Marker folgt der message_id. Der Satz traegt keine Anzahl (die Marker zaehlen); forbid_together haelt die Ziffer fern."
   },
   {
     "id": "ri77",

@@ -339,6 +339,12 @@ BEGIN
                 'table', jsonb_build_object('rows', jsonb_build_array('["datetime","category","type","amount","currency","transaction_id"]'::jsonb) ||
                 jsonb_build_array(jsonb_build_array((CURRENT_DATE - 3)::text, 'CASH', 'CARD_TRANSACTION', '-7.50', 'EUR', 'r-1')))));
     IF (v_prep->>'ok')::boolean IS DISTINCT FROM true THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_statement_prepare csv]: %', v_prep; END IF;
+    -- mit user_message (Werkzeug-Aufruf): Herkunfts-Pruefung (finance.fn_stated_amount) laeuft unter derselben Rolle
+    v_prep := finance.fn_statement_prepare(jsonb_build_object('source', 'file', 'account_name', '__t_role_csv__', 'closing_balance', -7.5,
+                'user_message', 'Laut App -7,50 Euro [attachment file_id=t type=document ext=csv]',
+                'table', jsonb_build_object('rows', jsonb_build_array('["datetime","category","type","amount","currency","transaction_id"]'::jsonb) ||
+                jsonb_build_array(jsonb_build_array((CURRENT_DATE - 3)::text, 'CASH', 'CARD_TRANSACTION', '-7.50', 'EUR', 'r-1')))));
+    IF v_prep->>'value_origin' IS DISTINCT FROM 'message' THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_statement_prepare csv user_message]: %', v_prep; END IF;
     v_res := finance.fn_apply_bank_statement(jsonb_build_object('source', 'file', 'account_name', '__t_role_csv__', 'closing_balance', -7.5,
                 'table', jsonb_build_object('rows', jsonb_build_array('["datetime","category","type","amount","currency","transaction_id"]'::jsonb) ||
                 jsonb_build_array(jsonb_build_array((CURRENT_DATE - 3)::text, 'CASH', 'CARD_TRANSACTION', '-7.50', 'EUR', 'r-1'))),

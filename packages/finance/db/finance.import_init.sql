@@ -82,6 +82,8 @@ ALTER TABLE finance.import_staging ADD CONSTRAINT finance_import_staging_entity_
 -- je Vorschlag eine Knopf-Nachricht (fn_get_recurring_suggestion_queue -> fn_handle_recurring_suggestion_cb). Die Regel
 -- "ein offener Stapel je Chat" setzt die Stage-fn durch (ein Stapel hat viele Zeilen, ein Index ginge nicht; Race bei
 -- Single-User hingenommen).
+-- value_offer: ein gelesener Startstand, an Kontonummer oder Einrichtungs-Sitzung gebunden (fn_offer_opening_balance),
+-- je Angebot ein eigener batch_id; fn_import_sweep raeumt es nicht.
 ALTER TABLE finance.import_staging ADD COLUMN IF NOT EXISTS origin text;
 ALTER TABLE finance.import_staging ADD COLUMN IF NOT EXISTS chat_id text;
 ALTER TABLE finance.import_staging ADD COLUMN IF NOT EXISTS version int NOT NULL DEFAULT 1;
@@ -91,7 +93,7 @@ ALTER TABLE finance.import_staging ADD COLUMN IF NOT EXISTS merged_at timestampt
 ALTER TABLE finance.import_staging ADD COLUMN IF NOT EXISTS recurring_payment_id int;
 ALTER TABLE finance.import_staging DROP CONSTRAINT IF EXISTS finance_import_staging_origin_chk;
 ALTER TABLE finance.import_staging ADD CONSTRAINT finance_import_staging_origin_chk
-    CHECK (origin IS NULL OR (origin = 'recurring_suggestion' AND chat_id IS NOT NULL));
+    CHECK (origin IS NULL OR (origin IN ('recurring_suggestion', 'value_offer') AND chat_id IS NOT NULL));
 COMMENT ON COLUMN finance.import_staging.version IS
     'Provenienz (Ausnahme c): Fassung einer Vorschlagszeile, zaehlt jedes Ergaenzen mit neuen Terminen hoch (Knopf-Daten tragen sie; alte Knoepfe melden ueberholt).';
 COMMENT ON COLUMN finance.import_staging.sent_version IS

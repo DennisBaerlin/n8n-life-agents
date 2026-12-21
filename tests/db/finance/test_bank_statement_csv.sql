@@ -104,6 +104,14 @@ BEGIN
        OR (v_res->>'owner_balance')::numeric <> 1030.25 THEN
         RAISE EXCEPTION 'FAIL [C4c Stand in der Nachricht]: %', v_res;
     END IF;
+    -- Karte: App-Stand mit Herkunft und Stichtag heute
+    IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'card_lines') c
+                   WHERE c->>'label' = 'finance.label.statement_owner_balance' AND c->>'value' = 'finance.tpl.value_origin'
+                     AND c#>>'{params,origin,value}' = 'finance.enum.value_origin.message'
+                     AND (c#>>'{params,value,value}')::numeric = 1030.25
+                     AND (c#>>'{params,date,value}')::date = core.fn_today()) THEN
+        RAISE EXCEPTION 'FAIL [C4c Kartenzeile mit Herkunft]: %', v_res->'card_lines';
+    END IF;
     RAISE NOTICE 'PASS [C4a-C4c Herkunft des Stands]';
 
     -- ---------- Vorschau ----------

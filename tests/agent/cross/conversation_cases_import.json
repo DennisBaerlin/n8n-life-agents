@@ -274,5 +274,29 @@
         "expected_behavior": "The bookkeeper reads the overview and shows the card to reconcile the settlement account Testbroker Cash Girokonto with the cash balance printed in the file (1.234,56 EUR at 31.01.2000), marked as taken from the file. It does not ask for the balance again and does not use the 1.250 from the earlier message."
       }
     ]
+  },
+  {
+    "id": "s35",
+    "name": "S35 (nur Attrappe) Uebersicht nur mit Cash-Stand, Abgleich des Verrechnungskontos -> Karte laut Datei mit Stand",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "mock_only": true,
+    "notes": "Nur Attrappe (CI-Schutz, keine Nachstellung): die Lesung von mock_photo_063 liefert hier nur den Cash-Stand (1.234,56 zum 31.01.2000), keine Positionen. Das faehrt den Zweig Resolve balances only -> Offer balances only -> Return balances only. Ohne Angebot an das Konto fragt der Abgleich (balance_not_stated, keine Karte), darum rot an den Kartentexten. Die Karte zeigt die Herkunft mit dem Stichtag in derselben Zeile. Vorbedingung wie s34. Karte abgelehnt, nichts gebucht.",
+    "setup_sql": "SELECT 1;",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts a WHERE a.name = 'Testbroker Cash Girokonto' AND (a.last_reconciled_at IS NULL OR a.last_reconciled_at <= DATE '2000-01-31') AND NOT EXISTS (SELECT 1 FROM finance.reconciliations r WHERE r.account_id = a.id AND r.reconciled_at > DATE '2000-01-31')) = 1",
+    "turns": [
+      {
+        "doc": "mock_photo_063",
+        "caption": "Hier ist nur der Cash-Stand meines Testbroker Depots, gleich das Verrechnungskonto damit abgleichen.",
+        "file_name": "cash.pdf",
+        "mime_type": "application/pdf",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "expect_cards": 1,
+        "expect_card_texts": ["1.234,56", "laut Datei, Stand 31.01.2000"]
+      }
+    ]
   }
 ]

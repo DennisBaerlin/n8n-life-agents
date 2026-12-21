@@ -3320,7 +3320,7 @@
 ## finance.fn_setup_begin (WRITE, kein HITL: Ablauf-Zustand, keine Domaenen-Daten) -- Ersteinrichtung aus einer Export-Datei starten oder fortsetzen
 - `finance.fn_setup_begin(p jsonb) -> jsonb`
 - jsonb-Keys: account_id, candidates, chat_id, code, file_id, is_broker, key, kind, ok, phase, printed_balance, profile, rows, table
-- Eingabe: chat_id, file_id, table:{rows}. Raeumt abgelaufene Laeufe (7 Tage) mit ihren unbestaetigten Stapeln ab. Start, wenn das Konto fehlt (account_unknown ohne Kandidaten) oder bei Broker-Datei mit Kaeufen und Depot ohne Bestand oder bei gedrucktem Stand ein unberuehrtes Konto spaeter startet (fn_setup_reanchor_plan). Gleiche Datei = gleicher Lauf; andere Datei ersetzt file_id, solange keine Position bestaetigt ist. Schritt statement oder done: Lauf endet hier, die Datei laeuft als Monats-Check. RUECKGABE: {ok:true, setup:false} (normaler Monats-Check) | {ok:true, setup:true, ...fn_setup_next} | {ok:false, code:'setup_file_changed'|'setup_in_progress', reason}. Datei unlesbar -> setup:false (der normale Weg meldet es). Karte mit gedrucktem Stand (balance_origin file) -> Sitzungs-Angebot fuer tool_create_account (finance.fn_setup_offer_card).
+- Eingabe: chat_id, file_id, table:{rows}. Raeumt abgelaufene Laeufe (finance.fn_setup_session_cutoff) mit ihren unbestaetigten Stapeln ab. Start, wenn das Konto fehlt (account_unknown ohne Kandidaten) oder bei Broker-Datei mit Kaeufen und Depot ohne Bestand oder bei gedrucktem Stand ein unberuehrtes Konto spaeter startet (fn_setup_reanchor_plan). Gleiche Datei = gleicher Lauf; andere Datei ersetzt file_id, solange keine Position bestaetigt ist. Schritt statement oder done: Lauf endet hier, die Datei laeuft als Monats-Check. RUECKGABE: {ok:true, setup:false} (normaler Monats-Check) | {ok:true, setup:true, ...fn_setup_next} | {ok:false, code:'setup_file_changed'|'setup_in_progress', reason}. Datei unlesbar -> setup:false (der normale Weg meldet es). Karte mit gedrucktem Stand (balance_origin file) -> Sitzungs-Angebot fuer tool_create_account (finance.fn_setup_offer_card).
 
 ## finance.fn_setup_close (WRITE) -- Ersteinrichtung beenden: Lauf-Zeile samt file_id und unbestaetigtem Stapel entfernen
 - `finance.fn_setup_close(p jsonb) -> jsonb`
@@ -3351,6 +3351,11 @@
 - `finance.fn_setup_reanchor(p jsonb) -> jsonb`
 - jsonb-Keys: chat_id, currency, ok, opening_balance, opening_balance_date, opening_tx_id, previous_balance, table
 - Eingabe: chat_id, table:{rows}. Plan und Pruefung: fn_setup_reanchor_plan (Karte und Write lesen dieselben Werte). RUECKGABE: {ok:true, account_id, balance, opening_balance_date, phase, say, card_lines} | {ok:false, reason}. Sperrt die account_balances-Zeile (FOR UPDATE), loescht die bisherige Eroeffnungsbuchung (finance.transactions), bucht den neuen Eroeffnungssaldo (wenn <> 0), setzt accounts.opening_balance_date; trg_finance_balance_update fuehrt den Saldo nach.
+
+## finance.fn_setup_session_cutoff (READ, STABLE) -- Zeitpunkt, vor dem eine Einrichtungs-Sitzung abgelaufen ist
+- `finance.fn_setup_session_cutoff() -> timestamptz`
+- jsonb-Keys: --
+- Eine Frist fuer jede Stelle, die eine offene finance.setup_session sucht (created_at > Grenze) oder abgelaufene loescht (created_at <= Grenze): fn_setup_begin, fn_setup_answer, fn_setup_next, fn_setup_reanchor, fn_import_positions_from_export, das Sitzungs-Angebot in fn_opening_balance_origin. Tage aus finance.setup_session_days. Eingabe: keine. Rueckgabe: timestamptz = now() - setup_session_days. Tests: tests/db/finance/test_fn_setup_session_cutoff.sql
 
 ## core.fn_should_notify (ATOMIC WRITE — geteilte Notify-Dedup-Entscheidung)
 - `core.fn_should_notify(p_source text, p_key text, p_ttl interval DEFAULT NULL) -> boolean`

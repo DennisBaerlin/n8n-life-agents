@@ -228,8 +228,8 @@ $$;
 -- ============================================================
 -- fn_opening_balance_origin (STABLE) -- Herkunft eines Startstands beim Anlegen eines Kontos (fn_create_account)
 --   Der Startstand gilt, wenn er dem gebundenen Angebot gleicht (finance.import_staging origin value_offer desselben Chats:
---   gedruckte Kontonummer = account_number des neuen Kontos, oder die Einrichtungs-Sitzung, solange sie besteht: fn_setup_close
---   und fn_setup_begin (abgelaufene) loeschen sie, ein Angebot ohne Sitzung gilt nicht),
+--   gedruckte Kontonummer = account_number des neuen Kontos, oder die Einrichtungs-Sitzung, solange sie besteht und nicht
+--   abgelaufen ist (fn_setup_session_cutoff); ein Angebot ohne offene Sitzung gilt nicht),
 --   sonst nur, wenn Betrag und genannter Tag in der aktuellen Nachricht stehen (fn_unstated_value).
 --   Eingabe: p jsonb (chat_id, user_message), p_amount numeric (Startstand), p_date date (genannter Stichtag oder NULL),
 --   p_number text (Kontonummer in Normalform oder NULL).
@@ -248,7 +248,7 @@ BEGIN
     WHERE s.origin = 'value_offer' AND s.chat_id = p->>'chat_id' AND (s.payload->>'amount')::numeric = p_amount
       AND ((p_number IS NOT NULL AND s.payload->>'account_number' = p_number)
            OR EXISTS (SELECT 1 FROM finance.setup_session ss WHERE ss.id::text = s.payload->>'setup_session_id'
-                        AND ss.chat_id = s.chat_id))
+                        AND ss.chat_id = s.chat_id AND ss.created_at > finance.fn_setup_session_cutoff()))
     ORDER BY s.id DESC LIMIT 1;
     IF v_offer.id IS NOT NULL THEN
         RETURN jsonb_build_object('ok', true, 'value_origin', v_offer.payload->>'value_origin', 'offer_id', v_offer.id,

@@ -2,7 +2,7 @@
 # exec_shape_test.ps1 -- Selbsttest fuer scripts/dev/exec_shape.ps1 (Form eines n8n-Laufs ohne Inhalt).
 # gate: manual (e2 braucht eine Orchestrator-Execution im eigenen Verbund; laeuft lokal im Owner-Fenster, Aufnahme in die freien Gates steht als Fund im Backlog)
 # Faelle:
-#   (e1) erfundene flatted-Probe mit Verweisen, Zyklus, ungueltigem Feldnamen und Kanarien-Text -> erwartete Ausgabe Zeile fuer Zeile,
+#   (e1) erfundene flatted-Probe mit Verweisen, Zyklus, ungueltigem Feldnamen, JSON-null und Kanarien-Text -> erwartete Ausgabe Zeile fuer Zeile,
 #        der Kanarien-Text erscheint nirgends; mit -Usage die main_route-Zeilen im Zeitfenster des Laufs und die Klasse.
 #   (e2) dieselbe Ausgabe auf beiden Wegen: die juengste erfolgreiche Execution von agent.orchestrator.main_route im eigenen Verbund
 #        per -ExecutionId und per live_read.ps1 -Local -SqlFile (Umleitung in eine Datei) -> -ExecutionDataFile.
@@ -62,7 +62,7 @@ try {
         ,@('17', '17')
         ,@('20')
         [ordered]@{ json = '21' }
-        [ordered]@{ net = $true; agent = '17' }
+        [ordered]@{ net = $true; agent = '17'; from_agent = $null }
     )
     $e1File = Write-TmpFile 'e1.dat' (ConvertTo-Json -InputObject $flat -Depth 5 -Compress)
     $row = { param($T, $Wf, $Extra) $o = [ordered]@{ t = $T; ev = 'usage'; id = 'x'; wf = $Wf; model = 'claude-haiku-5-5'; output_tokens = 5 }; foreach ($k in $Extra.Keys) { $o[$k] = $Extra[$k] }; $o }
@@ -76,6 +76,7 @@ try {
         'node Handover check | runs=1 | status=success'
         '  net=true'
         '  agent=str:22'
+        '  from_agent=null'
         'node Relay compose | runs=1 | status=success'
         '  body=str:22'
         '  reply_ok=false'

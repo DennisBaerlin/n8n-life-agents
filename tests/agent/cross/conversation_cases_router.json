@@ -1,6 +1,6 @@
 [
   {
-    "_comment": "Teil-Datei von conversation_cases.json (Get-SuiteCases): Verteiler-Faelle cr01-cr06 (Weiterleiten in einem Chat mit offener Berater-Frage, ruhendem Entwurf und Berater-Runden im Gedaechtnis) und die Kartentext-Pruefung ct01. Nur erfundene Werte und Fixture-Konten. Zustand P = Verlauf mit zwei Buchhalter-Zuegen, offene Frage-Karte des Finanzberaters, seit drei Tagen ruhender Entwurf, drei proaktive Runden; Zustand K = dieselben zwei Zuege, dann drei Knopf-Runden des Beraters."
+    "_comment": "Teil-Datei von conversation_cases.json (Get-SuiteCases): Verteiler-Faelle cr01-cr07 (Weiterleiten in einem Chat mit offener Berater-Frage, ruhendem Entwurf und Berater-Runden im Gedaechtnis; cr04 und cr07 ohne Berater-Zustand) und die Kartentext-Pruefung ct01. Nur erfundene Werte und Fixture-Konten. Zustand P = Verlauf mit zwei Buchhalter-Zuegen, offene Frage-Karte des Finanzberaters, seit drei Tagen ruhender Entwurf, drei proaktive Runden; Zustand K = dieselben zwei Zuege, dann drei Knopf-Runden des Beraters."
   },
   {
     "id": "cr01",

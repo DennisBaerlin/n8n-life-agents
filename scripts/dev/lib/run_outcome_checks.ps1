@@ -322,32 +322,62 @@ function Get-ExpectShapeFailures([object]$Expect, [object]$Shape) {
 # auch vor Timeout (ein unfertiger Lauf im falschen Zustand sagt nichts ueber das Weiterleiten);
 # getrennt und nicht als F zaehlen ein unfertiger Lauf (Timeout: Status timeout, running, new oder waiting; Wait-ExecResolvingGates gibt
 # nach der Frist den laufenden Lauf zurueck) und eine Runde, deren Form nicht lesbar war (symptom unread). $Planned = alle geplanten Ids:
-# ein Lauf ohne Runde (Abbruch, Kostengrenze) steht als "ohne Ergebnis".
+# ein Lauf ohne Runde (Abbruch, Kostengrenze) steht als "ohne Ergebnis". Gueltig = fertig, gelesen, Zustand getroffen; Netz = Runde mit
+# Handover check.net (Merkmal neben dem Symptom, aendert F und Klasse nicht).
+# Danach eine Zeile "alle Faelle des Aufrufs" mit den Klassen je Symptom und dem Ergebnis der Entscheidungs-Tabelle:
+# unter -MinValid gueltigen Runden "nicht auswertbar"; sonst je Symptom mit F >= 2 "Ursache belegt" fuer eine Klasse ausser X und open mit
+# mindestens 2/3 seiner gescheiterten Runden, ohne solche "dazwischen", mit F <= 1 "nicht nachgestellt"; Timeouts stehen dahinter.
 $script:UnfinishedRunStatus = @('timeout', 'running', 'new', 'waiting')
-function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @()) {
+function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @(), [int]$MinValid = 0) {
     $Row = @($Row | Where-Object { $null -ne $_ })
     $base = { param($i) ([string]$i -split '#')[0] }
     $ids = [System.Collections.Generic.List[string]]::new()
     foreach ($i in @(@($Planned) + @($Row.id))) { $b = & $base $i; if ($b -and -not $ids.Contains($b)) { $ids.Add($b) } }
-    $count = {
+    $tally = {
         param($Items)
         $n = [System.Collections.Generic.SortedDictionary[string, int]]::new([StringComparer]::Ordinal)
         foreach ($x in @($Items)) { $k = [string]$x; if (-not $k) { $k = '-' }; $n[$k] = 1 + $(if ($n.ContainsKey($k)) { $n[$k] } else { 0 }) }
-        (@($n.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ')
+        , $n
     }
-    foreach ($b in $ids) {
-        $rs = @($Row | Where-Object { (& $base $_.id) -ceq $b -and $_.wants_route })
-        $miss = @($rs | Where-Object { $_.PSObject.Properties['state_miss'] -and [bool]$_.state_miss })
-        $timeout = @($rs | Where-Object { $_ -notin $miss -and $_.status -in $script:UnfinishedRunStatus })
-        $done = @($rs | Where-Object { $_ -notin $miss -and $_.status -notin $script:UnfinishedRunStatus })
-        $unread = @($done | Where-Object { $_.symptom -ceq 'unread' })
+    $count = { param($Items) (@((& $tally $Items).GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ') }
+    $part = {
+        param($Rs)
+        $miss = @($Rs | Where-Object { $_.PSObject.Properties['state_miss'] -and [bool]$_.state_miss })
+        $done = @($Rs | Where-Object { $_ -notin $miss -and $_.status -notin $script:UnfinishedRunStatus })
         $read = @($done | Where-Object { $_.symptom -cne 'unread' })
-        $f = @($read | Where-Object { @($_.route).Count -eq 0 })
-        $noResult = @($Planned | Where-Object { (& $base $_) -ceq $b -and $_ -cnotin @($Row.id) }).Count
-        $sym = & $count @($f | ForEach-Object { $_.symptom })
-        $cls = & $count @($f | ForEach-Object { $_.class })
-        "${b}: n=$($rs.Count), F=$($f.Count) (Symptome: $(if ($sym) { $sym } else { '-' }); Klassen: $(if ($cls) { $cls } else { '-' })), falsch geroutet $(@($read | Where-Object { $_.wrong }).Count), Timeout $($timeout.Count)$(if ($noResult) { ", ohne Ergebnis $noResult" })$(if ($unread.Count) { ", nicht gelesen $($unread.Count)" })$(if ($miss.Count) { ", Zustand verfehlt $($miss.Count)" })"
+        [pscustomobject]@{
+            n = $Rs.Count; miss = $miss.Count; read = $read; unread = @($done | Where-Object { $_.symptom -ceq 'unread' }).Count
+            timeout = @($Rs | Where-Object { $_ -notin $miss -and $_.status -in $script:UnfinishedRunStatus }).Count
+            f = @($read | Where-Object { @($_.route).Count -eq 0 }); wrong = @($read | Where-Object { $_.wrong }).Count
+            net = @($read | Where-Object { $_.PSObject.Properties['net'] -and [bool]$_.net }).Count
+        }
     }
+    $tail = { param($P, $NoResult) ", falsch geroutet $($P.wrong), Timeout $($P.timeout)$(if ($NoResult) { ", ohne Ergebnis $NoResult" })$(if ($P.unread) { ", nicht gelesen $($P.unread)" })$(if ($P.miss) { ", Zustand verfehlt $($P.miss)" })$(if ($P.net) { ", Netz $($P.net)" })" }
+    foreach ($b in $ids) {
+        $p = & $part @($Row | Where-Object { (& $base $_.id) -ceq $b -and $_.wants_route })
+        $noResult = @($Planned | Where-Object { (& $base $_) -ceq $b -and $_ -cnotin @($Row.id) }).Count
+        $sym = & $count @($p.f | ForEach-Object { $_.symptom })
+        $cls = & $count @($p.f | ForEach-Object { $_.class })
+        "${b}: n=$($p.n), gueltig $($p.read.Count), F=$($p.f.Count) (Symptome: $(if ($sym) { $sym } else { '-' }); Klassen: $(if ($cls) { $cls } else { '-' }))$(& $tail $p $noResult)"
+    }
+    $p = & $part @($Row | Where-Object { $_.wants_route })
+    $noResult = @($Planned | Where-Object { $_ -cnotin @($Row.id) }).Count
+    $bySym = & $tally @($p.f | ForEach-Object { $_.symptom })
+    $perSym = @(foreach ($s in $bySym.Keys) { "${s}: $(& $count @($p.f | Where-Object { ([string]$_.symptom -replace '^$', '-') -ceq $s } | ForEach-Object { $_.class }))" })
+    $verdict = if ($MinValid -le 0) { 'ohne Mindestzahl (-MinValid)' }
+    elseif ($p.read.Count -lt $MinValid) { "nicht auswertbar (gueltig $($p.read.Count) von mindestens $MinValid)" }
+    elseif (-not $bySym.Count) { 'nicht nachgestellt' }
+    else {
+        (@(foreach ($s in $bySym.Keys) {
+                    $fs = $bySym[$s]
+                    if ($fs -lt 2) { "$s nicht nachgestellt"; continue }
+                    $byCls = & $tally @($p.f | Where-Object { ([string]$_.symptom -replace '^$', '-') -ceq $s } | ForEach-Object { $_.class })
+                    $hit = @($byCls.Keys | Where-Object { $_ -cnotin @('X', 'open', '-') -and 3 * $byCls[$_] -ge 2 * $fs })
+                    if ($hit.Count) { "$s Ursache belegt (Klasse $($hit[0]))" } else { "$s dazwischen" }
+                }) -join ', ')
+    }
+    if ($p.timeout) { $verdict += ", dazu $($p.timeout) $(if ($p.timeout -eq 1) { 'Timeout' } else { 'Timeouts' })" }
+    "alle Faelle des Aufrufs: n=$($p.n), gueltig $($p.read.Count), F=$($p.f.Count) (Symptome: $(if ($bySym.Count) { & $count @($p.f | ForEach-Object { $_.symptom }) } else { '-' }); Klassen je Symptom: $(if ($perSym.Count) { $perSym -join '; ' } else { '-' }))$(& $tail $p $noResult) | Ergebnis: $verdict"
 }
 
 & {
@@ -363,11 +393,40 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @()) {
         [pscustomobject]@{ id = 'cr04#1'; wants_route = $false; status = 'success'; route = @(); symptom = 'self_answer'; class = 'B'; wrong = $false }
     )
     $got = @(Get-RouterFailSummary $rows @('cr01#1', 'cr01#2', 'cr01#3', 'cr02#1', 'cr02#2', 'cr02#3', 'cr02#4', 'cr03#1', 'cr04#1')) -join '|'
-    $want = 'cr01: n=3, F=2 (Symptome: net 1, self_answer 1; Klassen: B 1, C1 1), falsch geroutet 0, Timeout 0|' +
-        'cr02: n=3, F=0 (Symptome: -; Klassen: -), falsch geroutet 1, Timeout 2, ohne Ergebnis 1|' +
-        'cr03: n=1, F=0 (Symptome: -; Klassen: -), falsch geroutet 0, Timeout 0, nicht gelesen 1|' +
-        'cr04: n=0, F=0 (Symptome: -; Klassen: -), falsch geroutet 0, Timeout 0'
+    $want = 'cr01: n=3, gueltig 3, F=2 (Symptome: net 1, self_answer 1; Klassen: B 1, C1 1), falsch geroutet 0, Timeout 0|' +
+        'cr02: n=3, gueltig 1, F=0 (Symptome: -; Klassen: -), falsch geroutet 1, Timeout 2, ohne Ergebnis 1|' +
+        'cr03: n=1, gueltig 0, F=0 (Symptome: -; Klassen: -), falsch geroutet 0, Timeout 0, nicht gelesen 1|' +
+        'cr04: n=0, gueltig 0, F=0 (Symptome: -; Klassen: -), falsch geroutet 0, Timeout 0|' +
+        'alle Faelle des Aufrufs: n=7, gueltig 4, F=2 (Symptome: net 1, self_answer 1; Klassen je Symptom: net: C1 1; self_answer: B 1), falsch geroutet 1, Timeout 2, ohne Ergebnis 1, nicht gelesen 1 | Ergebnis: ohne Mindestzahl (-MinValid), dazu 2 Timeouts'
     if ($got -cne $want) { throw "SELBST-ASSERT Get-RouterFailSummary: '$got'" }
+}
+
+# Selbst-Assert Netz-Merkmal und Ergebnis der Entscheidungs-Tabelle: Klasse je Symptom,
+# 2/3 seiner gescheiterten Runden ohne X und open, F >= 2 je Symptom, Mindestzahl gueltiger Runden ueber alle Faelle des Aufrufs.
+& {
+    $r = { param($Id, $Sym, $Cls, $Net = $false, $Status = 'success') [pscustomobject]@{ id = $Id; wants_route = $true; status = $Status; route = $(if ($Sym -ceq 'routed') { @("Call 'agent.finance'") } else { @() }); symptom = $Sym; class = $Cls; wrong = $false; net = $Net } }
+    $all = { param($Rows, $Min) @(Get-RouterFailSummary $Rows -MinValid $Min)[-1] }
+    $cases = @(
+        @('Netz an der Schrittgrenze', @((& $r 'cr03#1' 'step_limit' 'D' $true), (& $r 'cr03#2' 'routed' '')), 2,
+            'alle Faelle des Aufrufs: n=2, gueltig 2, F=1 (Symptome: step_limit 1; Klassen je Symptom: step_limit: D 1), falsch geroutet 0, Timeout 0, Netz 1 | Ergebnis: step_limit nicht nachgestellt'),
+        @('gemischte Symptome', @((& $r 'cr01#1' 'step_limit' 'D'), (& $r 'cr01#2' 'step_limit' 'D'), (& $r 'cr01#3' 'step_limit' 'D'), (& $r 'cr01#4' 'step_limit' 'X'),
+                (& $r 'cr02#1' 'self_answer' 'B'), (& $r 'cr02#2' 'routed' ''), (& $r 'cr02#3' 'routed' ''), (& $r 'cr02#4' 'routed' '')), 8,
+            'alle Faelle des Aufrufs: n=8, gueltig 8, F=5 (Symptome: self_answer 1, step_limit 4; Klassen je Symptom: self_answer: B 1; step_limit: D 3, X 1), falsch geroutet 0, Timeout 0 | Ergebnis: self_answer nicht nachgestellt, step_limit Ursache belegt (Klasse D)'),
+        @('keine Klasse mit 2/3', @((& $r 'cr01#1' 'self_answer' 'B'), (& $r 'cr01#2' 'self_answer' 'C1'), (& $r 'cr01#3' 'self_answer' 'X')), 3,
+            'alle Faelle des Aufrufs: n=3, gueltig 3, F=3 (Symptome: self_answer 3; Klassen je Symptom: self_answer: B 1, C1 1, X 1), falsch geroutet 0, Timeout 0 | Ergebnis: self_answer dazwischen'),
+        @('X zaehlt nicht als Ursache', @((& $r 'cr01#1' 'other' 'X'), (& $r 'cr01#2' 'other' 'X'), (& $r 'cr01#3' 'other' 'open')), 3,
+            'alle Faelle des Aufrufs: n=3, gueltig 3, F=3 (Symptome: other 3; Klassen je Symptom: other: X 2, open 1), falsch geroutet 0, Timeout 0 | Ergebnis: other dazwischen'),
+        @('zu wenig gueltige Runden', @((& $r 'cr03#1' 'routed' ''), (& $r 'cr03#2' '' '' $false 'timeout')), 2,
+            'alle Faelle des Aufrufs: n=2, gueltig 1, F=0 (Symptome: -; Klassen je Symptom: -), falsch geroutet 0, Timeout 1 | Ergebnis: nicht auswertbar (gueltig 1 von mindestens 2), dazu 1 Timeout'),
+        @('ohne Fehler, mit Timeouts', @((& $r 'cr03#1' 'routed' ''), (& $r 'cr03#2' '' '' $false 'timeout'), (& $r 'cr03#3' '' '' $false 'running')), 1,
+            'alle Faelle des Aufrufs: n=3, gueltig 1, F=0 (Symptome: -; Klassen je Symptom: -), falsch geroutet 0, Timeout 2 | Ergebnis: nicht nachgestellt, dazu 2 Timeouts')
+    )
+    foreach ($c in $cases) {
+        $got = & $all $c[1] $c[2]
+        if ($got -cne $c[3]) { throw "SELBST-ASSERT Get-RouterFailSummary ($($c[0])): '$got'" }
+    }
+    $one = @(Get-RouterFailSummary @((& $r 'cr03#1' 'step_limit' 'D' $true), (& $r 'cr03#2' 'routed' '')))[0]
+    if ($one -cne 'cr03: n=2, gueltig 2, F=1 (Symptome: step_limit 1; Klassen: D 1), falsch geroutet 0, Timeout 0, Netz 1') { throw "SELBST-ASSERT Get-RouterFailSummary (Netz je Fall): '$one'" }
 }
 
 # Selbst-Assert Klasse D und Zustand: synthetische main_route-Zeilen (Plan-Nachtrag, Klasse D) und expect_shape gegen eine Lauf-Form.
@@ -380,7 +439,9 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @()) {
     $sixOld = @(1..6 | ForEach-Object { & $row $null 0 0 })
     $two = @((& $row 'end_turn' 0 0), (& $row 'end_turn' 0 0))
     $three = @(1..3 | ForEach-Object { & $row 'end_turn' 0 1 })
+    $sixUse = @(1..6 | ForEach-Object { & $row 'tool_use' 1 0 })
     $checks = @(
+        @('6 Zeilen mit tool_uses 1 ohne tool_miss an der Schrittgrenze -> D (Aufruf wiederholt)', $sixUse, 'step_limit', 'D'),
         @('6 Zeilen ohne tool_miss an der Schrittgrenze -> D', $six, 'step_limit', 'D'),
         @('6 Zeilen mit tool_miss an der Schrittgrenze -> A', $sixMiss, 'step_limit', 'A'),
         @('2 leere Zeilen an der Schrittgrenze -> C3', $two, 'step_limit', 'C3'),
@@ -412,5 +473,6 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @()) {
     if (-not ([string]@(Get-ExpectShapeFailures (& $exp '{"Interview pin":{"paused_advisor":"str:21"}}') $shape)[0]).StartsWith('Zustand verfehlt: ')) { throw 'SELBST-ASSERT Get-ExpectShapeFailures: Meldung ohne Zustand verfehlt.' }
     $sr = { param($Id, $Sym, $Cls, $Miss) [pscustomobject]@{ id = $Id; wants_route = $true; status = 'success'; route = @(); symptom = $Sym; class = $Cls; wrong = $false; state_miss = $Miss } }
     $got = @(Get-RouterFailSummary @((& $sr 'cr06#1' 'self_answer' 'B' $false), (& $sr 'cr06#2' 'self_answer' 'B' $true), (& $sr 'cr06#3' 'step_limit' 'D' $true))) -join '|'
-    if ($got -cne 'cr06: n=3, F=1 (Symptome: self_answer 1; Klassen: B 1), falsch geroutet 0, Timeout 0, Zustand verfehlt 2') { throw "SELBST-ASSERT Get-RouterFailSummary (Zustand verfehlt): '$got'" }
+    if ($got -cne ('cr06: n=3, gueltig 1, F=1 (Symptome: self_answer 1; Klassen: B 1), falsch geroutet 0, Timeout 0, Zustand verfehlt 2|' +
+            'alle Faelle des Aufrufs: n=3, gueltig 1, F=1 (Symptome: self_answer 1; Klassen je Symptom: self_answer: B 1), falsch geroutet 0, Timeout 0, Zustand verfehlt 2 | Ergebnis: ohne Mindestzahl (-MinValid)')) { throw "SELBST-ASSERT Get-RouterFailSummary (Zustand verfehlt): '$got'" }
 }

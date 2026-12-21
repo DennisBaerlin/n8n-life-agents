@@ -48,7 +48,10 @@
 #         -MaxCostUsd 2.0 (nur -Real): haelt den Lauf vor der naechsten Runde an, sobald die Summe darueber liegt (0 = aus)
 #         -Repeat n: jeder Fall n-mal als <id>#<lauf>, reihum, je Lauf frischer Startzustand; -MaxCostUsd gilt ueber alle Laeufe.
 #         Am Ende je Fall die Weiterleit-Zaehlung (Get-RouterFailSummary): n, F (Runde verlangt Weiterleiten, kein Route-Knoten lief),
-#         Symptome, Klassen, falsch geroutet, Timeout, Zustand verfehlt; je Runde in .md/.json die Form des Laufs (exec_shape) und die main_route-Zeilen.
+#         Symptome, Klassen, falsch geroutet, Timeout, Zustand verfehlt, gueltige Runden, Netz; je Runde in .md/.json die Form des Laufs
+#         (exec_shape), die main_route-Zeilen und das Netz-Merkmal (Handover check.net, file_net). Danach die Zeile "alle Faelle des
+#         Aufrufs" mit Klassen je Symptom und dem Ergebnis der Entscheidungs-Tabelle; -MinValid n = Mindestzahl gueltiger Runden dafuer
+#         (0 = ohne Ergebnis).
 #         -ForceAbortId s2: wirft am Anfang dieses Falls (zeigt den Abbruch-Pfad ohne Kosten; gemeinsame Absicherung: lib/paid_guard.ps1)
 #         .\scripts\conversation_test.ps1 -Real [-Id s2]                                                   # kostet LLM-Credits
 # Beispiel-Runden der Faelle: "hallo", "und jetzt?", "kannst du mich beraten?", "wie viel Geld haben wir?", "/help",
@@ -73,6 +76,7 @@ param(
     [double]$MaxCostUsd = 2.0,
     [string]$ForceAbortId,
     [ValidateRange(1, 30)][int]$Repeat = 1,
+    [ValidateRange(0, 1000)][int]$MinValid = 0,
     [string]$CasesFile,
     [string]$OutDir,
     [switch]$Verbose
@@ -308,6 +312,8 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
         catch { $shapeErr = "$($_.Exception.Message)"; $symptom = 'unread' }
     }
     $mainRows = @($usage | Where-Object { "$(Get-UsageRowField $_ 'wf')" -ceq 'agent.orchestrator.main_route' })
+    $isTrue = { param($F) $x = if ($shape) { Get-ShapeField $shape 'Handover check' $F }; $null -ne $x -and $x.kind -eq 'bool' -and $x.value -eq $true }
+    $net = & $isTrue 'net'; $fileNet = & $isTrue 'file_net'
     $class = if ($ex -and -not $route.Count -and $status -notin $script:UnfinishedRunStatus -and $symptom -cne 'unread') { Get-RouterFailClass $mainRows -Symptom $symptom } else { '' }
     $fails = @()
     if ($shapeErr) { $fails += "Form des Laufs nicht lesbar: $shapeErr" }
@@ -364,7 +370,7 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
         nodes = $nodes; failures = $fails; sql_checks = $sqlChecks; rubric = $rubric; stop_on_fail = $stopOnFail
         wants_route = ((Test-HasField $Turn 'expect_agent') -or (Test-HasField $Turn 'expect_fail')); route = $route; symptom = $symptom; class = $class
         wrong = ((Test-HasField $Turn 'expect_agent') -and $route.Count -gt 0 -and $agents -notcontains "$($Turn.expect_agent)"); state_miss = $stateMiss
-        shape = $shapeLines; main_route = @($mainRows | ForEach-Object { Format-UsageShapeRow $_ })
+        net = $net; file_net = $fileNet; shape = $shapeLines; main_route = @($mainRows | ForEach-Object { Format-UsageShapeRow $_ })
     }
 }
 
@@ -513,7 +519,7 @@ foreach ($r in $results) {
         if ($rd.lay_off) { [void]$md.AppendLine(""); [void]$md.AppendLine("*Laien-Messung fuer diese Runde ausgeschaltet (Grund in der Fall-Datei).*") }
         if ($rd.wants_route) {
             [void]$md.AppendLine("")
-            [void]$md.AppendLine("Weiterleiten: route=$(if (@($rd.route).Count) { @($rd.route) -join ',' } else { 'none' }), Symptom $($rd.symptom)$(if ($rd.class) { ", Klasse $($rd.class)" })")
+            [void]$md.AppendLine("Weiterleiten: route=$(if (@($rd.route).Count) { @($rd.route) -join ',' } else { 'none' }), Symptom $($rd.symptom)$(if ($rd.class) { ", Klasse $($rd.class)" }), Netz $(if ($rd.net) { "ja$(if ($rd.file_net) { ' (Datei)' })" } else { 'nein' })")
             foreach ($l in @($rd.main_route)) { [void]$md.AppendLine("- $l") }
         }
         if (@($rd.shape).Count) { [void]$md.AppendLine(""); [void]$md.AppendLine('```text'); foreach ($l in @($rd.shape)) { [void]$md.AppendLine($l) }; [void]$md.AppendLine('```') }
@@ -521,8 +527,8 @@ foreach ($r in $results) {
         foreach ($f in $rd.failures) { [void]$md.AppendLine(""); [void]$md.AppendLine("**Pruefung:** $f") }
     }
 }
-$routeRows = @(foreach ($r in $results) { foreach ($rd in @($r.rounds)) { [pscustomobject]@{ id = $r.id; wants_route = $rd.wants_route; status = $rd.status; route = $rd.route; symptom = $rd.symptom; class = $rd.class; wrong = $rd.wrong; state_miss = $rd.state_miss } } })
-$routeSummary = @(if (@($routeRows | Where-Object wants_route).Count) { Get-RouterFailSummary $routeRows @($cases.id) })
+$routeRows = @(foreach ($r in $results) { foreach ($rd in @($r.rounds)) { [pscustomobject]@{ id = $r.id; wants_route = $rd.wants_route; status = $rd.status; route = $rd.route; symptom = $rd.symptom; class = $rd.class; wrong = $rd.wrong; state_miss = $rd.state_miss; net = $rd.net } } })
+$routeSummary = @(if (@($routeRows | Where-Object wants_route).Count) { Get-RouterFailSummary $routeRows @($cases.id) -MinValid $MinValid })
 if ($routeSummary.Count) {
     [void]$md.AppendLine(""); [void]$md.AppendLine("## Weiterleiten (je Fall)"); [void]$md.AppendLine("")
     foreach ($l in $routeSummary) { [void]$md.AppendLine("- $l") }

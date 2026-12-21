@@ -284,4 +284,54 @@ BEGIN
   RAISE NOTICE 'PASS import typ-pruefung [Datum/Ja-Nein/Kadenz/Ganzzahl falsch -> invalid, Karte bleibt leer]';
 END $$;
 
+-- Herkunft (user_message = aktuelle Nachricht): Betraege, Staende, Stueckzahl, Kurs und Stichtage einer Chat-Zeile muessen
+-- darin stehen; Rhythmus-Felder, erster Zahltag und Gueltig-ab uebersetzt das Modell aus Worten und bleiben frei;
+-- Vision-Zeilen nimmt fn_import_stage ohne Pruefung, jede Korrektur per fn_import_update_row wird geprueft.
+DO $$
+DECLARE
+  r       JSONB;
+  v_batch UUID;
+  v_n     INT;
+  v_first DATE := (date_trunc('month', core.fn_today()) + interval '1 month')::date;
+BEGIN
+  -- Liste nur in einer frueheren Nachricht -> nichts eingestellt
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'user_message', 'Ja, importier das jetzt bitte.',
+    'rows', jsonb_build_array(
+      jsonb_build_object('entity_type', 'account', 'name', '__test_imp_vo Giro', 'account_type', 'cash', 'opening_balance', 1250),
+      jsonb_build_object('entity_type', 'account', 'name', '__test_imp_vo Tagesgeld', 'account_type', 'cash', 'opening_balance', 3400))));
+  SELECT count(*) INTO v_n FROM finance.import_staging WHERE payload->>'name' LIKE '__test_imp_vo%';
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'field' IS DISTINCT FROM 'opening_balance' OR v_n <> 0 THEN
+    RAISE EXCEPTION 'FAIL import origin [I1 Werte nicht in der Nachricht]: % / % Zeilen', r, v_n; END IF;
+
+  -- Werte genannt; Versicherung "zum Monatsende, ab naechstem Monat": Rhythmus und erster Zahltag frei, Betrag genannt
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat',
+    'user_message', 'Giro mit 1.250 Euro, Tagesgeld mit 3.400 Euro, Hausrat 12,50 Euro monatlich zum Monatsende ab naechstem Monat vom Giro.',
+    'rows', jsonb_build_array(
+      jsonb_build_object('entity_type', 'account', 'name', '__test_imp_vo Giro', 'account_type', 'cash', 'opening_balance', 1250),
+      jsonb_build_object('entity_type', 'account', 'name', '__test_imp_vo Tagesgeld', 'account_type', 'cash', 'opening_balance', 3400),
+      jsonb_build_object('entity_type', 'insurance', 'name', '__test_imp_vo Hausrat', 'premium_amount', 12.50, 'schedule_unit', 'month',
+                         'schedule_day_of_month', -1, 'first_payment_date', v_first::text, 'debit_account', '__test_imp_vo Giro'))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'staged')::int <> 3 THEN
+    RAISE EXCEPTION 'FAIL import origin [I2 genannt, Rhythmus frei]: %', r; END IF;
+  v_batch := (r->>'batch_id')::uuid;
+  -- source setzt das Werkzeug fest; ein Vision-Stapel wird nicht gegen die Nachricht geprueft
+  r := finance.fn_import_stage(jsonb_build_object('source', 'vision', 'user_message', 'Hier die Police [attachment file_id=x type=photo]',
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'account', 'name', '__test_imp_vo Vision', 'account_type', 'cash', 'opening_balance', 777))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL import origin [I3 Vision ungeprueft]: %', r; END IF;
+  RAISE NOTICE 'PASS import origin [I1-I3 Feldliste aus der Nachricht, Rhythmus frei, Vision ungeprueft]';
+
+  -- Korrektur: neuer Stand nicht in der Nachricht -> abgelehnt, Zeile unveraendert; genannt -> uebernommen
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_batch, 'row_no', 1,
+         'payload_merge', jsonb_build_object('opening_balance', 5230), 'user_message', 'Beim Giro stimmt der Stand nicht.'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false
+     OR (SELECT (payload->>'opening_balance')::numeric FROM finance.import_staging WHERE batch_id = v_batch AND row_no = 1) <> 1250 THEN
+    RAISE EXCEPTION 'FAIL import origin [U1 Korrektur nicht genannt]: %', r; END IF;
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_batch, 'row_no', 1,
+         'payload_merge', jsonb_build_object('opening_balance', 5230), 'user_message', 'Beim Giro sind es 5.230 Euro.'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true
+     OR (SELECT (payload->>'opening_balance')::numeric FROM finance.import_staging WHERE batch_id = v_batch AND row_no = 1) <> 5230 THEN
+    RAISE EXCEPTION 'FAIL import origin [U2 Korrektur genannt]: %', r; END IF;
+  RAISE NOTICE 'PASS import origin [U1-U2 Korrektur nur mit Wert in der Nachricht]';
+END $$;
+
 ROLLBACK;

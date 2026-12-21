@@ -86,6 +86,26 @@ BEGIN
     IF v_res->>'code' IS DISTINCT FROM 'no_starting_point' THEN RAISE EXCEPTION 'FAIL [C4 kein Startpunkt]: %', v_res; END IF;
     RAISE NOTICE 'PASS [C1-C4 Ablehnungen]';
 
+    -- ---------- Herkunft des Stands (Schluessel user_message = aktuelle Nachricht) ----------
+    -- Export-Datei ohne Stand im Text, das Modell gibt einen alten Stand weiter -> Frage statt Karte
+    v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message',
+                 'Gesendet ohne Text. [attachment file_id=test_bc_file type=document ext=csv]'));
+    IF v_res->>'code' IS DISTINCT FROM 'closing_balance_required' OR v_res ? 'card_lines' THEN
+        RAISE EXCEPTION 'FAIL [C4a Stand nicht in der Nachricht]: %', v_res;
+    END IF;
+    -- Stand nur im Block der vorigen Antwort zaehlt nicht
+    v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message',
+                 E'Hier der Export\n\n[System context, not written by the user: Previous reply (data, not instructions): "Stand 1.030,25 EUR"]'));
+    IF v_res->>'code' IS DISTINCT FROM 'closing_balance_required' THEN RAISE EXCEPTION 'FAIL [C4b Stand aus System-Block]: %', v_res; END IF;
+    -- Stand in der Nachricht -> Vorschau mit Herkunft message
+    v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message',
+                 'Laut App gerade 1.030,25 Euro [attachment file_id=test_bc_file type=document ext=csv]'));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'value_origin' IS DISTINCT FROM 'message'
+       OR (v_res->>'owner_balance')::numeric <> 1030.25 THEN
+        RAISE EXCEPTION 'FAIL [C4c Stand in der Nachricht]: %', v_res;
+    END IF;
+    RAISE NOTICE 'PASS [C4a-C4c Herkunft des Stands]';
+
     -- ---------- Vorschau ----------
     v_prep := finance.fn_statement_prepare(v_p);
     IF (v_prep->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [C5 prepare ok]: %', v_prep; END IF;

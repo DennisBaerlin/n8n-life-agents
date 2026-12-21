@@ -208,4 +208,61 @@ BEGIN
   RAISE NOTICE 'PASS reconcile [reconciliation_id: Zeile mit Stand davor und Korrektur]';
 END $$;
 
+-- Herkunft (Schluessel user_message = aktuelle Nachricht): Betrag und Stichtag muessen darin stehen, sonst Rueckfrage vor
+-- jeder Zeile; die Abgleich-Zeile ohne Auszug traegt value_origin message. Ohne den Schluessel wie bisher (interne Aufrufer).
+DO $$
+DECLARE v_a INT; v_r JSONB; v_n INT; v_row finance.reconciliations%ROWTYPE;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__test_rca_origin__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_a, 1200, core.fn_today() - 9, 'other');
+
+  v_r := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 1250,
+           'user_message', 'Gleich jetzt bitte das Konto ab.'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'code' IS DISTINCT FROM 'balance_not_stated'
+     OR v_r->>'ask' IS DISTINCT FROM 'balance_in_digits' THEN
+    RAISE EXCEPTION 'FAIL reconcile origin [Betrag nicht in der Nachricht]: %', v_r; END IF;
+  v_r := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 2000,
+           'user_message', 'Es sind zweitausend Euro.'));
+  IF v_r->>'code' IS DISTINCT FROM 'balance_not_stated' OR v_r->>'ask' IS DISTINCT FROM 'balance_in_digits' THEN
+    RAISE EXCEPTION 'FAIL reconcile origin [Stand nur in Worten]: %', v_r; END IF;
+  v_r := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 1250,
+           'reconciliation_date', (core.fn_today() - 10)::text, 'user_message', 'Es sind 1.250 Euro.'));
+  IF v_r->>'code' IS DISTINCT FROM 'date_not_stated' THEN
+    RAISE EXCEPTION 'FAIL reconcile origin [Stichtag nicht in der Nachricht]: %', v_r; END IF;
+  SELECT count(*) INTO v_n FROM finance.reconciliations WHERE account_id = v_a;
+  IF v_n <> 0 OR (SELECT last_reconciled_at FROM finance.accounts WHERE id = v_a) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL reconcile origin [Ablehnung hat geschrieben]: % Zeilen', v_n; END IF;
+
+  v_r := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 1250,
+           'reconciliation_date', (core.fn_today() - 1)::text, 'user_message', 'Gestern waren es 1.250 Euro.'));
+  SELECT * INTO v_row FROM finance.reconciliations WHERE id = (v_r->>'reconciliation_id')::int;
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_row.value_origin IS DISTINCT FROM 'message'
+     OR v_row.confirmed_balance IS DISTINCT FROM 1250.00 OR v_row.reconciled_at IS DISTINCT FROM core.fn_today() - 1 THEN
+    RAISE EXCEPTION 'FAIL reconcile origin [genannt -> value_origin message]: % / %', to_jsonb(v_row), v_r; END IF;
+
+  -- ohne user_message (interner Aufrufer): keine Pruefung, value_origin bleibt NULL
+  v_r := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 1260));
+  SELECT * INTO v_row FROM finance.reconciliations WHERE id = (v_r->>'reconciliation_id')::int;
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_row.value_origin IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL reconcile origin [ohne user_message wie bisher]: % / %', to_jsonb(v_row), v_r; END IF;
+  RAISE NOTICE 'PASS reconcile origin [nicht genannt -> Rueckfrage, genannt -> message, intern unveraendert]';
+END $$;
+
+-- CHECK: value_origin nur ohne Auszug
+DO $$
+DECLARE v_a INT; v_bs INT;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__test_rca_vochk__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
+    line_count, matched_count, unmatched_out, unmatched_in)
+  VALUES (v_a, core.fn_today() - 30, core.fn_today() - 1, 0, 0, 'EUR', 0, 0, 0, 0) RETURNING id INTO v_bs;
+  BEGIN
+    INSERT INTO finance.reconciliations (account_id, reconciled_at, confirmed_balance, bank_statement_id, value_origin)
+    VALUES (v_a, core.fn_today() - 1, 0, v_bs, 'message');
+    RAISE EXCEPTION 'FAIL reconciliations value_origin_chk [Auszug und value_origin zugleich angenommen]';
+  EXCEPTION WHEN check_violation THEN
+    RAISE NOTICE 'PASS reconciliations value_origin_chk [Auszug schliesst value_origin aus]';
+  END;
+END $$;
+
 ROLLBACK;

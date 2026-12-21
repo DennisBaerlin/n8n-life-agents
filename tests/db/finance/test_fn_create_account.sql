@@ -511,7 +511,7 @@ BEGIN
   RAISE NOTICE 'PASS create_account origin [O1-O4 Stand und Stichtag aus der Nachricht]';
 
   -- Angebot an die gedruckte IBAN: anderes Konto -> Ablehnung; anderer Betrag -> Ablehnung; gleich -> angelegt, verbraucht
-  PERFORM finance.fn_offer_opening_balance(jsonb_build_object('chat_id', 'test_ca_vo', 'account_number', 'DE89370400440532013000',
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_ca_vo', 'account_number', 'DE89370400440532013000',
     'amount', 150, 'balance_date', (T - 30)::text, 'origin', 'statement'));
   v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo4__', 'account_type', 'cash', 'currency', 'EUR',
            'account_number', 'DE02120300000000202051', 'opening_balance', 150, 'opening_balance_date', (T - 30)::text,
@@ -551,7 +551,7 @@ BEGIN
   RAISE NOTICE 'PASS create_account offer [S1-S2 an die offene Sitzung gebunden]';
 
   -- Angebote der Test-Chats raeumt fn_clear_e2e_data
-  PERFORM finance.fn_offer_opening_balance(jsonb_build_object('chat_id', 'test_e2e_vo', 'account_number', 'DE89370400440532013000',
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_e2e_vo', 'account_number', 'DE89370400440532013000',
     'amount', 150, 'balance_date', (T - 30)::text, 'origin', 'statement'));
   PERFORM finance.fn_clear_e2e_data();
   IF EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_e2e_vo') THEN

@@ -82,7 +82,7 @@ ALTER TABLE finance.import_staging ADD CONSTRAINT finance_import_staging_entity_
 -- je Vorschlag eine Knopf-Nachricht (fn_get_recurring_suggestion_queue -> fn_handle_recurring_suggestion_cb). Die Regel
 -- "ein offener Stapel je Chat" setzt die Stage-fn durch (ein Stapel hat viele Zeilen, ein Index ginge nicht; Race bei
 -- Single-User hingenommen).
--- value_offer: ein gelesener Startstand, an Kontonummer oder Einrichtungs-Sitzung gebunden (fn_offer_opening_balance),
+-- value_offer: ein gelesener Startstand, an Kontonummer oder Einrichtungs-Sitzung gebunden (fn_offer_user_value),
 -- je Angebot ein eigener batch_id; fn_import_sweep raeumt es nicht.
 ALTER TABLE finance.import_staging ADD COLUMN IF NOT EXISTS origin text;
 ALTER TABLE finance.import_staging ADD COLUMN IF NOT EXISTS chat_id text;

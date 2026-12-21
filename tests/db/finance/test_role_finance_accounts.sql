@@ -343,10 +343,10 @@ BEGIN
   IF v_ok IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [Baustein finance_rw]'; END IF;
 
   SET LOCAL ROLE finance_rw;
-  r := finance.fn_offer_opening_balance(jsonb_build_object('chat_id', 'test_role_vo', 'account_number', 'DE89370400440532013000',
+  r := finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_role_vo', 'account_number', 'DE89370400440532013000',
          'amount', 150, 'balance_date', (core.fn_today() - 30)::text, 'origin', 'statement'));
   RESET ROLE;
-  IF (r->>'offered')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [fn_offer_opening_balance finance_rw]: %', r; END IF;
+  IF (r->>'offered')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [fn_offer_user_value finance_rw]: %', r; END IF;
 
   SET LOCAL ROLE finance_rw;
   r := finance.fn_create_account(jsonb_build_object('name', 'Rolle Konto Angebot', 'account_type', 'cash', 'currency', 'EUR',

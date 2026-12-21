@@ -4,7 +4,7 @@
 --   Nachricht steht (Schluessel user_message = Auftrag des Agenten, fest gebunden) oder einem gebundenen Angebot gleicht.
 --   fn_user_text(task) -> text: Nutzertext ohne System-Zutaten. fn_stated_amount(wert, task) -> boolean: Betrag als
 --   Ziffern genannt. fn_stated_date(datum, task[, heute]) -> boolean: Stichtag genannt (leer/heute nur ohne anderen genannten Tag).
---   fn_offer_opening_balance({chat_id, amount, balance_date, origin, account_number | setup_session_id}) ->
+--   fn_offer_user_value({chat_id, amount, balance_date, origin, account_number | setup_session_id}) ->
 --   {ok, offered}: Startstand aus Datei oder Sitzung als Angebot in finance.import_staging (origin value_offer).
 --   fn_ui_value_origin(wert, herkunft, tag) -> jsonb: Kartenwert mit Herkunft und Stichtag.
 --   Tests: tests/db/finance/test_fn_user_value_origin.sql
@@ -121,7 +121,7 @@ END;
 $$;
 
 -- ============================================================
--- fn_offer_opening_balance (WRITE) -- legt einen gelesenen Startstand als Angebot fuer ein spaeteres Konto-Anlegen ab
+-- fn_offer_user_value (WRITE) -- legt einen gelesenen Startstand als Angebot fuer ein spaeteres Konto-Anlegen ab
 --   Grund: zwischen Datei und Konto-Anlage liegt oft eine Rueckfrage; der Wert steht dann nicht mehr in der aktuellen
 --   Nachricht. Das Angebot bindet ihn an die gedruckte Kontonummer bzw. an die offene Einrichtungs-Sitzung.
 --   Eingabe: {chat_id*, amount*, balance_date, origin* (statement|file|message), account_number | setup_session_id}.
@@ -130,7 +130,7 @@ $$;
 --   und Bindung; ein juengeres Angebot ersetzt das aeltere. fn_import_sweep raeumt Angebote nicht.
 --   Tests: tests/db/finance/test_fn_user_value_origin.sql
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_offer_opening_balance(p jsonb)
+CREATE OR REPLACE FUNCTION finance.fn_offer_user_value(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_no   TEXT := finance.fn_normalize_account_number(p->>'account_number');

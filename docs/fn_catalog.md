@@ -3626,10 +3626,10 @@
 - `finance.fn_user_text(p_task text) -> text`
 - `finance.fn_stated_amount(p_value numeric, p_task text) -> boolean`
 - `finance.fn_stated_date(p_date date, p_task text, p_today date DEFAULT NULL) -> boolean`
-- `finance.fn_offer_opening_balance(p jsonb) -> jsonb`
+- `finance.fn_offer_user_value(p jsonb) -> jsonb`
 - `finance.fn_ui_value_origin(p_value jsonb, p_origin text, p_date date) -> jsonb`
 - jsonb-Keys: account_number, amount, balance_date, chat_id, origin, setup_session_id
-- Ein Kontostand oder Stichtag, den das Modell an ein Werkzeug gibt, gilt nur, wenn er im Nutzertext der aktuellen Nachricht steht (Schluessel user_message = Auftrag des Agenten, fest gebunden) oder einem gebundenen Angebot gleicht. fn_user_text(task) -> text: Nutzertext ohne System-Zutaten. fn_stated_amount(wert, task) -> boolean: Betrag als Ziffern genannt. fn_stated_date(datum, task[, heute]) -> boolean: Stichtag genannt (leer/heute nur ohne anderen genannten Tag). fn_offer_opening_balance({chat_id, amount, balance_date, origin, account_number | setup_session_id}) -> {ok, offered}: Startstand aus Datei oder Sitzung als Angebot in finance.import_staging (origin value_offer). fn_ui_value_origin(wert, herkunft, tag) -> jsonb: Kartenwert mit Herkunft und Stichtag. Tests: tests/db/finance/test_fn_user_value_origin.sql
+- Ein Kontostand oder Stichtag, den das Modell an ein Werkzeug gibt, gilt nur, wenn er im Nutzertext der aktuellen Nachricht steht (Schluessel user_message = Auftrag des Agenten, fest gebunden) oder einem gebundenen Angebot gleicht. fn_user_text(task) -> text: Nutzertext ohne System-Zutaten. fn_stated_amount(wert, task) -> boolean: Betrag als Ziffern genannt. fn_stated_date(datum, task[, heute]) -> boolean: Stichtag genannt (leer/heute nur ohne anderen genannten Tag). fn_offer_user_value({chat_id, amount, balance_date, origin, account_number | setup_session_id}) -> {ok, offered}: Startstand aus Datei oder Sitzung als Angebot in finance.import_staging (origin value_offer). fn_ui_value_origin(wert, herkunft, tag) -> jsonb: Kartenwert mit Herkunft und Stichtag. Tests: tests/db/finance/test_fn_user_value_origin.sql
 
 ## finance.fn_valid_schedule_dom (READ, IMMUTABLE — schedule_day_of_month-Domaenen-Guard; DB prueft, nie das LLM)
 - `finance.fn_valid_schedule_dom(p_dom int) -> boolean`

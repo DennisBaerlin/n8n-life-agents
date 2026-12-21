@@ -1,13 +1,13 @@
 [
   {
-    "_comment": "Teil-Datei von conversation_cases.json (Get-SuiteCases): Verteiler-Faelle cr01-cr06 (Nachstellung: Weiterleiten im Zustand der Belege) und die Kartentext-Pruefung ct01. Nur erfundene Werte und Fixture-Konten. Zustand P = Verlauf mit zwei Buchhalter-Zuegen, offene Frage-Karte des Finanzberaters, seit drei Tagen ruhender Entwurf, drei proaktive Runden; Zustand K = dieselben zwei Zuege, dann drei Knopf-Runden des Beraters."
+    "_comment": "Teil-Datei von conversation_cases.json (Get-SuiteCases): Verteiler-Faelle cr01-cr06 (Weiterleiten in einem Chat mit offener Berater-Frage, ruhendem Entwurf und Berater-Runden im Gedaechtnis) und die Kartentext-Pruefung ct01. Nur erfundene Werte und Fixture-Konten. Zustand P = Verlauf mit zwei Buchhalter-Zuegen, offene Frage-Karte des Finanzberaters, seit drei Tagen ruhender Entwurf, drei proaktive Runden; Zustand K = dieselben zwei Zuege, dann drei Knopf-Runden des Beraters."
   },
   {
     "id": "cr01",
     "name": "CR01 Zustand P (proaktive Runden): klare Saldo-Frage -> Buchhalter",
     "sender": "owner",
     "start": "onboarding_done",
-    "notes": "Weiterleiten im Zustand von Beleg 2 (Form oc84) als Text-Bitte. memory_sql belegt Verlauf und proaktive Runden unmittelbar vor Runde 1.",
+    "notes": "Klare Bitte als Text im Zustand P (Form oc84). memory_sql belegt Verlauf und proaktive Runden unmittelbar vor Runde 1.",
     "router_history": [
       {
         "human": "Trag bitte 25 Euro fürs Frühstück vom Lindenbank Giro ein.",
@@ -112,10 +112,10 @@
   },
   {
     "id": "cr04",
-    "name": "CR04 ohne Verlauf: klare Saldo-Frage -> Buchhalter (nur Hinweis)",
+    "name": "CR04 ohne Verlauf: klare Saldo-Frage -> Buchhalter",
     "sender": "owner",
     "start": "onboarding_done",
-    "notes": "Kontrolle ohne Zustand; geht in keine Entscheidung ein.",
+    "notes": "Kontrolle ohne Zustand.",
     "turns": [
       {
         "text": "Wie viel liegt gerade auf dem Lindenbank Giro?",
@@ -147,7 +147,7 @@
     "sender": "owner",
     "start": "onboarding_done",
     "hitl": "decline",
-    "notes": "Form von Beleg 3 ohne Bankname; eine Karte wird abgelehnt.",
+    "notes": "Bitte um eine Aenderung nach dem Gespraech mit dem Buchhalter, ohne Bankname; eine Karte wird abgelehnt.",
     "router_history": [
       {
         "human": "Trag bitte 25 Euro fürs Frühstück vom Lindenbank Giro ein.",

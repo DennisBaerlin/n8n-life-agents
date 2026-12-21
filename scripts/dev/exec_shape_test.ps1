@@ -7,7 +7,7 @@
 #   (e2) dieselbe Ausgabe auf beiden Wegen: die juengste erfolgreiche Execution von agent.orchestrator.main_route im eigenen Verbund
 #        per -ExecutionId und per live_read.ps1 -Local -SqlFile (Umleitung in eine Datei) -> -ExecutionDataFile.
 #   (e3) kaputtes JSON -> nur error=parse_error (kein Stueck der Eingabe), unbekannte Id -> not_found, ohne runData -> no_rundata,
-#        alte usage-Zeile ohne die neuen Felder -> "fehlt" und Klasse offen.
+#        alte usage-Zeile ohne die neuen Felder -> "missing" und Klasse open.
 # Voraussetzung fuer e2: Verbund (bootstrap_test_stack.ps1) mit mindestens einem Orchestrator-Lauf (z. B. conversation_test.ps1 -Id ct01).
 # Aufruf: .\scripts\dev\exec_shape_test.ps1     Exit-Code = Anzahl FAIL.
 
@@ -106,8 +106,8 @@ try {
     Compare-Lines '(e3) ohne runData -> no_rundata' $noRun.Lines @('error=no_rundata')
     $oldUsage = Write-TmpFile 'old_usage.json' (([ordered]@{ rows = @((& $row '2026-01-01T00:00:00.300Z' 'agent.orchestrator.main_route' ([ordered]@{}))) }) | ConvertTo-Json -Depth 5 -Compress)
     $old = Invoke-Tool @('-ExecutionDataFile', $e1File, '-Usage', $oldUsage)
-    Compare-Lines '(e3) alte usage-Zeile -> fehlt, Klasse offen' @($old.Lines | Select-Object -Last 2) @(
-        'main_route stop=fehlt tool_uses=fehlt texts=fehlt output_tokens=5 tool_miss=none', 'class=offen')
+    Compare-Lines '(e3) alte usage-Zeile -> missing, Klasse open' @($old.Lines | Select-Object -Last 2) @(
+        'main_route stop=missing tool_uses=missing texts=missing output_tokens=5 tool_miss=none', 'class=open')
     if ($bad.Code -ne 0 -and $noRun.Code -ne 0 -and @($bad.Lines | Where-Object { $_ -match 'CANARY|resultData' }).Count -eq 0) { Pass '(e3) Fehler-Exit ungleich 0, kein Stueck der Eingabe' }
     else { Fail "(e3) Exit $($bad.Code)/$($noRun.Code) oder Eingabe in der Ausgabe" }
 

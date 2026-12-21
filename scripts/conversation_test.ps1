@@ -120,6 +120,8 @@ if ($Real) {
     $cases = @($cases | Where-Object { $_ -notin $mockOnly })
     if (-not $cases) { throw 'Alle ausgewaehlten Faelle sind mock_only.' }
 }
+# mock_fresh_memory leerte vor jeder Runde das Gedaechtnis, das router_history und memory_sql eben aufgebaut und geprueft haben.
+foreach ($c in $cases) { if ($c.PSObject.Properties['mock_fresh_memory'] -and [bool]$c.mock_fresh_memory -and ($c.PSObject.Properties['router_history'] -or $c.PSObject.Properties['memory_sql'])) { throw "[$($c.id)] mock_fresh_memory zusammen mit router_history/memory_sql: der Zustand ginge vor Runde 1 verloren." } }
 $cases = @(Expand-RepeatedCase $cases $Repeat)
 if ($ForceAbortId -and $Repeat -gt 1) { $ForceAbortId = "$ForceAbortId#1" }
 
@@ -303,7 +305,7 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
         catch { $shapeErr = "$($_.Exception.Message)"; $symptom = 'unread' }
     }
     $mainRows = @($usage | Where-Object { "$(Get-UsageRowField $_ 'wf')" -ceq 'agent.orchestrator.main_route' })
-    $class = if ($ex -and -not $route.Count) { Get-RouterFailClass $mainRows } else { '' }
+    $class = if ($ex -and -not $route.Count -and $status -notin $script:UnfinishedRunStatus -and $symptom -cne 'unread') { Get-RouterFailClass $mainRows } else { '' }
     $fails = @()
     if ($shapeErr) { $fails += "Form des Laufs nicht lesbar: $shapeErr" }
     if ($status -ne 'success') { $fails += "Execution-Status '$status' (erwartet success)" }
@@ -419,7 +421,7 @@ foreach ($tc in $cases) {
         $res.rounds += $rd
         $script:runCost += $rd.usage.cost_usd
         # Zeitueberschreitung: die Execution laeuft evtl. weiter und wuerde die naechste Runde mit ihren Ausgaben vermischen.
-        if ($rd.status -in @('timeout', 'running', 'new', 'waiting')) {
+        if ($rd.status -in $script:UnfinishedRunStatus) {
             try { if ($rd.execution) { Stop-Exec $rd.execution } } catch { }
             $abortCase = $true   # der Status-Fehler selbst steht in $rd.failures und wird unten gezaehlt
         }

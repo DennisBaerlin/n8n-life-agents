@@ -232,11 +232,11 @@ function Get-UsageRowField($Row, [string]$Name) {
 
 # Klasse aus den main_route-Zeilen einer gescheiterten Runde (Plan-Tabelle): A letzte Zeile mit Aufruf, B Text statt Aufruf,
 # C3 zwei leere Zeilen (Neuversuch ebenso leer), C1 eine leere Zeile mit end_turn, C2 leer mit anderem Ende, X sonst;
-# offen, wenn einer Zeile die Felder stop/tool_uses/texts fehlen (Zeile vor dem Messgeraet).
+# open, wenn einer Zeile die Felder stop/tool_uses/texts fehlen (Zeile vor dem Messgeraet).
 function Get-RouterFailClass([object[]]$Rows) {
     $rows = @($Rows | Where-Object { $null -ne $_ })
     if (-not $rows.Count) { return 'X' }
-    foreach ($r in $rows) { foreach ($f in @('stop', 'tool_uses', 'texts')) { if ($null -eq (Get-UsageRowField $r $f)) { return 'offen' } } }
+    foreach ($r in $rows) { foreach ($f in @('stop', 'tool_uses', 'texts')) { if ($null -eq (Get-UsageRowField $r $f)) { return 'open' } } }
     $emp = { param($r) [long](Get-UsageRowField $r 'tool_uses') -eq 0 -and [long](Get-UsageRowField $r 'texts') -eq 0 }
     $last = $rows[-1]
     if ([long](Get-UsageRowField $last 'tool_uses') -ge 1) { return 'A' }
@@ -248,7 +248,7 @@ function Get-RouterFailClass([object[]]$Rows) {
 }
 
 function Format-UsageShapeRow($Row) {
-    $v = { param($N) $x = Get-UsageRowField $Row $N; if ($null -eq $x) { 'fehlt' } elseif ($x -is [string]) { if ($x -cmatch '^[a-z_]{1,40}$') { $x } else { 'invalid' } } else { [string]$x } }
+    $v = { param($N) $x = Get-UsageRowField $Row $N; if ($null -eq $x) { 'missing' } elseif ($x -is [string]) { if ($x -cmatch '^[a-z_]{1,40}$') { $x } else { 'invalid' } } else { [string]$x } }
     $miss = Get-UsageRowField $Row 'tool_miss_name'
     $missText = if ($null -eq (Get-UsageRowField $Row 'tool_miss')) { 'none' } elseif ("$miss" -cmatch $script:ShapeFieldName) { "$miss" } else { 'invalid' }
     return "main_route stop=$(& $v 'stop') tool_uses=$(& $v 'tool_uses') texts=$(& $v 'texts') output_tokens=$(& $v 'output_tokens') tool_miss=$missText"
@@ -273,8 +273,10 @@ function Get-ExecShapeById([string]$Id, [string]$Url, [string]$ApiKey) {
 
 # Zaehlung des Weiterleitens ueber Runden (conversation_test, auch mit -Repeat). Eine Zeile je Fall (Id ohne #<lauf>).
 # $Row: {id, wants_route, status, route (Liste), symptom, class, wrong}. F = Runde verlangt Weiterleiten und kein Route-Knoten lief;
-# eine Zeitueberschreitung zaehlt getrennt, nicht als F (der Lauf ist dann nicht zu Ende gelesen). $Planned = alle geplanten Ids:
+# getrennt und nicht als F zaehlen ein unfertiger Lauf (Timeout: Status timeout, running, new oder waiting; Wait-ExecResolvingGates gibt
+# nach der Frist den laufenden Lauf zurueck) und eine Runde, deren Form nicht lesbar war (symptom unread). $Planned = alle geplanten Ids:
 # ein Lauf ohne Runde (Abbruch, Kostengrenze) steht als "ohne Ergebnis".
+$script:UnfinishedRunStatus = @('timeout', 'running', 'new', 'waiting')
 function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @()) {
     $Row = @($Row | Where-Object { $null -ne $_ })
     $base = { param($i) ([string]$i -split '#')[0] }
@@ -288,13 +290,15 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @()) {
     }
     foreach ($b in $ids) {
         $rs = @($Row | Where-Object { (& $base $_.id) -ceq $b -and $_.wants_route })
-        $timeout = @($rs | Where-Object { $_.status -eq 'timeout' })
-        $read = @($rs | Where-Object { $_.status -ne 'timeout' })
+        $timeout = @($rs | Where-Object { $_.status -in $script:UnfinishedRunStatus })
+        $done = @($rs | Where-Object { $_.status -notin $script:UnfinishedRunStatus })
+        $unread = @($done | Where-Object { $_.symptom -ceq 'unread' })
+        $read = @($done | Where-Object { $_.symptom -cne 'unread' })
         $f = @($read | Where-Object { @($_.route).Count -eq 0 })
         $noResult = @($Planned | Where-Object { (& $base $_) -ceq $b -and $_ -cnotin @($Row.id) }).Count
         $sym = & $count @($f | ForEach-Object { $_.symptom })
         $cls = & $count @($f | ForEach-Object { $_.class })
-        "${b}: n=$($rs.Count), F=$($f.Count) (Symptome: $(if ($sym) { $sym } else { '-' }); Klassen: $(if ($cls) { $cls } else { '-' })), falsch geroutet $(@($read | Where-Object { $_.wrong }).Count), Timeout $($timeout.Count)$(if ($noResult) { ", ohne Ergebnis $noResult" })"
+        "${b}: n=$($rs.Count), F=$($f.Count) (Symptome: $(if ($sym) { $sym } else { '-' }); Klassen: $(if ($cls) { $cls } else { '-' })), falsch geroutet $(@($read | Where-Object { $_.wrong }).Count), Timeout $($timeout.Count)$(if ($noResult) { ", ohne Ergebnis $noResult" })$(if ($unread.Count) { ", nicht gelesen $($unread.Count)" })"
     }
 }
 
@@ -306,11 +310,14 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @()) {
         (& $r 'cr01#3' @() 'net' 'C1'),
         (& $r 'cr02#1' @() '' '' 'timeout'),
         (& $r 'cr02#2' @("Call 'agent.monitor'") 'routed' '' 'success' $true),
+        (& $r 'cr02#3' @() 'other' 'X' 'running'),
+        (& $r 'cr03#1' @() 'unread' 'C1'),
         [pscustomobject]@{ id = 'cr04#1'; wants_route = $false; status = 'success'; route = @(); symptom = 'self_answer'; class = 'B'; wrong = $false }
     )
-    $got = @(Get-RouterFailSummary $rows @('cr01#1', 'cr01#2', 'cr01#3', 'cr02#1', 'cr02#2', 'cr02#3', 'cr04#1')) -join '|'
+    $got = @(Get-RouterFailSummary $rows @('cr01#1', 'cr01#2', 'cr01#3', 'cr02#1', 'cr02#2', 'cr02#3', 'cr02#4', 'cr03#1', 'cr04#1')) -join '|'
     $want = 'cr01: n=3, F=2 (Symptome: net 1, self_answer 1; Klassen: B 1, C1 1), falsch geroutet 0, Timeout 0|' +
-        'cr02: n=2, F=0 (Symptome: -; Klassen: -), falsch geroutet 1, Timeout 1, ohne Ergebnis 1|' +
+        'cr02: n=3, F=0 (Symptome: -; Klassen: -), falsch geroutet 1, Timeout 2, ohne Ergebnis 1|' +
+        'cr03: n=1, F=0 (Symptome: -; Klassen: -), falsch geroutet 0, Timeout 0, nicht gelesen 1|' +
         'cr04: n=0, F=0 (Symptome: -; Klassen: -), falsch geroutet 0, Timeout 0'
     if ($got -cne $want) { throw "SELBST-ASSERT Get-RouterFailSummary: '$got'" }
 }

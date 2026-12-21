@@ -7,10 +7,11 @@
 #   .\scripts\dev\exec_shape.ps1 -ExecutionId <id>                 # eigener Test-Verbund ($env:N8NTEST_CONTAINER), API mit includeData
 #   .\scripts\dev\exec_shape.ps1 -ExecutionDataFile <datei> [-Usage <datei>]
 #     <datei> = Inhalt der Spalte execution_data.data, z. B. live_read.ps1 -SqlFile mit
-#     SELECT data FROM execution_data WHERE "executionId" = <id>;  per Umleitung in eine Datei (nie in die Sitzung);
-#     -Usage = rohe Ausgabe von live_read.ps1 -Usage (Antwort von /__usage); fehlen einer Zeile die neuen Felder: "fehlt", Klasse offen.
+#     SELECT data FROM execution_data WHERE "executionId" = <id>;  per Umleitung in eine Datei;
+#     -Usage = rohe Ausgabe von live_read.ps1 -Usage (Antwort von /__usage); fehlen einer Zeile die neuen Felder: "missing", Klasse open.
 # Ausgabe: Zeilen "node <name> | runs=<n> | status=<s>", "  <feld>=<form>", "route=...", "symptom=...", [main_route ..., class=...].
-# Fehler nur als eine Zeile "error=<code>" (not_found, parse_error, no_rundata, fetch_error), nie ein Stueck der Eingabe.
+# Fehler nur als eine Zeile "error=<code>" (not_found, parse_error, no_rundata, fetch_error = API nicht
+#   erreichbar, usage = weder oder beide von -ExecutionId und -ExecutionDataFile), nie ein Stueck der Eingabe.
 # Exit-Code: 0 = gelesen, 1 = Fehler. Test: scripts/dev/exec_shape_test.ps1.
 param(
     [string]$ExecutionId,
@@ -21,10 +22,10 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $u8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot 'lib\run_outcome_checks.ps1')
-$codes = @('not_found', 'parse_error', 'no_rundata', 'fetch_error')
+$codes = @('not_found', 'parse_error', 'no_rundata', 'fetch_error', 'usage')
 
 try {
-    if ([bool]$ExecutionId -eq [bool]$ExecutionDataFile) { throw 'fetch_error' }
+    if ([bool]$ExecutionId -eq [bool]$ExecutionDataFile) { throw 'usage' }
     if ($ExecutionId) {
         . (Join-Path $PSScriptRoot 'test_n8n_state.ps1')
         $conn = Get-TestN8nConnection

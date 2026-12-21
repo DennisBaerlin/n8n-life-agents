@@ -2,7 +2,7 @@
 # llm_gateway_stop_case.ps1 -- Fall (s) von scripts/dev/llm_gateway_test.ps1, dort nach Fall (r) per Dot-Sourcing geladen (eigene Datei:
 # der Treiber steht an seiner Groessen-Decke). Nutzt dessen Einheiten und Helfer (Send-Gw, Get-UnitJournal, Pass/Fail, $routerTag,
 # $routeTool, $tool1, $Canary, $UsageDir).
-# (s) Form der Antwort in der usage-Zeile (provisioning/llm_gateway/server.js, replyShape): stop (feste Liste, sonst other, fehlend
+# (s) Form der Antwort in der usage-Zeile (provisioning/llm_gateway/server.js, Abschnitt Form der Antwort): stop (feste Liste, sonst other, fehlend
 # none), tool_uses, texts (Textbloecke mit mehr als Leerraum); nur bei angebotenen Werkzeugen, nie ein Inhalt.
 
 Write-Host '  (s) Form der Antwort -> stop, tool_uses, texts in der usage-Zeile'

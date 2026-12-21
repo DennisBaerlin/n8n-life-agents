@@ -334,4 +334,108 @@ BEGIN
   RAISE NOTICE 'PASS import origin [U1-U2 Korrektur nur mit Wert in der Nachricht]';
 END $$;
 
+-- Feldliste je Art (finance.fn_import_value_fields): Betraege, Staende, Stueckzahl, Kurs und die Stichtage
+-- transaction_date/value_updated_at/statement_date muessen in der Nachricht stehen; 0 ist kein Nutzer-Wert ("ohne Gebuehr").
+DO $$
+DECLARE
+  r   JSONB;
+  v_n INT;
+BEGIN
+  IF finance.fn_import_value_fields('stock_buy') IS DISTINCT FROM ARRAY['shares','price_per_share','order_fee','transaction_date']
+     OR finance.fn_import_value_fields('account') IS DISTINCT FROM ARRAY['opening_balance']
+     OR finance.fn_import_value_fields('recurring_payment') IS DISTINCT FROM ARRAY['amount']
+     OR finance.fn_import_value_fields('loan') IS DISTINCT FROM ARRAY['original_amount','current_balance','monthly_annuity']
+     OR finance.fn_import_value_fields('insurance') IS DISTINCT FROM ARRAY['premium_amount','annual_premium','coverage_amount'] THEN
+    RAISE EXCEPTION 'FAIL import origin [F0 Feldliste]: %', finance.fn_import_value_fields('stock_buy'); END IF;
+  -- jedes Feld der Liste ist ein erlaubtes Feld seiner Art
+  IF EXISTS (SELECT 1 FROM unnest(ARRAY['account','stock_buy','reward','insurance','pension','pension_statement','recurring_payment',
+                                        'real_estate','savings_goal','loan']) t, unnest(finance.fn_import_value_fields(t)) f
+             WHERE f <> ALL (finance.fn_import_allowed_keys(t))) THEN
+    RAISE EXCEPTION 'FAIL import origin [F0 Feldliste nicht erlaubt]'; END IF;
+
+  -- Stueckzahl aus einer frueheren Nachricht -> value_not_stated, nichts eingestellt
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'user_message', 'Leg die Position bitte an, Kurs 120 Euro.',
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'stock_buy', 'depot', '__test_imp_vf Depot', 'isin', 'US0378331005',
+      'name', '__test_imp_vf Aktie', 'shares', 2.5, 'price_per_share', 120, 'order_fee', 0))));
+  SELECT count(*) INTO v_n FROM finance.import_staging WHERE payload->>'name' LIKE '__test_imp_vf%';
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'value_not_stated' OR r->>'field' IS DISTINCT FROM 'shares'
+     OR r->>'name' IS DISTINCT FROM '__test_imp_vf Aktie' OR v_n <> 0 THEN
+    RAISE EXCEPTION 'FAIL import origin [F1 Stueckzahl nicht genannt]: % / %', r, v_n; END IF;
+  -- Kauftag nicht in der Nachricht -> date_not_stated
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'user_message', '2,5 Stueck zu 120 Euro gekauft.',
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'stock_buy', 'depot', '__test_imp_vf Depot', 'isin', 'US0378331005',
+      'name', '__test_imp_vf Aktie', 'shares', 2.5, 'price_per_share', 120, 'transaction_date', '2000-01-14'))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'date_not_stated' OR r->>'field' IS DISTINCT FROM 'transaction_date' THEN
+    RAISE EXCEPTION 'FAIL import origin [F2 Kauftag nicht genannt]: %', r; END IF;
+  -- alles genannt, Gebuehr 0 ohne Nennung -> eingestellt
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'user_message', 'Am 14.01.2000 2,5 Stueck zu 120 Euro gekauft, ohne Gebuehr.',
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'stock_buy', 'depot', '__test_imp_vf Depot', 'isin', 'US0378331005',
+      'name', '__test_imp_vf Aktie', 'shares', 2.5, 'price_per_share', 120, 'order_fee', 0, 'transaction_date', '2000-01-14'))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'staged')::int <> 1 THEN
+    RAISE EXCEPTION 'FAIL import origin [F3 genannt, 0 frei]: %', r; END IF;
+  -- Kredit-Restschuld als deutsche Zahl im Text, Rate nicht genannt -> value_not_stated an monthly_annuity
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'user_message', 'Kredit ueber 20.000, Restschuld 12.345,67.',
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'loan', 'name', '__test_imp_vf Kredit', 'original_amount', 20000,
+      'current_balance', '12.345,67', 'monthly_annuity', 350))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'field' IS DISTINCT FROM 'monthly_annuity' THEN
+    RAISE EXCEPTION 'FAIL import origin [F4 Rate nicht genannt]: %', r; END IF;
+  RAISE NOTICE 'PASS import origin [F0-F4 Feldliste je Art, Stichtag, 0 frei]';
+END $$;
+
+-- Stapel-Angebot (Depot neu im Stapel): der gedruckte Cash-Stand gilt als Startstand einer Konto-Zeile genau dieses
+-- Stapels und Chats (Korrektur oder neue Zeile im Stapel); ein anderer Stapel, ein anderes Feld oder ein anderer Chat
+-- passt nicht. Eingeloest wird vor dem ersten Write.
+DO $$
+DECLARE
+  r      JSONB;
+  v_b    UUID;
+  v_b3   UUID;
+  v_chat TEXT := '7799001';
+  v_msg  TEXT := 'Ja, nimm den Stand aus der Uebersicht.';
+BEGIN
+  r := finance.fn_import_stage(jsonb_build_object('source', 'vision', 'rows', jsonb_build_array(
+    jsonb_build_object('entity_type', 'account', 'name', '__test_imp_so Cash', 'account_type', 'cash'),
+    jsonb_build_object('entity_type', 'account', 'name', '__test_imp_so Depot', 'account_type', 'stocks_depot', 'settlement_account', '__test_imp_so Cash'))));
+  v_b := (r->>'batch_id')::uuid;
+  r := finance.fn_import_stage(jsonb_build_object('source', 'vision', 'rows', jsonb_build_array(
+    jsonb_build_object('entity_type', 'account', 'name', '__test_imp_so Cash3', 'account_type', 'cash'))));
+  v_b3 := (r->>'batch_id')::uuid;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', v_chat, 'batch_id', v_b, 'amount', 1234.56,
+    'balance_date', to_char(core.fn_today() - 3, 'YYYY-MM-DD'), 'origin', 'file'));
+
+  -- anderer Stapel: kein Treffer, Angebot bleibt
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b3, 'row_no', 1, 'chat_id', v_chat, 'user_message', v_msg,
+         'payload_merge', jsonb_build_object('opening_balance', 1234.56)));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'balance_not_stated'
+     OR NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND payload->>'batch_id' = v_b::text) THEN
+    RAISE EXCEPTION 'FAIL import offer [S1 anderer Stapel]: %', r; END IF;
+  -- anderer Chat: kein Treffer
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b, 'row_no', 1, 'chat_id', '7799002', 'user_message', v_msg,
+         'payload_merge', jsonb_build_object('opening_balance', 1234.56)));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'balance_not_stated' THEN
+    RAISE EXCEPTION 'FAIL import offer [S2 anderer Chat]: %', r; END IF;
+  -- anderes Feld im selben Stapel (Dauerauftrag mit demselben Betrag): kein Treffer
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'batch_id', v_b, 'chat_id', v_chat, 'user_message', v_msg,
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'recurring_payment', 'name', '__test_imp_so Sparplan', 'account', '__test_imp_so Cash',
+      'direction', 'expense', 'amount', 1234.56, 'schedule_unit', 'month'))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'field' IS DISTINCT FROM 'amount' THEN
+    RAISE EXCEPTION 'FAIL import offer [S3 anderes Feld]: %', r; END IF;
+  -- Korrektur der Cash-Zeile genau dieses Stapels: angenommen, Angebot verbraucht
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b, 'row_no', 1, 'chat_id', v_chat, 'user_message', v_msg,
+         'payload_merge', jsonb_build_object('opening_balance', 1234.56)));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true
+     OR (SELECT (payload->>'opening_balance')::numeric FROM finance.import_staging WHERE batch_id = v_b AND row_no = 1) IS DISTINCT FROM 1234.56 THEN
+    RAISE EXCEPTION 'FAIL import offer [S4 Korrektur aus dem Angebot]: %', r; END IF;
+  IF EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND payload->>'batch_id' = v_b::text) THEN
+    RAISE EXCEPTION 'FAIL import offer [S4 Angebot nicht verbraucht]'; END IF;
+  -- neue Konto-Zeile im Stapel mit dem angebotenen Stand: angenommen, Angebot verbraucht
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', v_chat, 'batch_id', v_b, 'amount', 99.5, 'origin', 'file'));
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'batch_id', v_b, 'chat_id', v_chat, 'user_message', v_msg,
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'account', 'name', '__test_imp_so Cash2', 'account_type', 'cash', 'opening_balance', 99.5))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'staged')::int <> 1
+     OR EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND payload->>'batch_id' = v_b::text) THEN
+    RAISE EXCEPTION 'FAIL import offer [S5 neue Zeile aus dem Angebot]: %', r; END IF;
+  RAISE NOTICE 'PASS import offer [S1-S5 Stapel-Angebot nur fuer opening_balance einer Konto-Zeile dieses Stapels und Chats]';
+END $$;
+
 ROLLBACK;

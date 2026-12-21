@@ -1,5 +1,5 @@
 -- tests/db/finance/test_fn_user_value_origin.sql
--- Testet den Baustein R__fn_user_value_origin.sql: fn_user_text, fn_stated_amount, fn_stated_date, fn_offer_opening_balance.
+-- Testet den Baustein R__fn_user_value_origin.sql: fn_user_text, fn_stated_amount, fn_stated_date, fn_offer_user_value.
 -- Ein Nutzer-Wert gilt nur, wenn er in der aktuellen Nachricht steht (Ziffern de/en/ko, beide Lesarten bei "1,250"/"1.250",
 -- Vorzeichen gleich, Zahlwoerter zaehlen nicht); Anhang-Marker und der Block "[System context ...]" zaehlen nie.
 -- Alle Werte erfunden.
@@ -175,35 +175,35 @@ BEGIN
   END;
   RAISE NOTICE 'PASS fn_stated_amount [Saetze ohne Bildunterschrift nennen keinen Betrag und keinen Tag]';
 
-  -- ---------- fn_offer_opening_balance: Angebot an die gedruckte IBAN ----------
-  v_res := finance.fn_offer_opening_balance(jsonb_build_object('chat_id', 'test_uvo_chat', 'account_number', 'DE00 1234 5678 9000 0000 01',
+  -- ---------- fn_offer_user_value: Angebot an die gedruckte IBAN ----------
+  v_res := finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_uvo_chat', 'account_number', 'DE00 1234 5678 9000 0000 01',
     'amount', 150, 'balance_date', (v_today - 30)::text, 'origin', 'statement'));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'offered')::boolean IS DISTINCT FROM true THEN
-    RAISE EXCEPTION 'FAIL fn_offer_opening_balance [mit IBAN]: %', v_res;
+    RAISE EXCEPTION 'FAIL fn_offer_user_value [mit IBAN]: %', v_res;
   END IF;
   SELECT count(*) INTO v_n FROM finance.import_staging
   WHERE origin = 'value_offer' AND chat_id = 'test_uvo_chat';
-  IF v_n <> 1 THEN RAISE EXCEPTION 'FAIL fn_offer_opening_balance [eine Zeile]: %', v_n; END IF;
+  IF v_n <> 1 THEN RAISE EXCEPTION 'FAIL fn_offer_user_value [eine Zeile]: %', v_n; END IF;
   -- juengeres Angebot zur selben IBAN ersetzt das aeltere
-  PERFORM finance.fn_offer_opening_balance(jsonb_build_object('chat_id', 'test_uvo_chat', 'account_number', 'DE00123456789000000001',
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_uvo_chat', 'account_number', 'DE00123456789000000001',
     'amount', 175, 'balance_date', (v_today - 1)::text, 'origin', 'statement'));
   SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_chat';
-  IF v_n <> 1 THEN RAISE EXCEPTION 'FAIL fn_offer_opening_balance [Ersatz statt zweiter Zeile]: %', v_n; END IF;
+  IF v_n <> 1 THEN RAISE EXCEPTION 'FAIL fn_offer_user_value [Ersatz statt zweiter Zeile]: %', v_n; END IF;
   -- ohne gedruckte Kontonummer: kein Angebot (keine Bindung an NULL)
-  v_res := finance.fn_offer_opening_balance(jsonb_build_object('chat_id', 'test_uvo_chat2', 'account_number', '',
+  v_res := finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_uvo_chat2', 'account_number', '',
     'amount', 150, 'balance_date', (v_today - 30)::text, 'origin', 'statement'));
-  IF (v_res->>'offered')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL fn_offer_opening_balance [ohne IBAN]: %', v_res; END IF;
+  IF (v_res->>'offered')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL fn_offer_user_value [ohne IBAN]: %', v_res; END IF;
   SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_chat2';
-  IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL fn_offer_opening_balance [ohne IBAN, Zeile da]: %', v_n; END IF;
+  IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL fn_offer_user_value [ohne IBAN, Zeile da]: %', v_n; END IF;
   -- Angebot steht in keinem Stapel und keinem Vorschlag; fn_import_sweep laesst es stehen
   -- eigener batch_id je Angebot: keine Stapel-Zeile (origin NULL) und kein Vorschlag teilt ihn
   SELECT count(*) INTO v_n FROM finance.import_staging o JOIN finance.import_staging s ON s.batch_id = o.batch_id AND s.id <> o.id
   WHERE o.origin = 'value_offer' AND o.chat_id = 'test_uvo_chat';
-  IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL fn_offer_opening_balance [Angebot teilt einen Stapel]'; END IF;
+  IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL fn_offer_user_value [Angebot teilt einen Stapel]'; END IF;
   PERFORM finance.fn_import_sweep();
   SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_chat';
-  IF v_n <> 1 THEN RAISE EXCEPTION 'FAIL fn_offer_opening_balance [fn_import_sweep raeumt das Angebot]'; END IF;
-  RAISE NOTICE 'PASS fn_offer_opening_balance [IBAN-Bindung, Ersatz, ohne IBAN kein Angebot, Sweep laesst stehen]';
+  IF v_n <> 1 THEN RAISE EXCEPTION 'FAIL fn_offer_user_value [fn_import_sweep raeumt das Angebot]'; END IF;
+  RAISE NOTICE 'PASS fn_offer_user_value [IBAN-Bindung, Ersatz, ohne IBAN kein Angebot, Sweep laesst stehen]';
 END $$;
 
 -- CHECK: value_offer nur mit chat_id

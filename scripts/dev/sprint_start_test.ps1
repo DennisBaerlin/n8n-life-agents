@@ -42,7 +42,7 @@ try {
     $wording = "Start dieser Session, getippt am 01.01.2030:`n" + [char]0x201E + 'Baue das Ding mit $geld und `code`.' + [char]0x201C + "`n## keine Ueberschrift`n"
     $wordingFile = Join-Path $root 'wort.md'; [IO.File]::WriteAllText($wordingFile, $wording.Replace("`n", "`r`n"), $Utf8)
     $taskFile = Join-Path $root 'auf.md'; [IO.File]::WriteAllText($taskFile, "Baue AUFGABE_X.`nFertig, wenn: FERTIG_Y.`n", $Utf8)
-    $briefArgs = @('-Rolle', 'work_design', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', 'scripts/dev/neu_*.ps1,CLAUDE.md,scripts/lib/*.ps1', '-Zusatz', 'build-ui')
+    $briefArgs = @('-Rolle', 'work_design', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', 'scripts/dev/neu_*.ps1,CLAUDE.md,scripts/lib/*.ps1', '-Zusatz', 'build-ui', '-Cause', 'task')
 
     # --- Anmeldung der Sprint-Leitung ---
     $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'p1', '-SessionId', $Lead) + $briefArgs + $common)
@@ -102,6 +102,24 @@ try {
         $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'rp', '-SessionId', $Lead) + $briefArgs + @('-MainRoot', $sandbox, '-ProcessFile', $proc3))
         Assert-That ($r.Code -ne 0 -and $r.Out -match 'review_point' -and -not (Test-Path (Join-Path $sandbox '.claude\plans\s7\brief-rp.md'))) $case.n
     }
+    # Anlass (Feld cause, Form 3): Die Leitung entscheidet bei jedem Brief; ohne Angabe oder mit fremdem Wert kein Brief.
+    Assert-That ("$($data0.cause)" -ceq 'task' -and [int]$data0.version -eq 3 -and $text.Contains('- Anlass laut Leitung: Auftrag (`cause: task`), kein Fehler-Paket.')) '18h_anlass_auftrag_form_3'
+    $noCause = @($briefArgs[0..($briefArgs.Count - 3)])
+    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'cz', '-SessionId', $Lead) + $noCause + $common)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match '-Cause' -and -not (Test-Path (Join-Path $sandbox '.claude\plans\s7\brief-cz.md'))) '18i_ohne_anlass_kein_brief'
+    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'cz', '-SessionId', $Lead) + $noCause + @('-Cause', 'fehler') + $common)
+    Assert-That ($r.Code -ne 0 -and $r.Out -match 'bug' -and -not (Test-Path (Join-Path $sandbox '.claude\plans\s7\brief-cz.md'))) '18j_fremder_anlass_kein_brief'
+    $bug = Read-SprintBrief $briefPath; $bug.cause = 'bug'
+    $bugPath = Join-Path $root 'fehler-brief.md'
+    Write-SprintBrief $bugPath $bug
+    Assert-That ((Test-SprintBrief $bugPath) -and ([IO.File]::ReadAllText($bugPath, $Utf8)).Contains('- Anlass laut Leitung: Fehler (`cause: bug`). Das Paket kommt nur mit der Zeile Nachstellung weiter (Weg, Schritt 4; `scripts/dev/sprint_evidence.ps1 -Repro`).')) '18k_anlass_fehler_zeile'
+    # Uebergang: Ein Brief der Form 2 (vor der Regel, ohne cause) bleibt gueltig und hat keine Anlass-Zeile.
+    $f2 = Read-SprintBrief $briefPath; $f2.PSObject.Properties.Remove('cause'); $f2.version = 2
+    $f2Path = Join-Path $root 'form2-brief.md'
+    Write-SprintBrief $f2Path $f2
+    Assert-That ((Test-SprintBrief $f2Path) -and -not ([IO.File]::ReadAllText($f2Path, $Utf8)).Contains('- Anlass')) '18l_form_2_ohne_anlass_gueltig'
+    $msg = $null; try { $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket 'cz' -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files @('x.ps1') -ProcessFile $proc -Cause 'Bug' } catch { $msg = "$_" }
+    Assert-That ($msg -match 'cause' -and -not (Test-Path (Join-Path $sandbox '.claude\plans\s7\brief-cz.md'))) '18m_bibliothek_anlass_exakt'
 
     $bad = @(
         @{ n = '19a_ohne_wortlaut'; a = @('-Rolle', 'work_design', '-AufgabeDatei', $taskFile, '-Dateien', 'x.ps1') },
@@ -113,13 +131,13 @@ try {
         @{ n = '19g_pfad_ausserhalb'; a = @('-Rolle', 'work_design', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', '../x.ps1') }
     )
     foreach ($b in $bad) {
-        $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'q9', '-SessionId', $Lead) + $b.a + $common)
+        $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'q9', '-SessionId', $Lead) + $b.a + @('-Cause', 'task') + $common)
         Assert-That ($r.Code -ne 0 -and -not (Test-Path (Join-Path $sandbox '.claude\plans\s7\brief-q9.md'))) $b.n
     }
     $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'Q9', '-SessionId', $Lead) + $briefArgs + $common)
     Assert-That ($r.Code -ne 0 -and -not (Test-Path (Join-Path $sandbox '.claude\plans\s7\brief-Q9.md'))) '19h_paket_gross_geschrieben'
     $fenceFile = Join-Path $root 'fence.md'; [IO.File]::WriteAllText($fenceFile, "vorher`n" + $SprintBriefFence + "`nnachher`n", $Utf8)
-    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'q9', '-SessionId', $Lead, '-Rolle', 'work_design', '-WortlautDatei', $fenceFile, '-AufgabeDatei', $taskFile, '-Dateien', 'x.ps1') + $common)
+    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'q9', '-SessionId', $Lead, '-Rolle', 'work_design', '-WortlautDatei', $fenceFile, '-AufgabeDatei', $taskFile, '-Dateien', 'x.ps1', '-Cause', 'task') + $common)
     Assert-That ($r.Code -ne 0 -and $r.Out -match 'Kopfzeile') '20_wortlaut_mit_kopfzeile_abgelehnt'
     $foreign = Join-Path $sandbox '.claude\plans\s7\brief-hand.md'; [IO.File]::WriteAllText($foreign, "von Hand`n", $Utf8)
     $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'hand', '-SessionId', $Lead) + $briefArgs + $common)
@@ -263,7 +281,7 @@ try {
     $r = & $ext 'p4' 'docs/p1.md'  # lint-ignore: erfundener Pfad
     Assert-That ($r.Code -eq 0) 'e16_datei_eines_eingespielten_pakets_wieder_frei'
     # p6 ist nur bereit (Brief geschrieben, nicht belegt): seine Dateien gehoeren ihm schon.
-    $p6Args = @('-Rolle', 'work_design', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', 'docs/p6.md')  # lint-ignore: erfundener Pfad
+    $p6Args = @('-Rolle', 'work_design', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', 'docs/p6.md', '-Cause', 'task')  # lint-ignore: erfundener Pfad
     $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'p6', '-SessionId', $Lead) + $p6Args + $common)
     $r = & $ext 'p4' 'docs/p6.md'  # lint-ignore: erfundener Pfad
     Assert-That ((Get-TestPackage 'p6').state -eq 'bereit' -and $r.Code -ne 0 -and $r.Out -match 'offenen Paket p6') 'e17_datei_eines_bereiten_pakets_abgelehnt'
@@ -314,7 +332,7 @@ try {
     Assert-That ($r.Code -eq 0 -and $r2.Code -eq 0) '49_frueheren_platz_freigeben'
 
     # --- Namen genau, Zeilenenden, Leitungswechsel ---
-    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'q8', '-SessionId', $Lead, '-Rolle', 'WORK_DESIGN', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', 'x.ps1') + $common)
+    $r = Invoke-Cli 'sprint_brief' (@('-Paket', 'q8', '-SessionId', $Lead, '-Rolle', 'WORK_DESIGN', '-WortlautDatei', $wordingFile, '-AufgabeDatei', $taskFile, '-Dateien', 'x.ps1', '-Cause', 'task') + $common)
     Assert-That ($r.Code -ne 0 -and -not (Test-Path (Join-Path $sandbox '.claude\plans\s8\brief-q8.md'))) '50_rolle_gross_geschrieben'
     $nlOk = $false
     try { $null = New-SprintBrief -MainRoot $sandbox -SessionId $Lead -Paket "q8`n" -Role 'work_design' -WortlautFile $wordingFile -AufgabeFile $taskFile -Files 'x.ps1' -ProcessFile $proc } catch { $nlOk = "$_" -match 'ungueltig' }
@@ -396,7 +414,7 @@ try {
     $v1Text = [IO.File]::ReadAllText($v1Path, $Utf8)
     $wayBytes = $Utf8.GetByteCount(((@($v2.way) | ForEach-Object { $_.text }) -join "`n"))
     Write-Host "         Brief-Groesse (Byte, LF): version 1 = $($Utf8.GetByteCount($v1Text)), version 2 = $($Utf8.GetByteCount($v2Text))"
-    Assert-That ($v2.version -eq 2 -and (Test-SprintBrief $v2Path)) 'v2_60_neuer_brief_ist_version_2_und_intakt'
+    Assert-That ($v2.version -eq 3 -and (Test-SprintBrief $v2Path)) 'v2_60_neuer_brief_ist_version_3_und_intakt'
     Assert-That ($Utf8.GetByteCount($v1Text) - $Utf8.GetByteCount($v2Text) -gt $wayBytes) 'v2_61_neuer_brief_um_mehr_als_den_weg_kuerzer'
     Assert-That ($v1Text.Contains($wordingLf) -and $v1Text.Contains($v2.way[0].text) -and $v1Text -match 'AUFGABE_X' -and (Test-SprintBrief $v1Path)) 'v2_62_version_1_traegt_text_wie_frueher_und_ist_intakt'
     $norm = { param($d) $c = ($d | ConvertTo-Json -Depth 20 | ConvertFrom-Json -DateKind String); $c.PSObject.Properties.Remove('version'); ($c | ConvertTo-Json -Depth 20 -Compress) }
@@ -425,7 +443,7 @@ try {
     $r = Invoke-Cli 'sprint_slot' (@('-Belegen', '-Paket', 'v3', '-SessionId', $Lead, '-InUsePorts', '') + $common)
     $r2 = & $ext 'v3' 'docs/reference/ui.md'
     $pk3 = Get-SprintPackage $sandbox 's8' 'v3' -Strict
-    Assert-That ($r.Code -eq 0 -and $r2.Code -eq 0 -and $pk3.Brief.version -eq 2 -and $pk3.BriefForm -and $pk3.BriefSame -and @($pk3.Brief.files) -contains 'docs/reference/ui.md' -and $pk3.Brief.wortlaut -ceq $wordingLf) 'v2_69_neuer_brief_belegen_erweitern_und_lesen'
+    Assert-That ($r.Code -eq 0 -and $r2.Code -eq 0 -and $pk3.Brief.version -eq 3 -and $pk3.BriefForm -and $pk3.BriefSame -and @($pk3.Brief.files) -contains 'docs/reference/ui.md' -and $pk3.Brief.wortlaut -ceq $wordingLf) 'v2_69_neuer_brief_belegen_erweitern_und_lesen'
     $null = Invoke-Cli 'sprint_slot' (@('-Fertig', '-Paket', 'v3', '-SessionId', $Lead) + $common)
     # Das Weglassen von Wortlaut, Aufgabe und Weg im Text ist kein Verlust: Der Fingerabdruck faengt die Aenderung im Maschinenteil.
     $v2d = Read-SprintBrief (Join-Path $sandbox '.claude\plans\s8\brief-v3.md'); $v2d.wortlaut = 'geaendert'; Write-SprintBrief (Join-Path $sandbox '.claude\plans\s8\brief-v3.md') $v2d

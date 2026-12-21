@@ -3,8 +3,8 @@
 # fuer die Aufgabenart, Dateien mit Satz zum Besitz, Satz zur geschuetzten Zone, Modell und Denkstufe der Rolle, Nachschau-Punkt
 # (review_point der Ablauf-Datei; fehlt er oder ist er keine positive Zahl, kein Brief). Das Paket steht danach
 # als "bereit" im Register; Abzweig und Container fuellt erst scripts/dev/sprint_slot.ps1 -Belegen ein.
-# Wortlaut, Aufgabe und Weg stehen nur im Maschinenteil (version 2); der Text verweist darauf. Ein Brief mit version 1 traegt sie
-# noch im Text, bleibt lesbar und behaelt seine Form (Neuschreiben, Belegen, -Extend).
+# Wortlaut, Aufgabe und Weg stehen nur im Maschinenteil (ab version 2); der Text verweist darauf. Ein Brief mit version 1 traegt sie
+# noch im Text, bleibt lesbar und behaelt seine Form (Neuschreiben, Belegen, -Extend). version 3 traegt dazu cause (-Cause).
 # Nur die angemeldete Sprint-Leitung (scripts/dev/sprint_lead.ps1). Aufbau, Ort und Maschinenteil: scripts/lib/sprint_start.ps1.
 # Einen eigenen Brief im Zustand bereit schreibt ein erneuter Aufruf neu; einen belegten oder einen, den das Register nicht kennt, nie.
 # -Extend -Paket p -Dateien '<a>,<b>': ergaenzt die Dateien eines offenen Pakets (belegt, laeuft oder fertig mit vorbereiteter, noch
@@ -17,13 +17,15 @@
 #   -Dateien        Komma-Liste repo-relativer Muster; eine Datei der geschuetzten Zone gilt nur einzeln genannt (ohne *).
 #                   -Dateien und -Zusatz nehmen 'a,b' wie a,b; nach der ersten Ausgabezeile ist schon alles geschrieben.
 #   -Zusatz         Komma-Liste aus den Skills der Gruppe build ohne build-feature (config/process.json), oder weglassen.
-# Usage: .\scripts\dev\sprint_brief.ps1 -Paket d1 -Rolle work_design -WortlautDatei <datei> -AufgabeDatei <datei> -Dateien 'scripts/dev/x.ps1,scripts/lib/x.ps1' [-Zusatz build-ui]
+#   -Cause          Pflicht: bug (das Paket behebt einen Fehler; es kommt nur mit der Zeile Nachstellung weiter) oder task (Auftrag).
+#                   Die Leitung entscheidet bei jedem Brief; der Brief traegt das Feld cause (Form 3), Bericht und Anfrage zeigen es.
+# Usage: .\scripts\dev\sprint_brief.ps1 -Paket d1 -Rolle work_design -WortlautDatei <datei> -AufgabeDatei <datei> -Dateien 'scripts/dev/x.ps1,scripts/lib/x.ps1' -Cause task [-Zusatz build-ui]
 #        .\scripts\dev\sprint_brief.ps1 -Extend -Paket d1 -Dateien 'scripts/dev/y.ps1'
 #        -MainRoot, -SessionId, -ProcessFile nur fuer den Test (scripts/dev/sprint_start_test.ps1).
 # Exit-Code 0 = Brief geschrieben; 1 = kein Brief (Grund auf stderr). 2 = fremde -SessionId ausserhalb des Tests, oder (-Extend) Brief
 # erweitert, aber Tagebuch-Zeile nicht geschrieben.
 param([switch]$Extend, [string]$Paket, [string]$Rolle, [string]$WortlautDatei, [string]$AufgabeDatei, [string[]]$Dateien, [string[]]$Zusatz,
-    [string]$MainRoot, [string]$SessionId = $env:CLAUDE_CODE_HOST_SESSION_ID, [string]$ProcessFile)
+    [string]$Cause, [string]$MainRoot, [string]$SessionId = $env:CLAUDE_CODE_HOST_SESSION_ID, [string]$ProcessFile)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -57,8 +59,9 @@ try {
         if ($row) { Write-Output "Tagebuch: $line" }
         exit $code
     }
+    if (-not $Cause) { throw '-Cause fehlt: bug (das Paket behebt einen Fehler) oder task (Auftrag). Die Leitung entscheidet das bei jedem Brief; kein Brief geschrieben.' }
     $a = @{ MainRoot = $MainRoot; SessionId = $SessionId; Paket = $Paket; Role = $Rolle; WortlautFile = $WortlautDatei
-        AufgabeFile = $AufgabeDatei; Files = @($Dateien); Addons = @($Zusatz); ProcessFile = $ProcessFile }
+        AufgabeFile = $AufgabeDatei; Files = @($Dateien); Addons = @($Zusatz); ProcessFile = $ProcessFile; Cause = $Cause }
     $path = New-SprintBrief @a
     Write-Output "Brief geschrieben: $path (Paket $Paket bereit). Start: .\scripts\dev\sprint_slot.ps1 -Belegen -Paket $Paket"
 } catch {

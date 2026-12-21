@@ -27,14 +27,27 @@
 #   mehrzeilig, mit | oder ueber 300 Zeichen, Entry trifft nicht genau einen Backlog-Eintrag, Beleg nicht in der Kette, Meldung fehlt,
 #   hat eine Endung oder nennt keine Datei:Zeile, spaeter mit Endung, eine Datei des Briefs, schon auf der Liste, mehr Eintraege als
 #   offene Funde. Ist die Backlog-Zeile geaendert oder geloescht, laesst sich die Meldung neu setzen. Tagebuch-Zeile Deferred.
+# -Repro '<Satz>': Nachstellung eines Fehler-Pakets (Brief Form 3 mit cause: bug), eine Zeile ohne |, hoechstens 200 Zeichen, oeffentlich
+#   im Text der Anfrage. Formen: 'über <Eingang>: <Fall>' (dann verlangt die Pruefung vor dem Einspielen rot vor gruen zu einer Testdatei)
+#   oder 'nicht nachgestellt; neu lesen bei: <Auslöser>'. Ablage repro.json, der neueste zaehlt.
+# -TestFile <datei>[,...] mit -Run <skript.ps1> [-RunArgs ...] oder -GitHubRun <id>: Beleg "Fall gelaufen" (testrun-<stand12>-<n>.json),
+#   auch ein roter. -Run startet das Skript im sauberen Arbeitsordner am Kopf, nachdem der Hook des Owner-Fensters
+#   (.claude/hooks/enforce_owner_window.ps1) den Befehl erlaubt hat, und haelt Ende, Ausgabe-Ende und Inhalt (Blob) jeder Testdatei fest.
+#   -GitHubRun liest Lauf und Jobs ohne Anmeldung: Kopf im Zweig, Lauf fertig, ein roter Job macht rot, uebersprungene stehen mit Namen
+#   darin; aendert der Zweig .github/workflows/, haelt es nichts fest. Beide ohne Tagebuch-Zeile (keine Pruefung mit Ergebnis-Text).
 # Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
 # Usage: .\scripts\dev\sprint_evidence.ps1 -Sprint s12 -Paket d2 -Pruefung code -Bericht <datei>
 #        .\scripts\dev\sprint_evidence.ps1 -Sprint s12 -Paket d2 -Defer 0123456789ab/2 -Reason '<ein Satz>' -Entry '<Stueck>'
+#        .\scripts\dev\sprint_evidence.ps1 -Sprint s12 -Paket d2 -Repro 'über <Eingang>: <Fall>'
+#        .\scripts\dev\sprint_evidence.ps1 -Sprint s12 -Paket d2 -TestFile scripts/dev/x_test.ps1 -Run scripts/dev/x_test.ps1
+#        .\scripts\dev\sprint_evidence.ps1 -Sprint s12 -Paket d2 -TestFile tests/db/x/test_fn_y.sql -GitHubRun 123456789
 #        -MainRoot, -SessionId nur fuer den Test.
 # Exit-Code 0 = Beleg (Eintrag) und Tagebuch-Zeile geschrieben; 1 = kein Beleg (Eintrag); 2 = Beleg (Eintrag) steht, Tagebuch-Zeile
-# fehlt (Grund auf stderr), oder fremde -SessionId ausserhalb des Tests.
+# fehlt (Grund auf stderr), oder fremde -SessionId ausserhalb des Tests. -Repro und -TestFile: 0 = festgehalten (auch ein roter Lauf,
+# die Ausgabe nennt rot oder gruen), 1 = nichts festgehalten.
 param([string]$Sprint, [string]$Paket, [string]$Pruefung, [string]$Bericht, [string]$MainRoot,
-    [string]$Defer, [string]$Reason, [string]$Entry, [string]$SessionId = $env:CLAUDE_CODE_HOST_SESSION_ID)
+    [string]$Defer, [string]$Reason, [string]$Entry, [string]$Repro, [string[]]$TestFile, [string]$Run, [string[]]$RunArgs, [string]$GitHubRun,
+    [string]$SessionId = $env:CLAUDE_CODE_HOST_SESSION_ID)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -56,6 +69,29 @@ if ($Defer -or $PSBoundParameters.ContainsKey('Defer')) {
     $global:LASTEXITCODE = $code
     Write-Output "Auf der Liste: Meldung $($d.finding) des Belegs code $($d.stand.Substring(0, 12)) ($(@($d.places) -join ', ')), Backlog-Eintrag vom $($d.backlog_date)."
     exit $code
+}
+
+# Nachstellung und Fall gelaufen: keine Pruefung mit Ergebnis-Text, darum ohne -Pruefung/-Bericht und ohne Tagebuch-Zeile.
+if ($PSBoundParameters.ContainsKey('Repro') -or $PSBoundParameters.ContainsKey('TestFile') -or $Run -or $GitHubRun) {
+    try {
+        if (-not $Sprint -or -not $Paket) { throw '-Sprint und -Paket angeben.' }
+        if ($Pruefung -or $Bericht -or $Defer) { throw '-Repro und -TestFile stehen ohne -Pruefung, -Bericht und -Defer.' }
+        if ($PSBoundParameters.ContainsKey('Repro')) {
+            if ($PSBoundParameters.ContainsKey('TestFile') -or $Run -or $GitHubRun) { throw '-Repro steht allein; den Lauf eigens mit -TestFile festhalten.' }
+            $rp = Save-SprintRepro -MainRoot $MainRoot -Sprint $Sprint -Paket $Paket -Text $Repro
+            Write-Output "Nachstellung festgehalten ($(if ($rp.form -ceq 'via') { 'über einen Eingang: braucht rot vor grün zu einer Testdatei' } else { 'nicht nachgestellt' })): $($rp.text)"
+            exit 0
+        }
+        if (-not $Run -and -not $GitHubRun) { throw '-TestFile braucht -Run <skript.ps1> [-RunArgs ...] oder -GitHubRun <id>: Ein Lauf, den das Skript weder startet noch abliest, hinterlässt keinen Beleg.' }
+        $t = Save-SprintTestRun -MainRoot $MainRoot -Sprint $Sprint -Paket $Paket -TestFiles $TestFile -RepoDir (Get-Location).Path -Run $Run -RunArgs $RunArgs -GitHubRun $GitHubRun
+    } catch {
+        [Console]::Error.WriteLine($_.Exception.Message)
+        exit 1
+    }
+    if ($t.where -ceq 'local') { foreach ($l in @($t.output_tail)) { Write-Output "  | $l" } }
+    $where = if ($t.where -ceq 'github') { "Lauf $($t.run_id) bei GitHub$(if (@($t.skipped_jobs).Count) { ", übersprungen: $(@($t.skipped_jobs) -join ', ')" })$(if (@($t.red_jobs).Count) { ", rot: $(@($t.red_jobs) -join ', ')" })" } else { "lokal, Ende $($t.exit_code)" }
+    Write-Output "Fall gelaufen: $(if ($t.ok) { 'grün' } else { 'rot' }), $where, Stand $($t.stand.Substring(0, 12)), Dateien $(@($t.files | ForEach-Object { $_.path }) -join ', ')."
+    exit 0
 }
 
 try {

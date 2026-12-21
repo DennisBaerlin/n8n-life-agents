@@ -34,6 +34,7 @@
 # Neuversuch fuer andere Workflows, nach einem Werkzeug-Ergebnis, bei max_tokens oder Antwort mit Text.
 # (r) unbekanntes Werkzeug (Messgeraet): Name aus System-Prompt oder Verlauf -> tool_miss + Name, sonst unlisted, fremde Form
 # invalid; angeboten oder Text -> kein Feld; JSON und SSE, Antwort unveraendert, kein Nachrichtentext in usage.jsonl.
+# (s) Form der Antwort (lib/llm_gateway_stop_case.ps1): stop, tool_uses, texts in der usage-Zeile bei angebotenen Werkzeugen.
 # Der echte Gateway-Container <p>-gateway bleibt unberuehrt und wird am Ende neu gestartet und auf Gesundheit und Privacy-Log
 # geprueft (Fall n).
 #
@@ -137,11 +138,12 @@ function Send-Gw([int]$Port, [string]$Path, [string]$RawBody, [string]$ApiKey = 
     $r = Invoke-Native docker @('exec', '-i', $Container, 'curl', '-s', '-K', '-', '-m', [string]$MaxTime, '-o', '/tmp/gwtest_resp', '-w', '%{http_code} %{time_total}',
         '-X', 'POST', "http://127.0.0.1:$Port$Path", '--data-binary', "@$inC") -StdIn $cfg
     $body = ((Invoke-InC @('cat', '/tmp/gwtest_resp')).Output -join "`n")
+    $hash = (((Invoke-InC @('sha256sum', '/tmp/gwtest_resp')).Output -join '') -split ' ')[0]   # Body oben ist zeilenweise; der Hash vergleicht Bytes
     Invoke-InC @('rm', '-f', $inC, '/tmp/gwtest_resp') | Out-Null
     $w = (($r.Output -join '').Trim()) -split ' '
     $secs = 0.0
     [void][double]::TryParse($w[-1], [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$secs)
-    return [pscustomobject]@{ Status = $w[0]; Body = $body; Seconds = $secs }
+    return [pscustomobject]@{ Status = $w[0]; Body = $body; Hash = $hash; Seconds = $secs }
 }
 function Clear-MockLog { Invoke-InU $Units.mock @('sh', '-c', ": > $MockLog") | Out-Null }
 # Letzte echte Anfrage am Stub: Keep-Alive-Anstupser (max_tokens 0) der Unit aus Fall (k) laufen im Hintergrund weiter
@@ -597,6 +599,8 @@ try {
     $uf = @((Invoke-InU $Units.gw @('cat', "$UsageDir/usage.jsonl")).Output | Where-Object { $_ -match '"tool_miss"' })
     if ($uf.Count -ge 5 -and @($uf | Where-Object { $_ -match 'CANARY|made_up' }).Count -eq 0) { Pass 'usage.jsonl traegt tool_miss, nie den Nachrichtentext oder einen erfundenen Namen' }
     else { Fail "usage.jsonl: $($uf.Count) Zeilen mit tool_miss: $($uf -join ' | ')" }
+
+    . (Join-Path $PSScriptRoot 'lib\llm_gateway_stop_case.ps1')   # (s)
 
     # (f) Privacy: Kanarien + Schluessel nie im Journal (inkl. kaputtem JSON)
     Write-Host '  (f) Privacy: Prompt-Inhalt und Schluessel nie im Journal'

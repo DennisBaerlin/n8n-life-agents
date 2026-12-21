@@ -528,9 +528,11 @@ foreach ($r in $results) {
     }
 }
 $routeRows = @(foreach ($r in $results) { foreach ($rd in @($r.rounds)) { [pscustomobject]@{ id = $r.id; wants_route = $rd.wants_route; status = $rd.status; route = $rd.route; symptom = $rd.symptom; class = $rd.class; wrong = $rd.wrong; state_miss = $rd.state_miss; net = $rd.net } } })
-$routeSummary = @(if (@($routeRows | Where-Object wants_route).Count) { Get-RouterFailSummary $routeRows @($cases.id) -MinValid $MinValid })
+# Geplant sind nur Faelle mit einer Weiterleit-Runde: ein anderer Fall, der vor Runde 1 abbricht, stuende sonst als "ohne Ergebnis" im Arm.
+$routePlanned = @($cases | Where-Object { @($_.turns | Where-Object { (Test-HasField $_ 'expect_agent') -or (Test-HasField $_ 'expect_fail') }).Count } | ForEach-Object { $_.id })
+$routeSummary = @(if (@($routeRows | Where-Object wants_route).Count) { Get-RouterFailSummary @($routeRows | Where-Object { $_.id -cin $routePlanned }) $routePlanned -MinValid $MinValid })
 if ($routeSummary.Count) {
-    [void]$md.AppendLine(""); [void]$md.AppendLine("## Weiterleiten (je Fall)"); [void]$md.AppendLine("")
+    [void]$md.AppendLine(""); [void]$md.AppendLine("## Weiterleiten (je Fall, dann alle Faelle des Aufrufs)"); [void]$md.AppendLine("")
     foreach ($l in $routeSummary) { [void]$md.AppendLine("- $l") }
 }
 [System.IO.File]::WriteAllText("$base.md", $md.ToString(), $Utf8NoBom)

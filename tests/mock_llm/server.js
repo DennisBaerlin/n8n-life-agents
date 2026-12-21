@@ -347,10 +347,12 @@ function anthropicText(text) {
 }
 
 // Test-Ausloeser leere Antwort (llm_gateway_test (q), real_ingress ri190/ri191):
-// __mock_empty_<once|always>[_blank|_thinking|_maxtokens]__, nur in der letzten Nachricht gelesen (im Verlauf spaeterer
+// __mock_empty_<once|always>[_blank|_thinking|_maxtokens|_tooluse]__, nur in der letzten Nachricht gelesen (im Verlauf spaeterer
 // Anfragen steht der Marker noch). once = leer, ausser dieselbe Anfrage bekam eben erst (EMPTY_PAIR_MS) die leere
 // Antwort: das ist der Neuversuch. Ohne Frist ginge ein wiederholter Testlauf auch ohne Neuversuch gruen durch.
-const EMPTY_RE = /__mock_empty_(once|always)(?:_(blank|thinking|maxtokens))?__/;
+// _tooluse: nur ein Denk-Block, stop_reason tool_use ohne tool_use-Block (Klasse C2 der Weiterleit-Zaehlung,
+// Get-RouterFailClass in scripts/dev/lib/run_outcome_checks.ps1).
+const EMPTY_RE = /__mock_empty_(once|always)(?:_(blank|thinking|maxtokens|tooluse))?__/;
 const EMPTY_PAIR_MS = 5000;
 const emptyAt = new Map();
 function emptyReply(payload, messages, raw) {
@@ -363,8 +365,9 @@ function emptyReply(payload, messages, raw) {
     emptyAt.set(key, Date.now());
   }
   const content = m[2] === 'blank' ? [{ type: 'text', text: ' \n' }]
-    : (m[2] === 'thinking' ? [{ type: 'thinking', thinking: '', signature: 'mock-signature-empty' }] : []);
-  return Object.assign({}, payload, { content, stop_reason: m[2] === 'maxtokens' ? 'max_tokens' : 'end_turn' });
+    : (m[2] === 'thinking' || m[2] === 'tooluse' ? [{ type: 'thinking', thinking: '', signature: 'mock-signature-empty' }] : []);
+  const stop = m[2] === 'maxtokens' ? 'max_tokens' : (m[2] === 'tooluse' ? 'tool_use' : 'end_turn');
+  return Object.assign({}, payload, { content, stop_reason: stop });
 }
 
 // Test-Ausloeser Zaehl-Fehler (llm_gateway_test (s7)): __mock_shape_poison__ in der letzten Nachricht -> ein Textblock, dessen text ein

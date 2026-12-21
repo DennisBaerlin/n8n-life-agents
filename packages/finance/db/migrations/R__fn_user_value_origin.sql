@@ -136,8 +136,8 @@ $$;
 --   Nachricht. Das Angebot bindet ihn an die gedruckte Kontonummer, die offene Einrichtungs-Sitzung, ein bestehendes
 --   Konto (Abgleich) oder einen Import-Stapel (Depot neu im Stapel).
 --   Eingabe: {chat_id*, amount*, balance_date, origin* (statement|file|message),
---   account_number | setup_session_id | account_id | batch_id}.
---   Rueckgabe: {ok:true, offered:true|false}; offered false ohne jede Bindung (keine Bindung an NULL).
+--   account_number | setup_session_id | account_id | batch_id (mit depot: je Depot ein Angebot im Stapel)}.
+--   Rueckgabe: {ok:true, offered:true|false}; offered false ohne Chat oder ohne jede Bindung (keine Bindung an NULL).
 --   Seiteneffekt: eine Zeile finance.import_staging (origin value_offer, eigener batch_id, entity_type account) je Chat
 --   und Bindung (Teil-Index import_staging_value_offer_uq); ein juengeres Angebot ersetzt das aeltere in derselben Zeile
 --   (gleiche id: fn_redeem_offer erkennt den Ersatz am Stand). fn_import_sweep raeumt Angebote nicht.
@@ -151,19 +151,19 @@ DECLARE
     v_acct  INT  := NULLIF(p->>'account_id', '')::int;
     v_batch UUID := NULLIF(p->>'batch_id', '')::uuid;
 BEGIN
-    IF v_no IS NULL AND v_sess IS NULL AND v_acct IS NULL AND v_batch IS NULL THEN
+    IF NULLIF(p->>'chat_id', '') IS NULL OR (v_no IS NULL AND v_sess IS NULL AND v_acct IS NULL AND v_batch IS NULL) THEN
         RETURN jsonb_build_object('ok', true, 'offered', false);
     END IF;
     -- Konfliktziel = Ausdruecke und Praedikat des Teil-Index (finance.import_init.sql)
     INSERT INTO finance.import_staging (batch_id, row_no, entity_type, payload, origin, chat_id)
     VALUES (gen_random_uuid(), 1, 'account',
             jsonb_strip_nulls(jsonb_build_object('account_number', v_no, 'setup_session_id', v_sess,
-                'account_id', v_acct, 'batch_id', v_batch,
+                'account_id', v_acct, 'batch_id', v_batch, 'depot', CASE WHEN v_batch IS NOT NULL THEN NULLIF(p->>'depot', '') END,
                 'amount', (p->>'amount')::numeric, 'balance_date', NULLIF(p->>'balance_date', ''),
                 'value_origin', p->>'origin')),
             'value_offer', p->>'chat_id')
     ON CONFLICT (chat_id, COALESCE(payload->>'account_number', ''), COALESCE(payload->>'setup_session_id', ''),
-                 COALESCE(payload->>'account_id', ''), COALESCE(payload->>'batch_id', ''))
+                 COALESCE(payload->>'account_id', ''), COALESCE(payload->>'batch_id', ''), COALESCE(payload->>'depot', ''))
         WHERE origin = 'value_offer'
     DO UPDATE SET payload = EXCLUDED.payload;
     RETURN jsonb_build_object('ok', true, 'offered', true);
@@ -359,7 +359,7 @@ $$;
 -- fn_offer_balance_targets (WRITE) -- zugeordnete Cash-Staende einer Depot-Uebersicht als Angebote ablegen
 --   Eingabe: p_balances jsonb (Rueckgabe von fn_import_balance_targets), p_chat text.
 --   Je Zeile ok:true -> Angebot an das Verrechnungskonto (account_id); je Zeile code depot_new_in_batch -> Angebot an den
---   Import-Stapel (batch_id), fuer den Startstand des neuen Verrechnungskontos. Stand und Tag wie gedruckt, Herkunft file.
+--   Import-Stapel (batch_id, je Depot), fuer den Startstand des neuen Verrechnungskontos. Stand und Tag wie gedruckt, Herkunft file.
 --   Andere Zeilen, leere oder fehlende Liste: nichts. Tool tool_reconcile_account bzw. der Import bucht den Stand dann ohne
 --   Rueckfrage, wenn das Modell genau diesen Stand weitergibt (fn_stated_or_offered).
 --   Rueckgabe: {ok:true, offered:<Anzahl>}. Aufrufer: extract_finance_document.ps1 'Offer balances', 'Offer balances only'.
@@ -378,7 +378,7 @@ BEGIN
                 'amount', v_row->>'balance', 'balance_date', v_row->>'balance_date', 'origin', 'file'));
             v_n := v_n + 1;
         ELSIF v_row->>'code' = 'depot_new_in_batch' AND NULLIF(v_row->>'batch_id', '') IS NOT NULL THEN
-            PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', p_chat, 'batch_id', v_row->>'batch_id',
+            PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', p_chat, 'batch_id', v_row->>'batch_id', 'depot', v_row->>'depot',
                 'amount', v_row->>'balance', 'balance_date', v_row->>'balance_date', 'origin', 'file'));
             v_n := v_n + 1;
         END IF;

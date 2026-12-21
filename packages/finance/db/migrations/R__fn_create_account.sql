@@ -14,7 +14,7 @@
 --     interest_posting_day_of_month (optional; gesetzt = Arrears-Gutschrift im Folgemonat),
 --     interest_auto_post (optional Override; sonst Vorschlag aus fn_account_interest_defaults = Karten-Wert),
 --     interest_valid_from (optional -> core.fn_today()),
---     Datumsfelder ISO oder relativ ("yesterday", "-3 days"; core.fn_resolve_input_dates, effective = aufgeloest).
+--     Datumsfelder ISO oder relativ ("yesterday", "-3 days"; core.fn_resolve_input_dates, effective = aufgeloest; mit Angebot dazu dessen Stichtag, Karte = Write).
 --     opening_balance_date (optional, nicht in der Zukunft, nur mit opening_balance, nie auf Depots:
 --     Stichtag des Saldos, z. B. das Ende des Kontoauszugs, aus dem ein neues Konto angelegt wird; leer = heute)
 --     fee_amount (optional, positiver Betrag je Abbuchung, Text wie genannt oder Zahl), fee_unit (Pflicht mit Betrag,
@@ -389,7 +389,7 @@ BEGIN
         'currency', v_currency,
         'emoji', finance.fn_account_emoji(v_emoji, v_acct_type),
         'label', finance.fn_account_label(v_emoji, v_acct_type, p->>'name'),
-        'effective', v_dates->'resolved',
+        'effective', (v_dates->'resolved') || CASE WHEN v_origin ? 'offer_id' THEN jsonb_build_object('opening_balance_date', v_open_date) ELSE '{}'::jsonb END,
         'card_lines', COALESCE(v_similar, '[]'::jsonb),
         'value_origin', v_origin->>'value_origin',
         'opening_balance_value', finance.fn_ui_value_origin(core.fn_ui_money(COALESCE(v_opening, 0), v_currency), v_origin->>'value_origin', v_open_date),

@@ -14,7 +14,7 @@
 --   Blocker wie die Buchung (fn_reconcile_blocker: Depot-/Kreditkonto, Zukunft, vor dem letzten Abgleich).
 --   Rueckgabe jsonb-Array, je Zeile {ok:true, account_id, account_name, account_label, currency, balance_date, balance_before,
 --   balance, difference, skip_count} | {ok:false, error, row} | Depot neu im Stapel {ok:false, code:'depot_new_in_batch',
---   error, row, batch_id, balance, balance_date} (fn_offer_balance_targets bietet den Stand an den Stapel an). balance_before = fn_get_balance_as_of(Konto, Druckdatum);
+--   error, row, batch_id, depot, balance, balance_date} (fn_offer_balance_targets bietet den Stand an den Stapel an). balance_before = fn_get_balance_as_of(Konto, Druckdatum);
 --   skip_count = fn_reconcile_open_due (was der Abgleich als erledigt markiert).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_import_balance_targets(p_batch_id uuid, p_rows jsonb)
@@ -89,7 +89,7 @@ BEGIN
         IF v_err IS NOT NULL THEN
             v_out := v_out || jsonb_build_array(jsonb_build_object('ok', false, 'error', v_err, 'row', v_row)
                 || CASE WHEN v_code IS NULL THEN '{}'::jsonb
-                        ELSE jsonb_build_object('code', v_code, 'batch_id', p_batch_id, 'balance', v_bal, 'balance_date', v_date) END);
+                        ELSE jsonb_build_object('code', v_code, 'batch_id', p_batch_id, 'depot', v_depot, 'balance', v_bal, 'balance_date', v_date) END);
             CONTINUE;
         END IF;
 

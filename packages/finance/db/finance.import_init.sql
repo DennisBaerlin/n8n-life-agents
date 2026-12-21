@@ -107,7 +107,7 @@ COMMENT ON COLUMN finance.import_staging.recurring_payment_id IS
 -- fn_redeem_offer erkennt den Ersatz am Stand. Die Ausdruecke muessen dem Konfliktziel dort gleichen.
 CREATE UNIQUE INDEX IF NOT EXISTS import_staging_value_offer_uq ON finance.import_staging
     (chat_id, coalesce(payload->>'account_number', ''), coalesce(payload->>'setup_session_id', ''),
-     coalesce(payload->>'account_id', ''), coalesce(payload->>'batch_id', ''))
+     coalesce(payload->>'account_id', ''), coalesce(payload->>'batch_id', ''), coalesce(payload->>'depot', ''))
     WHERE origin = 'value_offer';
 
 -- Status-CHECK benannt (der Auto-Name haengt am Tabellennamen der Erstanlage); die alten Namen werden mit-gedroppt

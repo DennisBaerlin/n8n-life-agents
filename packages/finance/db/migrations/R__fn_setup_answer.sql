@@ -7,7 +7,8 @@
 --   fn_resolve_cost_basis (item.ref_price). Einstand 0 gibt es nicht.
 --   Nicht aus der Datei ableitbare Punkte (mixed_currency, position_incomplete, merger_unclear) kennen nur skip.
 --   user_message (opt; Auftrag des Werkzeugs): Stand und Einstand gelten nur, wenn sie in der aktuellen Nachricht stehen
---   (finance.fn_unstated_value -> {ok:false, code:'balance_not_stated'}); accept braucht keine Zahl (Wert aus der DB). Ein
+--   (finance.fn_unstated_value -> {ok:false, code:'balance_not_stated'}; Stand eines anderen Tags -> code date_not_stated,
+--   ask balance_today; beim Einstand zaehlt nur der Betrag); accept braucht keine Zahl (Wert aus der DB). Ein
 --   genannter Stand wird ein Sitzungs-Angebot fuer die Konto-Anlage (fn_offer_user_value, Herkunft message). Vor der
 --   Rueckfrage pro Stueck/gesamt merkt sich die Sitzung den geprueften Betrag (decisions.cost_pending); die Antwort
 --   per_share|total nimmt ihn von dort, ein Betrag des Modells zaehlt dann nicht. Ohne user_message wie bisher.
@@ -39,6 +40,11 @@ BEGIN
         END IF;
         IF p ? 'user_message' THEN
             v_unstated := finance.fn_unstated_value(v_amount, NULL, p->>'user_message', NULL);
+            -- Stand eines anderen Tags: die Einrichtung bucht heute und hat keine Tag-Eingabe -> nach dem heutigen fragen
+            IF v_unstated->>'code' = 'date_not_stated' THEN
+                RETURN v_unstated || jsonb_build_object('ask', 'balance_today', 'reason', 'The setup needs the balance as of today, '
+                    || 'the message names another day - ask the user for today''s balance exactly as the bank app shows it, in digits.');
+            END IF;
             IF v_unstated IS NOT NULL THEN RETURN v_unstated; END IF;
             -- genannter Stand traegt die Konto-Anlage danach (tool_create_account liest ihn aus dem Angebot, nicht vom Modell)
             PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', p->>'chat_id', 'amount', v_amount,
@@ -73,9 +79,9 @@ BEGIN
             -- des Modells zaehlt nicht ("insgesamt" traegt keine Zahl)
             IF p ? 'user_message' AND v_answer IN ('per_share', 'total') AND v_s.decisions->'cost_pending'->>'key' = v_key THEN
                 v_amount := (v_s.decisions->'cost_pending'->>'amount')::numeric;
-            ELSIF p ? 'user_message' AND v_amount IS NOT NULL THEN
-                v_unstated := finance.fn_unstated_value(v_amount, NULL, p->>'user_message', NULL);
-                IF v_unstated IS NOT NULL THEN RETURN v_unstated; END IF;
+            ELSIF p ? 'user_message' AND v_amount IS NOT NULL AND NOT finance.fn_stated_amount(v_amount, p->>'user_message') THEN
+                -- Einstand traegt keinen Stichtag: ein Kaufdatum in der Nachricht zaehlt nicht als anderer Tag
+                RETURN finance.fn_unstated_value(v_amount, NULL, p->>'user_message', NULL);
             END IF;
             IF v_amount IS NULL OR v_amount <= 0 THEN
                 RETURN jsonb_build_object('ok', false, 'reason', 'A cost above 0 is needed, or leave the position out (answer skip).');

@@ -296,6 +296,7 @@ n() { echo x >> "$FAKE_D/$1"; wc -l < "$FAKE_D/$1" | tr -d ' '; }
 if [ "$1" = digest ] && [ "${2:-}" = --tarball ]; then [ -z "${FAKE_TAR_FAIL:-}" ] || { echo 'open: no such file' >&2; exit 1; }; echo "$FAKE_FILE"; exit 0; fi
 if [ "$1" = push ]; then c="$(n push)"; if [ "$c" -le "${FAKE_PUSH_FAILS:-0}" ]; then echo 'PUT https://ghcr.io/v2/x/manifests/y: MANIFEST_BLOB_UNKNOWN: blob unknown to registry' >&2; exit 1; fi; echo "$3@$FAKE_FILE"; exit 0; fi
 if [ "$1" = digest ]; then c="$(n dig)"; if [ "$c" -le "${FAKE_OLD:-0}" ]; then echo "$FAKE_OLDD"; else echo "${FAKE_REG:-$FAKE_FILE}"; fi; exit 0; fi
+if [ "$1" = manifest ]; then echo "$2" >> "$FAKE_D/manref"; c="$(n man)"; if [ "$c" -le "${FAKE_MAN_OLD:-0}" ]; then echo "{\"manifests\":[{\"digest\":\"$FAKE_OLDD\"}]}"; else echo "{\"manifests\":[{\"digest\":\"$FAKE_FILE\"},{\"digest\":\"$FAKE_X\"}]}"; fi; exit 0; fi
 echo "crane-Attrappe: unbekannt $*" >&2; exit 2
 EOF
 cat > "$d/bin/docker" <<'EOF'
@@ -306,8 +307,8 @@ if [ "$1" = build ] || [ "$1" = buildx ]; then echo x >> "$FAKE_D/build"; fi
 echo "docker-Attrappe: unbekannt $*" >&2; exit 2
 EOF
 chmod +x "$d/bin/crane" "$d/bin/docker"
-export PATH="$d/bin:$PATH" FAKE_D="$d" FAKE_FILE="$F" FAKE_OLDD="$O"
-run() { rm -f "$d"/push "$d"/dig "$d"/idx "$d"/build; rc=0; out="$( "$@" 2>"$d/err" )" || rc=$?
+export PATH="$d/bin:$PATH" FAKE_D="$d" FAKE_FILE="$F" FAKE_OLDD="$O" FAKE_X="$X"
+run() { rm -f "$d"/push "$d"/dig "$d"/idx "$d"/build "$d"/man "$d"/manref; rc=0; out="$( "$@" 2>"$d/err" )" || rc=$?
   echo "$1 rc=$rc push=$( [ -f "$d/push" ] && wc -l < "$d/push" | tr -d ' ' || echo 0) dig=$( [ -f "$d/dig" ] && wc -l < "$d/dig" | tr -d ' ' || echo 0) idx=$( [ -f "$d/idx" ] && wc -l < "$d/idx" | tr -d ' ' || echo 0) build=$( [ -f "$d/build" ] && wc -l < "$d/build" | tr -d ' ' || echo 0) lines=$(printf '%s' "$out" | grep -c .) out=$out err=$(grep -c '::error' "$d/err") warn=$(grep -c '::warning' "$d/err") both=$(grep -c "$O.*$F\|$F.*$O\|$X.*$F\|$F.*$X" "$d/err")"; }
 P=scripts/ci/push_image.sh
 a() { FAKE_PUSH_FAILS=2 bash "$P" "$d/m.tar" ghcr.io/x/master:v1-amd64; }; run a
@@ -316,6 +317,8 @@ c() { FAKE_REG="$X" bash "$P" "$d/m.tar" ghcr.io/x/master:v1-amd64; }; run c
 c2() { FAKE_OLD=2 bash "$P" "$d/m.tar" ghcr.io/x/master:v1-amd64; }; run c2
 dd() { FAKE_TAR_FAIL=1 bash "$P" "$d/m.tar" ghcr.io/x/master:v1-amd64; }; run dd
 g() { FAKE_IDX_FAILS=1 bash "$P" --index ghcr.io/x/master:v1 "ghcr.io/x/master@$F" "ghcr.io/x/master@$X"; }; run g
+g2() { FAKE_MAN_OLD=1 bash "$P" --index ghcr.io/x/master:v1 "ghcr.io/x/master@$F" "ghcr.io/x/master@$X"; }; run g2; echo "g2 manref=$(head -n1 "$d/manref")"
+h() { bash "$P" "$d/m.tar" localhost:5000/ci/master; }; run h
 '@, $u8)
     Push-Location $repo
     try { $po = (& $bashExe $pi 2>&1 | Out-String) } finally { Pop-Location; Remove-Item $pi -Force -ErrorAction SilentlyContinue }
@@ -327,6 +330,9 @@ g() { FAKE_IDX_FAILS=1 bash "$P" --index ghcr.io/x/master:v1 "ghcr.io/x/master@$
     $l = PiLine 'c2'; Check '(C2) erst alter Digest, dann richtiger: gruen' ($l -match "^c2 rc=0 push=3 dig=3 idx=0 build=0 lines=1 out=ghcr\.io/x/master@$F err=0") $po
     $l = PiLine 'dd'; Check '(D) Digest der Datei scheitert: sofort rot, nichts hochgeladen' ($l -match '^dd rc=[1-9]\d* push=0 dig=0 idx=0 build=0 lines=0 out= err=1') $po
     $l = PiLine 'g'; Check '(G) --index: imagetools create scheitert einmal, dann eine Zeile mit dem Index-Digest' ($l -match "^g rc=0 push=0 dig=1 idx=2 build=0 lines=1 out=$F err=0 warn=1") $po
+    $l = PiLine 'g2'; Check '(G2) --index: Register zeigt erst einen alten Index ohne die Quellen, dann den neuen: Wiederholung, gruen' ($l -match "^g2 rc=0 push=0 dig=2 idx=2 build=0 lines=1 out=$F err=0 warn=1") $po
+    Check '(G2) der Index wird ueber seinen Digest gelesen, nicht ueber die Marke' ($po -match "g2 manref=ghcr\.io/x/master@$F") $po
+    $l = PiLine 'h'; Check '(H) Referenz ohne Marke mit Port: Ausgabe behaelt den Port' ($l -match "^h rc=0 push=1 dig=1 idx=0 build=0 lines=1 out=localhost:5000/ci/master@$F err=0") $po
 
     # (E) Bau: "unknown blob" ist beim Holen und Bauen kein Netzfehler, ci_net_retry endet nach einem Versuch.
     $nb = Join-Path ([System.IO.Path]::GetTempPath()) ("netblob-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.sh')

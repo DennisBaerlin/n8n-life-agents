@@ -294,6 +294,22 @@ try {
     Invoke-SandboxGit @('push', '-q', 'origin', "${head21}:refs/pull/21/head")
     Invoke-SandboxGit @('push', '-q', 'origin', "${head22}:refs/pull/22/head")
     Invoke-SandboxGit @('push', '-q', 'origin', "${head23}:refs/hidden/23")
+    # Anfrage 26: main hat Decken je Regel-Datei; die Anfrage hebt eine an und legt eine neue Regel-Datei samt Eintrag an. Eigener
+    # Klon, erst nach allen anderen Koepfen: deren Vergleich ueber die alte Abzweig-Basis bleibt gleich.
+    $ceil = Join-Path $tmp 'ceiling'
+    & git clone -q $origin $ceil *> $null
+    & git -C $ceil config core.autocrlf false
+    $script:sandbox = $ceil
+    Write-SandboxFile 'scripts/build/size_budget.json' "{`"files`":[`n{`"path`":`"CLAUDE.md`",`"bytes`":10}`n]}`n"
+    Invoke-SandboxGit @('add', '-A') $ceil; Invoke-SandboxGit @('commit', '-qm', 'ceilings') $ceil
+    Invoke-SandboxGit @('push', '-q', 'origin', 'main') $ceil
+    Invoke-SandboxGit @('checkout', '-qb', 'feat/ceiling') $ceil
+    Write-SandboxFile 'scripts/build/size_budget.json' "{`"files`":[`n{`"path`":`".claude/rules/neu.md`",`"bytes`":11},`n{`"path`":`"CLAUDE.md`",`"bytes`":14}`n]}`n"
+    Write-SandboxFile '.claude/rules/neu.md' "Neue Regel`n"
+    Invoke-SandboxGit @('add', '-A') $ceil; Invoke-SandboxGit @('commit', '-qm', 'ceiling raised') $ceil
+    $head26 = "$(& git -C $ceil rev-parse HEAD)".Trim()
+    Invoke-SandboxGit @('push', '-q', 'origin', "${head26}:refs/pull/26/head") $ceil
+    $script:sandbox = $work
     $main = Join-Path $tmp 'main'
     & git clone -q --no-local $origin $main *> $null  # --no-local: sonst kopiert git alle Objekte, auch die unter refs/hidden
     & git -C $main cat-file -e "$head20^{commit}" *> $null; $head20Before = ($LASTEXITCODE -eq 0)
@@ -311,6 +327,7 @@ try {
         $inj = & $call @{ Number = '7; rm'; HeadSha = $head; CheckRunId = '4244' }
         $odd = & $call @{ Number = '8'; HeadSha = $head8; CheckRunId = '4245' }
         $lim = & $call @{ Number = '25'; HeadSha = $head25; CheckRunId = '4276' }
+        $ceilR = (& $call @{ Number = '26'; HeadSha = $head26; CheckRunId = '4277' }).R
         $noId = & $call @{ Number = '7'; HeadSha = $head; CheckRunId = ''; SummaryFile = (& $sum 'noid') }
         $badId = & $call @{ Number = '7'; HeadSha = $head; CheckRunId = '12; rm' }
         # $ in .NET passt auch vor einem Zeilenende am Schluss; ein Kopf in Grossbuchstaben ist nicht die Form von GitHub.
@@ -416,6 +433,10 @@ try {
     $lb = if ($lim.P.Count) { $lim.P[0].Body } else { $null }
     Check 'check_zeigt_grenz_datei' ($lim.R.Conclusion -eq 'success' -and $lb -and $lb.output.title -eq 'changes rules: 1 file' -and
         $lb.output.text -match '## Limits' -and $lb.output.text -match '"lines":970' -and ($lim.R.Limit -join ',') -eq 'scripts/build/size_budget.json') $lim.R
+    Check 'raised_ceiling_and_new_rule_file_shown' ($ceilR.Conclusion -eq 'success' -and ($ceilR.Limit -join ',') -eq 'scripts/build/size_budget.json' -and
+        ($ceilR.Zone -join ',') -eq '.claude/rules/neu.md' -and $ceilR.Text.Contains('-{"path":"CLAUDE.md","bytes":10}') -and
+        $ceilR.Text.Contains('+{"path":"CLAUDE.md","bytes":14}') -and $ceilR.Text.Contains('+{"path":".claude/rules/neu.md","bytes":11},') -and
+        $ceilR.Text.Contains('+Neue Regel')) $ceilR.Text
     $s = & $sumText 'ok'
     Check 'job_summary_has_title_and_list' ($s -match '(?m)^# rule-changes: changes rules: 1 file\s*$' -and $s -match '## Protected zone \(1\)' -and $s -match '\+Regel neu' -and $s -match 'no code') $s
     Check 'neuer_kopf_heisst_failure' ($bad.R.Conclusion -eq 'failure' -and $bad.P.Count -eq 1 -and $bad.P[0].Body.output.summary -match 'is now' -and (& $sumText 'bad') -match 'computation failed') $bad.P

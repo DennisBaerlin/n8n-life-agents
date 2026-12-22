@@ -3,6 +3,8 @@
   "headroom_pct": 10,
   "sticky_chars": 4000,
   "rules": [
+    { "id": "rule-text", "include": "^((.+/)?CLAUDE\\.md|\\.claude/rules/.+\\.md|\\.claude/skills/.+/SKILL\\.md|\\.claude/agents/.+\\.md)$", "bytes": 1, "_hint": "Regeltext: was dazukommt, in derselben Datei kuerzen; eine neue Regel-Datei oder hoehere Decke nur mit dem Ja des Owners bei GitHub (Eintrag in files, erscheint in rule-changes)" },
+
     { "id": "provisioning", "include": "^provisioning/(?!desktop/).*\\.(sh|tpl)$", "lines": 800 },
 
     { "id": "build-defs", "include": "^packages/[^/]+/build/.*\\.ps1$", "lines": 600, "bytes": 80000, "line_chars": 5000 },
@@ -16,9 +18,99 @@
     { "id": "scripts", "include": "^scripts/.*\\.ps1$", "lines": 800 }
   ],
   "files": [
+    { "path": ".claude/agents/Explore.md", "bytes": 926 },
+
+    { "path": ".claude/agents/code-check.md", "bytes": 834 },
+
+    { "path": ".claude/agents/parity-check.md", "bytes": 677 },
+
+    { "path": ".claude/agents/plan-reviewer.md", "bytes": 822 },
+
+    { "path": ".claude/agents/privacy-reader.md", "bytes": 1970 },
+
+    { "path": ".claude/agents/ui-review.md", "bytes": 923 },
+
+    { "path": ".claude/agents/web-research.md", "bytes": 1002 },
+
+    { "path": ".claude/rules/agents.md", "bytes": 2527 },
+
+    { "path": ".claude/rules/comments.md", "bytes": 2356 },
+
+    { "path": ".claude/rules/powershell.md", "bytes": 4386 },
+
+    { "path": ".claude/rules/sql.md", "bytes": 9986 },
+
+    { "path": ".claude/rules/ui-surfaces.md", "bytes": 1047 },
+
+    { "path": ".claude/skills/arch-challenge/SKILL.md", "bytes": 3873 },
+
+    { "path": ".claude/skills/audit-area/SKILL.md", "bytes": 6774 },
+
+    { "path": ".claude/skills/build-app/SKILL.md", "bytes": 6152 },
+
+    { "path": ".claude/skills/build-docs/SKILL.md", "bytes": 4157 },
+
+    { "path": ".claude/skills/build-feature/SKILL.md", "bytes": 7048 },
+
+    { "path": ".claude/skills/build-tests/SKILL.md", "bytes": 7944 },
+
+    { "path": ".claude/skills/build-ui/SKILL.md", "bytes": 9681 },
+
+    { "path": ".claude/skills/desktop-hardware-test/SKILL.md", "bytes": 4558 },
+
+    { "path": ".claude/skills/privacy-deep-review/SKILL.md", "bytes": 6801 },
+
+    { "path": ".claude/skills/privacy-incident/SKILL.md", "bytes": 3283 },
+
+    { "path": ".claude/skills/privacy-review/SKILL.md", "bytes": 6620 },
+
+    { "path": ".claude/skills/review-code/SKILL.md", "bytes": 5092 },
+
+    { "path": ".claude/skills/review-parity/SKILL.md", "bytes": 2483 },
+
+    { "path": ".claude/skills/review-plan/SKILL.md", "bytes": 4927 },
+
+    { "path": ".claude/skills/review-ui/SKILL.md", "bytes": 5319 },
+
+    { "path": ".claude/skills/routine-audit/SKILL.md", "bytes": 1171 },
+
+    { "path": ".claude/skills/routine-common/SKILL.md", "bytes": 2298 },
+
+    { "path": ".claude/skills/routine-costs/SKILL.md", "bytes": 5366 },
+
+    { "path": ".claude/skills/routine-live-findings/SKILL.md", "bytes": 7228 },
+
+    { "path": ".claude/skills/routine-paid-tests/SKILL.md", "bytes": 6063 },
+
+    { "path": ".claude/skills/routine-privacy-monthly/SKILL.md", "bytes": 579 },
+
+    { "path": ".claude/skills/routine-privacy-weekly/SKILL.md", "bytes": 572 },
+
+    { "path": ".claude/skills/routine-rules/SKILL.md", "bytes": 3386 },
+
+    { "path": ".claude/skills/routine-versions/SKILL.md", "bytes": 4241 },
+
+    { "path": ".claude/skills/sprint-lead/SKILL.md", "bytes": 10235 },
+
+    { "path": ".claude/skills/sprint-package/SKILL.md", "bytes": 3325 },
+
+    { "path": ".claude/skills/sprint-retro/SKILL.md", "bytes": 1092 },
+
+    { "path": "CLAUDE.md", "bytes": 10024 },
+
+    { "path": "packages/CLAUDE.md", "bytes": 14052 },
+
+    { "path": "packages/career/CLAUDE.md", "bytes": 2492 },
+
+    { "path": "packages/core/CLAUDE.md", "bytes": 14132 },
+
     { "path": "packages/core/build/workflows/agent.orchestrator.ps1", "lines": 1889, "bytes": 198172, "line_chars": 7715, "_reason": "Callback-Teil in orchestrator/callbacks.ps1 ausgelagert; weitere Teilung U-P4" },
 
     { "path": "packages/core/db/migrations/R__fn_advisor_save_section.sql", "lines": 514 },
+
+    { "path": "packages/estate/CLAUDE.md", "bytes": 4312 },
+
+    { "path": "packages/finance/CLAUDE.md", "bytes": 14070 },
 
     { "path": "packages/finance/build/workflows/agent.finance.ps1", "lines": 1087, "bytes": 218719, "line_chars": 6127, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28)" },
 
@@ -48,6 +140,12 @@
 
     { "path": "packages/finance/db/migrations/R__fn_statement_prepare.sql", "lines": 1496 },
 
+    { "path": "packages/paperless/CLAUDE.md", "bytes": 1724 },
+
+    { "path": "provisioning/CLAUDE.md", "bytes": 13524 },
+
+    { "path": "provisioning/desktop/CLAUDE.md", "bytes": 9926 },
+
     { "path": "provisioning/lib/backup_cli.sh", "lines": 2203 },
 
     { "path": "provisioning/lib/common.sh", "lines": 1673 },
@@ -62,6 +160,10 @@
 
     { "path": "provisioning/provision.sh", "lines": 844 },
 
+    { "path": "scripts/CLAUDE.md", "bytes": 10683 },
+
+    { "path": "scripts/build/CLAUDE.md", "bytes": 2328 },
+
     { "path": "scripts/build/lib/build_helpers.ps1", "lines": 2210, "_reason": "Listen im Chat r4-listen; S4r4 Relay-Kette leer -> Folge-Schritt (NO_REPLY)" },
 
     { "path": "scripts/contract_lint.ps1", "lines": 3304, "_reason": "Listen im Chat r4-listen (Owner-Freigabe Plan 2026-11-28) + R4-n8n Check 33 Patch-Mount-Regeln (subpath <id>@<N8N_VERSION>)" },
@@ -71,6 +173,8 @@
     { "path": "scripts/dev/real_ingress_test.ps1", "lines": 1298 },
 
     { "path": "scripts/dev/test_n8n_state.ps1", "lines": 1515 },
+
+    { "path": "tests/CLAUDE.md", "bytes": 8064 },
 
     { "path": "tests/agent/core/infra_cases.json", "lines": 804 },
 

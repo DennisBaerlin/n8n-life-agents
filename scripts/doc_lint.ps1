@@ -27,8 +27,8 @@
 #      Positiv-/Negativ-Beispiele) gegen stilles Sterben der Extraktion: schlagen sie fehl, bricht das Lint hart ab.
 #   8c) Zeiger "contract_lint N" trifft eine Regel dort; "L1-Lx" in Zeilen ueber layout_lint endet auf dessen hoechster
 #      Regel (Korpus wie 8 + .pre-commit-config.yaml); Sektions-Anker in .env.example-Kommentaren loesen auf.
-#   9) Laengen-Gate fuer jede CLAUDE.md (hart > 200 Zeilen oder > 14 KB; Root > 10 KB; Hinweis Root > 150 Zeilen).
-#   9b) SKILL.md hart > 10 KB; description hart > 300 Zeichen; kein SKILL.md oder keine description-Zeile ist ebenfalls ein Fehler.
+#   9b) SKILL.md: description hart > 300 Zeichen; kein SKILL.md oder keine description-Zeile ist ebenfalls ein Fehler. Die Groesse
+#      jeder Regel-Datei begrenzt size_lint (Regel rule-text, Decke je Datei).
 #  10) Site-Befehls-Paritaet: Befehls-Tabelle der Showcase-Site
 #      (docs/site/content/docs/befehle.md) <-> Manifest-commands (packages/*/manifest.json
 #      .commands.list[].cmd) + Hidden-Allowlist (extrahiert aus scripts/command_lint.ps1 $hidden,
@@ -635,45 +635,30 @@ foreach ($line in [System.IO.File]::ReadAllLines((Join-Path $RepoRoot '.env.exam
 }
 
 # ---------------------------------------------------------------
-# 9) Laengen-Gate fuer jede CLAUDE.md (Anthropic-Guidance: "target under 200 lines per CLAUDE.md;
-#    longer files reduce adherence"). Hart > 200 Zeilen oder > 14 KB (Root > 10 KB), Hinweis Root > 150 Zeilen.
-#    Ratchet: die Grenzen liegen knapp ueber dem Ist-Stand; eine neue Regel ersetzt eine alte.
-#    Bytes sind der ehrliche Massstab fuer geladenen Kontext (wenige absatz-lange Zeilen koennen zig KB sein);
-#    eine Sub-CLAUDE.md laedt komplett, sobald irgendeine Datei ihres Ordners geoeffnet wird.
-#    Zweck + Regeln + Zeiger bleiben; Mechanik -> docs/reference/, ordner-uebergreifende Regeln -> .claude/rules/.
+# 9b) Skills: die description steht in jeder Session im Kontext, hart > 300 Zeichen. Kein SKILL.md gefunden oder keine
+#     description-Zeile = Fail (Extraktion tot). Die Dateigroesse misst hier nichts mehr (size_lint, Regel rule-text).
+# Get-SkillIssues <rel -> Text> -> je Fund @{ File; Msg }.
 # ---------------------------------------------------------------
-foreach ($cf in ($docFiles | Where-Object { $_.Name -eq 'CLAUDE.md' })) {
-    $cfRel  = $cf.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/'
-    $isRoot = ($cfRel -eq 'CLAUDE.md')
-    $cfLines = (Get-Content $cf.FullName).Count
-    $cfMaxKb = if ($isRoot) { 10 } else { 14 }
-    if ($cfLines -gt 200) {
-        Fail "${cfRel}:$cfLines" "> 200 Zeilen (Anthropic: 'target under 200; longer reduces adherence') -- Mechanik/Historie nach docs/reference/, Prozeduren in Skills, kurze Regelzeilen."
-    } elseif ($isRoot -and $cfLines -gt 150) {
-        Write-Host "  [Hinweis] Root-CLAUDE.md = $cfLines Zeilen (> 150; Anthropic-Optimum ~150) -- bei Wachstum verschlanken." -ForegroundColor Yellow
-    }
-    # Groesse wie committet (LF): ein Windows-Checkout mit core.autocrlf=true haengt je Zeile ein CR an und liesse die
-    # Datei je nach Worktree ueber die Grenze springen.
-    $cfSize = [System.Text.Encoding]::UTF8.GetByteCount(([System.IO.File]::ReadAllText($cf.FullName, (New-Object System.Text.UTF8Encoding($false))) -replace "`r", ''))
-    if ($cfSize -gt ($cfMaxKb * 1KB)) {
-        Fail $cfRel ("{0:N1} KB (> {1} KB): Zweck + Regeln + Zeiger bleiben, Mechanik/Fallgeschichten nach docs/reference/<bereich>.md -- kurze Zeilen." -f ($cfSize / 1KB), $cfMaxKb)
+function Get-SkillIssues($Skills) {
+    if ($Skills.Count -eq 0) { return [pscustomobject]@{ File = '.claude/skills'; Msg = 'Check 9b: kein SKILL.md gefunden -- Pfad geaendert?' } }
+    foreach ($rel in $Skills.Keys) {
+        $dm = [regex]::Match($Skills[$rel], '(?m)^description: (.*)$')
+        if (-not $dm.Success) { [pscustomobject]@{ File = $rel; Msg = 'Check 9b: keine description-Zeile im Frontmatter.' } }
+        elseif ($dm.Groups[1].Value.Length -gt 300) { [pscustomobject]@{ File = $rel; Msg = ("Check 9b: description {0} Zeichen (> 300) -- sie steht in jeder Session im Kontext." -f $dm.Groups[1].Value.Length) } }
     }
 }
-
-# ---------------------------------------------------------------
-# 9b) Skills: SKILL.md hart > 10 KB; die description (steht in jeder Session im Kontext) hart > 300 Zeichen.
-#     Kein SKILL.md gefunden oder keine description-Zeile = Fail (Extraktion tot).
-# ---------------------------------------------------------------
-$skillFiles = @(Get-ChildItem (Join-Path $RepoRoot '.claude\skills') -Recurse -Filter 'SKILL.md' -ErrorAction SilentlyContinue)
-if ($skillFiles.Count -eq 0) { Fail '.claude/skills' 'Check 9b: kein SKILL.md gefunden -- Pfad geaendert?' }
-foreach ($sf in $skillFiles) {
-    $sfRel  = $sf.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/'
-    $sfText = [System.IO.File]::ReadAllText($sf.FullName, (New-Object System.Text.UTF8Encoding($false))) -replace "`r", ''
-    if ([System.Text.Encoding]::UTF8.GetByteCount($sfText) -gt 10KB) { Fail $sfRel 'Check 9b: > 10 KB -- Mechanik nach docs/reference/, Wiederholungen durch Verweise ersetzen.' }
-    $dm = [regex]::Match($sfText, '(?m)^description: (.*)$')
-    if (-not $dm.Success) { Fail $sfRel 'Check 9b: keine description-Zeile im Frontmatter.' }
-    elseif ($dm.Groups[1].Value.Length -gt 300) { Fail $sfRel ("Check 9b: description {0} Zeichen (> 300) -- sie steht in jeder Session im Kontext." -f $dm.Groups[1].Value.Length) }
+$st9b = 0
+$r9 = @(Get-SkillIssues ([ordered]@{}));                                     if ($r9.Count -ne 1 -or $r9[0].Msg -notmatch 'kein SKILL\.md') { $st9b++ }
+$r9 = @(Get-SkillIssues ([ordered]@{ a = "---`nname: a`n---`n" }));           if ($r9.Count -ne 1 -or $r9[0].Msg -notmatch 'keine description') { $st9b++ }
+$r9 = @(Get-SkillIssues ([ordered]@{ a = "description: $('x' * 301)`n" }));   if ($r9.Count -ne 1 -or $r9[0].Msg -notmatch '301 Zeichen') { $st9b++ }
+$r9 = @(Get-SkillIssues ([ordered]@{ a = "description: $('x' * 300)`n" }));   if ($r9.Count -ne 0) { $st9b++ }
+$r9 = @(Get-SkillIssues ([ordered]@{ a = "description: ok`n" + ('x' * 20000) })); if ($r9.Count -ne 0) { $st9b++ }   # Groesse zaehlt hier nicht
+if ($st9b -gt 0) { Fail 'doc_lint.ps1' "Check-9b-Selbst-Assert fehlgeschlagen ($st9b) -- Skill-Pruefung defekt." }
+$skills = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)   # [ordered]@{} trennt Gross/Klein nicht
+foreach ($sf in @(Get-ChildItem (Join-Path $RepoRoot '.claude\skills') -Recurse -Filter 'SKILL.md' -ErrorAction SilentlyContinue)) {
+    $skills[($sf.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/')] = [System.IO.File]::ReadAllText($sf.FullName, (New-Object System.Text.UTF8Encoding($false))) -replace "`r", ''
 }
+foreach ($i in @(Get-SkillIssues $skills)) { Fail $i.File $i.Msg }
 
 # Get-Pin <text> <regex> <was> -> erste Gruppe des Treffers; kein Treffer = Fail (Extraktion tot).
 function Get-Pin([string]$Text, [string]$Rx, [string]$What) {

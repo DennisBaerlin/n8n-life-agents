@@ -1,7 +1,8 @@
 ﻿#Requires -Version 7.6
 # Fehl- und Gutfaelle von scripts/size_lint.ps1 in einem Wegwerf-Baum (-Root): Datei ueber einer Grenze ohne Decke, gewachsene Datei,
 # Decke ohne Anlass oder zu weit ueber dem Wert, Agent ohne Eintrag, Agent mit einem Werkzeug mehr, zu lange Sticky-Note muessen rot
-# werden; die passenden Gegenstuecke gruen. Dazu -Update nach dem Zusammenfuehren von Zweigen. Kein Docker; git nur fuer
+# werden; die passenden Gegenstuecke gruen. Regeltext mit der echten Regel rule-text: gewachsene oder neue Regel-Datei rot mit Rat.
+# Dazu -Update nach dem Zusammenfuehren von Zweigen. Kein Docker; git nur fuer
 # `git merge-file` auf losen Dateien (kein Repo).
 # Usage: .\scripts\dev\size_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
@@ -181,6 +182,36 @@ $root = New-TestTree @{ $B = (New-Budget); $fa = "<<<<<<< ours`n=======`n>>>>>>>
 try {
     $r = Invoke-Lint $root -Update
     Check '-Update bricht ab, solange eine gemessene Datei Konfliktmarken hat' (($r.Code -ne 0) -and ($r.Out -match 'Konfliktmarken')) $r.Out
+} finally { Remove-Item -Recurse -Force $root }
+
+# Regeltext mit der echten Regel rule-text aus scripts/build/size_budget.json: jede Regel-Datei hat eine Decke in Bytes, die nur
+# sinkt; eine neue braucht einen Eintrag (Grenze 1 Byte). Fehlt die Regel, trifft die Ersatz-Regel nichts und die roten Faelle fallen.
+$realRules = @(([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\build\size_budget.json'), $u8) | ConvertFrom-Json).rules | Where-Object { $_.id -ceq 'rule-text' })
+$RuleText = if ($realRules.Count -eq 1) { $realRules[0] | ConvertTo-Json -Compress } else { '{ "id": "rule-text-fehlt", "include": "^$", "bytes": 1 }' }
+$C = '.claude'; $D = 'docs'
+$Sk = "$C/skills/a/SKILL.md"
+$Ten = ('x' * 9) + "`n"
+$Advice = 'in derselben Datei kuerzen'
+function New-TextBudget([string]$Files = '') { return New-Budget $Files '' $RuleText }
+Test-Case 'Regel-Datei an ihrer Decke ist gruen' @{ $B = (New-TextBudget ('{ "path": "' + $Sk + '", "bytes": 10 }')); $Sk = $Ten } $false ''
+Test-Case 'Regel-Datei ein Byte ueber der Decke ist rot, die Meldung nennt den Rat' @{ $B = (New-TextBudget ('{ "path": "' + $Sk + '", "bytes": 10 }')); $Sk = "x$Ten" } $true $Advice
+Test-Case 'neue Regel-Datei ohne Eintrag ist rot, die Meldung nennt den Rat' @{ $B = (New-TextBudget); "$C/rules/neu.md" = $Ten } $true $Advice
+foreach ($f in @('CLAUDE.md', "$P/x/CLAUDE.md", "$C/rules/a/b.md", "$C/skills/a/b/SKILL.md", "$C/agents/x.md")) {
+    Test-Case "erfasst ohne Eintrag: $f" @{ $B = (New-TextBudget); $f = $Ten } $true "Regel 'rule-text'"
+}
+Test-Case 'Nachschlage-Text und weitere Dateien im Skill-Ordner zaehlen nicht' @{ $B = (New-TextBudget); "$D/reference/x.md" = $Ten; "$C/skills/a/extra.md" = $Ten } $false ''
+
+# -Update bei Regeltext: nach Kuerzen um mehr als 10 % sinkt die Decke auf den Wert; eine gewachsene Datei behaelt ihre Decke und der
+# Lauf ist rot; eine neue Regel-Datei bekommt keinen Eintrag.
+$root = New-TestTree @{
+    $B = (New-TextBudget ('{ "path": "' + $Sk + '", "bytes": 100 }, { "path": "' + "$C/rules/r.md" + '", "bytes": 10 }'))
+    $Sk = $Ten; "$C/rules/r.md" = ($Ten * 2); "$C/agents/neu.md" = $Ten
+} 'lt'
+try {
+    $r = Invoke-Lint $root -Update
+    $txt = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
+    Check '-Update bei Regeltext: senkt nach Kuerzen, hebt nie an, legt keine Decke an' (($r.Code -ne 0) -and ($txt -match 'SKILL\.md", "bytes": 10 ') -and
+        ($txt -match 'r\.md", "bytes": 10 ') -and ($txt -notmatch 'neu\.md') -and ($r.Out -match 'r\.md: bytes = 20 ueber der Decke 10') -and ($r.Out -match 'neu\.md')) ($r.Out + $txt)
 } finally { Remove-Item -Recurse -Force $root }
 
 if ($fails -eq 0) { Write-Host 'size_lint_test: alle Faelle bestanden.' -ForegroundColor Green } else { Write-Host "size_lint_test: $fails Fehler." -ForegroundColor Red }

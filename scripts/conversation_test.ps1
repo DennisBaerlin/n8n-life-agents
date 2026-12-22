@@ -329,7 +329,10 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
         if ($mainRows.Count -ne [int]$ef.main_route_rows) { $fails += "expect_fail: $($mainRows.Count) main_route-Zeilen (erwartet $($ef.main_route_rows))" }
     }
     $c2Form = Test-C2Form $mainRows
-    if ((Test-HasField $Turn 'expect_c2_form') -and $c2Form -ne [bool]$Turn.expect_c2_form) { $fails += "expect_c2_form: Form C2 $(if ($c2Form) { 'gesehen' } else { 'nicht gesehen' }) (erwartet $($Turn.expect_c2_form))" }
+    if (Test-HasField $Turn 'expect_c2_form') {
+        if ($Turn.expect_c2_form -isnot [bool]) { $fails += "expect_c2_form ungueltig: true oder false ohne Anfuehrungszeichen" }
+        elseif ($c2Form -ne $Turn.expect_c2_form) { $fails += "expect_c2_form: Form C2 $(if ($c2Form) { 'gesehen' } else { 'nicht gesehen' }) (erwartet $($Turn.expect_c2_form))" }
+    }
     # expect_shape: lief die Runde im Zustand, den der Fall behauptet? Sonst rot als "Zustand verfehlt", nie als F (Get-RouterFailSummary).
     $stateMiss = $false
     if ((Test-HasField $Tc 'expect_shape') -and $shape) { $sf = @(Get-ExpectShapeFailures $Tc.expect_shape $shape); if ($sf.Count) { $fails += $sf; $stateMiss = $true } }

@@ -11,7 +11,9 @@
 # Dazu die Form eines Laufs ohne Inhalt samt Symptom und Klasse einer Runde ohne Weiterleitung (scripts/dev/exec_shape.ps1,
 # conversation_test) und die Zaehlung Get-RouterFailSummary (Selbst-Assert beim Laden; den Weg belegt Fall cr05 auf der Attrappe), dazu
 # der Zustand einer Runde (Get-ExpectShapeFailures, Fall-Feld expect_shape) und Klasse D, beide mit Selbst-Assert beim Laden.
-# Select-RunnableCase (mock_only mit -Real ueberspringen), mit Selbst-Assert beim Laden.
+# Select-RunnableCase (mock_only mit -Real ueberspringen), mit Selbst-Assert beim Laden. Dazu das Feld blocks einer main_route-Zeile
+# (Format-UsageShapeRow, nur Arten aus $script:UsageBlockKinds) und Test-C2Form (Form C2 einer Runde, gezaehlt in Get-RouterFailSummary;
+# den Weg belegt Fall cr08 auf der Attrappe), beide mit Selbst-Assert beim Laden.
 
 . (Join-Path $PSScriptRoot '..\..\lib\judge_card_text.ps1')
 
@@ -285,10 +287,13 @@ function Format-UsageShapeRow($Row) {
     $b = Get-UsageRowField $Row 'blocks'
     if ($null -eq $b) { return $line }
     # Nur Schluessel der Liste mit ganzen Zahlen; alles andere (fremder Schluessel, Text, kein Objekt) heisst invalid, nie der Wert.
-    $pairs = if ($b -is [System.Collections.IDictionary]) { @($b.GetEnumerator() | ForEach-Object { , @("$($_.Key)", $_.Value) }) }
-    elseif ($b -is [System.Management.Automation.PSCustomObject]) { @($b.PSObject.Properties | ForEach-Object { , @($_.Name, $_.Value) }) } else { $null }
-    $ok = $null -ne $pairs -and $pairs.Count -gt 0 -and -not @($pairs | Where-Object { $_[0] -cnotin $script:UsageBlockKinds -or ($_[1] -isnot [int] -and $_[1] -isnot [long]) -or $_[1] -lt 0 }).Count
-    $text = if ($ok) { @(foreach ($k in $script:UsageBlockKinds) { $p = @($pairs | Where-Object { $_[0] -ceq $k }); if ($p.Count) { "${k}:$($p[0][1])" } }) -join ',' } else { 'invalid' }
+    # Eigene Liste: @() rollt ein einzelnes Paar zu zwei losen Werten auf.
+    $pairs = [System.Collections.Generic.List[object[]]]::new()
+    if ($b -is [System.Collections.IDictionary]) { foreach ($e in $b.GetEnumerator()) { $pairs.Add([object[]]@("$($e.Key)", $e.Value)) } }
+    elseif ($b -is [System.Management.Automation.PSCustomObject]) { foreach ($e in $b.PSObject.Properties) { $pairs.Add([object[]]@($e.Name, $e.Value)) } }
+    $ok = $pairs.Count -gt 0
+    foreach ($pr in $pairs) { if ($pr[0] -cnotin $script:UsageBlockKinds -or ($pr[1] -isnot [int] -and $pr[1] -isnot [long]) -or $pr[1] -lt 0) { $ok = $false } }
+    $text = if ($ok) { @(foreach ($k in $script:UsageBlockKinds) { foreach ($pr in $pairs) { if ($pr[0] -ceq $k) { "${k}:$($pr[1])" } } }) -join ',' } else { 'invalid' }
     return "$line blocks=$text"
 }
 
@@ -507,7 +512,10 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @(), [int]$M
         @('ohne blocks', (& $row $null), $base),
         @('blocks vollstaendig', (& $row ([ordered]@{ thinking = 1; redacted_thinking = 0; text = 0; server_tool_use = 0; other = 1 })), "$base blocks=thinking:1,redacted_thinking:0,text:0,server_tool_use:0,other:1"),
         @('blocks aus JSON', ('{"wf":"agent.orchestrator.main_route","stop":"tool_use","tool_uses":0,"texts":0,"output_tokens":75,"blocks":{"other":2,"thinking":1}}' | ConvertFrom-Json), "$base blocks=thinking:1,other:2"),
+        @('eine Art', (& $row ([ordered]@{ thinking = 1 })), "$base blocks=thinking:1"),
+        @('eine Art aus JSON', ('{"stop":"tool_use","tool_uses":0,"texts":0,"output_tokens":75,"blocks":{"other":3}}' | ConvertFrom-Json), "$base blocks=other:3"),
         @('fremder Schluessel', (& $row ([ordered]@{ thinking = 1; leaked_word = 1 })), "$base blocks=invalid"),
+        @('nur fremder Schluessel', (& $row ([ordered]@{ leaked_word = 1 })), "$base blocks=invalid"),
         @('Text statt Zahl', (& $row ([ordered]@{ thinking = 'x' })), "$base blocks=invalid"),
         @('kein Objekt', (& $row 'thinking'), "$base blocks=invalid"),
         @('leeres Objekt', (& $row ([ordered]@{})), "$base blocks=invalid")
@@ -536,4 +544,10 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @(), [int]$M
     $got = @(Get-RouterFailSummary $rows)[-1]
     $want = 'alle Faelle des Aufrufs: n=6, gueltig 4, F=3 (Symptome: empty_notice 1, net 1, self_answer 1; Klassen je Symptom: empty_notice: C2 1; net: C3 1; self_answer: B 1), falsch geroutet 0, Timeout 1, Zustand verfehlt 1, Form C2 3, davon weitergeleitet 1, davon gescheitert 2 (main_route-Zeilen: cr01#2 1, cr03#1 2), anderes Scheitern 1 | Ergebnis: ohne Mindestzahl (-MinValid), dazu 1 Timeout'
     if ($got -cne $want) { throw "SELBST-ASSERT Get-RouterFailSummary (Form C2): '$got'" }
+    # Grenze von -Repeat in conversation_test: 60 Runden je Fall braucht ein Arm in einem Aufruf (Summe vom Werkzeug); gegen hohe
+    # Kosten schuetzt -MaxCostUsd. Gelesen aus der Datei (Parser), ohne sie zu starten.
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\..\conversation_test.ps1'), [ref]$null, [ref]$null)
+    $rp = @($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -ceq 'Repeat' })
+    $vr = @($rp | ForEach-Object { $_.Attributes } | Where-Object { $_.TypeName.Name -ceq 'ValidateRange' })
+    if ($vr.Count -ne 1 -or (@($vr[0].PositionalArguments | ForEach-Object { "$($_.Value)" }) -join ',') -cne '1,60') { throw 'SELBST-ASSERT conversation_test: -Repeat traegt nicht ValidateRange(1, 60).' }
 }

@@ -28,7 +28,7 @@
 #   8c) Zeiger "contract_lint N" trifft eine Regel dort; "L1-Lx" in Zeilen ueber layout_lint endet auf dessen hoechster
 #      Regel (Korpus wie 8 + .pre-commit-config.yaml); Sektions-Anker in .env.example-Kommentaren loesen auf.
 #   9b) SKILL.md: description hart > 300 Zeichen; kein SKILL.md oder keine description-Zeile ist ebenfalls ein Fehler. Die Groesse
-#      jeder Regel-Datei begrenzt size_lint (Regel rule-text, Decke je Datei); 9 gibt es darum nicht mehr.
+#      jeder Regel-Datei begrenzt size_lint (Regel rule-text, Decke je Datei).
 #  10) Site-Befehls-Paritaet: Befehls-Tabelle der Showcase-Site
 #      (docs/site/content/docs/befehle.md) <-> Manifest-commands (packages/*/manifest.json
 #      .commands.list[].cmd) + Hidden-Allowlist (extrahiert aus scripts/command_lint.ps1 $hidden,
@@ -654,7 +654,7 @@ $r9 = @(Get-SkillIssues ([ordered]@{ a = "description: $('x' * 301)`n" }));   if
 $r9 = @(Get-SkillIssues ([ordered]@{ a = "description: $('x' * 300)`n" }));   if ($r9.Count -ne 0) { $st9b++ }
 $r9 = @(Get-SkillIssues ([ordered]@{ a = "description: ok`n" + ('x' * 20000) })); if ($r9.Count -ne 0) { $st9b++ }   # Groesse zaehlt hier nicht
 if ($st9b -gt 0) { Fail 'doc_lint.ps1' "Check-9b-Selbst-Assert fehlgeschlagen ($st9b) -- Skill-Pruefung defekt." }
-$skills = [ordered]@{}
+$skills = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)   # [ordered]@{} trennt Gross/Klein nicht
 foreach ($sf in @(Get-ChildItem (Join-Path $RepoRoot '.claude\skills') -Recurse -Filter 'SKILL.md' -ErrorAction SilentlyContinue)) {
     $skills[($sf.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/')] = [System.IO.File]::ReadAllText($sf.FullName, (New-Object System.Text.UTF8Encoding($false))) -replace "`r", ''
 }

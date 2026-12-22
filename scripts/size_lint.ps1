@@ -283,7 +283,7 @@ foreach ($rel in (Sort-Ordinal @($measured.Keys))) {
         $hint = $m.Rule.Hint
         if (-not $has) { Fail "${rel}: $d = $val ueber der Grenze $limit (Regel '$id') -- $(if ($hint) { $hint } else { 'Datei teilen oder kuerzen; ein neuer Eintrag in files ist eine Owner-Entscheidung' })"; continue }
         $cap = [int]$e.$d
-        if ($val -gt $cap) { Fail "${rel}: $d = $val ueber der Decke $cap (Regel '$id') -- die Datei ist gewachsen; $(if ($hint) { $hint } else { 'kuerzen oder teilen' })" }
+        if ($val -gt $cap) { Fail "${rel}: $d = $val ueber der Decke $cap -- die Datei ist gewachsen; $(if ($hint) { $hint } else { 'kuerzen oder teilen' })" }
         elseif ($cap -gt (Get-MaxCap $val)) { Fail "files: '$rel' $d-Decke $cap liegt mehr als $headroom % ueber dem Wert $val -- auf hoechstens $(Get-MaxCap $val) senken" }
     }
 }

@@ -4,7 +4,8 @@
 # Den Code lesen KI-Modelle: eine Datei mit 2000 Zeilen kostet bei jedem Oeffnen Kontext, ein Agent mit 60 Werkzeugen bei jedem
 # Aufruf. Regeln und Bestand stehen in scripts/build/size_budget.json:
 #   rules   je Dateigruppe die Grenzen lines, bytes, line_chars (laengste Zeile). include/exclude sind Regex auf den Repo-Pfad
-#           mit '/'; fuer eine Datei gilt die erste passende Regel. Eine neue Datei bleibt unter den Grenzen.
+#           mit '/'; fuer eine Datei gilt die erste passende Regel. Eine neue Datei bleibt unter den Grenzen. _hint ersetzt in den
+#           Meldungen (1) und (2) den Rat "teilen oder kuerzen" (mit _: ratchet_guard zaehlt den Text nicht als Grenze).
 #   files   Bestand ueber einer Grenze: je Datei die Decke jeder ueberschrittenen Groesse.
 #   agents  je Agent-Knoten der gebauten Workflows (packages/*/workflows, Schluessel "<workflow> / <knoten>") die Decken tools
 #           (Knoten am ai_tool-Eingang), description_chars (Summe der Werkzeug-Beschreibungen) und longest_description.
@@ -142,7 +143,7 @@ $rules = @(foreach ($r in @($budget.rules | Where-Object { $_ })) {
     $limits = @{}
     foreach ($d in $FileDims) { if ($r.PSObject.Properties[$d]) { $limits[$d] = [int]$r.$d } }
     if (-not $r.id -or -not $r.include -or $limits.Count -eq 0) { Fail "rules: Regel '$($r.id)' braucht id, include und mindestens eine Grenze (lines|bytes|line_chars)"; continue }
-    [pscustomobject]@{ Id = [string]$r.id; Include = [regex][string]$r.include; Exclude = $(if ($r.exclude) { [regex][string]$r.exclude }); Limits = $limits }
+    [pscustomobject]@{ Id = [string]$r.id; Include = [regex][string]$r.include; Exclude = $(if ($r.exclude) { [regex][string]$r.exclude }); Limits = $limits; Hint = [string]$r._hint }
 })
 
 $measured = New-OrdinalMap
@@ -279,9 +280,10 @@ foreach ($rel in (Sort-Ordinal @($measured.Keys))) {
             if ($has) { Fail "files: '$rel' $d = $val liegt unter der Grenze $limit (Regel '$id') -- Angabe streichen" }
             continue
         }
-        if (-not $has) { Fail "${rel}: $d = $val ueber der Grenze $limit (Regel '$id') -- Datei teilen oder kuerzen; ein neuer Eintrag in files ist eine Owner-Entscheidung"; continue }
+        $hint = $m.Rule.Hint
+        if (-not $has) { Fail "${rel}: $d = $val ueber der Grenze $limit (Regel '$id') -- $(if ($hint) { $hint } else { 'Datei teilen oder kuerzen; ein neuer Eintrag in files ist eine Owner-Entscheidung' })"; continue }
         $cap = [int]$e.$d
-        if ($val -gt $cap) { Fail "${rel}: $d = $val ueber der Decke $cap -- die Datei ist gewachsen; kuerzen oder teilen" }
+        if ($val -gt $cap) { Fail "${rel}: $d = $val ueber der Decke $cap (Regel '$id') -- die Datei ist gewachsen; $(if ($hint) { $hint } else { 'kuerzen oder teilen' })" }
         elseif ($cap -gt (Get-MaxCap $val)) { Fail "files: '$rel' $d-Decke $cap liegt mehr als $headroom % ueber dem Wert $val -- auf hoechstens $(Get-MaxCap $val) senken" }
     }
 }

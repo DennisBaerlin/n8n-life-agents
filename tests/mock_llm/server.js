@@ -347,10 +347,14 @@ function anthropicText(text) {
 }
 
 // Test-Ausloeser leere Antwort (llm_gateway_test (q), real_ingress ri190/ri191):
-// __mock_empty_<once|always>[_blank|_thinking|_maxtokens]__, nur in der letzten Nachricht gelesen (im Verlauf spaeterer
-// Anfragen steht der Marker noch). once = leer, ausser dieselbe Anfrage bekam eben erst (EMPTY_PAIR_MS) die leere
-// Antwort: das ist der Neuversuch. Ohne Frist ginge ein wiederholter Testlauf auch ohne Neuversuch gruen durch.
-const EMPTY_RE = /__mock_empty_(once|always)(?:_(blank|thinking|maxtokens))?__/;
+// __mock_empty_<once|always>[_blank|_thinking|_maxtokens|_tooluse|_tooluse_other|_tooluse_text]__, nur in der letzten Nachricht
+// gelesen (im Verlauf spaeterer Anfragen steht der Marker noch). once = leer, ausser dieselbe Anfrage bekam eben erst (EMPTY_PAIR_MS)
+// die leere Antwort: das ist der Neuversuch. Ohne Frist ginge ein wiederholter Testlauf auch ohne Neuversuch gruen durch.
+// _tooluse: nur ein Denk-Block, stop_reason tool_use ohne tool_use-Block (Form C2 der Weiterleit-Zaehlung,
+// Get-RouterFailClass in scripts/dev/lib/run_outcome_checks.ps1); _tooluse_other: dazu ein Block erfundener Art (Feld blocks
+// zaehlt ihn als other); _tooluse_text: Text-Block mit Inhalt statt Denken (nicht leer, kein Neuversuch).
+const EMPTY_RE = /__mock_empty_(once|always)(?:_(blank|thinking|maxtokens|tooluse_other|tooluse_text|tooluse))?__/;
+const MOCK_OTHER_BLOCK = { type: 'mock_future_block', data: 'mock' };
 const EMPTY_PAIR_MS = 5000;
 const emptyAt = new Map();
 function emptyReply(payload, messages, raw) {
@@ -362,9 +366,11 @@ function emptyReply(payload, messages, raw) {
     if (retry) { emptyAt.delete(key); return null; }
     emptyAt.set(key, Date.now());
   }
-  const content = m[2] === 'blank' ? [{ type: 'text', text: ' \n' }]
-    : (m[2] === 'thinking' ? [{ type: 'thinking', thinking: '', signature: 'mock-signature-empty' }] : []);
-  return Object.assign({}, payload, { content, stop_reason: m[2] === 'maxtokens' ? 'max_tokens' : 'end_turn' });
+  const think = { type: 'thinking', thinking: '', signature: 'mock-signature-empty' };
+  const content = { blank: [{ type: 'text', text: ' \n' }], thinking: [think], tooluse: [think],
+    tooluse_other: [think, MOCK_OTHER_BLOCK], tooluse_text: [{ type: 'text', text: 'Ich schaue nach.' }] }[m[2]] || [];
+  const stop = m[2] === 'maxtokens' ? 'max_tokens' : (/^tooluse/.test(m[2] || '') ? 'tool_use' : 'end_turn');
+  return Object.assign({}, payload, { content, stop_reason: stop });
 }
 
 // Test-Ausloeser Zaehl-Fehler (llm_gateway_test (s7)): __mock_shape_poison__ in der letzten Nachricht -> ein Textblock, dessen text ein
@@ -413,6 +419,8 @@ function sseFrames(p) {
     } else if (b.type === 'thinking') {
       ev('content_block_start', { index: i, content_block: { type: 'thinking', thinking: '', signature: '' } });
       ev('content_block_delta', { index: i, delta: { type: 'signature_delta', signature: b.signature || '' } });
+    } else if (b.type === MOCK_OTHER_BLOCK.type) {
+      ev('content_block_start', { index: i, content_block: b });   // erfundene Art unveraendert: sonst saehe der Stream nie other
     } else {
       ev('content_block_start', { index: i, content_block: { type: 'text', text: '' } });
       ev('content_block_delta', { index: i, delta: { type: 'text_delta', text: b.text || '' } });

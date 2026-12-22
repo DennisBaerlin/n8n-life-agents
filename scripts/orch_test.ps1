@@ -119,43 +119,6 @@ function Test-VerbatimRelay([string]$Specialist, [string]$Final) {
     return @{ ok = $true; reason = "Rahmen: $($sentences.Count) Satz" }
 }
 
-# Router-Gedaechtnis: ein frueherer Spezialisten-Turn, Zeilenform wie im Betrieb (Mensch, Tool-Aufruf, Tool-Ergebnis, Signal).
-# Die Tabelle legt der n8n-Memory-Node erst beim ersten Router-Turn an; hier im selben Schema, weil die Eintrags-fns ohne sie still nichts tun.
-function Set-TestRouterHistory {
-    param([Parameter(Mandatory)][string]$Container, [Parameter(Mandatory)][string]$SessionId, [Parameter(Mandatory)]$Turn)
-    $meta = @{ additional_kwargs = @{}; response_metadata = @{} }
-    $statements = @('CREATE TABLE IF NOT EXISTS agent.orchestrator_chat_memory (id SERIAL PRIMARY KEY, session_id VARCHAR(255) NOT NULL, message JSONB NOT NULL); GRANT ALL ON SEQUENCE agent.orchestrator_chat_memory_id_seq TO PUBLIC;')
-    $n = 0
-    foreach ($t in @($Turn)) {
-        $n++
-        if ([string]$t.agent -notmatch '^agent\.[a-z][a-z0-9_.]*$') { throw "router_history.agent '$($t.agent)' ungueltig" }
-        if ($t.PSObject.Properties['button'] -and $t.button) {
-            $btn = ConvertTo-Json -Compress -InputObject @{ chat_id = $SessionId; agent = [string]$t.agent; output = [string]$t.output }
-            $statements += "SELECT agent.fn_set_router_button_turn(`$hist`$$btn`$hist`$::jsonb);"
-            continue
-        }
-        $rows = @()
-        $toolName = 'Call_' + (([string]$t.agent) -replace '[^a-z0-9_]', '_') + '_'
-        $callId = "toolu_test_router_history_$n"
-        $rows += ($meta + @{ type = 'human'; content = [string]$t.human })
-        $rows += ($meta + @{ type = 'ai'; content = @(); invalid_tool_calls = @(); tool_calls = @(@{ id = $callId; name = $toolName; type = 'tool_call'; args = @{ input = [string]$t.human } }) })
-        $rows += ($meta + @{ type = 'tool'; name = $toolName; tool_call_id = $callId; content = (ConvertTo-Json -Compress -InputObject @(@{ output = [string]$t.output })) })
-        $rows += ($meta + @{ type = 'ai'; content = 'NOFRAME'; invalid_tool_calls = @(); tool_calls = @() })
-        $values = @($rows | ForEach-Object { "('$SessionId', `$hist`$$(ConvertTo-Json -Compress -Depth 8 -InputObject $_)`$hist`$::jsonb)" }) -join ', '
-        $statements += "INSERT INTO agent.orchestrator_chat_memory (session_id, message) VALUES $values;"
-        if ($t.PSObject.Properties['handover'] -and $t.handover) {
-            $ho = ConvertTo-Json -Compress -InputObject ([ordered]@{ chat_id = $SessionId; agent = [string]$t.handover.agent; output = [string]$t.handover.output; from_agent = [string]$t.agent; from_output = [string]$t.output; raw = 'NOFRAME' })
-            # Ohne den Eintrag waere der Fall trotz passender Route wertlos -> Abbruch vor der bezahlten Runde.
-            $statements += "DO `$chk`$ BEGIN IF (agent.fn_set_router_handover_turn(`$hist`$$ho`$hist`$::jsonb)->>'recorded') IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'router_history.handover nicht eingetragen'; END IF; END `$chk`$;"
-        }
-    }
-    # Ueber eine Datei (psql -f): viele INSERTs mit langen JSON-Werten in einem Aufruf.
-    $sqlFile = Join-Path ([System.IO.Path]::GetTempPath()) "orch_router_history_$PID.sql"
-    [System.IO.File]::WriteAllText($sqlFile, ($statements -join "`n"), $Utf8NoBom)
-    try { $r = Invoke-TestN8nPsqlFile -Container $Container -HostFile $sqlFile -PsqlArgs @('-q') } finally { Remove-Item -LiteralPath $sqlFile -Force -ErrorAction SilentlyContinue }
-    if ($r.Code -ne 0) { throw "router_history setzen fehlgeschlagen: $(($r.Output | Where-Object { $_ }) -join ' ')" }
-}
-
 $ingress = Resolve-OrchestratorIngress -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY
 $OrchWfId = $ingress.OrchWfId
 # Dieselbe Vorbereitung wie n8n_test/mock_route_test/e2e_test (Fixtures + abgeschlossenes Onboarding): auf einem frischen

@@ -54,7 +54,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 ## LLM-Gateway
 
 - Inhalte gehen nur an api.anthropic.com (Privacy-Hard-Rule; externe Gateways ausgeschlossen). Nie Header, Schlüssel oder Inhalte loggen (`llm_gateway_test` Fall n); Fehler nur als feste Codes. Die n8n-Built-in-Cache-Option auch nach einem Update aus lassen (setzt nur den oberen Haltepunkt). `install_llm_gateway` bricht ab, bevor die Credential umgestellt wird, wenn `/__health` nicht antwortet.
-- Einzige Datei des Gateways ist `usage.jsonl` (62 Tage): nur Zahlen, Modell, Workflow-Name, Zeit, bei angebotenen Werkzeugen die Form der Antwort (`stop` als Wort aus fester Liste, `tool_uses`, `texts`), nie ein Inhalt. Die Workflow-Kennung (Header `x-lifeagents-workflow` bzw. Kennzeile `<<la-wf:…>>` vorn in der System-Nachricht) geht nie an Anthropic; die Kennzeile wird vor Caching/Keep-Alive-Schlüssel entfernt. Telegram-Relay und Begründungen → Referenz *LLM-Gateway*.
+- Einzige Datei des Gateways ist `usage.jsonl` (62 Tage): nur Zahlen, Modell, Workflow-Name, Zeit, bei angebotenen Werkzeugen die Form der Antwort (`stop` als Wort aus fester Liste, `tool_uses`, `texts`; bei `tool_use` ohne Werkzeug-Block dazu `blocks`, Zahl je Block-Art aus fester Liste, sonst `other`), nie ein Inhalt. Die Workflow-Kennung (Header `x-lifeagents-workflow` bzw. Kennzeile `<<la-wf:…>>` vorn in der System-Nachricht) geht nie an Anthropic; die Kennzeile wird vor Caching/Keep-Alive-Schlüssel entfernt. Telegram-Relay und Begründungen → Referenz *LLM-Gateway*.
 - Keep-Alive hält Anfang + Auth-Header nur im RAM (nie Gespräch, nie Platte); Schalter `LLM_GATEWAY_KEEPALIVE_HOURS` (Install-Env vor `core.env`, Standard 24, `0` = aus).
 
 ## Gotchas

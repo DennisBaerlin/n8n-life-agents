@@ -1642,13 +1642,14 @@
           "mappingMode": "defineBelow",
           "value": {
             "name": "={{ $fromAI('name', 'Short account name formed from bank and kind, e.g. Ahornbank Giro', 'string') }}",
-            "opening_balance": "={{ $fromAI('opening_balance', 'Current balance only if the user states it, plain number in the account currency; empty otherwise', 'string', '') }}",
+            "opening_balance": "={{ $fromAI('opening_balance', 'Current balance only if the user states it in the CURRENT message, plain number in the account currency; empty otherwise (the tool asks)', 'string', '') }}",
             "opening_balance_date": "={{ $fromAI('opening_balance_date', 'Only when the user names the day of that balance (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself); empty = today', 'string', '') }}",
             "bank": "={{ $fromAI('bank', 'Bank name if the user names it (optional)', 'string', '') }}",
             "account_number": "={{ $fromAI('account_number', 'IBAN exactly as the user gives it (optional, never ask for it)', 'string', '') }}",
             "owner_person": "={{ $fromAI('owner_person', 'Only the single household member who owns it as the user names them; empty = joint/household', 'string', '') }}",
             "currency": "={{ $fromAI('currency', 'ISO 4217 code only if not EUR (optional)', 'string', '') }}",
             "account_type": "cash",
+            "user_message": "={{ $('Start agent.finance_advisor').item.json.task }}",
             "settlement_account_name": "",
             "interest_rate": "",
             "interest_credit_unit": "",
@@ -1738,6 +1739,16 @@
             {
               "id": "account_type",
               "displayName": "account_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "user_message",
+              "displayName": "user_message",
               "required": false,
               "defaultMatch": false,
               "display": true,

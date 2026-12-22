@@ -8,7 +8,8 @@
 --   Tagesstaende (networth_snapshots) der Sentinel-Objekte gehen mit, ebenso Kurs-Fixtures (fx_rates mit source = Marker).
 --   Jeder DELETE ist sentinel-/account-scoped (eine Instandhaltungsruecklage einer Sentinel-Immobilie zaehlt als
 --   Sentinel, auch ohne Marker im Namen: sonst blockiert ihr FK RESTRICT den Immobilien-DELETE).
---   Ausnahme: finance.setup_session mit chat_id 'test_%' wird immer geloescht (unabhaengig von p_runid, ohne Zaehler).
+--   Ausnahme: finance.setup_session und Startstand-Angebote (import_staging origin value_offer) mit chat_id 'test_%' werden immer
+--   geloescht (unabhaengig von p_runid, ohne Zaehler).
 --   Eingabe: p_runid (optional, nur [a-z0-9], sonst RAISE); NULL/'' = generischer Sweep, sonst nur '__E2E_<runid>__'.
 --   Rueckgabe: flache Zaehler {accounts, transactions, holdings, savings_plans, insurances, loans, savings_goals,
 --     real_estate, pension, networth_snapshots, recurring_payments, interest_rates, balances, import_staging, fx_rates}
@@ -109,6 +110,7 @@ BEGIN
     -- 8b. Import-Staging-Rows, deren Payload den Sentinel traegt (payload-weiter Match)
     DELETE FROM finance.import_staging WHERE payload::text LIKE v_pat_any;  GET DIAGNOSTICS v_stg = ROW_COUNT;
     DELETE FROM finance.setup_session WHERE starts_with(chat_id, 'test_');
+DELETE FROM finance.import_staging WHERE origin = 'value_offer' AND starts_with(chat_id, 'test_');
     -- 8c. Kurs-Fixtures der Berater-Faelle (Zeile ohne Namen: der Marker steht in source)
     DELETE FROM finance.fx_rates WHERE source LIKE v_pat;  GET DIAGNOSTICS v_fx = ROW_COUNT;
 

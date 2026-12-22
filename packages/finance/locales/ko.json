@@ -673,8 +673,8 @@
   "finance.label.difference": "차이",
   "finance.tpl.diff_correction": "{value} (보정 거래가 만들어져요)",
   "finance.tpl.diff_none": "{value} (차이 없음)",
-  "finance.tpl.reconcile_row_correction": "{date} 기준: 시스템 {db} → 확인 {confirmed} (차이 {diff}, 보정 거래를 기록해요)",
-  "finance.tpl.reconcile_row_nochange": "{date} 기준: 시스템 {db} → 확인 {confirmed} (차이 {diff}, 변경 없음)",
+  "finance.tpl.reconcile_row_correction": "시스템 {db} → 확인 {confirmed} (차이 {diff}, 보정 거래를 기록해요)",
+  "finance.tpl.reconcile_row_nochange": "시스템 {db} → 확인 {confirmed} (차이 {diff}, 변경 없음)",
   "finance.label.credited_to": "입금 계좌",
   "finance.label.previous_value": "기존 가치",
   "finance.label.sale_price": "매각 가격",
@@ -1585,5 +1585,6 @@
   "finance.note.manual_rate_far_down": "{name}에 입력하신 시세가 {date}의 마지막 시세보다 {pct}% 낮아요. 숫자가 맞나요? 그렇다면 ‘변경하기’를 눌러 저장하고, 아니면 맞는 시세를 보내 주세요.",
   "finance.tpl.value_origin": "{value} – {origin}, {date} 기준",
   "finance.enum.value_origin.message": "메시지에 기재됨",
-  "finance.enum.value_origin.file": "파일에 따름"
+  "finance.enum.value_origin.file": "파일에 따름",
+  "finance.enum.value_origin.statement": "은행 명세서에 따름"
 }

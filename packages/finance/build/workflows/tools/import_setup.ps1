@@ -8,7 +8,9 @@ function Build-ImportSetup {
     $CRED_POSTGRES = $CRED_FINANCE_RW
     $idFetch = Get-RequiredWorkflowId (Resolve-CoreServiceAlias 'core:fetch_telegram_file' $CoreServiceMap) 'Build-ImportSetup'
     $idHistoric = Get-RequiredWorkflowId 'agent.finance.sub_fetch_historic_price' 'Build-ImportSetup' -Soft
-    $trig = Build-Trigger @('action', 'question_key', 'answer', 'amount')
+    # user_message = Auftrag des Agenten, fest gebunden (import_tool_specs.ps1 USER_VALUE_TOOLS): Stand und Einstand gelten
+    # nur aus der aktuellen Nachricht (finance.fn_setup_answer), sonst fragt der Agent erneut.
+    $trig = Build-Trigger @('action', 'question_key', 'answer', 'amount', 'user_message')
     $S = "`$('Start').first().json"
 
     $ifCancel = Build-If 'Cancel?' @(0, 0) "={{ $S.action === 'cancel' }}" 'true' 'equals' 'boolean'
@@ -53,6 +55,7 @@ function Build-ImportSetup {
             question_key   = "($S.question_key || null)"
             answer         = "($S.answer || null)"
             amount         = "($S.amount || null)"
+            user_message   = "String($S.user_message ?? '')"
             table          = $tableExpr
             historic_price = "(`$('Fetch historic price').isExecuted && `$('Fetch historic price').first().json.ok ? `$('Fetch historic price').first().json.price : null)"
         })

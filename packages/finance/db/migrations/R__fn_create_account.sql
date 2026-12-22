@@ -14,12 +14,14 @@
 --     interest_posting_day_of_month (optional; gesetzt = Arrears-Gutschrift im Folgemonat),
 --     interest_auto_post (optional Override; sonst Vorschlag aus fn_account_interest_defaults = Karten-Wert),
 --     interest_valid_from (optional -> core.fn_today()),
---     Datumsfelder ISO oder relativ ("yesterday", "-3 days"; core.fn_resolve_input_dates, effective = aufgeloest).
+--     Datumsfelder ISO oder relativ ("yesterday", "-3 days"; core.fn_resolve_input_dates, effective = aufgeloest; mit Angebot dazu dessen Stichtag, Karte = Write).
 --     opening_balance_date (optional, nicht in der Zukunft, nur mit opening_balance, nie auf Depots:
 --     Stichtag des Saldos, z. B. das Ende des Kontoauszugs, aus dem ein neues Konto angelegt wird; leer = heute)
 --     fee_amount (optional, positiver Betrag je Abbuchung, Text wie genannt oder Zahl), fee_unit (Pflicht mit Betrag,
 --     day/week/month/year, nie angenommen), fee_interval (optional -> 1), fee_day_of_month (Pflicht bei month/year),
 --     fee_first_date (optional, erster Abbuchungstag; leer = naechster passender Tag ab heute)
+--     chat_id + user_message (opt.): Startstand (nicht 0) aus der Nachricht oder dem Angebot an Kontonummer/Sitzung (Tag aus dem
+--     Angebot, vor dem ersten Write eingeloest), sonst {ok:false, code:'balance_not_stated'|'date_not_stated'} (fn_stated_or_offered).
 --   Gebuehr (Pruefung fn_account_fee_fields): eigene Ausgabe-Zeile (Name aus finance.recurring_name.account_fee bzw. .depot_fee in Owner-Sprache, core.fn_owner_ui_text) vom Konto, beim Depot vom
 --   Verrechnungskonto (Depots buchen nie); Anker fn_schedule_first_occurrence, valid_from fn_recurring_valid_from; das Konto
 --   verweist per fee_recurring_payment_id darauf.
@@ -36,7 +38,7 @@
 --   name mit fuehrendem Listen-Zeichen -> {ok:false, code:'emoji_in_name'}, vor der Namens-Dublette.
 --   Fremdwaehrung: fn_ensure_currency traegt einen fehlenden gueltigen Code in finance.currencies ein.
 --   Rueckgabe: Erfolg -> {ok:true, account_id, interest_added, balance, opening_balance_date, currency, emoji (wirksam), label,
---   effective, card_lines} (currency = abgeleitete Kontowaehrung: genannt, sonst die des Verrechnungskontos, sonst EUR - die
+--   effective, card_lines, value_origin (message|statement|file|NULL), opening_balance_value (Kartenwert, fn_ui_value_origin)} (currency = abgeleitete Kontowaehrung: genannt, sonst die des Verrechnungskontos, sonst EUR - die
 --   Karte liest sie von hier; balance = Post-State nach dem Saldo-Trigger, in derselben Transaktion gelesen;
 --   opening_balance_date = geschriebener Stichtag oder NULL ohne Saldo — die Karte liest ihn aus dem Probelauf;
 --   card_lines = weicher Hinweis "aehnliches Konto vorhanden", kein Block, mit Gebuehr die Zeile finance.hitl.line.account_fee
@@ -87,6 +89,7 @@ DECLARE
     v_fee_first  DATE;
     v_fee_acct   INT;
     v_fee_rp     INT;
+    v_origin     JSONB;   -- fn_stated_or_offered
 BEGIN
     -- relative Datumsangaben ("yesterday", "-3 days") -> ISO; nicht aufloesbar (auch "01.10.2026": ein
     -- DateStyle-abhaengiger Cast machte das still zum 10. Januar) -> {ok:false, code:'invalid_date'}.
@@ -295,6 +298,10 @@ BEGIN
             'reason', 'The account currency (' || v_currency || ') must match the currency of its settlement account ('
                    || (SELECT currency FROM finance.accounts WHERE id = (p->>'settlement_id')::int) || ').');
     END IF;
+    v_origin := finance.fn_stated_or_offered(p, NULLIF(v_opening, 0), v_open_raw::date, jsonb_build_object('account_number', v_number, 'setup_session', true, 'currency', v_currency));
+    IF NOT (v_origin->>'ok')::boolean THEN RETURN v_origin; END IF;
+    v_open_date := COALESCE((v_origin->>'balance_date')::date, v_open_date);
+    IF NOT finance.fn_redeem_offer(v_origin) THEN RETURN finance.fn_offer_replaced(NULL); END IF;   -- vor dem ersten Write
 
     INSERT INTO finance.accounts
         (name, account_type, bank, account_number, settlement_account_id, owner_person_id, currency, status,
@@ -382,8 +389,10 @@ BEGIN
         'currency', v_currency,
         'emoji', finance.fn_account_emoji(v_emoji, v_acct_type),
         'label', finance.fn_account_label(v_emoji, v_acct_type, p->>'name'),
-        'effective', v_dates->'resolved',
+        'effective', (v_dates->'resolved') || CASE WHEN v_origin ? 'offer_id' THEN jsonb_build_object('opening_balance_date', v_open_date) ELSE '{}'::jsonb END,
         'card_lines', COALESCE(v_similar, '[]'::jsonb),
+        'value_origin', v_origin->>'value_origin',
+        'opening_balance_value', finance.fn_ui_value_origin(core.fn_ui_money(COALESCE(v_opening, 0), v_currency), v_origin->>'value_origin', v_open_date),
         'existing_names', v_names->'existing_names', 'similar_names', v_names->'similar'
     ) || CASE WHEN v_fee_rp IS NULL THEN '{}'::jsonb ELSE jsonb_build_object(
         'fee_recurring_payment_id', v_fee_rp, 'fee_account_id', v_fee_acct, 'fee_amount', (v_fee_f->>'amount')::numeric, 'fee_first_date', v_fee_first) END;

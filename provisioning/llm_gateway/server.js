@@ -492,15 +492,21 @@ function sseTap(acc, onError, onToolUse, shape) {
 // Zaehlen aendert die Antwort nicht und laesst die drei Felder weg (halbe Zahlen saehen wie eine echte Form aus), einmal
 // shape_error je Antwort; ebenso ohne Felder bleibt eine JSON-Antwort, die nicht gelesen wurde (kein JSON, JSON ohne Objekt,
 // ueber MAX_USAGE_SCAN). Im Stream heisst fehlendes message_delta stop none. Test: llm_gateway_test (s), Fehlerfaelle (s7).
+// Endet die Antwort mit stop tool_use ohne tool_use-Block, kommt blocks dazu: Zahl der Bloecke je Art aus BLOCK_TYPES, jede andere
+// Art als other (nie ein Wort des Anbieters). Dieselbe Liste kennt Format-UsageShapeRow (scripts/dev/lib/run_outcome_checks.ps1,
+// $script:UsageBlockKinds); llm_gateway_test (s) gleicht beide ab.
 const STOP_REASONS = ['end_turn', 'tool_use', 'max_tokens', 'stop_sequence', 'pause_turn', 'refusal', 'model_context_window_exceeded'];
-function newShape() { return { stop: null, tool_uses: 0, text_idx: new Set(), broken: false, counted: false }; }
+const BLOCK_TYPES = ['thinking', 'redacted_thinking', 'text', 'server_tool_use'];
+function newShape() { return { stop: null, tool_uses: 0, text_idx: new Set(), kinds: {}, broken: false, counted: false }; }
 function shapeBroken(shape) { if (!shape.broken) diag('shape_error'); shape.broken = true; }
 function stopWord(v) { return v === null || v === undefined ? 'none' : (STOP_REASONS.indexOf(v) !== -1 ? v : 'other'); }
+function countKind(shape, type) { const k = BLOCK_TYPES.indexOf(type) !== -1 ? type : 'other'; shape.kinds[k] = (shape.kinds[k] || 0) + 1; }
 function shapeEvent(shape, ev) {
   try {
     if (!ev) return;
     const cb = ev.content_block;
     if (ev.type === 'content_block_start' && cb) {
+      countKind(shape, cb.type);
       if (cb.type === 'tool_use') shape.tool_uses++;
       else if (cb.type === 'text' && String(cb.text || '').trim()) shape.text_idx.add(ev.index);
     } else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta' && String(ev.delta.text || '').trim()) {
@@ -515,6 +521,7 @@ function shapeJson(shape, j) {
   try {
     shape.stop = j.stop_reason;
     (Array.isArray(j.content) ? j.content : []).forEach((b, i) => {
+      countKind(shape, b && b.type);
       if (b && b.type === 'tool_use') shape.tool_uses++;
       else if (b && b.type === 'text' && String(b.text || '').trim()) shape.text_idx.add(i);
     });
@@ -523,7 +530,14 @@ function shapeJson(shape, j) {
 }
 function shapeFields(shape) {
   if (shape.broken) return {};
-  try { return { stop: stopWord(shape.stop), tool_uses: shape.tool_uses, texts: shape.text_idx.size }; }
+  try {
+    const f = { stop: stopWord(shape.stop), tool_uses: shape.tool_uses, texts: shape.text_idx.size };
+    if (f.stop === 'tool_use' && !f.tool_uses) {
+      f.blocks = {};
+      for (const k of BLOCK_TYPES.concat(['other'])) f.blocks[k] = shape.kinds[k] || 0;
+    }
+    return f;
+  }
   catch (e) { shapeBroken(shape); return {}; }
 }
 
@@ -602,8 +616,9 @@ function wantsEmptyRetry(wf, body) {
   const m = wf === EMPTY_RETRY_WF && Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : null;
   return !!m && m.role === 'user' && !(Array.isArray(m.content) && m.content.some((b) => b && b.type === 'tool_result'));
 }
-// true nur bei vollstaendiger Antwort (JSON oder SSE) mit end_turn, die ausser Denk-Bloecken und Leerraum nichts traegt.
-// Unlesbares gilt als nicht leer.
+// true nur bei vollstaendiger Antwort (JSON oder SSE) mit end_turn, die ausser Denk-Bloecken und Leerraum nichts traegt, oder mit
+// tool_use ohne tool_use-Block und ohne Text, gleich welche Block-Arten sonst dabei sind: daraus macht n8n keinen Aufruf und
+// keine Ausgabe, ein Neuversuch verschluckt also nichts. Unlesbares gilt als nicht leer.
 function isEmptyReply(buf, isSse) {
   try {
     let stop = null;
@@ -622,8 +637,9 @@ function isEmptyReply(buf, isSse) {
       stop = j.stop_reason;
       blocks = j.content;
     }
-    return stop === 'end_turn' && blocks.every((b) => b.type === 'thinking' || b.type === 'redacted_thinking'
-      || (b.type === 'text' && !String(b.text || '').trim()));
+    const blankText = (b) => b.type === 'text' && !String(b.text || '').trim();
+    if (stop === 'tool_use') return blocks.every((b) => b.type !== 'tool_use' && (b.type !== 'text' || blankText(b)));
+    return stop === 'end_turn' && blocks.every((b) => b.type === 'thinking' || b.type === 'redacted_thinking' || blankText(b));
   } catch (e) { return false; }
 }
 

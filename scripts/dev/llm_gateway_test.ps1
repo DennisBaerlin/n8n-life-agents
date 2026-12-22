@@ -501,6 +501,10 @@ try {
         if ($q.Status -ne '200' -or $q.Upstream -ne 2 -or $q.Usage -ne 2 -or $q.Retries -ne 1 -or $q.Json.content[0].text -ne 'done') { $okAll = $false; Write-Host "  einmal$kind : $(Get-QInfo $q)" }
     }
     if ($okAll) { Pass 'einmal leer (nichts / Leerraum / nur Denk-Block) -> zweite Antwort, 2 Aufrufe, 2 Messzeilen' } else { Fail 'einmal leer: siehe oben' }
+    # Klasse C2: stop_reason tool_use, aber kein tool_use-Block und kein Text; n8n beendet den Agenten dann ohne Ausgabe.
+    $q = Send-Q 'q1c __mock_empty_once_tooluse__'
+    if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Usage -eq 2 -and $q.Retries -eq 1 -and $q.Json.content[0].text -eq 'done') { Pass 'einmal tool_use ohne Werkzeug-Block -> zweite Antwort, 2 Aufrufe, 2 Messzeilen' }
+    else { Fail "einmal tool_use ohne Werkzeug-Block: $(Get-QInfo $q)" }
     $q = Send-Q 'q2 __mock_empty_always__'
     $q2 = Send-Q 'q3 __mock_empty_always_thinking__'
     if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Retries -eq 1 -and @($q.Json.content).Count -eq 0 -and

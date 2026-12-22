@@ -4,7 +4,8 @@
 # $routeTool, $tool1, $Canary, $UsageDir).
 # (s) Form der Antwort in der usage-Zeile (provisioning/llm_gateway/server.js, Abschnitt Form der Antwort): stop (feste Liste, sonst other, fehlend
 # none), tool_uses, texts (Textbloecke mit mehr als Leerraum); nur bei angebotenen Werkzeugen, nie ein Inhalt. (s7): ein Fehler beim
-# Zaehlen oder eine unlesbare Antwort laesst die Antwort unveraendert und die Form-Felder weg.
+# Zaehlen oder eine unlesbare Antwort laesst die Antwort unveraendert und die Form-Felder weg. (s8) Feld blocks bei tool_use ohne
+# Werkzeug-Block, (s9) Neuversuch fuer diese Form (Fortsetzung von (q), Send-Q), (s10) Liste der Block-Arten an beiden Orten gleich.
 
 Write-Host '  (s) Form der Antwort -> stop, tool_uses, texts in der usage-Zeile'
 function Send-S([string]$Text, $Tools = @($tool1), [switch]$Stream) {
@@ -69,3 +70,43 @@ foreach ($v in @(@('JSON', 'poison', $false, 1), @('Stream', 'poison', $true, 1)
     if ($sameBody -and $cleanRow -and $diagN -eq $wantDiag) { Pass "(s7) $label -> Antwort byte-gleich wie direkt, usage-Zeile ohne Form-Felder, shape_error ${diagN}x" }
     else { Fail "(s7) ${label}: Antwort gleich=$sameBody ($($direct.Status)/$($via.Status)), Zeilen=$($rows.Count) $(Get-SShape ([pscustomobject]@{ Status = $via.Status; Rows = $rows })), shape_error ${diagN}x statt ${wantDiag}x" }
 }
+
+# (s8) blocks: Zahl je Block-Art (feste Liste, sonst other) nur bei tool_use ohne Werkzeug-Block; die erfundene Art der Attrappe
+# (_tooluse_other) zaehlt als other, ihr Name steht nie in usage.jsonl.
+function Get-SBlocks($s) { @($s.Rows | ForEach-Object { $b = $_.blocks; if ($null -eq $b) { 'none' } else { (@($b.PSObject.Properties | ForEach-Object { "$($_.Name):$($_.Value)" }) -join ',') } }) -join ' ' }
+$think1 = 'thinking:1,redacted_thinking:0,text:0,server_tool_use:0,other:0'
+$other1 = 'thinking:1,redacted_thinking:0,text:0,server_tool_use:0,other:1'
+$s8a = Send-S '__mock_empty_always_tooluse__'
+$s8b = Send-S '__mock_empty_always_tooluse_other__'
+$s8c = Send-S '__mock_empty_always_tooluse_other__' -Stream
+if ((Test-SShape $s8a @('tool_use/0/0', 'tool_use/0/0')) -and (Get-SBlocks $s8a) -ceq "$think1 $think1" -and
+    (Get-SBlocks $s8b) -ceq "$other1 $other1" -and (Get-SBlocks $s8c) -ceq "$other1 $other1") { Pass '(s8) tool_use ohne Werkzeug-Block -> blocks je Art, erfundene Art als other (JSON und Stream)' }
+else { Fail "(s8) blocks: $(Get-SShape $s8a) [$(Get-SBlocks $s8a)] / [$(Get-SBlocks $s8b)] / Stream [$(Get-SBlocks $s8c)]" }
+if ((Get-SBlocks $s1) -ceq 'none' -and (Get-SBlocks $s2) -ceq 'none' -and (Get-SBlocks $s3) -ceq 'none none') { Pass '(s8) Text, Aufruf und end_turn ohne Inhalt -> kein Feld blocks' }
+else { Fail "(s8) blocks zu viel: [$(Get-SBlocks $s1)] / [$(Get-SBlocks $s2)] / [$(Get-SBlocks $s3)]" }
+$ub = @((Invoke-InU $Units.gw @('cat', "$UsageDir/usage.jsonl")).Output | Where-Object { $_ -match '"blocks"' })
+$kindsOk = @('thinking', 'redacted_thinking', 'text', 'server_tool_use', 'other')
+$badB = @($ub | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { @($_.blocks.PSObject.Properties | Where-Object { $_.Name -cnotin $kindsOk -or $_.Value -isnot [long] }).Count })
+if ($ub.Count -ge 6 -and $badB.Count -eq 0 -and @($ub | Where-Object { $_ -match 'CANARY|mock_future_block' }).Count -eq 0) { Pass "(s8) usage.jsonl: $($ub.Count) Zeilen mit blocks, nur Listen-Arten und Zahlen, kein Inhalt und keine fremde Art" }
+else { Fail "(s8) usage.jsonl: $($ub.Count) Zeilen mit blocks, $($badB.Count) mit fremdem Schluessel oder Wert" }
+
+# (s9) Neuversuch bei tool_use ohne Werkzeug-Block und ohne Text, gleich welche Block-Arten dabei sind; mit Text kein Neuversuch.
+$q = Send-Q 's9a __mock_empty_always_tooluse__'
+$okA = $q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Retries -eq 1 -and $q.Json.stop_reason -ceq 'tool_use' -and @($q.Json.content).Count -eq 1 -and $q.Json.content[0].type -ceq 'thinking'
+if ($okA) { Pass '(s9) bleibt tool_use ohne Werkzeug-Block -> genau ein Neuversuch, zweite Antwort unveraendert' } else { Fail "(s9) always_tooluse: $(Get-QInfo $q)" }
+$q = Send-Q 's9b __mock_empty_once_tooluse_other__'
+if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Retries -eq 1 -and $q.Json.content[0].text -eq 'done') { Pass '(s9) tool_use mit erfundener Block-Art ohne Werkzeug-Block -> ein Neuversuch' }
+else { Fail "(s9) tooluse_other: $(Get-QInfo $q)" }
+$q = Send-Q 's9c __mock_empty_always_tooluse_text__'
+if ($q.Status -eq '200' -and $q.Upstream -eq 1 -and $q.Retries -eq 0 -and $q.Json.content[0].text -ceq 'Ich schaue nach.') { Pass '(s9) tool_use mit Text -> kein Neuversuch' }
+else { Fail "(s9) tooluse_text: $(Get-QInfo $q)" }
+$q = Send-Q 's9d __mock_empty_once_tooluse__' -Stream
+if ($q.Status -eq '200' -and $q.Upstream -eq 2 -and $q.Retries -eq 1 -and $q.Body -match 'text_delta' -and [regex]::Matches($q.Body, 'event: message_start').Count -eq 1) { Pass '(s9) Streaming tool_use ohne Werkzeug-Block -> nur die zweite Antwort kommt an' }
+else { Fail "(s9) Streaming: $(Get-QInfo $q)" }
+
+# (s10) BLOCK_TYPES (server.js) plus other ist genau $script:UsageBlockKinds (run_outcome_checks.ps1), gleiche Reihenfolge.
+$gwKinds = @(& $listOf 'BLOCK_TYPES') + @('other')
+$roc = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'scripts/dev/lib/run_outcome_checks.ps1'))
+$psKinds = @([regex]::Matches([regex]::Match($roc, '\$script:UsageBlockKinds = @\(([^)]*)\)').Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
+if ($gwKinds.Count -ge 2 -and ($gwKinds -join ',') -ceq ($psKinds -join ',')) { Pass "(s10) Liste der Block-Arten gleich in Gateway und Aufzeichnung ($($gwKinds -join ','))" }
+else { Fail "(s10) Block-Arten: Gateway $($gwKinds -join ',') / run_outcome_checks $($psKinds -join ',')" }

@@ -377,7 +377,7 @@ function Get-SprintCaseSuites([string]$Top, [string]$File) { $caseAst = { param(
                 if ($caseNamed.Count -and (Test-CiGlob $caseMain $caseNamed)) { $caseRow.Suite } }); return @{ Need = $caseNeed; Read = @($caseSrc | Select-Object -Unique) } }
     $caseNeed = @($caseRows | Where-Object { $_.Script -ceq $File } | ForEach-Object { $_.Suite }); if ($caseNeed.Count) { return @{ Need = $caseNeed; Read = $caseSrc } }
     $caseSrc += 'scripts/db_test.ps1'; $caseDb = & $caseAst $caseSrc[-1]; $caseDir = @((& $caseAsg $caseDb '$testDir').FindAll({ param($a) $a -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true))[-1].Value -replace '\\', '/'
-    $caseFilter = @($caseDb.ParamBlock.Parameters | Where-Object { "$($_.Name)" -ceq '$Filter' } | ForEach-Object { $_.DefaultValue.SafeGetValue() }); return @{ Need = @(if ($File.StartsWith("$caseDir/", [StringComparison]::Ordinal) -and @($caseFilter | Where-Object { (Split-Path $File -Leaf) -like $_ }).Count) { 'db' }); Read = $caseSrc }
+    $caseFilter = @($caseDb.ParamBlock.Parameters | Where-Object { "$($_.Name)" -ceq '$Filter' } | ForEach-Object { $_.DefaultValue.SafeGetValue() }); return @{ Need = @(if ($File.StartsWith("$caseDir/", [StringComparison]::Ordinal) -and @($caseFilter | Where-Object { (Split-Path $File -Leaf) -clike $_ }).Count) { 'db' }); Read = $caseSrc }
 }
 
 # Der Satz steht oeffentlich im Text der Anfrage: eine Zeile, ohne | (Trenner im Ablauf von sprint_merge.ps1), hoechstens 200 Zeichen.
@@ -395,8 +395,8 @@ function Save-SprintRepro([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
 
 # Beleg "Fall gelaufen" zu Testdateien der Art test-case, auch ein roter (rot vor gruen der Nachstellung). -Run startet das Skript im sauberen
 # Arbeitsordner, erst wenn der Hook des Owner-Fensters den Befehl samt RunArgs erlaubt (-HookPath nur fuer den Test). -GitHubRun liest Lauf und Jobs
-# ohne Anmeldung; Ablaeufe im Zweig unveraendert, sonst braechte der Zweig seinen eigenen Beweis mit. Fuhr kein nicht uebersprungener Job die Suiten jeder
-# Datei (Get-SprintCaseSuites), wird abgelehnt statt rot festgehalten: Ein roter Beleg zaehlte fuer rot vor gruen.
+# ohne Anmeldung; Ablaeufe im Zweig unveraendert, sonst braechte der Zweig seinen eigenen Beweis mit. Fuhr kein gruener oder roter Job die Suiten jeder
+# Datei (Get-SprintCaseSuites; abgebrochen zaehlt nicht), wird abgelehnt statt rot festgehalten: Ein roter Beleg zaehlte fuer rot vor gruen.
 function Save-SprintTestRun {
     param([string]$MainRoot, [string]$Sprint, [string]$Paket, [string[]]$TestFiles, [string]$RepoDir, [string]$Run, [string[]]$RunArgs,
         [string]$GitHubRun, [string]$HookPath, [scriptblock]$Rest, [string]$Slug)
@@ -427,9 +427,9 @@ function Save-SprintTestRun {
         $j = Invoke-GitHubPublicAll "actions/runs/$GitHubRun/jobs" -Slug $Slug -Rest $Rest
         if (-not $j.Ok) { throw "Jobs des Laufs $GitHubRun nicht lesbar ($($j.Reason)); nichts festgehalten." }
         $red = @($j.Data | Where-Object { "$($_.conclusion)" -cin $SprintRunRedJobs } | ForEach-Object { "$($_.name)" }); $ran = @($j.Data | Where-Object { "$($_.conclusion)" -ceq 'success' }).Count
-        $jobs = @($j.Data | Where-Object { "$($_.conclusion)" -cne 'skipped' } | ForEach-Object { "$($_.name)" }); $suites = @($jobs | ForEach-Object { if ($_ -cmatch '^suite-compose \((.+)\)\z') { $Matches[1].Split(',').Trim() } })
+        $jobs = @($j.Data | Where-Object { "$($_.conclusion)" -cin 'success', 'failure' } | ForEach-Object { "$($_.name)" }); $suites = @($jobs | ForEach-Object { if ($_ -cmatch '^suite-compose \((.+)\)\z') { $Matches[1].Split(',').Trim() } })
         $c = @(foreach ($f in $files) { $s = Get-SprintCaseSuites $top $f; if (-not $s.Need.Count) { throw "Keine Suite von free-gates fährt $f; über -Run festhalten. Nichts festgehalten." }; [pscustomobject]@{ File = $f; Read = $s.Read; Lack = @($s.Need | Where-Object { if ($_ -ceq '*') { -not $suites.Count } elseif ($_ -ceq 'db') { $jobs -cnotcontains 'db' } else { $suites -cnotcontains $_ } }) } })
-        $moved = @(Get-SprintChanged $top $stand $head | Where-Object { $_.Path -cin @($c.Read) } | ForEach-Object { $_.Path }); if ($moved.Count) { throw "Nach dem Lauf $GitHubRun ändert der Zweig, woraus die Suiten folgen ($($moved -join ', ')); den Lauf auf dem Kopf wiederholen oder über -Run festhalten. Nichts festgehalten." }
+        $moved = @(@(Get-SprintChanged $top $stand $head | ForEach-Object { $_.Path }) + @(Invoke-SprintGit $top (@('status', '--porcelain', '--') + @($c.Read)) | ForEach-Object { "$_".Substring(3) }) | Where-Object { $_ -cin @($c.Read) } | Select-Object -Unique); if ($moved.Count) { throw "Nach dem Lauf $GitHubRun ändern Zweig oder Arbeitsordner, woraus die Suiten folgen ($($moved -join ', ')); den Lauf auf dem Kopf wiederholen oder über -Run festhalten. Nichts festgehalten." }
         $lack = @($c | Where-Object { $_.Lack.Count } | ForEach-Object { "$($_.File) ($(@($_.Lack -replace '^\*$', 'irgendeine Suite') -join ', '))" }); if ($lack.Count) { throw "Lauf $GitHubRun fuhr nicht jede Suite der Fall-Datei: $($lack -join '; '); nichts festgehalten." }
         $obj += [ordered]@{ where = 'github'; run_id = [long]$GitHubRun; workflow = "$($r.Data.name)"; conclusion = "$($r.Data.conclusion)"; ok = ("$($r.Data.conclusion)" -ceq 'success' -and -not $red.Count -and $ran -gt 0)
             red_jobs = $red; skipped_jobs = @($j.Data | Where-Object { "$($_.conclusion)" -ceq 'skipped' } | ForEach-Object { "$($_.name)" }) }

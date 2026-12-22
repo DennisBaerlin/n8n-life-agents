@@ -517,9 +517,15 @@ try {
     Assert-That (-not $redSuite.ok -and @($redSuite.red_jobs) -ceq 'suite-compose (conversation_2)') 'github_rote_suite_roter_beleg'
     Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Files @($DbCase) -Jobs (New-Jobs @('suite-compose (infra)') @('db')) } 'fuhr nicht jede Suite der Fall-Datei: .*\(db\)' 'github_db_uebersprungen_kein_beleg'
     Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Jobs $JobsConv -Files @('tests/agent/cross/judge_labels.json') } 'Keine Suite von free-gates fährt tests/agent/cross/judge_labels\.json' 'github_datei_ohne_suite_abgelehnt'
+    $cancelled = @(New-Jobs @('db', 'suite-compose (conversation_1)')) + @(@{ name = 'suite-compose (conversation_2)'; conclusion = 'cancelled' })
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Conclusion 'cancelled' -Jobs $cancelled -Files @($Import) } 'fuhr nicht jede Suite der Fall-Datei: .*\(conversation_2\)' 'github_abgebrochene_suite_kein_beleg'
+    # Linux-Runner: der Filter von db_test (test_*.sql) unterscheidet Gross- und Kleinschreibung.
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Files @('tests/db/x/Test_y.sql') } 'Keine Suite von free-gates fährt tests/db/x/Test_y\.sql' 'github_db_filter_mit_schreibweise'  # lint-ignore: erfundener Pfad
     $n = @(Get-Runs 'su').Count
-    [IO.File]::AppendAllText((Join-Path $wt 'scripts/dev/run_free_gates.ps1'), "# geaendert`n", $Utf8); Invoke-SandboxGit @('commit', '-qam', 'tabelle geaendert') -Dir $wt
-    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Jobs $JobsConv -Files @($Import) } 'ändert der Zweig, woraus die Suiten folgen \(scripts/dev/run_free_gates\.ps1\)' 'github_ableitung_nach_dem_lauf_geaendert'
+    [IO.File]::AppendAllText((Join-Path $wt 'scripts/dev/run_free_gates.ps1'), "# geaendert`n", $Utf8)
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Jobs $JobsConv -Files @($Import) } 'ändern Zweig oder Arbeitsordner, woraus die Suiten folgen \(scripts/dev/run_free_gates\.ps1\)' 'github_ableitung_im_arbeitsordner_geaendert'
+    Invoke-SandboxGit @('commit', '-qam', 'tabelle geaendert') -Dir $wt
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Jobs $JobsConv -Files @($Import) } 'ändern Zweig oder Arbeitsordner, woraus die Suiten folgen \(scripts/dev/run_free_gates\.ps1\)' 'github_ableitung_nach_dem_lauf_geaendert'
     Assert-That (@(Get-Runs 'su').Count -eq $n -and $n -eq 4) 'github_abgelehnte_laeufe_nicht_festgehalten'
 
     # Brief vor der Regel (Form 2): Punkte OK mit Vermerk; geloeschte Testdatei braucht keinen Beleg.

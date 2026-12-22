@@ -631,7 +631,20 @@ BEGIN
   SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = (r->>'batch_id')::uuid AND row_no = 1;
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR v_p ? 'opening_balance_date' OR v_p->>'opening_balance_origin' IS DISTINCT FROM 'message' THEN
     RAISE EXCEPTION 'FAIL import balance day [W16 Tag einer anderen Zeile]: % / %', r, v_p; END IF;
-  RAISE NOTICE 'PASS import balance day [W11-W16 anderer Tag, Stand 0, Herkunft vom Modell, Tag-Form, neue Zeile aus dem Angebot, Sammel-Text]';
+  -- W17 Nachricht nennt Betrag und Drucktag, das Modell schickt keinen Tag, Angebot gleich -> Tag des Angebots, eingeloest
+  r := finance.fn_import_stage(jsonb_build_object('source', 'vision', 'rows', jsonb_build_array(
+    jsonb_build_object('entity_type', 'account', 'name', '__test_impw Depot17', 'account_type', 'stocks_depot', 'settlement_account', '__test_impw Cash17'))));
+  v_b2 := (r->>'batch_id')::uuid;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', v_chat, 'batch_id', v_b2, 'amount', 77.25, 'balance_date', v_d::text, 'origin', 'file'));
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'batch_id', v_b2, 'chat_id', v_chat,
+    'user_message', 'Cash17 stand am ' || to_char(v_d, 'DD.MM.YYYY') || ' bei 77,25 Euro.',
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'account', 'name', '__test_impw Cash17', 'account_type', 'cash', 'opening_balance', 77.25))));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b2 AND payload->>'name' = '__test_impw Cash17';
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR v_p->>'opening_balance_date' IS DISTINCT FROM v_d::text
+     OR v_p->>'opening_balance_origin' IS DISTINCT FROM 'file'
+     OR EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND payload->>'batch_id' = v_b2::text) THEN
+    RAISE EXCEPTION 'FAIL import balance day [W17 Betrag und Drucktag genannt, Tag fehlt in der Zeile]: % / %', r, v_p; END IF;
+  RAISE NOTICE 'PASS import balance day [W11-W17 anderer Tag, Stand 0, Herkunft vom Modell, Tag-Form, neue Zeile aus dem Angebot, Sammel-Text, Drucktag genannt]';
 END $$;
 
 -- Angebot am Verrechnungskonto (Bindung account_id, Abgleich nach der Uebersicht) ueberlebt eine abgelehnte Import-Karte und

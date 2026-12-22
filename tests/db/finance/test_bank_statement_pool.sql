@@ -47,7 +47,9 @@ BEGIN
               jsonb_build_object('id', v_ga, 'name', '__t_pl_gga__', 'label', (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_ga)),
               jsonb_build_object('id', v_gb, 'name', '__t_pl_ggb__', 'label', (SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_gb)))
        OR position((SELECT finance.fn_account_label(emoji, account_type, name) FROM finance.accounts WHERE id = v_ga) IN v_res->>'reason') = 0
-       OR (v_res->>'amount')::numeric <> -50 OR (v_res->>'date')::date <> ps + 7 THEN
+       OR (v_res->>'amount')::numeric <> -50 OR (v_res->>'date')::date <> ps + 7
+       -- gedruckter Stand: keine Bitte um den aktuellen Stand (die gilt nur fuer einen Export ohne eigenen Stand)
+       OR v_res->>'reason' LIKE '%same question%' THEN
         RAISE EXCEPTION 'FAIL [P1 transfer_choice_required]: %', v_res;
     END IF;
     -- Name passt zu keinem der beiden -> erneut fragen (nie still in den Rest)

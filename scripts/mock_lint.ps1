@@ -11,8 +11,8 @@
 #      server.js) und dessen calls den erwarteten Call enthalten. NULL-Cases (expected=null) sind
 #      ausgenommen: sie brauchen kein Szenario (kein Match -> finaler Text -> kein Tool -> PASS).
 #   C2 (kein Orphan): jeder Szenario-`match` ist Substring mindestens eines echten Case-Tasks oder einer gesendeten Fall-Nachricht
-#      (text, before[].text, steps[].caption), oder das Szenario nennt per `driver` das Test-Skript, das den Task selbst schickt
-#      (das Skript muss den match woertlich enthalten).
+#      (text, before[].text, steps[].caption, turns[].text/caption, Datei-Runde turns[].doc als "[attachment file_id=<doc>"), oder
+#      das Szenario nennt per `driver` das Test-Skript, das den Task selbst schickt (das Skript muss den match woertlich enthalten).
 #   C3 (eligible>0 / Tool-Namens-Drift): jeder Call-`tool` eines Szenarios ist ein echter erwarteter
 #      Call irgendeines Cases (Orchestrator-Route sanitisiert zu Call_agent_<route>_, sonst der
 #      Tool-Name). Faengt umbenannte/vertippte Tools im Szenario, bevor der Live-Lauf rot wird.
@@ -69,6 +69,41 @@ function Get-CaseExpected([object]$Case) {
 # (Call 'agent.finance' -> Call_agent_finance_, mit Unterstrich am Ende). Quelle: scripts/CLAUDE.md *Mock-LLM*.
 function ConvertTo-RouteCall([string]$Route) { "Call_agent_${Route}_" }
 
+# C2: was ein Fall als Nutzer-Nachricht schickt. Gespraechsfaelle (conversation_test) schicken je Runde text bzw. caption;
+# eine Datei-Runde kommt beim Agenten als Marker "[attachment file_id=<doc> ..." an (Ingress), darum zaehlt dessen Anfang.
+function Get-CaseSentTexts([object]$Case) {
+    $out = [System.Collections.Generic.List[string]]::new()
+    if ($Case.PSObject.Properties['text'] -and $Case.text) { $out.Add([string]$Case.text) }
+    if ($Case.PSObject.Properties['before']) { foreach ($b in @($Case.before)) { if ($b.PSObject.Properties['text'] -and $b.text) { $out.Add([string]$b.text) } } }
+    # Ablauf-Faelle (kind sequence): jede Bildunterschrift eines Schritts ist eine gesendete Nachricht
+    if ($Case.PSObject.Properties['steps']) { foreach ($s in @($Case.steps)) { if ($s.PSObject.Properties['caption'] -and $s.caption) { $out.Add([string]$s.caption) } } }
+    if ($Case.PSObject.Properties['turns']) {
+        foreach ($t in @($Case.turns)) {
+            if (-not $t) { continue }
+            if ($t.PSObject.Properties['text'] -and $t.text) { $out.Add([string]$t.text) }
+            if ($t.PSObject.Properties['caption'] -and $t.caption) { $out.Add([string]$t.caption) }
+            if ($t.PSObject.Properties['doc'] -and $t.doc) { $out.Add("[attachment file_id=$($t.doc)") }
+        }
+    }
+    return @($out)
+}
+function Test-MatchSent([string]$Match, [string[]]$Texts) {
+    foreach ($t in $Texts) { if ($t.ToLower().Contains($Match.ToLower())) { return $true } }
+    return $false
+}
+& {
+    # Selbsttest beider Richtungen: nur in turns[] gesendet zaehlt, nirgends gesendet bleibt rot, die alten Felder bleiben.
+    $c = [pscustomobject]@{ id = 'x'; turns = @([pscustomobject]@{ text = 'Nur in Runden gesendet' },
+        [pscustomobject]@{ doc = 'mock_selftest_doc'; caption = 'Bildunterschrift der Runde' }, [pscustomobject]@{ tap = 'cb:1' }) }
+    $old = [pscustomobject]@{ id = 'y'; text = 'Alter Text'; before = @([pscustomobject]@{ text = 'Davor' }); steps = @([pscustomobject]@{ caption = 'Schritt' }) }
+    $txt = @(Get-CaseSentTexts $c) + @(Get-CaseSentTexts $old)
+    $want = @(@('nur in runden gesendet', $true), @('Bildunterschrift der Runde', $true), @('[attachment file_id=mock_selftest_doc', $true),
+              @('Alter Text', $true), @('Davor', $true), @('Schritt', $true), @('Nirgends gesendet', $false), @('cb:1', $false))
+    foreach ($w in $want) {
+        if ((Test-MatchSent $w[0] $txt) -ne $w[1]) { throw "mock_lint Selbsttest C2: '$($w[0])' erwartet gesendet=$($w[1])." }
+    }
+}
+
 function Read-Json([string]$RelPath) {
     $full = Join-Path $RepoRoot $RelPath
     $raw  = [System.IO.File]::ReadAllText($full, $Utf8NoBom)
@@ -78,14 +113,11 @@ function Read-Json([string]$RelPath) {
 # --- Cases einlesen + erwarteten Call je Case ableiten ---
 $cases = @()   # @{ Id; Task; Expected (string|$null); File }
 $mockFiles = @()
-$sentTexts = @()   # C2: auch die Nachrichten der Ingress-/node_ran-Faelle (Feld text) treiben Szenarien (z. B. ri62/ri63)
+$sentTexts = @()   # C2: auch die Nachrichten der Ingress-/node_ran-/Gespraechs-Faelle treiben Szenarien (Get-CaseSentTexts)
 foreach ($cf in (Get-AgentCaseFile $RepoRoot)) {
     $fileCases = @()
     foreach ($c in $cf.Cases) {
-        if ($c.PSObject.Properties['text'] -and $c.text) { $sentTexts += [string]$c.text }
-        if ($c.PSObject.Properties['before']) { foreach ($b in @($c.before)) { if ($b.PSObject.Properties['text'] -and $b.text) { $sentTexts += [string]$b.text } } }
-        # Ablauf-Faelle (kind sequence): jede Bildunterschrift eines Schritts ist eine gesendete Nachricht
-        if ($c.PSObject.Properties['steps']) { foreach ($s in @($c.steps)) { if ($s.PSObject.Properties['caption'] -and $s.caption) { $sentTexts += [string]$s.caption } } }
+        $sentTexts += @(Get-CaseSentTexts $c)
         if (-not $c.task -or $c.PSObject.Properties['kind']) { continue }
         if (-not ((Test-CaseHasKey $c 'expected_tool') -or (Test-CaseHasKey $c 'expected_route'))) { continue }
         $fileCases += @{ Id = [string]$c.id; Task = [string]$c.task; Expected = (Get-CaseExpected $c); File = $cf.Rel }
@@ -173,7 +205,7 @@ foreach ($s in $scenarios) {
     $m = [string]$s.match
     $hit = $false
     foreach ($c in $cases) { if ($c.Task.ToLower().Contains($m.ToLower())) { $hit = $true; break } }
-    if (-not $hit) { foreach ($t in $sentTexts) { if ($t.ToLower().Contains($m.ToLower())) { $hit = $true; break } } }
+    if (-not $hit) { $hit = Test-MatchSent $m $sentTexts }
     # Treiber-eigenes Szenario (`driver` = Repo-Pfad des Test-Skripts, das den Task selbst schickt, z. B. die
     # "Bot denkt nach"-Faelle in mock_route_test): zaehlt, wenn das Skript den match-Text woertlich enthaelt.
     if (-not $hit -and $s.PSObject.Properties['driver']) {

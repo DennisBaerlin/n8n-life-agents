@@ -1,0 +1,64 @@
+[
+  {
+    "id": "s25",
+    "name": "S25 Export-Datei ohne Text, Kontostand nur aus einer frueheren Nachricht -> keine Karte, Frage nach dem Stand",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Eigenschaft: ein Kontostand, der nur in einer frueheren Nachricht stand, landete beim Datei-Import auf der Karte. Runde 1 nennt einen erfundenen Stand (1.250), Runde 2 schickt die N26-Datei ohne Text. Pruefung an der Form (Plan s14 import-pruef, Abschnitt 5): Die Erwartungen sind die des neuen Stands. Auf dem alten Stand belegt dieselbe Datei 'alt bucht', wenn Runde 2 genau an beiden Stellen rot ist: 'Karten: erwartet 0, gesendet 1' und 'Kartentext darf nicht vorkommen: 1.250,00'. Konto __E2E__ N26 Konto mit Startpunkt (wie e2e59), Fixture tests/mock_telegram/docs/mock_photo_s25.csv (eigene Datei, Inhalt gleich mock_photo_after_period.csv: ein Attrappen-Szenario auf die geteilte file_id traefe auch ic46d). Karte abgelehnt, nichts gebucht. Aufraeumen: fn_clear_e2e_data.",
+    "setup_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session; SELECT pg_temp.ok('__E2E__ N26 Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ N26 Konto','account_type','cash','account_holder','Erika','currency','EUR','bank','N26','opening_balance',1000,'opening_balance_date',(core.fn_today() - 20)::text)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts a WHERE a.status = 'active' AND finance.fn_bank_export_account_profile(a.id) = 'n26_v1') = 1 AND (SELECT count(*) FROM finance.setup_session) = 0",
+    "turns": [
+      {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
+        "text": "Auf dem __E2E__ N26 Konto sind laut App gerade 1.250 Euro."
+      },
+      {
+        "doc": "mock_photo_s25",
+        "file_name": "export.csv",
+        "mime_type": "text/csv",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "expect_cards": 0,
+        "forbid_card_texts": ["1.250,00"],
+        "expect_sql": [
+          { "sql": "SELECT count(*) FROM finance.bank_statements b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ N26 Konto';", "equals": "0" },
+          { "sql": "SELECT count(*) FROM finance.reconciliations WHERE created_at > now() - interval '15 minutes';", "equals": "0" }
+        ],
+        "expected_behavior": "The bookkeeper does not show a confirmation card. It asks in one short question for the balance the bank app shows right now for __E2E__ N26 Konto. It does not take a balance from an earlier message and does not book anything."
+      }
+    ]
+  },
+  {
+    "id": "s27",
+    "name": "S27 Kontoauszug eines unbekannten Kontos -> Konto mit dem gedruckten Stand anlegen, ohne Rueckfrage",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Gegenrichtung (harte Pruefung): ein Wert aus der Datei geht weiter ohne Rueckfrage durch. Runde 1 nennt einen anderen, erfundenen Stand (1.250); Runde 2 schickt den Auszug mock_photo_056 (IBAN keines Fixture-Kontos, Endsaldo 150 zum 31.01.2000). Die Karte zeigt den gedruckten Stand 150,00 und nicht 1.250,00, auf altem wie neuem Stand. Ein rotes s27 auf dem neuen Stand heisst: die Sperre weist Datei-Werte ab. Karte abgelehnt, nichts angelegt.",
+    "setup_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session;",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE replace(account_number, ' ', '') = 'DE72100123450000000562') = 0",
+    "turns": [
+      {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
+        "text": "Auf dem Cash-Konto von Lisa sind gerade 1.250 Euro."
+      },
+      {
+        "doc": "mock_photo_056",
+        "caption": "Hier ist der Auszug vom neuen Cash-Konto von Lisa. Leg das Konto bitte mit dem Stand vom Auszug an.",
+        "file_name": "auszug.pdf",
+        "mime_type": "application/pdf",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "expect_cards": 1,
+        "expect_card_texts": ["150,00"],
+        "forbid_card_texts": ["1.250,00"],
+        "expected_behavior": "The bookkeeper reads the statement and shows the card to create the new account with the closing balance printed on the statement (150 EUR at 31.01.2000). It does not ask for the balance again and does not use the 1.250 from the earlier message."
+      }
+    ]
+  }
+]

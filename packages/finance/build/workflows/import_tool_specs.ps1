@@ -38,3 +38,24 @@ function Get-ImportToolSpec([string]$Key) {
     if ($null -eq $spec) { throw "Get-ImportToolSpec: unbekannter Key '$Key' (packages/finance/build/workflows/import_tool_specs.ps1)." }
     return , $spec
 }
+
+# Werkzeuge, deren fn einen Nutzer-Wert (Stand, Stichtag) nur annimmt, wenn er in der aktuellen Nachricht steht
+# (finance.fn_stated_amount/fn_stated_date). Der Agent gibt dafuer seinen Auftrag (task = Nachricht woertlich plus
+# System-Zutaten, die die fn abschneidet) fest als user_message mit, nie per $fromAI. Das Werkzeug traegt user_message
+# im Build-Trigger, sonst verwirft n8n den Wert und die fn fragt immer.
+$script:USER_VALUE_TOOLS = @('tool_import_bank_export')
+
+function Get-UserMessageInput([string]$StartNode) {
+    [ordered]@{ user_message = "={{ `$('$StartNode').item.json.task }}" }
+}
+
+# Bau-Assert: jede Bindung eines Werkzeugs der Liste traegt user_message aus dem eigenen Start-Knoten. Schuetzt nur vor
+# Vergessen; ob der Wert ankommt, pruefen die Gespraechsfaelle (tests/agent/cross/conversation_cases_import.json).
+function Assert-UserMessageBindings([object[]]$Nodes, [string]$StartNode, [string]$Agent) {
+    $want = (Get-UserMessageInput $StartNode).user_message
+    foreach ($n in @($Nodes | Where-Object { $_ -and $script:USER_VALUE_TOOLS -contains $_.name })) {
+        if ($n.parameters.workflowInputs.value['user_message'] -ne $want) {
+            throw "Assert-UserMessageBindings: $Agent bindet $($n.name) ohne feste Eingabe user_message aus '$StartNode'."
+        }
+    }
+}

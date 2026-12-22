@@ -78,6 +78,12 @@ BEGIN
        OR (v_prep->>'opening_balance')::numeric <> 100 OR (v_prep->>'closing_balance')::numeric <> 457.88 THEN
         RAISE EXCEPTION 'FAIL [P2 gedruckter Kopf aus der Datei]: %', v_prep;
     END IF;
+    -- Herkunft: gedruckter Endstand laut Datei zum gedruckten Ende
+    IF v_prep->>'value_origin' IS DISTINCT FROM 'file' OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c
+           WHERE c->>'label' = 'finance.label.statement_closing' AND c#>>'{params,origin,value}' = 'finance.enum.value_origin.file'
+             AND (c#>>'{params,value,value}')::numeric = 457.88 AND (c#>>'{params,date,value}')::date = pe) THEN
+        RAISE EXCEPTION 'FAIL [P2a Herkunft laut Datei]: % %', v_prep->>'value_origin', v_prep->'card_lines';
+    END IF;
     IF (SELECT string_agg(m->>'kind' || ':' || ((m->>'amount')::numeric)::text || ':' || COALESCE(m->>'fee', '-'), ',' ORDER BY (m->>'line_date')::date)
         FROM jsonb_array_elements(v_prep->'matched') m)
        IS DISTINCT FROM 'transfer:500.00:-,recurring:50.00:-,transfer:-201.00:1.00' THEN

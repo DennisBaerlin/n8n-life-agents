@@ -1582,5 +1582,8 @@
   "finance.hitl.line.fx_manual": "Exchange rate by hand: 1 euro = {rate} {currency} (as of {date}). Applies to all amounts in {currency}.",
   "finance.hitl.line.price_manual": "Price by hand: {price} per unit (as of {date}).",
   "finance.note.manual_rate_far_up": "Your price for {name} is {pct} % above the last price from {date}. Is the number right? Then tap “Change” so I save it, otherwise send me the correct one.",
-  "finance.note.manual_rate_far_down": "Your price for {name} is {pct} % below the last price from {date}. Is the number right? Then tap “Change” so I save it, otherwise send me the correct one."
+  "finance.note.manual_rate_far_down": "Your price for {name} is {pct} % below the last price from {date}. Is the number right? Then tap “Change” so I save it, otherwise send me the correct one.",
+  "finance.tpl.value_origin": "{value} – {origin}, as of {date}",
+  "finance.enum.value_origin.message": "stated in the message",
+  "finance.enum.value_origin.file": "per the file"
 }

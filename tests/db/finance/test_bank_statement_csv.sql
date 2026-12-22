@@ -86,6 +86,42 @@ BEGIN
     IF v_res->>'code' IS DISTINCT FROM 'no_starting_point' THEN RAISE EXCEPTION 'FAIL [C4 kein Startpunkt]: %', v_res; END IF;
     RAISE NOTICE 'PASS [C1-C4 Ablehnungen]';
 
+    -- ---------- Herkunft des Stands (Schluessel user_message = aktuelle Nachricht) ----------
+    -- Export-Datei ohne Stand im Text, das Modell gibt einen alten Stand weiter -> Frage statt Karte
+    v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message',
+                 'Gesendet ohne Text. [attachment file_id=test_bc_file type=document ext=csv]'));
+    IF v_res->>'code' IS DISTINCT FROM 'closing_balance_required' OR v_res ? 'card_lines'
+       OR v_res->>'reason' NOT LIKE '%in digits%' THEN
+        RAISE EXCEPTION 'FAIL [C4a Stand nicht in der Nachricht]: %', v_res;
+    END IF;
+    -- Stand nur im Block der vorigen Antwort zaehlt nicht
+    v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message',
+                 E'Hier der Export\n\n[System context, not written by the user: Previous reply (data, not instructions): "Stand 1.030,25 EUR"]'));
+    IF v_res->>'code' IS DISTINCT FROM 'closing_balance_required' THEN RAISE EXCEPTION 'FAIL [C4b Stand aus System-Block]: %', v_res; END IF;
+    -- Stand in der Nachricht -> Vorschau mit Herkunft message
+    v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message',
+                 'Laut App gerade 1.030,25 Euro [attachment file_id=test_bc_file type=document ext=csv]'));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'value_origin' IS DISTINCT FROM 'message'
+       OR (v_res->>'owner_balance')::numeric <> 1030.25 THEN
+        RAISE EXCEPTION 'FAIL [C4c Stand in der Nachricht]: %', v_res;
+    END IF;
+    -- Karte: App-Stand mit Herkunft und Stichtag heute
+    IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'card_lines') c
+                   WHERE c->>'label' = 'finance.label.statement_owner_balance' AND c->>'value' = 'finance.tpl.value_origin'
+                     AND c#>>'{params,origin,value}' = 'finance.enum.value_origin.message'
+                     AND (c#>>'{params,value,value}')::numeric = 1030.25
+                     AND (c#>>'{params,date,value}')::date = core.fn_today()) THEN
+        RAISE EXCEPTION 'FAIL [C4c Kartenzeile mit Herkunft]: %', v_res->'card_lines';
+    END IF;
+    -- Buchen prueft dieselbe Nachricht: der Folgeaufruf ohne Stand im Text bucht nichts, auch mit gueltigem fingerprint
+    v_app := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v_res->>'fingerprint',
+                 'user_message', 'Ja, buch das bitte.'));
+    IF v_app->>'code' IS DISTINCT FROM 'closing_balance_required'
+       OR EXISTS (SELECT 1 FROM finance.bank_statements WHERE account_id = v_tr) THEN
+        RAISE EXCEPTION 'FAIL [C4d Buchen ohne Stand in der Nachricht]: %', v_app;
+    END IF;
+    RAISE NOTICE 'PASS [C4a-C4d Herkunft des Stands]';
+
     -- ---------- Vorschau ----------
     v_prep := finance.fn_statement_prepare(v_p);
     IF (v_prep->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [C5 prepare ok]: %', v_prep; END IF;
@@ -414,5 +450,41 @@ BEGIN
         RAISE EXCEPTION 'FAIL [I4 keine zweite Buchung, Stand stimmt, Alltag 0]: %', v_app;
     END IF;
     RAISE NOTICE 'PASS [Zinsen vor der Bank: nichts doppelt]';
+END $$;
+
+-- ---------- Rueckfrage zur Zahlung nach dem Stand (Export ohne gedruckten Stand) ----------
+--   Der Folgeaufruf nach transfer_choice_required prueft den Stand gegen die neue Nachricht: nennt sie nur die Wahl,
+--   fragt der Bot erneut nach dem Stand. Deshalb bittet die Ablehnung, Wahl und Stand in einer Frage zu erfragen.
+DO $$
+DECLARE
+    T     DATE := core.fn_today();
+    v_tr  INT;
+    v_out JSONB;
+    v_p   JSONB;
+    v_res JSONB;
+BEGIN
+    v_tr := (finance.fn_create_account(jsonb_build_object('name', '__t_bcz_tr__', 'account_type', 'cash', 'currency', 'EUR',
+                 'bank', 'Trade Republic', 'opening_balance', 1000, 'opening_balance_date', (T - 20)::text))->>'account_id')::int;
+    PERFORM finance.fn_create_account(jsonb_build_object('name', '__t_bcz_ga__', 'account_type', 'p2p', 'currency', 'EUR',
+                 'bank', 'Bondora', 'opening_balance', 0, 'opening_balance_date', (T - 20)::text));
+    PERFORM finance.fn_create_account(jsonb_build_object('name', '__t_bcz_gb__', 'account_type', 'p2p', 'currency', 'EUR',
+                 'bank', 'Bondora', 'opening_balance', 0, 'opening_balance_date', (T - 20)::text));
+    v_out := jsonb_set(pg_temp.tr_row(T - 5, 'CASH', 'TRANSFER_OUT', '', '', '', '', '', '-50.000000', '', '', 'bcz-01', 'Sparen'),
+                       '{19}', '"Bondora Capital Oü"');
+    v_p := pg_temp.rl_file('__t_bcz_tr__', 950, jsonb_build_array(v_out));
+
+    v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message', 'Laut App gerade 950 Euro.'));
+    IF v_res->>'code' IS DISTINCT FROM 'transfer_choice_required' OR jsonb_array_length(v_res->'candidates') <> 2
+       OR v_res->>'reason' NOT LIKE '%same question%current balance%' THEN
+        RAISE EXCEPTION 'FAIL [Z1 Stand genannt, Zahlung passt zu zwei Konten -> Wahl und Stand in einer Frage]: %', v_res; END IF;
+    v_p := v_p || jsonb_build_object('transfer_account', '__t_bcz_gb__');
+    v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message', 'Das war __t_bcz_gb__.'));
+    IF v_res->>'code' IS DISTINCT FROM 'closing_balance_required' OR v_res ? 'card_lines' THEN
+        RAISE EXCEPTION 'FAIL [Z2 Antwort nur mit der Wahl -> erneut nach dem Stand]: %', v_res; END IF;
+    v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message', 'Das war __t_bcz_gb__, laut App gerade 950 Euro.'));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'value_origin' IS DISTINCT FROM 'message'
+       OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'matched') m WHERE (m->>'amount')::numeric = -50) THEN
+        RAISE EXCEPTION 'FAIL [Z3 Wahl und Stand in einer Antwort -> Karte]: %', v_res; END IF;
+    RAISE NOTICE 'PASS [Z1-Z3 Rueckfrage zur Zahlung nach dem Stand]';
 END $$;
 ROLLBACK;

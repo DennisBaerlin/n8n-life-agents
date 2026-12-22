@@ -23,7 +23,9 @@ if ($PSBoundParameters.ContainsKey('Changed')) {
     $mb = (git -C $repo merge-base HEAD $Base).Trim()
     if ($LASTEXITCODE -ne 0 -or -not $mb) { throw "Kein gemeinsamer Vorfahr mit $Base." }
     Push-Location -LiteralPath $repo
-    try { $Changed = @(ConvertTo-CiChangedFiles (Get-GitDiffNameBytes @($mb, 'HEAD'))) } finally { Pop-Location }
+    # Ohne @(): Die Funktion gibt ihr Feld mit 'return ,' zurueck; @() machte ein Feld mit einem Feld daraus, und [string[]] fuegte alle
+    # Namen mit Leerzeichen zu einem (eine Doku-Datei vorn machte NONE). Selbsttest: scripts/dev/ci_suite_paths_lint_test.ps1 (Git-Weg).
+    try { $Changed = ConvertTo-CiChangedFiles (Get-GitDiffNameBytes @($mb, 'HEAD')) } finally { Pop-Location }
 }
 $r = Get-CiAffectedSuites (Read-CiSuitePaths $Root) (Get-CiSuiteScripts $Root) $Changed
 if ($r -eq 'ALL') { 'ALL' } elseif (-not @($r).Count) { 'NONE' } else { @($r) -join ',' }

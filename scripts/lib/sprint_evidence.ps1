@@ -50,23 +50,17 @@ function Invoke-SprintGit([string]$Dir, [string[]]$GitArgs) {
 
 function Test-SprintAncestor([string]$Dir, [string]$Old, [string]$New) {
     & git -C $Dir merge-base --is-ancestor $Old $New 2>$null
-    if ($LASTEXITCODE -eq 0) { return $true }
-    if ($LASTEXITCODE -eq 1) { return $false }
-    throw "git merge-base --is-ancestor $Old $New fehlgeschlagen (Exit $LASTEXITCODE)."
+    if ($LASTEXITCODE -eq 0) { return $true }; if ($LASTEXITCODE -eq 1) { return $false }; throw "git merge-base --is-ancestor $Old $New fehlgeschlagen (Exit $LASTEXITCODE)."
 }
 
 # --no-renames: Eine Umbenennung zaehlt als geloeschter alter und neuer Pfad, beide muessen im Brief stehen.
 function Get-SprintChanged([string]$Dir, [string]$From, [string]$To) {
     $z = @(((Invoke-SprintGit $Dir @('diff', '--name-status', '-z', '--no-renames', $From, $To)) -join "`n") -split "`0" | Where-Object { $_ -ne '' })
-    $out = for ($i = 0; $i + 1 -lt $z.Count; $i += 2) { [pscustomobject]@{ Status = $z[$i].Substring(0, 1); Path = $z[$i + 1] } }
-    return @($out)
+    return @(for ($i = 0; $i + 1 -lt $z.Count; $i += 2) { [pscustomobject]@{ Status = $z[$i].Substring(0, 1); Path = $z[$i + 1] } })
 }
 
 # Ein Beleg kann auf einen Commit zeigen, den git nicht mehr kennt (Zweig neu geschrieben, alte Commits aufgeraeumt): zaehlt nicht.
-function Test-SprintCommit([string]$Dir, [string]$Commit) {
-    & git -C $Dir cat-file -e "$Commit^{commit}" 2>$null
-    return ($LASTEXITCODE -eq 0)
-}
+function Test-SprintCommit([string]$Dir, [string]$Commit) { & git -C $Dir cat-file -e "$Commit^{commit}" 2>$null; return ($LASTEXITCODE -eq 0) }
 
 function Get-SprintDistance([string]$Dir, [string]$Commit) { return [int]("$(Invoke-SprintGit $Dir @('rev-list', '--count', $Commit))".Trim()) }
 
@@ -74,8 +68,7 @@ function Get-SprintDistance([string]$Dir, [string]$Commit) { return [int]("$(Inv
 # ohne Remote der lokale main. Rueckgabe @{ Ref; Head }; Head '' ohne beide.
 function Get-SprintMainHead([string]$Dir) {
     foreach ($ref in 'refs/remotes/origin/main', 'refs/heads/main') {
-        $h = "$(& git -C $Dir rev-parse --verify --quiet "$ref^{commit}" 2>$null)".Trim()
-        if ($LASTEXITCODE -eq 0 -and $h -match '^[0-9a-f]{40}$') { return [pscustomobject]@{ Ref = $ref; Head = $h } }
+        $h = "$(& git -C $Dir rev-parse --verify --quiet "$ref^{commit}" 2>$null)".Trim(); if ($LASTEXITCODE -eq 0 -and $h -match '^[0-9a-f]{40}$') { return [pscustomobject]@{ Ref = $ref; Head = $h } }
     }
     return [pscustomobject]@{ Ref = ''; Head = '' }
 }
@@ -111,11 +104,8 @@ function Get-SprintSha256Text([string]$Text) { return [System.Convert]::ToHexStr
 # Abgelegte Fassungen; eine Datei, deren Inhalt nicht zu ihrem Namen passt, zaehlt nicht.
 function Get-SprintPlanVersions($Pk) {
     if (-not [System.IO.Directory]::Exists($Pk.Dir)) { return @() }
-    $out = foreach ($f in [System.IO.Directory]::GetFiles($Pk.Dir, 'plan-fassung-*.md')) {
-        $sha = Get-SprintFileSha256 $f
-        if ([System.IO.Path]::GetFileName($f) -ceq "plan-fassung-$($sha.Substring(0, 12)).md") { [pscustomobject]@{ Sha = $sha; Path = $f } }
-    }
-    return @($out)
+    return @(foreach ($f in [System.IO.Directory]::GetFiles($Pk.Dir, 'plan-fassung-*.md')) {
+            $sha = Get-SprintFileSha256 $f; if ([System.IO.Path]::GetFileName($f) -ceq "plan-fassung-$($sha.Substring(0, 12)).md") { [pscustomobject]@{ Sha = $sha; Path = $f } } })
 }
 
 # Neueste abgelegte Fassung: Fingerabdruck von plan-<paket>.md, nicht die Uhrzeit einer Datei.
@@ -129,10 +119,7 @@ function Get-SprintCurrentPlan($Pk, $Def) {
 
 function Get-SprintEvidenceList($Pk, [string]$Pattern) {
     if (-not [System.IO.Directory]::Exists($Pk.Dir)) { return @() }
-    $out = foreach ($f in [System.IO.Directory]::GetFiles($Pk.Dir, '*.json')) {
-        if ([System.IO.Path]::GetFileName($f) -cmatch $Pattern) { Read-SprintJson $f }
-    }
-    return @($out)
+    return @(foreach ($f in [System.IO.Directory]::GetFiles($Pk.Dir, '*.json')) { if ([System.IO.Path]::GetFileName($f) -cmatch $Pattern) { Read-SprintJson $f } })
 }
 
 function Get-SprintCodeEvidence($Pk, [string]$Check) { return @(Get-SprintEvidenceList $Pk "^$([regex]::Escape($Check))-[0-9a-f]{40}\.json\z") }
@@ -171,11 +158,8 @@ function Read-SprintCheckReport([string]$File) {
         if ($v -cnotmatch $Rx) { throw "Zeile ${Key}: '$v' ungueltig; kein Beleg." }
         return $v
     }
-    $stand = (& $get 'Stand' '^[0-9a-fA-F]{12,64}$').ToLowerInvariant()
-    $funde = [int](& $get 'Funde' '^[0-9]{1,4}$')
-    $abg = [int](& $get 'Abgelehnt' '^[0-9]{1,4}$')
-    $done = [int](& $get 'Erledigt' '^[0-9]{1,4}$' '0')
-    $prior = [int](& $get 'Abgelehnt aus Vorrunde' '^[0-9]{1,4}$' '0')
+    $stand = (& $get 'Stand' '^[0-9a-fA-F]{12,64}$').ToLowerInvariant(); $funde = [int](& $get 'Funde' '^[0-9]{1,4}$'); $abg = [int](& $get 'Abgelehnt' '^[0-9]{1,4}$')
+    $done = [int](& $get 'Erledigt' '^[0-9]{1,4}$' '0'); $prior = [int](& $get 'Abgelehnt aus Vorrunde' '^[0-9]{1,4}$' '0')
     if ($abg -gt $funde) { throw "Abgelehnt ($abg) groesser als Funde ($funde); kein Beleg." }
     return [pscustomobject]@{ Stand = $stand; Funde = $funde; Abgelehnt = $abg; Erledigt = $done; RejectedPrior = $prior; Text = $text; Sha = (Get-SprintSha256Text $text) }
 }
@@ -245,10 +229,7 @@ function Get-SprintReportFindings([string]$Text, [string]$Check) {
 function Get-SprintChainReach([string]$Main, [string]$Start, [string]$Head, [object[]]$Belege) {
     $usable = @($Belege | Where-Object { $_ -and (Test-SprintCommit $Main $_.von) -and (Test-SprintCommit $Main $_.bis) -and (-not $Head -or (Test-SprintAncestor $Main $_.bis $Head)) })
     $reach = [ordered]@{ $Start = $null }
-    do {
-        $more = $false
-        foreach ($b in $usable) { if ($reach.Contains($b.von) -and -not $reach.Contains($b.bis)) { $reach[$b.bis] = $b; $more = $true } }
-    } while ($more)
+    do { $more = $false; foreach ($b in $usable) { if ($reach.Contains($b.von) -and -not $reach.Contains($b.bis)) { $reach[$b.bis] = $b; $more = $true } } } while ($more)
     return $reach
 }
 
@@ -384,6 +365,20 @@ $SprintRunRedJobs = @('failure', 'cancelled', 'timed_out', 'action_required', 's
 
 function Test-SprintBriefRule($Brief) { return [bool]($Brief -and $Brief.PSObject.Properties['cause'] -and [int]$Brief.version -ge 3) }
 function Get-SprintTestRuns($Pk) { return @(Get-SprintEvidenceList $Pk $SprintTestRunRx) }
+# Get-SprintCaseSuites <top> <datei> -> @{ Need = Suiten aus $Gates (scripts/dev/run_free_gates.ps1), '*' (irgendeine) oder 'db' (Job); Read = Dateien, aus denen
+# das folgt }. Szenarien fahren jede Suite (Zwilling von Get-MockScenarioFile), eine Fall-Datei die Suiten mit ihr als CasesFile oder ohne CasesFile deren Treiber sie nennt
+# (Teil zaehlt zur Haupt-Datei, Zwilling von Get-SuiteMainName), ein Treiber seine Suiten, tests/db nach Ordner und Filter von scripts/db_test.ps1 den Job db; Zwillinge, weil neue Ladezeilen kein Haken-Filter sieht.
+function Get-SprintCaseSuites([string]$Top, [string]$File) { $caseAst = { param($caseRel) [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $Top $caseRel), [ref]$null, [ref]$null) }; $caseAsg = { param($caseTree, $caseVar) $caseTree.Find({ param($a) $a -is [System.Management.Automation.Language.AssignmentStatementAst] -and "$($a.Left)" -ceq $caseVar }, $true).Right }
+    $caseSrc = @('scripts/dev/run_free_gates.ps1'); $caseTab = try { (& $caseAsg (& $caseAst $caseSrc[0]) '$Gates').Find({ param($a) $a -is [System.Management.Automation.Language.HashtableAst] }, $true).SafeGetValue() } catch { $null }
+    if (-not $caseTab) { throw "Suiten von free-gates nicht lesbar (`$Gates in $($caseSrc[0])); nichts festgehalten." }; $caseRows = @(foreach ($caseKey in $caseTab.Keys) { [pscustomobject]@{ Suite = "$caseKey"; Script = "$($caseTab[$caseKey].Script)" -replace '\\', '/'; Cases = "$($caseTab[$caseKey].Params.CasesFile)" -replace '\\', '/' } })
+    if ($File -cmatch '^tests/mock_llm/scenarios(_[^/]+)?\.json\z') { return @{ Need = @('*'); Read = $caseSrc } }
+    if ($File -cmatch '^(tests/agent/[^/]+/)(.+?_cases)(_[^/]+)?\.json\z') { $caseMain = "$($Matches[1])$($Matches[2]).json"; $caseNeed = @(foreach ($caseRow in $caseRows) {
+                $caseNamed = if ($caseRow.Cases) { @($caseRow.Cases) } else { $caseSrc += $caseRow.Script; $casePath = Join-Path $Top $caseRow.Script; @(if ([System.IO.File]::Exists($casePath)) { [regex]::Matches((@([System.IO.File]::ReadAllLines($casePath) | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"), 'tests[\\/]agent[\\/][\w*.\\/-]+\.json') | ForEach-Object { $_.Value -replace '\\', '/' } }) }
+                if ($caseNamed.Count -and (Test-CiGlob $caseMain $caseNamed)) { $caseRow.Suite } }); return @{ Need = $caseNeed; Read = @($caseSrc | Select-Object -Unique) } }
+    $caseNeed = @($caseRows | Where-Object { $_.Script -ceq $File } | ForEach-Object { $_.Suite }); if ($caseNeed.Count) { return @{ Need = $caseNeed; Read = $caseSrc } }
+    $caseSrc += 'scripts/db_test.ps1'; $caseDb = & $caseAst $caseSrc[-1]; $caseDir = @((& $caseAsg $caseDb '$testDir').FindAll({ param($a) $a -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true))[-1].Value -replace '\\', '/'
+    $caseFilter = @($caseDb.ParamBlock.Parameters | Where-Object { "$($_.Name)" -ceq '$Filter' } | ForEach-Object { $_.DefaultValue.SafeGetValue() }); return @{ Need = @(if ($File.StartsWith("$caseDir/", [StringComparison]::Ordinal) -and @($caseFilter | Where-Object { (Split-Path $File -Leaf) -clike $_ }).Count) { 'db' }); Read = $caseSrc }
+}
 
 # Der Satz steht oeffentlich im Text der Anfrage: eine Zeile, ohne | (Trenner im Ablauf von sprint_merge.ps1), hoechstens 200 Zeichen.
 function Save-SprintRepro([string]$MainRoot, [string]$Sprint, [string]$Paket, [string]$Text) {
@@ -400,7 +395,8 @@ function Save-SprintRepro([string]$MainRoot, [string]$Sprint, [string]$Paket, [s
 
 # Beleg "Fall gelaufen" zu Testdateien der Art test-case, auch ein roter (rot vor gruen der Nachstellung). -Run startet das Skript im sauberen
 # Arbeitsordner, erst wenn der Hook des Owner-Fensters den Befehl samt RunArgs erlaubt (-HookPath nur fuer den Test). -GitHubRun liest Lauf und Jobs
-# ohne Anmeldung; Ablaeufe im Zweig unveraendert, sonst braechte der Zweig seinen eigenen Beweis mit. Nicht gesehen: ob der Lauf die Dateien fuhr.
+# ohne Anmeldung; Ablaeufe im Zweig unveraendert, sonst braechte der Zweig seinen eigenen Beweis mit. Fuhr kein gruener oder roter Job die Suiten jeder
+# Datei (Get-SprintCaseSuites; abgebrochen zaehlt nicht), wird abgelehnt statt rot festgehalten: Ein roter Beleg zaehlte fuer rot vor gruen.
 function Save-SprintTestRun {
     param([string]$MainRoot, [string]$Sprint, [string]$Paket, [string[]]$TestFiles, [string]$RepoDir, [string]$Run, [string[]]$RunArgs,
         [string]$GitHubRun, [string]$HookPath, [scriptblock]$Rest, [string]$Slug)
@@ -431,6 +427,10 @@ function Save-SprintTestRun {
         $j = Invoke-GitHubPublicAll "actions/runs/$GitHubRun/jobs" -Slug $Slug -Rest $Rest
         if (-not $j.Ok) { throw "Jobs des Laufs $GitHubRun nicht lesbar ($($j.Reason)); nichts festgehalten." }
         $red = @($j.Data | Where-Object { "$($_.conclusion)" -cin $SprintRunRedJobs } | ForEach-Object { "$($_.name)" }); $ran = @($j.Data | Where-Object { "$($_.conclusion)" -ceq 'success' }).Count
+        $jobs = @($j.Data | Where-Object { "$($_.conclusion)" -cin 'success', 'failure' } | ForEach-Object { "$($_.name)" }); $suites = @($jobs | ForEach-Object { if ($_ -cmatch '^suite-compose \((.+)\)\z') { $Matches[1].Split(',').Trim() } })
+        $c = @(foreach ($f in $files) { $s = Get-SprintCaseSuites $top $f; if (-not $s.Need.Count) { throw "Keine Suite von free-gates fährt $f; über -Run festhalten. Nichts festgehalten." }; [pscustomobject]@{ File = $f; Read = $s.Read; Lack = @($s.Need | Where-Object { if ($_ -ceq '*') { -not $suites.Count } elseif ($_ -ceq 'db') { $jobs -cnotcontains 'db' } else { $suites -cnotcontains $_ } }) } })
+        $moved = @(@(Get-SprintChanged $top $stand $head | ForEach-Object { $_.Path }) + @(Invoke-SprintGit $top (@('status', '--porcelain', '--') + @($c.Read)) | ForEach-Object { "$_".Substring(3) }) | Where-Object { $_ -cin @($c.Read) } | Select-Object -Unique); if ($moved.Count) { throw "Nach dem Lauf $GitHubRun ändern Zweig oder Arbeitsordner, woraus die Suiten folgen ($($moved -join ', ')); den Lauf auf dem Kopf wiederholen oder über -Run festhalten. Nichts festgehalten." }
+        $lack = @($c | Where-Object { $_.Lack.Count } | ForEach-Object { "$($_.File) ($(@($_.Lack -replace '^\*$', 'irgendeine Suite') -join ', '))" }); if ($lack.Count) { throw "Lauf $GitHubRun fuhr nicht jede Suite der Fall-Datei: $($lack -join '; '); nichts festgehalten." }
         $obj += [ordered]@{ where = 'github'; run_id = [long]$GitHubRun; workflow = "$($r.Data.name)"; conclusion = "$($r.Data.conclusion)"; ok = ("$($r.Data.conclusion)" -ceq 'success' -and -not $red.Count -and $ran -gt 0)
             red_jobs = $red; skipped_jobs = @($j.Data | Where-Object { "$($_.conclusion)" -ceq 'skipped' } | ForEach-Object { "$($_.name)" }) }
     }

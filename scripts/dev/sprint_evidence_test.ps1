@@ -303,9 +303,12 @@ try {
         $jobsJson = @{ total_count = @($Jobs).Count; jobs = @($Jobs) } | ConvertTo-Json -Depth 5 -Compress
         return { param($Uri) [pscustomobject]@{ StatusCode = 200; Headers = @{}; Content = $(if ($Uri -match '/jobs\?') { $jobsJson } else { $runJson }) } }.GetNewClosure()
     }
-    function Add-GitHubRun([string]$P, [string]$Wt, [string]$Sha, [string]$Status = 'completed', [string]$Conclusion = 'success', [object[]]$Jobs = @(@{ name = 'db'; conclusion = 'success' })) {
+    function Add-GitHubRun([string]$P, [string]$Wt, [string]$Sha, [string]$Status = 'completed', [string]$Conclusion = 'success', [object[]]$Jobs = @(@{ name = 'db'; conclusion = 'success' }), [string[]]$Files = @($DbCase)) {
         $rest = New-Rest @{ id = 4711; name = 'free-gates'; head_sha = $Sha; status = $Status; conclusion = $Conclusion } $Jobs
-        return (Save-SprintTestRun -MainRoot $sandbox -Sprint $S -Paket $P -TestFiles @($Case) -RepoDir $Wt -GitHubRun '4711' -Rest $rest -Slug 'beispiel/repo')
+        return (Save-SprintTestRun -MainRoot $sandbox -Sprint $S -Paket $P -TestFiles $Files -RepoDir $Wt -GitHubRun '4711' -Rest $rest -Slug 'beispiel/repo')
+    }
+    function New-Jobs([string[]]$Ok, [string[]]$Skipped = @(), [string[]]$Red = @()) {
+        return @(@($Ok | ForEach-Object { @{ name = $_; conclusion = 'success' } }) + @($Skipped | ForEach-Object { @{ name = $_; conclusion = 'skipped' } }) + @($Red | ForEach-Object { @{ name = $_; conclusion = 'failure' } }))
     }
 
     # Fehler-Paket, Muster Soll-Erwartung: Fall auf dem alten Stand rot, Bau, derselbe Fall gruen.
@@ -458,9 +461,19 @@ try {
         Remove-Item Env:FALL_MARKER -ErrorAction SilentlyContinue
     }
 
-    # Lauf bei GitHub, Antworten nachgestellt (-Rest).
-    $wt = New-Case 'gh' $CaseFiles -Cause 'task'
-    $ghHead = Add-Commit $wt (@{ $Case = $CaseExpected } + $Fix)
+    # Lauf bei GitHub, Antworten nachgestellt (-Rest). Woraus die Suiten folgen, liegt als echte Kopie im Wegwerf-Repo (Tabelle, drei
+    # Treiber, db_test), Fall-Dateien an ihren echten Orten; die uebrigen Treiber fehlen und nennen damit keine Fall-Datei.
+    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+    foreach ($realCopy in @('scripts/dev/run_free_gates.ps1', 'scripts/db_test.ps1', 'scripts/conversation_test.ps1', 'scripts/dev/mock_route_test.ps1', 'scripts/dev/cron_text_test.ps1',
+            'tests/agent/cross/conversation_cases_import.json', 'tests/agent/finance/finance_cases.json', 'tests/agent/core/cron_text_cases.json',
+            'tests/agent/cross/judge_labels.json', 'tests/mock_llm/scenarios.json', 'tests/mock_llm/scenarios_import.json')) {
+        Write-Into $sandbox @{ $realCopy = [IO.File]::ReadAllText((Join-Path $repoRoot $realCopy), $Utf8) }
+    }
+    $DbCase = 'tests/db/x/test_x.sql'; $Import = 'tests/agent/cross/conversation_cases_import.json'  # lint-ignore: erfundener Pfad
+    Write-Into $sandbox @{ $DbCase = "select 1;`n" }
+    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'suiten von free-gates')
+    $wt = New-Case 'gh' @('scripts/dev/tool_*.ps1', $DbCase) -Cause 'task'
+    $ghHead = Add-Commit $wt (@{ $DbCase = "select 2;`n" } + $Fix)
     $g = Add-GitHubRun 'gh' $wt $ghHead -Jobs @(@{ name = 'db'; conclusion = 'success' }, @{ name = 'genericity'; conclusion = 'skipped' })
     Assert-That ($g.ok -and $g.where -ceq 'github' -and $g.run_id -eq 4711 -and @($g.skipped_jobs) -contains 'genericity' -and $g.stand -ceq $ghHead) 'github_lauf_gruen_mit_uebersprungenem_job'
     $null = Add-Evidence 'gh' 'code' $wt
@@ -478,6 +491,42 @@ try {
     $wt = New-Case 'gw' @($Case, '.github/workflows/demo.yml') -Cause 'task'
     $gwHead = Add-Commit $wt @{ $Case = $CaseExpected; '.github/workflows/demo.yml' = "name: demo`n" }
     Assert-Throws { Add-GitHubRun 'gw' $wt $gwHead } 'ändert bis zum Kopf des Laufs die Abläufe' 'github_zweig_mit_ablauf_aenderung'
+
+    # Fuhr der Lauf die Suiten der Fall-Datei? Echte Job-Listen: 51021880787 (Auswahl NONE, suite-compose uebersprungen),
+    # 51033131437 (conversation und infra gefahren, backup-roundtrip uebersprungen).
+    $JobsNone = New-Jobs @('seen', 'stack-seed', 'plan', 'db', 'db-year_end', 'db-month_end', 'db-first', 'db-mid', 'job-budget', 'free-gates-result') @('backup-roundtrip', 'suite-compose')
+    $JobsConv = New-Jobs @('seen', 'plan', 'stack-seed', 'db-mid', 'db', 'db-year_end', 'db-first', 'db-month_end', 'suite-compose (conversation_2)', 'suite-compose (infra)',
+        'suite-compose (conversation_1)', 'job-budget', 'free-gates-partial') @('backup-roundtrip')
+    $wt = New-Case 'su' @('scripts/dev/tool_*.ps1') -Cause 'task'
+    $suHead = Add-Commit $wt $Fix
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Jobs $JobsNone -Files @($Import) } "fuhr nicht jede Suite der Fall-Datei: $([regex]::Escape($Import)) \((?=[^)]*conversation_1)(?=[^)]*conversation_2)" 'github_suite_uebersprungen_kein_beleg'
+    Assert-That (-not (Get-Runs 'su').Count) 'github_suite_uebersprungen_nichts_festgehalten'
+    $d = Add-GitHubRun 'su' $wt $suHead -Jobs $JobsConv -Files @($Import, 'tests/mock_llm/scenarios_import.json')
+    Assert-That ($d.ok -and @($d.skipped_jobs) -ceq 'backup-roundtrip' -and @($d.files).Count -eq 2) 'github_suite_gefahren_beleg_trotz_backup_uebersprungen'
+    # Treiber als Testdatei direkt gefragt: Als Argument von Add-GitHubRun zaehlte process_test den Pfad als geladen (Namen gelten dort dateiweit).
+    $drv = @(try { (Get-SprintCaseSuites $wt 'scripts/conversation_test.ps1').Need } catch { Write-Host "         Meldung: $($_.Exception.Message)" })
+    Assert-That ($drv.Count -eq 2 -and $drv -ccontains 'conversation_1' -and $drv -ccontains 'conversation_2') 'treiber_faehrt_seine_suiten'
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Jobs (New-Jobs @('db', 'suite-compose (conversation_1)')) -Files @($Import) } 'fuhr nicht jede Suite der Fall-Datei: .*\(conversation_2\)' 'github_nur_ein_teil_der_suite'
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Jobs (New-Jobs @('db', 'suite-compose (infra)')) -Files @($Import) } 'fuhr nicht jede Suite der Fall-Datei' 'github_fremde_suite_deckt_nicht'
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Jobs $JobsNone -Files @('tests/mock_llm/scenarios.json') } 'fuhr nicht jede Suite der Fall-Datei: tests/mock_llm/scenarios\.json \(irgendeine Suite\)' 'github_szenarien_ohne_suite'
+    $fin = Add-GitHubRun 'su' $wt $suHead -Jobs (New-Jobs @('db', 'suite-compose (mr_finance_1,mr_finance_2)')) -Files @('tests/agent/finance/finance_cases.json')
+    Assert-That ($fin.ok) 'github_finance_ueber_casesfile'
+    $cron = Add-GitHubRun 'su' $wt $suHead -Jobs (New-Jobs @('suite-compose (cron_text_1)', 'suite-compose (cron_text_2)')) -Files @('tests/agent/core/cron_text_cases.json')
+    Assert-That ($cron.ok) 'github_cron_text_ueber_treiber'
+    $redSuite = Add-GitHubRun 'su' $wt $suHead -Conclusion 'failure' -Jobs (New-Jobs @('db', 'suite-compose (conversation_1)') -Red @('suite-compose (conversation_2)')) -Files @($Import)
+    Assert-That (-not $redSuite.ok -and @($redSuite.red_jobs) -ceq 'suite-compose (conversation_2)') 'github_rote_suite_roter_beleg'
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Files @($DbCase) -Jobs (New-Jobs @('suite-compose (infra)') @('db')) } 'fuhr nicht jede Suite der Fall-Datei: .*\(db\)' 'github_db_uebersprungen_kein_beleg'
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Jobs $JobsConv -Files @('tests/agent/cross/judge_labels.json') } 'Keine Suite von free-gates fährt tests/agent/cross/judge_labels\.json' 'github_datei_ohne_suite_abgelehnt'
+    $cancelled = @(New-Jobs @('db', 'suite-compose (conversation_1)')) + @(@{ name = 'suite-compose (conversation_2)'; conclusion = 'cancelled' })
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Conclusion 'cancelled' -Jobs $cancelled -Files @($Import) } 'fuhr nicht jede Suite der Fall-Datei: .*\(conversation_2\)' 'github_abgebrochene_suite_kein_beleg'
+    # Linux-Runner: der Filter von db_test (test_*.sql) unterscheidet Gross- und Kleinschreibung.
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Files @('tests/db/x/Test_y.sql') } 'Keine Suite von free-gates fährt tests/db/x/Test_y\.sql' 'github_db_filter_mit_schreibweise'  # lint-ignore: erfundener Pfad
+    $n = @(Get-Runs 'su').Count
+    [IO.File]::AppendAllText((Join-Path $wt 'scripts/dev/run_free_gates.ps1'), "# geaendert`n", $Utf8)
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Jobs $JobsConv -Files @($Import) } 'ändern Zweig oder Arbeitsordner, woraus die Suiten folgen \(scripts/dev/run_free_gates\.ps1\)' 'github_ableitung_im_arbeitsordner_geaendert'
+    Invoke-SandboxGit @('commit', '-qam', 'tabelle geaendert') -Dir $wt
+    Assert-Throws { Add-GitHubRun 'su' $wt $suHead -Jobs $JobsConv -Files @($Import) } 'ändern Zweig oder Arbeitsordner, woraus die Suiten folgen \(scripts/dev/run_free_gates\.ps1\)' 'github_ableitung_nach_dem_lauf_geaendert'
+    Assert-That (@(Get-Runs 'su').Count -eq $n -and $n -eq 4) 'github_abgelehnte_laeufe_nicht_festgehalten'
 
     # Brief vor der Regel (Form 2): Punkte OK mit Vermerk; geloeschte Testdatei braucht keinen Beleg.
     $wt = New-Case 'f2' $CaseFiles

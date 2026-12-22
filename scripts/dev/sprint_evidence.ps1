@@ -34,7 +34,9 @@
 #   auch ein roter. -Run startet das Skript im sauberen Arbeitsordner am Kopf, nachdem der Hook des Owner-Fensters
 #   (.claude/hooks/enforce_owner_window.ps1) den Befehl erlaubt hat, und haelt Ende, Ausgabe-Ende und Inhalt (Blob) jeder Testdatei fest.
 #   -GitHubRun liest Lauf und Jobs ohne Anmeldung: Kopf im Zweig, Lauf fertig, ein roter Job macht rot, uebersprungene stehen mit Namen
-#   darin; aendert der Zweig .github/workflows/, haelt es nichts fest. Beide ohne Tagebuch-Zeile (keine Pruefung mit Ergebnis-Text).
+#   darin; aendert der Zweig .github/workflows/, haelt es nichts fest. Ebenso nichts, wenn kein gruener oder roter Job jede Suite
+#   der Testdatei fuhr (Suiten aus scripts/dev/run_free_gates.ps1 und ihren Treibern, tests/db: Job db); eine Datei ohne Suite in
+#   free-gates (z. B. ein Selbsttest aus ci.yml) haelt nur -Run fest. Beide ohne Tagebuch-Zeile (keine Pruefung mit Ergebnis-Text).
 # Bibliothek: scripts/lib/sprint_evidence.ps1. Test: scripts/dev/sprint_evidence_test.ps1.
 # Usage: .\scripts\dev\sprint_evidence.ps1 -Sprint s12 -Paket d2 -Pruefung code -Bericht <datei>
 #        .\scripts\dev\sprint_evidence.ps1 -Sprint s12 -Paket d2 -Defer 0123456789ab/2 -Reason '<ein Satz>' -Entry '<Stueck>'

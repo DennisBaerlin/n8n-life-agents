@@ -451,4 +451,40 @@ BEGIN
     END IF;
     RAISE NOTICE 'PASS [Zinsen vor der Bank: nichts doppelt]';
 END $$;
+
+-- ---------- Rueckfrage zur Zahlung nach dem Stand (Export ohne gedruckten Stand) ----------
+--   Der Folgeaufruf nach transfer_choice_required prueft den Stand gegen die neue Nachricht: nennt sie nur die Wahl,
+--   fragt der Bot erneut nach dem Stand. Deshalb bittet die Ablehnung, Wahl und Stand in einer Frage zu erfragen.
+DO $$
+DECLARE
+    T     DATE := core.fn_today();
+    v_tr  INT;
+    v_out JSONB;
+    v_p   JSONB;
+    v_res JSONB;
+BEGIN
+    v_tr := (finance.fn_create_account(jsonb_build_object('name', '__t_bcz_tr__', 'account_type', 'cash', 'currency', 'EUR',
+                 'bank', 'Trade Republic', 'opening_balance', 1000, 'opening_balance_date', (T - 20)::text))->>'account_id')::int;
+    PERFORM finance.fn_create_account(jsonb_build_object('name', '__t_bcz_ga__', 'account_type', 'p2p', 'currency', 'EUR',
+                 'bank', 'Bondora', 'opening_balance', 0, 'opening_balance_date', (T - 20)::text));
+    PERFORM finance.fn_create_account(jsonb_build_object('name', '__t_bcz_gb__', 'account_type', 'p2p', 'currency', 'EUR',
+                 'bank', 'Bondora', 'opening_balance', 0, 'opening_balance_date', (T - 20)::text));
+    v_out := jsonb_set(pg_temp.tr_row(T - 5, 'CASH', 'TRANSFER_OUT', '', '', '', '', '', '-50.000000', '', '', 'bcz-01', 'Sparen'),
+                       '{19}', '"Bondora Capital Oü"');
+    v_p := pg_temp.rl_file('__t_bcz_tr__', 950, jsonb_build_array(v_out));
+
+    v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message', 'Laut App gerade 950 Euro.'));
+    IF v_res->>'code' IS DISTINCT FROM 'transfer_choice_required' OR jsonb_array_length(v_res->'candidates') <> 2
+       OR v_res->>'reason' NOT LIKE '%same question%current balance%' THEN
+        RAISE EXCEPTION 'FAIL [Z1 Stand genannt, Zahlung passt zu zwei Konten -> Wahl und Stand in einer Frage]: %', v_res; END IF;
+    v_p := v_p || jsonb_build_object('transfer_account', '__t_bcz_gb__');
+    v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message', 'Das war __t_bcz_gb__.'));
+    IF v_res->>'code' IS DISTINCT FROM 'closing_balance_required' OR v_res ? 'card_lines' THEN
+        RAISE EXCEPTION 'FAIL [Z2 Antwort nur mit der Wahl -> erneut nach dem Stand]: %', v_res; END IF;
+    v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message', 'Das war __t_bcz_gb__, laut App gerade 950 Euro.'));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_res->>'value_origin' IS DISTINCT FROM 'message'
+       OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'matched') m WHERE (m->>'amount')::numeric = -50) THEN
+        RAISE EXCEPTION 'FAIL [Z3 Wahl und Stand in einer Antwort -> Karte]: %', v_res; END IF;
+    RAISE NOTICE 'PASS [Z1-Z3 Rueckfrage zur Zahlung nach dem Stand]';
+END $$;
 ROLLBACK;

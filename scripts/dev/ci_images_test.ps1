@@ -280,6 +280,77 @@ rc=0; out="$(ci_net_retry Test piped 2>&1)" || rc=$?; echo "D rc=$rc calls=$(wc 
     Check 'Rohr als Befehl: Wiederholung baut die Eingabe neu' ($no -match 'D rc=0 calls=2 daten=1') $no
 } else { Write-Host '  (bash fehlt: uebersprungen)' -ForegroundColor Yellow }
 
+# push_image.sh: Hochladen getrennt vom Bau (v0.59.0 scheiterte dreimal an "unknown blob" beim Hochladen mit Docker). Attrappen
+# crane und docker im PATH zaehlen ihre Aufrufe; Verhalten je Fall ueber FAKE_*-Variablen.
+Write-Host 'push_image.sh (nur das Hochladen wiederholt sich, Attrappen crane/docker):'
+if ($bashExe) {
+    $pi = Join-Path ([System.IO.Path]::GetTempPath()) ("pushimage-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.sh')
+    [System.IO.File]::WriteAllText($pi, @'
+set -uo pipefail
+export PUSH_DELAY=0 PUSH_TRIES=5
+d="$(mktemp -d)"; mkdir -p "$d/bin"
+F="sha256:$(printf 'f%.0s' $(seq 64))"; O="sha256:$(printf '0%.0s' $(seq 64))"; X="sha256:$(printf '1%.0s' $(seq 64))"
+cat > "$d/bin/crane" <<'EOF'
+#!/usr/bin/env bash
+n() { echo x >> "$FAKE_D/$1"; wc -l < "$FAKE_D/$1" | tr -d ' '; }
+if [ "$1" = digest ] && [ "${2:-}" = --tarball ]; then [ -z "${FAKE_TAR_FAIL:-}" ] || { echo 'open: no such file' >&2; exit 1; }; echo "$FAKE_FILE"; exit 0; fi
+if [ "$1" = push ]; then c="$(n push)"; if [ "$c" -le "${FAKE_PUSH_FAILS:-0}" ]; then echo 'PUT https://ghcr.io/v2/x/manifests/y: MANIFEST_BLOB_UNKNOWN: blob unknown to registry' >&2; exit 1; fi; echo "$3@$FAKE_FILE"; exit 0; fi
+if [ "$1" = digest ]; then c="$(n dig)"; if [ "$c" -le "${FAKE_OLD:-0}" ]; then echo "$FAKE_OLDD"; else echo "${FAKE_REG:-$FAKE_FILE}"; fi; exit 0; fi
+echo "crane-Attrappe: unbekannt $*" >&2; exit 2
+EOF
+cat > "$d/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1 $2 $3" = "buildx imagetools create" ]; then echo x >> "$FAKE_D/idx"; c="$(wc -l < "$FAKE_D/idx" | tr -d ' ')"
+  if [ "$c" -le "${FAKE_IDX_FAILS:-0}" ]; then echo 'ERROR: unknown blob' >&2; exit 1; fi; echo "erzeugt $5"; exit 0; fi
+if [ "$1" = build ] || [ "$1" = buildx ]; then echo x >> "$FAKE_D/build"; fi
+echo "docker-Attrappe: unbekannt $*" >&2; exit 2
+EOF
+chmod +x "$d/bin/crane" "$d/bin/docker"
+export PATH="$d/bin:$PATH" FAKE_D="$d" FAKE_FILE="$F" FAKE_OLDD="$O"
+run() { rm -f "$d"/push "$d"/dig "$d"/idx "$d"/build; rc=0; out="$( "$@" 2>"$d/err" )" || rc=$?
+  echo "$1 rc=$rc push=$( [ -f "$d/push" ] && wc -l < "$d/push" | tr -d ' ' || echo 0) dig=$( [ -f "$d/dig" ] && wc -l < "$d/dig" | tr -d ' ' || echo 0) idx=$( [ -f "$d/idx" ] && wc -l < "$d/idx" | tr -d ' ' || echo 0) build=$( [ -f "$d/build" ] && wc -l < "$d/build" | tr -d ' ' || echo 0) lines=$(printf '%s' "$out" | grep -c .) out=$out err=$(grep -c '::error' "$d/err") warn=$(grep -c '::warning' "$d/err") both=$(grep -c "$O.*$F\|$F.*$O\|$X.*$F\|$F.*$X" "$d/err")"; }
+P=scripts/ci/push_image.sh
+a() { FAKE_PUSH_FAILS=2 bash "$P" "$d/m.tar" ghcr.io/x/master:v1-amd64; }; run a
+b() { FAKE_PUSH_FAILS=99 bash "$P" "$d/m.tar" ghcr.io/x/master:v1-amd64; }; run b
+c() { FAKE_REG="$X" bash "$P" "$d/m.tar" ghcr.io/x/master:v1-amd64; }; run c
+c2() { FAKE_OLD=2 bash "$P" "$d/m.tar" ghcr.io/x/master:v1-amd64; }; run c2
+dd() { FAKE_TAR_FAIL=1 bash "$P" "$d/m.tar" ghcr.io/x/master:v1-amd64; }; run dd
+g() { FAKE_IDX_FAILS=1 bash "$P" --index ghcr.io/x/master:v1 "ghcr.io/x/master@$F" "ghcr.io/x/master@$X"; }; run g
+'@, $u8)
+    Push-Location $repo
+    try { $po = (& $bashExe $pi 2>&1 | Out-String) } finally { Pop-Location; Remove-Item $pi -Force -ErrorAction SilentlyContinue }
+    $F = 'sha256:' + ('f' * 64)
+    function PiLine([string]$K) { [string](($po -split "`n") | Where-Object { $_ -like "$K rc=*" } | Select-Object -First 1) }
+    $l = PiLine 'a'; Check '(A) zwei Fehlschlaege, dann gut: 3 Versuche, kein Neubau, genau eine Zeile repo@Datei-Digest' ($l -match "^a rc=0 push=3 dig=1 idx=0 build=0 lines=1 out=ghcr\.io/x/master@$F err=0 warn=2") $po
+    $l = PiLine 'b'; Check '(B) jeder Versuch scheitert: rot nach genau 5 Versuchen, mit ::error' ($l -match '^b rc=[1-9]\d* push=5 dig=0 idx=0 build=0 lines=0 out= err=1 warn=4') $po
+    $l = PiLine 'c'; Check '(C) Register meldet immer anderen Digest: rot nach 5 Versuchen, beide Digests in der Meldung' ($l -match '^c rc=[1-9]\d* push=5 dig=5 idx=0 build=0 lines=0 out= err=1 warn=4 both=[1-9]') $po
+    $l = PiLine 'c2'; Check '(C2) erst alter Digest, dann richtiger: gruen' ($l -match "^c2 rc=0 push=3 dig=3 idx=0 build=0 lines=1 out=ghcr\.io/x/master@$F err=0") $po
+    $l = PiLine 'dd'; Check '(D) Digest der Datei scheitert: sofort rot, nichts hochgeladen' ($l -match '^dd rc=[1-9]\d* push=0 dig=0 idx=0 build=0 lines=0 out= err=1') $po
+    $l = PiLine 'g'; Check '(G) --index: imagetools create scheitert einmal, dann eine Zeile mit dem Index-Digest' ($l -match "^g rc=0 push=0 dig=1 idx=2 build=0 lines=1 out=$F err=0 warn=1") $po
+
+    # (E) Bau: "unknown blob" ist beim Holen und Bauen kein Netzfehler, ci_net_retry endet nach einem Versuch.
+    $nb = Join-Path ([System.IO.Path]::GetTempPath()) ("netblob-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.sh')
+    [System.IO.File]::WriteAllText($nb, @'
+set -euo pipefail
+export CI_NET_DELAY=0 CI_NET_TRIES=4
+. scripts/ci/net_retry.sh
+d="$(mktemp -d)"
+blob() { echo z >> "$d/b"; echo 'ERROR: failed to build: unknown blob' >&2; return 1; }
+rc=0; ci_net_retry Test blob >/dev/null 2>&1 || rc=$?; echo "E rc=$rc calls=$(wc -l < "$d/b")"
+'@, $u8)
+    Push-Location $repo
+    try { $eo = (& $bashExe $nb 2>&1 | Out-String) } finally { Pop-Location; Remove-Item $nb -Force -ErrorAction SilentlyContinue }
+    Check '(E) Bau mit "unknown blob": kein Netzfehler, genau ein Versuch' ($eo -match 'E rc=1 calls=1') $eo
+} else { Write-Host '  (bash fehlt: uebersprungen)' -ForegroundColor Yellow }
+
+# (F) version.yml nutzt den Weg. Sieht nur, dass der Text da ist: schuetzt vor Vergessen, nicht vor einem falschen Aufruf.
+Write-Host 'version.yml: master-Abbild ueber push_image.sh:'
+$vy = [System.IO.File]::ReadAllText((Join-Path $repo '.github/workflows/version.yml'), $u8)
+Check '(F) kein push=true mehr beim Bau' ($vy -notmatch 'push=true') ''
+Check '(F) push_image.sh steht nach ci_net_retry' ($vy -match '(?s)ci_net_retry "master-Abbild bauen.*?bash scripts/ci/push_image\.sh "\$RUNNER_TEMP/master-\$arch\.tar"') ''
+Check '(F) Index ueber push_image.sh --index' ($vy -match 'bash scripts/ci/push_image\.sh --index ') ''
+Check '(F) Cache-Schritt vor install_crane.sh, crane im PATH' ($vy -match '(?s)uses: actions/cache@[0-9a-f]{40}.*?crane\.tgz.*?install_crane\.sh "\$RUNNER_TEMP/crane".*?echo "\$RUNNER_TEMP/crane" >> "\$GITHUB_PATH"') ''
+
 Write-Host ''
 if ($fails) { Write-Host "$fails Fall/Faelle rot." -ForegroundColor Red } else { Write-Host 'Alle Faelle gruen.' -ForegroundColor Green }
 exit $fails

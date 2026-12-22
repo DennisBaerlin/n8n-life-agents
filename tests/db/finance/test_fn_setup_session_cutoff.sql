@@ -88,6 +88,9 @@ BEGIN
     v_hit := EXISTS (SELECT 1 FROM finance.setup_session WHERE chat_id = v_chat);
     IF v_hit IS DISTINCT FROM p_valid THEN
         RAISE EXCEPTION 'FAIL [% fn_setup_begin Sitzung, gilt=%]', p_tag, p_valid; END IF;
+    v_hit := EXISTS (SELECT 1 FROM finance.setup_session WHERE chat_id = v_vo);
+    IF v_hit IS DISTINCT FROM p_valid THEN
+        RAISE EXCEPTION 'FAIL [% fn_setup_begin Sitzung des Angebots, gilt=%]', p_tag, p_valid; END IF;
     RAISE NOTICE 'PASS [%] Alter %, Frist % Tage: gilt % an allen sieben Stellen', p_tag, p_age, COALESCE(p_days, 'Standard'), p_valid;
     RAISE EXCEPTION 'case done' USING ERRCODE = 'SCOK0';
 END;

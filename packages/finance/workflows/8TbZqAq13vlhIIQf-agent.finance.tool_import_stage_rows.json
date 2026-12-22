@@ -13,7 +13,7 @@
               "name": "batch_id"
             },
             {
-              "name": "source"
+              "name": "user_message"
             },
             {
               "name": "chat_id"
@@ -35,7 +35,7 @@
         "operation": "executeQuery",
         "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'batch_id' AS batch_id, (r->>'staged')::int AS staged, (r->>'total')::int AS total, (r->>'valid')::int AS valid, (r->>'invalid')::int AS invalid, r->'errors' AS errors FROM finance.fn_import_stage($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ rows: (() => { try { return JSON.parse($('Start').item.json.rows); } catch (e) { return '__invalid_json__'; } })(), batch_id: $('Start').item.json.batch_id || null, source: $('Start').item.json.source || null, chat_id: String($('Start').item.json.chat_id || '') }) }}"
+          "queryReplacement": "={{ JSON.stringify({ rows: (() => { try { return JSON.parse($('Start').item.json.rows); } catch (e) { return '__invalid_json__'; } })(), batch_id: $('Start').item.json.batch_id || null, source: 'chat', user_message: String($('Start').item.json.user_message ?? ''), chat_id: String($('Start').item.json.chat_id || '') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -175,9 +175,9 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**fn_import_stage: Insert + sofortige Validierung**\n\nRows landen ROH (Namen statt IDs) in finance.import_staging; fn_import_validate prüft je Row Pflichtfelder/Enums/Datums-Casts, Dubletten-Backstop (fn_resolve_* + In-Batch) und Konto-Referenzen (Bestand ODER account-Row im selben Batch). KEIN Domänen-Write, KEIN Gate — Korrekturen laufen VOR dem Gate per tool_update_staging_row; der atomare Commit ist tool_commit_import. Nicht-committete Batches verfallen nach 7 Tagen.",
+        "content": "## DB-Automatik\n**fn_import_stage: Insert + sofortige Validierung**\n\nRows landen ROH (Namen statt IDs) in finance.import_staging; fn_import_validate prüft je Row Pflichtfelder/Enums/Datums-Casts, Dubletten-Backstop (fn_resolve_* + In-Batch) und Konto-Referenzen (Bestand ODER account-Row im selben Batch). KEIN Domänen-Write, KEIN Gate — Korrekturen laufen VOR dem Gate per tool_update_staging_row; der atomare Commit ist tool_commit_import. Nicht-committete Batches verfallen nach 7 Tagen. Herkunft: source ist fest chat; Beträge, Stände, Stückzahl, Kurs und Stichtage jeder Zeile müssen in der aktuellen Nachricht stehen (user_message fest gebunden), der Startstand einer Konto-Zeile darf auch das Angebot an den erweiterten Stapel sein. Sonst {ok:false} und nichts eingestellt (finance.fn_import_row_origin).",
         "height": 240,
-        "width": 480,
+        "width": 580,
         "color": 4
       },
       "type": "n8n-nodes-base.stickyNote",

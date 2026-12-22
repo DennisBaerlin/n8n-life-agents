@@ -339,6 +339,12 @@ BEGIN
                 'table', jsonb_build_object('rows', jsonb_build_array('["datetime","category","type","amount","currency","transaction_id"]'::jsonb) ||
                 jsonb_build_array(jsonb_build_array((CURRENT_DATE - 3)::text, 'CASH', 'CARD_TRANSACTION', '-7.50', 'EUR', 'r-1')))));
     IF (v_prep->>'ok')::boolean IS DISTINCT FROM true THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_statement_prepare csv]: %', v_prep; END IF;
+    -- mit user_message (Werkzeug-Aufruf): Herkunfts-Pruefung (finance.fn_stated_amount) laeuft unter derselben Rolle
+    v_prep := finance.fn_statement_prepare(jsonb_build_object('source', 'file', 'account_name', '__t_role_csv__', 'closing_balance', -7.5,
+                'user_message', 'Laut App -7,50 Euro [attachment file_id=t type=document ext=csv]',
+                'table', jsonb_build_object('rows', jsonb_build_array('["datetime","category","type","amount","currency","transaction_id"]'::jsonb) ||
+                jsonb_build_array(jsonb_build_array((CURRENT_DATE - 3)::text, 'CASH', 'CARD_TRANSACTION', '-7.50', 'EUR', 'r-1')))));
+    IF v_prep->>'value_origin' IS DISTINCT FROM 'message' THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_statement_prepare csv user_message]: %', v_prep; END IF;
     v_res := finance.fn_apply_bank_statement(jsonb_build_object('source', 'file', 'account_name', '__t_role_csv__', 'closing_balance', -7.5,
                 'table', jsonb_build_object('rows', jsonb_build_array('["datetime","category","type","amount","currency","transaction_id"]'::jsonb) ||
                 jsonb_build_array(jsonb_build_array((CURRENT_DATE - 3)::text, 'CASH', 'CARD_TRANSACTION', '-7.50', 'EUR', 'r-1'))),
@@ -2329,6 +2335,30 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
   RESET ROLE;
   RAISE EXCEPTION 'FAIL [finance_rw -> Preis gestiegen]: %', SQLERRM;
+END $$;
+
+-- Saldo-Abgleich mit Herkunft unter der Tool-Cred finance_rw: Kartenwert im Read-Knoten (finance.fn_ui_value_origin,
+-- core.fn_ui_money), Pruefung + Abgleich-Zeile mit value_origin (fn_reconcile_account), Vorschau (fn_reconcile_accounts_preview).
+DO $$
+DECLARE v_a INT; v_res JSONB;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__t_role_rca__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
+  SET LOCAL ROLE finance_rw;
+  v_res := finance.fn_ui_value_origin(core.fn_ui_money(120, 'EUR'), 'message', core.fn_today());
+  IF v_res->>'value' IS DISTINCT FROM 'finance.tpl.value_origin' THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_ui_value_origin]: %', v_res; END IF;
+  v_res := finance.fn_reconcile_accounts_preview(jsonb_build_object('user_message', 'Es sind 120 Euro.',
+             'accounts', jsonb_build_array(jsonb_build_object('account_name', '__t_role_rca__', 'confirmed_balance', 120))));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_reconcile_accounts_preview user_message]: %', v_res; END IF;
+  v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_a, 'confirmed_balance', 120, 'user_message', 'Es sind 120 Euro.'));
+  RESET ROLE;
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true
+     OR (SELECT value_origin FROM finance.reconciliations WHERE id = (v_res->>'reconciliation_id')::int) IS DISTINCT FROM 'message' THEN
+    RAISE EXCEPTION 'FAIL [finance_rw -> fn_reconcile_account user_message]: %', v_res; END IF;
+  RAISE NOTICE 'PASS [finance_rw -> Saldo-Abgleich mit Herkunft: Kartenwert, Vorschau, Abgleich-Zeile]';
+EXCEPTION WHEN OTHERS THEN
+  RESET ROLE;
+  IF SQLERRM LIKE 'FAIL %' THEN RAISE; END IF;
+  RAISE EXCEPTION 'FAIL [finance_rw -> Saldo-Abgleich mit Herkunft]: %', SQLERRM;
 END $$;
 
 ROLLBACK;

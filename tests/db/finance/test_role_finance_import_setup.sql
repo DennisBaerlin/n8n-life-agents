@@ -175,8 +175,12 @@ BEGIN
 
   -- Fixture bis kurz vor die Positionen: Saldo-Antwort, Verrechnungskonto, Depot
   r := finance.fn_setup_begin(jsonb_build_object('chat_id', '__rt_su3', 'file_id', 'f3', 'table', v_tbl));
-  r := finance.fn_setup_advance(jsonb_build_object('chat_id', '__rt_su3', 'table', v_tbl, 'question_key', 'current_balance', 'answer', '1.234,56'));
+  -- mit user_message wie das Werkzeug: Herkunfts-Pruefung + Sitzungs-Angebot (import_staging) unter finance_rw
+  r := finance.fn_setup_advance(jsonb_build_object('chat_id', '__rt_su3', 'table', v_tbl, 'question_key', 'current_balance', 'answer', '1.234,56',
+         'user_message', 'Laut App 1.234,56 Euro.'));
   IF r->>'phase' <> 'cash_account' THEN RAISE EXCEPTION 'FAIL [advance Fixture Saldo]: %', r; END IF;
+  IF NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = '__rt_su3') THEN
+    RAISE EXCEPTION 'FAIL [fn_setup_advance Sitzungs-Angebot finance_rw]'; END IF;
   v_acct := (finance.fn_create_account(r->'card'->'params')->>'account_id')::int;
   r := finance.fn_setup_advance(jsonb_build_object('chat_id', '__rt_su3', 'table', v_tbl));
   IF r->>'phase' <> 'depot' THEN RAISE EXCEPTION 'FAIL [advance Fixture Depot]: %', r; END IF;

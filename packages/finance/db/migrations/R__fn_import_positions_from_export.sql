@@ -19,7 +19,7 @@ DECLARE
     v_r     JSONB;
 BEGIN
     SELECT * INTO v_s FROM finance.setup_session
-    WHERE chat_id = p->>'chat_id' AND created_at > now() - interval '7 days' ORDER BY updated_at DESC LIMIT 1;
+    WHERE chat_id = p->>'chat_id' AND created_at > finance.fn_setup_session_cutoff() ORDER BY updated_at DESC LIMIT 1;
     v_next := finance.fn_setup_next(p);
     IF v_s.id IS NULL OR v_next->>'phase' IS DISTINCT FROM 'positions' THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'The setup has no positions to stage right now.');

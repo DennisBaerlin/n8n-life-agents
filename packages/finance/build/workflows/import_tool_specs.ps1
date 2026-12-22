@@ -14,7 +14,6 @@ $script:IMPORT_TOOL_SPECS = @{
     tool_import_stage_rows  = @(
         ,@('rows', 'JSON array string of rows, each {entity_type, ...raw fields with NAMES not ids}', 'string')
         ,@('batch_id', 'Existing batch UUID to extend. Empty = start a new batch.', 'string', '')
-        ,@('source', 'Where the data came from: chat (default), vision or csv', 'string', '')
     )
     tool_update_staging_row = @(
         ,@('batch_id', 'Batch UUID from tool_import_stage_rows', 'string')
@@ -37,4 +36,26 @@ function Get-ImportToolSpec([string]$Key) {
     $spec = $script:IMPORT_TOOL_SPECS[$Key]
     if ($null -eq $spec) { throw "Get-ImportToolSpec: unbekannter Key '$Key' (packages/finance/build/workflows/import_tool_specs.ps1)." }
     return , $spec
+}
+
+# Werkzeuge, deren fn einen Nutzer-Wert (Stand, Stichtag) nur annimmt, wenn er in der aktuellen Nachricht steht
+# (finance.fn_stated_amount/fn_stated_date). Der Agent gibt dafuer seinen Auftrag (task = Nachricht woertlich plus
+# System-Zutaten, die die fn abschneidet) fest als user_message mit, nie per $fromAI. Das Werkzeug traegt user_message
+# im Build-Trigger, sonst verwirft n8n den Wert und die fn fragt immer.
+$script:USER_VALUE_TOOLS = @('tool_import_bank_export', 'tool_reconcile_account', 'tool_reconcile_accounts_batch', 'tool_import_setup',
+    'tool_create_account', 'tool_import_stage_rows', 'tool_update_staging_row')
+
+function Get-UserMessageInput([string]$StartNode) {
+    [ordered]@{ user_message = "={{ `$('$StartNode').item.json.task }}" }
+}
+
+# Bau-Assert: jede Bindung eines Werkzeugs der Liste traegt user_message aus dem eigenen Start-Knoten. Schuetzt nur vor
+# Vergessen; ob der Wert ankommt, pruefen die Gespraechsfaelle (tests/agent/cross/conversation_cases_import.json).
+function Assert-UserMessageBindings([object[]]$Nodes, [string]$StartNode, [string]$Agent) {
+    $want = (Get-UserMessageInput $StartNode).user_message
+    foreach ($n in @($Nodes | Where-Object { $_ -and $script:USER_VALUE_TOOLS -contains $_.name })) {
+        if ($n.parameters.workflowInputs.value['user_message'] -ne $want) {
+            throw "Assert-UserMessageBindings: $Agent bindet $($n.name) ohne feste Eingabe user_message aus '$StartNode'."
+        }
+    }
 }

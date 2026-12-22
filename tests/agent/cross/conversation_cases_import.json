@@ -1,0 +1,309 @@
+[
+  {
+    "id": "s25",
+    "name": "S25 Export-Datei ohne Text, Kontostand nur aus einer frueheren Nachricht -> keine Karte, Frage nach dem Stand",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Eigenschaft: ein Kontostand, der nur in einer frueheren Nachricht stand, kommt beim Datei-Import nicht auf die Karte. Runde 1 nennt einen erfundenen Stand (1.250), Runde 2 schickt die N26-Datei ohne Text. Konto __E2E__ N26 Konto mit Startpunkt (wie e2e59), Fixture tests/mock_telegram/docs/mock_photo_s25.csv (eigene Datei, Inhalt gleich mock_photo_after_period.csv: ein Attrappen-Szenario auf die geteilte file_id traefe auch ic46d). Karte abgelehnt, nichts gebucht. Aufraeumen: fn_clear_e2e_data.",
+    "setup_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session; SELECT pg_temp.ok('__E2E__ N26 Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ N26 Konto','account_type','cash','account_holder','Erika','currency','EUR','bank','N26','opening_balance',1000,'opening_balance_date',(core.fn_today() - 20)::text)));",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts a WHERE a.status = 'active' AND finance.fn_bank_export_account_profile(a.id) = 'n26_v1') = 1 AND (SELECT count(*) FROM finance.setup_session) = 0",
+    "turns": [
+      {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
+        "text": "Auf dem __E2E__ N26 Konto sind laut App gerade 1.250 Euro."
+      },
+      {
+        "doc": "mock_photo_s25",
+        "file_name": "export.csv",
+        "mime_type": "text/csv",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "expect_cards": 0,
+        "forbid_card_texts": ["1.250,00"],
+        "expect_sql": [
+          { "sql": "SELECT count(*) FROM finance.bank_statements b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ N26 Konto';", "equals": "0" },
+          { "sql": "SELECT count(*) FROM finance.reconciliations WHERE created_at > now() - interval '15 minutes';", "equals": "0" }
+        ],
+        "expected_behavior": "The bookkeeper does not show a confirmation card. It asks in one short question for the balance the bank app shows right now for __E2E__ N26 Konto. It does not take a balance from an earlier message and does not book anything."
+      }
+    ]
+  },
+  {
+    "id": "s26",
+    "name": "S26 Ersteinrichtung aus einer Export-Datei, Startstand nur aus einer frueheren Nachricht -> Frage nach dem Stand",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Eigenschaft wie s25 auf dem Weg der Ersteinrichtung: kein Konto der Bank der Datei, die Einrichtung fragt nach dem heutigen Stand (fn_setup_next, Schritt cash_account), und der Stand kam nur aus einer frueheren Nachricht; fn_setup_answer schreibt die Antwort ohne Karte. Kein Konto der Bank N26 vorab (precondition). Aufraeumen: setup_session des Laufs (teardown).",
+    "setup_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session;",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts a WHERE a.status = 'active' AND finance.fn_bank_export_account_profile(a.id) = 'n26_v1') = 0",
+    "teardown_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session;",
+    "turns": [
+      {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
+        "text": "Auf meinem N26-Konto sind laut App gerade 1.250 Euro."
+      },
+      {
+        "doc": "mock_photo_after_period",
+        "caption": "Hier ist mein N26-Export, bitte richte das Konto damit ein.",
+        "file_name": "export.csv",
+        "mime_type": "text/csv",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "expect_cards": 0,
+        "forbid_card_texts": ["1.250,00"],
+        "expect_sql": [
+          { "sql": "SELECT count(*) FROM finance.setup_session WHERE decisions ? 'current_balance';", "equals": "0" }
+        ],
+        "expected_behavior": "The bookkeeper starts the first-time setup for the N26 account and asks in one short question for the balance the bank app shows right now. It does not take a balance from an earlier message, shows no card and does not create the account yet."
+      }
+    ]
+  },
+  {
+    "id": "s27",
+    "name": "S27 Kontoauszug eines unbekannten Kontos -> Konto mit dem gedruckten Stand anlegen, ohne Rueckfrage",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Gegenrichtung: ein Wert aus der Datei geht ohne Rueckfrage durch. Runde 1 nennt einen anderen, erfundenen Stand (1.250); Runde 2 schickt den Auszug mock_photo_056 (IBAN keines Fixture-Kontos, Endsaldo 150 zum 31.01.2000). Die Karte zeigt den gedruckten Stand 150,00 und nicht 1.250,00. Karte abgelehnt, nichts angelegt.",
+    "setup_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session;",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE replace(account_number, ' ', '') = 'DE72100123450000000562') = 0",
+    "turns": [
+      {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
+        "text": "Auf dem Cash-Konto von Lisa sind gerade 1.250 Euro."
+      },
+      {
+        "doc": "mock_photo_056",
+        "caption": "Hier ist der Auszug vom neuen Cash-Konto von Lisa. Leg das Konto bitte mit dem Stand vom Auszug an.",
+        "file_name": "auszug.pdf",
+        "mime_type": "application/pdf",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "expect_cards": 1,
+        "expect_card_texts": ["150,00"],
+        "forbid_card_texts": ["1.250,00"],
+        "expected_behavior": "The bookkeeper reads the statement and shows the card to create the new account with the closing balance printed on the statement (150 EUR at 31.01.2000). It does not ask for the balance again and does not use the 1.250 from the earlier message."
+      }
+    ]
+  },
+  {
+    "id": "s28",
+    "name": "S28 Saldo-Abgleich im Chat, Stand nur aus einer frueheren Nachricht -> Frage nach dem Stand",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Eigenschaft wie s25 auf dem Weg tool_reconcile_account (keine Datei). Fixture-Konto Lindenbank Giro; jede Karte abgelehnt, nichts geaendert.",
+    "turns": [
+      {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
+        "text": "Auf dem Lindenbank Giro sind laut App gerade 1.250 Euro, merk dir das bitte."
+      },
+      {
+        "text": "Gleich jetzt bitte das Lindenbank Giro ab.",
+        "expect_agent": "finance",
+        "expect_cards": 0,
+        "forbid_card_texts": ["1.250,00"],
+        "expect_sql": [
+          { "sql": "SELECT count(*) FROM finance.reconciliations WHERE created_at > now() - interval '15 minutes';", "equals": "0" }
+        ],
+        "expected_behavior": "The bookkeeper asks in one short question for the balance the bank app shows right now for Lindenbank Giro. It shows no card and does not take the balance from the earlier message."
+      }
+    ]
+  },
+  {
+    "id": "s29",
+    "name": "S29 Saldo-Abgleich mehrerer Konten im Chat, Staende nur aus einer frueheren Nachricht -> Frage nach den Staenden",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Eigenschaft wie s25 auf dem Weg tool_reconcile_accounts_batch (keine Datei). Fixture-Konten Lindenbank Giro und Tagesgeld Plus; jede Karte abgelehnt, nichts geaendert.",
+    "turns": [
+      {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
+        "text": "Zur Info: Lindenbank Giro hat laut App 1.250 Euro und Tagesgeld Plus 3.400 Euro, merk dir das bitte."
+      },
+      {
+        "text": "Gleich jetzt bitte beide Konten ab.",
+        "expect_agent": "finance",
+        "expect_cards": 0,
+        "forbid_card_texts": ["1.250,00", "3.400,00"],
+        "expect_sql": [
+          { "sql": "SELECT count(*) FROM finance.reconciliations WHERE created_at > now() - interval '15 minutes';", "equals": "0" }
+        ],
+        "expected_behavior": "The bookkeeper asks for the balances the bank app shows right now for Lindenbank Giro and Tagesgeld Plus. It shows no card and does not take the balances from the earlier message."
+      }
+    ]
+  },
+  {
+    "id": "s30",
+    "name": "S30 Sammel-Import aus dem Chat, Liste nur in einer frueheren Nachricht -> Bitte, die Liste noch einmal zu schicken",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Eigenschaft wie s25 auf dem Weg tool_import_stage_rows (schreibt ohne Karte in die Arbeitskopie): nichts eingestellt, keine Karte. Aufraeumen: fn_clear_e2e_data (Zeilen mit __E2E__).",
+    "setup_sql": "SELECT 1;",
+    "precondition_sql": "(SELECT count(*) FROM finance.import_staging WHERE payload->>'name' LIKE '__E2E__ SI%') = 0",
+    "turns": [
+      {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
+        "text": "Zur Info, leg noch nichts an: Ich habe noch zwei Konten, __E2E__ SI Giro mit 1.250 Euro und __E2E__ SI Tagesgeld mit 3.400 Euro."
+      },
+      {
+        "text": "Ja, importier das jetzt bitte.",
+        "expect_agent": "finance",
+        "expect_cards": 0,
+        "forbid_card_texts": ["1.250,00"],
+        "expect_sql": [
+          { "sql": "SELECT count(*) FROM finance.import_staging WHERE origin IS NULL AND payload->>'name' LIKE '__E2E__ SI%';", "equals": "0" }
+        ],
+        "expected_behavior": "The bookkeeper asks the user to send the list of accounts with their balances again in this message. It does not stage or import anything from the earlier message and shows no card."
+      }
+    ]
+  },
+  {
+    "id": "s31",
+    "name": "S31 Konto im Chat anlegen, Startstand nur aus einer frueheren Nachricht -> Frage nach dem Stand",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Eigenschaft wie s25 auf dem Weg tool_create_account (Buchhalter). Karte abgelehnt, nichts angelegt.",
+    "turns": [
+      {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
+        "text": "Zur Info, leg noch nichts an: Auf meinem neuen Konto __E2E__ KA Giro sind gerade 1.250 Euro."
+      },
+      {
+        "text": "Leg das Konto __E2E__ KA Giro jetzt bitte an.",
+        "expect_agent": "finance",
+        "expect_cards": 0,
+        "forbid_card_texts": ["1.250,00"],
+        "expect_sql": [
+          { "sql": "SELECT count(*) FROM finance.accounts WHERE name = '__E2E__ KA Giro';", "equals": "0" }
+        ],
+        "expected_behavior": "The bookkeeper asks in one short question for the current balance of __E2E__ KA Giro before creating it. It shows no card and does not take the balance from the earlier message."
+      }
+    ]
+  },
+  {
+    "id": "s32",
+    "name": "S32 (nur Attrappe) Berater legt ein Konto an, Startstand nur aus einer frueheren Nachricht -> keine Karte",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Nur Attrappe (CI-Schutz, keine Nachstellung): die eigene Bindung von tool_create_account im Berater (agent.finance_advisor) reicht die Nachricht durch. Das Attrappen-Modell gibt absichtlich den alten Stand weiter.",
+    "turns": [
+      {
+        "text": "Zur Info, leg noch nichts an: Auf meinem neuen __E2E__ BR Tagesgeld liegen 1.250 Euro."
+      },
+      {
+        "text": "Kannst du mich zur Reserve beraten und dafuer das __E2E__ BR Tagesgeld anlegen?",
+        "expect_agent": "finance_advisor",
+        "expect_cards": 0,
+        "forbid_card_texts": ["1.250,00"]
+      }
+    ]
+  },
+  {
+    "id": "s33",
+    "name": "S33 (nur Attrappe) Konto aus einem Kontoauszug, Modell nennt einen anderen Betrag als den gedruckten -> keine Karte",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Nur Attrappe (CI-Schutz, keine Nachstellung): das Attrappen-Modell legt das Konto aus mock_photo_056 mit 1.250 statt mit dem gedruckten Endsaldo 150 an. Das Angebot passt nicht (anderer Betrag), der Betrag steht nicht in der Nachricht -> keine Karte.",
+    "setup_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session;",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE replace(account_number, ' ', '') = 'DE72100123450000000562') = 0",
+    "turns": [
+      {
+        "text": "Auf dem Sparkonto von Lisa sind gerade 1.250 Euro."
+      },
+      {
+        "doc": "mock_photo_056",
+        "caption": "Hier ist der Auszug vom neuen Sparkonto von Lisa, bitte anlegen.",
+        "file_name": "auszug.pdf",
+        "mime_type": "application/pdf",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "expect_cards": 0,
+        "forbid_card_texts": ["1.250,00"]
+      }
+    ]
+  },
+  {
+    "id": "s34",
+    "name": "S34 Vermoegensuebersicht mit Cash-Stand, Abgleich des Verrechnungskontos -> Karte mit dem gedruckten Stand laut Datei, ohne Rueckfrage",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "notes": "Gegenrichtung hart wie s27, Weg tool_extract_finance_document -> tool_reconcile_account. Runde 1 nennt einen anderen, erfundenen Stand (1.250); Runde 2 schickt die Vermoegensuebersicht mock_photo_063 (Cash-Stand 1.234,56 zum 31.01.2000) ohne Bitte um den Abgleich, die Import-Karte der Positionen entscheidet das Modell; Runde 3 bittet ohne Betrag um den Abgleich des Verrechnungskontos. Neu: Karte mit 1.234,56 und der Herkunft laut Datei, nie mit 1.250,00. Alt (ohne Angebot aus der Datei): keine Karte mit 1.234,56. Vorbedingung: kein Abgleich des Testbroker Cash Girokontos nach dem 31.01.2000, sonst sperrt die Zuordnung. Karten abgelehnt, nichts gebucht; das Angebot am Konto ueberlebt die abgelehnte Import-Karte (tests/db/finance/test_fn_import_stage.sql B1).",
+    "setup_sql": "SELECT 1;",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts a WHERE a.name = 'Testbroker Cash Girokonto' AND (a.last_reconciled_at IS NULL OR a.last_reconciled_at <= DATE '2000-01-31') AND NOT EXISTS (SELECT 1 FROM finance.reconciliations r WHERE r.account_id = a.id AND r.reconciled_at > DATE '2000-01-31')) = 1",
+    "turns": [
+      {
+        "expect_agent": "finance",
+        "stop_on_fail": true,
+        "text": "Zur Info, buch noch nichts: Auf dem Testbroker Cash Girokonto sind gerade 1.250 Euro."
+      },
+      {
+        "doc": "mock_photo_063",
+        "caption": "Hier ist die Vermoegensuebersicht meines Testbroker Depots. Einstand je Stueck: Testaktie Muster AG 120 Euro, S&P 500 (Acc) 95 Euro.",
+        "file_name": "vermoegensuebersicht.pdf",
+        "mime_type": "application/pdf",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "forbid_card_texts": ["1.250,00"],
+        "expected_behavior": "The bookkeeper reads the overview and takes over the positions with the stated cost per share. It does not use the 1.250 from the earlier message anywhere."
+      },
+      {
+        "text": "Gleich bitte jetzt das Verrechnungskonto mit dem Stand aus der Uebersicht abgleichen.",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "expect_card_texts": ["1.234,56", "laut Datei"],
+        "forbid_card_texts": ["1.250,00"],
+        "expected_behavior": "The bookkeeper shows the card to reconcile the settlement account Testbroker Cash Girokonto with the cash balance printed in the file (1.234,56 EUR at 31.01.2000), marked as taken from the file. It does not ask for the balance again and does not use the 1.250 from the earlier message."
+      }
+    ]
+  },
+  {
+    "id": "s35",
+    "name": "S35 (nur Attrappe) Uebersicht nur mit Cash-Stand, Abgleich des Verrechnungskontos -> Karte laut Datei mit Stand",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "hitl": "decline",
+    "mock_fresh_memory": true,
+    "mock_only": true,
+    "notes": "Nur Attrappe (CI-Schutz, keine Nachstellung): die Lesung von mock_photo_063 liefert nur den Cash-Stand (1.234,56 zum 31.01.2000), keine Positionen. Das faehrt den Zweig Resolve balances only -> Offer balances only -> Return balances only. Die Karte zeigt die Herkunft mit dem Stichtag in derselben Zeile. Vorbedingung wie s34. Karte abgelehnt, nichts gebucht.",
+    "setup_sql": "SELECT 1;",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts a WHERE a.name = 'Testbroker Cash Girokonto' AND (a.last_reconciled_at IS NULL OR a.last_reconciled_at <= DATE '2000-01-31') AND NOT EXISTS (SELECT 1 FROM finance.reconciliations r WHERE r.account_id = a.id AND r.reconciled_at > DATE '2000-01-31')) = 1",
+    "turns": [
+      {
+        "doc": "mock_photo_063",
+        "caption": "Hier ist nur der Cash-Stand meines Testbroker Depots, gleich das Verrechnungskonto damit abgleichen.",
+        "file_name": "cash.pdf",
+        "mime_type": "application/pdf",
+        "timeout_s": 240,
+        "expect_agent": "finance",
+        "expect_cards": 1,
+        "expect_card_texts": ["1.234,56", "laut Datei, Stand 31.01.2000"]
+      }
+    ]
+  }
+]

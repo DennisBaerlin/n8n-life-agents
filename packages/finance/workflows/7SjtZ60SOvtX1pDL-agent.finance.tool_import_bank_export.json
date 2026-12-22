@@ -19,6 +19,9 @@
               "name": "transfer_account"
             },
             {
+              "name": "user_message"
+            },
+            {
               "name": "chat_id"
             }
           ]
@@ -346,7 +349,7 @@
         "operation": "executeQuery",
         "query": "=SELECT finance.fn_statement_prepare($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ source: 'file', account_name: $('Start').first().json.account_name || null, closing_balance: $('Start').first().json.closing_balance === undefined || $('Start').first().json.closing_balance === null ? null : String($('Start').first().json.closing_balance), table: ({ rows: $('Read table').first().json.rows }), transfer_account: $('Start').first().json.transfer_account || null }) }}"
+          "queryReplacement": "={{ JSON.stringify({ source: 'file', account_name: $('Start').first().json.account_name || null, closing_balance: $('Start').first().json.closing_balance === undefined || $('Start').first().json.closing_balance === null ? null : String($('Start').first().json.closing_balance), table: ({ rows: $('Read table').first().json.rows }), transfer_account: $('Start').first().json.transfer_account || null, user_message: String($('Start').first().json.user_message ?? '') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -634,7 +637,7 @@
         "operation": "executeQuery",
         "query": "=SELECT finance.fn_statement_prepare($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ source: 'file', account_name: $('Start').first().json.account_name || null, closing_balance: $('Start').first().json.closing_balance === undefined || $('Start').first().json.closing_balance === null ? null : String($('Start').first().json.closing_balance), table: ({ rows: $('Read table').first().json.rows }), transfer_account: $('Start').first().json.transfer_account || null }) }}"
+          "queryReplacement": "={{ JSON.stringify({ source: 'file', account_name: $('Start').first().json.account_name || null, closing_balance: $('Start').first().json.closing_balance === undefined || $('Start').first().json.closing_balance === null ? null : String($('Start').first().json.closing_balance), table: ({ rows: $('Read table').first().json.rows }), transfer_account: $('Start').first().json.transfer_account || null, user_message: String($('Start').first().json.user_message ?? '') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -683,6 +686,30 @@
       ],
       "id": "f548e81e-c999-5e0e-bb6a-bec7ee1f9b1b",
       "name": "Statement ok?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT finance.fn_offer_statement_balance(($1::jsonb)->'prep', ($1::jsonb)->>'chat_id', ($1::jsonb)->>'origin') AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ prep: $('Prepare statement').item.json.r, chat_id: String($('Start').first().json.chat_id || ''), origin: 'file' }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2750,
+        200
+      ],
+      "id": "9b733887-8075-5e00-82d4-d78be4ff484a",
+      "name": "Offer opening balance",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -827,7 +854,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2860,
+        2970,
         200
       ],
       "id": "178e6ef7-3bd4-51d2-b372-800d2d5f4118",
@@ -973,7 +1000,7 @@
         "operation": "executeQuery",
         "query": "=SELECT finance.fn_apply_bank_statement($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ source: 'file', account_name: $('Start').first().json.account_name || null, closing_balance: $('Start').first().json.closing_balance === undefined || $('Start').first().json.closing_balance === null ? null : String($('Start').first().json.closing_balance), table: ({ rows: $('Read table').first().json.rows }), transfer_account: $('Start').first().json.transfer_account || null, fingerprint: $('Prepare statement').item.json.r.fingerprint }) }}"
+          "queryReplacement": "={{ JSON.stringify({ source: 'file', account_name: $('Start').first().json.account_name || null, closing_balance: $('Start').first().json.closing_balance === undefined || $('Start').first().json.closing_balance === null ? null : String($('Start').first().json.closing_balance), table: ({ rows: $('Read table').first().json.rows }), transfer_account: $('Start').first().json.transfer_account || null, user_message: String($('Start').first().json.user_message ?? ''), fingerprint: $('Prepare statement').item.json.r.fingerprint }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -1323,7 +1350,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Bank-Export (CSV/Excel) -> (Einzelkäufe übernehmen) -> Monats-Check, ohne Sprachmodell**\n\nFetch telegram file (Core-Baustein, accept=table: .csv als Text mit entferntem BOM, .xlsx als Raster über Extract From File) -> Read table (CSV: RFC 4180, Trenner aus den ersten 20 Zeilen; xlsx: Zellen als Text; kennt keine Bedeutung, die Kopfzeile bleibt im Raster) -> Precheck statement (finance.fn_statement_prepare; nicht ok -> direkt in die Kette, die den Grund meldet) -> Preview lots =core.fn_dry_run(finance.fn_replace_takeover_with_lots): Positionen mit genau EINER Bestandsübernahme, deren Einzelkäufe der Export exakt belegt (Stück-Summe auf 8 Stellen) -> Karte 1 + Gate -> Replace lots (echter Write; Käufe nach dem bestätigten Kontostand-Tag werden echte Käufe). Konto-Wächter in beiden Schritten (finance.fn_bank_export_resolve_account): passt das genannte Konto nicht zur Bank der Datei -> export_account_mismatch (+ passende Konten), ohne account_name wählt die DB das eine passende Konto (mehrere -> account_ambiguous). Danach immer die geteilte Monats-Check-Kette (statement_chain.ps1, gleich in tool_reconcile_bank_statement) mit source file: finance.fn_bank_export_normalize findet Kopfzeile + Bank-Profil und liest den Export; druckt die Datei Zeitraum + Endstand (Bondora), ist sie ein gedruckter Auszug (Zinskorrektur + Altkredit-Rückflüsse als je eine Summe, Ein-/Auszahlungen über das Verrechnungskonto), sonst ist der App-Kontostand des Owners Pflicht (sonst closing_balance_required, keine Karte, Zeitraum bis gestern); Wertpapier-Zeilen werden gebucht oder gemeldet, unbekannte Zeilen gemeldet. Zahlungen an/von einem Anbieter-Sammelkonto (Bondora) ordnet die Prepare einem P2P-Konto zu; passt genau eine zu zwei Konten, antwortet sie transfer_choice_required (keine Karte) und der Agent ruft nach der Antwort des Nutzers mit transfer_account erneut. Ein Transfer, der schon im Rest des Gegenkontos steckt, wird dort verrechnet; ist das unklar, wird keiner gebucht (fn_statement_partner_lump, kein Raten). Rückgabe: jedes Konto mit Anzeigename (account_label, Zeichen + Name; der Name bleibt Tool-Eingabe), transfers (Gegenkonto, Betrag, Gebühr, Datum je Übertrag), booked_count (alle neuen Vorgänge), rest_outflow/rest_inflow (Rest als Saldo) plus getrennte offene Ein- und Ausgänge, Buchungen mit gleichem Betrag wie eine Abweichung (difference_candidates), bei already_covered das Datum, ab dem ein Export weiterhilft. PRIVACY: die Datei verlässt n8n nicht, die Rückgabe trägt nur Summen und Namen, nie Export-Zeilen.",
+        "content": "## DB-Automatik\n**Bank-Export (CSV/Excel) -> (Einzelkäufe übernehmen) -> Monats-Check, ohne Sprachmodell**\n\nFetch telegram file (Core-Baustein, accept=table: .csv als Text mit entferntem BOM, .xlsx als Raster über Extract From File) -> Read table (CSV: RFC 4180, Trenner aus den ersten 20 Zeilen; xlsx: Zellen als Text; kennt keine Bedeutung, die Kopfzeile bleibt im Raster) -> Precheck statement (finance.fn_statement_prepare; nicht ok -> direkt in die Kette, die den Grund meldet) -> Preview lots =core.fn_dry_run(finance.fn_replace_takeover_with_lots): Positionen mit genau EINER Bestandsübernahme, deren Einzelkäufe der Export exakt belegt (Stück-Summe auf 8 Stellen) -> Karte 1 + Gate -> Replace lots (echter Write; Käufe nach dem bestätigten Kontostand-Tag werden echte Käufe). Konto-Wächter in beiden Schritten (finance.fn_bank_export_resolve_account): passt das genannte Konto nicht zur Bank der Datei -> export_account_mismatch (+ passende Konten), ohne account_name wählt die DB das eine passende Konto (mehrere -> account_ambiguous). Danach immer die geteilte Monats-Check-Kette (statement_chain.ps1, gleich in tool_reconcile_bank_statement) mit source file: finance.fn_bank_export_normalize findet Kopfzeile + Bank-Profil und liest den Export; druckt die Datei Zeitraum + Endstand (Bondora), ist sie ein gedruckter Auszug (Zinskorrektur + Altkredit-Rückflüsse als je eine Summe, Ein-/Auszahlungen über das Verrechnungskonto), sonst ist der App-Kontostand des Owners Pflicht (sonst closing_balance_required, keine Karte, Zeitraum bis gestern) und zählt nur, wenn er als Ziffern in der aktuellen Nachricht steht (user_message = Auftrag des Agenten, fest gebunden; ein Stand aus einer früheren Nachricht -> closing_balance_required); die Karte zeigt Herkunft und Stichtag des Stands; Wertpapier-Zeilen werden gebucht oder gemeldet, unbekannte Zeilen gemeldet. Zahlungen an/von einem Anbieter-Sammelkonto (Bondora) ordnet die Prepare einem P2P-Konto zu; passt genau eine zu zwei Konten, antwortet sie transfer_choice_required (keine Karte) und der Agent ruft nach der Antwort des Nutzers mit transfer_account erneut. Ein Transfer, der schon im Rest des Gegenkontos steckt, wird dort verrechnet; ist das unklar, wird keiner gebucht (fn_statement_partner_lump, kein Raten). Rückgabe: jedes Konto mit Anzeigename (account_label, Zeichen + Name; der Name bleibt Tool-Eingabe), transfers (Gegenkonto, Betrag, Gebühr, Datum je Übertrag), booked_count (alle neuen Vorgänge), rest_outflow/rest_inflow (Rest als Saldo) plus getrennte offene Ein- und Ausgänge, Buchungen mit gleichem Betrag wie eine Abweichung (difference_candidates), bei already_covered das Datum, ab dem ein Export weiterhilft. PRIVACY: die Datei verlässt n8n nicht, die Rückgabe trägt nur Summen und Namen, nie Export-Zeilen.",
         "height": 460,
         "width": 600,
         "color": 4
@@ -1600,6 +1627,17 @@
             "type": "main"
           }
         ],
+        [
+          {
+            "index": 0,
+            "node": "Offer opening balance",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Offer opening balance": {
+      "main": [
         [
           {
             "index": 0,

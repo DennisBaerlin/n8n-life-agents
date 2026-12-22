@@ -673,8 +673,8 @@
   "finance.label.difference": "Difference",
   "finance.tpl.diff_correction": "{value} (a correction booking will be created)",
   "finance.tpl.diff_none": "{value} (no difference)",
-  "finance.tpl.reconcile_row_correction": "As of {date}: system {db} → confirmed {confirmed} (diff {diff}, correction booking will be made)",
-  "finance.tpl.reconcile_row_nochange": "As of {date}: system {db} → confirmed {confirmed} (diff {diff}, no change)",
+  "finance.tpl.reconcile_row_correction": "System {db} → confirmed {confirmed} (diff {diff}, correction booking will be made)",
+  "finance.tpl.reconcile_row_nochange": "System {db} → confirmed {confirmed} (diff {diff}, no change)",
   "finance.label.credited_to": "Credited to",
   "finance.label.previous_value": "Previous value",
   "finance.label.sale_price": "Sale price",
@@ -1582,5 +1582,9 @@
   "finance.hitl.line.fx_manual": "Exchange rate by hand: 1 euro = {rate} {currency} (as of {date}). Applies to all amounts in {currency}.",
   "finance.hitl.line.price_manual": "Price by hand: {price} per unit (as of {date}).",
   "finance.note.manual_rate_far_up": "Your price for {name} is {pct} % above the last price from {date}. Is the number right? Then tap “Change” so I save it, otherwise send me the correct one.",
-  "finance.note.manual_rate_far_down": "Your price for {name} is {pct} % below the last price from {date}. Is the number right? Then tap “Change” so I save it, otherwise send me the correct one."
+  "finance.note.manual_rate_far_down": "Your price for {name} is {pct} % below the last price from {date}. Is the number right? Then tap “Change” so I save it, otherwise send me the correct one.",
+  "finance.tpl.value_origin": "{value} – {origin}, as of {date}",
+  "finance.enum.value_origin.message": "stated in the message",
+  "finance.enum.value_origin.file": "per the file",
+  "finance.enum.value_origin.statement": "per the bank statement"
 }

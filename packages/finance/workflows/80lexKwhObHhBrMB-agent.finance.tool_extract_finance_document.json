@@ -221,7 +221,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const anthropicText = (r) => {\n  if (!r || !Array.isArray(r.content)) {\n    const m = (r && r.error && (r.error.message || r.error.type || r.error.description)) || 'no response';\n    return { ok: false, error: String(m).slice(0, 200) };\n  }\n  if (r.stop_reason === 'max_tokens') return { ok: false, error: 'answer truncated (max_tokens)' };\n  if (r.stop_reason === 'refusal') return { ok: false, error: 'model declined the request' };\n  if (r.stop_reason === 'pause_turn') return { ok: false, error: 'web search did not finish (pause_turn)' };\n  const text = r.content.filter(b => b && b.type === 'text' && b.text).map(b => b.text).join('').trim();\n  if (!text) return { ok: false, error: 'empty answer' };\n  return { ok: true, text };\n};\nconst stripFences = (t) => String(t).replace(/^\\s*```[a-z]*\\s*/i, '').replace(/\\s*```\\s*$/, '');const r = $input.first().json;\nconst fail = (m) => [{ json: { ok: false, error: 'Extraction failed (' + m + ') - ask the user for a sharper photo, fewer files at once, or to dictate the data instead.' } }];\nconst res = anthropicText(r);\nif (!res.ok) return fail(res.error);\nconst txt = stripFences(res.text);\nconst a = txt.indexOf('['), z = txt.lastIndexOf(']');\nlet rows;\ntry { rows = JSON.parse(a >= 0 && z > a ? txt.slice(a, z + 1) : txt); }\ncatch (e) { return fail('unparseable model output'); }\nif (!Array.isArray(rows)) return fail('model did not return an array');\nif (Array.isArray(rows) && rows.some(x => x && x.entity_type === 'bank_statement')) return [{ json: { ok: false, code: 'use_reconcile_bank_statement', error: 'This is a bank account statement with booking lines - call tool_reconcile_bank_statement with the same file_id and more_file_ids instead (nothing was staged).' } }];\nif (rows.length === 0) return [{ json: { ok: false, error: 'No finance data recognized - is this really a statement? Ask the user, then enter via chat if needed.' } }];\nrows = rows.filter(x => x && typeof x === 'object' && x.entity_type);\n// Mehrere Dateien: Datei ohne Zeile melden; nur das Stueck weg, in dem das Ende von Datei n exakt dem Anfang von Datei n+1\n// gleicht (ueberlappende Bildschirmfotos). Gleiche Zeilen innerhalb einer Datei bleiben, im Zweifel bleibt die Zeile.\nconst ids = $('Collect files').first().json.file_ids;\nconst inFile = (n) => rows.filter(x => Number(x.source_file) === n);\nconst tagged = rows.some(x => Number(x.source_file) >= 1);\nconst files_without_data = tagged && ids.length > 1 ? ids.filter((id, i) => inFile(i + 1).length === 0) : [];\nconst key = ({ source_file, ...x }) => JSON.stringify(Object.keys(x).sort().map(k => [k, x[k]]));\nlet overlap_removed = 0, prev = 1;\nfor (let n = 2; n <= ids.length; n++) {\n  const a = inFile(prev).map(key), bRows = inFile(n), b = bRows.map(key);\n  for (let len = Math.min(a.length, b.length); len > 0; len--) {\n    if (a.slice(-len).join() === b.slice(0, len).join()) { rows = rows.filter(x => !bRows.slice(0, len).includes(x)); overlap_removed += len; break; }\n  }\n  if (inFile(n).length) prev = n;   // eine ganz weggefallene Datei ueberspringen\n}\nrows = rows.map(({ source_file, ...x }) => x);\nif (rows.length > 200) return [{ json: { ok: false, code: 'too_many_rows', error: 'The files hold more than 200 entries - nothing was staged. Ask the user to send fewer files at once.' } }];\n// Cash-/Verrechnungs-Stand einer Depot-Uebersicht wird NICHT gestaged (2026-10-23): fn_import_balance_targets ordnet\n// ihn dem Verrechnungskonto zu, der Agent bietet danach tool_reconcile_account an (eigene Karte).\nconst balances = rows.filter(x => x.entity_type === 'settlement_balance').map(({ entity_type, ...b }) => b);\nrows = rows.filter(x => x.entity_type !== 'settlement_balance');\nif (rows.length === 0 && balances.length === 0) return fail('rows without entity_type');\nreturn [{ json: { ok: true, rows: JSON.stringify(rows), row_count: rows.length, balances: JSON.stringify(balances), files_without_data, overlap_removed } }];"
+        "jsCode": "const anthropicText = (r) => {\n  if (!r || !Array.isArray(r.content)) {\n    const m = (r && r.error && (r.error.message || r.error.type || r.error.description)) || 'no response';\n    return { ok: false, error: String(m).slice(0, 200) };\n  }\n  if (r.stop_reason === 'max_tokens') return { ok: false, error: 'answer truncated (max_tokens)' };\n  if (r.stop_reason === 'refusal') return { ok: false, error: 'model declined the request' };\n  if (r.stop_reason === 'pause_turn') return { ok: false, error: 'web search did not finish (pause_turn)' };\n  const text = r.content.filter(b => b && b.type === 'text' && b.text).map(b => b.text).join('').trim();\n  if (!text) return { ok: false, error: 'empty answer' };\n  return { ok: true, text };\n};\nconst stripFences = (t) => String(t).replace(/^\\s*```[a-z]*\\s*/i, '').replace(/\\s*```\\s*$/, '');const r = $input.first().json;\nconst fail = (m) => [{ json: { ok: false, error: 'Extraction failed (' + m + ') - ask the user for a sharper photo, fewer files at once, or to dictate the data instead.' } }];\nconst res = anthropicText(r);\nif (!res.ok) return fail(res.error);\nconst txt = stripFences(res.text);\nconst a = txt.indexOf('['), z = txt.lastIndexOf(']');\nlet rows;\ntry { rows = JSON.parse(a >= 0 && z > a ? txt.slice(a, z + 1) : txt); }\ncatch (e) { return fail('unparseable model output'); }\nif (!Array.isArray(rows)) return fail('model did not return an array');\nif (Array.isArray(rows) && rows.some(x => x && x.entity_type === 'bank_statement')) return [{ json: { ok: false, code: 'use_reconcile_bank_statement', error: 'This is a bank account statement with booking lines - call tool_reconcile_bank_statement with the same file_id and more_file_ids instead (nothing was staged).' } }];\nif (rows.length === 0) return [{ json: { ok: false, error: 'No finance data recognized - is this really a statement? Ask the user, then enter via chat if needed.' } }];\nrows = rows.filter(x => x && typeof x === 'object' && x.entity_type);\n// Mehrere Dateien: Datei ohne Zeile melden; nur das Stueck weg, in dem das Ende von Datei n exakt dem Anfang von Datei n+1\n// gleicht (ueberlappende Bildschirmfotos). Gleiche Zeilen innerhalb einer Datei bleiben, im Zweifel bleibt die Zeile.\nconst ids = $('Collect files').first().json.file_ids;\nconst inFile = (n) => rows.filter(x => Number(x.source_file) === n);\nconst tagged = rows.some(x => Number(x.source_file) >= 1);\nconst files_without_data = tagged && ids.length > 1 ? ids.filter((id, i) => inFile(i + 1).length === 0) : [];\nconst key = ({ source_file, ...x }) => JSON.stringify(Object.keys(x).sort().map(k => [k, x[k]]));\nlet overlap_removed = 0, prev = 1;\nfor (let n = 2; n <= ids.length; n++) {\n  const a = inFile(prev).map(key), bRows = inFile(n), b = bRows.map(key);\n  for (let len = Math.min(a.length, b.length); len > 0; len--) {\n    if (a.slice(-len).join() === b.slice(0, len).join()) { rows = rows.filter(x => !bRows.slice(0, len).includes(x)); overlap_removed += len; break; }\n  }\n  if (inFile(n).length) prev = n;   // eine ganz weggefallene Datei ueberspringen\n}\nrows = rows.map(({ source_file, ...x }) => x);\nif (rows.length > 200) return [{ json: { ok: false, code: 'too_many_rows', error: 'The files hold more than 200 entries - nothing was staged. Ask the user to send fewer files at once.' } }];\n// Cash-/Verrechnungs-Stand einer Depot-Uebersicht wird nicht gestaged: fn_import_balance_targets ordnet\n// ihn dem Verrechnungskonto zu, der Agent bietet danach tool_reconcile_account an (eigene Karte).\nconst balances = rows.filter(x => x.entity_type === 'settlement_balance').map(({ entity_type, ...b }) => b);\nrows = rows.filter(x => x.entity_type !== 'settlement_balance');\nif (rows.length === 0 && balances.length === 0) return fail('rows without entity_type');\nreturn [{ json: { ok: true, rows: JSON.stringify(rows), row_count: rows.length, balances: JSON.stringify(balances), files_without_data, overlap_removed } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -736,6 +736,54 @@
     },
     {
       "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT finance.fn_offer_balance_targets(($1::jsonb)->'balances', ($1::jsonb)->>'chat_id') AS offered;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ balances: $('Resolve balances').item.json.balances || [], chat_id: String($('Start').item.json.chat_id || '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2180,
+        -260
+      ],
+      "id": "11ead6f3-722d-5031-a592-629770089a47",
+      "name": "Offer balances",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT finance.fn_offer_balance_targets(($1::jsonb)->'balances', ($1::jsonb)->>'chat_id') AS offered;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ balances: $('Resolve balances only').item.json.balances || [], chat_id: String($('Start').item.json.chat_id || '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2070,
+        -460
+      ],
+      "id": "b3f8f9ae-fa7d-55ac-a3ec-6b20ee31fd11",
+      "name": "Offer balances only",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
         "assignments": {
           "assignments": [
             {
@@ -771,7 +819,7 @@
             {
               "id": "97592730-9944-53fb-8602-e7f70934652d",
               "name": "balances",
-              "value": "={{ $json.balances || [] }}",
+              "value": "={{ $('Resolve balances only').item.json.balances || [] }}",
               "type": "array"
             },
             {
@@ -793,15 +841,15 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2070,
-        -260
+        2290,
+        -460
       ],
       "id": "1ca6215b-5f78-506e-9a99-dd92244f7fdf",
       "name": "Return balances only"
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**settlement_balance -> zweite Karte über tool_reconcile_account (nie als Konto-Zeile)**\n\nFall 2026-10-23: eine Vermögensübersicht druckt einen Cash-Stand; als account-Zeile wurde sie als Dublette eines FREMDEN Kontos abgelehnt und verworfen. Jetzt trennt Shape rows settlement_balance ab (nicht gestaged). Resolve balances (fn_import_balance_targets, read-only) ordnet über Depotnummer/Inhaber/Name dem Verrechnungskonto des Depots zu (nur Bestandskonten; Depot neu im Batch -> Saldo als opening_balance der Konto-Zeile), Druckdatum Pflicht, Blocker wie der Abgleich, liefert Saldo zum Datum + Differenz + skip_count. balances[] geht an den Agenten; er ruft danach je Abweichung tool_reconcile_account (eigene Karte, Owner-Entscheid \"zweite Karte statt neuer Import-Art\"). Nur ein Cash-Stand im Dokument -> Any rows to stage? false -> Resolve balances only.",
+        "content": "## DB-Automatik\n**settlement_balance -> zweite Karte über tool_reconcile_account (nie als Konto-Zeile)**\n\nEine Vermögensübersicht kann einen Cash-Stand drucken; als account-Zeile wäre er als Dublette eines fremden Kontos abgelehnt worden. Darum trennt Shape rows settlement_balance ab (nicht gestaged). Resolve balances (fn_import_balance_targets, read-only) ordnet über Depotnummer/Inhaber/Name dem Verrechnungskonto des Depots zu (nur Bestandskonten; Depot neu im Batch -> Saldo als opening_balance der Konto-Zeile, gebucht zum Druckdatum über das Angebot an den Stapel), Druckdatum Pflicht, Blocker wie der Abgleich, liefert Saldo zum Datum + Differenz + skip_count. Offer balances legt den gedruckten Stand als Angebot an das Konto (Depot neu im Stapel: an den Stapel) ab. balances[] geht an den Agenten; er ruft danach je Abweichung tool_reconcile_account (eigene Karte, Owner-Entscheid \"zweite Karte statt neuer Import-Art\"), die den Stand nur genau so ohne Rückfrage nimmt. Nur ein Cash-Stand im Dokument -> Any rows to stage? false -> Resolve balances only -> Offer balances only.",
         "height": 320,
         "width": 520,
         "color": 4
@@ -902,6 +950,17 @@
         [
           {
             "index": 0,
+            "node": "Offer balances only",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Offer balances only": {
+      "main": [
+        [
+          {
+            "index": 0,
             "node": "Return balances only",
             "type": "main"
           }
@@ -938,6 +997,17 @@
       ]
     },
     "Resolve balances": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Offer balances",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Offer balances": {
       "main": [
         [
           {

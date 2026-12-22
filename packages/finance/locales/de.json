@@ -673,8 +673,8 @@
   "finance.label.difference": "Differenz",
   "finance.tpl.diff_correction": "{value} (Korrekturbuchung wird angelegt)",
   "finance.tpl.diff_none": "{value} (kein Unterschied)",
-  "finance.tpl.reconcile_row_correction": "Stand {date}: System {db} → bestätigt {confirmed} (Diff {diff}, Korrekturbuchung wird gebucht)",
-  "finance.tpl.reconcile_row_nochange": "Stand {date}: System {db} → bestätigt {confirmed} (Diff {diff}, keine Änderung)",
+  "finance.tpl.reconcile_row_correction": "System {db} → bestätigt {confirmed} (Diff {diff}, Korrekturbuchung wird gebucht)",
+  "finance.tpl.reconcile_row_nochange": "System {db} → bestätigt {confirmed} (Diff {diff}, keine Änderung)",
   "finance.label.credited_to": "Gutschrift auf",
   "finance.label.previous_value": "Bisheriger Wert",
   "finance.label.sale_price": "Verkaufspreis",
@@ -1582,5 +1582,9 @@
   "finance.hitl.line.fx_manual": "Wechselkurs von Hand: 1 Euro = {rate} {currency} (Stand {date}). Gilt für alle Beträge in {currency}.",
   "finance.hitl.line.price_manual": "Kurs von Hand: {price} je Anteil (Stand {date}).",
   "finance.note.manual_rate_far_up": "Dein Kurs für {name} liegt {pct} % über dem letzten Kurs vom {date}. Stimmt die Zahl? Dann tippe auf „Ändern“, damit ich ihn übernehme, sonst schreib mir den richtigen.",
-  "finance.note.manual_rate_far_down": "Dein Kurs für {name} liegt {pct} % unter dem letzten Kurs vom {date}. Stimmt die Zahl? Dann tippe auf „Ändern“, damit ich ihn übernehme, sonst schreib mir den richtigen."
+  "finance.note.manual_rate_far_down": "Dein Kurs für {name} liegt {pct} % unter dem letzten Kurs vom {date}. Stimmt die Zahl? Dann tippe auf „Ändern“, damit ich ihn übernehme, sonst schreib mir den richtigen.",
+  "finance.tpl.value_origin": "{value} – {origin}, Stand {date}",
+  "finance.enum.value_origin.message": "in der Nachricht genannt",
+  "finance.enum.value_origin.file": "laut Datei",
+  "finance.enum.value_origin.statement": "laut Kontoauszug"
 }

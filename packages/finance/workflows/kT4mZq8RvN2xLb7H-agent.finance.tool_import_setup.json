@@ -19,6 +19,9 @@
               "name": "amount"
             },
             {
+              "name": "user_message"
+            },
+            {
               "name": "chat_id"
             }
           ]
@@ -734,7 +737,7 @@
         "operation": "executeQuery",
         "query": "=SELECT finance.fn_setup_advance($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), action: ($('Start').first().json.action || 'continue'), question_key: ($('Start').first().json.question_key || null), answer: ($('Start').first().json.answer || null), amount: ($('Start').first().json.amount || null), table: ({ rows: $('Read table').first().json.rows }), historic_price: ($('Fetch historic price').isExecuted && $('Fetch historic price').first().json.ok ? $('Fetch historic price').first().json.price : null) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start').first().json.chat_id || ''), action: ($('Start').first().json.action || 'continue'), question_key: ($('Start').first().json.question_key || null), answer: ($('Start').first().json.answer || null), amount: ($('Start').first().json.amount || null), user_message: String($('Start').first().json.user_message ?? ''), table: ({ rows: $('Read table').first().json.rows }), historic_price: ($('Fetch historic price').isExecuted && $('Fetch historic price').first().json.ok ? $('Fetch historic price').first().json.price : null) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",

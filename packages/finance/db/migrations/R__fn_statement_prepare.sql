@@ -52,7 +52,7 @@
 --   already_imported tragen account_id und balance_verified (Saldo-Probe Anfang + Zeilen = Ende; Bank-Export: false):
 --   die Dauerauftrags-Erkennung (fn_import_stage_recurring) laeuft auch auf einem bestaetigten Monat und braucht beides.
 --   Bank-Export-Datei (source:'file', Bank-Import-Modul): Eingabe {source, account_name (optional), closing_balance = Kontostand laut App jetzt
---   (Pflicht), table:{rows} = Raster des Lesers}. fn_bank_export_load liest den Export (kein LLM, Leser fn_bank_export_normalize); das Konto waehlt
+--   (Pflicht; mit user_message = Auftrag des Werkzeugs nur, wenn in der aktuellen Nachricht genannt, fn_stated_amount, sonst closing_balance_required), table:{rows} = Raster des Lesers}. Rueckgabe value_origin (statement|file|message; Karte: fn_ui_value_origin). fn_bank_export_load liest den Export (kein LLM, Leser fn_bank_export_normalize); das Konto waehlt
 --   fn_bank_export_resolve_account (Konto-Waechter: export_account_mismatch, ohne Namen Vorauswahl nach Bank-Profil;
 --   closing_balance_required/no_starting_point tragen account_name); Zeitraum =
 --   Schnitt+1 bis gestern (Schnitt = last_reconciled_at bzw. opening_balance_date, sonst no_starting_point); Stand am
@@ -112,7 +112,7 @@
 --   Verrechnungskonto, Gebuehr-Bein partner_fee beim Profil-Konto; Ausgang: Referenz = Kontonummer als ganzes Wort im
 --   Verwendungszweck). Genau eine Zeile mit zwei Kandidaten: Eingabe transfer_account (Kontoname laut Nutzer, 'none' =
 --   keins); fehlt sie oder passt sie zu keinem -> {ok:false, code:'transfer_choice_required', candidates[2] ({id, name,
---   label}, nach id; die Wahl nimmt Name oder Anzeigename), amount, date} ohne Karte (der Agent fragt, Muster account_ambiguous; die Karte zeigt danach die Zuordnung).
+--   label}, nach id; die Wahl nimmt Name oder Anzeigename), amount, date} ohne Karte (der Agent fragt, Muster account_ambiguous; die Karte zeigt danach die Zuordnung; Export ohne gedruckten Stand: reason erbittet in derselben Frage den Stand, der Folgeaufruf prueft ihn erneut).
 --   Sonst (mehrere solche Zeilen, 0 oder 3+ Kandidaten, 'none') Rest + Hinweis (pool_unassigned = Anzahl).
 --   IBAN-Lernen (Abschnitt 3a2): eine lernbare Gegen-IBAN (fn_iban_strict, keinem Konto gehoerend, kein
 --   Dauerauftrags-Schluessel, nicht die eigene) wird genau einem eigenen cash-Konto ohne Nummer zugeordnet - ueber einen
@@ -284,10 +284,10 @@ BEGIN
         END IF;
         -- so, wie der Nutzer ihn nennt ("1.234,56", "1234.56 EUR"): die eine Adresse fuer freie Geld-Eingaben
         v_owner := round(finance.fn_parse_numeric_or_null(p->>'closing_balance', true), 2);
-        IF v_owner IS NULL THEN
+        IF v_owner IS NULL OR (p ? 'user_message' AND NOT finance.fn_stated_amount(v_owner, p->>'user_message')) THEN
             RETURN jsonb_build_object('ok', false, 'code', 'closing_balance_required', 'account_name', v_acct.name, 'account_label', v_label,
-                'reason','The export has no balance - ask the user for the current balance of "' || v_label
-                       || '" exactly as the bank app shows it right now, then call again.');
+                'reason', CASE WHEN v_owner IS NULL THEN 'The export has no balance' ELSE 'The balance is not in the current message (one from an earlier message or in words does not count)' END
+                       || ' - ask the user for the current balance of "' || v_label || '" exactly as the bank app shows it right now, in digits, then call again.');
         END IF;
         v_ps  := LEAST(v_cut + 1, v_pe);
         SELECT * INTO v_prev FROM finance.bank_statements
@@ -367,8 +367,7 @@ BEGIN
     SELECT COALESCE(sum(round((l->>'amount')::numeric, 2)), 0) INTO v_sum FROM jsonb_array_elements(v_lines) l;
     v_balance_ok := (v_open + v_sum = v_close);
 
-    -- eine IBAN-foermige Kopf-Nummer mit falscher
-    -- Pruefziffer ist verlesen, kein neues Konto -> unreadable statt account_unknown (nie ein Konto mit falscher IBAN).
+    -- eine IBAN-foermige Kopf-Nummer mit falscher Pruefziffer ist verlesen, kein neues Konto -> unreadable statt account_unknown (nie ein Konto mit falscher IBAN).
     IF NOT finance.fn_iban_valid(p->>'account_number') THEN
         RETURN jsonb_build_object('ok', false, 'code', 'unreadable',
             'reason', 'The account IBAN on the statement could not be read reliably (check digits do not match) - ask the user for the PDF from online banking.');
@@ -542,7 +541,7 @@ BEGIN
                            || CASE WHEN (v_m->>'amount')::numeric < 0 THEN 'to' ELSE 'from' END
                            || ' a provider''s shared account fits two accounts ('
                            || (SELECT string_agg(c->>'label', ' / ' ORDER BY (c->>'account_id')::int) FROM jsonb_array_elements(v_m->'candidates') c)
-                           || ') - ask the user which one it belongs to (or none), then call again with transfer_account'
+                           || ') - ask the user which one it belongs to (or none)' || CASE WHEN v_owner IS NULL THEN ', then call again with transfer_account' ELSE ' and, in the same question, for the current balance of "' || v_label || '" exactly as the bank app shows it, because each new message must state it again, then call again with transfer_account and closing_balance' END
                            || CASE WHEN NULLIF(btrim(p->>'transfer_account'), '') IS NOT NULL
                                    THEN ' (the given "' || btrim(p->>'transfer_account') || '" is neither of them)' ELSE '' END || '.');
             END IF;
@@ -1128,7 +1127,7 @@ BEGIN
         core.fn_ui_tpl('finance.tpl.statement_period', jsonb_build_object('from', core.fn_ui_date(v_ps), 'to', core.fn_ui_date(v_pe)))
             || jsonb_build_object('label', 'finance.label.statement_period'))
         || CASE WHEN v_file AND NOT v_printed_file THEN jsonb_build_array(
-               core.fn_ui_money(v_owner, v_acct.currency) || jsonb_build_object('label', 'finance.label.statement_owner_balance'))
+               finance.fn_ui_value_origin(core.fn_ui_money(v_owner, v_acct.currency), CASE WHEN p ? 'user_message' THEN 'message' END, core.fn_today()) || jsonb_build_object('label', 'finance.label.statement_owner_balance'))
                -- Buchungen nach dem Zeitraum gehoeren zum App-Stand, nicht zum Rest -> Zeile direkt darunter
                || CASE WHEN v_after <> 0 THEN jsonb_build_array(
                       core.fn_ui_money(v_after, v_acct.currency, true) || jsonb_build_object('label', 'finance.label.statement_after_period'))
@@ -1151,7 +1150,7 @@ BEGIN
                        ELSE '[]'::jsonb END
            ELSE jsonb_build_array(
                core.fn_ui_money(v_open, v_acct.currency) || jsonb_build_object('label', 'finance.label.statement_opening'),
-               core.fn_ui_money(v_close, v_acct.currency) || jsonb_build_object('label', 'finance.label.statement_closing')) END;
+               finance.fn_ui_value_origin(core.fn_ui_money(v_close, v_acct.currency), CASE WHEN v_printed_file THEN 'file' END, v_pe) || jsonb_build_object('label', 'finance.label.statement_closing')) END;
     IF v_drift <> 0 THEN
         v_card := v_card || jsonb_build_array(
             core.fn_ui_money(v_drift, v_acct.currency) || jsonb_build_object('label', 'finance.label.statement_drift'),
@@ -1481,7 +1480,7 @@ BEGIN
         'balance_source', CASE WHEN v_file AND NOT v_printed_file THEN 'owner' ELSE 'printed' END,
         'interest_correction', v_int_corr, 'interest_lines', v_int_lines, 'interest_booked', v_int_booked,
         'interest_skips', v_int_skips, 'legacy_returns', v_legacy, 'legacy_return_label', v_legacy_label,
-        'pool_unassigned', jsonb_array_length(v_pool_amb))
+        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
         || CASE WHEN v_file THEN jsonb_build_object(
                'owner_balance', v_owner, 'after_period', v_after,
                'trades', v_trades, 'trades_blocked', v_tblocked, 'export_unknown', v_file_unk,

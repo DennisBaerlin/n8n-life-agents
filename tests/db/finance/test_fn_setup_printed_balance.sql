@@ -52,7 +52,17 @@ BEGIN
        OR (v_r->'card'->'params'->>'opening_balance')::numeric <> 100 OR (v_r->'card'->'params'->>'opening_balance_date')::date <> ps - 1
        OR v_r->'card'->'params'->>'account_type' <> 'p2p' THEN RAISE EXCEPTION 'FAIL [A1 Anker]: %', v_r; END IF;
     v_p := v_r->'card'->'params';
-    v_acct := (finance.fn_create_account(v_p)->>'account_id')::int;
+    -- gedruckter Stand wird ein Sitzungs-Angebot (Herkunft file); das Konto eine Nachricht spaeter ohne Zahl nimmt es
+    IF NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'pb1'
+                   AND payload->>'value_origin' = 'file' AND (payload->>'amount')::numeric = 100
+                   AND (payload->>'balance_date')::date = ps - 1 AND payload ? 'setup_session_id') THEN
+        RAISE EXCEPTION 'FAIL [A1b Angebot laut Datei]'; END IF;
+    v_r := finance.fn_create_account(v_p || jsonb_build_object('chat_id', 'pb1', 'user_message', 'Ja, leg es an.'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'value_origin' IS DISTINCT FROM 'file'
+       OR (v_r->>'opening_balance_date')::date IS DISTINCT FROM ps - 1
+       OR EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'pb1') THEN
+        RAISE EXCEPTION 'FAIL [A1c Konto aus dem Datei-Angebot]: %', v_r; END IF;
+    v_acct := (v_r->>'account_id')::int;
 
     -- danach: Schritt statement, begin schliesst den Lauf, die Datei laeuft als Monats-Check
     v_r := finance.fn_setup_advance(jsonb_build_object('chat_id', 'pb1', 'table', v_tbl));

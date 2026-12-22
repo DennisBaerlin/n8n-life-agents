@@ -82,6 +82,8 @@ ALTER TABLE finance.import_staging ADD CONSTRAINT finance_import_staging_entity_
 -- je Vorschlag eine Knopf-Nachricht (fn_get_recurring_suggestion_queue -> fn_handle_recurring_suggestion_cb). Die Regel
 -- "ein offener Stapel je Chat" setzt die Stage-fn durch (ein Stapel hat viele Zeilen, ein Index ginge nicht; Race bei
 -- Single-User hingenommen).
+-- value_offer: ein gelesener Stand, an Kontonummer, Einrichtungs-Sitzung, Konto oder Import-Stapel gebunden
+-- (fn_offer_user_value), je Angebot ein eigener batch_id; fn_import_sweep raeumt es nicht.
 ALTER TABLE finance.import_staging ADD COLUMN IF NOT EXISTS origin text;
 ALTER TABLE finance.import_staging ADD COLUMN IF NOT EXISTS chat_id text;
 ALTER TABLE finance.import_staging ADD COLUMN IF NOT EXISTS version int NOT NULL DEFAULT 1;
@@ -91,7 +93,7 @@ ALTER TABLE finance.import_staging ADD COLUMN IF NOT EXISTS merged_at timestampt
 ALTER TABLE finance.import_staging ADD COLUMN IF NOT EXISTS recurring_payment_id int;
 ALTER TABLE finance.import_staging DROP CONSTRAINT IF EXISTS finance_import_staging_origin_chk;
 ALTER TABLE finance.import_staging ADD CONSTRAINT finance_import_staging_origin_chk
-    CHECK (origin IS NULL OR (origin = 'recurring_suggestion' AND chat_id IS NOT NULL));
+    CHECK (origin IS NULL OR (origin IN ('recurring_suggestion', 'value_offer') AND chat_id IS NOT NULL));
 COMMENT ON COLUMN finance.import_staging.version IS
     'Provenienz (Ausnahme c): Fassung einer Vorschlagszeile, zaehlt jedes Ergaenzen mit neuen Terminen hoch (Knopf-Daten tragen sie; alte Knoepfe melden ueberholt).';
 COMMENT ON COLUMN finance.import_staging.sent_version IS
@@ -100,6 +102,22 @@ COMMENT ON COLUMN finance.import_staging.merged_at IS
     'Provenienz (Ausnahme c): letztes Ergaenzen durch fn_import_stage_recurring; Frist des Aufraeumens (fn_import_sweep, 7 Tage). Nicht updated_at: das verschiebt der Touch-Trigger bei jedem Stempeln.';
 COMMENT ON COLUMN finance.import_staging.recurring_payment_id IS
     'Provenienz (Ausnahme c): der per Knopf angelegte Dauerauftrag einer uebernommenen Vorschlagszeile (bis zum Aufraeumen).';
+
+-- Ein offenes Angebot je Chat und Bindung: fn_offer_user_value ersetzt per ON CONFLICT in derselben Zeile (gleiche id),
+-- fn_redeem_offer erkennt den Ersatz am Stand. Die Ausdruecke muessen dem Konfliktziel dort gleichen.
+-- IF NOT EXISTS vergleicht die Definition nicht: ein Index ohne den Depot-Ausdruck passte nicht zum Konfliktziel (jedes
+-- Angebot wuerfe), darum wird er vorher ersetzt.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'finance' AND indexname = 'import_staging_value_offer_uq'
+                 AND indexdef NOT LIKE '%depot%') THEN
+        DROP INDEX finance.import_staging_value_offer_uq;
+    END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS import_staging_value_offer_uq ON finance.import_staging
+    (chat_id, coalesce(payload->>'account_number', ''), coalesce(payload->>'setup_session_id', ''),
+     coalesce(payload->>'account_id', ''), coalesce(payload->>'batch_id', ''), coalesce(payload->>'depot', ''))
+    WHERE origin = 'value_offer';
 
 -- Status-CHECK benannt (der Auto-Name haengt am Tabellennamen der Erstanlage); die alten Namen werden mit-gedroppt
 ALTER TABLE finance.import_staging DROP CONSTRAINT IF EXISTS finance_import_staging_status_check;

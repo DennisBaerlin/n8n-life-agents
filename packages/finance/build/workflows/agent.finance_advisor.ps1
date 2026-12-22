@@ -332,7 +332,8 @@ function Build-AgentFinanceAdvisor {
     # handoff_task_id und counterparty_iban - das Modell kann strukturell nichts anderes anlegen.
     # Falle: jedes Build-Trigger-Feld des Tools muss ankommen, ein fehlendes ist nicht ''. 'Settlement provided?' in
     # tools/create_account.ps1 vergleicht mit '' und lehnte sonst jedes Konto ab -> die ungenutzten Felder fest leer.
-    $advAccountFixed = [ordered]@{ account_type = 'cash' }
+    # user_message fest aus dem eigenen Start-Knoten: der Startstand gilt nur aus der aktuellen Nachricht (fn_create_account)
+    $advAccountFixed = [ordered]@{ account_type = 'cash'; user_message = (Get-UserMessageInput $START_NODE).user_message }
     foreach ($f in @('settlement_account_name', 'interest_rate', 'interest_credit_unit', 'interest_credit_interval',
                      'interest_credit_day_of_month', 'interest_day_count_convention', 'interest_posting_day_of_month',
                      'interest_auto_post', 'interest_valid_from', 'fixed_deposit_maturity_date', 'fixed_deposit_auto_renew', 'emoji')) {
@@ -342,13 +343,14 @@ function Build-AgentFinanceAdvisor {
         ('Record the missing money account of the financial plan (see Plan readiness) - ONLY for that: one current or savings account the user names, always as a plain cash account (no interest, no depot). Call it before any income or expense, which needs this account. NAME: form a short name from the bank and kind the user names (e.g. Ahornbank Giro) and call right away - the card shows it for confirmation. Pass a balance only if the user states one, the owner only if the user names one (a self-reference such as mein or ich is passed as is). An active account with the same name or number comes back ok:false with candidates - ask whether they mean that account. The tool shows the card itself; ok:true = already confirmed.') `
         @(
             ,@('name', 'Short account name formed from bank and kind, e.g. Ahornbank Giro', 'string')
-            ,@('opening_balance', 'Current balance only if the user states it, plain number in the account currency; empty otherwise', 'string', '')
+            ,@('opening_balance', 'Current balance only if the user states it in the CURRENT message, plain number in the account currency; empty otherwise (the tool asks)', 'string', '')
             ,@('opening_balance_date', ('Only when the user names the day of that balance (' + (Get-DateParamHint) + '); empty = today'), 'string', '')
             ,@('bank', 'Bank name if the user names it (optional)', 'string', '')
             ,@('account_number', 'IBAN exactly as the user gives it (optional, never ask for it)', 'string', '')
             ,@('owner_person', 'Only the single household member who owns it as the user names them; empty = joint/household', 'string', '')
             ,@('currency', 'ISO 4217 code only if not EUR (optional)', 'string', '')
         ) $advAccountFixed @(1280, 208) -StartNode $START_NODE
+    Assert-UserMessageBindings @($nToolCreateAccount) $START_NODE 'agent.finance_advisor'
 
     $nToolCreateRecurringPayment = New-AdvisorToolNode 'tool_create_recurring_payment' 'agent.finance.tool_create_recurring_payment' `
         ('Record a missing regular income or regular expense of the financial plan (see Plan readiness) - ONLY for that, with the figures the user named. Income: the NET amount per payment as the user says it; never convert gross, yearly or one-off figures - ask once instead. direction income or expense; amount always positive (the tool applies the sign). Rhythm: schedule_unit month and schedule_interval 1 for a monthly salary. PAYDAY: put the day of month into schedule_day_of_month and pass first_payment_date as today - the database takes the next payday from it; never compute a date yourself. account_name = the account it arrives on (or leaves from); ask only when several accounts could fit. A running payment with the same name comes back ok:false with candidates: tell the user it is already recorded, never create it twice. The tool shows the card itself; ok:true = already confirmed and recorded.') `

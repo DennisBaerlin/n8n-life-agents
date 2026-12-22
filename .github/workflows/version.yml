@@ -102,6 +102,18 @@ jobs:
           GHCR_TOKEN: ${{ github.token }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
+      - name: Cache pinned programs (crane)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/crane/crane.tgz
+          key: ci-tools-${{ runner.os }}-crane-${{ hashFiles('scripts/ci/install_crane.sh') }}
+
+      # Ein untergeschobenes Archiv im Speicher faellt an der SHA-256-Pruefung in install_crane.sh vor dem Entpacken.
+      - name: crane (pinned)
+        run: |
+          bash scripts/ci/install_crane.sh "$RUNNER_TEMP/crane"
+          echo "$RUNNER_TEMP/crane" >> "$GITHUB_PATH"
+
       - name: Bau-Kontext (Release-Baum mit neutraler Pin-Zeile)
         shell: pwsh
         run: |
@@ -119,20 +131,21 @@ jobs:
           epoch="$(git log -1 --format=%ct "$GITHUB_SHA")"
           refs=()
           # rewrite-timestamp: Datei-Zeiten der Schichten = SOURCE_DATE_EPOCH (sonst haengen die Schicht-Digests an der Bau-Zeit).
+          # Gebaut wird einmal je Plattform; hochgeladen wird die gespeicherte Datei mit Wiederholung (Grund in push_image.sh).
           for arch in amd64 arm64; do
             build_one() {
               docker buildx build --platform "linux/$arch" --provenance=false --sbom=false -f provisioning/compose/master.Dockerfile \
                 --build-arg "SOURCE_DATE_EPOCH=$epoch" --build-arg "RELEASE_TAG=$VERSION" \
                 --label "org.opencontainers.image.revision=$GITHUB_SHA" --label "org.opencontainers.image.version=$VERSION" \
                 --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label 'org.opencontainers.image.licenses=MIT' \
-                --output "type=image,name=$image:$VERSION-$arch,push=true,rewrite-timestamp=true" \
-                --metadata-file "$RUNNER_TEMP/meta-$arch.json" - < "$RUNNER_TEMP/master-context.tar"
+                --output "type=image,name=$image:$VERSION-$arch,push=false,rewrite-timestamp=true" - < "$RUNNER_TEMP/master-context.tar"
             }
-            ci_net_retry "master-Abbild bauen und hochladen ($arch, Basis-Abbilder ueber den Spiegel)" build_one
-            refs+=("$image@$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/meta-$arch.json")")
+            ci_net_retry "master-Abbild bauen ($arch, Basis-Abbilder ueber den Spiegel)" build_one
+            docker save -o "$RUNNER_TEMP/master-$arch.tar" "$image:$VERSION-$arch"
+            ref="$(bash scripts/ci/push_image.sh "$RUNNER_TEMP/master-$arch.tar" "$image:$VERSION-$arch")"
+            refs+=("$ref")
           done
-          docker buildx imagetools create -t "$image:$VERSION" "${refs[@]}"
-          digest="$(docker buildx imagetools inspect "$image:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)"
+          digest="$(bash scripts/ci/push_image.sh --index "$image:$VERSION" "${refs[@]}")"
           echo "IMAGE=$image" >> "$GITHUB_ENV"
           echo "DIGEST=$digest" >> "$GITHUB_ENV"
           echo "Index: $image@$digest"

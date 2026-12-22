@@ -112,7 +112,7 @@
 --   Verrechnungskonto, Gebuehr-Bein partner_fee beim Profil-Konto; Ausgang: Referenz = Kontonummer als ganzes Wort im
 --   Verwendungszweck). Genau eine Zeile mit zwei Kandidaten: Eingabe transfer_account (Kontoname laut Nutzer, 'none' =
 --   keins); fehlt sie oder passt sie zu keinem -> {ok:false, code:'transfer_choice_required', candidates[2] ({id, name,
---   label}, nach id; die Wahl nimmt Name oder Anzeigename), amount, date} ohne Karte (der Agent fragt, Muster account_ambiguous; die Karte zeigt danach die Zuordnung).
+--   label}, nach id; die Wahl nimmt Name oder Anzeigename), amount, date} ohne Karte (der Agent fragt, Muster account_ambiguous; die Karte zeigt danach die Zuordnung; Export ohne gedruckten Stand: reason erbittet in derselben Frage den Stand, der Folgeaufruf prueft ihn erneut).
 --   Sonst (mehrere solche Zeilen, 0 oder 3+ Kandidaten, 'none') Rest + Hinweis (pool_unassigned = Anzahl).
 --   IBAN-Lernen (Abschnitt 3a2): eine lernbare Gegen-IBAN (fn_iban_strict, keinem Konto gehoerend, kein
 --   Dauerauftrags-Schluessel, nicht die eigene) wird genau einem eigenen cash-Konto ohne Nummer zugeordnet - ueber einen
@@ -541,7 +541,7 @@ BEGIN
                            || CASE WHEN (v_m->>'amount')::numeric < 0 THEN 'to' ELSE 'from' END
                            || ' a provider''s shared account fits two accounts ('
                            || (SELECT string_agg(c->>'label', ' / ' ORDER BY (c->>'account_id')::int) FROM jsonb_array_elements(v_m->'candidates') c)
-                           || ') - ask the user which one it belongs to (or none), then call again with transfer_account'
+                           || ') - ask the user which one it belongs to (or none)' || CASE WHEN v_owner IS NULL THEN ', then call again with transfer_account' ELSE ' and, in the same question, for the current balance of "' || v_label || '" exactly as the bank app shows it, because each new message must state it again, then call again with transfer_account and closing_balance' END
                            || CASE WHEN NULLIF(btrim(p->>'transfer_account'), '') IS NOT NULL
                                    THEN ' (the given "' || btrim(p->>'transfer_account') || '" is neither of them)' ELSE '' END || '.');
             END IF;

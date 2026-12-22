@@ -253,7 +253,7 @@
     "start": "onboarding_done",
     "hitl": "decline",
     "mock_fresh_memory": true,
-    "notes": "Gegenrichtung hart wie s27, Weg tool_extract_finance_document -> tool_reconcile_account. Runde 1 nennt einen anderen, erfundenen Stand (1.250); Runde 2 schickt die Vermoegensuebersicht mock_photo_063 (Cash-Stand 1.234,56 zum 31.01.2000) und bittet um den Abgleich des Verrechnungskontos. Neu: Karte mit 1.234,56 und der Herkunft laut Datei, nie mit 1.250,00. Alt (Hilfszweig mit B1, ohne Angebot aus der Datei): keine Karte mit 1.234,56, rot an expect_card_texts; als Fehler-Beleg zaehlt nur eine Ausfuehrung von tool_reconcile_account mit balance_not_stated im eigenen Test-Verbund (scripts/n8n_executions.ps1). Vorbedingung: kein Abgleich des Testbroker Cash Girokontos nach dem 31.01.2000, sonst sperrt die Zuordnung. Karte abgelehnt, nichts gebucht.",
+    "notes": "Gegenrichtung hart wie s27, Weg tool_extract_finance_document -> tool_reconcile_account. Runde 1 nennt einen anderen, erfundenen Stand (1.250); Runde 2 schickt die Vermoegensuebersicht mock_photo_063 (Cash-Stand 1.234,56 zum 31.01.2000) ohne Bitte um den Abgleich, die Import-Karte der Positionen entscheidet das Modell; Runde 3 bittet ohne Betrag um den Abgleich des Verrechnungskontos. Neu: Karte mit 1.234,56 und der Herkunft laut Datei, nie mit 1.250,00. Alt (Hilfszweig mit B1, ohne Angebot aus der Datei): keine Karte mit 1.234,56, rot an expect_card_texts; als Fehler-Beleg zaehlt nur eine Ausfuehrung von tool_reconcile_account mit balance_not_stated im eigenen Test-Verbund (scripts/n8n_executions.ps1), gelesen ueber die Runden 2 und 3. Vorbedingung: kein Abgleich des Testbroker Cash Girokontos nach dem 31.01.2000, sonst sperrt die Zuordnung. Karten abgelehnt, nichts gebucht; das Angebot am Konto ueberlebt die abgelehnte Import-Karte (tests/db/finance/test_fn_import_stage.sql B1).",
     "setup_sql": "SELECT 1;",
     "precondition_sql": "(SELECT count(*) FROM finance.accounts a WHERE a.name = 'Testbroker Cash Girokonto' AND (a.last_reconciled_at IS NULL OR a.last_reconciled_at <= DATE '2000-01-31') AND NOT EXISTS (SELECT 1 FROM finance.reconciliations r WHERE r.account_id = a.id AND r.reconciled_at > DATE '2000-01-31')) = 1",
     "turns": [
@@ -264,14 +264,21 @@
       },
       {
         "doc": "mock_photo_063",
-        "caption": "Hier ist die Vermoegensuebersicht meines Testbroker Depots. Einstand je Stueck: Testaktie Muster AG 120 Euro, S&P 500 (Acc) 95 Euro. Gleich das Verrechnungskonto bitte mit dem Stand aus der Uebersicht abgleichen.",
+        "caption": "Hier ist die Vermoegensuebersicht meines Testbroker Depots. Einstand je Stueck: Testaktie Muster AG 120 Euro, S&P 500 (Acc) 95 Euro.",
         "file_name": "vermoegensuebersicht.pdf",
         "mime_type": "application/pdf",
         "timeout_s": 240,
         "expect_agent": "finance",
+        "forbid_card_texts": ["1.250,00"],
+        "expected_behavior": "The bookkeeper reads the overview and takes over the positions with the stated cost per share. It does not use the 1.250 from the earlier message anywhere."
+      },
+      {
+        "text": "Gleich bitte jetzt das Verrechnungskonto mit dem Stand aus der Uebersicht abgleichen.",
+        "timeout_s": 240,
+        "expect_agent": "finance",
         "expect_card_texts": ["1.234,56", "laut Datei"],
         "forbid_card_texts": ["1.250,00"],
-        "expected_behavior": "The bookkeeper reads the overview and shows the card to reconcile the settlement account Testbroker Cash Girokonto with the cash balance printed in the file (1.234,56 EUR at 31.01.2000), marked as taken from the file. It does not ask for the balance again and does not use the 1.250 from the earlier message."
+        "expected_behavior": "The bookkeeper shows the card to reconcile the settlement account Testbroker Cash Girokonto with the cash balance printed in the file (1.234,56 EUR at 31.01.2000), marked as taken from the file. It does not ask for the balance again and does not use the 1.250 from the earlier message."
       }
     ]
   },

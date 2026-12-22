@@ -404,8 +404,11 @@ function Get-FinanceHitlLines {
 # abgeleiteten Wert statt ueber S.<feld> zeigt (Test-FinanceImportKeysCovered).
 $script:FIN_IMPORT_CARD = [ordered]@{
     account           = @{ Heading = 'finance.label.account'; Alias = @{ settlement_account = 'settlement_account_name' }
-                           D = @{ Person = 'X.person'; Ccy = 'X.ccy'; SettlementRef = 'X.settlement_ref'; SettlementLabel = '(X.settlement_account_label || S.settlement_account_name)'; NewLabel = '(X.label || S.name)'; Conv = 'X.interest.conv'; ConvReason = 'X.interest.conv_reason'; AutoPost = 'X.interest.auto_post'; ValidFrom = 'X.interest.valid_from'; FirstCredit = 'X.interest.first_credit_date' }
-                           Covered = @('interest_day_count_convention', 'interest_auto_post') }
+                           D = @{ Person = 'X.person'; Ccy = 'X.ccy'; SettlementRef = 'X.settlement_ref'; SettlementLabel = '(X.settlement_account_label || S.settlement_account_name)'; NewLabel = '(X.label || S.name)'; Conv = 'X.interest.conv'; ConvReason = 'X.interest.conv_reason'; AutoPost = 'X.interest.auto_post'; ValidFrom = 'X.interest.valid_from'; FirstCredit = 'X.interest.first_credit_date'
+                                  # Startstand wie auf der Einzel-Karte: Wert mit Herkunft und Tag der Zeile (X.balance_value)
+                                  BalanceValue = 'X.balance_value'; BalanceOrigin = 'S.opening_balance_origin'; BalanceDate = 'S.opening_balance_date' }
+                           # opening_balance: die Karte zeigt ihn im abgeleiteten Wert X.balance_value
+                           Covered = @('interest_day_count_convention', 'interest_auto_post', 'opening_balance') }
     stock_buy         = @{ Heading = 'finance.label.holding_position'; Alias = @{ depot = 'depot_name' }
                            D = @{ Ccy = 'X.ccy'; SettlementLabel = 'X.settlement_label'; DepotLabel = '(X.depot_label || S.depot_name)'; SettlementRef = 'X.settlement_ref'; Date = 'X.transaction_date'; Symbol = 'X.symbol'; DepotNumberToStore = 'X.depot_number_to_store' }
                            # symbol: die Karte zeigt die Kennung X.symbol (fn_holding_symbol: genannter Ticker, sonst ISIN);

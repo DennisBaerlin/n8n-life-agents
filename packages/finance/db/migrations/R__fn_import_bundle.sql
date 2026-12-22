@@ -143,10 +143,10 @@ BEGIN
                     v_errors := v_errors || jsonb_build_object('row_no', v_cur_row, 'error', v_err);
                     CONTINUE;
                 END IF;
-                -- Eroeffnungssaldo macht fn_create_account selbst (eine Adresse mit dem Einzel-Tool:
-                -- category='other', kein Reconcile-Stempel, opening_balance_date = heute).
+                -- Eroeffnungssaldo macht fn_create_account (wie das Einzel-Tool: category='other', kein Reconcile-Stempel,
+                -- Tag der Zeile, sonst heute); opening_balance_origin ist nur fuer die Karte.
                 v_r := finance.fn_create_account(
-                    (v_payload - 'settlement_account')
+                    (v_payload - 'settlement_account' - 'opening_balance_origin')
                     || CASE WHEN v_settle IS NULL THEN '{}'::jsonb
                             ELSE jsonb_build_object('settlement_id', v_settle) END);
                 IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN

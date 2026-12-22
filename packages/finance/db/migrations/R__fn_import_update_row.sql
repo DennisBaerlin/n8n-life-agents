@@ -6,6 +6,9 @@
 --   Herkunft: mit user_message muss jeder geaenderte Wert der Feldliste in der Nachricht stehen, auch an Datei-Zeilen
 --   (finance.fn_import_row_origin; opening_balance auch als Angebot an den Stapel der Zeile, eingeloest vor dem Write);
 --   sonst die Ablehnung von dort, die Zeile bleibt unveraendert. Ohne user_message (tool_commit_import) ungeprueft.
+--   Startstand einer Konto-Zeile: aendert die Korrektur opening_balance oder opening_balance_date, prueft die fn beide aus
+--   der fertigen Zeile und schreibt Tag und Herkunft der Pruefung (opening_balance_origin) neu; ein neuer Betrag ohne Tag
+--   loescht den alten Tag. opening_balance_origin in payload_merge entfaellt.
 --   Rueckgabe: {ok:true, row_no, status, validation_error, valid, invalid} |
 --              {ok:true, deleted_row, valid, invalid} bei delete_row |
 --              {ok:false, reason} (Row fehlt, Row bereits committed, nichts zu tun, batch_id/row_no/
@@ -23,6 +26,8 @@ DECLARE
     v_status  TEXT;
     v_err     TEXT;
     v_origin  JSONB;
+    v_redeem  JSONB;
+    v_pair    BOOLEAN;
 BEGIN
     IF COALESCE(p->>'batch_id', '') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
         RETURN jsonb_build_object('ok', false,
@@ -58,9 +63,16 @@ BEGIN
             'reason', 'provide payload_merge (object) or delete_row=true');
     END IF;
 
-    -- Merge; explizites null entfernt den Key ("Feld doch leer lassen")
+    -- Merge; explizites null entfernt den Key ("Feld doch leer lassen"). opening_balance_origin setzt nur diese fn.
     v_payload := v_row.payload;
-    FOR v_key IN SELECT k FROM jsonb_object_keys(p->'payload_merge') k LOOP
+    v_pair := v_row.entity_type = 'account'
+              AND (p->'payload_merge' ? 'opening_balance' OR p->'payload_merge' ? 'opening_balance_date');
+    IF v_pair THEN
+        -- neuer Betrag ohne Tag: ein alter Tag (etwa der eines Angebots) gilt nicht weiter; Herkunft neu aus der Pruefung
+        v_payload := v_payload - 'opening_balance_origin'
+                     - CASE WHEN p->'payload_merge' ? 'opening_balance_date' THEN '' ELSE 'opening_balance_date' END;
+    END IF;
+    FOR v_key IN SELECT k FROM jsonb_object_keys((p->'payload_merge') - 'opening_balance_origin') k LOOP
         IF jsonb_typeof(p->'payload_merge'->v_key) = 'null' THEN
             v_payload := v_payload - v_key;
         ELSE
@@ -73,13 +85,19 @@ BEGIN
     v_payload := finance.fn_import_normalize_payload(v_row.entity_type, v_payload);
 
     IF p ? 'user_message' THEN
+        -- Startstand: Betrag und Tag der fertigen Zeile zusammen (nicht nur die geaenderten Felder)
         v_origin := finance.fn_import_row_origin(p, v_row.entity_type,
             (SELECT COALESCE(jsonb_object_agg(k, v_payload->k), '{}'::jsonb) FROM jsonb_object_keys(p->'payload_merge') k
-             WHERE v_payload ? k) || jsonb_build_object('currency', v_payload->'currency'),
+             WHERE v_payload ? k) || jsonb_build_object('currency', v_payload->'currency')
+            || CASE WHEN v_pair THEN jsonb_build_object('opening_balance', v_payload->'opening_balance',
+                                                       'opening_balance_date', v_payload->'opening_balance_date') ELSE '{}'::jsonb END,
             v_batch, v_payload->>'name');
         IF NOT (v_origin->>'ok')::boolean THEN RETURN v_origin; END IF;
-        v_origin := finance.fn_import_redeem_offers(v_origin->'offers');
-        IF v_origin IS NOT NULL THEN RETURN v_origin; END IF;
+        IF v_origin ? 'balance' THEN
+            v_payload := (v_payload - 'opening_balance_date') || jsonb_strip_nulls(v_origin->'balance');
+        END IF;
+        v_redeem := finance.fn_import_redeem_offers(v_origin->'offers');
+        IF v_redeem IS NOT NULL THEN RETURN v_redeem; END IF;
     END IF;
 
     UPDATE finance.import_staging SET payload = v_payload WHERE id = v_row.id;

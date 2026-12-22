@@ -342,7 +342,7 @@ DECLARE
   v_n INT;
 BEGIN
   IF finance.fn_import_value_fields('stock_buy') IS DISTINCT FROM ARRAY['shares','price_per_share','order_fee','transaction_date']
-     OR finance.fn_import_value_fields('account') IS DISTINCT FROM ARRAY['opening_balance']
+     OR finance.fn_import_value_fields('account') IS DISTINCT FROM ARRAY['opening_balance','opening_balance_date']
      OR finance.fn_import_value_fields('recurring_payment') IS DISTINCT FROM ARRAY['amount']
      OR finance.fn_import_value_fields('loan') IS DISTINCT FROM ARRAY['original_amount','current_balance','monthly_annuity']
      OR finance.fn_import_value_fields('insurance') IS DISTINCT FROM ARRAY['premium_amount','annual_premium','coverage_amount'] THEN
@@ -464,6 +464,192 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'staged')::int <> 2 THEN
     RAISE EXCEPTION 'FAIL import offer [S7 ein Angebot, zwei Zeilen]: %', r; END IF;
   RAISE NOTICE 'PASS import offer [S1-S5 Stapel-Angebot nur fuer opening_balance einer Konto-Zeile dieses Stapels und Chats]';
+END $$;
+
+
+-- Startstand einer Konto-Zeile mit Tag und Herkunft: Betrag und Tag gelten zusammen aus der fertigen Zeile (Nachricht,
+-- sonst Angebot an den Stapel); fn_import_stage/fn_import_update_row schreiben opening_balance_date und
+-- opening_balance_origin, fn_import_bundle bucht zu diesem Tag, die Karte zeigt beides (fn_ui_value_origin).
+DO $$
+DECLARE
+  r      JSONB;
+  v_p    JSONB;
+  v_b    UUID;
+  v_b2   UUID;
+  v_id   INT;
+  v_chat TEXT := '7799101';
+  v_d    DATE := core.fn_today() - 3;
+  v_d2   DATE := core.fn_today() - 5;
+  v_msg  TEXT := 'Ja, nimm den Stand aus der Uebersicht.';
+BEGIN
+  -- W1 Stapel-Angebot mit Drucktag, Korrektur der Cash-Zeile ohne Betrag in der Nachricht -> Tag des Angebots, laut Datei
+  r := finance.fn_import_stage(jsonb_build_object('source', 'vision', 'rows', jsonb_build_array(
+    jsonb_build_object('entity_type', 'account', 'name', '__test_impw Cash', 'account_type', 'cash'),
+    jsonb_build_object('entity_type', 'account', 'name', '__test_impw Depot', 'account_type', 'stocks_depot', 'settlement_account', '__test_impw Cash'))));
+  v_b := (r->>'batch_id')::uuid;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', v_chat, 'batch_id', v_b, 'amount', 1234.56,
+    'balance_date', v_d::text, 'origin', 'file'));
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b, 'row_no', 1, 'chat_id', v_chat, 'user_message', v_msg,
+         'payload_merge', jsonb_build_object('opening_balance', 1234.56)));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b AND row_no = 1;
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'status' IS DISTINCT FROM 'valid'
+     OR v_p->>'opening_balance_date' IS DISTINCT FROM v_d::text OR v_p->>'opening_balance_origin' IS DISTINCT FROM 'file' THEN
+    RAISE EXCEPTION 'FAIL import balance day [W1 Angebot mit Drucktag]: % / %', r, v_p; END IF;
+  -- W2 Karte: Wert mit Herkunft und Tag aus derselben Zeile; Depot-Zeile ohne Startstand traegt 0
+  SELECT c->'x' INTO v_p FROM jsonb_array_elements(finance.fn_import_card_rows(v_b)) c WHERE (c->>'row_no')::int = 1;
+  IF v_p->'balance_value' IS DISTINCT FROM finance.fn_ui_value_origin(core.fn_ui_money(1234.56, 'EUR'), 'file', v_d) THEN
+    RAISE EXCEPTION 'FAIL import balance day [W2 Kartenwert]: %', v_p; END IF;
+  SELECT c->'x' INTO v_p FROM jsonb_array_elements(finance.fn_import_card_rows(v_b)) c WHERE (c->>'row_no')::int = 2;
+  IF v_p->'balance_value' IS DISTINCT FROM core.fn_ui_money(0, 'EUR') THEN
+    RAISE EXCEPTION 'FAIL import balance day [W2 ohne Startstand]: %', v_p; END IF;
+  -- W3 Buchung zum Drucktag, nicht zu heute
+  r := finance.fn_import_bundle(jsonb_build_object('batch_id', v_b));
+  SELECT id INTO v_id FROM finance.accounts WHERE name = '__test_impw Cash';
+  IF (r->>'ok')::boolean IS DISTINCT FROM true
+     OR (SELECT opening_balance_date FROM finance.accounts WHERE id = v_id) IS DISTINCT FROM v_d
+     OR NOT EXISTS (SELECT 1 FROM finance.transactions WHERE account_id = v_id AND amount = 1234.56 AND transaction_date = v_d) THEN
+    RAISE EXCEPTION 'FAIL import balance day [W3 Buchung zum Drucktag]: %', r; END IF;
+  RAISE NOTICE 'PASS import balance day [W1-W3 Stapel-Angebot: Tag und Herkunft in der Zeile, Karte und Buchung zum Drucktag]';
+
+  -- W4 Gegenprobe ohne Angebot: Startstand genannt, kein Tag -> Zeile ohne Tag, Herkunft Nachricht, Karte heute, Buchung heute
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'chat_id', v_chat, 'user_message', 'Neues Giro mit 500 Euro.',
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'account', 'name', '__test_impw Giro', 'account_type', 'cash', 'opening_balance', 500))));
+  v_b2 := (r->>'batch_id')::uuid;
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b2 AND row_no = 1;
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR v_p ? 'opening_balance_date' OR v_p->>'opening_balance_origin' IS DISTINCT FROM 'message' THEN
+    RAISE EXCEPTION 'FAIL import balance day [W4 Nachricht ohne Tag]: % / %', r, v_p; END IF;
+  SELECT c->'x' INTO v_p FROM jsonb_array_elements(finance.fn_import_card_rows(v_b2)) c WHERE (c->>'row_no')::int = 1;
+  IF v_p->'balance_value' IS DISTINCT FROM finance.fn_ui_value_origin(core.fn_ui_money(500, 'EUR'), 'message', core.fn_today()) THEN
+    RAISE EXCEPTION 'FAIL import balance day [W4 Kartenwert heute]: %', v_p; END IF;
+  -- W5 Korrektur nur des Tags, nichts genannt -> abgelehnt (der Stand gilt nur zusammen mit dem Tag), Zeile unveraendert
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b2, 'row_no', 1, 'chat_id', v_chat, 'user_message', 'Der Tag stimmt nicht.',
+         'payload_merge', jsonb_build_object('opening_balance_date', v_d2::text)));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'balance_not_stated'
+     OR (SELECT payload ? 'opening_balance_date' FROM finance.import_staging WHERE batch_id = v_b2 AND row_no = 1) THEN
+    RAISE EXCEPTION 'FAIL import balance day [W5 Tag-Korrektur ohne Nennung]: %', r; END IF;
+  -- W6 Betrag genannt, anderer Tag nicht -> date_not_stated
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b2, 'row_no', 1, 'chat_id', v_chat, 'user_message', 'Giro 500 Euro, aber ein anderer Tag.',
+         'payload_merge', jsonb_build_object('opening_balance_date', v_d2::text)));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'date_not_stated' THEN
+    RAISE EXCEPTION 'FAIL import balance day [W6 Tag nicht genannt]: %', r; END IF;
+  -- W7 Betrag und Tag genannt -> Zeile mit dem Tag
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b2, 'row_no', 1, 'chat_id', v_chat,
+         'user_message', 'Giro 500 Euro, Stand ' || to_char(v_d2, 'DD.MM.YYYY') || '.',
+         'payload_merge', jsonb_build_object('opening_balance_date', v_d2::text)));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b2 AND row_no = 1;
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR v_p->>'opening_balance_date' IS DISTINCT FROM v_d2::text
+     OR v_p->>'opening_balance_origin' IS DISTINCT FROM 'message' THEN
+    RAISE EXCEPTION 'FAIL import balance day [W7 Tag genannt]: % / %', r, v_p; END IF;
+  -- W8 Korrektur nur mit Herkunft -> Zeile unveraendert (die Herkunft setzt nur die fn)
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b2, 'row_no', 1, 'chat_id', v_chat, 'user_message', 'Das stand in der Datei.',
+         'payload_merge', jsonb_build_object('opening_balance_origin', 'file')));
+  IF (SELECT payload->>'opening_balance_origin' FROM finance.import_staging WHERE batch_id = v_b2 AND row_no = 1) IS DISTINCT FROM 'message' THEN
+    RAISE EXCEPTION 'FAIL import balance day [W8 Herkunft nur aus der fn]: %', r; END IF;
+  r := finance.fn_import_bundle(jsonb_build_object('batch_id', v_b2));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true
+     OR (SELECT opening_balance_date FROM finance.accounts WHERE name = '__test_impw Giro') IS DISTINCT FROM v_d2 THEN
+    RAISE EXCEPTION 'FAIL import balance day [W7 Buchung zum genannten Tag]: %', r; END IF;
+  RAISE NOTICE 'PASS import balance day [W4-W8 Nachricht ohne/mit Tag, Tag-Korrektur geprueft, Herkunft nur aus der fn]';
+
+  -- W9 Zeile mit Angebotstag, danach Korrektur des Betrags ohne Tag -> Tag leer, Herkunft Nachricht, gebucht zu heute
+  r := finance.fn_import_stage(jsonb_build_object('source', 'vision', 'rows', jsonb_build_array(
+    jsonb_build_object('entity_type', 'account', 'name', '__test_impw Cash9', 'account_type', 'cash'))));
+  v_b2 := (r->>'batch_id')::uuid;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', v_chat, 'batch_id', v_b2, 'amount', 800, 'balance_date', v_d::text, 'origin', 'file'));
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b2, 'row_no', 1, 'chat_id', v_chat, 'user_message', v_msg,
+         'payload_merge', jsonb_build_object('opening_balance', 800)));
+  IF (SELECT payload->>'opening_balance_date' FROM finance.import_staging WHERE batch_id = v_b2 AND row_no = 1) IS DISTINCT FROM v_d::text THEN
+    RAISE EXCEPTION 'FAIL import balance day [W9 Vorbedingung Angebotstag]: %', r; END IF;
+  -- W10 danach nur den Tag korrigieren, auch genannt: das Angebot ist eingeloest, der Stand steht nicht in der Nachricht
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b2, 'row_no', 1, 'chat_id', v_chat,
+         'user_message', 'Der Stand ist vom ' || to_char(v_d2, 'DD.MM.YYYY') || '.',
+         'payload_merge', jsonb_build_object('opening_balance_date', v_d2::text)));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'balance_not_stated'
+     OR (SELECT payload->>'opening_balance_date' FROM finance.import_staging WHERE batch_id = v_b2 AND row_no = 1) IS DISTINCT FROM v_d::text THEN
+    RAISE EXCEPTION 'FAIL import balance day [W10 Tag-Korrektur nach eingeloestem Angebot]: %', r; END IF;
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b2, 'row_no', 1, 'chat_id', v_chat, 'user_message', 'Saldo 1300 bitte.',
+         'payload_merge', jsonb_build_object('opening_balance', 1300)));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b2 AND row_no = 1;
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR v_p ? 'opening_balance_date' OR v_p->>'opening_balance_origin' IS DISTINCT FROM 'message' THEN
+    RAISE EXCEPTION 'FAIL import balance day [W9 alter Angebotstag faellt weg]: % / %', r, v_p; END IF;
+  r := finance.fn_import_bundle(jsonb_build_object('batch_id', v_b2));
+  IF (SELECT opening_balance_date FROM finance.accounts WHERE name = '__test_impw Cash9') IS DISTINCT FROM core.fn_today() THEN
+    RAISE EXCEPTION 'FAIL import balance day [W9 gebucht zu heute]: %', r; END IF;
+  RAISE NOTICE 'PASS import balance day [W9-W10 neuer Betrag ohne Tag loescht den Angebotstag, Tag-Korrektur nach Einloesen fragt]';
+
+  -- W11 anderer Tag als der des Angebots, nichts genannt -> abgelehnt, Angebot bleibt
+  r := finance.fn_import_stage(jsonb_build_object('source', 'vision', 'rows', jsonb_build_array(
+    jsonb_build_object('entity_type', 'account', 'name', '__test_impw Cash11', 'account_type', 'cash'))));
+  v_b2 := (r->>'batch_id')::uuid;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', v_chat, 'batch_id', v_b2, 'amount', 300, 'balance_date', v_d::text, 'origin', 'file'));
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b2, 'row_no', 1, 'chat_id', v_chat, 'user_message', v_msg,
+         'payload_merge', jsonb_build_object('opening_balance', 300, 'opening_balance_date', v_d2::text)));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false
+     OR NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND payload->>'batch_id' = v_b2::text) THEN
+    RAISE EXCEPTION 'FAIL import balance day [W11 anderer Tag als das Angebot]: %', r; END IF;
+  -- W12 Stand 0 mit ungenanntem Tag -> date_not_stated, nichts eingestellt
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'chat_id', v_chat, 'user_message', 'Neues Konto mit 0 Euro.',
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'account', 'name', '__test_impw Null', 'account_type', 'cash',
+      'opening_balance', 0, 'opening_balance_date', v_d2::text))));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'date_not_stated' THEN
+    RAISE EXCEPTION 'FAIL import balance day [W12 Stand 0 mit ungenanntem Tag]: %', r; END IF;
+  -- W13 vom Modell mitgeschickte Herkunft beim Einstellen -> entfernt, die Zeile traegt die Herkunft der Pruefung und ist valid
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'chat_id', v_chat, 'user_message', 'Giro3 mit 600 Euro.',
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'account', 'name', '__test_impw Giro3', 'account_type', 'cash',
+      'opening_balance', 600, 'opening_balance_origin', 'file'))));
+  v_b2 := (r->>'batch_id')::uuid;
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b2 AND row_no = 1;
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'valid')::int <> 1 OR v_p->>'opening_balance_origin' IS DISTINCT FROM 'message' THEN
+    RAISE EXCEPTION 'FAIL import balance day [W13 Herkunft vom Modell]: % / %', r, v_p; END IF;
+  r := finance.fn_import_stage(jsonb_build_object('source', 'vision', 'rows', jsonb_build_array(
+    jsonb_build_object('entity_type', 'account', 'name', '__test_impw Vision', 'account_type', 'cash', 'opening_balance', 40, 'opening_balance_origin', 'message'))));
+  IF (SELECT payload ? 'opening_balance_origin' FROM finance.import_staging WHERE batch_id = (r->>'batch_id')::uuid AND row_no = 1) THEN
+    RAISE EXCEPTION 'FAIL import balance day [W13 Herkunft aus einer Datei-Zeile entfernt]: %', r; END IF;
+  -- W14 Tag in falscher Form -> Zeilenfehler
+  r := finance.fn_import_stage(jsonb_build_object('source', 'vision', 'rows', jsonb_build_array(
+    jsonb_build_object('entity_type', 'account', 'name', '__test_impw Form', 'account_type', 'cash', 'opening_balance', 40, 'opening_balance_date', '01.05.2000'))));
+  IF (r->>'invalid')::int <> 1 OR r->'errors'->0->>'error' NOT LIKE '%opening_balance_date%' THEN
+    RAISE EXCEPTION 'FAIL import balance day [W14 Tag in falscher Form]: %', r; END IF;
+  -- W15 neue Konto-Zeile im Stapel aus dem Angebot (Einstellen statt Korrektur) -> Tag des Angebots
+  r := finance.fn_import_stage(jsonb_build_object('source', 'vision', 'rows', jsonb_build_array(
+    jsonb_build_object('entity_type', 'account', 'name', '__test_impw Depot15', 'account_type', 'stocks_depot', 'settlement_account', '__test_impw Cash15'))));
+  v_b2 := (r->>'batch_id')::uuid;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', v_chat, 'batch_id', v_b2, 'amount', 99.5, 'balance_date', v_d::text, 'origin', 'file'));
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'batch_id', v_b2, 'chat_id', v_chat, 'user_message', v_msg,
+    'rows', jsonb_build_array(jsonb_build_object('entity_type', 'account', 'name', '__test_impw Cash15', 'account_type', 'cash', 'opening_balance', 99.5))));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = v_b2 AND payload->>'name' = '__test_impw Cash15';
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR v_p->>'opening_balance_date' IS DISTINCT FROM v_d::text
+     OR v_p->>'opening_balance_origin' IS DISTINCT FROM 'file' THEN
+    RAISE EXCEPTION 'FAIL import balance day [W15 neue Zeile aus dem Angebot]: % / %', r, v_p; END IF;
+  RAISE NOTICE 'PASS import balance day [W11-W15 anderer Tag, Stand 0, Herkunft vom Modell, Tag-Form, neue Zeile aus dem Angebot]';
+END $$;
+
+-- Angebot am Verrechnungskonto (Bindung account_id, Abgleich nach der Uebersicht) ueberlebt eine abgelehnte Import-Karte und
+-- die Aufraeum-Wege der Staging-Tabelle (fn_import_sweep, abgelaufene Einrichtung, Loeschen der Stapel-Zeilen): sonst
+-- faende der Abgleich der naechsten Runde den gedruckten Stand nicht mehr.
+DO $$
+DECLARE
+  r      JSONB;
+  v_b    UUID;
+  v_acct INT;
+  v_chat TEXT := '7799102';
+BEGIN
+  r := finance.fn_create_account(jsonb_build_object('name', '__test_impw Verrechnung', 'account_type', 'cash'));
+  v_acct := (r->>'account_id')::int;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', v_chat, 'account_id', v_acct, 'amount', 1234.56,
+    'balance_date', (core.fn_today() - 3)::text, 'origin', 'file'));
+  r := finance.fn_import_stage(jsonb_build_object('source', 'vision', 'rows', jsonb_build_array(
+    jsonb_build_object('entity_type', 'account', 'name', '__test_impw Ablehnung', 'account_type', 'cash'))));
+  v_b := (r->>'batch_id')::uuid;
+  -- Karte abgelehnt: der Stapel bleibt uncommitted liegen; die Aufraeum-Wege laufen darueber
+  PERFORM finance.fn_import_sweep(0);
+  PERFORM finance.fn_setup_begin(jsonb_build_object('chat_id', v_chat, 'table', '{}'::jsonb));
+  r := finance.fn_import_update_row(jsonb_build_object('batch_id', v_b, 'row_no', 1, 'delete_row', true));
+  r := finance.fn_stated_or_offered(jsonb_build_object('chat_id', v_chat, 'user_message', 'Gleich bitte das Verrechnungskonto abgleichen.'),
+         1234.56, NULL, jsonb_build_object('account_id', v_acct::text), '__test_impw Verrechnung');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR NOT r ? 'offer_id' OR r->>'value_origin' IS DISTINCT FROM 'file' THEN
+    RAISE EXCEPTION 'FAIL import offer [B1 Angebot am Konto nach abgelehnter Karte]: %', r; END IF;
+  RAISE NOTICE 'PASS import offer [B1 Angebot am Verrechnungskonto ueberlebt abgelehnte Import-Karte und Aufraeumen]';
 END $$;
 
 ROLLBACK;

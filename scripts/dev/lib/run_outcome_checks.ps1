@@ -275,11 +275,26 @@ function Get-RouterFailClass([object[]]$Rows, [string]$Symptom = '') {
     return 'X'
 }
 
+# Block-Arten des Felds blocks; dieselbe Liste (ohne other) ist BLOCK_TYPES in provisioning/llm_gateway/server.js, llm_gateway_test (s10).
+$script:UsageBlockKinds = @('thinking', 'redacted_thinking', 'text', 'server_tool_use', 'other')
 function Format-UsageShapeRow($Row) {
     $v = { param($N) $x = Get-UsageRowField $Row $N; if ($null -eq $x) { 'missing' } elseif ($x -is [string]) { if ($x -cmatch '^[a-z_]{1,40}$') { $x } else { 'invalid' } } else { [string]$x } }
     $miss = Get-UsageRowField $Row 'tool_miss_name'
     $missText = if ($null -eq (Get-UsageRowField $Row 'tool_miss')) { 'none' } elseif ("$miss" -cmatch $script:ShapeFieldName) { "$miss" } else { 'invalid' }
-    return "main_route stop=$(& $v 'stop') tool_uses=$(& $v 'tool_uses') texts=$(& $v 'texts') output_tokens=$(& $v 'output_tokens') tool_miss=$missText"
+    $line = "main_route stop=$(& $v 'stop') tool_uses=$(& $v 'tool_uses') texts=$(& $v 'texts') output_tokens=$(& $v 'output_tokens') tool_miss=$missText"
+    $b = Get-UsageRowField $Row 'blocks'
+    if ($null -eq $b) { return $line }
+    # Nur Schluessel der Liste mit ganzen Zahlen; alles andere (fremder Schluessel, Text, kein Objekt) heisst invalid, nie der Wert.
+    $pairs = if ($b -is [System.Collections.IDictionary]) { @($b.GetEnumerator() | ForEach-Object { , @("$($_.Key)", $_.Value) }) }
+    elseif ($b -is [System.Management.Automation.PSCustomObject]) { @($b.PSObject.Properties | ForEach-Object { , @($_.Name, $_.Value) }) } else { $null }
+    $ok = $null -ne $pairs -and $pairs.Count -gt 0 -and -not @($pairs | Where-Object { $_[0] -cnotin $script:UsageBlockKinds -or ($_[1] -isnot [int] -and $_[1] -isnot [long]) -or $_[1] -lt 0 }).Count
+    $text = if ($ok) { @(foreach ($k in $script:UsageBlockKinds) { $p = @($pairs | Where-Object { $_[0] -ceq $k }); if ($p.Count) { "${k}:$($p[0][1])" } }) -join ',' } else { 'invalid' }
+    return "$line blocks=$text"
+}
+
+# Form C2 einer Runde: mindestens eine main_route-Zeile endet mit stop tool_use ohne Werkzeug-Block und ohne Text.
+function Test-C2Form([object[]]$Rows) {
+    return [bool]@($Rows | Where-Object { $null -ne $_ -and (Get-UsageRowField $_ 'stop') -ceq 'tool_use' -and "$(Get-UsageRowField $_ 'tool_uses')" -ceq '0' -and "$(Get-UsageRowField $_ 'texts')" -ceq '0' }).Count
 }
 
 function Format-ExecShape($Shape) {
@@ -377,7 +392,14 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @(), [int]$M
                 }) -join ', ')
     }
     if ($p.timeout) { $verdict += ", dazu $($p.timeout) $(if ($p.timeout -eq 1) { 'Timeout' } else { 'Timeouts' })" }
-    "alle Faelle des Aufrufs: n=$($p.n), gueltig $($p.read.Count), F=$($p.f.Count) (Symptome: $(if ($bySym.Count) { & $count @($p.f | ForEach-Object { $_.symptom }) } else { '-' }); Klassen je Symptom: $(if ($perSym.Count) { $perSym -join '; ' } else { '-' }))$(& $tail $p $noResult) | Ergebnis: $verdict"
+    # Form C2 nur ueber gueltige Runden: weitergeleitet trotz der Form (Neuversuch half) oder gescheitert, je mit der Zahl der
+    # main_route-Zeilen (1 = kein Neuversuch, 2 = Neuversuch lief und war wieder leer); anderes Scheitern = F ohne die Form.
+    $isC2 = { param($x) $x.PSObject.Properties['c2_form'] -and [bool]$x.c2_form }
+    $c2 = @($p.read | Where-Object { & $isC2 $_ })
+    $c2Fail = @($c2 | Where-Object { @($_.route).Count -eq 0 })
+    $c2Rows = if ($c2Fail.Count) { " (main_route-Zeilen: $(@($c2Fail | ForEach-Object { "$($_.id) $(if ($_.PSObject.Properties['main_rows']) { [int]$_.main_rows } else { '?' })" }) -join ', '))" } else { '' }
+    $c2Text = ", Form C2 $($c2.Count), davon weitergeleitet $(($c2 | Where-Object { @($_.route).Count -gt 0 } | Measure-Object).Count), davon gescheitert $($c2Fail.Count)$c2Rows, anderes Scheitern $(@($p.f | Where-Object { -not (& $isC2 $_) }).Count)"
+    "alle Faelle des Aufrufs: n=$($p.n), gueltig $($p.read.Count), F=$($p.f.Count) (Symptome: $(if ($bySym.Count) { & $count @($p.f | ForEach-Object { $_.symptom }) } else { '-' }); Klassen je Symptom: $(if ($perSym.Count) { $perSym -join '; ' } else { '-' }))$(& $tail $p $noResult)$c2Text | Ergebnis: $verdict"
 }
 
 & {
@@ -397,7 +419,7 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @(), [int]$M
         'cr02: n=3, gueltig 1, F=0 (Symptome: -; Klassen: -), falsch geroutet 1, Timeout 2, ohne Ergebnis 1|' +
         'cr03: n=1, gueltig 0, F=0 (Symptome: -; Klassen: -), falsch geroutet 0, Timeout 0, nicht gelesen 1|' +
         'cr04: n=0, gueltig 0, F=0 (Symptome: -; Klassen: -), falsch geroutet 0, Timeout 0|' +
-        'alle Faelle des Aufrufs: n=7, gueltig 4, F=2 (Symptome: net 1, self_answer 1; Klassen je Symptom: net: C1 1; self_answer: B 1), falsch geroutet 1, Timeout 2, ohne Ergebnis 1, nicht gelesen 1 | Ergebnis: ohne Mindestzahl (-MinValid), dazu 2 Timeouts'
+        'alle Faelle des Aufrufs: n=7, gueltig 4, F=2 (Symptome: net 1, self_answer 1; Klassen je Symptom: net: C1 1; self_answer: B 1), falsch geroutet 1, Timeout 2, ohne Ergebnis 1, nicht gelesen 1, Form C2 0, davon weitergeleitet 0, davon gescheitert 0, anderes Scheitern 2 | Ergebnis: ohne Mindestzahl (-MinValid), dazu 2 Timeouts'
     if ($got -cne $want) { throw "SELBST-ASSERT Get-RouterFailSummary: '$got'" }
 }
 
@@ -408,18 +430,18 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @(), [int]$M
     $all = { param($Rows, $Min) @(Get-RouterFailSummary $Rows -MinValid $Min)[-1] }
     $cases = @(
         @('Netz an der Schrittgrenze', @((& $r 'cr03#1' 'step_limit' 'D' $true), (& $r 'cr03#2' 'routed' '')), 2,
-            'alle Faelle des Aufrufs: n=2, gueltig 2, F=1 (Symptome: step_limit 1; Klassen je Symptom: step_limit: D 1), falsch geroutet 0, Timeout 0, Netz 1 | Ergebnis: step_limit nicht nachgestellt'),
+            'alle Faelle des Aufrufs: n=2, gueltig 2, F=1 (Symptome: step_limit 1; Klassen je Symptom: step_limit: D 1), falsch geroutet 0, Timeout 0, Netz 1, Form C2 0, davon weitergeleitet 0, davon gescheitert 0, anderes Scheitern 1 | Ergebnis: step_limit nicht nachgestellt'),
         @('gemischte Symptome', @((& $r 'cr01#1' 'step_limit' 'D'), (& $r 'cr01#2' 'step_limit' 'D'), (& $r 'cr01#3' 'step_limit' 'D'), (& $r 'cr01#4' 'step_limit' 'X'),
                 (& $r 'cr02#1' 'self_answer' 'B'), (& $r 'cr02#2' 'routed' ''), (& $r 'cr02#3' 'routed' ''), (& $r 'cr02#4' 'routed' '')), 8,
-            'alle Faelle des Aufrufs: n=8, gueltig 8, F=5 (Symptome: self_answer 1, step_limit 4; Klassen je Symptom: self_answer: B 1; step_limit: D 3, X 1), falsch geroutet 0, Timeout 0 | Ergebnis: self_answer nicht nachgestellt, step_limit Ursache belegt (Klasse D)'),
+            'alle Faelle des Aufrufs: n=8, gueltig 8, F=5 (Symptome: self_answer 1, step_limit 4; Klassen je Symptom: self_answer: B 1; step_limit: D 3, X 1), falsch geroutet 0, Timeout 0, Form C2 0, davon weitergeleitet 0, davon gescheitert 0, anderes Scheitern 5 | Ergebnis: self_answer nicht nachgestellt, step_limit Ursache belegt (Klasse D)'),
         @('keine Klasse mit 2/3', @((& $r 'cr01#1' 'self_answer' 'B'), (& $r 'cr01#2' 'self_answer' 'C1'), (& $r 'cr01#3' 'self_answer' 'X')), 3,
-            'alle Faelle des Aufrufs: n=3, gueltig 3, F=3 (Symptome: self_answer 3; Klassen je Symptom: self_answer: B 1, C1 1, X 1), falsch geroutet 0, Timeout 0 | Ergebnis: self_answer dazwischen'),
+            'alle Faelle des Aufrufs: n=3, gueltig 3, F=3 (Symptome: self_answer 3; Klassen je Symptom: self_answer: B 1, C1 1, X 1), falsch geroutet 0, Timeout 0, Form C2 0, davon weitergeleitet 0, davon gescheitert 0, anderes Scheitern 3 | Ergebnis: self_answer dazwischen'),
         @('X zaehlt nicht als Ursache', @((& $r 'cr01#1' 'other' 'X'), (& $r 'cr01#2' 'other' 'X'), (& $r 'cr01#3' 'other' 'open')), 3,
-            'alle Faelle des Aufrufs: n=3, gueltig 3, F=3 (Symptome: other 3; Klassen je Symptom: other: X 2, open 1), falsch geroutet 0, Timeout 0 | Ergebnis: other dazwischen'),
+            'alle Faelle des Aufrufs: n=3, gueltig 3, F=3 (Symptome: other 3; Klassen je Symptom: other: X 2, open 1), falsch geroutet 0, Timeout 0, Form C2 0, davon weitergeleitet 0, davon gescheitert 0, anderes Scheitern 3 | Ergebnis: other dazwischen'),
         @('zu wenig gueltige Runden', @((& $r 'cr03#1' 'routed' ''), (& $r 'cr03#2' '' '' $false 'timeout')), 2,
-            'alle Faelle des Aufrufs: n=2, gueltig 1, F=0 (Symptome: -; Klassen je Symptom: -), falsch geroutet 0, Timeout 1 | Ergebnis: nicht auswertbar (gueltig 1 von mindestens 2), dazu 1 Timeout'),
+            'alle Faelle des Aufrufs: n=2, gueltig 1, F=0 (Symptome: -; Klassen je Symptom: -), falsch geroutet 0, Timeout 1, Form C2 0, davon weitergeleitet 0, davon gescheitert 0, anderes Scheitern 0 | Ergebnis: nicht auswertbar (gueltig 1 von mindestens 2), dazu 1 Timeout'),
         @('ohne Fehler, mit Timeouts', @((& $r 'cr03#1' 'routed' ''), (& $r 'cr03#2' '' '' $false 'timeout'), (& $r 'cr03#3' '' '' $false 'running')), 1,
-            'alle Faelle des Aufrufs: n=3, gueltig 1, F=0 (Symptome: -; Klassen je Symptom: -), falsch geroutet 0, Timeout 2 | Ergebnis: nicht nachgestellt, dazu 2 Timeouts')
+            'alle Faelle des Aufrufs: n=3, gueltig 1, F=0 (Symptome: -; Klassen je Symptom: -), falsch geroutet 0, Timeout 2, Form C2 0, davon weitergeleitet 0, davon gescheitert 0, anderes Scheitern 0 | Ergebnis: nicht nachgestellt, dazu 2 Timeouts')
     )
     foreach ($c in $cases) {
         $got = & $all $c[1] $c[2]
@@ -474,5 +496,44 @@ function Get-RouterFailSummary([object[]]$Row, [string[]]$Planned = @(), [int]$M
     $sr = { param($Id, $Sym, $Cls, $Miss) [pscustomobject]@{ id = $Id; wants_route = $true; status = 'success'; route = @(); symptom = $Sym; class = $Cls; wrong = $false; state_miss = $Miss } }
     $got = @(Get-RouterFailSummary @((& $sr 'cr06#1' 'self_answer' 'B' $false), (& $sr 'cr06#2' 'self_answer' 'B' $true), (& $sr 'cr06#3' 'step_limit' 'D' $true))) -join '|'
     if ($got -cne ('cr06: n=3, gueltig 1, F=1 (Symptome: self_answer 1; Klassen: B 1), falsch geroutet 0, Timeout 0, Zustand verfehlt 2|' +
-            'alle Faelle des Aufrufs: n=3, gueltig 1, F=1 (Symptome: self_answer 1; Klassen je Symptom: self_answer: B 1), falsch geroutet 0, Timeout 0, Zustand verfehlt 2 | Ergebnis: ohne Mindestzahl (-MinValid)')) { throw "SELBST-ASSERT Get-RouterFailSummary (Zustand verfehlt): '$got'" }
+            'alle Faelle des Aufrufs: n=3, gueltig 1, F=1 (Symptome: self_answer 1; Klassen je Symptom: self_answer: B 1), falsch geroutet 0, Timeout 0, Zustand verfehlt 2, Form C2 0, davon weitergeleitet 0, davon gescheitert 0, anderes Scheitern 1 | Ergebnis: ohne Mindestzahl (-MinValid)')) { throw "SELBST-ASSERT Get-RouterFailSummary (Zustand verfehlt): '$got'" }
+}
+
+# Selbst-Assert Feld blocks in der Aufzeichnung, Form C2 einer Runde und ihre Zaehlung ueber die gueltigen Runden.
+& {
+    $base = 'main_route stop=tool_use tool_uses=0 texts=0 output_tokens=75 tool_miss=none'
+    $row = { param($Blocks) $o = [ordered]@{ wf = 'agent.orchestrator.main_route'; stop = 'tool_use'; tool_uses = 0; texts = 0; output_tokens = 75 }; if ($null -ne $Blocks) { $o.blocks = $Blocks }; $o }
+    $fmt = @(
+        @('ohne blocks', (& $row $null), $base),
+        @('blocks vollstaendig', (& $row ([ordered]@{ thinking = 1; redacted_thinking = 0; text = 0; server_tool_use = 0; other = 1 })), "$base blocks=thinking:1,redacted_thinking:0,text:0,server_tool_use:0,other:1"),
+        @('blocks aus JSON', ('{"wf":"agent.orchestrator.main_route","stop":"tool_use","tool_uses":0,"texts":0,"output_tokens":75,"blocks":{"other":2,"thinking":1}}' | ConvertFrom-Json), "$base blocks=thinking:1,other:2"),
+        @('fremder Schluessel', (& $row ([ordered]@{ thinking = 1; leaked_word = 1 })), "$base blocks=invalid"),
+        @('Text statt Zahl', (& $row ([ordered]@{ thinking = 'x' })), "$base blocks=invalid"),
+        @('kein Objekt', (& $row 'thinking'), "$base blocks=invalid"),
+        @('leeres Objekt', (& $row ([ordered]@{})), "$base blocks=invalid")
+    )
+    foreach ($c in $fmt) { $got = Format-UsageShapeRow $c[1]; if ($got -cne $c[2]) { throw "SELBST-ASSERT Format-UsageShapeRow ($($c[0])): '$got'" } }
+    $u = { param($Stop, $Uses, $Texts) [ordered]@{ stop = $Stop; tool_uses = $Uses; texts = $Texts } }
+    $c2Checks = @(
+        @('leere tool_use-Zeile, dann Text', @((& $u 'tool_use' 0 0), (& $u 'end_turn' 0 1)), $true),
+        @('tool_use mit Aufruf', @((& $u 'tool_use' 1 0)), $false),
+        @('tool_use mit Text', @((& $u 'tool_use' 0 1)), $false),
+        @('end_turn leer', @((& $u 'end_turn' 0 0)), $false),
+        @('ohne Form-Felder', @([ordered]@{ output_tokens = 5 }), $false),
+        @('keine Zeile', @(), $false)
+    )
+    foreach ($c in $c2Checks) { if ((Test-C2Form $c[1]) -ne $c[2]) { throw "SELBST-ASSERT Test-C2Form: $($c[0])" } }
+    $r = { param($Id, $C2, $Routed, $Sym, $Cls, $Rows, $Status = 'success', $Miss = $false)
+        [pscustomobject]@{ id = $Id; wants_route = $true; status = $Status; route = $(if ($Routed) { @("Call 'agent.finance'") } else { @() }); symptom = $Sym; class = $Cls; wrong = $false; state_miss = $Miss; net = $false; c2_form = $C2; main_rows = $Rows } }
+    $rows = @(
+        (& $r 'cr01#1' $true $true 'routed' '' 2),
+        (& $r 'cr01#2' $true $false 'empty_notice' 'C2' 1),
+        (& $r 'cr03#1' $true $false 'net' 'C3' 2),
+        (& $r 'cr01#3' $false $false 'self_answer' 'B' 1),
+        (& $r 'cr01#4' $true $false 'empty_notice' 'C2' 1 'success' $true),
+        (& $r 'cr03#2' $true $false '' '' 1 'timeout')
+    )
+    $got = @(Get-RouterFailSummary $rows)[-1]
+    $want = 'alle Faelle des Aufrufs: n=6, gueltig 4, F=3 (Symptome: empty_notice 1, net 1, self_answer 1; Klassen je Symptom: empty_notice: C2 1; net: C3 1; self_answer: B 1), falsch geroutet 0, Timeout 1, Zustand verfehlt 1, Form C2 3, davon weitergeleitet 1, davon gescheitert 2 (main_route-Zeilen: cr01#2 1, cr03#1 2), anderes Scheitern 1 | Ergebnis: ohne Mindestzahl (-MinValid), dazu 1 Timeout'
+    if ($got -cne $want) { throw "SELBST-ASSERT Get-RouterFailSummary (Form C2): '$got'" }
 }

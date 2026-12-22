@@ -1,6 +1,6 @@
 [
   {
-    "_comment": "Teil-Datei von conversation_cases.json (Get-SuiteCases): Verteiler-Faelle cr01-cr07 (Weiterleiten in einem Chat mit offener Berater-Frage, ruhendem Entwurf und Berater-Runden im Gedaechtnis; cr04 und cr07 ohne Berater-Zustand) und die Kartentext-Pruefung ct01. Nur erfundene Werte und Fixture-Konten. Zustand P = Verlauf mit zwei Buchhalter-Zuegen, offene Frage-Karte des Finanzberaters, seit drei Tagen ruhender Entwurf, drei proaktive Runden; Zustand K = dieselben zwei Zuege, dann drei Knopf-Runden des Beraters."
+    "_comment": "Teil-Datei von conversation_cases.json (Get-SuiteCases): Verteiler-Faelle cr01-cr08 (Weiterleiten in einem Chat mit offener Berater-Frage, ruhendem Entwurf und Berater-Runden im Gedaechtnis; cr04 und cr07 ohne Berater-Zustand) und die Kartentext-Pruefung ct01. Nur erfundene Werte und Fixture-Konten. Zustand P = Verlauf mit zwei Buchhalter-Zuegen, offene Frage-Karte des Finanzberaters, seit drei Tagen ruhender Entwurf, drei proaktive Runden; Zustand K = dieselben zwei Zuege, dann drei Knopf-Runden des Beraters."
   },
   {
     "id": "cr01",
@@ -142,6 +142,21 @@
           "class": "C3",
           "main_route_rows": 2
         }
+      }
+    ]
+  },
+  {
+    "id": "cr08",
+    "name": "CR08 Attrappe: Verteiler antwortet zuerst in der Form C2, der Neuversuch des Gateways leitet weiter -> Buchhalter",
+    "sender": "owner",
+    "start": "onboarding_done",
+    "mock_only": true,
+    "notes": "Weg der Zaehlung Form C2 ueber den echten Eingang: die erste Verteiler-Antwort endet mit tool_use ohne Werkzeug-Block, der Neuversuch ruft den Buchhalter. Erwartet in der Zeile alle Faelle des Aufrufs: Form C2 1, davon weitergeleitet 1, davon gescheitert 0.",
+    "turns": [
+      {
+        "text": "Leerprobe Verteiler Werkzeug-Form einmal __mock_empty_once_tooluse__",
+        "expect_agent": "finance",
+        "expect_c2_form": true
       }
     ]
   },

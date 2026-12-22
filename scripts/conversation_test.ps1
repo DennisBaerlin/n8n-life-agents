@@ -29,6 +29,7 @@
 #                  stop_on_fail: true (rote Runde bricht den Fall ab, die Folgerunden haetten keinen Boden),
 #                  expect_fail: {symptom, class, main_route_rows} (die Runde verlangt Weiterleiten und muss genau so scheitern:
 #                  Symptom und Klasse aus Get-RouterFailSymptom / Get-RouterFailClass in dev/lib/run_outcome_checks.ps1),
+#                  expect_c2_form: true|false (zeigt eine main_route-Zeile der Runde die Form C2, Test-C2Form ebenda),
 #                  expected_behavior: Rubric fuer judge_eval (nur -Real, ein Eintrag je Runde im Judge-Bundle) ] }
 # Ein /befehl ist ein Text mit fuehrendem Schraegstrich. Startzustand: alle Onboarding-Abschnitte completed, keine
 # Berater-Plaene, Owner (Fixture-Person) und Mitglied (Fixture-Person Lena) gepairt, Sprache de, Persona neutral.
@@ -50,8 +51,9 @@
 #         Am Ende je Fall die Weiterleit-Zaehlung (Get-RouterFailSummary): n, F (Runde verlangt Weiterleiten, kein Route-Knoten lief),
 #         Symptome, Klassen, falsch geroutet, Timeout, Zustand verfehlt, gueltige Runden, Netz; je Runde in .md/.json die Form des Laufs
 #         (exec_shape), die main_route-Zeilen und das Netz-Merkmal (Handover check.net, file_net). Danach die Zeile "alle Faelle des
-#         Aufrufs" mit Klassen je Symptom und dem Ergebnis der Entscheidungs-Tabelle; -MinValid n = Mindestzahl gueltiger Runden dafuer
-#         (0 = ohne Ergebnis).
+#         Aufrufs" mit Klassen je Symptom, der Zaehlung der Form C2 (weitergeleitet, gescheitert samt main_route-Zeilen je Runde,
+#         anderes Scheitern) und dem Ergebnis der Entscheidungs-Tabelle; -MinValid n = Mindestzahl gueltiger Runden dafuer
+#         (0 = ohne Ergebnis). -Repeat hoechstens 60; vor zu hohen Kosten schuetzt -MaxCostUsd.
 #         -ForceAbortId s2: wirft am Anfang dieses Falls (zeigt den Abbruch-Pfad ohne Kosten; gemeinsame Absicherung: lib/paid_guard.ps1)
 #         .\scripts\conversation_test.ps1 -Real [-Id s2]                                                   # kostet LLM-Credits
 # Beispiel-Runden der Faelle: "hallo", "und jetzt?", "kannst du mich beraten?", "wie viel Geld haben wir?", "/help",
@@ -61,7 +63,7 @@
 # ct01 (Mock-Treffer, conversation_cases_router.json): "Kartenprobe: buche eine Ausgabe von 12,34 Euro".
 # cr01/cr02/cr04 (Mock-Treffer, conversation_cases_router.json): "Wie viel liegt gerade auf dem Lindenbank Giro";
 #   cr06: "Mach den letzten Kontoabgleich beim Girokonto"; cr05: "Leerprobe Verteiler immer leer";
-#   cr07: "Kontostand-Abgleich fuer zwei Konten".
+#   cr07: "Kontostand-Abgleich fuer zwei Konten"; cr08: "Leerprobe Verteiler Werkzeug-Form einmal".
 #   cr03 (Datei ohne Bildunterschrift, Text des Eingangs): "ohne Bildunterschrift gesendet. [attachment file_id=mock_photo_after_period".
 # Voraussetzung: Substrat (bootstrap_test_stack.ps1) + enable_mock_telegram.ps1; ohne -Real zusaetzlich enable_mock_llm.ps1,
 # mit -Real das Gegenteil (Assert-LlmGatewayUpstream prueft den tatsaechlichen Upstream); -Real sperrt der Owner-Fenster-Hook.
@@ -75,7 +77,7 @@ param(
     [int]$Timeout = 120,
     [double]$MaxCostUsd = 2.0,
     [string]$ForceAbortId,
-    [ValidateRange(1, 30)][int]$Repeat = 1,
+    [ValidateRange(1, 60)][int]$Repeat = 1,
     [ValidateRange(0, 1000)][int]$MinValid = 0,
     [string]$CasesFile,
     [string]$OutDir,
@@ -326,6 +328,8 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
         if ($class -cne "$($ef.class)") { $fails += "expect_fail: Klasse '$class' (erwartet '$($ef.class)')" }
         if ($mainRows.Count -ne [int]$ef.main_route_rows) { $fails += "expect_fail: $($mainRows.Count) main_route-Zeilen (erwartet $($ef.main_route_rows))" }
     }
+    $c2Form = Test-C2Form $mainRows
+    if ((Test-HasField $Turn 'expect_c2_form') -and $c2Form -ne [bool]$Turn.expect_c2_form) { $fails += "expect_c2_form: Form C2 $(if ($c2Form) { 'gesehen' } else { 'nicht gesehen' }) (erwartet $($Turn.expect_c2_form))" }
     # expect_shape: lief die Runde im Zustand, den der Fall behauptet? Sonst rot als "Zustand verfehlt", nie als F (Get-RouterFailSummary).
     $stateMiss = $false
     if ((Test-HasField $Tc 'expect_shape') -and $shape) { $sf = @(Get-ExpectShapeFailures $Tc.expect_shape $shape); if ($sf.Count) { $fails += $sf; $stateMiss = $true } }
@@ -370,7 +374,7 @@ function Invoke-Round($Tc, $Turn, [int]$N, [long]$Uid, $History) {
         nodes = $nodes; failures = $fails; sql_checks = $sqlChecks; rubric = $rubric; stop_on_fail = $stopOnFail
         wants_route = ((Test-HasField $Turn 'expect_agent') -or (Test-HasField $Turn 'expect_fail')); route = $route; symptom = $symptom; class = $class
         wrong = ((Test-HasField $Turn 'expect_agent') -and $route.Count -gt 0 -and $agents -notcontains "$($Turn.expect_agent)"); state_miss = $stateMiss
-        net = $net; file_net = $fileNet; shape = $shapeLines; main_route = @($mainRows | ForEach-Object { Format-UsageShapeRow $_ })
+        net = $net; file_net = $fileNet; shape = $shapeLines; main_route = @($mainRows | ForEach-Object { Format-UsageShapeRow $_ }); c2_form = $c2Form
     }
 }
 
@@ -527,7 +531,7 @@ foreach ($r in $results) {
         foreach ($f in $rd.failures) { [void]$md.AppendLine(""); [void]$md.AppendLine("**Pruefung:** $f") }
     }
 }
-$routeRows = @(foreach ($r in $results) { foreach ($rd in @($r.rounds)) { [pscustomobject]@{ id = $r.id; wants_route = $rd.wants_route; status = $rd.status; route = $rd.route; symptom = $rd.symptom; class = $rd.class; wrong = $rd.wrong; state_miss = $rd.state_miss; net = $rd.net } } })
+$routeRows = @(foreach ($r in $results) { foreach ($rd in @($r.rounds)) { [pscustomobject]@{ id = $r.id; wants_route = $rd.wants_route; status = $rd.status; route = $rd.route; symptom = $rd.symptom; class = $rd.class; wrong = $rd.wrong; state_miss = $rd.state_miss; net = $rd.net; c2_form = $rd.c2_form; main_rows = @($rd.main_route).Count } } })
 # Geplant sind nur Faelle mit einer Weiterleit-Runde: ein anderer Fall, der vor Runde 1 abbricht, stuende sonst als "ohne Ergebnis" im Arm.
 $routePlanned = @($cases | Where-Object { @($_.turns | Where-Object { (Test-HasField $_ 'expect_agent') -or (Test-HasField $_ 'expect_fail') }).Count } | ForEach-Object { $_.id })
 $routeSummary = @(if (@($routeRows | Where-Object wants_route).Count) { Get-RouterFailSummary @($routeRows | Where-Object { $_.id -cin $routePlanned }) $routePlanned -MinValid $MinValid })

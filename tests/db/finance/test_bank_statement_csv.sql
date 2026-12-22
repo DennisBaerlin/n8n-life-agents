@@ -90,7 +90,8 @@ BEGIN
     -- Export-Datei ohne Stand im Text, das Modell gibt einen alten Stand weiter -> Frage statt Karte
     v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('user_message',
                  'Gesendet ohne Text. [attachment file_id=test_bc_file type=document ext=csv]'));
-    IF v_res->>'code' IS DISTINCT FROM 'closing_balance_required' OR v_res ? 'card_lines' THEN
+    IF v_res->>'code' IS DISTINCT FROM 'closing_balance_required' OR v_res ? 'card_lines'
+       OR v_res->>'reason' NOT LIKE '%in digits%' THEN
         RAISE EXCEPTION 'FAIL [C4a Stand nicht in der Nachricht]: %', v_res;
     END IF;
     -- Stand nur im Block der vorigen Antwort zaehlt nicht
@@ -112,7 +113,14 @@ BEGIN
                      AND (c#>>'{params,date,value}')::date = core.fn_today()) THEN
         RAISE EXCEPTION 'FAIL [C4c Kartenzeile mit Herkunft]: %', v_res->'card_lines';
     END IF;
-    RAISE NOTICE 'PASS [C4a-C4c Herkunft des Stands]';
+    -- Buchen prueft dieselbe Nachricht: der Folgeaufruf ohne Stand im Text bucht nichts, auch mit gueltigem fingerprint
+    v_app := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v_res->>'fingerprint',
+                 'user_message', 'Ja, buch das bitte.'));
+    IF v_app->>'code' IS DISTINCT FROM 'closing_balance_required'
+       OR EXISTS (SELECT 1 FROM finance.bank_statements WHERE account_id = v_tr) THEN
+        RAISE EXCEPTION 'FAIL [C4d Buchen ohne Stand in der Nachricht]: %', v_app;
+    END IF;
+    RAISE NOTICE 'PASS [C4a-C4d Herkunft des Stands]';
 
     -- ---------- Vorschau ----------
     v_prep := finance.fn_statement_prepare(v_p);

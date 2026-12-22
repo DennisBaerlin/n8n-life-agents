@@ -2344,8 +2344,8 @@ DECLARE v_a INT; v_res JSONB;
 BEGIN
   v_a := (finance.fn_create_account('{"name":"__t_role_rca__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb)->>'account_id')::int;
   SET LOCAL ROLE finance_rw;
-  v_res := finance.fn_ui_value_origin(core.fn_ui_money(120, 'EUR'), 'message', NULL);
-  IF v_res->>'value' IS DISTINCT FROM 'finance.tpl.value_origin_plain' THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_ui_value_origin]: %', v_res; END IF;
+  v_res := finance.fn_ui_value_origin(core.fn_ui_money(120, 'EUR'), 'message', core.fn_today());
+  IF v_res->>'value' IS DISTINCT FROM 'finance.tpl.value_origin' THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_ui_value_origin]: %', v_res; END IF;
   v_res := finance.fn_reconcile_accounts_preview(jsonb_build_object('user_message', 'Es sind 120 Euro.',
              'accounts', jsonb_build_array(jsonb_build_object('account_name', '__t_role_rca__', 'confirmed_balance', 120))));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_reconcile_accounts_preview user_message]: %', v_res; END IF;

@@ -197,15 +197,15 @@ BEGIN
      OR v_n <> 0 THEN
     RAISE EXCEPTION 'FAIL reconcile batch origin [ein Stand fehlt]: % / % Zeilen', r, v_n; END IF;
 
-  -- Kartenwert je Zeile: Stand mit Herkunft, ohne zweites Datum (die Zeile nennt den Stichtag selbst)
+  -- Kartenwert je Zeile wie auf der Einzel-Karte: Stand mit Herkunft und Stichtag im Wert
   r := finance.fn_reconcile_accounts_preview(jsonb_build_object('user_message', 'Konto A hat 1.250 Euro und Konto B 3.400 Euro.',
          'accounts', jsonb_build_array(
            jsonb_build_object('account_name', '__rca_vo_a__', 'confirmed_balance', 1250),
            jsonb_build_object('account_name', '__rca_vo_b__', 'confirmed_balance', 3400))));
-  IF r->'rows'->0->'confirmed_value'->>'value' IS DISTINCT FROM 'finance.tpl.value_origin_plain'
+  IF r->'rows'->0->'confirmed_value'->>'value' IS DISTINCT FROM 'finance.tpl.value_origin'
      OR (r->'rows'->0->'confirmed_value'->'params'->'value'->>'value')::numeric IS DISTINCT FROM 1250
      OR r->'rows'->0->'confirmed_value'->'params'->'origin'->>'value' IS DISTINCT FROM 'finance.enum.value_origin.message'
-     OR r->'rows'->0->'confirmed_value'->'params' ? 'date' THEN
+     OR (r->'rows'->0->'confirmed_value'#>>'{params,date,value}')::date IS DISTINCT FROM core.fn_today() THEN
     RAISE EXCEPTION 'FAIL reconcile batch origin [Kartenwert mit Herkunft]: %', r->'rows'->0; END IF;
   -- ohne user_message (kein Agent): Kartenwert = schlichter Betrag
   r := finance.fn_reconcile_accounts_preview(jsonb_build_object('accounts', jsonb_build_array(
@@ -242,6 +242,7 @@ BEGIN
      OR (r->'rows'->0->>'reconciliation_date')::date IS DISTINCT FROM core.fn_today() - 3
      OR (r->'rows'->1->>'reconciliation_date')::date IS DISTINCT FROM core.fn_today()
      OR r->'rows'->0->'confirmed_value'->'params'->'origin'->>'value' IS DISTINCT FROM 'finance.enum.value_origin.file'
+     OR (r->'rows'->0->'confirmed_value'#>>'{params,date,value}')::date IS DISTINCT FROM core.fn_today() - 3
      OR r->'rows'->1->'confirmed_value'->'params'->'origin'->>'value' IS DISTINCT FROM 'finance.enum.value_origin.message' THEN
     RAISE EXCEPTION 'FAIL reconcile batch offer [Vorschau mit Drucktag und Herkunft je Zeile]: %', r; END IF;
   IF NOT EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_rca_of') THEN

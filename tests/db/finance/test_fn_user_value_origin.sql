@@ -405,4 +405,20 @@ BEGIN
   RAISE NOTICE 'PASS fn_redeem_offer [ersetzt -> nicht eingeloest, gleich -> geloescht, ohne Angebot -> nichts]';
 END $$;
 
+-- fn_ui_value_origin: eine Vorlage fuer jede Karte, Herkunft und Tag stehen immer zusammen im Wert
+DO $$
+DECLARE v_m JSONB := core.fn_ui_money(812.40, 'EUR'); v_r JSONB;
+BEGIN
+  v_r := finance.fn_ui_value_origin(v_m, 'file', DATE '2000-01-31');
+  IF v_r->>'value' IS DISTINCT FROM 'finance.tpl.value_origin' OR v_r#>>'{params,origin,value}' IS DISTINCT FROM 'finance.enum.value_origin.file'
+     OR (v_r#>>'{params,date,value}')::date IS DISTINCT FROM DATE '2000-01-31' THEN
+    RAISE EXCEPTION 'FAIL fn_ui_value_origin [Herkunft mit Tag]: %', v_r; END IF;
+  IF finance.fn_ui_value_origin(v_m, NULL, DATE '2000-01-31') IS DISTINCT FROM v_m THEN
+    RAISE EXCEPTION 'FAIL fn_ui_value_origin [ohne Herkunft der Wert]'; END IF;
+  -- ohne Tag keine Herkunft: es gibt keine Vorlage ohne Tag
+  IF finance.fn_ui_value_origin(v_m, 'message', NULL) IS DISTINCT FROM v_m THEN
+    RAISE EXCEPTION 'FAIL fn_ui_value_origin [ohne Tag der Wert]: %', finance.fn_ui_value_origin(v_m, 'message', NULL); END IF;
+  RAISE NOTICE 'PASS fn_ui_value_origin [Herkunft mit Tag, ohne Herkunft oder Tag der Wert]';
+END $$;
+
 ROLLBACK;

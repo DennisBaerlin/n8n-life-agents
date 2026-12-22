@@ -221,7 +221,7 @@ $nToolCreateAccount = New-ToolWorkflowNode 'tool_create_account' `
     @(
         ,@('name', 'Account display name (e.g. "Lindenbank Giro")', 'string')
         ,@('account_type', 'One of: cash, wallet, p2p, stocks_depot, crypto_depot, fixed_deposit', 'string')
-        ,@('opening_balance', 'The current balance the user states in the CURRENT message (or card.params of the setup), as a plain number in the account currency (negative if overdrawn). Booked as the opening balance (not a reconciliation). Leave empty if not stated; never for depots; never one from an earlier message (the tool asks).', 'string', '')
+        ,@('opening_balance', 'The current balance the user states in the CURRENT message (or card.params of the setup, or closing_balance of a tool_reconcile_bank_statement account_unknown result), as a plain number in the account currency (negative if overdrawn). Booked as the opening balance (not a reconciliation). Leave empty if not stated; never for depots; never one from an earlier message (the tool asks).', 'string', '')
         ,@('opening_balance_date', ('OPTIONAL, (' + (Get-DateParamHint) + '): the day opening_balance refers to - only the balance_date from a tool_reconcile_bank_statement account_unknown result. Empty = today.'), 'string', '')
         ,@('bank', 'Bank/broker name (optional)', 'string', '')
         ,@('account_number', 'IBAN, depot number, P2P account id exactly as the user gives it (spaces allowed; the database normalizes it)', 'string', '')
@@ -388,15 +388,15 @@ $nToolReconcileAccount = New-ToolWorkflowNode 'tool_reconcile_account' `
     'Reconcile a SINGLE account by confirming the real-world balance (Saldo-Abgleich). Updates last_reconciled_balance and last_reconciled_at on the account. If the confirmed_balance differs from the DB balance a reconciliation correction transaction is booked automatically. The confirmed_balance is in the account own currency (EUR, USD, ...), not forced to EUR. Use this when the user gives ONE account balance. For SEVERAL balances at once (e.g. answering the monthly reconcile reminder), use tool_reconcile_accounts_batch instead. Inputs: account_name, confirmed_balance (signed - positive for credit, negative for an overdraft), reconciliation_date (see its parameter), notes (optional). Only for an EXISTING account: the balance of a NEW account belongs into tool_create_account (opening_balance), never create + reconcile.' `
     @(
         ,@('account_name', 'Exact name of the account to reconcile', 'string')
-        ,@('confirmed_balance', 'Balance as written in the CURRENT message (signed, account own currency); never reuse one from an earlier message (the tool asks)', 'number')
-        ,@('reconciliation_date', ('Date of the confirmed balance (' + (Get-DateParamHint) + '), only if the user names a date (empty = today)'), 'string', '')
+        ,@('confirmed_balance', 'Balance as written in the CURRENT message or the balance of a balances[] entry a tool read from a file (signed, account own currency); never reuse one from an earlier message (the tool asks)', 'number')
+        ,@('reconciliation_date', ('Date of the confirmed balance (' + (Get-DateParamHint) + '), only if the user names a date or it is the balance_date of that balances[] entry (empty = today)'), 'string', '')
         ,@('notes', 'Optional reason for any drift (e.g. "bank fees pending")', 'string', '')
     ) @(1920, 208)
 
 $nToolReconcileAccountsBatch = New-ToolWorkflowNode 'tool_reconcile_accounts_batch' `
     'Reconcile SEVERAL accounts in one go (the monthly Saldo-Abgleich reminder path). Use this when the user sends multiple account balances in one message. One combined approval covers the whole batch and all corrections are booked atomically. Each balance is in that account own currency. Pass accounts as a JSON array string; each item is {"account_name": exact name, "confirmed_balance": signed number, "reconciliation_date": date string (optional, defaults to today; forms as described in the accounts parameter), "notes": optional}. Example: [{"account_name":"Girokonto","confirmed_balance":5230.11},{"account_name":"Bargeld","confirmed_balance":80}].' `
     @(
-        ,@('accounts', ('JSON array string of accounts to reconcile, each {account_name, confirmed_balance (as written in the CURRENT message), reconciliation_date? (' + (Get-DateParamHint) + '), notes?}'), 'string')
+        ,@('accounts', ('JSON array string of accounts to reconcile, each {account_name, confirmed_balance (as written in the CURRENT message or from a balances[] entry a tool read from a file, then with its balance_date), reconciliation_date? (' + (Get-DateParamHint) + '), notes?}'), 'string')
     ) @(2240, 360)
 
 # --- Bulk-Import-Pipeline: 3-Schritt stage -> fix -> commit ---

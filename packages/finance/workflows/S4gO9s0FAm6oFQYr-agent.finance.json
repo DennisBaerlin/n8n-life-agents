@@ -1201,7 +1201,7 @@
           "value": {
             "name": "={{ $fromAI('name', 'Account display name (e.g. \"Lindenbank Giro\")', 'string') }}",
             "account_type": "={{ $fromAI('account_type', 'One of: cash, wallet, p2p, stocks_depot, crypto_depot, fixed_deposit', 'string') }}",
-            "opening_balance": "={{ $fromAI('opening_balance', 'The current balance the user states in the CURRENT message (or card.params of the setup), as a plain number in the account currency (negative if overdrawn). Booked as the opening balance (not a reconciliation). Leave empty if not stated; never for depots; never one from an earlier message (the tool asks).', 'string', '') }}",
+            "opening_balance": "={{ $fromAI('opening_balance', 'The current balance the user states in the CURRENT message (or card.params of the setup, or closing_balance of a tool_reconcile_bank_statement account_unknown result), as a plain number in the account currency (negative if overdrawn). Booked as the opening balance (not a reconciliation). Leave empty if not stated; never for depots; never one from an earlier message (the tool asks).', 'string', '') }}",
             "opening_balance_date": "={{ $fromAI('opening_balance_date', 'OPTIONAL, (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself): the day opening_balance refers to - only the balance_date from a tool_reconcile_bank_statement account_unknown result. Empty = today.', 'string', '') }}",
             "bank": "={{ $fromAI('bank', 'Bank/broker name (optional)', 'string', '') }}",
             "account_number": "={{ $fromAI('account_number', 'IBAN, depot number, P2P account id exactly as the user gives it (spaces allowed; the database normalizes it)', 'string', '') }}",
@@ -2810,8 +2810,8 @@
           "mappingMode": "defineBelow",
           "value": {
             "account_name": "={{ $fromAI('account_name', 'Exact name of the account to reconcile', 'string') }}",
-            "confirmed_balance": "={{ $fromAI('confirmed_balance', 'Balance as written in the CURRENT message (signed, account own currency); never reuse one from an earlier message (the tool asks)', 'number') }}",
-            "reconciliation_date": "={{ $fromAI('reconciliation_date', 'Date of the confirmed balance (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself), only if the user names a date (empty = today)', 'string', '') }}",
+            "confirmed_balance": "={{ $fromAI('confirmed_balance', 'Balance as written in the CURRENT message or the balance of a balances[] entry a tool read from a file (signed, account own currency); never reuse one from an earlier message (the tool asks)', 'number') }}",
+            "reconciliation_date": "={{ $fromAI('reconciliation_date', 'Date of the confirmed balance (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself), only if the user names a date or it is the balance_date of that balances[] entry (empty = today)', 'string', '') }}",
             "notes": "={{ $fromAI('notes', 'Optional reason for any drift (e.g. \"bank fees pending\")', 'string', '') }}",
             "user_message": "={{ $('Start agent.finance').item.json.task }}",
             "chat_id": "={{ $('Start agent.finance').item.json.chat_id }}"
@@ -2906,7 +2906,7 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "accounts": "={{ $fromAI('accounts', 'JSON array string of accounts to reconcile, each {account_name, confirmed_balance (as written in the CURRENT message), reconciliation_date? (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself), notes?}', 'string') }}",
+            "accounts": "={{ $fromAI('accounts', 'JSON array string of accounts to reconcile, each {account_name, confirmed_balance (as written in the CURRENT message or from a balances[] entry a tool read from a file, then with its balance_date), reconciliation_date? (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself), notes?}', 'string') }}",
             "user_message": "={{ $('Start agent.finance').item.json.task }}",
             "chat_id": "={{ $('Start agent.finance').item.json.chat_id }}"
           },

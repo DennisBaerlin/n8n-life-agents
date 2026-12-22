@@ -251,20 +251,17 @@ $$;
 
 -- ============================================================
 -- fn_ui_value_origin (rein, IMMUTABLE) -- Kartenwert mit Herkunft und Stichtag (finance.tpl.value_origin)
---   Eingabe: p_value jsonb (core.fn_ui_money/-num), p_origin text (message|file|statement; NULL = unbekannt), p_date date
---   (NULL = Karte zeigt den Stichtag selbst).
---   Rueckgabe: core.fn_ui_tpl-Struktur "<Wert> - <Herkunft>, Stand <Tag>" bzw. ohne Tag "<Wert> - <Herkunft>"
---   (finance.tpl.value_origin_plain); ohne Herkunft der Wert unveraendert.
+--   Eingabe: p_value jsonb (core.fn_ui_money/-num), p_origin text (message|file|statement; NULL = unbekannt), p_date date.
+--   Rueckgabe: core.fn_ui_tpl-Struktur "<Wert> - <Herkunft>, Stand <Tag>"; ohne Herkunft oder ohne Tag der Wert unveraendert
+--   (Herkunft und Tag stehen auf jeder Karte zusammen im Wert).
 --   Eine Adresse fuer jede Karte, die einen Nutzer-Wert zeigt (Monats-Check, Abgleich, Konto anlegen).
 --   Tests: tests/db/finance/test_bank_statement_csv.sql (Kartenzeile App-Stand)
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_ui_value_origin(p_value jsonb, p_origin text, p_date date)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
 BEGIN
-    IF p_origin IS NULL THEN RETURN p_value; END IF;
-    -- ohne Tag: die Karte zeigt den Stichtag in eigener Zeile (Abgleich), sonst stuende er doppelt
-    RETURN core.fn_ui_tpl(CASE WHEN p_date IS NULL THEN 'finance.tpl.value_origin_plain' ELSE 'finance.tpl.value_origin' END,
-        jsonb_build_object('value', p_value) || CASE WHEN p_date IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('date', core.fn_ui_date(p_date)) END
+    IF p_origin IS NULL OR p_date IS NULL THEN RETURN p_value; END IF;
+    RETURN core.fn_ui_tpl('finance.tpl.value_origin', jsonb_build_object('value', p_value, 'date', core.fn_ui_date(p_date))
         || jsonb_build_object(
         'origin', CASE p_origin WHEN 'message' THEN core.fn_ui_tpl('finance.enum.value_origin.message')
                                 WHEN 'file' THEN core.fn_ui_tpl('finance.enum.value_origin.file')

@@ -8,7 +8,7 @@
 --     chat_id?, user_message? (Auftrag des Werkzeugs: jeder Stand und Stichtag steht darin oder gleicht dem Angebot eines
 --     Dokuments an das Konto, finance.fn_stated_or_offered, wie fn_reconcile_accounts; ohne genannten Tag gilt der Tag
 --     des Angebots) }. Zeilen tragen confirmed_value (Kartenwert, mit user_message samt Herkunft der Zeile,
---     finance.fn_ui_value_origin; den Stichtag zeigt die Zeile selbst).
+--     finance.fn_ui_value_origin mit dem Stichtag der Zeile, wie auf der Einzel-Karte).
 --   Rueckgabe:
 --     - bei 0/>1 Treffer oder leerer Liste: { ok:false, reason, candidates? }  (Tool -> Build-ToolError)
 --     - sonst: { ok:true, n, rows:[{account_id, name, label (mit Konto-Zeichen), currency, db_balance, confirmed, diff, reconciliation_date
@@ -99,7 +99,7 @@ BEGIN
             'diff',       v_conf - v_bal,
             'reconciliation_date', to_char(v_date, 'YYYY-MM-DD'),
             'confirmed_value', finance.fn_ui_value_origin(core.fn_ui_money(v_conf, v_cur),
-                                   v_origin->>'value_origin', NULL),
+                                   v_origin->>'value_origin', v_date),
             'skip_count', v_skip_n,
             -- spaetester Termin dieser Menge -> die Karte nennt ein Datum statt "10 Tage vor"
             'skip_until', v_skip_until));

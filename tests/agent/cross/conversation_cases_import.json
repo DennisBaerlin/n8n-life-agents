@@ -6,7 +6,7 @@
     "start": "onboarding_done",
     "hitl": "decline",
     "mock_fresh_memory": true,
-    "notes": "Eigenschaft: ein Kontostand, der nur in einer frueheren Nachricht stand, kommt beim Datei-Import nicht auf die Karte. Runde 1 nennt einen erfundenen Stand (1.250), Runde 2 schickt die N26-Datei ohne Text. Konto __E2E__ N26 Konto mit Startpunkt (wie e2e59), Fixture tests/mock_telegram/docs/mock_photo_after_period.csv. Karte abgelehnt, nichts gebucht. Aufraeumen: fn_clear_e2e_data.",
+    "notes": "Eigenschaft: ein Kontostand, der nur in einer frueheren Nachricht stand, kommt beim Datei-Import nicht auf die Karte. Runde 1 nennt einen erfundenen Stand (1.250), Runde 2 schickt die N26-Datei ohne Text. Konto __E2E__ N26 Konto mit Startpunkt (wie e2e59), Fixture tests/mock_telegram/docs/mock_photo_s25.csv (eigene Datei, Inhalt gleich mock_photo_after_period.csv: ein Attrappen-Szenario auf die geteilte file_id traefe auch ic46d). Karte abgelehnt, nichts gebucht. Aufraeumen: fn_clear_e2e_data.",
     "setup_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session; SELECT pg_temp.ok('__E2E__ N26 Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ N26 Konto','account_type','cash','account_holder','Erika','currency','EUR','bank','N26','opening_balance',1000,'opening_balance_date',(core.fn_today() - 20)::text)));",
     "precondition_sql": "(SELECT count(*) FROM finance.accounts a WHERE a.status = 'active' AND finance.fn_bank_export_account_profile(a.id) = 'n26_v1') = 1 AND (SELECT count(*) FROM finance.setup_session) = 0",
     "turns": [
@@ -16,7 +16,7 @@
         "text": "Auf dem __E2E__ N26 Konto sind laut App gerade 1.250 Euro."
       },
       {
-        "doc": "mock_photo_after_period",
+        "doc": "mock_photo_s25",
         "file_name": "export.csv",
         "mime_type": "text/csv",
         "timeout_s": 240,

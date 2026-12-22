@@ -8,8 +8,9 @@
 #   bash scripts/ci/push_image.sh <datei> <ref>                     stdout: <repo>@<digest der Datei>
 #   bash scripts/ci/push_image.sh --index <ref> <quelle>...         stdout: <digest des Index> (docker buildx imagetools create)
 #
-# Ein Versuch gilt erst, wenn das Register fuer <ref> den erwarteten Digest meldet (bei --index: einen Digest). Ein anderer Wert
-# zaehlt wie ein Fehlschlag: liegt <ref> schon von einem frueheren Lauf dort, liefert ghcr.io kurz nach dem Hochladen noch den alten.
+# Ein Versuch gilt erst, wenn das Register fuer <ref> den erwarteten Digest meldet; bei --index muss das ueber seinen Digest
+# gelesene Manifest jede Quelle nennen. Ein anderer Wert zaehlt wie ein Fehlschlag: liegt <ref> schon von einem frueheren Lauf
+# dort, liefert ghcr.io kurz nach dem Hochladen noch den alten.
 # Wiederholt wird jeder Fehler, ohne Textmuster (crane meldet MANIFEST_BLOB_UNKNOWN, docker "unknown blob"): bis PUSH_TRIES (5)
 # Versuche, Pause vor Versuch n+1 = n * PUSH_DELAY (10) s wie scripts/ci/net_retry.sh. Der Digest der Datei scheitert -> sofort rot.
 # crane und docker kommen aus dem PATH, crane liest die Anmeldung von docker login (~/.docker/config.json). Ausgaben der Werkzeuge
@@ -18,6 +19,8 @@
 set -euo pipefail
 
 tries="${PUSH_TRIES:-5}" delay="${PUSH_DELAY:-10}"
+# Name ohne Marke; ein Doppelpunkt vor dem letzten / gehoert zum Port des Registers (localhost:5000/x).
+repo_of() { case "${1##*/}" in *:*) printf '%s' "${1%:*}" ;; *) printf '%s' "$1" ;; esac; }
 
 if [ "${1:-}" = --index ]; then
   ref="${2:?Aufruf: push_image.sh --index <ref> <quelle>...}"; shift 2
@@ -43,8 +46,14 @@ while :; do
   fi
   if [ -z "$why" ] && [ -n "$want" ] && [ "$got" != "$want" ]; then why="Register meldet $got, die Datei hat $want"; fi
   if [ -z "$why" ] && [ -z "$got" ]; then why="Register meldet keinen Digest"; fi
+  if [ -z "$why" ] && [ -z "$tarball" ]; then
+    man="$(crane manifest "$(repo_of "$ref")@$got")" || why="crane manifest scheiterte"
+    for s in "$@"; do
+      [ -n "$why" ] || case "$man" in *"${s##*@}"*) ;; *) why="Index $got nennt ${s##*@} nicht (alter Index?)" ;; esac
+    done
+  fi
   if [ -z "$why" ]; then
-    if [ -n "$want" ]; then echo "${ref%:*}@$want"; else echo "$got"; fi
+    if [ -n "$want" ]; then echo "$(repo_of "$ref")@$want"; else echo "$got"; fi
     exit 0
   fi
   if [ "$n" -ge "$tries" ]; then

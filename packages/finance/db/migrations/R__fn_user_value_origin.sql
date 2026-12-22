@@ -152,7 +152,7 @@ $$;
 
 -- ============================================================
 -- fn_ui_value_origin (rein, IMMUTABLE) -- Kartenwert mit Herkunft und Stichtag (finance.tpl.value_origin)
---   Eingabe: p_value jsonb (core.fn_ui_money/-num), p_origin text (message|file|statement; NULL = unbekannt), p_date date.
+--   Eingabe: p_value jsonb (core.fn_ui_money/-num), p_origin text (message|file; NULL = unbekannt), p_date date.
 --   Rueckgabe: core.fn_ui_tpl-Struktur "<Wert> - <Herkunft>, Stand <Tag>"; ohne Herkunft der Wert unveraendert.
 --   Eine Adresse fuer jede Karte, die einen Nutzer-Wert zeigt (Monats-Check, Abgleich, Konto anlegen).
 --   Tests: tests/db/finance/test_bank_statement_csv.sql (Kartenzeile App-Stand)

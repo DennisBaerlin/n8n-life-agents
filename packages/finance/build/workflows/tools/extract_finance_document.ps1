@@ -66,7 +66,7 @@ for (let n = 2; n <= ids.length; n++) {
 }
 rows = rows.map(({ source_file, ...x }) => x);
 if (rows.length > 200) return [{ json: { ok: false, code: 'too_many_rows', error: 'The files hold more than 200 entries - nothing was staged. Ask the user to send fewer files at once.' } }];
-// Cash-/Verrechnungs-Stand einer Depot-Uebersicht wird NICHT gestaged (2026-10-23): fn_import_balance_targets ordnet
+// Cash-/Verrechnungs-Stand einer Depot-Uebersicht wird nicht gestaged: fn_import_balance_targets ordnet
 // ihn dem Verrechnungskonto zu, der Agent bietet danach tool_reconcile_account an (eigene Karte).
 const balances = rows.filter(x => x.entity_type === 'settlement_balance').map(({ entity_type, ...b }) => b);
 rows = rows.filter(x => x.entity_type !== 'settlement_balance');
@@ -115,13 +115,29 @@ return [{ json: { ok: true, rows: JSON.stringify(rows), row_count: rows.length, 
     $resolveBalOnly = Build-Pg 'Resolve balances only' @(1850, -260) `
         "=SELECT finance.fn_import_balance_targets(NULL, (`$1::jsonb)->'rows') AS balances;" `
         ([ordered]@{ rows = 'JSON.parse($(''Shape rows'').item.json.balances || ''[]'')' })
-    $retBalOnly = Build-Set 'Return balances only' @(2070, -260) @(
+    # Zugeordnete Staende als Angebot ablegen (fn_offer_balance_targets): an das Verrechnungskonto bzw. bei einem Depot neu im
+    # Stapel an den Stapel. tool_reconcile_account nimmt den gedruckten Stand dann ohne Rueckfrage (fn_stated_or_offered).
+    # Zwei Knoten, weil ein Knoten mit zwei Vorgaengern nicht je nach Herkunft weiterleiten kann; ein Fehler bricht nicht ab
+    # (ohne Angebot fragt der Bot, er bucht nie).
+    $offerBal = Build-Pg 'Offer balances' @(2180, -260) `
+        "=SELECT finance.fn_offer_balance_targets((`$1::jsonb)->'balances', (`$1::jsonb)->>'chat_id') AS offered;" `
+        ([ordered]@{
+            balances = '$(''Resolve balances'').item.json.balances || []'
+            chat_id  = 'String($(''Start'').item.json.chat_id || '''')'
+        }) -ContinueOnError
+    $offerBalOnly = Build-Pg 'Offer balances only' @(2070, -460) `
+        "=SELECT finance.fn_offer_balance_targets((`$1::jsonb)->'balances', (`$1::jsonb)->>'chat_id') AS offered;" `
+        ([ordered]@{
+            balances = '$(''Resolve balances only'').item.json.balances || []'
+            chat_id  = 'String($(''Start'').item.json.chat_id || '''')'
+        }) -ContinueOnError
+    $retBalOnly = Build-Set 'Return balances only' @(2290, -460) @(
         ,@('ok', 'true', 'boolean')
         ,@('extracted_rows', '0', 'number')
         ,@('valid', '0', 'number')
         ,@('invalid', '0', 'number')
         ,@('errors', '={{ [] }}', 'array')
-        ,@('balances', "={{ `$json.balances || [] }}", 'array')
+        ,@('balances', "={{ `$('Resolve balances only').item.json.balances || [] }}", 'array')
         ,@('files_without_data', "={{ `$('Shape rows').item.json.files_without_data }}", 'array')
         ,@('overlap_removed', "={{ `$('Shape rows').item.json.overlap_removed }}", 'number')
     )
@@ -174,11 +190,11 @@ return [{ json: { ok: true, rows: JSON.stringify(rows), row_count: rows.length, 
         'AUSNAHME: ein Tool ruft hier ein anderes Tool (tool_commit_import inline). Grund: nach dem Auslesen fragte der Agent sonst im Text nach ("Soll ich es so übernehmen?") statt die Karte zu schicken - Text erreicht kein Gate, es gäbe keine Knöpfe. Ein fester Ablauf im Code ersetzt die Modell-Entscheidung (erzwungene Tool-Aufrufe lehnen die aktuellen Claude-Modelle ab). Der Anti-Loop-DAG bleibt gewahrt: kein Agent im Tool, die Kette endet im geteilten Gate agent.tool_human_approval. Alle Zeilen gültig -> Send approval card ruft tool_commit_import (Karte mit Knöpfen, atomarer Write nach dem Tipp) und gibt dessen Ergebnis zurück (approval_card_sent, committed bzw. cancelled). Ungültige Zeilen -> Return wie bisher, der Agent klärt sie und ruft danach tool_commit_import. Ein zweiter Commit desselben Batches wird abgelehnt (already committed).' 300 400
     $stickyBal = Build-Sticky 'Cash-Stand einer Depot-Übersicht' @(1630, -560) `
         'settlement_balance -> zweite Karte über tool_reconcile_account (nie als Konto-Zeile)' `
-        'Fall 2026-10-23: eine Vermögensübersicht druckt einen Cash-Stand; als account-Zeile wurde sie als Dublette eines FREMDEN Kontos abgelehnt und verworfen. Jetzt trennt Shape rows settlement_balance ab (nicht gestaged). Resolve balances (fn_import_balance_targets, read-only) ordnet über Depotnummer/Inhaber/Name dem Verrechnungskonto des Depots zu (nur Bestandskonten; Depot neu im Batch -> Saldo als opening_balance der Konto-Zeile), Druckdatum Pflicht, Blocker wie der Abgleich, liefert Saldo zum Datum + Differenz + skip_count. balances[] geht an den Agenten; er ruft danach je Abweichung tool_reconcile_account (eigene Karte, Owner-Entscheid "zweite Karte statt neuer Import-Art"). Nur ein Cash-Stand im Dokument -> Any rows to stage? false -> Resolve balances only.' 320 520
+        'Eine Vermögensübersicht kann einen Cash-Stand drucken; als account-Zeile wäre er als Dublette eines fremden Kontos abgelehnt worden. Darum trennt Shape rows settlement_balance ab (nicht gestaged). Resolve balances (fn_import_balance_targets, read-only) ordnet über Depotnummer/Inhaber/Name dem Verrechnungskonto des Depots zu (nur Bestandskonten; Depot neu im Batch -> Saldo als opening_balance der Konto-Zeile, gebucht zum Druckdatum über das Angebot an den Stapel), Druckdatum Pflicht, Blocker wie der Abgleich, liefert Saldo zum Datum + Differenz + skip_count. Offer balances legt den gedruckten Stand als Angebot an das Konto (Depot neu im Stapel: an den Stapel) ab. balances[] geht an den Agenten; er ruft danach je Abweichung tool_reconcile_account (eigene Karte, Owner-Entscheid "zweite Karte statt neuer Import-Art"), die den Stand nur genau so ohne Rückfrage nimmt. Nur ein Cash-Stand im Dokument -> Any rows to stage? false -> Resolve balances only -> Offer balances only.' 320 520
 
     $nodes = @($trig) + $reader.Nodes + @($errB64,
                $loadModel, $http, $shape, $ifShaped, $errShape, $stage, $ifStaged, $errStage, $ifAllValid, $commit, $retCommitted, $ret, $sticky, $stickyCard,
-               $ifAnyRows, $resolveBal, $resolveBalOnly, $retBalOnly, $stickyBal)
+               $ifAnyRows, $resolveBal, $resolveBalOnly, $offerBal, $offerBalOnly, $retBalOnly, $stickyBal)
 
     $conns = [ordered]@{
         'Start'              = @{ main = @( ,@( E $reader.Entry ) ) }
@@ -193,13 +209,15 @@ return [{ json: { ok: true, rows: JSON.stringify(rows), row_count: rows.length, 
             @( E 'Stage extracted rows' ),
             @( E 'Resolve balances only' )   # nur ein Cash-Stand im Dokument -> nichts zu stagen
         ) }
-        'Resolve balances only' = @{ main = @( ,@( E 'Return balances only' ) ) }
+        'Resolve balances only' = @{ main = @( ,@( E 'Offer balances only' ) ) }
+        'Offer balances only' = @{ main = @( ,@( E 'Return balances only' ) ) }
         'Stage extracted rows' = @{ main = @( ,@( E 'Stage ok?' ) ) }
         'Stage ok?'      = @{ main = @(
             @( E 'Resolve balances' ),
             @( E 'Stage failed' )
         ) }
-        'Resolve balances' = @{ main = @( ,@( E 'All rows valid?' ) ) }
+        'Resolve balances' = @{ main = @( ,@( E 'Offer balances' ) ) }
+        'Offer balances' = @{ main = @( ,@( E 'All rows valid?' ) ) }
         'All rows valid?' = @{ main = @(
             @( E 'Send approval card' ),   # alle gueltig -> Karte kommt sicher
             @( E 'Return' )                # ungueltige Zeilen -> der Agent klaert sie

@@ -121,9 +121,12 @@ function Get-FinanceHitlLines {
                 (New-HitlLine 'finance.label.bank'               "$S.bank" -OmitEmpty)
                 (New-HitlLine 'finance.label.iban_number'        "$S.account_number" -OmitEmpty)
                 (& $own 'finance.label.owner_person' (& $need 'Person'))
-                (New-HitlLine 'finance.label.balance'            "($S.opening_balance || 0)" -Kind money -Currency (& $need 'Ccy') -If "!$isDepot")
-                # Stichtag des Saldos (Konto aus Kontoauszug): Wert aus dem Probelauf der fn, nur im Einzel-Tool (-D.BalanceDate)
-                if ($D.ContainsKey('BalanceDate')) { New-HitlLine 'finance.label.statement_date' $D['BalanceDate'] -Kind date -If "!!$S.opening_balance_date" }
+                # Einzel-Tool: Startstand mit Herkunft und Stichtag aus dem Probelauf (fn_create_account opening_balance_value,
+                # -D.BalanceValue/-D.BalanceOrigin); mit Herkunft steht der Tag schon im Wert, die Stichtag-Zeile entfaellt.
+                if ($D.ContainsKey('BalanceValue')) { "((!$isDepot) ? Object.assign({ label: 'finance.label.balance' }, $($D['BalanceValue'])) : null)" }
+                else { New-HitlLine 'finance.label.balance' "($S.opening_balance || 0)" -Kind money -Currency (& $need 'Ccy') -If "!$isDepot" }
+                $noOrigin = if ($D.ContainsKey('BalanceOrigin')) { " && !$($D['BalanceOrigin'])" } else { '' }
+                if ($D.ContainsKey('BalanceDate')) { New-HitlLine 'finance.label.statement_date' $D['BalanceDate'] -Kind date -If "!!$S.opening_balance_date$noOrigin" }
                 (& $settle (& $need 'SettlementLabel') "($isDepot || !!$S.settlement_account_name)")
                 (New-HitlLine 'finance.label.interest'           "($hasInt ? 'finance.tpl.percent_pa' : 'finance.value.none')" -Kind tpl -Params @{ value = "$S.interest_rate" } -If "((!$isDepot && $S.account_type !== 'wallet') || $hasInt)")
                 (Get-FinanceInterestScheduleLines -If $hasInt -Unit "$S.interest_credit_unit" -Interval "$S.interest_credit_interval" `
@@ -401,8 +404,11 @@ function Get-FinanceHitlLines {
 # abgeleiteten Wert statt ueber S.<feld> zeigt (Test-FinanceImportKeysCovered).
 $script:FIN_IMPORT_CARD = [ordered]@{
     account           = @{ Heading = 'finance.label.account'; Alias = @{ settlement_account = 'settlement_account_name' }
-                           D = @{ Person = 'X.person'; Ccy = 'X.ccy'; SettlementRef = 'X.settlement_ref'; SettlementLabel = '(X.settlement_account_label || S.settlement_account_name)'; NewLabel = '(X.label || S.name)'; Conv = 'X.interest.conv'; ConvReason = 'X.interest.conv_reason'; AutoPost = 'X.interest.auto_post'; ValidFrom = 'X.interest.valid_from'; FirstCredit = 'X.interest.first_credit_date' }
-                           Covered = @('interest_day_count_convention', 'interest_auto_post') }
+                           D = @{ Person = 'X.person'; Ccy = 'X.ccy'; SettlementRef = 'X.settlement_ref'; SettlementLabel = '(X.settlement_account_label || S.settlement_account_name)'; NewLabel = '(X.label || S.name)'; Conv = 'X.interest.conv'; ConvReason = 'X.interest.conv_reason'; AutoPost = 'X.interest.auto_post'; ValidFrom = 'X.interest.valid_from'; FirstCredit = 'X.interest.first_credit_date'
+                                  # Startstand wie auf der Einzel-Karte: Wert mit Herkunft und Tag der Zeile (X.balance_value)
+                                  BalanceValue = 'X.balance_value'; BalanceOrigin = 'S.opening_balance_origin'; BalanceDate = 'S.opening_balance_date' }
+                           # opening_balance: die Karte zeigt ihn im abgeleiteten Wert X.balance_value
+                           Covered = @('interest_day_count_convention', 'interest_auto_post', 'opening_balance') }
     stock_buy         = @{ Heading = 'finance.label.holding_position'; Alias = @{ depot = 'depot_name' }
                            D = @{ Ccy = 'X.ccy'; SettlementLabel = 'X.settlement_label'; DepotLabel = '(X.depot_label || S.depot_name)'; SettlementRef = 'X.settlement_ref'; Date = 'X.transaction_date'; Symbol = 'X.symbol'; DepotNumberToStore = 'X.depot_number_to_store' }
                            # symbol: die Karte zeigt die Kennung X.symbol (fn_holding_symbol: genannter Ticker, sonst ISIN);

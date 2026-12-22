@@ -8,6 +8,8 @@
 --     ccy             Zeilen-Waehrung: Konto/Dauerauftrag = fn_import_ref_currency, Depot-Position = quote_currency
 --                     (fn_normalize_currency, wie fn_book_stock_buy) sonst die des Depots, Rest EUR nach Modell
 --     interest        Konto: fn_account_interest_defaults (= was fn_create_account schreibt)
+--     balance_value   Konto: Startstand (0 ohne Wert) mit Herkunft und Tag der Zeile, ohne Tag heute (fn_ui_value_origin wie
+--                     fn_create_account opening_balance_value); ohne Herkunft der blosse Betrag
 --     settlement      Depot-Position: Verrechnungskonto (Batch-Depot-Zeile oder Bestandsdepot)
 --     <feld>_label    je Konto-Verweis der Zeile (account, depot, settlement_account, debit_account, disbursement_account,
 --                     reserve_account, proceeds_account, from_account, to_account) und settlement: Anzeige mit Zeichen
@@ -58,6 +60,9 @@ BEGIN
             v_x := v_x || jsonb_build_object(
                 'ccy', finance.fn_import_ref_currency(p_batch_id, v_p->>'name'),
                 'interest', finance.fn_account_interest_defaults(v_p));
+            v_x := v_x || jsonb_build_object('balance_value', finance.fn_ui_value_origin(
+                core.fn_ui_money(COALESCE(NULLIF(v_p->>'opening_balance', '')::numeric, 0), v_x->>'ccy'),
+                v_p->>'opening_balance_origin', COALESCE(NULLIF(v_p->>'opening_balance_date', '')::date, core.fn_today())));
             IF NULLIF(trim(COALESCE(v_p->>'settlement_account', '')), '') IS NOT NULL THEN
                 v_x := v_x || jsonb_build_object('settlement_ref',
                     finance.fn_import_ref_account(p_batch_id, trim(v_p->>'settlement_account')));

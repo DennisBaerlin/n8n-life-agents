@@ -51,7 +51,7 @@ BEGIN
                  WHERE k IN ('first_payment_date','valid_from','valid_to','transaction_date',
                              'target_date','disbursement_date','value_updated_at',
                              'retirement_start_date','interest_rate_fixed_until',
-                             'fixed_deposit_maturity_date','statement_date','interest_valid_from')
+                             'fixed_deposit_maturity_date','statement_date','interest_valid_from','opening_balance_date')
     LOOP
         IF NULLIF(p->>v_key,'') IS NOT NULL
            AND (btrim(p->>v_key) !~ '^\d{4}-\d{2}-\d{2}$' OR core.fn_resolve_date(p->>v_key) IS NULL) THEN

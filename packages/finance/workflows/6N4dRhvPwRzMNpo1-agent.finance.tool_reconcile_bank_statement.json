@@ -391,6 +391,30 @@
     },
     {
       "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT finance.fn_offer_statement_balance(($1::jsonb)->'prep', ($1::jsonb)->>'chat_id', ($1::jsonb)->>'origin') AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ prep: $('Prepare statement').item.json.r, chat_id: String($('Start').first().json.chat_id || ''), origin: 'statement' }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2310,
+        200
+      ],
+      "id": "760e4641-b69c-53a9-a31c-bd78109dfc7e",
+      "name": "Offer opening balance",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_FINANCE_RW__",
+          "name": "Postgres finance_rw (read-write)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
         "assignments": {
           "assignments": [
             {
@@ -520,7 +544,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        2420,
+        2530,
         200
       ],
       "id": "3a688838-3a64-5ed4-b4cf-669a1f12eaaf",
@@ -1582,6 +1606,17 @@
         ]
       ]
     },
+    "Offer opening balance": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Statement not ready",
+            "type": "main"
+          }
+        ]
+      ]
+    },
     "Build Approval Summary": {
       "main": [
         [
@@ -1663,7 +1698,7 @@
         [
           {
             "index": 0,
-            "node": "Statement not ready",
+            "node": "Offer opening balance",
             "type": "main"
           }
         ]

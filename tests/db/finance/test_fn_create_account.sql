@@ -480,4 +480,126 @@ BEGIN
 
 END $$;
 
+-- Herkunft des Startstands (user_message = aktuelle Nachricht): genannt, oder gleich dem gebundenen Angebot (gedruckte IBAN
+-- bzw. offene Einrichtungs-Sitzung); sonst Rueckfrage. Ohne user_message wie bisher (fn_import_bundle, Tests).
+DO $$
+DECLARE
+  T      DATE := core.fn_today();
+  v_r    JSONB;
+  v_sid  UUID;
+  v_n    INT;
+  v_p    JSONB;
+BEGIN
+  -- Stand nicht in der Nachricht -> Rueckfrage, kein Konto
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo1__', 'account_type', 'cash', 'currency', 'EUR',
+           'opening_balance', 1250, 'chat_id', 'test_ca_vo', 'user_message', 'Leg das Konto jetzt bitte an.'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r->>'code' IS DISTINCT FROM 'balance_not_stated'
+     OR EXISTS (SELECT 1 FROM finance.accounts WHERE name = '__test_ca_vo1__') THEN
+    RAISE EXCEPTION 'FAIL create_account origin [O1 Stand nicht genannt]: %', v_r; END IF;
+  -- genannt -> angelegt, Herkunft message
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo1__', 'account_type', 'cash', 'currency', 'EUR',
+           'opening_balance', 1250, 'chat_id', 'test_ca_vo', 'user_message', 'Leg es mit 1.250 Euro an.'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'value_origin' IS DISTINCT FROM 'message' THEN
+    RAISE EXCEPTION 'FAIL create_account origin [O2 Stand genannt]: %', v_r; END IF;
+  -- Stichtag nicht in der Nachricht -> Rueckfrage
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo2__', 'account_type', 'cash', 'currency', 'EUR',
+           'opening_balance', 1250, 'opening_balance_date', (T - 10)::text, 'chat_id', 'test_ca_vo', 'user_message', 'Es sind 1.250 Euro.'));
+  IF v_r->>'code' IS DISTINCT FROM 'date_not_stated' THEN RAISE EXCEPTION 'FAIL create_account origin [O3 Stichtag nicht genannt]: %', v_r; END IF;
+  -- ohne Startstand: nichts zu pruefen
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo3__', 'account_type', 'cash', 'currency', 'EUR',
+           'chat_id', 'test_ca_vo', 'user_message', 'Leg ein leeres Konto an.'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL create_account origin [O4 ohne Stand]: %', v_r; END IF;
+  IF v_r->'opening_balance_value'->>'kind' IS DISTINCT FROM 'money' OR (v_r->'opening_balance_value'->>'value')::numeric IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'FAIL create_account origin [O5 Kartenwert ohne Stand = 0 ohne Herkunft]: %', v_r->'opening_balance_value'; END IF;
+  RAISE NOTICE 'PASS create_account origin [O1-O4 Stand und Stichtag aus der Nachricht]';
+
+  -- Angebot an die gedruckte IBAN: anderes Konto -> Ablehnung; anderer Betrag -> Ablehnung; gleich -> angelegt, verbraucht
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_ca_vo', 'account_number', 'DE89370400440532013000',
+    'amount', 150, 'balance_date', (T - 30)::text, 'origin', 'statement'));
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo4__', 'account_type', 'cash', 'currency', 'EUR',
+           'account_number', 'DE02120300000000202051', 'opening_balance', 150, 'opening_balance_date', (T - 30)::text,
+           'chat_id', 'test_ca_vo', 'user_message', 'Ja, neues Konto.'));
+  IF v_r->>'code' IS DISTINCT FROM 'balance_not_stated' THEN RAISE EXCEPTION 'FAIL create_account offer [P1 andere IBAN]: %', v_r; END IF;
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo4__', 'account_type', 'cash', 'currency', 'EUR',
+           'account_number', 'DE89 3704 0044 0532 0130 00', 'opening_balance', 1250, 'opening_balance_date', (T - 30)::text,
+           'chat_id', 'test_ca_vo', 'user_message', 'Ja, neues Konto.'));
+  IF v_r->>'code' IS DISTINCT FROM 'balance_not_stated' THEN RAISE EXCEPTION 'FAIL create_account offer [P2 anderer Betrag als gedruckt]: %', v_r; END IF;
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo4__', 'account_type', 'cash', 'currency', 'EUR',
+           'account_number', 'DE89 3704 0044 0532 0130 00', 'opening_balance', 150, 'opening_balance_date', (T - 30)::text,
+           'chat_id', 'test_ca_vo', 'user_message', 'Ja, neues Konto.'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'value_origin' IS DISTINCT FROM 'statement'
+     OR (v_r->>'opening_balance_date')::date IS DISTINCT FROM T - 30 THEN
+    RAISE EXCEPTION 'FAIL create_account offer [P3 gedruckter Stand]: %', v_r; END IF;
+  -- Kartenwert: Betrag mit Herkunft und Stichtag aus derselben fn
+  IF v_r->'opening_balance_value'->>'value' IS DISTINCT FROM 'finance.tpl.value_origin'
+     OR (v_r->'opening_balance_value'->'params'->'value'->>'value')::numeric IS DISTINCT FROM 150
+     OR v_r->'opening_balance_value'->'params'->'origin'->>'value' IS DISTINCT FROM 'finance.enum.value_origin.statement'
+     OR (v_r->'opening_balance_value'->'params'->'date'->>'value')::date IS DISTINCT FROM T - 30 THEN
+    RAISE EXCEPTION 'FAIL create_account offer [P3b Kartenwert mit Herkunft]: %', v_r->'opening_balance_value'; END IF;
+  SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_ca_vo';
+  IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL create_account offer [P4 Angebot verbraucht]: % Zeilen', v_n; END IF;
+  RAISE NOTICE 'PASS create_account offer [P1-P4 IBAN-Bindung, gedruckter Betrag, Verbrauch]';
+
+  -- anderer Stichtag als gedruckt -> kein Angebot; der Betrag in der Nachricht geht vor dem Angebot (bleibt liegen)
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_ca_vo', 'account_number', 'DE75512108001245126199',
+    'amount', 150, 'balance_date', (T - 30)::text, 'origin', 'statement'));
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo5__', 'account_type', 'cash', 'currency', 'EUR',
+           'account_number', 'DE75512108001245126199', 'opening_balance', 150, 'opening_balance_date', (T - 29)::text,
+           'chat_id', 'test_ca_vo', 'user_message', 'Ja, neues Konto.'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL create_account offer [P5 anderer Stichtag]: %', v_r; END IF;
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vo5__', 'account_type', 'cash', 'currency', 'EUR',
+           'account_number', 'DE75512108001245126199', 'opening_balance', 150,
+           'chat_id', 'test_ca_vo', 'user_message', 'Es sind 150 Euro.'));
+  SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_ca_vo';
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'value_origin' IS DISTINCT FROM 'message'
+     OR (v_r->>'opening_balance_date')::date IS DISTINCT FROM T OR v_n <> 1 THEN
+    RAISE EXCEPTION 'FAIL create_account offer [P6 Nachricht vor Angebot]: % / % Angebote', v_r, v_n; END IF;
+  DELETE FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_ca_vo';
+  RAISE NOTICE 'PASS create_account offer [P5-P6 Stichtag gebunden, Nachricht zuerst]';
+
+  -- Karte = Buchung: der Probelauf heftet den Tag des Angebots an den Write (effective); ersetzt ein neueres Dokument
+  -- das Angebot mit demselben Betrag, aber anderem Tag, bucht der Write nicht
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_ca_vo', 'account_number', 'DE02120300000000202051',
+    'amount', 150, 'balance_date', (T - 30)::text, 'origin', 'statement'));
+  v_p := jsonb_build_object('name', '__test_ca_vo6__', 'account_type', 'cash', 'currency', 'EUR',
+           'account_number', 'DE02120300000000202051', 'opening_balance', 150, 'chat_id', 'test_ca_vo', 'user_message', 'Ja, anlegen.');
+  v_r := core.fn_dry_run('finance.fn_create_account(jsonb)'::regprocedure, v_p);
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->'effective'->>'opening_balance_date')::date IS DISTINCT FROM T - 30 THEN
+    RAISE EXCEPTION 'FAIL create_account offer [P7 Tag des Angebots in effective]: %', v_r; END IF;
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_ca_vo', 'account_number', 'DE02120300000000202051',
+    'amount', 150, 'balance_date', (T - 20)::text, 'origin', 'statement'));
+  v_r := finance.fn_create_account(v_p || (v_r->'effective'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL create_account offer [P7b ersetzt mit anderem Tag -> keine Anlage]: %', v_r; END IF;
+  DELETE FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_ca_vo';
+  RAISE NOTICE 'PASS create_account offer [P7 Karte und Anlage mit demselben Stichtag]';
+
+  -- Sitzungs-Angebot: Stand in einer frueheren Antwort der Einrichtung geprueft, Konto eine Nachricht spaeter (Zins-Rueckfrage)
+  INSERT INTO finance.setup_session (profile, chat_id, file_id, file_hash)
+  VALUES ('n26_v1', 'test_ca_vs', '__test_ca_vs_file__', '__test_ca_vs_hash__') RETURNING id INTO v_sid;
+  v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', 'test_ca_vs', 'question_key', 'current_balance', 'answer', '1250',
+           'user_message', 'Laut App 1.250 Euro.'));
+  IF (v_r->>'saved')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Sitzungs-Angebot: %', v_r; END IF;
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vs1__', 'account_type', 'cash', 'currency', 'EUR', 'bank', 'N26',
+           'opening_balance', 1250, 'chat_id', 'test_ca_vs', 'user_message', 'Keine Zinsen, leg es an.'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'value_origin' IS DISTINCT FROM 'message' THEN
+    RAISE EXCEPTION 'FAIL create_account offer [S1 Sitzungs-Angebot]: %', v_r; END IF;
+  -- Sitzung weg (abgelaufen/geloescht) -> Angebot gilt nicht, auch wenn die Zeile noch liegt
+  PERFORM finance.fn_setup_answer(jsonb_build_object('chat_id', 'test_ca_vs', 'question_key', 'current_balance', 'answer', '1300',
+           'user_message', 'Jetzt sind es 1.300 Euro.'));
+  DELETE FROM finance.setup_session WHERE id = v_sid;
+  v_r := finance.fn_create_account(jsonb_build_object('name', '__test_ca_vs2__', 'account_type', 'cash', 'currency', 'EUR',
+           'opening_balance', 1300, 'chat_id', 'test_ca_vs', 'user_message', 'Leg es an.'));
+  IF v_r->>'code' IS DISTINCT FROM 'balance_not_stated' THEN RAISE EXCEPTION 'FAIL create_account offer [S2 ohne Sitzung]: %', v_r; END IF;
+  RAISE NOTICE 'PASS create_account offer [S1-S2 an die offene Sitzung gebunden]';
+
+  -- Angebote der Test-Chats raeumt fn_clear_e2e_data
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_e2e_vo', 'account_number', 'DE89370400440532013000',
+    'amount', 150, 'balance_date', (T - 30)::text, 'origin', 'statement'));
+  PERFORM finance.fn_clear_e2e_data();
+  IF EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_e2e_vo') THEN
+    RAISE EXCEPTION 'FAIL create_account offer [E1 fn_clear_e2e_data raeumt Angebote]'; END IF;
+  RAISE NOTICE 'PASS create_account offer [E1 Aufraeumen]';
+END $$;
+
 ROLLBACK;

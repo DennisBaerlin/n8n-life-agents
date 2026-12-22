@@ -3,8 +3,14 @@
 --   Legt einen Batch an (oder erweitert einen bestehenden) und validiert sofort. Zahl-Felder
 --   werden beim Insert via fn_import_normalize_payload kanonisiert (deutsche Schreibweise ->
 --   plain), damit der spaetere ::numeric-Cast nie an "4.200,50" scheitert.
---   Payload p: { batch_id (opt — weglassen = neuer Batch), source (chat|vision|csv, def chat),
---                rows: [ {entity_type, ...raw payload, Namen statt IDs} ] }
+--   Payload p: { batch_id (opt — weglassen = neuer Batch), source (chat|vision|csv, def chat; setzt das Werkzeug fest),
+--                rows: [ {entity_type, ...raw payload, Namen statt IDs} ], user_message (opt), chat_id (opt) }
+--   Herkunft: mit user_message prueft ein chat-Stapel vor jedem Write je Zeile die Feldliste gegen die Nachricht
+--   (finance.fn_import_row_origin; opening_balance auch als Angebot an genau diesen Stapel, eingeloest vor dem ersten
+--   Write); Ablehnung {ok:false, code (value_not_stated|date_not_stated|balance_not_stated), field, name, reason}, nichts
+--   eingestellt. vision/csv-Zeilen stammen aus der Datei und bleiben ungeprueft. Startstand einer Konto-Zeile: Tag und
+--   Herkunft der Pruefung stehen danach in der Zeile (opening_balance_date, sonst leer = heute; opening_balance_origin);
+--   ein mitgeschicktes opening_balance_origin entfaellt immer.
 --   Hygiene: der 7-Tage-Verfall laeuft nur beim Anlegen eines neuen Batches (fn_import_sweep) —
 --   nicht als Seiteneffekt jedes Stage-Calls.
 --   Depot-Positionen: das Depot bestimmt fn_import_resolve_depot aus gedruckter Depotnummer/Inhaber, wo moeglich.
@@ -40,6 +46,11 @@ DECLARE
     v_exist   TEXT;
     v_exist_id INT;
     v_rep     JSONB;   -- fn_entity_name_report
+    v_origin  JSONB;
+    v_offers  JSONB := '[]'::jsonb;
+    v_bals    JSONB := '[]'::jsonb;   -- je Zeile das balance-Ergebnis von fn_import_row_origin (null = ungeprueft)
+    v_bal     JSONB;
+    v_pay     JSONB;
 BEGIN
     IF jsonb_typeof(p->'rows') IS DISTINCT FROM 'array' OR jsonb_array_length(p->'rows') = 0 THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'rows must be a non-empty array');
@@ -71,7 +82,22 @@ BEGIN
             RETURN jsonb_build_object('ok', false,
                 'reason', 'this batch is already committed — start a new one (omit batch_id)');
         END IF;
-    ELSE
+    END IF;
+
+    -- Herkunft vor jedem Write (auch vor dem Aufraeumen): alles-oder-nichts wie die Typ-Pruefung
+    IF v_source = 'chat' AND p ? 'user_message' THEN
+        FOR v_row IN SELECT * FROM jsonb_array_elements(p->'rows') LOOP
+            v_origin := finance.fn_import_row_origin(p, v_row->>'entity_type',
+                finance.fn_import_normalize_payload(v_row->>'entity_type', (v_row - 'entity_type')), v_batch, v_row->>'name');
+            IF NOT (v_origin->>'ok')::boolean THEN RETURN v_origin; END IF;
+            v_offers := v_offers || (v_origin->'offers');
+            v_bals := v_bals || jsonb_build_array(COALESCE(v_origin->'balance', 'null'::jsonb));
+        END LOOP;
+        v_origin := finance.fn_import_redeem_offers(v_offers);
+        IF v_origin IS NOT NULL THEN RETURN v_origin; END IF;
+    END IF;
+
+    IF v_batch IS NULL THEN
         v_batch := gen_random_uuid();
         PERFORM finance.fn_import_sweep(7);   -- GC nur am natuerlichen Punkt: neuer Batch
     END IF;
@@ -80,12 +106,15 @@ BEGIN
     FROM finance.import_staging WHERE batch_id = v_batch;
     v_first := v_next + 1;
 
+    -- Herkunft und Tag des Startstands schreibt nur diese fn aus der Pruefung oben; ein mitgeschickter Wert entfaellt.
     FOR v_row IN SELECT * FROM jsonb_array_elements(p->'rows') LOOP
         v_next := v_next + 1;
         v_staged := v_staged + 1;
+        v_bal := v_bals->(v_staged - 1);
+        v_pay := finance.fn_import_normalize_payload(v_row->>'entity_type', (v_row - 'entity_type' - 'opening_balance_origin'));
+        IF jsonb_typeof(v_bal) = 'object' THEN v_pay := (v_pay - 'opening_balance_date') || jsonb_strip_nulls(v_bal); END IF;
         INSERT INTO finance.import_staging (batch_id, row_no, entity_type, payload, source)
-        VALUES (v_batch, v_next, v_row->>'entity_type',
-                finance.fn_import_normalize_payload(v_row->>'entity_type', (v_row - 'entity_type')), v_source);
+        VALUES (v_batch, v_next, v_row->>'entity_type', v_pay, v_source);
     END LOOP;
 
     -- Depot der neuen Positionen aus gedruckter Depotnummer/Inhaber (fn_import_resolve_depot) statt geratenem Namen;
@@ -177,5 +206,123 @@ BEGIN
         'valid',   v_summary->'valid',
         'invalid', v_summary->'invalid',
         'errors',  v_summary->'errors');
+END;
+$$;
+
+-- ============================================================
+-- fn_import_value_fields (rein, IMMUTABLE) -- Felder einer Import-Zeile, deren Wert in der Nachricht stehen muss
+--   Betraege, Staende, Stueckzahl, Kurs und die Stichtage eines Werts (transaction_date, value_updated_at, statement_date,
+--   opening_balance_date).
+--   Eingabe: p_type (entity_type). Rueckgabe: text[] (leer bei unbekanntem Typ).
+--   Tests: tests/db/finance/test_fn_import_stage.sql (F0: Liste und Teilmenge der erlaubten Felder)
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_import_value_fields(p_type text)
+RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE p_type
+        WHEN 'account' THEN ARRAY['opening_balance','opening_balance_date']
+        WHEN 'stock_buy' THEN ARRAY['shares','price_per_share','order_fee','transaction_date']
+        WHEN 'reward' THEN ARRAY['shares','transaction_date']
+        WHEN 'insurance' THEN ARRAY['premium_amount','annual_premium','coverage_amount']
+        WHEN 'pension' THEN ARRAY['current_value','guaranteed_monthly_pension','contribution_amount','value_updated_at']
+        WHEN 'pension_statement' THEN ARRAY['reached_claim','projection','scenario_1pct','scenario_2pct','em_monthly','earning_points','statement_date']
+        WHEN 'recurring_payment' THEN ARRAY['amount']
+        WHEN 'real_estate' THEN ARRAY['current_value','value_updated_at']
+        WHEN 'savings_goal' THEN ARRAY['target_amount','monthly_savings_rate','already_saved']
+        WHEN 'loan' THEN ARRAY['original_amount','current_balance','monthly_annuity']
+        ELSE ARRAY[]::text[]
+    END;
+$$;
+
+-- ============================================================
+-- fn_import_row_origin (STABLE) -- prueft die Werte einer Import-Zeile gegen die aktuelle Nachricht
+--   Eingabe: p jsonb (user_message, chat_id), p_type text, p_values jsonb (normalisierte Werte, fn_import_normalize_payload;
+--   bei einer Korrektur nur die geaenderten Felder), p_batch uuid (Stapel der Zeile, NULL = neuer Stapel), p_name text.
+--   Regeln: 0 und leere Werte gelten ohne Nennung; ein Tag (*_date, *_at) muss genannt sein (fn_stated_date); ein Betrag als
+--   Ziffern (fn_stated_amount). Startstand einer Konto-Zeile: enthaelt p_values opening_balance oder opening_balance_date,
+--   gelten beide zusammen (der Aufrufer gibt die Werte der fertigen Zeile): Betrag ungleich 0 ueber fn_stated_or_offered
+--   (Nachricht mit Tag, leer = heute; sonst Angebot an genau diesen Stapel und Chat, Bindung batch_id, Tag des Angebots;
+--   der gedruckte Cash-Stand eines neuen Depots, fn_offer_balance_targets; lehnt sie ab und fehlt der Tag, genuegt der
+--   genannte Betrag, heute), Betrag 0 oder leer nur den Tag (fn_stated_date).
+--   Rueckgabe: {ok:true, offers:[Rueckgaben von fn_stated_or_offered mit offer_id], balance:{opening_balance_date,
+--   opening_balance_origin} (nur bei geprueftem Startstand; NULL-Werte = Schluessel entfaellt)} oder
+--   {ok:false, code:'value_not_stated'|'date_not_stated'|'balance_not_stated', field, name, reason}. Liest nur.
+--   Tests: tests/db/finance/test_fn_import_stage.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_import_row_origin(p jsonb, p_type text, p_values jsonb, p_batch uuid, p_name text)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_field  TEXT;
+    v_raw    TEXT;
+    v_origin JSONB;
+    v_offers JSONB := '[]'::jsonb;
+    v_amt    TEXT := NULLIF(trim(COALESCE(p_values->>'opening_balance', '')), '');
+    v_day    TEXT := NULLIF(trim(COALESCE(p_values->>'opening_balance_date', '')), '');
+    v_bal    JSONB;
+BEGIN
+    IF p_type = 'account' AND (p_values ? 'opening_balance' OR p_values ? 'opening_balance_date')
+       -- ungueltige Form meldet fn_import_validate_row als Zeilenfehler
+       AND (v_amt IS NULL OR pg_input_is_valid(v_amt, 'numeric')) AND (v_day IS NULL OR pg_input_is_valid(v_day, 'date')) THEN
+        IF COALESCE(v_amt::numeric, 0) = 0 THEN
+            IF v_day IS NOT NULL AND NOT finance.fn_stated_date(v_day::date, p->>'user_message') THEN
+                RETURN jsonb_build_object('ok', false, 'code', 'date_not_stated', 'field', 'opening_balance_date', 'name', p_name,
+                    'reason', format('The day in opening_balance_date for "%s" is not in the current message - nothing was staged or '
+                        || 'changed. Ask the user for that day (e.g. 14.01.2000), then call again.', p_name));
+            END IF;
+            v_bal := jsonb_build_object('opening_balance_date', v_day, 'opening_balance_origin', NULL);
+        ELSE
+            v_origin := finance.fn_stated_or_offered(p, v_amt::numeric, v_day::date,
+                jsonb_build_object('batch_id', p_batch::text, 'currency', p_values->>'currency'), p_name);
+            -- erst Nachricht und Angebot, dann ohne Tag der Betrag allein (heute): ein Sammel-Text nennt oft Tage anderer Zeilen
+            IF NOT (v_origin->>'ok')::boolean AND v_day IS NULL AND finance.fn_stated_amount(v_amt::numeric, p->>'user_message') THEN
+                v_origin := jsonb_build_object('ok', true, 'value_origin', 'message');
+            END IF;
+            IF NOT (v_origin->>'ok')::boolean THEN
+                RETURN v_origin || jsonb_build_object('field', 'opening_balance', 'name', p_name);
+            END IF;
+            IF v_origin ? 'offer_id' THEN v_offers := jsonb_build_array(v_origin || jsonb_build_object('name', p_name)); END IF;
+            v_bal := jsonb_build_object('opening_balance_date', v_origin->>'balance_date', 'opening_balance_origin', v_origin->>'value_origin');
+        END IF;
+    END IF;
+    FOREACH v_field IN ARRAY finance.fn_import_value_fields(p_type) LOOP
+        CONTINUE WHEN p_type = 'account' AND v_field IN ('opening_balance', 'opening_balance_date');
+        v_raw := NULLIF(trim(COALESCE(p_values->>v_field, '')), '');
+        CONTINUE WHEN v_raw IS NULL;
+        IF v_field ~ '_(date|at)$' THEN
+            -- ungueltige Form meldet fn_import_validate_row als Zeilenfehler
+            CONTINUE WHEN NOT pg_input_is_valid(v_raw, 'date');
+            IF NOT finance.fn_stated_date(v_raw::date, p->>'user_message') THEN
+                RETURN jsonb_build_object('ok', false, 'code', 'date_not_stated', 'field', v_field, 'name', p_name,
+                    'reason', format('The day in %s for "%s" is not in the current message - nothing was staged or changed. '
+                        || 'Ask the user for that day (e.g. 14.01.2000), then call again.', v_field, p_name));
+            END IF;
+            CONTINUE;
+        END IF;
+        CONTINUE WHEN NOT pg_input_is_valid(v_raw, 'numeric') OR v_raw::numeric = 0;
+        CONTINUE WHEN finance.fn_stated_amount(v_raw::numeric, p->>'user_message');
+        RETURN jsonb_build_object('ok', false, 'code', 'value_not_stated', 'field', v_field, 'name', p_name,
+            'reason', format('The value of %s for "%s" is not in the current message (one from an earlier message or written in '
+                || 'words does not count) - nothing was staged or changed. Ask the user to send these values again in digits, '
+                || 'in one message, then call again.', v_field, p_name));
+    END LOOP;
+    RETURN jsonb_build_object('ok', true, 'offers', v_offers) || CASE WHEN v_bal IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('balance', v_bal) END;
+END;
+$$;
+
+-- ============================================================
+-- fn_import_redeem_offers (WRITE) -- loest die von fn_import_row_origin gelesenen Stapel-Angebote ein
+--   Der Aufrufer ruft die fn nach allen Pruefungen und vor seinem ersten Write (fn_redeem_offer: ein inzwischen ersetztes
+--   Angebot gilt nicht). Tragen zwei Zeilen dasselbe Angebot (gleicher Stand), wird es einmal eingeloest.
+--   Eingabe: p_offers jsonb (Array). Rueckgabe: NULL = alle eingeloest; sonst die Ablehnung fn_offer_replaced(name).
+--   Tests: tests/db/finance/test_fn_import_stage.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_import_redeem_offers(p_offers jsonb)
+RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE
+    v_o JSONB;
+BEGIN
+    FOR v_o IN SELECT DISTINCT ON (o->>'offer_id') o FROM jsonb_array_elements(COALESCE(p_offers, '[]'::jsonb)) AS o LOOP
+        IF NOT finance.fn_redeem_offer(v_o) THEN RETURN finance.fn_offer_replaced(v_o->>'name'); END IF;
+    END LOOP;
+    RETURN NULL;
 END;
 $$;

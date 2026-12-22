@@ -14,7 +14,6 @@ $script:IMPORT_TOOL_SPECS = @{
     tool_import_stage_rows  = @(
         ,@('rows', 'JSON array string of rows, each {entity_type, ...raw fields with NAMES not ids}', 'string')
         ,@('batch_id', 'Existing batch UUID to extend. Empty = start a new batch.', 'string', '')
-        ,@('source', 'Where the data came from: chat (default), vision or csv', 'string', '')
     )
     tool_update_staging_row = @(
         ,@('batch_id', 'Batch UUID from tool_import_stage_rows', 'string')
@@ -43,7 +42,8 @@ function Get-ImportToolSpec([string]$Key) {
 # (finance.fn_stated_amount/fn_stated_date). Der Agent gibt dafuer seinen Auftrag (task = Nachricht woertlich plus
 # System-Zutaten, die die fn abschneidet) fest als user_message mit, nie per $fromAI. Das Werkzeug traegt user_message
 # im Build-Trigger, sonst verwirft n8n den Wert und die fn fragt immer.
-$script:USER_VALUE_TOOLS = @('tool_import_bank_export')
+$script:USER_VALUE_TOOLS = @('tool_import_bank_export', 'tool_reconcile_account', 'tool_reconcile_accounts_batch', 'tool_import_setup',
+    'tool_create_account', 'tool_import_stage_rows', 'tool_update_staging_row')
 
 function Get-UserMessageInput([string]$StartNode) {
     [ordered]@{ user_message = "={{ `$('$StartNode').item.json.task }}" }

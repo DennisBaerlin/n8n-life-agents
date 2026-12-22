@@ -1,11 +1,12 @@
 -- ============================================================
 -- fn_setup_begin (WRITE, kein HITL: Ablauf-Zustand, keine Domaenen-Daten) -- Ersteinrichtung aus einer Export-Datei starten oder fortsetzen
---   Eingabe: chat_id, file_id, table:{rows}. Raeumt abgelaufene Laeufe (7 Tage) mit ihren unbestaetigten Stapeln ab.
+--   Eingabe: chat_id, file_id, table:{rows}. Raeumt abgelaufene Laeufe (finance.fn_setup_session_cutoff) mit ihren unbestaetigten Stapeln ab.
 --   Start, wenn das Konto fehlt (account_unknown ohne Kandidaten) oder bei Broker-Datei mit Kaeufen und Depot ohne Bestand oder
 --   bei gedrucktem Stand ein unberuehrtes Konto spaeter startet (fn_setup_reanchor_plan). Gleiche Datei = gleicher Lauf; andere
 --   Datei ersetzt file_id, solange keine Position bestaetigt ist. Schritt statement oder done: Lauf endet hier, die Datei laeuft als Monats-Check.
 --   RUECKGABE: {ok:true, setup:false} (normaler Monats-Check) | {ok:true, setup:true, ...fn_setup_next}
 --   | {ok:false, code:'setup_file_changed'|'setup_in_progress', reason}. Datei unlesbar -> setup:false (der normale Weg meldet es).
+--   Karte mit gedrucktem Stand (balance_origin file) -> Sitzungs-Angebot fuer tool_create_account (finance.fn_setup_offer_card).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_setup_begin(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -21,8 +22,8 @@ DECLARE
     v_start BOOLEAN := false;
 BEGIN
     DELETE FROM finance.import_staging i USING finance.setup_session s
-    WHERE i.batch_id = s.batch_id AND i.status <> 'committed' AND s.created_at <= now() - interval '7 days';
-    DELETE FROM finance.setup_session WHERE created_at <= now() - interval '7 days';
+    WHERE i.batch_id = s.batch_id AND i.status <> 'committed' AND s.created_at <= finance.fn_setup_session_cutoff();
+    DELETE FROM finance.setup_session WHERE created_at <= finance.fn_setup_session_cutoff();
 
     IF (v_norm->>'ok')::boolean IS DISTINCT FROM true THEN
         RETURN jsonb_build_object('ok', true, 'setup', false);
@@ -73,6 +74,7 @@ BEGIN
         PERFORM finance.fn_setup_close(jsonb_build_object('chat_id', v_chat, 'profile', v_norm->>'profile'));
         RETURN jsonb_build_object('ok', true, 'setup', false);
     END IF;
+    PERFORM finance.fn_setup_offer_card(v_chat, v_next);
     -- Positionen stellt erst tool_import_setup ein (dort liegt auch der Kurs-Abruf)
     RETURN jsonb_build_object('setup', true) || v_next
         || CASE WHEN v_next->>'phase' IN ('positions', 'open_items')

@@ -15,7 +15,7 @@ DECLARE
     v_date DATE;
 BEGIN
     SELECT cash_account_id INTO v_acct FROM finance.setup_session
-    WHERE chat_id = p->>'chat_id' AND created_at > now() - interval '7 days' ORDER BY updated_at DESC LIMIT 1;
+    WHERE chat_id = p->>'chat_id' AND created_at > finance.fn_setup_session_cutoff() ORDER BY updated_at DESC LIMIT 1;
     IF v_acct IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'There is no open setup with an account.');
     END IF;

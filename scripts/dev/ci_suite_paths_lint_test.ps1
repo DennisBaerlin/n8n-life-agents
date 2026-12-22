@@ -34,20 +34,37 @@ $fgText = [System.IO.File]::ReadAllText((Join-Path $Repo '.github/workflows/free
 Check 'Plan-Job: Basis ist origin/main' ($fgText.Contains("`$base = 'origin/main'") -and $fgText.Contains('ci_affected_suites.ps1 -Base $base'))
 Check 'Plan-Job: kein Abruf eines Zweig-Namens fuer die Basis' (-not $fgText.Contains('for-each-ref --sort=-committerdate'))
 
-# Git-Weg: Namen kommen woertlich (scripts/lib/git_names.ps1), ein Komma gehoert zum Namen.
+# Git-Weg: Namen kommen woertlich (scripts/lib/git_names.ps1), ein Komma gehoert zum Namen; mehrere Namen bleiben mehrere Dateien
+# (sonst traf der erste Name allein das Muster: eine Doku-Datei vorn machte NONE).
 . (Join-Path $Repo 'scripts/lib/git_sandbox.ps1')
 Clear-GitEnvironment
-$sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("ci_affected_" + [guid]::NewGuid().ToString('N').Substring(0, 12))
-try {
-    New-Item -ItemType Directory -Force $sandbox | Out-Null
-    Initialize-GitSandbox $sandbox
-    Write-SandboxFile 'docs/d.md' "d`n"  # lint-ignore: erfundene Pfade
-    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'eins'); Invoke-SandboxGit @('branch', 'basis')
-    Write-SandboxFile 'tests/backup/a,b.sh' "echo x`n"  # lint-ignore: erfundene Pfade
-    Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'zwei')
-    $got = ((& pwsh -NoProfile -File $sel -Base basis -GitDir $sandbox) -join '').Trim()
-    Check "Git-Weg: Komma im Namen bleibt eine Datei ($got)" ($got -eq 'backup')
-} finally { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
+function Select-SuitesGit([string[]]$Files) {
+    $sandbox = Join-Path ([System.IO.Path]::GetTempPath()) ("ci_affected_" + [guid]::NewGuid().ToString('N').Substring(0, 12))
+    try {
+        New-Item -ItemType Directory -Force $sandbox | Out-Null
+        Initialize-GitSandbox $sandbox
+        Write-SandboxFile 'basis.txt' "b`n"  # lint-ignore: erfundene Pfade
+        Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'eins'); Invoke-SandboxGit @('branch', 'basis')
+        foreach ($f in $Files) { Write-SandboxFile $f "x`n" }
+        Invoke-SandboxGit @('add', '-A'); Invoke-SandboxGit @('commit', '-q', '-m', 'zwei')
+        return ((& pwsh -NoProfile -File $sel -Base basis -GitDir $sandbox) -join '').Trim()
+    } finally { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
+}
+$got = Select-SuitesGit @('tests/backup/a,b.sh')  # lint-ignore: erfundene Pfade
+Check "Git-Weg: Komma im Namen bleibt eine Datei ($got)" ($got -eq 'backup')
+# Die Namen von git diff --name-only 0cc4195bc a254554fc: Der Lauf 51021880787 dazu fuhr keine Suite.
+$importNames = @('docs/fn_catalog.md', 'packages/finance/build/workflows/agent.finance.ps1', 'packages/finance/build/workflows/import_tool_specs.ps1',
+    'packages/finance/build/workflows/tools/import_bank_export.ps1', 'packages/finance/db/finance.import_init.sql', 'packages/finance/db/migrations/R__fn_statement_prepare.sql',
+    'packages/finance/db/migrations/R__fn_user_value_origin.sql', 'packages/finance/locales/de.json', 'packages/finance/locales/en.json', 'packages/finance/locales/ko.json',
+    'packages/finance/workflows/7SjtZ60SOvtX1pDL-agent.finance.tool_import_bank_export.json', 'packages/finance/workflows/S4gO9s0FAm6oFQYr-agent.finance.json',
+    'scripts/mock_lint.ps1', 'tests/agent/cross/conversation_cases_import.json', 'tests/db/cross/test_role_permissions.sql', 'tests/db/finance/test_bank_statement_bondora.sql',
+    'tests/db/finance/test_bank_statement_csv.sql', 'tests/db/finance/test_bank_statement_pool.sql', 'tests/db/finance/test_fn_user_value_origin.sql', 'tests/mock_llm/scenarios_import.json')
+$got = Select-SuitesGit $importNames
+Check "Git-Weg: Liste von a254554fc wie -Changed ($got)" ($got -eq 'ALL' -and $got -eq (Select-Suites ($importNames -join ',')))
+$got = Select-SuitesGit @('docs/reference/tests.md', 'tests/agent/cross/conversation_cases_import.json')
+Check "Git-Weg: Doku vorn, Fall-Datei dahinter -> alle ($got)" ($got -eq 'ALL')
+$got = Select-SuitesGit @('docs/reference/tests.md', 'docs/reference/ui.md', 'README.md')
+Check "Git-Weg: nur Doku, mehrere Dateien -> keine Suite ($got)" ($got -eq 'NONE')
 
 # Waechter
 $lint = Join-Path $Repo 'scripts/ci_suite_paths_lint.ps1'

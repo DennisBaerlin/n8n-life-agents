@@ -241,7 +241,8 @@ $$;
 --   Ziffern (fn_stated_amount). Startstand einer Konto-Zeile: enthaelt p_values opening_balance oder opening_balance_date,
 --   gelten beide zusammen (der Aufrufer gibt die Werte der fertigen Zeile): Betrag ungleich 0 ueber fn_stated_or_offered
 --   (Nachricht mit Tag, leer = heute; sonst Angebot an genau diesen Stapel und Chat, Bindung batch_id, Tag des Angebots;
---   der gedruckte Cash-Stand eines neuen Depots, fn_offer_balance_targets), Betrag 0 oder leer nur den Tag (fn_stated_date).
+--   der gedruckte Cash-Stand eines neuen Depots, fn_offer_balance_targets; lehnt sie ab und fehlt der Tag, genuegt der
+--   genannte Betrag, heute), Betrag 0 oder leer nur den Tag (fn_stated_date).
 --   Rueckgabe: {ok:true, offers:[Rueckgaben von fn_stated_or_offered mit offer_id], balance:{opening_balance_date,
 --   opening_balance_origin} (nur bei geprueftem Startstand; NULL-Werte = Schluessel entfaellt)} oder
 --   {ok:false, code:'value_not_stated'|'date_not_stated'|'balance_not_stated', field, name, reason}. Liest nur.
@@ -268,12 +269,13 @@ BEGIN
                         || 'changed. Ask the user for that day (e.g. 14.01.2000), then call again.', p_name));
             END IF;
             v_bal := jsonb_build_object('opening_balance_date', v_day, 'opening_balance_origin', NULL);
-        ELSIF v_day IS NULL AND finance.fn_stated_amount(v_amt::numeric, p->>'user_message') THEN
-            -- ohne Tag genuegt der Betrag (heute): ein Sammel-Text nennt oft Tage anderer Zeilen (fn_stated_date waere false)
-            v_bal := jsonb_build_object('opening_balance_date', NULL, 'opening_balance_origin', 'message');
         ELSE
             v_origin := finance.fn_stated_or_offered(p, v_amt::numeric, v_day::date,
                 jsonb_build_object('batch_id', p_batch::text, 'currency', p_values->>'currency'), p_name);
+            -- erst Nachricht und Angebot, dann ohne Tag der Betrag allein (heute): ein Sammel-Text nennt oft Tage anderer Zeilen
+            IF NOT (v_origin->>'ok')::boolean AND v_day IS NULL AND finance.fn_stated_amount(v_amt::numeric, p->>'user_message') THEN
+                v_origin := jsonb_build_object('ok', true, 'value_origin', 'message');
+            END IF;
             IF NOT (v_origin->>'ok')::boolean THEN
                 RETURN v_origin || jsonb_build_object('field', 'opening_balance', 'name', p_name);
             END IF;

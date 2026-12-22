@@ -1,0 +1,35 @@
+{
+  "recorded": "22.12.2026",
+  "runs": {
+    "n8n_test": {
+      "at": "22.12.2026",
+      "note": "finance_cases",
+      "aborted": false
+    },
+    "orch_test": {
+      "at": "21.12.2026",
+      "note": "",
+      "aborted": false
+    },
+    "e2e_test": {
+      "at": "22.12.2026",
+      "note": "",
+      "aborted": false
+    },
+    "judge_eval": {
+      "at": "22.12.2026",
+      "note": "",
+      "aborted": false
+    },
+    "conversation_test": {
+      "at": "22.12.2026",
+      "note": "",
+      "aborted": false
+    },
+    "multiturn_test": {
+      "at": "22.12.2026",
+      "note": "",
+      "aborted": false
+    }
+  }
+}

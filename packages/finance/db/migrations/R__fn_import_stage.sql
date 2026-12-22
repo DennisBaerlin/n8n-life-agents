@@ -268,6 +268,9 @@ BEGIN
                         || 'changed. Ask the user for that day (e.g. 14.01.2000), then call again.', p_name));
             END IF;
             v_bal := jsonb_build_object('opening_balance_date', v_day, 'opening_balance_origin', NULL);
+        ELSIF v_day IS NULL AND finance.fn_stated_amount(v_amt::numeric, p->>'user_message') THEN
+            -- ohne Tag genuegt der Betrag (heute): ein Sammel-Text nennt oft Tage anderer Zeilen (fn_stated_date waere false)
+            v_bal := jsonb_build_object('opening_balance_date', NULL, 'opening_balance_origin', 'message');
         ELSE
             v_origin := finance.fn_stated_or_offered(p, v_amt::numeric, v_day::date,
                 jsonb_build_object('batch_id', p_batch::text, 'currency', p_values->>'currency'), p_name);

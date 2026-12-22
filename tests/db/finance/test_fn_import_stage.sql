@@ -621,7 +621,17 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR v_p->>'opening_balance_date' IS DISTINCT FROM v_d::text
      OR v_p->>'opening_balance_origin' IS DISTINCT FROM 'file' THEN
     RAISE EXCEPTION 'FAIL import balance day [W15 neue Zeile aus dem Angebot]: % / %', r, v_p; END IF;
-  RAISE NOTICE 'PASS import balance day [W11-W15 anderer Tag, Stand 0, Herkunft vom Modell, Tag-Form, neue Zeile aus dem Angebot]';
+  -- W16 Sammel-Text nennt den Tag einer anderen Zeile, der Startstand ohne Tag gilt aus der Nachricht zu heute
+  r := finance.fn_import_stage(jsonb_build_object('source', 'chat', 'chat_id', v_chat,
+    'user_message', 'Giro4 mit 700 Euro, Hausrat 12,50 Euro monatlich ab ' || to_char(v_d2, 'DD.MM.YYYY') || ' vom Giro4.',
+    'rows', jsonb_build_array(
+      jsonb_build_object('entity_type', 'account', 'name', '__test_impw Giro4', 'account_type', 'cash', 'opening_balance', 700),
+      jsonb_build_object('entity_type', 'insurance', 'name', '__test_impw Hausrat', 'premium_amount', 12.50, 'schedule_unit', 'month',
+                         'first_payment_date', v_d2::text, 'debit_account', '__test_impw Giro4'))));
+  SELECT payload INTO v_p FROM finance.import_staging WHERE batch_id = (r->>'batch_id')::uuid AND row_no = 1;
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR v_p ? 'opening_balance_date' OR v_p->>'opening_balance_origin' IS DISTINCT FROM 'message' THEN
+    RAISE EXCEPTION 'FAIL import balance day [W16 Tag einer anderen Zeile]: % / %', r, v_p; END IF;
+  RAISE NOTICE 'PASS import balance day [W11-W16 anderer Tag, Stand 0, Herkunft vom Modell, Tag-Form, neue Zeile aus dem Angebot, Sammel-Text]';
 END $$;
 
 -- Angebot am Verrechnungskonto (Bindung account_id, Abgleich nach der Uebersicht) ueberlebt eine abgelehnte Import-Karte und

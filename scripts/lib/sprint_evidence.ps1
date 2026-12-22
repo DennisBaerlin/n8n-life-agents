@@ -50,23 +50,17 @@ function Invoke-SprintGit([string]$Dir, [string[]]$GitArgs) {
 
 function Test-SprintAncestor([string]$Dir, [string]$Old, [string]$New) {
     & git -C $Dir merge-base --is-ancestor $Old $New 2>$null
-    if ($LASTEXITCODE -eq 0) { return $true }
-    if ($LASTEXITCODE -eq 1) { return $false }
-    throw "git merge-base --is-ancestor $Old $New fehlgeschlagen (Exit $LASTEXITCODE)."
+    if ($LASTEXITCODE -eq 0) { return $true }; if ($LASTEXITCODE -eq 1) { return $false }; throw "git merge-base --is-ancestor $Old $New fehlgeschlagen (Exit $LASTEXITCODE)."
 }
 
 # --no-renames: Eine Umbenennung zaehlt als geloeschter alter und neuer Pfad, beide muessen im Brief stehen.
 function Get-SprintChanged([string]$Dir, [string]$From, [string]$To) {
     $z = @(((Invoke-SprintGit $Dir @('diff', '--name-status', '-z', '--no-renames', $From, $To)) -join "`n") -split "`0" | Where-Object { $_ -ne '' })
-    $out = for ($i = 0; $i + 1 -lt $z.Count; $i += 2) { [pscustomobject]@{ Status = $z[$i].Substring(0, 1); Path = $z[$i + 1] } }
-    return @($out)
+    return @(for ($i = 0; $i + 1 -lt $z.Count; $i += 2) { [pscustomobject]@{ Status = $z[$i].Substring(0, 1); Path = $z[$i + 1] } })
 }
 
 # Ein Beleg kann auf einen Commit zeigen, den git nicht mehr kennt (Zweig neu geschrieben, alte Commits aufgeraeumt): zaehlt nicht.
-function Test-SprintCommit([string]$Dir, [string]$Commit) {
-    & git -C $Dir cat-file -e "$Commit^{commit}" 2>$null
-    return ($LASTEXITCODE -eq 0)
-}
+function Test-SprintCommit([string]$Dir, [string]$Commit) { & git -C $Dir cat-file -e "$Commit^{commit}" 2>$null; return ($LASTEXITCODE -eq 0) }
 
 function Get-SprintDistance([string]$Dir, [string]$Commit) { return [int]("$(Invoke-SprintGit $Dir @('rev-list', '--count', $Commit))".Trim()) }
 
@@ -74,8 +68,7 @@ function Get-SprintDistance([string]$Dir, [string]$Commit) { return [int]("$(Inv
 # ohne Remote der lokale main. Rueckgabe @{ Ref; Head }; Head '' ohne beide.
 function Get-SprintMainHead([string]$Dir) {
     foreach ($ref in 'refs/remotes/origin/main', 'refs/heads/main') {
-        $h = "$(& git -C $Dir rev-parse --verify --quiet "$ref^{commit}" 2>$null)".Trim()
-        if ($LASTEXITCODE -eq 0 -and $h -match '^[0-9a-f]{40}$') { return [pscustomobject]@{ Ref = $ref; Head = $h } }
+        $h = "$(& git -C $Dir rev-parse --verify --quiet "$ref^{commit}" 2>$null)".Trim(); if ($LASTEXITCODE -eq 0 -and $h -match '^[0-9a-f]{40}$') { return [pscustomobject]@{ Ref = $ref; Head = $h } }
     }
     return [pscustomobject]@{ Ref = ''; Head = '' }
 }
@@ -111,11 +104,8 @@ function Get-SprintSha256Text([string]$Text) { return [System.Convert]::ToHexStr
 # Abgelegte Fassungen; eine Datei, deren Inhalt nicht zu ihrem Namen passt, zaehlt nicht.
 function Get-SprintPlanVersions($Pk) {
     if (-not [System.IO.Directory]::Exists($Pk.Dir)) { return @() }
-    $out = foreach ($f in [System.IO.Directory]::GetFiles($Pk.Dir, 'plan-fassung-*.md')) {
-        $sha = Get-SprintFileSha256 $f
-        if ([System.IO.Path]::GetFileName($f) -ceq "plan-fassung-$($sha.Substring(0, 12)).md") { [pscustomobject]@{ Sha = $sha; Path = $f } }
-    }
-    return @($out)
+    return @(foreach ($f in [System.IO.Directory]::GetFiles($Pk.Dir, 'plan-fassung-*.md')) {
+            $sha = Get-SprintFileSha256 $f; if ([System.IO.Path]::GetFileName($f) -ceq "plan-fassung-$($sha.Substring(0, 12)).md") { [pscustomobject]@{ Sha = $sha; Path = $f } } })
 }
 
 # Neueste abgelegte Fassung: Fingerabdruck von plan-<paket>.md, nicht die Uhrzeit einer Datei.
@@ -129,10 +119,7 @@ function Get-SprintCurrentPlan($Pk, $Def) {
 
 function Get-SprintEvidenceList($Pk, [string]$Pattern) {
     if (-not [System.IO.Directory]::Exists($Pk.Dir)) { return @() }
-    $out = foreach ($f in [System.IO.Directory]::GetFiles($Pk.Dir, '*.json')) {
-        if ([System.IO.Path]::GetFileName($f) -cmatch $Pattern) { Read-SprintJson $f }
-    }
-    return @($out)
+    return @(foreach ($f in [System.IO.Directory]::GetFiles($Pk.Dir, '*.json')) { if ([System.IO.Path]::GetFileName($f) -cmatch $Pattern) { Read-SprintJson $f } })
 }
 
 function Get-SprintCodeEvidence($Pk, [string]$Check) { return @(Get-SprintEvidenceList $Pk "^$([regex]::Escape($Check))-[0-9a-f]{40}\.json\z") }
@@ -171,11 +158,8 @@ function Read-SprintCheckReport([string]$File) {
         if ($v -cnotmatch $Rx) { throw "Zeile ${Key}: '$v' ungueltig; kein Beleg." }
         return $v
     }
-    $stand = (& $get 'Stand' '^[0-9a-fA-F]{12,64}$').ToLowerInvariant()
-    $funde = [int](& $get 'Funde' '^[0-9]{1,4}$')
-    $abg = [int](& $get 'Abgelehnt' '^[0-9]{1,4}$')
-    $done = [int](& $get 'Erledigt' '^[0-9]{1,4}$' '0')
-    $prior = [int](& $get 'Abgelehnt aus Vorrunde' '^[0-9]{1,4}$' '0')
+    $stand = (& $get 'Stand' '^[0-9a-fA-F]{12,64}$').ToLowerInvariant(); $funde = [int](& $get 'Funde' '^[0-9]{1,4}$'); $abg = [int](& $get 'Abgelehnt' '^[0-9]{1,4}$')
+    $done = [int](& $get 'Erledigt' '^[0-9]{1,4}$' '0'); $prior = [int](& $get 'Abgelehnt aus Vorrunde' '^[0-9]{1,4}$' '0')
     if ($abg -gt $funde) { throw "Abgelehnt ($abg) groesser als Funde ($funde); kein Beleg." }
     return [pscustomobject]@{ Stand = $stand; Funde = $funde; Abgelehnt = $abg; Erledigt = $done; RejectedPrior = $prior; Text = $text; Sha = (Get-SprintSha256Text $text) }
 }
@@ -245,10 +229,7 @@ function Get-SprintReportFindings([string]$Text, [string]$Check) {
 function Get-SprintChainReach([string]$Main, [string]$Start, [string]$Head, [object[]]$Belege) {
     $usable = @($Belege | Where-Object { $_ -and (Test-SprintCommit $Main $_.von) -and (Test-SprintCommit $Main $_.bis) -and (-not $Head -or (Test-SprintAncestor $Main $_.bis $Head)) })
     $reach = [ordered]@{ $Start = $null }
-    do {
-        $more = $false
-        foreach ($b in $usable) { if ($reach.Contains($b.von) -and -not $reach.Contains($b.bis)) { $reach[$b.bis] = $b; $more = $true } }
-    } while ($more)
+    do { $more = $false; foreach ($b in $usable) { if ($reach.Contains($b.von) -and -not $reach.Contains($b.bis)) { $reach[$b.bis] = $b; $more = $true } } } while ($more)
     return $reach
 }
 

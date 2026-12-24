@@ -1,8 +1,6 @@
 #Requires -Version 7.6
-# pr_merge.ps1 -- spielt eine Anfrage nach main ueber Claudes App-Kennung ein (nur die angemeldete Sprint-Leitung) und zieht den
+# pr_merge.ps1 -- spielt eine Anfrage nach main ueber Claudes App-Kennung ein und zieht den
 # Haupt-Ordner selbst nach, damit alle Sessions ab ihrem naechsten Befehl die neuen Sperren laden.
-#   0. Rolle an der Kennung der laufenden Session (CLAUDE_CODE_HOST_SESSION_ID, Get-SprintLeadFor), kein Parameter dafuer. Grenze: Wer
-#      die Umgebungsvariable im Befehl selbst setzt, umgeht das; Schutz vor Vergessen, nicht vor Absicht (Owner-Charta 12).
 #   1. GET pulls/<n>: base main, state open, draft false und head.sha = -Head werden einzeln geprueft, nichts davon wird aus clean
 #      geschlossen: pulls/22 (geschlossen, Entwurf, nicht eingespielt) meldete anonym mergeable_state clean. mergeable null bzw.
 #      mergeable_state unknown (GitHub rechnet im Hintergrund): bis zu 3 weitere Abrufe im Abstand von 2 s.
@@ -19,22 +17,18 @@
 #      oeffentliche Repo ueber https, der Schluessel bleibt beim Einspielen), dann git merge --ff-only, wenn origin/main den neuen Kopf
 #      enthaelt. Sonst sagt der erste Satz, dass eingespielt, aber nicht vorgespult wurde, samt Grund; nichts wird zurueckgesetzt
 #      oder weggeraeumt.
-#   6. Tagebuch: Einspielen "main <neuer kopf 12>" (scripts/lib/journal.ps1).
-# -Check: nur Schritte 0 bis 3, lesend (fuer den Lauf gegen GitHub mit der App); Exit 0 = wuerde einspielen, 1 = nicht.
+# -Check: nur Schritte 1 bis 3, lesend (fuer den Lauf gegen GitHub mit der App); Exit 0 = wuerde einspielen, 1 = nicht.
 # Usage: .\scripts\dev\pr_merge.ps1 -Pr 24 -Head <sha40>
 #        .\scripts\dev\pr_merge.ps1 -Pr 24 -Head <sha40> -Check
-#        -MainRoot, -SessionId, -Rest { param($Method, $Uri, $Token, $Body) }, -TokenScript nur fuer den Test (scripts/dev/pr_merge_test.ps1),
+#        -MainRoot, -Rest { param($Method, $Uri, $Token, $Body) }, -TokenScript nur fuer den Test (scripts/dev/pr_merge_test.ps1),
 #        und nur mit -MainRoot in einem Wegwerf-Repo im Temp-Ordner, sonst Exit 2.
 # Exit-Code 0 = eingespielt und vorgespult; 3 = eingespielt, Haupt-Ordner nicht vorgespult; 1 = nicht eingespielt (Zustand bei GitHub,
-#           Freigabe, Kopf, 409/405); 2 = Fehler (Rolle, Aufruf, App, Antwort unlesbar, Ausgang des Einspielens offen).
-param([string]$Pr, [string]$Head, [switch]$Check, [string]$MainRoot, [string]$SessionId = $env:CLAUDE_CODE_HOST_SESSION_ID,
-    [scriptblock]$Rest, [string]$TokenScript)
+#           Freigabe, Kopf, 409/405); 2 = Fehler (Aufruf, App, Antwort unlesbar, Ausgang des Einspielens offen).
+param([string]$Pr, [string]$Head, [switch]$Check, [string]$MainRoot, [scriptblock]$Rest, [string]$TokenScript)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-. (Join-Path $PSScriptRoot '..\lib\sprint_start.ps1')
-. (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
-. (Join-Path $PSScriptRoot '..\lib\journal.ps1')
+. (Join-Path $PSScriptRoot '..\lib\owner_machine.ps1')
 . (Join-Path $PSScriptRoot '..\lib\github_app_cli.ps1')
 
 function Exit-With([int]$Code, [string]$First, [string[]]$More = @()) {
@@ -43,9 +37,9 @@ function Exit-With([int]$Code, [string]$First, [string[]]$More = @()) {
     exit $Code
 }
 
-$test = @(@(if ($MainRoot) { 'MainRoot' }; if ($Rest) { 'Rest' }; if ($TokenScript) { 'TokenScript' }; if ("$SessionId" -cne "$env:CLAUDE_CODE_HOST_SESSION_ID") { 'SessionId' }))
+$test = @(@(if ($MainRoot) { 'MainRoot' }; if ($Rest) { 'Rest' }; if ($TokenScript) { 'TokenScript' }))
 if ($test.Count) {
-    $why = Get-TestOnlySwitchReason -Switch ($test -join '/-') -MainRoot $MainRoot -ScriptRoot $PSScriptRoot -Instead 'Kennung, Haupt-Ordner und Zugang kommen aus der Umgebung.'
+    $why = Get-TestOnlySwitchReason -Switch ($test -join '/-') -MainRoot $MainRoot -ScriptRoot $PSScriptRoot -Instead 'Haupt-Ordner und Zugang kommen aus der Umgebung.'
     if ($why) { Exit-With 2 $why }
 }
 if ($Pr -notmatch '^\d+$') { Exit-With 2 "Fehler: -Pr <nummer> fehlt oder ist keine Nummer ('$Pr')." }
@@ -53,7 +47,6 @@ if ($Head -cnotmatch '^[0-9a-f]{40}$') { Exit-With 2 "Fehler: -Head muss der vol
 
 try {
     $main = if ($MainRoot) { (Resolve-Path -LiteralPath $MainRoot).Path } else { Split-Path -Parent "$(git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir)".Trim() }
-    $null = Get-SprintLeadFor $main $SessionId
 } catch { Exit-With 2 "Fehler: $($_.Exception.Message)" }
 
 $token = ''
@@ -177,11 +170,7 @@ if (-not $why) {
 $ff = -not $why
 $n12 = if ($new.Length -ge 12) { $new.Substring(0, 12) } else { $new }
 
-$jNote = ''
-try { $null = Add-JournalLine $main 'Einspielen' "main $(if ($n12) { $n12 } else { 'unbekannt' })" "Anfrage #$Pr ($h12), Haupt-Ordner vorgespult: $(if ($ff) { 'ja' } else { 'nein' })" }
-catch { $jNote = "Tagebuch-Zeile nicht geschrieben: $($_.Exception.Message)" }
-
 $load = 'Laufende Sessions laden die neuen Sperren ab ihrem naechsten Befehl (jeder Haken startet pwsh neu); settings.json laedt Claude Code laut Doku ohne Neustart.'
-$more = @(@($hookNote, $jNote) | Where-Object { $_ })
+$more = @($hookNote | Where-Object { $_ })
 if ($ff) { Exit-With 0 "Eingespielt: $tag ist in main, neuer Kopf $n12; Haupt-Ordner vorgespult: ja." (@($more) + $load) }
 Exit-With 3 "eingespielt, Haupt-Ordner NICHT vorgespult: $why." (@("Eingespielt: $tag ist in main, neuer Kopf $n12; Haupt-Ordner vorgespult: nein. Nachziehen: git -C $main fetch origin main; git -C $main merge --ff-only origin/main") + $more)

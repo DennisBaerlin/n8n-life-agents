@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# bounded_process.ps1 -- Kindprozess mit harter Frist auf eigener Uhr. Dot-sourcen. Nutzer: scripts/dev/watch_bounded.ps1 (Waechter-Starter),
+# bounded_process.ps1 -- Kindprozess mit harter Frist auf eigener Uhr. Dot-sourcen. Nutzer:
 # scripts/check_ci_status.ps1 (-Wait laeuft als beaufsichtigtes Kind). Die Frist steht nicht im Befehlstext, sondern hier: eine Stopwatch
 # im Elternprozess; ist sie abgelaufen, endet das Kind samt ALLEN Nachkommen, auch wenn darin ein Aufruf haengt.
 # Unter Windows haengt das Kind in einem Job-Objekt (Kill-on-close): Auch ein Nachkomme, der sich selbst neu startet oder abgekoppelt
@@ -9,7 +9,7 @@
 # Ausgabe: je Zeile der OnLine-Block (Standard Write-Host) im Elternprozess; stdout und stderr werden ohne Ereignis-Handler gelesen
 # (ReadLineAsync im Abfrage-Takt, ein Delegat aus einem Skriptblock liefe auf einem Thread ohne Runspace).
 # Rueckgabe: @{ TimedOut; ExitCode; Seconds; Last = letzte Zeilen; Job = $true wenn das Job-Objekt hielt }. Bei Ablauf ist ExitCode $null.
-# Test: scripts/dev/watch_bounded_test.ps1.
+# Test: scripts/dev/bounded_process_test.ps1.
 
 if ($IsWindows -and -not ('BoundedProcessJob' -as [type])) {
     Add-Type -TypeDefinition @'

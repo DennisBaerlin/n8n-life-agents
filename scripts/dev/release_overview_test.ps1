@@ -49,18 +49,18 @@ $green = @((Run2 'ci' 1 $sha 'main' 'push'), (Run2 'free-gates' 2 $prSha 'feat/s
 $r = Get-ReleaseRunRows $green $sha 'baum1' $full
 Assert 'alle gruen (gleicher Baum zaehlt): frei' ($r.Problems.Count -eq 0 -and @($r.Rows | Where-Object { $_.Verdict -eq 'green' }).Count -eq 3)
 $r = Get-ReleaseRunRows $green $sha 'baum2' $full
-Assert 'anderer Baum: free-gates und genericity fehlen' ((($r.Problems -join ';') -match 'Prüfung free-gates: noch nicht gestartet \(startet die Leitung\)(;|$)') -and (($r.Problems -join ';') -match 'Prüfung genericity: noch nicht gestartet \(startet die Leitung\)(;|$)'))
+Assert 'anderer Baum: free-gates und genericity fehlen' ((($r.Problems -join ';') -match 'Prüfung free-gates: noch nicht gestartet \(startet Claude\)(;|$)') -and (($r.Problems -join ';') -match 'Prüfung genericity: noch nicht gestartet \(startet Claude\)(;|$)'))
 $red = @((Run2 'ci' 1 $sha 'main' 'push' 'failure')) + $green[1..2]
 $r = Get-ReleaseRunRows $red $sha 'baum1' $full
 Assert 'ci rot: nicht frei' (($r.Problems -join ';') -eq 'Prüfung ci: rot')
 $r = Get-ReleaseRunRows @($green[1..2]) $sha 'baum1' $full
-Assert 'ci fehlt: nicht frei' (($r.Problems -join ';') -eq 'Prüfung ci: noch nicht gestartet (startet die Leitung)')
+Assert 'ci fehlt: nicht frei' (($r.Problems -join ';') -eq 'Prüfung ci: noch nicht gestartet (startet Claude)')
 Assert 'fehlender voller Lauf ist rot, auch auf reinem Text-Stand (feste Liste, kein Pfad-Filter)' ((@($r.Rows.Workflow) -join ',') -eq 'ci,free-gates,genericity' -and (@($r.Rows | Where-Object { $_.Workflow -eq 'ci' })[0].Verdict -eq 'none') -and $r.Problems.Count -eq 1)
 $r = Get-ReleaseRunRows $green $sha 'baum1' $skip
 Assert 'Pruef-Teil uebersprungen: kein voller Lauf' ((($r.Problems -join ';') -match 'Prüfung free-gates: nur Teil-Lauf, zählt nicht') -and (($r.Problems -join ';') -match 'Prüfung genericity: nur Teil-Lauf, zählt nicht'))
 $mainPush = @((Run2 'ci' 1 $sha 'main' 'push'), (Run2 'free-gates' 2 $sha 'main' 'push'), (Run2 'genericity' 3 $sha 'main' 'push'))
 $r = Get-ReleaseRunRows $mainPush $sha 'baum1' $full
-Assert 'gruener Push-Lauf auf main zaehlt fuer free-gates/genericity nicht' ((($r.Problems -join ';') -match 'Prüfung free-gates: noch nicht gestartet \(startet die Leitung\)(;|$)') -and (($r.Problems -join ';') -match 'Prüfung genericity: noch nicht gestartet \(startet die Leitung\)(;|$)'))
+Assert 'gruener Push-Lauf auf main zaehlt fuer free-gates/genericity nicht' ((($r.Problems -join ';') -match 'Prüfung free-gates: noch nicht gestartet \(startet Claude\)(;|$)') -and (($r.Problems -join ';') -match 'Prüfung genericity: noch nicht gestartet \(startet Claude\)(;|$)'))
 $pend = @($green[0], (Run2 'free-gates' 4 $prSha 'feat/s1' 'pull_request' '' 'baum1' 'in_progress'), $green[2])
 $r = Get-ReleaseRunRows $pend $sha 'baum1' $full
 Assert 'free-gates laeuft noch: nicht frei' (($r.Problems -join ';') -eq 'Prüfung free-gates: läuft noch')
@@ -82,7 +82,7 @@ Assert 'nicht freigabefähig: erster Satz sagt es, nichts zu klicken, Punkte gel
 Assert 'ohne Läufe: sagt, warum keine Tabelle' ($md.Contains('nicht abgefragt') -and -not $md.Contains('| Prüfung |'))
 $no = Get-ReleaseRunRows @($green[0]) $sha 'baum1' $full
 $md = Format-ReleaseOverview 'v1.0.0' $sha $no.Rows (@('Der Beschreibungstext fehlt (erfunden).') + $no.Problems) $paid
-Assert 'Prüfungen nicht doppelt: Liste zählt sie, Tabelle nennt sie' ($md.Contains('- Prüfungen: 2 noch nicht gestartet (startet die Leitung); Einzelheiten in der Tabelle unten.') -and -not $md.Contains('- Prüfung free-gates') -and $md.Contains('| Frische Installation (genericity) | noch nicht gestartet (startet die Leitung) | noch keiner | - |') -and $md.Contains('- Der Beschreibungstext fehlt (erfunden).'))
+Assert 'Prüfungen nicht doppelt: Liste zählt sie, Tabelle nennt sie' ($md.Contains('- Prüfungen: 2 noch nicht gestartet (startet Claude); Einzelheiten in der Tabelle unten.') -and -not $md.Contains('- Prüfung free-gates') -and $md.Contains('| Frische Installation (genericity) | noch nicht gestartet (startet Claude) | noch keiner | - |') -and $md.Contains('- Der Beschreibungstext fehlt (erfunden).'))
 
 Write-Host '(5) Bezahlte Tests'
 # Die Namen im Treffer des Owner-Fenster-Hooks sind die Quelle: Eine neue bezahlte Suite macht diesen Fall rot, statt still zu fehlen.
@@ -120,7 +120,7 @@ try {
     $file = Join-Path $tmp 'v1.0.0.paid.json'
     $missing = Format-PaidRunSection (Read-PaidRunRecord $file) 'v1.0.0'
     Assert 'Datei fehlt: erster Satz sagt, dass die Angabe fehlt' ($missing.StartsWith('**Bezahlte Tests:** Diesmal fehlt die Angabe'))
-    Assert 'Datei fehlt: sagt, was das für die Freigabe heißt und was man tun kann; kein Befehl, keine Tabelle' ($missing.Contains('An der Freigabe ändert das nichts') -and $missing.Contains('bitte die Leitung') -and $missing -notmatch 'RecordPaidRuns|\.json|\| Test \|')
+    Assert 'Datei fehlt: sagt, was das für die Freigabe heißt und was man tun kann; kein Befehl, keine Tabelle' ($missing.Contains('An der Freigabe ändert das nichts') -and $missing.Contains('bitte Claude') -and $missing -notmatch 'RecordPaidRuns|\.json|\| Test \|')
     [System.IO.File]::WriteAllText($file, '{"recorded":', $u8)
     Assert 'kaputte Datei: nicht lesbar' ((Read-PaidRunRecord $file).State -eq 'unreadable' -and (Format-PaidRunSection (Read-PaidRunRecord $file) 'v1.0.0').Contains('die Angabe nicht lesbar'))
     [System.IO.File]::WriteAllText($file, '{"runs":{}}', $u8)
@@ -193,7 +193,7 @@ try {
     $page = [System.IO.File]::ReadAllText($summary, $u8)
     Assert 'die Anfrage zur Version trägt die Zeile je Suite (echtes Skript)' ($page -match '\(e2e_test\) \| 0[123]\.01\.2026 \|' -and $page -match '\(orch_test\) \| nicht gelaufen' -and "$out" -notmatch '::warning::')
     $out = & pwsh -NoProfile -File $wtScript -Version v2.0.0 -Prerelease ja -Sha $sha 2>&1
-    Assert 'ohne Datei warnt der Lauf und nennt der Leitung den Befehl' ("$out" -match '::warning::.*-Version v2\.0\.0 -RecordPaidRuns')
+    Assert 'ohne Datei warnt der Lauf und nennt Claude den Befehl' ("$out" -match '::warning::.*-Version v2\.0\.0 -RecordPaidRuns')
     # Der Pruef-Weg liest die Datei; wuerde er beim Pruefen des Versions-Texts neu aufzeichnen, ueberschriebe er sie.
     $entry = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\release_overview.ps1'), $u8)
     Assert 'Pruef-Weg prueft den Versions-Text ohne Aufzeichnen' ($entry -match "release_notes_check\.ps1'\) -File \`$notes -NoRecord")

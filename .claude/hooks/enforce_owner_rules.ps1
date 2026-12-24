@@ -1,8 +1,8 @@
 #Requires -Version 7.6
-# PreToolUse-Waechter (Bash|PowerShell, hinter lib/guard_dispatch.ps1): die Sperren der Owner-Charta fuer Shell-Befehle aus
-# scripts/lib/rule_guards.ps1 (Invoke-RuleGuards): Einspielen nach main nur mit Beleg, keine umgangenen Gates, kein Push aus
-# Unter-Sessions, Push der Leitung nur aus .claude/worktrees/lead-push, main/Tags nur mit Owner-Vermerk, Proxmox nur aus der
-# Operator-Session. Die Regeln und ihre Meldungen stehen in der Bibliothek; hier nur Wort-Tor, Eingabe lesen und deny schreiben.
+# PreToolUse-Waechter (Bash|PowerShell, hinter lib/guard_dispatch.ps1): die Sperren aus scripts/lib/rule_guards.ps1
+# (Invoke-RuleGuards): keine umgangenen Gates, Push nach main/Tags nur mit Owner-Vermerk, Einspielen nach main nur ueber
+# pr_merge.ps1, Proxmox nur aus der Operator-Session. Die Regeln und ihre Meldungen stehen in der Bibliothek; hier nur Wort-Tor,
+# Eingabe lesen und deny schreiben.
 # Wort-Tor: Jede Regel sperrt nur Befehle, deren roher Text ein Wort ihrer Zeile in Get-RuleGuardWords enthaelt (reine
 # Teilstring-Suche ohne Gross/Klein; "gh" trifft auch "github", gewollt). Ohne ein solches Wort (Tor frei) endet der Hook, ohne
 # die Bibliothek zu laden. Wirft das Tor oder ist die Tabelle leer, gilt Tor trifft und alles wird wie ohne Tor geprueft.
@@ -18,13 +18,10 @@ param([string]$HookInput)   # vom Verteiler lib/guard_dispatch.ps1; direkt gesta
 # was die Regel sucht (Skriptname ohne ".ps1", Programmname ohne Pfad und ".exe"), nie laenger.
 function Get-RuleGuardWords {
     [ordered]@{
-        'Test-NoVerifyRule'        = @('git')
-        'Test-SubSessionPushRule'  = @('git', 'push_branch')
-        'Test-PushLocationRule'    = @('git')
-        'Test-ProtectedPushRule'   = @('git')
-        'Test-SprintMergeRoleRule' = @('sprint_merge', 'pwsh', 'powershell')   # ps-edition: muster
-        'Test-MainMergeRule'       = @('gh', 'pr_merge', 'pwsh', 'powershell')   # ps-edition: muster
-        'Test-ProxmoxRule'         = @('ssh', 'scp', 'sftp', 'rsync', 'plink', 'pscp')
+        'Test-NoVerifyRule' = @('git')
+        'Test-ProtectedPushRule' = @('git')
+        'Test-MainMergeRule' = @('gh')
+        'Test-ProxmoxRule' = @('ssh', 'scp', 'sftp', 'rsync', 'plink', 'pscp')
     }
 }
 

@@ -9,10 +9,8 @@
 #   (D) echter Waechter-Satz im Wegwerf-Repo: je Sperr-Klasse ein Fall muss ueber das Tor sperren und mit einem Tor, das alles
 #       ueberspringt, durchrutschen (Gegenprobe). Alle uebrigen Sperr-Faelle laufen in den Hook-Tests der Waechter, die
 #       scripts/lib/hook_runner.ps1 standardmaessig ueber Tor + Verteiler startet (geprueft unter (E)).
-#   (E) settings.json: die Shell-Waechter haengen nur am Tor, der Status-Hook nach PostToolUse laeuft async; die Hook-Tests
-#       nehmen ohne HOOK_VIA_GATE den Tor-Weg; der Stop-Hook .claude/hooks/sub_session_stamp_gate.ps1 ist eingetragen.
-#   (F) Stop-Hook fuer Unter-Sessions im Wegwerf-Repo mit Remote und echten Stempeln: greift nur bei sauberem Baum, Commits
-#       ueber dem Remote und fehlendem Stempel, einmal je Zug, nie fuer nicht registrierte Sessions.
+#   (E) settings.json: die Shell-Waechter haengen nur am Tor; die Hook-Tests nehmen ohne HOOK_VIA_GATE
+#       den Tor-Weg.
 # Kein Docker, kein Netz, keine Kosten; Wegwerf-Ordner unter $env:TEMP. Braucht Git-Bash.
 # Usage:  .\scripts\dev\guard_gate_test.ps1
 # Exit-Code = Anzahl Fehler.
@@ -252,9 +250,9 @@ try {
     New-Item -ItemType Directory -Force $real | Out-Null
     Initialize-GitSandbox $real
     Copy-Item $realHooks (Join-Path $real '.claude\hooks') -Recurse
-    # enforce_owner_rules laedt die Charta-Sperren aus scripts/lib (Repo-Ordner ueber dem Hook-Ordner).
+    # enforce_owner_rules laedt die Sperren aus scripts/lib (Repo-Ordner ueber dem Hook-Ordner).
     New-Item -ItemType Directory -Force (Join-Path $real 'scripts\lib') | Out-Null
-    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1', 'github_runs.ps1', 'github_app.ps1', 'session_role.ps1', 'merge_record.ps1') { Copy-Item (Join-Path $repo "scripts\lib\$l") (Join-Path $real 'scripts\lib\') }
+    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1', 'ci_wait.ps1', 'github_runs.ps1', 'github_app.ps1') { Copy-Item (Join-Path $repo "scripts\lib\$l") (Join-Path $real 'scripts\lib\') }
     [System.IO.File]::WriteAllText((Join-Path $real '.claude\no_push.txt'), "x`n")
     $rh = Join-Path $real '.claude\hooks'
     # Jeder Fall muss ueber das echte Tor sperren; mit einem Tor, das alles ueberspringt, muss er durchrutschen (Gegenprobe:
@@ -301,98 +299,11 @@ try {
     # Nur Eintraege fuer Shell- und Datei-Werkzeuge zaehlen.
     $direct = @($cfg.hooks.PreToolUse | Where-Object { $m = $_.matcher; @('Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit' | Where-Object { $_ -match "^(?:$m)$" }).Count } | ForEach-Object { $_.hooks } | ForEach-Object { $_.command } | Where-Object { $c = $_; @($names | Where-Object { $c -match "$_\.ps1" }).Count })
     Assert-True 'kein Shell-Waechter zusaetzlich direkt eingetragen' ($direct.Count -eq 0) "($($direct -join ' | '))"
-    $post = @($cfg.hooks.PostToolUse | ForEach-Object { $_.hooks } | Where-Object { $_.command -match 'session_status\.ps1' })
-    Assert-True 'Status-Hook nach PostToolUse: async' ($post.Count -eq 1 -and $post[0].async -eq $true)
     $prevVia = $env:HOOK_VIA_GATE
     $env:HOOK_VIA_GATE = $null; $viaDefault = Test-HookViaGate
     $env:HOOK_VIA_GATE = '0'; $viaOff = Test-HookViaGate
     $env:HOOK_VIA_GATE = $prevVia
     Assert-True 'Hook-Tests nehmen ohne Schalter den Tor-Weg' ($viaDefault -and -not $viaOff)
-
-    # Stop-Hook fuer Unter-Sessions (committet, aber nicht gestempelt): eingetragen und sein Test gruen. Er haengt an diesem
-    # Commit-Haken, weil er dieselbe Stempel-Pruefung nutzt wie die Push-Waechter.
-    $stopCmds = @($cfg.hooks.Stop | ForEach-Object { $_.hooks } | ForEach-Object { $_.command })
-    $stopHook = '.claude/hooks/sub_session_stamp_gate.ps1'
-    Assert-True 'Stop-Hook sub_session_stamp_gate eingetragen' (@($stopCmds | Where-Object { $_.Contains($stopHook) }).Count -eq 1)
-
-    # (F) Stop-Hook .claude/hooks/sub_session_stamp_gate.ps1 in einem Wegwerf-Repo mit Wegwerf-Remote, echte Stempel.
-    $sandbox = Join-Path $tmp 'stop'
-    $bare = Join-Path $tmp 'stop_remote'
-    New-Item -ItemType Directory -Force $sandbox, $bare | Out-Null
-    Initialize-GitSandbox $sandbox
-    Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
-    Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('.claude\hooks\sub_session_stamp_gate.ps1')
-    foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1',
-        'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\lint_allowlist.ps1', 'lib\session_role.ps1', 'build\privacy_lint_allowlist.json') {
-        $dst = Join-Path $sandbox "scripts\$name"
-        New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
-        Copy-Item (Join-Path $repo "scripts\$name") $dst
-    }
-    Write-SandboxFile '.gitignore' ".local/`n.env`n.claude/sprint/`n"
-    Write-SandboxFile '.env' "OWNER_CHAT_ID=12345678`n"
-    Write-SandboxFile '.local\privacy_denylist.txt' "Zauberwort`n"
-    Write-SandboxFile 'doc.txt' "eins`n"
-    Invoke-SandboxGit @('add', '-A')
-    Invoke-SandboxGit @('commit', '-q', '-m', 'eins')
-    Invoke-SandboxGit @('remote', 'add', 'origin', $bare)
-    Invoke-SandboxGit @('push', '-q', 'origin', 'main')
-    # Arbeits-Session = Register-Eintrag im Zustand laeuft (scripts/lib/session_role.ps1).
-    Write-SandboxFile '.claude\sprint\s1.json' "{ `"sprint`": `"s1`", `"pakete`": [ { `"paket`": `"a`", `"state`": `"laeuft`", `"session`": `"local_kind`" } ] }`n"
-    $hook = Join-Path $sandbox '.claude\hooks\sub_session_stamp_gate.ps1'
-
-    # 'block' (zurueck an die Arbeit), 'still' (keine Ausgabe) oder die rohe Ausgabe.
-    function Get-StopVerdict([string]$Session = 'local_kind', [bool]$Active = $false, [string]$Cwd = $sandbox) {
-        $p = @{ session_id = 'c1'; hook_event_name = 'Stop'; stop_hook_active = $Active; cwd = $Cwd } | ConvertTo-Json -Compress
-        $out = Invoke-HookProcess -Hook $hook -Payload $p -Tool '' -Env @{ CLAUDE_CODE_HOST_SESSION_ID = $Session } -RemoveGitEnv
-        if ($out -match '^\{"decision":"block","reason":".+"\}$' -or $out -match '^\{"reason":".+","decision":"block"\}$') { return 'block' }
-        if (-not $out) { return 'still' }
-        return $out
-    }
-
-    Write-Host '(F) Nichts ueber dem Remote:'
-    Assert-True 'main wie origin/main: still' ((Get-StopVerdict) -eq 'still')
-
-    Write-Host '(F) Neuer Branch mit Commit, ohne Stempel:'
-    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/a')
-    Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value 'zwei' -Encoding UTF8
-    Invoke-SandboxGit @('commit', '-q', '-am', 'zwei')
-    Assert-True 'registriert, sauber, ungestempelt: block' ((Get-StopVerdict) -eq 'block') (Get-StopVerdict)
-    Assert-True 'aus einem Unterordner: block' ((Get-StopVerdict -Cwd (Join-Path $sandbox 'scripts')) -eq 'block')
-    Assert-True 'zweiter Stop im selben Zug: still' ((Get-StopVerdict -Active $true) -eq 'still')
-    Assert-True 'nicht registrierte Session: still' ((Get-StopVerdict -Session 'local_fremd') -eq 'still')
-    Assert-True 'ohne Session-Kennung: still' ((Get-StopVerdict -Session '') -eq 'still')
-    Write-SandboxFile 'neu.txt' "x`n"
-    Assert-True 'uncommittete Datei (laeuft noch): still' ((Get-StopVerdict) -eq 'still')
-    Remove-Item (Join-Path $sandbox 'neu.txt')
-    Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value 'drei' -Encoding UTF8
-    Assert-True 'geaenderte Datei (laeuft noch): still' ((Get-StopVerdict) -eq 'still')
-    Invoke-SandboxGit @('checkout', '-q', '--', 'doc.txt')
-
-    Write-Host '(F) Mit Stempel:'
-    & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1') -Ref HEAD -Remote origin -DestRef feat/a *> $null
-    Assert-True 'Stempel gesetzt' ($LASTEXITCODE -eq 0)
-    Assert-True 'gestempelt: still' ((Get-StopVerdict) -eq 'still')
-    Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value 'vier' -Encoding UTF8
-    Invoke-SandboxGit @('commit', '-q', '-am', 'vier')
-    Assert-True 'neuer Commit nach dem Stempel: block' ((Get-StopVerdict) -eq 'block')
-
-    Write-Host '(F) Branch auf dem Remote:'
-    Invoke-SandboxGit @('push', '-q', 'origin', 'feat/a')
-    Assert-True 'alles schon auf origin/feat/a: still' ((Get-StopVerdict) -eq 'still')
-    Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value 'fuenf' -Encoding UTF8
-    Invoke-SandboxGit @('commit', '-q', '-am', 'fuenf')
-    Assert-True 'neuer Commit ueber origin/feat/a: block' ((Get-StopVerdict) -eq 'block')
-    Write-Host '(F) Branch ab einem anderen gepushten Branch:'
-    Invoke-SandboxGit @('push', '-q', 'origin', 'feat/a')
-    Invoke-SandboxGit @('checkout', '-q', '-b', 'basis/x', 'feat/a')
-    Invoke-SandboxGit @('push', '-q', 'origin', 'basis/x')
-    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/b', 'basis/x')
-    Assert-True 'neuer Branch ab anderem gepushtem Branch, ohne eigene Commits: still' ((Get-StopVerdict) -eq 'still') (Get-StopVerdict)
-    Add-Content -LiteralPath (Join-Path $sandbox 'doc.txt') -Value 'sechs' -Encoding UTF8
-    Invoke-SandboxGit @('commit', '-q', '-am', 'sechs')
-    Assert-True 'derselbe Branch mit eigenem ungestempeltem Commit: block' ((Get-StopVerdict) -eq 'block')
-    Invoke-SandboxGit @('remote', 'set-url', 'origin', (Join-Path $tmp 'gibt_es_nicht'))
-    Assert-True 'Remote nicht erreichbar (nicht pruefbar): still' ((Get-StopVerdict) -eq 'still')
 }
 finally {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

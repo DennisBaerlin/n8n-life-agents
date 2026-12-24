@@ -38,8 +38,6 @@ gg_skip() {
   local safe='^([A-Za-z0-9 _./:=,#|;<>'"'"'-]|\\[\\"nrt/])*$'
   local bs2=$'\\\\'
   (( ${#raw} < 8000 )) || return 1
-  # Ein Hintergrund-Aufruf (Wache?) wird nie uebersprungen: die Wach-Sperre (enforce_wait_bound) erkennt Wartebefehle auch ohne Schluesselwort ('sleep 600').
-  [[ $raw == *run_in_background* ]] && return 1
   # \u-Escape erst nach Entfernen der \\-Paare suchen und mit Gross-/Kleinschreibung: C:\\Users ist keins.
   rest=${raw//"$bs2"/}
   [[ $rest == *'\u'* ]] && return 1
@@ -70,7 +68,7 @@ GG_OUT=''
 [[ -f $GG_DIR/lib/guard_dispatch.ps1 ]] && GG_OUT=$(pwsh -NoProfile -ExecutionPolicy Bypass -File "$GG_DIR/lib/guard_dispatch.ps1" "$GG_MODE" <<<"$GG_IN")
 GG_RC=$?
 if (( GG_RC != 0 )) || [[ -z $GG_OUT ]]; then
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Die Sperr-Pruefung (.claude/hooks/lib/guard_dispatch.ps1) ist nicht gelaufen (Exit %s). Ohne Pruefung keine Freigabe: der Leitung melden, nicht umgehen."}}' "$GG_RC"
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"Die Sperr-Pruefung (.claude/hooks/lib/guard_dispatch.ps1) ist nicht gelaufen (Exit %s). Ohne Pruefung keine Freigabe: dem Owner melden, nicht umgehen."}}' "$GG_RC"
   exit 0
 fi
 [[ $GG_OUT == '{}' ]] || printf '%s' "$GG_OUT"

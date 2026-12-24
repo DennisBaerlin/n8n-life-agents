@@ -43,4 +43,4 @@ Neue Tests nehmen eine der erfundenen Nummern; zu ihnen kann es kein Konto geben
 2. **Werte neu erfinden,** die Eigenschaft behalten (der Rundungsfall bleibt ein Rundungsfall).
 3. **Anlass neutral nennen:** „Befund <Datum>“ und die Eigenschaft. Keine Person, keine Bank, kein Betrag, kein Hinweis auf den Haushalt, kein Vermerk, dass etwas „echt“ oder „live“ so war.
 
-`scripts/privacy_lint.ps1` findet echte Werte, `scripts/owner_fact_lint.ps1` typische Formulierungen. Umschreibungen findet erst die Modell-Prüfung vor jedem Push (`/privacy-review`).
+`scripts/privacy_lint.ps1` findet echte Werte, `scripts/owner_fact_lint.ps1` typische Formulierungen. Umschreibungen findet erst die Modell-Prüfung vor jedem Push (`/merge`).

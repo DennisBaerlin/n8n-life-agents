@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# release_ready.ps1 -- Waechter der Leitung gegen Zurueckhalten (eingeblendet bei jedem Zug der Leit-Session):
+# release_ready.ps1 -- sagt, ob ein Release bereit ist und welche Zweige noch hochzuladen sind:
 #   Release bereit: Ist seit dem letzten Tag Nutzer-Sichtbares auf main, hat jedes Stueck davon das Ja des Owners am Kopf seiner
 #     Anfrage nach main (Abruf ueber Claudes App-Kennung: commits/<commit>/pulls, pulls/<n>/reviews) und sind ci, free-gates und
 #     genericity dort mit vollem Lauf gruen, sagt er "Release bereit: <Umfang> - dem Owner das Release vorschlagen, mit Vorher/Nachher
@@ -7,38 +7,19 @@
 #     (Urteil: scripts/lib/release_ready.ps1, Pfadliste Test-UiSurfacePath).
 #   Push-bereit: je lokalem Branch, dessen Kopf origin nicht kennt und dessen Datenschutz-Stempel fuer sein eigenes Ziel gilt
 #     (scripts/privacy_outgoing.ps1 -Check), eine Zeile "Push-bereit, noch nicht auf origin: <branch> @ <hash>".
-# -Hook: Einblendung (UserPromptSubmit) nur in der Leit-Session, still in jeder anderen und bei Fehlern. Zeigt den Stand aus
-#   .local/release_ready_cache.json (Haupt-Checkout); ist er aelter als -MaxAgeMin, startet der Hook -Refresh im Hintergrund
-#   (Stempel-Pruefung und GitHub-Abruf dauern Sekunden, der Zug wartet nicht darauf).
-# -Refresh: rechnet neu (mit git fetch) und schreibt den Zwischenspeicher.
-#
 # Stand: origin/main (fehlende Laeufe nennt er als Handstart scripts/dev/workflow_run.ps1).
 # Usage:  .\scripts\dev\release_ready.ps1 [-NoFetch]
-#         .\scripts\dev\release_ready.ps1 -Hook [-MaxAgeMin 10]
-# Exit (ohne -Hook/-Refresh): 0 release-bereit, 1 nicht (Gruende in der Ausgabe), 2 nicht entschieden (kein Tag,
+# Exit: 0 release-bereit, 1 nicht (Gruende in der Ausgabe), 2 nicht entschieden (kein Tag,
 # GitHub nicht abrufbar). Push-bereit-Zeilen stehen in jedem Fall in der Ausgabe. Test: scripts/dev/release_ready_test.ps1.
-param([switch]$Hook, [switch]$Refresh, [switch]$NoFetch, [int]$MaxAgeMin = 10)
+param([switch]$NoFetch)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-# Hook: erst billig pruefen, ob dies die Leit-Session ist, bevor Bibliotheken laden (der Hook laeuft bei jedem Prompt jeder Session).
-if ($Hook) {
-    try {
-        $gcd = (& git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
-        . (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
-        if (-not (Get-SessionRole -MainRoot (Split-Path -Parent ([string]$gcd).Trim()) -SessionId $env:CLAUDE_CODE_HOST_SESSION_ID).LeadClaim) { exit 0 }
-    } catch { exit 0 }
-}
 . (Join-Path $PSScriptRoot '..\lib\release_ready.ps1')
 . (Join-Path $PSScriptRoot '..\lib\github_runs.ps1')
 . (Join-Path $PSScriptRoot '..\lib\github_app_cli.ps1')
 
-$u8 = [System.Text.UTF8Encoding]::new($false)
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$mainRoot = Get-OwnerMainRoot $repo
-if (-not $mainRoot) { $mainRoot = $repo }
-$cache = Join-Path $mainRoot '.local\release_ready_cache.json'
-$refreshLock = Join-Path $mainRoot '.local\release_ready_refresh.lock'
 
 function Invoke-Git([string[]]$GitArgs) {
     $o = (& git -C $repo @GitArgs 2>$null); if ($LASTEXITCODE -ne 0) { return $null }; return $o
@@ -109,42 +90,6 @@ function Get-CurrentPushReady {
         & $exe -NoProfile -ExecutionPolicy Bypass -File $outgoing -Check -Ref $name -Remote origin -DestRef $name *> $null; return ($LASTEXITCODE -eq 0)
     }.GetNewClosure()
     return @(Get-PushReadyLines $branches $unknown $stamped)
-}
-
-if ($Refresh) {
-    try {
-        $null = New-Item -ItemType Directory -Force (Split-Path -Parent $cache)
-        [System.IO.File]::WriteAllText($refreshLock, "$PID", $u8)
-        if (-not $NoFetch) { Invoke-Git @('fetch', '--quiet', '--tags', 'origin') | Out-Null }
-        $r = Get-CurrentReadiness
-        $lines = @()
-        if ($r.Decided -and $r.Line) { $lines += $r.Line }
-        $lines += @(Get-CurrentPushReady)
-        [System.IO.File]::WriteAllText($cache, (@{ at = [datetime]::UtcNow.ToString('o'); lines = @($lines) } | ConvertTo-Json -Compress), $u8)
-    } finally { Remove-Item -LiteralPath $refreshLock -Force -ErrorAction SilentlyContinue }
-    exit 0
-}
-
-if ($Hook) {
-    try {
-        if (-not (Get-SessionRole -MainRoot $mainRoot -SessionId $env:CLAUDE_CODE_HOST_SESSION_ID).LeadClaim) { exit 0 }
-        $lines = @(); $fresh = $false
-        if (Test-Path -LiteralPath $cache) {
-            $c = [System.IO.File]::ReadAllText($cache, $u8) | ConvertFrom-Json
-            $lines = @($c.lines | Where-Object { $_ })
-            $fresh = ([datetime]::UtcNow - [datetime]::Parse([string]$c.at).ToUniversalTime()).TotalMinutes -lt $MaxAgeMin
-        }
-        $running = (Test-Path -LiteralPath $refreshLock) -and (([datetime]::UtcNow - (Get-Item -LiteralPath $refreshLock).LastWriteTimeUtc).TotalMinutes -lt 5)
-        if (-not $fresh -and -not $running) {
-            Start-Process -FilePath (Get-Process -Id $PID).Path -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Refresh') | Out-Null
-        }
-        # Sprint-Ende: bei jedem getippten Prompt frisch gerechnet (billig), nicht ueber den Zwischenspeicher.
-        try { . (Join-Path $PSScriptRoot '..\lib\sprint_end_data.ps1'); $sn = Get-SprintEndNoticeLine $mainRoot $null; if ($sn) { $lines = @($sn) + $lines } } catch { }
-        if ($lines.Count) {
-            @{ hookSpecificOutput = @{ hookEventName = 'UserPromptSubmit'; additionalContext = ($lines -join "`n") } } | ConvertTo-Json -Compress -Depth 4
-        }
-    } catch { }
-    exit 0
 }
 
 if (-not $NoFetch) { Invoke-Git @('fetch', '--quiet', '--tags', 'origin') | Out-Null }

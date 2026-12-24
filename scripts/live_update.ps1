@@ -1,6 +1,6 @@
 #Requires -Version 7.6
-# live_update.ps1 -- Live-Update nach einem Release: Die Leitung startet es selbst, sobald das Release unterschrieben und
-# veroeffentlicht ist (docs/reference/sessions.md *Release-Ablauf*). Startet `lifeagents update --version <Tag>` im master
+# live_update.ps1 -- Live-Update nach einem Release: Claude startet es selbst, sobald das Release unterschrieben und
+# veroeffentlicht ist (Skill /release). Startet `lifeagents update --version <Tag>` im master
 # (losgeloest, Ausgabe in ein eigenes Update-Protokoll), prueft binnen -StartSeconds, ob das Protokoll entsteht, wartet dann mit
 # eigener Uhr, bis `lifeagents version` den Tag meldet, und zeigt danach `lifeagents doctor`.
 # Vor dem Versionswechsel sichert das Update selbst (provisioning/lib/upgrade_guard.sh). Zugang: LIVE_INSTANCE_* aus der .env des

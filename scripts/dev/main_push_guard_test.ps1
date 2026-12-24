@@ -41,7 +41,7 @@ Write-Host 'Wuerde der Push den Workflow starten:'
 Assert-True 'ohne Filter immer' (Test-WorkflowTriggered $fCi @('docs/package-contract.md'))
 Assert-True 'paths: Datei im Ordner startet' (Test-WorkflowTriggered $fPaths @('docs/package-contract.md', 'provisioning/lib/update_runner.sh'))
 Assert-True 'paths: nur fremde Dateien starten nicht' (-not (Test-WorkflowTriggered $fPaths @('docs/package-contract.md', 'scripts/check_ci_status.ps1')))
-Assert-True 'paths-ignore: nur Ausnahmen starten nicht' (-not (Test-WorkflowTriggered $fIgnore @('README.md', 'scripts/CLAUDE.md', 'docs/reference/sessions.md', '.claude/skills/x/SKILL.md')))
+Assert-True 'paths-ignore: nur Ausnahmen starten nicht' (-not (Test-WorkflowTriggered $fIgnore @('README.md', 'scripts/CLAUDE.md', 'docs/reference/ui.md', '.claude/skills/x/SKILL.md')))
 Assert-True 'paths-ignore: eine andere Datei startet' (Test-WorkflowTriggered $fIgnore @('README.md', 'scripts/check_ci_status.ps1'))
 Assert-True 'paths-ignore: *.md gilt nur im Wurzelordner' (Test-WorkflowTriggered $fIgnore @('tests/fixtures/README.md'))
 $fNeg = Get-WorkflowPushFilter "on:`n  push:`n    paths:`n      - 'packages/**'`n      - '!**/CLAUDE.md'`njobs: {}`n"
@@ -152,7 +152,7 @@ try {
     New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude\hooks') | Out-Null
     Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('.claude\hooks\dev_cycle_guard.ps1')
     foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1', 'release_pin_guard.ps1', 'main_push_guard.ps1',
-        'ratchet_guard.ps1', 'lib\ratchet.ps1', 'lib\owner_vermerk.ps1', 'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\session_role.ps1', 'lib\git_names.ps1', 'lib\github_runs.ps1', 'lib\github_app.ps1', 'lib\lint_allowlist.ps1', 'build\privacy_lint_allowlist.json') {
+        'ratchet_guard.ps1', 'lib\ratchet.ps1', 'lib\owner_vermerk.ps1', 'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\git_names.ps1', 'lib\github_runs.ps1', 'lib\github_app.ps1', 'lib\lint_allowlist.ps1', 'build\privacy_lint_allowlist.json') {
         $dst = Join-Path $sandbox "scripts\$name"
         New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
         Copy-Item (Join-Path $repo "scripts\$name") $dst

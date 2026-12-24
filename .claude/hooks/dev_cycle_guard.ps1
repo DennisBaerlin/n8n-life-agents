@@ -54,10 +54,10 @@ $stampProbe = if (-not $j) { [string]$raw }
               else { $cmd }
 # Stempel-Ordner und das eine Skript, das je Ordner schreibt. Gesucht wird der Wortstamm (<name>_review_), damit auch ein Glob
 # (privacy_review_stamp*) oder ein zusammengesetzter Name ('privacy_review_' + ...) faellt; frei sind nur die Skripte selbst.
-$stampDirs = [ordered]@{ privacy_review_stamps = 'scripts/privacy_review_stamp.ps1'; ui_text_review_stamps = 'scripts/ui_text_review_stamp.ps1'; preview_review_stamps = 'scripts/preview_review_stamp.ps1' }
+$stampDirs = [ordered]@{ privacy_review_stamps = 'scripts/privacy_review_stamp.ps1'; ui_text_review_stamps = 'scripts/ui_text_review_stamp.ps1' }
 # Frei: die Skriptnamen (auch ohne Endung, etwa in einer Commit-Message), nicht aber stamps oder stamp mit Platzhalter.
 $stampFree = '(?:stamp(?:\.ps1|_test\.ps1|\b(?![s*?\[]))|hook_test\.ps1)'
-$stampDeny = { param($d, $hint) Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit $(if ($d -like 'preview_*') { '.claude/hooks/enforce_preview_review.ps1' } else { 'scripts/privacy_outgoing.ps1 -Check (Anfrage-Text: scripts/privacy_review_stamp.ps1 -Check)' }). Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen.$hint" }
+$stampDeny = { param($d, $hint) Out-Decision 'deny' "PRUEFSTEMPEL NUR UEBER SEIN SKRIPT: .local/$d schreibt nur $($stampDirs[$d]) nach der Pruefung; geprueft wird er mit scripts/privacy_outgoing.ps1 -Check (Anfrage-Text: scripts/privacy_review_stamp.ps1 -Check). Den Ordner nicht per Shell oder Datei-Werkzeug anfassen, nicht umgehen.$hint" }
 foreach ($d in $stampDirs.Keys) {
   $stem = ($d -split '_review_')[0] + '_review_'
   if ($stampProbe -match ('(?i)' + [regex]::Escape($stem) + '(?!' + $stampFree + ')')) { & $stampDeny $d }
@@ -186,7 +186,7 @@ if ($isGh -and (-not $ghRead -or $ghWrite)) {
 }
 # (8) Titel und Text einer Anfrage. Gelesen wird mit dem PowerShell-Parser: nur ein echter Aufruf zaehlt, kein Zitat.
 $textForm = 'ANFRAGE NICHT ABLESBAR ({0}). Feste Form, jeder Wert woertlich und ohne Variable: gh pr create --base main --head <zweig> --title ''<titel>'' --body-file <datei> (aendern: gh pr edit <nummer> --title ''<titel>'' --body-file <datei>). Die Datei in einem frueheren Aufruf schreiben. Nur erwaehnt: in Anfuehrungszeichen setzen.'
-$textStamp = 'ANFRAGE OHNE PRUEFSTEMPEL (Repo ist public): {0}. Skill /privacy-review, Abschnitt Anfrage-Text: Leser laufen lassen, dann in einem eigenen Aufruf .\scripts\privacy_review_stamp.ps1 mit denselben -Title und -BodyFile. Nicht umgehen.'
+$textStamp = 'ANFRAGE OHNE PRUEFSTEMPEL (Repo ist public): {0}. Skill /merge, Abschnitt Datenschutz-Pruefung: Leser laufen lassen, dann in einem eigenen Aufruf .\scripts\privacy_review_stamp.ps1 mit denselben -Title und -BodyFile. Nicht umgehen.'
 $stampScript = Join-Path $PSScriptRoot '..\..\scripts\privacy_review_stamp.ps1'
 # Argumente hinter jedem 'gh pr create|new|edit' eines Befehls; gh darf hinter Praefixen stehen (Bash X=1 gh ..), -R vor pr.
 function Get-PrCalls($Ast) {
@@ -353,7 +353,7 @@ if ($publishing.Count -gt 0) {
     -not [Environment]::GetEnvironmentVariable($_) -and
     $cmd -notmatch ('(?i)\$env:' + $_ + '\s*=\s*(?![''"]{2}|\$null\b)[^\s;]|(?<![\w:$])' + $_ + '=(?![''"]{2})[^\s;]') })
   if ($missing.Count -gt 0) {
-    Out-Decision 'deny' "PUSH OHNE EIGENE TEST-CONTAINER: im selben Befehl fehlt $($missing -join ', '). Der pre-push-Lauf traefe sonst die geteilten Standard-Container anderer Sessions. Eigene Werte setzen (PowerShell: `$env:N8NTEST_CONTAINER = '...'; ...; git push ...) und erneut senden (CLAUDE.md *Scripts*)."
+    Out-Decision 'deny' "PUSH OHNE EIGENE TEST-CONTAINER: im selben Befehl fehlt $($missing -join ', '). Der pre-push-Lauf traefe sonst die geteilten Standard-Container anderer Sessions. Eigene Werte setzen (PowerShell: `$env:N8NTEST_CONTAINER = '...'; ...; git push ...) und erneut senden (scripts/CLAUDE.md)."
   }
 }
 $fails = @()
@@ -420,7 +420,7 @@ if ($fails.Count -gt 0) {
   Out-Decision 'deny' "PUSH GESPERRT (Repo ist public, privacy_lint -Outgoing, Ziel '$target'): $shown. Commit-Message/Tag-Message korrigieren (Commit: amend/rebase; Tag: neu anlegen), nie --no-verify."
 }
 if ($mainFails.Count -gt 0) {
-  Out-Decision 'deny' "MAIN-PUSH GESPERRT (Skill /sprint-lead Abschnitt 3): $(@($mainFails | Sort-Object -Unique) -join '; '). Nicht umgehen. Hochgeladen wird nur ueber die App. Ist GitHub nicht abrufbar, wartet der Push."
+  Out-Decision 'deny' "MAIN-PUSH GESPERRT (Skill /merge): $(@($mainFails | Sort-Object -Unique) -join '; '). Nicht umgehen. Hochgeladen wird nur ueber die App. Ist GitHub nicht abrufbar, wartet der Push."
 }
 if ($stampFails.Count -gt 0) {
   Out-Decision 'deny' "PUSH GESPERRT (Repo ist public, Modell-Pruefung, Ziel '$target'): $($stampFails -join '; '). Nicht umgehen, nie --no-verify."

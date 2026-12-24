@@ -24,7 +24,7 @@ $failed = 0
 function Pass([string]$m) { Write-Host "    [PASS] $m" -ForegroundColor Green }
 function Fail([string]$m) { $script:failed++; Write-Host "    [FAIL] $m" -ForegroundColor Red }
 function Write-TmpFile([string]$Name, [string]$Text) { $p = Join-Path $tmp $Name; [System.IO.File]::WriteAllText($p, $Text, $Utf8NoBom); return $p }
-# Lauf in eigenem Prozess: Exit-Code und Ausgabe wie beim Aufruf durch die Leitung.
+# Lauf in eigenem Prozess: Exit-Code und Ausgabe wie beim Aufruf durch Claude.
 function Invoke-Tool([string[]]$ToolArgs) {
     $out = @(& pwsh -NoProfile -File $Tool @ToolArgs)
     return [pscustomobject]@{ Lines = @($out | ForEach-Object { "$_" }); Code = $LASTEXITCODE }

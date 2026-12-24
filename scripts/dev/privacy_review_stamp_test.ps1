@@ -127,14 +127,14 @@ Assert-Verdict 'Kurz-Schalter -t -F frei'        'allow' "gh pr create -t '$titl
 Assert-Verdict '--title= und --body-file= frei'  'allow' "gh pr create --title='$title' --body-file=.local/body.md"
 Assert-Verdict 'Titel in doppelten Zeichen frei' 'allow' "gh pr create --title `"$title`" --body-file .local/body.md"
 Assert-Verdict 'Bash-Zeilenumbruch frei'         'allow' "gh pr create \`n  --title '$title' \`n  --body-file .local/body.md" 'Bash'
-# Die feste Form der Leitung wird woertlich aus docs/reference/sessions.md gelesen (Release-Ablauf 6): sperrt sie, steht jede Anfrage.
-$doc = [System.IO.File]::ReadAllText((Join-Path $repo 'docs\reference\sessions.md'), $u8)
-$leadForm = [regex]::Match($doc, '`([^`]*gh pr create --base main --head <zweig> --title <titel>[^`]*)`').Groups[1].Value
-Assert-True 'feste Form der Leitung in sessions.md gefunden' ($leadForm.Contains('<titel>') -and $leadForm.Contains('<datei>'))
-function Get-LeadCommand([string]$TitleArg, [string]$FileArg) { $leadForm.Replace('<zweig>', 'feat/a').Replace('<titel>', $TitleArg).Replace('<datei>', $FileArg) }
-Assert-Verdict 'feste Form der Leitung frei'     'allow' (Get-LeadCommand "'$title'" '.local/body.md')
-Assert-Verdict 'feste Form, voller Pfad frei'    'allow' (Get-LeadCommand "`"$title`"" "'$body'")
-Assert-Verdict 'feste Form, anderer Titel'       'stamp' (Get-LeadCommand "'anders'" '.local/body.md')
+# Die feste Form steht im Skill /merge und wird woertlich von dort gelesen: sperrt sie, steht jede Anfrage.
+$doc = [System.IO.File]::ReadAllText((Join-Path $repo '.claude\skills\merge\SKILL.md'), $u8)
+$fixedForm = [regex]::Match($doc, "(?m)^(.*gh pr create --base main --head <zweig> --title '<titel>'.*)$").Groups[1].Value.Trim()
+Assert-True 'feste Form in /merge gefunden' ($fixedForm.Contains("'<titel>'") -and $fixedForm.Contains('<datei>'))
+function Get-FormCommand([string]$TitleArg, [string]$FileArg) { $fixedForm.Replace('<zweig>', 'feat/a').Replace("'<titel>'", $TitleArg).Replace('<datei>', $FileArg) }
+Assert-Verdict 'feste Form frei'                'allow' (Get-FormCommand "'$title'" '.local/body.md')
+Assert-Verdict 'feste Form, voller Pfad frei'    'allow' (Get-FormCommand "`"$title`"" "'$body'")
+Assert-Verdict 'feste Form, anderer Titel'       'stamp' (Get-FormCommand "'anders'" '.local/body.md')
 Assert-Verdict 'anderer Titel gesperrt'          'stamp' "gh pr create --title 'anders' --body-file .local/body.md"
 Assert-Verdict 'anderer Text gesperrt'           'stamp' "gh pr create --title '$title' --body-file .local/other.md"
 Complete-Verdicts

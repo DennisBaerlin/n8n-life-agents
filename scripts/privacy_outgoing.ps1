@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # privacy_outgoing.ps1 -- was ein Push oeffentlich machen wuerde, als Text und als Hash. Grundlage der Modell-Pruefung vor jedem Push
-# (Skill /privacy-review, Stempel scripts/privacy_review_stamp.ps1, Sperre .claude/hooks/dev_cycle_guard.ps1 und prek pre-push).
+# (Skill /merge, Stempel scripts/privacy_review_stamp.ps1, Sperre .claude/hooks/dev_cycle_guard.ps1 und prek pre-push).
 # Ausgehend ist jeder Commit, den das Remote noch nicht kennt, einzeln mit Text, Identitaeten und Aenderung: Der Gesamtunterschied
 # wuerde einen Wert verbergen, den ein Commit einfuegt und der naechste wieder loescht, und der waere trotzdem oeffentlich.
 # Dazu ein neuer Branch-Name und neue Tags (mit Text), soweit dieser Push sie mitnimmt.
@@ -138,12 +138,12 @@ if ($OutFile) {
 }
 
 if ($Check) {
-    # Laien-Pruefung (Skill /build-ui, Zeile Bot-Texte): hier statt in eigenem Haken, weil prek pre-push und dev_cycle_guard -Check
+    # Laien-Pruefung (Skill /clarify, preview.md): hier statt in eigenem Haken, weil prek pre-push und dev_cycle_guard -Check
     # schon fuer jeden Push rufen. Test: scripts/dev/ui_text_review_stamp_test.ps1.
     . (Join-Path $PSScriptRoot 'lib\ui_text_review.ps1')
     $uncovered = @(Get-UiTextUncovered $RepoRoot $MainRoot $revs $tip)
     if ($uncovered.Count -gt 0) {
-        Write-Host "  [FAIL] Kein Laien-Pruefstempel fuer Nutzer-Texte in $($uncovered -join ', '). Skill /build-ui (Bot-Texte): build_text_review.ps1, /review-ui, ui_text_review_stamp.ps1" -ForegroundColor Red
+        Write-Host "  [FAIL] Kein Laien-Pruefstempel fuer Nutzer-Texte in $($uncovered -join ', '). Skill /clarify (preview.md): build_text_review.ps1, frischer Leser (/check), ui_text_review_stamp.ps1" -ForegroundColor Red
     }
     $stampDir = Join-Path $MainRoot '.local\privacy_review_stamps'
     $privacyOk = Test-Path (Join-Path $stampDir "$hash.json")
@@ -154,7 +154,7 @@ if ($Check) {
     }
     if (-not $privacyOk) {
         $flags = "-Ref $Ref -Remote $Remote -DestRef $DestRef" + $(if ($AllTags) { ' -AllTags' } else { '' })
-        Write-Host "  [FAIL] Kein Pruefstempel fuer genau diesen Push. Skill /privacy-review, Aufruf des Stempels: privacy_review_stamp.ps1 $flags" -ForegroundColor Red
+        Write-Host "  [FAIL] Kein Pruefstempel fuer genau diesen Push. Skill /merge, Aufruf des Stempels: privacy_review_stamp.ps1 $flags" -ForegroundColor Red
     }
     if ($privacyOk -and $uncovered.Count -eq 0) { exit 0 }
     exit 1

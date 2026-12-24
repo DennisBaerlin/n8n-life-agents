@@ -1,10 +1,8 @@
 #Requires -Version 7.6
-# mark_variant.ps1 -- markiert ein Vorschau-Bild als Variante einer Wahl (Charta 1; Skill /build-ui §2): ein lila Band oben ueber dem
-# Bild ("VARIANTE A - <Text>", mit -Recommended dazu "EMPFOHLEN"), das Bild selbst bleibt ganz sichtbar darunter. Dazu ein
-# PNG-Textblock mit dem Buchstaben, den die Sperre .claude/hooks/enforce_preview_review.ps1 liest (scripts/lib/preview_review.ps1).
-# Ausgabe neben dem Bild als variante-<x>-<name>.png (Dateiname nennt die Variante); das Original bleibt. Danach ui-review und
-# Vorschau-Stempel neu: das markierte Bild ist ein neues Bild.
-# Nur Windows (System.Drawing). Test: scripts/dev/preview_review_stamp_test.ps1.
+# mark_variant.ps1 -- markiert ein Vorschau-Bild als Variante einer Wahl (Skill /clarify, preview.md): ein lila Band oben ueber dem
+# Bild ("VARIANTE A - <Text>", mit -Recommended dazu "EMPFOHLEN"), das Bild selbst bleibt ganz sichtbar darunter.
+# Ausgabe neben dem Bild als variante-<x>-<name>.png (Dateiname nennt die Variante); das Original bleibt.
+# Nur Windows (System.Drawing).
 # Usage:  .\scripts\dev\mark_variant.ps1 -Path .local\vorschau\<name>\karte.png -Variant A -Text 'Datum vorn' [-Recommended]
 # Exit 0 = geschrieben (Pfad in der Ausgabe); 1 = Fehler.
 param(
@@ -15,7 +13,6 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-. (Join-Path $PSScriptRoot '..\lib\preview_review.ps1')
 if (-not $IsWindows) { Write-Host 'mark_variant.ps1 braucht Windows (System.Drawing).' -ForegroundColor Red; exit 1 }
 if ($Path -notmatch '(?i)\.png$' -or -not (Test-Path -LiteralPath $Path)) { Write-Host "Kein PNG: $Path" -ForegroundColor Red; exit 1 }
 Add-Type -AssemblyName System.Drawing
@@ -51,6 +48,6 @@ try {
 
 $name = [System.IO.Path]::GetFileName($src) -replace '(?i)^variante-[a-h]-', ''
 $out = Join-Path (Split-Path $src -Parent) "variante-$($v.ToLowerInvariant())-$name"
-[System.IO.File]::WriteAllBytes($out, (Add-PreviewVariantChunk $ms.ToArray() $v))
+[System.IO.File]::WriteAllBytes($out, $ms.ToArray())
 Write-Host "Markiert als Variante ${v}: $out" -ForegroundColor Green
 exit 0

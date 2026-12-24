@@ -64,9 +64,8 @@ $rl = @(Get-RatchetRuleChanges 'x/CLAUDE.md' @('@@ -1,2 +1,2 @@', "-Satz  eins.`
 Assert 'Regel-Zeilen: Umstellen und Leerraum/CRLF zaehlen nicht' ($rl.Count -eq 0)
 Assert 'Regel-Zeilen: Binaerdatei als eine Zeile' ((@(Get-RatchetRuleChanges 'b.png' @('diff --git a/b.png b/b.png', 'Binary files a/b.png and b/b.png differ')) -join '|') -eq 'b.png binaer geaendert')
 Assert 'Regel-Dateien: CLAUDE.md jeder Ebene, Skills, Hooks, Sperren; Lints und prek-Konfig nicht' ((Test-RatchetRuleFile 'CLAUDE.md') -and (Test-RatchetRuleFile 'packages/x/CLAUDE.md') -and (Test-RatchetRuleFile '.claude/skills/a/SKILL.md') -and (Test-RatchetRuleFile '.claude/hooks/lib/x.ps1') -and (Test-RatchetRuleFile '.claude/settings.json') -and (Test-RatchetRuleFile 'scripts/lib/owner_machine.ps1') -and -not (Test-RatchetRuleFile 'scripts/privacy_lint.ps1') -and -not (Test-RatchetRuleFile '.pre-commit-config.yaml') -and -not (Test-RatchetRuleFile '.claude/settings.local.json'))  # lint-ignore: erfundene Pfade
-Assert 'Regel-Dateien: die Sperren-Probe zaehlt, ihr Test nicht' ((Test-RatchetRuleFile 'scripts/dev/hook_replay.ps1') -and -not (Test-RatchetRuleFile 'scripts/dev/hook_replay_test.ps1'))
 Assert 'Regel-Dateien: config/process.json zaehlt, andere config nicht' ((Test-RatchetRuleFile 'config/process.json') -and -not (Test-RatchetRuleFile 'config/standing-approvals.md') -and -not (Test-RatchetRuleFile 'x/config/process.json'))  # lint-ignore: erfundener Pfad
-Assert 'Regel-Dateien: aus docs/reference nur sessions.md und ui.md' ((Test-RatchetRuleFile 'docs/reference/sessions.md') -and (Test-RatchetRuleFile 'docs/reference/ui.md') -and -not (Test-RatchetRuleFile 'docs/reference/scripts.md') -and -not (Test-RatchetRuleFile 'docs/ui.md') -and -not (Test-RatchetRuleFile 'x/docs/reference/ui.md'))  # lint-ignore: erfundene Pfade
+Assert 'Regel-Dateien: aus docs/reference nur ui.md' ((Test-RatchetRuleFile 'docs/reference/ui.md') -and -not (Test-RatchetRuleFile 'docs/reference/scripts.md') -and -not (Test-RatchetRuleFile 'docs/ui.md') -and -not (Test-RatchetRuleFile 'x/docs/reference/ui.md'))  # lint-ignore: erfundene Pfade
 Assert 'Quellen einer Liste: nur ihr Lint' ((@(Get-RatchetLintSources 'scripts/build/privacy_lint_allowlist.json') -join ',') -eq 'scripts/privacy_lint.ps1,scripts/lib/privacy_lint_*.ps1' -and @(Get-RatchetLintSources 'tests/util/x_allowlist.json').Count -eq 0)  # lint-ignore: erfundener Pfad
 
 Write-Host '(2) Wegwerf-Repo: Grenzen sind ein Hinweis, keine Sperre'
@@ -172,8 +171,8 @@ try {
     Invoke-SandboxGit @('add', '.')
     $out = Invoke-Guard; Assert 'Lint und prek-Konfig: nein' ($LASTEXITCODE -eq 0 -and $out -match 'Regel-Dateien geaendert: nein')
     Invoke-SandboxGit @('reset', '-q', '--hard'); Remove-Item -Force (Join-Path $sandbox 'scripts/demo2_lint.ps1'), (Join-Path $sandbox '.pre-commit-config.yaml') -ErrorAction SilentlyContinue  # lint-ignore: erfundener Pfad im Wegwerf-Repo
-    # process.json, ein Skill und sessions.md werden gleich behandelt: Hinweis-Zeile ja, Exit 0.
-    foreach ($f in 'config/process.json', '.claude/skills/demo/SKILL.md', 'docs/reference/sessions.md') {
+    # process.json, ein Skill und ui.md werden gleich behandelt: Hinweis-Zeile ja, Exit 0.
+    foreach ($f in 'config/process.json', '.claude/skills/demo/SKILL.md', 'docs/reference/ui.md') {
         $p = Join-Path $sandbox $f
         $before = if (Test-Path -LiteralPath $p) { [System.IO.File]::ReadAllText($p) } else { '' }
         Write-SandboxFile $f ($before + "Neue Zeile in $f.`n")
@@ -183,7 +182,7 @@ try {
         Invoke-SandboxGit @('reset', '-q', '--hard'); if (-not $before) { Remove-Item -Force -LiteralPath $p -ErrorAction SilentlyContinue }
     }
     # Muster (git diff) und Pfadangaben (git log) meinen dieselben Dateien: je Eintrag der Liste ein Beispiel, dazu Gegenbeispiele.
-    $examples = @(foreach ($e in $script:RatchetRuleFiles) { $e.Replace('**/', 'tief/').Replace('/**', '/x/y.md') }) + @('docs/reference/andere.md', 'scripts/dev/hook_replay_test.ps1', 'config/andere.json', '.claude/settings.local.json')  # lint-ignore: erfundene Pfade
+    $examples = @(foreach ($e in $script:RatchetRuleFiles) { $e.Replace('**/', 'tief/').Replace('/**', '/x/y.md') }) + @('docs/reference/andere.md', 'config/andere.json', '.claude/settings.local.json')  # lint-ignore: erfundene Pfade
     foreach ($e in $examples) { Write-SandboxFile $e "x`n" }
     Invoke-SandboxGit (@('add', '-f', '--') + $examples); Invoke-SandboxGit @('commit', '-q', '-m', 'beispiele')
     $byPattern = @($examples | Where-Object { Test-RatchetRuleFile $_ })
@@ -207,10 +206,10 @@ try {
     $null = Invoke-Guard @('-Report', '-Base', 'HEAD~1')
     Assert 'Report ohne -Head: Exit 1' ($LASTEXITCODE -eq 1)
 
-    Write-Host '(2d) Nachschlagedateien mit Regeln: sessions.md und ui.md zaehlen, der Rest von docs/reference nicht'
-    foreach ($n in 'sessions', 'ui', 'andere') { Write-SandboxFile "docs/reference/$n.md" "Alter Satz $n.`n" }  # lint-ignore: erfundener Pfad im Wegwerf-Repo
+    Write-Host '(2d) Nachschlagedateien mit Regeln: ui.md zaehlt, der Rest von docs/reference nicht'
+    foreach ($n in 'ui', 'andere') { Write-SandboxFile "docs/reference/$n.md" "Alter Satz $n.`n" }  # lint-ignore: erfundener Pfad im Wegwerf-Repo
     Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', 'nachschlagen')
-    foreach ($n in 'sessions', 'ui', 'andere') {
+    foreach ($n in 'ui', 'andere') {
         # Je Commit nur diese eine Datei: -Report findet ihn nur, wenn sie auch in den Pfadangaben fuer git log steht.
         Write-SandboxFile "docs/reference/$n.md" "Neuer Satz $n.`n"  # lint-ignore: erfundener Pfad im Wegwerf-Repo
         Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', $n)

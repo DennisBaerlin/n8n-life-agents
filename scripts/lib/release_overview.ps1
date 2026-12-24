@@ -1,7 +1,7 @@
 #Requires -Version 7.6
 # release_overview.ps1 -- Urteile des Jobs overview in .github/workflows/version.yml, getrennt von git und Netz, damit
 # scripts/dev/release_overview_test.ps1 sie an erfundenen Laeufen prueft. Aufruf: scripts/release_overview.ps1. Dot-sourcen.
-# Die Meldungen liest der Owner auf der Lauf-Seite (Charta 1): Deutsch mit Umlauten, die Zusammenfassung nimmt er per Text-Vorschau ab.
+# Die Meldungen liest der Owner auf der Lauf-Seite: Deutsch mit Umlauten, die Zusammenfassung nimmt er per Text-Vorschau ab.
 . (Join-Path $PSScriptRoot 'ci_wait.ps1')
 . (Join-Path $PSScriptRoot 'release_tag.ps1')
 
@@ -31,14 +31,14 @@ function Get-ReleaseStateProblems([string]$Version, [string]$Sha, [string]$Head,
 function Get-ReleaseVerdictWord([string]$Verdict) {
     switch ($Verdict) {
         'green' { 'grün' } 'red' { 'rot' } 'pending' { 'läuft noch' }
-        'skipped' { 'nur Teil-Lauf, zählt nicht' } default { 'noch nicht gestartet (startet die Leitung)' }
+        'skipped' { 'nur Teil-Lauf, zählt nicht' } default { 'noch nicht gestartet (startet Claude)' }
     }
 }
 $script:ReleaseCheckLabel = @{ 'ci' = 'Grundprüfungen'; 'free-gates' = 'Tests im Testsystem'; 'genericity' = 'Frische Installation' }
 
 # Get-ReleaseRunRows -Runs -Sha -Tree -FetchJobs -> @{ Rows; Problems }. Je Workflow der festen Liste eine Zeile mit dem Urteil aus
 # Get-ReleaseVerdicts (ci_wait.ps1, dieselbe Rechnung wie release_ready.ps1) und dem Lauf, der es traegt. Jedes Urteil ausser green ist
-# ein Problem, auch ein fehlender voller Lauf (die Leitung startet ihn mit scripts/dev/workflow_run.ps1).
+# ein Problem, auch ein fehlender voller Lauf (Claude startet ihn mit scripts/dev/workflow_run.ps1).
 function Get-ReleaseRunRows([object[]]$Runs, [string]$Sha, [string]$Tree, [scriptblock]$FetchJobs) {
     $rows = @(); $problems = @()
     $verdicts = Get-ReleaseVerdicts $Runs $Sha $Tree $FetchJobs
@@ -136,13 +136,13 @@ function Read-PaidRunRecord([string]$Path) {
     return @{ State = 'ok'; Record = $r }
 }
 
-# Format-PaidRunSection -> Abschnitt der Zusammenfassung zu den bezahlten Tests. Er sperrt nichts: Die Angabe kommt vom Rechner der
-# Leitung, bei Luecke entscheidet der Owner.
+# Format-PaidRunSection -> Abschnitt der Zusammenfassung zu den bezahlten Tests. Er sperrt nichts: Die Angabe kommt vom
+# Rechner, auf dem Claude arbeitet; bei Luecke entscheidet der Owner.
 function Format-PaidRunSection($Read, [string]$Version) {
     if ($Read.State -ne 'ok') {
         $why = if ($Read.State -eq 'missing') { 'fehlt die Angabe' } else { 'ist die Angabe nicht lesbar' }
         return "**Bezahlte Tests:** Diesmal $why, wann die Tests mit echter KI zuletzt liefen. An der Freigabe ändert das nichts; " +
-            'willst du die Angabe vorher sehen, bitte die Leitung, sie nachzutragen.'
+            'willst du die Angabe vorher sehen, bitte Claude, sie nachzutragen.'
     }
     $out = @('**Bezahlte Tests:** Die Tabelle zeigt, wann jeder Test mit echter KI zuletzt lief, nicht, ob er bestanden hat. Sie hält die Freigabe nicht auf.', '',
         "Das ist eine Angabe vom Rechner, kein Nachweis von GitHub: Die Tage hat der Rechner notiert, auf dem die Tests liefen (Stand dieser Liste: $($Read.Record.recorded)). " +
@@ -173,7 +173,7 @@ function Format-ReleaseOverview([string]$Version, [string]$Sha, [object[]]$Rows,
     $runProblems = @($Rows | Where-Object { $_.Verdict -ne 'green' } | ForEach-Object { "Prüfung $($_.Workflow): $($_.Word)" })
     $other = @($Problems | Where-Object { $_ -notin $runProblems })
     if ($Problems.Count) {
-        $out = @("**Version $Version kann noch nicht freigegeben werden:** Es gibt diesmal nichts zu klicken, die Leitung meldet sich, sobald die Punkte unten erledigt sind, und startet den Lauf neu.",
+        $out = @("**Version $Version kann noch nicht freigegeben werden:** Es gibt diesmal nichts zu klicken, Claude meldet sich, sobald die Punkte unten erledigt sind, und startet den Lauf neu.",
             '', '**Was fehlt:**', '') + @($other | ForEach-Object { "- $_" })
         if ($runProblems.Count) {
             $byWord = @($Rows | Where-Object { $_.Verdict -ne 'green' } | Group-Object Word | ForEach-Object { "$($_.Count) $($_.Name)" })

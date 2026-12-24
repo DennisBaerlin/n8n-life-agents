@@ -8,7 +8,7 @@
 # packages/core/build/cards/examples/, solange keine DB-Funktion den Auslauf liefert.
 # Die Test-DB hat keinen Textkatalog: die Texte (ui) kommen aus packages/*/locales/<lang>.json, in derselben Form wie
 # agent.fn_ui_texts_for sie liefert. Ergebnis: .local/ui_review/cards/vergleich.html (Bilder eingebettet; Seitenrumpf ohne
-# html/head/body, Form einer privaten Artefakt-Seite fuers Handy) und die PNG daneben (fuer ui-review).
+# html/head/body, Form einer privaten Artefakt-Seite fuers Handy) und die PNG daneben (fuer den Pruefer).
 # Voraussetzungen: Docker; Test-DB laeuft (scripts/db_test.ps1 bzw. bootstrap_test_db.ps1, eigene $env:DBTEST_CONTAINER/
 # $env:DBTEST_PG_PORT); psql wie db_apply.ps1; gebauter Workflow (packages/core/workflows/*-agent.tool_show_list.json).
 #   .\scripts\dev\card_preview.ps1 [-Lang de]

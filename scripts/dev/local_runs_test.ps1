@@ -27,7 +27,7 @@ try {
     Check 'Meldung nennt den Befehl fuer das Fenster auf eigener Zeile' ($m -match '(?m)^\s*\.\\scripts\\grant_owner_window\.ps1\s*$') $m
     Check 'Meldung nennt den Ort des Befehls und wer neu startet' ($m -match 'im Haupt-Ordner des Repos' -and $m -match 'startet die Session den Lauf neu') $m
     Check 'Meldung sagt, dass die Variable nichts mehr freigibt' ($m -match 'LIFEAGENTS_LOCAL_FULL gibt nichts mehr frei') $m
-    Check 'Weg ueber GitHub als Hinweis an die Session' ($m -match '(?m)^Fuer die Session: Ohne Fenster pusht die Leitung' -and $m -match 'workflow_run\.ps1 -Workflow free-gates') $m
+    Check 'Weg ueber GitHub als Hinweis an die Session' ($m -match '(?m)^Fuer die Session: Ohne Fenster pusht Claude' -and $m -match 'workflow_run\.ps1 -Workflow free-gates') $m
     Check 'Meldung nennt, was ohne Fenster erlaubt bleibt' ($m -match 'db_test\.ps1 -Filter' -and $m -match 'Commit-Haken') $m
     Check 'Meldung ist ASCII (Aufrufer stellen UTF-8 erst danach)' ($m -notmatch '[^\x00-\x7F]') $m
     Check 'Teil fuer den Owner steht fuer sich: Leerzeile nach dem Befehl, dann der Absatz an die Session' ($m -match '(?m)^\s*\.\\scripts\\grant_owner_window\.ps1\n\nFuer die Session:') $m
@@ -83,7 +83,7 @@ $dbText = [System.IO.File]::ReadAllText((Join-Path $repo 'scripts/db_test.ps1'))
 Check 'Gegenfall: Kopie von db_test.ps1 ohne die Sperr-Zeile ist rot' ((Get-FullRunGuardFinding ($dbText -replace '(?m)^.*Assert-LocalFullRunAllowed -What.*$', '')) -match 'nicht') ''
 Check 'Gegenfall: Docker-Schritt vor der Sperre ist rot' ((Get-FullRunGuardFinding "docker ps`nAssert-LocalFullRunAllowed -What 'x'`n") -match 'vor der Sperre') ''
 Check 'Gegenfall: Erwaehnung in einem Kommentar zaehlt nicht' ((Get-FullRunGuardFinding "# docker ps`nAssert-LocalFullRunAllowed -What 'x'`n") -eq '') ''
-# Jede getrackte Skript-Datei einmal gelesen: Der Haken laeuft bei jedem Skript-Commit, die Lesezeit zaehlt (Charta 17).
+# Jede getrackte Skript-Datei einmal gelesen: Der Haken laeuft bei jedem Skript-Commit, die Lesezeit zaehlt.
 $scripts = @(git -C $repo ls-files '*.ps1' '*.sh')
 $texts = @{}
 foreach ($s in $scripts) { $texts[$s] = [System.IO.File]::ReadAllText((Join-Path $repo $s)) }

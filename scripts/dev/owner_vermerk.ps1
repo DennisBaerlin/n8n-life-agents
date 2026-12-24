@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# owner_vermerk.ps1 -- die Leitung haelt ein Owner-Wort als Vermerk fest (Mechanik und Ablage: scripts/lib/owner_vermerk.ps1).
+# owner_vermerk.ps1 -- haelt ein Owner-Wort als Vermerk fest (Mechanik und Ablage: scripts/lib/owner_vermerk.ps1).
 # Nur nach einem Owner-Wort im Chat aufrufen; der Wortlaut wird woertlich uebernommen, ohne ihn gibt es keinen Vermerk.
 #
 # Usage:  .\scripts\dev\owner_vermerk.ps1 -Art push -Ref main -Wortlaut 'main pushen'
@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\owner_vermerk.ps1')
-. (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+. (Join-Path $PSScriptRoot '..\lib\owner_machine.ps1')
 $why = if ($Session -and "$Session" -cne "$env:CLAUDE_CODE_HOST_SESSION_ID") { Get-TestOnlySwitchReason -Switch Session -MainRoot $MainRoot -ScriptRoot $PSScriptRoot -Instead 'Die eigene Kennung kommt aus der Umgebung (CLAUDE_CODE_HOST_SESSION_ID).' }
 if ($why) { [Console]::Error.WriteLine($why); exit 2 }
 

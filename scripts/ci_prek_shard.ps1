@@ -49,47 +49,45 @@ if ($Fingerprint) {
 # die Verteilung: eine falsche Zahl macht die Teile ungleich, nie unvollstaendig. Die echte Dauer meldet job-budget.
 # Quelle von ps-lint (179) und privacy-lint-test (212): ci-Laeufe 50347365841, 50347384499, 50347391283 am Stand 12158e11d95a (163/179/241 s und 187/212/241 s).
 # Quelle von approval-request-test (101): ci-Laeufe 50373654158, 50375256694, 50375268110, 50379049614 an drei Staenden (121/104/69/99 s, Median 101,5 abgerundet), die Testdatei in allen unveraendert.
-# Quelle von sprint-collect-test (3): geschaetzt, noch kein ci-Lauf; lokal 5,2 s (drei Laeufe) gegen 334 s fuer sprint-merge-test (Gewicht 144) auf derselben Maschine, 5,2 * 144 / 334 = 2,2, aufgerundet.
 # Jeder Haken, der einen Test startet (entry: *_test.ps1), steht hier, ausser den Haken aus $Elsewhere (eigener Job): ohne Eintrag zaehlt er 2 und die Verteilung sieht ihn nicht, darum
 # ist der Selbsttest ci_prek_shard_test dann rot.
 $Weight = @{
     'privacy-review-hook-test' = 258; 'privacy-lint-test' = 212; 'privacy-review-stamp-test' = 143
     'ratchet-guard-test' = 146; 'ps-lint' = 179; 'ui-text-review-stamp-test' = 140
-    'sprint-evidence-test' = 109; 'sprint-evidence-test-plan' = 113; 'sprint-evidence-test-list' = 110; 'sprint-evidence-test-prior-round' = 112
-    'workflow-drift-test' = 160; 'sprint-end-cleanup-test' = 122; 'lage-test' = 154; 'process-test' = 145
-    'sprint-merge-test' = 144; 'main-push-guard-test' = 142; 'worktree-audit-test' = 104; 'guard-gate-test' = 81
-    'sprint-start-test' = 118; 'owner-window-hook-test' = 117; 'release-pin-guard-test' = 116
-    'ci-suite-paths-lint-test' = 96; 'lead-guard-hook-test' = 111; 'shellcheck' = 2; 'hook-path-lint' = 93
-    'wait-bound-hook-test' = 98; 'ps-edition-lint-test' = 63; 'app-window-hook-test' = 93; 'push-branch-test' = 93
-    'pr-merge-test' = 83; 'approval-request-test' = 101; 'hook-replay-test' = 117; 'review-form-check-test' = 123; 'ci-images-test' = 64
-    'watch-bounded-test' = 66; 'journal-test' = 54; 'preview-review-stamp-test' = 35; 'rule-changes-test' = 47
-    'sprint-end-numbers-test' = 47; 'sqlfluff-lint' = 57; 'hook-filter-lint-test' = 54; 'capabilities-catalog' = 43
+    'workflow-drift-test' = 160; 'process-test' = 145
+    'main-push-guard-test' = 142; 'guard-gate-test' = 81
+    'owner-window-hook-test' = 117; 'release-pin-guard-test' = 116
+    'ci-suite-paths-lint-test' = 96; 'no-push-hook-test' = 80; 'shellcheck' = 2; 'hook-path-lint' = 93
+    'ps-edition-lint-test' = 63; 'app-window-hook-test' = 93; 'push-branch-test' = 93
+    'pr-merge-test' = 83; 'approval-request-test' = 101; 'ci-images-test' = 64
+    'bounded-process-test' = 40; 'rule-changes-test' = 47
+    'sqlfluff-lint' = 57; 'hook-filter-lint-test' = 54; 'capabilities-catalog' = 43
     'live-update-test' = 45; 'config-fallback-lint-test' = 38; 'ci-download-lint-test' = 45; 'layout-lint' = 24
     'size-lint-test' = 39; 'substrate-reservation-test' = 65; 'account-label-lint-test' = 38
-    'rule-guards-test' = 24; 'workflow-run-test' = 40; 'run-watched-test' = 31; 'standin-lint-test' = 27
-    'routine-check-test' = 31; 'session-hook-test' = 29; 'session-status-hook-test' = 23; 'workflow-lint' = 27
+    'rule-guards-test' = 24; 'workflow-run-test' = 40; 'standin-lint-test' = 27
+    'session-hook-test' = 29; 'workflow-lint' = 27
     'owner-rules-hook-test' = 33; 'skill-ref-lint-test' = 46; 'privacy-lint' = 6; 'contract-lint' = 28
-    'sprint-end-archive-test' = 28; 'threshold-literal-lint-test' = 35; 'app-window-commit-guard-test' = 25
+    'threshold-literal-lint-test' = 35; 'app-window-commit-guard-test' = 25
     'core-literal-lint' = 19; 'git-sandbox-test' = 21; 'secret-stdin-lint-test' = 25
     'installer-shell-lint-test' = 21; 'locale-lint' = 20; 'ui-literal-lint-test' = 22; 'case-abort-test' = 23
-    'post-merge-regenerate-test' = 19; 'answer-guard-test' = 27; 'test-stack-test' = 27
+    'post-merge-regenerate-test' = 19; 'test-stack-test' = 27
     'backup-migration-lint-test' = 14; 'ci-tempo-lint-test' = 21; 'ps-glue-lint-test' = 15; 'dbtest-reuse-test' = 17
     'container-lock-test' = 15; 'pre-push-check-test' = 30; 'release-images-test' = 15; 'ui-literal-lint' = 16
     'desktop-paths-lint-test' = 17; 'inline-allowlist-lint-test' = 18; 'secret-stdin-lint' = 12
-    'release-notes-check-test' = 27; 'ps-glue-lint' = 11; 'sprint-end-compare-test' = 11; 'ci-suite-paths-lint' = 15
+    'release-notes-check-test' = 27; 'ps-glue-lint' = 11; 'ci-suite-paths-lint' = 15
     'comment-lint-test' = 16; 'commit-checked-test' = 11; 'mock-lint' = 7; 'next-step-marker-test' = 9
-    'account-label-lint' = 5; 'docker-volume-cleanup-test' = 19; 'gate-wiring-lint-test' = 15; 'sprint-collect-test' = 3
-    'release-text-test' = 9; 'run-free-gates-filter-test' = 6; 'sprint-approval-test' = 11
+    'account-label-lint' = 5; 'docker-volume-cleanup-test' = 19; 'gate-wiring-lint-test' = 15
+    'release-text-test' = 9; 'run-free-gates-filter-test' = 6
     'threshold-literal-lint' = 6; 'ci-wait-test' = 12; 'cron-toggle-lint-test' = 8; 'github-public-test' = 10
     'hook-filter-lint' = 11; 'pwsh-traps-test' = 13; 'reset-dev-guard-test' = 8; 'secret-stdin-test' = 10
-    'size-lint' = 7; 'sprint-end-data-test' = 8; 'sprint-way-test' = 9; 'derived-input-lint-test' = 10
+    'size-lint' = 7; 'derived-input-lint-test' = 10
     'doc-lint' = 7; 'inline-allowlist-lint' = 4; 'installer-shell-lint' = 2; 'prop-test-lint-test' = 7
     'ci-download-lint' = 6; 'ci-prek-shard-test' = 12; 'comment-lint' = 2; 'lint-git-fail-test' = 15
-    'session-watch-test' = 6; 'date-placeholder-test' = 11; 'prop-test-lint' = 7; 'role-test-lint' = 4
+    'date-placeholder-test' = 11; 'prop-test-lint' = 7; 'role-test-lint' = 4
     'skill-ref-lint' = 2; 'config-catalog' = 5; 'config-fallback-lint' = 6; 'hook-path-lint-first' = 5
-    'layout-lint-test' = 7; 'lead-handover-guard-test' = 7; 'stop-test-containers-test' = 5
+    'layout-lint-test' = 7; 'stop-test-containers-test' = 5
     'test-filter-hit-test' = 8; 'docker-cleanup-test' = 3; 'local-runs-test' = 7; 'markdownlint-cli2' = 4
-    'n8ntest-state-file-test' = 8; 'seed-reconcile-lint-test' = 4; 'session-role-test' = 6; 'ci-hub-lint' = 8
+    'n8ntest-state-file-test' = 8; 'seed-reconcile-lint-test' = 4; 'ci-hub-lint' = 8
     'cron-toggle-lint' = 4; 'names-test' = 4; 'ps-edition-lint' = 9; 'ui-token-lint' = 7
     # Ab hier: kleine Haken (kleine Gewichte), je Haken nur grob angesetzt; sie stehen hier, weil der Selbsttest ci_prek_shard_test es verlangt.
     'config-test' = 4; 'role-gap-lint-test' = 2; 'paid-guard-test' = 3; 'version-pin-lint-test' = 3
@@ -100,7 +98,7 @@ $Weight = @{
     'test-capacity-test' = 2; 'db-test-full-run-test' = 2; 'n8n-workflows-test' = 2; 'gate-timing-test' = 3
     'ci-download-test' = 2; 'live-read-test' = 2; 'probe-window-test' = 2; 'docker-volume-static' = 2
     'devenv-test' = 2; 'release-tag-test' = 6; 'js-json-escape-test' = 3; 'gen-config-catalog-test' = 7
-    'shellcheck-full-test' = 3; 'auslastung-test' = 4; 'release-ready-test' = 6; 'release-overview-test' = 16
+    'shellcheck-full-test' = 3; 'release-ready-test' = 6; 'release-overview-test' = 16
 }
 if ($Weights) { $Weight | ConvertTo-Json -Compress; exit 0 }
 if ($Shard -notmatch '^([1-9][0-9]*)/([1-9][0-9]*)$' -or [int]$Matches[1] -gt [int]$Matches[2]) { throw "Shard '$Shard' ungueltig (k/n mit 1 <= k <= n)." }

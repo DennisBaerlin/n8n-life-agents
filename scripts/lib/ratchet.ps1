@@ -98,12 +98,12 @@ function Get-RatchetRemovedCode([string[]]$DiffLines) {
     }
     return ($out -join "`n")
 }
-# Regel-Dateien: jede CLAUDE.md, Regeln, Skills, Agenten, Sperren samt Verdrahtung und Probe, config/process.json, aus docs/reference
-# nur sessions.md und ui.md. Lints, Tests und .pre-commit-config.yaml nicht. Eng statt der ganzen Zone (deckt die Liste: process_test),
+# Regel-Dateien: jede CLAUDE.md, Regeln, Skills, Agenten, Sperren samt Verdrahtung, config/process.json, aus docs/reference
+# nur ui.md. Lints, Tests und .pre-commit-config.yaml nicht. Eng statt der ganzen Zone (deckt die Liste: process_test),
 # damit -Report nicht fast jedes Paket meldet. git-glob; daraus Muster (git diff --name-only) und Pfadangaben (git log).
 $script:RatchetRuleFiles = @('**/CLAUDE.md', '.claude/rules/**', '.claude/skills/**', '.claude/agents/**', '.claude/hooks/**',
-    '.claude/settings.json', 'config/process.json', 'docs/reference/sessions.md', 'docs/reference/ui.md',
-    'scripts/ratchet_guard.ps1', 'scripts/install_git_hooks.ps1', 'scripts/dev/hook_replay.ps1', 'scripts/lib/rule_guards.ps1',
+    '.claude/settings.json', 'config/process.json', 'docs/reference/ui.md',
+    'scripts/ratchet_guard.ps1', 'scripts/install_git_hooks.ps1', 'scripts/lib/rule_guards.ps1',
     'scripts/lib/ratchet.ps1', 'scripts/lib/owner_vermerk.ps1', 'scripts/lib/owner_machine.ps1')
 $script:RatchetRulePattern = '^(' + ((@($script:RatchetRuleFiles | ForEach-Object {
                 [regex]::Escape($_).Replace('\*\*/', '(.*/)?').Replace('/\*\*', '/.*') })) -join '|') + ')$'

@@ -9,7 +9,7 @@
 # eine neue Datei nur, wenn jeder ihrer Eintraege so umzieht (Leser: scripts/lib/lint_allowlist.ps1).
 # Regel-Dateien (jede CLAUDE.md, .claude/rules, Skills, Agenten, Sperren; Liste in scripts/lib/ratchet.ps1): jede neue, geaenderte oder
 # geloeschte Zeile; Leerzeilen, Leerraum und Umstellen innerhalb einer Datei zaehlen nicht.
-# Jeder Lauf nennt "Regel-Dateien geaendert: ja/nein" (Zeile fuer den Anfrage-Text, docs/reference/sessions.md Release-Ablauf 3).
+# Jeder Lauf nennt "Regel-Dateien geaendert: ja/nein" (Zeile fuer den Anfrage-Text, Skill /merge).
 # -Outgoing prueft jeden Commit, den das Remote noch nicht kennt, einzeln gegen seine Eltern (auch cherry-pick, rebase, Fast-Forward).
 # Ein Merge (auch als laufender Merge) wird gegen alle Eltern geprueft, seine eingehenden Commits einzeln: Regel bei Get-MergeFindings.
 #

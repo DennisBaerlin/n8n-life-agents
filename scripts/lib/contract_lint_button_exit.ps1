@@ -121,7 +121,7 @@ if (@($ga).Count -ne 2) { $errors.Add("KNOPF-AUSGANG: Selbst-Assert der Eindeuti
 
 # Spezifische Knopf-Texte (Owner-Entscheid, Regel docs/reference/ui.md *Knopf-Text*): ein Knopf sagt, was man bekommt oder was
 # passiert, nie nur "Weiter", "OK" oder "Was jetzt?". Deterministisch geprueft wird eine Sperrliste allgemeiner Texte (de/en,
-# ohne Emoji/Satzzeichen, Gross-/Kleinschreibung egal); ko und neue allgemeine Formulierungen liest der ui-review-Pruefer.
+# ohne Emoji/Satzzeichen, Gross-/Kleinschreibung egal); ko und neue allgemeine Formulierungen liest der Agent reviewer.
 # Ausnahmen nur mit Grund je Key (der Text um den Knopf nennt die Handlung).
 $beGeneric = @{
     de = @('was jetzt', 'was nun', 'was kann ich tun', 'was mache ich damit', 'was ist jetzt zu tun', 'mehr', 'details', 'ok', 'okay',
@@ -180,7 +180,7 @@ if ((@($gg) -join ',') -ne "a.btn_x ('Was jetzt?'),b.btn_y ('✅ Weiter')") { $e
 
 # Nichts doppelt nach einem Tipp (Owner-Grundsatz, docs/reference/packages.md *Knopf-Ausgang*): die Bestaetigung des Tipps steht
 # als Zeile unter der getippten Nachricht (edit.append bzw. Vergangenheitsform); eine neue Nachricht danach bringt nur Neues.
-# Eine neue Nachricht mit Knopf beginnt mit dem Neuen und wiederholt die Zeile nicht (liest der ui-review).
+# Eine neue Nachricht mit Knopf beginnt mit dem Neuen und wiederholt die Zeile nicht (liest der Agent reviewer).
 # Deterministisch: jede reply eines Handlers ($beFns) traegt Knoepfe ('buttons') oder ihr Text-Key steht mit Grund in $beReplyOk;
 # jeder Telegram-Send der festen Orchestrator-Arme (orchestrator/callbacks.ps1) steht mit Grund in $beFixedSendOk. Nicht erkannt:
 # eine reply, die erst in einer Variable entsteht (dafuer der DB-Test des Handlers), und ob ein Knopf-Text die Tatsache wiederholt.

@@ -9,12 +9,11 @@
 # $ShellGuards nennt die Dateien mit Endung: hook_path_lint (C) zaehlt einen Waechter dadurch als eingetragen,
 # scripts/lib/hook_runner.ps1 liest die Liste fuer die Hook-Tests.
 # Reihenfolge: enforce_no_push zuerst (billig, sperrt bei liegender Push-Sperre ohne den teuren Stempel-Check), dann die
-# Charta-Sperren (enforce_owner_rules, reiner Textabgleich bis auf Merge/Push), die Wach-Sperre (enforce_wait_bound, nur Leitung und
-# nur run_in_background, sonst sofort frei), die beiden
+# Sperren aus rule_guards (enforce_owner_rules, reiner Textabgleich bis auf Merge/Push), die beiden
 # Fenster-Waechter zuletzt (ihre Bibliothek loescht beim Laden GIT_* aus der Prozess-Umgebung).
 # Test: scripts/dev/guard_gate_test.ps1. ASCII-only + Compact-JSON (stdout laeuft in der OEM-Codepage).
 param([string]$Mode = 'shell')
-$ShellGuards = @('enforce_no_push.ps1', 'enforce_owner_rules.ps1', 'enforce_wait_bound.ps1', 'dev_cycle_guard.ps1', 'enforce_owner_window.ps1', 'enforce_app_window.ps1')
+$ShellGuards = @('enforce_no_push.ps1', 'enforce_owner_rules.ps1', 'dev_cycle_guard.ps1', 'enforce_owner_window.ps1', 'enforce_app_window.ps1')
 # Ausdruecklich UTF-8: [Console]::In nimmt unter Git-Bash die OEM-Codepage, Umlaute in tool_input kaemen verstuemmelt an.
 $inp = [System.IO.StreamReader]::new([Console]::OpenStandardInput(), [System.Text.UTF8Encoding]::new($false)).ReadToEnd()
 $guards = if ($Mode -eq 'edit') { @('dev_cycle_guard.ps1', 'enforce_app_window.ps1') } else { $ShellGuards }
@@ -28,7 +27,7 @@ $hooks = Split-Path $PSScriptRoot -Parent
 $first = ''
 foreach ($g in $guards) {
   $path = Join-Path $hooks $g
-  if (-not (Test-Path -LiteralPath $path)) { Write-Deny "Waechter .claude/hooks/$g fehlt; ohne Pruefung keine Freigabe. Der Leitung melden, nicht umgehen." }
+  if (-not (Test-Path -LiteralPath $path)) { Write-Deny "Waechter .claude/hooks/$g fehlt; ohne Pruefung keine Freigabe. Dem Owner melden, nicht umgehen." }
   $buf = New-Object System.IO.StringWriter
   $res = ''; $err = ''
   $global:LASTEXITCODE = 0
@@ -40,8 +39,8 @@ foreach ($g in $guards) {
   $code = $LASTEXITCODE
   $text = ($buf.ToString() + $res).Trim()
   if ($text -match '"permissionDecision"\s*:\s*"deny"') { $stdout.Write($text); exit 0 }
-  if ($err) { Write-Deny "Waechter $g ist abgestuerzt ($err); ohne Pruefung keine Freigabe. Der Leitung melden, nicht umgehen." }
-  if ($code -ne 0) { Write-Deny "Waechter $g endete mit Exit $code; ohne Pruefung keine Freigabe. Der Leitung melden, nicht umgehen." }
+  if ($err) { Write-Deny "Waechter $g ist abgestuerzt ($err); ohne Pruefung keine Freigabe. Dem Owner melden, nicht umgehen." }
+  if ($code -ne 0) { Write-Deny "Waechter $g endete mit Exit $code; ohne Pruefung keine Freigabe. Dem Owner melden, nicht umgehen." }
   if ($text -and -not $first) { $first = $text }
 }
 if ($first) { $stdout.Write($first) } else { $stdout.Write('{}') }

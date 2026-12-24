@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # pwsh_traps_test.ps1 -- die Fallen, die es nur unter pwsh gibt: je Falle ein Nachstellen (wird es gruen statt rot, hat pwsh
 # sein Verhalten geaendert und der Umweg darf weg) und der Nachweis, dass der Helfer des Repos sie abfaengt.
-#   (1) ConvertFrom-Json macht aus ISO-Zeiten DateTime; als Text ist das kulturabhaengig -> ConvertTo-GateUtc, ConvertTo-WatchTime.
+#   (1) ConvertFrom-Json macht aus ISO-Zeiten DateTime; als Text ist das kulturabhaengig -> ConvertTo-GateUtc.
 #   (2) [Environment]::SetEnvironmentVariable(name, $null) legt eine leere Variable an (aus $null wird ''), ein Kindprozess sieht
 #       sie -> Clear-GitEnvironment loescht per Set-Item.
 #   (3) Native Argumente: an ein Programm (.exe) gehen leere und Anfuehrungszeichen-Argumente unveraendert, ein mit
@@ -14,12 +14,11 @@
 #   (5) Native stderr bricht unter $ErrorActionPreference='Stop' nie ab (2>&1, 2>$null, ohne Umleitung): Invoke-Native und jedes
 #       'Continue' um native Aufrufe sind unnoetig.
 #   (6) Kulturabhaengige Vergleiche: String-StartsWith/IndexOf mit dem BOM-Zeichen, Sort-Object, Hashtable-Reihenfolge.
-#   (7) [math]::Max(0, <Kommazahl>) waehlt Max(int,int) und rundet die Kommazahl -> 0.0 als Untergrenze (scripts/lib/auslastung.ps1).
+#   (7) [math]::Max(0, <Kommazahl>) waehlt Max(int,int) und rundet die Kommazahl -> 0.0 als Untergrenze.
 # Aufruf: .\scripts\dev\pwsh_traps_test.ps1     Exit-Code = Anzahl roter Faelle. Nur Windows, kein Docker, kein Netz.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 . (Join-Path $PSScriptRoot '..\lib\gate_timing.ps1')
-. (Join-Path $PSScriptRoot '..\lib\session_watch.ps1')
 . (Join-Path $PSScriptRoot '..\lib\git_sandbox.ps1')
 . (Join-Path $PSScriptRoot '..\lib\native_process.ps1')
 . (Join-Path $PSScriptRoot '..\lib\test_common.ps1')
@@ -44,7 +43,6 @@ try {
     foreach ($v in @($parsed, $iso)) {
         $kind = $v.GetType().Name
         Check "ConvertTo-GateUtc ($kind) = 10:00 UTC" ((ConvertTo-GateUtc $v) -eq $want) "($(ConvertTo-GateUtc $v))"
-        Check "ConvertTo-WatchTime ($kind) = 10:00 UTC" ((ConvertTo-WatchTime $v) -eq $want) "($(ConvertTo-WatchTime $v))"
     }
 
     Write-Host '(2) Umgebungsvariable loeschen'

@@ -1,4 +1,4 @@
-# Neue Version nach einem Klick des Owners. Die Leitung startet den Lauf auf main (scripts/dev/workflow_run.ps1 -Workflow version
+# Neue Version nach einem Klick des Owners. Claude startet den Lauf auf main (scripts/dev/workflow_run.ps1 -Workflow version
 # -Field version=<tag>,prerelease=<true|false>); der Job overview zeigt auf der Lauf-Seite, welche Pflicht-Laeufe auf genau
 # diesem Stand wann gruen waren. Danach haelt die Umgebung release (Owner-Freigabe, nur Zweig main) den Job freigabe an, bis der Owner
 # "Review deployments" -> "Approve and deploy" klickt. Erst dann baut GitHub das master-Abbild, traegt den Pin ein und legt Verweis-Commit

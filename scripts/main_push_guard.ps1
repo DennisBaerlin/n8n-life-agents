@@ -3,7 +3,7 @@
 # (ci, free-gates, genericity), den dieser Push auf main ausloesen wuerde (Pfad-Filter aus .github/workflows/<name>.yml).
 # Gruen wird ein Stand ueber den Integrations-Branch: die Laeufe seiner Anfrage nach main, oder von Hand
 # scripts/dev/workflow_run.ps1 -Workflow <name> -Ref <branch> (ohne Suiten-Auswahl: ein Handstart mit Auswahl zaehlt nie), warten mit
-# scripts/check_ci_status.ps1 -Wait. Regel: Skill /sprint-lead Abschnitt 3.
+# scripts/check_ci_status.ps1 -Wait. Regel: Skill /merge.
 # Nur ein voller Lauf zaehlt (ein Lauf mit uebersprungenem Pruef-Teil nicht, Select-CiFullRun in scripts/lib/ci_wait.ps1).
 # Aufrufer: .claude/hooks/dev_cycle_guard.ps1 (git push). Gilt nur auf der Owner-Maschine und nur fuer ein GitHub-Remote;
 # ein Push des Owners im Terminal laeuft nicht durch den Hook.
@@ -37,7 +37,6 @@ if (-not $DestRef) { $DestRef = if ($env:PRE_COMMIT_REMOTE_BRANCH) { $env:PRE_CO
 if (-not $RunsFile) { $RunsFile = $env:MAIN_PUSH_GUARD_RUNS_FILE }
 # Das Skript liegt im geprueften Repo selbst (der Test kopiert es in ein Wegwerf-Repo): darum ohne -ScriptRoot. Vor jedem
 # fruehen Ausstieg, damit eine Lauf-Datei auch auf einem Weg ohne main-Push nie still durchgeht.
-. (Join-Path $PSScriptRoot 'lib\session_role.ps1')
 $why = if ($RunsFile) { Get-TestOnlySwitchReason -Switch RunsFile -MainRoot (Split-Path $PSScriptRoot -Parent) -OwnRepo -Instead 'Die Laeufe kommen von GitHub (auch MAIN_PUSH_GUARD_RUNS_FILE zaehlt als Lauf-Datei).' }
 if ($why) { Write-Host "  [FAIL] $why" -ForegroundColor Red; exit 2 }
 
@@ -74,5 +73,5 @@ $problems = @(Get-MainPushProblems $required (Get-Runs $tip) $tip $fetchJobs)
 if ($problems.Count -eq 0) { Write-Host "  [OK] GitHub-Laeufe gruen: $($required -join ', ')" -ForegroundColor Green; exit 0 }
 
 $short = $tip.Substring(0, 8)
-Write-Host "  [FAIL] Stand $short ohne gruene GitHub-Laeufe ($($problems -join ', ')). Nach main fuehrt nur eine Anfrage: Integrations-Branch hochladen und die Anfrage oeffnen (docs/reference/sessions.md Release-Ablauf); sie startet die Laeufe." -ForegroundColor Red
+Write-Host "  [FAIL] Stand $short ohne gruene GitHub-Laeufe ($($problems -join ', ')). Nach main fuehrt nur eine Anfrage: Integrations-Branch hochladen und die Anfrage oeffnen (Skill /merge); sie startet die Laeufe." -ForegroundColor Red
 exit 1

@@ -35,7 +35,7 @@ END $$;
 DO $$
 DECLARE
   v_names  TEXT[] := ARRAY['Bauplanung','CAD','Excel','Englisch','Kalkulation','Vergaberecht','Teamleitung',
-                           'Arbeitsschutz','Statik','Holzbau','Vermessung','Terminplanung'];
+                           'Arbeitsschutz','Word, Excel','Holzbau','Vermessung','Terminplanung'];
   v_before JSONB;
   v_seen   JSONB;
   v_after  JSONB;
@@ -69,7 +69,7 @@ BEGIN
   -- was der Coach sieht, zurueck in die Rohform
   SELECT content INTO v_text FROM core.fn_fetch_context('career_profile', '111');
   SELECT jsonb_agg(jsonb_build_object('name', m[1], 'level', m[2], 'since', m[3]) ORDER BY o) INTO v_seen
-    FROM regexp_matches(substring(v_text FROM 'Kompetenzen: ([^\n]*)'), '([^,( ]+) \((\w+), seit (\d{4})\)', 'g')
+    FROM regexp_matches(substring(v_text FROM 'Kompetenzen: ([^\n]*)'), '(?:^|; )([^;(]+) \((\w+), seit (\d{4})\)', 'g')
          WITH ORDINALITY r(m, o);
   IF v_seen IS DISTINCT FROM v_before THEN
     RAISE EXCEPTION 'FAIL [coach sees % of 12 skills]: %', COALESCE(jsonb_array_length(v_seen), 0), v_text;
@@ -88,7 +88,7 @@ BEGIN
     'facts', jsonb_build_object('skills', (SELECT jsonb_agg(s) FROM jsonb_array_elements(v_after) s WHERE s->>'name' <> 'CAD'))));
   SELECT content INTO v_text FROM core.fn_fetch_context('career_profile', '111');
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_text LIKE '%CAD%'
-     OR v_text NOT LIKE '%Terminplanung (advanced, seit 2012), Python (beginner)%' THEN
+     OR v_text NOT LIKE '%Terminplanung (advanced, seit 2012); Python (beginner)%' THEN
     RAISE EXCEPTION 'FAIL [explicit removal]: % %', v_res, v_text;
   END IF;
   RAISE NOTICE 'PASS test_fn_render_career_profile [12 Faehigkeiten sichtbar, Ergaenzen behaelt alle, Entfernen geht]';

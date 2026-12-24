@@ -5,7 +5,7 @@
 --   + Prosa. Ohne diese Render-Zeile wuerde load_context dem LLM nur die rohe Prosa zeigen (die facts
 --   blieben unsichtbar).
 --   Skills ungekuerzt: tool_set_profile_facts ersetzt die Liste im Ganzen; was der Coach hier nicht sieht, ginge beim
---   naechsten Ergaenzen verloren.
+--   naechsten Ergaenzen verloren. Trenner "; ", weil ein Name selbst ein Komma tragen kann.
 --   Eingabe: p_name (Name des Sidecars). Uniforme Signatur fn(text)->text.
 --   Ableitungen render-at-fetch, nie gespeichert: "Berufsstart vor ~N Jahren" aus career_start_date,
 --   "letzter Wechsel vor ~N Jahren" aus last_job_change_date, Skill "seit" roh.
@@ -51,7 +51,7 @@ BEGIN
                         ELSE '' END);
         END LOOP;
         IF array_length(v_skills, 1) > 0 THEN
-            v_lines := v_lines || ('Kompetenzen: ' || array_to_string(v_skills, ', '));
+            v_lines := v_lines || ('Kompetenzen: ' || array_to_string(v_skills, '; '));
         END IF;
     END IF;
 

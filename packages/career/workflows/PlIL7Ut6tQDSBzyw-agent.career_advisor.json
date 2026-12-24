@@ -1154,7 +1154,7 @@
     {
       "parameters": {
         "name": "tool_set_career_preferences",
-        "description": "Persist confirmed job-search PREFERENCES of the asking person into their own career_preferences (per-entry button confirmation by that person). CALL ONLY AFTER the user confirmed the preference in chat - typically after a 👍/👎 on a job match where the user told you WHY. facts is a JSON object string of RAW preference fields to MERGE (top-level): preferred_aspects (array of short German keywords the user values), disliked_aspects (array to avoid), disliked_industries (array), disliked_employers (array), salary_floor (number EUR as said) with salary_floor_period (month|year) and salary_floor_basis (gross|net) when the user named them - never convert a monthly into a yearly figure, the database does that, remote_preference (one of remote|hybrid|onsite|any), commute_max_km (number). Send only what changed - the rest is preserved. The weekday scorer re-reads these to rank future postings. ok:false with a reason means rejected - fix and retry, or ask the user.",
+        "description": "Persist confirmed job-search PREFERENCES of the asking person into their own career_preferences (per-entry button confirmation by that person). CALL ONLY AFTER the user confirmed the preference in chat - typically after a 👍/👎 on a job match where the user told you WHY. facts is a JSON object string with only the RAW top-level fields that changed; the other fields are preserved. Each array (preferred_aspects, disliked_aspects, disliked_industries, disliked_employers: short German keywords) is REPLACED as a whole: first read the stored one with load_context career_preferences, then send every stored entry unchanged plus the new one; leave an entry out only when the user asked to remove it. Salary with the unit the user named - never convert a monthly into a yearly figure, the database does that. The weekday scorer re-reads these to rank future postings. ok:false with a reason means rejected - fix and retry, or ask the user.",
         "workflowId": {
           "__rl": true,
           "value": "0HEP232cM9F7KELD",
@@ -1165,7 +1165,7 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "facts": "={{ $fromAI('facts', 'JSON object string of RAW career_preferences fields to merge: preferred_aspects (array), disliked_aspects (array), disliked_industries (array), disliked_employers (array), salary_floor (number as said) + salary_floor_period (month|year) + salary_floor_basis (gross|net), remote_preference (remote|hybrid|onsite|any), commute_max_km (number).', 'string') }}",
+            "facts": "={{ $fromAI('facts', 'JSON object string of RAW career_preferences fields to merge: preferred_aspects, disliked_aspects, disliked_industries, disliked_employers (each the COMPLETE array, stored entries included), salary_floor (number as said) + salary_floor_period (month|year) + salary_floor_basis (gross|net), remote_preference (remote|hybrid|onsite|any), commute_max_km (number).', 'string') }}",
             "content": "={{ $fromAI('content', 'Optional prose description stored alongside the facts; omit to keep the existing prose.', 'string', '') }}",
             "context_name": "career_preferences",
             "chat_id": "={{ $('Start agent.career_advisor').item.json.chat_id }}"

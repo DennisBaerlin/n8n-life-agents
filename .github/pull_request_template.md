@@ -45,6 +45,8 @@
 | Check | Step | Result |
 |---|---|---|
 
+<!-- Then one line: effort level the session ran on, and how often it was compacted. -->
+
 ## Risk checklist
 
 - [ ] Touches secrets, credentials, or auth/multi-user paths

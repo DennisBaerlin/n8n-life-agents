@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # Test von scripts/dev/docker_cleanup.ps1: Auswahl-Logik mit erfundenen Listen und Laeufe gegen ein Protokoll-docker im PATH:
 # WhatIf ruft kein rm, rmi oder volume rm, -Apply ruft alle drei (Gegenprobe). Kein Docker, nichts wird geloescht.
 # Usage:  .\scripts\dev\docker_cleanup_test.ps1
@@ -41,7 +41,7 @@ Assert-That 'nur 64-Hex-Volumes' ($v.Count -eq 1 -and $v[0] -eq $hex)
 Write-Host 'Alte eigene Abbilder:'
 $reg = 'ghcr.io/owner/n8n-life-agents/master'
 $images = @("${reg}:v0.52.0", "${reg}:v0.51.0", "${reg}:v0.50.2", "${reg}:v0.51.0-rc.10", "${reg}:v0.53.0-rc.1", 'abc-master:wt', 'xyz-master:wt', 'lifeagents-wizardtest:a170',
-    'abc-wizardtest:b2', 'other-wizardtest:c3', 'lifeagents-substrate-base:n8n2.49.9-node24-pg17-41c1', 'lifeagents-substrate-base:n8n2.49.7-node24-pg17-9d9d', 'node:24', 'postgres:17', 'n8nio/n8n:2.49.9', 'caddy:2')
+    'abc-wizardtest:b2', 'other-wizardtest:c3', 'lifeagents-substrate-base:n8n2.49.9-node24-pg17-41c1', 'lifeagents-substrate-base:n8n2.49.7-node24-pg17-9d9d', 'node:24', 'postgres:17', 'n8nio/n8n:2.50.19', 'caddy:2')
 $stable = @('v0.52.0', 'v0.51.0', 'v0.50.2', 'v0.50.0')
 $stale = @(Select-StaleOwnImages $images @() $stable '2.49.9' @('abc'))
 Assert-That 'master: aelter als die letzten zwei stabilen Tags und rc mit stabilem Tag gewaehlt' ($stale -contains "${reg}:v0.50.2" -and $stale -contains "${reg}:v0.51.0-rc.10")

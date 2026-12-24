@@ -57,7 +57,10 @@ MID=memory-revive-ai-message; MFILE="$(n8n_patch_file "$MID")"
 check memory_status_im_laufenden_n8n "$(n8n_patch_status "$MID")" patched
 docker cp "$ROOT/mock_n8n_patch/memory_revive_cases.js" "$LA_N8N_CONTAINER:/tmp/memory_revive_cases.js" >/dev/null 2>&1 \
   || printf 'FAIL memory_probe: Probe nicht in den n8n-Container kopierbar\n'
-docker exec "$LA_N8N_CONTAINER" node /tmp/memory_revive_cases.js "$MFILE" 2>&1 | sed 's/^\(PASS\|FAIL\) /\1 memory_/'
+mem_out="$(docker exec "$LA_N8N_CONTAINER" node /tmp/memory_revive_cases.js "$MFILE" 2>&1 | sed 's/^\(PASS\|FAIL\) /\1 memory_/')"
+printf '%s\n' "$mem_out"
+# Wie bei der HITL-Probe unten: ein Absturz beim Laden gibt keine FAIL-Zeile aus und saehe sonst gruen aus.
+grep -q '^PASS ' <<<"$mem_out" || printf 'FAIL memory_probe: keine PASS-Zeile von der Probe: %s\n' "$(printf '%s' "$mem_out" | head -c 300 | tr '\n' ' ')"
 docker exec "$LA_N8N_CONTAINER" rm -f /tmp/memory_revive_cases.js >/dev/null 2>&1
 
 # Anwenden gegen einen Temp-Ordner statt des Volumes: erzeugt <id>@<n8n-Version>/<datei> in der Zielfassung, meldet die Aenderung (n8n-Neustart),

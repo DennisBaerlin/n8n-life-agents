@@ -33,7 +33,7 @@ name: lifeagents
 x-images:
   busybox: &img_busybox busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
   postgres: &img_postgres postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
-  n8n: &img_n8n n8nio/n8n:2.49.9@sha256:ad0b4e4601b7bdc1bcf21aa19532001536e6db37410854a5bd8558351f08eeea
+  n8n: &img_n8n n8nio/n8n:2.50.19@sha256:c13f3d1f5ee1bc65d38d4f6c9b55119e2a2f358af75d80fa4133281cc418ae45
   node: &img_node node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4
   caddy: &img_caddy caddy:2.11-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
   tailscale: &img_tailscale tailscale/tailscale:stable@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4
@@ -126,13 +126,13 @@ services:
         target: /usr/local/lib/node_modules/n8n/node_modules/.pnpm/n8n-nodes-base@file++++home+runner+_work+n8n+n8n+packages+nodes-base/node_modules/n8n-nodes-base/dist/nodes/Telegram/hitl   # lint-ignore: Pfad im n8n-Image, kein Repo-Ordner
         read_only: true
         volume:
-          subpath: hitl-chat-no-link-fallback@2.49.9
+          subpath: hitl-chat-no-link-fallback@2.50.19
       - type: volume
         source: n8n_patches
         target: /usr/local/lib/node_modules/n8n/node_modules/.pnpm/@n8n+n8n-nodes-langchain@file++++home+runner+_work+n8n+n8n+packages+@n8n+nodes-langchain/node_modules/@n8n/n8n-nodes-langchain/dist/utils/agent-execution   # lint-ignore: Pfad im n8n-Image, kein Repo-Ordner
         read_only: true
         volume:
-          subpath: memory-revive-ai-message@2.49.9
+          subpath: memory-revive-ai-message@2.50.19
 
   gateway:
     <<: *pod

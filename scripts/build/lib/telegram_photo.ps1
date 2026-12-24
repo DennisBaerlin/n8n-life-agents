@@ -3,8 +3,8 @@
 
 # Geschuetztes Foto fuer Bild-Karten ueber das Telegram-Relay des lokalen Gateways (POST 127.0.0.1:8090/__telegram/sendPhoto,
 # Kopf von provisioning/llm_gateway/server.js): der Gateway setzt protect_content fest (docs/reference/ui.md *Bild-Karten*).
-# Falle (die eine Adresse dafuer): der n8n-Telegram-Knoten 2.49.8 verwirft protect_content bei sendPhoto still (die Option
-# ist nur bei sendRichMessage sichtbar) -> workflow_lint verbietet den nativen sendPhoto. -PhotoJs = PNG als base64, -CaptionJs = Plain-Text (hier escapt, parse_mode HTML im Gateway),
+# Falle (die eine Adresse dafuer): im nativen Telegram-Knoten ist protect_content bei sendPhoto nur ein Schalter mit Vorgabe aus
+# -> workflow_lint verbietet den nativen sendPhoto. -PhotoJs = PNG als base64, -CaptionJs = Plain-Text (hier escapt, parse_mode HTML im Gateway),
 # -ButtonsJs = Knopf-Reihen [[{text, data}]] (hoechstens 4 zu 2) oder null. Ausgang [0] = der Gateway hat geantwortet
 # (fullResponse+neverError: {statusCode, body}), [1] = keine Antwort (Gateway weg; das Zeitlimit hier, 17 s, liegt ueber dem
 # Upload-Limit des Gateways, 15 s, damit dessen 504 vorher ankommt). Workflows bauen ihn nur ueber New-TelegramPhotoSendChain.

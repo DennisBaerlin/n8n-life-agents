@@ -430,7 +430,7 @@ upgrade_rollback() {
   if _release_is_gone "$from_rel"; then
     die "Der vorherige Stand ${from_rel} stammt aus der Zeit vor ${RELEASE_HISTORY_START} und ist im öffentlichen Repo nicht ladbar — kein Rückweg. Die Sicherung bleibt unter ${backup}."
   fi
-  # Der vorherige Stand ist das vorherige master-Image samt compose.yml (Merkzettel), es wird nichts geladen -> auch ein
+  # Der vorherige Stand ist das vorherige master-Image samt compose.yml (Merkzettel), kein Release-Download -> auch ein
   # Stand mit FROM_RELEASE=dev kommt zurueck (die Nummer liefert dann sein Abbild, siehe unten). Fehlt das Image oder ist die
   # Versionsangabe unbrauchbar, gilt die strenge Release-Pruefung (bricht vor jeder Aenderung ab).
   if ! _upg_compose_can_rollback "$src"; then
@@ -462,6 +462,10 @@ upgrade_rollback() {
     || die "Der Merkzettel nennt kein vorheriges Programm-Paket (FROM_MASTER_IMAGE/FROM_COMPOSE) — kein automatischer Rückweg, es wurde nichts geändert."
   rt_image_ensure "$from_compose" "$from_img" \
     || die "Das vorherige Programm-Paket ${from_img} ist nicht ladbar — Rückweg abgebrochen, es wurde nichts geändert."
+  # Auch die Dienste des vorherigen Stands (nach einem Versionssprung ein anderes n8n): fehlte eines erst beim Einspielen,
+  # waeren die Daten schon zurueckgesetzt.
+  rt_target_images "$from_compose" "$from_img" \
+    || die_because net "Die Images des vorherigen Stands ließen sich nicht laden (Netz oder Platz?) — Rückweg abgebrochen, es wurde nichts geändert."
   # Gesetz Versionsnummer (common.sh): ein Ziel ohne Nummer (Merkzettel aus einem dev-Stand) nimmt die seines Abbilds; sonst
   # braeche release_tag_resolve das Einspielen erst ab, nachdem die Daten schon zurueckgesetzt sind.
   if [ "$(_install_profile)" = release ] && ! version_is_named "$from_rel"; then

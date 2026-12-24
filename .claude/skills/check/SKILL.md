@@ -16,4 +16,4 @@ Ergebnis: Die Änderung tut, was „Fertig ist es, wenn …“ sagt, und nichts 
 
 Prüfer bekommen die Änderung und den Maßstab, nicht die Herleitung. Ein Prüfer, der suchen soll, findet immer etwas: Es zählt nur, was falsch ist oder „Fertig ist es, wenn …“ verfehlt.
 
-Das Ergebnis steht in der Anfrage bei GitHub (Abschnitte *Real behavior proof*, *Tests and validation*), nirgends sonst. Jede Prüfung bekommt dort eine Zeile in *What each check found*: echter Fehler, nichts oder doppelt. Daraus schlägt `/weekly` vor, was wegfällt oder früher kommt. Weiter mit `/merge`.
+Das Ergebnis jeder Prüfung kommt in den Plan und mit `/merge` in die Anfrage bei GitHub, nirgends sonst: je eine Zeile in *What each check found* (echter Fehler, nichts oder doppelt), Ausprobiertes unter *Real behavior proof*. Daraus schlägt `/weekly` vor, was wegfällt oder früher kommt. Weiter mit `/merge`.

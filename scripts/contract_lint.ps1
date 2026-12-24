@@ -3154,7 +3154,7 @@ if ($vrDefined -notcontains 'finance.fn_validate_finance_profile' -or $vrBound -
 #      der das Environment nennt; dessen Branch-Regel (nur main) schuetzt aber nicht vor Ausloesern, die auf main mit fremdem
 #      Inhalt laufen (pull_request_target, workflow_run, issue_comment). Darum Positivliste statt Sperrliste. Zeilenbasiert
 #      (kein YAML-Parser in PowerShell): erwartet Block-Stil mit Leerzeichen-Einrueckung, wie alle Workflows im Repo.
-#      Regeln und Begruendung: docs/reference/tests.md *Test-Zugänge*.
+#      Regeln und Begruendung: docs/reference/scripts.md *Test-Zugänge*.
 function Get-CiSecretIssues([string[]]$L) {
     $iss = New-Object System.Collections.Generic.List[string]
     $txt = $L -join "`n"

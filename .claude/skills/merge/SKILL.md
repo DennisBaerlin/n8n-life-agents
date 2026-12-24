@@ -32,7 +32,7 @@ Warten im Hintergrund: `.\scripts\check_ci_status.ps1 -Wait <workflow>,<workflow
 
 1. Alles grün: im selben Rahmen `gh pr ready <n>`, dann `.\scripts\dev\approval_request.ps1 -Pr <n> -Head <voller hash>`. Dem Owner den Link geben und kurz sagen, was sich für ihn ändert.
 2. Nach seinem Ja: `.\scripts\dev\pr_merge.ps1 -Pr <n> -Head <voller hash>`.
-3. Aufräumen: eigene Test-Container (`.\scripts\dev\stop_test_containers.ps1`), die erledigte Zeile der Wunschliste (`.local/BACKLOG.md` im Haupt-Checkout), den eigenen Arbeitsordner mit `git worktree remove` ohne `--force` („Permission denied“: Eine Session steht noch darin, die nächste räumt auf). Ordner und Zweige mit Arbeit, die nirgends eingespielt ist, bleiben.
+3. Aufräumen: eigene Test-Container (`.\scripts\dev\stop_test_containers.ps1`), die erledigte Zeile des Backlogs (`.local/BACKLOG.md` im Haupt-Checkout), den eigenen Arbeitsordner mit `git worktree remove` ohne `--force` („Permission denied“: Eine Session steht noch darin, die nächste räumt auf). Ordner und Zweige mit Arbeit, die nirgends eingespielt ist, bleiben.
 
 Sagt der Owner Nein: seinen Grund einarbeiten oder die Anfrage schließen. Auf den Server: `/release`.
 

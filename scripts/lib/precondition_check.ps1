@@ -3,7 +3,7 @@
 # precondition_check.ps1 — Regel "Fall mit setup_sql braucht precondition_sql" (mock_lint C7)
 #
 # Ein Fall mit `setup_sql` legt Zustand an, auf den sich seine Erwartung stuetzt; `precondition_sql` (Mechanik:
-# docs/reference/tests.md) belegt kostenlos, dass die Vorbereitung ihn auch wirklich herstellt. Ohne das Feld zeigt eine
+# docs/reference/scripts.md) belegt kostenlos, dass die Vorbereitung ihn auch wirklich herstellt. Ohne das Feld zeigt eine
 # unvollstaendige Vorbereitung erst im bezahlten Lauf als Agent-Fehler. Die Regel ist fail-closed: jeder Fall mit
 # `setup_sql` traegt eine Vorbedingung, die den DB-Zustand liest (SELECT/EXISTS); `true` oder `1 = 1` belegt nichts und zaehlt
 # nicht. Ausnahmen nur ueber tests/util/precondition_allowlist.json (Schluessel <Datei>|<Fall-id>, Wert = Grund); die Liste

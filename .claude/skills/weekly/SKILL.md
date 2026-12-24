@@ -19,7 +19,7 @@ Er ändert nichts: kein Commit, Push, Neustart oder Update, keine bezahlte Suite
    - Gespräche (`agent.%_chat_memory`): falscher Agent, abgebrochene Karte, unnötige Rückfrage, Nutzer korrigiert den Bot.
 2. **Bausteine:** gepinnte Versionen aus `provisioning/provision.sh`, `provisioning/compose/compose.yml`, `FROM`-Zeilen und `provisioning/desktop/*/Cargo.toml` gegen die Hersteller-Seiten. Sicherheits-Updates zuerst: Treffen sie uns? Bei n8n die Versionsnotizen gegen unsere Nutzung lesen. Unter 7 Tagen nur nennen.
 3. **Persönliches im Netz:** `git fetch origin --tags --prune`, `.\scripts\refresh_privacy_denylist.ps1`, `.\scripts\privacy_lint.ps1`, `.\scripts\owner_fact_lint.ps1`. Dann liest `privacy-reader` (Modus Bestand, mit Steckbrief) alles Neue auf `origin` seit dem Stand in `.local/privacy_deep_review_state.json`: Commits einzeln, Tags, Versionstexte, Anfragen und Kommentare (`.\scripts\dev\github_public.ps1`). Je Lauf höchstens 300 KB, ohne erzeugte Dateien. Stand dort merken. Fund: `/merge`, Notfall.
-4. **Unordnung im Haupt-Checkout** zählen: `.claude/plans/`, `.claude/sprint/` und `.local/`, Wunschliste, verwaiste Arbeitsordner, `max_files` in `size_budget.json`; gegen den letzten Bericht.
+4. **Unordnung im Haupt-Checkout** zählen: `.claude/plans/`, `.claude/sprint/` und `.local/`, Backlog, verwaiste Arbeitsordner, `max_files` in `size_budget.json`; gegen den letzten Bericht.
 
 ## Im ersten Lauf des Monats dazu
 
@@ -37,4 +37,4 @@ Nur auf Zuruf „Audit“: [audit.md](audit.md).
 
 Oben: läuft es, was ist neu, was eilt. Dann höchstens fünf Punkte für den Owner, je mit Folge und Empfehlung; Rest eingeklappt. Am Ende: Ungeprüftes und je Punkt der Startsatz für eine neue Session.
 
-Je dringendem Punkt eine Zeile in die Wunschliste: `.\scripts\dev\backlog_add.ps1 -Quelle weekly -Text '<ein Satz>' -Bericht '<link>'`, eilig nur bei Betriebs-Schaden (`-Eilig schaden`) oder Persönlichem im Netz (`-Eilig oeffentlich`). Titel der Session: `🔔 Wochenbericht <TT.MM.>: <Kern>`. Auch ein gescheiterter Lauf ist eine Zeile.
+Je dringendem Punkt eine Zeile ins Backlog: `.\scripts\dev\backlog_add.ps1 -Quelle weekly -Text '<ein Satz>' -Bericht '<link>'`, eilig nur bei Betriebs-Schaden (`-Eilig schaden`) oder Persönlichem im Netz (`-Eilig oeffentlich`). Titel der Session: `🔔 Wochenbericht <TT.MM.>: <Kern>`. Auch ein gescheiterter Lauf ist eine Zeile.

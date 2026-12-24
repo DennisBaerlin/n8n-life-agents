@@ -33,7 +33,7 @@ Eine Sperre wird nicht umgangen. Wirkt sie falsch, dem Owner sagen.
 - Vor jedem n8n-Node die n8n-Doku lesen: Ungültige Parameter scheitern erst zur Laufzeit, und zwar still.
 - Generiertes nur per Generator: `packages/<pkg>/workflows/` (`build.ps1`), `docs/site/public/` (`build_site.ps1`), `docs/fn_catalog.md` (`gen_fn_catalog.ps1`).
 - n8n und Datenbank nur über `scripts/`; `.ps1` nur über das PowerShell-Tool. Volle Prüfläufe laufen bei GitHub, lokal nur die eigenen Tests im eigenen Container (`DBTEST_*`, `N8NTEST_*`); fremde Container und Arbeitsordner nicht anfassen.
-- Was nicht zum Wunsch gehört, kommt in die private Wunschliste (`scripts/dev/backlog_add.ps1`), nicht in die Änderung.
+- Was nicht zum Wunsch gehört, kommt ins private Backlog (`scripts/dev/backlog_add.ps1`), nicht in die Änderung.
 
 ## Öffentlich und privat
 

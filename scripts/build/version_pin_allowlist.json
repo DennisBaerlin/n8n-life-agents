@@ -3,8 +3,8 @@
   "allow": [
     { "file": "docs/package-contract.md", "kind": "N8n", "version": "2.21.7", "count": 1, "reason": "Pruef-Stand einer Beobachtung" },
     { "file": "docs/package-contract.md", "kind": "N8n", "version": "2.44.4", "count": 1, "reason": "Pruef-Stand einer Beobachtung" },
-    { "file": "docs/reference/build.md", "kind": "N8n", "version": "2.21.7", "count": 1, "reason": "Pruef-Stand einer Beobachtung" },
-    { "file": "docs/reference/build.md", "kind": "N8n", "version": "2.44.4", "count": 1, "reason": "Pruef-Stand einer Beobachtung" },
+    { "file": "docs/reference/scripts.md", "kind": "N8n", "version": "2.21.7", "count": 1, "reason": "Pruef-Stand einer Beobachtung" },
+    { "file": "docs/reference/scripts.md", "kind": "N8n", "version": "2.44.4", "count": 1, "reason": "Pruef-Stand einer Beobachtung" },
     { "file": "docs/reference/packages.md", "kind": "N8n", "version": "2.44.4", "count": 1, "reason": "Pruef-Stand einer Beobachtung" },
     { "file": "docs/reference/provisioning.md", "kind": "N8n", "version": "2.21.7", "count": 1, "reason": "Pruef-Stand" },
     { "file": "docs/reference/provisioning.md", "kind": "N8n", "version": "2.44.4", "count": 4, "reason": "Pruef-Stand einer Beobachtung" },

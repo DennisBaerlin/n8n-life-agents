@@ -9,7 +9,7 @@ Ergebnis: Der Owner hat Ja zu einem Satz „Fertig ist es, wenn …“ gesagt.
 
 ## Ablauf
 
-1. **Vorhandenes suchen:** Code und `scripts/lib`, Katalog der Analoge (`docs/package-contract.md` §8, meist `finance`), private Wunschliste (`.\scripts\dev\backlog_show.ps1`). Was es gibt, wird genutzt oder erweitert. Beschlossenes nicht still kippen.
+1. **Vorhandenes suchen:** Code und `scripts/lib`, Katalog der Analoge (`docs/package-contract.md` §8, meist `finance`), privates Backlog (`.\scripts\dev\backlog_show.ps1`). Was es gibt, wird genutzt oder erweitert. Beschlossenes nicht still kippen.
 2. **Fehler?** Zuerst den echten Fall ansehen (`.\scripts\live_read.ps1`, nur lesend) und die Ursache finden.
 3. **Neue Mechanik oder Sonderweg?** Vorher sucht der Agent `web-research`, wie etablierte Projekte es lösen: Problem und Ist-Stand nennen, nichts Privates, nicht die gewünschte Lösung.
 4. **Zustände durchgehen,** wenn Texte, Karten oder Knöpfe betroffen sind: Owner, Erwachsener, Kind; Haushalt noch nicht eingerichtet; leere Daten; Paket nicht aktiv; alter Knopf später getippt. Nur, was der Code kennt.

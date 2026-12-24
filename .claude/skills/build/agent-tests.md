@@ -1,6 +1,6 @@
 # Agent-Tests aus echten Fehlern
 
-Konventionen: `tests/CLAUDE.md`; Läufe, Dateien und Bewerter: `docs/reference/tests.md`.
+Konventionen: `tests/CLAUDE.md`; Läufe, Dateien und Bewerter: `docs/reference/scripts.md`.
 
 - **Falle:** Eine Sperre stoppt jeden Shell-Befehl, der den Dateinamen einer bezahlten Suite nennt, auch beim Suchen. Solche Dateien nur mit Read, Grep und Glob öffnen.
 - **Befund in einem Satz:** was der Nutzer wollte, was kam, was hätte kommen sollen. Alles erfunden, nur die Eigenschaft bleibt (`tests/fixtures/README.md`).

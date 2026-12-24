@@ -22,12 +22,12 @@ Check 'Punkt ist woertlich' (-not ('configXui' -cmatch (ConvertTo-CiGlobRegex 'c
 # Auswahl (dasselbe Skript wie der Plan-Job)
 $sel = Join-Path $Repo 'scripts/ci_affected_suites.ps1'
 function Select-Suites([string]$Changed) { return ((& pwsh -NoProfile -File $sel -Changed $Changed) -join '').Trim() }
-Check 'nur Doku -> keine Suite' ((Select-Suites 'docs/reference/tests.md') -eq 'NONE')
+Check 'nur Doku -> keine Suite' ((Select-Suites 'docs/reference/scripts.md') -eq 'NONE')
 Check 'Treiber -> nur seine Suite' ((Select-Suites 'scripts/dev/cron_text_test.ps1') -eq 'cron_text')
 Check 'Fall-Daten von backup -> backup' ((Select-Suites 'tests/backup/cases.sh') -eq 'backup')
 Check 'Paket -> alle' ((Select-Suites 'packages/core/manifest.json') -eq 'ALL')
 Check 'unbekannte Datei -> alle (lieber zu viel)' ((Select-Suites 'neu/datei.txt') -eq 'ALL')
-Check 'Gegenfall: -Changed a,b sind zwei Dateien' ((Select-Suites 'tests/backup/cases.sh,docs/reference/tests.md') -eq 'backup')  # lint-ignore: zwei Namen in einem -Changed-Wert
+Check 'Gegenfall: -Changed a,b sind zwei Dateien' ((Select-Suites 'tests/backup/cases.sh,docs/reference/scripts.md') -eq 'backup')  # lint-ignore: zwei Namen in einem -Changed-Wert
 
 # Basis des Plan-Jobs: gezielte Probelaeufe rechnen gegen main, nie gegen einen Zweig, den der Workflow erst suchen muesste.
 $fgText = [System.IO.File]::ReadAllText((Join-Path $Repo '.github/workflows/free-gates.yml'), $u8)
@@ -61,9 +61,9 @@ $importNames = @('docs/fn_catalog.md', 'packages/finance/build/workflows/agent.f
     'tests/db/finance/test_bank_statement_csv.sql', 'tests/db/finance/test_bank_statement_pool.sql', 'tests/db/finance/test_fn_user_value_origin.sql', 'tests/mock_llm/scenarios_import.json')
 $got = Select-SuitesGit $importNames
 Check "Git-Weg: Liste von a254554fc wie -Changed ($got)" ($got -eq 'ALL' -and $got -eq (Select-Suites ($importNames -join ',')))
-$got = Select-SuitesGit @('docs/reference/tests.md', 'tests/agent/cross/conversation_cases_import.json')
+$got = Select-SuitesGit @('docs/reference/scripts.md', 'tests/agent/cross/conversation_cases_import.json')
 Check "Git-Weg: Doku vorn, Fall-Datei dahinter -> alle ($got)" ($got -eq 'ALL')
-$got = Select-SuitesGit @('docs/reference/tests.md', 'docs/reference/ui.md', 'README.md')
+$got = Select-SuitesGit @('docs/reference/scripts.md', 'docs/reference/ui.md', 'README.md')
 Check "Git-Weg: nur Doku, mehrere Dateien -> keine Suite ($got)" ($got -eq 'NONE')
 
 # Waechter

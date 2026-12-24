@@ -45,7 +45,7 @@ if ($changed | Where-Object { $_ -match '^packages/[^/]+/manifest\.json$' -or $_
 if ($changed | Where-Object { $_ -match 'orchestrator' }) {
     $recs += "orch_test.ps1: Orchestrator-Workflow geaendert -> Routing-Entscheidung pruefen."
 }
-# Case-Dateien -> die Suite, die sie faehrt (Zuordnung nach Dateiname; docs/reference/tests.md fuehrt die Tabelle).
+# Case-Dateien -> die Suite, die sie faehrt (Zuordnung nach Dateiname; docs/reference/scripts.md fuehrt die Tabelle).
 # Eine Teil-Datei x_cases_<teil>.json zaehlt zur Suite ihrer Haupt-Datei; die Treiber laden die Teile ueber die Haupt-Datei mit.
 . (Join-Path $PSScriptRoot 'build\lib\agent_cases.ps1')
 foreach ($cf in @($changed | Where-Object { $_ -match '^tests/agent/[^/]+/[^/]+_cases(_[^/]+)?\.json$' })) {

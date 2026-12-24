@@ -28,7 +28,7 @@
 # Exit-Code = Anzahl fehlgeschlagener Tests. Kostet LLM-Credits (owner-gegatet).
 # Abbruch-Absicherung aller bezahlten Suiten (lib/paid_guard.ps1, Selbsttest dev/paid_guard_test.ps1): -MaxCostUsd (Default 10) haelt den Lauf
 # vor dem naechsten Fall an; ein Fall mit Ausnahme ist rot und der Lauf geht weiter; finally raeumt auf (wartende Karten, Sperre) und druckt den
-# Kostenbericht auch beim Abbruch; -ForceAbortId <id> zeigt den Abbruch-Pfad (docs/reference/tests.md).
+# Kostenbericht auch beim Abbruch; -ForceAbortId <id> zeigt den Abbruch-Pfad (docs/reference/scripts.md).
 # Voraussetzung: Docker-Test-Substrat + enable_mock_telegram.ps1 (fuers Gate) + .env TEST_HARNESS_SECRET.
 #   Mock-LLM nicht aktiv (echtes Routing). Test-Memory wird je Case in der Container-DB geleert.
 param(

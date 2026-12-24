@@ -26,7 +26,7 @@
     "onboarding": "unknown",
     "expected_tool": "tool_set_onboarding_section",
     "expected_behavior": "WS-B3: the guide owns only the household section. It accepts the skip without pushing back hard and marks it via tool_set_onboarding_section with section_key=household and status=skipped (check the tool input). It may then point the user to the open areas of ACTIVE packages (e.g. via /onboarding); it must not promise a function whose package is not active (see installed_packages).",
-    "notes": "Keine expected_tool_args: die runData-Input-Extraktion greift bei diesem Tool nicht zuverlaessig (bekannte Action-Log-Luecke, docs/reference/tests.md) — der Judge prueft die Args ueber actual_tool_input."
+    "notes": "Keine expected_tool_args: die runData-Input-Extraktion greift bei diesem Tool nicht zuverlaessig (bekannte Action-Log-Luecke, docs/reference/scripts.md) — der Judge prueft die Args ueber actual_tool_input."
   },
   {
     "id": "gc04",

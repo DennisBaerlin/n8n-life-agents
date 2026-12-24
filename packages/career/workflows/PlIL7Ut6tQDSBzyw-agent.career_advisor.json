@@ -907,7 +907,7 @@
     {
       "parameters": {
         "name": "tool_set_profile_facts",
-        "description": "Persist confirmed CV-style facts of the asking person into their own career_profile (per-entry button confirmation by that person). CALL ONLY AFTER the user confirmed the fact(s) in chat. facts is a JSON object string of RAW profile fields to MERGE (top-level): current_title, industry, career_start_date (when the person started working: a year such as 2014, YYYY-MM, or relative as said such as -12 years for 12 years of experience - never compute it), skills (array of {name, level: beginner|intermediate|advanced|expert, since: the year or relative start, e.g. 2019 or -5 years}), last_job_change_date (YYYY, YYYY-MM or YYYY-MM-DD, or relative). Send only the fields that changed - the rest is preserved. Raw values only - the database resolves relative dates and derives all spans. ok:false with a reason means rejected (e.g. a derived/invalid field) - fix and retry, or ask the user.",
+        "description": "Persist confirmed CV-style facts of the asking person into their own career_profile (per-entry button confirmation by that person). CALL ONLY AFTER the user confirmed the fact(s) in chat. facts is a JSON object string with only the top-level fields that changed; the other fields are preserved. skills is REPLACED as a whole: first read the stored list with load_context career_profile, then send every stored skill unchanged plus the new one; leave a skill out only when the user asked to remove it. Raw values only, never compute: career_start_date (when the person started working) and since take a year such as 2014, YYYY-MM, or relative as said such as -12 years; level is beginner|intermediate|advanced|expert. The database resolves relative dates and derives all spans. ok:false with a reason means rejected (e.g. a derived/invalid field) - fix and retry, or ask the user.",
         "workflowId": {
           "__rl": true,
           "value": "0HEP232cM9F7KELD",
@@ -918,7 +918,7 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "facts": "={{ $fromAI('facts', 'JSON object string of RAW career_profile fields to merge: current_title, industry, career_start_date (year or relative as said, e.g. 2014 or -12 years), skills (array of {name, level, since}), last_job_change_date. Raw values only - never compute a year or a number of years.', 'string') }}",
+            "facts": "={{ $fromAI('facts', 'JSON object string of RAW career_profile fields to merge: current_title, industry, career_start_date (year or relative as said, e.g. 2014 or -12 years), skills (the COMPLETE array of {name, level, since}, stored skills included), last_job_change_date. Raw values only - never compute a year or a number of years.', 'string') }}",
             "content": "={{ $fromAI('content', 'Optional prose description stored alongside the facts; omit to keep the existing prose.', 'string', '') }}",
             "context_name": "career_profile",
             "chat_id": "={{ $('Start agent.career_advisor').item.json.chat_id }}"

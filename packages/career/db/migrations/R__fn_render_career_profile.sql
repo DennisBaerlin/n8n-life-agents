@@ -4,6 +4,8 @@
 --   Berufsstart, Skills). Die generische Engine core.fn_fetch_context wrappt Banner + Header + _meta-Stempel
 --   + Prosa. Ohne diese Render-Zeile wuerde load_context dem LLM nur die rohe Prosa zeigen (die facts
 --   blieben unsichtbar).
+--   Skills ungekuerzt: tool_set_profile_facts ersetzt die Liste im Ganzen; was der Coach hier nicht sieht, ginge beim
+--   naechsten Ergaenzen verloren.
 --   Eingabe: p_name (Name des Sidecars). Uniforme Signatur fn(text)->text.
 --   Ableitungen render-at-fetch, nie gespeichert: "Berufsstart vor ~N Jahren" aus career_start_date,
 --   "letzter Wechsel vor ~N Jahren" aus last_job_change_date, Skill "seit" roh.
@@ -39,9 +41,8 @@ BEGIN
             || date_part('year', age(core.fn_today(), v_start))::text || ' Jahren)');
     END IF;
 
-    -- Skills (kompakt, max 8): "Name (level)"
     IF jsonb_typeof(v_facts->'skills') = 'array' THEN
-        FOR v_sk IN SELECT * FROM jsonb_array_elements(v_facts->'skills') LIMIT 8 LOOP
+        FOR v_sk IN SELECT * FROM jsonb_array_elements(v_facts->'skills') LOOP
             v_skills := v_skills || (COALESCE(v_sk->>'name','?')
                 || CASE WHEN v_sk ? 'level' OR career.fn_partial_date(v_sk->>'since') IS NOT NULL
                         THEN ' (' || concat_ws(', ', v_sk->>'level',

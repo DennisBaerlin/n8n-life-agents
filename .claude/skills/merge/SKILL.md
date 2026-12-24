@@ -20,21 +20,21 @@ Alles Hochgeladene ist öffentlich und nicht zurückzuholen, auch Commit-Texte, 
 
 ## 2. Hochladen und Anfrage
 
-`.\scripts\dev\push_branch.ps1 -Branch <zweig>`, dann in einem Aufruf:
+`.\scripts\dev\push_branch.ps1 -Branch <zweig>`, dann in einem Aufruf (als Entwurf, sonst bittet GitHub den Owner vor den Tests um sein Ja):
 
 ```powershell
-. .\scripts\lib\github_app.ps1; try { $env:GH_TOKEN = Get-GitHubAppToken -Slug (Get-GitHubRepoSlug (Get-Location).Path); gh pr create --base main --head <zweig> --title '<titel>' --body-file <datei> } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue }
+. .\scripts\lib\github_app.ps1; try { $env:GH_TOKEN = Get-GitHubAppToken -Slug (Get-GitHubRepoSlug (Get-Location).Path); gh pr create --draft --base main --head <zweig> --title '<titel>' --body-file <datei> } finally { Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue }
 ```
 
 Warten im Hintergrund: `.\scripts\check_ci_status.ps1 -Wait <workflow>,<workflow> -Sha <hash>`. Rot: einmal `.\scripts\dev\workflow_run.ps1 -RerunFailed <id>`, danach die Ursache beheben. Hat sich main bewegt: einmischen, neu prüfen, neu hochladen.
 
 ## 3. Ja und Einspielen
 
-1. Alles grün: `.\scripts\dev\approval_request.ps1 -Pr <n> -Head <voller hash>`. Dem Owner den Link geben und kurz sagen, was sich für ihn ändert.
+1. Alles grün: im selben Rahmen `gh pr ready <n>`, dann `.\scripts\dev\approval_request.ps1 -Pr <n> -Head <voller hash>`. Dem Owner den Link geben und kurz sagen, was sich für ihn ändert.
 2. Nach seinem Ja: `.\scripts\dev\pr_merge.ps1 -Pr <n> -Head <voller hash>`.
-3. Aufräumen: eigene Test-Container (`.\scripts\dev\stop_test_containers.ps1`), die erledigte Zeile der Wunschliste (`.local/BACKLOG.md` im Haupt-Checkout), den eigenen Arbeitsordner mit `git worktree remove` ohne `--force` (der Plan verschwindet mit ihm; „Permission denied“ heißt, es steht noch eine Session darin, dann räumt ihn die nächste weg). Ordner und Zweige mit Arbeit, die nirgends eingespielt ist, bleiben. Den Zweig bei GitHub entfernt GitHub selbst.
+3. Aufräumen: eigene Test-Container (`.\scripts\dev\stop_test_containers.ps1`), die erledigte Zeile der Wunschliste (`.local/BACKLOG.md` im Haupt-Checkout), den eigenen Arbeitsordner mit `git worktree remove` ohne `--force` („Permission denied“: Eine Session steht noch darin, die nächste räumt auf). Ordner und Zweige mit Arbeit, die nirgends eingespielt ist, bleiben.
 
-Sagt der Owner Nein: seinen Grund einarbeiten oder die Anfrage schließen. Soll die Änderung zu ihm auf den Server: `/release`.
+Sagt der Owner Nein: seinen Grund einarbeiten oder die Anfrage schließen. Auf den Server: `/release`.
 
 **Anfrage von außen:** nur ansehen, nie auschecken (`gh pr diff`), denn fremde Skripte liefen sonst auf diesem Rechner und sähen die Zugangsdaten. Commit-Texte mitprüfen. Einspielen tut der Owner selbst bei GitHub.
 

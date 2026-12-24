@@ -6,6 +6,64 @@
 # Dazu der Testbetrieb von Skripten mit Test-Schaltern:
 #   Get-TestOnlySwitchReason -Switch <name> -MainRoot <ziel-ordner> (-ScriptRoot <ordner des Skripts> | -OwnRepo) -Instead <text>
 #     -> $null im Testbetrieb, sonst die Meldung; der Aufrufer gibt sie aus und endet mit Exit 2.
+# Und die privaten Listen der Sperren unter .local/ (proxmox_hosts.txt, protected-branches.txt) samt Urteil "gehoert dieser Stand zu einem
+# geschuetzten Zweig", gemeinsam fuer scripts/lib/rule_guards.ps1 und scripts/dev/push_branch.ps1.
+
+# Je Zeile "<name> | <grund>" (Grund optional), Zeilen mit # sind Kommentar. -> Names, oder $null, wenn die Liste fehlt, nicht lesbar ist,
+# keinen Namen nennt oder eine Zeile ohne Namen hat: Aufrufer sperren dann auf der Owner-Maschine. Bewusst leer (Names ohne Eintrag)
+# ist nur eine Liste mit der Zeile "# keine"; eine uebrig gebliebene Kopfzeile zaehlt nicht. Ein Objekt, weil eine leere Liste sonst als
+# $null ankaeme.
+function Read-GuardList([string]$File) {
+    try { $text = [System.IO.File]::ReadAllText($File) } catch { return $null }
+    $lines = @($text -split "\r?\n" | ForEach-Object { $_.Trim([char]0xFEFF).Trim() } | Where-Object { $_ })
+    $names = @(); $none = $false
+    foreach ($l in $lines) {
+        if ($l.StartsWith('#')) { if ($l -match '^#\s*keine$') { $none = $true }; continue }
+        $n = ($l -split '\|', 2)[0].Trim()
+        if (-not $n) { return $null }
+        $names += $n
+    }
+    if (-not $names.Count -and -not $none) { return $null }
+    return [pscustomobject]@{ Names = $names }
+}
+
+# git vergleicht Zweignamen unter Windows ohne Gross/Klein (Datei-Refs), darum auch hier.
+function Test-ProtectedName([string[]]$Names, [string]$Ref) {
+    return @($Names) -contains ($Ref.TrimStart('+') -replace '^(refs/)?heads/', '')
+}
+
+# Hat $Commit Commits mit einem geschuetzten Zweig gemeinsam, die auf $Remote noch nicht stehen? Zweig gibt es in $Dir nicht: nein.
+# origin/main zaehlt immer als veroeffentlicht, sonst waere jeder Push zu einem noch nie abgerufenen Remote gesperrt ([m]: ohne Platzhalter
+# haengte git an das Muster /* an).
+# Ein git-Fehler zaehlt als ja. Umgeschriebene Kopien (cherry-pick, rebase, squash) haben neue Hashes und fallen nicht auf.
+function Test-UnpublishedShare([string]$Dir, [string]$Commit, [string[]]$Names, [string]$Remote = 'origin') {
+    foreach ($n in $Names) {
+        $tips = @(& git -C $Dir for-each-ref --ignore-case '--format=%(objectname)' "refs/heads/$n" 2>$null)
+        if ($LASTEXITCODE -ne 0) { return $true }
+        foreach ($tip in $tips) {
+            $base = @(& git -C $Dir merge-base --all $Commit $tip 2>$null)
+            if ($LASTEXITCODE -eq 1) { continue }
+            if ($LASTEXITCODE -ne 0) { return $true }
+            $new = @(& git -C $Dir rev-list --max-count=1 @base --not "--remotes=$Remote" '--remotes=origin/[m]ain' 2>$null)
+            if ($LASTEXITCODE -ne 0 -or $new.Count) { return $true }
+        }
+    }
+    return $false
+}
+
+# Meldungen der Zweig-Sperre; nie mit dem Namen, weil Ausgaben in Protokolle und Anfragen wandern koennen.
+function Get-ProtectedBranchText([ValidateSet('upload', 'delete', 'share', 'unnamed', 'folder', 'variable', 'nolist')][string]$Kind) {
+    $why = switch ($Kind) {
+        'upload' { 'Dieser Zweig steht in .local/protected-branches.txt und wird nie hochgeladen (Owner-Wort). Nicht umgehen, den Owner fragen.' }
+        'delete' { 'Dieser Zweig steht in .local/protected-branches.txt und wird nie geloescht, umbenannt oder ueberschrieben (Owner-Wort). Nicht umgehen, den Owner fragen.' }
+        'share' { 'Der Stand enthaelt unveroeffentlichte Commits eines geschuetzten Zweigs (.local/protected-branches.txt) und wird nicht hochgeladen. Den Owner fragen.' }
+        'unnamed' { 'Der Befehl nennt den Zweig nicht ausgeschrieben. Zweige einzeln mit Namen loeschen.' }
+        'folder' { 'Der Befehl nennt keinen Zweig, und der Ordner ist nicht erkennbar. Zum Hochladen den Zweig ausgeschrieben nennen.' }
+        'variable' { 'Der Befehl nennt den Zweig nicht ausgeschrieben. Zum Hochladen den Zweig mit Namen nennen.' }
+        'nolist' { '.local/protected-branches.txt fehlt oder ist leer; ohne sie wird kein Zweig hochgeladen oder geloescht. Den Owner fragen.' }
+    }
+    return "ZWEIG-SPERRE: $why"
+}
 
 function Test-OwnerMachine([string]$MainRoot) {
     if (Test-Path (Join-Path $MainRoot '.local\privacy_denylist.txt')) { return $true }

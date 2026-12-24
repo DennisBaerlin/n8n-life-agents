@@ -1,7 +1,7 @@
 #Requires -Version 7.6
 # PreToolUse-Waechter (Bash|PowerShell, hinter lib/guard_dispatch.ps1): die Sperren aus scripts/lib/rule_guards.ps1
 # (Invoke-RuleGuards): keine umgangenen Gates, Push nach main/Tags nur mit Owner-Vermerk, Einspielen nach main nur ueber
-# pr_merge.ps1, Proxmox nur aus der Operator-Session. Die Regeln und ihre Meldungen stehen in der Bibliothek; hier nur Wort-Tor,
+# pr_merge.ps1, Proxmox nur aus der Operator-Session, geschuetzte Zweige weder hochladen noch loeschen. Die Regeln und ihre Meldungen stehen in der Bibliothek; hier nur Wort-Tor,
 # Eingabe lesen und deny schreiben.
 # Wort-Tor: Jede Regel sperrt nur Befehle, deren roher Text ein Wort ihrer Zeile in Get-RuleGuardWords enthaelt (reine
 # Teilstring-Suche ohne Gross/Klein; "gh" trifft auch "github", gewollt). Ohne ein solches Wort (Tor frei) endet der Hook, ohne
@@ -20,6 +20,7 @@ function Get-RuleGuardWords {
     [ordered]@{
         'Test-NoVerifyRule' = @('git')
         'Test-ProtectedPushRule' = @('git')
+        'Test-ProtectedBranchRule' = @('git', 'gh')
         'Test-MainMergeRule' = @('gh')
         'Test-ProxmoxRule' = @('ssh', 'scp', 'sftp', 'rsync', 'plink', 'pscp')
     }

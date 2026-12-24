@@ -31,12 +31,19 @@
 
 <!--
   Which gates ran and their result. Note the blast radius (db / behavior / schema-fidelity / none)
-  per CLAUDE.md → Testing.
+  per CONTRIBUTING.md → The enforcement gates.
     - [ ] `prek run --all-files` green (commit-stage hooks)
     - [ ] `db_test.ps1` green (touched `fn_*` / schema / trigger / view / CHECK)
     - [ ] LLM suites run + result (routing/prompt/model/tool-description change) — optional, on your own API key
     - [ ] n/a — no testable surface (docs / stickies / encoding)
 -->
+
+### What each check found
+
+<!-- One row per check that ran. Result: real bug / nothing / duplicate (another check had it already). -->
+
+| Check | Step | Result |
+|---|---|---|
 
 ## Risk checklist
 

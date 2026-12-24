@@ -127,9 +127,9 @@ Assert-Verdict 'Kurz-Schalter -t -F frei'        'allow' "gh pr create -t '$titl
 Assert-Verdict '--title= und --body-file= frei'  'allow' "gh pr create --title='$title' --body-file=.local/body.md"
 Assert-Verdict 'Titel in doppelten Zeichen frei' 'allow' "gh pr create --title `"$title`" --body-file .local/body.md"
 Assert-Verdict 'Bash-Zeilenumbruch frei'         'allow' "gh pr create \`n  --title '$title' \`n  --body-file .local/body.md" 'Bash'
-# Die feste Form steht im Skill /merge und wird woertlich von dort gelesen: sperrt sie, steht jede Anfrage.
+# Die feste Form steht im Skill /merge und wird woertlich von dort gelesen: sperrt sie, steht jede Anfrage. --draft gehoert dazu: ohne bittet GitHub den Owner schon vor den Checks (CODEOWNERS).
 $doc = [System.IO.File]::ReadAllText((Join-Path $repo '.claude\skills\merge\SKILL.md'), $u8)
-$fixedForm = [regex]::Match($doc, "(?m)^(.*gh pr create --base main --head <zweig> --title '<titel>'.*)$").Groups[1].Value.Trim()
+$fixedForm = [regex]::Match($doc, "(?m)^(.*gh pr create --draft --base main --head <zweig> --title '<titel>'.*)$").Groups[1].Value.Trim()
 Assert-True 'feste Form in /merge gefunden' ($fixedForm.Contains("'<titel>'") -and $fixedForm.Contains('<datei>'))
 function Get-FormCommand([string]$TitleArg, [string]$FileArg) { $fixedForm.Replace('<zweig>', 'feat/a').Replace("'<titel>'", $TitleArg).Replace('<datei>', $FileArg) }
 Assert-Verdict 'feste Form frei'                'allow' (Get-FormCommand "'$title'" '.local/body.md')
@@ -205,7 +205,7 @@ Assert-Verdict 'typografische Zeichen, Bash'     'form' "echo don$([char]0x2019)
 Assert-Verdict 'Heredoc-Apostroph, kein Zitat'   'form' "cat <<EOF`ndon't`nEOF`ngh pr create --fill`necho it's" 'Bash'
 Assert-Verdict 'Zitat ohne Maskierung, Bash frei' 'allow' 'echo "gh pr create"' 'Bash'
 $denied = [string](Invoke-HookProcess -Hook $hook -Payload (@{ tool_name = 'PowerShell'; tool_input = @{ command = 'gh pr create --fill' }; cwd = $sandbox } | ConvertTo-Json -Compress -Depth 5) -Tool 'PowerShell' -WorkingDirectory $sandbox)
-Assert-True 'Meldung: Befehl der festen Form'    ($denied.Contains('gh pr create --base main --head'))
+Assert-True 'Meldung: Befehl der festen Form'    ($denied.Contains('gh pr create --draft --base main --head'))
 
 Write-Section 'Anfrage aendern:'
 Reset-Stamps

@@ -185,7 +185,7 @@ if ($isGh -and (-not $ghRead -or $ghWrite)) {
   }
 }
 # (8) Titel und Text einer Anfrage. Gelesen wird mit dem PowerShell-Parser: nur ein echter Aufruf zaehlt, kein Zitat.
-$textForm = 'ANFRAGE NICHT ABLESBAR ({0}). Feste Form, jeder Wert woertlich und ohne Variable: gh pr create --base main --head <zweig> --title ''<titel>'' --body-file <datei> (aendern: gh pr edit <nummer> --title ''<titel>'' --body-file <datei>). Die Datei in einem frueheren Aufruf schreiben. Nur erwaehnt: in Anfuehrungszeichen setzen.'
+$textForm = 'ANFRAGE NICHT ABLESBAR ({0}). Feste Form, jeder Wert woertlich und ohne Variable: gh pr create --draft --base main --head <zweig> --title ''<titel>'' --body-file <datei> (aendern: gh pr edit <nummer> --title ''<titel>'' --body-file <datei>). Die Datei in einem frueheren Aufruf schreiben. Nur erwaehnt: in Anfuehrungszeichen setzen.'
 $textStamp = 'ANFRAGE OHNE PRUEFSTEMPEL (Repo ist public): {0}. Skill /merge, Abschnitt Datenschutz-Pruefung: Leser laufen lassen, dann in einem eigenen Aufruf .\scripts\privacy_review_stamp.ps1 mit denselben -Title und -BodyFile. Nicht umgehen.'
 $stampScript = Join-Path $PSScriptRoot '..\..\scripts\privacy_review_stamp.ps1'
 # Argumente hinter jedem 'gh pr create|new|edit' eines Befehls; gh darf hinter Praefixen stehen (Bash X=1 gh ..), -R vor pr.

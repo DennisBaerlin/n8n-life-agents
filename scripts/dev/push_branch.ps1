@@ -3,7 +3,8 @@
 # Pusht nur aus <Haupt-Checkout>\.claude\worktrees\lead-push (legt den Ordner an, stellt ihn losgeloest auf den Branch-Kopf).
 # Verweigert (Exit 2), wenn lead-push uncommittete Aenderungen hat, dort schon ein Push laeuft (Sperrdatei
 # <git-dir>/push_branch.lock mit PID), die Push-Sperre liegt (.claude/no_push.txt in lead-push oder im Haupt-Checkout), der Stempel
-# der Modell-Pruefung oder der Laien-Pruefstempel fuer Nutzer-Texte fehlt (scripts/privacy_outgoing.ps1 -Check) oder das Ziel main bzw. ein Tag ist. Grund: Die Wachter in
+# der Modell-Pruefung oder der Laien-Pruefstempel fuer Nutzer-Texte fehlt (scripts/privacy_outgoing.ps1 -Check) oder das Ziel main bzw. ein Tag ist. Ebenso
+# einen Zweig aus .local/protected-branches.txt, einen Stand mit dessen unveroeffentlichten Commits und, auf der Owner-Maschine, jeden Zweig ohne lesbare Liste. Grund: Die Wachter in
 # .claude/hooks/ sehen nur den Befehlstext `git push`; dieses Skript pusht selbst und muss deren Pruefungen fuer Branches selbst
 # tragen. Nach main fuehrt nur eine Anfrage; Tags gehen nicht ueber dieses Skript (Skill /release).
 # Setzt eigene DBTEST_*/N8NTEST_* fuer den Pre-Push-db_test (gesetzte Werte bleiben; DB-Port ueber die Reservierung),
@@ -38,6 +39,7 @@ $ErrorActionPreference = 'Stop'
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
 . (Join-Path $PSScriptRoot '..\lib\substrate_reservations.ps1')
 . (Join-Path $PSScriptRoot '..\lib\github_app.ps1')
+. (Join-Path $PSScriptRoot '..\lib\owner_machine.ps1')
 
 # Haelt das Skript die Sperrdatei schon, gibt eine Verweigerung sie wieder frei.
 $script:heldLock = $null
@@ -69,9 +71,13 @@ if (-not $StampScript) { $StampScript = Join-Path $PSScriptRoot '..\privacy_outg
 $gc = Invoke-Native 'git' @('-C', $RepoDir, 'rev-parse', '--path-format=absolute', '--git-common-dir')
 if ($gc.code -ne 0 -or -not $gc.out) { Stop-Refused "$RepoDir ist kein git-Ordner." }
 $main = Split-Path -Parent ([IO.Path]::GetFullPath("$($gc.out[0])".Trim()))
+$guardList = Read-GuardList (Join-Path $main '.local\protected-branches.txt')
+if (-not $guardList -and (Test-OwnerMachine $main)) { Stop-Refused (Get-ProtectedBranchText 'nolist') }
+if ($guardList -and (Test-ProtectedName $guardList.Names $Branch)) { Stop-Refused (Get-ProtectedBranchText 'upload') }
 $hv = Invoke-Native 'git' @('-C', $main, 'rev-parse', '--verify', '--quiet', "refs/heads/$Branch^{commit}")
 if ($hv.code -ne 0 -or -not $hv.out) { Stop-Refused "Branch '$Branch' gibt es lokal nicht." }
 $head = "$($hv.out[0])".Trim()
+if ($guardList -and (Test-UnpublishedShare $main $head $guardList.Names $Remote)) { Stop-Refused (Get-ProtectedBranchText 'share') }
 $wt = [IO.Path]::GetFullPath((Join-Path $main '.claude\worktrees\lead-push'))
 
 # Push-Sperre: im Haupt-Checkout, in lead-push, im Ordner des Aufrufers und in jedem Ordner, der den Branch ausgecheckt hat.

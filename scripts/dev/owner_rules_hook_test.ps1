@@ -12,9 +12,9 @@ $ErrorActionPreference = 'Stop'
 $sandbox = Join-Path $env:TEMP ('owner_rules_hook_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $failed = 0
 
-function Test-Case([string]$Name, [bool]$ExpectDeny, [string]$Command, [string]$Session = 'local_a', [string]$Cwd = $sandbox, [string]$Contains = '') {
-    $payload = @{ tool_name = 'PowerShell'; tool_input = @{ command = $Command }; cwd = $Cwd } | ConvertTo-Json -Compress -Depth 5
-    $out = Invoke-HookProcess -Hook $script:hook -Payload $payload -Tool 'PowerShell' -Env @{ CLAUDE_CODE_HOST_SESSION_ID = $Session } -RemoveGitEnv
+function Test-Case([string]$Name, [bool]$ExpectDeny, [string]$Command, [string]$Session = 'local_a', [string]$Cwd = $sandbox, [string]$Contains = '', [string]$Tool = 'PowerShell') {
+    $payload = @{ tool_name = $Tool; tool_input = @{ command = $Command }; cwd = $Cwd } | ConvertTo-Json -Compress -Depth 5
+    $out = Invoke-HookProcess -Hook $script:hook -Payload $payload -Tool $Tool -Env @{ CLAUDE_CODE_HOST_SESSION_ID = $Session } -RemoveGitEnv
     $denied = $out -match '"permissionDecision":"deny"'
     $ok = ($denied -eq $ExpectDeny) -and (-not $Contains -or $out.Contains($Contains))
     if ($ok) { Write-Host "  [PASS] $Name" } else { Write-Host "  [FAIL] $Name (deny erwartet=$ExpectDeny, Ausgabe: $out)" -ForegroundColor Red; $script:failed++ }
@@ -29,7 +29,7 @@ try {
     Copy-HookSet $hookDir @('.claude\hooks\enforce_owner_rules.ps1')
     $script:hook = Join-Path $hookDir 'enforce_owner_rules.ps1'
     New-Item -ItemType Directory -Force (Join-Path $sandbox 'scripts\lib') | Out-Null
-    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'ui_text_review.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\lib\$l") (Join-Path $sandbox 'scripts\lib\') }
+    foreach ($l in 'rule_guards.ps1', 'owner_vermerk.ps1', 'owner_machine.ps1', 'ui_text_review.ps1') { Copy-Item (Join-Path $PSScriptRoot "..\lib\$l") (Join-Path $sandbox 'scripts\lib\') }
     # Attrappe statt github_runs.ps1: liest die eine Anfrage aus fake_pr.json neben sich; ohne Datei oder andere Nummer: nicht lesbar.
     Write-SandboxFile 'scripts\lib\github_runs.ps1' @'
 function Get-PullRequestInfo([string]$Selector) {
@@ -71,6 +71,35 @@ function Get-PullRequestInfo([string]$Selector) {
     Test-Case 'gh pr merge --auto: gesperrt' $true 'gh pr merge 7 --auto' -Contains '--auto'
     Test-Case 'gh pr merge --disable-auto: frei' $false 'gh pr merge 7 --disable-auto'
 
+    Write-Host '(3c) Listen der Owner-Maschine: Eine fehlende sperrt, auch aus einem fremden Ordner'
+    $local = Join-Path $sandbox '.local'; New-Item -ItemType Directory -Force $local | Out-Null
+    $foreign = "$sandbox-fremd"; New-Item -ItemType Directory -Force $foreign | Out-Null
+    foreach ($tool in 'PowerShell', 'Bash') {
+        Test-Case "$tool, fremde Maschine ohne Listen: ssh frei" $false 'ssh root@pve.example.test' -Tool $tool
+    }
+    [System.IO.File]::WriteAllText((Join-Path $local 'privacy_denylist.txt'), "erfunden`n")
+    foreach ($tool in 'PowerShell', 'Bash') {
+        Test-Case "$tool, Adressliste fehlt: ssh gesperrt" $true 'ssh root@pve.example.test' -Tool $tool -Contains 'proxmox_hosts.txt fehlt oder ist leer'
+        Test-Case "$tool, Zweig-Liste fehlt: Hochladen gesperrt" $true 'git push origin feat/ui' -Tool $tool -Contains 'protected-branches.txt fehlt oder ist leer'
+    }
+    Test-Case 'Adressliste fehlt, Befehl aus fremdem Ordner: gesperrt' $true 'ssh root@pve.example.test' -Cwd $foreign -Contains 'proxmox_hosts.txt fehlt oder ist leer'
+    Test-Case 'Listen fehlen: git status frei' $false 'git status'
+    [System.IO.File]::WriteAllText((Join-Path $local 'proxmox_hosts.txt'), "pve.example.test`n")
+    [System.IO.File]::WriteAllText((Join-Path $local 'protected-branches.txt'), "feat/geheim | erfundener Grund`n")
+    [System.IO.File]::WriteAllText((Join-Path $local 'proxmox_operator_session.txt'), "local_op`n")
+    foreach ($tool in 'PowerShell', 'Bash') {
+        Test-Case "$tool, Proxmox-Adresse: gesperrt" $true 'ssh root@pve.example.test' -Tool $tool -Contains 'Operator-Session'
+        Test-Case "$tool, anderer Rechner: frei" $false 'ssh root@lifeagents.example.test' -Tool $tool
+        Test-Case "$tool, geschuetzten Zweig hochladen: gesperrt" $true 'git push origin feat/geheim' -Tool $tool -Contains 'wird nie hochgeladen'
+        Test-Case "$tool, geschuetzten Zweig loeschen: gesperrt" $true 'git branch -D feat/geheim' -Tool $tool -Contains 'wird nie geloescht'
+        Test-Case "$tool, anderen Zweig hochladen: frei" $false 'git push origin feat/ui' -Tool $tool
+        Test-Case "$tool, anderen Zweig loeschen: frei" $false 'git branch -D feat/alt' -Tool $tool
+    }
+    Test-Case 'Operator-Session darf auf den Server' $false 'ssh root@pve.example.test' -Session 'local_op'
+    Test-Case 'Proxmox-Adresse aus fremdem Ordner: gesperrt' $true 'ssh root@pve.example.test' -Cwd $foreign -Contains 'Operator-Session'
+    Test-Case 'geschuetzten Zweig aus fremdem Ordner loeschen: gesperrt' $true "git -C '$sandbox' branch -D feat/geheim" -Cwd $foreign -Contains 'wird nie geloescht'
+    Test-Case 'Loeschen bei GitHub ueber gh: gesperrt' $true 'gh api -X DELETE repos/example/repo/git/refs/heads/feat/geheim' -Contains 'wird nie geloescht'
+
     Write-Host '(4) Wort-Tor: Fehler fallen in die sichere Richtung (Tor trifft = Bibliothek laden)'
     # Hook-Kopie mit kaputtem Tor: ein werfendes Tor und eine leere Tabelle laden die Bibliothek; der Push bleibt gesperrt.
     $hookText = [System.IO.File]::ReadAllText($script:hook)
@@ -92,7 +121,7 @@ function Get-PullRequestInfo([string]$Selector) {
     Remove-Item (Join-Path $sandbox 'scripts\lib\rule_guards.ps1')
     Test-Case 'Bibliothek fehlt: gesperrt' $true 'git status'
     Test-Case 'Bibliothek fehlt, Tor frei: frei (das Tor entscheidet vor der Bibliothek)' $false $free
-} finally { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
+} finally { Remove-Item -Recurse -Force $sandbox, "$sandbox-fremd" -ErrorAction SilentlyContinue }
 
 if ($failed) { Write-Host "owner_rules_hook_test: $failed Fehler" -ForegroundColor Red } else { Write-Host 'owner_rules_hook_test: alle gruen' -ForegroundColor Green }
 exit $failed

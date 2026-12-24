@@ -175,6 +175,41 @@ try {
     $r = Run-Push $repo @('-Branch', 'feat/ohne-ordner', '-NoRuns')
     Check '13b_branch_ohne_ordner_geht' ($r.code -eq 0 -and (Remote-Has 'feat/ohne-ordner')) $r
 
+    # 13c-13k: geschuetzte Zweige (.local/protected-branches.txt im Haupt-Checkout) nie hochladen; eine fehlende Liste sperrt nur auf der
+    # Owner-Maschine (Merkmal: .local/privacy_denylist.txt), alle Faelle davor liefen ohne beides.
+    $local = Join-Path $repo '.local'; New-Item -ItemType Directory -Force $local | Out-Null
+    $listFile = Join-Path $local 'protected-branches.txt'
+    [IO.File]::AppendAllText((Join-Path $repo '.git\info\exclude'), ".local/`n")
+    foreach ($b in 'feat/geheim', 'feat/abgeleitet', 'feat/frei') {
+        & git -C $repo branch $b $(if ($b -eq 'feat/abgeleitet') { 'feat/geheim' } else { 'feat/probe' }) *> $null
+        $tree = "$(& git -C $repo rev-parse "$b^{tree}")".Trim()
+        $new = "$(& git -C $repo -c user.name=Test -c user.email=test@example.test commit-tree $tree -p $b -m "stand $b")".Trim()
+        & git -C $repo update-ref "refs/heads/$b" $new
+    }
+    [void](Save $listFile "# Kopf`nfeat/geheim | erfundener Grund`n")
+    $r = Run-Push $repo @('-Branch', 'feat/geheim', '-NoRuns')
+    Check '13c_geschuetzter_zweig_verweigert' ($r.code -eq 2 -and $r.out -match 'VERWEIGERT: ZWEIG-SPERRE: .*wird nie hochgeladen' -and $r.out -notmatch 'feat/geheim' -and -not (Remote-Has 'feat/geheim')) $r
+    $r = Run-Push $repo @('-Branch', 'refs/heads/FEAT/geheim', '-NoRuns')
+    Check '13d_andere_schreibweise_verweigert' ($r.code -eq 2 -and $r.out -match 'wird nie hochgeladen' -and -not (Remote-Has 'feat/geheim') -and -not (Remote-Has 'FEAT/geheim')) $r
+    $r = Run-Push $repo @('-Branch', 'feat/abgeleitet', '-NoRuns')
+    Check '13e_geschuetzte_commits_verweigert' ($r.code -eq 2 -and $r.out -match 'unveroeffentlichte Commits eines geschuetzten Zweigs' -and -not (Remote-Has 'feat/abgeleitet')) $r
+    $r = Run-Push $repo @('-Branch', 'feat/frei', '-NoRuns')
+    Check '13f_anderer_zweig_geht' ($r.code -eq 0 -and (Remote-Has 'feat/frei')) $r
+    [void](Save (Join-Path $local 'privacy_denylist.txt') "erfunden`n")
+    $r = Run-Push $repo @('-Branch', 'feat/ohne-ordner', '-NoRuns')
+    Check '13g_owner_maschine_mit_liste_geht' ($r.code -eq 0) $r
+    Remove-Item $listFile
+    & git -C $repo branch 'feat/ohne-liste' 'feat/probe' *> $null
+    $r = Run-Push $repo @('-Branch', 'feat/ohne-liste', '-NoRuns')
+    Check '13h_liste_fehlt_verweigert' ($r.code -eq 2 -and $r.out -match 'protected-branches\.txt fehlt oder ist leer' -and -not (Remote-Has 'feat/ohne-liste')) $r
+    [void](Save $listFile "# Format: <zweig> | <grund>`n")
+    $r = Run-Push $repo @('-Branch', 'feat/ohne-liste', '-NoRuns')
+    Check '13i_nur_kopfzeile_verweigert' ($r.code -eq 2 -and $r.out -match 'fehlt oder ist leer' -and -not (Remote-Has 'feat/ohne-liste')) $r
+    [void](Save $listFile "# keine`n")
+    $r = Run-Push $repo @('-Branch', 'feat/ohne-liste', '-NoRuns')
+    Check '13k_bewusst_keine_geht' ($r.code -eq 0 -and (Remote-Has 'feat/ohne-liste')) $r
+    Remove-Item -Recurse -Force $local
+
     # 14: Push scheitert (Remote weiter, kein Fast-Forward) -> Exit 1, keine Laeufe
     $other = Join-Path $root 'other'
     & git clone -q $remote $other *> $null

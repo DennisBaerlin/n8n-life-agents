@@ -146,7 +146,38 @@ Blocks 'ohne Operator-Datei gesperrt' (Test-ProxmoxRule 'ssh 192.0.2.10' $hosts 
 Passes 'Operator-Session darf' (Test-ProxmoxRule 'ssh root@pve.example.test' $hosts 'local_op' 'local_op')
 Passes 'anderer Rechner' (Test-ProxmoxRule 'ssh root@lifeagents.example.test' $hosts 'local_b' 'local_op')
 Passes 'Adresse als Teilwort nicht' (Test-ProxmoxRule 'ssh root@192.0.2.100' $hosts 'local_b' 'local_op')
-Passes 'ohne Adressliste offen' (Test-ProxmoxRule 'ssh root@pve.example.test' @() 'local_b' 'local_op')
+$noHosts = 'proxmox_hosts.txt fehlt oder ist leer'
+Blocks 'ohne Adressliste gesperrt' (Test-ProxmoxRule 'ssh root@pve.example.test' @() 'local_b' 'local_op') $noHosts
+Blocks 'ohne Adressliste auch die Operator-Session gesperrt' (Test-ProxmoxRule 'ssh root@pve.example.test' $null 'local_op' 'local_op') $noHosts
+foreach ($t in 'scp a.txt x:/tmp/', 'sftp x', 'rsync -a a/ x:/b', 'plink x ls', 'pscp a x:/b', 'C:\Windows\System32\OpenSSH\ssh.exe x') {
+    Blocks "ohne Adressliste gesperrt: $t" (Test-ProxmoxRule $t @() 'local_b' 'local_op') $noHosts
+}
+Passes 'ohne Adressliste: Befehl ohne ssh-Programm frei' (Test-ProxmoxRule 'git status' @() 'local_b' 'local_op')
+Passes 'ohne Adressliste: live_read.ps1 frei' (Test-ProxmoxRule '.\scripts\live_read.ps1 -Sql "select 1"' @() 'local_b' 'local_op')
+Passes 'ohne Adressliste: live_update.ps1 frei' (Test-ProxmoxRule '.\scripts\live_update.ps1 -Tag v0.0.1' @() 'local_b' 'local_op')
+Passes 'ohne Adressliste: ssh-keygen ist kein ssh' (Test-ProxmoxRule 'ssh-keygen -l -f k.pub' @() 'local_b' 'local_op')
+$sshForms = [ordered]@{
+    'HostName als Option'       = 'ssh -o HostName=192.0.2.10 kurz'
+    'HostName in Anfuehrung'    = 'ssh -o "HostName 192.0.2.10" kurz'
+    'ssh-Adresse mit Schema'    = 'ssh ssh://192.0.2.10:22'
+    'Sprung-Rechner in Liste'   = 'ssh -J a.example.test,192.0.2.10 b.example.test'
+    'Tunnel zur Weboberflaeche' = 'ssh -L 8006:192.0.2.10:8006 b.example.test'
+    'grosse Buchstaben'         = 'ssh root@PVE.example.test'
+    'Ersetzung $( )'            = 'out=$(ssh root@192.0.2.10 uptime)'
+    'Ersetzung in Anfuehrung'   = 'out="$(ssh root@192.0.2.10 uptime)"'
+    'Anfuehrung in Anfuehrung'  = 'out="$(ssh root@192.0.2.10 "pct list")"'
+    'Klammer'                   ='(ssh root@192.0.2.10 uptime)'
+    'Block in PowerShell'       = '1..2 | ForEach-Object {ssh root@192.0.2.10 uptime}'
+    'bash -lc'                  = 'bash -lc "ssh root@192.0.2.10 uptime"'
+    '&& ohne Leerzeichen'       = 'cd x&&ssh root@192.0.2.10'
+    'Adresse in Variable'       = '$h = ''192.0.2.10''; ssh root@$h uptime'
+    'Fortsetzung bash'          = "ssh -o BatchMode=yes \`n  root@192.0.2.10 uptime"
+    'Fortsetzung PowerShell'    = "ssh -o BatchMode=yes ```n  root@192.0.2.10 uptime"
+}
+foreach ($k in $sshForms.Keys) { Blocks "Schreibweise: $k" (Test-ProxmoxRule $sshForms[$k] $hosts 'local_b' 'local_op') 'PROXMOX-SPERRE' }
+Passes 'anderer Rechner im Tunnel' (Test-ProxmoxRule 'ssh -L 8006:192.0.2.100:8006 b.example.test' $hosts 'local_b' 'local_op')
+Passes 'Commit-Text aus einem Heredoc ist kein Befehl' (Test-ProxmoxRule "git commit -m `"`$(cat <<'EOF'`nfix ssh guard`nEOF`n)`"" @() 'local_b' 'local_op')
+Passes 'Adresse ohne ssh-Programm' (Test-ProxmoxRule 'ping 192.0.2.10' $hosts 'local_b' 'local_op')
 
 Write-Host '(7) Wegwerf-Repo: Vermerk-Skript und echte Abfragen'
 Clear-GitEnvironment
@@ -193,6 +224,146 @@ try {
     Passes 'Arbeits-Zweig: ohne Session-Kennung' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox $null $sandbox)
 } finally {
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
+}
+
+Write-Host '(7b) Listen der Owner-Maschine und geschuetzte Zweige (R14, R15) gegen ein Wegwerf-Repo'
+Clear-GitEnvironment
+$sb5 = Join-Path ([System.IO.Path]::GetTempPath()) ('rule_guards_zweig_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$wtG = "$sb5-wt"
+function Set-List([string]$Name, $Text) {
+    $f = Join-Path $sb5 ".local\$Name"
+    if ($null -eq $Text) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } else { [System.IO.File]::WriteAllText($f, $Text) }
+}
+function Guard([string]$Cmd, [string]$Dir = $sb5) { Invoke-RuleGuards $Cmd $Dir 'local_b' $sb5 }
+function New-Commit([string]$File) { Write-SandboxFile $File "$File`n"; Invoke-SandboxGit @('add', '.'); Invoke-SandboxGit @('commit', '-q', '-m', $File) }
+try {
+    New-Item -ItemType Directory -Force -Path (Join-Path $sb5 '.local') | Out-Null
+    $sandbox = $sb5
+    Initialize-GitSandbox $sb5
+    Invoke-SandboxGit @('config', 'user.email', 'test@example.test'); Invoke-SandboxGit @('config', 'user.name', 'Test')
+    Write-SandboxFile '.gitignore' ".local/`n"
+    New-Commit 'basis.txt'
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/geheim'); New-Commit 'geheim.txt'
+    $gHash = ([string](& git -C $sb5 rev-parse HEAD)).Trim()
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/abgeleitet'); New-Commit 'abgeleitet.txt'
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/geheim-2', 'main'); New-Commit 'zwei.txt'
+    Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/arbeit', 'main'); New-Commit 'arbeit.txt'
+    Invoke-SandboxGit @('worktree', 'add', '-q', $wtG, 'feat/geheim')
+    $wtBash = if ($IsWindows) { '/' + $wtG.Substring(0, 1).ToLowerInvariant() + $wtG.Substring(2).Replace('\', '/') } else { $wtG }
+
+    # Ohne Listen auf einer fremden Maschine: nichts aendert sich.
+    Passes 'fremde Maschine ohne Listen: ssh frei' (Guard 'ssh root@pve.example.test')
+    Passes 'fremde Maschine ohne Listen: Hochladen frei' (Guard 'git push origin feat/arbeit')
+    Passes 'fremde Maschine ohne Listen: Loeschen frei' (Guard 'git branch -D feat/arbeit')
+
+    [System.IO.File]::WriteAllText((Join-Path $sb5 '.local\privacy_denylist.txt'), "erfunden`n")   # Merkmal der Owner-Maschine
+    $noList = 'protected-branches.txt fehlt oder ist leer'
+    $empty = [ordered]@{ 'fehlt' = $null; '0 Byte' = ''; 'nur Leerraum' = " `n`n"; 'nur BOM' = [string][char]0xFEFF; 'nur Kopfzeile' = "# Format: <name> | <grund>`n"; 'Zeile ohne Namen' = "| Grund`n" }
+    foreach ($k in $empty.Keys) {
+        Set-List 'proxmox_hosts.txt' $empty[$k]; Set-List 'protected-branches.txt' $empty[$k]
+        Blocks "Adressliste ($k): ssh gesperrt" (Guard 'ssh root@pve.example.test') $noHosts
+        Blocks "Zweig-Liste ($k): Hochladen gesperrt" (Guard 'git push origin feat/arbeit') $noList
+        Blocks "Zweig-Liste ($k): Loeschen gesperrt" (Guard 'git branch -D feat/arbeit') $noList
+    }
+    Blocks 'Zweig-Liste fehlt: Loeschen bei GitHub gesperrt' (Guard 'git push origin --delete feat/arbeit') $noList
+    Passes 'Zweig-Liste fehlt: Lesen frei' (Guard 'git branch --list')
+    Passes 'Zweig-Liste fehlt: Commit frei' (Guard 'git commit -m x')
+    Set-List 'proxmox_hosts.txt' "# keine`n"
+    Blocks 'Adressliste "# keine" gilt als leer' (Guard 'ssh root@pve.example.test') $noHosts
+    Set-List 'proxmox_hosts.txt' "# Server`npve.example.test | erfunden`n"
+    Blocks 'Adressliste mit Grund: Server gesperrt' (Guard 'ssh root@pve.example.test') 'Operator-Session'
+    Passes 'Adressliste da: anderer Rechner frei' (Guard 'ssh root@lifeagents.example.test')
+    Set-List 'protected-branches.txt' "# keine`n"
+    Passes 'Zweig-Liste "# keine": Hochladen frei' (Guard 'git push origin feat/arbeit')
+    Passes 'Zweig-Liste "# keine": Loeschen frei' (Guard 'git branch -D feat/arbeit')
+
+    Set-List 'protected-branches.txt' "# Kopf`nfeat/geheim | erfundener Grund`nfeat/nur-name`n"
+    $up = 'wird nie hochgeladen'; $del = 'wird nie geloescht, umbenannt oder ueberschrieben'
+    $share = 'unveroeffentlichte Commits eines geschuetzten Zweigs'; $unnamed = 'nennt den Zweig nicht ausgeschrieben'; $where = 'Ordner ist nicht erkennbar'
+    $blocked = @(
+        @($up, 'git push origin feat/geheim'), @($up, 'git push -u origin feat/geheim'), @($up, 'git push origin +feat/geheim'),
+        @($up, 'git push origin feat/geheim:feat/anders'), @($up, 'git push origin feat/arbeit:feat/geheim'), @($up, 'git push origin refs/heads/feat/geheim'),
+        @($up, 'git push origin FEAT/Geheim'), @($up, 'git push origin feat/arbeit feat/geheim'), @($up, 'git push origin feat/nur-name'),
+        @($up, 'git checkout feat/geheim; git push'), @($up, 'x=$(git push origin feat/geheim)'), @($up, '(git push origin feat/geheim)'),
+        @($up, 'cd x&&git push origin feat/geheim'), @($up, 'bash -lc "git push origin feat/geheim"'), @($up, "git push \`n origin feat/geheim"),
+        @($up, "Set-Location '$wtG'; git push"), @($up, "cd '$wtG' && git push origin HEAD"), @($up, "cd $wtBash && git push origin @"),
+        @($up, "git -C '$wtG' push origin HEAD:feat/anders"), @($up, "git -C $wtBash push 2>&1"), @($up, "git -C '$wtG' push origin 2>&1"),
+        @($up, 'gh pr create --head feat/geheim --title x --body y'), @($up, 'gh pr create --head example:feat/geheim'),
+        @($share, "git push origin ${gHash}:feat/anders"), @($share, 'git push origin feat/abgeleitet'), @($share, 'git push origin feat/geheim~0:feat/anders'),
+        @($where, 'cd $ordner; git push'), @($where, 'git -C $wt push origin HEAD'), @($where, 'git --git-dir=x/.git push'),
+        @($del, 'git push origin --delete feat/geheim'), @($del, 'git push -d origin feat/geheim'), @($del, 'git push origin --del feat/geheim'), @($del, 'git push origin :feat/geheim'),
+        @($del, 'git branch -d feat/geheim'), @($del, 'git branch -D feat/geheim'), @($del, 'git branch --delete --force feat/geheim'), @($del, 'git branch -Df feat/geheim'),
+        @($del, 'git branch -D feat/arbeit feat/geheim'), @($del, 'git branch -D FEAT/geheim'), @($del, 'git branch -m feat/geheim feat/neu'), @($del, 'git branch --move feat/geheim feat/neu'),
+        @($del, "git -C '$wtG' branch -m feat/neu"), @($del, 'git branch -M feat/arbeit feat/geheim'), @($del, 'git branch -f feat/geheim main'), @($del, 'git branch --force feat/geheim main'),
+        @($del, 'git branch -C feat/arbeit feat/geheim'), @($del, 'git checkout -B feat/geheim main'), @($del, 'git switch -C feat/geheim main'), @($del, 'git switch --force-create feat/geheim main'),
+        @($del, 'git worktree add -B feat/geheim ../x main'), @($del, 'git update-ref -d refs/heads/feat/geheim'), @($del, 'git update-ref refs/heads/feat/geheim main'),
+        @($del, 'git fetch origin main:feat/geheim'), @($del, 'git fetch origin +main:refs/heads/feat/geheim'), @($del, 'git pull origin main:feat/geheim'),
+        @($del, "git -C '$wtG' reset --hard main"), @($del, "cd '$wtG'; git rebase main"), @($del, 'git rebase main feat/geheim'),
+        @($del, 'gh api -X DELETE repos/example/repo/git/refs/heads/feat/geheim'), @($del, 'gh api --method DELETE repos/example/repo/git/refs/heads/feat%2Fgeheim'),
+        @($del, 'Invoke-RestMethod -Method Delete -Uri https://api.github.com/repos/example/repo/git/refs/heads/feat/geheim'),
+        @($unnamed, 'git branch --merged | ForEach-Object { git branch -D $_ }'), @($unnamed, 'git branch --merged | xargs git branch -d'), @($unnamed, 'git branch --merged | xargs -I{} git branch -D {}'),
+        @($unnamed, 'git branch -D $(git branch --list "feat/*")'), @($unnamed, 'git push origin --delete $b'), @($unnamed, 'git update-ref --stdin'),
+        @($unnamed, 'gh api -X DELETE repos/example/repo/git/refs/heads/$b')
+    )
+    foreach ($b in $blocked) { Blocks "gesperrt: $($b[1])" (Guard $b[1]) $b[0] }
+    Assert 'keine Meldung nennt den Zweig' (-not @($blocked | Where-Object { "$(Guard $_[1])" -match 'feat/geheim' }).Count)
+
+    $free = @(
+        'git push origin feat/arbeit', 'git push -u origin feat/arbeit', 'git push', 'git push origin HEAD', 'git push origin HEAD:feat/arbeit', 'git push origin feat/arbeit 2>&1 | tail -5',
+        'git push origin feat/geheim-2', 'git push origin --delete feat/geheim-2', 'git push origin :feat/arbeit',
+        'git branch -d feat/arbeit', 'git branch -D feat/geheim-2', 'git branch -m feat/arbeit feat/neu', 'git branch -f feat/arbeit main', 'git checkout -B feat/arbeit main', 'git switch -C feat/neu main',
+        'git branch', 'git branch --list feat/geheim', 'git branch --contains feat/geheim', 'git branch -vv', 'git branch feat/neu feat/geheim', 'git branch -f feat/arbeit feat/geheim',
+        'git checkout feat/geheim', 'git switch feat/geheim', 'git checkout -b feat/neu feat/geheim', 'git log feat/geheim', 'git diff main...feat/geheim', 'git show feat/geheim', 'git merge feat/geheim',
+        "git worktree add ../x feat/geheim", "git worktree remove '$wtG'", 'git fetch origin main', 'git fetch origin main:feat/arbeit', 'git pull origin main', 'git reset --hard main', 'git rebase main',
+        "git -C '$wtG' commit -m x", "git -C '$wtG' reset", "git -C '$wtG' reset geheim.txt", "git -C '$wtG' reset --hard HEAD", "git -C '$wtG' status", "git -C '$wtG' rebase --abort",
+        'git commit -m "feat/geheim nie hochladen"', 'git commit -m "docs: git branch -D feat/geheim"', 'git update-ref refs/heads/feat/arbeit main',
+        'gh pr create --head feat/arbeit --title x', 'gh pr view 12', 'gh pr close 12 --delete-branch', 'gh api -X DELETE repos/example/repo/git/refs/heads/feat/arbeit',
+        "Set-Location '$sb5'; git push origin feat/arbeit", "cd '$sb5' && git push", 'cd $ordner; git push origin feat/arbeit', 'cd $ordner; git reset --hard main',
+        '.\scripts\dev\push_branch.ps1 -Branch feat/arbeit'
+    )
+    foreach ($f in $free) { Passes "frei: $f" (Guard $f) }
+    # Umleitungen, Ersetzungen und ein Zweigwechsel im selben Befehl.
+    $var = 'Zum Hochladen den Zweig mit Namen nennen'
+    $blocked2 = @(
+        @($up, "cd '$wtG'; git push -u origin `$(git branch --show-current)"), @($up, "cd '$wtG'; git push -u origin `"`$(git branch --show-current)`""),
+        @($up, "cd '$wtG'; git push origin `"`$(git rev-parse --abbrev-ref HEAD)`""), @($var, '$b = git branch --show-current; git push origin $b'),
+        @($var, 'git push origin "feat/$n"'), @($var, 'git push origin "refs/heads/*"'), @($var, 'git checkout $b; git push'),
+        @($up, "cd '$wtG'; git push origin 2>`$null"), @($up, "cd '$wtG'; git push origin 2>/dev/null"), @($up, "cd '$wtG'; git push > log.txt"), @($up, "cd '$wtG'; git push *> `$null"),
+        @($share, "cd '$wtG'; git checkout -b feat/neu; git push origin feat/neu"), @($share, 'git checkout feat/abgeleitet && git push'), @($share, 'git switch feat/abgeleitet; git push -u origin HEAD'),
+        @($del, 'git checkout feat/geheim; git reset --hard main'), @($del, 'git checkout feat/geheim && git rebase main'), @($del, 'git switch feat/geheim; git branch -m feat/neu'),
+        @($del, 'git rebase --onto main basis feat/geheim'), @($del, "cd '$wtG'; git rebase --onto main basis"), @($del, 'git update-ref -m grund refs/heads/feat/geheim main'),
+        @($del, "cd '$wtG'; git branch -m `"`$(git branch --show-current)`" feat/neu"), @($del, "cd '$wtG'; git push origin --delete `$(git branch --show-current)"), @($del, "x=`"`$(git -C `"$sb5`" branch -D feat/geheim)`""),
+        @($unnamed, 'cd $ordner; git push origin --delete $(git branch --show-current)'), @($share, 'git checkout -qb feat/neu feat/abgeleitet; git push'),
+        @($share, 'git merge feat/abgeleitet && git push'), @($share, 'git reset --hard feat/abgeleitet; git push'), @($share, 'git branch feat/neu feat/abgeleitet; git push origin feat/neu'),
+        @('PUSH-SPERRE', 'git push --branches origin'), @($up, "Set-Location C:\repo\`ngit push origin feat/geheim")
+    )
+    foreach ($b in $blocked2) { Blocks "gesperrt: $($b[1])" (Guard $b[1]) $b[0] }
+    $free2 = @(
+        'git branch -D feat/arbeit 2>$null', 'git push origin --delete feat/arbeit 2>$null', 'git push origin --delete feat/arbeit *> $null', "cd '$sb5' 2>/dev/null && git push", 'git push origin feat/arbeit > log.txt 2>&1',
+        'git push -u origin $(git branch --show-current)', 'git checkout -b feat/neu && git push -u origin feat/neu', 'git checkout -- basis.txt; git push', 'git checkout basis.txt; git push',
+        "cd '$wtG'; git checkout feat/arbeit; git reset --hard main", "cd '$wtG'; git checkout -b feat/neu; git reset --hard main", 'git branch --sort -committerdate', 'git branch -a --sort -creatordate',
+        "git commit -m `"`$(cat <<'EOF'`nfix: git push origin `$b and git branch -D `$b`nEOF`n)`"", 'git push sicherung feat/arbeit', 'git rebase --onto main basis feat/arbeit',
+        "git commit -m `"`$(cat <<'EOF'`nfix: `"git push origin `$b`" (Text)`nEOF`n)`"", "cd '$wtG'; git checkout -qb feat/neu; git reset --hard main", 'git merge main && git push', 'git branch -D feat/abgeleitet; git push',
+        'git branch -m "$(git branch --show-current)" feat/neu', 'git push origin --delete $(git branch --show-current)'
+    )
+    foreach ($f in $free2) { Passes "frei: $f" (Guard $f) }
+    Blocks 'main weiter nur mit Vermerk (R12b)' (Guard 'git push origin main') 'PUSH-SPERRE'
+
+    # Schon veroeffentlichte gemeinsame Commits sperren nicht; ein geschuetzter Name ohne Zweig im Repo sperrt nur den Namen.
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/origin/feat/oben', $gHash)
+    Passes 'gemeinsame Commits schon bei GitHub: frei' (Guard 'git push origin feat/abgeleitet')
+    Blocks 'nur auf origin, Ziel ist ein anderes Remote: gesperrt' (Guard 'git push sicherung feat/abgeleitet') $share
+    Invoke-SandboxGit @('update-ref', '-d', 'refs/remotes/origin/feat/oben')
+    Invoke-SandboxGit @('update-ref', 'refs/remotes/sicherung/feat/oben', $gHash)
+    Blocks 'nur in einem anderen Remote: gesperrt' (Guard 'git push origin feat/abgeleitet') $share
+    Passes 'schon auf dem Ziel-Remote: frei' (Guard 'git push sicherung feat/abgeleitet')
+    Set-List 'protected-branches.txt' "feat/geheim-2 | erfunden`n"   # zuletzt vor feat/arbeit ausgecheckt
+    Blocks 'zurueck zum vorigen Zweig, dann umschreiben: gesperrt' (Guard 'git checkout -; git reset --hard main') $del
+    Set-List 'protected-branches.txt' "feat/nur-name | erfunden`n"
+    Passes 'geschuetzter Zweig gibt es hier nicht: andere frei' (Guard 'git push origin feat/arbeit')
+} finally {
+    foreach ($d in $sb5, $wtG) { if (Test-Path $d) { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue } }
 }
 
 Write-Host '(7c) Anfrage-Daten der Einspiel-Sperre ueber die App (kein gh, Abruf scheitert = gesperrt)'
@@ -319,7 +490,7 @@ $noGit = [ordered]@{}; foreach ($k in $words.Keys) { $noGit[$k] = @($words[$k] |
 Assert '(a) Gegenprobe: Tabelle ohne "git" faellt auf' ([bool](Get-GateMiss $noGit).Count)
 # (b) Jeder Aufruf in Invoke-RuleGuards ist eine Regel der Tabelle oder ein bekannter Helfer, jede Regel der Tabelle wird gerufen;
 # ein eigenes return mit Grund waere eine Sperre ohne Tabellen-Zeile. Aufrufe ueber Variablen nur in den Hilfs-Bloecken.
-$helpers = 'Get-OwnerMainRoot', 'Join-Path', 'Test-Path', 'Read-FirstLine', 'git'
+$helpers = 'Get-OwnerMainRoot', 'Join-Path', 'Split-Path', 'Test-Path', 'Read-FirstLine', 'Read-GuardList', 'Test-OwnerMachine', 'git'
 function Get-TableDrift($Table) {
     $bad = [System.Collections.Generic.List[string]]::new()
     foreach ($c in $irgCalls) {

@@ -39,6 +39,7 @@
 --         Plan-Anpassung (fn_statement_prepare); nachrangig nach A/B und Handbuchung, verdraengt keine Handbuchung.
 --         Bekannte Grenze: eine grosse Einzelzahlung desselben Absenders (Erstattung, Abfindung ohne Handbuchung) im
 --         Fenster eines offenen Gehalts-Vorkommens wird als dieses Gehalt gebucht (die Karte nennt sie, "Anpassen").
+--         Liegt der Termin nach period_end, gilt C nur neben einer offenen Sonderzahlung (fn_statement_combined).
 --     E = wie A fuer eine Einnahme mit Gegen-IBAN als Schluessel, deren Termin mehr als 5 Tage nach period_end liegt
 --         (Gehalt zum Monatsletzten kommt am 23., der Auszug endet am 23.). Nachrangig nach Handbuchung und C.
 --         E und C mit Termin nach period_end zaehlen ab dem echten Buchungstag (booking_date), nicht ab dem Schnitt.

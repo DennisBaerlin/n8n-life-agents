@@ -11,9 +11,10 @@
 --   Nie: Uebertrag, Sparplan, Kredit; die Kette kennt einen anderen Absender (Gegen-IBAN, Mandat) oder er gehoert einer anderen
 --     Kette; Gegenpart ist eine Person des Haushalts oder das Sammelkonto eines Anbieters (das klaert fn_statement_prepare als
 --     Uebertrag); eine Einnahme, solange daneben eine seltene Einnahme offen ist (steckt evtl. mit drin); Korrektur 0.
+--   Termin nach dem Auszugsende: nie. Die echte Zahlung steht erst im naechsten Auszug, die Eindeutigkeit ist noch nicht pruefbar.
 --   Lernt keinen Absender: ein falscher Treffer wuerde sonst ueber Stufe A dauerhaft.
 --   RUECKGABE: p_matched, neue Treffer mit stage F.
---   Tests: tests/db/finance/test_fn_statement_match.sql (N1-N9)
+--   Tests: tests/db/finance/test_fn_statement_match.sql (N1-N12)
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_named(p_account_id int, p_cut date, p_period_end date, p_lines jsonb,
                                                       p_matched jsonb, p_corrections jsonb DEFAULT '[]'::jsonb)
@@ -23,7 +24,7 @@ DECLARE
     c_common CONSTANT text[] := ARRAY['beitrag', 'beitraege', 'mitgliedsbeitrag', 'zahlung', 'rechnung', 'abschlag', 'gebuehr', 'gebuehren',
         'gebuhr', 'gebuhren', 'kosten', 'monat', 'monatlich', 'monatliche', 'jaehrlich', 'jahrlich', 'lastschrift', 'abbuchung', 'dauerauftrag',
         'ueberweisung', 'uberweisung', 'gutschrift', 'vertrag', 'konto', 'rate', 'gmbh', 'deutschland', 'germany', 'europe',
-        'payment', 'monthly', 'yearly', 'invoice', 'subscription', 'membership', 'account'];
+        'versicherung', 'versicherungen', 'insurance', 'verein', 'bank', 'service', 'payment', 'monthly', 'yearly', 'invoice', 'subscription', 'membership', 'account'];
     v_house text[];
     v_new   JSONB;
 BEGIN
@@ -77,6 +78,7 @@ BEGIN
     FROM pairs p
     WHERE p.per_line = 1 AND p.per_occ = 1
       AND abs(p.amt - p.expected) <= abs(p.expected) * 0.3
+      AND p.due <= p_period_end
       AND p.target_account_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM finance.savings_plans s WHERE s.recurring_payment_id = p.head)
       AND NOT EXISTS (SELECT 1 FROM finance.loans n WHERE n.recurring_payment_id = p.head)

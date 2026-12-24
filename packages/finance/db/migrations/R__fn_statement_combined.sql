@@ -206,7 +206,15 @@ BEGIN
               SELECT p.n, p.o, (p.o->>'take')::numeric FROM jsonb_array_elements(v_parts) WITH ORDINALITY AS p(o, n)) x;
         v_out := v_base || v_entries;
     END LOOP;
-    RETURN v_out;
+    -- Weit ueber dem Soll und Termin erst nach dem Auszug: ohne offene Sonderzahlung daneben (und ohne Korrektur des Nutzers zu
+    -- dieser Zeile) eher eine Erstattung als das naechste Gehalt; sonst faende das echte im naechsten Auszug keinen Termin mehr
+    RETURN (SELECT COALESCE(jsonb_agg(m ORDER BY n), '[]'::jsonb) FROM jsonb_array_elements(v_out) WITH ORDINALITY AS x(m, n)
+            WHERE NOT (m->>'stage' = 'C' AND (m->>'due_date')::date > p_period_end AND NOT m ? 'combined'
+                       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_corrections) c WHERE c->'line_idx' = m->'line_idx')
+                       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_occ) o
+                                       WHERE (o->>'rare')::boolean AND date_trunc('month', (o->>'due')::date) = date_trunc('month', (m->>'due_date')::date)
+                                         AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_out) t
+                                                         WHERE t->'recurring_payment_id' = o->'rp' AND t->'due_date' = o->'due'))));
 END;
 $$;
 
@@ -214,7 +222,8 @@ $$;
 --   Eingabe p: payment_corrections = "Name = Betrag" je Zahlung, getrennt mit ";", optional "Name | JJJJ-MM-TT = Betrag" (Datum der
 --   Zahlung laut Karte). Betrag 0 = steckt nicht in der Zahlung; > 0 = Anteil an der Zahlung (ganze Zahlung: nur diese). Leer -> fn_statement_match.
 --   source file mit closing_balance (Export ohne gedruckten Stand): reason erbittet in derselben Frage den Stand neu.
---   Jede Korrektur gilt fuer genau eine Zeile: die bisher zugeordnete, sonst die einzige moegliche.
+--   Jede Korrektur gilt fuer genau eine Zeile: die bisher zugeordnete, sonst die einzige moegliche (bei mehreren die Zeile einer
+--   anderen genannten Zahlung). Eine offene Zeile laesst sich auf alle genannten aufteilen. Ein Uebertrag kann nur mit 0 geloest werden.
 --   RUECKGABE: wie fn_statement_match oder {ok:false, code, reason, candidates[Namen], payment_dates[]}: correction_unknown (Name, Betrag
 --   oder Datum unlesbar bzw. mehrere Zahlungen passen: Datum noetig), correction_not_possible (die Anteile ergeben die Zahlung nicht).
 CREATE OR REPLACE FUNCTION finance.fn_statement_match_corrected(p_account_id int, p_cut date, p_period_end date, p_lines jsonb, p jsonb)
@@ -232,63 +241,85 @@ DECLARE
     v_date   DATE;
     v_amount NUMERIC;
     v_heads  INT[];
-    v_idx    INT[];
+    v_pairs  JSONB;                  -- [{idx, head}] moegliche Zeilen der Korrektur
+    v_todo   JSONB := '[]'::jsonb;
+    v_t      JSONB;
+    v_total  NUMERIC := 0;
     v_code   TEXT;
     v_why    TEXT;
 BEGIN
     IF v_text IS NULL THEN RETURN v_match; END IF;
     SELECT COALESCE(jsonb_agg(jsonb_build_object('name', r.name, 'head', COALESCE(finance.fn_recurring_lineage_head(r.id), r.id), 'due', o.due_date,
-               'sign', sign(r.amount), 'rare', finance.fn_period_months(r.schedule_interval, r.schedule_unit) > 1)), '[]'::jsonb)
+               'transfer', r.target_account_id IS NOT NULL, 'sign', sign(r.amount), 'rare', finance.fn_period_months(r.schedule_interval, r.schedule_unit) > 1)), '[]'::jsonb)
     INTO v_occ
     FROM finance.fn_recurring_due_open(p_cut - 40, p_period_end + 45) o
     JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
-    WHERE r.account_id = p_account_id AND r.target_account_id IS NULL;
+    WHERE p_account_id IN (r.account_id, r.target_account_id);
     SELECT COALESCE(jsonb_agg(DISTINCT x->'name'), '[]'::jsonb) INTO v_names FROM jsonb_array_elements(v_occ) x;
 
     FOR v_entry IN SELECT e FROM regexp_split_to_table(v_text, ';') e WHERE btrim(e) <> '' LOOP
-        v_dates := '[]'::jsonb;
         v_left   := btrim(left(v_entry, length(v_entry) - position('=' IN reverse(v_entry))));
         v_amount := round(finance.fn_parse_numeric_or_null(regexp_replace(right(v_entry, position('=' IN reverse(v_entry)) - 1), '€|eur', '', 'gi'), true), 2);
         v_name   := btrim(split_part(v_left, '|', 1));
         v_date   := core.fn_resolve_date(split_part(v_left, '|', 2));
         v_heads  := ARRAY(SELECT DISTINCT (x->>'head')::int FROM jsonb_array_elements(v_occ) x WHERE finance.fn_name_matches(x->>'name', v_name, true));
-        IF cardinality(v_heads) = 0 THEN
-            v_heads := ARRAY(SELECT DISTINCT (x->>'head')::int FROM jsonb_array_elements(v_occ) x WHERE finance.fn_name_matches(x->>'name', v_name, false));
+        IF cardinality(v_heads) = 0 THEN   -- unscharf nur, wenn ein einziger Name passt
+            SELECT CASE WHEN count(DISTINCT x->>'name') = 1 THEN array_agg(DISTINCT (x->>'head')::int) ELSE '{}' END INTO v_heads
+            FROM jsonb_array_elements(v_occ) x WHERE finance.fn_name_matches(x->>'name', v_name, false);
         END IF;
-        IF position('=' IN v_entry) = 0 OR cardinality(v_heads) <> 1 OR v_amount IS NULL OR v_amount < 0
+        IF position('=' IN v_entry) = 0 OR cardinality(v_heads) = 0 OR v_amount IS NULL OR v_amount < 0
            OR (position('|' IN v_left) > 0 AND v_date IS NULL) THEN
             v_code := 'correction_unknown';
             v_why  := 'cannot read the correction "' || btrim(v_entry) || '": it needs the exact name of one expected payment of this account (candidates) and an amount of 0 or more';
             EXIT;
         END IF;
-        v_idx := ARRAY(
-            SELECT DISTINCT (m->>'line_idx')::int FROM jsonb_array_elements(v_match->'matched') m
-            WHERE m->>'kind' = 'recurring' AND finance.fn_recurring_lineage_head((m->>'recurring_payment_id')::int) = v_heads[1]
-              AND (v_date IS NULL OR v_date IN ((m->>'line_date')::date, (p_lines->((m->>'line_idx')::int - 1)->>'booking_date')::date)));
-        IF cardinality(v_idx) = 0 THEN
+        -- bisher zugeordnete Zeilen dieses Namens (mehrere Zahlungen duerfen gleich heissen)
+        SELECT COALESCE(jsonb_agg(DISTINCT jsonb_build_object('idx', m->'line_idx', 'head', h.id)), '[]'::jsonb) INTO v_pairs
+        FROM jsonb_array_elements(v_match->'matched') m
+        CROSS JOIN LATERAL (SELECT finance.fn_recurring_lineage_head((m->>'recurring_payment_id')::int) AS id) h
+        WHERE m->>'kind' = 'recurring' AND h.id = ANY(v_heads)
+          AND (v_date IS NULL OR v_date IN ((m->>'line_date')::date, (p_lines->((m->>'line_idx')::int - 1)->>'booking_date')::date));
+        v_todo  := v_todo || jsonb_build_object('name', v_name, 'date', v_date, 'amount', v_amount, 'heads', to_jsonb(v_heads), 'pairs', v_pairs);
+        v_total := v_total + v_amount;
+    END LOOP;
+
+    -- Eindeutig zugeordnete zuerst: ihre Zeile entscheidet, wenn eine weitere genannte Zahlung zu mehreren Zeilen passt
+    FOR v_t IN SELECT t FROM jsonb_array_elements(v_todo) WITH ORDINALITY AS x(t, n) WHERE v_code IS NULL
+               ORDER BY jsonb_array_length(t->'pairs') <> 1, n LOOP
+        v_dates  := '[]'::jsonb;
+        v_name   := v_t->>'name';
+        v_date   := (v_t->>'date')::date;
+        v_amount := (v_t->>'amount')::numeric;
+        v_pairs  := v_t->'pairs';
+        IF v_pairs = '[]'::jsonb THEN
             CONTINUE WHEN v_amount = 0;   -- war ohnehin nicht zugeordnet
-            v_idx := ARRAY(
-                SELECT DISTINCT q.idx
-                FROM (SELECT (o.ord)::int AS idx, (o.l->>'date')::date AS d, COALESCE((o.l->>'booking_date')::date, (o.l->>'date')::date) AS real_d,
-                             round((o.l->>'amount')::numeric, 2) AS amt,
-                             (SELECT m FROM jsonb_array_elements(v_match->'matched') m WHERE (m->>'line_idx')::int = o.ord LIMIT 1) AS m
-                      FROM jsonb_array_elements(p_lines) WITH ORDINALITY AS o(l, ord)
-                      WHERE COALESCE(NULLIF(o.l->>'kind', ''), 'cash') = 'cash') q
-                JOIN jsonb_array_elements(v_occ) x ON (x->>'head')::int = v_heads[1] AND (x->>'sign')::numeric = sign(q.amt)
-                 AND (abs(q.real_d - (x->>'due')::date) <= 10
-                      OR ((x->>'rare')::boolean AND date_trunc('month', (x->>'due')::date) = date_trunc('month', COALESCE((q.m->>'due_date')::date, q.real_d))))
-                WHERE q.d > p_cut AND (v_date IS NULL OR v_date IN (q.d, q.real_d))
-                  AND ((q.m IS NULL AND abs(q.amt) = v_amount)
-                       OR (q.m->>'kind' = 'recurring' AND q.m->>'other_account_id' IS NULL AND abs(q.amt) >= v_amount)));
+            SELECT COALESCE(jsonb_agg(DISTINCT jsonb_build_object('idx', q.idx, 'head', x->'head')), '[]'::jsonb) INTO v_pairs
+            FROM (SELECT (o.ord)::int AS idx, (o.l->>'date')::date AS d, COALESCE((o.l->>'booking_date')::date, (o.l->>'date')::date) AS real_d,
+                         round((o.l->>'amount')::numeric, 2) AS amt,
+                         (SELECT m FROM jsonb_array_elements(v_match->'matched') m WHERE (m->>'line_idx')::int = o.ord LIMIT 1) AS m
+                  FROM jsonb_array_elements(p_lines) WITH ORDINALITY AS o(l, ord)
+                  WHERE COALESCE(NULLIF(o.l->>'kind', ''), 'cash') = 'cash') q
+            JOIN jsonb_array_elements(v_occ) x ON v_t->'heads' @> (x->'head') AND NOT (x->>'transfer')::boolean AND (x->>'sign')::numeric = sign(q.amt)
+             AND (abs(q.real_d - (x->>'due')::date) <= 10
+                  OR ((x->>'rare')::boolean AND date_trunc('month', (x->>'due')::date) = date_trunc('month', COALESCE((q.m->>'due_date')::date, q.real_d))))
+            WHERE q.d > p_cut AND (v_date IS NULL OR v_date IN (q.d, q.real_d))
+              -- offene Zeile: diese Zahlung allein oder alle genannten zusammen ergeben sie
+              AND ((q.m IS NULL AND abs(q.amt) IN (v_amount, v_total))
+                   OR (q.m->>'kind' = 'recurring' AND q.m->>'other_account_id' IS NULL AND abs(q.amt) >= v_amount));
         END IF;
-        IF cardinality(v_idx) <> 1 THEN
-            SELECT COALESCE(jsonb_agg(DISTINCT COALESCE(p_lines->(i - 1)->>'booking_date', p_lines->(i - 1)->>'date')), '[]'::jsonb) INTO v_dates FROM unnest(v_idx) i;
-            v_code := CASE WHEN cardinality(v_idx) = 0 THEN 'correction_not_possible' ELSE 'correction_unknown' END;
-            v_why  := CASE WHEN cardinality(v_idx) = 0 THEN 'no payment on this statement can contain "' || v_name || '" with ' || v_amount
+        IF jsonb_array_length(v_pairs) > 1 THEN
+            SELECT COALESCE(jsonb_agg(y), v_pairs) INTO v_pairs FROM jsonb_array_elements(v_pairs) y
+            WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(v_corr) c WHERE c->'line_idx' = y->'idx');
+        END IF;
+        IF jsonb_array_length(v_pairs) <> 1 THEN
+            SELECT COALESCE(jsonb_agg(DISTINCT COALESCE(p_lines->((y->>'idx')::int - 1)->>'booking_date', p_lines->((y->>'idx')::int - 1)->>'date')), '[]'::jsonb)
+            INTO v_dates FROM jsonb_array_elements(v_pairs) y;
+            v_code := CASE WHEN v_pairs = '[]'::jsonb THEN 'correction_not_possible' ELSE 'correction_unknown' END;
+            v_why  := CASE WHEN v_pairs = '[]'::jsonb THEN 'no payment on this statement can contain "' || v_name || '" with ' || v_amount
                            ELSE 'several payments fit "' || v_name || '" (payment_dates): name the date of the payment as "' || v_name || ' | YYYY-MM-DD = amount"' END;
             EXIT;
         END IF;
-        v_corr := v_corr || jsonb_build_object('line_idx', v_idx[1], 'head', v_heads[1], 'amount', v_amount);
+        v_corr := v_corr || jsonb_build_object('line_idx', v_pairs->0->'idx', 'head', v_pairs->0->'head', 'amount', v_amount);
     END LOOP;
 
     IF v_code IS NULL THEN

@@ -232,6 +232,129 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- Sammelzahlung (Gehalt plus Sonderzahlung in einer Zeile, Auszug endet vor dem Gehaltstermin): Karte, Buchen, Lernen,
+-- Zuruecknehmen, Folgeauszug und die Korrekturen aus "Anpassen".
+BEGIN;
+DO $$
+DECLARE
+    ps DATE := date_trunc('month', CURRENT_DATE - 120)::date;
+    pe DATE := (date_trunc('month', CURRENT_DATE - 120) + interval '24 days')::date;
+    me DATE := (date_trunc('month', CURRENT_DATE - 120) + interval '1 month - 1 day')::date;
+    a INT; sal INT; xm INT; v_stmt JSONB; v_next JSONB; v_prep JSONB; v_app JSONB; v_res JSONB; v_txt TEXT;
+BEGIN
+    a := (finance.fn_create_account(jsonb_build_object('name', '__t_sammel_giro__', 'account_type', 'cash', 'currency', 'EUR',
+             'opening_balance', 500, 'opening_balance_date', (ps - 1)::text))->>'account_id')::int;
+    sal := finance.fn_add_recurring_payment(a, 2400, 'Lohn Beispielfirma', 1::smallint, 'month'::finance.schedule_unit, (-1)::smallint,
+             ps, ps, NULL, NULL, NULL);
+    xm := finance.fn_add_recurring_payment(a, 1200, 'Jahresbonus Beispiel', 1::smallint, 'year'::finance.schedule_unit, 27::smallint,
+             ps + 26, ps + 26, NULL, NULL, NULL);
+    INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source)
+    VALUES (sal, 'counterparty_iban', 'DE09000000000000000001', 'user');
+    v_stmt := jsonb_build_object('account_name', '__t_sammel_giro__', 'currency', 'EUR', 'period_start', ps, 'period_end', pe,
+        'opening_balance', 500, 'closing_balance', 4500, 'lines', jsonb_build_array(
+            jsonb_build_object('date', pe::text, 'amount', 4000, 'counterparty', 'Arbeitgeber Muster',
+                               'counterparty_iban', 'DE09 0000 0000 0000 0000 01', 'purpose', 'Bezuege')));
+
+    -- (SY1) Karte: beide abgehakt, nichts im Rest, Hinweis mit Gesamtbetrag, keine Plan-Anpassung
+    v_prep := finance.fn_statement_prepare(v_stmt);
+    IF (v_prep->>'ok')::boolean IS DISTINCT FROM true
+       OR (SELECT sum((m->>'amount')::numeric) FROM jsonb_array_elements(v_prep->'matched') m WHERE (m->>'recurring_payment_id')::int = sal) IS DISTINCT FROM 2400
+       OR (SELECT sum((m->>'amount')::numeric) FROM jsonb_array_elements(v_prep->'matched') m WHERE (m->>'recurring_payment_id')::int = xm) IS DISTINCT FROM 1600
+       OR (v_prep->>'unmatched_in')::numeric <> 0 OR (v_prep->>'lump')::numeric <> 0
+       OR jsonb_array_length(v_prep->'missing') <> 0 OR jsonb_array_length(v_prep->'plan_adjustments') <> 0 THEN
+        RAISE EXCEPTION 'FAIL [SY1 Sammelzahlung auf der Karte]: %', v_prep;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c
+                   WHERE c->>'kind' = 'note' AND c->>'value' = 'finance.note.statement_combined_extra'
+                     AND c->'params'->>'main' = 'Lohn Beispielfirma' AND c->'params'->>'extra' = 'Jahresbonus Beispiel'
+                     AND (c->'params'->'total'->>'value')::numeric = 4000)
+       OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_prep->'card_lines') c
+                      WHERE c->>'kind' = 'note' AND c->>'value' = 'finance.note.statement_combined_guess') THEN
+        RAISE EXCEPTION 'FAIL [SY1b Hinweis und Annahme zum Absender]: %', v_prep->'card_lines';
+    END IF;
+
+    -- (SY2) Buchen: zwei Buchungen, Summe = Zahlung, Absender gelernt, Kontostand = Auszug
+    v_app := finance.fn_apply_bank_statement(v_stmt || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
+    IF (v_app->>'ok')::boolean IS DISTINCT FROM true OR (v_app->>'lump_amount')::numeric IS DISTINCT FROM 0
+       OR (SELECT amount FROM finance.transactions WHERE recurring_payment_id = sal AND recurring_due_date = me) IS DISTINCT FROM 2400
+       OR (SELECT amount FROM finance.transactions WHERE recurring_payment_id = xm AND recurring_due_date = ps + 26) IS DISTINCT FROM 1600
+       OR NOT EXISTS (SELECT 1 FROM finance.recurring_payment_keys WHERE recurring_payment_id = xm AND key_type = 'counterparty_iban'
+                        AND key_value = 'DE09000000000000000001' AND source = 'statement')
+       OR (SELECT balance FROM finance.account_balances WHERE account_id = a) <> 4500 THEN
+        RAISE EXCEPTION 'FAIL [SY2 Buchen und Lernen]: %', v_app;
+    END IF;
+
+    -- (SY3) der naechste Auszug meldet keinen der beiden Termine als fehlend
+    v_next := v_stmt || jsonb_build_object('period_start', pe + 1, 'period_end', me + 15, 'opening_balance', 4500, 'closing_balance', 4480,
+        'lines', jsonb_build_array(jsonb_build_object('date', (me + 2)::text, 'amount', -20, 'counterparty', 'Laden', 'purpose', 'Einkauf')));
+    v_prep := finance.fn_statement_prepare(v_next);
+    IF (v_prep->>'ok')::boolean IS DISTINCT FROM true OR jsonb_array_length(v_prep->'missing') <> 0 THEN
+        RAISE EXCEPTION 'FAIL [SY3 Folgeauszug]: %', v_prep;
+    END IF;
+
+    -- (SY4) Zuruecknehmen loest beide Buchungen und den gelernten Absender
+    v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', a));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true
+       OR EXISTS (SELECT 1 FROM finance.transactions WHERE recurring_payment_id IN (sal, xm))
+       OR EXISTS (SELECT 1 FROM finance.recurring_payment_keys WHERE recurring_payment_id = xm)
+       OR (SELECT balance FROM finance.account_balances WHERE account_id = a) <> 500 THEN
+        RAISE EXCEPTION 'FAIL [SY4 Zuruecknehmen]: %', v_res;
+    END IF;
+    RAISE NOTICE 'PASS [SY1-SY4 Sammelzahlung: Karte, Buchen, Folgeauszug, Zuruecknehmen]';
+
+    -- (SY5) Anpassen: "alles Gehalt", Name ohne Gross-/Kleinschreibung
+    v_prep := finance.fn_statement_prepare(v_stmt || jsonb_build_object('payment_corrections', 'jahresbonus beispiel = 0'));
+    IF jsonb_array_length(v_prep->'matched') IS DISTINCT FROM 1 OR (v_prep->'matched'->0->>'amount')::numeric IS DISTINCT FROM 4000 THEN
+        RAISE EXCEPTION 'FAIL [SY5 alles Gehalt]: %', v_prep;
+    END IF;
+    -- (SY6) anderer Betrag, deutsche Schreibweise; apply mit derselben Eingabe bucht genau das
+    v_prep := finance.fn_statement_prepare(v_stmt || jsonb_build_object('payment_corrections', 'Jahresbonus Beispiel = 1.300,50'));
+    v_app := finance.fn_apply_bank_statement(v_stmt || jsonb_build_object('payment_corrections', 'Jahresbonus Beispiel = 1.300,50',
+                                                                         'fingerprint', v_prep->>'fingerprint'));
+    IF (v_app->>'ok')::boolean IS DISTINCT FROM true
+       OR (SELECT amount FROM finance.transactions WHERE recurring_payment_id = sal) IS DISTINCT FROM 2699.50
+       OR (SELECT amount FROM finance.transactions WHERE recurring_payment_id = xm) IS DISTINCT FROM 1300.50 THEN
+        RAISE EXCEPTION 'FAIL [SY6 anderer Betrag]: % / %', v_prep, v_app;
+    END IF;
+    PERFORM finance.fn_void_bank_statement(jsonb_build_object('account_id', a));
+    -- (SY7) kein Gehalt: alles bleibt offener Eingang; ohne dieselbe Eingabe gilt die Vorschau als veraltet
+    v_prep := finance.fn_statement_prepare(v_stmt || jsonb_build_object('payment_corrections', 'Lohn Beispielfirma = 0; Jahresbonus Beispiel = 0'));
+    IF jsonb_array_length(v_prep->'matched') <> 0 OR (v_prep->>'unmatched_in')::numeric <> 4000 THEN
+        RAISE EXCEPTION 'FAIL [SY7 kein Gehalt]: %', v_prep;
+    END IF;
+    v_app := finance.fn_apply_bank_statement(v_stmt || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
+    IF v_app->>'code' IS DISTINCT FROM 'stale_preview' THEN RAISE EXCEPTION 'FAIL [SY7b stale_preview]: %', v_app; END IF;
+    -- (SY8) nicht zuordenbare oder unmoegliche Korrektur: nichts wird gebucht, der Nutzer kann sie berichtigen
+    FOREACH v_txt IN ARRAY ARRAY['Unbekannte Zahlung = 100', 'Jahresbonus Beispiel', 'Jahresbonus Beispiel = viel', 'Jahresbonus Beispiel = -5'] LOOP
+        v_prep := finance.fn_statement_prepare(v_stmt || jsonb_build_object('payment_corrections', v_txt));
+        IF v_prep->>'ok' IS DISTINCT FROM 'false' OR v_prep->>'code' IS DISTINCT FROM 'correction_unknown'
+           OR NOT (v_prep->'candidates' @> '["Lohn Beispielfirma", "Jahresbonus Beispiel"]'::jsonb) THEN
+            RAISE EXCEPTION 'FAIL [SY8 unbekannte Korrektur %]: %', v_txt, v_prep;
+        END IF;
+    END LOOP;
+    FOREACH v_txt IN ARRAY ARRAY['Jahresbonus Beispiel = 9999', 'Jahresbonus Beispiel = 1000; Lohn Beispielfirma = 1000'] LOOP
+        v_prep := finance.fn_statement_prepare(v_stmt || jsonb_build_object('payment_corrections', v_txt));
+        IF v_prep->>'ok' IS DISTINCT FROM 'false' OR v_prep->>'code' IS DISTINCT FROM 'correction_not_possible' THEN
+            RAISE EXCEPTION 'FAIL [SY8b unmoeglicher Betrag %]: %', v_txt, v_prep;
+        END IF;
+    END LOOP;
+    -- (SY9) zwei Gehaelter im Auszug: ohne Datum mehrdeutig, mit dem Datum der Zahlung nur diese
+    v_next := v_stmt || jsonb_build_object('period_end', me + 28, 'closing_balance', 6900,
+        'lines', (v_stmt->'lines') || jsonb_build_array(jsonb_build_object('date', (me + 26)::text, 'amount', 2400, 'counterparty', 'Arbeitgeber Muster',
+                               'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Bezuege')));
+    v_prep := finance.fn_statement_prepare(v_next || jsonb_build_object('payment_corrections', 'Lohn Beispielfirma = 0'));
+    IF v_prep->>'code' IS DISTINCT FROM 'correction_unknown' OR jsonb_array_length(v_prep->'payment_dates') IS DISTINCT FROM 2 THEN
+        RAISE EXCEPTION 'FAIL [SY9 mehrdeutig]: %', v_prep;
+    END IF;
+    v_prep := finance.fn_statement_prepare(v_next || jsonb_build_object('payment_corrections', 'Lohn Beispielfirma | ' || pe || ' = 0'));
+    IF (v_prep->>'unmatched_in')::numeric IS DISTINCT FROM 4000
+       OR (SELECT sum((m->>'amount')::numeric) FROM jsonb_array_elements(v_prep->'matched') m WHERE (m->>'recurring_payment_id')::int = sal) IS DISTINCT FROM 2400 THEN
+        RAISE EXCEPTION 'FAIL [SY9b mit Datum]: %', v_prep;
+    END IF;
+    RAISE NOTICE 'PASS [SY5-SY9 Korrekturen]';
+END $$;
+ROLLBACK;
+
 -- Beitrag einer Versicherung bzw. Vorsorge aendert sich: beim 2. gleichen Ist-Betrag wird die besessene Kette wie ein
 -- einfacher Dauerauftrag angepasst (der Beitrag steht nur an der Kette; der Split haengt den Besitzer um). Sonst rechnete
 -- die Monatsrechnung dauerhaft mit dem alten Beitrag.

@@ -11,6 +11,7 @@ Der Monats-Check hält deine Kontostände und regelmäßigen Zahlungen aktuell, 
 3. **Eine Karte prüfen.** Der Bot zeigt dir alles auf einer Karte:
    - welche geplanten Zahlungen gekommen sind (Miete, Gehalt, Kreditrate, Sparrate …), mit dem tatsächlichen Betrag;
    - was sich geändert hat (z. B. Strom 92 € statt 85 €; beim zweiten gleichen Betrag passt er den Plan an);
+   - ob eine Zahlung mehrere geplante enthält: Kommen Gehalt und Weihnachtsgeld in einer Überweisung, hakt er beide ab (siehe [unten](#mehrere-zahlungen-auf-einmal));
    - was **nicht** im Auszug stand (das wird für diesen Monat übersprungen); fehlt ein neuer Dauerauftrag oder Sparplan, der noch nie gelaufen ist, fragt die Karte einmal, ob er schon bei deiner Bank eingerichtet ist;
    - Lastschriften, die er noch nicht kennt;
    - den Rest als **eine** Summe „Alltagsausgaben" (Supermarkt, Tanken, Kleinkram). Gibt es nur nicht zugeordnete Eingänge, heißt er „Ungeklärter Eingang". Gibt es beides, nennt die Karte beide Summen: Der Rest ist dann ihr Saldo, keine einzelne Zahlung. Erklärt der Auszug den Betrag gar nicht, heißt er „Ungeklärter Abgang"; steckt darin auch eine nicht gebuchte Zahlung, heißt er „Rest" und die Karte nennt die Teile.
@@ -29,6 +30,17 @@ Ein Dokument kannst du auch ohne Text schicken. Der Bot liest es zuerst selbst u
 ## Woran er die Zahlungen erkennt
 
 Beim ersten Mal am Betrag, am Datum und am Namen des Empfängers. Danach merkt er sich die Kennung der Lastschrift (Gläubiger-ID und Mandatsreferenz) bzw. die IBAN des Empfängers. Ab dann erkennt er die Zahlung sicher, auch wenn sich der Betrag ändert. Wechselst du den Anbieter, ist das eine neue Kennung. Der Bot zeigt die Zahlung dann zuerst als „unbekannt" und fragt nach.
+
+## Mehrere Zahlungen auf einmal
+
+Manchmal steckt in einer Überweisung mehr als eine geplante Zahlung. Der Bot teilt sie dann auf, und die Karte sagt es dir in einem Satz.
+
+- **Gehalt mit Sonderzahlung:** Erwartest du im selben Monat Weihnachtsgeld, Urlaubsgeld oder einen Bonus, bekommt das Gehalt seinen geplanten Betrag und die Sonderzahlung den ganzen Rest. Sie darf also höher oder niedriger ausfallen als geplant. Beispiel: Geplant sind 2.400 € Gehalt und 1.200 € Weihnachtsgeld, auf dem Konto kommen 4.000 € an. Der Bot bucht 2.400 € Gehalt und 1.600 € Weihnachtsgeld. Ist der Mehrbetrag kleiner als die Hälfte der geplanten Sonderzahlung, zählt alles als Gehalt.
+- **Miete mit Stellplatz:** Zieht derselbe Empfänger zwei geplante Zahlungen zusammen ein, hakt der Bot beide ab, wenn die Summe passt. Eine Mieterhöhung allein hakt den Stellplatz nicht ab.
+- **Der Tag darf abweichen:** Eine Einnahme vom bekannten Absender erkennt er bis zu 10 Tage vor oder nach dem Termin, auch wenn dein Auszug vorher endet.
+- **Absender merken:** Kennt er den Absender der Sonderzahlung noch nicht, steht das auf der Karte. Tippst du auf „Buchen“, merkt er ihn sich. Solange er ihn nicht kennt, teilt er nur auf, wenn der Mehrbetrag höchstens doppelt so hoch ist wie geplant.
+
+Stimmt die Aufteilung nicht, tippe auf „Anpassen“ und schreib, was anders ist: „Das ist alles Gehalt“, „Weihnachtsgeld waren nur 1.300“ oder „Das ist eine Erstattung, kein Gehalt“. Du bekommst dann eine neue Karte.
 
 ## Neue regelmäßige Zahlungen übernehmen
 

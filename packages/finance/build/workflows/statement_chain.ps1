@@ -43,6 +43,7 @@ function New-StatementGateChain {
         # Pool-Regel (transfer_choice_required): die eine unklare Zahlung, damit der Agent sie beim Nachfragen nennt
         ,@('payment_amount', "={{ $P.amount === undefined || $P.amount === null ? '' : String($P.amount) }}", 'string')
         ,@('payment_date', "={{ $P.date || '' }}", 'string')
+        ,@('payment_dates', "={{ $P.payment_dates || [] }}", 'array')   # correction_unknown: mehrere Zahlungen passen
         # already_covered: bis wann bestaetigt, ab wann ein Auszug weiterhilft (sonst Sackgasse)
         ,@('covered_until', "={{ $P.covered_until || '' }}", 'string')
         ,@('useful_from', "={{ $P.useful_from || '' }}", 'string')
@@ -60,7 +61,12 @@ function New-StatementGateChain {
     $reqApproval = Build-CallWorkflow 'Request Approval' @(($X + 660), 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').first().json.chat_id }}" })
     $ifApproved = Build-If 'Approved?' @(($X + 880), 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
-    $retCancelled = Build-ToolCancelled 'Return cancelled' @(($X + 1100), 200) $CancelAction
+    # Anpassen: der Agent sieht die Karte nicht -> erkannte Zahlungen als Daten (Namen fuer payment_corrections). Ein Export ohne
+    # gedruckten Stand verlangt ihn in jeder neuen Nachricht (closing_balance_required): gleich in derselben Frage erbitten.
+    $askBalance = if ($StmtParams.Contains('source')) { ' If proposal has a closing_balance, ask in the same question also for the current balance as the bank app shows it now, because every new message must state it again.' } else { '' }
+    $retCancelled = Build-ToolCancelled 'Return cancelled' @(($X + 1100), 200) $CancelAction -AdjustAskMore $askBalance -Extra @(
+        ,@('recognised_payments', "={{ `$json.outcome === 'adjust' ? ($P.matched || []).filter(m => m.kind === 'recurring').map(m => ({ name: m.name, amount: m.amount, payment_date: m.line_date })) : [] }}", 'array')
+    )
 
     $applyParams = [ordered]@{}
     foreach ($k in $StmtParams.Keys) { $applyParams[$k] = $StmtParams[$k] }

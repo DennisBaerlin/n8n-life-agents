@@ -243,6 +243,7 @@
 <ul>
 <li>welche geplanten Zahlungen gekommen sind (Miete, Gehalt, Kreditrate, Sparrate …), mit dem tatsächlichen Betrag;</li>
 <li>was sich geändert hat (z. B. Strom 92 € statt 85 €; beim zweiten gleichen Betrag passt er den Plan an);</li>
+<li>ob eine Zahlung mehrere geplante enthält: Kommen Gehalt und Weihnachtsgeld in einer Überweisung, hakt er beide ab (siehe <a href="#mehrere-zahlungen-auf-einmal">unten</a>);</li>
 <li>was <strong>nicht</strong> im Auszug stand (das wird für diesen Monat übersprungen); fehlt ein neuer Dauerauftrag oder Sparplan, der noch nie gelaufen ist, fragt die Karte einmal, ob er schon bei deiner Bank eingerichtet ist;</li>
 <li>Lastschriften, die er noch nicht kennt;</li>
 <li>den Rest als <strong>eine</strong> Summe „Alltagsausgaben&quot; (Supermarkt, Tanken, Kleinkram). Gibt es nur nicht zugeordnete Eingänge, heißt er „Ungeklärter Eingang&quot;. Gibt es beides, nennt die Karte beide Summen: Der Rest ist dann ihr Saldo, keine einzelne Zahlung. Erklärt der Auszug den Betrag gar nicht, heißt er „Ungeklärter Abgang&quot;; steckt darin auch eine nicht gebuchte Zahlung, heißt er „Rest&quot; und die Karte nennt die Teile.</li>
@@ -259,6 +260,15 @@
 <p>Ein Dokument kannst du auch ohne Text schicken. Der Bot liest es zuerst selbst und erkennt, ob es ein Kontoauszug, ein Depotauszug oder ein anderes Dokument ist. Eine CSV- oder Excel-Datei erkennt er an der Dateiendung und liest sie gleich als Umsatz-Export (siehe unten).</p>
 <h2 id="woran-er-die-zahlungen-erkennt">Woran er die Zahlungen erkennt</h2>
 <p>Beim ersten Mal am Betrag, am Datum und am Namen des Empfängers. Danach merkt er sich die Kennung der Lastschrift (Gläubiger-ID und Mandatsreferenz) bzw. die IBAN des Empfängers. Ab dann erkennt er die Zahlung sicher, auch wenn sich der Betrag ändert. Wechselst du den Anbieter, ist das eine neue Kennung. Der Bot zeigt die Zahlung dann zuerst als „unbekannt&quot; und fragt nach.</p>
+<h2 id="mehrere-zahlungen-auf-einmal">Mehrere Zahlungen auf einmal</h2>
+<p>Manchmal steckt in einer Überweisung mehr als eine geplante Zahlung. Der Bot teilt sie dann auf, und die Karte sagt es dir in einem Satz.</p>
+<ul>
+<li><strong>Gehalt mit Sonderzahlung:</strong> Erwartest du im selben Monat Weihnachtsgeld, Urlaubsgeld oder einen Bonus, bekommt das Gehalt seinen geplanten Betrag und die Sonderzahlung den ganzen Rest. Sie darf also höher oder niedriger ausfallen als geplant. Beispiel: Geplant sind 2.400 € Gehalt und 1.200 € Weihnachtsgeld, auf dem Konto kommen 4.000 € an. Der Bot bucht 2.400 € Gehalt und 1.600 € Weihnachtsgeld. Ist der Mehrbetrag kleiner als die Hälfte der geplanten Sonderzahlung, zählt alles als Gehalt.</li>
+<li><strong>Miete mit Stellplatz:</strong> Zieht derselbe Empfänger zwei geplante Zahlungen zusammen ein, hakt der Bot beide ab, wenn die Summe passt. Eine Mieterhöhung allein hakt den Stellplatz nicht ab.</li>
+<li><strong>Der Tag darf abweichen:</strong> Eine Einnahme vom bekannten Absender erkennt er bis zu 10 Tage vor oder nach dem Termin, auch wenn dein Auszug vorher endet.</li>
+<li><strong>Absender merken:</strong> Kennt er den Absender der Sonderzahlung noch nicht, steht das auf der Karte. Tippst du auf „Buchen“, merkt er ihn sich. Solange er ihn nicht kennt, teilt er nur auf, wenn der Mehrbetrag höchstens doppelt so hoch ist wie geplant.</li>
+</ul>
+<p>Stimmt die Aufteilung nicht, tippe auf „Anpassen“ und schreib, was anders ist: „Das ist alles Gehalt“, „Weihnachtsgeld waren nur 1.300“ oder „Das ist eine Erstattung, kein Gehalt“. Du bekommst dann eine neue Karte.</p>
 <h2 id="neue-regelmäßige-zahlungen-übernehmen">Neue regelmäßige Zahlungen übernehmen</h2>
 <p>Fehlen dir noch Daueraufträge, frag „welche Daueraufträge fehlen noch?“ und schick dazu den Auszug, gern auch zwei oder drei Monate. Schickst du den Auszug eines Monats, der schon geprüft ist, sucht der Buchhalter von selbst. Gebucht wird dabei nichts. Die erkannten regelmäßigen Zahlungen, die noch nicht erfasst sind (Gehalt, Miete, Abo, Lastschrift), kommen ab zwei als Liste in einem Bild, ein einzelner Vorschlag als eigene Nachricht. Die Knöpfe und wie das genau läuft, stehen beim <a href="buchhalter.html">Buchhalter</a>.</p>
 <h2 id="überträge-zwischen-deinen-konten">Überträge zwischen deinen Konten</h2>

@@ -466,7 +466,8 @@ BEGIN
     v_gap   := v_acct.last_reconciled_at IS NOT NULL AND v_acct.last_reconciled_at < v_ps - 1;
 
     -- ---------- 3. Zuordnung + Anreicherung ----------
-    v_match := finance.fn_statement_match(v_acct.id, v_cut, v_pe, v_lines);
+    v_match := finance.fn_statement_match_corrected(v_acct.id, v_cut, v_pe, v_lines, p);   -- Eingabe payment_corrections, codes correction_*
+    IF v_match ? 'code' THEN RETURN v_match; END IF;
     -- unmatched_out/in + oneoff_out rechnet ein SELECT am Ende (Abschnitt 3d) aus der finalen unmatched-Liste
 
     -- ---------- 3a. Pool-Regel (Anbieter mit Sammelkonto, z. B. Bondora) ----------
@@ -808,11 +809,10 @@ BEGIN
                 END IF;
                 -- Plan-Anpassung: Quelle, kein Transfer; Versicherung/Vorsorge ja (Beitrag steht nur an der Kette, der
                 -- Split haengt den Besitzer um), Sparziel nein (seine Rate leitet fn_savings_goal_funding ab)
-                -- nur am Kopf: ein Glied mit Nachfolger traegt schon eine geplante Aenderung (zweiter Nachfolger
-                -- verletzte finance_recurring_payments_predecessor_uq)
+                -- nur am Kopf: ein Glied mit Nachfolger traegt schon eine Aenderung (finance_recurring_payments_predecessor_uq)
                 IF v_kind = 'recurring' AND v_m->>'side' = 'source' AND v_other IS NULL
                    AND (v_m->>'recurring_payment_id')::int = v_head
-                   AND v_m->>'stage' IS DISTINCT FROM 'C'
+                   AND v_m->>'stage' IS DISTINCT FROM 'C' AND NOT v_m ? 'combined'
                    AND abs((v_m->>'amount')::numeric - (v_m->>'expected')::numeric) > 0.005
                    AND NOT EXISTS (SELECT 1 FROM finance.savings_goals g WHERE g.recurring_payment_id = v_head) THEN
                     v_m := v_m || jsonb_build_object('adjust_head', v_head);   -- Kandidat; entschieden nach der Schleife
@@ -1187,7 +1187,8 @@ BEGIN
                          ELSE core.fn_ui_tpl('finance.tpl.statement_matched_row', jsonb_build_object('name', CASE WHEN m->>'kind' LIKE 'interest%' THEN core.fn_ui_tpl('finance.label.interest') ELSE to_jsonb(COALESCE(m->>'label', m->>'name')) END,
                                   'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                                   'date', core.fn_ui_date((m->>'line_date')::date))) END)
-                  ORDER BY (m->>'line_date')::date, m->>'name') FROM jsonb_array_elements(v_to_book) m);
+                  ORDER BY (m->>'line_date')::date, m->>'name') FROM jsonb_array_elements(v_to_book) m)
+            || finance.fn_statement_combined_notes(v_to_book, v_acct.currency);
     END IF;
     IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_to_book) m
                WHERE m->>'kind' <> 'savings_plan' AND abs((m->>'amount')::numeric - (m->>'expected')::numeric) > 0.005) THEN

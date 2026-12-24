@@ -22,6 +22,9 @@
               "name": "transfer_account"
             },
             {
+              "name": "payment_corrections"
+            },
+            {
               "name": "collect_recurring"
             },
             {
@@ -339,7 +342,7 @@
         "operation": "executeQuery",
         "query": "=SELECT finance.fn_statement_prepare($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ account_number: $('Shape statement').item.json.account_number, account_holder: $('Shape statement').item.json.account_holder, account_name: $('Start').item.json.account_name || null, transfer_account: $('Start').item.json.transfer_account || null, currency: $('Shape statement').item.json.currency, period_start: $('Shape statement').item.json.period_start, period_end: $('Shape statement').item.json.period_end, opening_balance: $('Shape statement').item.json.opening_balance, closing_balance: $('Shape statement').item.json.closing_balance, lines: $('Shape statement').item.json.lines }) }}"
+          "queryReplacement": "={{ JSON.stringify({ account_number: $('Shape statement').item.json.account_number, account_holder: $('Shape statement').item.json.account_holder, account_name: $('Start').item.json.account_name || null, transfer_account: $('Start').item.json.transfer_account || null, payment_corrections: $('Start').item.json.payment_corrections || null, currency: $('Shape statement').item.json.currency, period_start: $('Shape statement').item.json.period_start, period_end: $('Shape statement').item.json.period_end, opening_balance: $('Shape statement').item.json.opening_balance, closing_balance: $('Shape statement').item.json.closing_balance, lines: $('Shape statement').item.json.lines }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -527,12 +530,18 @@
             },
             {
               "id": "fa0ea72a-34b5-50d5-89bc-3d30cd135084",
+              "name": "payment_dates",
+              "value": "={{ $('Prepare statement').item.json.r.payment_dates || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "912a6eed-1fa0-5dc7-b588-c53652d8d9bf",
               "name": "covered_until",
               "value": "={{ $('Prepare statement').item.json.r.covered_until || '' }}",
               "type": "string"
             },
             {
-              "id": "912a6eed-1fa0-5dc7-b588-c53652d8d9bf",
+              "id": "69b2c445-96e0-577d-b2e7-6416481faa2a",
               "name": "useful_from",
               "value": "={{ $('Prepare statement').item.json.r.useful_from || '' }}",
               "type": "string"
@@ -671,6 +680,12 @@
               "name": "proposal",
               "value": "={{ (!$json.error && $json.outcome === 'adjust') ? JSON.stringify(Object.assign({ }, $('Start').first().json, { chat_id: undefined })) : '' }}",
               "type": "string"
+            },
+            {
+              "id": "51c2b10d-ddaf-5787-af13-8b328aeca633",
+              "name": "recognised_payments",
+              "value": "={{ $json.outcome === 'adjust' ? ($('Prepare statement').item.json.r.matched || []).filter(m => m.kind === 'recurring').map(m => ({ name: m.name, amount: m.amount, payment_date: m.line_date })) : [] }}",
+              "type": "array"
             }
           ]
         },
@@ -690,7 +705,7 @@
         "operation": "executeQuery",
         "query": "=SELECT finance.fn_apply_bank_statement($1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ account_number: $('Shape statement').item.json.account_number, account_holder: $('Shape statement').item.json.account_holder, account_name: $('Start').item.json.account_name || null, transfer_account: $('Start').item.json.transfer_account || null, currency: $('Shape statement').item.json.currency, period_start: $('Shape statement').item.json.period_start, period_end: $('Shape statement').item.json.period_end, opening_balance: $('Shape statement').item.json.opening_balance, closing_balance: $('Shape statement').item.json.closing_balance, lines: $('Shape statement').item.json.lines, fingerprint: $('Prepare statement').item.json.r.fingerprint }) }}"
+          "queryReplacement": "={{ JSON.stringify({ account_number: $('Shape statement').item.json.account_number, account_holder: $('Shape statement').item.json.account_holder, account_name: $('Start').item.json.account_name || null, transfer_account: $('Start').item.json.transfer_account || null, payment_corrections: $('Start').item.json.payment_corrections || null, currency: $('Shape statement').item.json.currency, period_start: $('Shape statement').item.json.period_start, period_end: $('Shape statement').item.json.period_end, opening_balance: $('Shape statement').item.json.opening_balance, closing_balance: $('Shape statement').item.json.closing_balance, lines: $('Shape statement').item.json.lines, fingerprint: $('Prepare statement').item.json.r.fingerprint }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -1154,18 +1169,24 @@
             },
             {
               "id": "58b273c3-2f66-523a-b104-c847c1a18fd0",
+              "name": "payment_dates",
+              "value": "={{ $('Prepare statement').item.json.r.payment_dates || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "7db5c9cd-b1e8-57ed-900a-bf2b4c5306b0",
               "name": "covered_until",
               "value": "={{ $('Prepare statement').item.json.r.covered_until || '' }}",
               "type": "string"
             },
             {
-              "id": "7db5c9cd-b1e8-57ed-900a-bf2b4c5306b0",
+              "id": "77cae146-a797-5ef3-95ec-48ec9323b53d",
               "name": "useful_from",
               "value": "={{ $('Prepare statement').item.json.r.useful_from || '' }}",
               "type": "string"
             },
             {
-              "id": "77cae146-a797-5ef3-95ec-48ec9323b53d",
+              "id": "6d3a8fe6-5747-5cae-b618-e2f73d97bec4",
               "name": "recurring",
               "value": "={{ $('Stage recurring').item.json.r || {} }}",
               "type": "object"
@@ -1456,7 +1477,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Monats-Check: Kontoauszug -> eine Karte -> Buchung (Einzelumsätze werden nicht gespeichert)**\n\nList files -> Fetch telegram file je Datei (Core-Baustein) -> Collect files -> Claude-Vision (model.vision_extract, Denk-Tiefe mittel, JSON-Schema) liest alle Dateien gemeinsam, NUR gedruckte Rohwerte: Konto-IBAN, Kontoinhaber, Zeitraum, Anfangs-/Endstand, alle Zeilen. Mehrere Dateien, die nicht EIN Auszug sind (Feld groups): several_documents mit den Gruppen, keine Karte, der Agent ruft je Gruppe neu auf. Doppelt fotografierte Buchungen fängt die Saldo-Probe. Shape statement prüft is_statement (Depotauszug/Police -> tool_extract_finance_document; ein Bank-Export (CSV/Excel) geht an tool_import_bank_export). Ab Prepare statement die geteilte Monats-Check-Kette (statement_chain.ps1, gleich in tool_import_bank_export) = finance.fn_statement_prepare: Konto per IBAN (unbekannt -> account_unknown + Kandidaten + gedruckte IBAN, bei stimmender Saldo-Probe auch Endsaldo + Stichtag, bei passendem Kontoinhaber der Inhaber-Vorschlag owner_person/owner_joint; bestehendes Konto -> der Agent ruft mit account_name erneut; neues Konto -> tool_create_account mit dieser IBAN und dem Endsaldo zum Stichtag, der Auszug wird danach nicht mehr eingespielt), Saldo-Probe Anfang + Zeilen = Ende (sonst balance_check_failed, nichts wird geschrieben), Zuordnung zu den erwarteten Zahlungen (Stufe 0/A/B), Rest, Kartenzeilen, fingerprint. Kartentitel, Zeilen, Notizen und Rückgabe nennen jedes Konto mit seinem Anzeigenamen (account_label bzw. label, Zeichen + Name); der Name bleibt Tool-Eingabe, das Zeichen geht nicht in den fingerprint ein. Ein Transfer, der schon im Rest des Gegenkontos steckt, wird dort verrechnet; ist das unklar, wird keiner gebucht (fn_statement_partner_lump, kein Raten). Karte (Zeilen kommen fertig strukturiert aus der DB) -> Gate -> Apply statement = finance.fn_apply_bank_statement. Rückgabe: Rest als Saldo plus getrennte offene Ein- und Ausgänge, Buchungen mit gleichem Betrag wie eine Abweichung (difference_candidates), bei already_covered das Datum, ab dem ein Auszug weiterhilft. PRIVACY: Kontoauszüge nur über die bezahlte Anthropic-API.",
+        "content": "## DB-Automatik\n**Monats-Check: Kontoauszug -> eine Karte -> Buchung (Einzelumsätze werden nicht gespeichert)**\n\nList files -> Fetch telegram file je Datei (Core-Baustein) -> Collect files -> Claude-Vision (model.vision_extract, Denk-Tiefe mittel, JSON-Schema) liest alle Dateien gemeinsam, NUR gedruckte Rohwerte: Konto-IBAN, Kontoinhaber, Zeitraum, Anfangs-/Endstand, alle Zeilen. Mehrere Dateien, die nicht EIN Auszug sind (Feld groups): several_documents mit den Gruppen, keine Karte, der Agent ruft je Gruppe neu auf. Doppelt fotografierte Buchungen fängt die Saldo-Probe. Shape statement prüft is_statement (Depotauszug/Police -> tool_extract_finance_document; ein Bank-Export (CSV/Excel) geht an tool_import_bank_export). Ab Prepare statement die geteilte Monats-Check-Kette (statement_chain.ps1, gleich in tool_import_bank_export) = finance.fn_statement_prepare: Konto per IBAN (unbekannt -> account_unknown + Kandidaten + gedruckte IBAN, bei stimmender Saldo-Probe auch Endsaldo + Stichtag, bei passendem Kontoinhaber der Inhaber-Vorschlag owner_person/owner_joint; bestehendes Konto -> der Agent ruft mit account_name erneut; neues Konto -> tool_create_account mit dieser IBAN und dem Endsaldo zum Stichtag, der Auszug wird danach nicht mehr eingespielt), Saldo-Probe Anfang + Zeilen = Ende (sonst balance_check_failed, nichts wird geschrieben), Zuordnung zu den erwarteten Zahlungen (fn_statement_match; eine Zeile kann mehrere enthalten, payment_corrections = Korrektur nach Anpassen), Rest, Kartenzeilen, fingerprint. Kartentitel, Zeilen, Notizen und Rückgabe nennen jedes Konto mit seinem Anzeigenamen (account_label bzw. label, Zeichen + Name); der Name bleibt Tool-Eingabe, das Zeichen geht nicht in den fingerprint ein. Ein Transfer, der schon im Rest des Gegenkontos steckt, wird dort verrechnet; ist das unklar, wird keiner gebucht (fn_statement_partner_lump, kein Raten). Karte (Zeilen kommen fertig strukturiert aus der DB) -> Gate -> Apply statement = finance.fn_apply_bank_statement. Rückgabe: Rest als Saldo plus getrennte offene Ein- und Ausgänge, Buchungen mit gleichem Betrag wie eine Abweichung (difference_candidates), bei already_covered das Datum, ab dem ein Auszug weiterhilft. PRIVACY: Kontoauszüge nur über die bezahlte Anthropic-API.",
         "height": 360,
         "width": 560,
         "color": 4

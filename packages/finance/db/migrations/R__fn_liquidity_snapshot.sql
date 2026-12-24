@@ -27,12 +27,12 @@
 --
 --   Pflicht-Basis: monthly_expenses_eur (Key consumer-stabil fuer career.fn_runway) = fixed_expenses_eur +
 --   everyday_eur. fixed = |monthly_obligations| aus parent_cashflow_summary = Konsum + Kreditrate (inkl. Tilgung;
---   laeuft im Notfall weiter), ohne Sparraten (ruhend stellbar). everyday = geschaetzte Alltagsausgaben je Monat aus
---   den Kontoauszuegen (finance.fn_household_everyday_month; 0 ohne Kontoauszug), damit Einkauf/Karte nicht fehlen und
+--   laeuft im Notfall weiter), ohne Sparraten (ruhend stellbar). everyday = Alltagsausgaben je Monat, festgelegt
+--   oder geschaetzt (finance.fn_household_everyday_month; 0, solange nichts bekannt ist), damit Einkauf/Karte nicht fehlen und
 --   Notreserve-Ziel/Runway nicht zu rosig wirken. Eltern-Blick = derselbe Scope wie das freie Cash ohne Kinderkonten.
 --
 --   Rueckgabe: jsonb { cash_eur, earmarked_eur, emergency_eur, monthly_expenses_eur (>=0, ABS), fixed_expenses_eur,
---   everyday_eur, everyday_accounts, everyday_provisional, monthly_income_eur, has_data, has_fx_gap }. has_fx_gap =
+--   everyday_eur, everyday_accounts, everyday_fixed_accounts, everyday_collecting_accounts, everyday_provisional, monthly_income_eur, has_data, has_fx_gap }. has_fx_gap =
 --   true, wenn ein aktives Cash-Konto mit Guthaben in einer Fremdwaehrung ohne FX-Kurs liegt (balance_eur IS NULL ->
 --   still 0) oder ein laufender Dauerauftrag bzw. eine Alltags-Schaetzung ohne Kurs in der Pflicht-Basis fehlt.
 --   career.fn_runway reicht das Flag durch, der Renderer warnt.
@@ -47,6 +47,8 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
         'fixed_expenses_eur',   m.monthly_expenses_eur,
         'everyday_eur',         abs(e.monthly_everyday),
         'everyday_accounts',    e.accounts,
+        'everyday_fixed_accounts',      e.fixed_accounts,
+        'everyday_collecting_accounts', e.collecting_accounts,
         'everyday_provisional', e.provisional,
         'monthly_income_eur',   m.monthly_income_eur,
         'has_data',             (c.cash_eur > 0 OR m.monthly_income_eur > 0 OR m.monthly_expenses_eur > 0),

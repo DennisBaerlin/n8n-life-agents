@@ -213,7 +213,7 @@ BEGIN
             || COALESCE((v_er->>'target_eur') || ' EUR', 'an undeterminable target')
             || CASE WHEN v_er->>'target_kind' = 'months'
                     THEN ' (target ' || (v_er->>'months') || ' months of expenses at ' || (v_er->'basis'->>'monthly_eur')
-                         || ' EUR: fixed ' || (v_er->'basis'->>'fixed_eur') || ' EUR + estimated everyday '
+                         || ' EUR: fixed ' || (v_er->'basis'->>'fixed_eur') || ' EUR + everyday '
                          || (v_er->'basis'->>'everyday_eur') || ' EUR)'
                     ELSE ' (fixed amount)' END
             || CASE WHEN jsonb_array_length(v_er->'accounts') > 0

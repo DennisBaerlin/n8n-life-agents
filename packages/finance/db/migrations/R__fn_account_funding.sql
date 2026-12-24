@@ -10,8 +10,10 @@
 --   Ziel-Geld). Ohne Ziel-Geld = 0 (darunter platzt die Ausfuehrung).
 --   Alltagsausgaben (everyday): ein reines Spar-/Verrechnungskonto hat keine ('none'). Hat das Konto Abgaenge, die weder
 --   Uebertrag noch Sparplan/Sparziel/Vorsorge sind (Miete, Strom, Kredit -> Ausgabenkonto), zaehlt die Schaetzung aus den
---   Auszuegen netto (fn_account_everyday_per_day.per_day_net, 'estimated'); ohne Auszug ist sie unbekannt ('unknown')
+--   Auszuegen netto (fn_account_everyday_per_day.per_day_net, 'estimated'); ohne Auszug oder solange die Schaetzung noch
+--   nicht gestartet ist, ist sie unbekannt ('unknown'; ausser die Auszuege zeigen gar keine Ausgaben)
 --   -> neutral statt eines falschen „gedeckt" (ein Gehaltskonto mit Kartenzahlungen sahe sonst immer gruen aus).
+--   Ein vom Nutzer festgelegter Betrag ('account') gilt immer, auch auf einem Konto ohne solche Abgaenge.
 --   Gewollter Abbau aus Guthaben ist ohne Markierung durch den Nutzer keine Luecke:
 --     alert = Stand faellt innerhalb von finance.funding_alert_months (Default 3, gedeckelt auf den Horizont) unter die
 --             Schwelle,
@@ -34,7 +36,8 @@
 --     fn_savings_funding_fold raet nur bei wahr zum Vorziehen.
 --   Konsumenten: fn_account_low_state (Konten-Tab, Spiegel-Pille am Sparplan), fn_savings_funding_fold,
 --   finance.account_funding_overview, fn_transfer_free_end.
---   Rueckgabe: {ok, account_id, currency, balance, monthly_in, monthly_out, everyday, everyday_per_day, min_projected
+--   Rueckgabe: {ok, account_id, currency, balance, monthly_in, monthly_out, everyday (none|unknown|estimated|account),
+--   everyday_per_day, everyday_per_month, min_projected
 --   (absoluter tiefster Stand), min_date, runs_out_on, horizon_end, state, fx_gap, reserved (Ziel-Geld am Start),
 --   min_free (tiefster Stand minus Schwelle), min_free_date (sein Tag), drawdown, inflow_ends, timing_fixable}
 --   | {ok:false, reason} (Kreditkonto, unbekannt)
@@ -51,8 +54,9 @@ DECLARE
     v_alert    INT;
     v_until    DATE;
     v_spend    BOOLEAN;
-    v_hist     BOOLEAN;
+    v_ev       RECORD;
     v_per_day  NUMERIC := 0;
+    v_per_mon  NUMERIC := 0;
     v_everyday TEXT := 'none';
     v_bal      NUMERIC;
     v_min      NUMERIC;
@@ -96,9 +100,13 @@ BEGIN
     JOIN finance.recurring_payments r ON r.id = f.rp_id
     CROSS JOIN LATERAL (SELECT finance.fn_recurring_lineage_head(r.id) AS head) h;
 
-    IF v_spend THEN
-        SELECT e.per_day_net, e.has_history INTO v_per_day, v_hist FROM finance.fn_account_everyday_per_day(p_account_id) e;
-        v_everyday := CASE WHEN v_hist THEN 'estimated' ELSE 'unknown' END;
+    SELECT * INTO v_ev FROM finance.fn_account_everyday_per_day(p_account_id);
+    IF v_spend OR v_ev.source = 'account' THEN
+        v_per_day  := v_ev.per_day_net;
+        v_per_mon  := v_ev.per_month_net;
+        v_everyday := CASE WHEN v_ev.source = 'account' THEN 'account'
+                           WHEN v_ev.source = 'estimate' OR v_ev.spends IS FALSE THEN 'estimated'
+                           ELSE 'unknown' END;
     END IF;
 
     -- Schwelle = Ziel-Geld auf dem Konto (fn_account_free_balance: Saldo - frei), Start auf den Saldo gedeckelt (eine
@@ -182,7 +190,7 @@ BEGIN
     RETURN jsonb_build_object('ok', true,
         'account_id', p_account_id, 'currency', v_acct.currency,
         'balance', round(v_bal, 2), 'monthly_in', v_in, 'monthly_out', v_out,
-        'everyday', v_everyday, 'everyday_per_day', v_per_day,
+        'everyday', v_everyday, 'everyday_per_day', v_per_day, 'everyday_per_month', v_per_mon,
         'min_projected', round(v_min, 2), 'min_date', v_min_date, 'runs_out_on', v_out_on, 'horizon_end', v_until,
         'state', v_state, 'fx_gap', v_gap, 'reserved', round(v_res, 2), 'min_free', round(v_min_free, 2), 'min_free_date', v_free_date,
         'drawdown', v_drawdown, 'inflow_ends', v_in_ends,

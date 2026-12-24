@@ -1,0 +1,5 @@
+[
+  {"_comment": "tc208 Alltagsausgaben je Konto, Betrag je Woche roh weitergegeben.", "match": "Vom Lindenbank Giro gehen für den Alltag etwa 150 Euro pro Woche weg", "calls": [{"tool": "tool_set_account", "args": {"account_name": "Lindenbank Giro", "everyday_amount": "150", "everyday_unit": "week"}}], "final": "Die Karte für die Alltagsausgaben beim Lindenbank Giro ist unterwegs."}
+  ,{"_comment": "tc209 Alltagsausgaben aendern aus der App (Satz ohne Betrag) -> kein Write, Rueckfrage mit beiden Wegen.", "match": "Ich möchte die Alltagsausgaben für Lindenbank Giro ändern", "calls": [], "final": "Gern. Welcher Betrag im Monat soll es sein, oder soll ich aus den Kontoauszügen schätzen?"}
+  ,{"_comment": "tc210 Alltagsausgaben zurueck zur Schaetzung.", "match": "Schätze die Alltagsausgaben für das Lindenbank Giro bitte wieder selbst", "calls": [{"tool": "tool_set_account", "args": {"account_name": "Lindenbank Giro", "everyday_default": "true"}}], "final": "Die Karte für die Schätzung der Alltagsausgaben beim Lindenbank Giro ist unterwegs."}
+]

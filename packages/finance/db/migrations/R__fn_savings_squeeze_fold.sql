@@ -11,7 +11,7 @@
 --   Grenze: ein Sparplan-Split mit kuenftigem valid_from ist im Post-State noch nicht sichtbar (wie cashflow_coverage);
 --   der periodische Advisor-Cron bleibt der Backstop.
 --   Nicht-blockierend: der Aufrufer faltet das Ergebnis in seinen {ok:true}-Return, der Bookkeeper relayed die note.
---   frei und Kontoveraenderung rechnen den geschaetzten Alltag ein (fn_household_everyday_month).
+--   frei und Kontoveraenderung rechnen den Alltag ein (fn_household_everyday_month).
 --   Eingabe: p_chat_id (optional) = Absender; hoerte der Owner die Notiz, merkt core.fn_mark_told das fuer den Waechter.
 --   RUECKGABE jsonb: '{}' oder {savings_squeeze: {account_change, note}}.
 -- ============================================================
@@ -37,11 +37,11 @@ BEGIN
             RETURN jsonb_build_object('savings_squeeze', jsonb_build_object(
                 'account_change', round(v_change, 2),
                 'note', CASE WHEN v_free < 0
-                             THEN 'Warning: spending, loan instalments and estimated everyday spending already exceed income; with the current savings '
+                             THEN 'Warning: spending, loan instalments and everyday spending already exceed income; with the current savings '
                                   || 'rates the current account shrinks by about ' || round(abs(v_change), 2)
                                   || ' EUR/month. Levers: lower a savings rate, cut expenses or raise income.'
                              ELSE 'Warning: the savings rates exceed what remains free after spending, loan instalments and '
-                                  || 'estimated everyday spending - '
+                                  || 'everyday spending - '
                                   || 'the current account shrinks by about ' || round(abs(v_change), 2)
                                   || ' EUR/month. Levers: lower a savings rate or cut expenses.' END));
         END IF;

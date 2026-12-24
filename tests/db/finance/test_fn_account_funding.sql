@@ -134,9 +134,9 @@ BEGIN
   RAISE NOTICE 'PASS [i] Config + probe-Fenster';
 
   -- [k] Ausgabenkonto (Miete ohne Ziel, kein Sparplan): ohne Auszug Alltagsausgaben unbekannt -> neutral statt „gedeckt";
-  --     mit Auszug netto (-400 raus, +100 rein auf 30 Tage = -10 je Tag) eingerechnet
+  --     mit genug Auszuegen netto (-800 raus, +200 rein auf 60 Tage = -10 je Tag) eingerechnet
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__t_fu_spend__', 'cash', 'EUR', 'active') RETURNING id INTO v_spend;
-  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_spend, 30000, t - 40, 'other');
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_spend, 30000, t - 100, 'other');
   INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, first_payment_date, valid_from)
     VALUES ('fu Miete', v_spend, -500, 'month', t + 4, t + 4);
   v := finance.fn_account_funding(v_spend);
@@ -144,7 +144,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL [k] Ausgabenkonto ohne Auszug -> neutral/unknown, got %', v; END IF;
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
-  VALUES (v_spend, t - 64, t - 35, 30300, 30000, 'EUR', 5, 0, -400, 100, NULL);
+  VALUES (v_spend, t - 124, t - 95, 30000, 30000, 'EUR', 5, 0, 0, 0, NULL),
+         (v_spend, t - 94, t - 35, 30600, 30000, 'EUR', 5, 0, -800, 200, NULL);
   v := finance.fn_account_funding(v_spend);
   IF (v->>'state') <> 'ok' OR (v->>'everyday') <> 'estimated' OR (v->>'everyday_per_day')::numeric <> -10 THEN
     RAISE EXCEPTION 'FAIL [k2] Ausgabenkonto mit Auszug -> netto -10 je Tag eingerechnet, got %', v; END IF;

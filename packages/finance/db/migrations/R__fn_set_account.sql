@@ -23,6 +23,11 @@
 --   nur Geld-Konten, >= 0 (sonst {ok:false}; CHECK finance_accounts_min_balance_chk = Backstop). min_balance_default =
 --   true setzt zurueck auf den Standard (NULL = core.config coverage_buffer_eur); zusammen mit min_balance ->
 --   {ok:false, code:'conflicting_input'}.
+--   everyday_amount: Alltagsausgaben des Kontos in Kontowaehrung, je everyday_unit (day|week|month, Default month; die fn
+--   rechnet auf den Monat um, fn_monthly_equivalent); hat Vorrang vor der Schaetzung (fn_account_everyday_per_day). Nur
+--   Geld-Konten, >= 0 (sonst {ok:false}; CHECK finance_accounts_everyday_monthly_chk = Backstop), unbekannte Einheit ->
+--   {ok:false, code:'invalid_unit'}. everyday_default = true setzt zurueck auf die Schaetzung aus den Kontoauszuegen (NULL);
+--   zusammen mit everyday_amount -> {ok:false, code:'conflicting_input'}.
 --   emoji (Listen-Zeichen, VS16 wird bereinigt; sonst {ok:false, code:'invalid_emoji'} mit der Liste, CHECK = Backstop);
 --   emoji_default = true setzt zurueck auf das Zeichen der Kontoart (NULL); beides zugleich -> conflicting_input.
 --   Ein neuer name mit fuehrendem Listen-Zeichen -> {ok:false, code:'emoji_in_name'}.
@@ -30,7 +35,7 @@
 --   -> {ok:false, code:'wallet_exists'} (Spiegel von CHECK finance_accounts_wallet_shape / Index finance_accounts_wallet_person_uq).
 --   fx_rate + fx_rate_unit (+ fx_rate_date): Wechselkurs der Kontowaehrung von Hand ueber fn_set_manual_fx_rate (dessen
 --   {ok:false} kommt unveraendert zurueck, ohne Write); gilt fuer die Waehrung, nicht nur fuer dieses Konto.
---   RUECKGABE: {ok:true, account_id, emoji (wirksam), label, effective, card_lines, fx_manual? (Rueckgabe von
+--   RUECKGABE: {ok:true, account_id, emoji (wirksam), label, everyday_monthly (wirksam, NULL = Schaetzung), effective, card_lines, fx_manual? (Rueckgabe von
 --   fn_set_manual_fx_rate ohne ok/card_lines)}. RAISE nur bei not-found (Resolve haette greifen muessen).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_set_account(p jsonb)
@@ -45,6 +50,9 @@ DECLARE
     v_remove BOOLEAN := lower(btrim(COALESCE(p->>'remove_account_number', ''))) IN ('true', 't', 'yes', 'y', 'on', '1');
     v_mb_def BOOLEAN := lower(btrim(COALESCE(p->>'min_balance_default', ''))) IN ('true', 't', 'yes', 'y', 'on', '1');
     v_mb     NUMERIC;
+    v_ev_def BOOLEAN := lower(btrim(COALESCE(p->>'everyday_default', ''))) IN ('true', 't', 'yes', 'y', 'on', '1');
+    v_ev     NUMERIC;
+    v_ev_un  TEXT    := COALESCE(NULLIF(lower(btrim(p->>'everyday_unit')), ''), 'month');
     v_em_def BOOLEAN := lower(btrim(COALESCE(p->>'emoji_default', ''))) IN ('true', 't', 'yes', 'y', 'on', '1');
     v_emoji  TEXT    := finance.fn_account_emoji_clean(p->>'emoji');
     v_res    JSONB;
@@ -72,6 +80,24 @@ BEGIN
     IF v_mb IS NOT NULL AND (v_mb < 0 OR (SELECT account_type FROM finance.accounts WHERE id = v_id) <> 'cash') THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'A minimum balance must be 0 or more and only applies to a cash account (checking / savings).');
+    END IF;
+
+    -- Alltagsausgaben je Konto: Wert-Guard wie der CHECK (nur Geld-Konto, >= 0), vor dem Write
+    v_ev := NULLIF(btrim(COALESCE(p->>'everyday_amount', '')), '')::numeric;
+    IF v_ev_def AND v_ev IS NOT NULL THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'conflicting_input',
+            'reason', 'Either set an amount for everyday spending or go back to the estimate - not both in one call.');
+    END IF;
+    IF v_ev IS NOT NULL AND v_ev_un NOT IN ('day', 'week', 'month') THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'invalid_unit',
+            'reason', 'Everyday spending is given per day, week or month.');
+    END IF;
+    IF v_ev IS NOT NULL AND (v_ev < 0 OR (SELECT account_type FROM finance.accounts WHERE id = v_id) <> 'cash') THEN
+        RETURN jsonb_build_object('ok', false,
+            'reason', 'Everyday spending must be 0 or more and only applies to a cash account (checking / savings).');
+    END IF;
+    IF v_ev IS NOT NULL AND v_ev_un <> 'month' THEN
+        v_ev := finance.fn_monthly_equivalent(v_ev, 1, v_ev_un::finance.schedule_unit);
     END IF;
 
     IF v_em_def AND v_emoji IS NOT NULL THEN
@@ -151,10 +177,12 @@ BEGIN
         ownership                   = COALESCE(NULLIF(p->>'ownership', ''), ownership),
         has_transmortal_poa         = COALESCE(NULLIF(p->>'has_transmortal_poa', '')::boolean, has_transmortal_poa),
         min_balance                 = CASE WHEN v_mb_def THEN NULL ELSE COALESCE(v_mb, min_balance) END,
+        everyday_monthly            = CASE WHEN v_ev_def THEN NULL ELSE COALESCE(v_ev, everyday_monthly) END,
         emoji                       = CASE WHEN v_em_def THEN NULL ELSE COALESCE(v_emoji, emoji) END
     WHERE id = v_id
     RETURNING jsonb_build_object('emoji', finance.fn_account_emoji(emoji, account_type),
-                                 'label', finance.fn_account_label(emoji, account_type, name)) INTO v_res;
+                                 'label', finance.fn_account_label(emoji, account_type, name),
+                                 'everyday_monthly', everyday_monthly) INTO v_res;
 
     RETURN jsonb_build_object('ok', true, 'account_id', v_id, 'effective', v_dates->'resolved',
                'card_lines', COALESCE(v_fx->'card_lines', '[]'::jsonb)) || v_res

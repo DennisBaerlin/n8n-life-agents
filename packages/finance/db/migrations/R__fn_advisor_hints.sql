@@ -10,7 +10,7 @@
 --     monthly_check Kontoauszug aelter als finance.statement_stale_days: die Vorschau ist nicht belastbar, der Monats-Check
 --                   holt den Auszug ab (nie vom Berater angesprochen).
 --   Eintraege: account_coverage (aktive Geld-Konten) {account, account_label, currency, runs_out_on, lowest_balance,
---     lowest_on, has_history, due_soon} aus fn_account_outlook (lowest_balance/lowest_on = dessen min_projected/min_date;
+--     lowest_on, has_history, everyday_known, due_soon} aus fn_account_outlook (lowest_balance/lowest_on = dessen min_projected/min_date;
 --     mit Auszug: Unterschreitung des Puffers; ohne Auszug nur ein Minus). runs_out_on = erster Tag ab heute, an dem das
 --     so ist (short_date bzw. negative_date der Vorschau); due_soon und Karten-Datum zaehlen ab diesem Tag, nicht ab dem
 --     tiefsten Stand (der liegt bei wiederkehrenden Abgaengen weit hinten); der Karten-Betrag ist die groesste Luecke;
@@ -41,7 +41,7 @@ BEGIN
                    'account_label', finance.fn_account_label(a.emoji, a.account_type, a.name), 'currency', a.currency,
                    'runs_out_on', s.day,
                    'lowest_balance', (j.o->>'min_projected')::numeric, 'lowest_on', (j.o->>'min_date')::date,
-                   'has_history', (j.o->>'has_history')::boolean,
+                   'has_history', (j.o->>'has_history')::boolean, 'everyday_known', (j.o->>'everyday_known')::boolean,
                    'due_soon', finance.fn_warning_due_soon(s.day),
                    'text_key', 'finance.hint.account_short', 'picture', finance.fn_account_short_picture('account_coverage', finance.fn_account_short_values(j.o)),
                    'params', jsonb_build_object('account', finance.fn_account_label(a.emoji, a.account_type, a.name),

@@ -955,6 +955,16 @@ DO $$ BEGIN
         CHECK (min_balance IS NULL OR (min_balance >= 0 AND account_type = 'cash'));
 END $$;
 
+-- Alltagsausgaben je Konto und Monat in Kontowaehrung, vom Nutzer festgelegt; NULL = Schaetzung aus den Kontoauszuegen
+-- (fn_account_everyday_per_day, die eine Rechen-Adresse; ein Wert hier hat Vorrang). Nutzer-Praeferenz, nicht ableitbar.
+-- Gesetzt nur ueber fn_set_account (HITL-Karte tool_set_account), die denselben Wert-Guard als {ok:false} spiegelt.
+ALTER TABLE finance.accounts ADD COLUMN IF NOT EXISTS everyday_monthly numeric(15,2);
+DO $$ BEGIN
+    ALTER TABLE finance.accounts DROP CONSTRAINT IF EXISTS finance_accounts_everyday_monthly_chk;
+    ALTER TABLE finance.accounts ADD CONSTRAINT finance_accounts_everyday_monthly_chk
+        CHECK (everyday_monthly IS NULL OR (everyday_monthly >= 0 AND account_type = 'cash'));
+END $$;
+
 -- Bargeld-Konto (wallet): keine Kontonummer, kein Verrechnungskonto, keine Festgeld-Felder (Zins verhindert schon
 -- fn_interest_eligible_account_type samt Trigger). account_type::text, weil der Wert im selben Apply per ADD VALUE
 -- entstehen kann. Je Person hoechstens ein aktives: Index finance_accounts_wallet_person_uq unten. fn_create_account

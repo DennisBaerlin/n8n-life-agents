@@ -4,7 +4,7 @@
 --   fn_advisor_review (Alert emergency_reserve), fn_plan_gaps, fn_render_plan_facts, fn_app_screen_goals (Zeile
 --   Notreserve im Abschnitt Ruecklagen), fn_create/fn_set_savings_goal (Karte, Post-State). Das LLM rechnet nichts davon nach.
 --   Ziel: target_amount (fest) oder target_months x Monatsausgaben; Monatsausgaben = fn_liquidity_snapshot
---   (feste Zahlungen + Kreditraten ohne Sparraten + geschaetzter Alltag) — gespeichert ist nur die Einstellung, der
+--   (feste Zahlungen + Kreditraten ohne Sparraten + Alltag) — gespeichert ist nur die Einstellung, der
 --   Betrag wird zur Laufzeit abgeleitet (Ausgaben aendern sich; DB-Gesetz „keine ableitbaren Spalten“).
 --   Deckung: finance.fn_emergency_reserve_covered (je Geld-Konto, nach den anderen Zielen, hoechstens der Saldo).
 --   state: neutral = kein Ziel bestimmbar (Monate ohne Ausgaben-Daten) oder Kurs fehlt; ok = gedeckt; warn = darunter.
@@ -15,7 +15,8 @@
 --   freiem Betrag liefert finance.fn_emergency_reserve_candidates (eigene fn: braucht je Konto die Vorschau).
 --   Rueckgabe jsonb: {exists:false, basis, month_options} | {exists:true, goal_id, name,
 --   target_kind ('amount'|'months'), months, target_eur, basis:{monthly_eur, fixed_eur, everyday_eur, everyday_accounts,
---   everyday_provisional}, month_options, covered_eur, accounts:[{account_id, name, label, eur}], gap_eur, state, has_fx_gap}
+--   everyday_fixed_accounts, everyday_collecting_accounts, everyday_missing (Alltag fehlt ganz oder bei einem Teil der
+--   Konten: das Ziel in Monaten ist dann zu niedrig), everyday_provisional}, month_options, covered_eur, accounts:[{account_id, name, label, eur}], gap_eur, state, has_fx_gap}
 --   Tests: tests/db/finance/test_fn_emergency_reserve_status.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_emergency_reserve_status()
@@ -39,6 +40,9 @@ BEGIN
             'fixed_eur', (v_snap->>'fixed_expenses_eur')::numeric,
             'everyday_eur', (v_snap->>'everyday_eur')::numeric,
             'everyday_accounts', (v_snap->>'everyday_accounts')::int,
+            'everyday_fixed_accounts', (v_snap->>'everyday_fixed_accounts')::int,
+            'everyday_collecting_accounts', (v_snap->>'everyday_collecting_accounts')::int,
+            'everyday_missing', (v_snap->>'everyday_accounts')::int = 0 OR (v_snap->>'everyday_collecting_accounts')::int > 0,
             'everyday_provisional', (v_snap->>'everyday_provisional')::boolean);
     v_opts := CASE WHEN v_month > 0 THEN jsonb_build_array(
                   jsonb_build_object('months', 3, 'eur', round(3 * v_month, 2)),

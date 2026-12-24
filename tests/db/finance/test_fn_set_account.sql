@@ -222,6 +222,45 @@ BEGIN
     RAISE NOTICE 'PASS fn_set_account [Puffer je Konto]';
   END;
 
+  -- Alltagsausgaben je Konto: everyday_amount je Monat (bzw. everyday_unit day/week, die DB rechnet um), leer =
+  -- unveraendert, 0 erlaubt, everyday_default = zurueck zur Schaetzung (NULL); Ablehnungen schreiben nichts
+  DECLARE v_c INT; v_d INT; v_r JSONB; BEGIN
+    INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__sa_ev_c__', 'cash', 'EUR', 'active') RETURNING id INTO v_c;
+    INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__sa_ev_d__', 'p2p', 'EUR', 'active') RETURNING id INTO v_d;
+    v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'everyday_amount', '450'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'everyday_monthly')::numeric IS DISTINCT FROM 450
+       OR (SELECT everyday_monthly FROM finance.accounts WHERE id = v_c) IS DISTINCT FROM 450 THEN
+      RAISE EXCEPTION 'FAIL fn_set_account [everyday 450]: %', v_r; END IF;
+    v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'notes', 'n', 'everyday_amount', '', 'everyday_unit', ''));
+    IF (SELECT everyday_monthly FROM finance.accounts WHERE id = v_c) IS DISTINCT FROM 450 THEN
+      RAISE EXCEPTION 'FAIL fn_set_account [everyday leer = unveraendert]'; END IF;
+    v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'everyday_amount', '100', 'everyday_unit', 'week'));
+    -- 100 x 30,4375 / 7
+    IF (v_r->>'everyday_monthly')::numeric IS DISTINCT FROM 434.82 THEN
+      RAISE EXCEPTION 'FAIL fn_set_account [everyday je Woche]: %', v_r; END IF;
+    v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'everyday_amount', '10', 'everyday_unit', 'day'));
+    IF (v_r->>'everyday_monthly')::numeric IS DISTINCT FROM 304.38 THEN
+      RAISE EXCEPTION 'FAIL fn_set_account [everyday je Tag]: %', v_r; END IF;
+    v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'everyday_amount', '10', 'everyday_unit', 'fortnight'));
+    IF v_r->>'code' IS DISTINCT FROM 'invalid_unit' THEN RAISE EXCEPTION 'FAIL fn_set_account [everyday Einheit]: %', v_r; END IF;
+    v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'everyday_amount', '-5'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL fn_set_account [everyday negativ]: %', v_r; END IF;
+    v_r := finance.fn_set_account(jsonb_build_object('account_id', v_d, 'everyday_amount', '100'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL fn_set_account [everyday auf P2P]: %', v_r; END IF;
+    v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'everyday_amount', '100', 'everyday_default', true));
+    IF v_r->>'code' IS DISTINCT FROM 'conflicting_input' THEN RAISE EXCEPTION 'FAIL fn_set_account [everyday + default]: %', v_r; END IF;
+    IF (SELECT everyday_monthly FROM finance.accounts WHERE id = v_c) IS DISTINCT FROM 304.38 THEN
+      RAISE EXCEPTION 'FAIL fn_set_account [everyday Ablehnung schreibt nichts]'; END IF;
+    v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'everyday_amount', '0'));
+    IF (SELECT everyday_monthly FROM finance.accounts WHERE id = v_c) IS DISTINCT FROM 0 THEN
+      RAISE EXCEPTION 'FAIL fn_set_account [everyday 0]: %', v_r; END IF;
+    v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'everyday_default', 'yes'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'everyday_monthly' IS NOT NULL
+       OR (SELECT everyday_monthly FROM finance.accounts WHERE id = v_c) IS NOT NULL THEN
+      RAISE EXCEPTION 'FAIL fn_set_account [zurueck zur Schaetzung]: %', v_r; END IF;
+    RAISE NOTICE 'PASS fn_set_account [Alltagsausgaben je Konto]';
+  END;
+
 END $$;
 
 ROLLBACK;

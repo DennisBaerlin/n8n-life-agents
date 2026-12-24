@@ -143,13 +143,13 @@ DECLARE
   v_cnt  INT;
   v_last DATE;
 BEGIN
-  v_a := (finance.fn_create_account('{"name":"__test_rrc_va__","account_type":"cash","currency":"EUR","account_number":"DE11520513735120710131"}'::jsonb)->>'account_id')::int;
-  v_b := (finance.fn_create_account('{"name":"__test_rrc_vb__","account_type":"cash","currency":"EUR","account_number":"DE81520513735120710132"}'::jsonb)->>'account_id')::int;
+  v_a := (finance.fn_create_account('{"name":"__test_rrc_va__","account_type":"cash","currency":"EUR","account_number":"DE88000000000000000034"}'::jsonb)->>'account_id')::int;
+  v_b := (finance.fn_create_account('{"name":"__test_rrc_vb__","account_type":"cash","currency":"EUR","account_number":"DE61000000000000000035"}'::jsonb)->>'account_id')::int;
   -- Auszug von A: Umbuchung 100 an B (Gegen-IBAN = eigenes Konto) -> Transfer, beide Beine tragen den Auszug
   v_st := jsonb_build_object('account_name', '__test_rrc_va__', 'currency', 'EUR', 'period_start', ps, 'period_end', pe,
     'opening_balance', 0, 'closing_balance', -100,
     'lines', jsonb_build_array(jsonb_build_object('date', ps + 5, 'amount', -100, 'counterparty', 'Ich',
-      'counterparty_iban', 'DE81520513735120710132', 'purpose', 'Umbuchung')));
+      'counterparty_iban', 'DE61000000000000000035', 'purpose', 'Umbuchung')));
   v_prep := finance.fn_statement_prepare(v_st);
   IF (v_prep->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP prepare: %', v_prep; END IF;
   v_res := finance.fn_apply_bank_statement(v_st || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));

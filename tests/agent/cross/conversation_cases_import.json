@@ -73,7 +73,7 @@
     "mock_fresh_memory": true,
     "notes": "Gegenrichtung: ein Wert aus der Datei geht ohne Rueckfrage durch. Runde 1 nennt einen anderen, erfundenen Stand (1.250); Runde 2 schickt den Auszug mock_photo_056 (IBAN keines Fixture-Kontos, Endsaldo 150 zum 31.01.2000). Die Karte zeigt den gedruckten Stand 150,00 und nicht 1.250,00. Karte abgelehnt, nichts angelegt.",
     "setup_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session;",
-    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE replace(account_number, ' ', '') = 'DE72100123450000000562') = 0",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE replace(account_number, ' ', '') = 'DE24000000000000000022') = 0",
     "turns": [
       {
         "expect_agent": "finance",
@@ -229,7 +229,7 @@
     "mock_fresh_memory": true,
     "notes": "Nur Attrappe (CI-Schutz, keine Nachstellung): das Attrappen-Modell legt das Konto aus mock_photo_056 mit 1.250 statt mit dem gedruckten Endsaldo 150 an. Das Angebot passt nicht (anderer Betrag), der Betrag steht nicht in der Nachricht -> keine Karte.",
     "setup_sql": "DELETE FROM finance.import_staging i USING finance.setup_session s WHERE i.batch_id = s.batch_id AND i.status <> 'committed'; DELETE FROM finance.setup_session;",
-    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE replace(account_number, ' ', '') = 'DE72100123450000000562') = 0",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE replace(account_number, ' ', '') = 'DE24000000000000000022') = 0",
     "turns": [
       {
         "text": "Auf dem Sparkonto von Lisa sind gerade 1.250 Euro."

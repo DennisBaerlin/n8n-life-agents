@@ -50,7 +50,7 @@ BEGIN
         v_r := finance.fn_create_account(jsonb_build_object(
             'name','Lindenbank Giro', 'account_type','cash', 'bank','Lindenbank',
             'account_holder','Erika', 'currency','EUR',
-            'account_number','DE21 1234 5678 0000 0123 45'));   -- Monats-Check: der Mock-Kontoauszug (tc51) findet das Konto per IBAN
+            'account_number','DE51 0000 0000 0000 0000 21'));   -- Monats-Check: der Mock-Kontoauszug (tc51) findet das Konto per IBAN
         PERFORM pg_temp.assert_ok('Lindenbank Giro', v_r);
         SELECT id INTO v_lindenbank FROM finance.accounts WHERE lower(name) = lower('Lindenbank Giro');
         v_r := finance.fn_book_transaction(jsonb_build_object(

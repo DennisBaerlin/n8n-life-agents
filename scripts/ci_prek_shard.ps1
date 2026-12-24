@@ -80,7 +80,7 @@ $Weight = @{
     'release-text-test' = 9; 'run-free-gates-filter-test' = 6
     'threshold-literal-lint' = 6; 'ci-wait-test' = 12; 'cron-toggle-lint-test' = 8; 'github-public-test' = 10
     'hook-filter-lint' = 11; 'pwsh-traps-test' = 13; 'reset-dev-guard-test' = 8; 'secret-stdin-test' = 10
-    'size-lint' = 7; 'derived-input-lint-test' = 10
+    'size-lint' = 7; 'derived-input-lint-test' = 10; 'test-iban-lint-test' = 8
     'doc-lint' = 7; 'inline-allowlist-lint' = 4; 'installer-shell-lint' = 2; 'prop-test-lint-test' = 7
     'ci-download-lint' = 6; 'ci-prek-shard-test' = 12; 'comment-lint' = 2; 'lint-git-fail-test' = 15
     'date-placeholder-test' = 11; 'prop-test-lint' = 7; 'role-test-lint' = 4

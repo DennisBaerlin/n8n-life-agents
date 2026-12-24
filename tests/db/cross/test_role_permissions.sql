@@ -2225,7 +2225,7 @@ BEGIN
   v_r := finance.fn_import_stage_recurring(jsonb_build_object('chat_id', '424242', 'mode', 'statement', 'account_id', v_id,
            'balance_verified', true, 'period_start', CURRENT_DATE - 95, 'period_end', CURRENT_DATE - 5,
            'lines', (SELECT jsonb_agg(jsonb_build_object('date', CURRENT_DATE - 10 - 30 * g, 'amount', 1500, 'counterparty', 'Arbeitgeber Rolle',
-                        'counterparty_iban', 'DE02120300000000202051', 'recurring_kind', 'salary', 'series', 'Gehalt', 'rhythm_hint', 'monthly'))
+                        'counterparty_iban', 'DE67000000000000000024', 'recurring_kind', 'salary', 'series', 'Gehalt', 'rhythm_hint', 'monthly'))
                      FROM generate_series(0, 2) g)));
   RESET ROLE;
   IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'staged')::int <> 1 THEN

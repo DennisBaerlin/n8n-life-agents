@@ -62,8 +62,8 @@ BEGIN
     v_tg := (finance.fn_create_account(jsonb_build_object('name', '__t_rh_tg__', 'account_type', 'cash', 'currency', 'EUR',
                  'bank', 'Testbank', 'account_number', 'DE02100100100006820101', 'opening_balance', 0, 'opening_balance_date', (T - 200)::text))->>'account_id')::int;
     v_a := pg_temp.row('7601', v_acct, 'Miete Test', 850);
-    v_b := pg_temp.row('7602', v_acct, 'Kita Test', 200, '{"counterparty_iban":"DE02500105170137075030"}');
-    v_c := pg_temp.row('7601', v_acct, 'Abo Test', 9.99, '{"counterparty_iban":"DE34200400000123456789"}');
+    v_b := pg_temp.row('7602', v_acct, 'Kita Test', 200, '{"counterparty_iban":"DE13000000000000000026"}');
+    v_c := pg_temp.row('7601', v_acct, 'Abo Test', 9.99, '{"counterparty_iban":"DE72000000000000000031"}');
 
     -- H4 Kind, Gruppenchat, Mitglied fremder Chat
     SELECT count(*) INTO v_cnt FROM finance.recurring_payments;
@@ -204,7 +204,7 @@ BEGIN
     VALUES ('rh Plan', v_sp, -200, 'month', T + 2, T + 2) RETURNING id INTO v_cnt;
     INSERT INTO finance.savings_plans (name, depot_id, symbol, security_name, recurring_payment_id)
     VALUES ('rh Plan', v_dep, 'RHX', 'Welt ETF', v_cnt);
-    v_g := pg_temp.row('7601', v_sp, 'Zuschuss Test', 500, '{"direction":"income","recurring_kind":"benefit","counterparty_iban":"DE75512108001245126199"}');
+    v_g := pg_temp.row('7601', v_sp, 'Zuschuss Test', 500, '{"direction":"income","recurring_kind":"benefit","counterparty_iban":"DE45000000000000000032"}');
     v_r := pg_temp.cb('ok', v_g, 1, '7601');
     IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->'edit'->>'append' !~ (E'\nsf ' || finance.fn_account_label_by_name('__t_rh_sp__') || E' \\S*500[.,]00')
        OR position('recurring_iban_key' IN v_r->'edit'->>'append') > 0 OR position('{' IN v_r->'edit'->>'append') > 0 THEN
@@ -215,7 +215,7 @@ BEGIN
         RAISE EXCEPTION 'FAIL [H14 Cashflow-Hinweis nur einmal]: %', v_r;
     END IF;
     -- H12 Stapel seit mehr als 7 Tagen nicht ergaenzt, aber nicht geloescht -> abgelaufen, nichts angelegt
-    v_e := pg_temp.row('7601', v_acct, 'Alt Test', 44, '{"counterparty_iban":"DE02120300000000202051"}');
+    v_e := pg_temp.row('7601', v_acct, 'Alt Test', 44, '{"counterparty_iban":"DE67000000000000000024"}');
     UPDATE finance.import_staging SET merged_at = now() - interval '8 days' WHERE id = v_e;
     SELECT count(*) INTO v_cnt FROM finance.recurring_payments;
     v_r := pg_temp.cb('ok', v_e, 1, '7601');

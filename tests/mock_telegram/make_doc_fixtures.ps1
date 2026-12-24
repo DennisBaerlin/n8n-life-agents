@@ -85,7 +85,7 @@ Write-TextPdf 'mock_photo_051.pdf' @(
     @(50, 790, 18, 'Lindenbank AG'),
     @(50, 765, 13, 'Kontoauszug Nr. 1/2000  -  Girokonto'),
     @(50, 740, 11, 'Kontoinhaber: Erika Mustermann'),
-    @(50, 724, 11, 'IBAN: DE21 1234 5678 0000 0123 45    BIC: TESTDEM1XXX'),
+    @(50, 724, 11, 'IBAN: DE51 0000 0000 0000 0000 21    BIC: TESTDEM1XXX'),
     @(50, 708, 11, 'Zeitraum: 01.01.2000 bis 31.01.2000'),
     @(50, 680, 11, 'Alter Kontostand am 01.01.2000                                   2.500,00 EUR'),
     @(50, 650, 11, 'Buchung    Wert       Vorgang                                         Betrag EUR'),
@@ -112,7 +112,7 @@ Write-TextPdf 'mock_photo_132.pdf' @(
 foreach ($m in @(@('a', '04', '30', '1.000,00', '963,01'), @('b', '05', '31', '963,01', '926,02'), @('c', '06', '30', '926,02', '889,03'))) {
     Write-TextPdf "mock_photo_136$($m[0]).pdf" @(
         @(50, 790, 16, 'Birkenbank AG  -  Kontoauszug'),
-        @(50, 768, 11, "Konto DE02 1203 0000 0000 2020 51  |  Zeitraum 01.$($m[1]).2000 - $($m[2]).$($m[1]).2000"),
+        @(50, 768, 11, "Konto DE67 0000 0000 0000 0000 24  |  Zeitraum 01.$($m[1]).2000 - $($m[2]).$($m[1]).2000"),
         @(50, 744, 11, "Saldo alt                                                     $($m[3]) H"),
         @(50, 716, 11, 'Datum   Empfaenger / Auftraggeber            Verwendungszweck              Betrag  S/H'),
         @(50, 698, 11, "02.$($m[1]). Videodienst Test GmbH              Abo Monat                      12,99  S"),
@@ -126,7 +126,7 @@ Write-TextPdf 'mock_photo_056.pdf' @(
     @(50, 790, 18, 'Trade Republic Bank GmbH'),
     @(50, 765, 13, 'Kontoauszug  -  Cash-Konto'),
     @(50, 740, 11, 'Kontoinhaberin: Lisa Mustermann'),
-    @(50, 724, 11, 'IBAN: DE72 1001 2345 0000 0005 62    BIC: TRBKDEBBXXX'),
+    @(50, 724, 11, 'IBAN: DE24 0000 0000 0000 0000 22    BIC: TRBKDEBBXXX'),
     @(50, 708, 11, 'Zeitraum: 01.01.2000 bis 31.01.2000'),
     @(50, 680, 11, 'Anfangssaldo am 01.01.2000                                         100,00 EUR'),
     @(50, 650, 11, 'Datum      Vorgang                                                  Betrag EUR'),

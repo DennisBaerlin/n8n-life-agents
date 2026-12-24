@@ -2,7 +2,6 @@
 # Fall-Tests von scripts/test_iban_lint.ps1 in Wegwerf-Baeumen: rot ist eine gueltige IBAN ausserhalb des Vorrats (am Stueck,
 # in Vierergruppen, in JSON), gruen bleiben Vorrat, falsche Pruefziffer, Kleinbuchstaben und laengere Zeichenketten.
 # Die Nummern rechnet der Test zur Laufzeit aus erfundenen Ziffernfolgen, damit hier keine gueltige IBAN als Text steht.
-# gate: manual (test_iban_lint ist auf dem Baum rot, solange Testdaten gueltige IBAN ausserhalb des Vorrats tragen; mit deren Umstellung kommen Lint und dieser Test als Haken in .pre-commit-config.yaml und diese Zeile entfaellt)
 # Kein Docker, kein git. Usage: .\scripts\dev\test_iban_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -33,6 +32,7 @@ function Case([string]$Name, [string]$Rel, [string]$Body, [bool]$Red, [string]$T
 Case 'gueltige IBAN ausserhalb des Vorrats: rot' 'tests\db\finance\test_x.sql' "SELECT 1;`nSELECT '$other';`n" $true 'test_x.sql:2'
 Case 'in Vierergruppen: rot' 'tests\db\finance\test_x.sql' "SELECT '$(Split4 $other)';`n" $true 'test_x.sql:1'
 Case 'in JSON, anderes Land: rot' 'tests\agent\finance\x_cases.json' "{`"iban`": `"$foreign`"}`n" $true 'x_cases.json:1'
+Case 'als Klartext in einem PDF: rot' 'tests\mock_telegram\docs\x.pdf' "%PDF-1.4`nBT (IBAN: $(Split4 $other)) Tj ET`n" $true 'x.pdf:2'
 Case 'die Meldung nennt die Nummer nicht' 'tests\db\finance\test_x.sql' "SELECT '$other';`n" $true 'gueltige IBAN ausserhalb des Vorrats (tests/fixtures/README.md) ->'
 Case 'aus dem Vorrat, am Stueck und gruppiert: gruen' 'tests\db\finance\test_x.sql' "SELECT '$stock', '$(Split4 $stock)';`n" $false
 Case 'falsche Pruefziffer: gruen' 'tests\db\finance\test_x.sql' "SELECT '$wrong';`n" $false

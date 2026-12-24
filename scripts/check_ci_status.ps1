@@ -19,11 +19,11 @@
 # Usage:  .\scripts\check_ci_status.ps1 [-Hook]
 #         .\scripts\check_ci_status.ps1 -Wait ci,genericity,free-gates [-Sha <hash>] [-Branch <name>] [-MaxMinutes 12] [-PollSeconds 30]
 #         .\scripts\check_ci_status.ps1 -Wait free-gates -RunId 123456789
-# Test: scripts/dev/ci_wait_test.ps1 (Warte-Kern Invoke-CiWait in scripts/lib/ci_wait.ps1), scripts/dev/watch_bounded_test.ps1 (Frist).
+# Test: scripts/dev/ci_wait_test.ps1 (Warte-Kern Invoke-CiWait in scripts/lib/ci_wait.ps1), scripts/dev/bounded_process_test.ps1 (Frist).
 param(
     [switch]$Hook, [string[]]$Wait, [string]$Sha, [string]$Branch, [long]$RunId,
     [Alias('TimeoutMin')]
-    [ValidateScript({ if ($_ -ge 0.01 -and $_ -le 15) { $true } else { throw '-MaxMinutes (Alias -TimeoutMin) nur von 0,01 bis 15: die Wache muss enden und die Leitung wecken; laengeres Warten heisst mehrere Aufrufe.' } })]
+    [ValidateScript({ if ($_ -ge 0.01 -and $_ -le 15) { $true } else { throw '-MaxMinutes (Alias -TimeoutMin) nur von 0,01 bis 15: die Wache muss enden und die Session wecken; laengeres Warten heisst mehrere Aufrufe.' } })]
     [double]$MaxMinutes = 12,
     [int]$PollSeconds = 30, [switch]$Inner
 )

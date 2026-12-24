@@ -141,7 +141,7 @@ if ($hookFiles.Count -gt 0) {
         # Der Pfad zaehlt, nicht der Name allein: scripts/ hat gleichnamige Skripte.
         $pathRx = 'hooks[\\/]+' + (($sub -split '/' | ForEach-Object { [regex]::Escape($_) }) -join '[\\/]+') + '(?![\w.-])'
         $naming = @($tests.Keys | Where-Object { $tests[$_] -match $pathRx } | Sort-Object)
-        if ($naming.Count -eq 0) { Fail "${rel}: kein Test in scripts/dev nennt diese Datei -> Test schreiben (Muster scripts/dev/lead_guard_hook_test.ps1)"; continue }
+        if ($naming.Count -eq 0) { Fail "${rel}: kein Test in scripts/dev nennt diese Datei -> Test schreiben (Muster scripts/dev/no_push_hook_test.ps1)"; continue }
         $triggered = $false
         foreach ($b in $blocks) {
             # Nur der Aufruf zaehlt (nicht der Name des Hakens), und nur eine Stufe, die von selbst laeuft (manual: bei GitHub, ci_prek_shard_test).

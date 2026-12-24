@@ -1,11 +1,11 @@
 ﻿#Requires -Version 7.6
-# push_branch.ps1 -- Push eines Arbeits-Branches durch die Leitung (Skill /sprint-lead Abschnitt 3 *Hochladen*).
+# push_branch.ps1 -- Push eines Arbeits-Branches (Skill /merge Abschnitt 2).
 # Pusht nur aus <Haupt-Checkout>\.claude\worktrees\lead-push (legt den Ordner an, stellt ihn losgeloest auf den Branch-Kopf).
 # Verweigert (Exit 2), wenn lead-push uncommittete Aenderungen hat, dort schon ein Push laeuft (Sperrdatei
 # <git-dir>/push_branch.lock mit PID), die Push-Sperre liegt (.claude/no_push.txt in lead-push oder im Haupt-Checkout), der Stempel
 # der Modell-Pruefung oder der Laien-Pruefstempel fuer Nutzer-Texte fehlt (scripts/privacy_outgoing.ps1 -Check) oder das Ziel main bzw. ein Tag ist. Grund: Die Wachter in
 # .claude/hooks/ sehen nur den Befehlstext `git push`; dieses Skript pusht selbst und muss deren Pruefungen fuer Branches selbst
-# tragen. Nach main fuehrt nur eine Anfrage; Tags gehen nicht ueber dieses Skript (docs/reference/sessions.md Release-Ablauf).
+# tragen. Nach main fuehrt nur eine Anfrage; Tags gehen nicht ueber dieses Skript (Skill /release).
 # Setzt eigene DBTEST_*/N8NTEST_* fuer den Pre-Push-db_test (gesetzte Werte bleiben; DB-Port ueber die Reservierung),
 # schreibt die Push-Ausgabe ungekuerzt in eine Log-Datei und startet die GitHub-Laeufe nur nach erfolgreichem Push.
 # Hochladen und Laeufe starten nur ueber Claudes App-Kennung (scripts/lib/github_app.ps1): git bekommt das Installations-Token als
@@ -58,15 +58,14 @@ function Invoke-Native([string]$exe, [string[]]$argList, [System.Collections.IDi
 }
 
 if ($Branch -match '^(refs/heads/)?(main|master)$' -or $Branch -match '^(refs/tags/|v\d)') {
-    Stop-Refused "Ziel '$Branch': nach main fuehrt nur eine Anfrage, Tags gehen nicht ueber dieses Skript (docs/reference/sessions.md Release-Ablauf)."
+    Stop-Refused "Ziel '$Branch': nach main fuehrt nur eine Anfrage, Tags gehen nicht ueber dieses Skript (Skill /release)."
 }
 $Branch = $Branch -replace '^refs/heads/', ''
 if (-not $RepoDir) { $RepoDir = $PSScriptRoot }
 if (-not $StampScript) { $StampScript = Join-Path $PSScriptRoot '..\privacy_outgoing.ps1' }
 
 # Ein Push-Weg, ein Ort: gepusht wird nur aus <Haupt-Checkout>\.claude\worktrees\lead-push, losgeloest auf dem Branch-Kopf; dort
-# laufen die Pre-Push-Hooks. Aus dem Ordner einer Session wuerde der Pre-Push-Lauf deren ungestagte Arbeit beiseitelegen (dieselbe
-# Regel fuer git push: R12c in scripts/lib/rule_guards.ps1). Fehlt der Ordner, legt das Skript ihn an.
+# laufen die Pre-Push-Hooks. Aus dem Ordner einer Session wuerde der Pre-Push-Lauf deren ungestagte Arbeit beiseitelegen. Fehlt der Ordner, legt das Skript ihn an.
 $gc = Invoke-Native 'git' @('-C', $RepoDir, 'rev-parse', '--path-format=absolute', '--git-common-dir')
 if ($gc.code -ne 0 -or -not $gc.out) { Stop-Refused "$RepoDir ist kein git-Ordner." }
 $main = Split-Path -Parent ([IO.Path]::GetFullPath("$($gc.out[0])".Trim()))
@@ -125,7 +124,7 @@ if ($co.code -ne 0) { Stop-Refused "lead-push nicht auf $Branch gestellt: $($co.
 Push-Location $wt
 try { $stamp = Invoke-Native (Get-Process -Id $PID).Path @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $StampScript, '-Check', '-Ref', $Branch, '-Remote', $Remote, '-DestRef', $Branch) }
 finally { Pop-Location }
-if ($stamp.code -ne 0) { Stop-Refused "Pruefstempel fehlt oder ist nicht pruefbar (Exit $($stamp.code)): $($stamp.out -join ' ') Datenschutz: /privacy-review; Nutzer-Texte: /review-ui (Laien-Pruefstempel)." }
+if ($stamp.code -ne 0) { Stop-Refused "Pruefstempel fehlt oder ist nicht pruefbar (Exit $($stamp.code)): $($stamp.out -join ' ') Datenschutz: /merge; Nutzer-Texte: /check (Laien-Pruefstempel)." }
 
 # Zugang ueber die App, vor dem Pre-Push-Lauf: fehlt er, soll niemand Minuten auf einen Push warten, der dann scheitert.
 $ru = Invoke-Native 'git' @('-C', $main, 'remote', 'get-url', $Remote)

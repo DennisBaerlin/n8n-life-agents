@@ -1,4 +1,4 @@
-﻿#Requires -Version 7.6
+#Requires -Version 7.6
 # rule_guards_test.ps1 -- Sperren aus scripts/lib/rule_guards.ps1 und Vermerke aus scripts/lib/owner_vermerk.ps1: jede Regel
 # sperrt ihren Fall und laesst die Gegenprobe durch. Pruef-Funktionen mit Attrappen-Abfragen, Invoke-RuleGuards und
 # scripts/dev/owner_vermerk.ps1 gegen ein Wegwerf-Repo; Anfrage-Daten (R13) kommen aus einer Attrappe der App. Kein Docker, kein Netz.
@@ -94,45 +94,6 @@ Passes 'hooksPath zuruecksetzen' (Test-NoVerifyRule 'git config --unset core.hoo
 Passes 'commit --no-verbose ist ein anderer Schalter' (Test-NoVerifyRule 'git commit --no-verbose -F msg.txt')
 Passes 'commit --no-edit' (Test-NoVerifyRule 'git commit --amend --no-edit')
 
-Write-Host '(3) Unter-Sessions pushen nie'
-Blocks 'Unter-Session git push' (Test-SubSessionPushRule 'git push origin feat/x' 'local_b' 'local_a') 'PUSH-SPERRE'
-Blocks 'Unter-Session push_branch' (Test-SubSessionPushRule '.\scripts\dev\push_branch.ps1 -Branch feat/x' 'local_b' 'local_a') 'PUSH-SPERRE'
-Passes 'Leitung pusht' (Test-SubSessionPushRule 'git push origin feat/x' 'local_a' 'local_a')
-Passes 'ohne Leitungs-Datei offen' (Test-SubSessionPushRule 'git push origin feat/x' 'local_b' $null)
-Passes 'ohne Kennung offen' (Test-SubSessionPushRule 'git push origin feat/x' $null 'local_a')
-Passes 'Unter-Session ohne Push' (Test-SubSessionPushRule 'git status' 'local_b' 'local_a')
-Blocks 'Arbeits-Session ohne bekannte Leitung' (Test-SubSessionPushRule 'git push origin feat/x' 'local_b' $null $true) 'Unter-Sessions pushen nie'
-Blocks 'Arbeits-Session, die zugleich Leitung waere' (Test-SubSessionPushRule 'git push origin feat/x' 'local_a' 'local_a' $true) 'PUSH-SPERRE'
-Blocks 'Leitung nicht eindeutig: auch eine genannte Kennung pusht nicht' (Test-SubSessionPushRule 'git push origin feat/x' 'local_a' $null $false 'Anmeldung nicht lesbar') 'nicht eindeutig'
-Passes 'Leitung nicht eindeutig, kein Push' (Test-SubSessionPushRule 'git status' 'local_a' $null $false 'Anmeldung nicht lesbar')
-
-Write-Host '(3b) Leitung pusht nur aus lead-push'
-$main = 'C:\repo'; $lp = 'C:\repo\.claude\worktrees\lead-push'
-Blocks 'Push aus Session-Worktree (cwd)' (Test-PushLocationRule 'git push origin feat/x' 'C:\repo\.claude\worktrees\p2' $main 'local_a' 'local_a') 'lead-push'
-Blocks 'Push per git -C in Session-Worktree' (Test-PushLocationRule 'git -C C:\repo\.claude\worktrees\p2 push origin feat/x' $lp $main 'local_a' 'local_a') 'PUSH-SPERRE'
-Blocks 'Push aus Haupt-Checkout' (Test-PushLocationRule 'git push origin main' $main $main 'local_a' 'local_a') 'PUSH-SPERRE'
-Blocks 'cd in Session-Worktree, dann push' (Test-PushLocationRule 'Set-Location C:\repo\.claude\worktrees\p2; git push origin feat/x' $lp $main 'local_a' 'local_a') 'PUSH-SPERRE'
-Blocks 'relativer Pfad aus lead-push hinaus' (Test-PushLocationRule 'git -C ..\p2 push origin feat/x' $lp $main 'local_a' 'local_a') 'PUSH-SPERRE'
-Passes 'Push aus lead-push (cwd)' (Test-PushLocationRule 'git push origin feat/x' $lp $main 'local_a' 'local_a')
-Passes 'Push per git -C lead-push' (Test-PushLocationRule "git -C $lp push origin feat/x" 'C:\repo\.claude\worktrees\p2' $main 'local_a' 'local_a')
-Passes 'cd lead-push, dann push' (Test-PushLocationRule "cd $lp; git checkout --detach abc; git push origin feat/x" $main $main 'local_a' 'local_a')
-Passes 'Gross-/Kleinschreibung des Pfads egal' (Test-PushLocationRule 'git push origin feat/x' 'c:\REPO\.claude\worktrees\Lead-Push' $main 'local_a' 'local_a')
-Passes 'kein Push' (Test-PushLocationRule 'git -C C:\repo\.claude\worktrees\p2 status' $lp $main 'local_a' 'local_a')
-Passes 'git -c ist kein Ordner' (Test-PushLocationRule 'git -c core.x=1 push origin feat/x' $lp $main 'local_a' 'local_a')
-Passes 'nicht die Leitung (R12a zustaendig)' (Test-PushLocationRule 'git push origin feat/x' $main $main 'local_b' 'local_a')
-Passes 'ohne Leitungs-Datei offen' (Test-PushLocationRule 'git push origin feat/x' $main $main 'local_a' $null)
-# Kurzname (8.3) im Arbeitsordner, Langform im Haupt-Checkout (TEMP des CI-Runners): derselbe Ordner. Nur wo das Laufwerk Kurznamen fuehrt.
-$snRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('rule_guards_langer_name_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-$snLead = Join-Path $snRoot '.claude\worktrees\lead-push'
-New-Item -ItemType Directory -Force $snLead | Out-Null
-try {
-    $snShort = ([string](cmd /c "for %I in (`"$snLead`") do @echo %~sI")).Trim()
-    if ($snShort -and $snShort.IndexOf('~') -ge 0) {
-        Passes 'Kurzname des lead-push-Ordners zaehlt als lead-push' (Test-PushLocationRule 'git push origin feat/x' $snShort $snRoot 'local_a' 'local_a')
-        Blocks 'Kurzname eines anderen Ordners bleibt gesperrt' (Test-PushLocationRule 'git push origin feat/x' (Split-Path -Parent $snShort) $snRoot 'local_a' 'local_a') 'PUSH-SPERRE'
-    } else { Write-Host '  [SKIP] Laufwerk ohne Kurznamen (8.3)' }
-} finally { Remove-Item -Recurse -Force $snRoot -ErrorAction SilentlyContinue }
-
 Write-Host '(4) Push auf main/Tag nur mit Owner-Vermerk'
 $hashOf = @{ 'HEAD' = 'a' * 40; 'main' = 'b' * 40; 'refs/tags/v1.0.0' = 'c' * 40; 'feat/x' = 'd' * 40 }
 $resolve = { param($rev) $hashOf[$rev] }.GetNewClosure()
@@ -158,122 +119,24 @@ $prs = @{ '12' = @{ Base = 'main'; HeadOid = '2' * 40; Files = @('docs/site/cont
 $pr = { param($s) $prs[$s] }.GetNewClosure()
 $prs['24'] = @{ Base = 'main'; HeadOid = '4' * 40; Files = @('docs/site/content/x.md') }  # lint-ignore: erfundener Pfad
 $prs['25'] = @{ Base = 'main'; HeadOid = '5' * 40; Files = @('scripts/y.ps1') }  # lint-ignore: erfundener Pfad
-$pmH = '4' * 40
 
-Write-Host '(5b) Einspielen nach main nur ueber pr_merge.ps1 mit Beleg fuer genau den Kopf (R13)'
-$recs = @{}
-$hasRec = { param($h) $recs.ContainsKey($h) }.GetNewClosure()
-function Main([string]$Cmd) { Test-MainMergeRule $Cmd $pr $hasRec }
-$r = Main ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $pmH"
-Blocks 'pr_merge.ps1 ohne Beleg: gesperrt' $r 'fehlt der Beleg'
-Blocks 'Meldung nennt den Weg ueber die Leitung' $r 'sprint_merge.ps1 -Sprint <s> -Package <p>'
-$recs[$pmH] = $true
-Passes 'pr_merge.ps1 mit Beleg fuer genau diesen Kopf' (Main ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $pmH")
-Passes 'pr_merge.ps1 mit Beleg, Kurzform und Stellung' (Main "& .\scripts\dev\pr_merge.ps1 24 $pmH")
-Blocks 'pr_merge.ps1: Beleg fuer anderen Kopf zaehlt nicht' (Main ".\scripts\dev\pr_merge.ps1 -Pr 25 -Head $('5' * 40)") 'fehlt der Beleg'
-Blocks 'pr_merge.ps1 ohne -Head' (Main '.\scripts\dev\pr_merge.ps1 -Pr 24') 'ohne vollen Kopf'
-Blocks 'pr_merge.ps1 mit kurzem Kopf' (Main '.\scripts\dev\pr_merge.ps1 -Pr 24 -Head 44444444') 'ohne vollen Kopf'
-Blocks 'pr_merge.ps1: Anfrage nicht lesbar zaehlt als main' (Main ".\scripts\dev\pr_merge.ps1 -Pr 99 -Head $('9' * 40)") 'fehlt der Beleg'
-Passes 'pr_merge.ps1 -Check ohne Beleg' (Main ".\scripts\dev\pr_merge.ps1 -Pr 25 -Head $('5' * 40) -Check")
-Passes 'pr_merge.ps1 in einen Arbeits-Branch' (Main ".\scripts\dev\pr_merge.ps1 -Pr 13 -Head $('3' * 40)")
-Blocks 'pr_merge.ps1 mit Variable' (Main ".\scripts\dev\pr_merge.ps1 -Pr `$n -Head $pmH") 'nicht pruefbar'
-Blocks 'pr_merge.ps1 ueber Start-Process' (Main "Start-Process pwsh -ArgumentList '-File scripts/dev/pr_merge.ps1 -Pr 24'") 'Start-Process'
-Blocks 'pr_merge.ps1 ueber Invoke-Expression' (Main "Invoke-Expression '.\scripts\dev\pr_merge.ps1 -Pr 24 -Head $pmH'") 'weder als Aufruf'
-Passes 'pr_merge.ps1 lesen' (Main 'Get-Content scripts\dev\pr_merge.ps1')
-$recs['2' * 40] = $true
-Blocks 'gh pr merge nach main: auch mit Beleg gesperrt' (Main 'gh pr merge 12 --squash') 'auch mit Beleg'
+Write-Host '(5b) Einspielen nach main nur ueber pr_merge.ps1, das Ja, Stand und Kopf selbst prueft (R13)'
+function Main([string]$Cmd) { Test-MainMergeRule $Cmd $pr }
+Passes 'pr_merge.ps1 ist frei (prueft selbst)' (Main ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $('4' * 40)")
+Blocks 'gh pr merge nach main: gesperrt' (Main 'gh pr merge 12 --squash') 'EINSPIEL-SPERRE'
 $r = Main "gh pr merge 12 --match-head-commit $('2' * 40)"
-Blocks 'gh pr merge --match-head-commit mit Beleg: gesperrt' $r 'EINSPIEL-SPERRE'
+Blocks 'gh pr merge --match-head-commit: gesperrt' $r 'EINSPIEL-SPERRE'
 Blocks 'Meldung nennt den einzigen Weg' $r 'pr_merge.ps1 -Pr <n> -Head <sha40>'
-Blocks 'gh pr merge --auto mit Beleg: gesperrt' (Main 'gh pr merge 12 --auto --merge') '--auto nach main ist gesperrt'
+Blocks 'gh pr merge --auto: gesperrt' (Main 'gh pr merge 12 --auto --merge') '--auto nach main ist gesperrt'
 Blocks 'gh pr merge, Anfrage nicht lesbar' (Main 'gh pr merge 99') 'EINSPIEL-SPERRE'
 Blocks 'gh pr merge --auto, Anfrage nicht lesbar' (Main 'gh pr merge 99 --auto') '--auto'
 Passes 'gh pr merge --disable-auto schaltet nur ab' (Main 'gh pr merge 12 --disable-auto')
 Passes 'gh pr merge in einen Arbeits-Branch' (Main 'gh pr merge 13')
 Passes 'lokales git merge in main: Sache von R12b' (Main 'git merge feat/db')
 Passes 'normaler Befehl' (Main 'git commit -F msg.txt')
-
-Write-Host '(5c) sprint_merge.ps1 (Anfrage vorbereiten) nur durch die Leitung; Aufrufe werden sicher gelesen'
-$sm = '.\scripts\dev\sprint_merge.ps1'
-$lead = 'lead-1'
-function Role([string]$Cmd, [string]$Who = $lead) { Test-SprintMergeRoleRule $Cmd $Who $lead }
-Passes 'Rolle: Leitung ruft sprint_merge' (Role "$sm -Sprint s13 -Package d2")
-Blocks 'Rolle: Arbeits-Session' (Role "$sm -Sprint s13 -Package d2" 'work-1') 'Nur die angemeldete Sprint-Leitung'
-Blocks 'Rolle: ohne bekannte Leitung' (Test-SprintMergeRoleRule "$sm -Sprint s13 -Package d2" $lead '') 'nicht eindeutig'
-Blocks 'Rolle: Aufruf ueber Variable, auch fuer die Leitung' (Role "`$x = '$sm'; & `$x -Sprint s13 -Package d2") 'mit dem Edit-Werkzeug'
-Blocks 'Rolle: Invoke-Expression mit dem Namen' (Role "Invoke-Expression '$sm -Sprint s13 -Package d2'") 'weder als Aufruf noch zum Lesen'
-Passes 'Rolle: Lesen ist frei' (Role "Get-Content $sm" 'work-1')
-Passes 'Rolle: Select-String und git log' (Role 'Select-String -Path x sprint_merge.ps1; git log -- scripts/dev/sprint_merge.ps1' 'work-1')
-Passes 'Rolle: Aufruf ueber Variable ohne den Namen' (Role "`$s = '.\scripts\x.ps1'; & `$s" 'work-1')
-Passes 'Rolle: ein anderes Skript am Anfang' (Role '.\scripts\dev\sprint_merge_check.ps1 -Sprint s13 -Paket d2 -Zweig feat/ui' 'work-1')
-function Calls([string]$Cmd) { Get-ScriptCalls $Cmd 'sprint_merge' }
-$c = Calls "Start-Process pwsh -ArgumentList '-File scripts\dev\sprint_merge.ps1'"
-Assert 'Start-Process mit dem Namen: Aufruf ohne lesbare Argumente' ($c.Calls.Count -eq 1 -and $null -eq $c.Calls[0] -and -not $c.Unresolved)
-# Weitere Shells und Hueller: der Text einer Shell wird nachgelesen; was weder Aufruf noch Lesen ist, bleibt gesperrt.
-$enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("& $sm -Sprint s13 -Package d2"))
-foreach ($cmd in @("pwsh -Command `"& $sm -Sprint s13 -Package d2`"", "pwsh -NoProfile -c `"$sm -Sprint s13 -Package d2`"", "powershell -EncodedCommand $enc",   # ps-edition: muster
-        "pwsh -enc $enc", "cmd /c $sm -Sprint s13 -Package d2", "bash -c `"pwsh -File scripts/dev/sprint_merge.ps1 -Sprint s13 -Package d2`"",
-        "Write-Output `"`$($sm -Sprint s13 -Package d2)`"")) {
-    $c = Calls $cmd
-    Assert "Shell-Text nachgelesen: $($cmd.Substring(0, [Math]::Min(40, $cmd.Length)))" ($c.Calls.Count -eq 1 -and -not $c.Unresolved -and @($c.Calls[0]) -contains 's13')
+foreach ($gone in 'Test-SubSessionPushRule', 'Test-PushLocationRule', 'Test-SprintMergeRoleRule', 'Get-SessionRole') {
+    Assert "Rollen-Sperre $gone gibt es nicht mehr" (-not (Get-Command $gone -ErrorAction SilentlyContinue))
 }
-foreach ($cmd in @('pwsh -EncodedCommand !!nicht-lesbar!!', "Invoke-Command -ScriptBlock { $sm -Sprint s13 -Package d2 }", "Start-Job { & $sm -Sprint s13 -Package d2 }",
-        "if (`$true) { $sm -Sprint s13 -Package d2 }", "Get-Item x | ForEach-Object { $sm -Sprint s13 -Package d2 }", "Get-Content ($sm -Sprint s13 -Package d2)",
-        "`$p = '$sm'; pwsh -File `$p -Sprint s13 -Package d2", "`$t = Get-Content -Raw $sm; [scriptblock]::Create(`$t).Invoke()",
-        "Get-Item x | % { & '$sm' -Sprint s13 -Package d2 }", "node tool.js scripts\dev\sprint_merge.ps1", "Invoke-Item $sm",
-        ".\scripts\dev\other.ps1 scripts\dev\sprint_merge.ps1")) {
-    Blocks "offen, gesperrt: $($cmd.Substring(0, [Math]::Min(40, $cmd.Length)))" (Role $cmd) 'EINSPIEL-SPERRE'
-}
-foreach ($cmd in @("pwsh -c `"Get-Content $sm`"", "`$l = Get-Content $sm -Encoding utf8", "[IO.File]::ReadAllText((Resolve-Path $sm))",
-        "Add-Content -Path notiz.md -Value `"sprint_merge.ps1 faehrt -Record selbst`"", "`$p = '$sm'; `$t = [IO.File]::ReadAllText(`$p); `$t = `$t.Replace('a', 'b')",
-        "Write-Output `"Treffer sprint_merge.ps1: `$(@(`$hits).Count)`"", "wc -l < <(git show HEAD:scripts/dev/sprint_merge.ps1)",
-        "@'`nfix: sprint_merge.ps1 runs the check itself`n'@ | Set-Content msg.txt", "Add-Content notiz.md sprint_merge.ps1",
-        ".\scripts\dev\commit_checked.ps1 scripts/dev/sprint_merge.ps1", "& .\scripts\dev\commit_checked.ps1 scripts/dev/sprint_merge.ps1",
-        "prek run --files scripts/dev/sprint_merge.ps1", ".\scripts\hook_path_lint.ps1 scripts/dev/sprint_merge.ps1", ".\scripts\comment_lint.ps1 $sm",
-        "Set-Content $sm x", "x | Out-File $sm", "Copy-Item $sm C:\tmp\a.ps1", "Move-Item $sm C:\tmp\a.ps1", "Remove-Item $sm",
-        "git add scripts/dev/sprint_merge.ps1; .\scripts\dev\commit_checked.ps1 -MessageFile C:\tmp\msg.txt")) {
-    $c = Calls $cmd; Assert "Text und Lesen frei: $($cmd.Substring(0, [Math]::Min(40, $cmd.Length)))" ($c.Calls.Count -eq 0 -and -not $c.Unresolved)
-}
-# Beleg-Datei: Schreiben (Form) und Lesen an einer Adresse.
-$recRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('merge_record_' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-try {
-    $h = '1' * 40
-    $f = Get-MergeRecordPath $recRoot 's13' 'd2' $h
-    New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null
-    $mh = 'b' * 40
-    $text = ConvertTo-MergeRecordText 's13' 'd2' 'feat/x' $h '2026-12-14T10:00:00Z' 'main' $mh
-    [System.IO.File]::WriteAllText($f, $text)
-    Assert 'Beleg: gefunden fuer Ziel main' (Test-MergeRecord $recRoot $h 'main')
-    Assert 'Beleg: nennt den Kopf von main, gegen den geprueft wurde' (($text | ConvertFrom-Json).main -eq $mh)
-    Assert 'Beleg: anderes Ziel zaehlt nicht (master)' (-not (Test-MergeRecord $recRoot $h 'master'))
-    Assert 'Beleg: leeres Ziel zaehlt nicht' (-not (Test-MergeRecord $recRoot $h ''))
-    Assert 'Beleg: anderer Hash mit gleichen 12 Zeichen zaehlt nicht' (-not (Test-MergeRecord $recRoot ('1' * 12 + '2' * 28) 'main'))
-    Assert 'Beleg: kurzer Kopf zaehlt nicht' (-not (Test-MergeRecord $recRoot ('1' * 12) 'main'))
-    Remove-Item -LiteralPath $f -Force
-    $f2 = Get-MergeRecordPath $recRoot 's14' 'e1' $h; New-Item -ItemType Directory -Force (Split-Path $f2) | Out-Null
-    [System.IO.File]::WriteAllText($f2, (ConvertTo-MergeRecordText 's14' 'e1' 'feat/x' $h '2026-12-14T10:00:00Z' 'main' $mh))
-    Assert 'Beleg: sucht ueber alle Sprint-Ordner' (Test-MergeRecord $recRoot $h 'main')
-    Remove-Item -LiteralPath $f2 -Force
-    [System.IO.File]::WriteAllText($f, ($text -replace '"target": "main"', '"target": "rel/s13"'))
-    Assert 'Beleg mit einem anderen Ziel als main zaehlt nicht (auch ein alter)' (-not (Test-MergeRecord $recRoot $h 'main'))
-    $noTarget = $text -replace '(?m)^\s*"target":.*\r?\n', ''
-    [System.IO.File]::WriteAllText($f, $noTarget)
-    Assert 'Beleg: ohne Feld target zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'main'))
-    [System.IO.File]::WriteAllText($f, (ConvertTo-MergeRecordText 's13' 'd9' 'feat/x' $h '2026-12-14T10:00:00Z' 'main' $mh))
-    Assert 'Beleg: Paket im Inhalt passt nicht zum Ordner' (-not (Test-MergeRecord $recRoot $h 'main'))
-    [System.IO.File]::WriteAllText($f, (ConvertTo-MergeRecordText 's99' 'd2' 'feat/x' $h '2026-12-14T10:00:00Z' 'main' $mh))
-    Assert 'Beleg: Sprint im Inhalt passt nicht zum Ordner' (-not (Test-MergeRecord $recRoot $h 'main'))
-    [System.IO.File]::WriteAllText($f, '{ kaputt')
-    Assert 'Beleg: kaputtes JSON zaehlt nicht' (-not (Test-MergeRecord $recRoot $h 'main'))
-    $threw = $false; try { ConvertTo-MergeRecordText 's13' 'd2' 'feat/x' $h 'z' '' $mh } catch { $threw = $true }
-    Assert 'Beleg-Text: ohne Ziel wird abgelehnt' $threw
-    $threw = $false; try { ConvertTo-MergeRecordText 's13' 'd2' 'feat/x' $h 'z' 'rel/s13' $mh } catch { $threw = $true }
-    Assert 'Beleg-Text: Ziel ausser main wird abgelehnt' $threw
-    foreach ($v in '', 'Main', 'master', 'main ', 'origin/main') { Assert "kein Ziel eines Belegs: '$v'" (-not (Test-MergeRecordTarget $v)) }
-    Assert 'Ziel eines Belegs: main' (Test-MergeRecordTarget 'main')
-    $threw = $false; try { Get-MergeRecordPath $recRoot '..' 'd2' $h } catch { $threw = $true }
-    Assert 'Beleg-Pfad: Name .. wird abgelehnt' $threw
-} finally { Remove-Item -Recurse -Force $recRoot -ErrorAction SilentlyContinue }
 
 Write-Host '(6) Proxmox nur ueber die Operator-Session'
 $hosts = @('# Kommentar', 'pve.example.test', '192.0.2.10')
@@ -323,23 +186,11 @@ try {
     }
     Blocks 'echter Push main' (Invoke-RuleGuards 'git push origin main' $sandbox 'local_a' $sandbox) 'PUSH-SPERRE'
 
-    # Anmeldung der Leitung wie scripts/lib/sprint_start.ps1 (Register-SprintLead) sie schreibt.
+    # Jede Session laedt ihren eigenen Zweig hoch, auch neben einer alten Anmeldung aus der Sprint-Zeit.
     New-Item -ItemType Directory -Force -Path (Join-Path $sandbox '.claude\sprint') | Out-Null
-    [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\lead.json'), "{ `"id`": `"local_a`", `"sprint`": `"s5`", `"since`": `"2026-01-01T00:00:00Z`" }`n")
-    Blocks 'echte Unter-Session' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_b' $sandbox) 'PUSH-SPERRE'
-    Blocks 'echtes sprint_merge.ps1 durch eine andere Session' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1' $sandbox 'local_b' $sandbox) 'Nur die angemeldete Sprint-Leitung'
-    Passes 'echtes sprint_merge.ps1 der Leitung: bereitet nur vor, spielt nichts ein' (Invoke-RuleGuards '.\scripts\dev\sprint_merge.ps1 -Sprint s5 -Package g1' $sandbox 'local_a' $sandbox)
-    Blocks 'echte Leitung aus fremdem Ordner' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_a' $sandbox) 'lead-push'
-    Passes 'echte Leitung aus lead-push' (Invoke-RuleGuards "git -C $(Join-Path $sandbox '.claude\worktrees\lead-push') push origin feat/ui" $sandbox 'local_a' $sandbox)
-    # Die alte Leitungs-Datei .claude/lead_session.txt macht niemanden zur Leitung; eine unlesbare Anmeldung: niemand pusht.
-    Remove-Item -LiteralPath (Join-Path $sandbox '.claude\sprint\lead.json') -Force
-    [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\lead_session.txt'), "local_a`n")
-    Passes 'nur alte Leitungs-Datei: keine Leitung, andere Session wie ohne Leitung' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_b' $sandbox)
-    Remove-Item -LiteralPath (Join-Path $sandbox '.claude\lead_session.txt') -Force
-    [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\lead.json'), '{ "id": ')
-    Blocks 'Anmeldung unlesbar: auch die Leitung pusht nicht' (Invoke-RuleGuards "git -C $(Join-Path $sandbox '.claude\worktrees\lead-push') push origin feat/ui" $sandbox 'local_a' $sandbox) 'nicht eindeutig'
-    Blocks 'Anmeldung unlesbar: andere Session pusht nicht' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_b' $sandbox) 'nicht eindeutig'
-    Remove-Item -LiteralPath (Join-Path $sandbox '.claude\sprint\lead.json') -Force
+    [System.IO.File]::WriteAllText((Join-Path $sandbox '.claude\sprint\lead.json'), "{ `"id`": `"local_a`" }`n")
+    Passes 'Arbeits-Zweig: jede Session, trotz alter Anmeldung' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox 'local_b' $sandbox)
+    Passes 'Arbeits-Zweig: ohne Session-Kennung' (Invoke-RuleGuards 'git push origin feat/ui' $sandbox $null $sandbox)
 } finally {
     if (Test-Path $sandbox) { Remove-Item -Recurse -Force $sandbox -ErrorAction SilentlyContinue }
 }
@@ -429,21 +280,11 @@ try {
     Set-FakePr '12' 'main' $h40 @('packages/demo/locales/de.json')  # lint-ignore: erfundener Pfad
     Blocks 'gh pr merge nach main mit UI-Datei: weiter gesperrt (R13)' (Invoke-RuleGuards 'gh pr merge 12' $sb3 'local_a' $sb3) 'EINSPIEL-SPERRE'
     Blocks 'ohne Nummer: gesperrt (R13)' (Invoke-RuleGuards 'gh pr merge --auto' $sb3 'local_a' $sb3) '--auto'
-    # Einspiel-Sperre (R13) durch das Tor: Beleg im Haupt-Checkout des Wegwerf-Repos, Anfrage-Daten aus der Attrappe der App.
     Set-FakePr '24' 'main' $h40 @('scripts/y.ps1')  # lint-ignore: erfundener Pfad
-    Blocks 'pr_merge.ps1 nach main ohne Beleg' (Invoke-RuleGuards ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $h40" $sb3 'local_a' $sb3) 'fehlt der Beleg'
-    $rec = Get-MergeRecordPath $sb3 's5' 'g1' $h40; New-Item -ItemType Directory -Force (Split-Path $rec) | Out-Null
-    [System.IO.File]::WriteAllText($rec, (ConvertTo-MergeRecordText 's5' 'g1' 'feat/x' $h40 '2026-12-01T10:00:00Z' 'main' ('b' * 40)))
-    Passes 'pr_merge.ps1 mit Beleg fuer genau diesen Kopf' (Invoke-RuleGuards ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $h40" $sb3 'local_a' $sb3)
-    Blocks 'pr_merge.ps1: Beleg fuer anderen Kopf' (Invoke-RuleGuards ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $('c' * 40)" $sb3 'local_a' $sb3) 'fehlt der Beleg'
-    Blocks 'gh pr merge nach main mit Beleg und --match-head-commit: gesperrt' (Invoke-RuleGuards "gh pr merge 24 --match-head-commit $h40" $sb3 'local_a' $sb3) 'auch mit Beleg'
-    Blocks 'gh pr merge --auto nach main mit Beleg: gesperrt' (Invoke-RuleGuards 'gh pr merge 24 --auto' $sb3 'local_a' $sb3) '--auto'
+    Passes 'pr_merge.ps1 nach main: frei, prueft selbst' (Invoke-RuleGuards ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $h40" $sb3 'local_a' $sb3)
+    Blocks 'gh pr merge nach main mit --match-head-commit: gesperrt' (Invoke-RuleGuards "gh pr merge 24 --match-head-commit $h40" $sb3 'local_a' $sb3) 'EINSPIEL-SPERRE'
     Passes 'gh pr merge --disable-auto: frei' (Invoke-RuleGuards 'gh pr merge 24 --disable-auto' $sb3 'local_a' $sb3)
     Assert 'gh auch bei der Einspiel-Sperre nicht gerufen' (-not (Test-Path $ghLog))
-    $script:fakeApi = @{}
-    # Ohne R1: Eine nicht abrufbare Anfrage zaehlt als main; mit Beleg fuer genau diesen Kopf frei, pr_merge.ps1 prueft das Ja selbst.
-    Passes 'pr_merge.ps1: Anfrage nicht abrufbar, Beleg fuer genau diesen Kopf: frei' (Invoke-RuleGuards ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $h40" $sb3 'local_a' $sb3)
-    Blocks 'pr_merge.ps1: Anfrage nicht abrufbar, ohne Beleg: gesperrt' (Invoke-RuleGuards ".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $('c' * 40)" $sb3 'local_a' $sb3) 'fehlt der Beleg'
 } finally {
     $env:PATH = $prevPath
     if (Test-Path $sb3) { Remove-Item -Recurse -Force $sb3 -ErrorAction SilentlyContinue }
@@ -453,20 +294,9 @@ Assert 'rule_guards.ps1 ruft kein gh (nur das Wort der Befehls-Erkennung)' (-not
 
 Write-Host '(8) Heute gesperrte Umgehungsformen: Regel sperrt und Wort-Tor trifft'
 # Nur Formen, die eine Regel heute sperrt; ein verschluesseltes git (pwsh -EncodedCommand) liest Test-NoVerifyRule nicht.
-$encSm = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("& $sm -Sprint s13 -Package d2"))
-$encPm = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes(".\scripts\dev\pr_merge.ps1 -Pr 24 -Head $('c' * 40)"))
 $evasions = @(
     @('bash -c', { Test-NoVerifyRule 'bash -c "git commit --no-verify -m x"' }, 'bash -c "git commit --no-verify -m x"'),
-    @('cmd /c', { Test-NoVerifyRule 'cmd /c git commit --no-verify -m x' }, 'cmd /c git commit --no-verify -m x'),
-    @('-EncodedCommand (sprint_merge)', { Role "powershell -EncodedCommand $encSm" 'work-1' }, "powershell -EncodedCommand $encSm"),   # ps-edition: muster
-    @('-EncodedCommand (pr_merge)', { Main "pwsh -enc $encPm" }, "pwsh -enc $encPm"),
-    @('unklar: -EncodedCommand nicht lesbar', { Role 'pwsh -EncodedCommand !!nicht-lesbar!!' 'work-1' }, 'pwsh -EncodedCommand !!nicht-lesbar!!'),
-    @('unklar: Variablen-Kopf', { Role "`$x = '$sm'; & `$x -Sprint s13" 'work-1' }, "`$x = '$sm'; & `$x -Sprint s13"),
-    @('unklar: Invoke-Command', { Role "Invoke-Command -ScriptBlock { $sm -Sprint s13 }" 'work-1' }, "Invoke-Command -ScriptBlock { $sm -Sprint s13 }"),
-    @('unklar: Start-Job', { Role "Start-Job { & $sm -Sprint s13 }" 'work-1' }, "Start-Job { & $sm -Sprint s13 }"),
-    @('unklar: pwsh -File mit Variable', { Role "`$p = '$sm'; pwsh -File `$p -Sprint s13" 'work-1' }, "`$p = '$sm'; pwsh -File `$p -Sprint s13"),
-    @('Start-Process mit Variable', { Role "`$e = '$sm'; Start-Process `$e" 'work-1' }, "`$e = '$sm'; Start-Process `$e"),
-    @('Start-Process mit Argument-Variable', { Main "`$a = '-File scripts/dev/pr_merge.ps1 -Pr 24'; Start-Process pwsh -ArgumentList `$a" }, "`$a = '-File scripts/dev/pr_merge.ps1 -Pr 24'; Start-Process pwsh -ArgumentList `$a")
+    @('cmd /c', { Test-NoVerifyRule 'cmd /c git commit --no-verify -m x' }, 'cmd /c git commit --no-verify -m x')
 )
 foreach ($e in $evasions) {
     Assert "Umgehung $($e[0]): Regel sperrt" ([bool](& $e[1]))
@@ -489,7 +319,7 @@ $noGit = [ordered]@{}; foreach ($k in $words.Keys) { $noGit[$k] = @($words[$k] |
 Assert '(a) Gegenprobe: Tabelle ohne "git" faellt auf' ([bool](Get-GateMiss $noGit).Count)
 # (b) Jeder Aufruf in Invoke-RuleGuards ist eine Regel der Tabelle oder ein bekannter Helfer, jede Regel der Tabelle wird gerufen;
 # ein eigenes return mit Grund waere eine Sperre ohne Tabellen-Zeile. Aufrufe ueber Variablen nur in den Hilfs-Bloecken.
-$helpers = 'Get-OwnerMainRoot', 'Get-SessionRole', 'Join-Path', 'Test-Path', 'Read-FirstLine', 'git'
+$helpers = 'Get-OwnerMainRoot', 'Join-Path', 'Test-Path', 'Read-FirstLine', 'git'
 function Get-TableDrift($Table) {
     $bad = [System.Collections.Generic.List[string]]::new()
     foreach ($c in $irgCalls) {

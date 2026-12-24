@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
-# build_text_review.ps1 -- Text-Vorschau fuer die Laien-Pruefung von Nutzer-Texten (Skill /build-ui, Zeile Bot-Texte): schreibt jede
+# build_text_review.ps1 -- Text-Vorschau fuer die Laien-Pruefung von Nutzer-Texten (Skill /clarify, preview.md): schreibt jede
 # Aenderung an Nutzer-Texten seit dem Ausgangsstand nach .local/ui_review/<Name>/nachher/texte.md. Die Session fuellt je Nachricht
-# "Wann kommt das" und "Wer sieht es" aus, dann liest der Pruef-Agent (.claude/agents/ui-review.md) den Ordner und seine Meldungen
+# "Wann kommt das" und "Wer sieht es" aus, dann liest der Pruef-Agent (.claude/agents/reviewer.md) den Ordner und seine Meldungen
 # kommen mit Erledigt-Vermerk nach bericht.md; erst dann setzt scripts/ui_text_review_stamp.ps1 den Stempel.
 # Ausgangsstand: der juengste gestempelte Vorfahre, sonst der Abzweig von main (Get-UiTextReviewBase in scripts/lib/ui_text_review.ps1).
 # Die Kopfzeile traegt Ausgang, Stand und Fingerabdruck der Aenderungen; das Stempel-Skript vergleicht sie mit dem Commit.

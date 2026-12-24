@@ -3,7 +3,7 @@
 # n8n, master, Gateway und Attrappen teilen sich 127.0.0.1 (Telegram :8089, KI :8088, Paperless :8092), und eine Attrappe
 # ueberlebt einen master-Wechsel (Update). Eigene Container statt Compose-Override: der master ruft Compose mit seiner
 # eingebauten compose.yml, ein Override risse beim naechsten `up --no-deps`/`down --remove-orphans` mit (Einwand 2 des
-# /arch-challenge). Darum tragen sie kein Compose-Etikett.
+# Muster-Pruefung). Darum tragen sie kein Compose-Etikett.
 # Etiketten (Vertrag mit dem Session-Ende-Haken): io.lifeagents.install=<projekt> und lifeagents.worktree=<Checkout-Pfad>.
 # Die Attrappen laufen mit dem Abbild des master (Node ist dort), Skripte schreibgeschuetzt eingehaengt, Logs je Attrappe in
 # <logordner>/mock_<name>.jsonl auf dem Rechner. Die Attrappen sind dependency-frei.

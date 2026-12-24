@@ -52,7 +52,7 @@ Assert-That 'freigeben: unbekannter Container = kein Treffer' (-not (Remove-Slot
 [System.IO.File]::AppendAllText($file, "kaputte zeile`r`n")
 Assert-That 'kaputte Zeile wird uebergangen' (@(Read-SlotReservations -File $file -Now $t0.AddMinutes(10)).Count -eq 1)
 Assert-That 'eintragen: eigener Halter erneuert = Treffer' ((Add-SlotReservation -File $file -Container 'sub-b' -By 'leitung' -Now $t0.AddMinutes(11)) -eq $true)
-Assert-That 'Platz: anderer Halter erneuert (Zusage der Leitung, die Session traegt selbst ein)' ((Add-SlotReservation -File $file -Container 'sub-b' -By 'session' -Now $t0.AddMinutes(12)) -eq $true)
+Assert-That 'Platz: anderer Halter erneuert (die wartende Session traegt selbst ein)' ((Add-SlotReservation -File $file -Container 'sub-b' -By 'session' -Now $t0.AddMinutes(12)) -eq $true)
 Assert-That 'Platz: Halter und Frist neu' ((@(Read-SlotReservations -File $file -Now $t0.AddMinutes(12) | Where-Object Container -EQ 'sub-b') | ForEach-Object { "$($_.By)@$($_.Since.Minute)" }) -join ',' -eq 'session@12')
 [void](Add-SlotReservation -File $file -Container 'dbport-59100' -By 'leitung' -Exclusive -Now $t0.AddMinutes(11))
 Assert-That 'exklusiv: fremder Halter ersetzt nicht (kein Treffer)' ((Add-SlotReservation -File $file -Container 'dbport-59100' -By 'andere' -Exclusive -Now $t0.AddMinutes(12)) -eq $false)
@@ -123,7 +123,7 @@ Assert-That 'Ergebnis nennt Fremd-Reservierungen' ($s.ReservedForOthers.Count -e
 Assert-That 'Meldung nennt Reservierung und exaktes Kommando' ((Format-SlotBlockedMessage -Availability $s -Own 'me' -Max 2) -match 'o1' -and (Format-SlotBlockedMessage -Availability $s -Own 'me' -Max 2) -match [regex]::Escape('.\scripts\reserve_substrate_slot.ps1 -Container me'))
 
 $m = Format-SlotBlockedMessage -Availability $s -Own 'me' -Max 2
-Assert-That 'Meldung: Reservieren erst nach Zusage der Leitung' ($m -match 'erst nach Zusage der Leitung')
+Assert-That 'Meldung: Reservieren erst nach deren Zusage' ($m -match 'erst nach deren Zusage')
 Assert-That 'Meldung: -Parallel braucht zwei Plaetze (<name> und <name>-b)' ($m -match '-Parallel' -and $m -match 'me-b' -and $m -match 'zwei Plaetze')
 
 Write-Host 'Laufende Substrate des Verbunds (Volume- und Container-Zeilen):'

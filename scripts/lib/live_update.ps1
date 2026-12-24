@@ -1,6 +1,5 @@
 #Requires -Version 7.6
-# live_update.ps1 -- Bausteine des Live-Updates nach einem Release (scripts/live_update.ps1, docs/reference/sessions.md
-# *Release-Ablauf*): Tag pruefen, Update-Befehl im master, Anlauf am Protokoll pruefen, Warten auf `lifeagents version` = Tag
+# live_update.ps1 -- Bausteine des Live-Updates nach einem Release (scripts/live_update.ps1, Skill /release): Tag pruefen, Update-Befehl im master, Anlauf am Protokoll pruefen, Warten auf `lifeagents version` = Tag
 # mit eigener Uhr, doctor. Ohne Netz testbar (scripts/dev/live_update_test.ps1); Zugang und Ausfuehrung kommen aus
 # scripts/lib/live_read.ps1.
 # Warum `docker exec -d`: das Update wechselt das master-Abbild, ein wartender `docker exec` endete mit dem alten Container.

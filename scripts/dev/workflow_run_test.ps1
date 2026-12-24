@@ -2,7 +2,7 @@
 # workflow_run_test.ps1 -- Test von scripts/dev/workflow_run.ps1 ohne Netz und ohne App-Schluessel: -Rest ersetzt den Abruf und
 # schreibt Methode, Adresse, Token und Inhalt in eine Datei, -TokenScript liefert ein erfundenes Token. Prueft Eingabe-Pruefung, Inhalt
 # des Starts und des Neustarts gescheiterter Jobs, die Exit-Codes, dass das Token in keiner Ausgabe steht und dass ohne App-Schluessel nichts startet (kein Rueckfall auf
-# den Owner-Zugang, auch mit GH_TOKEN/GITHUB_TOKEN in der Umgebung); dazu, dass kein Hinweis-Text 'gh workflow run' oder 'gh run rerun' empfiehlt (das liefe ueber den Owner-Zugang, docs/reference/sessions.md *Hochladen ueber die App*).
+# den Owner-Zugang, auch mit GH_TOKEN/GITHUB_TOKEN in der Umgebung); dazu, dass kein Hinweis-Text 'gh workflow run' oder 'gh run rerun' empfiehlt (das liefe ueber den Owner-Zugang, docs/reference/scripts.md *Zugang zu GitHub*).
 # Usage: .\scripts\dev\workflow_run_test.ps1   Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8

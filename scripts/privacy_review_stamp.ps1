@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# privacy_review_stamp.ps1 -- schreibt den Pruefstempel der Modell-Pruefung (Skill /privacy-review) fuer genau einen Push nach
+# privacy_review_stamp.ps1 -- schreibt den Pruefstempel der Modell-Pruefung (Skill /merge) fuer genau einen Push nach
 # .local/privacy_review_stamps/<hash>.json im Haupt-Checkout. Der Hash kommt aus scripts/privacy_outgoing.ps1, je Hash eine Datei:
 # parallele Sessions ueberschreiben sich nicht. Die Sperre .claude/hooks/dev_cycle_guard.ps1 und prek pre-push verlangen ihn.
 # Der Stempel enthaelt nur Hashes (Push, Commits, Kopf-Einheiten) und den Zeitpunkt, nie einen Fund oder Text. Das Skript prueft, was es pruefen kann: Der Arbeitsbaum ist

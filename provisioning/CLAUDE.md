@@ -74,4 +74,4 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 
 ## Verifikation
 
-- Lokal: `bash -n` aller Skripte + CRLF-Check + Helfer-Smoke. Volle Abnahme kalt läuft auf GitHub (Charta 14): `genericity` mit `doctor.sh` grün und Zweitlauf no-op, `infra_test` in `free-gates` (`bootstrap_test_stack.ps1 -Reset` spielt einen Schnappschuss zurück und testet die Erstinstallations-Zweige nicht).
+- Lokal: `bash -n` aller Skripte + CRLF-Check + Helfer-Smoke. Volle Abnahme kalt läuft auf GitHub: `genericity` mit `doctor.sh` grün und Zweitlauf no-op, `infra_test` in `free-gates` (`bootstrap_test_stack.ps1 -Reset` spielt einen Schnappschuss zurück und testet die Erstinstallations-Zweige nicht).

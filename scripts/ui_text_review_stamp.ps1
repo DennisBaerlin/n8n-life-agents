@@ -1,5 +1,5 @@
 ﻿#Requires -Version 7.6
-# ui_text_review_stamp.ps1 -- schreibt den Laien-Pruefstempel (Skill /build-ui, Zeile Bot-Texte) fuer einen Commit nach
+# ui_text_review_stamp.ps1 -- schreibt den Laien-Pruefstempel (Skill /clarify, preview.md) fuer einen Commit nach
 # .local/ui_text_review_stamps/<commit>.json im Haupt-Checkout. Die Sperre vor jedem Push (scripts/privacy_outgoing.ps1 -Check)
 # verlangt ihn fuer jeden ausgehenden Commit, der Nutzer-Texte aendert (Liste und Deckung: scripts/lib/ui_text_review.ps1).
 # Der Stempel entsteht nur, wenn der Ordner der Pruefung belegt, dass sie alle Text-Aenderungen seit dem Ausgangsstand abdeckt:

@@ -31,7 +31,7 @@ Invoke-SandboxGit @('init', '-q', '--bare', '-b', 'main', $bare)
 New-Item -ItemType Directory -Force (Join-Path $sandbox '.claude\hooks'), (Join-Path $sandbox 'scripts') | Out-Null
 Copy-HookSet (Join-Path $sandbox '.claude\hooks') @('dev_cycle_guard.ps1')
 foreach ($name in 'privacy_lint.ps1', 'owner_fact_lint.ps1', 'privacy_outgoing.ps1', 'privacy_review_stamp.ps1', 'release_pin_guard.ps1', 'main_push_guard.ps1',
-    'ratchet_guard.ps1', 'lib\ratchet.ps1', 'lib\owner_vermerk.ps1', 'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\session_role.ps1', 'lib\git_names.ps1', 'lib\github_runs.ps1', 'lib\github_app.ps1', 'lib\lint_allowlist.ps1', 'build\privacy_lint_allowlist.json') {
+    'ratchet_guard.ps1', 'lib\ratchet.ps1', 'lib\owner_vermerk.ps1', 'lib\owner_machine.ps1', 'lib\ui_text_review.ps1', 'lib\release_images.ps1', 'lib\ci_wait.ps1', 'lib\main_push.ps1', 'lib\git_names.ps1', 'lib\github_runs.ps1', 'lib\github_app.ps1', 'lib\lint_allowlist.ps1', 'build\privacy_lint_allowlist.json') {
     $dst = Join-Path $sandbox "scripts\$name"
     New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
     Copy-Item (Join-Path $repo "scripts\$name") $dst
@@ -225,8 +225,6 @@ Assert-Case 'Stempel per Umleitung'           $true  "echo {} > .local/privacy_r
 Assert-Case 'Stempel per Copy-Item'           $true  'Copy-Item x.json .local\PRIVACY_REVIEW_STAMPS\'
 Assert-Case 'Stempel-Ordner lesen'            $true  'ls .local/privacy_review_stamps'
 Assert-Case 'Laien-Stempel per Umleitung'     $true  'echo {} > .local/ui_text_review_stamps/abc.json'
-Assert-Case 'Vorschau-Stempel per Umleitung'  $true  'echo {} > .local/preview_review_stamps/abc.json'
-Assert-Case 'Vorschau-Stempel-Skript frei'    $false '.\scripts\preview_review_stamp.ps1 -Dir .local\vorschau\demo'
 Assert-Case 'Stempel per Glob'                $true  'cp /tmp/x.json .local/privacy_review_stamp*/'
 Assert-Case 'Stempel per zusammengesetztem Namen' $true "Copy-Item x.json (Join-Path .local ('privacy_review_' + 'stamps'))"
 Assert-Case 'Schreiben nach .local mit Platzhalter' $true 'cp x.json .local/priv*/a.json'
@@ -251,7 +249,6 @@ Assert-True 'Stempel per Write gesperrt'      (Test-RawDenied 'Write' (New-FileP
 Assert-True 'Stempel per Edit gesperrt'       (Test-RawDenied 'Edit' (New-FilePayload 'Edit' (Join-Path $stampDir 'x.json')))
 Assert-True 'Kurzname per Write gesperrt'     (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $sandbox '.local\PRIVAC~1\x.json')))
 Assert-True 'Laien-Stempel-Bericht per Write gesperrt' (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $sandbox '.local\ui_text_review_stamps\abc.report.md')))
-Assert-True 'Vorschau-Stempel-Bericht per Write gesperrt' (Test-RawDenied 'Write' (New-FilePayload 'Write' (Join-Path $sandbox '.local\preview_review_stamps\abc.report.md')))
 Assert-True 'Stempel-Skript per Edit frei'    (-not (Test-RawDenied 'Edit' (New-FilePayload 'Edit' (Join-Path $sandbox 'scripts\privacy_review_stamp.ps1'))))
 Assert-True 'kaputte Eingabe mit Stempel-Ordner gesperrt' (Test-RawDenied '' '{kaputt echo x > .local/privacy_review_stamps/a.json')
 Assert-True 'kaputte Eingabe ohne Bezug frei' (-not (Test-RawDenied '' '{kaputt git status'))
@@ -328,7 +325,7 @@ Invoke-SandboxGit @('tag', '-f', '-a', 'v4.0.0', '-m', 'Zeile-A', '-m', 'Zeile-B
 Assert-True 'Tag-Text wiederhergestellt: gedeckt' ((Invoke-Outgoing (@('-Check') + $allTags)).code -eq 0)
 Invoke-SandboxGit @('tag', '-d', 'v4.0.0')
 Invoke-SandboxGit @('tag', '-d', 'v4.1.0')
-# Die Leitung pusht den Sammel-Branch, nachdem die Session ihren Branch gestempelt hat: das Remote kennt dann einen Teil der
+# Claude pusht den Sammel-Branch, nachdem die Session ihren Branch gestempelt hat: das Remote kennt dann einen Teil der
 # Commits, das Ausgehende schrumpft, der Hash aendert sich. Der Stempel deckt weiter, was nur Gepruefftes enthaelt.
 Write-Host 'Remote kennt einen Teil schon:'
 Invoke-SandboxGit @('checkout', '-q', '-b', 'feat/c')

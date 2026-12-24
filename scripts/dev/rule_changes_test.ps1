@@ -25,8 +25,8 @@ foreach ($c in @(
         @{ p = 'scripts/dev/rule_changes_test.ps1'; w = 'zone' }, @{ p = 'scripts/dev/account_label_lint_test.ps1'; w = $null },
         @{ p = 'README.md'; w = $null }, @{ p = 'packages/core/db/x.sql'; w = $null },  # lint-ignore: erfundener Pfad
         @{ p = 'CLAUDE.md.'; w = 'zone' },
-        # Gleiche Sichtbarkeit fuer Ablauf-Datei, Skills und sessions.md; Grenz-Dateien (limit_files) als eigene Klasse.
-        @{ p = '.claude/skills/sprint-lead/SKILL.md'; w = 'zone' }, @{ p = 'docs/reference/sessions.md'; w = 'zone' },
+        # Gleiche Sichtbarkeit fuer process.json und Skills; Grenz-Dateien (limit_files) als eigene Klasse.
+        @{ p = '.claude/skills/merge/SKILL.md'; w = 'zone' }, @{ p = 'scripts/size_lint.ps1'; w = 'zone' },
         @{ p = 'scripts/build/size_budget.json'; w = 'limit' }, @{ p = 'scripts/build/x_allowlist.json'; w = 'limit' },  # lint-ignore: erfundener Pfad
         @{ p = 'tests/util/y_allowlist.json'; w = 'limit' })) {  # lint-ignore: erfundener Pfad
     $got = Get-RuleChangeClass $c.p $def

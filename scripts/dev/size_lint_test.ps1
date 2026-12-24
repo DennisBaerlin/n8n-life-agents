@@ -2,6 +2,7 @@
 # Fehl- und Gutfaelle von scripts/size_lint.ps1 in einem Wegwerf-Baum (-Root): Datei ueber einer Grenze ohne Decke, gewachsene Datei,
 # Decke ohne Anlass oder zu weit ueber dem Wert, Agent ohne Eintrag, Agent mit einem Werkzeug mehr, zu lange Sticky-Note muessen rot
 # werden; die passenden Gegenstuecke gruen. Regeltext mit der echten Regel rule-text: gewachsene oder neue Regel-Datei rot mit Rat.
+# Hoechstzahl der Dateien je Bereich: eine Datei mehr, eine weniger ohne -Update, fehlendes Feld und unbekannter Ordner sind rot.
 # Dazu -Update nach dem Zusammenfuehren von Zweigen. Kein Docker; git nur fuer
 # `git merge-file` auf losen Dateien (kein Repo).
 # Usage: .\scripts\dev\size_lint_test.ps1   Exit-Code = Anzahl fehlgeschlagener Faelle.
@@ -212,6 +213,34 @@ try {
     $txt = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
     Check '-Update bei Regeltext: senkt nach Kuerzen, hebt nie an, legt keine Decke an' (($r.Code -ne 0) -and ($txt -match 'SKILL\.md", "bytes": 10 ') -and
         ($txt -match 'r\.md", "bytes": 10 ') -and ($txt -notmatch 'neu\.md') -and ($r.Out -match 'r\.md: bytes = 20 ueber der Decke 10') -and ($r.Out -match 'neu\.md')) ($r.Out + $txt)
+} finally { Remove-Item -Recurse -Force $root }
+
+# Hoechstzahl der Dateien je Bereich. Der Wegwerf-Baum hat size_budget.json (scripts), eine Datei unter config, eine CLAUDE.md und eine
+# Datei unter packages, die nicht zaehlt.
+function New-CountBudget([hashtable]$Change = @{}, [string]$Without = '') {
+    $caps = [ordered]@{ scripts = 1; claude = 0; config = 1; github = 0; docs = 0; root = 1 }
+    foreach ($k in $Change.Keys) { $caps[$k] = $Change[$k] }
+    $fields = @($caps.Keys | Where-Object { $_ -ne $Without } | ForEach-Object { "`"max_files_$_`": $($caps[$_])" })
+    return '{ "headroom_pct": 10, ' + ($fields -join ', ') + ', "rules": [' + $Rule + '], "files": [], "agents": [], "stickies": [] }'
+}
+$Cfg = 'config/a.json'
+function New-CountTree([string]$Budget, [hashtable]$More = @{}) {
+    $f = @{ $B = $Budget; $Cfg = '{}'; 'CLAUDE.md' = $Ten; "$P/x/other/a.txt" = 'x' }
+    foreach ($k in $More.Keys) { $f[$k] = $More[$k] }
+    return $f
+}
+Test-Case 'Hoechstzahl erreicht ist gruen; packages, docs/site und docs/releases zaehlen nicht' (New-CountTree (New-CountBudget) @{ "$D/site/a.md" = 'x'; "$D/releases/v1.md" = 'x' }) $false ''
+Test-Case 'eine Datei mehr ist rot, die Meldung nennt den Weg' (New-CountTree (New-CountBudget) @{ 'config/b.json' = '{}' }) $true 'config: 2 Datei(en), Hoechstzahl 1 -- den Text oder Code in eine vorhandene Datei'
+Test-Case 'eine Datei weniger verlangt die niedrigere Hoechstzahl' (New-CountTree (New-CountBudget @{ config = 2 })) $true 'max_files_config: 2, es sind nur noch 1'
+Test-Case 'eine neue Datei neben der Wurzel ist rot' (New-CountTree (New-CountBudget) @{ 'NOTIZ.md' = 'x' }) $true 'root: 2 Datei(en)'
+Test-Case 'eine neue Nachschlage-Datei ist rot' (New-CountTree (New-CountBudget) @{ "$D/reference/neu.md" = 'x' }) $true 'docs: 1 Datei(en)'
+Test-Case 'fehlende Hoechstzahl ist rot' (New-CountTree (New-CountBudget @{} 'claude')) $true 'max_files_claude fehlt'
+Test-Case 'neuer Ordner oberster Ebene ist rot' (New-CountTree (New-CountBudget) @{ 'notes/a.md' = 'x' }) $true "Ordner 'notes'"
+$root = New-TestTree (New-CountTree (New-CountBudget @{ config = 3; root = 0 })) 'lt'
+try {
+    $r = Invoke-Lint $root -Update
+    $txt = [System.IO.File]::ReadAllText((Join-Path $root $B), $u8)
+    Check '-Update senkt die Hoechstzahl, hebt sie nie an' (($r.Code -ne 0) -and ($txt -match '"max_files_config": 1,') -and ($txt -match '"max_files_root": 0,') -and ($r.Out -match 'root: 1 Datei')) ($r.Out + $txt)
 } finally { Remove-Item -Recurse -Force $root }
 
 if ($fails -eq 0) { Write-Host 'size_lint_test: alle Faelle bestanden.' -ForegroundColor Green } else { Write-Host "size_lint_test: $fails Fehler." -ForegroundColor Red }

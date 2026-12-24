@@ -1,16 +1,16 @@
 ﻿#Requires -Version 7.6
-# Reserviert einen n8n-Test-Substrat-Platz fuer einen Container, den eine wartende Session noch starten wird (Leitung).
+# Reserviert einen n8n-Test-Substrat-Platz fuer einen Container, den eine wartende Session noch starten wird.
 # Bis zum Start (oder 60 Min Frist, Begruendung in scripts/lib/substrate_reservations.ps1) zaehlt die Reservierung in
 # Wait-SubstrateSlot (scripts/lib/substrate_reservations.ps1) wie ein laufendes Substrat -- fuer jeden anderen Container. Startet der
 # reservierte Container, loest der Bootstrap die Reservierung selbst ein. Liste: gitignored im Haupt-Checkout
 # (.claude/substrate_reservations.txt).
 #
 # Der Name ist der Container, den die Session setzt ($env:N8NTEST_CONTAINER); ein -Parallel-Lauf von run_free_gates.ps1 braucht
-# zusaetzlich <Name>-b (zweiter Platz; bei einer Grenze von 2 sperrt er alles andere). Die Leitung sagt zu, die wartende Session darf mit
+# zusaetzlich <Name>-b (zweiter Platz; bei einer Grenze von 2 sperrt er alles andere). Claude sagt zu, die wartende Session darf mit
 # demselben Kommando selbst reservieren (-By = ihr Name) -- aber erst nach der Zusage. -List zeigt neben den Reservierungen die
 # laufenden Substrate; -List und -DbPort/-FreeDbPort lesen `docker ps` (nur lesend), -Container und -Release fassen Docker nicht an.
 #
-# Usage:  .\scripts\reserve_substrate_slot.ps1 -Container n8ntest-xx [-By "Sprint-Leitung"]   # reservieren (erneut = Frist neu)
+# Usage:  .\scripts\reserve_substrate_slot.ps1 -Container n8ntest-xx [-By "<Session>"]   # reservieren (erneut = Frist neu)
 #         .\scripts\reserve_substrate_slot.ps1 -Release n8ntest-xx                              # Zusage zurueckziehen
 #         .\scripts\reserve_substrate_slot.ps1 -DbPort 55433 -By lifeagents-dbtest-xx          # DB-Test-Port reservieren (Eintrag dbport-55433)
 #         .\scripts\reserve_substrate_slot.ps1 -FreeDbPort -By lifeagents-dbtest-xx             # naechsten freien DB-Port nennen und reservieren

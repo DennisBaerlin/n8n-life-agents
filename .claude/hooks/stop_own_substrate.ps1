@@ -15,9 +15,8 @@ try {
     $repo = (git -C $cwd rev-parse --show-toplevel 2>$null)
     if (-not $repo) { exit 0 }
     $repo = "$repo".Trim()
-    # Nur in einem eigenen Worktree aufraeumen: den Haupt-Checkout teilen sich mehrere Sessions (die Leitung faehrt
-    # dort nach dem Worktree-Abbau die Schluss-Gates). Sonst loescht das Session-Ende einer fertigen Session
-    # das laufende Substrat der Leitung. Im Haupt-Checkout raeumt jede Session ihr Substrat selbst ab (-Down).
+    # Nur in einem eigenen Worktree aufraeumen: den Haupt-Checkout teilen sich mehrere Sessions. Sonst loescht das Session-Ende einer
+    # fertigen Session das laufende Substrat einer anderen. Im Haupt-Checkout raeumt jede Session ihr Substrat selbst ab (-Down).
     $gitDir = "$(git -C $cwd rev-parse --absolute-git-dir 2>$null)".Trim()
     $common = "$(git -C $cwd rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim()
     if (-not $gitDir -or $gitDir -eq $common) { exit 0 }

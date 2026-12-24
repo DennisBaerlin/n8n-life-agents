@@ -3,9 +3,6 @@
 # sich GitHub genau einmal je Anfrage bei ihm meldet, und zwar wenn alles grün ist und nur noch sein Ja fehlt. Beim Push hängt es nicht dran:
 # Dort sind die Checks nie grün.
 # Reihenfolge, jede Stufe endet mit einem Satz; nur die letzte schreibt bei GitHub (genau eine Anforderung, kein Approve, kein Einspielen):
-#   0. Rolle an der Kennung der laufenden Session (CLAUDE_CODE_HOST_SESSION_ID, Get-SprintLeadFor, wie pr_merge.ps1): nur die angemeldete
-#      Sprint-Leitung fordert an; jede andere Session endet mit Exit 2 vor dem ersten Abruf. Grenze: Wer die Umgebungsvariable im Befehl
-#      selbst setzt, umgeht das; Schutz vor Vergessen, nicht vor Absicht (Owner-Charta 12).
 #   1. Anfrage offen, kein Entwurf, base main, Kopf = -Head (jedes einzeln geprüft, wie pr_merge.ps1).
 #   2. Letzte Entscheidung des Repo-Besitzers (pulls/<n>/reviews, chronologisch) ist APPROVED und gilt genau -Head: nichts tun. Eine
 #      Freigabe, die ein Push verworfen hat (GitHub zeigt sie als DISMISSED, dismiss_stale_reviews), oder eine an einem früheren Kopf zählt nicht.
@@ -24,16 +21,15 @@
 #      dieselbe Quelle wie in pr_merge.ps1 (ein Umzug des Repos in eine Organisation träfe beide Skripte gleich). Satz für den Chat mit Link.
 # Das Token der App lebt nur im Speicher dieses Prozesses (nie in der Umgebung, nie in einer Datei, nie in einer Ausgabe).
 # Usage: .\scripts\dev\approval_request.ps1 -Pr 24 -Head <sha40>
-#        -MainRoot, -SessionId, -Rest { param($Method, $Uri, $Token, $Body) }, -TokenScript nur für den Test (scripts/dev/approval_request_test.ps1),
+#        -MainRoot, -Rest { param($Method, $Uri, $Token, $Body) }, -TokenScript nur für den Test (scripts/dev/approval_request_test.ps1),
 #        und nur mit -MainRoot in einem Wegwerf-Ordner im Temp-Ordner, sonst Exit 2.
 # Exit-Code 0 = angefordert oder nichts nötig (Freigabe liegt vor, schon angefordert); 1 = nicht angefordert (Anfrage nicht offen, Entwurf oder nicht auf main gerichtet, Kopf
-#           bewegt, Änderungswunsch an diesem Kopf, Kopf hinter main, Pflicht-Checks nicht grün); 2 = Fehler (Aufruf, Rolle, App, GitHub-Antwort unlesbar, Ausgang der Anforderung offen).
-param([string]$Pr, [string]$Head, [string]$MainRoot, [string]$SessionId = $env:CLAUDE_CODE_HOST_SESSION_ID, [scriptblock]$Rest, [string]$TokenScript)
+#           bewegt, Änderungswunsch an diesem Kopf, Kopf hinter main, Pflicht-Checks nicht grün); 2 = Fehler (Aufruf, App, GitHub-Antwort unlesbar, Ausgang der Anforderung offen).
+param([string]$Pr, [string]$Head, [string]$MainRoot, [scriptblock]$Rest, [string]$TokenScript)
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-. (Join-Path $PSScriptRoot '..\lib\sprint_start.ps1')
-. (Join-Path $PSScriptRoot '..\lib\session_role.ps1')
+. (Join-Path $PSScriptRoot '..\lib\owner_machine.ps1')
 . (Join-Path $PSScriptRoot '..\lib\github_app_cli.ps1')
 . (Join-Path $PSScriptRoot '..\lib\gate_timing.ps1')
 
@@ -43,18 +39,13 @@ function Exit-With([int]$Code, [string]$First, [string[]]$More = @()) {
     exit $Code
 }
 
-$test = @(@(if ($MainRoot) { 'MainRoot' }; if ($Rest) { 'Rest' }; if ($TokenScript) { 'TokenScript' }; if ("$SessionId" -cne "$env:CLAUDE_CODE_HOST_SESSION_ID") { 'SessionId' }))
+$test = @(@(if ($MainRoot) { 'MainRoot' }; if ($Rest) { 'Rest' }; if ($TokenScript) { 'TokenScript' }))
 if ($test.Count) {
-    $why = Get-TestOnlySwitchReason -Switch ($test -join '/-') -MainRoot $MainRoot -ScriptRoot $PSScriptRoot -Instead 'Kennung, Haupt-Ordner und Zugang kommen aus der Umgebung.'
+    $why = Get-TestOnlySwitchReason -Switch ($test -join '/-') -MainRoot $MainRoot -ScriptRoot $PSScriptRoot -Instead 'Haupt-Ordner und Zugang kommen aus der Umgebung.'
     if ($why) { Exit-With 2 $why }
 }
 if ($Pr -notmatch '^\d+$') { Exit-With 2 "Fehler: -Pr <nummer> fehlt oder ist keine Nummer ('$Pr')." }
 if ($Head -cnotmatch '^[0-9a-f]{40}$') { Exit-With 2 "Fehler: -Head muss der volle Kopf der Anfrage sein (40 Zeichen, klein), nicht '$Head'." }
-
-try {
-    $main = if ($MainRoot) { (Resolve-Path -LiteralPath $MainRoot).Path } else { Split-Path -Parent "$(git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir)".Trim() }
-    $null = Get-SprintLeadFor $main $SessionId
-} catch { Exit-With 2 "Fehler: $($_.Exception.Message)" }
 
 $gate = @()
 try { $gate = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\..\config\process.json') -Raw | ConvertFrom-Json).github_gate | Where-Object { $_ }) }

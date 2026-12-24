@@ -51,10 +51,10 @@ No API credits are needed for any of this. The paid LLM suites need your own Ant
 ## How work gets done
 
 - Ceremony scales to the task: a one-sentence diff needs no plan. Blast-radius work (`fn_*`, schema,
-  workflows, build engine, provisioning, auth, new agent/tool) runs through the skill `/build-feature`:
-  plan for owner approval → TDD (`tests/db/<pkg>/test_*.sql` first) → build → `/code-review high` → ship.
-  Cycle and test matrix: root [CLAUDE.md](CLAUDE.md) → *Entwicklungszyklus*, *Testing / TDD-Workflow*.
-- New architecture or mechanism → `/arch-challenge` (one evidence-backed pass vs. established OSS patterns).
+  workflows, build engine, provisioning, auth, new agent/tool) follows the five steps
+  in the root [CLAUDE.md](CLAUDE.md): clarify → build (test first) → check by a fresh reviewer → merge → release.
+  Each step is one skill in `.claude/skills/`.
+- New architecture or mechanism → one evidence-backed pass vs. established OSS patterns (agent `web-research`, skill `/clarify`).
 - Gates: the deterministic lints run via prek on commit; `db_test` and the other Docker checks run in CI — matrix in
   [CONTRIBUTING.md](CONTRIBUTING.md) *The enforcement gates*.
 
@@ -63,7 +63,7 @@ No API credits are needed for any of this. The paid LLM suites need your own Ant
 English for model instructions, manifests, code identifiers and OSS-facing docs (`README.md`, this
 file, `CONTRIBUTING.md`, `SECURITY.md`); German for the user documentation site (`docs/site/`) and
 developer-only docs (the `CLAUDE.md` family, sticky notes,
-comments, skills); user-facing replies in the user's language. Full table: root
-[CLAUDE.md](CLAUDE.md) → *Sprachpolitik*.
+comments, skills); user-facing replies in the user's language. See root
+[CLAUDE.md](CLAUDE.md) → *Sprache*.
 
 Pull requests are welcome, reviewed as time allows: [CONTRIBUTING.md](CONTRIBUTING.md). Reporting a vulnerability: [SECURITY.md](SECURITY.md).

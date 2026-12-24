@@ -61,7 +61,7 @@ function Get-ReleaseApprovalState($Item, [object[]]$Pulls, [scriptblock]$Reviews
 }
 
 # Push-bereit: lokaler Branch, dessen Kopf origin noch nicht kennt und dessen Datenschutz-Stempel fuer sein eigenes Ziel gilt.
-# Die Leitung haelt nichts zurueck: ein Arbeits-Zweig startet nur ci (eigene Gruppe, keine Schlange). main/master und Tags nie (Owner-Wort).
+# Claude haelt nichts zurueck: ein Arbeits-Zweig startet nur ci (eigene Gruppe, keine Schlange). main/master und Tags nie (Owner-Wort).
 # $Branches: @{ Name; Head }; $UnknownToOrigin: { param($head) bool }; $IsStamped: { param($name) bool } (privacy_outgoing -Check).
 function Get-PushReadyLines([object[]]$Branches, [scriptblock]$UnknownToOrigin, [scriptblock]$IsStamped) {
     $lines = @()
@@ -112,7 +112,7 @@ function Get-ReleaseReadiness([object[]]$Items, [hashtable]$Verdicts, [scriptblo
     $labels = @($ui | ForEach-Object { $_.Label } | Select-Object -Unique)
     $scope = "$($labels.Count) nutzer-sichtbare Aenderung(en) seit $Tag ($($labels -join ', '))"
     if ($reasons.Count -eq 0) {
-        $line = "Release bereit: $scope - dem Owner das Release vorschlagen, mit Vorher/Nachher des Gesamtstands auf derselben Karte (Skill /build-ui; ein rc nur bei bekanntem Live-Risiko, mit Begruendung)."
+        $line = "Release bereit: $scope - dem Owner das Release vorschlagen, mit Vorher/Nachher des Gesamtstands auf derselben Karte (Skill /release; ein rc nur bei bekanntem Live-Risiko, mit Begruendung)."
     }
     return [pscustomobject]@{ Ready = ($reasons.Count -eq 0); Line = $line; Reasons = $reasons }
 }

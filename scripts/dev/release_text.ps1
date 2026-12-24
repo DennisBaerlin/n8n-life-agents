@@ -1,6 +1,6 @@
 #Requires -Version 7.6
 # release_text.ps1 -- ersetzt den Text eines veroeffentlichten Releases bei GitHub ueber Claudes App-Kennung (scripts/lib/github_app_cli.ps1),
-# etwa wenn ein persoenlicher Hinweis darin steht (Skill /privacy-incident, Weg nach Owner-Entscheid). Vorher dieselbe Pruefung wie der
+# etwa wenn ein persoenlicher Hinweis darin steht (Skill /merge, Notfall, Weg nach Owner-Entscheid). Vorher dieselbe Pruefung wie der
 # Hook dev_cycle_guard fuer oeffentliche Texte: scripts/privacy_lint.ps1 -TextFile; mit Fund wird nichts gesendet. Die Nachricht der Marke
 # und docs/releases/<tag>.md aendert das nicht (Datei bzw. Marke, eigene Zeilen im Skill). Kein Rueckfall auf den Owner-Zugang; das
 # Token steht in keiner Ausgabe.

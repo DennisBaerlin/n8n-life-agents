@@ -1,12 +1,12 @@
 ﻿#Requires -Version 7.6
-# Reservierung von n8n-Test-Substrat-Plaetzen: Liste, Frist und Platz-Entscheidung (Bedienung durch die Leitung:
+# Reservierung von n8n-Test-Substrat-Plaetzen: Liste, Frist und Platz-Entscheidung (Bedienung durch Claude:
 # scripts/reserve_substrate_slot.ps1); Wait-SubstrateSlot (unten) ruft bootstrap_test_stack.ps1. Ausserdem: laufende Verbuende
 # zaehlen (Get-RunningSubstrates), Verbund(e) eines Worktrees abbauen (Remove-WorktreeComposeSubstrates) und
 # DB-Test-Ports als Eintraege dbport-<port> reservieren (Add-DbPortReservation). Dot-sourcen; Nutzer: per Grep nach
 # substrate_reservations.ps1. Test: scripts/dev/substrate_reservation_test.ps1.
 #
-# Warum: Wait-SubstrateSlot zaehlt nur laufende Substrate. Hat die Leitung einen Platz schon an eine wartende Session
-# zugesagt, der Container laeuft aber noch nicht, nimmt ihn eine andere Session in der Luecke weg. Die Leitung
+# Warum: Wait-SubstrateSlot zaehlt nur laufende Substrate. Hat Claude einen Platz schon an eine wartende Session
+# zugesagt, der Container laeuft aber noch nicht, nimmt ihn eine andere Session in der Luecke weg. Claude
 # traegt die Zusage deshalb als Reservierung ein; bis zu ihrem Verfall zaehlt sie wie ein laufendes Substrat -- fuer alle
 # ausser den reservierten Container selbst.
 #
@@ -80,7 +80,7 @@ function Write-SlotReservationFile([string]$File, $Reservations) {
 }
 
 # Eintragen (oder Frist erneuern); verfallene Zeilen fallen dabei aus der Datei. -> $true, wenn eingetragen.
-# Ein Platz gehoert dem Container im Namen; By ist nur Beschriftung, darum darf die wartende Session die Zusage der Leitung selbst
+# Ein Platz gehoert dem Container im Namen; By ist nur Beschriftung, darum darf die wartende Session ihre Zusage selbst
 # erneuern. -Exclusive (Port-Eintraege): Haelt ein anderer Halter den Namen gueltig, bleibt sein Eintrag und es kommt $false;
 # still ersetzt bekaemen zwei Sessions denselben Port.
 function Add-SlotReservation {
@@ -109,12 +109,12 @@ function Remove-SlotReservation {
 }
 
 # Platz-Entscheidung (rein, ohne Docker; Name = Projektname = $env:N8NTEST_CONTAINER): Running = Namen laufender fremder Substrate (ohne $Own), Reservations = gueltige
-# Reservierungen. Hat $Own selbst eine Reservierung, darf er starten, solange weniger als $Max fremde laufen (Zusage der
-# Leitung; Reservierungen anderer zaehlen dann nicht). Sonst belegen laufende Fremde + Reservierungen fuer andere (ohne
+# Reservierungen. Hat $Own selbst eine Reservierung, darf er starten, solange weniger als $Max fremde laufen (eigene
+# Zusage; Reservierungen anderer zaehlen dann nicht). Sonst belegen laufende Fremde + Reservierungen fuer andere (ohne
 # die schon laufenden, sie zaehlen nur einmal) die Plaetze.
 function Get-SlotAvailability {
     param([string[]]$Running = @(), $Reservations = @(), [Parameter(Mandatory)][string]$Own, [int]$Max = 2)
-    # Port-Eintraege (dbport-*, n8nport-* aus scripts/lib/sprint_start.ps1) belegen keinen Substrat-Platz
+    # Port-Eintraege (dbport-*, n8nport-*) belegen keinen Substrat-Platz
     $Reservations = @($Reservations | Where-Object { $_.Container -notlike 'dbport-*' -and $_.Container -notlike 'n8nport-*' })
     $running = @($Running | Where-Object { $_ -and $_ -ne $Own })
     $forOthers = @($Reservations | Where-Object { $_.Container -ne $Own -and $running -notcontains $_.Container })
@@ -136,7 +136,7 @@ function Format-SlotBlockedMessage {
             '{0} (von {1}, bis {2:HH:mm} UTC)' -f $_.Container, $_.By, $_.Since.AddMinutes($SlotReservationTtlMin)
         }) -join ', ')
     }
-    return ('{0} von {1} Plaetzen belegt ({2}). Platz bei der Leitung anfordern, die die Plaetze vergibt; erst nach Zusage der Leitung ' +
+    return ('{0} von {1} Plaetzen belegt ({2}). Platz bei der Session anfordern, die ihn reserviert hat; erst nach deren Zusage ' +
             'reservieren mit: .\scripts\reserve_substrate_slot.ps1 -Container {3} -By <dein Name>. ' +
             'Ein run_free_gates -Parallel braucht zwei Plaetze ({3} und {3}-b).') -f `
             $Availability.Used, $Max, ($parts -join '; '), $Own

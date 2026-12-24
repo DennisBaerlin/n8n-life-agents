@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
 # skill_ref_lint.ps1 -- jeder Verweis /name auf einen Skill fuehrt zu .claude/skills/<name>/ (hartes Gate). Wird ein
 # Skill umbenannt oder geloescht, zeigen Anleitungen und Hook-Meldungen sonst still ins Leere.
-# Geprueft: alle CLAUDE.md, AGENTS.md, die Ablauf-Dokumente sessions.md und ui.md, .claude/{agents,rules,hooks} und
+# Geprueft: alle CLAUDE.md, AGENTS.md, docs/reference/ui.md, .claude/{agents,rules,hooks} und
 # .claude/skills/*/SKILL.md. Die uebrige Referenz-Doku nennt vor allem Web-Pfade und bliebe nur Ausnahmeliste.
 # Dazu je Skill-Ordner: SKILL.md vorhanden, `name:` im Kopf = Ordnername. Kein Verweis ist ein /wort in einem Pfad,
 # einer URL oder Aufzaehlung (a/b). Ein /wort ohne Skill steht in $Allow; eine Ausnahme, die nirgends mehr vorkommt
@@ -13,9 +13,9 @@
 # Aufruf: .\scripts\skill_ref_lint.ps1 [-Root <Baum>] [-Allow a,b]   (-Root/-Allow nur fuer scripts/dev/skill_ref_lint_test.ps1)
 # Exit-Code = Anzahl Fehler. Kein LLM, kein Netz, kein Docker.
 param([string]$Root, [string]$Allow = (@(
-            'clear', 'code-review', 'doctor',                          # eingebaut in Claude Code
-            'costs', 'notfall', 'reminders',                           # Befehle des Telegram-Bots
-            'healthz', 'list', 'publish', 'webhook', 'webhook-waiting-telegram'   # Web-Pfade
+            'code-review',                                             # eingebaut in Claude Code
+            'notfall', 'reminders',                                    # Befehle des Telegram-Bots
+            'healthz', 'publish', 'webhook-waiting-telegram'   # Web-Pfade
         ) -join ','))
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
@@ -73,7 +73,7 @@ $callerText = (@($files) + @($skills | ForEach-Object { Join-Path $_.FullName 'S
 foreach ($a in $agents) {
     if (-not $callerText.Contains('`' + $a.BaseName + '`')) { Fail "$(Rel $a.FullName): kein Aufrufer (keine CLAUDE.md und kein Skill nennt ``$($a.BaseName)``)" }
 }
-foreach ($rel in 'AGENTS.md', 'docs/reference/sessions.md', 'docs/reference/ui.md') {
+foreach ($rel in 'AGENTS.md', 'docs/reference/ui.md') {
     $p = Join-Path $Root $rel
     if (Test-Path -LiteralPath $p) { $files += $p }
 }

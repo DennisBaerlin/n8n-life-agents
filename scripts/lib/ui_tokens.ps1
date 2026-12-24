@@ -88,7 +88,7 @@ function Get-UiCopies {
     @(
         [pscustomobject]@{ Source = 'config/ui.steps.js'; Files = @('provisioning/desktop/ui/app.js', 'provisioning/wizard/ui/app.js') }
         [pscustomobject]@{ Source = 'config/ui.steps.css'; Files = @('provisioning/desktop/ui/app.css', 'provisioning/wizard/ui/app.css') }
-        # Lese-Hinweis am Hauptknopf (Werte der Leitung, Referenz im Fragebogen).
+        # Lese-Hinweis am Hauptknopf (Referenz im Fragebogen).
         [pscustomobject]@{ Source = 'config/ui.nudge.js'; Files = @('provisioning/desktop/ui/app.js', 'provisioning/wizard/ui/app.js') }
         [pscustomobject]@{ Source = 'config/ui.nudge.css'; Files = @('provisioning/desktop/ui/app.css', 'provisioning/wizard/ui/app.css') }    )
 }

@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.6
-# owner_vermerk.ps1 -- Owner-Vermerke: Die Leitung haelt ein Owner-Wort (Push auf main/Tag) mit Wortlaut und Datum fest; die Sperre
+# owner_vermerk.ps1 -- Owner-Vermerke: Claude haelt ein Owner-Wort (Push auf main/Tag) mit Wortlaut und Datum fest; die Sperre
 # R12b (scripts/lib/rule_guards.ps1) prueft nur, ob der passende Vermerk da ist. Abnahme und Grenzen entscheidet das Ja bei GitHub.
-# Schutz gegen Vergessen, nicht gegen Absicht (Owner-Charta, Root-CLAUDE.md): Wer den Vermerk ohne Owner-Wort schreibt, bricht die Regel.
+# Schutz gegen Vergessen, nicht gegen Absicht (Root-CLAUDE.md): Wer den Vermerk ohne Owner-Wort schreibt, bricht die Regel.
 # Ablage: .local/owner_vermerke/<art>-<12 hex von sha1(ref)>.md im Haupt-Checkout (gitignored, gilt fuer alle Worktrees).
 # Ref: der volle Commit-Hash.
 # Schreiber: scripts/dev/owner_vermerk.ps1. Test: scripts/dev/rule_guards_test.ps1 (Abschnitt 7).
@@ -35,7 +35,7 @@ function Test-OwnerVermerk([string]$MainRoot, [string]$Art, [string]$Ref) {
     return ($refOk -and $wortOk)
 }
 
-# Zeile fuer Sperr-Meldungen: der fertige Aufruf, den die Leitung nach dem Owner-Wort ausfuehrt.
+# Zeile fuer Sperr-Meldungen: der fertige Aufruf, den Claude nach dem Owner-Wort ausfuehrt.
 function Get-OwnerVermerkHint([string]$Art, [string]$Ref) {
     return ".\scripts\dev\owner_vermerk.ps1 -Art $Art -Ref '$Ref' -Wortlaut '<Owner-Wortlaut>'"
 }

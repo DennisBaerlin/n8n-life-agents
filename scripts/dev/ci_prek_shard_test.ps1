@@ -32,9 +32,9 @@ $all = @($parts | ForEach-Object { $_ })
 Check 'kein Teil leer' (-not @($parts | Where-Object { $_.Count -eq 0 }).Count) (($parts | ForEach-Object { $_.Count }) -join '/')
 Check 'jeder Haken genau einmal' (@($all | Group-Object | Where-Object { $_.Count -gt 1 }).Count -eq 0) (($all | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object Name) -join ',')
 Check 'die Teile enthalten die Commit-Haken (Stichproben aus der Konfiguration)' ((@('end-of-file-fixer', 'ps-lint', 'gate-timing-test') | Where-Object { $_ -notin $all }).Count -eq 0) ($all -join ',')
-# Teil 1 traegt fest die Haken mit eigener Umgebung; shellcheck steht fuer ihn, daneben die fuenf schwersten ohne Umgebung.
-$heavy = @('privacy-review-hook-test', 'privacy-lint-test', 'ps-lint', 'workflow-drift-test', 'lage-test', 'shellcheck')
-Check 'die fuenf schwersten Haken und shellcheck stehen in verschiedenen Teilen' (@($parts | Where-Object { @($_ | Where-Object { $_ -in $heavy }).Count -gt 1 }).Count -eq 0) (($parts | ForEach-Object { @($_ | Where-Object { $_ -in $heavy }) -join '+' }) -join ' | ')
+# Teil 1 traegt fest die Haken mit eigener Umgebung; shellcheck steht fuer ihn, daneben die vier schwersten ohne Umgebung.
+$heavy = @('privacy-review-hook-test', 'privacy-lint-test', 'ps-lint', 'workflow-drift-test', 'shellcheck')
+Check 'die vier schwersten Haken und shellcheck stehen in verschiedenen Teilen' (@($parts | Where-Object { @($_ | Where-Object { $_ -in $heavy }).Count -gt 1 }).Count -eq 0) (($parts | ForEach-Object { @($_ | Where-Object { $_ -in $heavy }) -join '+' }) -join ' | ')
 # Haken mit eigener priority laufen in prek nicht gleichzeitig mit den anderen, sondern jede Gruppe nacheinander (Standard-Gruppe: priority 10).
 # Aus der Konfiguration gelesen, unabhaengig vom Skript: zwei solche Haken ab 20 s Gewicht im selben Teil addieren ihre volle Zeit zum Teil.
 $wtNow = @{}; foreach ($p in ((& $script -Weights | Out-String) | ConvertFrom-Json).PSObject.Properties) { $wtNow[$p.Name] = [int]$p.Value }
@@ -43,7 +43,7 @@ foreach ($b in ([regex]::Split($cfg, '(?m)^\s+- id:\s*') | Select-Object -Skip 1
     $prio[($b -split "\r?\n", 2)[0].Trim()] = $(if ($b -match '(?m)^\s+priority:\s*(\d+)') { [int]$Matches[1] } else { 0 })
 }
 $serialHeavy = @($prio.Keys | Where-Object { $prio[$_] -ne 10 -and $wtNow.ContainsKey($_) -and $wtNow[$_] -ge 20 })
-Check 'es gibt mindestens zwei Haken mit eigener priority und Gewicht ab 20 s (sonst prueft der naechste Fall nichts)' ($serialHeavy.Count -ge 2) ($serialHeavy -join ',')
+Check 'es gibt einen Haken mit eigener priority und Gewicht ab 20 s (sonst prueft der naechste Fall nichts)' ($serialHeavy.Count -ge 1) ($serialHeavy -join ',')
 $twice = @($parts | Where-Object { @($_ | Where-Object { $_ -in $serialHeavy }).Count -gt 1 } | ForEach-Object { (@($_ | Where-Object { $_ -in $serialHeavy })) -join '+' })
 Check 'nie zwei Haken mit eigener priority (Gewicht ab 20 s) im selben Teil' (-not $twice) ($twice -join ' | ')
 # Das Modell zaehlt einen allein laufenden Haken voll: ein Teil mit solchem Haken wiegt im Modell mehr als die Summe der Tabellen-Gewichte (Teil 1 ausgenommen: dort steht der Richtwert fuer die Umgebungen).

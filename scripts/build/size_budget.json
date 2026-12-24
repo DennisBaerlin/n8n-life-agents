@@ -1,7 +1,13 @@
 {
-  "_comment": "Regeln und Bestand von scripts/size_lint.ps1 (dort die Bedeutung der Felder). rules und sticky_chars: Grenzen fuer Neues. files, agents und stickies: Bestand ueber einer Grenze bzw. je Agent, die Decken sinken nur; anheben oder neu eintragen ist eine Owner-Entscheidung. scripts/size_lint.ps1 -Update senkt nur: Liegt der gemeinsame Stand nach dem Zusammenfuehren ueber einer Decke, aufteilen oder verdichten.",
+  "_comment": "Regeln und Bestand von scripts/size_lint.ps1 (dort die Bedeutung der Felder). max_files_<bereich>: Hoechstzahl der Dateien, sinkt nur. rules und sticky_chars: Grenzen fuer Neues. files, agents und stickies: Bestand ueber einer Grenze bzw. je Agent, die Decken sinken nur; anheben oder neu eintragen ist eine Owner-Entscheidung. scripts/size_lint.ps1 -Update senkt nur: Liegt der gemeinsame Stand nach dem Zusammenfuehren ueber einer Decke, aufteilen oder verdichten.",
   "headroom_pct": 10,
   "sticky_chars": 4000,
+  "max_files_scripts": 442,
+  "max_files_claude": 33,
+  "max_files_config": 21,
+  "max_files_github": 17,
+  "max_files_docs": 13,
+  "max_files_root": 13,
   "rules": [
     { "id": "rule-text", "include": "^((.+/)?CLAUDE\\.md|\\.claude/rules/.+\\.md|\\.claude/skills/.+/SKILL\\.md|\\.claude/agents/.+\\.md)$", "bytes": 1, "_hint": "Regeltext: was dazukommt, in derselben Datei kuerzen; eine neue Regel-Datei oder hoehere Decke nur mit dem Ja des Owners bei GitHub (Eintrag in files, erscheint in rule-changes)" },
 
@@ -20,15 +26,11 @@
   "files": [
     { "path": ".claude/agents/Explore.md", "bytes": 926 },
 
-    { "path": ".claude/agents/code-check.md", "bytes": 834 },
-
-    { "path": ".claude/agents/parity-check.md", "bytes": 677 },
-
-    { "path": ".claude/agents/plan-reviewer.md", "bytes": 822 },
-
     { "path": ".claude/agents/privacy-reader.md", "bytes": 1970 },
 
-    { "path": ".claude/agents/ui-review.md", "bytes": 923 },
+    { "path": ".claude/agents/reviewer.md", "bytes": 2124 },
+
+    { "path": ".claude/agents/tester.md", "bytes": 1303 },
 
     { "path": ".claude/agents/web-research.md", "bytes": 1002 },
 
@@ -40,63 +42,21 @@
 
     { "path": ".claude/rules/sql.md", "bytes": 9986 },
 
-    { "path": ".claude/rules/ui-surfaces.md", "bytes": 1047 },
+    { "path": ".claude/rules/ui-surfaces.md", "bytes": 765 },
 
-    { "path": ".claude/skills/arch-challenge/SKILL.md", "bytes": 3873 },
+    { "path": ".claude/skills/build/SKILL.md", "bytes": 2358 },
 
-    { "path": ".claude/skills/audit-area/SKILL.md", "bytes": 6774 },
+    { "path": ".claude/skills/check/SKILL.md", "bytes": 1843 },
 
-    { "path": ".claude/skills/build-app/SKILL.md", "bytes": 6152 },
+    { "path": ".claude/skills/clarify/SKILL.md", "bytes": 1889 },
 
-    { "path": ".claude/skills/build-docs/SKILL.md", "bytes": 4157 },
+    { "path": ".claude/skills/merge/SKILL.md", "bytes": 4939 },
 
-    { "path": ".claude/skills/build-feature/SKILL.md", "bytes": 7048 },
+    { "path": ".claude/skills/release/SKILL.md", "bytes": 2383 },
 
-    { "path": ".claude/skills/build-tests/SKILL.md", "bytes": 7944 },
+    { "path": ".claude/skills/weekly/SKILL.md", "bytes": 4168 },
 
-    { "path": ".claude/skills/build-ui/SKILL.md", "bytes": 9681 },
-
-    { "path": ".claude/skills/desktop-hardware-test/SKILL.md", "bytes": 4558 },
-
-    { "path": ".claude/skills/privacy-deep-review/SKILL.md", "bytes": 6801 },
-
-    { "path": ".claude/skills/privacy-incident/SKILL.md", "bytes": 3283 },
-
-    { "path": ".claude/skills/privacy-review/SKILL.md", "bytes": 6620 },
-
-    { "path": ".claude/skills/review-code/SKILL.md", "bytes": 5092 },
-
-    { "path": ".claude/skills/review-parity/SKILL.md", "bytes": 2483 },
-
-    { "path": ".claude/skills/review-plan/SKILL.md", "bytes": 4927 },
-
-    { "path": ".claude/skills/review-ui/SKILL.md", "bytes": 5319 },
-
-    { "path": ".claude/skills/routine-audit/SKILL.md", "bytes": 1171 },
-
-    { "path": ".claude/skills/routine-common/SKILL.md", "bytes": 2298 },
-
-    { "path": ".claude/skills/routine-costs/SKILL.md", "bytes": 5366 },
-
-    { "path": ".claude/skills/routine-live-findings/SKILL.md", "bytes": 7228 },
-
-    { "path": ".claude/skills/routine-paid-tests/SKILL.md", "bytes": 6063 },
-
-    { "path": ".claude/skills/routine-privacy-monthly/SKILL.md", "bytes": 579 },
-
-    { "path": ".claude/skills/routine-privacy-weekly/SKILL.md", "bytes": 572 },
-
-    { "path": ".claude/skills/routine-rules/SKILL.md", "bytes": 3386 },
-
-    { "path": ".claude/skills/routine-versions/SKILL.md", "bytes": 4241 },
-
-    { "path": ".claude/skills/sprint-lead/SKILL.md", "bytes": 10235 },
-
-    { "path": ".claude/skills/sprint-package/SKILL.md", "bytes": 3325 },
-
-    { "path": ".claude/skills/sprint-retro/SKILL.md", "bytes": 1092 },
-
-    { "path": "CLAUDE.md", "bytes": 10024 },
+    { "path": "CLAUDE.md", "bytes": 4210 },
 
     { "path": "packages/CLAUDE.md", "bytes": 14052 },
 

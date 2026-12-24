@@ -1,14 +1,12 @@
 ﻿#Requires -Version 7.6
-# Test der Hooks, die den Sitzungsablauf begleiten: .claude/hooks/session_coordination.ps1, check_dev_env.ps1,
-# check_ci_status.ps1 (SessionStart). Jeder laeuft
-# wie unter Claude Code (JSON auf stdin, eigener Prozess); geprueft wird deny, Kontext-Text oder Stille. Die Hooks, die
+# Test der Hooks, die den Sitzungsablauf begleiten: .claude/hooks/check_dev_env.ps1 und
+# check_ci_status.ps1 (SessionStart). Jeder laeuft wie unter Claude Code (JSON auf stdin, eigener Prozess); geprueft wird deny, Kontext-Text oder Stille. Die Hooks, die
 # git fragen, laufen in einem Wegwerf-Repo; die CI-Abfrage ist dort eine Attrappe. Kein Netz, kein Substrat, keine Kosten.
 # Usage:  .\scripts\dev\session_hook_test.ps1
 # Exit-Code = Anzahl Fehler.
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$coordination = Join-Path $repo '.claude\hooks\session_coordination.ps1'
 $devEnv = Join-Path $repo '.claude\hooks\check_dev_env.ps1'
 $ciStatus = Join-Path $repo '.claude\hooks\check_ci_status.ps1'
 $u8 = New-Object System.Text.UTF8Encoding($false)
@@ -44,14 +42,8 @@ function Assert-Silent([string]$Name, $r) { Assert-That $Name ($r.Code -eq 0 -an
 function Assert-Context([string]$Name, $r, [string]$Match) {
     Assert-That $Name ($r.Code -eq 0 -and -not $r.Bom -and $r.Json.hookEventName -eq 'SessionStart' -and $r.Json.additionalContext -match $Match) "(Exit $($r.Code): $($r.Text))"
 }
-function Assert-Deny([string]$Name, $r, [string]$Match) {
-    Assert-That $Name ($r.Code -eq 0 -and -not $r.Bom -and $r.Json.permissionDecision -eq 'deny' -and $r.Json.permissionDecisionReason -match $Match) "(Exit $($r.Code): $($r.Text))"
-}
 
 try {
-    Write-Host 'session_coordination:'
-    Assert-Context 'erinnert an /sprint-package' (Invoke-Hook $coordination '{}') 'SESSION-KOORDINATION.*/sprint-package'
-
     # --- Wegwerf-Repo fuer die Hooks, die ueber git in den Checkout schauen ---
     $box = Join-Path $sandbox 'repo'
     New-Item -ItemType Directory -Force (Join-Path $box 'scripts\lib'), (Join-Path $box '.local') | Out-Null

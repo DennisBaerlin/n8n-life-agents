@@ -1,11 +1,11 @@
 #Requires -Version 7.6
-# process_test.ps1 -- prueft die Ablauf-Datei config/process.json und ihren Leser scripts/lib/process.ps1: Form, eindeutige Kennungen,
-# Verweise (Rollen, Skills, Pakete), die geschuetzte Zone gegen den getrackten Baum, gegen die Hook-Eintraege in
-# .claude/settings.json und gegen den Dateifilter des Hakens process-test. Gegenfaelle laufen an verdorbenen Kopien.
+# process_test.ps1 -- prueft config/process.json und ihren Leser scripts/lib/process.ps1: die geschuetzte Zone gegen den getrackten
+# Baum, gegen die Hook-Eintraege in .claude/settings.json und gegen den Dateifilter des Hakens process-test, dazu die Form der
+# Einstellungen bei GitHub. Gegenfaelle laufen an verdorbenen Kopien.
 # Was ein Skript der Zone nachlaedt, gehoert zur Zone, ohne Ausnahmeliste. Gezaehlt wird, was geladen oder ausgefuehrt wird,
 # nicht was nur gelesen oder genannt wird.
 # Namen an den bewachten Stellen sind englisch: nur a-z, 0-9, - und _, kein gesperrter deutscher Wortstamm ausser dem Bestand in
-# names.legacy (er darf nur kuerzer werden). Grenze: Ein neues deutsches Wort ohne gesperrten Stamm faellt nur der Pruefung Code auf.
+# names.legacy (er darf nur kuerzer werden). Grenze: Ein neues deutsches Wort ohne gesperrten Stamm faellt nur dem Pruefer auf.
 # Usage: .\scripts\dev\process_test.ps1 [-NamesOnly]   Exit-Code = Anzahl roter Faelle. Kein Netz, kein Docker.
 #        -NamesOnly laesst nur die Namens-Faelle laufen (Haken names-test).
 param([switch]$NamesOnly)
@@ -15,19 +15,12 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $u8 = [System.Text.UTF8Encoding]::new($false)
 . (Join-Path $Root 'scripts/lib/process.ps1')
 . (Join-Path $Root 'scripts/lib/ci_workflow.ps1')
-. (Join-Path $Root 'scripts/lib/sprint_end_measure.ps1')
 $script:failed = 0
 
 function Check([string]$Name, [bool]$Ok, $Detail) {
     if ($Ok) { Write-Host "[PASS] $Name" }
     else { Write-Host "[FAIL] $Name" -ForegroundColor Red; if ($Detail) { Write-Host ($Detail | Out-String) }; $script:failed++ }
 }
-
-# Sollwerte: Schritte je Phase und die Pakete, auf die until, open und removed_by zeigen duerfen.
-$PhaseCounts = [ordered]@{ sprint_start = 5; work = 11; release = 6; sprint_end = 7; special = 9; fallback = 8 }
-$Packages = 'A1', 'A2', 'A3', 'B1', 'C1', 'C2', 'D1', 'D2', 'D3', 'D4', 'E1', 'E2', 'E3', 'E4', 'F1', 'G1', 'H1', 'I1'
-$Groups = 'sprint', 'build', 'review', 'routine', 'special'
-$Announced = 'config/standing-approvals.md'
 
 . (Join-Path $PSScriptRoot '..\lib\script_loads.ps1')
 $script:loads = @{}
@@ -47,67 +40,17 @@ function Get-HookFilter([string]$PreCommit, [string]$Id = 'process-test') {
 
 # Alle Verstoesse als Texte; leer = die Datei ist in Ordnung.
 function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [string]$HookFilter) {
-    $roles = @($Def.roles.PSObject.Properties.Name)
-    foreach ($r in $Def.roles.PSObject.Properties) {
-        if ([bool]$r.Value.model -ne [bool]$r.Value.effort) { "Rolle $($r.Name): model und effort nur zusammen" }
-        if ($r.Value.model -and $r.Value.model -cnotin 'fable', 'opus', 'sonnet', 'haiku') { "Rolle $($r.Name): unbekanntes Modell $($r.Value.model)" }
-        if ($r.Value.effort -and $r.Value.effort -cnotin 'low', 'medium', 'high', 'xhigh', 'max') { "Rolle $($r.Name): unbekannte Denkstufe $($r.Value.effort)" }
-    }
-    if (-not ($Def.limits.max_sessions -is [long] -and $Def.limits.max_sessions -ge 1)) { 'limits.max_sessions: Zahl ab 1 erwartet' }
-
-    $ids = @{}
-    $phaseIds = @($Def.phases.id)
-    foreach ($p in $PhaseCounts.Keys) { if ($p -cnotin $phaseIds) { "Phase $p fehlt" } }
-    foreach ($phase in $Def.phases) {
-        if (-not $PhaseCounts.Contains($phase.id)) { "unbekannte Phase $($phase.id)"; continue }
-        if (@($phase.steps).Count -ne $PhaseCounts[$phase.id]) { "Phase $($phase.id): $(@($phase.steps).Count) Schritte statt $($PhaseCounts[$phase.id])" }
-        foreach ($s in $phase.steps) {
-            if ($ids.ContainsKey($s.id)) { "Schritt $($s.id): doppelte Kennung" }
-            $ids[$s.id] = $true
-            if (-not "$($s.text)".Trim()) { "Schritt $($s.id): ohne Text" }
-            if (-not @($s.stage | Where-Object { $_ }).Count) { "Schritt $($s.id): ohne Stufe" }
-            foreach ($st in $s.stage) { if ($st -cnotin $Def.stages) { "Schritt $($s.id): unbekannte Stufe $st" } }
-            if (-not @($s.role | Where-Object { $_ }).Count) { "Schritt $($s.id): ohne Rolle" }
-            foreach ($ro in $s.role) { if ($ro -cnotin $roles) { "Schritt $($s.id): unbekannte Rolle $ro" } }
-            $owner = 'owner' -cin @($s.stage)
-            if ($owner -and -not @($s.owner_via | Where-Object { $_ }).Count) { "Schritt $($s.id): Stufe owner ohne owner_via" }
-            if (-not $owner -and $s.PSObject.Properties['owner_via']) { "Schritt $($s.id): owner_via ohne Stufe owner" }
-            foreach ($v in $s.owner_via) { if ($v -cnotin $Def.owner_via) { "Schritt $($s.id): unbekannter Weg $v" } }
-            if ($s.PSObject.Properties['open'] -and $s.open -cnotin $Packages) { "Schritt $($s.id): open nennt kein Paket: $($s.open)" }
-        }
-    }
-
-    $inTree = { param($n) ".claude/skills/$n/SKILL.md" -cin $Tracked -or ".claude/agents/$n.md" -cin $Tracked }
-    $names = @{}
-    foreach ($k in $Def.skills) {
-        if ($k.name -cnotmatch '^[a-z0-9]+(-[a-z0-9]+)*$') { "Skill $($k.name): nur a-z, 0-9 und Bindestrich" }
-        if ($names.ContainsKey($k.name)) { "Skill $($k.name): doppelter Name" }
-        $names[$k.name] = $true
-        if ($k.group -cnotin $Groups) { "Skill $($k.name): unbekannte Gruppe $($k.group)" }
-        elseif ($k.group -cne 'special' -and -not $k.name.StartsWith("$($k.group)-", [StringComparison]::Ordinal)) { "Skill $($k.name): ohne Gruppen-Praefix $($k.group)-" }
-        if ($k.on_demand -isnot [bool]) { "Skill $($k.name): on_demand fehlt" }
-        foreach ($t in $k.today) { if (-not (& $inTree $t)) { "Skill $($k.name): today $t gibt es nicht im Baum" } }
-    }
-    foreach ($k in $Def.retired) {
-        if ($k.removed_by -cnotin $Packages) { "retired $($k.today): removed_by nennt kein Paket" }
-        if (-not $k.calendar_only -and -not (& $inTree $k.today)) { "retired $($k.today): gibt es nicht im Baum" }
-    }
-
     $zone = $Def.protected_zone
     # -cmatch auf der ganzen Liste: je Datei durch die Pipeline waere der Test um ein Vielfaches langsamer.
     $anyFile = { param($glob) @($Tracked -cmatch (ConvertTo-CiGlobRegex $glob)).Count -gt 0 }
     foreach ($e in $zone.include) {
-        if ($e.announced) {
-            if ($e.path -cne $Announced) { "Zone $($e.path): announced ist nur fuer $Announced" }
-            elseif (& $anyFile $e.path) { "Zone $($e.path): Datei ist da, announced entfernen" }
-        } elseif (-not (& $anyFile $e.path)) { "Zone $($e.path): keine Datei im Baum" }
-        if ($e.PSObject.Properties['until'] -and $e.until -cnotin $Packages) { "Zone $($e.path): until nennt kein Paket: $($e.until)" }
+        if (-not (& $anyFile $e.path)) { "Zone $($e.path): keine Datei im Baum" }
     }
     foreach ($g in $zone.exclude) { if (-not (& $anyFile $g)) { "Zone exclude $g`: keine Datei im Baum" } }
     if (-not @($Def.knowledge | Where-Object { $_ }).Count) { 'knowledge: Liste fehlt oder ist leer' }
     foreach ($g in $Def.knowledge) { if (-not (& $anyFile $g)) { "knowledge $g`: keine Datei im Baum" } }
 
-    # Tor bei GitHub und Rechte der App: nur die Form; den Vergleich mit GitHub baut D3.
+    # Tor bei GitHub und Rechte der App: nur die Form.
     $gate = @($Def.github_gate | Where-Object { $_ })
     if (-not $gate.Count) { 'github_gate: Liste der Pflicht-Checks fehlt oder ist leer' }
     if (@($gate | Sort-Object -Unique).Count -ne $gate.Count) { 'github_gate: doppelter Check' }
@@ -121,7 +64,7 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
         }
         foreach ($p in $app.allowed.PSObject.Properties) { if ("$($p.Value)" -cnotin 'read', 'write') { "app_permissions: $($p.Name) = $($p.Value), erlaubt sind read und write" } }
     }
-    # Sonderrechte und Umgebungen bei GitHub: nur die Form (genau zwei Ausnahmen); den Vergleich mit GitHub baut D3.
+    # Sonderrechte und Umgebungen bei GitHub: nur die Form (genau zwei Ausnahmen).
     $ex = $Def.github_exceptions
     if (-not $ex -or $ex.deploy_keys -isnot [long] -or $ex.deploy_keys -lt 1) { 'github_exceptions: deploy_keys (Zahl ab 1) noetig' }
     $bypass = @($ex.bypass | Where-Object { $_ })
@@ -131,7 +74,7 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
         if ("$($b.actor)" -cne 'DeployKey') { "github_exceptions: Sonderrecht fuer $($b.actor), erlaubt ist nur DeployKey" }
     }
     if (@($bypass.ruleset | Sort-Object -Unique).Count -ne $bypass.Count) { 'github_exceptions: Regel doppelt' }
-    # Actions-Policies sind ohne Anmeldung nicht lesbar (sprint_end_compare fuehrt sie als Luecke): hier nur die Form.
+    # Actions-Policies sind ohne Anmeldung nicht lesbar: hier nur die Form.
     $policies = @($ex.actions_policies | Where-Object { $_ })
     foreach ($a in $policies) {
         if ("$($a.name)" -cnotmatch '^[a-z0-9-]+$') { "github_exceptions: Actions-Policy '$($a.name)', erlaubt sind a-z, 0-9 und -" }
@@ -156,71 +99,6 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
         if ("$($p.actions_access)" -cnotin 'read', 'write') { "github_packages $($p.name): actions_access = $($p.actions_access), erlaubt sind read und write" }
     }
     foreach ($g in $Def.limit_files) { if (-not (& $anyFile $g)) { "limit_files $g`: keine Datei im Baum" } }
-    Get-SprintCloseMeasureProblems $Def.sprint_end_measure
-
-    # Oberflaechen und Weg (Leser scripts/lib/sprint_way.ps1): Muster in paths treffen den Baum, added meint erst entstehende Dateien.
-    $surfaces = @($Def.surfaces | Where-Object { $_ })
-    if (-not $surfaces.Count) { 'surfaces: Liste fehlt oder ist leer' }
-    $seen = @{}
-    foreach ($s in $surfaces) {
-        if ("$($s.name)" -cnotmatch '^[a-z0-9]+(-[a-z0-9]+)*$') { "surfaces $($s.name): nur a-z, 0-9 und Bindestrich" }
-        if ($seen.ContainsKey("$($s.name)")) { "surfaces $($s.name): doppelter Name" }
-        $seen["$($s.name)"] = $true
-        if (-not @($s.paths | Where-Object { $_ }).Count) { "surfaces $($s.name): paths fehlen" }
-        foreach ($g in $s.paths) { if (-not (& $anyFile $g)) { "surfaces $($s.name) $g`: keine Datei im Baum" } }
-        if ($s.PSObject.Properties['state_table'] -and $s.state_table -isnot [bool]) { "surfaces $($s.name): state_table ist kein Wahrheitswert" }
-    }
-    $kinds = @($Def.way.kinds | Where-Object { $_ })
-    if (-not $kinds.Count) { 'way.kinds: Liste fehlt oder ist leer' }
-    $kindNames = @{}
-    foreach ($k in $kinds) {
-        if ("$($k.name)" -cnotmatch '^[a-z0-9]+(-[a-z0-9]+)*$') { "way $($k.name): nur a-z, 0-9 und Bindestrich" }
-        if ($kindNames.ContainsKey("$($k.name)")) { "way $($k.name): doppelter Name" }
-        $kindNames["$($k.name)"] = $true
-        $src = @('paths', 'added', 'from' | Where-Object { $k.PSObject.Properties[$_] })
-        if ($src.Count -ne 1) { "way $($k.name): genau eines von paths, added, from (hat $($src -join ', '))" }
-        if ($k.PSObject.Properties['paths']) {
-            if (-not @($k.paths | Where-Object { $_ }).Count) { "way $($k.name): paths leer" }
-            foreach ($g in $k.paths) { if (-not (& $anyFile $g)) { "way $($k.name) $g`: keine Datei im Baum" } }
-        }
-        if ($k.PSObject.Properties['added'] -and -not @($k.added | Where-Object { $_ }).Count) { "way $($k.name): added leer" }
-        if ($k.PSObject.Properties['from']) {
-            if ($k.from -cnotin 'surfaces', 'protected_zone') { "way $($k.name): from $($k.from), erlaubt sind surfaces und protected_zone" }
-            elseif (-not $Def.PSObject.Properties[$k.from]) { "way $($k.name): Quelle $($k.from) fehlt in der Ablauf-Datei" }
-        }
-        if ($k.PSObject.Properties['risky'] -and $k.risky -isnot [bool]) { "way $($k.name): risky ist kein Wahrheitswert" }
-    }
-    $whenOk = @('always', 'risky', 'state_table') + @($kindNames.Keys)
-    $checks = @{}
-    foreach ($e in @($Def.way.evidence | Where-Object { $_ })) {
-        if (-not "$($e.check)".Trim()) { 'way.evidence: Pruefung ohne Namen' }
-        if ($checks.ContainsKey("$($e.check)")) { "way.evidence $($e.check): doppelt" }
-        $checks["$($e.check)"] = $true
-        if (-not @($e.when | Where-Object { $_ }).Count) { "way.evidence $($e.check): when fehlt" }
-        foreach ($w in $e.when) { if ($w -cnotin $whenOk) { "way.evidence $($e.check): when $w ist weder always, risky, state_table noch eine Art" } }
-        if ($e.PSObject.Properties['full_when']) {
-            if ("$($e.check)" -cne 'plan') { "way.evidence $($e.check): full_when gibt es nur bei der Pruefung plan" }
-            foreach ($w in $e.full_when) { if ($w -cnotin $whenOk) { "way.evidence $($e.check): full_when $w ist weder always, risky, state_table noch eine Art" } }
-        }
-    }
-    $planEvidence = @($Def.way.evidence | Where-Object { "$($_.check)" -ceq 'plan' })[0]
-    if (-not $planEvidence -or @($planEvidence.when) -cnotcontains 'always') { 'way.evidence plan: when always fehlt (jedes Paket legt einen Plan ab, work.1)' }
-    if (-not $planEvidence -or -not @($planEvidence.full_when | Where-Object { $_ }).Count) { 'way.evidence plan: full_when fehlt (wann die Pruefung Plan voll laeuft)' }
-    $planLines = @($Def.way.plan_lines | Where-Object { "$_".Trim() })
-    if (-not $planLines.Count) { 'way.plan_lines: Liste fehlt oder ist leer (Pflicht-Zeilen jedes Plans)' }
-    foreach ($n in $planLines) { if ("$n" -match ':' -or "$n" -cin @($Def.way.plan_card.lines)) { "way.plan_lines ${n}: ohne Doppelpunkt und nicht zugleich in plan_card.lines" } }
-    $rp = $Def.review_point
-    foreach ($f in 'work_hours', 'quota_points') {
-        if (-not $rp -or "$($rp.$f)" -cnotmatch '^[1-9][0-9]{0,3}\z') { "review_point.${f}: fehlt oder ist keine positive ganze Zahl (Nachschau-Punkt, work.11)" }
-    }
-    if (-not $checks.Count) { 'way.evidence: Liste fehlt oder ist leer' }
-    $card = $Def.way.plan_card
-    if (-not $card) { 'way.plan_card fehlt' }
-    else {
-        if (-not @($card.when | Where-Object { $_ }).Count) { 'way.plan_card: when fehlt' }
-        foreach ($w in $card.when) { if ($w -cnotin $whenOk) { "way.plan_card: when $w ist weder always, risky, state_table noch eine Art" } }
-        if (-not @($card.lines | Where-Object { $_ }).Count) { 'way.plan_card: lines fehlen' }
-    }
 
     # Jedes Skript, das ein Hook-Eintrag nennt, gehoert zur Zone: sonst liesse sich eine Sperre ausserhalb davon aendern.
     $hookScripts = @(foreach ($event in ($Settings | ConvertFrom-Json).hooks.PSObject.Properties) {
@@ -241,7 +119,7 @@ function Get-ProcessProblems($Def, [string[]]$Tracked, [string]$Settings, [strin
     }
 
     # Der Haken muss bei jeder Datei der Zone anlaufen, sonst wirkt die Pruefung beim Commit nicht.
-    $mustTrigger = @('config/process.json', 'scripts/lib/process.ps1', 'scripts/dev/process_test.ps1', '.claude/settings.json', $Announced)
+    $mustTrigger = @('config/process.json', 'scripts/lib/process.ps1', 'scripts/dev/process_test.ps1', '.claude/settings.json')
     $mustTrigger += $zoneFiles
     $mustTrigger += @($Tracked -cmatch (@($Def.limit_files | ForEach-Object { ConvertTo-CiGlobRegex $_ }) -join '|'))
     $missed = @($mustTrigger | Sort-Object -Unique | Where-Object { -not $HookFilter -or $_ -cnotmatch $HookFilter })
@@ -257,14 +135,11 @@ $file = Join-Path $Root 'config/process.json'
 
 # --- Namen an den bewachten Stellen -------------------------------------------------------------------------------
 $NameExceptions = 'CLAUDE', 'Explore'   # von Claude Code vorgegeben
-# Sollwert: names.legacy darf nur kuerzer werden. Die Eintraege ab 'regeln' (Beleg-Namen, Weg-Arten, Flaechen) kommen an den bewachten
-# Stellen nicht vor; sie stehen als deutscher Bestand in der Liste, damit sie niemand als unbenutzt streicht.
-$LegacyNames = 'lage', 'lage_test', 'auslastung', 'auslastung_test', 'owner_vermerk', 'klick', 'freigabe',
-    'regeln', 'sicht', 'paritaet', 'datenschutz', 'recherche', 'bezahlt', 'rechnen', 'datenbank', 'anmeldung', 'ablaeufe',
-    'werkzeug', 'paket', 'sichtbares', 'textkatalog', 'karten', 'gestaltung', 'installer-meldungen', 'bot-profil', 'doku-seite'
+# Sollwert: names.legacy darf nur kuerzer werden.
+$LegacyNames = @('klick', 'freigabe', 'owner_vermerk')
 
 # Je Name ein Eintrag: Skill-Ordner, Agenten, Ordner und Dateien unter scripts/, Workflow-Datei-, Ablauf-, Job- und Check-Namen,
-# name und group der Skills und die Pflicht-Checks in github_gate.
+# dazu die Pflicht-Checks in github_gate.
 function Get-WatchedNames($Def, [string[]]$Tracked, [hashtable]$Workflows) {
     foreach ($f in $Tracked) {
         if ($f -cmatch '^\.claude/skills/([^/]+)/') { @{ n = $Matches[1]; at = '.claude/skills' } }
@@ -290,7 +165,6 @@ function Get-WatchedNames($Def, [string[]]$Tracked, [hashtable]$Workflows) {
             foreach ($n in $names | Where-Object { $_ }) { @{ n = $n; at = "$($w.Key) name" } }
         }
     }
-    foreach ($k in $Def.skills) { @{ n = "$($k.name)"; at = 'process.json skills' }; @{ n = "$($k.group)"; at = 'process.json skills group' } }
     foreach ($g in $Def.github_gate) { @{ n = "$g"; at = 'process.json github_gate' } }
 }
 
@@ -338,7 +212,7 @@ Check 'name_mit_kommentar_gruen' (-not $commented.Count) $commented
 Test-NameRed 'name_mit_quote_im_namen' "Name a''s paket .*nur a-z" -Flows @{ 'neu.yml' = "name: 'a''s paket'`njobs:`n" }
 $bare = @(Get-NameProblems (Get-ProcessDef) $tracked ($workflows + @{ 'neu.yml' = "name: # folgt`njobs:`n" }))
 Check 'name_nur_kommentar_gruen' (-not $bare.Count) $bare
-Test-NameRed 'bestand_nur_ueber_die_liste' "Name lage \(.*Wortstamm 'lage'" { param($d) $d.names.legacy = @($d.names.legacy | Where-Object { $_ -cne 'lage' }) }
+Test-NameRed 'bestand_nur_ueber_die_liste' "Name owner_vermerk \(.*Wortstamm 'vermerk'" { param($d) $d.names.legacy = @('klick', 'freigabe') }
 Test-NameRed 'bestand_gewachsen' 'neue_pruefung ist neu; die Liste darf nur kuerzer' { param($d) $d.names.legacy += 'neue_pruefung' }
 Test-NameRed 'names_fehlt' 'blocked_stems noetig' { param($d) $d.PSObject.Properties.Remove('names') }
 if ($NamesOnly) {
@@ -351,18 +225,11 @@ $def = Get-ProcessDef
 $problems = @(Get-ProcessProblems $def $tracked $settings $filter)
 Check 'datei_ohne_verstoss' (-not $problems.Count) $problems
 
-# --- Lesen: Weg eines Arbeitspakets, Rollen, Hoechstzahl ---------------------------------------------------------
-$way = @(($def.phases | Where-Object id -EQ 'work').steps)
-Check 'weg_lesbar' ($way.Count -eq 11 -and $way[0].id -eq 'work.1' -and $way[10].id -eq 'work.11') $way.id
-Check 'rolle_mit_modell' ((Get-ProcessRole 'sprint_lead').model -eq 'opus' -and (Get-ProcessRole 'sprint_lead').effort -eq 'high') (Get-ProcessRole 'sprint_lead')
-$unknown = $false; try { Get-ProcessRole 'gibt_es_nicht' | Out-Null } catch { $unknown = $true }
-Check 'unbekannte_rolle_wirft' $unknown
-Check 'hoechstzahl' ($def.limits.max_sessions -eq 5) $def.limits
+# --- Lesen ---
 Check 'grenz_dateien' ('scripts/build/size_budget.json' -in (Get-LimitFiles)) (Get-LimitFiles)
-Check 'zone_mit_uebergang' (@((Get-ProtectedZone).include | Where-Object { $_.until -or $_.backlog }).Count -gt 0) (Get-ProtectedZone).include
 
 # --- Test-ProtectedPath -------------------------------------------------------------------------------------------
-foreach ($p in 'CLAUDE.md', '.github/workflows/ci.yml', 'scripts/dev/answer_guard.ps1', 'scripts/CLAUDE.md', 'tests/CLAUDE.md', 'scripts\CLAUDE.md', './claude.md', '.claude/./settings.json', 'scripts//lib/process.ps1') {
+foreach ($p in 'CLAUDE.md', '.github/workflows/ci.yml', 'scripts/dev/backlog_show.ps1', 'scripts/CLAUDE.md', 'tests/CLAUDE.md', 'scripts\CLAUDE.md', './claude.md', '.claude/./settings.json', 'scripts//lib/process.ps1') {
     Check "geschuetzt $p" (Test-ProtectedPath $p)
 }
 # Ein Test, der nicht einzeln in der Zone steht, bleibt frei; aus dem Bestand gewaehlt, weil ein genannter Pfad hier als geladen zaehlt.
@@ -455,82 +322,11 @@ foreach ($case in @(
     Check "kein_laden $($case.n)" (-not $got.Count) $got
 }
 
-# --- Haken-Filter decken die Ladekette ----------------------------------------------------------------------------
-# Ein Test-Haken laeuft nur, wenn sein files-Filter eine Datei des Commits trifft: Er muss jede Datei treffen, die sein Test laedt
-# oder startet (Get-LoadedScripts, ueber Ecken), und die Repo-Dateien, deren Inhalt oder Dasein Test und Kette lesen (Muster je
-# Haken; jedes trifft mindestens eine getrackte Datei). Gelesen: process.json (Get-ProcessDef ohne Pfad), .gitignore (git
-# check-ignore), Skill-Ordner (Get-SprintSkillShow ueber New-SprintBrief), der echte Baum in Fall form_02 von review_form_check_test
-# (Skills, Agenten, Stempel-Skripte), Dateilisten der Faelle 15, 26c und 26f von sprint_way_test.
-# Die Liste ist nicht vollstaendig: Sie nennt nur die Haken des Sprint-Ablaufs, alle uebrigen Test-Haken kommen erst mit C3x dazu.
-$ChainHooks = [ordered]@{
-    'sprint-way-test'            = 'config/process.json', 'scripts/dev/*_test.ps1', 'packages/core/build/workflows/tools/*.ps1', 'scripts/dev/docker_*.ps1'
-    'sprint-evidence-test'       = 'config/process.json', '.claude/skills/*/SKILL.md'
-    'sprint-start-test'          = 'config/process.json', '.gitignore', '.claude/skills/*/SKILL.md'
-    'sprint-merge-test'          = 'config/process.json', '.claude/skills/*/SKILL.md'
-    'journal-test'               = @('config/process.json')
-    'review-form-check-test'     = 'config/process.json', '.claude/skills/*/SKILL.md', '.claude/agents/*.md', 'scripts/*_stamp.ps1'
-    'sprint-end-archive-test'    = @('config/process.json')
-    'sprint-end-cleanup-test'    = @('config/process.json')
-    'sprint-end-compare-test'    = @('config/process.json')
-    'sprint-end-numbers-test'    = @('config/process.json')
-}
-function Get-TestChain([string]$Test) {
-    $seen = [ordered]@{}; $todo = [System.Collections.Generic.Queue[string]]::new(); $todo.Enqueue($Test)
-    while ($todo.Count) {
-        $f = $todo.Dequeue()
-        if ($seen.Contains($f)) { continue }
-        $seen[$f] = $true
-        foreach ($l in (Get-FileLoads $f $scripts)) { $todo.Enqueue($l) }
-    }
-    return @($seen.Keys)
-}
-# Luecken als Texte; leer = jeder Haken der Liste laeuft bei jeder Datei seiner Kette und seiner Daten, und process-test laeuft bei
-# jeder Datei einer Kette (sonst kaeme ein neues Laden ohne diese Pruefung in den Commit).
-function Get-ChainGaps([string]$PreCommit, $Hooks, [string]$OwnFilter) {
-    foreach ($h in $Hooks.GetEnumerator()) {
-        $block = @([regex]::Split($PreCommit, '(?m)^(?=\s*- (?:id|repo):)') | Where-Object { $_ -match "^\s*- id:\s*$([regex]::Escape($h.Key))\s" })
-        if ($block.Count -ne 1) { "Haken $($h.Key): $($block.Count) Bloecke statt 1"; continue }
-        $test = [regex]::Match($block[0], '(?m)^\s*entry:.*?(scripts/dev/[\w-]+_test\.ps1)').Groups[1].Value
-        if (-not $test) { "Haken $($h.Key): startet keinen scripts/dev/*_test.ps1"; continue }
-        $chain = Get-TestChain $test
-        foreach ($c in $chain) { if (-not $OwnFilter -or $c -cnotmatch $OwnFilter) { "Haken process-test laeuft nicht bei $c (Kette von $($h.Key))" } }
-        if ($block[0] -match '(?m)^\s*always_run:\s*true\s*$' -and $PreCommit -notmatch '(?m)^(exclude|files):') { continue }
-        $rx = Get-HookFilter $PreCommit $h.Key
-        $need = [System.Collections.Generic.List[string]]::new([string[]]$chain)
-        foreach ($g in $h.Value) {
-            $hit = @($tracked -cmatch (ConvertTo-CiGlobRegex $g))
-            if (-not $hit.Count) { "Haken $($h.Key): Daten-Muster $g trifft keine getrackte Datei" }
-            $need.AddRange([string[]]$hit)
-        }
-        $miss = @($need | Where-Object { -not $rx -or $_ -cnotmatch $rx })
-        if ($miss.Count) { "Haken $($h.Key) laeuft nicht bei: $(($miss | Select-Object -First 5) -join ', ')$(if ($miss.Count -gt 5) { " (+$($miss.Count - 5))" })" }
-    }
-}
-$gaps = @(Get-ChainGaps $precommit $ChainHooks $filter)
-Check "haken_filter_decken_ladekette ($($ChainHooks.Count) Haken)" (-not $gaps.Count) ($gaps -join "`n")
-$one = [ordered]@{ 'sprint-way-test' = $ChainHooks['sprint-way-test'] }
-$wayFilter = Get-HookFilter $precommit 'sprint-way-test'
-$cut = { param($new) $precommit.Replace("files: $wayFilter", "files: $new") }
-foreach ($case in @(
-        @{ n = 'ohne_bibliothek'; t = (& $cut '^scripts/dev/sprint_way_test\.ps1$'); e = 'scripts/lib/sprint_way.ps1' }
-        @{ n = 'ohne_daten'; t = (& $cut '^scripts/.*$'); e = 'config/process.json' }
-        @{ n = 'haken_fehlt'; t = ($precommit -replace '(?m)^(\s*- id:\s*)sprint-way-test\s*$', '$1sprint-way-x'); e = '0 Bloecke' }
-        @{ n = 'exclude_fuer_alle'; t = "exclude: ^config/`n$precommit"; e = 'laeuft nicht bei' })) {
-    $got = @(Get-ChainGaps $case.t $one $filter)
-    Check "haken_filter_luecke $($case.n)" (@($got | Where-Object { $_ -like "*$($case.e)*" }).Count -gt 0) ($got -join "`n")
-}
-$got = @(Get-ChainGaps $precommit ([ordered]@{ 'sprint-way-test' = @('gibt/es/nicht/*.ps1') }) $filter)
-Check 'haken_filter_luecke daten_muster_ohne_datei' (@($got | Where-Object { $_ -like '*trifft keine getrackte Datei*' }).Count -eq 1) ($got -join "`n")
-$got = @(Get-ChainGaps $precommit $one '^scripts/dev/')
-Check 'haken_filter_luecke process_test_laeuft_nicht' (@($got | Where-Object { $_ -like 'Haken process-test laeuft nicht bei scripts/lib/*' }).Count -gt 0) ($got -join "`n")
-$got = @(Get-ChainGaps (& $cut "^x`n        always_run: true") $one $filter)
-Check 'haken_filter always_run_deckt_alles' (-not $got.Count) ($got -join "`n")
-
 # --- Abgleich mit der heutigen Sperre -----------------------------------------------------------------------------
 # Solange ratchet_guard eigene Listen fuehrt: Die Zone in config/process.json darf nicht enger sein, die Grenz-Dateien muessen gleich sein. Ausgenommen die Uebergangs-Dateien
-# (sessions.md, CLAUDE.md in Unterordnern): die nimmt ihr Paket hier heraus, bevor die Sperre nachzieht.
+# (CLAUDE.md in Unterordnern).
 . (Join-Path $Root 'scripts/lib/ratchet.ps1')
-$loose = @($tracked | Where-Object { (Test-RatchetRuleFile $_) -and $_ -cnotmatch '/CLAUDE\.md$|^docs/reference/sessions\.md$' -and -not (Test-ProtectedPath $_ $def) })
+$loose = @($tracked | Where-Object { (Test-RatchetRuleFile $_) -and $_ -cnotmatch '/CLAUDE\.md$' -and -not (Test-ProtectedPath $_ $def) })
 Check 'zone_deckt_regel_dateien_der_sperre' (-not $loose.Count) $loose
 $guard = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $Root 'scripts/ratchet_guard.ps1'), $u8), '(?m)^\$pattern = ''([^'']+)''').Groups[1].Value
 $theirs = @(if ($guard) { $tracked -cmatch $guard })
@@ -554,31 +350,11 @@ function Test-Red([string]$Name, [string]$Expect, [scriptblock]$Break, [string]$
     $found = @(Get-ProcessProblems $copy $Files $Settings $HookFilter)
     Check "rot $Name" ([bool]($found -match $Expect)) $found
 }
-function Step($d, [string]$Id) { $d.phases.steps | Where-Object id -EQ $Id }
-function Skill($d, [string]$Name) { $d.skills | Where-Object name -EQ $Name }
-Test-Red 'doppelte_schritt_id' 'doppelte Kennung' { param($d) (Step $d 'work.2').id = 'work.1' }
-Test-Red 'unbekannte_stufe' 'unbekannte Stufe' { param($d) (Step $d 'work.1').stage = @('sperre') }
-Test-Red 'owner_ohne_weg' 'ohne owner_via' { param($d) (Step $d 'work.10').PSObject.Properties.Remove('owner_via') }
-Test-Red 'unbekannter_weg' 'unbekannter Weg' { param($d) (Step $d 'work.10').owner_via = @('zuruf') }
-Test-Red 'unbekannte_rolle' 'unbekannte Rolle' { param($d) (Step $d 'work.1').role = @('niemand') }
-Test-Red 'ohne_stufe' 'ohne Stufe' { param($d) (Step $d 'work.1').PSObject.Properties.Remove('stage') }
-Test-Red 'ohne_rolle' 'ohne Rolle' { param($d) (Step $d 'work.1').PSObject.Properties.Remove('role') }
-Test-Red 'schritt_fehlt' '10 Schritte statt 11' { param($d) $w = $d.phases | Where-Object id -EQ 'work'; $w.steps = @($w.steps | Select-Object -Skip 1) }
-Test-Red 'phase_fehlt' 'Phase fallback fehlt' { param($d) $d.phases = @($d.phases | Where-Object id -NE 'fallback') }
-Test-Red 'modell_ohne_denkstufe' 'nur zusammen' { param($d) $d.roles.check.PSObject.Properties.Remove('effort') }
-Test-Red 'open_ohne_paket' 'open nennt kein Paket' { param($d) (Step $d 'release.3') | Add-Member open 'Z9' -Force }
-Test-Red 'skill_ohne_praefix' 'ohne Gruppen-Praefix' { param($d) (Skill $d 'build-feature').name = 'feature' }
-Test-Red 'skill_mit_umlaut' 'nur a-z' { param($d) (Skill $d 'build-feature').name = 'build-feäture' }
-Test-Red 'skill_doppelt' 'doppelter Name' { param($d) (Skill $d 'build-app').name = 'build-feature' }
-Test-Red 'today_fehlt' 'gibt es nicht im Baum' { param($d) (Skill $d 'build-feature').today = @('gibt-es-nicht') }
-Test-Red 'retired_ohne_paket' 'removed_by nennt kein Paket' { param($d) $d.retired[0].removed_by = 'Z9' }
 Test-Red 'zone_ohne_datei' 'keine Datei im Baum' { param($d) $d.protected_zone.include[0].path = 'GIBTESNICHT.md' }
-Test-Red 'until_ohne_paket' 'until nennt kein Paket' { param($d) $d.protected_zone.include[0] | Add-Member until 'Z9' -Force }
-Test-Red 'announced_woanders' 'announced ist nur' { param($d) $d.protected_zone.include[0] | Add-Member announced $true }
 Test-Red 'grenz_datei_fehlt' 'limit_files' { param($d) $d.limit_files += 'scripts/build/gibt*nicht.json' }
-Test-Red 'hook_ausserhalb_der_zone' 'nicht in der Zone' { param($d) $d.protected_zone.include = @($d.protected_zone.include | Where-Object path -NE 'scripts/dev/answer_guard.ps1') }
-Test-Red 'neuer_hook' 'ruft .*unbekannt\.ps1' { } -Settings ($settings -replace 'answer_guard\.ps1', 'unbekannt.ps1')
-Test-Red 'nachgeladenes_ausserhalb' 'laedt scripts/lib/answer_guard\.ps1' { param($d) $d.protected_zone.include = @($d.protected_zone.include | Where-Object path -NE 'scripts/lib/answer_guard.ps1') }
+Test-Red 'hook_ausserhalb_der_zone' 'nicht in der Zone' { param($d) $d.protected_zone.include = @($d.protected_zone.include | Where-Object path -NE 'scripts/dev/backlog_show.ps1') }
+Test-Red 'neuer_hook' 'ruft .*unbekannt\.ps1' { } -Settings ($settings -replace 'backlog_show\.ps1', 'unbekannt.ps1')
+Test-Red 'nachgeladenes_ausserhalb' 'laedt scripts/lib/backlog\.ps1' { param($d) $d.protected_zone.include = @($d.protected_zone.include | Where-Object path -NE 'scripts/lib/backlog.ps1') }
 Test-Red 'ueber_ecken_ausserhalb' 'live_read\.ps1 laedt scripts/lib/dotenv\.ps1' { param($d) $d.protected_zone.include = @($d.protected_zone.include | Where-Object path -NE 'scripts/lib/dotenv.ps1') }
 Test-Red 'haken_filter_zu_eng' 'laeuft nicht bei' { } -HookFilter '^config/process\.json$'
 Test-Red 'haken_fehlt' 'laeuft nicht bei' { } -HookFilter ''
@@ -593,23 +369,10 @@ $next = "repos:`n  - repo: local`n    hooks:`n      - id: process-test`n        
 Check 'haken_block_endet_am_repo' ((Get-HookFilter $next) -ceq '^x') (Get-HookFilter $next)
 Test-Red 'exclude_fuer_alle_haken' 'laeuft nicht bei' { } -HookFilter (Get-HookFilter "exclude: ^\.claude/`n$precommit")
 
-Test-Red 'unbekanntes_modell' 'unbekanntes Modell' { param($d) $d.roles.check.model = 'gross' }
-Test-Red 'unbekannte_denkstufe' 'unbekannte Denkstufe' { param($d) $d.roles.check.effort = 'viel' }
-Test-Red 'hoechstzahl_null' 'max_sessions' { param($d) $d.limits.max_sessions = [long]0 }
-Test-Red 'unbekannte_phase' 'unbekannte Phase' { param($d) $d.phases[0].id = 'vorspiel' }
-Test-Red 'ohne_text' 'ohne Text' { param($d) (Step $d 'work.1').text = ' ' }
-Test-Red 'weg_ohne_owner_stufe' 'owner_via ohne Stufe' { param($d) (Step $d 'work.1') | Add-Member owner_via @('card') }
-Test-Red 'unbekannte_gruppe' 'unbekannte Gruppe' { param($d) (Skill $d 'build-feature').group = 'sonstiges' }
-Test-Red 'on_demand_fehlt' 'on_demand fehlt' { param($d) (Skill $d 'build-feature').PSObject.Properties.Remove('on_demand') }
-Test-Red 'retired_ohne_datei' 'retired gibt-es-nicht' { param($d) $d.retired += [pscustomobject]@{ today = 'gibt-es-nicht'; removed_by = 'G1' } }
 Test-Red 'exclude_ohne_datei' 'Zone exclude' { param($d) $d.protected_zone.exclude += 'gibt*nicht' }
-Test-Red 'announced_ist_da' 'announced entfernen' { param($d) $d.protected_zone.include | Where-Object path -EQ $Announced | Add-Member announced $true } -Files ($tracked + $Announced)
 Test-Red 'kein_hook_skript' 'kein Hook-Skript' { } -Settings '{"hooks":{}}'
 Test-Red 'knowledge_leer' 'knowledge: Liste' { param($d) $d.knowledge = @() }
 Test-Red 'knowledge_ohne_datei' 'knowledge gibt' { param($d) $d.knowledge += 'gibt/**/nicht.md' }
-Test-Red 'messung_fehlt' 'sprint_end_measure: Schluessel fehlt' { param($d) $d.PSObject.Properties.Remove('sprint_end_measure') }
-Test-Red 'messung_owner_schwelle' 'worse: unbekanntes Feld owner_wait' { param($d) $d.sprint_end_measure.worse | Add-Member owner_wait 1 }
-Test-Red 'messung_reihe_im_repo' 'series_file muss unter' { param($d) $d.sprint_end_measure.series_file = 'docs/fn_catalog.md' }
 Test-Red 'gate_leer' 'github_gate: Liste' { param($d) $d.github_gate = @() }
 Test-Red 'gate_doppelt' 'doppelter Check' { param($d) $d.github_gate += 'prek' }
 Test-Red 'app_verbot_erlaubt' 'administration = write steht in allowed und in never' { param($d) $d.app_permissions.allowed.administration = 'write' }
@@ -631,30 +394,6 @@ Test-Red 'umgebung_doppelt' 'Umgebung doppelt' { param($d) $d.github_environment
 Test-Red 'umgebung_ohne_reviewer' 'reviewer fehlt' { param($d) $d.github_environments[0].PSObject.Properties.Remove('reviewer') }
 Test-Red 'paket_admin' 'erlaubt sind read und write' { param($d) $d.github_packages[0].actions_access = 'admin' }
 Test-Red 'pakete_fehlen' 'github_packages: Liste fehlt' { param($d) $d.PSObject.Properties.Remove('github_packages') }
-function Kind($d, [string]$Name) { $d.way.kinds | Where-Object name -EQ $Name }
-Test-Red 'oberflaechen_fehlen' 'surfaces: Liste fehlt' { param($d) $d.PSObject.Properties.Remove('surfaces') }
-Test-Red 'oberflaeche_ohne_datei' 'keine Datei im Baum' { param($d) $d.surfaces[0].paths = @('gibt/**/nicht.json') }
-Test-Red 'oberflaeche_doppelt' 'surfaces karten: doppelter Name' { param($d) $d.surfaces[0].name = 'karten' }
-Test-Red 'oberflaeche_state_table_text' 'kein Wahrheitswert' { param($d) $d.surfaces[0].state_table = 'ja' }
-Test-Red 'art_ohne_quelle' 'genau eines von paths' { param($d) (Kind $d 'rechnen').PSObject.Properties.Remove('paths') }
-Test-Red 'art_zwei_quellen' 'genau eines von paths' { param($d) (Kind $d 'sichtbares') | Add-Member paths @('docs/site/**') -Force }
-Test-Red 'art_pfad_ohne_datei' 'way anmeldung gibt' { param($d) (Kind $d 'anmeldung').paths += 'gibt/nicht.sh' }
-Test-Red 'art_from_unbekannt' 'erlaubt sind surfaces und protected_zone' { param($d) (Kind $d 'sichtbares').from = 'knowledge' }
-Test-Red 'art_from_quelle_fehlt' 'Quelle surfaces fehlt' { param($d) $d.PSObject.Properties.Remove('surfaces') }
-Test-Red 'art_doppelt' 'way rechnen: doppelter Name' { param($d) (Kind $d 'datenbank').name = 'rechnen' }
-Test-Red 'beleg_when_unbekannt' 'when immer ist weder' { param($d) $d.way.evidence[0].when = @('immer') }
-Test-Red 'beleg_doppelt' 'way.evidence code: doppelt' { param($d) $d.way.evidence[1].check = 'code' }
-Test-Red 'karte_when_unbekannt' 'way.plan_card: when teuer' { param($d) $d.way.plan_card.when = @('teuer') }
-Test-Red 'karte_ohne_zeilen' 'plan_card: lines fehlen' { param($d) $d.way.plan_card.lines = @() }
-function PlanEv($d) { $d.way.evidence | Where-Object check -EQ 'plan' }
-Test-Red 'plan_nicht_immer' 'when always fehlt' { param($d) (PlanEv $d).when = @('risky') }
-Test-Red 'plan_ohne_full_when' 'full_when fehlt' { param($d) (PlanEv $d).PSObject.Properties.Remove('full_when') }
-Test-Red 'plan_full_when_unbekannt' 'full_when teuer ist weder' { param($d) (PlanEv $d).full_when = @('teuer') }
-Test-Red 'full_when_fremde_pruefung' 'full_when gibt es nur bei der Pruefung plan' { param($d) $d.way.evidence[0] | Add-Member full_when @('risky') -Force }
-Test-Red 'plan_zeilen_fehlen' 'way.plan_lines: Liste fehlt' { param($d) $d.way.PSObject.Properties.Remove('plan_lines') }
-Test-Red 'plan_zeile_doppelt_in_karte' 'nicht zugleich in plan_card.lines' { param($d) $d.way.plan_lines = @('Kosten') }
-Test-Red 'nachschau_punkt_fehlt' 'review_point.work_hours: fehlt' { param($d) $d.PSObject.Properties.Remove('review_point') }
-Test-Red 'nachschau_punkt_null' 'review_point.quota_points: fehlt oder ist keine positive' { param($d) $d.review_point.quota_points = 0 }
 
 # --- Tor: jeder Pflicht-Check hat eine Quelle im Baum ------------------------------------------------------------
 $wfText = @(Get-ChildItem (Join-Path $Root '.github/workflows') -Filter *.yml | ForEach-Object { [System.IO.File]::ReadAllText($_.FullName, $u8) }) -join "`n"
@@ -678,10 +417,6 @@ foreach ($a in @($def.github_exceptions.actions_policies | Where-Object { $_ }))
     Check "policy_ziel_nutzt_ereignis $($a.name)" (Test-WorkflowEvent ([System.IO.File]::ReadAllText((Join-Path $Root $a.target), $u8)) $a.event) $a
 }
 Check 'policy_ereignis_fehlt_im_ziel' (-not (Test-WorkflowEvent "on:`n  push:`n    branches: [main]`n" 'pull_request_target')) $null
-Check 'work10_ohne_open' (-not (Step $def 'work.10').PSObject.Properties['open']) $null
-# Der Weg zur Version steht: kein Schritt darf open C2 oder den Weg 'offen, C2' tragen.
-Check 'kein_schritt_offen_c2' (-not @($def.phases.steps | Where-Object { "$($_.open)" -ceq 'C2' -or 'offen, C2' -cin @($_.owner_via) }).Count) $null
-Check 'zurueckgehen_per_karte' ((@((Step $def 'fallback.bad_release').owner_via) -join ',') -ceq 'card') (Step $def 'fallback.bad_release')
 $envRelease = $def.github_environments | Where-Object name -EQ 'release'
 $envSign = $def.github_environments | Where-Object name -EQ 'release-sign'
 Check 'umgebung_release_nur_main_mit_owner' ((@($envRelease.refs) -join ',') -ceq 'main' -and (@($envRelease.reviewer) -join ',') -ceq 'owner') $envRelease

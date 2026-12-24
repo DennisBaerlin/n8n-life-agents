@@ -11,7 +11,7 @@
 #   (D) Ueberall: kein Live-Wort ("live", "Live-...", "Befund", "echtes Gespraech") bis 40 Zeichen vor oder nach einem Datum
 #       (2026-01-31, 31.01.2026, 31.01.). Das Datum macht aus der Eigenschaft ein Ereignis beim Betreiber; den Zeitpunkt kennt git.
 #       Ausgenommen zusaetzlich comment_lint.ps1 und sein Test: ihre Proben sind genau solche Zeilen.
-# Die Muster bleiben grob: Sie finden typische Formulierungen, keine Umschreibungen; die pruefen /privacy-review und der Owner.
+# Die Muster bleiben grob: Sie finden typische Formulierungen, keine Umschreibungen; die pruefen /merge und der Owner.
 # Ausgenommen: generierte Dateien (ihre Quellen werden geprueft), angewandte V__-Migrationen (Pruefsummen-Schutz), diese Datei
 # und scripts/dev/privacy_lint_test.ps1. Selbst-Asserts vorab: jede Regel trifft ihre Probe und keinen Fachbegriff, keine
 # Version und kein Datum.

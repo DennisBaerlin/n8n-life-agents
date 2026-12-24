@@ -8,7 +8,7 @@
 #      (Get-ReleaseVerdicts in scripts/lib/ci_wait.ps1, dieselbe Rechnung wie scripts/dev/release_ready.ps1). Urteile:
 #      scripts/lib/release_overview.ps1.
 #   5. Bezahlte Tests: Die Zusammenfassung zeigt je Suite den letzten Lauf aus docs/releases/<version>.paid.json. Die Datei ist eine
-#      Angabe vom Rechner der Leitung (GitHub sieht dessen Listen nicht); fehlt sie, sagt die Seite das, gesperrt wird nicht.
+#      Angabe vom Rechner (GitHub sieht dessen Listen nicht); fehlt sie, sagt die Seite das, gesperrt wird nicht.
 # Aufruf (nur in GitHub Actions, GITHUB_TOKEN mit actions: read, GITHUB_REPOSITORY):
 #   ./scripts/release_overview.ps1 -Version v0.58.0 -Prerelease false -Sha <commit> [-Summary <datei>]
 # Exit 0 = freigabefaehig, 1 = nicht (Gruende in der Ausgabe und in der Zusammenfassung).
@@ -34,7 +34,6 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $paidFile = Join-Path $RepoRoot 'docs/releases' "$Version.paid.json"
 
 if ($RecordPaidRuns) {
-    . (Join-Path $PSScriptRoot 'lib/sprint_end_data.ps1')
     $null = Get-ReleaseTagKind $Version   # wirft bei falscher Form, bevor sie zum Dateinamen wird
     # Eine Datei zu einer veroeffentlichten Version truege spaetere Laeufe.
     & git -C $RepoRoot rev-parse -q --verify "refs/tags/$Version" *> $null
@@ -43,7 +42,8 @@ if ($RecordPaidRuns) {
         exit 1
     }
     # Jeder Lauf schreibt in den Ordner, aus dem er startete.
-    $logs = @(Get-SprintEndAllWorktrees $RepoRoot | ForEach-Object { Join-Path $_.Path '.local/llm_cost_log.jsonl' } | Where-Object { Test-Path -LiteralPath $_ })
+    $folders = @(& git -C $RepoRoot worktree list --porcelain | Where-Object { $_ -like 'worktree *' } | ForEach-Object { $_.Substring(9) })
+    $logs = @($folders | ForEach-Object { Join-Path $_ '.local/llm_cost_log.jsonl' } | Where-Object { Test-Path -LiteralPath $_ })
     if (-not $logs.Count) {
         [Console]::Error.WriteLine('Keine Liste bezahlter Läufe gefunden (.local/llm_cost_log.jsonl in keinem Arbeitsordner); nichts geschrieben.')
         exit 1
@@ -85,8 +85,8 @@ if (-not $problems.Count) {
 
 $paid = Read-PaidRunRecord $paidFile
 if ($paid.State -ne 'ok') {
-    # Der Befehl steht in der Warnung fuer die Leitung, nicht auf der Seite, die der Owner liest.
-    Write-Host ("::warning::Angabe zu den bezahlten Tests fehlt oder ist nicht lesbar (docs/releases/$Version.paid.json). Die Leitung erzeugt sie mit " +
+    # Der Befehl steht in der Warnung fuer Claude, nicht auf der Seite, die der Owner liest.
+    Write-Host ("::warning::Angabe zu den bezahlten Tests fehlt oder ist nicht lesbar (docs/releases/$Version.paid.json). Claude erzeugt sie mit " +
         ".\scripts\release_overview.ps1 -Version $Version -RecordPaidRuns und bringt sie mit dem Text der Version nach main.")
 }
 $text = Format-ReleaseOverview $Version $Sha $rows $problems (Format-PaidRunSection $paid $Version)

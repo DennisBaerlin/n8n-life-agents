@@ -11,7 +11,7 @@ Dateien-Tabelle mit den exakten Suite-Kommandos, Harness-Mechanik, Judge und E2E
 
 ## LLM-Test-Kosten: OWNER-ONLY
 
-- `n8n_test`, `orch_test`, `e2e_test`, `judge_eval`, `multiturn_test`, `monitor_probe`, `llm_pause_probe`, `conversation_test -Real` kosten API-Credits (Owner-Fenster, Root-`CLAUDE.md` Charta 16); Claude empfiehlt die Suite mit dem exakten Kommando (Tabelle in der Referenz).
+- `n8n_test`, `orch_test`, `e2e_test`, `judge_eval`, `multiturn_test`, `monitor_probe`, `llm_pause_probe`, `conversation_test -Real` kosten API-Credits (Owner-Fenster, Root-`CLAUDE.md`); Claude empfiehlt die Suite mit dem exakten Kommando (Tabelle in der Referenz).
 - Empfehlung bei: Modellwechsel, Prompt-Refactor, geänderter Tool-Description, neuem Tool (Golden), Orchestrator-Routing. Keine bei DB-Fixes, Stickies, Skript-Refactoring, Doku, Migrationen. `db_test.ps1` und `infra_test.ps1` sind gratis.
 - **Gezielt statt alles:** nur die Fälle, die der Diff berührt (mehrere Fälle in einem Lauf: `n8n_test -Id a,b` bzw. `orch_test`/`e2e_test`, ein Lauf = ein Judge-Bundle, `judge_eval` direkt danach; Fälle aus mehreren Läufen bewertet der Judge nicht zusammen, der nächste Lauf überschreibt das Bundle; unbekannte Id bricht vor dem ersten Fall ab; eine gefilterte Fall-Datei per `-CasesFile` nur für Fälle aus anderen Dateien); eine Suite, deren Oberfläche der Diff nicht ändert, läuft nicht. Vorher dem Owner Anzahl, Grund, grobe Kosten und das Ungeprüfte nennen. Volllauf nur mit begründetem Anlass und nach Rückfrage.
 

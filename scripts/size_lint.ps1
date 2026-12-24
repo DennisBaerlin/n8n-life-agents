@@ -1,6 +1,6 @@
 ﻿#Requires -Version 7.6
 # size_lint.ps1 -- Obergrenzen fuer das, was ein Modell am Stueck lesen muss: Dateigroessen, Werkzeug-Last je Agent und Laenge der
-# Sticky-Notes (hartes Gate).
+# Sticky-Notes; dazu die Zahl der Werkzeug- und Regel-Dateien (hartes Gate).
 # Den Code lesen KI-Modelle: eine Datei mit 2000 Zeilen kostet bei jedem Oeffnen Kontext, ein Agent mit 60 Werkzeugen bei jedem
 # Aufruf. Regeln und Bestand stehen in scripts/build/size_budget.json:
 #   rules   je Dateigruppe die Grenzen lines, bytes, line_chars (laengste Zeile). include/exclude sind Regex auf den Repo-Pfad
@@ -10,19 +10,23 @@
 #   agents  je Agent-Knoten der gebauten Workflows (packages/*/workflows, Schluessel "<workflow> / <knoten>") die Decken tools
 #           (Knoten am ai_tool-Eingang), description_chars (Summe der Werkzeug-Beschreibungen) und longest_description.
 #   sticky_chars  Grenze fuer den Text einer Sticky-Note; stickies = Bestand darueber ("<workflow> / <sticky>", Decke chars).
+#   max_files_<bereich>  Hoechstzahl der Dateien je Bereich ($Areas); Tests zaehlen mit. Produkt-Ordner ($ProductDirs), Doku-Seite und
+#           Versions-Texte sind frei. Sie sinkt nur: Fuer eine neue Datei faellt eine alte weg.
 # Rot:
 #   (1) Datei oder Sticky-Note ueber einer Grenze ohne Decke; Agent ohne Eintrag;
 #   (2) Wert ueber seiner Decke (die Datei, der Agent oder die Sticky-Note ist gewachsen);
 #   (3) Decke ohne Anlass: Wert unter der Grenze, Datei fehlt oder passt auf keine Regel, Agent oder Sticky-Note fehlt, Eintrag
 #       doppelt oder leer;
 #   (4) Decke mehr als headroom_pct ueber dem Wert (tools: jede Abweichung) -> Decke senken;
-#   (5) Regel ohne id, include oder Grenze.
+#   (5) Regel ohne id, include oder Grenze;
+#   (6) mehr oder weniger Dateien in einem Bereich als seine Hoechstzahl, ein Bereich ohne Hoechstzahl, ein unbekannter Ordner
+#       oberster Ebene.
 # Die Decken sinken nur. Eine Decke anzuheben oder einen Eintrag neu anzulegen ist eine Entscheidung des Owners, kein Ausweg aus
 # (1) und (2). Je Eintrag darf `_reason` die Entscheidung begruenden.
 # Gemessen wird nach Umwandlung von CRLF in LF (gleiche Zahlen unter Windows und Linux); bytes = UTF-8 ohne BOM.
 # Aufruf: .\scripts\size_lint.ps1 [-Update] [-Root <Baum>]
 #   -Update    schreibt size_budget.json neu und senkt dabei nur: zu hohe Decken sinken auf den gemessenen Wert, Eintraege ohne Anlass
-#              entfallen, ein fehlender Agent kommt dazu (size_lint verlangt ihn). Liegt ein Wert ueber seiner Decke oder ueber einer
+#              entfallen, eine Hoechstzahl sinkt auf die Zahl der Dateien, ein fehlender Agent kommt dazu (size_lint verlangt ihn). Liegt ein Wert ueber seiner Decke oder ueber einer
 #              Grenze ohne Decke, bleibt der Eintrag, wie er ist, und der Lauf endet rot, auch nach dem Zusammenfuehren von Zweigen:
 #              Datei teilen oder verdichten; anheben nur mit dem Ja des Owners, die Anhebung erscheint in der Anfrage bei GitHub
 #              (rule-changes).
@@ -48,6 +52,13 @@ if ($Root) {
     $relFiles = @(git -C $Root -c core.quotepath=off ls-files)
     if ($LASTEXITCODE -ne 0) { Write-Host "  [FAIL] size_lint: git ls-files nicht lesbar (Exit $LASTEXITCODE); ohne Dateiliste keine Pruefung." -ForegroundColor Red; exit 1 }
 }
+
+# Bereiche mit Hoechstzahl: Feld max_files_<name> -> Muster auf den Repo-Pfad.
+$Areas = [ordered]@{ scripts = '^scripts/'; claude = '^\.claude/'; config = '^config/'; github = '^\.github/'; docs = '^docs/(?!site/|releases/)'; root = '^[^/]+$' }
+$ProductDirs = @('packages', 'provisioning', 'tests', 'docs')
+$present = @($relFiles | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf })   # getrackt, im Arbeitsbaum geloescht zaehlt nicht
+$areaCount = @{}
+foreach ($a in $Areas.Keys) { $areaCount[$a] = @($present -match $Areas[$a]).Count }
 
 . (Join-Path $PSScriptRoot 'lib\ordinal.ps1')   # Sort-Ordinal: gleiche Reihenfolge der Meldungen und der Datei auf jedem Rechner
 $FileDims  = @('lines', 'bytes', 'line_chars')
@@ -235,7 +246,12 @@ if ($Update) {
     $out.Add('{')
     foreach ($p in $budget.PSObject.Properties) {
         if ($p.Name -in 'rules', 'files', 'agents', 'stickies') { continue }
-        $out.Add('  "' + $p.Name + '": ' + (ConvertTo-JsonValue $p.Value) + ',')
+        $value = $p.Value
+        if ($p.Name -cmatch '^max_files_(\w+)$' -and $areaCount.ContainsKey($Matches[1])) {
+            $count = $areaCount[$Matches[1]]
+            if ($count -gt [int]$value) { $over.Add("$($Matches[1]): $count Datei(en), Hoechstzahl $value") } else { $value = $count }
+        }
+        $out.Add('  "' + $p.Name + '": ' + (ConvertTo-JsonValue $value) + ',')
     }
     $sections = [ordered]@{ rules = $ruleRows; files = $fileRows; agents = $agentRows; stickies = $stickyRows }
     $names = @($sections.Keys)
@@ -256,6 +272,22 @@ if ($Update) {
         exit 1
     }
     exit 0
+}
+
+# --- Zahl der Dateien ---
+# Mit -Root nur, wenn der Wegwerf-Baum Hoechstzahlen nennt; im echten Repo sind sie Pflicht.
+if (-not $PSBoundParameters.ContainsKey('Root') -or @($budget.PSObject.Properties.Name -like 'max_files_*').Count) {
+    foreach ($a in $Areas.Keys) {
+        $field = $budget.PSObject.Properties["max_files_$a"]
+        if (-not $field) { Fail "max_files_$a fehlt in size_budget.json -- heute $($areaCount[$a]) Datei(en)"; continue }
+        $max = [int]$field.Value; $count = $areaCount[$a]
+        if ($count -gt $max) { Fail "${a}: $count Datei(en), Hoechstzahl $max -- den Text oder Code in eine vorhandene Datei schreiben oder eine alte Datei ersetzen; anheben nur mit dem Ja des Owners bei GitHub" }
+        elseif ($count -lt $max) { Fail "max_files_${a}: $max, es sind nur noch $count -- senken mit .\scripts\size_lint.ps1 -Update" }
+    }
+    $known = @($ProductDirs) + @('scripts', '.claude', 'config', '.github')
+    foreach ($dir in (Sort-Ordinal @($present | Where-Object { $_.Contains('/') } | ForEach-Object { $_.Split('/')[0] } | Select-Object -Unique))) {
+        if ($known -cnotcontains $dir) { Fail "Ordner '$dir' ist neu -- vorhandenen Ordner nehmen; ein neuer Ordner oberster Ebene ist eine Owner-Entscheidung" }
+    }
 }
 
 # --- Dateien ---

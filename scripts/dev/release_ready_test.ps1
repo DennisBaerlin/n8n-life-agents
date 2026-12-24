@@ -26,7 +26,7 @@ $locale = New-Item2 'cccccccc33' 'feat/texte' @('packages/finance/locales/de.jso
 Write-Host '(1) Urteil'
 $r = Get-ReleaseReadiness @($app, $infra, $locale) $green $all 'v1.0.0'
 Assert 'Nutzer-Sichtbares mit Ja, gruen: bereit' ($r.Ready -and $r.Line.StartsWith('Release bereit: 2 ') -and $r.Line.Contains('feat/app, feat/texte') -and $r.Line.Contains('das Release vorschlagen') -and -not $r.Line.Contains('rc vorschlagen'))
-Assert 'Zeile: Vorher/Nachher des Gesamtstands auf derselben Karte' ($r.Line.Contains('dem Owner das Release vorschlagen, mit Vorher/Nachher des Gesamtstands auf derselben Karte (Skill /build-ui; ein rc nur bei bekanntem Live-Risiko, mit Begruendung).'))
+Assert 'Zeile: Vorher/Nachher des Gesamtstands auf derselben Karte' ($r.Line.Contains('dem Owner das Release vorschlagen, mit Vorher/Nachher des Gesamtstands auf derselben Karte (Skill /release; ein rc nur bei bekanntem Live-Risiko, mit Begruendung).'))
 Assert 'Umfang nennt keinen Unterbau' (-not $r.Line.Contains('feat/hooks'))
 $r = Get-ReleaseReadiness @($infra) $green $all 'v1.0.0'
 Assert 'Nur Unterbau: nie bereit' ((-not $r.Ready) -and ($r.Reasons -join ';').Contains('keine nutzer-sichtbare'))

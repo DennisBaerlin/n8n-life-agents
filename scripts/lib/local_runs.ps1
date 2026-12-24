@@ -64,7 +64,7 @@ function Assert-LocalFullRunAllowed {
     } else {
         $first = "Hier ist ein voller Prueflauf gestoppt ($What): Er braucht viel Speicher und laeuft deshalb auf GitHub, auf diesem Rechner nur bei offenem Owner-Fenster."
         $open = "Soll er doch hier laufen (etwa weil GitHub gestoert ist), oeffnet der Owner das Fenster im Terminal $where, danach startet die Session den Lauf neu:"
-        $rest = 'Fuer die Session: Ohne Fenster pusht die Leitung den Zweig und startet den Lauf auf GitHub (.\scripts\dev\workflow_run.ps1 -Workflow free-gates -Ref <branch>, ' +
+        $rest = 'Fuer die Session: Ohne Fenster pusht Claude den Zweig und startet den Lauf auf GitHub (.\scripts\dev\workflow_run.ps1 -Workflow free-gates -Ref <branch>, ' +
                 'fuer ci oder genericity derselbe Befehl). Erlaubt bleiben db_test.ps1 -Filter fuer die eigenen Dateien und die Commit-Haken.'
     }
     # Eine gesetzte LIFEAGENTS_LOCAL_FULL bewirkt nichts; die Meldung sagt es, damit niemand auf sie als Ausnahme baut.

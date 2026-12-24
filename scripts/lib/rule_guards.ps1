@@ -43,7 +43,9 @@ function Test-UiSurfacePath([string]$Path) {
 # in Woerter. Ein Befehl als Text fuer eine weitere Shell (pwsh -c "...", bash -lc '...', cmd /c "...", eval, iex) wird mit zerlegt.
 # Eine geschweifte Klammer trennt nur als Block-Anfang: HEAD@{1}, ${x}, x^{commit} und {} bleiben Teil ihres Worts.
 $script:GuardBlockStart = '(?<![@$^\w/.\-:{])\{(?!\})'
-$script:GuardTokens = '"[^"]*"|''[^'']*''|&&|\|\||[;|\n&()]|' + $script:GuardBlockStart + '|(?:(?!' + $script:GuardBlockStart + ')[^\s;|"''&()])+'
+# Klammer-Ersetzung $( ) mit beliebig tiefen Klammern; in doppelter Anfuehrung darf sie selbst Anfuehrungszeichen enthalten.
+$script:GuardSubst = '\$\((?<sub>(?>[^()]+|\((?<d>)|\)(?<-d>))*(?(d)(?!)))\)'
+$script:GuardTokens = '"(?>' + $script:GuardSubst + '|[^"])*"|''[^'']*''|&&|\|\||[;|\n&()]|' + $script:GuardBlockStart + '|(?:(?!' + $script:GuardBlockStart + ')[^\s;|"''&()])+'
 function Split-GuardCommand([string]$Command, [int]$Depth = 0) {
     $out = @(); $cur = @(); $prev = $null; $skipTarget = $false
     # Fortsetzungszeile (\ in bash, Backtick in PowerShell) und Umleitung auf einen anderen Kanal (2>&1) trennen keinen Befehl. Ein \ ohne
@@ -64,7 +66,7 @@ function Split-GuardCommand([string]$Command, [int]$Depth = 0) {
         }
         # Doppelte Anfuehrung fuehrt $( ) aus. Mit Heredoc darin ist der Inhalt Text (Commit-Nachricht), kein Befehl.
         if ($m.Value[0] -eq '"' -and $quoted -and $Depth -lt 2 -and $v -notmatch '<<') {
-            foreach ($sub in [regex]::Matches($v, '\$\(((?:[^()]|\([^()]*\))*)\)')) { foreach ($inner in (Split-GuardCommand $sub.Groups[1].Value ($Depth + 1))) { $out += , $inner } }
+            foreach ($sub in [regex]::Matches($v, $script:GuardSubst)) { foreach ($inner in (Split-GuardCommand $sub.Groups['sub'].Value ($Depth + 1))) { $out += , $inner } }
         }
         if ($quoted -and $Depth -lt 2 -and $prev -match '^(/c|-command|-[a-z]{0,3}c|eval|iex|Invoke-Expression)$') {
             foreach ($inner in (Split-GuardCommand $v ($Depth + 1))) { $out += , $inner }
@@ -213,6 +215,8 @@ function Get-BranchChange($Git, [string[]]$Names, [bool]$NoList, [scriptblock]$R
     $a = @(); $skipNext = $false
     foreach ($x in $Git.Args) { if ($skipNext) { $skipNext = $false } elseif ($x -cin $valued) { $skipNext = $true } else { $a += $x } }
     $pos = @($a | Where-Object { -not $_.StartsWith('-') })
+    # HEAD steht hier fuer die Ersetzung durch den aktuellen Zweig (Split-GuardCommand); nicht erkennbar zaehlt als Variable.
+    if ($Git.Sub -eq 'branch' -and $pos -ccontains 'HEAD') { $h = & $HeadOf; $pos = @($pos | ForEach-Object { if ($_ -cne 'HEAD') { $_ } elseif ($h) { $h.Name } else { '$' } }) }
     $opt = @($a | Where-Object { $_.StartsWith('-') })
     $has = { param($letters, $long) [bool]@($opt | Where-Object { $_ -cmatch "^-[a-zA-Z]*[$letters]" -or ($long -and (Test-LongFlag $_ $long)) }).Count }
     $hit = { param($refs) [bool]@($refs | Where-Object { $_ -and (Test-ProtectedName $Names $_) }).Count }
@@ -259,9 +263,10 @@ function Get-BranchChange($Git, [string[]]$Names, [bool]$NoList, [scriptblock]$R
 
 # Zweig nach einem checkout/switch fuer die folgenden Aufrufe desselben Befehls: @{ Name; Rev }, $false = nicht erkennbar (Variable),
 # $null = bleibt (Dateien, unbekannter Name).
-function Get-NextHead($Git, [scriptblock]$ResolveCommit, [scriptblock]$HeadOf) {
+function Get-NextHead($Git, [scriptblock]$ResolveCommit, [scriptblock]$HeadOf, [scriptblock]$CurrentBranch) {
     $a = @($Git.Args); if ($a -contains '--') { return $null }
-    $create = if ($Git.Sub -eq 'switch') { '^(-[cC]|--create|--force-create|--orphan)$' } else { '^(-[bB]|--orphan)$' }
+    $dir = if ($Git.WorkDir) { $Git.WorkDir } else { '' }
+    $create = if ($Git.Sub -eq 'switch') { '^(-[a-zA-Z]*[cC]|--create|--force-create|--orphan)$' } else { '^(-[a-zA-Z]*[bB]|--orphan)$' }
     $new = $null; $pos = @()
     for ($i = 0; $i -lt $a.Count; $i++) {
         if ($a[$i] -cmatch $create -and $i + 1 -lt $a.Count) { $new = $a[++$i] }
@@ -274,12 +279,13 @@ function Get-NextHead($Git, [scriptblock]$ResolveCommit, [scriptblock]$HeadOf) {
         $h = & $HeadOf
         if ($h) { return @{ Name = $new; Rev = $h.Rev } } else { return $false }
     }
-    if ($pos.Count -ne 1 -or -not (& $ResolveCommit $pos[0] $(if ($Git.WorkDir) { $Git.WorkDir } else { '' }))) { return $null }
-    return @{ Name = $(if (@($a | Where-Object { $_ -in @('-d', '--detach') }).Count) { '' } else { $pos[0] }); Rev = $pos[0] }
+    if ($pos.Count -ne 1 -or -not (& $ResolveCommit $pos[0] $dir)) { return $null }
+    $name = if (@($a | Where-Object { $_ -in @('-d', '--detach') }).Count) { '' } elseif ($pos[0] -eq '@{-1}') { [string](& $CurrentBranch $dir '@{-1}') } else { $pos[0] }
+    return @{ Name = $name; Rev = $pos[0] }
 }
 
 # Geschuetzte Zweige (R15). $List: Ergebnis von Read-GuardList, $null = keine lesbare Liste. $ResolveDir wie in Get-GitCalls;
-# $CurrentBranch { param($dir) -> Name }; $ResolveCommit { param($rev, $dir) -> Hash oder $null }; $Shares { param($hash, $dir, $remote) -> bool }.
+# $CurrentBranch { param($dir, $rev = HEAD) -> Name }; $ResolveCommit { param($rev, $dir) -> Hash oder $null }; $Shares { param($hash, $dir, $remote) -> bool }.
 function Test-ProtectedBranchRule([string]$Command, $List, [scriptblock]$ResolveDir, [scriptblock]$ResolveCommit, [scriptblock]$CurrentBranch, [scriptblock]$Shares) {
     $noList = $null -eq $List
     $names = @(if (-not $noList) { $List.Names })
@@ -287,7 +293,7 @@ function Test-ProtectedBranchRule([string]$Command, $List, [scriptblock]$Resolve
     $parts = Split-GuardCommand $Command
     # Der Name irgendwo im selben Befehl zaehlt beim Hochladen mit: "git checkout <zweig>; git push" laedt ihn hoch, ohne ihn dort zu nennen.
     $mentioned = [bool]@(foreach ($p in $parts) { foreach ($w in $p) { foreach ($x in ($w -split ':')) { if (Test-ProtectedName $names $x) { $x } } } }).Count
-    $heads = @{}
+    $heads = @{}; $mixed = @()
     foreach ($g in (Get-GitCalls $Command $ResolveDir)) {
         $dir = if ($g.WorkDir) { $g.WorkDir } else { '' }
         $headOf = {
@@ -296,14 +302,21 @@ function Test-ProtectedBranchRule([string]$Command, $List, [scriptblock]$Resolve
         if ($g.Sub -ne 'push') {
             $change = Get-BranchChange $g $names $noList $ResolveCommit $headOf
             if ($change) { return (Get-ProtectedBranchText $change) }
-            if ($g.Sub -in @('checkout', 'switch') -and $g.WorkDir -ne $false) { $next = Get-NextHead $g $ResolveCommit $headOf; if ($null -ne $next) { $heads[$dir] = $next } }
+            if ($g.Sub -in @('checkout', 'switch') -and $g.WorkDir -ne $false) { $next = Get-NextHead $g $ResolveCommit $headOf $CurrentBranch; if ($null -ne $next) { $heads[$dir] = $next } }
+            # Was derselbe Befehl vor dem Hochladen in einen Zweig holt, steht beim Pruefen noch nicht darin.
+            $refs = @($g.Args | Where-Object { -not $_.StartsWith('-') })
+            if ($g.Sub -in @('merge', 'reset') -or ($g.Sub -eq 'branch' -and $refs.Count -eq 2 -and -not @($g.Args | Where-Object { $_ -cmatch '^-[dDmM]|^--(d|mo)' }).Count)) {
+                $mixed += @($refs | ForEach-Object { & $ResolveCommit $_ $dir } | Where-Object { $_ })
+            }
             continue
         }
         if ($noList) { return (Get-ProtectedBranchText 'nolist') }
         $push = Get-PushSpecs $g
         if ($push.Delete -and -not $push.Specs.Count) { return (Get-ProtectedBranchText 'unnamed') }
+        if (-not $push.Delete -and @($mixed | Where-Object { & $Shares $_ $dir $push.Remote }).Count) { return (Get-ProtectedBranchText 'share') }
         foreach ($s in $push.Specs) {
             if (-not $s.Src -and $s.Dst) {
+                if ($s.Dst -ceq 'HEAD') { $h = & $headOf; $s.Dst = if ($h) { $h.Name } else { '$' } }
                 if (Test-ProtectedName $names $s.Dst) { return (Get-ProtectedBranchText 'delete') }
                 if ($s.Dst -match '[$*?%`\[{]') { return (Get-ProtectedBranchText 'unnamed') }
                 continue
@@ -395,7 +408,7 @@ function Invoke-RuleGuards([string]$Command, [string]$RepoDir, [string]$SessionI
     }.GetNewClosure()
     $resolve = { param($rev, $dir) $h = & $git @('rev-parse', '--verify', '--quiet', "$rev^{commit}") $dir; if ($h) { ([string]$h).Trim() } }.GetNewClosure()
     $isTag = { param($name) [bool](& $git @('rev-parse', '--verify', '--quiet', "refs/tags/$name")) }.GetNewClosure()
-    $branch = { param($dir) $b = & $git @('rev-parse', '--abbrev-ref', 'HEAD') $dir; if ($b) { ([string]$b).Trim() } }.GetNewClosure()
+    $branch = { param($dir, $rev = 'HEAD') $b = & $git @('rev-parse', '--abbrev-ref', $rev) $dir; if ($b) { ([string]$b).Trim() } }.GetNewClosure()
     # Anfrage-Daten ueber die App (Get-PullRequestInfo, github_runs.ps1): Funktion als Verweis wie $tov unten (im Closure sind die
     # Funktionen dieser Datei nicht sichtbar). Fehlt sie oder scheitert der Abruf, bleibt $null und die Sperre sagt "nicht pruefbar".
     $gpi = ${function:Get-PullRequestInfo}

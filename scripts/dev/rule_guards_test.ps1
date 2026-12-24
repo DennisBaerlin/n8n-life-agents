@@ -165,6 +165,7 @@ $sshForms = [ordered]@{
     'grosse Buchstaben'         = 'ssh root@PVE.example.test'
     'Ersetzung $( )'            = 'out=$(ssh root@192.0.2.10 uptime)'
     'Ersetzung in Anfuehrung'   = 'out="$(ssh root@192.0.2.10 uptime)"'
+    'Anfuehrung in Anfuehrung'  = 'out="$(ssh root@192.0.2.10 "pct list")"'
     'Klammer'                   ='(ssh root@192.0.2.10 uptime)'
     'Block in PowerShell'       = '1..2 | ForEach-Object {ssh root@192.0.2.10 uptime}'
     'bash -lc'                  = 'bash -lc "ssh root@192.0.2.10 uptime"'
@@ -332,6 +333,9 @@ try {
         @($share, "cd '$wtG'; git checkout -b feat/neu; git push origin feat/neu"), @($share, 'git checkout feat/abgeleitet && git push'), @($share, 'git switch feat/abgeleitet; git push -u origin HEAD'),
         @($del, 'git checkout feat/geheim; git reset --hard main'), @($del, 'git checkout feat/geheim && git rebase main'), @($del, 'git switch feat/geheim; git branch -m feat/neu'),
         @($del, 'git rebase --onto main basis feat/geheim'), @($del, "cd '$wtG'; git rebase --onto main basis"), @($del, 'git update-ref -m grund refs/heads/feat/geheim main'),
+        @($del, "cd '$wtG'; git branch -m `"`$(git branch --show-current)`" feat/neu"), @($del, "cd '$wtG'; git push origin --delete `$(git branch --show-current)"), @($del, "x=`"`$(git -C `"$sb5`" branch -D feat/geheim)`""),
+        @($unnamed, 'cd $ordner; git push origin --delete $(git branch --show-current)'), @($share, 'git checkout -qb feat/neu feat/abgeleitet; git push'),
+        @($share, 'git merge feat/abgeleitet && git push'), @($share, 'git reset --hard feat/abgeleitet; git push'), @($share, 'git branch feat/neu feat/abgeleitet; git push origin feat/neu'),
         @('PUSH-SPERRE', 'git push --branches origin'), @($up, "Set-Location C:\repo\`ngit push origin feat/geheim")
     )
     foreach ($b in $blocked2) { Blocks "gesperrt: $($b[1])" (Guard $b[1]) $b[0] }
@@ -339,7 +343,9 @@ try {
         'git branch -D feat/arbeit 2>$null', 'git push origin --delete feat/arbeit 2>$null', 'git push origin --delete feat/arbeit *> $null', "cd '$sb5' 2>/dev/null && git push", 'git push origin feat/arbeit > log.txt 2>&1',
         'git push -u origin $(git branch --show-current)', 'git checkout -b feat/neu && git push -u origin feat/neu', 'git checkout -- basis.txt; git push', 'git checkout basis.txt; git push',
         "cd '$wtG'; git checkout feat/arbeit; git reset --hard main", "cd '$wtG'; git checkout -b feat/neu; git reset --hard main", 'git branch --sort -committerdate', 'git branch -a --sort -creatordate',
-        "git commit -m `"`$(cat <<'EOF'`nfix: git push origin `$b and git branch -D `$b`nEOF`n)`"", 'git push sicherung feat/arbeit', 'git rebase --onto main basis feat/arbeit'
+        "git commit -m `"`$(cat <<'EOF'`nfix: git push origin `$b and git branch -D `$b`nEOF`n)`"", 'git push sicherung feat/arbeit', 'git rebase --onto main basis feat/arbeit',
+        "git commit -m `"`$(cat <<'EOF'`nfix: `"git push origin `$b`" (Text)`nEOF`n)`"", "cd '$wtG'; git checkout -qb feat/neu; git reset --hard main", 'git merge main && git push', 'git branch -D feat/abgeleitet; git push',
+        'git branch -m "$(git branch --show-current)" feat/neu', 'git push origin --delete $(git branch --show-current)'
     )
     foreach ($f in $free2) { Passes "frei: $f" (Guard $f) }
     Blocks 'main weiter nur mit Vermerk (R12b)' (Guard 'git push origin main') 'PUSH-SPERRE'
@@ -352,6 +358,8 @@ try {
     Invoke-SandboxGit @('update-ref', 'refs/remotes/sicherung/feat/oben', $gHash)
     Blocks 'nur in einem anderen Remote: gesperrt' (Guard 'git push origin feat/abgeleitet') $share
     Passes 'schon auf dem Ziel-Remote: frei' (Guard 'git push sicherung feat/abgeleitet')
+    Set-List 'protected-branches.txt' "feat/geheim-2 | erfunden`n"   # zuletzt vor feat/arbeit ausgecheckt
+    Blocks 'zurueck zum vorigen Zweig, dann umschreiben: gesperrt' (Guard 'git checkout -; git reset --hard main') $del
     Set-List 'protected-branches.txt' "feat/nur-name | erfunden`n"
     Passes 'geschuetzter Zweig gibt es hier nicht: andere frei' (Guard 'git push origin feat/arbeit')
 } finally {

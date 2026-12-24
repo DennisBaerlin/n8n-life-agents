@@ -1760,6 +1760,8 @@ fail=0" "$(dt_run 390 frei 40)"
 eq D.tick-steht-seit-update-rot 'fail=1' "$(dt_run 1100 frei 720 | tail -n1)"
 eq D.tick-neustart-schleife-rot 'fail=1' "$(docker() { date -u +%Y-%m-%dT%H:%M:%SZ; }; dt_run 1100 frei 720 | tail -n1)"
 eq D.tick-steht-nach-durchlauf-seit-update-rot 'fail=1' "$(dt_run 360 frei 480 | tail -n1)"
+# `lifeagents reconfigure` schreibt VERSION auch neu: eine seit gestern stehende Schleife bleibt trotzdem rot.
+eq D.tick-steht-lange-trotz-frischer-version-rot 'fail=1' "$(dt_run 90000 frei 40 | tail -n1)"
 dts 11 200 'bash /usr/local/bin/lifeagents update --run-requested'
 eq D.tick-haenger-trotz-frischem-update-rot 'fail=1' "$(dt_run 900 belegt 40 | tail -n1)"
 rm -rf "$W/dtproc"; mkdir -p "$W/dtproc"

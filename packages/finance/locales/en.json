@@ -1056,6 +1056,7 @@
   "finance.note.statement_combined_extra": "“{main}” and “{extra}” came together in one payment of {total} (planned: {main_due} and {extra_due}). “{main}” is set as planned, the rest is “{extra}”. If that is wrong, tap “Adjust”.",
   "finance.note.statement_combined_split": "“{main}” and “{extra}” are together in one payment of {total} (planned: {main_due} and {extra_due}). If that is wrong, tap “Adjust”.",
   "finance.note.statement_combined_guess": "I did not know the sender of “{extra}” yet. When you book, I will remember it.",
+  "finance.note.statement_named": "I recognised “{name}” (planned: {due}) by the name in the booking text and the date. The amount differs from the plan. If that is wrong, tap “Adjust”.",
   "finance.label.statement_matched": "Ticked off",
   "finance.tpl.statement_matched_row": "{name}: {amount} on {date}",
   "finance.tpl.asset_class_set": "{name} ({depot}) → {to}",

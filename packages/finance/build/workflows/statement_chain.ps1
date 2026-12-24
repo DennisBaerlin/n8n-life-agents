@@ -112,6 +112,8 @@ function New-StatementGateChain {
         ,@('difference_before_period', "={{ $A.drift_amount }}", 'number')
         ,@('skipped_payments', "={{ $A.skipped_occurrences }}", 'number')
         ,@('plan_adjusted', "={{ $A.plan_adjusted || [] }}", 'array')
+        # Einnahme zum ersten Mal anders als geplant: Angebot fuer den neuen Planbetrag (fn_statement_plan_change)
+        ,@('plan_suggestions', "={{ $P.plan_suggestions || [] }}", 'array')
         ,@('savings_plan_estimated', "={{ $A.savings_plan_estimated || [] }}", 'array')
         ,@('unknown_direct_debits', "={{ $A.unknown_mandates || [] }}", 'array')
         ,@('balance_after', "={{ $A.balance_after }}", 'number')

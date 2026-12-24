@@ -355,6 +355,117 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- Plan-Anpassung und Angebot: ein Auszug bleibt buchbar, wenn die naechste Zahlung schon erledigt ist oder die Kette endet.
+BEGIN;
+CREATE FUNCTION pg_temp.month(n int) RETURNS date LANGUAGE sql AS $$ SELECT (date_trunc('month', CURRENT_DATE - 150) + make_interval(months => n))::date $$;
+-- Konto mit einer Zahlung am 10. (Vorgabe: 85 Ausgabe); p_booked = gebuchte Betraege der Monate -1, -2, ... davor
+CREATE FUNCTION pg_temp.setup(p_tag text, p_booked numeric[], p_valid_to date DEFAULT NULL, p_amount numeric DEFAULT -85) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE a int; r int; v jsonb;
+BEGIN
+  a := (finance.fn_create_account(jsonb_build_object('name', '__t_pc_' || p_tag || '__', 'account_type', 'cash', 'currency', 'EUR',
+          'opening_balance', 1000, 'opening_balance_date', (pg_temp.month(-6))::text))->>'account_id')::int;
+  r := finance.fn_add_recurring_payment(a, p_amount, 'Stadtwerke ' || p_tag, 1::smallint, 'month'::finance.schedule_unit, 10::smallint,
+         pg_temp.month(-4) + 9, pg_temp.month(-4) + 9, p_valid_to, NULL, NULL);
+  INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source) VALUES (r, 'counterparty_iban', 'DE78000000000000000020', 'user');
+  FOR i IN 1 .. cardinality(p_booked) LOOP
+    v := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', r, 'due_date', pg_temp.month(-i) + 9, 'amount', p_booked[i]));
+    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP %: %', p_tag, v; END IF;
+  END LOOP;
+  RETURN r;
+END $$;
+-- Auszug ueber p_months Monate ab Monat 0 mit den Betraegen p_amts am 10.
+CREATE FUNCTION pg_temp.stmt(p_tag text, p_amts numeric[]) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('account_name', '__t_pc_' || p_tag || '__', 'currency', 'EUR', 'period_start', pg_temp.month(0),
+    'period_end', pg_temp.month(cardinality(p_amts)) - 1, 'opening_balance', 700, 'closing_balance', 700 - (SELECT sum(x) FROM unnest(p_amts) x),
+    'lines', (SELECT jsonb_agg(jsonb_build_object('date', pg_temp.month(n::int - 1) + 9, 'amount', -x, 'counterparty', 'Versorger',
+                'counterparty_iban', 'DE78000000000000000020', 'purpose', 'Abschlag') ORDER BY n) FROM unnest(p_amts) WITH ORDINALITY u(x, n))) $$;
+CREATE FUNCTION pg_temp.run(p_stmt jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_prep jsonb; v_app jsonb;
+BEGIN
+  v_prep := finance.fn_statement_prepare(p_stmt);
+  v_app := finance.fn_apply_bank_statement(p_stmt || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
+  IF (v_app->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [Auszug nicht buchbar]: % / %', v_app, v_prep; END IF;
+  RETURN v_prep;
+END $$;
+DO $$
+DECLARE r int; v jsonb;
+BEGIN
+  -- (PC1) die naechste Zahlung ist schon mit dem neuen Betrag gebucht: die Anpassung gilt danach
+  r := pg_temp.setup('A', ARRAY[92, 85]);
+  v := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', r, 'due_date', pg_temp.month(1) + 9, 'amount', 92));
+  v := pg_temp.run(pg_temp.stmt('A', ARRAY[92]));
+  IF jsonb_array_length(v->'plan_adjustments') <> 1 OR (v->'plan_adjustments'->0->>'eff_from')::date <> pg_temp.month(1) + 10
+     OR (SELECT amount FROM finance.recurring_payments WHERE id = finance.fn_recurring_lineage_head(r)) <> -92 THEN
+    RAISE EXCEPTION 'FAIL [PC1 naechste schon gebucht]: %', v->'plan_adjustments'; END IF;
+  -- (PC2) die naechste Zahlung ist mit dem alten Betrag gebucht: keine Anpassung
+  r := pg_temp.setup('B', ARRAY[92, 85]);
+  v := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', r, 'due_date', pg_temp.month(1) + 9, 'amount', 85));
+  v := pg_temp.run(pg_temp.stmt('B', ARRAY[92]));
+  IF v->'plan_adjustments' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [PC2 naechste mit altem Betrag]: %', v->'plan_adjustments'; END IF;
+  -- (PC3) die naechste Zahlung ist uebersprungen
+  r := pg_temp.setup('C', ARRAY[92, 85]);
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (r, pg_temp.month(1) + 9);
+  v := pg_temp.run(pg_temp.stmt('C', ARRAY[92]));
+  IF (v->'plan_adjustments'->0->>'eff_from')::date IS DISTINCT FROM pg_temp.month(1) + 10 THEN RAISE EXCEPTION 'FAIL [PC3 uebersprungen]: %', v->'plan_adjustments'; END IF;
+  -- (PC4) letzte Zahlung der Kette: nichts mehr anzupassen
+  r := pg_temp.setup('D', ARRAY[92, 85], pg_temp.month(0) + 10);
+  v := pg_temp.run(pg_temp.stmt('D', ARRAY[92]));
+  IF v->'plan_adjustments' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [PC4 Kettenende]: %', v->'plan_adjustments'; END IF;
+  -- (PC5) derselbe Auszug zeigt danach wieder den alten Betrag
+  r := pg_temp.setup('E', ARRAY[92, 85]);
+  v := pg_temp.run(pg_temp.stmt('E', ARRAY[92, 85]));
+  IF v->'plan_adjustments' <> '[]'::jsonb OR v->'plan_suggestions' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [PC5 wieder alter Betrag]: %', v; END IF;
+  RAISE NOTICE 'PASS [PC1-PC5 Auszug bleibt buchbar]';
+
+  -- (PC6) teurere Ausgabe zum ersten Mal: kein Angebot hier, das fragt remind_price_up
+  r := pg_temp.setup('F', ARRAY[85, 85]);
+  v := pg_temp.run(pg_temp.stmt('F', ARRAY[92]));
+  IF v->'plan_adjustments' <> '[]'::jsonb OR v->'plan_suggestions' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [PC6 Ausgabe]: %', v; END IF;
+  -- (PC7) Einnahme bisher immer 2400, jetzt 2550: ein Angebot ab dem naechsten Termin
+  r := pg_temp.setup('G', ARRAY[2400, 2400], NULL, 2400);
+  v := pg_temp.run(pg_temp.stmt('G', ARRAY[-2550]));
+  IF v->'plan_adjustments' <> '[]'::jsonb OR jsonb_array_length(v->'plan_suggestions') <> 1
+     OR (v->'plan_suggestions'->0->>'amount')::numeric <> 2550 OR (v->'plan_suggestions'->0->>'planned')::numeric <> 2400
+     OR (v->'plan_suggestions'->0->>'from_date')::date <> pg_temp.month(1) + 9 OR v->'plan_suggestions'->0->>'next_step' NOT LIKE '%tool_set_recurring_payment with valid_from = from_date%' THEN
+    RAISE EXCEPTION 'FAIL [PC7 Angebot Einnahme]: %', v; END IF;
+  -- (PC8) schwankend, nur eine Vorbuchung oder unter der Schwelle: kein Angebot
+  r := pg_temp.setup('H', ARRAY[2470, 2400], NULL, 2400);
+  v := pg_temp.run(pg_temp.stmt('H', ARRAY[-2550]));
+  IF v->'plan_suggestions' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [PC8 schwankend]: %', v->'plan_suggestions'; END IF;
+  r := pg_temp.setup('I', ARRAY[2400], NULL, 2400);
+  v := pg_temp.run(pg_temp.stmt('I', ARRAY[-2550]));
+  IF v->'plan_suggestions' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [PC8b eine Vorbuchung]: %', v->'plan_suggestions'; END IF;
+  r := pg_temp.setup('J', ARRAY[2400, 2400], NULL, 2400);
+  v := pg_temp.run(pg_temp.stmt('J', ARRAY[-2410]));
+  IF v->'plan_suggestions' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [PC8c kleine Abweichung]: %', v->'plan_suggestions'; END IF;
+  -- (PC9) der neue Betrag kam nicht zweimal hintereinander (dazwischen der Planbetrag im selben Auszug)
+  r := pg_temp.setup('K', ARRAY[92, 85]);
+  v := pg_temp.run(pg_temp.stmt('K', ARRAY[85, 92]));
+  IF v->'plan_adjustments' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [PC9 dazwischen Planbetrag]: %', v->'plan_adjustments'; END IF;
+  -- (PC10) nach dem neuen Betrag fehlt eine Zahlung: die Anpassung gilt erst nach dem uebersprungenen Termin
+  r := pg_temp.setup('L', ARRAY[92, 85]);
+  v := pg_temp.run(pg_temp.stmt('L', ARRAY[92]) || jsonb_build_object('period_end', pg_temp.month(2) - 1));
+  IF (v->'plan_adjustments'->0->>'eff_from')::date IS DISTINCT FROM pg_temp.month(1) + 10 THEN RAISE EXCEPTION 'FAIL [PC10 naechste fehlt]: %', v; END IF;
+  -- (PC11) zweimal 95 und danach eine Zahlung, die mit einer zweiten aufgeteilt wird (85 + 30): buchbar, keine Anpassung
+  r := pg_temp.setup('M', ARRAY[95, 85]);
+  r := finance.fn_add_recurring_payment((SELECT account_id FROM finance.recurring_payments WHERE id = r), -30, 'Stellplatz M', 1::smallint,
+         'month'::finance.schedule_unit, 10::smallint, pg_temp.month(1) + 9, pg_temp.month(1) + 9, NULL, NULL, NULL);
+  INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source) VALUES (r, 'counterparty_iban', 'DE78000000000000000020', 'user');
+  v := pg_temp.run(pg_temp.stmt('M', ARRAY[95, 115]));
+  IF v->'plan_adjustments' <> '[]'::jsonb OR (v->>'matched_count')::int <> 3 THEN RAISE EXCEPTION 'FAIL [PC11 danach aufgeteilt]: %', v; END IF;
+  -- (PC12) Auszug ohne gedruckte IBAN, am Namen erkannt: gebucht, die Karte sagt woran, kein Absender gelernt
+  r := pg_temp.setup('N', ARRAY[]::numeric[]);
+  DELETE FROM finance.recurring_payment_keys WHERE recurring_payment_id = r;
+  v := pg_temp.stmt('N', ARRAY[100]);
+  v := pg_temp.run(jsonb_set(v, '{lines,0,counterparty}', '"Stadtwerke Musterstadt"') #- '{lines,0,counterparty_iban}');
+  IF v->'matched'->0->>'stage' IS DISTINCT FROM 'F' OR v->'learn' <> '[]'::jsonb
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'card_lines') l WHERE l->>'value' = 'finance.note.statement_named')
+     OR (SELECT amount FROM finance.transactions WHERE recurring_payment_id = r) IS DISTINCT FROM -100 THEN
+    RAISE EXCEPTION 'FAIL [PC12 am Namen erkannt]: %', v; END IF;
+  RAISE NOTICE 'PASS [PC6-PC12 Angebot neuer Planbetrag]';
+END $$;
+ROLLBACK;
+
 -- Beitrag einer Versicherung bzw. Vorsorge aendert sich: beim 2. gleichen Ist-Betrag wird die besessene Kette wie ein
 -- einfacher Dauerauftrag angepasst (der Beitrag steht nur an der Kette; der Split haengt den Besitzer um). Sonst rechnete
 -- die Monatsrechnung dauerhaft mit dem alten Beitrag.

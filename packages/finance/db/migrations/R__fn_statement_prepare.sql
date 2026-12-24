@@ -18,8 +18,8 @@
 --        sonst pending = Rest), Kredit -> fn_get_loan_payment_split muss ok sein, Transfer -> Gegenkonto darf am
 --        Zeilendatum nicht abgeglichen sein (sonst blocked = Rest), Plan-Anpassung nur fuer einfache Dauerauftraege
 --        und Beitraege von Versicherung/Vorsorge (ohne Kredit/Sparplan/Sparziel, nicht aus Stufe C, nur am Kopf der
---        Kette = keine geplante kuenftige Aenderung) beim 2. gleichen Ist-Betrag (eff_from = Faelligkeit+1), hoechstens
---        einmal je Kette (spaeteste Faelligkeit; Vorgaenger auch aus diesem Auszug); die Kartenzeile nennt bisher -> neu.
+--        Kette = keine geplante kuenftige Aenderung) beim 2. gleichen Ist-Betrag bzw. Angebot bei der
+--        1. abweichenden Einnahme (fn_statement_plan_change); die Kartenzeile nennt bisher -> neu.
 --        Zins mit anderem Betrag (matched.interest_deviation) steht unter "Anderer Betrag als geplant".
 --     4. missing = alle offenen Vorkommen mit Faelligkeit <= period_end-10 ohne Zeile = exakt das, was der Abgleich
 --        ueberspringt (auch vor dem Zeitraum oder aus einer Luecke; juengere bleiben offen — eine Abbuchung am 30. kann
@@ -36,7 +36,7 @@
 --   manifest.json, in Kontowaehrung zum period_end; ohne Kurs NULL und oneoff_out 0).
 --   RUECKGABE (je Kontoname ein Anzeigename *label, Kandidaten {id, name, label}; Karte/reason nur er, nie im fingerprint): {ok:true, account_id, account_name, account_label, currency, period_start, period_end, opening_balance, closing_balance,
 --   cut, stmt_at_cut, drift, gap, matched[], already_booked[], blocked[], savings_plan_pending[], missing[],
---   unknown_mandates[], plan_adjustments[], learn[], learned_account_number, line_count, matched_count, unmatched_out,
+--   unknown_mandates[], plan_adjustments[], plan_suggestions[] (nicht auf der Karte), learn[], learned_account_number, line_count, matched_count, unmatched_out,
 --   unmatched_in, oneoff_out, oneoff_threshold, lump, pending_settled, export_gap, card_lines[], fingerprint}
 --   plus moved_legs, learned_accounts, iban_ambiguous, rest_other, rest_unexplained, rest_kind, difference_candidates,
 --   interest_correction, interest_lines, interest_booked, interest_skips, legacy_returns, legacy_return_label,
@@ -152,7 +152,7 @@ DECLARE
     v_split    JSONB;
     v_loan     finance.loans%ROWTYPE;
     v_other    INT;
-    v_last_amt NUMERIC;
+    v_change   JSONB;      -- fn_statement_plan_change
     v_to_book  JSONB := '[]'::jsonb;
     v_booked   JSONB := '[]'::jsonb;
     v_blocked  JSONB := '[]'::jsonb;
@@ -983,29 +983,6 @@ BEGIN
         END LOOP;
     END IF;
 
-    -- Plan-Anpassung beim 2. gleichen Ist-Betrag: Vorgaenger = juengere Buchung der Kette oder ein frueheres Vorkommen
-    -- derselben Kette in diesem Auszug. Je Kette hoechstens eine Anpassung (die spaeteste Faelligkeit): sonst laege eine
-    -- in diesem Auszug gebuchte Faelligkeit hinter eff_from und fn_split_recurring_payment lehnte ab.
-    FOR v_m IN SELECT e FROM jsonb_array_elements(v_to_book) e WHERE e ? 'adjust_head'
-               ORDER BY (e->>'due_date')::date DESC LOOP
-        CONTINUE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_adjust) a WHERE (a->>'head')::int = (v_m->>'adjust_head')::int);
-        SELECT x.amt INTO v_last_amt FROM (
-            SELECT t.amount AS amt, t.recurring_due_date AS due FROM finance.transactions t
-            WHERE t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage((v_m->>'recurring_payment_id')::int))
-              AND t.recurring_due_date < (v_m->>'due_date')::date
-            UNION ALL
-            SELECT (b->>'amount')::numeric, (b->>'due_date')::date FROM jsonb_array_elements(v_to_book) b
-            WHERE (b->>'adjust_head')::int = (v_m->>'adjust_head')::int AND (b->>'due_date')::date < (v_m->>'due_date')::date
-        ) x ORDER BY x.due DESC LIMIT 1;
-        IF v_last_amt = (v_m->>'amount')::numeric THEN
-            v_adjust := v_adjust || jsonb_build_object('head', (v_m->>'adjust_head')::int,
-                'recurring_payment_id', (v_m->>'recurring_payment_id')::int,
-                'name', v_m->>'name', 'eff_from', ((v_m->>'due_date')::date + 1),
-                'amount', (v_m->>'amount')::numeric, 'planned', (v_m->>'expected')::numeric);
-        END IF;
-        v_last_amt := NULL;
-    END LOOP;
-
     -- Schon gebuchte Zahlung mit Buchungsdatum nach dem Auszugsende (z. B. am 02.10. bestaetigt, laut Auszug am 30.09.
     -- abgegangen): apply verschiebt sie auf das Zeilendatum; hier zaehlt sie schon zum Stand am period_end, sonst landete
     -- sie zusaetzlich im Rest (doppelt). fn_statement_match liefert nur verschiebbare (kein Bein-Konto abgeglichen).
@@ -1069,6 +1046,8 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_to_book || v_blocked || v_pending) b
                       WHERE (b->>'recurring_payment_id')::int = o.recurring_payment_id
                         AND (b->>'due_date')::date = o.due_date);
+    v_change := finance.fn_statement_plan_change(v_to_book, v_missing, v_acct.currency);
+    v_adjust := v_change->'adjustments';
 
     SELECT COALESCE(jsonb_agg(jsonb_build_object('name', COALESCE(NULLIF(o.l->>'counterparty', ''), o.l->>'purpose'),
                'amount', round((o.l->>'amount')::numeric, 2), 'date', (o.l->>'date')::date) ORDER BY o.ord), '[]'::jsonb)
@@ -1188,7 +1167,7 @@ BEGIN
                                   'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                                   'date', core.fn_ui_date((m->>'line_date')::date))) END)
                   ORDER BY (m->>'line_date')::date, m->>'name') FROM jsonb_array_elements(v_to_book) m)
-            || finance.fn_statement_combined_notes(v_to_book, v_acct.currency);
+            || finance.fn_statement_match_notes(v_to_book, v_acct.currency);
     END IF;
     IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_to_book) m
                WHERE m->>'kind' <> 'savings_plan' AND abs((m->>'amount')::numeric - (m->>'expected')::numeric) > 0.005) THEN
@@ -1466,7 +1445,7 @@ BEGIN
         'cut', v_cut, 'stmt_at_cut', v_stmt_cut, 'drift', v_drift, 'gap', v_gap,
         'matched', v_to_book, 'already_booked', v_booked, 'blocked', v_blocked, 'savings_plan_pending', v_pending,
         'moved_legs', v_moved,
-        'missing', v_missing, 'unknown_mandates', v_unknown, 'plan_adjustments', v_adjust, 'learn', v_learn,
+        'missing', v_missing, 'unknown_mandates', v_unknown, 'plan_adjustments', v_adjust, 'plan_suggestions', v_change->'suggestions', 'learn', v_learn,
         'learned_account_number', v_learn_no,
         'learned_accounts', v_learn_accts, 'iban_ambiguous', v_learn_amb,
         'line_count', jsonb_array_length(v_lines),

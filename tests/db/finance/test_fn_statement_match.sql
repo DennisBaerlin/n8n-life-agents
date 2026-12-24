@@ -533,6 +533,80 @@ BEGIN
 END $$;
 ROLLBACK;
 
+-- Stufe F: geaenderter Betrag ohne bekannten Absender, erkannt am Namen im Buchungstext und am Termin; nur eindeutig.
+BEGIN;
+CREATE FUNCTION pg_temp.tx(p_d text, p_amt numeric, p_text text, p_iban text DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_strip_nulls(jsonb_build_object('date', p_d, 'amount', p_amt, 'counterparty', p_text, 'counterparty_iban', p_iban, 'purpose', 'Abbuchung')) $$;
+CREATE FUNCTION pg_temp.hit(p_m jsonb, p_rp int) RETURNS numeric LANGUAGE sql AS $$
+  SELECT sum((x->>'amount')::numeric) FROM jsonb_array_elements(p_m->'matched') x WHERE (x->>'recurring_payment_id')::int = p_rp $$;
+DO $$
+DECLARE
+  c CONSTANT date := DATE '2026-10-31';
+  e CONSTANT date := DATE '2026-11-30';
+  a int; g int; m jsonb;
+BEGIN
+  a := (finance.fn_create_account('{"name":"__smk_giro__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  g := finance.fn_add_recurring_payment(a, -40, 'Beitrag Turnverein', 1::smallint, 'month'::finance.schedule_unit, 10::smallint,
+         DATE '2026-01-10', DATE '2026-01-10', NULL, NULL, NULL);
+  -- (N1) 47,20 statt 40 (18 % mehr), Name im Text, drei Tage nach dem Termin
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-13', -47.20, 'TURNVEREIN Muster eV', 'DE78000000000000000020')));
+  IF pg_temp.hit(m, g) IS DISTINCT FROM -47.20 OR m->'matched'->0->>'stage' IS DISTINCT FROM 'F' OR (m->'matched'->0->>'expected')::numeric IS DISTINCT FROM -40
+     OR m->'matched'->0->>'learn_iban' IS NOT NULL OR (m->>'unmatched_out')::numeric <> 0 THEN
+    RAISE EXCEPTION 'FAIL [N1 Name und Termin]: %', m; END IF;
+  -- (N2) Grenzen: 30 % ja, darueber nein; ausserhalb des Termins nein; nur ein Allerweltswort nein; Wortmitte nein; Eingang nein
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-10', -52, 'Turnverein')));
+  IF pg_temp.hit(m, g) IS DISTINCT FROM -52 THEN RAISE EXCEPTION 'FAIL [N2 30 Prozent]: %', m; END IF;
+  FOR m IN SELECT finance.fn_statement_match(a, c, e, jsonb_build_array(l)) FROM (VALUES
+      (pg_temp.tx('2026-11-10', -52.01, 'Turnverein')), (pg_temp.tx('2026-11-21', -47, 'Turnverein')), (pg_temp.tx('2026-11-10', -47, 'Beitrag Kegelclub')),
+      (pg_temp.tx('2026-11-10', -47, 'Altturnverein')), (pg_temp.tx('2026-11-10', 47, 'Turnverein'))) v(l) LOOP
+    IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [N2b kein Treffer erwartet]: %', m; END IF;
+  END LOOP;
+  -- (N3) zwei passende Zeilen: nicht raten; steht der Planbetrag auf einer, gilt diese
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-10', -47, 'Turnverein'), pg_temp.tx('2026-11-12', -35, 'Turnverein Fest')));
+  IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [N3 zwei Zeilen]: %', m; END IF;
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-10', -40, 'Turnverein'), pg_temp.tx('2026-11-12', -35, 'Turnverein Fest')));
+  IF pg_temp.hit(m, g) IS DISTINCT FROM -40 THEN RAISE EXCEPTION 'FAIL [N3b Planbetrag geht vor]: %', m; END IF;
+  -- (N4) Korrektur: gehoert nicht dazu
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-10', -47, 'Turnverein')),
+         jsonb_build_array(jsonb_build_object('line_idx', 1, 'head', g, 'amount', 0)));
+  IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [N4 Korrektur 0]: %', m; END IF;
+  -- (N5) zwei Monate in einem Auszug: je Zeile der naechste Termin
+  m := finance.fn_statement_match(a, DATE '2026-09-30', e, jsonb_build_array(pg_temp.tx('2026-10-12', -47, 'Turnverein'), pg_temp.tx('2026-11-11', -47, 'Turnverein')));
+  IF pg_temp.hit(m, g) IS DISTINCT FROM -94 THEN RAISE EXCEPTION 'FAIL [N5 zwei Monate]: %', m; END IF;
+  -- (N6) die Zahlung kennt schon einen anderen Absender
+  INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source) VALUES (g, 'counterparty_iban', 'DE02000000000000000030', 'user');
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-10', -47, 'Turnverein', 'DE78000000000000000020')));
+  IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [N6 anderer Absender]: %', m; END IF;
+  -- (N7) zwei Rechnungen desselben Versorgers: auch die mit unpassendem Betrag zaehlt, also offen
+  g := finance.fn_add_recurring_payment(a, -85, 'Strom Stadtwerke [Haus]', 1::smallint, 'month'::finance.schedule_unit, 5::smallint,
+         DATE '2026-01-05', DATE '2026-01-05', NULL, NULL, NULL);
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-05', -120, 'Stadtwerke Strom'), pg_temp.tx('2026-11-05', -70, 'Stadtwerke Wasser')));
+  IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [N7 Versorger]: %', m; END IF;
+  -- (N8) nachgereichte Export-Zeile: es zaehlt der echte Buchungstag, nicht das Zeilendatum
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-01', -92, 'Stadtwerke') || '{"booking_date":"2026-10-20"}'));
+  IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [N8 echter Buchungstag]: %', m; END IF;
+  -- (N8b) die Zahlung kennt ein anderes Mandat
+  INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source) VALUES (g, 'sepa_mandate', 'DE98ZZZ09999999999|STROM-1', 'user');
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-05', -95, 'Stadtwerke') || '{"creditor_id":"DE98ZZZ09999999999","mandate_ref":"GAS-7"}'));
+  IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [N8b anderes Mandat]: %', m; END IF;
+  -- (N9) Einnahme: allein erkannt; ist daneben eine Sonderzahlung offen, bleibt die Zeile offen
+  g := finance.fn_add_recurring_payment(a, 2400, 'Lohn Musterwerk', 1::smallint, 'month'::finance.schedule_unit, 25::smallint,
+         DATE '2026-01-25', DATE '2026-01-25', NULL, NULL, NULL);
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-25', 3100, 'Musterwerk AG')));
+  IF pg_temp.hit(m, g) IS DISTINCT FROM 3100 THEN RAISE EXCEPTION 'FAIL [N9 Einnahme]: %', m; END IF;
+  PERFORM finance.fn_add_recurring_payment(a, 700, 'Weihnachtsgeld', 1::smallint, 'year'::finance.schedule_unit, 15::smallint,
+         DATE '2026-11-15', DATE '2026-11-15', NULL, NULL, NULL);
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-25', 3100, 'Musterwerk AG')));
+  IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [N9b Sonderzahlung offen]: %', m; END IF;
+  -- (N10) Sammelkonto eines Anbieters: das klaert die Prepare als Uebertrag
+  PERFORM finance.fn_add_recurring_payment(a, -100, 'Bondora Sparen', 1::smallint, 'month'::finance.schedule_unit, 20::smallint,
+         DATE '2026-01-20', DATE '2026-01-20', NULL, NULL, NULL);
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-20', -120, 'Bondora AS')));
+  IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [N10 Anbieter-Sammelkonto]: %', m; END IF;
+  RAISE NOTICE 'PASS [Stufe F: Name und Termin]';
+END $$;
+ROLLBACK;
+
 -- Stufe T: der Treffer ist ein eigenes Konto -> neben dem Namen der Anzeigename; ein Dauerauftrag ist kein Konto.
 BEGIN;
 DO $$

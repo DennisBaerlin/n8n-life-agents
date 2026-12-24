@@ -465,7 +465,7 @@ upgrade_rollback() {
   # Auch die Dienste des vorherigen Stands (nach einem Versionssprung ein anderes n8n): fehlte eines erst beim Einspielen,
   # waeren die Daten schon zurueckgesetzt.
   rt_target_images "$from_compose" "$from_img" \
-    || die_because net "Die Images des vorherigen Stands ließen sich nicht laden (Netz oder Platz?) — Rückweg abgebrochen, es wurde nichts geändert."
+    || die_because net "Teile der vorherigen Version ließen sich nicht herunterladen (keine Internet-Verbindung oder zu wenig Speicherplatz?) — Rückweg abgebrochen, es wurde nichts geändert. Beides prüfen, dann 'lifeagents rollback' erneut starten."
   # Gesetz Versionsnummer (common.sh): ein Ziel ohne Nummer (Merkzettel aus einem dev-Stand) nimmt die seines Abbilds; sonst
   # braeche release_tag_resolve das Einspielen erst ab, nachdem die Daten schon zurueckgesetzt sind.
   if [ "$(_install_profile)" = release ] && ! version_is_named "$from_rel"; then

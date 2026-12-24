@@ -112,7 +112,7 @@ if ($gwKinds.Count -ge 2 -and ($gwKinds -join ',') -ceq ($psKinds -join ',')) { 
 else { Fail "(s10) Block-Arten: Gateway $($gwKinds -join ',') / run_outcome_checks $($psKinds -join ',')" }
 
 # (s11) Strenge Werkzeug-Aufrufe (applyStrictTools): nur der Router, nur Werkzeuge mit reinen Text-Feldern, hoechstens 20; lehnt Anthropic
-# das Schema ab, geht die Anfrage einmal unveraendert raus.
+# das Schema ab, geht die Anfrage einmal ohne strict raus, Haltepunkte und tool_choice bleiben.
 function New-FlatTool([string]$Name) { [ordered]@{ name = $Name; description = 'F'; input_schema = [ordered]@{ type = 'object'; properties = [ordered]@{ input = [ordered]@{ type = 'string' } }; additionalProperties = $false } } }
 function Send-Strict($Tools, [string]$System = $routerTag, [string]$Text = 's11') {
     $before = @(Get-UnitJournal $Units.gw)
@@ -132,5 +132,6 @@ if ($b.Status -eq '200' -and $b.Strict -eq '') { Pass '(s11) andere Workflows ->
 $c = Send-Strict @(1..22 | ForEach-Object { New-FlatTool "t${_}_" })
 if ($c.Status -eq '200' -and @($c.Mock.strict_tools).Count -eq 20) { Pass '(s11) 22 Werkzeuge -> 20 streng (Grenze der Anbieter-Doku)' } else { Fail "(s11) Grenze: Status=$($c.Status) streng=$(@($c.Mock.strict_tools).Count)" }
 $d = Send-Strict @(New-FlatTool 'one_') -Text '__mock_400_strict__'
-if ($d.Status -eq '200' -and $d.Strict -eq '' -and $d.Rejected -eq 1 -and $d.Usage.fallback -eq $true) { Pass '(s11) Schema abgelehnt (400) -> einmal unveraendert wiederholt, Journal upstream_400_strict' }
-else { Fail "(s11) Ablehnung: Status=$($d.Status) strict=[$($d.Strict)] rejected=$($d.Rejected) fallback=$($d.Usage.fallback)" }
+if ($d.Status -eq '200' -and $d.Strict -eq '' -and $d.Rejected -eq 1 -and $d.Usage.fallback -eq $true -and $d.Usage.cached -eq $true -and
+    $d.Mock.markers.tool -eq '1h' -and $d.Mock.tool_choice.disable_parallel_tool_use -eq $true) { Pass '(s11) Schema abgelehnt (400) -> einmal ohne strict wiederholt, Haltepunkte und tool_choice bleiben, Journal upstream_400_strict' }
+else { Fail "(s11) Ablehnung: Status=$($d.Status) strict=[$($d.Strict)] rejected=$($d.Rejected) fallback=$($d.Usage.fallback) cached=$($d.Usage.cached) tool=$($d.Mock.markers.tool)" }

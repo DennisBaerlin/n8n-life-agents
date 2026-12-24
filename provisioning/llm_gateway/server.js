@@ -24,7 +24,7 @@
 //   parallele tool_use-Bloecke kamen im n8n-Agenten mit leeren Argumenten an (Begruendung an der Funktion).
 //   Schalter LLM_GATEWAY_SERIAL_TOOLS (Standard an, 0 = aus).
 // STRENGE AUFRUFE: Router-Anfragen bekommen strict:true an ihren Werkzeugen (applyStrictTools, Begruendung an der Funktion).
-// AUSFALLSICHER: Body nicht lesbar → Original-Bytes weiter. Anthropic-400 mit "cache_control"/"tool_choice"/"schema" →
+// AUSFALLSICHER: Body nicht lesbar → Original-Bytes weiter. Anthropic-400 mit "cache_control"/"tool_choice" →
 //   EINMAL ohne Einfuegen wiederholen (400er werden nicht berechnet), Zeile fallback:true. Jede Anfrage auf frischer
 //   Upstream-Verbindung, Schalter LLM_GATEWAY_UPSTREAM_IDLE_MS (Begruendung an UP_IDLE_MS).
 // LEERE ROUTER-ANTWORT: kommt der Router mit end_turn ohne Text und Werkzeug zurueck (nicht nach einem Werkzeug-
@@ -685,7 +685,7 @@ function responseHeaders(upHeaders) {
 }
 
 // meta: { measure, model, stream, cached, fallback, started, emptyRetry (Antwort puffern, leer = einmal neu senden),
-//   toolMiss, shape (Werkzeuge angeboten: Form der Antwort mitschreiben), strict (strenge Werkzeuge gesetzt) }
+//   toolMiss, shape (Werkzeuge angeboten: Form der Antwort mitschreiben), unstrict (dieselbe Anfrage ohne strenge Werkzeuge) }
 // staleRetry (nur mit Wiederverwendung, UP_IDLE_MS > 0): einmalige Wiederholung, wenn eine wiederverwendete Verbindung schon vor der Antwort
 // zurueckgesetzt wurde (Node-Doku request.reusedSocket) — upstream wurde dann nichts verarbeitet.
 function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
@@ -713,9 +713,13 @@ function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
         const errText = errBody.toString('utf8');
         const hit = errText.indexOf('cache_control') !== -1 ? 'cache_control'
           : (errText.indexOf('tool_choice') !== -1 || errText.indexOf('disable_parallel_tool_use') !== -1) ? 'tool_choice'
-          : (meta.strict && /strict|schema/i.test(errText)) ? 'strict' : null;
+          : (meta.unstrict && /strict|schema|grammar/i.test(errText)) ? 'strict' : null;
         if (hit) {
           diag('upstream_400_' + hit);
+          if (hit === 'strict') {   // nur strict faellt weg; retryBuf bleibt fuer eine Ablehnung der uebrigen Ergaenzungen
+            forward(req, res, meta.unstrict, Object.assign({}, meta, { unstrict: null, onOk: null, fallback: true }), retryBuf);
+            return;
+          }
           forward(req, res, retryBuf, Object.assign({}, meta, { cached: false, fallback: true }), null);
           return;
         }
@@ -1050,12 +1054,21 @@ const server = http.createServer((req, res) => {
     meta.shape = Array.isArray(body.tools) && body.tools.length > 0;
     let cached = false;
     let serial = false;
-    let strict = false;
-    try { strict = applyStrictTools(meta.wf, body); cached = applyCaching(body); serial = applySerialTools(body); }
+    let unstrict = null;
+    try {
+      if (applyStrictTools(meta.wf, body)) {
+        const plain = JSON.parse(clean.toString('utf8'));
+        applyCaching(plain);
+        applySerialTools(plain);
+        unstrict = Buffer.from(JSON.stringify(plain), 'utf8');
+      }
+      cached = applyCaching(body);
+      serial = applySerialTools(body);
+    }
     catch (e) { diag('inject_error'); forward(req, res, clean, meta, null); return; }
-    if (!cached && !serial && !strict) { forward(req, res, clean, meta, null); return; }
+    if (!cached && !serial && !unstrict) { forward(req, res, clean, meta, null); return; }
     meta.cached = cached;
-    meta.strict = strict;
+    meta.unstrict = unstrict;
     if (cached && KA_ON) {
       try {
         const ka = keepAliveBody(body);

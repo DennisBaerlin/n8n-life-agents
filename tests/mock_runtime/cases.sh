@@ -2313,10 +2313,10 @@ eq VH.doctor-ohne-installation-still 'fail=0' "$(vh_doc release -fehlt v9.0.0)"
 
 # Rueckweg im Verbund auf einen Stand mit FROM_RELEASE=dev: die Nummer kommt aus dem Ziel-Abbild, bevor Daten angefasst werden;
 # fehlt sie auch dort, Abbruch vorher (sonst braeche release_tag_resolve erst nach dem Zuruecksetzen ab).
-vh_rb() (   # vh_rb <FROM_RELEASE> <env-tag des Ziel-Abbilds> -> "daten:<ziel>" | "<grund>|abbruch:<meldung>"
+vh_rb() (   # vh_rb <FROM_RELEASE> <env-tag des Ziel-Abbilds> [stub-fail] -> "daten:<ziel>" | "<grund>|abbruch:<meldung>"
   local d="$W/vhrb"; rm -rf "$d"; mkdir -p "$d/etc"
   # hand-injected: Umgebung und Etikett des master-Abbilds sind die Eingabe des Falls (echter Weg: genericity.yml Schritt "Update aus dev")
-  export LIFEAGENTS_RUNTIME=compose STUB_REL_ENV="$2" STUB_REL_LABEL='' STUB_IMAGE_PRESENT=1
+  export LIFEAGENTS_RUNTIME=compose STUB_REL_ENV="$2" STUB_REL_LABEL='' STUB_IMAGE_PRESENT=1 STUB_FAIL="${3:-}"; : > "${STUB_LOG}.env"
   printf 'INSTALL_PROFILE=release\n' > "$d/etc/core.env"; lifeagents_env_file() { printf '%s/%s.env' "$d/etc" "$1"; }
   require_root() { :; }; N8N_DB_NAME=n8n
   UPGRADE_MARKER="$d/upgrade.pending"; printf 'x' > "$d/b.dump.gpg"; printf 'services: {}\n' > "$d/b.compose.yml"
@@ -2333,6 +2333,17 @@ vh_rb() (   # vh_rb <FROM_RELEASE> <env-tag des Ziel-Abbilds> -> "daten:<ziel>" 
 eq VH.rueckweg-dev-nimmt-nummer-des-ziels 'daten:v0.43.1' "$(vh_rb dev v0.43.1)"
 eq VH.rueckweg-mit-nummer-unveraendert 'daten:v1.2.3' "$(vh_rb v1.2.3 v0.43.1)"
 case "$(vh_rb dev '')" in 'no_version|abbruch:'*) pass VH.rueckweg-ohne-nummer-vor-den-daten ;; *) fail VH.rueckweg-ohne-nummer-vor-den-daten "$(vh_rb dev '')" ;; esac
+# Dienst-Abbilder des vorherigen Stands (nach einem n8n-Versionssprung ein anderes n8n): nicht ladbar -> Abbruch, bevor die Daten
+# zurueckgesetzt sind; geladen wird aus der compose.yml des Merkzettels mit dem vorherigen master-Abbild.
+case "$(vh_rb v1.2.3 v0.43.1 '|pull|')" in 'net|abbruch:'*) pass VH.rueckweg-abbilder-fehlen-vor-den-daten ;; *) fail VH.rueckweg-abbilder-fehlen-vor-den-daten "$(vh_rb v1.2.3 v0.43.1 '|pull|')" ;; esac
+# Liegen alle bereit, geht der Rueckweg auch ohne Netz.
+# hand-injected: Antwort der docker-Attrappe auf 'compose config' (Abbilder des vorherigen Stands), kein Wert des geprueften Codes
+eq VH.rueckweg-ohne-netz-wenn-alles-da 'daten:v1.2.3' "$(STUB_CONFIG_JSON='{"services":{"postgres":{"image":"p:1"},"n8n":{"image":"n:1"},"gateway":{"image":"g:1"},"edge":{"image":"e:1"}}}' vh_rb v1.2.3 v0.43.1 '|pull|')"
+# Ein laufender Zusatzdienst, den der vorherige Stand nicht kennt, haelt den Rueckweg nicht auf.
+# hand-injected: Antwort der docker-Attrappe auf 'compose config' (vorheriger Stand ohne lan), kein Wert des geprueften Codes
+eq VH.rueckweg-dienst-fehlt-im-alten-stand 'daten:v1.2.3' "$(STUB_RUNNING=lifeagents-lan STUB_CONFIG_JSON='{"services":{"postgres":{"image":"p:1"},"n8n":{"image":"n:1"},"gateway":{"image":"g:1"},"edge":{"image":"e:1"}}}' vh_rb v1.2.3 v0.43.1 '|pull|')"
+vh_rb v1.2.3 v0.43.1 >/dev/null
+if grep -qxF "$W/vhrb/b.compose.yml|reg.example/master@sha256:dddd" "${STUB_LOG}.env"; then pass VH.rueckweg-laedt-aus-altem-stand; else fail VH.rueckweg-laedt-aus-altem-stand "$(sort -u "${STUB_LOG}.env" | tr '\n' ';')"; fi
 
 # ---------------------------------------------------------------------------- IK: lifeagents images keep (Liste "wird noch gebraucht")
 # Echter Code (images_cli.sh) gegen erfundene Dateien in der Form, die upgrade_guard.sh und master_swap.sh schreiben. Der echte

@@ -608,7 +608,7 @@ Check 'Sichtbare Telegram-Texte: echte Umlaute statt Ersatzschreibweise' { $vUml
 Check 'Telegram: Bestaetigen im Chat nur mit approverIds (nie leer, kein .item)' { $vTgApprover.Count -eq 0 }
 Check 'Telegram: mehrere Chat-Fragen je Workflow nur mit Doppel-Tipp-Schutz (tap check)' { $vStaleTap.Count -eq 0 }
 Check 'Telegram: sendAndWait-Wartegrenze unter options (top-level limitWaitTime wird ignoriert)' { $vTgWaitLimit.Count -eq 0 }
-Check 'Telegram: kein nativer sendPhoto (verwirft protect_content; Fotos nur ueber New-TelegramSendPhotoNode/Gateway)' { $vTgPhotoProtect.Count -eq 0 }
+Check 'Telegram: kein nativer sendPhoto (Schutz dort nur ein Schalter mit Vorgabe aus; Fotos nur ueber New-TelegramSendPhotoNode/Gateway)' { $vTgPhotoProtect.Count -eq 0 }
 # Gegenprobe: ein Caption-Edit ausserhalb der erlaubten Workflows muss auffallen, innerhalb nicht
 $capNode = [pscustomobject]@{ type = 'n8n-nodes-base.httpRequest'; parameters = [pscustomobject]@{ url = 'http://127.0.0.1:8090/__telegram/editMessageCaption' } }
 if (-not (Test-CaptionEditViolation 'agent.tool_show_list' $capNode) -or (Test-CaptionEditViolation 'core.sub_mark_tapped' $capNode)) { $vTgCaptionEdit += 'SELBST-ASSERT: Pruefung editMessageCaption ist defekt' }

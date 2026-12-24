@@ -110,3 +110,28 @@ $roc = [System.IO.File]::ReadAllText((Join-Path $RepoRoot 'scripts/dev/lib/run_o
 $psKinds = @([regex]::Matches([regex]::Match($roc, '\$script:UsageBlockKinds = @\(([^)]*)\)').Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
 if ($gwKinds.Count -ge 2 -and ($gwKinds -join ',') -ceq ($psKinds -join ',')) { Pass "(s10) Liste der Block-Arten gleich in Gateway und Aufzeichnung ($($gwKinds -join ','))" }
 else { Fail "(s10) Block-Arten: Gateway $($gwKinds -join ',') / run_outcome_checks $($psKinds -join ',')" }
+
+# (s11) Strenge Werkzeug-Aufrufe (applyStrictTools): nur der Router, nur Werkzeuge mit reinen Text-Feldern, hoechstens 20; lehnt Anthropic
+# das Schema ab, geht die Anfrage einmal ohne strict raus, Haltepunkte und tool_choice bleiben.
+function New-FlatTool([string]$Name) { [ordered]@{ name = $Name; description = 'F'; input_schema = [ordered]@{ type = 'object'; properties = [ordered]@{ input = [ordered]@{ type = 'string' } }; additionalProperties = $false } } }
+function Send-Strict($Tools, [string]$System = $routerTag, [string]$Text = 's11') {
+    $before = @(Get-UnitJournal $Units.gw)
+    Clear-MockLog
+    $res = Send-Gw 8095 '/v1/messages' (ConvertTo-Body ([ordered]@{ model = 'claude-haiku-5-5'; max_tokens = 10; system = $System; tools = @($Tools); messages = @(@{ role = 'user'; content = "$Text $Canary" }) }))
+    $new = @(Get-UnitJournal $Units.gw | Select-Object -Skip $before.Count)
+    return [pscustomobject]@{ Status = $res.Status; Mock = (Get-LastMockEntry); Strict = (@((Get-LastMockEntry).strict_tools) -join ' ')
+        Usage = ($new | Where-Object { $_ -match '"ev":"usage"' } | Select-Object -Last 1 | ConvertFrom-Json); Rejected = @($new | Where-Object { $_ -match 'upstream_400_strict' }).Count }
+}
+$own = New-FlatTool 'own_'; $own['strict'] = $false
+$num = [ordered]@{ name = 'num_'; description = 'N'; input_schema = [ordered]@{ type = 'object'; properties = [ordered]@{ n = [ordered]@{ type = 'number' } } } }
+$a = Send-Strict @((New-FlatTool 'one_'), $own, $num, $tool1, (New-FlatTool 'two_'))
+if ($a.Status -eq '200' -and $a.Strict -ceq 'one_:input:true two_:input:true' -and $a.Mock.markers.tool -eq '1h' -and $a.Mock.tool_choice.disable_parallel_tool_use -eq $true) { Pass '(s11) Router: Text-Werkzeuge streng mit Pflichtfeld; eigener Wert, Zahl-Feld und leeres Schema unveraendert; Haltepunkte und tool_choice wie bisher' }
+else { Fail "(s11) Router: Status=$($a.Status) strict=[$($a.Strict)] markers=$($a.Mock.markers | ConvertTo-Json -Compress)" }
+$b = Send-Strict @(New-FlatTool 'one_') -System 'SYS'
+if ($b.Status -eq '200' -and $b.Strict -eq '') { Pass '(s11) andere Workflows -> kein strict' } else { Fail "(s11) andere Workflows: Status=$($b.Status) strict=[$($b.Strict)]" }
+$c = Send-Strict @(1..22 | ForEach-Object { New-FlatTool "t${_}_" })
+if ($c.Status -eq '200' -and @($c.Mock.strict_tools).Count -eq 20) { Pass '(s11) 22 Werkzeuge -> 20 streng (Grenze der Anbieter-Doku)' } else { Fail "(s11) Grenze: Status=$($c.Status) streng=$(@($c.Mock.strict_tools).Count)" }
+$d = Send-Strict @(New-FlatTool 'one_') -Text '__mock_400_strict__'
+if ($d.Status -eq '200' -and $d.Strict -eq '' -and $d.Rejected -eq 1 -and $d.Usage.fallback -eq $true -and $d.Usage.cached -eq $true -and
+    $d.Mock.markers.tool -eq '1h' -and $d.Mock.tool_choice.disable_parallel_tool_use -eq $true) { Pass '(s11) Schema abgelehnt (400) -> einmal ohne strict wiederholt, Haltepunkte und tool_choice bleiben, Journal upstream_400_strict' }
+else { Fail "(s11) Ablehnung: Status=$($d.Status) strict=[$($d.Strict)] rejected=$($d.Rejected) fallback=$($d.Usage.fallback) cached=$($d.Usage.cached) tool=$($d.Mock.markers.tool)" }

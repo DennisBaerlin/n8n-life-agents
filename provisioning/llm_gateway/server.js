@@ -23,6 +23,7 @@
 // EIN WERKZEUG JE ANTWORT: Agenten-Anfragen bekommen tool_choice.disable_parallel_tool_use (applySerialTools) —
 //   parallele tool_use-Bloecke kamen im n8n-Agenten mit leeren Argumenten an (Begruendung an der Funktion).
 //   Schalter LLM_GATEWAY_SERIAL_TOOLS (Standard an, 0 = aus).
+// STRENGE AUFRUFE: Router-Anfragen bekommen strict:true an ihren Werkzeugen (applyStrictTools, Begruendung an der Funktion).
 // AUSFALLSICHER: Body nicht lesbar → Original-Bytes weiter. Anthropic-400 mit "cache_control"/"tool_choice" →
 //   EINMAL ohne Einfuegen wiederholen (400er werden nicht berechnet), Zeile fallback:true. Jede Anfrage auf frischer
 //   Upstream-Verbindung, Schalter LLM_GATEWAY_UPSTREAM_IDLE_MS (Begruendung an UP_IDLE_MS).
@@ -296,6 +297,32 @@ function applySerialTools(body) {
     return true;
   }
   return false;
+}
+
+// ---- Strenge Werkzeug-Aufrufe (Router) -----------------------------------------------------------
+// WARUM: Haiku schreibt den Aufruf eines Spezialisten manchmal fehlerhaft: verstuemmelter Name, oder stop_reason tool_use ganz
+// ohne Werkzeug-Block. Beides laesst die Nachricht liegen, und ein Neuversuch (auch mit tool_choice any) bleibt oft ebenso leer.
+// strict:true bindet Name und Angaben schon beim Schreiben an das Schema (Messung -> docs/reference/provisioning.md).
+// Nur der Router und nur Werkzeuge mit reinen Text-Feldern: Spezialisten haben mehr Werkzeuge und Kann-Felder, als Anthropic je
+// Anfrage erlaubt. Alle Felder werden Pflicht, sonst duerfte das Modell den Auftrag weglassen.
+// Vor applyCaching rufen (Cache-Anfang und Keep-Alive tragen dieselben Werkzeuge). Veraendert body in-place; true = gesetzt.
+const ROUTER_WF = 'agent.orchestrator.main_route';
+const STRICT_MAX_TOOLS = 20;   // Anbieter-Grenze bis Claude 5.5
+function hasOnlyTextFields(s) {
+  const props = s.type === 'object' && s.properties && typeof s.properties === 'object' ? Object.values(s.properties) : [];
+  return props.length > 0 && props.every((p) => p && p.type === 'string' && Object.keys(p).every((k) => k === 'type' || k === 'description'));
+}
+function applyStrictTools(wf, body) {
+  if (wf !== ROUTER_WF || !Array.isArray(body.tools)) return false;
+  let n = 0;
+  body.tools = body.tools.map((t) => {
+    if (n >= STRICT_MAX_TOOLS || !isCustomTool(t) || t.strict !== undefined || !hasOnlyTextFields(t.input_schema)) return t;
+    n++;
+    const props = t.input_schema.properties;
+    return Object.assign({}, t, { strict: true,
+      input_schema: { type: 'object', properties: props, required: Object.keys(props), additionalProperties: false } });
+  });
+  return n > 0;
 }
 
 // ---- Keep-Alive (Cache warm halten) --------------------------------------------------------------
@@ -611,9 +638,8 @@ function noteToolMiss(usage, check, name) {
 // Gedaechtnis. Nur der Router (Workflow-Kennung) und nur ohne tool_result am Ende: danach geht der Spezialisten-Text ohnehin
 // raus, und ein zweiter Wurf koennte erneut einen Spezialisten rufen. Die zweite Antwort geht unveraendert weiter (auch
 // leer), ein Fehler nimmt den normalen Weg. Die erste Antwort wird dafuer ganz gepuffert. Test: llm_gateway_test (q).
-const EMPTY_RETRY_WF = 'agent.orchestrator.main_route';
 function wantsEmptyRetry(wf, body) {
-  const m = wf === EMPTY_RETRY_WF && Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : null;
+  const m = wf === ROUTER_WF && Array.isArray(body.messages) ? body.messages[body.messages.length - 1] : null;
   return !!m && m.role === 'user' && !(Array.isArray(m.content) && m.content.some((b) => b && b.type === 'tool_result'));
 }
 // true nur bei vollstaendiger Antwort (JSON oder SSE) mit end_turn, die ausser Denk-Bloecken und Leerraum nichts traegt, oder mit
@@ -659,7 +685,7 @@ function responseHeaders(upHeaders) {
 }
 
 // meta: { measure, model, stream, cached, fallback, started, emptyRetry (Antwort puffern, leer = einmal neu senden),
-//   toolMiss, shape (Werkzeuge angeboten: Form der Antwort mitschreiben) }
+//   toolMiss, shape (Werkzeuge angeboten: Form der Antwort mitschreiben), unstrict (dieselbe Anfrage ohne strenge Werkzeuge) }
 // staleRetry (nur mit Wiederverwendung, UP_IDLE_MS > 0): einmalige Wiederholung, wenn eine wiederverwendete Verbindung schon vor der Antwort
 // zurueckgesetzt wurde (Node-Doku request.reusedSocket) — upstream wurde dann nichts verarbeitet.
 function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
@@ -676,7 +702,7 @@ function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
   upReq.on('response', (up) => {
     gotResponse = true;
     const status = up.statusCode || 502;
-    // 400 nach Einfuegen: Body (klein) lesen, bei Bezug auf etwas Eingefuegtes (cache_control / tool_choice)
+    // 400 nach Einfuegen: Body (klein) lesen, bei Bezug auf etwas Eingefuegtes (cache_control / tool_choice / strict)
     // einmal ohne Einfuegen wiederholen.
     if (status === 400 && retryBuf) {
       const parts = [];
@@ -686,9 +712,14 @@ function forward(req, res, buf, meta, retryBuf, staleRetry = true) {
         const errBody = Buffer.concat(parts);
         const errText = errBody.toString('utf8');
         const hit = errText.indexOf('cache_control') !== -1 ? 'cache_control'
-          : (errText.indexOf('tool_choice') !== -1 || errText.indexOf('disable_parallel_tool_use') !== -1) ? 'tool_choice' : null;
+          : (errText.indexOf('tool_choice') !== -1 || errText.indexOf('disable_parallel_tool_use') !== -1) ? 'tool_choice'
+          : (meta.unstrict && /strict|schema|grammar/i.test(errText)) ? 'strict' : null;
         if (hit) {
           diag('upstream_400_' + hit);
+          if (hit === 'strict') {   // nur strict faellt weg; retryBuf bleibt fuer eine Ablehnung der uebrigen Ergaenzungen
+            forward(req, res, meta.unstrict, Object.assign({}, meta, { unstrict: null, onOk: null, fallback: true }), retryBuf);
+            return;
+          }
           forward(req, res, retryBuf, Object.assign({}, meta, { cached: false, fallback: true }), null);
           return;
         }
@@ -1023,10 +1054,21 @@ const server = http.createServer((req, res) => {
     meta.shape = Array.isArray(body.tools) && body.tools.length > 0;
     let cached = false;
     let serial = false;
-    try { cached = applyCaching(body); serial = applySerialTools(body); }
+    let unstrict = null;
+    try {
+      if (applyStrictTools(meta.wf, body)) {
+        const plain = JSON.parse(clean.toString('utf8'));
+        applyCaching(plain);
+        applySerialTools(plain);
+        unstrict = Buffer.from(JSON.stringify(plain), 'utf8');
+      }
+      cached = applyCaching(body);
+      serial = applySerialTools(body);
+    }
     catch (e) { diag('inject_error'); forward(req, res, clean, meta, null); return; }
-    if (!cached && !serial) { forward(req, res, clean, meta, null); return; }
+    if (!cached && !serial && !unstrict) { forward(req, res, clean, meta, null); return; }
     meta.cached = cached;
+    meta.unstrict = unstrict;
     if (cached && KA_ON) {
       try {
         const ka = keepAliveBody(body);

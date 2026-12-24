@@ -9,7 +9,7 @@ Ergebnis: Die Änderung ist committet, die eigenen Tests sind grün.
 
 ## Plan
 
-Eigener Zweig in eigenem Arbeitsordner. Ein Plan je Wunsch unter `.claude/plans/<zweig>.md`, höchstens eine Seite: „Fertig ist es, wenn …“, was es schon gibt, welche Dateien sich ändern, welcher Test den Fehler fängt, was zuerst wegfällt. Er ist die einzige Notiz, auch für Zwischenstand und Ergebnis jeder Prüfung; Wegwerfbares in den Scratchpad. Er verschwindet nach dem Einspielen mit dem Arbeitsordner. Zweite Komprimierung: Der Wunsch war zu groß, den Rest als neuen vorschlagen.
+Eigener Zweig in eigenem Arbeitsordner. Ein Plan je Wunsch unter `.claude/plans/<zweig>.md`, höchstens eine Seite: „Fertig ist es, wenn …“, was es schon gibt, welche Dateien sich ändern, welcher Test den Fehler fängt, was zuerst wegfällt. Er ist die einzige Notiz, auch für Zwischenstand, Denk-Stufe, jede Komprimierung und Ergebnis jeder Prüfung; Wegwerfbares in den Scratchpad. Er verschwindet mit dem Arbeitsordner. Zweite Komprimierung: Wunsch zu groß, Rest als neuen vorschlagen.
 
 **Riskant** ist: Rechnen (`fn_*`), Datenbank, Anmeldung und Zugang, Sperren und Prüfungen, neue Mechanik, neuer Agent, neues Werkzeug. Dann liest vorher der Agent `reviewer` den Plan, höchstens zweimal; bleibt ein grundsätzlicher Einwand, mit dem Owner sprechen.
 

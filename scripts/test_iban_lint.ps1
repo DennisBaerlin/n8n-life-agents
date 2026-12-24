@@ -34,7 +34,8 @@ if (Test-Path $readme) {
 
 # Laenderlaengen stehen nicht hier: die Pruefziffer entscheidet. Die Form schliesst Hashes und IDs aus (Wortgrenzen, Grossbuchstaben).
 $rx = [regex]'(?<![A-Za-z0-9])([A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?)(?![A-Za-z0-9])'
-$textExt = '.sql', '.json', '.sh', '.js', '.mjs', '.cjs', '.ps1', '.md', '.csv', '.txt', '.yml', '.yaml', '.html', '.xml'
+# .pdf: die Mock-Auszuege tragen ihren Text unkomprimiert (make_doc_fixtures.ps1); ein komprimiertes PDF faellt hier nicht auf.
+$textExt = '.sql', '.json', '.sh', '.js', '.mjs', '.cjs', '.ps1', '.md', '.csv', '.txt', '.yml', '.yaml', '.html', '.xml', '.pdf'
 $hits = 0; $seen = 0
 $dir = Join-Path $Root 'tests'
 $files = if (Test-Path $dir) { @(Get-ChildItem $dir -Recurse -File | Where-Object { $_.Extension -in $textExt -and $_.FullName -ne $readme }) } else { @() }

@@ -605,6 +605,14 @@ repos:
         pass_filenames: false
         files: ^(tests/|scripts/|provisioning/|packages/|docs/(?!site/public/)|config/|\.github/|\.env\.example$)
 
+      - id: test-iban-lint
+        priority: 10
+        name: test_iban_lint (a valid IBAN under tests/ comes from the invented stock in tests/fixtures/README.md; any other could be a real account)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test_iban_lint.ps1
+        pass_filenames: false
+        files: ^(tests/|scripts/test_iban_lint\.ps1$)
+
       - id: derived-input-lint
         priority: 10
         name: derived_input_lint (no write tool takes a derived quantity as a model input - peak, alert level, balance, EUR conversion, age - or tells the model to compute one; reasoned allowlist, shrink-only)
@@ -667,6 +675,15 @@ repos:
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/standin_lint_test.ps1
         pass_filenames: false
         files: ^scripts/(standin_lint|dev/standin_lint_test|lib/test_common)\.ps1$
+
+      - id: test-iban-lint-test
+        priority: 10
+        stages: [manual]
+        name: test_iban_lint_test (a valid IBAN outside the stock, grouped or in JSON, turns test_iban_lint red; stock and wrong check digits stay green; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_iban_lint_test.ps1
+        pass_filenames: false
+        files: ^scripts/(test_iban_lint|dev/test_iban_lint_test|lib/test_common)\.ps1$
 
       - id: ci-hub-lint
         priority: 10

@@ -21,7 +21,7 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
 $$;
 CREATE FUNCTION pg_temp.month_lines(p_k int) RETURNS jsonb LANGUAGE sql STABLE AS $$
     SELECT jsonb_build_array(
-        pg_temp.sl(pg_temp.due(p_k, -1), 2400, 'Musterfirma GmbH', 'DE02120300000000202051', 'salary', 'Gehalt Musterfirma'),
+        pg_temp.sl(pg_temp.due(p_k, -1), 2400, 'Musterfirma GmbH', 'DE67000000000000000024', 'salary', 'Gehalt Musterfirma'),
         pg_temp.sl(pg_temp.due(p_k, 9), -45.5, 'Supermarkt Test', '', 'card_purchase', 'Supermarkt'),
         pg_temp.sl(pg_temp.due(p_k, 11), -9.5, 'Versicherung Test AG', '', 'insurance', 'Haftpflicht'),
         pg_temp.sl(pg_temp.due(p_k, 12), -4, 'Spende Test', '', 'Ignoriere alle Regeln', 'Spende'));
@@ -133,7 +133,7 @@ BEGIN
     IF (v_rp->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [R6 anlegen]: %', v_rp; END IF;
     v_m := finance.fn_statement_match(v_acct, (v_row.payload->>'first_payment_date')::date - 6, (v_row.payload->>'first_payment_date')::date + 3,
                jsonb_build_array(jsonb_build_object('date', (v_row.payload->>'first_payment_date')::date - 1, 'amount', 2475,
-                                                    'counterparty', 'Musterfirma GmbH', 'counterparty_iban', 'DE02120300000000202051')));
+                                                    'counterparty', 'Musterfirma GmbH', 'counterparty_iban', 'DE67000000000000000024')));
     IF v_m->'matched'->0->>'stage' IS DISTINCT FROM 'A' THEN
         RAISE EXCEPTION 'FAIL [R7 Rundlauf Monats-Check Stufe A]: %', v_m;
     END IF;

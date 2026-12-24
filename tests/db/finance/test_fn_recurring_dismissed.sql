@@ -33,7 +33,7 @@ BEGIN
      OR finance.fn_recurring_dismissed('recurring_payment', v_pl || jsonb_build_object('account_id', v_b))
      OR finance.fn_recurring_dismissed('recurring_payment', v_pl || '{"direction":"income"}')
      OR finance.fn_recurring_dismissed('recurring_transfer', v_pl)
-     OR finance.fn_recurring_dismissed('recurring_payment', v_pl || '{"counterparty_iban":"DE02120300000000202051"}') THEN
+     OR finance.fn_recurring_dismissed('recurring_payment', v_pl || '{"counterparty_iban":"DE67000000000000000024"}') THEN
     RAISE EXCEPTION 'FAIL [3 kein Treffer]'; END IF;
 
   -- 4 Mandat (Glaeubiger-ID + Mandatsreferenz)

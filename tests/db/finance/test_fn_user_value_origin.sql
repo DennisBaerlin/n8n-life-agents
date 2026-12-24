@@ -176,7 +176,7 @@ BEGIN
   RAISE NOTICE 'PASS fn_stated_amount [Saetze ohne Bildunterschrift nennen keinen Betrag und keinen Tag]';
 
   -- ---------- fn_offer_user_value: Angebot an die gedruckte IBAN ----------
-  v_res := finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_uvo_chat', 'account_number', 'DE00 1234 5678 9000 0000 01',
+  v_res := finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_uvo_chat', 'account_number', 'DE40 0000 0000 0000 0000 25',
     'amount', 150, 'balance_date', (v_today - 30)::text, 'origin', 'statement'));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'offered')::boolean IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'FAIL fn_offer_user_value [mit IBAN]: %', v_res;
@@ -185,7 +185,7 @@ BEGIN
   WHERE origin = 'value_offer' AND chat_id = 'test_uvo_chat';
   IF v_n <> 1 THEN RAISE EXCEPTION 'FAIL fn_offer_user_value [eine Zeile]: %', v_n; END IF;
   -- juengeres Angebot zur selben IBAN ersetzt das aeltere
-  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_uvo_chat', 'account_number', 'DE00123456789000000001',
+  PERFORM finance.fn_offer_user_value(jsonb_build_object('chat_id', 'test_uvo_chat', 'account_number', 'DE40000000000000000025',
     'amount', 175, 'balance_date', (v_today - 1)::text, 'origin', 'statement'));
   SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_chat';
   IF v_n <> 1 THEN RAISE EXCEPTION 'FAIL fn_offer_user_value [Ersatz statt zweiter Zeile]: %', v_n; END IF;
@@ -196,7 +196,7 @@ BEGIN
   SELECT count(*) INTO v_n FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = 'test_uvo_chat2';
   IF v_n <> 0 THEN RAISE EXCEPTION 'FAIL fn_offer_user_value [ohne IBAN, Zeile da]: %', v_n; END IF;
   -- ohne Chat: kein Angebot (ein leerer Chat teilte es mit jedem Aufruf ohne Chat)
-  v_res := finance.fn_offer_user_value(jsonb_build_object('chat_id', '', 'account_number', 'DE00123456789000000001',
+  v_res := finance.fn_offer_user_value(jsonb_build_object('chat_id', '', 'account_number', 'DE40000000000000000025',
     'amount', 150, 'balance_date', (v_today - 30)::text, 'origin', 'statement'));
   IF (v_res->>'offered')::boolean IS DISTINCT FROM false
      OR EXISTS (SELECT 1 FROM finance.import_staging WHERE origin = 'value_offer' AND chat_id = '') THEN

@@ -219,7 +219,7 @@ DECLARE
   t       date := core.fn_today();
   ps      date := date_trunc('month', core.fn_today() - 45)::date;
   pe      date := (date_trunc('month', core.fn_today() - 45) + interval '1 month - 1 day')::date;
-  v_iban  text := 'DE66500105174400000002';
+  v_iban  text := 'DE18000000000000000033';
   v_n26h  jsonb := '["Booking Date","Value Date","Partner Name","Partner Iban","Type","Payment Reference","Account Name","Amount (EUR)","Original Amount","Original Currency","Exchange Rate"]';
   v_trh   jsonb := '["datetime","date","account_type","category","type","asset_class","name","symbol","shares","price","amount","fee","tax","currency","original_amount","original_currency","fx_rate","description","transaction_id","counterparty_name","counterparty_iban","payment_reference","mcc_code"]';
   v_n1 int; v_n2 int; v_kasse int; v_hdepot int; v_zins int;

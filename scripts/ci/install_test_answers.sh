@@ -13,7 +13,7 @@
 #   GITHUB_ACTIONS=true -> abgeleitete Geheimnisse (Zugangs-Token, Schluessel) per ::add-mask:: melden; GitHub schwaerzt
 #   nur die Secrets selbst. Lokal keine Maske (die Zeile zeigte den Wert im Terminal).
 # Geheimnisse nur ueber curl -K - (stdin), nie argv; Fehlermeldungen nennen nie einen Wert. Einrichtung und Aufruf-Stelle:
-#   docs/reference/tests.md *Test-Zugänge*. Test: tests/mock_reach/answers_cases.sh.
+#   docs/reference/scripts.md *Test-Zugänge*. Test: tests/mock_reach/answers_cases.sh.
 # Exit: 0 = Datei geschrieben (0600); 1 = Argument/Pflichtwert fehlt, Wert unzulaessig oder curl/jq fehlen;
 #   2 = Tailscale lehnt ab, erzeugt keinen Schluessel oder ist nicht erreichbar.
 set -euo pipefail
@@ -42,8 +42,8 @@ api() { curl -K - -sS --max-time 20 -w '\n%{http_code}' 2>/dev/null || return 3;
 api_fail() {
   case "$1:$2" in
     3:*) err "Tailscale-API nicht erreichbar ($3) — Netz/DNS des Runners prüfen, die Secrets sind nicht schuld." ;;
-    *:401|*:403) err "Tailscale lehnt den OAuth-Zugang ab ($3; TEST_TS_OAUTH_CLIENT_ID/SECRET widerrufen oder falsch?) — Einrichtung: docs/reference/tests.md *Test-Zugänge*." ;;
-    *) err "Tailscale antwortet mit HTTP $2 ($3) — darf der OAuth-Client Auth Keys mit ${TS_TAG} schreiben? tagOwners in der Richtlinie? (docs/reference/tests.md *Test-Zugänge*)" ;;
+    *:401|*:403) err "Tailscale lehnt den OAuth-Zugang ab ($3; TEST_TS_OAUTH_CLIENT_ID/SECRET widerrufen oder falsch?) — Einrichtung: docs/reference/scripts.md *Test-Zugänge*." ;;
+    *) err "Tailscale antwortet mit HTTP $2 ($3) — darf der OAuth-Client Auth Keys mit ${TS_TAG} schreiben? tagOwners in der Richtlinie? (docs/reference/scripts.md *Test-Zugänge*)" ;;
   esac
   exit 2
 }

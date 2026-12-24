@@ -1266,7 +1266,7 @@ SELECT agent.fn_arm_pairing_challenge(jsonb_build_object('role','partner','chall
         Write-Host "    [FAIL] Unbekannter Case-kind '$($tc.kind)'." -ForegroundColor Red; $failed++
     } catch {
         # Jede unerwartete Ausnahme im Fall ist ein roter Fall, kein Ende des Laufs: die uebrigen Faelle laufen weiter, der
-        # Exit-Code bleibt ungleich 0. Haeufigster Anlass: HTTP 500 vom Eingang unter Last (docs/reference/tests.md, Flakiness-Mechanik).
+        # Exit-Code bleibt ungleich 0. Haeufigster Anlass: HTTP 500 vom Eingang unter Last (docs/reference/scripts.md, Flakiness-Mechanik).
         # Gemeinsamer Helfer (test_n8n_state.ps1, Fall-Abbruch): Grund, Skriptzeile, Hinweis, geschuetztes Aufraeumen (offene Karten und
         # Sperr-Zeilen wuerden sonst den Folgefall rot machen). Gezaehlt wird hier, im selben Bereich wie $failed.
         $failed++

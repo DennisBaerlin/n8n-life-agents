@@ -1,6 +1,6 @@
 # Build-Engine — Regeln (lädt beim Arbeiten in `scripts/build/`)
 
-Die Bau-Engine (`build.ps1` + `lib/`) generiert alle n8n-Workflow-JSONs aus den paket-uniformen Build-Defs. Hier nur Engine-Regeln; Autoren-Konventionen (Lifecycle, Neues Tool, Gate-Ketten, Build-Gotchas, Cron-Bau, Verb-Taxonomie, Post-State/HITL) → `packages/CLAUDE.md`. Layout, Builder-API und Entscheidungen → `docs/reference/build.md` (on-demand).
+Die Bau-Engine (`build.ps1` + `lib/`) generiert alle n8n-Workflow-JSONs aus den paket-uniformen Build-Defs. Hier nur Engine-Regeln; Autoren-Konventionen (Lifecycle, Neues Tool, Gate-Ketten, Build-Gotchas, Cron-Bau, Verb-Taxonomie, Post-State/HITL) → `packages/CLAUDE.md`. Layout, Builder-API und Entscheidungen → `docs/reference/scripts.md`.
 
 ## Layout
 

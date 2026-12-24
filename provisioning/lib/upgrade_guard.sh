@@ -461,7 +461,7 @@ upgrade_rollback() {
   [ -n "$from_img" ] && [ -r "$from_compose" ] \
     || die "Der Merkzettel nennt kein vorheriges Programm-Paket (FROM_MASTER_IMAGE/FROM_COMPOSE) — kein automatischer Rückweg, es wurde nichts geändert."
   rt_image_ensure "$from_compose" "$from_img" \
-    || die "Das vorherige Programm-Paket ${from_img} ist nicht ladbar — Rückweg abgebrochen, es wurde nichts geändert."
+    || die_because net "Die vorherige Version ließ sich nicht herunterladen (keine Internet-Verbindung oder zu wenig Speicherplatz?) — Rückweg abgebrochen, es wurde nichts geändert. Beides prüfen, dann 'lifeagents rollback' erneut starten."
   # Auch die Dienste des vorherigen Stands (nach einem Versionssprung ein anderes n8n): fehlte eines erst beim Einspielen,
   # waeren die Daten schon zurueckgesetzt.
   rt_target_images "$from_compose" "$from_img" \

@@ -702,7 +702,7 @@ rt_target_precheck() {
     die_because pg_major "Die Datenbank ist PostgreSQL ${data}, dieser Stand erwartet ${pin} — ein Wechsel der Hauptversion braucht eine Umwandlung der Daten; Update abgebrochen, es wurde nichts geändert."
   fi
   rt_target_images "$cf" "$img" \
-    || die_because net "Die neuen Images ließen sich nicht laden (Netz oder Platz?) — Update abgebrochen, es wurde nichts angehalten oder getauscht."
+    || die_because net "Teile der neuen Version ließen sich nicht herunterladen (keine Internet-Verbindung oder zu wenig Speicherplatz?) — Update abgebrochen, dein System läuft unverändert weiter. Beides prüfen, dann 'lifeagents update' erneut starten."
 }
 
 # rt_swap_helper_stop — den Helfer des master-Wechsels anhalten (fester Name, `--rm`: Anhalten entfernt ihn); nur fuer einen

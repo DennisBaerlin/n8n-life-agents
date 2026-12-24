@@ -205,6 +205,38 @@
     },
     {
       "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d9876a7a-0afb-5a8d-8c65-af6bc7891b46",
+              "leftValue": "={{ String(((typeof $json.error === 'string' ? $json.error : (($json.error && $json.error.message) || $json.message || '')) || '') || '') }}",
+              "rightValue": "Gemini returned no content",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        620,
+        200
+      ],
+      "id": "3cff4151-5605-5f22-a24a-49f3f208026d",
+      "name": "Recording empty?"
+    },
+    {
+      "parameters": {
         "assignments": {
           "assignments": [
             {
@@ -316,7 +348,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**agent.tool_transcribe_telegram_voice (Baustein, KEIN LLM-Agent)**\n\nEingang file_id (Telegram voice ODER audio -- Orchestrator reicht message.voice.file_id bzw. message.audio.file_id durch). Load core.config -> Get Telegram voice file (Download) -> Which transcription model (core.config transcription.provider): google -> Transcribe via Gemini (Gemini-Audio, binary, gemini-2.5-flash; der EINZIGE verbliebene Google-Sprachmodell-Aufruf, Google-Schlüssel optional) -> Extract transcript (Gemini liefert den Text verschachtelt in content.parts[].text; getrimmt) -> Transcript present? -> Return { ok, text }; leeres Transkript (stille Aufnahme) -> Transcript empty { ok:false, error:voice_empty } (kein Ausfall: der Orchestrator bittet um Wiederholung, keine Owner-Meldung). FEHLERWEG: Download-Fehler, Transkriptions-Fehler (z. B. kein Google-Schlüssel) und unbekannter Anbieter (Switch-Fallback) -> Voice unavailable { ok:false, error:voice_unavailable, reason } (onError=continueErrorOutput, Download maxTries=1 wegen GH #10763) -> der Orchestrator antwortet freundlich + Owner-Info 1x/Tag. Einziger Anbieter ist google; jeder andere Wert in transcription.provider endet als unbekannter Anbieter. DUAL-USE: inline per executeWorkflow (Orchestrator) ODER als Agent-Tool bindbar (gleicher executeWorkflowTrigger-Eingang).",
+        "content": "## Ablauf\n**agent.tool_transcribe_telegram_voice (Baustein, KEIN LLM-Agent)**\n\nEingang file_id (Telegram voice ODER audio -- Orchestrator reicht message.voice.file_id bzw. message.audio.file_id durch). Load core.config -> Get Telegram voice file (Download) -> Which transcription model (core.config transcription.provider): google -> Transcribe via Gemini (Gemini-Audio, binary, gemini-2.5-flash; der EINZIGE verbliebene Google-Sprachmodell-Aufruf, Google-Schlüssel optional) -> Extract transcript (Gemini liefert den Text verschachtelt in content.parts[].text; getrimmt) -> Transcript present? -> Return { ok, text }; leeres Transkript (stille Aufnahme) oder Gemini-Antwort ohne Inhalt (Fehler-Ausgang -> Recording empty?) -> Transcript empty { ok:false, error:voice_empty } (kein Ausfall: der Orchestrator bittet um Wiederholung, keine Owner-Meldung). FEHLERWEG: Download-Fehler, Transkriptions-Fehler (z. B. kein Google-Schlüssel) und unbekannter Anbieter (Switch-Fallback) -> Voice unavailable { ok:false, error:voice_unavailable, reason } (onError=continueErrorOutput, Download maxTries=1 wegen GH #10763) -> der Orchestrator antwortet freundlich + Owner-Info 1x/Tag. Einziger Anbieter ist google; jeder andere Wert in transcription.provider endet als unbekannter Anbieter. DUAL-USE: inline per executeWorkflow (Orchestrator) ODER als Agent-Tool bindbar (gleicher executeWorkflowTrigger-Eingang).",
         "height": 300,
         "width": 560,
         "color": 4
@@ -396,6 +428,24 @@
           {
             "index": 0,
             "node": "Extract transcript",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Recording empty?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Recording empty?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Transcript empty",
             "type": "main"
           }
         ],

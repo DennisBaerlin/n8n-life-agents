@@ -2339,6 +2339,9 @@ case "$(vh_rb v1.2.3 v0.43.1 '|pull|')" in 'net|abbruch:'*) pass VH.rueckweg-abb
 # Liegen alle bereit, geht der Rueckweg auch ohne Netz.
 # hand-injected: Antwort der docker-Attrappe auf 'compose config' (Abbilder des vorherigen Stands), kein Wert des geprueften Codes
 eq VH.rueckweg-ohne-netz-wenn-alles-da 'daten:v1.2.3' "$(STUB_CONFIG_JSON='{"services":{"postgres":{"image":"p:1"},"n8n":{"image":"n:1"},"gateway":{"image":"g:1"},"edge":{"image":"e:1"}}}' vh_rb v1.2.3 v0.43.1 '|pull|')"
+# Ein laufender Zusatzdienst, den der vorherige Stand nicht kennt, haelt den Rueckweg nicht auf.
+# hand-injected: Antwort der docker-Attrappe auf 'compose config' (vorheriger Stand ohne lan), kein Wert des geprueften Codes
+eq VH.rueckweg-dienst-fehlt-im-alten-stand 'daten:v1.2.3' "$(STUB_RUNNING=lifeagents-lan STUB_CONFIG_JSON='{"services":{"postgres":{"image":"p:1"},"n8n":{"image":"n:1"},"gateway":{"image":"g:1"},"edge":{"image":"e:1"}}}' vh_rb v1.2.3 v0.43.1 '|pull|')"
 vh_rb v1.2.3 v0.43.1 >/dev/null
 if grep -qxF "$W/vhrb/b.compose.yml|reg.example/master@sha256:dddd" "${STUB_LOG}.env"; then pass VH.rueckweg-laedt-aus-altem-stand; else fail VH.rueckweg-laedt-aus-altem-stand "$(sort -u "${STUB_LOG}.env" | tr '\n' ';')"; fi
 

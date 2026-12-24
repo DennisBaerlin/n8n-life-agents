@@ -154,9 +154,10 @@ function isAnthropic(url) { return (url || '').indexOf('/v1/messages') !== -1; }
 // mit fileData.fileUri -> { candidates: [{ content: { parts: [{ text }] } }] } (die echte API-Form: der Text
 // steht verschachtelt, NICHT als Top-Level-.text).
 // Marker-file_id -> Gemini-Dateiname: mock-speech antwortet mit MOCK_TRANSCRIPT, mock-silent mit einem Kandidaten
-// ohne Text (stille Aufnahme).
+// ohne Text (stille Aufnahme), mock-nocontent mit einem Kandidaten ganz ohne content (der n8n-Knoten wirft dann).
 const MOCK_TRANSCRIPT = 'Mock-Transkript: Wie hoch ist mein Kontostand?';
-const GEMINI_FILES = { mock_voice_speech: 'files/mock-speech', mock_voice_silent: 'files/mock-silent' };
+const GEMINI_FILES = { mock_voice_speech: 'files/mock-speech', mock_voice_silent: 'files/mock-silent',
+  mock_voice_nocontent: 'files/mock-nocontent' };
 let uploadSeq = 0;
 function geminiRoute(req, raw) {
   const path = (req.url || '').split('?')[0];
@@ -173,8 +174,8 @@ function geminiRoute(req, raw) {
   if (req.method === 'POST' && /:generateContent$/.test(path)) {
     const content = raw.indexOf('files/mock-speech') !== -1 ? { parts: [{ text: MOCK_TRANSCRIPT }], role: 'model' }
       : raw.indexOf('files/mock-silent') !== -1 ? { role: 'model' } : null;
-    if (!content) return null;
-    return { status: 200, body: { candidates: [{ content, finishReason: 'STOP', index: 0 }], modelVersion: 'gemini-mock' }, why: 'gemini-generate' };
+    if (!content && raw.indexOf('files/mock-nocontent') === -1) return null;
+    return { status: 200, body: { candidates: [{ ...(content && { content }), finishReason: 'STOP', index: 0 }], modelVersion: 'gemini-mock' }, why: 'gemini-generate' };
   }
   return null;
 }

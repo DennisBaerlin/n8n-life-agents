@@ -673,12 +673,19 @@ rt_app_db_mb() {
 }
 
 # rt_target_images <compose-datei> <master-image> — die Dienst-Abbilder eines anderen Stands (Ziel eines Updates oder Rueckwegs)
-#   bereitlegen; fehlende werden geladen, tailscale/wan/lan nur, wenn sie laufen. rc != 0: eines fehlt weiter.
+#   bereitlegen; fehlende werden geladen. tailscale/wan/lan nur, wenn sie laufen und jener Stand sie kennt: `compose pull` eines
+#   unbekannten Dienstes scheitert immer. rc != 0: eines fehlt weiter.
 # shellcheck disable=SC2030,SC2031  # bewusst nur in der Teilschale: Datei + Image des anderen Stands fuer genau diese Aufrufe
 rt_target_images() {
-  local cf="$1" img="$2" s svcs=(postgres n8n gateway edge)
-  for s in tailscale wan lan; do if rt_container_running "${LA_PROJECT}-$s"; then svcs+=("$s"); fi; done
-  ( export LA_MASTER_IMAGE="$img"; LA_COMPOSE_FILE="$cf"; rt_stack_pull "${svcs[@]}" )
+  local cf="$1" img="$2"
+  (
+    export LA_MASTER_IMAGE="$img"; LA_COMPOSE_FILE="$cf"
+    known="$(rt_stack_images || true)"; svcs=(postgres n8n gateway edge)
+    for s in tailscale wan lan; do
+      if rt_container_running "${LA_PROJECT}-$s" && grep -q "^$s " <<<"$known"; then svcs+=("$s"); fi
+    done
+    rt_stack_pull "${svcs[@]}"
+  )
 }
 
 # rt_target_precheck <compose-datei> <master-image> — was ein Update abbrechen kann, gegen die Datei des Ziel-Stands pruefen,

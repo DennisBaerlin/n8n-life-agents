@@ -364,6 +364,14 @@
     "notes": "Mock-LLM antwortet fuer mock_voice_silent mit einem Kandidaten ohne Text (stille Aufnahme) -> Extract transcript = '' -> Transcript present? false -> {ok:false, error:voice_empty} (kein Ausfall, eigener Code). Kein echter API-Call."
   },
   {
+    "id": "ic40b", "name": "Sprachnachricht: Antwort ganz ohne Inhalt -> voice_empty, kein Ausfall", "requires": ["mock_telegram", "mock_llm", "mock_llm.cred_id"],
+    "harness_path": "voice-test", "target_name": "agent.tool_transcribe_telegram_voice",
+    "body": { "file_id": "mock_voice_nocontent" },
+    "check_node": "Transcript empty", "check_field": "error",
+    "must_be_nonempty": null, "must_contain": null, "must_not_contain": null, "must_equal": "voice_empty",
+    "notes": "Mock-LLM antwortet mit einem Kandidaten ohne content-Feld. Der Gemini-Knoten wirft dann 'Gemini returned no content' (Fehler-Ausgang); das ist eine leere Aufnahme, kein Ausfall. Kein echter API-Call."
+  },
+  {
     "id": "ic37", "name": "expert_panel: Lane A antwortet mit dem zur Laufzeit konfigurierten Modell (Mock)", "requires": "mock_llm",
     "harness_path": "panel-test", "target_name": "agent.tool_expert_panel",
     "body": { "question": "Infra-Testfrage Panel", "dossier": "Infra-Testdossier", "personas": "[{\"role\":\"tax advisor\"},{\"role\":\"risk manager\"}]", "chat_id": "test_ic37" },

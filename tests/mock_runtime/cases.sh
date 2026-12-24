@@ -1720,8 +1720,8 @@ eq D.sicherung-vor-der-backup-uhrzeit-still 'fail=0' "$out"
 
 # Laufender Tick-Schritt: LAST_TICK wird nur am Tick-Anfang geschrieben, ein Schritt darf lange laufen (Update 2 h,
 # Sicherung 30 min, Check 5 min). Solange er innerhalb seiner Zeitgrenze laeuft, ist das ein Hinweis, kein ROT.
-dt_run() {   # dt_run <tick-alter-s> <lock:frei|belegt> -> Ausgabe von _doctor_compose_tick + fail=<n>
-  rm -f "$W/dd.state"; : > "$W/dd.VERSION"; touch -d "600 minutes ago" "$W/dd.VERSION"
+dt_run() {   # dt_run <tick-alter-s> <lock:frei|belegt> [version-alter-s] -> Ausgabe von _doctor_compose_tick + fail=<n>
+  rm -f "$W/dd.state"; : > "$W/dd.VERSION"; touch -d "${3:-36000} seconds ago" "$W/dd.VERSION"
   env_upsert "$W/dd.state" LAST_TICK "$(( $(date -u +%s) - $1 ))"
   ( . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1
     _fail=0; LIFEAGENTS_RUNTIME=compose; LA_PROJECT=t; UPDATE_TICK_STATE="$W/dd.state"; DOCTOR_PROC_ROOT="$W/dtproc"
@@ -1753,6 +1753,18 @@ eq D.tick-ohne-schritt-rot 'fail=1' "$(dt_run 900 frei | tail -n1)"
 eq D.tick-sperre-belegt-ohne-prozess-hinweis '  [WARN] Update-Schleife im master: läuft gerade: Update (Sperre belegt), seit 15 min (Zeitgrenze 120 min)
 fail=0' "$(dt_run 900 belegt)"
 eq D.tick-sperre-belegt-ueber-zeitgrenze-rot 'fail=1' "$(dt_run 8000 belegt | tail -n1)"
+# Direkt nach einem langen Update: der Durchlauf, der es einspielte, begann vor dem VERSION-Eintrag und ist fertig, der naechste
+# kommt nach hoechstens 60 s. Nur dieses Fenster ist gelb; es haengt an VERSION, nicht am Start des master (Neustart-Schleife).
+eq D.tick-direkt-nach-update-hinweis "  [WARN] Update gerade fertig — die Update-Schleife im master startet mit dem nächsten Durchlauf (höchstens 1 min). Bleibt dieser Hinweis, in 10 min erneut prüfen: lifeagents doctor
+fail=0" "$(dt_run 390 frei 40)"
+eq D.tick-steht-seit-update-rot 'fail=1' "$(dt_run 1100 frei 720 | tail -n1)"
+eq D.tick-neustart-schleife-rot 'fail=1' "$(docker() { date -u +%Y-%m-%dT%H:%M:%SZ; }; dt_run 1100 frei 720 | tail -n1)"
+eq D.tick-steht-nach-durchlauf-seit-update-rot 'fail=1' "$(dt_run 360 frei 480 | tail -n1)"
+# `lifeagents reconfigure` schreibt VERSION auch neu: eine seit gestern stehende Schleife bleibt trotzdem rot.
+eq D.tick-steht-lange-trotz-frischer-version-rot 'fail=1' "$(dt_run 90000 frei 40 | tail -n1)"
+dts 11 200 'bash /usr/local/bin/lifeagents update --run-requested'
+eq D.tick-haenger-trotz-frischem-update-rot 'fail=1' "$(dt_run 900 belegt 40 | tail -n1)"
+rm -rf "$W/dtproc"; mkdir -p "$W/dtproc"
 
 
 # ---------------------------------------------------------------------------- KZ: Zeitgrenzen im Tick
@@ -1938,6 +1950,12 @@ sv_case() (   # sv_case <pg-major-der-daten> <stub-fail> -> "<rc>|<zustand?>|<he
 eq SV.pg-hauptversion-bricht-vorher-ab '1|nein|nein|pg_major' "$(sv_case 16 '')"
 eq SV.abbilder-nicht-ladbar-bricht-vorher-ab '1|nein|nein|net' "$(sv_case 17 '|pull|')"
 case "$(sv_case 17 '')" in 0\|ja\|ja\|*) pass SV.alles-da-wechsel-startet ;; *) fail SV.alles-da-wechsel-startet "$(sv_case 17 '')" ;; esac
+sv_text() (   # sv_text -> Meldung, wenn die Dienst-Abbilder des neuen Stands nicht ladbar sind
+  rt_target_images() { return 1; }; _rt_compose() { return 1; }; pg_su_exec() { return 1; }
+  die_because() { printf '%s' "$2"; exit 1; }
+  rt_target_precheck "$W/compose.new.src" "$NEW" 2>/dev/null
+)
+eq SV.abbilder-nicht-ladbar-text "Teile der neuen Version ließen sich nicht herunterladen (keine Internet-Verbindung oder zu wenig Speicherplatz?) — Update abgebrochen, dein System läuft unverändert weiter. Beides prüfen, dann 'lifeagents update' erneut starten." "$(sv_text)"
 rm -rf "$SWAP_DIR"
 
 # ---------------------------------------------------------------------------- KB: Sicherung im Tick
@@ -1986,6 +2004,19 @@ rb_case() (   # rb_case <from_release> -> erreicht | abbruch:<meldung>
 )
 eq RB.verbund-dev-kommt-zurueck erreicht "$(rb_case dev)"
 case "$(rb_case '')" in abbruch:*) pass RB.verbund-ohne-version-abbruch ;; *) fail RB.verbund-ohne-version-abbruch "$(rb_case '')" ;; esac
+rb_text() (   # rb_text -> Meldung, wenn das vorherige Programm-Paket nicht ladbar ist (nach Sperre und Schluessel, vor jeder Aenderung)
+  local d="$W/rbt"; rm -rf "$d"; mkdir -p "$d"
+  require_root() { :; }; lifeagents_db_name() { :; }; N8N_DB_NAME=n8n
+  UPGRADE_MARKER="$d/upgrade.pending"; printf 'x' > "$d/b.dump.gpg"; printf 'services: {}\n' > "$d/b.compose.yml"
+  printf 'FROM_RELEASE=v9.0.0\nBACKUP=%s\nKEY_TABLE=core.backup_key\nFROM_MASTER_IMAGE=reg.example/master@sha256:dddd\nFROM_COMPOSE=%s\n' \
+    "$d/b.dump.gpg" "$d/b.compose.yml" > "$UPGRADE_MARKER"
+  update_lock_acquire() { return 0; }; backup_key_read() { echo k; }; gpg_sym_decrypt_any() { _BK_HIT_KEY=k; }
+  rt_image_ensure() { return 1; }; svc_stop() { echo geaendert > "$d/out"; }
+  die() { printf '%s' "$*" > "$d/out"; exit 1; }; die_because() { shift; die "$@"; }
+  ( upgrade_rollback --yes ) >/dev/null 2>&1
+  cat "$d/out"
+)
+eq RB.programm-paket-nicht-ladbar-text "Die vorherige Version ließ sich nicht herunterladen (keine Internet-Verbindung oder zu wenig Speicherplatz?) — Rückweg abgebrochen, es wurde nichts geändert. Beides prüfen, dann 'lifeagents rollback' erneut starten." "$(rb_text)"
 
 # ---------------------------------------------------------------------------- KU: unterbrochenes Update ohne master-Wechsel
 # Starb der Lauf (Zeitgrenze, Neustart) nach upgrade_prepare, steht n8n; der naechste Runner schliesst den Auftrag als

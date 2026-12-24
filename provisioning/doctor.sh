@@ -113,8 +113,12 @@ _doctor_tick_step() {
 
 # _doctor_compose_tick — lebt die Tick-Schleife des master (Update, Release-Check, Sicherung)? Ein offener
 #   master-Wechsel ohne laufenden Helfer, der aelter als 30 Minuten ist, haengt (lib/master_swap.sh).
+#   Ein Update laeuft im neuen master innerhalb eines Durchlaufs, LAST_TICK stammt von dessen Anfang: zwischen seinem Ende und dem
+#   naechsten Durchlauf (hoechstens 60 s) ist der Wert alt, obwohl die Schleife lebt -> gelb, solange VERSION frisch und juenger als
+#   LAST_TICK ist, aber hoechstens um die Zeitgrenze eines Updates (`reconfigure` schreibt VERSION auch, selbst bei laengst
+#   stehender Schleife). Bewusst nicht der Start des master: der liegt vor dem Update, und eine Neustart-Schleife erneuerte ihn staendig.
 _doctor_compose_tick() {
-  local st="${UPDATE_TICK_STATE:-/var/lib/lifeagents/update-tick.state}" last age swap=/var/lib/lifeagents/master-swap/state
+  local st="${UPDATE_TICK_STATE:-/var/lib/lifeagents/update-tick.state}" last age ver swap=/var/lib/lifeagents/master-swap/state
   if [ "$(id -u)" -ne 0 ]; then _skip "Update-Schleife im master (braucht root)"; return 0; fi
   last="$(read_env_value "$st" LAST_TICK 2>/dev/null || true)"
   case "$last" in
@@ -127,9 +131,12 @@ _doctor_compose_tick() {
        if [ "$age" -le 300 ]; then _pass "Update-Schleife im master läuft (letzter Durchlauf vor ${age} s)"
        else
          local step sname ssec slim
+         ver="$(stat -c %Y "$(lifeagents_version_marker)" 2>/dev/null || echo 0)"
          step="$(_doctor_tick_step "$age")"; IFS=$'	' read -r sname ssec slim <<<"$step"
          if [ -n "$sname" ] && [ "$ssec" -le "$((slim + 60))" ]; then
            _warn "Update-Schleife im master: läuft gerade: ${sname}, seit $((ssec / 60)) min (Zeitgrenze $((slim / 60)) min)"
+         elif [ -z "$sname" ] && _doctor_compose_fresh && [ "$ver" -ge "$last" ] && [ "$((ver - last))" -le "$((UPDATE_RUN_TIMEOUT_S + 60))" ]; then
+           _warn "Update gerade fertig — die Update-Schleife im master startet mit dem nächsten Durchlauf (höchstens 1 min). Bleibt dieser Hinweis, in 10 min erneut prüfen: lifeagents doctor"
          else _red "Update-Schleife im master steht seit $((age / 60)) min — Updates aus dem Chat kommen nicht an (docker logs ${LA_PROJECT}-master)"; fi
        fi ;;
   esac
@@ -138,7 +145,7 @@ _doctor_compose_tick() {
   fi
 }
 
-# _doctor_compose_fresh — 0, wenn die Installation juenger als 10 min ist (die Schleife hat noch keinen Durchlauf geschrieben).
+# _doctor_compose_fresh — 0, wenn Installation oder Update (VERSION, install_cli) juenger als 10 min ist.
 _doctor_compose_fresh() { [ -n "$(find "$(lifeagents_version_marker)" -mmin -10 2>/dev/null)" ]; }
 
 # _doctor_compose_check — Docker-Verbund: wann lief der Release-Check zuletzt (LAST_CHECK im Tick-Zustand)? Normal hoechstens

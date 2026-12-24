@@ -10,7 +10,7 @@ Ergebnis: Die Änderung tut, was „Fertig ist es, wenn …“ sagt, und nichts 
 ## Ablauf
 
 1. **Code:** `/code-review high` über den Zweig, dazu der Agent `reviewer`, Auftrag „Code“, mit Diff-Datei (Scratchpad) und Plan. Bei neuem Paket oder Werkzeug zusätzlich Auftrag „Gleiches Vorbild“.
-2. **Ausprobieren:** Der Agent `tester` war schon beim Bauen dran (`/build`, *Früh ausprobieren*). Hier nur, was sich seitdem geändert hat oder dort offen blieb. Was nicht ausprobiert wurde, dem Owner sagen.
+2. **Ausprobieren:** Der Agent `tester` holt nach, was beim Bauen offen blieb (`/build`, *Früh ausprobieren*) oder sich seitdem geändert hat. Was nicht ausprobiert wurde, dem Owner sagen.
 3. **Geänderte Nutzer-Texte:** Agent `reviewer`, Auftrag „Aussehen“, falls nicht schon bei der Vorschau. Danach der Laien-Stempel, ohne ihn geht nichts hoch: `.\scripts\ui_text_review_stamp.ps1 -Dir .local\ui_review\<name>\nachher` (Form des Berichts: Kopf des Skripts).
 4. **Funde:** Richtige beheben, falsche in einem Satz begründen, Unwichtiges lassen. Danach sieht sich derselbe Prüfer nur die korrigierte Stelle an; findet er wieder einen echten Fehler, mit dem Owner sprechen.
 

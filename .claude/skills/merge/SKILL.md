@@ -13,9 +13,9 @@ Alles Hochgeladene ist öffentlich und nicht zurückzuholen, auch Commit-Texte, 
 
 1. Alles committet, `.\scripts\privacy_lint.ps1` und `.\scripts\owner_fact_lint.ps1` grün.
 2. `.\scripts\privacy_outgoing.ps1 -Ref <zweig> -Remote origin -DestRef <zweig> -OutFile <Scratchpad>\outgoing.txt`
-3. Text der Anfrage nach `.github/pull_request_template.md` schreiben: was sich ändert und warum, wer geprüft hat und mit welchem Ergebnis, was ausprobiert wurde, bei einem Fehler auch, welcher Schritt ihn hätte finden müssen. Ändern sich Regeln oder Grenzen (`.\scripts\ratchet_guard.ps1 -Report -Base origin/main -Head <zweig>` nennt sie): je eine Zeile „heute → künftig“, auch „Höchstzahl der Dateien: alt → neu“. Dann `.\scripts\privacy_review_stamp.ps1 -Title '<titel>' -BodyFile <datei> -OutFile <Scratchpad>\pr-text.txt`
+3. Text der Anfrage nach `.github/pull_request_template.md` schreiben: was sich ändert und warum, je Prüfung aus dem Plan eine Zeile in *What each check found* (ohne Datenschutz und GitHub), was ausprobiert wurde, bei einem Fehler auch, welcher Schritt ihn hätte finden müssen. Ändern sich Regeln oder Grenzen (`.\scripts\ratchet_guard.ps1 -Report -Base origin/main -Head <zweig>` nennt sie): je eine Zeile „heute → künftig“, auch „Höchstzahl der Dateien: alt → neu“. Dann `.\scripts\privacy_review_stamp.ps1 -Title '<titel>' -BodyFile <datei> -OutFile <Scratchpad>\pr-text.txt`
 4. Agent `privacy-reader` (Modus Push und Modus Anfrage) mit beiden Dateien und dem Steckbrief `.local/privacy_profile.md` aus dem Haupt-Checkout; ab etwa 300 KB auf mehrere Läufe teilen.
-5. Echter Fund: allgemein oder erfunden ersetzen und den Commit neu schreiben, in dem er steckt; ein Commit obendrauf hilft nicht. Dann neu prüfen. Unklar: den Owner fragen.
+5. Echter Fund: allgemein oder erfunden ersetzen und den Commit neu schreiben, in dem er steckt; einer obendrauf hilft nicht. Dann neu prüfen. Unklar: den Owner fragen.
 6. Ohne offenen Fund zwei Stempel, je als eigener Aufruf: `.\scripts\privacy_review_stamp.ps1 -Ref <zweig> -Remote origin -DestRef <zweig>` und dasselbe Skript mit `-Title` und `-BodyFile`. Jeder neue Commit und jede Textänderung braucht eine neue Prüfung.
 
 ## 2. Hochladen und Anfrage
@@ -30,11 +30,11 @@ Warten im Hintergrund: `.\scripts\check_ci_status.ps1 -Wait <workflow>,<workflow
 
 ## 3. Ja und Einspielen
 
-1. Alles grün: `.\scripts\dev\approval_request.ps1 -Pr <n> -Head <voller hash>`. Dem Owner den Link geben und in zwei Sätzen sagen, was sich für ihn ändert.
+1. Alles grün: `.\scripts\dev\approval_request.ps1 -Pr <n> -Head <voller hash>`. Dem Owner den Link geben und kurz sagen, was sich für ihn ändert.
 2. Nach seinem Ja: `.\scripts\dev\pr_merge.ps1 -Pr <n> -Head <voller hash>`.
 3. Aufräumen: eigene Test-Container (`.\scripts\dev\stop_test_containers.ps1`), die erledigte Zeile der Wunschliste (`.local/BACKLOG.md` im Haupt-Checkout), den eigenen Arbeitsordner mit `git worktree remove` ohne `--force` (der Plan verschwindet mit ihm; „Permission denied“ heißt, es steht noch eine Session darin, dann räumt ihn die nächste weg). Ordner und Zweige mit Arbeit, die nirgends eingespielt ist, bleiben. Den Zweig bei GitHub entfernt GitHub selbst.
 
-Sagt der Owner Nein, bleibt der Hauptstand, wie er ist; seinen Grund einarbeiten oder die Anfrage schließen. Soll die Änderung zu ihm auf den Server: `/release`.
+Sagt der Owner Nein: seinen Grund einarbeiten oder die Anfrage schließen. Soll die Änderung zu ihm auf den Server: `/release`.
 
 **Anfrage von außen:** nur ansehen, nie auschecken (`gh pr diff`), denn fremde Skripte liefen sonst auf diesem Rechner und sähen die Zugangsdaten. Commit-Texte mitprüfen. Einspielen tut der Owner selbst bei GitHub.
 

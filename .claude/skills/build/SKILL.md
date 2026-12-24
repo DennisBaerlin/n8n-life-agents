@@ -9,9 +9,9 @@ Ergebnis: Die Änderung ist committet, die eigenen Tests sind grün.
 
 ## Plan
 
-Eigener Zweig in eigenem Arbeitsordner. Ein Plan je Wunsch unter `.claude/plans/<zweig>.md`, höchstens eine Seite: „Fertig ist es, wenn …“, was es schon gibt, welche Dateien sich ändern, welcher Test den Fehler fängt, was zuerst wegfällt. Er ist die einzige Notiz, auch für den Zwischenstand; Wegwerf-Dateien in den Scratchpad. Er verschwindet nach dem Einspielen mit dem Arbeitsordner. Zweite Komprimierung: Der Wunsch war zu groß, den Rest als neuen vorschlagen.
+Eigener Zweig in eigenem Arbeitsordner. Ein Plan je Wunsch unter `.claude/plans/<zweig>.md`, höchstens eine Seite: „Fertig ist es, wenn …“, was es schon gibt, welche Dateien sich ändern, welcher Test den Fehler fängt, was zuerst wegfällt. Er ist die einzige Notiz, auch für Zwischenstand und Ergebnis jeder Prüfung; Wegwerfbares in den Scratchpad. Er verschwindet nach dem Einspielen mit dem Arbeitsordner. Zweite Komprimierung: Der Wunsch war zu groß, den Rest als neuen vorschlagen.
 
-**Riskant** ist: Rechnen (`fn_*`), Datenbank, Anmeldung und Zugang, Sperren und Prüfungen, neue Mechanik, neuer Agent, neues Werkzeug. Dann liest vorher der Agent `reviewer` den Plan, höchstens zwei Runden; bleibt ein grundsätzlicher Einwand, mit dem Owner sprechen.
+**Riskant** ist: Rechnen (`fn_*`), Datenbank, Anmeldung und Zugang, Sperren und Prüfungen, neue Mechanik, neuer Agent, neues Werkzeug. Dann liest vorher der Agent `reviewer` den Plan, höchstens zweimal; bleibt ein grundsätzlicher Einwand, mit dem Owner sprechen.
 
 ## Test zuerst
 
@@ -24,7 +24,7 @@ Eigener Zweig in eigenem Arbeitsordner. Ein Plan je Wunsch unter `.claude/plans/
 - Workflows: nur `packages/<pkg>/build/**` ändern, dann `build.ps1`; danach die Sticky-Notes gegen den neuen Ablauf lesen.
 - Eine neue Sperre nennt jeden Weg, den sie weiter durchlassen muss, und testet ihn.
 - Ändert sich etwas für Nutzer, ändert sich auch die Doku-Seite.
-- **Früh ausprobieren:** Ändert sich Verhalten, bedient der Agent `tester` die erste laufende Fassung. Gratis: Doku-Seite und `fn_*` hier, der Bot mit Mock-Modell nur bei GitHub (`free-gates`). Lokal läuft der Bot nur im Owner-Fenster (`.\scripts\grant_owner_window.ps1`); beim echten Sprachmodell vorher Fälle und Kosten nennen.
+- **Früh ausprobieren:** Ändert sich Verhalten, bedient der Agent `tester` die erste laufende Fassung. Doku-Seite und `fn_*` gehen gratis, der Bot nur im Owner-Fenster (`.\scripts\grant_owner_window.ps1`; darum bitten, Kosten nennen). Ohne Fenster bleibt es offen für `/check`; GitHub fährt nur feste Fälle.
 - Commit: `.\scripts\dev\commit_checked.ps1 -MessageFile <datei>`: englisch, Warum, ohne echte Werte.
 
 Weiter mit `/check`.

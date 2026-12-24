@@ -38,6 +38,13 @@
     - [ ] n/a — no testable surface (docs / stickies / encoding)
 -->
 
+### What each check found
+
+<!-- One row per check that ran. Result: real bug / nothing / duplicate (another check had it already). -->
+
+| Check | Step | Result |
+|---|---|---|
+
 ## Risk checklist
 
 - [ ] Touches secrets, credentials, or auth/multi-user paths

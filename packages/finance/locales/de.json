@@ -1625,8 +1625,10 @@
   "finance.note.tax_pay_overdue": "Die Zahlung war am {date} fällig. Hast du die {amount} noch nicht überwiesen, hol es bitte bald nach.",
   "finance.note.tax_pay_unknown": "Ich plane die Zahlung für dich ein. Schau im Bescheid nach, ob das Finanzamt abbucht. Wenn nicht, überweise bitte {amount} bis {date} selbst.",
   "finance.note.tax_prepay_until": "Das gilt, bis ein neuer Bescheid kommt.",
+  "finance.note.tax_prepay_gap": "Für die Termine {from} bis {until} habe ich im Bescheid keine Vorauszahlung gefunden. Steht dort etwas, tippe auf Anpassen und schreib es mir.",
+  "finance.note.tax_prepay_gap_one": "Für den {from} habe ich im Bescheid keine Vorauszahlung gefunden. Steht dort etwas, tippe auf Anpassen und schreib es mir.",
   "finance.note.tax_prepay_same": "Genau so ist es schon eingeplant. An deinen Zahlungen ändere ich nichts.",
   "finance.note.tax_prepay_debit": "Das Finanzamt bucht die Beträge ab, du musst nichts tun.",
-  "finance.note.tax_prepay_transfer": "Bitte überweise die Beträge jeweils selbst.",
-  "finance.note.tax_prepay_unknown": "Schau im Bescheid nach, ob das Finanzamt abbucht. Wenn nicht, überweise die Beträge bitte jeweils selbst."
+  "finance.note.tax_prepay_transfer": "Die Vorauszahlungen überweist du jeweils selbst.",
+  "finance.note.tax_prepay_unknown": "Bucht das Finanzamt die Vorauszahlungen nicht ab, überweise sie bitte jeweils selbst."
 }

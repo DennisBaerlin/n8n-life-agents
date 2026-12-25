@@ -7,12 +7,14 @@
 --   Ohne "ab Folgejahr" im Bescheid reicht der Vergleich nur bis zum letzten gedruckten Termin.
 --   Eingabe: p_rows (alte Zeilen), p_account_id, p_pre {dates:[{date,parts,total}], ongoing:{from_date,parts,total}}, p_as_of.
 --   Rueckgabe: {cut, end:[id], keep:[id], new:[{first, until, amount, single, chained}], predecessor_id, terms:[{date,amount}]
---   (offene Termine bis zum Folgejahr), from:{date,amount}}
+--   (offene Termine bis zum Folgejahr), from:{date,amount}, gap:{from,until}}; gap = Quartalstermine vor "ab Folgejahr", fuer die
+--   kein Betrag gelesen wurde (NULL = keine): die Karte weist darauf hin, statt eine ueberlesene Zeile still wegzulassen.
 --   Tests: tests/db/finance/test_fn_import_tax_assessment.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_tax_prepayment_plan(p_rows int[], p_account_id int, p_pre jsonb, p_as_of date)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
+    c_quarter CONSTANT interval := interval '3 months';
     v_from  DATE := NULLIF(p_pre->'ongoing'->>'from_date', '')::date;
     v_rate  NUMERIC := (SELECT x.amount FROM finance.fn_tax_printed_amount(p_pre->'ongoing') x);
     v_terms JSONB;      -- gedruckte Termine [{date, amount}] vor v_from
@@ -43,7 +45,7 @@ BEGIN
     SELECT COALESCE(jsonb_agg(jsonb_build_object('date', n.d, 'amount', n.a) ORDER BY n.d), '[]'::jsonb) INTO v_all
     FROM (SELECT (e->>'date')::date AS d, (e->>'amount')::numeric AS a FROM jsonb_array_elements(v_terms) e
           UNION ALL
-          SELECT g::date, v_rate FROM generate_series(v_from::timestamp, v_until::timestamp, interval '3 months') g) n
+          SELECT g::date, v_rate FROM generate_series(v_from::timestamp, v_until::timestamp, c_quarter) g) n
     WHERE finance.fn_tax_date_open(p_account_id, n.d, p_as_of)
       AND (v_done IS NULL OR date_trunc('month', n.d) > date_trunc('month', v_done));
 
@@ -78,11 +80,11 @@ BEGIN
             v_open := r.ongoing;
             IF v_first IS NULL THEN
                 v_first := r.d; v_amt := r.a;
-            ELSIF r.a <> v_amt OR r.d <> (v_last + interval '3 months')::date THEN
+            ELSIF r.a <> v_amt OR r.d <> (v_last + c_quarter)::date THEN
                 -- lueckenlos: bis zum naechsten Beginn, sonst fehlte die Zahlung dazwischen in der Monatsrechnung
                 v_out := v_out || jsonb_build_object('first', v_first, 'amount', v_amt, 'single', false, 'chained', v_chain,
-                             'until', CASE WHEN r.d = (v_last + interval '3 months')::date THEN r.d ELSE v_last + 1 END);
-                v_chain := r.d = (v_last + interval '3 months')::date;
+                             'until', CASE WHEN r.d = (v_last + c_quarter)::date THEN r.d ELSE v_last + 1 END);
+                v_chain := r.d = (v_last + c_quarter)::date;
                 v_first := r.d; v_amt := r.a;
             END IF;
             v_last := r.d;
@@ -107,7 +109,11 @@ BEGIN
                            WHERE q.id = ANY (p_rows) AND NOT finance.fn_recurring_is_single(q.id)),
         'terms', (SELECT COALESCE(jsonb_agg(e ORDER BY e->>'date'), '[]'::jsonb) FROM jsonb_array_elements(v_all) e
                   WHERE v_from IS NULL OR (e->>'date')::date < v_from),
-        'from', CASE WHEN v_from IS NOT NULL THEN jsonb_build_object('date', v_from, 'amount', v_rate) END);
+        'from', CASE WHEN v_from IS NOT NULL THEN jsonb_build_object('date', v_from, 'amount', v_rate) END,
+        -- ein Termin im naechsten Monat ist nicht mehr zu aendern und fehlt im Bescheid zu Recht
+        'gap', (SELECT CASE WHEN count(*) > 0 THEN jsonb_build_object('from', min(g)::date, 'until', max(g)::date) END
+                FROM generate_series(v_from - c_quarter, p_as_of + interval '1 month', -c_quarter) g
+                WHERE date_trunc('month', g) > (SELECT COALESCE(max(date_trunc('month', (e->>'date')::date)), '-infinity') FROM jsonb_array_elements(v_terms) e)));
 END;
 $$;
 

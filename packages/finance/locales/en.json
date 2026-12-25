@@ -1625,8 +1625,10 @@
   "finance.note.tax_pay_overdue": "The payment was due on {date}. If you have not transferred the {amount} yet, please do so soon.",
   "finance.note.tax_pay_unknown": "I will plan the payment for you. Check in the assessment whether the tax office collects it. If not, please transfer {amount} yourself by {date}.",
   "finance.note.tax_prepay_until": "This applies until a new assessment arrives.",
+  "finance.note.tax_prepay_gap": "I found no advance payment in the letter for the dates {from} to {until}. If there is one, tap Adjust and tell me.",
+  "finance.note.tax_prepay_gap_one": "I found no advance payment in the letter for {from}. If there is one, tap Adjust and tell me.",
   "finance.note.tax_prepay_same": "This is already planned exactly like this. I will not change your payments.",
   "finance.note.tax_prepay_debit": "The tax office collects the amounts, you do not have to do anything.",
-  "finance.note.tax_prepay_transfer": "Please transfer each amount yourself.",
-  "finance.note.tax_prepay_unknown": "Check in the assessment whether the tax office collects the amounts. If not, please transfer each amount yourself."
+  "finance.note.tax_prepay_transfer": "You transfer the advance payments yourself each time.",
+  "finance.note.tax_prepay_unknown": "If the tax office does not collect the advance payments, please transfer them yourself each time."
 }

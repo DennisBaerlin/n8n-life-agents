@@ -9,7 +9,7 @@
 --     Unbekannte Felder werden nicht gelesen (Kennnummern und IBAN landen nirgends).
 --     as_of, plan_hash: nur aus effective des Probelaufs (Stichtag und Fingerabdruck der Karte).
 --   Rueckgabe {ok:true, tax_assessment_id, prepayment_assessment_id, balance, objection_deadline, replaces, payments:[{recurring_payment_id,
---     role, amount, date}], ended_payment_ids, effective, card_lines}.
+--     role, amount, date}], ended_payment_ids, tell_user (fn_tax_assessment_report), effective, card_lines}.
 --   Korrigierbar {ok:false, code, reason}: incomplete, person_unclear, numbers_mismatch, account_required, several_prepayments,
 --     payment_not_found (je candidates), newer_exists, already_imported, stale_preview.
 --   Aufrufer: agent.finance.tool_extract_finance_document. Tests: tests/db/finance/test_fn_import_tax_assessment.sql
@@ -76,7 +76,7 @@ BEGIN
         v_bal := v_tax - v_paid + v_ref;
         IF v_settled OR abs(v_bal - v_print) > 0.005 THEN
             RETURN jsonb_build_object('ok', false, 'code', 'numbers_mismatch', 'reason', format(
-                'The numbers read from the tax assessment %s do not fit together, nothing was saved. Read: assessed tax %s, already paid %s, already refunded %s, printed result %s. Calculated result: %s (positive = still to pay, negative = refund). Tell the user these numbers and ask which one is wrong, or for a sharper photo.',
+                'The numbers read from the tax assessment %s do not fit together, nothing was saved. Read: assessed tax %s, already paid %s, already refunded %s, printed result %s. Calculated result: %s (positive = still to pay, negative = refund). Tell the user these numbers and ask them to compare each with the letter, or for a sharper photo. Never suggest a number yourself. If the letter prints exactly these numbers, it cannot be saved: say that the letter itself does not add up and the tax office can explain it, and do not call again.',
                 v_year, to_char(v_tax, 'FM999999990.00'), to_char(v_paid, 'FM999999990.00'), to_char(v_ref, 'FM999999990.00'),
                 to_char(v_print, 'FM999999990.00'), to_char(v_bal, 'FM999999990.00')));
         END IF;
@@ -196,11 +196,12 @@ BEGIN
 
     -- derselbe Bescheid, und es gibt nichts mehr zu tun
     IF (v_inc IS NULL OR (v_same.id IS NOT NULL AND v_same.assessed_total = v_tax AND v_same.paid_total = v_paid AND v_same.refunded_total = v_ref
-                          AND cardinality(v_end_inc) = 0 AND (NOT v_plan_inc OR v_keep IS NOT NULL)))
+                          AND cardinality(v_end_inc) = 0 AND (NOT v_plan_inc OR v_keep IS NOT NULL
+                               OR (v_bal < 0 AND NULLIF(btrim(p->>'account_name'), '') IS NULL))))
        AND (v_pre IS NULL OR (v_plan->>'cut' IS NULL AND EXISTS (SELECT 1 FROM finance.tax_assessments a WHERE a.kind = 'prepayment'
                           AND a.person_id IS NOT DISTINCT FROM v_person AND a.assessment_date = v_date))) THEN
         RETURN jsonb_build_object('ok', false, 'code', 'already_imported',
-            'reason', 'This tax assessment dated ' || v_date || ' is already saved and its payments are planned. Nothing to do.');
+            'reason', 'This tax assessment dated ' || v_date || ' is already saved. Nothing was changed or planned twice.');
     END IF;
     v_hash := md5(jsonb_build_array(v_acc, v_person, v_bal, v_day, v_keep, v_plan_inc, v_settled, to_jsonb(v_end_inc), v_plan)::text);
     IF NULLIF(p->>'plan_hash', '') IS NOT NULL AND p->>'plan_hash' <> v_hash THEN
@@ -222,8 +223,9 @@ BEGIN
                     || jsonb_build_object('label', 'finance.label.tax_assessed'));
             v_n := v_n || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.tax_replaced'));
         ELSE
-            v_l := v_l || jsonb_build_array(core.fn_ui_tpl('finance.tax.assessed_all', jsonb_build_object('amount', core.fn_ui_money(v_tax)))
-                    || jsonb_build_object('label', 'finance.label.tax_assessed'));
+            v_l := v_l || jsonb_build_array(jsonb_build_object('label', 'finance.label.tax_assessed') || CASE
+                WHEN (SELECT count(*) > 1 FROM jsonb_array_elements_text(COALESCE(NULLIF(v_inc->'assessed'->'parts', 'null'), '[]')) e WHERE e::numeric <> 0)
+                THEN core.fn_ui_tpl('finance.tax.assessed_all', jsonb_build_object('amount', core.fn_ui_money(v_tax))) ELSE core.fn_ui_money(v_tax) END);
         END IF;
         v_l := v_l || jsonb_build_array(core.fn_ui_money(v_paid) || jsonb_build_object('label', 'finance.label.tax_paid'));
         IF v_ref <> 0 THEN
@@ -276,6 +278,11 @@ BEGIN
                    CASE WHEN v_plan->>'cut' IS NULL THEN 'finance.note.tax_prepay_same' ELSE 'finance.note.tax_prepay_until' END))
             || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', CASE v_debit WHEN 'yes' THEN 'finance.note.tax_prepay_debit'
                    WHEN 'no' THEN 'finance.note.tax_prepay_transfer' ELSE 'finance.note.tax_prepay_unknown' END));
+        IF v_plan->'gap' <> 'null'::jsonb THEN
+            v_n := v_n || jsonb_build_array(jsonb_build_object('kind', 'note', 'params', jsonb_build_object('from', core.fn_ui_date((v_plan->'gap'->>'from')::date),
+                       'until', core.fn_ui_date((v_plan->'gap'->>'until')::date)), 'value', CASE WHEN v_plan->'gap'->'from' = v_plan->'gap'->'until'
+                       THEN 'finance.note.tax_prepay_gap_one' ELSE 'finance.note.tax_prepay_gap' END));
+        END IF;
     END IF;
     v_l := v_l || jsonb_build_array(CASE WHEN v_dl >= v_as_of THEN core.fn_ui_date(v_dl)
                ELSE core.fn_ui_tpl('finance.tax.objection_over', jsonb_build_object('date', core.fn_ui_date(v_dl))) END
@@ -333,6 +340,7 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true, 'tax_assessment_id', COALESCE(v_id, v_pid), 'prepayment_assessment_id', v_pid, 'balance', v_bal,
         'objection_deadline', v_dl, 'replaces', v_old.assessment_date, 'payments', v_pays, 'ended_payment_ids', to_jsonb(v_ended),
+        'tell_user', finance.fn_tax_assessment_report(v_year, v_old.assessment_date, v_bal, v_day, v_settled, v_inc->>'direct_debit', v_plan, v_pre->>'direct_debit', v_dl, v_as_of),
         'effective', jsonb_build_object('as_of', v_as_of, 'plan_hash', v_hash), 'card_lines', v_l);
 END;
 $$;

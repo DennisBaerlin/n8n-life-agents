@@ -125,7 +125,7 @@
     { "file": "packages/finance/db/migrations/R__fn_import_tax_assessment.sql", "literal": "cmp 2", "count": 1, "reason": "fact: ab zwei Empfaengern ist es ein gemeinsamer Bescheid" },
     { "file": "packages/finance/db/migrations/R__fn_import_tax_assessment.sql", "literal": "cmp 28", "count": 1, "reason": "law: schedule_day_of_month 1..28 (CHECK)" },
     { "file": "packages/finance/db/migrations/R__fn_tax_prepayment_plan.sql", "literal": "interval 24 months", "count": 1, "reason": "tech: Vergleichsfenster alter gegen neuer Plan, zwei volle Jahre" },
-    { "file": "packages/finance/db/migrations/R__fn_tax_prepayment_plan.sql", "literal": "interval 3 months", "count": 4, "reason": "law: Vorauszahlungen vierteljaehrlich, § 37 Abs. 1 EStG" },
+    { "file": "packages/finance/db/migrations/R__fn_tax_prepayment_plan.sql", "literal": "interval 3 months", "count": 1, "reason": "law: Vorauszahlungen vierteljaehrlich, § 37 Abs. 1 EStG" },
     { "file": "packages/finance/db/finance.tables_init.sql", "literal": "cmp 22", "count": 1, "reason": "law: II. BV Par. 28 Altersband 22 Jahre; Saetze liegen in finance.maintenance_rate_*" },
     { "file": "packages/finance/db/finance.tables_init.sql", "literal": "cmp 2400", "count": 1, "reason": "tech: Schleifen-Deckel Kredit-Projektion (2400 Raten = 200 Jahre)" },
     { "file": "packages/finance/db/finance.tables_init.sql", "literal": "cmp 28", "count": 1, "reason": "law: Monatstag 1-28 (Schema-CHECK schedule_dom)" },

@@ -311,6 +311,59 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'LA002';
   EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
 
+  -- [14] Luecke: der Bescheid nennt erst "ab Maerz 2028", fuer die drei Termine 2027 davor wurde nichts gelesen -> Hinweis mit den
+  --      Terminen. Ein Termin im naechsten Monat ist gesetzlich nicht mehr zu aendern und zaehlt nicht als Luecke.
+  BEGIN
+    v := pg_temp.imp(pg_temp.pre('2027-03-08', '[]', '2028-03-10', 250) || '{"account_name":"__tx Giro"}');
+    SELECT string_agg(l->>'value' || ' ' || (l->'params'->'from'->>'value') || ' ' || (l->'params'->'until'->>'value'), ', ') INTO c
+      FROM jsonb_array_elements(v->'card_lines') l WHERE l->>'value' LIKE '%prepay_gap%';
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = 'finance.note.tax_prepay_gap 2027-06-10 2027-12-10', '14 Luecke: ' || COALESCE(c, 'kein Hinweis') || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+  BEGIN
+    v := pg_temp.imp(pg_temp.pre('2027-03-08', d3, '2028-03-10', 250));
+    w := pg_temp.imp(pg_temp.pre('2027-03-09', '[]', '2027-06-10', 250) || '{"as_of":"2027-05-20"}');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND (w->>'ok')::boolean AND (v->>'card_lines') || (w->>'card_lines') NOT LIKE '%prepay_gap%', '14b keine Luecke: ' || v::text || w::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [15] tell_user = der ganze Sachverhalt fuer die Antwort: wer zahlt, alle Termine (auch der unveraenderte Juni), Ersatz, Frist
+  BEGIN
+    v := pg_temp.imp(pg_temp.inc('2027-03-08', 2025, 9892, 8650, 0, 1242, '2027-04-12'));
+    f := f || pg_temp.chk(v->>'tell_user' LIKE '%must transfer 1242.00 EUR themselves by 2027-04-12%' AND v->>'tell_user' LIKE '%Objection possible until 2027-04-12%', '15 selbst ueberweisen: ' || v::text);
+    w := pg_temp.inc('2027-03-10', 2025, 9892, 8750, 0, 1142, '2027-04-14');
+    v := pg_temp.imp(jsonb_set(w, '{income_tax,direct_debit}', '"unknown"'));
+    f := f || pg_temp.chk(v->>'tell_user' LIKE '%does not say who pays%' AND v->>'tell_user' LIKE '%replaces the assessment dated 2027-03-08%', '15 unklar, ersetzt: ' || v::text);
+    v := pg_temp.imp(pg_temp.inc('2027-03-08', 2026, 6120, 6540, 0, -420));
+    f := f || pg_temp.chk(v->>'tell_user' LIKE '%gets 420.00 EUR back%' AND v->>'tell_user' LIKE '%in no forecast%' AND v->>'tell_user' NOT LIKE '%2027-03-12%', '15 Erstattung: ' || v::text);
+    PERFORM pg_temp.imp(pg_temp.pre('2027-03-08', d3, '2028-03-10', 330));
+    v := pg_temp.imp(jsonb_set(pg_temp.pre('2027-03-09', '[{"date":"2027-06-10","total":330},{"date":"2027-09-10","total":400},{"date":"2027-12-10","total":400}]', '2028-03-10', 250), '{prepayment,direct_debit}', '"yes"'));
+    f := f || pg_temp.chk(v->>'tell_user' LIKE '%2027-06-10 330.00 EUR, 2027-09-10 400.00 EUR, 2027-12-10 400.00 EUR, from 2028-03-10 on 250.00 EUR every 3 months%'
+      AND v->>'tell_user' LIKE '%tax office collects%', '15 alle Termine: ' || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [16] Erstattung ohne Konto gespeichert, spaeter wird ein Steuerkonto bekannt: derselbe Bescheid bringt keine zweite Karte
+  BEGIN
+    INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__tx Zweit', 'cash', 'EUR', 'active');
+    w := pg_temp.inc('2027-03-08', 2025, 6120, 6540, 0, -420) - 'account_name';
+    v := pg_temp.imp(w);
+    PERFORM pg_temp.imp(pg_temp.pre('2027-03-08', d3, '2028-03-10', 250) || '{"account_name":"__tx Giro"}');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND pg_temp.imp(w)->>'code' = 'already_imported', '16 zweite Karte: ' || pg_temp.imp(w)::text);
+    f := f || pg_temp.chk((pg_temp.imp(w || '{"account_name":"__tx Giro"}')->>'ok')::boolean, '16 mit Konto wird die Erstattung eingeplant');
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [17] "mit Soli und Kirchensteuer" steht nur an der Steuer, wenn wirklich mehr als eine Spalte belegt ist
+  BEGIN
+    w := pg_temp.inc('2027-03-08', 2025, 9892, 8650, 0, 1242, '2027-04-12');
+    v := pg_temp.imp(jsonb_set(w, '{income_tax,assessed}', '{"parts":[9892,0],"total":9892}'));
+    f := f || pg_temp.chk((v->>'ok')::boolean AND v->>'card_lines' NOT LIKE '%assessed_all%', '17 nur Einkommensteuer: ' || v::text);
+    v := pg_temp.imp(jsonb_set(w, '{income_tax,assessed}', '{"parts":[9500,0,392],"total":9892}') || '{"assessment_date":"2027-03-07","person":"Alex"}');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND v->>'card_lines' LIKE '%assessed_all%', '17 mit Kirchensteuer: ' || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
   IF f <> '' THEN RAISE EXCEPTION 'FAIL fn_import_tax_assessment:%', f; END IF;
   RAISE NOTICE 'PASS [fn_import_tax_assessment]';
 END $$;

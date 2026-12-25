@@ -1625,8 +1625,10 @@
   "finance.note.tax_pay_overdue": "납부 기한이 {date}이었어요. 아직 {amount}을(를) 송금하지 않았다면 빨리 보내 주세요.",
   "finance.note.tax_pay_unknown": "납부를 예정에 넣을게요. 세무서가 자동이체하는지 결정서에서 확인해 주세요. 아니라면 {date}까지 {amount}을(를) 직접 송금해 주세요.",
   "finance.note.tax_prepay_until": "새 결정서가 올 때까지 적용돼요.",
+  "finance.note.tax_prepay_gap": "결정서에서 {from}부터 {until}까지의 예납을 찾지 못했어요. 적혀 있다면 수정하기를 누르고 알려 주세요.",
+  "finance.note.tax_prepay_gap_one": "결정서에서 {from} 예납을 찾지 못했어요. 적혀 있다면 수정하기를 누르고 알려 주세요.",
   "finance.note.tax_prepay_same": "이미 그대로 예정되어 있어요. 결제는 바꾸지 않아요.",
   "finance.note.tax_prepay_debit": "세무서가 자동이체하니 따로 할 일은 없어요.",
-  "finance.note.tax_prepay_transfer": "각 금액은 직접 송금해 주세요.",
-  "finance.note.tax_prepay_unknown": "세무서가 자동이체하는지 결정서에서 확인해 주세요. 아니라면 각 금액을 직접 송금해 주세요."
+  "finance.note.tax_prepay_transfer": "예납은 매번 직접 이체하셔야 해요.",
+  "finance.note.tax_prepay_unknown": "세무서가 예납을 자동이체하지 않으면 매번 직접 이체해 주세요."
 }

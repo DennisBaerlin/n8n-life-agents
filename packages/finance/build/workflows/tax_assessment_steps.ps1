@@ -16,7 +16,7 @@ function New-TaxAssessmentSteps {
         'paid = one entry per printed row that reduces the tax: wage tax withheld (Abzug vom Lohn, one row per person), withheld capital gains tax, already paid (bereits getilgt / bereits gezahlt), advance payments. Take the amount of the row in the column Insgesamt; if a row has no such amount, give each of its column amounts as its own entry. All positive. Never include subtotals (verbleibende Beträge, abzurechnen) or the result row. ' +
         'refunded = the total already refunded earlier (bereits erstattet), positive, 0 if not printed. result_amount = the printed final amount, always positive: result_kind pay = still to be paid (zu wenig entrichtet, noch zu zahlen, Nachzahlung), refund = paid too much (zu viel entrichtet, Guthaben, Erstattung), zero = nothing left, unknown = not readable. due_date = the printed last day for paying the back payment (Bitte zahlen Sie spätestens am) as YYYY-MM-DD, otherwise empty. ' +
         'direct_debit = yes if the letter says the tax office collects the amount from the bank account (Einzugsermächtigung, SEPA-Lastschrift, wird abgebucht), no if it asks to transfer it, unknown otherwise. For a refund use unknown. ' +
-        'prepayment: present = true if the letter sets advance payments (Vorauszahlungen) for current or coming quarters. dates = every advance payment that is printed with its own single date, for each date: date as YYYY-MM-DD, parts = the column amounts (Einkommensteuer, Solidaritaetszuschlag, Kirchensteuer) without the sum, total = the printed sum, null if none. ongoing = the amount that applies from the following year on, for each quarter (ab ... jeweils zum 10.03., 10.06., 10.09., 10.12.): from_date = the first of these days in the first year it applies, parts and total as above; from_date empty if not printed. Advance payments that were already paid for the past year belong to income_tax.paid, not here. ' +
+        'prepayment: present = true if the letter sets advance payments (Vorauszahlungen) for current or coming quarters. dates = one entry per single due date. A row that names a year or several days (e.g. für 2027 jeweils zum 10.03., 10.06., 10.09., 10.12.) stands for one entry per day, each with the amounts of that row. Go through every printed row, none may be missing. For each entry: date as YYYY-MM-DD, parts = the column amounts (Einkommensteuer, Solidaritaetszuschlag, Kirchensteuer) without the sum, total = the printed sum, null if none. ongoing = only the row without an end, the amount that applies from then on for each quarter (ab 2028 jeweils zum 10.03., 10.06., 10.09., 10.12.); rows for the time before it belong to dates even if the amount is the same: from_date = the first of these days in the first year it applies, parts and total as above; from_date empty if not printed. Advance payments that were already paid for the past year belong to income_tax.paid, not here. ' +
         'Several files may come together, labelled File 1 of N and so on: usually the pages of one letter - read them as one. groups = the file numbers per letter, e.g. [[1,2,3]] for three pages of one letter or [[1],[2]] for two different letters; an income tax assessment and the advance payment assessment of the same day for the same people count as one letter. One file: [[1]].'
 
     $num = [ordered]@{ type = 'number' }
@@ -124,7 +124,7 @@ return [{ json: { ok: true, assessment_date: day(s.assessment_date), recipients:
 
     $wg = New-FnWriteGate -Fn 'finance.fn_import_tax_assessment' -DryPos @(1980, 1000) -WritePos @(3080, 1000) `
         -WriteName 'Import tax assessment (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'code' AS code, r->>'reason' AS reason, (r->>'tax_assessment_id')::int AS tax_assessment_id, (r->>'balance')::numeric AS balance, r->>'objection_deadline' AS objection_deadline, COALESCE(r->'payments', '[]'::jsonb) AS payments, COALESCE(r->'ended_payment_ids', '[]'::jsonb) AS ended_payment_ids" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'code' AS code, r->>'reason' AS reason, (r->>'tax_assessment_id')::int AS tax_assessment_id, r->>'tell_user' AS tell_user, (SELECT COALESCE(jsonb_agg(e->'recurring_payment_id'), '[]'::jsonb) FROM jsonb_array_elements(r->'payments') e) AS new_payment_ids" `
         -Params ([ordered]@{
             chat_id         = "String(`$('Start').item.json.chat_id || '')"
             person          = "`$('Start').item.json.person"
@@ -148,13 +148,12 @@ return [{ json: { ok: true, assessment_date: day(s.assessment_date), recipients:
     $ifWriteOk = Build-If 'Write ok?' @(3300, 1000) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
     $W = "`$('Import tax assessment (atomic)').item.json"
     $errWrite = Build-ToolError 'Import rejected' @(3520, 1240) "={{ $W.reason }}"
+    # Keine Einzelbetraege: tell_user ist vollstaendig, aus Bruchstuecken schloss das Modell Falsches (Vorauszahlung entfalle).
     $ret = Build-Set 'Return tax assessment' @(3520, 1000) @(
         ,@('ok', 'true', 'boolean')
         ,@('tax_assessment_id', "={{ $W.tax_assessment_id }}", 'number')
-        ,@('balance', "={{ $W.balance }}", 'number')
-        ,@('objection_deadline', "={{ $W.objection_deadline }}", 'string')
-        ,@('payments', "={{ $W.payments }}", 'array')
-        ,@('ended_payment_ids', "={{ $W.ended_payment_ids }}", 'array')
+        ,@('tell_user', "={{ $W.tell_user }}", 'string')
+        ,@('new_payment_ids', "={{ $W.new_payment_ids }}", 'array')
     )
 
     $stickyOverview = Build-Sticky 'Steuerbescheid' @(220, 540) `

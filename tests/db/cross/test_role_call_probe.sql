@@ -326,6 +326,7 @@ BEGIN
   ('finance_rw', 'finance.fn_import_stage'),
   ('finance_rw', 'finance.fn_import_stage_recurring'),
   ('finance_rw', 'finance.fn_import_sweep'),
+  ('finance_rw', 'finance.fn_import_tax_assessment'),
   ('finance_rw', 'finance.fn_import_update_row'),
   ('finance_rw', 'finance.fn_insurance_fields'),
   ('finance_rw', 'finance.fn_interest_amount_due'),

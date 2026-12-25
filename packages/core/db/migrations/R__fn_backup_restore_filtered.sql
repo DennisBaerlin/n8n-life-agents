@@ -47,7 +47,7 @@
 --     (Keys optional)
 --   Rueckgabe: { ok:true, core_contexts:n, monitor_triggers:n, llm_usage:n, notification_state:n, kept_persons:[person_id...] };
 --     Fehler sind RAISE (keine ok:false-Rueckgabe). An kept_persons erkennt die CLI, dass diese Fassung "packages" beachtet.
---   Atomar via die aufrufende TX (SECURITY INVOKER): jeder Fehler -> RAISE -> der CLI-`psql -1`-Restore
+--   Atomar via die aufrufende TX (SECURITY INVOKER): jeder Fehler -> RAISE -> die TX der CLI (BEGIN/COMMIT im Skript)
 --   rollt alles (inkl. pg_restore-Bulk + TRUNCATE) zurueck. Laeuft als postgres-Superuser (CLI).
 --   search_path=pg_catalog gepinnt (alle Objekte schema-qualifiziert, CVE-2018-1058).
 -- ============================================================

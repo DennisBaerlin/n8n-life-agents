@@ -103,8 +103,9 @@ jobs:
       # Neustart, Abbau (bauen aufeinander auf); fritzbox am Stueck (kuerzer).
       matrix:
         include:
-          - { reach: fritzbox, leg: all, n: 1 }
-          - { reach: fritzbox, leg: all, n: 2 }
+          - { reach: tunnel, leg: main }
+          - { reach: tunnel, leg: noop }
+          - { reach: fritzbox, leg: all }
     env:
       LA_PROJECT: ci-lifeagents
       LA_EDGE_PORT: '5880'
@@ -119,18 +120,6 @@ jobs:
         uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
         with:
           images: 'alpine:3.20 busybox:1.37'   # nur in den Schritten genannt (Nachbar, Rueckfall)
-
-      # Messstand: GitHubs Lauscher nachstellen, wo er fehlt.
-      - name: Stand-in for GitHub's listener on 127.0.0.2:443
-        run: |
-          . scripts/ci/net_retry.sh
-          if [ -z "$(sudo ss -Hltn 'sport = :443')" ]; then
-            sudo setsid nohup python3 -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.2", 443)); s.listen(); time.sleep(7200)' >/dev/null 2>&1 < /dev/null &
-            sleep 1
-          fi
-          sudo ss -Hltnp 'sport = :443'
-          ci_net_retry "Mess-Abbild holen" docker pull -q busybox:1.37; docker tag busybox:1.37 port-probe-img
-          docker run --rm -p 443:9 port-probe-img true && { echo "FAIL Nachbau greift nicht"; exit 1; } || echo "STANDIN 443 abgelehnt wie erwartet"
 
       # Auf manchen Runnern haelt GitHubs egress-outbound-proxy.service ab dem Start 127.0.0.2:443; Docker kann 0.0.0.0:443 dann nie
       # belegen, und die Port-Probe meldet zu Recht belegt. Den Dienst nicht anhalten (GitHubs Netz-Kontrolle): dort veroeffentlicht
@@ -477,11 +466,11 @@ jobs:
           fi
           ok=''
           for _ in $(seq 1 30); do
-            if curl -sk --max-time 3 --resolve ci-edge.localhost:443:$HOST_ADDR -o /dev/null https://ci-edge.localhost/webhook/ci-nope; then ok=1; break; fi
+            if curl -sk --max-time 3 --resolve "ci-edge.localhost:443:$HOST_ADDR" -o /dev/null https://ci-edge.localhost/webhook/ci-nope; then ok=1; break; fi
             sleep 2
           done
           [ -n "$ok" ] || { docker logs --tail 40 "$LA_PROJECT-wan"; exit 1; }
-          w() { curl -sk --path-as-is --max-time 5 --resolve ci-edge.localhost:443:$HOST_ADDR "https://ci-edge.localhost$1" || true; }
+          w() { curl -sk --path-as-is --max-time 5 --resolve "ci-edge.localhost:443:$HOST_ADDR" "https://ci-edge.localhost$1" || true; }
           b="$(w /webhook/ci-nope)"; [ -n "$b" ] && [ "$b" != "Not Found" ]
           for p in / /rest/settings /healthz /webhook/../rest/settings; do test "$(w "$p")" = "Not Found"; done
           # Port 80 leitet auf HTTPS um (und dient der Zertifikats-Abfrage).
@@ -608,7 +597,7 @@ jobs:
   # master ueber denselben Compose-Aufruf an wie `stack up` (lib/runtime.sh rt_master_recreate), also mit derselben Neustart-Regel.
   compose-stack-ops:
     needs: seen
-    if: needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true' && github.event_name == 'never'
+    if: needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -1323,7 +1312,7 @@ jobs:
   # Erfolgsweg (setup.sh -> Kern `stack install` -> provision.sh, Telegram-Attrappe ueber SC_TEST_SWITCHES in lib/stack_core.sh).
   linux-setup:
     needs: seen
-    if: needs.seen.outputs.skip != 'true' && github.event_name == 'never'
+    if: needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -1535,7 +1524,7 @@ jobs:
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:
     needs: [seen, compose-stack-cold, compose-stack-ops, linux-setup]
-    if: always() && needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true' && github.event_name == 'never'
+    if: always() && needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1557,7 +1546,7 @@ jobs:
   # (Get-CiRequiredResult, scripts/lib/ci_required_run.ps1; Vorbild der Sammel-Job prek). genericity kennt keine Teil-Laeufe.
   genericity-result:
     needs: [seen, compose-stack-cold, compose-stack-ops, linux-setup, job-budget]
-    if: always() && needs.seen.outputs.green != 'true' && github.event_name == 'never'
+    if: always() && needs.seen.outputs.green != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

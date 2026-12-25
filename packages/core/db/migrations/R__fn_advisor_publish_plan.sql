@@ -24,7 +24,7 @@
 --       Gesamtcheck vor dem Veroeffentlichen, gespeichert an der Version. Gibt es Prüfpunkte der Schlusspruefung am Entwurf
 --       (agent.chat_prompts, Art finding, agent.fn_advisor_record_check_findings), kommen beide allein aus diesen Zeilen (je Text
 --       der juengste Ausgang, hoechster Durchgang); offene Zeile oder ein ausstehender weiterer Durchgang (ein Punkt hat Themen
---       geaendert, advisor.check_max_passes nicht erreicht) -> final_check_open. Pflicht, wenn core.config
+--       geaendert oder der Entwurf danach, agent.fn_advisor_late_changes; advisor.check_max_passes nicht erreicht) -> final_check_open. Pflicht, wenn core.config
 --       <paket>.advisor.final_check_required = 'true' (Paket der Domain aus core.advisors, E2E-Domain -> echte Domain).
 --     reminders, declined, retire, watch_candidates, accepted, unaccept (Plan-Durchlauf core.fn_plan_sync vor Schritt 1, alles eine Transaktion; Pflicht reminders
 --       bei <paket>.advisor.plan_sync_required = 'true', code plan_sync_missing; dessen ok:false geht unveraendert zurueck, kein Write).
@@ -84,6 +84,7 @@ DECLARE
     v_sync     JSONB;
     v_rows_plan INT;                    -- Entwurf, dessen Prüfpunkte (agent.chat_prompts) den Gesamtcheck stellen
     v_rows_pass INT;
+    v_late     JSONB;                   -- nach dem Durchgang Geaendertes (agent.fn_advisor_late_changes)
     v_lang     TEXT := agent.fn_person_lang(agent.fn_owner_person_id())->>'lang';   -- Plan-Writes sind owner_only
     v_changes  JSONB;
     v_done     JSONB;
@@ -161,6 +162,9 @@ BEGIN
             RETURN jsonb_build_object('ok', false, 'code', 'final_check_open',
                 'reason', 'the final check is not finished: open check points or a pending second pass (the check cards lead through it)');
         END IF;
+        -- Danach Geaendertes hat niemand geprueft: vor dem letzten Durchgang folgt ein weiterer, nach ihm sagt es die Karte.
+        v_late := agent.fn_advisor_late_changes(v_rows_plan, v_rows_pass, v_domain, v_lang);
+        IF v_late ? 'refuse' THEN RETURN v_late->'refuse'; END IF;
         p := p || jsonb_build_object('check_passes', v_rows_pass, 'check_findings', COALESCE((
             SELECT jsonb_agg(jsonb_build_object('text', d.txt, 'outcome', d.outcome) ORDER BY d.first_id)
               FROM (SELECT DISTINCT ON (c.payload->>'text') c.payload->>'text' AS txt, c.payload->>'outcome' AS outcome,
@@ -226,7 +230,7 @@ BEGIN
                                         'open', (SELECT count(*) FROM jsonb_array_elements(v_findings) f WHERE f->>'outcome' <> 'resolved')))
             END)
             || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value', f->>'text') ORDER BY i)
-                           FROM jsonb_array_elements(v_findings) WITH ORDINALITY AS x(f, i) WHERE f->>'outcome' <> 'resolved'), '[]'::jsonb);
+                           FROM jsonb_array_elements(v_findings) WITH ORDINALITY AS x(f, i) WHERE f->>'outcome' <> 'resolved'), '[]'::jsonb) || COALESCE(v_late->'card_lines', '[]'::jsonb);
     END IF;
 
     -- Plan-Durchlauf: Pflicht, wenn das Paket advisor.plan_sync_required = 'true' setzt; '[]' heisst "ausdruecklich keine".

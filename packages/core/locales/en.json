@@ -636,6 +636,7 @@
   "core.label.role": "Role",
   "core.label.version": "Version",
   "core.label.sections": "Sections",
+  "core.label.changed_after_check": "Changed after the final check, not checked again",
   "core.label.changes": "Changes",
   "core.label.context_doc": "Document",
   "core.label.topic": "Topic",

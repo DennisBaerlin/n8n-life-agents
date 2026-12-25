@@ -108,7 +108,7 @@ function Build-SetSavingsGoal {
         (New-HitlLine 'finance.label.link_savings_plan'  "'finance.tpl.link_savings_plan'" -Kind tpl -Params @{ name = "$S.link_savings_plan_name" } -If "$S.link_savings_plan_name")
         (New-HitlLine 'finance.label.unlink_savings_plan' "$S.unlink_savings_plan_name" -If "$S.unlink_savings_plan_name")
         (New-HitlLine 'finance.label.reserve_pot'        "'finance.tpl.reserve_pot_set'" -Kind tpl -Params @{ name = "$RS.label" } -If "$RS.id")
-        (New-HitlLine 'finance.label.stop_funding'       "'finance.value.stop_funders'" -Kind key -If "$S.stop_funders")
+        (New-HitlLine 'finance.label.stop_funding'       "'finance.value.stop_funders'" -Kind key -If "(['true','t','yes','y','on','1'].indexOf(String($S.stop_funders || '').toLowerCase().trim()) >= 0)")
         # neue bzw. neu gerechnete Rate aus dem Probelauf (Karte = Write); eine neue Rate kommt vom genannten Konto
         (New-HitlLine 'finance.label.monthly_savings_rate' "$Y.new_monthly_rate" -Kind money -EurByModel -If "$Y.new_monthly_rate")
         (New-HitlLine 'finance.label.debit_account'      "`$('Resolve Funding').item.json.label" -If "$S.account_name && $Y.new_monthly_rate")

@@ -376,7 +376,7 @@ BEGIN
                     CONTINUE;
                 END IF;
                 v_r := finance.fn_book_stock_buy(
-                    (v_payload - 'depot' - 'depot_number' - 'depot_holder' - 'provider_currency' - 'setup_hints')
+                    (v_payload - 'depot' - 'depot_number' - 'depot_holder' - 'provider_currency' - 'setup_hints' - 'cost_basis_total')
                     || jsonb_build_object('depot_id', v_ref_id, 'settlement_id', v_settle,
                         'existing_position', true,   -- Import = heutiger Bestand: Saldo bleibt der genannte Stand
                         'transaction_date', COALESCE(NULLIF(v_payload->>'transaction_date',''),

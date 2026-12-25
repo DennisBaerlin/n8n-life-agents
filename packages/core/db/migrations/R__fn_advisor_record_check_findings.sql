@@ -27,7 +27,8 @@
 --     core.fn_next_chat_prompt). Punkt: accept speichert den Vorschlag ueber
 --     fn_advisor_save_section mit der chat_id des Tippenden (abgelehnt -> Zeile superseded, continue mit Grund), outcome
 --     resolved + changed; keep -> outcome accepted (open_point: deferred). Danach: weitere Punkte des Durchgangs -> next;
---     sonst continue mit festem Auftrag: zweiter (letzter) Durchgang, wenn ein Punkt Themen geaendert hat und die Grenze
+--     sonst continue mit festem Auftrag: zweiter (letzter) Durchgang, wenn ein Punkt oder ein Speichern seit dem Durchgang Themen geaendert hat
+--     (agent.fn_advisor_changed_after_check) und die Grenze
 --     nicht erreicht ist, sonst "Pruefung fertig, Veroeffentlichen vorschlagen".
 --   VOLATILE, INVOKER (Host-Cred), search_path gepinnt.
 --   Tests: tests/db/core/test_fn_advisor_record_check_findings.sql
@@ -329,9 +330,9 @@ BEGIN
     v_max := core.fn_advisor_check_max_passes();
     SELECT bool_or(COALESCE((c.payload->>'changed')::boolean, false)) INTO v_changed FROM agent.chat_prompts c
      WHERE c.plan_id = v_plan AND c.kind = 'finding' AND (c.payload->>'pass')::int = v_pass AND c.status <> 'superseded';
-    IF COALESCE(v_changed, false) AND v_pass < v_max THEN
+    IF (COALESCE(v_changed, false) OR agent.fn_advisor_changed_after_check(v_plan) <> '[]') AND v_pass < v_max THEN
         RETURN v_out || jsonb_build_object('then', 'continue', 'continue', jsonb_build_object('agent', v_row->>'agent', 'as', 'task',
-            'text', 'Check points changed the plan. Run the second and last check pass: read the whole draft once more and call '
+            'text', 'The plan changed since this check. Run the second and last check pass: read the whole draft once more and call '
                     || 'tool_record_check_findings with every remaining contradiction or gap ([] if none). Write nothing else.'));
     END IF;
     RETURN v_out || jsonb_build_object('then', 'continue', 'continue', jsonb_build_object('agent', v_row->>'agent', 'as', 'task',

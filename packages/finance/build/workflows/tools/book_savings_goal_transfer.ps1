@@ -48,7 +48,7 @@ function Build-BookSavingsGoalTransfer {
         (New-HitlLine 'finance.label.savings_goal'          "$S.savings_goal_name")
         (New-HitlLine 'finance.label.kind'                  "$S.direction" -Kind enum -Enum 'finance.enum.savings_move')
         (New-HitlLine 'core.label.amount'                   "($D.amount || $S.amount)" -Kind money -Currency "$E.from_currency")
-        (New-HitlLine 'finance.label.target_amount_after'   "$S.to_amount" -Kind money -Currency "$E.to_currency" -If "$S.to_amount && !$re")
+        (New-HitlLine 'finance.label.target_amount_after'   "$E.to_amount" -Kind money -Currency "$E.to_currency" -If "$E.to_amount && !$re")
         (New-HitlLine 'finance.label.from'                  "$E.from_account_label")
         (New-HitlLine 'finance.label.to'                    "$E.to_account_label")
         (New-HitlLine 'core.label.date'                     "$E.transaction_date" -Kind date -If "!$re")   # DB-Default heute (Probelauf); reassign ohne Buchung

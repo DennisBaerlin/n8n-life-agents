@@ -22,9 +22,9 @@
 --     Reserve-Konto), Von = Abbuchungskonto der Rate; withdrawal/relocate Von = Topf bzw. groesster Anteil.
 --     Geld zwischen zwei Reserve-Konten ist immer ein relocate (use_relocate). Ein relocate, der den Anteil am Topf
 --     leert, verlegt den Topf (fn_apply_goal_reserve).
---   Rueckgabe: ok:true -> {ok:true, debit_tx_id, credit_tx_id, savings_goal_id, direction, current_amount
---     (neuer Ziel-Stand), from_balance, to_balance, effective (Konten id/Name/Waehrung + Datum fuer die
---     Karte), card_lines (Hinweise aus fn_book_transfer, z. B. moegliche Doppelbuchung; zieht der Topf um, der Bank-Hinweis
+--   Rueckgabe: ok:true -> {ok:true, debit_tx_id, credit_tx_id, savings_goal_id, direction, amount (gebucht), current_amount
+--     (neuer Ziel-Stand), from_balance, to_balance, effective (Konten id/Name/Waehrung, Datum, to_amount bei
+--     Cross-Currency fuer die Karte), card_lines (Hinweise aus fn_book_transfer, z. B. moegliche Doppelbuchung; zieht der Topf um, der Bank-Hinweis
 --     fn_bank_note_recorded 'bank_change' fuer die Sparrate, legt/aendert den offenen Punkt in finance.bank_todos),
 --     savings_goal_reached?}.
 --   ok:false ohne Write und ohne RAISE: {code?, reason, candidates?} bei amount <= 0 oder unlesbar
@@ -236,7 +236,7 @@ BEGIN
     END IF;
     RETURN jsonb_build_object('ok', true,
         'debit_tx_id', v_debit, 'credit_tx_id', v_credit,
-        'savings_goal_id', v_goal, 'direction', v_dir,
+        'savings_goal_id', v_goal, 'direction', v_dir, 'amount', v_amount,
         'current_amount', v_cur,
         'from_balance', (v_r->>'from_balance')::numeric,
         'to_balance',   (v_r->>'to_balance')::numeric,

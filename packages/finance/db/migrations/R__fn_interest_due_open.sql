@@ -78,3 +78,41 @@ WHERE p.vd <= p_until
       WHERE s.account_id = p.aid AND s.period_end = p.pe)
 ORDER BY p.pe ASC;
 $$;
+
+-- ============================================================
+-- fn_interest_to_ask (READ, STABLE) -- was der Zins-Cron heute bucht oder fragt (agent.finance.cron_remind_interest)
+--   Eingabe: p_until (Stichtag). Rueckgabe je Vorkommen aus fn_interest_due_open: account_id, value_date, period_end,
+--     account_name, account_label, currency, amount (fn_interest_amount_due), auto_post. Aufsteigend nach period_end.
+--   Nur Betrag > 0 und nicht schon abgeglichen (fn_reconciled_reason am Gutschrift-Tag: die Buchung wuerde abgelehnt).
+--   Frage (auto_post false): nicht an einem Konto mit Kontoauszug (den Zins hakt der Auszug ab, fn_statement_match) und je Konto
+--     nur die aelteste -- der Betrag der naechsten rechnet mit der gebuchten Gutschrift davor, und wer die spaetere zuerst
+--     bucht, verliert die aeltere (offen ist nur, was nach der juengsten erledigten Periode liegt).
+--   Stilles Buchen (auto_post true): auch mit Kontoauszug; wartet nur hinter einer Frage, die nach allen Filtern gestellt wird.
+--   Liest nur. plpgsql, weil fn_reconciled_reason alphabetisch spaeter angelegt wird.
+--   Tests: tests/db/finance/test_fn_interest_due_open.sql
+-- ============================================================
+DROP FUNCTION IF EXISTS finance.fn_interest_to_ask(date);
+CREATE OR REPLACE FUNCTION finance.fn_interest_to_ask(p_until date)
+RETURNS TABLE(account_id int, value_date date, period_end date, account_name text, account_label text, currency text,
+              amount numeric, auto_post boolean)
+LANGUAGE plpgsql STABLE AS $$
+#variable_conflict use_column
+BEGIN
+    RETURN QUERY
+    WITH due AS (
+        SELECT o.account_id AS aid, o.value_date AS vd, o.period_end AS pe, COALESCE(o.auto_post, false) AS ap,
+               a.name::text AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name)::text AS account_label, a.currency::text AS ccy,
+               finance.fn_interest_amount_due(o.account_id, o.period_end) AS amt
+        FROM finance.fn_interest_due_open(p_until) o JOIN finance.accounts a ON a.id = o.account_id
+        WHERE (o.auto_post OR NOT EXISTS (SELECT 1 FROM finance.bank_statements b WHERE b.account_id = o.account_id))
+          AND finance.fn_reconciled_reason(o.account_id, o.value_date) IS NULL
+    ), ranked AS (
+        SELECT d.*, min(d.pe) FILTER (WHERE NOT d.ap) OVER (PARTITION BY d.aid) AS first_ask
+        FROM due d WHERE d.amt > 0
+    )
+    SELECT r.aid, r.vd, r.pe, r.account_name, r.account_label, r.ccy, r.amt, r.ap
+    FROM ranked r
+    WHERE r.first_ask IS NULL OR r.pe < r.first_ask OR (NOT r.ap AND r.pe = r.first_ask)
+    ORDER BY r.pe, r.account_name;
+END;
+$$;

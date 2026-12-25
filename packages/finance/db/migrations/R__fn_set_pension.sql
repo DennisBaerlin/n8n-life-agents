@@ -195,7 +195,7 @@ BEGIN
                                       AND s.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp)))) THEN
                     v_first := GREATEST(v_today, finance.fn_recurring_last_done(v_rp) + 1);
                     v_chg := jsonb_build_object('ok', false, 'code', 'during_pause', 'earliest_from', v_first,
-                        'reason', 'This provision is ' || v_pen.status || ' and nothing is debited for the time until it runs again, so the new '
+                        'reason', CASE WHEN v_pen.status = 'active' THEN 'The contribution is paused' ELSE 'This provision is ' || v_pen.status END || ' and nothing is debited for the time until it runs again, so the new '
                                || 'contribution cannot apply from ' || v_eff || '. Nothing was changed. The earliest day is ' || v_first
                                || ' - tell the user, then call again with effective_from = that day or a later one they name.');
                     RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'effective date during the pause';

@@ -233,4 +233,60 @@ BEGIN
   RAISE NOTICE 'PASS [90-Tage-Rueckfenster inklusiv]';
 END $$;
 
+-- fn_interest_to_ask: je Konto hoechstens eine Frage, die aelteste (sonst rechnet die zweite ohne den Zins der ersten, und wer sie
+-- zuerst bucht, verliert die aeltere). Stilles Buchen wartet nur hinter einer Frage, die wirklich gestellt wird.
+DO $$
+DECLARE v_a INT; v_b INT; v_c INT; r JSONB; v_q TEXT;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__test_int_ask_a__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_a, 12000, '2026-10-01', 'other');
+  INSERT INTO finance.account_interest_rates (account_id, annual_rate, schedule_interval, schedule_unit, schedule_day_of_month, day_count_convention, valid_from)
+  VALUES (v_a, 2.4, 1, 'month', 1, '30E/360', '2026-10-01');
+  SELECT string_agg(period_end || '=' || amount, ' ' ORDER BY period_end) INTO v_q FROM finance.fn_interest_to_ask('2026-12-05') WHERE account_id = v_a;
+  IF v_q IS DISTINCT FROM '2026-11-01=24.00' THEN RAISE EXCEPTION 'FAIL [ask: nur die aelteste Frage]: %', v_q; END IF;
+  r := finance.fn_book_interest_occurrence(jsonb_build_object('account_id', v_a, 'value_date', '2026-11-01', 'period_end', '2026-11-01'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [ask buchen]: %', r; END IF;
+  SELECT string_agg(period_end || '=' || amount, ' ' ORDER BY period_end) INTO v_q FROM finance.fn_interest_to_ask('2026-12-05') WHERE account_id = v_a;
+  IF v_q IS DISTINCT FROM '2026-12-01=24.05' THEN RAISE EXCEPTION 'FAIL [ask: danach die naechste, mit Zinseszins]: %', v_q; END IF;
+  -- schon abgeglichen: die Gutschrift steckt im bestaetigten Stand, die Buchung wuerde abgelehnt -> keine Frage
+  UPDATE finance.accounts SET last_reconciled_at = '2026-12-04' WHERE id = v_a;
+  IF EXISTS (SELECT 1 FROM finance.fn_interest_to_ask('2026-12-05') WHERE account_id = v_a) THEN RAISE EXCEPTION 'FAIL [ask: abgeglichen]'; END IF;
+  -- nur der erste Tag abgeglichen: die Frage danach kommt
+
+  DELETE FROM finance.transactions WHERE account_id = v_a AND category = 'interest';
+  UPDATE finance.accounts SET last_reconciled_at = '2026-11-15' WHERE id = v_a;
+  SELECT string_agg(period_end::text, ' ' ORDER BY period_end) INTO v_q FROM finance.fn_interest_to_ask('2026-12-05') WHERE account_id = v_a;
+  IF v_q IS DISTINCT FROM '2026-12-01' THEN RAISE EXCEPTION 'FAIL [ask: abgeglichene Frage blockiert nicht]: %', v_q; END IF;
+  -- dieselbe Wahl trifft tool_book_interest (Knoten 'Find occurrence'): das abgeglichene Vorkommen wird abgelehnt, das naechste gebucht
+  r := finance.fn_book_interest_occurrence(jsonb_build_object('account_id', v_a, 'value_date', '2026-11-01', 'period_end', '2026-11-01'));
+  IF r->>'code' IS DISTINCT FROM 'reconciled' THEN RAISE EXCEPTION 'FAIL [abgeglichen buchen]: %', r; END IF;
+  r := finance.fn_book_interest_occurrence(jsonb_build_object('account_id', v_a, 'value_date', '2026-12-01', 'period_end', '2026-12-01'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [das naechste buchen]: %', r; END IF;
+
+  -- 0 EUR: die Vorkommen vor der ersten Einzahlung fragt niemand, sie halten die naechste Frage nicht auf
+  v_b := (finance.fn_create_account('{"name":"__test_int_ask_b__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_b, 12000, '2026-11-01', 'other');
+  INSERT INTO finance.account_interest_rates (account_id, annual_rate, schedule_interval, schedule_unit, schedule_day_of_month, day_count_convention, valid_from)
+  VALUES (v_b, 2.4, 1, 'month', 1, '30E/360', '2026-09-01');
+  SELECT string_agg(period_end::text, ' ' ORDER BY period_end) INTO v_q FROM finance.fn_interest_to_ask('2026-12-05') WHERE account_id = v_b AND amount > 0;
+  IF v_q IS NULL OR v_q LIKE '% %' OR EXISTS (SELECT 1 FROM finance.fn_interest_to_ask('2026-12-05') WHERE account_id = v_b AND amount <= 0) THEN
+    RAISE EXCEPTION 'FAIL [ask: 0 EUR]: %', v_q; END IF;
+
+  -- monatlich mit Frage, ab 03.12. taeglich still: die stillen Tage warten hinter der Frage ...
+  v_c := (finance.fn_create_account('{"name":"__test_int_ask_c__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_c, 120000, '2026-10-01', 'other');
+  INSERT INTO finance.account_interest_rates (account_id, annual_rate, schedule_interval, schedule_unit, schedule_day_of_month, day_count_convention, valid_from, valid_to)
+  VALUES (v_c, 2.4, 1, 'month', 1, '30E/360', '2026-11-01', '2026-12-03');
+  INSERT INTO finance.account_interest_rates (account_id, annual_rate, schedule_interval, schedule_unit, day_count_convention, valid_from, auto_post)
+  VALUES (v_c, 2.4, 1, 'day', 'ACT/365', '2026-12-03', true);
+  SELECT string_agg(period_end || CASE WHEN auto_post THEN ' still' ELSE ' Frage' END, ', ' ORDER BY period_end) INTO v_q FROM finance.fn_interest_to_ask('2026-12-06') WHERE account_id = v_c;
+  IF v_q IS DISTINCT FROM '2026-12-01 Frage' THEN RAISE EXCEPTION 'FAIL [ask: still wartet hinter der Frage]: %', v_q; END IF;
+  -- ... aber nicht, wenn das Konto einen Auszug hat: dort fragt niemand
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count, unmatched_out, unmatched_in)
+  VALUES (v_c, '2026-10-01', '2026-10-31', 0, 120000, 'EUR', 1, 1, 0, 0);
+  SELECT string_agg(period_end || CASE WHEN auto_post THEN ' still' ELSE ' Frage' END, ', ' ORDER BY period_end) INTO v_q FROM finance.fn_interest_to_ask('2026-12-06') WHERE account_id = v_c;
+  IF v_q IS NULL OR v_q LIKE '%Frage%' OR v_q NOT LIKE '2026-12-0_ still, %' THEN RAISE EXCEPTION 'FAIL [ask: Auszug, neuer Tagesrhythmus]: %', v_q; END IF;
+  RAISE NOTICE 'PASS [fn_interest_to_ask: eine Frage je Konto, stilles Buchen nur hinter echten Fragen]';
+END $$;
+
 ROLLBACK;

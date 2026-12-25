@@ -195,8 +195,8 @@ BEGIN
         SELECT h.shares INTO v_num
         FROM finance.depot_holdings h JOIN finance.accounts a ON a.id = h.account_id
         WHERE lower(a.name) = lower(v_ref) AND a.status = 'active'
-          AND ((NULLIF(p->>'isin','') IS NOT NULL AND h.isin = p->>'isin')
-               OR (NULLIF(p->>'isin','') IS NULL AND h.isin IS NULL AND h.symbol = p->>'symbol'))
+          AND ((NULLIF(p->>'isin','') IS NOT NULL AND upper(h.isin) = upper(p->>'isin'))
+               OR (NULLIF(p->>'isin','') IS NULL AND h.isin IS NULL AND upper(h.symbol) = upper(p->>'symbol')))   -- wie v_lot_key im Bundle
         LIMIT 1;
         IF COALESCE(v_num, 0) > 0 THEN
             RETURN format('depot "%s" already holds %s units of %s - to correct a taken-over holding use tool_replace_holding_lots (name/symbol only: set_holding); remove this row', v_ref, v_num, finance.fn_holding_symbol(p->>'symbol', p->>'isin'));

@@ -23,7 +23,8 @@
 --     {ok:false, code:'handoff_not_enterable', missing:[…] | unknown:[…], reason} (missing 'change' = Aenderung ohne Feld;
 --       missing until_amount = kein positiver Gesamtbetrag, auch 0)
 --     {ok:false, code:'handoff_choice_needed', options:[{key, label_key, params, calls, recommended, reason_key}], reason} mit
---       genau einer empfohlenen; erneut mit option:<key>.
+--       genau einer empfohlenen; erneut mit option:<key>. Die Rest-Zahlung heisst "<Name> (Rest)": denselben Namen lehnt
+--       finance.fn_recurring_name_check beim Eintragen ab.
 --   Namen: finance.fn_handoff_resolve_ref. Tests: tests/db/finance/test_fn_handoff_precheck.sql
 -- ============================================================
 
@@ -287,7 +288,7 @@ BEGIN
             'params', jsonb_build_object('n', v_n, 'amount', core.fn_ui_money(v_amt, v_cur), 'rest', core.fn_ui_money(v_rest, v_cur),
                                     'rest_date', core.fn_ui_date(v_dates[v_n + 1]), 'total', core.fn_ui_money(v_until, v_cur)),
             'calls', jsonb_build_array(v_main, jsonb_build_object('tool', v_tool, 'input', v_in || jsonb_build_object(
-                'amount', v_rest, 'first_payment_date', v_dates[v_n + 1]::text, 'valid_to', v_dates[v_n + 1]::text)))),
+                'name', left(v_in->>'name', 93) || ' (Rest)', 'amount', v_rest, 'first_payment_date', v_dates[v_n + 1]::text, 'valid_to', v_dates[v_n + 1]::text)))),
         jsonb_build_object('key', 'full_rates', 'recommended', false,
             'label_key', 'finance.handoff.option.full_rates', 'reason_key', 'finance.handoff.option.full_rates_why',
             'params', jsonb_build_object('n', v_n + 1, 'amount', core.fn_ui_money(v_amt, v_cur),

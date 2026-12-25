@@ -29,7 +29,8 @@
 --     * Personen, die dem Bundle fehlen, an denen aber noch Behaltenes haengt (sperrender Fremdschluessel auf agent.persons aus dem
 --       Katalog, persons[] oder Endung __<person_id> eines behaltenen Kontexts), bleiben im Haushalt und stehen in kept_persons.
 --       <paket>.onboarding_state zaehlt nicht (die Einrichtung legt die Zeilen selbst an): die Zeilen einer gehenden Person gehen mit.
---       Sie sind zugleich der Abschnitts-Katalog (core.fn_ensure_onboarding_person): was dem Inhaber danach fehlt, bekommt er offen.
+--       Sie sind zugleich der Abschnitts-Katalog (core.fn_ensure_onboarding_person): fehlt dem Inhaber danach einer, bekommt er ihn offen
+--       (nur bei Paketen, die das Bundle nicht kennt).
 --       Der Bulk ist beim Aufruf schon eingespielt, ersetzte Tabellen verweisen also nur auf Personen der Sicherung. Ergaebe das
 --       zwei Inhaber oder zweimal dasselbe Telegram-Konto: RAISE ohne die Nummer.
 --   filtered_tables ist strukturell Core-Sache: das Schema agent ist geteilter Host-Raum; Domaenen-Pakete
@@ -256,11 +257,12 @@ BEGIN
             v_cc_n := v_cc_n + 1;
         END LOOP;
 
-        -- Katalog fuer den (neuen) Inhaber: fehlende Abschnitte offen anlegen, nie den Stand einer anderen Person uebernehmen.
+        -- Katalog fuer den (neuen) Inhaber: fehlende Abschnitte offen anlegen, nie den Stand einer anderen Person uebernehmen. Nur
+        -- Pakete, die das Bundle nicht kennt: die Zeilen der uebrigen zaehlt die CLI genau nach (dort legt _bkp_converge sie an).
         FOR v_q, v_row IN SELECT o.key, jsonb_agg(e || jsonb_build_object('person_id', agent.fn_owner_person_id(), 'status', 'unknown',
                                                                           'updated_at', now(), 'status_changed_at', now()))
                             FROM jsonb_each(v_onb) o, jsonb_array_elements(o.value) e
-                           WHERE agent.fn_owner_person_id() IS NOT NULL GROUP BY o.key LOOP
+                           WHERE agent.fn_owner_person_id() IS NOT NULL AND o.key <> ALL (v_known) GROUP BY o.key LOOP
             EXECUTE format('INSERT INTO %1$I.onboarding_state SELECT * FROM jsonb_populate_recordset(NULL::%1$I.onboarding_state, $1)
                             ON CONFLICT DO NOTHING', v_q) USING v_row;
         END LOOP;

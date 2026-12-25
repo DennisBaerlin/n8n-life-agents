@@ -1485,7 +1485,7 @@ _bkp_has_data() {
     q="${q:+$q OR }EXISTS (SELECT 1 FROM ${t})"
   done <<<"$1"
   [ -n "$q" ] || return 1
-  case "$(_bkp_psql_scalar "SELECT (${q})::int")" in 1) ;; 0) return 1 ;; *) _bkp_rdie internal "Ob schon eigene Daten da sind, ließ sich nicht lesen. Es wurde NICHTS geaendert." ;; esac
+  case "$(_bkp_psql_scalar "SELECT (${q})::int")" in 1) ;; 0) return 1 ;; *) _bkp_rdie internal "Es ließ sich nicht prüfen, ob hier schon eigene Daten liegen. Es wurde nichts geändert. Versuch es in ein paar Minuten noch einmal; klappt es wieder nicht, starte 'lifeagents doctor'." ;; esac
 }
 # _bkp_pkg_needs_setup <pkg> -> 0, wenn das Paket einen Pflicht-Zugang hat (credentials mit required:true): ohne Terminal
 #   bricht die Einrichtung daran ab -> die App installiert es nicht selbst (Code needs_setup).
@@ -1747,11 +1747,11 @@ backup_cmd_restore() {
   [ -n "$bulk" ] || [ -n "$to_install$to_activate" ] || _bkp_rdie no_tables "Keine Ziel-Tabellen (aktive Pakete + backup-Block) — Abbruch vor Wipe."
   case "$(_bkp_psql_scalar "SELECT core.fn_backup_has_own_rows()")" in
     t) has_data=1 ;; f) [ -z "$bulk" ] || ! _bkp_has_data "$bulk" || has_data=1 ;;
-    *) _bkp_rdie internal "Ob schon eigene Daten da sind, ließ sich nicht lesen. Es wurde NICHTS geaendert." ;;
+    *) _bkp_rdie internal "Es ließ sich nicht prüfen, ob hier schon eigene Daten liegen. Es wurde nichts geändert. Versuch es in ein paar Minuten noch einmal; klappt es wieder nicht, starte 'lifeagents doctor'." ;;
   esac
   # unknown: Bereiche, die es hier gibt, aber nicht in der Sicherung (auch ausgeschaltete oder mit behaltenen Daten entfernte).
   local unknown; unknown="$(_bkp_psql_scalar "SELECT COALESCE(string_agg(s, ' ' ORDER BY s), '') FROM core.fn_package_schemas() s WHERE s <> ALL ('{$(jq -r '[.packages[]?.name] | join(",")' "$tmp/manifest.json")}'::text[])")" \
-    || _bkp_rdie internal "Die Bereiche dieser Installation ließen sich nicht lesen. Es wurde NICHTS geaendert."
+    || _bkp_rdie internal "Die Bereiche dieser Installation ließen sich nicht lesen. Es wurde nichts geändert. Versuch es in ein paar Minuten noch einmal; klappt es wieder nicht, starte 'lifeagents doctor'."
   local created; created="$(jq -r '.created_at // empty' "$tmp/manifest.json" 2>/dev/null)"
   local adopt_id=''; [ -n "$brought" ] && adopt_id="$(printf '%s' "$brought" | backup_key_id)"
   # Ohne Ordner keine Vorab-Sicherung -> mit eigenen Daten keine Wiederherstellung (die Daten waeren ohne Rueckweg weg).
@@ -1791,7 +1791,9 @@ backup_cmd_restore() {
     [ -z "$to_skip" ] || log "  Nicht eingerichtet (sichert keine Daten, bei Bedarf neu einrichten): ${to_skip% }"
     log "  Voll-Wipe (TRUNCATE), $(printf '%s' "$bulk" | grep -c .) Tabelle(n): $(printf '%s' "$bulk" | tr '\n' ' ')"
     log "  Zeilen-gefiltert, ${filt_n} Tabelle(n): ${filt_disp:-(keine)}"
-    [ -z "$unknown" ] || log "  Diese Sicherung kennt diese Bereiche noch nicht: ${unknown}. Was dort eingetragen ist, bleibt; ihr Plan, ihre Erinnerungen und Gespräche gehen verloren."
+    local areas='' area
+    for pkg in $unknown; do area="$(pkg_text core "desktop.backup_restore.area.$pkg")"; areas+="${areas:+, }${area:-$pkg}"; done
+    [ -z "$areas" ] || log "  Ausnahme: Diese Bereiche gab es beim Sichern noch nicht: ${areas}. Was du dort eingetragen hast, bleibt. Gespräche, Plan und Erinnerungen dieser Bereiche gehen verloren."
     [ "$has_data" = 1 ] && log "  Vorher wird eine Sicherung der jetzigen Daten geschrieben."
     if [ -n "$brought" ]; then
       log "  $(backup_text msg.adopt id "$adopt_id")"
@@ -1810,7 +1812,7 @@ backup_cmd_restore() {
     # Hintergrund-Lauf als bash-Unterschale ohne exec: der Schluessel bleibt in ihrem Speicher (nichts in argv/Umgebung). Sie erbt
     # fd 9 (Update-Sperre), nimmt fd 8 (Restore-Sperre) und raeumt per eigenem EXIT-Trap den tmpfs; der Aufrufer gibt seinen Trap
     # ab (sonst loeschte er das Bundle unter dem Kind) und endet sofort, weil das Kind stdout/stderr auf das Protokoll umlegt.
-    # Protokoll ohne Schluessel (nur log/warn-Saetze, Tabellen- und Paketnamen), bleibt fuer die Diagnose liegen.
+    # Protokoll ohne Schluessel (nur log/warn-Saetze, Tabellen-, Paket- und Personennamen), bleibt fuer die Diagnose liegen.
     local log_f; log_f="${LIFEAGENTS_LOG_DIR:-/var/log/lifeagents}/restore.log"
     { mkdir -p "${log_f%/*}" && ( umask 077; : > "$log_f" ); } 2>/dev/null || _bkp_rdie internal "Konnte das Protokoll nicht anlegen."
     { exec 8>>"$BACKUP_RESTORE_LOCK" && flock -n 8; } || _bkp_rdie busy "Es läuft schon eine Wiederherstellung."
@@ -1939,15 +1941,14 @@ _bkp_rs_apply() {
       "$tmp/shared.json" > "$tmp/shared.mapped.json" || _bkp_rdie corrupt "Die Sicherung ist beschädigt (Inhaltsliste unlesbar). Es wurde NICHTS geaendert."
     shared_f="$tmp/shared.mapped.json"
   fi
-  #     packages: was der Sicherung aus ihren eigenen Paketen fehlt, weicht. Eine Funktion von frueher (halbes Update) ueberginge das
-  #     still und meldet kein kept_persons -> Abbruch.
+  #     packages: was der Sicherung aus ihren eigenen Paketen fehlt, weicht. Funktion von frueher (halbes Update): kein kept_persons -> Abbruch.
   local shared_b64='' names; shared_b64="$(jq -c --slurpfile m "$tmp/manifest.json" '. + {packages: [$m[0].packages[]?.name]}' "$shared_f" | base64 | tr -d '\n')" \
     && names="$(jq -r --arg q "'" '[(."agent.core_contexts" // [])[] | $q + (.name | gsub($q; $q + $q)) + $q] | join(",")' "$shared_f")" && [ -n "$shared_b64" ] \
-    || _bkp_rdie corrupt "Die Sicherung ist beschädigt (Inhaltsliste unlesbar). Es wurde NICHTS geaendert."
+    || _bkp_rdie corrupt "Die Sicherung ist beschädigt. Es wurde nichts geändert. Wähle eine andere Sicherung."
   cat >> "$restore_sql" <<SQL
 DO \$r\$ DECLARE r jsonb := core.fn_backup_restore_filtered(convert_from(decode('${shared_b64}','base64'),'UTF8')::jsonb); BEGIN
-  IF r->'kept_persons' IS NULL THEN RAISE EXCEPTION 'restore aborted: the database still has an older version of core.fn_backup_restore_filtered, run: lifeagents update'; END IF;
-  RAISE INFO 'kept_persons: %', (SELECT string_agg(k, ' ') FROM jsonb_array_elements_text(r->'kept_persons') k);
+  IF r->'kept_persons' IS NULL THEN RAISE EXCEPTION 'Das letzte Update ist nicht ganz fertig geworden. Starte ''lifeagents update'' und stelle danach noch einmal wieder her. Deine Daten sind unverändert.'; END IF;
+  RAISE INFO 'kept_persons: %', (SELECT string_agg(COALESCE(p.full_name, k), ', ') FROM jsonb_array_elements_text(r->'kept_persons') k LEFT JOIN agent.persons p ON p.person_id = k);
 END \$r\$;
 SQL
   # (d) Count-Verify: post-Restore count(*) vs. manifest.verify_counts -> Mismatch = RAISE = Rollback der ganzen TX.
@@ -1978,9 +1979,8 @@ SQL
     printf 'COMMIT;\n'
   } >> "$restore_sql"
 
-  # psql (im Datenbank-Container) liest das Skript ueber stdin. BEGIN steht vorn, COMMIT als letzte Zeile in restore.sql: reisst der
-  # Strom vorher ab, rollt der Server zurueck. Ein mitgebrachter Schluessel steht vorn im Strom (\set, echot nie), nicht in
-  # restore.sql. stderr geht in den tmpfs, damit ein Sperr-Timeout als busy erkennbar ist.
+  # psql (im Datenbank-Container) liest das Skript ueber stdin. BEGIN vorn, COMMIT als letzte Zeile: reisst der Strom vorher ab, rollt
+  # der Server zurueck. Ein mitgebrachter Schluessel steht nur im Strom (\set, echot nie), stderr im tmpfs (Sperr-Timeout = busy).
   { printf 'BEGIN;\nSELECT pg_current_xact_id();\n'
        if [ -n "$brought" ]; then
          local o j=0
@@ -1992,18 +1992,18 @@ SQL
        | pg_su_psql -v ON_ERROR_STOP=1 -X -q -tA -d "$N8N_DB_NAME" -f - > "$tmp/psql.out" 2> "$tmp/psql.err" || true
   local tx; tx="$(_bkp_tx_state "$tmp/psql.out")"
   if [ "$tx" = committed ]; then
-    ok "Restore abgeschlossen (atomar, Count-Verify gruen): $(printf '%s' "$bulk" | grep -c .) bulk-Tabelle(n) + gefilterte Zeilen wiederhergestellt."
+    ok "Fertig: Deine Daten aus der Sicherung sind zurück."
     n="$(sed -n 's/^.*INFO: *kept_persons: //p' "$tmp/psql.err")"
-    [ -z "$n" ] || [ "$n" = '<NULL>' ] || log "Im Haushalt bleibt, obwohl nicht in der Sicherung: ${n} (dort gibt es noch Einträge in einem Bereich, den sie nicht kennt)."
+    [ -z "$n" ] || [ "$n" = '<NULL>' ] || log "Diese Personen bleiben im Haushalt, obwohl sie nicht in der Sicherung stehen: ${n}. Grund: Zu ihnen gibt es Einträge in einem Bereich, den es beim Sichern noch nicht gab."
   else
-    cat "$tmp/psql.err" >&2 2>/dev/null || true
-    grep -q 'lock timeout' "$tmp/psql.err" 2>/dev/null \
-      && _bkp_rdie busy "Restore wartete zu lange auf eine Sperre — Transaktion zurueckgerollt, nichts geaendert."
-    [ "$tx" = aborted ] || _bkp_rdie unfinished "Die Datenbank hat nicht mehr geantwortet. Ob die Sicherung eingespielt ist, ließ sich nicht feststellen — erst 'lifeagents doctor', dann noch einmal wiederherstellen."
-    _bkp_rdie internal "Restore fehlgeschlagen — Transaktion zurueckgerollt, die alte Welt ist intakt."
+    [ ! -s "$tmp/psql.err" ] || { printf 'Für die Fehlersuche: '; cat "$tmp/psql.err"; } >&2
+    # shellcheck disable=SC1111  # typografische Anfuehrungszeichen im Nutzertext
+    [ "$tx" = aborted ] || _bkp_rdie unfinished "Die Datenbank hat nicht mehr geantwortet. Es ist unklar, ob deine Daten schon ersetzt sind. Prüfe mit 'lifeagents doctor', ob alles wieder läuft, und stelle dann dieselbe Sicherung noch einmal wieder her. Hattest du schon eigene Daten, liegen sie in der Sicherung mit „_vorher“ im Namen."
+    ! grep -q 'lock timeout' "$tmp/psql.err" || _bkp_rdie busy "Die Datenbank war gerade beschäftigt. Deine Daten sind unverändert. Versuch es in ein paar Minuten noch einmal."
+    n="$(sed -n 's/^.*ERROR: *\(Das letzte Update .*\)$/\1/p' "$tmp/psql.err")"
+    _bkp_rdie internal "${n:-Das Wiederherstellen hat nicht geklappt. Deine Daten sind unverändert.}"
   fi
-  # Ein Abbruch hier ist kein gescheiterter Restore (die App sagte sonst „Deine Daten sind unverändert“): nur Warnung, im
-  #   Hintergrund-Lauf dazu LAST_RESTORE_CONVERGE (restore-status: converged:false).
+  # Ein Abbruch hier ist kein gescheiterter Restore: nur Warnung, im Hintergrund-Lauf dazu LAST_RESTORE_CONVERGE (converged:false).
   _bkp_restore_parts "$tmp" || true
 }
 

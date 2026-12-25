@@ -958,7 +958,7 @@ SHIM
 chmod +x "$W/shim3/docker"; : > "$W/abgerissen"
 q "INSERT INTO finance.accounts (name, account_type) VALUES ('bk Strom', 'cash')"; C5="$(mctx)|$(fin)"
 n=$((n + 1)); PATH="$W/shim3:$PATH" "$CLI" backup restore "$M1" --yes --json > "$W/out.$n" 2>"$W/err.$n" < /dev/null; rc=$?
-ok_if M.strom-abgerissen-daten '[ "$(grep -c x "$W/abgerissen")" -ge 1 ] && [ "$rc" -ne 0 ] && [ "$(mctx)|$(fin)" = "$C5" ] && grep -q "die alte Welt ist intakt" "$W/err.$n"' "rc=$rc Schnitte=$(grep -c x "$W/abgerissen") Daten $( [ "$(mctx)|$(fin)" = "$C5" ] && echo unveraendert || echo WEG) / $(tail -n1 "$W/err.$n")"
+ok_if M.strom-abgerissen-daten '[ "$(grep -c x "$W/abgerissen")" -ge 1 ] && [ "$rc" -ne 0 ] && [ "$(mctx)|$(fin)" = "$C5" ] && grep -q "Das Wiederherstellen hat nicht geklappt. Deine Daten sind unverändert." "$W/err.$n"' "rc=$rc Schnitte=$(grep -c x "$W/abgerissen") Daten $( [ "$(mctx)|$(fin)" = "$C5" ] && echo unveraendert || echo WEG) / $(tail -n1 "$W/err.$n")"
 # libs <befehl…> -> eine Funktion der CLI direkt (Teilschale).
 # shellcheck source=/dev/null
 libs() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; "$@" ) 2>/dev/null; }
@@ -975,7 +975,7 @@ q "DROP TABLE IF EXISTS ${SW_MEM}"
 M_FN=attrappe
 q "CREATE OR REPLACE FUNCTION core.fn_backup_restore_filtered(p jsonb) RETURNS jsonb LANGUAGE sql AS 'SELECT ''{\"ok\": true}''::jsonb'"
 C4="$(mctx)|$(fin)"; vyes "$M1"; rc=$?; fn_echt; frc=$?
-ok_if M.funktion-von-frueher '[ "$rc" -ne 0 ] && [ "$frc" = 0 ] && grep -q "older version of core.fn_backup_restore_filtered" "$W/err.$n" && [ "$(mctx)|$(fin)" = "$C4" ]' "rc=$rc zurueckgespielt=$frc $(grep -m1 ERROR "$W/err.$n")"
+ok_if M.funktion-von-frueher '[ "$rc" -ne 0 ] && [ "$frc" = 0 ] && grep -q "Das letzte Update ist nicht ganz fertig geworden" "$W/err.$n" && [ "$(mctx)|$(fin)" = "$C4" ]' "rc=$rc zurueckgespielt=$frc $(grep -m1 ERROR "$W/err.$n")"
 # Eigene Daten: leere Tabellen und das echte Geruest der Einrichtung (mit Persona, schon mit Telegram verbunden) zaehlen nicht.
 q "SELECT core.fn_reset_user_data('RESET'); DELETE FROM core.protected_contexts WHERE context_name = 'family'; UPDATE agent.core_contexts SET name = 'bk_family' WHERE name = 'family'"
 { psql_setvar owner_person_id "$MP"; psql_setvar owner_first Erika; psql_setvar owner_last Mustermann; psql_setvar owner_birth 1980-05-20
@@ -1004,9 +1004,9 @@ q "UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons
    INSERT INTO estate.storage_places (name, kind, owner_person_id) VALUES ('bk Ordner', 'folder', NULL), ('bk Mappe', 'folder', 'bk_mia')"
 ES="$(mest)"; vplan "$M1"; mu="$(js '.unknown_packages | join(",")')"; vyes "$M1"; rc=$?
 ok_if M.neues-paket '[ "${ES%%:*}" -ge 2 ] && [ "$rc" -eq 0 ] && [ "$(mest)" = "$ES" ]' "rc=$rc $(js .code) / $(mest) statt $ES / $(grep -m1 ERROR "$W/err.$n")"
-ok_if M.neues-paket-genannt '[ "$mu" = estate ] && grep -q "kennt diese Bereiche noch nicht: estate" "$W/err.$n"' "JSON=$mu / $(tail -n3 "$W/err.$n")"
+ok_if M.neues-paket-genannt '[ "$mu" = estate ] && grep -q "gab es beim Sichern noch nicht: Vorsorge & Nachlass\." "$W/err.$n"' "JSON=$mu / $(tail -n3 "$W/err.$n")"
 mp="$(sc "SELECT string_agg(person_id, ',') FROM agent.persons WHERE person_id LIKE 'bk\_%'")"
-ok_if M.neue-person-mit-eintrag-bleibt '[ "$rc" -eq 0 ] && [ "$mp" = bk_mia ] && grep -q "Im Haushalt bleibt.*bk_mia" "$W/err.$n"' "rc=$rc $(js .code) / Personen=$mp / $(grep "Im Haushalt" "$W/err.$n")"
+ok_if M.neue-person-mit-eintrag-bleibt '[ "$rc" -eq 0 ] && [ "$mp" = bk_mia ] && grep -q "bleiben im Haushalt.*: Mia Test\." "$W/err.$n"' "rc=$rc $(js .code) / Personen=$mp / $(grep "im Haushalt" "$W/err.$n")"
 q "DELETE FROM estate.storage_places WHERE name IN ('bk Ordner', 'bk Mappe');
    UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', (SELECT jsonb_agg(p) FROM jsonb_array_elements(metadata->'facts'->'persons') p WHERE p->>'person_id' NOT LIKE 'bk\_%')) WHERE name = 'family'"
 ok_if M.stand-der-sicherung '[ "$(mctx)" = "$C1" ]' "Kontexte: $(sc "SELECT string_agg(name, ' ' ORDER BY name) FROM agent.core_contexts WHERE managed_by = 'agent'")"

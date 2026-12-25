@@ -49,7 +49,7 @@ Auf einem Linux-Server sichert der Assistent von selbst. Bei der Einrichtung fra
 
 ## Neuer Rechner: Schritt für Schritt {#neuer-rechner}
 
-1. **Die Version aus dem Dateinamen installieren.** Eine Sicherung spielst du am sichersten in genau der Version zurück, mit der sie geschrieben wurde (sie steht am Ende des Dateinamens, z. B. `v0.44.0`).
+1. **Die Version aus dem Dateinamen installieren.** Eine Sicherung spielst du am sichersten in genau der Version zurück, mit der sie geschrieben wurde (sie steht hinter dem letzten Bindestrich im Dateinamen, z. B. `v0.44.0`; ein `_vorher` dahinter gehört nicht dazu).
    - Start-App: Lade die App dieser Version, `https://github.com/DennisBaerlin/n8n-life-agents/releases/download/v0.44.0/lifeagents.dmg` (Mac) bzw. `…/lifeagents-setup.exe` (Windows), Version im Link anpassen. Richte sie ein wie beim ersten Mal und wähle im Fragebogen bei „Wohin sollen deine Daten jeden Tag gesichert werden?“ den Ordner mit deinen alten Sicherungen.
    - Linux-Server: Richte den Server neu ein wie unter [Auf einem Linux-Server](linux.html) und kopiere dann die Sicherungsdatei in den Sicherungs-Ordner. Für eine bestimmte Version ersetzt du im Link `latest/download` durch `download/<version>` (z. B. `v0.44.0`); das geht nur, wenn die Release-Seite dieser Version eine `setup.sh` zeigt. Ältere Installation: auf einem frischen Rechner neu einrichten, die Daten kommen per Wiederherstellen mit.
 2. **Wiederherstellen starten.**
@@ -65,9 +65,11 @@ Ohne Start-App geht es auch im Terminal: `docker exec -it lifeagents-master life
 
 ## Eine ältere Sicherung zurückholen {#aeltere}
 
-Nach dem Wiederherstellen gilt der Stand der Sicherung. Ein Profil, ein Plan oder ein Haushaltsmitglied, das erst danach dazukam, ist dann wieder weg. Die Sicherung mit `_vorher` im Namen enthält es noch.
+Nach dem Wiederherstellen gilt der Stand der Sicherung. Ein Profil, ein Plan oder ein Haushaltsmitglied, das erst nach dieser Sicherung dazukam, ist dann wieder weg. Die Sicherung mit `_vorher` im Namen enthält es noch.
 
-So findest du sie: Im Terminal steht in der Auswahl „vor einer Wiederherstellung“ dahinter. Die Start-App zeigt zu jeder Sicherung nur Datum und Uhrzeit. Nimm dort die Sicherung von dem Zeitpunkt, an dem du wiederhergestellt hast.
+So findest du sie: Im Terminal steht in der Auswahl „vor einer Wiederherstellung“ dahinter. Die Start-App kennzeichnet sie nicht. Nimm dort die Sicherung von dem Zeitpunkt, an dem du wiederhergestellt hast.
+
+Zurückholen geht nur im Ganzen: Danach gilt wieder der Stand von direkt vor der Wiederherstellung, einzelne Einträge lassen sich nicht herausnehmen.
 
 Eine Ausnahme sind ganze Bereiche, die es beim Sichern noch nicht gab. Beispiel: Du hast am Sonntag gesichert, am Montag den Bereich Nachlass eingerichtet und holst am Dienstag die Sicherung vom Sonntag zurück.
 

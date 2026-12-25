@@ -510,6 +510,33 @@ BEGIN
   IF v_got IS DISTINCT FROM 'erika:__rt a:unknown,mia:__rt a:skipped ["mia"] 1' THEN
     v_fehl := v_fehl || ' | Mitglied mit Eintrag: ' || COALESCE(v_got, 'leer'); END IF;
 
+  -- f) career steht in der Sicherung, der Inhaber hat dort (nach einem Rollentausch) noch keine Zeilen: es bleibt bei genau den Zeilen
+  --    der Sicherung, die CLI zaehlt sie nach. Fehlende Abschnitte legt danach der Abgleich an.
+  PERFORM pg_temp.rt_live(pg_temp.rt_person('erika', 'owner'), pg_temp.rt_person('mia', 'partner'));
+  INSERT INTO career.onboarding_state (section_key, ord, label, status, person_id) VALUES
+    ('__rt a', 1, 'A', 'completed', 'mia'), ('__rt b', 2, 'B', 'unknown', 'mia');
+  BEGIN
+    v_r := core.fn_backup_restore_filtered(jsonb_build_object('packages', '["core","finance","career"]'::jsonb, 'agent.core_contexts',
+             jsonb_build_array(pg_temp.rt_family(pg_temp.rt_person('erika', 'owner'), pg_temp.rt_person('mia', 'partner')))));
+    SELECT string_agg(person_id || ':' || section_key || ':' || status, ',' ORDER BY person_id, section_key) INTO v_got FROM career.onboarding_state;
+  EXCEPTION WHEN OTHERS THEN v_got := SQLERRM;
+  END;
+  IF v_got IS DISTINCT FROM 'mia:__rt a:completed,mia:__rt b:unknown' THEN
+    v_fehl := v_fehl || ' | career in der Sicherung: ' || COALESCE(v_got, 'leer'); END IF;
+
+  -- g) Auch dort blockt eine uebrige Zeile einer gehenden Person nicht (Sicherung von vor dieser Tabelle: ihr Stand hier bleibt).
+  PERFORM pg_temp.rt_live(pg_temp.rt_person('erika', 'owner'), pg_temp.rt_person('nora', 'child'));
+  INSERT INTO career.onboarding_state (section_key, ord, label, status, person_id) VALUES
+    ('__rt a', 1, 'A', 'completed', 'erika'), ('__rt a', 1, 'A', 'unknown', 'nora');
+  BEGIN
+    v_r := core.fn_backup_restore_filtered(jsonb_build_object('packages', '["core","finance","career"]'::jsonb, 'agent.core_contexts',
+             jsonb_build_array(pg_temp.rt_family(pg_temp.rt_person('erika', 'owner')))));
+    SELECT string_agg(person_id || ':' || section_key || ':' || status, ',' ORDER BY person_id, section_key) INTO v_got FROM career.onboarding_state;
+  EXCEPTION WHEN OTHERS THEN v_got := SQLERRM;
+  END;
+  IF v_got IS DISTINCT FROM 'erika:__rt a:completed' THEN
+    v_fehl := v_fehl || ' | uebrige Zeile bei bekanntem Paket: ' || COALESCE(v_got, 'leer'); END IF;
+
   IF v_fehl <> '' THEN RAISE EXCEPTION 'FAIL restore_filtered [Onboarding-Zeilen]%', v_fehl; END IF;
   RAISE NOTICE 'PASS fn_backup_restore_filtered [Onboarding-Zeilen halten niemanden, der Katalog geht auf den neuen Inhaber ueber]';
 END $$;

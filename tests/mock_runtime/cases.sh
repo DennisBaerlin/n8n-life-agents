@@ -776,12 +776,46 @@ restore_case() (   # restore_case <antwort|weg> <option…> -> JSON-Ausgabe des 
   _bkp_tmpdir() { mkdir -p "$W/rs_tmp" && printf '%s' "$W/rs_tmp"; }; gpg_sym_decrypt_any() { cp "$W/rsb.tar.gz" "$2"; }
   _bkp_schema_check() { :; }; _bkp_deferred_tables() { :; }; _bkp_bulk_tables() { echo finance.accounts; }; _bkp_system_tables() { :; }
   _bkp_host_dir() { echo /x; }; _bkp_rs_apply() { : > "$W/rs_apply"; exit 0; }; backup_cmd_run() { : > "$W/rs_apply"; exit 0; }
-  _bkp_psql_scalar() { case "$1" in *package_registry*) echo active ;; *has_own_rows*) echo f ;; *'EXISTS (SELECT 1 FROM finance.accounts)'*) [ "$_A" != weg ] || return 2; echo "$_A" ;; esac; }
-  backup_cmd_restore "$W/rsb.nla.enc" --json "$@" 2>/dev/null </dev/null
+  _bkp_psql_scalar() { case "$1" in *fn_package_schemas*) echo "${_bkp_unknown:-}" ;; *package_registry*) echo active ;; *has_own_rows*) echo f ;; *'EXISTS (SELECT 1 FROM finance.accounts)'*) [ "$_A" != weg ] || return 2; echo "$_A" ;; esac; }
+  if [ "${_U:-}" = 1 ] && [ "$1" = --yes ]; then backup_cmd_restore "$W/rsb.nla.enc" "$@" 2>&1 </dev/null
+  else backup_cmd_restore "$W/rsb.nla.enc" --json "$@" 2>/dev/null </dev/null; fi
 )
 eq B.restore-vorschau-eigene-daten "true false" "$(restore_case 1 --plan | jq -r .safety_backup) $(restore_case 0 --plan | jq -r .safety_backup)"
 eq B.restore-vorschau-unlesbar "false internal" "$(restore_case weg --plan | jq -r '"\(.ok) \(.code)"')"
 eq B.restore-lauf-unlesbar "false internal unberuehrt" "$(restore_case weg --yes | jq -r '"\(.ok) \(.code)"' 2>/dev/null) $([ -e "$W/rs_apply" ] && echo angefasst || echo unberuehrt)"
+# Was nach der Transaktion dasteht, je Ausgang (hand-injected: Ausgang und Fehlertext der Datenbank; das Skript landet in $W/rs.sql).
+out_case() (   # out_case <ausgang> <psql-fehlertext> -> "<rc> <meldungen>"; Einspielen von _bkp_rs_apply mit ersetzter Datenbank
+  _T="$1"; _E="$2"; mkdir -p "$W/rs_out"; cp "$W/rsb/manifest.json" "$W/rs_out/"; : > "$W/rs_out/data.dump"; : > "$W/rs_out/sc.bundle"
+  printf '{"agent.core_contexts":[]}' > "$W/rs_out/shared.json"; BACKUP_STATE_FILE="$W/rs.state"; N8N_DB_NAME=x; _BKP_JSON=0
+  _pkg_menus_defer() { :; }; _pkg_menus_flush() { :; }; _bkp_bulk_tables() { echo finance.accounts; }; _bkp_skip_tables() { :; }; _bkp_col_changes() { :; }
+  _bkp_keep_sequences() { :; }; pg_su_stdin() { cat >/dev/null; }; _bkp_rewrite_copies() { :; }; _bkp_filtered() { :; }; _bkp_restore_parts() { :; }
+  _bkp_psql_scalar() { echo active; }; pg_su_psql() { cat > "$W/rs.sql"; printf '%s' "$_E" >&2; }; _bkp_tx_state() { printf '%s' "$_T"; }
+  o="$( ( _bkp_rs_apply "$W/rs_out" '' '' 0 '' '' '' 0 ) 2>&1 </dev/null )"; printf '%s %s' "$?" "$o"
+)
+has_text() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "fehlt: '$3' in: $2" ;; esac; }
+no_text() { case "$2" in *"$3"*) fail "$1" "steht da: '$3' in: $2" ;; *) pass "$1" ;; esac; }
+_o="$(out_case committed 'psql:<stdin>:9: INFO:  kept_persons: Mia Muster, Tom Muster')"
+has_text B.ausgang-fertig "$_o" "Fertig: Deine Daten aus der Sicherung sind zurück."
+has_text B.ausgang-personen "$_o" "Diese Personen bleiben im Haushalt, obwohl sie nicht in der Sicherung stehen: Mia Muster, Tom Muster. Grund: Zu ihnen gibt es Einträge in einem Bereich, den es beim Sichern noch nicht gab."
+no_text B.ausgang-ohne-personen "$(out_case committed 'psql:<stdin>:9: INFO:  kept_persons: <NULL>')" "bleiben im Haushalt"
+_o="$(out_case unknown 'ERROR:  canceling statement due to lock timeout')"
+has_text B.ausgang-unklar "$_o" "Es ist unklar, ob deine Daten schon ersetzt sind."
+no_text B.ausgang-unklar-verspricht-nichts "$_o" "unverändert"
+has_text B.ausgang-beschaeftigt "$(out_case aborted 'ERROR:  canceling statement due to lock timeout')" "Die Datenbank war gerade beschäftigt. Deine Daten sind unverändert."
+_o="$(out_case aborted 'psql:<stdin>:9: ERROR:  verify failed: finance.accounts count 1 (expected 2)')"
+has_text B.ausgang-gescheitert "$_o" "Das Wiederherstellen hat nicht geklappt. Deine Daten sind unverändert."
+has_text B.ausgang-fehlersuche "$_o" "Für die Fehlersuche: psql:<stdin>:9: ERROR:  verify failed: finance.accounts"
+no_text B.ausgang-ohne-fehlertext "$(out_case aborted '')" "Für die Fehlersuche"
+# Der Satz fuer die alte Datenbank-Funktion kommt aus dem Skript selbst: so, wie die Datenbank ihn meldet, steht er am Ende.
+_u="$(sed -n "s/.*RAISE EXCEPTION '\(Das letzte Update .*\)'; END IF;/\1/p" "$W/rs.sql" | sed "s/''/'/g")"
+_o="$(out_case aborted "psql:<stdin>:9: ERROR:  ${_u:-restore aborted}
+CONTEXT:  PL/pgSQL function inline_code_block line 2 at RAISE")"
+eq B.ausgang-altes-update "Das letzte Update ist nicht ganz fertig geworden. Starte 'lifeagents update' und stelle danach noch einmal wieder her. Deine Daten sind unverändert." "$_u"
+no_text B.ausgang-altes-update-allein "$_o" "hat nicht geklappt"
+# Uebersicht vor dem Bestaetigen: Bereiche mit ihrem Namen, die Vorschau der App behaelt die internen.
+unk_case() ( _pkg_dir() { printf '%s' "$ROOT/packages"; }; _bkp_unknown='estate career zz'; _U=1; restore_case 0 "$@" )
+has_text B.restore-bereiche-namen "$(unk_case --yes)" "Ausnahme: Diese Bereiche gab es beim Sichern noch nicht: Vorsorge & Nachlass, Karriere, zz. Was du dort eingetragen hast, bleibt. Gespräche, Plan und Erinnerungen dieser Bereiche gehen verloren."
+eq B.restore-vorschau-interne-namen "estate,career,zz" "$(unk_case --plan | jq -r '.unknown_packages | join(",")' 2>/dev/null)"
 # Start-App: Sicherung + Blatt ueber stdin (erste Zeile "sheet <base64>", danach die Datei bytegenau, auch mit UTF-8-Blatt).
 printf 'Blatt mit Umlaut äö und 한글\n1:  abcd\n' > "$W/blatt.in"; printf 'BINAER\001\002ende' > "$W/datei.in"
 { printf 'sheet %s\n' "$(base64 -w0 < "$W/blatt.in")"; base64 < "$W/datei.in"; } > "$W/rahmen.in"

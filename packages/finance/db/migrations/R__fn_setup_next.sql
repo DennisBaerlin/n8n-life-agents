@@ -134,7 +134,9 @@ BEGIN
         IF jsonb_array_length(v_pos->'open_items') > 0 THEN
             v_head := v_pos->'open_items'->0;
             RETURN v_base || jsonb_build_object('phase', 'open_items', 'open_count', jsonb_array_length(v_pos->'open_items'),
-                'say', CASE WHEN v_head->>'type' IN ('mixed_currency', 'position_incomplete', 'merger_unclear')
+                'say', CASE WHEN v_head->>'type' = 'shares_unclear'
+                            THEN 'The file holds a booking that changes the number of units and cannot be read safely. Tell the user in plain words what it is (ask.name, ask.row_type, ask.row_date, ask.row_shares if present), that this position is not taken over from the file and can be entered by hand with the numbers from the bank app, and ask whether to leave it out for now. Then wait for the answer; only after it call tool_import_setup with this question_key and answer skip. Never compute the number of units yourself.'
+                            WHEN v_head->>'type' IN ('mixed_currency', 'position_incomplete', 'merger_unclear')
                             THEN 'This position cannot be derived from the file. Tell the user in plain words and that it can be entered by hand later, then call tool_import_setup with this question_key and answer skip. Other positions are already done.'
                             WHEN v_hist > 0 AND (v_head->>'shares')::numeric > 0
                             THEN 'Offer ask.suggested_amount as an ESTIMATED cost from the historic price of that day (say it is an estimate). The user accepts (answer accept), names another amount (amount) or leaves the position out (answer skip); then call tool_import_setup with this question_key. Never use 0.'
@@ -151,6 +153,6 @@ BEGIN
             'card', jsonb_build_object('tool', 'tool_import_bank_export', 'params', jsonb_build_object('file_id', v_s.file_id)));
     END IF;
     RETURN v_base || jsonb_build_object('phase', 'done', 'done', true,
-        'say', 'The setup is complete. Summarise it in one or two sentences; name what was left out, if anything.');
+        'say', 'The setup is complete. Summarise it in one or two sentences; name every entry of notes with type left_out (name and row_type in plain words) and say that it can be entered by hand.');
 END;
 $$;

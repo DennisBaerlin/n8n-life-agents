@@ -4,7 +4,9 @@
 --   (fn_setup_next) und Einstellen (fn_import_positions_from_export).
 --   Eingabe: rows (kanonische Export-Zeilen), decisions, account_id (Verrechnungskonto), cut (bestaetigter Tag).
 --   Position draussen und als open_item: mixed_currency (Waehrung weicht vom Konto ab oder wechselt; leer = keine Angabe),
---   position_incomplete (mehr verkauft als gekauft). Schon gehaltene Position -> held, sonst sperrte sie den Stapel.
+--   position_incomplete (mehr verkauft als gekauft). Schon gehaltene Position -> held, sonst sperrte sie den Stapel; held gewinnt
+--   auch vor shares_unclear und vor der Note left_out einer ganzen Position (inzwischen von Hand eingetragen).
+--   hints: merger, split <Verhaeltnis> je Split der verbliebenen Kaeufe, buy_without_amount, estimated.
 --   Lots eines Tages werden zusammengefasst (Dubletten-Sperre fn_import_bundle), zu kleine (fn_trade_amount_reason) wandern
 --   zur Nachbar-Zeile, Einstand je Rest anteilig.
 --   Ertraege (reward) je Tag in rewards[] (Stueck ohne Kosten, eigene reward-Buchung); eine Muenze nur aus Ertraegen ist
@@ -30,8 +32,19 @@ DECLARE
     v_l     JSONB;
     v_key   TEXT;
     v_rw    JSONB;
+    v_have  JSONB;   -- Positions-Schluessel des Bestands im Depot
+    v_notes JSONB := v_eff->'notes';
 BEGIN
     SELECT currency INTO v_ccy FROM finance.accounts WHERE id = p_account_id;
+    SELECT COALESCE(jsonb_agg(DISTINCT COALESCE(upper(h.isin), 'sym:' || upper(h.symbol))), '[]'::jsonb) INTO v_have
+    FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id
+    WHERE d.settlement_account_id = p_account_id AND h.shares > 0;
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('key', q.k, 'isin', q.o->>'isin', 'name', q.o->>'name')) FILTER (WHERE q.h), '[]'::jsonb),
+           COALESCE(jsonb_agg(q.o ORDER BY q.i) FILTER (WHERE NOT q.h), '[]'::jsonb)
+    INTO v_held, v_open
+    FROM (SELECT o, i, k, COALESCE(o->>'type' = 'shares_unclear' AND v_have ? k, false) AS h
+          FROM jsonb_array_elements(v_eff->'open_items') WITH ORDINALITY AS t(o, i),
+               LATERAL (SELECT COALESCE(o->>'isin', 'sym:' || upper(o->>'symbol')) AS k) l) q;
     FOR v_g IN
         SELECT COALESCE(x->>'isin', 'sym:' || upper(x->>'symbol')) AS k, jsonb_agg(x) AS rows,
                max(x->>'isin') AS isin, max(x->>'symbol') AS symbol,
@@ -40,15 +53,19 @@ BEGIN
                bool_or(x->>'origin' = 'estimated') AS estimated, bool_or(x ? 'merged_from') AS merged,
                bool_or(x->>'reason' = 'no_cash_amount') AS no_amount
         FROM jsonb_array_elements(v_eff->'rows') x
-        WHERE COALESCE(x->>'isin', '') NOT IN (SELECT jsonb_array_elements_text(v_eff->'excluded'))
+        WHERE NOT v_eff->'excluded' ? COALESCE(x->>'isin', 'sym:' || upper(x->>'symbol'))
         GROUP BY 1 ORDER BY 1
     LOOP
-        -- offene Sonderzeile derselben ISIN: warten, sonst waere die Position nach dem ersten Stapel held und die Sonderzeile verloren
-        CONTINUE WHEN v_g.isin IS NOT NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_eff->'open_items') o WHERE o->>'isin' = v_g.isin);
+        -- offene Sonderzeile derselben Position: warten, sonst waere die Position nach dem ersten Stapel held und die Sonderzeile verloren
+        CONTINUE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_eff->'open_items') o
+                              WHERE COALESCE(o->>'isin', 'sym:' || upper(o->>'symbol')) = v_g.k);
         IF v_g.ccys > 1 OR v_g.foreign_ccy THEN
             v_key := 'ccy:' || v_g.k;
             IF (v_dec->v_key->>'skip')::boolean IS DISTINCT FROM true THEN
                 v_open := v_open || jsonb_build_object('key', v_key, 'type', 'mixed_currency', 'isin', v_g.isin, 'name', v_g.name);
+            ELSE
+                v_notes := v_notes || jsonb_build_object('type', 'left_out', 'key', v_key, 'isin', v_g.isin, 'symbol', v_g.symbol,
+                                                         'name', v_g.name, 'row_type', 'mixed_currency');
             END IF;
             CONTINUE;
         END IF;
@@ -58,14 +75,15 @@ BEGIN
             v_key := 'oversold:' || v_g.k;
             IF (v_dec->v_key->>'skip')::boolean IS DISTINCT FROM true THEN
                 v_open := v_open || jsonb_build_object('key', v_key, 'type', 'position_incomplete', 'isin', v_g.isin, 'name', v_g.name);
+            ELSE
+                v_notes := v_notes || jsonb_build_object('type', 'left_out', 'key', v_key, 'isin', v_g.isin, 'symbol', v_g.symbol,
+                                                         'name', v_g.name, 'row_type', 'position_incomplete');
             END IF;
             CONTINUE;
         END IF;
         CONTINUE WHEN jsonb_array_length(v_fifo->'lots') = 0;
 
-        IF EXISTS (SELECT 1 FROM finance.depot_holdings h JOIN finance.accounts d ON d.id = h.account_id
-                   WHERE d.settlement_account_id = p_account_id AND h.shares > 0
-                     AND (upper(h.isin) = upper(v_g.isin) OR (v_g.isin IS NULL AND h.isin IS NULL AND upper(h.symbol) = upper(v_g.symbol)))) THEN
+        IF v_have ? COALESCE(upper(v_g.isin), v_g.k) THEN
             v_held := v_held || jsonb_build_object('key', v_g.k, 'isin', v_g.isin, 'name', v_g.name);
             CONTINUE;
         END IF;
@@ -113,6 +131,9 @@ BEGIN
             v_key := 'oversold:' || v_g.k;
             IF (v_dec->v_key->>'skip')::boolean IS DISTINCT FROM true THEN
                 v_open := v_open || jsonb_build_object('key', v_key, 'type', 'position_incomplete', 'isin', v_g.isin, 'name', v_g.name);
+            ELSE
+                v_notes := v_notes || jsonb_build_object('type', 'left_out', 'key', v_key, 'isin', v_g.isin, 'symbol', v_g.symbol,
+                                                         'name', v_g.name, 'row_type', 'position_incomplete');
             END IF;
             CONTINUE;
         END IF;
@@ -120,8 +141,11 @@ BEGIN
         v_out := v_out || jsonb_build_array(jsonb_build_object('key', v_g.k, 'isin', v_g.isin, 'symbol', v_g.symbol, 'name', v_g.name,
             'is_crypto', v_g.isin IS NULL,
             'origin', CASE WHEN v_g.estimated THEN 'estimated' ELSE 'export' END,
-            'hints', to_jsonb(array_remove(ARRAY[CASE WHEN v_g.merged THEN 'merger' END,
-                                                CASE WHEN v_g.no_amount THEN 'buy_without_amount' END,
+            'hints', to_jsonb(array_remove(ARRAY[CASE WHEN v_g.merged THEN 'merger' END]
+                                                || ARRAY(SELECT 'split ' || (c->>'ratio') FROM jsonb_array_elements(v_fifo->'lots') l,
+                                                                jsonb_array_elements(COALESCE(l->'splits', '[]'::jsonb)) c
+                                                         GROUP BY c->>'date', c->>'ratio' ORDER BY c->>'date')
+                                                || ARRAY[CASE WHEN v_g.no_amount THEN 'buy_without_amount' END,
                                                 CASE WHEN v_g.estimated THEN 'estimated' END], NULL)),
             'shares', (SELECT COALESCE(sum((l->>'shares')::numeric), 0) FROM jsonb_array_elements(v_fixed || v_rw) l),
             'cost', (SELECT COALESCE(round(sum((l->>'cost')::numeric + (l->>'fee')::numeric), 2), 0) FROM jsonb_array_elements(v_fixed) l),
@@ -131,6 +155,10 @@ BEGIN
                      FROM jsonb_array_elements(v_fixed) l),
             'rewards', v_rw));
     END LOOP;
-    RETURN jsonb_build_object('positions', v_out, 'open_items', v_open, 'held', v_held, 'notes', v_eff->'notes');
+    -- Schluessel der ganzen Position; eine weggelassene Einzel-Zeile (Gratis-Aktie) bleibt auch bei gehaltener Position genannt
+    SELECT COALESCE(jsonb_agg(n ORDER BY i), '[]'::jsonb) INTO v_notes FROM jsonb_array_elements(v_notes) WITH ORDINALITY AS t(n, i)
+    WHERE NOT (n->>'type' = 'left_out' AND n->>'key' ~ '^(shares|merger|ccy|oversold):'
+               AND COALESCE(v_have ? COALESCE(upper(n->>'isin'), 'sym:' || upper(n->>'symbol')), false));
+    RETURN jsonb_build_object('positions', v_out, 'open_items', v_open, 'held', v_held, 'notes', v_notes);
 END;
 $$;

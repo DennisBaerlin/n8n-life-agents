@@ -99,7 +99,7 @@ BEGIN
     RAISE NOTICE 'PASS [K1-K2] Rueckfrage ask';
 
     -- ---------- nicht ableitbare Punkte kennen nur skip ----------
-    FOREACH v_type IN ARRAY ARRAY['mixed_currency', 'position_incomplete', 'merger_unclear'] LOOP
+    FOREACH v_type IN ARRAY ARRAY['mixed_currency', 'position_incomplete', 'merger_unclear', 'shares_unclear'] LOOP
         v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_' || v_type, 'answer', 'total', 'amount', '100',
             'item', jsonb_build_object('key', 'pos_' || v_type, 'type', v_type, 'shares', 2)));
         IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [M1 % nur skip]: %', v_type, v_r; END IF;

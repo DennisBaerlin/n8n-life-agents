@@ -5,7 +5,7 @@
 --   question_key: current_balance (answer = Stand) | confirm_account (yes|no) | Schluessel eines offenen Punkts:
 --   answer skip, accept (uebernimmt item.suggested_amount), total|per_share (nach Rueckfrage) oder amount, die Lesart klaert
 --   fn_resolve_cost_basis (item.ref_price). Einstand 0 gibt es nicht.
---   Nicht aus der Datei ableitbare Punkte (mixed_currency, position_incomplete, merger_unclear) kennen nur skip.
+--   Nicht aus der Datei ableitbare Punkte (mixed_currency, position_incomplete, merger_unclear, shares_unclear) kennen nur skip.
 --   user_message (opt; Auftrag des Werkzeugs): Stand und Einstand gelten nur, wenn sie in der aktuellen Nachricht stehen
 --   (finance.fn_unstated_value -> {ok:false, code:'balance_not_stated'}; Stand eines anderen Tags -> code date_not_stated,
 --   ask balance_today; beim Einstand zaehlt nur der Betrag); accept braucht keine Zahl (Wert aus der DB). Ein
@@ -69,7 +69,7 @@ BEGIN
         END IF;
         IF v_answer = 'skip' THEN
             v_val := '{"skip":true}'::jsonb;
-        ELSIF v_item->>'type' IN ('mixed_currency', 'position_incomplete', 'merger_unclear') THEN
+        ELSIF v_item->>'type' IN ('mixed_currency', 'position_incomplete', 'merger_unclear', 'shares_unclear') THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'This position can only be left out (answer skip) and entered by hand later.');
         ELSIF v_answer = 'accept' AND (v_item->>'suggested_amount')::numeric > 0 THEN
             v_val := jsonb_build_object('amount', (v_item->>'suggested_amount')::numeric);

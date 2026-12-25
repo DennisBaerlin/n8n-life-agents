@@ -54,7 +54,7 @@ No API credits are needed for any of this. The paid LLM suites need your own Ant
   workflows, build engine, provisioning, auth, new agent/tool) follows the five steps
   in the root [CLAUDE.md](CLAUDE.md): clarify → build (test first) → check by a fresh reviewer → merge → release.
   Each step is one skill in `.claude/skills/`.
-- New architecture or mechanism → one evidence-backed pass vs. established OSS patterns (agent `web-research`, skill `/clarify`).
+- Every plan weighs the options first: own model, rules that apply, how others solve it (agent `web-research`), one option turned down; when the look outside may be left out: skill `/clarify`, step 3.
 - Gates: the deterministic lints run via prek on commit; `db_test` and the other Docker checks run in CI — matrix in
   [CONTRIBUTING.md](CONTRIBUTING.md) *The enforcement gates*.
 

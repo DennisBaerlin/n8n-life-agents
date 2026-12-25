@@ -340,7 +340,7 @@ db functions).
 1. Read [AGENTS.md](AGENTS.md) for the conventions, then the relevant `CLAUDE.md` for the area you
    touch (`packages/` + `packages/<pkg>/`, `scripts/`, `tests/`, …); mechanics and case histories live in `docs/reference/<area>.md`, SQL/PowerShell rules in `.claude/rules/` (loaded when matching files are opened).
 2. **Plan first**: branch off `main`; what a plan contains and when it is reviewed is in the skill
-   `/build`. New architecture/mechanism: **Established-Pattern Check** (agent `web-research`).
+   `/build`. It weighs the options first (skill `/clarify`, step 3).
 3. Make surgical changes against the approved plan.
 4. TDD for any `fn_*` / schema change: write `tests/db/<pkg>/test_*.sql` first; iterate with
    `db_test.ps1 -Filter '*<subject>*'`.

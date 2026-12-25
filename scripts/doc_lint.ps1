@@ -280,20 +280,30 @@ if ((Test-Path $fixManifest) -and (Test-Path $fixSeed)) {
 # 5) Pfad-Literale in scripts/**/*.ps1 muessen existieren
 # ---------------------------------------------------------------
 # Scannt scripts/**/*.ps1 (Engine + Skripte) und die Build-Defs packages/*/build/**/*.ps1.
+# Fast keine Zeile traegt ein Pfad-Literal: $pathLitRx ist die notwendige Bedingung fuer einen Treffer (ein Token beginnt immer direkt
+# nach einem Anfuehrungszeichen) und sortiert erst ganze Dateien, dann Zeilen aus. IgnoreCase wie das -match darunter.
+$pathRoots = 'scripts|db|tests|packages|docs'
+$pathLitRx = [regex]::new("['""]\^?(?:$pathRoots)/", [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+$st5 = 0
+foreach ($pos in @("x = 'scripts/a.ps1'", '"^docs/a"', "`"it's`"; 'Tests/a'")) { if (-not $pathLitRx.IsMatch($pos)) { $st5++ } }
+foreach ($neg in @("'siehe scripts/a.ps1'", 'scripts/a.ps1', "'myscripts/a'")) { if ($pathLitRx.IsMatch($neg)) { $st5++ } }
+if ($st5 -gt 0) { Fail 'doc_lint.ps1' "Check-5-Selbst-Assert fehlgeschlagen ($st5) -- Vorfilter fuer Pfad-Literale defekt." }
 $psScanDirs = @((Join-Path $RepoRoot 'scripts')) +
               @(Get-ChildItem (Join-Path $RepoRoot 'packages') -Directory -ErrorAction SilentlyContinue |
                 ForEach-Object { Join-Path $_.FullName 'build' } | Where-Object { Test-Path $_ })
 foreach ($ps in (Get-ChildItem -Path $psScanDirs -Recurse -Filter '*.ps1' -ErrorAction SilentlyContinue)) {
     if ($ps.Name -eq 'doc_lint.ps1' -or $ps.Name -eq 'layout_lint.ps1') { continue }   # eigene Beispiel-/Fixture-Strings + Pfad-Regex-Tokens (synthetische Pfade); layout_lint validiert seine echten Pfade zur Laufzeit via L4/L6
+    if (-not $pathLitRx.IsMatch([System.IO.File]::ReadAllText($ps.FullName))) { continue }
     $rel = $ps.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/'
     $lineNo = 0
     foreach ($line in [System.IO.File]::ReadAllLines($ps.FullName)) {
         $lineNo++
+        if (-not $pathLitRx.IsMatch($line)) { continue }
         if ($line -match 'lint-ignore' -or $line -match '^\s*#') { continue }
         foreach ($m in [regex]::Matches($line, "['""]([^'""]+)['""]")) {
             $tok = $m.Groups[1].Value
             # Anker-Regex- oder Plain-Form auf Repo-Verzeichnisse; komplexe Regexes (Klassen/Alternation) skippen
-            if ($tok -notmatch '^\^?(scripts|db|tests|packages|docs)/') { continue }
+            if ($tok -notmatch "^\^?($pathRoots)/") { continue }
             if ($tok -match '[\[\]\(\)\|\+\*\?\{\}]') { continue }
             $isPrefix = $tok.StartsWith('^') -and -not $tok.EndsWith('$')
             $clean = $tok.TrimStart('^').TrimEnd('$').TrimEnd('/') -replace '\\\.', '.'

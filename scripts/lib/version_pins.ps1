@@ -54,7 +54,9 @@ function Get-VersionPinFiles([string]$Root) {
     }
     function Add-Files($Dir, $Filter, [switch]$Recurse) {
         $pre = if ($Dir -eq '.') { '' } else { "$Dir/" }
-        $all | Where-Object { $_.StartsWith($pre, [StringComparison]::Ordinal) -and ($Recurse -or $_.IndexOf('/', $pre.Length) -lt 0) -and ($_.Substring($_.LastIndexOf('/') + 1) -match $Filter) }
+        foreach ($f in $all) {
+            if ($f.StartsWith($pre, [StringComparison]::Ordinal) -and ($Recurse -or $f.IndexOf([char]'/', $pre.Length) -lt 0) -and ($f.Substring($f.LastIndexOf([char]'/') + 1) -match $Filter)) { $f }
+        }
     }
     $prose += Add-Files '.' '\.md$'
     $prose += Add-Files 'docs' '\.md$' | Where-Object { $_ -ne 'docs/fn_catalog.md' }
@@ -75,8 +77,8 @@ function Get-VersionPinFiles([string]$Root) {
               'scripts/dev/test_stack_test.ps1', 'provisioning/compose/compose.yml', 'provisioning/compose/master.Dockerfile')
     $code = @($code | Where-Object { $skip -notcontains $_ })
     # Im Index, aber im Arbeitsbaum geloescht: nichts zu lesen.
-    $prose = @($prose | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf })
-    $code = @($code | Where-Object { Test-Path -LiteralPath (Join-Path $Root $_) -PathType Leaf })
+    $prose = @(foreach ($f in $prose) { if ([System.IO.File]::Exists("$Root/$f")) { $f } })
+    $code = @(foreach ($f in $code) { if ([System.IO.File]::Exists("$Root/$f")) { $f } })
     return @{ prose = @($prose | Sort-Object -Unique); code = @($code | Sort-Object -Unique) }
 }
 
@@ -91,10 +93,16 @@ function Get-VersionPinIssues([string]$Root) {
 
     $found = @{}   # "file|kind|version" -> @{count; lines}
     foreach ($set in @(@{ list = $files.prose; rx = @($pat.image) + @($pat.prose); code = $false }, @{ list = $files.code; rx = $pat.image; code = $true })) {
+        # Vorfilter: trifft die Vereinigung der Muster nichts, trifft auch keins einzeln. Ohne IgnoreCase wie [regex]::Matches unten:
+        # mit IgnoreCase schloesse das Lookbehind (?<![\d.v]) auch 'V' aus und verschluckte "V<version>".
+        $any = [regex]::new((@($set.rx | ForEach-Object { "(?:$($_.rx))" }) -join '|'))
         foreach ($rel in $set.list) {
+            $path = Join-Path $Root $rel
+            if (-not $any.IsMatch([System.IO.File]::ReadAllText($path, $u8))) { continue }
             $no = 0
-            foreach ($line in [System.IO.File]::ReadAllLines((Join-Path $Root $rel), $u8)) {
+            foreach ($line in [System.IO.File]::ReadAllLines($path, $u8)) {
                 $no++
+                if (-not $any.IsMatch($line)) { continue }
                 if ($set.code -and $line -match '^\s*(#|//)') { continue }
                 $seen = @{}   # Trefferstelle -> eine Nennung zaehlt einmal, auch wenn zwei Muster sie treffen
                 foreach ($p in $set.rx) {

@@ -1,0 +1,106 @@
+// Notierung und Kurs eines Wertpapiers bei Yahoo Finance (öffentlich, kein Schlüssel). Zwilling von
+// packages/finance/build/workflows/sub.resolve_yahoo_symbol.ps1. Jeder Ausfall heißt „nicht geprüft“, nie Fehler: Kauf und Änderung laufen weiter.
+import type { Queryable, ReadContext } from '../../../../provisioning/kern/src/types.ts';
+
+export type Listing = { symbol: string; price: number; currency: string; exchange: string; name: string };
+type Reach = Pick<ReadContext, 'http' | 'signal'>;
+// Fremde Antwort ohne Zusage über ihre Form.
+type Raw = Record<string, any>;
+
+async function load({ http, signal }: Reach, url: string, timeoutMs: number): Promise<Raw | null> {
+  try {
+    const reply = await http.request({ url, timeoutMs, signal });
+    return reply.status === 200 ? reply.json<Raw | null>() : null;
+  } catch { signal.throwIfAborted(); return null; }
+}
+
+// null = kein brauchbarer Kurs. London notiert manches in Pence (GBp).
+export async function loadListing(ctx: Reach, symbol: string, timeoutMs: number): Promise<Listing | null> {
+  const chart = await load(ctx, `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d&lang=en-US&region=US&corsDomain=finance.yahoo.com`, timeoutMs);
+  const meta = chart?.chart?.result?.[0]?.meta as Raw | undefined;
+  if (!meta) return null;
+  const pence = meta.currency === 'GBp';
+  const price = Number(meta.regularMarketPrice) / (pence ? 100 : 1);
+  if (!(price > 0)) return null;
+  return { symbol, price, currency: pence ? 'GBP' : String(meta.currency || ''), exchange: String(meta.exchangeName || meta.fullExchangeName || ''), name: String(meta.longName || meta.shortName || '') };
+}
+
+// Womit ein gefundener Kurs verglichen wird: letzter Kurs und Einstand der Position, dazu die Wechselkurse (Einheiten je Euro).
+export interface PriceRef { ref: { price: number | null; price_currency: string | null; avg: number | null; currency: string | null } | null; fx: Record<string, number> | null }
+export async function priceRef(db: Queryable, position: { holding_id?: number; isin?: string }): Promise<PriceRef> {
+  return (await db.one<PriceRef>(
+    `SELECT (SELECT jsonb_build_object('price', s.price, 'price_currency', s.price_currency, 'avg', s.avg_price, 'currency', s.currency)
+               FROM finance.fn_holding_price_status() s WHERE s.holding_id = $1::int OR s.isin = $2::text ORDER BY s.holding_id LIMIT 1) AS ref,
+            finance.fn_fx_rate_map() AS fx`, [position.holding_id ?? null, position.isin ?? null]))!;
+}
+
+export interface YahooQuery extends Partial<PriceRef> {
+  isin?: string | null; raw_symbol?: string; price_currency?: string | null;
+  // Kaufkurs in price_currency; zählt nur ohne Einstand.
+  price_per_share?: string | number;
+  // Vom Nutzer genannt: Nur dieses wird geprüft.
+  provider_symbol?: string;
+  // Ticker aus der Websuche, mit Komma getrennt, statt der Suche nach der ISIN.
+  try_symbols?: string;
+}
+const upper = (v: string | null | undefined): string => (v ?? '').trim().toUpperCase();
+
+export async function resolveYahooSymbol(ctx: Reach, q: YahooQuery) {
+  const isin = (q.isin ?? '').trim();
+  const want = upper(q.price_currency);
+  const given = (q.provider_symbol ?? '').trim();
+  const result = (found: Listing | null, o: { provider_symbol?: string; verified?: boolean; plausible?: boolean; foreign_listing?: boolean; candidates?: Listing[] } = {}) => {
+    const { verified = false, plausible = false, foreign_listing = false, candidates = [] } = o;
+    return {
+      ok: true, verified, provider_symbol: found?.symbol ?? o.provider_symbol ?? (q.raw_symbol ?? '').trim(), market_price: found?.price ?? null, currency: found?.currency ?? null,
+      exchange: found?.exchange ?? null, name: found?.name ?? null, candidates, foreign_listing, plausible,
+      // Die eine Regel, ob ein Treffer als Kursquelle gespeichert werden darf.
+      adoptable: verified || (foreign_listing && plausible),
+    };
+  };
+  const chart = async (symbol: string): Promise<Listing | null> => {
+    const found = await loadListing(ctx, symbol, 3_000);
+    return found && { ...found, currency: found.currency.toUpperCase() };
+  };
+
+  // Eine passende Referenz reicht. Der letzte Kurs kann veraltet sein oder von einer falschen Notierung stammen, deshalb zählt auch der Einstand, nur gröber.
+  const bought = Number(q.ref?.avg) > 0 ? { price: Number(q.ref!.avg), currency: upper(q.ref!.currency) || want } : { price: Number(q.price_per_share), currency: want };
+  const refs = [{ price: Number(q.ref?.price), currency: upper(q.ref?.price_currency) || want, low: 0.8, high: 1.25, rough: false }, { ...bought, low: 0.2, high: 5, rough: true }].filter((r) => r.price > 0);
+  const rate = (currency: string): number => (currency === 'EUR' ? 1 : Number(q.fx?.[currency]));
+  const isPlausible = (l: Listing): boolean => refs.some((r) => {
+    const raw = l.price / r.price;
+    const same = !r.currency || l.currency === r.currency;
+    const known = rate(l.currency) > 0 && rate(r.currency) > 0;
+    // Ohne Wechselkurs vergleicht nur das grobe Band.
+    if (!same && !known && !r.rough) return false;
+    const ratio = same || !known ? raw : (l.price / rate(l.currency)) / (r.price / rate(r.currency));
+    return ratio > r.low && ratio < r.high;
+  });
+
+  if (!isin) return result(null);
+  if (given) {
+    const found = await chart(given);
+    if (!found) return result(null, { provider_symbol: given });
+    const plausible = isPlausible(found);
+    return result(found, { plausible, verified: plausible && (!want || found.currency === want), candidates: [found] });
+  }
+
+  const tries = [...new Set((q.try_symbols ?? '').split(',').map(upper).filter(Boolean))];
+  let symbols = tries;
+  if (!tries.length) {
+    const found = (await load(ctx, `https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(isin)}&quotesCount=8&newsCount=0`, 3_000))?.quotes;
+    symbols = (Array.isArray(found) ? found as (Raw | null)[] : []).map((x) => x?.symbol as string).filter(Boolean);
+  }
+  const candidates: Listing[] = [];
+  for (const symbol of symbols.slice(0, 6)) {
+    const found = await chart(symbol);
+    if (found) candidates.push(found);
+  }
+  const matching = want ? candidates.filter((l) => l.currency === want) : candidates;
+  const pool = matching.length ? matching : candidates;
+  const best = pool.find(isPlausible) ?? pool[0];
+  if (!best) return result(null);
+  const plausible = isPlausible(best);
+  // Ein Ticker aus der Websuche hängt nicht an der ISIN: In fremder Währung könnte er ein anderes Papier sein.
+  return result(best, { plausible, verified: plausible && matching.length > 0, foreign_listing: !tries.length && matching.length === 0, candidates: candidates.slice(0, 4) });
+}

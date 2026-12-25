@@ -524,8 +524,8 @@
 
 ## finance.fn_bank_export_load (READ, STABLE) -- Bank-Export-Datei laden: Leser + Konto-Waechter + Sub-Konto-Waechter
 - `finance.fn_bank_export_load(p jsonb) -> jsonb`
-- jsonb-Keys: account_id, account_label, account_name, account_types, cash_amount, closing_balance, code, currencies, ok, opening_balance, period_start, printed_balance, profile, rows, statement, table
-- Die eine Lade-Sequenz fuer Export-Dateien (Bank-Import-Modul): fn_bank_export_normalize (Profil + kanonische Zeilen) -> fn_bank_export_resolve_account (Konto nach Datei-Profil, Waehrungen der Datei) -> mehrere Sub-Konten in einer Datei (N26-Spaces, account_types) -> multiple_sub_accounts. Konsumenten: fn_get_recurring_suggestions, fn_replace_takeover_with_lots, fn_statement_prepare (Datei-Zweig). plpgsql (late-bound): fn_bank_export_normalize/_resolve_account liegen alphabetisch spaeter. Eingabe jsonb: {account_name (optional), table:{rows}}. Rueckgabe: Leser-Rueckgabe (rows, unknown_rows, account_types, currencies, profile, printed_balance, statement?) || {account_id, account_name, account_label} | {ok:false, code, reason, ...} (Codes des Lesers bzw. des Konto-Waechters, multiple_sub_accounts + account_types). account_unknown bei printed_balance traegt opening_anchor {opening_balance, opening_balance_date, balance_verified}.
+- jsonb-Keys: account_id, account_label, account_name, account_types, cash_amount, closing_balance, code, currencies, kind, ok, opening_balance, period_start, printed_balance, profile, rows, shares, statement, table
+- Die eine Lade-Sequenz fuer Export-Dateien (Bank-Import-Modul): fn_bank_export_normalize (Profil + kanonische Zeilen) -> fn_bank_export_resolve_account (Konto nach Datei-Profil, Waehrungen der Datei) -> mehrere Sub-Konten in einer Datei (N26-Spaces, account_types) -> multiple_sub_accounts. Konsumenten: fn_get_recurring_suggestions, fn_replace_takeover_with_lots, fn_statement_prepare (Datei-Zweig). Stueckzahlen sind auf 8 Nachkommastellen gerundet (mehr kennt die Datenbank nicht); ein Ertrag darunter wird kind unknown. Die Ersteinrichtung nimmt die ungerundeten Zeilen des Lesers: sie rechnet erst Splits und Fusionen und rundet danach. plpgsql (late-bound): fn_bank_export_normalize/_resolve_account liegen alphabetisch spaeter. Eingabe jsonb: {account_name (optional), table:{rows}}. Rueckgabe: Leser-Rueckgabe (rows, unknown_rows, account_types, currencies, profile, printed_balance, statement?) || {account_id, account_name, account_label} | {ok:false, code, reason, ...} (Codes des Lesers bzw. des Konto-Waechters, multiple_sub_accounts + account_types). account_unknown bei printed_balance traegt opening_anchor {opening_balance, opening_balance_date, balance_verified}.
 
 ## finance.fn_bank_export_normalize_bitvavo (READ, IMMUTABLE) -- Profil bitvavo_v1 des Bank-Import-Moduls (Krypto-Boerse)
 - `finance.fn_bank_export_normalize_bitvavo(p jsonb) -> jsonb`
@@ -3602,6 +3602,7 @@
 ## finance.fn_statement_trades_booked (READ, STABLE) -- welche Wertpapier-Zeilen eines Bank-Exports sind schon gebucht?
 - `finance.fn_statement_trades_booked(p_account int, p_rows jsonb, p_lines jsonb, p_cut date, p_skip_group uuid DEFAULT NULL) -> jsonb`
 - `finance.fn_statement_lines_covered(p_lines jsonb, p_pairs jsonb, p_cut date) -> jsonb`
+- `finance.fn_statement_sell_all(p_line jsonb, p_holding int, p_avail numeric, p_new jsonb) -> jsonb`
 - `finance.fn_holding_takeover_day(p_holding int) -> date`
 - `finance.fn_holding_takeover_reason(p_holding int, p_kind text, p_date date) -> text`
 - `finance.fn_statement_trade_reason_text(p_reason text) -> jsonb`

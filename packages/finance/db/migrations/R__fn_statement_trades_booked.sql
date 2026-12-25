@@ -171,6 +171,22 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
 $$;
 
 -- ============================================================
+-- fn_statement_sell_all (READ, STABLE, Hilfs-fn von fn_statement_prepare) -- Verkauf der ganzen Position trotz Rundung
+--   Die Datei nennt mehr als 8 Nachkommastellen, gebucht wird jeder Kauf einzeln auf 8 gerundet: die verkaufte Summe weicht vom
+--   Bestand um hoechstens eine letzte Stelle je Zugang ab. Dann gilt der Bestand, sonst bliebe ein Rest oder der Verkauf gesperrt.
+--   Eingabe: p_line (Export-Zeile), p_holding (NULL = entsteht erst in diesem Import), p_avail (Bestand samt Zugaengen dieses
+--   Imports), p_new (Buchungen dieses Imports). Rueckgabe: p_line, beim Verkauf der ganzen Position mit shares = p_avail.
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_statement_sell_all(p_line jsonb, p_holding int, p_avail numeric, p_new jsonb)
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN p_line->>'kind' = 'sell' AND p_avail > 0
+                 AND abs(p_avail - (p_line->>'shares')::numeric) * 10 ^ scale(p_avail::numeric(18,8)) <= (   -- in letzten Stellen der Spalte shares
+                     (SELECT count(*) FROM finance.transactions t WHERE t.holding_id = p_holding AND t.category::text IN ('buy', 'reward'))
+                     + (SELECT count(*) FROM jsonb_array_elements(p_new) x WHERE x->>'kind' IN ('buy', 'reward', 'savings_plan')))
+                THEN p_line || jsonb_build_object('shares', p_avail) ELSE p_line END;
+$$;
+
+-- ============================================================
 -- fn_holding_takeover_day (READ, STABLE) -- bis zu welchem Tag ist der Bestand einer Position uebernommen?
 --   Tag der juengsten Bestandsuebernahme (Kauf mit position_takeover-Gegenbuchung), nach dem Ersetzen durch Einzelkaeufe der
 --   Tag der ersetzten Uebernahme aus transaction_audit (die Einzelkaeufe liegen meist davor), solange Einzelkaeufe da sind.

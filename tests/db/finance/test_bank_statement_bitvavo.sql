@@ -261,4 +261,42 @@ BEGIN
         RAISE EXCEPTION 'FAIL [D4 dieselbe Liste wie fn_statements_due]: % / %', v_app->'statements_due', finance.fn_statements_due(); END IF;
     RAISE NOTICE 'PASS [D1-D4 statements_due]';
 END $$;
+
+-- ---------- Teil 6: Stueckzahlen mit mehr als 8 Nachkommastellen ----------
+--   Die Datenbank kennt 8 Stellen. Jeder Kauf rundet einzeln, der Verkauf der Summe weicht deshalb um wenige letzte Stellen ab:
+--   er schliesst die Position trotzdem genau. Ein Ertrag unter der letzten Stelle ist kein Zugang.
+DO $$
+DECLARE
+    T      DATE := core.fn_today();
+    v_bv   INT; v_dep INT; v_p JSONB; v_prep JSONB; v_app JSONB;
+BEGIN
+    v_bv := (finance.fn_create_account(jsonb_build_object('name', '__t_bvn_bv__', 'account_type', 'cash', 'currency', 'EUR',
+                 'bank', 'Bitvavo', 'opening_balance', 100, 'opening_balance_date', (T - 20)::text))->>'account_id')::int;
+    v_dep := (finance.fn_create_account(jsonb_build_object('name', '__t_bvn_dep__', 'account_type', 'crypto_depot',
+                 'currency', 'EUR', 'settlement_id', v_bv))->>'account_id')::int;
+    v_p := jsonb_build_object('source', 'file', 'account_name', '__t_bvn_bv__', 'closing_balance', 103,
+        'table', jsonb_build_object('rows', jsonb_build_array(pg_temp.bv_hdr(),
+            pg_temp.bv(T-9, 'buy',     'BTC', '0.1234567846',  '80.00', '-10.00', '0.10', 'Completed',   'bn-01'),
+            pg_temp.bv(T-8, 'buy',     'BTC', '0.1234567846',  '80.00', '-10.00', '0.10', 'Completed',   'bn-02'),
+            pg_temp.bv(T-7, 'staking', 'BTC', '0.0000000001',  '',      '',       '',     'Distributed', 'bn-03'),
+            pg_temp.bv(T-5, 'sell',    'BTC', '-0.2469135692', '93.55', '23.00',  '0.10', 'Completed',   'bn-04'),
+            pg_temp.bv(T-4, 'buy',     'ETH', '0.5',           '20.00', '-10.00', '0.00', 'Completed',   'bn-05'),
+            pg_temp.bv(T-3, 'sell',    'ETH', '-0.50001',      '20.00', '10.00',  '0.00', 'Completed',   'bn-06'))));
+    v_prep := finance.fn_statement_prepare(v_p);
+    IF (v_prep->>'ok')::boolean IS DISTINCT FROM true
+       OR (SELECT string_agg((x->>'kind') || ':' || trim_scale((x->>'shares')::numeric), ',') FROM jsonb_array_elements(v_prep->'trades') x)
+          IS DISTINCT FROM 'buy:0.12345678,buy:0.12345678,sell:0.24691356,buy:0.5' THEN
+        RAISE EXCEPTION 'FAIL [N1 auf 8 Stellen gerundet]: %', v_prep->'trades'; END IF;
+    -- eine echte Differenz bleibt gesperrt
+    IF (SELECT string_agg((x->>'kind') || ':' || (x->>'reason'), ',') FROM jsonb_array_elements(v_prep->'trades_blocked') x)
+       IS DISTINCT FROM 'sell:oversell' THEN
+        RAISE EXCEPTION 'FAIL [N2 echter Verkauf ueber den Bestand]: %', v_prep->'trades_blocked'; END IF;
+    v_app := finance.fn_apply_bank_statement(v_p || jsonb_build_object('fingerprint', v_prep->>'fingerprint'));
+    IF (v_app->>'ok')::boolean IS DISTINCT FROM true
+       OR (SELECT string_agg(symbol || ':' || shares, ',' ORDER BY symbol) FROM finance.depot_holdings WHERE account_id = v_dep)
+          IS DISTINCT FROM 'BTC:0.00000000,ETH:0.50000000' THEN
+        RAISE EXCEPTION 'FAIL [N3 Position geschlossen]: % %', v_app, (SELECT jsonb_agg(to_jsonb(h)) FROM finance.depot_holdings h WHERE account_id = v_dep); END IF;
+    RAISE NOTICE 'PASS [N1-N3 mehr als 8 Nachkommastellen]';
+END $$;
+
 ROLLBACK;

@@ -917,6 +917,7 @@ BEGIN
             INTO v_avail FROM jsonb_array_elements(v_trades) x
             WHERE x->>'isin' = v_line->>'isin'
                OR (v_line->>'isin' IS NULL AND x->>'isin' IS NULL AND upper(x->>'symbol') = upper(v_line->>'symbol'));
+            v_line := finance.fn_statement_sell_all(v_line, v_hold.id, COALESCE(v_hold.shares, 0) + v_avail, v_trades || v_to_book);
             IF v_reason IS NOT NULL THEN NULL;   -- steckt im uebernommenen Bestand
             ELSIF v_hcount > 1 THEN
                 v_reason := 'security_unknown';

@@ -50,6 +50,14 @@ Gebucht wird dabei nichts, ein schon geprüfter Monat bleibt, wie er ist. Gespei
 
 **Renteninformation.** Bei der gesetzlichen Rente und bei Betriebsrenten schickst du einfach die jährliche Renteninformation bzw. Standmitteilung. Der Buchhalter liest die gedruckten Werte aus: bisher erreichter Anspruch, Hochrechnung, die beiden Szenarien mit 1 % und 2 % Rentenanpassung, Erwerbsminderungsrente, Entgeltpunkte und Beginn der Regelaltersrente. Jede Renteninformation wird mit ihrem Datum gespeichert und nie überschrieben, so siehst du die Entwicklung über die Jahre. Je Person gibt es eine gesetzliche Rente; der Bescheid des nächsten Jahres hängt sich automatisch an. Ist die letzte Renteninformation älter als 13 Monate oder fehlt sie noch, erinnert dich der Bot daran (abschaltbar unter `/reminders` oder mit dem Knopf an der Nachricht).
 
+**Steuerbescheid.** Schick deinen Einkommensteuerbescheid oder den Bescheid über Vorauszahlungen als PDF oder als Foto aller Seiten. Der Buchhalter rechnet nach, ob die gedruckten Zahlen zusammenpassen, und zeigt sie dir auf einer Karte. Passen sie nicht, fragt er nach und speichert nichts. Nach deinem Tipp plant er so:
+
+- **Nachzahlung:** eine einmalige Zahlung zum gedruckten Termin. Die Karte sagt, ob das Finanzamt abbucht oder ob du selbst überweisen musst.
+- **Erstattung:** Sie zählt in deiner Kontovorschau erst, wenn das Geld da ist.
+- **Vorauszahlungen:** jeder Termin mit seinem Betrag. Laufen sie schon als Dauerauftrag, wird nichts doppelt angelegt; ändert sich der Betrag, ersetzt der neue Plan den alten ab dem ersten neuen Termin.
+
+Ein geänderter Bescheid ersetzt den alten, derselbe Bescheid zählt nur einmal. Die Karte nennt auch den letzten Tag für einen Einspruch. Feiertage, die nur in deinem Bundesland gelten, rechnet der Bot nicht mit; im Zweifel nennt er den früheren Tag. Steuernummer, Steuer-ID und IBAN aus dem Bescheid speichert er nicht. Er füllt keine Steuererklärung aus und berät nicht zu Steuern.
+
 ## Wie ein Eintrag entsteht: auflösen → bestätigen → buchen
 
 Jede Änderung läuft in drei Schritten ab, egal ob du eine 5-Euro-Ausgabe oder einen ganzen Kredit anlegst:

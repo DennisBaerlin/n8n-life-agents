@@ -1,0 +1,318 @@
+-- tests/db/finance/test_fn_import_tax_assessment.sql
+-- Steuerbescheid und Vorauszahlungsbescheid uebernehmen: Zahlen pruefen, Zahlungen einplanen, vorhandene erkennen,
+-- doppelte und geaenderte Bescheide. Alle Personen, Betraege und Bescheide sind erfunden; as_of macht die Tage fest.
+-- Jeder Fall rollt sich selbst zurueck; am Ende stehen alle Fehlschlaege in einer Meldung.
+BEGIN;
+
+-- Fehlschlaege sammelt eine plpgsql-Variable: sie ueberlebt das Zurueckrollen je Fall, eine Einstellung oder Tabelle nicht.
+CREATE FUNCTION pg_temp.chk(p_ok boolean, p_msg text) RETURNS text LANGUAGE sql AS $$
+  SELECT CASE WHEN p_ok IS TRUE THEN '' ELSE E'\n' || left(p_msg, 900) END $$;
+-- offene Termine der Ausgaben eines Kontos als Text: 2027-06-10:330.00, ...
+CREATE FUNCTION pg_temp.due(p_acc int, p_from date, p_until date) RETURNS text LANGUAGE sql AS $$
+  SELECT COALESCE(string_agg(o.due_date || ':' || abs(r.amount), ', ' ORDER BY o.due_date, abs(r.amount)), '')
+  FROM finance.fn_recurring_due_open(p_from, p_until) o JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
+  WHERE r.account_id = p_acc AND NOT finance.fn_tax_refund_expected(r.id) $$;
+CREATE FUNCTION pg_temp.imp(p jsonb) RETURNS jsonb LANGUAGE sql AS $$ SELECT finance.fn_import_tax_assessment(p) $$;
+-- Steuerbescheid: Steuer, bezahlt, erstattet, Ergebnis (+ Nachzahlung, - Erstattung)
+CREATE FUNCTION pg_temp.inc(p_date text, p_year int, p_tax numeric, p_paid numeric, p_refunded numeric, p_result numeric, p_due text DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('recipients', '["Alex Lindner","Kim Lindner"]'::jsonb, 'assessment_date', p_date, 'as_of', '2027-03-20',
+    'account_name', '__tx Giro',
+    'income_tax', jsonb_build_object('tax_year', p_year, 'assessed', jsonb_build_object('total', p_tax), 'paid', jsonb_build_array(p_paid),
+      'refunded', p_refunded, 'result_amount', abs(p_result),
+      'result_kind', CASE WHEN p_result > 0 THEN 'pay' WHEN p_result < 0 THEN 'refund' ELSE 'zero' END, 'due_date', p_due, 'direct_debit', 'no')) $$;
+CREATE FUNCTION pg_temp.pre(p_date text, p_dates jsonb, p_from text, p_amount numeric) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('recipients', '["Alex Lindner","Kim Lindner"]'::jsonb, 'assessment_date', p_date, 'as_of', '2027-03-20',
+    'prepayment', jsonb_build_object('dates', p_dates, 'ongoing',
+      CASE WHEN p_from IS NULL THEN NULL ELSE jsonb_build_object('from_date', p_from, 'total', p_amount) END, 'direct_debit', 'no')) $$;
+
+DO $$
+DECLARE
+  v jsonb; w jsonb; v_giro int; v_two int; v_rp int; v_rp2 int; n int; c text; f text := '';
+  d3 jsonb := '[{"date":"2027-06-10","total":330},{"date":"2027-09-10","total":330},{"date":"2027-12-10","total":330}]';
+BEGIN
+  INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
+  VALUES ('family', 'test fixture', NULL, 'lazy', 'x', '{}'::jsonb) ON CONFLICT (name) DO NOTHING;
+  UPDATE agent.core_contexts SET metadata = jsonb_build_object('managed_by','agent','protected',true,'render_fn','fn_household_context',
+    'facts', jsonb_build_object('persons', jsonb_build_array(
+      jsonb_build_object('person_id','__tx_alex','first_name','Alex','last_name','Lindner','role','owner','birth_date','1984-02-03','telegram_user_id',7720001),
+      jsonb_build_object('person_id','__tx_kim','first_name','Kim','last_name','Lindner','role','partner','birth_date','1985-04-05','telegram_user_id',7720002))))
+  WHERE name = 'family';
+  UPDATE finance.accounts SET status = 'closed' WHERE status = 'active' AND account_type = 'cash';
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__tx Giro', 'cash', 'EUR', 'active') RETURNING id INTO v_giro;
+
+  -- [1] Nachzahlung: 9.892 - 8.650 = 1.242, faellig zum gedruckten Tag, Einmalzahlung, Einspruchsfrist
+  BEGIN
+    v := pg_temp.imp(pg_temp.inc('2027-03-08', 2025, 9892, 8650, 0, 1242, '2027-04-12'));
+    f := f || pg_temp.chk((v->>'ok')::boolean, '1 ok: ' || v::text);
+    f := f || pg_temp.chk((v->>'balance')::numeric = 1242 AND v->>'objection_deadline' = '2027-04-12', '1 Zahlen: ' || v::text);
+    v_rp := (v->'payments'->0->>'recurring_payment_id')::int;
+    f := f || pg_temp.chk(finance.fn_recurring_is_single(v_rp), '1 Einmalzahlung');
+    f := f || pg_temp.chk(pg_temp.due(v_giro, '2027-01-01', '2029-12-31') = '2027-04-12:1242.00', '1 Termin: ' || pg_temp.due(v_giro, '2027-01-01', '2029-12-31'));
+    f := f || pg_temp.chk((SELECT person_id IS NULL AND assessed_total = 9892 AND paid_total = 8650 AND balance = 1242 AND due_date = '2027-04-12'
+                         FROM finance.tax_assessments WHERE id = (v->>'tax_assessment_id')::int), '1 gespeichert');
+    -- [1b] derselbe Bescheid noch einmal zaehlt nicht doppelt
+    w := pg_temp.imp(pg_temp.inc('2027-03-08', 2025, 9892, 8650, 0, 1242, '2027-04-12'));
+    f := f || pg_temp.chk(w->>'code' = 'already_imported', '1b doppelt: ' || w::text);
+    -- [1c] der Nutzer hat die Zahlung geloescht: der Bescheid plant sie wieder ein
+    DELETE FROM finance.recurring_payments WHERE id = v_rp;
+    w := pg_temp.imp(pg_temp.inc('2027-03-08', 2025, 9892, 8650, 0, 1242, '2027-04-12'));
+    f := f || pg_temp.chk((w->>'ok')::boolean AND pg_temp.due(v_giro, '2027-01-01', '2029-12-31') = '2027-04-12:1242.00', '1c wieder geplant: ' || w::text);
+    -- [1d] Lesefehler berichtigt: gleiche Kennung, andere Zahlen -> eine Zahlung, nicht zwei
+    w := pg_temp.imp(pg_temp.inc('2027-03-08', 2025, 9892, 8640, 0, 1252, '2027-04-12'));
+    SELECT count(*) INTO n FROM finance.tax_assessments WHERE tax_year = 2025;
+    f := f || pg_temp.chk((w->>'ok')::boolean AND n = 1 AND pg_temp.due(v_giro, '2027-01-01', '2029-12-31') = '2027-04-12:1252.00', '1d berichtigt: ' || w::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [2] Zahlen passen nicht zusammen: nichts geschrieben, gerechneter Wert im Grund
+  v := pg_temp.imp(pg_temp.inc('2027-03-08', 2025, 9892, 8650, 0, 1224, '2027-04-12'));
+  f := f || pg_temp.chk(v->>'code' = 'numbers_mismatch' AND v->>'reason' LIKE '%1242.00%' AND v->>'reason' LIKE '%1224.00%', '2 Abweichung: ' || v::text);
+  -- [2b] Erstattung als Nachzahlung gelesen (Vorzeichen)
+  v := pg_temp.imp(pg_temp.inc('2027-03-08', 2025, 6120, 7000, 460, 420));
+  f := f || pg_temp.chk(v->>'code' = 'numbers_mismatch', '2b Vorzeichen: ' || v::text);
+  -- [2c] Spalten eines Termins ergeben nicht die gedruckte Summe
+  v := pg_temp.imp(pg_temp.pre('2027-03-08', '[{"date":"2027-06-10","parts":[300,20],"total":330}]', NULL, NULL));
+  f := f || pg_temp.chk(v->>'code' = 'numbers_mismatch', '2c Spalten: ' || v::text);
+  -- [2d] Steuer fehlt
+  v := pg_temp.imp(jsonb_set(pg_temp.inc('2027-03-08', 2025, 1, 1, 0, 0), '{income_tax,assessed}', '{}'));
+  f := f || pg_temp.chk(v->>'code' = 'incomplete', '2d unvollstaendig: ' || v::text);
+  f := f || pg_temp.chk(NOT EXISTS (SELECT 1 FROM finance.tax_assessments), '2 nichts geschrieben');
+
+  -- [3] geaenderter Bescheid mit Erstattung: 6.120 - 7.000 + 460 = -420; zaehlt in keiner Vorschau
+  BEGIN
+    PERFORM pg_temp.imp(pg_temp.inc('2027-03-01', 2024, 6540, 6000, 0, 540, '2027-04-05'));
+    v := pg_temp.imp(pg_temp.inc('2027-03-15', 2024, 6120, 7000, 460, -420));
+    f := f || pg_temp.chk((v->>'ok')::boolean AND (v->>'balance')::numeric = -420 AND v->>'replaces' = '2027-03-01', '3 geaendert: ' || v::text);
+    f := f || pg_temp.chk(pg_temp.due(v_giro, '2027-01-01', '2029-12-31') = '', '3 alte Nachzahlung weg: ' || pg_temp.due(v_giro, '2027-01-01', '2029-12-31'));
+    f := f || pg_temp.chk((SELECT amount = 420 AND finance.fn_tax_refund_expected(id) FROM finance.recurring_payments
+                         WHERE id = (v->'payments'->0->>'recurring_payment_id')::int), '3 erwartete Erstattung');
+    f := f || pg_temp.chk(NOT EXISTS (SELECT 1 FROM finance.fn_account_planned_flows(v_giro, '2027-01-01', '2029-12-31')), '3 Vorschau unveraendert');
+    -- [3b] der aeltere kommt noch einmal
+    w := pg_temp.imp(pg_temp.inc('2027-03-01', 2024, 6540, 6000, 0, 540, '2027-04-05'));
+    f := f || pg_temp.chk(w->>'code' = 'newer_exists', '3b aelter: ' || w::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [3c] alte Nachzahlung faellig, aber noch nicht bezahlt: der neue Bescheid ersetzt sie; enthaelt er sie als bezahlt,
+  --      bleibt sie offen, bis der Auszug sie abhakt
+  BEGIN
+    PERFORM pg_temp.imp(pg_temp.inc('2027-02-08', 2024, 5000, 4160, 0, 840, '2027-03-15') || '{"as_of":"2027-02-10"}');
+    v := pg_temp.imp(pg_temp.inc('2027-03-16', 2024, 4760, 4160, 0, 600, '2027-04-20'));
+    c := pg_temp.due(v_giro, '2027-01-01', '2029-12-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-04-20:600.00', '3c unbezahlt: ' || c || v::text);
+    v := pg_temp.imp(pg_temp.inc('2027-03-17', 2024, 5100, 4760, 0, 340, '2027-04-21'));
+    c := pg_temp.due(v_giro, '2027-01-01', '2029-12-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-04-21:340.00', '3c kuenftig: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+  BEGIN
+    PERFORM pg_temp.imp(pg_temp.inc('2027-02-08', 2024, 5000, 4160, 0, 840, '2027-03-15') || '{"as_of":"2027-02-10"}');
+    v := pg_temp.imp(pg_temp.inc('2027-03-16', 2024, 5300, 5000, 0, 300, '2027-04-20'));
+    c := pg_temp.due(v_giro, '2027-01-01', '2029-12-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-03-15:840.00, 2027-04-20:300.00', '3c schon enthalten: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [4] Vorauszahlungen neu: drei Termine und ab Folgejahr
+  BEGIN
+    v := pg_temp.imp(pg_temp.pre('2027-03-08', d3, '2028-03-10', 250));
+    f := f || pg_temp.chk((v->>'ok')::boolean, '4 ok: ' || v::text);
+    c := pg_temp.due(v_giro, '2027-01-01', '2028-06-30');
+    f := f || pg_temp.chk(c = '2027-06-10:330.00, 2027-09-10:330.00, 2027-12-10:330.00, 2028-03-10:250.00, 2028-06-10:250.00', '4 Termine: ' || c);
+    f := f || pg_temp.chk((SELECT count(DISTINCT finance.fn_recurring_lineage_head(recurring_payment_id)) = 1 FROM finance.tax_assessment_payments), '4 eine Kette');
+    w := pg_temp.imp(pg_temp.pre('2027-03-08', d3, '2028-03-10', 250));
+    f := f || pg_temp.chk(w->>'code' = 'already_imported', '4 doppelt: ' || w::text);
+    -- [4b] neuer Bescheid ab dem Beginn der Kette (350 statt 330)
+    v := pg_temp.imp(pg_temp.pre('2027-03-16', replace(d3::text, '330', '350')::jsonb, '2028-03-10', 250));
+    c := pg_temp.due(v_giro, '2027-01-01', '2028-03-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-06-10:350.00, 2027-09-10:350.00, 2027-12-10:350.00, 2028-03-10:250.00', '4b ab Beginn: ' || c || v::text);
+    -- [4c] ab September anders: Juni bleibt, die geplante Aenderung ab Maerz 2028 faellt weg
+    v := pg_temp.imp(pg_temp.pre('2027-03-17', '[{"date":"2027-06-10","total":350},{"date":"2027-09-10","total":400},{"date":"2027-12-10","total":400}]', '2028-03-10', 400));
+    c := pg_temp.due(v_giro, '2027-01-01', '2028-06-30');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-06-10:350.00, 2027-09-10:400.00, 2027-12-10:400.00, 2028-03-10:400.00, 2028-06-10:400.00', '4c dazwischen: ' || c || v::text);
+    -- [4d] 0 EUR ab September beendet, Juni bleibt faellig
+    v := pg_temp.imp(pg_temp.pre('2027-03-18', '[{"date":"2027-06-10","total":350},{"date":"2027-09-10","total":0},{"date":"2027-12-10","total":0}]', '2028-03-10', 0));
+    c := pg_temp.due(v_giro, '2027-01-01', '2029-12-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-06-10:350.00', '4d null: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [5] vorhandene Dauerauftraege (einmal 2027, vierteljaehrlich ab 2028): gleich -> nichts doppelt
+  BEGIN
+    v_rp := finance.fn_add_recurring_payment(v_giro, -330, 'Einkommensteuer Vorauszahlung Dezember', 1::smallint, 'year', NULL, '2027-12-10', '2027-12-10', '2027-12-11', 'active', NULL);
+    v_rp2 := finance.fn_add_recurring_payment(v_giro, -250, 'Einkommensteuer Vorauszahlung', 3::smallint, 'month', 10::smallint, '2028-03-10', '2028-03-10', NULL, 'active', NULL);
+    PERFORM finance.fn_add_recurring_payment(v_giro, -90, 'Umsatzsteuer Vorauszahlung', 3::smallint, 'month', 10::smallint, '2027-06-10', '2027-06-10', NULL, 'active', NULL);
+    v := pg_temp.imp(pg_temp.pre('2027-03-08', '[{"date":"2027-12-10","total":330}]', '2028-03-10', 250));
+    c := pg_temp.due(v_giro, '2027-12-01', '2028-03-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-12-10:90.00, 2027-12-10:330.00, 2028-03-10:90.00, 2028-03-10:250.00', '5 gleich: ' || c || v::text);
+    f := f || pg_temp.chk((SELECT count(*) = 2 FROM finance.tax_assessment_payments WHERE recurring_payment_id IN (v_rp, v_rp2)), '5 verknuepft');
+    -- [5b] anderer Betrag ab 2028: nur der vierteljaehrliche wird ersetzt, seine Kette lebt weiter
+    v := pg_temp.imp(pg_temp.pre('2027-03-16', '[{"date":"2027-12-10","total":330}]', '2028-03-10', 280));
+    c := pg_temp.due(v_giro, '2027-12-01', '2028-03-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-12-10:90.00, 2027-12-10:330.00, 2028-03-10:90.00, 2028-03-10:280.00', '5b ersetzt: ' || c || v::text);
+    f := f || pg_temp.chk(finance.fn_recurring_lineage_head(v_rp2) <> v_rp2 AND finance.fn_recurring_is_single(v_rp), '5b Kette und Einmalzahlung');
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [5c] anderer Buchungstag im selben Monat: gleicher Betrag -> nichts doppelt; anderer Betrag -> der Juni zaehlt einmal
+  BEGIN
+    v_rp := finance.fn_add_recurring_payment(v_giro, -500, 'Einkommensteuer', 3::smallint, 'month', 1::smallint, '2027-06-01', '2027-06-01', NULL, 'active', NULL);
+    v := pg_temp.imp(pg_temp.pre('2027-03-08', '[{"date":"2027-06-10","total":500}]', '2027-09-10', 500));
+    c := pg_temp.due(v_giro, '2027-06-01', '2027-09-30');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-06-01:500.00, 2027-09-01:500.00', '5c gleicher Betrag: ' || c || v::text);
+    v := pg_temp.imp(pg_temp.pre('2027-03-09', '[{"date":"2027-06-10","total":600}]', '2027-09-10', 600));
+    c := pg_temp.due(v_giro, '2027-06-01', '2027-09-30');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-06-10:600.00, 2027-09-10:600.00', '5c anderer Betrag: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+  -- [5d] Nachzahlung und eigene Ruecklage tragen aehnliche Namen und bleiben unberuehrt
+  BEGIN
+    INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__tx Zweit', 'cash', 'EUR', 'active') RETURNING id INTO v_two;
+    PERFORM finance.fn_add_recurring_payment(v_giro, -840, 'Einkommensteuer Nachzahlung 2025', 1::smallint, 'year', NULL, '2027-06-11', '2027-06-11', '2027-06-12', 'active', NULL);
+    v_rp := finance.fn_add_recurring_payment(v_giro, -70, 'Steuer-Vorauszahlung Topf', 3::smallint, 'month', 10::smallint, '2027-06-10', '2027-06-10', NULL, 'active', NULL);
+    UPDATE finance.recurring_payments SET target_account_id = v_two WHERE id = v_rp;
+    v := pg_temp.imp(pg_temp.pre('2027-03-08', '[{"date":"2027-06-10","total":500}]', '2027-09-10', 500) || '{"account_name":"__tx Giro"}');
+    c := pg_temp.due(v_giro, '2027-06-01', '2027-06-30');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-06-10:70.00, 2027-06-10:500.00, 2027-06-11:840.00', '5d fremde: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+  -- [5e] zwei Vorauszahlungsbescheide vom selben Tag: nachtraeglich fuer das alte Jahr und laufend, beide gelten
+  BEGIN
+    PERFORM pg_temp.imp(pg_temp.pre('2027-03-08', '[{"date":"2027-04-12","total":900}]', NULL, NULL));
+    v := pg_temp.imp(pg_temp.pre('2027-03-08', d3, '2028-03-10', 250));
+    c := pg_temp.due(v_giro, '2027-01-01', '2028-03-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-04-12:900.00, 2027-06-10:330.00, 2027-09-10:330.00, 2027-12-10:330.00, 2028-03-10:250.00', '5e beide: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [6] zwei Dauerauftraege mit demselben Termin (zwei Partner): Rueckfrage; mit Auswahl nur der genannte
+  BEGIN
+    v_rp := finance.fn_add_recurring_payment(v_giro, -400, 'Steuer-Vorauszahlung Alex', 3::smallint, 'month', 10::smallint, '2027-06-10', '2027-06-10', NULL, 'active', NULL);
+    v_rp2 := finance.fn_add_recurring_payment(v_giro, -200, 'Steuer-Vorauszahlung Kim', 3::smallint, 'month', 10::smallint, '2027-06-10', '2027-06-10', NULL, 'active', NULL);
+    w := jsonb_set(pg_temp.pre('2027-03-08', '[{"date":"2027-06-10","total":250}]', '2027-09-10', 250), '{recipients}', '["Kim Lindner"]');
+    v := pg_temp.imp(w);
+    f := f || pg_temp.chk(v->>'code' = 'several_prepayments' AND jsonb_array_length(v->'candidates') = 2, '6 Rueckfrage: ' || v::text);
+    v := pg_temp.imp(w || '{"replace_payment":"Steuer-Vorauszahlung Kim"}');
+    c := pg_temp.due(v_giro, '2027-06-01', '2027-06-30');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-06-10:250.00, 2027-06-10:400.00', '6 Auswahl: ' || c || v::text);
+    f := f || pg_temp.chk((SELECT person_id = '__tx_kim' FROM finance.tax_assessments WHERE id = (v->>'tax_assessment_id')::int), '6 Einzelperson');
+    -- [6b] Alex danach: Kims verknuepfte Zahlung steht nicht mehr zur Wahl
+    v := pg_temp.imp(jsonb_set(pg_temp.pre('2027-03-09', '[{"date":"2027-06-10","total":410}]', '2027-09-10', 410), '{recipients}', '["Alex Lindner"]'));
+    c := pg_temp.due(v_giro, '2027-06-01', '2027-06-30');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-06-10:250.00, 2027-06-10:410.00', '6b zweite Person: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [7] von Hand eingetragene Nachzahlung wird verknuepft, nicht verdoppelt
+  BEGIN
+    v_rp := finance.fn_add_recurring_payment(v_giro, -1242, 'Finanzamt Nachzahlung', 1::smallint, 'year', NULL, '2027-04-10', '2027-04-10', '2027-04-11', 'active', NULL);
+    v := pg_temp.imp(pg_temp.inc('2027-03-08', 2025, 9892, 8650, 0, 1242, '2027-04-12'));
+    c := pg_temp.due(v_giro, '2027-01-01', '2029-12-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-04-10:1242.00' AND (v->'payments'->0->>'recurring_payment_id')::int = v_rp, '7 von Hand: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [7b] schon selbst gebucht: nichts planen, die Karte sagt es
+  BEGIN
+    INSERT INTO finance.transactions (account_id, transaction_date, amount, category, description) VALUES (v_giro, '2027-03-15', -1242, 'other', 'Ueberweisung');
+    v := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 8650, 0, 1242, '2027-03-22'));
+    c := pg_temp.due(v_giro, '2027-01-01', '2029-12-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '' AND v->'card_lines' @> '[{"value":"finance.note.tax_payment_settled"}]', '7b gebucht: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [8] faellig vor zwei Tagen: nach dem letzten Abgleich noch planbar, davor steckt sie im Kontostand
+  BEGIN
+    UPDATE finance.accounts SET last_reconciled_at = '2027-02-28', last_reconciled_balance = 2000 WHERE id = v_giro;
+    v := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 8650, 0, 1242, '2027-03-18'));
+    c := pg_temp.due(v_giro, '2027-01-01', '2029-12-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-03-18:1242.00', '8 nach Abgleich: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+  BEGIN
+    UPDATE finance.accounts SET last_reconciled_at = '2027-03-19', last_reconciled_balance = 2000 WHERE id = v_giro;
+    v := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 8650, 0, 1242, '2027-03-18'));
+    c := pg_temp.due(v_giro, '2027-01-01', '2029-12-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '' AND v->'card_lines' @> '[{"value":"finance.note.tax_payment_settled"}]', '8b vor Abgleich: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [8c] Konto mit Startstand nach dem Zahltag: die Zahlung steckt im Startstand
+  BEGIN
+    UPDATE finance.accounts SET opening_balance_date = '2027-03-19' WHERE id = v_giro;
+    v := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 8650, 0, 1242, '2027-03-18'));
+    c := pg_temp.due(v_giro, '2027-01-01', '2029-12-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '', '8c Startstand: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [9] Konto: zwei Girokonten -> Rueckfrage; Erstattung ohne Konto -> keine Frage, nichts geplant
+  BEGIN
+    INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__tx Zweit', 'cash', 'EUR', 'active') RETURNING id INTO v_two;
+    v := pg_temp.imp(pg_temp.inc('2027-03-08', 2025, 9892, 8650, 0, 1242, '2027-04-12') - 'account_name');
+    f := f || pg_temp.chk(v->>'code' = 'account_required' AND jsonb_array_length(v->'candidates') = 2, '9 Konto fehlt: ' || v::text);
+    v := pg_temp.imp(pg_temp.inc('2027-03-15', 2024, 6120, 7000, 460, -420) - 'account_name');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND jsonb_array_length(v->'payments') = 0, '9 Erstattung ohne Konto: ' || v::text);
+    v := pg_temp.imp(pg_temp.pre('2027-03-08', d3, NULL, NULL) || '{"account_name":"__tx Zweit"}');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND pg_temp.due(v_two, '2027-01-01', '2029-12-31') <> '', '9 genanntes Konto: ' || v::text);
+    -- das Konto der vorhandenen Steuerzahlung gilt danach ohne Nennung
+    v := pg_temp.imp(pg_temp.inc('2027-03-08', 2025, 9892, 8650, 0, 1242, '2027-04-12') - 'account_name');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND pg_temp.due(v_two, '2027-04-01', '2027-04-30') = '2027-04-12:1242.00', '9 Konto uebernommen: ' || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [10] unbekannte Person -> Rueckfrage; Nutzer nennt sie
+  BEGIN
+    w := jsonb_set(pg_temp.inc('2027-03-08', 2025, 9892, 8650, 0, 1242, '2027-04-12'), '{recipients}', '["A. L."]');
+    v := pg_temp.imp(w);
+    f := f || pg_temp.chk(v->>'code' = 'person_unclear', '10 unklar: ' || v::text);
+    v := pg_temp.imp(w || '{"person":"Kim"}');
+    f := f || pg_temp.chk((SELECT person_id = '__tx_kim' FROM finance.tax_assessments WHERE id = (v->>'tax_assessment_id')::int), '10 genannt: ' || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [11] Karte und Schreiben: der Probelauf schreibt nichts; Tipp nach Mitternacht nimmt den Stichtag der Karte;
+  --      hat sich dazwischen etwas geaendert, wird nichts geschrieben
+  BEGIN
+    w := pg_temp.pre('2027-03-08', d3, '2028-03-10', 250);
+    v := core.fn_dry_run('finance.fn_import_tax_assessment(jsonb)'::regprocedure, w);
+    f := f || pg_temp.chk((v->>'ok')::boolean AND v->'effective'->>'as_of' = '2027-03-20' AND NOT EXISTS (SELECT 1 FROM finance.tax_assessments), '11 Probelauf: ' || v::text);
+    SELECT string_agg(l->'value'->>'value' || ' ' || (l->'value'->'params'->'date'->>'value') || ' ' || (l->'value'->'params'->'amount'->>'value'), ', ') INTO c
+      FROM jsonb_array_elements(v->'card_lines') l WHERE l->>'kind' = 'raw';
+    f := f || pg_temp.chk(c = 'finance.tax.term 2027-06-10 330.00, finance.tax.term 2027-09-10 330.00, finance.tax.term 2027-12-10 330.00, finance.tax.term_from 2028-03-10 250.00', '11 Terminzeilen: ' || c);
+    PERFORM finance.fn_add_recurring_payment(v_giro, -330, 'Steuer-Vorauszahlung', 3::smallint, 'month', 10::smallint, '2027-06-10', '2027-06-10', NULL, 'active', NULL);
+    v := pg_temp.imp(w || (v->'effective'));
+    f := f || pg_temp.chk(v->>'code' = 'stale_preview' AND NOT EXISTS (SELECT 1 FROM finance.tax_assessments), '11 geaendert: ' || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [12] Kennnummern: auch wenn das Lese-Modell sie mitschickt, stehen sie nirgends
+  BEGIN
+    v := pg_temp.imp(pg_temp.inc('2027-03-08', 2025, 9892, 8650, 0, 1242, '2027-04-12')
+         || '{"tax_id":"12345678901","tax_number":"11/222/33333","iban":"DE51000000000000000021"}');
+    f := f || pg_temp.chk((v->>'ok')::boolean
+      AND NOT EXISTS (SELECT 1 FROM finance.tax_assessments t WHERE to_jsonb(t)::text ~ '12345678901|11/222/33333|DE5100')
+      AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments r WHERE to_jsonb(r)::text ~ '12345678901|11/222/33333|DE5100')
+      AND NOT EXISTS (SELECT 1 FROM finance.recurring_payment_keys k WHERE k.key_value LIKE 'DE5100%'), '12 Kennnummern: ' || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [13] Bescheid mit beidem in einem Dokument; schon gebuchter Termin bleibt
+  BEGIN
+    v_rp := finance.fn_add_recurring_payment(v_giro, -280, 'Einkommensteuer-Vorauszahlung', 3::smallint, 'month', 10::smallint, '2027-03-10', '2027-03-10', NULL, 'active', NULL);
+    INSERT INTO finance.transactions (account_id, transaction_date, amount, category, recurring_payment_id, recurring_due_date, description)
+      VALUES (v_giro, '2027-03-10', -280, 'other', v_rp, '2027-03-10', '__tx');
+    v := pg_temp.imp(pg_temp.inc('2027-03-08', 2025, 9892, 8650, 0, 1242, '2027-04-12')
+         || jsonb_build_object('prepayment', jsonb_build_object('dates', '[{"date":"2027-03-10","total":330}]'::jsonb || d3)));
+    c := pg_temp.due(v_giro, '2027-01-01', '2028-12-31');
+    f := f || pg_temp.chk((v->>'ok')::boolean AND c = '2027-04-12:1242.00, 2027-06-10:330.00, 2027-09-10:330.00, 2027-12-10:330.00', '13 beides: ' || c || v::text);
+    f := f || pg_temp.chk((SELECT count(*) = 2 FROM finance.tax_assessments), '13 zwei Bescheide');
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  IF f <> '' THEN RAISE EXCEPTION 'FAIL fn_import_tax_assessment:%', f; END IF;
+  RAISE NOTICE 'PASS [fn_import_tax_assessment]';
+END $$;
+
+ROLLBACK;

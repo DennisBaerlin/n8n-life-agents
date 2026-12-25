@@ -273,11 +273,11 @@ BEGIN
   v_r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_new, 'status', 'paused'));
   IF EXISTS (SELECT 1 FROM finance.monthly_cashflow_overview WHERE id IN (v_old, v_new)) THEN
     RAISE EXCEPTION 'FAIL [17 Kopf]: Pause ueber den Kopf muss das laufende Glied mitnehmen'; END IF;
-  -- Fortsetzen des spaeteren Glieds laesst das fruehere pausiert („laeuft wieder ab ...“)
+  -- Fortsetzen ueber den Kopf (so ruft das Werkzeug) gilt fuer alle nicht beendeten Glieder
   v_r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_new, 'status', 'active'));
-  IF (SELECT status FROM finance.recurring_payments WHERE id = v_old) IS DISTINCT FROM 'paused'
-     OR NOT EXISTS (SELECT 1 FROM finance.monthly_cashflow_overview WHERE id = v_new AND starts_on = t + 10) THEN
-    RAISE EXCEPTION 'FAIL [17 ab spaeter]: nur das spaetere Glied laeuft wieder'; END IF;
+  IF (SELECT count(*) FROM finance.recurring_payments WHERE id IN (v_old, v_new) AND status = 'active') <> 2
+     OR NOT EXISTS (SELECT 1 FROM finance.monthly_cashflow_overview WHERE id = v_old AND starts_on IS NULL) THEN
+    RAISE EXCEPTION 'FAIL [17 Kopf fortsetzen]: auch das laufende Glied laeuft wieder'; END IF;
   RAISE NOTICE 'PASS [17: Pausieren und Fortsetzen gelten fuer die Kette]';
 END $$;
 ROLLBACK TO SAVEPOINT crp;

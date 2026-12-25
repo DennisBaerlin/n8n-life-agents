@@ -49,4 +49,21 @@ BEGIN
   RAISE NOTICE 'PASS change_owned [Kredit mit ueberfaelligen Raten: Split ohne Luecke, effective_from = echter Start]';
 END $$;
 
+-- TEST 3: neuer Tag ohne Monats-Rhythmus wirkte nie -> day_not_monthly, unveraendert; derselbe Tag und ein neuer Rhythmus gehen durch
+DO $$
+DECLARE v_acc int; v_rp int; v_r jsonb;
+BEGIN
+  v_acc := (finance.fn_create_account('{"name":"__test_cod_jahr_konto__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+    VALUES ('__test_cod_jahr__', v_acc, -120, 'year', NULL, '2031-03-10', '2031-03-10') RETURNING id INTO v_rp;
+  v_r := finance.fn_change_owned_recurring(v_rp, NULL, -130, NULL, NULL, 20::smallint);
+  IF v_r->>'code' IS DISTINCT FROM 'day_not_monthly' OR (SELECT amount FROM finance.recurring_payments WHERE id = v_rp) <> -120 THEN
+    RAISE EXCEPTION 'FAIL change_owned [Tag bei Jahreszahlung]: %', v_r; END IF;
+  v_r := finance.fn_change_owned_recurring(v_rp, NULL, -130, 1::smallint, 'year', 10::smallint);
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL change_owned [derselbe Tag]: %', v_r; END IF;
+  v_r := finance.fn_change_owned_recurring(v_rp, NULL, -11, 1::smallint, 'month', 20::smallint);
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL change_owned [neuer Rhythmus]: %', v_r; END IF;
+  RAISE NOTICE 'PASS change_owned [neuer Tag ohne Monats-Rhythmus abgelehnt]';
+END $$;
+
 ROLLBACK;

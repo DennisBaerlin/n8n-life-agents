@@ -206,6 +206,7 @@
     { "file": "packages/finance/db/migrations/R__fn_resolve_cost_basis.sql", "literal": "cmp 0.01", "count": 1, "reason": "tech: Rundungs-Toleranz Stueckzahl ~1 (Wert/Stueck-Auslegung)" },
     { "file": "packages/finance/db/migrations/R__fn_resolve_cost_basis.sql", "literal": "cmp 0.2", "count": 2, "reason": "tech: Plausibilitaetsband Wert/Referenzkurs 0,2..5 (Stueck- vs. Gesamtwert-Auslegung)" },
     { "file": "packages/finance/db/migrations/R__fn_resolve_cost_basis.sql", "literal": "cmp 5", "count": 2, "reason": "tech: Plausibilitaetsband Wert/Referenzkurs 0,2..5 (Stueck- vs. Gesamtwert-Auslegung)" },
+    { "file": "packages/finance/db/migrations/R__fn_resume_recurring_chain.sql", "literal": "cmp 4", "count": 2, "reason": "tech: Anzeige-Deckel Kartenzeile (bis 4 Daten voll, sonst 3 + und n weitere)" },
     { "file": "packages/finance/db/migrations/R__fn_savings_rate_schedule.sql", "literal": "cmp 1200", "count": 1, "reason": "tech: Obergrenze Sparplan-Vorschau 1200 Monate = 100 Jahre (Eingabefehler-Schutz)" },
     { "file": "packages/finance/db/migrations/R__fn_savings_squeeze_fold.sql", "literal": "interval 24 hours", "count": 1, "reason": "tech: Latch-TTL 24 h der savings_squeeze-Meldung" },
     { "file": "packages/finance/db/migrations/R__fn_schedule_first_occurrence.sql", "literal": "interval 31 days", "count": 1, "reason": "fact: Kalender: Monat hat hoechstens 31 Tage (Suchfenster-Puffer)" },

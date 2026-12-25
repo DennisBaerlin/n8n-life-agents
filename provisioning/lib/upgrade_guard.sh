@@ -370,7 +370,7 @@ upgrade_finish() {
   backup="$(read_env_value "$UPGRADE_MARKER" BACKUP || true)"
   if ! _upg_is_release "${RELEASE_TAG:-}" rt_master_release_tag; then
     if [ -s "$backup" ]; then txt='die Sicherung von vorher bleibt.'; else txt='eine Sicherung von vorher gibt es nicht.'; fi
-    warn "Das angefangene Update ist noch offen, ${txt} Fortsetzen: „$(rt_master_cli_hint tty) update“."
+    warn "Ein früheres Update ist noch offen, ${txt} Fortsetzen: „$(rt_master_cli_hint tty) update“."
     return 0
   fi
   rm -f "$UPGRADE_MARKER"
@@ -392,18 +392,29 @@ _upg_compose_can_rollback() {
     && [[ "$(read_env_value "$1" FROM_RELEASE 2>/dev/null || true)" =~ ^[A-Za-z0-9._-]{1,64}$ ]]
 }
 
-# upgrade_open_text <installiert> — Hinweis zu einem offenen Update, wenn die installierte Version aelter ist als die, an der die
-#   Daten schon sind (TO_RELEASE); sonst rc 1. Aufrufer: upgrade_finish, doctor. Den Rueckweg nennt er nur, wenn der Befehl laufen kann.
+# upgrade_can_rollback — rc 1 nur, wenn ein Update offen ist und `lifeagents rollback` aus seinem Merkzettel nicht zurueck kann.
+upgrade_can_rollback() { [ ! -f "$UPGRADE_MARKER" ] || _upg_compose_can_rollback "$UPGRADE_MARKER"; }
+
+# upgrade_open_to <installiert> -> die Version, an der die Daten schon sind (TO_RELEASE), wenn ein Update offen und <installiert>
+#   aelter ist; sonst rc 1. Die eine Regel fuer Terminal, doctor und Chat.
+upgrade_open_to() {
+  local to
+  to="$(read_env_value "$UPGRADE_MARKER" TO_RELEASE 2>/dev/null || true)"
+  [ "$(read_env_value "$UPGRADE_MARKER" SWAPPING 2>/dev/null || true)" = 1 ] && [ "$(release_cmp "$1" "$to" || true)" = -1 ] || return 1
+  printf '%s' "$to"
+}
+
+# upgrade_open_text <installiert> — Hinweis dazu fuer upgrade_finish und doctor; rc 1 wie upgrade_open_to. Den Rueckweg nennt er nur,
+#   wenn der Befehl laufen kann.
 upgrade_open_text() {
   local have="$1" to from cli back
-  to="$(read_env_value "$UPGRADE_MARKER" TO_RELEASE 2>/dev/null || true)"
-  [ "$(read_env_value "$UPGRADE_MARKER" SWAPPING 2>/dev/null || true)" = 1 ] && [ "$(release_cmp "$have" "$to" || true)" = -1 ] || return 1
+  to="$(upgrade_open_to "$have")" || return 1
   from="$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE || true)"; cli="$(rt_master_cli_hint tty)"
-  if [ -z "$(upgrade_open_backup || true)" ] || ! _upg_compose_can_rollback "$UPGRADE_MARKER"; then
+  if [ -z "$(upgrade_open_backup || true)" ] || ! upgrade_can_rollback; then
     back='Ein Rückweg ist hier nicht möglich.'
   else
-    if [ "$have" = "$from" ]; then back='Oder setz Programm und Daten auf den Stand vor dem angefangenen Update zurück'
-    else back="Oder geh zurück auf ${from}, die Version vor dem angefangenen Update"; fi
+    if [ "$have" = "$from" ]; then back='Oder setz Programm und Daten auf den Stand vor dem früheren Update zurück'
+    else back="Oder geh zurück auf ${from}, die Version vor dem früheren Update"; fi
     back="${back}: „${cli} rollback“. Dabei geht alles verloren, was seit der Sicherung gespeichert wurde; der Befehl fragt vorher nach."
   fi
   printf 'Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt %s, deine Daten sind aber schon zum Teil auf %s umgebaut. Sobald es %s oder eine neuere Version gibt, gib ein: „%s update“. %s' \

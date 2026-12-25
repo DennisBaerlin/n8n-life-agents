@@ -145,8 +145,8 @@ _up_stop() {
   return 0
 }
 
-# _up_close <id> <klasse> — Fortschritts-Nachricht auf den Endstand bringen: 100 % nur, wenn die Version fertig ist (done, done_open). Ein Versuch,
-#   die neue Ergebnis-Meldung folgt ohnehin. Immer rc 0.
+# _up_close <id> <klasse> [bot_up] — Fortschritts-Nachricht auf den Endstand bringen: 100 % nur, wenn die Version fertig ist und der Bot
+#   antwortet (done; done_open, ausser bei bot_up=false). Ein Versuch, die neue Ergebnis-Meldung folgt ohnehin. Immer rc 0.
 _up_close() {
   local id="$1" class="$2" state mid text token chat
   state="$(_up_state_read)"
@@ -154,7 +154,7 @@ _up_close() {
   [ "$(jq -r '.gone // false' <<<"$state" 2>/dev/null || echo false)" != true ] || return 0
   mid="$(jq -r '.message_id // empty' <<<"$state" 2>/dev/null || true)"
   [ -n "$mid" ] || return 0
-  text="$(jq -r --arg c "$class" 'if $c == "done" or $c == "done_open" then .plan.done.text else (.plan.stages[.stage].stopped // .plan.start.stopped) end' <<<"$state" 2>/dev/null || true)"
+  text="$(jq -r --arg c "$class" --arg b "${3:-}" 'if $c == "done" or ($c == "done_open" and $b != "false") then .plan.done.text else (.plan.stages[.stage].stopped // .plan.start.stopped) end' <<<"$state" 2>/dev/null || true)"
   [ -n "$text" ] && [ "$text" != null ] || return 0
   token="$(owner_tg_token)"; chat="$(owner_tg_chat_id)"
   [ -n "$token" ] && [ -n "$chat" ] || return 0

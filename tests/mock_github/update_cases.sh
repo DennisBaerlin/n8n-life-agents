@@ -60,7 +60,8 @@ case "$sc" in
   partial) printf '%s\n' "$RELEASE_TAG" > /usr/local/lib/lifeagents/VERSION; result_set changed true
            result_set failed_packages Finanzen; result_set reason_code package; result_set status partial ;;
   held)    result_set missing_keys 'Anthropic (ANTHROPIC_API_KEY)'; result_set changed false; result_set status held ;;
-  fail)    result_set changed true; result_set stage workflows; die "Workflow-Import fehlgeschlagen (Test)" ;;
+  fail|fail_ohne) [ "$sc" = fail_ohne ] || result_set backup /tmp/upd_test/vorher.gpg
+           result_set changed true; result_set stage workflows; die "Workflow-Import fehlgeschlagen (Test)" ;;
 esac
 STUB
   # Das Release nennt sein master-Abbild in compose/compose.yml (fetch_release.sh). Dasselbe wie das laufende: der Applier (Stub)
@@ -225,6 +226,10 @@ else fail run_failed_midway "outcome=$o $(show "$OUT")"; fi
 scenario ok; tg_clear; id2="$(request v9.9.10 retry)"; cli --run-requested
 o="$(outcome "$id2")"
 if [ "${o%%|*}" = succeeded ] && [ "$(cat "$VER")" = v9.9.10 ]; then pass run_retry_ok; else fail run_retry_ok "outcome=$o"; fi
+# 9c dasselbe ohne Sicherung -> kein Rueckweg-Schritt, die Meldung sagt es
+installed v9.9.8; reset_db; scenario fail_ohne; tg_clear; id="$(request v9.9.10)"; cli --run-requested
+if [ "$(outcome "$id" | cut -d'|' -f1,2)" = 'failed|workflows' ] && tg_has 'Zu diesem Update gibt es keine Sicherung.' && ! tg_has 'Version vor dem Update zurückzukehren'; then pass run_failed_no_backup
+else fail run_failed_no_backup "outcome=$(outcome "$id") $(show "$(tg_all)")"; fi
 
 # 10 Sperre belegt (anderes Update laeuft) -> Auftrag bleibt unangetastet
 installed v9.9.8; reset_db; tg_clear; hb_reset; id="$(request v9.9.10)"

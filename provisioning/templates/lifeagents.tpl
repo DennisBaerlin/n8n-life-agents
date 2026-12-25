@@ -124,8 +124,9 @@ case "$cmd" in
     # shellcheck source=/dev/null
     . "${LIFEAGENTS_PROV}/lib/fetch_release.sh"
     # Optionen (--version/--allow-downgrade) + die Timer-Modi des Updates im Chat (--check/--run-requested) wertet
-    # update_cli aus (lib/update_runner.sh); deploy_workflows.sh = Owner-chat_id aus der DB fuer die Chat-Meldungen.
-    for f in deploy_workflows.sh update_runner.sh; do
+    # update_cli aus (lib/update_runner.sh); deploy_workflows.sh = Owner-chat_id aus der DB fuer die Chat-Meldungen,
+    # upgrade_guard.sh = Stand eines offenen frueheren Updates fuer dieselben Meldungen.
+    for f in deploy_workflows.sh upgrade_guard.sh update_runner.sh; do
       [ -f "${LIFEAGENTS_PROV}/lib/$f" ] || { printf 'lifeagents: lib/%s fehlt (%s) — Baum beschaedigt.\n' "$f" "${LIFEAGENTS_PROV}/lib/$f" >&2; exit 1; }
       # shellcheck source=/dev/null
       . "${LIFEAGENTS_PROV}/lib/$f"

@@ -8,10 +8,11 @@
 --   Klassen (aus outcome, reason_code, changed, bot_up):
 --     done | already_current | superseded | held | partial
 --     done_not_ready = installiert, aber der Bot antwortet nicht (kein Wiederholen-Knopf; der Anleitungs-Knopf zeigt den Weg)
---     done_open  = installiert, aber ein frueheres Update auf eine neuere Version (`to`) hat die Daten schon zum Teil umgebaut; bei
+--     done_open  = installiert, aber ein frueheres Update auf eine neuere Version (`to`) hat die Daten schon zum Teil umgebaut;
+--                  antwortet der Bot nicht, sagt es ein Satz dazu. Bei
 --                  partial haengt derselbe Hinweis samt Schritten an der Meldung (im Terminal nur der Satz: doctor nennt den Weg selbst)
 --     unchanged  = failed, changed=false (Netz, Limit, Platz, Sperre, ...): System unveraendert; master_image/pg_major
---                  auch ohne diese Angabe (Abbruch vor jedem Tausch), ohne Wiederholen und ohne "spaeter" (todo.no_retry).
+--                  auch ohne diese Angabe (Abbruch vor jedem Tausch), ohne Wiederholen und ohne "spaeter" (todo.no_retry, auch bei not_found).
 --                  changed=true dagegen heisst: ein frueheres Update ist noch offen, die Daten sind halb umgebaut -> midway
 --     security   = failed mit signature/checksum: nicht installiert, nie wiederholen, melden
 --     midway     = failed, changed=true/unbekannt, Bot laeuft: Wiederholen setzt fort, sonst Rueckweg
@@ -28,8 +29,8 @@
 --   Befehls-Fassungen core.update.cmd.* mit den Befehlen: cli/cli_tty liefert der Runner (rt_master_cli_hint:
 --   `docker exec -i|-it <projekt>-master lifeagents`; -it fuer Befehle mit Rueckfrage). Nur dieses Muster gilt, sonst der
 --   Standard-Projektname `lifeagents`. Der Rueckweg-Schritt erscheint nur, wenn `lifeagents rollback` dieses Update
---   zuruecknehmen kann: irgendeine Versionsangabe als Ausgang und eine Sicherung davon.
---   p: {request_id, phase:'start'|'result'|'progress_plan', bot_up?(Default true), help_url?, repo_slug?, backup?, log?,
+--   zuruecknehmen kann: irgendeine Versionsangabe als Ausgang, eine Sicherung davon und kein can_rb:false (upgrade_can_rollback).
+--   p: {request_id, phase:'start'|'result'|'progress_plan', bot_up?(Default true), help_url?, repo_slug?, backup?, can_rb?, log?,
 --       missing?, failed?, latest?, to?, cli?, cli_tty?, terminal?} — backup, log, missing, failed, latest, to sonst aus report_params
 --   Rueckgabe: {text, keyboard:[[...]], class} — unbekannter Auftrag -> {text:'', keyboard:[]}. Nie RAISE.
 --     progress_plan: {start:{pct,text,stopped}, stages:{<code>:{pct,text,stopped}}, done:{pct,text}}
@@ -100,7 +101,7 @@ BEGIN
     -- ohne gueltiges cli_tty: aus cli ableiten (-i -> -it), nie den -i-Befehl fuer eine Rueckfrage
     v_cli_tty := CASE WHEN COALESCE(p->>'cli_tty', '') ~ v_cli_rx
                       THEN p->>'cli_tty' ELSE regexp_replace(v_cli, '^docker exec -i ', 'docker exec -it ') END;
-    v_can_rb  := v_r.from_version IS NOT NULL AND COALESCE(p->>'backup', '') <> '';   -- ohne: rollback naehme die Sicherung des vorigen Updates
+    v_can_rb  := v_r.from_version IS NOT NULL AND COALESCE(p->>'backup', '') <> '' AND COALESCE(p->'can_rb' <> 'false'::jsonb, true);   -- ohne: rollback naehme die Sicherung des vorigen Updates
     v_open    := COALESCE(p->>'to', '') <> '';
     -- Codes -> ganze Katalog-Keys (locale_lint 8: SQL nennt Keys nur vollstaendig); Unbekanntes -> .unknown
     v_stage_key := COALESCE((SELECT s->>'key' FROM jsonb_array_elements(v_stages) s WHERE s->>'code' = v_r.stage),
@@ -214,7 +215,7 @@ BEGIN
                AND core.fn_update_retry_allowed(v_r.tag);
 
     v_todo := CASE v_class
-        WHEN 'unchanged'   THEN ARRAY[CASE WHEN v_r.reason_code IN ('master_image', 'pg_major') THEN 'core.update.todo.no_retry'
+        WHEN 'unchanged'   THEN ARRAY[CASE WHEN v_r.reason_code IN ('master_image', 'pg_major', 'not_found') THEN 'core.update.todo.no_retry'
                                            WHEN v_retry THEN 'core.update.todo.retry' ELSE 'core.update.todo.later' END]
         WHEN 'security'    THEN ARRAY['core.update.todo.security']
         WHEN 'held'        THEN ARRAY['core.update.todo.held']
@@ -250,6 +251,9 @@ BEGIN
     END IF;
 
     v_text := core.fn_ui_text(v_head, v_lang, v_params);
+    IF v_class = 'done_open' AND NOT v_bot_up THEN
+        v_text := v_text || ' ' || core.fn_ui_text('core.update.not_ready_note', v_lang);
+    END IF;
     IF v_open AND v_class = 'partial' THEN
         v_text := v_text || ' ' || core.fn_ui_text('core.update.open_note', v_lang, v_params);
     END IF;

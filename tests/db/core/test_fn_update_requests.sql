@@ -411,8 +411,9 @@ BEGIN
   END;
 
   -- ---------- 15) Abbruch-Gruende ohne Sinn fuer eine Wiederholung: eigener Satz, kein Knopf, kein "spaeter" ----------
-  -- master_image (Release ohne master-Image) und pg_major (Daten in anderer PostgreSQL-Hauptversion) kaemen beim selben Tag wieder.
-  FOR v_txt IN SELECT unnest(ARRAY['master_image', 'pg_major']) LOOP
+  -- master_image (Release ohne master-Image), pg_major (Daten in anderer PostgreSQL-Hauptversion) und not_found (zurueckgezogen)
+  -- kaemen beim selben Tag wieder.
+  FOR v_txt IN SELECT unnest(ARRAY['master_image', 'pg_major', 'not_found']) LOOP
     DELETE FROM core.update_requests;
     INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, stage, reason_code, changed)
     VALUES ('v0.16.0', now(), 'v0.15.0', now(), 'failed', 'preflight', v_txt, false) RETURNING id INTO v_id;
@@ -530,6 +531,9 @@ BEGIN
   UPDATE core.update_requests SET outcome = 'interrupted', changed = NULL, report_params = NULL WHERE id = v_id;
   v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
   IF position('INT OHNE' IN v_txt) = 0 OR position('unter' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18f ohne Sicherung]: %', v_txt; END IF;
+  -- Sicherung da, aber `rollback` kann nicht laufen (can_rb): kein Rueckweg-Schritt, und nie "keine Sicherung"
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', '/b.gpg', 'can_rb', FALSE))->>'text';
+  IF position('INT unter /b.gpg' IN v_txt) = 0 OR position('RB ' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18f Rueckweg geht nicht]: %', v_txt; END IF;
   -- 18g Unterschrift ungueltig, waehrend ein frueheres Update offen ist: nie "laeuft weiter wie bisher"
   UPDATE core.update_requests SET outcome = 'failed', reason_code = 'signature', changed = true WHERE id = v_id;
   v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
@@ -545,15 +549,19 @@ BEGIN
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES
     ('core.update.done_open', 'de', 'OPEN {tag} {to}', 'core'), ('core.update.open_note', 'de', 'NOTE {to}', 'core'),
     ('core.update.todo.open_wait', 'de', 'WAIT {to}', 'core'), ('core.update.todo.open_rollback', 'de', 'ORB', 'core'),
-    ('core.update.partial', 'de', 'PART {failed}', 'core'), ('core.update.todo.help_hint', 'de', 'HINT', 'core')
+    ('core.update.partial', 'de', 'PART {failed}', 'core'), ('core.update.todo.help_hint', 'de', 'HINT', 'core'),
+    ('core.update.not_ready_note', 'de', 'STUMM', 'core')
   ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
   UPDATE core.update_requests SET outcome = 'succeeded', reason_code = NULL, changed = NULL, report_params = '{"to": "v0.17.0"}' WHERE id = v_id;
   FOR i IN 0..1 LOOP
     r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', i = 0, 'backup', '/b.gpg', 'help_url', 'https://h.example/u.html'));
     IF r->>'class' IS DISTINCT FROM 'done_open' OR position('OPEN v0.16.0 v0.17.0' IN r->>'text') = 0 OR position('1. WAIT v0.17.0' IN r->>'text') = 0
        OR position('2. ORB' IN r->>'text') = 0 OR position('HINT' IN r->>'text') = 0 OR position('u.html#done-open' IN (r->'keyboard')::text) = 0
+       OR (position('OPEN v0.16.0 v0.17.0 STUMM' IN r->>'text') > 0) IS DISTINCT FROM (i = 1)
     THEN RAISE EXCEPTION 'FAIL [18i Bot laeuft: %]: %', i = 0, r; END IF;
   END LOOP;
+  r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', '/b.gpg', 'can_rb', FALSE));
+  IF position('ORB' IN r->>'text') > 0 OR position('WAIT' IN r->>'text') = 0 THEN RAISE EXCEPTION 'FAIL [18i Rueckweg geht nicht]: %', r; END IF;
   r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', ''));
   IF position('ORB' IN r->>'text') > 0 THEN RAISE EXCEPTION 'FAIL [18j ohne Sicherung kein Rueckweg]: %', r; END IF;
   -- 18k teilweise eingespielt und ein frueheres Update offen: beides sagen, im Terminal ohne die zwei Schritte (doctor nennt sie selbst)
@@ -573,6 +581,7 @@ END $$;
 \set cli 'docker exec -i la-x-master lifeagents'
 \set cli_tty 'docker exec -it la-x-master lifeagents'
 \set backup ''
+\set can_rb ''
 DELETE FROM core.update_requests;
 INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, stage, changed, report_params) VALUES
     ('v0.15.0', now(), 'v0.14.0', now() - interval '1 day', 'succeeded', NULL, NULL, NULL),
@@ -582,6 +591,10 @@ SELECT set_config('test.h_auftrag', :'upd_help', TRUE);
 \set backup '/offen''s.gpg'
 \ir ../../../provisioning/lib/update_last_failed.sql
 SELECT set_config('test.h_offen', :'upd_help', TRUE);
+\set can_rb 'false'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_kein_weg', :'upd_help', TRUE);
+\set can_rb ''
 UPDATE core.update_requests SET finished_at = now() - interval '2 days' WHERE tag = 'v0.16.0';
 \ir ../../../provisioning/lib/update_last_failed.sql
 SELECT set_config('test.h_danach_gut', :'upd_help', TRUE);
@@ -594,6 +607,9 @@ DO $$ BEGIN
   THEN RAISE EXCEPTION 'FAIL [19a Hilfe aus dem Auftrag]: %', current_setting('test.h_auftrag'); END IF;
   IF position('INT unter /offen''s.gpg' IN current_setting('test.h_offen')) = 0
   THEN RAISE EXCEPTION 'FAIL [19b Sicherung des offenen Updates geht vor]: %', current_setting('test.h_offen'); END IF;
+  IF position('CR ' IN current_setting('test.h_offen')) = 0 OR position('CR ' IN current_setting('test.h_kein_weg')) > 0
+     OR position('INT unter /offen''s.gpg' IN current_setting('test.h_kein_weg')) = 0
+  THEN RAISE EXCEPTION 'FAIL [19d Rueckweg geht nicht]: %', current_setting('test.h_kein_weg'); END IF;
   IF current_setting('test.h_danach_gut') || current_setting('test.h_alt') <> ''
   THEN RAISE EXCEPTION 'FAIL [19c danach gelungen oder zu alt -> nichts]: % / %', current_setting('test.h_danach_gut'), current_setting('test.h_alt'); END IF;
 END $$;

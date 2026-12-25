@@ -156,16 +156,18 @@ _ur_bot_up() {
 
 # _ur_report <request_id> <phase> [key=value ...] — Meldung zum Auftrag bauen (core.fn_update_report) und senden; erst nach
 #   2xx gilt sie als zugestellt. Zusatz-Felder (bot_up, backup, log, missing, failed, latest, to) als key=value, leere zaehlen nicht;
-#   ohne backup gilt die Sicherung eines offenen Updates (ein unterbrochener Lauf traegt keine in seinem Auftrag). Texte/Knoepfe
-#   kommen aus der DB, die Befehle darin (cli, cli_tty) aus rt_master_cli_hint. Immer rc 0: unter set -e darf eine Meldung nie den
-#   Runner beenden.
+#   ohne backup/to gelten Sicherung und Ziel eines offenen Updates (ein unterbrochener Lauf traegt keine in seinem Auftrag),
+#   can_rb=false: dessen Rueckweg kann nicht laufen. Texte/Knoepfe kommen aus der DB, die Befehle darin (cli, cli_tty) aus
+#   rt_master_cli_hint. Immer rc 0: unter set -e darf eine Meldung nie den Runner beenden.
 _ur_report() {
   local id="$1" phase="$2"; shift 2
   local p kv out
   p="$(jq -nc --argjson id "$id" --arg ph "$phase" --arg h "$(lifeagents_help_url)" --arg s "$PROVISION_REPO_SLUG" \
          --arg c "$(rt_master_cli_hint)" --arg ct "$(rt_master_cli_hint tty)" \
-         --arg b "$(upgrade_open_backup || true)" \
-         '{request_id:$id, phase:$ph, help_url:$h, repo_slug:$s, cli:$c, cli_tty:$ct} + (if $b == "" then {} else {backup:$b} end)')"
+         --arg b "$(upgrade_open_backup || true)" --arg to "$(upgrade_open_to "$(_ur_installed)" || true)" \
+         --argjson rb "$(if upgrade_can_rollback; then echo true; else echo false; fi)" \
+         '{request_id:$id, phase:$ph, help_url:$h, repo_slug:$s, cli:$c, cli_tty:$ct} + (if $b == "" then {} else {backup:$b} end)
+          + (if $to == "" then {} else {to:$to} end) + (if $rb then {} else {can_rb:false} end)')"
   for kv in "$@"; do
     [ -n "${kv#*=}" ] || continue
     case "${kv%%=*}" in
@@ -174,7 +176,7 @@ _ur_report() {
     esac
   done
   out="$(_ur_sql "$p" "SELECT core.fn_update_report(:'p'::jsonb);" 2>/dev/null)" || { log "Update-Meldung nicht baubar (DB)."; return 0; }
-  if [ "$phase" = result ]; then _up_close "$id" "$(jq -r '.class // empty' <<<"$out")"; fi
+  if [ "$phase" = result ]; then _up_close "$id" "$(jq -r '.class // empty' <<<"$out")" "$(jq -r '.bot_up' <<<"$p")"; fi
   if _ur_send "$(jq -r '.text // empty' <<<"$out")" "$(jq -c '.keyboard // []' <<<"$out")"; then
     _ur_sql "$(jq -nc --argjson i "$id" '{id:$i}')" "SELECT core.fn_update_report_sent(:'p'::jsonb);" >/dev/null 2>&1 || true
     _up_forget "$id"
@@ -460,9 +462,8 @@ update_run_requested() {
   claim="$(_ur_sql "$(jq -nc --arg i "$installed" '{installed:$i, report:true}')" "SELECT core.fn_update_request_claim(:'p'::jsonb);")" \
     || { _ur_alert "Update-Runner: DB nicht erreichbar."; return 0; }
   # Ein erholter, unterbrochener Lauf (Zeitgrenze, Neustart) kann nach upgrade_prepare gestorben sein: n8n steht dann, bis das
-  # naechste Update den Merkzettel fortsetzt -> wieder an (der Merkzettel bleibt). Pfad wie upgrade_guard.sh UPGRADE_MARKER,
-  # das die CLI im update-Arm nicht laedt.
-  if [ -f "${UPGRADE_MARKER:-/var/lib/lifeagents/upgrade.pending}" ] \
+  # naechste Update den Merkzettel fortsetzt -> wieder an (der Merkzettel bleibt).
+  if [ -f "$UPGRADE_MARKER" ] \
      && [ "$(jq -r '[.recovered[]? | select(.outcome == "interrupted")] | length' <<<"$claim" 2>/dev/null || echo 0)" -gt 0 ]; then
     _ur_alert "Update-Runner: ein Update wurde unterbrochen — n8n wird wieder gestartet; 'lifeagents update' setzt es fort."
     svc_start n8n 2>/dev/null || true

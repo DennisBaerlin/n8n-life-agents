@@ -53,8 +53,8 @@ result_set() {
   env_upsert "$LIFEAGENTS_RESULT_FILE" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" 2>/dev/null || true
   return 0
 }
-# result_untouched — dieser Lauf hat noch nichts geaendert. Mit offenem Merkzettel (upgrade_guard.sh, im update-Arm der CLI nicht
-#   geladen) sind die Daten aber schon halb umgebaut: dann changed=true samt der Sicherung von damals.
+# result_untouched — dieser Lauf hat noch nichts geaendert. Mit offenem Merkzettel (upgrade_guard.sh)
+#   sind die Daten aber schon halb umgebaut: dann changed=true samt der Sicherung von damals.
 result_untouched() {
   local b
   if ! b="$(upgrade_open_backup)"; then result_set changed false; return 0; fi

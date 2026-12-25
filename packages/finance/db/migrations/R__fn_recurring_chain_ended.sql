@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_recurring_chain_ended (READ HELPER, STABLE) -- ist eine Raten-Kette am Tag p_on beendet?
 --   Die eine Adresse fuer "beendet, also beim Reaktivieren fortsetzen" (fn_set_savings_plan, fn_set_savings_goal,
---   fn_set_pension). Beendet = kein Glied der Kette laeuft am Tag p_on oder kommt noch:
+--   fn_resume_owned_chain). Beendet = kein Glied der Kette laeuft am Tag p_on oder kommt noch:
 --   jedes Glied hat ein Ende, das erreicht ist (valid_to <= p_on) oder leer ist (valid_to <= valid_from).
 --   Am valid_to des Kopfs allein laesst sich das nicht ablesen: beim Schliessen einer Kette mit geplanter Aenderung
 --   (fn_end_recurring_chain) wird der kuenftige Kopf ein leeres Glied mit einem Datum in der Zukunft.

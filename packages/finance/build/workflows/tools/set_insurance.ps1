@@ -20,10 +20,10 @@ function Build-SetInsurance {
     $errIns = Build-ToolError 'Insurance ambiguous' @(660, 200) `
         "=Insurance '{{ `$('Start').item.json.insurance_name }}' resolves to {{ `$('Resolve Insurance').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Insurance').item.json.candidates) }}. Ask the user which exact policy."
 
-    # Aktuelle Werte fuer die Karte (alt->neu): Beitrag/Rhythmus aus dem heute gueltigen Glied der Beitrags-Kette (die
-    # Police traegt keine Kopie), Jahreswert abgeleitet (fn_annual_equivalent), Status von der Police.
+    # Aktuelle Werte fuer Karte und Vorschau: Rhythmus aus dem heute gueltigen Glied der Beitrags-Kette (die Police traegt
+    # keine Kopie), Status von der Police. Den bisherigen Beitrag liefert der Probelauf.
     $readCur = Build-Pg 'Read Current' @(660, 0) `
-        "=SELECT finance.fn_annual_equivalent(abs(rc.amount), rc.schedule_interval, rc.schedule_unit, COALESCE(cardinality(rc.schedule_days_of_month), 1)) AS annual_premium, abs(rc.amount) AS premium_amount, rc.schedule_interval, rc.schedule_unit::text AS schedule_unit, i.status::text AS status FROM finance.insurances i LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(i.recurring_payment_id, current_date) WHERE i.id = ((`$1::jsonb)->>'id')::int;" `
+        "=SELECT rc.schedule_interval, rc.schedule_unit::text AS schedule_unit, i.status::text AS status FROM finance.insurances i LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(i.recurring_payment_id, current_date) WHERE i.id = ((`$1::jsonb)->>'id')::int;" `
         ([ordered]@{ id = '$(''Resolve Insurance'').item.json.id' })
 
     # Read-only Vorschau fuer die Karte: Rohwerte aus derselben fn wie der Write (fn_insurance_fields: "1.200" -> 1200,
@@ -31,7 +31,7 @@ function Build-SetInsurance {
     # Den wirksamen Beitrag je Abbuchung + Jahreswert + Stichtag zeigt die Karte aus dem Probelauf (r.*).
     $preview = Build-Pg 'Preview Rate' @(880, 0) `
         "=SELECT r IS NULL AND (f->>'ok')::boolean AS ok, COALESCE(r, f->>'reason') AS reason, (f->>'coverage_amount')::numeric AS coverage_amount FROM finance.fn_insurance_fields(`$1::jsonb) AS f, finance.fn_enum_reason('finance.insurance_status'::regtype, (`$1::jsonb)->>'status', 'status') AS r;" `
-        ([ordered]@{ premium_amount = '$(''Start'').item.json.premium_amount'; annual_premium = '$(''Start'').item.json.annual_premium'; coverage_amount = '$(''Start'').item.json.coverage_amount'; claim_deadline_hours = '$(''Start'').item.json.claim_deadline_hours'; insurance_type = '$(''Start'').item.json.insurance_type'; status = '$(''Start'').item.json.status'; schedule_interval = '($(''Start'').item.json.schedule_interval || $(''Read Current'').item.json.schedule_interval)'; schedule_unit = '($(''Start'').item.json.schedule_unit || $(''Read Current'').item.json.schedule_unit)' })
+        ([ordered]@{ premium_amount = '$(''Start'').item.json.premium_amount'; annual_premium = '$(''Start'').item.json.annual_premium'; coverage_amount = '$(''Start'').item.json.coverage_amount'; claim_deadline_hours = '$(''Start'').item.json.claim_deadline_hours'; insurance_type = '$(''Start'').item.json.insurance_type'; status = '$(''Start'').item.json.status'; schedule_interval = '($(''Start'').item.json.schedule_interval || ($(''Start'').item.json.schedule_unit ? 1 : $(''Read Current'').item.json.schedule_interval))'; schedule_unit = '($(''Start'').item.json.schedule_unit || $(''Read Current'').item.json.schedule_unit)' })
     $ifFields = Build-If 'Fields ok?' @(1100, -120) "={{ `$('Preview Rate').item.json.ok }}" 'true' 'equals' 'boolean'
     $errFields = Build-ToolError 'Invalid values' @(1320, -240) "={{ `$('Preview Rate').item.json.reason }}"
 
@@ -56,7 +56,7 @@ function Build-SetInsurance {
     # Der Probelauf laeuft nach Preview Rate / Fields ok?.
     $wg = New-FnWriteGate -Fn 'finance.fn_set_insurance' -DryPos @(1100, 0) -WritePos @(2420, 0) `
         -WriteName 'Set insurance (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'insurance_id')::int AS insurance_id, (r->>'recurring_payment_id')::int AS recurring_payment_id" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'insurance_id')::int AS insurance_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'first_due' AS first_due, (r->>'first_due_amount')::numeric AS first_due_amount, r->>'later_planned' AS later_planned" `
         -Params ([ordered]@{
             insurance_id          = '$(''Resolve Insurance'').item.json.id'
             name                  = '$(''Start'').item.json.new_name'
@@ -89,13 +89,14 @@ function Build-SetInsurance {
     $summary = New-HitlSummary -Kind change -Pos @(1760, 0) -Title 'finance.hitl.set_insurance' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.insurance'           "$S.insurance_name")
         (New-HitlLine 'finance.label.new_name'            "$S.new_name" -If "$S.new_name")
-        (New-HitlLine 'finance.label.rate_per_debit'      "'finance.tpl.change'" -Kind tpl -If $hasPrem -Params @{
-            from = (New-HitlValue -Kind money -Value "$R.premium_amount" -EurByModel)
+        # alt und neu aus dem Probelauf: "alt" kann eine geplante Aenderung sein; ohne Aenderung liefert er nichts, die Zeilen entfallen
+        (New-HitlLine 'finance.label.rate_per_debit'      "($D.previous_planned ? 'finance.tpl.change_planned' : 'finance.tpl.change')" -Kind tpl -If "$D.premium_amount" -Params @{
+            from = (New-HitlValue -Kind money -Value "$D.previous_premium_amount" -EurByModel)
             to   = (New-HitlValue -Kind money -Value "$D.premium_amount" -EurByModel) })
-        # Intervall ohne neue Angabe = das gespeicherte (wie Preview und fn_set_insurance), sonst stuende "monatlich" fuer alle 3 Monate
-        (Get-FinanceRhythmLine -Label 'finance.label.payment_mode' -Interval "($S.schedule_interval || $R.schedule_interval)" -Unit "$S.schedule_unit" -If "$S.schedule_unit")
-        (New-HitlLine 'finance.label.annual_contribution' "'finance.tpl.change'" -Kind tpl -If $hasPrem -Params @{
-            from = (New-HitlValue -Kind money -Value "$R.annual_premium" -EurByModel)
+        # wirksamer Rhythmus aus dem Probelauf: genannt oder anders als der laufende (Korrektur einer geplanten Aenderung)
+        (Get-FinanceRhythmLine -Label 'finance.label.payment_mode' -Interval "$D.schedule_interval" -Unit "$D.schedule_unit" -If (Get-FinanceRhythmIf $S $R $D))
+        (New-HitlLine 'finance.label.annual_contribution' "($D.previous_planned ? 'finance.tpl.change_planned' : 'finance.tpl.change')" -Kind tpl -If "$D.premium_amount" -Params @{
+            from = (New-HitlValue -Kind money -Value "$D.previous_annual_premium" -EurByModel)
             to   = (New-HitlValue -Kind money -Value "$D.annual_premium" -EurByModel) })
         (New-HitlLine 'finance.label.effective_from'      "$D.effective_from" -Kind date -If "($hasPrem || $S.schedule_day_of_month)" -OmitEmpty)
         (New-HitlLine 'finance.label.debit_account'       "($S.debit_account_name ? `$('Resolve Debit Account').item.json.label : null)" -If "$S.debit_account_name")
@@ -109,6 +110,7 @@ function Build-SetInsurance {
         (New-HitlLine 'core.label.status'                 "'finance.tpl.change'" -Kind tpl -If "$S.status" -Params @{
             from = (New-HitlValue -Kind enum -Value "$R.status" -Enum 'finance.enum.insurance_status')
             to   = (New-HitlValue -Kind enum -Value "$S.status" -Enum 'finance.enum.insurance_status') })
+        (Get-FinanceNextDueLine 'finance.label.next_payment' "$D.first_due" "$D.first_due_amount" -NotOn "$D.effective_from")   # nur wenn der Beitrag wieder laeuft
         (New-HitlLine 'finance.label.valid_to'            (Get-DryEffectiveExpr 'valid_to') -Kind date -If "$S.valid_to")
         (New-HitlLine 'core.label.note'                   "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'finance.note.set_insurance_pause' -If "($S.status == 'cancelled' || $S.status == 'expired')")
@@ -131,15 +133,19 @@ function Build-SetInsurance {
         ,@('ok','true','boolean')
         ,@('insurance_id', "={{ `$('Set insurance (atomic)').item.json.insurance_id }}", 'number')
         ,@('recurring_payment_id', "={{ `$('Set insurance (atomic)').item.json.recurring_payment_id }}", 'number')
+        ,@('effective_from', "={{ `$('Set insurance (atomic)').item.json.effective_from }}", 'string')
+        ,@('first_due', "={{ `$('Set insurance (atomic)').item.json.first_due }}", 'string')
+        ,@('first_due_amount', "={{ `$('Set insurance (atomic)').item.json.first_due_amount }}", 'number')
+        ,@('later_planned', "={{ `$('Set insurance (atomic)').item.json.later_planned }}", 'string')
     )
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(1100, -440) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Dry run = fn_set_insurance mit denselben Werten, immer zurückgerollt (nach Preview Rate / Fields ok?). Liefert den wirksamen Beitrag je Abbuchung, den Jahreswert und den Stichtag für die Karte. ok:false (z. B. Beitrag nicht positiv, neuer Rhythmus ohne Betrag) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception (CHECK, Recurring-Sync) -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 400
+        'Dry run = fn_set_insurance mit denselben Werten, immer zurückgerollt (nach Preview Rate / Fields ok?). Liefert den bisherigen und den neuen Beitrag je Abbuchung, beide Jahreswerte, den Stichtag und die Hinweise zu geplanten Änderungen für die Karte. ok:false (z. B. Beitrag nicht positiv, neuer Rhythmus ohne Betrag, planned_change = welche geplante Änderung ist gemeint?) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception (CHECK, Recurring-Sync) -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 400
 
     $stickyGen = Build-Sticky 'DB-Automatik Beitrags-Kette' @(2420, -280) `
         'Eine Quelle: Beitrags-Kette (WP2)' `
-        'Beitrag, Rhythmus, Tag und Vertragsende stehen nur an der Beitrags-Kette. Neuer Beitrag/Rhythmus/Tag -> fn_change_owned_recurring: Korrektur direkt nach der Anlage in place, sonst neues Glied ab effective_from (Default nächster offener Termin), der alte Beitrag bleibt Historie. status=cancelled/expired -> Kette endet zum Vertragsende (paused erst, wenn erreicht). Umbenennung führt Versicherung <Name> an allen Gliedern mit. Police ohne Beitrag: ein Beitrag legt die Kette neu an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account), wie beim Kredit ohne Rate. WS-0b (estate): die optionalen Nachlass-Felder insurance_type (geschlossene Liste, CHECK=Backstop) / beneficiary / coverage_amount / claim_deadline_hours werden partiell mitgesetzt (leer=unverändert) und vom estate-Paket über finance.fn_insurance_register() (Oberfläche A) gelesen.' 220 480
+        'Beitrag, Rhythmus, Tag und Vertragsende stehen nur an der Beitrags-Kette. Neuer Beitrag/Rhythmus/Tag -> fn_change_owned_terms: Korrektur direkt nach der Anlage oder an einer geplanten Änderung in place, sonst neues Glied ab effective_from (Default nächster offener Termin), der alte Beitrag bleibt Historie. status=cancelled/expired -> Kette endet zum Vertragsende (paused erst, wenn erreicht). status=active -> Beendetes läuft ab heute wieder, ein künftiges Ende entfällt (fn_resume_owned_chain); die Karte nennt die nächste Zahlung mit Betrag. Umbenennung führt Versicherung <Name> an allen Gliedern mit. Police ohne Beitrag: ein Beitrag legt die Kette neu an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account), wie beim Kredit ohne Rate. WS-0b (estate): die optionalen Nachlass-Felder insurance_type (geschlossene Liste, CHECK=Backstop) / beneficiary / coverage_amount / claim_deadline_hours werden partiell mitgesetzt (leer=unverändert) und vom estate-Paket über finance.fn_insurance_register() (Oberfläche A) gelesen.' 220 480
 
     $stickyOk = Build-Sticky 'Write ok? (korrigierbare Ablehnung)' @(2860, -240) `
         'fn-Rückgabe {ok:false, reason}' `

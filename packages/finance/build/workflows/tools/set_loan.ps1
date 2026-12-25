@@ -35,7 +35,7 @@ function Build-SetLoan {
 
     $wg = New-FnWriteGate -Fn 'finance.fn_set_loan' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Set loan (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'loan_id')::int AS loan_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, (r->>'balance_at_fixed_until')::numeric AS balance_at_fixed_until, (r->>'balance_at_term_end')::numeric AS balance_at_term_end" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'loan_id')::int AS loan_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'later_planned' AS later_planned, (r->>'balance_at_fixed_until')::numeric AS balance_at_fixed_until, (r->>'balance_at_term_end')::numeric AS balance_at_term_end" `
         -Params ([ordered]@{
             loan_id                   = '$(''Resolve Loan'').item.json.id'
             name                      = '$(''Start'').item.json.new_name'
@@ -64,8 +64,8 @@ function Build-SetLoan {
         (New-HitlLine 'finance.label.new_name'        "$S.new_name" -If "$S.new_name")
         (New-HitlLine 'finance.label.borrower_person' "($P.full_name || $S.borrower_person)" -If "$S.borrower_person")
         (New-HitlLine 'finance.label.interest_rate'   "'finance.tpl.percent_change'" -Kind tpl -Params @{ from = "$R.interest_rate"; to = "$S.interest_rate" } -If "$S.interest_rate")
-        (New-HitlLine 'finance.label.monthly_instalment'    "'finance.tpl.change'" -Kind tpl -If "$S.monthly_annuity" -Params @{
-            from = (New-HitlValue -Kind money -Value "$R.monthly_annuity" -EurByModel)
+        (New-HitlLine 'finance.label.monthly_instalment'    "($D.previous_planned ? 'finance.tpl.change_planned' : 'finance.tpl.change')" -Kind tpl -If "$S.monthly_annuity" -Params @{
+            from = (New-HitlValue -Kind money -Value "($D.previous_amount || $R.monthly_annuity)" -EurByModel)   # kann eine geplante Rate sein
             to   = (New-HitlValue -Kind money -Value "$S.monthly_annuity" -EurByModel) })
         (New-HitlLine 'finance.label.debit_day'       $dom -Kind tpl -Params @{ day = "$S.schedule_day_of_month" } -If "$S.schedule_day_of_month")
         # Stichtag der neuen Rate/des neuen Tags aus dem Probelauf (genannt oder naechster offener Termin)
@@ -99,17 +99,18 @@ function Build-SetLoan {
         ,@('loan_id', "={{ `$('Set loan (atomic)').item.json.loan_id }}", 'number')
         ,@('recurring_payment_id', "={{ `$('Set loan (atomic)').item.json.recurring_payment_id }}", 'number')
         ,@('effective_from', "={{ `$('Set loan (atomic)').item.json.effective_from }}", 'string')
+        ,@('later_planned', "={{ `$('Set loan (atomic)').item.json.later_planned }}", 'string')
         ,@('balance_at_fixed_until', "={{ `$('Set loan (atomic)').item.json.balance_at_fixed_until }}", 'number')
         ,@('balance_at_term_end', "={{ `$('Set loan (atomic)').item.json.balance_at_term_end }}", 'number')
     )
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(880, -220) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Dry run = fn_set_loan mit denselben Werten, immer zurückgerollt; liefert Stichtag der neuen Rate und die voraussichtliche Restschuld für die Karte. ok:false (negativer Zins, Rate <= 0, aktiver Kredit ohne Rate, Rate ohne ersten Termin, Rate unter dem Monatszins, Ursprungswerte bei frischem Kredit/Datum in der Zukunft/Betrag unter der Eröffnungs-Restschuld, Laufzeitende vor Zinsbindung) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception (CHECK) -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 420
+        'Dry run = fn_set_loan mit denselben Werten, immer zurückgerollt; liefert bisherige Rate, Stichtag der neuen Rate, Hinweise zu geplanten Änderungen und die voraussichtliche Restschuld für die Karte. ok:false (negativer Zins, Rate <= 0, aktiver Kredit ohne Rate, Rate ohne ersten Termin, Rate unter dem Monatszins, Ursprungswerte bei frischem Kredit/Datum in der Zukunft/Betrag unter der Eröffnungs-Restschuld, Laufzeitende vor Zinsbindung, planned_change = welche geplante Änderung ist gemeint?) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception (CHECK) -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 420
 
     $stickyOv = Build-Sticky 'Doc set_loan' @(2200, -260) `
         'fn_set_loan: Konditionen + Raten-Kette + Status-Kaskade' `
-        'Rate und Abbuchungstag stehen NUR an der Raten-Kette (WP2): Änderung über fn_change_owned_recurring (Korrektur direkt nach der Anlage in place, sonst neues Glied ab effective_from, alte Rate bleibt Historie); Kredit ohne Rate + Rate -> neue Kette ab effective_from. Kreditbetrag/Auszahlungsdatum nur bei zum Stichtag eröffneten Krediten (keine Buchung hängt daran). Umbenennung führt Kreditrate <Name> und das Kreditkonto mit. Status paused/paid_off/refinanced -> laufende Glieder paused. Zins/Tilgung je Rate liefert loan_overview LIVE aus der Restschuld. Umschuldungs-Mehrschritt NICHT hier.' 240 520
+        'Rate und Abbuchungstag stehen NUR an der Raten-Kette (WP2): Änderung über fn_change_owned_terms (Korrektur direkt nach der Anlage oder an einer geplanten Änderung in place, sonst neues Glied ab effective_from, alte Rate bleibt Historie); Kredit ohne Rate + Rate -> neue Kette ab effective_from. Kreditbetrag/Auszahlungsdatum nur bei zum Stichtag eröffneten Krediten (keine Buchung hängt daran). Umbenennung führt Kreditrate <Name> und das Kreditkonto mit. Status paused/paid_off/refinanced -> laufende Glieder paused. Zins/Tilgung je Rate liefert loan_overview LIVE aus der Restschuld. Umschuldungs-Mehrschritt NICHT hier.' 240 520
 
     $nodes = @($trig, $resLoan, $ifLoan, $errLoan, $readCur, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)

@@ -7,6 +7,9 @@
 --      genau das Raster mit dem je Termin geltenden Betrag, vor dem Start ist nichts nachzufordern
 --   A5 dasselbe mit neuem Tag: Vorschau = Faelligkeit = Karte, je Monat hoechstens eine Rate, aus der Pause nichts offen; die Karte
 --      nennt die uebersprungenen Termine, auch ohne gespeicherten Pausenbeginn (dann zaehlt alles nach dem letzten erledigten Termin)
+--   A6 Vorsorge und Versicherung mit geplanter Aenderung (fn_resume_owned_chain): nach dem Pausieren zeigt die Vorschau dieselben
+--      Termine und Betraege wie davor, nach dem Beenden dieselben Termine zum Betrag, der beim Beenden galt; first_due = erster
+--      Termin der Vorschau; ein zweiter Aufruf aendert nichts
 -- Vertragsarten: Vorsorge (schliessen mit Historie -> aktiv; pausieren -> aktiv), Sparplan (schliessen mit Historie -> aktiv).
 BEGIN;
 
@@ -114,6 +117,9 @@ BEGIN
         v_head := (SELECT recurring_payment_id FROM finance.savings_plans WHERE name = '__prop_rvp_plan3__');
         SELECT count(*) INTO v_cnt FROM finance.fn_upcoming_payments(v_t, v_t + 100) u WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_head));
         IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_cnt < 2
+           -- auch nach dem Stichtag der gekuendigten Aenderung der Betrag, der beim Schliessen galt
+           OR EXISTS (SELECT 1 FROM finance.fn_upcoming_payments(v_t, v_t + 200) u WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_head)) AND u.amount <> -150)
+           OR (SELECT monthly_amount FROM finance.savings_plan_overview WHERE name = '__prop_rvp_plan3__') IS DISTINCT FROM 150
            OR NOT EXISTS (SELECT 1 FROM finance.monthly_cashflow_overview m WHERE m.id IN (SELECT finance.fn_recurring_lineage(v_head)))
            OR (SELECT next_execution FROM finance.savings_plan_overview WHERE name = '__prop_rvp_plan3__') IS DISTINCT FROM
               (SELECT min(u.due_date) FROM finance.fn_upcoming_payments(v_t, v_t + 100) u WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_head))) THEN
@@ -234,6 +240,64 @@ BEGIN
     END;
   END LOOP;
   RAISE NOTICE 'PASS prop reactivate vs preview [A5: % Faelle]', v_n;
+END $$;
+
+DO $$
+DECLARE
+  v_m DATE := date_trunc('month', core.fn_today())::date; v_until DATE; v_acc INT; v_id INT; v_rp INT; v_art TEXT; v_how TEXT; v_chg DATE;
+  v_vor TEXT; v_soll TEXT; v_is TEXT; v_r JSONB; v_n INT := 0;
+BEGIN
+  v_until := (v_m + interval '9 months')::date;
+  v_acc := (finance.fn_create_account('{"name":"__prop_rvp_a6__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOREACH v_art IN ARRAY ARRAY['pension', 'insurance'] LOOP
+    FOREACH v_how IN ARRAY ARRAY['paused', 'ended'] LOOP
+      FOREACH v_chg IN ARRAY ARRAY[(v_m + interval '2 months')::date, (v_m + interval '5 months')::date] LOOP
+        BEGIN
+          v_rp := finance.fn_add_recurring_payment(v_acc, -50, '__prop_rvp_a6__', 1::smallint, 'month', NULL, (v_m - interval '1 month')::date,
+                    (v_m - interval '1 month')::date, NULL, NULL, NULL);
+          INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date)
+            SELECT o.recurring_payment_id, o.due_date FROM finance.fn_recurring_due_open(v_m - 40, core.fn_today()) o WHERE o.recurring_payment_id = v_rp;
+          IF v_art = 'pension' THEN
+            INSERT INTO finance.pension (name, pension_type, recurring_payment_id) VALUES ('__prop_rvp_a6__', 'private', v_rp) RETURNING id INTO v_id;
+          ELSE
+            INSERT INTO finance.insurances (name, insurance_type, valid_from, recurring_payment_id) VALUES ('__prop_rvp_a6__', 'other', v_m, v_rp) RETURNING id INTO v_id;
+          END IF;
+          PERFORM finance.fn_split_recurring_payment(v_rp, v_chg, -55, NULL, NULL, NULL, NULL, NULL, NULL);
+          SELECT string_agg(u.due_date || '=' || abs(u.amount)::int, ' ' ORDER BY u.due_date), string_agg(u.due_date || '=50', ' ' ORDER BY u.due_date)
+            INTO v_vor, v_soll FROM finance.fn_upcoming_payments(core.fn_today(), v_until) u
+           WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp));
+          IF v_vor NOT LIKE '%=50%=55%' THEN RAISE EXCEPTION 'FAIL A6 Setup [% % %]: %', v_art, v_how, v_chg, v_vor; END IF;
+          IF v_how = 'paused' THEN
+            UPDATE finance.recurring_payments SET status = 'paused' WHERE id IN (SELECT finance.fn_recurring_lineage(v_rp));
+            v_soll := v_vor;
+          ELSE
+            PERFORM finance.fn_end_recurring_chain(finance.fn_recurring_lineage_head(v_rp), core.fn_today());
+          END IF;
+          IF v_art = 'pension' THEN
+            UPDATE finance.pension SET status = 'paused' WHERE id = v_id;
+            v_r := finance.fn_set_pension(jsonb_build_object('pension_id', v_id, 'status', 'active'));
+          ELSE
+            UPDATE finance.insurances SET status = 'cancelled' WHERE id = v_id;
+            v_r := finance.fn_set_insurance(jsonb_build_object('insurance_id', v_id, 'status', 'active'));
+          END IF;
+          SELECT string_agg(u.due_date || '=' || abs(u.amount)::int, ' ' ORDER BY u.due_date) INTO v_is FROM finance.fn_upcoming_payments(core.fn_today(), v_until) u
+           WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp));
+          IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_is IS DISTINCT FROM v_soll OR v_is NOT LIKE (v_r->>'first_due') || '=%' THEN
+            RAISE EXCEPTION 'FAIL A6 [% % %]: Vorschau % statt % (%)', v_art, v_how, v_chg, v_is, v_soll, v_r; END IF;
+          -- laeuft der Vertrag schon, aendert ein weiterer Aufruf nichts
+          v_r := finance.fn_resume_owned_chain(v_rp, true);
+          SELECT string_agg(u.due_date || '=' || abs(u.amount)::int, ' ' ORDER BY u.due_date) INTO v_is FROM finance.fn_upcoming_payments(core.fn_today(), v_until) u
+           WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp));
+          IF (v_r->>'resumed')::boolean IS DISTINCT FROM false OR v_is IS DISTINCT FROM v_soll THEN
+            RAISE EXCEPTION 'FAIL A6 zweiter Aufruf [% % %]: Vorschau % statt % (%)', v_art, v_how, v_chg, v_is, v_soll, v_r; END IF;
+          v_n := v_n + 1;
+          RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback';
+        EXCEPTION WHEN SQLSTATE 'RS000' THEN NULL;
+        END;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+  RAISE NOTICE 'PASS prop reactivate vs preview [A6: % Faelle]', v_n;
 END $$;
 
 ROLLBACK;

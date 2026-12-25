@@ -44,7 +44,7 @@ function Build-SetPension {
 
     $wg = New-FnWriteGate -Fn 'finance.fn_set_pension' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Set pension (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'pension_id')::int AS pension_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, (r->>'contribution_amount')::numeric AS contribution_amount, (r->>'monthly_contribution')::numeric AS monthly_contribution, r->>'first_due' AS first_due, CASE WHEN jsonb_typeof(r->'handoff_diff') = 'array' AND jsonb_array_length(r->'handoff_diff') > 0 THEN (r->'handoff_diff')::text ELSE '' END AS handoff_diff" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'pension_id')::int AS pension_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, (r->>'contribution_amount')::numeric AS contribution_amount, (r->>'monthly_contribution')::numeric AS monthly_contribution, r->>'first_due' AS first_due, r->>'next_due' AS next_due, (r->>'next_due_amount')::numeric AS next_due_amount, r->>'later_planned' AS later_planned, CASE WHEN jsonb_typeof(r->'handoff_diff') = 'array' AND jsonb_array_length(r->'handoff_diff') > 0 THEN (r->'handoff_diff')::text ELSE '' END AS handoff_diff" `
         -Params ([ordered]@{
             handoff_task_id            = '$(''Start'').item.json.handoff_task_id'   # vereinbarte Plan-Aufgabe: finance.fn_with_handoff prueft + schliesst sie im selben Write
             chat_id                    = '$(''Start'').item.json.chat_id'           # Person der Plan-Aufgabe (nie LLM)
@@ -77,12 +77,12 @@ function Build-SetPension {
     $summary = New-HitlSummary -Kind change -Pos @(1540, 0) -Title 'finance.hitl.set_pension' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.provision'     "$S.pension_name")
         (New-HitlLine 'finance.label.new_name'      "$S.new_name" -If "$S.new_name")
-        (New-HitlLine 'finance.label.rate_per_debit' "'finance.tpl.change'" -Kind tpl -If "$D.previous_contribution_amount" -Params @{
+        (New-HitlLine 'finance.label.rate_per_debit' "($D.previous_planned ? 'finance.tpl.change_planned' : 'finance.tpl.change')" -Kind tpl -If "$D.previous_contribution_amount" -Params @{
             from = (New-HitlValue -Kind money -Value "$D.previous_contribution_amount" -EurByModel)
             to   = (New-HitlValue -Kind money -Value "$D.contribution_amount" -EurByModel) })
         (New-HitlLine 'finance.label.rate_per_debit' "$D.contribution_amount" -Kind money -EurByModel -If "($D.contribution_amount && !$D.previous_contribution_amount)")
-        # Intervall ohne neue Angabe = das gespeicherte (wie fn_set_pension), beim ersten Beitrag 1
-        (Get-FinanceRhythmLine -Label 'finance.label.payment_mode' -Interval "($S.schedule_interval || $R.schedule_interval)" -Unit "$S.schedule_unit" -If "$S.schedule_unit")
+        # wirksamer Rhythmus aus dem Probelauf: genannt oder anders als der laufende (Korrektur einer geplanten Aenderung)
+        (Get-FinanceRhythmLine -Label 'finance.label.payment_mode' -Interval "$D.schedule_interval" -Unit "$D.schedule_unit" -If (Get-FinanceRhythmIf $S $R $D))
         (New-HitlLine 'finance.label.monthly_equivalent' "$D.monthly_contribution" -Kind money -EurByModel -If "($D.monthly_contribution && $D.monthly_contribution != $D.contribution_amount)")
         (New-HitlLine 'finance.label.effective_from' "$D.first_due" -Kind date -If "$D.contribution_amount" -OmitEmpty)
         (New-HitlLine 'finance.label.debit_account' "($S.debit_account_name ? `$('Resolve Debit Account').item.json.label : null)" -If "$S.debit_account_name")
@@ -98,6 +98,7 @@ function Build-SetPension {
         (New-HitlLine 'core.label.status'           "'finance.tpl.change'" -Kind tpl -If "$S.status" -Params @{
             from = (New-HitlValue -Kind enum -Value "$R.status" -Enum 'finance.enum.status')
             to   = (New-HitlValue -Kind enum -Value "$S.status" -Enum 'finance.enum.status') })
+        (Get-FinanceNextDueLine 'finance.label.next_payment' "$D.next_due" "$D.next_due_amount")   # Beitrag laeuft wieder; ein neuer Beitrag gilt erst spaeter oder gar nicht
         (New-HitlLine 'core.label.note'             "$S.notes" -If "$S.notes")
     )
 
@@ -121,15 +122,18 @@ function Build-SetPension {
         ,@('contribution_amount', "={{ `$('Set pension (atomic)').item.json.contribution_amount }}", 'number')
         ,@('monthly_contribution', "={{ `$('Set pension (atomic)').item.json.monthly_contribution }}", 'number')
         ,@('first_due', "={{ `$('Set pension (atomic)').item.json.first_due }}", 'string')
+        ,@('next_due', "={{ `$('Set pension (atomic)').item.json.next_due }}", 'string')
+        ,@('next_due_amount', "={{ `$('Set pension (atomic)').item.json.next_due_amount }}", 'number')
+        ,@('later_planned', "={{ `$('Set pension (atomic)').item.json.later_planned }}", 'string')
     )
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(880, -220) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Dry run = fn_set_pension mit denselben Werten, immer zurückgerollt. Liefert für die Karte den bisherigen und den neuen Beitrag je Abbuchung, den Monatswert und den ersten Termin mit dem neuen Beitrag. ok:false (z. B. current_value < 0, Beitrag 0, erster Beitrag ohne Datum oder Konto) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 400
+        'Dry run = fn_set_pension mit denselben Werten, immer zurückgerollt. Liefert für die Karte den bisherigen und den neuen Beitrag je Abbuchung, den Monatswert, den ersten Termin mit dem neuen Beitrag und Hinweise zu geplanten Änderungen. ok:false (z. B. current_value < 0, Beitrag 0, erster Beitrag ohne Datum oder Konto, planned_change = welche geplante Änderung ist gemeint?) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 400
 
     $stickyOv = Build-Sticky 'Doc set_pension' @(2200, -240) `
         'fn_set_pension: partielles UPDATE + Beitrags-Kette + Status-Kaskade' `
-        'Wert/Status/Stammdaten. current_value ohne Datum -> heute. BEITRAG steht nur an der Beitrags-Kette: neuer Beitrag -> fn_change_owned_recurring (Korrektur direkt nach der Anlage in place, sonst neues Glied ab effective_from, Default nächster offener Termin; der alte Beitrag bleibt Historie). Vorsorge ohne Beitrag: der erste Beitrag legt die Kette an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account). Beitrag 0 gibt es nicht (beitragsfrei = status paused). STATUS-KASKADE über alle Glieder: paused/paid_out -> paused; active -> wieder active bzw. Folge-Zeile ab heute, wenn der Beitrag beendet war.' 220 480
+        'Wert/Status/Stammdaten. current_value ohne Datum -> heute. BEITRAG steht nur an der Beitrags-Kette: neuer Beitrag -> fn_change_owned_terms (Korrektur direkt nach der Anlage oder an einer geplanten Änderung in place, sonst neues Glied ab effective_from, Default nächster offener Termin; der alte Beitrag bleibt Historie). Vorsorge ohne Beitrag: der erste Beitrag legt die Kette an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account). Beitrag 0 gibt es nicht (beitragsfrei = status paused). STATUS-KASKADE über alle Glieder: paused/paid_out -> paused; active -> der Beitrag läuft wieder (fn_resume_owned_chain, wie bei der Versicherung), auch wenn er beendet war; Termine einer Pause werden nicht nachgefordert.' 220 480
 
     $nodes = @($trig, $resPen, $ifPen, $errPen, $readCur, $resPerson, $ifPersonBad, $errPerson, $resAcc, $ifAcc, $errAcc) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)

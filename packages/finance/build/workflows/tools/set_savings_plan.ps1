@@ -33,7 +33,7 @@ function Build-SetSavingsPlan {
     # - valid_to gesetzt: Ende am Kopf der Kette, siehe Sticky 'Künftiges Ende'
     $wg = New-FnWriteGate -Fn 'finance.fn_set_savings_plan' -DryPos @(440, 0) -WritePos @(1760, 0) `
         -WriteName 'Set plan (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'savings_plan_id')::int AS savings_plan_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, (r->>'split')::boolean AS split, COALESCE(r->'savings_squeeze'->>'note', '') AS savings_squeeze, COALESCE(r->'savings_funding'->>'note', '') AS savings_funding, r->>'last_execution' AS last_execution, CASE WHEN jsonb_typeof(r->'handoff_diff') = 'array' AND jsonb_array_length(r->'handoff_diff') > 0 THEN (r->'handoff_diff')::text ELSE '' END AS handoff_diff" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'savings_plan_id')::int AS savings_plan_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, (r->>'split')::boolean AS split, COALESCE(r->'savings_squeeze'->>'note', '') AS savings_squeeze, COALESCE(r->'savings_funding'->>'note', '') AS savings_funding, r->>'last_execution' AS last_execution, r->>'first_due' AS first_due, (r->>'first_due_amount')::numeric AS first_due_amount, r->>'later_planned' AS later_planned, CASE WHEN jsonb_typeof(r->'handoff_diff') = 'array' AND jsonb_array_length(r->'handoff_diff') > 0 THEN (r->'handoff_diff')::text ELSE '' END AS handoff_diff" `
         -Params ([ordered]@{
             handoff_task_id       = '$(''Start'').item.json.handoff_task_id'   # vereinbarte Plan-Aufgabe: finance.fn_with_handoff prueft + schliesst sie im selben Write
             chat_id               = '$(''Start'').item.json.chat_id'           # Person der Plan-Aufgabe (nie LLM)
@@ -73,6 +73,7 @@ function Build-SetSavingsPlan {
         (New-HitlLine 'core.label.status'                "'finance.tpl.change'" -Kind tpl -If "$S.status" -Params @{
             from = (New-HitlValue -Kind enum -Value "$R.plan_status" -Enum 'finance.enum.status')
             to   = (New-HitlValue -Kind enum -Value "$S.status" -Enum 'finance.enum.status') })
+        (Get-FinanceNextDueLine 'finance.label.next_execution' "$Y.first_due" "$Y.first_due_amount" -Currency "$R.currency")   # nur wenn der Plan wieder laeuft
         (New-HitlLine 'finance.label.asset_class'        "'finance.tpl.asset_class_from_next'" -Kind tpl -Params @{ value = "$S.asset_class" } -If "$S.asset_class")
         (New-HitlLine 'finance.label.last_execution'     "$Y.last_execution" -Kind date -If "$S.valid_to")
         (New-HitlLine 'finance.label.new_note'           "$S.notes" -If "$S.notes")
@@ -100,6 +101,9 @@ function Build-SetSavingsPlan {
         ,@('savings_squeeze', "={{ `$('Set plan (atomic)').item.json.savings_squeeze }}", 'string')
         ,@('savings_funding', "={{ `$('Set plan (atomic)').item.json.savings_funding }}", 'string')
         ,@('last_execution', "={{ `$('Set plan (atomic)').item.json.last_execution || '' }}", 'string')
+        ,@('first_due', "={{ `$('Set plan (atomic)').item.json.first_due || '' }}", 'string')
+        ,@('first_due_amount', "={{ `$('Set plan (atomic)').item.json.first_due_amount }}", 'number')
+        ,@('later_planned', "={{ `$('Set plan (atomic)').item.json.later_planned || '' }}", 'string')
     )
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(440, -220) `
@@ -108,7 +112,7 @@ function Build-SetSavingsPlan {
 
     $stickyFn = Build-Sticky 'fn_set_savings_plan: Split vs. In-Place + Anlageklasse' @(1760, -240) `
         'Betrag/Kadenz = Validity-Split; Status/Notiz/Anlageklasse = In-Place' `
-        'new_amount ODER schedule_unit/schedule_interval (WS-B Stufe 2: Kadenz editierbar) -> Validity-Split: altes RP beendet (valid_to=Stichtag), neues RP ab Stichtag (nicht-genannte Betrags-/Kadenz-Felder aus der alten Zeile übernommen -> reine Kadenz-Änderung erhält den Betrag), plan.recurring_payment_id aktualisiert. Kadenzwechsel über den Depot-Kalender (fn_resolve_plan_schedule, wie beim Anlegen): Bank mit festen Monatstagen -> Tage statt 7-Tage-Abstand, Stichtag muss ein Kalendertag sein (sonst ok:false + nächster Tag); depot_execution_days korrigiert den Kalender am Depot; ein reiner Betrags-Split erbt die Tage. status paused/active -> IN-PLACE auf plan + kaskadierend auf RP. Nur notes -> IN-PLACE notes. Phase L WS-6: asset_class ($fromAI, Format-Verstoss -> {ok:false}) = IN-PLACE-Korrektur, orthogonal (kein Split); vererbt sich ab der nächsten Ausführung. fn lehnt new_amount<=0 und Stichtag<=valid_from ab ({ok:false}). Ändert der Write die laufende Rate (Split/Reaktivierung ab heute, Status-Wechsel), liest fn_savings_squeeze_fold monthly_cashflow_summary: Kontoveränderung nach dem Sparen < 0 -> Note in savings_squeeze (gelatcht 24 h, sonst leer; Split mit künftigem Stichtag oder reine Notiz-/Anlageklasse-Edits -> keine Note). An denselben Stellen liest fn_savings_funding_fold die Spar-Deckung des Abbuchungskontos (fn_account_funding, auch für künftige Stichtage): Kartenzeile "Danach ..." schon im Probelauf (künftiger Stichtag: nur Zustand + Datum) + bei einer Lücke die gelatchte Frage-Note savings_funding (Reaktivieren fragt, Pausieren berichtet nur). Bookkeeper relayed.' 250 720
+        'new_amount ODER schedule_unit/schedule_interval (WS-B Stufe 2: Kadenz editierbar) -> Validity-Split: altes RP beendet (valid_to=Stichtag), neues RP ab Stichtag (nicht-genannte Betrags-/Kadenz-Felder aus der alten Zeile übernommen -> reine Kadenz-Änderung erhält den Betrag), plan.recurring_payment_id aktualisiert. Kadenzwechsel über den Depot-Kalender (fn_resolve_plan_schedule, wie beim Anlegen): Bank mit festen Monatstagen -> Tage statt 7-Tage-Abstand, Stichtag muss ein Kalendertag sein (sonst ok:false + nächster Tag); depot_execution_days korrigiert den Kalender am Depot; ein reiner Betrags-Split erbt die Tage. status paused/active -> IN-PLACE auf plan + kaskadierend auf RP; active auf einem beendeten Plan -> neues Glied mit dem Betrag beim Schließen (fn_resume_owned_chain, gekündigte geplante Änderung entfällt). Nur notes -> IN-PLACE notes. Phase L WS-6: asset_class ($fromAI, Format-Verstoss -> {ok:false}) = IN-PLACE-Korrektur, orthogonal (kein Split); vererbt sich ab der nächsten Ausführung. fn lehnt new_amount<=0 und Stichtag<=valid_from ab ({ok:false}). Ändert der Write die laufende Rate (Split/Reaktivierung ab heute, Status-Wechsel), liest fn_savings_squeeze_fold monthly_cashflow_summary: Kontoveränderung nach dem Sparen < 0 -> Note in savings_squeeze (gelatcht 24 h, sonst leer; Split mit künftigem Stichtag oder reine Notiz-/Anlageklasse-Edits -> keine Note). An denselben Stellen liest fn_savings_funding_fold die Spar-Deckung des Abbuchungskontos (fn_account_funding, auch für künftige Stichtage): Kartenzeile "Danach ..." schon im Probelauf (künftiger Stichtag: nur Zustand + Datum) + bei einer Lücke die gelatchte Frage-Note savings_funding (Reaktivieren fragt, Pausieren berichtet nur). Bookkeeper relayed.' 250 720
 
     $stickyEnd = Build-Sticky 'Künftiges Ende (valid_to)' @(1100, -300) `
         'Ende an der Raten-Kette, Erinnerung kommt vom Bank-Ende-Cron' `

@@ -305,8 +305,9 @@ test('Dauerauftrag fortsetzen mit neuem Tag: ein Datum, nicht zwei', () => {
 
 // Karten der Aenderungs-Werkzeuge: Ausdruck des Knotens 'Build Approval Summary' im gebauten Workflow, Werte wie aus dem Probelauf
 // (Beweis der Felder: tests/db/finance/test_fn_change_owned_terms.sql)
-const toolCard = (tool, start, dry, current = {}, more = {}) => {
-  const wf = JSON.parse(fs.readFileSync(path.join(FIN, fs.readdirSync(FIN).find((f) => f.endsWith(`-agent.finance.${tool}.json`))), 'utf8'));
+const toolCard = (tool, start, dry, current = {}, more = {}, pkg = 'finance') => {
+  const dir = path.join(ROOT, 'packages', pkg, 'workflows');
+  const wf = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith(`-agent.${pkg}.${tool}.json`))), 'utf8'));
   const expr = wf.nodes.find((n) => n.name === 'Build Approval Summary').parameters.assignments.assignments[0].value.replace(/^=\{\{/, '').replace(/\}\}$/, '');
   const nodes = Object.assign({ Start: start, 'Dry run': { r: Object.assign({ ok: true, effective: {} }, dry) }, 'Read Current': current, 'Resolve Person': {}, 'Preview Rate': {}, 'Resolve Debit Account': {} }, more);
   return compose(new Function('$', `return (${expr});`)((name) => ({ item: { json: nodes[name] } }))).owner.parts.join('\n');
@@ -442,6 +443,35 @@ test('Betraege als Text: die Karte zeigt, was gespeichert wird', () => {
   const goal = toolCard('tool_book_savings_goal_transfer', { savings_goal_name: 'Rad', direction: 'deposit', amount: '1.500', to_amount: '1.655' },
     { amount: 1500, effective: { from_currency: 'EUR', to_currency: 'USD', from_account_label: 'Giro', to_account_label: 'Reisekonto', transaction_date: '2027-01-04', to_amount: 1655 } });
   assert.match(goal, /1\.500,00\s€/); assert.match(goal, /1\.655,00\s\$/);
+});
+
+test('Sparplan-Ausfuehrung: Kosten und Abweichung aus dem Probelauf, auch bei Zahlen als Text', () => {
+  const card = (variance) => toolCard('tool_book_savings_plan_execution', { savings_plan_name: 'Probe', shares: '2', price_per_share: '100', order_fee: '1' },
+    { total_cost: 201, variance }, {}, { 'Read Plan': { symbol: 'IUSQ', due_date: '2027-01-04', plan_amount: 200, currency: 'EUR' } });
+  assert.match(card(0.5), /201,00\s€/);
+  assert.doesNotMatch(card(0.5), /2\.001,00/);
+  assert.doesNotMatch(card(5), /Mehr als 5 %/);
+  assert.match(card(5.01), /Mehr als 5 %/);
+});
+
+test('Sparziel: „Einzahlungen stoppen“ steht nur auf der Karte, wenn die Datenbank es auch tut', () => {
+  const card = (stop_funders) => toolCard('tool_set_savings_goal', { goal_name: 'Rad', stop_funders, notes: 'x' }, {}, {}, { 'Resolve Goal': {}, 'Resolve Reserve': {}, 'Resolve Funding': {} });
+  const stop = texts('de')['finance.label.stop_funding'];
+  for (const v of ['true', true, 'Yes', '1']) assert.ok(card(v).includes(stop), String(v));
+  for (const v of ['false', false, 'no', '0', '']) assert.ok(!card(v).includes(stop), String(v));
+});
+
+test('Sparziel schliessen: Buchungen aus dem Probelauf, „behalten“ und „löschen“ je nach dem, was die fn tut', () => {
+  const card = (r) => toolCard('tool_close_savings_goal', { savings_goal_name: 'Rad' }, r, {}, { 'Read Goal': { tx_count: 0, target_amount: 500, current_amount: 0, goal_status: 'active' } });
+  assert.notEqual(card({ action: 'closed', tx_count: 3 }), card({ action: 'deleted', tx_count: 0 }));
+  assert.match(card({ action: 'closed', tx_count: 3 }), /: 3/);
+});
+
+test('Dokument im Nachlass-Ordner: Aufbewahrungsort und Hinweis zum Fundort stehen beide auf der Karte', () => {
+  const card = (start) => toolCard('tool_record_directive', Object.assign({ doc_type: 'will', doc_status: 'present' }, start), {}, {}, {}, 'estate');
+  assert.match(card({ storage_place_name: 'Tresor', location_note: 'rote Mappe' }), /Tresor · rote Mappe/);
+  assert.match(card({ storage_place_name: 'Tresor' }), /Tresor(?! ·)/);
+  assert.match(card({ location_note: 'rote Mappe' }), /(?<!· )rote Mappe/);
 });
 
 test('Beendeter Sparplan wieder aktiv: naechste Ausfuehrung und die entfallene Aenderung', () => {

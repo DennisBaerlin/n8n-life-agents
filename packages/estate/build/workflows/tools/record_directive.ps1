@@ -47,7 +47,7 @@ function Build-EstateRecordDirective {
         (New-HitlLine 'core.label.status'             "$S.doc_status" -Kind enum -Enum 'estate.enum.doc_status')
         (New-HitlLine 'estate.label.form'             "$S.form" -Kind enum -Enum 'estate.enum.doc_form' -OmitEmpty)
         (New-HitlLine 'estate.label.registry'         "($S.registry ? String($S.registry).toUpperCase() : null)" -OmitEmpty)
-        (New-HitlLine 'estate.label.storage_place'    "($S.storage_place_name || $S.location_note)" -OmitEmpty)
+        (New-HitlLine 'estate.label.storage_place'    "[$S.storage_place_name, $S.location_note].filter(Boolean).join(' · ')" -OmitEmpty)
         (New-HitlLine 'estate.label.authorized_person' "$S.authorized_person" -OmitEmpty)
         (New-HitlLine 'estate.label.notes'            "$S.notes" -OmitEmpty)
     )

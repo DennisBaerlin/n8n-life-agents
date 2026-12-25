@@ -31,7 +31,7 @@ function Build-BookSavingsPlanExecution {
     # Alles in der Waehrung des Verrechnungskontos (= Depot-Waehrung, fn_create_account erzwingt die Gleichheit); Read Plan liest sie mit.
     $S = "`$('Start').item.json"
     $P = "`$('Read Plan').item.json"
-    $cost = "($S.shares * $S.price_per_share + ($S.order_fee || 0))"
+    $D = "`$('Dry run').item.json.r"   # Kosten und Abweichung rechnet die fn (Eingaben kommen auch als Text an)
 
     # Read Plan bleibt neben dem Probelauf: er liefert die Kartenwerte.
     $wg = New-FnWriteGate -Fn 'finance.fn_book_savings_plan_execution' -DryPos @(440, 0) -WritePos @(1760, 0) `
@@ -53,8 +53,8 @@ function Build-BookSavingsPlanExecution {
         (New-HitlLine 'finance.label.shares_pieces' "$S.shares" -Kind number -Digits -1)
         (New-HitlLine 'finance.label.price'         "$S.price_per_share" -Kind money -Currency "$P.currency")
         (New-HitlLine 'finance.label.order_fee'     "($S.order_fee || 0)" -Kind money -Currency "$P.currency")
-        (New-HitlLine 'finance.label.actual_cost'   "(Math.round($cost * 100) / 100)" -Kind money -Currency "$P.currency")
-        (New-HitlNote -Key 'finance.note.deviation_target' -If "((Math.abs($cost - $P.plan_amount) / $P.plan_amount) > 0.05)")
+        (New-HitlLine 'finance.label.actual_cost'   "$D.total_cost" -Kind money -Currency "$P.currency")
+        (New-HitlNote -Key 'finance.note.deviation_target' -If "($D.variance > 5)")
     )
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `

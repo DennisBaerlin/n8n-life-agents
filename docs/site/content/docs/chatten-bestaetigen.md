@@ -24,7 +24,7 @@ Ich buche das, sobald du auf „Buchen“ tippst.
 Das bewirken die Knöpfe:
 
 - **✅ Anlegen, Ändern oder Buchen:** Der Knopf sagt, was passiert. Alles wird in einem einzigen, unteilbaren Schritt gespeichert (technisch: eine Datenbank-Transaktion): entweder alles oder nichts.
-- **✏️ Anpassen:** Es wird noch nichts gespeichert. Der Assistent fragt, was anders sein soll, und schickt dir eine neue Karte. Die übrigen Angaben bleiben, wie sie waren. Nur bei einem Eintrag aus dem Plan-Gespräch fragt er nicht, sondern lädt dich ein, die Änderung zu schreiben.
+- **✏️ Anpassen:** Es wird noch nichts gespeichert. Der Assistent fragt, was anders sein soll, und schickt dir eine neue Karte. Die übrigen Angaben bleiben, wie sie waren. Steht auf der neuen Karte dasselbe wie vorher, sagt sie das dazu („Unverändert: …“). Dann ist deine Änderung nicht angekommen: Tippe noch einmal auf „Anpassen“ und schreib sie anders. Nur bei einem Eintrag aus dem Plan-Gespräch fragt er nicht, sondern lädt dich ein, die Änderung zu schreiben.
 - **❌ Abbrechen:** Es wird nichts gespeichert.
 - **Als Text zeigen:** Du bekommst dieselbe Karte als Text mit denselben Knöpfen. Entschieden ist damit noch nichts.
 

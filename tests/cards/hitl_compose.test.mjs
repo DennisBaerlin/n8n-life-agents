@@ -18,8 +18,8 @@ const delivered = (lang, owner) => {
   return Object.fromEntries(Object.entries(t).map(([k, v]) => [k, !String(v).includes('{owner}') ? v : owner ? v.replaceAll('{owner}', owner) : t[k + '.fallback']]));
 };
 const bundle = (lang, locale, extra, owner = 'Erika') => Object.assign({ lang, locale, t: delivered(lang, owner) }, extra || {});
-const compose = (summary, member) => {
-  const nodes = { Start: { summary }, 'Render texts': { r: { owner: bundle('de', 'de-DE'), member: member || null, languages: { de: 'Deutsch' }, today: '2026-12-02' } } };
+const compose = (summary, member, unchanged) => {
+  const nodes = { Start: { summary }, 'Unchanged check': unchanged, 'Render texts': { r: { owner: bundle('de', 'de-DE'), member: member || null, languages: { de: 'Deutsch' }, today: '2026-12-02' } } };
   return new Function('$', code)((name) => ({ first: () => ({ json: nodes[name] }) })).json;
 };
 const sum = (kind, extra) => Object.assign({ title: 'zz.hitl.title', card_kind: kind, lines: [{ label: 'core.label.name', kind: 'text', value: 'Girokonto Lindenbank' }, { label: 'zz.label.a', kind: 'text', value: 'x' }] }, extra || {});
@@ -301,4 +301,20 @@ test('Dauerauftrag fortsetzen mit neuem Tag: ein Datum, nicht zwei', () => {
   const c = setCard({ status: 'active', schedule_day_of_month: 12 }, { status_before: 'ended', status_after: 'active', resumed: true, first_due: '2027-02-12' });
   assert.match(c, /Nächste Zahlung/);
   assert.ok(!/Gilt ab/.test(c), c);
+});
+
+test('Gleiche Karte nach Anpassen: Hinweis unter dem Bild und im Text, nur fuer den Fragenden', () => {
+  const hint = 'Unverändert: Hier steht dasselbe wie vor dem Anpassen.';
+  const r = compose(sum('book'), bundle('de', 'de-DE', { name: 'Lena' }), { r: { unchanged: false, hint: true } });
+  for (const c of [r.owner, r.member, r.member_co]) {
+    assert.ok(c.caption.startsWith(hint + ' '), c.caption);
+    assert.ok(c.parts.at(-1).includes(hint));
+  }
+  for (const c of [r.co, r.info]) assert.ok(!(c.caption + c.parts.join('')).includes('Unverändert'));
+  assert.ok(compose('HITL probe', null, { r: { hint: true } }).owner.parts[0].includes(hint));
+  // ohne Treffer, bei gescheiterter Abfrage oder ohne Knoten-Ausgabe bleibt die Karte wie immer
+  for (const u of [{ r: { unchanged: false, hint: false } }, { error: 'x' }, undefined]) {
+    assert.deepEqual(compose(sum('book'), null, u).owner, compose(sum('book'), null, { r: {} }).owner);
+    assert.ok(!compose(sum('book'), null, u).owner.caption.includes('Unverändert'));
+  }
 });

@@ -57,15 +57,17 @@ function New-StatementGateChain {
     $offer['onError'] = 'continueRegularOutput'
 
     $summary = New-HitlSummary -Kind book -Pos @(($X + 440), 0) -Title $Title `
+        -AdjustKey "$P.fingerprint" `
         -TitleParams @{ account = "$P.account_label" } -LinesExpr "($P.card_lines || [])"
     $reqApproval = Build-CallWorkflow 'Request Approval' @(($X + 660), 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').first().json.chat_id }}" })
     $ifApproved = Build-If 'Approved?' @(($X + 880), 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
+    # adjust_key = Fingerabdruck der Vorschau: Ein neu gelesenes Foto schreibt Namen anders, die Lage bleibt dieselbe.
     # Anpassen: der Agent sieht die Karte nicht -> erkannte Zahlungen als Daten (Namen fuer payment_corrections). Ein Export ohne
     # gedruckten Stand verlangt ihn in jeder neuen Nachricht (closing_balance_required): gleich in derselben Frage erbitten.
     $askBalance = if ($StmtParams.Contains('source')) { ' If proposal has a closing_balance, ask in the same question also for the current balance as the bank app shows it now, because every new message must state it again.' } else { '' }
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(($X + 1100), 200) $CancelAction -AdjustAskMore $askBalance -Extra @(
-        ,@('recognised_payments', "={{ `$json.outcome === 'adjust' ? ($P.matched || []).filter(m => m.kind === 'recurring').map(m => ({ name: m.name, amount: m.amount, payment_date: m.line_date })) : [] }}", 'array')
+        ,@('recognised_payments', "={{ (`$json.outcome === 'adjust' || `$json.unchanged === true) ? ($P.matched || []).filter(m => m.kind === 'recurring').map(m => ({ name: m.name, amount: m.amount, payment_date: m.line_date })) : [] }}", 'array')
     )
 
     $applyParams = [ordered]@{}

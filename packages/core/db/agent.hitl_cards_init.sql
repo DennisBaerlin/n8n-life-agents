@@ -7,7 +7,7 @@
 -- Lebenslauf: open (gesendet) -> decided (Tipp vermerkt) -> closed (Gate hat die Wahl gelesen) | expired (ohne Wahl geschlossen).
 -- Bei uns anders als agent.hitl_pending: jene ist eine fail-open-Sperre je Chat mit Upsert auf (chat_id, execution_id) und
 --   faellt nach der Antwort weg; Stufe 2 der Vier-Augen-Pruefung wuerde dort Stufe 1 ersetzen. Beide laufen nebeneinander.
--- Der Inhalt (Bild, Zeile, Texte, Knoepfe, Nachrichten) faellt beim Schliessen weg; es bleiben Empfaenger, Stufe, Wahl, Weck-Adresse und Zeitpunkte.
+-- Der Inhalt (Bild, Zeile, Texte, Knoepfe, Nachrichten) faellt beim Schliessen weg; es bleiben Empfaenger, Stufe, Wahl, Schluessel, Weck-Adresse und Zeitpunkte.
 -- Fluechtig, nicht in der Sicherung: alte Zeilen raeumt agent.fn_open_hitl_card (Frist cards.confirm_keep_days).
 --   core_ro sieht die Tabelle nicht (util_create_core_ro.sql).
 -- Tests: tests/db/core/test_fn_hitl_card.sql
@@ -45,5 +45,9 @@ CREATE TABLE IF NOT EXISTS agent.hitl_cards (
         WHEN 'co' THEN choices @> ARRAY['a', 'd'] AND NOT choices @> ARRAY['e'] ELSE choices @> ARRAY['a', 'd'] END),
     CONSTRAINT hitl_cards_resume_url CHECK ((stage = 'info') = (resume_url IS NULL))
 );
+-- Gleiche Karte nach Anpassen (agent.fn_claim_hitl_unchanged): Schluessel des Summary (agent.fn_hitl_adjust_key; Karten von vor dieser Spalte
+-- haben keinen und treffen nie) und wann das Modell statt der gleichen Karte einen zweiten Versuch bekam.
+ALTER TABLE agent.hitl_cards ADD COLUMN IF NOT EXISTS summary_key text;
+ALTER TABLE agent.hitl_cards ADD COLUMN IF NOT EXISTS unchanged_at timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS hitl_cards_one_per_stage ON agent.hitl_cards (execution_id, stage);
 CREATE INDEX IF NOT EXISTS hitl_cards_expires_idx ON agent.hitl_cards (expires_at);

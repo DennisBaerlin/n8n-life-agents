@@ -69,3 +69,25 @@ test('Ablauf, Owner, Zustellfehler, Wiederholung bleiben unterscheidbar; kein Vo
   assert.match(run(plain, { repeat_blocked: true }).message, /no new card was sent/);
   assert.equal(run(plain, { outcome: 'expired' }).proposal, '');
 });
+
+test('Gleiche Karte nach Anpassen: zweiter Versuch mit der Aenderung, sonst eine Frage', () => {
+  const m = run(plain, { approved: false, unchanged: true }).message;
+  assert.match(m, /no new card was sent/i);
+  assert.match(m, /change .* is missing/);
+  assert.match(m, /call this tool again now with that change/);
+  assert.match(m, /one short question/);
+  assert.ok(!/in this turn|cancel/.test(m));
+  // Notiz bei offener Karte, dann Anpassen, dann derselbe Aufruf: die Wiederhol-Sperre nennt die fehlende Aenderung.
+  assert.match(run(plain, { repeat_blocked: true }).message, /change .* is missing.*one short question/s);
+});
+
+test('Monats-Check: erkannte Zahlungen auch beim zweiten Versuch', () => {
+  for (const name of ['agent.finance.tool_reconcile_bank_statement', 'agent.finance.tool_import_bank_export']) {
+    const extra = load('finance', name).recognised_payments;
+    const $ = () => ({ item: { json: { r: { matched: [{ kind: 'recurring', name: 'Fitness', amount: -80, line_date: '2026-11-03' }] } } } });
+    const ev = (gate) => new Function('$', '$json', 'return (' + extra.replace(/^=\{\{/, '').replace(/\}\}\s*$/, '') + ');')($, gate);
+    assert.equal(ev({ outcome: 'adjust' }).length, 1);
+    assert.equal(ev({ unchanged: true }).length, 1);
+    assert.equal(ev({ outcome: 'declined' }).length, 0);
+  }
+});

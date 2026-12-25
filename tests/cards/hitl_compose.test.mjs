@@ -304,7 +304,7 @@ test('Dauerauftrag fortsetzen mit neuem Tag: ein Datum, nicht zwei', () => {
 });
 
 test('Gleiche Karte nach Anpassen: Hinweis unter dem Bild und im Text, nur fuer den Fragenden', () => {
-  const hint = 'Unverändert: Hier steht dasselbe wie vor dem Anpassen.';
+  const hint = 'Unverändert: Gespeichert würde dasselbe wie vor dem Anpassen.';
   const r = compose(sum('book'), bundle('de', 'de-DE', { name: 'Lena' }), { r: { unchanged: false, hint: true } });
   for (const c of [r.owner, r.member, r.member_co]) {
     assert.ok(c.caption.startsWith(hint + ' '), c.caption);

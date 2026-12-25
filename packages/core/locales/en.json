@@ -585,7 +585,7 @@
   "core.hitl.caption_request": "{name} is asking for your permission: {action} {line}",
   "core.hitl.caption_info": "{name} confirmed this: {action} You do not need to do anything.",
   "core.hitl.caption_part": "The card continues in the next image.",
-  "core.hitl.note_unchanged": "Unchanged: this shows the same as before you tapped Adjust.",
+  "core.hitl.note_unchanged": "Unchanged: this would save the same as before you tapped Adjust.",
   "core.hitl.member_requests": "Request from {name}",
   "core.hitl.member_confirmed": "{name} confirmed:",
   "core.hitl.part": "Part {n}/{total}",

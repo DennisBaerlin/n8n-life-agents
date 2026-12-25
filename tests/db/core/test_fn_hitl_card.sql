@@ -187,7 +187,9 @@ BEGIN
       (1, '900311', v_s, 'e'), (2, '900312', v_k, 'e'), (3, '900313', v_s, 'a'), (4, '900314', v_s, 'd'), (5, '900315', v_s, NULL),
       (6, '900316', v_k, 'e'), (7, '900316', v_s || '{"title":"core.hitl.y"}', 'a'),
       (8, '900317', v_s, 'e'), (9, '900317', v_s, 'a'), (10, '900318', v_s || '{"repeat_key":"plan:x"}', 'e'),
-      (11, '900319', v_k, 'e'), (12, 'test_unchanged', v_s, 'e'), (13, '900320', NULL, 'e')) x(n, chat, s, ch) ORDER BY n LOOP
+      (11, '900319', v_k, 'e'), (12, 'test_unchanged', v_s, 'e'), (13, '900320', NULL, 'e'), (14, '900321', v_k, 'e'),
+      (15, '900322', v_s, 'e'), (16, '900322', v_s || '{"lines":[{"value":"90"}]}', 'a'),
+      (17, '900323', v_s, 'e'), (18, '900323', v_s || '{"title":"core.hitl.y"}', 'a')) x(n, chat, s, ch) ORDER BY n LOOP
     t2 := agent.fn_open_hitl_card(v_base || jsonb_build_object('execution_id', 'hu' || v_c.n, 'origin_chat_id', v_c.chat, 'summary', v_c.s))->>'token';
     UPDATE agent.hitl_cards SET created_at = now() - interval '1 hour' + v_c.n * interval '1 minute', choice = v_c.ch,
            status = CASE WHEN v_c.ch IS NULL THEN 'expired' ELSE 'closed' END WHERE token = t2;
@@ -199,7 +201,10 @@ BEGIN
       ('geaenderte Karte',                      '900311', v_s || '{"lines":[{"value":"90"}]}', false, false),
       ('adjust_key: erst zurueck, trotz anderem Text', '900312', v_k || '{"lines":[{"value":"anders gelesen"}]}', true, false),
       ('adjust_key: danach Hinweis',            '900312', v_k, false, true),
-      ('andere Lage',                           '900312', v_k || '{"adjust_key":"lage-2"}', false, false),
+      ('andere Lage und anderer Text',          '900312', v_k || '{"adjust_key":"lage-2","lines":[]}', false, false),
+      ('andere Lage, gleicher Text: erst zurueck', '900321', v_k || '{"adjust_key":"lage-2"}', true, false),
+      ('geaenderte Karte schon bestaetigt: neuer Vorgang', '900322', v_s, false, false),
+      ('nur eine fremde Karte bestaetigt',      '900323', v_s, false, true),
       ('nach Bestaetigen',                      '900313', v_s, false, false),
       ('nach Abbrechen',                        '900314', v_s, false, false),
       ('nach Ablauf',                           '900315', v_s, false, false),
@@ -215,7 +220,7 @@ BEGIN
     IF r IS DISTINCT FROM jsonb_build_object('unchanged', v_c.unchanged, 'hint', v_c.hint) THEN RAISE EXCEPTION 'FAIL unchanged [%: %]', v_c.name, r; END IF;
     v_i := v_i + 1;
   END LOOP;
-  IF v_i <> 17 THEN RAISE EXCEPTION 'FAIL unchanged [nur % Faelle gelaufen]', v_i; END IF;
+  IF v_i <> 20 THEN RAISE EXCEPTION 'FAIL unchanged [nur % Faelle gelaufen]', v_i; END IF;
   IF agent.fn_claim_hitl_unchanged('{}') IS DISTINCT FROM '{"unchanged":false,"hint":false}'::jsonb THEN RAISE EXCEPTION 'FAIL unchanged [leere Eingabe]'; END IF;
   RAISE NOTICE 'PASS unchanged [gleiche Karte nach Anpassen nie still, alle anderen Wege frei]';
 

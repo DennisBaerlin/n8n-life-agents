@@ -353,7 +353,7 @@ $suite['hk26'] = @('adjust_key: gleiche Lage geht einmal ohne Karte zurueck ans 
     if ($r.unchanged -ne $true -or $r.approved -ne $false) { "Rueckgabe unchanged='$($r.unchanged)' approved='$($r.approved)' (Status '$($e.status)')" }
     if (@(Get-Sent 'sendPhoto').Count + @(Get-Sent 'sendMessage').Count) { 'Karte trotz gleicher Lage' }
     Get-HintProblem 'hk26' (& $keyed 'eins' 'lage-1') $true
-    Get-HintProblem 'hk26' (& $keyed 'eins' 'lage-2') $false 'a'
+    Get-HintProblem 'hk26' (& $keyed 'zwei' 'lage-2') $false 'a'
 })
 $suite['hk27'] = @('Vergleich scheitert -> die Karte kommt wie immer, ohne Hinweis', {
     Get-HintProblem 'hk27' (New-Summary 'hk27') $false

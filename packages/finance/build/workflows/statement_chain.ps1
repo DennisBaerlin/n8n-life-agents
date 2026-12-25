@@ -56,13 +56,15 @@ function New-StatementGateChain {
         ([ordered]@{ prep = $P; chat_id = "String(`$('Start').first().json.chat_id || '')"; origin = $offerOrigin })
     $offer['onError'] = 'continueRegularOutput'
 
+    # adjust_key = was gebucht wuerde, aus Kennungen, Tagen und Betraegen: Ein neu gelesenes Foto schreibt Namen und Verwendungszweck anders
+    # (sie stecken auch im fingerprint), die Lage bleibt dieselbe. Hier wirkt alles, was der Nutzer nach Anpassen aendern kann.
+    $adjustKey = "[$P.account_id, $P.cut, $P.period_end, $P.drift, $P.closing_balance].concat(($P.matched || []).concat($P.already_booked || []).map(m => [m.kind, m.recurring_payment_id, m.due_date, m.amount, m.other_account_id].join(':')).sort()).join('|')"
     $summary = New-HitlSummary -Kind book -Pos @(($X + 440), 0) -Title $Title `
-        -AdjustKey "$P.fingerprint" `
+        -AdjustKey $adjustKey `
         -TitleParams @{ account = "$P.account_label" } -LinesExpr "($P.card_lines || [])"
     $reqApproval = Build-CallWorkflow 'Request Approval' @(($X + 660), 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').first().json.chat_id }}" })
     $ifApproved = Build-If 'Approved?' @(($X + 880), 0) "={{ `$json.approved }}" 'true' 'equals' 'boolean'
-    # adjust_key = Fingerabdruck der Vorschau: Ein neu gelesenes Foto schreibt Namen anders, die Lage bleibt dieselbe.
     # Anpassen: der Agent sieht die Karte nicht -> erkannte Zahlungen als Daten (Namen fuer payment_corrections). Ein Export ohne
     # gedruckten Stand verlangt ihn in jeder neuen Nachricht (closing_balance_required): gleich in derselben Frage erbitten.
     $askBalance = if ($StmtParams.Contains('source')) { ' If proposal has a closing_balance, ask in the same question also for the current balance as the bank app shows it now, because every new message must state it again.' } else { '' }

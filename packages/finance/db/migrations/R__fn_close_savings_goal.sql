@@ -31,7 +31,8 @@
 --     Soft-Close haengt an eine offene Risiko-Entscheidung (letzter Eintrag accept in savings_goal_risk_decisions) einen
 --     revoke an; Hard-DELETE nimmt die Eintraege per CASCADE mit.
 --   Eingabe jsonb: savings_goal_name, outcome (opt, Default 'cancelled'; anderer Wert -> {ok:false}), force (opt bool, Default false).
---   Rueckgabe: {ok:true, action:'deleted'|'closed', status, tx_count} | {ok:false, reason, current_amount} (Restreserve)
+--   Rueckgabe: {ok:true, action:'deleted'|'closed', status, tx_count, card_lines (lief die Rate noch: fn_bank_note_recorded
+--   'bank_stop', der Dauerauftrag bei der Bank steht weiter; sonst leer)} | {ok:false, reason, current_amount} (Restreserve)
 --   | {ok:false, code:'not_found'|'ambiguous', reason, candidates}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_close_savings_goal(p jsonb)
@@ -46,6 +47,7 @@ DECLARE
     v_tx_count  INT;
     v_current   NUMERIC;
     v_chain     INT[];
+    v_note      JSONB := '[]'::jsonb;
 BEGIN
     -- ein Tippfehler ("complete") galt sonst still als 'cancelled': Zuordnungen frei, Rate beendet
     IF lower(COALESCE(NULLIF(btrim(p->>'outcome'), ''), 'cancelled')) NOT IN ('completed', 'cancelled') THEN
@@ -93,21 +95,28 @@ BEGIN
     v_tx_count := v_tx_count + (SELECT COUNT(*) FROM finance.savings_goal_reserve_entries
                                 WHERE savings_goal_id = v_goal.id AND (kind <> 'manual' OR source_tx_id IS NOT NULL OR v_completed));
 
+    -- Rate beenden, auch vor dem Hard-DELETE: die Bank-Notiz liest die Kette (wie fn_close_savings_plan)
+    IF v_goal.recurring_payment_id IS NOT NULL THEN
+        IF EXISTS (SELECT 1 FROM finance.recurring_payments r WHERE r.id = ANY(v_chain) AND r.status = 'active'
+                      AND (r.valid_to IS NULL OR r.valid_to > GREATEST(CURRENT_DATE, r.valid_from))) THEN
+            PERFORM finance.fn_end_recurring_chain(v_goal.recurring_payment_id, CURRENT_DATE);
+            v_note := finance.fn_bank_note_recorded(v_goal.recurring_payment_id, 'bank_stop');
+        ELSE
+            PERFORM finance.fn_end_recurring_chain(v_goal.recurring_payment_id, CURRENT_DATE);
+        END IF;
+    END IF;
+
     IF v_tx_count = 0 THEN
         -- Hard-DELETE: erst Goal (Journal CASCADE; tags/plans SET NULL; FK goal->rp), dann alle Ketten-rps
         DELETE FROM finance.savings_goals WHERE id = v_goal.id;
         DELETE FROM finance.recurring_payments WHERE id = ANY(v_chain);
 
-        RETURN jsonb_build_object('ok', true, 'action', 'deleted', 'status', v_status::text, 'tx_count', 0);
+        RETURN jsonb_build_object('ok', true, 'action', 'deleted', 'status', v_status::text, 'tx_count', 0, 'card_lines', v_note);
     ELSE
-        -- Soft-Close: Ziel auf completed/cancelled + RP beenden
+        -- Soft-Close: Ziel auf completed/cancelled; die Rate ist oben schon beendet
         UPDATE finance.savings_goals
         SET status = v_status
         WHERE id = v_goal.id;
-
-        IF v_goal.recurring_payment_id IS NOT NULL THEN
-            PERFORM finance.fn_end_recurring_chain(v_goal.recurring_payment_id, CURRENT_DATE);
-        END IF;
 
         -- Abgebrochen: Zuordnungen freigeben, ihr Betrag bleibt je Buchung im Journal (Regel im Kopf).
         IF NOT v_completed THEN
@@ -128,7 +137,7 @@ BEGIN
             INSERT INTO finance.savings_goal_risk_decisions (savings_goal_id, event) VALUES (v_goal.id, 'revoke');
         END IF;
 
-        RETURN jsonb_build_object('ok', true, 'action', 'closed', 'status', v_status::text, 'tx_count', v_tx_count);
+        RETURN jsonb_build_object('ok', true, 'action', 'closed', 'status', v_status::text, 'tx_count', v_tx_count, 'card_lines', v_note);
     END IF;
 END;
 $$;

@@ -305,4 +305,26 @@ BEGIN
   RAISE NOTICE 'PASS close [13 " completed " -> completed]';
 END $$;
 
+-- ---------- Bank-Hinweis: endet eine laufende Rate mit dem Ziel, steht der Dauerauftrag bei der Bank noch ----------
+DO $$
+DECLARE T DATE := core.fn_today(); v_giro INT; v_pot INT; v_g INT; r JSONB; k TEXT; stop JSONB := '[{"kind":"note","value":"finance.note.bank_stop_standing_order_generic"}]';
+BEGIN
+  v_giro := (finance.fn_create_account('{"name":"__csgb_giro__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  v_pot  := (finance.fn_create_account('{"name":"__csgb_pot__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  -- B1 nichts gebucht (geloescht), B2 gebucht (abgebrochen), B3 erledigt, B4 Beitraege schon gestoppt, B5 Ziel ohne Rate
+  FOREACH k IN ARRAY ARRAY['B1','B2','B3','B4','B5'] LOOP
+    r := finance.fn_create_savings_goal(jsonb_build_object('name','__csgb_'||k||'__','target_amount',1500,'target_date',T + 300,'account_id',v_giro,'reserve_account_id',v_pot));
+    v_g := (r->>'goal_id')::int;
+    IF k <> 'B1' THEN PERFORM finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',v_g,'direction','deposit','from_account_id',v_giro,'to_account_id',v_pot,'amount',150)); END IF;
+    IF k = 'B4' THEN PERFORM finance.fn_set_savings_goal(jsonb_build_object('goal_id',v_g,'stop_funders',true)); END IF;
+    IF k = 'B5' THEN UPDATE finance.savings_goals SET recurring_payment_id = NULL WHERE id = v_g; END IF;
+    r := finance.fn_close_savings_goal(jsonb_build_object('savings_goal_name','__csgb_'||k||'__','outcome',CASE k WHEN 'B3' THEN 'completed' ELSE 'cancelled' END,'force',k = 'B3'));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'action' IS DISTINCT FROM (CASE k WHEN 'B1' THEN 'deleted' ELSE 'closed' END)
+       OR jsonb_typeof(r->'card_lines') IS DISTINCT FROM 'array' OR (r->'card_lines' @> stop) IS DISTINCT FROM (k IN ('B1','B2','B3')) THEN
+      RAISE EXCEPTION 'FAIL close_savings_goal [% Bank-Hinweis]: %', k, r; END IF;
+    IF k IN ('B4','B5') AND jsonb_array_length(r->'card_lines') <> 0 THEN RAISE EXCEPTION 'FAIL close_savings_goal [% ohne Hinweis]: %', k, r; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS close_savings_goal [B1-B5 Dauerauftrag bei der Bank]';
+END $$;
+
 ROLLBACK;

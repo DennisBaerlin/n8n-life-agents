@@ -13,8 +13,9 @@
 --   Einstand und Kaufdaten bleiben; ein Rundungsrest zur Dateisumme landet auf dem letzten Kauf (note split, Zeilen tragen splits).
 --   Nur bei genau einem ueblichen Verhaeltnis und vollstaendig bekanntem Bestand davor, sonst Frage.
 --   Jede andere Zeile mit Stueckzahl ausser CASH (Dividenden tragen dort Stueck): open_item shares_unclear, eine je Position, sie
---   bleibt draussen (excluded); hebt sich ein Tag auf, nur note zero_sum. Die Felder row_date/row_shares heissen absichtlich nicht
---   date/shares: die starten im Werkzeug den Kursabruf. Eine unklare Fusion fragt schon selbst nach der Position.
+--   bleibt draussen (excluded); hebt sich ein Tag auf, nur note zero_sum; ist die Position laengst geschlossen (alle Stueck-Zeilen
+--   bekannt, Summe 0), nur note closed. Bei Split und Rueckzahlung gilt Stueckzahl 0 wie eine leere Zelle.
+--   Die Felder row_date/row_shares heissen absichtlich nicht date/shares: die starten im Werkzeug den Kursabruf. Eine unklare Fusion fragt schon selbst nach der Position.
 --   SPIN_OFF, FREE_RECEIPT: open_item, mit Antwort {amount} ein Kauf (origin estimated), mit {skip} weg.
 --   CASH/MERGER und CASH/IPO_SUBSCRIPTION aendern keinen Bestand (nur note): das Geld steckt im Kontostand.
 --   RUECKGABE: {rows:[Zeile || {origin, merged_from?}], open_items:[{key, type, date, isin, symbol, name, shares}],
@@ -44,6 +45,7 @@ DECLARE
     v_pos   TEXT;
     v_unk   JSONB := '[]'::jsonb;   -- Stueck-Zeilen, die kein Zweig sicher kennt
     v_wait  JSONB := '[]'::jsonb;   -- offene (skip false) und weggelassene Einstands-Fragen je Position und Tag
+    v_closed JSONB;                 -- laengst geschlossene Positionen: alle Stueck-Zeilen bekannt, Summe 0
     v_add   NUMERIC;
     v_name  TEXT;
 BEGIN
@@ -79,7 +81,8 @@ BEGIN
                 v_rows := v_rows || jsonb_build_array(v_r || '{"kind":"sell","origin":"export","gross":0,"fee":0,"reason":null}'::jsonb);
                 v_notes := v_notes || jsonb_build_object('type', 'redeemed', 'isin', v_r->>'isin', 'name', v_r->>'name', 'date', v_r->>'date');
             ELSE
-                v_unk := v_unk || jsonb_build_array(v_r);
+                -- Stueckzahl 0 ist hier keine Angabe, sondern fehlt: sonst gaelte der Tag als aufgehoben
+                v_unk := v_unk || jsonb_build_array(v_r || jsonb_build_object('shares_signed', NULLIF((v_r->>'shares_signed')::numeric, 0)));
             END IF;
         ELSIF v_r->>'category' IS DISTINCT FROM 'CASH' AND (v_r->>'shares_signed')::numeric <> 0 THEN
             v_unk := v_unk || jsonb_build_array(v_r);
@@ -152,7 +155,8 @@ BEGIN
                 WHERE abs(v_held + v_add - v_held * k / m) <= 0.000001;
             END IF;
             IF v_ratio IS NULL THEN
-                v_unk := v_unk || v_m.evs;
+                v_unk := v_unk || (SELECT jsonb_agg(e || jsonb_build_object('shares_signed', NULLIF((e->>'shares_signed')::numeric, 0)) ORDER BY o)
+                                   FROM jsonb_array_elements(v_m.evs) WITH ORDINALITY AS t(e, o));
                 CONTINUE;
             END IF;
             SELECT jsonb_agg(CASE WHEN COALESCE(x->>'isin', 'sym:' || upper(x->>'symbol')) = v_m.pos AND (x->>'date')::date < v_m.d
@@ -215,6 +219,35 @@ BEGIN
                       to_jsonb((v_rows->v_last->>'shares')::numeric + round((v_new->>'shares_signed')::numeric, 8) - v_net));
         v_notes := v_notes || jsonb_build_object('type', 'merger', 'from_isin', v_old->>'isin', 'to_isin', v_new->>'isin',
                                                  'date', v_m.d, 'name', v_new->>'name');
+        -- die Datei bestaetigt den Bestand der alten Kennung: ihre unbekannten Zeilen bis hierher sind damit erledigt
+        SELECT COALESCE(jsonb_agg(u ORDER BY o), '[]'::jsonb) INTO v_unk FROM jsonb_array_elements(v_unk) WITH ORDINALITY AS t(u, o)
+        WHERE NOT (u->>'isin' IS NOT DISTINCT FROM v_old->>'isin' AND (u->>'date')::date <= v_m.d);
+    END LOOP;
+
+    -- Kapitalmassnahmen ohne Stueckzahl bewegen keinen Bestand (note no_share_change); Fusionen klaert ihr eigener Zweig
+    SELECT COALESCE(jsonb_agg(to_jsonb(z.pos)), '[]'::jsonb) INTO v_closed
+    FROM (SELECT COALESCE(e->>'isin', 'sym:' || upper(e->>'symbol')) AS pos
+          FROM jsonb_array_elements(COALESCE(p_rows, '[]'::jsonb)) e
+          WHERE (e->>'date')::date <= p_cut AND e->>'category' IS DISTINCT FROM 'CASH' AND COALESCE(e->>'isin', e->>'symbol') IS NOT NULL
+            AND NOT (e->>'category' IS NOT DISTINCT FROM 'CORPORATE_ACTION' AND COALESCE((e->>'shares_signed')::numeric, 0) = 0
+                     AND COALESCE(e->>'type', '') NOT IN ('SPLIT', 'MERGER', 'REDEMPTION', 'FINAL_MATURITY', 'WARRANT_EXERCISE'))
+          GROUP BY 1
+          HAVING bool_and(COALESCE((e->>'shares_signed')::numeric, 0) <> 0)
+             AND NOT bool_or(e->>'category' IS NOT DISTINCT FROM 'CORPORATE_ACTION' AND e->>'type' IS NOT DISTINCT FROM 'MERGER')
+             AND round(sum(CASE WHEN e->>'category' = 'TRADING' AND e->>'type' = 'BUY' THEN abs((e->>'shares_signed')::numeric)
+                                WHEN e->>'category' = 'TRADING' AND e->>'type' = 'SELL' THEN -abs((e->>'shares_signed')::numeric)
+                                ELSE (e->>'shares_signed')::numeric END), 8) = 0) z;
+    -- davon nur, was sonst eine Frage ausloeste: draussen, ohne Frage und ohne left_out (es gibt nichts nachzutragen)
+    FOR v_m IN
+        SELECT z.pos, min(z.isin) AS isin, min(z.name) AS name
+        FROM (SELECT COALESCE(i->>'isin', 'sym:' || upper(i->>'symbol')) AS pos, i->>'isin' AS isin, i->>'name' AS name
+              FROM jsonb_array_elements(v_unk || v_open) i) z
+        WHERE v_closed ? z.pos GROUP BY 1 ORDER BY 1
+    LOOP
+        v_excl := v_excl || to_jsonb(v_m.pos);
+        v_notes := v_notes || jsonb_build_object('type', 'closed', 'isin', v_m.isin, 'name', v_m.name);
+        SELECT COALESCE(jsonb_agg(o ORDER BY i), '[]'::jsonb) INTO v_open FROM jsonb_array_elements(v_open) WITH ORDINALITY AS t(o, i)
+        WHERE COALESCE(o->>'isin', 'sym:' || upper(o->>'symbol'), '') <> v_m.pos;
     END LOOP;
 
     -- je Position eine Frage zur ersten Zeile, deren Tag sich nicht aufhebt

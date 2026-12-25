@@ -5,6 +5,7 @@
 --   question_key: current_balance (answer = Stand) | confirm_account (yes|no) | Schluessel eines offenen Punkts:
 --   answer skip, accept (uebernimmt item.suggested_amount), total|per_share (nach Rueckfrage) oder amount, die Lesart klaert
 --   fn_resolve_cost_basis (item.ref_price). Einstand 0 gibt es nicht.
+--   Punkt mit row_date (Stueckzahl von vor einem Split): nur answer total mit dem Gesamtbetrag.
 --   Nicht aus der Datei ableitbare Punkte (mixed_currency, position_incomplete, merger_unclear, shares_unclear) kennen nur skip.
 --   user_message (opt; Auftrag des Werkzeugs): Stand und Einstand gelten nur, wenn sie in der aktuellen Nachricht stehen
 --   (finance.fn_unstated_value -> {ok:false, code:'balance_not_stated'}; Stand eines anderen Tags -> code date_not_stated,
@@ -85,6 +86,11 @@ BEGIN
             END IF;
             IF v_amount IS NULL OR v_amount <= 0 THEN
                 RETURN jsonb_build_object('ok', false, 'reason', 'A cost above 0 is needed, or leave the position out (answer skip).');
+            END IF;
+            -- ein Preis je Stueck von heute gehoert zur Stueckzahl nach dem Split
+            IF v_item ? 'row_date' AND v_answer <> 'total' THEN
+                RETURN jsonb_build_object('ok', false, 'reason', 'The number of units is counted before a later stock split, so only the total cost of all these units '
+                    || 'on that day is accepted, never a price per unit. If the user named such a total, call again with answer total; otherwise ask for the total or leave it out (answer skip).');
             END IF;
             IF v_answer = 'per_share' THEN
                 v_val := jsonb_build_object('amount', round(v_amount * (v_item->>'shares')::numeric, 2));

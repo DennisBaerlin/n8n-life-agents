@@ -86,6 +86,9 @@ BEGIN
     PERFORM pg_temp.t(200, '1', '30'), pg_temp.ca(100, 'SPLIT', '');
     PERFORM pg_temp.eq('B6 ohne Stueckzahl', pg_temp.run(a), 'keine | shares_unclear:SPLIT');
 
+    PERFORM pg_temp.t(200, '1', '30'), pg_temp.ca(100, 'SPLIT', '0');
+    PERFORM pg_temp.eq('B7 Stueckzahl 0 wie leer', pg_temp.run(a), 'keine | shares_unclear:SPLIT');
+
     -- ---------- Vor-Zeile offen, weggelassen oder beantwortet ----------
     FOREACH k IN ARRAY ARRAY['offen', 'skip', 'amount'] LOOP
         PERFORM pg_temp.t(200, '1', '500'), pg_temp.z(150, 'DELIVERY', 'FREE_RECEIPT', 'STOCK', 'Gratis A', 'DE00TESTAAA1', '1', ''), pg_temp.ca(100, 'SPLIT', '18');
@@ -126,12 +129,15 @@ BEGIN
     PERFORM pg_temp.t(200, '100', '98'), pg_temp.ca(100, 'REDEMPTION', '');
     PERFORM pg_temp.eq('D5 ohne Stueckzahl', pg_temp.run(a), 'keine | shares_unclear:REDEMPTION');
 
+    PERFORM pg_temp.t(200, '100', '98'), pg_temp.ca(100, 'FINAL_MATURITY', '0');
+    PERFORM pg_temp.eq('D6 Stueckzahl 0 wie leer', pg_temp.run(a), 'keine | shares_unclear:FINAL_MATURITY');
+
     -- ---------- Auffangregel ----------
-    PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(100, 'WRITE_OFF', '-10'), pg_temp.t(200, '2', '20', 'DE00TESTBBB1');
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(100, 'WRITE_OFF', '-4'), pg_temp.t(200, '2', '20', 'DE00TESTBBB1');
     PERFORM pg_temp.eq('E1 unbekannte Art, andere Position bleibt', pg_temp.run(a), 'BBB1=2/20 | shares_unclear:WRITE_OFF');
-    PERFORM pg_temp.t(200, '10', '50'), pg_temp.z(100, 'TRADING', 'SELL', 'STOCK', 'A', 'DE00TESTAAA1', '-10', '');
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.z(100, 'TRADING', 'SELL', 'STOCK', 'A', 'DE00TESTAAA1', '-4', '');
     PERFORM pg_temp.eq('E2 Verkauf ohne Betrag', pg_temp.run(a), 'keine | shares_unclear:SELL');
-    PERFORM pg_temp.z(200, 'TRADING', 'BUY', 'CRYPTO', 'Muenze', 'XTEST', '2', '-10'), pg_temp.z(100, 'DELIVERY', 'TRANSFER_OUT', 'CRYPTO', 'Muenze', 'XTEST', '-2', '');
+    PERFORM pg_temp.z(200, 'TRADING', 'BUY', 'CRYPTO', 'Muenze', 'XTEST', '2', '-10'), pg_temp.z(100, 'DELIVERY', 'TRANSFER_OUT', 'CRYPTO', 'Muenze', 'XTEST', '-1', '');
     PERFORM pg_temp.eq('E3 Muenze ohne ISIN', pg_temp.run(a), 'keine | shares_unclear:TRANSFER_OUT');
     PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(100, 'WRITE_OFF', '-1'), pg_temp.ca(90, 'WRITE_OFF', '-1');
     PERFORM pg_temp.eq('E4 eine Frage je Position', pg_temp.run(a), 'keine | shares_unclear:WRITE_OFF');
@@ -145,10 +151,40 @@ BEGIN
     PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(100, 'MERGER', '-1', '');
     PERFORM pg_temp.eq('E8 Fusion ohne Kennung', pg_temp.run(a), 'AAA1=10/50 | merger_unclear');
 
+    -- ---------- laengst geschlossen: alle Stueck-Zeilen bekannt, Summe 0 -> nur Note ----------
+    PERFORM pg_temp.t(200, '100', '98'), pg_temp.ca(100, 'WRITE_OFF', '-100'), pg_temp.z(90, 'CASH', 'DIVIDEND', 'STOCK', 'A', 'DE00TESTAAA1', '100', '2');
+    v := finance.fn_setup_positions(finance.fn_bank_export_normalize(pg_temp.tab())->'rows', '{}', a, core.fn_today());
+    IF (SELECT count(*) FROM jsonb_array_elements(v->'notes') n WHERE n->>'type' = 'closed' AND n->>'isin' = 'DE00TESTAAA1') <> 1 THEN RAISE EXCEPTION 'FAIL [K0 Note]: %', v; END IF;
+    PERFORM pg_temp.eq('K1 ausgebucht', pg_temp.run(a), 'keine | -');
+    PERFORM pg_temp.t(200, '1', '30'), pg_temp.ca(100, 'SPLIT', '18'), pg_temp.t(50, '-19', '90');
+    PERFORM pg_temp.eq('K2 unsicherer Split, danach alles verkauft', pg_temp.run(a), 'keine | -');
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.z(100, 'TRADING', 'SELL', 'STOCK', 'A', 'DE00TESTAAA1', '-10', '');
+    PERFORM pg_temp.eq('K3 Verkauf ohne Betrag', pg_temp.run(a), 'keine | -');
+    PERFORM pg_temp.z(200, 'TRADING', 'BUY', 'CRYPTO', 'Muenze', 'XTEST', '2', '-10'), pg_temp.z(100, 'DELIVERY', 'TRANSFER_OUT', 'CRYPTO', 'Muenze', 'XTEST', '-2', '');
+    PERFORM pg_temp.eq('K4 Muenze ohne ISIN', pg_temp.run(a), 'keine | -');
+    PERFORM pg_temp.t(200, '1', '50'), pg_temp.z(150, 'DELIVERY', 'FREE_RECEIPT', 'STOCK', 'Gratis A', 'DE00TESTAAA1', '1', ''), pg_temp.t(50, '-2', '90');
+    PERFORM pg_temp.eq('K5 Gratis-Aktie laengst verkauft: keine Einstands-Frage', pg_temp.run(a), 'keine | -');
+    PERFORM pg_temp.t(200 - i, '0.1234567849', '1') FROM generate_series(1, 40) i;
+    PERFORM pg_temp.ca(100, 'WRITE_OFF', '-4.938271396');
+    PERFORM pg_temp.eq('K6 Bruchstuecke', pg_temp.run(a), 'keine | -');
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(150, 'OPTIONAL_DIVIDEND', ''), pg_temp.ca(100, 'WRITE_OFF', '-10');
+    PERFORM pg_temp.eq('K7 Kapitalmassnahme ohne Stueck stoert nicht', pg_temp.run(a), 'keine | -');
+    -- nicht geschlossen: Rueckkauf, Stueckzahl fehlt oder 0, Verkauf erst nach dem Stichtag, Fusion
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(100, 'WRITE_OFF', '-10'), pg_temp.t(50, '3', '20');
+    PERFORM pg_temp.eq('K8 danach neu gekauft', pg_temp.run(a), 'keine | shares_unclear:WRITE_OFF');
+    FOREACH k IN ARRAY ARRAY['', '0'] LOOP
+        PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(150, 'SPLIT', k), pg_temp.t(100, '-10', '60');
+        PERFORM pg_temp.eq('K9 Split mit Stueckzahl "' || k || '"', pg_temp.run(a), 'keine | shares_unclear:SPLIT');
+    END LOOP;
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(100, 'WRITE_OFF', '-4'), pg_temp.t(-1, '-6', '50');
+    PERFORM pg_temp.eq('K10 Verkauf nach dem Stichtag', pg_temp.run(a), 'keine | shares_unclear:WRITE_OFF');
+    PERFORM pg_temp.t(200, '2', '100'), pg_temp.ca(150, 'MERGER', '-2'), pg_temp.ca(150, 'MERGER', '4', 'DE00TESTNEW1'), pg_temp.ca(100, 'WRITE_OFF', '-4', 'DE00TESTNEW1');
+    PERFORM pg_temp.eq('K11 Fusion unveraendert', pg_temp.run(a), 'keine | shares_unclear:WRITE_OFF');
+
     -- Frage: genug fuer den Nutzer, kein Feld, das den Kursabruf startet
-    PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(100, 'WRITE_OFF', '-10');
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(100, 'WRITE_OFF', '-4');
     v := finance.fn_setup_positions(finance.fn_bank_export_normalize(pg_temp.tab())->'rows', '{}', a, core.fn_today())->'open_items'->0;
-    IF v->>'key' <> 'shares:DE00TESTAAA1' OR v ? 'date' OR v ? 'shares' OR (v->>'row_shares')::numeric IS DISTINCT FROM -10
+    IF v->>'key' <> 'shares:DE00TESTAAA1' OR v ? 'date' OR v ? 'shares' OR (v->>'row_shares')::numeric IS DISTINCT FROM -4
        OR (v->>'row_date')::date IS DISTINCT FROM core.fn_today() - 100 OR v->>'name' IS NULL THEN RAISE EXCEPTION 'FAIL [F1 Frage]: %', v; END IF;
     PERFORM pg_temp.eq('F2 weggelassen', pg_temp.run(a, '{"shares:DE00TESTAAA1":{"skip":true}}'), 'keine | - | weg Aktie DE00TESTAAA1:WRITE_OFF');
 
@@ -162,6 +198,14 @@ BEGIN
     PERFORM pg_temp.ca(100, 'SPLIT', '241.975298404');
     PERFORM pg_temp.ca(50, 'MERGER', '-246.9135698'), pg_temp.ca(50, 'MERGER', '246.9135698', 'DE00TESTNEW1');
     PERFORM pg_temp.eq('G3 viele Bruchstuecke', pg_temp.run(a), 'NEW1=246.9135698/40["merger", "split 50:1"] | -');
+    -- passt die Fusion genau zum Bestand, sind unbekannte Zeilen der alten Kennung bis dahin erledigt; spaetere und die der neuen nicht
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(150, 'UNBUNDLING', '-3'), pg_temp.ca(149, 'UNBUNDLING', '3'),
+            pg_temp.ca(100, 'MERGER', '-10'), pg_temp.ca(100, 'MERGER', '10', 'DE00TESTNEW1');
+    PERFORM pg_temp.eq('G7 alte Kennung erledigt', pg_temp.run(a), 'NEW1=10/50["merger"] | -');
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(100, 'MERGER', '-10'), pg_temp.ca(100, 'MERGER', '10', 'DE00TESTNEW1'), pg_temp.ca(50, 'UNBUNDLING', '3');
+    PERFORM pg_temp.eq('G8 Zeile der alten Kennung nach der Fusion', pg_temp.run(a), 'NEW1=10/50["merger"] | shares_unclear:UNBUNDLING');
+    PERFORM pg_temp.t(200, '10', '50'), pg_temp.ca(150, 'UNBUNDLING', '3', 'DE00TESTNEW1'), pg_temp.ca(100, 'MERGER', '-10'), pg_temp.ca(100, 'MERGER', '10', 'DE00TESTNEW1');
+    PERFORM pg_temp.eq('G9 Zeile der neuen Kennung', pg_temp.run(a), 'keine | shares_unclear:UNBUNDLING');
     -- Fusion unklar: genau ihre Frage, auch nach dem Weglassen keine zweite
     k := 'merger:' || (core.fn_today() - 100);
     PERFORM pg_temp.t(200, '2', '100'), pg_temp.ca(100, 'MERGER', '-3'), pg_temp.ca(100, 'MERGER', '8', 'DE00TESTNEW1'),
@@ -231,7 +275,7 @@ BEGIN
         pg_temp.row(150, 'DELIVERY', 'FREE_RECEIPT', 'Gratis AG', 'DE00TESTFRE1', '2', ''),
         pg_temp.row(60, 'CORPORATE_ACTION', 'SPLIT', 'Gratis AG', 'DE00TESTFRE1', '2', ''),
         pg_temp.row(198, 'TRADING', 'BUY', 'Fraglich AG', 'DE00TESTUNK1', '10', '-50.00'),
-        pg_temp.row(80, 'CORPORATE_ACTION', 'WRITE_OFF', 'Fraglich AG', 'DE00TESTUNK1', '-10', '')));
+        pg_temp.row(80, 'CORPORATE_ACTION', 'WRITE_OFF', 'Fraglich AG', 'DE00TESTUNK1', '-4', '')));
     PERFORM finance.fn_setup_begin(jsonb_build_object('chat_id', v_chat, 'file_id', 'fca', 'table', v_tbl));
     v_r := finance.fn_setup_advance(jsonb_build_object('chat_id', v_chat, 'table', v_tbl, 'question_key', 'current_balance', 'answer', '500'));
     v_acct := (finance.fn_create_account(v_r->'card'->'params')->>'account_id')::int;
@@ -248,8 +292,11 @@ BEGIN
 
     -- Gratis-Aktie vor einem Split: Betrag erfragen, auch ein mitgegebener Kurs wird kein Vorschlag
     v_r := finance.fn_setup_advance(jsonb_build_object('chat_id', v_chat, 'table', v_tbl, 'historic_price', 25));
-    IF v_r->'ask'->>'type' IS DISTINCT FROM 'free_receipt' OR v_r->'ask' ? 'suggested_amount' OR v_r->>'say' NOT LIKE '%Ask the user for the total cost%'
+    IF v_r->'ask'->>'type' IS DISTINCT FROM 'free_receipt' OR v_r->'ask' ? 'suggested_amount' OR v_r->>'say' NOT LIKE '%ask the user for the total cost%'
        THEN RAISE EXCEPTION 'FAIL [W7 kein Kursvorschlag]: %', v_r; END IF;
+    IF v_r->>'say' NOT LIKE '%before a later stock split%answer total%' THEN RAISE EXCEPTION 'FAIL [W9 Stand vor dem Split genannt]: %', v_r; END IF;
+    v_x := finance.fn_setup_advance(jsonb_build_object('chat_id', v_chat, 'table', v_tbl, 'question_key', v_r->'ask'->>'key', 'answer', 'per_share', 'amount', '5'));
+    IF (v_x->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [W10 Preis je Stueck]: %', v_x; END IF;
     PERFORM finance.fn_setup_advance(jsonb_build_object('chat_id', v_chat, 'table', v_tbl, 'question_key', v_r->'ask'->>'key', 'answer', 'total', 'amount', '40'));
     v_r := finance.fn_setup_advance(jsonb_build_object('chat_id', v_chat, 'table', v_tbl));
     v_x := finance.fn_import_card_rows((v_r->>'batch_id')::uuid)->0;
@@ -263,6 +310,28 @@ BEGIN
     IF (v_r->>'closed')::boolean IS DISTINCT FROM true OR v_r->>'say' NOT LIKE '%left_out%'
        OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_r->'notes') n WHERE n->>'type' = 'left_out' AND n->>'name' = 'Fraglich AG' AND n->>'row_type' = 'WRITE_OFF')
        THEN RAISE EXCEPTION 'FAIL [W6 Abschluss nennt Weggelassenes]: %', v_r; END IF;
-    RAISE NOTICE 'PASS [W1-W6] ganzer Weg';
+    RAISE NOTICE 'PASS [W1-W10] ganzer Weg';
+END $$;
+ROLLBACK;
+
+-- Datei nur mit einer laengst geschlossenen Position: kein Depot, keine Frage, nichts zum Nachtragen
+BEGIN;
+DO $$
+DECLARE
+    v_chat TEXT := '990000118';
+    v_tbl  JSONB;
+    v_r    JSONB;
+BEGIN
+    v_tbl := jsonb_build_object('rows', jsonb_build_array(
+        '["datetime","date","account_type","category","type","asset_class","name","symbol","shares","price","amount","fee","tax","currency","original_amount","original_currency","fx_rate","description","transaction_id","counterparty_name","counterparty_iban","payment_reference","mcc_code"]'::jsonb,
+        jsonb_build_array((core.fn_today() - 200)::text || 'T10:00:00Z', (core.fn_today() - 200)::text, 'DEFAULT', 'TRADING', 'BUY', 'STOCK', 'Weg AG', 'DE00TESTCLS1', '100', '', '-98.00', '', '', 'EUR', '', '', '', '', 'c1', '', '', '', ''),
+        jsonb_build_array((core.fn_today() - 100)::text || 'T10:00:00Z', (core.fn_today() - 100)::text, 'DEFAULT', 'CORPORATE_ACTION', 'WRITE_OFF', 'STOCK', 'Weg AG', 'DE00TESTCLS1', '-100', '', '', '', '', 'EUR', '', '', '', '', 'c2', '', '', '', '')));
+    v_r := finance.fn_setup_begin(jsonb_build_object('chat_id', v_chat, 'file_id', 'fcl', 'table', v_tbl));
+    v_r := finance.fn_setup_advance(jsonb_build_object('chat_id', v_chat, 'table', v_tbl, 'question_key', 'current_balance', 'answer', '500'));
+    PERFORM finance.fn_create_account(v_r->'card'->'params');
+    v_r := finance.fn_setup_advance(jsonb_build_object('chat_id', v_chat, 'table', v_tbl));
+    IF v_r->>'phase' IS DISTINCT FROM 'done' OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_r->'notes') n WHERE n->>'type' = 'left_out')
+       THEN RAISE EXCEPTION 'FAIL [X1 geschlossen: fertig ohne Depot und Frage]: %', v_r; END IF;
+    RAISE NOTICE 'PASS [X1] geschlossene Position';
 END $$;
 ROLLBACK;

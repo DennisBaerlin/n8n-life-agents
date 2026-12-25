@@ -69,4 +69,34 @@ BEGIN
   IF v_bad <> '' THEN RAISE EXCEPTION 'FAIL Ampel am Ratenplan:%', v_bad; END IF;
   RAISE NOTICE 'PASS Ampel am Ratenplan';
 END $$;
+
+-- P5 Rate pausiert und fortgesetzt: was in die Pause fiel, war nicht erwartet -> kein Rueckstand; danach zaehlt wieder jede
+DO $$
+DECLARE t DATE := core.fn_today(); v_giro INT; v_pot INT; v_g INT; v_rp INT; r JSONB; d DATE; v_exp NUMERIC;
+BEGIN
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__pp5_giro__', 'cash', 'EUR', 'active') RETURNING id INTO v_giro;
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__pp5_pot__', 'cash', 'EUR', 'active') RETURNING id INTO v_pot;
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_giro, 5000, t - 400, 'other');
+  r := finance.fn_create_savings_goal(jsonb_build_object('name', '__pp5__', 'target_amount', 1200, 'monthly_savings_rate', 100, 'account_id', v_giro, 'reserve_account_id', v_pot,
+         'first_payment_date', (t - interval '5 months')::date));
+  v_g := (r->>'goal_id')::int; v_rp := (r->>'recurring_payment_id')::int;
+  UPDATE finance.savings_goals SET created_at = t - interval '6 months' WHERE id = v_g;
+  -- 2 Raten gebucht, seit dem Tag vor der dritten pausiert, heute fortgesetzt
+  FOR d IN SELECT due_date FROM finance.fn_recurring_due_open(t - 200, t) WHERE recurring_payment_id = v_rp ORDER BY due_date LIMIT 2 LOOP
+    r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', d));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [P5 buchen]: %', r; END IF;
+  END LOOP;
+  UPDATE finance.recurring_payments SET status = 'paused' WHERE id = v_rp;
+  UPDATE finance.recurring_payments SET paused_since = d + 1 WHERE id = v_rp;
+  r := finance.fn_resume_recurring_chain(v_rp, t);
+  IF (SELECT count(*) FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_rp AND paused) < 2 THEN RAISE EXCEPTION 'SETUP FAIL [P5 Pause]: %', r; END IF;
+  v_exp := finance.fn_savings_goal_expected(v_g);
+  IF v_exp IS DISTINCT FROM 200 OR finance.fn_savings_goal_pace(v_g) = 'behind' THEN
+    RAISE EXCEPTION 'FAIL [P5 Pause zaehlt nicht als faellig]: erwartet %, Ampel %', v_exp, finance.fn_savings_goal_pace(v_g); END IF;
+  -- eine einzeln uebersprungene Rate fehlt weiter
+  UPDATE finance.recurring_payment_skips SET paused = false WHERE recurring_payment_id = v_rp AND due_date = (SELECT min(due_date) FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_rp);
+  IF finance.fn_savings_goal_expected(v_g) IS DISTINCT FROM 300 THEN RAISE EXCEPTION 'FAIL [P5b einzeln uebersprungen]: %', finance.fn_savings_goal_expected(v_g); END IF;
+  RAISE NOTICE 'PASS [P5 Pause zaehlt nicht als Rueckstand]';
+END $$;
+
 ROLLBACK;

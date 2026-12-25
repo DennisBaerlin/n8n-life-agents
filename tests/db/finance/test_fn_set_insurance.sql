@@ -418,4 +418,21 @@ BEGIN
   RAISE NOTICE 'PASS set_insurance [N1-N4 wieder aktiv mit neuem Tag]';
 END $$;
 
+-- Korrektur einer geplanten Aenderung mit anderem Rhythmus: Beitrag und Jahresbeitrag werden an ihrem Rhythmus gemessen (Quartal: x 4)
+DO $$
+DECLARE a int; i int; r jsonb; v_from date := pg_temp.m(2);
+BEGIN
+  a := (finance.fn_create_account('{"name":"__test_set_ins_q__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  i := (finance.fn_create_insurance(jsonb_build_object('name', '__test_set_ins_q__', 'premium_amount', 20, 'schedule_unit', 'month', 'valid_from', pg_temp.m(-3),
+         'first_payment_date', pg_temp.m(-2), 'debit_account_id', a))->>'insurance_id')::int;
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 66, 'schedule_unit', 'month', 'schedule_interval', 3, 'effective_from', v_from));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [Quartal]: %', r; END IF;
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 70, 'annual_premium', 300, 'effective_from', v_from));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR (r->>'annual_premium')::numeric IS DISTINCT FROM 300 THEN RAISE EXCEPTION 'FAIL set_insurance [70 und 300 im Quartal]: %', r; END IF;
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 70, 'annual_premium', 280, 'effective_from', v_from));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR NOT EXISTS (SELECT 1 FROM finance.recurring_payments x WHERE x.id IN (SELECT finance.fn_recurring_lineage(pg_temp.rp(i)))
+       AND x.amount = -70 AND x.schedule_interval = 3 AND x.valid_from = v_from) THEN RAISE EXCEPTION 'FAIL set_insurance [70 und 280 im Quartal]: %', r; END IF;
+  RAISE NOTICE 'PASS set_insurance [Beitrag am Rhythmus der geplanten Aenderung]';
+END $$;
+
 ROLLBACK;

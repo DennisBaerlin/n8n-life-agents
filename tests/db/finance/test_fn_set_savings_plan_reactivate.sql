@@ -90,7 +90,7 @@ BEGIN
   SELECT count(*) INTO v_n FROM finance.recurring_payments;
   SELECT s::text INTO v_row FROM finance.savings_plans s WHERE name = '__ssr_p4__';
   r := pg_temp.setplan('__ssr_p4__', '{"status":"active","new_amount":180}');
-  IF r->>'code' IS DISTINCT FROM 'status_separately' OR (SELECT count(*) FROM finance.recurring_payments) <> v_n
+  IF r->>'code' IS DISTINCT FROM 'status_separately' OR r->>'reason' NOT LIKE '%status active first%first_due%' OR (SELECT count(*) FROM finance.recurring_payments) <> v_n
      OR (SELECT s::text FROM finance.savings_plans s WHERE name = '__ssr_p4__') IS DISTINCT FROM v_row OR pg_temp.due('__ssr_p4__') <> '-' THEN
     RAISE EXCEPTION 'FAIL savings plan reactivate [P4 zusammen]: %', r; END IF;
   r := pg_temp.setplan('__ssr_p4__', '{"status":"active"}');

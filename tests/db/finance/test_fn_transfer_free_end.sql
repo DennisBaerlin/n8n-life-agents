@@ -189,4 +189,30 @@ BEGIN
   IF v_res->>'code' IS DISTINCT FROM 'not_running' THEN RAISE EXCEPTION 'FAIL [13c endet heute]: %', v_res; END IF;
   RAISE NOTICE 'PASS [13 nur laufender freistehender Uebertrag]';
 END $$;
+
+-- (13) geplante Aenderung: 100 im Monat, ab dem dritten 200. Das Ende gilt fuer die ganze Zahlung, auch vor dem Stichtag
+DO $$
+DECLARE
+  m DATE := (date_trunc('month', current_date) + interval '1 month')::date; v_giro INT; v_src INT; v_rp INT; r JSONB; k RECORD; v_last DATE;
+BEGIN
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__tfc_giro__', 'cash', 'EUR', 'active') RETURNING id INTO v_giro;
+  FOR k IN SELECT * FROM (VALUES (150, 0, 50), (199.99, 0, 99.99), (250, 1, 50), (450, 2, 50), (650, 3, 50)) x(free, n, rest) LOOP
+    INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__tfc_' || k.free, 'cash', 'EUR', 'active') RETURNING id INTO v_src;
+    INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_src, k.free, current_date - 5, 'other');
+    r := finance.fn_create_recurring_transfer(jsonb_build_object('name', '__tfc_' || k.free, 'from_account_id', v_src, 'to_account_id', v_giro, 'amount', 100,
+           'schedule_unit', 'month', 'schedule_day_of_month', 1, 'first_payment_date', m));
+    v_rp := (r->>'recurring_payment_id')::int;
+    r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_rp, 'amount', 200, 'valid_from', (m + interval '2 months')::date));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'recurring_payment_id')::int = v_rp THEN RAISE EXCEPTION 'SETUP FAIL [13 %]: %', k.free, r; END IF;
+    r := finance.fn_transfer_free_end((r->>'recurring_payment_id')::int);
+    v_last := (m + make_interval(months => k.n))::date;
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'last_execution')::date IS DISTINCT FROM v_last OR (r->>'free_after')::numeric IS DISTINCT FROM k.rest
+       OR finance.fn_recurring_last_valid_day(v_rp) IS DISTINCT FROM v_last
+       OR (SELECT count(*) FROM finance.fn_upcoming_payments(current_date, current_date + 400) u WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp))) <> k.n + 1
+       OR EXISTS (SELECT 1 FROM finance.recurring_payments WHERE id IN (SELECT finance.fn_recurring_lineage(v_rp)) AND status <> 'active') THEN
+      RAISE EXCEPTION 'FAIL [13 frei %]: erwartet % / %, got % (letzter Tag %)', k.free, v_last, k.rest, r, finance.fn_recurring_last_valid_day(v_rp); END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [13 geplante Aenderung in der Kette]';
+END $$;
+
 ROLLBACK;

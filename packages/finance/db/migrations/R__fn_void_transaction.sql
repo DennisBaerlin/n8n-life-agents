@@ -63,6 +63,7 @@ DECLARE
     v_last  finance.reconciliations%ROWTYPE;
     v_latest BOOLEAN;
     v_what  TEXT;
+    v_pot   TEXT;    -- Topf, auf den die Rate eines umgezogenen Ziels weiter fliesst
 BEGIN
     SELECT * INTO v_tx FROM finance.transactions WHERE id = v_id;
     IF NOT FOUND THEN
@@ -203,6 +204,15 @@ BEGIN
     v_holds := to_jsonb(ARRAY(SELECT DISTINCT holding_id FROM finance.transactions
                               WHERE id = ANY(v_ids) AND holding_id IS NOT NULL ORDER BY 1));
 
+    -- 3d. Umzug eines Sparziels (beide Beine tragen das Ziel): das Geld geht zurueck, die Rate zeigt weiter auf den neuen Topf
+    SELECT finance.fn_account_label_of(c.account_id) INTO v_pot
+    FROM finance.transactions c
+    JOIN finance.transactions d ON d.id = ANY(v_ids) AND d.savings_goal_id = c.savings_goal_id AND d.amount < 0
+    JOIN finance.savings_goals g ON g.id = c.savings_goal_id
+    JOIN finance.recurring_payments r ON r.id = g.recurring_payment_id AND r.target_account_id = c.account_id
+         AND r.status = 'active' AND (r.valid_to IS NULL OR r.valid_to > GREATEST(CURRENT_DATE, r.valid_from))
+    WHERE c.id = ANY(v_ids) AND c.amount > 0 LIMIT 1;
+
     -- 4. Hard-DELETE der Gruppe; Trigger pflegen balance/shares/avg/Restschuld neu (Holding-Zeile bleibt).
     DELETE FROM finance.transactions WHERE id = ANY(v_ids);
     GET DIAGNOSTICS v_count = ROW_COUNT;
@@ -274,6 +284,9 @@ BEGIN
     INTO v_card
     FROM finance.depot_holdings d
     WHERE d.id IN (SELECT (h->>'holding_id')::int FROM jsonb_array_elements(v_holds) h);
+    IF v_pot IS NOT NULL THEN
+        v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.rate_continues', 'params', jsonb_build_object('pot', v_pot));
+    END IF;
 
     RETURN jsonb_build_object('ok', true, 'deleted_count', v_count, 'transaction_ids', to_jsonb(v_ids),
         'reverted_loans', v_loans, 'reverted_real_estate', v_res,

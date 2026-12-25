@@ -27,11 +27,11 @@ function Build-SetInsurance {
         ([ordered]@{ id = '$(''Resolve Insurance'').item.json.id' })
 
     # Read-only Vorschau fuer die Karte: Rohwerte aus derselben fn wie der Write (fn_insurance_fields: "1.200" -> 1200,
-    # Meldefrist, Typ, Beitrag; Status per fn_enum_reason). Ohne genannten Rhythmus gilt der bisherige (wie fn_set_insurance).
-    # Den wirksamen Beitrag je Abbuchung + Jahreswert + Stichtag zeigt die Karte aus dem Probelauf (r.*).
+    # Meldefrist, Typ; Status per fn_enum_reason). Den Beitrag prueft und zeigt allein der Probelauf (r.*): Nur
+    # fn_set_insurance weiss, ob der heutige oder der Rhythmus einer geplanten Aenderung gilt.
     $preview = Build-Pg 'Preview Rate' @(880, 0) `
         "=SELECT r IS NULL AND (f->>'ok')::boolean AS ok, COALESCE(r, f->>'reason') AS reason, (f->>'coverage_amount')::numeric AS coverage_amount FROM finance.fn_insurance_fields(`$1::jsonb) AS f, finance.fn_enum_reason('finance.insurance_status'::regtype, (`$1::jsonb)->>'status', 'status') AS r;" `
-        ([ordered]@{ premium_amount = '$(''Start'').item.json.premium_amount'; annual_premium = '$(''Start'').item.json.annual_premium'; coverage_amount = '$(''Start'').item.json.coverage_amount'; claim_deadline_hours = '$(''Start'').item.json.claim_deadline_hours'; insurance_type = '$(''Start'').item.json.insurance_type'; status = '$(''Start'').item.json.status'; schedule_interval = '($(''Start'').item.json.schedule_interval || ($(''Start'').item.json.schedule_unit ? 1 : $(''Read Current'').item.json.schedule_interval))'; schedule_unit = '($(''Start'').item.json.schedule_unit || $(''Read Current'').item.json.schedule_unit)' })
+        ([ordered]@{ coverage_amount = '$(''Start'').item.json.coverage_amount'; claim_deadline_hours = '$(''Start'').item.json.claim_deadline_hours'; insurance_type = '$(''Start'').item.json.insurance_type'; status = '$(''Start'').item.json.status' })
     $ifFields = Build-If 'Fields ok?' @(1100, -120) "={{ `$('Preview Rate').item.json.ok }}" 'true' 'equals' 'boolean'
     $errFields = Build-ToolError 'Invalid values' @(1320, -240) "={{ `$('Preview Rate').item.json.reason }}"
 

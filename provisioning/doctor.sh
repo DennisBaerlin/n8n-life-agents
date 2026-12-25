@@ -25,6 +25,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/n8n_patches.sh
 . "$SCRIPT_DIR/lib/n8n_patches.sh"   # n8n_patch_status (read-only): sind die n8n-Korrekturen aktiv?
 
+# shellcheck source=lib/upgrade_guard.sh
+. "$SCRIPT_DIR/lib/upgrade_guard.sh"   # upgrade_open_text (read-only): Hinweis zu einem offenen Update
+
 N8N_ENV_FILE="${N8N_ENV_FILE:-/etc/n8n/n8n.env}"
 N8N_PORT="$(read_env_value "$N8N_ENV_FILE" N8N_PORT || true)"
 [ -n "$N8N_PORT" ] || N8N_PORT=5678
@@ -338,6 +341,41 @@ _doctor_compose_pod() {
   done <<<"$(reach_lan_doctor)"
 }
 
+_doctor_have() { head -n1 "$(lifeagents_version_marker)" 2>/dev/null | tr -d '[:space:]' || true; }   # installierte Version
+
+# _doctor_open_update — ein unvollendetes Update (upgrade_guard.sh-Merkzettel): der naechste 'lifeagents update' setzt es fort; den
+#   Rueckweg nur nennen, wenn er laufen kann, und nur mit dessen Sicherung, sonst naehme er die des vorigen
+#   Updates. Ist inzwischen eine andere, zu alte Version fertig, spielte 'update' nur sie noch einmal ein -> upgrade_open_text.
+_doctor_open_update() {
+  local _backup _cli _have _txt _to
+  _backup="$(upgrade_open_backup)" || return 0
+  upgrade_can_rollback || _backup=''
+  _have="$(_doctor_have)"
+  if [ "$_have" != "$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE || true)" ] && _txt="$(upgrade_open_text "$_have")"; then _red "$_txt"; return 0; fi
+  _cli="$(rt_master_cli_hint tty)"; _to="$(upgrade_open_to "$_have" || true)"
+  if [ -n "$_to" ]; then
+    # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+    _red "Ein Update auf ${_to} wurde nicht abgeschlossen. Fortsetzen: „${_cli} update“. Hat dir eine Nachricht gesagt, dass es ${_to} nicht mehr gibt, warte stattdessen auf eine neuere Version.${_backup:+ Klappt das Fortsetzen nicht oder willst du nicht warten, kannst du auf den Stand davor zurück: „${_cli} rollback“ (alles, was seit der Sicherung vor diesem Update gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).}"
+    return 0
+  fi
+  # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+  _red "Ein Update wurde nicht abgeschlossen. Fortsetzen: „${_cli} update“.${_backup:+ Nur wenn das nicht klappt, zurück auf den Stand davor: „${_cli} rollback“ (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).}"
+}
+
+# _doctor_last_update — das letzte Update der letzten 7 Tage ist gescheitert -> dieselbe Hilfe wie im Chat (lib/update_last_failed.sql;
+#   die Sicherung eines offenen Updates geht vor der aus dem Auftrag). Ohne offenes Update sagt die installierte Version, ob es
+#   inzwischen gelungen ist, z. B. im Terminal: dann keine Hilfe, ihr Rueckweg kostete die Daten seit der Sicherung.
+_doctor_last_update() {
+  local _help _have _stand=''
+  _have="$(_doctor_have)"; upgrade_open_backup >/dev/null || _stand="$_have"
+  _help="$(pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d "$N8N_DB_NAME" -v "cli=$(rt_master_cli_hint)" -v "cli_tty=$(rt_master_cli_hint tty)" \
+             -v "backup=$(upgrade_open_backup || true)" -v "can_rb=$(upgrade_can_rollback || printf false)" \
+             -v "to=$(upgrade_open_to "$_have" || true)" -v "stand=$_stand" -f "$SCRIPT_DIR/lib/update_last_failed.sql" 2>/dev/null || true)"
+  [ -n "$_help" ] || return 0
+  _warn "Das letzte Update hat nicht vollständig geklappt:"
+  printf '%s\n' "$_help" | sed 's/^/         /'
+}
+
 main() {
   printf 'Diagnose — n8n-life-agents Provisioning\n'
   # --- disk ---
@@ -392,10 +430,7 @@ main() {
       esac
     done < <(n8n_patch_ids)
   fi
-  # Ein unvollendetes Update (upgrade_guard.sh-Merkzettel) — der naechste 'lifeagents update' setzt es fort.
-  if [ -f /var/lib/lifeagents/upgrade.pending ]; then
-    _red "Ein Update wurde nicht abgeschlossen — 'lifeagents update' erneut starten (setzt mit der vorhandenen Sicherung fort)"
-  fi
+  _doctor_open_update
 
   # --- Update im Chat: Tick-Schleife im master (compose.yml, lib/update_runner.sh update_tick) ---
   _doctor_compose_tick
@@ -404,7 +439,7 @@ main() {
   _doctor_release_version
   _doctor_backup
   if [ "$(id -u)" -eq 0 ] && need_su_tools; then
-    local _stuck _lastfail _help _runner_log="docker logs ${LA_PROJECT}-master"
+    local _stuck _runner_log="docker logs ${LA_PROJECT}-master"
     # Haengender Auftrag: offen seit > 60 min und die Update-Sperre ist frei (sonst laeuft er gerade wirklich).
     _stuck="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
       "SELECT id FROM core.update_requests WHERE finished_at IS NULL AND requested_at < now() - interval '60 minutes' LIMIT 1" 2>/dev/null || true)"
@@ -412,22 +447,7 @@ main() {
     if [ -n "$_stuck" ] && update_lock_free; then
       _red "Update-Auftrag ${_stuck} hängt seit über einer Stunde — der Runner läuft nicht (${_runner_log})"
     fi
-    # Das letzte Update der letzten 7 Tage ist gescheitert -> dieselbe Hilfe wie im Chat (core.fn_update_report).
-    _lastfail="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
-      "SELECT id FROM (SELECT id, outcome FROM core.update_requests WHERE finished_at > now() - interval '7 days'
-                        ORDER BY finished_at DESC, id DESC LIMIT 1) l
-        WHERE outcome IN ('partial','held','failed','interrupted')" 2>/dev/null || true)"
-    if [ -n "$_lastfail" ]; then
-      # Befehle wie im Chat (rt_master_cli_hint); sie stehen im SQL-Text, darum nur mit unverdaechtigen Zeichen, sonst Rueckfall der fn.
-      local _cli _clit
-      _cli="$(rt_master_cli_hint)"; _clit="$(rt_master_cli_hint tty)"
-      case "${_cli}${_clit}" in *[!A-Za-z0-9\ _.-]*) _cli=''; _clit='' ;; esac
-      _help="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
-        "SELECT core.fn_update_report(jsonb_build_object('request_id', ${_lastfail}::bigint, 'phase', 'result', 'bot_up', true,
-                                                         'cli', '${_cli}', 'cli_tty', '${_clit}', 'terminal', true))->>'text'" 2>/dev/null || true)"
-      _warn "Das letzte Update hat nicht vollständig geklappt:"
-      printf '%s\n' "$_help" | sed 's/^/         /'
-    fi
+    _doctor_last_update
     # Menue-Auftrag der Uebersicht (core.menu_refresh): derselbe Runner setzt die Knoepfe nach Kopplung/Sprachwechsel;
     # offen seit > 30 min = der Runner laeuft nicht; aufgegeben (3 Fehlschlaege in Folge) = Telegram lehnt einen Chat ab.
     if [ -n "$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \

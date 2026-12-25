@@ -14,6 +14,7 @@
 #   I  Sicherungs-Takt (backup_cli.sh): Hilfe ohne crontab, "faellig"-Rechnung, Chat-Hinweis mit Start-App-Text.
 #   D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch, Tunnel (Tailscale).
 #   G  Fingerabdruck des Workflow-Deploys: n8n-Version je Einstieg gleich, Versionswechsel aendert ihn.
+#   RW Rueckweg nach einem wiederholten Update (echtes main von provision.sh); eigene Datei rollback_retry_cases.sh.
 #   SU Linux-Einrichter provisioning/setup.sh (Pruefungen vor jeder Aenderung, Docker-Einrichtung, Kern-Aufruf, Befehl + Systemd-Einheit,
 #      Abbau); eigene Datei setup_cases.sh, hier eingebunden.
 #   SH Fallen der Shell im Lib-Code (Geheimnis im argv, umgeleitetes stderr, offene Sperre, stiller Abbruch unter pipefail);
@@ -2342,7 +2343,7 @@ eq UV.keine-ungesetzte-variable '' "$(uv_unset)"
 
 # BL: Datenbank-Grundstand (schema_baseline_guard, lib/apply_schema.sh): eine Installation unter der Baseline bricht vor
 # der ersten Aenderung ab (master_image, changed=false, Satz nennt den Pflicht-Zwischenstand); ein nicht lesbarer Stand
-# bricht ebenso ab, nie durchwinken; eine bestehende Installation mit angehaltenem Postgres startet ihn fuer die Pruefung;
+# bricht mit Grund db ab (ein neuer Versuch hilft, so sagt es auch der Satz), nie durchwinken; eine bestehende Installation mit angehaltenem Postgres startet ihn fuer die Pruefung;
 # frisch (keine VERSION, kein Postgres) und ohne Fund laeuft der Lauf weiter. Die Abfrage selbst
 # (schema_baseline_missing.sql) prueft der DB-Test gegen ein echtes Ledger.
 bl_guard() (   # bl_guard <pg-laeuft 0|1> <abfrage-ausgabe|FAIL> [version-da 0|1] -> "<rc>|<status>|<reason_code>|<changed>|<satz>|<gestartet>"
@@ -2350,22 +2351,26 @@ bl_guard() (   # bl_guard <pg-laeuft 0|1> <abfrage-ausgabe|FAIL> [version-da 0|1
   rm -f "$W/bl.result" "$W/bl.started" "$W/bl.VERSION"; [ "${3:-0}" = 1 ] && : > "$W/bl.VERSION"
   export LIFEAGENTS_RESULT_FILE="$W/bl.result" BL_PG="$1" BL_OUT="$2" BL_W="$W"
   local rc=0 err
-  err="$(bash -c '. "$1/provisioning/lib/common.sh"; . "$1/provisioning/lib/apply_schema.sh"
+  err="$(LA_PROJECT=la-x bash -c '. "$1/provisioning/lib/common.sh"; . "$1/provisioning/lib/apply_schema.sh"
     svc_is_active() { [ "$BL_PG" = 1 ]; }; lifeagents_version_marker() { printf "%s/bl.VERSION" "$BL_W"; }
     svc_up() { : > "$BL_W/bl.started"; }; rt_wait_healthy() { :; }; pg_wait_ready() { :; }
     pg_su_psql() { case "$*" in *pg_database*) echo 1 ;; *) [ "$BL_OUT" != FAIL ] || return 3; printf "x\nbaseline-missing: %s\n" "$BL_OUT" ;; esac; }
     schema_baseline_guard' _ "$ROOT" 2>&1)" || rc=$?
   printf '%s|%s|%s|%s|%s|%s' "$rc" "$(read_env_value "$W/bl.result" status 2>/dev/null)" \
     "$(read_env_value "$W/bl.result" reason_code 2>/dev/null)" "$(read_env_value "$W/bl.result" changed 2>/dev/null)" \
-    "$(case "$err" in *'update --version v0.51.0-rc.8'*'core finance'*|*'core finance'*'update --version v0.51.0-rc.8'*) printf satz ;;
-       *'nicht geantwortet'*) printf unlesbar ;; esac)" "$([ -e "$W/bl.started" ] && printf ja)"
+    "$(case "$err" in *'core finance'*'docker exec -it la-x-master lifeagents update --version v0.51.0-rc.8'*) printf satz ;;
+       *'nicht geantwortet'*'docker exec -it la-x-master lifeagents doctor'*) printf unlesbar ;; esac)" "$([ -e "$W/bl.started" ] && printf ja)"
 )
 eq BL.zu-alt-bricht-ab '1|failed|master_image|false|satz|' "$(bl_guard 1 'core finance')"
 eq BL.aktuell-laeuft-durch '0|||||' "$(bl_guard 1 '')"
 eq BL.ohne-postgres-frisch '0|||||' "$(bl_guard 0 'core' 0)"
 eq BL.postgres-aus-bestand-startet-und-prueft '1|failed|master_image|false|satz|ja' "$(bl_guard 0 'core finance' 1)"
-eq BL.abfrage-fehler-bricht-ab '1|failed|master_image|false|unlesbar|' "$(bl_guard 1 FAIL)"
-eq BL.ledger-unbekannt-bricht-ab '1|failed|master_image|false|unlesbar|' "$(bl_guard 1 '?')"
+eq BL.abfrage-fehler-bricht-ab '1|failed|db|false|unlesbar|' "$(bl_guard 1 FAIL)"
+eq BL.ledger-unbekannt-bricht-ab '1|failed|db|false|unlesbar|' "$(bl_guard 1 '?')"
+# Offenes Update (Merkzettel): die Daten sind schon halb umgebaut, "nichts geaendert" waere falsch.
+: > "$W/bl.offen"
+eq BL.offenes-update-abfrage-fehler '1|failed|db|true|unlesbar|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 FAIL)"
+eq BL.offenes-update-zu-alt '1|failed|master_image|true|satz|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 'core finance')"
 
 # TP: Adressen des eigenen Reverse Proxys (lib/trusted_proxies.sh, Weg proxy aus der Antwort-Datei): gueltig wird
 # normalisiert (/32 weg, Netz auf Netzadresse, Enthaltenes und Doppeltes faellt weg, leer = 127.0.0.1), ungueltig = rc 1.
@@ -2529,6 +2534,8 @@ ik_open() (
 eq IK.offener-wechsel-und-merkzettel 'busybox:1.37@sha256:b1 m:new m:old m:older n8nio/n8n:2.45.7@sha256:n1 postgres:17@sha256:p3 postgres:17@sha256:p4 postgres:17@sha256:p5 ' "$(ik_open)"
 # ---------------------------------------------------------------------------- IP: alte eigene Abbilder aufraeumen
 . "$(dirname "${BASH_SOURCE[0]}")/images_cases.sh"
+# ---------------------------------------------------------------------------- RW: Rueckweg nach einem wiederholten Update
+. "$(dirname "${BASH_SOURCE[0]}")/rollback_retry_cases.sh"
 # ---------------------------------------------------------------------------- CL: Befehl in Meldungen
 # Eine Adresse (rt_master_cli_hint): `docker exec -i <projekt>-master lifeagents`; -it fuer Befehle mit Rueckfrage
 # (rollback/reconfigure brechen mit nur -i ab). Der Runner gibt beide Formen an core.fn_update_report mit.
@@ -2544,7 +2551,7 @@ cl_report() (   # cl_report -> das p, das _ur_report an die DB gibt (cli|cli_tty
 eq CL.runner-verbund 'docker exec -i la-x-master lifeagents|docker exec -it la-x-master lifeagents' "$(cl_report)"
 # ---------------------------------------------------------------------------- HL: Halt-Nachricht, wenn eine Pflichtangabe fehlt
 # Unbeaufsichtigtes Update haelt an: Telegram-Text aus dem Katalog in der Owner-Sprache, ohne Befehl, mit Link auf den
-# Hilfe-Abschnitt; der Befehl aus rt_master_cli_hint (reconfigure fragt nach -> -it) steht nur im Protokoll.
+# Hilfe-Abschnitt; der Befehl aus rt_master_cli_hint (update fragt nach -> -it) steht nur im Protokoll.
 hl_case() (   # hl_case <lang> -> der Telegram-Text
   LA_PROJECT=la-x
   _pkg_dir() { printf '%s' "$ROOT/packages"; }
@@ -2557,14 +2564,22 @@ hl_case() (   # hl_case <lang> -> der Telegram-Text
 hl_has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "fehlt '$3' in: $2" ;; esac; }
 hl_not() { case "$2" in *"$3"*) fail "$1" "unerwartet '$3' in: $2" ;; *) pass "$1" ;; esac; }
 HLD="$(hl_case de)"; HLE="$(hl_case en)"
-hl_has HL.verbund-daten "$HLD" 'An deinen Daten wurde nichts geändert'
+hl_has HL.verbund-daten "$HLD" 'Dieser Versuch hat an deinen Daten nichts geändert.'
 hl_has HL.verbund-angabe "$HLD" 'Anthropic-Schlüssel'
-hl_has HL.verbund-befehl-im-protokoll "$(cat "$W/hl.log")" 'docker exec -it la-x-master lifeagents reconfigure'
+hl_has HL.verbund-befehl-im-protokoll "$(cat "$W/hl.log")" 'docker exec -it la-x-master lifeagents update'
 hl_not HL.verbund-kein-befehl-im-chat "$HLD" 'lifeagents'
 hl_not HL.verbund-kein-server "$HLD" 'Server'
 hl_not HL.verbund-kein-sudo "$HLD" 'sudo'
 hl_has HL.verbund-hilfe-link "$HLD" 'update-hilfe.html#held'
+hl_has HL.verbund-ort "$HLD" 'nicht hier im Chat'
+hl_has HL.verbund-daten-im-protokoll "$(cat "$W/hl.log")" 'Dieser Versuch hat an deinen Daten nichts geändert'
 hl_has HL.verbund-englisch "$HLE" 'How to add the setting'
+# Ist ein frueheres Update noch offen, laeuft der Assistent vielleicht nicht vollstaendig: "wie bisher" waere falsch.
+hl_has HL.laeuft-wie-bisher "$HLD" 'Dein Assistent läuft weiter wie bisher.'
+: > "$W/hl.offen"; HLO="$(UPGRADE_MARKER="$W/hl.offen"; hl_case de)"
+hl_has HL.offenes-update "$HLO" 'Ein früheres Update ist noch nicht fertig, darum läuft dein Assistent vielleicht nicht vollständig.'
+hl_not HL.offenes-update-nicht-wie-bisher "$HLO" 'wie bisher'
+hl_not HL.kein-platzhalter "$HLD$HLE$HLO" '{'
 hl_not HL.verbund-englisch-kein-deutsch "$HLE" 'wartet'
 
 # ---------------------------------------------------------------------------- RH: Rueckweg-Hinweis im Verbund

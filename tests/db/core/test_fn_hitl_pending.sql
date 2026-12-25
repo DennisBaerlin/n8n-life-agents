@@ -152,6 +152,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL key [fehlendes/leeres Summary liefert einen Schluessel]'; END IF;
   IF agent.fn_hitl_repeat_key(to_jsonb('HITL probe'::text)) IS DISTINCT FROM md5(to_jsonb('HITL probe'::text)::text) THEN
     RAISE EXCEPTION 'FAIL key [String-Summary (Test-Harness) ohne Hash]'; END IF;
+  IF agent.fn_hitl_repeat_key('{"adjust_key":"a","title":"x"}'::jsonb) IS DISTINCT FROM agent.fn_hitl_repeat_key('{"title":"x"}'::jsonb) THEN
+    RAISE EXCEPTION 'FAIL key [adjust_key darf den Hash nicht aendern]'; END IF;
   RAISE NOTICE 'PASS repeat key [repeat_key vor Hash, stabil, kein Schluessel ohne Summary]';
 
   -- ---------- Eintragen + Treffer ----------

@@ -47,11 +47,25 @@ classic_install_guard() {
 # Der Chat-Runner (lib/update_runner.sh) setzt LIFEAGENTS_RESULT_FILE und liest danach KEY=VALUE-Zeilen statt aus
 # Exit-Code + Marker-Dateien zu raten (ein Halt endet mit exit 0, ein Paket-Fehler auch): status (running|ok|partial|
 # held|failed), stage (Schritt-Code aus ui_step), changed (true ab der ersten Systemaenderung), reason_code,
-# failed_packages, missing_keys, backup. Ohne Variable (Terminal-Lauf) ist alles ein no-op. Immer rc 0.
+# failed_packages, missing_keys, backup, open_to (upgrade_finish). Ohne Variable (Terminal-Lauf) ist alles ein no-op. Immer rc 0.
 result_set() {
   [ -n "${LIFEAGENTS_RESULT_FILE:-}" ] || return 0
   env_upsert "$LIFEAGENTS_RESULT_FILE" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" 2>/dev/null || true
   return 0
+}
+# result_untouched — dieser Lauf hat noch nichts geaendert. Mit offenem Merkzettel (upgrade_guard.sh)
+#   sind die Daten aber schon halb umgebaut: dann changed=true samt der Sicherung von damals.
+result_untouched() {
+  local b
+  if ! b="$(upgrade_open_backup)"; then result_set changed false; return 0; fi
+  result_set changed true; [ -z "$b" ] || result_set backup "$b"
+}
+# upgrade_open_backup — 0, solange ein frueheres Update offen ist (Merkzettel); stdout = seine Sicherung (leer = keine da).
+upgrade_open_backup() {
+  local m="${UPGRADE_MARKER:-/var/lib/lifeagents/upgrade.pending}" b
+  [ -f "$m" ] || return 1
+  b="$(read_env_value "$m" BACKUP || true)"
+  [ ! -s "$b" ] || printf '%s' "$b"
 }
 
 # --- Update-Sperre: eine fuer alle Wege, die das System umbauen ----------------------------------------------------

@@ -56,7 +56,12 @@ function New-StatementGateChain {
         ([ordered]@{ prep = $P; chat_id = "String(`$('Start').first().json.chat_id || '')"; origin = $offerOrigin })
     $offer['onError'] = 'continueRegularOutput'
 
+    # adjust_key = was gebucht wuerde, aus Kennungen, Tagen und Betraegen: Ein neu gelesenes Foto schreibt Namen und Verwendungszweck anders
+    # (sie stecken auch im fingerprint), die Lage bleibt dieselbe. Hier wirkt alles, was der Nutzer nach Anpassen aendern kann.
+    # Je Liste eine eigene Kennung: Auch erkannte, aber nicht gebuchte Zahlungen (blocked, savings_plan_pending) lassen sich korrigieren.
+    $adjustKey = "[$P.account_id, $P.cut, $P.period_end, $P.drift, $P.closing_balance].concat(['matched', 'already_booked', 'blocked', 'savings_plan_pending'].flatMap(list => ($P[list] || []).map(m => [list, m.kind, m.recurring_payment_id, m.due_date, m.line_date, m.amount, m.other_account_id].join(':'))).sort()).join('|')"
     $summary = New-HitlSummary -Kind book -Pos @(($X + 440), 0) -Title $Title `
+        -AdjustKey $adjustKey `
         -TitleParams @{ account = "$P.account_label" } -LinesExpr "($P.card_lines || [])"
     $reqApproval = Build-CallWorkflow 'Request Approval' @(($X + 660), 0) $GateId 'agent.tool_human_approval' `
         ([ordered]@{ summary = "={{ `$('Build Approval Summary').item.json.summary }}"; chat_id = "={{ `$('Start').first().json.chat_id }}" })
@@ -65,7 +70,7 @@ function New-StatementGateChain {
     # gedruckten Stand verlangt ihn in jeder neuen Nachricht (closing_balance_required): gleich in derselben Frage erbitten.
     $askBalance = if ($StmtParams.Contains('source')) { ' If proposal has a closing_balance, ask in the same question also for the current balance as the bank app shows it now, because every new message must state it again.' } else { '' }
     $retCancelled = Build-ToolCancelled 'Return cancelled' @(($X + 1100), 200) $CancelAction -AdjustAskMore $askBalance -Extra @(
-        ,@('recognised_payments', "={{ `$json.outcome === 'adjust' ? ($P.matched || []).filter(m => m.kind === 'recurring').map(m => ({ name: m.name, amount: m.amount, payment_date: m.line_date })) : [] }}", 'array')
+        ,@('recognised_payments', "={{ (`$json.outcome === 'adjust' || `$json.unchanged === true) ? ($P.matched || []).filter(m => m.kind === 'recurring').map(m => ({ name: m.name, amount: m.amount, payment_date: m.line_date })) : [] }}", 'array')
     )
 
     $applyParams = [ordered]@{}

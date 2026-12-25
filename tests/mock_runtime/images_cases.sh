@@ -1,6 +1,6 @@
 # images_cases.sh — IP: alte eigene Abbilder nach einem erfolgreichen Einspielen aufraeumen (images_cli.sh images_prune_own).
 # Eingebunden von cases.sh nach dem Abschnitt IK (nutzt ik_compose und die Pfad-Variablen von images keep).
-# Eigene docker-Attrappe mit Abbild-Zustand (Zeilen "<ref> <id>"): `image inspect [-f {{.Id}}] <ref>`, `image rm <ref>` (ohne -f;
+# Eigene docker-Attrappe mit Abbild-Zustand (Zeilen "<ref> <id> [<nummer>]", Nummer = master-Abbild): `image inspect [-f {{.Id}}] <ref>`, `image rm <ref>` (ohne -f;
 # STUB_INUSE = Refs, die ein Container nutzt -> Docker lehnt ab). Wie echtes Docker: rm einer Ref entfernt nur diese Ref.
 # real-path-test: none (das Aufraeumen gegen echtes Docker laeuft in keinem Gate; die Attrappe bildet nur nach, dass rm einer Ref die uebrigen stehen laesst)
 # shellcheck shell=bash disable=SC2016,SC2034,SC2329  # ${LA_MASTER_IMAGE…} ist Text der compose-Datei; Pfad-Variablen liest images_cli.sh; Attrappen ruft der Lib-Code
@@ -12,7 +12,9 @@ case "$1 ${2:-}" in
   "image inspect")
     ref="${*: -1}"; id="$(awk -v r="$ref" '$1 == r {print $2; exit}' "$s")"
     [ -n "$id" ] || { echo "Error: No such image: $ref" >&2; exit 1; }
-    if [ "${3:-}" = -f ]; then printf '%s\n' "$id"; fi; exit 0 ;;
+    n="$(awk -v r="$ref" '$1 == r {print $3; exit}' "$s")"
+    if [ "${3:-}" = -f ]; then case "$4" in
+      *lifeagents.core*) echo "${n:+1}" ;; *Config.Env*) printf 'RELEASE_TAG=%s\n\n' "$n" ;; *) printf '%s\n' "$id" ;; esac; fi; exit 0 ;;
   "image rm")
     ref="${*: -1}"; case " ${STUB_INUSE:-} " in *" $ref "*) echo "Error: image is being used by a container" >&2; exit 1 ;; esac
     awk -v r="$ref" '$1 != r' "$s" > "$s.n" && mv -f "$s.n" "$s"; exit 0 ;;
@@ -35,7 +37,7 @@ ip_case() (   # ip_case [--dry-run] [ohne-merkliste] -> "<stdout von prune>|<abb
   : > "$d/bk/pre-upgrade-1.dump.gpg"
   printf '%s\n' 'busybox:1.37@sha256:b1 id-b1' 'postgres:17@sha256:p3 id-p3' 'n8nio/n8n:2.45.7@sha256:n1 id-n1' \
     'reg.example/master@sha256:cccc id-c' 'reg.example/master@sha256:aaaa id-a' 'postgres:17@sha256:p1 id-p1' \
-    'reg.example/master@sha256:zzzz id-z' 'postgres:17@sha256:p0 id-p0' 'postgres:16@sha256:nb id-nb' \
+    "reg.example/master@sha256:zzzz id-z ${IP_Z:-}" 'postgres:17@sha256:p0 id-p0' 'postgres:16@sha256:nb id-nb' \
     'postgres:17@sha256:pf id-pf' 'reg.example/master@sha256:yyyy id-y' 'alias:c id-c' > "$IP_STATE"
   # Eigene Liste aus frueheren Laeufen: zwei Altstaende, ein fremdes, ein belegtes, ein verschwundenes, ein Alias eines gebrauchten.
   printf '%s\n' 'reg.example/master@sha256:zzzz' 'postgres:17@sha256:p0' 'postgres:17@sha256:pf' \
@@ -60,3 +62,8 @@ case "$ip_imgs" in *'sha256:zzzz '*) pass IP.probelauf-loescht-nichts ;; *) fail
 IFS='|' read -r ip_rc ip_said ip_imgs ip_own <<<"$(ip_case '' ohne-merkliste)"
 eq IP.ohne-merkliste-nichts '0|' "$ip_rc|$ip_said"
 eq IP.unbekannte-angabe-loescht-nichts '2' "$( ( LIFEAGENTS_RUNTIME=compose; rc=0; images_cli prune --dryrun >/dev/null 2>&1 || rc=$?; printf '%s' "$rc" ) )"
+# Das Programm-Paket der installierten Version (VERSION) bleibt, auch wenn schon ein anderes laeuft und nichts es nennt: sonst faende
+# der Rueckweg nach einem frueh gescheiterten Update kein Ziel.
+IFS='|' read -r ip_rc ip_said ip_imgs ip_own <<<"$( printf 'v9.1.0\n' > "$W/ip.ver"; lifeagents_version_marker() { printf '%s' "$W/ip.ver"; }; IP_Z=v9.1.0 ip_case )"
+eq IP.behaelt-installierte-version 'entfernt postgres:17@sha256:p0' "$ip_said"
+case "$ip_own" in *'sha256:zzzz '*) pass IP.behaelt-installierte-version-auf-der-liste ;; *) fail IP.behaelt-installierte-version-auf-der-liste "$ip_own" ;; esac

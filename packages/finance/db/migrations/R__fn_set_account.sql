@@ -37,7 +37,8 @@
 --   {ok:false} kommt unveraendert zurueck, ohne Write); gilt fuer die Waehrung, nicht nur fuer dieses Konto.
 --   expense_id + expense_kind: eine Einzelausgabe aus einem Kontoauszug umsortieren (fn_set_statement_expense, dessen Rueckgabe
 --   kommt unveraendert zurueck); mit jedem anderen gesetzten Feld -> {ok:false, code:'conflicting_input'}.
---   RUECKGABE: {ok:true, account_id, emoji (wirksam), label, everyday_monthly (wirksam, NULL = Schaetzung), effective, card_lines, fx_manual? (Rueckgabe von
+--   RUECKGABE: {ok:true, account_id, emoji (wirksam), label, everyday_monthly (wirksam, NULL = Schaetzung), effective, card_lines, everyday_source +
+--   everyday_per_month (nur bei everyday_default: was jetzt gilt; Betrag nur bei source estimate), fx_manual? (Rueckgabe von
 --   fn_set_manual_fx_rate ohne ok/card_lines)}. RAISE nur bei not-found (Resolve haette greifen muessen).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_set_account(p jsonb)
@@ -197,6 +198,9 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true, 'account_id', v_id, 'effective', v_dates->'resolved',
                'card_lines', COALESCE(v_fx->'card_lines', '[]'::jsonb)) || v_res
+        || CASE WHEN v_ev_def THEN (SELECT jsonb_build_object('everyday_source', e.source,
+                                           'everyday_per_month', CASE WHEN e.source = 'estimate' THEN -e.per_month END)
+                                    FROM finance.fn_account_everyday_per_day(v_id) e) ELSE '{}'::jsonb END
         || CASE WHEN v_fx IS NOT NULL THEN jsonb_build_object('fx_manual', v_fx - 'ok' - 'card_lines') ELSE '{}'::jsonb END;
 END;
 $$;

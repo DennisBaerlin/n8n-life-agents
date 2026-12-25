@@ -45,7 +45,7 @@ function Build-SetAccount {
 
     $wg = New-FnWriteGate -Fn 'finance.fn_set_account' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Set account (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'account_id')::int AS account_id, r->>'label' AS label, r->>'expense_kind' AS expense_kind, (r->>'everyday_per_month')::numeric AS everyday_per_month" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'account_id')::int AS account_id, r->>'label' AS label, r->>'expense_kind' AS expense_kind, (r->>'everyday_per_month')::numeric AS everyday_per_month, r->>'everyday_source' AS everyday_source" `
         -Params ([ordered]@{
             account_id                  = '$(''Resolve Account'').item.json.id'
             name                        = '$(''Start'').item.json.new_name'
@@ -125,6 +125,7 @@ function Build-SetAccount {
         ,@('label', "={{ `$('Set account (atomic)').item.json.label }}", 'string')
         ,@('expense_kind', "={{ `$('Set account (atomic)').item.json.expense_kind || '' }}", 'string')
         ,@('everyday_per_month', "={{ `$('Set account (atomic)').item.json.everyday_per_month ?? '' }}", 'string')
+        ,@('everyday_source', "={{ `$('Set account (atomic)').item.json.everyday_source || '' }}", 'string')
     )
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(880, -220) `

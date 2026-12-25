@@ -450,7 +450,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'account_id')::int AS account_id, r->>'label' AS label, r->>'expense_kind' AS expense_kind, (r->>'everyday_per_month')::numeric AS everyday_per_month FROM finance.fn_set_account(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'account_id')::int AS account_id, r->>'label' AS label, r->>'expense_kind' AS expense_kind, (r->>'everyday_per_month')::numeric AS everyday_per_month, r->>'everyday_source' AS everyday_source FROM finance.fn_set_account(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ account_id: $('Resolve Account').item.json.id, name: $('Start').item.json.new_name, bank: $('Start').item.json.bank, account_number: $('Start').item.json.account_number, remove_account_number: $('Start').item.json.remove_account_number, owner_person_id: $('Resolve Person').item.json.person_id, settlement_id: ($('Start').item.json.settlement_account ? $('Resolve Settlement').item.json.id : null), notes: $('Start').item.json.notes, fixed_deposit_maturity_date: $('Start').item.json.fixed_deposit_maturity_date, fixed_deposit_auto_renew: $('Start').item.json.fixed_deposit_auto_renew, ownership: $('Start').item.json.ownership, has_transmortal_poa: $('Start').item.json.has_transmortal_poa, min_balance: $('Start').item.json.min_balance, min_balance_default: $('Start').item.json.min_balance_default, everyday_amount: $('Start').item.json.everyday_amount, everyday_unit: $('Start').item.json.everyday_unit, everyday_default: $('Start').item.json.everyday_default, emoji: $('Start').item.json.emoji, emoji_default: $('Start').item.json.emoji_default, expense_id: $('Start').item.json.expense_id, expense_kind: $('Start').item.json.expense_kind, fx_rate: $('Start').item.json.fx_rate, fx_rate_unit: $('Start').item.json.fx_rate_unit, fx_rate_date: $('Start').item.json.fx_rate_date, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
@@ -698,6 +698,12 @@
               "id": "1272d0f0-466b-5971-9a8b-5101ff8026ce",
               "name": "everyday_per_month",
               "value": "={{ $('Set account (atomic)').item.json.everyday_per_month ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "0986d550-4ded-5a58-b757-b7e5a6867037",
+              "name": "everyday_source",
+              "value": "={{ $('Set account (atomic)').item.json.everyday_source || '' }}",
               "type": "string"
             }
           ]

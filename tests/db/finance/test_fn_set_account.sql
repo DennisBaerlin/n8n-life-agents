@@ -256,6 +256,7 @@ BEGIN
       RAISE EXCEPTION 'FAIL fn_set_account [everyday 0]: %', v_r; END IF;
     v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'everyday_default', 'yes'));
     IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR v_r->>'everyday_monthly' IS NOT NULL
+       OR v_r->>'everyday_source' IS DISTINCT FROM 'none' OR v_r->>'everyday_per_month' IS NOT NULL
        OR (SELECT everyday_monthly FROM finance.accounts WHERE id = v_c) IS NOT NULL THEN
       RAISE EXCEPTION 'FAIL fn_set_account [zurueck zur Schaetzung]: %', v_r; END IF;
     RAISE NOTICE 'PASS fn_set_account [Alltagsausgaben je Konto]';

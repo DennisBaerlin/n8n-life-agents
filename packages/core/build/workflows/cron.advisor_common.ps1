@@ -56,6 +56,29 @@ function Get-AdvisorChromeJs {
     "  language_label: ui.language_label || 'en' };`n"
 }
 
+# Nach dem Senden: gescheitert -> die in diesem Lauf gesetzten Merker freigeben (sonst gilt der Hinweis als gesagt und kommt nie), dann
+# den Lauf als Fehler beenden (Alarm an den Owner). Geteilt von New-AdvisorCron und dem estate-Jahres-Review. -LatchedJs = JS-Ausdruck
+# auf 'latched' aus core.fn_advisor_alerts_cap; ohne Merker (Rueckblick) gibt der Schritt nichts frei. Der Send-Knoten braucht
+# onError continueRegularOutput. -Next = Knoten nach erfolgreichem Senden.
+function New-AdvisorSendCheck {
+    param([Parameter(Mandatory)][string]$SendNodeName, [Parameter(Mandatory)][string]$LatchedJs, [string]$Next = '')
+    $ok = @(if ($Next) { E $Next })
+    @{
+        Nodes = @(
+            (Build-If 'Sent?' @(840, 0) '={{ !$json.error }}' 'true' 'equals' 'boolean')
+            (Build-Pg 'Release latches' @(1060, 140) `
+                "=SELECT count(core.fn_notify_resolve(x->>'source', x->>'key')) AS n FROM jsonb_array_elements((`$1::jsonb)->'latched') x;" `
+                ([ordered]@{ latched = $LatchedJs }) -ContinueOnError)
+            (Build-Err 'Send failed' @(1280, 140) 'The advisor message could not be sent. Its hints are released and come again on the next run.')
+        )
+        Conns = [ordered]@{
+            $SendNodeName     = @{ main = @( ,@( E 'Sent?' ) ) }
+            'Sent?'           = @{ main = @( $ok, @( E 'Release latches' ) ) }
+            'Release latches' = @{ main = @( ,@( E 'Send failed' ) ) }
+        }
+    }
+}
+
 function New-AdvisorCron {
     param(
         [Parameter(Mandatory)][string]$WorkflowName,    # agent.advisor.cron_drift_check
@@ -111,9 +134,11 @@ function New-AdvisorCron {
     $silentArg = if ($Silent) { $true } else { $null }
     $send = New-TelegramInlineKeyboardSendNode $SendNodeName @(620, 0) `
         "={{ `$json.message + '\n\n' + `$('Build message').first().json.footer }}" `
-        $buttons -DisableNotification $silentArg
+        $buttons -DisableNotification $silentArg -OnError 'continueRegularOutput'
+    $check = New-AdvisorSendCheck -SendNodeName $SendNodeName -Next $(if ($WhatNow) { 'Note turn' } else { '' }) `
+        -LatchedJs "JSON.parse(`$('Evaluate advisors').first().json.latched || '[]')"
     # Nach dem Senden in beide Gedaechtnisse (Berater + Router), damit eine freie Antwort die Meldung kennt; nie der vom Modell umformulierte Text.
-    $note = Build-Pg 'Note turn' @(840, 0) `
+    $note = Build-Pg 'Note turn' @(1060, -100) `
         ("=WITH t AS (SELECT core.fn_person_chat_id(agent.fn_owner_person_id())::text AS chat_id, a.advisor_agent AS agent FROM core.advisors a WHERE a.domain = (`$1::jsonb)->>'domain') " +
          "SELECT agent.fn_note_proactive_turn(jsonb_build_object('chat_id', t.chat_id, 'agent', t.agent, 'msg', (`$1::jsonb)->'msg')) AS a, " +
          "agent.fn_note_proactive_turn(jsonb_build_object('chat_id', t.chat_id, 'agent', 'orchestrator', 'via', t.agent, 'msg', (`$1::jsonb)->'msg')) AS b FROM t WHERE t.agent IS NOT NULL;") `
@@ -121,7 +146,7 @@ function New-AdvisorCron {
 
     $stickyOverview = Build-Sticky 'Überblick' @(-1140, -360) `
         'Generische Core-Advisor-Engine (Latch entscheidet DB, LLM nur Phrasing)' `
-        ($StickyBody + " WS-3 Phase A: der Send trägt einen Abschalten-Inline-Button (callback_data cron_off:$ScheduleKey) -> der Owner schaltet diesen Wächter-Cron per Tipp ab (Orchestrator-Callback -> core.fn_set_cron_enable, core.config cron_enable); Re-Aktivieren per /reminders (Roter Faden Paket B). Tagesbudget: Die Evaluate-fn belegt den Slot des Owners, bevor sie Merker setzt; ohne Platz bleibt der Lauf still (deferred) und meldet an einem späteren Tag.") 340 760
+        ($StickyBody + " WS-3 Phase A: der Send trägt einen Abschalten-Inline-Button (callback_data cron_off:$ScheduleKey) -> der Owner schaltet diesen Wächter-Cron per Tipp ab (Orchestrator-Callback -> core.fn_set_cron_enable, core.config cron_enable); Re-Aktivieren per /reminders (Roter Faden Paket B). Scheitert das Senden, gibt Release latches die Merker dieses Laufs frei, der Hinweis kommt beim nächsten Lauf; der Lauf endet als Fehler. Tagesbudget: Die Evaluate-fn belegt den Slot des Owners, bevor sie Merker setzt; ohne Platz bleibt der Lauf still (deferred) und meldet an einem späteren Tag.") 340 760
 
     $stickyEval = Build-Sticky 'Doc Engine' @(-480, -360) `
         'core.fn_advisor_review_evaluate (Registry-Dispatch + Latch, off-canvas)' `
@@ -154,7 +179,7 @@ return (Array.isArray(list) ? list : []).filter((p) => p && p.chat_id && p.promp
     }
 
     $nodes = @($trig, $gate, $ifEnabled, $off, $tail.LoadNode, $evaluate, $build, $ifReport, $quiet) + $promptNodes +
-             @($tail.Nodes) + @($send, $stickyOverview, $stickyEval) + $(if ($WhatNow) { ,$note } else { @() })
+             @($tail.Nodes) + @($send) + $check.Nodes + @($stickyOverview, $stickyEval) + $(if ($WhatNow) { ,$note } else { @() })
     $conns = [ordered]@{
         'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
         'Cron enabled?'               = @{ main = @( ,@( E 'Cron on?' ) ) }
@@ -178,6 +203,6 @@ return (Array.isArray(list) ? list : []).filter((p) => p && p.chat_id && p.promp
         $conns['Send alert prompt']   = @{ main = @( ,@( E 'Alert prompt sent?' ) ) }
         $conns['Alert prompt sent?']  = @{ main = @( @( E 'Note alert prompt' ), @() ) }
     }
-    if ($WhatNow) { $conns[$SendNodeName] = @{ main = @( ,@( E 'Note turn' ) ) } }
+    foreach ($k in $check.Conns.Keys) { $conns[$k] = $check.Conns[$k] }
     return Build-Workflow $WorkflowName $nodes $conns
 }

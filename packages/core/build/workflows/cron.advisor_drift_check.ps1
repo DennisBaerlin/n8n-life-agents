@@ -33,7 +33,7 @@ sp AS MATERIALIZED (
 cap AS MATERIALIZED (
   SELECT core.fn_advisor_alerts_cap(sp.s->'alerts', sp.first_run) AS c, sp.first_run, sp.s->'prompts' AS prompts FROM sp
 )
-SELECT (cap.c->'alerts')::text AS alerts, cap.first_run, (cap.c->'more_line')::text AS more_line, cap.prompts::text AS prompts,
+SELECT (cap.c->'alerts')::text AS alerts, cap.first_run, (cap.c->'more_line')::text AS more_line, cap.prompts::text AS prompts, (cap.c->'latched')::text AS latched,
        core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb($keys), 'doc', cap.c))::text AS ui
 FROM cap;
 "@

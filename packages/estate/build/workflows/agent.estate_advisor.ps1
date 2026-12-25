@@ -53,9 +53,15 @@ function Build-AgentEstateAdvisor {
     $nLoadCtx = Build-CallWorkflow 'Load Agent Context' @(-1152, 0) $ID_LOAD_CTX 'agent.tool_load_context' `
         ([ordered]@{ agent_name = $AGENT_NAME; include_manifest = 'true'; audience = 'advisor' })
 
+    # Fragt ein Erwachsener bei offenem Ereignisfall, wird er dessen Ansprechpartner (nur der Empfaenger der Fristen, darum ohne
+    # Karte). Nie blockierend: scheitert der Schritt, antwortet der Berater trotzdem. Der Hinweis steht nur in dieser Antwort-Runde.
+    $nNoteContact = Build-Pg 'Note case contact' @(-1040, -200) `
+        "=SELECT estate.fn_note_case_contact(`$1::jsonb)->>'notice' AS notice;" `
+        ([ordered]@{ chat_id = "String(`$('$START_NODE').item.json.chat_id || '')" }) -Cred $CRED_ESTATE_RW -ContinueOnError
+
     $nBuildInput = Build-Set 'Build Agent Input' @(-928, 0) @(
         ,@('task',          "={{ `$('$START_NODE').item.json.task }}", 'string')
-        ,@('system_prompt', "={{ `$('Load Agent Context').item.json.system_prompt }}", 'string')
+        ,@('system_prompt', "={{ `$('Load Agent Context').item.json.system_prompt + (`$('Note case contact').item.json.notice ? '\n\n' + `$('Note case contact').item.json.notice : '') }}", 'string')
         ,@('chat_id',       "={{ `$('$START_NODE').item.json.chat_id }}", 'string')
     )
 
@@ -453,7 +459,7 @@ function Build-AgentEstateAdvisor {
         'Drei GETEILTE deterministische Gates VOR dem LLM (kein Cost), strukturell identisch über finance/career/jeden Paket-Agenten: (1) Depth gate (call_depth>=2 -> max_call_depth, Anti-Loop); (2) Package active gate (core.fn_package_active(estate) unter estate_ro; ===false -> package_inactive, onError=continue = fail-open); (3) Core onboarding gate (core.fn_onboarding_status(core)->>complete unter estate_ro; ===false -> /onboarding-Redirect) — Core-first bleibt STRUKTURELL begründet: ohne Core-Onboarding gibt es keine agent.persons, also kein Register-/Fall-Subjekt. Danach DIREKT Load Config: anders als finance (feature.onboarding_gate) und career (feature.career_onboarding_gate) folgt hier BEWUSST KEIN viertes paket-lokales Pflicht-Gate (arch-challenge P3, fail-open): der Ereignisfall ist genau der Moment, in dem ein un-onboardeter Nutzer den Agenten am dringendsten braucht — ein Onboarding-Redirect wäre dort ein Produktfehler. Das estate-Onboarding bleibt opt-in über das generische /onboarding-Menü.' 600 420
 
     $nodes = @($nTrigger) + $gate.Nodes + @(
-        $nLoadConfig, $nLoadCtx, $nBuildInput, $nAgent,
+        $nLoadConfig, $nLoadCtx, $nNoteContact, $nBuildInput, $nAgent,
         $nMemory,
         $nToolSelect, $nToolLoad, $nToolWebSearch, $nToolSetOnb,
         # Register-Write-Tool-Nodes (explizit gelistet wie agent.finance/career — greppbar):
@@ -481,7 +487,8 @@ function Build-AgentEstateAdvisor {
     foreach ($k in $gate.Connections.Keys) { $conns[$k] = $gate.Connections[$k] }
 
     $conns['Load Config']        = @{ main = @( ,@( E 'Load Agent Context' ) ) }
-    $conns['Load Agent Context'] = @{ main = @( ,@( E 'Build Agent Input' ) ) }
+    $conns['Load Agent Context'] = @{ main = @( ,@( E 'Note case contact' ) ) }
+    $conns['Note case contact']  = @{ main = @( ,@( E 'Build Agent Input' ) ) }
     $conns['Build Agent Input']  = @{ main = @( ,@( E 'Advisor Agent' ) ) }
 
     $conns['Postgres Chat Memory'] = @{ ai_memory = @( ,@( E 'Advisor Agent' 'ai_memory' ) ) }

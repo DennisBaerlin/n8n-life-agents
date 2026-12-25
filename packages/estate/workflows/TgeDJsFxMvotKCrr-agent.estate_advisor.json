@@ -318,6 +318,30 @@
     },
     {
       "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT estate.fn_note_case_contact($1::jsonb)->>'notice' AS notice;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start agent.estate_advisor').item.json.chat_id || '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1040,
+        -200
+      ],
+      "id": "96549e78-0f05-5ac4-a2e2-5af4c5ab1e0d",
+      "name": "Note case contact",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_ESTATE_RW__",
+          "name": "Postgres estate_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
         "assignments": {
           "assignments": [
             {
@@ -329,7 +353,7 @@
             {
               "id": "726b389d-48af-54f9-8393-15fa9c8d592a",
               "name": "system_prompt",
-              "value": "={{ $('Load Agent Context').item.json.system_prompt }}",
+              "value": "={{ $('Load Agent Context').item.json.system_prompt + ($('Note case contact').item.json.notice ? '\\n\\n' + $('Note case contact').item.json.notice : '') }}",
               "type": "string"
             },
             {
@@ -3743,6 +3767,17 @@
       ]
     },
     "Load Agent Context": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Note case contact",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Note case contact": {
       "main": [
         [
           {

@@ -4,10 +4,12 @@
 --      sie faellig oder bald faellig ist, der Titel liest sich wie angelegt, ein Reconcile fasst sie nicht an
 --   A2 fn_set_case_task: je Aufgabe und Status passen offene Zahl, Erinnerung, Fall-Status und Rueckgabe zusammen
 --      und der Status ueberlebt einen Reconcile
+--   A3 fn_note_case_contact: dieselben Aufgaben werden erinnert, nur der Empfaenger wechselt, und nur zum Fragenden; der Hinweis
+--      steht genau dann in der Antwort, wenn er wechselt
 -- Faelligkeiten liegen weit genug neben der Vorlauf-Grenze der Erinnerung. Jeder Durchlauf im eigenen Savepoint.
 BEGIN;
 
--- Praedikat der Erinnerung (cron.remind_case_tasks, "Collect due tasks")
+-- Praedikat der Erinnerung (estate.fn_case_tasks_due)
 CREATE FUNCTION pg_temp.due_ids(p_case bigint) RETURNS bigint[] LANGUAGE sql AS $f$
   SELECT COALESCE(array_agg(ct.id ORDER BY ct.id), '{}')
   FROM estate.case_tasks ct JOIN estate.cases c ON c.id = ct.case_id AND c.status = 'open'
@@ -118,6 +120,42 @@ BEGIN
     RAISE EXCEPTION 'FAIL A2 [Abschluss]: % %', v_r, pg_temp.due_ids(v_case); END IF;
 
   RAISE NOTICE 'PASS prop case tasks write vs reminder [A1: % Anlagen, A2: % Statuswechsel]', v_cnt_a1, v_cnt_a2;
+END $$;
+
+DO $$
+DECLARE
+  v_subject TEXT; v_chat TEXT; v_prev TEXT; v_r JSONB; v_a JSONB; v_b JSONB; v_n INT := 0; v_moved INT := 0;
+BEGIN
+  UPDATE agent.core_contexts SET metadata = jsonb_build_object('facts', jsonb_build_object('persons', jsonb_build_array(
+      jsonb_build_object('person_id','mia','first_name','Mia','last_name','Test','role','owner','birth_date','1980-05-20','telegram_user_id',111),
+      jsonb_build_object('person_id','ole','first_name','Ole','last_name','Test','role','partner','birth_date','1979-02-02','telegram_user_id',222),
+      jsonb_build_object('person_id','ute','first_name','Ute','last_name','Test','role','partner','birth_date','1955-02-02','telegram_user_id',444),
+      jsonb_build_object('person_id','kai','first_name','Kai','last_name','Test','role','child','birth_date','2012-02-02','telegram_user_id',333))))
+   WHERE name = 'family';
+  FOREACH v_subject IN ARRAY ARRAY['mia', 'ole', 'kai'] LOOP
+    FOREACH v_prev IN ARRAY ARRAY['111', '222', '444', ''] LOOP
+      FOREACH v_chat IN ARRAY ARRAY['111', '222', '333', '444', '999'] LOOP
+        DELETE FROM estate.cases;
+        v_r := estate.fn_create_case(jsonb_build_object('chat_id', '444', 'case_type', 'death', 'subject_person_id', v_subject,
+          'event_date', (core.fn_today() - 20)::text, 'bundesland', 'bayern'));
+        IF NOT (v_r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL A3 setup: %', v_r; END IF;
+        PERFORM estate.fn_note_case_contact(jsonb_build_object('chat_id', v_prev));
+        DELETE FROM core.notification_state WHERE source = 'estate';
+        v_a := estate.fn_case_tasks_claim(interval '30 minutes');
+        v_r := estate.fn_note_case_contact(jsonb_build_object('chat_id', v_chat));
+        DELETE FROM core.notification_state WHERE source = 'estate';
+        v_b := estate.fn_case_tasks_claim(interval '30 minutes');
+        IF jsonb_array_length(v_a) <> 1 OR v_b->0->'tasks' IS DISTINCT FROM v_a->0->'tasks' OR jsonb_array_length(v_b) <> 1 THEN
+          RAISE EXCEPTION 'FAIL A3 [% % %]: Aufgaben % statt %', v_subject, v_prev, v_chat, v_b, v_a; END IF;
+        IF (v_r->>'notice' <> '') IS DISTINCT FROM (v_a->0->>'chat_id' <> v_b->0->>'chat_id')
+           OR (v_a->0->>'chat_id' <> v_b->0->>'chat_id' AND v_b->0->>'chat_id' <> v_chat) OR v_b->0->>'chat_id' = '333' THEN
+          RAISE EXCEPTION 'FAIL A3 [% % %]: Empfaenger % -> %, %', v_subject, v_prev, v_chat, v_a->0->>'chat_id', v_b->0->>'chat_id', v_r; END IF;
+        v_n := v_n + 1; v_moved := v_moved + (v_r->>'notice' <> '')::int;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+  IF v_n <> 60 OR v_moved = 0 THEN RAISE EXCEPTION 'FAIL A3 [Abdeckung]: % Lagen, % Wechsel', v_n, v_moved; END IF;
+  RAISE NOTICE 'PASS A3 [% Lagen, % Wechsel]', v_n, v_moved;
 END $$;
 
 ROLLBACK;

@@ -442,7 +442,77 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "85097b06-eced-58e6-ae58-319eb6a1b122",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        840,
+        0
+      ],
+      "id": "c90aa41c-d9f9-5054-919b-5bbb685e4666",
+      "name": "Sent?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT count(core.fn_notify_resolve(x->>'source', x->>'key')) AS n FROM jsonb_array_elements(($1::jsonb)->'latched') x;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ latched: (JSON.parse($('Evaluate review').first().json.cap || '{}').latched || []) }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1060,
+        140
+      ],
+      "id": "3996b6c5-b42f-5b44-a592-ebd00753c403",
+      "name": "Release latches",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
       }
+    },
+    {
+      "parameters": {
+        "errorMessage": "The advisor message could not be sent. Its hints are released and come again on the next run."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1280,
+        140
+      ],
+      "id": "cfe6f235-5778-5aaf-b4ab-5d2964b09385",
+      "name": "Send failed"
     },
     {
       "parameters": {
@@ -666,6 +736,40 @@
             "index": 0,
             "node": "Phrase message",
             "type": "ai_languageModel"
+          }
+        ]
+      ]
+    },
+    "Send review": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Sent?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Sent?": {
+      "main": [
+        [],
+        [
+          {
+            "index": 0,
+            "node": "Release latches",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Release latches": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send failed",
+            "type": "main"
           }
         ]
       ]

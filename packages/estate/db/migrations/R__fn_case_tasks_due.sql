@@ -3,7 +3,7 @@
 --   Die eine Adresse der Auswahl "faellig": offene Aufgabe eines offenen Falls mit Frist bis p_date + 3 Tage
 --   (ueberfaellige eingeschlossen). Aufgaben ohne Frist, erledigte / nicht zutreffende und die eines abgesagten,
 --   abgeschlossenen oder abgeloesten Falls fehlen.
---   Leser: der Cron agent.estate.cron_remind_case_tasks (Knoten "Collect due tasks") und die Tests, die pruefen,
+--   Leser: estate.fn_case_tasks_claim (Cron agent.estate.cron_remind_case_tasks) und die Tests, die pruefen,
 --   was nach einem Schreibvorgang noch erinnert wird.
 --   Eingabe: p_date (Standard heute). Rueckgabe je Aufgabe: id, case_id, subject_person_id, template_key, title,
 --   due_date, hardness.

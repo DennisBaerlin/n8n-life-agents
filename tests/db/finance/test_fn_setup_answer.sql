@@ -98,8 +98,22 @@ BEGIN
     IF (SELECT decisions FROM finance.setup_session WHERE id = v_sid) ? 'pos_ask' THEN RAISE EXCEPTION 'FAIL [K2 Rueckfrage speichert nichts]'; END IF;
     RAISE NOTICE 'PASS [K1-K2] Rueckfrage ask';
 
+    -- ---------- Stueckzahl von vor einem Split (row_date): nur ein ausdruecklicher Gesamtbetrag ----------
+    -- der Preis je Stueck aus der heutigen Bank-App gehoert zu einer anderen Stueckzahl, auch bei genau 1 Stueck
+    FOREACH v_type IN ARRAY ARRAY['per_share', '', 'accept'] LOOP
+        v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_split', 'answer', v_type, 'amount', '5',
+            'item', jsonb_build_object('key', 'pos_split', 'type', 'free_receipt', 'shares', CASE WHEN v_type = '' THEN 1 ELSE 2 END, 'row_date', '2026-01-05')));
+        IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR v_r ? 'ask' OR v_r->>'reason' NOT LIKE '%total%'
+           OR (SELECT decisions FROM finance.setup_session WHERE id = v_sid) ? 'pos_split' THEN RAISE EXCEPTION 'FAIL [R1 "%" vor Split]: %', v_type, v_r; END IF;
+    END LOOP;
+    v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_split', 'answer', 'total', 'amount', '100',
+        'item', jsonb_build_object('key', 'pos_split', 'type', 'free_receipt', 'shares', 2, 'row_date', '2026-01-05')));
+    IF ((SELECT decisions FROM finance.setup_session WHERE id = v_sid)->'pos_split'->>'amount')::numeric IS DISTINCT FROM 100 THEN
+        RAISE EXCEPTION 'FAIL [R2 Gesamtbetrag]: %', v_r; END IF;
+    RAISE NOTICE 'PASS [R1-R2] Einstand vor einem Split';
+
     -- ---------- nicht ableitbare Punkte kennen nur skip ----------
-    FOREACH v_type IN ARRAY ARRAY['mixed_currency', 'position_incomplete', 'merger_unclear'] LOOP
+    FOREACH v_type IN ARRAY ARRAY['mixed_currency', 'position_incomplete', 'merger_unclear', 'shares_unclear'] LOOP
         v_r := finance.fn_setup_answer(jsonb_build_object('chat_id', v_chat, 'question_key', 'pos_' || v_type, 'answer', 'total', 'amount', '100',
             'item', jsonb_build_object('key', 'pos_' || v_type, 'type', v_type, 'shares', 2)));
         IF (v_r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [M1 % nur skip]: %', v_type, v_r; END IF;

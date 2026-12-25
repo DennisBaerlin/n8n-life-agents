@@ -22,11 +22,8 @@ DECLARE
     v_item record;
 BEGIN
     PERFORM core.fn_notify_forget_before(c_src, (p_on - 400)::timestamptz);
-    v_chat := core.fn_person_chat_id((SELECT hp.person_id FROM core.fn_household_persons() hp
-                                        WHERE hp.role = 'owner' ORDER BY hp.person_id LIMIT 1));
-    IF v_chat IS NULL OR NOT core.fn_reminder_allowed('remind_loan_end', NULL) THEN
-        RETURN v_out;
-    END IF;
+    v_chat := finance.fn_owner_reminder_chat('remind_loan_end');
+    IF v_chat IS NULL THEN RETURN v_out; END IF;
     FOR v_item IN
         SELECT d.id, d.r FROM (SELECT l.id, finance.fn_loan_end_due(l.id, p_on) AS r
                                  FROM finance.loans l WHERE l.status = 'active') d
@@ -44,3 +41,11 @@ BEGIN
     END LOOP;
     RETURN v_out;
 END $$;
+
+-- fn_owner_reminder_chat (READ HELPER, STABLE): Chat des Owners fuer eine Haushalts-Erinnerung, NULL ohne Chat oder wenn sie abgeschaltet ist.
+--   Eingabe: p_toggle (Schalter in cron_enable, z. B. remind_loan_end). RUECKGABE: bigint.
+CREATE OR REPLACE FUNCTION finance.fn_owner_reminder_chat(p_toggle text)
+RETURNS bigint LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN core.fn_reminder_allowed(p_toggle, NULL) THEN core.fn_person_chat_id(
+        (SELECT hp.person_id FROM core.fn_household_persons() hp WHERE hp.role = 'owner' ORDER BY hp.person_id LIMIT 1)) END;
+$$;

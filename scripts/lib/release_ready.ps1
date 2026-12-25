@@ -33,6 +33,17 @@ function Get-ReleaseItems([string[]]$Lines, [scriptblock]$Subject, [scriptblock]
     return , $items
 }
 
+# Alle Eintraege von $Path ueber alle Seiten; $Get: { param($path) eine Seite }.
+function Get-ReleasePages([string]$Path, [scriptblock]$Get) {
+    $all = [System.Collections.Generic.List[object]]::new()
+    for ($page = 1; $page -le 10; $page++) {
+        $items = @((& $Get "${Path}?per_page=100&page=$page") | ForEach-Object { $_ })
+        foreach ($i in $items) { $all.Add($i) }
+        if ($items.Count -lt 100) { break }
+    }
+    return $all.ToArray()   # ohne Komma: Die Aufrufer sammeln mit @(), ein Komma machte daraus einen einzigen Eintrag
+}
+
 # Die Anfrage, die $Commit nach main brachte: gemergt, Ziel main, merge_commit_sha = $Commit; bei einem Merge-Commit zusaetzlich
 # head.sha = $SecondParent (Squash und Direkt-Commit haben keinen). $Pulls: Antwort von commits/<commit>/pulls. Kein oder mehr als ein
 # Treffer -> $null: Dann ist unklar, wessen Ja zaehlt.

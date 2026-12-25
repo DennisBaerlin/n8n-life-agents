@@ -98,6 +98,19 @@ $noYes = { param($n) @() }
 Assert 'Zustand: Merge mit Ja am Kopf = approved' ((Get-ReleaseApprovalState $merged @((Pull 7 $mc $hd)) $withYes $own) -eq 'approved')
 Assert 'Zustand: Merge ohne Ja = missing' ((Get-ReleaseApprovalState $merged @((Pull 7 $mc $hd)) $noYes $own) -eq 'missing')
 Assert 'Zustand: keine Anfrage = no-pull' ((Get-ReleaseApprovalState $merged @() $withYes $own) -eq 'no-pull')
+# Ueber den Seiten-Abruf wie im echten Lauf: Kaeme die Liste als ein Stueck an, saehe das Urteil bei mehreren Eintraegen kein Ja.
+$paged = { param([object[]]$Entries) { param($n) Get-ReleasePages "pulls/$n/reviews" { param($p) , $Entries } }.GetNewClosure() }
+$again = & $paged @((Review $own 'DISMISSED' ('6' * 40)), (Review $own 'APPROVED' $hd))
+Assert 'Abruf: verworfenes Ja, dann neues Ja am Kopf = approved' ((Get-ReleaseApprovalState $merged @((Pull 7 $mc $hd)) $again $own) -eq 'approved')
+$revoked = & $paged @((Review $own 'APPROVED' $hd), (Review $own 'DISMISSED' $hd))
+Assert 'Abruf: Ja, danach verworfen = missing' ((Get-ReleaseApprovalState $merged @((Pull 7 $mc $hd)) $revoked $own) -eq 'missing')
+Assert 'Abruf: Attrappe liefert beide Eintraege' (@(& $again 7).Count -eq 2)
+$none = & $paged @()
+Assert 'Abruf: keine Freigabe = missing' ((Get-ReleaseApprovalState $merged @((Pull 7 $mc $hd)) $none $own) -eq 'missing')
+$twoPulls = @((Pull 8 $mc ('4' * 40)), (Pull 7 $mc $hd))
+Assert 'Abruf: zwei Anfragen am Commit, die passende zaehlt' ((Get-ReleaseApprovalState $merged @(Get-ReleasePages 'commits/x/pulls' { param($p) , $twoPulls }) $withYes $own) -eq 'approved')
+$pageGet = { param($p) $null = $p -match 'page=(\d+)$'; if ($Matches[1] -eq '1') { , @(1..100) } else { , @(101, 102) } }
+Assert 'Abruf: zweite Seite kommt einzeln dazu' (@(Get-ReleasePages 'x' $pageGet).Count -eq 102)
 $squash = [pscustomobject]@{ Rev = $mc; Label = 'squash'; Files = @('packages/core/build/app/index.html'); Commit = $mc; SecondParent = '' }
 $sqPulls = @((Pull 11 $mc ('7' * 40)))
 $sqYes = { param($n) @((Review $own 'APPROVED' ('7' * 40))) }

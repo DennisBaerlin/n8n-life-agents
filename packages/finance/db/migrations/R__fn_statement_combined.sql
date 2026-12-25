@@ -4,7 +4,7 @@
 --   hoechstens zwei weitere auf (Gehalt plus Weihnachtsgeld, Miete plus Stellplatz). Die Teile ergeben immer genau die Zeile.
 --   Eingabe: p_account_id, p_cut, p_period_end, p_lines, p_matched (Treffer der Zuordnung).
 --   Haupt-Vorkommen = Treffer der Zeile (Stufe A/C/E ueber die Gegen-IBAN). Weitere Vorkommen: offen, dieses Konto als Quelle,
---   gleiches Vorzeichen, andere Kette; nie Uebertrag, Sparplan oder Kredit; je Kette der naechste Termin.
+--   gleiches Vorzeichen, andere Kette; nie Uebertrag, Sparplan, Kredit oder erwartete Steuererstattung; je Kette der naechste Termin.
 --     Sonderzahlung (Einnahme, seltener als monatlich): Termin +-10 Tage zur Zahlung oder im Kalendermonat des Haupt-Termins;
 --       dieselbe Gegen-IBAN gelernt, oder gar keine (Annahme: guessed, learn_iban). Das Haupt-Vorkommen behaelt sein Soll, der
 --       ganze Mehrbetrag geht an die Sonderzahlung (mehrere: anteilig nach Soll), wenn er mindestens die Haelfte ihres Solls
@@ -48,7 +48,8 @@ BEGIN
 
     SELECT COALESCE(jsonb_agg(jsonb_build_object('key', o.rp || ':' || o.due, 'rp', o.rp, 'head', o.head, 'due', o.due, 'name', o.name,
                'exp', o.expected, 'mon', o.mon, 'rare', o.rare AND o.expected > 0 AND NOT o.fixed_days, 'ibans', o.ibans)), '[]'::jsonb)
-    INTO v_occ FROM finance.fn_statement_occurrences(p_account_id, p_cut, p_period_end) o WHERE o.is_source AND NOT o.solo;
+    INTO v_occ FROM finance.fn_statement_occurrences(p_account_id, p_cut, p_period_end) o WHERE o.is_source AND NOT o.solo
+      AND NOT finance.fn_tax_refund_expected(o.rp);
 
     FOR v_l IN
         SELECT o.idx, o.d, o.real_d, o.amt, o.iban FROM finance.fn_statement_lines(p_cut, p_lines) o
@@ -179,11 +180,14 @@ $$;
 
 -- fn_statement_occurrences (READ, STABLE): offene Termine des Kontos rund um den Auszug fuer Stufe F, Aufteilung und Korrekturen.
 --   Das Fenster ist weiter als das der Zuordnung: "selber Kalendermonat" reicht bis zu einem Monat ueber den Haupt-Termin hinaus.
+--   Eine erwartete Steuererstattung bleibt finance.tax_refund_wait_days lang dabei.
 --   RUECKGABE je Termin: rp, head, due, name, expected, mon, is_source (Konto traegt die Zahlung, sonst Ziel eines Uebertrags),
 --   rare (seltener als monatlich), fixed_days, solo (Uebertrag, Sparplan, Kredit), ibans (gelernte Gegen-IBANs der Kette).
 CREATE OR REPLACE FUNCTION finance.fn_statement_occurrences(p_account_id int, p_cut date, p_period_end date)
 RETURNS TABLE (rp int, head int, due date, name text, expected numeric, mon numeric, is_source boolean, rare boolean, fixed_days boolean,
                solo boolean, ibans jsonb) LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    v_wait INT := core.fn_config_require('finance', 'finance', 'tax_refund_wait_days')::int;
 BEGIN
     RETURN QUERY
     SELECT r.id::int, h.id::int, o.due_date, r.name::text, round(COALESCE(finance.fn_recurring_occurrence_amount(r.id, o.due_date), r.amount), 2),
@@ -193,10 +197,11 @@ BEGIN
                OR EXISTS (SELECT 1 FROM finance.loans n WHERE n.recurring_payment_id = h.id),
            COALESCE((SELECT jsonb_agg(k.key_value) FROM finance.recurring_payment_keys k
                      WHERE k.key_type = 'counterparty_iban' AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(r.id))), '[]'::jsonb)
-    FROM finance.fn_recurring_due_open(p_cut - 40, p_period_end + 45) o
+    FROM finance.fn_recurring_due_open(p_cut - GREATEST(40, v_wait), p_period_end + 45) o
     JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
     CROSS JOIN LATERAL (SELECT COALESCE(finance.fn_recurring_lineage_head(r.id), r.id) AS id) h
-    WHERE p_account_id IN (r.account_id, r.target_account_id);
+    WHERE p_account_id IN (r.account_id, r.target_account_id)
+      AND (o.due_date >= p_cut - 40 OR finance.fn_tax_refund_expected(r.id));
 END;
 $$;
 

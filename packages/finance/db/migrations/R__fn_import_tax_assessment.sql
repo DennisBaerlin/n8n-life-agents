@@ -17,7 +17,7 @@
 CREATE OR REPLACE FUNCTION finance.fn_import_tax_assessment(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
-    v_as_of   DATE := COALESCE(NULLIF(p->>'as_of', '')::date, core.fn_today());
+    v_as_of   DATE := COALESCE(NULLIF(p->>'as_of', '')::date, core.fn_today());  v_wait INT := core.fn_config_require('finance', 'finance', 'tax_refund_wait_days')::int;
     v_date    DATE := NULLIF(p->>'assessment_date', '')::date;
     v_inc     JSONB := NULLIF(p->'income_tax', 'null'::jsonb);
     v_pre     JSONB := NULLIF(p->'prepayment', 'null'::jsonb);
@@ -168,7 +168,7 @@ BEGIN
         v_day := CASE WHEN v_bal > 0 THEN COALESCE(v_due, v_dl) WHEN v_bal < 0 THEN finance.fn_tax_notice_date(v_date) END;
         IF v_bal <> 0 AND v_acc IS NOT NULL THEN
             -- gebucht: von Hand (Betrag, Tag +-14) oder auf die Zahlung dieses Bescheids (jeder Betrag: Zuschlag, berichtigte Lesung).
-            -- Eine Erstattung gilt wie in fn_reconcile_open_due erst nach 60 Tagen als erledigt: das Finanzamt nennt keinen Tag
+            -- Eine Erstattung gilt wie in fn_reconcile_open_due erst nach finance.tax_refund_wait_days als erledigt: das Finanzamt nennt keinen Tag
             v_settled := COALESCE(CASE WHEN EXISTS (
                     SELECT 1 FROM finance.transactions t WHERE t.account_id = v_acc AND t.amount = -v_bal
                        AND t.recurring_payment_id IS NULL AND abs(t.transaction_date - v_day) <= 14) THEN 'booked' END,
@@ -178,7 +178,7 @@ BEGIN
                     JOIN finance.transactions t ON t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(q.id))
                     WHERE a.kind = 'income_tax' AND a.tax_year = v_year AND a.person_id IS NOT DISTINCT FROM v_person
                       AND (a.assessment_date = v_date OR (t.recurring_due_date = v_day AND -v_bal IN (q.amount, t.amount)))) x HAVING count(*) > 0),
-                CASE WHEN v_bal < 0 AND v_day <= v_as_of - 60 OR v_bal > 0 AND NOT finance.fn_tax_date_open(v_acc, v_day, v_as_of) THEN 'assumed' END);
+                CASE WHEN v_bal < 0 AND v_day <= v_as_of - v_wait OR v_bal > 0 AND NOT finance.fn_tax_date_open(v_acc, v_day, v_as_of) THEN 'assumed' END);
         END IF;
         IF v_bal <> 0 AND v_acc IS NOT NULL AND COALESCE(v_settled, 'assumed') = 'assumed' THEN
             -- schon eingeplant: aus einem Bescheid dieses Jahres (gleicher Tag) oder von Hand (Name, Tag +-14)

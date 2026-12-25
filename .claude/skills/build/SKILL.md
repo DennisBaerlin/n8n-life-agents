@@ -9,9 +9,9 @@ Ergebnis: Die Änderung ist committet, die eigenen Tests sind grün.
 
 ## Plan
 
-Eigener Zweig und Arbeitsordner. Ein Plan je Wunsch unter `.claude/plans/<zweig>.md`, höchstens eine Seite: „Fertig ist es, wenn …“, was es schon gibt, das Vorbild, bei neuer Mechanik oder Sonderweg Entscheid je Einwand, welche Dateien, welcher Test den Fehler fängt, was zuerst wegfällt. Er ist die einzige Notiz, auch für Zwischenstand, Denk-Stufe, Komprimierungen und Prüf-Ergebnisse; Wegwerfbares in den Scratchpad. Zweite Komprimierung: Rest als neuen Wunsch vorschlagen.
+Eigener Zweig und Arbeitsordner. Ein Plan je Wunsch unter `.claude/plans/<zweig>.md`, höchstens eine Seite: „Fertig ist es, wenn …“, die Abwägung (`/clarify` 3; fehlt sie, erst nachholen), welche Dateien, welcher Test den Fehler fängt, was zuerst wegfällt. Er ist die einzige Notiz, auch für Zwischenstand, Denk-Stufe, Komprimierungen und Prüf-Ergebnisse; Wegwerfbares in den Scratchpad. Zweite Komprimierung: Rest als neuen Wunsch vorschlagen.
 
-**Riskant** ist: Rechnen (`fn_*`), Datenbank, Anmeldung und Zugang, Sperren und Prüfungen, neue Mechanik, Sonderweg, neuer Agent, neues Werkzeug. Dann liest vorher der Agent `reviewer` den Plan samt Recherche, höchstens zweimal; bleibt ein grundsätzlicher Einwand, mit dem Owner sprechen.
+**Riskant** ist: Rechnen (`fn_*`), Datenbank, Anmeldung und Zugang, Sperren und Prüfungen, Neues ohne Vorbild, Sonderweg, neuer Agent, neues Werkzeug. Dann liest vorher der Agent `reviewer` den Plan, höchstens zweimal; bleibt ein grundsätzlicher Einwand, mit dem Owner sprechen.
 
 ## Test zuerst
 

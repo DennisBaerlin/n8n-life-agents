@@ -146,44 +146,17 @@ BEGIN
         END IF;
     END LOOP;
 
-    -- 2b. Reserve-Guard: die Gegenzeilen duerfen keinen (Ziel, Konto)-Anteil negativ machen. Basis ist der
-    --     volle Anteil aus savings_goal_account_share (getaggte Transfers + Journal, EUR) — nicht nur die Journal-Summe:
-    --     sonst wuerde ein zweiter Kauf mit negativer Verrechnungskonto-Zeile faelschlich abgelehnt.
-    FOR v_bad IN
-        WITH rev AS (
-            SELECT e.savings_goal_id, e.account_id,
-                   sum(finance.fn_to_eur(e.delta_native, e.currency, e.value_date)) AS removed
-            FROM finance.savings_goal_reserve_entries e
-            WHERE e.source_tx_id = ANY(v_ids)
-            GROUP BY e.savings_goal_id, e.account_id
-        )
-        SELECT g.name AS goal_name, r.savings_goal_id, r.account_id,
-               COALESCE(s.share_eur, 0) - COALESCE(r.removed, 0) AS resulting
-        FROM rev r
-        JOIN finance.savings_goals g ON g.id = r.savings_goal_id
-        LEFT JOIN finance.savings_goal_account_share s ON s.goal_id = r.savings_goal_id AND s.account_id = r.account_id
-    LOOP
-        IF v_bad.resulting < -0.005 THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'Voiding this purchase would make the reserve of savings goal "' || v_bad.goal_name
-                       || '" negative (' || round(v_bad.resulting, 2) || ' EUR) because that reserve was already '
-                       || 'released. Restore the reserve first (book_savings_reservation), then void.',
-                'savings_goal_id', v_bad.savings_goal_id, 'resulting_reserve', round(v_bad.resulting, 2));
-        END IF;
-    END LOOP;
+    -- 2b. Sparziel-Reserve: Gegenzeilen, abgelehnt, wenn ein Anteil dadurch negativ wuerde (danach lehnt nichts mehr ab)
+    v_res := finance.fn_void_goal_reserve(v_ids);
+    IF v_res IS NOT NULL THEN
+        RETURN v_res;
+    END IF;
 
     -- 3. Void-Audit: geloeschtes Payload als JSONB festhalten (gleiche Transaktion -> bei Rollback weg).
     INSERT INTO finance.transaction_audit (transaction_id, payload)
     SELECT id, to_jsonb(t.*) FROM finance.transactions t WHERE id = ANY(v_ids);
 
-    -- 3b. Reserve-Gegenzeilen (append-only; source_tx_id der Ursprungszeile faellt beim DELETE per FK auf NULL).
-    INSERT INTO finance.savings_goal_reserve_entries
-        (savings_goal_id, account_id, delta_native, currency, value_date, source_tx_id, kind)
-    SELECT savings_goal_id, account_id, -delta_native, currency, value_date, NULL, 'void'
-    FROM finance.savings_goal_reserve_entries
-    WHERE source_tx_id = ANY(v_ids);
-
-    -- 3c. Status-Ruecknahme Altbestand (Abloesung ohne loans.settled_from): Kredit active (ohne Rate
+    -- 3b. Status-Ruecknahme Altbestand (Abloesung ohne loans.settled_from): Kredit active (ohne Rate
     --     paused), die von der Abloesung beendete Rate (paused + valid_to = Abloesedatum) wieder aktiv. Kredite MIT
     --     settled_from stellt Schritt 4b nach dem Loeschen generisch her (Abloesung und letzte Rate).
     v_loan_ids := ARRAY(SELECT DISTINCT loan_id FROM finance.transactions WHERE id = ANY(v_ids) AND loan_id IS NOT NULL);
@@ -214,7 +187,7 @@ BEGIN
     SELECT COALESCE(jsonb_agg(jsonb_build_object('loan_id', l.id, 'status', l.status) ORDER BY l.id), '[]'::jsonb)
     INTO v_loans FROM l;
 
-    -- 3d. Status-Ruecknahme Immobilienverkauf (sale_tx_id; current_value bleibt der Verkaufspreis = juengste Schaetzung).
+    -- 3c. Status-Ruecknahme Immobilienverkauf (sale_tx_id; current_value bleibt der Verkaufspreis = juengste Schaetzung).
     WITH u AS (
         UPDATE finance.real_estate
         SET status = 'active'

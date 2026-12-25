@@ -42,6 +42,7 @@ DECLARE
     v_heads   INT[];
     v_code    TEXT;
     v_why     TEXT;
+    v_wait    INT := core.fn_config_require('finance', 'finance', 'tax_refund_wait_days')::int;
     v_fit     JSONB;  -- [{idx, real, o}]: welche geplante Zahlung zeitlich zu welcher Zeile passt
 BEGIN
     IF v_text IS NULL THEN RETURN v_match; END IF;
@@ -79,6 +80,7 @@ BEGIN
     WHERE (l->>'cash')::boolean AND NOT (x->>'solo')::boolean
       AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_todo) t WHERE t->'heads' @> (x->'head'))
       AND (abs((l->>'real')::date - (x->>'due')::date) <= 10
+           OR ((l->>'real')::date BETWEEN (x->>'due')::date AND (x->>'due')::date + v_wait AND finance.fn_tax_refund_expected((x->>'rp')::int))
            OR ((x->>'rare')::boolean AND date_trunc('month', (x->>'due')::date) IN (
                   SELECT date_trunc('month', (l->>'real')::date)
                   UNION ALL SELECT date_trunc('month', (m->>'due_date')::date) FROM jsonb_array_elements(v_matched) m WHERE m->'line_idx' = l->'idx')));

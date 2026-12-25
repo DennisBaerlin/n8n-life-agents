@@ -222,7 +222,8 @@ BEGIN
     UPDATE finance.bank_statements SET period_end = T - 3 WHERE id = (v_app->>'statement_id')::int;
     UPDATE finance.accounts SET last_reconciled_at = T - 3 WHERE id = v_tr;
     -- der Kauf ALT (Export heute-2) liegt im System vor dem Schnitt (von Hand frueher datiert) -> trotzdem Stufe 0
-    UPDATE finance.transactions SET transaction_date = T - 4
+    -- (ohne Herkunft: ein Kauf aus einem Import hatte seine Bankzeile schon und deckt keine neue)
+    UPDATE finance.transactions SET transaction_date = T - 4, bank_statement_id = NULL
     WHERE holding_id = v_old AND category::text = 'buy' AND shares = 1 AND bank_statement_id = (v_app->>'statement_id')::int;
     v_res := finance.fn_statement_prepare(v_p || jsonb_build_object('closing_balance', 1025.25,
                  'table', jsonb_build_object('rows', jsonb_build_array(v_hdr) || v_rows || jsonb_build_array(

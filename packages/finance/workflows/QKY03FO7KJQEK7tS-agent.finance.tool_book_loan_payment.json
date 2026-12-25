@@ -36,7 +36,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT loan_id, loan_account_id, debit_account_id, hit_count, candidates FROM finance.fn_resolve_loan(($1::jsonb)->>'loan_name');",
+        "query": "=SELECT loan_id, loan_account_id, debit_account_id, hit_count, candidates FROM finance.fn_resolve_open_loan(($1::jsonb)->>'loan_name');",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ loan_name: $('Start').item.json.loan_name }) }}"
         }

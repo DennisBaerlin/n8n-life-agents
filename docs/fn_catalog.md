@@ -2713,6 +2713,11 @@
 - jsonb-Keys: ok, payoff_amount
 - Die eine Quelle fuer den Soll-Betrag im Monats-Check (fn_statement_match) und die Buchung (Karte = Buchung). Signiert wie recurring_payments.amount. Eingabe: p_rp_id, p_due (Faelligkeit). Rueckgabe: numeric. Regel: Kreditrate (rp-Kette gehoert einem Kredit) und die geplante Rate wuerde den Kredit ueberzahlen (letzte, kleinere Rate) -> der Abloesebetrag aus fn_get_loan_payment_split (Restschuld + Zins); sonst der geplante Betrag der rp. Unbekannte rp -> NULL.
 
+## finance.fn_recurring_open_occurrence (READ, STABLE)
+- `finance.fn_recurring_open_occurrence(p_rp_id int, p_until date) -> TABLE(recurring_payment_id int, due_date date)`
+- jsonb-Keys: --
+- Das frueheste offene Vorkommen einer Zahlung im 90-Tage-Fenster von fn_recurring_due_open, ueber alle Glieder ihrer Kette: Nach einem Betragswechsel loest der Name auf das neue Glied auf, offen ist oft noch ein Termin des alten. Eingabe: id irgendeines Glieds, Stichtag. Rueckgabe: TABLE(recurring_payment_id, due_date), hoechstens eine Zeile; recurring_payment_id = das Glied, dem der Termin gehoert (auf diese id wird gebucht, sein Betrag ist der geplante). Leser: tool_book_recurring_occurrence.
+
 ## finance.fn_recurring_owner (READ, STABLE — wem gehoert eine Dauerzahlung?)
 - `finance.fn_recurring_owner(p_rp_id int) -> text`
 - jsonb-Keys: --
@@ -2984,8 +2989,9 @@
 
 ## finance.fn_resolve_loan (READ, STABLE)
 - `finance.fn_resolve_loan(p_name text, p_active_only boolean DEFAULT TRUE) -> TABLE ( loan_id int, loan_account_id int, debit_account_id int, monthly_annuity numeric, hit_count int, candidates jsonb )`
-- jsonb-Keys: --
-- Loan-Name → IDs + Stammdaten fuer Kreditraten-Buchung. Mehrdeutigkeit wird wie bei Accounts via hit_count gemeldet. monthly_annuity = Rate des heute gueltigen Glieds der Raten-Kette (Spaltenname consumer-stabil). p_active_only: default TRUE -> nur status='active' (book_loan_payment/settle_loan); FALSE -> auch paused/paid_off (delete_loan findet Fehlanlagen, settle/sell geben freundliche {ok:false} bei bereits beendeten Entitaeten statt RAISE). Rueckgabe: TABLE(loan_id, loan_account_id, debit_account_id, monthly_annuity, hit_count, candidates); die Ids nur bei genau einem Treffer. candidates: [{loan_id, name, lender, status, monthly_annuity}] (Schluessel loan_id = id der anderen fn_resolve_*). Alte 1-Arg-Signatur droppen: die neue (TEXT, BOOLEAN DEFAULT TRUE) ist sonst ein zweiter Overload und ein 1-Arg-Aufruf wird mehrdeutig ("function is not unique").
+- `finance.fn_resolve_open_loan(p_name text) -> TABLE ( loan_id int, loan_account_id int, debit_account_id int, hit_count int, candidates jsonb )`
+- jsonb-Keys: loan_id, status
+- Loan-Name → IDs + Stammdaten fuer Kreditraten-Buchung. Mehrdeutigkeit wird wie bei Accounts via hit_count gemeldet. monthly_annuity = Rate des heute gueltigen Glieds der Raten-Kette (Spaltenname consumer-stabil). p_active_only: default TRUE -> nur status='active' (book_loan_payment/settle_loan); FALSE -> auch paused/paid_off (delete_loan findet Fehlanlagen, settle/sell geben freundliche {ok:false} bei bereits beendeten Entitaeten statt RAISE). Rueckgabe: TABLE(loan_id, loan_account_id, debit_account_id, monthly_annuity, hit_count, candidates); die Ids nur bei genau einem Treffer. candidates: [{loan_id, name, lender, status, monthly_annuity}] (Schluessel loan_id = id der anderen fn_resolve_*). fn_resolve_open_loan (unten): fuer das Buchen einer Rate. Erst die aktiven, sonst die uebrigen offenen Kredite (fn_loan_is_outstanding, also pausierte); ein getilgter gleichen Namens zaehlt nie mit. Alte 1-Arg-Signatur droppen: die neue (TEXT, BOOLEAN DEFAULT TRUE) ist sonst ein zweiter Overload und ein 1-Arg-Aufruf wird mehrdeutig ("function is not unique").
 
 ## agent.fn_resolve_monitor_due (READ-ONLY) — die eine Faelligkeits-Regel der date-Trigger
 - `agent.fn_resolve_monitor_due(p_text text) -> jsonb`

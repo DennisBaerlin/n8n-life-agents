@@ -731,20 +731,6 @@ _bkp_host_dir_valid() {
   case "$1" in *,*|*$'\n'*|*$'\r'*|*'"'*) return 1 ;; esac
   return 0
 }
-# _bkp_hd <pfad> -> Docker-Form eines Rechner-Pfads: Windows "C:\Daten\x" -> "/run/desktop/mnt/host/c/Daten/x" (so muss ein
-#   Container, der ueber den Docker-Socket einen weiteren startet, Laufwerke unter Docker Desktop/WSL2 angeben; "/C/Users/…"
-#   scheitert mit "bind source path does not exist" — nur Erfahrungsberichte, Abnahme auf echtem Windows). Sonst unveraendert;
-#   ein abschliessender Trenner faellt weg.
-_bkp_hd() {
-  local p="$1" d
-  if [[ "$p" =~ ^([A-Za-z]):[\\/](.*)$ ]]; then
-    d="${BASH_REMATCH[1],,}"
-    p="${BASH_REMATCH[2]//\\//}"
-    p="/run/desktop/mnt/host/${d}/${p}"
-  fi
-  [ "$p" = / ] || p="${p%/}"
-  printf '%s' "$p"
-}
 # _bkp_join <ordner> <name> -> Pfad in der Schreibweise des Ordners (Windows mit "\", sonst "/").
 _bkp_join() { case "$1" in *\\*|[A-Za-z]:) printf '%s\\%s' "${1%\\}" "$2" ;; *) printf '%s/%s' "${1%/}" "$2" ;; esac; }
 # _bkp_rotate_victims <behalten> <schluessel-id> [_vorher] (stdin: Dateinamen) -> die zu loeschenden: nur Sicherungen mit dieser

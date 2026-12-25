@@ -2202,6 +2202,19 @@ eq HP.abgebrochen-kein-gueltiger-name 'fehler|fehlt|nein' "$(hp_case 1000 4000)"
 eq HP.vollstaendig-wie-bisher '0|ganz|nein' "$(hp_case 4000 4000)"
 eq HP.leere-datei-vollstaendig '0|ganz|nein' "$(hp_case 0 0)"
 
+# Die Update-Sicherung landet auch im Rechner-Ordner; ein Windows-Pfad braucht dort die Docker-Form wie bei `lifeagents backup`.
+# Eigene bash mit den Bibliotheken von provision.sh: Es laedt backup_cli.sh nicht.
+hp_update() {   # hp_update <BACKUP_HOST_DIR> -> Ordner, den der Helfer eingehaengt bekommt
+  rm -rf "$W/hpu"; mkdir -p "$W/hpu/etc" "$W/hpu/bk"; printf 'BACKUP_HOST_DIR=%s\n' "$1" > "$W/hpu/etc/core.env"
+  LIFEAGENTS_DIR="$W/hpu/etc" UPGRADE_STATE_DIR="$W/hpu" UPGRADE_BACKUP_DIR="$W/hpu/bk" N8N_DB_NAME=n8n LIB="$ROOT/provisioning/lib" bash -c '
+    . "$LIB/common.sh"; . "$LIB/upgrade_guard.sh"
+    pg_su_exec() { echo Daten; }; gpg_sym_encrypt() { cat > "$2"; }; _rt_host_run() { [ "$1" != -i ] || shift; printf %s "$1" > "$UPGRADE_STATE_DIR/ziel"; cat >/dev/null; }
+    _upg_snapshot k "$UPGRADE_BACKUP_DIR/s.dump.gpg"' >/dev/null 2>"$W/hpu/err"
+  cat "$W/hpu/ziel" 2>/dev/null
+}
+eq HP.update-sicherung-windows-ordner 'type=bind,src=/run/desktop/mnt/host/c/Sicherung,dst=/out' "$(hp_update 'C:\Sicherung')"
+eq HP.update-sicherung-linux-ordner 'type=bind,src=/srv/Sicherung,dst=/out' "$(hp_update /srv/Sicherung)"
+
 # ---------------------------------------------------------------------------- VH: Versionsnummer als Gesetz (Release-Profil)
 # Echter Code (common.sh, runtime.sh, update_runner.sh update_cli, doctor.sh); Attrappe ist nur docker (Umgebung und Etikett
 # des master-Containers). Der echte Weg mit Abbild, Tick und Release-Check: genericity.yml compose-stack-ops, Schritt

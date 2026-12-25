@@ -5,7 +5,8 @@
 --   des Auszugs, alle Buchungen mit seiner Herkunft (bank_statement_id, je Gruppe ueber fn_void_transaction — Kredit-/
 --   Sparplan-/Reserve-Folgen inklusive), die beim Abgleich gesetzten Skips (bank_statements.skipped), die gelernten
 --   Schluessel (learned_key_ids), den Abgleichsstand davor (bank_statements.prev_last_reconciled_*) und das Aggregat
---   selbst (gibt den Zeitraum fuer ein erneutes Einspielen frei). Bewusst nicht: eine gelernte Kontonummer und
+--   selbst (gibt den Zeitraum fuer ein erneutes Einspielen frei). Ein Handeintrag, den der Auszug als Sparplan-Ausfuehrung
+--   verknuepft hat (linked_tx_ids), bleibt und verliert nur Termin und Reserve. Bewusst nicht: eine gelernte Kontonummer und
 --   Plan-Anpassungen (eigene Stammdaten-Aenderungen; Korrektur ueber set_account / set_recurring_payment).
 --   Chat-Abgleich (kind chat, auch Sammel-Abgleich): Stand davor exakt aus der Zeile (auch NULL), genau ihre Skips weg,
 --   Zeile weg, dann die Korrekturbuchung ueber fn_void_transaction (Reihenfolge wegen FK RESTRICT).
@@ -177,6 +178,10 @@ BEGIN
             v_tx := NULL;
         END LOOP;
 
+        v_r := finance.fn_release_savings_links(v_s.linked_tx_ids);
+        IF v_r IS NOT NULL THEN
+            RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_r->>'reason';
+        END IF;
         PERFORM finance.fn_reconciliation_release_skips(v_acct, v_s.skipped || v_rows_skipped);
         DELETE FROM finance.recurring_payment_keys WHERE id = ANY(v_s.learned_key_ids);
 

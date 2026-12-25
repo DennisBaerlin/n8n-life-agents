@@ -22,8 +22,9 @@
 --   runway_months NULL = Notfall-Einkommen deckt die Ausgaben, unbegrenzt + covers=true).
 --   Rueckgabe jsonb|NULL:
 --     { cash_eur, monthly_expenses_eur, gap_income, effective_burn, runway_months, probation_months, covers,
---       has_fx_gap }
+--       has_fx_gap, everyday_missing }
 --   has_fx_gap = ein Fremdwaehrungs-Cash-Konto ohne FX-Kurs fehlt in cash_eur (Runway dann zu optimistisch).
+--   everyday_missing = Alltagsausgaben fehlen ganz oder bei einem Teil der Konten (Runway dann zu optimistisch).
 --   gap_income = transition.expected_gap_income_eur (Default 0); effective_burn = monthly_expenses_eur - gap_income.
 -- ============================================================
 CREATE OR REPLACE FUNCTION career.fn_runway(p_plan_facts jsonb)
@@ -82,5 +83,6 @@ BEGIN
         'runway_months',        v_runway,
         'probation_months',     v_prob,
         'covers',               v_covers,
-        'has_fx_gap',           v_fxgap);
+        'has_fx_gap',           v_fxgap,
+        'everyday_missing',     COALESCE((v_snap->>'everyday_missing')::boolean, false));
 END $$;

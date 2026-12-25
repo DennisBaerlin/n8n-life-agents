@@ -1353,6 +1353,28 @@ END $$;
 COMMENT ON COLUMN finance.recurring_payments.executed_by IS
     'Nutzerangabe zu einem Uebertrag: bank = Dauerauftrag bei der Bank, manual = der Nutzer ueberweist selbst, NULL = nicht angegeben. Nicht ableitbar, kein Buchungsschalter. Aufgeloest (mit Kontoart-Standard) nur ueber finance.fn_transfer_executed_by.';
 
+-- Pausenbeginn: Beim Fortsetzen werden nur Termine ab hier uebersprungen, ein schon vorher offener bleibt offen
+-- (fn_resume_recurring_chain). Ein Trigger statt der schreibenden fn: Viele setzen den Status, eine vergessene fiele still aus.
+-- Kein Nachtrag fuer schon pausierte Zeilen (NULL = unbekannt). Der Split erbt das Feld mit dem Status.
+ALTER TABLE finance.recurring_payments ADD COLUMN IF NOT EXISTS paused_since date;
+COMMENT ON COLUMN finance.recurring_payments.paused_since IS
+    'Tag, an dem die Zeile pausiert wurde (Stempel, Ausnahme c der Regel "keine ableitbaren Spalten"); NULL = nicht pausiert oder vor diesem Feld pausiert. Setzt nur trg_finance_recurring_paused_since.';
+CREATE OR REPLACE FUNCTION finance.trg_recurring_paused_since()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.status = 'active' THEN
+        NEW.paused_since := NULL;
+    ELSIF NEW.status = 'paused' AND OLD.status <> 'paused' THEN
+        NEW.paused_since := core.fn_today();
+    END IF;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_finance_recurring_paused_since ON finance.recurring_payments;
+CREATE TRIGGER trg_finance_recurring_paused_since
+    BEFORE UPDATE OF status ON finance.recurring_payments
+    FOR EACH ROW EXECUTE FUNCTION finance.trg_recurring_paused_since();
+
 -- Konto-/Depotgebuehr: eigene Ausgabe-Zeile, das Konto verweist auf den Kopf ihrer Kette (fn_create_account legt beide an,
 -- fn_repoint_recurring_owners zieht den Verweis nach einem Split nach, fn_close_account beendet die Kette). Die Spalte steht
 -- hier statt bei accounts, weil der FK die erst hier angelegte Tabelle recurring_payments braucht.
@@ -1532,6 +1554,10 @@ CREATE TABLE IF NOT EXISTS finance.recurring_payment_skips (
     skipped_at           timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (recurring_payment_id, due_date)
 );
+-- Nicht ableitbar: nachgetragene Abgleiche (V047) kennen ihre Skips nicht, reconciliations.skipped ist also kein Beleg fuer das Gegenteil.
+ALTER TABLE finance.recurring_payment_skips ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT FALSE;
+COMMENT ON COLUMN finance.recurring_payment_skips.paused IS
+    'true = der Termin fiel wegen einer Pause aus (fn_resume_recurring_chain), die Zahlung fand nicht statt; false = beim Abgleich als im bestaetigten Stand enthalten uebersprungen.';
 
 -- ============================================================
 -- RECURRING PAYMENT KEYS (Monats-Check)

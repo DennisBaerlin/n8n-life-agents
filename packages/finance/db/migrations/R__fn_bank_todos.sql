@@ -145,7 +145,7 @@ BEGIN
             CASE WHEN t.source = 'backfill' THEN core.fn_ui_tpl('finance.bank_todo.if_not_yet') END))
       INTO v
       FROM finance.bank_todos t
-      JOIN finance.recurring_payments h ON h.id = t.head_id
+      JOIN finance.recurring_payments h ON h.id = finance.fn_recurring_last_terms(t.head_id)   -- Betrag/Rhythmus der letzten Ausfuehrung
       JOIN finance.accounts src ON src.id = h.account_id
       LEFT JOIN finance.accounts tgt ON tgt.id = h.target_account_id
       CROSS JOIN LATERAL (SELECT finance.fn_bank_setup_kind(t.head_id, t.event <> 'setup') AS kind) k

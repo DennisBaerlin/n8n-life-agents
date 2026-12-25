@@ -7,7 +7,7 @@
 --   frueheres Loeschen kostete die letzte gewollte Ausfuehrung. 60 Tage: keine Rueckwirkung auf laengst Beendetes.
 --   Eingabe: p_on (Stichtag, default heute).
 --   Rueckgabe: jsonb-Array nach last_due, name: {head, last_due, kind standing_order|savings_plan, execution bank|unknown,
---   name, amount (positiv), currency, bank|null, to_name, to_label (Anzeige), goal|null, holder_person_id|null, holder_name|null (Vorname),
+--   name, amount (positiv, der letzten Ausfuehrung: fn_recurring_last_terms), currency, bank|null, to_name, to_label (Anzeige), goal|null, holder_person_id|null, holder_name|null (Vorname),
 --   holder_role|null}. Inhaber = owner_person_id des Quell-Kontos, beim Sparplan des Depots.
 --   plpgsql: fn_recurring_last_due und fn_transfer_executed_by sortieren als R__ spaeter.
 --   Tests: tests/db/finance/test_fn_bank_end_reminders.sql
@@ -21,14 +21,15 @@ BEGIN
         SELECT DISTINCT finance.fn_recurring_lineage_head(id) AS head FROM finance.recurring_payments
     ), c AS (
         SELECT r.*, h.head, finance.fn_recurring_last_due(h.head) AS last_due,
-               finance.fn_bank_setup_kind(h.head, true) AS kind
+               finance.fn_bank_setup_kind(h.head, true) AS kind,
+               (SELECT abs(lt.amount) FROM finance.recurring_payments lt WHERE lt.id = finance.fn_recurring_last_terms(h.head)) AS last_amount
           FROM heads h JOIN finance.recurring_payments r ON r.id = h.head
          WHERE r.status = 'active' AND r.valid_to IS NOT NULL
     )
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
                'head', c.head, 'last_due', c.last_due, 'kind', c.kind,
                'execution', CASE WHEN c.kind = 'savings_plan' THEN 'bank' ELSE finance.fn_transfer_executed_by(c.head) END,
-               'name', COALESCE(sp.name, c.name), 'amount', abs(c.amount), 'currency', src.currency,
+               'name', COALESCE(sp.name, c.name), 'amount', c.last_amount, 'currency', src.currency,
                'bank', NULLIF(btrim(CASE WHEN c.kind = 'savings_plan' THEN dep.bank ELSE src.bank END), ''),
                'to_name', CASE WHEN c.kind = 'savings_plan' THEN dep.name ELSE tgt.name END,
                'to_label', CASE WHEN c.kind = 'savings_plan' THEN finance.fn_account_label(dep.emoji, dep.account_type, dep.name) ELSE finance.fn_account_label(tgt.emoji, tgt.account_type, tgt.name) END,

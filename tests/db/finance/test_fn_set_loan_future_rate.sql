@@ -288,6 +288,26 @@ BEGIN
     r := pg_temp.st(i, jsonb_build_object('interest_rate', 3.6, 'monthly_annuity', 900, 'effective_from', pg_temp.m(3)));
     IF r->>'reason' NOT LIKE '%ask the user first from which day the new interest applies%' THEN RAISE EXCEPTION 'FAIL F22: %', r; END IF;
 
+    -- F23 erste Rate weit hinter dem Suchfenster (drei Monate): auch sie muss den neuen Zins decken
+    i := pg_temp.mk('__t_sfr_f23__', a, 1, 5, '{"original_amount":240000}');
+    v_snap := pg_temp.snap(i);
+    r := pg_temp.st(i, '{"interest_rate":3.6}');
+    IF (r->>'payment')::numeric IS DISTINCT FROM 700 OR (r->>'interest')::numeric IS DISTINCT FROM 720 OR (r->>'due_date')::date IS DISTINCT FROM pg_temp.m(5)
+       OR pg_temp.snap(i) IS DISTINCT FROM v_snap THEN RAISE EXCEPTION 'FAIL F23 spaete erste Rate: %', r; END IF;
+    r := pg_temp.st(i, '{"interest_rate":3.0}');
+    IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL F23 gedeckter Zins: %', r; END IF;
+
+    -- F24 hinter der zu kleinen Rate ist schon eine Aenderung geplant: Der Grund nennt den Umweg, und er fuehrt zum Ziel
+    i := pg_temp.mk('__t_sfr_f24__', a, 1, 1, '{"original_amount":240000}');
+    r := pg_temp.st(i, jsonb_build_object('monthly_annuity', 1300, 'effective_from', pg_temp.m(3)));
+    r := pg_temp.st(i, '{"interest_rate":3.6}');
+    IF r->>'reason' NOT LIKE '%planned for ' || pg_temp.m(3) || '%' THEN RAISE EXCEPTION 'FAIL F24 Umweg fehlt: %', r; END IF;
+    FOREACH c IN ARRAY ARRAY[jsonb_build_object('monthly_annuity', 700, 'effective_from', pg_temp.m(3)), jsonb_build_object('monthly_annuity', 750, 'effective_from', pg_temp.m(1)),
+                             jsonb_build_object('monthly_annuity', 1300, 'effective_from', pg_temp.m(3)), '{"interest_rate":3.6}'] LOOP
+        r := pg_temp.st(i, c);
+        IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL F24 Schritt %: %', c, r; END IF;
+    END LOOP;
+
     -- F18 falsch erfasster Zins, richtig seit der Auszahlung bzw. seit vor der Eroeffnung zum Stichtag: davor gab es keinen alten Zins
     v_want := t + 8;
     IF extract(day FROM v_want) > 28 THEN v_want := (date_trunc('month', v_want) + interval '1 month')::date; END IF;

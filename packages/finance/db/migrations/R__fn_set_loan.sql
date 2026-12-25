@@ -107,9 +107,10 @@ BEGIN
               AND r.status = 'paused' AND (r.valid_to IS NULL OR r.valid_to > v_today))) THEN
         SELECT NULLIF(v_dom, COALESCE(r.schedule_day_of_month, extract(day FROM r.first_payment_date)::smallint)) INTO v_new_dom
           FROM finance.recurring_payments r WHERE r.id = finance.fn_recurring_current(v_rp, v_today);
-        -- auch dieselbe Rate "ab 1. Maerz" meint den Beginn, nicht eine Aenderung
-        IF v_eff_from > v_today AND (v_annuity IS NULL OR v_new_dom IS NOT NULL OR v_annuity = (
-               SELECT abs(r.amount) FROM finance.recurring_payments r WHERE r.id = finance.fn_recurring_current(v_rp, v_eff_from))) THEN
+        -- auch die Rate, die am Stichtag und am Tag davor ohnehin gilt, meint mit "ab 1. Maerz" den Beginn; eine geplante zu bestaetigen nicht
+        IF v_eff_from > v_today AND (v_annuity IS NULL OR v_new_dom IS NOT NULL OR v_annuity = ALL (
+               SELECT abs(r.amount) FROM finance.recurring_payments r
+                WHERE r.id IN (finance.fn_recurring_current(v_rp, v_eff_from), finance.fn_recurring_current(v_rp, v_eff_from - 1)))) THEN
             RETURN jsonb_build_object('ok', false, 'code', 'resumes_today',
                 'reason', 'Setting the loan active resumes its rate from today, not from ' || v_eff_from || '. Nothing was changed. Ask the user: '
                        || 'resume it now (call again without effective_from), or stay paused and set it active on that day.');
@@ -123,21 +124,22 @@ BEGIN
                 RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'rate could not be resumed';
             END IF;
             v_rp := (v_resume->>'recurring_payment_id')::int;
-            IF v_eff_from < v_today AND (v_annuity IS NOT NULL OR v_dom IS NOT NULL) AND (v_resume ? 'from' OR EXISTS (
+            IF v_eff_from < v_today AND (v_resume ? 'from' OR EXISTS (
                    SELECT 1 FROM finance.recurring_payment_skips s WHERE s.paused AND s.due_date >= v_eff_from
                       AND s.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp)))) THEN
                 v_eff_from := GREATEST(v_today, finance.fn_recurring_last_done(v_rp) + 1);
                 v_res := jsonb_build_object('ok', false, 'code', 'during_pause', 'earliest_from', v_eff_from,
-                    'reason', 'This loan is ' || v_loan.status || ' and no rate is debited for the time until it runs again, so the new terms cannot '
-                           || 'apply from ' || (p->>'effective_from') || '. Nothing was changed. The earliest day is ' || v_eff_from
-                           || ' - tell the user, then call again without effective_from or with a later day they name.');
+                    'reason', 'This loan is ' || v_loan.status || ' and the rates of the pause are skipped, so nothing can apply from '
+                           || (p->>'effective_from') || '. Nothing was changed. The earliest day is ' || v_eff_from || ' - tell the user, then call again '
+                           || 'without effective_from' || CASE WHEN v_annuity IS NOT NULL AND v_new_dom IS NULL THEN ' or with a later day they name.' ELSE '.' END);
                 RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'effective date during the pause';
             END IF;
             UPDATE finance.loans SET status = 'active', recurring_payment_id = v_rp WHERE id = v_id;
             IF v_new_dom IS NOT NULL THEN   -- das neue Glied kann erst im Folgemonat beginnen; es ist selbst keine geplante Aenderung
                 v_resume := v_resume || jsonb_build_object('from', (SELECT r.valid_from FROM finance.recurring_payments r WHERE r.id = v_rp));
             END IF;
-            v_res := finance.fn_set_loan(p - 'status' - CASE WHEN v_new_dom IS NOT NULL THEN 'schedule_day_of_month' ELSE '' END);
+            v_res := finance.fn_set_loan(p - CASE WHEN v_new_dom IS NOT NULL   -- den Beginn mit dem neuen Tag hat das Fortsetzen bestimmt
+                         THEN ARRAY['status', 'schedule_day_of_month', 'effective_from'] ELSE ARRAY['status'] END);
             IF (v_res->>'no_change')::boolean THEN   -- sonst aendert sich nichts, er laeuft nur wieder
                 SELECT jsonb_build_object('ok', true, 'loan_id', v_id, 'recurring_payment_id', v_rp,
                                           'balance_at_fixed_until', o.balance_at_fixed_until_projected, 'balance_at_term_end', o.balance_at_term_end_projected)

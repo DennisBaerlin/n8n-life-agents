@@ -96,6 +96,7 @@ BEGIN
     FOR c IN SELECT * FROM jsonb_array_elements(jsonb_build_array(
         jsonb_build_array('during_pause',    jsonb_build_object('monthly_annuity', 600, 'effective_from', pg_temp.m(-1))),
         jsonb_build_array('during_pause',    jsonb_build_object('schedule_day_of_month', 15, 'effective_from', pg_temp.m(-1))),
+        jsonb_build_array('during_pause',    jsonb_build_object('effective_from', pg_temp.m(-1))),   -- nur der Tag, ohne Rate
         jsonb_build_array('resumes_today',   jsonb_build_object('effective_from', pg_temp.m(2))),
         jsonb_build_array('resumes_today',   jsonb_build_object('schedule_day_of_month', 15, 'effective_from', pg_temp.m(2))),
         jsonb_build_array('resumes_today',   jsonb_build_object('monthly_annuity', 500, 'effective_from', pg_temp.m(2))),   -- dieselbe Rate
@@ -145,9 +146,17 @@ BEGIN
     r := pg_temp.go(i);
     IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'later_planned' IS NULL OR (r->>'next_due_amount')::numeric IS DISTINCT FROM 500 THEN
         RAISE EXCEPTION 'FAIL R8 geplante Rate bleibt: %', r; END IF;
+    --    ... dabei die geplante Rate bestaetigt (700) oder zurueckgenommen (500): beides ist kein spaeterer Beginn
+    FOREACH v_dom IN ARRAY ARRAY[700, 500] LOOP
+        PERFORM finance.fn_set_loan(jsonb_build_object('loan_id', i, 'status', 'paused'));
+        r := pg_temp.go(i, jsonb_build_object('monthly_annuity', v_dom, 'effective_from', pg_temp.m(3)));
+        IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'next_due_amount')::numeric IS DISTINCT FROM 500
+           OR (SELECT abs(x.amount) FROM finance.loans l JOIN finance.recurring_payments x ON x.id = finance.fn_recurring_current(l.recurring_payment_id, pg_temp.m(3))
+                WHERE l.id = i) IS DISTINCT FROM v_dom THEN RAISE EXCEPTION 'FAIL R8 geplante Rate %: %', v_dom, r; END IF;
+    END LOOP;
 
     -- R9 der Monat hatte seine Rate schon vor der Pause, neuer Tag spaeter: naechste Rate erst im Folgemonat, keine erfundene Planung
-    FOREACH c IN ARRAY ARRAY['{}'::jsonb, '{"monthly_annuity":600}'::jsonb] LOOP
+    FOREACH c IN ARRAY ARRAY['{}'::jsonb, '{"monthly_annuity":600}'::jsonb, jsonb_build_object('monthly_annuity', 600, 'effective_from', t)] LOOP
         n := n + 1;
         i := pg_temp.mk('__t_slr_r9_' || n || '__', a, 1);
         UPDATE finance.recurring_payments SET paused_since = GREATEST(pg_temp.m(0) + 1, LEAST(t, pg_temp.m(0) + 9)) WHERE id IN (SELECT pg_temp.chain(i));

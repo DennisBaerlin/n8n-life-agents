@@ -41,6 +41,10 @@ BEGIN
   -- Quartalsrate: Kadenz der Kredit-rp alle 3 Monate -> Zins 1000 x 12 % / 12 x 3 = 30
   SELECT recurring_payment_id INTO v_rp FROM finance.loans WHERE id = v_loan;
   UPDATE finance.recurring_payments SET schedule_interval = 3 WHERE id = v_rp;
+  -- die 10 Zins von eben gehoeren zu derselben offenen Periode und gehen davon ab; nach ihrem Storno sind es wieder 30
+  IF (finance.fn_get_loan_payment_split(jsonb_build_object('loan_id',v_loan,'payment_amount',300))->>'interest_portion')::numeric IS DISTINCT FROM 20 THEN
+    RAISE EXCEPTION 'FAIL split [Quartal, 10 schon gezahlt]'; END IF;
+  PERFORM finance.fn_void_transaction(jsonb_build_object('transaction_id', v_res->'loan_payment_tx_id'));
   v_res := finance.fn_get_loan_payment_split(jsonb_build_object('loan_id',v_loan,'payment_amount',300));
   IF (v_res->>'interest_portion')::numeric IS DISTINCT FROM 30 OR (v_res->>'principal_amount')::numeric IS DISTINCT FROM 270 THEN
     RAISE EXCEPTION 'FAIL split [Quartal]: erwartet Zins 30 / Tilgung 270, got %', v_res; END IF;
@@ -184,6 +188,99 @@ BEGIN
      OR r->>'matched_due_date' IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL split [Sondertilgung nach gebuchter Rate: Zins 0, Tilgung 5000]: %', r; END IF;
   RAISE NOTICE 'PASS split [Sondertilgung nach gebuchter Rate ist reine Tilgung]';
+END $$;
+
+-- Zins einer Rate, wenn seit ihrer Faelligkeit schon getilgt wurde: in jeder Reihenfolge einmal, nie doppelt, nie zu wenig.
+-- 90.000 zu 3,6 % = 270,00 Zins, Rate 800 vor 10 Tagen faellig, 15.000 Sondertilgung vor 5 Tagen -> Rest 74.470,00.
+CREATE FUNCTION pg_temp.kredit(p_name text, p_rest numeric, p_zins numeric, p_rate numeric, p_erste date) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE v_g int; r jsonb;
+BEGIN
+  v_g := (finance.fn_create_account(jsonb_build_object('name', p_name || '_giro', 'account_type', 'cash', 'currency', 'EUR'))->>'account_id')::int;
+  r := finance.fn_create_loan(jsonb_build_object('name', p_name, 'lender', 'B', 'original_amount', p_rest, 'disbursement_date', (p_erste - 28)::text,
+         'interest_rate', p_zins, 'monthly_annuity', p_rate, 'first_payment_date', p_erste::text, 'debit_account_id', v_g));
+  RETURN jsonb_build_object('loan_id', r->'loan_id', 'loan_account_id', r->'loan_account_id', 'debit_account_id', v_g);
+END $$;
+CREATE FUNCTION pg_temp.zahl(p_k jsonb, p_betrag numeric, p_tag date, p_mehr jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE r jsonb;
+BEGIN
+  r := finance.fn_book_loan_payment(p_k || jsonb_build_object('payment_amount', p_betrag, 'payment_date', p_tag::text) || p_mehr);
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL split [Buchung %]: %', p_betrag, r; END IF;
+  RETURN r;
+END $$;
+CREATE FUNCTION pg_temp.rest(p_k jsonb) RETURNS numeric LANGUAGE sql AS $$ SELECT -finance.fn_get_balance((p_k->>'loan_account_id')::int) $$;
+
+DO $$
+DECLARE
+  t date := current_date; k jsonb; r jsonb; r2 jsonb; r3 jsonb; v_due date;
+BEGIN
+  -- [Z1] erst die Rate, dann die Sondertilgung
+  k := pg_temp.kredit('__lpz1__', 90000, 3.6, 800, t - 10);
+  r := pg_temp.zahl(k, 800, t - 10); r2 := pg_temp.zahl(k, 15000, t - 5);
+  IF (r->>'interest_portion')::numeric <> 270 OR (r2->>'interest_portion')::numeric <> 0 OR pg_temp.rest(k) <> 74470 THEN
+    RAISE EXCEPTION 'FAIL split [Z1]: % / % / %', r, r2, pg_temp.rest(k); END IF;
+  -- [Z2] umgekehrt, Tilgung ausdruecklich
+  k := pg_temp.kredit('__lpz2__', 90000, 3.6, 800, t - 10);
+  PERFORM pg_temp.zahl(k, 15000, t - 5, '{"principal_amount":15000}');
+  r := pg_temp.zahl(k, 800, t - 10);
+  IF (r->>'interest_portion')::numeric <> 270 OR pg_temp.rest(k) <> 74470 THEN RAISE EXCEPTION 'FAIL split [Z2]: % / %', r, pg_temp.rest(k); END IF;
+  -- [Z3] umgekehrt, ohne genannte Tilgung: die Sondertilgung traegt den Zins der offenen Rate, die Rate dann keinen mehr
+  k := pg_temp.kredit('__lpz3__', 90000, 3.6, 800, t - 10);
+  r2 := pg_temp.zahl(k, 15000, t - 5); r := pg_temp.zahl(k, 800, t - 10);
+  IF (r2->>'interest_portion')::numeric <> 270 OR (r->>'interest_portion')::numeric <> 0 OR pg_temp.rest(k) <> 74470 THEN
+    RAISE EXCEPTION 'FAIL split [Z3]: % / % / %', r2, r, pg_temp.rest(k); END IF;
+  -- [Z4] zwei Sondertilgungen ohne genannte Tilgung, dann die Rate ueber ihren Termin (Weg der Erinnerung)
+  k := pg_temp.kredit('__lpz4__', 90000, 3.6, 800, t - 10);
+  PERFORM pg_temp.zahl(k, 10000, t - 6); r2 := pg_temp.zahl(k, 5000, t - 5);
+  r := pg_temp.zahl(k, 800, t, jsonb_build_object('due_date', (t - 10)::text));
+  IF (r2->>'interest_portion')::numeric <> 0 OR (r->>'interest_portion')::numeric <> 0 OR pg_temp.rest(k) <> 74470 THEN
+    RAISE EXCEPTION 'FAIL split [Z4]: % / % / %', r2, r, pg_temp.rest(k); END IF;
+  -- [Z5] vor der ersten Rate: ein Monatszins, nicht zwei
+  k := pg_temp.kredit('__lpz5__', 90000, 3.6, 800, t + 20);
+  r2 := pg_temp.zahl(k, 15000, t); r := pg_temp.zahl(k, 800, t, jsonb_build_object('due_date', (t + 20)::text));
+  IF (r2->>'interest_portion')::numeric <> 270 OR (r->>'interest_portion')::numeric <> 0 OR pg_temp.rest(k) <> 74470 THEN
+    RAISE EXCEPTION 'FAIL split [Z5]: % / % / %', r2, r, pg_temp.rest(k); END IF;
+  -- [Z6] zwei offene Raten, Sondertilgung ohne genannte Tilgung: ihr Zins gehoert zur juengeren, die aeltere traegt ihren selbst
+  k := pg_temp.kredit('__lpz6__', 90000, 3.6, 800, (t - interval '1 month')::date - 5);
+  v_due := (SELECT max(o.due_date) FROM finance.fn_recurring_due_open(t) o JOIN finance.loans l ON l.recurring_payment_id = o.recurring_payment_id
+            WHERE l.id = (k->>'loan_id')::int);
+  r2 := pg_temp.zahl(k, 15000, t);
+  r := pg_temp.zahl(k, 800, t, jsonb_build_object('due_date', ((t - interval '1 month')::date - 5)::text));
+  r3 := pg_temp.zahl(k, 800, t, jsonb_build_object('due_date', v_due::text));
+  IF (r2->>'interest_portion')::numeric <> 270 OR (r->>'interest_portion')::numeric <> 270 OR (r3->>'interest_portion')::numeric <> 0 THEN
+    RAISE EXCEPTION 'FAIL split [Z6]: % / % / %', r2, r, r3; END IF;
+  -- [Z7] eine frueher faellige, erst nach dem naechsten Termin abgebuchte Rate zaehlt nicht zur Basis der naechsten
+  k := pg_temp.kredit('__lpz7__', 90000, 3.6, 800, (t - interval '1 month')::date - 5);
+  PERFORM pg_temp.zahl(k, 800, t, jsonb_build_object('due_date', ((t - interval '1 month')::date - 5)::text, 'transaction_date', t::text));
+  r := finance.fn_get_loan_payment_split(k || jsonb_build_object('payment_amount', 800, 'due_date', v_due::text));
+  IF (r->>'interest_portion')::numeric <> 268.41 THEN RAISE EXCEPTION 'FAIL split [Z7]: %', r; END IF;   -- 89.470 x 3,6 % / 12
+  RAISE NOTICE 'PASS split [Z1-Z7 Zins in jeder Reihenfolge einmal]';
+
+  -- [L] letzte, kleinere Rate: 5.500, 5.000 Sondertilgung, Rest 500, Zins der Periode 16,50 -> 516,50, mit und ohne genannten Betrag
+  k := pg_temp.kredit('__lpl__', 5500, 3.6, 800, t - 10);
+  PERFORM pg_temp.zahl(k, 5000, t - 5, '{"principal_amount":5000}');
+  r := finance.fn_get_loan_payment_split(k || jsonb_build_object('payment_date', t::text));
+  r2 := finance.fn_get_loan_payment_split(k || jsonb_build_object('payment_amount', 516.50, 'payment_date', t::text));
+  IF (r->>'payment_amount')::numeric IS DISTINCT FROM 516.50 OR (r->>'matched_due_date')::date IS DISTINCT FROM t - 10
+     OR r2->>'matched_due_date' IS DISTINCT FROM r->>'matched_due_date' OR (r2->>'interest_portion')::numeric IS DISTINCT FROM 16.50 THEN
+    RAISE EXCEPTION 'FAIL split [letzte Rate]: % / %', r, r2; END IF;
+  r := finance.fn_get_loan_payment_split(k || jsonb_build_object('payment_amount', 800, 'payment_date', t::text));
+  IF (r->>'payoff_amount')::numeric IS DISTINCT FROM 516.50 THEN RAISE EXCEPTION 'FAIL split [Abloesebetrag]: %', r; END IF;
+  r := pg_temp.zahl(k, 516.50, t);
+  IF r->>'loan_status' IS DISTINCT FROM 'paid_off' OR (r->>'remaining_debt')::numeric <> 0 THEN RAISE EXCEPTION 'FAIL split [abbezahlt]: %', r; END IF;
+  RAISE NOTICE 'PASS split [letzte Rate mit genanntem Betrag]';
+
+  -- [S] Sondertilgung genau in Hoehe der Rate, ausdruecklich volle Tilgung: bucht heute, die naechste Rate bleibt offen
+  k := pg_temp.kredit('__lps__', 20000, 3, 400, t + 10);
+  r := finance.fn_get_loan_payment_split(k || jsonb_build_object('payment_amount', 400, 'principal_amount', 400, 'payment_date', t::text));
+  IF r->>'matched_due_date' IS NOT NULL OR (r->>'booking_date')::date IS DISTINCT FROM t OR (r->>'interest_portion')::numeric <> 0
+     OR (r->>'principal_amount')::numeric <> 400 THEN RAISE EXCEPTION 'FAIL split [Sondertilgung = Rate]: %', r; END IF;
+  -- frueh bezahlte Rate ohne genannte Tilgung und die Rate eines Kredits ohne Zins bleiben zugeordnet
+  r := finance.fn_get_loan_payment_split(k || jsonb_build_object('payment_amount', 400, 'payment_date', t::text));
+  IF (r->>'matched_due_date')::date IS DISTINCT FROM t + 10 THEN RAISE EXCEPTION 'FAIL split [frueh bezahlt]: %', r; END IF;
+  k := pg_temp.kredit('__lps0__', 20000, 0, 400, t + 10);
+  r := finance.fn_get_loan_payment_split(k || jsonb_build_object('payment_amount', 400, 'principal_amount', 400, 'payment_date', t::text));
+  IF (r->>'matched_due_date')::date IS DISTINCT FROM t + 10 THEN RAISE EXCEPTION 'FAIL split [ohne Zins]: %', r; END IF;
+  RAISE NOTICE 'PASS split [Sondertilgung in Hoehe der Rate]';
 END $$;
 
 ROLLBACK;

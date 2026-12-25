@@ -7,7 +7,7 @@
 --   Themen: 'loan_end' -> Kredit p_ref laeuft noch aus (fn_loan_end_due, Merker egal) -> {kind:'loan_end', end_kind,
 --   last_due, last_amount, monthly_freed, free_from, currency, free_eur, final_missing_eur (nur bei Schlussrate, sonst NULL)};
 --   'account_short' -> Konto p_ref ist laut fn_account_outlook noch knapp (shortfall > 0 bzw. ohne Auszug Tiefstand < 0) ->
---   {kind:'account_short', min_projected, min_date, short_date, buffer, shortfall, currency, has_history, provisional,
+--   {kind:'account_short', min_projected, min_date, short_date, buffer, shortfall, currency, has_history, provisional, everyday_source, everyday_known,
 --   suggestion_amount, suggestion_by_date} (NULL ohne Vorschlag); 'savings_funding' -> Deckungs-Konto p_ref steht laut
 --   fn_account_funding noch auf alert -> {kind:'savings_funding', state, runs_out_on, monthly_gap (fn_funding_monthly_gap),
 --   monthly_in, min_free, min_free_date, currency, timing_fixable, inflow_ends}; sonst NULL. Nur typisierte Felder, keine Namen oder
@@ -45,7 +45,8 @@ BEGIN
         END IF;
         RETURN jsonb_build_object('kind', 'account_short', 'min_projected', v_r->'min_projected', 'min_date', v_r->'min_date',
             'short_date', v_r->'short_date', 'buffer', v_r->'buffer', 'shortfall', v_r->'shortfall', 'currency', v_r->'currency',
-            'has_history', v_r->'has_history', 'provisional', v_r->'provisional',
+            'has_history', v_r->'has_history', 'provisional', v_r->'provisional', 'everyday_source', v_r->'everyday_source',
+            'everyday_known', v_r->'everyday_known',
             'suggestion_amount', v_r->'suggestion'->'amount', 'suggestion_by_date', v_r->'suggestion'->'by_date');
     END IF;
     v_r := finance.fn_loan_end_due(p_ref::int, core.fn_today());

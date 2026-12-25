@@ -686,4 +686,34 @@ BEGIN
     RAISE EXCEPTION 'FAIL [7e] Kind sieht keine Kinder-Markierung, got %', v; END IF;
   RAISE NOTICE 'PASS [7] Kinder in der Kategorie, ohne Summe';
 END $$;
+
+-- [9] Notreserve in Monaten: die Alltag-Zeile sagt, woher der Betrag kommt (fn_emergency_reserve_status.basis)
+DO $$
+DECLARE
+  v_giro int := (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_giro_jonas');
+  v_joint int := (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_joint');
+  v_case text; v_row jsonb; v_b jsonb;
+BEGIN
+  UPDATE finance.savings_goals SET target_amount = NULL, target_months = 3 WHERE kind = 'emergency_reserve';
+  -- gemeinsames Konto mit Auszug ohne Ausgaben: dort ist „kein Alltag“ bekannt, sonst fehlte es als Ausgabenkonto
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
+                                       line_count, matched_count, unmatched_out, unmatched_in)
+  VALUES (v_joint, current_date - 34, current_date - 5, 100, 100, 'EUR', 1, 1, 0, 0);
+  FOREACH v_case IN ARRAY ARRAY['provisional', 'mixed', 'fixed', 'partial', 'missing'] LOOP
+    UPDATE finance.accounts SET everyday_monthly = CASE WHEN id = v_joint AND v_case IN ('mixed', 'fixed', 'partial') THEN 200
+                                                        WHEN id = v_giro AND v_case = 'fixed' THEN 450 END WHERE id IN (v_giro, v_joint);
+    IF v_case = 'partial' THEN  -- Schaetzung des Girokontos noch nicht gestartet
+      UPDATE finance.bank_statements SET period_start = current_date - 34, prev_last_reconciled_at = current_date - 35
+       WHERE account_id = v_giro AND period_end = current_date - 5; END IF;
+    v_b := finance.fn_emergency_reserve_status()->'basis';
+    SELECT d INTO v_row FROM jsonb_array_elements(finance.fn_app_screen_goals('{"person_id":"fxh_jonas"}')->'sections'->0->'items') i,
+                             jsonb_array_elements(i->'details') d
+     WHERE i->>'label' = 'Notreserve' AND d->'label'->>'value' LIKE 'finance.app.goals.d\_emergency\_everyday%';
+    IF v_row->'label'->>'value' IS DISTINCT FROM 'finance.app.goals.d_emergency_everyday_' || v_case
+       OR (v_row->'value'->>'value')::numeric IS DISTINCT FROM (v_b->>'everyday_eur')::numeric
+       OR (v_case = 'fixed' AND (v_b->>'everyday_eur')::numeric <> 650) OR (v_case = 'missing' AND (v_b->>'everyday_eur')::numeric <> 0) THEN
+      RAISE EXCEPTION 'FAIL [9 %] Alltag-Zeile der Notreserve, got % / %', v_case, v_row, v_b; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [9] Notreserve: Alltag vorlaeufig, gemischt, festgelegt, teilweise, fehlt';
+END $$;
 ROLLBACK;

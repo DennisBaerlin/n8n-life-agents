@@ -57,6 +57,63 @@ Case 'SQLSTATE P0001: rot' @'
   EXCEPTION WHEN SQLSTATE 'P0001' THEN NULL;
   END;
 '@ $true "der Faenger wirft nie"
+Case 'raise_exception geschluckt, erst der naechste Zweig wirft: rot' @'
+  BEGIN
+    PERFORM 1;
+    RAISE EXCEPTION 'FAIL [guard]: haette scheitern muessen';
+  EXCEPTION WHEN raise_exception THEN NULL;
+    WHEN OTHERS THEN RAISE;
+  END;
+'@ $true "der Faenger wirft nie"
+Case 'enger Zweig wirft, OTHERS schluckt: rot' @'
+  BEGIN
+    PERFORM 1;
+    RAISE EXCEPTION 'FAIL [guard]: haette scheitern muessen';
+  EXCEPTION WHEN check_violation THEN RAISE EXCEPTION 'FAIL [guard]: falscher Fehler';
+    WHEN OTHERS THEN v_hit := true;
+  END;
+'@ $true "der Faenger wirft nie"
+Case 'enger Zweig schluckt, OTHERS wirft weiter: gruen' @'
+  BEGIN
+    PERFORM 1;
+    RAISE EXCEPTION 'FAIL [guard]: haette scheitern muessen';
+  EXCEPTION WHEN check_violation THEN NULL;
+    WHEN OTHERS THEN RAISE;
+  END;
+'@ $false
+Case 'enger Faenger mit eigenem inneren WHEN OTHERS: gruen' @'
+  BEGIN
+    PERFORM 1;
+    RAISE EXCEPTION 'FAIL [guard]: haette scheitern muessen';
+  EXCEPTION WHEN check_violation THEN
+    BEGIN PERFORM 2; EXCEPTION WHEN OTHERS THEN NULL; END;
+  END;
+'@ $false
+Case 'CASE und EXIT WHEN im Faenger sind keine Zweige: gruen' @'
+  BEGIN
+    PERFORM 1;
+    RAISE EXCEPTION 'FAIL [guard]: haette scheitern muessen';
+  EXCEPTION WHEN OTHERS THEN
+    LOOP EXIT WHEN true; END LOOP;
+    PERFORM CASE WHEN true THEN 1 ELSE 2 END;
+    RAISE;
+  END;
+'@ $false
+Case 'Meldung als E-Literal: rot' @'
+  BEGIN
+    PERFORM 1;
+    RAISE EXCEPTION E'FAIL [guard]:\n%', 1;
+  EXCEPTION WHEN OTHERS THEN NULL;
+  END;
+'@ $true "der Faenger wirft nie"
+Case 'E-Literal passt auf das Muster des Faengers: rot' @'
+  BEGIN
+    PERFORM 1;
+    RAISE EXCEPTION E'FAIL [guard]: closed\n%', 1;
+  EXCEPTION WHEN others THEN
+    IF SQLERRM LIKE '%closed%' THEN NULL; ELSE RAISE; END IF;
+  END;
+'@ $true "'%closed%'"
 Case 'ILIKE-Muster passt auf die eigene Meldung: rot' @'
   BEGIN
     PERFORM 1;

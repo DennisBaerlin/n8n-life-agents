@@ -220,6 +220,10 @@ SELECT t.id,
     Test-Case 'beide Seiten einer Altkopie gleich geaendert' -Before @{ 'one.ps1' = (New-PsBlock $A); 'two.ps1' = (New-PsBlock $A) } -After @{ 'one.ps1' = $changed; 'two.ps1' = $changed } -Want 1
     Test-Case 'Vermerk ohne Grund' -Before @{ 'one.ps1' = (New-PsBlock $A) } -After @{ 'two.ps1' = "# clone-lint: ok`n$(New-PsBlock $A)" } -Want 1
     Test-Case 'Vermerk am Vorbild deckt keine weitere Kopie' -Before @{ 'one.ps1' = "# clone-lint: ok nach Vorbild`n$(New-PsBlock $A)" } -After @{ 'two.ps1' = (New-PsBlock $A) } -Want 1 -Needs 'two.ps1'
+    Test-Case 'alter Vermerk am mitgeaenderten Vorbild deckt keine weitere Kopie' -Before @{ 'one.ps1' = "# clone-lint: ok nach Vorbild`n$(New-PsBlock $A)" } -After @{ 'one.ps1' = "# clone-lint: ok nach Vorbild`n$(New-PsBlock $A)$filler"; 'two.ps1' = (New-PsBlock $A) } -Want 1 -Needs 'two.ps1'
+    foreach ($m in @(@{ ext = 'sql'; src = (New-SqlBlock $A); mark = '/* clone-lint: ok */' }, @{ ext = 'mjs'; src = (New-JsBlock $A); mark = '/* clone-lint: ok */' })) {
+        Test-Case "Vermerk ohne Grund, Kommentar-Ende dahinter ($($m.ext))" -Before @{ "one.$($m.ext)" = $m.src } -After @{ "two.$($m.ext)" = "$($m.mark)`n$($m.src)" } -Want 1 -Needs "two.$($m.ext)"
+    }
     $v = "$Pk/demo/db/migrations/V001__x.sql"
     Test-Case 'neue V__-Migration mit Kopie' -Before @{ 'one.sql' = (New-SqlBlock $A) } -After @{ "$Pk/demo/db/migrations/V002__y.sql" = (New-SqlBlock $A) } -Want 1
     Test-Case 'Kopie aus alter V__-Datei in neue Datei' -Before @{ $v = (New-SqlBlock $A) } -After @{ 'two.sql' = (New-SqlBlock $A) } -Want 1 -Needs 'V001__x.sql'
@@ -314,6 +318,13 @@ REVOKE ALL ON FUNCTION demo.guard_$($n.s)() FROM public;
     Test-Case 'umbenannter Testfall in tests/' -Before @{ "$Ts/x/one.sh" = (New-ShBlock $A) } -After @{ "$Ts/x/two.sh" = (New-ShBlock $B) }
     Test-Case 'SQL-Test: wortgleicher Aufbau' -Before @{ "$Ts/db/one.sql" = (New-SqlBlock $A) } -After @{ "$Ts/db/two.sql" = (New-SqlBlock $A) }
     Test-Case 'Vermerk mit Grund ueber der Kopie' -Before @{ 'one.ps1' = (New-PsBlock $A) } -After @{ 'two.ps1' = "# clone-lint: ok nach Vorbild`n$(New-PsBlock $A)" }
+    # Zwei lange wortgleiche Strecken mit einem umbenannten Namen dazwischen: zwei Typ-1-Treffer, ein Typ-2-Treffer ueber alles.
+    function New-LongCopy([string]$mid) { "function Get-Long([object[]]`$items) {`n" + ((1..9 | ForEach-Object { "    if (`$items[$_] -gt $_) { Write-Host 'a$_' `$items[$_] }`n" }) -join '') + "    $mid = 1`n" + ((11..19 | ForEach-Object { "    if (`$items[$_] -lt $_) { Write-Output 'b$_' `$items[$_] }`n" }) -join '') + "}`n" }
+    Test-Case 'Kopie mit Aenderung in der Mitte, ohne Vermerk' -Before @{ 'one.ps1' = (New-LongCopy '$alpha') } -After @{ 'two.ps1' = (New-LongCopy '$bravo') } -Want 1 -Needs 'two.ps1'
+    Test-Case 'Kopie mit Aenderung in der Mitte, ein Vermerk oben' -Before @{ 'one.ps1' = (New-LongCopy '$alpha') } -After @{ 'two.ps1' = "# clone-lint: ok nach Vorbild`n$(New-LongCopy '$bravo')" }
+    # Wortgleicher Anfang ohne Kontrollfluss: der Typ-2-Treffer beginnt spaeter als der Typ-1-Treffer mit dem Vermerk.
+    function New-LateFlow($n) { ((1..30 | ForEach-Object { "Set-Thing 'k$_' `$shared -Flag -Name part$_`n" }) -join '') + (New-PsBlock $n) }
+    Test-Case 'Vermerk am wortgleichen Anfang, Rest umbenannt' -Before @{ 'one.ps1' = (New-LateFlow $A) } -After @{ 'two.ps1' = "# clone-lint: ok nach Vorbild`n$(New-LateFlow $B)" }
     Test-Case 'Altkopie beidseitig gleich geaendert, Vermerk auf einer Seite' -Before @{ 'one.ps1' = (New-PsBlock $A); 'two.ps1' = (New-PsBlock $A) } -After @{ 'one.ps1' = $changed; 'two.ps1' = "# clone-lint: ok eilige Korrektur`n$changed" }
     Test-Case 'ungetrackte und ungestagte Kopie' -Before @{ 'one.ps1' = (New-PsBlock $A); 'two.ps1' = $filler } -Setup {
         Write-SandboxFile 'two.ps1' (New-PsBlock $A)

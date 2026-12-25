@@ -9,7 +9,8 @@
 # Waehrend eines Merges gilt je Folge der hoehere Stand von HEAD und MERGE_HEAD.
 # Abhilfe ist ein gemeinsamer Baustein fuer wirklich gleiche Logik, keine Funktion mit Schalter-Parametern. Ist die Kopie gewollt
 # (Paket nach Vorbild, eilige Korrektur an beiden Seiten einer Altkopie), steht im neuen Block oder in der Zeile darueber ein
-# Kommentar `clone-lint: ok <Grund>`; ohne Grund gilt er nicht, und am Vorbild deckt er keine weitere Kopie.
+# Kommentar `clone-lint: ok <Grund>`; ohne Grund gilt er nicht, und am Vorbild deckt er keine weitere Kopie. Er gilt fuer alle
+# Treffer, die sich im Block ueberlappen (eine Aenderung in der Mitte teilt eine Kopie in mehrere Treffer).
 # Nicht geprueft: SQL in tests/ (jede Testdatei bringt ihren Aufbau selbst mit), packages/*/workflows/, docs/site/public/,
 # vendor/, node_modules/, die erzeugten Bloecke aus dem Register in lib/ui_tokens.ps1, Vorlagen ohne bash-Shebang. Alte V__-Migrationen zaehlen als Gegenstueck, ihre Paare untereinander nicht.
 # Aufruf:
@@ -77,14 +78,15 @@ try {
 
     $exact = @([CloneScan.Finder]::Find($segments, $changed, $bases, $frozen, 1, 50, 5))
     $loose = @([CloneScan.Finder]::Find($segments, $changed, $bases, $frozen, 2, 70, 5))
-    # Datei -> Zeilen mit gueltigem Vermerk.
+    # Datei -> Zeilen mit gueltigem Vermerk; New = stand in keinem Vergleichs-Stand dieser Datei.
     $marks = @{}
     $hitPaths = @(@($exact) + @($loose) | ForEach-Object Path | Sort-Object -Unique)
     if ($hitPaths -and -not $All) {
-        $texts = [CloneScan.Git]::Blobs($repo, [string[]]@($hitPaths | ForEach-Object { $current[$_] }))
+        $texts = [CloneScan.Git]::Blobs($repo, [string[]]@(foreach ($p in $hitPaths) { $current[$p]; foreach ($t in $baseTrees) { if ($t.ContainsKey($p)) { $t[$p] } } }))
         foreach ($p in $hitPaths) {
             $no = 0
-            $marks[$p] = @(foreach ($l in $texts[$current[$p]].Split("`n")) { $no++; if ($l -cmatch '(#|--|//|/\*).*clone-lint: ok \S') { $no } })
+            $old = @(foreach ($t in $baseTrees) { if ($t.ContainsKey($p)) { $texts[$t[$p]].Split("`n").Trim() -cmatch 'clone-lint: ok' } })
+            $marks[$p] = @(foreach ($l in $texts[$current[$p]].Split("`n")) { $no++; if ($l -cmatch '(#|--|//|/\*).*clone-lint: ok\s+\w') { [pscustomobject]@{ Line = $no; New = $old -cnotcontains $l.Trim() } } })
         }
     }
 }
@@ -94,9 +96,23 @@ catch {
 }
 
 function Test-Overlap($H, $O) { return $O.Path -ceq $H.OtherPath -and $O.OtherPath -ceq $H.Path -and $O.Line -le $H.OtherLine -and $O.End -ge $H.OtherLine }
-# Ein Vermerk gilt fuer den Block, in dem er steht, und fuer dessen neues Gegenstueck.
-$wanted = @(@($exact) + @($loose) | Where-Object { $h = $_; @($marks[$h.Path] | Where-Object { $_ -ge $h.Line - 1 -and $_ -le $h.End }) })
-$exact, $loose = foreach ($set in $exact, $loose) { , @($set | Where-Object { $h = $_; $wanted -notcontains $h -and -not @($wanted | Where-Object { Test-Overlap $h $_ }) }) }
+# Ein Vermerk gilt fuer den Block, in dem er steht (alle Treffer, die sich ueberlappen), und nur ein neuer auch fuer dessen Gegenstueck:
+# sonst deckte ein alter Vermerk am mitgeaenderten Vorbild jede weitere Kopie.
+$wanted = [System.Collections.Generic.List[object]]::new()
+$covers = [System.Collections.Generic.List[object]]::new()
+foreach ($g in (@($exact) + @($loose) | Group-Object Path -CaseSensitive)) {
+    $blocks = [System.Collections.Generic.List[object]]::new()
+    foreach ($h in ($g.Group | Sort-Object Line)) {
+        if ($blocks.Count -and $h.Line -le $blocks[-1].End) { $blocks[-1].Hits.Add($h); $blocks[-1].End = [Math]::Max($blocks[-1].End, $h.End) }
+        else { $blocks.Add([pscustomobject]@{ Line = $h.Line; End = $h.End; Hits = [System.Collections.Generic.List[object]]@($h) }) }
+    }
+    foreach ($b in $blocks) {
+        $own = @($marks[$g.Name] | Where-Object { $_.Line -ge $b.Line - 1 -and $_.Line -le $b.End })
+        if ($own) { $wanted.AddRange($b.Hits) }
+        if ($own.New -contains $true) { $covers.AddRange($b.Hits) }
+    }
+}
+$exact, $loose = foreach ($set in $exact, $loose) { , @($set | Where-Object { $h = $_; $wanted -notcontains $h -and -not @($covers | Where-Object { Test-Overlap $h $_ }) }) }
 
 # Ein Typ-2-Fund, der einen Typ-1-Fund derselben Datei beruehrt, ist derselbe Block. Zwei neue Kopien melden sich gegenseitig:
 # je Paar eine Zeile.

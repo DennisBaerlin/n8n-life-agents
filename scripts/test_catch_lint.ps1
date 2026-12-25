@@ -31,8 +31,10 @@ function Get-MaskedSql([string]$Text) {
 }
 # Vorausschau ab einer Stelle (\G), ohne den Rest der Datei zu kopieren.
 $AheadSemicolon = [regex]'\G\s*;'
-$AheadFail = [regex]"(?i)\G\s+EXCEPTION\s+'FAIL"
+$AheadFail = [regex]"(?i)\G\s+EXCEPTION\s+E?'FAIL"
 $AheadIfLoop = [regex]'(?i)\G\s+(IF|LOOP)\b'
+$AheadThen = [regex]'(?is)\G.*?\bTHEN\b'
+$LoopWhen = [regex]::new('(?i)\b(EXIT|CONTINUE)(\s+\w+)?\s+\G', 'RightToLeft')   # EXIT/CONTINUE [Marke] WHEN ist kein Zweig
 
 # Liefert je geschlucktem RAISE die Zeile des RAISE und die des Faengers.
 function Find-SwallowedFail([string]$Text) {
@@ -44,19 +46,23 @@ function Find-SwallowedFail([string]$Text) {
     $found = New-Object System.Collections.Generic.List[object]
     for ($t = 0; $t -lt $tokens.Count; $t++) {
         $tok = $tokens[$t]; $word = $tok.Value.ToUpperInvariant()
-        $next = if ($t + 1 -lt $tokens.Count) { $tokens[$t + 1] } else { $null }
+
         $prev = if ($t -gt 0) { $tokens[$t - 1].Value.ToUpperInvariant() } else { '' }
         $after = $tok.Index + $tok.Length
         switch ($word) {
             'BEGIN' {
                 if ($AheadSemicolon.IsMatch($masked, $after)) { break }   # Transaktions-BEGIN
-                $stack.Add([pscustomobject]@{ Kind = 'block'; Phase = 'body'; Fails = (New-Object System.Collections.Generic.List[int]); Handler = 0; HandlerText = '' })
+                $stack.Add([pscustomobject]@{ Kind = 'block'; Phase = 'body'; Fails = (New-Object System.Collections.Generic.List[int]); Handler = 0; Branches = (New-Object System.Collections.Generic.List[int]) })
             }
             'CASE' { if ($prev -ne 'END') { $stack.Add([pscustomobject]@{ Kind = 'case' }) } }
             'EXCEPTION' {
                 if ($prev -eq 'RAISE') { break }
                 $top = if ($stack.Count) { $stack[$stack.Count - 1] } else { $null }
                 if ($top -and $top.Kind -eq 'block' -and $top.Phase -eq 'body') { $top.Phase = 'handler'; $top.Handler = $tok.Index }
+            }
+            'WHEN' {
+                $top = if ($stack.Count) { $stack[$stack.Count - 1] } else { $null }
+                if ($top -and $top.Kind -eq 'block' -and $top.Phase -eq 'handler' -and -not $LoopWhen.IsMatch($masked, $tok.Index)) { $top.Branches.Add($tok.Index) }
             }
             'RAISE' {
                 if (-not $AheadFail.IsMatch($masked, $after)) { break }
@@ -67,15 +73,26 @@ function Find-SwallowedFail([string]$Text) {
                 if (-not $stack.Count) { break }
                 $top = $stack[$stack.Count - 1]; $stack.RemoveAt($stack.Count - 1)
                 if ($top.Kind -ne 'block' -or $top.Phase -ne 'handler') { break }
-                $handler = $masked.Substring($top.Handler, $tok.Index - $top.Handler)
-                $source = $Text.Substring($top.Handler, $tok.Index - $top.Handler)
-                if ($handler -notmatch '(?i)\b(WHEN|OR)\s+(OTHERS|raise_exception)\b' -and $source -notmatch "(?i)\bSQLSTATE\s+'P0001'") { break }
+                # Es zaehlt nur der erste Zweig, der die eigene Meldung (P0001) faengt; die anderen erreicht sie nicht.
+                $from = -1
+                for ($i = 0; $i -lt $top.Branches.Count; $i++) {
+                    $length = $AheadThen.Match($masked, $top.Branches[$i]).Length
+                    if ($masked.Substring($top.Branches[$i], $length) -match '(?i)\b(OTHERS|raise_exception)\b' -or
+                        $Text.Substring($top.Branches[$i], $length) -match "(?i)\bSQLSTATE\s+'P0001'") {
+                        $from = $top.Branches[$i]
+                        $to = if ($i + 1 -lt $top.Branches.Count) { $top.Branches[$i + 1] } else { $tok.Index }
+                        break
+                    }
+                }
+                if ($from -lt 0) { break }
+                $handler = $masked.Substring($from, $to - $from)
+                $source = $Text.Substring($from, $to - $from)
                 $raises = $handler -match '(?i)\bRAISE\s*(;|EXCEPTION\b)'
                 # Muster, an denen der Faenger die Meldung erkennt (aus dem Originaltext; die Maske blendet Literale aus).
                 $likes = @([regex]::Matches($source, "(?i)\b(I?)LIKE\s+'((?:[^']|'')*)'") | ForEach-Object { [pscustomobject]@{ Text = $_.Groups[2].Value; Fold = [bool]$_.Groups[1].Value } } |
                     Where-Object { $_.Text -notmatch '^FAIL' })   # 'FAIL%' ist das Weiterreich-Muster (IF SQLERRM LIKE 'FAIL%' THEN RAISE)
                 foreach ($pos in $top.Fails) {
-                    $msg = [regex]::Match($Text.Substring($pos), "(?is)^RAISE\s+EXCEPTION\s+'((?:[^']|'')*)'").Groups[1].Value
+                    $msg = [regex]::Match($Text.Substring($pos), "(?is)^RAISE\s+EXCEPTION\s+E?'((?:[^']|'')*)'").Groups[1].Value
                     $why = $null
                     if (-not $raises) { $why = 'der Faenger wirft nie' }
                     else {

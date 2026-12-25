@@ -7,7 +7,8 @@
 --     das leere Glied und wirkte nie.
 --   Args und Vorzeichen wie fn_change_owned_recurring. Rueckgabe: deren Felder (effective_from = Stichtag, auch wenn das Glied danach
 --   entfaellt), dazu first_due (nur wenn es entfiel: erster Termin ab dem Stichtag), later_planned (was nach dem Stichtag kommt) und
---   card_lines (entfallene Aenderungen und jede, die bestehen bleibt, auch vor dem Stichtag) | {ok:false, ...}: nichts geschrieben, auch das Aufraeumen am Kopf ist zurueckgerollt (SQLSTATE FN001).
+--   card_lines (entfallene Aenderungen und jede, die bestehen bleibt, auch vor dem Stichtag,
+--   dort nur mit anderem Betrag als davor) | {ok:false, ...}: nichts geschrieben, auch das Aufraeumen am Kopf ist zurueckgerollt (SQLSTATE FN001).
 --   Gerufen von fn_set_loan, fn_set_insurance, fn_set_pension. Das Sparziel bleibt bei fn_change_owned_recurring: Seine Rate rechnet
 --   die DB neu, einen Betrag "doch wie vorher" nennt dort niemand zu einem Stichtag.
 --   Tests: tests/db/finance/test_fn_change_owned_terms.sql
@@ -76,7 +77,10 @@ BEGIN
     v_gone := finance.fn_recurring_later_planned(v_id, (v_res->>'effective_from')::date);
     SELECT jsonb_agg(l.line ORDER BY l.i) INTO v_before
       FROM jsonb_array_elements(finance.fn_recurring_later_planned(v_id, GREATEST(core.fn_today(), finance.fn_recurring_last_done(v_id)))->'card_lines') WITH ORDINALITY l(line, i)
-     WHERE (l.line #>> '{params,date,value}')::date < (v_res->>'effective_from')::date;
+     WHERE (l.line #>> '{params,date,value}')::date < (v_res->>'effective_from')::date
+       AND EXISTS (SELECT 1 FROM finance.recurring_payments r JOIN finance.recurring_payments p ON p.id = r.predecessor_id   -- 20 -> 20 aendert nichts
+                    WHERE r.id IN (SELECT finance.fn_recurring_lineage(v_id)) AND r.amount <> p.amount
+                      AND r.valid_from = (l.line #>> '{params,date,value}')::date);
     SELECT v_res || (v_gone - 'card_lines') || jsonb_build_object('card_lines',
                finance.fn_recurring_resume_note('[]'::jsonb, v_dropped, abs(r.amount), a.currency)
                || COALESCE(v_before, '[]'::jsonb) || COALESCE(v_gone->'card_lines', '[]'::jsonb))

@@ -223,6 +223,49 @@ BEGIN
           IS DISTINCT FROM concat_ws(' ', pg_temp.m(1) + 14, pg_temp.m(2) + 14, pg_temp.m(3) + 14) THEN
         RAISE EXCEPTION 'FAIL C5 Tag beim Rhythmuswechsel: % | %', r, pg_temp.due(pg_temp.rp('insurance', i)); END IF;
 
+    -- C6 geplante Aenderung auf einen anderen Rhythmus korrigiert: der erste Termin liegt am Stichtag, nicht im alten Raster
+    FOREACH k IN ARRAY ARRAY['insurance', 'pension'] LOOP
+        i := pg_temp.mk(k, '__t_cot_c6_' || k || '__', a, 20);
+        PERFORM pg_temp.setx(k, i, 25, pg_temp.m(3));
+        r := pg_temp.setx(k, i, 60, NULL, '{"schedule_interval":3,"schedule_unit":"month"}');
+        IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp(k, i)) <> '20 20 60 - - 60 -' THEN
+            RAISE EXCEPTION 'FAIL % C6 alle 3 Monate: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
+        -- gleicher Rhythmus: der Anker bleibt
+        v_snap := (SELECT first_payment_date FROM finance.recurring_payments WHERE id = pg_temp.rp(k, i))::text;
+        PERFORM pg_temp.setx(k, i, 66, NULL, '{"schedule_interval":3,"schedule_unit":"month"}');
+        IF (SELECT first_payment_date::text FROM finance.recurring_payments WHERE id = pg_temp.rp(k, i)) IS DISTINCT FROM v_snap THEN
+            RAISE EXCEPTION 'FAIL % C6 Anker bei gleichem Rhythmus verschoben', k; END IF;
+        r := pg_temp.setx(k, i, 240, NULL, '{"schedule_unit":"year"}');
+        IF pg_temp.due(pg_temp.rp(k, i)) <> '20 20 240 - - - -' THEN RAISE EXCEPTION 'FAIL % C6 jaehrlich: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
+        -- kurz nach der Anlage, noch nichts faellig: der genannte erste Termin bleibt
+        i := pg_temp.mk(k, '__t_cot_c6b_' || k || '__', a, 20);
+        UPDATE finance.recurring_payments SET first_payment_date = pg_temp.m(2) WHERE id = pg_temp.rp(k, i);
+        r := pg_temp.setx(k, i, 60, NULL, '{"schedule_interval":3,"schedule_unit":"month"}');
+        IF pg_temp.due(pg_temp.rp(k, i)) <> '- 60 - - 60 - -' OR pg_temp.links(pg_temp.rp(k, i)) <> 1 THEN
+            RAISE EXCEPTION 'FAIL % C6 nach der Anlage: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
+    END LOOP;
+    -- mit neuem Tag: 25 monatlich geplant, "doch 240 im Jahr, am 15." -> am 15. des Stichtag-Monats; ebenso kurz nach der Anlage
+    i := pg_temp.mk('insurance', '__t_cot_c6c__', a, 20);
+    PERFORM pg_temp.setx('insurance', i, 25, pg_temp.m(3));
+    r := pg_temp.setx('insurance', i, 240, NULL, '{"schedule_unit":"year","schedule_day_of_month":15}');
+    IF finance.fn_recurring_first_due(pg_temp.rp('insurance', i)) IS DISTINCT FROM pg_temp.m(3) + 14 OR pg_temp.due(pg_temp.rp('insurance', i)) <> '20 20 240 - - - -' THEN
+        RAISE EXCEPTION 'FAIL C6 jaehrlich am 15.: % | %', r, finance.fn_recurring_first_due(pg_temp.rp('insurance', i)); END IF;
+    i := pg_temp.mk('insurance', '__t_cot_c6d__', a, 20);
+    r := pg_temp.setx('insurance', i, 240, NULL, '{"schedule_unit":"year","schedule_day_of_month":15}');
+    IF finance.fn_recurring_first_due(pg_temp.rp('insurance', i)) IS DISTINCT FROM pg_temp.m(1) + 14 THEN
+        RAISE EXCEPTION 'FAIL C6 nach der Anlage am 15.: % | %', r, finance.fn_recurring_first_due(pg_temp.rp('insurance', i)); END IF;
+
+    -- C7 ein Glied, das nichts mehr aendert (28 geplant, zurueck auf 20, danach kommt 35), steht nicht als geplante Aenderung auf der Karte
+    FOREACH k IN ARRAY ARRAY['loan', 'insurance', 'pension'] LOOP
+        i := pg_temp.mk(k, '__t_cot_c7_' || k || '__', a, 20);
+        PERFORM pg_temp.setx(k, i, 28, pg_temp.m(2));
+        PERFORM pg_temp.setx(k, i, 35, pg_temp.m(5));
+        PERFORM pg_temp.setx(k, i, 20, pg_temp.m(2));
+        r := pg_temp.setx(k, i, 40, pg_temp.m(5));
+        IF pg_temp.due(pg_temp.rp(k, i)) <> '20 20 20 20 40 40 40' OR pg_temp.notes(r) <> '' THEN
+            RAISE EXCEPTION 'FAIL % C7 wirkungsloses Glied: % | %', k, pg_temp.due(pg_temp.rp(k, i)), pg_temp.notes(r); END IF;
+    END LOOP;
+
     -- C4 Ende vor der geplanten Aenderung und eine Ablehnung (Termin schon erledigt): Glieder und Betraege unveraendert
     FOREACH k IN ARRAY ARRAY['loan', 'insurance'] LOOP
         i := pg_temp.mk(k, '__t_cot_c4_' || k || '__', a, 20);

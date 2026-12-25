@@ -401,6 +401,30 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '30 30 30 30 30 30 30' THEN
     RAISE EXCEPTION 'FAIL pension reactivate [R12b ab dem genannten Tag]: % | %', r, pg_temp.due(i); END IF;
 
+  -- R12c kurze Pause ohne Termin darin: ein Tag vor der Pause (der offene Termin bekommt den neuen Beitrag) und ein Tag in der Pause gehen
+  FOREACH v_n IN ARRAY ARRAY[25, 10] LOOP
+    i := (finance.fn_create_pension(jsonb_build_object('name', '__spc_r12c_' || v_n || '__', 'pension_type', 'private', 'contribution_amount', 20,
+           'schedule_unit', 'month', 'first_payment_date', core.fn_today() - 25, 'debit_account_id', a))->>'pension_id')::int;
+    r := pg_temp.setpen(i, '{"status":"paused"}');
+    UPDATE finance.recurring_payments SET paused_since = core.fn_today() - 15, valid_from = core.fn_today() - 60 WHERE id = pg_temp.rp(i);
+    r := pg_temp.setpen(i, jsonb_build_object('status', 'active', 'contribution_amount', 30, 'effective_from', core.fn_today() - v_n));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '30 30 30 30 30 30 30'
+       OR (SELECT string_agg(o.due_date || '=' || abs(x.amount)::int, ' ') FROM finance.fn_recurring_due_open(core.fn_today() - 40, core.fn_today() - 1) o
+             JOIN finance.recurring_payments x ON x.id = o.recurring_payment_id WHERE x.id IN (SELECT finance.fn_recurring_lineage(pg_temp.rp(i))))
+          IS DISTINCT FROM (core.fn_today() - 25) || '=' || (CASE v_n WHEN 25 THEN 30 ELSE 20 END) THEN
+      RAISE EXCEPTION 'FAIL pension reactivate [R12c vor % Tagen]: % | %', v_n, r, pg_temp.due(i); END IF;
+  END LOOP;
+  -- R12d beendet: jeder Tag vor heute wird mit dem fruehesten Tag abgelehnt
+  i := pg_temp.mkpen('__spc_r12d__', a, false, true);
+  r := pg_temp.setpen(i, jsonb_build_object('status', 'active', 'contribution_amount', 30, 'effective_from', core.fn_today() - 1));
+  IF r->>'code' IS DISTINCT FROM 'during_pause' OR (r->>'earliest_from')::date IS DISTINCT FROM core.fn_today() THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R12d beendet]: %', r; END IF;
+  -- R12e beendet, wieder aktiv mit neuem Rhythmus: ab dem naechsten Termin alle 3 Monate, nicht im Raster der ersten Abbuchung
+  r := pg_temp.setpen(i, '{"status":"active","contribution_amount":60,"schedule_interval":3,"schedule_unit":"month"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true
+     OR pg_temp.due(i) IS DISTINCT FROM (CASE WHEN core.fn_today() = pg_temp.m(0) THEN '- - 60 - - 60 -' ELSE '60 - - 60 - - 60' END) THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R12e neuer Rhythmus]: % | %', r, pg_temp.due(i); END IF;
+
   -- R13 wieder aktiv mit neuem Beitrag erst ab einem spaeteren Tag: beide Termine mit Betrag
   i := pg_temp.mkpen('__spc_r13__', a, false, true);
   r := pg_temp.setpen(i, jsonb_build_object('status', 'active', 'contribution_amount', 22, 'effective_from', pg_temp.m(4)));

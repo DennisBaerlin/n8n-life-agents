@@ -14,6 +14,7 @@
 --     = naechster noch nicht erledigter Termin ab heute (fn_recurring_next_due).
 --   Positionale Args: p_amount signed (NULL = unveraendert), p_interval/p_unit/p_dom (NULL = unveraendert; ein neuer
 --     Einzeltag ersetzt feste Monatstage).
+--   Neuer Rhythmus: der Anker beginnt in place wie im Split neu am Stichtag; bei gleichem Rhythmus bleibt er.
 --   Neuer Abbuchungstag bei gleicher Kadenz: jeder Monat behaelt genau einen Termin (in place fn_recurring_reanchor_day, im Split
 --     fn_recurring_day_shift); effective_from ist der gespeicherte Start der Zeile mit den neuen Bedingungen.
 --   Rueckgabe: {ok:true, recurring_payment_id (Kopf danach), split, previous_id (nur Split), effective_from}
@@ -39,6 +40,7 @@ DECLARE
     v_res   JSONB;
     v_done  DATE;
     v_next  DATE;
+    v_first DATE;   -- neuer Anker, nur bei einem neuen Rhythmus in place
 BEGIN
     SELECT * INTO v_head FROM finance.recurring_payments
      WHERE id = COALESCE((SELECT r.id FROM finance.recurring_payments r
@@ -70,13 +72,24 @@ BEGIN
                v_head.first_payment_date, v_head.schedule_interval, v_head.schedule_unit, v_head.schedule_day_of_month,
                v_head.schedule_days_of_month, v_head.valid_from, v_today - 1)) THEN
         -- Nur ein neuer Tag (gleiche Kadenz): Start und Anker ziehen auf den neuen Tag im Startmonat mit, sonst fiele der
-        -- erste Termin weg (fn_recurring_reanchor_day; ein Kadenzwechsel behaelt den alten Weg)
+        -- erste Termin weg (fn_recurring_reanchor_day)
         IF COALESCE(p_unit, v_head.schedule_unit) = v_head.schedule_unit
            AND COALESCE(p_interval, v_head.schedule_interval) = v_head.schedule_interval THEN
             PERFORM finance.fn_recurring_reanchor_day(v_head.id, p_dom);
+        ELSE
+            -- Anderer Rhythmus: Anker wie im Split am Beginn dieses Glieds, wenn er genannt ist, sonst an seinem ersten Termin. Das Raster
+            -- des Vorgaengers legte den ersten Termin Monate zu spaet. Nie vor der ersten Zahlung einer frisch angelegten Zeile.
+            v_first := GREATEST(v_head.valid_from, v_head.first_payment_date);
+            IF p_eff_from IS DISTINCT FROM v_head.valid_from THEN
+                v_first := COALESCE((SELECT min(o.d) FROM finance.fn_recurring_link_dates(v_head.id, v_first) o(d)), v_first);
+            END IF;
+            v_first := finance.fn_schedule_first_occurrence(v_first, COALESCE(p_interval, v_head.schedule_interval),
+                           COALESCE(p_unit, v_head.schedule_unit), COALESCE(p_dom, v_head.schedule_day_of_month),
+                           CASE WHEN p_dom IS NULL AND COALESCE(p_unit, v_head.schedule_unit) = 'month' THEN v_head.schedule_days_of_month END);
         END IF;
         UPDATE finance.recurring_payments SET
             amount                 = COALESCE(p_amount, amount),
+            first_payment_date     = COALESCE(v_first, first_payment_date),
             schedule_interval      = COALESCE(p_interval, schedule_interval),
             schedule_unit          = COALESCE(p_unit, schedule_unit),
             schedule_day_of_month  = COALESCE(p_dom, schedule_day_of_month),

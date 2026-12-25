@@ -359,6 +359,19 @@ BEGIN
   r := pg_temp.setins(i, '{"schedule_day_of_month":1,"notes":"Kartei A"}');
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT notes FROM finance.insurances WHERE id = i) IS DISTINCT FROM 'Kartei A' THEN
     RAISE EXCEPTION 'FAIL reactivate [R13 derselbe Tag und Notiz]: %', r; END IF;
+
+  -- R14 neuer Beitrag und neues Vertragsende vor einer spaeteren geplanten Aenderung: sie entfaellt und steht nicht mehr als geplant da
+  i := pg_temp.mkins('__test_set_ins_r14__', a, false);
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 25, 'effective_from', pg_temp.m(2)));
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 28, 'effective_from', pg_temp.m(4)));
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 30, 'effective_from', pg_temp.m(6)));
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 26, 'effective_from', pg_temp.m(2), 'valid_to', pg_temp.m(6) - 1));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '20 26 26 28 28 - -' OR r->>'later_planned' IS DISTINCT FROM '28.00 from ' || pg_temp.m(4)
+     OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_planned_next@' || pg_temp.m(4) || '=28' THEN
+    RAISE EXCEPTION 'FAIL reactivate [R14 Ende vor der spaeteren Aenderung]: % | % | %', r, pg_temp.due(i), pg_temp.notes(r); END IF;
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 27, 'effective_from', pg_temp.m(2), 'valid_to', pg_temp.m(4) - 1));
+  IF pg_temp.due(i) <> '20 27 27 - - - -' OR r ? 'later_planned' OR pg_temp.notes(r) LIKE '%planned_next%' THEN
+    RAISE EXCEPTION 'FAIL reactivate [R14 nichts mehr geplant]: % | % | %', r, pg_temp.due(i), pg_temp.notes(r); END IF;
   RAISE NOTICE 'PASS set_insurance [wieder aktiv: Beitrag laeuft, geplante Aenderung, neues Ende, neuer Beitrag, Rollback, Stichtag verstrichen, heute gebucht]';
 END $$;
 ROLLBACK;

@@ -14,6 +14,7 @@
 --   RUECKGABE: wie fn_statement_match oder {ok:false, code, reason, candidates[Namen], payment_dates[]}: correction_unknown (Name, Betrag
 --   oder Datum unlesbar, nicht erkannt, oder Datum noetig), correction_not_possible (Anteile ergeben die Zahlung nicht, keine passende
 --   Zahlung an dem Tag, der Termin haengt noch an einer anderen, oder die Angabe aendert nichts).
+--   Tests: tests/db/finance/test_fn_statement_match.sql (K1-K23)
 CREATE OR REPLACE FUNCTION finance.fn_statement_match_corrected(p_account_id int, p_cut date, p_period_end date, p_lines jsonb, p jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE

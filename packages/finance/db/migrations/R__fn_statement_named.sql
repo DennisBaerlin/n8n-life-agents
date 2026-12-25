@@ -28,9 +28,9 @@ DECLARE
     v_house text[];
     v_new   JSONB;
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(p_lines, '[]'::jsonb)) WITH ORDINALITY AS o(l, ord)
-                   WHERE (o.l->>'date')::date > p_cut AND COALESCE(NULLIF(o.l->>'kind', ''), 'cash') = 'cash'
-                     AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m WHERE (m->>'line_idx')::int = o.ord)) THEN
+    IF NOT EXISTS (SELECT 1 FROM finance.fn_statement_lines(p_cut, p_lines) o
+                   WHERE COALESCE(o.kind, 'cash') = 'cash'
+                     AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m WHERE (m->>'line_idx')::int = o.idx)) THEN
         RETURN p_matched;
     END IF;
     SELECT COALESCE(array_agg(DISTINCT t), '{}') INTO v_house

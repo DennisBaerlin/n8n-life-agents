@@ -20,6 +20,7 @@
 --   Unter mehreren gueltigen Aufteilungen gilt die kleinste Abweichung vom Soll.
 --   RUECKGABE: p_matched, Teile mit combined=true; weitere Teile stage S, guessed, combined_with {name, due_date, total, rest}
 --   (rest = true: der ganze Mehrbetrag ueber dem Soll der Hauptzahlung).
+--   Tests: tests/db/finance/test_fn_statement_match.sql (S1-S11)
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_combined(p_account_id int, p_cut date, p_period_end date, p_lines jsonb,
                                                          p_matched jsonb)

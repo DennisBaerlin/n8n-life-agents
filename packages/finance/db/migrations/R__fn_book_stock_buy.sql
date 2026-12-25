@@ -67,11 +67,11 @@ DECLARE
     v_isin       TEXT              := NULLIF(p->>'isin', '');  -- NULL for crypto (no ISIN)
     v_symbol     TEXT              := finance.fn_holding_symbol(p->>'symbol', p->>'isin');  -- ohne Ticker = ISIN (Depotauszug druckt oft nur die ISIN)
     v_name       TEXT              := COALESCE(NULLIF(btrim(p->>'name'), ''), v_symbol);  -- ohne Bezeichnung (Krypto-Import) = Kennung; name ist NOT NULL
-    v_shares     NUMERIC           := finance.fn_parse_numeric_or_null(p->>'shares', false);  -- unlesbar -> NULL -> {ok:false}
+    v_shares     NUMERIC           := finance.fn_parse_numeric_or_null(p, 'shares', false);  -- unlesbar -> NULL -> {ok:false}
     -- freie Tool-Eingabe ("540,20"); unlesbar -> NULL -> {ok:false}. 0 = nicht genannt (Tool-Default bei cost_basis_total;
     -- ein Kurs 0 ist ohnehin ungueltig und wird unten als "nicht positiv" abgelehnt).
-    v_price      NUMERIC           := NULLIF(finance.fn_parse_numeric_or_null(p->>'price_per_share', false), 0);
-    v_fee        NUMERIC           := COALESCE(finance.fn_parse_numeric_or_null(p->>'order_fee', false), 0);
+    v_price      NUMERIC           := NULLIF(finance.fn_parse_numeric_or_null(p, 'price_per_share', false), 0);
+    v_fee        NUMERIC           := COALESCE(finance.fn_parse_numeric_or_null(p, 'order_fee', true), 0);
     v_date       DATE;
     v_due        DATE;
     v_reason     TEXT;
@@ -104,7 +104,7 @@ DECLARE
     v_offset JSONB;
     v_group      UUID;             -- Handle der Uebernahme-Gruppe (Import haengt weitere Tranchen an)
 BEGIN
-    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'due_date']), ARRAY['order_fee', 'price_per_share']);   -- unlesbarer Kurs -> {ok:false}, nie still abgeleitet
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'due_date']), ARRAY['order_fee', 'cost_basis_total'], ARRAY['shares', 'price_per_share']);   -- unlesbarer Kurs -> {ok:false}, nie still abgeleitet
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());   -- leer = heute (DB-Default)
@@ -118,12 +118,12 @@ BEGIN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Share count must be a positive number, got ' || COALESCE(p->>'shares', 'null') || '.');
     END IF;
-    -- Mit Gesamtbetrag ("10 Stueck fuer insgesamt 1.000 EUR"): Stueckpreis rechnet die DB.
+    -- Mit Gesamtbetrag ("10 Stueck fuer insgesamt 1.000 EUR"): Stueckpreis rechnet die DB. clone-lint: ok nur Eingangs-Pruefungen mit eigenem Grund, gelesen in fn_resolve_inputs
     -- Der Probelauf gibt den Stueckpreis als effective.price_per_share an Karte und echten Write weiter; der Write
     -- traegt dann beide Felder -> gleich = ok (Karte = Buchung), abweichend = {ok:false}.
     IF NULLIF(p->>'cost_basis_total', '') IS NOT NULL THEN
         -- freie Tool-Eingabe: "1.000,50" / "1000 EUR" -> fn_parse_numeric_or_null; nicht lesbar = {ok:false}, kein Cast-RAISE
-        v_total := finance.fn_parse_numeric_or_null(p->>'cost_basis_total', true);
+        v_total := finance.fn_parse_numeric_or_null(p, 'cost_basis_total', true);
         IF v_total IS NULL OR v_total <= 0 THEN
             RETURN jsonb_build_object('ok', false,
                 'reason', 'cost_basis_total (total amount paid) must be a positive number, got ' || (p->>'cost_basis_total') || '.');

@@ -86,8 +86,8 @@ BEGIN
 
     -- Puffer je Konto: Wert-Guard wie der CHECK (nur Geld-Konto, >= 0), vor dem Write
     -- Betraege in deutscher Schreibweise ("1.200" = 1200, "12,50"); eine JSON-Zahl bleibt, wie sie ist
-    v_mb := CASE WHEN jsonb_typeof(p->'min_balance') = 'number' THEN (p->>'min_balance')::numeric ELSE finance.fn_parse_numeric_or_null(p->>'min_balance', true) END;
-    v_ev := CASE WHEN jsonb_typeof(p->'everyday_amount') = 'number' THEN (p->>'everyday_amount')::numeric ELSE finance.fn_parse_numeric_or_null(p->>'everyday_amount', true) END;
+    v_mb := finance.fn_parse_numeric_or_null(p, 'min_balance', true);
+    v_ev := finance.fn_parse_numeric_or_null(p, 'everyday_amount', true);
     v_taken := CASE WHEN v_mb IS NULL AND NULLIF(btrim(p->>'min_balance'), '') IS NOT NULL THEN 'min_balance'
                     WHEN v_ev IS NULL AND NULLIF(btrim(p->>'everyday_amount'), '') IS NOT NULL THEN 'everyday_amount' END;
     IF v_taken IS NOT NULL THEN

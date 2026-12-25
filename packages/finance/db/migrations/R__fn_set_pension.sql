@@ -43,7 +43,7 @@ CREATE OR REPLACE FUNCTION finance.fn_set_pension(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_id       INT     := (p->>'pension_id')::int;
-    v_cv       NUMERIC := finance.fn_parse_numeric_or_null(p->>'current_value', false);
+    v_cv       NUMERIC := finance.fn_parse_numeric_or_null(p, 'current_value', true);
     v_status   finance.pension_status;   -- Cast erst nach dem Enum-Guard
     v_reason   TEXT    := COALESCE(finance.fn_enum_reason('finance.pension_status'::regtype, p->>'status', 'status'),
                                    finance.fn_enum_reason('finance.schedule_unit'::regtype, p->>'schedule_unit', 'schedule_unit'));
@@ -52,7 +52,7 @@ DECLARE
     v_dates    JSONB;
     v_resume   JSONB;
     v_today    DATE    := core.fn_today();
-    v_contrib  NUMERIC := finance.fn_parse_numeric_or_null(p->>'contribution_amount', false);
+    v_contrib  NUMERIC := finance.fn_parse_numeric_or_null(p, 'contribution_amount', true);
     v_eff      DATE;
     v_first    DATE;
     v_interval SMALLINT;
@@ -170,7 +170,7 @@ BEGIN
                                              THEN COALESCE(NULLIF(p->>'value_updated_at', '')::date, v_today)
                                              ELSE COALESCE(NULLIF(p->>'value_updated_at', '')::date, value_updated_at)
                                          END,
-            guaranteed_monthly_pension = COALESCE(finance.fn_parse_numeric_or_null(p->>'guaranteed_monthly_pension', false), guaranteed_monthly_pension),
+            guaranteed_monthly_pension = COALESCE(finance.fn_parse_numeric_or_null(p, 'guaranteed_monthly_pension', true), guaranteed_monthly_pension),
             retirement_start_date      = COALESCE(NULLIF(p->>'retirement_start_date', '')::date, retirement_start_date),
             status                     = COALESCE(v_status, status),
             notes                      = COALESCE(NULLIF(p->>'notes', ''), notes)
@@ -258,7 +258,7 @@ BEGIN
                      ELSE jsonb_strip_nulls(jsonb_build_object('next_due', v_resume->'first_due', 'next_due_amount', v_resume->'first_due_amount')) END;
 
     RETURN jsonb_build_object('ok', true, 'pension_id', v_id, 'recurring_payment_id', v_rp) || v_post
-        || jsonb_build_object('effective', COALESCE(v_dates->'resolved', '{}'::jsonb)
+        || jsonb_build_object('effective', (v_nums->'resolved') || COALESCE(v_dates->'resolved', '{}'::jsonb)
                || CASE WHEN v_cv IS NOT NULL
                        THEN jsonb_build_object('value_updated_at', (SELECT value_updated_at FROM finance.pension WHERE id = v_id))
                        ELSE '{}'::jsonb END);

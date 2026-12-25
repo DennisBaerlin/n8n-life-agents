@@ -28,7 +28,7 @@ DECLARE
     v_account INT     := (p->>'account_id')::int;
     -- Schalter false: ohne Tausenderpunkt-Heuristik liest der Parser jede cast-gueltige Eingabe wie der Cast
     -- ("10.005" bleibt 10.005 und rundet auf 10.01); unlesbar -> NULL -> {ok:false} unten.
-    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p->>'amount', false);
+    v_amount  NUMERIC := finance.fn_parse_numeric_or_null(p, 'amount', true);
     v_dir     TEXT    := p->>'direction';
     v_cat_raw TEXT    := COALESCE(NULLIF(p->>'category',''), 'other');
     v_cat     finance.transaction_category;
@@ -42,7 +42,7 @@ DECLARE
     v_card    JSONB;
     v_dates   JSONB;
 BEGIN
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date']);
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date']), ARRAY['amount']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     v_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, core.fn_today());   -- leer = heute (DB-Default)

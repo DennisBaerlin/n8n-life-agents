@@ -40,8 +40,7 @@ BEGIN
             'reason', 'An exchange rate needs the number and how it was said (fx_rate_unit: units_per_eur for "1 euro is x '
                    || v_code || '", eur_per_unit for "1 ' || v_code || ' is x euro") - ask the user.');
     END IF;
-    v_raw := CASE WHEN jsonb_typeof(p->'fx_rate') = 'number' THEN (p->>'fx_rate')::numeric
-                  ELSE finance.fn_parse_numeric_or_null(p->>'fx_rate', false) END;
+    v_raw := finance.fn_parse_numeric_or_null(p, 'fx_rate', false);
     IF v_raw IS NULL OR v_raw <= 0 THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'The exchange rate "' || (p->>'fx_rate') || '" is not a positive number - give it as e.g. 3.95.');

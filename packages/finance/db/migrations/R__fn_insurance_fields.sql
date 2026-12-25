@@ -34,13 +34,14 @@ BEGIN
     IF v_reason IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', v_reason);
     END IF;
+    v_per      := finance.fn_parse_numeric_or_null(p, 'premium_amount', true);
+    v_annual   := finance.fn_parse_numeric_or_null(p, 'annual_premium', true);
+    v_coverage := finance.fn_parse_numeric_or_null(p, 'coverage_amount', true);
     BEGIN
-        v_per      := CASE WHEN jsonb_typeof(p->'premium_amount') = 'number' THEN (p->>'premium_amount')::numeric
-                           ELSE NULLIF(finance.fn_parse_de_numeric(p->>'premium_amount', true), '')::numeric END;
-        v_annual   := CASE WHEN jsonb_typeof(p->'annual_premium') = 'number' THEN (p->>'annual_premium')::numeric
-                           ELSE NULLIF(finance.fn_parse_de_numeric(p->>'annual_premium', true), '')::numeric END;
-        v_coverage := CASE WHEN jsonb_typeof(p->'coverage_amount') = 'number' THEN (p->>'coverage_amount')::numeric
-                           ELSE NULLIF(finance.fn_parse_de_numeric(p->>'coverage_amount', true), '')::numeric END;
+        IF finance.fn_numeric_unreadable(p, 'premium_amount', true) OR finance.fn_numeric_unreadable(p, 'annual_premium', true)
+           OR finance.fn_numeric_unreadable(p, 'coverage_amount', true) THEN
+            RAISE EXCEPTION USING ERRCODE = 'invalid_text_representation', MESSAGE = 'amount not readable';
+        END IF;
         v_interval := COALESCE(NULLIF(p->>'schedule_interval', '')::smallint, 1);
     EXCEPTION WHEN invalid_text_representation THEN
         RETURN jsonb_build_object('ok', false,

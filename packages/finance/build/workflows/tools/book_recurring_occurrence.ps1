@@ -45,13 +45,14 @@ function Build-BookRecurringOccurrence {
     # Abweichungs-Warnung ab 5 %. plan_amount ist vorzeichenbehaftet -> abs(). Betraege in der Konto-Waehrung (Find occurrence).
     $S = "`$('Start').item.json"
     $O = "`$('Find occurrence').item.json"
+    $act = Get-DryEffectiveExpr 'amount'   # der gelesene Ist-Betrag, nie der Rohtext ("200.000")
     $summary = New-HitlSummary -Kind book -Pos @(1760, 0) -Title 'finance.hitl.book_recurring_occurrence' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.item'          "$O.name")
         (New-HitlLine 'finance.label.account'       "$O.account_label")
         (New-HitlLine 'finance.label.due_on'        "$O.due_date" -Kind date)
         (New-HitlLine 'finance.label.planned'       "Math.abs($O.plan_amount)" -Kind money -Currency "$O.currency")
-        (New-HitlLine 'finance.label.actual_book'   "Math.abs($S.actual_amount)" -Kind money -Currency "$O.currency")
-        (New-HitlNote -Key 'finance.note.deviation_planned' -If "(Math.abs(Math.abs($S.actual_amount) - Math.abs($O.plan_amount)) / Math.abs($O.plan_amount)) > 0.05")
+        (New-HitlLine 'finance.label.actual_book'   "Math.abs($act)" -Kind money -Currency "$O.currency")
+        (New-HitlNote -Key 'finance.note.deviation_planned' -If "(Math.abs(Math.abs($act) - Math.abs($O.plan_amount)) / Math.abs($O.plan_amount)) > 0.05")
     )
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `

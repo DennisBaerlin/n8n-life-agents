@@ -34,7 +34,7 @@ CREATE OR REPLACE FUNCTION finance.fn_reconcile_account(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
     v_account   INT     := (p->>'account_id')::int;
-    v_confirmed NUMERIC := finance.fn_parse_numeric_or_null(p->>'confirmed_balance', false);
+    v_confirmed NUMERIC := finance.fn_parse_numeric_or_null(p, 'confirmed_balance', true);
     v_date      DATE;
     v_db_bal    NUMERIC;
     v_diff      NUMERIC;
@@ -154,7 +154,7 @@ BEGIN
         'balance_after',        v_after,
         'skipped_occurrences',  v_skipped,
         'skipped',              v_skip_list,
-        'effective',            (v_dates->'resolved') || jsonb_build_object('reconciliation_date', v_date),
+        'effective',            (v_nums->'resolved') || (v_dates->'resolved') || jsonb_build_object('reconciliation_date', v_date),
         'reconciliation_id',    v_rec_id
     );
 END;

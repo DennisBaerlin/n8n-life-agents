@@ -38,12 +38,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason',
             'Whether cash is tracked is decided by an adult of the household. Book nothing and tell the user in one short sentence that cash spending already counts when the money is withdrawn from the bank.');
     END IF;
-    BEGIN
-        v_amount := abs(CASE WHEN jsonb_typeof(p->'amount') = 'number' THEN (p->>'amount')::numeric
-                             ELSE NULLIF(finance.fn_parse_de_numeric(p->>'amount', true), '')::numeric END);
-    EXCEPTION WHEN OTHERS THEN
-        v_amount := NULL;
-    END;
+    v_amount := abs(finance.fn_parse_numeric_or_null(p, 'amount', true));
     IF v_amount IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason',
             'The amount "' || COALESCE(p->>'amount', '') || '" is not a number - pass it as the user said it, e.g. 5 or 4.50.');

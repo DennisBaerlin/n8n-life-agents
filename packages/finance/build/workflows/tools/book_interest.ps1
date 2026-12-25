@@ -50,7 +50,7 @@ function Build-BookInterest {
         (New-HitlLine 'finance.label.credit_date'        "$O.value_date" -Kind date)
         (New-HitlLine 'finance.label.period_end'         "$O.period_end" -Kind date)
         (New-HitlLine 'finance.label.suggested_computed' "$O.computed" -Kind money -Currency "$O.currency")
-        (New-HitlLine 'finance.label.book_amount'        "($S.actual_amount ? $S.actual_amount : $O.computed)" -Kind money -Currency "$O.currency")
+        (New-HitlLine 'finance.label.book_amount'        "($S.actual_amount ? `$('Dry run').item.json.r.amount : $O.computed)" -Kind money -Currency "$O.currency")
     )
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `

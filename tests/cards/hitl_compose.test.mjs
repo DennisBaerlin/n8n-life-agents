@@ -445,6 +445,41 @@ test('Betraege als Text: die Karte zeigt, was gespeichert wird', () => {
   assert.match(goal, /1\.500,00\s€/); assert.match(goal, /1\.655,00\s\$/);
 });
 
+// Jede Karte mit einem frei getippten Betrag: Eingabe "200.000", der Probelauf nennt 200000 (Beweis: test_money_input_contract.sql)
+test('Karte je Werkzeug: „200.000“ steht als 200.000,00 da, nie als 200,00', () => {
+  const eur = { label: 'Giro', currency: 'EUR', settlement_currency: 'EUR' };
+  const other = Object.fromEntries(['Resolve Account', 'Resolve From', 'Resolve To', 'Resolve Depot', 'Resolve Proceeds Account', 'Resolve Reserve', 'Resolve Funding',
+    'Resolve Goal', 'Resolve Holding', 'Read Property'].map((n) => [n, eur]));
+  const cases = [
+    ['tool_book_dividend', 'amount', {}, { 'Get Settlement Account': eur }],
+    ['tool_book_interest', 'actual_amount', { amount: 200000 }, { 'Find occurrence': { computed: 5, currency: 'EUR' } }],
+    ['tool_book_recurring_occurrence', 'actual_amount', { effective: { amount: 200000 } }, { 'Find occurrence': { plan_amount: -200000, currency: 'EUR' } }],
+    ['tool_book_savings_goal_transfer', 'amount', { effective: { amount: 200000, from_currency: 'EUR' } }],
+    ['tool_book_savings_plan_execution', 'order_fee', {}, { 'Read Plan': { symbol: 'IUSQ', due_date: '2027-01-04', plan_amount: 5, currency: 'EUR' } }],
+    ['tool_book_savings_plan_execution', 'price_per_share', {}, { 'Read Plan': { symbol: 'IUSQ', due_date: '2027-01-04', plan_amount: 5, currency: 'EUR' } }],
+    ['tool_book_savings_reservation', 'amount', {}, { 'Resolve Account': eur }],
+    ['tool_book_transaction', 'amount', {}, { 'Resolve Account': eur }],
+    ['tool_book_transfer', 'amount', {}, { 'Resolve From': eur, 'Resolve To': eur }],
+    ['tool_create_recurring_transfer', 'amount', {}, { 'Resolve From': eur, 'Resolve To': eur }],
+    ['tool_create_savings_plan', 'amount', {}, { 'Read Settlement': eur }],
+    ['tool_create_real_estate', 'current_value'],
+    ['tool_sell_real_estate', 'sale_price'],
+    ['tool_set_loan', 'monthly_annuity'], ['tool_set_loan', 'original_amount'],
+    ['tool_set_pension', 'current_value'], ['tool_set_pension', 'guaranteed_monthly_pension'],
+    ['tool_set_real_estate', 'current_value'],
+    ['tool_set_recurring_payment', 'amount', {}, { 'Read Current': { amount: -5, currency: 'EUR' } }],
+    ['tool_set_savings_goal', 'target_amount'],
+    ['tool_set_savings_plan', 'new_amount', {}, { 'Read Current': { amount: 5, currency: 'EUR' } }],
+    ['tool_settle_loan', 'settlement_amount', { interest: 500 }, { 'Read Loan': { remaining_debt: 199500 } }],
+  ];
+  for (const [tool, key, dry = {}, more = {}] of cases) {
+    const text = toolCard(tool, { [key]: '200.000' }, Object.assign({ effective: { [key]: 200000 } }, dry), {}, Object.assign({}, other, more));
+    assert.match(text, /200\.000,00\s€/, `${tool} ${key}: ${text}`);
+    assert.doesNotMatch(text, /(^|[^.\d])200,00\s€/m, `${tool} ${key}: ${text}`);
+  }
+  assert.match(toolCard('tool_settle_loan', { settlement_amount: '200.000' }, { interest: 500, effective: { settlement_amount: 200000 } }, {}, { 'Read Loan': { remaining_debt: 199500 } }), /500,00\s€/);
+});
+
 test('Sparplan-Ausfuehrung: Kosten und Abweichung aus dem Probelauf, auch bei Zahlen als Text', () => {
   const card = (variance) => toolCard('tool_book_savings_plan_execution', { savings_plan_name: 'Probe', shares: '2', price_per_share: '100', order_fee: '1' },
     { total_cost: 201, variance }, {}, { 'Read Plan': { symbol: 'IUSQ', due_date: '2027-01-04', plan_amount: 200, currency: 'EUR' } });

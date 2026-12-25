@@ -163,7 +163,7 @@ BEGIN
     --     family.facts.persons darf nie leer sein + die Zeile ist nie loeschbar -> legales Minimum = der Owner
     --     nur mit den Skelett-Pflichtfeldern (= Stand nach util_seed_owner_skeleton).
     UPDATE agent.core_contexts c
-       SET content  = '(noch keine Daten erfasst - Onboarding ausstehend)',
+       SET content  = core.fn_context_placeholder(c.name),
            metadata = jsonb_set(COALESCE(c.metadata, '{}'::jsonb), '{facts}',
                                 CASE WHEN c.metadata->'facts' ? 'persons' THEN '{"persons": []}'::jsonb ELSE '{}'::jsonb END)
       FROM core.context_validators v
@@ -173,7 +173,7 @@ BEGIN
        AND COALESCE(s.scope, 'household') = 'household';
 
     UPDATE agent.core_contexts
-       SET content  = '(Inhaber bei der Installation angelegt; weitere Personen folgen im Onboarding)',
+       SET content  = core.fn_context_placeholder(name),
            metadata = jsonb_set(COALESCE(metadata, '{}'::jsonb), '{facts}', jsonb_build_object('persons',
                COALESCE(
                    (SELECT jsonb_agg(jsonb_build_object(
@@ -204,4 +204,17 @@ BEGIN
 END;
 $$;
 
+-- core.fn_context_placeholder(p_context text) -> text: Platzhalter-Text eines leeren Fakten-Kontexts (family bzw. jedes andere
+--   Geruest). Schreiber: core.fn_reset_user_data, core.fn_backup_restore_filtered; core.fn_backup_has_own_rows erkennt daran ein
+--   unberuehrtes Geruest. Derselbe Wortlaut steht in util_seed_owner_skeleton.sql und in den Manifesten (context_skeletons).
+CREATE OR REPLACE FUNCTION core.fn_context_placeholder(p_context text)
+RETURNS text LANGUAGE sql IMMUTABLE
+SET search_path = pg_catalog
+AS $$
+    SELECT CASE WHEN p_context = 'family'
+                THEN '(Inhaber bei der Installation angelegt; weitere Personen folgen im Onboarding)'
+                ELSE '(noch keine Daten erfasst - Onboarding ausstehend)' END;
+$$;
+
 REVOKE ALL ON FUNCTION core.fn_reset_user_data(text) FROM public;
+REVOKE ALL ON FUNCTION core.fn_context_placeholder(text) FROM public;

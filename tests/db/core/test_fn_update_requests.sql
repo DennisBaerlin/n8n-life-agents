@@ -442,6 +442,15 @@ BEGIN
        OR position('RB ' IN r->>'text') > 0 OR position('callback_data' IN r->>'keyboard') > 0
     THEN RAISE EXCEPTION 'FAIL [15f % ohne Angabe]: %', v_txt, r; END IF;
   END LOOP;
+  -- 15g zurueckgezogen, waehrend ein frueheres Update offen ist: Fortsetzen geht nicht mehr, also auf eine neuere Version warten
+  UPDATE core.update_requests SET changed = true, reason_code = 'not_found' WHERE id = v_id;
+  FOR i IN 0..3 LOOP
+    r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', i % 2 = 0, 'terminal', i > 1, 'backup', '/x.gpg', 'to', 'v0.16.0'));
+    IF r->>'class' IS DISTINCT FROM (CASE WHEN i % 2 = 0 THEN 'midway' ELSE 'bot_down' END)
+       OR position('1. ' || core.fn_ui_text('core.update.todo.open_wait', 'de', '{"to": "v0.16.0"}') IN r->>'text') = 0
+       OR (r->>'text') !~ '\n2\. [RC][RB] ' OR (r->>'text') ~ '\n3\. '
+    THEN RAISE EXCEPTION 'FAIL [15g zurueckgezogen bei offenem Update, Fall %]: %', i, r; END IF;
+  END LOOP;
 
   -- ---------- 16) "Laeuft weiter auf ...": Versionsangabe nur mit Release-Tag, nie "?" oder "dev" ----------
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES
@@ -562,8 +571,8 @@ BEGIN
   END LOOP;
   r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', '/b.gpg', 'can_rb', FALSE));
   IF position('ORB' IN r->>'text') > 0 OR position('WAIT' IN r->>'text') = 0 THEN RAISE EXCEPTION 'FAIL [18i Rueckweg geht nicht]: %', r; END IF;
-  r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', ''));
-  IF position('ORB' IN r->>'text') > 0 THEN RAISE EXCEPTION 'FAIL [18j ohne Sicherung kein Rueckweg]: %', r; END IF;
+  r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', '', 'help_url', 'https://h.example/u.html'));
+  IF position('ORB' IN r->>'text') > 0 OR position('HINT' IN r->>'text') = 0 THEN RAISE EXCEPTION 'FAIL [18j ohne Sicherung kein Rueckweg, aber der Verweis auf die Anleitung]: %', r; END IF;
   -- 18k teilweise eingespielt und ein frueheres Update offen: beides sagen, im Terminal ohne die zwei Schritte (doctor nennt sie selbst)
   UPDATE core.update_requests SET outcome = 'partial', reason_code = 'package', changed = true, report_params = '{"to": "v0.17.0", "failed": "Finanzen", "backup": "/b.gpg"}' WHERE id = v_id;
   v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
@@ -582,6 +591,8 @@ END $$;
 \set cli_tty 'docker exec -it la-x-master lifeagents'
 \set backup ''
 \set can_rb ''
+\set to ''
+\set stand ''
 DELETE FROM core.update_requests;
 INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, stage, changed, report_params) VALUES
     ('v0.15.0', now(), 'v0.14.0', now() - interval '1 day', 'succeeded', NULL, NULL, NULL),
@@ -595,6 +606,30 @@ SELECT set_config('test.h_offen', :'upd_help', TRUE);
 \ir ../../../provisioning/lib/update_last_failed.sql
 SELECT set_config('test.h_kein_weg', :'upd_help', TRUE);
 \set can_rb ''
+-- 19e ohne offenes Update sagt die installierte Version (stand), ob das Update inzwischen gelungen ist
+\set stand 'v0.15.0'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_noch_alt', :'upd_help', TRUE);
+\set stand 'v0.16.0'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_gelungen', :'upd_help', TRUE);
+\set stand 'v0.17.0-rc.1'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_neuer', :'upd_help', TRUE);
+-- 19f teilweise eingespielt: VERSION ist schon das Ziel, die Hilfe bleibt bis zu einer neueren Version
+UPDATE core.update_requests SET outcome = 'partial' WHERE tag = 'v0.16.0';
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_teil_neuer', :'upd_help', TRUE);
+\set stand 'v0.16.0'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_teil', :'upd_help', TRUE);
+\set stand ''
+-- 19g zurueckgezogen bei offenem Update: das Ziel kommt vom Aufrufer
+\set to 'v0.16.0'
+UPDATE core.update_requests SET outcome = 'failed', reason_code = 'not_found', changed = TRUE WHERE tag = 'v0.16.0';
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_ziel', :'upd_help', TRUE);
+\set to ''
 UPDATE core.update_requests SET finished_at = now() - interval '2 days' WHERE tag = 'v0.16.0';
 \ir ../../../provisioning/lib/update_last_failed.sql
 SELECT set_config('test.h_danach_gut', :'upd_help', TRUE);
@@ -610,6 +645,12 @@ DO $$ BEGIN
   IF position('CR ' IN current_setting('test.h_offen')) = 0 OR position('CR ' IN current_setting('test.h_kein_weg')) > 0
      OR position('INT unter /offen''s.gpg' IN current_setting('test.h_kein_weg')) = 0
   THEN RAISE EXCEPTION 'FAIL [19d Rueckweg geht nicht]: %', current_setting('test.h_kein_weg'); END IF;
+  IF position('INT ' IN current_setting('test.h_noch_alt')) = 0 OR current_setting('test.h_gelungen') || current_setting('test.h_neuer') <> ''
+  THEN RAISE EXCEPTION 'FAIL [19e inzwischen gelungen -> nichts]: % / % / %', current_setting('test.h_noch_alt'), current_setting('test.h_gelungen'), current_setting('test.h_neuer'); END IF;
+  IF position('PART ' IN current_setting('test.h_teil')) = 0 OR current_setting('test.h_teil_neuer') <> ''
+  THEN RAISE EXCEPTION 'FAIL [19f teilweise]: % / %', current_setting('test.h_teil'), current_setting('test.h_teil_neuer'); END IF;
+  IF position('WAIT v0.16.0' IN current_setting('test.h_ziel')) = 0
+  THEN RAISE EXCEPTION 'FAIL [19g Ziel des offenen Updates]: %', current_setting('test.h_ziel'); END IF;
   IF current_setting('test.h_danach_gut') || current_setting('test.h_alt') <> ''
   THEN RAISE EXCEPTION 'FAIL [19c danach gelungen oder zu alt -> nichts]: % / %', current_setting('test.h_danach_gut'), current_setting('test.h_alt'); END IF;
 END $$;

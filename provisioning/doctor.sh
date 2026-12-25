@@ -341,26 +341,31 @@ _doctor_compose_pod() {
   done <<<"$(reach_lan_doctor)"
 }
 
+_doctor_have() { head -n1 "$(lifeagents_version_marker)" 2>/dev/null | tr -d '[:space:]' || true; }   # installierte Version
+
 # _doctor_open_update — ein unvollendetes Update (upgrade_guard.sh-Merkzettel): der naechste 'lifeagents update' setzt es fort; den
 #   Rueckweg nur nennen, wenn er laufen kann, und nur mit dessen Sicherung, sonst naehme er die des vorigen
 #   Updates. Ist inzwischen eine andere, zu alte Version fertig, spielte 'update' nur sie noch einmal ein -> upgrade_open_text.
 _doctor_open_update() {
-  local _backup _cli _have _txt
+  local _backup _cli _have _txt _to
   _backup="$(upgrade_open_backup)" || return 0
   upgrade_can_rollback || _backup=''
-  _have="$(head -n1 "$(lifeagents_version_marker)" 2>/dev/null | tr -d '[:space:]' || true)"
+  _have="$(_doctor_have)"
   if [ "$_have" != "$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE || true)" ] && _txt="$(upgrade_open_text "$_have")"; then _red "$_txt"; return 0; fi
-  _cli="$(rt_master_cli_hint tty)"
+  _cli="$(rt_master_cli_hint tty)"; _to="$(upgrade_open_to "$_have" || true)"
   # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
-  _red "Ein Update wurde nicht abgeschlossen. Fortsetzen: „${_cli} update“.${_backup:+ Nur wenn das nicht klappt, zurück auf den Stand davor: „${_cli} rollback“ (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).}"
+  _red "Ein Update wurde nicht abgeschlossen. Fortsetzen: „${_cli} update“.${_to:+ Gibt es ${_to} nicht mehr, warte auf eine neuere Version.}${_backup:+ Nur wenn das nicht klappt, zurück auf den Stand davor: „${_cli} rollback“ (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).}"
 }
 
 # _doctor_last_update — das letzte Update der letzten 7 Tage ist gescheitert -> dieselbe Hilfe wie im Chat (lib/update_last_failed.sql;
-#   die Sicherung eines offenen Updates geht vor der aus dem Auftrag).
+#   die Sicherung eines offenen Updates geht vor der aus dem Auftrag). Ohne offenes Update sagt die installierte Version, ob es
+#   inzwischen gelungen ist, z. B. im Terminal: dann keine Hilfe, ihr Rueckweg kostete die Daten seit der Sicherung.
 _doctor_last_update() {
-  local _help
+  local _help _have _stand=''
+  _have="$(_doctor_have)"; upgrade_open_backup >/dev/null || _stand="$_have"
   _help="$(pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d "$N8N_DB_NAME" -v "cli=$(rt_master_cli_hint)" -v "cli_tty=$(rt_master_cli_hint tty)" \
-             -v "backup=$(upgrade_open_backup || true)" -v "can_rb=$(upgrade_can_rollback || printf false)" -f "$SCRIPT_DIR/lib/update_last_failed.sql" 2>/dev/null || true)"
+             -v "backup=$(upgrade_open_backup || true)" -v "can_rb=$(upgrade_can_rollback || printf false)" \
+             -v "to=$(upgrade_open_to "$_have" || true)" -v "stand=$_stand" -f "$SCRIPT_DIR/lib/update_last_failed.sql" 2>/dev/null || true)"
   [ -n "$_help" ] || return 0
   _warn "Das letzte Update hat nicht vollständig geklappt:"
   printf '%s\n' "$_help" | sed 's/^/         /'

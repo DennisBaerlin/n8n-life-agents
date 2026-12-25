@@ -1171,7 +1171,7 @@
   "core.update.cmd.rollback": "If that doesn't work, you can use this command to try to go back to the version before the update. Enter it {where}:\n{cli_tty} rollback\nIt asks before it starts. Everything added since the backup is lost.",
   "core.update.todo.terminal_update": "Continue the update where it stopped.",
   "core.update.todo.rollback": "If that doesn't work, you can try to go back to the version before the update. Everything added since the backup is lost.",
-  "core.update.todo.open_wait": "Install {to} or a newer version as soon as it is available. I'll send you a card for a newer version if you have update notices turned on. Installing it also finishes the earlier update.",
+  "core.update.todo.open_wait": "Install {to} or a newer version as soon as it is available. I'll send you a card for a newer version unless you have turned update notices off. Installing it also finishes the earlier update.",
   "core.update.todo.open_rollback": "Or try to take the program and your data back to how they were before the earlier update. Everything saved since the backup made back then will be lost.",
   "core.update.todo.help_hint": "How the steps work is shown by the “Update instructions” button.",
   "core.update.where.docker": "in Terminal (Mac, Linux) or PowerShell (Windows)",

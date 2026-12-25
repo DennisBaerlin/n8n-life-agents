@@ -15,7 +15,8 @@
 --                  auch ohne diese Angabe (Abbruch vor jedem Tausch), ohne Wiederholen und ohne "spaeter" (todo.no_retry, auch bei not_found).
 --                  changed=true dagegen heisst: ein frueheres Update ist noch offen, die Daten sind halb umgebaut -> midway
 --     security   = failed mit signature/checksum: nicht installiert, nie wiederholen, melden
---     midway     = failed, changed=true/unbekannt, Bot laeuft: Wiederholen setzt fort, sonst Rueckweg
+--     midway     = failed, changed=true/unbekannt, Bot laeuft: Wiederholen setzt fort, sonst Rueckweg; ist die Version
+--                  zurueckgezogen (not_found mit `to`, auch bei bot_down): statt Fortsetzen auf eine neuere warten (todo.open_wait)
 --     interrupted= Runner starb mittendrin (Neustart), Bot laeuft
 --     bot_down   = wie midway/interrupted, aber n8n nicht bereit -> keine Callback-Knoepfe (wuerden ins Leere tippen),
 --                  nur Terminal-Schritte; URL-Knoepfe (Hilfe, Problem melden) gehen auch ohne Bot.
@@ -68,6 +69,7 @@ DECLARE
     v_cli_tty text;
     v_can_rb  boolean;
     v_open    boolean;
+    v_gone    boolean;
     -- Die eine Adresse fuer Schritt-Code -> Prozent + Text. Neuer ui_step-Code: hier eintragen und Key anlegen.
     v_stages  jsonb := '[
         {"code":"download",  "pct":3,  "key":"core.update.stage.download"},
@@ -103,6 +105,7 @@ BEGIN
                       THEN p->>'cli_tty' ELSE regexp_replace(v_cli, '^docker exec -i ', 'docker exec -it ') END;
     v_can_rb  := v_r.from_version IS NOT NULL AND COALESCE(p->>'backup', '') <> '' AND COALESCE(p->'can_rb' <> 'false'::jsonb, true);   -- ohne: rollback naehme die Sicherung des vorigen Updates
     v_open    := COALESCE(p->>'to', '') <> '';
+    v_gone    := v_open AND v_r.reason_code IS NOT DISTINCT FROM 'not_found';   -- zurueckgezogen: Fortsetzen geht nicht mehr
     -- Codes -> ganze Katalog-Keys (locale_lint 8: SQL nennt Keys nur vollstaendig); Unbekanntes -> .unknown
     v_stage_key := COALESCE((SELECT s->>'key' FROM jsonb_array_elements(v_stages) s WHERE s->>'code' = v_r.stage),
                             'core.update.stage.unknown');
@@ -221,9 +224,10 @@ BEGIN
         WHEN 'held'        THEN ARRAY['core.update.todo.held']
         WHEN 'partial'     THEN CASE WHEN v_retry THEN ARRAY['core.update.todo.retry'] ELSE '{}'::text[] END
                                 || 'core.update.todo.doctor'::text
-        WHEN 'midway'      THEN ARRAY[CASE WHEN v_retry THEN 'core.update.todo.retry' ELSE 'core.update.todo.terminal_update' END]
+        WHEN 'midway'      THEN ARRAY[CASE WHEN v_gone THEN 'core.update.todo.open_wait'
+                                           WHEN v_retry THEN 'core.update.todo.retry' ELSE 'core.update.todo.terminal_update' END]
         WHEN 'interrupted' THEN ARRAY[CASE WHEN v_retry THEN 'core.update.todo.retry' ELSE 'core.update.todo.terminal_update' END]
-        WHEN 'bot_down'    THEN ARRAY['core.update.todo.terminal_update']
+        WHEN 'bot_down'    THEN ARRAY[CASE WHEN v_gone THEN 'core.update.todo.open_wait' ELSE 'core.update.todo.terminal_update' END]
         ELSE '{}'::text[]
     END;
     IF v_r.reason_code = 'disk' AND v_class IN ('unchanged', 'midway', 'bot_down') THEN
@@ -266,7 +270,7 @@ BEGIN
     -- (im Terminal heissen die Schritte core.update.cmd.* und treffen die Liste nicht).
     IF v_help IS NOT NULL AND v_todo && ARRAY['core.update.todo.later', 'core.update.todo.held', 'core.update.todo.doctor',
                                               'core.update.todo.terminal_update', 'core.update.todo.rollback',
-                                              'core.update.todo.open_rollback'] THEN
+                                              'core.update.todo.open_wait', 'core.update.todo.open_rollback'] THEN
         v_text := v_text || E'\n' || core.fn_ui_text('core.update.todo.help_hint', v_lang);
     END IF;
     IF v_class NOT IN ('done', 'done_open', 'done_not_ready', 'already_current', 'superseded') THEN

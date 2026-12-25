@@ -392,8 +392,17 @@ _upg_compose_can_rollback() {
     && [[ "$(read_env_value "$1" FROM_RELEASE 2>/dev/null || true)" =~ ^[A-Za-z0-9._-]{1,64}$ ]]
 }
 
-# upgrade_can_rollback — rc 1 nur, wenn ein Update offen ist und `lifeagents rollback` aus seinem Merkzettel nicht zurueck kann.
-upgrade_can_rollback() { [ ! -f "$UPGRADE_MARKER" ] || _upg_compose_can_rollback "$UPGRADE_MARKER"; }
+# _upg_rollback_src -> der Merkzettel, aus dem `lifeagents rollback` zurueckgeht: der eines offenen Updates, sonst die Begleitdatei
+#   .meta der juengsten Sicherung (upgrade_prepare); leer = keine Sicherung (auch, wenn der Ordner fehlt: nie ein Update).
+_upg_rollback_src() {
+  local b
+  if [ -f "$UPGRADE_MARKER" ]; then printf '%s' "$UPGRADE_MARKER"; return 0; fi
+  b="$(find "$UPGRADE_BACKUP_DIR" -maxdepth 1 -name 'pre-upgrade-*.dump.gpg' -printf '%T@\t%p\n' 2>/dev/null | sort -rn | head -n1 | cut -f2- || true)"
+  printf '%s' "${b:+${b}.meta}"
+}
+
+# upgrade_can_rollback — kann `lifeagents rollback` jetzt zurueck? Die Meldungen nennen den Weg nur dann.
+upgrade_can_rollback() { _upg_compose_can_rollback "$(_upg_rollback_src)"; }
 
 # upgrade_open_to <installiert> -> die Version, an der die Daten schon sind (TO_RELEASE), wenn ein Update offen und <installiert>
 #   aelter ist; sonst rc 1. Die eine Regel fuer Terminal, doctor und Chat.
@@ -415,7 +424,7 @@ upgrade_open_text() {
   else
     if [ "$have" = "$from" ]; then back='Oder setz Programm und Daten auf den Stand vor dem früheren Update zurück'
     else back="Oder geh zurück auf ${from}, die Version vor dem früheren Update"; fi
-    back="${back}: „${cli} rollback“. Dabei geht alles verloren, was seit der Sicherung gespeichert wurde; der Befehl fragt vorher nach."
+    back="${back}: „${cli} rollback“. Dabei geht alles verloren, was seit der Sicherung vor dem früheren Update gespeichert wurde; der Befehl fragt vorher nach."
   fi
   printf 'Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt %s, deine Daten sind aber schon zum Teil auf %s umgebaut. Sobald es %s oder eine neuere Version gibt, gib ein: „%s update“. %s' \
     "$have" "$to" "$to" "$cli" "$back"
@@ -492,8 +501,7 @@ _upg_carry_backup_keys() {
 }
 
 # upgrade_rollback — `lifeagents rollback`: der gefuehrte Rueckweg (fuehrt aus, was upgrade_rollback_hint druckt).
-#   Quelle: der Merkzettel eines unvollendeten Updates, sonst die juengste pre-upgrade-Sicherung samt Begleitdatei .meta
-#   (upgrade_prepare). Zeigt, was passiert, fragt nach (nur mit Terminal: Daten seit der Sicherung gehen verloren -> nie
+#   Quelle: _upg_rollback_src. Zeigt, was passiert, fragt nach (nur mit Terminal: Daten seit der Sicherung gehen verloren -> nie
 #   automatisch, auch nicht aus dem Chat), prueft den Schluessel an der Sicherung, stellt die ganze DB her und wechselt
 #   auf das vorherige master-Image samt compose.yml (_rb_compose_switch). Sicherheitsnetz: die aktuelle DB wird nur
 #   umbenannt (<db>_before_rollback); scheitert das Herstellen, kommt sie unveraendert zurueck. Erst nach einem
@@ -522,13 +530,8 @@ upgrade_rollback() {
   require_root
   lifeagents_db_name >/dev/null
   local src backup from_rel ktab key choice when keep="${N8N_DB_NAME}_before_rollback" from_img="" from_compose=""
-  if [ -f "$UPGRADE_MARKER" ]; then
-    src="$UPGRADE_MARKER"; backup="$(read_env_value "$src" BACKUP || true)"
-  else
-    backup="$(find "$UPGRADE_BACKUP_DIR" -maxdepth 1 -name 'pre-upgrade-*.dump.gpg' -printf '%T@\t%p\n' 2>/dev/null \
-                | sort -rn | head -n1 | cut -f2- || true)"   # fehlt der Ordner (nie ein Update), gilt: keine Sicherung
-    src="${backup:+${backup}.meta}"
-  fi
+  src="$(_upg_rollback_src)"
+  if [ "$src" = "$UPGRADE_MARKER" ]; then backup="$(read_env_value "$src" BACKUP || true)"; else backup="${src%.meta}"; fi
   [ -n "$backup" ] && [ -s "$backup" ] && [ -n "$src" ] && [ -r "$src" ] \
     || die "Keine Sicherung von vor einem Update gefunden (${UPGRADE_BACKUP_DIR}) — ein Rückweg ist nicht möglich."
   from_rel="$(read_env_value "$src" FROM_RELEASE || true)"

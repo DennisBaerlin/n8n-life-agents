@@ -21,6 +21,10 @@
 
 # shellcheck source=update_progress.sh
 . "$(dirname "${BASH_SOURCE[0]}")/update_progress.sh"
+# Stand eines offenen frueheren Updates. Laedt der Runner selbst, nicht die CLI: Stirbt ein Lauf zwischen Baum- und CLI-Tausch, ruft
+# die alte CLI diesen Runner, und ohne die Datei braeche er bei jedem Tick ab (set -u).
+# shellcheck source=upgrade_guard.sh
+declare -F upgrade_open_to >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/upgrade_guard.sh"
 
 # Auf dem Volume var_la (das Protokoll eines Updates muss den master-Wechsel ueberleben).
 UPDATE_LOG_DIR="${UPDATE_LOG_DIR:-/var/lib/lifeagents/log}"
@@ -157,7 +161,7 @@ _ur_bot_up() {
 # _ur_report <request_id> <phase> [key=value ...] — Meldung zum Auftrag bauen (core.fn_update_report) und senden; erst nach
 #   2xx gilt sie als zugestellt. Zusatz-Felder (bot_up, backup, log, missing, failed, latest, to) als key=value, leere zaehlen nicht;
 #   ohne backup/to gelten Sicherung und Ziel eines offenen Updates (ein unterbrochener Lauf traegt keine in seinem Auftrag),
-#   can_rb=false: dessen Rueckweg kann nicht laufen. Texte/Knoepfe kommen aus der DB, die Befehle darin (cli, cli_tty) aus
+#   can_rb=false: `lifeagents rollback` kann nicht laufen. Texte/Knoepfe kommen aus der DB, die Befehle darin (cli, cli_tty) aus
 #   rt_master_cli_hint. Immer rc 0: unter set -e darf eine Meldung nie den Runner beenden.
 _ur_report() {
   local id="$1" phase="$2"; shift 2

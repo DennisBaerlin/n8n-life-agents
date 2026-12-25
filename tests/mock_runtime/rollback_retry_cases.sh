@@ -179,7 +179,7 @@ if rw_zurueck; then fail RW.zwei-abbilder-eine-nummer-haelt-an "Rueckweg lief"; 
 # Das alte Release noch einmal ueber halb umgebaute Daten (das neue wurde zurueckgezogen): Das Programm passt nicht zu den Daten,
 # also bleibt der Merkzettel, und auch das uebernaechste Update behaelt die Sicherung von vor dem ersten Versuch.
 RWC='docker exec -it lifeagents-master lifeagents'
-RWV=' Dabei geht alles verloren, was seit der Sicherung gespeichert wurde; der Befehl fragt vorher nach.'
+RWV=' Dabei geht alles verloren, was seit der Sicherung vor dem früheren Update gespeichert wurde; der Befehl fragt vorher nach.'
 rw_text2() {   # rw_text2 <fall> <installiert> <daten> <satz zum rueckweg> — Text im Protokoll und open_to fuer die Meldung im Chat
   local t="Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt $2, deine Daten sind aber schon zum Teil auf $3 umgebaut. Sobald es $3 oder eine neuere Version gibt, gib ein: „$RWC update“. $4"
   if grep -qF -- "$t" "$RW/log" && [ "$(rw_erg open_to)" = "$3" ]; then pass "$1"; else fail "$1" "open_to='$(rw_erg open_to)', Protokoll: $(grep -aE 'noch (offen|nicht fertig)' "$RW/log" | tail -n1)"; fi
@@ -370,11 +370,31 @@ eq RW.bericht-eigene-angabe-gewinnt /x.gpg "$(rw_bericht "$W/rwl.offen" backup=/
 eq RW.bericht-ohne-offenes-update '' "$(rw_bericht "$W/rwl.fehlt")"
 # Kann `rollback` nicht laufen, nennt die Meldung den Weg nicht; die Sicherung selbst bleibt genannt.
 eq RW.bericht-rueckweg-geht-nicht "false $W/rwl.gpg" "$(RWB=can_rb rw_bericht "$W/rwl.ohneprog") $(rw_bericht "$W/rwl.ohneprog")"
-eq RW.bericht-rueckweg-geht '||' "$(RWB=can_rb rw_bericht "$W/rwl.offen")|$(RWB=can_rb rw_bericht "$W/rwl.fehlt")|"
+eq RW.bericht-rueckweg-geht '' "$(RWB=can_rb rw_bericht "$W/rwl.offen")"
+# Ohne offenes Update naehme `rollback` die Begleitdatei der juengsten Sicherung: dieselbe entscheidet, ob die Meldung den Weg nennt.
+mkdir "$W/rwl.bk"; UPGRADE_BACKUP_DIR="$W/rwl.bk"
+eq RW.bericht-rueckweg-ohne-jede-sicherung false "$(RWB=can_rb rw_bericht "$W/rwl.fehlt")"
+echo x > "$W/rwl.bk/pre-upgrade-1.dump.gpg"; touch -d '2 days ago' "$W/rwl.bk/pre-upgrade-1.dump.gpg"; cp "$W/rwl.ohneprog" "$W/rwl.bk/pre-upgrade-1.dump.gpg.meta"
+eq RW.bericht-rueckweg-sicherung-ohne-programm false "$(RWB=can_rb rw_bericht "$W/rwl.fehlt")"
+echo x > "$W/rwl.bk/pre-upgrade-2.dump.gpg"; cp "$W/rwl.offen" "$W/rwl.bk/pre-upgrade-2.dump.gpg.meta"
+eq RW.bericht-rueckweg-juengste-sicherung '' "$(RWB=can_rb rw_bericht "$W/rwl.fehlt")"
 # Auch ein erholter Lauf ohne Ergebnis-Datei erfaehrt, dass die Daten schon zu einer neueren Version gehoeren.
 echo v9.2.0 > "$W/rwl.version"; eq RW.bericht-offenes-ziel 'v9.3.0|' "$(RWB=to rw_bericht "$W/rwl.aelter")|$(RWB=to rw_bericht "$W/rwl.offen")"
 echo v9.3.0 > "$W/rwl.version"; eq RW.bericht-ziel-erreicht '' "$(RWB=to rw_bericht "$W/rwl.aelter")"
 rm "$W/rwl.version"
+
+# Stirbt ein Lauf zwischen Baum- und CLI-Tausch, ruft die alte CLI den neuen Runner, ohne upgrade_guard.sh zu laden.
+rw_alte_cli() {
+  mkdir -p "$W/rwa"; cp "$W/rwl.aelter" "$W/rwa/upgrade.pending"; echo v9.2.0 > "$W/rwa/VERSION"
+  env -u UPGRADE_MARKER UPGRADE_STATE_DIR="$W/rwa" LIB="$ROOT/provisioning/lib" bash -c 'set -euo pipefail
+    for f in common fetch_release deploy_workflows update_runner; do . "$LIB/$f.sh"; done
+    require_root() { :; }; lifeagents_db_name() { :; }; heartbeat_record() { :; }; update_lock_acquire() { :; }; master_swap_pending() { return 1; }
+    lifeagents_version_marker() { printf %s "$UPGRADE_STATE_DIR/VERSION"; }; _ur_alert() { :; }; svc_start() { echo "start $1"; }; _ur_send() { return 1; }; _up_close() { :; }
+    _ur_sql() { case "$2" in *request_claim*) echo "{\"recovered\":[{\"outcome\":\"interrupted\"}],\"claimed\":null}" ;; *) printf %s "$1" > "$UPGRADE_STATE_DIR/p" ;; esac; }
+    update_run_requested --no-idle; _ur_report 7 result bot_up=true >/dev/null 2>&1; jq -r "\"\(.to) \(.can_rb)\"" "$UPGRADE_STATE_DIR/p"' 2>&1
+}
+eq RW.runner-mit-alter-cli "start n8n
+v9.3.0 null" "$(rw_alte_cli)"
 
 # doctor: offenes Update mit fertigem Befehl; den Rueckweg nennt er nur mit Sicherung und mit der Warnung vor Datenverlust.
 # shellcheck source=/dev/null
@@ -392,17 +412,21 @@ echo v9.2.0 > "$W/rwl.version"
 eq RW.doctor-aeltere-version "  [FAIL] Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt v9.2.0, deine Daten sind aber schon zum Teil auf v9.3.0 umgebaut. Sobald es v9.3.0 oder eine neuere Version gibt, gib ein: „$RWDC update“. Oder geh zurück auf v9.1.0, die Version vor dem früheren Update: „$RWDC rollback“.$RWV
 fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.aelter")"
 echo v9.1.0 > "$W/rwl.version"
-case "$(rw_doctor _doctor_open_update "$W/rwl.aelter")" in *"Ein Update wurde nicht abgeschlossen. Fortsetzen: „$RWDC update“."*) pass RW.doctor-gescheitert-raet-fortsetzen ;; *) fail RW.doctor-gescheitert-raet-fortsetzen "$(rw_doctor _doctor_open_update "$W/rwl.aelter")" ;; esac
+case "$(rw_doctor _doctor_open_update "$W/rwl.aelter")" in *"Ein Update wurde nicht abgeschlossen. Fortsetzen: „$RWDC update“. Gibt es v9.3.0 nicht mehr, warte auf eine neuere Version. Nur wenn das nicht klappt, zurück"*) pass RW.doctor-gescheitert-raet-fortsetzen ;; *) fail RW.doctor-gescheitert-raet-fortsetzen "$(rw_doctor _doctor_open_update "$W/rwl.aelter")" ;; esac
 eq RW.doctor-kein-offenes-update 'fail=0' "$(rw_doctor _doctor_open_update "$W/rwl.fehlt")"
 # Das letzte Update im doctor: Sicherung des offenen Updates mitgeben (die Felder aus dem Auftrag nimmt core.fn_update_report selbst).
 # real-path-test: tests/db/core/test_fn_update_requests.sql (Abschnitt 19: dieselbe Abfrage-Datei gegen die Test-DB)
-rw_dpsql() { local a f=''; for a in "$@"; do [ "$f" = -f ] && [ -r "$a" ] && echo "Hilfe ${a##*/}"; f="$a"; case "$a" in backup=*|can_rb=*|cli_tty=*) echo "$a" ;; esac; done; }
+rw_dpsql() { local a f=''; for a in "$@"; do [ "$f" = -f ] && [ -r "$a" ] && echo "Hilfe ${a##*/}"; f="$a"; case "$a" in backup=*|can_rb=*|cli_tty=*|to=*|stand=*) echo "$a" ;; esac; done; }
 eq RW.doctor-letztes-update "  [WARN] Das letzte Update hat nicht vollständig geklappt:
          cli_tty=$RWDC
          backup=$W/rwl.gpg
          can_rb=
+         to=
+         stand=
          Hilfe update_last_failed.sql
 fail=0" "$(rw_doctor _doctor_last_update "$W/rwl.offen")"
+# Das Ziel des offenen Updates; die installierte Version nur ohne offenes Update (sie sagt dann, ob es laengst gelungen ist).
+eq RW.doctor-letztes-update-ziel 'to=v9.3.0 stand= | to= stand=v9.1.0 ' "$(for m in aelter fehlt; do rw_doctor _doctor_last_update "$W/rwl.$m" | grep -o 'to=.*\|stand=.*' | tr '\n' ' '; [ "$m" = fehlt ] || printf '| '; done)"
 case "$(rw_doctor _doctor_last_update "$W/rwl.ohneprog")" in *'can_rb=false'*) pass RW.doctor-letztes-update-ohne-programm ;; *) fail RW.doctor-letztes-update-ohne-programm "$(rw_doctor _doctor_last_update "$W/rwl.ohneprog")" ;; esac
 rw_dpsql() { :; }; eq RW.doctor-letztes-update-gut 'fail=0' "$(rw_doctor _doctor_last_update "$W/rwl.fehlt")"
 

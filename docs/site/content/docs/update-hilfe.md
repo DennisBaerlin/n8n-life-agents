@@ -62,8 +62,8 @@ Steht in der Nachricht, dass außerdem ein früheres Update noch nicht fertig is
 
 Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Schritt abgebrochen (zum Beispiel, weil n8n nach dem Update nicht wieder gestartet ist). Die Nachricht nennt den Schritt. Dein System läuft, aber vielleicht nicht vollständig.
 
-1. **Erneut versuchen** tippen. Das Update macht dort weiter, wo es stehen geblieben ist, und nutzt dieselbe Sicherung.
-2. Klappt das nicht und nennt die Nachricht den Weg zurück, siehe [Zurück zur vorherigen Version](#rollback). Nennt sie ihn nicht, ist ein Rückweg hier nicht möglich. Geh dann nicht zurück, sonst könntest du viel ältere Daten bekommen. Gib stattdessen `lifeagents doctor` ein: Es zeigt, was noch nicht läuft.
+1. **Erneut versuchen** tippen. Das Update macht dort weiter, wo es stehen geblieben ist, und nutzt dieselbe Sicherung. Gibt es den Knopf nicht mehr, gib `lifeagents update` ein (siehe [So gibst du einen Befehl ein](#befehle)).
+2. Klappt das nicht und nennt die Nachricht den Weg zurück, siehe [Zurück zur vorherigen Version](#rollback). Nennt sie ihn nicht, gibt es hier keinen sicheren Weg zurück. Gib `lifeagents rollback` dann nicht ein, sonst könntest du viel ältere Daten bekommen. Gib stattdessen `lifeagents doctor` ein: Es zeigt, was noch nicht läuft.
 
 ## Unterbrochen {#interrupted}
 
@@ -79,15 +79,17 @@ Antwortet er auch dann nicht, hilft `lifeagents doctor` (siehe [So gibst du eine
 
 Ein früheres Update ist mittendrin abgebrochen. Danach hast du eine andere, ältere Version installiert. Deine Daten sind aber schon zum Teil für die neuere Version umgebaut. Programm und Daten passen deshalb nicht ganz zusammen, und dein Assistent läuft vielleicht nicht vollständig. Die Sicherung von vor dem früheren Update bleibt liegen, bis das geklärt ist.
 
-1. Installiere die Version aus der Nachricht oder eine neuere, sobald es sie gibt. Für eine neuere Version kommt eine Karte im Chat, wenn du Update-Hinweise eingeschaltet hast. Ob es die Version aus der Nachricht wieder gibt, prüfst du mit `lifeagents update` (siehe [So gibst du einen Befehl ein](#befehle)); gibt es sie, installiert der Befehl sie gleich, sonst spielt er nur die jetzige Version noch einmal ein. Mit der neueren Version passt wieder alles zusammen.
-2. Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe [Zurück zur vorherigen Version](#rollback). Alles, was du seit der Sicherung gespeichert hast, geht dabei verloren, auch was nach der Installation der jetzigen Version dazukam. Nennt sie ihn nicht, ist ein Rückweg hier nicht möglich. Geh dann nicht zurück, sondern warte auf die neuere Version aus Schritt 1.
+Steht in der Nachricht, dass der Bot noch nicht richtig antwortet, lies zuerst [Installiert, aber der Bot antwortet nicht](#done-not-ready).
+
+1. Installiere die neuere der beiden Versionen aus der Nachricht oder eine noch neuere, sobald es sie gibt. Für eine noch neuere kommt eine Karte im Chat, außer du hast Update-Hinweise ausgeschaltet. Du kannst auch `lifeagents update` eingeben (siehe [So gibst du einen Befehl ein](#befehle)). Achtung, der Befehl fragt nicht erst: Er installiert sofort die neueste Version, die es gibt. Ist das noch die jetzige, spielt er sie nur noch einmal ein. Mit der neueren Version passt wieder alles zusammen.
+2. Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe [Zurück zur vorherigen Version](#rollback). Alles, was du seit der Sicherung gespeichert hast, geht dabei verloren, auch was nach der Installation der jetzigen Version dazukam. Nennt sie ihn nicht, gibt es hier keinen sicheren Weg zurück. Warte dann auf die neuere Version aus Schritt 1.
 
 ## Der Bot läuft nicht mehr {#bot-down}
 
 Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal (siehe [So gibst du einen Befehl ein](#befehle)):
 
 1. `lifeagents update` ausführen. Das setzt das Update dort fort, wo es stehen geblieben ist.
-2. Klappt das nicht und nennt die Nachricht den Weg zurück, siehe [Zurück zur vorherigen Version](#rollback). Nennt sie ihn nicht, ist ein Rückweg hier nicht möglich. Geh dann nicht zurück, sonst könntest du viel ältere Daten bekommen. Gib stattdessen `lifeagents doctor` ein: Es zeigt, was noch nicht läuft.
+2. Klappt das nicht und nennt die Nachricht den Weg zurück, siehe [Zurück zur vorherigen Version](#rollback). Nennt sie ihn nicht, gibt es hier keinen sicheren Weg zurück. Gib `lifeagents rollback` dann nicht ein, sonst könntest du viel ältere Daten bekommen. Gib stattdessen `lifeagents doctor` ein: Es zeigt, was noch nicht läuft.
 
 ## Der Bot meldet: Hintergrund steht {#hintergrund-steht}
 
@@ -119,7 +121,11 @@ Gib diesen Befehl ein (siehe [So gibst du einen Befehl ein](#befehle)):
 lifeagents rollback
 ```
 
-Der Befehl zeigt dir zuerst, auf welche Version er zurückgeht und von wann die Sicherung ist, und fragt dann nach. **Alles, was seit dieser Sicherung gespeichert wurde, geht verloren** (meist sind das nur die wenigen Minuten des Updates). Hast du ein gescheitertes Update mehrmals versucht, stammt die Sicherung von **vor dem ersten Versuch**: Auch was du seitdem gespeichert hast, ist dann weg. Dasselbe gilt, wenn [ein früheres Update noch offen](#done-open) ist: Dann stammt die Sicherung von vor diesem früheren Update, und eine ältere Version ist hier richtig. Nennt der Befehl sonst eine ältere Version als die, die du vor dem Update hattest, brich ab und setze das Update stattdessen mit `lifeagents update` fort. Sagst du Ja, stellt er die Datenbank aus der Sicherung her und spielt den vorherigen Stand ein. Am Ende meldet sich der Bot im Chat.
+Der Befehl zeigt dir zuerst, auf welche Version er zurückgeht und von wann die Sicherung ist, und fragt dann nach. **Alles, was seit dieser Sicherung gespeichert wurde, geht verloren** (meist sind das nur die wenigen Minuten des Updates). Hast du ein gescheitertes Update mehrmals versucht, stammt die Sicherung von **vor dem ersten Versuch**: Auch was du seitdem gespeichert hast, ist dann weg. Dasselbe gilt, wenn [ein früheres Update noch offen](#done-open) ist: Dann stammt die Sicherung von vor diesem früheren Update, und eine ältere Version ist hier richtig.
+
+Ist kein früheres Update offen, und der Befehl nennt trotzdem eine ältere Version als die, die du vor dem Update hattest? Dann brich ab: Die Sicherung gehört zu einem älteren Update, und du würdest zu viel verlieren. Setze das Update stattdessen mit `lifeagents update` fort.
+
+Sagst du Ja, stellt er die Datenbank aus der Sicherung her und spielt den vorherigen Stand ein. Am Ende meldet sich der Bot im Chat.
 
 Ist das Programm der vorherigen Version nicht mehr da, hält der Befehl an und ändert nichts. Setze das Update dann mit `lifeagents update` fort.
 

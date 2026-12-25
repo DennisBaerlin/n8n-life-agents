@@ -60,7 +60,8 @@ case "$sc" in
   partial) printf '%s\n' "$RELEASE_TAG" > /usr/local/lib/lifeagents/VERSION; result_set changed true
            result_set failed_packages Finanzen; result_set reason_code package; result_set status partial ;;
   held)    result_set missing_keys 'Anthropic (ANTHROPIC_API_KEY)'; result_set changed false; result_set status held ;;
-  fail|fail_ohne) [ "$sc" = fail_ohne ] || result_set backup /tmp/upd_test/vorher.gpg
+  fail|fail_ohne) if [ "$sc" = fail ]; then result_set backup /tmp/upd_test/vorher.gpg   # wie echt: der Merkzettel bleibt offen (Fall 9 raeumt ihn)
+             printf 'FROM_RELEASE=v9.9.8\nFROM_MASTER_IMAGE=%s\n' "$LA_MASTER_IMAGE" > /var/lib/lifeagents/upgrade.pending; fi
            result_set changed true; result_set stage workflows; die "Workflow-Import fehlgeschlagen (Test)" ;;
 esac
 STUB
@@ -207,7 +208,7 @@ if [ "${o%%|*}" = held ] && [ "$(tg_n)" = 2 ] && tg_has 'ANTHROPIC_API_KEY' && t
 else fail run_held "outcome=$o sends=$(tg_n) $(show "$(tg_all)")"; fi
 
 # 9 mittendrin abgebrochen -> failed/workflows/changed + Wiederholen, Rueckweg, kein Problem melden, Detail nicht im Knopf
-installed v9.9.8; reset_db; scenario fail; tg_clear; id="$(request v9.9.10)"; cli --run-requested
+installed v9.9.8; reset_db; scenario fail; tg_clear; id="$(request v9.9.10)"; cli --run-requested; rm -f /var/lib/lifeagents/upgrade.pending
 o="$(outcome "$id")"
 if [ "$o" = 'failed|workflows||true' ] || [ "$o" = 'failed|workflows|unknown|true' ]; then
   # Jede verletzte Bedingung einzeln nennen: show kuerzt die Meldung vor den Schritten ab.

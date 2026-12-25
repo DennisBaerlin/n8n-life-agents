@@ -775,10 +775,10 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     # Naechster Schritt (die DB bestimmt ihn, das Modell formuliert nur): core.fn_get_next_step
     # liefert Schritt, Beispielfrage und ob jetzt ein Vorschlag mit Knopf kommen darf (offer, nur lesend) -> Laufzeit-Flags
     # next_step/offer/next_example am Prompt-Ende. order/plan_order = dieselbe build-time-Quelle wie das Menue
-    # (Get-NextStepOrder). core_ro, onError continue (fail-open: ohne Zeile gilt next_step none, offer no).
+    # (Get-NextStepOrder). Haupt-Credential wie 'Interview pin', onError continue (fail-open: ohne Zeile gilt next_step none, offer no).
     $nNextStep = New-OrchPg 'Next step' @(-720, -480) `
         "SELECT core.fn_get_next_step(`$1::jsonb) AS step;" `
-        $CRED_PG_RO ([ordered]@{
+        $CRED_POSTGRES ([ordered]@{
             chat_id    = "String(`$('Trigger normalize').item.json.message.chat.id)"
             order      = $nextOrderJs
             plan_order = $nextPlanOrderJs
@@ -1395,7 +1395,7 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     $nShowNext = Build-If 'Show next step?' @(2820, -620) "={{ `$('Next step at send').first().json.show === true }}" 'true' 'equals' 'boolean'
     $stNextStep = Build-Sticky 'Doc: Naechster Schritt' @(2380, -1000) -Header 'Ablauf' `
         'Vorschlag mit Knopf (DB bestimmt den Schritt, das Modell formuliert nur)' `
-        ('Next step (nach Onboarding pin, core_ro) liest core.fn_get_next_step: Schritt (offener Einrichtungs-Abschnitt laut Menü-Reihenfolge, für Mitglieder nur per_user-Abschnitte ihrer Rolle (for_roles), dann für den Owner der erste offene Plan, sonst none/wait), Beispielfrage und offer (darf jetzt ein Vorschlag mit Knopf kommen). Die Flags next_step/offer/next_example stehen am Ende des Router-Prompts (Regel 8). ' +
+        ('Next step (nach Onboarding pin, Haupt-Credential) liest core.fn_get_next_step: Schritt (offener Einrichtungs-Abschnitt laut Menü-Reihenfolge, für Mitglieder nur per_user-Abschnitte ihrer Rolle (for_roles), dann für den Owner der erste offene Plan, sonst none/wait), Beispielfrage und offer (darf jetzt ein Vorschlag mit Knopf kommen). Die Flags next_step/offer/next_example stehen am Ende des Router-Prompts (Regel 8). ' +
          'Bei Gruß, Lebenszeichen und und-jetzt antwortet der Router mit einem Satz und der letzten Zeile NEXT_STEP. Relay compose entfernt die Zeile vor jedem Parsen (auch aus Spezialisten-Teilen) und setzt next_marker nur für die letzte Zeile einer Quelle mit Marker-Recht (Router ohne Werkzeug, Hilfe-Agent). Jede andere Sende-Kette entfernt die Zeile in New-TelegramRelayChain. ' +
          'Next step marker? -> Next step at send liest den Schritt neu (hat der Lauf selbst einen Abschnitt geschlossen, kam schon die Fortschritts-Karte mit Weiter-Knopf -> anderer callback = kein zweiter Knopf) und zählt den Vorschlag über core.fn_claim_next_step_offer (1x je Tag bei Gruß/Lebenszeichen, 3x je Schritt und Lage, Werte in core.config next_step.*). Show next step? -> Send with next step (ein Knopf, HTML-Plain); jedes Nein und der Fehler-Ausgang -> normale Relay-Kette ohne Knopf. ' +
          'Bewusst hingenommen: meldet der Knopf-Send einen Fehler, obwohl Telegram die Nachricht zugestellt hat, kommt der Text doppelt; zwei fast gleichzeitige Grüße -> der zweite Satz ohne Knopf. Ein Tipp auf einen Vorschlags-Knopf (Suffix :next) läuft über Next step tap (core.fn_check_next_step_tap): veraltet -> Toast + Übersicht statt einen erledigten Abschnitt neu zu starten.') 380 640

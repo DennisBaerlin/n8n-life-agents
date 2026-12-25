@@ -1,7 +1,7 @@
 -- ============================================================
 -- core.fn_advisor_plan_status(p_chat_id) — Plan-Zustand je Berater-Domaene fuer den Onboarding-Plan-Schritt
 --   Die eine Adresse fuer "welcher Plan-Schritt, in welchem Zustand, darf ich, reichen die Daten": gelesen vom
---   Menue-Sub core.sub_send_onboarding_menu (Fertig-Karte, Bereichsansicht, Uebersicht; unter core_ro) und von
+--   Menue-Sub core.sub_send_onboarding_menu (Fertig-Karte, Bereichsansicht, Uebersicht; Haupt-Credential) und von
 --   core.fn_handle_plan_cb (Knopf plan:<domain>). Bewusst nicht in core.fn_onboarding_overview: deren weitere Aufrufer
 --   (fn_onboarding_progress_event, fn_onboarding_nudges_due) brauchen nur die Abschnitte und sollen weder die Paket-
 --   fns bezahlen noch an ihnen scheitern.
@@ -31,9 +31,9 @@
 --   ("nie RAISE") duerfen an einem Paket-Fehler nicht brechen; die Paket-fn ist dann im eigenen db_test rot.
 --   Rueckgabe jsonb-Array [{domain, package, state, open, part, parts_total, handoffs_open, handoffs_deferred, ready, missing, per_user, can_write}] ORDER BY domain.
 --   SECURITY DEFINER (owned by der DDL-Cred): liest agent.advisor_plans (RLS), core.* und ruft die Paket-fns; EXECUTE
---   nur core_ro (Menue-Read, Grant in util_create_core_ro.sql) + die Host-Cred (Knopf-Handler). STABLE, search_path
+--   nur die Host-Cred (Menue, Knopf-Handler), nie core_ro (util_create_core_ro.sql). STABLE, search_path
 --   gepinnt, Body schema-qualifiziert. LANGUAGE plpgsql: ruft alphabetisch spaetere R__-fns -> late-bound.
---   Tests: tests/db/core/test_fn_advisor_plan_status.sql, tests/db/cross/test_role_permissions.sql (core_ro)
+--   Tests: tests/db/core/test_fn_advisor_plan_status.sql, tests/db/core/test_core_ro_deny_acl.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_advisor_plan_status(p_chat_id text)
 RETURNS jsonb
@@ -135,4 +135,4 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION core.fn_advisor_plan_status(text) FROM public;
--- EXECUTE fuer core_ro (Menue-Read) erteilt packages/core/db/util/util_create_core_ro.sql (am Rollen-Ort, nach dieser R__).
+-- core_ro bleibt gesperrt (REVOKE in packages/core/db/util/util_create_core_ro.sql): der Plan-Stand einer Person haengt an der chat_id.

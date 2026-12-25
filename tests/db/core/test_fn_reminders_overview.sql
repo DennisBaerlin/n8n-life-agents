@@ -3,7 +3,7 @@
 --   je Registry-Reminder {key, package, scope, mandatory, active, enabled, schedule} aus Sicht des Betrachters:
 --   Owner sieht Haushalts- + Person-Reminder (enabled = Notschalter bzw. seine eigene Einstellung), ein Mitglied
 --   nur die Person-Reminder (Haushalt schaltet der Owner). active = Paket aktiv. schedule = core.config schedule.<key>.
---   Unaufgeloester Betrachter -> leere Liste. Lesbar unter core_ro (der Menue-Sub liest unter core_ro).
+--   Unaufgeloester Betrachter -> leere Liste. core_ro ist gesperrt (test_core_ro_deny_acl.sql).
 BEGIN;
 
 DO $$
@@ -32,32 +32,30 @@ BEGIN
   ON CONFLICT (category, key) DO UPDATE SET value = EXCLUDED.value;
   INSERT INTO agent.reminder_prefs (person_id, cron_key, enabled) VALUES ('__ro_owner__', 'zz_ro_person', true);
 
-  SET LOCAL ROLE core_ro;
   -- Owner: alle vier, enabled je Ebene
   r := core.fn_reminders_overview('7501');
-  IF r->>'viewer_role' <> 'owner' THEN RESET ROLE; RAISE EXCEPTION 'FAIL [Owner-Rolle]: %', r; END IF;
+  IF r->>'viewer_role' <> 'owner' THEN RAISE EXCEPTION 'FAIL [Owner-Rolle]: %', r; END IF;
   SELECT x INTO e FROM jsonb_array_elements(r->'reminders') x WHERE x->>'key' = 'zz_ro_house';
   IF (e->>'enabled')::boolean IS NOT FALSE OR e->>'schedule' <> '5 10 3,17 * *' OR (e->>'active')::boolean IS NOT TRUE THEN
-    RESET ROLE; RAISE EXCEPTION 'FAIL [Owner Haushalt aus + Zeitplan]: %', e; END IF;
+    RAISE EXCEPTION 'FAIL [Owner Haushalt aus + Zeitplan]: %', e; END IF;
   SELECT x INTO e FROM jsonb_array_elements(r->'reminders') x WHERE x->>'key' = 'zz_ro_person';
-  IF (e->>'enabled')::boolean IS NOT TRUE THEN RESET ROLE; RAISE EXCEPTION 'FAIL [Owner Person-Reminder eigene Einstellung an]: %', e; END IF;
+  IF (e->>'enabled')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [Owner Person-Reminder eigene Einstellung an]: %', e; END IF;
   SELECT x INTO e FROM jsonb_array_elements(r->'reminders') x WHERE x->>'key' = 'zz_ro_must';
-  IF (e->>'mandatory')::boolean IS NOT TRUE THEN RESET ROLE; RAISE EXCEPTION 'FAIL [Pflicht-Flag]: %', e; END IF;
+  IF (e->>'mandatory')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [Pflicht-Flag]: %', e; END IF;
   SELECT x INTO e FROM jsonb_array_elements(r->'reminders') x WHERE x->>'key' = 'zz_ro_gone';
-  IF (e->>'active')::boolean IS NOT FALSE THEN RESET ROLE; RAISE EXCEPTION 'FAIL [Paket nicht aktiv -> active false]: %', e; END IF;
+  IF (e->>'active')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [Paket nicht aktiv -> active false]: %', e; END IF;
 
   -- Mitglied: nur Person-Reminder, Default aus
   r := core.fn_reminders_overview('7502');
   IF EXISTS (SELECT 1 FROM jsonb_array_elements(r->'reminders') x WHERE x->>'scope' <> 'person' AND x->>'key' LIKE 'zz_ro_%') THEN
-    RESET ROLE; RAISE EXCEPTION 'FAIL [Mitglied sieht nur Person-Reminder]: %', r; END IF;
+    RAISE EXCEPTION 'FAIL [Mitglied sieht nur Person-Reminder]: %', r; END IF;
   SELECT x INTO e FROM jsonb_array_elements(r->'reminders') x WHERE x->>'key' = 'zz_ro_person';
-  IF (e->>'enabled')::boolean IS NOT FALSE THEN RESET ROLE; RAISE EXCEPTION 'FAIL [Mitglied Default aus]: %', e; END IF;
+  IF (e->>'enabled')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [Mitglied Default aus]: %', e; END IF;
 
   -- Unbekannt: leer
   r := core.fn_reminders_overview('999999');
-  IF jsonb_array_length(r->'reminders') <> 0 THEN RESET ROLE; RAISE EXCEPTION 'FAIL [unbekannt -> leer]: %', r; END IF;
-  RESET ROLE;
-  RAISE NOTICE 'PASS test_fn_reminders_overview (Owner/Mitglied/Pflicht/inaktiv, unter core_ro)';
+  IF jsonb_array_length(r->'reminders') <> 0 THEN RAISE EXCEPTION 'FAIL [unbekannt -> leer]: %', r; END IF;
+  RAISE NOTICE 'PASS test_fn_reminders_overview (Owner/Mitglied/Pflicht/inaktiv)';
 END $$;
 
 DO $$

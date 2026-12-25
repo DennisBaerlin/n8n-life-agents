@@ -164,26 +164,22 @@ DO $$ BEGIN
     END IF;
 END $$;
 
--- EXECUTE auf das DB-getriebene Menue-Lesefenster
--- core.fn_onboarding_overview(text) fuer core_ro (V016 droppt die no-arg-Form). core.sub_send_onboarding_menu (laeuft unter
--- __CRED_POSTGRES_CORE_RO__) liest damit den kompletten Menue-Zustand (Core-Haushalt + alle aktiven
--- Pakete) ueber eine fn — kein build-time-Sektions-Read, kein Paket-Literal (core_literal #5).
--- Grant lebt hier am Rollen-Ort (nicht in der fn-R__: die re-REVOKEt PUBLIC bei jedem Apply und wuerde
--- diesen Grant nicht erfassen). Keine Paket-Rollen (nur der Core-Host-Menue-Sub konsumiert die fn).
--- Guarded auf fn-Existenz (idempotenter Backstop; Apply-Order Baseline->V->R->util garantiert sie).
-DO $$ BEGIN
-    IF to_regprocedure('core.fn_onboarding_overview(text)') IS NOT NULL THEN
-        GRANT EXECUTE ON FUNCTION core.fn_onboarding_overview(text) TO core_ro;   -- Grant muss auf die aktuelle Arity zeigen
-    END IF;
+-- Menue-Fenster je Person: Sie zeigen, was eine einzelne Person betrifft (Stand auch des persoenlichen Karriereplans, naechster
+-- Schritt, Einrichtung, eingeschaltete Erinnerungen samt Pause) und haengen an der uebergebenen chat_id; im Frei-SQL-Pfad waehlt das
+-- Modell sie selbst. Darum kein EXECUTE fuer core_ro (core_ro_eval erbt); Menues, Vermittler und Hilfe lesen mit der Haupt-Credential.
+-- Ausdruecklicher REVOKE: Bestands-Installationen tragen die frueheren Grants. Gegenprobe: test_core_ro_deny_acl.sql.
+DO $$
+DECLARE v_f text;
+BEGIN
+    FOREACH v_f IN ARRAY ARRAY['core.fn_onboarding_overview(text)', 'core.fn_advisor_plan_status(text)', 'core.fn_get_next_step(jsonb)',
+                               'core.fn_reminders_overview(text)'] LOOP
+        IF to_regprocedure(v_f) IS NOT NULL THEN
+            EXECUTE format('REVOKE ALL ON FUNCTION %s FROM core_ro', to_regprocedure(v_f));
+        END IF;
+    END LOOP;
 END $$;
 
--- Onboarding-Plan-Schritt: derselbe Menue-Sub liest den Plan-Zustand je Berater-Domaene ueber das
--- DEFINER-Fenster core.fn_advisor_plan_status(text) (eigene fn, nicht in der Overview: deren Cron-/Karten-Aufrufer
--- brauchen nur die Abschnitte). Grant am Rollen-Ort (die R__ re-REVOKEt PUBLIC). Keine Paket-Rollen.
 DO $$ BEGIN
-    IF to_regprocedure('core.fn_advisor_plan_status(text)') IS NOT NULL THEN
-        GRANT EXECUTE ON FUNCTION core.fn_advisor_plan_status(text) TO core_ro;
-    END IF;
     -- Stand des Plan-Gespraechs ("fortsetzen, Teil 4 von 9", "noch 2 Eintraege") fuer Menue und Erinnerungstexte (DEFINER-Fenster,
     -- Personen-Regel und Frei-SQL-Schutz in der fn; nur Zaehlwerte, keine Plan-Texte).
     IF to_regprocedure('core.fn_advisor_progress(jsonb)') IS NOT NULL THEN
@@ -191,26 +187,15 @@ DO $$ BEGIN
     END IF;
 END $$;
 
--- Naechster Schritt: Orchestrator, Guide und Menue lesen den einen naechsten Schritt bzw. die
--- Beispielfrage unter core_ro ueber die DEFINER-Fenster. Grant am Rollen-Ort (die R__ re-REVOKEn PUBLIC). Keine Paket-Rollen.
+-- Beispielfrage (fester Katalog-Text, keine Personen-Daten) ueber das DEFINER-Fenster. Grant am Rollen-Ort (die R__ re-REVOKEt
+-- PUBLIC). Keine Paket-Rollen.
 DO $$ BEGIN
-    IF to_regprocedure('core.fn_get_next_step(jsonb)') IS NOT NULL THEN
-        GRANT EXECUTE ON FUNCTION core.fn_get_next_step(jsonb) TO core_ro;
-    END IF;
     IF to_regprocedure('core.fn_get_next_step_example(text,jsonb)') IS NOT NULL THEN
         GRANT EXECUTE ON FUNCTION core.fn_get_next_step_example(text, jsonb) TO core_ro;
     END IF;
     -- Kinder-Sicht: Hilfe-Agent (Knotenwahl) und Monitor-Eingang fragen die eine Regel unter core_ro.
     IF to_regprocedure('core.fn_sender_sees_household(text)') IS NOT NULL THEN
         GRANT EXECUTE ON FUNCTION core.fn_sender_sees_household(text) TO core_ro;
-    END IF;
-END $$;
-
--- Roter Faden: das /reminders-Menue (core.sub_send_reminders_menu, unter __CRED_POSTGRES_CORE_RO__) liest sein
--- Datenmodell ueber das DEFINER-Fenster core.fn_reminders_overview(text). Grant am Rollen-Ort (die R__ re-REVOKEt PUBLIC).
-DO $$ BEGIN
-    IF to_regprocedure('core.fn_reminders_overview(text)') IS NOT NULL THEN
-        GRANT EXECUTE ON FUNCTION core.fn_reminders_overview(text) TO core_ro;
     END IF;
 END $$;
 

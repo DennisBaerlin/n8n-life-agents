@@ -579,7 +579,7 @@ BEGIN
   RAISE NOTICE 'PASS [17] Chat-Pfad [Slug von der fn, Merge per Name, anderes Geburtsdatum/mehrdeutig/unbekannt/unvollstaendig abgelehnt, as_of-Stempel, relative Daten]';
 END $$;
 
--- ---------- TEST 18 (Chat-Pfad): die Hauptperson bleibt Hauptperson ----------
+-- ---------- TEST 18 (Chat-Pfad): die Hauptperson bleibt Hauptperson, Telegram-Nummern aendert der Chat nie ----------
 -- family traegt hier erika (Owner 111) und lena (Partner 222); otto kommt als zweite Hauptperson per CLI-Weg dazu.
 DO $$
 DECLARE
@@ -618,6 +618,48 @@ BEGIN
   r := agent.fn_set_context_facts('{"context_name":"family","facts":{"persons":[{"person_id":"otto","role":"owner"}]}}');
   IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL Hauptperson [CLI-Weg gesperrt: %]', r; END IF;
   RAISE NOTICE 'PASS Hauptperson [im Chat fest, andere Aenderungen und CLI frei]';
+
+  -- Telegram-Nummer: gebunden wird nur per Einladung, geloest nur per Befehlszeile (lifeagents household unlink)
+  PERFORM agent.fn_set_context_facts('{"context_name":"family","facts":{"persons":[
+    {"person_id":"tom","first_name":"Tom","last_name":"Mustermann","birth_date":"2012-04-04","role":"child"}]}}');
+  PERFORM agent.fn_block_knocker('{"telegram_user_id":"444"}');
+  FOR v_case IN SELECT * FROM (VALUES
+      ('Nummer setzen',                    '{"person_id":"tom","telegram_user_id":555}'),
+      ('Nummer als Text setzen',           '{"person_id":"tom","telegram_user_id":"555"}'),
+      ('gesperrte Nummer setzen',          '{"person_id":"tom","telegram_user_id":444}'),
+      ('Nummer per Name setzen',           '{"first_name":"Tom","last_name":"Mustermann","telegram_user_id":555}'),
+      ('Nummer ueberschreiben',            '{"person_id":"lena","telegram_user_id":555}'),
+      ('Nummer leeren',                    '{"person_id":"lena","telegram_user_id":null}'),
+      ('Nummer der anderen Hauptperson',   '{"person_id":"otto","telegram_user_id":555}'),
+      ('neue Person mit Nummer',           '{"first_name":"Neu","last_name":"Beispiel","birth_date":"1990-01-01","role":"partner","telegram_user_id":555}')
+    ) AS t(name, person) LOOP
+    r := agent.fn_set_context_facts(jsonb_build_object('context_name','family','chat_id','111',
+           'facts', jsonb_build_object('persons', jsonb_build_array(v_case.person::jsonb))));
+    IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'reason' NOT LIKE '%invitation%' OR r->>'reason' NOT LIKE '%household unlink%' THEN
+      RAISE EXCEPTION 'FAIL Telegram-Nummer [% im Chat: Ablehnung mit Weg erwartet, got %]', v_case.name, r; END IF;
+  END LOOP;
+  IF agent.fn_resolve_sender(222)->>'person_id' IS DISTINCT FROM 'lena' OR agent.fn_resolve_sender(333)->>'person_id' IS DISTINCT FROM 'otto'
+     OR (agent.fn_resolve_sender(444)->>'found')::boolean OR (agent.fn_resolve_sender(555)->>'found')::boolean THEN
+    RAISE EXCEPTION 'FAIL Telegram-Nummer [Verknuepfung trotz Ablehnung geaendert]'; END IF;
+  -- unveraendert mitgeschickt (auch als Text, auch leer bei einer Person ohne Nummer) ist kein Fehler
+  FOR v_case IN SELECT * FROM (VALUES
+      ('gleiche Nummer',                   '{"person_id":"lena","telegram_user_id":222,"language":"en"}'),
+      ('gleiche Nummer als Text',          '{"person_id":"lena","telegram_user_id":"222"}'),
+      ('leer bei Person ohne Nummer',      '{"person_id":"tom","telegram_user_id":null}')
+    ) AS t(name, person) LOOP
+    r := agent.fn_set_context_facts(jsonb_build_object('context_name','family','chat_id','111',
+           'facts', jsonb_build_object('persons', jsonb_build_array(v_case.person::jsonb))));
+    IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL Telegram-Nummer [% abgelehnt: %]', v_case.name, r; END IF;
+  END LOOP;
+  -- Befehlszeile, Einrichtung und Verbinden (ohne chat_id) bleiben frei
+  r := agent.fn_unlink_member_identity('{"person_id":"lena"}');
+  IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL Telegram-Nummer [unlink: %]', r; END IF;
+  r := agent.fn_merge_member_identity('lena', 666, 'partner');
+  IF NOT (r->>'ok')::boolean OR agent.fn_resolve_sender(666)->>'person_id' IS DISTINCT FROM 'lena' THEN
+    RAISE EXCEPTION 'FAIL Telegram-Nummer [Verbinden: %]', r; END IF;
+  r := agent.fn_set_context_facts('{"context_name":"family","facts":{"persons":[{"person_id":"lena","telegram_user_id":222}]}}');
+  IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'FAIL Telegram-Nummer [CLI-Weg gesperrt: %]', r; END IF;
+  RAISE NOTICE 'PASS Telegram-Nummer [im Chat fest bei jeder Person, unveraendert erlaubt, Einladung/Befehlszeile frei]';
 END $$;
 
 -- ---------- TEST 15: die entfernten fns existieren nicht mehr ----------

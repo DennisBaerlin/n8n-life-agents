@@ -307,7 +307,7 @@
 <p>Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Schritt abgebrochen (zum Beispiel, weil n8n nach dem Update nicht wieder gestartet ist). Die Nachricht nennt den Schritt. Dein System läuft, aber vielleicht nicht vollständig.</p>
 <ol>
 <li><strong>Erneut versuchen</strong> tippen. Das Update macht dort weiter, wo es stehen geblieben ist, und nutzt dieselbe Sicherung.</li>
-<li>Klappt das nicht, kannst du zur vorherigen Version zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>.</li>
+<li>Klappt das nicht und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>. Nennt sie ihn nicht, gibt es zu diesem Update keine Sicherung; geh dann nicht zurück.</li>
 </ol>
 <h2 id="interrupted">Unterbrochen</h2>
 <p>Das Update wurde mittendrin unterbrochen, zum Beispiel weil der Server neu gestartet ist. Der Bot merkt das beim nächsten Start und meldet sich. Weiter geht es wie bei <a href="#midway">Mittendrin abgebrochen</a>.</p>
@@ -318,7 +318,7 @@
 <p>Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal (siehe <a href="#befehle">So gibst du einen Befehl ein</a>):</p>
 <ol>
 <li><code>lifeagents update</code> ausführen. Das setzt das Update dort fort, wo es stehen geblieben ist.</li>
-<li>Klappt das nicht: <a href="#rollback">Zurück zur vorherigen Version</a>.</li>
+<li>Klappt das nicht und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>. Nennt sie ihn nicht, gibt es zu diesem Update keine Sicherung; geh dann nicht zurück.</li>
 </ol>
 <h2 id="hintergrund-steht">Der Bot meldet: Hintergrund steht</h2>
 <p>Diese Meldung kommt nicht nach einem Update, sondern von selbst. Der Bot hat einen <strong>Hintergrund-Teil</strong>: Er nimmt Updates aus dem Chat entgegen, schaut nach neuen Versionen und macht die tägliche Sicherung. Dabei beobachtet er sich selbst und meldet sich, wenn einer dieser Teile zu lange nichts von sich hören lässt. Schreiben kannst du ihm in dieser Zeit meist trotzdem; es fehlen nur Updates aus dem Chat, Update-Hinweise und die frische Sicherung. Deine Daten sind nicht weg, aber die letzte Kopie wird älter.</p>

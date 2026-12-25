@@ -4,7 +4,7 @@
 # Textdatei: ihr Inhalt sagt, welches Release sie zuletzt umgebaut hat), gpg und die uebrigen Schritte.
 # Jeder Fall vergleicht "<Programm>|<VERSION>|<Daten>|<Zahl der Sicherungen>".
 # real-path-test: .github/workflows/genericity.yml (Schritt "Version jump, abort 3": echte Abbilder, Wechsel, Sicherung)
-# shellcheck shell=bash disable=SC2016,SC2034,SC2329  # Texte der Kind-Skripte stehen in einfachen Quotes; Variablen liest der Lib-Code
+# shellcheck shell=bash disable=SC1111,SC2016,SC2034,SC2329  # Texte der Kind-Skripte stehen in einfachen Quotes; Variablen liest der Lib-Code
 R0=v9.0.0 R1=v9.1.0 R2=v9.2.0 R3=v9.3.0
 RWT="$W/rwtree"; mkdir -p "$RWT/provisioning" "$W/rwbin"
 for f in lib templates compose keys; do [ -e "$ROOT/provisioning/$f" ] && ln -s "$ROOT/provisioning/$f" "$RWT/provisioning/$f"; done
@@ -215,6 +215,7 @@ rw_lauf $R2 vorpruefung; eq RW.mit-merkzettel-changed-true true "$(rw_erg change
 
 rw_db() { eq "$1" "db false $R2|$R1|Daten $R1|0 nein" "$(rw_erg reason_code) $(rw_erg changed) $(rw_stand) $(rw_merkzettel)"; }
 rw_neu pg_aus; echo aus > "$RW/pg"; rw_update $R2 r2; rw_db RW.postgres-aus
+rw_sagt RW.postgres-aus-befehle 'Prüfen: „docker exec -it lifeagents-master lifeagents doctor“. Danach erneut starten: „docker exec -it lifeagents-master lifeagents update“.'
 rw_neu pg_err; export RW_PG=fehler; rw_update $R2 r2; rw_db RW.abfrage-scheitert
 rw_neu pg_leer; export RW_PG=leer; rw_update $R2 r2; unset RW_PG
 eq RW.keine-datenbank "ok $R2|$R2|Daten $R2|0" "$(rw_erg status) $(rw_stand)"
@@ -304,16 +305,20 @@ eq RW.bericht-ohne-offenes-update '' "$(rw_bericht "$W/rwl.fehlt")"
 # shellcheck source=/dev/null
 rw_doctor() ( UPGRADE_MARKER="$2"; . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1; _fail=0; LA_PROJECT=la-x; pg_su_psql() { rw_dpsql "$@"; }; "$1"; echo "fail=$_fail" )
 RWDC='docker exec -it la-x-master lifeagents'
-eq RW.doctor-offen "  [FAIL] Ein Update wurde nicht abgeschlossen. Fortsetzen: $RWDC update. Nur wenn das nicht klappt, zurück auf den Stand davor: $RWDC rollback (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).
+eq RW.doctor-offen "  [FAIL] Ein Update wurde nicht abgeschlossen. Fortsetzen: „$RWDC update“. Nur wenn das nicht klappt, zurück auf den Stand davor: „$RWDC rollback“ (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).
 fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.offen")"
-eq RW.doctor-offen-ohne-sicherung "  [FAIL] Ein Update wurde nicht abgeschlossen. Fortsetzen: $RWDC update.
+eq RW.doctor-offen-ohne-sicherung "  [FAIL] Ein Update wurde nicht abgeschlossen. Fortsetzen: „$RWDC update“.
 fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.ohne")"
 eq RW.doctor-kein-offenes-update 'fail=0' "$(rw_doctor _doctor_open_update "$W/rwl.fehlt")"
 # Das letzte Update im doctor: Sicherung des offenen Updates mitgeben (die Felder aus dem Auftrag nimmt core.fn_update_report selbst).
-# real-path-test: tests/db/core/test_fn_update_requests.sql (Abschnitt 18)
-rw_dpsql() { case "$*" in *fn_update_report*) printf '%s' "$*" > "$W/rwd.sql"; echo Hilfe ;; *) echo 7 ;; esac; }
-rw_doctor _doctor_last_update "$W/rwl.offen" >/dev/null
-if grep -qF "'backup', '$W/rwl.gpg'" "$W/rwd.sql"; then pass RW.doctor-letztes-update-sicherung; else fail RW.doctor-letztes-update-sicherung "$(cat "$W/rwd.sql")"; fi
+# real-path-test: tests/db/core/test_fn_update_requests.sql (Abschnitt 19: dieselbe Abfrage-Datei gegen die Test-DB)
+rw_dpsql() { local a f=''; for a in "$@"; do [ "$f" = -f ] && [ -r "$a" ] && echo "Hilfe ${a##*/}"; f="$a"; case "$a" in backup=*|cli_tty=*) echo "$a" ;; esac; done; }
+eq RW.doctor-letztes-update "  [WARN] Das letzte Update hat nicht vollständig geklappt:
+         cli_tty=$RWDC
+         backup=$W/rwl.gpg
+         Hilfe update_last_failed.sql
+fail=0" "$(rw_doctor _doctor_last_update "$W/rwl.offen")"
+rw_dpsql() { :; }; eq RW.doctor-letztes-update-gut 'fail=0' "$(rw_doctor _doctor_last_update "$W/rwl.fehlt")"
 
 # Meldungen: "dieser Versuch" statt "nichts geaendert" (ein frueheres Update kann offen sein), Befehle samt docker-Aufruf.
 rw_major() ( LA_PROJECT=la-x; PG_VERSION=17; svc_is_active() { :; }; pg_su_exec() { echo 16; }; die_because() { echo "$2"; exit 1; }; upgrade_detect )

@@ -128,9 +128,13 @@ BEGIN
     v_params := v_params || jsonb_build_object('from_note',
         CASE WHEN core.fn_version_base(v_r.from_version) IS NOT NULL
              THEN core.fn_ui_text('core.update.from_note', v_lang, v_params) ELSE '' END);
-    -- wartet auf eine Angabe: "laeuft weiter wie bisher" nur, wenn kein frueheres Update offen ist (changed=true)
-    v_params := v_params || jsonb_build_object('running', core.fn_ui_text(
-        CASE WHEN v_r.changed IS TRUE THEN 'core.update.held.open' ELSE 'core.update.held.running' END, v_lang, v_params));
+    -- running (held, security): "laeuft weiter wie bisher" nur, wenn kein frueheres Update offen ist (changed=true)
+    -- backup_note (midway, interrupted, bot_down): wo die Sicherung liegt, oder dass es keine gibt
+    v_params := v_params || jsonb_build_object(
+        'running', core.fn_ui_text(
+            CASE WHEN v_r.changed IS TRUE THEN 'core.update.held.open' ELSE 'core.update.held.running' END, v_lang, v_params),
+        'backup_note', core.fn_ui_text(
+            CASE WHEN COALESCE(p->>'backup', '') <> '' THEN 'core.update.backup_note' ELSE 'core.update.no_backup' END, v_lang, v_params));
 
     IF p->>'phase' = 'progress_plan' THEN
         v_filled := core.fn_ui_text('core.update.bar.filled', v_lang);
@@ -203,9 +207,8 @@ BEGIN
                AND core.fn_update_retry_allowed(v_r.tag);
 
     v_todo := CASE v_class
-        WHEN 'unchanged'   THEN CASE WHEN v_r.reason_code = 'disk' THEN ARRAY['core.update.todo.disk_docker'] ELSE '{}'::text[] END
-                                || CASE WHEN v_r.reason_code IN ('master_image', 'pg_major') THEN 'core.update.todo.no_retry'
-                                        WHEN v_retry THEN 'core.update.todo.retry' ELSE 'core.update.todo.later' END::text
+        WHEN 'unchanged'   THEN ARRAY[CASE WHEN v_r.reason_code IN ('master_image', 'pg_major') THEN 'core.update.todo.no_retry'
+                                           WHEN v_retry THEN 'core.update.todo.retry' ELSE 'core.update.todo.later' END]
         WHEN 'security'    THEN ARRAY['core.update.todo.security']
         WHEN 'held'        THEN ARRAY['core.update.todo.held']
         WHEN 'partial'     THEN CASE WHEN v_retry THEN ARRAY['core.update.todo.retry'] ELSE '{}'::text[] END
@@ -215,6 +218,9 @@ BEGIN
         WHEN 'bot_down'    THEN ARRAY['core.update.todo.terminal_update']
         ELSE '{}'::text[]
     END;
+    IF v_r.reason_code = 'disk' AND v_class IN ('unchanged', 'midway', 'bot_down') THEN
+        v_todo := 'core.update.todo.disk_docker'::text || v_todo;   -- ohne Platz scheitert jeder weitere Versuch
+    END IF;
     IF v_class IN ('midway', 'interrupted', 'bot_down') AND v_can_rb THEN
         v_todo := v_todo || 'core.update.todo.rollback'::text;
     END IF;

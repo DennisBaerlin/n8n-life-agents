@@ -344,30 +344,19 @@ _doctor_open_update() {
   local _backup _cli
   _backup="$(upgrade_open_backup)" || return 0
   _cli="$(rt_master_cli_hint tty)"
-  _red "Ein Update wurde nicht abgeschlossen. Fortsetzen: ${_cli} update.${_backup:+ Nur wenn das nicht klappt, zurück auf den Stand davor: ${_cli} rollback (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).}"
+  # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+  _red "Ein Update wurde nicht abgeschlossen. Fortsetzen: „${_cli} update“.${_backup:+ Nur wenn das nicht klappt, zurück auf den Stand davor: „${_cli} rollback“ (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).}"
 }
 
-# _doctor_last_update — das letzte Update der letzten 7 Tage ist gescheitert -> dieselbe Hilfe wie im Chat (core.fn_update_report, das
-#   fehlende Angabe, Sicherung und Protokoll selbst aus dem Auftrag liest; die Sicherung eines offenen Updates geht vor).
+# _doctor_last_update — das letzte Update der letzten 7 Tage ist gescheitert -> dieselbe Hilfe wie im Chat (lib/update_last_failed.sql;
+#   die Sicherung eines offenen Updates geht vor der aus dem Auftrag).
 _doctor_last_update() {
-  local _lastfail _help _cli _clit _backup
-  _lastfail="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
-    "SELECT id FROM (SELECT id, outcome FROM core.update_requests WHERE finished_at > now() - interval '7 days'
-                      ORDER BY finished_at DESC, id DESC LIMIT 1) l
-      WHERE outcome IN ('partial','held','failed','interrupted')" 2>/dev/null || true)"
-  if [ -n "$_lastfail" ]; then
-    # Befehle wie im Chat (rt_master_cli_hint); sie stehen im SQL-Text, darum nur mit unverdaechtigen Zeichen, sonst Rueckfall der fn.
-    _cli="$(rt_master_cli_hint)"; _clit="$(rt_master_cli_hint tty)"
-    case "${_cli}${_clit}" in *[!A-Za-z0-9\ _.-]*) _cli=''; _clit='' ;; esac
-    _backup="$(upgrade_open_backup || true)"; case "$_backup" in *[!A-Za-z0-9/_.-]*) _backup='' ;; esac
-    _help="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
-      "SELECT core.fn_update_report(jsonb_build_object('request_id', ${_lastfail}::bigint, 'phase', 'result', 'bot_up', true,
-                                                       'cli', '${_cli}', 'cli_tty', '${_clit}', 'terminal', true)
-                                    || CASE WHEN '${_backup}' <> '' THEN jsonb_build_object('backup', '${_backup}') ELSE '{}' END)->>'text'" 2>/dev/null || true)"
-    _warn "Das letzte Update hat nicht vollständig geklappt:"
-    printf '%s\n' "$_help" | sed 's/^/         /'
-  fi
-  return 0
+  local _help
+  _help="$(pg_su_psql -X -tA -v ON_ERROR_STOP=1 -d "$N8N_DB_NAME" -v "cli=$(rt_master_cli_hint)" -v "cli_tty=$(rt_master_cli_hint tty)" \
+             -v "backup=$(upgrade_open_backup || true)" -f "$SCRIPT_DIR/lib/update_last_failed.sql" 2>/dev/null || true)"
+  [ -n "$_help" ] || return 0
+  _warn "Das letzte Update hat nicht vollständig geklappt:"
+  printf '%s\n' "$_help" | sed 's/^/         /'
 }
 
 main() {

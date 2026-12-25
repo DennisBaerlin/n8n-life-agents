@@ -1,3 +1,4 @@
+# shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
 # upgrade_guard.sh — Schutz fuer Versionswechsel auf Bestands-Instanzen (n8n-/PostgreSQL-Image, Release).
 # Gesourct von provision.sh (kein Shebang, kein `set -e` — erbt den Error-Mode des Top-Skripts).
 #
@@ -96,7 +97,7 @@ _upg_db_exists() {
   if ! svc_is_active postgresql \
      || ! out="$(pg_su_psql -X -tAc "SELECT 1 FROM pg_database WHERE datname='${N8N_DB_NAME}'" 2>/dev/null)"; then
     [ ! -e "$(lifeagents_version_marker)" ] \
-      || die_because db "Die Datenbank ist nicht erreichbar, also ist keine Sicherung möglich — Update abgebrochen, es wurde nichts geändert. Prüfen: $(rt_master_cli_hint tty) doctor. Danach erneut starten: $(rt_master_cli_hint tty) update"
+      || die_because db "Die Datenbank ist nicht erreichbar, also ist keine Sicherung möglich — Update abgebrochen, es wurde nichts geändert. Prüfen: „$(rt_master_cli_hint tty) doctor“. Danach erneut starten: „$(rt_master_cli_hint tty) update“."
     return 1
   fi
   [ "$out" = 1 ]

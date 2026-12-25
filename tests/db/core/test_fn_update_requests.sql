@@ -449,7 +449,7 @@ BEGIN
     ('core.update.held.running', 'de', '{from_note}.', 'core'),
     ('core.update.held.open', 'de', ' OFFEN', 'core'),
     ('core.update.fail.unchanged', 'de', 'UNCH{from_note}.', 'core'),
-    ('core.update.fail.security', 'de', 'SEC{from_note}.', 'core')
+    ('core.update.fail.security', 'de', 'SEC{running}', 'core')
   ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
   DECLARE
     v_t text; v_case text[];
@@ -511,21 +511,66 @@ BEGIN
   END LOOP;
   -- doctor gibt nur den Auftrag an: Sicherung, Angabe und Protokoll stehen in report_params; eine Angabe im Aufruf gewinnt
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES
-    ('core.update.fail.interrupted', 'de', 'INT {backup}', 'core'), ('core.update.log', 'de', 'LOG {log}', 'core')
+    ('core.update.fail.interrupted', 'de', 'INT {backup_note}', 'core'), ('core.update.log', 'de', 'LOG {log}', 'core'),
+    ('core.update.backup_note', 'de', 'unter {backup}', 'core'), ('core.update.no_backup', 'de', 'OHNE', 'core')
   ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
   UPDATE core.update_requests SET report_params = '{"backup": "/alt.gpg", "log": "/l.log"}' WHERE id = v_id;
   v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'terminal', true))->>'text';
-  IF position('INT /alt.gpg' IN v_txt) = 0 OR position('LOG /l.log' IN v_txt) = 0 OR position('CR ' IN v_txt) = 0
+  IF position('INT unter /alt.gpg' IN v_txt) = 0 OR position('LOG /l.log' IN v_txt) = 0 OR position('CR ' IN v_txt) = 0
   THEN RAISE EXCEPTION 'FAIL [18c Felder aus dem Auftrag]: %', v_txt; END IF;
   v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', '/neu.gpg'))->>'text';
-  IF position('INT /neu.gpg' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [18d Aufruf gewinnt]: %', v_txt; END IF;
+  IF position('INT unter /neu.gpg' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [18d Aufruf gewinnt]: %', v_txt; END IF;
   -- 18e wartet auf eine Angabe, waehrend ein frueheres Update offen ist: nie "laeuft weiter wie bisher"
   UPDATE core.ui_texts SET text = 'HELD {missing}{running}' WHERE key = 'core.update.held' AND lang = 'de';
   UPDATE core.update_requests SET outcome = 'held', changed = true, report_params = '{"missing": "Schluessel"}' WHERE id = v_id;
   v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'terminal', true))->>'text';
   IF position('HELD Schluessel OFFEN' IN v_txt) = 0 OR position('(V ' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18e wartet bei offenem Update]: %', v_txt; END IF;
 
+  -- 18f ohne Sicherung ein eigener Satz, nie ein Pfad
+  UPDATE core.update_requests SET outcome = 'interrupted', changed = NULL, report_params = NULL WHERE id = v_id;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
+  IF position('INT OHNE' IN v_txt) = 0 OR position('unter' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18f ohne Sicherung]: %', v_txt; END IF;
+  -- 18g Unterschrift ungueltig, waehrend ein frueheres Update offen ist: nie "laeuft weiter wie bisher"
+  UPDATE core.update_requests SET outcome = 'failed', reason_code = 'signature', changed = true WHERE id = v_id;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
+  IF position('SEC OFFEN' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [18g Sicherheit bei offenem Update]: %', v_txt; END IF;
+  -- 18h kein Platz: zuerst Platz schaffen, auch mittendrin (Bot laeuft / laeuft nicht)
+  FOR i IN 0..1 LOOP
+    UPDATE core.update_requests SET reason_code = 'disk' WHERE id = v_id;
+    v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', i = 0))->>'text';
+    IF position('1. DISKDOCKER' IN v_txt) = 0 OR position('2. ' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [18h Platz, Bot laeuft: %]: %', i = 0, v_txt; END IF;
+  END LOOP;
+
   RAISE NOTICE 'test_fn_update_requests: alle Faelle gruen';
+END $$;
+
+-- ---------- 19) Hilfe zum letzten Update in `lifeagents doctor`: dieselbe Abfrage-Datei wie dort (_doctor_last_update) ----------
+\set cli 'docker exec -i la-x-master lifeagents'
+\set cli_tty 'docker exec -it la-x-master lifeagents'
+\set backup ''
+DELETE FROM core.update_requests;
+INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, stage, changed, report_params) VALUES
+    ('v0.15.0', now(), 'v0.14.0', now() - interval '1 day', 'succeeded', NULL, NULL, NULL),
+    ('v0.16.0', now(), 'v0.15.0', now(), 'interrupted', NULL, NULL, '{"backup": "/alt.gpg"}');
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_auftrag', :'upd_help', TRUE);
+\set backup '/offen''s.gpg'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_offen', :'upd_help', TRUE);
+UPDATE core.update_requests SET finished_at = now() - interval '2 days' WHERE tag = 'v0.16.0';
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_danach_gut', :'upd_help', TRUE);
+UPDATE core.update_requests SET finished_at = now() - interval '8 days';
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_alt', :'upd_help', TRUE);
+DO $$ BEGIN
+  IF position('INT unter /alt.gpg' IN current_setting('test.h_auftrag')) = 0
+     OR position('CR WD|docker exec -it la-x-master lifeagents rollback' IN current_setting('test.h_auftrag')) = 0
+  THEN RAISE EXCEPTION 'FAIL [19a Hilfe aus dem Auftrag]: %', current_setting('test.h_auftrag'); END IF;
+  IF position('INT unter /offen''s.gpg' IN current_setting('test.h_offen')) = 0
+  THEN RAISE EXCEPTION 'FAIL [19b Sicherung des offenen Updates geht vor]: %', current_setting('test.h_offen'); END IF;
+  IF current_setting('test.h_danach_gut') || current_setting('test.h_alt') <> ''
+  THEN RAISE EXCEPTION 'FAIL [19c danach gelungen oder zu alt -> nichts]: % / %', current_setting('test.h_danach_gut'), current_setting('test.h_alt'); END IF;
 END $$;
 
 ROLLBACK;

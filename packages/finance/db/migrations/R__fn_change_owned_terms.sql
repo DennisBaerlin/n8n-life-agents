@@ -44,9 +44,7 @@ BEGIN
         RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'change target refused';
     END IF;
     v_from := (v_tgt->>'eff')::date;
-    -- ein neuer Rhythmus ohne genannten Tag: ihr Beginn ist kein genannter Tag
-    v_res  := finance.fn_change_owned_recurring(v_id, CASE WHEN p_interval IS NULL AND p_unit IS NULL THEN COALESCE(p_eff_from, v_from) ELSE p_eff_from END,
-                                                p_amount, p_interval, p_unit, p_dom);
+    v_res  := finance.fn_change_owned_recurring(v_id, COALESCE(p_eff_from, v_from), p_amount, p_interval, p_unit, p_dom);
     IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN
         RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'change refused';
     END IF;

@@ -21,6 +21,7 @@ CREATE FUNCTION pg_temp.due(p_rp int, p_to date) RETURNS text LANGUAGE sql AS $$
 DO $$
 DECLARE
     a int; rp int; r jsonb; c record; v text; n int := 0;
+    d date := (date_trunc('month', core.fn_today() - 40) + interval '11 days')::date;   -- ein 12., gut einen Monat her
 BEGIN
     a := (finance.fn_create_account('{"name":"__t_prk_giro__","account_type":"cash"}'::jsonb)->>'account_id')::int;
     FOR c IN SELECT * FROM (VALUES
@@ -64,15 +65,24 @@ BEGIN
             RAISE EXCEPTION 'FAIL zuruecknehmen (Datum "%"): % | %', v, r, pg_temp.due((r->>'recurring_payment_id')::int, '2031-04-30'); END IF;
     END LOOP;
 
-    -- geplanter Betrag ab einem Tag neben dem Abbuchungstag, dann doch vierteljaehrlich: kein zweiter Termin im Maerz, der Tag bleibt
-    FOREACH v IN ARRAY ARRAY['2031-03-15', ''] LOOP
-        n := n + 1;
-        rp := pg_temp.mk('__t_prk_' || n || '__', a, '2031-01-12', 'month', 1, NULL);
-        r := finance.fn_change_owned_terms(rp, '2031-03-15', -25, NULL, NULL, NULL);
-        r := finance.fn_change_owned_terms((r->>'recurring_payment_id')::int, NULLIF(v, '')::date, -60, 3::smallint, 'month', NULL);
-        IF pg_temp.due((r->>'recurring_payment_id')::int, '2031-07-31') IS DISTINCT FROM '31-01-12=20 31-02-12=20 31-03-12=20 31-04-12=60 31-07-12=60' THEN
-            RAISE EXCEPTION 'FAIL Plan neben dem Tag (Datum "%"): % | %', v, r, pg_temp.due((r->>'recurring_payment_id')::int, '2031-07-31'); END IF;
-    END LOOP;
+    -- in place mit genanntem Tag: der erste Termin liegt im Monat der geplanten Aenderung, nicht erst nach dem alten Termin
+    n := n + 1;
+    rp := pg_temp.mk('__t_prk_' || n || '__', a, '2031-01-20', 'month', 1, NULL);
+    r := finance.fn_change_owned_terms(rp, '2031-03-01', -25, NULL, NULL, NULL);
+    r := finance.fn_change_owned_terms((r->>'recurring_payment_id')::int, NULL, -240, 1::smallint, 'year', 15::smallint);
+    IF pg_temp.due((r->>'recurring_payment_id')::int, '2032-02-28') IS DISTINCT FROM '31-01-20=20 31-02-20=20 31-03-15=240' THEN
+        RAISE EXCEPTION 'FAIL in place mit Tag: % | %', r, pg_temp.due((r->>'recurring_payment_id')::int, '2032-02-28'); END IF;
+
+    -- gekuendigt und wieder aktiv mit kuerzerem Rhythmus, ohne Datum: der naechste faellige Termin bleibt der erste
+    n := n + 1;
+    rp := pg_temp.mk('__t_prk_' || n || '__', a, d, 'month', 3, NULL);
+    INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (rp, d);
+    PERFORM finance.fn_set_recurring_chain_end(rp, core.fn_today() - 20);
+    UPDATE finance.insurances SET status = 'cancelled' WHERE recurring_payment_id = finance.fn_recurring_lineage_head(rp);
+    r := finance.fn_set_insurance(jsonb_build_object('insurance_id', (SELECT id FROM finance.insurances WHERE name = '__t_prk_' || n || '__'), 'status', 'active', 'premium_amount', 20,
+        'schedule_unit', 'month', 'schedule_interval', 1));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'first_due')::date IS DISTINCT FROM (d + interval '3 months')::date THEN
+        RAISE EXCEPTION 'FAIL wieder aktiv, kuerzerer Rhythmus: % | soll %', r, (d + interval '3 months')::date; END IF;
 
     -- Tag 30 genannt, fester Tag 12: laesst sich nicht als fester Tag speichern -> Grund statt falscher erster Abbuchung
     n := n + 1;

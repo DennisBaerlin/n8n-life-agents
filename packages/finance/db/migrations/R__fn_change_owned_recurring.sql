@@ -17,7 +17,7 @@
 --   Neuer Rhythmus: der Anker beginnt in place wie im Split neu am Stichtag; bei gleichem Rhythmus bleibt er.
 --     Ohne neuen Tag bleibt der bisherige Abbuchungstag, auch wenn er nur in first_payment_date steht: Ein Stichtag am Monatsersten
 --     ("ab Maerz") meint den Monat und rueckt auf diesen Tag, ein genannter anderer Tag ist im Split die erste Abbuchung und der neue
---     Tag (29/30 statt eines festen Tags gehen nicht: {ok:false}). In place ist er der Beginn der geplanten Aenderung, der Tag bleibt.
+--     Tag (29/30 statt eines festen Tags gehen nicht: {ok:false}). In place zaehlt er als Beginn der geplanten Aenderung.
 --     Tag 31 wird als -1 gespeichert, sonst bliebe er nach einem kurzen Monat am 28.; beginnt der neue Rhythmus mit Tag 29 oder 30 im
 --     Februar, bleibt er am 28. (Grenze). Nicht im Split selbst: Dort ist der Stichtag eines Sparplans ohne Kalender seine erste Ausfuehrung.
 --   Neuer Abbuchungstag bei gleicher Kadenz: jeder Monat behaelt genau einen Termin (in place fn_recurring_reanchor_day, im Split
@@ -100,8 +100,6 @@ BEGIN
             END IF;
             IF v_month >= v_first THEN
                 v_first := v_month;
-            ELSIF v_day IS NOT NULL AND finance.fn_schedule_dom_reason(v_day) IS NULL THEN
-                v_first := finance.fn_schedule_first_occurrence(v_first, 1, 'month', v_day::smallint, NULL);
             ELSIF p_eff_from IS DISTINCT FROM v_head.valid_from THEN
                 v_first := COALESCE((SELECT min(o.d) FROM finance.fn_recurring_link_dates(v_head.id, v_first) o(d)), v_first);
             END IF;

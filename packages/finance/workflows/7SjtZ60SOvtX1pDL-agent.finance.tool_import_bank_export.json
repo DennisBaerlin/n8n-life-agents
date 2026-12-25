@@ -855,6 +855,12 @@
               "name": "purchases_cash_effect",
               "value": "={{ (($('Replace lots').isExecuted ? $('Replace lots').first().json.r : null) || {}).settlement_change || 0 }}",
               "type": "number"
+            },
+            {
+              "id": "77d30258-96eb-5ada-8294-147a6779358a",
+              "name": "already_saved",
+              "value": "={{ ((($('Replace lots').isExecuted ? $('Replace lots').first().json.r : null) || {}).replaced || []).length ? 'The single purchases of positions_replaced_by_purchases were confirmed on the first card and stay entered; only the monthly check was not booked. Tell the user both.' : '' }}",
+              "type": "string"
             }
           ]
         },
@@ -996,6 +1002,24 @@
               "name": "recognised_payments",
               "value": "={{ ($json.outcome === 'adjust' || $json.unchanged === true) ? ($('Prepare statement').item.json.r.matched || []).filter(m => m.kind === 'recurring').map(m => ({ name: m.name, amount: m.amount, payment_date: m.line_date })) : [] }}",
               "type": "array"
+            },
+            {
+              "id": "aaa9fd62-4c4d-5ce7-b93e-cb82f660fee7",
+              "name": "positions_replaced_by_purchases",
+              "value": "={{ (($('Replace lots').isExecuted ? $('Replace lots').first().json.r : null) || {}).replaced || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "bf3eadb3-5602-5833-a910-36b56ad65d65",
+              "name": "purchases_cash_effect",
+              "value": "={{ (($('Replace lots').isExecuted ? $('Replace lots').first().json.r : null) || {}).settlement_change || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "9abcf71d-32eb-525b-ae61-0c09f1da3c6b",
+              "name": "already_saved",
+              "value": "={{ ((($('Replace lots').isExecuted ? $('Replace lots').first().json.r : null) || {}).replaced || []).length ? 'The single purchases of positions_replaced_by_purchases were confirmed on the first card and stay entered; only the monthly check was not booked. Tell the user both.' : '' }}",
+              "type": "string"
             }
           ]
         },
@@ -1085,6 +1109,24 @@
               "id": "2333585f-a3c9-517b-b76d-b5a78661cdaf",
               "name": "error",
               "value": "={{ $('Apply statement').item.json.r.reason }}",
+              "type": "string"
+            },
+            {
+              "id": "09f8cb06-eae4-5618-ac8e-507c71cb05d4",
+              "name": "positions_replaced_by_purchases",
+              "value": "={{ (($('Replace lots').isExecuted ? $('Replace lots').first().json.r : null) || {}).replaced || [] }}",
+              "type": "array"
+            },
+            {
+              "id": "81f7e472-e2e8-528f-b968-13f7f56df899",
+              "name": "purchases_cash_effect",
+              "value": "={{ (($('Replace lots').isExecuted ? $('Replace lots').first().json.r : null) || {}).settlement_change || 0 }}",
+              "type": "number"
+            },
+            {
+              "id": "2dbf6fa8-2fda-5f64-9412-f55c31950f38",
+              "name": "already_saved",
+              "value": "={{ ((($('Replace lots').isExecuted ? $('Replace lots').first().json.r : null) || {}).replaced || []).length ? 'The single purchases of positions_replaced_by_purchases were confirmed on the first card and stay entered; only the monthly check was not booked. Tell the user both.' : '' }}",
               "type": "string"
             }
           ]

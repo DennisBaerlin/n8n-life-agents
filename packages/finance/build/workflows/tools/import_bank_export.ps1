@@ -90,6 +90,8 @@ function Build-ImportBankExport {
     $chain = New-StatementGateChain -X 2420 -StmtParams $stmtParams -Title 'finance.hitl.import_bank_export' -NotReadyExtra @(
             ,@('positions_replaced_by_purchases', "={{ (($R) || {}).replaced || [] }}", 'array')
             ,@('purchases_cash_effect', "={{ (($R) || {}).settlement_change || 0 }}", 'number')
+            # Karte 1 bestaetigt, Karte 2 nicht: „Nothing was saved" gilt dann nur fuer den Monats-Check
+            ,@('already_saved', "={{ ((($R) || {}).replaced || []).length ? 'The single purchases of positions_replaced_by_purchases were confirmed on the first card and stay entered; only the monthly check was not booked. Tell the user both.' : '' }}", 'string')
         ) `
         -CancelAction 'the monthly check from the bank export (no statement was booked)' -ReturnExtra @(
             ,@('trades_by_kind', "={{ `$('Apply statement').item.json.r.trades_by_kind || {} }}", 'object')

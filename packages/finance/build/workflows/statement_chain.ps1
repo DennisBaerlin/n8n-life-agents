@@ -7,7 +7,7 @@
 # Funktionskoerpern -> Ladereihenfolge egal.
 #
 # New-StatementGateChain -X <Start-x> -StmtParams <[ordered] Rohwerte fuer Build-Pg> -Title <finance.hitl.*>
-#   -CancelAction <ASCII, Build-ToolCancelled> [-ReturnExtra <@(,@(name, expr, type))> ] [-NotReadyExtra <gleiche Form, Felder auch fuer ok:false>]
+#   -CancelAction <ASCII, Build-ToolCancelled> [-ReturnExtra <@(,@(name, expr, type))> ] [-NotReadyExtra <gleiche Form, Felder fuer jeden Ausgang ohne Buchung>]
 #   [-RecurringParams <[ordered] chat_id, period_start, period_end, lines fuer finance.fn_import_stage_recurring> -CollectExpr <JS: Einrichtung>]
 #   -> @{ Nodes; Conns; Entry = 'Prepare statement' }. Der Konsument verbindet seinen letzten Knoten mit Entry.
 #   Mit -RecurringParams erkennt die Kette Dauerauftraege (nichts gebucht, Vorschlags-Stapel): bei already_covered/already_imported
@@ -69,9 +69,9 @@ function New-StatementGateChain {
     # Anpassen: der Agent sieht die Karte nicht -> erkannte Zahlungen als Daten (Namen fuer payment_corrections). Ein Export ohne
     # gedruckten Stand verlangt ihn in jeder neuen Nachricht (closing_balance_required): gleich in derselben Frage erbitten.
     $askBalance = if ($StmtParams.Contains('source')) { ' If proposal has a closing_balance, ask in the same question also for the current balance as the bank app shows it now, because every new message must state it again.' } else { '' }
-    $retCancelled = Build-ToolCancelled 'Return cancelled' @(($X + 1100), 200) $CancelAction -AdjustAskMore $askBalance -Extra @(
+    $retCancelled = Build-ToolCancelled 'Return cancelled' @(($X + 1100), 200) $CancelAction -AdjustAskMore $askBalance -Extra (@(
         ,@('recognised_payments', "={{ (`$json.outcome === 'adjust' || `$json.unchanged === true) ? ($P.matched || []).filter(m => m.kind === 'recurring').map(m => ({ name: m.name, amount: m.amount, payment_date: m.line_date })) : [] }}", 'array')
-    )
+    ) + $NotReadyExtra)
 
     $applyParams = [ordered]@{}
     foreach ($k in $StmtParams.Keys) { $applyParams[$k] = $StmtParams[$k] }
@@ -79,11 +79,11 @@ function New-StatementGateChain {
     $apply = Build-Pg 'Apply statement' @(($X + 1100), 0) "=SELECT finance.fn_apply_bank_statement(`$1::jsonb) AS r;" $applyParams
     $ifApplied = Build-If 'Booked?' @(($X + 1320), 0) "={{ `$json.r.ok }}" 'true' 'equals' 'boolean'
     $A = "`$('Apply statement').item.json.r"
-    $errApply = Build-Set 'Not booked' @(($X + 1540), 200) @(
+    $errApply = Build-Set 'Not booked' @(($X + 1540), 200) (@(
         ,@('ok', 'false', 'boolean')
         ,@('code', "={{ $A.code || '' }}", 'string')
         ,@('error', "={{ $A.reason }}", 'string')
-    )
+    ) + $NotReadyExtra)
     $retList = @(
         ,@('ok', 'true', 'boolean')
         ,@('account_label', "={{ $P.account_label }}", 'string')

@@ -77,6 +77,18 @@ BEGIN
   IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'reason' NOT LIKE '%not found%' OR NOT (v_res ? 'candidates') THEN
     RAISE EXCEPTION 'FAIL sell_real_estate [not-found -> ok:false]: %', v_res; END IF;
   RAISE NOTICE 'PASS sell_real_estate [not-found -> ok:false]';
+
+  -- TEST 6: Verkaufsdatum in der Zukunft -> {ok:false} ohne Buchung; heute und frueher gehen
+  SELECT finance.fn_sell_real_estate(jsonb_build_object(
+    'real_estate_name','__test_sre_neg__','proceeds_account_id',v_acct,'sale_date',(core.fn_today() + 1)::text,'sale_price','100000')) INTO v_res;
+  IF v_res->>'code' IS DISTINCT FROM 'sale_in_future' OR position((core.fn_today() + 1)::text IN v_res->>'reason') = 0
+     OR (SELECT status::text || current_value::int FROM finance.real_estate WHERE id = v_re3) IS DISTINCT FROM 'active100000'
+     OR EXISTS (SELECT 1 FROM finance.transactions WHERE description = 'Verkaufserlös __test_sre_neg__') THEN
+    RAISE EXCEPTION 'FAIL sell_real_estate [Zukunft]: erwartet sale_in_future ohne Buchung, got %', v_res; END IF;
+  SELECT finance.fn_sell_real_estate(jsonb_build_object(
+    'real_estate_name','__test_sre_neg__','proceeds_account_id',v_acct,'sale_date',core.fn_today()::text,'sale_price','100000')) INTO v_res;
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL sell_real_estate [heute]: %', v_res; END IF;
+  RAISE NOTICE 'PASS sell_real_estate [Zukunft -> sale_in_future, heute geht]';
 END $$;
 
 ROLLBACK;

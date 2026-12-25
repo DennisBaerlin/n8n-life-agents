@@ -114,7 +114,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT o.recurring_payment_id, o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency FROM finance.fn_recurring_open_occurrence((($1::jsonb)->>'id')::int, CURRENT_DATE) o JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id JOIN finance.accounts a ON a.id = rp.account_id;",
+        "query": "=SELECT o.recurring_payment_id, o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency, (SELECT max(k.due_date)::text FROM finance.recurring_payment_skips k WHERE k.paused AND k.due_date BETWEEN CURRENT_DATE - 90 AND CURRENT_DATE AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage((($1::jsonb)->>'id')::int))) AS paused_due FROM (VALUES (1)) one LEFT JOIN finance.fn_recurring_open_occurrence((($1::jsonb)->>'id')::int, CURRENT_DATE) o ON true LEFT JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id LEFT JOIN finance.accounts a ON a.id = rp.account_id;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ id: $('Resolve Payment').item.json.id }) }}"
         }
@@ -179,7 +179,7 @@
             {
               "id": "75068aaf-b0de-53c2-b5fa-51955f0314bb",
               "name": "error",
-              "value": "=No open due occurrence for '{{ $('Start').item.json.recurring_payment_name }}'. Either already booked for this period or not yet due (90-day window).",
+              "value": "=No open due occurrence for '{{ $('Start').item.json.recurring_payment_name }}'. Either already booked for this period or not yet due (90-day window).{{ $json.paused_due ? ' The due date ' + $json.paused_due + ' fell into a pause and was skipped: tell the user so.' : '' }}",
               "type": "string"
             }
           ]

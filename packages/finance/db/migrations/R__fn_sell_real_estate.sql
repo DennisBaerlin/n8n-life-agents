@@ -8,7 +8,7 @@
 --   zurueck, damit das LLM dem Nutzer einen konkreten Hinweis geben kann (separat via settle_loan abloesen).
 --   Korrigierbar (kein RAISE): nicht gefunden / mehrdeutig (code not_found | ambiguous, candidates), bereits
 --   verkauft, sale_price <= 0 oder unlesbar (fn_resolve_numeric_inputs), Erloes-Konto ist Depot- oder Kreditkonto (fn_bookable_account_reason),
---   nicht aufloesbares Datum (code invalid_date) -> {ok:false, reason}.
+--   Verkaufsdatum in der Zukunft (code sale_in_future), nicht aufloesbares Datum (code invalid_date) -> {ok:false, reason}.
 --   Eingabe jsonb: real_estate_name, proceeds_account_id (n8n-resolved), sale_date (optional, leer = heute; auch relativ),
 --   sale_price.
 --   Resolve findet auch sold (p_active_only=FALSE) -> freundliches {ok:false} statt RAISE.
@@ -59,6 +59,11 @@ BEGIN
     IF v_re.status = 'sold' THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'Property "' || v_re.name || '" is already marked as sold.');
+    END IF;
+    IF v_date > core.fn_today() THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'sale_in_future',
+            'reason', 'The sale date ' || v_date || ' lies in the future. Nothing was booked, the property stays as it is until then. '
+                   || 'Tell the user the sale is recorded on the day the money arrives, and offer a reminder for ' || v_date || '.');
     END IF;
     IF v_price IS NULL OR v_price <= 0 THEN
         RETURN jsonb_build_object('ok', false,

@@ -492,6 +492,18 @@ test('Beendeter Sparplan wieder aktiv: naechste Ausfuehrung und die entfallene A
   assert.ok(!/Nächste Ausführung/.test(toolCard('tool_set_savings_plan', { savings_plan_name: 'Probe', notes: 'x' }, {}, current)));
 });
 
+test('Sparplan: eine korrigierte geplante Aenderung zeigt ihren Betrag und ihren Tag, nicht „heute“', () => {
+  const start = { savings_plan_name: 'Probe', new_amount: '180' };
+  const current = { symbol: 'IUSQ', currency: 'EUR', current_amount: 250, plan_status: 'active' };
+  const text = toolCard('tool_set_savings_plan', start, { split: false, planned_from: '2027-05-01', previous_amount: 200, effective: { valid_from: '2027-05-01' } }, current);
+  assert.match(text, /200,00\s€ \(geplant\) → 180,00\s€/);
+  assert.match(text, /01\.05\.2027/);
+  assert.ok(!/heute|250,00|alte Zahlung/.test(text), text);
+  const usual = toolCard('tool_set_savings_plan', start, { split: true, effective: { valid_from: '2026-12-02' } }, current);
+  assert.match(usual, /250,00\s€ → 180,00\s€ \(ab heute/);
+  assert.match(usual, /alte Zahlung endet/);
+});
+
 test('Gleiche Karte nach Anpassen: Hinweis unter dem Bild und im Text, nur fuer den Fragenden', () => {
   const hint = 'Unverändert: Es würde dasselbe gespeichert wie vorher. Soll etwas anders sein, tippe auf „Anpassen“ und beschreibe es noch einmal.';
   const r = compose(sum('book'), bundle('de', 'de-DE', { name: 'Lena' }), { r: { unchanged: false, hint: true } });

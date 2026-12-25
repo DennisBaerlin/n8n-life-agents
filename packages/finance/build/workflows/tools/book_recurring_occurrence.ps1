@@ -21,15 +21,16 @@ function Build-BookRecurringOccurrence {
         "=Recurring payment '{{ `$('Start').item.json.recurring_payment_name }}' resolves to {{ `$('Resolve Payment').item.json.hit_count }} active matches. Candidates: {{ JSON.stringify(`$('Resolve Payment').item.json.candidates) }}. Ask the user which exact payment."
 
     # Offenes Vorkommen + Plan-Felder fuer die Summary (frueheste offene Faelligkeit der ganzen Kette: nach einem
-    # Betragswechsel gehoert der offene Termin oft dem alten Glied; dessen id geht in den Write).
+    # Betragswechsel gehoert der offene Termin oft dem alten Glied; dessen id geht in den Write). Immer eine Zeile: ohne offenen
+    # Termin nennt paused_due den juengsten der letzten 90 Tage, den eine Pause uebersprungen hat (Grund der Ablehnung).
     $findOcc = Build-Pg 'Find occurrence' @(660, 0) `
-        "=SELECT o.recurring_payment_id, o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency FROM finance.fn_recurring_open_occurrence(((`$1::jsonb)->>'id')::int, CURRENT_DATE) o JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id JOIN finance.accounts a ON a.id = rp.account_id;" `
+        "=SELECT o.recurring_payment_id, o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency, (SELECT max(k.due_date)::text FROM finance.recurring_payment_skips k WHERE k.paused AND k.due_date BETWEEN CURRENT_DATE - 90 AND CURRENT_DATE AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(((`$1::jsonb)->>'id')::int))) AS paused_due FROM (VALUES (1)) one LEFT JOIN finance.fn_recurring_open_occurrence(((`$1::jsonb)->>'id')::int, CURRENT_DATE) o ON true LEFT JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id LEFT JOIN finance.accounts a ON a.id = rp.account_id;" `
         ([ordered]@{ id = '$(''Resolve Payment'').item.json.id' })
 
     $ifOcc = Build-If 'Occurrence open?' @(880, 0) "={{ !!`$json.due_date }}" 'true' 'equals' 'boolean'
 
     $errOcc = Build-ToolError 'No open occurrence' @(1100, 220) `
-        "=No open due occurrence for '{{ `$('Start').item.json.recurring_payment_name }}'. Either already booked for this period or not yet due (90-day window)."
+        "=No open due occurrence for '{{ `$('Start').item.json.recurring_payment_name }}'. Either already booked for this period or not yet due (90-day window).{{ `$json.paused_due ? ' The due date ' + `$json.paused_due + ' fell into a pause and was skipped: tell the user so.' : '' }}"
 
     # amount-Override im Write: sign(rp.amount)*abs(amount).
     $wg = New-FnWriteGate -Fn 'finance.fn_book_recurring_occurrence' -DryPos @(1100, 0) -WritePos @(2420, 0) `

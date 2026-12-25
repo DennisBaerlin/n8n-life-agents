@@ -372,4 +372,31 @@ BEGIN
   RAISE NOTICE 'PASS [Raten-Kette ab dem spaeteren Konto-Stichtag]';
 END $$;
 
+-- Finanzierte Immobilie: unbekannte oder unlesbare Nummer -> korrigierbar ohne Write (nicht FK-/Cast-Fehler mit Alarm); Anfuehrungszeichen
+-- um eine gueltige Nummer liest die Karte mit, also auch die fn
+DO $$
+DECLARE
+  v_res  JSONB;
+  v_giro INT;
+  v_re   INT;
+  v_n    INT;
+  v_raw  TEXT;
+BEGIN
+  v_giro := (finance.fn_create_account('{"name":"__test_clr_giro__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  v_re   := (finance.fn_create_real_estate('{"name":"__test_clr_haus__","current_value":300000}'::jsonb)->>'real_estate_id')::int;
+  SELECT count(*) INTO v_n FROM finance.accounts;
+  FOREACH v_raw IN ARRAY ARRAY['999999999', '99999999999999999999', 'Haus am See', '1.5', '-1'] LOOP
+    v_res := finance.fn_create_loan(jsonb_build_object('name','__test_clr_kredit__','lender','B','current_balance',1000,'interest_rate',3,
+      'debit_account_id',v_giro,'real_estate_id',v_raw));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'code' IS DISTINCT FROM 'not_found' OR position(v_raw IN v_res->>'reason') = 0 THEN
+      RAISE EXCEPTION 'FAIL [Immobilie %]: erwartet not_found mit der Eingabe im Grund, got %', v_raw, v_res; END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM finance.accounts) <> v_n THEN RAISE EXCEPTION 'FAIL [Immobilie]: Kreditkonto trotz Ablehnung angelegt'; END IF;
+  v_res := finance.fn_create_loan(jsonb_build_object('name','__test_clr_kredit__','lender','B','current_balance',1000,'interest_rate',3,
+    'debit_account_id',v_giro,'real_estate_id',' "' || v_re || '" '));
+  IF (SELECT real_estate_id FROM finance.loans WHERE id = (v_res->>'loan_id')::int) IS DISTINCT FROM v_re THEN
+    RAISE EXCEPTION 'FAIL [Immobilie in Anfuehrungszeichen]: erwartet %, got %', v_re, v_res; END IF;
+  RAISE NOTICE 'PASS [finanzierte Immobilie: unbekannt -> not_found, Anfuehrungszeichen egal]';
+END $$;
+
 ROLLBACK;

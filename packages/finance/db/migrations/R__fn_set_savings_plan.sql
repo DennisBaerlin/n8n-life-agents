@@ -1,21 +1,15 @@
 -- ============================================================
 -- fn_set_savings_plan (ATOMIC WRITE)
 --   Aendert einen Sparplan (Betrag/Kadenz/Status/Notiz) oder setzt ein kuenftiges Ende. Partielles Update.
---   Betrags- oder Kadenz-Aenderung = Validity-Split ueber den gemeinsamen Helfer fn_split_recurring_payment
---   (wie fn_set_recurring_payment; Status/Ende/Anker geerbt -> ein pausierter Plan bleibt pausiert);
---   plan.recurring_payment_id zeigt danach auf das neue RP (Kopf-Regel des Helfers). Damit bleibt die Rate-/
---   Kadenz-Geschichte im RP-Log (Vorgaenger-Kette) erhalten. Ueberfaellige offene Ausfuehrungen der
---   Kette vor dem Stichtag -> {ok:false, open_due_date} (erst buchen/ueberspringen; geprueft wird dieselbe Menge, die
---   Erinnerung und Buchen/Ueberspringen anbieten: fn_recurring_due_open(CURRENT_DATE)). Eine kuenftige Ausfuehrung vor
---   dem Stichtag ist erlaubt: sie bleibt auf der alten rp und wird ueber die Kette weiter
---   als Sparplan-Ausfuehrung erkannt (Erinnerung, fn_savings_plan_next_execution).
+--   Betrags- oder Kadenz-Aenderung = Validity-Split ueber fn_split_recurring_payment (Status/Ende/Anker und nicht genannte Felder
+--   geerbt; plan.recurring_payment_id zeigt danach auf das neue RP, die Geschichte bleibt in der Vorgaenger-Kette).
+--   Ueberfaellige offene Ausfuehrungen der Kette vor dem Stichtag -> {ok:false, open_due_date} (erst buchen/ueberspringen; dieselbe Menge,
+--   die Erinnerung und Buchen/Ueberspringen anbieten: fn_recurring_due_open(CURRENT_DATE)). Eine kuenftige davor ist erlaubt: sie bleibt
+--   auf der alten rp und laeuft ueber die Kette weiter als Sparplan-Ausfuehrung.
 --   Reaktivieren: status=active auf einem beendeten Plan (Soft-Close, valid_to <= Stichtag) -> Folge-rp ab dem Stichtag
 --   (fn_resume_owned_chain; Raster und Betrag vom Schliessen, Luecke nie faellig, gekuendigte Aenderungen entfallen).
---   schedule_unit/schedule_interval sind editierbar: eine reine Kadenz-Aenderung loest denselben Split aus, nicht genannte
---   Kadenz-/Betrags-Felder uebernimmt er aus der alten Zeile.
 --   Status-Kaskade: paused -> RP.status=paused auf allen noch laufenden Gliedern der Vorgaenger-Kette; active ->
---   fn_resume_plan_chain (Termine aus der Pause uebersprungen, Kartenzeile; keine Ausfuehrung mehr -> code no_payment_left)
---   (kein Split noetig, da sich weder Betrag noch Kadenz aendern).
+--   fn_resume_plan_chain (Termine aus der Pause uebersprungen, Kartenzeile; keine Ausfuehrung mehr -> code no_payment_left).
 --   Feste Monatstage: ein genannter Rhythmus (schedule_unit/_interval) wird wie beim Anlegen ueber den Depot-Kalender
 --   abgeleitet (fn_resolve_plan_schedule, Stichtag = erste Ausfuehrung zu den neuen Bedingungen, muss bei festem
 --   Kalender ein Kalendertag sein); andere Tage = Kadenzwechsel = Split. depot_execution_days (rohe Nutzer-Antwort)
@@ -49,6 +43,8 @@
 --   An denselben Stellen card_lines + optional savings_funding (fn_savings_funding_fold, Abbuchungskonto der Kette):
 --   ohne Stichtag-Filter (die Projektion kennt kommende Raten); kuenftiger Stichtag -> nur Zustand + Datum
 --   (monthly_in/out gelten heute noch mit der alten Rate); Pausieren fragt nie nach der Geldquelle, es berichtet nur.
+--   Geplante Aenderung: ein neuer Betrag ohne Tag oder mit ihrem Tag korrigiert sie oder nimmt sie zurueck (fn_change_planned_savings_plan):
+--   split=false, planned_from, previous_amount, earlier_planned/later_planned; mehrere geplant -> {ok:false, code:'planned_change'}.
 --   No-change: genannter Rhythmus/Betrag gleich den gespeicherten Bedingungen (feste Tage =
 --   Nutzer-Rhythmus week/1 bzw. week/2) -> kein Split; ohne weitere Felder {ok:false, code:'no_change', rhythm,
 --   amount_per_execution, monthly_amount} (geprueft vor den Split-Vorbedingungen).
@@ -112,6 +108,7 @@ DECLARE
     v_to        DATE;                         -- kuenftiges Ende, inklusiv wie eingegeben
     v_head      finance.recurring_payments%ROWTYPE;
     v_next_open  DATE;
+    v_chg       JSONB;                        -- korrigierte geplante Aenderung (fn_change_planned_savings_plan)
 BEGIN
     -- Vereinbarte Plan-Aufgabe (Uebergabe Berater -> Buchhalter): pruefen, schreiben, abschliessen in einer Transaktion
     IF NULLIF(btrim(COALESCE(p->>'handoff_task_id', '')), '') IS NOT NULL THEN
@@ -207,6 +204,17 @@ BEGIN
                         THEN (CASE WHEN cardinality(v_rp.schedule_days_of_month) >= 4 THEN 1 ELSE 2 END)::smallint
                         ELSE v_rp.schedule_interval END;
 
+    -- Ein neuer Betrag kann eine geplante Aenderung meinen: dann gilt ihr Tag (auch fuer effective, sonst laese der Write nach der Karte "heute")
+    IF v_amount IS NOT NULL AND v_unit_new IS NULL AND v_interval_new IS NULL AND v_cal_in IS NULL THEN
+        v_chg := finance.fn_change_planned_savings_plan(v_plan.id, NULLIF(p->>'valid_from', '')::date, v_amount);
+        v_from := COALESCE((v_chg->>'planned_from')::date, v_from);
+        IF v_chg->>'code' = 'no_change' AND COALESCE(NULLIF(p->>'notes', ''), NULLIF(p->>'beneficiary_person_id', ''), v_asset_cls) IS NOT NULL THEN
+            v_amount := NULL; v_chg := NULL;
+        ELSIF NOT (v_chg->>'ok')::boolean THEN
+            RETURN v_chg;
+        END IF;
+    END IF;
+
     -- No-change: genannter Rhythmus/Betrag = gespeichert -> kein Split. Vor den Split-
     -- Vorbedingungen (sonst scheiterte der Aufruf schon am Stichtag und der Agent bot einen identischen Split an).
     -- Nichts anderes genannt -> {ok:false, code:'no_change'} mit Rhythmus + Monatsbetrag; sonst weiter in-place.
@@ -219,7 +227,7 @@ BEGIN
     v_cmp_int  := CASE WHEN v_cmp.schedule_days_of_month IS NOT NULL
                        THEN (CASE WHEN cardinality(v_cmp.schedule_days_of_month) >= 4 THEN 1 ELSE 2 END)::smallint
                        ELSE v_cmp.schedule_interval END;
-    IF (v_amount IS NOT NULL OR v_unit_new IS NOT NULL OR v_interval_new IS NOT NULL) AND v_cal_in IS NULL
+    IF (v_amount IS NOT NULL OR v_unit_new IS NOT NULL OR v_interval_new IS NOT NULL) AND v_cal_in IS NULL AND v_chg IS NULL
        AND v_cmp.id IS NOT NULL
        AND (v_amount IS NULL OR v_amount = abs(v_cmp.amount))
        AND COALESCE(v_unit_new, v_cmp_unit) = v_cmp_unit
@@ -250,11 +258,9 @@ BEGIN
                    || '(schedule_unit/schedule_interval, e.g. week + 1 for weekly).');
     END IF;
 
-    -- Atomaritaet: die korrigierbaren Split-Vorbedingungen vor jedem Write pruefen. Der {ok:false}-
-    -- Pfad RAISEt nicht -> er rollt nichts zurueck; laegen die orthogonalen beneficiary-/asset_class-UPDATEs
-    -- davor, hinterliesse ein abgelehnter Aufruf (z. B. new_amount<=0 zusammen mit asset_class) eine stille
-    -- Teil-Mutation. Erst ablehnen, dann mutieren.
-    IF v_split THEN
+    -- Atomaritaet: erst alle korrigierbaren Split-Vorbedingungen, dann die Writes. Ein {ok:false} rollt nichts zurueck, laegen die
+    -- beneficiary-/asset_class-UPDATEs davor, bliebe eine stille Teil-Mutation.
+    IF v_split AND v_chg IS NULL THEN
         IF v_amount IS NOT NULL AND v_amount <= 0 THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'New amount must be a positive number, got ' || v_amount || '.');
         END IF;
@@ -264,11 +270,8 @@ BEGIN
                        || v_rp.valid_from || ').',
                 'current_valid_from', v_rp.valid_from);
         END IF;
-        -- Ueberfaellige offene (weder gebuchte noch uebersprungene) Ausfuehrungen der Kette vor dem
-        -- Stichtag -> erst buchen/ueberspringen (Hygiene). Kuenftige Ausfuehrungen vor dem Stichtag bleiben auf der
-        -- alten rp und laufen ueber die Kette weiter als Sparplan. Geprueft wird genau, was
-        -- Erinnerung und Buchen/Ueberspringen anbieten (fn_recurring_due_open(CURRENT_DATE)), vor dem Stichtag: ein
-        -- eigenes Fenster ab Stichtag - 1 sperrte an manchen Tagen mit einer Ausfuehrung, die niemand mehr angeboten bekam.
+        -- Ueberfaellige offene Ausfuehrungen vor dem Stichtag -> erst buchen/ueberspringen. Geprueft wird genau, was Erinnerung und
+        -- Buchen/Ueberspringen anbieten: ein eigenes Fenster sperrte an manchen Tagen mit einer Ausfuehrung, die niemand mehr angeboten bekam.
         SELECT min(o.due_date) INTO v_open_due
         FROM finance.fn_recurring_due_open(CURRENT_DATE) o
         WHERE o.due_date < v_from
@@ -283,9 +286,8 @@ BEGIN
         -- Kadenzwechsel: Rhythmus ueber den Depot-Kalender ableiten (wie fn_create_savings_plan); Stichtag = erste
         -- Ausfuehrung zu den neuen Bedingungen
         IF v_unit_new IS NOT NULL OR v_interval_new IS NOT NULL THEN
-            -- Nicht genannte Teile aus dem Nutzer-Rhythmus der alten Zeile: feste Monatstage sind fuer den Nutzer
-            -- "woechentlich" (4 Tage) bzw. "zweimal im Monat" (2 Tage) -> week/1 bzw. week/2; sonst die gespeicherten
-            -- Werte ("alle zwei Wochen" bei einem 2./9./16./23.-Plan wird so nie "alle zwei Monate").
+            -- Nicht genannte Teile aus dem Nutzer-Rhythmus der alten Zeile (v_user_unit/v_user_int, oben)
+            -- ("alle zwei Wochen" bei einem 2./9./16./23.-Plan wird so nie "alle zwei Monate").
             v_sched := finance.fn_resolve_plan_schedule(v_plan.depot_id,
                 COALESCE(v_unit_new, v_user_unit), COALESCE(v_interval_new, v_user_int), NULL, v_from, v_cal_in);
             IF (v_sched->>'ok')::boolean IS DISTINCT FROM true THEN
@@ -329,7 +331,7 @@ BEGIN
     -- Validity-Split ueber den gemeinsamen Helfer (Status/Ende/Anker geerbt -> ein pausierter Plan
     -- bleibt pausiert; Kadenz aus dem Override oder der alten Zeile; Abbuchungstag uebernommen). Laeuft vor den
     -- orthogonalen UPDATEs: ein {ok:false} des Helfers (Guards) darf keine Teil-Mutation hinterlassen.
-    IF v_split THEN
+    IF v_split AND v_chg IS NULL THEN
         -- Betrag: neuer Betrag (Vorzeichen aus der alten Zeile = immer Ausgabe) oder den alten uebernehmen
         -- (reine Kadenz-Aenderung).
         v_signed := CASE WHEN v_amount IS NOT NULL
@@ -355,17 +357,14 @@ BEGIN
         IF (v_resume->>'ok')::boolean IS DISTINCT FROM true THEN RETURN v_resume; END IF;
     END IF;
 
-    -- beguenstigte Person (Slug, im Tool aufgeloest) — orthogonal zum Betrags-/Status-Pfad,
-    -- daher ein eigenes partielles Update (leer=unveraendert; greift fuer split- UND in-place-Zweig).
+    -- beguenstigte Person (Slug, im Tool aufgeloest): eigenes partielles Update in beiden Zweigen, leer = unveraendert
     IF NULLIF(p->>'beneficiary_person_id', '') IS NOT NULL THEN
         UPDATE finance.savings_plans
         SET beneficiary_person_id = p->>'beneficiary_person_id'
         WHERE id = v_plan.id;
     END IF;
 
-    -- Anlageklasse korrigieren — orthogonal zum Betrags-/Status-Pfad (wie beneficiary_person_id), eigenes
-    -- partielles Update (leer=unveraendert; greift fuer split- UND in-place-Zweig). Vererbt sich ab der naechsten
-    -- Ausfuehrung; bereits getaggte Holdings bleiben unveraendert (fn_book_stock_buy taggt nur beim Anlegen).
+    -- Anlageklasse korrigieren (wie die Person). Gilt ab der naechsten Ausfuehrung; getaggte Holdings bleiben (Tag nur beim Anlegen).
     IF v_asset_cls IS NOT NULL THEN
         UPDATE finance.savings_plans
         SET asset_class = v_asset_cls
@@ -402,23 +401,24 @@ BEGIN
 
     IF v_split THEN
         -- Betrags-/Kadenz-Aenderung: der Split lief bereits vor den orthogonalen UPDATEs (s. oben -> v_new_rp_id);
-        -- der Helfer hat den Plan schon auf das neue RP gesetzt (Kopf-Regel).
+        -- der Helfer hat den Plan schon auf das neue RP gesetzt (Kopf-Regel). Eine korrigierte geplante Aenderung (v_chg) ist kein Split.
+        v_new_rp_id := COALESCE((v_chg->>'recurring_payment_id')::int, v_new_rp_id);
+        SELECT * INTO v_cmp FROM finance.recurring_payments WHERE id = finance.fn_recurring_current(v_new_rp_id, v_from);
         UPDATE finance.savings_plans
         SET notes = COALESCE(NULLIF(p->>'notes', ''), notes)
         WHERE id = v_plan.id;
 
-        RETURN finance.fn_merge_fold(jsonb_build_object(
+        RETURN finance.fn_merge_fold(COALESCE(v_chg, '{}'::jsonb) || jsonb_build_object(
             'ok',                   true,
             'effective',            (v_dates->'resolved') || jsonb_build_object('valid_from', to_char(v_from, 'YYYY-MM-DD')),
             'savings_plan_id',      v_plan.id,
             'recurring_payment_id', v_new_rp_id,
-            'previous_rp_id',       v_rp.id,
-            'split',                true,
-            'schedule_unit',        (SELECT r.schedule_unit FROM finance.recurring_payments r WHERE r.id = v_new_rp_id),
-            'schedule_interval',    (SELECT r.schedule_interval FROM finance.recurring_payments r WHERE r.id = v_new_rp_id),
-            'monthly_amount',       (SELECT abs(r.monthly_equivalent) FROM finance.recurring_payments r WHERE r.id = v_new_rp_id),
-            'schedule_days',        (SELECT array_to_string(r.schedule_days_of_month, ', ')
-                                     FROM finance.recurring_payments r WHERE r.id = v_new_rp_id))
+            'previous_rp_id',       CASE WHEN v_chg IS NULL THEN v_rp.id END,
+            'split',                v_chg IS NULL,
+            'schedule_unit',        v_cmp.schedule_unit,
+            'schedule_interval',    v_cmp.schedule_interval,
+            'monthly_amount',       abs(v_cmp.monthly_equivalent),
+            'schedule_days',        array_to_string(v_cmp.schedule_days_of_month, ', '))
             -- kuenftiger Stichtag: der neue Betrag ist im Post-State noch nicht aktiv -> kein Fold (der Cron faengt es)
             || CASE WHEN v_from <= CURRENT_DATE THEN finance.fn_savings_squeeze_fold(p->>'chat_id') ELSE '{}'::jsonb END,
             -- Bank-Hinweis als letzte Kartenzeile

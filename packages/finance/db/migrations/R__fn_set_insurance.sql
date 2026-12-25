@@ -34,7 +34,7 @@
 --   effective (aufgeloeste relative Daten)}.
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, Konto ausser beim Nachtragen, Beitrag <= 0/unstimmig/unlesbar, Rhythmus ohne Betrag, Tag/Ende an einer Police ohne Beitrag, Beitrag
 --   nachtragen an einer nicht aktiven Police, ohne effective_from oder Konto bzw. auf ein Nicht-EUR- oder nicht buchbares Konto,
---   Fortsetzen mit neuem Tag ab einem anderen Tag als heute (code resumes_today), status/schedule_unit/insurance_type unbekannt, ungueltiger schedule_day_of_month (fn_schedule_dom_reason),
+--   Beitrag/Rhythmus/Tag nach dem Ende (code policy_ended), Fortsetzen mit neuem Tag ab einem anderen Tag als heute (code resumes_today), status/schedule_unit/insurance_type unbekannt, ungueltiger schedule_day_of_month (fn_schedule_dom_reason),
 --   coverage_amount<0, Meldefrist ungueltig, Ende vor Vertragsbeginn,
 --   Split-Guards, planned_change/already_booked aus fn_recurring_change_target) -> {ok:false}.
 -- ============================================================
@@ -128,6 +128,14 @@ BEGIN
             v_chg := v_chg - 'previous_planned';
         END IF;
         RETURN v_chg || finance.fn_resumed_chain_fold(v_resume, v_chg, v_valid_to IS NOT NULL) || jsonb_build_object('effective', v_dates->'resolved');
+    END IF;
+    -- Beendete Beitrags-Kette (am Tag der Aenderung): der Grund der Helfer ("create a new payment") passte zu keiner Police
+    IF v_head IS NOT NULL AND COALESCE(NULLIF(p->>'premium_amount', ''), NULLIF(p->>'annual_premium', ''), v_interval::text, v_unit::text, v_dom::text) IS NOT NULL
+       AND finance.fn_recurring_chain_ended(v_head, GREATEST(NULLIF(p->>'effective_from', '')::date, v_today)) THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'policy_ended',
+            'reason', 'The premium of this policy ends with ' || finance.fn_recurring_last_valid_day(v_head) || ' (policy status: ' || COALESCE(v_status, v_ins.status)
+                   || '), so its premium, rhythm or debit day cannot change after that. Nothing was changed. If the policy runs again, set status active in the same call; '
+                   || 'otherwise tell the user it has ended.');
     END IF;
     -- Beitrag/Rhythmus/Tag: verglichen wird mit dem Glied, das gemeint ist (auch eine geplante Aenderung)
     IF v_head IS NOT NULL AND (NULLIF(p->>'premium_amount', '') IS NOT NULL OR NULLIF(p->>'annual_premium', '') IS NOT NULL

@@ -1,7 +1,7 @@
 -- tests/db/finance/test_fn_set_savings_plan_reactivate.sql
 -- fn_set_savings_plan status=active nach fn_close_savings_plan oder einer Pause, mit und ohne geplante Betragsaenderung.
 --   Der Plan laeuft mit dem Betrag weiter, der beim Schliessen galt; mit ihm gekuendigte Aenderungen entfallen und stehen auf der
---   Karte. Nur pausiert bleibt die Aenderung. Plaene: 150 am Monatsersten, geplant 200 ab heute + 100 Tage.
+--   Karte. Nur pausiert bleibt die Aenderung. Am Ende: eine geplante Aenderung korrigieren oder zuruecknehmen. Plaene: 150 am Monatsersten, geplant 200 ab heute + 100 Tage.
 BEGIN;
 
 CREATE FUNCTION pg_temp.m(p_off int) RETURNS date LANGUAGE sql AS $$
@@ -160,4 +160,66 @@ BEGIN
     RAISE EXCEPTION 'FAIL savings plan reactivate [P8 am Ausfuehrungstag]: %', r; END IF;
   RAISE NOTICE 'PASS fn_set_savings_plan [wieder aktiv: geschlossen, geplante Aenderung, Sparziel, pausiert, neuer Betrag, Ablehnung, spaeterer Start, Ausfuehrungstage]';
 END $$;
+-- Geplante Betragsaenderung korrigieren oder zuruecknehmen (150, geplant 200 ab heute + 100 Tage), wie das Werkzeug: Probelauf, dann
+-- Schreiben mit dessen effective-Werten
+CREATE FUNCTION pg_temp.viacard(p_name text, p_more jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE p jsonb := jsonb_build_object('savings_plan_name', p_name) || p_more; d jsonb; r jsonb;
+BEGIN
+  d := core.fn_dry_run('finance.fn_set_savings_plan(jsonb)'::regprocedure, p);
+  IF (d->>'ok')::boolean IS DISTINCT FROM true THEN RETURN d; END IF;
+  r := finance.fn_set_savings_plan(p || COALESCE(d->'effective', '{}'));
+  IF (r - 'recurring_payment_id' - 'previous_rp_id') IS DISTINCT FROM (d - 'recurring_payment_id' - 'previous_rp_id' - 'dry_run') THEN
+    RAISE EXCEPTION 'FAIL savings plan planned [Karte und Buchung verschieden, %]: % | %', p_name, d, r; END IF;
+  RETURN r;
+END $$;
+
+DO $$
+DECLARE r jsonb; v_chg date := core.fn_today() + 100; v_chg2 date := core.fn_today() + 170; v_name text; v_more jsonb;
+BEGIN
+  -- G1 "doch 150" ohne Tag: die geplante Aenderung faellt weg, die Karte nennt ihren Tag
+  PERFORM pg_temp.mkplan('__ssr_g1__', true, false);
+  r := pg_temp.viacard('__ssr_g1__', '{"new_amount":"150"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due('__ssr_g1__') IS DISTINCT FROM pg_temp.soll(NULL)
+     OR (r->'effective'->>'valid_from')::date IS DISTINCT FROM v_chg OR (r->>'planned_from')::date IS DISTINCT FROM v_chg
+     OR (r->>'previous_amount')::numeric IS DISTINCT FROM 200 OR pg_temp.notes(r) NOT LIKE '%@' || v_chg || '=150%' THEN
+    RAISE EXCEPTION 'FAIL savings plan planned [G1 doch 150]: % | %', r, pg_temp.due('__ssr_g1__'); END IF;
+  -- G2/G3 "doch 180", ohne Tag und mit dem geplanten Tag: gilt ab dem geplanten Tag, davor bleibt 150
+  FOR v_name, v_more IN VALUES ('__ssr_g2__', '{}'::jsonb), ('__ssr_g3__', jsonb_build_object('valid_from', v_chg)) LOOP
+    PERFORM pg_temp.mkplan(v_name, true, false);
+    r := pg_temp.viacard(v_name, '{"new_amount":"180"}'::jsonb || v_more);
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(v_name) IS DISTINCT FROM replace(pg_temp.soll(v_chg), '=200', '=180')
+       OR (r->'effective'->>'valid_from')::date IS DISTINCT FROM v_chg OR (r->>'monthly_amount')::numeric IS DISTINCT FROM 180
+       OR (r->>'split')::boolean IS DISTINCT FROM false THEN
+      RAISE EXCEPTION 'FAIL savings plan planned [% doch 180]: % | %', v_name, r, pg_temp.due(v_name); END IF;
+  END LOOP;
+  -- G4 derselbe Betrag wie geplant: nichts zu aendern; mit einer Notiz wird nur sie gespeichert
+  r := pg_temp.viacard('__ssr_g3__', '{"new_amount":"180"}');
+  IF r->>'code' IS DISTINCT FROM 'no_change' OR (r->>'amount_per_execution')::numeric IS DISTINCT FROM 180 THEN
+    RAISE EXCEPTION 'FAIL savings plan planned [G4 gleich]: %', r; END IF;
+  r := pg_temp.viacard('__ssr_g3__', '{"new_amount":"180","notes":"so bleibt es"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT notes FROM finance.savings_plans WHERE name = '__ssr_g3__') IS DISTINCT FROM 'so bleibt es'
+     OR pg_temp.due('__ssr_g3__') IS DISTINCT FROM replace(pg_temp.soll(v_chg), '=200', '=180') THEN
+    RAISE EXCEPTION 'FAIL savings plan planned [G4 mit Notiz]: %', r; END IF;
+  -- G5 eine spaetere zweite Aenderung geht dazu; danach ohne Tag -> welche? (mit dem Feldnamen dieses Werkzeugs), nichts geschrieben
+  r := pg_temp.viacard('__ssr_g3__', jsonb_build_object('new_amount', '250', 'valid_from', v_chg2));
+  IF (r->>'split')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL savings plan planned [G5 zweite]: %', r; END IF;
+  FOR v_more IN VALUES ('{}'::jsonb), (jsonb_build_object('valid_from', core.fn_today() + 40)) LOOP
+    r := pg_temp.viacard('__ssr_g3__', '{"new_amount":"150"}'::jsonb || v_more);
+    IF r->>'code' IS DISTINCT FROM 'planned_change' OR position('valid_from = its date' IN r->>'reason') = 0 OR position('effective_from' IN r->>'reason') > 0
+       OR position(v_chg::text IN r->>'reason') = 0 OR position(v_chg2::text IN r->>'reason') = 0 THEN
+      RAISE EXCEPTION 'FAIL savings plan planned [G5 welche, %]: %', v_more, r; END IF;
+  END LOOP;
+  -- G6 die erste von zweien: nur sie aendert sich, die spaetere wird genannt
+  r := pg_temp.viacard('__ssr_g3__', jsonb_build_object('new_amount', '190', 'valid_from', v_chg));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'later_planned' NOT LIKE '%250%' || v_chg2 || '%' OR (r->>'previous_amount')::numeric IS DISTINCT FROM 180
+     OR (SELECT string_agg(abs(x.amount)::int || '@' || x.valid_from, ' ' ORDER BY x.valid_from) FROM finance.recurring_payments x
+          WHERE x.id IN (SELECT finance.fn_recurring_lineage(pg_temp.rp('__ssr_g3__'))) AND x.valid_from > core.fn_today())
+        IS DISTINCT FROM '190@' || v_chg || ' 250@' || v_chg2 THEN
+    RAISE EXCEPTION 'FAIL savings plan planned [G6 erste von zweien]: %', r; END IF;
+  -- G7 ungueltiger Betrag bleibt eine Ablehnung ohne Write
+  r := pg_temp.viacard('__ssr_g2__', '{"new_amount":"0"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'reason' NOT LIKE '%positive%' THEN RAISE EXCEPTION 'FAIL savings plan planned [G7 Betrag 0]: %', r; END IF;
+  RAISE NOTICE 'PASS fn_set_savings_plan [geplante Aenderung: zuruecknehmen, korrigieren, gleich, mehrere, erste von zweien]';
+END $$;
+
 ROLLBACK;

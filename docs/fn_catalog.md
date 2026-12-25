@@ -2759,7 +2759,7 @@
 ## career.fn_render_career_preferences
 - `career.fn_render_career_preferences(p_name text) -> text`
 - jsonb-Keys: commute_max_km, disliked_aspects, disliked_employers, disliked_industries, facts, preferred_aspects, remote_preference, salary_floor, salary_floor_basis, salary_floor_period
-- career.fn_render_career_preferences (READ) Render des career_preferences-Sidecars, Header-only: autoritativer Fakten-Header der gelernten Job-Praeferenzen (mag/meidet, Gehaltsuntergrenze, Arbeitsort, Pendelweg). Die generische Engine core.fn_fetch_context wrappt Banner/Stempel/Prosa. Eingabe: p_name (Name des Sidecars). Uniforme Signatur fn(text)->text. Rueckgabe: Header-Text oder NULL (kein facts-Sidecar -> nur Prosa). Vorbild career.fn_render_career_profile.
+- career.fn_render_career_preferences (READ) Render des career_preferences-Sidecars, Header-only: autoritativer Fakten-Header der gelernten Job-Praeferenzen (mag/meidet, Gehaltsuntergrenze, Arbeitsort, Pendelweg). Die generische Engine core.fn_fetch_context wrappt Banner/Stempel/Prosa. Listen mit "; " getrennt, weil ein Eintrag selbst ein Komma tragen kann: tool_set_career_preferences ersetzt eine Liste im Ganzen, der Coach schreibt die hier gelesenen Eintraege zurueck. Eingabe: p_name (Name des Sidecars). Uniforme Signatur fn(text)->text. Rueckgabe: Header-Text oder NULL (kein facts-Sidecar -> nur Prosa). Vorbild career.fn_render_career_profile.
 
 ## career.fn_render_career_profile
 - `career.fn_render_career_profile(p_name text) -> text`

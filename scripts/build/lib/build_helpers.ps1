@@ -1640,7 +1640,7 @@ function New-TelegramAnswerCallbackNode {
         }
         type = 'n8n-nodes-base.telegram'; typeVersion = 1.2; position = $Pos
         id = (New-Id); name = $Name
-        retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries
+        retryOnFail = $true; maxTries = $MaxTries; waitBetweenTries = $WaitBetweenTries; onError = 'continueRegularOutput'   # zu alte Quittung (Telegram 400): die Wahl ist schon gespeichert, der Lauf geht weiter
         credentials = @{ telegramApi = $CRED_TELEGRAM }
     }
 }

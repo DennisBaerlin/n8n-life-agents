@@ -149,6 +149,20 @@ BEGIN
     RAISE NOTICE 'PASS [8b] CLP-Cash ohne Kurs -> Runway-Zeile trägt sichtbaren FX-Warnhinweis (nie still unterzählen)';
   END;
 
+  -- ---------- TEST 8c: "unbegrenzt" nur aus Fixkosten -> der Hinweis auf fehlenden Alltag steht auch dort
+  UPDATE finance.recurring_payments SET amount = -800 WHERE name = '__rwr_exp__';
+  UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,transition,expected_gap_income_eur}', '1000') WHERE name='career_planning';
+  v_hdr := career.fn_render_career_planning('career_planning');
+  IF v_hdr NOT LIKE '%Runway: unbegrenzt%' OR v_hdr NOT LIKE '%everyday spending (groceries, card payments) is not known yet%' THEN
+    RAISE EXCEPTION 'FAIL [8c unbegrenzt ohne Alltag]: %', v_hdr; END IF;
+
+  -- ---------- TEST 8d: gar keine Ausgaben -> "Ausgaben fehlen noch", nie "unbegrenzt" oder "gedeckt"
+  DELETE FROM finance.recurring_payments WHERE name = '__rwr_exp__';
+  v_hdr := career.fn_render_career_planning('career_planning');
+  IF v_hdr NOT LIKE '%Runway: Ausgaben fehlen noch%' OR v_hdr LIKE '%unbegrenzt%' OR v_hdr LIKE '%gedeckt%' THEN
+    RAISE EXCEPTION 'FAIL [8d Ausgaben fehlen]: %', v_hdr; END IF;
+  RAISE NOTICE 'PASS [8c/8d] unbegrenzt mit Alltags-Hinweis, fehlende Ausgaben ohne Aussage';
+
   -- ---------- TEST 9 (graceful degradation): finance inaktiv -> Runway-Zeile entfaellt, Plan rendert weiter ----------
   UPDATE core.package_registry SET status='inactive' WHERE package='finance';
   v_hdr := career.fn_render_career_planning('career_planning');

@@ -8,9 +8,10 @@
 --   (Defense in depth: die *_ro-Rollen haben ohnehin kein EXECUTE).
 --   Eingabe: p_chat_id (text, nur Ziffern, sonst leer), p_limit Default 20, gekappt auf 1..100.
 --   Rueckgabe: Tabelle (id, source, board, external_id, title, employer, location, url, score, is_serendipity,
---   status, feedback_at, created_at); leer statt Fehler. Neueste Bewertung zuerst (feedback_at DESC NULLS LAST,
---   dann created_at DESC): die "zuletzt bewertete Stelle" fuer den Freitext-Grund-Loop ist die erste Zeile
---   mit feedback_at.
+--   status, feedback_at, created_at); leer statt Fehler. Drei Gruppen im Wechsel, je die neuesten zuerst:
+--   bewertet (feedback_at), weitergeleitet ohne Bewertung, uebrige Treffer (created_at). So verdraengen viele Bewertungen
+--   weder die weitergeleiteten noch die neuen Stellen. Die "zuletzt bewertete Stelle" fuer den Freitext-Grund-Loop bleibt die
+--   erste Zeile mit feedback_at.
 --   SECURITY DEFINER + gepinnter search_path + REVOKE PUBLIC; EXECUTE bekommt nur career_rw (Bulk-Grant aller
 --   career-fns in core.fn_provision_package_roles; der INVOKER-Bulk-Grant an career_ro laesst DEFINER-fns aus).
 --   Tests: tests/db/career/test_fn_read_job_matches.sql, tests/db/cross/test_role_permissions.sql
@@ -51,7 +52,9 @@ BEGIN
            jm.score, jm.is_serendipity, jm.status, jm.feedback_at, jm.created_at
       FROM career.job_matches jm
      WHERE jm.person_id = v_pid
-     ORDER BY jm.feedback_at DESC NULLS LAST, jm.created_at DESC
+     ORDER BY row_number() OVER (PARTITION BY jm.feedback_at IS NOT NULL, jm.feedback_at IS NULL AND jm.source = 'forwarded'
+                                 ORDER BY COALESCE(jm.feedback_at, jm.created_at) DESC, jm.id DESC),
+              CASE WHEN jm.feedback_at IS NOT NULL THEN 1 WHEN jm.source = 'forwarded' THEN 2 ELSE 3 END
      LIMIT LEAST(GREATEST(COALESCE(p_limit, 20), 1), 100);
 END;
 $$;

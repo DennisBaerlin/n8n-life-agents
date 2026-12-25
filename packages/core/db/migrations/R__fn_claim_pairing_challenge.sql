@@ -9,11 +9,14 @@
 --   Eingabe p: { challenge, telegram_user_id (live Member-from.id), chat_id (Member-Chat), language_code? }
 --   Rueckgabe:
 --     {ok:true,  staged:true, id, person_id, role, full_name, member_chat_id}  -> Owner-Notify mit Buttons
---     {ok:false, staged:false, pending:true}   -> Code bereits eingeloest (Owner-Bestaetigung offen)
+--     {ok:false, staged:false, pending:true, person_id, member_chat_id}
+--                                              -> Code bereits eingeloest (Owner-Bestaetigung offen) -> Antwort "wartet"
 --     {ok:false, staged:false}                 -> kein offener Member-Code (Owner-Code/ungueltig/abgelaufen)
 --                                                 -> der Orchestrator faellt auf den Owner-/Invalid-Pfad
 --     {ok:false, staged:false, blocked:true}   -> uid steht in agent.access_blocks (vor dem Stagen abgewiesen)
 --     {ok:false, staged:false, reason}         -> telegram_user_id bzw. chat_id fehlt
+--   role = heutige Rolle aus family (die Karte zeigt, was gebunden wird); fehlt die Person dort oder ist sie inzwischen
+--   Hauptperson, wird nicht gestaged.
 --   Owner-Codes (person_id NULL) matchen hier nie -> bleiben dem fn_consume-Pfad vorbehalten.
 --   p.language_code (Telegram from.language_code, roh) -> language_hint (normalisiert per
 --   agent.fn_normalize_language, sonst NULL) = nur ein Vorschlag fuer den Sprach-Picker nach dem Confirm, nie in family.
@@ -53,21 +56,26 @@ BEGIN
     WHERE id = (SELECT id FROM agent.pairing_state
                 WHERE challenge = v_chal AND person_id IS NOT NULL AND role <> 'owner'
                   AND consumed_at IS NULL AND claimed_at IS NULL AND expires_at > NOW()
+                  AND EXISTS (SELECT 1 FROM agent.core_contexts c, jsonb_array_elements(c.metadata->'facts'->'persons') pp
+                               WHERE c.name = 'family' AND pp->>'person_id' = pairing_state.person_id AND pp->>'role' <> 'owner')
                 ORDER BY id DESC LIMIT 1
                 FOR UPDATE SKIP LOCKED)
       AND consumed_at IS NULL AND claimed_at IS NULL AND expires_at > NOW()
-    RETURNING id, person_id, role INTO v_id, v_pid, v_role;
+    RETURNING id, person_id INTO v_id, v_pid;
 
     IF v_id IS NULL THEN
         -- Schon gestaged (Mitglied hat den Code bereits eingeloest, Owner-Bestaetigung offen)?
-        IF EXISTS (SELECT 1 FROM agent.pairing_state
-                   WHERE challenge = v_chal AND claimed_uid = v_uid AND consumed_at IS NULL) THEN
-            RETURN jsonb_build_object('ok', false, 'staged', false, 'pending', true);
+        SELECT person_id INTO v_pid FROM agent.pairing_state
+        WHERE challenge = v_chal AND claimed_uid = v_uid AND consumed_at IS NULL
+        ORDER BY id DESC LIMIT 1;
+        IF v_pid IS NOT NULL THEN
+            RETURN jsonb_build_object('ok', false, 'staged', false, 'pending', true,
+                                      'person_id', v_pid, 'member_chat_id', v_chat);
         END IF;
         RETURN jsonb_build_object('ok', false, 'staged', false);
     END IF;
 
-    SELECT NULLIF(trim(concat_ws(' ', pp->>'first_name', pp->>'last_name')), '') INTO v_name
+    SELECT NULLIF(trim(concat_ws(' ', pp->>'first_name', pp->>'last_name')), ''), pp->>'role' INTO v_name, v_role
     FROM agent.core_contexts c, jsonb_array_elements(c.metadata->'facts'->'persons') pp
     WHERE c.name = 'family' AND pp->>'person_id' = v_pid
     LIMIT 1;

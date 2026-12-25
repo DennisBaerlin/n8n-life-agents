@@ -181,11 +181,11 @@ function Build-AgentCareerAdvisor {
     # read_job_matches: career.job_matches ist person-privat und fuer career_ro gesperrt
     # (core.fn_provision_package_roles). Gebundenes Fenster career.fn_read_job_matches(chat_id, limit):
     # chat_id build-fix aus dem Start-Node (nie $fromAI), Credential career_rw (keine Frei-SQL-Rolle; EXECUTE auf die
-    # DEFINER-fn hat nur career_rw). Muster read_plan: keine $fromAI-Inputs (die 20 neuesten genuegen dem Gespraech).
+    # DEFINER-fn hat nur career_rw). Muster read_plan: keine $fromAI-Inputs (20 Zeilen genuegen dem Gespraech).
     $nToolReadJobs = [ordered]@{
         parameters = [ordered]@{
             descriptionType = 'manual'
-            toolDescription = 'Read your own job matches (the weekday scan + forwarded postings), automatically scoped to the asking person - the 20 most recently rated first (feedback_at DESC; the first row with feedback_at is the most-recently-rated match), then newest. Returns id, source, title, employer, location, url, score, is_serendipity, status, feedback_at, created_at. Takes NO arguments - it is scoped to the current user for you.'
+            toolDescription = 'Read your own job matches (the weekday scan + forwarded postings), automatically scoped to the asking person - up to 20, alternating rated (feedback_at set), forwarded and new unrated ones, newest first per group; the first row with feedback_at is the most-recently-rated match. Returns id, source, title, employer, location, url, score, is_serendipity, status, feedback_at, created_at. Takes NO arguments - it is scoped to the current user for you.'
             operation = 'executeQuery'
             query = "=SELECT id, source, title, employer, location, url, score, is_serendipity, status, feedback_at, created_at FROM career.fn_read_job_matches((`$1::jsonb)->>'chat_id', 20);"
             options = [ordered]@{ queryReplacement = "={{ JSON.stringify({ chat_id: `$('$START_NODE').item.json.chat_id }) }}" }

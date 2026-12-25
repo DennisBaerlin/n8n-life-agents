@@ -28,11 +28,11 @@ Das Projekt selbst ist kostenlos (MIT-Lizenz) und braucht kein GitHub-Konto. Lau
 
 ## So läuft die Einrichtung
 
-Auf beiden Wegen kommen **alle Fragen zuerst**, in einem Fragebogen (auf dem Linux-Server im Browser deines Laptops, bei der Start-App im Fenster): Weg ins Internet, Angaben über dich, Telegram-Bot, Anthropic- und (optional) Google-Schlüssel, welche Funktionen du willst und wohin gesichert wird. Vor jeder Frage erklärt ein kurzer Text, wofür die Angabe gebraucht wird, wo du sie bekommst und was passiert, wenn du sie überspringst. **Pflicht** sind Vorname, Nachname, Geburtsdatum, das Telegram-Bot-Token und der Anthropic-Schlüssel — ohne sie kann der Bot nicht mit dir sprechen. Jede Antwort wird sofort gespeichert: Brichst du ab, verlierst du nichts und machst beim nächsten Mal dort weiter.
+Auf beiden Wegen kommen **alle Fragen zuerst**, in einem Fragebogen (auf dem Linux-Server im Browser deines Laptops, bei der Start-App im Fenster): Angaben über dich, Telegram-Bot, Anthropic- und (optional) Google-Schlüssel, welche Funktionen du willst, der Weg ins Internet und wohin gesichert wird. Vor jeder Frage erklärt ein kurzer Text, wofür die Angabe gebraucht wird, wo du sie bekommst und was passiert, wenn du sie überspringst. **Pflicht** sind Vorname, Nachname, Geburtsdatum, das Telegram-Bot-Token und der Anthropic-Schlüssel — ohne sie kann der Bot nicht mit dir sprechen. Jede Antwort wird sofort gespeichert: Brichst du ab, verlierst du nichts und machst beim nächsten Mal dort weiter.
 
 Nach der letzten Frage zeigt eine **Übersicht** alle Antworten (Geheimes nur als „gesetzt"). Erst mit deinem Ja geht die Installation los, vorher kannst du einzelne Angaben ändern oder abbrechen. Etwas später ändern oder nachtragen (z. B. ein neues Bot-Token) geht jederzeit mit `lifeagents reconfigure`; nur den Weg ins Internet kannst du nicht mehr wechseln.
 
-Hast du den Tunnel gewählt, richtet die Installation Tailscale ein und zeigt dir den Anmelde-Link (siehe [„Weg 1: Tunnel"](#tunnel)). Zum Schluss kommt der [Telegram-Schritt](#mit-telegram-verbinden).
+Hast du den Tunnel gewählt, meldest du dich nach der Übersicht bei Tailscale an; erst danach startet die Installation (siehe [„Weg 1: Tunnel"](#tunnel)). Zum Schluss kommt der [Telegram-Schritt](#mit-telegram-verbinden).
 
 ## Was eingerichtet wird
 
@@ -78,7 +78,7 @@ Es öffnet sich eine Auswahl-Liste (Leertaste markiert, Enter startet). Danach l
 
 ## Erreichbarkeit
 
-Damit Telegram deinem Bot Nachrichten schicken kann, muss dein Rechner **von außen über HTTPS erreichbar** sein. Darum fragt der Fragebogen als Erstes: „Wie soll Telegram deinen Rechner erreichen?“ Es gibt zwei Wege. Den nötigen Türsteher (HTTPS-Zugang) bringt die Einrichtung selbst mit; du brauchst keine eigene Domain und keinen eigenen Reverse Proxy.
+Damit Telegram deinem Bot Nachrichten schicken kann, muss dein Rechner **von außen über HTTPS erreichbar** sein. Darum fragt der Fragebogen: „Wie soll Telegram deinen Rechner erreichen?“ Es gibt zwei Wege. Den nötigen Türsteher (HTTPS-Zugang) bringt die Einrichtung selbst mit; du brauchst keine eigene Domain und keinen eigenen Reverse Proxy.
 
 | Weg | Für wen | Was du brauchst |
 |---|---|---|
@@ -93,10 +93,10 @@ Dein Rechner baut selbst eine verschlüsselte Verbindung zu **Tailscale** auf (g
 
 So läuft es:
 
-1. Im Fragebogen bei der ersten Frage **Über einen sicheren Tunnel** wählen (vorausgewählt). Weitere Fragen zur Erreichbarkeit gibt es nicht.
-2. Nach der Übersicht und der Installation kommt der Schritt „Verbinden“. Er zeigt einen **Anmelde-Link**. Öffne ihn im Browser, melde dich bei Tailscale an (oder leg dort ein Konto an) und bestätige das neue Gerät.
-3. Verlangt Tailscale die Freigabe für Nachrichten von außen (Funnel), zeigt der Fragebogen auch dafür einen Link. Einmal zustimmen, dann auf **Noch einmal prüfen**.
-4. Steht der Tunnel, geht es mit dem [Telegram-Schritt](#mit-telegram-verbinden) weiter. Bei einem neuen Tailscale-Konto kann es laut Tailscale bis zu 10 Minuten dauern, bis die Adresse im Internet bekannt ist.
+1. Im Fragebogen bei der Frage „Wie soll Telegram deinen Rechner erreichen?“ **Über einen sicheren Tunnel** wählen (vorausgewählt). Weitere Fragen zur Erreichbarkeit gibt es nicht.
+2. Nach der Übersicht, noch vor der Installation, zeigt der Fragebogen den Knopf **Tailscale-Anmeldung öffnen**. Melde dich dort an (oder leg ein Konto an) und bestätige das neue Gerät.
+3. Verlangt Tailscale die Freigabe für Nachrichten von außen (Funnel), zeigt der Fragebogen auch dafür einen Link. Stimme einmal zu, danach geht es von selbst weiter.
+4. Steht der Tunnel, startet die Installation. Danach kommt der [Telegram-Schritt](#mit-telegram-verbinden). Bei einem neuen Tailscale-Konto kann es laut Tailscale bis zu 10 Minuten dauern, bis die Adresse im Internet bekannt ist.
 
 Was der Tunnel freigibt: nur die Telegram-Pfade aus der Liste unter [Reverse Proxy](#reverse-proxy) und die [Übersicht](uebersicht-app.html), alles andere antwortet mit 404. Die n8n-Oberfläche ist von außen nicht erreichbar. Den Stand zeigen `lifeagents proxy show` und `lifeagents doctor`. Läuft die Geräte-Anmeldung bei Tailscale einmal ab, schweigt der Bot danach; im Tailscale-Konto unter *Machines* beim Gerät „Disable key expiry“ wählen, dann läuft sie nicht ab.
 

@@ -9,7 +9,7 @@
 --       "currencies": { "VWCE": "EUR", "AAPL": "USD" },    (optional: { symbol -> Yahoo-meta.currency }; gewinnt
 --                                                           ueber quote_currency/Holding-Waehrung, wird registriert;
 --                                                           unbrauchbar (kein ^[A-Z]{3}$, Edelmetall) -> Symbol
---                                                           uebersprungen; Pence 'GBp' normalisiert der Cron)
+--                                                           uebersprungen; Pence, Cent, Agorot normalisiert der Cron)
 --       "as_of":  "2026-06-20",                            (optional, default CURRENT_DATE)
 --       "source": "yahoo" }                                (optional, default 'yahoo' = aktueller Provider-Fallback)
 --
@@ -38,7 +38,7 @@ BEGIN
 
   -- Yahoo-Robustheit: der Cron liefert je Symbol die echte Quote-Waehrung mit (p->'currencies'). Vor dem INSERT
   -- jede distinkte valide (^[A-Z]{3}$) gefetchte Waehrung registrieren -> FK-Schutz fuer market_prices.currency
-  -- (idempotent, ON CONFLICT DO NOTHING in fn_ensure_currency). Pence ('GBp') normalisiert bereits der Cron.
+  -- (idempotent, ON CONFLICT DO NOTHING in fn_ensure_currency). Untereinheiten (Pence, Cent, Agorot) normalisiert bereits der Cron.
   PERFORM finance.fn_ensure_currency(c)
   FROM (SELECT DISTINCT btrim(value) AS c
         FROM jsonb_each_text(COALESCE(p->'currencies', '{}'::jsonb))

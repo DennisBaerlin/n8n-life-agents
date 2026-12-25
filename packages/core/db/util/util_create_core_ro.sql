@@ -109,8 +109,8 @@ BEGIN
     LOOP
         EXECUTE format('REVOKE ALL ON %s FROM core_ro', v_t);
     END LOOP;
-    -- /kosten: core.llm_usage zeigt, wann welcher Assistent lief (Tagesablauf des Owners) -> nur ueber das DEFINER-Fenster
-    -- core.fn_get_llm_cost_report mit Owner-Gate, nie roh fuer den Frei-SQL-Pfad (ein Mitglied fragt den Guide).
+    -- /kosten: core.llm_usage zeigt, wann welcher Assistent lief (Tagesablauf des Owners) -> nur ueber
+    -- core.fn_get_llm_cost_report, nie fuer den Frei-SQL-Pfad (ein Mitglied fragt den Guide); REVOKE der fn unten.
     IF to_regclass('core.llm_usage') IS NOT NULL THEN
         REVOKE ALL ON core.llm_usage FROM core_ro;
     END IF;
@@ -240,11 +240,12 @@ DO $$ BEGIN
     END IF;
 END $$;
 
--- /kosten: der Sub core.sub_send_cost_report liest den Kosten-Report unter __CRED_POSTGRES_CORE_RO__ ueber das
--- DEFINER-Fenster core.fn_get_llm_cost_report(jsonb) (Owner-Gate in der fn). Grant am Rollen-Ort (Muster oben).
+-- /kosten: das Owner-Gate von core.fn_get_llm_cost_report(jsonb) haengt an der uebergebenen chat_id; im Frei-SQL-Pfad waehlt
+-- das Modell sie selbst. Darum kein EXECUTE fuer core_ro (core_ro_eval erbt); core.sub_send_cost_report liest mit der
+-- Haupt-Credential. Ausdruecklicher REVOKE: Bestands-Installationen tragen den frueheren Grant.
 DO $$ BEGIN
     IF to_regprocedure('core.fn_get_llm_cost_report(jsonb)') IS NOT NULL THEN
-        GRANT EXECUTE ON FUNCTION core.fn_get_llm_cost_report(jsonb) TO core_ro;
+        REVOKE ALL ON FUNCTION core.fn_get_llm_cost_report(jsonb) FROM core_ro;
     END IF;
 END $$;
 

@@ -3,7 +3,7 @@
 # Deterministisch, kein LLM. Loest beim Kauf (book_stock_buy) / Korrigieren (set_holding) das richtige Yahoo-
 # Kurs-Symbol fuer eine ISIN auf, damit der Markt-Preis-Cron (COALESCE(provider_symbol, symbol)) verlaesslich
 # trifft. Quelle = Yahoo (wie Portfolio Performance): v1/finance/search?q=ISIN -> Kandidaten -> je Kandidat
-# v8/finance/chart (Preis/Waehrung/Boerse; GBp/Pence -> GBP/100). Disambiguierung per Waehrung == price_currency
+# v8/finance/chart (Preis/Waehrung/Boerse; Untereinheiten: Get-YahooUnitJs). Disambiguierung per Waehrung == price_currency
 # (die vom Nutzer mit dem Kaufkurs genannte Waehrung; zuverlaessiger Selektor), darin die erste plausible Notierung. Best-effort /
 # non-blocking: alle HTTP in einem Code-Node (this.helpers.httpRequest top-level, try/catch, timeout 3000ms) wie der
 # Cron; jeder Fehler/Ausfall -> { verified:false, provider_symbol:raw } -> die Buchung laeuft trotzdem. Output flach:
@@ -19,10 +19,15 @@
 # FX nur roh gegen den Kaufkurs (grobes Band). adoptable = eine Regel "darf als Kursquelle gespeichert werden"
 # (verified oder plausible Fremdwaehrungs-Notierung derselben ISIN) fuer alle Aufrufer. try_symbols (Websuche) sind nicht
 # ISIN-gebunden -> dort nie foreign_listing (nur Treffer in Wunschwaehrung). name = Yahoo-Name der Notierung.
+# Yahoo-Waehrung samt Untereinheiten (Pence, Cent, Agorot = 1/100). Geteilt mit cron.refresh_market_prices und
+# sub.fetch_historic_price. Unbekannte Einheit -> null: kein Kurs statt eines still falsch etikettierten.
+function Get-YahooUnitJs {
+    return "const YAHOO_MINOR = { GBp: 'GBP', ZAc: 'ZAR', ILA: 'ILS' };`nconst yahooUnit = (c) => (YAHOO_MINOR[c] ? { ccy: YAHOO_MINOR[c], div: 100 } : /^[A-Z]{3}`$/.test(c) ? { ccy: c, div: 1 } : null);`n"
+}
 function Build-ResolveYahooSymbol {
     $trig = Build-Trigger @('isin','raw_symbol','price_currency','price_per_share','provider_symbol','ref_price','ref_currency','cost_price','cost_currency','fx_rates','try_symbols') @(0, 0)
 
-    $resolveJs = @'
+    $resolveJs = (Get-YahooUnitJs) + @'
 const isin    = String($('Start').item.json.isin || '').trim();
 const raw     = String($('Start').item.json.raw_symbol || '').trim();
 const wantCcy = String($('Start').item.json.price_currency || '').trim().toUpperCase();
@@ -43,15 +48,15 @@ function out(o) {
   r.adoptable = r.verified === true || (r.foreign_listing === true && r.plausible === true);
   return [{ json: r }];
 }
-// PURE: parst eine Yahoo-Chart-Antwort -> {symbol,price,currency,exchange,name} | null (Pence GBp -> GBP/100)
+// PURE: parst eine Yahoo-Chart-Antwort -> {symbol,price,currency,exchange,name} | null (Untereinheit -> Hauptwaehrung, unbekannte Einheit -> null)
 function parseChart(res, sym) {
   const r = res && res.chart && res.chart.result && res.chart.result[0];
   const m = r && r.meta ? r.meta : null;
   if (!m) return null;
-  let px = Number(m.regularMarketPrice); let ccy = String(m.currency || '');
-  if (ccy === 'GBp') { px = px / 100; ccy = 'GBP'; }
-  if (!(px > 0) || Number.isNaN(px)) return null;
-  return { symbol: sym, price: px, currency: ccy.toUpperCase(), exchange: String(m.exchangeName || m.fullExchangeName || ''),
+  const unit = yahooUnit(String(m.currency || ''));
+  const px = unit ? Number(m.regularMarketPrice) / unit.div : NaN;
+  if (!(px > 0)) return null;
+  return { symbol: sym, price: px, currency: unit.ccy, exchange: String(m.exchangeName || m.fullExchangeName || ''),
            name: String(m.longName || m.shortName || '') };
 }
 // Plausi (EINE Adresse fuer alle Aufrufer): Kurs des Kandidaten vs. Referenzen der Position (eine reicht).
@@ -136,7 +141,7 @@ try {
 
     $sticky = Build-Sticky 'Überblick' @(-360, -300) `
         'Yahoo-Symbol-Auflösung (Kauf-Zeit, deterministisch, kein LLM)' `
-        'Input { isin, raw_symbol, price_currency, price_per_share, provider_symbol, ref_price/ref_currency, cost_price/cost_currency, fx_rates, try_symbols }. EIN Code-Node, alle HTTP via this.helpers.httpRequest (timeout 3000ms, try/catch -> BEST-EFFORT/NON-BLOCKING: jeder Yahoo-Ausfall liefert {verified:false, provider_symbol:raw}, die Buchung läuft trotzdem). Pfad: KEINE ISIN (Krypto) -> roh; provider_symbol gegeben -> nur dieses prüfen; try_symbols (Websuche-Funde der Kurs-Lücken-Erinnerung) -> genau diese Ticker; sonst Yahoo v1/finance/search?q=ISIN -> Kandidaten -> je Kandidat v8/finance/chart (Preis/Währung/Börse/Name, GBp/Pence->GBP/100). SELEKTOR = Währung == price_currency, darin die erste PLAUSIBLE Notierung. PLAUSI-PFLICHT (Owner 2026-10-27): verified nur mit passender Kurs-Größenordnung — eine von zwei Referenzen muss passen: letzter Kurs (ref_price, Band 0,8-1,25) ODER Kauf-/Einstandskurs (cost_price bzw. price_per_share, Band 0,2-5); ohne Referenz nie verified. Andere Währung als die Referenz: Vergleich in EUR über fx_rates, sonst grob gegen den Kaufkurs. adoptable = darf gespeichert werden (verified oder plausible Fremdwährungs-Notierung derselben ISIN; Websuche-Ticker nie Fremdwährung). Output: { ok, verified, plausible, adoptable, provider_symbol, market_price, currency, exchange, name, candidates[<=4, alle Währungen] }. Aufrufer (book_stock_buy/set_holding/commit_import) zeigen das im HITL + schlagen provider_symbol vor (Owner bestätigt am Gate); tool_verify_price_symbol gibt die Kandidaten an den Agenten (Auswahl-Rückfrage). foreign_listing (2026-10-23): keine Notierung in der Wunschwährung -> bester Kandidat in Fremdwährung derselben ISIN (z. B. USD-Notierung); Aufrufer übernehmen ihn bei plausible, die Bewertung rechnet per FX in EUR um.' 360 820
+        'Input { isin, raw_symbol, price_currency, price_per_share, provider_symbol, ref_price/ref_currency, cost_price/cost_currency, fx_rates, try_symbols }. EIN Code-Node, alle HTTP via this.helpers.httpRequest (timeout 3000ms, try/catch -> BEST-EFFORT/NON-BLOCKING: jeder Yahoo-Ausfall liefert {verified:false, provider_symbol:raw}, die Buchung läuft trotzdem). Pfad: KEINE ISIN (Krypto) -> roh; provider_symbol gegeben -> nur dieses prüfen; try_symbols (Websuche-Funde der Kurs-Lücken-Erinnerung) -> genau diese Ticker; sonst Yahoo v1/finance/search?q=ISIN -> Kandidaten -> je Kandidat v8/finance/chart (Preis/Währung/Börse/Name; Pence, südafrikanische Cent und Agorot -> /100, unbekannte Einheit -> kein Kandidat). SELEKTOR = Währung == price_currency, darin die erste PLAUSIBLE Notierung. PLAUSI-PFLICHT (Owner 2026-10-27): verified nur mit passender Kurs-Größenordnung — eine von zwei Referenzen muss passen: letzter Kurs (ref_price, Band 0,8-1,25) ODER Kauf-/Einstandskurs (cost_price bzw. price_per_share, Band 0,2-5); ohne Referenz nie verified. Andere Währung als die Referenz: Vergleich in EUR über fx_rates, sonst grob gegen den Kaufkurs. adoptable = darf gespeichert werden (verified oder plausible Fremdwährungs-Notierung derselben ISIN; Websuche-Ticker nie Fremdwährung). Output: { ok, verified, plausible, adoptable, provider_symbol, market_price, currency, exchange, name, candidates[<=4, alle Währungen] }. Aufrufer (book_stock_buy/set_holding/commit_import) zeigen das im HITL + schlagen provider_symbol vor (Owner bestätigt am Gate); tool_verify_price_symbol gibt die Kandidaten an den Agenten (Auswahl-Rückfrage). foreign_listing (2026-10-23): keine Notierung in der Wunschwährung -> bester Kandidat in Fremdwährung derselben ISIN (z. B. USD-Notierung); Aufrufer übernehmen ihn bei plausible, die Bewertung rechnet per FX in EUR um.' 360 820
 
     $nodes = @($trig, $resolve, $sticky)
     $conns = [ordered]@{ 'Start' = @{ main = @( ,@( E 'Resolve' ) ) } }

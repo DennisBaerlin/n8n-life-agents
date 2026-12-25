@@ -27,6 +27,9 @@
 --       kein Treffer + vollstaendiger Neu-Datensatz (first/last/birth_date/role) -> neue Person mit Slug von
 --       agent.fn_person_slug; mehrdeutig/unvollstaendig -> {ok:false}. Eine unbekannte person_id -> {ok:false}
 --       (keine vom LLM erfundenen Slugs).
+--     * family: niemand wird per Chat Hauptperson (role owner), und die schreibende Hauptperson kann sich weder herabstufen
+--       noch ihre Telegram-Nummer aendern oder loeschen -> {ok:false} (sonst stuende der Haushalt ohne Hauptperson da). Eine
+--       andere Hauptperson herabstufen geht. Bewusst nicht im Validator: Rueckspielen/Installer schreiben auch ohne Owner.
 --     Ohne chat_id (CLI, Pairing, interne Aufrufer): person_id Pflicht, as_of stempelt die fn nur, wenn es fehlt.
 --   Relative Zeitangaben in *_date / since ("-12 years", "last monday") loest core.fn_resolve_fact_dates auf.
 --
@@ -93,6 +96,7 @@ DECLARE
     v_chat_path  BOOLEAN := NULLIF(trim(COALESCE(p->>'chat_id', '')), '') IS NOT NULL;
     v_match      TEXT;
     v_cnt        INT;
+    v_self       TEXT;
 BEGIN
     IF v_name IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'context_name is required');
@@ -284,6 +288,26 @@ BEGIN
             END IF;
             v_updated := v_updated || (v_e->>'person_id');
         END LOOP;
+        -- Hauptperson-Schutz (Chat-Pfad, s. Header): Vorher/Nachher je Person mit Rolle owner auf einer Seite.
+        IF v_name = 'family' AND v_chat_path THEN
+            IF core.fn_chat_id_numeric(p->>'chat_id') THEN
+                v_self := agent.fn_resolve_sender((p->>'chat_id')::bigint) ->> 'person_id';
+            END IF;
+            SELECT CASE WHEN o.p->>'role' IS DISTINCT FROM 'owner'
+                        THEN format('role owner of "%s" cannot be granted in the chat', n.p->>'person_id')
+                        ELSE 'you cannot give up your own owner role or change your own Telegram connection in the chat' END
+              INTO v_err
+              FROM jsonb_array_elements(v_persons) n(p)
+              LEFT JOIN jsonb_array_elements(COALESCE(v_old->'persons', '[]'::jsonb)) o(p) ON o.p->>'person_id' = n.p->>'person_id'
+             WHERE (n.p->>'role' = 'owner' AND o.p->>'role' IS DISTINCT FROM 'owner')
+                OR (o.p->>'role' = 'owner' AND o.p->>'person_id' = v_self
+                    AND (n.p->>'role' IS DISTINCT FROM 'owner'
+                         OR n.p->>'telegram_user_id' IS DISTINCT FROM o.p->>'telegram_user_id'))
+             LIMIT 1;
+            IF v_err IS NOT NULL THEN
+                RETURN jsonb_build_object('ok', false, 'reason', v_err);
+            END IF;
+        END IF;
         v_merged := jsonb_set(v_merged, '{persons}', v_persons);
     END IF;
 

@@ -25,9 +25,10 @@
 --   DB mit dem Kurs aus core.fn_currency_rate('USD', <Waehrung>) (Anbieter-Registry §3.14, kein Paket beim Namen). Ohne
 --   Waehrung (leerer Wert), ohne Anbieter oder ohne Kurs fehlt der Block, die Anzeige bleibt bei Dollar.
 --   Betraege auf 4 Nachkommastellen gerundet; die Anzeige formatiert nur.
---   Auth: SECURITY DEFINER (der /kosten-Sub liest unter core_ro), search_path gepinnt, alles voll-qualifiziert,
+--   Auth: nur die Haupt-Credential ruft sie (/kosten-Sub); core_ro ist ausdruecklich gesperrt (util_create_core_ro.sql), weil im
+--   Frei-SQL-Pfad das Modell die chat_id waehlt. SECURITY DEFINER, search_path gepinnt, alles voll-qualifiziert,
 --   kein dynamisches SQL in der fn selbst (den Kurs holt core.fn_currency_rate, INVOKER; es ruft die Anbieter-fn aus
---   core.rate_providers per EXECUTE). EXECUTE nur an core_ro (util_create_core_ro.sql).
+--   core.rate_providers per EXECUTE).
 --   Tests: tests/db/core/test_fn_get_llm_cost_report.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION core.fn_get_llm_cost_report(p jsonb)

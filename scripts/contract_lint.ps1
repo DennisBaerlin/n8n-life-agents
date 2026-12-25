@@ -1486,6 +1486,21 @@ function Test-HandoffTools([string]$Pkg, [string]$PkgDir, [string]$Domain, $Adv)
     return $out
 }
 
+# Teile des Plan-Gespraechs (advisors.<domain>.stages) = Katalog-Keys <pkg>.plan_section.*: ohne stages reiht core.fn_advisor_parts
+# alphabetisch (career: Weg vor Ausgangslage), ein fehlender Teil kaeme nie an die Reihe, ein unbekannter haette keinen Namen.
+function Test-AdvisorStages([string]$Pkg, $Spec, [string[]]$CatalogKeys) {
+    $pre = "$Pkg.plan_section."
+    $want = @($CatalogKeys | Where-Object { $_ -cmatch "^$([regex]::Escape($pre))[a-z0-9_]+$" } | ForEach-Object { $_.Substring($pre.Length) })
+    if (-not $want.Count) { return }
+    $have = @(foreach ($s in @($Spec.stages)) { foreach ($k in @($s.sections)) { if ($k -is [string]) { $k } elseif ($k) { [string]$k.key } } })
+    $miss = @($want | Where-Object { $have -cnotcontains $_ }); $extra = @($have | Where-Object { $want -cnotcontains $_ })
+    if ($miss.Count) { "stages ohne Teil: $($miss -join ', ') (steht als $pre* im Katalog)" }
+    if ($extra.Count) { "stages mit Teil ohne Katalog-Text: $($extra -join ', ')" }
+}
+$stSpec = '{"stages":[{"key":"plan","sections":["b",{"key":"a"}]}]}' | ConvertFrom-Json
+if (@(Test-AdvisorStages 'x' $stSpec @('x.plan_section.a', 'x.plan_section.b')).Count -or @(Test-AdvisorStages 'x' ([pscustomobject]@{}) @('x.plan_section.a')).Count -ne 1 -or
+    @(Test-AdvisorStages 'x' $stSpec @('x.plan_section.a', 'x.plan_section.c')).Count -ne 2) { $errors.Add("ADVISOR-STAGES Selbst-Assert: fehlende oder fremde Teile werden nicht erkannt.") }
+
 # Paket-fns rund um die Vormerkungen (advisors.<domain>.handoff_check_fn, handoff_diff_fn, entry_effects_fn, handoff_item_fn): Core ruft sie
 # dynamisch und behandelt eine fehlende oder falsch signierte fn, als gaebe es keine; ein Tippfehler bliebe also still. Darum:
 # eigene Paket-fn <pkg>.fn_*, nur mit handoff_agent (sonst traegt niemand ein), feste Signatur und RETURNS jsonb.
@@ -1672,6 +1687,11 @@ foreach ($pdir in (Get-ChildItem $pkgDir -Directory -ErrorAction SilentlyContinu
             } elseif ($p.Value.PSObject.Properties.Name -contains 'handoff_tools') {
                 $errors.Add("HANDOFF-TOOLS: packages/$pkg/manifest.json advisors '$($p.Name)'.handoff_tools ohne handoff_agent -- niemand traegt die Vormerkungen ein.")
             }
+            $deJson = Join-Path $pdir.FullName 'locales\de.json'
+            $deKeys = if (Test-Path $deJson) { @(([System.IO.File]::ReadAllText($deJson, $Utf8NoBom) | ConvertFrom-Json).PSObject.Properties.Name) } else { @() }
+            foreach ($e in @(Test-AdvisorStages $pkg $p.Value $deKeys)) { $errors.Add("ADVISOR-STAGES: packages/$pkg/manifest.json advisors '$($p.Name)': $e") }
+            # Das Karriere-Gespraech beginnt bei der Ausgangslage, der Weg kommt zuletzt.
+            if ($p.Name -eq 'career' -and (@($p.Value.stages.sections) -join ',') -cne 'situation,targets,path') { $errors.Add("ADVISOR-STAGES: career muss die Teile situation, targets, path in dieser Reihenfolge fuehren.") }
             # plan_validate_fn braucht kein plan_step (liest nur die Pruefstelle); ein Tippfehler liesse den Seeder die ganze Zeile ueberspringen.
             if ($p.Value.PSObject.Properties.Name -contains 'plan_validate_fn') {
                 if (-not (Test-PlanValidateFnName $pkg ([string]$p.Value.plan_validate_fn))) {

@@ -409,8 +409,8 @@ test('Kredit, Zins erst spaeter: die Karte zeigt nur die Rate und sagt, dass Zin
   const text = card('finance.note.loan_interest_later_fixed');
   assert.match(text, /700,00\s€ → 900,00\s€/);
   assert.match(text, /Gilt ab: 01\.03\.2027/);
-  assert.match(card('finance.note.loan_interest_later'), /Der neue Zins von 3,6 % ab 01\.03\.2027 wird noch nicht gespeichert\. Für die Raten davor gilt der alte Zins\./);
-  assert.match(text, /Der neue Zins von 3,6 % ab 01\.03\.2027 wird noch nicht gespeichert, die neue Zinsbindung auch nicht\. Für die Raten davor gilt der alte Zins\./);
+  assert.match(card('finance.note.loan_interest_later'), /Der neue Zins von 3,6 % ab 01\.03\.2027 wird noch nicht gespeichert\. Für die Raten davor gilt der alte Zins\. Von selbst ändert sich der Zins nicht: Nenne ihn mir später noch einmal\./);
+  assert.match(text, /Der neue Zins von 3,6 % ab 01\.03\.2027 wird noch nicht gespeichert, die neue Zinsbindung auch nicht\. Für die Raten davor gilt der alte Zins\. Von selbst ändert sich beides nicht: Nenne es mir später noch einmal\./);
   assert.ok(!/1\.2 %|→ 3|2037/.test(text), text);
   // gilt der Zins sofort, stehen beide Zeilen da
   const now = toolCard('tool_set_loan', start, dry, { monthly_annuity: 700, interest_rate: 1.2 });

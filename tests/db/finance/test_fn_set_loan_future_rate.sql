@@ -90,7 +90,8 @@ BEGIN
     i := pg_temp.mk('__t_sfr_f5__', a, 1, -1);
     PERFORM pg_temp.book(i, pg_temp.m(0));
     r := pg_temp.st(i, jsonb_build_object('interest_rate', 3.6, 'effective_from', pg_temp.m(0)));
-    IF r->>'code' IS DISTINCT FROM 'interest_not_yet' OR strpos(r->>'reason', 'due ' || pg_temp.m(-1)) = 0 OR (r->>'remind_on')::date <= t THEN
+    IF r->>'code' IS DISTINCT FROM 'interest_not_yet' OR strpos(r->>'reason', 'due ' || pg_temp.m(-1)) = 0 OR (r->>'remind_on')::date <= t
+       OR r->>'reason' NOT LIKE '%book it%' OR r->>'reason' LIKE '%skip%' THEN   -- eine Kreditrate laesst sich nicht ueberspringen
         RAISE EXCEPTION 'FAIL F5 fruehere Rate offen: %', r; END IF;
     PERFORM pg_temp.book(i, pg_temp.m(-1));
     r := pg_temp.st(i, jsonb_build_object('interest_rate', 3.6, 'effective_from', pg_temp.m(0)));
@@ -105,6 +106,10 @@ BEGIN
         r := pg_temp.st(i, jsonb_build_object('interest_rate', 3.6, 'effective_from', pg_temp.m(0)));
         IF (r->>'code' IS NOT DISTINCT FROM 'interest_not_yet') IS DISTINCT FROM (c->>1)::boolean OR (pg_temp.rate(i) = 1.2) IS DISTINCT FROM (c->>1)::boolean THEN
             RAISE EXCEPTION 'FAIL F6 Abgleich % Tage danach: %', c->>0, r; END IF;
+        -- von Hand nicht buchbar: Der Grund schickt nicht ins Leere, erinnert wird, wenn der naechste Abgleich sie schliesst
+        IF (c->>1)::boolean AND (r->>'reason' LIKE '%book it%' OR strpos(r->>'reason', 'bank statement') = 0
+           OR (r->>'remind_on')::date IS DISTINCT FROM GREATEST(pg_temp.m(-1) + 10, t + 1) OR strpos(r->>'reason', r->>'remind_on') = 0) THEN
+            RAISE EXCEPTION 'FAIL F6 Ausweg % Tage danach: %', c->>0, r; END IF;
     END LOOP;
     i := pg_temp.mk('__t_sfr_f6_alt__', a, 1, -4);
     PERFORM pg_temp.skip(i, pg_temp.m(k)) FROM generate_series(-3, 0) k;
@@ -209,6 +214,47 @@ BEGIN
     r := pg_temp.st(i, jsonb_build_object('interest_rate', 3.6, 'schedule_day_of_month', 10, 'effective_from', pg_temp.m(2)));
     IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.rate(i) <> 1.2 OR strpos(r->>'interest_later', (pg_temp.m(2) + 10)::text) = 0 THEN
         RAISE EXCEPTION 'FAIL F14 neuer Tag: % | Zins %', r, pg_temp.rate(i); END IF;
+
+    -- F15 der zweite Aufruf, zu dem ein Grundtext raet, laesst Zins und Zinsbindung weg: Sonst gaelte beides sofort
+    i := pg_temp.mk('__t_sfr_f15__', a, 1, 1);
+    r := pg_temp.st(i, jsonb_build_object('interest_rate', 3.6, 'interest_rate_fixed_until', pg_temp.m(60), 'effective_from', pg_temp.m(3)));
+    IF r->>'reason' NOT LIKE '%without interest_rate and interest_rate_fixed_until%' THEN RAISE EXCEPTION 'FAIL F15 nur Zins: %', r; END IF;
+    PERFORM pg_temp.st(i, '{"status":"paused"}');
+    r := pg_temp.st(i, jsonb_build_object('status', 'active', 'interest_rate', 3.6, 'effective_from', pg_temp.m(3)));
+    IF r->>'code' IS DISTINCT FROM 'resumes_today' OR r->>'reason' NOT LIKE '%without effective_from, interest_rate and interest_rate_fixed_until%' THEN
+        RAISE EXCEPTION 'FAIL F15 Fortsetzen: %', r; END IF;
+    r := pg_temp.st(i, jsonb_build_object('status', 'active', 'effective_from', pg_temp.m(3)));
+    IF r->>'code' IS DISTINCT FROM 'resumes_today' OR r->>'reason' LIKE '%interest_rate%' THEN RAISE EXCEPTION 'FAIL F15 ohne Zins: %', r; END IF;
+
+    -- F16 erst der neue Tag holt eine alte Rate heran (wie F14): geprueft wird mit dem Zins und der Zinsbindung, die bleiben
+    i := pg_temp.mk('__t_sfr_f16__', a, 20, 1);
+    PERFORM pg_temp.skip(i, pg_temp.m(1) + 19);
+    v_snap := pg_temp.snap(i);
+    c := jsonb_build_object('schedule_day_of_month', 10, 'effective_from', pg_temp.m(2));
+    r := pg_temp.st(i, c || jsonb_build_object('interest_rate', 3.6, 'interest_rate_fixed_until', pg_temp.m(12), 'term_end_date', pg_temp.m(18)));
+    IF (r->>'ok')::boolean IS DISTINCT FROM false OR strpos(r->>'reason', pg_temp.m(18)::text) = 0 OR pg_temp.snap(i) IS DISTINCT FROM v_snap THEN
+        RAISE EXCEPTION 'FAIL F16 Laufzeit: %', r; END IF;
+    r := pg_temp.st(i, c || '{"interest_rate":9}');
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'interest_later' IS NULL OR pg_temp.rate(i) <> 1.2 THEN RAISE EXCEPTION 'FAIL F16 Zinsdeckung: %', r; END IF;
+
+    -- F17 der neue Tag beseitigt die letzte alte Rate: Der Zins gilt gleich, samt Zinsbindung
+    i := pg_temp.mk('__t_sfr_f17__', a, 10, 1);
+    PERFORM pg_temp.skip(i, pg_temp.m(1) + 9);
+    r := pg_temp.st(i, jsonb_build_object('interest_rate', 3.6, 'interest_rate_fixed_until', pg_temp.m(60), 'schedule_day_of_month', 20, 'effective_from', pg_temp.m(2)));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR r ? 'interest_later' OR pg_temp.rate(i) <> 3.6
+       OR (SELECT interest_rate_fixed_until FROM finance.loans WHERE id = i) IS DISTINCT FROM pg_temp.m(60) THEN RAISE EXCEPTION 'FAIL F17 neuer Tag: %', r; END IF;
+
+    -- F18 falsch erfasster Zins, richtig seit der Auszahlung bzw. seit vor der Eroeffnung zum Stichtag: davor gab es keinen alten Zins
+    v_want := t + 8;
+    IF extract(day FROM v_want) > 28 THEN v_want := (date_trunc('month', v_want) + interval '1 month')::date; END IF;
+    FOREACH c IN ARRAY ARRAY['{}'::jsonb, '{"current_balance":110000,"disbursement_date":""}'::jsonb] LOOP
+        i := pg_temp.mk('__t_sfr_f18_' || (c ? 'current_balance') || '__', a, 1, 1, jsonb_build_object('disbursement_date', t - 2,
+                 'schedule_day_of_month', extract(day FROM v_want), 'first_payment_date', v_want) || c);
+        r := pg_temp.st(i, jsonb_build_object('interest_rate', 3.6, 'effective_from', t));
+        IF r->>'code' IS DISTINCT FROM 'interest_not_yet' THEN RAISE EXCEPTION 'FAIL F18 ab heute %: %', c, r; END IF;
+        r := pg_temp.st(i, jsonb_build_object('interest_rate', 3.6, 'effective_from', t - 2));
+        IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.rate(i) IS DISTINCT FROM 3.6 THEN RAISE EXCEPTION 'FAIL F18 von Anfang an %: %', c, r; END IF;
+    END LOOP;
     RAISE NOTICE 'PASS set_loan future rate';
 END $$;
 ROLLBACK;

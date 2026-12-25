@@ -124,7 +124,9 @@ BEGIN
                 WHERE r.id IN (finance.fn_recurring_current(v_rp, v_eff_from), finance.fn_recurring_current(v_rp, v_eff_from - 1)))) THEN
             RETURN jsonb_build_object('ok', false, 'code', 'resumes_today',
                 'reason', 'Setting the loan active resumes its rate from today, not from ' || v_eff_from || '. Nothing was changed. Ask the user: '
-                       || 'resume it now (call again without effective_from), or stay paused and set it active on that day.');
+                       || 'resume it now (call again without effective_from' || CASE WHEN v_irate <> v_loan.interest_rate
+                               THEN ', interest_rate and interest_rate_fixed_until; then the new interest with its day in a call of its own' ELSE '' END
+                       || '), or stay paused and set it active on that day.');
         END IF;
         BEGIN
             v_resume := CASE WHEN v_new_dom IS NOT NULL THEN finance.fn_resume_recurring_terms(v_rp, v_today, NULL, v_new_dom, NULL) END;
@@ -218,9 +220,23 @@ BEGIN
         v_new_rate  := v_irate;
         v_new_fixed := NULLIF(NULLIF(p->>'interest_rate_fixed_until', '')::date, v_loan.interest_rate_fixed_until);
         v_later     := finance.fn_loan_interest_switch(v_id, v_rp, v_int_from, v_new_rate, v_new_fixed);
+        -- Es zaehlt die Kette nach der Aenderung: Ein neuer Tag kann eine alte Rate heranholen oder beseitigen. Sie wird darum einmal
+        -- ohne den Zins geaendert und zurueckgerollt, vor den Pruefungen, die Zins und Zinsbindung lesen. Die erste Rate eines Kredits
+        -- ohne Rate bringt ihren Zins mit.
+        IF v_moves AND (v_rp IS NOT NULL OR v_later IS NOT NULL) THEN
+            BEGIN
+                v_res := finance.fn_set_loan(jsonb_build_object('loan_id', v_id, 'monthly_annuity', p->'monthly_annuity',
+                             'schedule_day_of_month', p->'schedule_day_of_month', 'effective_from', p->'effective_from'));
+                IF (v_res->>'ok')::boolean THEN
+                    v_later := finance.fn_loan_interest_switch(v_id, (v_res->>'recurring_payment_id')::int, v_int_from, v_new_rate, v_new_fixed);
+                END IF;
+                RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'trial only';
+            EXCEPTION WHEN SQLSTATE 'FN001' THEN NULL;
+            END;
+        END IF;
         IF v_later IS NOT NULL AND NOT v_moves THEN
             RETURN jsonb_build_object('ok', false, 'code', 'interest_not_yet', 'remind_on', v_later->'remind_on',
-                'reason', 'Nothing was changed; for anything else in this call, call again without the interest rate. ' || (v_later->>'text'));
+                'reason', 'Nothing was changed; for anything else in this call, call again without interest_rate and interest_rate_fixed_until. ' || (v_later->>'text'));
         ELSIF v_later IS NOT NULL THEN
             v_irate := NULL;
             p       := p - 'interest_rate_fixed_until';
@@ -322,18 +338,11 @@ BEGIN
         END IF;
         v_rp := (v_chg->>'recurring_payment_id')::int;
     END IF;
-    -- noch einmal mit der neuen Kette: Ein neuer Tag kann eine Rate naeher an den Stichtag holen. Die allererste Rate bringt ihren Zins mit.
-    IF v_new_rate IS NOT NULL AND v_moves AND (v_later IS NOT NULL OR v_loan.recurring_payment_id IS NOT NULL) THEN
-        v_later := COALESCE(finance.fn_loan_interest_switch(v_id, v_rp, v_int_from, v_new_rate, v_new_fixed), v_later);
-        IF v_later IS NOT NULL THEN
-            v_irate := NULL;
-            v_fixed := v_loan.interest_rate_fixed_until;
-            v_line  := jsonb_build_array(jsonb_build_object('kind', 'note', 'value',
-                           CASE WHEN v_new_fixed IS NULL THEN 'finance.note.loan_interest_later' ELSE 'finance.note.loan_interest_later_fixed' END,
-                           'params', jsonb_build_object(
-                           'rate', jsonb_build_object('kind', 'number', 'value', v_new_rate, 'digits', -1),
-                           'date', jsonb_build_object('kind', 'date', 'value', v_int_from))));
-        END IF;
+    IF v_later IS NOT NULL THEN
+        v_line := jsonb_build_array(jsonb_build_object('kind', 'note', 'value',
+                      CASE WHEN v_new_fixed IS NULL THEN 'finance.note.loan_interest_later' ELSE 'finance.note.loan_interest_later_fixed' END,
+                      'params', jsonb_build_object('rate', jsonb_build_object('kind', 'number', 'value', v_new_rate, 'digits', -1),
+                                                   'date', jsonb_build_object('kind', 'date', 'value', v_int_from))));
     END IF;
 
     v_name := COALESCE(NULLIF(p->>'name', ''), v_loan.name);

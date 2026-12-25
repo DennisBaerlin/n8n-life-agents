@@ -23,6 +23,10 @@
 --      active_needs_annuity -- und die von der Abloesung beendete Rate wieder aktiv, nur paused + valid_to =
 --      Abloesedatum. Ein geloeschter Verkaufserloes
 --      (real_estate.sale_tx_id) setzt die Immobilie auf active (current_value bleibt der Verkaufspreis).
+--   6. Kredit-Zins: Trug eine Zahlung ohne Termin den Zins einer Rate, die danach ohne ihn gebucht wurde, traegt ihn nach dem Storno die
+--      Rate (ihre Tilgung sinkt, der gezahlte Betrag bleibt; card_lines-Hinweis finance.note.loan_interest_moved). So faellt er in jeder
+--      Reihenfolge einmal an, ohne die Rate stornieren zu muessen: In einem bestaetigten Zeitraum liesse sie sich nicht neu buchen.
+--      Ist die Rate zu klein dafuer (nur die letzte) -> {ok:false, code:'installment_too_small'}: erst die Rate stornieren.
 --   Eingabe jsonb: transaction_id.
 --   RUECKGABE: {ok:true, deleted_count, transaction_ids, reverted_loans, reverted_real_estate,
 --   accounts:[{account_id, name, balance, change}], holdings:[{holding_id, symbol, shares, avg_purchase_price}], card_lines}
@@ -40,7 +44,8 @@
 --   {ok:false, code:'reconciliation_booking', reconciled_at, latest, undoable, reason}: nie einzeln geloescht; der Grund
 --   nennt den Rueckweg (juengster Abgleich: zuruecknehmen mit tool_void_bank_statement; aelterer: erst die spaeteren;
 --   undoable false = Zeile ohne gemerkten Stand davor: ein neuer Abgleich mit dem echten Kontostand korrigiert).
---   Andere Buchung eines umgeschuldeten Kredits (replaced_by_loan_id) -> {ok:false, code:'loan_replaced'}: erst die Umschuldung stornieren.
+--   Andere Buchung eines umgeschuldeten Kredits (replaced_by_loan_id) -> {ok:false, code:'loan_replaced'}: erst die Umschuldung stornieren;
+--   ist der neue Kredit selbst schon zu Ende (fn_loan_closed_by), davor dessen Buchung.
 --   Eroeffnung eines Kredits (disbursement) -> {ok:false, code:'loan_opening'}, Weg tool_delete_loan.
 --   Der Probelauf reicht nur error/code an den Agenten weiter, darum steht alles im reason.
 --   RAISE nur bei not-found (der Agent uebergibt eine gelesene id).
@@ -65,6 +70,8 @@ DECLARE
     v_last  finance.reconciliations%ROWTYPE;
     v_latest BOOLEAN;
     v_what  TEXT;
+    v_rate  RECORD;  -- die Rate, deren Zins die stornierte Zahlung trug
+    v_moved NUMERIC;
     v_pot   TEXT;    -- Topf, auf den die Rate eines umgezogenen Ziels weiter fliesst
 BEGIN
     SELECT * INTO v_tx FROM finance.transactions WHERE id = v_id;
@@ -142,7 +149,7 @@ BEGIN
 
     -- 1e. Umgeschuldeter Kredit: Seine Schuld traegt der neue. Nur die Umschuldung selbst (einziges Bein, am Kreditkonto) laesst sich
     --     stornieren; jede andere Buchung liesse einen Teil der Schuld doppelt aufleben.
-    SELECT l.name AS old_name, n.name AS new_name, s.id AS refi_id INTO v_bad
+    SELECT l.name AS old_name, n.name AS new_name, s.id AS refi_id, finance.fn_loan_closed_by(n.id) AS closed_by INTO v_bad
       FROM finance.loans l
       JOIN finance.loans n ON n.id = l.replaced_by_loan_id
       LEFT JOIN LATERAL (SELECT t.id FROM finance.transactions t WHERE t.loan_id = l.id AND t.account_id = l.loan_account_id AND t.category = 'settlement'
@@ -152,8 +159,32 @@ BEGIN
      LIMIT 1;
     IF FOUND THEN
         RETURN jsonb_build_object('ok', false, 'code', 'loan_replaced',
-            'reason', 'The loan "' || v_bad.old_name || '" was refinanced, "' || v_bad.new_name || '" carries its debt now. Void the refinancing first '
-                   || '(transaction id ' || v_bad.refi_id || '), then this booking. Tell the user both steps before you start.');
+            'reason', 'The loan "' || v_bad.old_name || '" was refinanced, "' || v_bad.new_name || '" '
+                   || COALESCE('took over its debt and was itself ' || v_bad.closed_by || '. Void that booking first, then the refinancing of "' || v_bad.old_name || '" ',
+                               'carries its debt now. Void the refinancing first ')
+                   || '(transaction id ' || v_bad.refi_id || '), then this booking. Tell the user all steps before you start.');
+    END IF;
+
+    -- 1f. Traegt die Zahlung den Zins einer spaeter gebuchten Rate (Kopf Punkt 6)? Erst sperren (Reihenfolge wie fn_book_loan_payment), dann lesen.
+    PERFORM 1 FROM finance.account_balances b JOIN finance.loans l ON l.loan_account_id = b.account_id WHERE l.id = v_tx.loan_id FOR UPDATE OF b;
+    SELECT r.id, r.loan_id, r.recurring_due_date AS due, -r.amount AS amount, rl.id AS leg_id, a.currency,
+           finance.fn_loan_period_months(r.recurring_payment_id) AS months,
+           -r.amount - COALESCE(rl.amount, 0) AS interest, -x.amount - COALESCE(xl.amount, 0) AS paid INTO v_rate
+      FROM finance.transactions x
+      JOIN finance.loans l ON l.id = x.loan_id
+      JOIN finance.accounts a ON a.id = l.loan_account_id
+      LEFT JOIN finance.transactions xl ON xl.group_id = x.group_id AND xl.account_id = l.loan_account_id
+      JOIN finance.transactions r ON r.loan_id = l.id AND r.category = 'loan_payment' AND r.id > x.id
+       AND r.recurring_due_date = finance.fn_loan_interest_due_date(l.id, x.transaction_date, finance.fn_loan_period_months(r.recurring_payment_id))
+      LEFT JOIN finance.transactions rl ON rl.group_id = r.group_id AND rl.account_id = l.loan_account_id
+     WHERE x.id = ANY(v_ids) AND x.category = 'loan_payment' AND x.recurring_due_date IS NULL AND x.group_id IS NOT NULL
+       AND -x.amount > COALESCE(xl.amount, 0)
+     LIMIT 1;
+    IF v_rate.interest + v_rate.paid >= v_rate.amount THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'installment_too_small',
+            'reason', 'This payment also paid the interest of the installment due ' || v_rate.due || ', and that installment is too small to carry it. '
+                   || 'Void the installment first (transaction id ' || v_rate.id || '), then this booking, then record what was really paid. '
+                   || 'Tell the user all steps before you start.');
     END IF;
 
     -- 2. Oversell-Guard: kein betroffenes Depot darf nach dem Void negativ werden.
@@ -247,6 +278,15 @@ BEGIN
     DELETE FROM finance.transactions WHERE id = ANY(v_ids);
     GET DIAGNOSTICS v_count = ROW_COUNT;
 
+    -- 4a. Zins auf die Rate umlegen: hoechstens das, was die geloeschte Zahlung trug
+    v_moved := LEAST(finance.fn_loan_interest_due(v_rate.loan_id, v_rate.due, v_rate.months) - v_rate.interest, v_rate.paid);
+    IF v_moved > 0 THEN
+        UPDATE finance.transactions SET amount = amount - v_moved WHERE id = v_rate.leg_id;
+        UPDATE finance.transactions SET description = 'Kreditrate ' || v_rate.amount || ' EUR (Tilgung ' || (v_rate.amount - v_rate.interest - v_moved)
+                                                      || ' + Zins ' || (v_rate.interest + v_moved) || ')'
+         WHERE id = v_rate.id AND description LIKE 'Kreditrate %(Tilgung %';
+    END IF;
+
     -- 4b. Status-Ruecknahme "abbezahlt"/"umgeschuldet": jeder betroffene Kredit, der paid_off oder refinanced ist, einen
     --     gespeicherten Vorzustand (settled_from, von fn_mark_loan_paid_off) hat und nach dem Loeschen wieder
     --     Restschuld traegt, geht exakt auf diesen Zustand zurueck: Kredit-Status, Raten-Kette mit Status + Ende je
@@ -314,6 +354,10 @@ BEGIN
     INTO v_card
     FROM finance.depot_holdings d
     WHERE d.id IN (SELECT (h->>'holding_id')::int FROM jsonb_array_elements(v_holds) h);
+    IF v_moved > 0 THEN
+        v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.loan_interest_moved',
+                      'params', jsonb_build_object('date', core.fn_ui_date(v_rate.due), 'amount', core.fn_ui_money(v_moved, v_rate.currency)));
+    END IF;
     IF v_pot IS NOT NULL THEN
         v_card := v_card || jsonb_build_object('kind', 'note', 'value', 'finance.note.rate_continues', 'params', jsonb_build_object('pot', v_pot));
     END IF;

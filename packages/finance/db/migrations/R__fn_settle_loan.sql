@@ -1,4 +1,22 @@
 -- ============================================================
+-- fn_loan_closed_by (READ HELPER, STABLE) -- womit ist ein Kredit ohne Restschuld zu Ende gegangen?
+--   Eingabe: p_loan_id. Rueckgabe: englischer Halbsatz mit der Buchung, die zuerst zu stornieren ist ('refinanced into "X" (transaction
+--   id 7)' | 'paid off (transaction id 7)'); NULL, solange er Restschuld hat oder keine Tilgung traegt. Fuer den reason von
+--   fn_settle_loan und fn_void_transaction.
+--   Tests: tests/db/finance/test_fn_settle_loan.sql (U7, U8)
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_loan_closed_by(p_loan_id int)
+RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT COALESCE('refinanced into "' || n.name || '"', 'paid off') || ' (transaction id ' || t.id || ')'
+      FROM finance.loans l
+      JOIN finance.account_balances b ON b.account_id = l.loan_account_id AND b.balance >= 0
+      LEFT JOIN finance.loans n ON n.id = l.replaced_by_loan_id
+     CROSS JOIN LATERAL (SELECT max(x.id) AS id FROM finance.transactions x
+                          WHERE x.account_id = l.loan_account_id AND x.amount > 0 AND x.category IN ('principal', 'settlement')) t
+     WHERE l.id = p_loan_id AND t.id IS NOT NULL;
+$$;
+
+-- ============================================================
 -- fn_settle_loan (ATOMIC WRITE) -- vorzeitige Abloesung / Sondertilgung auf Null
 --   Bucht die komplette Abloesung in einer Transaktion (2 Beine, gemeinsame group_id):
 --   (1) Abbuchung vom Giro (-settlement_amount, category='settlement'),
@@ -10,8 +28,9 @@
 --   loans.settled_from -> fn_void_transaction stellt ihn exakt her.
 --   UMSCHULDUNG (new_loan_name): Ein schon angelegter neuer Kredit uebernimmt die Schuld. Gebucht wird nur Bein (2), kein Geldkonto
 --   (ein genanntes debit_account_id zaehlt nicht); der alte Kredit wird 'refinanced' + replaced_by_loan_id. Ein genannter Name faellt
---   nie in die normale Abloesung: nicht gefunden, derselbe Kredit oder ohne Restschuld -> code new_loan_missing; mehrdeutig ->
---   ambiguous; Betrag ueber der Restschuld -> fee_separately, darunter -> rest_separately; neuer Kredit aufs eigene Konto ausgezahlt -> payout_on_account.
+--   nie in die normale Abloesung: nicht gefunden oder derselbe Kredit -> code new_loan_missing; selbst schon abgeloest oder umgeschuldet ->
+--   new_loan_closed (mit der Buchung, die zuerst zu stornieren ist); mehrdeutig -> ambiguous; Betrag ueber der Restschuld ->
+--   fee_separately, darunter -> rest_separately; neuer Kredit aufs eigene Konto ausgezahlt -> payout_on_account.
 --   Korrigierbar (kein RAISE): keine Restschuld (already settled) bzw. settlement_amount < Restschuld
 --     (Teilzahlung -> book_loan_payment) -> {ok:false, reason, remaining_debt}; Belastungskonto in anderer Waehrung als
 --     das Kreditkonto (fn_loan_debit_currency_reason) oder Depot-/Kreditkonto (fn_bookable_account_reason) ->
@@ -83,6 +102,13 @@ BEGIN
         END IF;
         SELECT * INTO v_new FROM finance.loans WHERE id = v_resolve.loan_id;
         SELECT GREATEST(-b.balance, 0) INTO v_new_rest FROM finance.account_balances b WHERE b.account_id = v_new.loan_account_id;
+        v_reason := CASE WHEN v_new.id <> v_loan.id THEN finance.fn_loan_closed_by(v_new.id) END;
+        IF v_reason IS NOT NULL THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'new_loan_closed',
+                'reason', 'The loan "' || v_new.name || '" has no open debt any more, it was itself ' || v_reason || '. Ask the user which loan carries the debt '
+                       || 'now. If it is "' || v_new.name || '", void that booking first, then call this again. If it is another loan, call this with that '
+                       || 'one as new_loan_name. Never pay off the old loan from an account instead - the debt would be counted wrong.');
+        END IF;
         IF v_new.id IS NULL OR v_new.id = v_loan.id OR COALESCE(v_new_rest, 0) <= 0 OR v_new.status NOT IN ('active', 'paused') THEN
             RETURN jsonb_build_object('ok', false, 'code', 'new_loan_missing', 'candidates', '[]'::jsonb,
                 'reason', 'No other loan with an open debt is named "' || v_new_name || '". Record the new loan first (tool_create_loan), then call this '

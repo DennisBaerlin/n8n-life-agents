@@ -70,7 +70,10 @@ BEGIN
         END IF;
         IF v_answer = 'skip' THEN
             v_val := '{"skip":true}'::jsonb;
-        ELSIF v_item->>'type' IN ('mixed_currency', 'position_incomplete', 'merger_unclear', 'shares_unclear') THEN
+        ELSIF v_item->>'type' = 'shares_unclear' THEN
+            RETURN jsonb_build_object('ok', false, 'reason', 'The file gives no reliable number of units, and neither a cost nor a number named now can settle that here. '
+                || 'Say so in plain words, say that this position is left out for now and can be added right after the setup, and call again with answer skip once the user agrees to go on.');
+        ELSIF v_item->>'type' IN ('mixed_currency', 'position_incomplete', 'merger_unclear') THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'This position can only be left out (answer skip) and entered by hand later.');
         ELSIF v_answer = 'accept' AND (v_item->>'suggested_amount')::numeric > 0 THEN
             v_val := jsonb_build_object('amount', (v_item->>'suggested_amount')::numeric);

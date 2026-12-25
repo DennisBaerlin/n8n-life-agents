@@ -28,7 +28,7 @@ function Build-BookSavingsPlanExecution {
     # Read Plan bleibt neben dem Probelauf: er liefert die Kartenwerte.
     $wg = New-FnWriteGate -Fn 'finance.fn_book_savings_plan_execution' -DryPos @(440, 0) -WritePos @(1760, 0) `
         -WriteName 'Book execution (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'holding_id')::int AS holding_id, (r->>'buy_tx_id')::int AS buy_tx_id, r->>'due_date' AS due_date, (r->>'total_cost')::numeric AS total_cost, (r->>'plan_amount')::numeric AS plan_amount, (r->>'variance')::numeric AS variance" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'holding_id')::int AS holding_id, (r->>'buy_tx_id')::int AS buy_tx_id, r->>'due_date' AS due_date, (r->>'total_cost')::numeric AS total_cost, (r->>'plan_amount')::numeric AS plan_amount, (r->>'variance')::numeric AS variance, (r->>'settlement_change')::numeric AS settlement_change" `
         -Params ([ordered]@{
             savings_plan_name = '$(''Start'').item.json.savings_plan_name'
             shares            = '$(''Start'').item.json.shares'
@@ -81,6 +81,7 @@ function Build-BookSavingsPlanExecution {
         ,@('due_date', "={{ `$('Book execution (atomic)').item.json.due_date }}", 'string')
         ,@('total_cost', "={{ `$('Book execution (atomic)').item.json.total_cost }}", 'number')
         ,@('variance', "={{ `$('Book execution (atomic)').item.json.variance }}", 'number')
+        ,@('settlement_change', "={{ `$('Book execution (atomic)').item.json.settlement_change }}", 'number')
         ,@('price_status', "={{ `$('Price status').item.json.st || {} }}", 'object')
     )
 
@@ -90,7 +91,7 @@ function Build-BookSavingsPlanExecution {
 
     $stickyFn = Build-Sticky 'fn_book_savings_plan_execution: Cron-Verknüpfung' @(1760, -260) `
         'fn: auto-due_date + rp_id-Stempel' `
-        'Karte (Read Plan) und Buchung lesen dieselbe fn_savings_plan_next_execution: frühestes offenes Vorkommen über ALLE Glieder der Vorgänger-Kette des Plans (nach einer Betragsänderung mit Stichtag in der Zukunft liegt die noch anstehende Ausführung auf der alten Zeile, mit altem Betrag). Kauf-Transaktion bekommt recurring_payment_id = genau dieses Ketten-Glied + transaction_date = due_date. Dadurch verschwindet das Vorkommen beim nächsten Cron-Lauf automatisch aus der offenen Liste -- kein Write an fn_recurring_due_open nötig. DB-Trigger: shares + avg_purchase_price via Trigger (nie manuell schreiben). NACH dem Write: Refresh market prices (Sofort-Kurs, die erste Ausführung legt die Position oft erst an) -> Price status (fn_holding_price_status) -> price_status in der Antwort (Read nach HTTP, bewusst außerhalb der Write-fn).' 260 640
+        'Karte (Read Plan) und Buchung lesen dieselbe fn_savings_plan_next_execution: frühestes offenes Vorkommen über ALLE Glieder der Vorgänger-Kette des Plans (nach einer Betragsänderung mit Stichtag in der Zukunft liegt die noch anstehende Ausführung auf der alten Zeile, mit altem Betrag). Kauf-Transaktion bekommt recurring_payment_id = genau dieses Ketten-Glied + transaction_date = due_date. Dadurch verschwindet das Vorkommen beim nächsten Cron-Lauf automatisch aus der offenen Liste -- kein Write an fn_recurring_due_open nötig. Steckt der Termin schon im bestätigten Kontostand, bleibt dieser gleich (settlement_change 0, Hinweis auf der Karte). DB-Trigger: shares + avg_purchase_price via Trigger (nie manuell schreiben). NACH dem Write: Refresh market prices (Sofort-Kurs, die erste Ausführung legt die Position oft erst an) -> Price status (fn_holding_price_status) -> price_status in der Antwort (Read nach HTTP, bewusst außerhalb der Write-fn).' 260 640
 
     $stickyOk = Build-Sticky 'Execution open? / Write ok? (korrigierbare Ablehnung)' @(2200, -240) `
         'fn-Rückgabe {ok:false, reason}' `

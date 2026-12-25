@@ -11,7 +11,8 @@
 --   konkrete Vorkommen, das der Auszug zugeordnet hat) + transaction_date (Ist-Datum, Default due_date); der
 --   Kontoauszug-Pfad vermeidet, dass ein aelteres, noch offenes Vorkommen getroffen wird; Plan ueber den Kettenkopf.
 --   Rueckgabe: ok:true -> {ok:true, holding_id, buy_tx_id, due_date, total_cost, plan_amount, variance (Abweichung in %
---   zum Planbetrag, informativ), effective}. ok:false ohne Write: {reason} bei shares/price <= 0 oder unlesbar, order_fee unlesbar, rp ohne Sparplan,
+--   zum Planbetrag, informativ), settlement_change, settlement_balance, card_lines? (aus fn_book_stock_buy; steckt der Termin
+--   schon im bestaetigten Stand, ist die Aenderung 0), effective}. ok:false ohne Write: {reason} bei shares/price <= 0 oder unlesbar, order_fee unlesbar, rp ohne Sparplan,
 --   Plan nicht gefunden/mehrdeutig/nicht aktiv, kein offenes Vorkommen (aus fn_savings_plan_next_execution
 --   durchgereicht), oder jede Ablehnung von fn_book_stock_buy (z. B. Depot-Typ-Mismatch); {code:'invalid_date'}.
 --   Die null_tag-Note aus fn_book_stock_buy wird nicht durchgereicht (diese fn baut ihren eigenen Return; der
@@ -116,7 +117,9 @@ BEGIN
         'total_cost',   v_total,
         'plan_amount',  v_plan_amt,
         'variance',     v_variance,
+        'settlement_change',  v_buy_result->'settlement_change',
+        'settlement_balance', v_buy_result->'settlement_balance',
         'effective',    v_dates->'resolved'
-    );
+    ) || CASE WHEN v_buy_result ? 'card_lines' THEN jsonb_build_object('card_lines', v_buy_result->'card_lines') ELSE '{}'::jsonb END;
 END;
 $$;

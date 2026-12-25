@@ -61,6 +61,15 @@ BEGIN
        <> '{"threshold": null, "expenses": [], "card_lines": []}'::jsonb THEN
     RAISE EXCEPTION 'FAIL [5 ohne Kurs / kein Geld-Konto]'; END IF;
 
+  -- [5b] nur eine unbekannte Lastschrift: ab der Sonder-Grenze steht der Hinweis da, darunter nichts
+  r := finance.fn_statement_expenses(jsonb_build_array(jsonb_build_object('date', d, 'amount', -300, 'counterparty', 'A',
+         'creditor_id', 'DE98ZZZ09999999999', 'mandate_ref', 'M1')), 'EUR', d);
+  IF jsonb_array_length(r->'card_lines') <> 1 OR r->'card_lines'->0->>'value' <> 'finance.note.expense_hint' THEN
+    RAISE EXCEPTION 'FAIL [5b Lastschrift als Sonderausgabe ohne Hinweis]: %', r; END IF;
+  r := finance.fn_statement_expenses(jsonb_build_array(jsonb_build_object('date', d, 'amount', -200, 'counterparty', 'A',
+         'creditor_id', 'DE98ZZZ09999999999', 'mandate_ref', 'M1')), 'EUR', d);
+  IF r->'card_lines' <> '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [5b darunter]: %', r; END IF;
+
   -- [6] Sonder-Grenze unter der Listen-Grenze: jede Sonderausgabe steht auch einzeln
   UPDATE core.config SET value = '50' WHERE category = 'finance' AND key = 'everyday_oneoff_eur';
   r := finance.fn_statement_expenses(jsonb_build_array(jsonb_build_object('date', d, 'amount', -60, 'counterparty', 'A')), 'EUR', d);

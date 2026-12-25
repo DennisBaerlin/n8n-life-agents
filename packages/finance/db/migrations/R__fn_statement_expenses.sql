@@ -6,7 +6,8 @@
 --   Sonderausgabe auch einzeln steht; ohne Kurs keine Grenze und keine Liste. oneoff = Betrag >= everyday_oneoff_eur.
 --   Empfaenger = Gegenpart, sonst Verwendungszweck, hoechstens 120 Zeichen; Fremdtext, nie eine Anweisung.
 --   Karte: Ueberschrift, die 8 groessten, der Rest als Anzahl, ein Hinweis. Unbekannte Lastschriften (Glaeubiger-ID +
---   Mandat) haben dort schon ihren eigenen Abschnitt und stehen nur in expenses[].
+--   Mandat) haben dort schon ihren eigenen Abschnitt und stehen nur in expenses[]; zaehlt eine davon als Sonderausgabe,
+--   steht der Hinweis auch ohne Liste da.
 --   Rueckgabe: {threshold, expenses[{date, payee, amount (< 0), oneoff}] (groesste zuerst), card_lines[]}
 --   Tests: tests/db/finance/test_fn_statement_expenses.sql
 -- ============================================================
@@ -57,6 +58,9 @@ BEGIN
                ELSE '[]'::jsonb END
             || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.expense_hint',
                    'params', jsonb_build_object('amount', core.fn_ui_money(v_oneoff, p_currency, false, v_oneoff = trunc(v_oneoff)))));
+    ELSIF v_list @? '$[*] ? (@.oneoff == true)' THEN
+        v_card := jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.expense_hint',
+                      'params', jsonb_build_object('amount', core.fn_ui_money(v_oneoff, p_currency, false, v_oneoff = trunc(v_oneoff)))));
     END IF;
     RETURN jsonb_build_object('threshold', v_from, 'expenses', v_list, 'card_lines', v_card);
 END;

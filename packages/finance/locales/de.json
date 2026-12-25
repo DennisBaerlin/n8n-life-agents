@@ -1215,7 +1215,7 @@
   "finance.enum.category.reward": "Staking-Ertrag",
   "finance.enum.category.position_takeover": "Bestandsübernahme",
   "finance.enum.category.balance_offset": "Schon im Kontostand",
-  "finance.note.trade_in_confirmed_balance": "Diese Buchung steckt schon in deinem Kontostand vom {date}. Ich ändere nur die Stückzahl im Depot, dein heutiger Kontostand bleibt bei {balance}. Kam oder ging das Geld erst, nachdem du diesen Kontostand bestätigt hattest, nenn mir nach dem Buchen den aktuellen Kontostand.",
+  "finance.note.trade_in_confirmed_balance": "Dein heutiger Kontostand bleibt bei {balance}, ich ändere nur die Stückzahl im Depot. Denn diese Buchung steckt schon in deinem Kontostand vom {date}. Kam oder ging das Geld erst, nachdem du ihn bestätigt hattest, nenn mir nach dem Buchen den aktuellen Kontostand.",
   "finance.note.trade_counts_again_buy": "Der Kauf {symbol} vom {date} wird wieder vom Kontostand abgezogen ({amount}).",
   "finance.note.trade_counts_again_sell": "Der Verkauf {symbol} vom {date} wird dem Kontostand wieder gutgeschrieben ({amount}).",
   "finance.tpl.statement_trade_reward": "Staking {name}: +{shares} Stück aus {count} Gutschriften ({from} bis {to})",

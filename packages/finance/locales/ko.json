@@ -1215,7 +1215,7 @@
   "finance.enum.category.reward": "스테이킹 보상",
   "finance.enum.category.position_takeover": "보유분 인수",
   "finance.enum.category.balance_offset": "이미 잔액에 포함됨",
-  "finance.note.trade_in_confirmed_balance": "이 거래는 {date} 기준 계좌 잔액에 이미 포함되어 있어요. 증권 계좌의 수량만 바꾸고, 현재 잔액은 {balance} 그대로예요. 그 잔액을 확인해 주신 뒤에야 돈이 들어오거나 나갔다면, 기록이 끝난 다음 현재 잔액을 알려 주세요.",
+  "finance.note.trade_in_confirmed_balance": "현재 잔액은 {balance} 그대로이고, 증권 계좌의 수량만 바꿔요. 이 거래는 {date} 기준 계좌 잔액에 이미 포함되어 있어요. 그 잔액을 확인해 주신 뒤에야 돈이 들어오거나 나갔다면, 기록이 끝난 다음 현재 잔액을 알려 주세요.",
   "finance.note.trade_counts_again_buy": "{date} {symbol} 매수 금액이 다시 잔액에서 빠져요 ({amount}).",
   "finance.note.trade_counts_again_sell": "{date} {symbol} 매도 금액이 다시 잔액에 더해져요 ({amount}).",
   "finance.tpl.statement_trade_reward": "스테이킹 {name}: {count}번 지급으로 +{shares}개 ({from}~{to})",

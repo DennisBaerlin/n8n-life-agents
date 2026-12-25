@@ -1215,7 +1215,7 @@
   "finance.enum.category.reward": "Staking reward",
   "finance.enum.category.position_takeover": "Position takeover",
   "finance.enum.category.balance_offset": "Already in the balance",
-  "finance.note.trade_in_confirmed_balance": "This booking is already part of your account balance from {date}. I only change the number of units in the depot, today's balance stays at {balance}. If the money arrived or left only after you had confirmed that balance, tell me the current balance once this is booked.",
+  "finance.note.trade_in_confirmed_balance": "Today's balance stays at {balance}, I only change the number of units in the depot. This booking is already part of your account balance from {date}. If the money arrived or left only after you had confirmed that balance, tell me the current balance once this is booked.",
   "finance.note.trade_counts_again_buy": "The purchase of {symbol} on {date} is deducted from the balance again ({amount}).",
   "finance.note.trade_counts_again_sell": "The sale of {symbol} on {date} is added to the balance again ({amount}).",
   "finance.tpl.statement_trade_reward": "Staking {name}: +{shares} units from {count} credits ({from} to {to})",

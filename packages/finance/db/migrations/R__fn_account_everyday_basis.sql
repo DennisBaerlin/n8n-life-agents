@@ -7,8 +7,10 @@
 --   finance.everyday_window_months x fn_everyday_month_days Tage voll sind (immer ganze Auszuege); aeltere entfallen.
 --   days = Tage nach dem damaligen Schnitt (period_end - GREATEST(period_start - 1, prev_last_reconciled_at,
 --   opening_balance_date)); unmatched_* zaehlt nur Zeilen danach (Schnitt wie fn_statement_prepare).
---   Einmalige Grossausgaben: oneoff_out (<= 0, Teil von unmatched_out, Grenze oneoff_threshold in Kontowaehrung,
---   NULL = Auszug ohne diese Regel bzw. ohne Kurs) zaehlen nicht zum Tageswert.
+--   Sonderausgaben (oneoff_out <= 0, Teil von unmatched_out) zaehlen nicht zum Tageswert: Auszuege mit expense_threshold
+--   nehmen die heutige Einordnung der Einzelausgaben (finance.statement_expenses.is_oneoff, der Nutzer kann sie aendern;
+--   nie mehr als unmatched_out), aeltere ihren gespeicherten Stand bank_statements.oneoff_out.
+--   oneoff_threshold = Grenze beim Einlesen in Kontowaehrung (NULL = Auszug ohne diese Regel bzw. ohne Kurs).
 --   per_day = round((unmatched_out - oneoff_out) / days, 2) (nur Abgaenge) — Anzeige je Auszug.
 --   Konsument: fn_account_everyday_per_day (Summe der gezaehlten, Start der Schaetzung).
 --   Rueckgabe: (period_start, period_end, days, unmatched_out, unmatched_in, per_day, counted, reason, oneoff_out,
@@ -17,7 +19,8 @@
 --   Eine Aenderung des Rueckgabetyps braucht ein DROP der alten Signatur in einer V-Migration, nie hier.
 --   Familie: finance.fn_everyday_month_days() — Tage, ab denen ein Monat Kontoauszug als voll zaehlt (28, der kuerzeste
 --   Kalendermonat; mit 30 fielen Januar + Februar unter zwei Monate).
---   Tests: tests/db/finance/test_fn_account_everyday_per_day.sql, tests/db/finance/test_fn_account_everyday_source.sql
+--   Tests: tests/db/finance/test_fn_account_everyday_per_day.sql, tests/db/finance/test_fn_account_everyday_source.sql,
+--          tests/db/finance/test_fn_set_statement_expense.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_everyday_month_days()
 RETURNS int LANGUAGE sql IMMUTABLE AS $$ SELECT 28 $$;
@@ -35,7 +38,10 @@ BEGIN
     WITH s AS (
         SELECT b.id, b.period_start AS ps, b.period_end AS pe,
                (b.period_end - GREATEST(b.period_start - 1, b.prev_last_reconciled_at, v_open))::int AS d,
-               b.unmatched_out AS uo, b.unmatched_in AS ui, b.oneoff_out AS oo, b.oneoff_threshold AS ot,
+               b.unmatched_out AS uo, b.unmatched_in AS ui, b.oneoff_threshold AS ot,
+               CASE WHEN b.expense_threshold IS NULL THEN b.oneoff_out
+                    ELSE GREATEST(b.unmatched_out, COALESCE((SELECT sum(e.amount) FROM finance.statement_expenses e
+                                                             WHERE e.statement_id = b.id AND e.is_oneoff), 0)) END AS oo,
                row_number() OVER (ORDER BY b.period_end, b.id) = 1 AS earliest
         FROM finance.bank_statements b
         WHERE b.account_id = p_account_id

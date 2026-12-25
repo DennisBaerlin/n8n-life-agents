@@ -1571,8 +1571,8 @@ CREATE INDEX IF NOT EXISTS idx_recurring_payment_keys_value ON finance.recurring
 
 -- ============================================================
 -- BANK STATEMENTS (Monats-Check)
--- Ein Aggregat je eingespieltem Kontoauszug — bewusst keine Umsatzzeilen (Einzelumsaetze werden
--- nicht gespeichert; zugeordnete Zahlungen landen als Buchungen ihres Dauerauftrags, der Rest als eine
+-- Ein Aggregat je eingespieltem Kontoauszug — bewusst keine Umsatzzeilen (Ausnahme: groessere Ausgaben,
+-- statement_expenses; zugeordnete Zahlungen landen als Buchungen ihres Dauerauftrags, der Rest als eine
 -- Abgleichsbuchung). Zweck: Doppel-Einspiel-Sperre (UNIQUE je Konto + Zeitraum-Ende), Takt der Erinnerung,
 -- Alltagsausgaben-Schaetzung der Deckungs-Vorschau (unmatched_out/in je Tag) und die Ruecknahme des letzten Auszugs
 -- (Provenienz: prev_last_reconciled_* = Abgleichsstand davor; Buchungen tragen transactions.bank_statement_id;
@@ -1621,9 +1621,9 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 -- Einmalige Grossausgaben: oneoff_out = der Teil von unmatched_out aus einzelnen
 -- ungematchten Abgaengen mit |Betrag| >= oneoff_threshold (Grenze core.config finance.everyday_oneoff_eur, in
 -- Kontowaehrung zum period_end). Zaehlt nicht in die Alltags-Schaetzung der Kontovorschau (fn_account_everyday_basis).
--- Provenienz-Snapshot mit Stempel (Ausnahme (c), .claude/rules/sql.md): Einzelumsaetze werden nicht gespeichert, also
--- nicht nachrechenbar; eine geaenderte Grenze gilt ab dem naechsten Auszug. oneoff_threshold NULL = Auszug von vor
--- dieser Regel bzw. ohne Wechselkurs (dann nichts einmalig).
+-- Provenienz-Snapshot mit Stempel (Ausnahme (c), .claude/rules/sql.md): der Stand beim Einlesen; eine geaenderte Grenze
+-- gilt ab dem naechsten Auszug. oneoff_threshold NULL = Auszug von vor dieser Regel bzw. ohne Wechselkurs (dann nichts
+-- einmalig). Mit expense_threshold gilt fuer die Schaetzung die Einordnung in statement_expenses, nicht diese Summe.
 ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS oneoff_out numeric(12,2) NOT NULL DEFAULT 0;
 ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS oneoff_threshold numeric(12,2);
 DO $$ BEGIN
@@ -1631,6 +1631,22 @@ DO $$ BEGIN
         CHECK (oneoff_out <= 0 AND oneoff_out >= unmatched_out AND (oneoff_threshold IS NOT NULL OR oneoff_out = 0)
                AND (oneoff_threshold IS NULL OR oneoff_threshold > 0));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+-- Groessere Ausgaben eines Auszugs einzeln: keine erkannte Zahlung, ab expense_threshold (core.config
+-- finance.everyday_list_eur bzw. everyday_oneoff_eur, der kleinere Wert, in Kontowaehrung). is_oneoff = Sonderausgabe, zaehlt
+-- nicht zu den geschaetzten Alltagsausgaben; Vorschlag beim Einlesen, der Nutzer aendert ihn (fn_set_statement_expense).
+-- Gebucht ist weiter nur die eine Summe des Rests. expense_threshold NULL = Auszug von vor dieser Regel, kein Geld-Konto
+-- oder ohne Wechselkurs: keine Zeilen, es gilt oneoff_out. payee = Fremdtext aus dem Auszug, hoechstens 120 Zeichen.
+ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS expense_threshold numeric(12,2);
+CREATE TABLE IF NOT EXISTS finance.statement_expenses (
+    id           serial PRIMARY KEY,
+    statement_id int NOT NULL REFERENCES finance.bank_statements(id) ON DELETE CASCADE,
+    expense_date date NOT NULL,
+    payee        text,
+    amount       numeric(12,2) NOT NULL CHECK (amount < 0),
+    is_oneoff    boolean NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_statement_expenses_statement ON finance.statement_expenses (statement_id);
 
 -- Broker-CSV: gesehene Bank-Referenzen je Konto, nur als Hash (md5 der transaction_id; Einzelumsaetze
 -- werden nicht gespeichert). Zweck: eine spaet nachgebuchte Zeile mit Datum <= Schnitt erkennen (Dedup primaer per

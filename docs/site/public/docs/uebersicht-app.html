@@ -387,7 +387,11 @@
 	<tbody>
 			<tr>
 					<td><code>lifeagents config set finance everyday_oneoff_eur 250</code></td>
-					<td>Ab diesem Einzelbetrag gilt eine Ausgabe im Kontoauszug als einmalig und zählt nicht zu den geschätzten Alltagsausgaben (gilt ab dem nächsten Auszug).</td>
+					<td>Ab diesem Einzelbetrag schlägt der Bot eine Ausgabe im Kontoauszug als Sonderausgabe vor; sie zählt nicht zu den geschätzten Alltagsausgaben (gilt ab dem nächsten Auszug).</td>
+			</tr>
+			<tr>
+					<td><code>lifeagents config set finance everyday_list_eur 100</code></td>
+					<td>Ab diesem Einzelbetrag speichert der Bot eine Ausgabe aus dem Kontoauszug einzeln und zeigt sie auf der Karte (gilt ab dem nächsten Auszug).</td>
 			</tr>
 			<tr>
 					<td><code>lifeagents config set finance fixed_rate_warn_months 12</code></td>

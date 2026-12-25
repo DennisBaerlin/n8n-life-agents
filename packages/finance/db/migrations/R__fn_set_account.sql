@@ -35,6 +35,8 @@
 --   -> {ok:false, code:'wallet_exists'} (Spiegel von CHECK finance_accounts_wallet_shape / Index finance_accounts_wallet_person_uq).
 --   fx_rate + fx_rate_unit (+ fx_rate_date): Wechselkurs der Kontowaehrung von Hand ueber fn_set_manual_fx_rate (dessen
 --   {ok:false} kommt unveraendert zurueck, ohne Write); gilt fuer die Waehrung, nicht nur fuer dieses Konto.
+--   expense_id + expense_kind: eine Einzelausgabe aus einem Kontoauszug umsortieren (fn_set_statement_expense, dessen Rueckgabe
+--   kommt unveraendert zurueck); mit jedem anderen gesetzten Feld -> {ok:false, code:'conflicting_input'}.
 --   RUECKGABE: {ok:true, account_id, emoji (wirksam), label, everyday_monthly (wirksam, NULL = Schaetzung), effective, card_lines, fx_manual? (Rueckgabe von
 --   fn_set_manual_fx_rate ohne ok/card_lines)}. RAISE nur bei not-found (Resolve haette greifen muessen).
 -- ============================================================
@@ -64,6 +66,15 @@ BEGIN
     p := v_dates->'p';
     IF NOT EXISTS (SELECT 1 FROM finance.accounts WHERE id = v_id) THEN
         RAISE EXCEPTION 'Account % not found.', v_id;
+    END IF;
+
+    IF NULLIF(btrim(COALESCE(p->>'expense_id', '')), '') IS NOT NULL OR NULLIF(btrim(COALESCE(p->>'expense_kind', '')), '') IS NOT NULL THEN
+        IF EXISTS (SELECT 1 FROM jsonb_each_text(p - 'account_id' - 'expense_id' - 'expense_kind') x
+                   WHERE lower(btrim(COALESCE(x.value, ''))) NOT IN ('', 'false')) THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'conflicting_input',
+                'reason', 'Re-sorting an expense is a call of its own - change other account fields in a second call.');
+        END IF;
+        RETURN finance.fn_set_statement_expense(p);
     END IF;
 
     IF v_remove AND v_number IS NOT NULL THEN

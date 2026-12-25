@@ -95,6 +95,12 @@ BEGIN
      OR r.oneoff_threshold IS DISTINCT FROM 250.00::numeric THEN
     RAISE EXCEPTION 'FAIL [5b] basis: per_day -10, oneoff_out -700, Grenze 250, got %', r; END IF;
 
+  -- Auszug mit Einzelausgaben-Regel: es zaehlen die Zeilen, nicht der Snapshot; ohne Zeilen zaehlt alles als Alltag
+  UPDATE finance.bank_statements SET expense_threshold = 100 WHERE account_id = v_a;
+  IF (SELECT per_day FROM finance.fn_account_everyday_per_day(v_a)) IS DISTINCT FROM -21.67::numeric THEN
+    RAISE EXCEPTION 'FAIL [5b2] Grenze ohne Zeilen: per_day -21.67, got %', (SELECT per_day FROM finance.fn_account_everyday_per_day(v_a)); END IF;
+  UPDATE finance.bank_statements SET expense_threshold = NULL WHERE account_id = v_a;
+
   -- Backstops: Einmaliges nie mehr als der ungematchte Abgang; ohne Grenze (alter Auszug) kein Einmaliges
   BEGIN
     UPDATE finance.bank_statements SET oneoff_out = -1300.01 WHERE account_id = v_a;

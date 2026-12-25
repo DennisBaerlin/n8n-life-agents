@@ -278,12 +278,15 @@ function make(B) {
         continue;
       }
       // label_fallback: lesbarer Ersatz fuer offene Felder ohne Katalog-Key (z. B. neue Roh-Fakten-Keys)
-      const lab = has(l.label) ? T[l.label] : (l.label_fallback || String(l.label));
+      // label_params: Platzhalter im Etikett ({amount}, {date}, ...), typisiert wie bei Hinweisen
+      const lab0 = has(l.label) ? T[l.label] : (l.label_fallback || String(l.label));
+      const lab = l.label_params ? fill(lab0, l.label_params) : lab0;
       if (l.kind === 'heading') {
         blocks.push([lab + (isEmpty(l.value) ? ':' : ': ' + String(l.value))]);
         continue;
       }
-      push('• ' + lab + ': ' + val(l) + (l.is_default ? ' ' + t('core.fmt.default_suffix') : ''));
+      push('• ' + lab + ': ' + val(l) + (l.is_default ? ' ' + t('core.fmt.default_suffix') : '')
+        + (isEmpty(l.before) ? '' : ' (' + val(l.before) + ')'));
     }
     // Titel wie im Bild-Kopf, ohne Zusatz.
     const action = S.title ? fill(t(S.title), S.title_params) : '';

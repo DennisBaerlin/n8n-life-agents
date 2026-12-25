@@ -136,6 +136,15 @@ BEGIN
     IF (v_prep->>'unmatched_out')::numeric <> -32 OR (v_prep->>'unmatched_in')::numeric <> 200 THEN
         RAISE EXCEPTION 'FAIL [C8 Wertpapiere nie in unmatched]: out % in %', v_prep->>'unmatched_out', v_prep->>'unmatched_in';
     END IF;
+    -- Einzelausgaben = dieselbe Zeilenmenge: ohne Kaeufe, Sparplan, Steuer, Zeilen vor dem Schnitt und nach dem Zeitraum
+    UPDATE core.config SET value = '1' WHERE category = 'finance' AND key IN ('everyday_list_eur', 'everyday_oneoff_eur');
+    v_res := finance.fn_statement_prepare(v_p);
+    IF (SELECT string_agg(x->>'amount', ',') FROM jsonb_array_elements(v_res->'expenses') x) IS DISTINCT FROM '-30.00,-2.00'
+       OR (SELECT sum((x->>'amount')::numeric) FROM jsonb_array_elements(v_res->'expenses') x WHERE (x->>'oneoff')::boolean)
+          IS DISTINCT FROM (v_res->>'oneoff_out')::numeric THEN
+        RAISE EXCEPTION 'FAIL [C8b Einzelausgaben]: % oneoff_out %', v_res->'expenses', v_res->>'oneoff_out';
+    END IF;
+    UPDATE core.config SET value = default_value WHERE category = 'finance' AND key IN ('everyday_list_eur', 'everyday_oneoff_eur');
     IF jsonb_array_length(v_prep->'matched') <> 1 OR v_prep->'matched'->0->>'kind' <> 'savings_plan'
        OR (v_prep->'matched'->0->>'shares')::numeric <> 0.6 OR (v_prep->'matched'->0->>'shares_estimated')::boolean THEN
         RAISE EXCEPTION 'FAIL [C9 Sparplan exakt]: %', v_prep->'matched';

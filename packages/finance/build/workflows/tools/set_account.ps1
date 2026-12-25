@@ -11,6 +11,7 @@ function Build-SetAccount {
                            'min_balance','min_balance_default',  # Puffer je Konto (Transparenz 2026-10-30)
                            'everyday_amount','everyday_unit','everyday_default',  # Alltagsausgaben je Konto (sonst Schaetzung)
                            'emoji','emoji_default',
+                           'expense_id','expense_kind',  # Einzelausgabe aus einem Kontoauszug umsortieren (eigener Aufruf)
                            'fx_rate','fx_rate_unit','fx_rate_date')  # Wechselkurs von Hand (fn_set_manual_fx_rate)
 
     # currency: Waehrung des Puffers auf der Karte (min_balance ist in Kontowaehrung); label: bisheriger Anzeigename fuer die Kontozeile
@@ -44,7 +45,7 @@ function Build-SetAccount {
 
     $wg = New-FnWriteGate -Fn 'finance.fn_set_account' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Set account (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'account_id')::int AS account_id, r->>'label' AS label" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'account_id')::int AS account_id, r->>'label' AS label, r->>'expense_kind' AS expense_kind, (r->>'everyday_per_month')::numeric AS everyday_per_month" `
         -Params ([ordered]@{
             account_id                  = '$(''Resolve Account'').item.json.id'
             name                        = '$(''Start'').item.json.new_name'
@@ -65,6 +66,8 @@ function Build-SetAccount {
             everyday_default            = '$(''Start'').item.json.everyday_default'
             emoji                       = '$(''Start'').item.json.emoji'
             emoji_default               = '$(''Start'').item.json.emoji_default'
+            expense_id                  = '$(''Start'').item.json.expense_id'
+            expense_kind                = '$(''Start'').item.json.expense_kind'
             fx_rate                     = '$(''Start'').item.json.fx_rate'                # roh wie genannt, die fn rechnet
             fx_rate_unit                = '$(''Start'').item.json.fx_rate_unit'
             fx_rate_date                = '$(''Start'').item.json.fx_rate_date'
@@ -75,8 +78,9 @@ function Build-SetAccount {
     $S = "`$('Start').item.json"
     $P = "`$('Resolve Person').item.json"
     $A = "`$('Resolve Account').item.json"
-    $summary = New-HitlSummary -Kind change -Pos @(1540, 0) -Title 'finance.hitl.set_account' -LinesExpr $wg.CardLinesExpr -Lines @(
-        (New-HitlLine 'finance.label.account'            "$A.label")
+    $X = "`$('Dry run').item.json.r.expense_kind"   # gesetzt = Umsortieren: Titel und alle Zeilen kommen aus der fn
+    $summary = New-HitlSummary -Kind change -Pos @(1540, 0) -Title 'finance.hitl.set_account' -TitleKeyExpr "($X ? 'finance.hitl.set_expense' : 'finance.hitl.set_account')" -LinesExpr $wg.CardLinesExpr -Lines @(
+        (New-HitlLine 'finance.label.account'            "$A.label" -If "!$X")
         (New-HitlLine 'finance.label.emoji'              "`$('Dry run').item.json.r.emoji" -If "$S.emoji")
         (New-HitlNote -Key 'finance.note.emoji_default' -If "(['true','t','yes','y','on','1'].indexOf(String($S.emoji_default || '').toLowerCase().trim()) >= 0)")
         (New-HitlLine 'finance.label.new_name'           "$S.new_name" -If "$S.new_name")
@@ -119,6 +123,8 @@ function Build-SetAccount {
         ,@('ok','true','boolean')
         ,@('account_id', "={{ `$('Set account (atomic)').item.json.account_id }}", 'number')
         ,@('label', "={{ `$('Set account (atomic)').item.json.label }}", 'string')
+        ,@('expense_kind', "={{ `$('Set account (atomic)').item.json.expense_kind || '' }}", 'string')
+        ,@('everyday_per_month', "={{ `$('Set account (atomic)').item.json.everyday_per_month ?? '' }}", 'string')
     )
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(880, -220) `
@@ -127,7 +133,7 @@ function Build-SetAccount {
 
     $stickyOv = Build-Sticky 'Doc set_account' @(2200, -220) `
         'fn_set_account: partielles Stammdaten-UPDATE' `
-        'Ändert NUR Stammdaten (Name/Bank/Nr./Inhaber/Verrechnungskonto (nur Depot/P2P/Geld-Konto einer Börse mit Export-Profil, Resolve Settlement -> settlement_id; die DB prüft die Kontoart)/Notiz/Festgeld-Felder + WS-0b estate: ownership [single/joint_or/joint_and], transmortale Bankvollmacht). BEWUSST NICHT: account_type, currency (-> Korruption), status (-> close_account), Saldo (Trigger). Nur gelieferte Felder werden gesetzt (COALESCE); remove_account_number=true entfernt die Kontonummer (Korrektur einer falsch zugeordneten bzw. gelernten IBAN, Karten-Hinweis). Puffer je Konto (min_balance, Kontowährung, nur Geld-Konten; min_balance_default=true = zurück auf den Haushalts-Standard core.config coverage_buffer_eur) speist die Kontovorschau fn_account_outlook; CHECK finance_accounts_min_balance_chk ist der Backstop. Alltagsausgaben je Konto (everyday_amount je everyday_unit day|week|month, die fn rechnet auf den Monat um; everyday_default=true = zurück zur Schätzung aus den Kontoauszügen) gehen in jede Rechnung mit Alltag ein (fn_account_everyday_per_day); die Karte zeigt den Monatswert aus dem Probelauf. Konto-Zeichen (emoji aus der festen Liste, emoji_default=true = zurück zum Zeichen der Kontoart); Wechselkurs von Hand (fx_rate roh, fx_rate_unit units_per_eur|eur_per_unit, fx_rate_date) für die Kontowährung über fn_set_manual_fx_rate (Quelle user, gilt für alles in dieser Währung, Plausi-Hinweis bei großem Abstand zum letzten Kurs); die Karte zeigt das bereinigte Zeichen aus dem Probelauf und in der Kontozeile den bisherigen Anzeigenamen. Freundliche {ok:false}-Fälle (Probelauf vor der Karte): Puffer negativ / kein Geld-Konto / Puffer setzen und zurücksetzen zugleich, dasselbe für die Alltagsausgaben (dazu unbekannte Einheit), Kontonummer schon vergeben, Nummer setzen und entfernen zugleich, Verrechnungskonto unzulässig (fn_settlement_account_reason: falsche Kontoart, kein Girokonto bei P2P/Börsen-Geldkonto, andere Währung, das Konto selbst). Der ownership-CHECK (geschlossene Liste) ist der strukturelle Backstop, die Tool-Description führt den Agenten.' 220 440
+        'Ändert NUR Stammdaten (Name/Bank/Nr./Inhaber/Verrechnungskonto (nur Depot/P2P/Geld-Konto einer Börse mit Export-Profil, Resolve Settlement -> settlement_id; die DB prüft die Kontoart)/Notiz/Festgeld-Felder + WS-0b estate: ownership [single/joint_or/joint_and], transmortale Bankvollmacht). BEWUSST NICHT: account_type, currency (-> Korruption), status (-> close_account), Saldo (Trigger). Nur gelieferte Felder werden gesetzt (COALESCE); remove_account_number=true entfernt die Kontonummer (Korrektur einer falsch zugeordneten bzw. gelernten IBAN, Karten-Hinweis). Puffer je Konto (min_balance, Kontowährung, nur Geld-Konten; min_balance_default=true = zurück auf den Haushalts-Standard core.config coverage_buffer_eur) speist die Kontovorschau fn_account_outlook; CHECK finance_accounts_min_balance_chk ist der Backstop. Alltagsausgaben je Konto (everyday_amount je everyday_unit day|week|month, die fn rechnet auf den Monat um; everyday_default=true = zurück zur Schätzung aus den Kontoauszügen) gehen in jede Rechnung mit Alltag ein (fn_account_everyday_per_day); die Karte zeigt den Monatswert aus dem Probelauf. Größere Ausgabe aus einem Kontoauszug umsortieren (expense_id + expense_kind oneoff|everyday, eigener Aufruf ohne andere Felder): fn_set_statement_expense ändert nur die Einordnung, gebucht wird nichts; Titel und alle Kartenzeilen kommen dann aus der fn. Konto-Zeichen (emoji aus der festen Liste, emoji_default=true = zurück zum Zeichen der Kontoart); Wechselkurs von Hand (fx_rate roh, fx_rate_unit units_per_eur|eur_per_unit, fx_rate_date) für die Kontowährung über fn_set_manual_fx_rate (Quelle user, gilt für alles in dieser Währung, Plausi-Hinweis bei großem Abstand zum letzten Kurs); die Karte zeigt das bereinigte Zeichen aus dem Probelauf und in der Kontozeile den bisherigen Anzeigenamen. Freundliche {ok:false}-Fälle (Probelauf vor der Karte): Puffer negativ / kein Geld-Konto / Puffer setzen und zurücksetzen zugleich, dasselbe für die Alltagsausgaben (dazu unbekannte Einheit), Kontonummer schon vergeben, Nummer setzen und entfernen zugleich, Verrechnungskonto unzulässig (fn_settlement_account_reason: falsche Kontoart, kein Girokonto bei P2P/Börsen-Geldkonto, andere Währung, das Konto selbst). Der ownership-CHECK (geschlossene Liste) ist der strukturelle Backstop, die Tool-Description führt den Agenten.' 220 440
 
     $nodes = @($trig, $resAcct, $ifAcct, $errAcct, $resPerson, $ifPersonBad, $errPerson, $resSettle, $ifSettleBad, $errSettle) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)

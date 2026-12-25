@@ -110,7 +110,7 @@ Bot: (Bild) Kontoabgleich buchen
 Würde der Abgleich offene Sparplan- oder Dauerauftrags-Ausführungen bis zu diesem Datum als erledigt markieren, steht die Anzahl als Hinweis auf der Karte. Ist das Konto im selben Import neu, gehört der Stand als Eröffnungssaldo in die Konto-Zeile.
 ## Monats-Check: Kontoauszug statt Einzelbuchungen
 
-Einmal im Monat erinnert der Bot an den Kontoauszug. Erika schickt das PDF aus dem Online-Banking; der Buchhalter erkennt das Konto an der IBAN, hakt die geplanten Zahlungen ab und bucht den Rest als eine Summe. Einzelumsätze werden nicht gespeichert.
+Einmal im Monat erinnert der Bot an den Kontoauszug. Erika schickt das PDF aus dem Online-Banking; der Buchhalter erkennt das Konto an der IBAN, hakt die geplanten Zahlungen ab und bucht den Rest als eine Summe. Einzeln merkt er sich nur größere Ausgaben ab 100 €.
 
 ```
 Bot: (Bild) Monats-Check · 1 Konto · Bitte schick mir hier im Chat:

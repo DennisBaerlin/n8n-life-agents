@@ -159,7 +159,8 @@ Weitere Grenzen der Seiten stellst du ebenfalls ein:
 
 | Befehl | Wirkung |
 |---|---|
-| `lifeagents config set finance everyday_oneoff_eur 250` | Ab diesem Einzelbetrag gilt eine Ausgabe im Kontoauszug als einmalig und zählt nicht zu den geschätzten Alltagsausgaben (gilt ab dem nächsten Auszug). |
+| `lifeagents config set finance everyday_oneoff_eur 250` | Ab diesem Einzelbetrag schlägt der Bot eine Ausgabe im Kontoauszug als Sonderausgabe vor; sie zählt nicht zu den geschätzten Alltagsausgaben (gilt ab dem nächsten Auszug). |
+| `lifeagents config set finance everyday_list_eur 100` | Ab diesem Einzelbetrag speichert der Bot eine Ausgabe aus dem Kontoauszug einzeln und zeigt sie auf der Karte (gilt ab dem nächsten Auszug). |
 | `lifeagents config set finance fixed_rate_warn_months 12` | Hinweis, wenn die Zinsbindung eines Kredits in weniger als so vielen Monaten endet. |
 | `lifeagents config set finance funding_horizon_months 24` | So viele Monate voraus prüft der Tab Konten, ob das Geld für Sparpläne und Daueraufträge reicht („Reicht bis …“ bzw. „Reicht über … hinaus“). |
 | `lifeagents config set finance depot_cover_warn_pct 10` | Ab so viel Prozent unter dem Ziel-Geld bekommt ein Sparziel mit Geld im Depot auf der Seite Ziele die rote Markierung „Kurswert … unter dem Zurückgelegten“ (und der Berater meldet es); darunter zeigt die Seite nichts an. |

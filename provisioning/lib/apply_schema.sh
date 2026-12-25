@@ -62,16 +62,17 @@ schema_baseline_missing() {
 #   darum nimmt `lifeagents update --version <Pflicht-Zwischenstand>` danach den Zwischenschritt an.
 #   Test: tests/mock_runtime/cases.sh (BL.*).
 schema_baseline_guard() {
-  local miss cli
+  local miss cli run='Dein Assistent läuft weiter. '
   miss="$(schema_baseline_missing)"
   [ -n "$miss" ] || return 0
+  ! upgrade_open_backup >/dev/null || run=''   # halb umgebaut: ob er noch ganz laeuft, ist offen
   result_untouched; cli="$(rt_master_cli_hint tty)"
   if [ "$miss" = '?' ]; then
     log "Datenbank-Grundstand nicht lesbar (Baseline ${LA_SCHEMA_BASELINE})."
     die_because db "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Der Datenspeicher hat auf die Prüfung nicht geantwortet. Prüfe mit „${cli} doctor“, was los ist, und starte das Update danach erneut."
   fi
   log "Datenbank-Grundstand fehlt fuer: ${miss} (Baseline ${LA_SCHEMA_BASELINE})."
-  die_because master_image "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Deine Installation ist zu alt für diesen Schritt. Führe erst „${cli} update --version ${LA_SCHEMA_BASELINE_RELEASE}“ aus, danach starte das Update erneut."
+  die_because master_image "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. ${run}Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „${cli} update --version ${LA_SCHEMA_BASELINE_RELEASE}“ ein und starte das Update danach erneut."
 }
 
 # _schema_psql … — psql als postgres-Superuser gegen die n8n-DB. Peer-Auth am Socket,

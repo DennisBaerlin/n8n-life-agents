@@ -58,7 +58,7 @@ result_set() {
 result_untouched() {
   local b
   if ! b="$(upgrade_open_backup)"; then result_set changed false; return 0; fi
-  result_set changed true; [ -z "$b" ] || result_set backup "$b"
+  result_set changed true; result_set backup "$b"
 }
 # upgrade_open_backup — 0, solange ein frueheres Update offen ist (Merkzettel); stdout = seine Sicherung (leer = keine da).
 upgrade_open_backup() {

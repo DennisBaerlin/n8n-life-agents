@@ -15,6 +15,7 @@
 #   D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch, Tunnel (Tailscale).
 #   G  Fingerabdruck des Workflow-Deploys: n8n-Version je Einstieg gleich, Versionswechsel aendert ihn.
 #   RW Rueckweg nach einem wiederholten Update (echtes main von provision.sh); eigene Datei rollback_retry_cases.sh.
+#   RA Rueckweg, an jeder Stelle einmal abgebrochen; eigene Datei rollback_abort_cases.sh.
 #   SU Linux-Einrichter provisioning/setup.sh (Pruefungen vor jeder Aenderung, Docker-Einrichtung, Kern-Aufruf, Befehl + Systemd-Einheit,
 #      Abbau); eigene Datei setup_cases.sh, hier eingebunden.
 #   SH Fallen der Shell im Lib-Code (Geheimnis im argv, umgeleitetes stderr, offene Sperre, stiller Abbruch unter pipefail);
@@ -1798,7 +1799,7 @@ eq G.google-vorhanden-bleibt-unangetastet '|' "$(gm_case live9)"
 gk_case() (   # gk_case driver|creds -> Anzahl Dateien, die der Abbruch liegen liess (Treiber: neue /tmp/la_drv.*, Import: Eingabe-Ordner)
   local d="$W/gk" lib="$ROOT/provisioning/lib" before p i stubs
   rm -rf "$d"; mkdir -p "$d/in"; before="$(find /tmp -maxdepth 1 -name 'la_drv.*' | wc -l)"
-  stubs="pg_su_psql() { cat >/dev/null; sleep 30; }; n8n_cli_env() { sleep 30; }; n8n_input_dir() { printf '%s' '$d/in'; }"
+  stubs="pg_su_psql() { cat >/dev/null; : > '$d/bereit'; sleep 60; }; n8n_cli_env() { : > '$d/bereit'; sleep 60; }; n8n_input_dir() { printf '%s' '$d/in'; }"
   # Eigene Prozessgruppe (setsid) und TERM an die ganze Gruppe: so trifft Strg-C bzw. docker stop den Installer samt Kindern.
   if [ "$1" = driver ]; then
     setsid bash -c ". '$lib/common.sh'; . '$lib/runtime.sh'; $stubs; printf 'SELECT 1;\n' | psql_superuser_driver" >/dev/null 2>&1 &
@@ -1806,7 +1807,9 @@ gk_case() (   # gk_case driver|creds -> Anzahl Dateien, die der Abbruch liegen l
     setsid bash -c ". '$lib/common.sh'; . '$lib/runtime.sh'; . '$lib/inject_credentials.sh'; $stubs; N8N_USER=n8n N8N_ENV_FILE=/dev/null
       _CRED_ITEMS='[{\"id\":\"c1\",\"name\":\"x\",\"type\":\"t\",\"data\":{\"k\":\"test-fake-secret\"}}]'; _cred_import_and_test" >/dev/null 2>&1 &
   fi
-  p=$!; sleep 1; kill -TERM -- "-$p" 2>/dev/null
+  p=$!   # erst abbrechen, wenn die Attrappe erreicht ist: vorher gibt es die Datei mit den Geheimnissen noch nicht
+  for i in $(seq 1 300); do [ ! -e "$d/bereit" ] || break; sleep 0.1; done
+  [ -e "$d/bereit" ] || printf 'nie-erreicht '; kill -TERM -- "-$p" 2>/dev/null
   for i in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.1; done
   kill -9 -- "-$p" 2>/dev/null; wait "$p" 2>/dev/null
   if [ "$1" = driver ]; then printf '%s' "$(( $(find /tmp -maxdepth 1 -name 'la_drv.*' | wc -l) - before ))"; else find "$d/in" -mindepth 1 | wc -l | tr -d ' '; fi
@@ -1912,7 +1915,7 @@ eq KZ.knoepfe-haengen-kurze-grenze '1|run check backup|nein' "$(KZ_RUN_S=20 kz_c
 # (Tick) nicht. Der eigene Schritt `--idle` schweigt, solange ein master-Wechsel offen ist oder ein Update die Sperre haelt.
 kz_idle() (   # kz_idle <run|idle> [arg] [swap|lock] -> aufgerufene Teile
   local kzi_mode="${3:-}"
-  require_root() { :; }; lifeagents_db_name() { echo n8n; }; heartbeat_record() { :; }; update_lock_acquire() { return 0; }
+  require_root() { :; }; lifeagents_db_name() { N8N_DB_NAME=n8n; }; heartbeat_record() { :; }; update_lock_acquire() { return 0; }
   master_swap_pending() { [ "$kzi_mode" = swap ]; }; update_lock_free() { [ "$kzi_mode" != lock ]; }
   _ur_swap_continue() { printf 'swap '; }; _ur_installed() { echo v9.0.0; }; _ur_sql() { printf '{"claimed":null}'; }
   _ur_reports_flush() { printf 'flush '; }; _ur_menu_refresh() { printf 'menu '; }; UPGRADE_MARKER="$W/kz-kein-merkzettel"
@@ -2095,7 +2098,7 @@ eq KB.geplant-faellig-ohne-ordner 'nofolder|1' "$(kb_auto 1)"
 rb_case() (   # rb_case <from_release> -> erreicht | abbruch:<meldung>
   local d="$W/rb"; rm -rf "$d"; mkdir -p "$d"
   require_root() { :; }; lifeagents_db_name() { :; }; N8N_DB_NAME=n8n
-  UPGRADE_MARKER="$d/upgrade.pending"; printf 'x' > "$d/b.dump.gpg"; printf 'services: {}\n' > "$d/b.compose.yml"
+  UPGRADE_MARKER="$d/upgrade.pending"; RB_NOTE="$d/rollback.pending"; printf 'x' > "$d/b.dump.gpg"; printf 'services: {}\n' > "$d/b.compose.yml"
   printf 'FROM_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=core.backup_key\nFROM_MASTER_IMAGE=reg.example/master@sha256:dddd\nFROM_COMPOSE=%s\n' \
     "$1" "$d/b.dump.gpg" "$d/b.compose.yml" > "$UPGRADE_MARKER"
   update_lock_acquire() { echo erreicht > "$d/out"; return 1; }
@@ -2124,7 +2127,7 @@ eq RB.programm-paket-nicht-ladbar-text "Die vorherige Version ließ sich nicht h
 # interrupted und startet n8n wieder (der Merkzettel bleibt, das naechste Update setzt fort).
 ku_case() (   # ku_case <merkzettel 0|1> <recovered-json> -> gestartete Dienste
   local d="$W/ku"; rm -rf "$d"; mkdir -p "$d"; UPGRADE_MARKER="$d/upgrade.pending"; [ "$1" = 1 ] && : > "$UPGRADE_MARKER"
-  require_root() { :; }; lifeagents_db_name() { :; }; update_lock_acquire() { return 0; }; master_swap_pending() { return 1; }
+  require_root() { :; }; lifeagents_db_name() { N8N_DB_NAME=n8n; }; update_lock_acquire() { return 0; }; master_swap_pending() { return 1; }
   _ur_installed() { printf v9.0.0; }; _ur_reports_flush() { :; }; _ur_menu_refresh() { :; }; _ur_alert() { :; }
   _ur_sql() { printf '{"recovered":%s,"claimed":null}' "$KU_REC"; }; KU_REC="$2"
   svc_start() { echo "$*" >> "$d/s"; }
@@ -2133,6 +2136,11 @@ ku_case() (   # ku_case <merkzettel 0|1> <recovered-json> -> gestartete Dienste
 eq KU.unterbrochen-mit-merkzettel-n8n-an n8n "$(ku_case 1 '[{"id":3,"tag":"v9.1.0","kind":"update","outcome":"interrupted"}]')"
 eq KU.ohne-merkzettel-nichts '' "$(ku_case 0 '[{"id":3,"tag":"v9.1.0","kind":"update","outcome":"interrupted"}]')"
 eq KU.nichts-erholt-nichts '' "$(ku_case 1 '[]')"
+
+# Ein Satz, der auf den Knopf zeigt, nennt ihn, wie er heisst.
+for l in de en ko; do for k in toast.no_retry todo.help_hint done_not_ready; do
+  if jq -e --arg k "core.update.$k" '. as $t | .[$k] | contains($t["core.update.button.help"])' "$ROOT/packages/core/locales/$l.json" >/dev/null; then pass "KU.knopf-name-$l-$k"; else fail "KU.knopf-name-$l-$k" "Knopf-Text fehlt"; fi
+done; done
 
 # ---------------------------------------------------------------------------- SH: Frist fuer den Wechsel-Helfer
 # Haengt der Helfer (laeuft, schreibt aber 30 min nichts mehr; Frist wie doctor), haelt er sonst jeden Tick auf "wait" und
@@ -2201,6 +2209,19 @@ hp_case() (   # hp_case <bytes-die-ankommen> <bytes-der-datei> -> "<rc>|<endguel
 eq HP.abgebrochen-kein-gueltiger-name 'fehler|fehlt|nein' "$(hp_case 1000 4000)"
 eq HP.vollstaendig-wie-bisher '0|ganz|nein' "$(hp_case 4000 4000)"
 eq HP.leere-datei-vollstaendig '0|ganz|nein' "$(hp_case 0 0)"
+
+# Die Update-Sicherung landet auch im Rechner-Ordner; ein Windows-Pfad braucht dort die Docker-Form wie bei `lifeagents backup`.
+# Eigene bash mit den Bibliotheken von provision.sh: Es laedt backup_cli.sh nicht.
+hp_update() {   # hp_update <BACKUP_HOST_DIR> -> Ordner, den der Helfer eingehaengt bekommt
+  rm -rf "$W/hpu"; mkdir -p "$W/hpu/etc" "$W/hpu/bk"; printf 'BACKUP_HOST_DIR=%s\n' "$1" > "$W/hpu/etc/core.env"
+  LIFEAGENTS_DIR="$W/hpu/etc" UPGRADE_STATE_DIR="$W/hpu" UPGRADE_BACKUP_DIR="$W/hpu/bk" N8N_DB_NAME=n8n LIB="$ROOT/provisioning/lib" bash -c '
+    . "$LIB/common.sh"; . "$LIB/upgrade_guard.sh"
+    pg_su_exec() { echo Daten; }; gpg_sym_encrypt() { cat > "$2"; }; _rt_host_run() { [ "$1" != -i ] || shift; printf %s "$1" > "$UPGRADE_STATE_DIR/ziel"; cat >/dev/null; }
+    _upg_snapshot k "$UPGRADE_BACKUP_DIR/s.dump.gpg"' >/dev/null 2>"$W/hpu/err"
+  cat "$W/hpu/ziel" 2>/dev/null
+}
+eq HP.update-sicherung-windows-ordner 'type=bind,src=/run/desktop/mnt/host/c/Sicherung,dst=/out' "$(hp_update 'C:\Sicherung')"
+eq HP.update-sicherung-linux-ordner 'type=bind,src=/srv/Sicherung,dst=/out' "$(hp_update /srv/Sicherung)"
 
 # ---------------------------------------------------------------------------- VH: Versionsnummer als Gesetz (Release-Profil)
 # Echter Code (common.sh, runtime.sh, update_runner.sh update_cli, doctor.sh); Attrappe ist nur docker (Umgebung und Etikett
@@ -2356,12 +2377,15 @@ bl_guard() (   # bl_guard <pg-laeuft 0|1> <abfrage-ausgabe|FAIL> [version-da 0|1
     svc_up() { : > "$BL_W/bl.started"; }; rt_wait_healthy() { :; }; pg_wait_ready() { :; }
     pg_su_psql() { case "$*" in *pg_database*) echo 1 ;; *) [ "$BL_OUT" != FAIL ] || return 3; printf "x\nbaseline-missing: %s\n" "$BL_OUT" ;; esac; }
     schema_baseline_guard' _ "$ROOT" 2>&1)" || rc=$?
+  printf '%s' "$err" > "$W/bl.err"
   printf '%s|%s|%s|%s|%s|%s' "$rc" "$(read_env_value "$W/bl.result" status 2>/dev/null)" \
     "$(read_env_value "$W/bl.result" reason_code 2>/dev/null)" "$(read_env_value "$W/bl.result" changed 2>/dev/null)" \
     "$(case "$err" in *'core finance'*'docker exec -it la-x-master lifeagents update --version v0.51.0-rc.8'*) printf satz ;;
        *'nicht geantwortet'*'docker exec -it la-x-master lifeagents doctor'*) printf unlesbar ;; esac)" "$([ -e "$W/bl.started" ] && printf ja)"
 )
 eq BL.zu-alt-bricht-ab '1|failed|master_image|false|satz|' "$(bl_guard 1 'core finance')"
+eq BL.zu-alt-sagt-was-gilt 'Dein Assistent läuft weiter. Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „docker exec -it la-x-master lifeagents update --version v0.51.0-rc.8“ ein und starte das Update danach erneut.' "$(grep -o 'Dein Assistent.*' "$W/bl.err")"
+if [ "$(grep -o 'Das Update wurde angehalten.*' "$W/bl.err" | wc -m)" -le 300 ]; then pass BL.satz-passt-in-die-meldung; else fail BL.satz-passt-in-die-meldung "$(cat "$W/bl.err")"; fi
 eq BL.aktuell-laeuft-durch '0|||||' "$(bl_guard 1 '')"
 eq BL.ohne-postgres-frisch '0|||||' "$(bl_guard 0 'core' 0)"
 eq BL.postgres-aus-bestand-startet-und-prueft '1|failed|master_image|false|satz|ja' "$(bl_guard 0 'core finance' 1)"
@@ -2371,6 +2395,7 @@ eq BL.ledger-unbekannt-bricht-ab '1|failed|db|false|unlesbar|' "$(bl_guard 1 '?'
 : > "$W/bl.offen"
 eq BL.offenes-update-abfrage-fehler '1|failed|db|true|unlesbar|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 FAIL)"
 eq BL.offenes-update-zu-alt '1|failed|master_image|true|satz|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 'core finance')"
+eq BL.offenes-update-verspricht-nichts 0 "$(grep -c 'läuft weiter' "$W/bl.err")"
 
 # TP: Adressen des eigenen Reverse Proxys (lib/trusted_proxies.sh, Weg proxy aus der Antwort-Datei): gueltig wird
 # normalisiert (/32 weg, Netz auf Netzadresse, Enthaltenes und Doppeltes faellt weg, leer = 127.0.0.1), ungueltig = rc 1.
@@ -2460,25 +2485,26 @@ vh_rb() (   # vh_rb <FROM_RELEASE> <env-tag des Ziel-Abbilds> [stub-fail] -> "da
     "$1" "$d/b.dump.gpg" "$d/b.compose.yml" > "$UPGRADE_MARKER"
   update_lock_acquire() { return 0; }; backup_key_read() { echo k; }; gpg_sym_decrypt_any() { _BK_HIT_KEY=k; return 0; }
   # shellcheck disable=SC2154  # from_rel ist eine lokale Variable von upgrade_rollback (dynamischer Geltungsbereich)
-  pg_su_exec() { [ -s "$d/out" ] || printf 'daten:%s' "$from_rel" > "$d/out"; exit 0; }
-  pg_su_psql() { pg_su_exec "$@"; }
+  pg_su_exec() { case "$*" in createdb*) [ -s "$d/out" ] || printf 'daten:%s' "$from_rel" > "$d/out"; exit 0 ;; esac; }
+  pg_su_psql() { case "$*" in *"datname = 'n8n'"*) echo 1 ;; esac; }   # nur die App-Datenbank, kein Rest
   die() { [ -s "$d/out" ] || printf 'abbruch:%s' "$*" > "$d/out"; exit 1; }; die_because() { printf '%s|' "$1" > "$d/why"; shift; die "$@"; }
   ( upgrade_rollback --yes ) >/dev/null 2>&1
   printf '%s%s' "$(cat "$d/why" 2>/dev/null)" "$(head -c 40 "$d/out")"
 )
 eq VH.rueckweg-dev-nimmt-nummer-des-ziels 'daten:v0.43.1' "$(vh_rb dev v0.43.1)"
-eq VH.rueckweg-mit-nummer-unveraendert 'daten:v1.2.3' "$(vh_rb v1.2.3 v0.43.1)"
+eq VH.rueckweg-mit-nummer-unveraendert 'daten:v1.2.3' "$(vh_rb v1.2.3 v1.2.3)"
+eq VH.rueckweg-entwickler-stand 'daten:dev-0123abc' "$(vh_rb dev-0123abc v0.43.1)"
 case "$(vh_rb dev '')" in 'no_version|abbruch:'*) pass VH.rueckweg-ohne-nummer-vor-den-daten ;; *) fail VH.rueckweg-ohne-nummer-vor-den-daten "$(vh_rb dev '')" ;; esac
 # Dienst-Abbilder des vorherigen Stands (nach einem n8n-Versionssprung ein anderes n8n): nicht ladbar -> Abbruch, bevor die Daten
 # zurueckgesetzt sind; geladen wird aus der compose.yml des Merkzettels mit dem vorherigen master-Abbild.
-case "$(vh_rb v1.2.3 v0.43.1 '|pull|')" in 'net|abbruch:'*) pass VH.rueckweg-abbilder-fehlen-vor-den-daten ;; *) fail VH.rueckweg-abbilder-fehlen-vor-den-daten "$(vh_rb v1.2.3 v0.43.1 '|pull|')" ;; esac
+case "$(vh_rb v1.2.3 v1.2.3 '|pull|')" in 'net|abbruch:'*) pass VH.rueckweg-abbilder-fehlen-vor-den-daten ;; *) fail VH.rueckweg-abbilder-fehlen-vor-den-daten "$(vh_rb v1.2.3 v1.2.3 '|pull|')" ;; esac
 # Liegen alle bereit, geht der Rueckweg auch ohne Netz.
 # hand-injected: Antwort der docker-Attrappe auf 'compose config' (Abbilder des vorherigen Stands), kein Wert des geprueften Codes
-eq VH.rueckweg-ohne-netz-wenn-alles-da 'daten:v1.2.3' "$(STUB_CONFIG_JSON='{"services":{"postgres":{"image":"p:1"},"n8n":{"image":"n:1"},"gateway":{"image":"g:1"},"edge":{"image":"e:1"}}}' vh_rb v1.2.3 v0.43.1 '|pull|')"
+eq VH.rueckweg-ohne-netz-wenn-alles-da 'daten:v1.2.3' "$(STUB_CONFIG_JSON='{"services":{"postgres":{"image":"p:1"},"n8n":{"image":"n:1"},"gateway":{"image":"g:1"},"edge":{"image":"e:1"}}}' vh_rb v1.2.3 v1.2.3 '|pull|')"
 # Ein laufender Zusatzdienst, den der vorherige Stand nicht kennt, haelt den Rueckweg nicht auf.
 # hand-injected: Antwort der docker-Attrappe auf 'compose config' (vorheriger Stand ohne lan), kein Wert des geprueften Codes
-eq VH.rueckweg-dienst-fehlt-im-alten-stand 'daten:v1.2.3' "$(STUB_RUNNING=lifeagents-lan STUB_CONFIG_JSON='{"services":{"postgres":{"image":"p:1"},"n8n":{"image":"n:1"},"gateway":{"image":"g:1"},"edge":{"image":"e:1"}}}' vh_rb v1.2.3 v0.43.1 '|pull|')"
-vh_rb v1.2.3 v0.43.1 >/dev/null
+eq VH.rueckweg-dienst-fehlt-im-alten-stand 'daten:v1.2.3' "$(STUB_RUNNING=lifeagents-lan STUB_CONFIG_JSON='{"services":{"postgres":{"image":"p:1"},"n8n":{"image":"n:1"},"gateway":{"image":"g:1"},"edge":{"image":"e:1"}}}' vh_rb v1.2.3 v1.2.3 '|pull|')"
+vh_rb v1.2.3 v1.2.3 >/dev/null
 if grep -qxF "$W/vhrb/b.compose.yml|reg.example/master@sha256:dddd" "${STUB_LOG}.env"; then pass VH.rueckweg-laedt-aus-altem-stand; else fail VH.rueckweg-laedt-aus-altem-stand "$(sort -u "${STUB_LOG}.env" | tr '\n' ';')"; fi
 
 # ---------------------------------------------------------------------------- IK: lifeagents images keep (Liste "wird noch gebraucht")
@@ -2536,6 +2562,7 @@ eq IK.offener-wechsel-und-merkzettel 'busybox:1.37@sha256:b1 m:new m:old m:older
 . "$(dirname "${BASH_SOURCE[0]}")/images_cases.sh"
 # ---------------------------------------------------------------------------- RW: Rueckweg nach einem wiederholten Update
 . "$(dirname "${BASH_SOURCE[0]}")/rollback_retry_cases.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/rollback_abort_cases.sh"
 # ---------------------------------------------------------------------------- CL: Befehl in Meldungen
 # Eine Adresse (rt_master_cli_hint): `docker exec -i <projekt>-master lifeagents`; -it fuer Befehle mit Rueckfrage
 # (rollback/reconfigure brechen mit nur -i ab). Der Runner gibt beide Formen an core.fn_update_report mit.

@@ -1,6 +1,6 @@
 # Tests — Konventionen (lädt beim Arbeiten in `tests/`)
 
-Dateien-Tabelle mit den exakten Suite-Kommandos, Harness-Mechanik, Judge und E2E-Details → `docs/reference/scripts.md` (on-demand).
+Aufrufe je Fall-Datei, Fallen von Harness und Flakiness → `docs/reference/scripts.md` (on-demand).
 
 - **Layout** (`layout_lint` L3): `tests/db/<pkg>/test_*.sql`, `tests/agent/<pkg>/*_cases.json` (`<pkg>` auch `cross`), `util/`, `fixtures/`, `wizard/`, `backup/`, `install/`, `mock_*/`. `tests/agent/judge_bundle.json` ist transient (gitignored); `tests/fixtures/fixtures.json` ist die eine Namensliste der Routing-Fixtures (`doc_lint` erzwingt Manifest ⊆ Seed).
 - **Testdaten nur erfunden** (Repo ist öffentlich): Vorrat und Regeln in `tests/fixtures/README.md`, nie Werte aus einem Befund — keine echten Namen, Geburtsdaten, Bestände, Beträge, Kontonummern. Eine Session, die einen Befund nachbaut, bekommt nur die Eigenschaft (z. B. Rundungsfall), nie den Originaltext; Notizen und Kommentare nennen nur sie, nie den Betrieb („live“), den Anlass oder dessen Datum. `privacy_lint` prüft gegen die lokalen Listen, `owner_fact_lint` typische Formulierungen. Erfundene Schlüssel und Tokens nie in der Form echter Anbieter (GitHub Secret Scanning meldet sie als Leck): neutral wie `test-fake-…`; Wächter `standin_lint` Teil E.
@@ -11,7 +11,7 @@ Dateien-Tabelle mit den exakten Suite-Kommandos, Harness-Mechanik, Judge und E2E
 
 ## LLM-Test-Kosten: OWNER-ONLY
 
-- `n8n_test`, `orch_test`, `e2e_test`, `judge_eval`, `multiturn_test`, `monitor_probe`, `llm_pause_probe`, `conversation_test -Real` kosten API-Credits (Owner-Fenster, Root-`CLAUDE.md`); Claude empfiehlt die Suite mit dem exakten Kommando (Tabelle in der Referenz).
+- `n8n_test`, `orch_test`, `e2e_test`, `judge_eval`, `multiturn_test`, `monitor_probe`, `llm_pause_probe`, `conversation_test -Real` kosten API-Credits (Owner-Fenster, Root-`CLAUDE.md`); Claude empfiehlt die Suite mit dem exakten Kommando (Referenz *Aufrufe je Fall-Datei*, sonst Kopf der Suite).
 - Empfehlung bei: Modellwechsel, Prompt-Refactor, geänderter Tool-Description, neuem Tool (Golden), Orchestrator-Routing. Keine bei DB-Fixes, Stickies, Skript-Refactoring, Doku, Migrationen. `db_test.ps1` und `infra_test.ps1` sind gratis.
 - **Gezielt statt alles:** nur die Fälle, die der Diff berührt (mehrere Fälle in einem Lauf: `n8n_test -Id a,b` bzw. `orch_test`/`e2e_test`, ein Lauf = ein Judge-Bundle, `judge_eval` direkt danach; Fälle aus mehreren Läufen bewertet der Judge nicht zusammen, der nächste Lauf überschreibt das Bundle; unbekannte Id bricht vor dem ersten Fall ab; eine gefilterte Fall-Datei per `-CasesFile` nur für Fälle aus anderen Dateien); eine Suite, deren Oberfläche der Diff nicht ändert, läuft nicht. Vorher dem Owner Anzahl, Grund, grobe Kosten und das Ungeprüfte nennen. Volllauf nur mit begründetem Anlass und nach Rückfrage.
 

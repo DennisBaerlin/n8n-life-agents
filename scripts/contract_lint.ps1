@@ -2728,7 +2728,7 @@ foreach ($sa in @(
 #      traegt (Karte-lose Writes: Fortschritts-Flag, Staging). Fail-closed mit Ausnahmeliste (Ratchet)
 #      scripts/build/tool_case_allowlist.json: ein Werkzeug ohne Fall und ohne Eintrag = Fehler; ein Eintrag,
 #      dessen Werkzeug einen Fall hat / kein Schreib-Werkzeug / nicht existiert = ebenfalls Fehler (Liste schrumpft nur).
-#      Selbst-Asserts. Cross-Check gegen docs/reference/packages.md *Write-Tools-Katalog* macht doc_lint.
+#      Selbst-Asserts. Dateien = provides.tools prueft layout_lint L9.
 # ---------------------------------------------------------------
 function Get-ToolCaseIssues([string[]]$WriteTools, [string[]]$Covered, [string[]]$Allow, [string[]]$AllTools) {
     $iss = New-Object System.Collections.Generic.List[string]

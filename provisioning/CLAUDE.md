@@ -1,6 +1,6 @@
 # Provisioning-Kern — Konventionen (lädt beim Arbeiten in `provisioning/`)
 
-Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, beide im Docker-Verbund (`compose/`). Mechanik, Install-UX-Details, Fallgeschichten und Entscheidungen → `docs/reference/provisioning.md`.
+Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, beide im Docker-Verbund (`compose/`). Gründe, Fallen, Handgriffe, Entscheidungen → `docs/reference/provisioning.md`.
 
 ## Struktur
 
@@ -40,7 +40,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 
 ## Update im Chat + Release-Signatur
 
-- **Brücke n8n → root = Daten-Zeile, nie Datei/sudo:** der Tap endet über die Callback-Registry in `core.update_requests`, die Tick-Schleife des master (`lifeagents update --tick`, minütlich) übernimmt sie (`flock` + `core.fn_update_request_claim`). Bei uns anders als ein Spool-Ordner (eine Datei bräuchte den ersten Datei-Node in n8n). Der Runner traut der Zeile nicht (installiert nur `releases/latest` > `VERSION`). Mechanik → Referenz *Update im Chat*.
+- **Brücke n8n → root = Daten-Zeile, nie Datei/sudo:** der Tap endet über die Callback-Registry in `core.update_requests`, die Tick-Schleife des master (`lifeagents update --tick`, minütlich) übernimmt sie (`flock` + `core.fn_update_request_claim`). Bei uns anders als ein Spool-Ordner (eine Datei bräuchte den ersten Datei-Node in n8n). Der Runner traut der Zeile nicht (installiert nur `releases/latest` > `VERSION`). Gründe → Referenz *Update im Chat*.
 - **Ein Tick, mehrere Auftragsarten:** ohne Update-Auftrag setzt der Runner die Übersicht-Knöpfe neu (`core.menu_refresh`); Release-Check und tägliche Sicherung laufen im selben Tick. Jede neue DB→root-Brücke oder Zeitplan-Aufgabe = weiterer Schritt im Tick, kein eigener Prozess (Sperr-Regel: `installer_shell_lint`).
 - **Der Tick hängt nicht an n8n** (ein Update startet n8n neu) und läuft je Minute als frischer Prozess, damit nach einem Update sofort der neue Code greift.
 - **Ergebnis statt Exit-Code:** neue Abbruchstellen mit festem Grund → `die_because <code>`; neuer Schritt in `provision.sh main` → `ui_step <text> <stage>` (+ Key `core.update.stage.<code>` und Prozent in `v_stages`, `core.fn_update_report`). `die` zählt nur in der Haupt-Shell als gescheitertes Update.
@@ -70,7 +70,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 - **n8n-Rolle braucht `CREATE ON SCHEMA agent`:** der Chat-Memory-Node legt `agent.<agent>_chat_memory` zur Laufzeit an (`apply_schema.sh` Phase 4 grantet es; nur agent).
 - **Attrappen im Pod nie als Compose-Override** (`up` risse sie mit), sondern eigene Container → Referenz *Docker-Verbund*; Weiche `LIFEAGENTS_LLM_UPSTREAM` → *LLM-Gateway*.
 - **Versionswechsel = erst sichern, dann tauschen** (`lib/upgrade_guard.sh`, Ablauf + Rückweg → Referenz *Versionswechsel*); auf n8n immer über `/healthz/readiness` warten (`/healthz` ist grün, bevor die Migrationen fertig sind). `DELETE /workflows/{id}` → Referenz *Versionswechsel*.
-- **n8n-Pin-Wechsel ⟹ `lib/n8n_patches.sh` prüfen:** je Patch die Original-/Ziel-sha256 der neuen Fassung eintragen oder den Patch löschen (n8n hat behoben), dazu den `subpath` der Patch-Mounts in `compose.yml`; sonst lässt der Installer die Datei unangetastet und doctor meldet ROT. Mechanik → Referenz *n8n-Patches*.
+- **n8n-Pin-Wechsel ⟹ `lib/n8n_patches.sh` prüfen:** je Patch die Original-/Ziel-sha256 der neuen Fassung eintragen oder den Patch löschen (n8n hat behoben), dazu den `subpath` der Patch-Mounts in `compose.yml`; sonst lässt der Installer die Datei unangetastet und doctor meldet ROT. Gründe → Referenz *n8n-Patches*.
 
 ## Verifikation
 

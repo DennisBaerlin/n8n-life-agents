@@ -1,6 +1,6 @@
 # Core-Paket — Domänen-Regeln (lädt beim Arbeiten in `packages/core/`)
 
-Host-Paket: Agent-Plattform (Schemas `agent` + `core`) — Orchestrator, Guide, Monitor, die geteilten Registries und die Kern-Tabellen aller Agenten. Paket-übergreifende Gesetze → `packages/CLAUDE.md` + `.claude/rules/sql.md`; Mechanik der Registries, Tabellen und Flows → `docs/reference/core.md`.
+Host-Paket: Agent-Plattform (Schemas `agent` + `core`) — Orchestrator, Guide, Monitor, die geteilten Registries und die Kern-Tabellen aller Agenten. Paket-übergreifende Gesetze → `packages/CLAUDE.md` + `.claude/rules/sql.md`; Gründe, Fallen, Zusammenspiel → `docs/reference/core.md`.
 
 ## Advisor-Plaene (`agent.advisor_plans`)
 
@@ -36,7 +36,7 @@ Host-Paket: Agent-Plattform (Schemas `agent` + `core`) — Orchestrator, Guide, 
 ## Eingangs-Bündelung (`agent.ingress_buffer`)
 
 - Telegram liefert „Weiterleiten mit Kommentar“ als zwei unverknüpfte Updates in offener Reihenfolge. Der Orchestrator-Eingang legt deshalb jede message ab (`fn_record_ingress_message`), wartet 1,5 s und beansprucht dann (`fn_claim_ingress_burst`): Ein Lauf verarbeitet alle Texte und alle Dateien desselben (chat, from), die anderen enden still. Jeder Befehl und jede Sprachnachricht läuft für sich.
-- Mehrere Dateien, Grenzen, Claim-Reihenfolge, *Bei uns anders* → `docs/reference/core.md` *Eingangs-Bündelung*.
+- Mehrere Dateien, Grenzen, *Bei uns anders* → `docs/reference/core.md` *Eingangs-Bündelung*.
 - **Bei uns anders:** kein Wiederaufnahme-Cron für Zeilen, deren Lauf in den 1,5–5 s stirbt (ein n8n-Neustart verliert ohnehin jeden laufenden Lauf).
 
 ## Mini-App (`core.app_*`)

@@ -158,19 +158,10 @@ BEGIN
                            'amount', (v_m->>'amount')::numeric, 'direction', 'inflow', 'category', 'interest',
                            'transaction_date', v_m->>'line_date', 'description', 'Zinsen laut Auszug'));
                 v_r := v_r || jsonb_build_object('transaction_id', v_r->'tx_id');
-            ELSIF v_m->>'kind' = 'transfer' THEN
-                -- Ad-hoc-Transfer (Stufe T): Abgang = dieses Konto ist Quelle. Unterwegs (partner_date): gebucht am Tag
+            ELSIF v_m->>'kind' = 'transfer' OR v_m ? 'partner_date' OR v_m ? 'partner_lump' THEN
+                -- Uebertrag, frei oder Dauerauftrag mit schon abgeglichenem Gegenkonto. Unterwegs (partner_date): gebucht am Tag
                 -- nach dem Abgleich des Gegenkontos, danach das Bein DIESES Kontos aufs Zeilendatum
-                v_r := finance.fn_book_transfer(jsonb_build_object(
-                           'from_account_id', CASE WHEN (v_m->>'amount')::numeric < 0 THEN v_acct ELSE (v_m->>'other_account_id')::int END,
-                           'to_account_id',   CASE WHEN (v_m->>'amount')::numeric < 0 THEN (v_m->>'other_account_id')::int ELSE v_acct END,
-                           'from_account_name', CASE WHEN (v_m->>'amount')::numeric < 0 THEN v_prep->>'account_name' ELSE v_m->>'name' END,
-                           'to_account_name',   CASE WHEN (v_m->>'amount')::numeric < 0 THEN v_m->>'name' ELSE v_prep->>'account_name' END,
-                           'amount', abs((v_m->>'amount')::numeric) - COALESCE((v_m->>'fee')::numeric, 0),
-                           'transaction_date', COALESCE(v_m->>'partner_date', v_m->>'book_date', v_m->>'line_date'),
-                           'purpose', CASE WHEN v_m ? 'partner_lump' THEN 'Monats-Check, aus Sammelbetrag' ELSE 'Monats-Check' END)
-                           || CASE WHEN v_m ? 'other_in_opening'
-                                   THEN jsonb_build_object('skip_opening_leg', 'true', 'opening_date', v_m->>'opening_date') ELSE '{}'::jsonb END);
+                v_r := finance.fn_statement_book_transfer(v_m, v_acct, v_prep->>'account_name');
                 IF (v_r->>'ok')::boolean AND (v_m ? 'partner_date' OR v_m ? 'partner_lump') THEN
                     UPDATE finance.transactions SET transaction_date = (v_m->>'line_date')::date
                     WHERE id IN ((v_r->>'debit_tx_id')::int, (v_r->>'credit_tx_id')::int) AND account_id = v_acct;
@@ -196,7 +187,8 @@ BEGIN
                     END IF;
                     v_offsets := v_offsets || jsonb_build_object('account_id', (v_m->>'other_account_id')::int,
                                      'lump_tx_id', (v_m->'partner_lump'->>'lump_tx_id')::int,
-                                     'account_name', v_m->>'name', 'account_label', v_m->>'label', 'amount', abs(v_leg),
+                                     'account_name', COALESCE(v_m->>'other_account_name', v_m->>'name'),
+                                     'account_label', COALESCE(v_m->>'other_account_label', v_m->>'label'), 'amount', abs(v_leg),
                                      'date', v_m->'partner_lump'->>'offset_date', 'rest_after', v_rest_after);
                 END IF;
                 -- Gebuehr der Auszahlung (Profil) in derselben Gruppe (ein Write = ein Void): fee = Bein auf DIESEM Konto

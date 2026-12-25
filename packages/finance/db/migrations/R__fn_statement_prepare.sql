@@ -15,8 +15,8 @@
 --        Auszug am cut - Systemstand am cut (Abweichung vor dem Zeitraum, separat gebucht und auf der Karte gewarnt;
 --        Datei mit Owner-Saldo: s. Bank-Export-Datei).
 --     3. fn_statement_match; Anreicherung: Sparplan -> Stueck = Betrag / Kurs (market_prices +-3 Tage, Depot-Waehrung;
---        sonst pending = Rest), Kredit -> fn_get_loan_payment_split muss ok sein, Transfer -> Gegenkonto darf am
---        Zeilendatum nicht abgeglichen sein (sonst blocked = Rest), Plan-Anpassung nur fuer einfache Dauerauftraege
+--        sonst pending = Rest), Kredit -> fn_get_loan_payment_split muss ok sein, Transfer -> dieselben Pruefungen wie bei
+--        einem freien Uebertrag (s. u.; sonst blocked = Rest), Plan-Anpassung nur fuer einfache Dauerauftraege
 --        und Beitraege von Versicherung/Vorsorge (ohne Kredit/Sparplan/Sparziel, nicht aus Stufe C, nur am Kopf der
 --        Kette = keine geplante kuenftige Aenderung) beim 2. gleichen Ist-Betrag bzw. Angebot bei der
 --        1. abweichenden Einnahme (fn_statement_plan_change); die Kartenzeile nennt bisher -> neu.
@@ -78,9 +78,9 @@
 --   trades, trades_blocked, export_unknown, late_count, seen_refs (Hashes fuer finance.statement_seen_refs).
 --   Bank-Import-Modul (Transfers zwischen eigenen Konten, alle Wege): matched kind transfer (Stufe T, other_account_id)
 --   -> apply bucht fn_book_transfer; nicht buchbar -> blocked[].reason not_bookable | currency_mismatch | pending_pair
---   (offener Transfer mit dem Gegenkonto +-5 Tage, den keine Zeile trifft: nie ein zweiter) | partner_reconciled (Gegenkonto
+--   oder hand_booked (schon erfasst: fn_statement_transfer_known, +-5 Tage) | partner_reconciled (Gegenkonto
 --   mehr als 5 Tage nach dem Zeilendatum abgeglichen); bis 5 Tage -> matched.partner_date = dessen Abgleich+1 (unterwegs).
---   moved_legs[] = Transfer-Beine dieses Kontos, die der Auszug eines anderen Kontos in den letzten 5 Tagen gebucht
+--   moved_legs[] = Transfer-Beine dieses Kontos aus den letzten 5 Tagen, die der Auszug eines anderen Kontos oder der Chat gebucht
 --   hat und die hier keine Zeile haben (unterwegs) -> zaehlen nicht zum Stand am period_end, apply setzt period_end+1.
 --   Beides steht auf der Karte (Abschnitt "Unterwegs"). Rest-Label = rest_kind (Texte: finance.label.statement_*):
 --   nicht cash other_diff; mit offenen Ein- und Ausgaengen rest_net; Rest > 0 unexplained_in; Rest < 0 ohne Zeile und
@@ -98,13 +98,11 @@
 --   Startbetrag des Gegenkontos (fn_opening_balance_reason): Stufe T/P/L mit Zeile im Startbetrag des Gegenkontos ->
 --   matched.other_in_opening (kein partner_lump, kein partner_fee, im fingerprint), apply bucht nur das Bein dieses Kontos, Gebuehr
 --   auf diesem Konto bleibt in der Gruppe; Karte statement_transfer_in_opening. Dauerauftrag -> blocked.reason partner_in_opening
---   (+ other_account_id, other_account_name, other_account_label), Karte statement_partner_in_opening. pending_pair auch fuer ein Einzelbein auf dem
---   Gegenkonto (gleiches Bein +-5 Tage, kein weiteres Transfer-Bein der Gruppe): Abgang am Stichtag, Ankunft danach zaehlt je Konto einmal.
+--   (+ other_account_id, other_account_name, other_account_label), Karte statement_partner_in_opening.
 --   Sammelbetrag des Gegenkontos (fn_statement_partner_lump): vor jedem Transfer die Rest-Aggregate des
 --   Gegenkontos pruefen. exact -> matched.partner_lump (+ leg, book_date), Karte statement_lump_offset, apply verrechnet.
 --   possible -> blocked.reason partner_lump_possible (+ partner_lump), Karte statement_partner_lump_possible, kein Transfer: beide
---   Staende bleiben wie auf ihren Auszuegen. pending_pair auch fuer ein Bein <= Schnitt mit gleichem Betrag +-5 Tage, das der
---   Auszug eines anderen Kontos gestempelt hat (Zufallstreffer dort: nie ein zweiter Transfer im Folgeauszug).
+--   Staende bleiben wie auf ihren Auszuegen.
 --   rest_other = Rest ohne pending_settled - unmatched_in - unmatched_out (blockierte Zeilen, Vormerkungen, Fremdbuchungen).
 --   rest_unexplained = rest_other ohne das, was die Karte erklaert (Vormerkung, nicht gebuchte Zeilen): eine echte Abweichung.
 --   rest_kind = die Bezeichnung des Rests auf der Karte (everyday|everyday_oneoff|rest_net|unexplained_in|unexplained_out|other_diff); der Agent liest sie.
@@ -201,6 +199,7 @@ DECLARE
     v_moved    JSONB := '[]'::jsonb;
     v_partner_at DATE;
     v_printed_file BOOLEAN := false;   -- Datei mit gedrucktem Endstand (Profil printed_balance)
+    v_app_open NUMERIC;                 -- v_export_gap ohne den Teil, der die vorige Vormerkung ausgleicht
     v_export_gap NUMERIC := 0;         -- Owner-Saldo-Datei: App-Stand - (Stand am Schnitt + Exportzeilen), steckt im Rest
     v_starts_late BOOLEAN;             -- Luecke, aber der Export beginnt nach Schnitt+1 (evtl. fehlende Zeilen)
     v_gap_settles BOOLEAN;             -- positive Luecke direkt nach einem Abgleich mit Vormerkung
@@ -224,6 +223,7 @@ DECLARE
     v_holder   JSONB;                   -- Kontoinhaber des Auszugs (account_unknown) laut fn_match_household_holder
     v_tfee     NUMERIC;                 -- Gebuehr einer Auszahlungs-Zeile (Profil)
     v_leg      NUMERIC;                 -- erwartetes Bein auf dem Gegenkonto (signiert)
+    v_same     BOOLEAN;                 -- Gegenkonto hat dieselbe Waehrung
     v_plump    JSONB;                   -- fn_statement_partner_lump je Transfer-Zeile
     v_lump_used JSONB := '{}'::jsonb;   -- in dieser Vorschau schon Verrechnetes je Gegen-Auszug und Quelle
     v_rest_other NUMERIC;               -- Rest ohne offene Ein-/Ausgaenge (Rueckgabe)
@@ -231,6 +231,7 @@ DECLARE
     v_rest_parts JSONB := '[]'::jsonb;  -- "darin …"-Zeilen: Teile, die zusammen genau v_rest ergeben
     v_unexplained NUMERIC;              -- Teil davon, den weder eine Zeile noch die Karte erklaert (Rueckgabe + Kandidaten)
     v_candidates JSONB;                 -- Buchungen mit gleichem Betrag wie eine Abweichung
+    v_known    TEXT;                    -- fn_statement_transfer_known
     v_in_opening BOOLEAN;               -- Zeile liegt im Startbetrag des Gegenkontos (Stufe T/P/L)
     v_explained NUMERIC;                -- Teil des Rests, den gesperrte Posten und Steuer-/Kapitalmassnahmen-Zeilen erklaeren
     v_rest_label TEXT;                  -- Bezeichnung des Rests auf der Karte
@@ -698,36 +699,12 @@ BEGIN
             v_tfee := COALESCE((v_lines->((v_m->>'line_idx')::int - 1)->>'transfer_fee')::numeric, 0);
             v_leg  := -sign((v_m->>'amount')::numeric) * (abs((v_m->>'amount')::numeric) - v_tfee);
             v_in_opening := finance.fn_opening_balance_reason(v_other, v_real_date) IS NOT NULL;
+            v_known := finance.fn_statement_transfer_known(v_acct.id, v_other, v_cut, (v_m->>'line_date')::date, v_leg, v_match->'matched', 5);
             v_plump := CASE WHEN NOT v_in_opening THEN finance.fn_statement_partner_lump(v_other, (v_m->>'line_date')::date, v_leg, v_lump_used) END;
             v_reason := CASE
                 WHEN finance.fn_bookable_account_reason(v_other) IS NOT NULL THEN 'not_bookable'
                 WHEN (SELECT currency FROM finance.accounts WHERE id = v_other) <> v_acct.currency THEN 'currency_mismatch'
-                WHEN EXISTS (
-                    SELECT 1 FROM finance.transactions t
-                    WHERE t.account_id = v_acct.id AND t.group_id IS NOT NULL AND t.category::text = 'transfer'
-                      AND t.recurring_payment_id IS NULL AND t.transaction_date > v_cut
-                      AND abs(t.transaction_date - (v_m->>'line_date')::date) <= 5
-                      AND EXISTS (SELECT 1 FROM finance.transactions o WHERE o.group_id = t.group_id AND o.account_id = v_other)
-                      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_match->'matched') b
-                                      WHERE (b->>'group_id')::uuid = t.group_id)) THEN 'pending_pair'
-                -- schon im bestaetigten Stand dieses Kontos, gebucht vom Auszug des anderen (Verrechnung mit dem Rest
-                -- hier): auch ein Zufallstreffer dort darf im Folgeauszug nie einen zweiten Transfer ausloesen
-                WHEN EXISTS (
-                    SELECT 1 FROM finance.transactions t
-                    WHERE t.account_id = v_acct.id AND t.group_id IS NOT NULL AND t.category::text = 'transfer'
-                      AND t.recurring_payment_id IS NULL AND t.transaction_date <= v_cut AND t.amount = -v_leg
-                      AND abs(t.transaction_date - (v_m->>'line_date')::date) <= 5
-                      AND EXISTS (SELECT 1 FROM finance.transactions o WHERE o.group_id = t.group_id AND o.account_id = v_other)
-                      AND EXISTS (SELECT 1 FROM finance.bank_statements s
-                                  WHERE s.id = t.bank_statement_id AND s.account_id <> v_acct.id)) THEN 'pending_pair'
-                -- Einzelbein auf dem Gegenkonto (dessen Auszug buchte es, das Gegenbein lag im Startbetrag dieses Kontos): nie ein zweiter Abgang
-                WHEN EXISTS (
-                    SELECT 1 FROM finance.transactions t
-                    WHERE t.account_id = v_other AND t.group_id IS NOT NULL AND t.category::text = 'transfer'
-                      AND t.recurring_payment_id IS NULL AND t.amount = v_leg
-                      AND abs(t.transaction_date - (v_m->>'line_date')::date) <= 5
-                      AND NOT EXISTS (SELECT 1 FROM finance.transactions o
-                                      WHERE o.group_id = t.group_id AND o.id <> t.id AND o.category::text = 'transfer')) THEN 'pending_pair'
+                WHEN v_known IS NOT NULL THEN v_known
                 WHEN v_in_opening THEN NULL
                 WHEN v_plump->>'match' = 'possible' THEN 'partner_lump_possible'
                 WHEN v_plump->>'match' IS DISTINCT FROM 'exact'
@@ -744,16 +721,9 @@ BEGIN
             IF v_in_opening THEN
                 -- das Gegenbein steckt im Startbetrag des Gegenkontos: apply bucht nur das Bein dieses Kontos, nichts dort
                 v_m := (v_m - 'partner_fee') || jsonb_build_object('other_in_opening', true, 'opening_date', v_real_date);
-            ELSIF v_plump->>'match' = 'exact' THEN
-                -- steckt im Rest des Gegenkontos: apply bucht ueber book_date (fn_book_transfer bucht nicht in bestaetigte
-                -- Tage), legt das Gegenbein auf offset_date und mindert den Rest; nie "unterwegs"
-                v_m := v_m || jsonb_build_object('partner_lump', v_plump, 'leg', v_leg,
-                                  'book_date', GREATEST((v_m->>'line_date')::date, v_partner_at + 1));
-                v_lump_used := jsonb_set(v_lump_used, ARRAY[v_plump->>'statement_id'],
-                    COALESCE(v_lump_used->(v_plump->>'statement_id'), '{}'::jsonb) || jsonb_build_object(v_plump->>'source',
-                        COALESCE((v_lump_used->(v_plump->>'statement_id')->>(v_plump->>'source'))::numeric, 0) + v_leg));
-            ELSIF finance.fn_reconciled_reason(v_other, (v_m->>'line_date')::date) IS NOT NULL THEN
-                v_m := v_m || jsonb_build_object('partner_date', v_partner_at + 1);
+            ELSE
+                v_m := v_m || finance.fn_statement_partner_fields(v_other, (v_m->>'line_date')::date, v_leg, v_plump);
+                v_lump_used := finance.fn_statement_lump_used(v_lump_used, v_plump, v_leg);
             END IF;
             -- Auszahlung mit Gebuehr (Profil, z. B. Bondora 1 EUR): Transfer = Betrag - Gebuehr, Gebuehr als eigenes Bein
             IF v_tfee > 0 THEN
@@ -802,7 +772,6 @@ BEGIN
                     END IF;
                     v_m := v_m || jsonb_build_object('kind', 'loan');
                 END IF;
-                -- Transfer: das Gegenkonto darf am Zeilendatum nicht schon abgeglichen sein (sonst doppelt dort)
                 SELECT CASE WHEN r.account_id = v_acct.id THEN r.target_account_id ELSE r.account_id END INTO v_other
                 FROM finance.recurring_payments r WHERE r.id = (v_m->>'recurring_payment_id')::int;
                 -- Transfer im Startbetrag des Gegenkontos: nie doppelt dort, kein Einzelbein zu einem Dauerauftrag -> Rest + Grund
@@ -811,9 +780,26 @@ BEGIN
                     || (SELECT jsonb_build_object('other_account_name', a.name, 'other_account_label', finance.fn_account_label(a.emoji, a.account_type, a.name)) FROM finance.accounts a WHERE a.id = v_other));
                     CONTINUE;
                 END IF;
-                IF v_other IS NOT NULL AND finance.fn_reconciled_reason(v_other, (v_m->>'line_date')::date) IS NOT NULL THEN
-                    v_blocked := v_blocked || v_m;
-                    CONTINUE;
+                -- Uebertrag: dieselben Pruefungen wie oben beim freien, apply bucht aber den Termin (fn_statement_book_transfer)
+                IF v_other IS NOT NULL THEN
+                    v_m := v_m || (SELECT jsonb_build_object('other_account_id', a.id, 'other_account_name', a.name,
+                                          'other_account_label', finance.fn_account_label(a.emoji, a.account_type, a.name)) FROM finance.accounts a WHERE a.id = v_other);
+                    SELECT last_reconciled_at INTO v_partner_at FROM finance.accounts WHERE id = v_other;
+                    v_leg   := -(v_m->>'amount')::numeric;
+                    v_same  := (SELECT currency FROM finance.accounts WHERE id = v_other) = v_acct.currency;
+                    v_known := finance.fn_statement_transfer_known(v_acct.id, v_other, v_cut, (v_m->>'line_date')::date, v_leg, v_match->'matched', 5);
+                    v_plump := CASE WHEN v_same THEN finance.fn_statement_partner_lump(v_other, (v_m->>'line_date')::date, v_leg, v_lump_used, true) END;
+                    v_reason := CASE WHEN v_known IS NOT NULL THEN v_known
+                        WHEN v_plump->>'match' = 'possible' THEN 'partner_lump_possible'
+                        WHEN v_plump IS NULL AND finance.fn_reconciled_reason(v_other, (v_m->>'line_date')::date) IS NOT NULL
+                             AND (v_partner_at - (v_m->>'line_date')::date > 5 OR NOT v_same) THEN 'partner_reconciled' END;
+                    IF v_reason IS NOT NULL THEN
+                        v_blocked := v_blocked || (v_m || jsonb_build_object('reason', v_reason)
+                             || CASE WHEN v_reason = 'partner_lump_possible' THEN jsonb_build_object('partner_lump', v_plump) ELSE '{}'::jsonb END);
+                        CONTINUE;
+                    END IF;
+                    v_m := v_m || finance.fn_statement_partner_fields(v_other, (v_m->>'line_date')::date, v_leg, v_plump);
+                    v_lump_used := finance.fn_statement_lump_used(v_lump_used, v_plump, v_leg);
                 END IF;
                 -- Plan-Anpassung: Quelle, kein Transfer; Versicherung/Vorsorge ja (Beitrag steht nur an der Kette, der
                 -- Split haengt den Besitzer um), Sparziel nein (seine Rate leitet fn_savings_goal_funding ab)
@@ -982,23 +968,30 @@ BEGIN
     -- sie zusaetzlich im Rest (doppelt). fn_statement_match liefert nur verschiebbare (kein Bein-Konto abgeglichen).
     SELECT COALESCE(sum(COALESCE(b->>'expected', b->>'amount')::numeric), 0) INTO v_redate_sum   -- gebuchter Betrag (ohne nachgebuchte Gebuehr)
     FROM jsonb_array_elements(v_booked) b WHERE (b->>'tx_date')::date > v_pe;
-    -- Monatsgrenze (Spiegelbild): ein Transfer-Bein dieses Kontos, das der Auszug eines anderen Kontos in den letzten
-    -- 5 Tagen des Zeitraums gebucht hat und zu dem dieser Auszug keine Zeile hat, ist unterwegs (z. B. am 30.09. bei
+    -- Monatsgrenze (Spiegelbild): ein Transfer-Bein dieses Kontos aus den letzten 5 Tagen des Zeitraums, das der Auszug eines
+    -- anderen Kontos oder der Chat gebucht hat und zu dem dieser Auszug keine Zeile hat, ist unterwegs (z. B. am 30.09. bei
     -- Bondora abgegangen, am 02.10. bei der Bank angekommen) -> apply verschiebt es auf period_end+1; es zaehlt nicht
-    -- zum Stand am period_end (sonst Rest jetzt + zweiter Transfer im Folgemonat).
+    -- zum Stand am period_end (sonst Rest jetzt + zweiter Transfer im Folgemonat). Nicht, wenn der App-Stand es schon enthaelt:
+    -- die App zieht einen Auftrag sofort ab, die Datei zeigt ihn spaeter. Was von der Luecke nur die Vormerkung des vorigen
+    -- Exports ausgleicht (dessen Zahlung jetzt als Zeile kam), zaehlt dabei nicht mit.
+    v_app_open := v_export_gap - CASE WHEN v_prev.period_end = v_cut AND v_prev.export_gap < 0
+        THEN LEAST(-v_prev.export_gap, COALESCE((SELECT -sum((l->>'amount')::numeric) FROM jsonb_array_elements(v_lines) l WHERE (l->>'amount')::numeric < 0), 0))
+        ELSE 0 END;
     SELECT COALESCE(jsonb_agg(jsonb_build_object('transaction_id', t.id, 'amount', t.amount, 'tx_date', t.transaction_date,
                'name', t.description) ORDER BY t.id), '[]'::jsonb)
     INTO v_moved
     FROM finance.transactions t
     WHERE t.account_id = v_acct.id AND t.group_id IS NOT NULL AND t.category::text IN ('transfer', 'fee')
-      AND t.recurring_payment_id IS NULL
       AND t.transaction_date > v_cut AND t.transaction_date BETWEEN v_pe - 5 AND v_pe
-      AND EXISTS (SELECT 1 FROM finance.bank_statements s WHERE s.id = t.bank_statement_id AND s.account_id <> v_acct.id)
-      AND EXISTS (SELECT 1 FROM finance.transactions o WHERE o.group_id = t.group_id AND o.account_id <> v_acct.id)
+      AND NOT EXISTS (SELECT 1 FROM finance.bank_statements s WHERE s.id = t.bank_statement_id AND s.account_id = v_acct.id)
+      AND NOT (sign(v_app_open) = sign(t.amount) AND abs(v_app_open) >= abs(t.amount))
+      -- eine Kreditrate hat auf dem Kreditkonto keinen eigenen Auszug, der sie dort zeigte
+      AND EXISTS (SELECT 1 FROM finance.transactions o JOIN finance.accounts oa ON oa.id = o.account_id
+                  WHERE o.group_id = t.group_id AND o.account_id <> v_acct.id AND oa.account_type::text <> 'loan')
       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_booked) b WHERE (b->>'group_id')::uuid = t.group_id)
       -- eine Zeile dazu gibt es doch (anderer Betrag -> pending_pair, zaehlt im Rest): das Bein bleibt, sonst doppelt
       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_blocked) b
-                      WHERE b->>'reason' = 'pending_pair' AND abs((b->>'line_date')::date - t.transaction_date) <= 5
+                      WHERE b->>'reason' IN ('pending_pair', 'hand_booked') AND abs((b->>'line_date')::date - t.transaction_date) <= 5
                         AND EXISTS (SELECT 1 FROM finance.transactions o WHERE o.group_id = t.group_id
                                     AND o.account_id = (b->>'other_account_id')::int));
     SELECT v_redate_sum - COALESCE(sum((x->>'amount')::numeric), 0) INTO v_redate_sum FROM jsonb_array_elements(v_moved) x;
@@ -1248,11 +1241,11 @@ BEGIN
     v_card := v_card
         || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_lump_offset',
                          'params', jsonb_build_object('amount', core.fn_ui_money(abs((m->>'leg')::numeric), v_acct.currency),
-                                                      'account', m->>'label')) ORDER BY (m->>'line_idx')::int)
+                                                      'account', COALESCE(m->>'other_account_label', m->>'label'))) ORDER BY (m->>'line_idx')::int)
                      FROM jsonb_array_elements(v_to_book) m WHERE m ? 'partner_lump'), '[]'::jsonb)
         || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_partner_lump_possible',
                          'params', jsonb_build_object('amount', core.fn_ui_money(abs((m->>'amount')::numeric), v_acct.currency),
-                                                      'account', m->>'label')) ORDER BY (m->>'line_idx')::int)
+                                                      'account', COALESCE(m->>'other_account_label', m->>'label'))) ORDER BY (m->>'line_idx')::int)
                      FROM jsonb_array_elements(v_blocked) m WHERE m->>'reason' = 'partner_lump_possible'), '[]'::jsonb)
         -- Startbetrag des Gegenkontos: nur das Bein dieses Kontos gebucht bzw. Dauerauftrag nicht gebucht (Daten statt Vermutung)
         || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_transfer_in_opening',
@@ -1262,7 +1255,8 @@ BEGIN
         || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_partner_in_opening',
                          'params', jsonb_build_object('amount', core.fn_ui_money(abs((m->>'amount')::numeric), v_acct.currency),
                                                       'account', m->>'other_account_label')) ORDER BY (m->>'line_idx')::int)
-                     FROM jsonb_array_elements(v_blocked) m WHERE m->>'reason' = 'partner_in_opening'), '[]'::jsonb);
+                     FROM jsonb_array_elements(v_blocked) m WHERE m->>'reason' = 'partner_in_opening'), '[]'::jsonb)
+        || finance.fn_statement_exception_notes(jsonb_build_object('blocked', v_blocked), v_acct.currency);
     IF jsonb_array_length(v_unknown) > 0 THEN
         v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_unknown'))
             || (SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',

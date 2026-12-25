@@ -1191,6 +1191,7 @@
   "finance.label.statement_unexplained_out": "설명되지 않은 출금 (합계 하나로)",
   "finance.note.statement_export_gap_unexplained": "파일로는 {amount}를 설명할 수 없고 일상 지출도 아니에요. 대개 이미 시작 잔액에 포함되었거나 은행에 아직 기록되지 않은 경우예요.",
   "finance.note.statement_transfer_in_opening": "“{account}”와의 이체 {amount}는 그 계좌의 시작 잔액에 이미 포함돼 있어요. 여기에만 기록되고 “{account}”는 그대로예요.",
+  "finance.note.statement_hand_booked": "{date} “{name}” 계좌와의 이체 {amount}는 이미 입력하신 내역으로 보여요. 두 번 기록하지 않을게요.",
   "finance.note.statement_partner_in_opening": "“{account}”와의 자동이체 {amount}는 그 계좌의 시작 잔액에 이미 포함돼 있어요. 그래서 나머지에 남아요.",
   "finance.note.statement_lump_offset": "“{account}” 계좌와의 이체 {amount}은(는) 이미 그 계좌의 나머지 합계에 포함돼 있었어요. 한 번만 계산돼요.",
   "finance.note.statement_partner_lump_possible": "“{account}” 계좌와의 이체 {amount}은(는) 이미 그 계좌의 나머지 합계에 포함돼 있을 수 있어요. 그래서 여기 나머지에 남겨 둬요.",

@@ -141,7 +141,8 @@ BEGIN
                t.recurring_due_date AS due, t.interest_period_end AS ipe, t.id AS tx_id, l.d, l.amt, t.amount AS expected,
                COALESCE(r.name, t.description) AS name, NULL::text AS side, abs(l.d - t.transaction_date) AS ddiff,
                NULL::text AS learn_mandate, NULL::text AS learn_iban, t.transaction_date AS tx_date,
-               NULL::uuid AS group_id, NULL::int AS other_id
+               -- Uebertrag: apply verschiebt nur das Bein dieses Kontos, das andere gehoert dem Auszug des anderen Kontos
+               CASE WHEN t.category::text = 'transfer' THEN t.group_id END AS group_id, NULL::int AS other_id
         FROM lines l
         JOIN finance.transactions t ON t.account_id = p_account_id
              AND (t.recurring_payment_id IS NOT NULL OR t.interest_period_end IS NOT NULL)
@@ -161,7 +162,7 @@ BEGIN
                             AND (upper(h.isin) = l.isin OR (l.isin IS NULL AND upper(h.symbol) = l.symbol)))))
              -- steht die Buchung einer Zeile schon fest (fn_statement_trades_booked), bekommt sie genau diese und keine andere sie
              AND (l.btx = t.id OR (l.btx IS NULL AND NOT EXISTS (SELECT 1 FROM lines z WHERE z.btx = t.id)))
-             AND (t.transaction_date <= p_period_end OR NOT EXISTS (
+             AND (t.transaction_date <= p_period_end OR t.category::text = 'transfer' OR NOT EXISTS (
                      SELECT 1 FROM finance.transactions g
                      WHERE (g.id = t.id OR (t.group_id IS NOT NULL AND g.group_id = t.group_id))
                        AND finance.fn_reconciled_reason(g.account_id, l.d) IS NOT NULL))
@@ -322,7 +323,11 @@ BEGIN
                NULL::uuid AS group_id, NULL::int AS other_id
         FROM (SELECT x.*, count(*) OVER (PARTITION BY x.idx) AS per_line, count(*) OVER (PARTITION BY x.tx_id) AS per_tx
               FROM hand x
-              WHERE NOT EXISTS (SELECT 1 FROM pairs p WHERE p.idx = x.idx AND p.stage IN ('0', 'A', 'T'))) h
+              WHERE NOT EXISTS (SELECT 1 FROM pairs p WHERE p.idx = x.idx AND p.stage IN ('0', 'A'))
+                -- Uebertrag an ein eigenes Konto: die Handbuchung ist dieselbe Zahlung, ausser eine andere Zeile passt zu ihr
+                AND NOT (EXISTS (SELECT 1 FROM pairs p WHERE p.idx = x.idx AND p.stage = 'T')
+                         AND EXISTS (SELECT 1 FROM hand y WHERE y.tx_id = x.tx_id AND y.idx <> x.idx
+                                     AND NOT EXISTS (SELECT 1 FROM pairs p WHERE p.idx = y.idx AND p.stage IN ('0', 'A', 'T'))))) h
         WHERE h.per_line = 1 AND h.per_tx = 1
     )
     SELECT COALESCE(jsonb_agg(jsonb_build_object(

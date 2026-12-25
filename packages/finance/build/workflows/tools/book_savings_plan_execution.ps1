@@ -6,19 +6,22 @@ function Build-BookSavingsPlanExecution {
     # Enge Paket-Schreibrolle (finance_rw) statt Owner-Cred; Build-Pg liest $CRED_POSTGRES per Dynamic-Scope.
     $CRED_POSTGRES = $CRED_FINANCE_RW
     $MarketPricesCronId = Get-RequiredWorkflowId 'agent.finance.cron_refresh_market_prices' 'Build-BookSavingsPlanExecution' -Soft
-    $trig = Build-Trigger @('savings_plan_name','shares','price_per_share','order_fee')
+    $trig = Build-Trigger @('savings_plan_name','shares','price_per_share','order_fee','execution_date')
 
     # Plan-Details fuer HITL-Summary aus derselben fn wie die Buchung: naechste offene
     # Ausfuehrung ueber die Vorgaenger-Kette -> Soll-Betrag der rp, deren Vorkommen gebucht wird (nach einer
     # Betragsaenderung mit Stichtag in der Zukunft noch der alte Betrag), Waehrung des Verrechnungskontos.
     $readPlan = Build-Pg 'Read Plan' @(220, 0) `
         "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'code' AS code, r->>'symbol' AS symbol, r->>'security_name' AS security_name, (r->>'plan_amount')::numeric AS plan_amount, r->>'currency' AS currency, r->>'due_date' AS due_date FROM finance.fn_savings_plan_next_execution(`$1::jsonb) AS r;" `
-        ([ordered]@{ savings_plan_name = '$(''Start'').item.json.savings_plan_name' })
+        ([ordered]@{
+            savings_plan_name = '$(''Start'').item.json.savings_plan_name'
+            execution_date    = '$(''Start'').item.json.execution_date'
+        })
 
     # Keine offene Ausfuehrung / Plan nicht aktiv / nicht eindeutig -> korrigierbar VOR der Karte (der Owner bestaetigt
     # nie etwas, das die Buchung danach ablehnt).
     $ifOpen = Build-If 'Execution open?' @(330, -160) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    # code: nur occurrence_skipped erlaubt dem Agenten, einen Einzelkauf anzubieten.
+    # code occurrence_skipped: reason nennt die uebersprungenen Termine, der Agent fragt nach; nur dafuer bietet er einen Einzelkauf an.
     $errOpen = Build-Set 'No open execution' @(440, 240) @(
         ,@('ok', 'false', 'boolean')
         ,@('error', "={{ `$('Read Plan').item.json.reason }}", 'string')
@@ -39,11 +42,13 @@ function Build-BookSavingsPlanExecution {
             shares            = '$(''Start'').item.json.shares'
             price_per_share   = '$(''Start'').item.json.price_per_share'
             order_fee         = '$(''Start'').item.json.order_fee'
+            execution_date    = '$(''Start'').item.json.execution_date'
         })
 
     $summary = New-HitlSummary -Kind book -Pos @(1100, 0) -Title 'finance.hitl.book_savings_plan_execution' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.plan'          "$S.savings_plan_name")
         (New-HitlLine 'finance.label.security'      "($P.security_name ? 'finance.tpl.symbol_name' : 'finance.tpl.plain')" -Kind tpl -Params @{ symbol = "$P.symbol"; name = "$P.security_name"; value = "$P.symbol" })
+        (New-HitlLine 'finance.label.due_on'        "$P.due_date" -Kind date)
         (New-HitlLine 'finance.label.target_sum'    "$P.plan_amount" -Kind money -Currency "$P.currency")
         (New-HitlLine 'finance.label.shares_pieces' "$S.shares" -Kind number -Digits -1)
         (New-HitlLine 'finance.label.price'         "$S.price_per_share" -Kind money -Currency "$P.currency")
@@ -103,7 +108,7 @@ function Build-BookSavingsPlanExecution {
 
     $stickyOk = Build-Sticky 'Execution open? / Write ok? (korrigierbare Ablehnung)' @(2200, -240) `
         'fn-Rückgabe {ok:false, reason}' `
-        'Execution open? (vor der Karte): Plan nicht gefunden/mehrdeutig/nicht aktiv oder kein offenes Vorkommen (bereits gebucht, noch nicht fällig; code occurrence_skipped = beim Abgleich übersprungen, nur dann bietet der Agent einen Einzelkauf an) -> ToolError mit code, keine Bestätigung. Dry run ok? (vor der Karte): shares<=0/price<=0 oder Depot-Ablehnung -> Dry run rejected, keine Karte. Write ok? (nach der Karte): dieselben Fälle erneut, falls sich seit der Karte etwas geändert hat -> {ok:false, reason}. Abweichung > 5 % wird in der Summary als Warnung angezeigt (kein harter Block).' 220 480
+        'Execution open? (vor der Karte): Plan nicht gefunden/mehrdeutig/nicht aktiv oder kein offenes Vorkommen (bereits gebucht, noch nicht fällig; code occurrence_skipped = beim Abgleich übersprungene Termine, auch bei pausiertem Plan oder wenn execution_date näher an einem davon liegt als am offenen: reason nennt sie und schon eingetragene Einzelkäufe, der Agent fragt, welche Ausführung gemeint ist) -> ToolError mit code, keine Bestätigung. Dry run ok? (vor der Karte): shares<=0/price<=0 oder Depot-Ablehnung -> Dry run rejected, keine Karte. Write ok? (nach der Karte): dieselben Fälle erneut, falls sich seit der Karte etwas geändert hat -> {ok:false, reason}. Abweichung > 5 % wird in der Summary als Warnung angezeigt (kein harter Block).' 220 480
 
     $nodes = @($trig, $readPlan, $ifOpen, $errOpen) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
                $ifWriteOk, $errWrite, $callPriceRefresh, $priceStatus, $ret, $stickyDry, $stickyFn, $stickyOk)

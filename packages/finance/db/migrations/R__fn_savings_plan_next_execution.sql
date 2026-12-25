@@ -5,24 +5,42 @@
 --   bis heute) ueber alle Glieder der Vorgaenger-Kette des Plans: nach einer Betragsaenderung mit Stichtag in der
 --   Zukunft liegt die noch anstehende Ausfuehrung auf der alten rp (alter Betrag) -> sie wird mit genau dieser rp
 --   und ihrem Betrag geliefert.
---   Eingabe jsonb: savings_plan_name.
+--   Beim Abgleich uebersprungene Termine der Kette ohne Buchung zu genau dieser Faelligkeit werden genannt, nie geraten: der
+--   Nutzer sagt, welche Ausfuehrung er meint, und nur fuer einen dieser Termine bietet der Agent einen Einzelkauf an
+--   (tool_book_stock_buy). Auch bei pausiertem Plan. Schon eingetragene Einzelkaeufe des Papiers (kein recurring_payment_id)
+--   ab wenigen Tagen vor dem aeltesten genannten Termin stehen dabei, sonst entstuende derselbe Kauf ein zweites Mal.
+--   Eingabe jsonb: savings_plan_name; execution_date (optional, ISO oder relativ: vom Nutzer genannter Kauftag). Liegt er
+--   naeher an einem uebersprungenen als am offenen Termin, wird der offene nicht still genommen.
 --   RUECKGABE: {ok:true, savings_plan_id, symbol, security_name, due_date, recurring_payment_id, plan_amount (>0),
---   settlement_account_id, currency (des Verrechnungskontos)} | {ok:false, reason, code?, skipped_due_date?} (nicht gefunden,
---   mehrdeutig, nicht aktiv, kein offenes Vorkommen). code 'occurrence_skipped' + skipped_due_date: der juengste nicht mehr
---   offene Termin der Kette wurde beim Abgleich uebersprungen und ist nicht gebucht -> nur dann raet reason zum Einzelkauf
---   (tool_book_stock_buy). Steht seit dem Termin schon ein Einzelkauf des Papiers im Depot, gilt er als eingetragen; ohne den
---   code warnt reason vor dem Einzelkauf (er buchte eine Ausfuehrung doppelt).
+--   settlement_account_id, currency (des Verrechnungskontos)} | {ok:false, reason, code?} (nicht gefunden, mehrdeutig,
+--   nicht aktiv, kein offenes Vorkommen, code 'invalid_date'). code 'occurrence_skipped' zusaetzlich mit skipped_due_dates
+--   (hoechstens 6, die naechsten am execution_date bzw. an heute; juengste zuerst), skipped_more (Zahl der uebrigen),
+--   booked_due_dates (gebuchte Termine seit dem aeltesten genannten), single_purchases [{date, shares, amount, currency,
+--   takeover}] (hoechstens 10, takeover = Teil einer Bestandsuebernahme); reason nennt dasselbe im Klartext.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_savings_plan_next_execution(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
+    c_show    CONSTANT INT := 6;    -- genannte Termine
+    c_lead    CONSTANT INT := 5;    -- Tage Vorlauf: ein Kauf kurz vor dem Termin gehoert schon zu ihm
     v_name    TEXT := p->>'savings_plan_name';
+    v_dates   JSONB;
+    v_day     DATE;
     v_resolve RECORD;
     v_plan    finance.savings_plans%ROWTYPE;
+    v_chain   INT[];
     v_occ     RECORD;
-    v_skipped DATE;
+    v_skipped DATE[];
+    v_show    DATE[];
+    v_booked  DATE[];
     v_holding INT;
+    v_buys    JSONB;
 BEGIN
+    v_dates := core.fn_resolve_input_dates(p, ARRAY['execution_date']);
+    IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
+    p := v_dates->'p';
+    v_day := NULLIF(p->>'execution_date', '')::date;
+
     SELECT r.id, r.hit_count INTO v_resolve
     FROM finance.fn_resolve_savings_plan(v_name, FALSE) r;
     IF v_resolve.hit_count = 0 THEN
@@ -35,40 +53,72 @@ BEGIN
     END IF;
 
     SELECT * INTO v_plan FROM finance.savings_plans WHERE id = v_resolve.id;
-    IF v_plan.status <> 'active' THEN
-        RETURN jsonb_build_object('ok', false,
-            'reason', 'Savings plan "' || v_plan.name || '" is ' || v_plan.status || '. Only active plans can be executed.');
-    END IF;
+    v_chain := ARRAY(SELECT finance.fn_recurring_lineage(v_plan.recurring_payment_id));
 
+    -- pausiert -> leere Zeile
     SELECT o.due_date, o.recurring_payment_id, abs(rp.amount) AS plan_amount, rp.account_id, a.currency
     INTO v_occ
     FROM finance.fn_recurring_due_open(CURRENT_DATE) o
     JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id
     JOIN finance.accounts a ON a.id = rp.account_id
-    WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_plan.recurring_payment_id))
+    WHERE o.recurring_payment_id = ANY(v_chain) AND v_plan.status = 'active'
     ORDER BY o.due_date, o.recurring_payment_id
     LIMIT 1;
 
-    IF v_occ.due_date IS NULL THEN
-        SELECT max(s.due_date) INTO v_skipped
-        FROM finance.recurring_payment_skips s
-        WHERE s.due_date <= CURRENT_DATE
-          AND s.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_plan.recurring_payment_id));
+    SELECT array_agg(DISTINCT s.due_date) INTO v_skipped
+    FROM finance.recurring_payment_skips s
+    WHERE s.recurring_payment_id = ANY(v_chain) AND s.due_date <= CURRENT_DATE
+      AND NOT EXISTS (SELECT 1 FROM finance.transactions t
+                      WHERE t.recurring_payment_id = ANY(v_chain) AND t.recurring_due_date = s.due_date);
+
+    IF v_skipped IS NOT NULL
+       AND (v_occ.due_date IS NULL
+            OR EXISTS (SELECT 1 FROM unnest(v_skipped) d WHERE abs(v_day - d) < abs(v_day - v_occ.due_date))) THEN
+        v_show := ARRAY(SELECT n.d FROM (SELECT d FROM unnest(v_skipped) d
+                                         ORDER BY abs(d - COALESCE(v_day, CURRENT_DATE)), d DESC LIMIT c_show) n ORDER BY n.d DESC);
+        v_booked := ARRAY(SELECT DISTINCT t.recurring_due_date FROM finance.transactions t
+                          WHERE t.recurring_payment_id = ANY(v_chain) AND t.recurring_due_date > v_show[cardinality(v_show)]
+                          ORDER BY 1 DESC);
         v_holding := finance.fn_depot_holding_id(v_plan.depot_id, v_plan.isin, v_plan.symbol);
-        IF v_skipped IS NOT NULL
-           AND NOT EXISTS (
-               SELECT 1 FROM finance.transactions t
-               WHERE t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_plan.recurring_payment_id))
-                 AND t.recurring_due_date >= v_skipped)
-           AND NOT EXISTS (
-               SELECT 1 FROM finance.transactions t
-               WHERE t.holding_id = v_holding
-                 AND t.category = 'buy' AND t.recurring_payment_id IS NULL AND t.transaction_date >= v_skipped) THEN
-            RETURN jsonb_build_object('ok', false, 'code', 'occurrence_skipped', 'skipped_due_date', v_skipped,
-                'reason', 'The execution of savings plan "' || v_plan.name || '" due ' || v_skipped || ' was skipped because the account '
-                       || 'balance was confirmed after it; it is not booked. If this is the execution the user means, offer '
-                       || 'tool_book_stock_buy with its real date (a linked savings goal gets no credit from it).');
-        END IF;
+        SELECT COALESCE(jsonb_agg(jsonb_build_object('date', b.transaction_date, 'shares', trim_scale(b.shares), 'amount', -b.amount,
+                   'currency', b.currency, 'takeover', b.takeover) ORDER BY b.transaction_date DESC, b.id DESC), '[]'::jsonb)
+        INTO v_buys
+        FROM (SELECT t.id, t.transaction_date, t.shares, t.amount, a.currency,
+                     EXISTS (SELECT 1 FROM finance.transactions g
+                             WHERE g.group_id = t.group_id AND g.category::text = 'position_takeover') AS takeover
+              FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id
+              WHERE t.holding_id = v_holding AND t.category = 'buy' AND t.recurring_payment_id IS NULL
+                AND t.transaction_date >= v_show[cardinality(v_show)] - c_lead
+              ORDER BY (SELECT min(abs(t.transaction_date - d)) FROM unnest(v_show) d), t.id DESC
+              LIMIT 10) b;
+        RETURN jsonb_build_object('ok', false, 'code', 'occurrence_skipped',
+            'skipped_due_dates', to_jsonb(v_show), 'skipped_more', cardinality(v_skipped) - cardinality(v_show),
+            'booked_due_dates', to_jsonb(v_booked), 'single_purchases', v_buys,
+            'reason', CASE WHEN v_plan.status <> 'active' THEN 'Savings plan "' || v_plan.name || '" is ' || v_plan.status || '. '
+                           WHEN v_occ.due_date IS NOT NULL THEN 'The next open execution of savings plan "' || v_plan.name || '" is due '
+                                || v_occ.due_date || ' (to book that one, call again without execution_date). '
+                           ELSE 'No execution of savings plan "' || v_plan.name || '" is open. ' END
+                || 'Skipped when the account balance was confirmed, not booked: due ' || array_to_string(v_show, ', ')
+                || CASE WHEN cardinality(v_skipped) > cardinality(v_show)
+                        THEN ' and ' || (cardinality(v_skipped) - cardinality(v_show)) || ' more' ELSE '' END
+                || '. Ask the user which of these executions is meant; only for one of them offer tool_book_stock_buy with the real '
+                || 'purchase date (a linked savings goal gets no credit from it).'
+                || CASE WHEN jsonb_array_length(v_buys) > 0
+                        THEN ' Purchases of this security already entered without the plan: '
+                             || (SELECT string_agg((x->>'date') || ' (' || (x->>'shares') || ' units, ' || (x->>'amount') || ' ' || (x->>'currency')
+                                        || CASE WHEN (x->>'takeover')::boolean THEN ', part of a taken over position' ELSE '' END || ')', ', ' ORDER BY o)
+                                 FROM jsonb_array_elements(v_buys) WITH ORDINALITY e(x, o))
+                             || '. Ask first whether it was one of these; never enter a second one unasked.'
+                        ELSE '' END
+                || CASE WHEN cardinality(v_booked) > 0
+                        THEN ' Already booked, never enter them again: due ' || array_to_string(v_booked, ', ') || '.' ELSE '' END);
+    END IF;
+
+    IF v_plan.status <> 'active' THEN
+        RETURN jsonb_build_object('ok', false,
+            'reason', 'Savings plan "' || v_plan.name || '" is ' || v_plan.status || '. Only active plans can be executed.');
+    END IF;
+    IF v_occ.due_date IS NULL THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'No open occurrence found for savings plan "' || v_plan.name
                    || '". Either already booked for this period or not yet due. Do not book it as a single purchase '

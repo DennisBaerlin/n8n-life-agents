@@ -727,7 +727,7 @@
   {
     "match": "Broker hat meinen VWCE Bestandsplan heute ausgeführt",
     "calls": [
-      { "tool": "tool_book_savings_plan_execution", "args": { "savings_plan_name": "VWCE Bestandsplan", "shares": 0.44, "price_per_share": 113.5, "order_fee": "0" } }
+      { "tool": "tool_book_savings_plan_execution", "args": { "savings_plan_name": "VWCE Bestandsplan", "shares": 0.44, "price_per_share": 113.5, "order_fee": "0", "execution_date": "today" } }
     ],
     "final": "Sparplan-Ausfuehrung gebucht."
   },

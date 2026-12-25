@@ -7,8 +7,8 @@
 --   Vorkommen verschwindet automatisch aus der offenen Liste (kein Write an fn_recurring_due_open).
 --   Ruft fn_book_stock_buy intern auf (Depot, Settlement, Holding/Trigger werden daraus bedient).
 --   Eingabe jsonb: shares, price_per_share (Pflicht, > 0); order_fee (optional, Default 0); entweder
---   savings_plan_name (fruehestes offenes Vorkommen) oder (Kontoauszug-Pfad) recurring_payment_id + due_date (das
---   konkrete Vorkommen, das der Auszug zugeordnet hat) + transaction_date (Ist-Datum, Default due_date); der
+--   savings_plan_name (fruehestes offenes Vorkommen; dazu optional execution_date = vom Nutzer genannter Kauftag, waehlt nie
+--   das Buchungsdatum) oder (Kontoauszug-Pfad) recurring_payment_id + due_date (das konkrete Vorkommen, das der Auszug zugeordnet hat) + transaction_date (Ist-Datum, Default due_date); der
 --   Kontoauszug-Pfad vermeidet, dass ein aelteres, noch offenes Vorkommen getroffen wird; Plan ueber den Kettenkopf.
 --   Rueckgabe: ok:true -> {ok:true, holding_id, buy_tx_id, due_date, total_cost, plan_amount, variance (Abweichung in %
 --   zum Planbetrag, informativ), settlement_change, settlement_balance, card_lines? (aus fn_book_stock_buy; steckt der Termin
@@ -42,7 +42,7 @@ BEGIN
     IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
     p := v_nums->'p';
     -- due_date kommt aus dem DB-Lookup (Vorkommen-Identitaet), nie vom LLM -> nicht aufgeloest.
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date']);
+    v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'execution_date']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     IF v_shares IS NULL OR v_shares <= 0 THEN
@@ -70,7 +70,8 @@ BEGIN
                     (SELECT account_id FROM finance.recurring_payments WHERE id = v_rp_in),
                     'recurring_payment_id', v_rp_in);
     ELSE
-        v_next := finance.fn_savings_plan_next_execution(jsonb_build_object('savings_plan_name', v_plan_name));
+        v_next := finance.fn_savings_plan_next_execution(jsonb_build_object('savings_plan_name', v_plan_name,
+            'execution_date', p->>'execution_date'));
         IF (v_next->>'ok')::boolean IS DISTINCT FROM true THEN
             RETURN v_next;
         END IF;

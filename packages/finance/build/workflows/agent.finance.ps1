@@ -777,12 +777,13 @@ $nToolCreateSavingsPlan = New-ToolWorkflowNode 'tool_create_savings_plan' `
     ) @(4160, 208)
 
 $nToolBookSavingsPlanExecution = New-ToolWorkflowNode 'tool_book_savings_plan_execution' `
-    'Record the broker execution of a savings plan for the current due period (Sparplan ausführen). The due date is detected automatically from the open occurrence - do NOT ask the user for a date. The card compares plan amount and actual cost. ok:false: plan paused, already booked or not yet due - never offer a single purchase instead, it would count twice. Only code=occurrence_skipped allows it: offer what the reason says. settlement_change 0 = the confirmed balance already contained it. ORDER FEE: only if the user mentions one (empty = 0). Inputs: savings_plan_name, shares (fractional OK, e.g. 0.8234), price_per_share (EUR), order_fee (0 or more). The first execution often creates the position: price_status {status ok|stale|missing, price, price_currency, price_as_of, feed_symbol} tells whether its live price was found - say so in one short line; if missing, offer tool_verify_price_symbol.' `
+    'Record the broker execution of a savings plan for the current due period (Sparplan ausführen). The due date is detected automatically from the open occurrence - do NOT ask the user for a date. The card shows due date, plan amount and actual cost. ok:false, already booked or not yet due: never offer a single purchase instead, it would count twice. code=occurrence_skipped (also for a paused plan): tell the user the skipped due dates and any purchases already entered from the reason, ask which execution is meant, and do only what the reason allows. settlement_change 0 = the confirmed balance already contained it. ORDER FEE: only if the user mentions one (empty = 0). The first execution often creates the position: price_status {status ok|stale|missing, price, price_currency, price_as_of, feed_symbol} tells whether its live price was found - say so in one short line; if missing, offer tool_verify_price_symbol.' `
     @(
         ,@('savings_plan_name', 'Exact name of the savings plan to execute', 'string')
         ,@('shares', 'Number of shares or units purchased (fractional OK, positive)', 'number')
         ,@('price_per_share', 'Execution price per share or unit in the depot currency', 'number')
         ,@('order_fee', 'Order fee in the same currency as price_per_share (with cost_basis_total: in the currency of the settlement account), only if the user mentions one (empty = 0; the card shows it)', 'string', '')
+        ,@('execution_date', ('Day the user says the broker bought (' + (Get-DateParamHint) + '), only if the user names one (empty otherwise)'), 'string', '')
     ) @(4320, 208)
 
 $nToolBookRecurringOccurrence = New-ToolWorkflowNode 'tool_book_recurring_occurrence' `

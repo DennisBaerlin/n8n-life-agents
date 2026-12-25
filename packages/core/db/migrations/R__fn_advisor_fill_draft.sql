@@ -219,6 +219,36 @@ END;
 $$;
 REVOKE ALL ON FUNCTION agent.fn_advisor_fill_draft(int) FROM public;
 
+-- agent.fn_advisor_restore_topic(p_base, p_state, p_section, p_topic) -> jsonb: ein im Entwurf gestrichenes Thema, das doch wieder
+-- gespeichert wird, ist nicht neu: der Stand mit dem Thema des gueltigen Plans (p_base) in Uebernahme-Form wie beim Auffuellen (was,
+-- Zahlen ohne inzwischen vergebene Bloecke, offene Punkte mit freien Nummern). NULL = nichts zurueckzuholen (steht noch im Entwurf,
+-- heisst dort anders, fehlt im gueltigen Plan). Rechnet nur, ohne Write.
+CREATE OR REPLACE FUNCTION agent.fn_advisor_restore_topic(p_base int, p_state jsonb, p_section text, p_topic text)
+RETURNS jsonb
+LANGUAGE plpgsql STABLE
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_topics jsonb := p_state->p_section->'topics';
+    v_hit    jsonb;
+BEGIN
+    IF p_base IS NULL OR p_topic IS NULL OR jsonb_typeof(v_topics) IS DISTINCT FROM 'array'
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_topics) t WHERE lower(btrim(t->>'topic')) = lower(p_topic)) THEN
+        RETURN NULL;
+    END IF;
+    SELECT t INTO v_hit
+      FROM agent.advisor_plans ap,
+           jsonb_array_elements(agent.fn_advisor_fill_state(ap.interview_state, p_state, ap.domain, ap.person_id)->p_section->'topics') t
+     WHERE ap.id = p_base AND t ? 'was' AND lower(btrim(t->>'topic')) = lower(p_topic)
+       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_topics) o WHERE lower(o->>'was') = lower(t->>'was'))
+     LIMIT 1;
+    IF v_hit IS NULL THEN
+        RETURN NULL;
+    END IF;
+    RETURN jsonb_set(p_state, ARRAY[p_section, 'topics'], v_topics || jsonb_build_array(v_hit));
+END;
+$$;
+
 -- agent.fn_advisor_merge_blocks(p_old, p_new, p_keep): Zahlen-Bloecke eines Themas nach einem Save. p_new NULL = bleiben, {} = alle
 -- heraus; p_keep (das Thema stand schon im gueltigen Plan) laesst dabei nicht gesendete stehen, {"<block>": null} nimmt einen heraus.
 CREATE OR REPLACE FUNCTION agent.fn_advisor_merge_blocks(p_old jsonb, p_new jsonb, p_keep boolean)
@@ -234,7 +264,7 @@ $$;
 
 -- agent.fn_advisor_save_tasks(p) -> jsonb (Ids der neuen): vereinbarte Aufgaben eines Saves (WRITE, nur aus
 -- agent.fn_advisor_save_section nach allen Pruefungen). Eingabe: plan_id (Entwurf), base (base_plan_id oder NULL), domain, package,
--- person_id, section_key, topic, was, replaces (alte Bezeichnung), remove, given (Liste angegeben), topics (des Abschnitts nach dem
+-- person_id, section_key, topic, was, replaces (alte Bezeichnung), remove, restored (gestrichenes Thema kommt zurueck), given (Liste angegeben), topics (des Abschnitts nach dem
 -- Save), tasks, checked (Vorpruefung je Aufgabe), open_points (des Ziels). Ohne base (erster Plan) ersetzt eine angegebene Liste die offenen.
 -- Mit base zaehlt bis zum Publish nur der gueltige Plan: neue entstehen als planned, geloescht und umbenannt werden nur eigene
 -- planned; die des gueltigen Plans (auch beanspruchte) bekommen replaced_by_plan_id und bleiben bis dahin eintragbar.
@@ -277,6 +307,11 @@ BEGIN
            AND (v_topic IS NULL OR lower(h.topic) = lower(v_was) OR (h.topic IS NULL AND v_loose)
                 OR (v_was IS NULL AND lower(h.topic) = lower(v_topic)
                     AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p->'topics') t WHERE lower(t->>'was') = lower(h.topic))));
+    END IF;
+    -- Zurueckgeholt ohne Liste: was der gueltige Plan vereinbart hat, gilt wieder.
+    IF (p->>'restored')::boolean AND NOT (p->>'given')::boolean THEN
+        UPDATE agent.handoff_tasks SET replaced_by_plan_id = NULL
+         WHERE replaced_by_plan_id = v_plan AND section_key = v_key AND (lower(topic) = lower(v_was) OR (topic IS NULL AND v_was = ''));
     END IF;
     WITH ins AS (
         INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, topic, kind, payload, text, why, wanted,

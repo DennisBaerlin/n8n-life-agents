@@ -246,6 +246,45 @@ BEGIN
   IF ((r->>'ok')::boolean IS NOT TRUE OR NOT EXISTS (SELECT 1 FROM agent.handoff_tasks WHERE text = 'ohne Thema' AND replaced_by_plan_id IS NOT NULL AND status = 'open')) IS NOT FALSE THEN
     RAISE EXCEPTION 'FAIL [V5 gestrichen]: %', r; END IF;
   RAISE NOTICE 'PASS [V5 Alt-Text-Thema]';
+
+  -- V6) gestrichen und im selben Entwurf doch behalten: das Thema des gueltigen Plans samt Zahlen, offenen Punkten und Vormerkung
+  DELETE FROM agent.handoff_tasks WHERE domain = '__hv__'; DELETE FROM agent.advisor_plans WHERE domain = '__hv__';
+  PERFORM pg_temp.sv('a','Sparen','300 im Monat', pg_temp.ht('Rate 300') || '{"section_data":{"goal":{"x":1},"glidepath":{"x":1}},"open_points":["Depot klaeren"]}');
+  PERFORM pg_temp.sv('a','Urlaub','Reise', pg_temp.ht('Urlaub 50') || '{"open_points":["Ziel klaeren"]}'); PERFORM pg_temp.pub();
+  PERFORM pg_temp.sv('a','Sparen','Kein Sparen.','{"remove":true}');
+  r := pg_temp.sv('a','sparen','Doch 300 im Monat','{"open_points":["Bank klaeren"]}');
+  IF ((r->>'ok')::boolean IS NOT TRUE OR jsonb_path_query_first(pg_temp.st(), '$.a.topics[*] ? (@.topic == "sparen").was') IS DISTINCT FROM '"Sparen"'
+     OR pg_temp.st()->'a'->'data'->'goal'->>'x' IS DISTINCT FROM '1' OR pg_temp.st()->'a'->'data'->'glidepath'->>'x' IS DISTINCT FROM '1') IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [V6 Thema]: % %', r, pg_temp.st(); END IF;
+  IF ((SELECT jsonb_agg(o.text ORDER BY o.text) FROM core.fn_plan_open_points(pg_temp.st()) o) IS DISTINCT FROM '["Bank klaeren","Depot klaeren","Ziel klaeren"]'
+     OR (SELECT count(DISTINCT o.id) FROM core.fn_plan_open_points(pg_temp.st()) o) <> 3) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V6 offene Punkte]: %', pg_temp.st(); END IF;
+  r := pg_temp.pub();
+  IF ((r->>'ok')::boolean IS NOT TRUE OR pg_temp.hl(NULL) <> '["sparen|Rate 300|open","Urlaub|Urlaub 50|open"]'
+     OR (SELECT metadata->'facts'->'goal'->>'x' FROM agent.core_contexts WHERE name = '__hv___planning') IS DISTINCT FROM '1') IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [V6 publish]: % %', r, pg_temp.hl(NULL); END IF;
+  -- Block inzwischen beim anderen Thema: bleibt dort allein; mit Liste gilt nur die neue Vormerkung
+  PERFORM pg_temp.sv('a','sparen','weg','{"remove":true}');
+  PERFORM pg_temp.sv('a','Urlaub','Reise und Ziel','{"section_data":{"goal":{"x":2}}}');
+  r := pg_temp.sv('a','sparen','Doch, 400', pg_temp.ht('Rate 400'));
+  IF ((r->>'ok')::boolean IS NOT TRUE OR (SELECT count(*) FROM jsonb_path_query(pg_temp.st(), '$.*.topics[*].data.goal')) <> 1
+     OR pg_temp.st()->'a'->'data'->'goal'->>'x' IS DISTINCT FROM '2' OR pg_temp.st()->'a'->'data'->'glidepath'->>'x' IS DISTINCT FROM '1') IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [V6 Block doppelt]: % %', r, pg_temp.st(); END IF;
+  r := pg_temp.pub();
+  IF ((r->>'ok')::boolean IS NOT TRUE OR pg_temp.hl(NULL) <> '["Urlaub|Urlaub 50|open","sparen|Rate 400|open"]') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V6 mit Liste]: % %', r, pg_temp.hl(NULL); END IF;
+  -- ersetzte Liste, dann nur der Text: die Vormerkung bleibt ersetzt; umbenannt ist nicht gestrichen: die alte Bezeichnung ist neu
+  PERFORM pg_temp.sv('a','sparen','500', pg_temp.ht('Rate 500')); PERFORM pg_temp.sv('a','sparen','500 im Monat');
+  PERFORM pg_temp.sv('a','Reise','Reise','{"replaces_topic":"Urlaub"}'); PERFORM pg_temp.sv('a','Urlaub','anderer Urlaub');
+  IF (jsonb_path_query_first(pg_temp.st(), '$.a.topics[*] ? (@.topic == "Urlaub")') ?| ARRAY['was','data'] OR NOT EXISTS (
+      SELECT 1 FROM agent.handoff_tasks WHERE text = 'Rate 400' AND replaced_by_plan_id IS NOT NULL)) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V6 umbenannt]: %', pg_temp.st(); END IF;
+  -- Alt-Text ohne Thema: gestrichen und unter seiner Bezeichnung wieder gespeichert
+  DELETE FROM agent.handoff_tasks WHERE domain = '__hv__'; DELETE FROM agent.advisor_plans WHERE domain = '__hv__';
+  PERFORM pg_temp.sv('a',NULL,'Alter Gesamttext', pg_temp.ht('ohne Thema')); PERFORM pg_temp.pub();
+  r := pg_temp.sv('a','Neu','neu');
+  PERFORM pg_temp.sv('a', r->'topics'->>0, 'weg', '{"remove":true}');
+  r := pg_temp.sv('a', r->'topics'->>0, 'doch');
+  IF ((r->>'ok')::boolean IS NOT TRUE OR jsonb_path_query_first(pg_temp.st(), '$.a.topics[*] ? (@.content == "doch").was') IS DISTINCT FROM '""'
+     OR EXISTS (SELECT 1 FROM agent.handoff_tasks WHERE text = 'ohne Thema' AND replaced_by_plan_id IS NOT NULL)) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V6 Alt-Text]: % %', r, pg_temp.st(); END IF;
+  RAISE NOTICE 'PASS [V6 gestrichen und doch behalten]';
 END $$;
 
 ROLLBACK;

@@ -18,7 +18,8 @@
 --       Plan wandert er dabei nach legacy_content (Alt-data nach legacy_data), Kartennotiz core.hitl.plan_legacy_replaced.
 --       Ohne topic gilt der Save dem Abschnitt; hat er Themen -> code topic_required {topics} (der Text stuende sonst nirgends im Plan).
 --     remove (optional, true oder 'true'; nur mit topic): streicht das Thema samt Bloecken und vereinbarten Eintraegen, section_content ist der Grund
---       fuer die Karte (nicht gespeichert). Unbekannt -> unknown_topic, das einzige Thema des Abschnitts -> last_topic.
+--       fuer die Karte (nicht gespeichert). Unbekannt -> unknown_topic, das einzige Thema des Abschnitts -> last_topic. Danach doch
+--       gespeichert kommt es mit allem aus dem gueltigen Plan zurueck (agent.fn_advisor_restore_topic).
 --     Laengen-Gesetz: core.config <paket>.advisor.topic_max_chars (Paket der Domain aus core.advisors, E2E-Domain -> echte Domain). Gesetzt -> ohne
 --       topic code topic_required, Text laenger -> code topic_too_long {max, length}; ohne Wert keine Regel.
 --     section_data (optional, leerer String = nicht angegeben; jsonb-Objekt ODER JSON-String — String wird geparst; relative Zeitangaben in
@@ -57,11 +58,10 @@
 --     section_key gegen den Textkatalog: fuehrt das Paket der Domain Abschnitts-Keys (core.ui_texts <paket>.plan_section.<key>), ist nur einer davon
 --       erlaubt, sonst code unknown_section_key + valid_keys (Tippfehler legte sonst einen Phantom-Abschnitt an). Fuehrt der Katalog keine (Test-DB
 --       ohne Seed, Paket ohne Plan), bleibt der Key frei. Keys mit Praefix annex_ (Anbauten, ^annex_[a-z0-9_]{1,40}$) sind immer erlaubt.
---   Korrigierbar (fehlendes domain, leerer section_key/-content, unknown_section_key, topic ueber 60 Zeichen (code topic_label_too_long),
---     topic_required, topic_too_long, block_in_two_topics, why_too_long, open_point_too_long, handoff_why_too_long, handoff_rest_too_long,
---     unknown_blocked_code, Ablehnungen der Vorpruefung, unknown_open_point {open}, unknown_topic {topics}, topic_exists, last_topic, mixed_script
---     {word}, invalides section_data-JSON, ungueltige handoff_tasks, Person nicht aufloesbar, kein Schreibrecht (reason aus
---     agent.fn_check_write_permission)) -> {ok:false, reason [, code]} ohne Write (kein RAISE -> kein Owner-Alert).
+--   Korrigierbar (fehlendes domain, leerer section_key/-content, unknown_section_key, topic ueber 60 Zeichen (code topic_label_too_long), topic_required,
+--     topic_too_long, block_in_two_topics, why_too_long, open_point_too_long, handoff_why_too_long, handoff_rest_too_long, unknown_blocked_code, Ablehnungen
+--     der Vorpruefung, unknown_open_point {open}, unknown_topic {topics}, topic_exists, last_topic, mixed_script {word}, invalides section_data-JSON, ungueltige
+--     handoff_tasks, Person nicht aufloesbar, kein Schreibrecht (agent.fn_check_write_permission)) -> {ok:false, reason [, code]} ohne Write (kein RAISE).
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_advisor_save_section(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -111,6 +111,7 @@ DECLARE
     v_remove  BOOLEAN := lower(btrim(COALESCE(p->>'remove', ''))) = 'true';
     v_base    INT;                    -- gueltiger Plan, auf dem der Entwurf beruht; NULL = erster Plan
     v_exists  BOOLEAN;
+    v_back    JSONB;                  -- Stand mit dem zurueckgeholten Thema (im Entwurf gestrichen, jetzt doch gespeichert), sonst NULL
     v_was     TEXT;                   -- Bezeichnung des Ziel-Themas im gueltigen Plan ('' = dessen Alt-Text), NULL = neu
 BEGIN
     -- Streichen traegt nur Thema und Grund: alles Uebrige einer solchen Eingabe zaehlt nicht.
@@ -139,8 +140,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', 'cannot resolve person for per-user plan');
     END IF;
 
-    -- Schreib-Permission generisch aus der Registry (financial_planning->owner_only, career_planning->own_user_only).
-    -- Identitaet aus der chat_id, nie LLM. {ok:false} vor jedem Write (RAISE-frei -> kein Owner-Alert).
+    -- Schreib-Permission aus der Registry; Identitaet aus der chat_id, nie LLM; {ok:false} vor jedem Write (kein RAISE -> kein Owner-Alert).
     v_err := agent.fn_check_write_permission(v_perm, p->>'chat_id', v_pid);
     IF v_err IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'reason', v_err);
@@ -329,9 +329,8 @@ BEGIN
           FROM jsonb_each(v_data) AS x(k, v);
     END IF;
 
-    -- Draft der (Domain, Person) sperren (genau einer moeglich — Partial-UNIQUE (domain, person_id)) oder anlegen.
-    -- person_id IS NOT DISTINCT FROM v_pid: household (v_pid NULL) trifft die NULL-Zeilen, per_user die Person.
-    -- ohne Draft sperrt FOR UPDATE nichts: die Sperre reiht zwei gleichzeitige Erst-Speicherungen ein (sonst wirft die UNIQUE)
+    -- Draft der (Domain, Person) sperren oder anlegen (genau einer: Partial-UNIQUE (domain, person_id); household = person_id NULL).
+    -- Ohne Draft sperrt FOR UPDATE nichts: die Sperre reiht zwei gleichzeitige Erst-Speicherungen ein (sonst wirft die UNIQUE)
     PERFORM pg_advisory_xact_lock(hashtext('advisor_draft:' || v_domain || ':' || COALESCE(v_pid, '')));
     SELECT id, version INTO v_plan_id, v_version FROM agent.advisor_plans
     WHERE domain = v_domain AND person_id IS NOT DISTINCT FROM v_pid AND status = 'draft' FOR UPDATE;
@@ -344,7 +343,8 @@ BEGIN
           FROM agent.advisor_plans ap
          WHERE ap.domain = v_domain AND ap.person_id IS NOT DISTINCT FROM v_pid AND ap.status = 'active';
     END IF;
-    v_state := COALESCE(v_state, '{}'::jsonb);
+    v_back := CASE WHEN NOT v_remove AND v_replace IS NULL THEN agent.fn_advisor_restore_topic(v_base, v_state, v_key, v_topic) END;
+    v_state := COALESCE(v_back, v_state, '{}'::jsonb);
 
     -- resolves schliesst offene Punkte jedes Themas des Entwurfs (ein spaeteres Thema klaert, was ein frueheres offen liess).
     IF jsonb_array_length(v_res) > 0 THEN
@@ -477,7 +477,7 @@ BEGIN
 
     v_ids := agent.fn_advisor_save_tasks(jsonb_build_object('plan_id', v_plan_id, 'base', v_base, 'domain', v_domain, 'package', v_pkg,
                  'person_id', v_hpid, 'section_key', v_key, 'topic', v_topic, 'was', v_was, 'replaces', v_replace, 'remove', v_remove,
-                 'given', v_given, 'topics', COALESCE(v_sec->'topics', '[]'::jsonb), 'tasks', v_tasks, 'checked', v_checked, 'open_points', v_ops));
+                 'restored', v_back IS NOT NULL, 'given', v_given, 'topics', COALESCE(v_sec->'topics', '[]'::jsonb), 'tasks', v_tasks, 'checked', v_checked, 'open_points', v_ops));
 
     SELECT COALESCE(jsonb_agg(k ORDER BY k), '[]'::jsonb) INTO v_keys
     FROM jsonb_object_keys(v_state) AS k;

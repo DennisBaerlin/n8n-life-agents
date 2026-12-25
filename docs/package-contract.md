@@ -149,7 +149,7 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
   A started plan (draft) has its own reminder, `agent.advisor.cron_resume_nudge` (`core.fn_advisor_resume_due`: 4 / 14
   idle days on the draft, then silence; never about agreed items still open after publishing — that list comes once,
   then stays visible in the menu; texts name the plan with `<pkg>.plan.name`). Both nudges share `core.fn_nudge_stage`:
-  at most one follow-up per person and day across them, and the setup nudge stays silent for the owner while a started plan is the next step. The menu reads it from `core.fn_advisor_plan_status` (own DEFINER window for `core_ro`;
+  at most one follow-up per person and day across them, and the setup nudge stays silent for the owner while a started plan is the next step. The menu reads it from `core.fn_advisor_plan_status` (own DEFINER window, main credential;
   `fn_onboarding_overview` stays sections-only, its card/cron callers never pay for or fail on package fns; a failing
   package fn degrades to neutral) — the one address for state `none|draft|gaps|complete`, `open` = `gaps_fn`, `ready`/`missing` = `readiness_fn`, `can_write`
   = owner, as the plan tools are `owner_only`. Available once no *gating* section of the package is open (same
@@ -1078,10 +1078,11 @@ before saving it as a trigger). The narrow package role `<pkg>_ro` cannot serve 
   pairing codes, raw ingress and open card texts. A person reads their own data only through a **bound DEFINER
   window** called with the build-fixed `chat_id` under a non-free-SQL credential; such a window returns nothing
   for per_user data when `core.fn_is_free_sql_session()` (login role `*_ro` — the `chat_id` would be LLM-chosen).
-  **Accepted residual (status metadata, no content):** the menu windows `core.fn_onboarding_status`/
-  `fn_onboarding_overview` and `core.fn_reminders_overview` take a `chat_id` and stay executable by `core_ro`/
-  `<pkg>_ro`, because deterministic menu/gate nodes share those login roles; they reveal only which onboarding
-  sections a person finished and which reminders are on.
+  The menu windows (`core.fn_onboarding_overview`, `core.fn_advisor_plan_status`, `core.fn_get_next_step`,
+  `core.fn_reminders_overview`) are revoked from `core_ro`: menus, router and guide read them with the main credential.
+  **Accepted residual (status metadata, no content):** `core.fn_onboarding_status` takes a `chat_id` and stays
+  executable by `core_ro`/`<pkg>_ro`, because the deterministic gate nodes share those login roles; it reveals only
+  which onboarding sections a person finished.
 - **The package only DECLARES, the host EXECUTES.** Package SQL contains **no** `GRANT`/`CREATE|ALTER ROLE`
   and references no foreign schema (only `EXECUTE` on published core read-fns). The sole privilege authority
   is `core.fn_provision_package_roles` (always own-schema-scoped). The manifest `read_surface` field declares

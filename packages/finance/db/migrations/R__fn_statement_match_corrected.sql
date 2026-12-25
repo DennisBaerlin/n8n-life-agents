@@ -46,22 +46,12 @@ BEGIN
     IF v_text IS NULL THEN RETURN v_match; END IF;
     SELECT COALESCE(jsonb_agg(m || jsonb_build_object('head', finance.fn_recurring_lineage_head((m->>'recurring_payment_id')::int)) ORDER BY n), '[]'::jsonb)
     INTO v_matched FROM jsonb_array_elements(v_match->'matched') WITH ORDINALITY AS x(m, n);
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('idx', o.ord, 'd', o.l->>'date', 'real', COALESCE(o.l->>'booking_date', o.l->>'date'),
-               'amt', round((o.l->>'amount')::numeric, 2), 'iban', finance.fn_normalize_account_number(o.l->>'counterparty_iban'),
-               'cash', COALESCE(NULLIF(o.l->>'kind', ''), 'cash') = 'cash')), '[]'::jsonb)
-    INTO v_lines FROM jsonb_array_elements(p_lines) WITH ORDINALITY AS o(l, ord) WHERE (o.l->>'date')::date > p_cut;
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('rp', r.id, 'head', h.id, 'due', o.due_date, 'name', r.name,
-               'exp', round(COALESCE(finance.fn_recurring_occurrence_amount(r.id, o.due_date), r.amount), 2),
-               'rare', finance.fn_period_months(r.schedule_interval, r.schedule_unit) > 1,
-               'solo', r.target_account_id IS NOT NULL OR EXISTS (SELECT 1 FROM finance.savings_plans s WHERE s.recurring_payment_id = h.id)
-                       OR EXISTS (SELECT 1 FROM finance.loans n WHERE n.recurring_payment_id = h.id),
-               'ibans', COALESCE((SELECT jsonb_agg(k.key_value) FROM finance.recurring_payment_keys k WHERE k.key_type = 'counterparty_iban'
-                                    AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(r.id))), '[]'::jsonb))), '[]'::jsonb)
-    INTO v_occ
-    FROM finance.fn_recurring_due_open(p_cut - 40, p_period_end + 45) o
-    JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
-    CROSS JOIN LATERAL (SELECT COALESCE(finance.fn_recurring_lineage_head(r.id), r.id) AS id) h
-    WHERE p_account_id IN (r.account_id, r.target_account_id);
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('idx', o.idx, 'd', o.d, 'real', o.real_d, 'amt', o.amt, 'iban', o.iban,
+               'cash', COALESCE(o.kind, 'cash') = 'cash')), '[]'::jsonb)
+    INTO v_lines FROM finance.fn_statement_lines(p_cut, p_lines) o;
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('rp', o.rp, 'head', o.head, 'due', o.due, 'name', o.name, 'exp', o.expected,
+               'rare', o.rare, 'solo', o.solo, 'ibans', o.ibans)), '[]'::jsonb)
+    INTO v_occ FROM finance.fn_statement_occurrences(p_account_id, p_cut, p_period_end) o;
     SELECT COALESCE(jsonb_agg(DISTINCT x->'name'), '[]'::jsonb) INTO v_names FROM jsonb_array_elements(v_occ) x;
 
     FOR v_entry IN SELECT e FROM regexp_split_to_table(v_text, ';') e WHERE btrim(e) <> '' LOOP

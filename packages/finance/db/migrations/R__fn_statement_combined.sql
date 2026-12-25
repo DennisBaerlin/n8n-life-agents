@@ -45,27 +45,13 @@ BEGIN
         RETURN p_matched;
     END IF;
 
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('key', r.id || ':' || o.due_date, 'rp', r.id, 'head', h.id, 'due', o.due_date, 'name', r.name,
-               'exp', round(COALESCE(finance.fn_recurring_occurrence_amount(r.id, o.due_date), r.amount), 2), 'mon', r.monthly_equivalent,
-               'rare', r.amount > 0 AND r.schedule_days_of_month IS NULL AND finance.fn_period_months(r.schedule_interval, r.schedule_unit) > 1,
-               'ibans', COALESCE((SELECT jsonb_agg(k.key_value) FROM finance.recurring_payment_keys k
-                                  WHERE k.key_type = 'counterparty_iban'
-                                    AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(r.id))), '[]'::jsonb))), '[]'::jsonb)
-    INTO v_occ
-    -- "selber Kalendermonat" reicht bis zu einem Monat ueber den Haupt-Termin hinaus
-    FROM finance.fn_recurring_due_open(p_cut - 40, p_period_end + 45) o
-    JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
-    CROSS JOIN LATERAL (SELECT COALESCE(finance.fn_recurring_lineage_head(r.id), r.id) AS id) h
-    WHERE r.account_id = p_account_id AND r.target_account_id IS NULL
-      AND NOT EXISTS (SELECT 1 FROM finance.savings_plans s WHERE s.recurring_payment_id = h.id)
-      AND NOT EXISTS (SELECT 1 FROM finance.loans n WHERE n.recurring_payment_id = h.id);
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('key', o.rp || ':' || o.due, 'rp', o.rp, 'head', o.head, 'due', o.due, 'name', o.name,
+               'exp', o.expected, 'mon', o.mon, 'rare', o.rare AND o.expected > 0 AND NOT o.fixed_days, 'ibans', o.ibans)), '[]'::jsonb)
+    INTO v_occ FROM finance.fn_statement_occurrences(p_account_id, p_cut, p_period_end) o WHERE o.is_source AND NOT o.solo;
 
     FOR v_l IN
-        SELECT (o.ord)::int AS idx, (o.l->>'date')::date AS d, COALESCE((o.l->>'booking_date')::date, (o.l->>'date')::date) AS real_d,
-               round((o.l->>'amount')::numeric, 2) AS amt, finance.fn_normalize_account_number(o.l->>'counterparty_iban') AS iban
-        FROM jsonb_array_elements(COALESCE(p_lines, '[]'::jsonb)) WITH ORDINALITY AS o(l, ord)
-        WHERE (o.l->>'date')::date > p_cut AND COALESCE(NULLIF(o.l->>'kind', ''), 'cash') = 'cash' AND round((o.l->>'amount')::numeric, 2) <> 0
-        ORDER BY o.ord
+        SELECT o.idx, o.d, o.real_d, o.amt, o.iban FROM finance.fn_statement_lines(p_cut, p_lines) o
+        WHERE COALESCE(o.kind, 'cash') = 'cash' AND o.amt <> 0 ORDER BY o.idx
     LOOP
         CONTINUE WHEN v_l.iban IS NULL;
         SELECT m INTO v_anchor FROM jsonb_array_elements(v_out) m WHERE (m->>'line_idx')::int = v_l.idx LIMIT 1;
@@ -187,6 +173,29 @@ BEGIN
                                        WHERE (o->>'rare')::boolean AND date_trunc('month', (o->>'due')::date) = date_trunc('month', (m->>'due_date')::date)
                                          AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_out) t
                                                          WHERE t->'recurring_payment_id' = o->'rp' AND t->'due_date' = o->'due'))));
+END;
+$$;
+
+-- fn_statement_occurrences (READ, STABLE): offene Termine des Kontos rund um den Auszug fuer Stufe F, Aufteilung und Korrekturen.
+--   Das Fenster ist weiter als das der Zuordnung: "selber Kalendermonat" reicht bis zu einem Monat ueber den Haupt-Termin hinaus.
+--   RUECKGABE je Termin: rp, head, due, name, expected, mon, is_source (Konto traegt die Zahlung, sonst Ziel eines Uebertrags),
+--   rare (seltener als monatlich), fixed_days, solo (Uebertrag, Sparplan, Kredit), ibans (gelernte Gegen-IBANs der Kette).
+CREATE OR REPLACE FUNCTION finance.fn_statement_occurrences(p_account_id int, p_cut date, p_period_end date)
+RETURNS TABLE (rp int, head int, due date, name text, expected numeric, mon numeric, is_source boolean, rare boolean, fixed_days boolean,
+               solo boolean, ibans jsonb) LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN QUERY
+    SELECT r.id::int, h.id::int, o.due_date, r.name::text, round(COALESCE(finance.fn_recurring_occurrence_amount(r.id, o.due_date), r.amount), 2),
+           r.monthly_equivalent::numeric, r.account_id = p_account_id,
+           finance.fn_period_months(r.schedule_interval, r.schedule_unit) > 1, r.schedule_days_of_month IS NOT NULL,
+           r.target_account_id IS NOT NULL OR EXISTS (SELECT 1 FROM finance.savings_plans s WHERE s.recurring_payment_id = h.id)
+               OR EXISTS (SELECT 1 FROM finance.loans n WHERE n.recurring_payment_id = h.id),
+           COALESCE((SELECT jsonb_agg(k.key_value) FROM finance.recurring_payment_keys k
+                     WHERE k.key_type = 'counterparty_iban' AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(r.id))), '[]'::jsonb)
+    FROM finance.fn_recurring_due_open(p_cut - 40, p_period_end + 45) o
+    JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
+    CROSS JOIN LATERAL (SELECT COALESCE(finance.fn_recurring_lineage_head(r.id), r.id) AS id) h
+    WHERE p_account_id IN (r.account_id, r.target_account_id);
 END;
 $$;
 

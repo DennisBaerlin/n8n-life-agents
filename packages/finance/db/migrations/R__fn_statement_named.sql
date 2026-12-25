@@ -38,33 +38,24 @@ BEGIN
     CROSS JOIN LATERAL unnest(finance.fn_holder_tokens(hp.full_name, 1) || finance.fn_holder_tokens(hp.full_name, 2)) t;
 
     WITH lines AS (
-        SELECT (o.ord)::int AS idx, (o.l->>'date')::date AS d, COALESCE((o.l->>'booking_date')::date, (o.l->>'date')::date) AS real_d,
-               round((o.l->>'amount')::numeric, 2) AS amt, o.l->>'counterparty' AS cp,
-               finance.fn_normalize_account_number(o.l->>'counterparty_iban') AS iban,
-               CASE WHEN NULLIF(trim(o.l->>'creditor_id'), '') IS NOT NULL AND NULLIF(trim(o.l->>'mandate_ref'), '') IS NOT NULL
-                    THEN upper(regexp_replace(o.l->>'creditor_id', '\s', '', 'g')) || '|'
-                         || upper(regexp_replace(o.l->>'mandate_ref', '\s', '', 'g')) END AS mkey,
-               finance.fn_holder_tokens(concat_ws(' ', o.l->>'counterparty', o.l->>'purpose'), 1)
-               || finance.fn_holder_tokens(concat_ws(' ', o.l->>'counterparty', o.l->>'purpose'), 2) AS words
-        FROM jsonb_array_elements(p_lines) WITH ORDINALITY AS o(l, ord)
-        WHERE (o.l->>'date')::date > p_cut AND COALESCE(NULLIF(o.l->>'kind', ''), 'cash') = 'cash'
-          AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m WHERE (m->>'line_idx')::int = o.ord)
+        SELECT o.idx, o.d, o.real_d, o.amt, o.line->>'counterparty' AS cp, o.iban, o.mkey,
+               finance.fn_holder_tokens(concat_ws(' ', o.line->>'counterparty', o.line->>'purpose'), 1)
+               || finance.fn_holder_tokens(concat_ws(' ', o.line->>'counterparty', o.line->>'purpose'), 2) AS words
+        FROM finance.fn_statement_lines(p_cut, p_lines) o
+        WHERE COALESCE(o.kind, 'cash') = 'cash'
+          AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m WHERE (m->>'line_idx')::int = o.idx)
     ),
     occ AS MATERIALIZED (
-        SELECT r.id AS rp, h.id AS head, o.due_date AS due, r.name, r.target_account_id,
-               round(COALESCE(finance.fn_recurring_occurrence_amount(r.id, o.due_date), r.amount), 2) AS expected,
-               r.amount > 0 AND finance.fn_period_months(r.schedule_interval, r.schedule_unit) > 1 AS rare,
-               ARRAY(SELECT t FROM unnest(finance.fn_holder_tokens(r.name, 1) || finance.fn_holder_tokens(r.name, 2)) t
+        SELECT o.rp, o.head, o.due, o.name, o.solo, o.expected, o.expected > 0 AND o.rare AS rare,
+               ARRAY(SELECT t FROM unnest(finance.fn_holder_tokens(o.name, 1) || finance.fn_holder_tokens(o.name, 2)) t
                      WHERE length(t) >= 4 AND t <> ALL (c_common) AND t <> ALL (v_house)) AS words
-        -- weiter als das Fenster der Paare: eine seltene Einnahme zaehlt im ganzen Kalendermonat
-        FROM finance.fn_recurring_due_open(p_cut - 40, p_period_end + 45) o
-        JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id AND r.account_id = p_account_id
-        CROSS JOIN LATERAL (SELECT COALESCE(finance.fn_recurring_lineage_head(r.id), r.id) AS id) h
-        WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m
-                          WHERE (m->>'recurring_payment_id')::int = r.id AND (m->>'due_date')::date = o.due_date)
+        FROM finance.fn_statement_occurrences(p_account_id, p_cut, p_period_end) o
+        WHERE o.is_source
+          AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m
+                          WHERE (m->>'recurring_payment_id')::int = o.rp AND (m->>'due_date')::date = o.due)
     ),
     pairs AS (
-        SELECT l.*, o.rp, o.head, o.due, o.name, o.expected, o.target_account_id,
+        SELECT l.*, o.rp, o.head, o.due, o.name, o.expected, o.solo,
                count(*) OVER (PARTITION BY l.idx) AS per_line, count(*) OVER (PARTITION BY o.rp, o.due) AS per_occ
         FROM lines l
         JOIN occ o ON sign(l.amt) = sign(o.expected) AND (l.real_d - o.due) BETWEEN -5 AND 10
@@ -79,9 +70,7 @@ BEGIN
     WHERE p.per_line = 1 AND p.per_occ = 1
       AND abs(p.amt - p.expected) <= abs(p.expected) * 0.3
       AND p.due <= p_period_end
-      AND p.target_account_id IS NULL
-      AND NOT EXISTS (SELECT 1 FROM finance.savings_plans s WHERE s.recurring_payment_id = p.head)
-      AND NOT EXISTS (SELECT 1 FROM finance.loans n WHERE n.recurring_payment_id = p.head)
+      AND NOT p.solo
       AND NOT EXISTS (
           SELECT 1 FROM (VALUES ('counterparty_iban', p.iban), ('sepa_mandate', p.mkey)) x(typ, val)
           CROSS JOIN LATERAL (

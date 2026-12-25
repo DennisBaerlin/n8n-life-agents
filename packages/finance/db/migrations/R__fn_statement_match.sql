@@ -84,18 +84,11 @@ BEGIN
     SELECT currency INTO v_ccy FROM finance.accounts WHERE id = p_account_id;
 
     WITH lines AS (
-        SELECT (o.ord)::int AS idx,
-               (o.l->>'date')::date AS d, COALESCE((o.l->>'booking_date')::date, (o.l->>'date')::date) AS real_d,
-               round((o.l->>'amount')::numeric, 2) AS amt,
-               finance.fn_normalize_account_number(o.l->>'counterparty_iban') AS iban,
-               CASE WHEN NULLIF(trim(o.l->>'creditor_id'), '') IS NOT NULL AND NULLIF(trim(o.l->>'mandate_ref'), '') IS NOT NULL
-                    THEN upper(regexp_replace(o.l->>'creditor_id', '\s', '', 'g')) || '|'
-                         || upper(regexp_replace(o.l->>'mandate_ref', '\s', '', 'g')) END AS mkey,
-               lower(COALESCE(o.l->>'counterparty', '') || ' ' || COALESCE(o.l->>'purpose', '')) AS txt,
-               NULLIF(o.l->>'kind', '') AS kind, upper(o.l->>'isin') AS isin, upper(o.l->>'symbol') AS symbol,
-               NULLIF(o.l->>'sub_kind', '') AS sub_kind, NULLIF(o.l->>'transfer_fee', '')::numeric AS tfee
-        FROM jsonb_array_elements(COALESCE(p_lines, '[]'::jsonb)) WITH ORDINALITY AS o(l, ord)
-        WHERE (o.l->>'date')::date > p_cut
+        SELECT o.idx, o.d, o.real_d, o.amt, o.iban, o.mkey, o.kind,
+               lower(COALESCE(o.line->>'counterparty', '') || ' ' || COALESCE(o.line->>'purpose', '')) AS txt,
+               upper(o.line->>'isin') AS isin, upper(o.line->>'symbol') AS symbol,
+               NULLIF(o.line->>'sub_kind', '') AS sub_kind, NULLIF(o.line->>'transfer_fee', '')::numeric AS tfee
+        FROM finance.fn_statement_lines(p_cut, p_lines) o
     ),
     occ AS (
         SELECT 'r:' || r.id || ':' || o.due_date AS ckey, r.id AS rp_id, o.due_date AS due, r.name,
@@ -332,6 +325,24 @@ BEGIN
     v_matched := finance.fn_statement_named(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     v_matched := finance.fn_statement_combined(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     RETURN finance.fn_statement_match_result(p_cut, p_lines, v_matched);
+END;
+$$;
+
+-- fn_statement_lines (READ, STABLE): Zeilen des Auszugs nach p_cut fuer die Zuordnung (alle fn_statement_match*-Schritte lesen hier).
+--   RUECKGABE je Zeile: idx (Platz in p_lines ab 1), d, real_d (Buchungsdatum der Bank, sonst d), amt, iban (normalisiert),
+--   mkey (Glaeubiger-ID|Mandat), kind (NULL = Geldbewegung), line (die ganze Zeile).
+CREATE OR REPLACE FUNCTION finance.fn_statement_lines(p_cut date, p_lines jsonb)
+RETURNS TABLE (idx int, d date, real_d date, amt numeric, iban text, mkey text, kind text, line jsonb) LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN QUERY
+    SELECT (o.ord)::int, (o.l->>'date')::date, COALESCE((o.l->>'booking_date')::date, (o.l->>'date')::date),
+           round((o.l->>'amount')::numeric, 2), finance.fn_normalize_account_number(o.l->>'counterparty_iban')::text,
+           CASE WHEN NULLIF(trim(o.l->>'creditor_id'), '') IS NOT NULL AND NULLIF(trim(o.l->>'mandate_ref'), '') IS NOT NULL
+                THEN upper(regexp_replace(o.l->>'creditor_id', '\s', '', 'g')) || '|'
+                     || upper(regexp_replace(o.l->>'mandate_ref', '\s', '', 'g')) END,
+           NULLIF(o.l->>'kind', ''), o.l
+    FROM jsonb_array_elements(COALESCE(p_lines, '[]'::jsonb)) WITH ORDINALITY AS o(l, ord)
+    WHERE (o.l->>'date')::date > p_cut;
 END;
 $$;
 

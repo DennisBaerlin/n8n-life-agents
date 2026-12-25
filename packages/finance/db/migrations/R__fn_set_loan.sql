@@ -31,8 +31,8 @@
 --   later_planned und card_lines aus fn_change_owned_terms; derselbe Abbuchungstag ist keine Aenderung), balance_at_fixed_until, balance_at_term_end (voraussichtliche Restschuld, loan_overview),
 --   effective (aufgeloeste relative Daten); nach dem Fortsetzen next_due + next_due_amount (naechste Rate) und card_lines mit den
 --   uebersprungenen Terminen}.
---   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), neg. Zins, Rate<=0, aktiv ohne Rate, Rate ohne ersten Termin, unbekannter status, paid_off mit Restschuld -> code use_settle_tool (tool_settle_loan bucht die Abloese), wirksame Rate unter
---   dem Monatszins der Restschuld -> {interest, payment}, Ursprungswerte bei frischem Kredit / Datum in der Zukunft /
+--   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), neg. Zins, Rate<=0, aktiv ohne Rate, Rate ohne ersten Termin, unbekannter status, paid_off mit Restschuld -> code use_settle_tool (tool_settle_loan bucht die Abloese), neue Rate unter
+--   dem Monatszins der Restschuld -> {interest, payment}, neuer Zins, den eine offene oder geplante Rate nicht deckt (fn_loan_rate_uncovered), Ursprungswerte bei frischem Kredit / Datum in der Zukunft /
 --   Betrag unter der Eroeffnungs-Restschuld, Laufzeit-Widerspruch, Split-Guards, planned_change/already_booked (fn_recurring_change_target), interest_rate mit zu vielen
 --   Nachkommastellen oder zu gross (fn_rate_precision_reason), ungueltiger schedule_day_of_month (fn_schedule_dom_reason),
 --   wieder aktiv ohne Restschuld (no_debt_left), mit Stichtag in der Pause (during_pause) oder erst ab einem spaeteren Tag (resumes_today),
@@ -102,10 +102,11 @@ BEGIN
     v_rp := v_loan.recurring_payment_id;
     IF v_irate <> v_loan.interest_rate AND v_eff_from IS NOT NULL THEN
         v_alone := jsonb_build_object('ok', false, 'code', 'interest_alone', 'reason',
-            'Nothing was changed. A new interest rate with a day goes in a call of its own. Do not ask the user, make both calls now: first '
+            'Nothing was changed. A new interest rate with a day goes in a call of its own. Do not ask the user about splitting it, make both calls: first '
             || 'again without interest_rate and interest_rate_fixed_until. When that is settled, only the loan, interest_rate ' || trim_scale(v_irate)
             || COALESCE(', interest_rate_fixed_until ' || NULLIF(p->>'interest_rate_fixed_until', ''), '') || ' and effective_from ' || v_eff_from
-            || ' - this day stays, whatever day the first call ends up with. If the user named a day only for the rate, leave effective_from out there.');
+            || ' - this day stays, whatever day the first call ends up with. If it is not clear that the day is also meant for the interest, ask the user first '
+            || 'from which day the new interest applies.');
     END IF;
 
     -- ohne Restschuld nie wieder aktiv, auch nicht ueber "pausiert" oder mit einer neuen Rate
@@ -265,11 +266,7 @@ BEGIN
     END IF;
 
     -- Korrigierbar: aktiver Kredit braucht eine Rate (CHECK finance_loans_active_needs_annuity: aktiv <=> Raten-Kette).
-    -- nur ein neuer Zins: gemessen an der naechsten offenen Rate, denn eine hoehere kann nach seinem Stichtag beginnen
-    v_eff_annuity := COALESCE(v_annuity,
-                              CASE WHEN v_irate IS NOT NULL THEN (SELECT abs(r.amount) FROM finance.recurring_payments r
-                                  WHERE r.id = finance.fn_recurring_current(v_rp, finance.fn_recurring_next_open(v_rp, v_today))) END,
-                              v_cur_amount);
+    v_eff_annuity := COALESCE(v_annuity, v_cur_amount);
     v_eff_status  := COALESCE(v_status,
                               CASE WHEN v_rp IS NULL AND v_annuity IS NOT NULL THEN 'active'::finance.loan_status END,
                               v_loan.status);
@@ -277,19 +274,19 @@ BEGIN
         RETURN jsonb_build_object('ok', false,
             'reason', 'An active loan needs a monthly annuity. Provide monthly_annuity (with effective_from) or set the loan to paused.');
     END IF;
-    -- Korrigierbar: neue Rate bzw. neuer Zins -> die wirksame Rate muss den Monatszins der
-    -- Restschuld je Raten-Periode decken (dieselbe Formel + derselbe Perioden-Faktor wie jede Buchung).
-    IF (v_annuity IS NOT NULL OR v_irate IS NOT NULL) AND v_eff_annuity IS NOT NULL THEN
+    -- Korrigierbar: Die neue Rate muss den Monatszins der Restschuld je Raten-Periode decken (dieselbe Formel + derselbe
+    -- Perioden-Faktor wie jede Buchung). Einen neuen Zins muessen alle offenen Raten decken: nach dem Schreiben, fn_loan_rate_uncovered.
+    IF v_annuity IS NOT NULL THEN
         SELECT finance.fn_loan_monthly_interest(-balance, COALESCE(v_irate, v_loan.interest_rate),
                    finance.fn_loan_period_months(v_rp)) INTO v_interest
         FROM finance.account_balances WHERE account_id = v_loan.loan_account_id;
-        IF v_eff_annuity < v_interest THEN
+        IF v_annuity < v_interest THEN
             RETURN jsonb_build_object('ok', false,
-                'reason', 'The monthly rate ' || v_eff_annuity || ' does not cover the monthly interest ' || v_interest
+                'reason', 'The monthly rate ' || v_annuity || ' does not cover the monthly interest ' || v_interest
                        || ' on the remaining debt - check the rate and the interest rate.'
                        || CASE WHEN v_irate IS NULL THEN ' It is measured at the stored ' || trim_scale(v_loan.interest_rate) || '% interest. If a lower one '
                                || 'starts too, that goes first: once it can be saved, set it and then this rate (name both in a reminder).' ELSE '' END,
-                'interest', v_interest, 'payment', v_eff_annuity);
+                'interest', v_interest, 'payment', v_annuity);
         END IF;
     END IF;
 
@@ -312,58 +309,69 @@ BEGIN
                    || 'Do not call tool_set_loan again for it.');
     END IF;
 
-    -- Rate / Abbuchungstag: neue Kette bzw. Aenderung ueber die Kette (Historie)
-    IF v_rp IS NULL AND v_annuity IS NOT NULL THEN
-        v_rp := finance.fn_add_recurring_payment(
-            v_loan.debit_account_id, -v_annuity, left('Kreditrate ' || COALESCE(NULLIF(p->>'name', ''), v_loan.name), 100),
-            1::smallint, 'month'::finance.schedule_unit, v_dom, v_eff_from,
-            GREATEST(finance.fn_recurring_valid_from(v_loan.debit_account_id, v_eff_from),
-                     finance.fn_recurring_valid_from(v_loan.loan_account_id, v_eff_from)),
-            NULL, NULL, NULL);
-        v_chg := jsonb_build_object('split', false, 'effective_from', v_eff_from);
-    ELSIF v_rp IS NOT NULL AND ((v_annuity IS NOT NULL AND v_annuity IS DISTINCT FROM v_cur_amount) OR v_dom IS NOT NULL) THEN
-        v_chg := finance.fn_change_owned_terms(v_rp, v_eff_from, -v_annuity, NULL, NULL, v_dom);
-        IF (v_chg->>'ok')::boolean IS DISTINCT FROM true THEN
-            RETURN v_chg;
+    BEGIN
+        -- Rate / Abbuchungstag: neue Kette bzw. Aenderung ueber die Kette (Historie)
+        IF v_rp IS NULL AND v_annuity IS NOT NULL THEN
+            v_rp := finance.fn_add_recurring_payment(
+                v_loan.debit_account_id, -v_annuity, left('Kreditrate ' || COALESCE(NULLIF(p->>'name', ''), v_loan.name), 100),
+                1::smallint, 'month'::finance.schedule_unit, v_dom, v_eff_from,
+                GREATEST(finance.fn_recurring_valid_from(v_loan.debit_account_id, v_eff_from),
+                         finance.fn_recurring_valid_from(v_loan.loan_account_id, v_eff_from)),
+                NULL, NULL, NULL);
+            v_chg := jsonb_build_object('split', false, 'effective_from', v_eff_from);
+        ELSIF v_rp IS NOT NULL AND ((v_annuity IS NOT NULL AND v_annuity IS DISTINCT FROM v_cur_amount) OR v_dom IS NOT NULL) THEN
+            v_chg := finance.fn_change_owned_terms(v_rp, v_eff_from, -v_annuity, NULL, NULL, v_dom);
+            IF (v_chg->>'ok')::boolean IS DISTINCT FROM true THEN
+                RETURN v_chg;
+            END IF;
+            v_rp := (v_chg->>'recurring_payment_id')::int;
         END IF;
-        v_rp := (v_chg->>'recurring_payment_id')::int;
-    END IF;
 
-    v_name := COALESCE(NULLIF(p->>'name', ''), v_loan.name);
-    UPDATE finance.loans SET
-        name                      = v_name,
-        lender                    = COALESCE(NULLIF(p->>'lender', ''), lender),
-        borrower_person_id        = COALESCE(NULLIF(p->>'borrower_person_id', ''), borrower_person_id),  -- Slug; leer=unveraendert
-        interest_rate             = COALESCE(v_irate, interest_rate),
-        interest_rate_fixed_until = v_fixed,
-        term_end_date             = v_term_end,
-        original_amount           = COALESCE(v_amount, original_amount),
-        disbursement_date         = COALESCE(v_disb, disbursement_date),
-        recurring_payment_id      = v_rp,
-        status                    = v_eff_status,
-        notes                     = COALESCE(NULLIF(p->>'notes', ''), notes)
-    WHERE id = v_id;
+        v_name := COALESCE(NULLIF(p->>'name', ''), v_loan.name);
+        UPDATE finance.loans SET
+            name                      = v_name,
+            lender                    = COALESCE(NULLIF(p->>'lender', ''), lender),
+            borrower_person_id        = COALESCE(NULLIF(p->>'borrower_person_id', ''), borrower_person_id),  -- Slug; leer=unveraendert
+            interest_rate             = COALESCE(v_irate, interest_rate),
+            interest_rate_fixed_until = v_fixed,
+            term_end_date             = v_term_end,
+            original_amount           = COALESCE(v_amount, original_amount),
+            disbursement_date         = COALESCE(v_disb, disbursement_date),
+            recurring_payment_id      = v_rp,
+            status                    = v_eff_status,
+            notes                     = COALESCE(NULLIF(p->>'notes', ''), notes)
+        WHERE id = v_id;
 
-    -- Namenskopien mitfuehren (Raten-Kette + Kreditkonto); Kreditgeber-Kopie am Kreditkonto (accounts.bank, Kuerzel der
-    -- Mini-App) nur, solange sie noch die alte Kopie ist
-    PERFORM finance.fn_rename_owned_recurring(v_rp, 'Kreditrate', v_loan.name, v_name);
-    IF v_name IS DISTINCT FROM v_loan.name THEN
-        UPDATE finance.accounts SET name = left('Kredit ' || v_name, 100)
-         WHERE id = v_loan.loan_account_id AND name = 'Kredit ' || v_loan.name;
-    END IF;
-    IF NULLIF(p->>'lender', '') IS DISTINCT FROM v_loan.lender AND NULLIF(p->>'lender', '') IS NOT NULL THEN
-        UPDATE finance.accounts SET bank = p->>'lender'
-         WHERE id = v_loan.loan_account_id AND bank IS NOT DISTINCT FROM v_loan.lender;
-    END IF;
+        -- Namenskopien mitfuehren (Raten-Kette + Kreditkonto); Kreditgeber-Kopie am Kreditkonto (accounts.bank, Kuerzel der
+        -- Mini-App) nur, solange sie noch die alte Kopie ist
+        PERFORM finance.fn_rename_owned_recurring(v_rp, 'Kreditrate', v_loan.name, v_name);
+        IF v_name IS DISTINCT FROM v_loan.name THEN
+            UPDATE finance.accounts SET name = left('Kredit ' || v_name, 100)
+             WHERE id = v_loan.loan_account_id AND name = 'Kredit ' || v_loan.name;
+        END IF;
+        IF NULLIF(p->>'lender', '') IS DISTINCT FROM v_loan.lender AND NULLIF(p->>'lender', '') IS NOT NULL THEN
+            UPDATE finance.accounts SET bank = p->>'lender'
+             WHERE id = v_loan.loan_account_id AND bank IS NOT DISTINCT FROM v_loan.lender;
+        END IF;
 
-    -- Status-Kaskade auf alle noch laufenden Glieder der Kette (auch eine eben angelegte Kette eines pausierten Kredits); eine pausierte
-    -- Kette wieder aufnehmen: oben
-    IF v_rp IS NOT NULL AND (v_status IS NOT NULL OR v_loan.recurring_payment_id IS NULL) THEN
-        UPDATE finance.recurring_payments
-           SET status = CASE WHEN v_eff_status = 'active' THEN 'active' ELSE 'paused' END::finance.payment_status
-         WHERE id IN (SELECT finance.fn_recurring_lineage(v_rp))
-           AND (valid_to IS NULL OR valid_to > v_today);
-    END IF;
+        -- Status-Kaskade auf alle noch laufenden Glieder der Kette (auch eine eben angelegte Kette eines pausierten Kredits); eine pausierte
+        -- Kette wieder aufnehmen: oben
+        IF v_rp IS NOT NULL AND (v_status IS NOT NULL OR v_loan.recurring_payment_id IS NULL) THEN
+            UPDATE finance.recurring_payments
+               SET status = CASE WHEN v_eff_status = 'active' THEN 'active' ELSE 'paused' END::finance.payment_status
+             WHERE id IN (SELECT finance.fn_recurring_lineage(v_rp))
+               AND (valid_to IS NULL OR valid_to > v_today);
+        END IF;
+
+        IF v_irate <> v_loan.interest_rate THEN
+            v_res := finance.fn_loan_rate_uncovered(v_id);
+            IF v_res IS NOT NULL THEN
+                RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'an open rate does not cover the new interest';
+            END IF;
+        END IF;
+    EXCEPTION WHEN SQLSTATE 'FN001' THEN
+        RETURN v_res;
+    END;
 
     SELECT balance_at_fixed_until_projected, balance_at_term_end_projected INTO v_ov
       FROM finance.loan_overview WHERE id = v_id;

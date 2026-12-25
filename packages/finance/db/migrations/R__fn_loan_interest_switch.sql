@@ -54,3 +54,36 @@ BEGIN
               FROM finance.loans l WHERE l.id = p_loan_id);
 END;
 $$;
+
+-- ============================================================
+-- fn_loan_rate_uncovered (READ HELPER, STABLE) -- welche offene Rate deckt den gespeicherten Kreditzins nicht?
+--   Geprueft wird jede Rate, die noch gebucht wird: die ueberfaelligen (Fenster wie fn_loan_interest_switch), die laufende und jede
+--   geplante, je Glied der Kette am ersten offenen Termin. Eine Rate unter dem Monatszins der Restschuld liesse sich nicht buchen
+--   (fn_get_loan_payment_split). Bei einem pausierten Kredit zaehlen die Termine ab heute: So laeuft er spaeter weiter.
+--   Eingabe: p_loan_id. Rueckgabe: NULL = alle decken ihn (oder keine Rate offen), sonst die fruehste als
+--   {ok:false, reason (EN, mit dem naechsten Schritt), interest, payment, due_date}. Gerufen von fn_set_loan nach dem Schreiben.
+--   Tests: tests/db/finance/test_fn_set_loan_future_rate.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_loan_rate_uncovered(p_loan_id int)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN (SELECT jsonb_build_object('ok', false, 'interest', i.amount, 'payment', abs(r.amount), 'due_date', o.d, 'reason',
+               'The rate of ' || abs(r.amount) || ' due ' || o.d || ' does not cover the interest of ' || i.amount || ' at ' || trim_scale(l.interest_rate)
+               || '%, so it could not be booked any more. Nothing was changed. Tell the user: ' || CASE WHEN o.d < core.fn_today()
+                   THEN 'that rate is still open and has to be settled first (book it, or let the next bank statement do it), then set the new interest rate again.'
+                   ELSE 'first change the rate from that day to at least ' || i.amount || ', then set the new interest rate again.' END)
+      FROM finance.loans l
+      JOIN finance.account_balances b ON b.account_id = l.loan_account_id
+      JOIN finance.recurring_payments r ON r.id IN (SELECT finance.fn_recurring_lineage(l.recurring_payment_id)) AND r.status IN ('active', 'paused')
+     CROSS JOIN LATERAL finance.fn_loan_monthly_interest(-b.balance, l.interest_rate, finance.fn_loan_period_months(r.id)) AS i(amount)
+     CROSS JOIN LATERAL (
+        SELECT min(x.d) AS d
+          FROM (SELECT finance.fn_recurring_link_dates(r.id, core.fn_today() - 90) WHERE r.status = 'active'   -- reicht nur zwei Perioden weit
+                UNION SELECT finance.fn_recurring_link_dates(r.id, core.fn_today())) x(d)
+         WHERE NOT EXISTS (SELECT 1 FROM finance.transactions t WHERE t.recurring_payment_id = r.id AND t.recurring_due_date = x.d)
+           AND NOT EXISTS (SELECT 1 FROM finance.recurring_payment_skips s WHERE s.recurring_payment_id = r.id AND s.due_date = x.d)
+           AND (x.d >= core.fn_today() OR finance.fn_reconciled_reason(l.debit_account_id, x.d + 10) IS NULL)) o
+     WHERE l.id = p_loan_id AND o.d IS NOT NULL AND abs(r.amount) < i.amount
+     ORDER BY o.d LIMIT 1);
+END;
+$$;

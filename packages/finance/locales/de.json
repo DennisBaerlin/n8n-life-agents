@@ -1209,6 +1209,7 @@
   "finance.label.setup_new_balance": "Stand am Dateianfang",
   "finance.label.setup_new_balance_date": "Stand vom",
   "finance.note.setup_merger": "Aus einer Fusion: Stücke und Einstand sind von der alten Position übernommen.",
+  "finance.note.setup_split": "Aktiensplit {ratio} eingerechnet: Du hast dadurch mehr Stücke, der gezahlte Betrag bleibt gleich. Bitte vergleiche die Stückzahl mit deiner Bank-App.",
   "finance.note.setup_buy_without_amount": "Ein Kauf hatte in der Datei keinen Betrag: Einstand ist Stück mal Preis.",
   "finance.note.setup_estimated": "Der Einstand ist geschätzt, nicht aus der Datei.",
   "finance.note.lots_mismatch": "{name}: Die Käufe in der Datei weichen um {difference} Stück von der Übernahme ab, hier ändert sich nichts.",

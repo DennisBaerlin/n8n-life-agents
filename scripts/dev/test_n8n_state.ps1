@@ -645,7 +645,7 @@ function Write-LlmCostReport {
         $tot.req, $tot.cost, $tot.nocache, $save, $hit) -ForegroundColor Green
     Write-Host ("  Erste Anfrage des Laufs: Cache gelesen {0:N0} / geschrieben {1:N0} Token ({2})" -f `
         [double]$first.cache_read_input_tokens, [double]$first.cache_creation_input_tokens, $first.model) -ForegroundColor DarkGray
-    if ($tot.fallback -gt 0) { Write-Host "  WARNUNG: $($tot.fallback) Anfrage(n) liefen OHNE Caching (Anthropic lehnte die Haltepunkte ab) — docker logs <projekt>-gateway" -ForegroundColor Yellow }
+    if ($tot.fallback -gt 0) { Write-Host "  WARNUNG: $($tot.fallback) Anfrage(n) liefen ohne eine Ergaenzung des Gateways (Anthropic lehnte sie ab, Code upstream_400_*) — docker logs <projekt>-gateway" -ForegroundColor Yellow }
     if ($tot.unpriced -gt 0) { Write-Host "  HINWEIS: $($tot.unpriced) Anfrage(n) ohne Preis — Summe unvollstaendig." -ForegroundColor Yellow }
     $line = [ordered]@{ t = (Get-Date).ToUniversalTime().ToString('o'); label = $Label; requests = $tot.req
         cost_usd = [Math]::Round($tot.cost, 4); nocache_usd = [Math]::Round($tot.nocache, 4); savings_pct = [Math]::Round($save, 1)

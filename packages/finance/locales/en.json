@@ -1209,6 +1209,7 @@
   "finance.label.setup_new_balance": "Balance at the start of the file",
   "finance.label.setup_new_balance_date": "Balance as of",
   "finance.note.setup_merger": "From a merger: units and cost are carried over from the old position.",
+  "finance.note.setup_split": "Stock split {ratio} included: You now hold more units, the amount you paid stays the same. Please compare the number of units with your bank app.",
   "finance.note.setup_buy_without_amount": "One purchase had no amount in the file: the cost is units times price.",
   "finance.note.setup_estimated": "The cost is an estimate, not from the file.",
   "finance.note.lots_mismatch": "{name}: the purchases in the file differ from the takeover by {difference} units; nothing changes here.",

@@ -173,6 +173,9 @@ function Get-FinanceHitlLines {
                     number = (& $need 'DepotNumberToStore'); depot = (& $need 'DepotLabel') })
                 $lines += (New-HitlLine 'finance.label.setup_lots_count' "(X.lots_count)" -If "X.lots_count")
                 $lines += (New-HitlNote -Key 'finance.note.setup_merger' -If "($S.setup_hints || []).includes('merger')")
+                # hints 'split 10:1' je Split; ein Hinweis nennt alle Verhaeltnisse
+                $splits = "($S.setup_hints || []).filter(h => h.startsWith('split ')).map(h => h.slice(6))"
+                $lines += (New-HitlNote -Key 'finance.note.setup_split' -If "$splits.length > 0" -Params @{ ratio = "$splits.join(', ')" })
                 $lines += (New-HitlNote -Key 'finance.note.setup_buy_without_amount' -If "($S.setup_hints || []).includes('buy_without_amount')")
                 $lines += (New-HitlNote -Key 'finance.note.setup_estimated' -If "$S.cost_origin === 'estimated'")
                 $lines += (New-HitlLine 'finance.label.booking'  "'finance.value.position_takeover'" -Kind key)

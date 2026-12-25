@@ -41,4 +41,5 @@ $env:DBTEST_CONTAINER = '<name>'
 
 - `test/helpers.ts`: `freshDb()` klont die Test-Datenbank, `household()` legt den erfundenen Haushalt an, `mocks()` startet die Attrappen für Claude und Telegram, `kern()` startet den Dienst.
 - `test/tool_bench.ts`: `toolBench('<pkg>', '<agent>')` führt ein Werkzeug bis zur Karte und nach dem Ja aus. `sameCard`, `sameRefusal` und `sameAgent` vergleichen Karte, Ablehnung und Agent mit dem gebauten n8n-Ablauf.
+- `test/cron_bench.ts`: `cronBench({ db, admin }, mocks)` führt mit `run('<pkg>.<Datei>')` einen fälligen Zeitplan aus; `shipped`, `runCode` und `shippedSend` rechnen die Nachricht mit den Knoten des gebauten Ablaufs, `evaluate` aus `tool_bench.ts` einen einzelnen Ausdruck.
 - `test/case_runner.ts` spielt die Fall-Dateien aus `tests/agent/` für jeden Agenten, den der Kern schon lädt. Ein Fall ohne Szenario zählt nie als grün.

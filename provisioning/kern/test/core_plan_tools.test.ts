@@ -15,7 +15,7 @@ import { loadRegistry } from '../src/loader.ts';
 import { makeToolRunner } from '../src/write_tool.ts';
 import { KernError } from '../src/types.ts';
 import type { AfterContext, CardSummary, Db, Json, JsonObject, PendingWrite, Queryable, ReadContext, Registry, Sender } from '../src/types.ts';
-import { collectLog, freshDb, household, OWNER, PARTNER, REPO, STRANGER, text } from './helpers.ts';
+import { collectLog, freshDb, household, OWNER, PARTNER, REPO, seedRegistries, STRANGER, text } from './helpers.ts';
 
 const LANGS = ['de', 'en', 'ko'];
 const PLAN_PACKAGES = ['finance', 'career', 'estate'];
@@ -49,25 +49,10 @@ let drop: () => Promise<void>;
 let registry: Registry;
 const alerts: string[] = [];
 
-// Registrier-Tabellen, die der Installer aus den Manifesten füllt (provisioning/lib/seed_data.sh); die Vorlage hat sie leer.
-async function seedRegistries(): Promise<void> {
-  const rows = <T>(block: Record<string, T> | undefined): [string, T][] => Object.entries(block ?? {}).filter(([k]) => k !== '_comment');
-  for (const pkg of PLAN_PACKAGES) {
-    const m = JSON.parse(readFileSync(join(REPO, 'packages', pkg, 'manifest.json'), 'utf8')) as Record<string, Record<string, JsonObject> | undefined>;
-    for (const [domain, a] of rows(m.advisors)) {
-      await admin.many(`INSERT INTO core.advisors (domain, plan_context, review_fn, advisor_agent, plan_step, plan_validate_fn, stages, package)
-        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
-      [domain, a.plan_context, a.review_fn, a.advisor_agent, a.plan_step === true, a.plan_validate_fn ?? null, a.stages ? JSON.stringify(a.stages) : null, pkg]);
-    }
-    for (const [name, c] of rows(m.context_scopes)) await admin.many('INSERT INTO core.context_scopes (context_name, scope, write_permission, package) VALUES ($1, $2, $3, $4)', [name, c.scope, c.write_permission, pkg]);
-    for (const [name, fn] of rows(m.context_validators)) await admin.many('INSERT INTO core.context_validators (context_name, validate_fn, package) VALUES ($1, $2, $3)', [name, fn, pkg]);
-  }
-}
-
 before(async () => {
   ({ db, admin, drop } = await freshDb());
   await household(admin);
-  await seedRegistries();
+  for (const pkg of PLAN_PACKAGES) await seedRegistries(admin, pkg);
   registry = await loadRegistry({ packagesDir: join(REPO, 'packages'), log: () => {} });
 });
 after(async () => { await drop?.(); });

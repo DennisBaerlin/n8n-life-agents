@@ -5,10 +5,12 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { loadConfig } from '../src/config.ts';
 import { nextAfter, parseCron } from '../src/cron_expr.ts';
+import { loadRegistry } from '../src/loader.ts';
 import { KernError } from '../src/types.ts';
 import type { Db, HttpClient, JsonObject, Queryable } from '../src/types.ts';
 import { faultyDb, freshDb, household, kern, launchKern, mocks, REPO, sleep, TIME_ZONE, until } from './helpers.ts';
 import type { Mocks } from './helpers.ts';
+import { builtNodes } from './tool_bench.ts';
 
 const PACKAGES = join(REPO, 'packages');
 const ONE = 'career.refresh_market_signals';
@@ -74,6 +76,16 @@ test('Ohne Eintrag läuft kein Zeitplan, obwohl alle geladen, eingeschaltet und 
 test('Gegenprobe: derselbe Ablauf mit einem Eintrag führt genau diesen aus', async () => {
   const seen = await tickEveryTerm([ONE]);
   assert.deepEqual([[...new Set(seen.claims)], seen.urls, seen.state, seen.runs], [[ONE], 1, [ONE], [ONE]]);
+});
+
+test('Jeder Zeitplan nimmt Uhrzeit und Schalter seines gebauten Ablaufs', async () => {
+  const { crons } = await loadRegistry({ packagesDir: PACKAGES, log: () => {} });
+  assert.ok(crons.size > 0);
+  for (const { key, package: pkg, name, def } of crons.values()) {
+    const built = JSON.stringify(builtNodes(pkg, `cron_${name}`));
+    // Nur der erste Auslöser: Ein zweiter holt in n8n Verpasstes nach.
+    assert.deepEqual([/__CFG_SCHEDULE_(\w+?)__/.exec(built)?.[1]?.toLowerCase(), /'cron_enable','(\w+)'/.exec(built)?.[1] ?? null], [def.scheduleKey, def.enableKey], key);
+  }
 });
 
 test('KERN_CRONS: fehlt oder leer heißt keiner, ein Stern wird abgelehnt', () => {

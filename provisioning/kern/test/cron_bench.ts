@@ -1,0 +1,78 @@
+// Werkbank für die Zeitpläne der Pakete: ein fälliger Termin über den echten Zeitplaner, Telegram- und Modell-Zugang, daneben die Knoten
+// des gebauten n8n-Ablaufs als Maßstab.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import type { Db, HttpClient, JsonObject, PackageName, Queryable } from '../src/types.ts';
+import { collectLog, kern, OWNER, REPO } from './helpers.ts';
+import type { Mocks } from './helpers.ts';
+import { builtNodes, evaluate, nodeOf } from './tool_bench.ts';
+import type { Items, Node } from './tool_bench.ts';
+
+// Ein Code-Knoten mit vorgegebenen Eingaben: input = Ausgabe des Knotens davor, items = Ausgaben der Knoten, die er beim Namen liest.
+export function runCode(nodes: Node[], name: string, input: JsonObject[], items: Record<string, JsonObject[]> = {}): JsonObject[] {
+  const { jsCode, mode } = nodeOf(nodes, name).parameters;
+  const code = new Function('$', '$input', '$json', jsCode ?? assert.fail(`${name} ist kein Code-Knoten`));
+  const view = (rows: JsonObject[], i: number) => { const all = rows.map((json) => ({ json })); return { item: all[i], first: () => all[0], all: () => all }; };
+  const run = (i: number) => [code((from: string) => view(items[from] ?? assert.fail(`${name} liest ${from}`), i), view(input, i), input[i])].flat() as { json: JsonObject }[];
+  return (mode === 'runOnceForEachItem' ? input.flatMap((_, i) => run(i)) : run(0)).map((item) => item.json);
+}
+
+interface SendParameters { chatId: string; text: string; additionalFields: { disable_notification?: boolean }; inlineKeyboard: { rows: { row: { buttons: { text: string; additionalFields: { callback_data: string } }[] } }[] } }
+// Die Nachricht, die ein gebauter Sende-Knoten mit diesen Ausgaben der Knoten davor schickte, in der Form von run().sent.
+export function shippedSend(pkg: PackageName, workflow: string, node: string, items: Items, $json: JsonObject = {}) {
+  const p = nodeOf(builtNodes(pkg, workflow), node).parameters as unknown as SendParameters;
+  const value = (v: string) => String(evaluate(v, items, { $json }));
+  return {
+    // n8n sendet mit Formatierung und schützt deren Zeichen; der Kern sendet reinen Text.
+    method: 'sendMessage', chat: value(p.chatId).replace('__OWNER_CHAT_ID__', String(OWNER)), text: value(p.text).replace(/\\([_*`[])/g, '$1'),
+    ...(p.additionalFields.disable_notification ? { silent: true } : {}),
+    buttons: p.inlineKeyboard.rows.map(({ row }) => row.buttons.map((b) => [value(b.text), value(b.additionalFields.callback_data)])),
+  };
+}
+
+export function cronBench({ db, admin }: { db: Db; admin: Queryable }, m: Mocks, o: { secrets?: Record<string, string>; http?: HttpClient } = {}) {
+  const setConfig = (category: string, key: string, value: string) => admin.many('UPDATE core.config SET value = $3 WHERE category = $1 AND key = $2', [category, key, value]);
+  // person: Stelle in der Familie von household().
+  const setLang = (person: number, lang: string) => admin.many(
+    "UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, ARRAY['facts', 'persons', $1, 'language'], to_jsonb($2::text)) WHERE name = 'family'", [String(person), lang]);
+  const forget = async (...tables: string[]) => { for (const table of tables) await admin.many(`DELETE FROM ${table}`); };
+  return {
+    setConfig, setLang,
+    // Für beforeEach. Auch offene Läufe der Tests davor: Der Zeitplaner beendete sie sonst mit einer Nachricht.
+    async reset() {
+      await forget('agent.runs', 'core.notification_state', 'core.proactive_budget', 'agent.reminder_pause');
+      await setLang(0, 'de');
+      await m.scenarios([]);
+    },
+    // key = Paket und Dateiname. sent = jede Nachricht dieses Laufs, auch Alarme.
+    async run(key: `${PackageName}.${string}`) {
+      const [messages, models] = [m.tgCalls().length, m.modelCalls().length];
+      const { log, rows } = collectLog();
+      const k = await kern({ ...o, db, packagesDir: join(REPO, 'packages'), agents: [], crons: [key], mocks: m, log });
+      try {
+        const cron = k.registry.crons.get(key) ?? assert.fail(`${key} nicht geladen: ${JSON.stringify(k.registry.problems)}`);
+        await admin.many("UPDATE core.config SET value = '* * * * *' WHERE package = $1 AND category = 'schedule' AND key = $2", [cron.package, cron.def.scheduleKey]);
+        await forget('core.schedule_state');
+        await admin.many("INSERT INTO core.schedule_state (key, last_due_at) VALUES ($1, now() - interval '1 hour')", [key]);
+        await k.scheduler.tick();
+      } finally { await k.stop({ waitMs: 0 }); }
+      const sent = m.tgCalls().slice(messages).map(({ method, body }) => {
+        const raw = body.reply_markup;
+        const markup = (typeof raw === 'string' ? JSON.parse(raw) : raw ?? {}) as { inline_keyboard?: { text: string; callback_data: string }[][] };
+        return { method, chat: String(body.chat_id), text: String(body.text), ...(body.disable_notification ? { silent: true } : {}),
+          buttons: (markup.inline_keyboard ?? []).map((row) => row.map((x) => [x.text, x.callback_data])) };
+      });
+      return { sent, rows, prompts: m.modelCalls().slice(models), code: rows.find((r) => r.event === 'schedule_error')?.fields.code, ran: rows.some((r) => r.event === 'schedule_run') };
+    },
+    latches: async (source: string): Promise<string[]> =>
+      (await admin.many<{ key: string }>("SELECT key FROM core.notification_state WHERE source = $1 AND state = 'fired' ORDER BY key", [source])).map((r) => r.key),
+    // Nachricht des gebauten Ablaufs aus seiner eigenen Abfrage und seinem eigenen Knoten; seine Merker fallen danach wieder weg.
+    async shipped(pkg: PackageName, workflow: string, read: string, build: string): Promise<JsonObject> {
+      const nodes = builtNodes(pkg, workflow);
+      const row = await admin.one<JsonObject>(nodeOf(nodes, read).parameters.query!.replace(/^=/, ''));
+      await forget('core.notification_state', 'core.proactive_budget');
+      return runCode(nodes, build, [row ?? assert.fail(`${read}: keine Zeile`)])[0]!;
+    },
+  };
+}
+export type CronBench = ReturnType<typeof cronBench>;

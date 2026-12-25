@@ -14,7 +14,7 @@ import { makeDb } from '../src/db.ts';
 import type { DbConfig } from '../src/db.ts';
 import type { KernUnderTest } from '../src/main.ts';
 import { KernError } from '../src/types.ts';
-import type { Db, HttpClient, JsonObject, Log, LogFields, Queryable } from '../src/types.ts';
+import type { Db, HttpClient, JsonObject, Log, LogFields, ModelReply, ModelRequest, Queryable } from '../src/types.ts';
 
 export const REPO = process.env.KERN_REPO ?? '/repo';
 export const FIXTURE_PACKAGES = join(import.meta.dirname, 'fixtures', 'packages');
@@ -201,6 +201,27 @@ export async function installPackages(admin: Queryable, dir: string): Promise<vo
   });
 }
 
+// Registrier-Zeilen und Einrichtungs-Abschnitte eines Pakets, die sonst der Installer aus seinen Dateien füllt (provisioning/lib/seed_data.sh);
+// die Vorlage hat sie leer. Nach dem Haushalt: Die Abschnitte eines persönlichen Pakets gehören dem Owner.
+export async function seedRegistries(admin: Queryable, pkg: string): Promise<void> {
+  const m = readJson(join(REPO, 'packages', pkg, 'manifest.json')) as Record<string, JsonObject | undefined>;
+  const rows = (block: JsonObject | undefined) => Object.entries(block ?? {}).filter(([k]) => k !== '_comment') as [string, JsonObject][];
+  for (const [domain, a] of rows(m.advisors)) {
+    await admin.many(`INSERT INTO core.advisors (domain, plan_context, review_fn, advisor_agent, plan_step, plan_validate_fn, stages, package)
+      VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8) ON CONFLICT DO NOTHING`,
+    [domain, a.plan_context, a.review_fn, a.advisor_agent, a.plan_step === true, a.plan_validate_fn ?? null, a.stages ? JSON.stringify(a.stages) : null, pkg]);
+  }
+  for (const [name, c] of rows(m.context_scopes)) await admin.many('INSERT INTO core.context_scopes (context_name, scope, write_permission, package) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', [name, c.scope, c.write_permission, pkg]);
+  for (const [name, fn] of rows(m.context_validators)) await admin.many('INSERT INTO core.context_validators (context_name, validate_fn, package) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [name, fn, pkg]);
+  const sections = join(REPO, 'packages', pkg, 'onboarding', 'sections.json');
+  if (!existsSync(sections)) return;
+  const personal = rows(m.context_scopes).some(([, c]) => c.scope === 'per_user');
+  await admin.many(`INSERT INTO ${pkg}.onboarding_state (section_key, ord, label${personal ? ', for_roles, person_id' : ''})
+    SELECT s->>'key', (s->>'ord')::int, t.text${personal ? ", ARRAY(SELECT jsonb_array_elements_text(s->'for_roles')), agent.fn_owner_person_id()" : ''}
+      FROM jsonb_array_elements($1::jsonb) s JOIN core.ui_texts t ON t.lang = 'de' AND t.key = $2 || '.onboarding.' || (s->>'key') ON CONFLICT DO NOTHING`,
+  [readFileSync(sections, 'utf8'), pkg]);
+}
+
 export interface Person { person_id: string; first_name: string; last_name: string; role: 'owner' | 'partner' | 'child'; birth_date: string; telegram_user_id?: number; language?: string }
 export async function writeFamily(admin: Queryable, persons: readonly Person[]): Promise<void> {
   await admin.many(`INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
@@ -220,6 +241,22 @@ export async function household(admin: Queryable): Promise<void> {
   await installPackages(admin, FIXTURE_PACKAGES);
   await admin.many("UPDATE core.config SET value = 'false' WHERE category = 'cards' AND key = 'confirm_picture'");
 }
+
+// Gibt einer Modell-Einstellung eine Kennung, die keine andere hat. Ab Werk zeigen viele auf dasselbe Modell: Läse eine Datei die Einstellung
+// einer anderen, fiele es sonst nicht auf.
+export async function ownModel(admin: Queryable, key: string): Promise<string> {
+  const id = `kern-test-${key}`;
+  await admin.many("INSERT INTO agent.ai_models (model_key, provider, n8n_model_id, selector_index, mode) SELECT $1, 'anthropic', $1, max(selector_index) + 1, 'chat' FROM agent.ai_models", [id]);
+  await admin.many("UPDATE core.config SET value = $1 WHERE category = 'model' AND key = $2", [id, key]);
+  return id;
+}
+
+// Ein Modell, das nur auf den Abbruch antwortet. Kommt keiner, scheitert es mit einem Code, den kein Test für die Zeitgrenze hält.
+export const hang = (req: ModelRequest): Promise<ModelReply> => new Promise((_resolve, reject) => {
+  const stop = (): void => { clearTimeout(awake); reject(req.signal!.reason as Error); };
+  const awake = setTimeout(() => { reject(new KernError('model', 'not_aborted')); }, 5_000);
+  if (req.signal!.aborted) stop(); else req.signal!.addEventListener('abort', stop);
+});
 
 // Text des Katalogs, damit ein Test nie eine Kopie des Wortlauts trägt. packagesDir ist der Ordner, in dem das Paket des Schlüssels liegt.
 export function text(key: string, lang = 'de', packagesDir = join(REPO, 'packages')): string {

@@ -10,7 +10,7 @@ import { toolSchema } from '../src/check_input.ts';
 import { loadRegistry } from '../src/loader.ts';
 import { secretsFor } from '../src/secrets.ts';
 import { KernError } from '../src/types.ts';
-import type { CallContext, CardSummary, Db, HttpClient, JsonObject, LoadedTool, PackageName, PendingWrite, Queryable, Registry, Sender, TelegramOut, ToolSchema } from '../src/types.ts';
+import type { CallContext, CardSummary, Db, HttpClient, JsonObject, LoadedTool, PackageName, PendingWrite, Queryable, ReadContext, Registry, Sender, TelegramOut, ToolSchema } from '../src/types.ts';
 import { makeToolRunner } from '../src/write_tool.ts';
 import { collectLog, freshDb, household, OWNER, REPO } from './helpers.ts';
 import type { LogRow } from './helpers.ts';
@@ -28,19 +28,28 @@ export const renderCard = (summary: CardSummary, pkg: PackageName, lang = 'de') 
   composeCards(summary, cardTexts(pkg, lang), { tier: 'owner_only', maxImages: 4, emoji: drawnEmoji() }).owner!;
 
 // ---- Gebauter Ablauf ----------------------------------------------------------------------------------------------
-interface Node { name: string; type: string; parameters: {
-  query?: string; assignments?: { assignments: { name: string; value: string }[] };
+export interface Node { name: string; type: string; parameters: {
+  query?: string; jsCode?: string; mode?: string; assignments?: { assignments: { name: string; value: string }[] };
   options?: { queryReplacement?: string; maxIterations?: number; maxTokensToSample?: number; effort?: string; systemMessage?: string };
   toolDescription?: string; description?: string; workflowInputs?: { value?: Record<string, string> }; tableName?: string; contextWindowLength?: number } }
+// workflow: ganzer Name oder sein letzter Teil, etwa cron_review.
 export function builtNodes(pkg: PackageName, workflow: string): Node[] {
   const dir = join(PACKAGES, pkg, 'workflows');
-  const files = readdirSync(dir).filter((f) => f.endsWith(`-${workflow}.json`));
+  const files = readdirSync(dir).filter((f) => f.endsWith(`-${workflow}.json`) || f.endsWith(`.${workflow}.json`));
   assert.equal(files.length, 1, `gebauter Ablauf ${workflow}`);
   return (json(join(dir, files[0]!)) as unknown as { nodes: Node[] }).nodes;
 }
-const nodeOf = (nodes: Node[], name: string): Node => nodes.find((n) => n.name === name) ?? assert.fail(`Knoten ${name} fehlt; es gibt: ${nodes.map((n) => n.name).join(', ')}`);
+export const nodeOf = (nodes: Node[], name: string): Node => nodes.find((n) => n.name === name) ?? assert.fail(`Knoten ${name} fehlt; es gibt: ${nodes.map((n) => n.name).join(', ')}`);
 const fieldOf = (nodes: Node[], node: string, field: string): string =>
   nodeOf(nodes, node).parameters.assignments?.assignments.find((a) => a.name === field)?.value ?? assert.fail(`Feld ${field} fehlt in ${node}`);
+
+// Rechnet einen Wert des gebauten Ablaufs. items: Ausgaben der Knoten, die er beim Namen liest; more: weitere Namen darin, etwa $json.
+export type Items = Record<string, JsonObject | JsonObject[]>;
+export function evaluate(value: string, items: Items = {}, more: Record<string, unknown> = {}): unknown {
+  if (!value.startsWith('={{')) return value;
+  const $ = (from: string) => { const all = [items[from] ?? assert.fail(`liest ${from}`)].flat().map((json) => ({ json })); return { item: all[0], first: () => all[0], all: () => all }; };
+  return new Function('$', ...Object.keys(more), `return (${value.slice(3, -2)});`)($, ...Object.values(more));
+}
 
 // Ein Werkzeug-Knoten, wie das Modell ihn sieht. Felder stehen nur in $fromAI(Name, Beschreibung, Typ, Vorgabe); ohne Vorgabe sind sie Pflicht.
 function shippedTool({ name, parameters: p }: Node): ToolSchema {
@@ -58,19 +67,25 @@ function shippedTool({ name, parameters: p }: Node): ToolSchema {
 }
 
 // Rechnet Felder des Ablaufs mit seinen eigenen Ausdrücken. Liest ein Ausdruck eine Abfrage, die noch nicht lief, wird sie geholt und der
-// Ausdruck beginnt von vorn: So laufen genau die Abfragen, die das Feld braucht.
-function shippedFlow(nodes: Node[], start: JsonObject, admin: Queryable): (node: string, field: string) => Promise<unknown> {
-  const rows: Record<string, JsonObject> = { Start: start };
+// Ausdruck beginnt von vorn: So laufen genau die Abfragen, die das Feld braucht. given: Ausgaben, die der Test vorgibt, null = der Knoten lief
+// nicht; $json = Ausgabe des Knotens davor (die Beobachtung aus der Web-Suche).
+type Given = Record<string, JsonObject | null>;
+function shippedFlow(nodes: Node[], start: JsonObject, admin: Queryable, given: Given): (node: string, field: string) => Promise<unknown> {
+  const rows: Given = { ...given, Start: start };
   async function evaluate(code: string): Promise<unknown> {
     for (;;) {
       let missing: string | undefined;
       const $ = (from: string) => {
         const row = rows[from];
-        if (!row) { missing ??= from; throw new Error(`Knoten ${from} lief noch nicht`); }
+        if (row === undefined) missing ??= from;
+        if (!row) throw new Error(`Knoten ${from} lief nicht`);
         return { item: { json: row }, first: () => ({ json: row }) };
       };
-      try { return new Function('$', `return (${code});`)($); } catch (err) { if (!missing) throw err; }
-      rows[missing] = await query(missing);
+      let value: unknown;
+      try { value = new Function('$', '$json', `return (${code});`)($, rows.$json ?? {}); } catch (err) { if (!missing) throw err; }
+      // Auch nach einem Ergebnis: Ein Ausdruck, der den fehlenden Knoten selbst abfängt, rechnete sonst ohne ihn.
+      if (!missing) return value;
+      rows[missing] = await output(missing);
     }
   }
   async function expand(value: string): Promise<unknown> {
@@ -82,12 +97,13 @@ function shippedFlow(nodes: Node[], start: JsonObject, admin: Queryable): (node:
     for (const m of text.matchAll(/\{\{([\s\S]*?)\}\}/g)) { out += text.slice(at, m.index) + String(await evaluate(m[1]!)); at = m.index + m[0].length; }
     return out + text.slice(at);
   }
-  async function query(name: string): Promise<JsonObject> {
-    const { query: sql, options } = nodeOf(nodes, name).parameters;
+  async function output(name: string): Promise<JsonObject> {
+    const { query: sql, options, assignments } = nodeOf(nodes, name).parameters;
+    if (assignments) return Object.fromEntries(await Promise.all(assignments.assignments.map(async (a) => [a.name, await expand(a.value)]))) as JsonObject;
     assert.ok(sql && !name.includes('(atomic)'), `${name} ist keine Abfrage vor der Karte`);
     return await admin.one(sql.replace(/^=/, ''), [await expand(options?.queryReplacement ?? '')]) ?? assert.fail(`${name}: keine Zeile`);
   }
-  return (node, field) => expand(fieldOf(nodes, node, field));
+  return (node, field) => expand(field === 'systemMessage' ? nodeOf(nodes, node).parameters.options!.systemMessage! : fieldOf(nodes, node, field));
 }
 
 // ---- Werkbank -----------------------------------------------------------------------------------------------------
@@ -107,14 +123,18 @@ export interface ToolBench {
   card(name: string, input: JsonObject, who?: Who): Promise<Parked>;
   // Das Ja.
   commit(parked: Parked): Promise<JsonObject>;
-  // Feld eines Knotens im gebauten Ablauf, mit derselben Eingabe gerechnet. Fehlende Felder sind dort ''.
-  shipped(name: string, input: JsonObject, chat?: number): (node: string, field: string) => Promise<unknown>;
+  // Feld eines Knotens im gebauten Ablauf, mit derselben Eingabe gerechnet. Fehlende Felder sind dort ''. given: siehe shippedFlow.
+  shipped(name: string, input: JsonObject, chat?: number, given?: Given): (node: string, field: string) => Promise<unknown>;
   // Karte wie card, dazu verglichen mit der des gebauten Ablaufs: Text und Knöpfe in de, en und ko, und der Satz der Aktion.
-  sameCard(name: string, input: JsonObject, chat?: number): Promise<Parked>;
+  sameCard(name: string, input: JsonObject, who?: Who, given?: Given): Promise<Parked>;
   // Ablehnung vor der Karte, wörtlich wie der Fehler-Knoten node des gebauten Ablaufs.
-  sameRefusal(name: string, input: JsonObject, node: string, chat?: number): Promise<void>;
-  // Der Agent wie der gebaute: Werkzeuge in Reihenfolge samt Texten und Feldern, Kontext, Tore, Kostenname, leere Antwort, Runden, Gedächtnis, Denk-Tiefe.
+  sameRefusal(name: string, input: JsonObject, node: string, who?: Who, given?: Given): Promise<void>;
+  // Der Agent wie der gebaute: Werkzeuge in Reihenfolge samt Texten, Feldern und festen Angaben, Kontext, Tore, Kostenname, leere Antwort, Runden, Gedächtnis,
+  // Modell-Einstellung, Denk-Tiefe.
+  // Seine Anweisung nennt nur Werkzeuge, die er hat.
   sameAgent(): void;
+  // Wechselnder Teil des System-Prompts wie im Agenten-Knoten node des gebauten Ablaufs. given: siehe shippedFlow.
+  sameTail(node: string, ctx: CallContext, given?: Given): Promise<string>;
   // Freigabe-Stufe im gebauten Ablauf.
   shippedTier(name: string): string | undefined;
   drop(): Promise<void>;
@@ -154,8 +174,8 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
     return { ctx, request: outcome.request };
   }
   const built = (name: string): Node[] => builtNodes(pkg, tool(name).workflow);
-  const shipped: ToolBench['shipped'] = (name, input, chat = OWNER) =>
-    shippedFlow(built(name), { ...Object.fromEntries(Object.keys(tool(name).def.fields).map((f) => [f, ''])), ...input, chat_id: String(chat) }, admin);
+  const shipped: ToolBench['shipped'] = (name, input, chat = OWNER, given = {}) =>
+    shippedFlow(built(name), { ...Object.fromEntries(Object.keys(tool(name).def.fields).map((f) => [f, ''])), ...input, chat_id: String(chat) }, admin, given);
 
   return {
     db, admin, registry, alerts, sent, log: rows, tool, context, result, card, shipped, drop,
@@ -164,31 +184,63 @@ export async function toolBench(pkg: PackageName, agent: string, o: { secrets?: 
       const { def, tools } = registry.agents.get(agent) ?? assert.fail(`${agent} nicht geladen: ${JSON.stringify(registry.problems)}`);
       const nodes = builtNodes(pkg, `agent.${agent}`);
       const one = (type: string) => nodes.find((n) => n.type.endsWith(type))?.parameters ?? assert.fail(`${type} fehlt`);
-      const own = tools.map((t) => ('tool' in t ? toolSchema(t.binding.as ?? `tool_${t.tool.name}`, t.tool, t.binding, false) : assert.fail(`Agent ${t.agent} als Werkzeug`)));
-      assert.deepEqual(own, nodes.filter((n) => /\.(postgresTool|toolWorkflow)$/.test(n.type)).map(shippedTool));
+      const bound = (chatId: string) => tools.map((t) => {
+        assert.ok('tool' in t, 'Agent als Werkzeug');
+        return { ...t, fixed: typeof t.binding.fixed === 'function' ? t.binding.fixed({ chatId } as ReadContext) : t.binding.fixed ?? {} };
+      });
+      const own = bound(String(OWNER)).map((t) => toolSchema(t.binding.as ?? `tool_${t.tool.name}`, t.tool, { ...t.binding, fixed: t.fixed }, false));
+      const theirs = nodes.filter((n) => /\.(postgresTool|toolWorkflow)$/.test(n.type));
+      assert.deepEqual(own, theirs.map(shippedTool));
+      // Feste Angaben, auch in den Chats der Tests. chat_id, service und scope ersetzt im Kern der Lauf oder das Werkzeug selbst; '' versteckt
+      // ein Feld, das der gebaute Agent gar nicht nennt.
+      for (const chatId of [String(OWNER), 'test_e2e_1', 'test_cc01']) {
+        assert.deepEqual(bound(chatId).map((t) => Object.fromEntries(Object.entries(t.fixed).filter(([, v]) => v !== ''))),
+          theirs.map((n) => Object.fromEntries(Object.entries(n.parameters.workflowInputs?.value ?? {}).filter(([k, v]) => !['chat_id', 'service', 'scope'].includes(k) && !v.includes('$fromAI('))
+            .map(([k, v]) => [k, evaluate(v, { [`Start agent.${agent}`]: { chat_id: chatId } })]))), `feste Angaben in ${chatId}`);
+      }
       const context = nodeOf(nodes, 'Load Agent Context').parameters.workflowInputs!.value!;
       assert.deepEqual({ agent_name: def.context.agentName, include_manifest: String(def.context.manifest), ...(def.context.audience ? { audience: def.context.audience } : {}) }, context);
       const gate = (name: string): boolean => nodes.some((n) => n.name === name);
       assert.deepEqual(def.gates, { packageActive: gate('Package active gate'), coreOnboarding: gate('Core onboarding gate') });
       assert.equal(def.usageName, /<<la-wf:(.+?)>>/.exec(one('.agent').options!.systemMessage!)?.[1]);
       const call = nodeOf(builtNodes('core', 'agent.orchestrator.main_route'), `Call 'agent.${agent}'`);
-      assert.equal(String(def.emptyOk === true), call.parameters.workflowInputs!.value!.empty_ok, 'emptyOk');
+      // Agenten des Kerns ruft er ohne Vermittler, also ohne diese Angabe.
+      assert.equal(String(def.emptyOk === true), call.parameters.workflowInputs!.value!.empty_ok ?? 'false', 'emptyOk');
       const model = one('.lmChatAnthropic').options!;
+      const keys = [...JSON.stringify(nodes.filter((n) => n.type.endsWith('.modelSelector'))).matchAll(/\.json\.model\.(\w+)/g)].map((x) => x[1]);
+      assert.deepEqual([...new Set(keys)], [def.model.configKey], 'Modell-Einstellung');
       const memory = one('.memoryPostgresChat');
       assert.deepEqual([def.maxIterations, def.model.maxTokens, def.model.effort, `agent.${def.memory?.name}_chat_memory`, def.memory?.turns],
         [one('.agent').options!.maxIterations, model.maxTokensToSample, model.effort, memory.tableName, memory.contextWindowLength]);
+      const contexts = join(PACKAGES, pkg, 'contexts');
+      const file = readdirSync(contexts).find((f) => [`${agent}_instructions.md`, `${agent}_agent_instructions.md`].includes(f)) ?? assert.fail('Anweisung fehlt');
+      const named = [...readFileSync(join(contexts, file), 'utf8').matchAll(/`(tool_\w+|postgres_select|load_context|web_search|expert_panel|read_plan|read_job_matches)`/g)].map((m) => m[1]!);
+      assert.ok(named.length > 0, file);
+      assert.deepEqual(named.filter((n) => !own.some((t) => t.name === n)), [], file);
+    },
+    async sameTail(node, ctx, given) {
+      const nodes = builtNodes(pkg, `agent.${agent}`);
+      const start = { chat_id: ctx.chatId, task: ctx.task };
+      const rows: Given = { [`Start agent.${agent}`]: start, 'Load Agent Context': { system_prompt: 'BASE' }, ...given };
+      const system_prompt = await shippedFlow(nodes, start, admin, rows)('Build Agent Input', 'system_prompt') as string;
+      const want = await shippedFlow(nodes, start, admin, { $json: { system_prompt } })(node, 'systemMessage');
+      const { def } = registry.agents.get(agent)!;
+      const tail = await def.promptTail!(ctx);
+      assert.equal(`<<la-wf:${def.usageName}>>\nBASE${tail ? `\n\n${tail}` : ''}`, want);
+      return tail;
     },
     commit: async ({ request, ctx }) => await runner.commit(request, ctx) as JsonObject,
-    async sameCard(name, input, chat) {
-      const parked = await card(name, input, chat);
-      const want = await shipped(name, input, chat)('Build Approval Summary', 'summary') as CardSummary;
+    async sameCard(name, input, who, given) {
+      const parked = await card(name, input, who);
+      const want = await shipped(name, input, Number(parked.ctx.chatId), given)('Build Approval Summary', 'summary') as CardSummary;
       for (const lang of Object.keys(LOCALES)) assert.deepEqual(plain(renderCard(parked.request.summary, pkg, lang)), plain(renderCard(want, pkg, lang)), `${name} (${lang})`);
       const { def } = tool(name);
       assert.ok('action' in def && fieldOf(built(name), 'Return cancelled', 'message').includes(`The same confirmation card for ${def.action} was already`), `${name}: Satz der Aktion`);
       return parked;
     },
-    async sameRefusal(name, input, node, chat) {
-      assert.deepEqual(await result(name, input, chat), { ok: false, error: await shipped(name, input, chat)(node, 'error') }, name);
+    async sameRefusal(name, input, node, who = OWNER, given) {
+      const chat = typeof who === 'number' ? who : Number(who.chatId);
+      assert.deepEqual(await result(name, input, who), { ok: false, error: await shipped(name, input, chat, given)(node, 'error') }, name);
     },
   };
 }

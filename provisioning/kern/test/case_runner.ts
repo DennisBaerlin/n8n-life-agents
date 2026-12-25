@@ -8,7 +8,7 @@ import { basename, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import type { KernUnderTest } from '../src/main.ts';
 import type { Db, Json, JsonObject, Queryable } from '../src/types.ts';
-import { REPO, installPackages, lastCard, runSql, sleep, tap, writeFamily } from './helpers.ts';
+import { REPO, installPackages, lastCard, runSql, seedRegistries, sleep, tap, writeFamily } from './helpers.ts';
 import type { Mocks, Person } from './helpers.ts';
 
 // ---- Fälle und Szenarien ------------------------------------------------------------------------------------------
@@ -198,6 +198,7 @@ export async function caseHousehold(db: Db, admin: Queryable, packagesDir: strin
   if (packagesDir !== join(REPO, 'packages')) await installPackages(admin, packagesDir);
   await writeFamily(admin, PERSONS);
   await runSql(db, readFileSync(join(REPO, 'tests/fixtures/util_seed_test_fixtures.sql'), 'utf8'));
+  for (const pkg of ['finance', 'career', 'estate']) await seedRegistries(admin, pkg);
   await admin.many("UPDATE core.config SET value = 'false' WHERE category = 'cards' AND key = 'confirm_picture'");
 }
 

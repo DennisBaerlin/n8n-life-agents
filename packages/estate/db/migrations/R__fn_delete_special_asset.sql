@@ -46,6 +46,7 @@ BEGIN
     UPDATE estate.case_tasks SET status = 'not_applicable'
      WHERE subject_ref = 'asset:' || v_resolve.id AND status = 'open';
     GET DIAGNOSTICS v_closed = ROW_COUNT;
+    PERFORM estate.fn_sync_open_cases(v_resolve.candidates->0->>'owner_person_id');   -- offene Faelle ziehen nach
 
     RETURN jsonb_build_object('ok', true, 'action', 'deleted', 'special_asset_id', v_resolve.id, 'tasks_closed', v_closed);
 END;

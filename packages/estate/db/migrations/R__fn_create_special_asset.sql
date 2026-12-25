@@ -48,6 +48,7 @@ BEGIN
     VALUES (NULLIF(trim(COALESCE(p->>'owner_person_id', '')), ''), v_type, v_desc,
             NULLIF(trim(COALESCE(p->>'notes', '')), ''))
     RETURNING id INTO v_id;
+    PERFORM estate.fn_sync_open_cases(p->>'owner_person_id');   -- offene Faelle ziehen nach
 
     RETURN jsonb_build_object('ok', true, 'special_asset_id', v_id);
 END;

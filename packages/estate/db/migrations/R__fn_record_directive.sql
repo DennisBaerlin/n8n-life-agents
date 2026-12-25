@@ -99,6 +99,7 @@ BEGIN
         authorized_person = COALESCE(EXCLUDED.authorized_person, estate.directives.authorized_person),
         notes             = COALESCE(EXCLUDED.notes, estate.directives.notes)
     RETURNING id INTO v_id;
+    PERFORM estate.fn_sync_open_cases(v_person);   -- offene Faelle ziehen nach
 
     RETURN jsonb_build_object('ok', true, 'directive_id', v_id,
                               'created', (v_existing IS NULL), 'doc_status', v_status);

@@ -40,6 +40,7 @@ BEGIN
         address      = COALESCE(NULLIF(trim(COALESCE(p->>'address', '')), ''), address),
         notes        = COALESCE(NULLIF(trim(COALESCE(p->>'notes', '')), ''), notes)
     WHERE id = v_id;
+    PERFORM estate.fn_sync_open_cases((SELECT c.owner_person_id FROM estate.contacts c WHERE c.id = v_id));   -- offene Faelle ziehen nach
 
     RETURN jsonb_build_object('ok', true, 'contact_id', v_id);
 END;

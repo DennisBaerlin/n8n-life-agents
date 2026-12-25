@@ -36,6 +36,7 @@ BEGIN
     END IF;
 
     DELETE FROM estate.contacts WHERE id = v_resolve.id;
+    PERFORM estate.fn_sync_open_cases(v_resolve.candidates->0->>'owner_person_id');   -- offene Faelle ziehen nach
 
     RETURN jsonb_build_object('ok', true, 'action', 'deleted', 'contact_id', v_resolve.id);
 END;

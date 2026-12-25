@@ -316,6 +316,7 @@ BEGIN
   ('finance_rw', 'finance.fn_skip_interest_occurrence'),
   ('finance_rw', 'finance.fn_stated_or_offered'),
   ('finance_rw', 'finance.fn_statement_prepare'),
+  ('finance_rw', 'finance.fn_tax_objection_claim'),
   ('finance_rw', 'finance.fn_ui_value_origin'),
   ('finance_rw', 'finance.fn_unit_price_from_total'),
   ('finance_rw', 'finance.fn_upsert_fx_rates'),

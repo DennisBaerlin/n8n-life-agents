@@ -26,6 +26,8 @@
 --         solchen Buchung und die Buchung zu genau einer dieser Zeilen), sonst offen. Schlaegt Stufe B.
 --     A = Schluessel: SEPA-Mandat (Glaeubiger-ID|Mandatsreferenz) oder Gegen-IBAN eines Glieds der Vorgaenger-Kette,
 --         bzw. Gegen-IBAN = Kontonummer des Transfer-Gegenkontos; Betrag 50-150 % des Solls; Faelligkeit +-10 Tage.
+--         Steuerzahlungen (fn_is_tax_payment) teilen sich ein Mandat: weicht der Betrag ab und passt die Zeile centgenau zu einer
+--         anderen Steuerzahlung oder einer Handbuchung, zaehlt der Schluessel nur wie Stufe B (Nachzahlung ist keine Vorauszahlung).
 --     B = Betrag + Datum: Zeile 5 Tage vor bis 10 Tage nach der Faelligkeit; Betrag exakt (+-0,005) oder, wenn ein
 --         Namens-Token des Dauerauftrags (>= 4 Zeichen) im Zeilentext steht, +-5 % (mind. 2,00). Verspaetete Abbuchung: 11-14 Tage
 --         nur mit exaktem Betrag und Namens-Token, nur Rhythmus month/year ohne feste Monatstage (kuerzere Rhythmen schloessen sonst ein altes Vorkommen).
@@ -43,11 +45,12 @@
 --     E = wie A fuer eine Einnahme mit Gegen-IBAN als Schluessel, deren Termin mehr als 5 Tage nach period_end liegt
 --         (Gehalt zum Monatsletzten kommt am 23., der Auszug endet am 23.). Nachrangig nach Handbuchung und C.
 --         E und C mit Termin nach period_end zaehlen ab dem echten Buchungstag (booking_date), nicht ab dem Schnitt.
+--     V = erwartete Steuererstattung: laeuft nicht durch A-E, sondern danach durch fn_statement_tax_refund.
 --     S = Sammelzahlung: nach der Zuordnung teilt fn_statement_combined eine Zeile auf mehrere erwartete Zahlungen
 --         desselben Absenders auf (Gehalt plus Sonderzahlung, Miete plus Stellplatz); eine Zeile hat dann mehrere Treffer.
 --   Korrekturen des Nutzers ("Anpassen") laufen danach: fn_statement_match_corrected.
 --   Zuordnung gierig in fester Ordnung (Stufe -> |Betragsabweichung| -> |Tage| -> Zeile -> Kandidat): jede Zeile und
---   jeder Kandidat hoechstens einmal, erst danach Stufe F (Name und Termin, fn_statement_named) und Stufe S (Muster YNAB/Actual: gleiche Betraege am selben Tag werden so stabil verteilt).
+--   jeder Kandidat hoechstens einmal, erst danach V, Stufe F (Name und Termin, fn_statement_named) und Stufe S (Muster YNAB/Actual: gleiche Betraege am selben Tag werden so stabil verteilt).
 --   Bank-Export-Datei: Zeilen mit kind (fn_bank_export_normalize) treffen nur passende Kandidaten: buy nur einen
 --   Sparplan bzw. gebuchten Kauf derselben Position (ISIN, Krypto per Symbol), cash/fee nie einen Sparplan oder Kauf,
 --   interest den Zins ohne Textsuche und Betrags-Toleranz (sonst Stufe I), sell/dividend/reward/tax/corporate/unknown nichts (die Prepare behandelt sie selbst).
@@ -64,7 +67,8 @@
 --         Verrechnungskonto (settlement_account_id) dieses Kontos. kind interest_line | legacy_return (Datei mit
 --         gedrucktem Endstand) trifft nie etwas: die Prepare bucht sie als je eine Summe.
 --   Lernen: ein Treffer eines Nicht-Transfer-Dauerauftrags schlaegt die Schluessel der Zeile vor, die die Kette noch
---   nicht hat (learn_mandate / learn_iban; gespeichert erst beim Buchen).
+--   nicht hat (learn_mandate / learn_iban; gespeichert erst beim Buchen). Eine einmalige Steuerzahlung lernt kein Mandat: es ist
+--   global eindeutig und gehoerte sonst nie der Vorauszahlung.
 --   RUECKGABE: {matched:[{line_idx, stage, kind (recurring|interest|interest_income|booked|transfer), recurring_payment_id, due_date,
 --   interest_period_end, transaction_id, group_id ('g:'-Treffer), other_account_id (Stufe T), tx_date, line_date, amount,
 --   expected, name, side, learn_mandate, learn_iban, label (nur Stufe T: Anzeigename des Gegenkontos), interest_deviation
@@ -104,7 +108,7 @@ BEGIN
         FROM finance.fn_recurring_due_open(p_cut - 10, p_period_end + 10) o
         JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
         LEFT JOIN finance.savings_plans sp ON sp.recurring_payment_id = finance.fn_recurring_lineage_head(r.id)
-        WHERE r.account_id = p_account_id
+        WHERE (r.account_id = p_account_id AND NOT finance.fn_tax_refund_expected(r.id))
            OR (r.target_account_id = p_account_id
                AND (SELECT a.currency FROM finance.accounts a WHERE a.id = r.account_id) = v_ccy)
     ),
@@ -123,7 +127,7 @@ BEGIN
           ON (l.d - c.vd) BETWEEN -5 AND 10
         WHERE l.amt > 0 AND (l.kind = 'interest' OR (l.kind IS NULL AND l.txt LIKE '%zins%'))
     ),
-    pairs AS (
+    found AS (
         -- Stufe 0: schon gebuchte Dauerauftrags-/Zinsbuchung dieses Kontos
         SELECT l.idx, '0'::text AS stage, 'booked' AS kind, 't:' || t.id AS ckey, t.recurring_payment_id AS rp_id,
                t.recurring_due_date AS due, t.interest_period_end AS ipe, t.id AS tx_id, l.d, l.amt, t.amount AS expected,
@@ -158,7 +162,8 @@ BEGIN
                o.name, o.side, abs(l.d - o.due),
                CASE WHEN o.target_account_id IS NULL AND l.mkey IS NOT NULL AND NOT EXISTS (
                         SELECT 1 FROM finance.recurring_payment_keys k
-                        WHERE k.key_type = 'sepa_mandate' AND k.key_value = l.mkey) THEN l.mkey END,
+                        WHERE k.key_type = 'sepa_mandate' AND k.key_value = l.mkey)
+                    AND NOT (finance.fn_recurring_is_single(o.rp_id) AND finance.fn_is_tax_payment(o.rp_id)) THEN l.mkey END,
                CASE WHEN o.target_account_id IS NULL AND l.iban IS NOT NULL AND NOT EXISTS (
                         SELECT 1 FROM finance.recurring_payment_keys k
                         WHERE k.key_type = 'counterparty_iban' AND k.key_value = l.iban
@@ -273,28 +278,43 @@ BEGIN
                       AND a.id = (SELECT s.settlement_account_id FROM finance.accounts s WHERE s.id = p_account_id)))
         WHERE l.amt <> 0 AND (l.kind IS NULL OR l.kind = 'cash')
     ),
+    hand AS (
+        -- von Hand gebuchte Einzelbuchungen je Zeile. Nur bis period_end: eine spaeter datierte ist eher eine noch nicht abgebuchte
+        -- Zahlung, und apply verschoebe ihr Datum unwiderruflich.
+        SELECT l.idx, l.d, l.amt, t.id AS tx_id, t.transaction_date AS tx_date, t.description AS name
+        FROM lines l
+        JOIN finance.transactions t ON t.account_id = p_account_id
+             AND t.recurring_payment_id IS NULL AND t.interest_period_end IS NULL AND t.holding_id IS NULL
+             AND t.group_id IS NULL AND t.bank_statement_id IS NULL
+             -- Allowlist von fn_book_transaction; eine dort neue Kategorie faellt hier sicher heraus (bleibt offen)
+             AND t.category::text IN ('other', 'fee', 'interest')
+             AND t.transaction_date > p_cut AND t.transaction_date <= p_period_end
+             AND t.amount = l.amt AND abs(l.d - t.transaction_date) <= 5
+        WHERE l.kind IS NULL OR l.kind IN ('cash', 'fee', 'interest')
+    ),
+    pairs AS (
+        -- gemeinsames Mandat der Steuerzahlungen: herabstufen statt streichen, damit der Schluessel noch zaehlt, wenn eine andere
+        -- Zeile die genauere Zahlung nimmt
+        SELECT f.idx, CASE WHEN f.stage = 'A' AND abs(f.amt - f.expected) > 0.005 AND finance.fn_is_tax_payment(f.rp_id)
+                                AND (EXISTS (SELECT 1 FROM hand h WHERE h.idx = f.idx)
+                                     OR EXISTS (SELECT 1 FROM found g WHERE g.idx = f.idx AND g.rp_id <> f.rp_id AND g.stage IN ('A', 'B')
+                                                  AND abs(g.amt - g.expected) <= 0.005 AND finance.fn_is_tax_payment(g.rp_id)))
+                           THEN 'B' ELSE f.stage END AS stage,
+               f.kind, f.ckey, f.rp_id, f.due, f.ipe, f.tx_id, f.d, f.amt, f.expected, f.name, f.side, f.ddiff, f.learn_mandate,
+               f.learn_iban, f.tx_date, f.group_id, f.other_id
+        FROM found f
+    ),
     manual AS (
         -- Stufe 0 (Handbuchung): Zeilen mit starkem Treffer (schon gebucht, Schluessel, eigenes Konto) gehoeren dorthin und
         -- zaehlen fuer die Eindeutigkeit nicht mit; Stufe B (nur Betrag + Datum) schon, die Handbuchung gewinnt dann, weil
         -- der Nutzer die Zahlung selbst gebucht hat. Gleiche Betraege mehrfach bleiben offen (sonst still die falsche Zeile).
-        -- Nur bis period_end: eine spaeter datierte Handbuchung ist eher eine noch nicht abgebuchte Zahlung, und apply
-        -- verschoebe ihr Datum unwiderruflich.
         SELECT h.idx, '0'::text AS stage, 'booked' AS kind, 't:' || h.tx_id AS ckey, NULL::int AS rp_id, NULL::date AS due,
                NULL::date AS ipe, h.tx_id, h.d, h.amt, h.amt AS expected, h.name, NULL::text AS side,
                abs(h.d - h.tx_date) AS ddiff, NULL::text AS learn_mandate, NULL::text AS learn_iban, h.tx_date,
                NULL::uuid AS group_id, NULL::int AS other_id
-        FROM (SELECT l.idx, l.d, l.amt, t.id AS tx_id, t.transaction_date AS tx_date, t.description AS name,
-                     count(*) OVER (PARTITION BY l.idx) AS per_line, count(*) OVER (PARTITION BY t.id) AS per_tx
-              FROM lines l
-              JOIN finance.transactions t ON t.account_id = p_account_id
-                   AND t.recurring_payment_id IS NULL AND t.interest_period_end IS NULL AND t.holding_id IS NULL
-                   AND t.group_id IS NULL AND t.bank_statement_id IS NULL
-                   -- Allowlist von fn_book_transaction; eine dort neue Kategorie faellt hier sicher heraus (bleibt offen)
-                   AND t.category::text IN ('other', 'fee', 'interest')
-                   AND t.transaction_date > p_cut AND t.transaction_date <= p_period_end
-                   AND t.amount = l.amt AND abs(l.d - t.transaction_date) <= 5
-              WHERE (l.kind IS NULL OR l.kind IN ('cash', 'fee', 'interest'))
-                AND NOT EXISTS (SELECT 1 FROM pairs p WHERE p.idx = l.idx AND p.stage IN ('0', 'A', 'T'))) h
+        FROM (SELECT x.*, count(*) OVER (PARTITION BY x.idx) AS per_line, count(*) OVER (PARTITION BY x.tx_id) AS per_tx
+              FROM hand x
+              WHERE NOT EXISTS (SELECT 1 FROM pairs p WHERE p.idx = x.idx AND p.stage IN ('0', 'A', 'T'))) h
         WHERE h.per_line = 1 AND h.per_tx = 1
     )
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -322,6 +342,7 @@ BEGIN
         v_used_cands := v_used_cands || (v_pair->>'ckey');
         v_matched := v_matched || (v_pair - 'ckey');
     END LOOP;
+    v_matched := finance.fn_statement_tax_refund(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     v_matched := finance.fn_statement_named(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     v_matched := finance.fn_statement_combined(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     RETURN finance.fn_statement_match_result(p_cut, p_lines, v_matched);

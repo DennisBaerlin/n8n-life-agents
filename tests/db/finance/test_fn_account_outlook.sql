@@ -491,4 +491,22 @@ BEGIN
   RAISE NOTICE 'PASS advisor: erster Fehltag = tiefster Tag -> Fassung mit einem Datum';
 END $$;
 
+-- Bereits Gebuchtes ist nicht mehr geplant: Auszug bis vor 10 Tagen, danach 700 per Hand gebucht, 700 noch offen
+DO $$
+DECLARE t DATE := core.fn_today(); v_acct INT; v JSONB;
+BEGIN
+  v_acct := (finance.fn_create_account(jsonb_build_object('name', '__t_ol_gebucht__', 'account_type', 'cash', 'currency', 'EUR',
+              'opening_balance', 3000, 'opening_balance_date', (t - 60)::text))->>'account_id')::int;
+  UPDATE finance.accounts SET last_reconciled_at = t - 10, last_reconciled_balance = 3000 WHERE id = v_acct;
+  INSERT INTO finance.transactions (account_id, category, amount, transaction_date)
+  VALUES (v_acct, 'other', -700, t - 5), (v_acct, 'other', 40, t - 4);
+  v := finance.fn_create_recurring_payment(jsonb_build_object('name', '__t_ol_offen__', 'account_id', v_acct, 'direction', 'expense', 'amount', 700,
+            'schedule_unit', 'week', 'schedule_interval', 6, 'first_payment_date', (t + 5)::text));
+  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP offen: %', v; END IF;
+  v := finance.fn_account_outlook(v_acct);
+  IF (v->>'planned_out')::numeric IS DISTINCT FROM -700 OR (v->>'planned_in')::numeric IS DISTINCT FROM 0
+     OR (v->>'booked_out')::numeric IS DISTINCT FROM -700 OR (v->>'booked_in')::numeric IS DISTINCT FROM 40 THEN
+    RAISE EXCEPTION 'FAIL [geplant ohne Gebuchtes]: %', v; END IF;
+  RAISE NOTICE 'PASS [geplant ohne Gebuchtes]';
+END $$;
 ROLLBACK;

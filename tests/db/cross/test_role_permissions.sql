@@ -1107,6 +1107,8 @@ BEGIN
     INSERT INTO finance.transactions (account_id, amount, transaction_date, category)
     VALUES (v_cnt, 1000, DATE '2026-01-01', 'other');
     PERFORM finance.fn_interest_due_open(DATE '2027-06-30');
+    PERFORM finance.fn_interest_to_ask(DATE '2027-06-30');
+    PERFORM finance.fn_reconciled_reason(v_cnt, DATE '2027-01-01');
     PERFORM finance.fn_interest_amount_due(v_cnt, DATE '2027-01-01');
     PERFORM finance.fn_book_interest_occurrence(jsonb_build_object('account_id', v_cnt, 'value_date', '2027-01-01', 'period_end', '2027-01-01'));
     RESET ROLE;
@@ -1114,7 +1116,7 @@ BEGIN
     RESET ROLE;
     RAISE EXCEPTION 'FAIL [finance_rw -> Zins-Scheduler-fns]: %', SQLERRM;
   END;
-  RAISE NOTICE 'PASS [finance_rw -> fn_interest_due_open/_amount_due/_book_interest_occurrence aufrufbar]';
+  RAISE NOTICE 'PASS [finance_rw -> fn_interest_due_open/_to_ask/_amount_due/_book_interest_occurrence, fn_reconciled_reason aufrufbar]';
 
   -- (4c3) tool_create_savings_plan laeuft unter finance_rw: Begünstigter = Depot-Inhaber, der Name fuer die Karte
   --       kommt ueber das Core-Fenster core.fn_household_persons() (kein Direkt-Read auf agent.persons);

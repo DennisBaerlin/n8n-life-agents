@@ -454,6 +454,12 @@ test('Sparplan-Ausfuehrung: Kosten und Abweichung aus dem Probelauf, auch bei Za
   assert.match(card(5.01), /Mehr als 5 %/);
 });
 
+test('Zins buchen: ein schon abgeglichenes Vorkommen verdeckt das naechste nicht', () => {
+  const wf = JSON.parse(fs.readFileSync(path.join(FIN, fs.readdirSync(FIN).find((f) => f.endsWith('-agent.finance.tool_book_interest.json'))), 'utf8'));
+  const query = wf.nodes.find((n) => n.name === 'Find occurrence').parameters.query;
+  assert.match(query, /fn_reconciled_reason\(o\.account_id, o\.value_date\) IS NULL ORDER BY o\.period_end LIMIT 1/);
+});
+
 test('Sparziel: „Einzahlungen stoppen“ steht nur auf der Karte, wenn die Datenbank es auch tut', () => {
   const card = (stop_funders) => toolCard('tool_set_savings_goal', { goal_name: 'Rad', stop_funders, notes: 'x' }, {}, {}, { 'Resolve Goal': {}, 'Resolve Reserve': {}, 'Resolve Funding': {} });
   const stop = texts('de')['finance.label.stop_funding'];

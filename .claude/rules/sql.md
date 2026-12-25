@@ -4,7 +4,7 @@ paths:
   - "tests/db/**/*.sql"
 ---
 
-# DB-Gesetze (lädt beim Öffnen einer `.sql`-Datei unter `packages/*/db/` oder `tests/db/`)
+# DB-Gesetze
 
 Mechanik (Phasen-Tabelle, Rollen-Kette, Apply-Treiber) → `docs/reference/packages.md` *Migrations-Modell*; fn-Verträge → `docs/fn_catalog.md` (generiert).
 
@@ -12,12 +12,12 @@ Mechanik (Phasen-Tabelle, Rollen-Kette, Apply-Treiber) → `docs/reference/packa
 
 Jedes Paket: `packages/<pkg>/db/*.sql` (Baseline-Inits, bei jedem Apply, idempotent) → `packages/<pkg>/db/migrations/V{NNN}__*.sql` (einmalig) → `packages/<pkg>/db/migrations/R__*.sql` (bei Inhalts-Änderung, Checksum) → `packages/core/db/util/util_*.sql` (Grants, zuletzt). Ledger `core.schema_version`.
 
-- **Wann was:** idempotent ausdrückbar (`IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, inline-Baseline-fn) → Init; einmalig/nicht-idempotent (Backfill, destruktiver ALTER/DROP, RENAME, ENUM-Wert-Drop) → versioned; per `CREATE OR REPLACE`/`DROP+CREATE` neu-setzbar (View/Function) → repeatable. Faustregel: läuft die SQL zweimal und tut Falsches → versioned.
-- **`V__`:** `V{NNN}__kurz.sql`, `NNN` null-gepaddet, monoton je Paket. Kein `BEGIN`/`COMMIT` (Treiber wrapt). Ruft keine Tool-fn (die laufen erst als R__). Angewandte V nie editieren (Checksum-Guard wirft) → neue `V{NNN+1}`. `squawk`-Hook prüft jede V (unsafe NOT NULL, CONCURRENTLY, verirrtes BEGIN).
+- **Wann was:** idempotent ausdrückbar (`IF NOT EXISTS`, `ADD COLUMN IF NOT EXISTS`, inline-Baseline-fn) → Init; einmalig/nicht-idempotent (Backfill, destruktiver ALTER/DROP, RENAME, ENUM-Wert-Drop) → versioned; per `CREATE OR REPLACE`/`DROP+CREATE` neu-setzbar (View/Function) → repeatable. Läuft die SQL zweimal und tut Falsches → versioned.
+- **`V__`:** `V{NNN}__kurz.sql`, `NNN` null-gepaddet, monoton je Paket. Kein `BEGIN`/`COMMIT` (Treiber wrapt). Ruft keine Tool-fn (die laufen erst als R__). Angewandte V nie editieren (Checksum-Guard wirft) → neue `V{NNN+1}`. `squawk`-Hook prüft jede V.
 - **Baseline:** die V-Dateien bis `LA_SCHEMA_BASELINE` (`provisioning/lib/apply_schema.sh`) sind gelöscht, ihr Endstand steht in den Inits; ältere Installationen hält `schema_baseline_guard` an. Bei uns anders als Djangos Zwei-Release-Squash: eine Bestands-Installation, Pflicht-Zwischenstand `LA_SCHEMA_BASELINE_RELEASE`. Ein späterer Schnitt braucht wieder den Dump-Vergleich frisch gegen migriert.
 - **`R__`:** eine Repeatable pro Objekt: `R__fn_<name>.sql` je Tool-Function (Hilfs-fns derselben Familie dürfen mit in die Datei); interdependente View-Familie = eine Sammeldatei `R__<pkg>_views.sql` (`DROP … CASCADE` + `CREATE`; ein Split verlöre abhängige Views still), unabhängige Einzel-View = `R__v_<name>.sql`. Kein `BEGIN/COMMIT`.
 - **R__-Reihenfolge ist alphabetisch:** ruft eine fn eine alphabetisch spätere R__-fn, muss sie `LANGUAGE plpgsql` sein (late-bound); `LANGUAGE sql` prüft den Body beim CREATE → „function … does not exist“ beim frischen Apply.
-- **Jede neue/geänderte fn ⟹ `scripts/gen_fn_catalog.ps1` + `docs/fn_catalog.md` mit-committen** (Drift = Commit-Gate, prek-Hook); der fn-Header-Kommentar IST der Katalog-Eintrag. Neue fn = `R__fn_<neu>.sql` im besitzenden Paket + `tests/db/<pkg>/test_fn_<neu>.sql` zuerst (TDD Red). Inner Loop: `db_apply.ps1 -File …` (ungated); mehrere Dateien kommagetrennt als ein Argument (space-separiert läuft nur die erste), Verzeichnis oder Glob erlaubt.
+- **Jede neue/geänderte fn ⟹ `scripts/gen_fn_catalog.ps1` + `docs/fn_catalog.md` mit-committen**; der fn-Header-Kommentar IST der Katalog-Eintrag. Neue fn = `R__fn_<neu>.sql` im besitzenden Paket + `tests/db/<pkg>/test_fn_<neu>.sql` zuerst. Inner Loop: `db_apply.ps1 -File …` (ungated); mehrere Dateien kommagetrennt als ein Argument (space-separiert läuft nur die erste).
 - **Inline-Baseline-Helfer** (`fn_to_eur`, `fn_monthly_equivalent`, `fn_days_per_month`, `fn_validate_household_facts`) sind Trigger-/GENERATED-gekoppelt und bleiben bewusst im Init, nicht als R__.
 
 ## Schema-Änderungs-Regeln
@@ -30,7 +30,7 @@ Jedes Paket: `packages/<pkg>/db/*.sql` (Baseline-Inits, bei jedem Apply, idempot
 
 ## Integritäts-Konventionen
 
-- **`ON DELETE`:** Ledger-FKs `RESTRICT` (keine verwaisten Buchungen), Config/Children `CASCADE`, Sonderfälle `savings_goal_reserve_entries.source_tx_id` und `real_estate.sale_tx_id` `SET NULL` (Provenienz-Links; die Void-fn wertet sie vor dem Löschen aus), `reconciliations.reconciliation_tx_id` `RESTRICT` (schützt die Korrekturbuchung eines Abgleichs; wer sie löscht, löscht erst die Zeile). Sonst zeigt kein FK auf `finance.transactions`.
+- **`ON DELETE`:** Ledger-FKs `RESTRICT` (keine verwaisten Buchungen), Config/Children `CASCADE`, Sonderfälle `savings_goal_reserve_entries.source_tx_id` und `real_estate.sale_tx_id` `SET NULL` (Provenienz-Links; die Void-fn wertet sie vor dem Löschen aus), `reconciliations.reconciliation_tx_id` `RESTRICT` (schützt die Korrekturbuchung eines Abgleichs; wer sie löscht, löscht erst die Zeile).
 - **Keine ableitbaren Spalten.** Ein Wert, der sich aus anderen gespeicherten Fakten (+ heute/Config) ergibt, wird nicht gespeichert, sondern GENERATED, VIEW oder `fn_*` (render-at-fetch). Prüffrage je neuer Spalte/Fakt: „Wird er falsch, wenn sich ein anderer Fakt ändert?" → dann ableiten. Ausnahmen nur (a) Ledger-Aggregate mit Recompute-Trigger (balance/shares/avg), (b) FK-Read-Model (`agent.persons`), (c) Provenienz/Audit/Snapshot mit Stempel; die Ausnahme steht im Spaltenkommentar. Spiegelbild für Write-fns: Pflicht-Input nur, was nicht ableitbar ist (sonst Default/Ableitung in der fn); Slugs/IDs und Stempel (`as_of`) vergibt die fn, relative Zeitangaben („in drei Wochen") nimmt sie roh und rechnet selbst.
 - Neue Invariante = Constraint im `packages/<pkg>/db/*_init.sql` + Test in `tests/db/<pkg>/`.
 - **Schwellen aus der Config:** eine Zahl, die eine Entscheidung trägt (Frist, Puffer, Prozent, Anzahl), liest die fn per `core.fn_config_require` (Standard nur im Manifest, kein Ersatzwert im Code, Wächter `config_fallback_lint`; ein Key wird erst abgeschafft, wenn kein Leser mehr existiert); feste Zahlen in Vergleichen und Intervallen nur für Gesetz, Tatsache oder Technik, begründet in `scripts/build/threshold_literal_allowlist.json` (Wächter `threshold_literal_lint`).
@@ -51,4 +51,5 @@ Jedes Paket: `packages/<pkg>/db/*.sql` (Baseline-Inits, bei jedem Apply, idempot
 
 - `db_test.ps1` läuft als Superuser und sieht Rollenfehler nicht → **jede unter einer engen Rolle aufgerufene fn braucht einen `SET LOCAL ROLE`-Perspektiv-Test** in `tests/db/` (Sammeldatei `cross/test_role_permissions.sql` oder `<paket>/test_role_*.sql`; `role_test_lint` erzwingt es, fns mit EXECUTE-Grant an eine `_ro`-Rolle und DEFINER-fns aus `provides.reads` nur in der Sammeldatei; nach neuem Workflow-Aufruf `role_test_lint.ps1 -WriteCatalog`; Zweig (C) prüft die Gegenrichtung: jeder `core.`/`agent.`-Aufruf eines Workflow-Knotens unter einer engen Rolle braucht PUBLIC-Default oder einen Grant an genau diese Rolle).
 - Jedes neue Return-Feld einer Write-fn bekommt eine Zahlen-Assertion in `test_fn_*.sql` (nicht auf Message-Text). Bestehende Tests nur bei bewusster Vertragsänderung anfassen.
-- Nutzer-korrigierbare Ablehnung (`{ok:false, reason}` + spiegelnder CHECK) → `packages/CLAUDE.md` *Korrigierbare Ablehnung*; je Ablehnung ein Test.
+- Nutzer-korrigierbare Ablehnung (`{ok:false, reason}` + spiegelnder CHECK) → `packages/CLAUDE.md` *Korrigierbare Ablehnung*; je Ablehnung ein Test, der ihren Ausweg zu Ende geht.
+- **`test_prop_*`:** nach Ändern, Storno, Nachtrag, Pause in wechselnder Reihenfolge die lesende Seite prüfen, möglichst gegen frisch angelegt (`*_vs_fresh.sql`). Fachliche Zustände über die fn, `UPDATE` nur für Zeitstempel.

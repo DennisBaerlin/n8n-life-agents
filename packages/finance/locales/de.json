@@ -107,6 +107,7 @@
   "finance.note.similar_entry": "„{name}“ gibt es schon mit fast gleichen Angaben. Falls dasselbe, abbrechen.",
   "finance.note.similar_account": "Bei dieser Bank gibt es schon das Konto „{name}“ mit denselben Inhabern. Falls dasselbe, abbrechen.",
   "finance.note.possible_duplicate": "Am {date} wurden auf diesem Konto schon genau {amount} gebucht. Falls dieselbe Buchung, abbrechen.",
+  "finance.note.possible_duplicate_buy": "„{name}“: Am {date} ist schon ein Kauf über {shares} Stück für {amount} eingetragen. Falls es derselbe ist, abbrechen.",
   "finance.note.similar_recurring_payment": "Es läuft schon eine Zahlung „{name}“ zu einer Versicherung, einem Kredit oder Sparziel. Falls dieselbe, abbrechen.",
   "finance.hitl.book_stock_sell": "Aktienverkauf buchen",
   "finance.hitl.book_transfer": "Transfer buchen",

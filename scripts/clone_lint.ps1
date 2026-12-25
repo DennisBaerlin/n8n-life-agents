@@ -11,6 +11,8 @@
 # (Paket nach Vorbild, eilige Korrektur an beiden Seiten einer Altkopie), steht im neuen Block oder in der Zeile darueber ein
 # Kommentar `clone-lint: ok <Grund>`; ohne Grund gilt er nicht, und am Vorbild deckt er keine weitere Kopie. Er gilt fuer alle
 # Treffer, die sich im Block ueberlappen (eine Aenderung in der Mitte teilt eine Kopie in mehrere Treffer).
+# Ein alter Vermerk deckt das Gegenstueck nicht: Aendert man beide Seiten einer vermerkten Kopie gleich, braucht auch die andere einen.
+# Neu heisst: Der Wortlaut der Zeile stand noch nicht in der Datei.
 # Nicht geprueft: SQL in tests/ (jede Testdatei bringt ihren Aufbau selbst mit), packages/*/workflows/, docs/site/public/,
 # vendor/, node_modules/, die erzeugten Bloecke aus dem Register in lib/ui_tokens.ps1, Vorlagen ohne bash-Shebang. Alte V__-Migrationen zaehlen als Gegenstueck, ihre Paare untereinander nicht.
 # Aufruf:

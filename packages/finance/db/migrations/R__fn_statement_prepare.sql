@@ -1472,7 +1472,7 @@ BEGIN
         'interest_skips', v_int_skips, 'legacy_returns', v_legacy, 'legacy_return_label', v_legacy_label,
         'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
         || CASE WHEN v_file THEN jsonb_build_object(
-               'owner_balance', v_owner, 'after_period', v_after,
+               'owner_balance', v_owner, 'after_period', v_after, 'file_from', v_export_from,
                'trades', v_trades, 'trades_blocked', v_tblocked, 'export_unknown', v_file_unk,
                'late_count', (SELECT count(*) FROM jsonb_array_elements(v_lines) l WHERE (l->>'late')::boolean),
                'seen_refs', (SELECT COALESCE(jsonb_agg(DISTINCT l->>'ext_ref'), '[]'::jsonb)

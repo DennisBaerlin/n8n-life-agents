@@ -407,13 +407,13 @@ BEGIN
         INSERT INTO finance.bank_statements
             (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count,
              unmatched_out, unmatched_in, prev_last_reconciled_balance, prev_last_reconciled_at, skipped, learned_key_ids,
-             balance_source, export_gap, oneoff_out, oneoff_threshold, expense_threshold, linked_tx_ids, checked_tx_ids)
+             balance_source, export_gap, oneoff_out, oneoff_threshold, expense_threshold, linked_tx_ids, file_from, checked_tx_ids)
         VALUES (v_acct, (v_prep->>'period_start')::date, (v_prep->>'period_end')::date,
                 (v_prep->>'opening_balance')::numeric, (v_prep->>'closing_balance')::numeric, v_prep->>'currency',
                 (v_prep->>'line_count')::int, (v_prep->>'matched_count')::int,
                 (v_prep->>'unmatched_out')::numeric, (v_prep->>'unmatched_in')::numeric, v_prev_bal, v_prev_at,
                 v_skipped, v_keys, v_prep->>'balance_source', (v_prep->>'export_gap')::numeric,
-                (v_prep->>'oneoff_out')::numeric, (v_prep->>'oneoff_threshold')::numeric, (v_prep->>'expense_threshold')::numeric, v_linked,
+                (v_prep->>'oneoff_out')::numeric, (v_prep->>'oneoff_threshold')::numeric, (v_prep->>'expense_threshold')::numeric, v_linked, (v_prep->>'file_from')::date,
                 ARRAY(SELECT (e->>'transaction_id')::int FROM jsonb_array_elements(v_prep->'already_booked') e WHERE e->>'transaction_id' IS NOT NULL))
         RETURNING id INTO v_stmt;
         INSERT INTO finance.statement_expenses (statement_id, expense_date, payee, amount, is_oneoff)

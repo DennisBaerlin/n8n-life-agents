@@ -282,4 +282,17 @@ BEGIN
 
 END $$;
 
+-- Die Karte liest die Versicherungssumme aus dem Probelauf: effective.coverage_amount = der gespeicherte Betrag.
+DO $$
+DECLARE r jsonb;
+BEGIN
+  r := finance.fn_create_insurance('{"name":"__test_ins_cov__","coverage_amount":"250.000"}'::jsonb);
+  IF (r->'effective'->>'coverage_amount')::numeric IS DISTINCT FROM 250000
+     OR (SELECT coverage_amount FROM finance.insurances WHERE id = (r->>'insurance_id')::int) IS DISTINCT FROM 250000 THEN
+    RAISE EXCEPTION 'FAIL fn_create_insurance [effective.coverage_amount]: %', r; END IF;
+  r := finance.fn_create_insurance('{"name":"__test_ins_cov2__"}'::jsonb);
+  IF r->'effective' ? 'coverage_amount' THEN RAISE EXCEPTION 'FAIL fn_create_insurance [ohne Summe]: %', r; END IF;
+  RAISE NOTICE 'PASS fn_create_insurance [effective.coverage_amount wie gespeichert]';
+END $$;
+
 ROLLBACK;

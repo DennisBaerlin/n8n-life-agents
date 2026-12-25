@@ -431,8 +431,8 @@ $script:FIN_IMPORT_CARD = [ordered]@{
                            D = @{ Ccy = 'X.ccy'; SettlementLabel = 'X.settlement_label'; DepotLabel = '(X.depot_label || S.depot_name)'; SettlementRef = 'X.settlement_ref'; Date = 'X.transaction_date'; Symbol = 'X.symbol'; DepotNumberToStore = 'X.depot_number_to_store' }
                            # symbol: die Karte zeigt die Kennung X.symbol (fn_holding_symbol: genannter Ticker, sonst ISIN);
                            # depot_holder: nur Hinweis fuer die Depot-Zuordnung (fn_import_resolve_depot), wird nicht
-                           # gespeichert -- die Karte zeigt das gewaehlte Depot
-                           Covered = @('quote_currency', 'transaction_date', 'symbol', 'depot_holder') }
+                           # gespeichert -- die Karte zeigt das gewaehlte Depot; cost_basis_total: sie zeigt den daraus gerechneten Preis
+                           Covered = @('quote_currency', 'transaction_date', 'symbol', 'depot_holder', 'cost_basis_total') }
     # Staking-Ertraege der Ersteinrichtung: Kennung und Zeitraum aus den Summen von fn_import_card_rows (X.*)
     reward            = @{ Heading = 'finance.label.staking_rewards'; Alias = @{ depot = 'depot_name' }
                            D = @{ Symbol = 'X.symbol'; DepotLabel = '(X.depot_label || S.depot_name)'; Count = 'X.rewards_count'; Date = 'X.date_from'; DateTo = 'X.date_to' }

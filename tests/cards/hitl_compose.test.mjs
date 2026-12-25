@@ -305,10 +305,10 @@ test('Dauerauftrag fortsetzen mit neuem Tag: ein Datum, nicht zwei', () => {
 
 // Karten der Aenderungs-Werkzeuge: Ausdruck des Knotens 'Build Approval Summary' im gebauten Workflow, Werte wie aus dem Probelauf
 // (Beweis der Felder: tests/db/finance/test_fn_change_owned_terms.sql)
-const toolCard = (tool, start, dry, current = {}) => {
+const toolCard = (tool, start, dry, current = {}, more = {}) => {
   const wf = JSON.parse(fs.readFileSync(path.join(FIN, fs.readdirSync(FIN).find((f) => f.endsWith(`-agent.finance.${tool}.json`))), 'utf8'));
   const expr = wf.nodes.find((n) => n.name === 'Build Approval Summary').parameters.assignments.assignments[0].value.replace(/^=\{\{/, '').replace(/\}\}$/, '');
-  const nodes = { Start: start, 'Dry run': { r: Object.assign({ ok: true, effective: {} }, dry) }, 'Read Current': current, 'Resolve Person': {}, 'Preview Rate': {}, 'Resolve Debit Account': {} };
+  const nodes = Object.assign({ Start: start, 'Dry run': { r: Object.assign({ ok: true, effective: {} }, dry) }, 'Read Current': current, 'Resolve Person': {}, 'Preview Rate': {}, 'Resolve Debit Account': {} }, more);
   return compose(new Function('$', `return (${expr});`)((name) => ({ item: { json: nodes[name] } }))).owner.parts.join('\n');
 };
 const note = (key, date, value) => ({ kind: 'note', value: 'finance.note.' + key, params: { date: { kind: 'date', value: date }, amount: { kind: 'money', value, currency: 'EUR' } } });
@@ -427,6 +427,21 @@ test('Kredit: ein neuer Kreditgeber steht auf der Karte', () => {
   const card = (lender) => toolCard('tool_set_loan', { loan_name: 'Probe', lender }, {}, { status: 'active' });
   assert.match(card('Ahornbank'), /Kreditgeber.*Ahornbank/);
   assert.doesNotMatch(card(''), /Kreditgeber/);
+});
+
+// Freie Betrags-Eingaben ("350.000") liest nur die fn; die Karte zeigt den Betrag aus dem Probelauf, nie die Schreibweise der Eingabe
+// (Beweis der Felder: tests/db/finance/test_fn_set_real_estate.sql, test_fn_create_insurance.sql, test_fn_book_transfer.sql).
+test('Betraege als Text: die Karte zeigt, was gespeichert wird', () => {
+  assert.match(toolCard('tool_set_real_estate', { real_estate_name: 'Haus', current_value: '350.000' }, { effective: { current_value: 350000 } }, { current_value: 300000 }),
+    /300\.000(,00)?\s€ → 350\.000(,00)?\s€/);
+  assert.match(toolCard('tool_create_real_estate', { name: 'Haus', current_value: '350.000' }, { effective: { current_value: 350000 } }), /350\.000(,00)?\s€/);
+  assert.match(toolCard('tool_create_insurance', { name: 'Probe', coverage_amount: '250.000' }, { effective: { coverage_amount: 250000 } }), /250\.000(,00)?\s€/);
+  const legs = { 'Resolve From': { label: 'Giro', currency: 'EUR' }, 'Resolve To': { label: 'Reisekonto', currency: 'USD' } };
+  assert.match(toolCard('tool_book_transfer', { amount: 950, to_amount: '1.055' }, { effective: { transaction_date: '2027-01-04', to_amount: 1055 } }, {}, legs), /1\.055,00\s\$/);
+  assert.doesNotMatch(toolCard('tool_book_transfer', { amount: 950, to_amount: '950' }, { effective: { transaction_date: '2027-01-04' } }, {}, { ...legs, 'Resolve To': legs['Resolve From'] }), /\$/);
+  const goal = toolCard('tool_book_savings_goal_transfer', { savings_goal_name: 'Rad', direction: 'deposit', amount: '1.500', to_amount: '1.655' },
+    { amount: 1500, effective: { from_currency: 'EUR', to_currency: 'USD', from_account_label: 'Giro', to_account_label: 'Reisekonto', transaction_date: '2027-01-04', to_amount: 1655 } });
+  assert.match(goal, /1\.500,00\s€/); assert.match(goal, /1\.655,00\s\$/);
 });
 
 test('Beendeter Sparplan wieder aktiv: naechste Ausfuehrung und die entfallene Aenderung', () => {

@@ -15,8 +15,9 @@
 --   * average_purchase_price = gedruckter Durchschnitts-Einstandskurs -> Alias fuer price_per_share (Rohwert, nicht
 --     abgeleitet; nur bei stock_buy umbenannt, sonst greift die Derived-Denylist in fn_import_validate_row).
 --   * cost_basis_total = gedruckter Gesamt-Einstand -> die DB leitet price_per_share = Einstand / Stueck ab (8 NK = Spaltenpraezision;
---     das LLM rechnet nie), wenn kein Stueckpreis gedruckt ist. Beide Eingabe-Keys werden danach entfernt (die
---     Karte zeigt den Stueckpreis; fn_import_allowed_keys kennt sie nicht).
+--     das LLM rechnet nie), wenn kein Stueckpreis gedruckt ist. Nur dann bleibt er an der Zeile stehen (fn_import_row_origin
+--     prueft ihn); neben einem genannten Preis entfaellt er. Vor dem erneuten Normalisieren einer Zeile mit cost_basis_total
+--     nimmt fn_import_update_row den gerechneten Preis heraus. average_purchase_price entfaellt immer.
 --   * provider_symbol (Kurs-Feed-Symbol) und provider_currency in Grossbuchstaben (VWCE.DE).
 --   * shares (stock_buy) wird auf 8 Nachkommastellen gerundet (Spaltenpraezision numeric(18,8); die Karte zeigt den
 --     gerundeten Wert).
@@ -28,6 +29,7 @@ DECLARE
     v_plain TEXT[];
     v_k     TEXT;
     v_txt   TEXT;
+    v_unit  NUMERIC;   -- Stueckpreis aus dem Gesamt-Einstand
 BEGIN
     v_money := CASE p_type
         WHEN 'account'           THEN ARRAY['opening_balance']
@@ -61,25 +63,28 @@ BEGIN
     END LOOP;
 
     IF p_type = 'stock_buy' THEN
-        IF NULLIF(p->>'price_per_share', '') IS NULL AND jsonb_typeof(p->'average_purchase_price') = 'number' THEN
-            p := jsonb_set(p, '{price_per_share}', p->'average_purchase_price');
-        END IF;
-        IF NULLIF(p->>'price_per_share', '') IS NULL
-           AND jsonb_typeof(p->'cost_basis_total') = 'number' AND jsonb_typeof(p->'shares') = 'number'
-           AND (p->>'shares')::numeric > 0 THEN
-            p := jsonb_set(p, '{price_per_share}',
-                           to_jsonb(finance.fn_unit_price_from_total((p->>'cost_basis_total')::numeric, (p->>'shares')::numeric)));
-        ELSIF NULLIF(p->>'price_per_share', '') IS NULL AND jsonb_typeof(p->'cost_basis_total') = 'string' THEN
-            -- nicht lesbarer/mehrdeutiger Gesamt-Einstand ("643,220") -> als Preis-Rohwert stehen lassen: validate_row meldet
-            -- den Wert als "keine Zahl" (Rueckfrage) statt still "Preis fehlt"
-            p := jsonb_set(p, '{price_per_share}', p->'cost_basis_total');
-        END IF;
-        -- Stueckzahl auf die Spaltenpraezision (numeric(18,8)) — sichtbar: die Karte zeigt den gerundeten Wert vor dem
-        -- Bestaetigen (Boersen liefern bis 18 Stellen; das Einzel-Tool lehnt > 8 Stellen dagegen ab, fn_trade_amount_reason).
+        -- Stueckzahl auf die Spaltenpraezision (numeric(18,8)), vor dem Stueckpreis -- sichtbar: die Karte zeigt den gerundeten Wert vor
+        -- dem Bestaetigen (Boersen liefern bis 18 Stellen; das Einzel-Tool lehnt > 8 Stellen dagegen ab, fn_trade_amount_reason).
         IF jsonb_typeof(p->'shares') = 'number' THEN
             p := jsonb_set(p, '{shares}', to_jsonb(round((p->>'shares')::numeric, 8)));
         END IF;
-        p := p - 'average_purchase_price' - 'cost_basis_total';
+        v_unit := CASE WHEN jsonb_typeof(p->'cost_basis_total') = 'number' AND jsonb_typeof(p->'shares') = 'number'
+                       THEN finance.fn_unit_price_from_total((p->>'cost_basis_total')::numeric, (p->>'shares')::numeric) END;
+        IF NULLIF(p->>'price_per_share', '') IS NULL AND jsonb_typeof(p->'average_purchase_price') = 'number' THEN
+            p := jsonb_set(p, '{price_per_share}', p->'average_purchase_price');
+        END IF;
+        IF NULLIF(p->>'price_per_share', '') IS NOT NULL THEN
+            p := p - 'cost_basis_total';   -- genannter Preis geht vor
+        ELSIF v_unit IS NOT NULL THEN
+            p := jsonb_set(p, '{price_per_share}', to_jsonb(v_unit));
+        ELSIF NULLIF(p->>'price_per_share', '') IS NULL AND jsonb_typeof(p->'cost_basis_total') = 'string' THEN
+            -- nicht lesbarer/mehrdeutiger Gesamt-Einstand ("643,220") -> als Preis-Rohwert stehen lassen: validate_row meldet
+            -- den Wert als "keine Zahl" (Rueckfrage) statt still "Preis fehlt"
+            p := jsonb_set(p, '{price_per_share}', p->'cost_basis_total') - 'cost_basis_total';
+        END IF;
+        -- noch ohne Stueckzahl (kein Preis) bleibt ein lesbarer Gesamt-Einstand ebenfalls stehen
+        p := p - 'average_purchase_price';
+        IF jsonb_typeof(p->'cost_basis_total') IS DISTINCT FROM 'number' THEN p := p - 'cost_basis_total'; END IF;
         IF NULLIF(p->>'provider_symbol', '') IS NOT NULL THEN
             p := jsonb_set(p, '{provider_symbol}', to_jsonb(upper(trim(p->>'provider_symbol'))));
         END IF;

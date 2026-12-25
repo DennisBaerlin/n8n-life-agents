@@ -280,4 +280,24 @@ BEGIN
   RAISE NOTICE 'PASS [Notreserve nur auf Geld-Konten]';
 END $$;
 
+-- ---------- Betraege der Karte aus dem Probelauf; zwei Betraege gleicher Waehrung lehnt die Umbuchung ab ----------
+DO $$
+DECLARE v_giro INT; v_tg INT; v_usd INT; v_g INT; r JSONB; v_n BIGINT;
+BEGIN
+  v_giro := (finance.fn_create_account('{"name":"__sgt_am_giro__","account_type":"cash","opening_balance":5000}'::jsonb)->>'account_id')::int;
+  v_tg   := (finance.fn_create_account('{"name":"__sgt_am_tg__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  v_usd  := (finance.fn_create_account('{"name":"__sgt_am_usd__","account_type":"cash","currency":"USD","opening_balance":5000}'::jsonb)->>'account_id')::int;
+  r := finance.fn_create_savings_goal(jsonb_build_object('name','__sgt_am_goal__','target_amount',5000,'target_date',(current_date + 365)::text,
+    'monthly_savings_rate',100,'account_id',v_giro,'reserve_account_id',v_tg,'schedule_day_of_month',1,'first_payment_date',current_date::text));
+  v_g := (r->>'goal_id')::int;
+  SELECT count(*) INTO v_n FROM finance.transactions;
+  r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',v_g,'direction','deposit','from_account_id',v_giro,'amount','100','to_amount','98'));
+  IF r->>'code' IS DISTINCT FROM 'amounts_differ' OR (SELECT count(*) FROM finance.transactions) <> v_n THEN
+    RAISE EXCEPTION 'FAIL [Sparziel 100/98 gleiche Waehrung]: %', r; END IF;
+  r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',v_g,'direction','deposit','from_account_id',v_usd,'amount','110,50','to_amount','1.000'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->'effective'->>'to_amount')::numeric IS DISTINCT FROM 1000
+     OR (r->>'amount')::numeric IS DISTINCT FROM 110.5 THEN RAISE EXCEPTION 'FAIL [Sparziel Betraege im Probelauf]: %', r; END IF;
+  RAISE NOTICE 'PASS [Sparziel-Umbuchung: Betraege im Probelauf, 100/98 abgelehnt]';
+END $$;
+
 ROLLBACK;

@@ -137,6 +137,8 @@ BEGIN
         'effective', COALESCE(v_dates->'resolved', '{}'::jsonb)
                      || jsonb_build_object('first_payment_date', to_char(v_first, 'YYYY-MM-DD'),
                                            'valid_from', to_char(v_from, 'YYYY-MM-DD'))
+                     -- wie gespeichert: die Karte zeigt die Summe aus dem Probelauf, nicht die Schreibweise der Eingabe
+                     || (SELECT jsonb_strip_nulls(jsonb_build_object('coverage_amount', coverage_amount)) FROM finance.insurances WHERE id = v_ins_id)
     );
 END;
 $$;

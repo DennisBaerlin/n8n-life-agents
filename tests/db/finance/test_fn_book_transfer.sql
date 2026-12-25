@@ -291,4 +291,29 @@ BEGIN
   RAISE NOTICE 'PASS book_transfer [unlesbarer to_amount im Grund genannt]';
 END $$;
 
+-- Gleiche Waehrung mit zwei verschiedenen Betraegen (Gebuehr einbehalten): nichts buchen, statt den Zielbetrag still zu verwerfen.
+-- Verschiedene Waehrungen: effective.to_amount = gutgeschriebener Betrag fuer die Karte.
+DO $$
+DECLARE r jsonb; v_a int; v_b int; v_usd int; v_n bigint; v_to text;
+BEGIN
+  v_a := (finance.fn_create_account('{"name":"__t_bt_diff_a__","account_type":"cash","opening_balance":500}'::jsonb)->>'account_id')::int;
+  v_b := (finance.fn_create_account('{"name":"__t_bt_diff_b__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  v_usd := (finance.fn_create_account('{"name":"__t_bt_diff_usd__","account_type":"cash","currency":"USD"}'::jsonb)->>'account_id')::int;
+  SELECT count(*) INTO v_n FROM finance.transactions;
+  r := finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_b,'amount','100','to_amount','98'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'amounts_differ'
+     OR (SELECT count(*) FROM finance.transactions) <> v_n THEN
+    RAISE EXCEPTION 'FAIL book_transfer [100/98 gleiche Waehrung]: %', r; END IF;
+  FOREACH v_to IN ARRAY ARRAY['100', '100,00', '', '0'] LOOP
+    r := finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_b,'amount','100','to_amount',v_to));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->'effective' ? 'to_amount' THEN
+      RAISE EXCEPTION 'FAIL book_transfer [gleicher/leerer Zielbetrag "%"]: %', v_to, r; END IF;
+  END LOOP;
+  r := finance.fn_book_transfer(jsonb_build_object('from_account_id',v_a,'to_account_id',v_usd,'amount','50','to_amount','1.055'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->'effective'->>'to_amount')::numeric IS DISTINCT FROM 1055
+     OR finance.fn_get_balance(v_usd) IS DISTINCT FROM 1055 THEN
+    RAISE EXCEPTION 'FAIL book_transfer [effective.to_amount]: %', r; END IF;
+  RAISE NOTICE 'PASS book_transfer [verschiedene Betraege gleicher Waehrung abgelehnt, effective.to_amount]';
+END $$;
+
 ROLLBACK;

@@ -364,7 +364,7 @@ BEGIN
             v_mand  := (SELECT max(x->>'mand') FROM jsonb_array_elements(v_c) x);
 
             v_dates := (SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('date', x->>'d', 'amount', (x->>'amt')::numeric, 'lines', NULLIF(
-                            (SELECT count(*) FROM jsonb_array_elements(v_lines) y WHERE y->'d' = x->'d' AND y->'amt' = x->'amt'), 1))) ORDER BY (x->>'d')::date) FROM jsonb_array_elements(v_c) x);
+                            (SELECT GREATEST(count(*), 1) FROM jsonb_array_elements(v_lines) y WHERE y->'d' = x->'d' AND y->'amt' = x->'amt'), 1))) ORDER BY (x->>'d')::date) FROM jsonb_array_elements(v_c) x);
             -- ---------- Bekannt-Filter (eine Adresse) ----------
             v_known := finance.fn_recurring_known(jsonb_build_object('account_id', v_acct.id, 'sign', v_sign, 'amount', v_amt,
                            'iban', v_iban, 'shared', v_shared, 'other_account_id', v_other, 'unit', v_unit, 'interval', v_int,

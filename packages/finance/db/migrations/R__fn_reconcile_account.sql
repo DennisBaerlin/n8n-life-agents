@@ -12,6 +12,8 @@
 --   sonst {ok:false, code:'balance_not_stated'|'date_not_stated'} vor jedem Write; das Angebot wird vor dem ersten Write
 --   eingeloest (fn_redeem_offer; inzwischen ersetzt -> fn_offer_replaced, keine Buchung). Die Abgleich-Zeile traegt die
 --   Herkunft (message|statement|file); interne Aufrufer ohne user_message pruefen nicht.
+--   keep_open (opt, nur fn_apply_bank_statement): Termine [{recurring_payment_id, due_date}], die trotz Karenz offen bleiben: ihre
+--   Zahlung kam auf genau diesem Auszug zurueck, dessen Zeile es beim Abgleich noch nicht gibt.
 --   Betraege nativ in der Kontowaehrung (currency im Return fuer Tool/Approval).
 --   Korrigierbar (kein Write) -> {ok:false, reason} ueber finance.fn_reconcile_blocker (eine Adresse mit Batch +
 --   Vorschau): Depot-/Kreditkonto; Stichtag in der Zukunft; Stichtag vor dem letzten Abgleich; vorher (ohne Sperre)
@@ -119,7 +121,9 @@ BEGIN
     -- fn_reconcile_open_due (die eine Adresse mit der Karten-Vorschau von tool_reconcile_account).
     -- Die Menge wird einmal berechnet (MATERIALIZED) und speist beide Skip-INSERTs.
     WITH due AS MATERIALIZED (
-        SELECT * FROM finance.fn_reconcile_open_due(v_account, v_date)),
+        SELECT * FROM finance.fn_reconcile_open_due(v_account, v_date) o
+        WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p->'keep_open') k
+                          WHERE (k->>'recurring_payment_id')::int = o.recurring_payment_id AND (k->>'due_date')::date = o.due_date)),
     ins_r AS (
         INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date)
         SELECT d.recurring_payment_id, d.due_date FROM due d

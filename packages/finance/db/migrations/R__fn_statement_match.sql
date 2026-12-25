@@ -116,9 +116,7 @@ BEGIN
     ),
     named AS (
         -- ein Wort aus dem Namen des Dauerauftrags steht im Zeilentext
-        SELECT l.idx, o.ckey FROM lines l JOIN occ o ON (l.d - o.due) BETWEEN -5 AND 14 AND EXISTS (
-            SELECT 1 FROM regexp_split_to_table(lower(o.name), '[\s,.;:/()_+&-]+') tok
-            WHERE length(tok) >= 4 AND position(tok IN l.txt) > 0)
+        SELECT l.idx, o.ckey FROM lines l JOIN occ o ON (l.d - o.due) BETWEEN -5 AND 14 AND finance.fn_statement_names(o.name, l.txt)
     ),
     iwin AS (
         -- Zins-Termine im Fenster einer Zinszeile (5 Tage vor bis 10 Tage nach dem Termin): offene Vorkommen (value_date)
@@ -141,7 +139,8 @@ BEGIN
                t.recurring_due_date AS due, t.interest_period_end AS ipe, t.id AS tx_id, l.d, l.amt, t.amount AS expected,
                COALESCE(r.name, t.description) AS name, NULL::text AS side, abs(l.d - t.transaction_date) AS ddiff,
                NULL::text AS learn_mandate, NULL::text AS learn_iban, t.transaction_date AS tx_date,
-               NULL::uuid AS group_id, NULL::int AS other_id
+               -- Uebertrag: apply verschiebt nur das Bein dieses Kontos, das andere gehoert dem Auszug des anderen Kontos
+               CASE WHEN t.category::text = 'transfer' THEN t.group_id END AS group_id, NULL::int AS other_id
         FROM lines l
         JOIN finance.transactions t ON t.account_id = p_account_id
              AND (t.recurring_payment_id IS NOT NULL OR t.interest_period_end IS NOT NULL)
@@ -161,7 +160,7 @@ BEGIN
                             AND (upper(h.isin) = l.isin OR (l.isin IS NULL AND upper(h.symbol) = l.symbol)))))
              -- steht die Buchung einer Zeile schon fest (fn_statement_trades_booked), bekommt sie genau diese und keine andere sie
              AND (l.btx = t.id OR (l.btx IS NULL AND NOT EXISTS (SELECT 1 FROM lines z WHERE z.btx = t.id)))
-             AND (t.transaction_date <= p_period_end OR NOT EXISTS (
+             AND (t.transaction_date <= p_period_end OR t.category::text = 'transfer' OR NOT EXISTS (
                      SELECT 1 FROM finance.transactions g
                      WHERE (g.id = t.id OR (t.group_id IS NOT NULL AND g.group_id = t.group_id))
                        AND finance.fn_reconciled_reason(g.account_id, l.d) IS NOT NULL))
@@ -322,7 +321,11 @@ BEGIN
                NULL::uuid AS group_id, NULL::int AS other_id
         FROM (SELECT x.*, count(*) OVER (PARTITION BY x.idx) AS per_line, count(*) OVER (PARTITION BY x.tx_id) AS per_tx
               FROM hand x
-              WHERE NOT EXISTS (SELECT 1 FROM pairs p WHERE p.idx = x.idx AND p.stage IN ('0', 'A', 'T'))) h
+              WHERE NOT EXISTS (SELECT 1 FROM pairs p WHERE p.idx = x.idx AND p.stage IN ('0', 'A'))
+                -- Uebertrag an ein eigenes Konto: die Handbuchung ist dieselbe Zahlung, ausser eine andere Zeile passt zu ihr
+                AND NOT (EXISTS (SELECT 1 FROM pairs p WHERE p.idx = x.idx AND p.stage = 'T')
+                         AND EXISTS (SELECT 1 FROM hand y WHERE y.tx_id = x.tx_id AND y.idx <> x.idx
+                                     AND NOT EXISTS (SELECT 1 FROM pairs p WHERE p.idx = y.idx AND p.stage IN ('0', 'A', 'T'))))) h
         WHERE h.per_line = 1 AND h.per_tx = 1
     )
     SELECT COALESCE(jsonb_agg(jsonb_build_object(
@@ -357,6 +360,7 @@ BEGIN
     END LOOP;
     v_matched := finance.fn_statement_tax_refund(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     v_matched := finance.fn_statement_named(p_account_id, p_cut, p_period_end, p_lines, v_matched);
+    v_matched := finance.fn_statement_retried(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     v_matched := finance.fn_statement_combined(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     RETURN finance.fn_statement_match_result(p_cut, p_lines, v_matched);
 END;
@@ -380,15 +384,9 @@ BEGIN
 END;
 $$;
 
--- fn_statement_match_result (READ, STABLE): Rueckgabe von fn_statement_match und fn_statement_match_corrected aus den Treffern: matched,
---   dazu die Zeilen nach p_cut ohne Treffer (unmatched[]) und ihre Summen je Richtung (unmatched_out, unmatched_in).
-CREATE OR REPLACE FUNCTION finance.fn_statement_match_result(p_cut date, p_lines jsonb, p_matched jsonb)
-RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
-BEGIN
-    RETURN (SELECT jsonb_build_object('matched', p_matched, 'unmatched', COALESCE(jsonb_agg(o.idx ORDER BY o.idx), '[]'::jsonb),
-                       'unmatched_out', COALESCE(sum(o.amt) FILTER (WHERE o.amt < 0), 0),
-                       'unmatched_in', COALESCE(sum(o.amt) FILTER (WHERE o.amt > 0), 0))
-            FROM finance.fn_statement_lines(p_cut, p_lines) o
-            WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m WHERE (m->>'line_idx')::int = o.idx));
-END;
+-- fn_statement_names (READ, IMMUTABLE): steht ein Wort aus dem Namen (ab vier Buchstaben) im Zeilentext p_text (klein geschrieben)?
+CREATE OR REPLACE FUNCTION finance.fn_statement_names(p_name text, p_text text)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM regexp_split_to_table(lower(p_name), '[\s,.;:/()_+&-]+') tok
+                   WHERE length(tok) >= 4 AND position(tok IN p_text) > 0);
 $$;

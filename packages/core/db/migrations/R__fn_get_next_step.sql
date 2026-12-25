@@ -29,7 +29,7 @@
 --     kommen (Knopf vorhanden und Grenzen frei, nur lesend; gesetzt wird erst am Sendepunkt ueber core.fn_claim_next_step_offer).
 --     sees_household = core.fn_app_sees_household (die eine Rollenfrage, Kinder sehen keine Haushaltsfinanzen).
 --   Texte ueber core.fn_ui_text in agent.fn_person_lang. STABLE, SECURITY DEFINER (liest agent.*, Paket-Fortschritt, Plaene),
---   search_path gepinnt, Body schema-qualifiziert; EXECUTE an core_ro in util_create_core_ro.sql.
+--   search_path gepinnt, Body schema-qualifiziert; kein EXECUTE fuer core_ro (util_create_core_ro.sql).
 --   LANGUAGE plpgsql: ruft alphabetisch spaetere R__-fns.
 --   Tests: tests/db/core/test_fn_get_next_step.sql, tests/db/cross/test_role_permissions.sql
 -- ============================================================
@@ -205,4 +205,4 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION core.fn_get_next_step(jsonb) FROM public;
--- EXECUTE fuer core_ro (Orchestrator, Guide, Menue lesen unter core_ro) erteilt packages/core/db/util/util_create_core_ro.sql.
+-- Orchestrator, Guide und Menue lesen mit der Haupt-Credential; core_ro bleibt gesperrt (packages/core/db/util/util_create_core_ro.sql).

@@ -6,7 +6,8 @@
 --   Sparplan-/Reserve-Folgen inklusive), die beim Abgleich gesetzten Skips (bank_statements.skipped), die gelernten
 --   Schluessel (learned_key_ids), den Abgleichsstand davor (bank_statements.prev_last_reconciled_*) und das Aggregat
 --   selbst (gibt den Zeitraum fuer ein erneutes Einspielen frei). Ein Handeintrag, den der Auszug als Sparplan-Ausfuehrung
---   verknuepft hat (linked_tx_ids), bleibt und verliert nur Termin und Reserve. Bewusst nicht: eine gelernte Kontonummer und
+--   verknuepft hat (linked_tx_ids), bleibt und verliert nur Termin und Reserve; ersetzte Stueckzahlen (replaced_shares) gehen auf den
+--   alten Wert zurueck, und wurde seither so viel verkauft, dass der Bestand nicht reicht, lehnt es ab. Bewusst nicht: eine gelernte Kontonummer und
 --   Plan-Anpassungen (eigene Stammdaten-Aenderungen; Korrektur ueber set_account / set_recurring_payment).
 --   Chat-Abgleich (kind chat, auch Sammel-Abgleich): Stand davor exakt aus der Zeile (auch NULL), genau ihre Skips weg,
 --   Zeile weg, dann die Korrekturbuchung ueber fn_void_transaction (Reihenfolge wegen FK RESTRICT).
@@ -61,6 +62,7 @@ DECLARE
     v_rows_skipped JSONB;
     v_before JSONB;             -- Salden der betroffenen Konten vor dem ersten Loeschen
     v_trades JSONB;
+    v_text  TEXT;
 BEGIN
     -- Ruecknahmen nacheinander, Grund im Kopf
     PERFORM pg_advisory_xact_lock(hashtext('finance.reconciliation_takeback'));
@@ -178,6 +180,9 @@ BEGIN
             v_tx := NULL;
         END LOOP;
 
+        -- nach dem Storno: erst dann zaehlen die Verkaeufe dieses Auszugs nicht mehr
+        v_text := finance.fn_statement_write_shares(v_s.replaced_shares, true);
+        IF v_text IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_text; END IF;
         v_r := finance.fn_release_savings_links(v_s.linked_tx_ids);
         IF v_r IS NOT NULL THEN
             RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_r->>'reason';

@@ -236,6 +236,10 @@ BEGIN
     r := finance.fn_advisor_review('finance');
     SELECT count(*) INTO v_n FROM jsonb_array_elements(r->'alerts') x WHERE x->>'kind' = 'allocation_drift';
     IF v_n IS DISTINCT FROM (CASE k WHEN 'ohne Kurs' THEN 0 ELSE 2 END) THEN RAISE EXCEPTION 'FAIL [9 %]: % Drift-Alarme, %', k, v_n, r->'rebalanceable_drift'; END IF;
+    -- die Uebersicht sagt dasselbe wie der Alarm: ohne Kurs keine Klasse als ausserhalb markiert
+    SELECT count(*) INTO v_n FROM jsonb_array_elements(r->'rebalanceable_drift') x WHERE (x->>'breach')::boolean;
+    IF v_n IS DISTINCT FROM (CASE k WHEN 'ohne Kurs' THEN 0 ELSE 2 END) OR ((r->'digest')::text LIKE '%digest_alloc_line_out%') IS DISTINCT FROM (k <> 'ohne Kurs') THEN
+      RAISE EXCEPTION 'FAIL [9 % Uebersicht]: % markiert, %', k, v_n, r->'rebalanceable_drift'; END IF;
   END LOOP;
   RAISE NOTICE 'PASS [9] Zielmix bei fehlendem Wechselkurs';
 END $$;

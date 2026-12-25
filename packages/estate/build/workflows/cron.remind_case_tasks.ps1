@@ -55,7 +55,7 @@ const lines = tasks.map(t => (mark[t.hardness] || '•') + ' ' + titleOf(t) + ' 
   + U.fill(U.t(t.overdue ? 'estate.dialog.case_task_overdue' : 'estate.dialog.case_task_due'), { date: { kind: 'date', value: t.due_date } }));
 const header = U.fill(U.t('estate.dialog.case_tasks_title'), { count: tasks.length });
 const foot = tasks.length > 1 ? '\n\n' + U.t('estate.dialog.case_tasks_more') : '';
-return { json: { chat_id: String(m.chat_id || ''), ids: m.ids || [], top_id: String(tasks[0].id), message: header + '\n' + lines.join('\n') + foot,
+return { json: { chat_id: String(m.chat_id || ''), ids: m.ids || [], top_id: String(tasks[0].id), msg: [{ kind: 'tpl', value: 'estate.dialog.case_tasks_title', params: { count: tasks.length } }], message: header + '\n' + lines.join('\n') + foot,
   btn_done: U.t('estate.dialog.btn_done'), btn_skip: U.t('estate.dialog.btn_not_applicable') }, pairedItem: { item: i } };
 });
 '@
@@ -81,6 +81,13 @@ return { json: { chat_id: String(m.chat_id || ''), ids: m.ids || [], top_id: Str
         "=SELECT count(core.fn_notify_commit('estate', 'case_task:' || x, INTERVAL '2 days 12 hours')) AS n FROM jsonb_array_elements_text((`$1::jsonb)->'ids') x;" $ids -Cred $credMain -ContinueOnError
     $reset = Build-Pg 'Reset latch' @(880, 120) `
         "=SELECT count(core.fn_notify_resolve('estate', 'case_task:' || x)) AS n FROM jsonb_array_elements_text((`$1::jsonb)->'ids') x;" $ids -Cred $credMain -ContinueOnError
+    # In beide Gedaechtnisse (Nachlass-Berater + Router), damit eine freie Antwort die Erinnerung kennt. Nur die Kopfzeile mit der
+    # Zahl: Aufgaben-Titel und Namen sind gespeicherter Text und bleiben draussen; der Berater liest die offenen Aufgaben selbst.
+    $note = Build-Pg 'Note turn' @(1100, -120) `
+        ("=SELECT agent.fn_note_proactive_turn(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', 'agent', 'agent.estate_advisor', 'msg', (`$1::jsonb)->'msg')) AS a, " +
+         "agent.fn_note_proactive_turn(jsonb_build_object('chat_id', (`$1::jsonb)->>'chat_id', 'agent', 'orchestrator', 'via', 'agent.estate_advisor', 'msg', (`$1::jsonb)->'msg')) AS b;") `
+        ([ordered]@{ chat_id = "(`$('Build reminder').item.json.chat_id || '__OWNER_CHAT_ID__')"; msg = "`$('Build reminder').item.json.msg" }) `
+        -Cred $credMain -ContinueOnError
     $failed = Build-Err 'Send failed' @(1100, 120) 'The case deadline reminder could not be sent. Its tasks are released and come again on the next run.'
 
     $stickyOverview = Build-Sticky 'Überblick' @(-1140, -320) `
@@ -89,9 +96,9 @@ return { json: { chat_id: String(m.chat_id || ''), ids: m.ids || [], top_id: Str
 
     $stickyLatch = Build-Sticky 'Merker nach dem Senden' @(640, -480) `
         'Erst gesendet, dann erledigt' `
-        'Der Claim reserviert jede Aufgabe nur für 30 Minuten. Commit latch schreibt nach dem Senden 2 Tage 12 Stunden Ruhe fest (Erinnerung am 5., wieder am 8.). Scheitert das Senden, gibt Reset latch die Aufgaben frei und Send failed beendet den Lauf als Fehler (Alarm an den Owner); stirbt der Lauf dazwischen, läuft die Reservierung aus. In beiden Fällen kommt die Frist am nächsten Tag.' 300 460
+        'Der Claim reserviert jede Aufgabe nur für 30 Minuten. Commit latch schreibt nach dem Senden 2 Tage 12 Stunden Ruhe fest (Erinnerung am 5., wieder am 8.). Scheitert das Senden, gibt Reset latch die Aufgaben frei und Send failed beendet den Lauf als Fehler (Alarm an den Owner); stirbt der Lauf dazwischen, läuft die Reservierung aus. In beiden Fällen kommt die Frist am nächsten Tag. Note turn trägt danach die Kopfzeile mit der Zahl in das Gedächtnis von Nachlass-Berater und Router ein (nur Katalog-Struktur).' 300 460
 
-    $nodes = @($trig, $gate, $ifEnabled, $off, $claim, $split, $texts, $build, $send, $sent, $commit, $reset, $failed, $stickyOverview, $stickyLatch)
+    $nodes = @($trig, $gate, $ifEnabled, $off, $claim, $split, $texts, $build, $send, $sent, $commit, $reset, $note, $failed, $stickyOverview, $stickyLatch)
     # clone-lint: ok nur die Verdrahtung nach dem Vorbild der anderen Erinnerungs-Crons, keine Logik
     $conns = [ordered]@{
         'Schedule (cron from config)' = @{ main = @( ,@( E 'Cron enabled?' ) ) }
@@ -103,6 +110,7 @@ return { json: { chat_id: String(m.chat_id || ''), ids: m.ids || [], top_id: Str
         'Build reminder'              = @{ main = @( ,@( E 'Send reminder' ) ) }
         'Send reminder'               = @{ main = @( ,@( E 'Sent?' ) ) }
         'Sent?'                       = @{ main = @( @( E 'Commit latch' ), @( E 'Reset latch' ) ) }
+        'Commit latch'                = @{ main = @( ,@( E 'Note turn' ) ) }
         'Reset latch'                 = @{ main = @( ,@( E 'Send failed' ) ) }
     }
     return Build-Workflow 'agent.estate.cron_remind_case_tasks' $nodes $conns

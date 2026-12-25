@@ -4,7 +4,8 @@
 --   Bestandsuebernahme (fn_replace_takeover_with_lots). Alle Zeilen der Datei werden zusammen betrachtet, auch die bis zum
 --   Schnitt: jede Buchung deckt hoechstens eine Zeile, sonst verschwaende von zwei gleich grossen Kaeufen der zweite.
 --   Passend: dieselbe Position (ISIN, Krypto per Symbol) in einem aktiven Depot des Verrechnungskontos, gleiche Art, gleiche
---   Stueck (Dividende: gleicher Betrag; Sparplan-Kauf mit geschaetzten Stueck: gleicher Betrag), hoechstens 5 Tage auseinander
+--   Stueck (Dividende: gleicher Betrag; Sparplan-Kauf mit geschaetzten Stueck: gleicher Betrag; Kauf und Verkauf am selben Tag mit
+--   gleichem Betrag auch, wenn der Eintrag die Stueck der Datei gerundet oder abgeschnitten nennt), hoechstens 5 Tage auseinander
 --   (Ertrag nur am selben Tag: gleich grosse Ertraege im Wochentakt sind verschiedene Zeilen).
 --   Nie ein Paar:
 --     * eine Buchung, die ihre Bankzeile schon hatte (bis zum Schnitt aus einem Import gebucht oder in
@@ -12,7 +13,7 @@
 --     * eine Zeile bis zum Schnitt mit einer Buchung danach;
 --     * eine Uebernahme (auch ihre Einzelkaeufe) mit einer Zeile nach ihrem Tag;
 --     * eine Zeile im uebernommenen Bestand (ausser Dividende) oder bis zum Kontobeginn mit einer Buchung danach.
---   Bei mehreren Moeglichkeiten zuerst: schon abgehakte Buchung (an ihre alte Zeile), selber Tag, gleicher Betrag, naechster
+--   Bei mehreren Moeglichkeiten zuerst: schon abgehakte Buchung (an ihre alte Zeile), genau gleiche Stueck, selber Tag, gleicher Betrag, naechster
 --   Tag, neue Zeile (Muster Schluss-Schleife in fn_statement_match). Bleibt dabei eine neue Zeile frei, obwohl Umhaengen sie
 --   decken koennte (ihre einzige Buchung haelt eine Zeile, die auch eine andere nehmen kann), wird die kuerzeste solche Kette
 --   umgehaengt: es gelten dieselben Verbote, und jede gedeckte Zeile bleibt gedeckt. Eine Zeile bis zum Schnitt loest das nie
@@ -20,13 +21,13 @@
 --   Eingabe: p_account (Verrechnungskonto), p_rows (alle Zeilen aus fn_bank_export_load), p_lines (die Zeilen, die der
 --   Monats-Check bucht, samt spaeten; NULL = nur das Datum entscheidet), p_cut (Schnitt; NULL = alle Zeilen neu, keine Buchung
 --   gilt als abgehakt), p_skip_group (Gruppe, die nicht zaehlt: die Uebernahme, die gerade ersetzt wird).
---   Rueckgabe: jsonb-Array {row_no, transaction_id, tx_date, amount, recurring_payment_id|null, doubt_rows|null}, je row_no
+--   Rueckgabe: jsonb-Array {row_no, transaction_id, tx_date, amount, shares (laut Datei), recurring_payment_id|null, doubt_rows|null}, je row_no
 --   und je transaction_id hoechstens ein Eintrag.
 --   doubt_rows: Eine Buchung, deren Bankzeile in den 5 Tagen davor auch an einem Tag liegen kann, den keine Datei zeigte (diese erst ab
 --   ihrer ersten Zeile, ein frueherer Auszug ohne Luecke seinen Zeitraum, sonst ab file_from); dann ist eine der gedeckten Zeilen neu.
 --   Genannt sind alle row_no, die es sein koennen: ihre eigene und jede, die beim Aufruecken der uebrigen gepaarten Buchungen frei
 --   wird. Freie Buchungen zaehlen nicht mit, denn deren eigene Zeile kann noch kommen. Kein Zweifel bei einer aus einem Import
---   gebuchten Buchung, wenn jeder gleiche Eintrag des Tages dort seine Zeile hat, oder nach dem Abhaken durch einen Auszug, dessen Datei
+--   gebuchten Buchung, bei einem Sparplan-Kauf mit genau einer passenden Zeile, wenn jeder gleiche Eintrag des Tages dort seine Zeile hat, oder nach dem Abhaken durch einen Auszug, dessen Datei
 --   spaetestens an ihrem Tag beginnt; sonst hat er ihre Zeile womoeglich selbst nur vermutet.
 --   null = kein Zweifel, oder alle diese Zeilen liegen bis zum Schnitt und werden ohnehin nicht gebucht.
 -- ============================================================
@@ -77,11 +78,21 @@ BEGIN
                                   WHERE s.account_id = p_account AND t.id = ANY(s.checked_tx_ids)
                                     AND COALESCE(s.file_from, CASE WHEN COALESCE(s.export_gap, 0) = 0 THEN s.period_start END) <= t.transaction_date)
                        OR (SELECT count(*) FROM r JOIN h ON h.isin = r.isin OR (r.isin IS NULL AND h.isin IS NULL AND h.sym = r.sym)
-                           WHERE h.id = t.holding_id AND r.kind = t.category::text AND r.d = t.transaction_date AND r.sh = abs(t.shares)
+                           WHERE h.id = t.holding_id AND r.kind = t.category::text AND r.d = t.transaction_date
+                             AND (r.sh = abs(t.shares) OR (r.kind = 'buy' AND t.recurring_payment_id IS NOT NULL)
+                                  OR (r.kind IN ('buy', 'sell') AND abs(t.shares) IN (round(r.sh, scale(trim_scale(t.shares))), trunc(r.sh, scale(trim_scale(t.shares))))))
                              AND round(r.amt - t.amount, 2) = 0)
                           >= (SELECT count(*) FROM finance.transactions g
                               WHERE g.holding_id = t.holding_id AND g.category = t.category AND g.transaction_date = t.transaction_date
-                                AND g.shares = t.shares AND g.amount = t.amount) AS sure,
+                                AND g.shares = t.shares AND g.amount = t.amount)
+                       -- Sparplan per Knopf: gebucht am Termin, die Bank am naechsten Boersentag. Ein Eintrag, eine Zeile: das ist sie
+                       OR (t.recurring_payment_id IS NOT NULL
+                           AND (SELECT count(*) FROM r JOIN h ON h.isin = r.isin OR (r.isin IS NULL AND h.isin IS NULL AND h.sym = r.sym)
+                                WHERE h.id = t.holding_id AND r.kind = t.category::text AND round(r.amt - t.amount, 2) = 0
+                                  AND r.d BETWEEN t.transaction_date - 5 AND t.transaction_date + 5) = 1
+                           AND (SELECT count(*) FROM finance.transactions g
+                                WHERE g.holding_id = t.holding_id AND g.category = t.category AND g.amount = t.amount
+                                  AND g.transaction_date BETWEEN t.transaction_date - 5 AND t.transaction_date + 5) = 1) AS sure,
                    t.group_id IS NOT NULL
                        AND (EXISTS (SELECT 1 FROM finance.transactions g
                                     WHERE g.group_id = t.group_id AND g.category::text = 'position_takeover')
@@ -106,13 +117,16 @@ BEGIN
         CROSS JOIN LATERAL (SELECT abs(t.amount - r.amt) <= 0.005 AS same_amt, abs(t.d - r.d) AS days) x
         WHERE x.days <= CASE WHEN r.kind = 'reward' THEN 0 ELSE 5 END
           AND (CASE WHEN r.kind = 'dividend' THEN x.same_amt ELSE t.sh = r.sh END
-               OR (r.kind = 'buy' AND t.rp IS NOT NULL AND x.same_amt))
+               OR (r.kind = 'buy' AND t.rp IS NOT NULL AND x.same_amt)
+               -- von Hand gekuerzt eingetragen: die Stueck der Datei ergeben auf dessen Stellen gerundet oder abgeschnitten den Eintrag
+               OR (r.kind IN ('buy', 'sell') AND x.same_amt AND x.days = 0 AND NOT t.taken
+                   AND t.sh IN (round(r.sh, scale(trim_scale(t.sh))), trunc(r.sh, scale(trim_scale(t.sh))))))
           AND NOT (t.done AND r.open)
           AND (r.open OR t.d <= p_cut)
           AND NOT (t.taken AND r.d > t.d)
           AND NOT COALESCE(r.kind <> 'dividend' AND r.d <= h.tday AND t.d > h.tday, false)
           AND NOT COALESCE(r.d <= v_begin AND t.d > v_begin, false)
-        ORDER BY t.done DESC, (x.days = 0) DESC, x.same_amt DESC, x.days, r.open DESC, r.d, r.no, t.id
+        ORDER BY t.done DESC, (t.sh = r.sh) DESC NULLS LAST, (x.days = 0) DESC, x.same_amt DESC, x.days, r.open DESC, r.d, r.no, t.id
     LOOP
         v_e_row := v_e_row || v_c.no;
         v_e_tx  := v_e_tx || v_c.id;
@@ -158,6 +172,7 @@ BEGIN
             )
             SELECT COALESCE(jsonb_agg(jsonb_build_object('row_no', p.no, 'transaction_id', t.id, 'tx_date', t.transaction_date,
                                                          'amount', t.amount, 'recurring_payment_id', t.recurring_payment_id,
+                                                         'shares', (SELECT (e->>'shares')::numeric FROM jsonb_array_elements(p_rows) e WHERE (e->>'row_no')::int = p.no),
                                                          'doubt_rows', (SELECT jsonb_agg(d.no ORDER BY d.no) FROM d WHERE d.id = p.id
                                                                         HAVING bool_or(d.no = ANY(v_open)))) ORDER BY p.no), '[]'::jsonb)
             FROM p JOIN finance.transactions t ON t.id = p.id);

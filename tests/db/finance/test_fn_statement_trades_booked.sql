@@ -729,4 +729,89 @@ BEGIN
     IF v_n < 100 OR v_mehr < 40 THEN RAISE EXCEPTION 'FAIL [5i zu wenig Faelle]: %, davon mit mehreren Zeilen %', v_n, v_mehr; END IF;
     RAISE NOTICE 'PASS [5i Zufall: % zweifelhafte Eintraege, % mit mehreren Zeilen]', v_n, v_mehr;
 END $$;
+-- ---------- 9. Genaue Stueckzahl der Bank ----------
+-- Bestand und je Kauf/Verkauf Stueck, * = geschaetzt
+CREATE FUNCTION pg_temp.stueck(k text) RETURNS text LANGUAGE sql AS $$
+    SELECT trim_scale(h.shares) || ' aus ' || (SELECT string_agg(trim_scale(t.shares) || CASE WHEN t.shares_estimated THEN '*' ELSE '' END, ' ' ORDER BY t.id)
+                                               FROM finance.transactions t WHERE t.holding_id = h.id)
+    FROM finance.depot_holdings h WHERE h.account_id = pg_temp.konto(k, 'Depot') $$;
+-- Hinweis 'replaced alt neu' bzw. 'kept alt neu' und neu gebuchte Wertpapier-Zeilen
+CREATE FUNCTION pg_temp.ersetzt(v jsonb) RETURNS text LANGUAGE sql AS $$
+    SELECT COALESCE((SELECT string_agg(replace(c->>'value', 'finance.note.statement_shares_', '') || ' ' || trim_scale((c->'params'->'old'->>'value')::numeric) || ' ' || trim_scale((c->'params'->'new'->>'value')::numeric), ', ')
+                     FROM jsonb_array_elements(v->'card_lines') c WHERE starts_with(c->>'value', 'finance.note.statement_shares_')), 'nichts')
+        || ' / neu ' || COALESCE((SELECT string_agg(x->>'kind', ' ') FROM jsonb_array_elements(v->'trades') x), '-') $$;
+CREATE FUNCTION pg_temp.gleich(p_was text, ist text, soll text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    IF ist IS DISTINCT FROM soll THEN RAISE EXCEPTION 'FAIL [%]: soll %, ist %', p_was, soll, ist; END IF;
+    RAISE NOTICE 'PASS [%]', p_was;
+END $$;
+CREATE FUNCTION pg_temp.verkauf(k text, p_d text, p_stk text, p_kurs numeric) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v jsonb;
+BEGIN
+    PERFORM pg_temp.uhr(p_d);
+    v := finance.fn_book_stock_sell(jsonb_build_object('settlement_id', pg_temp.konto(k), 'quote_currency', 'EUR', 'shares', p_stk, 'price_per_share', p_kurs,
+             'transaction_date', p_d, 'holding_id', (SELECT id FROM finance.depot_holdings WHERE account_id = pg_temp.konto(k, 'Depot'))));
+    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Verkauf %: %', k, v; END IF;
+END $$;
+DO $$
+DECLARE v jsonb; v_rp int;
+BEGIN
+    -- 9a: gerundet eingetragen -> die Zahl der Bank; die Ruecknahme stellt den Eintrag wieder her
+    PERFORM pg_temp.start('i1', '2026-10-01', 1000); PERFORM pg_temp.hand('i1', '2026-10-10', '0.5', 102);
+    PERFORM pg_temp.zeile('i1', '2026-10-10', 'BUY', '0.498753', '-50', '-1');
+    v := pg_temp.monat('i1', '2026-11-02', 949);
+    PERFORM pg_temp.gleich('9a Karte', pg_temp.ersetzt(v), 'replaced 0.5 0.498753 / neu -');
+    PERFORM pg_temp.gleich('9a Bestand', pg_temp.stueck('i1'), '0.498753 aus 0.498753');
+    v := finance.fn_void_bank_statement(jsonb_build_object('account_id', pg_temp.konto('i1')));
+    PERFORM pg_temp.gleich('9a Ruecknahme', (v->>'ok') || ' ' || pg_temp.stueck('i1'), 'true 0.5 aus 0.5');
+
+    -- 9b: auch der Verkauf ist gerundet eingetragen. Bei genug Bestand kein zweiter Verkauf ...
+    PERFORM pg_temp.start('i2', '2026-10-01', 1000); PERFORM pg_temp.hand('i2', '2026-10-02', '5', 100); PERFORM pg_temp.verkauf('i2', '2026-10-12', '0.5', 104);
+    PERFORM pg_temp.zeile('i2', '2026-10-02', 'BUY', '5', '-500'); PERFORM pg_temp.zeile('i2', '2026-10-12', 'SELL', '-0.498753', '52');
+    v := pg_temp.monat('i2', '2026-11-02', 552);
+    PERFORM pg_temp.gleich('9b Verkauf einmal', pg_temp.ersetzt(v) || ' / ' || pg_temp.stueck('i2'), 'nichts / neu - / 4.5 aus 5 -0.5');
+    -- ... und ist alles verkauft, bleibt kein Rest: gerundet wie abgeschnitten
+    PERFORM pg_temp.start('i3', '2026-10-01', 1000); PERFORM pg_temp.hand('i3', '2026-10-10', '0.5', 102); PERFORM pg_temp.verkauf('i3', '2026-10-12', '0.5', 104);
+    PERFORM pg_temp.zeile('i3', '2026-10-10', 'BUY', '0.498753', '-50', '-1'); PERFORM pg_temp.zeile('i3', '2026-10-12', 'SELL', '-0.498753', '52');
+    v := pg_temp.monat('i3', '2026-11-02', 1001);
+    PERFORM pg_temp.gleich('9b gerundet', pg_temp.ersetzt(v) || ' / ' || pg_temp.stueck('i3'), 'kept 0.5 0.498753 / neu - / 0 aus 0.5 -0.5');
+    PERFORM pg_temp.start('i4', '2026-10-01', 1000); PERFORM pg_temp.hand('i4', '2026-10-10', '0.49', 100); PERFORM pg_temp.verkauf('i4', '2026-10-12', '0.49', 100);
+    PERFORM pg_temp.zeile('i4', '2026-10-10', 'BUY', '0.498753', '-49'); PERFORM pg_temp.zeile('i4', '2026-10-12', 'SELL', '-0.498753', '49');
+    v := pg_temp.monat('i4', '2026-11-02', 1000);
+    PERFORM pg_temp.gleich('9b abgeschnitten', pg_temp.ersetzt(v) || ' / ' || pg_temp.stueck('i4'), 'kept 0.49 0.498753 / neu - / 0 aus 0.49 -0.49');
+
+    -- 9c: der Verkauf der Datei braucht die genaue Zahl des Kaufs; die Ruecknahme loest beides
+    PERFORM pg_temp.start('i5', '2026-10-01', 1000); PERFORM pg_temp.hand('i5', '2026-10-10', '0.49', 100);
+    PERFORM pg_temp.zeile('i5', '2026-10-10', 'BUY', '0.498753', '-49'); PERFORM pg_temp.zeile('i5', '2026-10-12', 'SELL', '-0.498753', '52');
+    v := pg_temp.monat('i5', '2026-11-02', 1003);
+    PERFORM pg_temp.gleich('9c Verkauf der Datei', pg_temp.ersetzt(v) || ' / ' || pg_temp.stueck('i5'), 'replaced 0.49 0.498753 / neu sell / 0 aus 0.498753 -0.498753');
+    v := finance.fn_void_bank_statement(jsonb_build_object('account_id', pg_temp.konto('i5')));
+    PERFORM pg_temp.gleich('9c Ruecknahme', (v->>'ok') || ' ' || pg_temp.stueck('i5'), 'true 0.49 aus 0.49');
+
+    -- 9d: danach verkauft -> die Ruecknahme lehnt ab, statt den Bestand unter null zu setzen
+    PERFORM pg_temp.start('i6', '2026-10-01', 1000); PERFORM pg_temp.hand('i6', '2026-10-10', '0.49', 100);
+    PERFORM pg_temp.zeile('i6', '2026-10-10', 'BUY', '0.498753', '-49');
+    PERFORM pg_temp.monat('i6', '2026-11-02', 951); PERFORM pg_temp.verkauf('i6', '2026-11-03', '0.498753', 104);
+    v := finance.fn_void_bank_statement(jsonb_build_object('account_id', pg_temp.konto('i6')));
+    PERFORM pg_temp.gleich('9d Ruecknahme abgelehnt', (v->>'ok') || ' ' || starts_with(v->>'reason', 'The share count of "Ulmen ETF"') || ' ' || pg_temp.stueck('i6'),
+                           'false true 0 aus 0.498753 -0.498753');
+
+    -- 9e: Bestandsuebernahme bleibt, wie sie ist; ein anderer Kauf mit gleichem Betrag ist ein eigener
+    PERFORM pg_temp.start('i7', '2026-10-01', 1000); PERFORM pg_temp.hand('i7', '2026-10-10', '0.5', 100, '{"existing_position":true}');
+    PERFORM pg_temp.zeile('i7', '2026-10-10', 'BUY', '0.498753', '-50');
+    PERFORM pg_temp.gleich('9e Uebernahme', pg_temp.ersetzt(pg_temp.monat('i7', '2026-11-02', 950, p_buchen => FALSE)), 'nichts / neu -');
+    PERFORM pg_temp.start('i8', '2026-10-01', 1000); PERFORM pg_temp.hand('i8', '2026-10-10', '0.5', 100);
+    PERFORM pg_temp.zeile('i8', '2026-10-10', 'BUY', '0.43', '-50');
+    PERFORM pg_temp.gleich('9e anderer Kauf', pg_temp.ersetzt(pg_temp.monat('i8', '2026-11-02', 900)) || ' / ' || pg_temp.stueck('i8'), 'nichts / neu buy / 0.93 aus 0.5 0.43');
+
+    -- 9f: Sparplan am Sonntag per Knopf, die Bank am Montag, und das ist die erste Zeile der Datei
+    PERFORM pg_temp.start('i9', '2026-10-15', 1000); v_rp := pg_temp.sparplan('i9', '2026-11-01');
+    PERFORM pg_temp.uhr('2026-11-01');
+    v := finance.fn_book_savings_plan_execution(jsonb_build_object('recurring_payment_id', v_rp, 'due_date', '2026-11-01', 'transaction_date', '2026-11-01',
+             'shares', '1.25', 'price_per_share', '80'));
+    IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Ausfuehrung: %', v; END IF;
+    PERFORM pg_temp.zeile('i9', '2026-11-02', 'BUY', '1.243902', '-100');
+    v := pg_temp.monat('i9', '2026-11-20', 900);
+    PERFORM pg_temp.gleich('9f Sparplan', pg_temp.ersetzt(v) || ' / ' || pg_temp.stueck('i9') || ' / ' || pg_temp.hinweis(v), 'replaced 1.25 1.243902 / neu - / 1.243902 aus 1.243902 / nein');
+END $$;
 ROLLBACK;

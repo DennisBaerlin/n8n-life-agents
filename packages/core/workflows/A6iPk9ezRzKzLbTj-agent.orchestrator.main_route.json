@@ -3645,8 +3645,8 @@
       "onError": "continueRegularOutput",
       "credentials": {
         "postgres": {
-          "id": "__CRED_POSTGRES_CORE_RO__",
-          "name": "Postgres core_ro (read-only)"
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
         }
       }
     },
@@ -5592,7 +5592,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Vorschlag mit Knopf (DB bestimmt den Schritt, das Modell formuliert nur)**\n\nNext step (nach Onboarding pin, core_ro) liest core.fn_get_next_step: Schritt (offener Einrichtungs-Abschnitt laut Menü-Reihenfolge, für Mitglieder nur per_user-Abschnitte ihrer Rolle (for_roles), dann für den Owner der erste offene Plan, sonst none/wait), Beispielfrage und offer (darf jetzt ein Vorschlag mit Knopf kommen). Die Flags next_step/offer/next_example stehen am Ende des Router-Prompts (Regel 8). Bei Gruß, Lebenszeichen und und-jetzt antwortet der Router mit einem Satz und der letzten Zeile NEXT_STEP. Relay compose entfernt die Zeile vor jedem Parsen (auch aus Spezialisten-Teilen) und setzt next_marker nur für die letzte Zeile einer Quelle mit Marker-Recht (Router ohne Werkzeug, Hilfe-Agent). Jede andere Sende-Kette entfernt die Zeile in New-TelegramRelayChain. Next step marker? -> Next step at send liest den Schritt neu (hat der Lauf selbst einen Abschnitt geschlossen, kam schon die Fortschritts-Karte mit Weiter-Knopf -> anderer callback = kein zweiter Knopf) und zählt den Vorschlag über core.fn_claim_next_step_offer (1x je Tag bei Gruß/Lebenszeichen, 3x je Schritt und Lage, Werte in core.config next_step.*). Show next step? -> Send with next step (ein Knopf, HTML-Plain); jedes Nein und der Fehler-Ausgang -> normale Relay-Kette ohne Knopf. Bewusst hingenommen: meldet der Knopf-Send einen Fehler, obwohl Telegram die Nachricht zugestellt hat, kommt der Text doppelt; zwei fast gleichzeitige Grüße -> der zweite Satz ohne Knopf. Ein Tipp auf einen Vorschlags-Knopf (Suffix :next) läuft über Next step tap (core.fn_check_next_step_tap): veraltet -> Toast + Übersicht statt einen erledigten Abschnitt neu zu starten.",
+        "content": "## Ablauf\n**Vorschlag mit Knopf (DB bestimmt den Schritt, das Modell formuliert nur)**\n\nNext step (nach Onboarding pin, Haupt-Credential) liest core.fn_get_next_step: Schritt (offener Einrichtungs-Abschnitt laut Menü-Reihenfolge, für Mitglieder nur per_user-Abschnitte ihrer Rolle (for_roles), dann für den Owner der erste offene Plan, sonst none/wait), Beispielfrage und offer (darf jetzt ein Vorschlag mit Knopf kommen). Die Flags next_step/offer/next_example stehen am Ende des Router-Prompts (Regel 8). Bei Gruß, Lebenszeichen und und-jetzt antwortet der Router mit einem Satz und der letzten Zeile NEXT_STEP. Relay compose entfernt die Zeile vor jedem Parsen (auch aus Spezialisten-Teilen) und setzt next_marker nur für die letzte Zeile einer Quelle mit Marker-Recht (Router ohne Werkzeug, Hilfe-Agent). Jede andere Sende-Kette entfernt die Zeile in New-TelegramRelayChain. Next step marker? -> Next step at send liest den Schritt neu (hat der Lauf selbst einen Abschnitt geschlossen, kam schon die Fortschritts-Karte mit Weiter-Knopf -> anderer callback = kein zweiter Knopf) und zählt den Vorschlag über core.fn_claim_next_step_offer (1x je Tag bei Gruß/Lebenszeichen, 3x je Schritt und Lage, Werte in core.config next_step.*). Show next step? -> Send with next step (ein Knopf, HTML-Plain); jedes Nein und der Fehler-Ausgang -> normale Relay-Kette ohne Knopf. Bewusst hingenommen: meldet der Knopf-Send einen Fehler, obwohl Telegram die Nachricht zugestellt hat, kommt der Text doppelt; zwei fast gleichzeitige Grüße -> der zweite Satz ohne Knopf. Ein Tipp auf einen Vorschlags-Knopf (Suffix :next) läuft über Next step tap (core.fn_check_next_step_tap): veraltet -> Toast + Übersicht statt einen erledigten Abschnitt neu zu starten.",
         "height": 380,
         "width": 640,
         "color": 4

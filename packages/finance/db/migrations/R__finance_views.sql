@@ -59,7 +59,8 @@ DROP VIEW IF EXISTS finance.balance_drift_check CASCADE;
 CREATE VIEW finance.active_recurring_payments AS
 SELECT *,
        finance.fn_recurring_last_valid_day(id) AS last_valid_day,  -- inklusives Ende der Kette; valid_to ist exklusiv und je Glied
-       finance.fn_schedule_label(schedule_unit, schedule_interval, schedule_day_of_month, schedule_days_of_month) AS rhythm
+       finance.fn_schedule_label(schedule_unit, schedule_interval, schedule_day_of_month, schedule_days_of_month) AS rhythm,
+       finance.fn_recurring_planned_text(id, current_date) AS planned_changes   -- schon gespeicherte spaetere Betraege
 FROM finance.recurring_payments
 WHERE status = 'active'
   AND valid_from <= current_date
@@ -142,7 +143,8 @@ SELECT
     (finance.fn_loan_projected_payoff(l.id, current_date)).interest_total AS interest_remaining_projected,
     finance.fn_account_label(la.emoji, la.account_type, la.name) AS loan_account_label,
     -- Anzeige des Kredits: Zeichen seines Kreditkontos + Kreditname (wie die Mini-App, fn_app_account_value)
-    finance.fn_account_label(la.emoji, la.account_type, l.name) AS label
+    finance.fn_account_label(la.emoji, la.account_type, l.name) AS label,
+    finance.fn_recurring_planned_text(l.recurring_payment_id, current_date) AS planned_changes   -- schon gespeicherte spaetere Raten
 FROM finance.loans l
 LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(l.recurring_payment_id, current_date)
 LEFT JOIN LATERAL (
@@ -295,7 +297,10 @@ FROM classed c;
 CREATE VIEW finance.monthly_cashflow_overview AS
 SELECT id, name, amount, schedule_interval, schedule_unit, schedule_days_of_month, monthly_equivalent, account_id, account_name,
        status, valid_from, valid_to, currency, monthly_equivalent_eur, last_valid_day,
-       target_account_id, cashflow_class, income_eur, consumption_eur, principal_eur, saving_eur, fx_gap, starts_on, account_label
+       target_account_id, cashflow_class, income_eur, consumption_eur, principal_eur, saving_eur, fx_gap, starts_on, account_label,
+       -- Jahresbetrag aus dem Betrag je Ausfuehrung, nie Monatswert mal 12 (Rundung)
+       finance.fn_to_eur(finance.fn_annual_equivalent(amount, schedule_interval, schedule_unit,
+                                                      COALESCE(cardinality(schedule_days_of_month), 1)), currency) AS annual_equivalent_eur
 FROM finance.recurring_cashflow_classified
 WHERE cashflow_class <> 'transfer';
 

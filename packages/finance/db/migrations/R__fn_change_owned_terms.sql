@@ -169,17 +169,16 @@ $$;
 CREATE OR REPLACE FUNCTION finance.fn_recurring_later_planned(p_rp_id int, p_after date)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    v_list  TEXT;
+    v_after DATE := GREATEST(p_after, core.fn_today());
+    v_list  TEXT := finance.fn_recurring_planned_text(p_rp_id, v_after);
     v_lines JSONB;
 BEGIN
-    SELECT string_agg(abs(r.amount) || ' from ' || r.valid_from, ', ' ORDER BY r.valid_from),
-           jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.recurring_planned_next', 'params', jsonb_build_object(
-               'date', jsonb_build_object('kind', 'date', 'value', r.valid_from),
-               'amount', jsonb_build_object('kind', 'money', 'value', abs(r.amount), 'currency', a.currency))) ORDER BY r.valid_from)
-      INTO v_list, v_lines
-      FROM finance.recurring_payments r JOIN finance.accounts a ON a.id = r.account_id JOIN finance.recurring_payments pr ON pr.id = r.predecessor_id
-     WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id)) AND r.valid_from <= COALESCE(pr.valid_to, r.valid_from)
-       AND r.valid_from > GREATEST(p_after, core.fn_today()) AND (r.valid_to IS NULL OR r.valid_to > r.valid_from);
+    SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.recurring_planned_next', 'params', jsonb_build_object(
+               'date', jsonb_build_object('kind', 'date', 'value', c.valid_from),
+               'amount', jsonb_build_object('kind', 'money', 'value', c.amount, 'currency', a.currency))) ORDER BY c.valid_from)
+      INTO v_lines
+      FROM finance.fn_recurring_planned_changes(p_rp_id, v_after) c
+      JOIN finance.recurring_payments r ON r.id = p_rp_id JOIN finance.accounts a ON a.id = r.account_id;
     RETURN CASE WHEN v_list IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('later_planned', v_list, 'card_lines', v_lines) END;
 END;
 $$;

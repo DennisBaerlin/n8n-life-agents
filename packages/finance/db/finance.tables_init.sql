@@ -1508,6 +1508,26 @@ RETURNS date LANGUAGE sql STABLE AS $$
     LIMIT 1;
 $$;
 
+-- fn_recurring_planned_changes (READ, STABLE): die geplanten Aenderungen einer Raten-Kette nach p_after: Glieder, die lueckenlos an
+--   ihren Vorgaenger anschliessen und nicht leer sind (ein Neustart nach einer Luecke ist keine Aenderung). Eine Zeile je Aenderung,
+--   amount positiv. Konsumenten: active_recurring_payments und loan_overview (planned_changes), fn_recurring_later_planned.
+--   Init wie fn_recurring_effective. Tests: tests/db/finance/test_view_planned_changes.sql
+CREATE OR REPLACE FUNCTION finance.fn_recurring_planned_changes(p_rp_id int, p_after date)
+RETURNS TABLE (valid_from date, amount numeric) LANGUAGE sql STABLE AS $$
+    SELECT r.valid_from, abs(r.amount)
+    FROM finance.recurring_payments r
+    JOIN finance.recurring_payments pr ON pr.id = r.predecessor_id
+    WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id)) AND r.valid_from <= COALESCE(pr.valid_to, r.valid_from)
+      AND r.valid_from > p_after AND (r.valid_to IS NULL OR r.valid_to > r.valid_from);
+$$;
+
+-- fn_recurring_planned_text (READ, STABLE): dieselben Aenderungen als Text fuer Agenten: '95.00 from 2027-06-01, ...'; NULL = keine.
+CREATE OR REPLACE FUNCTION finance.fn_recurring_planned_text(p_rp_id int, p_after date)
+RETURNS text LANGUAGE sql STABLE AS $$
+    SELECT string_agg(c.amount || ' from ' || c.valid_from, ', ' ORDER BY c.valid_from)
+    FROM finance.fn_recurring_planned_changes(p_rp_id, p_after) c;
+$$;
+
 -- fn_recurring_starts_within_cycle (READ, IMMUTABLE): die eine Regel „zaehlt schon regulaer".
 --   Wer eine laufende Zahlung erfasst, nennt ihren naechsten Termin; der wird valid_from. Liegt er innerhalb eines eigenen
 --   Rhythmus, wartet die Zahlung nur auf diesen Termin und zaehlt in der Monatsrechnung; liegt er spaeter, ist sie wirklich

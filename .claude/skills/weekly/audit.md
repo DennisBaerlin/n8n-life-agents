@@ -40,8 +40,11 @@ Prüft den Bestand gegen die geschriebenen Gesetze des Repos, nicht eine einzeln
 - Veraltete Fälle: Tool oder Regel, die der Fall erwartet, gibt es nicht mehr; je Vorschlag der Beleg und die Begründung.
 - Doppelte Fälle: zwei Fälle prüfen dieselbe Eigenschaft; je Vorschlag, welcher bleibt.
 - Quarantäne ohne Grund oder mit erfülltem Re-Evaluierungs-Trigger.
+- Bemerken die Tests Fehler? Fünf `fn_*` mit Rechnung oder Grenze, zuletzt geänderte zuerst: im eigenen Wegwerf-Arbeitsordner und Test-Container je ein Vorzeichen oder einen Grenzwert verdrehen, nur ihren Test fahren (`db_test.ps1 -Filter`). Bleibt er grün, ist das ein Fund. Nichts davon wird committet.
+- Wackelnde Tests: die letzten 100 roten Läufe (`.\scripts\dev\github_public.ps1 -Path 'actions/runs?status=failure&per_page=100'`) und Neustarts (`run_attempt` über 1). Wurde derselbe Stand ohne Änderung grün, ist das ein Fund; je Test Häufigkeit und Ursache.
 
 **Doku-Faktencheck gegen den Code** (`docs/reference/*.md`, Sub-`CLAUDE.md`, `docs/site/content/` = Nutzer-Doku; nur Vorschläge)
 - Jede Behauptung gegen den Code prüfen: Namen von Funktionen, Tabellen, Workflows, Skripten, Schaltern sowie Zahlen. Existiert es, heißt es so, verhält es sich so?
 - Fund = Datei:Zeile, Behauptung, Code-Stand (mit Beleg-Datei). Generierte Dateien (`docs/fn_catalog.md`, `docs/site/public/`) sind nicht von Hand zu ändern: dort Drift der Quelle melden.
+- `docs/reference/` zusätzlich: Was Code, Kommentar oder Kopf schon sagt, ist ein Fund „doppelt“, mit der Code-Stelle. Es bleiben Grund, Falle, Entscheid und das Zusammenspiel mehrerer Dateien; steht ein Grund nur in der Doku, bleibt er.
 - Nutzer-Doku zusätzlich: Aussagen über Bedienung, die der Code nicht (mehr) hergibt.

@@ -82,6 +82,7 @@
   "finance.note.until_free_money_bank": "Important: enter {date} at your bank as the last transfer.",
   "finance.note.until_free_money_manual": "After {date} you simply stop transferring.",
   "finance.note.until_free_money_unsure": "I set up nothing at your bank; if you have a standing order there, enter {date} as the last transfer.",
+  "finance.note.no_auto_resume": "After that the payment does not continue by itself. If it should run again later, tell me from when.",
   "finance.label.last_transfer": "Last transfer",
   "finance.label.last_execution": "Last execution",
   "finance.label.next_execution": "Next execution",

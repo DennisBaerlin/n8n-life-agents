@@ -57,6 +57,8 @@
 CREATE OR REPLACE FUNCTION finance.fn_apply_bank_statement(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
+    v_shares JSONB;   -- replaced_shares
+    v_text   TEXT;
     v_prep     JSONB;
     v_acct     INT;
     v_prev_bal NUMERIC;
@@ -139,7 +141,7 @@ BEGIN
         IF v_drift <> 0 THEN
             v_r := finance.fn_reconcile_account(jsonb_build_object('account_id', v_acct,
                        'confirmed_balance', (v_prep->>'stmt_at_cut')::numeric,
-                       'reconciliation_date', v_prep->>'cut', 'notes', 'Monats-Check: Abweichung vor dem Zeitraum'));
+                       'reconciliation_date', v_prep->>'cut', 'notes', 'Monats-Check: Abweichung vor dem Zeitraum', 'keep_open', v_prep->'returned'));
             IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN
                 RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_r->>'reason';
             END IF;
@@ -158,19 +160,10 @@ BEGIN
                            'amount', (v_m->>'amount')::numeric, 'direction', 'inflow', 'category', 'interest',
                            'transaction_date', v_m->>'line_date', 'description', 'Zinsen laut Auszug'));
                 v_r := v_r || jsonb_build_object('transaction_id', v_r->'tx_id');
-            ELSIF v_m->>'kind' = 'transfer' THEN
-                -- Ad-hoc-Transfer (Stufe T): Abgang = dieses Konto ist Quelle. Unterwegs (partner_date): gebucht am Tag
+            ELSIF v_m->>'kind' = 'transfer' OR v_m ? 'partner_date' OR v_m ? 'partner_lump' THEN
+                -- Uebertrag, frei oder Dauerauftrag mit schon abgeglichenem Gegenkonto. Unterwegs (partner_date): gebucht am Tag
                 -- nach dem Abgleich des Gegenkontos, danach das Bein DIESES Kontos aufs Zeilendatum
-                v_r := finance.fn_book_transfer(jsonb_build_object(
-                           'from_account_id', CASE WHEN (v_m->>'amount')::numeric < 0 THEN v_acct ELSE (v_m->>'other_account_id')::int END,
-                           'to_account_id',   CASE WHEN (v_m->>'amount')::numeric < 0 THEN (v_m->>'other_account_id')::int ELSE v_acct END,
-                           'from_account_name', CASE WHEN (v_m->>'amount')::numeric < 0 THEN v_prep->>'account_name' ELSE v_m->>'name' END,
-                           'to_account_name',   CASE WHEN (v_m->>'amount')::numeric < 0 THEN v_m->>'name' ELSE v_prep->>'account_name' END,
-                           'amount', abs((v_m->>'amount')::numeric) - COALESCE((v_m->>'fee')::numeric, 0),
-                           'transaction_date', COALESCE(v_m->>'partner_date', v_m->>'book_date', v_m->>'line_date'),
-                           'purpose', CASE WHEN v_m ? 'partner_lump' THEN 'Monats-Check, aus Sammelbetrag' ELSE 'Monats-Check' END)
-                           || CASE WHEN v_m ? 'other_in_opening'
-                                   THEN jsonb_build_object('skip_opening_leg', 'true', 'opening_date', v_m->>'opening_date') ELSE '{}'::jsonb END);
+                v_r := finance.fn_statement_book_transfer(v_m, v_acct, v_prep->>'account_name');
                 IF (v_r->>'ok')::boolean AND (v_m ? 'partner_date' OR v_m ? 'partner_lump') THEN
                     UPDATE finance.transactions SET transaction_date = (v_m->>'line_date')::date
                     WHERE id IN ((v_r->>'debit_tx_id')::int, (v_r->>'credit_tx_id')::int) AND account_id = v_acct;
@@ -196,7 +189,8 @@ BEGIN
                     END IF;
                     v_offsets := v_offsets || jsonb_build_object('account_id', (v_m->>'other_account_id')::int,
                                      'lump_tx_id', (v_m->'partner_lump'->>'lump_tx_id')::int,
-                                     'account_name', v_m->>'name', 'account_label', v_m->>'label', 'amount', abs(v_leg),
+                                     'account_name', COALESCE(v_m->>'other_account_name', v_m->>'name'),
+                                     'account_label', COALESCE(v_m->>'other_account_label', v_m->>'label'), 'amount', abs(v_leg),
                                      'date', v_m->'partner_lump'->>'offset_date', 'rest_after', v_rest_after);
                 END IF;
                 -- Gebuehr der Auszahlung (Profil) in derselben Gruppe (ein Write = ein Void): fee = Bein auf DIESEM Konto
@@ -306,6 +300,10 @@ BEGIN
         -- id-Folge, ein Verkauf nach Ertraegen faellt so vor ihnen weg (sonst brach der Oversell-Schutz die Ruecknahme ab).
         -- Verkauf/Dividende/Ertrag einer erst in diesem Export gekauften Position: die Holding entsteht beim Kauf davor.
         -- Kauf/Verkauf buchen den Export-Betrag exakt (cost_basis_total bzw. total_credited), der Kurs folgt daraus.
+        -- vor den Verkaeufen der Datei: ihr Verkaufs-Check rechnet schon mit den genauen Stueck
+        SELECT COALESCE(jsonb_agg(e - 'ok'), '[]'::jsonb) INTO v_shares FROM jsonb_array_elements(v_prep->'share_changes') e WHERE (e->>'ok')::boolean;
+        v_text := finance.fn_statement_write_shares(v_shares);
+        IF v_text IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_text; END IF;
         FOR v_m IN SELECT e FROM jsonb_array_elements(COALESCE(v_prep->'trades', '[]'::jsonb)) e LOOP
             v_hold := NULLIF(v_m->>'holding_id', '')::int;
             IF v_hold IS NULL AND v_m->>'kind' <> 'buy' THEN
@@ -396,7 +394,7 @@ BEGIN
         v_linked := finance.fn_apply_savings_links(v_prep->'already_booked');   -- vor dem Abgleich: er ueberspringt offene Termine
 
         v_final := finance.fn_reconcile_account(jsonb_build_object('account_id', v_acct,
-                       'confirmed_balance', (v_prep->>'closing_balance')::numeric, 'reconciliation_date', v_prep->>'period_end',
+                       'confirmed_balance', (v_prep->>'closing_balance')::numeric, 'reconciliation_date', v_prep->>'period_end', 'keep_open', v_prep->'returned',
                        'notes', 'Monats-Check ' || (v_prep->>'period_start') || ' bis ' || (v_prep->>'period_end')));
         IF (v_final->>'ok')::boolean IS DISTINCT FROM true THEN
             RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_final->>'reason';
@@ -407,14 +405,15 @@ BEGIN
         INSERT INTO finance.bank_statements
             (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count,
              unmatched_out, unmatched_in, prev_last_reconciled_balance, prev_last_reconciled_at, skipped, learned_key_ids,
-             balance_source, export_gap, oneoff_out, oneoff_threshold, expense_threshold, linked_tx_ids, file_from, checked_tx_ids)
+             balance_source, export_gap, oneoff_out, oneoff_threshold, expense_threshold, linked_tx_ids, file_from, checked_tx_ids, replaced_shares, returned)
         VALUES (v_acct, (v_prep->>'period_start')::date, (v_prep->>'period_end')::date,
                 (v_prep->>'opening_balance')::numeric, (v_prep->>'closing_balance')::numeric, v_prep->>'currency',
                 (v_prep->>'line_count')::int, (v_prep->>'matched_count')::int,
                 (v_prep->>'unmatched_out')::numeric, (v_prep->>'unmatched_in')::numeric, v_prev_bal, v_prev_at,
                 v_skipped, v_keys, v_prep->>'balance_source', (v_prep->>'export_gap')::numeric,
                 (v_prep->>'oneoff_out')::numeric, (v_prep->>'oneoff_threshold')::numeric, (v_prep->>'expense_threshold')::numeric, v_linked, (v_prep->>'file_from')::date,
-                ARRAY(SELECT (e->>'transaction_id')::int FROM jsonb_array_elements(v_prep->'already_booked') e WHERE e->>'transaction_id' IS NOT NULL))
+                ARRAY(SELECT (e->>'transaction_id')::int FROM jsonb_array_elements(v_prep->'already_booked') e WHERE e->>'transaction_id' IS NOT NULL), v_shares,
+                (SELECT COALESCE(jsonb_agg(e - 'open'), '[]'::jsonb) FROM jsonb_array_elements(v_prep->'returned') e WHERE (e->>'open')::boolean))
         RETURNING id INTO v_stmt;
         INSERT INTO finance.statement_expenses (statement_id, expense_date, payee, amount, is_oneoff)
         SELECT v_stmt, x.date, x.payee, x.amount, x.oneoff

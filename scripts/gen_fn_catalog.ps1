@@ -75,18 +75,21 @@ if ($files.Count -eq 0) { throw "Keine R__fn_*.sql unter packages/*/db/migration
 # --- DEFINER-Hygiene-Gate: jede SECURITY-DEFINER-fn pinnt search_path (CVE-2018-1058) und hat
 #     ein eigenes REVOKE ... FROM PUBLIC in ihrer Datei (Least-Privilege); mehr prueft das Gate nicht (Standard: Splinter 0011 + CVE-2018-1058).
 #     Gelesen wird jede SQL-Datei der Pakete, je Anweisung: Kommentare fallen weg, Texte und $$-Ruempfe werden leer, sonst
-#     beendete ein ';' darin die Anweisung zu frueh. Gleichnamige Funktionen zaehlen je Signatur. Was so nicht lesbar ist (DEFINER
-#     im Rumpf eines DO-Blocks, ALTER FUNCTION, Name in Anfuehrungszeichen), ist rot statt still gruen.
+#     beendete ein ';' darin die Anweisung zu frueh. Ist eine von mehreren gleichnamigen Funktionen DEFINER, braucht jede ihr REVOKE
+#     (gezaehlt je Signatur, die Typen gleicht das Gate nicht ab). Was so nicht lesbar ist (DEFINER in einem Rumpf oder Text,
+#     ALTER FUNCTION, Name in Anfuehrungszeichen), ist rot statt still gruen.
 #     (1b) der gepinnte search_path endet auf pg_temp, sonst durchsucht PostgreSQL das temporaere Schema der
 #     Sitzung bei Tabellen zuerst (PG-Doku CREATE FUNCTION, "Writing SECURITY DEFINER Functions Safely").
 $rxDefiner = '(?i)\bSECURITY\s+DEFINER\b'
-$rxComment = '--[^\r\n]*|/\*.*?\*/'
+$rxDynamic = '(?is)\b(?:CREATE|ALTER)\b.*\bSECURITY\s+DEFINER\b'
+$rxComment = '--[^\r\n]*|/\*(?>/\*(?<d>)|\*/(?<-d>)|(?!/\*|\*/).)*(?(d)(?!))\*/'   # PostgreSQL schachtelt Block-Kommentare
 $rxQuiet   = [regex]::new($rxComment + '|(?<text>\b[eE]''(?:[^''\\]|\\.|'''')*''|''(?:[^'']|'''')*'')|\$(?<tag>[A-Za-z_]\w*|)\$(?<body>.*?)\$\k<tag>\$', 'Singleline')
 $rxCreate  = [regex]'(?is)\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+([a-z0-9_]+\.[a-z0-9_]+)\s*(\(.*?)(?=\b(?:RETURNS|LANGUAGE|SECURITY|AS)\b)'
 $rxRevoke  = [regex]'(?is)\bREVOKE\s+(?:ALL|EXECUTE)(?:\s+PRIVILEGES)?\s+ON\s+(?:FUNCTION|PROCEDURE|ROUTINE)\s+(.+?)\s+FROM\s+(.*\bPUBLIC\b)'
 $rxTarget  = [regex]'(?i)([a-z0-9_]+\.[a-z0-9_]+)\s*(\((?:[^()]|\([^()]*\))*\))?'
 function Add-Signature([hashtable]$Map, [string]$Name, [string]$Sig) {
     if (-not $Map.ContainsKey($Name)) { $Map[$Name] = @{} }
+    $Sig = $Sig -replace '\b(integer|int4)\b', 'int' -replace '\bboolean\b', 'bool' -replace '\bcharacter\s+varying\b', 'varchar' -replace '\btimestamp\s+with\s+time\s+zone\b', 'timestamptz'
     $Map[$Name][($Sig -replace '\s+', '')] = $true
 }
 $hygiene = @()
@@ -96,22 +99,22 @@ foreach ($f in (Get-Item (Join-Path $RepoRoot 'packages\*\db') | Get-ChildItem -
     $t = [System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom)
     if ($t -notmatch $rxDefiner) { continue }
     $rel = [System.IO.Path]::GetRelativePath($RepoRoot, $f.FullName).Replace('\', '/')
-    $unread = @($rxQuiet.Matches($t) | Where-Object { [regex]::Replace($_.Groups['body'].Value, $rxComment, ' ', 'Singleline') -match $rxDefiner }).Count
+    $unread = @($rxQuiet.Matches($t) | Where-Object { [regex]::Replace($_.Groups['body'].Value, $rxComment, ' ', 'Singleline') -match $rxDefiner -or $_.Groups['text'].Value -match $rxDynamic }).Count
     $code = $rxQuiet.Replace($t, [System.Text.RegularExpressions.MatchEvaluator] {
             param($m)
             if ($m.Groups['body'].Success) { return '$$' }
             if ($m.Groups['text'].Success) { return "''" }
             return ' '
         })
-    $definer = @{}; $revoked = @{}; $miss = [ordered]@{}
+    $created = @{}; $revoked = @{}; $miss = [ordered]@{}
     foreach ($stmt in $code.Split(';')) {
         $rv = $rxRevoke.Match($stmt)
         if ($rv.Success) { foreach ($m in $rxTarget.Matches($rv.Groups[1].Value)) { Add-Signature $revoked $m.Groups[1].Value $m.Groups[2].Value } }
-        if ($stmt -notmatch $rxDefiner) { continue }
         $fn = $rxCreate.Match($stmt)
-        if (-not $fn.Success) { $unread++; continue }
         $name = $fn.Groups[1].Value
-        Add-Signature $definer $name $fn.Groups[2].Value
+        if ($fn.Success) { Add-Signature $created $name $fn.Groups[2].Value }
+        if ($stmt -notmatch $rxDefiner) { continue }
+        if (-not $fn.Success) { $unread++; continue }
         $definerCount++
         if (-not $miss.Contains($name)) { $miss[$name] = @() }
         $pin = [regex]::Match($stmt, '(?i)\bSET\s+search_path\s*=\s*([a-z_]+(?:\s*,\s*[a-z_]+)*)')
@@ -120,7 +123,7 @@ foreach ($f in (Get-Item (Join-Path $RepoRoot 'packages\*\db') | Get-ChildItem -
     }
     foreach ($name in $miss.Keys) {
         $have = if ($revoked.ContainsKey($name)) { $revoked[$name].Count } else { 0 }
-        $need = $definer[$name].Count
+        $need = $created[$name].Count
         $what = @($miss[$name])
         if ($have -lt $need) { $what += "REVOKE ... FROM PUBLIC$(if ($need -gt 1) { " ($have von $need Signaturen)" })" }
         if ($what.Count) { $hygiene += ('  {0}: {1}: fehlt {2}' -f $rel, $name, ($what -join ' + ')) }

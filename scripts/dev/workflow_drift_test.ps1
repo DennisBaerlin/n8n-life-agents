@@ -77,6 +77,7 @@ try {
         (New-Definer 'x.fn_ok_two_a()'), (New-Revoke 'x.fn_ok_two_a()')
         (New-Definer 'x.fn_ok_two_b()'), "REVOKE EXECUTE ON FUNCTION x.fn_ok_two_b()`n  FROM context_ro, public;`n"
         (New-Definer 'x.fn_ok_invoker()' ''), (New-Definer 'x.fn_ok_comment()' "/* SECURITY DEFINER */ -- SECURITY DEFINER`n")
+        "COMMENT ON FUNCTION x.fn_ok_two_a() IS 'laeuft als SECURITY DEFINER';`n"
         (New-Definer "x.fn_ok_default(p text DEFAULT ';')"), "REVOKE ALL PRIVILEGES ON FUNCTION x.fn_ok_default(text) FROM PUBLIC;`n"
         (New-Definer 'x.fn_ok_over(a int)'), (New-Definer 'x.fn_ok_over(a text)'), (New-Revoke 'x.fn_ok_over(int), x.fn_ok_over(text)')
         (New-Definer 'x.pr_ok()' -Kind 'PROCEDURE'), "REVOKE ALL ON PROCEDURE x.pr_ok() FROM PUBLIC;`n"
@@ -93,11 +94,15 @@ try {
         'x.fn_bad_default' = @('Semikolon im Vorgabewert', $noRevoke, (New-Definer "x.fn_bad_default(p text DEFAULT ';')"))
         'x.fn_bad_body'    = @('REVOKE nur im Rumpf einer anderen Funktion', $noRevoke, ((New-Definer 'x.fn_bad_body()') + "CREATE FUNCTION x.fn_other() RETURNS void LANGUAGE sql AS `$`$ ; $(New-Revoke 'x.fn_bad_body()') `$`$;`n"))
         'x.fn_bad_over'    = @('zwei gleichnamige Funktionen, ein REVOKE', $noRevoke, ((New-Definer 'x.fn_bad_over(a int)') + (New-Definer 'x.fn_bad_over(a text)') + (New-Revoke 'x.fn_bad_over(int)')))
+        'x.fn_bad_mixed'   = @('REVOKE nur fuer die gleichnamige INVOKER-Funktion', $noRevoke, ((New-Definer 'x.fn_bad_mixed(a int)') + (New-Definer 'x.fn_bad_mixed(a text)' '') + (New-Revoke 'x.fn_bad_mixed(text)')))
+        'x.fn_bad_alias'   = @('dieselbe Signatur zweimal geschrieben (int, integer)', $noRevoke, ((New-Definer 'x.fn_bad_alias(a int)') + (New-Definer 'x.fn_bad_alias(a text)') + (New-Revoke 'x.fn_bad_alias(int), x.fn_bad_alias(integer)')))
+        'x.fn_bad_nested'  = @('REVOKE steht in einem verschachtelten Kommentar', $noRevoke, ((New-Definer 'x.fn_bad_nested()') + "/* alt /* Notiz */ $(New-Revoke 'x.fn_bad_nested()') */`n"))
         'x.fn_bad_nopin'   = @('search_path fehlt', 'SET search_path', ((New-Definer 'x.fn_bad_nopin()' 'SECURITY DEFINER') + (New-Revoke 'x.fn_bad_nopin()')))
         'x.fn_bad_order'   = @('pg_temp nicht zuletzt', 'pg_temp als letztes', ((New-Definer 'x.fn_bad_order()' 'SECURITY DEFINER SET search_path = pg_temp, pg_catalog') + (New-Revoke 'x.fn_bad_order()')))
     }
     $unreadable = [ordered]@{
         'zz_do_init.sql'     = @('DEFINER in einem DO-Block', "DO `$do`$ BEGIN EXECUTE 'CREATE FUNCTION x.f() RETURNS int LANGUAGE sql SECURITY DEFINER AS ''SELECT 1'''; END `$do`$;`n")
+        'zz_text_init.sql'   = @('DEFINER in einem Text ausserhalb eines Rumpfs', "DO 'BEGIN EXECUTE ''CREATE FUNCTION x.f() RETURNS int LANGUAGE sql SECURITY DEFINER AS ''''SELECT 1''''''; END';`n")
         'zz_alter_init.sql'  = @('ALTER FUNCTION macht zum DEFINER', "ALTER FUNCTION x.f() SECURITY DEFINER;`n")
         'zz_quoted_init.sql' = @('Name in Anfuehrungszeichen', (New-Definer '"X".f()'))
     }

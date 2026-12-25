@@ -1235,22 +1235,7 @@ BEGIN
                         'date', core.fn_ui_date((m->>'partner_date')::date)))) ORDER BY (m->>'line_idx')::int)
                 FROM jsonb_array_elements(v_to_book) m WHERE m ? 'partner_date'), '[]'::jsonb);
     END IF;
-    IF jsonb_array_length(v_missing) > 0 THEN
-        v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_missing'))
-            || (SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',
-                    core.fn_ui_tpl('finance.tpl.statement_missing_row', jsonb_build_object('name', x->>'name',
-                        'amount', core.fn_ui_money(abs((x->>'amount')::numeric), v_acct.currency),
-                        'date', core.fn_ui_date((x->>'due_date')::date)))) ORDER BY (x->>'due_date')::date)
-                FROM jsonb_array_elements(v_missing) x)
-            -- je nie gesehener Kette eine Frage (mehrere Termine derselben Kette: einmal)
-            || COALESCE((SELECT jsonb_agg(n ORDER BY h.first_due, h.head)
-                         FROM (SELECT finance.fn_recurring_lineage_head((x->>'recurring_payment_id')::int) AS head,
-                                      min((x->>'due_date')::date) AS first_due, min(x->>'name') AS name
-                                 FROM jsonb_array_elements(v_missing) x WHERE (x->>'never_seen')::boolean
-                                GROUP BY 1) h
-                         CROSS JOIN LATERAL jsonb_array_elements(finance.fn_bank_setup_note(h.head,
-                             'statement_never_seen', jsonb_build_object('name', h.name))) n), '[]'::jsonb);
-    END IF;
+    v_card := v_card || finance.fn_statement_missing_card(v_missing, v_ps, v_cut, v_drift, v_acct.currency);
     IF jsonb_array_length(v_blocked || v_pending) > 0 THEN
         v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_not_booked'))
             || (SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',

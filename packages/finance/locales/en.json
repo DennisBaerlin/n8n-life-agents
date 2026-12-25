@@ -1107,6 +1107,8 @@
   "finance.label.statement_booked": "Already recorded",
   "finance.label.statement_missing": "Not on the statement (will be skipped)",
   "finance.tpl.statement_missing_row": "{name}: {amount}, due {date}",
+  "finance.label.statement_missing_before": "Due before this statement (will be skipped)",
+  "finance.tpl.statement_missing_in_drift_row": "{name}: {amount}, due {date}, already part of the difference before this period",
   "finance.label.statement_not_booked": "Not booked automatically (counts toward the rest)",
   "finance.label.statement_unknown": "Unknown direct debits",
   "finance.label.statement_everyday": "Everyday spending (as one total)",

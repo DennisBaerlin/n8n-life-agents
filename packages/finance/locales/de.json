@@ -1107,6 +1107,8 @@
   "finance.label.statement_booked": "Schon erfasst",
   "finance.label.statement_missing": "Nicht im Auszug (wird übersprungen)",
   "finance.tpl.statement_missing_row": "{name}: {amount}, fällig am {date}",
+  "finance.label.statement_missing_before": "Fällig vor diesem Auszug (wird übersprungen)",
+  "finance.tpl.statement_missing_in_drift_row": "{name}: {amount}, fällig am {date}, steckt schon in der Abweichung davor",
   "finance.label.statement_not_booked": "Nicht automatisch gebucht (zählt zum Rest)",
   "finance.label.statement_unknown": "Unbekannte Lastschriften",
   "finance.label.statement_everyday": "Alltagsausgaben (als eine Summe)",

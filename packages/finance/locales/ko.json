@@ -1107,6 +1107,8 @@
   "finance.label.statement_booked": "이미 기록됨",
   "finance.label.statement_missing": "명세서에 없음 (건너뜀)",
   "finance.tpl.statement_missing_row": "{name}: {amount}, {date} 예정",
+  "finance.label.statement_missing_before": "이 명세서 이전 예정 (건너뜀)",
+  "finance.tpl.statement_missing_in_drift_row": "{name}: {amount}, {date} 예정, 이미 기간 이전 차이에 포함됨",
   "finance.label.statement_not_booked": "자동으로 기록되지 않음 (나머지에 포함)",
   "finance.label.statement_unknown": "알 수 없는 자동이체",
   "finance.label.statement_everyday": "생활비 (합계 하나로)",

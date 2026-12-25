@@ -57,6 +57,8 @@
 CREATE OR REPLACE FUNCTION finance.fn_apply_bank_statement(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE
+    v_shares JSONB;   -- replaced_shares
+    v_text   TEXT;
     v_prep     JSONB;
     v_acct     INT;
     v_prev_bal NUMERIC;
@@ -298,6 +300,10 @@ BEGIN
         -- id-Folge, ein Verkauf nach Ertraegen faellt so vor ihnen weg (sonst brach der Oversell-Schutz die Ruecknahme ab).
         -- Verkauf/Dividende/Ertrag einer erst in diesem Export gekauften Position: die Holding entsteht beim Kauf davor.
         -- Kauf/Verkauf buchen den Export-Betrag exakt (cost_basis_total bzw. total_credited), der Kurs folgt daraus.
+        -- vor den Verkaeufen der Datei: ihr Verkaufs-Check rechnet schon mit den genauen Stueck
+        SELECT COALESCE(jsonb_agg(e - 'ok'), '[]'::jsonb) INTO v_shares FROM jsonb_array_elements(v_prep->'share_changes') e WHERE (e->>'ok')::boolean;
+        v_text := finance.fn_statement_write_shares(v_shares);
+        IF v_text IS NOT NULL THEN RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = v_text; END IF;
         FOR v_m IN SELECT e FROM jsonb_array_elements(COALESCE(v_prep->'trades', '[]'::jsonb)) e LOOP
             v_hold := NULLIF(v_m->>'holding_id', '')::int;
             IF v_hold IS NULL AND v_m->>'kind' <> 'buy' THEN
@@ -399,14 +405,14 @@ BEGIN
         INSERT INTO finance.bank_statements
             (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count,
              unmatched_out, unmatched_in, prev_last_reconciled_balance, prev_last_reconciled_at, skipped, learned_key_ids,
-             balance_source, export_gap, oneoff_out, oneoff_threshold, expense_threshold, linked_tx_ids, file_from, checked_tx_ids, returned)
+             balance_source, export_gap, oneoff_out, oneoff_threshold, expense_threshold, linked_tx_ids, file_from, checked_tx_ids, replaced_shares, returned)
         VALUES (v_acct, (v_prep->>'period_start')::date, (v_prep->>'period_end')::date,
                 (v_prep->>'opening_balance')::numeric, (v_prep->>'closing_balance')::numeric, v_prep->>'currency',
                 (v_prep->>'line_count')::int, (v_prep->>'matched_count')::int,
                 (v_prep->>'unmatched_out')::numeric, (v_prep->>'unmatched_in')::numeric, v_prev_bal, v_prev_at,
                 v_skipped, v_keys, v_prep->>'balance_source', (v_prep->>'export_gap')::numeric,
                 (v_prep->>'oneoff_out')::numeric, (v_prep->>'oneoff_threshold')::numeric, (v_prep->>'expense_threshold')::numeric, v_linked, (v_prep->>'file_from')::date,
-                ARRAY(SELECT (e->>'transaction_id')::int FROM jsonb_array_elements(v_prep->'already_booked') e WHERE e->>'transaction_id' IS NOT NULL),
+                ARRAY(SELECT (e->>'transaction_id')::int FROM jsonb_array_elements(v_prep->'already_booked') e WHERE e->>'transaction_id' IS NOT NULL), v_shares,
                 (SELECT COALESCE(jsonb_agg(e - 'open'), '[]'::jsonb) FROM jsonb_array_elements(v_prep->'returned') e WHERE (e->>'open')::boolean))
         RETURNING id INTO v_stmt;
         INSERT INTO finance.statement_expenses (statement_id, expense_date, payee, amount, is_oneoff)

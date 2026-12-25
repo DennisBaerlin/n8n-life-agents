@@ -1677,6 +1677,10 @@ ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS file_from date;
 -- Provenienz-Snapshot wie checked_tx_ids: nicht ableitbar, die Zeilen werden nicht gespeichert und gebucht ist nichts. Der
 -- naechste Abgleich ueberspringt den Termin sonst, und die Nachholung faende ihn nicht mehr.
 ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS returned jsonb NOT NULL DEFAULT '[]';
+-- replaced_shares = Stueckzahlen von Kaeufen, die dieser Abgleich durch die genauen der Bank-Datei ersetzt hat:
+-- [{transaction_id, old, new, estimated (shares_estimated davor), holding_id, name, date}] (fn_statement_write_shares). Provenienz-
+-- Snapshot wie checked_tx_ids: der alte Wert steht sonst nirgends, und die Ruecknahme des Auszugs stellt ihn wieder her.
+ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS replaced_shares jsonb NOT NULL DEFAULT '[]';
 
 -- Groessere Ausgaben eines Auszugs einzeln: keine erkannte Zahlung, ab expense_threshold (core.config
 -- finance.everyday_list_eur bzw. everyday_oneoff_eur, der kleinere Wert, in Kontowaehrung). is_oneoff = Sonderausgabe, zaehlt

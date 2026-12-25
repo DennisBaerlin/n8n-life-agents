@@ -73,6 +73,7 @@
 --   Steuer auf Kauf/Verkauf = eigene Buchung (trades[].tax, nie im Rest); Verkaufs-Check zaehlt
 --   Sparplan-Kaeufe und Kaeufe dieses Exports mit; Verkauf/Dividende einer erst im Export gekauften Position wird gebucht;
 --   neue Position nur ins eine Depot der passenden Art (Krypto ohne ISIN -> crypto_depot); App-Kontostand ueber fn_parse_numeric_or_null.
+--   share_changes[] (fn_statement_replace_shares): gebuchte Kaeufe, deren Stueckzahl die Datei genauer nennt; ok -> apply ersetzt sie.
 --   already_booked mit link true + recurring_payment_id, due_date, plan_name = von Hand eingetragener Kauf, den apply einer
 --   Sparplan-Ausfuehrung zuordnet (fn_statement_link_savings; auf der Karte und im fingerprint).
 --   Zusaetzliche codes: export_profile_unknown, export_invalid, closing_balance_required (keine Karte), no_starting_point,
@@ -234,6 +235,7 @@ DECLARE
     v_unexplained NUMERIC;              -- Teil davon, den weder eine Zeile noch die Karte erklaert (Rueckgabe + Kandidaten)
     v_candidates JSONB;                 -- Buchungen mit gleichem Betrag wie eine Abweichung
     v_known    TEXT;                    -- fn_statement_transfer_known
+    v_sh_chg   JSONB := '[]'::jsonb;    -- fn_statement_replace_shares
     v_returned JSONB;                   -- fn_statement_returned
     v_in_opening BOOLEAN;               -- Zeile liegt im Startbetrag des Gegenkontos (Stufe T/P/L)
     v_explained NUMERIC;                -- Teil des Rests, den gesperrte Posten und Steuer-/Kapitalmassnahmen-Zeilen erklaeren
@@ -477,6 +479,7 @@ BEGIN
     -- ---------- 3. Zuordnung + Anreicherung ----------
     IF v_file AND NOT v_printed_file THEN   -- Wertpapier-Zeilen, die eine vorhandene Buchung schon deckt (jede Buchung einmal)
         v_paired := finance.fn_statement_trades_booked(v_acct.id, v_norm->'rows', v_lines, v_cut);
+        v_sh_chg := finance.fn_statement_replace_shares(v_acct.id, v_paired, v_lines);
     END IF;
     v_returned := finance.fn_statement_returned(v_acct.id, v_cut, v_pe, v_lines);
     v_lines := v_returned->'lines';
@@ -879,6 +882,8 @@ BEGIN
                    OR (v_line->>'isin' IS NULL AND h.isin IS NULL AND upper(h.symbol) = upper(v_line->>'symbol')))
             ORDER BY h.id LIMIT 1;
             v_hcount := COALESCE(v_hold.n, 0);
+            v_hold.shares := v_hold.shares + (SELECT COALESCE(sum((c->>'new')::numeric - (c->>'old')::numeric), 0) FROM jsonb_array_elements(v_sh_chg) c
+                                              WHERE (c->>'ok')::boolean AND (c->>'holding_id')::int = v_hold.id);
 
             SELECT (b->>'transaction_id')::int, (b->>'tx_date')::date, (b->>'amount')::numeric INTO v_tx_id, v_tx_date, v_tx_amt
             FROM jsonb_array_elements(v_paired) b
@@ -1261,7 +1266,7 @@ BEGIN
                          'params', jsonb_build_object('amount', core.fn_ui_money(abs((m->>'amount')::numeric), v_acct.currency),
                                                       'account', m->>'other_account_label')) ORDER BY (m->>'line_idx')::int)
                      FROM jsonb_array_elements(v_blocked) m WHERE m->>'reason' = 'partner_in_opening'), '[]'::jsonb)
-        || finance.fn_statement_exception_notes(jsonb_build_object('blocked', v_blocked) || (v_returned - 'lines'), v_acct.currency);
+        || finance.fn_statement_exception_notes(jsonb_build_object('blocked', v_blocked, 'share_changes', v_sh_chg) || (v_returned - 'lines'), v_acct.currency);
     IF jsonb_array_length(v_unknown) > 0 THEN
         v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_unknown'))
             || (SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',
@@ -1430,7 +1435,7 @@ BEGIN
                         WHERE m ? 'fee' OR m ? 'fee_add' OR m ? 'partner_fee'),
                   'q', v_pool_amb, 'e', v_exp - 'card_lines', 'e1', v_oo_thr,
                   'p', v_adjust, 'k', v_learn, 'n', v_learn_no, 'n2', v_learn_accts, 'n3', v_learn_amb,
-                  'm', v_missing, 'g', v_returned - 'lines', 't', v_trades, 'x', v_tblocked,
+                  'm', v_missing, 'g', v_returned - 'lines', 'h', v_sh_chg, 't', v_trades, 'x', v_tblocked,
                   'r', (SELECT jsonb_agg(jsonb_build_array(b->>'transaction_id', b->>'line_date', b->'link', b->'recurring_payment_id', b->'due_date'))
                         FROM jsonb_array_elements(v_booked) b WHERE (b->>'tx_date')::date > v_pe OR b ? 'link'))::text, '"[a-z_]*label": "(\\.|[^"\\])*"', '', 'g'));
 
@@ -1455,7 +1460,7 @@ BEGIN
         'balance_source', CASE WHEN v_file AND NOT v_printed_file THEN 'owner' ELSE 'printed' END,
         'interest_correction', v_int_corr, 'interest_lines', v_int_lines, 'interest_booked', v_int_booked,
         'interest_skips', v_int_skips, 'legacy_returns', v_legacy, 'legacy_return_label', v_legacy_label,
-        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('returned', v_returned->'returned', 'returned_earlier', v_returned->'earlier', 'expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
+        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('share_changes', v_sh_chg, 'returned', v_returned->'returned', 'returned_earlier', v_returned->'earlier', 'expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
         || CASE WHEN v_file THEN jsonb_build_object(
                'owner_balance', v_owner, 'after_period', v_after, 'file_from', v_export_from,
                'trades', v_trades, 'trades_blocked', v_tblocked, 'export_unknown', v_file_unk,

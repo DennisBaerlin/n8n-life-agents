@@ -1,10 +1,12 @@
 -- ============================================================
 -- fn_statement_exception_notes (READ, STABLE, RAISE-frei) -- Karten-Hinweise des Monats-Checks zu Zeilen, die er bewusst nicht bucht
---   Eingabe p: {blocked (aus fn_statement_prepare), returned, earlier (aus fn_statement_returned)}, p_currency.
+--   Eingabe p: {blocked (aus fn_statement_prepare), returned, earlier (aus fn_statement_returned),
+--   share_changes (aus fn_statement_replace_shares)}, p_currency.
 --   hand_booked: der Uebertrag steht schon als einfache Buchung da; ein zweiter Eintrag waere doppelt.
 --   returned: die Zahlung kam zurueck; offen (statement_returned_open) oder von einer anderen Zeile getragen (statement_returned_paid).
 --   earlier: sie ist schon gebucht. Nach dem Ja waere der Stand falsch, denn ein spaeteres Storno aendert den bestaetigten Saldo ohne
 --   Rueckfrage (fn_void_transaction) -> der Text nennt die Reihenfolge: erst stornieren, dann den Auszug neu einlesen.
+--   share_changes: die Bank nennt eine genauere Stueckzahl; uebernommen (statement_shares_replaced) oder nicht (statement_shares_kept).
 --   Rueckgabe: Kartenzeilen als Array, [] ohne Anlass.
 --   Tests: tests/db/finance/test_bank_statement_transfer_orders.sql, test_fn_statement_returned.sql
 -- ============================================================
@@ -20,5 +22,12 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
                                             'paid', core.fn_ui_date((x.e->>'paid_on')::date), 'back', core.fn_ui_date((x.e->>'returned_on')::date)))
                                ORDER BY x.e->>'returned_on', x.e->>'name')
            FROM (SELECT e, CASE WHEN (e->>'open')::boolean THEN 'open' ELSE 'paid' END AS art FROM jsonb_array_elements(p->'returned') e
-                 UNION ALL SELECT e, 'earlier' FROM jsonb_array_elements(p->'earlier') e) x), '[]'::jsonb);
+                 UNION ALL SELECT e, 'earlier' FROM jsonb_array_elements(p->'earlier') e) x), '[]'::jsonb)
+        || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note',
+               'value', 'finance.note.statement_shares_' || CASE WHEN (c->>'ok')::boolean THEN 'replaced' ELSE 'kept' END,
+               'params', jsonb_build_object('name', c->>'name', 'date', core.fn_ui_date((c->>'date')::date),
+                                            'old', core.fn_ui_num((c->>'old')::numeric, scale(trim_scale((c->>'old')::numeric))),
+                                            'new', core.fn_ui_num((c->>'new')::numeric, scale(trim_scale((c->>'new')::numeric)))))
+                               ORDER BY c->>'date', c->>'name', (c->>'transaction_id')::int)
+           FROM jsonb_array_elements(p->'share_changes') c), '[]'::jsonb);
 $$;

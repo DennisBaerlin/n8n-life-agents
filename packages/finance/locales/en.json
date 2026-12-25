@@ -1195,6 +1195,8 @@
   "finance.note.statement_returned_open": "“{name}” ({amount}) was debited on {paid} and came back on {back}. I am booking nothing, the payment stays open.",
   "finance.note.statement_returned_paid": "“{name}” ({amount}): one debit came back on {back}. I am booking the payment only once.",
   "finance.note.statement_returned_earlier": "⚠️ “{name}” ({amount}) from {paid} is already booked but came back on {back}. Please do not confirm here yet: have the booking from {paid} voided first, then send the statement again. If you have already confirmed, take the statement back first.",
+  "finance.note.statement_shares_replaced": "“{name}” on {date}: the bank says {new} instead of {old} shares. I am using the bank’s number.",
+  "finance.note.statement_shares_kept": "“{name}” on {date}: the bank says {new} instead of {old} shares. I am keeping {old}, otherwise the position would not match your sales.",
   "finance.note.statement_partner_in_opening": "The standing order of {amount} with “{account}” is already in its starting balance. It therefore stays in the rest.",
   "finance.note.statement_lump_offset": "The transfer of {amount} with “{account}” was already in that account's total of other items. It counts only once.",
   "finance.note.statement_partner_lump_possible": "The transfer of {amount} with “{account}” may already be in that account's total of other items. It therefore stays in the rest here.",

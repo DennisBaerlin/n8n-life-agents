@@ -129,5 +129,5 @@ $$;
 --   nicht (keine Steuerzahlung), ebenso Grund-, Gewerbe-, Kfz-, Hunde- und Zweitwohnungssteuer (Gemeinde oder Zoll, eigenes Mandat). Eingabe: p_text. RUECKGABE: boolean.
 CREATE OR REPLACE FUNCTION finance.fn_is_tax_text(p_text text)
 RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
-    SELECT COALESCE(p_text ~* 'finanzamt|finanzkasse|finanzverwaltung|(?<!(grund|gewerbe|kfz|fahrzeug|hunde|wohnung|wohnungs)[ -]?)steuer(?!\s?-?\s?(berat|kanzlei|hilfe|b(ü|u|ue)ro|klasse|gehilf|fachan))', false);
+    SELECT COALESCE(p_text ~* 'finanzamt|finanzkasse|finanzverwaltung|(?<!(grund|gewerbe|kfz|fahrzeug|hunde|wohnung|wohnungs)[ -]?)steuer(?!\s?-?\s?(berat|kanzlei|hilfe|b\w{1,2}ro|klasse|gehilf|fachan))', false);
 $$;

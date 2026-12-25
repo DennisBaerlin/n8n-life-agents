@@ -113,6 +113,7 @@ BEGIN
     PERFORM core.fn_advisor_topic_index('finance');
     PERFORM core.fn_advisor_hint_state('finance');     -- Hinweis-Lage des Snapshots
     PERFORM core.fn_advisor_handoff_mentions('finance', ARRAY['x']);
+    PERFORM core.fn_advisor_handoff_states('finance', ARRAY['x']);
     PERFORM core.fn_monitor_trigger_summary('finance');
     SELECT count(*) INTO v_cnt FROM core.fn_list_monitor_triggers('finance');  -- Advisor<->Monitor: Dedup-Lesefenster
     v_bool := core.fn_package_active('finance');
@@ -1903,6 +1904,7 @@ DECLARE
                               'fn_household_persons', 'fn_resolve_person', 'fn_ui_texts_for', 'fn_today',
                               'fn_resolve_date', 'fn_resolve_input_dates', 'fn_handoff_tasks_read', 'fn_advisor_open_handoffs',
                               'fn_advisor_open_points', 'fn_advisor_topic_index', 'fn_advisor_hint_state', 'fn_advisor_handoff_mentions',
+                              'fn_advisor_handoff_states',
                               'fn_handoff_register'];
   v_published_rw text[] := ARRAY['fn_menu_refresh_request', 'fn_set_onboarding_section', 'fn_check_write_permission', 'fn_person_chat_id',
                                  'fn_should_notify', 'fn_notify_resolve', 'fn_notify_told', 'fn_proactive_claim', 'fn_package_installed_at', 'fn_mark_told', 'fn_handoff_done_stamps', 'fn_handoff_done_ids', 'fn_dry_run', 'fn_reminder_allowed', 'fn_notify_forget_before',
@@ -2335,6 +2337,39 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
   RESET ROLE;
   RAISE EXCEPTION 'FAIL [finance_rw -> Preis gestiegen]: %', SQLERRM;
+END $$;
+
+-- Steuerbescheid: tool_extract_finance_document laeuft unter finance_rw (Probelauf + Write), der Agent liest die View unter
+-- finance_ro, der Monats-Check die erwartete Erstattung unter finance_rw; estate rechnet Feiertage ueber core.
+DO $$
+DECLARE v_p JSONB; v_res JSONB; v_n INT;
+BEGIN
+  PERFORM finance.fn_create_account('{"name":"__t_role_tax__","account_type":"cash","currency":"EUR","opening_balance":100}'::jsonb);
+  v_p := jsonb_build_object('person', 'joint', 'recipients', jsonb_build_array('Erika Mustermann', 'Max Mustermann'),
+           'assessment_date', core.fn_today() - 1, 'account_name', '__t_role_tax__',
+           'income_tax', jsonb_build_object('tax_year', 2025, 'assessed', jsonb_build_object('parts', jsonb_build_array(1000, 50), 'total', 1050),
+             'paid', jsonb_build_array(1200), 'refunded', 0, 'result_amount', 150, 'result_kind', 'refund', 'direct_debit', 'unknown'),
+           'prepayment', jsonb_build_object('dates', '[]'::jsonb, 'direct_debit', 'no', 'ongoing', jsonb_build_object(
+             'from_date', make_date(extract(year FROM core.fn_today())::int + 1, 3, 10), 'parts', jsonb_build_array(100), 'total', 100)), 'replace_payment', 'none');
+  SET LOCAL ROLE finance_rw;
+  v_res := core.fn_dry_run('finance.fn_import_tax_assessment(jsonb)'::regprocedure, v_p);
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> Probelauf Steuerbescheid]: %', v_res; END IF;
+  v_res := finance.fn_import_tax_assessment(v_p || (v_res->'effective'));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_import_tax_assessment]: %', v_res; END IF;
+  IF finance.fn_tax_refund_expected((v_res->'payments'->0->>'recurring_payment_id')::int) IS DISTINCT FROM true THEN
+    RESET ROLE; RAISE EXCEPTION 'FAIL [finance_rw -> fn_tax_refund_expected]: %', v_res; END IF;
+  SET LOCAL ROLE finance_ro;
+  SELECT count(*) INTO v_n FROM finance.tax_assessment_overview WHERE id = (v_res->>'tax_assessment_id')::int AND person = 'Haushalt' AND balance = -150;
+  IF v_n <> 1 OR finance.fn_tax_refund_expected(0) IS DISTINCT FROM false THEN RESET ROLE; RAISE EXCEPTION 'FAIL [finance_ro -> tax_assessment_overview]: %', v_n; END IF;
+  SET LOCAL ROLE estate_rw;
+  v_n := cardinality(core.fn_national_holidays(2027));
+  IF v_n < 9 OR core.fn_easter_sunday(2027) <> DATE '2027-03-28' THEN RESET ROLE; RAISE EXCEPTION 'FAIL [estate_rw -> core.fn_national_holidays]: %', v_n; END IF;
+  RESET ROLE;
+  RAISE NOTICE 'PASS [finance_rw/finance_ro/estate_rw -> Steuerbescheid: Probelauf, Write, View, Feiertage]';
+EXCEPTION WHEN OTHERS THEN
+  RESET ROLE;
+  IF SQLERRM LIKE 'FAIL %' THEN RAISE; END IF;
+  RAISE EXCEPTION 'FAIL [Rollen -> Steuerbescheid]: %', SQLERRM;
 END $$;
 
 -- Saldo-Abgleich mit Herkunft unter der Tool-Cred finance_rw: Kartenwert im Read-Knoten (finance.fn_ui_value_origin,

@@ -237,7 +237,8 @@
 <ul>
 <li><code>20261112033000</code> ist der Zeitpunkt (Jahr, Monat, Tag, Uhrzeit in UTC),</li>
 <li><code>k1a2b3c4d</code> ist die Kennung des Schlüssels, mit dem sie verschlossen ist,</li>
-<li><code>v0.44.0</code> ist die Version, mit der sie geschrieben wurde.</li>
+<li><code>v0.44.0</code> ist die Version, mit der sie geschrieben wurde,</li>
+<li><code>_vorher</code> am Ende (nur manchmal) heißt: Diese Sicherung entstand direkt vor einer Wiederherstellung und enthält den Stand davor.</li>
 </ul>
 <h2 id="notfallblatt">Das Notfallblatt</h2>
 <p>Jede Sicherung ist mit einem Schlüssel verschlossen, der in deiner Datenbank liegt. Geht der Rechner kaputt, ist auch dieser Schlüssel weg. <strong>Ohne den Schlüssel lässt sich keine Sicherung öffnen, auch nicht von uns.</strong> Darum gibt es das Notfallblatt: Darauf steht der Schlüssel als eine einzige Zeile, der <strong>Notfallschlüssel</strong>. Er beginnt mit <code>labk1_</code>, danach folgen 56 Buchstaben und Ziffern.</p>
@@ -249,7 +250,7 @@
 <li><strong>Gilt weiter:</strong> Nach einer Wiederherstellung auf einem neuen Rechner gilt der Schlüssel deines Notfallblatts weiter. Druckst du später ein neues Blatt, steht der ältere Schlüssel darauf unter „Für ältere Sicherungen“. Bewahre das alte Blatt trotzdem auf.</li>
 </ul>
 <h2 id="start-app">Mit der Start-App (Mac, Windows)</h2>
-<p>Bei der Einrichtung fragt der Fragebogen, <strong>wohin gesichert werden soll</strong>. Am besten wählst du einen Ordner in deiner Cloud (iCloud Drive, OneDrive, Dropbox): Dann liegt die Sicherung auch dann noch vor, wenn der Rechner kaputtgeht. Darin entsteht der Ordner „Life Agents Sicherungen“. Jede Nacht um halb vier legt dein Assistent dort eine neue Sicherung ab und behält die letzten 14. Klappt das nicht (Platte abgezogen, Ordner verschoben), versucht er es jede Stunde wieder und schreibt dir nach zwei Tagen im Chat.</p>
+<p>Bei der Einrichtung fragt der Fragebogen, <strong>wohin gesichert werden soll</strong>. Am besten wählst du einen Ordner in deiner Cloud (iCloud Drive, OneDrive, Dropbox): Dann liegt die Sicherung auch dann noch vor, wenn der Rechner kaputtgeht. Darin entsteht der Ordner „Life Agents Sicherungen“. Jede Nacht um halb vier legt dein Assistent dort eine neue Sicherung ab und behält die letzten 14 (Sicherungen mit <code>_vorher</code> zählen eigens, auch davon bleiben die letzten 14). Klappt das nicht (Platte abgezogen, Ordner verschoben), versucht er es jede Stunde wieder und schreibt dir nach zwei Tagen im Chat.</p>
 <p>Zusätzlich liegt die neueste Sicherung als Kopie in deinem Telegram-Chat. Dafür gibt es eine einzige angeheftete Nachricht, in der der Bot jede Nacht still die Datei austauscht. Brauchst du die Kopie nicht, tippe an der Nachricht auf „Kopie hier ausschalten“. Die Sicherung im Ordner läuft weiter, wieder einschalten geht mit /reminders. Ist eine Sicherung größer als 50 MB, tauscht der Bot die Datei im Chat in dieser Nacht nicht aus; die Sicherung im Ordner entsteht trotzdem.</p>
 <p><strong>Ordner ändern:</strong> Im Symbol der Start-App <strong>Sicherungsordner ändern …</strong> wählen. Es öffnet sich dieselbe Seite „Wohin sollen deine Daten jeden Tag gesichert werden?“ wie bei der Einrichtung; danach gehen neue Sicherungen in den neuen Ordner, die bisherigen bleiben im alten Ordner liegen. Ohne Start-App geht es auch im Terminal (Mac: Programm „Terminal“, Windows: „PowerShell“), mit deinem Ordner statt des Beispiels:</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>docker exec -it lifeagents-master lifeagents backup host-dir <span style="color:#e6db74">&#34;/Users/erika/Library/Mobile Documents/com~apple~CloudDocs&#34;</span> --create
@@ -259,7 +260,7 @@
 <p><strong>Ältere Installation mit <code>install.sh</code>:</strong> Dort liegen die Sicherungen in <code>/var/backups/lifeagents/daily</code> (die letzten 14), dazu schickt der Assistent eine stille, verschlüsselte Kopie an deinen Telegram-Chat. Den Verlauf zeigt <code>journalctl -u lifeagents-backup</code>. Kopiere die Dateien zusätzlich regelmäßig vom Server weg, sonst liegt die Sicherung auf demselben Rechner wie die Daten.</p>
 <h2 id="neuer-rechner">Neuer Rechner: Schritt für Schritt</h2>
 <ol>
-<li><strong>Die Version aus dem Dateinamen installieren.</strong> Eine Sicherung spielst du am sichersten in genau der Version zurück, mit der sie geschrieben wurde (sie steht am Ende des Dateinamens, z. B. <code>v0.44.0</code>).
+<li><strong>Die Version aus dem Dateinamen installieren.</strong> Eine Sicherung spielst du am sichersten in genau der Version zurück, mit der sie geschrieben wurde (sie steht hinter dem letzten Bindestrich im Dateinamen, z. B. <code>v0.44.0</code>; ein <code>_vorher</code> dahinter gehört nicht dazu).
 <ul>
 <li>Start-App: Lade die App dieser Version, <code>https://github.com/DennisBaerlin/n8n-life-agents/releases/download/v0.44.0/lifeagents.dmg</code> (Mac) bzw. <code>…/lifeagents-setup.exe</code> (Windows), Version im Link anpassen. Richte sie ein wie beim ersten Mal und wähle im Fragebogen bei „Wohin sollen deine Daten jeden Tag gesichert werden?“ den Ordner mit deinen alten Sicherungen.</li>
 <li>Linux-Server: Richte den Server neu ein wie unter <a href="linux.html">Auf einem Linux-Server</a> und kopiere dann die Sicherungsdatei in den Sicherungs-Ordner. Für eine bestimmte Version ersetzt du im Link <code>latest/download</code> durch <code>download/&lt;version&gt;</code> (z. B. <code>v0.44.0</code>); das geht nur, wenn die Release-Seite dieser Version eine <code>setup.sh</code> zeigt. Ältere Installation: auf einem frischen Rechner neu einrichten, die Daten kommen per Wiederherstellen mit.</li>
@@ -277,10 +278,20 @@
 <li>Server: Füge den Notfallschlüssel ein, wenn danach gefragt wird; die Eingabe bleibt unsichtbar. Stattdessen kannst du die Notfallblatt-Datei mitgeben: <code>lifeagents backup restore &lt;datei&gt; --key-stdin &lt; Notfallblatt.txt</code>.</li>
 </ul>
 </li>
-<li><strong>Bestätigen.</strong> Vorher siehst du, von wann die Sicherung ist und was zurückkommt. Hast du auf diesem Rechner schon eigene Daten, legt der Assistent vorher eine Sicherung davon an und du bestätigst mit einem Haken, dass sie ersetzt werden. Danach sind deine Daten zurück; in der Start-App läuft das weiter, auch wenn du das Fenster schließt.</li>
+<li><strong>Bestätigen.</strong> Vorher siehst du, von wann die Sicherung ist und was zurückkommt. Hast du auf diesem Rechner schon eigene Daten, legt der Assistent vorher eine Sicherung davon an (mit <code>_vorher</code> im Namen) und du bestätigst mit einem Haken, dass sie ersetzt werden. Dabei wird keine deiner Sicherungen gelöscht, auch dann nicht, wenn es nicht klappt. Danach sind deine Daten zurück; in der Start-App läuft das weiter, auch wenn du das Fenster schließt.</li>
 <li><strong>Danach.</strong> Ab jetzt gilt das Notfallblatt deines alten Rechners. Speichere in der Start-App gleich das neue Blatt (es enthält beide Schlüssel). Lass den alten Rechner nicht mehr in denselben Ordner sichern, sonst räumen sich beide gegenseitig alte Sicherungen weg. Nutzt du einen neuen Telegram-Bot, starten die anderen im Haushalt ihn einmal selbst.</li>
 </ol>
 <p>Ohne Start-App geht es auch im Terminal: <code>docker exec -it lifeagents-master lifeagents backup restore</code> (Mac: Programm „Terminal“, Windows: „PowerShell“).</p>
+<h2 id="aeltere">Eine ältere Sicherung zurückholen</h2>
+<p>Nach dem Wiederherstellen gilt der Stand der Sicherung. Ein Profil, ein Plan oder ein Haushaltsmitglied, das erst nach dieser Sicherung dazukam, ist dann wieder weg. Die Sicherung mit <code>_vorher</code> im Namen enthält es noch.</p>
+<p>So findest du sie: Im Terminal steht in der Auswahl „vor einer Wiederherstellung“ dahinter. Die Start-App kennzeichnet sie nicht. Nimm dort die Sicherung von dem Zeitpunkt, an dem du wiederhergestellt hast.</p>
+<p>Zurückholen geht nur im Ganzen: Danach gilt wieder der Stand von direkt vor der Wiederherstellung, einzelne Einträge lassen sich nicht herausnehmen.</p>
+<p>Nicht alles Neuere geht beim Wiederherstellen verloren: Bereiche, die es beim Sichern noch nicht gab, behalten ihre Einträge. Beispiel: Du hast am Sonntag gesichert, am Montag den Bereich Nachlass eingerichtet und holst am Dienstag die Sicherung vom Sonntag zurück.</p>
+<ul>
+<li><strong>Das bleibt:</strong> was du im Bereich Nachlass eingetragen hast, und die Haushaltsmitglieder, zu denen es dort Einträge gibt.</li>
+<li><strong>Das ist weg:</strong> die Gespräche mit diesem Berater und, falls der Bereich so etwas hat, sein Plan und seine Erinnerungen.</li>
+</ul>
+<p>Im Terminal steht vor dem Bestätigen, welche Bereiche das betrifft. Die Start-App zeigt es noch nicht an.</p>
 <h2 id="hilfe">Wenn es nicht klappt</h2>
 <table>
 	<thead>

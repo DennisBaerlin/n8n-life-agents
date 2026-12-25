@@ -108,6 +108,34 @@ Bot: (Bild) Kontoabgleich buchen
 ```
 
 Würde der Abgleich offene Sparplan- oder Dauerauftrags-Ausführungen bis zu diesem Datum als erledigt markieren, steht die Anzahl als Hinweis auf der Karte. Ist das Konto im selben Import neu, gehört der Stand als Eröffnungssaldo in die Konto-Zeile.
+## Steuerbescheid schicken → Zahlung eingeplant
+
+```
+Erika: [sendet "Steuerbescheid_2025.pdf"]
+
+Bot: (Bild) Steuerbescheid übernehmen
+
+     • Steuerjahr: 2025
+     • Für: Erika
+     • Bescheid vom: 08.03.2027
+     • Steuer laut Bescheid: 9.892,00 € (mit Soli und Kirchensteuer)
+     • Schon bezahlt: 8.650,00 €
+     • Nachzahlung: 1.242,00 €
+     • Fällig am: 12.04.2027
+     • Eingeplant auf deinem Konto: Lindenbank Giro
+     • Einspruch möglich bis: 12.04.2027
+
+     Ich plane die Nachzahlung für dich ein. Bitte überweise 1.242,00 € bis 12.04.2027 selbst.
+     [✅ Bescheid übernehmen]  [✏️ Anpassen]
+     [❌ Abbrechen]  [Als Text zeigen]
+
+Erika: [tippt ✅ Bescheid übernehmen]
+
+Bot: Der Bescheid ist gespeichert, die Nachzahlung von 1.242,00 € ist für den 12.04.2027 eingeplant.
+```
+
+Was bei einer Erstattung oder bei Vorauszahlungen passiert, steht beim [Buchhalter](buchhalter.html).
+
 ## Monats-Check: Kontoauszug statt Einzelbuchungen
 
 Einmal im Monat erinnert der Bot an den Kontoauszug. Erika schickt das PDF aus dem Online-Banking; der Buchhalter erkennt das Konto an der IBAN, hakt die geplanten Zahlungen ab und bucht den Rest als eine Summe. Einzeln merkt er sich nur größere Ausgaben ab 100 €.

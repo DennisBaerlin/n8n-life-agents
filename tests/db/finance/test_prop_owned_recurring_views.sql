@@ -254,9 +254,8 @@ BEGIN
       RAISE EXCEPTION 'FAIL V8 [gebuchter erster Termin]: starts_on % (erwartet %), first_due % (erwartet %)', finance.fn_recurring_starts_on(v_rp), v_first,
         finance.fn_recurring_first_due(v_rp), v_second; END IF;
     -- Lage 4: Enddatum vor dem ersten Termin -> kein offener Termin; starts_on faellt auf den Geltungsbeginn
-    v_res := finance.fn_create_recurring_payment(jsonb_build_object('name','__prop_orv_v8_end__','account_id',v_giro,'direction','income','amount',10,
-      'schedule_unit','year','first_payment_date',v_t + 200,'valid_from',v_t + 20,'valid_to',v_t + 50));
-    v_rp := (v_res->>'recurring_payment_id')::int;
+    -- (Altbestand: die Anlege-Werkzeuge lehnen das ab)
+    v_rp := finance.fn_add_recurring_payment(v_giro, 10, '__prop_orv_v8_end__', 1::smallint, 'year', NULL, v_t + 200, v_t + 20, v_t + 51, NULL, NULL);
     IF finance.fn_recurring_first_due(v_rp) IS NOT NULL OR finance.fn_recurring_starts_on(v_rp) IS DISTINCT FROM v_t + 20 THEN
       RAISE EXCEPTION 'FAIL V8 [Ende vor dem ersten Termin]: starts_on % first_due %', finance.fn_recurring_starts_on(v_rp), finance.fn_recurring_first_due(v_rp); END IF;
   END;

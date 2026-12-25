@@ -372,4 +372,90 @@ BEGIN
   IF v->>'code' IS DISTINCT FROM 'accept_unknown' THEN RAISE EXCEPTION 'FAIL [publish accepted -> Durchlauf] %', v; END IF;
 END $$;
 
+CREATE OR REPLACE FUNCTION pg_temp.sv(p_sec text, p_topic text, p_text text, p_more jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT agent.fn_advisor_save_section(jsonb_strip_nulls(jsonb_build_object('domain','__test_keep__','chat_id','111','section_key',p_sec,'topic',p_topic,'section_content',p_text)) || p_more) $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pub() RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT agent.fn_advisor_publish_plan('{"domain":"__test_keep__","chat_id":"111","check_findings":"[]","check_passes":1,"reminders":"[]"}') $f$;
+CREATE OR REPLACE FUNCTION pg_temp.st(p_status text DEFAULT 'draft') RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT interview_state FROM agent.advisor_plans WHERE domain='__test_keep__' AND status=p_status $f$;
+
+-- Ueberarbeitung: was nicht angesprochen wurde, gilt unveraendert weiter; Zahlen-Bloecke fallen nur ausdruecklich weg.
+DO $$
+DECLARE r jsonb; v_md text; v_f jsonb; v_old jsonb;
+BEGIN
+  INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
+  VALUES ('family','t',NULL,'lazy','f', jsonb_build_object('facts', jsonb_build_object('persons', jsonb_build_array(
+    jsonb_build_object('person_id','erika','first_name','Erika','last_name','M','role','owner','birth_date','1980-05-20','telegram_user_id',111,'language','de')))))
+  ON CONFLICT (name) DO UPDATE SET metadata = EXCLUDED.metadata;
+
+  PERFORM pg_temp.sv('ziele','Rente','Rente mit 60.','{"why":"Wunsch aus dem Gespräch.","open_points":["Steuer klären"],"section_data":{"goal":{"x":1}}}');
+  PERFORM pg_temp.sv('ziele','Reisen','Jedes Jahr eine Reise.');
+  PERFORM pg_temp.sv('risiko','Neigung','Mittleres Risiko.','{"section_data":{"risk_profile":{"x":1},"glidepath":{"x":1}}}');
+  r := pg_temp.pub();
+  IF ((r->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K0]: %', r; END IF;
+  UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,seeded}', '{"x":9}') WHERE name = '__test_keep___planning';
+  v_old := pg_temp.st('active');
+
+  -- K1) ein Thema geaendert, nur der Text: alles andere samt Warum, offenem Punkt und Zahlen bleibt
+  r := pg_temp.sv('ziele','Reisen','Alle zwei Jahre eine Reise.');
+  IF ((r->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K1 save]: %', r; END IF;
+  r := pg_temp.pub();
+  SELECT plan_md INTO v_md FROM agent.advisor_plans WHERE domain = '__test_keep__' AND status = 'active';
+  IF ((r->>'ok')::boolean IS NOT TRUE OR v_md NOT LIKE '%Rente mit 60.%' OR pg_temp.st('active')->'ziele'->'topics'->0->>'why' IS DISTINCT FROM 'Wunsch aus dem Gespräch.'
+     OR pg_temp.st('active')->'ziele'->'topics'->0->'open_points'->0->>'text' IS DISTINCT FROM 'Steuer klären'
+     OR v_md NOT LIKE '%Mittleres Risiko.%' OR v_md NOT LIKE '%Alle zwei Jahre%' OR v_md LIKE '%Jedes Jahr%') IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [K1 Rest fehlt]: % %', r, v_md; END IF;
+  IF (pg_temp.st('active')->'risiko'->'data' IS DISTINCT FROM v_old->'risiko'->'data') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K1 Zahlen]: %', pg_temp.st('active'); END IF;
+  RAISE NOTICE 'PASS [K1 Rest bleibt]';
+
+  -- K2) nur Text am Thema mit Zahl: der Block bleibt, auch beim zweiten Speichern
+  PERFORM pg_temp.sv('ziele','Rente','Rente mit 61.');
+  PERFORM pg_temp.sv('ziele','Rente','Rente mit 62.');
+  IF (pg_temp.st()->'ziele'->'data'->'goal'->>'x' IS DISTINCT FROM '1') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K2 Block weg]: %', pg_temp.st(); END IF;
+  -- Block umziehen (Abschnitt und Thema), danach nur den Text des alten Themas aendern: kein Block zurueck
+  PERFORM pg_temp.pub();
+  r := pg_temp.sv('ziele','Reisen','Reise und Ziel.','{"section_data":{"goal":{"x":3}}}');   -- im selben Abschnitt
+  IF ((r->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K3 Umzug]: %', r; END IF;
+  PERFORM pg_temp.sv('ziele','Rente','Rente mit 63.');
+  r := pg_temp.sv('risiko','Neigung','Neigung und Pfad.');
+  IF ((SELECT count(*) FROM jsonb_path_query(pg_temp.st(), '$.*.topics[*].data.goal')) <> 1 OR pg_temp.st()->'ziele'->'data'->'goal'->>'x' <> '3') IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [K3 Block zurueck]: %', pg_temp.st(); END IF;
+  r := pg_temp.pub();
+  SELECT metadata->'facts' INTO v_f FROM agent.core_contexts WHERE name = '__test_keep___planning';
+  IF ((r->>'ok')::boolean IS NOT TRUE OR v_f->'goal'->>'x' <> '3') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K3 publish]: % %', r, v_f; END IF;
+  r := pg_temp.sv('annex_neu','Neu','Ziel wandert.','{"section_data":{"goal":{"x":4}}}');     -- ueber Abschnitte
+  IF ((r->>'ok')::boolean IS NOT TRUE OR COALESCE(pg_temp.st()->'ziele'->'data' ? 'goal', false) OR (pg_temp.pub()->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [K3 Abschnitt]: % %', r, pg_temp.st(); END IF;
+  RAISE NOTICE 'PASS [K2/K3 Block bleibt am Thema, Umzug]';
+
+  -- K4) streichen: remove nimmt Thema und Block heraus, der letzte Punkt eines Abschnitts bleibt als "trifft nicht zu"
+  r := pg_temp.sv('ziele','Gibt es nicht','x','{"remove":true}');
+  IF (r->>'code' IS DISTINCT FROM 'unknown_topic') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K4 unknown_topic]: %', r; END IF;
+  r := pg_temp.sv('risiko','Neigung','x','{"remove":"true"}');
+  IF (r->>'code' IS DISTINCT FROM 'last_topic' OR r->>'reason' NOT LIKE '%section_data%') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K4 last_topic]: %', r; END IF;
+  IF (pg_temp.st() IS NOT NULL) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K4 Ablehnung hinterlaesst Entwurf]'; END IF;
+  PERFORM pg_temp.sv('annex_neu','Zweites','bleibt');
+  r := pg_temp.sv('annex_neu','Neu','Brauchen wir nicht mehr.','{"remove":true}');
+  IF ((r->>'ok')::boolean IS NOT TRUE OR r->'topics' <> '["Zweites"]') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K4 remove]: %', r; END IF;
+  r := pg_temp.sv('risiko','Neigung','Trifft nicht zu.','{"section_data":"{}"}');
+  r := pg_temp.pub();
+  SELECT metadata->'facts' INTO v_f FROM agent.core_contexts WHERE name = '__test_keep___planning';
+  SELECT plan_md INTO v_md FROM agent.advisor_plans WHERE domain = '__test_keep__' AND status = 'active';
+  IF ((r->>'ok')::boolean IS NOT TRUE OR v_f ? 'goal' OR v_f ? 'risk_profile' OR v_f ? 'glidepath' OR v_f->'seeded'->>'x' <> '9' OR v_md LIKE '%Ziel wandert%') IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [K4 facts]: % %', r, v_f; END IF;
+  RAISE NOTICE 'PASS [K4 streichen]';
+
+  -- K5) ein Block von zweien gesendet: der andere bleibt; null streicht genau einen
+  PERFORM pg_temp.sv('risiko','Neigung','a','{"section_data":{"risk_profile":{"x":1},"glidepath":{"x":1}}}');
+  PERFORM pg_temp.sv('risiko','Neigung','b','{"section_data":{"risk_profile":{"x":2}}}');
+  IF (pg_temp.st()->'risiko'->'data'->'glidepath' IS NULL OR pg_temp.st()->'risiko'->'data'->'risk_profile'->>'x' <> '2') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K5 merge]: %', pg_temp.st(); END IF;
+  PERFORM pg_temp.sv('risiko','Neigung','c','{"section_data":{"glidepath":null}}');
+  IF (pg_temp.st()->'risiko'->'data' ? 'glidepath' OR NOT pg_temp.st()->'risiko'->'data' ? 'risk_profile') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K5 null]: %', pg_temp.st(); END IF;
+  -- null am falschen Thema streicht nichts bei einem uebernommenen
+  PERFORM pg_temp.pub();
+  PERFORM pg_temp.sv('ziele','Reisen','d','{"section_data":{"risk_profile":null}}');
+  IF (NOT pg_temp.st()->'risiko'->'data' ? 'risk_profile') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [K5 null fremd]: %', pg_temp.st(); END IF;
+  RAISE NOTICE 'PASS [K5 einzelner Block]';
+END $$;
+
 ROLLBACK;

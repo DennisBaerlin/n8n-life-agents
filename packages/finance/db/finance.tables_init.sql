@@ -183,6 +183,9 @@ ALTER TYPE finance.transaction_category ADD VALUE IF NOT EXISTS 'position_takeov
 -- Staking-Ertrag: Stueck-Zugang ohne Geldfluss (amount 0, Einstand 0), Form-CHECK finance_transactions_reward_shape.
 -- Nie in einem DO-Block oder V__ nutzen (unsafe use of new value): Vergleiche ueber category::text.
 ALTER TYPE finance.transaction_category ADD VALUE IF NOT EXISTS 'reward';
+-- Gegenbuchung zu einem Kauf/Verkauf, der schon im bestaetigten Kontostand steckt (fn_offset_confirmed_trade); Form-CHECK
+-- finance_transactions_balance_offset_shape, Vergleiche wie bei 'reward' nur ueber category::text.
+ALTER TYPE finance.transaction_category ADD VALUE IF NOT EXISTS 'balance_offset';
 
 -- ============================================================
 -- CURRENCIES (ISO-4217 dimension — EUR geseedet; fn_ensure_currency legt genutzte Codes an, fn_upsert_fx_rates
@@ -1539,6 +1542,10 @@ CREATE TABLE IF NOT EXISTS finance.recurring_payment_skips (
     skipped_at           timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (recurring_payment_id, due_date)
 );
+-- Nicht ableitbar: nachgetragene Abgleiche (V047) kennen ihre Skips nicht, reconciliations.skipped ist also kein Beleg fuer das Gegenteil.
+ALTER TABLE finance.recurring_payment_skips ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT FALSE;
+COMMENT ON COLUMN finance.recurring_payment_skips.paused IS
+    'true = der Termin fiel wegen einer Pause aus (fn_resume_recurring_chain), die Zahlung fand nicht statt; false = beim Abgleich als im bestaetigten Stand enthalten uebersprungen.';
 
 -- ============================================================
 -- RECURRING PAYMENT KEYS (Monats-Check)
@@ -2549,6 +2556,17 @@ DO $$ BEGIN
     END IF;
 END $$;
 
+-- Form der Gegenbuchung zu einem Kauf/Verkauf im bestaetigten Stand: nie allein, nie mit Position (sonst zaehlten
+-- Stuecke doppelt). Anlegen wie reward_shape.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_transactions_balance_offset_shape') THEN
+        ALTER TABLE finance.transactions ADD CONSTRAINT finance_transactions_balance_offset_shape CHECK (
+            category::text <> 'balance_offset'
+            OR (amount <> 0 AND group_id IS NOT NULL AND holding_id IS NULL AND shares IS NULL)
+        );
+    END IF;
+END $$;
+
 -- Umbuchungs-Gruppierung (Backstop zu fn_book_transaction, das 'transfer' gar nicht annimmt, und zu
 -- fn_book_transfer/fn_book_recurring_transfer, die beide Beine mit EINER group_id schreiben): eine transfer-Zeile
 -- ohne group_id waere ein einbeiniger Transfer, den fn_void_transaction nicht als Paar stornieren kann.
@@ -2727,6 +2745,30 @@ BEGIN
         EXECUTE format('CREATE TRIGGER trg_%s_touch BEFORE UPDATE ON finance.%I FOR EACH ROW EXECUTE FUNCTION finance.touch_updated_at()', t, t);
     END LOOP;
 END $$;
+
+-- Erst hier: Auf Bestands-DBs steht eine neue Spalte hinter updated_at (Schleife oben); weiter vorn angelegt, haetten die
+-- Views mit SELECT * nach einem Update eine andere Spaltenfolge als nach einer Neuinstallation (schema_upgrade_test).
+-- Pausenbeginn: Beim Fortsetzen werden nur Termine ab hier uebersprungen, ein schon vorher offener bleibt offen
+-- (fn_resume_recurring_chain). Ein Trigger statt der schreibenden fn: Viele setzen den Status, eine vergessene fiele still aus.
+-- Kein Nachtrag fuer schon pausierte Zeilen (NULL = unbekannt). Der Split erbt das Feld mit dem Status.
+ALTER TABLE finance.recurring_payments ADD COLUMN IF NOT EXISTS paused_since date;
+COMMENT ON COLUMN finance.recurring_payments.paused_since IS
+    'Tag, an dem die Zeile pausiert wurde (Stempel, Ausnahme c der Regel "keine ableitbaren Spalten"); NULL = nicht pausiert oder vor diesem Feld pausiert. Setzt nur trg_finance_recurring_paused_since.';
+CREATE OR REPLACE FUNCTION finance.trg_recurring_paused_since()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.status = 'active' THEN
+        NEW.paused_since := NULL;
+    ELSIF NEW.status = 'paused' AND OLD.status <> 'paused' THEN
+        NEW.paused_since := core.fn_today();
+    END IF;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_finance_recurring_paused_since ON finance.recurring_payments;
+CREATE TRIGGER trg_finance_recurring_paused_since
+    BEFORE UPDATE OF status ON finance.recurring_payments
+    FOR EACH ROW EXECUTE FUNCTION finance.trg_recurring_paused_since();
 
 -- (b) entity <-> recurring_payment Exklusivitaet: eine recurring_payment darf je Tabelle nur EINER
 --     Entitaet gehoeren (Partial-UNIQUE; verhindert die wahrscheinlichste Fehlanlage = doppelte Verknuepfung).

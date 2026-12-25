@@ -477,12 +477,16 @@ if ($isOrch -and $runExtras) {
         $base = Get-MaxExecId -WfId $TargetWfId -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY
         Send-TelegramIngress -IngressUrl $ingress.Url -Secret $ingress.Secret -ChatId $chatId -FromUid $PairedUid -Text '__mock_two_tool_rounds__' | Out-Null
         $ex = Wait-ExecResolvingGates -WfId $TargetWfId -AfterId $base -Approve $false -Container $Container -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY -TimeoutSec $Timeout
-        $routerReqs = @(Get-MockLlmRequests -Container $Container | Where-Object { $_.task -eq '__mock_two_tool_rounds__' -and @($_.offered | Where-Object { "$_" -like 'Call_*' }).Count -gt 0 }).Count
+        $routerRows = @(Get-MockLlmRequests -Container $Container | Where-Object { $_.task -eq '__mock_two_tool_rounds__' -and @($_.offered | Where-Object { "$_" -like 'Call_*' }).Count -gt 0 })
+        $routerReqs = $routerRows.Count
+        # Das Gateway setzt strict nur bei reinen Text-Feldern: aendert n8n das Werkzeug-Schema, fiele es sonst still weg.
+        $loose = @($routerRows | ForEach-Object { $row = $_; $row.offered | Where-Object { "$_" -like 'Call_*' -and "${_}:input:true" -cnotin @($row.strict_tools) } })
+        if ($loose.Count) { Write-Host "    FEHLER: Spezialisten-Aufruf ohne strict: $($loose -join ', ')" -ForegroundColor Red }
         $answers = @(Get-MockTelegramRequests -Container $Container | Where-Object { $_.method -eq 'sendMessage' -and [string]$_.body.chat_id -eq "$chatId" -and [string]$_.body.text -like '*Zwei Runden ok*' }).Count
         $toolUse = "EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(message->'content') = 'array' THEN message->'content' END) b WHERE b->>'type' = 'tool_use')"
         $toolRows = [int](Invoke-ScalarSql "SELECT count(*) FROM agent.orchestrator_chat_memory WHERE session_id = '$chatId' AND $toolUse;")
         if ($Verbose) { Write-Host "    Execution=$($ex.status)  Router-Anfragen=$routerReqs  Antworten=$answers  Werkzeug-Zeilen=$toolRows" -ForegroundColor DarkGray }
-        $ok = $ex -and ($ex.status -eq 'success') -and ($routerReqs -eq 3) -and ($answers -eq 1) -and ($toolRows -eq 2)
+        $ok = $ex -and ($ex.status -eq 'success') -and ($routerReqs -eq 3) -and ($loose.Count -eq 0) -and ($answers -eq 1) -and ($toolRows -eq 2)
         if ($ok) {
             $base = Get-MaxExecId -WfId $TargetWfId -BridgeUrl $N8N_URL -ApiKey $N8N_API_KEY
             Send-TelegramIngress -IngressUrl $ingress.Url -Secret $ingress.Secret -ChatId $chatId -FromUid $PairedUid -Text '__mock_thinking_binding__' | Out-Null

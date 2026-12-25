@@ -91,7 +91,8 @@ BEGIN
     SELECT o.due_date, r.name, r.id INTO v_inc_date, v_inc_name, v_inc_rp
     FROM finance.fn_recurring_due_open(v_today + 1, v_today + 400) o
     JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
-    WHERE (r.account_id = p_account_id AND r.amount > 0 AND r.target_account_id IS NULL) OR r.target_account_id = p_account_id
+    WHERE ((r.account_id = p_account_id AND r.amount > 0 AND r.target_account_id IS NULL) OR r.target_account_id = p_account_id)
+      AND NOT finance.fn_tax_refund_expected(r.id)
     ORDER BY abs(r.monthly_equivalent) DESC, o.due_date, r.id LIMIT 1;
     v_horizon := COALESCE(v_inc_date, v_today + 31);
 

@@ -11,6 +11,7 @@ Der Monats-Check hält deine Kontostände und regelmäßigen Zahlungen aktuell, 
 3. **Eine Karte prüfen.** Der Bot zeigt dir alles auf einer Karte:
    - welche geplanten Zahlungen gekommen sind (Miete, Gehalt, Kreditrate, Sparrate …), mit dem tatsächlichen Betrag;
    - was sich geändert hat (z. B. Strom 92 € statt 85 €; beim zweiten gleichen Betrag passt er den Plan an);
+   - ob eine Zahlung mehrere geplante enthält: Kommen Gehalt und Weihnachtsgeld in einer Überweisung, hakt er beide ab (siehe [unten](#mehrere-zahlungen-auf-einmal));
    - was **nicht** im Auszug stand (das wird für diesen Monat übersprungen); fehlt ein neuer Dauerauftrag oder Sparplan, der noch nie gelaufen ist, fragt die Karte einmal, ob er schon bei deiner Bank eingerichtet ist;
    - Lastschriften, die er noch nicht kennt;
    - den Rest als **eine** Summe „Alltagsausgaben" (Supermarkt, Tanken, Kleinkram). Gibt es nur nicht zugeordnete Eingänge, heißt er „Ungeklärter Eingang". Gibt es beides, nennt die Karte beide Summen: Der Rest ist dann ihr Saldo, keine einzelne Zahlung. Erklärt der Auszug den Betrag gar nicht, heißt er „Ungeklärter Abgang"; steckt darin auch eine nicht gebuchte Zahlung, heißt er „Rest" und die Karte nennt die Teile.
@@ -28,7 +29,22 @@ Ein Dokument kannst du auch ohne Text schicken. Der Bot liest es zuerst selbst u
 
 ## Woran er die Zahlungen erkennt
 
-Beim ersten Mal am Betrag, am Datum und am Namen des Empfängers. Danach merkt er sich die Kennung der Lastschrift (Gläubiger-ID und Mandatsreferenz) bzw. die IBAN des Empfängers. Ab dann erkennt er die Zahlung sicher, auch wenn sich der Betrag ändert. Wechselst du den Anbieter, ist das eine neue Kennung. Der Bot zeigt die Zahlung dann zuerst als „unbekannt" und fragt nach.
+Beim ersten Mal am Betrag, am Datum und am Namen des Empfängers. Danach merkt er sich die Kennung der Lastschrift (Gläubiger-ID und Mandatsreferenz) bzw. die IBAN des Empfängers. Ab dann erkennt er die Zahlung auch, wenn sich der Betrag ändert: höchstens die Hälfte weniger, bei Ausgaben auch höchstens die Hälfte mehr. Wechselst du den Anbieter, ist das eine neue Kennung. Der Bot zeigt die Zahlung dann zuerst als „unbekannt" und fragt nach.
+
+**Der Betrag hat sich geändert, und den Absender kennt er noch nicht:** Dann erkennt der Bot die Zahlung am Namen im Buchungstext und am Termin, wenn der Betrag höchstens 30 % vom geplanten abweicht und der Tag passt (5 Tage vor bis 10 Tage nach dem Termin). Beispiel: Geplant sind 40 € für den Turnverein am 10., abgebucht werden am 12. „Turnverein Muster“ 47 €. Die Karte sagt dir, woran er die Zahlung erkannt hat. Passen mehrere Zeilen oder mehrere geplante Zahlungen, rät er nicht. Stimmt es nicht, tippe auf „Anpassen“.
+
+**Der neue Betrag für die Zukunft:** Kommt eine Einnahme, die sonst immer gleich war, mit einem neuen Betrag, bietet der Bot dir nach dem Buchen an, künftig damit zu planen. Wird eine Ausgabe spürbar teurer, fragt er dich an einem der nächsten Tage. Kommt derselbe neue Betrag zum zweiten Mal, passt der Monats-Check den Plan selbst an, und das steht auf der Karte.
+
+## Mehrere Zahlungen auf einmal
+
+Manchmal steckt in einer Überweisung mehr als eine geplante Zahlung. Der Bot teilt sie dann auf, und die Karte sagt es dir in einem Satz.
+
+- **Gehalt mit Sonderzahlung:** Erwartest du im selben Monat Weihnachtsgeld, Urlaubsgeld oder einen Bonus, bekommt das Gehalt seinen geplanten Betrag und die Sonderzahlung den ganzen Rest. Sie darf also höher oder niedriger ausfallen als geplant. Beispiel: Geplant sind 2.400 € Gehalt und 1.200 € Weihnachtsgeld, auf dem Konto kommen 4.000 € an. Der Bot bucht 2.400 € Gehalt und 1.600 € Weihnachtsgeld. Ist der Mehrbetrag kleiner als die Hälfte der geplanten Sonderzahlung, zählt alles als Gehalt.
+- **Miete mit Stellplatz:** Zieht derselbe Empfänger zwei geplante Zahlungen zusammen ein, hakt der Bot beide ab, wenn die Summe passt. Eine Mieterhöhung allein hakt den Stellplatz nicht ab. Steigen beide zusammen, tippe auf „Anpassen“, nenne beide Beträge und lass danach den Plan für beide ändern, sonst musst du es jeden Monat neu sagen.
+- **Der Tag darf abweichen:** Eine Einnahme vom bekannten Absender erkennt er bis zu 10 Tage vor oder nach dem Termin, auch wenn dein Auszug vorher endet.
+- **Absender merken:** Kennt er den Absender der Sonderzahlung noch nicht, steht das auf der Karte. Tippst du auf „Buchen“, merkt er ihn sich. Solange er ihn nicht kennt, teilt er nur auf, wenn der Mehrbetrag höchstens doppelt so hoch ist wie geplant.
+
+Stimmt die Aufteilung nicht, tippe auf „Anpassen“ und schreib, was anders ist: „Das ist alles Gehalt“, „Weihnachtsgeld waren nur 1.300“ oder „Das ist eine Erstattung, kein Gehalt“. Du bekommst dann eine neue Karte. Geändert wird nur, was du nennst, alles andere bleibt stehen. Steht eine Zahlung noch nicht auf der Karte, nenne auch den Tag der Abbuchung oder des Eingangs, sonst fragt der Bot danach. Hat der Bot etwas bei der falschen Zahlung abgehakt, sag beides: „Der Turnverein ist nicht die 40 vom 10., sondern die 47 vom 12.“ Das gilt auch bei einer Erstattung: Kam das Gehalt in einer anderen Zahlung, nenne sie gleich mit. Überträge, Sparpläne und Kreditraten lassen sich so nur lösen, nicht umhängen. Passen deine Beträge nicht zur Zahlung, bucht er nichts und sagt dir, warum.
 
 ## Neue regelmäßige Zahlungen übernehmen
 
@@ -49,7 +65,7 @@ Steht als Gegenkonto die IBAN eines deiner eigenen Konten, bucht der Bot einen *
 - **Rechenprobe:** Anfangsstand plus alle Zeilen muss genau den Endstand ergeben. Stimmt das nicht (z. B. eine Seite fehlt), übernimmt der Bot nichts und sagt dir die Differenz.
 - **Nichts doppelt:** Was schon gebucht ist, wird abgehakt statt neu gebucht. Derselbe Monat kann nicht zweimal eingespielt werden. Ist ein Zeitraum schon bestätigt, sagt dir der Bot, ab welchem Datum ein Auszug weiterhilft.
 - **Abweichungen:** Bleibt eine Abweichung übrig und gibt es eine Buchung mit genau diesem Betrag, nennt der Bot sie und schlägt den nächsten Schritt vor. Gebucht wird dabei nichts ohne deine Karte.
-- **Zurücknehmen:** Falsches Konto erwischt? „Nimm den letzten Kontoauszug von Giro zurück" macht den letzten Monats-Check dieses Kontos komplett rückgängig.
+- **Zurücknehmen:** Falsches Konto erwischt? „Nimm den letzten Kontoauszug von Giro zurück" macht den letzten Monats-Check dieses Kontos rückgängig. Nur eine dabei gespeicherte IBAN des Kontos und ein angepasster Planbetrag bleiben stehen. Den Planbetrag ändert der Bot auf Zuruf wieder.
 - **Größere Ausgaben zeigt die Karte einzeln.** Ab 100 € steht jede Ausgabe, die keine regelmäßige Zahlung ist, mit einem Vorschlag da: ab 250 € „Sonderausgabe“, darunter „Alltag“. Bei mehr als acht nennt die Karte die acht größten und die Anzahl der übrigen. Passt etwas nicht, schreibst du nach dem Buchen z. B. „Die Werkstatt war eine Sonderausgabe.“ Das geht auch Monate später. Gebucht wird weiter nur eine Summe.
 - **Nur größere Ausgaben werden einzeln gespeichert.** Zu Ausgaben ab 100 €, die keine regelmäßige Zahlung sind, merkt sich der Bot Empfänger, Datum, Betrag und ob sie Alltag oder Sonderausgabe sind. Kleinere stecken nur in der Summe. Fragst du später danach oder änderst du etwas, liest das Sprachmodell diese Einträge mit. Nimmst du den Auszug zurück, löscht der Bot sie.
 
@@ -98,7 +114,7 @@ Bei Bitvavo:
 
 ## Neu dabei: Einrichtung aus einer einzigen Datei
 
-Hast du noch kein passendes Konto oder Depot, reicht es, den Export einmal zu schicken. Der Bot fragt nach dem aktuellen Kontostand, schlägt die Zinsen nach und legt Konto und Depot je per Karte an. Danach rechnet er deinen heutigen Bestand mit den echten Kaufdaten aus der Datei aus und zeigt ihn auf einer Karte. Fusionen übernimmt er selbst, bei Abspaltungen und Gratis-Aktien schlägt er einen geschätzten Einstand vor oder fragt nach. Staking-Erträge übernimmt er als eigene Zugänge mit Einstand 0 €. Bei einer Datei mit gedrucktem Stand wie von Bondora beginnt das Konto am Anfang der Datei, die echten Zinsen kommen aus ihr.
+Hast du noch kein passendes Konto oder Depot, reicht es, den Export einmal zu schicken. Der Bot fragt nach dem aktuellen Kontostand, schlägt die Zinsen nach und legt Konto und Depot je per Karte an. Danach rechnet er deinen heutigen Bestand mit den echten Kaufdaten aus der Datei aus und zeigt ihn auf einer Karte. Fusionen und übliche Aktiensplits rechnet er selbst ein, der gezahlte Kaufpreis bleibt dabei gleich. Den Split nennt die Karte: Vergleiche dann bitte die Stückzahl mit deiner Bank-App. Fällige oder zurückgezahlte Anleihen nimmt er heraus. Von teils zurückgezahlten Anleihen bleibt der Rest stehen. Erkennt er eine Buchung nicht sicher, zum Beispiel einen umgekehrten Split, sagt er es dir und lässt diese Position weg; du trägst sie dann von Hand ein. Ein- und ausgezahlte Münzen bei Bitvavo erkennt er hier nicht. Bei Abspaltungen und Gratis-Aktien schlägt er einen geschätzten Einstand vor oder fragt nach. Staking-Erträge übernimmt er als eigene Zugänge mit Einstand 0 €. Bei einer Datei mit gedrucktem Stand wie von Bondora beginnt das Konto am Anfang der Datei, die echten Zinsen kommen aus ihr.
 
 ## Bondora Go&Grow (Excel-Kontoauszug)
 

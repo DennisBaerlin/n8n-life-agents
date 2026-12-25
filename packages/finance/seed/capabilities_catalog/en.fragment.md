@@ -49,7 +49,7 @@ Manage recurring payments (salary, rent, subscriptions, pension); from a bank st
 - "Which subscriptions and standing orders am I still missing?"
 
 ## Import
-Import bank statements/policies/pension statements as a photo or as bulk data.
+Send a bank statement, policy, pension statement or tax assessment as a photo or PDF, I enter the values.
 
 ## Advice & planning
 Your assistant gives you guidance on your finances, answers questions like “is it worth it?” or “should I?”, looks up current sources on the web and keeps your household's financial plan (a first conversation, then a review every three months). Your assistant does not replace financial or investment advice from professionals.

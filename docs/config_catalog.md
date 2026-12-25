@@ -330,10 +330,10 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `manual_rate_stale_days` | `30` | integer >= 1 | Ab so vielen Tagen gilt ein von Hand eingetragener Kurs als veraltet. | packages/finance/db/finance.tables_init.sql<br>packages/finance/db/migrations/R__fn_advisor_fx_alerts.sql<br>packages/finance/db/migrations/R__fn_fx_rate_status.sql |
 | `recurring_amount_tolerance_pct` | `7.5` | number 0.1..50 | Bis zu so viel Prozent Abweichung gilt ein Betrag als derselbe Dauerauftrag. | packages/finance/db/migrations/R__fn_amount_within_tolerance.sql |
 | `setup_session_days` | `7` | integer 1..90 | So viele Tage merkt sich die Einrichtung aus einer Export-Datei ihren Stand. | packages/finance/db/migrations/R__fn_setup_session_cutoff.sql |
-| `spending_price_abs` | `1` | number >= 0.01 | Mindest-Aufschlag in Euro, ab dem der Bot eine Preiserhöhung meldet. | packages/finance/db/migrations/R__fn_price_increases.sql |
+| `spending_price_abs` | `1` | number >= 0.01 | Mindest-Aufschlag in Euro, ab dem der Bot eine Preiserhöhung meldet. | packages/finance/db/migrations/R__fn_price_increases.sql<br>packages/finance/db/migrations/R__fn_statement_plan_change.sql |
 | `spending_price_max_age_days` | `60` | integer >= 1 | Ältere Preiserhöhungen meldet der Bot nicht mehr nachträglich. | packages/finance/db/migrations/R__fn_price_increases.sql |
 | `spending_price_max_asks` | `2` | integer >= 1 | So oft fragt der Bot höchstens zur selben Preiserhöhung. | packages/finance/db/migrations/R__fn_price_increases.sql |
-| `spending_price_pct` | `5` | integer >= 1 | Ab so viel Prozent Aufschlag meldet der Bot, dass eine regelmäßige Zahlung teurer geworden ist. | packages/finance/db/migrations/R__fn_price_increases.sql |
+| `spending_price_pct` | `5` | integer >= 1 | Ab so viel Prozent Aufschlag meldet der Bot, dass eine regelmäßige Zahlung teurer geworden ist. | packages/finance/db/migrations/R__fn_price_increases.sql<br>packages/finance/db/migrations/R__fn_statement_plan_change.sql |
 | `spending_price_reask_days` | `7` | integer >= 1 | Nach so vielen Tagen fragt der Bot eine unbeantwortete Preis-Meldung noch einmal. | packages/finance/db/migrations/R__fn_price_increases.sql |
 | `statement_stale_days` | `45` | integer >= 1 | Ab so vielen Tagen ohne neuen Kontoauszug bittet der Berater um einen frischen Auszug. | packages/finance/db/migrations/R__fn_account_low_state.sql<br>packages/finance/db/migrations/R__fn_advisor_hints.sql<br>packages/finance/db/migrations/R__fn_advisor_review.sql |
 

@@ -610,7 +610,7 @@ BEGIN
     -- freies Geld (fn_account_funding.min_free der Quelle), langfristige Ziele auf der Quelle (ausserhalb des Derisk-
     -- Fensters). Key = Ketten-Kopf, latch_keys = letzter Termin (ein verschobenes Ende meldet erneut).
     FOR r IN
-        SELECT so.head_id AS head, h.name, abs(h.amount) AS amount, sa.currency, h.account_id AS src, finance.fn_account_label(sa.emoji, sa.account_type, sa.name) AS src_name,
+        SELECT so.head_id AS head, h.name, (SELECT abs(lt.amount) FROM finance.recurring_payments lt WHERE lt.id = finance.fn_recurring_last_terms(so.head_id)) AS amount, sa.currency, h.account_id AS src, finance.fn_account_label(sa.emoji, sa.account_type, sa.name) AS src_name,
                finance.fn_account_label(ta.emoji, ta.account_type, ta.name) AS to_name, ld.d AS last_due, finance.fn_transfer_executed_by(so.head_id) AS execution,
                (SELECT string_agg(DISTINCT sp.name, ', ')
                   FROM finance.savings_plans sp

@@ -7,11 +7,11 @@
 --   offene Punkte, Schriftzeichen, Aufgaben, Rechte) und wird danach vollstaendig zurueckgerollt (auch ein neu angelegter
 --   Entwurf). Die erste Ablehnung kommt unveraendert mit topic_index (1-basiert) zurueck, es entsteht keine Zeile.
 --   Eingabe p: {domain, chat_id (Identitaet, nie LLM), section_key, topics (Array oder JSON-String, 1..8 Objekte je {topic,
---     content|section_content, why?, open_points?, resolves?, replaces_topic?, handoff_tasks?, section_data?} — die Felder von
+--     content|section_content, why?, open_points?, resolves?, replaces_topic?, remove?, handoff_tasks?, section_data?} — die Felder von
 --     fn_advisor_save_section), one_card (bool: alle Themen in einer Karte, z. B. Bestandsplan "Stimmt so"), more_in_part (bool:
 --     im selben Teil folgen weitere Themen; der Auftrag nach dem letzten Tipp lautet dann "weitere Themen dieses Teils")}.
 --   Karten: ohne one_card je Thema eine Zeile (ein Stapel, ord), sonst eine; Spezifikation Kopf core.prompt.topic_head {k, m,
---     section} (Teil k von m aus core.fn_advisor_parts), auf der ersten Karte "Stand heute" (facts), Text, aufklappbar Warum,
+--     section} (Teil k von m aus core.fn_advisor_parts), ein gestrichenes Thema mit core.prompt.topic_remove, auf der ersten Karte "Stand heute" (facts), Text, aufklappbar Warum,
 --     je Aufgabe core.prompt.topic_enter_later (im Probelauf zurueckgestellt: core.prompt.topic_enter_deferred), je neuem
 --     offenen Punkt core.prompt.topic_open_point, Hinweis
 --     core.prompt.topic_hint; Knoepfe accept/note. Eine Karte ueber 3500 Zeichen Inhalt -> code too_long (Telegram 4096).
@@ -52,6 +52,7 @@ DECLARE
     v_parts   jsonb;
     v_k       int;
     v_sect    text;
+    v_label   text;
     v_plan    int;
     v_batch   uuid := gen_random_uuid();
     v_groups  jsonb;
@@ -87,8 +88,11 @@ BEGIN
     END IF;
     v_lang := agent.fn_person_lang(v_pid)->>'lang';
 
-    -- Normalform je Thema = Eingabe von fn_advisor_save_section (content -> section_content).
-    SELECT jsonb_agg(((t - 'domain' - 'chat_id' - 'section_key' - 'content')
+    -- Normalform je Thema = Eingabe von fn_advisor_save_section (content -> section_content). Ein Streichen traegt nur, was das
+    -- Speichern davon nutzt: die Karte zeigte sonst Eintraege und Punkte, die nie entstehen.
+    SELECT jsonb_agg((CASE WHEN lower(btrim(COALESCE(t->>'remove', ''))) = 'true'
+                           THEN (SELECT jsonb_object_agg(k, v) FROM jsonb_each(t) e(k, v) WHERE k IN ('topic', 'remove', 'resolves'))
+                           ELSE t - 'domain' - 'chat_id' - 'section_key' - 'content' END
                       || jsonb_build_object('section_content', COALESCE(t->>'content', t->>'section_content', ''))) ORDER BY n)
       INTO v_norm FROM jsonb_array_elements(v_topics) WITH ORDINALITY AS x(t, n);
 
@@ -157,10 +161,14 @@ BEGIN
         END IF;
         FOR i IN SELECT (x #>> '{}')::int FROM jsonb_array_elements(v_g) x LOOP
             v_t := v_norm->i;
+            v_label := COALESCE(NULLIF(btrim(COALESCE(v_t->>'topic', '')), ''), v_sect);   -- ohne Thema gilt der Vorschlag dem Abschnitt
             v_lines := v_lines
-                || CASE WHEN jsonb_array_length(v_g) > 1 THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'text', v_t->>'topic'))
+                || CASE WHEN lower(btrim(COALESCE(v_t->>'remove', ''))) = 'true'
+                        THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.topic_remove',
+                                 'params', jsonb_build_object('topic', v_label)))
+                        WHEN jsonb_array_length(v_g) > 1 THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'text', v_label))
                         ELSE jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.topic_keep',
-                                 'params', jsonb_build_object('topic', v_t->>'topic'))) END
+                                 'params', jsonb_build_object('topic', v_label))) END
                 || jsonb_build_array(jsonb_build_object('kind', 'text', 'text', v_t->>'section_content'))
                 || CASE WHEN NULLIF(btrim(COALESCE(v_t->>'why', '')), '') IS NOT NULL
                         THEN jsonb_build_array(jsonb_build_object('kind', 'expand', 'title_key', 'core.prompt.topic_why', 'text', btrim(v_t->>'why')))
@@ -187,7 +195,7 @@ BEGIN
                 '[{"key":"accept","label_key":"core.prompt.button.accept"},{"key":"note","label_key":"core.prompt.button.note"}]'::jsonb,
                 jsonb_build_object('domain', v_domain, 'section_key', v_key, 'more_in_part', v_more,
                     'topics', (SELECT jsonb_agg(v_norm->((x #>> '{}')::int)) FROM jsonb_array_elements(v_g) x),
-                    'label', v_key || ': ' || (SELECT string_agg(v_norm->((x #>> '{}')::int)->>'topic', ', ') FROM jsonb_array_elements(v_g) x)))
+                    'label', v_key || ': ' || (SELECT string_agg(COALESCE(NULLIF(btrim(v_norm->((x #>> '{}')::int)->>'topic'), ''), v_sect), ', ') FROM jsonb_array_elements(v_g) x)))
         RETURNING id INTO v_id;
         v_ids := v_ids || to_jsonb(v_id);
     END LOOP;

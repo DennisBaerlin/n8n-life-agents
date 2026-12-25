@@ -49,7 +49,7 @@ Der Auslieferungs-Kern läuft byte-identisch im Test-Substrat und beim Nutzer, b
 
 ## Backup/Restore
 
-- Nur die Nutzerdaten-Teilmenge aus dem Manifest-`backup`-Block; `pg_dump` ignoriert `-n`, sobald `-t` gesetzt ist. Restore ist atomar (eine `psql -1`-TX); Entschlüsselung, Pre-Flight und Aufbau-Abgleich (`_bkp_schema_check`) vor dem Wipe; Unpassendes bricht ab.
+- Nur die Nutzerdaten-Teilmenge aus dem Manifest-`backup`-Block; `pg_dump` ignoriert `-n`, sobald `-t` gesetzt ist. Restore ist atomar (BEGIN/COMMIT, nie `psql -1`); Entschlüsselung, Pre-Flight und Aufbau-Abgleich (`_bkp_schema_check`) vor dem Wipe; Unpassendes bricht ab.
 
 ## LLM-Gateway
 

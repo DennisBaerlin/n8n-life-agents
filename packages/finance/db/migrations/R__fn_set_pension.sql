@@ -33,7 +33,8 @@
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), current_value<0, unbekannter status/Rhythmus,
 --   gesetzliche Rente mit Monatsrente/Wert oder als zweite aktive der Person, Beitrag <= 0, Rhythmus/Stichtag ohne Beitrag,
 --   Konto ausser beim ersten Beitrag, Beitrag an einer nicht aktiven Vorsorge, erster Beitrag ohne effective_from/Konto
---   oder auf ein nicht buchbares Konto, planned_change/already_booked, Split-Guards) -> {ok:false}.
+--   oder auf ein nicht buchbares Konto, planned_change/already_booked, Stichtag in der Pause -> code during_pause mit
+--   earliest_from, Split-Guards) -> {ok:false}.
 --   RAISE bei unbekannter pension_id. Laesst sich der beendete Beitrag nicht fortsetzen: {ok:false}, nichts geschrieben.
 --   handoff_task_id (optional): Eintrag einer vereinbarten Plan-Aufgabe -> finance.fn_with_handoff (Pruefung, Abschluss
 --   im selben Write, Kartenzeile core.hitl.handoff_note).
@@ -53,6 +54,7 @@ DECLARE
     v_today    DATE    := core.fn_today();
     v_contrib  NUMERIC := finance.fn_parse_numeric_or_null(p->>'contribution_amount', false);
     v_eff      DATE;
+    v_first    DATE;
     v_interval SMALLINT;
     v_unit     finance.schedule_unit;
     v_acct     INT     := NULLIF(p->>'debit_account_id', '')::int;   -- nur fuer den ersten Beitrag
@@ -152,6 +154,14 @@ BEGIN
             RETURN jsonb_build_object('ok', false, 'reason', v_reason);
         END IF;
         v_added := true;
+    END IF;
+    -- Nach einer Pause gilt ein neuer Beitrag fruehestens ab heute: Termine der Pause entfallen, ein Tag darin traefe keine Abbuchung
+    IF v_contrib IS NOT NULL AND v_rp IS NOT NULL AND v_pen.status <> 'active' AND v_eff < v_today THEN
+        v_first := GREATEST(v_today, finance.fn_recurring_last_done(v_rp) + 1);
+        RETURN jsonb_build_object('ok', false, 'code', 'during_pause', 'earliest_from', v_first,
+            'reason', 'This provision is ' || v_pen.status || ' and nothing is debited for the time until it runs again, so the new contribution '
+                   || 'cannot apply from ' || v_eff || '. Nothing was changed. The earliest day is ' || v_first || ' - tell the user, then call again '
+                   || 'with effective_from = that day or a later one they name.');
     END IF;
     IF v_contrib IS NOT NULL AND v_rp IS NOT NULL THEN
         v_tgt := finance.fn_recurring_change_target(v_rp, v_eff);

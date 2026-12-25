@@ -110,7 +110,7 @@ function Build-SetInsurance {
         (New-HitlLine 'core.label.status'                 "'finance.tpl.change'" -Kind tpl -If "$S.status" -Params @{
             from = (New-HitlValue -Kind enum -Value "$R.status" -Enum 'finance.enum.insurance_status')
             to   = (New-HitlValue -Kind enum -Value "$S.status" -Enum 'finance.enum.insurance_status') })
-        (Get-FinanceNextDueLine 'finance.label.next_payment' "$D.first_due" "$D.first_due_amount")   # nur wenn der Beitrag wieder laeuft
+        (Get-FinanceNextDueLine 'finance.label.next_payment' "$D.first_due" "$D.first_due_amount" -Before "$D.effective_from")   # nur wenn der Beitrag wieder laeuft
         (New-HitlLine 'finance.label.valid_to'            (Get-DryEffectiveExpr 'valid_to') -Kind date -If "$S.valid_to")
         (New-HitlLine 'core.label.note'                   "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'finance.note.set_insurance_pause' -If "($S.status == 'cancelled' || $S.status == 'expired')")

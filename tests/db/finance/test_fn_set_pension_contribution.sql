@@ -388,6 +388,19 @@ BEGIN
     RAISE EXCEPTION 'FAIL pension reactivate [R12 Pause ueber Monate]: % | %', r,
       (SELECT string_agg(o.due_date::text, ' ') FROM finance.fn_recurring_due_open(pg_temp.m(-4), core.fn_today() - 1) o WHERE o.recurring_payment_id = pg_temp.rp(i)); END IF;
 
+  -- R12b neuer Beitrag ab einem Tag in der Pause: eigener Grund mit dem fruehesten Tag, nichts geschrieben; ab diesem Tag geht es
+  r := pg_temp.setpen(i, '{"status":"paused"}');
+  UPDATE finance.recurring_payments SET paused_since = core.fn_today() - 40 WHERE id = pg_temp.rp(i);
+  SELECT count(*) INTO v_n FROM finance.recurring_payment_skips;
+  r := pg_temp.setpen(i, jsonb_build_object('status', 'active', 'contribution_amount', 30, 'effective_from', core.fn_today() - 35));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'during_pause' OR (r->>'earliest_from')::date IS DISTINCT FROM core.fn_today()
+     OR r->>'reason' NOT LIKE '%' || core.fn_today() || '%' OR r->>'reason' LIKE '%already booked%' OR (SELECT count(*) FROM finance.recurring_payment_skips) <> v_n
+     OR (SELECT status::text FROM finance.pension WHERE id = i) <> 'paused' OR pg_temp.due(i) <> '- - - - - - -' THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R12b Stichtag in der Pause]: % | %', r, pg_temp.due(i); END IF;
+  r := pg_temp.setpen(i, jsonb_build_object('status', 'active', 'contribution_amount', 30, 'effective_from', r->>'earliest_from'));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '30 30 30 30 30 30 30' THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R12b ab dem genannten Tag]: % | %', r, pg_temp.due(i); END IF;
+
   -- R13 wieder aktiv mit neuem Beitrag erst ab einem spaeteren Tag: beide Termine mit Betrag
   i := pg_temp.mkpen('__spc_r13__', a, false, true);
   r := pg_temp.setpen(i, jsonb_build_object('status', 'active', 'contribution_amount', 22, 'effective_from', pg_temp.m(4)));

@@ -8,7 +8,8 @@
 --       Rhythmus oder Tag geaendert -> fn_change_owned_terms: Korrektur direkt nach der Anlage oder an einer geplanten
 --       Aenderung in place, sonst neues
 --       Glied ab effective_from (Default: naechster noch nicht erledigter Termin) -- der alte Beitrag bleibt Historie.
---       Nur die Einheit genannt ("monatlich") = Intervall 1; derselbe Tag wie bisher ist keine Aenderung.
+--       Nur die Einheit genannt ("monatlich") = Intervall 1; derselbe Tag im selben Rhythmus ist keine Aenderung, allein
+--       genannt -> {ok:false, no_change:true}.
 --       Ein neuer Rhythmus ohne neuen Betrag -> {ok:false} (Versicherer berechnen Ratenzuschlaege; das LLM rechnet nicht um).
 --     - Police ohne Beitrag (recurring_payment_id NULL): ein Beitrag legt die Kette an, wie fn_set_loan beim Kredit ohne
 --       Rate -- effective_from = erste Abbuchung und debit_account_id sind dann Pflicht; Tag/Vertragsende ohne Beitrag
@@ -93,6 +94,9 @@ BEGIN
             END IF;
             UPDATE finance.insurances SET status = 'active' WHERE id = v_id;
             v_chg := finance.fn_set_insurance(p - 'status');
+            IF (v_chg->>'no_change')::boolean THEN   -- daneben nur der schon geltende Tag genannt: sie laeuft wieder, sonst aendert sich nichts
+                v_chg := jsonb_build_object('ok', true, 'insurance_id', v_id, 'recurring_payment_id', v_resume->'recurring_payment_id');
+            END IF;
             IF (v_chg->>'ok')::boolean IS DISTINCT FROM true THEN
                 RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'change refused';
             END IF;
@@ -106,10 +110,19 @@ BEGIN
                                OR v_interval IS NOT NULL OR v_unit IS NOT NULL OR v_dom IS NOT NULL) THEN
         v_tgt := finance.fn_recurring_change_target(v_head, NULLIF(p->>'effective_from', '')::date);
         IF NOT (v_tgt->>'ok')::boolean THEN RETURN v_tgt; END IF;
-        v_dom := NULLIF(v_dom, (v_tgt->>'dom')::smallint);   -- derselbe Tag ist keine Aenderung
     END IF;
     SELECT * INTO v_cur FROM finance.recurring_payments
      WHERE id = COALESCE((v_tgt->>'id')::int, finance.fn_recurring_current(v_head, COALESCE(NULLIF(p->>'effective_from', '')::date, v_today)));
+    -- derselbe Tag im selben Rhythmus ist keine Aenderung; bei neuem Rhythmus bestimmt er den ersten Termin
+    IF v_dom = (v_tgt->>'dom')::smallint AND COALESCE(v_interval, v_cur.schedule_interval) = v_cur.schedule_interval
+       AND COALESCE(v_unit, v_cur.schedule_unit) = v_cur.schedule_unit THEN
+        IF NOT EXISTS (SELECT 1 FROM jsonb_each_text(p) e WHERE NULLIF(btrim(e.value), '') IS NOT NULL
+                        AND e.key NOT IN ('insurance_id', 'schedule_day_of_month', 'schedule_interval', 'schedule_unit', 'effective_from')) THEN
+            RETURN jsonb_build_object('ok', false, 'no_change', true,
+                'reason', 'Nothing to change: the premium is already debited on this day. Do not call tool_set_insurance again for it.');
+        END IF;
+        v_dom := NULL;
+    END IF;
 
     -- Rohwerte lesen + pruefen: eine Adresse mit fn_create_insurance und der Karten-Vorschau; ohne neuen Rhythmus gilt
     -- der bisherige (ein reiner Beitrag "jetzt 15" ist je Abbuchung im bisherigen Rhythmus gemeint).

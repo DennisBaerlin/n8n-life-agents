@@ -347,6 +347,18 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '30 30 30 30 30 30 30' OR r ? 'previous_planned' OR r ? 'later_planned'
      OR (r->>'previous_premium_amount')::numeric IS DISTINCT FROM 20 OR (r->>'first_due_amount')::numeric IS DISTINCT FROM 30 THEN
     RAISE EXCEPTION 'FAIL reactivate [R11 ohne Datum]: % | %', r, pg_temp.due(i); END IF;
+
+  -- R12 wieder aktiv, dazu der Abbuchungstag, der schon gilt: laeuft wieder (kein no_change)
+  i := pg_temp.mkins('__test_set_ins_r12__', a, false);
+  r := pg_temp.setins(i, '{"status":"cancelled"}');
+  r := pg_temp.setins(i, '{"status":"active","schedule_day_of_month":1}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR r ? 'no_change' OR NOT pg_temp.listed(i) OR pg_temp.due(i) <> '20 20 20 20 20 20 20'
+     OR (r->>'first_due')::date IS DISTINCT FROM pg_temp.m(1) OR (r->>'recurring_payment_id')::int IS DISTINCT FROM pg_temp.rp(i) THEN
+    RAISE EXCEPTION 'FAIL reactivate [R12 derselbe Tag]: % | %', r, pg_temp.due(i); END IF;
+  -- R13 derselbe Tag und eine Notiz: die Notiz wird geschrieben
+  r := pg_temp.setins(i, '{"schedule_day_of_month":1,"notes":"Kartei A"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT notes FROM finance.insurances WHERE id = i) IS DISTINCT FROM 'Kartei A' THEN
+    RAISE EXCEPTION 'FAIL reactivate [R13 derselbe Tag und Notiz]: %', r; END IF;
   RAISE NOTICE 'PASS set_insurance [wieder aktiv: Beitrag laeuft, geplante Aenderung, neues Ende, neuer Beitrag, Rollback, Stichtag verstrichen, heute gebucht]';
 END $$;
 ROLLBACK;

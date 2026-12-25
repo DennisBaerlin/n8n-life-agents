@@ -339,6 +339,26 @@ test('Fruehere von zwei geplanten Aenderungen: die Karte nennt, was danach kommt
   assert.match(text, /Ab 01\.05\.2027 gilt wie geplant 35,00\s€\./);
 });
 
+test('Zweite, spaetere Aenderung: die Karte sagt, dass die frueher geplante bleibt', () => {
+  const lines = { effective_from: '2027-05-01', previous_planned: true, card_lines: [note('recurring_planned_next', '2027-02-01', 28)] };
+  const cards = [
+    toolCard('tool_set_loan', { loan_name: 'Probe', monthly_annuity: '35' }, Object.assign({ previous_amount: 28 }, lines), { monthly_annuity: 20 }),
+    toolCard('tool_set_insurance', { insurance_name: 'Probe', premium_amount: '35' }, Object.assign({ previous_premium_amount: 28, premium_amount: 35 }, lines), { status: 'active' }),
+    toolCard('tool_set_pension', { pension_name: 'Probe', contribution_amount: '35' }, Object.assign({ previous_contribution_amount: 28, contribution_amount: 35, first_due: '2027-05-01' }, lines))];
+  for (const text of cards) {
+    assert.match(text, /28,00\s€ \(geplant\) → 35,00\s€/);
+    assert.match(text, /Gilt ab: 01\.05\.2027/);
+    assert.match(text, /Ab 01\.02\.2027 gilt wie geplant 28,00\s€\./);
+  }
+});
+
+test('Versicherung wieder aktiv mit neuem Beitrag: naechste Zahlung nur, wenn sie vor Gilt ab liegt', () => {
+  const card = (effective_from) => toolCard('tool_set_insurance', { insurance_name: 'Probe', status: 'active', premium_amount: '22' },
+    { previous_premium_amount: 20, premium_amount: 22, effective_from, first_due: '2027-02-01', first_due_amount: 20 }, { status: 'cancelled' });
+  assert.match(card('2027-05-01'), /Nächste Zahlung: 20,00\s€ am 01\.02\.2027/);
+  assert.ok(!/Nächste Zahlung/.test(card('2027-02-01')));
+});
+
 test('Gekuendigte Versicherung wieder aktiv: naechste Zahlung, entfallenes Ende, was wie geplant kommt', () => {
   const text = toolCard('tool_set_insurance', { insurance_name: 'Probe', status: 'active' }, { first_due: '2027-02-01', first_due_amount: 20, card_lines: [
     { kind: 'note', value: 'finance.note.insurance_end_lifted', params: { date: day('2027-05-31') } }, note('recurring_planned_next', '2027-09-01', 25)] }, { status: 'cancelled' });

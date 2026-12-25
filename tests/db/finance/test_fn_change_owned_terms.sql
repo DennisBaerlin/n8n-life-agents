@@ -70,8 +70,9 @@ BEGIN
             RAISE EXCEPTION 'FAIL % A4 Datum davor: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
         -- A5 eine weitere Aenderung danach
         r := pg_temp.setx(k, i, 35, pg_temp.m(5));
-        IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>v_prev)::numeric IS DISTINCT FROM 28 OR (r->>'previous_planned')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp(k, i)) <> '20 28 28 28 35 35 35' THEN
-            RAISE EXCEPTION 'FAIL % A5 zweite Aenderung: % | %', k, r, pg_temp.due(pg_temp.rp(k, i)); END IF;
+        IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>v_prev)::numeric IS DISTINCT FROM 28 OR (r->>'previous_planned')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp(k, i)) <> '20 28 28 28 35 35 35'
+           OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_planned_next@' || pg_temp.m(2) || '=28' OR r ? 'later_planned' THEN   -- die fruehere bleibt und steht auf der Karte
+            RAISE EXCEPTION 'FAIL % A5 zweite Aenderung: % | % | %', k, r, pg_temp.due(pg_temp.rp(k, i)), pg_temp.notes(r); END IF;
         -- A6 zwei geplant, kein Datum: fragen, beide genannt
         r := pg_temp.setx(k, i, 20);
         IF r->>'code' IS DISTINCT FROM 'planned_change' OR r->>'reason' NOT LIKE '%28.00 from ' || pg_temp.m(2) || ', 35.00 from ' || pg_temp.m(5) || '%'
@@ -200,7 +201,7 @@ BEGIN
         UPDATE finance.recurring_payments SET schedule_day_of_month = NULL WHERE id = pg_temp.rp(k, i);   -- der Tag steht nur im ersten Termin
         r := pg_temp.setx(k, i, NULL, pg_temp.m(3), '{"schedule_day_of_month":1}');
         IF pg_temp.links(pg_temp.rp(k, i)) <> 1 OR pg_temp.due(pg_temp.rp(k, i)) <> '20 20 20 20 20 20 20' OR r ? 'effective_from'
-           OR (r->>'no_change')::boolean IS DISTINCT FROM (CASE WHEN k = 'loan' THEN true END) THEN
+           OR (r->>'ok')::boolean IS DISTINCT FROM false OR (r->>'no_change')::boolean IS DISTINCT FROM true THEN
             RAISE EXCEPTION 'FAIL % C3 derselbe Tag: % | % Glieder', k, r, pg_temp.links(pg_temp.rp(k, i)); END IF;
         PERFORM pg_temp.setx(k, i, 25, pg_temp.m(3));
         PERFORM pg_temp.setx(k, i, 30, pg_temp.m(5));
@@ -212,6 +213,15 @@ BEGIN
         IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT schedule_day_of_month FROM finance.recurring_payments WHERE id = pg_temp.rp(k, i)) IS DISTINCT FROM 15 THEN
             RAISE EXCEPTION 'FAIL % C3 anderer Tag: %', k, r; END IF;
     END LOOP;
+
+    -- C5 240 im Jahr zum 15., "20 monatlich, am 15." ab einem Monatsersten: der genannte Tag gilt, auch wenn er bisher schon galt
+    i := (finance.fn_create_insurance(jsonb_build_object('name', '__t_cot_c5__', 'premium_amount', 240, 'schedule_unit', 'year',
+            'valid_from', pg_temp.m(-2), 'first_payment_date', pg_temp.m(2) + 14, 'debit_account_id', a))->>'insurance_id')::int;
+    r := pg_temp.setx('insurance', i, 20, pg_temp.m(1), '{"schedule_unit":"month","schedule_day_of_month":15}');
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT string_agg(o.due_date::text, ' ' ORDER BY o.due_date) FROM finance.fn_recurring_due_open(pg_temp.m(1), pg_temp.m(4) - 1) o
+            WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(pg_temp.rp('insurance', i))))
+          IS DISTINCT FROM concat_ws(' ', pg_temp.m(1) + 14, pg_temp.m(2) + 14, pg_temp.m(3) + 14) THEN
+        RAISE EXCEPTION 'FAIL C5 Tag beim Rhythmuswechsel: % | %', r, pg_temp.due(pg_temp.rp('insurance', i)); END IF;
 
     -- C4 Ende vor der geplanten Aenderung und eine Ablehnung (Termin schon erledigt): Glieder und Betraege unveraendert
     FOREACH k IN ARRAY ARRAY['loan', 'insurance'] LOOP

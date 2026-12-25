@@ -56,10 +56,11 @@ function Get-FinanceRhythmIf {
 }
 
 # "Naechste Zahlung/Ausfuehrung: 20,00 EUR am 01.02.2027" nach dem Wieder-Aktivieren; Termin und Betrag aus dem Probelauf.
+# $Before = Stichtag eines neuen Betrags (ISO): Die Zeile steht dann nur fuer einen Termin davor.
 function Get-FinanceNextDueLine {
-    param([Parameter(Mandatory)][string]$Label, [Parameter(Mandatory)][string]$Date, [Parameter(Mandatory)][string]$Amount, [string]$Currency)
+    param([Parameter(Mandatory)][string]$Label, [Parameter(Mandatory)][string]$Date, [Parameter(Mandatory)][string]$Amount, [string]$Currency, [string]$Before)
     $money = if ($Currency) { New-HitlValue -Kind money -Value $Amount -Currency $Currency } else { New-HitlValue -Kind money -Value $Amount -EurByModel }
-    New-HitlLine $Label "'finance.tpl.amount_on_date'" -Kind tpl -If $Date -Params @{ amount = $money; date = (New-HitlValue -Kind date -Value $Date) }
+    New-HitlLine $Label "'finance.tpl.amount_on_date'" -Kind tpl -If $(if ($Before) { "($Date && (!$Before || $Date < $Before))" } else { $Date }) -Params @{ amount = $money; date = (New-HitlValue -Kind date -Value $Date) }
 }
 
 # Zins-Kadenz in Klartext (keine Codes wie "ACT/365" oder "-1" auf der Karte) — eine Definition

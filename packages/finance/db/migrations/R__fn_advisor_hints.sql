@@ -4,7 +4,7 @@
 --   core.advisors.hints_fn). Die Klasse entscheidet die DB, nicht das Modell:
 --     urgent        das Problem-Datum ist bald (finance.fn_warning_due_soon) -> im Plan-Gespraech als Frage der Art hint,
 --                   auch wenn eine Vormerkung das Konto nennt (Geld fehlt bald: das Eintragen wartet nicht bis nach dem Plan);
---     entry         nicht bald, aber eine offene Vormerkung nennt das Konto (core.fn_advisor_handoff_mentions): der Hinweis
+--     entry         nicht bald, aber eine offene Vormerkung nennt das Konto (core.fn_advisor_handoff_states): der Hinweis
 --                   verschwindet mit dem Eintragen und gehoert dorthin;
 --     after_plan    alles andere (Puffer unterschritten, Engpass weiter weg) -> erst nach dem Plan;
 --     monthly_check Kontoauszug aelter als finance.statement_stale_days: die Vorschau ist nicht belastbar, der Monats-Check
@@ -30,8 +30,7 @@ RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_stale CONSTANT numeric := core.fn_config_require('finance', 'finance', 'statement_stale_days')::numeric;
     v_raw   jsonb;
-    v_named text[];
-    v_ready text[];
+    v_named jsonb;
 BEGIN
     -- Die Kontovorschau ist teuer: einmal je Geld-Konto (CTE o), beide Zweige lesen daraus.
     WITH o AS (SELECT a.id, a.name, a.emoji, a.account_type, a.currency, j.o
@@ -79,17 +78,15 @@ BEGIN
               FROM o AS a CROSS JOIN LATERAL (SELECT a.o) AS j(o)
              WHERE (j.o->>'has_history')::boolean AND COALESCE((j.o->>'statement_age_days')::numeric, 0) > v_stale) w;
 
-    v_named := core.fn_advisor_handoff_mentions(p_domain,
+    v_named := core.fn_advisor_handoff_states(p_domain,
                    ARRAY(SELECT e->>'account' FROM jsonb_array_elements(v_raw) e WHERE e->>'kind' <> 'statement_stale'));
-    v_ready := core.fn_advisor_handoff_mentions(p_domain, v_named, true);
     RETURN COALESCE((SELECT jsonb_agg(e || jsonb_build_object('class', CASE
                                  WHEN e->>'kind' = 'statement_stale' THEN 'monthly_check'
                                  WHEN (e->>'due_soon')::boolean THEN 'urgent'
-                                 WHEN e->>'account' = ANY (v_named) THEN 'entry'
+                                 WHEN v_named ? (e->>'account') THEN 'entry'
                                  ELSE 'after_plan' END,
-                             'pending_entry', e->>'kind' <> 'statement_stale' AND e->>'account' = ANY (v_ready),
-                             'planned_entry', e->>'kind' <> 'statement_stale' AND e->>'account' = ANY (v_named)
-                                              AND e->>'account' <> ALL (v_ready)) ORDER BY n)
+                             'pending_entry', e->>'kind' <> 'statement_stale' AND COALESCE(v_named->>(e->>'account') = 'open', false),
+                             'planned_entry', e->>'kind' <> 'statement_stale' AND COALESCE(v_named->>(e->>'account') = 'planned', false)) ORDER BY n)
                        FROM jsonb_array_elements(v_raw) WITH ORDINALITY AS x(e, n)), '[]'::jsonb);
 END;
 $$;

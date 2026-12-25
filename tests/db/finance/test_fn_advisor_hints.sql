@@ -182,6 +182,30 @@ BEGIN
   VALUES ('finance', 'finance', 'erika', 'goals_triggers', 'recurring_transfer', '{"account":"__hint_low__"}', 'Dauerauftrag im Plan');
   IF NOT (finance.fn_advisor_hints('finance') @> jsonb_build_array(jsonb_build_object('key', v_klow, 'pending_entry', true, 'planned_entry', false))) THEN
     RAISE EXCEPTION 'FAIL [5b eintragbar daneben]: %', finance.fn_advisor_hints('finance'); END IF;
+  -- wie die Liste zaehlen: gerade beansprucht ist nicht eintragbar (und nicht "erst nach dem Veroeffentlichen"), ein abgelaufener Claim schon
+  DELETE FROM agent.handoff_tasks WHERE text = 'Dauerauftrag im Entwurf';
+  UPDATE agent.handoff_tasks SET status = 'working', claimed_at = now() WHERE text = 'Dauerauftrag im Plan';
+  IF NOT (finance.fn_advisor_hints('finance') @> jsonb_build_array(jsonb_build_object('key', v_klow, 'pending_entry', false, 'planned_entry', false))) THEN
+    RAISE EXCEPTION 'FAIL [5b laufender Claim]: %', finance.fn_advisor_hints('finance'); END IF;
+  UPDATE agent.handoff_tasks SET claimed_at = now() - interval '3 hours' WHERE text = 'Dauerauftrag im Plan';
+  IF NOT (finance.fn_advisor_hints('finance') @> jsonb_build_array(jsonb_build_object('key', v_klow, 'pending_entry', true, 'planned_entry', false))) THEN
+    RAISE EXCEPTION 'FAIL [5b abgelaufener Claim]: %', finance.fn_advisor_hints('finance'); END IF;
+  -- vom Entwurf ersetzt: es gilt der Ersatz, nicht die alte Vormerkung und nicht "nichts vereinbart"
+  UPDATE agent.handoff_tasks SET status = 'open', replaced_by_plan_id = (SELECT id FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'draft')
+   WHERE text = 'Dauerauftrag im Plan';
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, payload, text, status)
+  VALUES ('finance', 'finance', 'erika', 'goals_triggers', 'recurring_transfer', '{"account":"__hint_low__"}', 'Dauerauftrag im Entwurf', 'planned');
+  IF NOT (finance.fn_advisor_hints('finance') @> jsonb_build_array(jsonb_build_object('key', v_klow, 'pending_entry', false, 'planned_entry', true))) THEN
+    RAISE EXCEPTION 'FAIL [5b ersetzt]: %', finance.fn_advisor_hints('finance'); END IF;
+  -- Karte steht offen, der Plan wird veroeffentlicht, dann der Tipp: der Auftrag folgt dem heutigen Stand
+  DELETE FROM agent.chat_prompts WHERE kind = 'hint';
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true));
+  IF (r->'buttons'->0->0->>'data' LIKE 'q:%:now') IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [5b Karte vor dem Veroeffentlichen]: %', r; END IF;
+  UPDATE agent.handoff_tasks SET status = 'open' WHERE text = 'Dauerauftrag im Entwurf';
+  r := core.fn_dispatch_callback(jsonb_build_object('data', r->'buttons'->0->0->>'data', 'chat_id','111','chat_type','private'));
+  IF (r->>'then' = 'continue' AND position('handoff overview' IN r->'continue'->>'text') > 0
+      AND position('only after publishing' IN r->'continue'->>'text') = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION 'FAIL [5b Tipp nach dem Veroeffentlichen]: %', r; END IF;
   RAISE NOTICE 'PASS [5b Vormerkung im Entwurf]';
 END $$;
 

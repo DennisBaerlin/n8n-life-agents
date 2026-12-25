@@ -5,19 +5,21 @@
 --   Im Weg steht eine offene Rate, die noch gebucht werden kann: nicht aelter als das Rueckfenster des Schedulers (90 Tage) und nicht in
 --   einem Abgleich des Abbuchungskontos enthalten (der laesst wie fn_reconcile_open_due die letzten 10 Tage offen). Kommt keine Rate mehr
 --   (pausiert, ohne Rate), steht nur ein Stichtag nach heute im Weg.
---   Eingabe: p_loan_id, p_rp_id (Raten-Kette, beliebiges Glied; NULL = ohne Rate), p_from (Stichtag des neuen Zinses), p_rate (Prozent).
+--   Eingabe: p_loan_id, p_rp_id (Raten-Kette, beliebiges Glied; NULL = ohne Rate), p_from (Stichtag des neuen Zinses), p_rate (Prozent),
+--   p_fixed (neue Zinsbindung oder NULL; nur fuer den Text, damit die Erinnerung sie nicht verliert).
 --   Rueckgabe: NULL = der Zins kann jetzt gespeichert werden, sonst {remind_on (Tag nach der letzten Rate zum alten Zins, nie vor dem
 --   Stichtag, fruehestens morgen), text (EN, mit Kredit, Satz, Stichtag und Erinnerungstag; ist der Stichtag erreicht, zuerst die
 --   ueberfaellige Rate)}. Gerufen von fn_set_loan.
 --   Tests: tests/db/finance/test_fn_set_loan_future_rate.sql
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_loan_interest_switch(p_loan_id int, p_rp_id int, p_from date, p_rate numeric)
+CREATE OR REPLACE FUNCTION finance.fn_loan_interest_switch(p_loan_id int, p_rp_id int, p_from date, p_rate numeric, p_fixed date)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_today  DATE := core.fn_today();
     v_first  DATE;
     v_last   DATE;
     v_remind DATE;
+    v_new    TEXT := trim_scale(p_rate) || '%' || COALESCE(' (fixed until ' || p_fixed || ')', '');
 BEGIN
     WITH link AS (
         SELECT r.id, finance.fn_loan_period_months(r.id) * 15 AS half
@@ -33,11 +35,11 @@ BEGIN
     END IF;
     v_remind := GREATEST(v_last + 1, p_from, v_today + 1);
     RETURN (SELECT jsonb_build_object('remind_on', v_remind, 'text',
-                'The new interest rate ' || trim_scale(p_rate) || '% for the loan "' || l.name || '" from ' || p_from
+                'The new interest rate ' || v_new || ' for the loan "' || l.name || '" from ' || p_from
                 || ' is NOT saved: the rates before it keep the old one. '
                 || CASE WHEN v_first <= v_today AND p_from <= v_today
                         THEN 'The rate due ' || v_first || ' is still open: tell the user to book or skip it first, then set the new interest rate again.'
-                        ELSE 'Tell the user, then ask: remind you on ' || v_remind || ' of ' || trim_scale(p_rate) || '% for "' || l.name || '" from ' || p_from || '?' END)
+                        ELSE 'Tell the user, then ask: remind you on ' || v_remind || ' of ' || v_new || ' for "' || l.name || '" from ' || p_from || '?' END)
               FROM finance.loans l WHERE l.id = p_loan_id);
 END;
 $$;

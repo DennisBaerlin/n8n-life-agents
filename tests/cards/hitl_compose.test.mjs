@@ -403,12 +403,14 @@ test('Pausierter Kredit wieder aktiv: ausgefallene Raten und naechste Rate, auch
 test('Kredit, Zins erst spaeter: die Karte zeigt nur die Rate und sagt, dass Zins und Zinsbindung draussen bleiben', () => {
   const start = { loan_name: 'Probe', monthly_annuity: '900', interest_rate: '3.6', interest_rate_fixed_until: '2037-02-28' };
   const dry = { previous_amount: 700, effective_from: '2027-03-01' };
-  const text = toolCard('tool_set_loan', start, Object.assign({ interest_later: 'x', effective: { interest_rate: '', interest_rate_fixed_until: '' },
-    card_lines: [{ kind: 'note', value: 'finance.note.loan_interest_later', params: { rate: { kind: 'number', value: 3.6, digits: -1 }, date: day('2027-03-01') } }] }, dry),
+  const card = (note) => toolCard('tool_set_loan', start, Object.assign({ interest_later: 'x', effective: { interest_rate: '', interest_rate_fixed_until: '' },
+    card_lines: [{ kind: 'note', value: note, params: { rate: { kind: 'number', value: 3.6, digits: -1 }, date: day('2027-03-01') } }] }, dry),
   { monthly_annuity: 700, interest_rate: 1.2 });
+  const text = card('finance.note.loan_interest_later_fixed');
   assert.match(text, /700,00\s€ → 900,00\s€/);
   assert.match(text, /Gilt ab: 01\.03\.2027/);
-  assert.match(text, /Der neue Zins von 3,6 % ab 01\.03\.2027 wird noch nicht gespeichert, eine neue Zinsbindung auch nicht\. Für die Raten davor gilt der alte Zins\./);
+  assert.match(card('finance.note.loan_interest_later'), /Der neue Zins von 3,6 % ab 01\.03\.2027 wird noch nicht gespeichert\. Für die Raten davor gilt der alte Zins\./);
+  assert.match(text, /Der neue Zins von 3,6 % ab 01\.03\.2027 wird noch nicht gespeichert, die neue Zinsbindung auch nicht\. Für die Raten davor gilt der alte Zins\./);
   assert.ok(!/1\.2 %|→ 3|2037/.test(text), text);
   // gilt der Zins sofort, stehen beide Zeilen da
   const now = toolCard('tool_set_loan', start, dry, { monthly_annuity: 700, interest_rate: 1.2 });

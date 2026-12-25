@@ -67,7 +67,7 @@ BEGIN
         r := pg_temp.st(i, jsonb_build_object('interest_rate', '3,6', 'interest_rate_fixed_until', pg_temp.m(60), 'effective_from', pg_temp.m(3)));
         IF r->>'code' IS DISTINCT FROM 'interest_not_yet' OR (r->>'remind_on')::date IS DISTINCT FROM v_want OR pg_temp.snap(i) IS DISTINCT FROM v_snap
            OR r->>'reason' NOT LIKE '%Nothing was changed%' OR strpos(r->>'reason', v_name) = 0 OR strpos(r->>'reason', '3.6%') = 0
-           OR strpos(r->>'reason', pg_temp.m(3)::text) = 0 OR strpos(r->>'reason', v_want::text) = 0 THEN
+           OR strpos(r->>'reason', pg_temp.m(3)::text) = 0 OR strpos(r->>'reason', v_want::text) = 0 OR strpos(r->>'reason', pg_temp.m(60)::text) = 0 THEN
             RAISE EXCEPTION 'FAIL F2 Tag %: % | erwartet %', c->>0, r, v_want; END IF;
     END LOOP;
 
@@ -142,8 +142,9 @@ BEGIN
         IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.snap(i) IS DISTINCT FROM v_snap OR (r->>'effective_from')::date IS DISTINCT FROM pg_temp.m(3)
            OR (r->>'previous_amount')::numeric IS DISTINCT FROM 700 OR strpos(r->>'interest_later', v_name) = 0 OR strpos(r->>'interest_later', '3.6%') = 0
            OR strpos(r->>'interest_later', pg_temp.m(3)::text) = 0 OR strpos(r->>'interest_later', (pg_temp.m(3) + 1)::text) = 0
+           OR strpos(r->>'interest_later', pg_temp.m(60)::text) = 0   -- sonst ginge die neue Zinsbindung bis zur Erinnerung verloren
            OR r->'effective'->>'interest_rate' IS DISTINCT FROM '' OR r->'effective'->>'interest_rate_fixed_until' IS DISTINCT FROM ''
-           OR (SELECT count(*) FROM jsonb_array_elements(r->'card_lines') l WHERE l->>'value' = 'finance.note.loan_interest_later'
+           OR (SELECT count(*) FROM jsonb_array_elements(r->'card_lines') l WHERE l->>'value' = 'finance.note.loan_interest_later_fixed'
                   AND (l #>> '{params,date,value}')::date = pg_temp.m(3) AND (l #>> '{params,rate,value}')::numeric = 3.6) <> 1 THEN
             RAISE EXCEPTION 'FAIL F9 Probelauf %: %', n, r; END IF;
         w := finance.fn_set_loan(c || (r->'effective'));
@@ -172,7 +173,7 @@ BEGIN
     IF r->>'code' IS DISTINCT FROM 'interest_not_yet' OR pg_temp.snap(i) IS DISTINCT FROM v_snap THEN RAISE EXCEPTION 'FAIL F10 neuer Tag: %', r; END IF;
     c := jsonb_build_object('loan_id', i, 'status', 'active', 'interest_rate', 3.6, 'schedule_day_of_month', 20, 'monthly_annuity', 900, 'effective_from', t);
     r := core.fn_dry_run('finance.fn_set_loan(jsonb)'::regprocedure, c);
-    IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'interest_later' IS NULL OR r->'effective'->>'interest_rate' IS DISTINCT FROM ''
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'interest_later' IS NULL OR r->>'interest_later' LIKE '%fixed%' OR r->'effective'->>'interest_rate' IS DISTINCT FROM ''
        OR (SELECT count(*) FROM jsonb_array_elements(r->'card_lines') l WHERE l->>'value' = 'finance.note.loan_interest_later') <> 1 THEN
         RAISE EXCEPTION 'FAIL F10 neuer Tag und neue Rate: %', r; END IF;
     w := finance.fn_set_loan(c || (r->'effective'));

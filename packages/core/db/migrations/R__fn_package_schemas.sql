@@ -1,7 +1,7 @@
 -- ============================================================
 -- fn_package_schemas (READ-ONLY — welche Domaenen-Pakete haben gerade ein eigenes Schema?)
 --   Die eine Paket-Menge der Lebenszyklus-fns: fn_reset_user_data, fn_reset_onboarding_state,
---   agent.fn_clear_e2e_data. Quelle = core.package_registry UNION core.schema_version (letztere faengt mit
+--   agent.fn_clear_e2e_data, agent.fn_remove_household_person. Quelle = core.package_registry UNION core.schema_version (letztere faengt mit
 --   --keep-data deinstallierte Pakete, deren Daten noch liegen), ohne core, Namens-Regex (die Namen landen
 --   in format('%I…')), nur wenn das Schema existiert. Bewusst nicht nach status='active' gefiltert (anders als
 --   fn_onboarding_pending_packages): ein Reset/Cleanup muss auch Daten inaktiver Pakete erfassen.

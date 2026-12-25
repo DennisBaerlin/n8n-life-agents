@@ -1,6 +1,6 @@
 # Estate-Paket — Domänen-Regeln (lädt beim Arbeiten in `packages/estate/`)
 
-Nachlass-/Vorsorge-Agent (`agent.estate_advisor`): Vorsorge-Modus und Ereignisfall (Tod/Vorsorgefall eines Mitglieds); Schema-Semantik, Ereignisfall-/Review-/Binder-Mechanik → `docs/reference/estate.md` (on-demand).
+Nachlass-/Vorsorge-Agent (`agent.estate_advisor`): Vorsorge-Modus und Ereignisfall (Tod/Vorsorgefall eines Mitglieds); Schema-Semantik und Mechanik stehen in den Kommentaren von `packages/estate/db/`.
 
 ## Grenzregel & Privacy-Hard-Rules (gelten für jede estate-Oberfläche)
 

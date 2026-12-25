@@ -1149,7 +1149,7 @@
   "finance.note.statement_export_gap_settled": "The file shows {amount} more spending than the app. These are usually card payments from last time; the balance is still correct.",
   "finance.note.statement_export_starts_late": "⚠️ The file may not reach back to {date}; then up to {amount} ends up in the rest. Better cancel and download this year and last year.",
   "finance.note.statement_trade_before_file": "“{name}”: I will not book the entry of {date} from the file, because I take it to be your entry dated {booked}. If they were two separate ones, tap “Cancel” and send me a file that starts a few days before {booked}.",
-  "finance.note.statement_trades_before_file": "“{name}”: I will not book the entries of {dates} from the file, because I take one of them to be your entry dated {booked}. If yours was a different one, tap “Cancel” and send me a file that starts a few days before {booked}.",
+  "finance.note.statement_trades_before_file": "“{name}”: I will not book the entries from the file ({dates}), because I take them to be recorded already. I am not sure about your entry dated {booked}: if it belongs to none of them, tap “Cancel” and send me a file that starts a few days before {booked}.",
   "finance.note.iban_learned_other": "The IBAN {iban} is saved for the account “{account}”; transfers to it then count as transfers between your accounts. If wrong, cancel.",
   "finance.note.iban_removed": "The stored account number (IBAN) of this account will be removed.",
   "finance.value.emergency_reserve": "Emergency reserve",

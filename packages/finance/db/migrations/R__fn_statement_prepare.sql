@@ -1196,9 +1196,12 @@ BEGIN
                 FROM jsonb_array_elements(v_booked) m);
     END IF;
     -- Ob die eigene Bankzeile eines Eintrags von vor dem Dateibeginn davor liegt, zeigt diese Datei nicht. Im Zweifel nicht buchen,
-    -- aber sagen, auch wenn dieser Check keine der Zeilen abhakt (Zeilen von heute); darum die Tage aus der ganzen Datei
+    -- aber sagen, auch wenn dieser Check keine der Zeilen abhakt (Zeilen von heute); darum die Tage aus der ganzen Datei und
+    -- die Ueberschrift, die sonst der Block darueber setzt
     v_card := v_card || COALESCE((
-        SELECT jsonb_agg(jsonb_build_object('kind', 'note',
+        SELECT CASE WHEN jsonb_array_length(v_booked) > 0 THEN '[]'::jsonb
+                    ELSE jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_booked')) END
+            || jsonb_agg(jsonb_build_object('kind', 'note',
                    'value', CASE WHEN cardinality(n.days) > 1 THEN 'finance.note.statement_trades_before_file'
                                  ELSE 'finance.note.statement_trade_before_file' END,
                    'params', jsonb_build_object('name', n.name, 'booked', core.fn_ui_date(n.booked))

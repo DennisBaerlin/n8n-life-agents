@@ -105,6 +105,11 @@ CREATE FUNCTION pg_temp.hinweis_soll(p_was text, v jsonb, p_soll text) RETURNS v
 BEGIN
     IF pg_temp.hinweis(v) IS DISTINCT FROM p_soll THEN RAISE EXCEPTION 'FAIL [%]: soll %, ist %', p_was, p_soll, pg_temp.hinweis(v); END IF;
 END $$;
+-- Ueberschrift "Schon erfasst": wie oft, und steht der Hinweis direkt darunter?
+CREATE FUNCTION pg_temp.ueber_hinweis(v jsonb) RETURNS text LANGUAGE sql AS $$
+    SELECT count(*) || ' Ueberschrift' || CASE WHEN bool_or(v->'card_lines'->o::int->>'value' LIKE 'finance.note.statement_trade%_before_file')
+                                               THEN ', direkt davor' ELSE '' END
+    FROM jsonb_array_elements(v->'card_lines') WITH ORDINALITY x(c, o) WHERE c->>'label' = 'finance.label.statement_booked' $$;
 -- Deckt jede dieser Buchungen eine eigene dieser Zeilen (Tage, hoechstens 5 auseinander)? Durchprobieren
 CREATE FUNCTION pg_temp.passt(p_buch int[], p_zeil int[]) RETURNS boolean LANGUAGE plpgsql AS $$
 BEGIN
@@ -601,7 +606,43 @@ BEGIN
     PERFORM pg_temp.zeile('e8', '2026-11-02', 'BUY', '1', '-100');
     v := pg_temp.monat('e8', '2026-12-01', 800, '2026-11-01');
     PERFORM pg_temp.hinweis_soll('5h zwei Kaeufe am selben Tag', v, '2026-10-30: 2026-11-02');
-    RAISE NOTICE 'PASS [5b-5h jeder moegliche Kauf]';
+
+    -- der erste Auszug beginnt am 02.10., seine Datei erst am 01.11.: dass eine Bankzeile fehlt, zeigt nur seine offene Luecke
+    PERFORM pg_temp.start('f1', '2026-10-01', 1000);
+    PERFORM pg_temp.uhr('2026-10-02');
+    PERFORM pg_temp.bestaetigt('f1', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('f1', '2026-10-29', '1', 100);
+    PERFORM pg_temp.hand('f1', '2026-11-02', '1', 100);
+    PERFORM pg_temp.zeile('f1', '2026-10-29', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('f1', '2026-11-02', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('f1', '2026-11-06', 'BUY', '1', '-100');
+    v := pg_temp.monat('f1', '2026-11-06', 700, '2026-11-01');
+    IF (SELECT (s.period_start, s.export_gap) IS DISTINCT FROM (DATE '2026-10-02', -100.00) FROM finance.bank_statements s
+        WHERE s.account_id = pg_temp.konto('f1')) THEN RAISE EXCEPTION 'FAIL [5j Aufbau]: Luecke %', v->'export_gap'; END IF;
+    v := pg_temp.monat('f1', '2026-12-01', 700, '2026-11-01');
+    IF jsonb_array_length(v->'trades') <> 0 THEN RAISE EXCEPTION 'FAIL [5j bucht]: %', v->'trades'; END IF;
+    PERFORM pg_temp.hinweis_soll('5j abgehakt mit offener Luecke', v, '2026-10-29: 2026-11-02 2026-11-06');
+
+    -- einzige Zeile von heute: der Check hakt nichts ab, sagt es aber unter derselben Ueberschrift
+    PERFORM pg_temp.start('f2', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('f2', '2026-10-31', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('f2', '2026-10-31', 900);
+    PERFORM pg_temp.zeile('f2', '2026-11-02', 'BUY', '1', '-100');
+    v := pg_temp.monat('f2', '2026-11-02', 900, '2026-11-01');
+    IF jsonb_array_length(v->'already_booked') <> 0 THEN RAISE EXCEPTION 'FAIL [5k Aufbau]: %', v->'already_booked'; END IF;
+    PERFORM pg_temp.hinweis_soll('5k nichts abgehakt', v, '2026-10-31: 2026-11-02');
+    IF pg_temp.ueber_hinweis(v) <> '1 Ueberschrift, direkt davor' THEN RAISE EXCEPTION 'FAIL [5k Ueberschrift]: %', pg_temp.ueber_hinweis(v); END IF;
+    -- ohne Hinweis und ohne Abgehaktes keine Ueberschrift, mit Abgehaktem keine zweite
+    PERFORM pg_temp.start('f3', '2026-10-01', 1000);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('f3', '2026-10-31', 1000);
+    PERFORM pg_temp.zeile('f3', '2026-11-02', 'BUY', '1', '-100');
+    v := pg_temp.monat('f3', '2026-11-02', 900, '2026-11-01', FALSE);
+    IF pg_temp.ueber_hinweis(v) <> '0 Ueberschrift' THEN RAISE EXCEPTION 'FAIL [5k leer]: %', pg_temp.ueber_hinweis(v); END IF;
+    v := pg_temp.monat('e6', '2026-12-01', 800, '2026-11-01', FALSE);
+    IF pg_temp.ueber_hinweis(v) NOT LIKE '1 Ueberschrift%' THEN RAISE EXCEPTION 'FAIL [5k doppelt]: %', pg_temp.ueber_hinweis(v); END IF;
+    RAISE NOTICE 'PASS [5b-5k jeder moegliche Kauf]';
 END $$;
 
 -- Zufall gegen Durchprobieren: genannt ist genau, was frei bleiben kann, wenn der Eintrag wegfaellt und die uebrigen gebuchten

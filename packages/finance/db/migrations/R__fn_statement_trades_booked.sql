@@ -26,7 +26,8 @@
 --   eine der gedeckten Zeilen ein neuer Kauf. Genannt sind alle row_no, die es sein koennen: ihre eigene und jede, die beim
 --   Aufruecken der uebrigen gepaarten Buchungen frei wird. Freie Buchungen zaehlen nicht mit, denn deren eigene Zeile kann
 --   noch kommen. Kein Zweifel bei einer aus einem Import gebuchten Buchung oder nach dem Abhaken durch einen Auszug, der
---   spaetestens an ihrem Tag beginnt; ein spaeter beginnender hat ihre Zeile womoeglich selbst nur vermutet.
+--   spaetestens an ihrem Tag beginnt und zwischen Datei und Bank-Stand keine Luecke liess (export_gap); sonst hat er ihre
+--   Zeile womoeglich selbst nur vermutet.
 --   null = kein Zweifel, oder alle diese Zeilen liegen bis zum Schnitt und werden ohnehin nicht gebucht.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_trades_booked(p_account int, p_rows jsonb, p_lines jsonb, p_cut date,
@@ -68,11 +69,12 @@ BEGIN
                    COALESCE(t.bank_statement_id IS NOT NULL AND t.transaction_date <= p_cut, false)
                        OR p_cut IS NOT NULL AND EXISTS (SELECT 1 FROM finance.bank_statements s
                                                         WHERE s.account_id = p_account AND t.id = ANY(s.checked_tx_ids)) AS done,
-                   -- abgehakt heisst nicht gesehen: begann der Auszug erst nach der Buchung, war schon sein Haken nur eine Vermutung
+                   -- abgehakt heisst nicht gesehen: begann der Auszug erst nach der Buchung, war schon sein Haken nur eine Vermutung.
+                   -- period_start ist der Tag nach dem Schnitt, nicht der erste der Datei; fehlen ihr Zeilen, zeigt das nur die Luecke
                    t.bank_statement_id IS NOT NULL
                        OR EXISTS (SELECT 1 FROM finance.bank_statements s
                                   WHERE s.account_id = p_account AND t.id = ANY(s.checked_tx_ids)
-                                    AND s.period_start <= t.transaction_date) AS sure,
+                                    AND s.period_start <= t.transaction_date AND COALESCE(s.export_gap, 0) = 0) AS sure,
                    t.group_id IS NOT NULL
                        AND (EXISTS (SELECT 1 FROM finance.transactions g
                                     WHERE g.group_id = t.group_id AND g.category::text = 'position_takeover')

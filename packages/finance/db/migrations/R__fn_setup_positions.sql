@@ -158,7 +158,7 @@ BEGIN
     -- Schluessel der ganzen Position; eine weggelassene Einzel-Zeile (Gratis-Aktie) bleibt auch bei gehaltener Position genannt
     SELECT COALESCE(jsonb_agg(n ORDER BY i), '[]'::jsonb) INTO v_notes FROM jsonb_array_elements(v_notes) WITH ORDINALITY AS t(n, i)
     WHERE NOT (n->>'type' = 'left_out' AND n->>'key' ~ '^(shares|merger|ccy|oversold):'
-               AND COALESCE(v_have ? COALESCE(upper(n->>'isin'), 'sym:' || upper(n->>'symbol')), false));
+               AND COALESCE(v_have @> COALESCE(NULLIF(n->'pos', 'null'::jsonb), to_jsonb(COALESCE(upper(n->>'isin'), 'sym:' || upper(n->>'symbol')))), false));
     RETURN jsonb_build_object('positions', v_out, 'open_items', v_open, 'held', v_held, 'notes', v_notes);
 END;
 $$;

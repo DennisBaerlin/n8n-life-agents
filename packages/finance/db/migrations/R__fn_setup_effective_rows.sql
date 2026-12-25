@@ -18,7 +18,8 @@
 --   SPIN_OFF, FREE_RECEIPT: open_item, mit Antwort {amount} ein Kauf (origin estimated), mit {skip} weg.
 --   CASH/MERGER und CASH/IPO_SUBSCRIPTION aendern keinen Bestand (nur note): das Geld steckt im Kontostand.
 --   RUECKGABE: {rows:[Zeile || {origin, merged_from?}], open_items:[{key, type, date, isin, symbol, name, shares}],
---   notes:[{type, ...}] (left_out = weggelassen: {key, isin, symbol, name, row_type}), excluded:[ISIN, sonst sym:SYMBOL]}.
+--   notes:[{type, ...}] (left_out = weggelassen: {key, isin, symbol, name, row_type, pos?}), excluded:[ISIN, sonst sym:SYMBOL]}.
+--   Einstands-Frage vor einem Split derselben Position: row_date statt date (kein Kursvorschlag).
 --   open_item shares_unclear: {key, type, isin, symbol, name, row_type, row_date, row_shares}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_setup_effective_rows(p_rows jsonb, p_decisions jsonb, p_cut date)
@@ -90,10 +91,15 @@ BEGIN
             v_d := v_dec->v_key;
             IF (v_d->>'amount')::numeric > 0 THEN
                 v_rows := v_rows || jsonb_build_array(v_r || jsonb_build_object('kind', 'buy', 'origin', 'estimated',
-                    'gross', (v_d->>'amount')::numeric, 'fee', 0));
+                    'gross', (v_d->>'amount')::numeric, 'fee', 0, 'reason', NULL));
                 v_notes := v_notes || jsonb_build_object('type', v_type, 'isin', v_r->>'isin', 'date', v_r->>'date');
             ELSIF (v_d->>'skip')::boolean IS DISTINCT FROM true THEN
-                v_open := v_open || jsonb_build_object('key', v_key, 'type', v_type, 'date', v_r->>'date',
+                -- Yahoo rechnet Kurse vor einem Split auf die neue Stueckzahl um, die Zeile zaehlt noch alte Stueck: dann row_date
+                -- statt date, das Werkzeug holt keinen Kurs
+                v_open := v_open || jsonb_build_object('key', v_key, 'type', v_type,
+                    CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(p_rows) e
+                                      WHERE e->>'category' = 'CORPORATE_ACTION' AND e->>'type' = 'SPLIT' AND (e->>'date')::date >= (v_r->>'date')::date
+                                        AND COALESCE(e->>'isin', 'sym:' || upper(e->>'symbol')) = v_pos) THEN 'row_date' ELSE 'date' END, v_r->>'date',
                     'isin', v_r->>'isin', 'symbol', v_r->>'symbol', 'name', v_r->>'name', 'shares', (v_r->>'shares')::numeric);
                 v_wait := v_wait || jsonb_build_object('pos', v_pos, 'date', v_r->>'date', 'skip', false);
             ELSE
@@ -108,7 +114,7 @@ BEGIN
     FOR v_m IN
         SELECT (e->>'date')::date AS d, e->>'type' AS typ,
                CASE WHEN e->>'type' = 'SPLIT' THEN COALESCE(e->>'isin', 'sym:' || upper(e->>'symbol'), 'row' || (e->>'row_no')) END AS pos,
-               jsonb_agg(e) AS evs,
+               jsonb_agg(e ORDER BY (e->>'row_no')::int) AS evs,
                jsonb_agg(e) FILTER (WHERE (e->>'shares_signed')::numeric < 0) AS olds,
                jsonb_agg(e) FILTER (WHERE (e->>'shares_signed')::numeric > 0) AS news
         FROM jsonb_array_elements(COALESCE(p_rows, '[]'::jsonb)) e
@@ -116,9 +122,9 @@ BEGIN
         GROUP BY 1, 2, 3 ORDER BY 1, 2 DESC, 3
     LOOP
         IF v_m.typ = 'SPLIT' THEN
-            -- erst die Einstands-Frage davor: mit Antwort ist der Split wieder sicher
-            CONTINUE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(v_wait) w
-                                  WHERE w->>'pos' = v_m.pos AND (w->>'date')::date <= v_m.d AND NOT (w->>'skip')::boolean);
+            -- erst die Einstands-Frage davor: mit Antwort ist der Split wieder sicher (nicht am selben Tag, nicht neben Weggelassenem)
+            CONTINUE WHEN (SELECT bool_and(NOT (w->>'skip')::boolean AND (w->>'date')::date < v_m.d) FROM jsonb_array_elements(v_wait) w
+                           WHERE w->>'pos' = v_m.pos AND (w->>'date')::date <= v_m.d);
             v_ratio := NULL;
             v_add := (v_m.evs->0->>'shares_signed')::numeric;
             -- ungerundet: je Zeile gerundet summierte sich der Fehler vieler Bruchstueck-Kaeufe mit dem Verhaeltnis auf
@@ -150,7 +156,8 @@ BEGIN
                 CONTINUE;
             END IF;
             SELECT jsonb_agg(CASE WHEN COALESCE(x->>'isin', 'sym:' || upper(x->>'symbol')) = v_m.pos AND (x->>'date')::date < v_m.d
-                    THEN x || jsonb_build_object('shares', round(round((x->>'shares')::numeric, 8) * v_ratio, 8),
+                    -- erst mal Verhaeltnis, dann runden: sonst waechst der Rundungsfehler jeder Zeile mit
+                    THEN x || jsonb_build_object('shares', round((x->>'shares')::numeric * v_ratio, 8),
                              'splits', COALESCE(x->'splits', '[]'::jsonb) || jsonb_build_object('date', v_m.d, 'ratio', v_name))
                     ELSE x END ORDER BY o)
             INTO v_rows FROM jsonb_array_elements(v_rows) WITH ORDINALITY AS t(x, o);
@@ -174,12 +181,17 @@ BEGIN
             WHERE x->>'isin' = v_old->>'isin' AND (x->>'date')::date <= v_m.d;
         END IF;
         IF v_held IS NULL OR v_held <= 0 OR abs(v_held - round(abs((v_old->>'shares_signed')::numeric), 8)) > 0.00000002 THEN
+            -- mehrere Fusionen am Tag lassen sich nicht paaren: alle betroffenen Papiere nennen
+            SELECT string_agg(z.n, ', ' ORDER BY z.o) INTO v_name
+            FROM (SELECT COALESCE(e->>'name', e->>'isin', e->>'symbol') AS n, min(o) AS o
+                  FROM jsonb_array_elements(v_m.evs) WITH ORDINALITY AS t(e, o) GROUP BY 1) z;
             IF (v_dec->v_key->>'skip')::boolean IS DISTINCT FROM true THEN
                 v_open := v_open || jsonb_build_object('key', v_key, 'type', 'merger_unclear', 'date', v_m.d,
-                    'isin', v_old->>'isin', 'name', COALESCE(v_new->>'name', v_old->>'name'));
+                    'isin', v_old->>'isin', 'name', v_name);
             ELSE
                 v_notes := v_notes || jsonb_build_object('type', 'left_out', 'key', v_key, 'isin', COALESCE(v_new->>'isin', v_old->>'isin'),
-                                                         'name', COALESCE(v_new->>'name', v_old->>'name'), 'row_type', 'MERGER');
+                                                         'name', v_name, 'row_type', 'MERGER',
+                    'pos', (SELECT jsonb_agg(DISTINCT COALESCE(e->>'isin', 'sym:' || upper(e->>'symbol'))) FROM jsonb_array_elements(COALESCE(v_m.news, v_m.olds, '[]'::jsonb)) e));
             END IF;
             v_excl := v_excl || COALESCE((SELECT jsonb_agg(DISTINCT z.i) FILTER (WHERE z.i IS NOT NULL) FROM (
                           SELECT COALESCE(e->>'isin', 'sym:' || upper(e->>'symbol')) AS i FROM jsonb_array_elements(COALESCE(v_m.olds, '[]'::jsonb) || COALESCE(v_m.news, '[]'::jsonb)) e) z), '[]'::jsonb);
@@ -229,7 +241,13 @@ BEGIN
             v_notes := v_notes || jsonb_build_object('type', 'left_out', 'key', v_key, 'isin', v_r->>'isin', 'symbol', v_r->>'symbol',
                                                      'name', v_r->>'name', 'row_type', v_r->>'type');
         END IF;
-        IF COALESCE(v_r->>'isin', v_r->>'symbol') IS NOT NULL THEN v_excl := v_excl || to_jsonb(v_m.pos); END IF;
+        IF COALESCE(v_r->>'isin', v_r->>'symbol') IS NOT NULL THEN
+            v_excl := v_excl || to_jsonb(v_m.pos);
+            -- die Position bleibt ohnehin draussen: keine zweite Frage nach dem Einstand einer ihrer Zeilen
+            SELECT COALESCE(jsonb_agg(o ORDER BY i), '[]'::jsonb) INTO v_open FROM jsonb_array_elements(v_open) WITH ORDINALITY AS t(o, i)
+            WHERE NOT (o->>'type' IN ('spin_off', 'free_receipt', 'buy_without_amount')
+                       AND COALESCE(o->>'isin', 'sym:' || upper(o->>'symbol'), '') = v_m.pos);
+        END IF;
     END LOOP;
 
     RETURN jsonb_build_object('rows', v_rows, 'open_items', v_open, 'notes', v_notes, 'excluded', v_excl);

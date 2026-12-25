@@ -135,13 +135,13 @@ BEGIN
             v_head := v_pos->'open_items'->0;
             RETURN v_base || jsonb_build_object('phase', 'open_items', 'open_count', jsonb_array_length(v_pos->'open_items'),
                 'say', CASE WHEN v_head->>'type' = 'shares_unclear'
-                            THEN 'The file holds a booking that changes the number of units and cannot be read safely. Tell the user in plain words what it is (ask.name, ask.row_type, ask.row_date, ask.row_shares if present), that this position is not taken over from the file and can be entered by hand with the numbers from the bank app, and ask whether to leave it out for now. Then wait for the answer; only after it call tool_import_setup with this question_key and answer skip. Never compute the number of units yourself.'
+                            THEN 'The file holds a booking that changes the number of units and cannot be read safely. Tell the user in plain words what it is (ask.name, ask.row_type, ask.row_date, ask.row_shares if present), that this position is not taken over from the file and can be entered by hand with the numbers from the bank app, and ask the user to confirm that the setup goes on without this position. Then wait for the answer; only after a yes call tool_import_setup with this question_key and answer skip. If the user says no, name the two ways: enter this position by hand now with the numbers from the bank app and then continue the setup, or stop the setup (action cancel; confirmed data stays). Never compute the number of units yourself.'
                             WHEN v_head->>'type' IN ('mixed_currency', 'position_incomplete', 'merger_unclear')
-                            THEN 'This position cannot be derived from the file. Tell the user in plain words and that it can be entered by hand later, then call tool_import_setup with this question_key and answer skip. Other positions are already done.'
-                            WHEN v_hist > 0 AND (v_head->>'shares')::numeric > 0
+                            THEN 'This position cannot be derived from the file (ask.name may list several). Tell the user in plain words, with every name, and that it can be entered by hand later, then call tool_import_setup with this question_key and answer skip. Other positions are already done.'
+                            WHEN v_hist > 0 AND v_head ? 'date' AND (v_head->>'shares')::numeric > 0
                             THEN 'Offer ask.suggested_amount as an ESTIMATED cost from the historic price of that day (say it is an estimate). The user accepts (answer accept), names another amount (amount) or leaves the position out (answer skip); then call tool_import_setup with this question_key. Never use 0.'
                             ELSE 'The file gives no cost for this position. Ask the user for the total cost or to leave it out; then call tool_import_setup with this question_key and amount, or answer skip. Never use 0.' END,
-                'ask', v_head || CASE WHEN v_hist > 0 AND (v_head->>'shares')::numeric > 0
+                'ask', v_head || CASE WHEN v_hist > 0 AND v_head ? 'date' AND (v_head->>'shares')::numeric > 0
                                       THEN jsonb_build_object('suggested_amount', round((v_head->>'shares')::numeric * v_hist, 2), 'estimated', true, 'ref_price', v_hist)
                                       ELSE '{}'::jsonb END);
         END IF;

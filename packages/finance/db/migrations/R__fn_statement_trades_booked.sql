@@ -13,7 +13,10 @@
 --     * eine Uebernahme (auch ihre Einzelkaeufe) mit einer Zeile nach ihrem Tag;
 --     * eine Zeile im uebernommenen Bestand (ausser Dividende) oder bis zum Kontobeginn mit einer Buchung danach.
 --   Bei mehreren Moeglichkeiten zuerst: schon abgehakte Buchung (an ihre alte Zeile), selber Tag, gleicher Betrag, naechster
---   Tag, neue Zeile (Muster Schluss-Schleife in fn_statement_match).
+--   Tag, neue Zeile (Muster Schluss-Schleife in fn_statement_match). Bleibt dabei eine neue Zeile frei, obwohl Umhaengen sie
+--   decken koennte (ihre einzige Buchung haelt eine Zeile, die auch eine andere nehmen kann), wird die kuerzeste solche Kette
+--   umgehaengt: es gelten dieselben Verbote, und jede gedeckte Zeile bleibt gedeckt. Eine Zeile bis zum Schnitt loest das nie
+--   aus: gebucht wird sie ohnehin nicht, sie naehme nur einem Eintrag die Bankzeile weg, auf die er noch wartet.
 --   Eingabe: p_account (Verrechnungskonto), p_rows (alle Zeilen aus fn_bank_export_load), p_lines (die Zeilen, die der
 --   Monats-Check bucht, samt spaeten; NULL = nur das Datum entscheidet), p_cut (Schnitt; NULL = alle Zeilen neu, keine Buchung
 --   gilt als abgehakt), p_skip_group (Gruppe, die nicht zaehlt: die Uebernahme, die gerade ersetzt wird).
@@ -25,9 +28,17 @@ CREATE OR REPLACE FUNCTION finance.fn_statement_trades_booked(p_account int, p_r
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_c     RECORD;
-    v_rows  INT[] := '{}';
+    v_rows  INT[] := '{}';   -- Paare: v_rows[i] gehoert zu v_tx[i]
     v_tx    INT[] := '{}';
-    v_out   JSONB := '[]'::jsonb;
+    v_e_row INT[] := '{}';   -- alle erlaubten Paare in der Reihenfolge der Wahl
+    v_e_tx  INT[] := '{}';
+    v_open  INT[] := '{}';
+    v_queue INT[];           -- Suche nach der Kette: Zeilen, die eine andere Buchung brauchen
+    v_seen  INT[];           -- dabei gefundene Buchungen; v_from[i] = die Zeile, die v_seen[i] naehme
+    v_from  INT[];
+    v_row   INT;
+    v_new   INT;
+    v_i     INT;
     v_begin DATE  := (SELECT a.opening_balance_date FROM finance.accounts a WHERE a.id = p_account);
 BEGIN
     FOR v_c IN
@@ -58,7 +69,7 @@ BEGIN
             WHERE t.account_id = p_account AND t.holding_id IS NOT NULL
               AND (p_skip_group IS NULL OR t.group_id IS DISTINCT FROM p_skip_group)
         )
-        SELECT r.no, t.id, t.d, t.amount, t.rp
+        SELECT r.no, t.id, r.open
         FROM r
         JOIN h ON h.isin = r.isin OR (r.isin IS NULL AND h.isin IS NULL AND h.sym = r.sym)
         JOIN t ON t.holding_id = h.id AND t.kind = r.kind
@@ -73,13 +84,43 @@ BEGIN
           AND NOT COALESCE(r.d <= v_begin AND t.d > v_begin, false)
         ORDER BY t.done DESC, (x.days = 0) DESC, x.same_amt DESC, x.days, r.open DESC, r.d, r.no, t.id
     LOOP
+        v_e_row := v_e_row || v_c.no;
+        v_e_tx  := v_e_tx || v_c.id;
+        IF v_c.open THEN v_open := v_open || v_c.no; END IF;
         CONTINUE WHEN v_c.no = ANY(v_rows) OR v_c.id = ANY(v_tx);
         v_rows := v_rows || v_c.no;
         v_tx   := v_tx || v_c.id;
-        v_out  := v_out || jsonb_build_object('row_no', v_c.no, 'transaction_id', v_c.id, 'tx_date', v_c.d,
-                                              'amount', v_c.amount, 'recurring_payment_id', v_c.rp);
     END LOOP;
-    RETURN v_out;
+
+    FOR v_row IN SELECT DISTINCT o FROM unnest(v_open) o WHERE o <> ALL(v_rows) ORDER BY o LOOP
+        v_queue := ARRAY[v_row];
+        v_seen  := '{}';
+        v_from  := '{}';
+        v_new   := NULL;
+        v_i     := 1;
+        WHILE v_new IS NULL AND v_i <= cardinality(v_queue) LOOP
+            FOR v_c IN SELECT e.id FROM unnest(v_e_row, v_e_tx) WITH ORDINALITY AS e(no, id, o)
+                       WHERE e.no = v_queue[v_i] AND e.id <> ALL(v_seen) ORDER BY e.o LOOP
+                v_seen := v_seen || v_c.id;
+                v_from := v_from || v_queue[v_i];
+                IF v_c.id <> ALL(v_tx) THEN v_new := v_c.id; EXIT; END IF;   -- freie Buchung: Kette gefunden
+                v_queue := v_queue || v_rows[array_position(v_tx, v_c.id)];
+            END LOOP;
+            v_i := v_i + 1;
+        END LOOP;
+        WHILE v_new IS NOT NULL LOOP   -- von der freien Buchung zurueck: jede Zeile gibt ihre bisherige an die davor ab
+            v_row := v_from[array_position(v_seen, v_new)];
+            v_i   := COALESCE(array_position(v_rows, v_row), cardinality(v_rows) + 1);
+            v_c.id := v_tx[v_i];
+            v_rows[v_i] := v_row;
+            v_tx[v_i]   := v_new;
+            v_new := v_c.id;
+        END LOOP;
+    END LOOP;
+
+    RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('row_no', p.no, 'transaction_id', t.id, 'tx_date', t.transaction_date,
+                                                         'amount', t.amount, 'recurring_payment_id', t.recurring_payment_id) ORDER BY p.no), '[]'::jsonb)
+            FROM unnest(v_rows, v_tx) AS p(no, id) JOIN finance.transactions t ON t.id = p.id);
 END;
 $$;
 

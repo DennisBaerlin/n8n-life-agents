@@ -207,6 +207,42 @@ BEGIN
     PERFORM pg_temp.zeile('a13', '2026-10-03', 'BUY', '2', '-200');
     PERFORM pg_temp.zeile('a13', '2026-10-05', 'BUY', '1', '-100');
     PERFORM pg_temp.soll('a13', '1m gleiche ISIN in zwei Depots', pg_temp.monat('a13', '2026-11-01', 700), 3, 0, 2);
+
+    -- der selbe Tag gewinnt, darf der anderen Zeile aber nicht den einzigen moeglichen Eintrag nehmen
+    PERFORM pg_temp.start('a14', '2026-11-01', 1000);
+    PERFORM pg_temp.hand('a14', '2026-11-05', '1', 100);
+    PERFORM pg_temp.hand('a14', '2026-11-09', '1', 100);
+    PERFORM pg_temp.zeile('a14', '2026-11-03', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('a14', '2026-11-05', 'BUY', '1', '-100');
+    PERFORM pg_temp.soll('a14', '1n beide Eintraege nach ihrer Bankzeile', pg_temp.monat('a14', '2026-12-01', 800), 2, 0, 2);
+
+    PERFORM pg_temp.start('a15', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('a15', '2026-10-30', '1', 100);
+    PERFORM pg_temp.hand('a15', '2026-11-02', '1', 100);
+    PERFORM pg_temp.zeile('a15', '2026-11-02', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('a15', '2026-11-05', 'BUY', '1', '-100');
+    PERFORM pg_temp.soll('a15', '1o beide Eintraege vor ihrer Bankzeile', pg_temp.monat('a15', '2026-12-01', 800), 2, 0, 2);
+
+    PERFORM pg_temp.start('a16', '2026-11-01', 1000);
+    PERFORM pg_temp.hand('a16', '2026-11-05', '1', 100);
+    PERFORM pg_temp.hand('a16', '2026-11-09', '1', 100);
+    PERFORM pg_temp.hand('a16', '2026-11-13', '1', 100);
+    PERFORM pg_temp.zeile('a16', '2026-11-03', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('a16', '2026-11-05', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('a16', '2026-11-09', 'BUY', '1', '-100');
+    PERFORM pg_temp.soll('a16', '1p drei Eintraege, der Tausch geht ueber zwei Zeilen', pg_temp.monat('a16', '2026-12-01', 700), 3, 0, 3);
+
+    -- eine Zeile bis zum Schnitt loest keinen Tausch aus: der Eintrag vom 05.11. wartet noch auf seine Bankzeile vom 08.11.
+    PERFORM pg_temp.start('a17', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('a17', '2026-10-31', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('a17', '2026-10-31', 900);
+    PERFORM pg_temp.hand('a17', '2026-11-05', '1', 100);
+    PERFORM pg_temp.zeile('a17', '2026-10-27', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('a17', '2026-11-02', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('a17', '2026-11-08', 'BUY', '1', '-100');
+    PERFORM pg_temp.soll('a17', '1q alte Zeile loest keinen Tausch aus', pg_temp.monat('a17', '2026-11-07', 900), 2, 0, 1, 0, 100);
+    PERFORM pg_temp.soll('a17', '1q spaete Bankzeile findet ihren Eintrag', pg_temp.monat('a17', '2026-12-01', 800), 2, 0, 1, 0, -100);
 END $$;
 
 -- ---------- 2. Uebernommener Bestand ----------

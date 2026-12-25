@@ -329,4 +329,156 @@ BEGIN
   RAISE NOTICE 'PASS fn_backup_restore_filtered [neue Spalte an core_contexts wird eingespielt]';
 END $$;
 
+-- ============================================================
+-- Was die Sicherung nicht kennt. Der Schluessel "packages" nennt die Pakete der Sicherung: Kontexte eines dieser Pakete, die ihr
+--   fehlen, sind spaeter entstanden und weichen; Kontexte anderer Pakete bleiben (nur ihr Plan-Dokument geht). Personen, an denen
+--   noch Behaltenes haengt, bleiben im Haushalt.
+-- ============================================================
+INSERT INTO core.context_validators (context_name, validate_fn, package) VALUES ('__rt_haushalt', 'core.fn_rt_fehlt', 'finance');
+INSERT INTO core.context_scopes (context_name, scope, write_permission, package) VALUES ('__rt_profil', 'per_user', 'own_user_only', 'career');
+INSERT INTO core.advisors (domain, plan_context, review_fn, package) VALUES ('__rt_estate', '__rt_fremdplan', 'estate.fn_rt_fehlt', 'estate');
+
+-- pg_temp.rt_family(personen) -> Bundle-Zeile family; pg_temp.rt_stand() -> Fingerabdruck fuer „nichts geaendert“.
+CREATE FUNCTION pg_temp.rt_person(p_id text, p_role text, p_more jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('person_id', p_id, 'first_name', initcap(p_id), 'last_name', 'Mustermann', 'role', p_role,
+                            'birth_date', '1980-05-20') || p_more $$;
+CREATE FUNCTION pg_temp.rt_family(VARIADIC p_persons jsonb[]) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('name', 'family', 'description', 'restored', 'agent_name', NULL, 'load_strategy', 'lazy', 'content', 'aus der Sicherung',
+    'managed_by', 'agent', 'package', 'core', 'metadata', jsonb_build_object('facts', jsonb_build_object('persons', to_jsonb(p_persons)))) $$;
+CREATE FUNCTION pg_temp.rt_stand() RETURNS text LANGUAGE sql AS $$
+  SELECT md5((SELECT string_agg(name || content || metadata::text, '|' ORDER BY name) FROM agent.core_contexts)
+          || (SELECT string_agg(person_id, '|' ORDER BY person_id) FROM agent.persons)
+          || (SELECT COALESCE(string_agg(pc::text, '|' ORDER BY context_name), '') FROM core.protected_contexts pc)) $$;
+-- pg_temp.rt_live(personen) -> Live-Stand: Haushalt + je ein Kontext der Arten, sonst nichts Agent-Verwaltetes.
+CREATE FUNCTION pg_temp.rt_live(VARIADIC p_persons jsonb[]) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM estate.storage_places WHERE name = '__rt Tresor';
+  DELETE FROM core.protected_contexts WHERE context_name LIKE '\_\_rt%' OR context_name = 'finance_profile';
+  DELETE FROM agent.core_contexts WHERE managed_by = 'agent' AND name <> 'family';
+  UPDATE agent.core_contexts SET content = 'live', metadata = jsonb_build_object('facts', jsonb_build_object('persons', to_jsonb(p_persons)))
+   WHERE name = 'family';
+  INSERT INTO agent.core_contexts (name, description, content, managed_by, package, metadata) VALUES
+    ('__rt_haushalt', 'live', 'live', 'agent', 'finance', '{"facts":{"persons":[{"person_id":"erika"}]}}'),
+    ('__rt_profil__erika', 'live', 'live', 'agent', 'career', '{"facts":{}}'),
+    ('__rt_plan', 'live', 'live', 'agent', 'finance', '{}'),
+    ('__rt_fremd', 'live', 'live', 'agent', 'estate', '{}'),
+    ('__rt_fremdplan', 'live', 'live', 'agent', 'estate', '{}');
+  INSERT INTO core.protected_contexts (context_name, package) VALUES ('__rt_profil', 'career'), ('__rt_haushalt', 'finance');
+END $$;
+
+-- TEST 7: neues Profil, neuer Plan und neues Paket nach der Sicherung.
+DO $$
+DECLARE v_r jsonb; v_pc text; v_got text;
+BEGIN
+  PERFORM pg_temp.rt_live(pg_temp.rt_person('erika', 'owner'), pg_temp.rt_person('mia', 'child'));
+  SELECT string_agg(pc::text, '|' ORDER BY context_name) INTO v_pc FROM core.protected_contexts pc;
+  v_r := core.fn_backup_restore_filtered(jsonb_build_object('packages', '["core","finance","career"]'::jsonb,
+           'agent.core_contexts', jsonb_build_array(pg_temp.rt_family(pg_temp.rt_person('erika', 'owner')))));
+  SELECT string_agg(name, ',' ORDER BY name COLLATE "C") INTO v_got FROM agent.core_contexts WHERE managed_by = 'agent';
+  IF v_got IS DISTINCT FROM '__rt_fremd,__rt_haushalt,family' THEN
+    RAISE EXCEPTION 'FAIL restore_filtered [spaeter Entstandenes weicht, unbekanntes Paket bleibt]: %', v_got; END IF;
+  IF (SELECT metadata->'facts' FROM agent.core_contexts WHERE name = '__rt_haushalt') IS DISTINCT FROM '{"persons": []}'::jsonb
+     OR (SELECT content FROM agent.core_contexts WHERE name = '__rt_haushalt') = 'live' THEN
+    RAISE EXCEPTION 'FAIL restore_filtered [Haushalts-Geruest nicht geleert]'; END IF;
+  IF (SELECT string_agg(pc::text, '|' ORDER BY context_name) FROM core.protected_contexts pc) IS DISTINCT FROM v_pc THEN
+    RAISE EXCEPTION 'FAIL restore_filtered [Loeschschutz veraendert]'; END IF;
+  IF EXISTS (SELECT 1 FROM agent.persons WHERE person_id = 'mia') OR v_r->'kept_persons' IS DISTINCT FROM '[]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL restore_filtered [spaetere Person ohne Behaltenes muss gehen]: %', v_r; END IF;
+  RAISE NOTICE 'PASS fn_backup_restore_filtered [Profil, Plan und Person von spaeter weichen, unbekanntes Paket bleibt, Loeschschutz gleich]';
+END $$;
+
+-- TEST 8: Personen, an denen Behaltenes haengt (Fremdschluessel, persons[], Namens-Endung), bleiben im Haushalt.
+DO $$
+DECLARE v_r jsonb; v_got text;
+BEGIN
+  PERFORM pg_temp.rt_live(pg_temp.rt_person('erika', 'owner'), pg_temp.rt_person('mia', 'child'), pg_temp.rt_person('nora', 'child'),
+                          pg_temp.rt_person('tom', 'child'), pg_temp.rt_person('ben', 'child'));
+  INSERT INTO estate.storage_places (owner_person_id, name, kind) VALUES ('mia', '__rt Tresor', 'safe');
+  UPDATE agent.core_contexts SET metadata = '{"facts":{"persons":[{"person_id":"nora"}]}}' WHERE name = '__rt_fremd';
+  INSERT INTO agent.core_contexts (name, description, content, managed_by, package) VALUES ('__rt_fremd__tom', 'live', 'live', 'agent', 'estate');
+  v_r := core.fn_backup_restore_filtered(jsonb_build_object('packages', '["core","finance","career"]'::jsonb,
+           'agent.core_contexts', jsonb_build_array(pg_temp.rt_family(pg_temp.rt_person('erika', 'owner')))));
+  SELECT string_agg(person_id, ',' ORDER BY person_id) INTO v_got FROM agent.persons;
+  IF v_got IS DISTINCT FROM 'erika,mia,nora,tom' OR v_r->'kept_persons' IS DISTINCT FROM '["mia","nora","tom"]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL restore_filtered [Personen mit Behaltenem]: Haushalt % Rueckgabe %', v_got, v_r; END IF;
+  IF (SELECT count(*) FROM estate.storage_places WHERE owner_person_id = 'mia') <> 1 THEN
+    RAISE EXCEPTION 'FAIL restore_filtered [Eintrag des unbekannten Pakets weg]'; END IF;
+  RAISE NOTICE 'PASS fn_backup_restore_filtered [Person mit Behaltenem bleibt im Haushalt und wird genannt]';
+END $$;
+
+-- TEST 9: gaebe es dadurch zwei Inhaber oder zweimal dasselbe Telegram-Konto, bricht der Restore mit klarem Satz ab.
+DO $$
+DECLARE v_vor text; v_msg text; v_fall text; v_live jsonb; v_neu jsonb; v_wort text;
+BEGIN
+  FOREACH v_fall IN ARRAY ARRAY['owner', 'telegram'] LOOP
+    IF v_fall = 'owner' THEN
+      v_live := pg_temp.rt_person('mia', 'owner'); v_neu := pg_temp.rt_person('erika', 'owner'); v_wort := '%two owners%';
+      PERFORM pg_temp.rt_live(v_live, pg_temp.rt_person('erika', 'partner'));
+    ELSE
+      v_live := pg_temp.rt_person('mia', 'child', '{"telegram_user_id": 900000001}'); v_wort := '%same Telegram account%';
+      v_neu := pg_temp.rt_person('erika', 'owner', '{"telegram_user_id": 900000001}');
+      PERFORM pg_temp.rt_live(pg_temp.rt_person('erika', 'owner'), v_live);
+    END IF;
+    INSERT INTO estate.storage_places (owner_person_id, name, kind) VALUES ('mia', '__rt Tresor', 'safe');
+    v_vor := pg_temp.rt_stand(); v_msg := NULL;
+    BEGIN
+      PERFORM core.fn_backup_restore_filtered(jsonb_build_object('packages', '["core","finance","career"]'::jsonb,
+                'agent.core_contexts', jsonb_build_array(pg_temp.rt_family(v_neu))));
+    EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM;
+    END;
+    IF v_msg IS NULL OR v_msg NOT LIKE v_wort OR v_msg LIKE '%900000001%' THEN
+      RAISE EXCEPTION 'FAIL restore_filtered [Konflikt %]: %', v_fall, COALESCE(v_msg, 'kein Abbruch'); END IF;
+    IF pg_temp.rt_stand() IS DISTINCT FROM v_vor THEN RAISE EXCEPTION 'FAIL restore_filtered [Konflikt %: etwas geaendert]', v_fall; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS fn_backup_restore_filtered [zwei Inhaber bzw. doppeltes Telegram-Konto: klarer Satz ohne Nummer, nichts geaendert]';
+END $$;
+
+-- TEST 10: ohne den Schluessel "packages" (Aufrufer von frueher) bleibt jeder fremde Kontext; ohne family im Bundle kein stiller Rest.
+DO $$
+DECLARE v_n int; v_msg text;
+BEGIN
+  PERFORM pg_temp.rt_live(pg_temp.rt_person('erika', 'owner'));
+  PERFORM core.fn_backup_restore_filtered(jsonb_build_object('agent.core_contexts', jsonb_build_array(pg_temp.rt_family(pg_temp.rt_person('erika', 'owner')))));
+  SELECT count(*) INTO v_n FROM agent.core_contexts WHERE managed_by = 'agent' AND name LIKE '\_\_rt%' AND content = 'live';
+  IF v_n <> 5 THEN RAISE EXCEPTION 'FAIL restore_filtered [ohne packages: % von 5 Kontexten unveraendert]', v_n; END IF;
+  RAISE NOTICE 'PASS fn_backup_restore_filtered [ohne packages bleibt alles, was das Bundle nicht nennt]';
+  BEGIN
+    PERFORM core.fn_backup_restore_filtered('{"packages":["core"],"agent.core_contexts":[]}');
+  EXCEPTION WHEN OTHERS THEN v_msg := SQLERRM;
+  END;
+  IF v_msg IS NULL OR v_msg NOT LIKE '%household%' THEN RAISE EXCEPTION 'FAIL restore_filtered [Bundle ohne family]: %', COALESCE(v_msg, 'kein Abbruch'); END IF;
+  RAISE NOTICE 'PASS fn_backup_restore_filtered [Bundle ohne Haushalt wird abgelehnt]';
+END $$;
+
+-- core.fn_backup_has_own_rows(): eigene Daten in den gefilterten Tabellen. Leer ist der Haushalt nur mit dem Inhaber und den
+--   Feldern der Einrichtung (auch mit Persona und schon mit Telegram verbunden) und unberuehrte Fakten-Gerueste.
+DO $$
+DECLARE v_owner jsonb := pg_temp.rt_person('erika', 'owner', '{"language":"de","persona":"butler","as_of":"2026-06-11","telegram_user_id":900000001}');
+  v_trg int; v_got text := '';
+BEGIN
+  PERFORM pg_temp.rt_live(v_owner);
+  DELETE FROM agent.monitor_triggers WHERE origin = 'user';
+  DELETE FROM agent.core_contexts WHERE name LIKE '\_\_rt\_%' AND name NOT IN ('__rt_haushalt', '__rt_profil__erika');
+  DELETE FROM core.protected_contexts WHERE context_name = '__rt_profil';
+  DELETE FROM agent.core_contexts WHERE name = '__rt_profil__erika';
+  UPDATE agent.core_contexts SET content = '(noch keine Daten erfasst - Onboarding ausstehend)', metadata = '{"facts":{"persons":[]}}' WHERE name = '__rt_haushalt';
+  UPDATE agent.core_contexts SET content = '(Inhaber bei der Installation angelegt; weitere Personen folgen im Onboarding)',
+         metadata = jsonb_set(metadata, '{facts,_meta}', '{"last_confirmed_at":"2026-06-11"}') WHERE name = 'family';
+  v_got := v_got || 'leer=' || core.fn_backup_has_own_rows();
+  UPDATE agent.core_contexts SET metadata = '{"facts":{"persons":[{"person_id":"erika","steuerklasse":1}]}}' WHERE name = '__rt_haushalt';
+  v_got := v_got || ' profil=' || core.fn_backup_has_own_rows();
+  UPDATE agent.core_contexts SET metadata = '{"facts":{"persons":[]}}' WHERE name = '__rt_haushalt';
+  UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons,0,occupation}', '"Beispiel"') WHERE name = 'family';
+  v_got := v_got || ' haushalt=' || core.fn_backup_has_own_rows();
+  UPDATE agent.core_contexts SET metadata = metadata #- '{facts,persons,0,occupation}' WHERE name = 'family';
+  INSERT INTO agent.monitor_triggers (domain, label, trigger_type, acquisition_method, check_interval, origin)
+  VALUES ('general', '__rt eigener', 'recurring_info', 'none', interval '30 days', 'user') RETURNING id INTO v_trg;
+  v_got := v_got || ' trigger=' || core.fn_backup_has_own_rows();
+  DELETE FROM agent.monitor_triggers WHERE id = v_trg;
+  v_got := v_got || ' wieder-leer=' || core.fn_backup_has_own_rows();
+  IF v_got <> 'leer=false profil=true haushalt=true trigger=true wieder-leer=false' THEN
+    RAISE EXCEPTION 'FAIL fn_backup_has_own_rows: %', v_got; END IF;
+  RAISE NOTICE 'PASS fn_backup_has_own_rows [Einrichtungs-Geruest leer; Profil, Haushalt und eigener Trigger zaehlen]';
+END $$;
+
 ROLLBACK;

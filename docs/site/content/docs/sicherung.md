@@ -14,7 +14,8 @@ Jede Sicherung ist eine Datei mit einem Namen wie `lifeagents-backup-20261112033
 
 - `20261112033000` ist der Zeitpunkt (Jahr, Monat, Tag, Uhrzeit in UTC),
 - `k1a2b3c4d` ist die Kennung des Schlüssels, mit dem sie verschlossen ist,
-- `v0.44.0` ist die Version, mit der sie geschrieben wurde.
+- `v0.44.0` ist die Version, mit der sie geschrieben wurde,
+- `_vorher` am Ende (nur manchmal) heißt: Diese Sicherung entstand direkt vor einer Wiederherstellung und enthält den Stand davor.
 
 ## Das Notfallblatt {#notfallblatt}
 
@@ -28,7 +29,7 @@ Jede Sicherung ist mit einem Schlüssel verschlossen, der in deiner Datenbank li
 
 ## Mit der Start-App (Mac, Windows) {#start-app}
 
-Bei der Einrichtung fragt der Fragebogen, **wohin gesichert werden soll**. Am besten wählst du einen Ordner in deiner Cloud (iCloud Drive, OneDrive, Dropbox): Dann liegt die Sicherung auch dann noch vor, wenn der Rechner kaputtgeht. Darin entsteht der Ordner „Life Agents Sicherungen“. Jede Nacht um halb vier legt dein Assistent dort eine neue Sicherung ab und behält die letzten 14. Klappt das nicht (Platte abgezogen, Ordner verschoben), versucht er es jede Stunde wieder und schreibt dir nach zwei Tagen im Chat.
+Bei der Einrichtung fragt der Fragebogen, **wohin gesichert werden soll**. Am besten wählst du einen Ordner in deiner Cloud (iCloud Drive, OneDrive, Dropbox): Dann liegt die Sicherung auch dann noch vor, wenn der Rechner kaputtgeht. Darin entsteht der Ordner „Life Agents Sicherungen“. Jede Nacht um halb vier legt dein Assistent dort eine neue Sicherung ab und behält die letzten 14 (Sicherungen mit `_vorher` zählen eigens, auch davon bleiben die letzten 14). Klappt das nicht (Platte abgezogen, Ordner verschoben), versucht er es jede Stunde wieder und schreibt dir nach zwei Tagen im Chat.
 
 Zusätzlich liegt die neueste Sicherung als Kopie in deinem Telegram-Chat. Dafür gibt es eine einzige angeheftete Nachricht, in der der Bot jede Nacht still die Datei austauscht. Brauchst du die Kopie nicht, tippe an der Nachricht auf „Kopie hier ausschalten“. Die Sicherung im Ordner läuft weiter, wieder einschalten geht mit /reminders. Ist eine Sicherung größer als 50 MB, tauscht der Bot die Datei im Chat in dieser Nacht nicht aus; die Sicherung im Ordner entsteht trotzdem.
 
@@ -57,10 +58,21 @@ Auf einem Linux-Server sichert der Assistent von selbst. Bei der Einrichtung fra
 3. **Notfallblatt geben.**
    - Start-App: **Notfallblatt-Datei wählen …** oder den Notfallschlüssel in das Feld einfügen. Bei einem älteren Blatt tippst du die vier Zeilen hintereinander in dasselbe Feld; Leerzeichen und Bindestriche sind egal. Das Blatt geht nur an deinen Assistenten auf diesem Rechner, nie ins Internet.
    - Server: Füge den Notfallschlüssel ein, wenn danach gefragt wird; die Eingabe bleibt unsichtbar. Stattdessen kannst du die Notfallblatt-Datei mitgeben: `lifeagents backup restore <datei> --key-stdin < Notfallblatt.txt`.
-4. **Bestätigen.** Vorher siehst du, von wann die Sicherung ist und was zurückkommt. Hast du auf diesem Rechner schon eigene Daten, legt der Assistent vorher eine Sicherung davon an und du bestätigst mit einem Haken, dass sie ersetzt werden. Danach sind deine Daten zurück; in der Start-App läuft das weiter, auch wenn du das Fenster schließt.
+4. **Bestätigen.** Vorher siehst du, von wann die Sicherung ist und was zurückkommt. Hast du auf diesem Rechner schon eigene Daten, legt der Assistent vorher eine Sicherung davon an (mit `_vorher` im Namen) und du bestätigst mit einem Haken, dass sie ersetzt werden. Dabei wird keine deiner Sicherungen gelöscht, auch dann nicht, wenn es nicht klappt. Danach sind deine Daten zurück; in der Start-App läuft das weiter, auch wenn du das Fenster schließt.
 5. **Danach.** Ab jetzt gilt das Notfallblatt deines alten Rechners. Speichere in der Start-App gleich das neue Blatt (es enthält beide Schlüssel). Lass den alten Rechner nicht mehr in denselben Ordner sichern, sonst räumen sich beide gegenseitig alte Sicherungen weg. Nutzt du einen neuen Telegram-Bot, starten die anderen im Haushalt ihn einmal selbst.
 
 Ohne Start-App geht es auch im Terminal: `docker exec -it lifeagents-master lifeagents backup restore` (Mac: Programm „Terminal“, Windows: „PowerShell“).
+
+## Eine ältere Sicherung zurückholen {#aeltere}
+
+Nach dem Wiederherstellen gilt der Stand der Sicherung. Ein Profil, ein Plan oder ein Haushaltsmitglied, das erst danach dazukam, ist dann wieder weg. Die Sicherung mit `_vorher` im Namen enthält es noch.
+
+Eine Ausnahme sind ganze Bereiche, die es beim Sichern noch nicht gab. Beispiel: Du hast am Sonntag gesichert, am Montag den Bereich Nachlass eingerichtet und holst am Dienstag die Sicherung vom Sonntag zurück.
+
+- **Das bleibt:** was du im Bereich Nachlass eingetragen hast, und die Haushaltsmitglieder, zu denen es dort Einträge gibt.
+- **Das ist weg:** die Gespräche mit diesem Berater und, falls der Bereich so etwas hat, sein Plan und seine Erinnerungen.
+
+Im Terminal steht vor dem Bestätigen, welche Bereiche das betrifft. Die Start-App zeigt es noch nicht an.
 
 ## Wenn es nicht klappt {#hilfe}
 

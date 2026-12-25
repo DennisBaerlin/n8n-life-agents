@@ -1,22 +1,16 @@
 # backup_cli.sh — Runtime-CLI fuer Backup/Restore der Nutzerdaten.
-# Gesourct (kein Shebang, kein `set -e` — der Top-Aufrufer `lifeagents` traegt den Error-Mode).
+# Gesourct (kein Shebang, kein `set -e` — der Top-Aufrufer `lifeagents` traegt den Error-Mode): `lifeagents backup <verb> [args]`.
+# DB-Zugriff: postgres-Superuser im Datenbank-Container (pg_su_* in runtime.sh). Pflicht, weil pg_restore --disable-triggers auch
+# die internen RI-(FK-)Trigger abschaltet (-> keine Topo-Sort/Saldo-Recompute noetig).
 #
-# Aufruf: `lifeagents backup <verb> [args]` (die CLI sourct diese Datei + common.sh).
-# DB-Zugriff: postgres-Superuser im Datenbank-Container (pg_su_* in runtime.sh, wie config_cli/pkg_lifecycle/
-# apply_schema). Superuser ist Pflicht: pg_restore --disable-triggers schaltet auch die internen RI-(FK-)
-# Trigger ab (-> keine Topo-Sort/Saldo-Recompute noetig), das geht nur als Superuser.
-#
-# Architektur: Standard-Werkzeug pg_dump statt selbstgebauter In-DB-Engine. Gesichert wird nur die echte
-# Nutzerdaten-Teilmenge (nicht die ganze DB: der Rest ist Code aus dem Repo, n8n-Interna, verschluesselte
-# Geheimnisse, Wegwerf-Logs). Deklariert rein im manifest.json (`backup`-Block, je Paket) — das Manifest
-# ist die einzige Quelle.
+# Architektur: Standard-Werkzeug pg_dump. Gesichert wird nur die echte Nutzerdaten-Teilmenge (der Rest ist Code aus dem Repo,
+# n8n-Interna, verschluesselte Geheimnisse, Wegwerf-Logs), deklariert allein im manifest.json (`backup`-Block, je Paket).
 #   * schema_dump-Pakete (finance): das ganze Schema via pg_dump -a --disable-triggers -Fc (materialisierte
 #     Tabellen 1:1, kein Recompute), exclude_tables raus.
 #   * full_tables (agent.advisor_plans/guide_onboarding_state): ganz, via pg_dump -t.
 #   * filtered_tables (agent.core_contexts managed_by='agent', monitor_triggers origin='user', core.llm_usage,
 #     core.notification_state ohne Installations-Merker): pg_dump kann nicht zeilen-filtern -> Export als jsonb
-#     (SELECT ... WHERE), Restore regel-bewusst via core.fn_backup_restore_filtered (protected Contexts nur UPDATE,
-#     family vor finance_profile, monitor entdoppelt, Kostenverlauf zusammengefuehrt).
+#     (SELECT ... WHERE), Restore regel-bewusst via core.fn_backup_restore_filtered (Regeln in deren Kopf).
 # pg_dump ignoriert -n (Schema), sobald -t gesetzt ist -> alle bulk-Tabellen werden explizit per -t enumeriert.
 #
 # Bundle = verschluesseltes Tarball {manifest.json (Header: bundle_format/release/packages/versions/migrations/verify_counts/parts),
@@ -27,6 +21,7 @@
 #   core.backup_key (Lebenszyklus: common.sh *Sicherungs-Verschluesselung*). Klartext nur transient in /dev/shm.
 #   Dateiname lifeagents-backup-<ts>-k<schluessel-id>-v<release>.nla.enc: die ID trennt "falscher Schluessel" von
 #   "beschaedigt" und begrenzt das Aufraeumen auf eigene Sicherungen; die Release waehlt nur den Hinweis-Satz bei einem Aufbau-Unterschied.
+#   Endung …_vorher: Sicherung vor einer Wiederherstellung (_BKP_VORHER, backup_cmd_export).
 # Notfallblatt: `backup key` zeigt den Schluessel (common.sh backup_kit_text); ein Restore, den kein gespeicherter
 #   Schluessel oeffnet, nimmt ihn vom Blatt an (TTY verdeckt oder --key-stdin, nie argv) und macht ihn in derselben
 #   Restore-TX zum aktiven.
@@ -52,10 +47,8 @@ _bkp_psql_scalar() {
 }
 
 # _bkp_pgdump_stderr (stdin: stderr von `pg_dump -a`) -> dieselben Zeilen ohne den Block „circular foreign-key constraints“
-#   (Warnung, detail-Zeilen mit Tabellennamen, die zwei festen hint-Zeilen). pg_dump meldet Fremdschluessel-Ringe nur bei
-#   --data-only (pg_dump.c: getTableDataFKConstraints nur bei dataOnly; Text in pg_dump_sort.c repairDependencyLoop) und raet
-#   genau zu --disable-triggers, mit dem wir sichern und zurueckspielen -> fuer uns harmlos, fuer Laien erschreckend. Jede
-#   andere Zeile (auch andere Warnungen samt ihren Hinweisen, Fehler) bleibt.
+#   (Warnung, detail-Zeilen mit Tabellennamen, die zwei festen hint-Zeilen): pg_dump raet dort genau zu --disable-triggers, mit
+#   dem wir sichern und zurueckspielen -> harmlos, fuer Laien erschreckend. Jede andere Zeile (Warnungen, Fehler) bleibt.
 _bkp_pgdump_stderr() {
   awk '
     /^pg_dump: warning: there are circular foreign-key constraints (on this table|among these tables):$/ { ring = 1; next }
@@ -495,9 +488,8 @@ _bkp_has_part() { jq -e --arg p "$2" '(.parts // ["data","shared"]) | index($p) 
 # --- Zugaenge (access.json) ---------------------------------------------------------------------------------------------
 # Vom Nutzer eingegebene Dienst-Zugaenge reisen mit (Owner-Entscheid): die env-Schluessel der Manifest-`credentials` jedes aktiven
 # Pakets (/etc/lifeagents/<pkg>.env) und die optionalen Host-Zugaenge BACKUP_HOST_ACCESS_KEYS (core.env). Nie: Instanz-Geheimnisse
-# (N8N_ENCRYPTION_KEY, DB-Passwoerter, N8N_API_KEY, INGRESS_ID_KEY, app_secret, backup_key) und die Pflicht-Schluessel jeder
-# Neuinstallation (TELEGRAM_BOT_TOKEN, ANTHROPIC_API_KEY): die fragt die Installation vor jedem Restore ohnehin ab, im Archiv
-# vergroesserten sie nur den Schaden bei einem Leck. Form {"<pkg>": {"<ENV>": "<wert>"}, "host": {...}}; Klartext nur im
+# (N8N_ENCRYPTION_KEY, DB-Passwoerter, N8N_API_KEY, INGRESS_ID_KEY, app_secret, backup_key), auch nicht TELEGRAM_BOT_TOKEN und
+# ANTHROPIC_API_KEY: die fragt jede Neuinstallation ohnehin ab, im Archiv vergroesserten sie nur den Schaden bei einem Leck. Form {"<pkg>": {"<ENV>": "<wert>"}, "host": {...}}; Klartext nur im
 # gpg-Chiffrat und im 0700-tmpfs, nie im argv oder Log. Ein leerer Wert reist nicht.
 # Tests: tests/backup/cases.sh (Z.*)
 BACKUP_HOST_ACCESS_KEYS="GOOGLE_API_KEY"
@@ -593,9 +585,8 @@ _bkp_access_inject() {
 #   Tabelle: Zeilen + md5 der gefilterten Zeilen, ausser agent.core_contexts und agent.monitor_triggers (nur Zeilen: der Restore
 #   setzt dort Zeitstempel bzw. ids neu); ohne core.llm_usage und core.notification_state: das Ziel schreibt dort nach dem
 #   Einspielen eigene Zeilen (Kosten; Merker wie das Intro, das apply einer Person zeigt, die es auf der alten Maschine nie sah);
-#   Einstellungen
-#   (core.fn_config_export) je md5 des Werts; Gespraeche je Tabelle Zeilen + md5 mit id (der Restore uebernimmt ids und
-#   Folge-Nummern); Zugaenge (access.json-Umfang) nur md5 des Werts, nie der Wert.
+#   Einstellungen (core.fn_config_export) je md5 des Werts; Gespraeche je Tabelle Zeilen + md5 mit id (der Restore uebernimmt ids
+#   und Folge-Nummern); Zugaenge (access.json-Umfang) nur md5 des Werts, nie der Wert.
 #   Gleich auf beiden Seiten = alles wie vorher. Nutzer: tests/backup/roundtrip_cases.sh.
 #   Der md5 haengt nicht an der Maschine: Text der Zeilen mit festen Sitzungs-Einstellungen (Zeitzone/Datumsform setzt ein LXC aus
 #   der System-Locale, das Docker-Abbild auf UTC), sortiert und verbunden werden je Zeile md5-Werte (hex: Sortierung ohne Collation,
@@ -727,10 +718,9 @@ _bkp_memory_restore() {
 _bkp_require_pg() { require_cmd docker; }
 
 # --- Sicherungs-Ordner auf dem Rechner (Docker-Verbund) ------------------------------------------
-# Die Docker-Platte kann mit allen Volumes verschwinden ("Clean up data", defekte VM-Platte) -> Sicherungen gehen in einen
-# vom Nutzer gewaehlten Ordner auf dem Rechner. Gemerkt als BACKUP_HOST_DIR in core.env (nicht geheim) in der Schreibweise des
-# Nutzers (Mac/Linux /…, Windows C:\…); an Docker geht immer die Docker-Form (_bkp_hd). Kein Komma (Trenner der --mount-
-# Angabe), kein Anfuehrungszeichen, kein Zeilenumbruch.
+# Die Docker-Platte kann mit allen Volumes verschwinden ("Clean up data") -> Sicherungen gehen in einen vom Nutzer gewaehlten
+# Ordner auf dem Rechner: BACKUP_HOST_DIR in core.env, in seiner Schreibweise (Mac/Linux /…, Windows C:\…); an Docker geht die
+# Docker-Form (_bkp_hd). Kein Komma (Trenner der --mount-Angabe), kein Anfuehrungszeichen, kein Zeilenumbruch.
 _bkp_host_dir() { read_env_value "$(lifeagents_env_file core)" BACKUP_HOST_DIR 2>/dev/null || true; }
 _bkp_host_dir_valid() {
   case "$1" in
@@ -755,26 +745,26 @@ _bkp_hd() {
 }
 # _bkp_join <ordner> <name> -> Pfad in der Schreibweise des Ordners (Windows mit "\", sonst "/").
 _bkp_join() { case "$1" in *\\*|[A-Za-z]:) printf '%s\\%s' "${1%\\}" "$2" ;; *) printf '%s/%s' "${1%/}" "$2" ;; esac; }
-# _bkp_rotate_victims <behalten> <schluessel-id> (stdin: Dateinamen) -> die zu loeschenden: nur Sicherungen mit dieser
-#   Schluessel-ID jenseits der neuesten <behalten>. Fremde IDs (ein alter Rechner im selben Ordner) und Namen ohne ID
-#   bleiben immer liegen — sonst loeschte der neue Rechner nach 14 Tagen genau die Sicherungen, aus denen er herkommt.
+# _bkp_rotate_victims <behalten> <schluessel-id> [_vorher] (stdin: Dateinamen) -> die zu loeschenden: nur Sicherungen mit dieser
+#   Schluessel-ID jenseits der neuesten <behalten>, je Art fuer sich (mit _vorher die vor einer Wiederherstellung). Fremde IDs (ein
+#   alter Rechner im selben Ordner) und Namen ohne ID bleiben immer: aus ihnen kommt ein neuer Rechner her.
 _bkp_rotate_victims() {
-  grep -E "^lifeagents-backup-[0-9]{14}-${2}-v[0-9A-Za-z.-]+\.nla\.enc\$" | sort -r | tail -n +$(( $1 + 1 ))
+  grep -E "^lifeagents-backup-[0-9]{14}-${2}-v[0-9A-Za-z.-]+${3:-}\.nla\.enc\$" | sort -r | tail -n +$(( $1 + 1 ))
 }
 # _bkp_host_rotate <ordner> <schluessel-id> — eigene alte Sicherungen im Rechner-Ordner entfernen. Fehler = nur Warnung.
 _bkp_host_rotate() {
-  local v=() hd; hd="$(_bkp_hd "$1")"
-  mapfile -t v < <(rt_host_ls "$hd" | _bkp_rotate_victims "$BACKUP_HOST_KEEP" "$2" || true)
+  local v=() hd l; hd="$(_bkp_hd "$1")"; l="$(rt_host_ls "$hd" || true)"
+  mapfile -t v < <(for k in '' _vorher; do printf '%s\n' "$l" | _bkp_rotate_victims "$BACKUP_HOST_KEEP" "$2" "$k" || true; done)
   [ "${#v[@]}" -gt 0 ] && [ -n "${v[0]}" ] || return 0
   rt_host_rm "$hd" "${v[@]}" || warn "Alte Sicherungen im Ordner '$1' ließen sich nicht aufräumen."
 }
 # _bkp_release_tag -> Release der laufenden CLI (VERSION, leer ohne Marker) — Dateiname, Kopf-Feld release, Restore-Vergleich.
 _bkp_release_tag() { cat "$(lifeagents_version_marker)" 2>/dev/null | head -n1 | tr -d '[:space:]' || true; }
-# _bkp_file_name <ts> <schluessel-id> <release> -> Dateiname einer Sicherung; kein Release- oder Vorab-Tag -> "vdev".
+# _bkp_file_name <ts> <schluessel-id> <release> [_vorher] -> Dateiname einer Sicherung; kein Release- oder Vorab-Tag -> "vdev".
 _bkp_file_name() {
   local v="$3"
   is_release_tag "$v" || is_prerelease_tag "$v" || v=vdev
-  printf 'lifeagents-backup-%s-%s-%s.nla.enc' "$1" "$2" "$v"
+  printf 'lifeagents-backup-%s-%s-%s%s.nla.enc' "$1" "$2" "$v" "${4:-}"
 }
 # _bkp_file_key_id <pfad|name> -> Schluessel-ID aus dem Dateinamen (leer bei Namen ohne ID).
 _bkp_file_key_id() {
@@ -932,9 +922,8 @@ _bkp_heartbeat() {
   heartbeat_record backup "$1" '' "$(jq -nc --arg n "$n" 'if $n == "" then {} else {notified_at: ($n | tonumber)} end')"
 }
 # backup_cmd_auto [--scheduled] — taegliche Sicherung.
-#   In den Rechner-Ordner (Tick im master, update_runner.sh: stuendlich ab BACKUP_AUTO_AT). Ohne gemerkten Ordner nur
-#   der Vermerk "nofolder" (doctor ROT + Chat-Hinweis statt Dialog); jeder Fehler nur als Warnung, damit der Tick weiterlaeuft.
-#   Danach ggf. die Erinnerung bei veralteter Sicherung (_bkp_stale_notify).
+#   In den Rechner-Ordner (Tick im master, update_runner.sh: stuendlich ab BACKUP_AUTO_AT). Ohne gemerkten Ordner nur der Vermerk
+#   "nofolder" (doctor ROT + Chat-Hinweis); jeder Fehler nur als Warnung. Danach ggf. die Erinnerung (_bkp_stale_notify).
 #   Zuerst, bei jedem Lauf, der Abgleich der Kopie-Nachricht (_bkp_notify_reconcile); bei Schalter an geht die neue Sicherung
 #   danach in die Kopie im Owner-Chat (--notify-telegram). `--scheduled` (der Tick) sichert nicht noch einmal, wenn seit
 #   BACKUP_AUTO_AT schon eine Sicherung gelang; ohne die Option sichert der Aufruf immer. Immer rc 0 (Fehler stehen in backup.state).
@@ -967,7 +956,8 @@ backup_cmd_export() {
   _bkp_resolve_db
   # Arg-Parse wie backup_cmd_restore: optionaler Positional-Pfad (mehrfach = letzter gewinnt) + --notify-telegram.
   # --to-host <ordner> (Docker-Verbund): Chiffrat in einen Ordner auf dem Rechner; ohne Pfad und ohne --to-host nimmt der Verbund
-  # den gemerkten Ordner (BACKUP_HOST_DIR), nie die Docker-Platte.
+  # den gemerkten Ordner (BACKUP_HOST_DIR), nie die Docker-Platte. _BKP_VORHER=_vorher (setzt nur _bkp_rs_apply): Sicherung vor einer
+  # Wiederherstellung; sie raeumt nie auf (sonst fiele die gewaehlte Datei weg) und zaehlt nicht als die taegliche (LAST_OK).
   local out="" notify=0 a host="" want_host=0 prev=""
   for a in "$@"; do
     # --to-host [<ordner>]: ein folgender absoluter Pfad ist der Ordner; sonst gilt der gemerkte (backup auto).
@@ -997,7 +987,7 @@ backup_cmd_export() {
   local key; key="$(_bkp_key)"
   [ -n "$key" ] && [ "${#key}" -ge 16 ] || _bkp_fail key "Backup-Schluessel fehlt/zu kurz (core.backup_key '${BACKUP_KEY_NAME}', >=16 Zeichen). Der Installer setzt ihn out-of-band (bootstrap_owner _ensure_backup_secret)."
   local kid; kid="$(printf '%s' "$key" | backup_key_id)"
-  local name; name="$(_bkp_file_name "$(date -u +%Y%m%d%H%M%S)" "$kid" "$(_bkp_release_tag)")"
+  local name; name="$(_bkp_file_name "$(date -u +%Y%m%d%H%M%S)" "$kid" "$(_bkp_release_tag)" "${_BKP_VORHER:-}")"
   if [ -z "$out" ]; then out="$(pwd)/${name}"; fi
   # Ziel = Ordner (vorhanden oder mit /): Standard-Name hinein. Fehlt er, Abbruch vor dem Sichern statt roher gpg-Meldung am Ende.
   if [ -d "$out" ] || [ "${out%/}" != "$out" ]; then out="${out%/}/${name}"; fi
@@ -1064,10 +1054,9 @@ backup_cmd_export() {
   local core_ver pkgs_json; core_ver="$(_bkp_snap_scalar "SELECT value FROM core.config WHERE category='api' AND key='core_version'")" || _bkp_fail dump "Die Sicherung wurde nicht gespeichert, weil sich nicht lesen ließ, welchen Stand deine Installation hat; deinen Daten ist nichts passiert.${_BKP_MSG_AGAIN}"
   pkgs_json="$(_bkp_snap_scalar "SELECT COALESCE(jsonb_agg(jsonb_build_object('name',package,'version',version) ORDER BY package), '[]'::jsonb) FROM core.package_registry WHERE status='active'")" || _bkp_fail dump "Die Sicherung wurde nicht gespeichert, weil sich nicht lesen ließ, welchen Stand deine Installation hat; deinen Daten ist nichts passiert.${_BKP_MSG_AGAIN}"
   # Defaults als eigene Guards: in ${x:-{}} endet die Expansion an der ersten '}', ein Streu-'}' machte das JSON ungueltig.
-  # release + migrations (angewandte V__ je Paket): Felder nur dazu, bundle_format bleibt 2 (Leser pruefen nur das Format). release
-  #   waehlt beim Restore den Satz; migrations hat noch keinen Leser (ein kuenftiger Leser beachtet die Baseline: Eintraege unter
-  #   LA_SCHEMA_BASELINE, apply_schema.sh, gibt es auf frischen Installationen nicht): Voraussetzung fuer das Vorwaerts-Wiederherstellen
-  #   (Kopf *Versions-Sperre*), sonst wuesste eine Sicherung nicht, welche Migrationen sie schon hatte.
+  # release (waehlt beim Restore den Satz) + migrations (angewandte V__ je Paket): Felder nur dazu, bundle_format bleibt 2. migrations
+  #   hat noch keinen Leser; ein Vorwaerts-Wiederherstellen (*Versions-Sperre*) braucht es und beachtet dann die Baseline (Eintraege
+  #   unter LA_SCHEMA_BASELINE, apply_schema.sh, fehlen auf frischen Installationen).
   local mig_json; mig_json="$(_bkp_snap_scalar "SELECT COALESCE(jsonb_object_agg(package, vs), '{}'::jsonb) FROM (SELECT package, jsonb_agg(version ORDER BY version) AS vs FROM core.schema_version WHERE kind = 'versioned' GROUP BY package) x")" || _bkp_fail dump "Die Sicherung wurde nicht gespeichert, weil sich nicht lesen ließ, welchen Stand deine Installation hat; deinen Daten ist nichts passiert.${_BKP_MSG_AGAIN}"
   [ -n "$pkgs_json" ]   || pkgs_json='[]'
   [ -n "$verify_json" ] || verify_json='{}'
@@ -1092,12 +1081,12 @@ backup_cmd_export() {
   chmod 0600 "$out"
   if [ "$want_host" -eq 1 ]; then
     rt_host_put "$(_bkp_hd "$host")" "$name" "$out" || _bkp_fail write "Sicherung ließ sich nicht in den Ordner '${host}' auf dem Rechner schreiben."
-    _bkp_host_rotate "$host" "$kid"
+    [ -n "${_BKP_VORHER:-}" ] || _bkp_host_rotate "$host" "$kid"
     ok "Backup geschrieben: $(_bkp_join "$host" "$name") (Ordner auf dem Rechner)"
   else
     ok "Backup geschrieben: $out"
   fi
-  _bkp_state_set LAST_OK "$(date +%s)"
+  [ -n "${_BKP_VORHER:-}" ] || _bkp_state_set LAST_OK "$(date +%s)"
   _bkp_state_set LAST_SIZE "$(stat -c '%s' "$out" 2>/dev/null || echo 0)"   # doctor: Warnung vor der 50-MB-Grenze der Telegram-Kopie
   log "Inhalt:$(printf '%s' "$bulk" | grep -c .) bulk-Tabelle(n) + $(_bkp_filtered | grep -c .) gefilterte; aktive Pakete: ${pkgs_json}"
   # Kopie im Telegram-Chat (best-effort, kippt den fertigen Export nie); im Verbund auch neben dem Rechner-Ordner.
@@ -1296,10 +1285,9 @@ _bkp_pick_lines() {
 }
 
 # --- Aufbau der Sicherung gegen diese Version (Versions-Sperre) ---------------------------------------------------------
-# Verglichen wird der Aufbau, nicht eine Nummer: Paket-Versionen aendert kein Release, eine Sperre an der Release machte jede
-# Sicherung nach dem naechsten Update wertlos. Muster wie Discourse/Nextcloud (Schema-Stand). Was der Abgleich nicht sieht:
-# Migrationen, die bestehende Zeilen umformen, und Gesetze nur als Trigger/Fremdschluessel (pg_restore --disable-triggers);
-# beides braucht ein Vorwaerts-Wiederherstellen ueber das Schema der Sicherungs-Version.
+# Verglichen wird der Aufbau (Muster Discourse/Nextcloud), nicht eine Nummer: eine Sperre an der Release machte jede Sicherung nach
+# dem naechsten Update wertlos. Nicht sichtbar: Migrationen, die bestehende Zeilen umformen, und Gesetze nur als Trigger/
+# Fremdschluessel (--disable-triggers); beides braucht ein Vorwaerts-Wiederherstellen ueber das Schema der Sicherungs-Version.
 
 # _bkp_rel_older <a> <b> -> 0, wenn beide reine oder Vorab-Tags sind und a aelter als b (release_cmp, common.sh); dev und
 #   unbekannte Staende sind nie aelter.
@@ -1490,7 +1478,7 @@ _bkp_system_tables() {
   done
 }
 # _bkp_has_data <bulk> -> 0, wenn eine bulk-Tabelle ausser den System-Tabellen Zeilen hat (frisch eingerichtet = 1). Die
-#   gefilterten Tabellen zaehlen nicht: die Einrichtung legt dort schon das Haushalts-Skelett an.
+#   gefilterten Tabellen prueft core.fn_backup_has_own_rows: die Einrichtung legt dort schon das Haushalts-Skelett an.
 _bkp_has_data() {
   local sys t q=''
   sys=$'\n'"$(_bkp_system_tables)"$'\n'
@@ -1720,10 +1708,8 @@ backup_cmd_restore() {
     case " $BACKUP_KNOWN_PARTS " in *" $part "*) ;; *) _bkp_rdie version_newer "Die Sicherung enthält einen Teil ($part), den diese Version nicht kennt — erst 'lifeagents update', dann erneut wiederherstellen. Es wurde NICHTS geaendert." --arg release "$(_bkp_bundle_release "$tmp" "$src_name")" ;; esac
   done
 
-  # --- (2) Pre-Flight je Bundle-Paket gegen Registry bzw. Paket-Manifest — prueft nur, aendert nichts. Ein fehlendes Paket
-  #     wird spaeter eingerichtet (--no-seed, der Restore bringt die Daten; eines ohne backup-Block nur gemeldet), ein
-  #     ausgeschaltetes eingeschaltet; beides erst
-  #     nach der Bestaetigung, vor der TX. ---
+  # --- (2) Pre-Flight je Bundle-Paket gegen Registry bzw. Paket-Manifest — prueft nur, aendert nichts. Nach der Bestaetigung, vor
+  #     der TX: fehlendes Paket einrichten (--no-seed; ohne backup-Block nur melden), ausgeschaltetes einschalten. ---
   local rel_hint; rel_hint="$(_bkp_bundle_release "$tmp" "$src_name")"; _BKP_RELEASE="$rel_hint"
   local pkg ver inst_status to_install='' to_activate='' to_skip='' missing_access='[]' pkgs_json='[]' pstate
   while IFS=$'\t' read -r pkg ver; do
@@ -1763,7 +1749,13 @@ backup_cmd_restore() {
   #     _bkp_rs_apply neu bestimmt (deren Tabellen kommen dazu). ---
   local bulk has_data=0; bulk="$(_bkp_bulk_tables)"
   [ -n "$bulk" ] || [ -n "$to_install$to_activate" ] || _bkp_rdie no_tables "Keine Ziel-Tabellen (aktive Pakete + backup-Block) — Abbruch vor Wipe."
-  [ -n "$bulk" ] && _bkp_has_data "$bulk" && has_data=1
+  case "$(_bkp_psql_scalar "SELECT core.fn_backup_has_own_rows()")" in
+    t) has_data=1 ;; f) [ -z "$bulk" ] || ! _bkp_has_data "$bulk" || has_data=1 ;;
+    *) _bkp_rdie internal "Ob schon eigene Daten da sind, ließ sich nicht lesen. Es wurde NICHTS geaendert." ;;
+  esac
+  # unknown: Bereiche, die es hier gibt, aber nicht in der Sicherung (auch ausgeschaltete oder mit behaltenen Daten entfernte).
+  local unknown; unknown="$(_bkp_psql_scalar "SELECT COALESCE(string_agg(s, ' ' ORDER BY s), '') FROM core.fn_package_schemas() s WHERE s <> ALL ('{$(jq -r '[.packages[]?.name] | join(",")' "$tmp/manifest.json")}'::text[])")" \
+    || _bkp_rdie internal "Die Bereiche dieser Installation ließen sich nicht lesen. Es wurde NICHTS geaendert."
   local created; created="$(jq -r '.created_at // empty' "$tmp/manifest.json" 2>/dev/null)"
   local adopt_id=''; [ -n "$brought" ] && adopt_id="$(printf '%s' "$brought" | backup_key_id)"
   # Ohne Ordner keine Vorab-Sicherung -> mit eigenen Daten keine Wiederherstellung (die Daten waeren ohne Rueckweg weg).
@@ -1774,9 +1766,9 @@ backup_cmd_restore() {
 
   if [ "$plan" = 1 ]; then
     jq -cn --arg created "$created" --arg release "$rel_hint" --argjson packages "$pkgs_json" --arg adopt "$adopt_id" \
-      --argjson has_data "$has_data" --arg name "$src_name" --argjson missing_access "$missing_access" \
+      --argjson has_data "$has_data" --arg name "$src_name" --argjson missing_access "$missing_access" --arg unknown "$unknown" \
       '{ok: true, name: $name, created: (if $created == "" then null else $created end),
-        release: (if $release == "" then null else $release end), packages: $packages, missing_access: $missing_access,
+        release: (if $release == "" then null else $release end), packages: $packages, missing_access: $missing_access, unknown_packages: ($unknown | split(" ")),
         has_data: ($has_data == 1), safety_backup: ($has_data == 1),
         adopt_key_id: (if $adopt == "" then null else $adopt end)}'
     return 0
@@ -1803,6 +1795,7 @@ backup_cmd_restore() {
     [ -z "$to_skip" ] || log "  Nicht eingerichtet (sichert keine Daten, bei Bedarf neu einrichten): ${to_skip% }"
     log "  Voll-Wipe (TRUNCATE), $(printf '%s' "$bulk" | grep -c .) Tabelle(n): $(printf '%s' "$bulk" | tr '\n' ' ')"
     log "  Zeilen-gefiltert, ${filt_n} Tabelle(n): ${filt_disp:-(keine)}"
+    [ -z "$unknown" ] || log "  Diese Sicherung kennt diese Bereiche noch nicht: ${unknown}. Was dort eingetragen ist, bleibt; ihr Plan, ihre Erinnerungen und Gespräche gehen verloren."
     [ "$has_data" = 1 ] && log "  Vorher wird eine Sicherung der jetzigen Daten geschrieben."
     if [ -n "$brought" ]; then
       log "  $(backup_text msg.adopt id "$adopt_id")"
@@ -1818,10 +1811,9 @@ backup_cmd_restore() {
   fi
 
   if [ "$detach" = 1 ]; then
-    # Hintergrund-Lauf als bash-Unterschale ohne exec: der Schluessel bleibt in ihrem Speicher (kein neues Programm, also
-    # nichts in argv/Umgebung). Sie erbt fd 9 (Update-Sperre) und nimmt fd 8 (Restore-Sperre); ihr eigener EXIT-Trap raeumt
-    # den tmpfs. Der Aufrufer gibt den Trap ab (sonst loeschte er das Bundle unter dem Kind) und endet sofort; docker exec
-    # kehrt zurueck, weil das Kind stdout/stderr gleich auf das Protokoll umlegt.
+    # Hintergrund-Lauf als bash-Unterschale ohne exec: der Schluessel bleibt in ihrem Speicher (nichts in argv/Umgebung). Sie erbt
+    # fd 9 (Update-Sperre), nimmt fd 8 (Restore-Sperre) und raeumt per eigenem EXIT-Trap den tmpfs; der Aufrufer gibt seinen Trap
+    # ab (sonst loeschte er das Bundle unter dem Kind) und endet sofort, weil das Kind stdout/stderr auf das Protokoll umlegt.
     # Protokoll ohne Schluessel (nur log/warn-Saetze, Tabellen- und Paketnamen), bleibt fuer die Diagnose liegen.
     local log_f; log_f="${LIFEAGENTS_LOG_DIR:-/var/log/lifeagents}/restore.log"
     { mkdir -p "${log_f%/*}" && ( umask 077; : > "$log_f" ); } 2>/dev/null || _bkp_rdie internal "Konnte das Protokoll nicht anlegen."
@@ -1866,13 +1858,11 @@ backup_cmd_restore() {
 #   danach warnt nur, die Daten sind dann schon eingespielt.
 _bkp_rs_apply() {
   local tmp="$1" brought="$2" others="$3" has_data="$4" to_install="$5" to_activate="$6" to_skip="${7:-}" parts_only="${8:?parts_only (8. Argument: 0 oder 1) fehlt}" pkg
-  # --parts: nur die Teile nach den Daten (Gespraeche, Einstellungen, Zugaenge) nachholen: keine Paket-Einrichtung, keine
-  # Vorab-Sicherung, kein Ersetzen. parts_only (8. Argument) ist die Option --parts von backup_cmd_restore. Ein
+  # --parts (parts_only): nur die Teile nach den Daten nachholen, keine Paket-Einrichtung, keine Vorab-Sicherung, kein Ersetzen. Ein
   # gescheiterter Teil steht in backup.state (LAST_RESTORE_PARTS); rc 0, damit ein Hintergrund-Lauf sein Ergebnis noch schreibt.
   if [ "$parts_only" = 1 ]; then _bkp_restore_parts "$tmp" || true; return 0; fi
-  # Zugaenge der einzurichtenden Pakete vor der Einrichtung: pkg_install_one liest sie dann wie eingegebene Werte (kein
-  # Nachfragen, kein Abbruch an einem Pflicht-Zugang). Die uebrigen erst nach der Daten-TX (_bkp_restore_parts), damit ein
-  # Abbruch davor die env-Dateien nicht veraendert hat.
+  # Zugaenge der einzurichtenden Pakete vorher: pkg_install_one liest sie wie eingegebene Werte (kein Nachfragen, kein Abbruch).
+  # Die uebrigen erst nach der Daten-TX (_bkp_restore_parts), damit ein Abbruch davor die env-Dateien nicht veraendert hat.
   [ -z "$to_install" ] || _bkp_access_write_env "$tmp" "$to_install"
   _pkg_menus_defer   # Menue einmal nach den Paketen (jeder Statuswechsel setzt es sonst neu)
   for pkg in $to_install; do
@@ -1906,7 +1896,7 @@ _bkp_rs_apply() {
   # die Update-Sperre ist geerbt (LIFEAGENTS_UPDATE_LOCK_HELD).
   if [ "$has_data" = 1 ]; then
     log "Sichere die jetzigen Daten vor dem Ersetzen ..."
-    ( backup_cmd_export --to-host ) || _bkp_rdie safety "Die Sicherung der jetzigen Daten ist fehlgeschlagen — nichts ersetzt."
+    ( _BKP_VORHER=_vorher; backup_cmd_export --to-host ) || _bkp_rdie safety "Die Sicherung der jetzigen Daten ist fehlgeschlagen — nichts ersetzt."
   fi
 
   # --- (4) Atomarer Restore: TRUNCATE + pg_restore-SQL + fn + Count-Verify in einer psql -1-TX ---
@@ -1925,9 +1915,8 @@ _bkp_rs_apply() {
     trunc+="$t"
   done <<< "$bulk"
   [ -z "$trunc" ] || printf 'TRUNCATE %s CASCADE;\n' "$trunc" >> "$restore_sql"
-  # (b) pg_restore -> SQL-Text (kein eigener DB-Connect; laeuft so in unserer einen TX).
-  # pg_restore (im Datenbank-Container) sieht das tmpfs des master nicht -> die Shell im master oeffnet die Archiv-Datei
-  # per stdin-Redirect; pg_restore -f - schreibt das SQL auf stdout (in unsere EINE TX).
+  # (b) pg_restore -f - -> SQL-Text auf stdout (kein eigener DB-Connect, laeuft in unserer einen TX). Die Shell im master oeffnet
+  #     die Archiv-Datei: pg_restore im Datenbank-Container sieht das tmpfs des master nicht.
   #     Erklaerte Aufbau-Aenderungen (_bkp_skip_tables, _bkp_col_changes): Tabellen fallen aus dem Strom (ihr Stand hier
   #     bleibt), Spalten fallen weg bzw. tragen den neuen Namen. Das Protokoll nennt nur, was die Sicherung wirklich traegt.
   local skip chg ct cc ck cn; skip="$(_bkp_skip_tables)"; chg="$(_bkp_col_changes)"
@@ -1954,8 +1943,17 @@ _bkp_rs_apply() {
       "$tmp/shared.json" > "$tmp/shared.mapped.json" || _bkp_rdie corrupt "Die Sicherung ist beschädigt (Inhaltsliste unlesbar). Es wurde NICHTS geaendert."
     shared_f="$tmp/shared.mapped.json"
   fi
-  local shared_b64; shared_b64="$(base64 -w0 "$shared_f" 2>/dev/null || base64 "$shared_f" | tr -d '\n')"
-  printf "SELECT core.fn_backup_restore_filtered(convert_from(decode('%s','base64'),'UTF8')::jsonb);\n" "$shared_b64" >> "$restore_sql"
+  #     packages: was der Sicherung aus ihren eigenen Paketen fehlt, weicht. Eine Funktion von frueher (halbes Update) ueberginge das
+  #     still und meldet kein kept_persons -> Abbruch.
+  local shared_b64='' names; shared_b64="$(jq -c --slurpfile m "$tmp/manifest.json" '. + {packages: [$m[0].packages[]?.name]}' "$shared_f" | base64 | tr -d '\n')" \
+    && names="$(jq -r --arg q "'" '[(."agent.core_contexts" // [])[] | $q + (.name | gsub($q; $q + $q)) + $q] | join(",")' "$shared_f")" && [ -n "$shared_b64" ] \
+    || _bkp_rdie corrupt "Die Sicherung ist beschädigt (Inhaltsliste unlesbar). Es wurde NICHTS geaendert."
+  cat >> "$restore_sql" <<SQL
+DO \$r\$ DECLARE r jsonb := core.fn_backup_restore_filtered(convert_from(decode('${shared_b64}','base64'),'UTF8')::jsonb); BEGIN
+  IF r->'kept_persons' IS NULL THEN RAISE EXCEPTION 'restore aborted: the database still has an older version of core.fn_backup_restore_filtered, run: lifeagents update'; END IF;
+  RAISE INFO 'kept_persons: %', (SELECT string_agg(k, ' ') FROM jsonb_array_elements_text(r->'kept_persons') k);
+END \$r\$;
+SQL
   # (d) Count-Verify: post-Restore count(*) vs. manifest.verify_counts -> Mismatch = RAISE = Rollback der ganzen TX.
   {
     # shellcheck disable=SC2016  # $verify$ = SQL-Dollar-Quote-Tag (literal), keine Shell-Expansion gewollt
@@ -1973,6 +1971,8 @@ _bkp_rs_apply() {
       [ -n "$qual" ] || continue; _bkp_qual_ok "$qual" || continue
       n="$(jq -r --arg k "$qual" '.verify_counts[$k] // empty' "$tmp/manifest.json")"
       [ -n "$n" ] || continue
+      # agent.core_contexts: nur Namen aus der Sicherung, exakt; Behaltenes eines unbekannten Pakets verdeckt so keinen fehlenden.
+      [ "$qual" != agent.core_contexts ] || cond="(${cond}) AND name IN (${names:-''})"
       # core.llm_usage fuehrt core.fn_backup_restore_filtered zusammen (die Kosten des Ziels bleiben): mindestens so viele Zeilen.
       local cmp='<>'; [ "$qual" = core.llm_usage ] && cmp='<'
       printf "  IF (SELECT count(*) FROM %s WHERE %s) %s %s THEN RAISE EXCEPTION 'verify failed: %s count %% (expected %s)', (SELECT count(*) FROM %s WHERE %s); END IF;\n" "$qual" "$cond" "$cmp" "$n" "$qual" "$n" "$qual" "$cond"
@@ -1981,10 +1981,9 @@ _bkp_rs_apply() {
     printf 'END $verify$;\n'
   } >> "$restore_sql"
 
-  # psql (im Datenbank-Container) liest das Skript ueber stdin (`-f -`; die Shell im master oeffnet die Datei) — kein
-  # Dateipfad (das tmpfs des master sieht der Container nicht). -1 = eine TX ueber den ganzen Strom; `-f -` statt nacktem stdin, weil
-  # psql -1 nur fuer -c/-f zusagt. Ein mitgebrachter Schluessel steht vorn im Strom (\set), nie in restore.sql. stderr geht
-  # in den tmpfs, damit ein Sperr-Timeout als busy erkennbar ist (Fehlertext enthaelt nie den Schluessel: \set echot nicht).
+  # psql (im Datenbank-Container) liest das Skript ueber stdin; `-f -` statt nacktem stdin, weil psql -1 (eine TX ueber den ganzen
+  # Strom) nur fuer -c/-f zusagt. Ein mitgebrachter Schluessel steht vorn im Strom (\set, echot nie), nicht in restore.sql. stderr
+  # geht in den tmpfs, damit ein Sperr-Timeout als busy erkennbar ist.
   if { if [ -n "$brought" ]; then
          local o j=0
          psql_setvar bk_new "$brought"
@@ -1994,15 +1993,16 @@ _bkp_rs_apply() {
        cat "$restore_sql"; } \
        | pg_su_psql -v ON_ERROR_STOP=1 -1 -X -q -d "$N8N_DB_NAME" -f - 2> "$tmp/psql.err"; then
     ok "Restore abgeschlossen (atomar, Count-Verify gruen): $(printf '%s' "$bulk" | grep -c .) bulk-Tabelle(n) + gefilterte Zeilen wiederhergestellt."
+    n="$(sed -n 's/^.*INFO: *kept_persons: //p' "$tmp/psql.err")"
+    [ -z "$n" ] || [ "$n" = '<NULL>' ] || log "Im Haushalt bleibt, obwohl nicht in der Sicherung: ${n} (dort gibt es noch Einträge in einem Bereich, den sie nicht kennt)."
   else
     cat "$tmp/psql.err" >&2 2>/dev/null || true
     grep -q 'lock timeout' "$tmp/psql.err" 2>/dev/null \
       && _bkp_rdie busy "Restore wartete zu lange auf eine Sperre — Transaktion zurueckgerollt, nichts geaendert."
     _bkp_rdie internal "Restore fehlgeschlagen — Transaktion zurueckgerollt, die alte Welt ist intakt."
   fi
-  # Ein Abbruch hier ist kein gescheiterter Restore: die Daten sind schon eingespielt, und die App sagt bei jedem Fehlschlag
-  #   „Deine Daten sind unverändert“. Darum Warnung, im Hintergrund-Lauf zusaetzlich LAST_RESTORE_CONVERGE (restore-status:
-  #   converged:false); Terminal und --json ohne --detach sehen nur die Warnung.
+  # Ein Abbruch hier ist kein gescheiterter Restore (die App sagte sonst „Deine Daten sind unverändert“): nur Warnung, im
+  #   Hintergrund-Lauf dazu LAST_RESTORE_CONVERGE (restore-status: converged:false).
   _bkp_restore_parts "$tmp" || true
 }
 

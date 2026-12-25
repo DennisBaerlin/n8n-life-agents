@@ -721,6 +721,14 @@ eq B.dateiname-dev "lifeagents-backup-20261112033000-${_id1}-vdev.nla.enc" "$(_b
 eq B.kennung-aus-name "$_id1" "$(_bkp_file_key_id "/x/lifeagents-backup-20261112033000-${_id1}-v0.44.0.nla.enc")"
 eq B.kennung-umbenannte-kopie "$_id1" "$(_bkp_file_key_id "Kopie von lifeagents-backup-20261112033000-${_id1}-v0.44.0 (1).nla.enc")"
 eq B.aufraeumen-nie-umbenannte '' "$(printf 'Kopie von lifeagents-backup-20261112033000-%s-v0.44.0.nla.enc\n' "$_id1" | _bkp_rotate_victims 0 "$_id1")"
+# Sicherungen vor einer Wiederherstellung (…_vorher): eigener Name, eigene Auswahl; keine der beiden Arten verdraengt die andere.
+_vorher="lifeagents-backup-20261130033000-${_id1}-v0.44.0_vorher.nla.enc"
+eq B.dateiname-vorher "$_vorher" "$(_bkp_file_name 20261130033000 "$_id1" v0.44.0 _vorher)"
+eq B.kennung-vorher "$_id1" "$(_bkp_file_key_id "$_vorher")"
+_beide="$(printf '%s\n' "$_names"; for i in $(seq 10 25); do printf 'lifeagents-backup-202612%02d033000-%s-v0.44.0_vorher.nla.enc\n' "$i" "$_id1"; done)"
+eq B.aufraeumen-ohne-vorher "$(printf '%s\n' "$_names" | _bkp_rotate_victims 14 "$_id1")" "$(printf '%s\n' "$_beide" | _bkp_rotate_victims 14 "$_id1")"
+eq B.aufraeumen-nur-vorher "lifeagents-backup-20261211033000-${_id1}-v0.44.0_vorher.nla.enc lifeagents-backup-20261210033000-${_id1}-v0.44.0_vorher.nla.enc" \
+  "$(printf '%s\n' "$_beide" | _bkp_rotate_victims 14 "$_id1" _vorher | tr '\n' ' ' | sed 's/ $//')"
 # Eigen/fremd an einer Stelle (_bkp_classify): Terminal-Auswahl, Fragebogen-Hinweis und App-Liste. Fremde und alte zuerst,
 # darin neueste zuerst; fremde Dateien ohne .nla.enc fallen weg.
 _cls_in="$(printf '%s\n' "lifeagents-backup-20261110033000-${_id1}-v0.44.0.nla.enc" "lifeagents-backup-20261112033000-${_id1}-v0.44.0.nla.enc" \

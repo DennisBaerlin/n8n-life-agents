@@ -542,7 +542,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'insurance_id')::int AS insurance_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'first_due' AS first_due, (r->>'first_due_amount')::numeric AS first_due_amount, r->>'later_planned' AS later_planned FROM finance.fn_set_insurance(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'insurance_id')::int AS insurance_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'first_due' AS first_due, (r->>'first_due_amount')::numeric AS first_due_amount, r->>'earlier_planned' AS earlier_planned, r->>'later_planned' AS later_planned FROM finance.fn_set_insurance(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ insurance_id: $('Resolve Insurance').item.json.id, name: $('Start').item.json.new_name, insurance_company: $('Start').item.json.insurance_company, policy_number: $('Start').item.json.policy_number, policyholder_person_id: $('Resolve Person').item.json.person_id, premium_amount: $('Start').item.json.premium_amount, annual_premium: $('Start').item.json.annual_premium, effective_from: $('Start').item.json.effective_from, schedule_interval: $('Start').item.json.schedule_interval, schedule_unit: $('Start').item.json.schedule_unit, schedule_day_of_month: $('Start').item.json.schedule_day_of_month, valid_to: $('Start').item.json.valid_to, status: $('Start').item.json.status, notes: $('Start').item.json.notes, debit_account_id: $('Resolve Debit Account').item.json.id, insurance_type: $('Start').item.json.insurance_type, beneficiary: $('Start').item.json.beneficiary, coverage_amount: $('Start').item.json.coverage_amount, claim_deadline_hours: $('Start').item.json.claim_deadline_hours, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
@@ -800,6 +800,12 @@
             },
             {
               "id": "00361549-ac61-51e0-9750-2068a9365efa",
+              "name": "earlier_planned",
+              "value": "={{ $('Set insurance (atomic)').item.json.earlier_planned }}",
+              "type": "string"
+            },
+            {
+              "id": "352bf643-37f8-5803-a33c-f358cf113e06",
               "name": "later_planned",
               "value": "={{ $('Set insurance (atomic)').item.json.later_planned }}",
               "type": "string"

@@ -56,7 +56,7 @@ function Build-SetInsurance {
     # Der Probelauf laeuft nach Preview Rate / Fields ok?.
     $wg = New-FnWriteGate -Fn 'finance.fn_set_insurance' -DryPos @(1100, 0) -WritePos @(2420, 0) `
         -WriteName 'Set insurance (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'insurance_id')::int AS insurance_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'first_due' AS first_due, (r->>'first_due_amount')::numeric AS first_due_amount, r->>'later_planned' AS later_planned" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'insurance_id')::int AS insurance_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'first_due' AS first_due, (r->>'first_due_amount')::numeric AS first_due_amount, r->>'earlier_planned' AS earlier_planned, r->>'later_planned' AS later_planned" `
         -Params ([ordered]@{
             insurance_id          = '$(''Resolve Insurance'').item.json.id'
             name                  = '$(''Start'').item.json.new_name'
@@ -138,6 +138,7 @@ function Build-SetInsurance {
         ,@('effective_from', "={{ `$('Set insurance (atomic)').item.json.effective_from }}", 'string')
         ,@('first_due', "={{ `$('Set insurance (atomic)').item.json.first_due }}", 'string')
         ,@('first_due_amount', "={{ `$('Set insurance (atomic)').item.json.first_due_amount }}", 'number')
+        ,@('earlier_planned', "={{ `$('Set insurance (atomic)').item.json.earlier_planned }}", 'string')
         ,@('later_planned', "={{ `$('Set insurance (atomic)').item.json.later_planned }}", 'string')
     )
 

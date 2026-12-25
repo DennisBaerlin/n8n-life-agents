@@ -452,7 +452,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'pension_id')::int AS pension_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, (r->>'contribution_amount')::numeric AS contribution_amount, (r->>'monthly_contribution')::numeric AS monthly_contribution, r->>'first_due' AS first_due, r->>'next_due' AS next_due, (r->>'next_due_amount')::numeric AS next_due_amount, r->>'later_planned' AS later_planned, CASE WHEN jsonb_typeof(r->'handoff_diff') = 'array' AND jsonb_array_length(r->'handoff_diff') > 0 THEN (r->'handoff_diff')::text ELSE '' END AS handoff_diff FROM finance.fn_set_pension(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'pension_id')::int AS pension_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, (r->>'contribution_amount')::numeric AS contribution_amount, (r->>'monthly_contribution')::numeric AS monthly_contribution, r->>'first_due' AS first_due, r->>'next_due' AS next_due, (r->>'next_due_amount')::numeric AS next_due_amount, r->>'earlier_planned' AS earlier_planned, r->>'later_planned' AS later_planned, CASE WHEN jsonb_typeof(r->'handoff_diff') = 'array' AND jsonb_array_length(r->'handoff_diff') > 0 THEN (r->'handoff_diff')::text ELSE '' END AS handoff_diff FROM finance.fn_set_pension(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ handoff_task_id: $('Start').item.json.handoff_task_id, chat_id: $('Start').item.json.chat_id, pension_id: $('Resolve Pension').item.json.id, name: $('Start').item.json.new_name, provider: $('Start').item.json.provider, contract_number: $('Start').item.json.contract_number, owner_person_id: $('Resolve Person').item.json.person_id, current_value: $('Start').item.json.current_value, value_updated_at: $('Start').item.json.value_updated_at, guaranteed_monthly_pension: $('Start').item.json.guaranteed_monthly_pension, retirement_start_date: $('Start').item.json.retirement_start_date, status: $('Start').item.json.status, notes: $('Start').item.json.notes, contribution_amount: $('Start').item.json.contribution_amount, effective_from: $('Start').item.json.effective_from, schedule_interval: $('Start').item.json.schedule_interval, schedule_unit: $('Start').item.json.schedule_unit, debit_account_id: $('Resolve Debit Account').item.json.id, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
@@ -767,6 +767,12 @@
             },
             {
               "id": "e70e1767-e02e-595b-8b0c-f4fe0da2cad5",
+              "name": "earlier_planned",
+              "value": "={{ $('Set pension (atomic)').item.json.earlier_planned }}",
+              "type": "string"
+            },
+            {
+              "id": "90c52a4a-58a7-56f1-b1ef-6103818a2b84",
               "name": "later_planned",
               "value": "={{ $('Set pension (atomic)').item.json.later_planned }}",
               "type": "string"

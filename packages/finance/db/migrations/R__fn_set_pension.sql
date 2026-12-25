@@ -27,7 +27,7 @@
 --   oder erstem Beitrag zusaetzlich split, previous_id (nur Split), first_due (erster Termin mit dem neuen Beitrag),
 --   contribution_amount (je Abbuchung), monthly_contribution (Monatswert), schedule_interval + schedule_unit (wirksamer Rhythmus),
 --   previous_contribution_amount (Beitrag davor am Stichtag; fehlt beim ersten Beitrag), previous_planned (true: er war selbst erst
---   geplant), later_planned und card_lines (fn_change_owned_terms). Laeuft der Beitrag wieder: first_due (naechste Abbuchung),
+--   geplant), earlier_planned, later_planned und card_lines (fn_change_owned_terms). Laeuft der Beitrag wieder: first_due (naechste Abbuchung),
 --   later_planned und card_lines auch ohne Beitragsaenderung (fn_resumed_chain_fold), dazu next_due + next_due_amount (naechste Abbuchung
 --   und ihr Betrag), ausser ein neuer Beitrag gilt schon ab dieser.
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), current_value<0, unbekannter status/Rhythmus,
@@ -245,7 +245,7 @@ BEGIN
                    'first_due', COALESCE(v_chg->'first_due', to_jsonb(finance.fn_recurring_first_due(r.id))),
                    'contribution_amount', abs(r.amount), 'monthly_contribution', abs(r.monthly_equivalent),
                    'schedule_interval', r.schedule_interval, 'schedule_unit', r.schedule_unit, 'previous_planned', v_chg->'previous_planned',
-                   'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines',
+                   'earlier_planned', v_chg->'earlier_planned', 'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines',
                    'previous_contribution_amount', v_chg->'previous_contribution_amount'))
           INTO v_post FROM finance.recurring_payments r
          WHERE r.id = finance.fn_recurring_current(v_rp, COALESCE((v_chg->>'effective_from')::date, v_today));   -- der Kopf kann eine spaetere Aenderung sein

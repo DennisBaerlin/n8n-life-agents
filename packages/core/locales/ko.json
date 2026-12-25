@@ -855,6 +855,7 @@
   "core.orch.btn_undo_done": "메모 지움",
   "core.orch.toast_plan": "계획을 열게요 …",
   "core.orch.toast_action_unavailable": "사용할 수 없는 작업",
+  "core.orch.unsupported_type": "이건 아직 처리할 수 없어요. 글, 사진, PDF 또는 음성 메시지로 보내 주세요.",
   "core.orch.voice_unavailable": "지금은 음성 메시지를 처리할 수 없어요 – 메시지를 글로 보내 주세요.",
   "core.orch.voice_empty": "음성 메시지에서 아무것도 알아듣지 못했어요 – 다시 녹음하시거나 글로 보내 주세요.",
   "core.orch.voice_owner_note": "가족의 음성 메시지를 텍스트로 바꾸지 못해서 처리하지 못했어요. Google 키가 없으면 정상이에요. 음성 메시지를 설정하는 방법은 여기에 있어요: {docs_url}/installation.html#sprachnachrichten (이 안내는 하루에 한 번까지만 와요).\n\n오류 메시지: {reason}",

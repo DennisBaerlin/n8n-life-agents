@@ -855,6 +855,7 @@
   "core.orch.btn_undo_done": "Note deleted",
   "core.orch.toast_plan": "Opening your plan …",
   "core.orch.toast_action_unavailable": "Action not available",
+  "core.orch.unsupported_type": "I can't do anything with that yet. Send me text, a photo, a PDF or a voice message.",
   "core.orch.voice_unavailable": "Voice messages are not working right now – please send me your message as text.",
   "core.orch.voice_empty": "I could not make out anything in your voice message – please record it again or write to me.",
   "core.orch.voice_owner_note": "A voice message from your household was not processed because it could not be turned into text. Without a Google key this is expected. How to set up voice messages is described here: {docs_url}/installation.html#sprachnachrichten (this notice comes at most once a day).\n\nError message: {reason}",

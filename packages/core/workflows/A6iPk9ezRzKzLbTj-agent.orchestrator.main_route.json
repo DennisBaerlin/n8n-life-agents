@@ -108,6 +108,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -370,7 +371,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT x.s AS sender, y.l->>'lang' AS lang, core.fn_ui_texts(y.l->>'lang', ARRAY['core.orch.pairing_ok','core.orch.pairing_invalid','core.orch.voice_unavailable','core.orch.voice_empty','core.orch.agent_unavailable','core.orch.card_open','core.orch.card_waiting','core.orch.card_note_saved','core.orch.card_note_entry','core.orch.relay_empty','core.orch.step_limit','core.orch.handover_open','core.orch.handover_part','core.welcome.member','core.welcome.btn_household','core.welcome.btn_help','core.next_step.example_neutral','core.orch.react_fallback']::text[]) AS t, core.fn_ui_texts(agent.fn_person_lang(agent.fn_owner_person_id())->>'lang', ARRAY['core.orch.invite_request','core.orch.invite_request_unnamed','core.orch.btn_confirm','core.orch.btn_reject','core.orch.unknown_user','core.orch.btn_block','core.orch.voice_owner_note','core.orch.reason_unknown','core.orch.reason_provider_missing','core.enum.role.owner','core.enum.role.partner','core.enum.role.child']::text[]) AS t_owner, core.fn_smalltalk_kind(($1::jsonb)->>'text') AS smalltalk, clock_timestamp() AS run_at, agent.fn_chat_style((($1::jsonb)->>'uid')::bigint) AS user_style, core.fn_daypart() AS daypart FROM (SELECT agent.fn_resolve_sender((($1::jsonb)->>'uid')::bigint) AS s) x CROSS JOIN LATERAL (SELECT agent.fn_person_lang(x.s->>'person_id') AS l) y;",
+        "query": "SELECT x.s AS sender, y.l->>'lang' AS lang, core.fn_ui_texts(y.l->>'lang', ARRAY['core.orch.pairing_ok','core.orch.pairing_invalid','core.orch.voice_unavailable','core.orch.voice_empty','core.orch.unsupported_type','core.orch.agent_unavailable','core.orch.card_open','core.orch.card_waiting','core.orch.card_note_saved','core.orch.card_note_entry','core.orch.relay_empty','core.orch.step_limit','core.orch.handover_open','core.orch.handover_part','core.welcome.member','core.welcome.btn_household','core.welcome.btn_help','core.next_step.example_neutral','core.orch.react_fallback']::text[]) AS t, core.fn_ui_texts(agent.fn_person_lang(agent.fn_owner_person_id())->>'lang', ARRAY['core.orch.invite_request','core.orch.invite_request_unnamed','core.orch.btn_confirm','core.orch.btn_reject','core.orch.unknown_user','core.orch.btn_block','core.orch.voice_owner_note','core.orch.reason_unknown','core.orch.reason_provider_missing','core.enum.role.owner','core.enum.role.partner','core.enum.role.child']::text[]) AS t_owner, core.fn_smalltalk_kind(($1::jsonb)->>'text') AS smalltalk, clock_timestamp() AS run_at, agent.fn_chat_style((($1::jsonb)->>'uid')::bigint) AS user_style, core.fn_daypart() AS daypart FROM (SELECT agent.fn_resolve_sender((($1::jsonb)->>'uid')::bigint) AS s) x CROSS JOIN LATERAL (SELECT agent.fn_person_lang(x.s->>'person_id') AS l) y;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ uid: (($('Trigger normalize').item.json.message.from || {}).id), text: String($('Trigger normalize').item.json.message.text || '') }) }}"
         }
@@ -714,6 +715,38 @@
       ],
       "id": "76adc476-c503-5e80-9e38-db287e147152",
       "name": "Claim staged?"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e95ee5d8-6137-5528-8752-4284d92c7da9",
+              "leftValue": "={{ $('Run claim pairing').item.json.result.pending === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -540,
+        220
+      ],
+      "id": "e86d56b1-4708-5b74-a073-d8b8394a69de",
+      "name": "Claim pending?"
     },
     {
       "parameters": {
@@ -1067,6 +1100,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -1390,6 +1424,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -1640,6 +1675,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -1747,6 +1783,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -1839,6 +1876,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -1933,6 +1971,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -2042,6 +2081,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -2183,13 +2223,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -2974,6 +3014,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -3100,6 +3141,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -3151,6 +3193,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -3178,6 +3221,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -3203,6 +3247,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -3468,13 +3513,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -3992,6 +4037,64 @@
       ],
       "id": "9e74f540-16c6-580b-9c2a-076150975439",
       "name": "Notify owner voice",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c28f2fde-d93f-579e-9e42-c0a8d705d020",
+              "leftValue": "={{ ['video','video_note','location','contact'].some(k => !!(($('Trigger normalize').item.json.message || {})[k])) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -272,
+        -40
+      ],
+      "id": "a733f478-03e1-538d-a0c3-f5cc12b8acf2",
+      "name": "Unsupported type?"
+    },
+    {
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false
+        },
+        "chatId": "={{ String($('Trigger normalize').item.json.message.chat.id) }}",
+        "text": "={{ (String((($('Resolve sender').item.json.t) || {})['core.orch.unsupported_type'] || 'core.orch.unsupported_type')).replace(/[_*`[]/g, '\\\\$&') }}"
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -60,
+        -40
+      ],
+      "id": "1febe133-509f-5a88-ac03-199ab5766782",
+      "name": "Reply unsupported type",
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
@@ -5579,13 +5682,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -5810,7 +5913,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Multi-User-Sender-Gate (deterministisch, KEIN LLM)**\n\nUpdate type trennt zuerst message vs callback_query (Tastendruck -> callback-Handler unten). Auf dem message-Pfad löst Resolve sender message.from.id über agent.fn_resolve_sender gegen die family-Facts auf (DB = Allowlist; Trigger auf * -> kein userIds-Filter). Sender known? found=true -> Thanks only? (HERZ-KURZSCHLUSS, Bot mit Gesicht: Resolve sender liefert zusätzlich core.fn_smalltalk_kind(message.text); ist die Nachricht NUR ein Dank — exakter Abgleich, nie eine Caption, nie eine Antwort (reply_to) auf eine Bot-Nachricht — setzt React heart über den Telegram-Relay des LLM-Gateways ein ❤ an die Nachricht und der Lauf endet: kein Agent, keine Thinking-Lease, kein Text, kein Gedächtnis-Eintrag; gilt auch bei offener Karte) -> sonst Card open check (Karte-offen-Sperre: hat der Chat eine offene Bestätigungskarte des HITL-Gates, parkt n8n die Kette dahinter und ein neuer Agent-Lauf sähe die Kartenrunde nicht -> Reply card open = fester Katalogtext core.orch.card_open bzw. core.orch.card_waiting [Freigabe durch jemand anderen], kein Agent, keine Transkription; Zeilen legt das Gate an und gibt sie nach dem Tipp frei, Finish card lock löscht sie nach der Antwort, Ablauf expires_at ist die Wahrheit; fail-open) -> normale Pipeline; sonst -> Pairing router. /start <code> -> Run claim pairing (fn_claim_pairing_challenge: versucht es als MEMBER-Einladung, STAGT nur). Claim staged? true -> Notify owner invite (Inline-Buttons Bestätigen/Ablehnen, callback_data confirm:<id>/reject:<id>) + Reply member waiting (Text in der Sprache der eingeladenen Person: t_person aus dem Pairing-Node; die Telegram-App-Sprache language_code geht roh an fn_claim und wird nur als Vorschlag gemerkt). false (Owner-Bootstrap-Code/pending/ungültig) -> Resolve pairing target (unverknüpftes Owner-Skelett) -> Run consume pairing (sofort-bindend) -> Send pairing result (nur kurz „Verbunden! Einen Moment …\" — die eigentliche Begrüßung mit Knöpfen schickt der Installer NACH dem Neu-Einstellen [owner_connect._oc_send_welcome, Text aus core.fn_render_welcome], sonst liefe ein früher Knopf-Tipp gegen die alten Workflows mit Owner-chat_id 0). Fremder ohne Code: STUMM (kein Ack-Send) -> Knock throttle (fn_register_knock, 1h-Cooldown) -> Notify owner? -> Notify owner unknown. Diese Owner-Notiz trägt einen „Sperren\"-Button (callback_data block:<uid>) -> tappt ihn der Owner, geht es in den callback-Handler (fn_block_knocker). Eine in agent.access_blocks gesperrte uid bekommt KEINE Knock-Notiz mehr (fn_register_knock Guard) UND pairt nicht (fn_claim/fn_consume Guard). DB-Fehler: onError continue.",
+        "content": "## Ablauf\n**Multi-User-Sender-Gate (deterministisch, KEIN LLM)**\n\nUpdate type trennt zuerst message vs callback_query (Tastendruck -> callback-Handler unten). Auf dem message-Pfad löst Resolve sender message.from.id über agent.fn_resolve_sender gegen die family-Facts auf (DB = Allowlist; Trigger auf * -> kein userIds-Filter). Sender known? found=true -> Thanks only? (HERZ-KURZSCHLUSS, Bot mit Gesicht: Resolve sender liefert zusätzlich core.fn_smalltalk_kind(message.text); ist die Nachricht NUR ein Dank — exakter Abgleich, nie eine Caption, nie eine Antwort (reply_to) auf eine Bot-Nachricht — setzt React heart über den Telegram-Relay des LLM-Gateways ein ❤ an die Nachricht und der Lauf endet: kein Agent, keine Thinking-Lease, kein Text, kein Gedächtnis-Eintrag; gilt auch bei offener Karte) -> sonst Card open check (Karte-offen-Sperre: hat der Chat eine offene Bestätigungskarte des HITL-Gates, parkt n8n die Kette dahinter und ein neuer Agent-Lauf sähe die Kartenrunde nicht -> Reply card open = fester Katalogtext core.orch.card_open bzw. core.orch.card_waiting [Freigabe durch jemand anderen], kein Agent, keine Transkription; Zeilen legt das Gate an und gibt sie nach dem Tipp frei, Finish card lock löscht sie nach der Antwort, Ablauf expires_at ist die Wahrheit; fail-open) -> normale Pipeline; sonst -> Pairing router. /start <code> -> Run claim pairing (fn_claim_pairing_challenge: versucht es als MEMBER-Einladung, STAGT nur). Claim staged? true -> Notify owner invite (Inline-Buttons Bestätigen/Ablehnen, callback_data confirm:<id>/reject:<id>) + Reply member waiting (Text in der Sprache der eingeladenen Person: t_person aus dem Pairing-Node; die Telegram-App-Sprache language_code geht roh an fn_claim und wird nur als Vorschlag gemerkt). false -> Claim pending? (zweiter Tipp, der Owner entscheidet noch) -> nur Reply member waiting; sonst (Owner-Bootstrap-Code/ungültig) -> Resolve pairing target (unverknüpftes Owner-Skelett) -> Run consume pairing (sofort-bindend) -> Send pairing result (nur kurz „Verbunden! Einen Moment …\" — die eigentliche Begrüßung mit Knöpfen schickt der Installer NACH dem Neu-Einstellen [owner_connect._oc_send_welcome, Text aus core.fn_render_welcome], sonst liefe ein früher Knopf-Tipp gegen die alten Workflows mit Owner-chat_id 0). Fremder ohne Code: STUMM (kein Ack-Send) -> Knock throttle (fn_register_knock, 1h-Cooldown) -> Notify owner? -> Notify owner unknown. Diese Owner-Notiz trägt einen „Sperren\"-Button (callback_data block:<uid>) -> tappt ihn der Owner, geht es in den callback-Handler (fn_block_knocker). Eine in agent.access_blocks gesperrte uid bekommt KEINE Knock-Notiz mehr (fn_register_knock Guard) UND pairt nicht (fn_claim/fn_consume Guard). DB-Fehler: onError continue.",
         "height": 360,
         "width": 640,
         "color": 4
@@ -5858,7 +5961,7 @@
     },
     {
       "parameters": {
-        "content": "## Ablauf\n**Voice/Audio -> Tool; Foto/Dokument -> Marker**\n\nWhich type of message verzweigt auf die VERSCHACHTELTEN Telegram-Felder:audio=message.audio.file_id, voice=message.voice.file_id, text=message.text, photo=message.photo, document=message.document.file_id. Voice UND Audio rufen INLINE agent.tool_transcribe_telegram_voice (Download + Transkription via core.config transcription.provider) -> Transcription ok? -> true: Chat message normalization branch 2 (chat_message = text) -> Agent input -> Agent (alle vier Normalisierungen münden in Agent input; dessen chat_message ist der wörtliche task der Agent-Call-Tools); false -> Close thinking lease (voice) (Schalter der \"Bot denkt nach\"-Schleife weg, Draft-Fenster abwarten) -> Reply voice unavailable (feste Antwort an den Absender, kein Agent-Lauf; Text je Fehlercode) -> Voice outage? -> nur bei voice_unavailable (kein Google-Schlüssel, Download-/API-Fehler, unbekannter Anbieter), NICHT bei voice_empty (leeres Transkript = stille Aufnahme -> nur Bitte um Wiederholung) -> Voice notify gate (core.fn_should_notify voice/transcription, 24 h) -> Notify owner voice (Grund + Abhilfe, höchstens 1x/Tag). Kein errorWorkflow-Alarm. Foto/Dokument: LEBENSZEICHEN zuerst (liegt am höchsten -> läuft in der v1-Reihenfolge vor \"Denkt nach\" und Normalisierung): Claim seen reaction (agent.fn_claim_reaction event seen, Write-Cred, onError continue) -> Seen due? -> React seen = 👀 an die Nachricht (Gateway-Relay, 4-s-Limit; Sprachnachrichten bekommen keins; 👌 bzw. eine Stimmung nach der Antwort ersetzt es). Dann: Set baut chat_message = (Caption || neutraler Hinweis „… ohne Bildunterschrift gesendet.\" — bewusst OHNE Vermutung zur Dokumentart) + [attachment file_id=... type=... (Dokument: + ext=<Endung des Dateinamens>, nie der Name selbst)], bei mehreren Dateien des Bündels (message.extra_files) je Datei ein Marker + neutraler Hinweis „mehrere Dateien … gesendet\" (ohne Ziffer: die Anzahl tragen die Marker, eine Zahl im Satz läse sich als Wert des Nutzers); der Marker reicht unverändert durch an den Agenten, den der Router nach Dokumentart wählt (angenommene Arten stehen in den router_descriptions der Pakete; Art unklar -> der Agent mit fallback_for attachment, dessen Tool-Beschreibung den Satz dazu trägt). Dessen eigenes Extraktions-Tool lädt via Core-Baustein fetch_telegram_file (paid Key). Kein Download und keine Inhalts-Vorklassifikation im Orchestrator (Privacy-Hard-Rule).",
+        "content": "## Ablauf\n**Voice/Audio -> Tool; Foto/Dokument -> Marker**\n\nWhich type of message verzweigt auf die VERSCHACHTELTEN Telegram-Felder:audio=message.audio.file_id, voice=message.voice.file_id, text=message.text, photo=message.photo, document=message.document.file_id. Alles andere -> Unsupported type? (Video, Video-Notiz, Standort, Kontakt -> Reply unsupported type, fester Text; Sticker, Umfrage, Würfel, Story -> still). Voice UND Audio rufen INLINE agent.tool_transcribe_telegram_voice (Download + Transkription via core.config transcription.provider) -> Transcription ok? -> true: Chat message normalization branch 2 (chat_message = text) -> Agent input -> Agent (alle vier Normalisierungen münden in Agent input; dessen chat_message ist der wörtliche task der Agent-Call-Tools); false -> Close thinking lease (voice) (Schalter der \"Bot denkt nach\"-Schleife weg, Draft-Fenster abwarten) -> Reply voice unavailable (feste Antwort an den Absender, kein Agent-Lauf; Text je Fehlercode) -> Voice outage? -> nur bei voice_unavailable (kein Google-Schlüssel, Download-/API-Fehler, unbekannter Anbieter), NICHT bei voice_empty (leeres Transkript = stille Aufnahme -> nur Bitte um Wiederholung) -> Voice notify gate (core.fn_should_notify voice/transcription, 24 h) -> Notify owner voice (Grund + Abhilfe, höchstens 1x/Tag). Kein errorWorkflow-Alarm. Foto/Dokument: LEBENSZEICHEN zuerst (liegt am höchsten -> läuft in der v1-Reihenfolge vor \"Denkt nach\" und Normalisierung): Claim seen reaction (agent.fn_claim_reaction event seen, Write-Cred, onError continue) -> Seen due? -> React seen = 👀 an die Nachricht (Gateway-Relay, 4-s-Limit; Sprachnachrichten bekommen keins; 👌 bzw. eine Stimmung nach der Antwort ersetzt es). Dann: Set baut chat_message = (Caption || neutraler Hinweis „… ohne Bildunterschrift gesendet.\" — bewusst OHNE Vermutung zur Dokumentart) + [attachment file_id=... type=... (Dokument: + ext=<Endung des Dateinamens>, nie der Name selbst)], bei mehreren Dateien des Bündels (message.extra_files) je Datei ein Marker + neutraler Hinweis „mehrere Dateien … gesendet\" (ohne Ziffer: die Anzahl tragen die Marker, eine Zahl im Satz läse sich als Wert des Nutzers); der Marker reicht unverändert durch an den Agenten, den der Router nach Dokumentart wählt (angenommene Arten stehen in den router_descriptions der Pakete; Art unklar -> der Agent mit fallback_for attachment, dessen Tool-Beschreibung den Satz dazu trägt). Dessen eigenes Extraktions-Tool lädt via Core-Baustein fetch_telegram_file (paid Key). Kein Download und keine Inhalts-Vorklassifikation im Orchestrator (Privacy-Hard-Rule).",
         "height": 300,
         "width": 560,
         "color": 4
@@ -6675,13 +6778,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -6823,13 +6926,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -6971,13 +7074,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -7082,6 +7185,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -7140,6 +7244,7 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
@@ -7475,13 +7580,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -7849,13 +7954,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -8223,13 +8328,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -8449,13 +8554,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -10195,13 +10300,13 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -10502,13 +10607,13 @@
       "retryOnFail": true,
       "maxTries": 1,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -11261,13 +11366,13 @@
       "retryOnFail": true,
       "maxTries": 1,
       "waitBetweenTries": 2000,
+      "onError": "continueRegularOutput",
       "credentials": {
         "telegramApi": {
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "parameters": {
@@ -12462,6 +12567,24 @@
         [
           {
             "index": 0,
+            "node": "Claim pending?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Claim pending?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Reply member waiting",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
             "node": "Resolve pairing target",
             "type": "main"
           }
@@ -13411,7 +13534,26 @@
             "node": "Chat message normalization document",
             "type": "main"
           }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Unsupported type?",
+            "type": "main"
+          }
         ]
+      ]
+    },
+    "Unsupported type?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Reply unsupported type",
+            "type": "main"
+          }
+        ],
+        []
       ]
     },
     "Claim seen reaction": {

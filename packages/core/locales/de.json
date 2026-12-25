@@ -855,6 +855,7 @@
   "core.orch.btn_undo_done": "Notiz gelöscht",
   "core.orch.toast_plan": "Ich öffne deinen Plan …",
   "core.orch.toast_action_unavailable": "Aktion nicht verfügbar",
+  "core.orch.unsupported_type": "Damit kann ich noch nichts anfangen. Schick mir Text, Foto, PDF oder eine Sprachnachricht.",
   "core.orch.voice_unavailable": "Sprachnachrichten gehen gerade nicht – bitte schreib mir deine Nachricht als Text.",
   "core.orch.voice_empty": "Ich habe in deiner Sprachnachricht nichts verstanden – sprich sie bitte noch einmal ein oder schreib mir.",
   "core.orch.voice_owner_note": "Eine Sprachnachricht aus deinem Haushalt wurde nicht bearbeitet, weil sie nicht in Text umgewandelt werden konnte. Ohne Google-Schlüssel ist das normal. Wie du Sprachnachrichten einrichtest, steht hier: {docs_url}/installation.html#sprachnachrichten (diese Info kommt höchstens einmal am Tag).\n\nFehlermeldung: {reason}",

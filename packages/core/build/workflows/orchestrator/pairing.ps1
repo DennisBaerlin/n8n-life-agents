@@ -8,8 +8,8 @@ $nPairRouter = Build-Switch 'Pairing router' @(-944, 200) @(
     @{ Left = "={{ /^\/start\s+\S+/.test((`$('Trigger normalize').item.json.message.text || '').trim()) }}"; Type = 'boolean'; Op = 'equals'; Right = 'true'; OutputKey = 'start' }
 )
 # /start <code>: erst als Member-Einladung versuchen (fn_claim stagt, bindet nicht). Staged -> Owner-
-# Notify mit Bestaetigen/Ablehnen-Buttons + Member "wartet". Nicht staged (Owner-Bootstrap-Code, pending,
-# ungueltig) -> der bestehende Owner-Bootstrap-Pfad (Resolve target -> fn_consume -> sofort-bindend).
+# Notify mit Bestaetigen/Ablehnen-Buttons + Member "wartet". Wartet sie schon (pending) -> nur "wartet".
+# Sonst (Owner-Bootstrap-Code, ungueltig) -> der bestehende Owner-Bootstrap-Pfad (Resolve target -> fn_consume -> sofort-bindend).
 # language_code = Telegram-App-Sprache des Einloesenden, ROH durchgereicht: die DB normalisiert sie und merkt sie nur als
 # Vorschlag fuer den Sprach-Picker nach dem Owner-Confirm (agent.fn_normalize_language; nie still in family).
 $nClaim = New-OrchPg 'Run claim pairing' @(-720, 120) `
@@ -22,6 +22,9 @@ $nClaim = New-OrchPg 'Run claim pairing' @(-720, 120) `
     })
 $nClaimStaged = Build-If 'Claim staged?' @(-540, 120) `
     "={{ `$('Run claim pairing').item.json.result.staged === true }}" 'true' 'equals' 'boolean'
+# Zweiter Tipp auf denselben Link, waehrend der Owner noch entscheidet: wieder "wartet", keine Ablehnung und keine zweite Karte.
+$nClaimPending = Build-If 'Claim pending?' @(-540, 220) `
+    "={{ `$('Run claim pairing').item.json.result.pending === true }}" 'true' 'equals' 'boolean'
 # Member-Challenge gestaged -> Owner-Notify mit Inline-Buttons (callback_data confirm:<id>/reject:<id>);
 # der spaetere Owner-Tap committet/verwirft die Bindung (callback-Pfad oben).
 # Rolle als Katalog-Wert (core.enum.role.<rolle>, Owner-Sprache); unbekannte Rolle -> Rohwert.

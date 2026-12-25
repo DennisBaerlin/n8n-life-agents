@@ -97,7 +97,7 @@ _upg_db_exists() {
   if ! svc_is_active postgresql \
      || ! out="$(pg_su_psql -X -tAc "SELECT 1 FROM pg_database WHERE datname='${N8N_DB_NAME}'" 2>/dev/null)"; then
     [ ! -e "$(lifeagents_version_marker)" ] \
-      || die_because db "Die Datenbank ist nicht erreichbar, also ist keine Sicherung möglich — Update abgebrochen, es wurde nichts geändert. Prüfen: „$(rt_master_cli_hint tty) doctor“. Danach erneut starten: „$(rt_master_cli_hint tty) update“."
+      || die_because db "Die Datenbank ist nicht erreichbar, also ist keine Sicherung möglich — Update abgebrochen, dieser Versuch hat an deinen Daten nichts geändert. Prüfen: „$(rt_master_cli_hint tty) doctor“. Danach erneut starten: „$(rt_master_cli_hint tty) update“."
     return 1
   fi
   [ "$out" = 1 ]
@@ -369,8 +369,8 @@ upgrade_finish() {
   fi
   backup="$(read_env_value "$UPGRADE_MARKER" BACKUP || true)"
   if ! _upg_is_release "${RELEASE_TAG:-}" rt_master_release_tag; then
-    if [ -s "$backup" ]; then txt='die Sicherung von vorher bleibt.'; else txt='eine Sicherung von vorher gibt es nicht.'; fi
-    warn "Ein früheres Update ist noch offen, ${txt} Fortsetzen: „$(rt_master_cli_hint tty) update“."
+    if [ -s "$backup" ]; then txt='Die Sicherung von vorher ist noch da.'; else txt='Eine Sicherung von vorher gibt es nicht.'; fi
+    warn "Ein früheres Update wurde nicht abgeschlossen. ${txt} Fortsetzen: „$(rt_master_cli_hint tty) update“."
     return 0
   fi
   rm -f "$UPGRADE_MARKER"
@@ -426,7 +426,7 @@ upgrade_open_text() {
     else back="Oder geh zurück auf ${from}, die Version vor dem früheren Update"; fi
     back="${back}: „${cli} rollback“. Dabei geht alles verloren, was seit der Sicherung vor dem früheren Update gespeichert wurde; der Befehl fragt vorher nach."
   fi
-  printf 'Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt %s, deine Daten sind aber schon zum Teil auf %s umgebaut. Sobald es %s oder eine neuere Version gibt, gib ein: „%s update“. %s' \
+  printf 'Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt %s, deine Daten sind aber schon zum Teil auf %s umgebaut. Gibt es %s oder eine neuere Version schon, gib gleich ein: „%s update“. Sonst warte, bis eine erscheint. %s' \
     "$have" "$to" "$to" "$cli" "$back"
 }
 

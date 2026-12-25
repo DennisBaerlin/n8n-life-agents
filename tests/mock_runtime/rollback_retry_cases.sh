@@ -181,7 +181,7 @@ if rw_zurueck; then fail RW.zwei-abbilder-eine-nummer-haelt-an "Rueckweg lief"; 
 RWC='docker exec -it lifeagents-master lifeagents'
 RWV=' Dabei geht alles verloren, was seit der Sicherung vor dem früheren Update gespeichert wurde; der Befehl fragt vorher nach.'
 rw_text2() {   # rw_text2 <fall> <installiert> <daten> <satz zum rueckweg> — Text im Protokoll und open_to fuer die Meldung im Chat
-  local t="Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt $2, deine Daten sind aber schon zum Teil auf $3 umgebaut. Sobald es $3 oder eine neuere Version gibt, gib ein: „$RWC update“. $4"
+  local t="Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt $2, deine Daten sind aber schon zum Teil auf $3 umgebaut. Gibt es $3 oder eine neuere Version schon, gib gleich ein: „$RWC update“. Sonst warte, bis eine erscheint. $4"
   if grep -qF -- "$t" "$RW/log" && [ "$(rw_erg open_to)" = "$3" ]; then pass "$1"; else fail "$1" "open_to='$(rw_erg open_to)', Protokoll: $(grep -aE 'noch (offen|nicht fertig)' "$RW/log" | tail -n1)"; fi
 }
 rw_neu alt; rw_alte_sicherung; rw_update $R2 r2 spaet; rw_update $R1 r1
@@ -223,7 +223,7 @@ rw_rueck_spaet z_w2; rw_update $R1 r1; rw_ende rueckweg-scheitert-dann-altes "$R
 rw_rueck_spaet z_w3; rw_update $R2 r2 spaet; rw_update $R1 r1; rw_ende rueckweg-scheitert-neues-auch "$R1|$R1|halb $R2|2 ja"
 rw_text2 RW.ende-rueckweg-scheitert-neues-auch-text $R1 $R2 "Oder geh zurück auf $R2, die Version vor dem früheren Update"
 rw_rueck_spaet z_w4; rw_lauf $R2; eq RW.ende-rueckweg-scheitert-reconfigure 'ja ' "$(rw_merkzettel) $(rw_erg open_to)"
-rw_sagt RW.ende-rueckweg-scheitert-reconfigure-text "Ein früheres Update ist noch offen, die Sicherung von vorher bleibt. Fortsetzen: „$RWC update“."
+rw_sagt RW.ende-rueckweg-scheitert-reconfigure-text "Ein früheres Update wurde nicht abgeschlossen. Die Sicherung von vorher ist noch da. Fortsetzen: „$RWC update“."
 rw_neu z_w5; rw_update $R2 r2; rw_zurueck; rw_frueh rw_lauf $R1; rw_update $R2 r2 spaet
 eq RW.ende-rueckweg-frueh-dann-spaet-gesichert "Daten $R1" "$(cat "$RW/bk/pre-upgrade-2.dump.gpg" 2>/dev/null)"
 rw_update $R3 r3; rw_ende rueckweg-frueh-dann-naechstes "$R3|$R3|Daten $R3|2 nein"
@@ -409,7 +409,7 @@ eq RW.doctor-offen-ohne-sicherung "  [FAIL] Ein Update wurde nicht abgeschlossen
 fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.ohne")"
 # Fertig ist inzwischen eine aeltere Version als die, auf die die Daten umgebaut sind: `update` allein hilft dann nicht.
 echo v9.2.0 > "$W/rwl.version"
-eq RW.doctor-aeltere-version "  [FAIL] Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt v9.2.0, deine Daten sind aber schon zum Teil auf v9.3.0 umgebaut. Sobald es v9.3.0 oder eine neuere Version gibt, gib ein: „$RWDC update“. Oder geh zurück auf v9.1.0, die Version vor dem früheren Update: „$RWDC rollback“.$RWV
+eq RW.doctor-aeltere-version "  [FAIL] Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt v9.2.0, deine Daten sind aber schon zum Teil auf v9.3.0 umgebaut. Gibt es v9.3.0 oder eine neuere Version schon, gib gleich ein: „$RWDC update“. Sonst warte, bis eine erscheint. Oder geh zurück auf v9.1.0, die Version vor dem früheren Update: „$RWDC rollback“.$RWV
 fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.aelter")"
 echo v9.1.0 > "$W/rwl.version"
 RWDZ="  [FAIL] Ein Update auf v9.3.0 wurde nicht abgeschlossen. Fortsetzen: „$RWDC update“. Hat dir eine Nachricht gesagt, dass es v9.3.0 nicht mehr gibt, warte stattdessen auf eine neuere Version."

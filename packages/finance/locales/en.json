@@ -1101,6 +1101,8 @@
   "finance.tpl.statement_changed_row": "{name}: {amount} instead of {planned}",
   "finance.label.statement_plan_adjust": "Plan will be updated",
   "finance.tpl.statement_plan_adjust_row": "{name}: {planned} → {amount} from {date}",
+  "finance.note.statement_plan_kept": "{name}: {planned} was planned, {amount} was debited. Your plan stays at {planned}.",
+  "finance.note.statement_plan_kept_in": "{name}: {planned} was planned, {amount} came in. Your plan stays at {planned}.",
   "finance.tpl.statement_booked_as_plan_row": "{name}: {amount} on {date} – counts as the {due} purchase of savings plan “{plan}”",
   "finance.label.statement_booked": "Already recorded",
   "finance.label.statement_missing": "Not on the statement (will be skipped)",

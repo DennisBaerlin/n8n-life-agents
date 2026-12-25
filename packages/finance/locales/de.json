@@ -1101,6 +1101,8 @@
   "finance.tpl.statement_changed_row": "{name}: {amount} statt {planned}",
   "finance.label.statement_plan_adjust": "Plan wird angepasst",
   "finance.tpl.statement_plan_adjust_row": "{name}: {planned} → {amount} ab {date}",
+  "finance.note.statement_plan_kept": "{name}: Geplant waren {planned}, abgebucht wurden {amount}. Dein Plan bleibt bei {planned}.",
+  "finance.note.statement_plan_kept_in": "{name}: Geplant waren {planned}, eingegangen sind {amount}. Dein Plan bleibt bei {planned}.",
   "finance.tpl.statement_booked_as_plan_row": "{name}: {amount} am {date} – zählt als Kauf vom {due} aus dem Sparplan „{plan}“",
   "finance.label.statement_booked": "Schon erfasst",
   "finance.label.statement_missing": "Nicht im Auszug (wird übersprungen)",

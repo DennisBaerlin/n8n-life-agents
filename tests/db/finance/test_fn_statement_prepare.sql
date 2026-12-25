@@ -464,6 +464,57 @@ BEGIN
     RAISE EXCEPTION 'FAIL [PC12 am Namen erkannt]: %', v; END IF;
   RAISE NOTICE 'PASS [PC6-PC12 Angebot neuer Planbetrag]';
 END $$;
+
+-- (PC13) neuer Plan 550 ab Monat 0, die Bank bucht dort noch einmal 500: gebucht wie abgebucht, der Plan bleibt, die Karte sagt es.
+--   Danach 550 = nichts zu melden (P); noch einmal 500 = Anpassung wie ohne Planaenderung (Q, auch beide Monate in einem Auszug: R).
+CREATE FUNCTION pg_temp.kept(p_prep jsonb, p_key text DEFAULT 'finance.note.statement_plan_kept') RETURNS text LANGUAGE sql AS $$
+  SELECT string_agg((l->'params'->'planned'->>'value')::numeric::int || ' statt ' || (l->'params'->'amount'->>'value')::numeric::int, ',')
+  FROM jsonb_array_elements(p_prep->'card_lines') l WHERE l->>'value' = p_key $$;
+CREATE FUNCTION pg_temp.plan(p_rp int, p_amount numeric) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE v jsonb := finance.fn_split_recurring_payment(p_rp, pg_temp.month(0) + 9, p_amount, NULL, NULL, NULL, NULL, NULL, NULL);
+BEGIN
+  IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Plan: %', v; END IF;
+  RETURN finance.fn_recurring_lineage_head(p_rp);
+END $$;
+DO $$
+DECLARE r int; h int; k text; v jsonb; v_prep jsonb; v_void jsonb; v_next jsonb;
+BEGIN
+  FOREACH k IN ARRAY ARRAY['P', 'Q', 'R'] LOOP
+    r := pg_temp.setup(k, ARRAY[500, 500], NULL, -500);
+    h := pg_temp.plan(r, -550);
+    v := pg_temp.stmt(k, CASE WHEN k = 'R' THEN ARRAY[500, 500] ELSE ARRAY[500] END);
+    v_prep := pg_temp.run(v);
+    IF k = 'R' THEN
+      IF jsonb_array_length(v_prep->'plan_adjustments') <> 1 OR pg_temp.kept(v_prep) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [PC13 zwei Termine in einem Auszug]: %', v_prep; END IF;
+      CONTINUE;
+    END IF;
+    IF v_prep->'plan_adjustments' <> '[]'::jsonb OR pg_temp.kept(v_prep) IS DISTINCT FROM '550 statt 500'
+       OR (SELECT amount FROM finance.recurring_payments WHERE id = finance.fn_recurring_lineage_head(r)) <> -550
+       OR (SELECT amount FROM finance.transactions WHERE recurring_payment_id = h AND recurring_due_date = pg_temp.month(0) + 9) IS DISTINCT FROM -500 THEN
+      RAISE EXCEPTION 'FAIL [PC13 Plan bleibt %]: %', k, v_prep; END IF;
+    -- Ruecknahme und noch einmal: Plan unveraendert, dieselbe Karte
+    v_void := finance.fn_void_bank_statement(jsonb_build_object('account_id', (SELECT account_id FROM finance.recurring_payments WHERE id = r)));
+    IF (v_void->>'ok')::boolean IS DISTINCT FROM true OR EXISTS (SELECT 1 FROM finance.transactions WHERE recurring_payment_id = h)
+       OR (SELECT amount FROM finance.recurring_payments WHERE id = finance.fn_recurring_lineage_head(r)) <> -550 THEN
+      RAISE EXCEPTION 'FAIL [PC13 Ruecknahme %]: %', k, v_void; END IF;
+    v_prep := pg_temp.run(v);
+    IF pg_temp.kept(v_prep) IS DISTINCT FROM '550 statt 500' THEN RAISE EXCEPTION 'FAIL [PC13 noch einmal %]: %', k, v_prep; END IF;
+    v_next := jsonb_build_object('period_start', pg_temp.month(1), 'period_end', pg_temp.month(2) - 1, 'opening_balance', 200,
+        'closing_balance', CASE k WHEN 'P' THEN -350 ELSE -300 END,
+        'lines', jsonb_set(jsonb_set(v->'lines', '{0,date}', to_jsonb(pg_temp.month(1) + 9)), '{0,amount}', CASE k WHEN 'P' THEN '-550' ELSE '-500' END::jsonb));
+    v_prep := pg_temp.run(v || v_next);
+    IF pg_temp.kept(v_prep) IS NOT NULL OR jsonb_array_length(v_prep->'plan_adjustments') <> (CASE k WHEN 'P' THEN 0 ELSE 1 END)
+       OR (SELECT amount FROM finance.recurring_payments WHERE id = finance.fn_recurring_lineage_head(r)) <> (CASE k WHEN 'P' THEN -550 ELSE -500 END) THEN
+      RAISE EXCEPTION 'FAIL [PC13 naechster Termin %]: %', k, v_prep; END IF;
+  END LOOP;
+  -- Einnahme: der Satz spricht vom Eingang
+  r := pg_temp.setup('S', ARRAY[2400, 2400], NULL, 2400);
+  h := pg_temp.plan(r, 2500);
+  v_prep := pg_temp.run(pg_temp.stmt('S', ARRAY[-2400]));
+  IF v_prep->'plan_adjustments' <> '[]'::jsonb OR pg_temp.kept(v_prep, 'finance.note.statement_plan_kept_in') IS DISTINCT FROM '2500 statt 2400' THEN
+    RAISE EXCEPTION 'FAIL [PC13 Einnahme]: %', v_prep; END IF;
+  RAISE NOTICE 'PASS [PC13 geplanter Betrag bleibt]';
+END $$;
 ROLLBACK;
 
 -- Beitrag einer Versicherung bzw. Vorsorge aendert sich: beim 2. gleichen Ist-Betrag wird die besessene Kette wie ein

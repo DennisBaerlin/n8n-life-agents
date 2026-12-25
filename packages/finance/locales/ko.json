@@ -1101,6 +1101,8 @@
   "finance.tpl.statement_changed_row": "{name}: {planned} 대신 {amount}",
   "finance.label.statement_plan_adjust": "계획이 변경됩니다",
   "finance.tpl.statement_plan_adjust_row": "{name}: {date}부터 {planned} → {amount}",
+  "finance.note.statement_plan_kept": "{name}: 계획은 {planned}, 실제 출금은 {amount}예요. 계획은 {planned} 그대로 둘게요.",
+  "finance.note.statement_plan_kept_in": "{name}: 계획은 {planned}, 실제 입금은 {amount}예요. 계획은 {planned} 그대로 둘게요.",
   "finance.tpl.statement_booked_as_plan_row": "{name}: {date} {amount} – 적립식 투자 “{plan}” {due} 매수로 처리",
   "finance.label.statement_booked": "이미 기록됨",
   "finance.label.statement_missing": "명세서에 없음 (건너뜀)",

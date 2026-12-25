@@ -1182,6 +1182,7 @@ BEGIN
                         'date', core.fn_ui_date((a->>'eff_from')::date)))) ORDER BY a->>'name')
                 FROM jsonb_array_elements(v_adjust) a);
     END IF;
+    v_card := v_card || (v_change->'card_lines');
     IF jsonb_array_length(v_booked) > 0 THEN
         v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_booked'))
             || (SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',

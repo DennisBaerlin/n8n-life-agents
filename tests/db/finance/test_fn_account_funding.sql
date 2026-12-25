@@ -159,6 +159,24 @@ BEGIN
   DELETE FROM finance.bank_statements WHERE account_id = v_spend;
   v := finance.fn_account_funding(v_spend);
   IF (v->>'state') <> 'neutral' THEN RAISE EXCEPTION 'FAIL [k5] ohne Auszug bleibt neutral, got %', v; END IF;
+  -- Sammelphase, bisher ging nur eine Sonderausgabe ab: der Alltag ist nicht „bekannt 0“ -> kein falsches „gedeckt“
+  UPDATE finance.recurring_payments SET amount = -500 WHERE account_id = v_spend;
+  WITH b AS (INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
+                                                  line_count, matched_count, unmatched_out, unmatched_in, oneoff_out, oneoff_threshold, expense_threshold)
+             VALUES (v_spend, t - 34, t - 5, 30000, 29200, 'EUR', 5, 0, -800, 0, -800, 250, 100) RETURNING id)
+  INSERT INTO finance.statement_expenses (statement_id, expense_date, payee, amount, is_oneoff)
+  SELECT b.id, t - 20, 'Moebelhaus', -800, true FROM b;
+  v := finance.fn_account_funding(v_spend);
+  IF (SELECT e.spends FROM finance.fn_account_everyday_per_day(v_spend) e) IS DISTINCT FROM false
+     OR (v->>'state') <> 'neutral' OR (v->>'everyday') <> 'unknown' THEN
+    RAISE EXCEPTION 'FAIL [k6] nur Sonderausgaben in der Sammelphase -> neutral, got %', v; END IF;
+  -- der frueheste Auszug zaehlt nicht mehr, sobald ein gezaehlter da ist: dort ging nichts ab -> bekannt 0
+  UPDATE finance.bank_statements SET period_start = t - 64, period_end = t - 35 WHERE account_id = v_spend;
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
+                                       line_count, matched_count, unmatched_out, unmatched_in)
+  VALUES (v_spend, t - 34, t - 5, 29200, 29200, 'EUR', 1, 1, 0, 0);
+  v := finance.fn_account_funding(v_spend);
+  IF (v->>'state') <> 'ok' OR (v->>'everyday') <> 'estimated' THEN RAISE EXCEPTION 'FAIL [k7] gezaehlter Auszug ohne Abgang -> bekannt 0, got %', v; END IF;
   RAISE NOTICE 'PASS [k] Alltagsausgaben: unbekannt -> neutral, mit Auszug netto eingerechnet, Warnung bleibt in der Sammelphase';
 
   -- ===== Schwelle = Ziel-Geld des Kontos (Ziel-Geld ist nicht frei), je Tag =====

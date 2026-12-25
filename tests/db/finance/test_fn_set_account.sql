@@ -235,8 +235,9 @@ BEGIN
     IF (SELECT everyday_monthly FROM finance.accounts WHERE id = v_c) IS DISTINCT FROM 450 THEN
       RAISE EXCEPTION 'FAIL fn_set_account [everyday leer = unveraendert]'; END IF;
     v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'everyday_amount', '100', 'everyday_unit', 'week'));
-    -- 100 x 30,4375 / 7
-    IF (v_r->>'everyday_monthly')::numeric IS DISTINCT FROM 434.82 THEN
+    -- 100 x 30,4375 / 7; der Monatswert steht auch dort, wo das Werkzeug ihn liest
+    IF (v_r->>'everyday_monthly')::numeric IS DISTINCT FROM 434.82 OR (v_r->>'everyday_per_month')::numeric IS DISTINCT FROM 434.82
+       OR v_r->>'everyday_source' IS DISTINCT FROM 'account' THEN
       RAISE EXCEPTION 'FAIL fn_set_account [everyday je Woche]: %', v_r; END IF;
     v_r := finance.fn_set_account(jsonb_build_object('account_id', v_c, 'everyday_amount', '10', 'everyday_unit', 'day'));
     IF (v_r->>'everyday_monthly')::numeric IS DISTINCT FROM 304.38 THEN

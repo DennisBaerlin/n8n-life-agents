@@ -577,7 +577,7 @@ BEGIN
     --   matched kind transfer, stage L (danach dieselben Pruefungen wie Stufe T; gelernt wird auch, wenn sie blockiert).
     --   Gelernt wird nur im Apply (fn_set_account), der fingerprint deckt die Paare ab.
     --   Der Name waehlt nur den Vorschlag, die IBAN bleibt der Schluessel (Stufe T); kein
-    --   Gegenbuchungs-Beleg (Actual/YNAB), weil Einzelumsaetze nicht gespeichert werden; Bestaetigung = die Karte.
+    --   Gegenbuchungs-Beleg (Actual/YNAB), weil nur groessere Ausgaben einzeln gespeichert werden (statement_expenses); Bestaetigung = die Karte.
     WITH ll AS (
         SELECT (o.ord)::int AS idx, n.iban, o.l->>'counterparty' AS cp, (o.l->>'amount')::numeric AS amt,
                (o.l->>'date')::date AS d,

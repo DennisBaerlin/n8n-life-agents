@@ -3,7 +3,7 @@
 --   "Reicht das Geld bis zum naechsten Geldeingang?" — die eine Rechen-Adresse fuer die Antwort nach dem Monats-Check
 --   (fn_apply_bank_statement), die Berater-Warnung account_coverage (fn_advisor_review) und die Bruecke des
 --   Mini-App-Bildschirms „Konten“. Die DB rechnet, das LLM formuliert nur. Eingabe: p_account_id (nur cash-Konten).
---   Modell (Einzelumsaetze werden nicht gespeichert -> Alltagsausgaben sind eine Schaetzung):
+--   Modell (Einzelumsaetze werden nicht gespeichert, ausser groesseren in statement_expenses -> Alltagsausgaben sind eine Schaetzung):
 --     d0 = Tag nach dem bestaetigten Stand (last_reconciled_at, sonst heute).
 --     Stand(d) = Tagesreihe des einen Rechenkerns finance.fn_account_projection(konto, d0, Horizont, Alltag je Tag)
 --     (Basis = Saldo zum Vortag von d0 + Buchungen + offene Dauerauftrags-Vorkommen; Transfer-Ziel in Zielwaehrung);

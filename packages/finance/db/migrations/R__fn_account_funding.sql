@@ -101,7 +101,10 @@ BEGIN
         v_per_day  := v_ev.per_day_net;
         v_per_mon  := v_ev.per_month_net;
         v_everyday := CASE WHEN v_ev.source = 'account' THEN 'account'
-                           WHEN v_ev.source = 'estimate' OR v_ev.spends IS FALSE THEN 'estimated'
+                           WHEN v_ev.source = 'estimate' THEN 'estimated'
+                           -- bekannt 0 nur, wenn gar nichts abging: spends laesst Sonderausgaben weg, hier zaehlen sie mit
+                           WHEN v_ev.spends IS FALSE AND NOT EXISTS (SELECT 1 FROM finance.fn_account_everyday_basis(p_account_id) b
+                                                                      WHERE b.unmatched_out < 0 AND (b.counted OR v_ev.days_counted = 0)) THEN 'estimated'
                            ELSE 'unknown' END;
     END IF;
 

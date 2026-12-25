@@ -191,11 +191,15 @@ function New-HitlNote {
 #   -Lines = Ergebnisse von New-HitlLine/New-HitlNote; -LinesExpr = JS-Ausdruck, der ein Array solcher Objekte
 #   liefert (dynamische Listen, z. B. je Person); -TitleParams = Platzhalter des Titels.
 #   -RepeatKey = JS-Ausdruck, Schluessel der Wiederhol-Sperre des Gates: nur fuer Tools, deren Text das Modell je Aufruf neu
-#   formuliert (sonst gilt der Hash des ganzen Summary); gleicher Schluessel = dieselbe Karte, auch bei anderem Text. -TitleKeyExpr = JS-Ausdruck, der den Titel-Key je Aufruf waehlt.
+#   formuliert (sonst gilt der Hash des ganzen Summary); gleicher Schluessel = dieselbe Karte, auch bei anderem Text.
+#   -AdjustKey = JS-Ausdruck, Schluessel der Lage aus der Vorschau: Kaeme nach Anpassen dieselbe Lage noch einmal, bekommt das Modell
+#   einmal unchanged statt einer Karte (agent.fn_claim_hitl_unchanged); nur wo es die Aenderung selbst mitgeben kann.
+#   -ContentKey = JS-Ausdruck, Fingerabdruck von Inhalt, den die Karte nicht zeigt (Entwurf eines Plans): Ohne ihn gaelte eine Karte mit
+#   geaendertem Inhalt als unveraendert. -TitleKeyExpr = JS-Ausdruck, der den Titel-Key je Aufruf waehlt.
 function New-HitlSummary {
     param([string]$Name = 'Build Approval Summary', [int[]]$Pos, [Parameter(Mandatory)][string]$Title,
           [ValidateSet('', 'create', 'change', 'book', 'delete', 'end')][string]$Kind = '', [string]$KindExpr,
-          [hashtable]$TitleParams, [string[]]$Lines = @(), [string]$LinesExpr, [string]$RepeatKey, [string]$ApproveKeyExpr, [string]$TitleKeyExpr, [string]$KeepKeyExpr)
+          [hashtable]$TitleParams, [string[]]$Lines = @(), [string]$LinesExpr, [string]$RepeatKey, [string]$AdjustKey, [string]$ContentKey, [string]$ApproveKeyExpr, [string]$TitleKeyExpr, [string]$KeepKeyExpr)
     Assert-HitlKey $Title "New-HitlSummary '$Title'"
     if ([bool]$Kind -eq [bool]$KindExpr) { throw "New-HitlSummary '$Title': genau eins von -Kind und -KindExpr angeben (Art der Karte bestimmt Knoepfe und Ausgang)" }
     $kindLits = [regex]::Matches($KindExpr, "'(create|change|book|delete|end)'")
@@ -206,6 +210,8 @@ function New-HitlSummary {
     $arr = '[ ' + ($Lines -join ', ') + ' ]'
     if ($LinesExpr) { Assert-HitlExprKeys $LinesExpr "New-HitlSummary '$Title'"; $arr = "$arr.concat($LinesExpr)" }
     $rk = if ($RepeatKey) { ", repeat_key: ($RepeatKey)" } else { '' }
+    if ($AdjustKey) { $rk += ", adjust_key: ($AdjustKey)" }
+    if ($ContentKey) { $rk += ", content_key: ($ContentKey)" }
     # eigener Knopf-Text: Key-Ausdruck aus dem Probelauf (New-FnWriteGate ApproveKeyExpr); leer = Standard
     $ak = if ($ApproveKeyExpr) { Assert-HitlExprKeys $ApproveKeyExpr "New-HitlSummary '$Title'"; ", approve_key: ($ApproveKeyExpr)" } else { '' }
     if ($KeepKeyExpr) { Assert-HitlExprKeys $KeepKeyExpr "New-HitlSummary '$Title'"; $ak += ", keep_key: ($KeepKeyExpr)" }
@@ -228,6 +234,8 @@ function Get-HitlComposeJs {
 const R = $('Render texts').first().json.r || {};
 const S = $('Start').first().json.summary;
 const LANGS = R.languages || {};
+// Gespeichert wuerde dasselbe wie vor dem Anpassen (agent.fn_claim_hitl_unchanged): sichtbarer Hinweis fuer den, der gefragt hat. Scheiterte die Abfrage, keiner.
+const SAME = (((($('Unchanged check').first() || {}).json || {}).r) || {}).hint === true;
 // Telegram-Limit 4096 Zeichen je Nachricht: ist eine Karte laenger, wird sie in Teile <= PART_MAX gepackt (inkl.
 // "Teil n/N"-Zeile, Reserve PART_TAG). Kopf (Stufe-2-/Info-Praefix + Titel) steht in Teil 1, der Schwanz (Hinweise +
 // Knopf-Hinweis) komplett im LETZTEN Teil (der mit den Knoepfen); getrennt wird an Block-Grenzen (heading = neuer
@@ -295,9 +303,9 @@ function make(B) {
   const SM = summary();
   // Aufbau: Kopf, Leerzeile, Zeilen (vor jeder Ueberschrift eine Leerzeile), Leerzeile, Hinweise.
   function joinBlocks(bs) { return bs.map((b) => b.join('\n')).join('\n\n'); }
-  function parts(prefix) {
+  function parts(prefix, hint) {
     const head = [prefix, SM.head].filter((x) => !isEmpty(x)).join('\n\n');
-    const tail = SM.notes.join('\n\n');
+    const tail = [hint].concat(SM.notes).filter(Boolean).join('\n\n');
     const whole = [head, joinBlocks(SM.blocks), tail].filter((x) => !isEmpty(x)).join('\n\n');
     if (whole.length <= PART_MAX) return Array.of(whole);
     const max = PART_MAX - PART_TAG;
@@ -357,17 +365,18 @@ function card(X, stage) {
   const t = b('t', X.t('core.list.show_text'));
   const adjust = (stage === 'own' || stage === 'ask') && !GONE;
   const buttons = stage === 'info' ? [[t]] : adjust ? [[b('a', yes), b('e', X.t('core.hitl.btn_adjust'))], [b('d', no), t]] : [[b('a', yes), b('d', no)], [t]];
+  const hint = SAME && (stage === 'own' || stage === 'ask') ? X.t('core.hitl.note_unchanged') : '';
   const requester = stage === 'co' ? X.fill(X.t('core.hitl.member_requests'), { name: mname }) : '';
   const prefix = stage === 'info' ? X.fill(X.t('core.hitl.member_confirmed'), { name: mname }) : requester;
   const line = X.fill(X.t(stage === 'ask' ? 'core.hitl.caption_member' : ownLine || 'core.hitl.caption_' + KIND), { verb: yes.replace(/^[^\p{L}\p{N}]+/u, '') });
   // Worum es geht, steht auch in der Zeile (kein Fakt nur im Bild); der Titel ist teils eine Frage, darum der Punkt nur bei Bedarf.
   const title = S && typeof S === 'object' ? (S.title ? X.U.fill(X.U.t(S.title), S.title_params) : '') : String(S || '').slice(0, 80);
   const action = /[.?!]$/.test(title) ? title : title + '.';
-  const caption = stage === 'info' ? X.fill(X.t('core.hitl.caption_info'), { name: mname, action }) : stage === 'co' ? X.fill(X.t('core.hitl.caption_request'), { name: mname, action, line }) : line;
+  const caption = stage === 'info' ? X.fill(X.t('core.hitl.caption_info'), { name: mname, action }) : stage === 'co' ? X.fill(X.t('core.hitl.caption_request'), { name: mname, action, line }) : (hint ? hint + ' ' : '') + line;
   const done = (key) => X.fill(X.t(key), { name: mname });
   // maxImages 4 = technische Obergrenze der Kandidaten; core.sub_hitl_send laesst nur so viele zu, wie cards.max_images erlaubt.
   const pic = objectPicture(S, X.U, { maxImages: 4, stamp: R.today ? X.U.date(R.today) : '', requester, emoji: __OBJECT_EMOJI__ });
-  return { lang: X.lang, parts: X.parts(prefix), buttons, choices: ['a', 'e', 'd', 't'].filter((c) => buttons.flat().some((x) => x.choice === c)),
+  return { lang: X.lang, parts: X.parts(prefix, hint), buttons, choices: ['a', 'e', 'd', 't'].filter((c) => buttons.flat().some((x) => x.choice === c)),
     caption, picture: pic.candidates || null,
     outcome: { a: stage === 'ask' ? X.t('core.hitl.out_member_sent') : done(OWN ? OWN + '_done' : 'core.hitl.btn_' + KIND + '_done'), e: adjust ? X.t('core.hitl.out_adjust_' + KIND) : '',
                d: stage === 'co' ? done('core.hitl.btn_reject_done') : X.t(KEEP ? KEEP + '_done' : 'core.hitl.out_decline_' + KIND) } };
@@ -378,9 +387,9 @@ return { json: { owner: card(O, 'own'), co: card(O, 'co'), info: card(O, 'info')
     $js.Replace('__OBJECT_EMOJI__', (ConvertTo-JsJson $emoji))
 }
 
-# Ergebnis eines Write-Tools ohne Bestaetigung am HITL-Gate: {ok:false, cancelled:true, message}. Der Text nennt den Fall aus der
-# Gate-Ausgabe: error (Karte nicht zustellbar), outcome (Tipp oder Ablauf, Stufe 2 mit owner_), card_kind, repeat_blocked, reason; note s. unten.
-# outcome adjust: proposal = die Eingaben dieses Aufrufs als JSON, sonst ''.
+# Ergebnis eines Write-Tools ohne Bestaetigung am HITL-Gate: {ok:false, cancelled:true (nicht bei unchanged), message}. Der Text nennt den Fall aus der
+# Gate-Ausgabe: error (Karte nicht zustellbar), outcome (Tipp oder Ablauf, Stufe 2 mit owner_), card_kind, repeat_blocked, unchanged, reason; note s. unten.
+# outcome adjust und unchanged: proposal = die Eingaben dieses Aufrufs als JSON, sonst ''.
 # -Source = n8n-Ausdruck dieser Ausgabe,
 # Default $json (Approved? reicht sie durch); steht ein Knoten dazwischen, den Gate-Knoten nennen, z. B.
 # $('Request Approval').item.json. Ein gleicher
@@ -403,6 +412,13 @@ function Build-ToolCancelled {
     if ($Action -match "['""]" -or $Action -match '[^\x20-\x7E]') { throw "Build-ToolCancelled '$Name': -Action nur ASCII ohne Anfuehrungszeichen (englische Modell-Meldung)" }
     $stop = 'Nothing was saved. Do NOT call this tool again in this turn.'
     $repeat    = "The same confirmation card for $Action was already not confirmed in this turn, no new card was sent. $stop Answer the user now, based on the earlier result."
+    # Nach Anpassen mit Notiz ruft das Modell im selben Lauf neu auf; fehlt die Aenderung dabei, greift die Sperre. Nicht bei -AdjustAsks (dort
+    # sperrt die Domain auch den geaenderten Aufruf) und nicht im Eintrage-Modus (keine Frage).
+    $repeatAdjust = if ($AdjustAsks) { '' } else { ' If the earlier result says the user tapped the adjust button, their change did not get through: ask them in one short question to write it once more.' }
+    $repeatAdjustExpr = if ($HandoffIdExpr) { "(($HandoffIdExpr) ? '' : '$repeatAdjust')" } else { "'$repeatAdjust'" }
+    # Gleiche Karte nach Anpassen (nur Summary mit adjust_key): einmal zurueck ans Modell; danach zeigt das Gate die Karte mit Hinweis. Ohne
+    # cancelled: Die Agenten behandeln das als Abbruch ohne neuen Versuch.
+    $unchanged = "No new card was sent: this call for $Action would save the same as the card where the user tapped the adjust button, so the change they asked for is missing. Nothing was saved. Read their last message again. If it names a change, call this tool again now with that change in the matching field and the other values as before. If they say the card was right after all, call this tool again with the same values, the card is then shown. If it names no change, or you cannot place it, ask one short question what should be different." + $AdjustAskMore
     $ownerOnly = "Only the household owner may do $Action; no card was sent. $stop Tell the user only the owner can do this."
     $declined  = "The user tapped the cancel button on the confirmation card for $Action. $stop This was their decision, not an error: say it was cancelled and ask what to change, if anything."
     # Behalten auf einer Loesch- oder Beenden-Karte (card_kind aus der Gate-Ausgabe): nichts ist offen, also auch keine Nachfrage.
@@ -441,10 +457,10 @@ function Build-ToolCancelled {
     $isPlainAdjust = "(!$Source.error && $Source.outcome === 'adjust'" + $(if ($HandoffIdExpr) { " && !($HandoffIdExpr)" } else { '' }) + ')'
     Build-Set $Name $Pos (@(
         ,@('ok','false','boolean')
-        ,@('cancelled','true','boolean')
-        ,@('message', "={{ ($Source.error ? '$cardFailed' : $Source.repeat_blocked === true ? '$repeat' :$Source.reason === 'owner_only' ? '$ownerOnly' : $byOutcome) + (($isPlainAdjust && !$Source.note) ? '$adjustAsk' : '') + ((!$Source.error && $Source.note) ? '$noteLead' + JSON.stringify(String($Source.note)) + $noteTailExpr : '') }}", 'string')
+        ,@('cancelled', "={{ $Source.unchanged !== true }}", 'boolean')
+        ,@('message', "={{ ($Source.error ? '$cardFailed' : $Source.repeat_blocked === true ? '$repeat' + $repeatAdjustExpr : $Source.unchanged === true ? '$unchanged' : $Source.reason === 'owner_only' ? '$ownerOnly' : $byOutcome) + (($isPlainAdjust && !$Source.note) ? '$adjustAsk' : '') + ((!$Source.error && $Source.note) ? '$noteLead' + JSON.stringify(String($Source.note)) + $noteTailExpr : '') }}", 'string')
         ,@('outcome', "={{ String($Source.outcome || '') }}", 'string')
-        ,@('proposal', "={{ $isPlainAdjust ? JSON.stringify(Object.assign({ }, `$('Start').first().json, { chat_id: undefined })) : '' }}", 'string')
+        ,@('proposal', "={{ ($isPlainAdjust || $Source.unchanged === true) ? JSON.stringify(Object.assign({ }, `$('Start').first().json, { chat_id: undefined })) : '' }}", 'string')
     ) + $Extra)
 }
 
@@ -476,7 +492,7 @@ function New-HitlCardWait {
     $x = $Pos[0]; $y = $Pos[1]
     $open = Build-Pg "Open card ($Name)" @($x, $y) "=SELECT agent.fn_open_hitl_card(`$1::jsonb) AS r;" ([ordered]@{
         execution_id = '$execution.id'; stage = "'$Stage'"; approver_uid = $RecipientJs; card_chat_id = $RecipientJs
-        origin_chat_id = "String(`$('Start').first().json.chat_id || '')"; ttl_minutes = "$WaitMinutes"
+        origin_chat_id = "String(`$('Start').first().json.chat_id || '')"; summary = "`$('Start').first().json.summary"; ttl_minutes = "$WaitMinutes"
         resume_url = $(if ($NoWait) { 'null' } else { '$execution.resumeUrl' })
         choices = "$CardJs.choices"; buttons = "$CardJs.buttons"; card_parts = "$CardJs.parts"; caption = "$CardJs.caption"; lang = "$CardJs.lang"; picture = "$CardJs.picture" })
     $token = "`$('Open card ($Name)').first().json.r.token"

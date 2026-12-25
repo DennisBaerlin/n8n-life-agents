@@ -585,6 +585,7 @@
   "core.hitl.caption_request": "{name} fragt dich um Erlaubnis: {action} {line}",
   "core.hitl.caption_info": "{name} hat das selbst bestätigt: {action} Du musst nichts tun.",
   "core.hitl.caption_part": "Die Karte geht im nächsten Bild weiter.",
+  "core.hitl.note_unchanged": "Unverändert: Es würde dasselbe gespeichert wie vorher. Soll etwas anders sein, tippe auf „Anpassen“ und beschreibe es noch einmal.",
   "core.hitl.member_requests": "Antrag von {name}",
   "core.hitl.member_confirmed": "{name} hat bestätigt:",
   "core.hitl.part": "Teil {n}/{total}",

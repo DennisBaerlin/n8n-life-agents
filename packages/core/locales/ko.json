@@ -585,6 +585,7 @@
   "core.hitl.caption_request": "{name} 님이 허락을 요청했어요: {action} {line}",
   "core.hitl.caption_info": "{name} 님이 직접 확인했어요: {action} 하실 일은 없어요.",
   "core.hitl.caption_part": "카드는 다음 이미지에서 이어져요.",
+  "core.hitl.note_unchanged": "변경 없음: 저장될 내용이 이전과 같아요. 바꾸고 싶은 점이 있으면 “수정하기”를 누르고 다시 설명해 주세요.",
   "core.hitl.member_requests": "{name} 님의 요청",
   "core.hitl.member_confirmed": "{name} 님이 확인했습니다:",
   "core.hitl.part": "{n}/{total}부",

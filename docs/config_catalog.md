@@ -100,7 +100,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | Key | Standard | Typ | Bedeutung | Leser |
 |---|---|---|---|---|
 | `confirm_budget_ms` | `8000` | integer 2000..20000 | So lange (Millisekunden) wartet eine Bestätigungs-Karte auf ihr Bild, danach kommt die Text-Fassung. | core.sub_hitl_send / Read cards config |
-| `confirm_keep_days` | `7` | integer 1..90 | So viele Tage merkt sich der Bot abgelaufene Bestätigungs-Karten. | packages/core/db/migrations/R__fn_open_hitl_card.sql |
+| `confirm_keep_days` | `7` | integer 1..90 | So viele Tage merkt sich der Bot abgelaufene Bestätigungs-Karten. | packages/core/db/migrations/R__fn_claim_hitl_unchanged.sql<br>packages/core/db/migrations/R__fn_open_hitl_card.sql |
 | `confirm_picture` | `true` | text | Bestätigungs-Karten als Bild (true) oder als Text (false). | core.sub_hitl_send / Read cards config |
 | `list_max_rows` | `7` | integer 2..7 | Höchstens so viele Einträge stehen in einem Listen-Bild. | agent.finance.cron_reconcile_accounts / Read cards config<br>agent.finance.cron_remind_pension_statement / Read cards config<br>agent.tool_show_list / Read cards config<br>core.sub_send_handoff_picture / Read cards config<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql |
 | `list_min_rows` | `2` | integer 2..7 | Ab so vielen Einträgen kommt eine Liste als Bild, darunter als Text. | agent.tool_show_list / Read cards config<br>core.sub_send_handoff_picture / Read cards config<br>packages/finance/db/migrations/R__fn_queue_recurring_group.sql |

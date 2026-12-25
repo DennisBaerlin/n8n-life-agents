@@ -77,7 +77,7 @@ try {
         (New-Definer 'x.fn_ok_two_a()'), (New-Revoke 'x.fn_ok_two_a()')
         (New-Definer 'x.fn_ok_two_b()'), "REVOKE EXECUTE ON FUNCTION x.fn_ok_two_b()`n  FROM context_ro, public;`n"
         (New-Definer 'x.fn_ok_invoker()' ''), (New-Definer 'x.fn_ok_comment()' "/* SECURITY DEFINER */ -- SECURITY DEFINER`n")
-        "COMMENT ON FUNCTION x.fn_ok_two_a() IS 'laeuft als SECURITY DEFINER';`n"
+        "COMMENT ON FUNCTION x.fn_ok_two_a() IS 'Alter der Person; laeuft als SECURITY DEFINER';`n"
         (New-Definer "x.fn_ok_default(p text DEFAULT ';')"), "REVOKE ALL PRIVILEGES ON FUNCTION x.fn_ok_default(text) FROM PUBLIC;`n"
         (New-Definer 'x.fn_ok_over(a int)'), (New-Definer 'x.fn_ok_over(a text)'), (New-Revoke 'x.fn_ok_over(int), x.fn_ok_over(text)')
         (New-Definer 'x.pr_ok()' -Kind 'PROCEDURE'), "REVOKE ALL ON PROCEDURE x.pr_ok() FROM PUBLIC;`n"

@@ -81,7 +81,7 @@ if ($files.Count -eq 0) { throw "Keine R__fn_*.sql unter packages/*/db/migration
 #     (1b) der gepinnte search_path endet auf pg_temp, sonst durchsucht PostgreSQL das temporaere Schema der
 #     Sitzung bei Tabellen zuerst (PG-Doku CREATE FUNCTION, "Writing SECURITY DEFINER Functions Safely").
 $rxDefiner = '(?i)\bSECURITY\s+DEFINER\b'
-$rxDynamic = '(?is)\b(?:CREATE|ALTER)\b.*\bSECURITY\s+DEFINER\b'
+$rxDynamic = '(?is)\b(?:CREATE(?:\s+OR\s+REPLACE)?|ALTER)\s+(?:FUNCTION|PROCEDURE|ROUTINE)\b.*\bSECURITY\s+DEFINER\b'
 $rxComment = '--[^\r\n]*|/\*(?>/\*(?<d>)|\*/(?<-d>)|(?!/\*|\*/).)*(?(d)(?!))\*/'   # PostgreSQL schachtelt Block-Kommentare
 $rxQuiet   = [regex]::new($rxComment + '|(?<text>\b[eE]''(?:[^''\\]|\\.|'''')*''|''(?:[^'']|'''')*'')|\$(?<tag>[A-Za-z_]\w*|)\$(?<body>.*?)\$\k<tag>\$', 'Singleline')
 $rxCreate  = [regex]'(?is)\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+([a-z0-9_]+\.[a-z0-9_]+)\s*(\(.*?)(?=\b(?:RETURNS|LANGUAGE|SECURITY|AS)\b)'

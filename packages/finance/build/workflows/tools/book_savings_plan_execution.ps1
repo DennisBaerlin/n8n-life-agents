@@ -12,13 +12,18 @@ function Build-BookSavingsPlanExecution {
     # Ausfuehrung ueber die Vorgaenger-Kette -> Soll-Betrag der rp, deren Vorkommen gebucht wird (nach einer
     # Betragsaenderung mit Stichtag in der Zukunft noch der alte Betrag), Waehrung des Verrechnungskontos.
     $readPlan = Build-Pg 'Read Plan' @(220, 0) `
-        "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'symbol' AS symbol, r->>'security_name' AS security_name, (r->>'plan_amount')::numeric AS plan_amount, r->>'currency' AS currency, r->>'due_date' AS due_date FROM finance.fn_savings_plan_next_execution(`$1::jsonb) AS r;" `
+        "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'code' AS code, r->>'symbol' AS symbol, r->>'security_name' AS security_name, (r->>'plan_amount')::numeric AS plan_amount, r->>'currency' AS currency, r->>'due_date' AS due_date FROM finance.fn_savings_plan_next_execution(`$1::jsonb) AS r;" `
         ([ordered]@{ savings_plan_name = '$(''Start'').item.json.savings_plan_name' })
 
     # Keine offene Ausfuehrung / Plan nicht aktiv / nicht eindeutig -> korrigierbar VOR der Karte (der Owner bestaetigt
     # nie etwas, das die Buchung danach ablehnt).
     $ifOpen = Build-If 'Execution open?' @(330, -160) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
-    $errOpen = Build-ToolError 'No open execution' @(440, 240) "={{ `$('Read Plan').item.json.reason }}"
+    # code: nur occurrence_skipped erlaubt dem Agenten, einen Einzelkauf anzubieten.
+    $errOpen = Build-Set 'No open execution' @(440, 240) @(
+        ,@('ok', 'false', 'boolean')
+        ,@('error', "={{ `$('Read Plan').item.json.reason }}", 'string')
+        ,@('code', "={{ `$('Read Plan').item.json.code || '' }}", 'string')
+    )
 
     # Alles in der Waehrung des Verrechnungskontos (= Depot-Waehrung, fn_create_account erzwingt die Gleichheit); Read Plan liest sie mit.
     $S = "`$('Start').item.json"
@@ -28,7 +33,7 @@ function Build-BookSavingsPlanExecution {
     # Read Plan bleibt neben dem Probelauf: er liefert die Kartenwerte.
     $wg = New-FnWriteGate -Fn 'finance.fn_book_savings_plan_execution' -DryPos @(440, 0) -WritePos @(1760, 0) `
         -WriteName 'Book execution (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'holding_id')::int AS holding_id, (r->>'buy_tx_id')::int AS buy_tx_id, r->>'due_date' AS due_date, (r->>'total_cost')::numeric AS total_cost, (r->>'plan_amount')::numeric AS plan_amount, (r->>'variance')::numeric AS variance, (r->>'settlement_change')::numeric AS settlement_change" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'code' AS code, (r->>'holding_id')::int AS holding_id, (r->>'buy_tx_id')::int AS buy_tx_id, r->>'due_date' AS due_date, (r->>'total_cost')::numeric AS total_cost, (r->>'plan_amount')::numeric AS plan_amount, (r->>'variance')::numeric AS variance, (r->>'settlement_change')::numeric AS settlement_change" `
         -Params ([ordered]@{
             savings_plan_name = '$(''Start'').item.json.savings_plan_name'
             shares            = '$(''Start'').item.json.shares'
@@ -60,8 +65,11 @@ function Build-BookSavingsPlanExecution {
     # Vorkommen aus fn_recurring_due_open.
     $ifWriteOk = Build-If 'Write ok?' @(1980, 0) "={{ `$json.ok }}" 'true' 'equals' 'boolean'
 
-    $errWrite = Build-ToolError 'Execution rejected' @(2200, 240) `
-        "={{ `$('Book execution (atomic)').item.json.reason }}"
+    $errWrite = Build-Set 'Execution rejected' @(2200, 240) @(
+        ,@('ok', 'false', 'boolean')
+        ,@('error', "={{ `$('Book execution (atomic)').item.json.reason }}", 'string')
+        ,@('code', "={{ `$('Book execution (atomic)').item.json.code || '' }}", 'string')
+    )
 
     # Kurs-Einrichtung: die erste Ausfuehrung legt die Position oft erst an -> Kurs sofort holen
     # (Dual-Trigger des Markt-Preis-Crons, Muster book_stock_buy) und den Status in die Antwort. Der Sparplan kennt
@@ -95,7 +103,7 @@ function Build-BookSavingsPlanExecution {
 
     $stickyOk = Build-Sticky 'Execution open? / Write ok? (korrigierbare Ablehnung)' @(2200, -240) `
         'fn-Rückgabe {ok:false, reason}' `
-        'Execution open? (vor der Karte): Plan nicht gefunden/mehrdeutig/nicht aktiv oder kein offenes Vorkommen (bereits gebucht oder noch nicht fällig) -> ToolError, keine Bestätigung. Dry run ok? (vor der Karte): shares<=0/price<=0 oder Depot-Ablehnung -> Dry run rejected, keine Karte. Write ok? (nach der Karte): dieselben Fälle erneut, falls sich seit der Karte etwas geändert hat -> {ok:false, reason}. Abweichung > 5 % wird in der Summary als Warnung angezeigt (kein harter Block).' 220 480
+        'Execution open? (vor der Karte): Plan nicht gefunden/mehrdeutig/nicht aktiv oder kein offenes Vorkommen (bereits gebucht, noch nicht fällig; code occurrence_skipped = beim Abgleich übersprungen, nur dann bietet der Agent einen Einzelkauf an) -> ToolError mit code, keine Bestätigung. Dry run ok? (vor der Karte): shares<=0/price<=0 oder Depot-Ablehnung -> Dry run rejected, keine Karte. Write ok? (nach der Karte): dieselben Fälle erneut, falls sich seit der Karte etwas geändert hat -> {ok:false, reason}. Abweichung > 5 % wird in der Summary als Warnung angezeigt (kein harter Block).' 220 480
 
     $nodes = @($trig, $readPlan, $ifOpen, $errOpen) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled,
                $ifWriteOk, $errWrite, $callPriceRefresh, $priceStatus, $ret, $stickyDry, $stickyFn, $stickyOk)

@@ -28,6 +28,9 @@ BEGIN
         ('Monat zu Quartal',      '2031-01-12', 'month', 1, NULL, '2031-03-01', 3, 'month', NULL, '2031-07-31', '31-01-12=20 31-02-12=20 31-03-12=60 31-06-12=60', '2031-03-12'),
         ('gespeicherter Tag',     '2031-01-12', 'month', 1, 12,   '2031-03-01', 3, 'month', NULL, '2031-07-31', '31-01-12=20 31-02-12=20 31-03-12=60 31-06-12=60', '2031-03-12'),
         ('genauer Tag',           '2031-01-12', 'month', 1, NULL, '2031-03-15', 3, 'month', NULL, '2031-07-31', '31-01-12=20 31-02-12=20 31-03-12=20 31-03-15=60 31-06-15=60', '2031-03-15'),
+        ('genauer Tag, fest 12',  '2031-01-12', 'month', 1, 12,   '2031-03-15', 3, 'month', NULL, '2031-07-31', '31-01-12=20 31-02-12=20 31-03-12=20 31-03-15=60 31-06-15=60', '2031-03-15'),
+        ('genauer Tag statt 31',  '2031-01-31', 'month', 1, NULL, '2031-03-15', 3, 'month', NULL, '2031-07-31', '31-01-31=20 31-02-28=20 31-03-15=60 31-06-15=60', '2031-03-15'),
+        ('genauer Tag statt -1',  '2031-01-31', 'month', 1, -1,   '2031-03-15', 3, 'month', NULL, '2031-07-31', '31-01-31=20 31-02-28=20 31-03-15=60 31-06-15=60', '2031-03-15'),
         ('Tag dazugesagt',        '2031-01-12', 'month', 1, NULL, '2031-03-01', 3, 'month', 20,   '2031-07-31', '31-01-12=20 31-02-12=20 31-03-20=60 31-06-20=60', '2031-03-01'),
         ('schon am Ersten',       '2031-01-01', 'month', 1, NULL, '2031-03-01', 3, 'month', NULL, '2031-07-31', '31-01-01=20 31-02-01=20 31-03-01=60 31-06-01=60', '2031-03-01'),
         ('Monat zu Jahr',         '2031-01-12', 'month', 1, NULL, '2031-03-01', 1, 'year',  NULL, '2032-04-30', '31-01-12=20 31-02-12=20 31-03-12=60 32-03-12=60', '2031-03-12'),
@@ -60,6 +63,22 @@ BEGIN
            OR pg_temp.due((r->>'recurring_payment_id')::int, '2031-04-30') IS DISTINCT FROM '31-01-12=20 31-02-12=20 31-03-12=20 31-04-12=20' THEN
             RAISE EXCEPTION 'FAIL zuruecknehmen (Datum "%"): % | %', v, r, pg_temp.due((r->>'recurring_payment_id')::int, '2031-04-30'); END IF;
     END LOOP;
+
+    -- geplanter Betrag ab einem Tag neben dem Abbuchungstag, dann doch vierteljaehrlich: kein zweiter Termin im Maerz, der Tag bleibt
+    FOREACH v IN ARRAY ARRAY['2031-03-15', ''] LOOP
+        n := n + 1;
+        rp := pg_temp.mk('__t_prk_' || n || '__', a, '2031-01-12', 'month', 1, NULL);
+        r := finance.fn_change_owned_terms(rp, '2031-03-15', -25, NULL, NULL, NULL);
+        r := finance.fn_change_owned_terms((r->>'recurring_payment_id')::int, NULLIF(v, '')::date, -60, 3::smallint, 'month', NULL);
+        IF pg_temp.due((r->>'recurring_payment_id')::int, '2031-07-31') IS DISTINCT FROM '31-01-12=20 31-02-12=20 31-03-12=20 31-04-12=60 31-07-12=60' THEN
+            RAISE EXCEPTION 'FAIL Plan neben dem Tag (Datum "%"): % | %', v, r, pg_temp.due((r->>'recurring_payment_id')::int, '2031-07-31'); END IF;
+    END LOOP;
+
+    -- Tag 30 genannt, fester Tag 12: laesst sich nicht als fester Tag speichern -> Grund statt falscher erster Abbuchung
+    n := n + 1;
+    rp := pg_temp.mk('__t_prk_' || n || '__', a, '2031-01-12', 'month', 1, 12);
+    r := finance.fn_change_owned_recurring(rp, '2031-03-30', -60, 3::smallint, 'month', NULL);
+    IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'reason' IS NULL THEN RAISE EXCEPTION 'FAIL Tag 30 genannt: %', r; END IF;
 
     -- Vertrag endet vor dem bisherigen Tag: keine wirkungslose Aenderung, sondern ein Grund
     n := n + 1;

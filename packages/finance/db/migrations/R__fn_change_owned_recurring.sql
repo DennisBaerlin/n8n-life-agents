@@ -16,9 +16,10 @@
 --     Einzeltag ersetzt feste Monatstage).
 --   Neuer Rhythmus: der Anker beginnt in place wie im Split neu am Stichtag; bei gleichem Rhythmus bleibt er.
 --     Ohne neuen Tag bleibt der bisherige Abbuchungstag, auch wenn er nur in first_payment_date steht: Ein Stichtag am Monatsersten
---     ("ab Maerz") meint den Monat und rueckt auf diesen Tag, ein genannter anderer Tag ist die erste Abbuchung. Tag 31 wird als -1
---     gespeichert, sonst bliebe er nach einem kurzen Monat am 28.; 29 und 30 liegen im Februar am Monatsletzten. Nicht im Split selbst:
---     Dort ist der Stichtag eines Sparplans ohne Kalender seine erste Ausfuehrung.
+--     ("ab Maerz") meint den Monat und rueckt auf diesen Tag, ein genannter anderer Tag ist im Split die erste Abbuchung und der neue
+--     Tag (29/30 statt eines festen Tags gehen nicht: {ok:false}). In place ist er der Beginn der geplanten Aenderung, der Tag bleibt.
+--     Tag 31 wird als -1 gespeichert, sonst bliebe er nach einem kurzen Monat am 28.; beginnt der neue Rhythmus mit Tag 29 oder 30 im
+--     Februar, bleibt er am 28. (Grenze). Nicht im Split selbst: Dort ist der Stichtag eines Sparplans ohne Kalender seine erste Ausfuehrung.
 --   Neuer Abbuchungstag bei gleicher Kadenz: jeder Monat behaelt genau einen Termin (in place fn_recurring_reanchor_day, im Split
 --     fn_recurring_day_shift); effective_from ist der gespeicherte Start der Zeile mit den neuen Bedingungen.
 --   Rueckgabe: {ok:true, recurring_payment_id (Kopf danach), split, previous_id (nur Split), effective_from}
@@ -64,10 +65,7 @@ BEGIN
     ELSIF p_dom IS NULL AND v_head.schedule_unit IN ('month', 'year') AND COALESCE(p_unit, v_head.schedule_unit) IN ('month', 'year')
           AND v_head.schedule_days_of_month IS NULL THEN
         v_day := COALESCE(v_head.schedule_day_of_month, extract(day FROM v_head.first_payment_date)::int);
-        IF v_day = 31 THEN
-            v_day := -1;
-            p_dom := -1;
-        END IF;
+        v_day := CASE v_day WHEN 31 THEN -1 ELSE v_day END;
         IF extract(day FROM p_eff_from) = 1 THEN
             v_month := CASE WHEN v_day < 0 THEN (p_eff_from + interval '1 month')::date + v_day
                             ELSE LEAST(p_eff_from + v_day - 1, (p_eff_from + interval '1 month')::date - 1) END;
@@ -97,8 +95,13 @@ BEGIN
             -- Anderer Rhythmus: Anker wie im Split am Beginn dieses Glieds, wenn er genannt ist, sonst an seinem ersten Termin. Das Raster
             -- des Vorgaengers legte den ersten Termin Monate zu spaet. Nie vor der ersten Zahlung einer frisch angelegten Zeile.
             v_first := GREATEST(v_head.valid_from, v_head.first_payment_date);
+            IF v_day = -1 THEN
+                p_dom := -1;
+            END IF;
             IF v_month >= v_first THEN
                 v_first := v_month;
+            ELSIF v_day IS NOT NULL AND finance.fn_schedule_dom_reason(v_day) IS NULL THEN
+                v_first := finance.fn_schedule_first_occurrence(v_first, 1, 'month', v_day::smallint, NULL);
             ELSIF p_eff_from IS DISTINCT FROM v_head.valid_from THEN
                 v_first := COALESCE((SELECT min(o.d) FROM finance.fn_recurring_link_dates(v_head.id, v_first) o(d)), v_first);
             END IF;
@@ -117,6 +120,19 @@ BEGIN
         WHERE id = v_head.id;
         RETURN jsonb_build_object('ok', true, 'recurring_payment_id', finance.fn_recurring_lineage_head(v_head.id), 'split', false,
                                   'effective_from', (SELECT r.valid_from FROM finance.recurring_payments r WHERE r.id = v_head.id));
+    END IF;
+
+    IF v_day IS NOT NULL THEN
+        IF p_eff_from IS NULL OR v_month IS NOT NULL
+           OR p_eff_from = (CASE WHEN v_day < 0 THEN (date_trunc('month', p_eff_from) + interval '1 month')::date + v_day
+                                 ELSE date_trunc('month', p_eff_from)::date + v_day - 1 END) THEN
+            p_dom := CASE v_day WHEN -1 THEN -1 END;
+        ELSIF v_head.schedule_day_of_month IS NOT NULL OR extract(day FROM p_eff_from) = 31 THEN
+            p_dom := CASE extract(day FROM p_eff_from) WHEN 31 THEN -1 ELSE extract(day FROM p_eff_from) END;
+            IF finance.fn_schedule_dom_reason(p_dom) IS NOT NULL THEN
+                RETURN jsonb_build_object('ok', false, 'reason', finance.fn_schedule_dom_reason(p_dom));
+            END IF;
+        END IF;
     END IF;
 
     v_eff := COALESCE(v_month, p_eff_from, finance.fn_recurring_next_due(v_head.id, v_today));

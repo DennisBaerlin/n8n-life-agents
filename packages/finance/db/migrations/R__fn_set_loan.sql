@@ -94,17 +94,22 @@ BEGIN
     SELECT * INTO v_acc FROM finance.accounts WHERE id = v_loan.loan_account_id;
     v_rp := v_loan.recurring_payment_id;
 
+    -- ohne Restschuld nie wieder aktiv, auch nicht ueber "pausiert" oder mit einer neuen Rate
+    IF v_loan.status <> 'active' AND (v_status = 'active' OR (v_status IS NULL AND v_rp IS NULL AND v_annuity IS NOT NULL))
+       AND COALESCE((SELECT b.balance FROM finance.account_balances b WHERE b.account_id = v_loan.loan_account_id), 0) >= 0 THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'no_debt_left',
+            'reason', 'This loan has no remaining debt, so there is no rate left to pay and it cannot be active again. Nothing was changed. '
+                   || 'If the payoff was recorded by mistake, undo that booking first.');
+    END IF;
+
     IF v_status = 'active' AND v_rp IS NOT NULL AND (v_loan.status <> 'active' OR EXISTS (
            SELECT 1 FROM finance.recurring_payments r WHERE r.id IN (SELECT finance.fn_recurring_lineage(v_rp))
               AND r.status = 'paused' AND (r.valid_to IS NULL OR r.valid_to > v_today))) THEN
-        IF COALESCE((SELECT b.balance FROM finance.account_balances b WHERE b.account_id = v_loan.loan_account_id), 0) >= 0 THEN
-            RETURN jsonb_build_object('ok', false, 'code', 'no_debt_left',
-                'reason', 'This loan has no remaining debt, so there is no rate left to pay and it cannot be active again. Nothing was changed. '
-                       || 'If the payoff was recorded by mistake, undo that booking first.');
-        END IF;
         SELECT NULLIF(v_dom, COALESCE(r.schedule_day_of_month, extract(day FROM r.first_payment_date)::smallint)) INTO v_new_dom
           FROM finance.recurring_payments r WHERE r.id = finance.fn_recurring_current(v_rp, v_today);
-        IF v_eff_from > v_today AND (v_annuity IS NULL OR v_new_dom IS NOT NULL) THEN
+        -- auch dieselbe Rate "ab 1. Maerz" meint den Beginn, nicht eine Aenderung
+        IF v_eff_from > v_today AND (v_annuity IS NULL OR v_new_dom IS NOT NULL OR v_annuity = (
+               SELECT abs(r.amount) FROM finance.recurring_payments r WHERE r.id = finance.fn_recurring_current(v_rp, v_eff_from))) THEN
             RETURN jsonb_build_object('ok', false, 'code', 'resumes_today',
                 'reason', 'Setting the loan active resumes its rate from today, not from ' || v_eff_from || '. Nothing was changed. Ask the user: '
                        || 'resume it now (call again without effective_from), or stay paused and set it active on that day.');
@@ -129,6 +134,9 @@ BEGIN
                 RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'effective date during the pause';
             END IF;
             UPDATE finance.loans SET status = 'active', recurring_payment_id = v_rp WHERE id = v_id;
+            IF v_new_dom IS NOT NULL THEN   -- das neue Glied kann erst im Folgemonat beginnen; es ist selbst keine geplante Aenderung
+                v_resume := v_resume || jsonb_build_object('from', (SELECT r.valid_from FROM finance.recurring_payments r WHERE r.id = v_rp));
+            END IF;
             v_res := finance.fn_set_loan(p - 'status' - CASE WHEN v_new_dom IS NOT NULL THEN 'schedule_day_of_month' ELSE '' END);
             IF (v_res->>'no_change')::boolean THEN   -- sonst aendert sich nichts, er laeuft nur wieder
                 SELECT jsonb_build_object('ok', true, 'loan_id', v_id, 'recurring_payment_id', v_rp,
@@ -141,8 +149,13 @@ BEGIN
         EXCEPTION WHEN SQLSTATE 'FN001' THEN
             RETURN v_res;
         END;
-        v_resume := finance.fn_resumed_chain_fold(v_resume, v_res, false);
-        RETURN v_res || jsonb_strip_nulls(jsonb_build_object('next_due', v_resume->'first_due', 'next_due_amount', v_resume->'first_due_amount'))
+        IF v_new_dom IS NOT NULL THEN
+            v_res := v_res - 'previous_planned';
+        END IF;
+        v_resume   := finance.fn_resumed_chain_fold(v_resume, v_res, false);
+        v_eff_from := (v_resume->>'first_due')::date;
+        RETURN v_res || jsonb_strip_nulls(jsonb_build_object('next_due', v_eff_from, 'next_due_amount',   -- wie gebucht: die letzte Rate kann kleiner sein
+                            abs(finance.fn_recurring_occurrence_amount(finance.fn_recurring_current((v_res->>'recurring_payment_id')::int, v_eff_from), v_eff_from))))
             || (v_resume - 'first_due' - 'first_due_amount') || jsonb_build_object('effective', v_dates->'resolved');
     END IF;
 

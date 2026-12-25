@@ -98,6 +98,7 @@ BEGIN
         jsonb_build_array('during_pause',    jsonb_build_object('schedule_day_of_month', 15, 'effective_from', pg_temp.m(-1))),
         jsonb_build_array('resumes_today',   jsonb_build_object('effective_from', pg_temp.m(2))),
         jsonb_build_array('resumes_today',   jsonb_build_object('schedule_day_of_month', 15, 'effective_from', pg_temp.m(2))),
+        jsonb_build_array('resumes_today',   jsonb_build_object('monthly_annuity', 500, 'effective_from', pg_temp.m(2))),   -- dieselbe Rate
         jsonb_build_array(NULL,              jsonb_build_object('monthly_annuity', 5)))) LOOP
         n := n + 1;
         i := pg_temp.mk('__t_slr_r5_' || n || '__', a, 1);
@@ -118,6 +119,17 @@ BEGIN
     r := pg_temp.go(i);
     IF r->>'code' IS DISTINCT FROM 'no_debt_left' OR pg_temp.open(i, t, pg_temp.m(4)) <> '{}' THEN RAISE EXCEPTION 'FAIL R6 ueber pausiert: %', r; END IF;
 
+    --    ... auch nicht ein Kredit ohne Raten-Kette, der mit einer Rate aktiv wuerde
+    i := (finance.fn_create_loan(jsonb_build_object('name', '__t_slr_r6b__', 'lender', 'Familie', 'original_amount', 1000, 'disbursement_date', pg_temp.m(-6),
+        'interest_rate', 0, 'status', 'paused', 'debit_account_id', a))->>'loan_id')::int;
+    r := finance.fn_settle_loan(jsonb_build_object('loan_name', '__t_slr_r6b__', 'debit_account_id', a, 'settlement_date', t::text));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT recurring_payment_id FROM finance.loans WHERE id = i) IS NOT NULL THEN
+        RAISE EXCEPTION 'FAIL R6b Setup: %', r; END IF;
+    FOREACH c IN ARRAY ARRAY['{}'::jsonb, '{"status":"active"}'::jsonb] LOOP
+        r := finance.fn_set_loan(jsonb_build_object('loan_id', i, 'monthly_annuity', 100, 'effective_from', pg_temp.m(2)) || c);
+        IF r->>'code' IS DISTINCT FROM 'no_debt_left' THEN RAISE EXCEPTION 'FAIL R6b ohne Kette %: %', c, r; END IF;
+    END LOOP;
+
     -- R7 laeuft schon: "aktiv" allein aendert nichts, mit neuer Rate ist es kein Fortsetzen
     i := pg_temp.mk('__t_slr_r7__', a, 1);
     PERFORM pg_temp.go(i);
@@ -133,6 +145,27 @@ BEGIN
     r := pg_temp.go(i);
     IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->>'later_planned' IS NULL OR (r->>'next_due_amount')::numeric IS DISTINCT FROM 500 THEN
         RAISE EXCEPTION 'FAIL R8 geplante Rate bleibt: %', r; END IF;
+
+    -- R9 der Monat hatte seine Rate schon vor der Pause, neuer Tag spaeter: naechste Rate erst im Folgemonat, keine erfundene Planung
+    FOREACH c IN ARRAY ARRAY['{}'::jsonb, '{"monthly_annuity":600}'::jsonb] LOOP
+        n := n + 1;
+        i := pg_temp.mk('__t_slr_r9_' || n || '__', a, 1);
+        UPDATE finance.recurring_payments SET paused_since = GREATEST(pg_temp.m(0) + 1, LEAST(t, pg_temp.m(0) + 9)) WHERE id IN (SELECT pg_temp.chain(i));
+        INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date)
+            SELECT l.recurring_payment_id, pg_temp.m(k) FROM finance.loans l, generate_series(-2, 0) k WHERE l.id = i;
+        r := pg_temp.go(i, '{"schedule_day_of_month":28}' || c);
+        IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'next_due')::date IS DISTINCT FROM pg_temp.m(1) + 27 OR r ? 'later_planned' OR r ? 'previous_planned'
+           OR EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(r->'card_lines', '[]')) l WHERE l->>'value' LIKE '%planned%')
+           OR (r->>'next_due_amount')::numeric IS DISTINCT FROM COALESCE((c->>'monthly_annuity')::numeric, 500) THEN
+            RAISE EXCEPTION 'FAIL R9 Monat schon bezahlt, %: %', c, r; END IF;
+    END LOOP;
+
+    -- R10 kleine Restschuld: genannt wird die Schlussrate, die auch gebucht wird
+    i := (finance.fn_create_loan(jsonb_build_object('name', '__t_slr_r10__', 'lender', 'Buchenbank', 'original_amount', 300, 'disbursement_date', pg_temp.m(-1),
+        'interest_rate', 0, 'monthly_annuity', 500, 'schedule_day_of_month', 1, 'first_payment_date', pg_temp.m(1), 'debit_account_id', a))->>'loan_id')::int;
+    PERFORM finance.fn_set_loan(jsonb_build_object('loan_id', i, 'status', 'paused'));
+    r := pg_temp.go(i);
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'next_due_amount')::numeric IS DISTINCT FROM 300 THEN RAISE EXCEPTION 'FAIL R10 Schlussrate: %', r; END IF;
     RAISE NOTICE 'PASS set_loan resume';
 END $$;
 ROLLBACK;

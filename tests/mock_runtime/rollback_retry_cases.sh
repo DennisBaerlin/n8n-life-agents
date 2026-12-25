@@ -130,7 +130,7 @@ pg_su_psql() {
       done < <(grep -oE 'DATABASE "[^"]+" RENAME TO "[^"]+"' <<<"$a" | sed 's/DATABASE "\(.*\)" RENAME TO "\(.*\)"/\1 \2/')
       command mv "$RW/dbs" "$RW/dbs.alt" && command mv "$RW/dbs.neu" "$RW/dbs"; command rm -rf "$RW/dbs.alt" ;;
     *'SELECT oid FROM pg_database'*) n="${a##*datname = \'}"; cat "$RW/dbs/${n%%\'*}/oid" 2>/dev/null || true ;;
-    *aclexplode*) [ "${RW_PG:-}" != rechte ] || return 2; case "$(cat "$RW/dbs/$db/inhalt")" in unvollstaendig*|leer) echo 0 ;; *) echo 2 ;; esac ;;
+    *aclexplode*) [ "${RW_PG:-}" != rechte ] || return 2; case "$(cat "$RW/dbs/${db}/inhalt")" in unvollstaendig*|leer) echo 0 ;; *) echo 2 ;; esac ;;
     *pg_database_size*) echo 100 ;;
     *'SELECT 1 FROM pg_database'*) [ ! -d "$RW/dbs/n8n" ] || echo 1 ;;
   esac

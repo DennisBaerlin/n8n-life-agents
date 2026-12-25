@@ -43,6 +43,12 @@ BEGIN
   UPDATE agent.handoff_tasks SET status = 'cancelled', closed_at = now(), close_reason = 'dropped' WHERE id = v_t;
   r := finance.fn_entry_effects('finance');
   IF (r->>'accounts')::int IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL [3 erledigt]: %', r; END IF;
+
+  -- 4) nur im Entwurf neben gueltigem Plan vereinbart: steht nicht auf der Liste, zaehlt also nicht in ihrer Folge-Zeile
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, payload, text, status)
+  VALUES ('finance', 'finance', 'erika', 'wealth_building', 'savings_plan', '{"account":"__ee_fund__"}', 'Sparplan im Entwurf', 'planned');
+  r := finance.fn_entry_effects('finance');
+  IF (r->>'accounts')::int IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL [4 planned]: %', r; END IF;
   RAISE NOTICE 'PASS [entry_effects]';
 END $$;
 

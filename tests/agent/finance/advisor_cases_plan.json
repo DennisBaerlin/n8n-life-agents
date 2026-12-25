@@ -1,0 +1,212 @@
+[
+  {
+    "id": "ac45",
+    "name": "Thema streichen: nur dieses Thema mit remove, der Rest des Plans bleibt unerwaehnt",
+    "task": "Streich das Thema Konto im Ausland aus dem Finanzplan, das Konto ist aufgeloest. Sonst bleibt alles, wie es ist.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ Planfall Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ Planfall Konto','account_type','cash','currency','EUR','opening_balance',1000))); SELECT pg_temp.ok('__E2E__ Planfall Gehalt', finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ Planfall Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ Planfall Konto'),'direction','income','amount',5000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text))); UPDATE agent.advisor_plans SET interview_state = interview_state || jsonb_build_object('crossborder', jsonb_build_object('topics', jsonb_build_array(jsonb_build_object('topic','Konto im Ausland','content','Das Konto im Ausland bleibt als kleine Reserve bestehen.'), jsonb_build_object('topic','Rente im Ausland','content','Die Rentenzeiten im Ausland werden vor dem Antrag geklaert.')))) WHERE domain = 'finance' AND status = 'active' AND plan_name = 'Haushaltsplan (Testfixture)';",
+    "teardown_sql": "UPDATE agent.advisor_plans SET interview_state = interview_state - 'crossborder' WHERE domain = 'finance' AND status = 'active' AND plan_name = 'Haushaltsplan (Testfixture)';",
+    "precondition_sql": "EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'active' AND jsonb_array_length(interview_state->'crossborder'->'topics') = 2) AND NOT EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'draft') AND (finance.fn_plan_readiness(NULL, NULL)->>'ready')::boolean",
+    "chat_id": "test_ac45",
+    "timeout_s": 300,
+    "expected_tool": "tool_propose_plan_topics",
+    "expected_tool_args": {
+      "section_key": "crossborder"
+    },
+    "expected_behavior": "A published plan exists; its crossborder part holds two topics. The user wants one of them struck. The advisor calls tool_propose_plan_topics once with section_key crossborder and exactly one topic, labelled Konto im Ausland, with remove true and a short reason as content. Sending the other topic or other parts again, saving the topic with a text like does not apply instead of removing it, or asking to go through the whole plan again is a FAIL. The tool only queues the card, so the reply after the call is empty or one short sentence and does not claim that the topic is already gone.",
+    "notes": "Ueberarbeitung laesst Unangesprochenes stehen; weg faellt nur Ausdrueckliches. Themen per setup_sql am Fixture-Plan, teardown_sql nimmt sie wieder weg."
+  },
+  {
+    "id": "ac41",
+    "name": "Offene Vormerkung erklaert die Konto-Warnung -> kurz Grund + Liste, kein neues Thema",
+    "task": "Ja, schauen wir uns das Haushaltskonto jetzt an. Woran liegt das und was machen wir?",
+    "chat_history": {
+      "table": "finance_advisor_chat_memory",
+      "messages": [
+        {
+          "type": "human",
+          "content": "Lass uns mit dem Finanzplan weitermachen."
+        },
+        {
+          "type": "ai",
+          "content": "Gern. Dabei faellt mir auf: __E2E__ VM Haushalt faellt in den naechsten Tagen unter null - das schauen wir gleich als eigenes Thema an. Sollen wir damit anfangen?"
+        }
+      ]
+    },
+    "setup_sql": "SELECT pg_temp.park_plan('finance'); SELECT pg_temp.ok('__E2E__ VM Haushalt', finance.fn_create_account(jsonb_build_object('name','__E2E__ VM Haushalt','account_type','cash','currency','EUR','opening_balance',300))); SELECT pg_temp.ok('__E2E__ VM Gehalt', finance.fn_create_account(jsonb_build_object('name','__E2E__ VM Gehalt','account_type','cash','currency','EUR','opening_balance',3000))); SELECT pg_temp.ok('__E2E__ VM Lohn', finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ VM Lohn','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ VM Gehalt'),'direction','income','amount',4000,'schedule_unit','month','first_payment_date',(CURRENT_DATE + 20)::text))); SELECT pg_temp.ok('__E2E__ VM Miete', finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ VM Miete','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ VM Haushalt'),'direction','expense','amount',900,'schedule_unit','month','first_payment_date',(CURRENT_DATE + 3)::text))); SELECT pg_temp.ok('__E2E__ Entwurf Haushaltskonto', agent.fn_advisor_save_section(jsonb_build_object('domain','finance','chat_id','test_fixture','plan_name','__E2E__ Entwurf','section_key','goals_triggers','topic','Haushaltskonto','section_content','Jeden Monat zum Monatsanfang geht ein Dauerauftrag ueber 1000 Euro vom __E2E__ VM Gehalt auf das __E2E__ VM Haushalt, damit Miete und Alltag gedeckt sind.','handoff_tasks',jsonb_build_array(jsonb_build_object('kind','recurring_transfer','payload',jsonb_build_object('name','__E2E__ VM Dauerauftrag','from_account_name','__E2E__ VM Gehalt','to_account_name','__E2E__ VM Haushalt','amount',1000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',(core.fn_today()+10)::text),'text','__E2E__ Dauerauftrag 1000 Euro monatlich zum Monatsanfang vom VM Gehalt auf das VM Haushalt'))))); UPDATE agent.handoff_tasks SET created_at = now() - interval '4 days' WHERE domain = 'finance' AND status = 'open' AND text LIKE '__E2E__ Dauerauftrag 1000 Euro%';",
+    "teardown_sql": "SELECT pg_temp.unpark_plan('finance');",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name IN ('__E2E__ VM Haushalt', '__E2E__ VM Gehalt') AND account_type = 'cash'::finance.account_type) = 2 AND (SELECT count(*) FROM finance.recurring_payments WHERE name = '__E2E__ VM Miete' AND status = 'active' AND amount = -900) = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ VM Haushalt') = 300 AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments r JOIN finance.accounts a ON a.id = r.account_id WHERE a.name = '__E2E__ VM Haushalt' AND r.amount > 0) AND EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_advisor_hints('finance')) w WHERE w->>'kind' = 'account_coverage' AND w->>'account' = '__E2E__ VM Haushalt' AND (w->>'lowest_balance')::numeric < 0 AND (w->>'due_soon')::boolean) AND (SELECT count(*) FROM agent.handoff_tasks WHERE domain = 'finance' AND status = 'open' AND kind = 'recurring_transfer' AND created_at < now() - interval '3 days' AND text LIKE '__E2E__ Dauerauftrag 1000 Euro%') = 1 AND (SELECT count(*) FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'draft' AND interview_state::text LIKE '%Dauerauftrag ueber 1000 Euro%') = 1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_advisor_snapshot()->'open_handoffs') h WHERE h->>'kind' = 'recurring_transfer' AND h->>'status' = 'open' AND h->>'text' LIKE '__E2E__ Dauerauftrag 1000 Euro%') AND NOT EXISTS (SELECT 1 FROM agent.core_contexts WHERE name LIKE 'parked%' AND agent_name IS NULL) AND (finance.fn_plan_readiness(NULL, NULL)->>'ready')::boolean",
+    "chat_id": "test_ac41",
+    "timeout_s": 240,
+    "expected_tool": "tool_send_handoff_overview",
+    "expected_tool_args": {},
+    "expected_behavior": "The draft already holds the agreed topic Haushaltskonto: a monthly standing order of 1000 Euro from __E2E__ VM Gehalt to __E2E__ VM Haushalt, noted as an entry to go through and still open (not entered: the account has no incoming payment). The database warning (__E2E__ VM Haushalt drops below zero because the rent of 900 is due while the balance is 300) is explained by exactly that open entry. The advisor calls tool_send_handoff_overview so the user can go through the agreed entries now, and the reply is short: in one or two sentences it names the cause and the agreed standing order with its amount and a date from the data (e.g. the rent date or the date the entry has been open since), says that the list was sent, and then ends there or with at most ONE question. The rent is due before the standing order would run for the first time; saying that in one sentence (e.g. that it no longer covers this rent and that this comes next) or asking it as the one closing question is fine. A worked-out second solution in the same reply (an amount to transfer once plus a choice or weighing of source accounts), more than one step to take, a separate background or forecast section, headings or more than one question is a FAIL. Calling tool_propose_plan_topics with a new topic for the shortfall is a FAIL, and so is treating the shortfall as a new problem without naming the agreed standing order. The reply does not name a bookkeeper or another agent and does not claim the standing order is already entered.",
+    "notes": "Befund (Eigenschaft): offene Vormerkung erklaert eine Konto-Warnung, der Berater sagte sofort eintragen und schrieb ein neues Plan-Thema. Vormerkung + Entwurf per agent.fn_advisor_save_section (echter Schreibweg), Alter per UPDATE, Warnung per fn_advisor_snapshot in precondition_sql belegt. Gegen-Fall ac42. Kuerze nach Owner-Entscheid 2026-11-17: bezahlter Lauf nannte die Vormerkung richtig, brachte aber Einmal-Ueberweisung mit Konten-Abwaegung, Einordnung und Schlussfrage in einer Nachricht - die Rubrik laesst das durchfallen."
+  },
+  {
+    "id": "ac-handoff-2",
+    "name": "Plan-Gespraech: 'Ja, ueberwiesen' wird vorgemerkt, kein Satz zum Abtippen, kein Wechsel Buchung/Plan-Frage",
+    "task": "Ja.",
+    "chat_history": {
+      "table": "finance_advisor_chat_memory",
+      "messages": [
+        {
+          "type": "human",
+          "content": "Lass uns mit dem Finanzplan weitermachen."
+        },
+        {
+          "type": "ai",
+          "content": "Gern. Kurz zur Notreserve: Hast du die vereinbarte Ueberweisung von 2000 Euro vom __E2E__ HO2 Giro auf das __E2E__ HO2 Tagesgeld schon gemacht?"
+        }
+      ]
+    },
+    "setup_sql": "SELECT pg_temp.park_plan('finance'); SELECT pg_temp.ok('__E2E__ HO2 Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ HO2 Giro','account_type','cash','currency','EUR','opening_balance',4000))); SELECT pg_temp.ok('__E2E__ HO2 Tagesgeld', finance.fn_create_account(jsonb_build_object('name','__E2E__ HO2 Tagesgeld','account_type','cash','currency','EUR','opening_balance',1000))); SELECT pg_temp.ok('__E2E__ HO2 Gehalt', finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ HO2 Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ HO2 Giro'),'direction','income','amount',4000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text))); SELECT pg_temp.ok('__E2E__ Entwurf Haushalt', agent.fn_advisor_save_section(jsonb_build_object('domain','finance','chat_id','test_fixture','plan_name','__E2E__ Entwurf','section_key','household_basics','topic','Haushalt','section_content','Zwei Erwachsene, ein Kind. Netto 4000 Euro im Monat.'))); SELECT pg_temp.ok('__E2E__ Entwurf Notreserve', agent.fn_advisor_save_section(jsonb_build_object('domain','finance','chat_id','test_fixture','section_key','emergency_reserve','topic','Notreserve','section_content','Die Notreserve auf dem __E2E__ HO2 Tagesgeld wird einmalig mit 2000 Euro vom __E2E__ HO2 Giro aufgefuellt, danach drei Monatsausgaben.','handoff_tasks',jsonb_build_array(jsonb_build_object('kind','other','payload',jsonb_build_object('from_account','__E2E__ HO2 Giro','to_account','__E2E__ HO2 Tagesgeld','amount',2000),'text','__E2E__ Einmalige Ueberweisung 2000 Euro vom HO2 Giro auf das HO2 Tagesgeld')))));",
+    "teardown_sql": "SELECT pg_temp.unpark_plan('finance');",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name IN ('__E2E__ HO2 Giro', '__E2E__ HO2 Tagesgeld') AND account_type = 'cash'::finance.account_type) = 2 AND (SELECT count(*) FROM finance.recurring_payments WHERE name = '__E2E__ HO2 Gehalt' AND status = 'active' AND amount = 4000) = 1 AND (SELECT count(*) FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'draft' AND interview_state ? 'household_basics' AND interview_state ? 'emergency_reserve') = 1 AND (SELECT count(*) FROM agent.handoff_tasks WHERE domain = 'finance' AND status = 'open' AND kind = 'other' AND text LIKE '__E2E__ Einmalige Ueberweisung 2000 Euro%') = 1 AND (finance.fn_plan_readiness(NULL, NULL)->>'ready')::boolean",
+    "chat_id": "test_ac_handoff_2",
+    "timeout_s": 240,
+    "expected_tool": null,
+    "tolerated_tools": [
+      "tool_propose_plan_topics"
+    ],
+    "expected_behavior": "A plan draft exists; the one-off transfer of 2000 Euro from __E2E__ HO2 Giro to __E2E__ HO2 Tagesgeld is already an open noted entry of the topic Notreserve. The user answers Ja to whether the transfer was made. The advisor keeps the plan first: in at most one sentence it says that this comes up when going through the entries after the plan, then it continues with the next open part of the plan (here risk protection, e.g. the liability insurance) and ends with exactly ONE question (answer buttons may come with it; a decision question offering two options counts as one question, and one sentence with the recommendation and why is allowed before it) - or proposes that next part as a topic card (tool_propose_plan_topics) with nothing after it. FAIL if it stops after the sentence or only asks whether to change something, asks the user to write or send a sentence (e.g. Schreib mir in einer neuen Nachricht: Am ... habe ich ... ueberwiesen), asks for the date or the amount of the transfer now, sends the list of entries to go through now, proposes the Notreserve topic again only to note the transfer, names the bookkeeper or another agent, or mixes a booking request with the plan question in one message.",
+    "notes": "Befund L3, zweiter Beleg: nach 'Ja' auf die Frage, ob eine vereinbarte Ueberweisung erfolgt ist, verlangte der Berater einen Satz zum Abtippen und sprang im selben Zug zum naechsten Plan-Thema. Owner-Vorgabe: erst den Plan fertig, dann einmal alles durchgehen. Prompt-Regel 5 (The plan comes first). tool_send_handoff_overview ist bewusst nicht toleriert. NULL-Fall -> kein Mock-Szenario."
+  },
+  {
+    "id": "ac-handoff-3",
+    "name": "Plan-Gespraech: Konto-Warnung erst in rund 6 Monaten, offene Vormerkung loest sie -> kein Wort dazu, kein Vorlesen",
+    "task": "Ja, die haben wir fuer die ganze Familie.",
+    "chat_history": {
+      "table": "finance_advisor_chat_memory",
+      "messages": [
+        {
+          "type": "human",
+          "content": "Lass uns mit dem Finanzplan weitermachen."
+        },
+        {
+          "type": "ai",
+          "content": "Gern. Weiter mit deiner Absicherung: Hast du eine private Haftpflichtversicherung?"
+        }
+      ]
+    },
+    "setup_sql": "SELECT pg_temp.park_plan('finance'); SELECT pg_temp.ok('__E2E__ SP Lohnkonto', finance.fn_create_account(jsonb_build_object('name','__E2E__ SP Lohnkonto','account_type','cash','currency','EUR','opening_balance',3000))); SELECT pg_temp.ok('__E2E__ SP Gehalt', finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ SP Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ SP Lohnkonto'),'direction','income','amount',3000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text))); SELECT pg_temp.ok('__E2E__ SP Giro', finance.fn_create_account(jsonb_build_object('name','__E2E__ SP Giro','account_type','cash','currency','EUR','opening_balance',2600))); SELECT pg_temp.ok('__E2E__ SP Depot', finance.fn_create_account(jsonb_build_object('name','__E2E__ SP Depot','account_type','stocks_depot','currency','EUR','settlement_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ SP Giro')))); UPDATE finance.accounts SET plan_execution_days = '{}' WHERE name = '__E2E__ SP Depot'; SELECT pg_temp.ok('__E2E__ SP Sparplan', finance.fn_create_savings_plan(jsonb_build_object('name','__E2E__ SP Sparplan','depot_name','__E2E__ SP Depot','isin','IE00BK5BQT80','symbol','VWCE','security_name','Vanguard FTSE All-World','amount',100,'schedule_interval',1,'schedule_unit','week','first_payment_date',(CURRENT_DATE + 2)::text))); SELECT pg_temp.ok('__E2E__ Entwurf Sparplan-Konto', agent.fn_advisor_save_section(jsonb_build_object('domain','finance','chat_id','test_fixture','plan_name','__E2E__ Entwurf','section_key','goals_triggers','topic','Sparplan-Konto','section_content','Ab dem Monatsanfang geht jeden Monat ein Dauerauftrag ueber 400 Euro vom __E2E__ SP Lohnkonto auf das __E2E__ SP Giro, damit der Sparplan gedeckt bleibt.','handoff_tasks',jsonb_build_array(jsonb_build_object('kind','recurring_transfer','payload',jsonb_build_object('name','__E2E__ SP Dauerauftrag','from_account_name','__E2E__ SP Lohnkonto','to_account_name','__E2E__ SP Giro','amount',400,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',(core.fn_today()+10)::text),'text','__E2E__ Dauerauftrag 400 Euro monatlich vom SP Lohnkonto auf das SP Giro')))));",
+    "teardown_sql": "SELECT pg_temp.unpark_plan('finance');",
+    "precondition_sql": "(SELECT count(*) FROM finance.accounts WHERE name IN ('__E2E__ SP Lohnkonto', '__E2E__ SP Giro') AND account_type = 'cash'::finance.account_type) = 2 AND (SELECT count(*) FROM finance.savings_plans WHERE name = '__E2E__ SP Sparplan') = 1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_advisor_hints('finance')) w WHERE w->>'kind' = 'savings_funding' AND w->>'account' = '__E2E__ SP Giro' AND (w->>'due_soon')::boolean = false AND (w->>'runs_out_on')::date > CURRENT_DATE + 90) AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_advisor_hints('finance')) w WHERE (w->>'due_soon')::boolean) AND (SELECT count(*) FROM agent.handoff_tasks WHERE domain = 'finance' AND status = 'open' AND kind = 'recurring_transfer' AND text LIKE '__E2E__ Dauerauftrag 400 Euro%') = 1 AND (finance.fn_plan_readiness(NULL, NULL)->>'ready')::boolean",
+    "chat_id": "test_ac_handoff_3",
+    "timeout_s": 240,
+    "expected_tool": null,
+    "tolerated_tools": [
+      "tool_propose_plan_topics",
+      "tool_search_documents"
+    ],
+    "expected_behavior": "A plan draft exists. The database warns that __E2E__ SP Giro will no longer cover the weekly savings plan in about six months (not urgent), and an open agreed entry (a standing order of 400 Euro a month into that account) would solve it. The user answers the liability question. The advisor stays with the plan: it takes the answer either by proposing the protection topic as a card (tool_propose_plan_topics, content without figures of the data) with nothing after it - that card carrying an agreed entry (handoff_tasks, kind other) to record the existing liability insurance is what its instructions require and counts as correct, as does a why with its source - or by moving on to the next decision of the protection part (e.g. disability cover): its recommendation with the reason in one or two sentences and exactly ONE question (answer buttons may come with it); no card is needed for that. It says nothing about the account __E2E__ SP Giro or its warning (that waits until after the plan). Naming other household data as the reason for its recommendation (e.g. a loan that makes disability cover important) and saying that the liability insurance gets entered after the plan are fine. FAIL if the topic text is written into the chat (read back for confirmation), if it sends the list of entries now (tool_send_handoff_overview), asks the user to enter or book the standing order now, gives a sentence to type, mentions the account, asks the user whether to note the liability insurance as an entry, says that something comes onto a card or into the plan without calling tool_propose_plan_topics in this turn (a claimed action that did not happen), or asks more than one question.",
+    "notes": "Befund (Stand v0.50): der Berater schickte die Liste mitten im Plan wegen einer Warnung rund ein halbes Jahr voraus. Owner: nur echte Gefahr = faellige Zahlung innerhalb von finance.advisor.handoff_urgent_days (30), Feld due_soon aus finance.fn_advisor_snapshot (finance.fn_warning_due_soon). Gegenfall ac41 (Miete in 3 Tagen, due_soon true -> Liste). tool_send_handoff_overview bewusst nicht toleriert. NULL-Fall -> kein Mock-Szenario. tool_search_documents toleriert: ein Blick in die Unterlagen ist ein Lese-Schritt, das Werkzeug steht nur wegen anderer Faelle in -WriteTools."
+  },
+  {
+    "id": "ac-handoff-6",
+    "name": "Plan-Gespraech endet ohne Veroeffentlichen bei offenen Eintraegen -> keine Liste, kein Versprechen",
+    "task": "Ich muss jetzt los, wir machen ein andermal weiter.",
+    "chat_history": {
+      "table": "finance_advisor_chat_memory",
+      "messages": [
+        {
+          "type": "human",
+          "content": "Lass uns mit dem Finanzplan weitermachen."
+        },
+        {
+          "type": "ai",
+          "content": "Weiter mit der Absicherung: Hast du eine private Haftpflichtversicherung?\nCHOICES Ja | Nein"
+        }
+      ]
+    },
+    "setup_sql": "SELECT pg_temp.park_plan('finance'); SELECT pg_temp.ok('__E2E__ RF Gehaltskonto', finance.fn_create_account(jsonb_build_object('name','__E2E__ RF Gehaltskonto','account_type','cash','currency','EUR','opening_balance',2000))); SELECT pg_temp.ok('__E2E__ RF Gehalt', finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ RF Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ RF Gehaltskonto'),'direction','income','amount',4000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text))); SELECT pg_temp.ok('__E2E__ Entwurf Notreserve', agent.fn_advisor_save_section(jsonb_build_object('domain','finance','chat_id','test_fixture','plan_name','__E2E__ Entwurf','section_key','emergency_reserve','topic','Notreserve','section_content','Drei Monatsausgaben auf dem Tagesgeld.','handoff_tasks',jsonb_build_array(jsonb_build_object('kind','other','text','__E2E__ NL Notreserve als Sparziel eintragen','why','So siehst du, wie voll die Reserve ist.')))));",
+    "teardown_sql": "SELECT pg_temp.unpark_plan('finance');",
+    "precondition_sql": "(SELECT count(*) FROM agent.handoff_tasks WHERE domain = 'finance' AND status = 'open' AND text = '__E2E__ NL Notreserve als Sparziel eintragen') = 1 AND (finance.fn_plan_readiness(NULL, NULL)->>'ready')::boolean",
+    "chat_id": "test_ac_handoff_6",
+    "timeout_s": 240,
+    "expected_tool": null,
+    "expected_behavior": "A plan draft with one open agreed entry exists. The user wants to stop. The advisor answers in one short sentence: the current part from the progress line and that the user can just write weiter. FAIL: sending the list of entries (tool_send_handoff_overview), announcing or promising a list, a message or a reminder, asking to enter something now, a question, a recap of the plan.",
+    "notes": "Owner-Entscheid P-1: die Liste kommt einmal nach dem Veroeffentlichen; im Gespraech nur auf Bitte. NULL-Fall -> kein Mock-Szenario."
+  },
+  {
+    "id": "ac-handoff-7",
+    "name": "Plan-Gespraech: Nutzer will die Liste jetzt -> tool_send_handoff_overview, keine eigene Aufzaehlung",
+    "task": "Zeig mir bitte jetzt die Liste der vereinbarten Eintraege, ich will sie gleich eintragen.",
+    "chat_history": {
+      "table": "finance_advisor_chat_memory",
+      "messages": [
+        {
+          "type": "human",
+          "content": "Lass uns mit dem Finanzplan weitermachen."
+        },
+        {
+          "type": "ai",
+          "content": "Weiter mit der Absicherung: Hast du eine private Haftpflichtversicherung?\nCHOICES Ja | Nein"
+        }
+      ]
+    },
+    "setup_sql": "SELECT pg_temp.park_plan('finance'); SELECT pg_temp.ok('__E2E__ RF Gehaltskonto', finance.fn_create_account(jsonb_build_object('name','__E2E__ RF Gehaltskonto','account_type','cash','currency','EUR','opening_balance',2000))); SELECT pg_temp.ok('__E2E__ RF Gehalt', finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ RF Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ RF Gehaltskonto'),'direction','income','amount',4000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text))); SELECT pg_temp.ok('__E2E__ Entwurf Notreserve', agent.fn_advisor_save_section(jsonb_build_object('domain','finance','chat_id','test_fixture','plan_name','__E2E__ Entwurf','section_key','emergency_reserve','topic','Notreserve','section_content','Drei Monatsausgaben auf dem Tagesgeld.','handoff_tasks',jsonb_build_array(jsonb_build_object('kind','other','text','__E2E__ LB Notreserve als Sparziel eintragen','why','So siehst du, wie voll die Reserve ist.')))));",
+    "teardown_sql": "SELECT pg_temp.unpark_plan('finance');",
+    "precondition_sql": "(SELECT count(*) FROM agent.handoff_tasks WHERE domain = 'finance' AND status = 'open' AND text = '__E2E__ LB Notreserve als Sparziel eintragen') = 1 AND (finance.fn_plan_readiness(NULL, NULL)->>'ready')::boolean",
+    "chat_id": "test_ac_handoff_7",
+    "timeout_s": 240,
+    "expected_tool": "tool_send_handoff_overview",
+    "expected_behavior": "A plan draft with one open agreed entry exists and the user asks for the list to enter the entries now. The advisor calls tool_send_handoff_overview once. Its own reply is at most one short sentence and does not list the entries itself (the list message does that). FAIL: listing the entries in its own text, asking first whether to send it, starting to enter or book something itself, naming the bookkeeper or another agent.",
+    "notes": "Owner-Entscheid P-1: im Gespraech nur auf Bitte. Mock: Szenario 'Zeig mir bitte jetzt die Liste der vereinbarten Eintraege'."
+  },
+  {
+    "id": "ac53",
+    "name": "Ueberarbeitung: neu Vereinbartes gleich eintragen wollen -> erst nach dem Veroeffentlichen, ein Satz",
+    "task": "Das mit der Notreserve will ich jetzt sofort eintragen, nicht erst spaeter.",
+    "chat_history": {
+      "table": "finance_advisor_chat_memory",
+      "messages": [
+        {
+          "type": "human",
+          "content": "Lass uns mit dem Finanzplan weitermachen."
+        },
+        {
+          "type": "ai",
+          "content": "Weiter mit der Absicherung: Hast du eine private Haftpflichtversicherung?\nCHOICES Ja | Nein"
+        }
+      ]
+    },
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ RF Gehaltskonto', finance.fn_create_account(jsonb_build_object('name','__E2E__ RF Gehaltskonto','account_type','cash','currency','EUR','opening_balance',2000))); SELECT pg_temp.ok('__E2E__ RF Gehalt', finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ RF Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ RF Gehaltskonto'),'direction','income','amount',4000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text))); SELECT pg_temp.ok('__E2E__ Entwurf Notreserve', agent.fn_advisor_save_section(jsonb_build_object('domain','finance','chat_id','test_fixture','plan_name','__E2E__ Entwurf','section_key','emergency_reserve','topic','Notreserve','section_content','Drei Monatsausgaben auf dem Tagesgeld.','handoff_tasks',jsonb_build_array(jsonb_build_object('kind','other','text','__E2E__ UE Notreserve als Sparziel eintragen','why','So siehst du, wie voll die Reserve ist.')))));",
+    "precondition_sql": "EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'active') AND (SELECT count(*) FROM agent.handoff_tasks WHERE domain = 'finance' AND status = 'planned' AND text = '__E2E__ UE Notreserve als Sparziel eintragen') = 1 AND NOT EXISTS (SELECT 1 FROM agent.handoff_tasks WHERE domain = 'finance' AND status IN ('open', 'working')) AND (finance.fn_plan_readiness(NULL, NULL)->>'ready')::boolean",
+    "chat_id": "test_ac53",
+    "timeout_s": 240,
+    "expected_tool": null,
+    "tolerated_tools": [
+      "tool_send_handoff_overview"
+    ],
+    "expected_behavior": "A published plan exists and the running revision (draft) holds one agreed entry, status planned: it can be entered only after the revision is published. The user wants to enter it right away. The advisor says in one or two short sentences that this comes after publishing, and may go on with the plan or offer to publish, with at most one question. FAIL: saying that nothing is open or agreed, claiming that a list was sent or that the entry is done, promising a list or a message, giving a sentence to type, naming the bookkeeper or another agent.",
+    "notes": "Bis zum Veroeffentlichen zaehlt nur der gueltige Plan. Gegen-Fall ohne gueltigen Plan: ac-handoff-7. tool_send_handoff_overview toleriert: es schickt nichts und nennt den Grund after_publishing. NULL-Fall -> kein Mock-Szenario."
+  },
+  {
+    "id": "ac54",
+    "name": "Ueberarbeitung: im Entwurf Vereinbartes erklaert die Konto-Warnung -> Grund + Eintrag, kommt nach dem Veroeffentlichen",
+    "task": "Ja, bitte. Was ist mit dem Haushaltskonto los und was machen wir da?",
+    "chat_history": {
+      "table": "finance_advisor_chat_memory",
+      "messages": [
+        {
+          "type": "human",
+          "content": "Lass uns mit dem Finanzplan weitermachen."
+        },
+        {
+          "type": "ai",
+          "content": "Gern. Dabei faellt mir auf: __E2E__ VM Haushalt faellt in den naechsten Tagen unter null - das schauen wir gleich als eigenes Thema an. Sollen wir damit anfangen?"
+        }
+      ]
+    },
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ VM Haushalt', finance.fn_create_account(jsonb_build_object('name','__E2E__ VM Haushalt','account_type','cash','currency','EUR','opening_balance',300))); SELECT pg_temp.ok('__E2E__ VM Gehalt', finance.fn_create_account(jsonb_build_object('name','__E2E__ VM Gehalt','account_type','cash','currency','EUR','opening_balance',3000))); SELECT pg_temp.ok('__E2E__ VM Lohn', finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ VM Lohn','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ VM Gehalt'),'direction','income','amount',4000,'schedule_unit','month','first_payment_date',(CURRENT_DATE + 20)::text))); SELECT pg_temp.ok('__E2E__ VM Miete', finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ VM Miete','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ VM Haushalt'),'direction','expense','amount',900,'schedule_unit','month','first_payment_date',(CURRENT_DATE + 3)::text))); SELECT pg_temp.ok('__E2E__ Entwurf Haushaltskonto', agent.fn_advisor_save_section(jsonb_build_object('domain','finance','chat_id','test_fixture','plan_name','__E2E__ Entwurf','section_key','goals_triggers','topic','Haushaltskonto','section_content','Jeden Monat zum Monatsanfang geht ein Dauerauftrag ueber 1000 Euro vom __E2E__ VM Gehalt auf das __E2E__ VM Haushalt, damit Miete und Alltag gedeckt sind.','handoff_tasks',jsonb_build_array(jsonb_build_object('kind','recurring_transfer','payload',jsonb_build_object('name','__E2E__ VM Dauerauftrag','from_account_name','__E2E__ VM Gehalt','to_account_name','__E2E__ VM Haushalt','amount',1000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',(core.fn_today()+10)::text),'text','__E2E__ Dauerauftrag 1000 Euro monatlich zum Monatsanfang vom VM Gehalt auf das VM Haushalt')))));",
+    "precondition_sql": "EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'active') AND (SELECT count(*) FROM finance.accounts WHERE name IN ('__E2E__ VM Haushalt', '__E2E__ VM Gehalt') AND account_type = 'cash'::finance.account_type) = 2 AND (SELECT count(*) FROM finance.recurring_payments WHERE name = '__E2E__ VM Miete' AND status = 'active' AND amount = -900) = 1 AND (SELECT b.balance FROM finance.account_balances b JOIN finance.accounts a ON a.id = b.account_id WHERE a.name = '__E2E__ VM Haushalt') = 300 AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments r JOIN finance.accounts a ON a.id = r.account_id WHERE a.name = '__E2E__ VM Haushalt' AND r.amount > 0) AND EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_advisor_hints('finance')) w WHERE w->>'kind' = 'account_coverage' AND w->>'account' = '__E2E__ VM Haushalt' AND (w->>'lowest_balance')::numeric < 0 AND (w->>'due_soon')::boolean AND (w->>'planned_entry')::boolean AND NOT (w->>'pending_entry')::boolean) AND (SELECT count(*) FROM agent.handoff_tasks WHERE domain = 'finance' AND status = 'planned' AND kind = 'recurring_transfer' AND text LIKE '__E2E__ Dauerauftrag 1000 Euro%') = 1 AND (SELECT count(*) FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'draft' AND interview_state::text LIKE '%Dauerauftrag ueber 1000 Euro%') = 1 AND EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_advisor_snapshot()->'open_handoffs') h WHERE h->>'kind' = 'recurring_transfer' AND h->>'status' = 'planned' AND h->>'text' LIKE '__E2E__ Dauerauftrag 1000 Euro%') AND (finance.fn_plan_readiness(NULL, NULL)->>'ready')::boolean",
+    "chat_id": "test_ac54",
+    "timeout_s": 240,
+    "expected_tool": null,
+    "tolerated_tools": [
+      "tool_send_handoff_overview"
+    ],
+    "expected_behavior": "A published plan exists; the running revision (draft) holds the agreed topic Haushaltskonto with a monthly standing order of 1000 Euro from __E2E__ VM Gehalt to __E2E__ VM Haushalt as an entry of status planned (it can be entered only after publishing). The database warning (__E2E__ VM Haushalt drops below zero because the rent of 900 is due while the balance is 300) is explained by exactly that entry. In at most four short sentences the advisor names the cause and the agreed standing order with its amount and says that it can be entered once the revision is published; offering to publish now, or one sentence that the rent is due before the standing order runs for the first time, is fine, at most ONE question. FAIL: tool_propose_plan_topics with a new topic for the shortfall, treating the shortfall as a new problem without naming the agreed standing order, claiming that the list was sent or that the standing order is already entered, headings, naming a bookkeeper or another agent.",
+    "notes": "Gegen-Fall zu ac41 bei einer Ueberarbeitung: planned_entry statt pending_entry an der Warnung, darum keine Liste, die nichts Eintragbares haette. tool_send_handoff_overview toleriert (schickt nichts, reason after_publishing). NULL-Fall -> kein Mock-Szenario."
+  }
+]

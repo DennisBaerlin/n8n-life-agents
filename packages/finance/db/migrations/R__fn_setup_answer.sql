@@ -5,7 +5,8 @@
 --   question_key: current_balance (answer = Stand) | confirm_account (yes|no) | Schluessel eines offenen Punkts:
 --   answer skip, accept (uebernimmt item.suggested_amount), total|per_share (nach Rueckfrage) oder amount, die Lesart klaert
 --   fn_resolve_cost_basis (item.ref_price). Einstand 0 gibt es nicht.
---   Nicht aus der Datei ableitbare Punkte (mixed_currency, position_incomplete, merger_unclear) kennen nur skip.
+--   Punkt mit row_date (Stueckzahl von vor einem Split): nur answer total mit dem Gesamtbetrag.
+--   Nicht aus der Datei ableitbare Punkte (mixed_currency, position_incomplete, merger_unclear, shares_unclear) kennen nur skip.
 --   user_message (opt; Auftrag des Werkzeugs): Stand und Einstand gelten nur, wenn sie in der aktuellen Nachricht stehen
 --   (finance.fn_unstated_value -> {ok:false, code:'balance_not_stated'}; Stand eines anderen Tags -> code date_not_stated,
 --   ask balance_today; beim Einstand zaehlt nur der Betrag); accept braucht keine Zahl (Wert aus der DB). Ein
@@ -69,6 +70,9 @@ BEGIN
         END IF;
         IF v_answer = 'skip' THEN
             v_val := '{"skip":true}'::jsonb;
+        ELSIF v_item->>'type' = 'shares_unclear' THEN
+            RETURN jsonb_build_object('ok', false, 'reason', 'The file gives no reliable number of units, and neither a cost nor a number named now can settle that here. '
+                || 'Say so in plain words, say that this position is left out for now and can be added right after the setup, and call again with answer skip once the user agrees to go on.');
         ELSIF v_item->>'type' IN ('mixed_currency', 'position_incomplete', 'merger_unclear') THEN
             RETURN jsonb_build_object('ok', false, 'reason', 'This position can only be left out (answer skip) and entered by hand later.');
         ELSIF v_answer = 'accept' AND (v_item->>'suggested_amount')::numeric > 0 THEN
@@ -85,6 +89,11 @@ BEGIN
             END IF;
             IF v_amount IS NULL OR v_amount <= 0 THEN
                 RETURN jsonb_build_object('ok', false, 'reason', 'A cost above 0 is needed, or leave the position out (answer skip).');
+            END IF;
+            -- ein Preis je Stueck von heute gehoert zur Stueckzahl nach dem Split
+            IF v_item ? 'row_date' AND v_answer <> 'total' THEN
+                RETURN jsonb_build_object('ok', false, 'reason', 'The number of units is counted before a later stock split, so only the total cost of all these units '
+                    || 'on that day is accepted, never a price per unit. If the user named such a total, call again with answer total; otherwise ask for the total or leave it out (answer skip).');
             END IF;
             IF v_answer = 'per_share' THEN
                 v_val := jsonb_build_object('amount', round(v_amount * (v_item->>'shares')::numeric, 2));

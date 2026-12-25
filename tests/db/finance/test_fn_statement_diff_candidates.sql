@@ -86,5 +86,18 @@ BEGIN
     v_prep := finance.fn_statement_prepare(v_stmt || '{"account_name":"__t_dc_d__"}'::jsonb);
     IF v_prep->'difference_candidates' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [D7 ohne Abweichung]: %', v_prep; END IF;
     RAISE NOTICE 'PASS [D5-D7 Durchstich]';
+
+    -- ein Kauf im bestaetigten Stand aendert den Kontostand nicht: weder er noch seine Gegenbuchung ist Kandidat
+    b := (finance.fn_create_account(jsonb_build_object('name', '__t_dc_depot__', 'account_type', 'stocks_depot', 'currency', 'EUR',
+             'settlement_id', a))->>'account_id')::int;
+    FOREACH i IN ARRAY ARRAY[-3, 3] LOOP
+        r := finance.fn_book_stock_buy(jsonb_build_object('depot_id', b, 'settlement_id', a, 'isin', 'IE00B3RBWM25', 'symbol', 'VWCE',
+                 'shares', 4, 'price_per_share', 90, 'quote_currency', 'EUR', 'transaction_date', (ps + i)::text));
+        IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Kauf: %', r; END IF;
+        r := finance.fn_statement_diff_candidates(a, '[{"for":"rest","amount":-360}]'::jsonb, ps, pe);
+        IF jsonb_array_length(r) <> (CASE WHEN i < 0 THEN 0 ELSE 1 END) THEN
+            RAISE EXCEPTION 'FAIL [D8 Kauf im bestaetigten Stand, Tag %]: %', i, r; END IF;
+    END LOOP;
+    RAISE NOTICE 'PASS [D8 neutraler Kauf ist kein Kandidat, normaler schon]';
 END $$;
 ROLLBACK;

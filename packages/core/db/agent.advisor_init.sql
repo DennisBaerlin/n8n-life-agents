@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS agent.advisor_plans (
     status          text NOT NULL DEFAULT 'draft'
                         CHECK (status IN ('draft', 'active', 'superseded')),
     version         int  NOT NULL DEFAULT 1 CHECK (version >= 1),
-    interview_state jsonb NOT NULL DEFAULT '{}'::jsonb,   -- { "<section_key>": {content | topics[{topic,content,data,saved_at}] + legacy_content/legacy_data, data, saved_at}, ... }
+    interview_state jsonb NOT NULL DEFAULT '{}'::jsonb,   -- { "<section_key>": {content | topics[{topic,content,data,saved_at}] + legacy_content/legacy_data, data, saved_at}, ... }; Marken carried/was im Entwurf: agent.fn_advisor_fill_draft
     plan_md         text,                                  -- publizierter Voll-Plan (Markdown); NULL solange draft
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now()
@@ -127,6 +127,10 @@ CREATE TRIGGER trg_advisor_plans_touch
 ALTER TABLE agent.advisor_plans ADD COLUMN IF NOT EXISTS change_summary text;
 ALTER TABLE agent.advisor_plans ADD COLUMN IF NOT EXISTS change_summary_lang text;
 
+-- Der gueltige Plan, aus dem dieser Entwurf aufgefuellt wurde (Provenienz, Ausnahme (c)); NULL = erster Plan oder noch nicht
+-- aufgefuellt (Entwurf von vor dieser Spalte). Gesetzt nur von agent.fn_advisor_save_section und agent.fn_advisor_fill_draft.
+ALTER TABLE agent.advisor_plans ADD COLUMN IF NOT EXISTS base_plan_id int REFERENCES agent.advisor_plans(id) ON DELETE SET NULL;
+
 -- Gesamtcheck vor dem Veroeffentlichen (Provenienz der Version, Ausnahme (c)): die Funde, die der Berater mit dem Nutzer
 -- geklaert hat, je {text, outcome resolved|deferred|accepted}, und die Zahl der Durchgaenge. Beide gesetzt oder beide NULL
 -- (NULL = Version ohne Gesamtcheck). Gesetzt nur von agent.fn_advisor_publish_plan, die auch die
@@ -176,6 +180,9 @@ CREATE TABLE IF NOT EXISTS agent.dispatch_followup (
 -- deferred = vereinbart, so noch nicht eintragbar (blocked_code): eigener Nicht-Endzustand statt open mit Grund, weil jeder
 -- Leser open/working zaehlt und ein blockierter Punkt nie als eintragbar gelten darf. deferred -> working (Korrektur-Schritt)
 -- oder cancelled. Endzustaende sind unveraenderlich; eine Korrektur ist eine neue Aufgabe mit follows_task_id. open verfaellt nie.
+-- planned = in einem Entwurf neben einem gueltigen Plan vereinbart: bis zum Veroeffentlichen zaehlt nur der gueltige Plan. Eigener
+-- Zustand statt eines Filters, weil jeder Leser open/working/deferred abfragt und planned so von selbst uebersieht. Der Publish macht
+-- daraus open bzw. deferred (blocked_code steht schon daran) und schliesst, was replaced_by_plan_id als ersetzt markiert.
 -- package = Lifecycle-/Purge-Owner (fn_pkg_purge_data), domain = fachliche Plan-Domain; das Ziel-Agent loest der Build
 -- aus dem Manifest (advisors.<domain>.handoff_agent), keine Agenten-Spalte. person_id = die Person, die zugestimmt hat
 -- (aus der chat_id, nie LLM); Personen-FK in agent.persons_init.sql (laeuft nach diesem Init).
@@ -194,7 +201,7 @@ CREATE TABLE IF NOT EXISTS agent.handoff_tasks (
     kind        text NOT NULL CHECK (kind IN ('savings_goal', 'savings_plan', 'recurring_payment', 'recurring_transfer', 'other')),
     payload     jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(payload) = 'object'),
     text        text NOT NULL CHECK (btrim(text) <> '' AND length(text) <= 300),
-    status      text NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'working', 'deferred', 'done', 'cancelled')),
+    status      text NOT NULL DEFAULT 'open' CHECK (status IN ('planned', 'open', 'working', 'deferred', 'done', 'cancelled')),
     claimed_at  timestamptz,                -- Provenienz des Claims (Ausnahme (c)): wann [Jetzt eintragen] die Aufgabe beanspruchte
     created_at  timestamptz NOT NULL DEFAULT now(),
     closed_at   timestamptz,                -- Provenienz des Endzustands (Ausnahme (c))
@@ -218,7 +225,7 @@ CREATE INDEX IF NOT EXISTS handoff_tasks_open_idx ON agent.handoff_tasks (domain
 -- entered_refs = welche Sachen der Abschluss angelegt oder geaendert hat [{type, id}], von der DB beim Abschluss
 --                geschrieben (core.fn_complete_handoff_task), bei weiteren Teilen derselben Runde nur angehaengt.
 --                Provenienz (Ausnahme (c)), nicht ableitbar.
--- blocked_code = warum deferred (fester Schluessel aus der Liste des Pakets, Text <pkg>.handoff.blocked.<code>).
+-- blocked_code = warum deferred, bei planned: warum es beim Veroeffentlichen deferred wird (fester Schluessel aus der Liste des Pakets, Text <pkg>.handoff.blocked.<code>).
 -- open_point_id = offener Punkt des Themas, der beim Eintragen bewusst offen bleibt (Rest; Id aus interview_state).
 -- follows_task_id = die abgeschlossene Aufgabe, die diese korrigiert oder nachholt.
 -- close_reason = wie der Endzustand entstand: entered (Werkzeug), done_elsewhere (schon im System), dropped (bewusst
@@ -230,6 +237,9 @@ ALTER TABLE agent.handoff_tasks ADD COLUMN IF NOT EXISTS blocked_code text;
 ALTER TABLE agent.handoff_tasks ADD COLUMN IF NOT EXISTS open_point_id int;
 ALTER TABLE agent.handoff_tasks ADD COLUMN IF NOT EXISTS follows_task_id int REFERENCES agent.handoff_tasks(id) ON DELETE SET NULL;
 ALTER TABLE agent.handoff_tasks ADD COLUMN IF NOT EXISTS close_reason text;
+-- replaced_by_plan_id = der Entwurf, der diese Vormerkung des gueltigen Plans ersetzt oder streicht; sie bleibt bis zu dessen
+-- Veroeffentlichen eintragbar.
+ALTER TABLE agent.handoff_tasks ADD COLUMN IF NOT EXISTS replaced_by_plan_id int REFERENCES agent.advisor_plans(id) ON DELETE SET NULL;
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'handoff_tasks_why_check') THEN
         ALTER TABLE agent.handoff_tasks ADD CONSTRAINT handoff_tasks_why_check
@@ -244,10 +254,17 @@ DO $$ BEGIN
             CHECK (entered_refs IS NULL OR (jsonb_typeof(entered_refs) = 'array' AND status = 'done'
                    AND NOT jsonb_path_exists(entered_refs, '$[*] ? (@.type() != "object" || !(exists(@.type) && exists(@.id)))')));
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'handoff_tasks_blocked_check') THEN
+    -- Bestand traegt beide CHECKs noch ohne planned: ersetzen statt nur anlegen
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'handoff_tasks_status_check' AND pg_get_constraintdef(oid) LIKE '%planned%') THEN
+        ALTER TABLE agent.handoff_tasks DROP CONSTRAINT IF EXISTS handoff_tasks_status_check;
+        ALTER TABLE agent.handoff_tasks ADD CONSTRAINT handoff_tasks_status_check
+            CHECK (status IN ('planned', 'open', 'working', 'deferred', 'done', 'cancelled'));
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'handoff_tasks_blocked_check' AND pg_get_constraintdef(oid) LIKE '%planned%') THEN
+        ALTER TABLE agent.handoff_tasks DROP CONSTRAINT IF EXISTS handoff_tasks_blocked_check;
         ALTER TABLE agent.handoff_tasks ADD CONSTRAINT handoff_tasks_blocked_check
-            CHECK ((status = 'deferred') = (blocked_code IS NOT NULL)
-                   AND (blocked_code IS NULL OR blocked_code ~ '^[a-z][a-z0-9_]{1,40}$'));
+            CHECK ((status <> 'deferred' OR blocked_code IS NOT NULL)
+                   AND (blocked_code IS NULL OR (status IN ('deferred', 'planned') AND blocked_code ~ '^[a-z][a-z0-9_]{1,40}$')));
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'handoff_tasks_open_point_check') THEN
         ALTER TABLE agent.handoff_tasks ADD CONSTRAINT handoff_tasks_open_point_check
@@ -268,10 +285,11 @@ END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS handoff_tasks_follows_uq ON agent.handoff_tasks (follows_task_id) WHERE follows_task_id IS NOT NULL;
 
 -- Uebergangs-Gesetz (A2A: abgeschlossene Aufgaben starten nicht neu). Erlaubt: open -> working|deferred|done|cancelled,
--- working -> open|deferred|done|cancelled, deferred -> working|cancelled. wanted aendert sich nie, ausser einmal von NULL auf den
+-- working -> open|deferred|done|cancelled, deferred -> working|cancelled, planned -> open|deferred|cancelled (Publish), open|deferred ->
+-- planned (nur beim Auffuellen eines alten Entwurfs, agent.fn_advisor_fill_draft). wanted aendert sich nie, ausser einmal von NULL auf den
 -- Aufruf der Vorpruefung beim Nachholen (deferred -> working; beim Vereinbaren gab es noch keinen). Ein Endzustand aendert
--- sich nicht mehr, ausser zwei Provenienz-Folgen: entered_refs eines done wird angehaengt (weiterer Teil derselben Runde)
--- und follows_task_id faellt auf NULL (ON DELETE SET NULL der Vorgaenger-Aufgabe). DELETE bleibt erlaubt (Purge, E2E).
+-- sich nicht mehr, ausser Provenienz-Folgen: entered_refs eines done wird angehaengt (weiterer Teil derselben Runde),
+-- follows_task_id und replaced_by_plan_id fallen auf NULL (ON DELETE SET NULL der Vorgaenger-Aufgabe bzw. des Plans). DELETE bleibt erlaubt (Purge, E2E).
 CREATE OR REPLACE FUNCTION agent.fn_handoff_tasks_final_guard()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -280,7 +298,9 @@ BEGIN
         RAISE EXCEPTION 'agent.handoff_tasks: wanted of task % is fixed once agreed', OLD.id;
     END IF;
     IF OLD.status IN ('done', 'cancelled') THEN
-        IF (to_jsonb(NEW) - 'entered_refs' - 'follows_task_id') = (to_jsonb(OLD) - 'entered_refs' - 'follows_task_id')
+        IF (to_jsonb(NEW) - 'entered_refs' - 'follows_task_id' - 'replaced_by_plan_id')
+               = (to_jsonb(OLD) - 'entered_refs' - 'follows_task_id' - 'replaced_by_plan_id')
+           AND (NEW.replaced_by_plan_id IS NOT DISTINCT FROM OLD.replaced_by_plan_id OR NEW.replaced_by_plan_id IS NULL)
            AND (NEW.follows_task_id IS NOT DISTINCT FROM OLD.follows_task_id OR NEW.follows_task_id IS NULL)
            AND (NEW.entered_refs IS NOT DISTINCT FROM OLD.entered_refs
                 OR (OLD.status = 'done' AND NEW.entered_refs @> COALESCE(OLD.entered_refs, '[]'::jsonb))) THEN
@@ -289,9 +309,10 @@ BEGIN
         RAISE EXCEPTION 'agent.handoff_tasks: task % is % and can no longer change', OLD.id, OLD.status;
     END IF;
     IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
-           (OLD.status = 'open' AND NEW.status IN ('working', 'deferred', 'done', 'cancelled'))
+           (OLD.status = 'planned' AND NEW.status IN ('open', 'deferred', 'cancelled'))
+        OR (OLD.status = 'open' AND NEW.status IN ('planned', 'working', 'deferred', 'done', 'cancelled'))
         OR (OLD.status = 'working' AND NEW.status IN ('open', 'deferred', 'done', 'cancelled'))
-        OR (OLD.status = 'deferred' AND NEW.status IN ('working', 'cancelled'))) THEN
+        OR (OLD.status = 'deferred' AND NEW.status IN ('planned', 'working', 'cancelled'))) THEN
         RAISE EXCEPTION 'agent.handoff_tasks: task % cannot go from % to %', OLD.id, OLD.status, NEW.status;
     END IF;
     RETURN NEW;

@@ -5,7 +5,8 @@
 --   fn_void_bank_statement nimmt den juengsten Abgleich zurueck (Chat oder Auszug, LIFO), stellt last_reconciled_* und
 --   genau dessen Skips her; danach ist ein Auszug bis gestern nicht mehr already_covered.
 --   Veraltete Karte (reconciliation_id nicht mehr juengste), Altbestand (prev_known=false), Rueckfall ohne Zeilen,
---   Dauerauftrag zwischen eigenen Konten, Sammel-Abgleich, fn_clear_e2e_data, Rolle finance_rw.
+--   Dauerauftrag zwischen eigenen Konten, Sammel-Abgleich, fn_clear_e2e_data, Rolle finance_rw; Kauf und Verkauf im
+--   zurueckgenommenen Stand zaehlen wieder (Abgleich und Auszug), die Karte nennt die ganze Wirkung je Konto.
 -- Alle Werte erfunden.
 BEGIN;
 
@@ -425,6 +426,79 @@ BEGIN
      OR EXISTS (SELECT 1 FROM finance.reconciliations WHERE account_id IN (v_a, v_b)) THEN
     RAISE EXCEPTION 'FAIL clear_e2e: %', v_res; END IF;
   RAISE NOTICE 'PASS fn_clear_e2e_data raeumt Konten mit Abgleich';
+END $$;
+
+-- Kauf im bestaetigten Stand, dann Ruecknahme: 3.500, Abgleich 3.000, Kauf 362,50 -> 3.137,50
+DO $$
+DECLARE
+  T DATE := core.fn_today();
+  v_k INT; v_d INT; v_o INT; v_res JSONB; v_h INT; v_buy INT; v_old INT; v_n INT; v_l JSONB; v_st JSONB; v_mode TEXT;
+BEGIN
+  FOREACH v_mode IN ARRAY ARRAY['chat', 'chat_vorher', 'auszug'] LOOP
+    v_k := (finance.fn_create_account(jsonb_build_object('name', '__t_ru_k_' || v_mode, 'account_type', 'cash', 'currency', 'EUR',
+      'opening_balance', '3500', 'opening_balance_date', (T - 30)::text))->>'account_id')::int;
+    v_d := (finance.fn_create_account(jsonb_build_object('name', '__t_ru_d_' || v_mode, 'account_type', 'stocks_depot', 'currency', 'EUR',
+      'settlement_id', v_k))->>'account_id')::int;
+    v_o := (finance.fn_create_account(jsonb_build_object('name', '__t_ru_o_' || v_mode, 'account_type', 'cash', 'currency', 'EUR',
+      'account_number', 'DE61000000000000000035'))->>'account_id')::int;
+    -- ein Kauf im Startbetrag bleibt nach der Ruecknahme neutral
+    v_res := finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_d, 'settlement_id', v_k, 'isin', 'IE00B3RBWM25', 'symbol', 'VWCE',
+      'shares', 1, 'price_per_share', 80, 'quote_currency', 'EUR', 'transaction_date', (T - 35)::text));
+    v_h := (v_res->>'holding_id')::int; v_old := (v_res->>'buy_tx_id')::int;
+    -- aelterer Abgleich deckt T-20 weiter
+    IF v_mode = 'chat_vorher' THEN
+      PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', v_k, 'confirmed_balance', 3500, 'reconciliation_date', (T - 15)::text));
+    END IF;
+    IF v_mode = 'auszug' THEN
+      v_st := jsonb_build_object('account_name', '__t_ru_k_auszug', 'currency', 'EUR', 'period_start', T - 14, 'period_end', T - 5,
+        'opening_balance', 3500, 'closing_balance', 3000, 'lines', jsonb_build_array(
+          jsonb_build_object('date', T - 9, 'amount', -500, 'counterparty', 'Ich', 'counterparty_iban', 'DE61000000000000000035', 'purpose', 'Umbuchung')));
+      v_res := finance.fn_statement_prepare(v_st);
+      v_res := finance.fn_apply_bank_statement(v_st || jsonb_build_object('fingerprint', v_res->>'fingerprint'));
+    ELSE
+      v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_k, 'confirmed_balance', 3000, 'reconciliation_date', (T - 5)::text));
+    END IF;
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP % bestaetigen: %', v_mode, v_res; END IF;
+    v_res := finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_d, 'settlement_id', v_k, 'isin', 'IE00B3RBWM25', 'symbol', 'VWCE',
+      'shares', 4, 'price_per_share', 90, 'order_fee', '2,50', 'quote_currency', 'EUR', 'transaction_date', (T - 7)::text));
+    v_buy := (v_res->>'buy_tx_id')::int;
+    IF (v_res->>'settlement_balance')::numeric IS DISTINCT FROM 3000 THEN
+      RAISE EXCEPTION 'FAIL [N % Kauf neutral]: %', v_mode, v_res; END IF;
+    IF v_mode = 'chat_vorher' THEN
+      v_res := finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_d, 'settlement_id', v_k, 'isin', 'IE00B3RBWM25', 'symbol', 'VWCE',
+        'shares', 1, 'price_per_share', 70, 'quote_currency', 'EUR', 'transaction_date', (T - 20)::text));
+      v_old := (v_res->>'buy_tx_id')::int;
+    END IF;
+    -- ein spaeterer Verkauf haengt am Kauf: die Ruecknahme loescht den Kauf nicht und geht darum durch
+    v_res := finance.fn_book_stock_sell(jsonb_build_object('settlement_id', v_k, 'holding_id', v_h, 'shares', 5, 'price_per_share', 20,
+      'quote_currency', 'EUR', 'transaction_date', (T - 1)::text));
+    IF (v_res->>'settlement_change')::numeric IS DISTINCT FROM 100 THEN RAISE EXCEPTION 'SETUP % Verkauf: %', v_mode, v_res; END IF;
+
+    SELECT count(*) INTO v_n FROM finance.transaction_audit WHERE payload->>'category' = 'balance_offset';
+    v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_k));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR finance.fn_get_balance(v_k) IS DISTINCT FROM 3237.50 THEN
+      RAISE EXCEPTION 'FAIL [N % Ruecknahme]: erwartet 3137,50 + 100, got % / %', v_mode, finance.fn_get_balance(v_k), v_res; END IF;
+    IF (SELECT group_id FROM finance.transactions WHERE id = v_buy) IS NOT NULL
+       OR (SELECT count(*) FROM finance.transactions WHERE account_id = v_k AND category::text = 'balance_offset') <> (CASE WHEN v_mode = 'chat_vorher' THEN 2 ELSE 1 END)
+       OR NOT EXISTS (SELECT 1 FROM finance.transactions g JOIN finance.transactions o USING (group_id) WHERE g.id = v_old AND o.category::text = 'balance_offset')
+       OR (SELECT count(*) FROM finance.transaction_audit WHERE payload->>'category' = 'balance_offset') <> v_n + 1 THEN
+      RAISE EXCEPTION 'FAIL [N % Freigabe]: nur die nicht mehr gedeckte Gegenbuchung faellt weg (mit Audit)', v_mode; END IF;
+
+    -- Karte: je Konto genau eine Wirkung, das eigene zuerst; der Kauf ist genannt
+    SELECT jsonb_agg(l ORDER BY o) INTO v_l FROM jsonb_array_elements(v_res->'card_lines') WITH ORDINALITY x(l, o)
+    WHERE l->>'value' = 'finance.tpl.void_balance_effect';
+    IF jsonb_array_length(v_l) IS DISTINCT FROM (CASE WHEN v_mode = 'auszug' THEN 2 ELSE 1 END)
+       OR v_l->0->'params'->'change' IS DISTINCT FROM core.fn_ui_money(137.50, 'EUR', true)
+       OR v_l->0->'params'->'balance' IS DISTINCT FROM core.fn_ui_money(3237.50, 'EUR')
+       OR (v_mode = 'auszug' AND v_l->1->'params'->'change' IS DISTINCT FROM core.fn_ui_money(-500, 'EUR', true)) THEN
+      RAISE EXCEPTION 'FAIL [N % Karte Wirkung]: %', v_mode, v_res->'card_lines'; END IF;
+    IF (SELECT count(*) FROM jsonb_array_elements(v_res->'card_lines') l WHERE l->>'value' = 'finance.note.trade_counts_again_buy'
+          AND l->'params'->>'symbol' = 'VWCE' AND l->'params'->'date' = core.fn_ui_date(T - 7)
+          AND l->'params'->'amount' = core.fn_ui_money(-362.50, 'EUR', true)) <> 1
+       OR (SELECT count(*) FROM jsonb_array_elements(v_res->'card_lines') l WHERE l->>'value' LIKE 'finance.note.trade_counts_again%') <> 1 THEN
+      RAISE EXCEPTION 'FAIL [N % Karte Kauf]: %', v_mode, v_res->'card_lines'; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS Kauf im bestaetigten Stand zaehlt nach der Ruecknahme wieder (Abgleich, aelterer Abgleich, Auszug)';
 END $$;
 
 -- Rolle finance_rw: Abgleich und Ruecknahme laufen unter der Laufzeit-Rolle

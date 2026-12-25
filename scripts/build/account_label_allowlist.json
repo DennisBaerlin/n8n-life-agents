@@ -2,7 +2,7 @@
   "sql": [
     {
       "name": "packages/finance/db/migrations/R__fn_advisor_hints.sql|finance.fn_advisor_hints|a.name",
-      "reason": "CTE-Spalte fuer den Abgleich in core.fn_advisor_handoff_mentions; die Anzeige steht daneben als account_label und params.account (Datei von s6-kal)."
+      "reason": "CTE-Spalte fuer den Abgleich in core.fn_advisor_handoff_states; die Anzeige steht daneben als account_label und params.account (Datei von s6-kal)."
     },
     {
       "name": "packages/finance/db/migrations/R__fn_entity_name_report.sql|finance.fn_entity_name_report|a.name",

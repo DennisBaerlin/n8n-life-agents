@@ -501,4 +501,22 @@ BEGIN
   v := core.fn_plan_rollout_next(d, 'erika');
   IF v->>'step' IS DISTINCT FROM '5' OR jsonb_array_length(v->'messages') <> 1 THEN RAISE EXCEPTION 'FAIL Schluss nach der Wartezeit %', v; END IF;
 END $$;
+-- Ein ueber 30 Tage alter Entwurf bietet nichts zum Eintragen an: die Liste zeigt weiter nur, was im gueltigen Plan steht.
+DO $$
+DECLARE v jsonb; d text := '__keep_roll__';
+BEGIN
+  INSERT INTO core.advisors (domain, plan_context, review_fn, advisor_agent, package, plan_step)
+  VALUES (d, d || '_planning', 'finance.fn_advisor_review', 'agent.finance_advisor', 'core', true);
+  INSERT INTO core.config (package, category, key, value) VALUES ('core','advisor','plan_sync_required','false') ON CONFLICT (category, key) DO UPDATE SET value = 'false';
+  PERFORM agent.fn_advisor_save_section(jsonb_build_object('domain',d,'chat_id','111','section_key','a','topic','S','section_content','x','handoff_tasks','[{"kind":"other","text":"Rate 300"}]'));
+  v := agent.fn_advisor_publish_plan(jsonb_build_object('domain',d,'chat_id','111','check_findings','[]','check_passes',1,'reminders','[]'));
+  IF ((v->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [alt 0]: %', v; END IF;
+  PERFORM agent.fn_advisor_save_section(jsonb_build_object('domain',d,'chat_id','111','section_key','a','topic','S','section_content','y','handoff_tasks','[{"kind":"other","text":"Rate 900"}]'));
+  PERFORM agent.fn_advisor_save_section(jsonb_build_object('domain',d,'chat_id','111','section_key','a','topic','S','section_content','z','handoff_tasks','[{"kind":"other","text":"Rate 800"}]'));
+  UPDATE core.config SET value = '0' WHERE category = 'advisor' AND key = 'rollout_draft_stale_days';   -- touch-Trigger: Alter ueber die Frist
+  v := core.fn_plan_rollout_next(d, 'erika');
+  IF (v::text NOT LIKE '%Rate 300%' OR v::text LIKE '%Rate 800%' OR v::text LIKE '%Rate 900%') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [alter Entwurf bietet an]: %', v; END IF;
+  RAISE NOTICE 'PASS [alter Entwurf bietet nichts an]';
+END $$;
+
 ROLLBACK;

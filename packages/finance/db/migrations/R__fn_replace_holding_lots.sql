@@ -68,9 +68,9 @@ BEGIN
     END IF;
 
     v_settle := (v_find->>'settlement_account_id')::int;
-    -- Position + Verrechnungskonto sperren (doppelter Tipp / parallele Laeufe)
-    SELECT * INTO v_h FROM finance.depot_holdings WHERE id = (v_find->>'holding_id')::int FOR UPDATE;
+    -- Verrechnungskonto vor Position sperren (doppelter Tipp / parallele Laeufe; Reihenfolge wie fn_book_stock_sell)
     PERFORM 1 FROM finance.account_balances WHERE account_id = v_settle FOR UPDATE;
+    SELECT * INTO v_h FROM finance.depot_holdings WHERE id = (v_find->>'holding_id')::int FOR UPDATE;
 
     -- alte Uebernahme-Gruppen vor dem ersten Write festhalten (die neue Gruppe waere sonst selbst eine)
     SELECT array_agg(DISTINCT t.group_id) INTO v_old

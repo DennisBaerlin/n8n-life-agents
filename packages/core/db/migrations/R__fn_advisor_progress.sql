@@ -4,7 +4,8 @@
 --   Eintrag k von n), Menue ("fortsetzen, Teil 4 von 9", "noch 2 Eintraege"), Erinnerungstexte, state enter
 --   und part/parts_total in core.fn_advisor_plan_status.
 --   Teile/Etappen aus core.fn_advisor_parts; ein Teil ist fertig, wenn sein Abschnitt im Entwurf (ohne Entwurf im aktiven
---   Plan) mindestens ein Thema oder einen Abschnitts-Text hat (ein Alt-Text allein zaehlt nicht).
+--   Plan) mindestens ein Thema oder einen Abschnitts-Text hat (ein Alt-Text allein zaehlt nicht,
+--   im Entwurf auch nicht, was er unveraendert aus dem gueltigen Plan uebernommen hat: Marke carried).
 --   Personen-Regel wie core.fn_advisor_plan_status (household -> Haushalts-Plan, per_user -> der Absender; aus einer Frei-SQL-
 --   Sitzung (core.fn_is_free_sql_session) kein per_user-Plan, Muster core.fn_advisor_read_plan).
 --   phase: none (kein Plan) | talk (Entwurf, Teile offen) | check (alle Teile da, Schlusspruefung nicht abgeschlossen) |
@@ -12,7 +13,8 @@
 --     enter (veroeffentlicht, vereinbarte Eintraege offen) | done.
 --   mode: existing = es gibt einen aktiven Plan oder der Entwurf traegt einen Alt-Text (legacy_content), sonst fresh.
 --   check {pass, total, done}: Prüfpunkte (Art finding ohne Uebersicht) des letzten Durchgangs am Entwurf.
---   handoffs {total, done, deferred}: vereinbarte Aufgaben der Domaene seit Anlage der aktuellen Plan-Zeile; total ohne cancelled
+--   handoffs {total, done, deferred}: vereinbarte Aufgaben der Domaene seit Anlage der aktuellen Plan-Zeile (im Entwurf samt planned; ohne
+--     Entwurf dazu alle noch nicht abgeschlossenen aus frueheren Versionen); total ohne cancelled
 --     und ohne deferred (zurueckgestellt wartet auf ein Update, keine Aufgabe des Nutzers), deferred = deren Zahl.
 --   rollout_next: 'check', wenn die Gefuehrte Abfolge (core.fn_plan_rollout_next) den Pruef-Schritt anbieten wird: kein Entwurf, aktiver
 --     Plan, Absender bekommt Schritte (Haushaltsplan nur der Owner), die Schritte davor sind durch ([Plan durchsehen] erledigt oder nicht
@@ -94,8 +96,11 @@ BEGIN
     v_parts := core.fn_advisor_parts(v_domain);
     SELECT COALESCE(jsonb_agg(e ORDER BY (e->>'n')::int), '[]'::jsonb) INTO v_done
       FROM jsonb_array_elements(v_parts) e
-     WHERE (jsonb_typeof(v_state->(e->>'section_key')->'topics') = 'array' AND jsonb_array_length(v_state->(e->>'section_key')->'topics') > 0)
-        OR btrim(COALESCE(v_state->(e->>'section_key')->>'content', '')) <> '';
+     WHERE (jsonb_typeof(v_state->(e->>'section_key')->'topics') = 'array'
+            AND EXISTS (SELECT 1 FROM jsonb_array_elements(v_state->(e->>'section_key')->'topics') t
+                         WHERE v_draft.id IS NULL OR t->'carried' IS DISTINCT FROM 'true'::jsonb))
+        OR (btrim(COALESCE(v_state->(e->>'section_key')->>'content', '')) <> ''
+            AND (v_draft.id IS NULL OR v_state->(e->>'section_key')->'carried' IS DISTINCT FROM 'true'::jsonb));
     SELECT e INTO v_cur FROM jsonb_array_elements(v_parts) e WHERE NOT (v_done @> jsonb_build_array(e))
      ORDER BY (e->>'n')::int LIMIT 1;
 
@@ -128,7 +133,8 @@ BEGIN
            count(*) FILTER (WHERE t.status = 'deferred')
       INTO v_h_total, v_h_done, v_h_def
       FROM agent.handoff_tasks t
-     WHERE t.domain = v_domain AND (v_target IS NULL OR t.person_id = v_target) AND t.created_at >= v_since;
+     WHERE t.domain = v_domain AND (v_target IS NULL OR t.person_id = v_target)
+       AND (t.created_at >= v_since OR (v_draft.id IS NULL AND t.status IN ('open', 'working', 'deferred')));
 
     v_phase := CASE
         WHEN v_draft.id IS NULL AND v_active.id IS NULL THEN 'none'

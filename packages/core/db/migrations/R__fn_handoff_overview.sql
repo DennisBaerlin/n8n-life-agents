@@ -57,7 +57,8 @@ REVOKE ALL ON FUNCTION core.fn_handoff_list_shown_at(text) FROM public;
 -- core.fn_handoff_overview(p) — offene vereinbarte Plan-Aufgaben einer Person fuer die Uebersicht [Jetzt eintragen]
 --   p: { domain (Pflicht, Plan-Domain), chat_id (Identitaet, core.fn_handoff_person), via (optional: 'rollout' = Schritt 1
 --   der gefuehrten Abfolge nach dem Veroeffentlichen, sonst der Berater) }.
---   Rueckgabe {count, max_task_id (NULL ohne offene), latch_key (core.fn_handoff_latch_key; NULL ohne offene), effect,
+--   Rueckgabe {count, planned (im Entwurf neben gueltigem Plan vereinbart: nicht auf der Liste, eintragbar erst nach dem
+--   Veroeffentlichen), max_task_id (NULL ohne offene), latch_key (core.fn_handoff_latch_key; NULL ohne offene), effect,
 --   items: [text, ...] in Anlage-Reihenfolge, msg: Text-Struktur
 --   core.handoff.overview (core.fn_ui_tpl) mit list (nummeriert) und why (warum die Liste jetzt kommt: rollout ->
 --   core.handoff.why_rollout {n} bzw. why_rollout_one, sonst core.handoff.why_advisor)}. Kein "offen seit" und kein
@@ -127,6 +128,8 @@ BEGIN
         END IF;
     END IF;
     RETURN v_out || jsonb_build_object(
+      'planned', (SELECT count(*) FROM agent.handoff_tasks t
+                   WHERE t.domain = COALESCE(p->>'domain', '') AND t.person_id = v_pid AND t.status = 'planned'),
       'rows', v_rows,
       'effect', CASE WHEN v_acc = 1 THEN core.fn_ui_tpl('core.handoff.effect_one')
                      WHEN v_acc > 1 THEN core.fn_ui_tpl('core.handoff.effect', jsonb_build_object('n', v_acc)) END,

@@ -392,9 +392,11 @@ return { json: { owner: card(O, 'own'), co: card(O, 'co'), info: card(O, 'info')
 # ein Satz ohne Frage und ohne anderen Weg, auch fuer eine Notiz bei offener Karte (geaendert wird ein Eintrag im Plan-Gespraech).
 # Die Rueckfrage "ask what to change" stand sonst im Tool-Ergebnis und schlug die Ein-Satz-Regel des Prompts; der Eintrag kommt ueber
 # Liste und Abfolge wieder. -HandoffMore: dieselbe Antwort kann weitere Karten fuer andere Eintraege bringen (Eintrag pruefen), das
-# Wiederhol-Verbot gilt dann nur fuer diesen Eintrag. Test: hitl_gate_test hitlT7.
+# Wiederhol-Verbot gilt dann nur fuer diesen Eintrag. -AdjustAskMore: Zusatz zur Rueckfrage nach Anpassen; -Extra: weitere Rueckgabe-Felder. Test: hitl_gate_test hitlT7.
 function Build-ToolCancelled {
-    param([string]$Name, [int[]]$Pos, [Parameter(Mandatory)][string]$Action, [string]$Source = '$json', [string]$HandoffIdExpr = '', [switch]$HandoffMore, [switch]$AdjustAsks)
+    param([string]$Name, [int[]]$Pos, [Parameter(Mandatory)][string]$Action, [string]$Source = '$json', [string]$HandoffIdExpr = '', [switch]$HandoffMore, [switch]$AdjustAsks,
+          [string]$AdjustAskMore = '', [array]$Extra = @())
+    if ($AdjustAskMore -match "['""]" -or $AdjustAskMore -match '[^\x20-\x7E]') { throw "Build-ToolCancelled '$Name': -AdjustAskMore nur ASCII ohne Anfuehrungszeichen" }
     if ($Action -match "['""]" -or $Action -match '[^\x20-\x7E]') { throw "Build-ToolCancelled '$Name': -Action nur ASCII ohne Anfuehrungszeichen (englische Modell-Meldung)" }
     $stop = 'Nothing was saved. Do NOT call this tool again in this turn.'
     $repeat    = "The same confirmation card for $Action was already not confirmed in this turn, no new card was sent. $stop Answer the user now, based on the earlier result."
@@ -404,7 +406,7 @@ function Build-ToolCancelled {
     $kept      = "The user tapped the keep button on the confirmation card for $Action. $stop This was their decision, not an error. Your whole reply is exactly one short sentence in the user language that nothing was deleted or ended. No question, no other suggestion."
     # Anpassen ist keine Absage: der Vorschlag bleibt die Grundlage (Feld proposal), geaendert wird nur das Genannte.
     $adjust    = "The user tapped the adjust button on the confirmation card for $Action. Nothing was saved, and this is not a refusal: they want something different. Do NOT call this tool again with unchanged values."
-    $adjustAsk = ' Your whole reply is exactly one short question in the user language: what should be different, naming the object. Keep the field proposal of this result: when the user answers, call this tool again with the same values and only the named change. If they say to leave it, reply that nothing was saved.'
+    $adjustAsk = ' Your whole reply is exactly one short question in the user language: what should be different, naming the object. Keep the field proposal of this result: when the user answers, call this tool again with the same values and only the named change. If they say to leave it, reply that nothing was saved.' + $AdjustAskMore
     $expired   = "The confirmation card for $Action expired: nobody tapped a button within the time limit, so nobody declined it. $stop Tell the user the card ran out of time, not that they cancelled it, and ask whether to send it again."
     $ownerDeclined = "The household owner declined the confirmation card for $Action after the user had confirmed it. $stop Tell the user the owner declined it; the user did not cancel it."
     $ownerExpired  = "The household owner did not answer the confirmation card for $Action within the time limit; the user had already confirmed it. $stop Tell the user the owner did not answer in time and ask whether to send it again."
@@ -434,13 +436,13 @@ function Build-ToolCancelled {
     $plainTail = "($Source.outcome === 'adjust' ? '$adjustNote' : '$noteTail')"
     $noteTailExpr = if ($HandoffIdExpr) { "(($HandoffIdExpr) ? '$hoNoteTail' : $plainTail)" } else { $plainTail }
     $isPlainAdjust = "(!$Source.error && $Source.outcome === 'adjust'" + $(if ($HandoffIdExpr) { " && !($HandoffIdExpr)" } else { '' }) + ')'
-    Build-Set $Name $Pos @(
+    Build-Set $Name $Pos (@(
         ,@('ok','false','boolean')
         ,@('cancelled','true','boolean')
         ,@('message', "={{ ($Source.error ? '$cardFailed' : $Source.repeat_blocked === true ? '$repeat' :$Source.reason === 'owner_only' ? '$ownerOnly' : $byOutcome) + (($isPlainAdjust && !$Source.note) ? '$adjustAsk' : '') + ((!$Source.error && $Source.note) ? '$noteLead' + JSON.stringify(String($Source.note)) + $noteTailExpr : '') }}", 'string')
         ,@('outcome', "={{ String($Source.outcome || '') }}", 'string')
         ,@('proposal', "={{ $isPlainAdjust ? JSON.stringify(Object.assign({ }, `$('Start').first().json, { chat_id: undefined })) : '' }}", 'string')
-    )
+    ) + $Extra)
 }
 
 # Weck-Adresse eines wartenden Gates als JS-Ausdruck: Ursprung auf die interne n8n-Adresse ($execution.resumeUrl traegt die oeffentliche

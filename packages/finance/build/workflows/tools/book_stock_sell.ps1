@@ -26,7 +26,7 @@ function Build-BookStockSell {
 
     $wg = New-FnWriteGate -Fn 'finance.fn_book_stock_sell' -DryPos @(660, 0) -WritePos @(1980, 0) `
         -WriteName 'Create sell (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'sell_tx_id')::int AS sell_tx_id, (r->>'settlement_balance')::numeric AS settlement_balance, (r->>'proceeds')::numeric AS proceeds, (r->>'remaining_shares')::numeric AS remaining_shares, (r->>'derisk_amount')::numeric AS derisk_amount, (r->>'current_amount')::numeric AS goal_current_amount" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'sell_tx_id')::int AS sell_tx_id, (r->>'settlement_balance')::numeric AS settlement_balance, (r->>'settlement_change')::numeric AS settlement_change, (r->>'proceeds')::numeric AS proceeds, (r->>'remaining_shares')::numeric AS remaining_shares, (r->>'derisk_amount')::numeric AS derisk_amount, (r->>'current_amount')::numeric AS goal_current_amount" `
         -Params ([ordered]@{
             settlement_id    = '$(''Find Holding'').item.json.r.settlement_account_id'
             holding_id       = '$(''Find Holding'').item.json.r.holding_id'
@@ -78,6 +78,7 @@ function Build-BookStockSell {
         ,@('ok','true','boolean')
         ,@('sell_tx_id', "={{ `$('Create sell (atomic)').item.json.sell_tx_id }}", 'number')
         ,@('settlement_balance', "={{ `$('Create sell (atomic)').item.json.settlement_balance }}", 'number')
+        ,@('settlement_change', "={{ `$('Create sell (atomic)').item.json.settlement_change }}", 'number')
         ,@('proceeds', "={{ `$('Create sell (atomic)').item.json.proceeds }}", 'number')
         ,@('remaining_shares', "={{ `$('Create sell (atomic)').item.json.remaining_shares }}", 'number')
         ,@('derisk_amount', "={{ `$('Create sell (atomic)').item.json.derisk_amount }}", 'number')
@@ -90,7 +91,7 @@ function Build-BookStockSell {
 
     $stickyTriggers = Build-Sticky 'DB-Automatik shares+balance' @(1980, -220) `
         'trg_finance_update_holding_shares + trg_finance_balance_update' `
-        'fn_book_stock_sell bucht atomar: EINE sell-Transaktion (amount=+Erlöse, shares=-Stücke, order_fee separat). Danach: DB-Trigger reduziert holding.shares via SUM + aktualisiert Saldo des Verrechnungskontos. avg_purchase_price bleibt unverändert (Trigger liest nur buy-Zeilen). Die fn liest den Post-State (settlement_balance/proceeds/remaining_shares) am Ende derselben Transaktion und gibt ihn zurück -> kein separater Read-back-Node.' 200 460
+        'fn_book_stock_sell bucht atomar: EINE sell-Transaktion (amount=+Erlöse, shares=-Stücke, order_fee separat). Danach: DB-Trigger reduziert holding.shares via SUM + aktualisiert Saldo des Verrechnungskontos. avg_purchase_price bleibt unverändert (Trigger liest nur buy-Zeilen). Steckt der Verkauf schon im bestätigten Kontostand oder Startbetrag, bucht die fn eine Gegenbuchung balance_offset dazu: settlement_change 0, die Karte sagt es. Die fn liest den Post-State (settlement_balance/proceeds/remaining_shares) am Ende derselben Transaktion und gibt ihn zurück -> kein separater Read-back-Node.' 200 460
 
     $stickyOk = Build-Sticky 'Write ok? (korrigierbare Ablehnung)' @(2420, -220) `
         'fn-Rückgabe {ok:false, reason}' `

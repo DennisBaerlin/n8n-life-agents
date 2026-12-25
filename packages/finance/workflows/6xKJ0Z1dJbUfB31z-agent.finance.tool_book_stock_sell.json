@@ -252,7 +252,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'sell_tx_id')::int AS sell_tx_id, (r->>'settlement_balance')::numeric AS settlement_balance, (r->>'proceeds')::numeric AS proceeds, (r->>'remaining_shares')::numeric AS remaining_shares, (r->>'derisk_amount')::numeric AS derisk_amount, (r->>'current_amount')::numeric AS goal_current_amount FROM finance.fn_book_stock_sell(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'sell_tx_id')::int AS sell_tx_id, (r->>'settlement_balance')::numeric AS settlement_balance, (r->>'settlement_change')::numeric AS settlement_change, (r->>'proceeds')::numeric AS proceeds, (r->>'remaining_shares')::numeric AS remaining_shares, (r->>'derisk_amount')::numeric AS derisk_amount, (r->>'current_amount')::numeric AS goal_current_amount FROM finance.fn_book_stock_sell(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ settlement_id: $('Find Holding').item.json.r.settlement_account_id, holding_id: $('Find Holding').item.json.r.holding_id, shares: $('Start').item.json.shares, price_per_share: $('Start').item.json.price_per_share, quote_currency: $('Start').item.json.quote_currency, total_credited: $('Start').item.json.total_credited, order_fee: $('Start').item.json.order_fee, transaction_date: $('Start').item.json.transaction_date, symbol: $('Find Holding').item.json.r.symbol, savings_goal_name: $('Start').item.json.savings_goal_name, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
@@ -492,24 +492,30 @@
             },
             {
               "id": "d633c99f-6475-5f58-a6b3-b1fb664dfbb5",
+              "name": "settlement_change",
+              "value": "={{ $('Create sell (atomic)').item.json.settlement_change }}",
+              "type": "number"
+            },
+            {
+              "id": "52bbfbf3-a0d9-5b43-a265-78ab5baaf4e2",
               "name": "proceeds",
               "value": "={{ $('Create sell (atomic)').item.json.proceeds }}",
               "type": "number"
             },
             {
-              "id": "52bbfbf3-a0d9-5b43-a265-78ab5baaf4e2",
+              "id": "a6562f50-fd32-58ac-b96f-38a3aef15563",
               "name": "remaining_shares",
               "value": "={{ $('Create sell (atomic)').item.json.remaining_shares }}",
               "type": "number"
             },
             {
-              "id": "a6562f50-fd32-58ac-b96f-38a3aef15563",
+              "id": "5c02b6ca-b44c-53cd-b62c-512ea0e538bf",
               "name": "derisk_amount",
               "value": "={{ $('Create sell (atomic)').item.json.derisk_amount }}",
               "type": "number"
             },
             {
-              "id": "5c02b6ca-b44c-53cd-b62c-512ea0e538bf",
+              "id": "800c2d43-5e2e-5c05-aa26-05018fe1be51",
               "name": "goal_current_amount",
               "value": "={{ $('Create sell (atomic)').item.json.goal_current_amount }}",
               "type": "number"
@@ -545,7 +551,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**trg_finance_update_holding_shares + trg_finance_balance_update**\n\nfn_book_stock_sell bucht atomar: EINE sell-Transaktion (amount=+Erlöse, shares=-Stücke, order_fee separat). Danach: DB-Trigger reduziert holding.shares via SUM + aktualisiert Saldo des Verrechnungskontos. avg_purchase_price bleibt unverändert (Trigger liest nur buy-Zeilen). Die fn liest den Post-State (settlement_balance/proceeds/remaining_shares) am Ende derselben Transaktion und gibt ihn zurück -> kein separater Read-back-Node.",
+        "content": "## DB-Automatik\n**trg_finance_update_holding_shares + trg_finance_balance_update**\n\nfn_book_stock_sell bucht atomar: EINE sell-Transaktion (amount=+Erlöse, shares=-Stücke, order_fee separat). Danach: DB-Trigger reduziert holding.shares via SUM + aktualisiert Saldo des Verrechnungskontos. avg_purchase_price bleibt unverändert (Trigger liest nur buy-Zeilen). Steckt der Verkauf schon im bestätigten Kontostand oder Startbetrag, bucht die fn eine Gegenbuchung balance_offset dazu: settlement_change 0, die Karte sagt es. Die fn liest den Post-State (settlement_balance/proceeds/remaining_shares) am Ende derselben Transaktion und gibt ihn zurück -> kein separater Read-back-Node.",
         "height": 200,
         "width": 460,
         "color": 4

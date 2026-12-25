@@ -26,7 +26,7 @@ function Build-VoidBankStatement {
         -WriteName 'Void reconciliation' -WriteSelect 'r' `
         -Params ([ordered]@{ account_id = "$R.account_id" })
     # Art aus dem Probelauf (dieselbe fn wie der Write): Chat-Abgleich -> eigener Titel, Zeilen aus card_lines der fn;
-    # Kontoauszug -> Karte wie bisher.
+    # Kontoauszug -> Zeitraum und Anzahl von hier, Wirkung je Konto aus card_lines.
     $isStmt = "(`$('Dry run').item.json.r.kind === 'statement')"
     $summary = New-HitlSummary -Kind delete -Pos @(1320, 0) -Title 'finance.hitl.void_bank_statement' `
         -TitleKeyExpr "($isStmt ? 'finance.hitl.void_bank_statement' : 'finance.hitl.void_reconciliation')" `
@@ -59,7 +59,7 @@ function Build-VoidBankStatement {
 
     $sticky = Build-Sticky 'Überblick' @(220, -300) `
         'Letzten Kontoabgleich zurücknehmen (nur der jüngste, LIFO)' `
-        'Read latest reconciliation löst das Konto per Name auf und liest die jüngste Abgleich-Zeile (finance.reconciliations); gehört sie zu einem Auszug, dessen Zeitraum und Anzahl Buchungen für die Karte. Dry run = dieselbe fn als Probelauf VOR der Karte (immer zurückgerollt): Ablehnung -> Dry run rejected, KEINE Karte; seine Art (kind) wählt Titel und Zeilen, seine reconciliation_id (ohne Abgleich-Zeilen die Auszugs-id) geht über effective in den Write (kam zwischen Karte und Tipp ein Abgleich dazu, lehnt die fn ohne Schreiben ab). Kontoauszug: alle Buchungen mit bank_statement_id (je Gruppe über fn_void_transaction), gesetzte Skips, gelernte Kennungen, Abgleichsstand davor und das Aggregat. Chat-Abgleich: Stand davor, seine Skips, die Korrekturbuchung; Karte mit Saldo, Wirkung und dem Datum, bis zu dem danach bestätigt ist (card_lines der fn). Ein Skip eines Dauerauftrags zum anderen Konto bleibt, solange jenes die Fälligkeit bestätigt (geht an dessen Abgleich über). Nicht zurück: gelernte Kontonummer und Plan-Anpassungen.' 320 400
+        'Read latest reconciliation löst das Konto per Name auf und liest die jüngste Abgleich-Zeile (finance.reconciliations); gehört sie zu einem Auszug, dessen Zeitraum und Anzahl Buchungen für die Karte. Dry run = dieselbe fn als Probelauf VOR der Karte (immer zurückgerollt): Ablehnung -> Dry run rejected, KEINE Karte; seine Art (kind) wählt Titel und Zeilen, seine reconciliation_id (ohne Abgleich-Zeilen die Auszugs-id) geht über effective in den Write (kam zwischen Karte und Tipp ein Abgleich dazu, lehnt die fn ohne Schreiben ab). Kontoauszug: alle Buchungen mit bank_statement_id (je Gruppe über fn_void_transaction), gesetzte Skips, gelernte Kennungen, Abgleichsstand davor und das Aggregat. Chat-Abgleich: Stand davor, seine Skips, die Korrekturbuchung; Karte mit Saldo und dem Datum, bis zu dem danach bestätigt ist. Beide: Käufe/Verkäufe, die nur dieser Stand deckte, zählen wieder; die Karte nennt sie und die Wirkung je Konto (card_lines der fn). Ein Skip eines Dauerauftrags zum anderen Konto bleibt, solange jenes die Fälligkeit bestätigt (geht an dessen Abgleich über). Nicht zurück: gelernte Kontonummer und Plan-Anpassungen.' 320 400
 
     $nodes = @($trig, $resolve, $ifFound, $err) + $wg.Nodes + @($summary, $reqApproval, $ifApproved, $retCancelled, $ifOk, $errVoid, $ret, $sticky)
     $conns = [ordered]@{

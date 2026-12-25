@@ -8,7 +8,8 @@
 --                       Runde stabil bleibt), open bleibt open. Fehlt reason, gilt skipped (der nicht-zerstoerende Weg).
 --   Erlaubt aus open und working; aus deferred nur dropped (deferred -> done gibt es nicht, code handoff_task_deferred).
 --   Nur Aufgaben der Person des Absenders (core.fn_handoff_person). Erfolg {ok:true, task_id, status, text};
---   korrigierbar {ok:false, code: invalid_reason | handoff_task_invalid | handoff_task_closed | handoff_task_deferred, reason}.
+--   korrigierbar {ok:false, code: invalid_reason | handoff_task_invalid | handoff_task_closed | handoff_task_deferred |
+--   handoff_task_planned (Entwurf noch nicht veroeffentlicht, nur dropped geht), reason}.
 --   Endzustaende aendert der Trigger agent.fn_handoff_tasks_final_guard ohnehin nie.
 --   Aufgerufen ueber finance.fn_cancel_handoff_task (agent.finance.tool_cancel_handoff_task, hinter der Karte).
 --   SECURITY DEFINER, EXECUTE an <pkg>_rw via core.fn_provision_package_roles. Tests: tests/db/core/test_fn_handoff_tasks.sql,
@@ -45,6 +46,10 @@ BEGIN
     IF v_t.status IN ('done', 'cancelled') THEN
         RETURN jsonb_build_object('ok', false, 'code', 'handoff_task_closed',
             'reason', 'Handoff task ' || v_id || ' is already ' || v_t.status || '.');
+    END IF;
+    IF v_t.status = 'planned' AND v_reason <> 'dropped' THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'handoff_task_planned',
+            'reason', 'Handoff task ' || v_id || ' counts only once the plan draft is published; until then it can only be dropped.');
     END IF;
     IF v_t.status = 'deferred' AND v_reason <> 'dropped' THEN
         RETURN jsonb_build_object('ok', false, 'code', 'handoff_task_deferred',

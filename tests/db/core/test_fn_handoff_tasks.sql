@@ -141,6 +141,14 @@ BEGIN
   r := core.fn_handoff_overview('{"domain":"finance","chat_id":"111"}');
   IF (r->>'count')::int <> 3 THEN RAISE EXCEPTION 'FAIL [4 abgelaufener Claim]: %', r; END IF;
   UPDATE agent.handoff_tasks SET claimed_at = now() WHERE id = v_idw;
+  -- im Entwurf neben gueltigem Plan Vereinbartes steht nicht auf der Liste, wird aber gezaehlt: der Berater sagt sonst "nichts offen"
+  IF (r->>'planned')::int IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL [4 planned 0]: %', r; END IF;
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status)
+  VALUES ('finance','finance','erika','goals_triggers','other','__ov_planned__','planned');
+  r := core.fn_handoff_overview('{"domain":"finance","chat_id":"111"}');
+  IF ((r->>'count')::int = 2 AND (r->>'planned')::int = 1 AND position('__ov_planned__' IN r::text) = 0) IS NOT TRUE THEN
+    RAISE EXCEPTION 'FAIL [4 planned gezaehlt, nicht gelistet]: %', r; END IF;
+  DELETE FROM agent.handoff_tasks WHERE text = '__ov_planned__';
   RAISE NOTICE 'PASS [4 Uebersicht]';
 
   -- ---------- 5) Handler ----------

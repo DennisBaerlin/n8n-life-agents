@@ -6,6 +6,8 @@
 --   H3 Sparplan-Kauf eines Sparziels: Depot-Anteil +Kaufbetrag, Ziel-Geld auf dem Verrechnungskonto wird umgeschichtet,
 --      der Fortschritt steigt nur um den neuen Teil
 --   H4 Verkauf fuer das Ziel: Fortschritt unveraendert, der Anteil wandert vom Depot aufs Verrechnungskonto
+--   H5 bestaetigter Stand: dieselben Trades, Grenze an wechselnden Tagen (fn_offset_confirmed_trade) -> Stueck, Einstand und
+--      Buchwert wie ohne Grenze, das Konto bewegt nur, was danach liegt; ohne Grenze (fn_release_trade_offsets) zaehlt alles
 -- Werte erfunden.
 BEGIN;
 
@@ -20,7 +22,9 @@ DECLARE
   v_goal INT; v_rp INT; v_x NUMERIC; v_c NUMERIC; v_c0 NUMERIC; v_c1 NUMERIC; v_ds NUMERIC; v_gs NUMERIC; v_m NUMERIC;
   v_n INT := 0; v_k INT := 0; v_due DATE;
 BEGIN
-  v_giro := (finance.fn_create_account('{"name":"__prop_tr_giro__","account_type":"cash","opening_balance":30000}'::jsonb)->>'account_id')::int;
+  -- Startbetrag vor dem ersten Kauf: danach gehen Kauf und Verkauf als Geld durchs Konto
+  v_giro := (finance.fn_create_account(jsonb_build_object('name','__prop_tr_giro__','account_type','cash','opening_balance',30000,
+    'opening_balance_date',(current_date - 40)::text))->>'account_id')::int;
   v_depot := (finance.fn_create_account(jsonb_build_object('name','__prop_tr_depot__','account_type','stocks_depot','settlement_id',v_giro))->>'account_id')::int;
 
   -- H1/H2
@@ -113,6 +117,61 @@ BEGIN
   END LOOP;
 
   RAISE NOTICE 'PASS prop depot trade vs holding [% Trades, Sparplan und Umschichten]', v_n;
+END $$;
+
+-- H5
+DO $$
+DECLARE
+  v_giro INT; v_depot INT; v_res JSONB; r RECORD; v_h INT; v_tx INT; v_cut INT; v_after NUMERIC; v_all NUMERIC; v_n INT;
+  v_row TEXT; v_soll TEXT; v_b NUMERIC;
+BEGIN
+  -- Grenze = Tag n des letzten gedeckten Trades; 0 = keine Grenze (Vergleichslauf)
+  FOREACH v_cut IN ARRAY ARRAY[0, 1, 3, 4, 6] LOOP
+    v_giro := (finance.fn_create_account(jsonb_build_object('name','__prop_h5_giro_' || v_cut,'account_type','cash','opening_balance',30000,
+      'opening_balance_date',(current_date - 40)::text))->>'account_id')::int;
+    v_depot := (finance.fn_create_account(jsonb_build_object('name','__prop_h5_depot_' || v_cut,'account_type','stocks_depot','settlement_id',v_giro))->>'account_id')::int;
+    IF v_cut > 0 THEN
+      v_res := finance.fn_reconcile_account(jsonb_build_object('account_id',v_giro,'confirmed_balance',30000,'reconciliation_date',(current_date - 20 + v_cut)::text));
+      IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL H5 Abgleich: %', v_res; END IF;
+    END IF;
+    v_after := 0; v_all := 0;
+    FOR r IN SELECT * FROM (VALUES
+        (1, 'buy', 10.0, 20.15, 1.00), (2, 'buy', 3.5, 24.80, 0.00), (3, 'sell', 4.0, 26.00, 1.00),
+        (4, 'buy', 0.12345678, 19.95, 0.50), (5, 'sell', 2.0, 15.00, 0.00), (6, 'buy', 6.0, 22.22, 2.50)
+      ) x(n, kind, sh, px, fee) ORDER BY n LOOP
+      v_b := finance.fn_get_balance(v_giro);
+      IF r.kind = 'buy' THEN
+        v_res := finance.fn_book_stock_buy(jsonb_build_object('depot_id',v_depot,'settlement_id',v_giro,'isin','DE00PROPTRH5','symbol','PH5',
+          'shares',r.sh,'price_per_share',r.px,'order_fee',r.fee,'quote_currency','EUR','transaction_date',current_date - 20 + r.n));
+        v_h := (v_res->>'holding_id')::int; v_tx := (v_res->>'buy_tx_id')::int;
+      ELSE
+        v_res := finance.fn_book_stock_sell(jsonb_build_object('settlement_id',v_giro,'holding_id',v_h,'shares',r.sh,'price_per_share',r.px,
+          'order_fee',r.fee,'quote_currency','EUR','transaction_date',current_date - 20 + r.n));
+        v_tx := (v_res->>'sell_tx_id')::int;
+      END IF;
+      IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL H5 Trade %: %', r.n, v_res; END IF;
+      v_all := v_all + (SELECT amount FROM finance.transactions WHERE id = v_tx);
+      IF r.n > v_cut THEN
+        v_after := v_after + (SELECT amount FROM finance.transactions WHERE id = v_tx);
+        -- nach der Grenze: nichts gegenzubuchen, auch bei erneuter Pruefung
+        IF finance.fn_offset_confirmed_trade(v_tx) IS NOT NULL THEN RAISE EXCEPTION 'FAIL H5 Trade % nach der Grenze gegengebucht', r.n; END IF;
+      END IF;
+      IF finance.fn_get_balance(v_giro) <> 30000 + v_after OR (v_res->>'settlement_change')::numeric <> finance.fn_get_balance(v_giro) - v_b THEN
+        RAISE EXCEPTION 'FAIL H5 Grenze %, Trade %: Konto % statt %', v_cut, r.n, finance.fn_get_balance(v_giro), 30000 + v_after; END IF;
+    END LOOP;
+    SELECT concat_ws('/', shares, average_purchase_price, book_value) INTO v_row FROM finance.depot_holdings_overview WHERE holding_id = v_h;
+    IF v_cut = 0 THEN v_soll := v_row; END IF;
+    IF v_row IS DISTINCT FROM v_soll THEN RAISE EXCEPTION 'FAIL H5 Grenze %: Position % statt %', v_cut, v_row, v_soll; END IF;
+
+    -- Grenze faellt weg: jeder gedeckte Trade zaehlt genau einmal, die Position bleibt
+    UPDATE finance.accounts SET last_reconciled_at = NULL, last_reconciled_balance = NULL WHERE id = v_giro;
+    v_n := jsonb_array_length(finance.fn_release_trade_offsets(v_giro));
+    SELECT concat_ws('/', shares, average_purchase_price, book_value) INTO v_row FROM finance.depot_holdings_overview WHERE holding_id = v_h;
+    IF v_n <> v_cut OR finance.fn_get_balance(v_giro) <> 30000 + v_all OR v_row IS DISTINCT FROM v_soll
+       OR finance.fn_release_trade_offsets(v_giro) <> '[]'::jsonb THEN
+      RAISE EXCEPTION 'FAIL H5 Freigabe, Grenze %: % Zeilen, Konto % statt %, Position %', v_cut, v_n, finance.fn_get_balance(v_giro), 30000 + v_all, v_row; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS prop depot trade vs holding [bestaetigter Stand an 4 Grenzen]';
 END $$;
 
 ROLLBACK;

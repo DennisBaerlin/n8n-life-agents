@@ -46,4 +46,26 @@ BEGIN
     RAISE EXCEPTION 'FAIL [salary ohne Einheit]: %', v_out; END IF;
   RAISE NOTICE 'PASS [Gehalt mit Einheit + Jahreswert, Bestand ohne Einheit offen]';
 END $$;
+-- Lesen -> ergaenzen -> ganze Liste zurueckschreiben: tool_set_career_preferences ersetzt jede Liste im Ganzen, also muss
+-- der Header die Grenze zwischen zwei Eintraegen zeigen, auch wenn ein Eintrag selbst ein Komma traegt.
+DO $$
+DECLARE
+  v_labels CONSTANT jsonb := '{"preferred_aspects":"Wichtig","disliked_aspects":"Vermeiden","disliked_industries":"Branchen meiden","disliked_employers":"Arbeitgeber meiden"}';
+  v_list   CONSTANT jsonb := '["Muster, Beispiel & Partner","Nordwerk GmbH"]';
+  v_k      TEXT;
+  v_label  TEXT;
+  v_out    TEXT;
+  v_seen   JSONB;
+BEGIN
+  FOR v_k, v_label IN SELECT * FROM jsonb_each_text(v_labels) LOOP
+    UPDATE agent.core_contexts SET metadata = jsonb_build_object('facts', jsonb_build_object(v_k, v_list))
+     WHERE name = 'career_preferences';
+    v_out := career.fn_render_career_preferences('career_preferences');
+    SELECT to_jsonb(string_to_array(substring(v_out FROM v_label || ': ([^\n]*)'), '; ')) INTO v_seen;
+    IF v_seen IS DISTINCT FROM v_list THEN
+      RAISE EXCEPTION 'FAIL [% Eintrag mit Komma bleibt ein Eintrag]: %', v_k, v_out;
+    END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [vier Listen: Grenze zwischen Eintraegen bleibt lesbar]';
+END $$;
 ROLLBACK;

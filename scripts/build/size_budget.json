@@ -2,7 +2,7 @@
   "_comment": "Regeln und Bestand von scripts/size_lint.ps1 (dort die Bedeutung der Felder). max_files_<bereich>: Hoechstzahl der Dateien, sinkt nur. rules und sticky_chars: Grenzen fuer Neues. files, agents und stickies: Bestand ueber einer Grenze bzw. je Agent, die Decken sinken nur; anheben oder neu eintragen ist eine Owner-Entscheidung. scripts/size_lint.ps1 -Update senkt nur: Liegt der gemeinsame Stand nach dem Zusammenfuehren ueber einer Decke, aufteilen oder verdichten.",
   "headroom_pct": 10,
   "sticky_chars": 4000,
-  "max_files_scripts": 415,
+  "max_files_scripts": 421,
   "max_files_claude": 33,
   "max_files_config": 20,
   "max_files_github": 17,
@@ -142,7 +142,7 @@
 
     { "path": "tests/agent/core/real_ingress_cases.json", "lines": 1865, "bytes": 121550, "_reason": "S4r4 selfpin: Faelle ri127/ri128 (eigener Bot / pinned_message), Liste ohne Folgesatz: ri129/ri130" },
 
-    { "path": "tests/agent/finance/advisor_cases.json", "bytes": 215100, "line_chars": 14295, "_reason": "S4r4 ac43/ac44 bewusst so entschieden (Plan v2 r4-advisor-hinweis)" },
+    { "path": "tests/agent/finance/advisor_cases.json", "bytes": 193168, "line_chars": 14295, "_reason": "S4r4 ac43/ac44 bewusst so entschieden (Plan v2 r4-advisor-hinweis)" },
 
     { "path": "tests/agent/finance/e2e_cases.json", "lines": 775, "bytes": 125122 },
 

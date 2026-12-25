@@ -113,6 +113,7 @@ BEGIN
     PERFORM core.fn_advisor_topic_index('finance');
     PERFORM core.fn_advisor_hint_state('finance');     -- Hinweis-Lage des Snapshots
     PERFORM core.fn_advisor_handoff_mentions('finance', ARRAY['x']);
+    PERFORM core.fn_advisor_handoff_states('finance', ARRAY['x']);
     PERFORM core.fn_monitor_trigger_summary('finance');
     SELECT count(*) INTO v_cnt FROM core.fn_list_monitor_triggers('finance');  -- Advisor<->Monitor: Dedup-Lesefenster
     v_bool := core.fn_package_active('finance');
@@ -1903,6 +1904,7 @@ DECLARE
                               'fn_household_persons', 'fn_resolve_person', 'fn_ui_texts_for', 'fn_today',
                               'fn_resolve_date', 'fn_resolve_input_dates', 'fn_handoff_tasks_read', 'fn_advisor_open_handoffs',
                               'fn_advisor_open_points', 'fn_advisor_topic_index', 'fn_advisor_hint_state', 'fn_advisor_handoff_mentions',
+                              'fn_advisor_handoff_states',
                               'fn_handoff_register'];
   v_published_rw text[] := ARRAY['fn_menu_refresh_request', 'fn_set_onboarding_section', 'fn_check_write_permission', 'fn_person_chat_id',
                                  'fn_should_notify', 'fn_notify_resolve', 'fn_notify_told', 'fn_proactive_claim', 'fn_package_installed_at', 'fn_mark_told', 'fn_handoff_done_stamps', 'fn_handoff_done_ids', 'fn_dry_run', 'fn_reminder_allowed', 'fn_notify_forget_before',

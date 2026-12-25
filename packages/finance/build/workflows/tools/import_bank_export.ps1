@@ -15,7 +15,7 @@ function Build-ImportBankExport {
     $idFetch = Get-RequiredWorkflowId (Resolve-CoreServiceAlias 'core:fetch_telegram_file' $CoreServiceMap) 'Build-ImportBankExport'
     # user_message = Auftrag des Agenten, fest gebunden (import_tool_specs.ps1 USER_VALUE_TOOLS): die Prepare nimmt
     # closing_balance nur, wenn er in der aktuellen Nachricht steht
-    $trig = Build-Trigger @('file_id', 'account_name', 'closing_balance', 'transfer_account', 'user_message')
+    $trig = Build-Trigger @('file_id', 'account_name', 'closing_balance', 'transfer_account', 'payment_corrections', 'user_message')
 
     # Datei holen + Tabelle lesen: der geteilte Leser (../bank_export_table.ps1, gleich in tool_get_recurring_suggestions)
     $reader = New-BankExportTableReader -FetchId $idFetch -OnTable 'Setup begin'
@@ -37,6 +37,7 @@ function Build-ImportBankExport {
         closing_balance  = "`$('Start').first().json.closing_balance === undefined || `$('Start').first().json.closing_balance === null ? null : String(`$('Start').first().json.closing_balance)"
         table            = $tableExpr
         transfer_account = "`$('Start').first().json.transfer_account || null"
+        payment_corrections = "`$('Start').first().json.payment_corrections || null"   # nach Anpassen: Anteile an einer Zahlung
         user_message     = "String(`$('Start').first().json.user_message ?? '')"
     }
     # Vorpruefung: Karte 1 nur, wenn der Monats-Check danach laufen kann. Jede Rueckfrage der Prepare

@@ -14,7 +14,7 @@
 --   price_currency_confirmed (optional bool -- Kurs belegt in Kontowaehrung: Kontoauszug/Broker-Datei),
 --   recurring_payment_id (optional -- verknuepft den Kauf mit einem Sparplan), due_date (optional, nur mit
 --   recurring_payment_id -- die Faelligkeit, die der Kauf erledigt = recurring_due_date;
---   Default transaction_date; Abgleich-Sperre auf dem Verrechnungskonto -> {ok:false, code:'reconciled'}),
+--   Default transaction_date),
 --   cost_origin (optional, nur Bestandsuebernahme): export | estimated -> transactions.cost_origin.
 --   existing_position (optional bool, Default false -- Bestandsuebernahme einer bereits gehaltenen Position,
 --   z. B. beim Onboarding/Depotauszug-Import): der Kauf wird wie gewohnt gebucht (shares/avg aus
@@ -43,14 +43,14 @@
 --   Manueller Kauf (recurring_payment_id NULL) oder nicht-goal-Sparplan -> keine Wirkung (kein Journal).
 --   Idempotenz erbt vom Buy (die Journal-Zeilen teilen die Buy-Tx -> re-run kein Doppel-Insert).
 --   Rueckgabe: ok:true -> {ok:true, holding_id, buy_tx_id, settlement_balance, settlement_change,
---   total_shares, avg_purchase_price, group_id, effective} (Post-State: Trigger-gepflegte shares/avg +
---   neuer Verrechnungskonto-Saldo, nach den Triggern gelesen; group_id = Handle der Uebernahme-Gruppe (sonst NULL);
---   settlement_change = Saldo nachher - vorher, DB-Delta: Bestandsuebernahme 0, normaler Kauf -Kaufbetrag).
+--   total_shares, avg_purchase_price, group_id, effective, card_lines?} (Post-State nach den Triggern; group_id = Handle der
+--   Uebernahme-Gruppe, sonst NULL; settlement_change = DB-Delta: Bestandsuebernahme 0, normaler Kauf -Kaufbetrag, Kauf im
+--   bestaetigten Stand oder Startbetrag 0 mit Hinweis in card_lines, auch Sparplan: fn_offset_confirmed_trade).
 --   ok:false ohne Write und ohne RAISE ({reason}; das Tool reicht reason an den Agenten): ohne Ticker/ISIN, Depot-Typ-
 --   Mismatch (mit depot_type), nicht-positive oder unlesbare shares/Kurs (unlesbarer Kurs auch neben cost_basis_total),
 --   unlesbare oder negative order_fee, cost_basis_total unlesbar/<= 0/<= order_fee
 --   (echter Kauf) oder abweichend vom price_per_share, Stueckzahl/Betrag-Regel fn_trade_amount_reason, Kurswaehrung (s. o.),
---   {code:'already_booked'} (Sparplan-Ausfuehrung schon gebucht), {code:'reconciled'}, {code:'invalid_date'}.
+--   {code:'already_booked'} (Sparplan-Ausfuehrung schon gebucht), {code:'invalid_date'}.
 --   Ist die resultierende Holding ungetaggt (asset_class IS NULL -- neu ohne Tag oder bestehend
 --   untagged), faltet die fn eine null_tag-Fallback-Note in den {ok:true}-Envelope (kein Extra-SQL, der Post-State-
 --   SELECT liest asset_class mit). Nur der interaktive Agent surfaced sie (Sparplan-Ausfuehrung/Import bauen
@@ -125,6 +125,7 @@ DECLARE
     v_price_ccy  TEXT;
     v_pair       JSONB;
     v_total      NUMERIC;          -- cost_basis_total (Gesamt-Einstand einer Uebernahme), geparst
+    v_card       JSONB;       -- Hinweis, wenn der Kauf schon im Kontostand steckt
     v_group      UUID;             -- Handle der Uebernahme-Gruppe (Import haengt weitere Tranchen an)
 BEGIN
     v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'due_date']), ARRAY['order_fee', 'price_per_share']);   -- unlesbarer Kurs -> {ok:false}, nie still abgeleitet
@@ -288,14 +289,9 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'code', 'already_booked',
             'reason', 'This savings-plan execution (payment ' || v_rp_id || ' due ' || v_due || ') is already booked.');
     END IF;
-    -- Abgleich-Sperre: eine Sparplan-Ausfuehrung ist ein wiederkehrender Geldfluss vom
-    -- Verrechnungskonto; dessen Saldo-Abgleich enthaelt sie schon.
-    IF v_rp_id IS NOT NULL THEN
-        v_reason := finance.fn_reconciled_reason(v_settle, v_date);
-        IF v_reason IS NOT NULL THEN
-            RETURN jsonb_build_object('ok', false, 'code', 'reconciled', 'reason', v_reason);
-        END IF;
-    END IF;
+    -- Konto vor Position sperren (Reihenfolge wie fn_apply_bank_statement): die Pruefung in fn_offset_confirmed_trade und
+    -- v_bal_before sehen so einen gleichzeitigen Abgleich.
+    PERFORM 1 FROM finance.account_balances WHERE account_id = v_settle FOR UPDATE;
 
     -- ISIN-Lookup fuer Aktien/ETFs; Symbol-Lookup fuer Krypto (v_isin IS NULL).
     v_holding := finance.fn_depot_holding_id(v_depot, v_isin, v_symbol);
@@ -378,6 +374,9 @@ BEGIN
         END IF;
     END IF;
 
+    IF NOT v_existing THEN
+        v_card := finance.fn_offset_confirmed_trade(v_buy);
+    END IF;
     -- Post-State nach den Triggern: Verrechnungskonto-Saldo + Holding shares/avg + Anlageklasse.
     SELECT balance INTO v_bal
     FROM finance.account_balances WHERE account_id = v_settle;
@@ -395,6 +394,7 @@ BEGIN
                               THEN jsonb_build_object('price_per_share', v_price)
                                    || CASE WHEN NOT v_existing THEN jsonb_build_object('total_debited', v_total) ELSE '{}'::jsonb END
                               ELSE '{}'::jsonb END)
+        || CASE WHEN v_card IS NOT NULL THEN jsonb_build_object('card_lines', v_card) ELSE '{}'::jsonb END
         || CASE WHEN v_holding_cls IS NULL
                 THEN jsonb_build_object('null_tag', jsonb_build_object(
                     'symbol', v_symbol,

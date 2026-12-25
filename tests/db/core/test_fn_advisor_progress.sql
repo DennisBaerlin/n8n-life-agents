@@ -195,4 +195,33 @@ BEGIN
   RAISE NOTICE 'PASS [7 Objekt-Abschnitte]';
 END $$;
 
+CREATE OR REPLACE FUNCTION pg_temp.sv(p_sec text, p_topic text, p_text text, p_more jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT agent.fn_advisor_save_section(jsonb_strip_nulls(jsonb_build_object('domain','__pg__','chat_id','111','section_key',p_sec,'topic',p_topic,'section_content',p_text)) || p_more) $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pub() RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT agent.fn_advisor_publish_plan('{"domain":"__pg__","chat_id":"111","check_findings":"[]","check_passes":1,"reminders":"[]"}') $f$;
+CREATE OR REPLACE FUNCTION pg_temp.st(p_status text DEFAULT 'draft') RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT interview_state FROM agent.advisor_plans WHERE domain='__pg__' AND status=p_status $f$;
+
+-- Offener Eintrag der vorigen Version zaehlt nach dem Veroeffentlichen weiter; uebernommene Teile gelten im Entwurf nicht als besprochen.
+DO $$
+DECLARE r jsonb;
+BEGIN
+  DELETE FROM agent.chat_prompts; DELETE FROM agent.handoff_tasks WHERE domain = '__pg__'; DELETE FROM agent.advisor_plans WHERE domain = '__pg__';
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('finance.plan_section.emergency_reserve','de','N','finance') ON CONFLICT DO NOTHING;
+  PERFORM pg_temp.sv('household_basics','H','h','{"handoff_tasks":[{"kind":"other","text":"alt"}]}');
+  PERFORM pg_temp.sv('emergency_reserve','N','n'); PERFORM pg_temp.sv('goals_triggers','Z','z');
+  r := pg_temp.pub(); IF ((r->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [P0]: %', r; END IF;
+  UPDATE agent.advisor_plans SET created_at = now() - interval '9 days' WHERE domain = '__pg__';
+  UPDATE agent.handoff_tasks SET created_at = now() - interval '8 days' WHERE domain = '__pg__';
+  PERFORM pg_temp.sv('goals_triggers','Z','z2','{"handoff_tasks":[{"kind":"other","text":"neu"}]}');
+  r := core.fn_advisor_progress('{"domain":"__pg__","chat_id":"111"}');
+  IF (r->>'phase' <> 'talk' OR (r->>'parts_done')::int <> 1 OR r->>'current_key' <> 'household_basics' OR (r->'handoffs'->>'total')::int <> 1) IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [P1 Entwurf]: %', r; END IF;
+  PERFORM pg_temp.pub();
+  r := core.fn_advisor_progress('{"domain":"__pg__","chat_id":"111"}');
+  IF (r->>'phase' <> 'enter' OR (r->'handoffs'->>'total')::int <> 2 OR (r->'handoffs'->>'done')::int <> 0 OR (r->>'parts_done')::int <> 3) IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [P2 alter Eintrag fehlt]: %', r; END IF;
+  RAISE NOTICE 'PASS [P uebernommen und alte Eintraege]';
+END $$;
+
 ROLLBACK;

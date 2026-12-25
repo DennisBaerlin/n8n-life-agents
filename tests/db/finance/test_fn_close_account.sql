@@ -9,6 +9,7 @@ DECLARE
   v_status      TEXT;
   v_settle_id2  INT;
   v_depot_id2   INT;
+  v_blocked     BOOLEAN := false;
 BEGIN
 
   -- Setup: Konto anlegen
@@ -43,15 +44,17 @@ BEGIN
   BEGIN
     INSERT INTO finance.transactions (account_id, amount, transaction_date, category, description)
     VALUES (v_acct_id, 100, CURRENT_DATE, 'other', 'Post-Close-TX');
-    RAISE EXCEPTION 'FAIL fn_close_account [insert_guard]: INSERT auf closed-Konto haette fehlschlagen muessen';
   EXCEPTION
     WHEN others THEN
-      IF SQLERRM LIKE '%closed%' THEN
-        RAISE NOTICE 'PASS fn_close_account [insert_guard]: Trigger blockiert (%).', SQLERRM;
-      ELSE
+      v_blocked := true;
+      IF SQLERRM NOT LIKE '%closed%' THEN
         RAISE EXCEPTION 'FAIL fn_close_account [insert_guard]: falscher Fehler: %', SQLERRM;
       END IF;
   END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'FAIL fn_close_account [insert_guard]: INSERT auf closed-Konto haette fehlschlagen muessen';
+  END IF;
+  RAISE NOTICE 'PASS fn_close_account [insert_guard]: Trigger blockiert';
 
   -- TEST 3: Guard - bereits geschlossenes Konto erneut schliessen
   BEGIN

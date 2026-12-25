@@ -97,13 +97,13 @@ BEGIN
          'section_data', jsonb_build_object('glidepath', jsonb_build_object('start_age', 60))));
   IF (r->>'ok')::boolean IS NOT FALSE OR r->>'code' IS DISTINCT FROM 'block_in_two_topics' THEN
     RAISE EXCEPTION 'FAIL [3 block_in_two_topics]: %', r; END IF;
-  -- dasselbe Thema mit seinem eigenen Block neu speichern = Ersetzen, keine Kollision; ohne Block faellt er weg
+  -- dasselbe Thema mit seinem eigenen Block neu speichern = Ersetzen, keine Kollision; section_data {} nimmt ihn heraus
   r := agent.fn_advisor_save_section(jsonb_build_object('domain','__tp_fin__','reminders','[]','section_key','wealth_building',
          'topic','GLEITPFAD','section_content','Ab 60 Aktienquote senken.',
          'section_data', jsonb_build_object('glidepath', jsonb_build_object('start_age', 60))));
   IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [3 eigener Block ersetzt]: %', r; END IF;
   r := agent.fn_advisor_save_section(jsonb_build_object('domain','__tp_fin__','reminders','[]','section_key','wealth_building',
-         'topic','Gleitpfad','section_content','Kein Gleitpfad.'));
+         'topic','Gleitpfad','section_content','Kein Gleitpfad.', 'section_data', '{}'));
   SELECT interview_state INTO v_state FROM agent.advisor_plans WHERE id = v_pid;
   IF v_state->'wealth_building'->'data' ? 'glidepath' OR NOT (v_state->'wealth_building'->'data' ? 'target_allocation') THEN
     RAISE EXCEPTION 'FAIL [3 Block mit dem Thema entfernt]: %', v_state->'wealth_building'; END IF;
@@ -129,7 +129,7 @@ BEGIN
          'topic','Kredit Wohnung','section_content','Sondertilgung 5 % jährlich nutzen.',
          'section_data', jsonb_build_object('goal', jsonb_build_object('x', 2))));
   r := agent.fn_advisor_save_section(jsonb_build_object('domain','__tp_fin__','reminders','[]','section_key','debts_loans',
-         'topic','Kredit Wohnung','section_content','Sondertilgung 5 % jährlich nutzen.'));
+         'topic','Kredit Wohnung','section_content','Sondertilgung 5 % jährlich nutzen.', 'section_data', '{}'));
   SELECT interview_state INTO v_state FROM agent.advisor_plans WHERE id = v_pid;
   IF v_state->'debts_loans' ? 'data' OR v_state->'debts_loans'->'legacy_data' ? 'goal' THEN
     RAISE EXCEPTION 'FAIL [4 Alt-Block kam zurueck]: %', v_state->'debts_loans'; END IF;
@@ -140,16 +140,13 @@ BEGIN
     RAISE EXCEPTION 'FAIL [4 Notiz zweimal]: %', r; END IF;
   RAISE NOTICE 'PASS [4 legacy_content + Kartennotiz]';
 
-  -- ---------- 5) Save ohne topic (Paket ohne Config) behaelt topics ----------
+  -- ---------- 5) Save ohne topic in einen Abschnitt mit Themen (Paket ohne Config): der Text stuende sonst nirgends im Plan ----------
   r := agent.fn_advisor_save_section(jsonb_build_object('domain','__tp_car__','section_key','targets','topic','Zielrolle',
          'section_content','Data Analyst.'));
   r := agent.fn_advisor_save_section(jsonb_build_object('domain','__tp_car__','section_key','targets',
          'section_content','Gesamttext neu.'));
-  IF (r->>'ok')::boolean IS NOT TRUE OR r->'topics' <> '["Zielrolle"]'::jsonb THEN RAISE EXCEPTION 'FAIL [5 Post-State]: %', r; END IF;
-  SELECT interview_state INTO v_state FROM agent.advisor_plans WHERE domain = '__tp_car__' AND status = 'draft';
-  IF v_state->'targets'->>'content' <> 'Gesamttext neu.' OR jsonb_array_length(v_state->'targets'->'topics') <> 1 THEN
-    RAISE EXCEPTION 'FAIL [5 topics behalten]: %', v_state; END IF;
-  RAISE NOTICE 'PASS [5 Save ohne topic behaelt topics]';
+  IF (r->>'ok')::boolean IS NOT FALSE OR r->>'code' IS DISTINCT FROM 'topic_required' OR r->'topics' <> '["Zielrolle"]'::jsonb THEN RAISE EXCEPTION 'FAIL [5 topic_required]: %', r; END IF;
+  RAISE NOTICE 'PASS [5 Save ohne topic neben Themen abgelehnt]';
 
   -- ---------- 6) Lesen: content aus den Themen, legacy nicht im content ----------
   SELECT * INTO v_row FROM core.fn_advisor_read_plan('__tp_fin__') WHERE status = 'draft';

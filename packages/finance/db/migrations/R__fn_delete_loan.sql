@@ -1,11 +1,12 @@
 -- ============================================================
 -- fn_delete_loan (ATOMIC WRITE) -- Hard-DELETE einer Kredit-Fehlanlage (Inverse von create_loan)
 --   Nur fuer eine versehentlich angelegte Kredit-Konstruktion ohne gebuchte Raten; ein bedienter Kredit
---   bleibt (settle_loan zum Abloesen, set_loan fuer status=refinanced).
+--   bleibt (settle_loan zum Abloesen, mit new_loan_name fuer eine Umschuldung).
 --   Eingabe jsonb: loan_name (Pflicht; Resolve findet auch paused, Fehlanlagen ohne Annuitaet).
 --   Rueckgabe: {ok:true, action:'deleted', loan_id, loan_account_id}.
 --   {ok:false} (kein RAISE): code 'not_found' (candidates []) / 'ambiguous' (candidates);
---   >=1 gebuchte Rate (category loan_payment/principal/settlement) -> reason + repayment_count.
+--   >=1 gebuchte Rate (category loan_payment/principal/settlement) -> reason + repayment_count;
+--   ersetzt einen umgeschuldeten Kredit -> code 'replaces_loan' (erst die Umschuldung stornieren).
 --   Seiteneffekte (Inverse von create_loan): loescht Disbursement-Beine (Eroeffnung + ggf. Auszahlung, via loan_id),
 --   Loan-Stammdaten, die Raten-Kette der Rate-rp, balance-Zeile und das dedizierte Loan-Konto.
 --   Debit-/Disbursement-Konto (echte Konten des Nutzers) bleiben unangetastet.
@@ -38,8 +39,15 @@ BEGIN
     IF v_cnt > 0 THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'This loan has ' || v_cnt || ' booked repayment(s) and cannot be deleted. '
-                   || 'Use settle_loan to pay it off, or set_loan to mark it refinanced.',
+                   || 'Use tool_settle_loan to pay it off or, with new_loan_name, when a new loan replaced it.',
             'repayment_count', v_cnt);
+    END IF;
+
+    -- Traegt er die Schuld eines umgeschuldeten Kredits, verschwaende sie mit ihm.
+    IF EXISTS (SELECT 1 FROM finance.loans WHERE replaced_by_loan_id = v_loan.id) THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'replaces_loan',
+            'reason', 'This loan replaced "' || (SELECT string_agg(name, '", "' ORDER BY id) FROM finance.loans WHERE replaced_by_loan_id = v_loan.id)
+                   || '" in a refinancing and carries its debt. Void that refinancing booking first (tool_void_transaction), then delete this loan.');
     END IF;
 
     -- Reihenfolge FK-sicher:

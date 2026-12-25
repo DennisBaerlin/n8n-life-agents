@@ -22,7 +22,7 @@
 --   interest_not_yet); ohne Stichtag, mit unveraendertem Zins oder ohne solche Rate gilt er sofort. Er kommt immer allein: Zusammen mit
 --   Rate, Tag oder Status verschoebe jede andere Ablehnung oder das Fortsetzen ab heute auch seinen Stichtag (code interest_alone).
 --   Ausnahme: Ein Kredit ohne Rate braucht effective_from fuer die erste; liegt sie heute oder frueher, gilt der Zins mit ihr.
---   Nicht abgebildet: der mehrschrittige Umschuldungs-Flow (neues Konto + Settlement-Buchung + neuer Kredit).
+--   Umschuldung laeuft ueber fn_settle_loan: 'refinanced' mit Restschuld -> code use_replacement; ersetzter Kredit -> code loan_replaced.
 --   Eingabe jsonb: loan_id (im n8n aufgeloest), name, lender, borrower_person_id (Slug; leer=unveraendert),
 --   interest_rate, interest_rate_fixed_until, term_end_date, monthly_annuity, schedule_day_of_month, effective_from,
 --   original_amount, disbursement_date, status, notes.
@@ -109,6 +109,11 @@ BEGIN
             || 'from which day the new interest applies.');
     END IF;
 
+    IF v_loan.replaced_by_loan_id IS NOT NULL AND v_status <> v_loan.status THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'loan_replaced', 'reason',
+            'This loan was refinanced: "' || (SELECT name FROM finance.loans WHERE id = v_loan.replaced_by_loan_id) || '" carries its debt now. '
+                   || 'Nothing was changed. If the refinancing was recorded by mistake, void its booking on the old loan account first (tool_void_transaction).');
+    END IF;
     -- ohne Restschuld nie wieder aktiv, auch nicht ueber "pausiert" oder mit einer neuen Rate
     IF v_loan.status <> 'active' AND (v_status = 'active' OR (v_status IS NULL AND v_rp IS NULL AND v_annuity IS NOT NULL))
        AND COALESCE((SELECT b.balance FROM finance.account_balances b WHERE b.account_id = v_loan.loan_account_id), 0) >= 0 THEN
@@ -193,6 +198,12 @@ BEGIN
        AND COALESCE((SELECT b.balance FROM finance.account_balances b WHERE b.account_id = v_loan.loan_account_id), 0) < 0 THEN
         RETURN jsonb_build_object('ok', false, 'code', 'use_settle_tool',
             'reason', 'The loan still has a remaining debt - record the payoff with tool_settle_loan (it books the final payment and marks the loan paid off).');
+    END IF;
+    -- ebenso "umgeschuldet": Der Status allein liesse die alte Schuld neben der neuen stehen
+    IF v_status = 'refinanced' AND EXISTS (SELECT 1 FROM finance.account_balances b WHERE b.account_id = v_loan.loan_account_id AND b.balance < 0) THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'use_replacement', 'reason',
+            'The status alone would leave the old debt standing next to the new one. Record the new loan first (tool_create_loan, if it is not there yet), '
+                   || 'then call tool_settle_loan for this loan with new_loan_name = the new loan. No money left an account, so do not ask for one.');
     END IF;
     IF v_irate IS NOT NULL AND v_irate < 0 THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'Interest rate must not be negative, got ' || v_irate || '.');

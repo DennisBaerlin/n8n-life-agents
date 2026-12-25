@@ -1,17 +1,19 @@
 ﻿#Requires -Version 7.6
 # Dot-gesourct von build.ps1 (Helper + Script-Scope-Creds im Parent-Scope).
 
-# --- tool_settle_loan (vorzeitige Abloesung buchen: Restschuld -> 0, paid_off, Rate beendet) ---
+# --- tool_settle_loan (Abloesung vom Geldkonto oder durch einen neuen Kredit: Restschuld -> 0, Rate beendet) ---
 function Build-SettleLoan {
     # Enge Paket-Schreibrolle (finance_rw) statt Owner-Cred; Build-Pg liest $CRED_POSTGRES per Dynamic-Scope.
     $CRED_POSTGRES = $CRED_FINANCE_RW
-    $trig = Build-Trigger @('loan_name','debit_account_name','settlement_date','settlement_amount')
+    $trig = Build-Trigger @('loan_name','debit_account_name','settlement_date','settlement_amount','new_loan_name')
 
     $resAcc = Build-Pg 'Resolve Debit Account' @(220, 0) `
         "=SELECT id, hit_count, candidates, label FROM finance.fn_resolve_account((`$1::jsonb)->>'debit_account_name', ARRAY['cash']);" `
         ([ordered]@{ debit_account_name = '$(''Start'').item.json.debit_account_name' })
 
-    $ifAcc = Build-If 'Debit unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
+    # Umschuldung (new_loan_name): vom Geldkonto geht nichts ab, also braucht es keins; den Namen loest fn_settle_loan auf.
+    $refi = "!!`$('Start').item.json.new_loan_name"
+    $ifAcc = Build-If 'Debit unique?' @(440, 0) "={{ $refi || Number(`$json.hit_count) === 1 }}" 'true' 'equals' 'boolean'
 
     $errAcc = Build-ToolError 'Debit ambiguous' @(660, 240) `
         "=Debit account '{{ `$('Start').item.json.debit_account_name }}' resolves to {{ `$('Resolve Debit Account').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Debit Account').item.json.candidates) }}. Ask the user which exact account to use."
@@ -31,6 +33,7 @@ function Build-SettleLoan {
         -Params ([ordered]@{
             loan_name         = '$(''Start'').item.json.loan_name'
             debit_account_id  = '$(''Resolve Debit Account'').item.json.id'
+            new_loan_name     = '$(''Start'').item.json.new_loan_name'
             settlement_date   = '$(''Start'').item.json.settlement_date'
             settlement_amount = '$(''Start'').item.json.settlement_amount'
         })
@@ -45,10 +48,10 @@ function Build-SettleLoan {
         (New-HitlLine 'finance.label.remaining_debt_current' "$L.remaining_debt" -Kind money -EurByModel)
         (New-HitlLine 'finance.label.settlement_sum'         "($withInt ? 'finance.tpl.settle_with_interest' : 'finance.tpl.plain')" -Kind tpl -Params @{
             value    = (New-HitlValue -Kind money -Value "($S.settlement_amount || $L.remaining_debt)" -EurByModel)
-            interest = (New-HitlValue -Kind money -Value "(Number($S.settlement_amount) - Number($L.remaining_debt))" -EurByModel) })
-        (New-HitlLine 'finance.label.debit_account'          "`$('Resolve Debit Account').item.json.label")
+            interest = (New-HitlValue -Kind money -Value "(Number($S.settlement_amount) - Number($L.remaining_debt))" -EurByModel) } -If "!($refi)")
+        (New-HitlLine 'finance.label.debit_account'          "`$('Resolve Debit Account').item.json.label" -If "!($refi)")
         (New-HitlLine 'core.label.date'                      (Get-DryEffectiveExpr 'settlement_date') -Kind date)
-        (New-HitlNote -Key 'finance.note.settle_loan_action')
+        (New-HitlNote -Key 'finance.note.settle_loan_action' -If "!($refi)")
     )
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1760, 0) $gateId 'agent.tool_human_approval' `
@@ -73,11 +76,11 @@ function Build-SettleLoan {
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(880, -220) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Dry run = fn_settle_loan mit denselben Werten, immer zurückgerollt. ok:false (keine Restschuld, Ablösesumme kleiner als die Restschuld) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception (mehrdeutig; nicht gefunden fängt vorher das Found?-Gate als Tool-Fehler) -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 400
+        'Dry run = fn_settle_loan mit denselben Werten, immer zurückgerollt. ok:false (keine Restschuld, Ablösesumme kleiner als die Restschuld, neuer Kredit fehlt) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception (mehrdeutig; nicht gefunden fängt vorher das Found?-Gate als Tool-Fehler) -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 400
 
     $stickyFn = Build-Sticky 'fn_settle_loan: 2-Bein-Ablösung' @(2200, -300) `
         'group_id; Restschuld -> 0; paid_off; Rate beendet' `
-        'fn_settle_loan liest die Restschuld (GREATEST(-Saldo,0)) und bucht 2 Beine mit gemeinsamer group_id (category settlement): Giro -Ablösesumme, Kreditkonto +Restschuld (Saldo via Trigger -> 0). interest = Ablösesumme - Restschuld (implizit). Danach loan.status=paid_off und die Rate-rp wird beendet (status=paused + valid_to=Datum). Keine Restschuld -> {ok:false}; Ablösesumme < Restschuld -> {ok:false} (book_loan_payment für Teilzahlung). RAISE bei nicht gefunden/mehrdeutig (nicht gefunden fängt vorher das Found?-Gate des Tools).' 260 540
+        'fn_settle_loan liest die Restschuld (GREATEST(-Saldo,0)) und bucht 2 Beine mit gemeinsamer group_id (category settlement): Giro -Ablösesumme, Kreditkonto +Restschuld (Saldo via Trigger -> 0). interest = Ablösesumme - Restschuld (implizit). Danach loan.status=paid_off und die Rate-rp wird beendet (status=paused + valid_to=Datum). Umschuldung (new_loan_name): nur das Bein am Kreditkonto, Status refinanced. Keine Restschuld -> {ok:false}; Ablösesumme < Restschuld -> {ok:false} (book_loan_payment für Teilzahlung). RAISE bei nicht gefunden/mehrdeutig (nicht gefunden fängt vorher das Found?-Gate des Tools).' 260 540
 
     $nodes = @($trig, $resAcc, $ifAcc, $errAcc, $readLoan, $found.If, $found.Err) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
                $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)

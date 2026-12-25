@@ -1864,10 +1864,9 @@ ALTER TABLE finance.pension_statements ADD COLUMN IF NOT EXISTS regular_retireme
 --   term_end_date = Laufzeitende (letzte Rate; bei Schlussrate deren Termin, Betrag in notes).
 --
 -- Refinancing / Umschuldung:
---   - Set old loan: status='refinanced'
---   - Settle old loan account: amount = +Restschuld, category='settlement'
---   - Create new finance.accounts (new Kreditkonto) + new finance.loans entry
---   - Link successive loans via real_estate_id or name convention
+--   - Create the new loan first (fn_create_loan: own Kreditkonto, no payout booking)
+--   - fn_settle_loan with new_loan_name: one leg on the old loan account (+Restschuld, category='settlement'), no money account;
+--     old loan status='refinanced', replaced_by_loan_id -> new loan. Voiding that leg restores the old loan.
 --
 -- Family debts / paused repayment: keine Raten-Kette (recurring_payment_id NULL), status='paused'
 -- ============================================================
@@ -1890,9 +1889,11 @@ CREATE TABLE IF NOT EXISTS finance.loans (
     recurring_payment_id      int REFERENCES finance.recurring_payments(id),
     notes                     text,
     settled_from              jsonb,                     -- Zustand vor dem Abschluss {status, chain:[{id,status,valid_to}], paid_off_on} (fn_mark_loan_paid_off); fn_void_transaction stellt ihn exakt wieder her
+    replaced_by_loan_id       int REFERENCES finance.loans(id),             -- Umschuldung: der Kredit, der diese Schuld uebernommen hat (fn_settle_loan); NULL = keine
     created_at                timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE finance.loans ADD COLUMN IF NOT EXISTS settled_from jsonb;
+ALTER TABLE finance.loans ADD COLUMN IF NOT EXISTS replaced_by_loan_id int REFERENCES finance.loans(id);
 -- Laufender Kredit: Ursprungswerte optional; idempotent.
 ALTER TABLE finance.loans ALTER COLUMN original_amount DROP NOT NULL;
 ALTER TABLE finance.loans ALTER COLUMN disbursement_date DROP NOT NULL;

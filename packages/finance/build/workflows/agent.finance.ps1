@@ -672,7 +672,7 @@ $nToolSetLoan = New-ToolWorkflowNode 'tool_set_loan' `
         ,@('effective_from', ('First debit with the new rate/day, or start of the new interest (' + (Get-DateParamHint) + ') - only if the user names it (empty = planned change, else next due rate); required when the loan has no rate yet'), 'string', '')
         ,@('original_amount', 'Original loan sum in EUR - only to add it to a loan recorded with its remaining debt', 'string', '')
         ,@('disbursement_date', ('Payout date (' + (Get-DateParamHint) + ') - only to add it to a loan recorded with its remaining debt'), 'string', '')
-        ,@('status', 'active, paused, paid_off or refinanced', 'string', '')
+        ,@('status', 'active or paused (paid off / refinanced: tool_settle_loan)', 'string', '')
         ,@('notes', 'New free-text notes', 'string', '')
     ) @(3360, 208)
 
@@ -880,18 +880,19 @@ $nToolDeleteRecurringPayment = New-ToolWorkflowNode 'tool_delete_recurring_payme
     ) @(5760, 208)
 
 $nToolDeleteLoan = New-ToolWorkflowNode 'tool_delete_loan' `
-    'Delete a loan that was created BY MISTAKE (the inverse of creating it: removes the loan, its loan account, the opening/disbursement bookings and the rate). Hard-DELETE only when NO repayments have been booked yet; if repayments exist the tool returns ok:false - to pay a real loan off use tool_settle_loan, to mark it refinanced use tool_set_loan. The debit/disbursement accounts are kept. Relay an ok:false and do NOT retry. Call this tool directly - it shows an approve/decline summary first. Input: loan_name.' `
+    'Delete a loan that was created BY MISTAKE (the inverse of creating it: removes the loan, its loan account, the opening/disbursement bookings and the rate). Hard-DELETE only when NO repayments have been booked yet; if repayments exist the tool returns ok:false - to close a real loan use tool_settle_loan. The debit/disbursement accounts are kept. Relay an ok:false and do NOT retry. Call this tool directly - it shows an approve/decline summary first. Input: loan_name.' `
     @(
         ,@('loan_name', 'Exact name of the loan to delete', 'string')
     ) @(5920, 208)
 
 $nToolSettleLoan = New-ToolWorkflowNode 'tool_settle_loan' `
-    'Pay off a loan early (full settlement). Books the payoff in one transaction (debit account out, remaining debt to zero), sets the loan to paid_off and ends the rate. Provide loan_name and debit_account_name (the cash account the money comes from). settlement_amount is optional - default is the exact remaining debt; pass a higher amount only if there is an early-repayment fee/interest (the difference is recorded as interest). For a normal monthly instalment use tool_book_loan_payment instead. The tool shows an approve/decline summary first.' `
+    'Close a loan before its last rate. PAID OFF: debit_account_name = cash account the money came from; settlement_amount only if more than the remaining debt was paid (the rest is recorded as interest). REFINANCED (Umschuldung, a new loan took over the debt): record the new loan first with tool_create_loan, then pass new_loan_name and no account. Ends the rate. For a normal instalment use tool_book_loan_payment. The tool shows an approve/decline summary first.' `
     @(
         ,@('loan_name', 'Exact name of the loan to settle', 'string')
-        ,@('debit_account_name', 'Exact name of the cash account the payoff is debited from', 'string')
+        ,@('debit_account_name', 'Exact name of the cash account the payoff is debited from', 'string', '')
+        ,@('new_loan_name', 'Refinancing only: exact name of the new loan', 'string', '')
         ,@('settlement_date', ('Settlement date (' + (Get-DateParamHint) + ') (default today)'), 'string', '')
-        ,@('settlement_amount', 'Total amount paid (EUR). Omit to settle exactly the remaining debt; higher = includes early-repayment interest/fee.', 'string', '')
+        ,@('settlement_amount', 'Total amount paid (EUR). Omit = exactly the remaining debt.', 'string', '')
     ) @(6080, 208)
 
 $nToolSellRealEstate = New-ToolWorkflowNode 'tool_sell_real_estate' `

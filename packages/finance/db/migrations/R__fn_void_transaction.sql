@@ -40,6 +40,7 @@
 --   {ok:false, code:'reconciliation_booking', reconciled_at, latest, undoable, reason}: nie einzeln geloescht; der Grund
 --   nennt den Rueckweg (juengster Abgleich: zuruecknehmen mit tool_void_bank_statement; aelterer: erst die spaeteren;
 --   undoable false = Zeile ohne gemerkten Stand davor: ein neuer Abgleich mit dem echten Kontostand korrigiert).
+--   Andere Buchung eines umgeschuldeten Kredits (replaced_by_loan_id) -> {ok:false, code:'loan_replaced'}: erst die Umschuldung stornieren.
 --   Eroeffnung eines Kredits (disbursement) -> {ok:false, code:'loan_opening'}, Weg tool_delete_loan.
 --   Der Probelauf reicht nur error/code an den Agenten weiter, darum steht alles im reason.
 --   RAISE nur bei not-found (der Agent uebergibt eine gelesene id).
@@ -138,6 +139,22 @@ BEGIN
                            ELSE 'delete the whole loan with tool_delete_loan.' END);
     END IF;
 
+    -- 1e. Umgeschuldeter Kredit: Seine Schuld traegt der neue. Nur die Umschuldung selbst (einziges Bein, am Kreditkonto) laesst sich
+    --     stornieren; jede andere Buchung liesse einen Teil der Schuld doppelt aufleben.
+    SELECT l.name AS old_name, n.name AS new_name, s.id AS refi_id INTO v_bad
+      FROM finance.loans l
+      JOIN finance.loans n ON n.id = l.replaced_by_loan_id
+      LEFT JOIN LATERAL (SELECT t.id FROM finance.transactions t WHERE t.loan_id = l.id AND t.account_id = l.loan_account_id AND t.category = 'settlement'
+                            AND NOT EXISTS (SELECT 1 FROM finance.transactions x WHERE x.group_id = t.group_id AND x.id <> t.id)
+                          ORDER BY t.id DESC LIMIT 1) s ON true
+     WHERE l.id IN (SELECT loan_id FROM finance.transactions WHERE id = ANY(v_ids)) AND s.id <> ALL (v_ids)
+     LIMIT 1;
+    IF FOUND THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'loan_replaced',
+            'reason', 'The loan "' || v_bad.old_name || '" was refinanced, "' || v_bad.new_name || '" carries its debt now. Void the refinancing first '
+                   || '(transaction id ' || v_bad.refi_id || '), then this booking. Tell the user both steps before you start.');
+    END IF;
+
     -- 2. Oversell-Guard: kein betroffenes Depot darf nach dem Void negativ werden.
     FOR v_bad IN
         SELECT h.id AS holding_id, h.symbol,
@@ -220,7 +237,7 @@ BEGIN
     DELETE FROM finance.transactions WHERE id = ANY(v_ids);
     GET DIAGNOSTICS v_count = ROW_COUNT;
 
-    -- 4b. Status-Ruecknahme "abbezahlt": jeder betroffene Kredit, der paid_off ist, einen
+    -- 4b. Status-Ruecknahme "abbezahlt"/"umgeschuldet": jeder betroffene Kredit, der paid_off oder refinanced ist, einen
     --     gespeicherten Vorzustand (settled_from, von fn_mark_loan_paid_off) hat und nach dem Loeschen wieder
     --     Restschuld traegt, geht exakt auf diesen Zustand zurueck: Kredit-Status, Raten-Kette mit Status + Ende je
     --     Glied (settled_from.chain; Altformat settled_from.rp_id = nur der Kopf bleibt lesbar). Deckt
@@ -229,12 +246,12 @@ BEGIN
         SELECT lo.id, lo.settled_from
         FROM finance.loans lo
         JOIN finance.account_balances b ON b.account_id = lo.loan_account_id
-        WHERE lo.id = ANY(v_loan_ids) AND lo.status = 'paid_off' AND lo.settled_from IS NOT NULL
+        WHERE lo.id = ANY(v_loan_ids) AND lo.status IN ('paid_off', 'refinanced') AND lo.settled_from IS NOT NULL
           AND b.balance < 0
     ), l AS (
         UPDATE finance.loans lo
         SET status = (pre.settled_from->>'status')::finance.loan_status,
-            settled_from = NULL
+            settled_from = NULL, replaced_by_loan_id = NULL
         FROM pre
         WHERE lo.id = pre.id
         RETURNING lo.id, lo.status

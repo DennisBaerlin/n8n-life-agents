@@ -49,7 +49,8 @@ BEGIN
     -- R1 zwei Lagen (Tag 1 und Tag 28), aus pausiert und aus umgeschuldet: nichts aus der Pause offen, genannt, naechste Rate stimmt
     FOREACH v_dom IN ARRAY ARRAY[1, 28] LOOP
         n := n + 1;
-        i := pg_temp.mk('__t_slr_r1_' || v_dom || '__', a, v_dom, CASE v_dom WHEN 1 THEN 'paused' ELSE 'refinanced' END);
+        i := pg_temp.mk('__t_slr_r1_' || v_dom || '__', a, v_dom);
+        UPDATE finance.loans SET status = 'refinanced' WHERE id = i AND v_dom = 28;   -- Altbestand: fn_set_loan setzt das mit Restschuld nicht mehr
         SELECT array_agg(d ORDER BY d) INTO v_skip FROM (SELECT pg_temp.m(k) + v_dom - 1 AS d FROM generate_series(-2, 0) k) x WHERE d < t;
         v_first := finance.fn_schedule_first_occurrence(t, 1, 'month', v_dom::smallint, NULL);
         r := pg_temp.go(i);

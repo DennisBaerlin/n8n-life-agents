@@ -90,7 +90,7 @@
 
     { "path": "packages/finance/db/migrations/R__fn_import_bundle.sql", "lines": 548 },
 
-    { "path": "packages/finance/db/migrations/R__fn_import_validate_row.sql", "lines": 550 },
+    { "path": "packages/finance/db/migrations/R__fn_import_validate_row.sql", "lines": 500 },
 
     { "path": "packages/finance/db/migrations/R__fn_set_savings_goal.sql", "lines": 632 },
 

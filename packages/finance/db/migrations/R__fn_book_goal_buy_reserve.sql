@@ -41,7 +41,8 @@ $$;
 --   Waehrung und value_date): current_amount bleibt konserviert, das Journal append-only. Die Originale verlieren
 --   source_tx_id wie beim Loeschen der Buchung (FK SET NULL), sonst nahme ein spaeteres Storno sie ein zweites Mal zurueck.
 --   Eingabe: p_tx_ids. Rueckgabe: NULL = erledigt (auch ohne Zeilen) | {ok:false, reason, savings_goal_id, resulting_reserve}
---   ohne Write, wenn ein Anteil (Ziel, Konto) dadurch negativ wuerde (Reserve schon freigegeben).
+--   ohne Write, wenn ein Anteil (Ziel, Konto) dadurch negativ wuerde (Reserve schon freigegeben). Ein abgebrochenes Ziel
+--   haelt nichts mehr: dort lehnt nichts ab, fn_goal_reopen_cut hebt einen negativen Rest beim Wieder-Oeffnen auf 0.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_void_goal_reserve(p_tx_ids int[])
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -63,10 +64,11 @@ BEGIN
         FROM rev r
         JOIN finance.savings_goals g ON g.id = r.savings_goal_id
         LEFT JOIN finance.savings_goal_account_share s ON s.goal_id = r.savings_goal_id AND s.account_id = r.account_id
+        WHERE g.status <> 'cancelled'
     LOOP
         IF v_bad.resulting < -0.005 THEN
             RETURN jsonb_build_object('ok', false,
-                'reason', 'Voiding this purchase would make the reserve of savings goal "' || v_bad.goal_name
+                'reason', 'Voiding this booking would make the reserve of savings goal "' || v_bad.goal_name
                        || '" negative (' || round(v_bad.resulting, 2) || ' EUR) because that reserve was already '
                        || 'released. Restore the reserve first (book_savings_reservation), then void.',
                 'savings_goal_id', v_bad.savings_goal_id, 'resulting_reserve', round(v_bad.resulting, 2));

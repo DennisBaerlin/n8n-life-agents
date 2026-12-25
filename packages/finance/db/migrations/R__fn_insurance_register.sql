@@ -1,7 +1,8 @@
 -- ============================================================
 -- fn_insurance_register (READ — Provider-Lesefenster fuers Nachlass-Register)
 --   Publizierte, provider-eigene Lese-fn (docs/package-contract.md "Cross-package reads / provides.reads"):
---   liefert die aktiven Policen mit den nachlass-relevanten Feldern, aus denen der estate-
+--   liefert die laufenden Policen (dieselbe Regel wie finance.active_insurances: aktiv und nicht beendet, oder gekuendigt mit
+--   einem Ende, das noch nicht erreicht ist: bis dahin zahlt sie im Todesfall) mit den nachlass-relevanten Feldern, aus denen der estate-
 --   Renderer/die estate-Gap-Analyse ableitet, welche Policen eine Klasse/Bezugsberechtigten/
 --   Versicherungssumme/AVB-Meldefrist tragen und welche im Todesfall auszahlen. finance besitzt die
 --   Daten (Produkt-Attribute), estate referenziert nur.
@@ -14,7 +15,7 @@
 --   RAISE-frei + COALESCE'd: laeuft im Render-Fetch -> ein RAISE braeche den ganzen load_context-Abruf ab.
 --   Leere/keine aktive Police -> '[]'::jsonb (nie NULL). status::text (ENUM -> Text, stabile Anzeige).
 --
---   Eingabe: keine. Rueckgabe jsonb-Array je aktiver Police: { id, name, insurance_company, insurance_type, policy_number,
+--   Eingabe: keine. Rueckgabe jsonb-Array je laufender Police: { id, name, insurance_company, insurance_type, policy_number,
 --   beneficiary, coverage_amount, claim_deadline_hours, policyholder_person_id, status, insurance_type_key = Katalog-Key der
 --   Art fuer die Anzeige (NULL ohne Art) }.
 -- ============================================================
@@ -34,5 +35,5 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
         'status',                 status::text
     ) ORDER BY name), '[]'::jsonb)
     FROM finance.insurances
-    WHERE status = 'active';
+    WHERE COALESCE(finance.fn_recurring_last_valid_day(recurring_payment_id), CASE WHEN status = 'active' THEN current_date END) >= current_date;
 $$;

@@ -22,7 +22,8 @@
 --   min_balance: Puffer je Konto in Kontowaehrung fuer die Kontovorschau (fn_account_outlook);
 --   nur Geld-Konten, >= 0 (sonst {ok:false}; CHECK finance_accounts_min_balance_chk = Backstop). min_balance_default =
 --   true setzt zurueck auf den Standard (NULL = core.config coverage_buffer_eur); zusammen mit min_balance ->
---   {ok:false, code:'conflicting_input'}.
+--   {ok:false, code:'conflicting_input'}. min_balance und everyday_amount als Text in deutscher oder einfacher Schreibweise
+--   ("1.200" = 1200); unlesbar oder mehrdeutig -> {ok:false, reason}.
 --   everyday_amount: Alltagsausgaben des Kontos in Kontowaehrung, je everyday_unit (day|week|month, Default month; die fn
 --   rechnet auf den Monat um, fn_monthly_equivalent); hat Vorrang vor der Schaetzung (fn_account_everyday_per_day). Nur
 --   Geld-Konten, >= 0 (sonst {ok:false}; CHECK finance_accounts_everyday_monthly_chk = Backstop), unbekannte Einheit ->
@@ -37,7 +38,7 @@
 --   {ok:false} kommt unveraendert zurueck, ohne Write); gilt fuer die Waehrung, nicht nur fuer dieses Konto.
 --   expense_id + expense_kind: eine Einzelausgabe aus einem Kontoauszug umsortieren (fn_set_statement_expense, dessen Rueckgabe
 --   kommt unveraendert zurueck); mit jedem anderen gesetzten Feld -> {ok:false, code:'conflicting_input'}.
---   RUECKGABE: {ok:true, account_id, emoji (wirksam), label, everyday_monthly (wirksam, NULL = Schaetzung), effective, card_lines, everyday_source +
+--   RUECKGABE: {ok:true, account_id, emoji (wirksam), label, min_balance (wirksam, NULL = Standard), everyday_monthly (wirksam, NULL = Schaetzung), effective, card_lines, everyday_source +
 --   everyday_per_month (nur wenn sich der Alltag aendert: was jetzt gilt; Betrag nur bei source account/estimate), fx_manual? (Rueckgabe von
 --   fn_set_manual_fx_rate ohne ok/card_lines)}. RAISE nur bei not-found (Resolve haette greifen muessen).
 -- ============================================================
@@ -84,7 +85,14 @@ BEGIN
     END IF;
 
     -- Puffer je Konto: Wert-Guard wie der CHECK (nur Geld-Konto, >= 0), vor dem Write
-    v_mb := NULLIF(btrim(COALESCE(p->>'min_balance', '')), '')::numeric;
+    -- Betraege in deutscher Schreibweise ("1.200" = 1200, "12,50"); eine JSON-Zahl bleibt, wie sie ist
+    v_mb := CASE WHEN jsonb_typeof(p->'min_balance') = 'number' THEN (p->>'min_balance')::numeric ELSE finance.fn_parse_numeric_or_null(p->>'min_balance', true) END;
+    v_ev := CASE WHEN jsonb_typeof(p->'everyday_amount') = 'number' THEN (p->>'everyday_amount')::numeric ELSE finance.fn_parse_numeric_or_null(p->>'everyday_amount', true) END;
+    v_taken := CASE WHEN v_mb IS NULL AND NULLIF(btrim(p->>'min_balance'), '') IS NOT NULL THEN 'min_balance'
+                    WHEN v_ev IS NULL AND NULLIF(btrim(p->>'everyday_amount'), '') IS NOT NULL THEN 'everyday_amount' END;
+    IF v_taken IS NOT NULL THEN
+        RETURN jsonb_build_object('ok', false, 'reason', v_taken || ' must be a plain amount, got ' || (p->>v_taken) || '. Ask the user for the amount.');
+    END IF;
     IF v_mb_def AND v_mb IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'conflicting_input',
             'reason', 'Either set a minimum balance or reset it to the default - not both in one call.');
@@ -95,7 +103,6 @@ BEGIN
     END IF;
 
     -- Alltagsausgaben je Konto: Wert-Guard wie der CHECK (nur Geld-Konto, >= 0), vor dem Write
-    v_ev := NULLIF(btrim(COALESCE(p->>'everyday_amount', '')), '')::numeric;
     IF v_ev_def AND v_ev IS NOT NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'conflicting_input',
             'reason', 'Either set an amount for everyday spending or go back to the estimate - not both in one call.');
@@ -193,7 +200,7 @@ BEGIN
         emoji                       = CASE WHEN v_em_def THEN NULL ELSE COALESCE(v_emoji, emoji) END
     WHERE id = v_id
     RETURNING jsonb_build_object('emoji', finance.fn_account_emoji(emoji, account_type),
-                                 'label', finance.fn_account_label(emoji, account_type, name),
+                                 'label', finance.fn_account_label(emoji, account_type, name), 'min_balance', min_balance,
                                  'everyday_monthly', everyday_monthly) INTO v_res;
 
     RETURN jsonb_build_object('ok', true, 'account_id', v_id, 'effective', v_dates->'resolved',

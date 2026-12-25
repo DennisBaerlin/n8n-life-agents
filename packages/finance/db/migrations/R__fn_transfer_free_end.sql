@@ -3,10 +3,12 @@
 --   Setzt das Ende eines laufenden freistehenden Uebertrags-Dauerauftrags so, dass er nur freies Geld der Quelle
 --   verbraucht: spaetester Termin, mit dem die Quelle nicht frueher unter ihr Ziel-Geld faellt als ohne diesen Auftrag.
 --   Keine zweite Rechnung: fn_account_funding der Quelle (langer Horizont 120 Monate) rechnet runs_out_on
---     Basis  = ohne den Auftrag (Kopf kurz pausiert),
+--     Basis  = ohne den Auftrag (alle Glieder der Kette kurz pausiert),
 --     offen  = mit dem Auftrag ohne Ende -> Quelle faellt am Tag X unter das Ziel-Geld,
 --     Suche  = Halbierung ueber die Termine vor X (weniger Ueberweisungen = nie frueher unter dem Ziel-Geld, also monoton;
 --              weitere Abgaenge teilen sich das freie Geld). Meist passt schon der letzte Termin vor X (ein Aufruf).
+--   Eine geplante Aenderung (weiteres Glied) zaehlt mit: Termine und Ende gelten fuer die ganze Kette
+--   (fn_set_recurring_chain_end), das Ende kann also vor ihrem Stichtag liegen. Jede Probe rollt zurueck.
 --   Gespeichert exklusiv = Termin + 1, Status wie vorher. Gerufen von fn_create_recurring_transfer /
 --   fn_set_recurring_payment (until_free_money) nach dem Insert/Update; bei {ok:false} rollt der Aufrufer seinen Write per
 --   Savepoint zurueck (Sentinel LA002), es bleibt kein halber Write.
@@ -31,6 +33,7 @@ DECLARE
     v_hi     INT;       -- so viele passen nicht (bzw. noch ungeprueft: Start = alle)
     v_mid    INT;
     v_name   TEXT;
+    v_ids    INT[];     -- alle Glieder der Kette
 BEGIN
     SELECT * INTO v_head FROM finance.recurring_payments WHERE id = finance.fn_recurring_lineage_head(p_rp_id);
     IF NOT FOUND OR v_head.target_account_id IS NULL OR finance.fn_recurring_owner(v_head.id) IS NOT NULL THEN
@@ -44,13 +47,18 @@ BEGIN
     SELECT finance.fn_account_label(emoji, account_type, name) INTO v_name FROM finance.accounts WHERE id = v_head.account_id;
 
     -- Basis: Quelle ohne diesen Auftrag
-    UPDATE finance.recurring_payments SET status = 'paused' WHERE id = v_head.id;
-    v_f := finance.fn_account_funding(v_head.account_id, false, 120);
+    v_ids := ARRAY(SELECT finance.fn_recurring_lineage(v_head.id));
+    BEGIN
+        UPDATE finance.recurring_payments SET status = 'paused' WHERE id = ANY (v_ids) AND status = 'active';
+        v_f := finance.fn_account_funding(v_head.account_id, false, 120);
+        RAISE EXCEPTION USING ERRCODE = 'LA003', MESSAGE = 'probe';
+    EXCEPTION WHEN SQLSTATE 'LA003' THEN NULL;
+    END;
     IF (v_f->>'ok')::boolean IS DISTINCT FROM true THEN
         RETURN jsonb_build_object('ok', false, 'code', 'not_transfer', 'reason', v_f->>'reason');
     END IF;
     v_base := (v_f->>'runs_out_on')::date;
-    UPDATE finance.recurring_payments SET status = v_head.status, valid_to = NULL WHERE id = v_head.id;
+    PERFORM finance.fn_set_recurring_chain_end(v_head.id, NULL);
 
     v_f := finance.fn_account_funding(v_head.account_id, false, 120);
     IF v_f->>'state' = 'neutral' OR v_f->>'everyday' = 'unknown' THEN
@@ -68,16 +76,22 @@ BEGIN
     END IF;
 
     SELECT array_agg(o.d ORDER BY o.d) INTO v_occ
-      FROM finance.fn_schedule_occurrences(v_head.first_payment_date, v_head.schedule_interval, v_head.schedule_unit,
-                                           v_head.schedule_day_of_month, v_head.schedule_days_of_month,
-                                           GREATEST(v_head.valid_from, CURRENT_DATE), v_out_on - 1) AS o(d);
+      FROM finance.recurring_payments r
+     CROSS JOIN LATERAL finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit,
+                            r.schedule_day_of_month, r.schedule_days_of_month,
+                            GREATEST(r.valid_from, CURRENT_DATE), LEAST(v_out_on, r.valid_to) - 1) AS o(d)
+     WHERE r.id = ANY (v_ids) AND r.status = 'active';
     v_hi := COALESCE(cardinality(v_occ), 0);
 
     -- Zuerst alle Termine vor X (der Normalfall), sonst Halbierung zwischen v_lo (passt) und v_hi (passt nicht)
     v_mid := v_hi;
     WHILE v_mid > v_lo LOOP
-        UPDATE finance.recurring_payments SET valid_to = v_occ[v_mid] + 1 WHERE id = v_head.id;
-        v_f := finance.fn_account_funding(v_head.account_id, false, 120);
+        BEGIN
+            PERFORM finance.fn_set_recurring_chain_end(v_head.id, v_occ[v_mid] + 1);
+            v_f := finance.fn_account_funding(v_head.account_id, false, 120);
+            RAISE EXCEPTION USING ERRCODE = 'LA003', MESSAGE = 'probe';
+        EXCEPTION WHEN SQLSTATE 'LA003' THEN NULL;
+        END;
         IF COALESCE((v_f->>'runs_out_on')::date, 'infinity'::date) >= COALESCE(v_base, 'infinity'::date) THEN
             v_lo := v_mid;
         ELSE
@@ -91,7 +105,7 @@ BEGIN
             'reason', 'Already the next transfer would use money that belongs to savings goals on "' || v_name || '" - nothing is free to move.');
     END IF;
 
-    UPDATE finance.recurring_payments SET valid_to = v_occ[v_lo] + 1 WHERE id = v_head.id;
+    PERFORM finance.fn_set_recurring_chain_end(v_head.id, v_occ[v_lo] + 1);
     v_f := finance.fn_account_funding(v_head.account_id, false, 120);   -- Post-State mit dem endgueltigen Ende
     RETURN jsonb_build_object('ok', true, 'last_execution', v_occ[v_lo],
         'free_after', v_f->'min_free', 'horizon_end', v_f->'horizon_end');

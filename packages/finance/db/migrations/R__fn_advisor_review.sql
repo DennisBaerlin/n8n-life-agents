@@ -146,6 +146,7 @@ DECLARE
     v_basis_more   jsonb;     -- Satz, dass der Alltag ganz oder fuer einen Teil der Konten fehlt
     v_months       int := core.fn_config_require('finance', 'finance', 'everyday_window_months')::int;  -- volles Fenster der Schaetzung in Monaten
     v_cls          jsonb := '{}'::jsonb;   -- handelbare Klasse -> Wert (ohne Kind; cash = freies Cash)
+    v_gap_cls      text[]; v_cls_gap boolean;   -- Klassen mit Wert ohne Wechselkurs; eine davon im Plan
     v_tgt_trade_sum numeric;  -- Summe der Soll-Anteile handelbarer Bloecke (Normierungs-Basis)
     v_btgt_raw     numeric;
     v_outside      numeric;   -- handelbarer Wert ohne Plan-Block (nicht im Drift-Nenner)
@@ -350,7 +351,7 @@ BEGIN
     -- (sonst waeren beide Disjunkte identisch). Ist ein Ziel on-pace, ist die Markt-Delle ein Transient -> still.
     FOR r IN
         WITH per_goal AS (
-            SELECT d.account_id, d.account_name, d.account_label, d.market_value, d.reserved, d.shortfall, d.fx_missing,
+            SELECT d.account_id, d.account_name, d.account_label, d.market_value, d.reserved, d.shortfall,
                    g.name AS goal_name, g.required_catchup_rate AS catchup, g.progress_measurable AS measurable,
                    g.projected_completion_date AS projected, g.target_date AS target_date,
                    -- die heute laufenden Glieder der Ketten (Ziel-Rate + Sparplaene) — eine in die
@@ -384,15 +385,14 @@ BEGIN
         marked AS (
             -- ein nicht messbares Ziel (laufende Rate ohne Topf -> catchup/projected NULL) gilt nie als
             -- on-pace -> die Depot-Unterdeckung meldet sich (fail-loud statt still unterdrueckt).
-            SELECT *,
-                   (measurable AND (catchup IS NULL OR catchup <= run_rate
+            SELECT *, (measurable AND (catchup IS NULL OR catchup <= run_rate
                     OR (projected IS NOT NULL AND projected <= target_date))) AS on_pace
             FROM per_goal
         )
         SELECT account_id, account_name, account_label,
                max(market_value) AS market_value, max(reserved) AS reserved, max(shortfall) AS shortfall,
                string_agg(DISTINCT goal_name, ', ' ORDER BY goal_name) FILTER (WHERE NOT on_pace) AS behind_goals,
-               bool_or(fx_flag) AS has_fx, bool_or(fx_missing) AS any_fx_missing
+               bool_or(fx_flag) AS has_fx
         FROM marked
         GROUP BY account_id, account_name, account_label
         HAVING bool_or(NOT on_pace)
@@ -410,7 +410,7 @@ BEGIN
                                   'reserved', core.fn_ui_money(r.reserved),
                                   'market', core.fn_ui_money(COALESCE(r.market_value, 0)),
                                   'gap', core.fn_ui_money(r.shortfall))),
-                              CASE WHEN r.any_fx_missing THEN core.fn_ui_tpl('finance.advisor.depot_reserve_fx_missing')
+                              CASE WHEN finance.fn_depot_cover_state(r.account_id)->>'state' = 'unknown' THEN core.fn_ui_tpl('finance.advisor.depot_reserve_fx_missing')
                                    WHEN r.has_fx        THEN core.fn_ui_tpl('finance.advisor.depot_reserve_fx_note') END));
     END LOOP;
 
@@ -793,8 +793,8 @@ BEGIN
     -- Klassen-Werte einmal lesen (ueber Owner summiert); die Klasse 'cash' zaehlt als freies Cash
     -- (abzueglich der Sparziel-Ruecklagen aus fn_liquidity_snapshot) -> zurueckgelegtes Ziel-Geld blaeht
     -- "Cash uebergewichtet" nicht auf (dieselbe Sicht wie die Notreserve).
-    SELECT COALESCE(jsonb_object_agg(z.asset_class, z.value_eur), '{}'::jsonb) INTO v_cls
-    FROM (SELECT n.asset_class,
+    SELECT COALESCE(jsonb_object_agg(z.asset_class, z.value_eur), '{}'::jsonb), array_agg(z.asset_class) FILTER (WHERE z.gap) INTO v_cls, v_gap_cls
+    FROM (SELECT n.asset_class, bool_or(n.has_fx_gap) AS gap,
                  CASE WHEN n.asset_class = 'cash'
                       THEN GREATEST(sum(n.value_eur) - COALESCE((v_snap->>'earmarked_eur')::numeric, 0), 0)
                       ELSE sum(n.value_eur) END AS value_eur
@@ -805,16 +805,15 @@ BEGIN
 
     -- per-Block-Drift: Soll = target_allocation.blocks[] auf den stabilen key gejoint
     IF jsonb_typeof(v_alloc) = 'object' AND jsonb_typeof(v_alloc->'blocks') = 'array' THEN
-        -- Gleiche Basis fuer Soll und Ist: target_pct sind Gesamtplan-Anteile (inkl. Festgeld/
-        -- Immobilie/Vorsorge). Soll je handelbarem Block = target_pct x 100 / Summe der handelbaren Soll-Anteile
-        -- (Korridor mit demselben Faktor); Ist-Nenner = handelbare Klassen mit Plan-Block. Handelbarer Wert ohne
-        -- Block (Cash ohne cash-Block, unmapped/ungetaggt) bleibt aus dem Nenner -> Digest-Zeile + Advisories.
-        -- Beispiel Welt 50/Anleihen 20/Cash 10/Festgeld 20 genau gehalten: Welt 50 x 100/80 = 62,5 = Ist 62,5.
+        -- Gleiche Basis fuer Soll und Ist: target_pct sind Gesamtplan-Anteile. Soll je handelbarem Block = target_pct x 100 /
+        -- Summe der handelbaren Soll-Anteile (Korridor ebenso); Ist-Nenner = handelbare Klassen mit Plan-Block, Wert ohne Block
+        -- bleibt draussen -> Digest-Zeile + Advisories. Beispiel Welt 50/Anleihen 20/Cash 10/Festgeld 20 genau gehalten: Welt 50 x 100/80 = 62,5 = Ist 62,5.
         SELECT COALESCE(sum(NULLIF(b->>'target_pct','')::numeric), 0) INTO v_tgt_trade_sum
         FROM jsonb_array_elements(v_alloc->'blocks') b
         WHERE b->>'key' IS NOT NULL
           AND (b->>'key') NOT IN ('real_estate', 'pension', 'p2p', 'loan', 'fixed_deposit');
-        SELECT COALESCE(sum(c.value::numeric), 0) INTO v_trade_total
+        -- fehlt in einer geplanten Klasse ein Wechselkurs, sind alle Anteile falsch: kein Drift-Alarm (die Luecke meldet null_rate)
+        SELECT COALESCE(sum(c.value::numeric), 0), COALESCE(bool_or(c.key = ANY (v_gap_cls)), false) INTO v_trade_total, v_cls_gap
         FROM jsonb_each_text(v_cls) c
         WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(v_alloc->'blocks') b WHERE b->>'key' = c.key);
         -- outside_plan = bewusst ausserhalb des Haushaltsplans (z. B. Kinder-Depot) -> kein "nicht zugeordnet"
@@ -847,7 +846,7 @@ BEGIN
             v_reb := v_reb || jsonb_build_object('key', v_bkey, 'name', v_blk->>'name',
                         'target_pct', v_btgt, 'plan_pct', v_btgt_raw, 'actual_pct', v_act_pct,
                         'drift', v_drift, 'breach', v_breach);
-            IF v_breach THEN
+            IF v_breach AND NOT v_cls_gap THEN
                 v_alerts := v_alerts || jsonb_build_object(
                     'metric_key', 'alloc:' || v_bkey,
                     'kind',       'allocation_drift',
@@ -965,7 +964,8 @@ BEGIN
               INTO v_portfolio, v_nw_fx_gap
             FROM finance.accounts a
             JOIN finance.account_balances b ON b.account_id = a.id
-            LEFT JOIN core.fn_household_persons() hp ON hp.person_id = a.owner_person_id
+            LEFT JOIN core.fn_household_persons() hp ON hp.person_id = COALESCE(a.owner_person_id,   -- wie networth_items: sonst der Kreditnehmer
+                          (SELECT l.borrower_person_id FROM finance.loans l WHERE l.loan_account_id = a.id ORDER BY l.id LIMIT 1))
             WHERE a.status = 'active' AND a.account_type = 'loan' AND hp.role IS DISTINCT FROM 'child'
               AND NOT EXISTS (
                   SELECT 1 FROM finance.loans l

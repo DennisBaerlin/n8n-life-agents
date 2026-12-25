@@ -11,6 +11,8 @@
 --   STATUS: completed/cancelled -> {ok:false} mit Verweis auf close_savings_goal (nur dort greift das Close-Gate
 --   "Reserve ~0 oder force"). active -> rp 'active'; ist die Rate beendet
 --   (valid_to <= heute, nach close_savings_goal) -> Folge-rp ab heute (fn_reopen_recurring_payment), Ziel zeigt auf sie.
+--   Wieder geoeffnet: das Ziel bekommt je Konto hoechstens das noch freie Geld (fn_goal_reopen_cut); weniger als vorher ->
+--   Rueckgabe reopened_amount, previous_amount, required_monthly_rate und Kartenzeile, die Rate bleibt.
 --   Eingabe jsonb: goal_id (im n8n aufgeloest), name, target_amount, target_date (auch relativ), status, replace_transfer (opt),
 --   beneficiary_person_id (Slug; leer=unveraendert), reserve_account_id (opt, Reserve-Topf
 --   aendern -> rate.target_account_id; alte getaggte Buchungen bleiben dem Ziel zugeordnet),
@@ -26,7 +28,8 @@
 --   fn_goal_depot_risk_fold durchgereicht), chat_id (fuer den Squeeze-Hinweis).
 --   Ziele ohne Rate: ein gedecktes Ziel (Rest <= 0) darf Datum/Betrag aendern ->
 --   ok, covered=true, die Rate bleibt unveraendert (kein Rest, nichts neu zu rechnen). Laeuft keine Rate und bleibt
---   ein Rest: mit account_id (Abbuchungskonto) legt die fn die Rate an (Umbuchung in reserve_account_id bzw. den
+--   ein Rest: ist die Rate nur gestoppt, wird der neue Betrag vorgemerkt (code no_rate_running, kein new_monthly_rate, kein
+--   Bank-Hinweis; status active startet sie damit wieder); sonst mit account_id (Abbuchungskonto) legt die fn die Rate an (Umbuchung in reserve_account_id bzw. den
 --   abgeleiteten Topf = saldo-basiertes Konto mit dem groessten Anteil des Ziels); ohne -> ok mit code no_rate_running
 --   + required_monthly_rate. Finanziert ein aktiver
 --   Sparplan das Ziel, gibt es nur required_monthly_rate (keine eigene Rate).
@@ -63,7 +66,7 @@
 --   savings_squeeze (fn_savings_squeeze_fold, nur bei Raten-Aenderung: neu gerechnet, angelegt, reaktiviert, Topf
 --   gewechselt, Beitraege gestoppt) (Post-State-Vertrag: kein Echo der Eingabe reserve_account_id). Korrigierbar
 --   (unlesbare Zahl (fn_resolve_numeric_inputs), target<=0, Zieldatum nicht in der Zukunft, reserve==funding, Reserve-Konto kein aktives saldo-basiertes Konto,
---   Topf fuer eine neue Rate fehlt, Status completed/cancelled (-> close_savings_goal), Sparplan nicht gefunden/
+--   Topf fuer eine neue Rate fehlt, neue oder neu zu rechnende Rate von einem Fremdwaehrungskonto (code rate_currency), Status completed/cancelled (-> close_savings_goal), Sparplan nicht gefunden/
 --   mehrdeutig, link eines schon an ein anderes Ziel gebundenen Plans (kein stilles Umhaengen), unlink eines
 --   nicht-gebundenen Plans, unbekannter status) -> {ok:false}. RAISE bei unbekannter goal_id und wenn das Reaktivieren
 --   der beendeten Rate (fn_reopen_recurring_payment) scheitert.
@@ -89,7 +92,7 @@ DECLARE
     v_recompute BOOLEAN;
     v_link_name   TEXT := NULLIF(p->>'link_savings_plan_name', '');     -- Sparplan zuordnen
     v_unlink_name TEXT := NULLIF(p->>'unlink_savings_plan_name', '');   -- Sparplan loesen
-    v_plan_res    RECORD;
+    v_plan_check  JSONB; -- fn_goal_plan_link_check
     v_link_plan   INT;   -- validierte Plan-ID zum Verknuepfen (Apply nach den Goal-Writes)
     v_unlink_plan INT;   -- validierte Plan-ID zum Loesen
     v_touched_plan INT;  -- zuletzt ver-/entknuepfter Plan (Return-Handle)
@@ -121,6 +124,10 @@ DECLARE
     v_tmonths     NUMERIC := finance.fn_parse_numeric_or_null(p->>'target_months', false);   -- nur Notreserve
     v_convert     BOOLEAN := false;
     v_risk_flag   TEXT    := lower(btrim(COALESCE(p->>'depot_risk_accepted', '')));   -- true = das bleibt so, false = erinnere mich wieder
+    v_ccy         JSONB;     -- fn_goal_rate_currency_reject
+    v_cut         JSONB;     -- fn_goal_reopen_cut (nur beim Wieder-Oeffnen)
+    v_reduced     BOOLEAN := false;
+    v_dormant     BOOLEAN := false;   -- die Rate des Ziels ist gestoppt und bleibt es
     v_risk        RECORD;
     v_fold        JSONB;
     v_revoke      BOOLEAN := false;
@@ -260,6 +267,10 @@ BEGIN
                     'reason', 'To stop paying into the reserve, pass stop_funders=true (the money stays earmarked).');
             END IF;
             v_rate_change := v_mrate;
+            IF v_mrate IS NOT NULL THEN
+                v_ccy := finance.fn_goal_rate_currency_reject((SELECT r.account_id FROM finance.recurring_payments r WHERE r.id = v_row.recurring_payment_id), true);
+                IF v_ccy IS NOT NULL THEN RETURN v_ccy; END IF;
+            END IF;
         ELSIF v_mrate IS NOT NULL OR v_new_acct IS NOT NULL THEN
             IF v_mrate IS NULL AND v_kind = 'emergency_reserve' THEN
                 RETURN jsonb_build_object('ok', false,
@@ -303,20 +314,26 @@ BEGIN
     v_eff_tdate  := COALESCE(v_tdate, v_row.target_date);
     v_rate := NULL;
 
-    IF v_kind = 'goal' AND (v_recompute OR (v_row.recurring_payment_id IS NULL AND v_new_acct IS NOT NULL)) THEN
+    -- Wieder oeffnen: je Konto hoechstens das Geld, das noch frei ist (gebucht erst, wenn nichts mehr ablehnt). Nach
+    -- einer Kuerzung wird die noetige Rate mitgerechnet und genannt, die laufende bleibt.
+    IF v_status = 'active' AND v_row.status IS DISTINCT FROM 'active' THEN
+        v_cut     := finance.fn_goal_reopen_cut(v_id);
+        v_reduced := (v_cut->>'after_eur')::numeric < (v_cut->>'before_eur')::numeric;
+    END IF;
+
+    IF v_kind = 'goal' AND (v_recompute OR (v_row.recurring_payment_id IS NULL AND v_new_acct IS NOT NULL)
+                            OR (v_reduced AND v_eff_tdate > CURRENT_DATE)) THEN
         IF v_eff_tdate <= CURRENT_DATE THEN
             RETURN jsonb_build_object('ok', false,
                 'reason', 'Target date (' || v_eff_tdate || ') must be in the future to recompute a monthly rate.');
         END IF;
         SELECT current_amount INTO v_saved FROM finance.savings_goal_progress WHERE id = v_id;
-        v_saved := COALESCE(v_saved, 0);
+        v_saved := COALESCE(v_saved, 0) + COALESCE((v_cut->>'delta_eur')::numeric, 0);
         IF v_eff_target - v_saved <= 0 THEN
             v_covered := true;   -- gedeckt: Datum/Betrag aendern ist ok, eine Rate gibt es nicht neu zu rechnen
         -- Laeuft schon eine Rate, rechnet nur ein abweichender Wert neu: dieselbe Eingabe darf eine vom Nutzer genannte
-        -- Rate nicht veraendern (das Zieldatum eines mit Rate angelegten Ziels ist der Tag der letzten Rate, dieselbe
-        -- Zaehlung "Raten bis einschliesslich Zieldatum" wie beim Anlegen).
-        -- Eine gestoppte oder beendete Rate laeuft nicht: beim Reaktivieren wird ueber die Rest-Termine neu gerechnet.
-        ELSIF v_row.recurring_payment_id IS NULL
+        -- Rate nicht veraendern. Eine gestoppte oder beendete Rate laeuft nicht: dort wird ueber die Rest-Termine gerechnet.
+        ELSIF v_row.recurring_payment_id IS NULL OR v_reduced
               OR NOT EXISTS (SELECT 1 FROM finance.recurring_payments r
                               WHERE r.id = v_row.recurring_payment_id AND r.status = 'active'
                                 AND (r.valid_to IS NULL OR r.valid_to > CURRENT_DATE))
@@ -336,24 +353,35 @@ BEGIN
                 FROM finance.fn_schedule_occurrences(core.fn_today(), 1, 'month', NULLIF(p->>'schedule_day_of_month', '')::smallint,
                          NULL, core.fn_today(), v_eff_tdate) d;
             END IF;
-            IF v_months = 0 THEN
+            IF v_months > 0 THEN
+                v_need := CEIL((v_eff_target - v_saved) / v_months * 100) / 100;
+            ELSIF v_recompute OR v_new_acct IS NOT NULL THEN
                 RETURN jsonb_build_object('ok', false,
                     'reason', 'No payment of this savings rate falls on or before the target date (' || v_eff_tdate || ') - ask the user for a later target date.');
             END IF;
-            v_need := CEIL((v_eff_target - v_saved) / v_months * 100) / 100;
         END IF;
     END IF;
 
     -- Wer bezahlt den Rest? Laufende Rate -> sie wird angepasst. Keine Rate: Sparplan (nur Info), neues Abbuchungskonto
     -- (Rate anlegen; Topf vorab validieren -> {ok:false} bleibt write-frei) oder Hinweis no_rate_running.
     IF v_need IS NOT NULL THEN
+        -- "laeuft gerade" nur ueber active_recurring_payments (nie payment_status roh, .claude/rules/sql.md)
+        v_has_plan := EXISTS (SELECT 1 FROM finance.savings_plans sp
+                              JOIN finance.active_recurring_payments a ON a.id = sp.recurring_payment_id
+                              WHERE sp.savings_goal_id = v_id);
         IF v_row.recurring_payment_id IS NOT NULL THEN
-            v_rate := v_need;
+            -- Gestoppte Rate: der Betrag wird fuer den Neustart vorgemerkt, es laeuft aber keine neue Rate.
+            v_dormant := v_status IS DISTINCT FROM 'active' AND finance.fn_recurring_chain_ended(v_row.recurring_payment_id, CURRENT_DATE);
+            v_ccy := finance.fn_goal_rate_currency_reject((SELECT r.account_id FROM finance.recurring_payments r WHERE r.id = v_row.recurring_payment_id), true);
+            IF v_recompute AND v_ccy IS NULL THEN
+                v_rate := v_need;
+            ELSIF v_recompute AND NOT v_dormant THEN
+                RETURN v_ccy;
+            END IF;
+            IF v_dormant AND NOT v_has_plan THEN
+                v_code := 'no_rate_running';
+            END IF;
         ELSE
-            -- "laeuft gerade" nur ueber active_recurring_payments (nie payment_status roh, .claude/rules/sql.md)
-            v_has_plan := EXISTS (SELECT 1 FROM finance.savings_plans sp
-                                  JOIN finance.active_recurring_payments a ON a.id = sp.recurring_payment_id
-                                  WHERE sp.savings_goal_id = v_id);
             IF NOT v_has_plan AND v_new_acct IS NOT NULL THEN
                 v_new_pot := COALESCE(v_reserve,
                     (SELECT r.account_id FROM finance.fn_goal_reserve_accounts(v_id) r
@@ -374,10 +402,10 @@ BEGIN
                 IF v_funding_reason IS NOT NULL THEN
                     RETURN jsonb_build_object('ok', false, 'reason', v_funding_reason);
                 END IF;
+                v_ccy := finance.fn_goal_rate_currency_reject(v_new_acct);
+                IF v_ccy IS NOT NULL THEN RETURN v_ccy; END IF;
                 v_rate := v_need;
-                -- Bestehender Dauerauftrag vom Abbuchungskonto in den Topf (dieselbe Entscheidung wie beim Anlegen,
-                -- fn_goal_transfer_choice): ohne Antwort existing_transfer; true -> die Rate fuehrt ihn fort (sein
-                -- Betrag, Tag, naechster Termin), er endet dann; false -> zusaetzliche Rate.
+                -- Bestehender Dauerauftrag vom Abbuchungskonto in den Topf: dieselbe Entscheidung wie beim Anlegen (Kopf).
                 v_cands := finance.fn_goal_transfer_choice(v_new_pot, v_new_acct, v_replace);
                 IF (v_cands->>'ok')::boolean IS DISTINCT FROM true THEN
                     RETURN v_cands;
@@ -393,44 +421,13 @@ BEGIN
     END IF;
 
     -- Quellen-Verknuepfung validieren (vor jedem Write -> {ok:false} bleibt write-frei/atomar).
-    -- Sparplan-Name -> ID (inkl. paused: p_active_only=FALSE); 0/>1 = korrigierbar. unlink nur, wenn der Plan
-    -- an dieses Ziel gebunden ist (ein fremd-gebundener Plan bleibt unangetastet).
-    IF v_link_name IS NOT NULL THEN
-        SELECT r.id, r.hit_count INTO v_plan_res FROM finance.fn_resolve_savings_plan(v_link_name, FALSE) r;
-        IF v_plan_res.hit_count = 0 THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'No savings plan found matching "' || v_link_name || '" to link to this goal.');
+    IF v_link_name IS NOT NULL OR v_unlink_name IS NOT NULL THEN
+        v_plan_check := finance.fn_goal_plan_link_check(v_id, v_link_name, v_unlink_name);
+        IF (v_plan_check->>'ok')::boolean IS DISTINCT FROM true THEN
+            RETURN v_plan_check;
         END IF;
-        IF v_plan_res.hit_count > 1 THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'Multiple savings plans match "' || v_link_name || '". Please be more specific.',
-                'hit_count', v_plan_res.hit_count);
-        END IF;
-        -- Ein Sparplan gehoert zu einem Ziel: ein bereits an ein anderes Ziel gebundener Plan wird nicht
-        -- stillschweigend umgehaengt (das waere ein ueberraschender Seiteneffekt). Erst loesen, dann neu binden.
-        IF EXISTS (SELECT 1 FROM finance.savings_plans
-                   WHERE id = v_plan_res.id AND savings_goal_id IS NOT NULL AND savings_goal_id <> v_id) THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'Savings plan "' || v_link_name || '" is already linked to a different goal. Unlink it from that goal first, then link it here.');
-        END IF;
-        v_link_plan := v_plan_res.id;
-    END IF;
-    IF v_unlink_name IS NOT NULL THEN
-        SELECT r.id, r.hit_count INTO v_plan_res FROM finance.fn_resolve_savings_plan(v_unlink_name, FALSE) r;
-        IF v_plan_res.hit_count = 0 THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'No savings plan found matching "' || v_unlink_name || '" to unlink.');
-        END IF;
-        IF v_plan_res.hit_count > 1 THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'Multiple savings plans match "' || v_unlink_name || '". Please be more specific.',
-                'hit_count', v_plan_res.hit_count);
-        END IF;
-        IF NOT EXISTS (SELECT 1 FROM finance.savings_plans WHERE id = v_plan_res.id AND savings_goal_id = v_id) THEN
-            RETURN jsonb_build_object('ok', false,
-                'reason', 'Savings plan "' || v_unlink_name || '" is not linked to this goal — nothing to unlink.');
-        END IF;
-        v_unlink_plan := v_plan_res.id;
+        v_link_plan   := (v_plan_check->>'link_plan_id')::int;
+        v_unlink_plan := (v_plan_check->>'unlink_plan_id')::int;
     END IF;
 
     -- Instandhaltungsruecklage: laufende Rate aendern (vor allen anderen Writes; ok:false der Split-Guards bleibt write-frei)
@@ -450,6 +447,10 @@ BEGIN
         END IF;
         v_row.recurring_payment_id := (v_chg->>'recurring_payment_id')::int;
     END IF;
+
+    INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, currency, value_date, kind)
+    SELECT v_id, (c->>'account_id')::int, (c->>'delta')::numeric, c->>'currency', core.fn_today(), 'manual'
+    FROM jsonb_array_elements(v_cut->'rows') c;
 
     UPDATE finance.savings_goals SET
         name          = COALESCE(NULLIF(p->>'name', ''), name),
@@ -490,10 +491,8 @@ BEGIN
             END IF;
         END IF;
         IF v_rate IS NOT NULL THEN
-            -- Neue Rate ueber fn_change_owned_recurring: in place, solange noch nichts faellig oder erledigt war, sonst ein
-            -- neues Glied ab dem naechsten offenen Termin. In place ueberschrieben bekaemen schon faellige, noch offene
-            -- Termine rueckwirkend den neuen Betrag. Eine beendete Kette (nichts mehr faellig) und ein Helfer ohne
-            -- kommenden Termin behalten das Ueberschreiben.
+            -- fn_change_owned_recurring statt Ueberschreiben: sonst bekaemen schon faellige, noch offene Termine rueckwirkend
+            -- den neuen Betrag. Nur eine beendete Kette und ein Helfer ohne kommenden Termin werden ueberschrieben.
             IF NOT finance.fn_recurring_chain_ended(v_row.recurring_payment_id, CURRENT_DATE) THEN
                 v_chg := finance.fn_change_owned_recurring(v_row.recurring_payment_id, NULL, -v_rate, NULL, NULL, NULL);
             END IF;
@@ -539,9 +538,7 @@ BEGIN
         v_touched_plan := v_unlink_plan;
     END IF;
 
-    -- Lebenszyklus "erreicht": auf Wunsch alle Beitraege stoppen (Cash-Rate + verknuepfte
-    -- Sparplaene + deren rps), Ziel + Reserve unberuehrt ("erreicht != ausgegeben"). Delegiert an die
-    -- eigenstaendige fn; hier nur das Flag durchreichen + Zaehler folden.
+    -- Auf Wunsch alle Beitraege stoppen (Cash-Rate + verknuepfte Sparplaene); Ziel + Reserve bleiben ("erreicht != ausgegeben").
     IF v_stop_funders THEN
         v_stop_res := finance.fn_stop_savings_goal_funders(jsonb_build_object('goal_id', v_id));
     END IF;
@@ -564,7 +561,7 @@ BEGIN
         -- Instandhaltungsruecklage: eine aus der Empfehlung angelegte Rate fest in den Write (Karte = Write)
         'effective', (v_dates->'resolved') || CASE WHEN v_kind <> 'goal' AND v_rate IS NOT NULL
                          THEN jsonb_build_object('monthly_savings_rate', v_rate::text) ELSE '{}'::jsonb END,
-        'recurring_payment_id', v_row.recurring_payment_id, 'new_monthly_rate', COALESCE(v_rate, v_rate_change),
+        'recurring_payment_id', v_row.recurring_payment_id, 'new_monthly_rate', CASE WHEN NOT v_dormant THEN COALESCE(v_rate, v_rate_change) END,
         'linked_savings_plan_id', v_touched_plan,
         -- Post-State der Funder-Pausierung (kein Input-Echo): was wirklich pausiert wurde. Ohne stop_funders
         -- ist v_stop_res NULL -> COALESCE auf false/0 (nichts gestoppt), nie SQL-NULL im Return-Vertrag.
@@ -574,7 +571,8 @@ BEGIN
         || CASE WHEN v_kind = 'emergency_reserve' THEN jsonb_build_object('emergency_reserve', finance.fn_emergency_reserve_status() - 'month_options')
                 ELSE '{}'::jsonb END
         || CASE WHEN v_covered THEN jsonb_build_object('covered', true) ELSE '{}'::jsonb END
-        || CASE WHEN v_need IS NOT NULL AND (v_rate IS NULL OR (v_old IS NOT NULL AND v_need <> v_rate))
+        || CASE WHEN v_reduced THEN jsonb_build_object('reopened_amount', v_cut->'after_eur', 'previous_amount', v_cut->'before_eur') ELSE '{}'::jsonb END
+        || CASE WHEN v_need IS NOT NULL AND (v_rate IS NULL OR v_dormant OR (v_old IS NOT NULL AND v_need <> v_rate))
                 THEN jsonb_build_object('required_monthly_rate', v_need) ELSE '{}'::jsonb END
         || CASE WHEN v_old_id IS NOT NULL THEN jsonb_build_object('replaced_transfer_id', v_old_id) ELSE '{}'::jsonb END
         -- Karten-Hinweise: fortgefuehrter Dauerauftrag; Notreserve: Ziel in EUR (bei Monaten mit Basis) + gedeckt aus
@@ -589,8 +587,9 @@ BEGIN
                             ELSE '[]'::jsonb END)
                 ELSE '{}'::jsonb END
         || CASE WHEN v_code IS NOT NULL THEN jsonb_build_object('code', v_code,
-                    'note', 'No monthly rate is running for this goal; it still needs ' || to_char(v_need, 'FM999999990D00')
-                            || ' EUR per month. To start one, call again with the account the rate is debited from (account_name).')
+                    'note', 'No monthly rate is running for this goal; it still needs ' || to_char(v_need, 'FM999999990D00') || ' EUR per month. '
+                            || CASE WHEN v_dormant THEN 'Its rate was stopped and stays stopped. To start it again, call again with status active.'
+                                    ELSE 'To start one, call again with the account the rate is debited from (account_name).' END)
                 -- gedeckt, aber eine Rate laeuft weiter: nicht still weiter einzahlen lassen
                 WHEN v_covered AND v_row.recurring_payment_id IS NOT NULL AND NOT v_stop_funders
                      AND EXISTS (SELECT 1 FROM finance.active_recurring_payments a
@@ -601,7 +600,7 @@ BEGIN
                 ELSE '{}'::jsonb END
         -- nur wenn sich die Sparrate aendert (neu gerechnet, angelegt, reaktiviert, Topf gewechselt, Beitraege gestoppt);
         -- reine Stammdaten-/Notiz-/Sparplan-Link-Edits falten nichts
-        || CASE WHEN v_rate IS NOT NULL OR v_rate_change IS NOT NULL OR v_status = 'active' OR v_reserve IS NOT NULL OR v_stop_funders
+        || CASE WHEN (v_rate IS NOT NULL AND NOT v_dormant) OR v_rate_change IS NOT NULL OR v_status = 'active' OR v_reserve IS NOT NULL OR v_stop_funders
                 THEN finance.fn_savings_squeeze_fold(p->>'chat_id') ELSE '{}'::jsonb END;
     -- Bank-Hinweis: neue Rate in den Topf (nicht fortgefuehrt) -> einrichten; Beitraege gestoppt ->
     -- aussetzen (Rate + verknuepfte Sparplaene); Rate, Topf oder Fortsetzen geaendert -> mitaendern
@@ -614,10 +613,11 @@ BEGIN
                         FROM finance.savings_plans sp,
                              jsonb_array_elements(finance.fn_bank_stop_note_told(sp.recurring_payment_id)) n
                        WHERE sp.savings_goal_id = v_id), '[]'::jsonb);
-    ELSIF v_rate IS NOT NULL OR v_rate_change IS NOT NULL OR (v_reserve IS NOT NULL AND v_reserve IS DISTINCT FROM v_pot_before)
+    ELSIF (v_rate IS NOT NULL AND NOT v_dormant) OR v_rate_change IS NOT NULL OR (v_reserve IS NOT NULL AND v_reserve IS DISTINCT FROM v_pot_before)
           OR (v_status = 'active' AND v_row.status IS DISTINCT FROM 'active') THEN
         v_bank := COALESCE(finance.fn_bank_note_recorded(v_row.recurring_payment_id, 'bank_change'), '[]'::jsonb);
     END IF;
+    v_bank := finance.fn_goal_rate_notes(v_id, v_cut, v_need, NOT v_dormant AND COALESCE(v_rate, v_rate_change) IS NOT NULL, v_dormant) || v_bank;
     IF v_fold IS NOT NULL THEN
         v_ret := v_ret || jsonb_build_object(
                 'card_lines', COALESCE(v_ret->'card_lines', '[]'::jsonb) || COALESCE(v_fold->'card_lines', '[]'::jsonb),

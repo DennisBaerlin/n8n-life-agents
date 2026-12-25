@@ -113,7 +113,7 @@ function Build-SetSavingsGoal {
         (New-HitlLine 'finance.label.monthly_savings_rate' "$Y.new_monthly_rate" -Kind money -EurByModel -If "$Y.new_monthly_rate")
         (New-HitlLine 'finance.label.debit_account'      "`$('Resolve Funding').item.json.label" -If "$S.account_name && $Y.new_monthly_rate")
         (New-HitlNote -Key 'finance.note.goal_covered' -If "$Y.covered")
-        (New-HitlNote -Key 'finance.note.set_goal_recalc' -If "($S.target_amount || $S.target_date) && !$Y.covered")
+        (New-HitlNote -Key 'finance.note.set_goal_recalc' -If "($S.target_amount || $S.target_date) && $Y.new_monthly_rate")
     )
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(2640, 0) $gateId 'agent.tool_human_approval' `

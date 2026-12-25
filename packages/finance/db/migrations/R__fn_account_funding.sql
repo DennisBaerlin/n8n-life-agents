@@ -5,9 +5,10 @@
 --   Tagesreihe = finance.fn_account_projection ab d0 (Tag nach dem bestaetigten Stand, sonst heute), ausgewertet ab heute.
 --   Schwelle = Ziel-Geld des Kontos je Tag (Ziel-Geld ist nicht frei): Start =
 --   Ziel-Geld heute (Saldo - finance.fn_account_free_balance), auf den Saldo gedeckelt (eine bestehende Ueber-Zuordnung
---   ist keine Luecke der Zukunft, die App zeigt sie am Stand); minus die Ausfuehrungen ziel-verknuepfter Sparplaene von
---   diesem Konto (verbrauchen ihr Ziel-Geld, je Ziel hoechstens sein Anteil hier); plus eingehende Ziel-Raten (neues
---   Ziel-Geld). Ohne Ziel-Geld = 0 (darunter platzt die Ausfuehrung).
+--   ist keine Luecke der Zukunft, die App zeigt sie am Stand). Danach je Ziel Tag fuer Tag: eingehende Raten legen
+--   Ziel-Geld dazu, Ausfuehrungen seiner Sparplaene von diesem Konto verbrauchen es, nie unter 0. Ein Kauf nimmt also auch
+--   Geld aus frueheren Raten; was ein Kauf vor der Rate zu viel nimmt, zahlt freies Geld, die Rate danach gleicht es nicht
+--   aus. Ohne Ziel-Geld = 0 (darunter platzt die Ausfuehrung).
 --   Alltagsausgaben (everyday): ein reines Spar-/Verrechnungskonto hat keine ('none'). Hat das Konto Abgaenge, die weder
 --   Uebertrag noch Sparplan/Sparziel/Vorsorge sind (Miete, Strom, Kredit -> Ausgabenkonto), zaehlt die Schaetzung aus den
 --   Auszuegen netto (fn_account_everyday_per_day.per_day_net, 'estimated'); ohne Auszug oder solange die Schaetzung noch
@@ -120,24 +121,36 @@ BEGIN
     ), f AS (
         -- je Vorkommen: Abfluss eines ziel-verknuepften Sparplans (verbraucht das Ziel-Geld seines Ziels) bzw. Zufluss
         -- einer Ziel-Rate (neues Ziel-Geld, nicht frei)
-        SELECT pf.due_date, pf.amount, sp.savings_goal_id AS g_out, sg.id AS g_in, h.head
+        SELECT pf.due_date, pf.amount, og.id AS g_out, sg.id AS g_in, h.head
           FROM finance.fn_account_planned_flows(p_account_id, v_d0, v_until) pf
          CROSS JOIN LATERAL (SELECT finance.fn_recurring_lineage_head(pf.recurring_payment_id) AS head) h
           LEFT JOIN finance.savings_plans sp ON pf.amount < 0 AND sp.recurring_payment_id = h.head AND sp.savings_goal_id IS NOT NULL
+          LEFT JOIN finance.savings_goals og ON og.id = sp.savings_goal_id AND og.status = 'active'
           LEFT JOIN finance.savings_goals sg ON pf.amount > 0 AND sg.recurring_payment_id = h.head AND sg.status = 'active'
-    ), sh AS (
+    ), n AS (
+        SELECT COALESCE(f.g_out, f.g_in) AS goal_id, f.due_date, sum(f.amount) AS net FROM f
+         WHERE f.g_out IS NOT NULL OR f.g_in IS NOT NULL GROUP BY 1, 2
+    ), sh AS MATERIALIZED (
         SELECT gs.goal_id, GREATEST(gs.share_native, 0) AS share
           FROM finance.savings_goal_account_share gs
          WHERE gs.account_id = p_account_id AND gs.goal_status = 'active'
+    ), run AS (
+        -- laufende Summe je Ziel an seinen Terminen
+        SELECT n.goal_id, n.due_date, COALESCE(sh.share, 0) AS share,
+               COALESCE(sh.share, 0) + sum(n.net) OVER (PARTITION BY n.goal_id ORDER BY n.due_date) AS cum
+          FROM n LEFT JOIN sh ON sh.goal_id = n.goal_id
+    ), lvl AS (
+        -- Ziel-Geld nach dem Termin: der bisher tiefste Stand unter 0 kam aus freiem Geld (gedeckelt bei 0)
+        SELECT run.goal_id, run.due_date, run.share,
+               run.cum - LEAST(min(run.cum) OVER (PARTITION BY run.goal_id ORDER BY run.due_date), 0) AS amt
+          FROM run
+    ), chg AS MATERIALIZED (   -- je Tag die Aenderung ueber alle Ziele; ohne MATERIALIZED rechnet der Planer sie je Tag neu
+        SELECT x.due_date, sum(x.step) AS delta
+          FROM (SELECT lvl.due_date, lvl.amt - lag(lvl.amt, 1, lvl.share) OVER (PARTITION BY lvl.goal_id ORDER BY lvl.due_date) AS step FROM lvl) x
+         GROUP BY x.due_date
     ), st AS (
-        SELECT s.day, s.bal, s.fx_gap,
-               GREATEST(v_res
-                   - COALESCE((SELECT sum(LEAST(sh.share, c.cum))
-                                 FROM (SELECT f.g_out, sum(-f.amount) AS cum FROM f
-                                        WHERE f.g_out IS NOT NULL AND f.due_date <= s.day GROUP BY f.g_out) c
-                                 JOIN sh ON sh.goal_id = c.g_out), 0)
-                   + COALESCE((SELECT sum(f.amount) FROM f WHERE f.g_in IS NOT NULL AND f.due_date <= s.day), 0), 0) AS thr
-          FROM s
+        SELECT s.day, s.bal, s.fx_gap, GREATEST(v_res + COALESCE(sum(chg.delta) OVER (ORDER BY s.day), 0), 0) AS thr
+          FROM s LEFT JOIN chg ON chg.due_date = s.day
     )
     SELECT (SELECT st.bal FROM st WHERE st.day = GREATEST(v_today, v_d0)),
            (SELECT st.bal FROM st WHERE st.day >= v_today ORDER BY st.bal, st.day LIMIT 1),

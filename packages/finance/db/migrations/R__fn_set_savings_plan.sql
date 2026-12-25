@@ -121,7 +121,7 @@ BEGIN
     IF v_status IS NULL AND btrim(COALESCE(p->>'status', '')) <> '' THEN RETURN jsonb_build_object('ok', false, 'reason', 'status must be paused or active, got: ' || (p->>'status')); END IF;
     -- Status mit Betrag/Rhythmus/Tagen: der Split erbte den alten Status, die Pause fiele still weg
     IF v_status IS NOT NULL AND COALESCE(NULLIF(p->>'new_amount', ''), NULLIF(p->>'schedule_unit', ''), NULLIF(p->>'schedule_interval', ''), NULLIF(p->>'depot_execution_days', '')) IS NOT NULL THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'status_separately', 'reason', 'Change the status in a separate step: first amount, rhythm or execution days, then only status.');
+        RETURN jsonb_build_object('ok', false, 'code', 'status_separately', 'reason', 'Nothing was changed. ' || CASE WHEN v_status = 'active' THEN 'Call again with only status active first; then change amount, rhythm or execution days in a second call with valid_from = first_due of that answer.' ELSE 'Change the status in a separate step: first amount, rhythm or execution days, then only status.' END);
     END IF;
     -- Ende als Monat ("nach Maerz") -> letzter Tag dieses Monats; ohne Jahr (MM) das naechste Vorkommen ab dem laufenden
     -- Monat. Das Modell rechnet weder Monatsende noch Jahr. Ein Monat ausserhalb 1..12 faellt durch und wird invalid_date.

@@ -164,6 +164,13 @@ BEGIN
             END IF;
         END IF;
     END IF;
+    -- Notreserve: nur auf Geld-Konten (fn_emergency_reserve_account_ok wie beim Anlegen und Zuordnen); sonst faellt sie still
+    -- aus der Deckung. Entnehmen und Zurueckholen auf ein Geld-Konto bleiben erlaubt.
+    IF v_dir <> 'withdrawal' AND NOT finance.fn_emergency_reserve_account_ok(v_to)
+       AND EXISTS (SELECT 1 FROM finance.savings_goals WHERE id = v_goal AND kind = 'emergency_reserve') THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'invalid_reserve',
+            'reason', 'Emergency reserve money lies on an active cash/Tagesgeld account of the parents (available at once, deposit-insured) - not on a fixed deposit, P2P, depot or a child''s account.');
+    END IF;
     IF v_from = v_to THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'A savings-goal movement needs two different accounts (from/to).');

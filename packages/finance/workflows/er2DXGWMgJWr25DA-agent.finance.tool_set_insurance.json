@@ -190,7 +190,7 @@
         "operation": "executeQuery",
         "query": "=SELECT r IS NULL AND (f->>'ok')::boolean AS ok, COALESCE(r, f->>'reason') AS reason, (f->>'coverage_amount')::numeric AS coverage_amount FROM finance.fn_insurance_fields($1::jsonb) AS f, finance.fn_enum_reason('finance.insurance_status'::regtype, ($1::jsonb)->>'status', 'status') AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ premium_amount: $('Start').item.json.premium_amount, annual_premium: $('Start').item.json.annual_premium, coverage_amount: $('Start').item.json.coverage_amount, claim_deadline_hours: $('Start').item.json.claim_deadline_hours, insurance_type: $('Start').item.json.insurance_type, status: $('Start').item.json.status, schedule_interval: ($('Start').item.json.schedule_interval || ($('Start').item.json.schedule_unit ? 1 : $('Read Current').item.json.schedule_interval)), schedule_unit: ($('Start').item.json.schedule_unit || $('Read Current').item.json.schedule_unit) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ coverage_amount: $('Start').item.json.coverage_amount, claim_deadline_hours: $('Start').item.json.claim_deadline_hours, insurance_type: $('Start').item.json.insurance_type, status: $('Start').item.json.status }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",

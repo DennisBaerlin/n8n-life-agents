@@ -251,4 +251,33 @@ BEGIN
   RAISE NOTICE 'PASS [genau erreicht = reached]';
 END $$;
 
+-- ---------- Notreserve: ihr Geld bleibt auf Geld-Konten (auch beim Umschichten und Einzahlen) ----------
+DO $$
+DECLARE v_giro INT; v_tg INT; v_tg2 INT; v_p2p INT; v_g INT; v_n BIGINT; r JSONB;
+BEGIN
+  v_giro := (finance.fn_create_account('{"name":"__sgt_er_giro__","account_type":"cash","opening_balance":5000}'::jsonb)->>'account_id')::int;
+  v_tg   := (finance.fn_create_account('{"name":"__sgt_er_tg__","account_type":"cash","opening_balance":2000}'::jsonb)->>'account_id')::int;
+  v_tg2  := (finance.fn_create_account('{"name":"__sgt_er_tg2__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  v_p2p  := (finance.fn_create_account(jsonb_build_object('name','__sgt_er_p2p__','account_type','p2p','settlement_id',v_giro))->>'account_id')::int;
+  r := finance.fn_create_savings_goal(jsonb_build_object('kind','emergency_reserve','target_amount',6000,'already_saved',2000,'reserve_account_id',v_tg));
+  v_g := (r->>'goal_id')::int;
+  IF v_g IS NULL OR v_p2p IS NULL THEN RAISE EXCEPTION 'SETUP FAIL [Notreserve]: % %', r, v_p2p; END IF;
+  SELECT count(*) INTO v_n FROM finance.transactions;
+  r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',v_g,'direction','relocate','from_account_id',v_tg,'to_account_id',v_p2p,'amount',2000));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR r->>'code' IS DISTINCT FROM 'invalid_reserve' OR r->>'reason' NOT LIKE '%mergency reserve%'
+     OR (SELECT count(*) FROM finance.transactions) <> v_n OR (SELECT sum(covered_eur) FROM finance.fn_emergency_reserve_covered()) IS DISTINCT FROM 2000 THEN RAISE EXCEPTION 'FAIL [Notreserve auf P2P]: %', r; END IF;
+  -- auf ein anderes Geld-Konto geht es
+  r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',v_g,'direction','relocate','from_account_id',v_tg,'to_account_id',v_tg2,'amount',500));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [Notreserve auf Tagesgeld]: %', r; END IF;
+  -- hand-injected: Altbestand auf dem P2P-Konto; Einzahlen dort nicht, Zurueckholen und Entnehmen schon
+  INSERT INTO finance.transactions (account_id, amount, transaction_date, category, savings_goal_id, group_id) VALUES (v_p2p, 300, core.fn_today(), 'transfer', v_g, gen_random_uuid());
+  r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',v_g,'direction','deposit','from_account_id',v_giro,'to_account_id',v_p2p,'amount',50));
+  IF r->>'code' IS DISTINCT FROM 'invalid_reserve' THEN RAISE EXCEPTION 'FAIL [Notreserve einzahlen auf P2P]: %', r; END IF;
+  r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',v_g,'direction','relocate','from_account_id',v_p2p,'to_account_id',v_tg,'amount',200));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [Notreserve zurueckholen]: %', r; END IF;
+  r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',v_g,'direction','withdrawal','from_account_id',v_p2p,'to_account_id',v_giro,'amount',100));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [Notreserve entnehmen]: %', r; END IF;
+  RAISE NOTICE 'PASS [Notreserve nur auf Geld-Konten]';
+END $$;
+
 ROLLBACK;

@@ -672,13 +672,14 @@ LEFT JOIN core.fn_household_persons() pp ON pp.person_id = p.owner_person_id;
 
 -- ============================================================
 -- VIEW: Currently active insurances
--- Filters to active, not yet ended insurances and joins the debit account name.
+-- Filters to insurances whose cover still runs and joins the debit account name: aktiv und nicht beendet, oder gekuendigt
+-- mit einem Ende, das noch nicht erreicht ist (bis dahin gilt der Schutz und der Beitrag laeuft).
 -- Eine Quelle: Beitrag je Abbuchung, Rhythmus, Tag und Konto aus dem heute gueltigen Glied der
 -- Beitrags-Kette, das Vertragsende (valid_to, exklusiv) vom Kopf der Kette. annual_premium/monthly_equivalent sind
 -- abgeleitet (fn_annual_equivalent bzw. rp.monthly_equivalent; Spaltennamen consumer-stabil, positiv). Ohne
 -- Beitrags-Kette (beitragsfreie Police) sind die Beitrags-Spalten NULL.
 -- Bewusst kein Filter auf valid_from: ohne genannten Vertragsbeginn steht dort die erste Abbuchung,
--- beim Erfassen meist die naechste. Aktiv = Status aktiv und nicht beendet. Bei uns anders als active_recurring_payments:
+-- beim Erfassen meist die naechste. Bei uns anders als active_recurring_payments:
 -- dort entscheidet der Start, ob gerade gezahlt wird, hier nur, ob der Vertrag existiert (Cashflow liest die Beitrags-rp).
 -- ============================================================
 CREATE VIEW finance.active_insurances AS
@@ -711,8 +712,7 @@ LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(
 LEFT JOIN finance.recurring_payments hd ON hd.id = i.recurring_payment_id
 LEFT JOIN finance.accounts a ON a.id = rc.account_id
 LEFT JOIN core.fn_household_persons() ip ON ip.person_id = i.policyholder_person_id
-WHERE i.status = 'active'
-  AND (hd.valid_to IS NULL OR hd.valid_to > current_date);
+WHERE COALESCE(finance.fn_recurring_last_valid_day(i.recurring_payment_id), CASE WHEN i.status = 'active' THEN current_date END) >= current_date;
 
 -- ============================================================
 -- VIEW: Depot holdings with account name, book value and live market value

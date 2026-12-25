@@ -18,8 +18,11 @@
 --   auf dem Topf liegt) wird vom Ziel abgezogen; gerechnet wird auf dem Rest. Rest <= 0 -> das Ziel ist gedeckt:
 --   {ok:true, monthly_rate:0, months:0}; dann ist target_date Pflicht und muss in der Zukunft liegen (ein Ziel ohne
 --   Datum gibt es nicht, eine Rate gibt es nicht mehr abzuleiten).
+--   Nur Termine, die wirklich kommen: count_from (opt, Datum) = ab wann gezaehlt wird, wenn die erste Rate davor liegt
+--   (Kontostand vom Stichtag enthaelt die Raten davor schon; fn_savings_goal_funding). Raster und zurueckgegebene
+--   first_payment_date bleiben die erste Rate. Leer = ab der ersten Rate.
 --   Eingabe jsonb: target_amount (Pflicht, > 0), already_saved (opt), first_payment_date (opt), schedule_day_of_month
---   (opt), plus genau eines von {target_date, monthly_savings_rate}; relative Datumsangaben loest
+--   (opt), count_from (opt), plus genau eines von {target_date, monthly_savings_rate}; relative Datumsangaben loest
 --   core.fn_resolve_input_dates auf.
 --   Rueckgabe: {ok:true, monthly_rate, target_date, months, first_payment_date (wirksam)} oder {ok:false, reason}:
 --   Ziel <= 0, Zieldatum fehlt bei gedecktem Ziel, Zieldatum nicht in der Zukunft bzw. nicht nach dem ersten Termin,
@@ -35,6 +38,7 @@ DECLARE
     v_date   DATE;
     v_rate   NUMERIC := NULLIF(p->>'monthly_savings_rate', '')::numeric;
     v_first  DATE;
+    v_from   DATE;      -- ab hier zaehlen Termine (nie vor der ersten Rate)
     v_months INT;
     v_dates  JSONB;
 BEGIN
@@ -54,6 +58,7 @@ BEGIN
         FROM finance.fn_schedule_occurrences(core.fn_today(), 1, 'month', NULLIF(p->>'schedule_day_of_month', '')::smallint,
                                              NULL, core.fn_today(), core.fn_today() + 62) d;
     END IF;
+    v_from := GREATEST(v_first, NULLIF(p->>'count_from', '')::date);
     v_rest := v_target - v_saved;
 
     -- Gedeckt: keine Rate mehr ableitbar -> Rate 0; das Zieldatum ist Pflicht und muss in der Zukunft liegen.
@@ -78,10 +83,11 @@ BEGIN
                 'reason', 'Target date must be after the first payment date (' || v_first || ').');
         END IF;
         SELECT count(*) INTO v_months
-        FROM finance.fn_schedule_occurrences(v_first, 1, 'month', NULLIF(p->>'schedule_day_of_month', '')::smallint, NULL, v_first, v_date) d;
+        FROM finance.fn_schedule_occurrences(v_first, 1, 'month', NULLIF(p->>'schedule_day_of_month', '')::smallint, NULL, v_from, v_date) d;
         IF v_months = 0 THEN
             RETURN jsonb_build_object('ok', false,
-                'reason', 'No payment falls between the first payment date (' || v_first || ') and the target date (' || v_date || ') - ask the user for a later target date.');
+                'reason', 'No payment falls between ' || CASE WHEN v_from > v_first THEN v_from::text ELSE 'the first payment date (' || v_first || ')' END
+                       || ' and the target date (' || v_date || ') - ask the user for a later target date.');
         END IF;
         RETURN jsonb_build_object('ok', true,
             'monthly_rate', CEIL(v_rest / v_months * 100) / 100, 'target_date', v_date, 'months', v_months,
@@ -105,7 +111,7 @@ BEGIN
         -- Rate liegen; die zweite Rate liegt einen Monat spaeter, die Zahl der Raten bis dahin bleibt 1).
         SELECT d INTO v_date
         FROM finance.fn_schedule_occurrences(v_first, 1, 'month', NULLIF(p->>'schedule_day_of_month', '')::smallint, NULL,
-                                             v_first, (v_first + make_interval(months => v_months + 1))::date) d
+                                             v_from, (v_from + make_interval(months => v_months + 1))::date) d
         ORDER BY d OFFSET v_months - 1 LIMIT 1;
         IF v_date IS NULL THEN
             RETURN jsonb_build_object('ok', false,

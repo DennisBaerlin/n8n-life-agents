@@ -7,7 +7,7 @@
 --   (Vision/LLM darf nie Abgeleitetes liefern), Feld-Allow-List (fn_import_allowed_keys = die Kartenfelder),
 --   Dubletten-Backstop (fn_import_name_conflict = dieselbe Regel wie die fn_create_*, gegen den aktiven
 --   Bestand + Namens-Dublette im Batch in Normalform core.fn_name_key) und Konto-Referenzen (Bestand oder account-Row
---   im selben Batch). Die tiefen Wert-Guards bleiben in den fn_create_*/fn_book_*.
+--   im selben Batch: account, debit_account, reserve_account ...; fn_import_ref_account); savings_plan ersetzt die Rate. Die tiefen Wert-Guards bleiben in den fn_create_*/fn_book_*.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_import_validate_row(
     p_batch_id uuid, p_row_no int, p_type text, p jsonb)
@@ -20,6 +20,7 @@ DECLARE
     v_key    TEXT;
     v_ref    TEXT;
     v_acct_type TEXT;
+    v_saved  NUMERIC;  -- Startbestand eines Sparziels in EUR
     v_fields JSONB;
 BEGIN
     -- Derived-Value-Denylist (gleiche Klasse wie household facts: Rohfakt rein, Ableitung rechnen)
@@ -324,7 +325,8 @@ BEGIN
         -- Startbestand (already_saved) das Ziel deckt oder ein Sparplan es finanziert (fn_create_savings_goal ist das Gesetz).
         IF NULLIF(p->>'already_saved','')::numeric < 0 THEN RETURN 'already_saved must not be negative'; END IF;
         v_ref := NULLIF(trim(COALESCE(p->>'account','')), '');
-        IF v_ref IS NULL AND COALESCE(NULLIF(p->>'already_saved','')::numeric, 0) < v_num
+        v_saved := COALESCE(finance.fn_import_goal_saved_eur(p_batch_id, p), 0);
+        IF v_ref IS NULL AND v_saved < v_num
            AND NULLIF(trim(COALESCE(p->>'savings_plan','')), '') IS NULL THEN
             RETURN 'account (name of the account the monthly rate is debited from) is required unless already_saved covers the goal or a savings_plan funds it';
         END IF;
@@ -347,6 +349,14 @@ BEGIN
                = ANY (finance.fn_goal_earmark_account_types()::text[]) THEN
             RETURN format('reserve_account "%s" must be a cash/Tagesgeld, fixed-deposit, P2P or depot account', trim(p->>'reserve_account'));
         END IF;
+        IF finance.fn_import_goal_saved_eur(p_batch_id, p) IS NULL THEN
+            RETURN format('no exchange rate yet for the currency of reserve_account "%s" - already_saved cannot be valued in EUR', trim(p->>'reserve_account'));
+        END IF;
+        -- Eigene Rate nur in EUR (fn_goal_rate_currency_reject): vor der Karte statt erst beim Commit
+        IF v_ref IS NOT NULL AND v_saved < v_num AND NULLIF(trim(COALESCE(p->>'savings_plan','')), '') IS NULL
+           AND finance.fn_import_ref_currency(p_batch_id, v_ref) IS DISTINCT FROM 'EUR' THEN
+            RETURN format('savings goals are kept in EUR - account "%s" is in %s; use a EUR account for the monthly rate', v_ref, finance.fn_import_ref_currency(p_batch_id, v_ref));
+        END IF;
         -- Depot als Topf nur mit Startbestand oder Sparplan (eine Rate kann nicht direkt in ein Depot fliessen)
         IF finance.fn_import_ref_account_type(p_batch_id, trim(p->>'reserve_account')) IN ('stocks_depot', 'crypto_depot')
            AND COALESCE(NULLIF(p->>'already_saved','')::numeric, 0) <= 0
@@ -356,7 +366,7 @@ BEGIN
         -- Bestehender Dauerauftrag in einen Topf aus der DB (wie fn_create_savings_goal): vor dem
         -- Gate als Zeilenfehler statt erst beim Commit; die Zeile braucht replace_transfer (true = fortfuehren).
         IF NULLIF(p->>'replace_transfer','') IS NULL AND NULLIF(trim(COALESCE(p->>'savings_plan','')), '') IS NULL
-           AND COALESCE(NULLIF(p->>'already_saved','')::numeric, 0) < v_num
+           AND v_saved < v_num
            AND finance.fn_import_ref_account(p_batch_id, trim(p->>'reserve_account')) = 'db'
            -- ein im Batch neues Abbuchungskonto hat noch keinen Dauerauftrag (der Commit filtert nach seiner neuen id)
            AND (v_ref IS NULL OR finance.fn_import_ref_account(p_batch_id, v_ref) = 'db')
@@ -481,70 +491,5 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
     -- jeder unerwartete Cast-/Datenfehler wird zum freundlichen Row-Fehler, nie zum Abort
     RETURN format('invalid payload: %s', SQLERRM);
-END;
-$$;
-
--- ============================================================
--- fn_import_ref_account / fn_import_ref_account_type — Referenz-Aufloesung fuer die
--- Validierung: existiert das Konto im Bestand (fn_resolve_account, eindeutig) oder als
--- account-Row im selben Batch? Liefert 'db'/'batch' bzw. den account_type (Bestand oder
--- Batch-Payload) — NULL = nicht auffindbar.
--- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_import_ref_account(p_batch_id uuid, p_name text)
-RETURNS text LANGUAGE plpgsql AS $$
-DECLARE v_hits INT;
-BEGIN
-    SELECT hit_count INTO v_hits FROM finance.fn_resolve_account(p_name, NULL, TRUE);
-    IF v_hits = 1 THEN RETURN 'db'; END IF;
-    IF EXISTS (SELECT 1 FROM finance.import_staging s
-               WHERE s.batch_id = p_batch_id AND s.entity_type = 'account'
-                 AND lower(s.payload->>'name') = lower(p_name) AND s.status <> 'committed') THEN
-        RETURN 'batch';
-    END IF;
-    RETURN NULL;
-END;
-$$;
-
--- fn_import_ref_currency — Waehrung des referenzierten Kontos (Batch-Zeile oder Bestand), exakt wie
--- fn_create_account sie setzen wird: genannte currency, sonst bei einem Depot die seines Verrechnungskontos,
--- sonst EUR. Die eine Adresse fuer validate_row (EUR-Pflicht Versicherung/Kredit vor dem Gate) und die
--- Import-Karte (Betrag in der Zeilen-Waehrung). NULL = Konto nicht auffindbar.
-CREATE OR REPLACE FUNCTION finance.fn_import_ref_currency(p_batch_id uuid, p_name text)
-RETURNS text LANGUAGE plpgsql STABLE AS $$
-DECLARE v_row JSONB; v_ccy TEXT;
-BEGIN
-    SELECT s.payload INTO v_row FROM finance.import_staging s
-    WHERE s.batch_id = p_batch_id AND s.entity_type = 'account'
-      AND lower(s.payload->>'name') = lower(p_name) AND s.status <> 'committed'
-    LIMIT 1;
-    IF v_row IS NOT NULL THEN
-        v_ccy := upper(NULLIF(v_row->>'currency', ''));
-        IF v_ccy IS NULL AND NULLIF(v_row->>'settlement_account', '') IS NOT NULL
-           AND lower(v_row->>'settlement_account') <> lower(p_name) THEN
-            v_ccy := finance.fn_import_ref_currency(p_batch_id, v_row->>'settlement_account');
-        END IF;
-        RETURN COALESCE(v_ccy, 'EUR');
-    END IF;
-    SELECT a.currency INTO v_ccy FROM finance.accounts a
-    WHERE lower(a.name) = lower(p_name) AND a.status = 'active'
-    LIMIT 1;
-    RETURN v_ccy;
-END;
-$$;
-
-CREATE OR REPLACE FUNCTION finance.fn_import_ref_account_type(p_batch_id uuid, p_name text)
-RETURNS text LANGUAGE plpgsql AS $$
-DECLARE v_type TEXT;
-BEGIN
-    SELECT a.account_type::text INTO v_type
-    FROM finance.accounts a WHERE lower(a.name) = lower(p_name) AND a.status = 'active'
-    LIMIT 1;
-    IF v_type IS NOT NULL THEN RETURN v_type; END IF;
-    SELECT s.payload->>'account_type' INTO v_type
-    FROM finance.import_staging s
-    WHERE s.batch_id = p_batch_id AND s.entity_type = 'account'
-      AND lower(s.payload->>'name') = lower(p_name) AND s.status <> 'committed'
-    LIMIT 1;
-    RETURN v_type;
 END;
 $$;

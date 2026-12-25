@@ -100,6 +100,8 @@ BEGIN
             -- fn_savings_goal_funding): Sparplaene, fortgefuehrter Dauerauftrag, Rest. Topf/Abbuchungskonto als id nur,
             -- wenn sie schon existieren; ein im Batch neues Abbuchungskonto hat noch keinen Dauerauftrag
             -- (replace_transfer=false, wie der Commit es mit der neuen id sieht).
+            -- Im Batch neue Konten: ihr genannter Stand bestimmt, ab wann Termine zaehlen (fn_import_ref_count_from);
+            -- ein Startbestand auf einem Fremdwaehrungs-Topf zaehlt mit seinem EUR-Wert, beides wie beim Commit.
             v_x := v_x || jsonb_build_object('schedule', finance.fn_savings_goal_funding(
                 v_p || CASE WHEN NULLIF(trim(COALESCE(v_p->>'account', '')), '') IS NOT NULL
                                  AND finance.fn_import_ref_account(p_batch_id, trim(v_p->>'account')) IS DISTINCT FROM 'db'
@@ -111,7 +113,9 @@ BEGIN
                 CASE WHEN NULLIF(trim(COALESCE(v_p->>'account', '')), '') IS NOT NULL
                           AND finance.fn_import_ref_account(p_batch_id, trim(v_p->>'account')) = 'db'
                      THEN (SELECT r.id FROM finance.fn_resolve_account(trim(v_p->>'account'), NULL, TRUE) r) END,
-                COALESCE(NULLIF(v_p->>'already_saved', '')::numeric, 0)));
+                finance.fn_import_goal_saved_eur(p_batch_id, v_p),
+                GREATEST(finance.fn_import_ref_count_from(p_batch_id, trim(COALESCE(v_p->>'account', ''))),
+                         finance.fn_import_ref_count_from(p_batch_id, trim(COALESCE(v_p->>'reserve_account', ''))))));
             -- Keine Person genannt -> Inhaber des Spartopfs, wie fn_create_savings_goal beim Write
             -- (fn_default_beneficiary): batch-interner Topf (dessen owner_person) vor bestehendem Konto.
             IF v_person IS NULL AND NULLIF(trim(COALESCE(v_p->>'reserve_account', '')), '') IS NOT NULL THEN

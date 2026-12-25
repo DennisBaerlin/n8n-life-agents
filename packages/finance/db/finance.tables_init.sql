@@ -409,8 +409,8 @@ $$;
 --   Eingabe: p_goal_id. RUECKGABE: numeric (EUR) oder NULL = keine Plan-Messung, die View faellt auf die Kalendertage zurueck:
 --   unbekanntes Ziel, Ziel ohne Betrag (Ruecklage) oder Betrag <= 0, ohne Raten-Kette, mit verknuepftem Sparplan (er fuettert
 --   ueber Kaeufe; ein Verknuepfungsdatum fehlt im Schema) oder ohne laufendes Glied (pausiert/beendet).
---   Grenzen: Raten, die waehrend einer Pause faellig waren, zaehlen nach dem Wiederaufnehmen als faellig (keine
---   Pausen-Historie); Sparziele sind EUR (|Rate| ohne Umrechnung).
+--   Termine einer Pause (recurring_payment_skips.paused) zaehlen nicht: die Pause war gewollt. Eine einzeln uebersprungene
+--   Rate zaehlt. Grenze: Sparziele sind EUR (|Rate| ohne Umrechnung).
 --   Im Init, weil die View savings_goal_progress (R__finance_views laeuft vor allen R__fn_*) sie bindet; plpgsql, weil die
 --   View savings_goal_account_share erst danach entsteht.
 --   Tests: tests/db/finance/test_savings_goal_pace_plan.sql
@@ -437,9 +437,10 @@ BEGIN
     CROSS JOIN LATERAL finance.fn_schedule_occurrences(
         rp.first_payment_date, rp.schedule_interval, rp.schedule_unit, rp.schedule_day_of_month, rp.schedule_days_of_month,
         GREATEST(rp.valid_from, g.created_day), LEAST(current_date, COALESCE(rp.valid_to - 1, current_date))) o(d)
-    WHERE o.d <= current_date - 10
-       OR EXISTS (SELECT 1 FROM finance.transactions t WHERE t.recurring_payment_id = rp.id AND t.recurring_due_date = o.d)
-       OR EXISTS (SELECT 1 FROM finance.recurring_payment_skips k WHERE k.recurring_payment_id = rp.id AND k.due_date = o.d);
+    LEFT JOIN finance.recurring_payment_skips k ON k.recurring_payment_id = rp.id AND k.due_date = o.d
+    WHERE k.paused IS DISTINCT FROM true
+      AND (o.d <= current_date - 10 OR k.due_date IS NOT NULL
+           OR EXISTS (SELECT 1 FROM finance.transactions t WHERE t.recurring_payment_id = rp.id AND t.recurring_due_date = o.d));
     RETURN LEAST(GREATEST(v_manual, 0) + v_rates, g.target_amount);
 END;
 $$;

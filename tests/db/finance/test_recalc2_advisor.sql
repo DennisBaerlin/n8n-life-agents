@@ -173,4 +173,71 @@ BEGIN
     RAISE EXCEPTION 'FAIL [F2 Ziel 12,5]: %', a->'msg'->0; END IF;
   RAISE NOTICE 'PASS [F2 Puffer abgerundet, Ziel mit Nachkommastelle]';
 END $$;
+
+-- (7) Depot mit einer Position ohne Kurs: Deckung nicht ermittelbar, kein behaupteter Fehlbetrag; mit Kurs echte Luecke
+DO $$
+DECLARE v_giro int; v_dep int; v_g int; a jsonb;
+BEGIN
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__r2g_giro__', 'cash', 'EUR', 'active') RETURNING id INTO v_giro;
+  INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id) VALUES ('__r2g_depot__', 'stocks_depot', 'EUR', 'active', v_giro) RETURNING id INTO v_dep;
+  INSERT INTO finance.depot_holdings (account_id, symbol, name, shares, average_purchase_price, currency) VALUES (v_dep, 'R2GA', 'A', 5, 100, 'EUR'), (v_dep, 'R2GB', 'B', 4, 100, 'EUR');
+  INSERT INTO finance.market_prices (symbol, price, currency, as_of) VALUES ('R2GA', 100, 'EUR', current_date);
+  INSERT INTO finance.savings_goals (name, target_amount, target_date) VALUES ('__r2g_ziel__', 9000, current_date + 365) RETURNING id INTO v_g;
+  INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, kind) VALUES (v_g, v_dep, 900, 'manual');
+  SELECT x INTO a FROM jsonb_array_elements(finance.fn_advisor_review('finance')->'alerts') x WHERE x->>'metric_key' = 'depot_reserve_coverage:' || v_dep;
+  IF a IS NULL OR (a->'msg')::text NOT LIKE '%finance.advisor.depot_reserve_fx_missing%' THEN RAISE EXCEPTION 'FAIL [7 eine Position ohne Kurs]: %', a; END IF;
+  INSERT INTO finance.market_prices (symbol, price, currency, as_of) VALUES ('R2GB', 10, 'EUR', current_date);   -- 540 gegen 900
+  SELECT x INTO a FROM jsonb_array_elements(finance.fn_advisor_review('finance')->'alerts') x WHERE x->>'metric_key' = 'depot_reserve_coverage:' || v_dep;
+  IF (a->>'drift')::numeric IS DISTINCT FROM 360 OR (a->'msg')::text LIKE '%fx_missing%' THEN RAISE EXCEPTION 'FAIL [7b alle Kurse da]: %', a; END IF;
+  UPDATE finance.savings_goals SET status = 'completed' WHERE id = v_g;
+  RAISE NOTICE 'PASS [7] Depot-Deckung mit Kurs-Luecke';
+END $$;
+
+-- (8) Kredit eines Kindes: das Kreditkonto traegt keinen Eigentuemer, der Kreditnehmer zaehlt (wie im Vermoegen)
+DO $$
+DECLARE v_h int; v_k int; v_v0 numeric; v_v1 numeric; k text; v_ln int;
+BEGIN
+  INSERT INTO agent.persons (person_id, full_name, role) VALUES ('r2l_kid', 'Kind Beispiel', 'child'), ('r2l_par', 'Elternteil Beispiel', 'partner') ON CONFLICT DO NOTHING;
+  INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata) VALUES ('financial_planning', 'test fixture', NULL, 'lazy', E'## Plan', '{}'::jsonb) ON CONFLICT (name) DO NOTHING;
+  UPDATE agent.core_contexts SET metadata = jsonb_build_object('facts', jsonb_build_object('goal', jsonb_build_object('target_portfolio_eur', 100000000, 'target_portfolio_basis', 'net_worth'),
+      '_meta', jsonb_build_object('last_confirmed_at', to_char(current_date, 'YYYY-MM-DD')))) WHERE name = 'financial_planning';
+  FOREACH k IN ARRAY ARRAY['r2l_par', 'r2l_kid'] LOOP
+    SELECT (x->>'value')::numeric INTO v_v0 FROM jsonb_array_elements(finance.fn_advisor_review('finance')->'alerts') x WHERE x->>'metric_key' = 'target_portfolio';
+    INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__r2l_' || k, 'loan', 'EUR', 'active') RETURNING id INTO v_ln;
+    INSERT INTO finance.loans (name, original_amount, disbursement_date, interest_rate, loan_account_id, borrower_person_id, status) VALUES ('__r2l_' || k, 5000, current_date - 30, 0, v_ln, k, 'paused');
+    UPDATE finance.account_balances SET balance = -4000 WHERE account_id = v_ln;
+    SELECT (x->>'value')::numeric INTO v_v1 FROM jsonb_array_elements(finance.fn_advisor_review('finance')->'alerts') x WHERE x->>'metric_key' = 'target_portfolio';
+    IF v_v0 IS NULL OR v_v1 - v_v0 IS DISTINCT FROM (CASE k WHEN 'r2l_kid' THEN 0 ELSE -4000 END)::numeric THEN RAISE EXCEPTION 'FAIL [8 Kredit von %]: % -> %', k, v_v0, v_v1; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [8] Kredit eines Kindes nicht im Eltern-Topf';
+END $$;
+
+-- (9) Eine geplante Klasse mit Wert ohne Wechselkurs: alle Anteile waeren falsch -> kein Drift-Alarm, mit Kurs schon
+DO $$
+DECLARE v_giro int; v_dep int; v_chf int; v_n int; k text; r jsonb;
+BEGIN
+  UPDATE finance.account_balances SET balance = 0; UPDATE finance.depot_holdings SET shares = 0;
+  PERFORM finance.fn_ensure_currency('CHF'); DELETE FROM finance.fx_rates WHERE quote_currency = 'CHF' OR base_currency = 'CHF';
+  INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata) VALUES ('financial_planning', 'test fixture', NULL, 'lazy', E'## Plan', '{}'::jsonb) ON CONFLICT (name) DO NOTHING;
+  UPDATE agent.core_contexts SET metadata = jsonb_build_object('facts', jsonb_build_object('target_allocation', jsonb_build_object('rebalance_drift_pp', 5, 'blocks', jsonb_build_array(
+        jsonb_build_object('key', 'world', 'name', 'Welt', 'target_pct', 60), jsonb_build_object('key', 'cash', 'name', 'Cash', 'target_pct', 40))),
+      '_meta', jsonb_build_object('last_confirmed_at', to_char(current_date, 'YYYY-MM-DD')))) WHERE name = 'financial_planning';
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__r2x_giro__', 'cash', 'EUR', 'active') RETURNING id INTO v_giro;
+  INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id) VALUES ('__r2x_depot__', 'stocks_depot', 'EUR', 'active', v_giro) RETURNING id INTO v_dep;
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__r2x_chf__', 'cash', 'CHF', 'active') RETURNING id INTO v_chf;
+  INSERT INTO finance.depot_holdings (account_id, symbol, name, shares, average_purchase_price, currency, asset_class) VALUES (v_dep, 'R2XW', 'Welt', 600, 100, 'EUR', 'world');
+  UPDATE finance.account_balances SET balance = 1000 WHERE account_id = v_giro;
+  UPDATE finance.account_balances SET balance = 39000 WHERE account_id = v_chf;
+  FOREACH k IN ARRAY ARRAY['ohne Kurs', 'Kurs 1', 'cash nicht geplant'] LOOP
+    IF k = 'Kurs 1' THEN INSERT INTO finance.fx_rates (base_currency, quote_currency, rate, as_of) VALUES ('EUR', 'CHF', 1, current_date);
+      UPDATE finance.account_balances SET balance = 9000 WHERE account_id = v_chf; END IF;   -- 60.000 : 10.000 -> echte Drift
+    IF k = 'cash nicht geplant' THEN DELETE FROM finance.fx_rates WHERE quote_currency = 'CHF';
+      UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,target_allocation,blocks,1,key}', '"bonds"') WHERE name = 'financial_planning'; END IF;
+    r := finance.fn_advisor_review('finance');
+    SELECT count(*) INTO v_n FROM jsonb_array_elements(r->'alerts') x WHERE x->>'kind' = 'allocation_drift';
+    IF v_n IS DISTINCT FROM (CASE k WHEN 'ohne Kurs' THEN 0 ELSE 2 END) THEN RAISE EXCEPTION 'FAIL [9 %]: % Drift-Alarme, %', k, v_n, r->'rebalanceable_drift'; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [9] Zielmix bei fehlendem Wechselkurs';
+END $$;
+
 ROLLBACK;

@@ -293,6 +293,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `remind_missing_prices` | `true` | boolean | Schaltet den Kurs-Check (fehlende Wertpapierkurse melden) ein oder aus (true/false). | agent.finance.cron_remind_missing_prices / Cron enabled? |
 | `remind_pension_statement` | `true` | boolean | Schaltet die Renten-Check-Erinnerung (Renteninformation schicken) ein oder aus (true/false). | agent.finance.cron_remind_pension_statement / Cron enabled? |
 | `remind_price_up` | `true` | boolean | Meldungen, dass eine regelmäßige Zahlung teurer geworden ist. | agent.finance.cron_remind_price_up / Cron enabled? |
+| `remind_tax_objection` | `true` | boolean | Schaltet die Erinnerung an die Einspruchsfrist eines Steuerbescheids ein oder aus (true/false). | agent.finance.cron_remind_tax_objection / Cron enabled? |
 
 ### finance / feature
 
@@ -336,6 +337,8 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `spending_price_pct` | `5` | integer >= 1 | Ab so viel Prozent Aufschlag meldet der Bot, dass eine regelmäßige Zahlung teurer geworden ist. | packages/finance/db/migrations/R__fn_price_increases.sql<br>packages/finance/db/migrations/R__fn_statement_plan_change.sql |
 | `spending_price_reask_days` | `7` | integer >= 1 | Nach so vielen Tagen fragt der Bot eine unbeantwortete Preis-Meldung noch einmal. | packages/finance/db/migrations/R__fn_price_increases.sql |
 | `statement_stale_days` | `45` | integer >= 1 | Ab so vielen Tagen ohne neuen Kontoauszug bittet der Berater um einen frischen Auszug. | packages/finance/db/migrations/R__fn_account_low_state.sql<br>packages/finance/db/migrations/R__fn_advisor_hints.sql<br>packages/finance/db/migrations/R__fn_advisor_review.sql |
+| `tax_objection_notice_days` | `7` | integer 1..25 | Wie viele Tage vor dem Ende der Einspruchsfrist der Bot an einen Steuerbescheid erinnert. | packages/finance/db/migrations/R__fn_tax_objection_claim.sql |
+| `tax_refund_wait_days` | `60` | integer 11..180 | Wie viele Tage der Bot auf eine angekündigte Steuererstattung wartet. | packages/finance/db/migrations/R__fn_import_tax_assessment.sql<br>packages/finance/db/migrations/R__fn_reconcile_open_due.sql<br>packages/finance/db/migrations/R__fn_statement_combined.sql<br>packages/finance/db/migrations/R__fn_statement_match_corrected.sql<br>packages/finance/db/migrations/R__fn_statement_tax_refund.sql |
 
 ### finance / model
 
@@ -367,6 +370,7 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `remind_missing_prices` | `25 10 * * *` | cron | Zeitplan des Kurs-Checks (Cron; „25 10 \* \* \*“ = täglich 10:25 Uhr) | Bau-Platzhalter im Cron-Workflow |
 | `remind_pension_statement` | `15 10 5 * *` | cron | Zeitplan der Renten-Check-Erinnerung (Cron; „15 10 5 \* \*“ = am 5. jedes Monats, 10:15) | Bau-Platzhalter im Cron-Workflow |
 | `remind_price_up` | `33 10 * * *` | cron | Wann der Bot meldet, dass eine regelmäßige Zahlung teurer geworden ist. | Bau-Platzhalter im Cron-Workflow |
+| `remind_tax_objection` | `18 10 * * *` | cron | Zeitplan der Erinnerung an die Einspruchsfrist (Cron-Ausdruck). | Bau-Platzhalter im Cron-Workflow |
 
 ## paperless
 

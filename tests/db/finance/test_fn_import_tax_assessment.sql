@@ -388,7 +388,7 @@ BEGIN
     v := pg_temp.imp(pg_temp.inc('2027-03-10', 2025, 9992, 9892, 0, 100, '2027-04-14'));
     f := f || pg_temp.chk(v->>'tell_user' LIKE '%replaces the assessment dated 2027-03-08.%' AND v->>'card_lines' NOT LIKE '%note.tax_replaced%', '19 nichts endet: ' || v::text);
     v := pg_temp.imp(pg_temp.inc('2027-03-11', 2025, 9993, 9892, 0, 101, '2027-04-15'));
-    f := f || pg_temp.chk(v->>'tell_user' LIKE '%2027-03-10 and its open payment.%' AND v->>'card_lines' LIKE '%note.tax_replaced%', '19 endet: ' || v::text);
+    f := f || pg_temp.chk(v->>'tell_user' LIKE '%2027-03-10, what was still planned from it is removed.%' AND v->>'card_lines' LIKE '%note.tax_replaced%', '19 endet: ' || v::text);
     RAISE EXCEPTION USING ERRCODE = 'LA002';
   EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
 
@@ -484,6 +484,35 @@ BEGIN
     w := pg_temp.inc('2027-02-15', 2025, 9892, 8650, 0, 1242, '2027-03-18');
     v := pg_temp.imp(jsonb_set(w, '{income_tax,direct_debit}', '"yes"'));
     f := f || pg_temp.chk(v->>'card_lines' LIKE '%tax_pay_debit_past%' AND v->>'tell_user' LIKE '%was due to be collected%', '28 Abbuchung vorbei: ' || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [29] mit anderem Betrag gebucht (Saeumniszuschlag), derselbe Bescheid erneut: die Zahlung ist erledigt, keine zweite
+  BEGIN
+    v := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 8650, 0, 1242, '2027-03-18') || '{"as_of":"2027-03-01"}');
+    INSERT INTO finance.transactions (account_id, transaction_date, amount, category, recurring_payment_id, recurring_due_date, description)
+      VALUES (v_giro, '2027-03-18', -1254.50, 'other', (v->'payments'->0->>'recurring_payment_id')::int, '2027-03-18', '__tx');
+    w := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 8650, 0, 1242, '2027-03-18'));
+    f := f || pg_temp.chk(w->>'code' = 'already_imported' AND pg_temp.due(v_giro, '2027-01-01', '2029-12-31') = '', '29 anderer Betrag: ' || w::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [30] Luecke im Bescheid, der alte Plan laeuft dort weiter: tell_user behauptet nicht, dort sei nichts geplant
+  BEGIN
+    PERFORM finance.fn_add_recurring_payment(v_giro, -330, 'Einkommensteuer Vorauszahlung', 3::smallint, 'month', 10::smallint, '2027-06-10', '2027-06-10', NULL, 'active', NULL);
+    v := pg_temp.imp(pg_temp.pre('2027-03-08', '[]', '2028-03-10', 250));
+    c := pg_temp.due(v_giro, '2027-01-01', '2028-03-31');
+    f := f || pg_temp.chk(c = '2027-06-10:330.00, 2027-09-10:330.00, 2027-12-10:330.00, 2028-03-10:250.00' AND v->>'tell_user' LIKE '%from 2027-06-10 to 2027-12-10%'
+      AND v->>'tell_user' NOT LIKE '%nothing is planned%', '30 Luecke mit altem Plan: ' || c || v::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
+  -- [31] faellig, unbezahlt, Konto danach abgeglichen, derselbe Bescheid erneut: die offene Zahlung bleibt, keine neue Karte
+  BEGIN
+    v := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 8650, 0, 1242, '2027-03-18') || '{"as_of":"2027-03-01"}');
+    UPDATE finance.accounts SET last_reconciled_at = '2027-03-19', last_reconciled_balance = 2000 WHERE id = v_giro;
+    w := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 8650, 0, 1242, '2027-03-18'));
+    f := f || pg_temp.chk(w->>'code' = 'already_imported' AND pg_temp.due(v_giro, '2027-01-01', '2029-12-31') = '2027-03-18:1242.00', '31 offen bleibt: ' || w::text);
     RAISE EXCEPTION USING ERRCODE = 'LA002';
   EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
 

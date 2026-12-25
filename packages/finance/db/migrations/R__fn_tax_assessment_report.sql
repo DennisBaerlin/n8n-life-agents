@@ -23,7 +23,7 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
              WHEN p_day < p_as_of THEN format('Tax year %s: back payment of %s was due on %s. The letter does not say who pays it: the user has to check whether it has already left the account, otherwise transfer it soon.', p_year, x.amount, p_day)
              WHEN p_debit = 'no' THEN format('Tax year %s: back payment. The user must transfer %s themselves by %s.', p_year, x.amount, p_day)
              ELSE format('Tax year %s: back payment of %s, due on %s. The letter does not say who pays it: the user has to check whether the tax office collects it, otherwise transfer it themselves.', p_year, x.amount, p_day) END,
-        CASE WHEN p_replaces IS NOT NULL THEN format('This replaces the assessment dated %s%s.', p_replaces, CASE WHEN p_ended THEN ' and its open payment' END) END,
+        CASE WHEN p_replaces IS NOT NULL THEN format('This replaces the assessment dated %s%s.', p_replaces, CASE WHEN p_ended THEN ', what was still planned from it is removed' END) END,
         CASE WHEN (p_plan->>'past')::boolean THEN 'The advance payments in this letter are all in the past, nothing is planned for them.'
              WHEN p_plan IS NOT NULL THEN format('Advance payments %s: %s. %s',
                  CASE WHEN p_plan->>'cut' IS NULL THEN 'were already planned exactly like this and stay'
@@ -39,8 +39,8 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
                  CASE p_pre_debit WHEN 'yes' THEN 'The tax office collects them, the user does nothing.'
                       WHEN 'no' THEN 'The user must transfer each of them themselves.'
                       ELSE 'The user has to check in the letter whether the tax office collects them, otherwise transfer them themselves.' END) END,
-        CASE WHEN p_plan->>'rest' IS NOT NULL THEN format('The letter says nothing after %s, the previous advance payments continue there.', p_plan->>'rest') END,
-        CASE WHEN p_plan->>'gap' IS NOT NULL THEN format('No advance payment was found in the letter for the due dates from %s to %s, nothing is planned there. If the letter does show one, the user should send it again as a PDF or a sharper photo.',
+        CASE WHEN p_plan->>'rest' IS NOT NULL THEN format('The letter says nothing after %s, from then on the previous advance payments apply again.', p_plan->>'rest') END,
+        CASE WHEN p_plan->>'gap' IS NOT NULL THEN format('No advance payment was found in the letter for the due dates from %s to %s. If the letter does show one, the user should send it again as a PDF or a sharper photo.',
                  p_plan->'gap'->>'from', p_plan->'gap'->>'until') END,
         CASE WHEN p_deadline >= p_as_of THEN format('Objection possible until %s.', p_deadline) ELSE format('The objection period ended on %s.', p_deadline) END)
     FROM (SELECT to_char(abs(p_balance), 'FM999999990.00') || ' EUR' AS amount, CASE WHEN p_balance < 0 THEN 'refund' ELSE 'back payment' END AS kind) x;

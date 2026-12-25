@@ -167,20 +167,20 @@ BEGIN
     IF v_inc IS NOT NULL THEN
         v_day := CASE WHEN v_bal > 0 THEN COALESCE(v_due, v_dl) WHEN v_bal < 0 THEN finance.fn_tax_notice_date(v_date) END;
         IF v_bal <> 0 AND v_acc IS NOT NULL THEN
-            -- gebucht: von Hand (Betrag, Tag +-14) oder auf die Zahlung aus diesem Bescheid. Bei der Erstattung sagt ein Abgleich
-            -- nichts (das Finanzamt nennt keinen Tag), sie gilt wie in fn_reconcile_open_due erst nach 60 Tagen als erledigt
+            -- gebucht: von Hand (Betrag, Tag +-14) oder auf die Zahlung dieses Bescheids (geplanter Betrag, gebucht wird auch mit Zuschlag).
+            -- Eine Erstattung gilt wie in fn_reconcile_open_due erst nach 60 Tagen als erledigt: das Finanzamt nennt keinen Tag
             v_settled := CASE WHEN EXISTS (
                     SELECT 1 FROM finance.transactions t WHERE t.account_id = v_acc AND t.amount = -v_bal
                        AND t.recurring_payment_id IS NULL AND abs(t.transaction_date - v_day) <= 14)
                  OR EXISTS (
                     SELECT 1 FROM finance.tax_assessments a JOIN finance.tax_assessment_payments ap ON ap.tax_assessment_id = a.id
-                    JOIN finance.transactions t ON t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(ap.recurring_payment_id))
-                    WHERE a.kind = 'income_tax' AND a.tax_year = v_year AND a.person_id IS NOT DISTINCT FROM v_person AND t.amount = -v_bal
-                      AND (a.assessment_date = v_date OR t.recurring_due_date = v_day)) THEN 'booked'
+                    JOIN finance.recurring_payments q ON q.id = ap.recurring_payment_id
+                    JOIN finance.transactions t ON t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(q.id))
+                    WHERE a.kind = 'income_tax' AND a.tax_year = v_year AND a.person_id IS NOT DISTINCT FROM v_person
+                      AND q.amount = -v_bal AND (a.assessment_date = v_date OR t.recurring_due_date = v_day)) THEN 'booked'
                 WHEN v_bal < 0 AND v_day <= v_as_of - 60 OR v_bal > 0 AND NOT finance.fn_tax_date_open(v_acc, v_day, v_as_of) THEN 'assumed' END;
-            v_plan_inc := v_settled IS NULL;
         END IF;
-        IF v_plan_inc THEN
+        IF v_bal <> 0 AND v_acc IS NOT NULL AND v_settled IS DISTINCT FROM 'booked' THEN
             -- schon eingeplant: aus einem Bescheid dieses Jahres (gleicher Tag) oder von Hand (Name, Tag +-14)
             SELECT q.id INTO v_keep
             FROM finance.recurring_payments q JOIN finance.fn_recurring_due_open(v_day - 14, v_day + 14) o ON o.recurring_payment_id = q.id
@@ -190,6 +190,8 @@ BEGIN
               AND ((t.kind = 'income_tax' AND t.tax_year = v_year AND t.person_id IS NOT DISTINCT FROM v_person AND o.due_date = v_day)
                    OR (t.id IS NULL AND q.name ~* 'steuer|finanzamt'))
             ORDER BY t.id NULLS LAST, abs(o.due_date - v_day), q.id LIMIT 1;
+            -- ein noch offener Termin geht der Annahme vor, die Zahlung sei laengst erledigt
+            v_settled := CASE WHEN v_keep IS NULL THEN v_settled END;  v_plan_inc := v_settled IS NULL;
         END IF;
         -- offene Zahlungen frueherer Bescheide dieses Jahres enden; eine schon faellige bleibt nur, wenn der neue sie als
         -- bezahlt enthaelt (sie ist abgebucht, nur noch in keinem Auszug)
@@ -294,9 +296,10 @@ BEGIN
         SELECT v_n || COALESCE(jsonb_agg(jsonb_build_object('kind', 'note', 'value', x.k, 'params',
                    CASE WHEN x.k = 'finance.note.tax_prepay_rest' THEN jsonb_build_object('date', core.fn_ui_date((v_plan->>'rest')::date)) ELSE '{}'::jsonb END) ORDER BY x.ord), '[]'::jsonb)
         INTO v_n FROM (VALUES
-            (1, CASE WHEN (v_plan->>'past')::boolean THEN 'finance.note.tax_prepay_past' WHEN v_plan->>'cut' IS NULL THEN 'finance.note.tax_prepay_same' WHEN (v_plan->>'extra')::boolean THEN 'finance.note.tax_prepay_extra' END),
+            (1, CASE WHEN (v_plan->>'past')::boolean THEN 'finance.note.tax_prepay_past' WHEN v_plan->>'cut' IS NULL THEN 'finance.note.tax_prepay_same' END),
             (2, CASE WHEN v_plan->>'rest' IS NOT NULL THEN 'finance.note.tax_prepay_rest' WHEN v_plan->>'cut' IS NOT NULL AND v_plan->>'from' IS NOT NULL THEN 'finance.note.tax_prepay_until' END),
-            (3, CASE WHEN NOT (v_plan->>'past')::boolean THEN CASE v_debit WHEN 'yes' THEN 'finance.note.tax_prepay_debit' WHEN 'no' THEN 'finance.note.tax_prepay_transfer' ELSE 'finance.note.tax_prepay_unknown' END END)) x(ord, k)
+            (3, CASE WHEN NOT (v_plan->>'past')::boolean THEN CASE v_debit WHEN 'yes' THEN 'finance.note.tax_prepay_debit' WHEN 'no' THEN 'finance.note.tax_prepay_transfer' ELSE 'finance.note.tax_prepay_unknown' END END),
+            (4, CASE WHEN (v_plan->>'extra')::boolean THEN 'finance.note.tax_prepay_extra' END)) x(ord, k)
         WHERE x.k IS NOT NULL;
         IF v_plan->'gap' <> 'null'::jsonb THEN
             v_n := v_n || jsonb_build_array(jsonb_build_object('kind', 'note', 'params', jsonb_build_object('from', core.fn_ui_date((v_plan->'gap'->>'from')::date),

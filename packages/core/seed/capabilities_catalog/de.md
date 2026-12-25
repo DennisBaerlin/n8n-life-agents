@@ -51,7 +51,7 @@ Wiederkehrende Zahlungen (Gehalt, Miete, Abos, Rente) verwalten; aus einem Konto
 - "Welche Abos und Daueraufträge fehlen mir eigentlich noch?"
 
 ## Import
-Kontoauszüge/Policen/Renteninformation/Steuerbescheid als Foto oder Bulk-Daten importieren.
+Kontoauszug, Police, Renteninformation oder Steuerbescheid als Foto oder PDF schicken, ich trage die Werte ein.
 
 ## Beratung & Planung
 Dein Assistent gibt dir Orientierung zu deinen Finanzen, beantwortet Fragen wie „lohnt sich das?“ oder „soll ich?“, sucht dafür aktuelle Quellen im Web und pflegt den Finanzplan eures Haushalts (erstes Gespräch, danach ein Rückblick alle drei Monate). Dein Assistent ersetzt keine Finanz- oder Anlageberatung durch Fachleute.

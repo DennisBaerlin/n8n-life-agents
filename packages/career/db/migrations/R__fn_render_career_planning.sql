@@ -149,6 +149,11 @@ BEGIN
             || CASE WHEN (v_rw->>'has_fx_gap')::boolean
                     THEN E'\n  ⚠ Hinweis: ein Fremdwährungs-Konto ohne aktuellen Wechselkurs ist noch NICHT '
                          || 'eingerechnet - die tatsächliche Liquidität (und damit die Runway) liegt höher.'
+                    ELSE '' END
+            || CASE WHEN (v_rw->>'everyday_missing')::boolean AND v_rw->>'runway_months' IS NOT NULL
+                    -- englisch: Plan-Text liest das Modell
+                    THEN E'\n  Note: everyday spending (groceries, card payments) is not known yet for every account and is missing here - '
+                         || 'in reality the money lasts shorter; say so.'
                     ELSE '' END);
     END IF;
 

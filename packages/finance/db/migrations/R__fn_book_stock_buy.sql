@@ -108,7 +108,6 @@ DECLARE
     v_settle_ccy CHAR(3);          -- Settlement-Konto-Waehrung (Konservierungs-Guard bei goal-Kauf)
     v_rp_id      INT               := NULLIF(p->>'recurring_payment_id', '')::int;
     v_goal       INT;              -- Ziel des goal-verknuepften Sparplans (NULL = manueller/freier Kauf)
-    v_goal_cash  NUMERIC;          -- Ziel-Geld auf dem Verrechnungskonto, das der Kauf umschichtet (c)
     v_holding    INT;
     v_buy        INT;
     v_bal        NUMERIC;
@@ -356,22 +355,9 @@ BEGIN
             'reason', 'This savings-plan execution (payment ' || v_rp_id || ' due ' || v_due || ') is already booked.');
     END IF;
 
-    -- Ziel-Reserve fortschreiben — append-only Journal-Zeilen (source_tx_id = Kauf, Idempotenz erbt vom
-    -- Buy). Depot +X; soweit Ziel-Geld auf dem Verrechnungskonto lag, dort -c (Umschichten, konserviert), der Rest ist
-    -- frisch. delta_native = roher Nativ-Betrag in der Depot- (= per Guard Settlement-)Waehrung, value_date =
-    -- transaction_date -> die VIEW konvertiert beide Zeilen mit demselben Kurs/Datum nach EUR (kein fn_to_eur am Insert).
+    -- Ziel-Reserve fortschreiben (Idempotenz erbt vom Kauf)
     IF v_goal IS NOT NULL THEN
-        SELECT LEAST(GREATEST(COALESCE(s.share_native, 0), 0), v_shares * v_price + v_fee) INTO v_goal_cash
-        FROM finance.savings_goal_account_share s
-        WHERE s.goal_id = v_goal AND s.account_id = v_settle;
-        INSERT INTO finance.savings_goal_reserve_entries
-            (savings_goal_id, account_id, delta_native, currency, value_date, source_tx_id, kind)
-        VALUES (v_goal, v_depot, v_shares * v_price + v_fee, COALESCE(v_depot_ccy, 'EUR'), v_date, v_buy, 'sparplan_buy');
-        IF COALESCE(v_goal_cash, 0) > 0 THEN
-            INSERT INTO finance.savings_goal_reserve_entries
-                (savings_goal_id, account_id, delta_native, currency, value_date, source_tx_id, kind)
-            VALUES (v_goal, v_settle, -v_goal_cash, COALESCE(v_depot_ccy, 'EUR'), v_date, v_buy, 'sparplan_buy');
-        END IF;
+        PERFORM finance.fn_book_goal_buy_reserve(v_buy);
     END IF;
 
     IF NOT v_existing THEN

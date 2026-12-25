@@ -24,7 +24,7 @@ function Get-FinanceViewHints {
         'depot_reserve_status'           = @('account_id', 'account_name', 'market_value', 'reserved', 'shortfall', 'breach', 'fx_missing')
         'savings_goal_reserve_breakdown' = @('goal_id', 'source', 'account_id', 'account_name', 'reserved_amount')
         'depot_performance'              = @('depot_name', 'is_total', 'return_pa_pct', 'return_since_start_pct', 'takeover_start_date', 'price_stale', 'missing_reason')
-        'account_everyday_spending'      = @('account_id', 'account_name', 'has_history', 'everyday_per_day', 'everyday_per_month')
+        'account_everyday_spending'      = @('account_id', 'account_name', 'has_history', 'everyday_per_day', 'everyday_per_month', 'everyday_source = account (set by the user) | estimate | collecting or none (not counted yet)')
         'loan_overview'                  = @('id', 'name', 'lender', 'borrower = owner as a name, Haushalt for a joint loan', 'current_remaining_debt', 'monthly_annuity', 'status', 'label')
         'active_insurances'              = @('id', 'name', 'insurance_company', 'policyholder = owner as a name, Haushalt for a joint policy', 'annual_premium = empty when the premium is still missing (say so, never guess it)', 'account_name', 'last_valid_day')
         'real_estate_overview'           = @('id', 'name', 'owner = owner as a name, Haushalt for joint property', 'current_value', 'associated_debt', 'net_equity')

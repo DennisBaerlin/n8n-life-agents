@@ -179,8 +179,8 @@ function Get-HandoverTargetText([object[]]$RoutingList, [string]$Self) {
 }
 
 # Alle Berater (Manifest-Block advisors, jeder Eintrag mit advisor_agent, ob mit Plan-Schritt oder nicht). Sie alle tragen die
-# gemeinsamen Gespraechsregeln (Antwort-Knoepfe CHOICES, offene Frage). Konsument: agent.orchestrator (welche Agenten Knoepfe
-# setzen duerfen, wohin ein Tipp mit then 'continue' geht und welcher Eintrags-Agent gilt, wenn HANDOVER kein Ziel nennt). Rueckgabe:
+# gemeinsamen Gespraechsregeln (Antwort-Knoepfe CHOICES, offene Frage). Konsument: agent.orchestrator (Knopf-Recht ueber
+# Get-ChoiceAgentList, wohin ein Tipp mit then 'continue' geht und welcher Eintrags-Agent gilt, wenn HANDOVER kein Ziel nennt). Rueckgabe:
 # @( [pscustomobject]@{ Domain; Package; Agent; HandoffAgent (voll oder '') } ) nach Domain.
 function Get-AdvisorList([string]$RepoRoot) {
     $out = @()
@@ -199,6 +199,18 @@ function Get-AdvisorList([string]$RepoRoot) {
         }
     }
     return @($out | Sort-Object Domain)
+}
+
+# Agenten, die Antwort-Knoepfe (CHOICES) setzen duerfen und deren Tipp der Orchestrator zustellt: jeder Berater (Key = Domain) und sein
+# Eintrags-Agent handoff_agent (Key '<domain> entry'), je Agent einmal. Advisor=false: eine leere Antwort gilt dort nicht als
+# vorgeschlagene Karte, und nach seiner Rueckfrage wartet eine Berater-Karte. Rueckgabe: @( [pscustomobject]@{ Key; Package; Agent; Advisor } ).
+function Get-ChoiceAgentList([object[]]$Advisors) {
+    $out = @($Advisors | ForEach-Object { [pscustomobject]@{ Key = $_.Domain; Package = $_.Package; Agent = $_.Agent; Advisor = $true } })
+    foreach ($a in @($Advisors | Where-Object { $_.HandoffAgent })) {
+        if (@($out | Where-Object { $_.Agent -eq $a.HandoffAgent }).Count) { continue }
+        $out += [pscustomobject]@{ Key = "$($a.Domain) entry"; Package = $a.Package; Agent = $a.HandoffAgent; Advisor = $false }
+    }
+    return $out
 }
 
 # Eingabe-Reihenfolge fuer core.fn_get_next_step / core.fn_check_next_step_tap (naechster Schritt): dieselbe Quelle wie

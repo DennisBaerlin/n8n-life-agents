@@ -287,6 +287,61 @@ BEGIN
   RAISE NOTICE 'PASS [9] Puffer-Zeile nur bei Konten mit Puffer, mit Link „Puffer aendern“';
 END $$;
 
+-- [10] Alltag-Zeile bei jedem Konto mit Vorschau, auch bei 0 EUR; Link „Alltagsausgaben aendern“ genau einmal: an der Zeile,
+--      in der Sammelphase am Hinweis darunter. Die Rechnung summiert weiter auf den tiefsten Stand.
+DO $$
+DECLARE
+  v_giro int := (SELECT id::int FROM pg_temp.app_fx WHERE key = 'acc_giro_jonas');
+  v_case text; v_keys text[]; v_det jsonb; v_row jsonb; v_info jsonb; v_o jsonb; v_ask jsonb; v_n int;
+BEGIN
+  FOREACH v_case IN ARRAY ARRAY['provisional', 'estimate', 'account', 'zero', 'collecting', 'first'] LOOP
+    IF v_case = 'estimate' THEN
+      UPDATE finance.bank_statements SET period_start = current_date - 180 WHERE account_id = v_giro AND period_end = current_date - 5;
+      UPDATE finance.bank_statements SET period_start = current_date - 210, period_end = current_date - 181 WHERE account_id = v_giro AND period_end = current_date - 65;
+      UPDATE finance.bank_statements SET prev_last_reconciled_at = current_date - 181 WHERE account_id = v_giro AND period_end = current_date - 5;
+    ELSIF v_case = 'account' THEN UPDATE finance.accounts SET everyday_monthly = 450 WHERE id = v_giro;
+    ELSIF v_case = 'zero' THEN UPDATE finance.accounts SET everyday_monthly = 0 WHERE id = v_giro;
+    ELSIF v_case = 'collecting' THEN
+      UPDATE finance.accounts SET everyday_monthly = NULL WHERE id = v_giro;
+      UPDATE finance.bank_statements SET period_start = current_date - 34, prev_last_reconciled_at = current_date - 35
+       WHERE account_id = v_giro AND period_end = current_date - 5;
+    ELSIF v_case = 'first' THEN
+      DELETE FROM finance.bank_statements WHERE account_id = v_giro AND period_end <> current_date - 5;
+    END IF;
+    v_o := finance.fn_account_outlook(v_giro);
+    SELECT it->'details' INTO v_det
+      FROM jsonb_array_elements(finance.fn_app_screen_accounts('{"person_id":"fxh_jonas","params":{}}')->'sections') s, jsonb_array_elements(s->'items') it
+     WHERE s->'title'->'params'->'account'->>'name' = 'Girokonto Jonas' AND it->'label'->>'value' = 'finance.app.accounts.low';
+    v_ask := jsonb_build_object('ask', core.fn_ui_tpl('finance.app.accounts.ask_everyday', jsonb_build_object('account', 'Girokonto Jonas')),
+                                'ask_label', core.fn_ui_tpl('finance.app.accounts.change_everyday'));
+    SELECT d INTO v_row FROM jsonb_array_elements(v_det) d WHERE d->'label'->>'value' LIKE 'finance.app.accounts.b\_everyday%';
+    IF v_row->'label'->>'value' IS DISTINCT FROM (CASE v_case WHEN 'estimate' THEN 'finance.app.accounts.b_everyday' WHEN 'provisional' THEN 'finance.app.accounts.b_everyday_provisional'
+         WHEN 'account' THEN 'finance.app.accounts.b_everyday_account' WHEN 'zero' THEN 'finance.app.accounts.b_everyday_account' ELSE 'finance.app.accounts.b_everyday_collecting' END)
+       OR (v_row->'value'->>'value')::numeric IS DISTINCT FROM (v_o->'bridge'->>'everyday')::numeric THEN
+      RAISE EXCEPTION 'FAIL [10a %] Alltag-Zeile, got %', v_case, v_det; END IF;
+    IF (v_case = 'account' AND v_row->'label'->'params'->'per_month' IS DISTINCT FROM core.fn_ui_money(450, 'EUR'))
+       OR (v_case IN ('provisional', 'estimate') AND (v_row->'label'->'params'->'per_day'->>'value')::numeric IS DISTINCT FROM abs((v_o->>'everyday_per_day')::numeric))
+       OR (v_case IN ('zero', 'collecting', 'first') AND (v_row->'value'->>'value')::numeric <> 0) THEN
+      RAISE EXCEPTION 'FAIL [10b %] Werte der Alltag-Zeile, got %', v_case, v_row; END IF;
+    SELECT count(*) INTO v_n FROM jsonb_array_elements(v_det) d WHERE d->'ask_label'->>'value' = 'finance.app.accounts.change_everyday';
+    SELECT d INTO v_info FROM jsonb_array_elements(v_det) d WHERE d->'label'->>'value' LIKE 'finance.app.accounts.i\_everyday%';
+    IF v_case IN ('collecting', 'first') THEN
+      IF v_n <> 1 OR NOT v_info @> v_ask OR v_info->>'kind' <> 'info' OR v_row ? 'ask'
+         OR v_info->'label'->>'value' <> (CASE v_case WHEN 'first' THEN 'finance.app.accounts.i_everyday_first' ELSE 'finance.app.accounts.i_everyday_collecting' END)
+         OR (v_info->'label'->'params'->'min_months'->>'value')::int <> 2
+         OR (v_case = 'collecting' AND (v_info->'label'->'params'->'months'->>'value')::int <> 1) THEN
+        RAISE EXCEPTION 'FAIL [10c %] Hinweis mit Link, got %', v_case, v_det; END IF;
+    ELSIF v_n <> 1 OR NOT v_row @> v_ask OR v_info IS NOT NULL THEN
+      RAISE EXCEPTION 'FAIL [10d %] Link an der Alltag-Zeile, kein Hinweis, got %', v_case, v_det; END IF;
+    IF (SELECT sum((d->'value'->>'value')::numeric) FROM jsonb_array_elements(v_det) d
+         WHERE d->'label'->>'value' LIKE ANY (ARRAY['finance.app.accounts.b\_start', 'finance.app.accounts.b\_booked', 'finance.app.accounts.b\_out',
+                                                    'finance.app.accounts.b\_in', 'finance.app.accounts.b\_everyday%']))
+       IS DISTINCT FROM (v_o->>'min_projected')::numeric THEN
+      RAISE EXCEPTION 'FAIL [10e %] Zeilen summieren auf den tiefsten Stand, got %', v_case, v_det; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [10] Alltag-Zeile: geschaetzt, vorlaeufig, festgelegt, 0, noch nicht gestartet';
+END $$;
+
 -- [8] Frei-SQL-Rollen: kein EXECUTE; selbst MIT Test-Grant -> forbidden (Muster test_fn_app_screen_overview)
 DO $$
 BEGIN

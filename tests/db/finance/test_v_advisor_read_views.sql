@@ -19,10 +19,11 @@ BEGIN
     VALUES ('__t_arv_depot__', 'stocks_depot', 'Beispielbank', 'EUR', 'active', v_pot) RETURNING id INTO v_depot;
   INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES
     (v_giro, 5000, t - 40, 'other'), (v_pot, 1000, t - 40, 'other');
-  -- ein Auszug ueber 30 Tage mit 300 nicht zugeordneten Abgaengen -> 10 je Tag
+  -- fruehester Auszug, dann 60 Tage mit 600 nicht zugeordneten Abgaengen -> 10 je Tag
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
-  VALUES (v_giro, t - 34, t - 5, 5300, 5000, 'EUR', 5, 0, -300, 0, NULL);
+  VALUES (v_giro, t - 94, t - 65, 5000, 5000, 'EUR', 5, 0, 0, 0, NULL),
+         (v_giro, t - 64, t - 5, 5600, 5000, 'EUR', 5, 0, -600, 0, NULL);
 
   -- Dauerauftrag Giro -> Topf (150 im Monat) + Sparplan vom Topf (Verrechnungskonto des Depots)
   INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, first_payment_date, valid_from)
@@ -65,7 +66,7 @@ BEGIN
   -- (3) Alltagsausgaben: -10 je Tag -> -304.38 je Monat (30.4375 Tage); ohne Auszug unbekannt, nicht 0
   SELECT * INTO v_row FROM finance.account_everyday_spending WHERE account_id = v_giro;
   IF v_row.everyday_per_day IS DISTINCT FROM -10 OR v_row.everyday_per_month IS DISTINCT FROM -304.38
-     OR v_row.has_history IS DISTINCT FROM true THEN
+     OR v_row.has_history IS DISTINCT FROM true OR v_row.everyday_source IS DISTINCT FROM 'estimate' THEN
     RAISE EXCEPTION 'FAIL everyday Giro: %', row_to_json(v_row); END IF;
   SELECT * INTO v_row FROM finance.account_everyday_spending WHERE account_id = v_pot;
   IF v_row.has_history IS DISTINCT FROM false OR v_row.everyday_per_month IS NOT NULL THEN

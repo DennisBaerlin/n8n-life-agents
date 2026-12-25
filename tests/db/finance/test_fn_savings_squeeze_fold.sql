@@ -109,7 +109,8 @@ BEGIN
   -- Einnahmen 2000, Miete 1800 -> ohne Alltag +200; Alltag -10/Tag (-304.38/Monat) -> frei und Kontoveraenderung negativ
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
-  VALUES (v_acct, t - 34, t - 5, 1300, 1000, 'EUR', 5, 0, -300, 0, NULL);
+  VALUES (v_acct, t - 94, t - 65, 1000, 1000, 'EUR', 5, 0, 0, 0, NULL),
+         (v_acct, t - 64, t - 5, 1600, 1000, 'EUR', 5, 0, -600, 0, NULL);
   v_exp := 200 + v_base - 304.38;
   r := finance.fn_savings_squeeze_fold();
   IF (r->'savings_squeeze'->>'account_change')::numeric IS DISTINCT FROM v_exp

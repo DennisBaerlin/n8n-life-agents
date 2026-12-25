@@ -1,6 +1,6 @@
 // HTTP nach außen für Werkzeuge und Zeitpläne. Adressen kommen auch aus Modell-Hand und aus fremden Seiten: Erreichbar ist nur https auf
-// öffentliche Adressen, dazu die in allow eingestellten Ziele. Verbunden wird mit genau der Adresse, die geprüft wurde (eigenes lookup);
-// eine zweite Namens-Auflösung könnte eine andere liefern.
+// öffentliche Adressen, dazu die in allow eingestellten Ziele und der trustedOrigin einer Anfrage. Verbunden wird mit genau der Adresse,
+// die geprüft wurde (eigenes lookup); eine zweite Namens-Auflösung könnte eine andere liefern.
 import { lookup } from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
@@ -102,39 +102,53 @@ export function makeHttp(cfg: { allow: readonly string[] }, deps: HttpDeps): Htt
   }
 
   async function run(req: HttpRequest, signal: AbortSignal): Promise<Hop> {
+    signal.throwIfAborted();
     const body = req.json === undefined ? undefined : JSON.stringify(req.json);
     let next: Sending = {
       url: parse(req.url), method: req.method ?? (body === undefined ? 'GET' : 'POST'), body,
       headers: { ...BASE_HEADERS, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...req.headers },
     };
+    let trusted = req.trustedOrigin !== undefined;
+    if (trusted && (req.trustedOrigin !== next.url.origin || !['http:', 'https:'].includes(next.url.protocol))) throw blocked('trusted origin does not match');
     for (let hops = 0; ; hops++) {
-      const target = await check(next.url, hops === 0 && allowed.has(next.url.origin));
+      const target = await check(next.url, trusted || (hops === 0 && allowed.has(next.url.origin)));
       signal.throwIfAborted();
       const hop = await send(next, target, req.maxBytes ?? MAX_BYTES, signal);
       if (![301, 302, 303, 307, 308].includes(hop.status) || !hop.location) return hop;
       if (hops === MAX_REDIRECTS) throw blocked('too many redirects');
       next = redirected(next, hop.status, hop.location);
+      // Einmal verlassen bleibt verlassen: Eine fremde Seite darf nicht ins eigene Netz zurückschicken.
+      trusted &&= next.url.origin === req.trustedOrigin;
     }
   }
 
   return {
     async request(req) {
       const started = performance.now();
-      const signal = AbortSignal.timeout(req.timeoutMs ?? TIMEOUT_MS);
+      const limit = AbortSignal.timeout(req.timeoutMs ?? TIMEOUT_MS);
+      const signal = req.signal ? AbortSignal.any([limit, req.signal]) : limit;
       const host = URL.canParse(req.url) ? new URL(req.url).host : 'invalid';
       const done = (fields: { status?: number; code?: string }) => deps.log('http_request', { host, ...fields, ms: Math.round(performance.now() - started) });
+      let onAbort = (): void => {};
+      const aborted = new Promise<never>((_, reject) => { onAbort = () => reject(signal.reason); });
+      signal.addEventListener('abort', onAbort, { once: true });
       try {
         // Auch die Namens-Auflösung zählt zur Zeitgrenze; dns.lookup selbst lässt sich nicht abbrechen.
-        const hop = await Promise.race([run(req, signal), new Promise<never>((_, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-        })]);
+        const hop = await Promise.race([run(req, signal), aborted]);
         done({ status: hop.status });
         return reply(hop);
       } catch (err) {
+        if (req.signal?.aborted && signal.reason === req.signal.reason) {
+          done({ code: 'aborted' });
+          throw req.signal.reason;
+        }
         const e = err instanceof KernError ? err
           : new KernError('http', signal.aborted ? 'http_timeout' : 'http_unreachable', { cause: err });
         done({ code: codeOf(e) });
         throw e;
+      } finally {
+        // Sonst bliebe der Inhalt jeder fertigen Antwort bis zur Zeitgrenze im Speicher.
+        signal.removeEventListener('abort', onAbort);
       }
     },
   };

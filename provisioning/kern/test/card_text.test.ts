@@ -5,10 +5,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
-import { composeCards, makeRenderer } from '../src/card_text.ts';
+import { composeCards, makeRenderer, textAccess } from '../src/card_text.ts';
 import type { CardName, HitlTexts, TextBundle } from '../src/card_text.ts';
 import { drawnEmoji } from '../src/card_picture.ts';
-import type { ApprovalTier, CardKind, CardLine, CardSummary, CardValue, RenderedCard } from '../src/types.ts';
+import { FORMAT_KEYS } from '../src/types.ts';
+import type { ApprovalTier, CardKind, CardLine, CardSummary, CardValue, Json, JsonObject, Queryable, RenderedCard } from '../src/types.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 const WF = path.join(ROOT, 'packages', 'core', 'workflows');
@@ -156,4 +157,48 @@ test('Renderer: ein eingesetzter Wert wird nicht erneut nach Platzhaltern durchs
   const r = makeRenderer({ lang: 'de', locale: 'de-DE', t: { k: '{a}|{b}|{c}' } }, {});
   assert.equal(r.fill('k', { a: '{b}', b: 'B' }), '{b}|B|');
   assert.equal(r.money(5, 'EUR'), '5,00\u00a0€');
+});
+
+// Derselbe Renderer, den n8n in seine Zeitpläne baut, aus einem ausgelieferten Ablauf gezogen.
+interface ShippedRenderer { msg(x: unknown): string; lines(x: unknown): string; val(x: unknown): string }
+const review = fs.readFileSync(path.join(WF, fs.readdirSync(WF).find((f) => f.endsWith('-agent.advisor.cron_review.json'))!), 'utf8');
+const reviewCode = (JSON.parse(review).nodes as { parameters: { jsCode?: string } }[]).map((n) => n.parameters.jsCode ?? '').find((c) => c.includes('function uiRender('))!;
+const source = /function uiRender\(B, LANGS\) \{[^]*?\n\}/.exec(reviewCode)![0];
+const uiRender = new vm.Script(`(${source})`).runInThisContext() as (b: unknown, l?: unknown) => ShippedRenderer;
+
+test('msg und lines: Ausgabe wie der Renderer der ausgelieferten Zeitpläne, auch mit kaputten Strukturen', () => {
+  const parts: Json[] = [null, '', 0, false, 'Text', ['a', null, 'b'], [], { kind: 'money', value: 12.5, currency: 'EUR' }, { kind: 'date', value: '2026-12-24' }, { kind: 'date', value: 'bald' }, { kind: 'tpl', value: 'zz.tpl.x', params: { a: 1, b: { kind: 'number', value: 3 } } },
+    { kind: 'key', value: 'core.label.name' }, { kind: 'enum', enum: 'zz.enum.kind', value: 'A-B' }, { kind: 'language', value: 'ko' }, { kind: 'list', value: [] }, { ohne: 'art' }];
+  const rows: Json[] = [parts, ...parts.map((p) => [p]), ...parts.map((p): Json => [null, p, 'Ende']), [[null], ['', ''], 'Zeile', null, ['x', { kind: 'bool', value: true }]], [], null, 'kein Feld', 5, { kind: 'text', value: 'x' }];
+  for (const lang of Object.keys(LOCALES)) {
+    const [mine, theirs] = [makeRenderer(bundle(lang), {}), uiRender(bundle(lang))];
+    for (const row of rows) {
+      assert.equal(mine.msg(row), theirs.msg(row), `msg ${lang} ${JSON.stringify(row)}`);
+      assert.equal(mine.lines(row), theirs.lines(row), `lines ${lang} ${JSON.stringify(row)}`);
+    }
+  }
+  const de = makeRenderer(bundle('de'), {});
+  assert.equal(de.msg(['Heute', null, '', { kind: 'date', value: '2026-12-24' }]), 'Heute 24.12.2026');
+  assert.equal(de.lines(['Kopf', null, ['a', null, 'b']]), 'Kopf\n\na b');
+});
+
+test('Renderer nennt Sprache und Beschriftung für eine Anweisung ans Modell', () => {
+  const named = makeRenderer({ ...bundle('ko'), language_label: 'ko (한국어)' }, {});
+  assert.deepEqual([named.lang, named.languageLabel, makeRenderer(bundle('de'), {}).languageLabel], ['ko', 'ko (한국어)', 'de']);
+});
+
+test('Texte laden: Format-Wörter kommen immer mit, ohne chatId fragt niemand nach einem Chat; renderer rührt die Datenbank nicht an', async () => {
+  const build = fs.readFileSync(path.join(ROOT, 'scripts', 'build', 'lib', 'build_helpers.ps1'), 'utf8');
+  assert.deepEqual([...FORMAT_KEYS], [.../^\$script:UiRenderKeys = @\((.*)\)/m.exec(build)![1]!.matchAll(/'([^']+)'/g)].map((x) => x[1]));
+  const asked: [string, JsonObject][] = [];
+  const host = { fn: async (name: string, p: JsonObject) => { asked.push([name, p]); return bundle('de'); } } as unknown as Queryable;
+  const { texts: load, renderer } = textAccess(host);
+  const doc = [{ kind: 'tpl', value: 'zz.tpl.x' }];
+  const r = await load({ chatId: '900501', keys: ['core.label.name'], doc });
+  assert.equal(r.val({ kind: 'bool', value: true }), catalogs.de!['core.fmt.yes']);
+  await load({ keys: [] });
+  assert.deepEqual(JSON.parse(JSON.stringify(asked)), [
+    ['core.fn_ui_texts_for', { chat_id: '900501', keys: [...FORMAT_KEYS, 'core.label.name'], doc }], ['core.fn_ui_texts_for', { keys: [...FORMAT_KEYS] }]]);
+  assert.equal(renderer(bundle('en')).text('core.fmt.yes'), catalogs.en!['core.fmt.yes']);
+  assert.equal(asked.length, 2);
 });

@@ -98,6 +98,31 @@ test('429 wartet retry_after, 5xx und Abriss wiederholen, höchstens drei Versuc
   assert.equal(calls.length, 1, 'eine lange Sperre wartet niemand ab');
 });
 
+test('once: genau ein Versuch, auch bei 429, 5xx und Abriss; das Feld geht nicht mit hinaus', async () => {
+  const png = Buffer.from('png');
+  const each: [string, () => Promise<unknown>][] = [
+    ['sendMessage', () => tg.sendText('1', 'x', { once: true })],
+    ['sendPhoto', () => tg.sendPhoto('1', png, { once: true })],
+    ['sendDocument', () => tg.sendDocument('1', { name: 'a.md', mime: 'text/markdown', bytes: png }, { once: true })],
+  ];
+  for (const [method, send] of each) {
+    for (const [bad, code] of [[{ status: 502 }, 'tg_502'], [{ drop: true }, 'tg_unreachable'], [{ status: 429, body: { ok: false, parameters: { retry_after: 1 } } }, 'tg_429']] as const) {
+      reset(bad);
+      await assert.rejects(send(), { kind: 'telegram', code });
+      assert.deepEqual([calls.length, waits, logs], [1, [], [{ event: 'telegram_error', method, code, attempts: 1 }]], `${method} ${code}`);
+    }
+    reset();
+    await send();
+    assert.equal(calls.length, 1);
+    assert.ok(!('once' in calls[0]!.fields));
+  }
+  // Mehrere Teile: jeder genau einmal, nach einem Fehler kommt keiner mehr.
+  const long = `${'a '.repeat(1500)}\n\n${'b '.repeat(1500)}\n\n${'c '.repeat(1500)}`;
+  reset({}, { status: 500 });
+  await assert.rejects(tg.sendText('1', long, { once: true }), { code: 'tg_500' });
+  assert.deepEqual(texts().map((s) => s[0]), ['a', 'b']);
+});
+
 test('kein zweiter Versuch nach 400; 200 mit ok:false ist kein Erfolg', async () => {
   reset({ status: 400, body: { ok: false, error_code: 400, description: 'geheim' } });
   await assert.rejects(tg.sendText('1', 'x'), (err: Error) => !String(err.message).includes('geheim') && !JSON.stringify(err).includes(TOKEN));

@@ -1,5 +1,6 @@
 // Ein Agenten-Lauf von der Nachricht bis zur Antwort: Lauf anlegen, Tore, System-Prompt, Gedächtnis, Schleife, Antwort senden.
 // Dazu das Weitermachen einer Kette nach der Karte. Vorbild der Tore: agent.sub_dispatch_agent und New-AdvisorGateChain.
+import { textAccess } from './card_text.ts';
 import { checkInput, toolSchema } from './check_input.ts';
 import { codeOf } from './log.ts';
 import { answerUses, noteOf, runLoop, RunLeftOpen, storable, toolUses, type LoopTool } from './loop.ts';
@@ -8,42 +9,54 @@ import { buildSystem } from './prompt.ts';
 import { openRun, senderLeft, startRun, type RunLog } from './runlog.ts';
 import type { Services } from './services.ts';
 import type { ToolRunnerDeps } from './write_tool.ts';
-import { KernError, type AfterContext, type AgentBinding, type AgentDef, type Db, type Deliver, type Fields, type HttpClient, type Json, type JsonObject, type LoadedAgent, type LoadedBinding, type LoadedTool, type Log, type Message, type ModelClient, type PendingWrite, type Registry, type RunFrame, type RunOutcome, type RunRequest, type Sender, type StepNote, type TelegramOut, type ToolOutcome, type ToolRefusal } from './types.ts';
+import { KernError, type AgentBinding, type AgentDef, type CallContext, type Db, type Deliver, type Fields, type HttpClient, type Json, type JsonObject, type LoadedAgent, type LoadedBinding, type LoadedTool, type Log, type Message, type ModelClient, type PendingWrite, type Registry, type RunFrame, type RunOutcome, type RunRequest, type Sender, type StepNote, type TelegramFiles, type TelegramOut, type ToolOutcome, type ToolRefusal } from './types.ts';
 
 // Ein Lauf rechnet höchstens so lange am Stück; die Wartezeit auf eine Karte zählt nicht.
 const RUN_MS = 25 * 60_000;
 
+type ToolResult = { value: Json; isError?: boolean };
+type ChainResult = ToolResult & { unlinkAlerted?: true };
+
 export interface Runner {
   start(req: RunRequest): Promise<RunOutcome>;
   // Kette nach der Karte zu Ende führen: Ergebnis geht an die unterste Ebene, deren Antwort als Werkzeug-Ergebnis nach oben.
-  continueChain(frames: RunFrame[], sender: Sender, deliver: Deliver, result: { value: Json; isError?: boolean }): Promise<RunOutcome>;
+  // unlinkAlerted: Der Owner weiß schon, dass ein Konto getrennt ist; sonst meldet es die Kette, sobald sie es bemerkt.
+  continueChain(frames: RunFrame[], sender: Sender, deliver: Deliver, result: ChainResult): Promise<RunOutcome>;
 }
 // stop: höchstens waitMs auf laufende Läufe warten, dann abbrechen. Abgebrochene Läufe bleiben 'running' (Meldung beim nächsten
 // Start); ein begonnener Schreibvorgang wird zu Ende gewartet. Neue Anfragen weist der Server ab, nicht der Runner.
 export interface StoppableRunner extends Runner { stop(waitMs: number): Promise<void> }
 
-export interface RunnerDeps { registry: Registry; db: Db; model: ModelClient; http: HttpClient; services: Services; tg: TelegramOut; log: Log;
-  runTool(tool: LoadedTool, input: JsonObject, ctx: AfterContext, toolUseId: string): Promise<ToolOutcome>;
-  parkAndSend(frames: RunFrame[], sender: Sender): Promise<{ parked: true; token: string } | { parked: false; result: Json }>;
+export interface RunnerDeps { registry: Registry; db: Db; model: ModelClient; http: HttpClient; files: TelegramFiles; services: Services; tg: TelegramOut; log: Log;
+  secrets: ToolRunnerDeps['secrets'];
+  runTool(tool: LoadedTool, input: JsonObject, ctx: CallContext, toolUseId: string): Promise<ToolOutcome>;
+  parkAndSend(frames: RunFrame[], sender: Sender): Promise<{ parked: true; token: string } | { parked: false; result: Json; unlinkAlerted?: true }>;
   settleLater(runId: string): void;
   alert: ToolRunnerDeps['alert'];
   specialists: readonly string[];   // Ziele einer Abgabe, siehe chatText
   runMs?: number;   // nur Tests
 }
 
-export function contextFor(deps: Pick<RunnerDeps, 'registry' | 'db' | 'model' | 'http' | 'tg' | 'log'>, frame: { run_id: string; agent: string; depth: number; task: string }, sender: Sender, signal: AbortSignal): AfterContext {
+// secret gilt hier für das Paket des Agenten; beim Werkzeug setzt es der Werkzeug-Lauf auf dessen Paket um.
+export function contextFor(deps: Pick<RunnerDeps, 'registry' | 'db' | 'model' | 'http' | 'files' | 'secrets' | 'tg' | 'log'>,
+  frame: { run_id: string; agent: string; depth: number; task: string; snapshot?: { household?: boolean } }, sender: Sender, signal: AbortSignal): CallContext {
   const agent = deps.registry.agents.get(frame.agent);
   if (!agent) throw new KernError('definition', 'agent_missing');
   return {
     runId: frame.run_id, agent: frame.agent, package: agent.package, chatId: sender.chat_id, sender, task: frame.task, depth: frame.depth,
+    household: seesHousehold(agent.def, frame.snapshot),
     db: { as: (role) => deps.db.as(role), freeSql: (role, sql, opts) => deps.db.freeSql(role, sql, opts) },
-    http: deps.http, model: deps.model, log: deps.log, signal, tg: deps.tg,
+    http: deps.http, files: deps.files, model: deps.model, log: deps.log, signal, tg: deps.tg, secret: deps.secrets(agent.package), ...textAccess(deps.db.as('host')),
   };
 }
 
-type ToolResult = { value: Json; isError?: boolean };
+// Ohne noHousehold hat das gemeinsame Tor schon geprüft. Sonst zählt nur das Ergebnis vom Start; fehlt es, gilt die enge Fassung.
+const seesHousehold = (def: AgentDef, snapshot?: { household?: boolean }): boolean => !def.noHousehold || snapshot?.household === true;
+
+const nameOf = (t: LoadedBinding | AgentBinding): string => ('tool' in t ? t.binding.as ?? `tool_${t.tool.name}` : t.as ?? `Call_agent_${t.agent}`);
+
 // Eine Ebene der Kette. root = Lauf der Wurzel: Ihn bekommt settleLater, weil die Datenbank die ganze Kette klärt.
-interface Level { agent: LoadedAgent; run: RunLog; root: string; ctx: AfterContext; signal: AbortSignal }
+interface Level { agent: LoadedAgent; run: RunLog; root: string; ctx: CallContext; signal: AbortSignal }
 type LevelOutcome =
   | { kind: 'done'; output: string; steps: StepNote[] }
   | { kind: 'refused'; error: string; output?: string }
@@ -77,16 +90,19 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
     (await host.one<{ t: string }>('SELECT core.fn_ui_text($1, $2) AS t', [key, lang]))?.t ?? '';
 
   // ---- Tore -------------------------------------------------------------------------------------------------------
-  async function gate(agent: LoadedAgent, ctx: AfterContext): Promise<{ error: string; output: string } | null> {
-    const { chatId, sender } = ctx;
-    // Ein Lesefehler hier lässt durch: Bequemlichkeit, keine Sperre. Die Kinder-Sicht darunter sperrt bei jedem Fehler.
-    const lenient = async <T>(read: Promise<T>): Promise<T | null> => read.catch((err) => {
-      deps.log('db_error', { where: 'gate', run_id: ctx.runId, code: codeOf(err) });
-      return null;
-    });
+  // Ein Lesefehler ist für die gemeinsamen Tore kein Grund zu sperren; die Haushalts-Sicht sperrt bei allem außer einem echten true.
+  const lenient = async <T>(read: Promise<T>, runId: string): Promise<T | null> => read.catch((err) => {
+    deps.log('db_error', { where: 'gate', run_id: runId, code: codeOf(err) });
+    return null;
+  });
+  const askHousehold = async (chatId: string, runId: string): Promise<boolean> =>
+    (await lenient(host.one<{ sees: boolean }>('SELECT core.fn_sender_sees_household($1) AS sees', [chatId]), runId))?.sees === true;
+
+  async function gate(agent: LoadedAgent, ctx: CallContext): Promise<{ error: string; output: string } | null> {
+    const { chatId, sender, runId } = ctx;
 
     if (agent.def.gates.packageActive) {
-      const s = await lenient(host.fn<{ ok: boolean; reason: string | null; is_owner: boolean }>('core.fn_package_status', { package: agent.package, chat_id: chatId }));
+      const s = await lenient(host.fn<{ ok: boolean; reason: string | null; is_owner: boolean }>('core.fn_package_status', { package: agent.package, chat_id: chatId }), runId);
       if (s && s.ok !== true) {
         const key = !s.is_owner ? 'core.dispatch.unavailable' : s.reason === 'inactive' ? 'core.dispatch.inactive'
           : s.reason === 'incomplete' ? 'core.dispatch.incomplete' : 'core.dispatch.not_installed';
@@ -96,12 +112,11 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
         return { error: 'package_inactive', output: row?.t ?? '' };
       }
     }
-    if (agent.audience !== 'all') {
-      const row = await lenient(host.one<{ sees: boolean }>('SELECT core.fn_sender_sees_household($1) AS sees', [chatId]));
-      if (row?.sees !== true) return { error: 'household_only', output: await text('core.dispatch.household_only', sender.lang) };
+    if (agent.audience !== 'all' && !(await askHousehold(chatId, runId))) {
+      return { error: 'household_only', output: await text('core.dispatch.household_only', sender.lang) };
     }
     if (agent.def.gates.coreOnboarding) {
-      const row = await lenient(host.one<{ r: { complete: boolean; viewer_is_member: boolean } }>("SELECT core.fn_onboarding_status('core', $1) AS r", [chatId]));
+      const row = await lenient(host.one<{ r: { complete: boolean; viewer_is_member: boolean } }>("SELECT core.fn_onboarding_status('core', $1) AS r", [chatId]), runId);
       if (row?.r.complete === false) {
         const key = row.r.viewer_is_member ? 'core.gate.core_onboarding_wait_owner' : 'core.gate.core_onboarding_required';
         return { error: 'core_onboarding_required', output: await text(key, sender.lang) };
@@ -115,8 +130,10 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
   function ownTool(level: Level, { binding, tool }: LoadedBinding, strict: boolean): LoopTool {
     const fixed = typeof binding.fixed === 'function' ? binding.fixed(level.ctx) : binding.fixed ?? {};
     const fields = tool.def.fields as Fields;
+    // Als Objekt prüft es der Lader.
+    if (Object.keys(fixed).some((f) => !Object.hasOwn(fields, f))) throw new KernError('definition', 'unknown_field');
     return {
-      schema: toolSchema(binding.as ?? `tool_${tool.name}`, tool, { ...binding, fixed }, strict),
+      schema: toolSchema(nameOf({ binding, tool }), tool, { ...binding, fixed }, strict),
       async run(input, toolUseId) {
         const checked = checkInput(fields, input, fixed);
         if (!checked.ok) return { kind: 'result', value: { ok: false, reason: checked.reason }, isError: true };
@@ -141,7 +158,7 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
     if (!target) throw new KernError('definition', 'agent_missing');
     return {
       schema: {
-        name: b.as ?? `Call_agent_${b.agent}`, description: b.description ?? target.routerDescription,
+        name: nameOf(b), description: b.description ?? target.routerDescription,
         input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, ...(strict ? { strict: true } : {}),
       },
       async run(input) {
@@ -159,13 +176,15 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
   }
 
   function loopTools(level: Level): LoopTool[] {
-    const strict = level.agent.def.strictTools === true;
-    return level.agent.tools.map((t) => ('tool' in t ? ownTool(level, t, strict) : subAgent(level, t, strict)));
+    const { noHousehold, strictTools } = level.agent.def;
+    const strict = strictTools === true;
+    const allowed = noHousehold && !level.ctx.household ? level.agent.tools.filter((t) => noHousehold.tools.includes(nameOf(t))) : level.agent.tools;
+    return allowed.map((t) => ('tool' in t ? ownTool(level, t, strict) : subAgent(level, t, strict)));
   }
 
   const isKnownTool = (name: string): boolean => {
     for (const a of deps.registry.agents.values()) {
-      if (a.tools.some((t) => name === ('tool' in t ? t.binding.as ?? `tool_${t.tool.name}` : t.as ?? `Call_agent_${t.agent}`))) return true;
+      if (a.tools.some((t) => name === nameOf(t))) return true;
     }
     return false;
   };
@@ -181,17 +200,18 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
   async function drive(level: Level, s: { snapshot: RunFrame['snapshot']; history: Message[]; notes: StepNote[]; resumed: boolean }): Promise<LevelOutcome> {
     const { agent, run, ctx, signal } = level;
     const { def } = agent;
+    const maxIterations = def.noHousehold && !ctx.household ? Math.min(s.snapshot.maxIterations, def.noHousehold.maxIterations) : s.snapshot.maxIterations;
     const r = await runLoop({
       model: deps.model, tools: loopTools(level), history: s.history, notes: s.notes, emptyOk: def.emptyOk === true,
       request: { usageName: def.usageName, model: s.snapshot.model, system: s.snapshot.system, maxTokens: def.model.maxTokens, effort: def.model.effort },
-      ...(s.resumed ? { startIteration: s.snapshot.iterations } : {}), maxIterations: s.snapshot.maxIterations,
+      ...(s.resumed ? { startIteration: s.snapshot.iterations } : {}), maxIterations,
       run, signal, log: deps.log, isKnownTool,
     });
     if (r.kind === 'exhausted') throw new KernError('run', 'max_iterations');
     if (r.kind === 'park') {
       const below = r.frames[0];
       const frame: RunFrame = {
-        run_id: run.runId, agent: def.name, depth: ctx.depth, task: ctx.task, snapshot: { ...s.snapshot, iterations: r.iterations },
+        run_id: run.runId, agent: def.name, depth: ctx.depth, task: ctx.task, snapshot: { ...s.snapshot, iterations: r.iterations, maxIterations },
         history: r.history, notes: r.notes,
         pending: below ? { kind: 'agent', tool_use_id: r.toolUseId, agent: below.agent } : r.request,
       };
@@ -226,7 +246,7 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
       deps.settleLater(root);
       open = true;
     }
-    // sender_unlinked meldet park.ts.
+    // sender_unlinked trifft jede Ebene der Kette; climb meldet es einmal.
     if (!(err instanceof KernError && (err.kind === 'http' || err.code === 'sender_unlinked'))) await deps.alert(`agent.${name}`, err, run.runId);
     return { kind: 'failed', code, open };
   }
@@ -241,7 +261,8 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
     const limit = limited(parent?.signal);
     try {
       if (!sender) throw new KernError('run', 'sender_missing');
-      const ctx = contextFor(deps, { run_id: run.runId, agent: def.name, depth, task: req.task }, sender, limit.signal);
+      const view = def.noHousehold ? { household: await askHousehold(req.chat_id, run.runId) } : {};
+      const ctx = contextFor(deps, { run_id: run.runId, agent: def.name, depth, task: req.task, snapshot: view }, sender, limit.signal);
       const refused = await gate(agent, ctx);
       if (refused) {
         await run.finish('done', { output: refused.output });
@@ -252,7 +273,7 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
       const system = await buildSystem(def, ctx);
       const past = def.memory ? await memory.window(def.memory.name, ctx.chatId, def.memory.turns) : [];
       const maxIterations = typeof def.maxIterations === 'function' ? def.maxIterations(req.task) : def.maxIterations;
-      const outcome = await drive({ agent, run, root, ctx, signal: limit.signal }, { snapshot: { system, model, iterations: 0, maxIterations }, history: withTask(past, req.task), notes: [], resumed: false });
+      const outcome = await drive({ agent, run, root, ctx, signal: limit.signal }, { snapshot: { system, model, iterations: 0, maxIterations, ...view }, history: withTask(past, req.task), notes: [], resumed: false });
       return { runId: run.runId, sender, outcome };
     } catch (err) {
       return { runId: run.runId, sender, outcome: await fail({ name: def.name, run, root }, err) };
@@ -285,14 +306,19 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
 
   // ---- Kette und Antwort ------------------------------------------------------------------------------------------
   // Von unten nach oben; hält an, sobald eine Ebene wieder auf eine Karte wartet.
-  async function climb(frames: RunFrame[], sender: Sender, deliver: Deliver, first: ToolResult): Promise<RunOutcome> {
+  async function climb(frames: RunFrame[], sender: Sender, deliver: Deliver, { unlinkAlerted, ...first }: ChainResult): Promise<RunOutcome> {
     const root = frames[0];
     if (!root) throw new KernError('run', 'empty_chain');
-    let result = first;
+    let result: ToolResult = first;
+    let alerted = unlinkAlerted === true;
     for (let i = frames.length - 1; i >= 0; i--) {
       const frame = frames[i] as RunFrame;
       const outcome = await reenter(frame, root.run_id, sender, result);
       if (outcome.kind === 'park') return hold([...frames.slice(0, i), ...outcome.frames], sender, deliver);
+      if (outcome.kind === 'failed' && outcome.code === 'sender_unlinked' && !alerted) {
+        alerted = true;
+        await deps.alert(`agent.${frame.agent}`, new KernError('run', 'sender_unlinked'), frame.run_id);
+      }
       if (i === 0 || (outcome.kind === 'failed' && outcome.open)) return settle(root.run_id, sender.chat_id, sender, deliver, outcome);
       try { result = await childResult(outcome, frame.run_id, sender.lang); }
       // Der Text zum Fehler war nicht lesbar: Der Verteiler bekommt nur den Code.
@@ -309,7 +335,7 @@ export function makeRunner(deps: RunnerDeps): StoppableRunner {
     } catch (err) {
       return settle(root.run_id, sender.chat_id, sender, deliver, await failChain(frames, err));
     }
-    if (!held.parked) return climb(frames, sender, deliver, { value: held.result });
+    if (!held.parked) return climb(frames, sender, deliver, { value: held.result, ...(held.unlinkAlerted ? { unlinkAlerted: true } : {}) });
     deps.log('run_parked', { run_id: root.run_id, levels: frames.length });
     return { status: 'parked', run_id: root.run_id, token: held.token };
   }

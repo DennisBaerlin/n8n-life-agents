@@ -39,7 +39,7 @@ function scheduler(crons: LoadedCron[], more: Partial<SchedulerDeps> = {}) {
   const { log, rows } = collectLog();
   const s = makeScheduler({
     registry: { crons: new Map(crons.map((c) => [c.key, c])) } as unknown as Registry, db, log, enabled: '*', timeZone: 'Europe/Berlin', sweep: async () => 0,
-    context: (c, runId, dueAt, signal) => ({ runId, key: c.key, package: c.package, dueAt, signal, write: async () => ({ ok: true }) }) as unknown as CronContext,
+    context: (c, runId, dueAt, signal) => ({ runId, key: c.key, package: c.package, dueAt, signal, tg: {}, model: {}, write: async () => ({ ok: true }) }) as unknown as CronContext,
     alert: async (where, err, runId) => { alerts.push([where, (err as KernError).code, runId]); }, ...more,
   });
   return { s, alerts, rows };
@@ -151,7 +151,7 @@ test('Zeitgrenze: Lauf scheitert, danach wird nicht mehr geschrieben, ein begonn
     return {};
   }, { timeoutS: 1 });
   const { s, alerts } = scheduler([c], {
-    context: (l, runId, dueAt, signal) => ({ runId, key: l.key, dueAt, signal, async write() {
+    context: (l, runId, dueAt, signal) => ({ runId, key: l.key, dueAt, signal, tg: {}, model: {}, async write() {
       seen.push('beginnt'); await sleep(1150);
       stateDuringWrite = (await runs(c.key))[0]!.state;
       return { ok: true };
@@ -161,6 +161,29 @@ test('Zeitgrenze: Lauf scheitert, danach wird nicht mehr geschrieben, ein begonn
   await until(() => late, 'später Schreibversuch');
   assert.deepEqual([seen, stateDuringWrite, (late as KernError).code], [['beginnt', 'gespeichert'], 'running', 'run_timeout']);
   assert.deepEqual([(await runs(c.key))[0]!.state, (await runs(c.key))[0]!.error_code, alerts.length], ['failed', 'run_timeout', 1]);
+});
+
+test('Nach dem Abbruch geht keine Nachricht, kein Modell-Aufruf und kein Merker mehr hinaus, davor schon', async () => {
+  const out: string[] = [];
+  const late: string[] = [];
+  const tg = { name: 'tg', async sendText(_chat: string, text: string) { out.push(`${this.name} ${text}`); return [1]; }, async react() { out.push('react'); } };
+  const model = { create: async () => { out.push('model'); return {}; } };
+  const marks = { as: (role: string) => ({ one: async (sql: string) => { out.push(`${role} ${sql}`); return null; } }) };
+  let over = false;
+  const c = await cron('nachzuegler', async (ctx) => {
+    await ctx.tg.sendText('1', 'vorher');
+    await ctx.model.create({} as never);
+    const host = ctx.db.as('host');
+    await host.one('vorher');
+    await sleep(1300);
+    for (const call of [() => ctx.tg.sendText('1', 'danach'), () => ctx.tg.react('1', 1, 'x'), () => ctx.model.create({} as never), () => host.one('danach'), () => ctx.db.as('host').one('danach')]) await call().catch((err: KernError) => { late.push(err.code); });
+    over = true;
+    return {};
+  }, { timeoutS: 1 });
+  const { s, alerts } = scheduler([c], { context: (l, runId, dueAt, signal) => ({ runId, key: l.key, dueAt, signal, tg, model, db: marks, write: async () => ({ ok: true }) }) as unknown as CronContext });
+  await s.tick();
+  await until(() => over, 'Zeitplan zu Ende');
+  assert.deepEqual([out, late, alerts.map((a) => a[1])], [['tg vorher', 'model', 'host vorher'], Array(5).fill('run_timeout'), ['run_timeout']]);
 });
 
 // Zugang, bei dem das Anlegen des Laufs dauert.
@@ -214,7 +237,7 @@ test('Läuft der vorige Termin noch, wartet der nächste', async () => {
 
 test('Unklarer Schreibvorgang: Lauf bleibt offen, auch wenn der Zeitplan den Fehler verschluckt', async () => {
   const c = await cron('unklar', async (ctx) => { try { await ctx.write({ fn: 'demo.fn_x', role: 'host' }, {}); } catch { /* verschluckt */ } return {}; });
-  const { s, alerts } = scheduler([c], { context: () => ({ write: async () => { throw new KernError('run', 'write_unknown'); } }) as unknown as CronContext });
+  const { s, alerts } = scheduler([c], { context: () => ({ tg: {}, model: {}, write: async () => { throw new KernError('run', 'write_unknown'); } }) as unknown as CronContext });
   await s.tick();
   assert.equal((await runs(c.key))[0]!.state, 'running');
   assert.deepEqual([alerts.map((a) => a[1]), (await state(c.key))!.error_code], [['write_unknown'], 'write_unknown']);

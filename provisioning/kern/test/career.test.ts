@@ -24,7 +24,10 @@ async function context(chat: number): Promise<AfterContext> {
   return { runId: r.run_id, agent: 'career_advisor', package: 'career', chatId: String(chat), sender: r.sender, task: 'x', depth: 0, db, log: () => {}, signal: new AbortController().signal,
     tg: { sendText: async (c: string, t: string, opts?: SendOptions) => { sent.push({ chat: c, text: t, opts }); return [1]; } } } as unknown as AfterContext;
 }
-const run = () => makeToolRunner({ registry, db, log: () => {}, alert: async (where, err) => { throw new Error(`${where}: ${String(err)}`); } });
+function run() {
+  const deps = { registry, db, log: () => {}, secrets: () => () => undefined, alert: async (where: string, err: unknown) => { throw new Error(`${where}: ${String(err)}`); } };
+  return makeToolRunner(deps);
+}
 async function park(input: JsonObject, chat: number, id: string): Promise<{ request: PendingWrite; ctx: AfterContext }> {
   const ctx = await context(chat);
   const o = await run().runTool(registry.tools.get('career:record_job_match')!, input, ctx, id);

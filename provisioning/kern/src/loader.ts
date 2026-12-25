@@ -10,6 +10,7 @@ import type {
 
 const FILE_NAME = /^([a-z][a-z0-9_]*)\.ts$/;
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+const RO_ROLE = /^[a-z][a-z0-9_]*_ro$/;
 const FN_NAME = /^[a-z_]+\.fn_[a-z0-9_]+$/;
 const TIERS: readonly string[] = ['owner_info', 'owner_approval', 'owner_only', 'self'] satisfies ApprovalTier[];
 // Grenzen des Anbieters für strict.
@@ -22,6 +23,7 @@ interface Manifest {
   consumes?: { services?: string[] };
   config?: Record<string, Record<string, unknown> | undefined>;
   approval_matrix?: Record<string, { tier?: string } | string>;
+  credentials?: Record<string, { env?: Record<string, unknown> } | string>;
 }
 
 type Kind = 'agents' | 'tools' | 'crons';
@@ -112,7 +114,13 @@ export async function loadRegistry(opts: { packagesDir: string; packages?: reado
       crons.set(`${pkg}.${name}`, { key: `${pkg}.${name}`, package: pkg, name, def: value as unknown as CronDef });
     }
   }
-  return { agents, tools, crons, problems };
+  const secrets = new Map([...manifests].map(([pkg, manifest]) => [pkg, secretNames(manifest)]));
+  return { agents, tools, crons, secrets, problems };
+}
+
+function secretNames(manifest: Manifest): Set<string> {
+  const blocks = Object.entries(manifest.credentials ?? {}).filter(([key]) => !key.startsWith('_')).map(([, block]) => block);
+  return new Set(blocks.flatMap((block) => (isObject(block) && isObject(block.env) ? Object.keys(block.env) : [])));
 }
 
 // Entfernt Werkzeuge, die erst beim Start als unbrauchbar auffallen (Recht oder Anmeldung einer Rolle fehlt), samt jedem Agenten, dem
@@ -133,7 +141,7 @@ export function withoutTools(registry: Registry, broken: ReadonlyMap<ToolKey, st
       again = true;
     }
   }
-  return { agents, crons: registry.crons, tools: new Map([...registry.tools].filter(([key]) => !broken.has(key))), problems };
+  return { agents, crons: registry.crons, secrets: registry.secrets, tools: new Map([...registry.tools].filter(([key]) => !broken.has(key))), problems };
 }
 
 // Fach-Agenten aller Pakete, auch der noch nicht übernommenen: Ziele der Zeile „HANDOVER: <agent>“. Gleiche Liste wie Get-AgentRouting.
@@ -162,7 +170,7 @@ function workflowNames(pkg: PackageName, name: string, manifest: Manifest): stri
 }
 
 function toolProblem(def: Record<string, unknown>, pkg: PackageName, tier: string | null): string | null {
-  if (def.kind !== 'read' && def.kind !== 'write' && def.kind !== 'action') return 'kind_does_not_match_folder';
+  if (def.kind !== 'read' && def.kind !== 'write' && def.kind !== 'action' && def.kind !== 'send') return 'kind_does_not_match_folder';
   if (!isText(def.description)) return 'description_missing';
   if (!isObject(def.fields)) return 'fields_missing';
   for (const [name, field] of Object.entries(def.fields)) {
@@ -170,16 +178,23 @@ function toolProblem(def: Record<string, unknown>, pkg: PackageName, tier: strin
     if (field.enum !== undefined && (field.type !== 'string' || !Array.isArray(field.enum) || !field.enum.length || !field.enum.every(isText))) return `field_enum_invalid: ${name}`;
   }
   if (tier !== null && !TIERS.includes(tier)) return 'approval_tier_unknown';
-  if (def.kind === 'read') return isFn(def.run) ? (tier === null ? null : 'read_tool_with_approval_tier') : 'run_missing';
+  if (def.kind === 'read') {
+    if (def.role !== undefined && !(typeof def.role === 'string' && RO_ROLE.test(def.role))) return 'read_role_invalid';
+    return isFn(def.run) ? (tier === null ? null : 'read_tool_with_approval_tier') : 'run_missing';
+  }
+  const cardProblem = (): string | null => {
+    if (!isText(def.action) || !isFn(def.card)) return 'action_or_card_missing';
+    if (def.cancel !== undefined && (!isObject(def.cancel) || !optionalFn(def.cancel.handoff) || !optionalFn(def.cancel.release))) return 'cancel_invalid';
+    return tier === null ? `${def.kind}_without_approval_tier` : null;
+  };
+  if (def.kind === 'send') return isFn(def.params) && isFn(def.send) ? cardProblem() : 'params_or_send_missing';
 
   const write = def.write;
   if (!isObject(write) || typeof write.fn !== 'string' || !FN_NAME.test(write.fn)) return 'write_fn_invalid';
   if (write.role !== 'host' && write.role !== `${pkg}_rw`) return 'write_role_of_other_package';
-  if (!isFn(def.params) || !isFn(def.result) || !optionalFn(def.after)) return 'params_or_result_missing';
+  if (!isFn(def.params) || !isFn(def.result) || !optionalFn(def.rejected) || !optionalFn(def.after)) return 'params_or_result_missing';
   if (def.kind === 'action') return !isText(def.noCard) ? 'no_card_reason_missing' : tier === null ? null : 'action_with_approval_tier';
-  if (!isText(def.action) || !isFn(def.card)) return 'action_or_card_missing';
-  if (def.cancel !== undefined && (!isObject(def.cancel) || !optionalFn(def.cancel.handoff) || !optionalFn(def.cancel.release))) return 'cancel_invalid';
-  return tier === null ? 'write_without_approval_tier' : null;
+  return cardProblem();
 }
 
 function loadAgent(value: unknown, name: string, pkg: PackageName, manifest: Manifest, manifests: ReadonlyMap<string, Manifest>, tools: ReadonlyMap<ToolKey, LoadedTool>): LoadedAgent | string {
@@ -219,6 +234,13 @@ function loadAgent(value: unknown, name: string, pkg: PackageName, manifest: Man
     if (!TOOL_NAME.test(modelName)) return `tool_name_invalid: ${modelName.slice(0, 64)}`;
     if (names.has(modelName)) return `tool_name_twice: ${modelName}`;
     names.add(modelName);
+  }
+  // Ein Tippfehler nähme einem Kind still ein Werkzeug weg. Es zählt der Name beim Modell: Eine Datei kann zweimal gebunden sein.
+  const narrow: unknown = def.noHousehold;
+  if (narrow !== undefined) {
+    if (!isObject(narrow) || !Array.isArray(narrow.tools) || !(Number.isInteger(narrow.maxIterations) && Number(narrow.maxIterations) > 0)) return 'no_household_invalid';
+    const unknown = narrow.tools.map(String).find((t) => !names.has(t));
+    if (unknown !== undefined) return `no_household_unknown_tool: ${unknown.slice(0, 64)}`;
   }
   if (def.strictTools && (bound.length > STRICT_TOOLS || optional > STRICT_OPTIONAL_FIELDS)) return 'strict_tools_over_limit';
   return { package: pkg, def, routerDescription: provided.router_description ?? '', audience, tools: bound };

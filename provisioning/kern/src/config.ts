@@ -5,7 +5,9 @@ import { KernError } from './types.ts';
 
 export interface KernConfig {
   db: DbConfig; apiKey: string; modelUrl: string; keepAliveHours: number; tgToken: string; tgUrl: string; ownerChatId: string; cardUrl: string;
-  timeZone: string; secret: string; host: string; port: number; packagesDir: string; agents: '*' | readonly string[]; crons: '*' | readonly string[];
+  timeZone: string; secret: string; host: string; port: number; packagesDir: string; agents: '*' | readonly string[]; crons: readonly string[];
+  // Zugangsdaten eines Pakets nach Namen. Welcher Name wem gehört, prüft secretsFor (secrets.ts).
+  packageSecret: (name: string) => string | undefined;
 }
 
 const MIN_SECRET = 32;
@@ -36,6 +38,10 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): K
     return names.includes('*') ? '*' : names;
   };
 
+  const crons = list('KERN_CRONS');
+  // „Alle“ schlösse jeden später gebauten Zeitplan ein, dessen n8n-Fassung noch läuft (test/cron_off.test.ts).
+  if (crons === '*') throw invalid('KERN_CRONS');
+
   const timeZone = text('HOUSEHOLD_TIMEZONE') ?? 'Europe/Berlin';
   try { new Intl.DateTimeFormat('en-US', { timeZone }); } catch { throw invalid('HOUSEHOLD_TIMEZONE'); }
   const ownerChatId = need('OWNER_CHAT_ID');
@@ -54,6 +60,6 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): K
     tgToken: need('TELEGRAM_BOT_TOKEN'), tgUrl: url('TELEGRAM_API_URL', 'https://api.telegram.org'), ownerChatId,
     cardUrl: url('CARD_RENDERER_URL', 'http://127.0.0.1:8085'),
     timeZone, secret, host: text('KERN_HOST') ?? '127.0.0.1', port: number('KERN_PORT', 8095, 1, 65535),
-    packagesDir: text('KERN_PACKAGES_DIR') ?? PACKAGES, agents: list('KERN_AGENTS'), crons: list('KERN_CRONS'),
+    packagesDir: text('KERN_PACKAGES_DIR') ?? PACKAGES, agents: list('KERN_AGENTS'), crons, packageSecret: text,
   };
 }

@@ -4,7 +4,11 @@ import type { CardSummary, JsonObject } from './types.ts';
 
 const STOP = 'Nothing was saved. Do NOT call this tool again in this turn.';
 
-const result = (message: string, outcome = '', proposal = ''): JsonObject => ({ ok: false, cancelled: true, message, outcome, proposal });
+// Zusätze einzelner Werkzeuge: adjustAskMore hängt direkt an der Rückfrage nach „Anpassen“ (beginnt selbst mit einem Leerzeichen), extra =
+// weitere Rückgabe-Felder, bei jedem Ausgang.
+interface Extras { adjustAskMore?: string; extra?: JsonObject }
+
+const result = (message: string, outcome = '', proposal = '', extra?: JsonObject): JsonObject => ({ ok: false, cancelled: true, message, outcome, proposal, ...extra });
 
 function plain(a: string, outcome: string, summary: CardSummary): string {
   switch (outcome) {
@@ -53,24 +57,24 @@ const NOTE_TAIL = '. If it asks for a change, do not ask them to repeat it: say 
 const NOTE_TAIL_HANDOFF = '. Do not change the entry and do not offer a new card: keep to the one sentence that the entry stays as it was and, if it asks for a change, add only that the entry is changed in the plan conversation. No question.';
 const NOTE_TAIL_ADJUST = '. If it says what to change, do not ask: call this tool again now with the same values and only that change. Otherwise ask one short question what should be different.';
 
-export function cancelledResult(o: { action: string; outcome: string; summary: CardSummary; input: JsonObject; note?: string; handoff?: boolean; handoffMore?: boolean; adjustAsks?: boolean }): JsonObject {
+export function cancelledResult(o: { action: string; outcome: string; summary: CardSummary; input: JsonObject; note?: string; handoff?: boolean; handoffMore?: boolean; adjustAsks?: boolean } & Extras): JsonObject {
   if (o.outcome === 'card_failed') {
-    return result(`The confirmation card for ${o.action} could not be delivered because of a technical problem. ${STOP} Tell the user the confirmation could not be shown, nothing was changed, and to try again in a moment.`, 'card_failed');
+    return result(`The confirmation card for ${o.action} could not be delivered because of a technical problem. ${STOP} Tell the user the confirmation could not be shown, nothing was changed, and to try again in a moment.`, 'card_failed', '', o.extra);
   }
   const isAdjust = o.outcome === 'adjust' && !o.handoff;
   let message = o.handoff ? handoff(o.action, o.outcome, o.handoffMore === true) : plain(o.action, o.outcome, o.summary);
   if (o.note) {
     const tail = o.handoff ? NOTE_TAIL_HANDOFF : isAdjust && !o.adjustAsks ? NOTE_TAIL_ADJUST : NOTE_TAIL;
     message += NOTE_LEAD + JSON.stringify(o.note) + tail;
-  } else if (isAdjust) message += ADJUST_ASK;
+  } else if (isAdjust) message += ADJUST_ASK + (o.adjustAskMore ?? '');
   const { chat_id: _chat, ...values } = o.input;
-  return result(message, o.outcome, isAdjust ? JSON.stringify(values) : '');
+  return result(message, o.outcome, isAdjust ? JSON.stringify(values) : '', o.extra);
 }
 
-export function repeatBlockedResult(o: { action: string }): JsonObject {
-  return result(`The same confirmation card for ${o.action} was already not confirmed in this turn, no new card was sent. ${STOP} Answer the user now, based on the earlier result.`);
+export function repeatBlockedResult(o: { action: string } & Pick<Extras, 'extra'>): JsonObject {
+  return result(`The same confirmation card for ${o.action} was already not confirmed in this turn, no new card was sent. ${STOP} Answer the user now, based on the earlier result.`, '', '', o.extra);
 }
 
-export function ownerOnlyResult(o: { action: string }): JsonObject {
-  return result(`Only the household owner may do ${o.action}; no card was sent. ${STOP} Tell the user only the owner can do this.`);
+export function ownerOnlyResult(o: { action: string } & Pick<Extras, 'extra'>): JsonObject {
+  return result(`Only the household owner may do ${o.action}; no card was sent. ${STOP} Tell the user only the owner can do this.`, '', '', o.extra);
 }

@@ -11,9 +11,10 @@ import { FIXTURE_PACKAGES, REPO } from './helpers.ts';
 const PACKAGES = join(REPO, 'packages');
 const KERN_SRC = join(REPO, 'provisioning', 'kern', 'src');
 const TYPES = join(KERN_SRC, 'types.ts');
+const CORE_LIB = join(PACKAGES, 'core', 'kern', 'lib') + sep;
 
 interface Source { path: string; text: string }
-interface Provides { agents?: (string | { name: string })[]; tools?: string[]; crons?: string[] }
+interface Provides { agents?: (string | { name: string; audience?: string })[]; tools?: string[]; crons?: string[]; services?: Record<string, string | { permission?: string }> }
 interface KernPackage { name: string; dir: string; provides: Provides; sources: Source[]; locales: Record<string, Record<string, string>> }
 
 function sources(dir: string): Source[] {
@@ -48,11 +49,13 @@ const IDENTITY = ['chat_id', 'person_id', 'telegram_user_id', 'user_id'];
 const identityFields = (fields: Fields): string[] => Object.keys(fields).filter((f) => IDENTITY.includes(f));
 
 // ---- R6: Titel und Label aus dem Textkatalog ----------------------------------------------------------------------
-// Dazu jeder ganze Text der Form <paket>.<bereich>.<name>: So holt ein Werkzeug seine übrigen Nutzer-Texte.
+// Dazu jeder ganze Text der Form <paket>.<bereich>.<name>: So holt ein Werkzeug seine übrigen Nutzer-Texte. Nach enum: steht kein
+// Schlüssel, sondern eine Gruppe, ebenso bei <paket>.enum.<name>; der Renderer hängt den Wert an. Von ihr genügt je Sprache ein Schlüssel.
 function textProblems(text: string, pkg: string, own: KernPackage['locales'], core: KernPackage['locales']): string[] {
-  const code = withoutComments(text);
+  const groups: string[] = [];
+  const code = withoutComments(text).replace(/\benum\s*:\s*(['"`])((?:(?!\1).)*)\1/g, (_all, _quote, group: string) => { groups.push(group); return ''; });
   const keys = [...code.matchAll(/\b(?:title|label|approve_key|keep_key)\s*:\s*(['"`])((?:(?!\1).)*)\1/g)].map((m) => m[2]!);
-  for (const m of code.matchAll(/(['"`])((?:[a-z][a-z0-9_]*)(?:\.[a-z][a-z0-9_]*){2,})\1/g)) if (m[2]!.startsWith(`${pkg}.`) || m[2]!.startsWith('core.')) keys.push(m[2]!);
+  for (const m of code.matchAll(/(['"`])((?:[a-z][a-z0-9_]*)(?:\.[a-z][a-z0-9_]*){2,})\1/g)) if (m[2]!.startsWith(`${pkg}.`) || m[2]!.startsWith('core.')) (/^[a-z0-9_]+\.enum\.[a-z0-9_]+$/.test(m[2]!) ? groups : keys).push(m[2]!);
   const problems = new Set<string>();
   for (const key of keys) {
     const catalog = key.startsWith('core.') ? core : own;
@@ -60,10 +63,17 @@ function textProblems(text: string, pkg: string, own: KernPackage['locales'], co
     if (!langs.length) problems.add(`${key}: kein Textkatalog`);
     for (const lang of langs) if (!catalog[lang]![key]) problems.add(`${key}: fehlt in ${lang}`);
   }
+  for (const group of groups) {
+    const catalog = group.startsWith('core.') ? core : own;
+    const langs = Object.keys(catalog);
+    if (!langs.length) problems.add(`${group}: kein Textkatalog`);
+    for (const lang of langs) if (!Object.keys(catalog[lang]!).some((key) => key.startsWith(`${group}.`))) problems.add(`${group}.*: fehlt in ${lang}`);
+  }
   return [...problems];
 }
 
 // ---- R8: Einbindungen ---------------------------------------------------------------------------------------------
+// Core ist immer installiert: packages/core/kern/lib darf jedes Paket einbinden und hängt dafür selbst von nichts anderem ab.
 function importProblems(file: string, text: string, packageDir: string, types = TYPES): string[] {
   const code = withoutComments(text);
   const targets = [...code.matchAll(/\b(?:from|import|require)\s*\(?\s*(['"`])((?:(?!\1).)+)\1/g)].map((m) => m[2]!);
@@ -71,8 +81,21 @@ function importProblems(file: string, text: string, packageDir: string, types = 
     if (t.startsWith('node:')) return false;
     if (!t.startsWith('.')) return true;
     const path = resolve(dirname(file), t);
-    return path !== types && !path.startsWith(join(packageDir, 'kern') + sep);
+    if (path === types || path.startsWith(CORE_LIB)) return false;
+    return file.startsWith(CORE_LIB) || !path.startsWith(join(packageDir, 'kern') + sep);
   });
+}
+
+// ---- Vertraute Adresse im Heimnetz --------------------------------------------------------------------------------
+// trustedOrigin hebt die Sperre privater Adressen auf. Die Adresse darf nie aus Modell-Hand kommen, darum gibt es genau eine Stelle.
+const TRUSTED_FILE = join(PACKAGES, 'paperless', 'kern', 'lib', 'paperless.ts');
+const trustedOriginProblem = (file: string, text: string): boolean => file !== TRUSTED_FILE && text.includes('trustedOrigin');
+
+// ---- Dienste nur für Erwachsene -----------------------------------------------------------------------------------
+// Im eigenen Paket prüft kein Vermittler die Stufe eines Dienstes: Ein Agent für alle öffnete ihn auch Kindern.
+function childAccess(provides: Provides): string[] {
+  if (!Object.values(provides.services ?? {}).some((s) => typeof s === 'object' && s.permission === 'adults_only')) return [];
+  return (provides.agents ?? []).flatMap((a) => (typeof a === 'object' && a.audience === 'all' ? [a.name] : []));
 }
 
 // ---- Manifest gegen Dateien ---------------------------------------------------------------------------------------
@@ -121,7 +144,13 @@ for (const [label, root] of [['Repo', PACKAGES], ['Muster-Pakete', FIXTURE_PACKA
         assert.deepEqual(writingSql(s.text), [], `R1 ${where}`);
         assert.deepEqual(textProblems(s.text, pkg.name, pkg.locales, core), [], `R6 ${where}`);
         assert.deepEqual(importProblems(s.path, s.text, pkg.dir), [], `R8 ${where}`);
+        assert.equal(trustedOriginProblem(s.path, s.text), false, `trustedOrigin ${where}`);
       }
+    }
+    // Auch Pakete, die noch nichts im Kern haben: Die Angabe steht vor dem ersten Agenten im Manifest.
+    for (const name of readdirSync(root).filter((n) => existsSync(join(root, n, 'manifest.json')))) {
+      const { provides = {} } = JSON.parse(readFileSync(join(root, name, 'manifest.json'), 'utf8')) as { provides?: Provides };
+      assert.deepEqual(childAccess(provides), [], `${name}: Dienst adults_only neben einem Agenten für alle`);
     }
     for (const tool of registry.tools.values()) assert.deepEqual(identityFields(tool.def.fields as Fields), [], `R4 ${tool.key}`);
     // Beschreibung und Felder eines fremden Dienstes kommen aus dem Manifest des Anbieters, nicht aus der Datei.
@@ -160,6 +189,17 @@ test('Gegenprobe R6', () => {
   assert.deepEqual(textProblems("{ title: 'demo.a.b' }", 'demo', {}, core), ['demo.a.b: kein Textkatalog']);
 });
 
+test('Gegenprobe R6: eine Aufzählung braucht in jeder Sprache einen Schlüssel ihrer Gruppe', () => {
+  const own = { de: { 'demo.enum.role.heir': 'x' }, en: { 'demo.enum.role.heir': 'x', 'demo.enum.roles.a': 'x' } };
+  const core = { de: { 'core.enum.role.owner': 'x' } };
+  assert.deepEqual(textProblems("{ kind: 'enum', enum: 'demo.enum.role', value: x }, { enum: \"core.enum.role\" }", 'demo', own, core), []);
+  assert.deepEqual(textProblems("{ enum: 'demo.enum.roles' }", 'demo', own, core), ['demo.enum.roles.*: fehlt in de']);
+  assert.deepEqual(textProblems("{ enum: 'demo.enum.rol' }", 'demo', own, core), ['demo.enum.rol.*: fehlt in de', 'demo.enum.rol.*: fehlt in en']);
+  assert.deepEqual(textProblems("{ label: 'demo.enum.role' }", 'demo', own, core), ['demo.enum.role: fehlt in de', 'demo.enum.role: fehlt in en'], 'als Label gilt nur ein ganzer Schlüssel');
+  assert.deepEqual(textProblems("enumLine('demo.enum.role', x); enumLine('demo.enum.rolle', x)", 'demo', own, core), ['demo.enum.rolle.*: fehlt in de', 'demo.enum.rolle.*: fehlt in en'], 'auch als Angabe für eine Hilfsfunktion');
+  assert.deepEqual(textProblems("{ type: 'string', enum: ['a', 'b'] }", 'demo', own, core), [], 'die Werte eines Eingabe-Felds sind keine Texte');
+});
+
 test('Gegenprobe R8', () => {
   const dir = join(PACKAGES, 'demo');
   const file = join(dir, 'kern', 'tools', 'x.ts');
@@ -170,6 +210,32 @@ test('Gegenprobe R8', () => {
     assert.deepEqual(check(`const x = await import('${bad}');`), [bad]);
     assert.deepEqual(check(`import '${bad}';`), [bad]);
   }
+  assert.deepEqual(check("import { x } from '../../../core/kern/lib/x.ts';"), []);
+  for (const bad of ['../../../core/kern/tools/x.ts', '../../../core/kern/library/x.ts']) assert.deepEqual(check(`import x from '${bad}';`), [bad]);
+});
+
+test('Gegenprobe R8: die gemeinsamen Hilfsdateien hängen nur voneinander ab', () => {
+  const core = join(PACKAGES, 'core');
+  const check = (text: string) => importProblems(join(core, 'kern', 'lib', 'x.ts'), text, core);
+  assert.deepEqual(check("import type { Json } from '../../../../provisioning/kern/src/types.ts';\nimport { y } from './y.ts';\nimport { readFileSync } from 'node:fs';"), []);
+  for (const bad of ['../tools/x.ts', '../../../career/kern/lib/x.ts', '../../../../provisioning/kern/src/db.ts']) assert.deepEqual(check(`import x from '${bad}';`), [bad]);
+  assert.deepEqual(importProblems(join(core, 'kern', 'tools', 'x.ts'), "import { y } from '../lib/y.ts';\nimport { z } from './z.ts';", core), []);
+});
+
+test('Gegenprobe trustedOrigin: nur der Paperless-Zugang darf es nennen', () => {
+  const use = "ctx.http.request({ url, trustedOrigin: origin })";
+  assert.equal(trustedOriginProblem(TRUSTED_FILE, use), false);
+  for (const file of [join(PACKAGES, 'paperless', 'kern', 'tools', 'get_document.ts'), join(PACKAGES, 'career', 'kern', 'lib', 'paperless.ts')]) {
+    assert.equal(trustedOriginProblem(file, use), true, file);
+    assert.equal(trustedOriginProblem(file, 'ctx.http.request({ url })'), false, file);
+  }
+});
+
+test('Gegenprobe Kinder-Schutz: ein Dienst adults_only verträgt keinen Agenten für alle', () => {
+  const agents = [{ name: 'a1', audience: 'all' }, { name: 'a2', audience: 'adults' }, { name: 'a3' }, 'a4'];
+  assert.deepEqual(childAccess({ agents, services: { x: { permission: 'adults_only' } } }), ['a1']);
+  assert.deepEqual(childAccess({ agents: agents.slice(1), services: { x: { permission: 'adults_only' } } }), []);
+  assert.deepEqual(childAccess({ agents, services: { x: 'agent.tool_x', y: { permission: 'household' } } }), []);
 });
 
 test('Gegenprobe Manifest: Agent, Schreib-Werkzeug und Zeitplan ohne Eintrag sind rot, ein Lese-Werkzeug wird gezählt', () => {

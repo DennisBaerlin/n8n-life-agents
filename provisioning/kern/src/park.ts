@@ -15,15 +15,15 @@ import { escapeHtml } from './telegram.ts';
 import { KernError } from './types.ts';
 import type { Runner } from './agent.ts';
 import type { ToolRunner, ToolRunnerDeps } from './write_tool.ts';
-import type { AfterContext, CardChoice, CardOutcome, CardStage, Db, Deliver, HttpClient, Json, JsonObject, Log, PendingWrite, RenderedCard, RunFrame, RunOutcome, Sender, TelegramOut } from './types.ts';
+import type { CallContext, CardChoice, CardOutcome, CardStage, Db, Deliver, HttpClient, Json, JsonObject, Log, PendingWrite, RenderedCard, RunFrame, RunOutcome, Sender, TelegramOut } from './types.ts';
 
 export interface ParkingDeps { db: Db; log: Log; tg: TelegramOut; http: HttpClient; ownerChatId: string; wakeUrl(runId: string): string; painterUrl: string;
-  runner(): Runner; context(frame: RunFrame, sender: Sender): AfterContext; tools: Pick<ToolRunner, 'commit' | 'cancelled'>; alert: ToolRunnerDeps['alert'];
+  runner(): Runner; context(frame: RunFrame, sender: Sender): CallContext; tools: Pick<ToolRunner, 'commit' | 'cancelled'>; alert: ToolRunnerDeps['alert'];
   // Nur für Tests, siehe SWEEP_WAIT_MS.
   sweepWaitMs?: number }
 
 export interface Parking {
-  parkAndSend(frames: RunFrame[], sender: Sender): Promise<{ parked: true; token: string } | { parked: false; result: Json }>;
+  parkAndSend(frames: RunFrame[], sender: Sender): Promise<{ parked: true; token: string } | { parked: false; result: Json; unlinkAlerted?: true }>;
   resume(runId: string, opts?: { abort?: boolean }): Promise<RunOutcome | null>;
   wake(ref: { token?: string; run_id?: string }): Promise<void>;
   sweep(): Promise<number>;
@@ -45,7 +45,8 @@ interface ClosedCard { outcome: CardOutcome; choice: CardChoice | null; messages
 type Claim = { ok: true; frames: RunFrame[]; card: ClosedCard; sender: Sender; deliver: Deliver } | { ok: false; reason: 'not_waiting' | 'card_open' };
 interface CardSettings { theme: 'light' | 'dark'; pictures: boolean; budgetMs: number; maxImages: number }
 // result = weiter mit diesem Ergebnis; parked = eine Karte ist offen, oder ein anderer Aufruf führt die Kette schon weiter.
-type Outcome = { parked: true; token: string } | { parked: false; result: Json; isError?: boolean };
+// unlinkAlerted = der Owner weiß schon, dass ein Konto getrennt ist.
+type Outcome = { parked: true; token: string } | { parked: false; result: Json; isError?: boolean; unlinkAlerted?: true };
 
 // Getippte Nachricht: ihr Text, darunter der Ausgang. Grenzen von Telegram (Text 4096, Unterschrift 1024 sichtbare Zeichen) wie in
 // core.sub_mark_tapped; gekürzt wird der Text der Karte, nie der Ausgang.
@@ -254,7 +255,7 @@ export function makeParking(deps: ParkingDeps): Parking {
       const outcome = next.do === 'cancelled' ? next.outcome : 'expired';
       await comfort('mark_declined', runId, () => host.fn('agent.fn_set_hitl_pending_declined', { execution_id: pending.gate_id, summary: pending.summary as unknown as JsonObject }));
       const taken = await comfort('take_note', runId, () => host.fn<{ note: string | null }>('agent.fn_take_hitl_note', { execution_id: pending.gate_id, approved: false }));
-      return { parked: false, result: await deps.tools.cancelled(pending, outcome, taken?.note || undefined, ctx) };
+      return { parked: false, result: await deps.tools.cancelled(pending, outcome, taken?.note || undefined, ctx), ...(revoked ? { unlinkAlerted: true } : {}) };
     }
     await comfort('mark_approved', runId, () => host.fn('agent.fn_set_hitl_pending_approved', { execution_id: pending.gate_id }));
     try {
@@ -284,7 +285,7 @@ export function makeParking(deps: ParkingDeps): Parking {
     try {
       const o = await decide(c.frames, c.sender, c.card);
       if (o.parked) return { status: 'parked', run_id: root, token: o.token };
-      return await deps.runner().continueChain(c.frames, c.sender, c.deliver, { value: o.result, ...(o.isError ? { isError: true } : {}) });
+      return await deps.runner().continueChain(c.frames, c.sender, c.deliver, { value: o.result, ...(o.isError ? { isError: true } : {}), ...(o.unlinkAlerted ? { unlinkAlerted: true } : {}) });
     } catch (err) {
       // Die Kette steht auf 'running' und gehört nur noch diesem Aufruf. Was gespeichert ist, weiß die Datenbank: Sie beendet den Lauf und
       // sagt es dem Nutzer, sobald sie antwortet.
@@ -328,7 +329,7 @@ export function makeParking(deps: ParkingDeps): Parking {
       const first = firstStep(pending.tier, sender);
       if (first.do !== 'card') throw new KernError('definition', 'park_without_card');
       const o = await present(frames, sender, first);
-      return o.parked ? o : { parked: false, result: o.result };
+      return o.parked ? o : { parked: false, result: o.result, ...(o.unlinkAlerted ? { unlinkAlerted: true } : {}) };
     },
     resume,
     async wake(ref) {

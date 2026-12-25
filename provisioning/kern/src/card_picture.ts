@@ -3,8 +3,7 @@
 // Nie kürzen: Was der Maler nicht annimmt (Fließtext, Wert über FIELD_CHARS = LIMITS.fieldChars in card_renderer/server.mjs) oder als
 // leere Stelle malt (Emoji außerhalb der gezeichneten Auswahl), kommt als Text-Fassung.
 import { readFileSync } from 'node:fs';
-import type { CardLine, CardSummary, HttpClient, Json, JsonObject, Lang, PictureCandidate, PictureSpec } from './types.ts';
-import type { Renderer } from './card_text.ts';
+import type { CardLine, CardSummary, HttpClient, Json, JsonObject, Lang, PictureCandidate, PictureSpec, Renderer } from './types.ts';
 
 // stamp = fertiges Datum, requester = fertiger Text (nur Antrag), emoji = gezeichnete Auswahl (ohne Angabe ungeprüft).
 export interface PictureOptions { theme: 'light' | 'dark'; maxImages: number; stamp?: string; requester?: string; emoji?: string[] }

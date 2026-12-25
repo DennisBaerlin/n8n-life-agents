@@ -9,7 +9,11 @@ import type { CardKind, CardSummary, JsonObject } from '../src/types.ts';
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 const summary = (card_kind: CardKind): CardSummary => ({ title: 'x', card_kind, lines: [] });
 
-interface Shipped { file: string; action: string; handoff: boolean; more: boolean; adjustAsks: boolean; run(gate: JsonObject, start: JsonObject): JsonObject }
+// askMore = Zusatz zur Rückfrage nach „Anpassen“ (-AdjustAskMore), extra = Namen weiterer Rückgabe-Felder (-Extra); beide aus dem gebauten Ablauf.
+interface Shipped { file: string; action: string; handoff: boolean; more: boolean; adjustAsks: boolean; askMore: string; extra: string[]; run(gate: JsonObject, start: JsonObject): JsonObject }
+const FIELDS = ['ok', 'cancelled', 'message', 'outcome', 'proposal'];
+// Antwort des Knotens, aus dem recognised_payments liest: eine Dauer-Zahlung, die gemeldet wird, und eine andere, die wegfällt.
+const STATEMENT: JsonObject = { r: { matched: [{ kind: 'recurring', name: 'Streaming', amount: 15.99, line_date: '2026-11-03' }, { kind: 'planned', name: 'Sofa', amount: 400, line_date: '2026-11-04' }] } };
 const tools: Shipped[] = [];
 for (const pkg of ['core', 'finance', 'estate', 'career']) {
   const dir = path.join(ROOT, 'packages', pkg, 'workflows');
@@ -22,8 +26,9 @@ for (const pkg of ['core', 'finance', 'estate', 'career']) {
       if (!action) continue;
       tools.push({ file, action, handoff: message.includes('changed in the plan conversation'), more: message.includes('Nothing was saved for this entry.'),
         adjustAsks: !message.includes('call this tool again now'),
+        askMore: /reply that nothing was saved\.([^']*)'/.exec(message)![1]!, extra: fields.map((f) => f.name).filter((n) => !FIELDS.includes(n)),
         run(gate, start) {
-          const $ = (name: string) => { const json = name === 'Start' ? start : gate; return { item: { json }, first: () => ({ json }) }; };
+          const $ = (name: string) => { const json = name === 'Start' ? start : name === 'Prepare statement' ? STATEMENT : gate; return { item: { json }, first: () => ({ json }) }; };
           const out = Object.fromEntries(fields.map((f) => {
             const v = String(f.value);
             return [f.name, v.startsWith('={{') ? new Function('$', '$json', `return (${v.replace(/^=\{\{/, '').replace(/\}\}\s*$/, '')});`)($, gate) : v];
@@ -38,11 +43,25 @@ test('Vorbilder gefunden: einfache, mit Eintrage-Modus, mit weiteren Karten, mit
   assert.ok(tools.length > 40, `nur ${tools.length} Werkzeuge`);
   for (const kind of ['handoff', 'more', 'adjustAsks'] as const) assert.ok(tools.some((t) => t[kind]), kind);
   assert.ok(tools.some((t) => !t.handoff && !t.adjustAsks));
+  // Weitere Nutzer der Zusätze wären ein Fund: Kein Werkzeug des Kerns gibt sie bisher an.
+  const short = (t: Shipped): string => /-agent\.(.+?)\.json$/.exec(t.file)![1]!;
+  assert.deepEqual(tools.filter((t) => t.askMore).map((t) => [short(t), t.askMore.slice(0, 13)]), [['finance.tool_import_bank_export', ' If proposal ']]);
+  assert.deepEqual(tools.filter((t) => t.extra.length).map((t) => [short(t).replace('.test_harness', ''), ...t.extra]).sort().filter((v, i, all) => String(v) !== String(all[i - 1])),
+    [['finance.tool_import_bank_export', 'recognised_payments'], ['finance.tool_reconcile_bank_statement', 'recognised_payments']]);
+});
+
+test('Zusatz-Felder: nach „Anpassen“ die erkannten Zahlungen, sonst eine leere Liste', () => {
+  for (const t of tools.filter((x) => x.extra.length)) {
+    assert.deepEqual(t.run({ outcome: 'adjust' }, {}).recognised_payments, [{ name: 'Streaming', amount: 15.99, payment_date: '2026-11-03' }], t.file);
+    assert.deepEqual(t.run({ outcome: 'declined' }, {}).recognised_payments, [], t.file);
+  }
 });
 
 test('jeder Ausgang gleicht jedem gebauten Werkzeug', () => {
   let compared = 0;
   for (const t of tools) {
+    // Ohne Zusätze fehlt die Angabe ganz, wie bei jedem Werkzeug des Kerns.
+    const more = (want: JsonObject): { extra?: JsonObject } => (t.extra.length ? { extra: Object.fromEntries(t.extra.map((name) => [name, want[name]])) } : {});
     // Einzelne Werkzeuge gelten auch ohne handoff_task_id als Eintrage-Modus.
     const always = String(t.run({ outcome: 'expired', card_kind: 'create' }, { handoff_task_id: '' }).message).includes('the entry stays as it was');
     for (const outcome of ['declined', 'adjust', 'expired', 'owner_declined', 'owner_expired', 'etwas_neues']) {
@@ -51,17 +70,22 @@ test('jeder Ausgang gleicht jedem gebauten Werkzeug', () => {
           for (const entry of t.handoff ? ['', '7'] : ['']) {
             const input: JsonObject = { name: 'Streaming', amount: '15.99', handoff_task_id: entry, chat_id: '900501' };
             const want = t.run({ approved: false, outcome, card_kind, note }, input);
-            const got = cancelledResult({ action: t.action, outcome, summary: summary(card_kind), input, note, handoff: always || entry !== '', handoffMore: t.more, adjustAsks: t.adjustAsks });
+            const got = cancelledResult({ action: t.action, outcome, summary: summary(card_kind), input, note, handoff: always || entry !== '', handoffMore: t.more, adjustAsks: t.adjustAsks,
+              ...(t.askMore ? { adjustAskMore: t.askMore } : {}), ...more(want) });
             assert.deepEqual(got, want, `${t.file} ${outcome} ${card_kind} Notiz ${JSON.stringify(note)} Eintrag ${entry}`);
             compared++;
           }
         }
       }
     }
-    assert.deepEqual(repeatBlockedResult({ action: t.action }), t.run({ approved: false, repeat_blocked: true }, {}), t.file);
-    assert.deepEqual(ownerOnlyResult({ action: t.action }), t.run({ approved: false, reason: 'owner_only' }, {}), t.file);
-    const failed = cancelledResult({ action: t.action, outcome: 'card_failed', summary: summary('create'), input: {}, note: 'egal' });
-    assert.equal(failed.message, t.run({ error: 'x', note: 'egal' }, {}).message, t.file);
+    const blocked = t.run({ approved: false, repeat_blocked: true }, {});
+    assert.deepEqual(repeatBlockedResult({ action: t.action, ...more(blocked) }), blocked, t.file);
+    const ownerOnly = t.run({ approved: false, reason: 'owner_only' }, {});
+    assert.deepEqual(ownerOnlyResult({ action: t.action, ...more(ownerOnly) }), ownerOnly, t.file);
+    // outcome weicht ab: Der gebaute Ablauf lässt es hier leer.
+    const undelivered = t.run({ error: 'x', note: 'egal' }, {});
+    const failed = cancelledResult({ action: t.action, outcome: 'card_failed', summary: summary('create'), input: {}, note: 'egal', ...more(undelivered) });
+    assert.deepEqual(failed, { ...undelivered, outcome: 'card_failed' }, t.file);
   }
   assert.ok(compared > 1000, String(compared));
 });

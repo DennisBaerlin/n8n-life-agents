@@ -150,12 +150,65 @@ export interface RenderedCard {
 export interface PictureSpec { template: string; data: JsonObject; caption: string }
 export type PictureCandidate = PictureSpec[];
 
+// ---- Texte --------------------------------------------------------------------------------------------------------
+// Rückgabe von core.fn_ui_texts_for.
+export interface UiTexts { lang: Lang; locale: string; language_label?: string; t: { [key: string]: string } }
+
+// Setzt typisierte Werte und Katalog-Texte für genau einen Empfänger. Wirft nie bei kaputten Werten (dann der Rohwert).
+export interface Renderer {
+  readonly lang: Lang;
+  readonly locale: string;
+  // Sprache für eine Anweisung ans Modell, z. B. „ko (한국어)“.
+  readonly languageLabel: string;
+  val(line: CardLine | CardValue): string;
+  // Katalog-Text mit Platzhaltern; ein fehlender Parameter wird leer.
+  fill(key: string, params?: Record<string, CardValue>): string;
+  money(v: CardValue, currency?: string, sign?: boolean, digits?: number): string;
+  date(v: CardValue): string;
+  num(v: CardValue, digits?: number, sign?: boolean): string;
+  month(v: CardValue, style?: string): string;
+  // core.fn_ui_texts liefert für einen fehlenden Schlüssel den Schlüssel selbst; das zählt als „nicht vorhanden“.
+  has(key: string | undefined): boolean;
+  text(key: string): string;
+  isEmpty(v: unknown): boolean;
+  label(line: CardLine): string;
+  // Teilsätze einer fn, mit Leerzeichen verbunden; leere fallen weg.
+  msg(parts: Json): string;
+  // Zeilen einer fn: null = Leerzeile, eine Liste = eine Zeile aus Teilsätzen.
+  lines(rows: Json): string;
+}
+// Braucht jeder Renderer; texts lädt sie immer mit.
+export const FORMAT_KEYS = ['core.fmt.empty', 'core.fmt.default_suffix', 'core.fmt.yes', 'core.fmt.no', 'core.fmt.removed'] as const;
+
+interface TextAccess {
+  // Liest den Katalog in der Sprache von chatId, ohne chatId in der des Owners. doc = Struktur einer fn, deren Schlüssel mitkommen.
+  texts(q: { chatId?: string; keys: readonly string[]; doc?: Json }): Promise<Renderer>;
+  // Ohne Datenbank, für Texte, die in derselben Anweisung wie ein Merker kommen müssen.
+  renderer(ui: UiTexts): Renderer;
+}
+
 // ---- Werkzeuge ----------------------------------------------------------------------------------------------------
-export interface HttpRequest { method?: 'GET' | 'POST'; url: string; headers?: Record<string, string>; json?: Json; timeoutMs?: number; maxBytes?: number }
+export interface HttpRequest {
+  method?: 'GET' | 'POST'; url: string; headers?: Record<string, string>; json?: Json; timeoutMs?: number; maxBytes?: number;
+  // Ursprung aus einer Einstellung des Owners, nie aus einer Modell-Angabe: darf http und im Heimnetz sein. Muss der von url sein.
+  trustedOrigin?: string;
+  signal?: AbortSignal;
+}
 export interface HttpReply { status: number; contentType: string; body: Buffer; json<T = Json>(): T }
 export interface HttpClient { request(req: HttpRequest): Promise<HttpReply> }
 
-export interface ReadContext {
+// Datei, die der Nutzer dem Bot geschickt hat. error ist ein englischer Satz fürs Modell; die Adresse mit dem Bot-Schlüssel steht nie darin.
+// mime null = Name ohne Endung; dann entscheidet der Leser nach dem Inhalt.
+export type FileReply = { ok: true; bytes: Buffer; mime: string | null } | { ok: false; error: string };
+export interface TelegramFiles { fetch(fileId: string): Promise<FileReply> }
+
+interface SecretAccess {
+  // Zugangsdaten aus manifest.credentials.*.env des eigenen Pakets: beim Werkzeug dessen Paket, nicht das des Agenten. undefined = nicht
+  // eingerichtet; ein nicht genannter Name wirft secret_not_declared. Der Wert gehört nie in Rückgabe, Protokoll oder Fehlermeldung.
+  secret(name: string): string | undefined;
+}
+
+export interface ReadContext extends TextAccess, SecretAccess {
   readonly runId: string;
   readonly agent: string;
   readonly package: PackageName;
@@ -165,16 +218,31 @@ export interface ReadContext {
   // wie user_message, an denen eine fn prüft, ob ein Wert wirklich vom Nutzer kam.
   readonly task: string;
   readonly depth: number;
+  // Der Absender darf den Haushalt sehen. Nur bei einem Agenten mit noHousehold kann hier false stehen.
+  readonly household: boolean;
   readonly db: { as(role: DbRole): Queryable; freeSql: Db['freeSql'] };
   readonly http: HttpClient;
+  readonly files: TelegramFiles;
   readonly model: ModelClient;
   readonly log: Log;
   readonly signal: AbortSignal;
 }
-// Nach einem Schreibvorgang: zusätzlich eine Nachricht an den Absender (Angebot mit Knopf).
-export interface AfterContext extends ReadContext { readonly tg: TelegramOut }
+// Das geben Runner und Karten-Weg an den Werkzeug-Lauf; write bindet erst er.
+export interface CallContext extends ReadContext { readonly tg: TelegramOut }
+// Nach einem Schreibvorgang und beim Senden: Nachricht an den Absender, dazu Folge-Daten, die ein Zeitplan ohnehin erneuert (Kurse). Eine
+// Eingabe des Nutzers geht nie über write, sie stand nicht auf der Karte.
+export interface AfterContext extends CallContext {
+  // Eigener Schritt im Lauf-Protokoll. Ein ok:false der fn kommt als Wert zurück, ein technischer Fehler wirft write_failed.
+  write(call: WriteCall, params: JsonObject): Promise<JsonObject>;
+}
 
-export type ToolRefusal = { ok: false; error: string; hint?: string; reason?: string };
+export type ToolRefusal = { ok: false; error: string; hint?: string; reason?: string; code?: string; candidates?: Json };
+
+// Werte, die nur die Karte zeigt (Namen, alte Werte, Hinweise). Sie gehen nie in die fn, nie in PendingWrite.params, nie in einen Schritt und
+// nie ins Protokoll; sichtbar sind sie nur in der fertigen Karte. Was gespeichert wird, liest die Karte aus params.
+export interface WithCard<P extends JsonObject, C> { readonly kind: 'with_card'; readonly params: P; readonly card: C }
+export function withCard<P extends JsonObject, C>(params: P, card: C): WithCard<P, C> { return { kind: 'with_card', params, card }; }
+type ParamsOf<P extends JsonObject, C> = P | WithCard<P, C> | ToolRefusal;
 
 interface ToolBase<F extends Fields> {
   // Modell-Text, Englisch.
@@ -183,6 +251,8 @@ interface ToolBase<F extends Fields> {
 }
 export interface ReadToolDef<F extends Fields = Fields> extends ToolBase<F> {
   kind: 'read';
+  // Rolle mit eigener Anmeldung, die das Werkzeug braucht. Nur Auskunft: Fehlt die Anmeldung, meldet es der Start.
+  role?: `${string}_ro`;
   run(input: InputOf<F>, ctx: ReadContext): Promise<Json>;
 }
 export interface WriteCall { fn: FnName; role: 'host' | `${string}_rw` }
@@ -202,20 +272,22 @@ export interface CancelRules<F extends Fields = Fields, P extends JsonObject = J
 
 // Schreiben mit Karte. params läuft genau einmal. Nach dem Probelauf mischt der Kern einmal preview.effective hinein (Werte, die die
 // fn selbst gesetzt hat, z. B. das Datum von heute); dieses eine Objekt geht in card, in die Datenbank und nach dem Ja in die fn.
-export interface WriteToolDef<F extends Fields = Fields, P extends JsonObject = JsonObject> extends ToolBase<F> {
+export interface WriteToolDef<F extends Fields = Fields, P extends JsonObject = JsonObject, C = undefined> extends ToolBase<F> {
   kind: 'write';
   // Name der Aktion in den Modell-Meldungen, z. B. 'the record_job_match action'.
   action: string;
   write: WriteCall;
   // Nur lesend. Rückgabe mit ok:false = Ablehnung vor der Karte, die das Modell korrigieren kann.
-  params(input: InputOf<F>, ctx: ReadContext): P | ToolRefusal | Promise<P | ToolRefusal>;
-  // params = mit preview.effective gemischt; preview = Rückgabe von core.fn_dry_run (auch card_lines, card_approve_key).
-  // Kein Zugriff auf die Modell-Eingabe.
-  card(params: P, preview: JsonObject): CardSummary;
-  result(r: JsonObject): JsonObject;
+  params(input: InputOf<F>, ctx: ReadContext): ParamsOf<P, C> | Promise<ParamsOf<P, C>>;
+  // params = mit preview.effective gemischt; preview = Rückgabe von core.fn_dry_run (auch card_lines, card_approve_key); extra = zweite Angabe
+  // von withCard. Kein Zugriff auf die Modell-Eingabe.
+  card(params: P, preview: JsonObject, extra: C): CardSummary;
+  result(r: JsonObject, params: P): JsonObject;
+  // Antwort ans Modell, wenn die fn nach dem Ja ablehnt; ohne Angabe {ok:false, reason}. Ein technischer Fehler geht nie hier durch.
+  rejected?(r: JsonObject): JsonObject;
   cancel?: CancelRules<F, P>;
-  // Läuft nach dem Commit; ein Fehler hier wird protokolliert und ändert das Ergebnis nicht.
-  after?(params: P, r: JsonObject, ctx: AfterContext): Promise<void>;
+  // Läuft nach dem Commit. Eine Rückgabe ergänzt das Ergebnis (ok überschreibt sie nie); ein Fehler wird gemeldet und ändert es nicht.
+  after?(params: P, r: JsonObject, ctx: AfterContext): Promise<JsonObject | void>;
 }
 // Schreiben ohne Karte (offene Frage anlegen, Hinweis vertagen). noCard nennt den Grund; steht das Werkzeug in der
 // approval_matrix, lehnt der Lader die Definition ab.
@@ -224,19 +296,34 @@ export interface ActionToolDef<F extends Fields = Fields, P extends JsonObject =
   noCard: string;
   write: WriteCall;
   params(input: InputOf<F>, ctx: ReadContext): P | ToolRefusal | Promise<P | ToolRefusal>;
-  result(r: JsonObject): JsonObject;
-  after?(params: P, r: JsonObject, ctx: AfterContext): Promise<void>;
+  result(r: JsonObject, params: P): JsonObject;
+  rejected?(r: JsonObject): JsonObject;
+  after?(params: P, r: JsonObject, ctx: AfterContext): Promise<JsonObject | void>;
 }
-export type ToolDef = ReadToolDef<any> | WriteToolDef<any, any> | ActionToolDef<any, any>;
+// Karte wie beim Schreiben, nach dem Ja wird gesendet statt gespeichert. Braucht eine Stufe in der approval_matrix.
+export interface SendToolDef<F extends Fields = Fields, P extends JsonObject = JsonObject, C = undefined> extends ToolBase<F> {
+  kind: 'send';
+  action: string;
+  params(input: InputOf<F>, ctx: ReadContext): ParamsOf<P, C> | Promise<ParamsOf<P, C>>;
+  card(params: P, extra: C): CardSummary;
+  // Liest den Inhalt erst hier, sendet ihn und gibt nur eine kleine Quittung zurück, nie den Inhalt: Sie steht im Lauf-Protokoll. Läuft
+  // höchstens einmal, auch nach einem Fehler oder Neustart.
+  send(params: P, ctx: AfterContext): Promise<JsonObject>;
+  cancel?: CancelRules<F, P>;
+}
+export type ToolDef = ReadToolDef<any> | WriteToolDef<any, any, any> | ActionToolDef<any, any> | SendToolDef<any, any, any>;
 
 export function defineReadTool<const F extends Fields>(def: Omit<ReadToolDef<F>, 'kind'>): ReadToolDef<F> {
   return { kind: 'read', ...def };
 }
-export function defineWriteTool<const F extends Fields, P extends JsonObject>(def: Omit<WriteToolDef<F, P>, 'kind'>): WriteToolDef<F, P> {
+export function defineWriteTool<const F extends Fields, P extends JsonObject, C = undefined>(def: Omit<WriteToolDef<F, P, C>, 'kind'>): WriteToolDef<F, P, C> {
   return { kind: 'write', ...def };
 }
 export function defineActionTool<const F extends Fields, P extends JsonObject>(def: Omit<ActionToolDef<F, P>, 'kind'>): ActionToolDef<F, P> {
   return { kind: 'action', ...def };
+}
+export function defineSendTool<const F extends Fields, P extends JsonObject, C = undefined>(def: Omit<SendToolDef<F, P, C>, 'kind'>): SendToolDef<F, P, C> {
+  return { kind: 'send', ...def };
 }
 
 // ---- Agent --------------------------------------------------------------------------------------------------------
@@ -274,6 +361,9 @@ export interface AgentDef {
   // Wechselnder Teil am Ende des System-Prompts; nie Datum oder Uhrzeit (Zwischenspeicher des Anbieters).
   promptTail?(ctx: ReadContext): Promise<string>;
   tools: readonly (ToolBinding | AgentBinding)[];
+  // Enge Fassung für Absender, die den Haushalt nicht sehen dürfen: nur diese Werkzeuge (Namen beim Modell), so viele Runden. Eine Schutz-Grenze:
+  // Sie gilt auch, wenn die Prüfung scheitert, und nach einer Karte weiter.
+  noHousehold?: { tools: readonly string[]; maxIterations: number };
   // Leere Antwort ist erlaubt (Berater: die Karte sagt schon alles).
   emptyOk?: boolean;
   // strict nur, solange alle Werkzeuge zusammen die Grenzen des Anbieters einhalten (20 Werkzeuge, 24 Kann-Felder).
@@ -282,18 +372,20 @@ export interface AgentDef {
 export function defineAgent(def: AgentDef): AgentDef { return def; }
 
 // ---- Zeitplan -----------------------------------------------------------------------------------------------------
-export interface CronContext {
+export interface CronContext extends TextAccess, SecretAccess {
   readonly runId: string;
   readonly key: string;
   readonly package: PackageName;
   readonly dueAt: Date;
+  readonly ownerChatId: string;
   readonly db: { as(role: DbRole): Queryable };
   readonly http: HttpClient;
   readonly model: ModelClient;
   readonly tg: TelegramOut;
   readonly log: Log;
   readonly signal: AbortSignal;
-  // Schreiben ohne Karte, mit Schritt im Lauf-Protokoll. Ein ok:false der fn kommt als Wert zurück.
+  // Schreiben ohne Karte, mit Schritt im Lauf-Protokoll. Ein ok:false der fn kommt als Wert zurück, ein technischer Fehler wirft write_failed;
+  // den Alarm dazu gibt nur der Zeitplaner.
   write(call: WriteCall, params: JsonObject): Promise<JsonObject>;
 }
 export type CronResult = { [name: string]: number | boolean };
@@ -308,7 +400,8 @@ export interface CronDef {
 export function defineCron(def: CronDef): CronDef { return def; }
 
 // ---- Modell-Zugang ------------------------------------------------------------------------------------------------
-export interface TextBlock { type: 'text'; text: string }
+// citations: Quellen der Web-Suche, Form des Anbieters.
+export interface TextBlock { type: 'text'; text: string; citations?: unknown[] }
 export interface ToolUseBlock { type: 'tool_use'; id: string; name: string; input: unknown }
 export interface ToolResultBlock { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
 // Denkblöcke und Blöcke der Anbieter-Werkzeuge gehen unverändert zurück; der Kern liest nur type.
@@ -330,7 +423,8 @@ export interface ModelRequest {
   maxTokens: number;
   tools?: ToolSchema[];
   effort?: Effort;
-  // Neuversuch nach einem 400 beim Weitermachen: ohne adaptives Nachdenken (Verlauf dann ohne Denkblöcke).
+  // Ohne adaptives Nachdenken: beim Neuversuch nach einem 400 beim Weitermachen (Verlauf dann ohne Denkblöcke) und bei direkten Aufrufen, die
+  // auch in n8n keins mitschicken.
   noThinking?: boolean;
   // JSON-Schema der Antwort für direkte Aufrufe (Bewerter, Bild-Auswertung).
   outputSchema?: JsonObject;
@@ -355,7 +449,8 @@ export interface ModelClient {
 
 // ---- Telegram -----------------------------------------------------------------------------------------------------
 export interface InlineButton { text: string; data?: string; url?: string }
-export interface SendOptions { buttons?: InlineButton[][]; html?: boolean; silent?: boolean }
+// once = genau ein Versuch: für Meldungen, die lieber ausfallen als doppelt kommen.
+export interface SendOptions { buttons?: InlineButton[][]; html?: boolean; silent?: boolean; once?: true }
 export interface TelegramOut {
   // Teilt über 3500 Zeichen an Absätzen; Knöpfe am letzten Teil. Rückgabe: Kennungen aller Teile.
   sendText(chatId: string, text: string, opts?: SendOptions): Promise<number[]>;
@@ -386,7 +481,8 @@ export type RunOutcome =
   | { status: 'parked'; run_id: string; token: string }
   | { status: 'failed'; run_id: string; code: string };
 
-// Was ein geparktes Schreib-Werkzeug zum Weitermachen braucht (agent.runs.pending der untersten Ebene).
+// Was ein geparktes Werkzeug zum Weitermachen braucht (agent.runs.pending der untersten Ebene). Auch ein send-Werkzeug parkt als 'write':
+// Die Prüfregeln der Datenbank kennen nur diese Art.
 export interface PendingWrite {
   kind: 'write';
   tool: ToolKey;
@@ -410,8 +506,9 @@ export interface RunFrame {
   depth: number;
   // Kommt beim Weitermachen aus agent.runs.task; agent.fn_run_park schreibt das Feld nicht.
   task: string;
-  // iterations = verbrauchte Runden, maxIterations = beim Start berechnete Grenze.
-  snapshot: { system: string; model: string; iterations: number; maxIterations: number };
+  // iterations = verbrauchte Runden, maxIterations = beim Start berechnete Grenze. household = Prüfung beim Start; fehlt es und hat der Agent
+  // noHousehold, gilt die enge Fassung.
+  snapshot: { system: string; model: string; iterations: number; maxIterations: number; household?: boolean };
   history: Message[];
   notes: StepNote[];
   pending: Pending;
@@ -441,5 +538,7 @@ export interface Registry {
   agents: ReadonlyMap<string, LoadedAgent>;
   tools: ReadonlyMap<ToolKey, LoadedTool>;
   crons: ReadonlyMap<string, LoadedCron>;
+  // Namen aus manifest.credentials.*.env; nur diese darf ein Paket lesen.
+  secrets: ReadonlyMap<PackageName, ReadonlySet<string>>;
   problems: readonly DefinitionProblem[];
 }

@@ -1,29 +1,13 @@
 // Karten-Texte je Empfänger: Portierung von Get-UiRenderLibJs (scripts/build/lib/build_helpers.ps1) und Get-HitlComposeJs
 // (scripts/build/lib/hitl.ps1). Gleichheit mit dem ausgelieferten n8n-Gate prüft test/card_text.test.ts; wer hier etwas ändert,
 // ändert es dort mit. Entscheidet nie über Empfänger. Kaputte Werte werfen nie (Rohwert), nur eine fehlende Karten-Art bricht ab.
-import { KernError } from './types.ts';
-import type { ApprovalTier, CardButton, CardChoice, CardKind, CardLine, CardSummary, CardValue, Lang, RenderedCard } from './types.ts';
+import { FORMAT_KEYS, KernError } from './types.ts';
+import type { ApprovalTier, CardButton, CardChoice, CardKind, CardLine, CardSummary, CardValue, Json, Queryable, ReadContext, RenderedCard, Renderer, UiTexts } from './types.ts';
 import { objectPicture } from './card_picture.ts';
 
-export interface TextBundle { lang: Lang; locale: string; t: Record<string, string> }
+export type TextBundle = UiTexts;
 // Rückgabe von core.fn_hitl_texts.
 export interface HitlTexts { owner: TextBundle; member: (TextBundle & { name: string }) | null; languages: Record<string, string>; today: string }
-
-export interface Renderer {
-  val(line: CardLine | CardValue): string;
-  // Katalog-Text mit Platzhaltern; ein fehlender Parameter wird leer.
-  fill(key: string, params?: Record<string, CardValue>): string;
-  money(v: CardValue, currency?: string, sign?: boolean, digits?: number): string;
-  date(v: CardValue): string;
-  num(v: CardValue, digits?: number, sign?: boolean): string;
-  month(v: CardValue, style?: string): string;
-  readonly locale: string;
-  // core.fn_ui_texts liefert für einen fehlenden Schlüssel den Schlüssel selbst; das zählt als „nicht vorhanden“.
-  has(key: string | undefined): boolean;
-  text(key: string): string;
-  isEmpty(v: unknown): boolean;
-  label(line: CardLine): string;
-}
 
 type Typed = { [key: string]: CardValue };
 
@@ -133,7 +117,21 @@ export function makeRenderer(bundle: TextBundle, languages: Record<string, strin
 
   // label_fallback: lesbarer Ersatz für offene Felder ohne Katalog-Schlüssel.
   const label = (l: CardLine): string => (has(l.label) ? T[l.label!]! : String(l.label_fallback || l.label));
-  return { val, fill: (key, params) => fillText(text(key), params), money, date, num, month, locale, has, text, isEmpty, label };
+  const msg = (parts: Json): string => (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map((p) => val(p)).join(' ');
+  const lines = (rows: Json): string => (Array.isArray(rows) ? rows : []).map((l) => (l === null || l === undefined ? '' : Array.isArray(l) ? msg(l) : val(l))).join('\n');
+  return {
+    lang: bundle.lang, languageLabel: bundle.language_label || bundle.lang || 'en', locale,
+    val, fill: (key, params) => fillText(text(key), params), money, date, num, month, has, text, isEmpty, label, msg, lines,
+  };
+}
+
+// Katalog-Texte für Pakete, in Werkzeugen wie in Zeitplänen. Eigennamen von Sprachen kennt nur das Bündel einer Karte (core.fn_hitl_texts).
+export function textAccess(host: Queryable): Pick<ReadContext, 'texts' | 'renderer'> {
+  const renderer = (ui: UiTexts): Renderer => makeRenderer(ui, {});
+  return {
+    renderer,
+    texts: async ({ chatId, keys, doc }) => renderer(await host.fn<UiTexts>('core.fn_ui_texts_for', { chat_id: chatId, keys: [...FORMAT_KEYS, ...keys], doc })),
+  };
 }
 
 // ---- Karte --------------------------------------------------------------------------------------------------------

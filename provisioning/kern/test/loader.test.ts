@@ -5,12 +5,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loadRegistry, withoutTools } from '../src/loader.ts';
-import type { AgentDef, JsonObject, LoadedAgent, LoadedBinding, LogFields, Registry } from '../src/types.ts';
+import type { AgentDef, Json, JsonObject, LoadedAgent, LoadedBinding, LogFields, Registry } from '../src/types.ts';
 
 const REPO = process.env.KERN_REPO ?? '/repo';
 const read = (fields = '{}') => `export default { kind: 'read', description: 'd', fields: ${fields}, run: async () => ({}) };`;
 const write = (more = '') => `export default { kind: 'write', description: 'd', action: 'a', fields: {}, write: { fn: 'demo.fn_x', role: 'host' }, params: () => ({}), card: () => ({}), result: (r) => r, ${more} };`;
 const action = `export default { kind: 'action', description: 'd', noCard: 'grund', fields: {}, write: { fn: 'demo.fn_x', role: 'host' }, params: () => ({}), result: (r) => r };`;
+const send = (more = '') => `export default { kind: 'send', description: 'd', action: 'a', fields: {}, params: () => ({}), card: () => ({}), send: async () => ({}), ${more} };`;
 const cron = (more = '') => `export default { scheduleKey: 's', enableKey: 'e', timeoutS: 5, run: async () => ({}), ${more} };`;
 const agent = (name: string, tools: string, more = '') => `export default { name: '${name}', usageName: 'u', model: { configKey: 'm', effort: 'low', maxTokens: 10 }, maxIterations: 3,
   memory: null, gates: { packageActive: true, coreOnboarding: false }, context: { agentName: 'x', manifest: false }, tools: ${tools}, ${more} };`;
@@ -84,6 +85,41 @@ test('Zielgruppe eines Agenten: nur bekannte Wörter', async () => {
 
 test('action mit Stufe ist ungültig', async () => {
   assert.deepEqual((await demo({ 'kern/tools/w.ts': action })).problems, { 'demo/tools/w.ts': 'action_with_approval_tier' });
+});
+
+test('Form „senden“: nur mit Stufe, mit Karte und mit send', async () => {
+  const tiers = manifest({ approval_matrix: Object.fromEntries(['w', 's1', 's2', 's3', 's4'].map((n) => [`agent.demo.tool_${n}`, { tier: 'self' }])) });
+  const { registry, problems } = await demo({ 'kern/tools/w.ts': send(), 'kern/tools/ohne.ts': send(), 'kern/tools/s1.ts': send('send: 1'), 'kern/tools/s2.ts': send('card: undefined'), 'kern/tools/s3.ts': send('cancel: 1'), 'kern/tools/s4.ts': send("action: ''") }, tiers);
+  assert.deepEqual(problems, { 'demo/tools/ohne.ts': 'send_without_approval_tier', 'demo/tools/s1.ts': 'params_or_send_missing', 'demo/tools/s2.ts': 'action_or_card_missing', 'demo/tools/s3.ts': 'cancel_invalid', 'demo/tools/s4.ts': 'action_or_card_missing' });
+  assert.deepEqual([[...registry.tools.keys()], registry.tools.get('demo:w')!.tier], [['demo:w'], 'self']);
+});
+
+test('rejected und die Rolle eines Lese-Werkzeugs werden geprüft', async () => {
+  const { problems } = await demo({ 'kern/tools/w.ts': write("rejected: 'x'"), 'kern/tools/gut.ts': `${read().slice(0, -2)}, role: 'demo_ro' };`, 'kern/tools/rw.ts': `${read().slice(0, -2)}, role: 'demo_rw' };` });
+  assert.deepEqual(problems, { 'demo/tools/w.ts': 'params_or_result_missing', 'demo/tools/rw.ts': 'read_role_invalid' });
+});
+
+test('Zugangsdaten: die Namen aus dem Manifest, je Paket getrennt', async () => {
+  const env = { DEMO_KEY: { field: 'k', secret: true }, DEMO_ID: { field: 'i' } };
+  const { registry, problems } = await load({
+    demo: { manifest: manifest({ credentials: { _comment: 'Text', eins: { env }, zwei: { env: { DEMO_MORE: {} } }, ohne: {}, _alt: { env: { DEMO_OLD: {} } } } as unknown as Json }) },
+    still: { manifest: {} },
+  });
+  assert.deepEqual(problems, {});
+  assert.deepEqual([[...registry.secrets.get('demo')!].sort(), registry.secrets.get('still')!.size, registry.secrets.size], [['DEMO_ID', 'DEMO_KEY', 'DEMO_MORE'], 0, 2]);
+});
+
+test('Enge Fassung ohne Haushalts-Sicht: nur Werkzeuge, die der Agent hat', async () => {
+  const m = manifest({ provides: { agents: [{ name: 'a1', router_description: 'r', audience: 'all' }, { name: 'unter', router_description: 'r' }] } });
+  const go = async (narrow: string) => (await demo({ 'kern/tools/r.ts': read(), 'kern/agents/unter.ts': agent('unter', '[]'),
+    'kern/agents/a1.ts': agent('a1', "[{ use: 'demo:r' }, { use: 'demo:r', as: 'lesen' }, { agent: 'unter' }]", `noHousehold: ${narrow}`) }, m)).problems;
+  assert.deepEqual(await go("{ tools: ['lesen', 'Call_agent_unter'], maxIterations: 2 }"), {});
+  assert.deepEqual(await go('{ tools: [], maxIterations: 1 }'), {});
+  for (const [narrow, problem] of [
+    // Der Name beim Modell zählt, nicht der Schlüssel der Datei.
+    ["{ tools: ['demo:r'], maxIterations: 2 }", 'no_household_unknown_tool: demo:r'], ["{ tools: ['tool_weg'], maxIterations: 2 }", 'no_household_unknown_tool: tool_weg'],
+    ["{ tools: ['lesen'], maxIterations: 0 }", 'no_household_invalid'], ["{ tools: ['lesen'] }", 'no_household_invalid'], ["{ tools: 'lesen', maxIterations: 2 }", 'no_household_invalid'], ['true', 'no_household_invalid'], ['null', 'no_household_invalid'],
+  ] as const) assert.deepEqual(await go(narrow), { 'demo/agents/a1.ts': problem }, narrow);
 });
 
 test('Agent: jede falsche Bindung verhindert das Laden', async () => {
@@ -176,6 +212,7 @@ test('Nachträglich gesperrte Werkzeuge nehmen ihre Agenten mit', async () => {
   assert.deepEqual([[...cut.agents.keys()], cut.tools.size], [['frei'], 0]);
   assert.deepEqual(cut.problems.map((p) => p.problem), ['role_login_missing', 'tool_missing: demo:w', 'tool_missing: a1']);
   assert.equal(withoutTools(registry, new Map(), () => {}), registry);
+  assert.equal(cut.secrets, registry.secrets);
 });
 
 test('Echte Pakete: laden ohne Problem, die career-Muster sind da', async () => {
@@ -183,6 +220,8 @@ test('Echte Pakete: laden ohne Problem, die career-Muster sind da', async () => 
   assert.deepEqual(registry.problems, []);
   assert.deepEqual([registry.tools.get('career:record_job_match')!.tier, registry.tools.get('career:read_job_matches')!.tier], ['owner_info', null]);
   assert.ok(registry.crons.has('career.refresh_market_signals'));
+  const names = (pkg: string): string[] => [...registry.secrets.get(pkg)!].sort();
+  assert.deepEqual([names('career'), names('paperless'), names('finance')], [['ADZUNA_APP_ID', 'ADZUNA_APP_KEY', 'JSEARCH_API_KEY'], ['PAPERLESS_API_TOKEN'], []]);
 });
 
 test('Muster-Paket der Tests lädt ohne Problem', async () => {

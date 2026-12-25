@@ -251,8 +251,8 @@ async function freePort(): Promise<number> {
 }
 
 // Die Attrappen melden ihren Port nicht zurück, also wird er vorher gesucht. Nimmt ihn inzwischen ein anderer Test, endet das Kind sofort
-// und der nächste Port ist dran; die Startzeile im eigenen Protokoll belegt, dass wirklich dieses Kind antwortet.
-async function startMock(script: string, env: (port: number, logFile: string) => Record<string, string>): Promise<{ url: string; logFile: string; child: ChildProcess }> {
+// und der nächste Port ist dran; die Startzeile (ready) im eigenen Protokoll belegt, dass wirklich dieses Kind antwortet.
+export async function startMock(script: string, env: (port: number, logFile: string) => Record<string, string>, ready = '"__start"'): Promise<{ url: string; logFile: string; child: ChildProcess }> {
   for (let attempt = 1; attempt <= 5; attempt++) {
     const port = await freePort();
     const logFile = join(mkdtempSync(join(tmpdir(), 'kern-mock-')), 'calls.jsonl');
@@ -260,7 +260,7 @@ async function startMock(script: string, env: (port: number, logFile: string) =>
     const child = spawn(process.execPath, [join(REPO, script)], { stdio: 'ignore', env: { ...process.env, ...env(port, logFile) } });
     const started = await until(() => {
       if (child.exitCode !== null) return 'ended';
-      return readFileSync(logFile, 'utf8').includes('"__start"') ? 'up' : null;
+      return readFileSync(logFile, 'utf8').includes(ready) ? 'up' : null;
     }, `${script} startet`);
     if (started === 'up') return { url: `http://127.0.0.1:${port}`, logFile, child };
   }
@@ -331,13 +331,16 @@ export async function call(k: Pick<KernUnderTest, 'url'>, method: 'GET' | 'POST'
 }
 
 // ---- Dienst -------------------------------------------------------------------------------------------------------
-export interface KernOptions { db: Db; packagesDir?: string; agents?: string[]; crons?: string[]; http?: HttpClient; log?: Log; mocks?: Mocks; ownerChatId?: number; cardUrl?: string }
+export interface KernOptions { db: Db; packagesDir?: string; agents?: string[]; crons?: string[]; http?: HttpClient; log?: Log; mocks?: Mocks; ownerChatId?: number; cardUrl?: string;
+  // Zugangsdaten der Pakete (manifest.credentials.*.env); ohne Angabe ist keins eingerichtet.
+  secrets?: Record<string, string> }
 
 export function kernConfig(o: KernOptions): KernConfig {
   const m = o.mocks ?? current;
   if (!m) throw new Error('kern() braucht laufende Attrappen: zuerst mocks()');
+  const packageSecrets = { packageSecret: (name: string): string | undefined => o.secrets?.[name] };
   return {
-    db: dbConfig(o.db), apiKey: 'test-fake-key', modelUrl: m.modelUrl, keepAliveHours: 0, tgToken: 'test-fake-bot', tgUrl: m.tgUrl, ownerChatId: String(o.ownerChatId ?? OWNER),
+    ...packageSecrets, db: dbConfig(o.db), apiKey: 'test-fake-key', modelUrl: m.modelUrl, keepAliveHours: 0, tgToken: 'test-fake-bot', tgUrl: m.tgUrl, ownerChatId: String(o.ownerChatId ?? OWNER),
     cardUrl: o.cardUrl ?? 'http://127.0.0.1:1', timeZone: TIME_ZONE, secret: SECRET, host: '127.0.0.1', port: 0,
     packagesDir: o.packagesDir ?? FIXTURE_PACKAGES, agents: o.agents ?? '*', crons: o.crons ?? [],
   };
@@ -367,6 +370,6 @@ export async function launchKern(o: KernOptions, more: Record<string, string> = 
   return {
     url: `http://127.0.0.1:${port}`, child, out: () => out,
     code: new Promise((resolve) => { child.once('exit', resolve); }),
-    ready: async () => { await until(() => { if (child.exitCode !== null) throw new Error(`Dienst endete mit ${child.exitCode}: ${out}`); return out.includes('"kern_ready"'); }, 'Dienst bereit', 20_000); },
+    ready: async () => { await until(() => { if (child.exitCode !== null) throw new Error(`Dienst endete mit ${child.exitCode}: ${out}`); return out.includes('"kern_ready"'); }, 'Dienst bereit', 20_000).catch((err: Error) => { throw new Error(`${err.message}; Ausgabe: ${out || 'keine'}`); }); },
   };
 }

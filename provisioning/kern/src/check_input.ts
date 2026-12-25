@@ -26,7 +26,12 @@ export function isPlainObject(v: unknown): v is JsonObject {
 }
 
 function convert(field: Field, value: unknown): { ok: true; value: Json } | { ok: false } {
-  if (field.type === 'string') return typeof value === 'string' ? { ok: true, value } : { ok: false };
+  if (field.type === 'string') {
+    // Eine Nummer oder ein Ja/Nein aus einer Abfrage schickt das Modell gern ohne Anführungszeichen.
+    // Eine ganze Zahl jenseits der sicheren Grenze hat JSON.parse schon gerundet: Als Text wäre es still eine andere Nummer.
+    const plain = typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value)));
+    return typeof value === 'string' || plain ? { ok: true, value: String(value) } : { ok: false };
+  }
   if (field.type === 'boolean') {
     const b = value === 'true' ? true : value === 'false' ? false : value;
     return typeof b === 'boolean' ? { ok: true, value: b } : { ok: false };

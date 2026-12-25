@@ -15,6 +15,8 @@ let m: Mocks;
 let registry: Registry;
 const call = (tool: string, args: JsonObject = {}) => ({ tool, args });
 const SPECIALISTS = await specialistNames(join(REPO, 'packages'));
+const NO_FILES: RunnerDeps['files'] = { fetch: () => Promise.reject(new Error('keine Datei erwartet')) };
+const secretOf = (pkg: string) => (name: string): string => `${pkg}/${name}`;
 const NOTE = { title: 'Gärtnerin', employer: 'Beispiel GmbH' };
 before(async () => {
   t = await freshDb();
@@ -61,7 +63,7 @@ function setup(o: Setup = {}) {
   const { create } = model;
   model.create = (req) => { asked.push({ ...req, messages: [...req.messages] }); return create(req); };
   const runner = makeRunner({
-    registry: reg, db, model, http, services: makeServices({ registry: reg, db, log }), tg, log, specialists: SPECIALISTS, ...(o.runMs ? { runMs: o.runMs } : {}),
+    registry: reg, db, model, http, files: NO_FILES, secrets: secretOf, services: makeServices({ registry: reg, db, log }), tg, log, specialists: SPECIALISTS, ...(o.runMs ? { runMs: o.runMs } : {}),
     settleLater: (id) => { later.push(id); },
     alert: (where: string, err: unknown, run?: string) => { alerts.push([where, err instanceof KernError ? err.code : 'unexpected', run]); return Promise.resolve(); },
     runTool: o.runTool ?? (async (tool, input, ctx, id) => {
@@ -163,7 +165,7 @@ test('Anfrage ans Modell: Prompt, Grenzen und Modell des Agenten, Fenster des Ge
   assert.equal(r.status, 'parked');
   const agent = s.registry.agents.get('demo_agent')!;
   const { frames, sender } = s.parked[0]!;
-  const system = await buildSystem(agent.def, contextFor({ registry, db: t.db, model: {} as never, http: {} as never, tg: {} as never, log: () => {} }, frames[1]!, sender, new AbortController().signal));
+  const system = await buildSystem(agent.def, contextFor({ registry, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, log: () => {} }, frames[1]!, sender, new AbortController().signal));
   assert.match(system, /Regeln des Musters/);
   const id = (await t.admin.one<{ id: string }>("SELECT m.n8n_model_id AS id FROM core.config c JOIN agent.ai_models m ON m.model_key = c.value WHERE c.category = 'model' AND c.key = 'demo_agent'"))!.id;
   const first = s.asked.find((q) => q.usageName === 'agent.demo_agent')!;
@@ -439,6 +441,32 @@ test('Test-Chat: läuft durch, sendet nie', async () => {
   assert.deepEqual(s.sent, []);
 });
 
+test('Konto während der Kette getrennt: ein Alarm für beide Ebenen; keiner, wenn der Karten-Weg es schon gemeldet hat', async () => {
+  const unlink = () => t.admin.fn('agent.fn_unlink_member_identity', { person_id: 'kern_lena' });
+  try {
+    for (const told of [false, true]) {
+      const s = setup();
+      const first = await s.runner.start(request('karte', { chat: PARTNER }));
+      assert.equal(first.status, 'parked', JSON.stringify([first, s.rows]));
+      const { frames, sender } = s.parked[0]!;
+      await unlink();
+      const r = await s.runner.continueChain(frames, sender, 'telegram', { value: { ok: true }, ...(told ? { unlinkAlerted: true } : {}) });
+      assert.ok(r.status === 'failed' && r.code === 'sender_unlinked', JSON.stringify(r));
+      assert.deepEqual([(await run(frames[0]!.run_id))!.state, (await childOf(frames[0]!.run_id))!.state, s.sent], ['failed', 'failed', []]);
+      assert.deepEqual(s.alerts, told ? [] : [['agent.demo_agent', 'sender_unlinked', frames[1]!.run_id]]);
+      await household(t.admin);
+    }
+    // Beim Öffnen der Karte schon entschieden: Die Auskunft kommt mit deren Ergebnis.
+    for (const told of [false, true]) {
+      const s = setup({ parkAndSend: async () => { await unlink(); return { parked: false, result: { ok: false, cancelled: true }, ...(told ? { unlinkAlerted: true } : {}) }; } });
+      const r = await s.runner.start(request('karte', { chat: PARTNER }));
+      assert.ok(r.status === 'failed' && r.code === 'sender_unlinked', JSON.stringify(r));
+      assert.deepEqual([s.alerts.map((a) => a.slice(0, 2)), s.sent], [told ? [] : [['agent.demo_agent', 'sender_unlinked']], []]);
+      await household(t.admin);
+    }
+  } finally { await household(t.admin); }
+});
+
 test('leere Antwort: Ersatztext, nicht im Gedächtnis; mit emptyOk bleibt sie leer und es geht nichts hinaus', async () => {
   const s = setup();
   const task = '__mock_empty_always__ kern';
@@ -483,11 +511,92 @@ test('Agent nach einem Update weg: der Lauf endet geordnet', async () => {
 });
 
 test('Kontext: Zugang ohne tx, fremder Agent wirft', () => {
-  const deps = { registry, db: t.db, model: {} as never, http: {} as never, tg: {} as never, log: () => {} };
+  const deps = { registry, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, log: () => {} };
   const sender: Sender = { chat_id: String(OWNER), person_id: null, role: 'owner', is_owner: true, lang: 'de' };
   const ctx = contextFor(deps, { run_id: 'r', agent: 'demo_agent', depth: 1, task: 'x' }, sender, new AbortController().signal);
   assert.deepEqual([ctx.package, ctx.chatId, Object.keys(ctx.db).sort()], ['demo', String(OWNER), ['as', 'freeSql']]);
   assert.throws(() => contextFor(deps, { run_id: 'r', agent: 'nein', depth: 1, task: 'x' }, sender, new AbortController().signal), (e) => e instanceof KernError && e.code === 'agent_missing');
+});
+
+test('Kontext: Geheimnis des eigenen Pakets, Texte, Datei-Zugang; Haushalts-Sicht nur bei einem Agenten mit enger Fassung in Frage', async () => {
+  const of = (change: (a: LoadedAgent) => LoadedAgent, snapshot?: { household?: boolean }) => {
+    const agents = new Map(registry.agents).set('demo_agent', change(registry.agents.get('demo_agent')!));
+    const sender: Sender = { chat_id: String(CHILD), person_id: null, role: 'child', is_owner: false, lang: 'de' };
+    return contextFor({ registry: { ...registry, agents }, db: t.db, model: {} as never, http: {} as never, files: NO_FILES, secrets: secretOf, tg: {} as never, log: () => {} },
+      { run_id: 'r', agent: 'demo_agent', depth: 0, task: 'x', ...(snapshot ? { snapshot } : {}) }, sender, new AbortController().signal);
+  };
+  const plain = of((a) => a);
+  assert.deepEqual([plain.secret('DEMO_TOKEN'), plain.files, plain.household], ['demo/DEMO_TOKEN', NO_FILES, true]);
+  const r = await plain.texts({ chatId: String(CHILD), keys: ['core.dispatch.no_answer'] });
+  assert.deepEqual([r.lang, r.text('core.dispatch.no_answer'), r.val({ kind: 'bool', value: true })], ['de', text('core.dispatch.no_answer'), text('core.fmt.yes')]);
+  assert.equal(plain.renderer({ lang: 'en', locale: 'en-GB', t: { k: 'x {a}' } }).fill('k', { a: 1 }), 'x 1');
+  const narrow = def({ noHousehold: { tools: [], maxIterations: 1 } });
+  assert.deepEqual([undefined, {}, { household: false }, { household: true }].map((s) => of(narrow, s).household), [false, false, false, true]);
+});
+
+const ALL_TOOLS = ['tool_list_notes', 'tool_note_info', 'tool_note_approval', 'tool_note_owner', 'tool_note_self'];
+const offered = (s: ReturnType<typeof setup>): string[][] => s.asked.map((q) => (q.tools ?? []).map((x) => x.name));
+// Fach-Agent, den auch Kinder rufen dürfen, mit enger Fassung.
+const forAll = (tools: string[], more: Partial<AgentDef> = {}) => ({ demo_agent: (a: LoadedAgent): LoadedAgent => ({ ...a, audience: 'all', def: { ...a.def, noHousehold: { tools, maxIterations: 3 }, ...more } }) });
+const sees = (value: unknown): Db => ({ ...t.db, as: (role) => {
+  const q = t.db.as(role);
+  return { ...q, one: (s, p) => (s.includes('fn_sender_sees_household') ? Promise.resolve({ sees: value } as never) : q.one(s, p)) };
+} });
+
+test('Ohne Haushalts-Sicht nur die genannten Werkzeuge und Runden: false, null, Fremdes und Lesefehler; nur ein echtes true öffnet', async () => {
+  for (const [what, chat, db, open] of [
+    ['Owner', OWNER, t.db, true], ['Kind', CHILD, t.db, false], ['null', OWNER, sees(null), false], ['Text', OWNER, sees('true'), false],
+    ['Lesefehler', OWNER, broken((w) => w.includes('fn_sender_sees_household')), false],
+  ] as const) {
+    const told: boolean[] = [];
+    const tell = (ctx: { household: boolean }): void => { told.push(ctx.household); };
+    const s = setup({ db, agents: forAll(['tool_list_notes'], { refuse: (ctx) => { tell(ctx); return Promise.resolve(null); }, promptTail: (ctx) => { tell(ctx); return Promise.resolve(''); } }) });
+    const r = await s.runner.start(request('endlos', { agent: 'demo_agent', chat, deliver: 'poll' }));
+    assert.ok(r.status === 'failed' && r.code === 'max_iterations', `${what}: ${JSON.stringify(r)}`);
+    assert.deepEqual([s.asked.length, offered(s)[0], told], [open ? 8 : 3, open ? ALL_TOOLS : ['tool_list_notes'], [open, open]], what);
+  }
+});
+
+test('Enge Fassung nach der Karte: es gilt die Prüfung vom Start; fehlt sie im Stand, gilt die enge', async () => {
+  const agents = forAll(['tool_list_notes', 'tool_note_info']);
+  const parked = async (chat: number) => {
+    const s = setup({ agents });
+    assert.equal((await s.runner.start(request('karte', { agent: 'demo_agent', chat, deliver: 'poll' }))).status, 'parked', JSON.stringify(s.rows));
+    await save(s.parked[0]!.frames[0]!);
+    return s.parked[0]!;
+  };
+  const resume = async (frames: RunFrame[], sender: Sender, db: Db) => {
+    const s = setup({ agents, db });
+    assert.equal((await s.runner.continueChain(frames, sender, 'poll', { value: { ok: true } })).status, 'done', JSON.stringify(s.rows));
+    return new Set(offered(s).map(String));
+  };
+  const [narrow, full] = [new Set(['tool_list_notes,tool_note_info']), new Set([String(ALL_TOOLS)])];
+  const child = await parked(CHILD);
+  assert.deepEqual([child.frames[0]!.snapshot.household, child.frames[0]!.snapshot.maxIterations], [false, 3]);
+  assert.deepEqual(await resume(child.frames, child.sender, sees(true)), narrow);
+  const owner = await parked(OWNER);
+  assert.deepEqual([owner.frames[0]!.snapshot.household, owner.frames[0]!.snapshot.maxIterations], [true, 8]);
+  assert.deepEqual(await resume(owner.frames, owner.sender, sees(false)), full);
+  const old = await parked(OWNER);
+  const { household: _gone, ...snapshot } = old.frames[0]!.snapshot;
+  assert.deepEqual(await resume([{ ...old.frames[0]!, snapshot }], old.sender, t.db), narrow);
+});
+
+test('Agent ohne enge Fassung: kein Merkmal im Stand', async () => {
+  const s = setup();
+  await s.runner.start(request('karte'));
+  assert.deepEqual(s.parked[0]!.frames.map((f) => 'household' in f.snapshot), [false, false]);
+});
+
+test('Feste Werte als Funktion: gelten je Lauf; ein Feld, das es nicht gibt, beendet den Lauf mit Alarm', async () => {
+  const fix = (fixed: (ctx: { chatId: string }) => JsonObject) => ({ demo_agent: (a: LoadedAgent): LoadedAgent => ({ ...a, tools: a.tools.map((x) => ('tool' in x && x.tool.name === 'note_info' ? { ...x, binding: { ...x.binding, fixed: fixed as never } } : x)) }) });
+  const good = setup({ agents: fix((ctx) => ({ employer: `Chat ${ctx.chatId}` })) });
+  await good.runner.start(request('liste', { agent: 'demo_agent', deliver: 'poll' }));
+  assert.ok(!('employer' in good.asked[0]!.tools!.find((x) => x.name === 'tool_note_info')!.input_schema.properties));
+  const typo = setup({ agents: fix(() => ({ employr: 'x' })) });
+  const r = await typo.runner.start(request('liste', { agent: 'demo_agent', deliver: 'poll' }));
+  assert.ok(r.status === 'failed' && r.code === 'unknown_field', JSON.stringify(r));
+  assert.deepEqual([typo.asked.length, typo.alerts.map((a) => a[1])], [0, ['unknown_field']]);
 });
 
 test('Auftrag nach einem Gedächtnis, das mit dem Nutzer endet, kommt in dieselbe Nachricht', () => {

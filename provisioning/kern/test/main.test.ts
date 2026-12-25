@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { KernError } from '../src/types.ts';
-import type { Db, HttpClient, JsonObject, Queryable } from '../src/types.ts';
+import type { Db, HttpClient, JsonObject, Queryable, ReadContext } from '../src/types.ts';
 import { breakWrite, call, collectLog, faultyDb, freshDb, household, kern as assembled, launchKern, mocks, OWNER, PARTNER, REPO, SECRET, text, until } from './helpers.ts';
 import type { KernOptions, Mocks } from './helpers.ts';
 import type { KernUnderTest } from '../src/main.ts';
@@ -175,6 +175,40 @@ test('Zeitplan darf nicht mit der Rolle eines fremden Pakets schreiben', async (
   await k.stop();
 });
 
+test('Zeitplan: Schreiben scheitert technisch, genau ein Alarm vom Zeitplaner', async () => {
+  await due('career', 'fest');
+  const before = sentTo(OWNER).length;
+  const k = await kern({ db, packagesDir: packages(cronFile('fest', "async (ctx) => { await ctx.write({ fn: 'core.fn_gibt_es_nicht', role: 'host' }, {}); return {}; }")), crons: ['career.fest'] });
+  await k.scheduler.tick();
+  const run = (await runOf('career.fest'))!;
+  assert.deepEqual([run.state, run.error_code], ['failed', 'write_failed']);
+  const alarms = sentTo(OWNER).slice(before);
+  assert.equal(alarms.length, 1, alarms.join('\n---\n'));
+  assert.match(alarms[0]!, /cron career\.fest[^]*write_failed/);
+  await k.stop();
+});
+
+test('Zeitplan bekommt den Chat des Owners, Texte in dessen Sprache und nur die Zugangsdaten seines Pakets', async () => {
+  await due('career', 'fest');
+  const run = `async (ctx) => {
+    const r = await ctx.texts({ keys: ['core.run.interrupted'] });
+    let foreign = false;
+    try { ctx.secret('DEMO_FREMD'); } catch (err) { foreign = err.code === 'secret_not_declared'; }
+    await ctx.tg.sendText(ctx.ownerChatId, r.text('core.run.interrupted') + ' ' + r.val({ kind: 'bool', value: true }));
+    return { own: ctx.secret('DEMO_TOKEN') === 'test-fake-token', empty: ctx.secret('DEMO_LEER') === undefined, foreign, pure: ctx.renderer({ lang: 'ko', locale: 'ko-KR', t: {} }).lang === 'ko' };
+  }`;
+  const dir = packages(cronFile('fest', run), { credentials: { demo: { env: { DEMO_TOKEN: {}, DEMO_LEER: {} } } } });
+  const before = sentTo(OWNER).length;
+  const { log, rows } = collectLog();
+  const k = await kern({ db, packagesDir: dir, crons: ['career.fest'], secrets: { DEMO_TOKEN: 'test-fake-token', DEMO_FREMD: 'test-fake-fremd' }, log });
+  await k.scheduler.tick();
+  const done = (await runOf('career.fest'))!;
+  assert.deepEqual([done.state, JSON.parse(done.output ?? '{}')], ['done', { own: true, empty: true, foreign: true, pure: true }], JSON.stringify(done));
+  assert.deepEqual(sentTo(OWNER).slice(before), [`${text('core.run.interrupted')} ${text('core.fmt.yes')}`]);
+  assert.ok(!JSON.stringify(rows).includes('test-fake'));
+  await k.stop();
+});
+
 test('Stopp mit Frist 0: der Lauf bleibt offen, der nächste Start beendet ihn', async () => {
   await due('career', 'fest');
   const dir = packages(cronFile('fest', '() => new Promise(() => {})'));
@@ -203,6 +237,49 @@ test('Falsche Namen und fehlende Rechte: Teil abgeschaltet, eine Meldung an den 
     await bad.stop();
     assert.equal(sentTo(OWNER).slice(before).filter((t) => t.includes('definition_problem')).length, 1);
   } finally { await admin.many('GRANT EXECUTE ON FUNCTION core.fn_run_write_finished(jsonb) TO career_rw'); }
+});
+
+test('Werkzeug, das nach der Karte sendet: braucht nur die Anmeldung für die Karten-Texte, keine Schreib-Rolle', async () => {
+  const tool = `export default { kind: 'send', description: 'd', action: 'a', fields: {}, params: () => ({}), card: () => ({}), send: async () => ({}) };`;
+  const dir = packages({ 'kern/tools/s.ts': tool }, { approval_matrix: { 'agent.career.tool_s': { tier: 'self' } } });
+  const good = await kern({ db, packagesDir: dir });
+  assert.deepEqual([good.registry.problems, [...good.registry.tools.keys()]], [[], ['career:s']]);
+  await good.stop();
+  const mute = await kern({ db: faultyDb(db, (real) => ({ hasRole: (role) => role !== 'core_ro' && real.hasRole(role) })), packagesDir: dir });
+  assert.deepEqual([mute.registry.problems, mute.registry.tools.size], [[{ where: 'career:s', problem: 'card_role_login_missing' }], 0]);
+  await mute.stop();
+});
+
+test('Lese-Werkzeug mit eigener Rolle ohne Anmeldung: der Start meldet es, das Werkzeug bleibt', async () => {
+  const read = (role: string) => `export default { kind: 'read', description: 'd', fields: {}, ${role} run: async () => null };`;
+  const dir = packages({ 'kern/tools/frei.ts': read(''), 'kern/tools/sql.ts': read("role: 'career_ro',") });
+  const good = await kern({ db, packagesDir: dir });
+  assert.deepEqual(good.registry.problems, []);
+  await good.stop();
+  const before = sentTo(OWNER).length;
+  const { log, rows } = collectLog();
+  const k = await kern({ db: faultyDb(db, (real) => ({ hasRole: (role) => role !== 'career_ro' && real.hasRole(role) })), packagesDir: dir, log });
+  assert.deepEqual([k.registry.problems, k.registry.tools.size], [[{ where: 'career:sql', problem: 'role_login_missing' }], 2]);
+  assert.deepEqual(rows.filter((r) => r.event === 'definition_problem').map((r) => r.fields), [{ where: 'career:sql', problem: 'role_login_missing' }]);
+  await k.stop();
+  assert.equal(sentTo(OWNER).slice(before).filter((t) => t.includes('definition_problem')).length, 1);
+});
+
+test('Werkzeug im laufenden Dienst: Datei von Telegram, Texte und Zugangsdaten kommen an', async (t) => {
+  await m.scenarios([{ match: 'kern: verdrahtet', per_run: true, calls: [{ tool: 'tool_list_notes', args: {} }], final: 'fertig' }]);
+  const k = await kern({ db });
+  const { def } = k.registry.tools.get('demo:list_notes')!;
+  assert.ok(def.kind === 'read');
+  t.mock.method(def, 'run', async (_input: unknown, ctx: ReadContext) => {
+    const file = await ctx.files.fetch('kern_datei');
+    let secret = 'gelesen';
+    try { ctx.secret('DEMO_TOKEN'); } catch (err) { secret = (err as KernError).code; }
+    return { file: file.ok && file.bytes.length > 0, secret, text: (await ctx.texts({ chatId: ctx.chatId, keys: ['core.fmt.no'] })).text('core.fmt.no'), household: ctx.household };
+  });
+  const r = await k.runner.start({ agent: 'demo_agent', task: 'kern: verdrahtet', chat_id: String(OWNER), deliver: 'poll' });
+  assert.ok(r.status === 'done', JSON.stringify(r));
+  assert.deepEqual(r.steps.map((x) => x.result), [{ file: true, secret: 'secret_not_declared', text: text('core.fmt.no'), household: true }]);
+  await k.stop();
 });
 
 test('Gescheiterter Start gibt den Platz wieder frei', async () => {

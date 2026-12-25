@@ -38,10 +38,13 @@ test('Einstellungen: Standards des Vertrags', () => {
 });
 
 test('Einstellungen: Listen, Rollen-Passwörter, Zahlen', () => {
-  const c = loadConfig({ ...env, KERN_AGENTS: ' a, b ,', KERN_CRONS: 'x.y,*', CAREER_RW_PASSWORD: 'test-fake-r', KERN_PORT: '9000', LLM_GATEWAY_KEEPALIVE_HOURS: '0.5' });
-  assert.deepEqual([c.agents, c.crons, c.port, c.keepAliveHours], [['a', 'b'], '*', 9000, 0.5]);
+  const c = loadConfig({ ...env, KERN_AGENTS: ' a, b ,', KERN_CRONS: 'x.y, z.w', CAREER_RW_PASSWORD: 'test-fake-r', KERN_PORT: '9000', LLM_GATEWAY_KEEPALIVE_HOURS: '0.5' });
+  assert.deepEqual([c.agents, c.crons, c.port, c.keepAliveHours], [['a', 'b'], ['x.y', 'z.w'], 9000, 0.5]);
   assert.equal(c.db.rolePassword('career_rw'), 'test-fake-r');
   assert.equal(c.db.rolePassword('career_ro'), undefined);
+  assert.equal(loadConfig({ ...env, KERN_AGENTS: 'a,*' }).agents, '*');
+  // Ein Stern schlösse jeden später gebauten Zeitplan ein, dessen n8n-Fassung noch läuft.
+  assert.throws(() => loadConfig({ ...env, KERN_CRONS: 'x.y,*' }), (e: KernError) => e.kind === 'config' && e.code === 'invalid_kern_crons');
 });
 
 test('Einstellungen: ein Fehler nennt nur den Namen', () => {
@@ -53,4 +56,9 @@ test('Einstellungen: ein Fehler nennt nur den Namen', () => {
   })) {
     assert.throws(() => loadConfig({ ...env, [name]: value }), (e: KernError) => e.code === `invalid_${name.toLowerCase()}` && !e.message.includes(value));
   }
+});
+
+test('Einstellungen: Zugangsdaten der Pakete, leer gilt als nicht eingerichtet', () => {
+  const c = loadConfig({ ...env, DEMO_TOKEN: ' test-fake-token ', DEMO_LEER: '  ' });
+  assert.deepEqual([c.packageSecret('DEMO_TOKEN'), c.packageSecret('DEMO_LEER'), c.packageSecret('DEMO_FEHLT')], ['test-fake-token', undefined, undefined]);
 });

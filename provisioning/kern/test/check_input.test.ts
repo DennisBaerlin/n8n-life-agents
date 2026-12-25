@@ -65,7 +65,8 @@ test('Eingabe: Ablehnungen nennen das Feld, nie den Wert', () => {
   assert.equal(reason({}), 'missing required field title');
   assert.equal(reason({ title: 'T', other: 1 }), 'unknown field other');
   assert.equal(reason({ title: 'T', constructor: 1 }), 'unknown field constructor');
-  assert.equal(reason({ title: 5 }), 'field title must be string');
+  assert.deepEqual(ok({ title: 5 }), { title: '5' });
+  for (const bad of [{ a: 1 }, ['a']]) assert.equal(reason({ title: bad }), 'field title must be string');
   assert.equal(reason({ title: 'T', amount: '  ' }), 'field amount must be number');
   assert.equal(reason({ title: 'T', amount: '12,50' }), 'field amount must be number');
   assert.equal(reason({ title: 'T', amount: Infinity }), 'field amount must be number');
@@ -73,4 +74,23 @@ test('Eingabe: Ablehnungen nennen das Feld, nie den Wert', () => {
   assert.equal(reason({ title: 'T', urgent: 'yes' }), 'field urgent must be boolean');
   assert.equal(reason({ title: 'T', kind: 'c' }), 'field kind must be one of: a, b');
   for (const bad of [null, 'x', [], 3]) assert.equal(reason(bad), 'input must be an object');
+});
+
+// Das Modell liest eine Nummer aus einer Abfrage und schickt sie als Zahl; das Feld ist trotzdem Text.
+test('Eingabe: ein Textfeld nimmt Zahl und Wahrheitswert als Text, die Auswahl gilt danach', () => {
+  const f = { id: { type: 'string', required: true, description: 'Id' }, flag: { type: 'string', enum: ['true', 'false', '1'], description: 'Flag' } } as const satisfies Fields;
+  assert.deepEqual(checkInput(f, { id: 0, flag: false }, {}), { ok: true, input: { id: '0', flag: 'false' } });
+  assert.deepEqual(checkInput(f, { id: -12.5, flag: 1 }, {}), { ok: true, input: { id: '-12.5', flag: '1' } });
+  assert.deepEqual(checkInput(f, {}, { id: 7 }), { ok: true, input: { id: '7' } }, 'auch ein fester Wert');
+  assert.deepEqual(checkInput(f, { id: 1, flag: 2 }, {}), { ok: false, reason: 'field flag must be one of: true, false, 1' });
+  for (const bad of [Infinity, NaN, {}, []]) assert.deepEqual(checkInput(f, { id: bad }, {}), { ok: false, reason: 'field id must be string' });
+});
+
+// JSON.parse hat die letzten Ziffern schon verändert: Als Text wäre es still eine andere Nummer. Mit Anführungszeichen kommt sie heil an.
+test('Eingabe: ein Textfeld lehnt eine ganze Zahl ab, die JSON nicht genau hält', () => {
+  const f = { id: { type: 'string', required: true, description: 'Id' } } as const satisfies Fields;
+  const send = (raw: string) => checkInput(f, JSON.parse(`{"id":${raw}}`), {});
+  for (const raw of ['12345678901234567890', '-12345678901234567890', '9007199254740993', '1e21']) assert.deepEqual(send(raw), { ok: false, reason: 'field id must be string' }, raw);
+  for (const raw of ['9007199254740991', '-9007199254740991', '12345', '0.5']) assert.deepEqual(send(raw), { ok: true, input: { id: raw } });
+  assert.deepEqual(send('"12345678901234567890"'), { ok: true, input: { id: '12345678901234567890' } });
 });

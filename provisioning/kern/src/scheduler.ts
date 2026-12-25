@@ -28,6 +28,17 @@ export function isEnabled(enabled: '*' | readonly string[], key: string): boolea
   return enabled === '*' || enabled.includes(key);
 }
 
+// Nach dem Abbruch geht nichts mehr hinaus: Der Lauf gilt als gescheitert, eine späte Nachricht widerspräche dem Alarm. Auch nicht an die
+// Datenbank: Ein Merker, den ein Zeitplan mit SELECT setzt, gälte sonst als erledigt, ohne dass die Nachricht dazu kam.
+function untilAborted<T extends object>(target: T, signal: AbortSignal): T {
+  return new Proxy(target, {
+    get(obj, key) {
+      const value: unknown = Reflect.get(obj, key);
+      return typeof value === 'function' ? (...args: unknown[]) => (signal.aborted ? Promise.reject(signal.reason) : Reflect.apply(value, obj, args)) : value;
+    },
+  });
+}
+
 export function makeScheduler(deps: SchedulerDeps) {
   const { db, log, alert, timeZone } = deps;
   const crons = [...deps.registry.crons.values()].filter((c) => isEnabled(deps.enabled, c.key));
@@ -118,7 +129,8 @@ export function makeScheduler(deps: SchedulerDeps) {
       abort.signal.throwIfAborted();
       const base = deps.context(cron, run.runId, due, abort.signal);
       const ctx: CronContext = {
-        ...base,
+        ...base, tg: untilAborted(base.tg, abort.signal), model: untilAborted(base.model, abort.signal),
+        db: { as: (role) => untilAborted(base.db.as(role), abort.signal) },
         write(call, params) {
           if (abort.signal.aborted) return Promise.reject(abort.signal.reason);
           const write = base.write(call, params);

@@ -9,8 +9,8 @@ import type { Parking, ParkingDeps } from '../src/park.ts';
 import { handleTap } from '../src/tap.ts';
 import { makeTelegram } from '../src/telegram.ts';
 import { makeToolRunner } from '../src/write_tool.ts';
-import { defineWriteTool, KernError } from '../src/types.ts';
-import type { AfterContext, ApprovalTier, Db, HttpClient, HttpReply, Json, JsonObject, LoadedTool, Queryable, RunFrame, Sender, TelegramOut } from '../src/types.ts';
+import { defineSendTool, defineWriteTool, KernError, withCard } from '../src/types.ts';
+import type { ApprovalTier, CallContext, Db, HttpClient, HttpReply, Json, JsonObject, LoadedTool, Queryable, RunFrame, Sender, TelegramOut, ToolDef } from '../src/types.ts';
 import { collectLog, freshDb, household, lastCard, mocks, OWNER, PARTNER, REPO, STRANGER, text, until } from './helpers.ts';
 import type { LogRow, Mocks } from './helpers.ts';
 
@@ -45,9 +45,9 @@ const bookTool = defineWriteTool({
 });
 const count = async (): Promise<number> => Number((await admin.one<{ n: string }>('SELECT count(*) AS n FROM finance.transactions'))!.n);
 
-interface Setup { parking: Parking; rows: LogRow[]; alerts: string[]; continued: { frames: RunFrame[]; sender: Sender; deliver: string; value: Json; isError?: boolean }[]; deps: ParkingDeps; tap(chat: number, data: string): Promise<void>;
+interface Setup { parking: Parking; rows: LogRow[]; alerts: string[]; continued: { frames: RunFrame[]; sender: Sender; deliver: string; value: Json; isError?: boolean; unlinkAlerted?: true }[]; deps: ParkingDeps; tap(chat: number, data: string): Promise<void>;
   start(chat: number | string, tier: ApprovalTier): Promise<{ frames: RunFrame[]; sender: Sender }>; tg: TelegramOut }
-function setup(over: { db?: Db; tg?(real: TelegramOut): Partial<TelegramOut>; http?: HttpClient } = {}): Setup {
+function setup(over: { db?: Db; tg?(real: TelegramOut): Partial<TelegramOut>; http?: HttpClient; tool?: ToolDef } = {}): Setup {
   const { log, rows } = collectLog();
   const alerts: string[] = [];
   const alert = async (where: string, err: unknown): Promise<void> => { alerts.push(`${where} ${err instanceof KernError ? err.code : 'fremd'}`); };
@@ -55,11 +55,12 @@ function setup(over: { db?: Db; tg?(real: TelegramOut): Partial<TelegramOut>; ht
   const real = makeTelegram({ baseUrl: m.tgUrl, token: 'test-fake-bot' }, { log, wait: async () => {} });
   const tg = { ...real, ...over.tg?.(real) };
   const tools: Record<string, LoadedTool> = Object.fromEntries((['owner_info', 'owner_approval', 'owner_only', 'self'] as const).map((tier) =>
-    [tier, { key: `finance:${tier}`, package: 'finance', name: tier, workflow: 'x', def: bookTool, tier } satisfies LoadedTool]));
-  const runner = makeToolRunner({ registry: { agents: new Map(), crons: new Map(), problems: [], tools: new Map(Object.values(tools).map((t) => [t.key, t])) }, db: useDb, log, alert, settlePausesMs: [5, 5, 5] });
+    [tier, { key: `finance:${tier}`, package: 'finance', name: tier, workflow: 'x', def: over.tool ?? bookTool, tier } satisfies LoadedTool]));
+  const runner = makeToolRunner({ registry: { agents: new Map(), crons: new Map(), secrets: new Map(), problems: [], tools: new Map(Object.values(tools).map((t) => [t.key, t])) }, db: useDb, log, alert, secrets: () => () => undefined, settlePausesMs: [5, 5, 5] });
   const continued: Setup['continued'] = [];
-  const context = (frame: { run_id: string; agent: string; depth: number; task: string }, sender: Sender): AfterContext => ({ runId: frame.run_id, agent: frame.agent, package: 'finance', chatId: sender.chat_id, sender, task: frame.task,
-    depth: frame.depth, db: useDb, http: null as never, model: null as never, log, signal: new AbortController().signal, tg });
+  const context = (frame: { run_id: string; agent: string; depth: number; task: string }, sender: Sender): CallContext => ({ runId: frame.run_id, agent: frame.agent, package: 'finance', chatId: sender.chat_id, sender, task: frame.task,
+    depth: frame.depth, db: useDb, http: null as never, model: null as never, log, signal: new AbortController().signal, tg,
+    household: true, files: null as never, texts: null as never, renderer: null as never, secret: () => undefined });
   const deps: ParkingDeps = { db: useDb, log, tg, http: over.http ?? { request: async () => { throw new KernError('http', 'http_unreachable'); } }, ownerChatId: String(OWNER), painterUrl: 'http://127.0.0.1:1',
     wakeUrl: (id) => `http://127.0.0.1:1/hitl/wake?run=${id}`, context, tools: runner, alert,
     runner: () => ({ start: async () => { throw new Error('nicht hier'); }, async continueChain(frames, sender, deliver, result) {
@@ -80,7 +81,7 @@ function setup(over: { db?: Db; tg?(real: TelegramOut): Partial<TelegramOut>; ht
       const o = await runner.runTool(tools[tier]!, { amount: '12.50' }, context({ run_id: leaf.run_id, agent: 'demo_agent', depth: 1, task: 'Buche 12,50' }, root.sender), 'toolu_leaf');
       assert.equal(o.kind, 'park');
       const frame = (run_id: string, agent: string, depth: number, task: string, pending: RunFrame['pending']): RunFrame => ({ run_id, agent, depth, task, pending, notes: [],
-        snapshot: { system: 's', model: 'm', iterations: 1, maxIterations: 5 }, history: [{ role: 'user', content: task }] });
+        snapshot: { system: 's', model: 'm', iterations: 1, maxIterations: 5, household: false }, history: [{ role: 'user', content: task }] });
       return { sender: root.sender, frames: [frame(root.run_id, 'demo_router', 0, 'Bitte buchen', { kind: 'agent', tool_use_id: 'toolu_root', agent: 'demo_agent' }),
         frame(leaf.run_id, 'demo_agent', 1, 'Buche 12,50', (o as { request: RunFrame['pending'] }).request)] };
     } };
@@ -117,6 +118,7 @@ test('Owner sagt Ja: erst geparkt, dann gesendet; ein Schreibvorgang, Karte mark
   assert.ok(Number((got.value as JsonObject).tx_id) > 0);
   assert.equal(got.deliver, 'telegram');
   assert.deepEqual(got.frames.map((f) => [f.agent, f.depth, f.task, f.history]), frames.map((f) => [f.agent, f.depth, f.task, f.history]));
+  assert.deepEqual(got.frames.map((f) => f.snapshot), frames.map((f) => f.snapshot), 'auch die enge Fassung gilt nach der Karte weiter');
   const edit = await until(() => calls('editMessageText')[0], 'Karte markiert');
   assert.equal(edit.body.message_id, c.messageId);
   assert.equal(edit.body.text, `${c.text}\n\n${text('core.hitl.btn_book_done')}`);
@@ -139,6 +141,7 @@ test('Abbrechen, Anpassen mit Notiz, Ablauf: nichts gespeichert, der passende Sa
   let p = await park(s, OWNER, 'owner_info');
   await s.tap(OWNER, `hitl:${p.token}:d`);
   assert.match(message(s), /tapped the cancel button/);
+  assert.equal(s.continued[0]!.unlinkAlerted, undefined, 'ohne Alarm von hier meldet der Runner eine spätere Trennung selbst');
   assert.ok((await admin.one<{ k: string }>('SELECT decline_key AS k FROM agent.hitl_pending'))!.k, 'Wiederhol-Sperre gesetzt');
   await admin.many('DELETE FROM agent.hitl_pending');
 
@@ -154,6 +157,7 @@ test('Abbrechen, Anpassen mit Notiz, Ablauf: nichts gespeichert, der passende Sa
   await expire();
   assert.equal(await s.parking.sweep(), 1);
   assert.match(message(s), /expired: nobody tapped/);
+  assert.equal(s.continued.at(-1)!.unlinkAlerted, undefined);
   assert.equal(calls('editMessageText').length, 2, 'eine abgelaufene Karte bleibt, wie sie ist');
   await s.tap(OWNER, `hitl:${p.token}:a`);
   assert.equal(await count(), n);
@@ -297,6 +301,7 @@ test('Karte kam trotz Fehlermeldung an und wurde getippt: das Ja gilt, geschrieb
   let st = await s.start(OWNER, 'owner_info');
   const o = await s.parking.parkAndSend(st.frames, st.sender);
   assert.ok(!o.parked && Number((o.result as JsonObject).tx_id) > 0, JSON.stringify(o));
+  assert.equal(o.unlinkAlerted, undefined);
   assert.equal(await count(), n + 1);
   // Hat der Weckruf die Kette schon weitergeführt, macht dieser Aufruf nichts mehr.
   await admin.many('DELETE FROM agent.runs'); await admin.many('DELETE FROM agent.hitl_cards'); await admin.many('DELETE FROM agent.hitl_pending');
@@ -595,6 +600,23 @@ test('Konto nach dem Ja getrennt: weder der offene Tipp noch das Ja des Owners s
   }
 });
 
+test('Karte kam trotz Fehlermeldung an, getippt, dann das Konto getrennt: nichts gespeichert, und der Runner erfährt vom Alarm', async () => {
+  const n = await count();
+  const s: Setup = setup({ tg: (real) => ({ sendText: async (chat, body, opts) => {
+    await real.sendText(chat, body, opts);
+    await admin.fn('agent.fn_tap_hitl_card', { data: `hitl:${card(PARTNER).token}:a`, chat_id: String(PARTNER), chat_type: 'private' });
+    await admin.fn('agent.fn_unlink_member_identity', { person_id: 'kern_lena' });
+    throw new KernError('telegram', 'tg_unreachable');
+  } }) });
+  const st = await s.start(PARTNER, 'self');
+  try {
+    const o = await s.parking.parkAndSend(st.frames, st.sender);
+    assert.ok(!o.parked, JSON.stringify(o));
+    assert.deepEqual([(o.result as JsonObject).outcome, o.unlinkAlerted], ['expired', true]);
+  } finally { await household(admin); }
+  assert.deepEqual([await count(), s.alerts], [n, ['finance:self sender_unlinked']]);
+});
+
 // Die Karte verliert ihre Knöpfe, behauptet aber nicht, es sei gebucht.
 async function notBooked(chat: number): Promise<void> {
   const { messageId } = card(chat);
@@ -603,17 +625,17 @@ async function notBooked(chat: number): Promise<void> {
   assert.equal(edit.body.reply_markup, undefined);
 }
 
-test('Konto des Owners nach seinem Ja getrennt: weder seine eigene Karte noch die Mitfreigabe schreibt', async () => {
+test('Konto des Owners nach seinem Ja getrennt: weder seine eigene Karte noch die Mitfreigabe noch die Karte zu einem fremden Chat schreibt', async () => {
   const n = await count();
-  for (const [chat, tier, outcome] of [[OWNER, 'owner_info', 'expired'], [PARTNER, 'owner_approval', 'owner_expired']] as const) {
+  for (const [chat, tier, outcome] of [[OWNER, 'owner_info', 'expired'], [PARTNER, 'owner_approval', 'owner_expired'], [STRANGER, 'owner_approval', 'expired'], ['test_kern_1', 'owner_approval', 'expired']] as const) {
     const s = setup();
     let { token } = await park(s, chat, tier);
     if (chat === PARTNER) { await s.tap(PARTNER, `hitl:${token}:a`); token = card(OWNER).token; }
     await admin.fn('agent.fn_tap_hitl_card', { data: `hitl:${token}:a`, chat_id: String(OWNER), chat_type: 'private' });
     await unlinked(async () => { await s.parking.wake({ token }); }, 'kern_erika');
-    assert.equal(await count(), n, tier);
+    assert.equal(await count(), n, `${chat} ${tier}`);
     assert.equal((s.continued[0]!.value as JsonObject).outcome, outcome);
-    assert.deepEqual(s.alerts, [`finance:${tier} sender_unlinked`]);
+    assert.deepEqual([s.alerts, s.continued[0]!.unlinkAlerted], [[`finance:${tier} sender_unlinked`], true], `${chat}: der Runner meldet es nicht noch einmal`);
     await notBooked(OWNER);
     await admin.many('DELETE FROM agent.hitl_pending');
   }
@@ -654,4 +676,71 @@ test('Fristen: Karte 10 Minuten, die Sperre im Chat hält länger, nach dem Tipp
   await s.tap(OWNER, `hitl:${p.token}:d`);
   const left = (await admin.one<{ s: number }>('SELECT extract(epoch FROM expires_at - now())::int AS s FROM agent.hitl_pending'))!.s;
   assert.ok(left > 60 && left <= 120, String(left));
+});
+
+// Was der Kern über einen Lauf speichert, ohne die fertige Karte: Dort stehen die Karten-Werte mit Absicht.
+const stored = async (): Promise<string> => JSON.stringify([await admin.many("SELECT to_jsonb(r) - 'pending' || jsonb_build_object('pending', r.pending - 'summary') AS r FROM agent.runs r"), await admin.many('SELECT to_jsonb(s) AS s FROM agent.run_steps s')]);
+
+test('Karten-Werte: in der Datenbank nur in der fertigen Karte, beim Nutzer sichtbar', async () => {
+  const hint = 'Nur-Karte-Wert 4711';
+  const tool = defineWriteTool({ description: 'x', action: 'the booking', fields: bookTool.fields, write: bookTool.write,
+    params: (i) => withCard({ account_id: account, amount: i.amount, direction: 'inflow' }, { hint }), result: () => ({}),
+    card: (p: JsonObject, _preview, extra) => ({ title: 'finance.hitl.book_transaction', card_kind: 'book', lines: [{ label: 'core.label.name', kind: 'text', value: extra.hint }, { label: 'finance.label.amount', kind: 'money', value: p.amount, currency: 'EUR' }] }) });
+  const s = setup({ tool });
+  const n = await count();
+  const p = await park(s, OWNER, 'owner_info');
+  assert.ok(card(OWNER).text.includes(hint));
+  const row = await admin.one<{ params: JsonObject; summary: Json }>("SELECT pending->'params' AS params, pending->'summary' AS summary FROM agent.runs WHERE pending->>'kind' = 'write'");
+  assert.ok(JSON.stringify(row!.summary).includes(hint));
+  assert.equal(row!.params.amount, '12.50');
+  assert.equal((await stored()).includes(hint), false);
+  await s.tap(OWNER, `hitl:${p.token}:a`);
+  assert.equal(await count(), n + 1);
+  assert.deepEqual([(await stored()).includes(hint), JSON.stringify(s.rows).includes(hint)], [false, false]);
+});
+
+const CONTENT = 'Inhalt der Mappe 0815';
+const exportTool = defineSendTool({ description: 'x', action: 'the export', fields: bookTool.fields, params: (i) => ({ scope: i.amount }),
+  card: (p: JsonObject) => ({ title: 'finance.hitl.book_transaction', card_kind: 'create', lines: [{ label: 'core.label.name', kind: 'text', value: p.scope }] }),
+  async send(_p, ctx) { await ctx.tg.sendDocument(ctx.chatId, { name: 'mappe.md', mime: 'text/markdown', bytes: Buffer.from(CONTENT) }); return { sent: true }; } });
+const reset = async () => { await admin.many('DELETE FROM agent.runs'); await admin.many('DELETE FROM agent.hitl_cards'); await admin.many('DELETE FROM agent.hitl_pending'); };
+
+test('Senden nach dem Ja: erst dann geht die Datei an den Fragenden; ihr Inhalt steht weder im Lauf noch in den Schritten', async () => {
+  const files: string[][] = [];
+  const s = setup({ tool: exportTool, tg: () => ({ sendDocument: async (chat, f) => { files.push([chat, f.name, f.bytes.toString()]); return 1; } }) });
+  for (const [chat, choice, want] of [[PARTNER, 'd', 0], [PARTNER, 'a', 1], [OWNER, 'a', 1]] as const) {
+    files.length = 0;
+    const p = await park(s, chat, 'self');
+    assert.equal((await admin.one<{ k: string }>("SELECT pending->>'kind' AS k FROM agent.runs WHERE depth = 1"))!.k, 'write', 'die Prüfregel der Datenbank kennt nur diese Art');
+    assert.equal(files.length, 0);
+    await s.tap(chat, `hitl:${p.token}:${choice}`);
+    assert.deepEqual(files, want ? [[String(chat), 'mappe.md', CONTENT]] : []);
+    if (want) assert.deepEqual(s.continued.at(-1)!.value, { ok: true, sent: true });
+    await s.tap(chat, `hitl:${p.token}:a`);
+    assert.equal(files.length, want, 'ein zweiter Tipp sendet nicht noch einmal');
+    assert.deepEqual([(await stored()).includes(CONTENT), JSON.stringify(s.rows).includes(CONTENT)], [false, false]);
+    await reset();
+  }
+  assert.deepEqual(s.alerts, []);
+});
+
+test('Senden scheitert nach dem Ja oder bricht ab: ein Alarm, der nächste Dienst sendet nicht noch einmal', async () => {
+  let tries = 0;
+  const s = setup({ tool: exportTool, tg: () => ({ sendDocument: async () => { tries++; throw new KernError('telegram', 'tg_502'); } }) });
+  const p = await park(s, OWNER, 'self');
+  await s.tap(OWNER, `hitl:${p.token}:a`);
+  assert.deepEqual([s.continued[0]!.value, s.continued[0]!.isError, s.alerts, tries], [{ ok: false, error: 'send_failed' }, undefined, ['finance:self tg_502'], 1]);
+  await s.parking.sweep();
+  assert.equal(tries, 1);
+  await reset();
+
+  const stuck = setup({ tool: exportTool, tg: () => ({ sendDocument: () => { tries++; return new Promise(() => {}); } }) });
+  const q = await park(stuck, OWNER, 'self');
+  void stuck.tap(OWNER, `hitl:${q.token}:a`);
+  await until(() => tries === 2, 'Senden begonnen');
+  await admin.fn('agent.fn_run_recover', {});
+  const next = setup({ tool: exportTool, tg: () => ({ sendDocument: async () => { tries++; return 1; } }) });
+  assert.equal(await next.parking.sweep(), 0);
+  await next.parking.wake({ token: q.token });
+  assert.deepEqual([await states(), next.continued.length, tries], [['failed', 'failed'], 0, 2]);
 });

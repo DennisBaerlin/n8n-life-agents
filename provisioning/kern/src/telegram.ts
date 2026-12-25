@@ -1,6 +1,6 @@
-// Ausgang zu Telegram: die einzige Stelle, die die Bot-API ruft. Vorbilder New-TelegramRelayChain (Teilen), New-TelegramPhotoSendChain
-// (zweiter Foto-Versuch) und das Relay des Gateways (protect_content). Der Bot-Schlüssel steckt in jeder Adresse: Weder Adresse noch
-// Fehlertext verlassen diese Datei.
+// Ausgang zu Telegram: die einzige Stelle, die die Bot-API ruft; nur Dateien holt telegram_file.ts. Vorbilder New-TelegramRelayChain
+// (Teilen), New-TelegramPhotoSendChain (zweiter Foto-Versuch) und das Relay des Gateways (protect_content). Der Bot-Schlüssel steckt in
+// jeder Adresse: Weder Adresse noch Fehlertext verlassen diese Datei.
 import { setTimeout as sleep } from 'node:timers/promises';
 import { KernError } from './types.ts';
 import type { InlineButton, JsonObject, Log, SendOptions, TelegramOut } from './types.ts';
@@ -45,7 +45,7 @@ export function splitText(text: string): string[] {
 }
 
 type Payload = () => { body: string | FormData; headers?: Record<string, string> };
-const json = (fields: JsonObject): Payload => () => ({ body: JSON.stringify(fields), headers: { 'content-type': 'application/json' } });
+export const json = (fields: JsonObject): Payload => () => ({ body: JSON.stringify(fields), headers: { 'content-type': 'application/json' } });
 // Je Versuch neu gebaut: Ein FormData-Körper ist nach dem Senden verbraucht.
 const multipart = (fields: JsonObject, file: { field: string; name: string; mime: string; bytes: Buffer }): Payload => () => {
   const body = new FormData();
@@ -60,9 +60,22 @@ const keyboard = (rows: InlineButton[][] | undefined): JsonObject | undefined =>
 
 interface Answer { ok?: boolean; result?: unknown; error_code?: number; parameters?: { retry_after?: number } }
 
+export async function callBot(cfg: { baseUrl: string; token: string }, method: string, payload: Payload, timeoutMs: number): Promise<unknown> {
+  let status: number;
+  let answer: Answer;
+  try {
+    const r = await fetch(`${cfg.baseUrl.replace(/\/+$/, '')}/bot${cfg.token}/${method}`, { method: 'POST', ...payload(), signal: AbortSignal.timeout(timeoutMs) });
+    status = r.status;
+    answer = await r.json().catch(() => ({})) as Answer;
+  } catch { throw new KernError('telegram', 'tg_unreachable'); }
+  if (status === 200 && answer?.ok === true) return answer.result;
+  const code = status === 200 ? Number(answer?.error_code) || 500 : status;
+  const after = Number(answer?.parameters?.retry_after);
+  throw new KernError('telegram', `tg_${code}`, { status: code, ...(code === 429 && after > 0 ? { retryAfterS: after } : {}) });
+}
+
 // wait: nur Tests.
 export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { log: Log; wait?: (ms: number) => Promise<unknown> }): TelegramOut {
-  const base = `${cfg.baseUrl.replace(/\/+$/, '')}/bot${cfg.token}`;
   const wait = deps.wait ?? ((ms: number) => sleep(ms));
   const nextFree = new Map<string, number>();
 
@@ -74,27 +87,13 @@ export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { lo
     if (slot > now) await wait(slot - now);
   }
 
-  async function once(method: string, payload: Payload, timeoutMs: number): Promise<unknown> {
-    let status: number;
-    let answer: Answer;
-    try {
-      const r = await fetch(`${base}/${method}`, { method: 'POST', ...payload(), signal: AbortSignal.timeout(timeoutMs) });
-      status = r.status;
-      answer = await r.json().catch(() => ({})) as Answer;
-    } catch { throw new KernError('telegram', 'tg_unreachable'); }
-    if (status === 200 && answer?.ok === true) return answer.result;
-    const code = status === 200 ? Number(answer?.error_code) || 500 : status;
-    const after = Number(answer?.parameters?.retry_after);
-    throw new KernError('telegram', `tg_${code}`, { status: code, ...(code === 429 && after > 0 ? { retryAfterS: after } : {}) });
-  }
-
   // Kein zweiter Versuch nach einem sicheren Nein (4xx). Ein 5xx oder ein Abriss kann doch zugestellt sein: Eine doppelte Nachricht ist
   // harmloser als eine verlorene.
   async function send(method: string, chatId: string, payload: Payload, o: { attempts: number; pauseMs: number }): Promise<number> {
     for (let attempt = 1; ; attempt++) {
       await pace(chatId);
       try {
-        const id = (await once(method, payload, TIMEOUT_MS) as { message_id?: number } | null)?.message_id;
+        const id = (await callBot(cfg, method, payload, TIMEOUT_MS) as { message_id?: number } | null)?.message_id;
         return typeof id === 'number' ? id : 0;
       } catch (err) {
         const e = err as KernError;
@@ -109,12 +108,12 @@ export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { lo
       }
     }
   }
-  const TEXT = { attempts: 3, pauseMs: 2_000 };
-  const PHOTO = { attempts: 2, pauseMs: 1_500 };
+  const TEXT = (o: SendOptions) => ({ attempts: o.once ? 1 : 3, pauseMs: 2_000 });
+  const PHOTO = (o: SendOptions) => ({ attempts: o.once ? 1 : 2, pauseMs: 1_500 });
 
   // Nur Anzeige: ein Versuch, ein Fehler steht im Protokoll und hält nichts auf.
   async function show(method: string, fields: JsonObject): Promise<void> {
-    try { await once(method, json(fields), EDIT_TIMEOUT_MS); }
+    try { await callBot(cfg, method, json(fields), EDIT_TIMEOUT_MS); }
     catch (err) { deps.log('telegram_error', { method, code: (err as KernError).code, attempts: 1 }); }
   }
 
@@ -131,13 +130,13 @@ export function makeTelegram(cfg: { baseUrl: string; token: string }, deps: { lo
       const ids: number[] = [];
       for (const [i, chunk] of chunks.entries()) {
         const last = i === chunks.length - 1;
-        ids.push(await send('sendMessage', chatId, json({ chat_id: chatId, text: chunk, ...common({ ...opts, html: whole }), reply_markup: last ? keyboard(opts.buttons) : undefined }), TEXT));
+        ids.push(await send('sendMessage', chatId, json({ chat_id: chatId, text: chunk, ...common({ ...opts, html: whole }), reply_markup: last ? keyboard(opts.buttons) : undefined }), TEXT(opts)));
       }
       return ids;
     },
     // Bild-Karten lassen sich nicht weiterleiten (docs/reference/ui.md *Bild-Karten*); ein Dokument soll es können.
-    sendPhoto: (chatId, png, opts = {}) => send('sendPhoto', chatId, multipart({ ...file(chatId, opts), protect_content: true }, { field: 'photo', name: 'card.png', mime: 'image/png', bytes: png }), PHOTO),
-    sendDocument: (chatId, doc, opts = {}) => send('sendDocument', chatId, multipart(file(chatId, opts), { field: 'document', name: doc.name, mime: doc.mime, bytes: doc.bytes }), PHOTO),
+    sendPhoto: (chatId, png, opts = {}) => send('sendPhoto', chatId, multipart({ ...file(chatId, opts), protect_content: true }, { field: 'photo', name: 'card.png', mime: 'image/png', bytes: png }), PHOTO(opts)),
+    sendDocument: (chatId, doc, opts = {}) => send('sendDocument', chatId, multipart(file(chatId, opts), { field: 'document', name: doc.name, mime: doc.mime, bytes: doc.bytes }), PHOTO(opts)),
     sendSticker: (chatId, webp) => send('sendSticker', chatId, multipart({ chat_id: chatId }, { field: 'sticker', name: 'sticker.webp', mime: 'image/webp', bytes: webp }), { attempts: 1, pauseMs: 0 }),
     react: (chatId, messageId, emoji) => show('setMessageReaction', { chat_id: chatId, message_id: messageId, reaction: [{ type: 'emoji', emoji }] }),
     // Ohne reply_markup nimmt Telegram die Knöpfe weg.

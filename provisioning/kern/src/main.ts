@@ -2,6 +2,7 @@
 import pg from 'pg';
 import { contextFor, makeRunner } from './agent.ts';
 import type { Runner } from './agent.ts';
+import { textAccess } from './card_text.ts';
 import { loadConfig } from './config.ts';
 import type { KernConfig } from './config.ts';
 import { makeDb } from './db.ts';
@@ -14,10 +15,12 @@ import { codeOf, makeLog } from './log.ts';
 import { makeModel } from './model.ts';
 import { makeParking } from './park.ts';
 import { isEnabled, makeScheduler } from './scheduler.ts';
+import { secretsFor } from './secrets.ts';
 import { makeServer } from './server.ts';
 import { makeServices } from './services.ts';
 import { handleTap } from './tap.ts';
 import { makeTelegram } from './telegram.ts';
+import { makeTelegramFiles } from './telegram_file.ts';
 import { KernError } from './types.ts';
 import type { CronContext, Db, DefinitionProblem, HttpClient, LoadedCron, Log, Queryable, Registry, ToolKey } from './types.ts';
 import { makeToolRunner } from './write_tool.ts';
@@ -101,8 +104,9 @@ async function brokenTools(registry: Registry, db: Db): Promise<Map<ToolKey, str
   for (const tool of registry.tools.values()) {
     if (tool.def.kind === 'read') continue;
     // Die Texte jeder Karte liest park.ts unter core_ro.
-    if (tool.def.kind === 'write' && !db.hasRole('core_ro')) { broken.set(tool.key, 'card_role_login_missing'); continue; }
-    if (tool.def.write.role === 'host') continue;
+    if (tool.def.kind !== 'action' && !db.hasRole('core_ro')) { broken.set(tool.key, 'card_role_login_missing'); continue; }
+    // Den Abschluss eines gesendeten Inhalts schreibt der Haupt-Zugang.
+    if (tool.def.kind === 'send' || tool.def.write.role === 'host') continue;
     const { role } = tool.def.write;
     if (!byRole.has(role)) {
       let problem: string | null = null;
@@ -118,6 +122,11 @@ async function brokenTools(registry: Registry, db: Db): Promise<Map<ToolKey, str
     if (problem) broken.set(tool.key, problem);
   }
   return broken;
+}
+
+// Ohne eigene Anmeldung scheitert ein solches Lese-Werkzeug bei jedem Aufruf. Es bleibt trotzdem da: Sein Agent kann auch ohne.
+function readsWithoutLogin(registry: Registry, db: Db): DefinitionProblem[] {
+  return [...registry.tools.values()].flatMap(({ key, def }) => (def.kind === 'read' && def.role && !db.hasRole(def.role) ? [{ where: key, problem: 'role_login_missing' }] : []));
 }
 
 // Ein Tippfehler in KERN_AGENTS oder KERN_CRONS schaltete sonst still nichts ein.
@@ -149,7 +158,9 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
       return p;
     };
 
-    const tg = cut.all(makeTelegram({ baseUrl: config.tgUrl, token: config.tgToken }, { log }));
+    const bot = { baseUrl: config.tgUrl, token: config.tgToken };
+    const tg = cut.all(makeTelegram(bot, { log }));
+    const files = cut.all(makeTelegramFiles(bot, { log }));
     const notify = makeErrorNotifier({ db, tg, log, ownerChatId: config.ownerChatId, timeZone: config.timeZone });
     const alert: Alert = async (where, err, runId) => { if (!dead) await track(notify(where, err, runId)); };
     const http = overrides.http ?? makeHttp({ allow: [config.cardUrl] }, { log });
@@ -159,29 +170,32 @@ export async function assemble(config: KernConfig, overrides: { db?: Db; http?: 
 
     let registry = await loadRegistry({ packagesDir: config.packagesDir, log });
     registry = withoutTools(registry, await brokenTools(registry, db), log);
-    const unknown = unknownNames(config, registry);
-    for (const { where, problem } of unknown) log('definition_problem', { where, problem });
-    registry = { ...registry, problems: [...registry.problems, ...unknown] };
+    const hints = [...readsWithoutLogin(registry, db), ...unknownNames(config, registry)];
+    for (const { where, problem } of hints) log('definition_problem', { where, problem });
+    registry = { ...registry, problems: [...registry.problems, ...hints] };
 
     let port = config.port;
     const services = makeServices({ registry, db, log });
-    const tools = makeToolRunner({ registry, db, log, alert });
+    const secrets = secretsFor(registry, config.packageSecret);
+    const tools = makeToolRunner({ registry, db, log, alert, secrets });
+    const reach = { registry, db, model, http, files, secrets, tg, log };
     const parking = makeParking({
       db, log, tg, http, ownerChatId: config.ownerChatId, painterUrl: config.cardUrl, tools, alert,
       wakeUrl: (runId) => `http://127.0.0.1:${port}/hitl/wake?run=${runId}`,
       runner: () => runner,
-      context: (frame, sender) => contextFor({ registry, db, model, http, tg, log }, frame, sender, new AbortController().signal),
+      context: (frame, sender) => contextFor(reach, frame, sender, new AbortController().signal),
     });
-    const runner = makeRunner({ registry, db, model, http, services, tg, log, alert, specialists: await specialistNames(config.packagesDir), runTool: tools.runTool, parkAndSend: parking.parkAndSend, settleLater: parking.settleLater });
+    const runner = makeRunner({ ...reach, services, alert, specialists: await specialistNames(config.packagesDir), runTool: tools.runTool, parkAndSend: parking.parkAndSend, settleLater: parking.settleLater });
 
     function cronContext(cron: LoadedCron, runId: string, dueAt: Date, signal: AbortSignal): CronContext {
       let writes = 0;
       return {
-        runId, key: cron.key, package: cron.package, dueAt, db: { as: (role) => db.as(role) }, http, model, tg, log, signal,
+        runId, key: cron.key, package: cron.package, dueAt, ownerChatId: config.ownerChatId, db: { as: (role) => db.as(role) }, http, model, tg, log, signal,
+        secret: secrets(cron.package), ...textAccess(db.as('host')),
         async write(call, params) {
           if (call.role !== 'host' && call.role !== `${cron.package}_rw`) throw new KernError('definition', 'write_role_of_other_package');
           try {
-            return await tools.write({ runId, ref: `w${++writes}`, name: cron.key, call, params });
+            return await tools.write({ runId, ref: `w${++writes}`, name: cron.key, call, params, quiet: true });
           } catch (err) {
             if (err instanceof KernError && err.code === 'write_unknown') parking.settleLater(runId);
             throw err;

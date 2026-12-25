@@ -1,9 +1,10 @@
 // Werkzeuge gegen eine echte Datenbank: Probelauf, Wiederhol-Sperre, Stufen, Schreibvorgang mit Protokoll und jede Störung dabei.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { secretsFor } from '../src/secrets.ts';
 import { makeToolRunner } from '../src/write_tool.ts';
-import { defineActionTool, defineReadTool, defineWriteTool, KernError } from '../src/types.ts';
-import type { AfterContext, ApprovalTier, CancelRules, Db, Json, JsonObject, LoadedTool, PendingWrite, Queryable, Registry, Sender, ToolDef } from '../src/types.ts';
+import { defineActionTool, defineReadTool, defineSendTool, defineWriteTool, KernError, withCard } from '../src/types.ts';
+import type { AfterContext, ApprovalTier, CallContext, CancelRules, CardSummary, Db, Json, JsonObject, LoadedTool, PendingWrite, Queryable, Registry, Sender, TelegramOut, ToolDef } from '../src/types.ts';
 import { collectLog, freshDb, household, OWNER, PARTNER, STRANGER } from './helpers.ts';
 
 let db: Db;
@@ -36,24 +37,28 @@ const book = (over: { cancel?: Rules; result?(r: JsonObject): JsonObject; after?
   result: over.result ?? ((r) => ({ tx_id: r.tx_id })), cancel: over.cancel, after: over.after,
 });
 const load = (def: ToolDef, tier: ApprovalTier | null = 'owner_approval', name = 'book'): LoadedTool => ({ key: `finance:${name}`, package: 'finance', name, workflow: 'x', def, tier });
-const registry = (...tools: LoadedTool[]): Registry => ({ agents: new Map(), crons: new Map(), problems: [], tools: new Map(tools.map((t) => [t.key, t])) });
+const registry = (...tools: LoadedTool[]): Registry => ({ agents: new Map(), crons: new Map(), problems: [], tools: new Map(tools.map((t) => [t.key, t])),
+  secrets: new Map([['finance', new Set(['BANK_TOKEN', 'BANK_EMPTY'])], ['demo', new Set(['DEMO_KEY'])]]) });
 
+const SECRETS: Record<string, string> = { BANK_TOKEN: 'test-fake-bank-token', BANK_EMPTY: '', DEMO_KEY: 'test-fake-demo-key' };
 const alerts: { where: string; code: string }[] = [];
 function runner(tool: LoadedTool, useDb: Db = db) {
   const { log, rows } = collectLog();
   alerts.length = 0;
-  return { rows, ...makeToolRunner({ registry: registry(tool), db: useDb, log, settlePausesMs: [5, 5, 5],
+  const reg = registry(tool);
+  return { rows, ...makeToolRunner({ registry: reg, db: useDb, log, settlePausesMs: [5, 5, 5], secrets: secretsFor(reg, (name) => SECRETS[name]),
     alert: async (where, err) => { alerts.push({ where, code: err instanceof KernError ? err.code : 'fremd' }); throw new Error('auch ein kaputter Alarm hält nichts auf'); } }) };
 }
-async function context(chat: number | string): Promise<AfterContext> {
+async function context(chat: number | string, tg: Partial<TelegramOut> = {}): Promise<CallContext> {
   const r = await admin.fn<{ run_id: string; sender: Sender }>('agent.fn_run_start', { kind: 'agent', name: 'demo', chat_id: String(chat), task: 'Frage' });
   return { runId: r.run_id, agent: 'demo', package: 'finance', chatId: String(chat), sender: r.sender, task: 'Frage', depth: 0, db, signal: new AbortController().signal,
-    http: null as never, model: null as never, log: () => {}, tg: null as never };
+    http: null as never, model: null as never, log: () => {}, tg: tg as TelegramOut, household: true, files: null as never, texts: null as never, renderer: null as never,
+    secret: () => { throw new Error('Zugang des Agenten-Pakets'); } };
 }
 const count = async (): Promise<number> => Number((await admin.one<{ n: string }>('SELECT count(*) AS n FROM finance.transactions'))!.n);
 const steps = (runId: string) => admin.many<{ kind: string; ref: string; ok: boolean | null; code: string | null; name: string; content: Json }>(
   'SELECT kind, ref, ok, code, name, content FROM agent.run_steps WHERE run_id = $1 ORDER BY seq', [runId]);
-async function parked(r: ReturnType<typeof runner>, tool: LoadedTool, ctx: AfterContext, id = 'toolu_1'): Promise<PendingWrite> {
+async function parked(r: ReturnType<typeof runner>, tool: LoadedTool, ctx: CallContext, id = 'toolu_1'): Promise<PendingWrite> {
   const o = await r.runTool(tool, { amount: '12.50' }, ctx, id);
   assert.equal(o.kind, 'park', JSON.stringify(o));
   return (o as { request: PendingWrite }).request;
@@ -220,6 +225,15 @@ test('Datenbank bleibt weg: write_unknown, drei Versuche, keine Aussage', async 
   assert.deepEqual(alerts, [], 'den Alarm gibt, wer den Lauf beendet');
 });
 
+test('Ohne Karte bleibt die Datenbank weg: write_unknown, und auch hier kein eigener Alarm', async () => {
+  const action = load(defineActionTool({ description: 'x', noCard: 'Test', fields: { amount: { type: 'string', required: true, description: 'x' } }, write: { fn: 'finance.fn_book_transaction', role: 'finance_rw' },
+    params: (i): JsonObject => ({ account_id: account, amount: i.amount, direction: 'inflow' }), result: () => ({}) }), null, 'note');
+  const n = await count();
+  const gone: Db = { ...db, tx: async () => { throw new KernError('db', 'db_unreachable'); } };
+  await assert.rejects(runner(action, gone).runTool(action, { amount: '1' }, await context(OWNER), 'toolu_1'), { kind: 'run', code: 'write_unknown' });
+  assert.deepEqual([alerts, await count()], [[], n], 'den Alarm gibt, wer den Lauf beendet');
+});
+
 test('nach dem Speichern: Fehler in result und after ändern den Erfolg nicht', async () => {
   const seen: Json[] = [];
   const tool = load(book({ result: () => { throw new Error('kaputt'); }, after: async (p, r) => { seen.push([p.amount ?? null, r.ok ?? null]); throw new Error('auch'); } }));
@@ -274,4 +288,237 @@ test('Lesen und Schreiben ohne Karte', async () => {
   const web = load(defineReadTool({ description: 'x', fields: {}, run: async () => { throw new KernError('http', 'http_timeout'); } }), null, 'web');
   await assert.rejects(runner(web).runTool(web, {}, ctx, 'toolu_4'), { code: 'http_timeout' });
   assert.deepEqual(alerts, [], 'eine fremde Seite ist kein Fall für den Owner');
+});
+
+// ---- Karten-Werte, Ergebnis, Ablehnung ------------------------------------------------------------------------------
+const HINT = 'Nur-Karte-Wert 4711';
+const inLog = (r: { rows: unknown }, needle: string): boolean => JSON.stringify(r.rows).includes(needle);
+const amountField = { amount: { type: 'string', required: true, description: 'x' } } as const;
+const base = { description: 'Book', action: 'the booking', fields: amountField, write: { fn: 'finance.fn_book_transaction', role: 'finance_rw' } } as const;
+const values = (amount: string): JsonObject => ({ account_id: account, amount, direction: 'inflow', description: 'Kern-Test' });
+const plainCard = (p: JsonObject): CardSummary => ({ title: 'finance.hitl.book_transaction', card_kind: 'book', lines: [{ label: 'finance.label.amount', kind: 'money', value: p.amount, currency: 'EUR' }] });
+
+test('Karten-Werte: nur auf der Karte, nie in Schreib-Werten, Schritten oder Protokoll; effective ändert nur die Schreib-Werte', async () => {
+  const seen: Json[] = [];
+  const tool = load(defineWriteTool({ ...base,
+    params: (i) => withCard(values(i.amount), { hint: HINT, transaction_date: 'alt' }),
+    card: (p: JsonObject, _preview, extra) => { seen.push({ ...extra }); return { title: 'finance.hitl.book_transaction', card_kind: 'book', lines: [{ kind: 'raw', value: extra.hint }, { label: 'core.label.date', kind: 'date', value: p.transaction_date }] }; },
+    result: (r) => ({ tx_id: r.tx_id }) }));
+  const r = runner(tool);
+  const ctx = await context(OWNER);
+  const p = await parked(r, tool, ctx);
+  assert.deepEqual(seen, [{ hint: HINT, transaction_date: 'alt' }]);
+  assert.equal(p.summary.lines[0]!.value, HINT);
+  const today = (await admin.one<{ d: string }>('SELECT core.fn_today()::text AS d'))!.d;
+  assert.deepEqual([p.params.transaction_date, p.summary.lines[1]!.value], [today, today]);
+  assert.deepEqual([Object.keys(p.params).includes('card'), Object.keys(p.params).includes('kind'), JSON.stringify([p.params, p.input]).includes(HINT)], [false, false, false]);
+  const n = await count();
+  assert.equal((await r.commit(p, ctx) as JsonObject).ok, true);
+  assert.equal(await count(), n + 1);
+  assert.equal(JSON.stringify(await steps(ctx.runId)).includes(HINT), false);
+  assert.equal(inLog(r, HINT), false);
+});
+
+test('Ablehnung in params behält Code und Vorschläge', async () => {
+  const no = { ok: false as const, error: 'Several entries match.', code: 'ambiguous', candidates: [{ id: 1, name: 'Tagesgeld' }], hint: 'Ask which one.' };
+  const tool = load(defineWriteTool({ ...base, params: (): JsonObject | typeof no => no, card: plainCard, result: () => ({}) }));
+  const ctx = await context(OWNER);
+  assert.deepEqual(await runner(tool).runTool(tool, { amount: '1' }, ctx, 'toolu_1'), { kind: 'result', value: no });
+  assert.deepEqual(await steps(ctx.runId), []);
+});
+
+test('rejected formt nur die Absage der fn, nie einen technischen Fehler', async () => {
+  const got: JsonObject[] = [];
+  const make = (rejected: (r: JsonObject) => JsonObject) => load(defineWriteTool({ ...base, params: (i) => values(i.amount), card: plainCard, result: () => ({}), rejected }));
+  const tool = make((r) => { got.push(r); return { ok: true, error: 'Not booked', code: 'amount' }; });
+  const r = runner(tool);
+  const ctx = await context(OWNER);
+  const p = await parked(r, tool, ctx);
+  assert.deepEqual(await r.commit({ ...p, params: { ...p.params, amount: '-1' } }, ctx), { ok: false, error: 'Not booked', code: 'amount' }, 'ok bleibt false');
+  assert.match(String(got[0]!.reason), /positive number/);
+  assert.deepEqual(alerts, []);
+  const p2 = await parked(r, tool, ctx, 'toolu_2');
+  assert.deepEqual(await r.commit({ ...p2, params: { ...p2.params, account_id: 'kein Konto' } }, ctx), { ok: false, error: 'write_failed' });
+  assert.equal(got.length, 1);
+  assert.equal(alerts.length, 1);
+
+  // Ein Fehler darin lässt die übliche Absage stehen.
+  const broken = make(() => { throw new Error('kaputt'); });
+  const b = runner(broken);
+  const p3 = await parked(b, broken, ctx, 'toolu_3');
+  const plain = await b.commit({ ...p3, params: { ...p3.params, amount: '-1' } }, ctx) as JsonObject;
+  assert.deepEqual([Object.keys(plain), plain.ok, alerts.length], [['ok', 'reason'], false, 1]);
+
+  const action = load(defineActionTool({ ...base, noCard: 'Test', params: (i) => values(i.amount), result: () => ({}), rejected: () => ({ error: 'Not noted', code: 'x1' }) }), null, 'note');
+  assert.deepEqual(await runner(action).runTool(action, { amount: '-1' }, await context(OWNER), 'toolu_4'), { kind: 'result', value: { ok: false, error: 'Not noted', code: 'x1' } });
+});
+
+test('result sieht die Schreib-Werte; after ergänzt nur und schreibt Folge-Daten mit eigenem Schritt', async () => {
+  const back: JsonObject[] = [];
+  const tool = load(defineWriteTool({ ...base, params: (i) => values(i.amount), card: plainCard, result: (r, p) => ({ tx_id: r.tx_id, amount: p.amount }),
+    async after(p, _r, ctx) {
+      back.push(await ctx.write({ fn: 'finance.fn_book_transaction', role: 'finance_rw' }, { ...p, amount: '1' }));
+      back.push(await ctx.write({ fn: 'finance.fn_book_transaction', role: 'finance_rw' }, { ...p, amount: '-1' }));
+      return { ok: false, amount: 'anders', price_status: 'fresh' };
+    } }));
+  const r = runner(tool);
+  const ctx = await context(OWNER);
+  const n = await count();
+  const value = await r.commit(await parked(r, tool, ctx), ctx) as JsonObject;
+  assert.deepEqual([value.ok, value.amount, value.price_status], [true, '12.50', 'fresh']);
+  assert.equal(await count(), n + 2);
+  assert.deepEqual(back.map((b) => b.ok !== false), [true, false], 'eine Absage der fn ist ein Rückgabewert');
+  assert.deepEqual((await steps(ctx.runId)).filter((s) => s.kind === 'write_finished').map((s) => [s.ref, s.ok, s.name]),
+    [['toolu_1', true, 'finance:book'], ['toolu_1:a1', true, 'finance:book'], ['toolu_1:a2', false, 'finance:book']]);
+  assert.deepEqual(alerts, []);
+});
+
+test('Fehler in after: Ergebnis bleibt, genau ein Alarm; fremde Rolle schreibt nichts', async () => {
+  const cases: [string, (ctx: AfterContext, p: JsonObject) => Promise<unknown>][] = [
+    ['write_failed', (ctx, p) => ctx.write({ fn: 'finance.fn_book_transaction', role: 'finance_rw' }, { ...p, account_id: 'kein Konto' })],
+    ['write_role_of_other_package', (ctx) => ctx.write({ fn: 'career.fn_record_job_match', role: 'career_rw' }, {})],
+    ['fremd', async () => { throw new Error('kaputt'); }],
+  ];
+  for (const [code, act] of cases) {
+    const tool = load(defineWriteTool({ ...base, params: (i) => values(i.amount), card: plainCard, result: () => ({ saved: 1 }), async after(p, _r, ctx) { await act(ctx, p); return { more: 1 }; } }));
+    const r = runner(tool);
+    const ctx = await context(OWNER);
+    const n = await count();
+    assert.deepEqual(await r.commit(await parked(r, tool, ctx), ctx), { ok: true, saved: 1 }, code);
+    assert.equal(await count(), n + 1);
+    assert.deepEqual(alerts, [{ where: 'finance:book', code }]);
+    assert.deepEqual((await steps(ctx.runId)).filter((s) => s.ref !== 'toolu_1').map((s) => [s.kind, s.ref]), code === 'write_failed' ? [['write_started', 'toolu_1:a1'], ['error', 'toolu_1:a1']] : []);
+  }
+});
+
+test('quiet: der technische Fehler wird geworfen, ohne Alarm; eine Absage der fn bleibt ein Wert', async () => {
+  const tool = load(book());
+  const call = { fn: 'finance.fn_book_transaction', role: 'finance_rw' } as const;
+  const r = runner(tool);
+  const { runId } = await context(OWNER);
+  await assert.rejects(r.write({ runId, ref: 'w1', name: 'finance.x', call, params: { ...values('1'), account_id: 'kein Konto' }, quiet: true }), { kind: 'run', code: 'write_failed' });
+  assert.equal((await r.write({ runId, ref: 'w2', name: 'finance.x', call, params: values('-1'), quiet: true })).ok, false);
+  await assert.rejects(r.write({ runId, ref: 'w2', name: 'finance.x', call, params: values('1'), quiet: true }), { kind: 'run', code: 'write_failed' }, 'schon der Beginn scheitert');
+  assert.deepEqual(alerts, []);
+  assert.deepEqual(await r.write({ runId, ref: 'w3', name: 'finance.x', call, params: { ...values('1'), account_id: 'kein Konto' } }), { ok: false, error: 'write_failed' });
+  assert.equal(alerts.length, 1);
+  const gone: Db = { ...db, async tx() { throw new KernError('db', 'db_unreachable'); } };
+  await assert.rejects(runner(tool, gone).write({ runId, ref: 'w4', name: 'finance.x', call, params: values('1'), quiet: true }), { code: 'write_unknown' });
+});
+
+// ---- Zugangsdaten ---------------------------------------------------------------------------------------------------
+test('Zugangsdaten: das Paket des Werkzeugs zählt, beim Lauf und nach dem Ja; der Wert steht nirgends im Protokoll', async () => {
+  const seen: (string | undefined)[] = [];
+  const use = (ctx: { secret(name: string): string | undefined }): void => { seen.push(ctx.secret('BANK_TOKEN'), ctx.secret('BANK_EMPTY')); };
+  // Der Agent gehört zu einem anderen Paket als das Werkzeug.
+  const agentOf = async (): Promise<CallContext> => ({ ...await context(OWNER), package: 'demo' });
+  const read = load(defineReadTool({ description: 'x', fields: {}, async run(_i, ctx) { use(ctx); return { package: ctx.package }; } }), null, 'read');
+  assert.deepEqual(await runner(read).runTool(read, {}, await agentOf(), 'toolu_1'), { kind: 'result', value: { package: 'demo' } });
+  const tool = load(defineWriteTool({ ...base, params: (i, ctx) => { use(ctx); return values(i.amount); }, card: plainCard, result: () => ({}), async after(_p, _r, ctx) { use(ctx); } }));
+  const r = runner(tool);
+  const ctx = await agentOf();
+  await r.commit(await parked(r, tool, ctx), ctx);
+  assert.deepEqual(seen, ['test-fake-bank-token', undefined, 'test-fake-bank-token', undefined, 'test-fake-bank-token', undefined]);
+  assert.deepEqual([inLog(r, 'test-fake'), JSON.stringify(await steps(ctx.runId)).includes('test-fake')], [false, false]);
+
+  const foreign = load(defineReadTool({ description: 'x', fields: {}, run: async (_i, c) => ({ key: c.secret('DEMO_KEY') }) }), null, 'read');
+  await assert.rejects(runner(foreign).runTool(foreign, {}, await agentOf(), 'toolu_1'), { kind: 'definition', code: 'secret_not_declared' });
+  assert.deepEqual(alerts, [{ where: 'finance:read', code: 'secret_not_declared' }]);
+});
+
+// ---- Senden nach dem Ja ---------------------------------------------------------------------------------------------
+const CONTENT = 'Inhalt der Mappe 0815';
+interface Sending { fail?: () => Promise<never>; receipt?: JsonObject; cancel?: CancelRules<typeof amountField, { scope: string }> }
+function sendTool(o: Sending = {}): LoadedTool {
+  const def = defineSendTool({ description: 'x', action: 'the export', fields: amountField,
+    params: (i) => (i.amount === 'nein' ? { ok: false as const, error: 'adults only', code: 'role' } : withCard({ scope: i.amount }, { hint: HINT })),
+    card: (p, extra) => ({ title: 'estate.hitl.x', card_kind: 'create', lines: [{ kind: 'raw', value: p.scope }, { kind: 'raw', value: extra.hint }, { label: 'core.label.name', kind: 'text', value: '', omit_empty: true }] }),
+    async send(_p, ctx) { await ctx.tg.sendText(ctx.chatId, CONTENT); if (o.fail) await o.fail(); return o.receipt ?? { sent: true }; },
+    cancel: o.cancel });
+  return load(def, 'self', 'send');
+}
+function chat() {
+  const sent: string[] = [];
+  return { sent, tg: { sendText: async (_c: string, t: string) => { sent.push(t); return [1]; } } };
+}
+
+test('Senden: Karte ohne Probelauf, nach dem Ja genau eine Nachricht; der Inhalt steht in keinem Schritt', async () => {
+  const tool = sendTool();
+  const out = chat();
+  const probes: string[] = [];
+  const spy: Db = { ...db, as: (role) => ({ ...db.as(role), one: async (sql, params) => { probes.push(sql); return db.as(role).one(sql, params); } }) };
+  const r = runner(tool, spy);
+  const ctx = await context(OWNER, out.tg);
+  assert.deepEqual(await r.runTool(tool, { amount: 'nein' }, ctx, 'toolu_0'), { kind: 'result', value: { ok: false, error: 'adults only', code: 'role' } });
+  const p = await parked(r, tool, ctx);
+  assert.deepEqual([p.kind, p.params, p.tier, p.stage, p.summary.lines.map((l) => l.value)], ['write', { scope: '12.50' }, 'self', 'owner', ['12.50', HINT]]);
+  assert.deepEqual([probes.filter((q) => q.includes('fn_dry_run')).length, out.sent.length], [0, 0]);
+  assert.deepEqual(await r.commit(p, ctx), { ok: true, sent: true });
+  assert.deepEqual(out.sent, [CONTENT]);
+  const s = await steps(ctx.runId);
+  assert.deepEqual(s.map((x) => [x.kind, x.ref, x.ok, x.name]), [['card', 'toolu_1', null, 'finance:send'], ['write_started', 'toolu_1', null, 'finance:send'], ['write_finished', 'toolu_1', true, 'finance:send']]);
+  assert.deepEqual(s[2]!.content, { ok: true, sent: true });
+  for (const needle of [CONTENT, HINT]) assert.deepEqual([JSON.stringify(s).includes(needle), inLog(r, needle)], [false, false]);
+  await assert.rejects(r.commit(p, ctx));
+  assert.equal(out.sent.length, 1, 'ein Ja, eine Nachricht');
+  assert.deepEqual(alerts, []);
+});
+
+test('Senden scheitert: ein Alarm, keine Wiederholung, auch nicht in einem neuen Dienst', async () => {
+  const tool = sendTool({ fail: async () => { throw new KernError('telegram', 'tg_502'); } });
+  const out = chat();
+  const r = runner(tool);
+  const ctx = await context(OWNER, out.tg);
+  const p = await parked(r, tool, ctx);
+  assert.deepEqual(await r.commit(p, ctx), { ok: false, error: 'send_failed' });
+  assert.deepEqual(alerts, [{ where: 'finance:send', code: 'tg_502' }]);
+  const last = (await steps(ctx.runId)).at(-1)!;
+  assert.deepEqual([last.kind, last.ok, last.content], ['write_finished', false, { ok: false, error: 'send_failed' }]);
+  assert.equal((await admin.fn<{ saved: string }>('agent.fn_run_saved', { run_id: ctx.runId })).saved, 'none');
+  await assert.rejects(runner(tool).commit(p, ctx));
+  assert.equal(out.sent.length, 1);
+});
+
+test('Absturz mitten im Senden: Der nächste Start beendet den Lauf und sendet nicht noch einmal', async () => {
+  const hanging = sendTool({ fail: () => new Promise<never>(() => {}) });
+  const out = chat();
+  const ctx = await context(OWNER, out.tg);
+  const p = await parked(runner(hanging), hanging, ctx);
+  void runner(hanging).commit(p, ctx);
+  while (!out.sent.length) await new Promise((resolve) => { setTimeout(resolve, 5); });
+  assert.equal((await admin.fn<{ failed: number }>('agent.fn_run_recover', { run_id: ctx.runId })).failed, 1);
+  await assert.rejects(runner(sendTool()).commit(p, ctx));
+  assert.equal(out.sent.length, 1);
+});
+
+test('Gesendet, aber der Vermerk geht verloren: Erfolg bleibt Erfolg, gesendet wird einmal', async () => {
+  // Wie oft der Vermerk scheitert, und ob er dabei doch ankam (nur die Bestätigung fehlt).
+  for (const [fails, arrives, marked, alarms] of [[1, false, 1, 0], [1, true, 1, 0], [9, false, 0, 1]] as const) {
+    let left: number = fails;
+    const flaky: Db = { ...db, as: (role) => ({ ...db.as(role), fn: async (name, params) => {
+      if (name !== 'core.fn_run_write_finished' || left-- <= 0) return db.as(role).fn(name, params);
+      if (arrives) await db.as(role).fn(name, params);
+      throw new KernError('db', 'db_unreachable');
+    } }) };
+    const tool = sendTool();
+    const out = chat();
+    const r = runner(tool, flaky);
+    const ctx = await context(OWNER, out.tg);
+    assert.deepEqual(await r.commit(await parked(r, tool, ctx), ctx), { ok: true, sent: true });
+    assert.deepEqual([out.sent.length, (await steps(ctx.runId)).filter((s) => s.kind === 'write_finished').length, alerts.length], [1, marked, alarms], `${fails} ${arrives}`);
+  }
+});
+
+test('Senden: eigene Absage ohne Alarm; nicht bestätigt räumt auf und sendet nichts', async () => {
+  const released: string[] = [];
+  const tool = sendTool({ receipt: { ok: false, error: 'nothing to send' }, cancel: { release: (o) => { released.push(o.outcome); return null; } } });
+  const out = chat();
+  const r = runner(tool);
+  const ctx = await context(OWNER, out.tg);
+  const p = await parked(r, tool, ctx);
+  const no = await r.cancelled(p, 'declined', undefined, ctx);
+  assert.match(String(no.message), /^The user tapped the cancel button on the confirmation card for the export\./);
+  assert.deepEqual([released, out.sent], [['declined'], []]);
+  assert.deepEqual(await r.commit(p, ctx), { ok: false, error: 'nothing to send' });
+  assert.deepEqual([(await steps(ctx.runId)).at(-1)!.ok, alerts], [false, []]);
 });

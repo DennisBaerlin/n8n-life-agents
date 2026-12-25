@@ -21,7 +21,7 @@ const SCENARIOS: JsonObject[] = [
   note('Bildkarte'), note('Stoppkarte'), note('Stoppspät', 'tool_note_self'),
   { match: say('Weckadresse'), per_run: true, calls: [{ tool: 'Call_agent_demo_agent', args: {} }, { tool: 'tool_note_info', args: { title: 'Weckadresse' } }], final: 'x', final_router: 'Antwort nach dem Wecken.' },
   note('Probelauf', 'tool_note_info', { score: 9 }),
-  ...['Kontoweg', 'Kontowegja'].map((title) => ({ match: say(title), per_run: true, calls: [{ tool: 'Call_agent_demo_agent', args: {} }, { tool: 'tool_note_self', args: { title } }, { tool: 'tool_list_notes', args: {} }], final: 'x', final_router: `Antwort zu ${title}.` })),
+  ...['Kontoweg', 'Kontowegja', 'Kontospät'].map((title) => ({ match: say(title), per_run: true, calls: [{ tool: 'Call_agent_demo_agent', args: {} }, { tool: 'tool_note_self', args: { title } }, { tool: 'tool_list_notes', args: {} }], final: 'x', final_router: `Antwort zu ${title}.` })),
   { match: 'Schlag nach: Erle', per_run: true, calls: [{ tool: 'tool_lookup', args: { query: 'Erle' } }], final: 'x', final_router: 'Antwort zum Nachschlagen.' },
   { match: say('Kinderweg'), per_run: true, calls: [{ tool: 'Call_agent_demo_agent', args: {} }, { tool: 'tool_note_info', args: { title: 'Kinderweg' } }], final: 'x', final_router: 'Antwort zum Kinderweg.' },
 ];
@@ -169,6 +169,24 @@ test('Konto getrennt, während eine Karte offen ist: kein weiterer Modell-Aufruf
       assert.equal(await pendingState(PARTNER), null);
     } finally { await household(admin); }
   });
+});
+
+test('Konto erst nach dem Speichern getrennt: die Eingabe bleibt, die Kette endet still, der Owner erfährt es genau einmal', async () => {
+  try {
+    await withKern(async (k) => {
+      const r = await ask(k, PARTNER, say('Kontospät'), 'demo_router');
+      assert.equal(r.status, 202, JSON.stringify(r.body));
+      const runId = String(r.body.run_id);
+      const card = await cardFor(PARTNER, 'Kontospät');
+      const before = [m.modelCalls().length, sent(PARTNER, ''), sent(OWNER, 'sender_unlinked')] as const;
+      await tap(k, PARTNER, `hitl:${card.token}:a`);
+      assert.equal(await finished(runId), 'failed');
+      assert.deepEqual(await admin.many('SELECT state, error_code FROM agent.runs WHERE run_id = $1 OR parent_run_id = $1', [runId]), [1, 2].map(() => ({ state: 'failed', error_code: 'sender_unlinked' })));
+      await k.stop({ waitMs: 5_000 });
+      assert.deepEqual([m.modelCalls().length, sent(PARTNER, ''), sent(OWNER, 'sender_unlinked')], [before[0], before[1], before[2] + 1]);
+      assert.equal(await rows('Kontospät'), 1);
+    }, breakWrite(db, { afterCommit: async () => { await admin.fn('agent.fn_unlink_member_identity', { person_id: 'kern_lena' }); } }));
+  } finally { await household(admin); }
 });
 
 test('Fremder Tipp und Tipp nach dem Ablauf: Hinweis am Knopf, entschieden wird nichts', () => withKern(async (k) => {

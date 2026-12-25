@@ -350,7 +350,7 @@ BEGIN
     -- (sonst waeren beide Disjunkte identisch). Ist ein Ziel on-pace, ist die Markt-Delle ein Transient -> still.
     FOR r IN
         WITH per_goal AS (
-            SELECT d.account_id, d.account_name, d.account_label, d.market_value, d.reserved, d.shortfall, d.fx_missing,
+            SELECT d.account_id, d.account_name, d.account_label, d.market_value, d.reserved, d.shortfall,
                    g.name AS goal_name, g.required_catchup_rate AS catchup, g.progress_measurable AS measurable,
                    g.projected_completion_date AS projected, g.target_date AS target_date,
                    -- die heute laufenden Glieder der Ketten (Ziel-Rate + Sparplaene) — eine in die
@@ -384,15 +384,14 @@ BEGIN
         marked AS (
             -- ein nicht messbares Ziel (laufende Rate ohne Topf -> catchup/projected NULL) gilt nie als
             -- on-pace -> die Depot-Unterdeckung meldet sich (fail-loud statt still unterdrueckt).
-            SELECT *,
-                   (measurable AND (catchup IS NULL OR catchup <= run_rate
+            SELECT *, (measurable AND (catchup IS NULL OR catchup <= run_rate
                     OR (projected IS NOT NULL AND projected <= target_date))) AS on_pace
             FROM per_goal
         )
         SELECT account_id, account_name, account_label,
                max(market_value) AS market_value, max(reserved) AS reserved, max(shortfall) AS shortfall,
                string_agg(DISTINCT goal_name, ', ' ORDER BY goal_name) FILTER (WHERE NOT on_pace) AS behind_goals,
-               bool_or(fx_flag) AS has_fx, bool_or(fx_missing) AS any_fx_missing
+               bool_or(fx_flag) AS has_fx
         FROM marked
         GROUP BY account_id, account_name, account_label
         HAVING bool_or(NOT on_pace)
@@ -410,7 +409,7 @@ BEGIN
                                   'reserved', core.fn_ui_money(r.reserved),
                                   'market', core.fn_ui_money(COALESCE(r.market_value, 0)),
                                   'gap', core.fn_ui_money(r.shortfall))),
-                              CASE WHEN r.any_fx_missing THEN core.fn_ui_tpl('finance.advisor.depot_reserve_fx_missing')
+                              CASE WHEN finance.fn_depot_cover_state(r.account_id)->>'state' = 'unknown' THEN core.fn_ui_tpl('finance.advisor.depot_reserve_fx_missing')
                                    WHEN r.has_fx        THEN core.fn_ui_tpl('finance.advisor.depot_reserve_fx_note') END));
     END LOOP;
 
@@ -965,7 +964,8 @@ BEGIN
               INTO v_portfolio, v_nw_fx_gap
             FROM finance.accounts a
             JOIN finance.account_balances b ON b.account_id = a.id
-            LEFT JOIN core.fn_household_persons() hp ON hp.person_id = a.owner_person_id
+            LEFT JOIN core.fn_household_persons() hp ON hp.person_id = COALESCE(a.owner_person_id,   -- wie networth_items: sonst der Kreditnehmer
+                          (SELECT l.borrower_person_id FROM finance.loans l WHERE l.loan_account_id = a.id ORDER BY l.id LIMIT 1))
             WHERE a.status = 'active' AND a.account_type = 'loan' AND hp.role IS DISTINCT FROM 'child'
               AND NOT EXISTS (
                   SELECT 1 FROM finance.loans l

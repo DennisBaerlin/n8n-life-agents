@@ -281,4 +281,47 @@ BEGIN
     RAISE EXCEPTION 'FAIL [m] heute im Minus -> runs_out_on heute, alert, got %', v; END IF;
   RAISE NOTICE 'PASS [m] heute im Minus';
 END $$;
+
+-- [p] Ziel-Geld Tag fuer Tag: ein Kauf verbraucht auch Geld aus frueheren Raten desselben Ziels, nie mehr als da ist
+DO $$
+DECLARE
+  m DATE := (date_trunc('month', CURRENT_DATE) + interval '1 month')::date;   -- alle Termine ab dem naechsten Monat
+  v_giro INT; v_dep INT; v_acc INT; v_g INT; v_g2 INT; v_rp INT; v JSONB; k TEXT;
+BEGIN
+  UPDATE core.config SET value = default_value WHERE package = 'finance' AND category = 'finance' AND key IN ('funding_horizon_months', 'funding_alert_months');
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__t_fd_giro__', 'cash', 'EUR', 'active') RETURNING id INTO v_giro;
+  INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id) VALUES ('__t_fd_depot__', 'stocks_depot', 'EUR', 'active', v_giro) RETURNING id INTO v_dep;
+  FOREACH k IN ARRAY ARRAY['p1', 'p2', 'p3', 'p4'] LOOP
+    INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__t_fd_' || k, 'cash', 'EUR', 'active') RETURNING id INTO v_acc;
+    INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_acc, CASE k WHEN 'p1' THEN 100 WHEN 'p4' THEN 300 ELSE 200 END, CURRENT_DATE - 40, 'other');
+    INSERT INTO finance.savings_goals (name, target_amount, target_date) VALUES ('fd Ziel ' || k, 50000, CURRENT_DATE + 3000) RETURNING id INTO v_g;
+    INSERT INTO finance.savings_goals (name, target_amount, target_date) VALUES ('fd anderes ' || k, 50000, CURRENT_DATE + 3000) RETURNING id INTO v_g2;
+    -- Rate 120 ins Konto: p1/p3 am 3. (vor dem Kauf), p2 am 18. (nach dem Kauf)
+    INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+      VALUES ('fd Rate ' || k, v_giro, v_acc, -120, 'month', CASE k WHEN 'p2' THEN 18 ELSE 3 END, m, m) RETURNING id INTO v_rp;
+    UPDATE finance.savings_goals SET recurring_payment_id = v_rp WHERE id = CASE k WHEN 'p3' THEN v_g2 ELSE v_g END;   -- p3: die Rate gehoert einem anderen Ziel
+    INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+      VALUES ('fd Plan ' || k, v_acc, -120, 'month', CASE k WHEN 'p2' THEN 3 ELSE 18 END, m, m) RETURNING id INTO v_rp;
+    INSERT INTO finance.savings_plans (name, depot_id, symbol, security_name, recurring_payment_id, savings_goal_id) VALUES ('fd Plan ' || k, v_dep, 'FD' || k, 'Welt ETF', v_rp, v_g);
+    IF k = 'p2' THEN   -- freies Geld: 100 weg am 20., 100 zurueck am 28.
+      INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+        VALUES ('fd ab', v_acc, v_giro, -100, 'month', 20, m, m), ('fd zu', v_giro, v_acc, -100, 'month', 28, m, m);
+    END IF;
+    IF k = 'p4' THEN   -- 400 zugeordnet auf 300 (schon heute zu viel): davon wird nichts zur Luecke der Zukunft
+      INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, kind) VALUES (v_g2, v_acc, 400, 'manual');
+    END IF;
+    v := finance.fn_account_funding(v_acc);
+    IF k IN ('p1', 'p4') AND (v->>'state' IS DISTINCT FROM 'ok' OR v->>'runs_out_on' IS NOT NULL
+                              OR (v->>'min_free')::numeric IS DISTINCT FROM (CASE k WHEN 'p1' THEN 100 ELSE 0 END)::numeric) THEN
+      RAISE EXCEPTION 'FAIL [%] der Kauf nimmt das Geld der Rate davor: %', k, v; END IF;
+    -- p2: der Kauf vor der Rate nimmt 120 freies Geld, die Rate danach ist wieder Ziel-Geld -> am 20. fehlen 20
+    IF k = 'p2' AND ((v->>'runs_out_on')::date IS DISTINCT FROM m + 19 OR (v->>'min_free')::numeric IS DISTINCT FROM -20) THEN
+      RAISE EXCEPTION 'FAIL [p2] Kauf vor der Rate, 20 fehlen am 20.: %', v; END IF;
+    -- p3: die Rate gehoert einem anderen Ziel -> der Kauf darf sie nicht nehmen: 200 - 2 x 120 < 0 im zweiten Monat
+    IF k = 'p3' AND (v->>'runs_out_on')::date IS DISTINCT FROM (m + interval '1 month 17 days')::date THEN
+      RAISE EXCEPTION 'FAIL [p3] Rate eines anderen Ziels bleibt dort: %', v; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [p1-p4] Ziel-Geld Tag fuer Tag';
+END $$;
+
 ROLLBACK;

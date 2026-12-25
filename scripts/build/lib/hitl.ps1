@@ -17,7 +17,7 @@
 #     removed ('wird entfernt') | list (Array von Werten) | heading (Zwischenzeile ohne Bullet) | note (Absatz
 #     unter den Zeilen, value = Text-Key, params) | raw (fertiger Zeilentext ohne Label, nur aus -LinesExpr) |
 #     body (langer Fliesstext ohne Label und Bullet, New-HitlBody: nie gekuerzt, nie durch fill(), {…} bleibt stehen).
-#     Optional je Zeile: label_fallback (lesbarer Ersatz fuer ein Label ohne Key), bei key: fallback.
+#     Optional je Zeile: label_params (Werte fuer Platzhalter im Label), label_fallback (lesbarer Ersatz fuer ein Label ohne Key), bei key: fallback.
 #   Pflicht im Summary: card_kind create|change|book|delete|end (New-HitlSummary -Kind/-KindExpr, bestimmt Knoepfe und Ausgang).
 #   Optional im Summary: approve_key (eigener erster Knopf; <key>_done nach dem Tipp, btn_x -> caption_x = Satz
 #   unter dem Bild, sonst der Satz der Art), keep_key (eigener zweiter Knopf statt Behalten bzw. Abbrechen, <key>_done nach dem Tipp), repeat_key (Schluessel der Wiederhol-Sperre, sonst der Hash des ganzen Summary, agent.fn_hitl_repeat_key).
@@ -286,12 +286,15 @@ function make(B) {
         continue;
       }
       // label_fallback: lesbarer Ersatz fuer offene Felder ohne Katalog-Key (z. B. neue Roh-Fakten-Keys)
-      const lab = has(l.label) ? T[l.label] : (l.label_fallback || String(l.label));
+      // label_params: Platzhalter im Etikett ({amount}, {date}, ...), typisiert wie bei Hinweisen
+      const lab0 = has(l.label) ? T[l.label] : (l.label_fallback || String(l.label));
+      const lab = l.label_params ? fill(lab0, l.label_params) : lab0;
       if (l.kind === 'heading') {
         blocks.push([lab + (isEmpty(l.value) ? ':' : ': ' + String(l.value))]);
         continue;
       }
-      push('• ' + lab + ': ' + val(l) + (l.is_default ? ' ' + t('core.fmt.default_suffix') : ''));
+      push('• ' + lab + ': ' + val(l) + (l.is_default ? ' ' + t('core.fmt.default_suffix') : '')
+        + (isEmpty(l.before) ? '' : ' (' + val(l.before) + ')'));
     }
     // Titel wie im Bild-Kopf, ohne Zusatz.
     const action = S.title ? fill(t(S.title), S.title_params) : '';

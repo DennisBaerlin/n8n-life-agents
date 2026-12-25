@@ -122,6 +122,7 @@ BEGIN
   -- ---------- TEST 7: Runway-Zeile erscheint mit finance praesent + transition-Fakten ----------
   v_hdr := career.fn_render_career_planning('career_planning');
   IF v_hdr NOT LIKE '%Runway:%' THEN RAISE EXCEPTION 'FAIL [7 Runway-Zeile fehlt]: %', v_hdr; END IF;
+  IF v_hdr NOT LIKE '%everyday spending (groceries, card payments) is not known yet%' THEN RAISE EXCEPTION 'FAIL [7b fehlender Alltag]: %', v_hdr; END IF;
   RAISE NOTICE 'PASS [7] Runway-Zeile rendert (finance präsent)';
 
   -- ---------- TEST 8: Runway-Read unter dem Produktions-DEFINER-Pin (finance.* schema-qualifiziert) ----------

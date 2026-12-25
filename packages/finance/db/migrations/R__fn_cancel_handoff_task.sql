@@ -9,10 +9,11 @@
 --   sagen muss, was im System steht.
 --   Erfolg {ok:true, task_id, status, text, card_title_key, card_lines}: Kopf finance.fn_handoff_card_head (Stelle in der
 --   Runde core.hitl.handoff_pos {k, n}, dann core.hitl.handoff_note {text}), bei done_elsewhere
---   dazu finance.label.handoff_in_system (Name der Sache aus den Daten) und finance.label.handoff_stays_open (offener Rest
+--   dazu finance.label.handoff_in_system (Name der Sache aus den Daten), ihr Betrag (core.label.amount bzw.
+--   finance.label.target_amount, soweit finance.fn_handoff_ref_state einen kennt) und finance.label.handoff_stays_open (offener Rest
 --   der Aufgabe, sonst leer). card_title_key = Titel-Key der Karte je Grund (finance.hitl.cancel_handoff_task_done_elsewhere |
 --   _dropped; fehlt bei skipped, das ohne Karte laeuft), das Werkzeug liest ihn aus dem Probelauf. Korrigierbar: {ok:false, code:'nothing_to_tick', reason} (keine Sache genannt oder
---   gefunden), {ok:false, code:'handoff_ref_ambiguous', candidates, reason}, sonst unveraendert aus dem Core-Fenster.
+--   gefunden, oder die Dauerzahlung ist beendet und das vereinbarte Soll traegt kein Ende oder ein spaeteres), {ok:false, code:'handoff_ref_ambiguous', candidates, reason}, sonst unveraendert aus dem Core-Fenster.
 --   Tests: tests/db/finance/test_fn_with_handoff.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_cancel_handoff_task(p jsonb)
@@ -27,6 +28,11 @@ DECLARE
     v_refs jsonb;
     v_r    jsonb;
     v_head jsonb;
+    v_id    int;
+    v_state jsonb;      -- heutiger Stand der Sache (finance.fn_handoff_ref_state); NULL bei Konto, Versicherung, Kredit
+    v_amt   text;
+    v_t     jsonb;
+    v_last  date;
 BEGIN
     IF v_why = 'done_elsewhere' THEN
         IF v_type NOT IN ('account', 'savings_goal', 'savings_plan', 'recurring_payment', 'pension', 'insurance', 'loan')
@@ -44,7 +50,25 @@ BEGIN
             RETURN jsonb_build_object('ok', false, 'code', 'handoff_ref_ambiguous', 'candidates', v_ref->'candidates',
                 'reason', format('"%s" matches %s entries. Ask the user which one.', p->>'ref_name', v_ref->>'hits'));
         END IF;
-        v_refs := jsonb_build_array(jsonb_build_object('type', v_type, 'id', (v_ref->'candidates'->0->>'id')::int));
+        v_id := (v_ref->'candidates'->0->>'id')::int;
+        v_state := finance.fn_handoff_ref_state(v_type, v_id);
+        -- Eine beendete Zahlung erfuellt nur, was selbst enden sollte: ein vereinbartes Ende bis zu ihrem letzten Tag. Ohne
+        -- gespeicherten Aufruf (Altbestand) nur eine einmalige Zahlung; die Art other bindet nichts.
+        IF v_type = 'recurring_payment' AND finance.fn_recurring_chain_ended(v_id, core.fn_today()) THEN
+            v_last := (v_state->>'valid_to')::date;
+            v_t := core.fn_handoff_tasks_read(ARRAY[CASE WHEN p->>'handoff_task_id' ~ '^[0-9]{1,9}$' THEN (p->>'handoff_task_id')::int END])->0;
+            IF (CASE WHEN jsonb_typeof(v_t->'wanted') IN ('object', 'array') THEN NOT EXISTS (
+                        SELECT 1 FROM jsonb_array_elements(finance.fn_handoff_pairs(v_t->'wanted', v_t->'entered_refs')) x
+                         WHERE COALESCE(x->'ref', 'null'::jsonb) = 'null'::jsonb
+                           AND core.fn_resolve_date(x->'call'->'input'->>'valid_to') <= v_last)
+                    ELSE v_t->>'kind' IN ('recurring_payment', 'recurring_transfer') AND NOT EXISTS (
+                        SELECT 1 FROM finance.recurring_payments r WHERE r.id = v_id AND r.valid_from = v_last) END) THEN
+                RETURN jsonb_build_object('ok', false, 'code', 'nothing_to_tick',
+                    'reason', concat('"', v_ref->>'name', '" has ended', ' (last day ' || v_last || ')', ', but the agreed payment should run '
+                                  || 'longer. Enter it with its tool instead of ticking it off.'));
+            END IF;
+        END IF;
+        v_refs := jsonb_build_array(jsonb_build_object('type', v_type, 'id', v_id));
     END IF;
     v_r := core.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', p->>'handoff_task_id', 'chat_id', p->>'chat_id',
                'reason', v_why) || CASE WHEN v_refs IS NOT NULL THEN jsonb_build_object('entered_refs', v_refs) ELSE '{}'::jsonb END);
@@ -53,8 +77,12 @@ BEGIN
     END IF;
     v_head := finance.fn_handoff_card_head((v_r->>'task_id')::int, v_r->>'text');
     IF v_refs IS NOT NULL THEN
+        v_amt := CASE v_type WHEN 'savings_goal' THEN 'target_amount' WHEN 'pension' THEN 'contribution_amount' ELSE 'amount' END;
         RETURN v_r || jsonb_build_object('card_title_key', 'finance.hitl.cancel_handoff_task_done_elsewhere', 'card_lines', v_head || jsonb_build_array(
-            jsonb_build_object('label', 'finance.label.handoff_in_system', 'kind', 'text', 'value', v_ref->>'name'),
+            jsonb_build_object('label', 'finance.label.handoff_in_system', 'kind', 'text', 'value', v_ref->>'name'))
+            || CASE WHEN v_state->>v_amt IS NOT NULL THEN jsonb_build_array(core.fn_ui_money((v_state->>v_amt)::numeric, v_state->>'currency')
+                   || jsonb_build_object('label', CASE v_type WHEN 'savings_goal' THEN 'finance.label.target_amount' ELSE 'core.label.amount' END))
+                    ELSE '[]'::jsonb END || jsonb_build_array(
             jsonb_build_object('label', 'finance.label.handoff_stays_open', 'kind', 'text',
                                'value', core.fn_handoff_tasks_read(ARRAY[(v_r->>'task_id')::int])->0->'rest')));
     END IF;

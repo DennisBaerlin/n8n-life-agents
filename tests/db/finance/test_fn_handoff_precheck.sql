@@ -255,4 +255,26 @@ BEGIN
   RAISE NOTICE 'PASS [9 Schluessel-Liste]';
 END $$;
 
+-- 16) Aufteilung "bis Betrag X" wirklich eintragen: die Rest-Zahlung traegt einen eigenen Namen, sonst lehnt sie die Namenssperre ab
+DO $$
+DECLARE
+  r   jsonb;
+  c   jsonb;
+  v_d date := (date_trunc('month', core.fn_today()) + interval '2 months')::date;
+BEGIN
+  r := finance.fn_handoff_precheck(jsonb_build_object('mode','agree','kind','recurring_payment','option','rest_once','payload', jsonb_build_object(
+         'name','__t_hp_kueche','account_name','__t_hp_giro','direction','expense','amount',500,'until_amount',1200,
+         'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',v_d::text)));
+  IF jsonb_array_length(r->'calls') IS DISTINCT FROM 2 THEN RAISE EXCEPTION 'FAIL [16 Aufrufe]: %', r; END IF;
+  FOR c IN SELECT x->'input' FROM jsonb_array_elements(r->'calls') x LOOP
+    r := finance.fn_create_recurring_payment((c - 'account_name')
+           || jsonb_build_object('account_id', (SELECT id FROM finance.accounts WHERE name = '__t_hp_giro')));
+    IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [16 eintragen]: % <- %', r, c; END IF;
+  END LOOP;
+  IF (SELECT string_agg(name || ' ' || abs(amount)::int, ', ' ORDER BY id) FROM finance.recurring_payments WHERE name LIKE '\_\_t\_hp\_kueche%')
+       IS DISTINCT FROM '__t_hp_kueche 500, __t_hp_kueche (Rest) 200' THEN
+    RAISE EXCEPTION 'FAIL [16 Namen]: %', (SELECT string_agg(name, ', ') FROM finance.recurring_payments WHERE name LIKE '\_\_t\_hp\_kueche%'); END IF;
+  RAISE NOTICE 'PASS [16 beide Teile eingetragen]';
+END $$;
+
 ROLLBACK;

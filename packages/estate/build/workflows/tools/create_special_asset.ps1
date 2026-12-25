@@ -9,18 +9,20 @@ function Build-EstateCreateSpecialAsset {
     $CRED_POSTGRES = $CRED_ESTATE_RW
     $trig = Build-Trigger @('owner_person','asset_type','description','notes')
 
-    $checkDup = Build-Pg 'Check duplicate' @(220, -200) `
-        "=SELECT hit_count FROM estate.fn_resolve_special_asset((`$1::jsonb)->>'description', (`$1::jsonb)->>'asset_type');" `
-        ([ordered]@{ description = '$(''Start'').item.json.description'; asset_type = '$(''Start'').item.json.asset_type' })
-    $ifExists = Build-If 'Asset exists?' @(440, -200) `
+    $checkDup = Build-Pg 'Check duplicate' @(220, 180) `
+        "=SELECT hit_count FROM estate.fn_resolve_special_asset((`$1::jsonb)->>'description', (`$1::jsonb)->>'asset_type',
+            COALESCE(NULLIF((`$1::jsonb)->>'owner_person_id', ''), 'household'));" `
+        ([ordered]@{ description = '$(''Start'').item.json.description'; asset_type = '$(''Start'').item.json.asset_type'
+            owner_person_id = '$(''Resolve Person'').item.json.person_id' })
+    $ifExists = Build-If 'Asset exists?' @(440, 180) `
         "={{ `$('Check duplicate').item.json.hit_count }}" '1' 'largerEqual' 'number'
-    $errExists = Build-ToolError 'Asset exists' @(660, -300) `
-        "=A special asset with this exact description already exists. I will NOT create a duplicate. Use the delete tool to remove it if it no longer applies, or a distinct description."
+    $errExists = Build-ToolError 'Asset exists' @(660, 320) `
+        "=A special asset with this description already exists for {{ `$('Resolve Person').item.json.full_name || 'the household' }}. I will NOT create a duplicate. If it belongs to another member, pass that person as owner_person. Use the delete tool to remove it if it no longer applies, or a distinct description."
 
-    $resPerson = Build-ResolvePerson 'Resolve Person' @(220, 180) 'owner_person'
-    $ifPersonBad = Build-If 'Person invalid?' @(440, 180) `
+    $resPerson = Build-ResolvePerson 'Resolve Person' @(220, -200) 'owner_person'
+    $ifPersonBad = Build-If 'Person invalid?' @(440, -200) `
         "={{ !!`$('Start').item.json.owner_person && `$('Resolve Person').item.json.hit_count !== 1 }}" 'true' 'equals' 'boolean'
-    $errPerson = Build-ToolError 'Person unresolved' @(660, 320) `
+    $errPerson = Build-ToolError 'Person unresolved' @(660, -300) `
         "=The person '{{ `$('Start').item.json.owner_person }}' could not be uniquely resolved. Ask which household member, or leave empty for a household asset."
 
     $S  = "`$('Start').item.json"
@@ -62,17 +64,19 @@ function Build-EstateCreateSpecialAsset {
         'Pflicht-Dubletten-Node (Beschreibung+Typ) blockt VOR dem Gate. estate.fn_create_special_asset schreibt atomar; adults_only-DB-Backstop. Geschlossene asset_type-Liste OHNE other (jeder Typ mappt auf eine WS-3-Checklisten-Condition; ein offener Typ löste still nichts aus). updated_at pflegt der Touch-Trigger.' 250 540
     $nodes = @($trig, $checkDup, $ifExists, $errExists, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @(
                $summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
+    # clone-lint: ok nur Knotenliste und Verdrahtung der create_-Werkzeuge, keine Logik
     $conns = [ordered]@{
-        'Start'                 = @{ main = @( ,@( E 'Check duplicate' ) ) }
+        'Start'                 = @{ main = @( ,@( E 'Resolve Person' ) ) }
         'Check duplicate'       = @{ main = @( ,@( E 'Asset exists?' ) ) }
         'Asset exists?'         = @{ main = @(
             @( E 'Asset exists' ),
-            @( E 'Resolve Person' )
+            @( E 'Dry run' )
         ) }
+        # clone-lint: ok nur die Verdrahtung der create_-Werkzeuge, keine Logik
         'Resolve Person'        = @{ main = @( ,@( E 'Person invalid?' ) ) }
         'Person invalid?'       = @{ main = @(
             @( E 'Person unresolved' ),
-            @( E 'Dry run' )
+            @( E 'Check duplicate' )
         ) }
         'Dry run'               = @{ main = @( ,@( E 'Dry run ok?' ) ) }
         'Dry run ok?'           = @{ main = @(

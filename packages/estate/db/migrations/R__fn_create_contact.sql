@@ -2,7 +2,7 @@
 -- estate.fn_create_contact (ATOMIC WRITE)
 --   Legt einen neuen Schluessel-Kontakt des Ereignis-/Vorsorgefalls an (Notar, Steuerberater,
 --   Anwalt, Hausarzt, Bestatter, Arbeitgeber-HR, Vermieter, Vertrauensperson). Kein UNIQUE
---   auf role (mehrere trusted_person/physician legitim); Dubletten-Backstop (Name+Rolle,
+--   auf role (mehrere trusted_person/physician legitim); Dubletten-Backstop (Name+Rolle+Person, leer = Haushalt;
 --   fn_resolve_contact) in der fn und als Komfort im Tool vor dem Gate -> {ok:false, code:'duplicate', candidates}.
 --   DB-Backstop: core.fn_check_write_permission('adults_only', chat_id) — Kind -> {ok:false}.
 --   Eingabe jsonb: chat_id, owner_person_id (Slug, ''=Haushalts-Kontakt), role (Pflicht, geschlossene Liste:
@@ -37,10 +37,12 @@ BEGIN
     END IF;
 
     -- Dubletten-Backstop in der fn (dieselbe Regel wie der Resolver des Werkzeugs; der Probelauf meldet ihn vor der Karte)
-    SELECT r.hit_count, r.candidates INTO v_dup_hits, v_dup_cand FROM estate.fn_resolve_contact(v_name, v_role) r;
+    -- clone-lint: ok je Register-Tabelle eigene Texte, die Regel selbst liegt im Resolver
+    SELECT r.hit_count, r.candidates INTO v_dup_hits, v_dup_cand
+      FROM estate.fn_resolve_contact(v_name, v_role, COALESCE(NULLIF(trim(COALESCE(p->>'owner_person_id', '')), ''), 'household')) r;
     IF v_dup_hits > 0 THEN
         RETURN jsonb_build_object('ok', false, 'code', 'duplicate', 'candidates', v_dup_cand,
-            'reason', 'A contact named "' || v_name || '" with this role already exists - use tool_set_contact to change it, or a distinct name.');
+            'reason', 'A contact named "' || v_name || '" with this role already exists for the same person (or the household) - use tool_set_contact to change it, name the other household member it belongs to, or use a distinct name.');
     END IF;
 
     INSERT INTO estate.contacts (owner_person_id, role, name, organization, phone, email, address, notes)

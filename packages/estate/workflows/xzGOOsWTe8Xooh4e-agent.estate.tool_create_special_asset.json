@@ -36,16 +36,16 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT hit_count FROM estate.fn_resolve_special_asset(($1::jsonb)->>'description', ($1::jsonb)->>'asset_type');",
+        "query": "=SELECT hit_count FROM estate.fn_resolve_special_asset(($1::jsonb)->>'description', ($1::jsonb)->>'asset_type',\n            COALESCE(NULLIF(($1::jsonb)->>'owner_person_id', ''), 'household'));",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ description: $('Start').item.json.description, asset_type: $('Start').item.json.asset_type }) }}"
+          "queryReplacement": "={{ JSON.stringify({ description: $('Start').item.json.description, asset_type: $('Start').item.json.asset_type, owner_person_id: $('Resolve Person').item.json.person_id }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
         220,
-        -200
+        180
       ],
       "id": "18376753-d5f1-5b55-9f09-acf28c03677a",
       "name": "Check duplicate",
@@ -83,7 +83,7 @@
       "typeVersion": 2.2,
       "position": [
         440,
-        -200
+        180
       ],
       "id": "eb1dbc9c-e329-5768-8d30-58dbeba6a5f7",
       "name": "Asset exists?"
@@ -101,7 +101,7 @@
             {
               "id": "fd392f71-3ee4-5e33-8302-aa04247cbd60",
               "name": "error",
-              "value": "=A special asset with this exact description already exists. I will NOT create a duplicate. Use the delete tool to remove it if it no longer applies, or a distinct description.",
+              "value": "=A special asset with this description already exists for {{ $('Resolve Person').item.json.full_name || 'the household' }}. I will NOT create a duplicate. If it belongs to another member, pass that person as owner_person. Use the delete tool to remove it if it no longer applies, or a distinct description.",
               "type": "string"
             }
           ]
@@ -112,7 +112,7 @@
       "typeVersion": 3.4,
       "position": [
         660,
-        -300
+        320
       ],
       "id": "fc98b2f2-a302-5a38-a942-9c282613398a",
       "name": "Asset exists"
@@ -129,7 +129,7 @@
       "typeVersion": 2.6,
       "position": [
         220,
-        180
+        -200
       ],
       "id": "3f146681-7b81-5cef-9610-ba0f34bdbab2",
       "name": "Resolve Person",
@@ -167,7 +167,7 @@
       "typeVersion": 2.2,
       "position": [
         440,
-        180
+        -200
       ],
       "id": "874519de-c0c9-508f-80b7-0bd668cfc0a6",
       "name": "Person invalid?"
@@ -196,7 +196,7 @@
       "typeVersion": 3.4,
       "position": [
         660,
-        320
+        -300
       ],
       "id": "cb7267fa-3df2-5b64-a2b3-e302145e525f",
       "name": "Person unresolved"
@@ -590,7 +590,7 @@
         [
           {
             "index": 0,
-            "node": "Check duplicate",
+            "node": "Resolve Person",
             "type": "main"
           }
         ]
@@ -619,7 +619,7 @@
         [
           {
             "index": 0,
-            "node": "Resolve Person",
+            "node": "Dry run",
             "type": "main"
           }
         ]
@@ -648,7 +648,7 @@
         [
           {
             "index": 0,
-            "node": "Dry run",
+            "node": "Check duplicate",
             "type": "main"
           }
         ]

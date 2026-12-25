@@ -235,10 +235,11 @@ function Build-AgentEstateAdvisor {
         ) $null @(464, 400) -StartNode $START_NODE
 
     $nToolSetProviderContract = New-AdvisorToolNode 'tool_set_provider_contract' 'agent.estate.tool_set_provider_contract' `
-        'Change an existing provider contract (partial update: only send what changes). Identify it by provider (add category to disambiguate). Rename via new_provider.' `
+        'Change an existing provider contract (partial update: only send what changes). Identify it by provider (+ category/owner_person if ambiguous). Rename via new_provider.' `
         @(
             ,@('provider', 'Current provider name to identify the contract', 'string')
             ,@('category', 'Optional category filter to disambiguate', 'string', '')
+            ,@('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '')
             ,@('new_provider', 'New provider name (rename)', 'string', '')
             ,@('new_category', 'New category', 'string', '')
             ,@('customer_no', 'Customer number', 'string', '')
@@ -266,10 +267,11 @@ function Build-AgentEstateAdvisor {
         ) $null @(-176, 560) -StartNode $START_NODE
 
     $nToolSetContact = New-AdvisorToolNode 'tool_set_contact' 'agent.estate.tool_set_contact' `
-        'Change an existing key contact (partial update). Identify it by name (add role to disambiguate). Rename via new_name.' `
+        'Change an existing key contact (partial update). Identify it by name (+ role/owner_person if ambiguous). Rename via new_name.' `
         @(
             ,@('name', 'Current contact name to identify it', 'string')
             ,@('role', 'Optional role filter to disambiguate', 'string', '')
+            ,@('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '')
             ,@('new_name', 'New name (rename)', 'string', '')
             ,@('new_role', 'New role', 'string', '')
             ,@('organization', 'Firm/organisation', 'string', '')
@@ -321,10 +323,11 @@ function Build-AgentEstateAdvisor {
         ) $null @(-16, 720) -StartNode $START_NODE
 
     $nToolDeleteProviderContract = New-AdvisorToolNode 'tool_delete_provider_contract' 'agent.estate.tool_delete_provider_contract' `
-        'Delete a provider contract from the register (e.g. cancelled/mis-entered). Identify it by provider (add category to disambiguate).' `
+        'Delete a provider contract from the register (e.g. cancelled/mis-entered). Identify it by provider (+ category/owner_person if ambiguous).' `
         @(
             ,@('provider', 'Provider name to identify the contract', 'string')
             ,@('category', 'Optional category filter to disambiguate', 'string', '')
+            ,@('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '')
         ) $null @(144, 720) -StartNode $START_NODE
 
     $nToolDeleteDigitalAccount = New-AdvisorToolNode 'tool_delete_digital_account' 'agent.estate.tool_delete_digital_account' `
@@ -335,17 +338,19 @@ function Build-AgentEstateAdvisor {
         ) $null @(304, 720) -StartNode $START_NODE
 
     $nToolDeleteContact = New-AdvisorToolNode 'tool_delete_contact' 'agent.estate.tool_delete_contact' `
-        'Delete a key contact from the register. Identify it by name (add role to disambiguate).' `
+        'Delete a key contact from the register. Identify it by name (+ role/owner_person if ambiguous).' `
         @(
             ,@('name', 'Contact name to identify it', 'string')
             ,@('role', 'Optional role filter to disambiguate', 'string', '')
+            ,@('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '')
         ) $null @(464, 720) -StartNode $START_NODE
 
     $nToolDeleteSpecialAsset = New-AdvisorToolNode 'tool_delete_special_asset' 'agent.estate.tool_delete_special_asset' `
-        'Delete a special-case stub from the register (e.g. the vehicle was sold). Identify it by description (add asset_type to disambiguate).' `
+        'Delete a special-case stub from the register (e.g. the vehicle was sold). Identify it by description (+ asset_type/owner_person if ambiguous).' `
         @(
             ,@('description', 'Description to identify the asset', 'string')
             ,@('asset_type', 'Optional type filter to disambiguate', 'string', '')
+            ,@('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '')
         ) $null @(624, 720) -StartNode $START_NODE
 
     # =====================================================================================

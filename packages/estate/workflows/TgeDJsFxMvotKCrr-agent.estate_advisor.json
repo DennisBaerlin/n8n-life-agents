@@ -1319,7 +1319,7 @@
     {
       "parameters": {
         "name": "tool_set_provider_contract",
-        "description": "Change an existing provider contract (partial update: only send what changes). Identify it by provider (add category to disambiguate). Rename via new_provider.",
+        "description": "Change an existing provider contract (partial update: only send what changes). Identify it by provider (+ category/owner_person if ambiguous). Rename via new_provider.",
         "workflowId": {
           "__rl": true,
           "value": "cYgM4THcXthooJcP",
@@ -1332,6 +1332,7 @@
           "value": {
             "provider": "={{ $fromAI('provider', 'Current provider name to identify the contract', 'string') }}",
             "category": "={{ $fromAI('category', 'Optional category filter to disambiguate', 'string', '') }}",
+            "owner_person": "={{ $fromAI('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '') }}",
             "new_provider": "={{ $fromAI('new_provider', 'New provider name (rename)', 'string', '') }}",
             "new_category": "={{ $fromAI('new_category', 'New category', 'string', '') }}",
             "customer_no": "={{ $fromAI('customer_no', 'Customer number', 'string', '') }}",
@@ -1356,6 +1357,16 @@
             {
               "id": "category",
               "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "owner_person",
+              "displayName": "owner_person",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -1634,7 +1645,7 @@
     {
       "parameters": {
         "name": "tool_set_contact",
-        "description": "Change an existing key contact (partial update). Identify it by name (add role to disambiguate). Rename via new_name.",
+        "description": "Change an existing key contact (partial update). Identify it by name (+ role/owner_person if ambiguous). Rename via new_name.",
         "workflowId": {
           "__rl": true,
           "value": "YiUoIZDeuhf81UWa",
@@ -1647,6 +1658,7 @@
           "value": {
             "name": "={{ $fromAI('name', 'Current contact name to identify it', 'string') }}",
             "role": "={{ $fromAI('role', 'Optional role filter to disambiguate', 'string', '') }}",
+            "owner_person": "={{ $fromAI('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '') }}",
             "new_name": "={{ $fromAI('new_name', 'New name (rename)', 'string', '') }}",
             "new_role": "={{ $fromAI('new_role', 'New role', 'string', '') }}",
             "organization": "={{ $fromAI('organization', 'Firm/organisation', 'string', '') }}",
@@ -1671,6 +1683,16 @@
             {
               "id": "role",
               "displayName": "role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "owner_person",
+              "displayName": "owner_person",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -2174,7 +2196,7 @@
     {
       "parameters": {
         "name": "tool_delete_provider_contract",
-        "description": "Delete a provider contract from the register (e.g. cancelled/mis-entered). Identify it by provider (add category to disambiguate).",
+        "description": "Delete a provider contract from the register (e.g. cancelled/mis-entered). Identify it by provider (+ category/owner_person if ambiguous).",
         "workflowId": {
           "__rl": true,
           "value": "hLRDvySCAk6IvfRp",
@@ -2187,6 +2209,7 @@
           "value": {
             "provider": "={{ $fromAI('provider', 'Provider name to identify the contract', 'string') }}",
             "category": "={{ $fromAI('category', 'Optional category filter to disambiguate', 'string', '') }}",
+            "owner_person": "={{ $fromAI('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '') }}",
             "chat_id": "={{ $('Start agent.estate_advisor').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -2204,6 +2227,16 @@
             {
               "id": "category",
               "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "owner_person",
+              "displayName": "owner_person",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -2302,7 +2335,7 @@
     {
       "parameters": {
         "name": "tool_delete_contact",
-        "description": "Delete a key contact from the register. Identify it by name (add role to disambiguate).",
+        "description": "Delete a key contact from the register. Identify it by name (+ role/owner_person if ambiguous).",
         "workflowId": {
           "__rl": true,
           "value": "sez6jdGxw5P5zIjQ",
@@ -2315,6 +2348,7 @@
           "value": {
             "name": "={{ $fromAI('name', 'Contact name to identify it', 'string') }}",
             "role": "={{ $fromAI('role', 'Optional role filter to disambiguate', 'string', '') }}",
+            "owner_person": "={{ $fromAI('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '') }}",
             "chat_id": "={{ $('Start agent.estate_advisor').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -2332,6 +2366,16 @@
             {
               "id": "role",
               "displayName": "role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "owner_person",
+              "displayName": "owner_person",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -2366,7 +2410,7 @@
     {
       "parameters": {
         "name": "tool_delete_special_asset",
-        "description": "Delete a special-case stub from the register (e.g. the vehicle was sold). Identify it by description (add asset_type to disambiguate).",
+        "description": "Delete a special-case stub from the register (e.g. the vehicle was sold). Identify it by description (+ asset_type/owner_person if ambiguous).",
         "workflowId": {
           "__rl": true,
           "value": "siLxCsEhDjoMakdD",
@@ -2379,6 +2423,7 @@
           "value": {
             "description": "={{ $fromAI('description', 'Description to identify the asset', 'string') }}",
             "asset_type": "={{ $fromAI('asset_type', 'Optional type filter to disambiguate', 'string', '') }}",
+            "owner_person": "={{ $fromAI('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '') }}",
             "chat_id": "={{ $('Start agent.estate_advisor').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -2396,6 +2441,16 @@
             {
               "id": "asset_type",
               "displayName": "asset_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "owner_person",
+              "displayName": "owner_person",
               "required": false,
               "defaultMatch": false,
               "display": true,

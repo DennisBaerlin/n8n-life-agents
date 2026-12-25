@@ -203,7 +203,7 @@
         "operation": "executeQuery",
         "query": "=SELECT core.fn_dry_run('estate.fn_delete_contact(jsonb)'::regprocedure, $1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Start').item.json.chat_id, name: $('Start').item.json.name, role: $('Start').item.json.role, owner_person_id: (String($('Start').item.json.owner_person || '').trim().toLowerCase() === 'household' ? 'household' : $('Resolve Person').item.json.person_id) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Start').item.json.chat_id, name: $('Start').item.json.name, role: $('Start').item.json.role, owner_person_id: ($('Resolve Contact').item.json.candidates[0].owner_person_id || 'household') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -305,7 +305,7 @@
         "operation": "executeQuery",
         "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'action' AS action, (r->>'contact_id')::bigint AS contact_id FROM estate.fn_delete_contact(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Start').item.json.chat_id, name: $('Start').item.json.name, role: $('Start').item.json.role, owner_person_id: (String($('Start').item.json.owner_person || '').trim().toLowerCase() === 'household' ? 'household' : $('Resolve Person').item.json.person_id), _effective: ($('Dry run').item.json.r.effective || null) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Start').item.json.chat_id, name: $('Start').item.json.name, role: $('Start').item.json.role, owner_person_id: ($('Resolve Contact').item.json.candidates[0].owner_person_id || 'household'), _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -330,7 +330,7 @@
             {
               "id": "507cebb8-b296-543e-a9d1-f7e4347f1a14",
               "name": "summary",
-              "value": "={{ ({ title: 'estate.hitl.delete_contact', card_kind: 'delete', lines: [ { label: 'estate.label.contact', kind: 'text', value: ($('Start').item.json.name) }, (($('Resolve Person').item.json.full_name) ? { label: 'core.label.person', kind: 'text', value: ($('Resolve Person').item.json.full_name) } : null), ((String($('Start').item.json.owner_person || '').trim().toLowerCase() === 'household') ? { label: 'core.label.person', kind: 'key', value: ('estate.value.household') } : null), (($('Start').item.json.role) ? { label: 'estate.label.role', kind: 'enum', value: ($('Start').item.json.role), enum: 'estate.enum.contact_role' } : null), { kind: 'note', value: 'estate.note.entry_deleted' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'estate.hitl.delete_contact', card_kind: 'delete', lines: [ { label: 'estate.label.contact', kind: 'text', value: ($('Start').item.json.name) }, (($('Resolve Contact').item.json.candidates[0].owner_name) ? { label: 'core.label.person', kind: 'text', value: ($('Resolve Contact').item.json.candidates[0].owner_name) } : null), ((!$('Resolve Contact').item.json.candidates[0].owner_person_id) ? { label: 'core.label.person', kind: 'key', value: ('estate.value.household') } : null), (($('Start').item.json.role) ? { label: 'estate.label.role', kind: 'enum', value: ($('Start').item.json.role), enum: 'estate.enum.contact_role' } : null), { kind: 'note', value: 'estate.note.entry_deleted' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]
@@ -572,7 +572,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**estate.fn_delete_contact (Hard-DELETE)**\n\nResolve (Name + optional Rolle + Person) -> Contact unique? VOR dem Gate (0/>1 -> Rückfrage). estate.fn_delete_contact löscht hart; re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = RAISE.",
+        "content": "## DB-Automatik\n**estate.fn_delete_contact (Hard-DELETE)**\n\nResolve (Name + optional Rolle + Person) -> Contact unique? VOR dem Gate (0/>1 -> Rückfrage). estate.fn_delete_contact löscht hart; re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = {ok:false}.",
         "height": 240,
         "width": 500,
         "color": 4

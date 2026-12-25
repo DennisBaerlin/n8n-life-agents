@@ -31,9 +31,6 @@
 --         claim_deadline_hours je Police, ownership/has_transmortal_poa je Konto) -> ein Singleton-Alert
 --         finance_gaps. Doppel-guardet in fn_gap_report (fn_package_active('finance') + to_regprocedure
 --         je Call-Site) -> finance absent/nicht lesbar => gaps=[] => kein Alert (graceful, kein Crash).
---   Digest (ungelatcht): strukturierte Zaehler (adults_total/reviews_recorded/stale_review_count/
---     directive_gap_count/register_gap_count/finance_gap_count/finance_status) + 'lines' (Zeilen-Struktur).
---
 --   Darf nie RAISEn: der geteilte Drift-Cron wertet alle Advisor in einer materialisierten CTE aus,
 --   eine Exception hier kippt auch den finance-/career-Lauf. Alle Datums-/Cast-Pfade defensiv geguarded.
 --   Der Core-Wrapper faengt nur eine fehlende fn ab, nicht ein RAISE innerhalb.

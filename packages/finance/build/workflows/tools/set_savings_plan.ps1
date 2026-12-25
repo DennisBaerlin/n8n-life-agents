@@ -60,10 +60,15 @@ function Build-SetSavingsPlan {
     $summary = New-HitlSummary -Kind change -Pos @(1100, 0) -Title 'finance.hitl.set_savings_plan' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.plan'               "'finance.tpl.name_symbol'" -Kind tpl -Params @{ name = "$S.savings_plan_name"; symbol = "$R.symbol" })
         (New-HitlLine 'finance.label.beneficiary_person' "($P.full_name || $S.beneficiary_person)" -If "$S.beneficiary_person")
-        (New-HitlLine 'core.label.amount'                "'finance.tpl.amount_change_split'" -Kind tpl -If "$S.new_amount" -Params @{
+        (New-HitlLine 'core.label.amount'                "'finance.tpl.amount_change_split'" -Kind tpl -If "($S.new_amount && !$Y.planned_from)" -Params @{
             from = (New-HitlValue -Kind money -Value "$R.current_amount" -Currency "$R.currency")
             to   = (New-HitlValue -Kind money -Value "$S.new_amount" -Currency "$R.currency")
             date = $validFrom })
+        # der Betrag meint eine schon geplante Aenderung (fn_change_planned_savings_plan): ihr Betrag und ihr Tag, nicht "ab heute"
+        (New-HitlLine 'core.label.amount'                "'finance.tpl.change_planned'" -Kind tpl -If "($S.new_amount && $Y.planned_from)" -Params @{
+            from = (New-HitlValue -Kind money -Value "$Y.previous_amount" -Currency "$R.currency")
+            to   = (New-HitlValue -Kind money -Value "$S.new_amount" -Currency "$R.currency") })
+        (New-HitlLine 'finance.label.effective_from'     "$Y.planned_from" -Kind date -If "$S.new_amount" -OmitEmpty)
         (New-HitlLine 'finance.label.rhythm'             "($Y.schedule_days ? 'finance.tpl.cycle_days_split' : 'finance.tpl.cycle_split')" -Kind tpl -If "($S.schedule_unit || $S.schedule_interval)" -Params @{
             days     = "$Y.schedule_days"
             interval = "$Y.schedule_interval"
@@ -77,7 +82,7 @@ function Build-SetSavingsPlan {
         (New-HitlLine 'finance.label.asset_class'        "'finance.tpl.asset_class_from_next'" -Kind tpl -Params @{ value = "$S.asset_class" } -If "$S.asset_class")
         (New-HitlLine 'finance.label.last_execution'     "$Y.last_execution" -Kind date -If "$S.valid_to")
         (New-HitlLine 'finance.label.new_note'           "$S.notes" -If "$S.notes")
-        (New-HitlNote -Key 'finance.note.set_plan_split' -If "($S.new_amount || $S.schedule_unit || $S.schedule_interval)")
+        (New-HitlNote -Key 'finance.note.set_plan_split' -If "(($S.new_amount || $S.schedule_unit || $S.schedule_interval) && $Y.split)")
     )
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1320, 0) $gateId 'agent.tool_human_approval' `

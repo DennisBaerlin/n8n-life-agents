@@ -435,4 +435,30 @@ BEGIN
   RAISE NOTICE 'PASS set_insurance [Beitrag am Rhythmus der geplanten Aenderung]';
 END $$;
 
+-- Beendete Police: jede Beitragsaenderung nennt das Ende und den Weg (wieder aktiv); eine erst spaeter endende nimmt sie bis dahin an
+DO $$
+DECLARE a int; i int; r jsonb; v_day date := core.fn_today() - 10; v_more jsonb; v_st text; v_n int;
+BEGIN
+  a := (finance.fn_create_account('{"name":"__test_set_ins_e__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOREACH v_st IN ARRAY ARRAY['cancelled', 'expired', 'later'] LOOP
+    i := (finance.fn_create_insurance(jsonb_build_object('name', '__test_set_ins_e_' || v_st, 'premium_amount', 20, 'schedule_unit', 'month',
+           'valid_from', pg_temp.m(-6), 'first_payment_date', pg_temp.m(-6) + 2, 'debit_account_id', a))->>'insurance_id')::int;
+    IF v_st = 'later' THEN v_day := core.fn_today() + 100; END IF;
+    r := pg_temp.setins(i, jsonb_build_object('status', CASE v_st WHEN 'later' THEN 'cancelled' ELSE v_st END, 'valid_to', v_day));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [% beenden]: %', v_st, r; END IF;
+    SELECT count(*) INTO v_n FROM finance.recurring_payments;
+    FOR v_more IN SELECT x.j FROM (VALUES (1, jsonb_build_object('premium_amount', 25, 'effective_from', core.fn_today() + CASE v_st WHEN 'later' THEN 140 ELSE 40 END)),
+                                          (2, '{"premium_amount":25}'::jsonb), (2, '{"annual_premium":300}'::jsonb), (2, '{"schedule_day_of_month":3}'::jsonb),
+                                          (2, '{"schedule_day_of_month":9}'::jsonb)) x(k, j) WHERE v_st <> 'later' OR x.k = 1 LOOP
+      r := pg_temp.setins(i, v_more);
+      IF r->>'code' IS DISTINCT FROM 'policy_ended' OR position(v_day::text IN r->>'reason') = 0 OR r->>'reason' NOT LIKE '%status active%'
+         OR (SELECT count(*) FROM finance.recurring_payments) <> v_n THEN
+        RAISE EXCEPTION 'FAIL set_insurance [beendet %, %]: %', v_st, v_more, r; END IF;
+    END LOOP;
+  END LOOP;
+  r := pg_temp.setins(i, jsonb_build_object('premium_amount', 25, 'effective_from', core.fn_today() + 40));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL set_insurance [endet erst spaeter]: %', r; END IF;
+  RAISE NOTICE 'PASS set_insurance [beendete Police: Grund nennt Ende und Weg]';
+END $$;
+
 ROLLBACK;

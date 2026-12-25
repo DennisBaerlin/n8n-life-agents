@@ -12,7 +12,8 @@
 --   Uebertrag noch Sparplan/Sparziel/Vorsorge sind (Miete, Strom, Kredit -> Ausgabenkonto), zaehlt die Schaetzung aus den
 --   Auszuegen netto (fn_account_everyday_per_day.per_day_net, 'estimated'); ohne Auszug oder solange die Schaetzung noch
 --   nicht gestartet ist, ist sie unbekannt ('unknown'; ausser die Auszuege zeigen gar keine Ausgaben)
---   -> neutral statt eines falschen „gedeckt" (ein Gehaltskonto mit Kartenzahlungen sahe sonst immer gruen aus).
+--   -> neutral statt eines falschen „gedeckt"; reicht das Geld in der Sammelphase schon ohne Alltag nicht, bleibt die
+--   Warnung (Alltag macht die Luecke nur groesser) (ein Gehaltskonto mit Kartenzahlungen sahe sonst immer gruen aus).
 --   Ein vom Nutzer festgelegter Betrag ('account') gilt immer, auch auf einem Konto ohne solche Abgaenge.
 --   Gewollter Abbau aus Guthaben ist ohne Markierung durch den Nutzer keine Luecke:
 --     alert = Stand faellt innerhalb von finance.funding_alert_months (Default 3, gedeckelt auf den Horizont) unter die
@@ -90,15 +91,10 @@ BEGIN
 
     SELECT round(COALESCE(sum(f.monthly) FILTER (WHERE f.side = 'in'), 0), 2),
            round(COALESCE(sum(f.monthly) FILTER (WHERE f.side = 'out'), 0), 2),
-           COALESCE(bool_or(f.monthly IS NULL), false),
-           COALESCE(bool_or(f.side = 'out' AND r.target_account_id IS NULL
-                            AND NOT EXISTS (SELECT 1 FROM finance.savings_plans sp WHERE sp.recurring_payment_id = h.head)
-                            AND NOT EXISTS (SELECT 1 FROM finance.savings_goals g WHERE g.recurring_payment_id = h.head)
-                            AND NOT EXISTS (SELECT 1 FROM finance.pension p WHERE p.recurring_payment_id = h.head)), false)
-    INTO v_in, v_out, v_fgap, v_spend
-    FROM finance.fn_account_flows(p_account_id) f
-    JOIN finance.recurring_payments r ON r.id = f.rp_id
-    CROSS JOIN LATERAL (SELECT finance.fn_recurring_lineage_head(r.id) AS head) h;
+           COALESCE(bool_or(f.monthly IS NULL), false)
+    INTO v_in, v_out, v_fgap
+    FROM finance.fn_account_flows(p_account_id) f;
+    v_spend := finance.fn_account_has_expenses(p_account_id);
 
     SELECT * INTO v_ev FROM finance.fn_account_everyday_per_day(p_account_id);
     IF v_spend OR v_ev.source = 'account' THEN
@@ -160,7 +156,7 @@ BEGIN
     v_bal := COALESCE(v_bal, finance.fn_get_balance_as_of(p_account_id, v_today), 0);
     v_gap := v_gap OR v_fgap;
 
-    v_state := CASE WHEN v_gap OR v_everyday = 'unknown' THEN 'neutral'
+    v_state := CASE WHEN v_gap OR (v_everyday = 'unknown' AND (v_out_on IS NULL OR v_ev.source = 'none')) THEN 'neutral'
                     WHEN v_out_on <= (v_today + make_interval(months => v_alert))::date THEN 'alert'
                     WHEN v_out_on IS NOT NULL THEN 'warn'
                     ELSE 'ok' END;
@@ -195,5 +191,25 @@ BEGIN
         'state', v_state, 'fx_gap', v_gap, 'reserved', round(v_res, 2), 'min_free', round(v_min_free, 2), 'min_free_date', v_free_date,
         'drawdown', v_drawdown, 'inflow_ends', v_in_ends,
         'timing_fixable', CASE WHEN v_out_on IS NOT NULL AND v_out_on <= v_until - 31 THEN v_fixable END);
+END;
+$$;
+
+-- ============================================================
+-- finance.fn_account_has_expenses(p_account_id) (READ, STABLE, Hilfs-fn) -- ist das Konto ein Ausgabenkonto?
+--   true = es hat Abgaenge, die weder Uebertrag noch Sparplan/Sparziel/Vorsorge sind (Miete, Strom, Kredit).
+--   Konsumenten: fn_account_funding, fn_household_everyday_month.
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_account_has_expenses(p_account_id int)
+RETURNS boolean
+LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN EXISTS (
+        SELECT 1 FROM finance.fn_account_flows(p_account_id) f
+        JOIN finance.recurring_payments r ON r.id = f.rp_id
+        CROSS JOIN LATERAL (SELECT finance.fn_recurring_lineage_head(r.id) AS head) h
+        WHERE f.side = 'out' AND r.target_account_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM finance.savings_plans sp WHERE sp.recurring_payment_id = h.head)
+          AND NOT EXISTS (SELECT 1 FROM finance.savings_goals g WHERE g.recurring_payment_id = h.head)
+          AND NOT EXISTS (SELECT 1 FROM finance.pension p WHERE p.recurring_payment_id = h.head));
 END;
 $$;

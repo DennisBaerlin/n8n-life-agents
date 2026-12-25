@@ -149,7 +149,17 @@ BEGIN
   v := finance.fn_account_funding(v_spend);
   IF (v->>'state') <> 'ok' OR (v->>'everyday') <> 'estimated' OR (v->>'everyday_per_day')::numeric <> -10 THEN
     RAISE EXCEPTION 'FAIL [k2] Ausgabenkonto mit Auszug -> netto -10 je Tag eingerechnet, got %', v; END IF;
-  RAISE NOTICE 'PASS [k] Alltagsausgaben: unbekannt -> neutral, mit Auszug netto eingerechnet';
+  -- Sammelphase: ohne Alltag gedeckt -> neutral; schon ohne Alltag zu knapp -> Warnung bleibt, auch in der Konten-Ampel
+  DELETE FROM finance.bank_statements WHERE account_id = v_spend AND period_end = t - 95;
+  v := finance.fn_account_funding(v_spend);
+  IF (v->>'state') <> 'neutral' OR (v->>'everyday') <> 'unknown' THEN RAISE EXCEPTION 'FAIL [k3] Sammelphase gedeckt -> neutral, got %', v; END IF;
+  UPDATE finance.recurring_payments SET amount = -29000 WHERE account_id = v_spend;
+  v := finance.fn_account_funding(v_spend);
+  IF (v->>'state') <> 'alert' OR (v->>'everyday') <> 'unknown' THEN RAISE EXCEPTION 'FAIL [k4] Sammelphase, Geld reicht nicht -> alert, got %', v; END IF;
+  DELETE FROM finance.bank_statements WHERE account_id = v_spend;
+  v := finance.fn_account_funding(v_spend);
+  IF (v->>'state') <> 'neutral' THEN RAISE EXCEPTION 'FAIL [k5] ohne Auszug bleibt neutral, got %', v; END IF;
+  RAISE NOTICE 'PASS [k] Alltagsausgaben: unbekannt -> neutral, mit Auszug netto eingerechnet, Warnung bleibt in der Sammelphase';
 
   -- ===== Schwelle = Ziel-Geld des Kontos (Ziel-Geld ist nicht frei), je Tag =====
   -- [l] 10000 Saldo, 6000 fuer ein Ziel zurueckgelegt, Sparplan -1000/Monat ab t+3 (nicht ziel-verknuepft): frei 4000 ->

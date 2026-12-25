@@ -6,7 +6,8 @@
 --   Geld-Konto festgelegt oder geschaetzt, fn_account_everyday_per_day), Eltern-Blick wie fn_liquidity_snapshot: aktive
 --   cash-Konten ohne kind-besessene (core.fn_household_persons). Konten ohne bekannten Wert fehlen (unbekannt, nicht 0) ->
 --   accounts nennt, aus wie vielen Konten die Zahl stammt, fixed_accounts davon mit festgelegtem Betrag,
---   collecting_accounts die Konten, deren Schaetzung noch nicht gestartet ist und die Ausgaben haben. Keine Eingabe.
+--   collecting_accounts die Ausgabenkonten, deren Alltag noch fehlt: Schaetzung nicht gestartet, oder kein Auszug und
+--   Abgaenge (fn_account_has_expenses), sobald ein anderes Konto Auszuege oder einen Betrag hat. Keine Eingabe.
 --   Konsumenten: fn_advisor_review (cashflow_coverage, savings_squeeze, Digest), fn_cashflow_coverage_fold,
 --   fn_savings_squeeze_fold, fn_liquidity_snapshot (monthly_expenses_eur = Pflicht + Alltag -> Notreserve/Runway).
 --   plpgsql: liest eine View aus einer alphabetisch spaeteren R__v_-Datei (late-bound).
@@ -25,7 +26,9 @@ BEGIN
            COALESCE(bool_or(e.provisional), false),
            COALESCE(bool_or(e.everyday_per_month <> 0 AND finance.fn_to_eur(e.everyday_per_month, e.currency) IS NULL), false),
            (count(*) FILTER (WHERE e.everyday_source = 'account'))::int,
-           (count(*) FILTER (WHERE e.everyday_source = 'collecting' AND e.everyday_spends IS DISTINCT FROM false))::int
+           (count(*) FILTER (WHERE e.everyday_source = 'collecting' AND e.everyday_spends IS DISTINCT FROM false)
+            + CASE WHEN bool_or(e.everyday_source <> 'none')
+                   THEN count(*) FILTER (WHERE e.everyday_source = 'none' AND finance.fn_account_has_expenses(e.account_id)) ELSE 0 END)::int
     FROM finance.account_everyday_spending e
     LEFT JOIN core.fn_household_persons() hp ON hp.person_id = e.owner_person_id
     WHERE hp.role IS DISTINCT FROM 'child';

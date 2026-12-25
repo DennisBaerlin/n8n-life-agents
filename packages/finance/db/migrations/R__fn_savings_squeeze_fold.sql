@@ -36,7 +36,9 @@ BEGIN
             PERFORM core.fn_mark_told('finance', p_chat_id, 'savings_squeeze');
             RETURN jsonb_build_object('savings_squeeze', jsonb_build_object(
                 'account_change', round(v_change, 2),
-                'note', CASE WHEN v_free < 0
+                'note', CASE WHEN v_ev.accounts = 0 OR v_ev.collecting_accounts > 0
+                             THEN 'Everyday spending is not known yet for every account, the real figures are worse. ' ELSE '' END
+                        || CASE WHEN v_free < 0
                              THEN 'Warning: spending, loan instalments and everyday spending already exceed income; with the current savings '
                                   || 'rates the current account shrinks by about ' || round(abs(v_change), 2)
                                   || ' EUR/month. Levers: lower a savings rate, cut expenses or raise income.'

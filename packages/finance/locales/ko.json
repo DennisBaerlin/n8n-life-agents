@@ -1589,6 +1589,8 @@
   "finance.account_short.row_move_detail": "{from}에서",
   "finance.account_short.row_no_statement": "계좌 내역 없이 계산했어요",
   "finance.account_short.row_no_statement_detail": "예정된 결제만, 여유 자금 없이",
+  "finance.account_short.row_no_everyday": "생활비를 빼고 계산했어요",
+  "finance.account_short.row_no_everyday_detail": "아직 계좌 내역이 부족해요. 실제로는 더 빠듯할 수 있어요",
   "finance.account_short.row_funding_note": "최저 잔액",
   "finance.account_short.row_funding_detail": "그 뒤에는 예정된 출금을 감당하지 못해요",
   "finance.account_short.caption": "{account}의 잔액이 빠듯해져요. {date}부터 여유 자금({buffer})이 바닥날 것 같아요.",

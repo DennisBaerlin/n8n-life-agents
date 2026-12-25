@@ -32,7 +32,7 @@
 --   Notreserve-Ziel/Runway nicht zu rosig wirken. Eltern-Blick = derselbe Scope wie das freie Cash ohne Kinderkonten.
 --
 --   Rueckgabe: jsonb { cash_eur, earmarked_eur, emergency_eur, monthly_expenses_eur (>=0, ABS), fixed_expenses_eur,
---   everyday_eur, everyday_accounts, everyday_fixed_accounts, everyday_collecting_accounts, everyday_provisional, monthly_income_eur, has_data, has_fx_gap }. has_fx_gap =
+--   everyday_eur, everyday_accounts, everyday_fixed_accounts, everyday_collecting_accounts, everyday_missing (Alltag fehlt ganz oder teilweise), everyday_provisional, monthly_income_eur, has_data, has_fx_gap }. has_fx_gap =
 --   true, wenn ein aktives Cash-Konto mit Guthaben in einer Fremdwaehrung ohne FX-Kurs liegt (balance_eur IS NULL ->
 --   still 0) oder ein laufender Dauerauftrag bzw. eine Alltags-Schaetzung ohne Kurs in der Pflicht-Basis fehlt.
 --   career.fn_runway reicht das Flag durch, der Renderer warnt.
@@ -49,6 +49,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
         'everyday_accounts',    e.accounts,
         'everyday_fixed_accounts',      e.fixed_accounts,
         'everyday_collecting_accounts', e.collecting_accounts,
+        'everyday_missing',     e.accounts = 0 OR e.collecting_accounts > 0,
         'everyday_provisional', e.provisional,
         'monthly_income_eur',   m.monthly_income_eur,
         'has_data',             (c.cash_eur > 0 OR m.monthly_income_eur > 0 OR m.monthly_expenses_eur > 0),

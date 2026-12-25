@@ -93,6 +93,11 @@ BEGIN
          OR (v_bas->>'everyday_collecting_accounts')::int <> r.collecting_accounts THEN RAISE EXCEPTION 'FAIL [4d %] Notreserve-Basis, got %', v_case, v_bas; END IF;
     END LOOP;
   END;
+  -- eigener Betrag nur auf einem Konto, das andere hat Miete und keinen Auszug -> der Alltag fehlt dort, das steht da
+  UPDATE finance.accounts SET everyday_monthly = 100 WHERE id = v_b;
+  SELECT * INTO r FROM finance.fn_household_everyday_month();
+  IF r.collecting_accounts - v_base.collecting_accounts <> 1 OR NOT (finance.fn_liquidity_snapshot()->>'everyday_missing')::boolean THEN
+    RAISE EXCEPTION 'FAIL [5] Ausgabenkonto ohne Auszug fehlt still: %', r; END IF;
   RAISE NOTICE 'PASS [4] Herkunft des Alltags in allen Haushalts-Saetzen';
 END $$;
 ROLLBACK;

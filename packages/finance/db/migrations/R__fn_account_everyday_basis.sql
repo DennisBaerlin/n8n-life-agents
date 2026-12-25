@@ -5,6 +5,7 @@
 --   angelegt sind („Import zuerst“): Gehalt und Uebertraege bleiben ungematcht und landen im Alltag. Er zaehlt deshalb
 --   nie (reason 'earliest'), auch wenn es nur ihn gibt. Gezaehlt werden von den uebrigen die juengsten, bis
 --   finance.everyday_window_months x fn_everyday_month_days Tage voll sind (immer ganze Auszuege); aeltere entfallen.
+--   Ein Fenster unter everyday_min_months zaehlt als everyday_min_months, sonst startete die Schaetzung nie.
 --   days = Tage nach dem damaligen Schnitt (period_end - GREATEST(period_start - 1, prev_last_reconciled_at,
 --   opening_balance_date)); unmatched_* zaehlt nur Zeilen danach (Schnitt wie fn_statement_prepare).
 --   Sonderausgaben (oneoff_out <= 0, Teil von unmatched_out) zaehlen nicht zum Tageswert: Auszuege mit expense_threshold
@@ -31,7 +32,8 @@ RETURNS TABLE(period_start date, period_end date, days int, unmatched_out numeri
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_open   DATE;
-    v_window INT := core.fn_config_require('finance', 'finance', 'everyday_window_months')::int * finance.fn_everyday_month_days();
+    v_window INT := GREATEST(core.fn_config_require('finance', 'finance', 'everyday_window_months')::int,
+                             core.fn_config_require('finance', 'finance', 'everyday_min_months')::int) * finance.fn_everyday_month_days();
 BEGIN
     SELECT a.opening_balance_date INTO v_open FROM finance.accounts a WHERE a.id = p_account_id;
     RETURN QUERY

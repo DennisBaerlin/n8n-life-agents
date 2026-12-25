@@ -192,7 +192,8 @@ BEGIN
                              v_name, CASE WHEN p_ask THEN '' ELSE ' after this change' END,
                              t_out,
                              CASE WHEN v_every > 0 THEN format(' plus about %s everyday spending%s', t_every,
-                                                               CASE WHEN v_f->>'everyday' = 'account' THEN ' (set by the user)' ELSE ' (estimated)' END) ELSE '' END,
+                                                               CASE WHEN v_f->>'everyday' = 'account' THEN ' (set by the user)' ELSE ' (estimated)' END)
+                                  WHEN v_f->>'everyday' = 'unknown' THEN ' (everyday spending not known yet and not included)' ELSE '' END,
                              t_in, t_gap,
                              t_bal, t_res, to_char(v_date, 'DD.MM.YYYY'),
                              CASE WHEN p_ask THEN ' The card already showed these figures: reply with one short sentence that it is saved, then ASK the user where the missing money comes from (core rule 9, savings_funding) with the choices inside that one question; repeat no figure and add nothing else.'

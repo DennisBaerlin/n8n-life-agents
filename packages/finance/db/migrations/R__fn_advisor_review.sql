@@ -632,7 +632,7 @@ BEGIN
                            WHERE s.account_id = h.target_account_id AND s.goal_status = 'active' AND s.share_eur > 0))
     LOOP
         -- neutral = Alltag oder Kurs unbekannt: dann waere das freie Geld zu hoch
-        SELECT CASE WHEN f->>'state' <> 'neutral' THEN (f->>'min_free')::numeric END INTO v_free_after FROM finance.fn_account_funding(r.src) f;
+        SELECT CASE WHEN f->>'state' <> 'neutral' AND f->>'everyday' <> 'unknown' THEN (f->>'min_free')::numeric END INTO v_free_after FROM finance.fn_account_funding(r.src) f;
         v_alerts := v_alerts || jsonb_build_object(
             'metric_key', 'standing_order_ending:' || r.head,
             'kind',       'standing_order_ending',

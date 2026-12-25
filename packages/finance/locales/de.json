@@ -1589,6 +1589,8 @@
   "finance.account_short.row_move_detail": "von {from}",
   "finance.account_short.row_no_statement": "Ohne Kontoauszug gerechnet",
   "finance.account_short.row_no_statement_detail": "nur deine geplanten Zahlungen, ohne Puffer",
+  "finance.account_short.row_no_everyday": "Ohne Alltagsausgaben gerechnet",
+  "finance.account_short.row_no_everyday_detail": "dafür gibt es noch zu wenige Kontoauszüge, es wird eher knapper",
   "finance.account_short.row_funding_note": "niedrigster Kontostand",
   "finance.account_short.row_funding_detail": "danach reicht es nicht für die geplanten Abbuchungen",
   "finance.account_short.caption": "Auf {account} wird es knapp: Ab {date} ist dein Puffer von {buffer} voraussichtlich aufgebraucht.",

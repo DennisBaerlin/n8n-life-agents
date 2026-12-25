@@ -1589,6 +1589,8 @@
   "finance.account_short.row_move_detail": "from {from}",
   "finance.account_short.row_no_statement": "Calculated without a bank statement",
   "finance.account_short.row_no_statement_detail": "only your planned payments, no buffer",
+  "finance.account_short.row_no_everyday": "Calculated without everyday spending",
+  "finance.account_short.row_no_everyday_detail": "too few bank statements so far, it will be tighter in reality",
   "finance.account_short.row_funding_note": "lowest balance",
   "finance.account_short.row_funding_detail": "after that it does not cover the planned payments",
   "finance.account_short.caption": "Money on {account} is getting tight: from {date} your buffer of {buffer} is likely used up.",

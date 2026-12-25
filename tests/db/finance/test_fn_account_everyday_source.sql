@@ -155,6 +155,21 @@ BEGIN
   RAISE NOTICE 'PASS eigener Betrag vor Schaetzung in allen Lesern, 0 und zurueck, Backstops';
 END $$;
 
+-- Fenster kleiner als der Start: die Schaetzung startet trotzdem
+DO $$
+DECLARE t DATE := CURRENT_DATE; v_a INT; r record;
+BEGIN
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__t_src_win__', 'cash', 'EUR', 'active') RETURNING id INTO v_a;
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
+                                       line_count, matched_count, unmatched_out, unmatched_in)
+  SELECT v_a, t - 29 - 30 * i, t - 30 * i, 100, 100, 'EUR', 5, 0, -300, 0 FROM generate_series(0, 3) i;
+  UPDATE core.config SET value = '1' WHERE category = 'finance' AND key = 'everyday_window_months';
+  SELECT * INTO r FROM finance.fn_account_everyday_per_day(v_a);
+  IF r.source IS DISTINCT FROM 'estimate' OR r.per_day <> -10 THEN RAISE EXCEPTION 'FAIL [F1] Fenster 1, Start 2: %', r; END IF;
+  UPDATE core.config SET value = '6' WHERE category = 'finance' AND key = 'everyday_window_months';
+  RAISE NOTICE 'PASS Fenster unter dem Start haelt die Schaetzung nicht auf';
+END $$;
+
 -- Vorwarnung: Berater-Saetze nennen die Herkunft
 DO $$
 DECLARE
@@ -170,12 +185,17 @@ BEGIN
   SELECT a INTO v_al FROM jsonb_array_elements(finance.fn_advisor_review('finance')->'alerts') a WHERE a->>'metric_key' = 'account_coverage:' || v_a;
   IF v_al->'msg'->0->'params'->'everyday'->>'value' IS DISTINCT FROM 'finance.advisor.coverage_everyday_collecting' THEN
     RAISE EXCEPTION 'FAIL [W1] Sammelphase: Alltag fehlt noch: %', v_al; END IF;
+  -- dasselbe im Bild, das der Nutzer zuerst sieht
+  IF NOT finance.fn_advisor_alert_prompt(v_al, '1')->'card'->'picture' @? '$.data.rows[*] ? (@.name.value == "finance.account_short.row_no_everyday")' THEN
+    RAISE EXCEPTION 'FAIL [W1b] Bild sagt nicht, dass der Alltag fehlt: %', finance.fn_advisor_alert_prompt(v_al, '1'); END IF;
   UPDATE finance.accounts SET everyday_monthly = 450 WHERE id = v_a;
   SELECT a INTO v_al FROM jsonb_array_elements(finance.fn_advisor_review('finance')->'alerts') a WHERE a->>'metric_key' = 'account_coverage:' || v_a;
   IF v_al->'msg'->0->'params'->'everyday'->>'value' IS DISTINCT FROM 'finance.advisor.coverage_everyday_account'
      OR v_al->'msg'->0->'params'->'everyday'->'params'->'per_day' IS DISTINCT FROM core.fn_ui_money(14.78, 'EUR')
      OR v_al->'msg' @? '$[*] ? (@.value == "finance.advisor.account_coverage_provisional")' THEN
     RAISE EXCEPTION 'FAIL [W2] eigener Betrag: %', v_al; END IF;
+  IF finance.fn_advisor_alert_prompt(v_al, '1')->'card'->'picture' @? '$.data.rows[*] ? (@.name.value starts with "finance.account_short.row_no_")' THEN
+    RAISE EXCEPTION 'FAIL [W2b] Bild mit eigenem Betrag: %', finance.fn_advisor_alert_prompt(v_al, '1'); END IF;
 
   -- Notreserve-Kandidat sagt, ob der Alltag bekannt ist
   SELECT c INTO v_c FROM jsonb_array_elements(finance.fn_emergency_reserve_candidates()) c WHERE c->>'name' = '__t_src_warn__';

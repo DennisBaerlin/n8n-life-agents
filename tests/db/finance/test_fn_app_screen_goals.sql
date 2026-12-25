@@ -695,6 +695,10 @@ DECLARE
   v_case text; v_row jsonb; v_b jsonb;
 BEGIN
   UPDATE finance.savings_goals SET target_amount = NULL, target_months = 3 WHERE kind = 'emergency_reserve';
+  -- gemeinsames Konto mit Auszug ohne Ausgaben: dort ist „kein Alltag“ bekannt, sonst fehlte es als Ausgabenkonto
+  INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
+                                       line_count, matched_count, unmatched_out, unmatched_in)
+  VALUES (v_joint, current_date - 34, current_date - 5, 100, 100, 'EUR', 1, 1, 0, 0);
   FOREACH v_case IN ARRAY ARRAY['provisional', 'mixed', 'fixed', 'partial', 'missing'] LOOP
     UPDATE finance.accounts SET everyday_monthly = CASE WHEN id = v_joint AND v_case IN ('mixed', 'fixed', 'partial') THEN 200
                                                         WHEN id = v_giro AND v_case = 'fixed' THEN 450 END WHERE id IN (v_giro, v_joint);

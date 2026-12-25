@@ -42,7 +42,7 @@ BEGIN
             'everyday_accounts', (v_snap->>'everyday_accounts')::int,
             'everyday_fixed_accounts', (v_snap->>'everyday_fixed_accounts')::int,
             'everyday_collecting_accounts', (v_snap->>'everyday_collecting_accounts')::int,
-            'everyday_missing', (v_snap->>'everyday_accounts')::int = 0 OR (v_snap->>'everyday_collecting_accounts')::int > 0,
+            'everyday_missing', (v_snap->>'everyday_missing')::boolean,
             'everyday_provisional', (v_snap->>'everyday_provisional')::boolean);
     v_opts := CASE WHEN v_month > 0 THEN jsonb_build_array(
                   jsonb_build_object('months', 3, 'eur', round(3 * v_month, 2)),

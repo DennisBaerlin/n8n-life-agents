@@ -214,7 +214,9 @@ BEGIN
             || CASE WHEN v_er->>'target_kind' = 'months'
                     THEN ' (target ' || (v_er->>'months') || ' months of expenses at ' || (v_er->'basis'->>'monthly_eur')
                          || ' EUR: fixed ' || (v_er->'basis'->>'fixed_eur') || ' EUR + everyday '
-                         || (v_er->'basis'->>'everyday_eur') || ' EUR)'
+                         || (v_er->'basis'->>'everyday_eur') || ' EUR'
+                         || CASE WHEN (v_er->'basis'->>'everyday_missing')::boolean
+                                 THEN ', everyday spending not known yet for every account, so the target is too low' ELSE '' END || ')'
                     ELSE ' (fixed amount)' END
             || CASE WHEN jsonb_array_length(v_er->'accounts') > 0
                     THEN '; lies on ' || (SELECT string_agg(COALESCE(a->>'label', a->>'name') || ' ' || (a->>'eur') || ' EUR', ', ')

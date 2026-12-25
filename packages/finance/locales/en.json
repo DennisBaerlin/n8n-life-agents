@@ -1357,6 +1357,7 @@
   "finance.note.recurring_skipped_more": "These payments are dropped because of the pause: {dates} and {n} more.",
   "finance.note.recurring_change_dropped": "The planned change from {date} no longer applies. The amount is {amount}.",
   "finance.note.recurring_changes_dropped": "The planned changes from {dates} no longer apply. The amount is {amount}.",
+  "finance.note.recurring_planned_next": "From {date}, {amount} applies as planned.",
   "finance.hitl.btn_defer": "✅ Put on hold",
   "finance.hitl.btn_defer_done": "✅ Put on hold",
   "finance.hitl.caption_defer": "I will put the entry on hold as soon as you tap “{verb}”.",

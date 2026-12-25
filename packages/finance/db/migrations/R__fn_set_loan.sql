@@ -3,7 +3,7 @@
 --   Aendert Konditionen/Status eines bestehenden Kredits. Partielles Update (leer = unveraendert; Leeren geht nicht).
 --   Zins/Tilgung je Rate liefert finance.loan_overview live aus der Restschuld.
 --   Rate / Abbuchungstag: stehen nur an der Raten-Kette. Eine Aenderung laeuft ueber
---   fn_change_owned_recurring: Korrektur direkt nach der Anlage in place, sonst ein neues Glied ab effective_from
+--   fn_change_owned_terms: Korrektur direkt nach der Anlage oder an einer geplanten Aenderung in place, sonst ein neues Glied ab effective_from
 --   (Default: naechster noch nicht erledigter Termin) -- die alte Rate bleibt Historie (in place ueberschrieben
 --   verschoebe ein neuer Tag das Raster gebuchter Termine). Kredit ohne Raten-Kette + Rate -> neue Kette ab
 --   effective_from (Pflicht: Termin der ersten Rate); ohne genannten Status wird der Kredit dabei aktiv.
@@ -20,11 +20,12 @@
 --   interest_rate, interest_rate_fixed_until, term_end_date, monthly_annuity, schedule_day_of_month, effective_from,
 --   original_amount, disbursement_date, status, notes.
 --   RUECKGABE: {ok:true, loan_id, recurring_payment_id (Kopf), split, previous_id (nur bei Split), effective_from (nur
---   bei Raten-/Tagesaenderung), balance_at_fixed_until, balance_at_term_end (voraussichtliche Restschuld, loan_overview),
+--   bei Raten-/Tagesaenderung, ebenso previous_amount = bisherige Rate, later_planned und card_lines aus
+--   fn_change_owned_terms), balance_at_fixed_until, balance_at_term_end (voraussichtliche Restschuld, loan_overview),
 --   effective (aufgeloeste relative Daten)}.
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), neg. Zins, Rate<=0, aktiv ohne Rate, Rate ohne ersten Termin, unbekannter status, paid_off mit Restschuld -> code use_settle_tool (tool_settle_loan bucht die Abloese), wirksame Rate unter
 --   dem Monatszins der Restschuld -> {interest, payment}, Ursprungswerte bei frischem Kredit / Datum in der Zukunft /
---   Betrag unter der Eroeffnungs-Restschuld, Laufzeit-Widerspruch, Split-Guards, interest_rate mit zu vielen
+--   Betrag unter der Eroeffnungs-Restschuld, Laufzeit-Widerspruch, Split-Guards, planned_change/already_booked (fn_recurring_change_target), interest_rate mit zu vielen
 --   Nachkommastellen oder zu gross (fn_rate_precision_reason), ungueltiger schedule_day_of_month (fn_schedule_dom_reason),
 --   kein Wert weicht vom Bestand ab ->
 --   {no_change:true}) -> {ok:false} ohne Write.
@@ -57,6 +58,7 @@ DECLARE
     v_ov          RECORD;
     v_dates       JSONB;
     v_nums        JSONB;
+    v_tgt         JSONB;
 BEGIN
     -- unlesbare Zahl -> {ok:false}; sonst bliebe der alte Wert still stehen (leer = unveraendert)
     v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['interest_rate', 'monthly_annuity', 'original_amount']);
@@ -83,8 +85,13 @@ BEGIN
     END IF;
     SELECT * INTO v_acc FROM finance.accounts WHERE id = v_loan.loan_account_id;
     v_rp := v_loan.recurring_payment_id;
+    -- Rate/Tag: verglichen wird mit dem Glied, das gemeint ist (auch eine geplante Aenderung)
+    IF v_rp IS NOT NULL AND (v_annuity IS NOT NULL OR v_dom IS NOT NULL) THEN
+        v_tgt := finance.fn_recurring_change_target(v_rp, v_eff_from);
+        IF NOT (v_tgt->>'ok')::boolean THEN RETURN v_tgt; END IF;
+    END IF;
     SELECT abs(amount) INTO v_cur_amount FROM finance.recurring_payments
-     WHERE id = finance.fn_recurring_current(v_rp, COALESCE(v_eff_from, v_today));
+     WHERE id = COALESCE((v_tgt->>'id')::int, finance.fn_recurring_current(v_rp, COALESCE(v_eff_from, v_today)));
 
     -- Korrigierbare Guards
     -- "abbezahlt" mit offener Restschuld nur ueber fn_settle_loan: nur dort entsteht die Abloese-Buchung, die die
@@ -188,7 +195,7 @@ BEGIN
          OR COALESCE(NULLIF(p->>'notes', ''), v_loan.notes) IS DISTINCT FROM v_loan.notes
          OR (v_annuity IS NOT NULL AND v_annuity IS DISTINCT FROM v_cur_amount)
          OR (v_dom IS NOT NULL AND v_dom IS DISTINCT FROM (SELECT schedule_day_of_month FROM finance.recurring_payments
-                                                            WHERE id = finance.fn_recurring_current(v_rp, COALESCE(v_eff_from, v_today))))) THEN
+                                                            WHERE id = (v_tgt->>'id')::int))) THEN
         RETURN jsonb_build_object('ok', false, 'no_change', true,
             'reason', 'Nothing to change: the loan already has exactly these values - the earlier change is saved. '
                    || 'Do not call tool_set_loan again for it.');
@@ -204,7 +211,7 @@ BEGIN
             NULL, NULL, NULL);
         v_chg := jsonb_build_object('split', false, 'effective_from', v_eff_from);
     ELSIF v_rp IS NOT NULL AND ((v_annuity IS NOT NULL AND v_annuity IS DISTINCT FROM v_cur_amount) OR v_dom IS NOT NULL) THEN
-        v_chg := finance.fn_change_owned_recurring(v_rp, v_eff_from, -v_annuity, NULL, NULL, v_dom);
+        v_chg := finance.fn_change_owned_terms(v_rp, v_eff_from, -v_annuity, NULL, NULL, v_dom);
         IF (v_chg->>'ok')::boolean IS DISTINCT FROM true THEN
             RETURN v_chg;
         END IF;
@@ -251,7 +258,9 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true, 'loan_id', v_id, 'recurring_payment_id', v_rp)
         || jsonb_strip_nulls(jsonb_build_object(
-               'split', v_chg->'split', 'previous_id', v_chg->'previous_id', 'effective_from', v_chg->'effective_from'))
+               'split', v_chg->'split', 'previous_id', v_chg->'previous_id', 'effective_from', v_chg->'effective_from',
+               'previous_amount', CASE WHEN v_chg <> '{}'::jsonb THEN v_cur_amount END,
+               'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines'))
         || jsonb_build_object('balance_at_fixed_until', v_ov.balance_at_fixed_until_projected,
                               'balance_at_term_end', v_ov.balance_at_term_end_projected,
                               'effective', v_dates->'resolved');

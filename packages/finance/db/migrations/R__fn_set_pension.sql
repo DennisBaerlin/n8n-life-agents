@@ -4,15 +4,15 @@
 --   ("nicht gesendet = unveraendert").
 --   Wird current_value gesetzt ohne value_updated_at -> value_updated_at = heute (core.fn_today).
 --   Beitrag (steht nur an der Beitrags-Kette):
---     - contribution_amount je Abbuchung, roh und positiv -> fn_change_owned_recurring: Korrektur direkt nach der Anlage
---       in place, sonst neues Glied ab effective_from (Default: naechster noch nicht erledigter Termin) -- der alte Beitrag
+--     - contribution_amount je Abbuchung, roh und positiv -> fn_change_owned_terms: Korrektur direkt nach der Anlage
+--       oder an einer geplanten Aenderung in place, sonst neues Glied ab effective_from (Default: naechster noch nicht erledigter Termin) -- der alte Beitrag
 --       bleibt Historie, ein ueberfaelliger offener Termin behaelt seinen Betrag. Gleicher Beitrag im gleichen Rhythmus
 --       = keine Aenderung. Ein neuer Rhythmus nur zusammen mit dem Betrag.
 --     - Beitrag 0 gibt es nicht: beitragsfrei stellen = status 'paused' (eine Adresse).
 --     - Vorsorge ohne Beitrag (recurring_payment_id NULL): der Beitrag legt die Kette an -- effective_from = erste
 --       Abbuchung und debit_account_id sind dann Pflicht, Rhythmus Default 1 x Monat (wie fn_create_pension).
---     - Ist schon eine Aenderung geplant (Kopf beginnt in der Zukunft), ersetzt ein Beitrag ohne effective_from den
---       geplanten ab dessen Start; ein effective_from davor -> {ok:false}.
+--     - Ist schon eine Aenderung geplant, korrigiert ein Beitrag ohne effective_from diese; mehrere oder ein Tag davor -> code
+--       planned_change (fn_recurring_change_target).
 --   Status-Kaskade ueber alle Glieder der Beitrags-Kette: status in ('paused','paid_out') -> 'paused' (Beitrag verlaesst
 --   den Cashflow); status='active' -> 'active'; ist der Beitrag beendet (fn_close_pension), entsteht eine Folge-Zeile ab
 --   heute (fn_reopen_recurring_payment). status='active' + Beitrag im selben Aufruf: erst reaktivieren, dann der Beitrag.
@@ -24,11 +24,12 @@
 --   RUECKGABE: {ok:true, pension_id, recurring_payment_id (Kopf der Beitrags-Kette, nach einem Reaktivieren die Folge-Zeile),
 --   effective (aufgeloeste relative Daten; mit current_value auch das gespeicherte value_updated_at)}; nur bei geaendertem oder erstem Beitrag zusaetzlich split, previous_id (nur Split),
 --   first_due (erster Termin mit dem neuen Beitrag), contribution_amount (je Abbuchung), monthly_contribution (Monatswert),
---   previous_contribution_amount (Beitrag davor am Stichtag; fehlt beim ersten Beitrag).
+--   previous_contribution_amount (Beitrag davor am Stichtag; fehlt beim ersten Beitrag), later_planned und card_lines
+--   (fn_change_owned_terms).
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), current_value<0, unbekannter status/Rhythmus,
 --   gesetzliche Rente mit Monatsrente/Wert oder als zweite aktive der Person, Beitrag <= 0, Rhythmus/Stichtag ohne Beitrag,
 --   Konto ausser beim ersten Beitrag, Beitrag an einer nicht aktiven Vorsorge, erster Beitrag ohne effective_from/Konto
---   oder auf ein nicht buchbares Konto, Stichtag vor einer geplanten Aenderung, Split-Guards) -> {ok:false}.
+--   oder auf ein nicht buchbares Konto, planned_change/already_booked, Split-Guards) -> {ok:false}.
 --   RAISE bei unbekannter pension_id und wenn fn_reopen_recurring_payment den beendeten Beitrag nicht reaktiviert.
 --   handoff_task_id (optional): Eintrag einer vereinbarten Plan-Aufgabe -> finance.fn_with_handoff (Pruefung, Abschluss
 --   im selben Write, Kartenzeile core.hitl.handoff_note).
@@ -52,11 +53,11 @@ DECLARE
     v_unit     finance.schedule_unit;
     v_acct     INT     := NULLIF(p->>'debit_account_id', '')::int;   -- nur fuer den ersten Beitrag
     v_cur      finance.recurring_payments%ROWTYPE;
-    v_head     finance.recurring_payments%ROWTYPE;
     v_added    BOOLEAN := false;
     v_chg      JSONB;
     v_post     JSONB   := '{}'::jsonb;
     v_nums     JSONB;
+    v_tgt      JSONB;
 BEGIN
     -- Vereinbarte Plan-Aufgabe (Uebergabe Berater -> Buchhalter): pruefen, schreiben, abschliessen in einer Transaktion
     IF NULLIF(btrim(COALESCE(p->>'handoff_task_id', '')), '') IS NOT NULL THEN
@@ -111,7 +112,6 @@ BEGIN
     END IF;
 
     -- Beitrag: alle korrigierbaren Ablehnungen vor dem ersten Write
-    SELECT * INTO v_head FROM finance.recurring_payments WHERE id = finance.fn_recurring_lineage_head(v_rp);
     SELECT * INTO v_cur  FROM finance.recurring_payments WHERE id = finance.fn_recurring_current(v_rp, COALESCE(v_eff, v_today));
     IF v_contrib IS NOT NULL AND v_contrib <= 0 THEN
         RETURN jsonb_build_object('ok', false,
@@ -148,13 +148,9 @@ BEGIN
         END IF;
         v_added := true;
     END IF;
-    -- Geplante Aenderung (Kopf mit Vorgaenger beginnt erst): ein Stichtag davor liesse zwei kuenftige Wechsel entstehen
-    IF v_contrib IS NOT NULL AND v_eff IS NOT NULL AND v_head.predecessor_id IS NOT NULL
-       AND v_head.valid_from > v_today AND v_eff < v_head.valid_from THEN
-        RETURN jsonb_build_object('ok', false,
-            'reason', 'A contribution change is already planned from ' || v_head.valid_from || '. Give an effective date on or after '
-                   || 'that day, or leave it empty to replace the planned contribution from ' || v_head.valid_from || '.',
-            'planned_from', v_head.valid_from);
+    IF v_contrib IS NOT NULL AND v_rp IS NOT NULL THEN
+        v_tgt := finance.fn_recurring_change_target(v_rp, v_eff);
+        IF NOT (v_tgt->>'ok')::boolean THEN RETURN v_tgt; END IF;
     END IF;
 
     -- Ein {ok:false} des Ketten-Helfers nach den ersten Writes -> SQLSTATE FN001 -> Rollback des Blocks -> {ok:false}
@@ -209,11 +205,11 @@ BEGIN
             UPDATE finance.pension SET recurring_payment_id = v_rp WHERE id = v_id;
             v_chg := jsonb_build_object('split', false);
         ELSIF v_contrib IS NOT NULL THEN
-            -- nach einem Reaktivieren ist das massgebliche Glied die Folge-Zeile
-            SELECT * INTO v_cur FROM finance.recurring_payments WHERE id = finance.fn_recurring_current(v_rp, COALESCE(v_eff, v_today));
+            -- verglichen wird mit dem Glied, das gemeint ist: eine geplante Aenderung, nach einem Reaktivieren die Folge-Zeile
+            SELECT * INTO v_cur FROM finance.recurring_payments WHERE id = (finance.fn_recurring_change_target(v_rp, v_eff)->>'id')::int;
             IF v_contrib <> abs(v_cur.amount) OR COALESCE(v_interval, v_cur.schedule_interval) <> v_cur.schedule_interval
                OR COALESCE(v_unit, v_cur.schedule_unit) <> v_cur.schedule_unit THEN
-                v_chg := finance.fn_change_owned_recurring(v_rp, v_eff, -v_contrib, v_interval, v_unit, NULL);
+                v_chg := finance.fn_change_owned_terms(v_rp, v_eff, -v_contrib, v_interval, v_unit, NULL);
                 IF (v_chg->>'ok')::boolean IS DISTINCT FROM true THEN
                     RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = COALESCE(v_chg->>'reason', 'contribution change refused');
                 END IF;
@@ -228,10 +224,12 @@ BEGIN
     IF v_chg IS NOT NULL THEN
         SELECT jsonb_strip_nulls(jsonb_build_object(
                    'split', v_chg->'split', 'previous_id', v_chg->'previous_id',
-                   'first_due', finance.fn_recurring_first_due(r.id),
+                   'first_due', COALESCE(v_chg->'first_due', to_jsonb(finance.fn_recurring_first_due(r.id))),
                    'contribution_amount', abs(r.amount), 'monthly_contribution', abs(r.monthly_equivalent),
+                   'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines',
                    'previous_contribution_amount', v_chg->'previous_contribution_amount'))
-          INTO v_post FROM finance.recurring_payments r WHERE r.id = v_rp;
+          INTO v_post FROM finance.recurring_payments r
+         WHERE r.id = finance.fn_recurring_current(v_rp, COALESCE((v_chg->>'effective_from')::date, v_today));   -- der Kopf kann eine spaetere Aenderung sein
     END IF;
 
     RETURN jsonb_build_object('ok', true, 'pension_id', v_id, 'recurring_payment_id', v_rp) || v_post

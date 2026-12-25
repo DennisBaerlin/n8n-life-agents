@@ -5,7 +5,8 @@
 --   Eine Quelle: Beitrag je Abbuchung, Rhythmus, Tag, Vertragsende und Konto
 --   stehen nur an der Beitrags-Kette.
 --     - Beitrag (premium_amount je Abbuchung oder annual_premium; fn_insurance_fields, bisheriger Rhythmus als Default),
---       Rhythmus oder Tag geaendert -> fn_change_owned_recurring: Korrektur direkt nach der Anlage in place, sonst neues
+--       Rhythmus oder Tag geaendert -> fn_change_owned_terms: Korrektur direkt nach der Anlage oder an einer geplanten
+--       Aenderung in place, sonst neues
 --       Glied ab effective_from (Default: naechster noch nicht erledigter Termin) -- der alte Beitrag bleibt Historie.
 --       Ein neuer Rhythmus ohne neuen Betrag -> {ok:false} (Versicherer berechnen Ratenzuschlaege; das LLM rechnet nicht um).
 --     - Police ohne Beitrag (recurring_payment_id NULL): ein Beitrag legt die Kette an, wie fn_set_loan beim Kredit ohne
@@ -23,12 +24,13 @@
 --   claim_deadline_hours (Nachlass-Felder; leer=unveraendert).
 --   RUECKGABE: {ok:true, insurance_id, recurring_payment_id (Kopf), split/previous_id (nur bei Beitragsaenderung), effective_from (erste
 --   Abbuchung des neuen bzw. nachgetragenen Beitrags), premium_amount + annual_premium (wirksam ab dem Stichtag, nur bei Beitragsaenderung),
+--   previous_premium_amount + previous_annual_premium (bisher, ebenso), later_planned und card_lines (fn_change_owned_terms),
 --   effective (aufgeloeste relative Daten)}.
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, Konto ausser beim Nachtragen, Beitrag <= 0/unstimmig/unlesbar, Rhythmus ohne Betrag, Tag/Ende an einer Police ohne Beitrag, Beitrag
 --   nachtragen an einer nicht aktiven Police, ohne effective_from oder Konto bzw. auf ein Nicht-EUR- oder nicht buchbares Konto,
 --   status/schedule_unit/insurance_type unbekannt, ungueltiger schedule_day_of_month (fn_schedule_dom_reason),
 --   coverage_amount<0, Meldefrist ungueltig, Ende vor Vertragsbeginn,
---   Split-Guards) -> {ok:false}.
+--   Split-Guards, planned_change/already_booked aus fn_recurring_change_target) -> {ok:false}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_set_insurance(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -52,6 +54,7 @@ DECLARE
     v_acct     INT     := NULLIF(p->>'debit_account_id', '')::int;   -- nur zum Nachtragen eines Beitrags
     v_first    DATE;
     v_added    BOOLEAN := false;
+    v_tgt      JSONB;
 BEGIN
     -- relative Datumsangaben ("in 1 month") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p, ARRAY['valid_to', 'effective_from']);
@@ -73,8 +76,14 @@ BEGIN
         RAISE EXCEPTION 'Insurance % not found.', v_id;
     END IF;
     v_head := finance.fn_recurring_lineage_head(v_ins.recurring_payment_id);
+    -- Beitrag/Rhythmus/Tag: verglichen wird mit dem Glied, das gemeint ist (auch eine geplante Aenderung)
+    IF v_head IS NOT NULL AND (NULLIF(p->>'premium_amount', '') IS NOT NULL OR NULLIF(p->>'annual_premium', '') IS NOT NULL
+                               OR v_interval IS NOT NULL OR v_unit IS NOT NULL OR v_dom IS NOT NULL) THEN
+        v_tgt := finance.fn_recurring_change_target(v_head, NULLIF(p->>'effective_from', '')::date);
+        IF NOT (v_tgt->>'ok')::boolean THEN RETURN v_tgt; END IF;
+    END IF;
     SELECT * INTO v_cur FROM finance.recurring_payments
-     WHERE id = finance.fn_recurring_current(v_ins.recurring_payment_id, COALESCE(NULLIF(p->>'effective_from', '')::date, v_today));
+     WHERE id = COALESCE((v_tgt->>'id')::int, finance.fn_recurring_current(v_head, COALESCE(NULLIF(p->>'effective_from', '')::date, v_today)));
 
     -- Rohwerte lesen + pruefen: eine Adresse mit fn_create_insurance und der Karten-Vorschau; ohne neuen Rhythmus gilt
     -- der bisherige (ein reiner Beitrag "jetzt 15" ist je Abbuchung im bisherigen Rhythmus gemeint).
@@ -154,7 +163,7 @@ BEGIN
         v_per := NULL;
     END IF;
     IF v_head IS NOT NULL AND NOT v_added AND (v_per IS NOT NULL OR v_dom IS NOT NULL) THEN
-        v_chg := finance.fn_change_owned_recurring(v_head, NULLIF(p->>'effective_from', '')::date, -v_per,
+        v_chg := finance.fn_change_owned_terms(v_head, NULLIF(p->>'effective_from', '')::date, -v_per,
                      CASE WHEN v_per IS NOT NULL THEN (v_fields->>'schedule_interval')::smallint END,
                      CASE WHEN v_per IS NOT NULL THEN (v_fields->>'schedule_unit')::finance.schedule_unit END, v_dom);
         IF (v_chg->>'ok')::boolean IS DISTINCT FROM true THEN
@@ -204,7 +213,12 @@ BEGIN
     RETURN jsonb_build_object('ok', true, 'insurance_id', v_id, 'recurring_payment_id', v_head)
         || jsonb_strip_nulls(jsonb_build_object(
                'split', v_chg->'split', 'previous_id', v_chg->'previous_id', 'effective_from', COALESCE(v_chg->'effective_from', CASE WHEN v_added THEN to_jsonb(v_first) END),
-               'premium_amount', v_per, 'annual_premium', CASE WHEN v_per IS NOT NULL THEN v_fields->'annual_premium' END))
+               'premium_amount', v_per, 'annual_premium', CASE WHEN v_per IS NOT NULL THEN v_fields->'annual_premium' END,
+               'previous_premium_amount', CASE WHEN v_per IS NOT NULL THEN abs(v_cur.amount) END,
+               'previous_annual_premium', CASE WHEN v_per IS NOT NULL AND v_cur.id IS NOT NULL
+                   THEN finance.fn_annual_equivalent(abs(v_cur.amount), v_cur.schedule_interval, v_cur.schedule_unit,
+                                                     COALESCE(cardinality(v_cur.schedule_days_of_month), 1)) END,
+               'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines'))
         || jsonb_build_object('effective', v_dates->'resolved');
 END;
 $$;

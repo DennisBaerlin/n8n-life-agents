@@ -44,7 +44,7 @@ function Build-SetPension {
 
     $wg = New-FnWriteGate -Fn 'finance.fn_set_pension' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Set pension (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'pension_id')::int AS pension_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, (r->>'contribution_amount')::numeric AS contribution_amount, (r->>'monthly_contribution')::numeric AS monthly_contribution, r->>'first_due' AS first_due, CASE WHEN jsonb_typeof(r->'handoff_diff') = 'array' AND jsonb_array_length(r->'handoff_diff') > 0 THEN (r->'handoff_diff')::text ELSE '' END AS handoff_diff" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'pension_id')::int AS pension_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, (r->>'contribution_amount')::numeric AS contribution_amount, (r->>'monthly_contribution')::numeric AS monthly_contribution, r->>'first_due' AS first_due, r->>'later_planned' AS later_planned, CASE WHEN jsonb_typeof(r->'handoff_diff') = 'array' AND jsonb_array_length(r->'handoff_diff') > 0 THEN (r->'handoff_diff')::text ELSE '' END AS handoff_diff" `
         -Params ([ordered]@{
             handoff_task_id            = '$(''Start'').item.json.handoff_task_id'   # vereinbarte Plan-Aufgabe: finance.fn_with_handoff prueft + schliesst sie im selben Write
             chat_id                    = '$(''Start'').item.json.chat_id'           # Person der Plan-Aufgabe (nie LLM)
@@ -121,15 +121,16 @@ function Build-SetPension {
         ,@('contribution_amount', "={{ `$('Set pension (atomic)').item.json.contribution_amount }}", 'number')
         ,@('monthly_contribution', "={{ `$('Set pension (atomic)').item.json.monthly_contribution }}", 'number')
         ,@('first_due', "={{ `$('Set pension (atomic)').item.json.first_due }}", 'string')
+        ,@('later_planned', "={{ `$('Set pension (atomic)').item.json.later_planned }}", 'string')
     )
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(880, -220) `
         'core.fn_dry_run (DB ist das Gesetz)' `
-        'Dry run = fn_set_pension mit denselben Werten, immer zurückgerollt. Liefert für die Karte den bisherigen und den neuen Beitrag je Abbuchung, den Monatswert und den ersten Termin mit dem neuen Beitrag. ok:false (z. B. current_value < 0, Beitrag 0, erster Beitrag ohne Datum oder Konto) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 400
+        'Dry run = fn_set_pension mit denselben Werten, immer zurückgerollt. Liefert für die Karte den bisherigen und den neuen Beitrag je Abbuchung, den Monatswert, den ersten Termin mit dem neuen Beitrag und Hinweise zu geplanten Änderungen. ok:false (z. B. current_value < 0, Beitrag 0, erster Beitrag ohne Datum oder Konto, planned_change = welche geplante Änderung ist gemeint?) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 200 400
 
     $stickyOv = Build-Sticky 'Doc set_pension' @(2200, -240) `
         'fn_set_pension: partielles UPDATE + Beitrags-Kette + Status-Kaskade' `
-        'Wert/Status/Stammdaten. current_value ohne Datum -> heute. BEITRAG steht nur an der Beitrags-Kette: neuer Beitrag -> fn_change_owned_recurring (Korrektur direkt nach der Anlage in place, sonst neues Glied ab effective_from, Default nächster offener Termin; der alte Beitrag bleibt Historie). Vorsorge ohne Beitrag: der erste Beitrag legt die Kette an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account). Beitrag 0 gibt es nicht (beitragsfrei = status paused). STATUS-KASKADE über alle Glieder: paused/paid_out -> paused; active -> wieder active bzw. Folge-Zeile ab heute, wenn der Beitrag beendet war.' 220 480
+        'Wert/Status/Stammdaten. current_value ohne Datum -> heute. BEITRAG steht nur an der Beitrags-Kette: neuer Beitrag -> fn_change_owned_terms (Korrektur direkt nach der Anlage oder an einer geplanten Änderung in place, sonst neues Glied ab effective_from, Default nächster offener Termin; der alte Beitrag bleibt Historie). Vorsorge ohne Beitrag: der erste Beitrag legt die Kette an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account). Beitrag 0 gibt es nicht (beitragsfrei = status paused). STATUS-KASKADE über alle Glieder: paused/paid_out -> paused; active -> wieder active bzw. Folge-Zeile ab heute, wenn der Beitrag beendet war.' 220 480
 
     $nodes = @($trig, $resPen, $ifPen, $errPen, $readCur, $resPerson, $ifPersonBad, $errPerson, $resAcc, $ifAcc, $errAcc) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)

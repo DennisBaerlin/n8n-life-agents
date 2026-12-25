@@ -302,3 +302,37 @@ test('Dauerauftrag fortsetzen mit neuem Tag: ein Datum, nicht zwei', () => {
   assert.match(c, /Nächste Zahlung/);
   assert.ok(!/Gilt ab/.test(c), c);
 });
+
+// Karten der Aenderungs-Werkzeuge: Ausdruck des Knotens 'Build Approval Summary' im gebauten Workflow, Werte wie aus dem Probelauf
+// (Beweis der Felder: tests/db/finance/test_fn_change_owned_terms.sql)
+const toolCard = (tool, start, dry, current = {}) => {
+  const wf = JSON.parse(fs.readFileSync(path.join(FIN, fs.readdirSync(FIN).find((f) => f.endsWith(`-agent.finance.${tool}.json`))), 'utf8'));
+  const expr = wf.nodes.find((n) => n.name === 'Build Approval Summary').parameters.assignments.assignments[0].value.replace(/^=\{\{/, '').replace(/\}\}$/, '');
+  const nodes = { Start: start, 'Dry run': { r: Object.assign({ ok: true, effective: {} }, dry) }, 'Read Current': current, 'Resolve Person': {}, 'Preview Rate': {}, 'Resolve Debit Account': {} };
+  return compose(new Function('$', `return (${expr});`)((name) => ({ item: { json: nodes[name] } }))).owner.parts.join('\n');
+};
+const note = (key, date, value) => ({ kind: 'note', value: 'finance.note.' + key, params: { date: { kind: 'date', value: date }, amount: { kind: 'money', value, currency: 'EUR' } } });
+
+test('Geplante Aenderung zurueckgenommen: die Karte zeigt den geplanten Betrag als bisherigen und den Wegfall', () => {
+  const lines = { effective_from: '2027-03-01', card_lines: [note('recurring_change_dropped', '2027-03-01', 20)] };
+  const cards = {
+    tool_set_insurance: toolCard('tool_set_insurance', { insurance_name: 'Probe', premium_amount: '20' },
+      Object.assign({ previous_premium_amount: 25, premium_amount: 20, previous_annual_premium: 300, annual_premium: 240 }, lines), { status: 'active' }),
+    tool_set_loan: toolCard('tool_set_loan', { loan_name: 'Probe', monthly_annuity: '20' }, Object.assign({ previous_amount: 25 }, lines), { monthly_annuity: 20 }),
+    tool_set_pension: toolCard('tool_set_pension', { pension_name: 'Probe', contribution_amount: '20' },
+      Object.assign({ previous_contribution_amount: 25, contribution_amount: 20, monthly_contribution: 20, first_due: '2027-03-01' }, lines)),
+  };
+  for (const [tool, text] of Object.entries(cards)) {
+    assert.match(text, /25,00\s€ → 20,00\s€/, tool);
+    assert.match(text, /Gilt ab: 01\.03\.2027/, tool);
+    assert.match(text, /Die geplante Änderung ab 01\.03\.2027 entfällt\. Es gilt 20,00\s€\./, tool);
+  }
+  assert.match(cards.tool_set_insurance, /300,00\s€ → 240,00\s€/);
+});
+
+test('Fruehere von zwei geplanten Aenderungen: die Karte nennt, was danach kommt', () => {
+  const text = toolCard('tool_set_loan', { loan_name: 'Probe', monthly_annuity: '24' },
+    { previous_amount: 28, effective_from: '2027-02-01', card_lines: [note('recurring_planned_next', '2027-05-01', 35)] }, { monthly_annuity: 20 });
+  assert.match(text, /28,00\s€ → 24,00\s€/);
+  assert.match(text, /Ab 01\.05\.2027 gilt wie geplant 35,00\s€\./);
+});

@@ -1357,6 +1357,7 @@
   "finance.note.recurring_skipped_more": "Diese Zahlungen fallen wegen der Pause aus: {dates} und {n} weitere.",
   "finance.note.recurring_change_dropped": "Die geplante Änderung ab {date} entfällt. Es gilt {amount}.",
   "finance.note.recurring_changes_dropped": "Die geplanten Änderungen ab {dates} entfallen. Es gilt {amount}.",
+  "finance.note.recurring_planned_next": "Ab {date} gilt wie geplant {amount}.",
   "finance.hitl.btn_defer": "✅ Zurückstellen",
   "finance.hitl.btn_defer_done": "✅ Zurückgestellt",
   "finance.hitl.caption_defer": "Ich stelle den Eintrag zurück, sobald du auf „{verb}“ tippst.",

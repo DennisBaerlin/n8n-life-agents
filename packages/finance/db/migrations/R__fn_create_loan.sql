@@ -41,7 +41,7 @@
 --   anfaengliche Tilgung; voraussichtliche Restschuld zum Zinsbindungs-/Laufzeitende bei gleichem Zins, ohne
 --   Sondertilgung), card_lines, effective {aufgeloeste Datumsfelder + first_payment_date (Anker); mit installment_count
 --   zusaetzlich installment_count, monthly_annuity, term_end_date}} | {ok:false, reason}
---   ohne Write (code invalid_date bei unaufloesbarem Datum): unlesbare Zahl (fn_resolve_numeric_inputs), Buchungstag, Zinssatz fehlt/negativ/> 4 Nachkommastellen,
+--   ohne Write (code invalid_date bei unaufloesbarem Datum; not_found bei unbekannter real_estate_id): unlesbare Zahl (fn_resolve_numeric_inputs), Buchungstag, Zinssatz fehlt/negativ/> 4 Nachkommastellen,
 --   Restschuld fehlt/<= 0/> original_amount, Betrag <= 0,
 --   Auszahlungsdatum in der Zukunft, Auszahlungskonto ohne Betrag/Datum oder bei laufendem Kredit, Laufzeitende vor
 --   Auszahlung oder vor dem Zinsbindungsende, Rate <= 0, Rate ohne first_payment_date, Rate unter dem Monatszins der
@@ -87,6 +87,8 @@ DECLARE
     v_labels    TEXT[];
     v_inst_end  DATE;
     v_nums      JSONB;
+    v_re_raw    TEXT    := NULLIF(btrim(p->>'real_estate_id', ' ''"'), '');   -- Anfuehrungszeichen weg wie bei der Karte (create_loan.ps1)
+    v_re_id     INT;
     v_pay_tx    INT;
     v_card      JSONB := '[]'::jsonb;
 BEGIN
@@ -111,6 +113,14 @@ BEGIN
     -- je Rastertermin mit fn_period_months, der Anker ist nur die Untergrenze des Rasters (test_fn_create_loan_anchor).
     v_first := finance.fn_schedule_first_occurrence(v_first, 1, 'month'::finance.schedule_unit, v_dom, NULL);
     -- Korrigierbare Input-Pruefungen -> {ok:false} (kein RAISE).
+    IF v_re_raw IS NOT NULL THEN   -- als Text verglichen: eine unlesbare Nummer ist dieselbe Ablehnung, kein Cast-Fehler
+        SELECT r.id INTO v_re_id FROM finance.real_estate r WHERE r.id::text = v_re_raw;
+        IF v_re_id IS NULL THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'not_found',
+                'reason', 'No property with real_estate_id "' || v_re_raw || '" exists. Nothing was saved. Look up the id of the financed '
+                       || 'property (finance.real_estate) and call again, or leave real_estate_id empty if it is not recorded.');
+        END IF;
+    END IF;
     IF v_irate IS NULL OR v_irate < 0 THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'The annual interest rate (interest_rate, in percent) is required and must not be negative'
@@ -292,7 +302,7 @@ BEGIN
             v_irate, v_fixed, v_term_end,
             CASE WHEN v_annuity IS NOT NULL THEN 'active' ELSE 'paused' END::finance.loan_status,
             NULLIF(p->>'notes', ''),
-            v_loan_acc, v_debit, v_disbursement_id, NULLIF(p->>'real_estate_id', '')::int, v_rp_id)
+            v_loan_acc, v_debit, v_disbursement_id, v_re_id, v_rp_id)
     RETURNING id INTO v_loan_id;
 
     -- 4. Restschuld-Eroeffnung auf dem Loan-Konto: frisch = -original_amount zum Auszahlungsdatum, sonst

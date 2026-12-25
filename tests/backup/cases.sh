@@ -10,7 +10,7 @@
 #   U  Rueckweg nach Update: _upg_carry_backup_keys behaelt den uebernommenen Schluessel.
 #   F  `backup auto` (Rechner-Ordner per Helfer-Container): 14 behalten (Fremdes bleibt), --scheduled nur einmal am Tag, doctor ROT/gruen.
 #   M  Mehr als die Sicherung kennt (Teil 10): Profil, Plan, Paket und Person von spaeter; unvollstaendige Sicherung; Datenbank-Funktion
-#      von frueher; „eigene Daten“ in den gefilterten Tabellen.
+#      von frueher; „eigene Daten“ in den gefilterten Tabellen; abgerissener Datenstrom (docker-Attrappe).
 #   L  Leck-Probe: kein Schluessel in Ausgaben, /proc/*/cmdline|environ waehrend eines Restores, Resten im tmpfs.
 #   P  Start-App: Probelauf, Blatt ueber stdin, Hintergrund-Lauf, Sperre, Abbruch.
 #   V  Aufbau der Sicherung gegen diese Version (Versions-Sperre): neuer/aelter/vertraeglich, Release im Kopf.
@@ -935,6 +935,31 @@ q "DELETE FROM agent.core_contexts WHERE name = 'bk_fehlt'; INSERT INTO agent.co
 C3="$(mctx)|$(fin)"; vyes "$M3"; rc=$?
 ok_if M.unvollstaendig-abgelehnt '[ "$rc" -ne 0 ] && grep -q "verify failed: agent.core_contexts" "$W/err.$n" && [ "$(mctx)|$(fin)" = "$C3" ]' "rc=$rc $(js .code) / $(grep -m1 ERROR "$W/err.$n")"
 q "DELETE FROM agent.core_contexts WHERE name = 'bk_fremd'"
+# Abgerissener Strom: die docker-Attrappe laesst psql nur den Anfang des Skripts sehen (bis nach dem Leeren der Tabellen), dann endet
+# die Eingabe ohne Fehler, wie bei einer verlorenen Verbindung zum Container. Nichts darf festgeschrieben sein, die Meldung stimmt.
+mkdir -p "$W/shim3"; cat > "$W/shim3/docker" <<SHIM
+#!/bin/bash
+case " \$* " in *" psql "*" -f - "*) ;; *) exec "$(command -v docker)" "\$@" ;; esac
+f="\$(mktemp)"; trap 'rm -f "\$f"' EXIT; cat > "\$f"
+ln="\$(grep -nE '^(TRUNCATE |DROP TABLE IF EXISTS agent\.)' "\$f" | tail -n1 | cut -d: -f1)"
+if [ -n "\$ln" ]; then echo x >> "$W/abgerissen"; head -n "\$ln" "\$f" | "$(command -v docker)" "\$@"; else "$(command -v docker)" "\$@" < "\$f"; fi
+SHIM
+chmod +x "$W/shim3/docker"; : > "$W/abgerissen"
+q "INSERT INTO finance.accounts (name, account_type) VALUES ('bk Strom', 'cash')"; C5="$(mctx)|$(fin)"
+n=$((n + 1)); PATH="$W/shim3:$PATH" "$CLI" backup restore "$M1" --yes --json > "$W/out.$n" 2>"$W/err.$n" < /dev/null; rc=$?
+ok_if M.strom-abgerissen-daten '[ "$(grep -c x "$W/abgerissen")" -ge 1 ] && [ "$rc" -ne 0 ] && [ "$(mctx)|$(fin)" = "$C5" ] && grep -q "die alte Welt ist intakt" "$W/err.$n"' "rc=$rc Schnitte=$(grep -c x "$W/abgerissen") Daten $( [ "$(mctx)|$(fin)" = "$C5" ] && echo unveraendert || echo WEG) / $(tail -n1 "$W/err.$n")"
+# libs <befehl…> -> eine Funktion der CLI direkt (Teilschale).
+# shellcheck source=/dev/null
+libs() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; "$@" ) 2>/dev/null; }
+q "DROP TABLE IF EXISTS ${SW_MEM}; CREATE TABLE ${SW_MEM} (id SERIAL PRIMARY KEY, session_id VARCHAR(255) NOT NULL, message JSONB NOT NULL); INSERT INTO ${SW_MEM} (session_id, message) VALUES ('bk-sw', '{}')"
+: > "$W/abgerissen"; : > "$W/leer.counts"; PATH="$W/shim3:$PATH" libs _bkp_memory_restore - "$W/leer.counts" >/dev/null; rc=$?
+mn="$(sc "SELECT count(*) FROM ${SW_MEM}" 2>/dev/null)"
+ok_if M.strom-abgerissen-gespraeche '[ "$(grep -c x "$W/abgerissen")" -ge 1 ] && [ "$rc" -ne 0 ] && [ "$mn" = 1 ]' "rc=$rc Gespraechs-Zeilen=${mn:-Tabelle weg}"
+xc="$(sc "SELECT pg_current_xact_id()")"; xa="$(sc "BEGIN; SELECT pg_current_xact_id(); ROLLBACK" | grep -E '^[0-9]+$')"
+printf '%s\n' "$xc" > "$W/xc"; printf '%s\n' "$xa" > "$W/xa"; : > "$W/xu"
+xs="$(libs _bkp_tx_state "$W/xc") $(libs _bkp_tx_state "$W/xa") $(libs _bkp_tx_state "$W/xu")"
+ok_if M.ausgang-nachgelesen '[ "$xs" = "committed aborted unknown" ]' "$xs"
+q "DROP TABLE IF EXISTS ${SW_MEM}"
 # Halbes Update: die Datenbank hat noch die Funktion von frueher, die "packages" uebergeht.
 M_FN=attrappe
 q "CREATE OR REPLACE FUNCTION core.fn_backup_restore_filtered(p jsonb) RETURNS jsonb LANGUAGE sql AS 'SELECT ''{\"ok\": true}''::jsonb'"

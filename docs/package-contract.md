@@ -526,7 +526,7 @@ unlike `core.services`/`core.context_validators`, which exist for runtime SQL wi
   a household skeleton is emptied. A package the backup does not contain keeps its tables and contexts, only its plan document goes
   (`agent.advisor_plans` is replaced); persons still referenced there (blocking foreign key on `agent.persons`, `persons[]`, name
   suffix) stay in the household. A package therefore needs no list of its person references.
-- **Restore is atomic** (`psql -1`): `pg_restore -f -` emits SQL text (no own DB connect) → TRUNCATE + restore
+- **Restore is atomic** (one transaction, `COMMIT` is the last line of the script, so a cut-off stream rolls back): `pg_restore -f -` emits SQL text (no own DB connect) → TRUNCATE + restore
   SQL + the filtered fn + a count-verify (vs. `manifest.verify_counts`) run in one transaction. `--disable-
   triggers` (superuser) also disables the RI/FK triggers → no topo-sort needed. Mechanik → `provisioning/CLAUDE.md`.
 - **Further bundle parts** (not tables of a block, written by `backup_cli.sh`, listed in the header field `parts[]`; a part this

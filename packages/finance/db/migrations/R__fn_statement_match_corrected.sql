@@ -258,3 +258,18 @@ BEGIN
                || ', then call again with all corrections.');
 END;
 $$;
+
+-- fn_statement_match_result (READ, STABLE): Rueckgabe von fn_statement_match und fn_statement_match_corrected aus den Treffern: matched,
+--   dazu die Zeilen nach p_cut ohne Treffer (unmatched[]) und ihre Summen je Richtung (unmatched_out, unmatched_in). Zeilen mit kind
+--   returned heben sich auf (fn_statement_returned) und zaehlen nicht dazu.
+CREATE OR REPLACE FUNCTION finance.fn_statement_match_result(p_cut date, p_lines jsonb, p_matched jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN (SELECT jsonb_build_object('matched', p_matched, 'unmatched', COALESCE(jsonb_agg(o.idx ORDER BY o.idx), '[]'::jsonb),
+                       'unmatched_out', COALESCE(sum(o.amt) FILTER (WHERE o.amt < 0), 0),
+                       'unmatched_in', COALESCE(sum(o.amt) FILTER (WHERE o.amt > 0), 0))
+            FROM finance.fn_statement_lines(p_cut, p_lines) o
+            WHERE o.kind IS DISTINCT FROM 'returned'
+              AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m WHERE (m->>'line_idx')::int = o.idx));
+END;
+$$;

@@ -116,9 +116,7 @@ BEGIN
     ),
     named AS (
         -- ein Wort aus dem Namen des Dauerauftrags steht im Zeilentext
-        SELECT l.idx, o.ckey FROM lines l JOIN occ o ON (l.d - o.due) BETWEEN -5 AND 14 AND EXISTS (
-            SELECT 1 FROM regexp_split_to_table(lower(o.name), '[\s,.;:/()_+&-]+') tok
-            WHERE length(tok) >= 4 AND position(tok IN l.txt) > 0)
+        SELECT l.idx, o.ckey FROM lines l JOIN occ o ON (l.d - o.due) BETWEEN -5 AND 14 AND finance.fn_statement_names(o.name, l.txt)
     ),
     iwin AS (
         -- Zins-Termine im Fenster einer Zinszeile (5 Tage vor bis 10 Tage nach dem Termin): offene Vorkommen (value_date)
@@ -362,6 +360,7 @@ BEGIN
     END LOOP;
     v_matched := finance.fn_statement_tax_refund(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     v_matched := finance.fn_statement_named(p_account_id, p_cut, p_period_end, p_lines, v_matched);
+    v_matched := finance.fn_statement_retried(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     v_matched := finance.fn_statement_combined(p_account_id, p_cut, p_period_end, p_lines, v_matched);
     RETURN finance.fn_statement_match_result(p_cut, p_lines, v_matched);
 END;
@@ -385,15 +384,9 @@ BEGIN
 END;
 $$;
 
--- fn_statement_match_result (READ, STABLE): Rueckgabe von fn_statement_match und fn_statement_match_corrected aus den Treffern: matched,
---   dazu die Zeilen nach p_cut ohne Treffer (unmatched[]) und ihre Summen je Richtung (unmatched_out, unmatched_in).
-CREATE OR REPLACE FUNCTION finance.fn_statement_match_result(p_cut date, p_lines jsonb, p_matched jsonb)
-RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
-BEGIN
-    RETURN (SELECT jsonb_build_object('matched', p_matched, 'unmatched', COALESCE(jsonb_agg(o.idx ORDER BY o.idx), '[]'::jsonb),
-                       'unmatched_out', COALESCE(sum(o.amt) FILTER (WHERE o.amt < 0), 0),
-                       'unmatched_in', COALESCE(sum(o.amt) FILTER (WHERE o.amt > 0), 0))
-            FROM finance.fn_statement_lines(p_cut, p_lines) o
-            WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m WHERE (m->>'line_idx')::int = o.idx));
-END;
+-- fn_statement_names (READ, IMMUTABLE): steht ein Wort aus dem Namen (ab vier Buchstaben) im Zeilentext p_text (klein geschrieben)?
+CREATE OR REPLACE FUNCTION finance.fn_statement_names(p_name text, p_text text)
+RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+    SELECT EXISTS (SELECT 1 FROM regexp_split_to_table(lower(p_name), '[\s,.;:/()_+&-]+') tok
+                   WHERE length(tok) >= 4 AND position(tok IN p_text) > 0);
 $$;

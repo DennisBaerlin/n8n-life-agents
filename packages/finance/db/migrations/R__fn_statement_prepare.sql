@@ -21,6 +21,8 @@
 --        Kette = keine geplante kuenftige Aenderung) beim 2. gleichen Ist-Betrag bzw. Angebot bei der
 --        1. abweichenden Einnahme (fn_statement_plan_change); die Kartenzeile nennt bisher -> neu.
 --        Zins mit anderem Betrag (matched.interest_deviation) steht unter "Anderer Betrag als geplant".
+--        Vorher nimmt fn_statement_returned Zahlungen heraus, die auf diesem Auszug zurueckkamen: returned[] (open = Termin
+--        bleibt offen, nicht in missing) und returned_earlier[] (schon gebucht: nur Hinweis, storniert wird nichts).
 --     4. missing = alle offenen Vorkommen mit Faelligkeit <= period_end-10 ohne Zeile = exakt das, was der Abgleich
 --        ueberspringt (auch vor dem Zeitraum oder aus einer Luecke; juengere bleiben offen — eine Abbuchung am 30. kann
 --        am 2. kommen). Teil des fingerprint. never_seen:true (nur dann gesetzt) = erstes Fehlen eines Auftrags, den der
@@ -232,6 +234,7 @@ DECLARE
     v_unexplained NUMERIC;              -- Teil davon, den weder eine Zeile noch die Karte erklaert (Rueckgabe + Kandidaten)
     v_candidates JSONB;                 -- Buchungen mit gleichem Betrag wie eine Abweichung
     v_known    TEXT;                    -- fn_statement_transfer_known
+    v_returned JSONB;                   -- fn_statement_returned
     v_in_opening BOOLEAN;               -- Zeile liegt im Startbetrag des Gegenkontos (Stufe T/P/L)
     v_explained NUMERIC;                -- Teil des Rests, den gesperrte Posten und Steuer-/Kapitalmassnahmen-Zeilen erklaeren
     v_rest_label TEXT;                  -- Bezeichnung des Rests auf der Karte
@@ -475,6 +478,8 @@ BEGIN
     IF v_file AND NOT v_printed_file THEN   -- Wertpapier-Zeilen, die eine vorhandene Buchung schon deckt (jede Buchung einmal)
         v_paired := finance.fn_statement_trades_booked(v_acct.id, v_norm->'rows', v_lines, v_cut);
     END IF;
+    v_returned := finance.fn_statement_returned(v_acct.id, v_cut, v_pe, v_lines);
+    v_lines := v_returned->'lines';
     v_match := finance.fn_statement_match_corrected(v_acct.id, v_cut, v_pe, finance.fn_statement_lines_covered(v_lines, v_paired, v_cut), p);   -- Eingabe payment_corrections, codes correction_*
     IF v_match ? 'code' THEN RETURN v_match; END IF;
     -- unmatched_out/in + oneoff_out rechnet ein SELECT am Ende (Abschnitt 3d) aus der finalen unmatched-Liste
@@ -1031,7 +1036,7 @@ BEGIN
     FROM finance.fn_reconcile_open_due(v_acct.id, v_pe) o   -- dieselbe Menge, die der Abgleich ueberspringt (eine Adresse)
     JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
     WHERE o.recurring_payment_id IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_to_book || v_blocked || v_pending || v_booked) b
+      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_to_book || v_blocked || v_pending || v_booked || (v_returned->'returned')) b
                       WHERE (b->>'recurring_payment_id')::int = o.recurring_payment_id
                         AND (b->>'due_date')::date = o.due_date);
     v_change := finance.fn_statement_plan_change(v_to_book, v_missing, v_acct.currency);
@@ -1256,7 +1261,7 @@ BEGIN
                          'params', jsonb_build_object('amount', core.fn_ui_money(abs((m->>'amount')::numeric), v_acct.currency),
                                                       'account', m->>'other_account_label')) ORDER BY (m->>'line_idx')::int)
                      FROM jsonb_array_elements(v_blocked) m WHERE m->>'reason' = 'partner_in_opening'), '[]'::jsonb)
-        || finance.fn_statement_exception_notes(jsonb_build_object('blocked', v_blocked), v_acct.currency);
+        || finance.fn_statement_exception_notes(jsonb_build_object('blocked', v_blocked) || (v_returned - 'lines'), v_acct.currency);
     IF jsonb_array_length(v_unknown) > 0 THEN
         v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_unknown'))
             || (SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',
@@ -1425,7 +1430,7 @@ BEGIN
                         WHERE m ? 'fee' OR m ? 'fee_add' OR m ? 'partner_fee'),
                   'q', v_pool_amb, 'e', v_exp - 'card_lines', 'e1', v_oo_thr,
                   'p', v_adjust, 'k', v_learn, 'n', v_learn_no, 'n2', v_learn_accts, 'n3', v_learn_amb,
-                  'm', v_missing, 't', v_trades, 'x', v_tblocked,
+                  'm', v_missing, 'g', v_returned - 'lines', 't', v_trades, 'x', v_tblocked,
                   'r', (SELECT jsonb_agg(jsonb_build_array(b->>'transaction_id', b->>'line_date', b->'link', b->'recurring_payment_id', b->'due_date'))
                         FROM jsonb_array_elements(v_booked) b WHERE (b->>'tx_date')::date > v_pe OR b ? 'link'))::text, '"[a-z_]*label": "(\\.|[^"\\])*"', '', 'g'));
 
@@ -1450,7 +1455,7 @@ BEGIN
         'balance_source', CASE WHEN v_file AND NOT v_printed_file THEN 'owner' ELSE 'printed' END,
         'interest_correction', v_int_corr, 'interest_lines', v_int_lines, 'interest_booked', v_int_booked,
         'interest_skips', v_int_skips, 'legacy_returns', v_legacy, 'legacy_return_label', v_legacy_label,
-        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
+        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('returned', v_returned->'returned', 'returned_earlier', v_returned->'earlier', 'expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
         || CASE WHEN v_file THEN jsonb_build_object(
                'owner_balance', v_owner, 'after_period', v_after, 'file_from', v_export_from,
                'trades', v_trades, 'trades_blocked', v_tblocked, 'export_unknown', v_file_unk,

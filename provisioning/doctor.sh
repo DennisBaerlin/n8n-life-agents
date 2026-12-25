@@ -353,8 +353,13 @@ _doctor_open_update() {
   _have="$(_doctor_have)"
   if [ "$_have" != "$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE || true)" ] && _txt="$(upgrade_open_text "$_have")"; then _red "$_txt"; return 0; fi
   _cli="$(rt_master_cli_hint tty)"; _to="$(upgrade_open_to "$_have" || true)"
+  if [ -n "$_to" ]; then
+    # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+    _red "Ein Update auf ${_to} wurde nicht abgeschlossen. Fortsetzen: „${_cli} update“. Hat dir eine Nachricht gesagt, dass es ${_to} nicht mehr gibt, warte stattdessen auf eine neuere Version.${_backup:+ Klappt das Fortsetzen nicht oder willst du nicht warten, kannst du auf den Stand davor zurück: „${_cli} rollback“ (alles, was seit der Sicherung vor diesem Update gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).}"
+    return 0
+  fi
   # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
-  _red "Ein Update wurde nicht abgeschlossen. Fortsetzen: „${_cli} update“.${_to:+ Gibt es ${_to} nicht mehr, warte auf eine neuere Version.}${_backup:+ Nur wenn das nicht klappt, zurück auf den Stand davor: „${_cli} rollback“ (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).}"
+  _red "Ein Update wurde nicht abgeschlossen. Fortsetzen: „${_cli} update“.${_backup:+ Nur wenn das nicht klappt, zurück auf den Stand davor: „${_cli} rollback“ (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).}"
 }
 
 # _doctor_last_update — das letzte Update der letzten 7 Tage ist gescheitert -> dieselbe Hilfe wie im Chat (lib/update_last_failed.sql;

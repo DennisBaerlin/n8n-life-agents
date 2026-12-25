@@ -442,13 +442,16 @@ BEGIN
        OR position('RB ' IN r->>'text') > 0 OR position('callback_data' IN r->>'keyboard') > 0
     THEN RAISE EXCEPTION 'FAIL [15f % ohne Angabe]: %', v_txt, r; END IF;
   END LOOP;
-  -- 15g zurueckgezogen, waehrend ein frueheres Update offen ist: Fortsetzen geht nicht mehr, also auf eine neuere Version warten
+  -- 15g zurueckgezogen, waehrend ein frueheres Update offen ist: Fortsetzen geht nicht mehr, also auf eine neuere Version warten;
+  -- der Kopf nennt den Grund, den Rueckweg nur der Chat (im Terminal steht er schon in der Zeile von doctor zum offenen Update)
   UPDATE core.update_requests SET changed = true, reason_code = 'not_found' WHERE id = v_id;
   FOR i IN 0..3 LOOP
     r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', i % 2 = 0, 'terminal', i > 1, 'backup', '/x.gpg', 'to', 'v0.16.0'));
     IF r->>'class' IS DISTINCT FROM (CASE WHEN i % 2 = 0 THEN 'midway' ELSE 'bot_down' END)
        OR position('1. ' || core.fn_ui_text('core.update.todo.open_wait', 'de', '{"to": "v0.16.0"}') IN r->>'text') = 0
-       OR (r->>'text') !~ '\n2\. [RC][RB] ' OR (r->>'text') ~ '\n3\. '
+       OR (r->>'text') !~ 'core\.update\.reason\.not_found\n\ncore\.update\.todo\.heading'
+       OR (position(E'\n2. ' || core.fn_ui_text('core.update.todo.open_rollback', 'de') IN r->>'text') > 0) IS DISTINCT FROM (i < 2)
+       OR (r->>'text') ~ '\n3\. |RB |CR ' OR (i > 1 AND (r->>'text') ~ '\n2\. ')
     THEN RAISE EXCEPTION 'FAIL [15g zurueckgezogen bei offenem Update, Fall %]: %', i, r; END IF;
   END LOOP;
 
@@ -623,6 +626,14 @@ SELECT set_config('test.h_teil_neuer', :'upd_help', TRUE);
 \set stand 'v0.16.0'
 \ir ../../../provisioning/lib/update_last_failed.sql
 SELECT set_config('test.h_teil', :'upd_help', TRUE);
+-- 19h die Wiederholung nach partial scheitert: VERSION war schon vorher das Ziel, sagt also auch hier nichts
+UPDATE core.update_requests SET outcome = 'failed', from_version = tag WHERE tag = 'v0.16.0';
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_wdh', :'upd_help', TRUE);
+\set stand 'v0.17.0'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_wdh_neuer', :'upd_help', TRUE);
+UPDATE core.update_requests SET from_version = 'v0.15.0' WHERE tag = 'v0.16.0';
 \set stand ''
 -- 19g zurueckgezogen bei offenem Update: das Ziel kommt vom Aufrufer
 \set to 'v0.16.0'
@@ -649,7 +660,9 @@ DO $$ BEGIN
   THEN RAISE EXCEPTION 'FAIL [19e inzwischen gelungen -> nichts]: % / % / %', current_setting('test.h_noch_alt'), current_setting('test.h_gelungen'), current_setting('test.h_neuer'); END IF;
   IF position('PART ' IN current_setting('test.h_teil')) = 0 OR current_setting('test.h_teil_neuer') <> ''
   THEN RAISE EXCEPTION 'FAIL [19f teilweise]: % / %', current_setting('test.h_teil'), current_setting('test.h_teil_neuer'); END IF;
-  IF position('WAIT v0.16.0' IN current_setting('test.h_ziel')) = 0
+  IF current_setting('test.h_wdh') = '' OR current_setting('test.h_wdh_neuer') <> ''
+  THEN RAISE EXCEPTION 'FAIL [19h Wiederholung nach partial gescheitert]: % / %', current_setting('test.h_wdh'), current_setting('test.h_wdh_neuer'); END IF;
+  IF position('WAIT v0.16.0' IN current_setting('test.h_ziel')) = 0 OR position('CR ' IN current_setting('test.h_ziel')) > 0
   THEN RAISE EXCEPTION 'FAIL [19g Ziel des offenen Updates]: %', current_setting('test.h_ziel'); END IF;
   IF current_setting('test.h_danach_gut') || current_setting('test.h_alt') <> ''
   THEN RAISE EXCEPTION 'FAIL [19c danach gelungen oder zu alt -> nichts]: % / %', current_setting('test.h_danach_gut'), current_setting('test.h_alt'); END IF;

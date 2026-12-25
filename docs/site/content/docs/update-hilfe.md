@@ -62,6 +62,8 @@ Steht in der Nachricht, dass außerdem ein früheres Update noch nicht fertig is
 
 Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Schritt abgebrochen (zum Beispiel, weil n8n nach dem Update nicht wieder gestartet ist). Die Nachricht nennt den Schritt. Dein System läuft, aber vielleicht nicht vollständig.
 
+Steht in der Nachricht, dass es die Version nicht mehr gibt, lässt sich dieses Update nicht fortsetzen. Schritt 1 gilt dann nicht: Warte auf eine neuere Version und installiere sie mit `lifeagents update`. Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe [Zurück zur vorherigen Version](#rollback).
+
 1. **Erneut versuchen** tippen. Das Update macht dort weiter, wo es stehen geblieben ist, und nutzt dieselbe Sicherung. Gibt es den Knopf nicht mehr, gib `lifeagents update` ein (siehe [So gibst du einen Befehl ein](#befehle)).
 2. Klappt das nicht und nennt die Nachricht den Weg zurück, siehe [Zurück zur vorherigen Version](#rollback). Nennt sie ihn nicht, gibt es hier keinen sicheren Weg zurück. Gib `lifeagents rollback` dann nicht ein, sonst könntest du viel ältere Daten bekommen. Gib stattdessen `lifeagents doctor` ein: Es zeigt, was noch nicht läuft.
 
@@ -86,7 +88,9 @@ Steht in der Nachricht, dass der Bot noch nicht richtig antwortet, lies zuerst [
 
 ## Der Bot läuft nicht mehr {#bot-down}
 
-Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal (siehe [So gibst du einen Befehl ein](#befehle)):
+Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb geht es nur im Terminal weiter (siehe [So gibst du einen Befehl ein](#befehle)).
+
+Steht in der Nachricht, dass es die Version nicht mehr gibt, lässt sich dieses Update nicht fortsetzen. Schritt 1 gilt dann nicht: Warte auf eine neuere Version und installiere sie mit `lifeagents update`. Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe [Zurück zur vorherigen Version](#rollback).
 
 1. `lifeagents update` ausführen. Das setzt das Update dort fort, wo es stehen geblieben ist.
 2. Klappt das nicht und nennt die Nachricht den Weg zurück, siehe [Zurück zur vorherigen Version](#rollback). Nennt sie ihn nicht, gibt es hier keinen sicheren Weg zurück. Gib `lifeagents rollback` dann nicht ein, sonst könntest du viel ältere Daten bekommen. Gib stattdessen `lifeagents doctor` ein: Es zeigt, was noch nicht läuft.

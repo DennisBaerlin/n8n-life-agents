@@ -412,7 +412,12 @@ echo v9.2.0 > "$W/rwl.version"
 eq RW.doctor-aeltere-version "  [FAIL] Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt v9.2.0, deine Daten sind aber schon zum Teil auf v9.3.0 umgebaut. Sobald es v9.3.0 oder eine neuere Version gibt, gib ein: „$RWDC update“. Oder geh zurück auf v9.1.0, die Version vor dem früheren Update: „$RWDC rollback“.$RWV
 fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.aelter")"
 echo v9.1.0 > "$W/rwl.version"
-case "$(rw_doctor _doctor_open_update "$W/rwl.aelter")" in *"Ein Update wurde nicht abgeschlossen. Fortsetzen: „$RWDC update“. Gibt es v9.3.0 nicht mehr, warte auf eine neuere Version. Nur wenn das nicht klappt, zurück"*) pass RW.doctor-gescheitert-raet-fortsetzen ;; *) fail RW.doctor-gescheitert-raet-fortsetzen "$(rw_doctor _doctor_open_update "$W/rwl.aelter")" ;; esac
+RWDZ="  [FAIL] Ein Update auf v9.3.0 wurde nicht abgeschlossen. Fortsetzen: „$RWDC update“. Hat dir eine Nachricht gesagt, dass es v9.3.0 nicht mehr gibt, warte stattdessen auf eine neuere Version."
+eq RW.doctor-gescheitert-raet-fortsetzen "$RWDZ Klappt das Fortsetzen nicht oder willst du nicht warten, kannst du auf den Stand davor zurück: „$RWDC rollback“ (alles, was seit der Sicherung vor diesem Update gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).
+fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.aelter")"
+grep -v '^BACKUP=' "$W/rwl.aelter" > "$W/rwl.zielohne"
+eq RW.doctor-gescheitert-ohne-sicherung "$RWDZ
+fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.zielohne")"
 eq RW.doctor-kein-offenes-update 'fail=0' "$(rw_doctor _doctor_open_update "$W/rwl.fehlt")"
 # Das letzte Update im doctor: Sicherung des offenen Updates mitgeben (die Felder aus dem Auftrag nimmt core.fn_update_report selbst).
 # real-path-test: tests/db/core/test_fn_update_requests.sql (Abschnitt 19: dieselbe Abfrage-Datei gegen die Test-DB)

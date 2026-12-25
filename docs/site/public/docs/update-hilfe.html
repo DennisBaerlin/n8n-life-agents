@@ -306,6 +306,7 @@
 <p>Steht in der Nachricht, dass außerdem ein früheres Update noch nicht fertig ist, lies auch <a href="#done-open">Installiert, aber ein früheres Update ist noch offen</a>.</p>
 <h2 id="midway">Mittendrin abgebrochen</h2>
 <p>Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Schritt abgebrochen (zum Beispiel, weil n8n nach dem Update nicht wieder gestartet ist). Die Nachricht nennt den Schritt. Dein System läuft, aber vielleicht nicht vollständig.</p>
+<p>Steht in der Nachricht, dass es die Version nicht mehr gibt, lässt sich dieses Update nicht fortsetzen. Schritt 1 gilt dann nicht: Warte auf eine neuere Version und installiere sie mit <code>lifeagents update</code>. Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>.</p>
 <ol>
 <li><strong>Erneut versuchen</strong> tippen. Das Update macht dort weiter, wo es stehen geblieben ist, und nutzt dieselbe Sicherung. Gibt es den Knopf nicht mehr, gib <code>lifeagents update</code> ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</li>
 <li>Klappt das nicht und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>. Nennt sie ihn nicht, gibt es hier keinen sicheren Weg zurück. Gib <code>lifeagents rollback</code> dann nicht ein, sonst könntest du viel ältere Daten bekommen. Gib stattdessen <code>lifeagents doctor</code> ein: Es zeigt, was noch nicht läuft.</li>
@@ -323,7 +324,8 @@
 <li>Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>. Alles, was du seit der Sicherung gespeichert hast, geht dabei verloren, auch was nach der Installation der jetzigen Version dazukam. Nennt sie ihn nicht, gibt es hier keinen sicheren Weg zurück. Warte dann auf die neuere Version aus Schritt 1.</li>
 </ol>
 <h2 id="bot-down">Der Bot läuft nicht mehr</h2>
-<p>Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal (siehe <a href="#befehle">So gibst du einen Befehl ein</a>):</p>
+<p>Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb geht es nur im Terminal weiter (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</p>
+<p>Steht in der Nachricht, dass es die Version nicht mehr gibt, lässt sich dieses Update nicht fortsetzen. Schritt 1 gilt dann nicht: Warte auf eine neuere Version und installiere sie mit <code>lifeagents update</code>. Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>.</p>
 <ol>
 <li><code>lifeagents update</code> ausführen. Das setzt das Update dort fort, wo es stehen geblieben ist.</li>
 <li>Klappt das nicht und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>. Nennt sie ihn nicht, gibt es hier keinen sicheren Weg zurück. Gib <code>lifeagents rollback</code> dann nicht ein, sonst könntest du viel ältere Daten bekommen. Gib stattdessen <code>lifeagents doctor</code> ein: Es zeigt, was noch nicht läuft.</li>

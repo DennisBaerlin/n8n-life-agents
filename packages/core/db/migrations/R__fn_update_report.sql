@@ -16,7 +16,8 @@
 --                  changed=true dagegen heisst: ein frueheres Update ist noch offen, die Daten sind halb umgebaut -> midway
 --     security   = failed mit signature/checksum: nicht installiert, nie wiederholen, melden
 --     midway     = failed, changed=true/unbekannt, Bot laeuft: Wiederholen setzt fort, sonst Rueckweg; ist die Version
---                  zurueckgezogen (not_found mit `to`, auch bei bot_down): statt Fortsetzen auf eine neuere warten (todo.open_wait)
+--                  zurueckgezogen (not_found mit `to`, auch bei bot_down): statt Fortsetzen auf eine neuere warten (todo.open_wait),
+--                  im Terminal ohne den Rueckweg: den nennt doctor in seiner Zeile zum offenen Update
 --     interrupted= Runner starb mittendrin (Neustart), Bot laeuft
 --     bot_down   = wie midway/interrupted, aber n8n nicht bereit -> keine Callback-Knoepfe (wuerden ins Leere tippen),
 --                  nur Terminal-Schritte; URL-Knoepfe (Hilfe, Problem melden) gehen auch ohne Bot.
@@ -233,8 +234,8 @@ BEGIN
     IF v_r.reason_code = 'disk' AND v_class IN ('unchanged', 'midway', 'bot_down') THEN
         v_todo := 'core.update.todo.disk_docker'::text || v_todo;   -- ohne Platz scheitert jeder weitere Versuch
     END IF;
-    IF v_class IN ('midway', 'interrupted', 'bot_down') AND v_can_rb THEN
-        v_todo := v_todo || 'core.update.todo.rollback'::text;
+    IF v_class IN ('midway', 'interrupted', 'bot_down') AND v_can_rb AND NOT (v_gone AND v_term) THEN
+        v_todo := v_todo || CASE WHEN v_gone THEN 'core.update.todo.open_rollback' ELSE 'core.update.todo.rollback' END::text;
     END IF;
     IF v_open AND v_class IN ('done_open', 'partial') AND NOT v_term THEN
         v_todo := v_todo || 'core.update.todo.open_wait'::text;
@@ -257,6 +258,9 @@ BEGIN
     v_text := core.fn_ui_text(v_head, v_lang, v_params);
     IF v_class = 'done_open' AND NOT v_bot_up THEN
         v_text := v_text || ' ' || core.fn_ui_text('core.update.not_ready_note', v_lang);
+    END IF;
+    IF v_gone AND v_class IN ('midway', 'bot_down') THEN
+        v_text := v_text || ' ' || core.fn_ui_text('core.update.reason.not_found', v_lang);
     END IF;
     IF v_open AND v_class = 'partial' THEN
         v_text := v_text || ' ' || core.fn_ui_text('core.update.open_note', v_lang, v_params);

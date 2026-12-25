@@ -38,15 +38,7 @@ function Get-ReleaseApi([string]$Path) {
         throw "GitHub liefert $($Path -replace '\?.*$', '') nicht$(if ($code) { " (HTTP $code)" } else { ' (keine Antwort)' })"
     }
 }
-function Get-ReleaseApiPages([string]$Path) {
-    $all = [System.Collections.Generic.List[object]]::new()
-    for ($page = 1; $page -le 10; $page++) {
-        $items = @((Get-ReleaseApi "${Path}?per_page=100&page=$page") | ForEach-Object { $_ })
-        foreach ($i in $items) { $all.Add($i) }
-        if ($items.Count -lt 100) { break }
-    }
-    return , $all.ToArray()
-}
+function Get-ReleaseApiPages([string]$Path) { Get-ReleasePages $Path { param($p) Get-ReleaseApi $p } }
 
 # Rueckgabe: @{ Decided; Ready; Line; Reasons }.
 function Get-CurrentReadiness {

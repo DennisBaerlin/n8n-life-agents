@@ -1638,6 +1638,15 @@ DO $$ BEGIN
         CHECK (oneoff_out <= 0 AND oneoff_out >= unmatched_out AND (oneoff_threshold IS NOT NULL OR oneoff_out = 0)
                AND (oneoff_threshold IS NULL OR oneoff_threshold > 0));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- checked_tx_ids = Buchungen, die dieser Abgleich als schon erfasst abgehakt hat: sie hatten damit ihre Bankzeile und decken
+-- im naechsten Export keine neue (fn_statement_trades_booked). linked_tx_ids = davon die Kaeufe, die er einer
+-- Sparplan-Ausfuehrung zugeordnet hat; die Ruecknahme loest sie wieder. Nicht transactions.bank_statement_id: die Ruecknahme
+-- loescht alles mit dieser Herkunft, also auch Eintraege des Nutzers.
+-- Provenienz-Snapshot zum Abgleich (Ausnahme (c) der Regel "keine ableitbaren Spalten", .claude/rules/sql.md; Stempel =
+-- diese Auszugszeile): nicht ableitbar, weil die Zeilen der Datei nicht gespeichert werden. Leer = nichts abgehakt oder
+-- Abgleich von vor dieser Spalte. Ohne FK: die id einer spaeter stornierten Buchung trifft nichts mehr.
+ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS checked_tx_ids int[] NOT NULL DEFAULT '{}';
+ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS linked_tx_ids int[] NOT NULL DEFAULT '{}';
 
 -- Groessere Ausgaben eines Auszugs einzeln: keine erkannte Zahlung, ab expense_threshold (core.config
 -- finance.everyday_list_eur bzw. everyday_oneoff_eur, der kleinere Wert, in Kontowaehrung). is_oneoff = Sonderausgabe, zaehlt

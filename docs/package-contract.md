@@ -1351,7 +1351,7 @@ binds it in WS-1+; `core_api` remains 0.x accordingly.
 
 ## 8. Pattern-Parität — der Finance-Bauplan als Referenz-Analog (Phase 0, M5)
 
-**Zweck:** die *eine* Adresse für Root-CLAUDE.md *Arbeitsweise* („Neue Oberfläche = bestehendes Analog übernehmen“). Beim Bau des N-ten
+**Zweck:** die *eine* Adresse für Vorbilder der Bauart (`/clarify` 1). Sie ersetzt die Abwägung in Schritt 3 nicht. Beim Bau des N-ten
 Exemplars eines bestehenden Bauteils ist der **Default die exakte Übernahme** des hier genannten Referenz-Analogs;
 eine Abweichung braucht einen belegten Grund (n8n-Quirk / DB-Gesetz / Single-User / genuin 1-Instanz-mit-Trigger) und
 wird unten als „bei uns anders"-Notiz festgehalten (damit sie nicht je Paket re-litigiert wird).

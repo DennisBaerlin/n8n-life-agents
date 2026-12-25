@@ -3,19 +3,17 @@
 --   Eingabe: dieselben Rohwerte wie fn_statement_prepare + fingerprint (aus der bestaetigten Vorschau).
 --   Ablauf in einer Transaktion: Salden der beteiligten Konten sperren -> fn_statement_prepare erneut (unter Lock;
 --   anderer fingerprint -> {ok:false, code:'stale_preview'} ohne Write: zwischen Karte und Tipp hat sich etwas
---   geaendert) -> gelernte Kontonummer -> Abweichung vor dem Zeitraum als Abgleich am Schnitt-Tag -> je Treffer die
---   bestehende Buch-fn mit Ist-Betrag und Ist-Datum (Dauerauftrag/Transfer/Kredit ueber fn_book_recurring_occurrence,
---   Sparplan ueber fn_book_savings_plan_execution mit geschaetzten Stueck -> shares_estimated, Zins ueber
---   fn_book_interest_occurrence, generische Zinseinnahme kind interest_income ueber fn_book_transaction category interest
---   ohne interest_period_end) -> Schluessel lernen -> Plan-Anpassungen (fn_adjust_recurring_amount) -> schon
---   gebuchte Zahlungen mit Buchungsdatum nach period_end aufs Zeilendatum verschieben (redated_count) -> Abgleich auf
---   den Endsaldo am period_end (bucht den Rest als eine Abgleichsbuchung und ueberspringt die fehlenden Vorkommen) ->
---   Aggregat in finance.bank_statements (groessere Ausgaben einzeln in statement_expenses), Herkunft bank_statement_id an jeder hier entstandenen Buchung und Abgleich-Zeile.
+--   geaendert) -> gelernte Kontonummer -> Abweichung vor dem Zeitraum als Abgleich am Schnitt-Tag -> je Treffer die Buch-fn
+--   seiner Art mit Ist-Betrag und Ist-Datum (Sparplan mit geschaetzten Stueck -> shares_estimated) -> Schluessel lernen ->
+--   Plan-Anpassungen (fn_adjust_recurring_amount) -> schon gebuchte Zahlungen mit Buchungsdatum nach period_end aufs
+--   Zeilendatum verschieben (redated_count) -> frei eingetragene Sparplan-Kaeufe verknuepfen (fn_apply_savings_links) ->
+--   Abgleich auf den Endsaldo am period_end (bucht den Rest als eine Abgleichsbuchung und ueberspringt die fehlenden
+--   Vorkommen) -> Aggregat in finance.bank_statements (samt checked_tx_ids, linked_tx_ids; groessere Ausgaben einzeln in
+--   statement_expenses), Herkunft bank_statement_id an jeder hier entstandenen Buchung und Abgleich-Zeile.
 --   Ein {ok:false} einer inneren Buch-fn wird zu RAISE SQLSTATE 'FN001' -> Rollback des Blocks -> {ok:false, reason} (kein Teilzustand, kein Owner-Alarm).
 --   Bank-Export-Datei (source:'file', Broker-CSV): Sparplan-Treffer mit exakter Stueckzahl ohne shares_estimated; prepare.trades
---   ueber fn_book_stock_buy / fn_book_stock_sell (Export-Betrag exakt) / fn_book_dividend, Staking-Ertrag (reward) als
---   eigene Buchung amount 0 in derselben Schleife (Herkunft bank_statement_id wie jede Buchung hier);
---   balance_source aus der Prepare; seen_refs -> finance.statement_seen_refs (faellt mit dem Auszug per CASCADE weg).
+--   ueber fn_book_stock_buy / fn_book_stock_sell (Export-Betrag exakt) / fn_book_dividend, Staking-Ertrag (reward) mit
+--   amount 0; seen_refs -> finance.statement_seen_refs (faellt mit dem Auszug per CASCADE weg).
 --   Bank-Import-Modul: matched kind transfer -> fn_book_transfer (beide Beine am Zeilendatum); Stufe-0-Treffer einer
 --   Transfer-Gruppe (group_id) mit Buchungsdatum nach period_end -> nur die Beine dieses Kontos aufs Zeilendatum;
 --   prepare.moved_legs -> period_end+1. Gesperrt werden zusaetzlich alle Gegenkonten aus matched/blocked/already_booked.
@@ -70,7 +68,7 @@ DECLARE
     v_drift_tx INT;
     v_final    JSONB;
     v_skipped  JSONB := '[]'::jsonb;
-    v_keys     INT[] := '{}';
+    v_keys     INT[] := '{}';   v_linked INT[];   -- als Sparplan-Ausfuehrung verknuepfte Handeintraege
     v_key_id   INT;
     v_k        JSONB;
     v_adjusted JSONB := '[]'::jsonb;
@@ -395,6 +393,7 @@ BEGIN
         UPDATE finance.transactions t SET transaction_date = (v_prep->>'period_end')::date + 1
         WHERE t.id IN (SELECT (x->>'transaction_id')::int FROM jsonb_array_elements(v_prep->'moved_legs') x);
         v_redated := v_redated + jsonb_array_length(v_prep->'moved_legs');
+        v_linked := finance.fn_apply_savings_links(v_prep->'already_booked');   -- vor dem Abgleich: er ueberspringt offene Termine
 
         v_final := finance.fn_reconcile_account(jsonb_build_object('account_id', v_acct,
                        'confirmed_balance', (v_prep->>'closing_balance')::numeric, 'reconciliation_date', v_prep->>'period_end',
@@ -408,13 +407,14 @@ BEGIN
         INSERT INTO finance.bank_statements
             (account_id, period_start, period_end, opening_balance, closing_balance, currency, line_count, matched_count,
              unmatched_out, unmatched_in, prev_last_reconciled_balance, prev_last_reconciled_at, skipped, learned_key_ids,
-             balance_source, export_gap, oneoff_out, oneoff_threshold, expense_threshold)
+             balance_source, export_gap, oneoff_out, oneoff_threshold, expense_threshold, linked_tx_ids, checked_tx_ids)
         VALUES (v_acct, (v_prep->>'period_start')::date, (v_prep->>'period_end')::date,
                 (v_prep->>'opening_balance')::numeric, (v_prep->>'closing_balance')::numeric, v_prep->>'currency',
                 (v_prep->>'line_count')::int, (v_prep->>'matched_count')::int,
                 (v_prep->>'unmatched_out')::numeric, (v_prep->>'unmatched_in')::numeric, v_prev_bal, v_prev_at,
                 v_skipped, v_keys, v_prep->>'balance_source', (v_prep->>'export_gap')::numeric,
-                (v_prep->>'oneoff_out')::numeric, (v_prep->>'oneoff_threshold')::numeric, (v_prep->>'expense_threshold')::numeric)
+                (v_prep->>'oneoff_out')::numeric, (v_prep->>'oneoff_threshold')::numeric, (v_prep->>'expense_threshold')::numeric, v_linked,
+                ARRAY(SELECT (e->>'transaction_id')::int FROM jsonb_array_elements(v_prep->'already_booked') e WHERE e->>'transaction_id' IS NOT NULL))
         RETURNING id INTO v_stmt;
         INSERT INTO finance.statement_expenses (statement_id, expense_date, payee, amount, is_oneoff)
         SELECT v_stmt, x.date, x.payee, x.amount, x.oneoff

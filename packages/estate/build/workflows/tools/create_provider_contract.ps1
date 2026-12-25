@@ -70,7 +70,7 @@ function Build-EstateCreateProviderContract {
         'Dry run = estate.fn_create_provider_contract mit denselben Werten, immer zurückgerollt. ok:false (z. B. Pflichtfeld fehlt, Person nicht erwachsen/berechtigt) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 300 400
     $stickyFn = Build-Sticky 'create_ + adults_only-Backstop' @(1980, -280) `
         'estate.fn_create_provider_contract (atomar, 1 INSERT)' `
-        'Pflicht-Dubletten-Node (Check duplicate -> Contract exists?) BLOCKT gleicher Anbieter+Kategorie VOR dem Gate (create_-Vertrag). estate.fn_create_provider_contract schreibt atomar; adults_only-DB-Backstop (Kind -> {ok:false}). death_action NULL = bewusst OFFENER Gap (Gap-Analyse nudgt). Lose finance-Referenz OHNE FK (stale = Gap-Anzeige, nie Crash). updated_at pflegt der Touch-Trigger.' 240 520
+        'Pflicht-Dubletten-Node (Check duplicate -> Contract exists?) BLOCKT gleicher Anbieter+Kategorie derselben Person (leer = Haushalt) VOR dem Gate (create_-Vertrag). estate.fn_create_provider_contract schreibt atomar; adults_only-DB-Backstop (Kind -> {ok:false}). death_action NULL = bewusst OFFENER Gap (Gap-Analyse nudgt). Lose finance-Referenz OHNE FK (stale = Gap-Anzeige, nie Crash). updated_at pflegt der Touch-Trigger.' 240 520
     $nodes = @($trig, $checkDup, $ifExists, $errExists, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @(
                $summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
     # clone-lint: ok nur Knotenliste und Verdrahtung der create_-Werkzeuge, keine Logik

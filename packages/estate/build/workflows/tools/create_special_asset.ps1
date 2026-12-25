@@ -61,7 +61,7 @@ function Build-EstateCreateSpecialAsset {
         'Dry run = estate.fn_create_special_asset mit denselben Werten, immer zurückgerollt. ok:false (z. B. Pflichtfeld fehlt, Typ nicht in der geschlossenen Liste, Person nicht erwachsen/berechtigt) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 300 400
     $stickyFn = Build-Sticky 'create_ + adults_only + geschlossene Liste' @(1980, -280) `
         'estate.fn_create_special_asset (atomar, 1 INSERT) — kein other' `
-        'Pflicht-Dubletten-Node (Beschreibung+Typ) blockt VOR dem Gate. estate.fn_create_special_asset schreibt atomar; adults_only-DB-Backstop. Geschlossene asset_type-Liste OHNE other (jeder Typ mappt auf eine WS-3-Checklisten-Condition; ein offener Typ löste still nichts aus). updated_at pflegt der Touch-Trigger.' 250 540
+        'Pflicht-Dubletten-Node (Beschreibung+Typ derselben Person, leer = Haushalt) blockt VOR dem Gate. estate.fn_create_special_asset schreibt atomar; adults_only-DB-Backstop. Geschlossene asset_type-Liste OHNE other (jeder Typ mappt auf eine WS-3-Checklisten-Condition; ein offener Typ löste still nichts aus). updated_at pflegt der Touch-Trigger.' 250 540
     $nodes = @($trig, $checkDup, $ifExists, $errExists, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @(
                $summary, $reqApproval, $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
     # clone-lint: ok nur Knotenliste und Verdrahtung der create_-Werkzeuge, keine Logik

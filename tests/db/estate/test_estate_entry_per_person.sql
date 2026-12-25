@@ -1,7 +1,7 @@
 -- tests/db/estate/test_estate_entry_per_person.sql
 -- Gleicher Anbieter/Kontakt/Sonderfall bei zwei Personen: jede fuehrt ihren eigenen Eintrag. Dublette nur bei derselben
 --   Person (leer = Haushalt); ohne Person mehrdeutig, mit Person (oder 'household') genau einer; Loeschen trifft nur den
---   genannten. Name ohne Gross-/Kleinschreibung (exakt gewinnt). Je Bereich dieselbe Matrix; erfundene Persona.
+--   genannten. Name ohne Gross-/Kleinschreibung; exakt gewinnt nur innerhalb derselben Person. Je Bereich dieselbe Matrix; erfundene Persona.
 BEGIN;
 
 DO $$
@@ -52,6 +52,15 @@ BEGIN
     EXECUTE format('SELECT estate.fn_delete_%s($1)', c.obj) INTO v USING c.base || '{"chat_id":"111","owner_person_id":"household"}'::jsonb;
     EXECUTE format('SELECT string_agg(COALESCE(owner_person_id, ''haushalt''), '','' ORDER BY owner_person_id NULLS LAST) FROM estate.%I', c.tbl) INTO v_left;
     IF (v->>'ok')::boolean IS DISTINCT FROM true OR v_left IS DISTINCT FROM 'erika' THEN v_fail := v_fail || format('%s loeschen des Haushalts: %s, uebrig %s', c.obj, v, v_left); END IF;
+
+    -- Hans schreibt denselben Namen anders: ohne Person bleibt es mehrdeutig, in jeder Schreibweise; die Treffer nennen die Person
+    EXECUTE format('SELECT estate.fn_create_%s($1)', c.obj) INTO v
+      USING c.base || jsonb_build_object('chat_id', '111', 'owner_person_id', 'hans', c.name_col, 'funkhaus');
+    FOR rr IN SELECT * FROM (VALUES ('Funkhaus', NULL, 'Erika Mustermann,Hans Mustermann'), ('funkhaus', NULL, 'Erika Mustermann,Hans Mustermann'), ('FUNKHAUS', NULL, 'Erika Mustermann,Hans Mustermann'),
+                                    ('Funkhaus', 'hans', 'Hans Mustermann'), ('funkhaus', 'erika', 'Erika Mustermann'), ('Funkhaus', 'household', NULL)) AS y(nm, who, want) LOOP
+      EXECUTE format('SELECT string_agg(x->>''owner_name'', '','' ORDER BY x->>''owner_name'') FROM estate.fn_resolve_%s($1, NULL, $2) r, jsonb_array_elements(r.candidates) x', c.obj) INTO v_left USING rr.nm, rr.who;
+      IF v_left IS DISTINCT FROM rr.want THEN v_fail := v_fail || format('%s "%s" fuer "%s": %s', c.obj, rr.nm, rr.who, v_left); END IF;
+    END LOOP;
   END LOOP;
 
   IF cardinality(v_fail) > 0 THEN RAISE EXCEPTION 'FAIL [Eintrag je Person] (% Faelle): %', cardinality(v_fail), array_to_string(v_fail, ' ||| '); END IF;

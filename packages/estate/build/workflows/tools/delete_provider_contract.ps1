@@ -27,7 +27,7 @@ function Build-EstateDeleteProviderContract {
             chat_id  = '$(''Start'').item.json.chat_id'
             provider = '$(''Start'').item.json.provider'
             category = '$(''Start'').item.json.category'
-            owner_person_id = $owner.OwnerId
+            owner_person_id = $owner.WriteOwnerId
         })
     $summary = New-HitlSummary -Kind delete -Pos @(1320, 0) -Title 'estate.hitl.delete_provider_contract' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.provider' "$S.provider")
@@ -51,7 +51,7 @@ function Build-EstateDeleteProviderContract {
         'Dry run = estate.fn_delete_provider_contract mit denselben Werten, immer zurückgerollt (das Löschen bleibt NICHT stehen). ok:false (z. B. Person nicht erwachsen/berechtigt) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 300 400
     $stickyFn = Build-Sticky 'delete_ Hard-DELETE + adults_only' @(1980, -240) `
         'estate.fn_delete_provider_contract (Hard-DELETE)' `
-        'Resolve (Anbieter + optional Kategorie + Person) -> Contract unique? VOR dem Gate (0/>1 -> Rückfrage; kein RAISE/Owner-Alert). estate.fn_delete_provider_contract löscht hart (keine FK-Referenzen); re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = RAISE (Backstop hinter dem Tool-Resolve).' 240 500
+        'Resolve (Anbieter + optional Kategorie + Person) -> Contract unique? VOR dem Gate (0/>1 -> Rückfrage; kein RAISE/Owner-Alert). estate.fn_delete_provider_contract löscht hart (keine FK-Referenzen); re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = {ok:false} (Backstop hinter dem Tool-Resolve).' 240 500
     $nodes = @($trig) + $owner.Nodes + @($resolve, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
                $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
     # clone-lint: ok nur die Verdrahtung hinter dem gemeinsamen New-EstateOwnerFilter, keine Logik

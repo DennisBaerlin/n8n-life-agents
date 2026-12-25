@@ -203,7 +203,7 @@
         "operation": "executeQuery",
         "query": "=SELECT core.fn_dry_run('estate.fn_delete_provider_contract(jsonb)'::regprocedure, $1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Start').item.json.chat_id, provider: $('Start').item.json.provider, category: $('Start').item.json.category, owner_person_id: (String($('Start').item.json.owner_person || '').trim().toLowerCase() === 'household' ? 'household' : $('Resolve Person').item.json.person_id) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Start').item.json.chat_id, provider: $('Start').item.json.provider, category: $('Start').item.json.category, owner_person_id: ($('Resolve Contract').item.json.candidates[0].owner_person_id || 'household') }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -305,7 +305,7 @@
         "operation": "executeQuery",
         "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'action' AS action, (r->>'provider_contract_id')::bigint AS provider_contract_id FROM estate.fn_delete_provider_contract(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Start').item.json.chat_id, provider: $('Start').item.json.provider, category: $('Start').item.json.category, owner_person_id: (String($('Start').item.json.owner_person || '').trim().toLowerCase() === 'household' ? 'household' : $('Resolve Person').item.json.person_id), _effective: ($('Dry run').item.json.r.effective || null) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Start').item.json.chat_id, provider: $('Start').item.json.provider, category: $('Start').item.json.category, owner_person_id: ($('Resolve Contract').item.json.candidates[0].owner_person_id || 'household'), _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -330,7 +330,7 @@
             {
               "id": "f192838f-7d52-5d05-9e63-e736375eb4d0",
               "name": "summary",
-              "value": "={{ ({ title: 'estate.hitl.delete_provider_contract', card_kind: 'delete', lines: [ { label: 'estate.label.provider', kind: 'text', value: ($('Start').item.json.provider) }, (($('Resolve Person').item.json.full_name) ? { label: 'core.label.person', kind: 'text', value: ($('Resolve Person').item.json.full_name) } : null), ((String($('Start').item.json.owner_person || '').trim().toLowerCase() === 'household') ? { label: 'core.label.person', kind: 'key', value: ('estate.value.household') } : null), (($('Start').item.json.category) ? { label: 'estate.label.category', kind: 'enum', value: ($('Start').item.json.category), enum: 'estate.enum.contract_category' } : null), { kind: 'note', value: 'estate.note.entry_deleted' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'estate.hitl.delete_provider_contract', card_kind: 'delete', lines: [ { label: 'estate.label.provider', kind: 'text', value: ($('Start').item.json.provider) }, (($('Resolve Contract').item.json.candidates[0].owner_name) ? { label: 'core.label.person', kind: 'text', value: ($('Resolve Contract').item.json.candidates[0].owner_name) } : null), ((!$('Resolve Contract').item.json.candidates[0].owner_person_id) ? { label: 'core.label.person', kind: 'key', value: ('estate.value.household') } : null), (($('Start').item.json.category) ? { label: 'estate.label.category', kind: 'enum', value: ($('Start').item.json.category), enum: 'estate.enum.contract_category' } : null), { kind: 'note', value: 'estate.note.entry_deleted' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]
@@ -572,7 +572,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**estate.fn_delete_provider_contract (Hard-DELETE)**\n\nResolve (Anbieter + optional Kategorie + Person) -> Contract unique? VOR dem Gate (0/>1 -> Rückfrage; kein RAISE/Owner-Alert). estate.fn_delete_provider_contract löscht hart (keine FK-Referenzen); re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = RAISE (Backstop hinter dem Tool-Resolve).",
+        "content": "## DB-Automatik\n**estate.fn_delete_provider_contract (Hard-DELETE)**\n\nResolve (Anbieter + optional Kategorie + Person) -> Contract unique? VOR dem Gate (0/>1 -> Rückfrage; kein RAISE/Owner-Alert). estate.fn_delete_provider_contract löscht hart (keine FK-Referenzen); re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = {ok:false} (Backstop hinter dem Tool-Resolve).",
         "height": 240,
         "width": 500,
         "color": 4

@@ -206,3 +206,99 @@ test('lange Karte: alle Teile in Reihenfolge, jeder unter dem Telegram-Limit', (
   assert.match(p[0], /^Teil 1\//);
   for (const i of [0, 60, 119]) assert.equal(p.filter((x) => x.includes('Wert ' + i + ' ')).length, 1);
 });
+
+// Loeschkarte eines Dauerauftrags: der ausgelieferte Ausdruck 'Build Approval Summary' mit erfundenem Probelauf, dann der Renderer.
+const FIN = path.join(ROOT, 'packages', 'finance', 'workflows');
+const delRp = JSON.parse(fs.readFileSync(path.join(FIN, fs.readdirSync(FIN).find((f) => f.endsWith('-agent.finance.tool_delete_recurring_payment.json'))), 'utf8'));
+const delCard = (r, row) => {
+  const nodes = { Start: { recurring_payment_name: 'Streaming' }, 'Read Recurring': Object.assign({ amount: '-55.00', currency: 'EUR', rp_status: 'active', tx_count: 0, owned: false }, row || {}), 'Dry run': { r } };
+  const expr = delRp.nodes.find((n) => n.name === 'Build Approval Summary').parameters.assignments.assignments[0].value;
+  const summary = new Function('$', 'return ' + expr.replace(/^=\{\{/, '').replace(/\}\}\s*$/, ''))((name) => ({ item: { json: nodes[name] }, first: () => ({ json: nodes[name] }) }));
+  return JSON.stringify([summary.title, compose(summary).owner]);
+};
+const planned = { ok: true, action: 'planned_change_deleted', planned_from: '2027-05-01', remaining_amount: 50, currency: 'EUR', status: 'active', last_valid_day: null, card_lines: [] };
+
+test('Dauerauftrag loeschen: nur die geplante Aenderung, mit Betrag, Pause und Ende', () => {
+  const c = delCard(planned);
+  assert.match(c, /finance\.hitl\.delete_planned_change/);
+  assert.match(c, /Geplant: [^"]*55/);
+  assert.ok(!/Neuer Betrag/.test(c), c);
+  assert.match(c, /Nur die geplante Änderung ab [^"]*2027[^"]* wird gelöscht\. Betrag ohne diese Änderung: [^"]*50/);
+  assert.ok(!/Tag im Monat/.test(c), c);
+  assert.ok(!/endgültig gelöscht|weiter pausiert|Die Zahlung läuft bis|gebuchte Zahlungen/.test(c), c);
+  const p = delCard(Object.assign({}, planned, { status: 'paused', last_valid_day: '2027-08-31' }), { rp_status: 'paused' });
+  assert.match(p, /Die Zahlung ist weiter pausiert\./);
+  assert.match(p, /Die Zahlung läuft bis [^"]*2027/);
+});
+
+test('Dauerauftrag loeschen: Tag, der ohne die Aenderung wieder gilt, aus dem Probelauf', () => {
+  assert.match(delCard(Object.assign({}, planned, { remaining_day: 5 })), /Tag im Monat ohne diese Änderung: 5\.(?!\.)/);
+  assert.match(delCard(Object.assign({}, planned, { remaining_day: -1 })), /Tag im Monat ohne diese Änderung: letzter Tag des Monats\./);
+  assert.ok(!/Tag im Monat/.test(delCard(Object.assign({}, planned, { remaining_day: null }))));
+});
+
+test('Dauerauftrag loeschen: Statuszeile zeigt die Zahlung, die bleibt, nicht das geplante Glied', () => {
+  const c = delCard(Object.assign({}, planned, { status: 'paused' }), { rp_status: 'active' });
+  assert.match(c, /Pausiert/);
+  assert.match(c, /Die Zahlung ist weiter pausiert\./);
+  assert.ok(!/Aktiv/.test(c), c);
+});
+
+test('Dauerauftrag loeschen ohne geplante Aenderung: Karte wie bisher', () => {
+  const c = delCard({ ok: true, action: 'deleted', recurring_payment_id: 7 });
+  assert.match(c, /finance\.hitl\.delete_recurring_payment/);
+  assert.match(c, /Der Dauerauftrag wird endgültig gelöscht\./);
+  assert.ok(!/geplante Änderung/.test(c));
+});
+
+// Aenderungskarte eines Dauerauftrags: Status, naechste Zahlung und Notizen kommen aus dem Probelauf, nicht aus dem aufgeloesten Glied.
+const setRp = JSON.parse(fs.readFileSync(path.join(FIN, fs.readdirSync(FIN).find((f) => f.endsWith('-agent.finance.tool_set_recurring_payment.json'))), 'utf8'));
+const setCard = (start, r) => {
+  const nodes = { Start: Object.assign({ payment_name: 'Streaming' }, start), 'Read Current': { currency: 'EUR', account_label: 'Girokonto' }, 'Dry run': { r: Object.assign({ ok: true, effective: {}, card_lines: [] }, r) } };
+  const expr = setRp.nodes.find((n) => n.name === 'Build Approval Summary').parameters.assignments.assignments[0].value;
+  const summary = new Function('$', 'return ' + expr.replace(/^=\{\{/, '').replace(/\}\}\s*$/, ''))((name) => ({ item: { json: nodes[name] }, first: () => ({ json: nodes[name] }) }));
+  return compose(summary).owner.parts.join('\n');
+};
+const day = (d) => ({ kind: 'date', value: d });
+
+test('Dauerauftrag fortsetzen: Status der Zahlung, naechste Zahlung, Termine aus der Pause', () => {
+  const c = setCard({ status: 'active' }, { status_before: 'paused', status_after: 'active', resumed: true, first_due: '2027-01-05',
+    card_lines: [{ kind: 'note', value: 'finance.note.recurring_skipped', params: { n: -2, dates: { kind: 'list', value: [day('2026-11-05'), day('2026-12-05')] } } }] });
+  assert.match(c, /Pausiert → Aktiv/);
+  assert.match(c, /Nächste Zahlung: [^\n]*2027/);
+  assert.match(c, /Diese Zahlungen fallen wegen der Pause aus: [^\n]*2026, [^\n]*2026\./);
+  const m = setCard({ status: 'active' }, { status_before: 'ended', status_after: 'active', resumed: true, first_due: '2027-01-05', card_lines: [
+    { kind: 'note', value: 'finance.note.recurring_skipped_more', params: { n: 2, dates: { kind: 'list', value: [day('2026-08-05'), day('2026-09-05'), day('2026-10-05')] } } },
+    { kind: 'note', value: 'finance.note.recurring_change_dropped', params: { date: day('2027-05-01'), amount: { kind: 'money', value: 50, currency: 'EUR' } } }] });
+  assert.match(m, /Beendet → Aktiv/);
+  assert.match(m, /2026 und 2 weitere\./);
+  assert.match(m, /Die geplante Änderung ab [^\n]*2027 entfällt\. Es gilt 50,00[^\n]*€\./);
+  const z = setCard({ status: 'active' }, { status_before: 'ended', status_after: 'active', resumed: true, first_due: '2027-01-05', card_lines: [
+    { kind: 'note', value: 'finance.note.recurring_changes_dropped', params: { dates: { kind: 'list', value: [day('2027-05-01'), day('2027-07-01')] }, amount: { kind: 'money', value: 50, currency: 'EUR' } } }] });
+  assert.match(z, /Die geplanten Änderungen ab [^\n]*2027, [^\n]*2027 entfallen\. Es gilt 50,00[^\n]*€\./);
+});
+
+test('Dauerauftrag mit neuem Betrag: der alte gilt bis dahin, beim Wiederaufnehmen gilt keiner', () => {
+  const spaeter = setCard({ amount: 60, valid_from: '2027-02-01' }, { effective: { valid_from: '2027-02-01' }, first_due: '2027-02-05' });
+  assert.match(spaeter, /60,00[^\n]*\(ab [^\n]*2027, bis dahin gilt der alte Betrag\)/);
+  assert.match(setCard({ amount: 60 }, { first_due: '2027-01-05' }), /60,00[^\n]*\(ab heute, davor gilt der alte Betrag\)/);
+  const resumed = { status_before: 'paused', status_after: 'active', resumed: true };
+  const ab = setCard({ amount: 60, status: 'active', valid_from: '2027-02-01' }, Object.assign({ effective: { valid_from: '2027-02-01' }, first_due: '2027-02-05' }, resumed));
+  assert.match(ab, /60,00[^\n]*\(ab [^\n]*2027\)/);
+  const sofort = setCard({ amount: 60, status: 'active' }, Object.assign({ first_due: '2027-01-05' }, resumed));   // ohne Datum: ab der naechsten Zahlung
+  assert.match(sofort, /60,00[^\n]*\(ab [^\n]*2027\)/);
+  for (const c of [spaeter, ab, sofort]) assert.ok(!/Zeile|Stichtag/.test(c), c);
+  for (const c of [ab, sofort]) assert.ok(!/alte Betrag/.test(c), c);
+});
+
+test('Dauerauftrag umbenennen mit mitgeschicktem Status: keine Statuszeile, wenn sich nichts aendert', () => {
+  const c = setCard({ status: 'active', new_name: 'Musik' }, { status_before: 'paused', status_after: 'paused' });
+  assert.match(c, /Musik/);
+  assert.ok(!/Aktiv|Pausiert|Nächste Zahlung/.test(c), c);
+});
+
+test('Dauerauftrag fortsetzen mit neuem Tag: ein Datum, nicht zwei', () => {
+  const c = setCard({ status: 'active', schedule_day_of_month: 12 }, { status_before: 'ended', status_after: 'active', resumed: true, first_due: '2027-02-12' });
+  assert.match(c, /Nächste Zahlung/);
+  assert.ok(!/Gilt ab/.test(c), c);
+});

@@ -217,7 +217,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'action' AS action, (r->>'recurring_payment_id')::int AS recurring_payment_id FROM finance.fn_delete_recurring_payment(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'action' AS action, (r->>'recurring_payment_id')::int AS recurring_payment_id, COALESCE(r->>'planned_from', '') AS planned_from, COALESCE(r->>'remaining_amount', '') AS remaining_amount FROM finance.fn_delete_recurring_payment(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ recurring_payment_name: $('Start').item.json.recurring_payment_name, confirm_feeds_savings: $('Start').item.json.confirm_feeds_savings, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
@@ -244,7 +244,7 @@
             {
               "id": "716da1d5-3758-5523-a53a-370d49d69ba5",
               "name": "summary",
-              "value": "={{ ({ title: 'finance.hitl.delete_recurring_payment', card_kind: 'delete', lines: [ { label: 'finance.label.designation', kind: 'text', value: ($('Start').item.json.recurring_payment_name) }, { label: 'core.label.amount', kind: 'money', value: ($('Read Recurring').item.json.amount), currency: ($('Read Recurring').item.json.currency) }, { label: 'core.label.status', kind: 'enum', value: ($('Read Recurring').item.json.rp_status), enum: 'finance.enum.status' }, { label: 'finance.label.booked_occurrences', kind: 'text', value: ($('Read Recurring').item.json.tx_count) }, { kind: 'note', value: (($('Read Recurring').item.json.owned ? 'finance.note.delete_rp_owned' : ($('Read Recurring').item.json.tx_count > 0 ? 'finance.note.delete_rp_booked' : 'finance.note.delete_rp_hard'))) } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: ((($('Dry run').item.json.r.action === 'planned_change_deleted') ? 'finance.hitl.delete_planned_change' : 'finance.hitl.delete_recurring_payment')), card_kind: 'delete', lines: [ { label: 'finance.label.designation', kind: 'text', value: ($('Start').item.json.recurring_payment_name) }, ((!($('Dry run').item.json.r.action === 'planned_change_deleted')) ? { label: 'core.label.amount', kind: 'money', value: ($('Read Recurring').item.json.amount), currency: ($('Read Recurring').item.json.currency) } : null), ((($('Dry run').item.json.r.action === 'planned_change_deleted')) ? { label: 'finance.label.planned', kind: 'money', value: ($('Read Recurring').item.json.amount), currency: ($('Read Recurring').item.json.currency) } : null), { label: 'core.label.status', kind: 'enum', value: ((($('Dry run').item.json.r.action === 'planned_change_deleted') ? $('Dry run').item.json.r.status : $('Read Recurring').item.json.rp_status)), enum: 'finance.enum.status' }, ((!($('Dry run').item.json.r.action === 'planned_change_deleted')) ? { label: 'finance.label.booked_occurrences', kind: 'text', value: ($('Read Recurring').item.json.tx_count) } : null), ((!($('Dry run').item.json.r.action === 'planned_change_deleted')) ? { kind: 'note', value: (($('Read Recurring').item.json.owned ? 'finance.note.delete_rp_owned' : ($('Read Recurring').item.json.tx_count > 0 ? 'finance.note.delete_rp_booked' : 'finance.note.delete_rp_hard'))) } : null), ((($('Dry run').item.json.r.action === 'planned_change_deleted')) ? { kind: 'note', value: 'finance.note.delete_rp_planned', params: { amount: ({ kind: 'money', value: ($('Dry run').item.json.r.remaining_amount), currency: ($('Dry run').item.json.r.currency) }), date: ({ kind: 'date', value: ($('Dry run').item.json.r.planned_from) }) } } : null), ((($('Dry run').item.json.r.action === 'planned_change_deleted') && $('Dry run').item.json.r.remaining_day) ? { kind: 'note', value: (($('Dry run').item.json.r.remaining_day < 0 ? 'finance.note.delete_rp_planned_day_end' : 'finance.note.delete_rp_planned_day')), params: { day: ($('Dry run').item.json.r.remaining_day), end: ({ kind: 'key', value: ((String($('Dry run').item.json.r.remaining_day ?? '') === '-2' ? 'finance.value.second_to_last_day_of_month' : 'finance.value.last_day_of_month')) }) } } : null), ((($('Dry run').item.json.r.action === 'planned_change_deleted') && $('Dry run').item.json.r.status === 'paused') ? { kind: 'note', value: 'finance.note.delete_rp_planned_paused' } : null), ((($('Dry run').item.json.r.action === 'planned_change_deleted') && $('Dry run').item.json.r.last_valid_day) ? { kind: 'note', value: 'finance.note.delete_rp_planned_ends', params: { date: ({ kind: 'date', value: ($('Dry run').item.json.r.last_valid_day) }) } } : null) ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]
@@ -454,6 +454,18 @@
               "name": "recurring_payment_id",
               "value": "={{ $('Delete recurring (atomic)').item.json.recurring_payment_id }}",
               "type": "number"
+            },
+            {
+              "id": "990ad96d-1a44-5c0f-b77d-020274026df8",
+              "name": "planned_from",
+              "value": "={{ $('Delete recurring (atomic)').item.json.planned_from }}",
+              "type": "string"
+            },
+            {
+              "id": "4465fbf0-7854-5c9a-8807-ab2378c753d2",
+              "name": "remaining_amount",
+              "value": "={{ $('Delete recurring (atomic)').item.json.remaining_amount }}",
+              "type": "string"
             }
           ]
         },
@@ -486,7 +498,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Hard-DELETE nur für standalone, referenzfrei**\n\nfn_delete_recurring_payment löscht NUR standalone Dauerauftraege. Entitäts-besessen (Versicherung/Kredit/Pension/Sparziel/Sparplan referenziert die rp) -> {ok:false, owner} -> set_/close_-Tool der Entität. Gebuchte Transaktionen (recurring_payment_id) -> {ok:false} (erst voiden). Zubringer (Transfer ins Verrechnungskonto eines aktiven Sparplans oder in den Topf eines aktiven Sparziels) -> {ok:false, code:'feeds_savings'}, nur mit confirm_feeds_savings=true (Nutzer bestätigt, dass es ihn nicht mehr gibt) gelöscht. Sonst: DELETE recurring_payment (skips per ON DELETE CASCADE). RAISE bei nicht gefunden/mehrdeutig (nicht gefunden fängt vorher das Found?-Gate des Tools) (Resolver p_active_only=FALSE -> findet auch pausierte).",
+        "content": "## DB-Automatik\n**Hard-DELETE nur für standalone, referenzfrei**\n\nfn_delete_recurring_payment löscht NUR standalone Dauerauftraege. Geplante Änderung (neues Glied beginnt ab heute, nichts daran gebucht) -> nur sie geht weg (action planned_change_deleted, die Karte sagt es samt bleibendem Betrag), die Zahlung läuft weiter; ein zweiter Aufruf löscht dann die Zahlung selbst. Ginge beim Tipp etwas anderes weg, als die Karte gezeigt hat (Stichtag inzwischen vorbei) -> {ok:false, code changed_since_card}. Entitäts-besessen (Versicherung/Kredit/Pension/Sparziel/Sparplan referenziert die rp) -> {ok:false, owner} -> set_/close_-Tool der Entität. Gebuchte Transaktionen (recurring_payment_id) -> {ok:false} (erst voiden). Zubringer (Transfer ins Verrechnungskonto eines aktiven Sparplans oder in den Topf eines aktiven Sparziels) -> {ok:false, code:'feeds_savings'}, nur mit confirm_feeds_savings=true (Nutzer bestätigt, dass es ihn nicht mehr gibt) gelöscht. Sonst: DELETE recurring_payment (skips per ON DELETE CASCADE). RAISE bei nicht gefunden/mehrdeutig (nicht gefunden fängt vorher das Found?-Gate des Tools) (Resolver p_active_only=FALSE -> findet auch pausierte).",
         "height": 260,
         "width": 520,
         "color": 4

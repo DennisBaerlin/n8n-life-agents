@@ -258,4 +258,24 @@ BEGIN
     END IF;
     RAISE NOTICE 'PASS [fn_create_recurring_payment lernt sepa_mandate]';
 END $$;
+
+-- Ende vor dem ersten Termin: nie faellig, darum abgelehnt mit dem ersten Termin; Ende genau am ersten Termin geht (einmalig)
+DO $$
+DECLARE v_acc int; v_r jsonb; v_p jsonb;
+BEGIN
+  v_acc := (finance.fn_create_account('{"name":"__crp_ende_konto__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  v_p := jsonb_build_object('name', '__crp_ende__', 'account_id', v_acc, 'direction', 'expense', 'amount', 50, 'schedule_unit', 'month',
+           'schedule_day_of_month', 5, 'first_payment_date', '2031-01-10');
+  v_r := finance.fn_create_recurring_payment(v_p || '{"valid_to":"2031-02-04"}');
+  IF v_r->>'code' IS DISTINCT FROM 'end_before_first_payment' OR v_r->>'first_payment' IS DISTINCT FROM '2031-02-05'
+     OR EXISTS (SELECT 1 FROM finance.recurring_payments WHERE name = '__crp_ende__') THEN RAISE EXCEPTION 'FAIL [Ende vor dem ersten Termin]: %', v_r; END IF;
+  v_r := finance.fn_create_recurring_payment(v_p || '{"valid_from":"2031-02-10","valid_to":"2031-03-04"}');
+  IF v_r->>'first_payment' IS DISTINCT FROM '2031-03-05' THEN RAISE EXCEPTION 'FAIL [spaeterer Geltungsbeginn]: %', v_r; END IF;
+  v_r := finance.fn_create_recurring_payment(v_p || '{"valid_to":"2031-02-05"}');
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [Ende am ersten Termin]: %', v_r; END IF;
+  IF finance.fn_schedule_first_from('2031-01-05', 3, 'month', 5::smallint, NULL, '2031-01-06') IS DISTINCT FROM DATE '2031-04-05'
+     OR finance.fn_recurring_end_reject('2031-01-05', NULL) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [Helfer]'; END IF;
+  RAISE NOTICE 'PASS [Ende vor dem ersten Termin abgelehnt]';
+END $$;
+
 ROLLBACK;

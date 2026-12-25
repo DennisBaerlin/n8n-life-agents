@@ -8,6 +8,7 @@
 --   * code occurrence_skipped nennt alle uebersprungenen, nicht gebuchten Termine (skipped_due_dates) und schon eingetragene
 --     Einzelkaeufe des Papiers (single_purchases): der Agent fragt, welche Ausfuehrung gemeint ist, statt zu raten.
 --     execution_date (vom Nutzer genannter Kauftag) nahe einem uebersprungenen Termin -> nicht still den offenen nehmen.
+--     Wegen einer Pause ausgefallene Termine zaehlen nur nahe am genannten Kauftag dazu (I, J).
 BEGIN;
 
 DO $$
@@ -307,6 +308,118 @@ BEGIN
        JOIN finance.savings_plans s ON s.recurring_payment_id = b.recurring_payment_id WHERE s.name = '__test_spn_h' AND b.recurring_due_date = T) THEN
     RAISE EXCEPTION 'FAIL next_exec [H Karte = Buchung]: %', v_res; END IF;
   RAISE NOTICE 'PASS next_exec [H: die Buchung nimmt nur den Termin der Karte]';
+END $$;
+
+-- I) wegen einer Pause ausgefallene Termine sind keine uebersprungenen Ausfuehrungen: nur genannt, wenn der genannte Kauftag
+--    am naechsten an ihnen liegt (hoechstens 5 Tage), und dann mit dem wahren Grund. Woechentlich ab T-30 (T-30, -23, -16, -9, -2); Pause ab T-20 ueber die echte fn
+DO $$
+DECLARE
+  T DATE := CURRENT_DATE; v_settle INT; v_rp INT; v_n INT := 0; v_name TEXT; v_res JSONB; v_in JSONB; r RECORD; v_soll JSONB; v_bad TEXT := '';
+BEGIN
+  v_settle := (finance.fn_create_account('{"name":"__test_spn_g_k__","account_type":"cash","currency":"EUR"}')->>'account_id')::int;
+  PERFORM finance.fn_create_account(jsonb_build_object('name','__test_spn_g_d__','account_type','stocks_depot','currency','EUR','settlement_id', v_settle));
+  -- abgleich = T-23 beim Kontostand-Bestaetigen uebersprungen (sonst gebucht); offen = T-30 bleibt offen; soll_ok = offener Termin
+  FOR r IN SELECT * FROM (VALUES
+      ('nur Pause, kein Tag',               false, false, NULL::text, NULL::int[], NULL::int, NULL::int),
+      ('nur Pause, genau der Tag',          false, false, '-9 days',  ARRAY[9],    NULL,      9),
+      ('nur Pause, Tag danach',             false, false, '-8 days',  ARRAY[9],    NULL,      9),
+      ('nur Pause, zwischen zweien: naeher am spaeteren', false, false, '-12 days', ARRAY[9], NULL, 9),
+      ('nur Pause, zwischen zweien: naeher am frueheren', false, false, '-13 days', ARRAY[16], NULL, 16),
+      ('nur Pause, Tag naeher am gebuchten T-23', false, false, '-20 days', NULL,  NULL,      NULL),
+      ('Abgleich und Pause, kein Tag',      true,  false, NULL,       ARRAY[23],   NULL,      NULL),
+      ('Abgleich und Pause, Tag der Pause', true,  false, '-16 days', ARRAY[16, 23], NULL,    16),
+      ('Abgleich und Pause, Tag des Abgleichs', true, false, '-23 days', ARRAY[23], NULL,     NULL),
+      ('offen und Pause, kein Tag',         false, true,  NULL,       NULL,        30,        NULL),
+      ('offen und Pause, Tag danach',       false, true,  '-15 days', ARRAY[16],   NULL,      16),
+      ('offen und Pause, genau der Tag',    false, true,  '-16 days', ARRAY[16],   NULL,      16)
+    ) x(fall, abgleich, offen, tag, soll, soll_ok, pause) LOOP
+    v_n := v_n + 1; v_name := '__test_spn_g' || v_n || '__';
+    v_res := finance.fn_create_savings_plan(jsonb_build_object('name',v_name,'depot_name','__test_spn_g_d__','isin','DE00SPNTSG' || lpad(v_n::text, 2, '0'),
+      'symbol','SPG' || v_n,'security_name','Papier G' || v_n,'amount',90,'schedule_interval',1,'schedule_unit','week','depot_execution_days','none',
+      'first_payment_date',(T - 30)::text));
+    v_rp := (v_res->>'recurring_payment_id')::int;
+    IF r.abgleich THEN INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp, T - 23); END IF;
+    IF NOT r.offen THEN PERFORM finance.fn_book_savings_plan_execution(jsonb_build_object('savings_plan_name',v_name,'shares',1,'price_per_share',90)); END IF;
+    IF NOT r.abgleich THEN PERFORM finance.fn_book_savings_plan_execution(jsonb_build_object('savings_plan_name',v_name,'shares',1,'price_per_share',90,
+      'execution_date',(T - 23)::text)); END IF;
+    PERFORM finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name',v_name,'status','paused'));
+    UPDATE finance.recurring_payments SET paused_since = T - 20 WHERE id = v_rp;
+    v_res := finance.fn_set_savings_plan(jsonb_build_object('savings_plan_name',v_name,'status','active'));
+    IF (SELECT count(*) FROM finance.recurring_payment_skips WHERE recurring_payment_id = v_rp AND due_date IN (T - 16, T - 9, T - 2)) <> 3 THEN
+      RAISE EXCEPTION 'SETUP I %: %', r.fall, v_res; END IF;
+
+    v_in := jsonb_strip_nulls(jsonb_build_object('savings_plan_name',v_name,'shares',1,'price_per_share',90,'execution_date',r.tag));
+    v_res := finance.fn_savings_plan_next_execution(v_in);
+    v_soll := (SELECT jsonb_agg(T - d ORDER BY o) FROM unnest(r.soll) WITH ORDINALITY u(d, o));
+    IF v_res->'skipped_due_dates' IS DISTINCT FROM v_soll OR (v_res->>'due_date')::date IS DISTINCT FROM T - r.soll_ok
+       OR (v_soll IS NULL AND v_res->>'reason' LIKE '%offer tool_book_stock_buy%')
+       OR COALESCE(v_res->>'reason' LIKE '%plan was paused%due ' || (T - r.pause) || '%', false) <> (r.pause IS NOT NULL)
+       OR COALESCE(v_res->>'reason' LIKE '%balance was confirmed%', false) <> (r.abgleich)
+       OR v_res->>'reason' ~ ('balance was confirmed, not booked: due [^.]*(' || (T - 16) || '|' || (T - 9) || '|' || (T - 2) || ')')
+       OR (r.soll_ok IS NULL AND finance.fn_book_savings_plan_execution(v_in) IS DISTINCT FROM v_res) THEN
+      v_bad := v_bad || format(E'\n%s: soll %s, ist %s', r.fall, COALESCE(v_soll::text, 'T-' || r.soll_ok), v_res); END IF;
+  END LOOP;
+  IF v_bad <> '' THEN RAISE EXCEPTION 'FAIL next_exec [I]: %', v_bad; END IF;
+  RAISE NOTICE 'PASS next_exec [I: wegen einer Pause ausgefallen (% Faelle)]', v_n;
+END $$;
+
+-- J) Kauf einige Tage neben dem Pausen-Termin P, monatlich: A gebucht, P Pause, O offen (oder gebucht). Der Kauftag gehoert zu P, wenn
+--    er hoechstens 5 Tage entfernt ist und kein anderer Termin genauso nah liegt; sonst gilt dieselbe Antwort wie ohne Pause.
+DO $$
+DECLARE
+  T DATE := CURRENT_DATE; v_settle INT; v_rp INT; v_n INT := 0; v_name TEXT; v_res JSONB; v_in JSONB; r RECORD; v_bad TEXT := '';
+  a DATE := (CURRENT_DATE - 12 - interval '2 months')::date; p DATE; o DATE; v_basis DATE;
+BEGIN
+  p := (a + interval '1 month')::date; o := (a + interval '2 months')::date;
+  v_settle := (finance.fn_create_account('{"name":"__test_spn_j_k__","account_type":"cash","currency":"EUR"}')->>'account_id')::int;
+  PERFORM finance.fn_create_account(jsonb_build_object('name','__test_spn_j_d__','account_type','stocks_depot','currency','EUR','settlement_id', v_settle));
+  -- Kauftag = basis + tag; neben = weiterer uebersprungener Termin 4 Tage nach basis (pause/abgleich), ergibt bei tag 2 Gleichstand
+  FOR r IN SELECT * FROM (VALUES
+      ('Tag danach, der naechste offen',        'p',  1, false, NULL::text, 'pause'),
+      ('Tag danach, der naechste gebucht',      'p',  1, true,  NULL,       'pause'),
+      ('fuenf Tage danach',                     'p',  5, false, NULL,       'pause'),
+      ('sechs Tage danach, der naechste offen', 'p',  6, false, NULL,       'offen'),
+      ('sechs Tage danach, alles gebucht',      'p',  6, true,  NULL,       'nichts'),
+      ('drei Tage davor',                       'p', -3, false, NULL,       'pause'),
+      ('sechs Tage davor',                      'p', -6, false, NULL,       'gebucht'),
+      ('gleich weit vom offenen',               'o', -2, false, 'pause',    'offen'),
+      ('gleich weit vom gebuchten',             'a',  2, false, 'pause',    'gebucht'),
+      ('gleich weit vom Abgleich',              'p',  2, false, 'abgleich', 'abgleich'),
+      ('naeher am Abgleich',                    'p',  3, false, 'abgleich', 'abgleich'),
+      ('naeher an der Pause als am Abgleich',   'p',  1, false, 'abgleich', 'pause und abgleich')
+    ) x(fall, basis, tag, alles, neben, soll) LOOP
+    v_n := v_n + 1; v_name := '__test_spn_j' || v_n || '__';
+    v_basis := CASE r.basis WHEN 'a' THEN a WHEN 'p' THEN p ELSE o END;
+    v_res := finance.fn_create_savings_plan(jsonb_build_object('name',v_name,'depot_name','__test_spn_j_d__','isin','DE00SPNTSJ' || lpad(v_n::text, 2, '0'),
+      'symbol','SPJ' || v_n,'security_name','Papier J' || v_n,'amount',90,'schedule_interval',1,'schedule_unit','month','depot_execution_days','none',
+      'first_payment_date',a::text));
+    v_rp := (v_res->>'recurring_payment_id')::int;
+    INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date, paused) VALUES (v_rp, p, true);
+    IF r.neben IS NOT NULL THEN
+      INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date, paused)
+      VALUES (v_rp, v_basis + CASE WHEN r.basis = 'o' THEN -4 ELSE 4 END, r.neben = 'pause'); END IF;
+    v_in := jsonb_build_object('savings_plan_name',v_name,'shares',1,'price_per_share',90);
+    FOR i IN 1 .. CASE WHEN r.alles THEN 2 ELSE 1 END LOOP
+      v_res := finance.fn_book_savings_plan_execution(v_in);
+      IF (v_res->>'due_date')::date IS DISTINCT FROM (CASE i WHEN 1 THEN a ELSE o END) THEN RAISE EXCEPTION 'SETUP J %: %', r.fall, v_res; END IF;
+    END LOOP;
+
+    v_in := v_in || jsonb_build_object('execution_date', (v_basis + r.tag)::text);
+    v_res := finance.fn_savings_plan_next_execution(v_in);
+    IF (CASE r.soll
+        WHEN 'offen'   THEN (v_res->>'ok')::boolean AND (v_res->>'due_date')::date = o
+        WHEN 'nichts'  THEN v_res->>'code' IS NULL AND v_res->>'reason' LIKE 'No open occurrence%'
+        WHEN 'gebucht' THEN v_res->>'code' = 'occurrence_booked' AND (v_res->>'booked_due_date')::date = a
+        ELSE v_res->>'code' = 'occurrence_skipped' AND v_res->'skipped_due_dates' = (CASE r.soll WHEN 'pause' THEN jsonb_build_array(p)
+                 WHEN 'abgleich' THEN jsonb_build_array(p + 4) ELSE jsonb_build_array(p + 4, p) END)
+             AND (v_res->>'reason' LIKE '%plan was paused: due ' || p || ' (%') = (r.soll LIKE 'pause%')
+             AND (v_res->>'reason' LIKE '%balance was confirmed, not booked: due ' || (p + 4) || '.%') = (r.soll LIKE '%abgleich')
+        END) IS DISTINCT FROM true
+       OR (r.soll <> 'offen' AND finance.fn_book_savings_plan_execution(v_in) IS DISTINCT FROM v_res) THEN
+      v_bad := v_bad || format(E'\n%s: soll %s (a=%s p=%s o=%s), ist %s', r.fall, r.soll, a, p, o, v_res); END IF;
+  END LOOP;
+  IF v_bad <> '' THEN RAISE EXCEPTION 'FAIL next_exec [J]: %', v_bad; END IF;
+  RAISE NOTICE 'PASS next_exec [J: Kauf einige Tage neben dem Pausen-Termin (% Faelle)]', v_n;
 END $$;
 
 ROLLBACK;

@@ -18,8 +18,11 @@
 --   vor dem Stichtag schon beendet (last_valid_day); Stichtag nicht nach der letzten gebuchten/uebersprungenen Rate
 --   (last_booked; sonst gaelten Vorkommen doppelt; "gebucht" keyt auf die Faelligkeit recurring_due_date, nicht aufs
 --   Buchungsdatum); neues Ende nicht nach dem Stichtag; neuer Buchungstag laege vor dem Start der Zeile (code
---   day_before_start, current_valid_from). RAISE nur bei unbekannter p_rp_id.
---   executed_by (Nutzerangabe: Dauerauftrag bei der Bank oder selbst ueberwiesen, NULL = nicht angegeben) erbt die neue Zeile.
+--   day_before_start, current_valid_from); neuer Buchungstag, aber bis zum Ende der Zeile kein alter Termin mehr offen (code
+--   no_payment_left, last_valid_day): die Rate dieses Monats kaeme sonst ein zweites Mal. Mit spaeterem Ende p_valid_to beginnt die
+--   neue Zeile dann erst im Folgemonat (fn_recurring_day_start), die alte reicht bis dahin. RAISE nur bei unbekannter p_rp_id.
+--   executed_by (Nutzerangabe: Dauerauftrag bei der Bank oder selbst ueberwiesen, NULL = nicht angegeben) und paused_since
+--   (Pausenbeginn) erbt die neue Zeile.
 --   Feste Monatstage p_days (optional, letzter Parameter): NULL = von der alten Zeile erben, solange die Einheit
 --   'month' bleibt und kein neuer Einzeltag p_dom kommt; '{}' = leeren; sonst die neuen Tage (der Einzeltag wird
 --   dann NULL, CHECK finance_rp_schedule_days_chk). Andere Tage = Kadenzwechsel -> Neu-Anker am Stichtag.
@@ -74,6 +77,32 @@ RETURNS TABLE(start_date date, new_anchor date, valid_to date) LANGUAGE sql STAB
 $$;
 
 -- ============================================================
+-- fn_recurring_day_start (READ HELPER, STABLE) -- fruehester Beginn eines Glieds, dessen Termine nicht an die alten anschliessen
+--   Fuer Neustart, Fortsetzen mit neuem Tag und ein verlaengertes Ende mit neuem Tag: Jeder Monat bekommt hoechstens eine Rate, also
+--   GREATEST(p_from, Erster des Monats nach der letzten Rate); ausserhalb des Monats-Rhythmus der Tag nach ihr. Letzte Rate = letzter
+--   erledigter Termin der Kette oder letzter Termin vor p_from, der schon faellig war. Termine aus der Pause (ab paused_since; ohne
+--   Angabe alle nach dem letzten erledigten) zaehlen nicht, sie werden nie gezahlt. Vor dem Fortsetzen rufen: danach stehen sie in
+--   recurring_payment_skips und zaehlten als erledigt.
+--   Eingabe: p_rp_id (beliebiges Glied), p_from. Rueckgabe: date.
+--   Tests: tests/db/finance/test_prop_reactivate_vs_preview.sql (A5), test_fn_set_recurring_payment_day_shift.sql (TEST 23)
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_recurring_day_start(p_rp_id int, p_from date)
+RETURNS date LANGUAGE sql STABLE AS $$
+    WITH done AS (SELECT finance.fn_recurring_last_done(p_rp_id) AS d),
+    last_due AS (
+        SELECT GREATEST((SELECT done.d FROM done), max(o.d)) AS d
+          FROM finance.recurring_payments r
+          CROSS JOIN LATERAL finance.fn_schedule_occurrences(r.first_payment_date, r.schedule_interval, r.schedule_unit, r.schedule_day_of_month,
+              r.schedule_days_of_month, r.valid_from, LEAST(p_from, r.valid_to) - 1) o(d)
+         WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id))
+           AND (r.status = 'active' OR o.d < COALESCE(r.paused_since, (SELECT done.d FROM done) + 1))
+    )
+    SELECT GREATEST(p_from, CASE WHEN r.schedule_unit = 'month' AND r.schedule_days_of_month IS NULL
+                                 THEN (date_trunc('month', l.d) + interval '1 month')::date ELSE l.d + 1 END)
+      FROM last_due l CROSS JOIN finance.recurring_payments r WHERE r.id = p_rp_id;
+$$;
+
+-- ============================================================
 -- fn_recurring_first_due (READ HELPER, STABLE) -- erster noch nicht erledigter Termin einer Zeile
 --   Erster Rasterpunkt dieser Zeile (nicht des Ketten-Kopfs, anders als fn_recurring_next_due) mit
 --   d >= max(valid_from, juengster erledigter Termin der Kette + 1) und d < valid_to; ohne Heute-Grenze (ein ueberfaelliger
@@ -84,14 +113,9 @@ $$;
 CREATE OR REPLACE FUNCTION finance.fn_recurring_first_due(p_rp_id int)
 RETURNS date LANGUAGE sql STABLE AS $$
     SELECT min(o.d)
-    FROM finance.recurring_payments r
-    CROSS JOIN LATERAL (SELECT GREATEST(r.valid_from, r.first_payment_date,
-                                        finance.fn_recurring_last_done(r.id) + 1) AS s) f
-    CROSS JOIN LATERAL finance.fn_schedule_occurrences(
-        r.first_payment_date, r.schedule_interval, r.schedule_unit, r.schedule_day_of_month, r.schedule_days_of_month,
-        f.s, f.s + (ceil(finance.fn_period_months(r.schedule_interval, r.schedule_unit) * 2 * 31)::int + 31)) AS o(d)
-    WHERE r.id = p_rp_id AND r.status = 'active'
-      AND (r.valid_to IS NULL OR o.d < r.valid_to);
+      FROM finance.recurring_payments r
+     CROSS JOIN LATERAL finance.fn_recurring_link_dates(r.id, GREATEST(r.first_payment_date, finance.fn_recurring_last_done(r.id) + 1)) o(d)
+     WHERE r.id = p_rp_id AND r.status = 'active';
 $$;
 
 -- ============================================================
@@ -131,6 +155,50 @@ BEGIN
 END;
 $$;
 
+-- ============================================================
+-- fn_schedule_first_from (READ HELPER, IMMUTABLE) -- erster Termin eines Rhythmus ab p_from (und ab dem Anker), ohne Blick auf ein Ende
+--   Fuer die Ablehnung „Ende vor dem ersten Termin“ beim Anlegen und Aendern. Suchfenster zwei Perioden und ein Monat.
+--   Eingabe wie fn_schedule_occurrences. Rueckgabe: date.
+--   Tests: tests/db/finance/test_fn_create_recurring_payment.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_schedule_first_from(
+    p_anchor date, p_interval int, p_unit finance.schedule_unit, p_dom smallint, p_days smallint[], p_from date
+) RETURNS date LANGUAGE sql IMMUTABLE AS $$
+    SELECT min(o.d) FROM finance.fn_schedule_occurrences(p_anchor, p_interval, p_unit, p_dom, p_days, p_from,
+        GREATEST(p_from, p_anchor) + (ceil(finance.fn_period_months(p_interval, p_unit) * 2 * 31)::int + 31)) o(d);
+$$;
+
+-- ============================================================
+-- fn_recurring_end_reject (READ HELPER, IMMUTABLE) -- Ablehnung „Ende vor dem ersten Termin“: die Zahlung waere nie faellig
+--   Eingabe: p_first (erster Termin), p_to (Ende exklusiv, NULL = offen). Rueckgabe: {ok:false, code:'end_before_first_payment',
+--   reason, first_payment} oder NULL. Gerufen von fn_create_recurring_payment, fn_create_recurring_transfer, fn_set_recurring_payment.
+--   Tests: tests/db/finance/test_fn_create_recurring_payment.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_recurring_end_reject(p_first date, p_to date)
+RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE WHEN p_to <= p_first THEN jsonb_build_object('ok', false, 'code', 'end_before_first_payment', 'first_payment', p_first,
+        'reason', 'The first payment is on ' || p_first || ', so with the last valid day ' || (p_to - 1) || ' nothing would ever be paid. '
+               || 'Ask for a later end date or an earlier first payment. If an existing payment is called off before it starts, delete it instead.') END;
+$$;
+
+-- ============================================================
+-- fn_recurring_day_reject (READ HELPER, STABLE) -- Ablehnung „neuer Tag ohne Monats-Rhythmus“: das Raster liest ihn nur bei month
+--   Derselbe Tag geht durch (gespeicherter Tag, sonst Tag des Ankers).
+--   Eingabe: p_rp_id, p_dom. Rueckgabe: {ok:false, code:'day_not_monthly', reason} oder NULL.
+--   Gerufen von fn_set_recurring_payment und fn_change_owned_recurring (dort nur bei gleichem Rhythmus).
+--   Tests: tests/db/finance/test_fn_set_recurring_payment_day_shift.sql, test_fn_change_owned_recurring_day_shift.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_recurring_day_reject(p_rp_id int, p_dom smallint)
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT jsonb_build_object('ok', false, 'code', 'day_not_monthly',
+        'reason', 'A debit day can only be changed for a monthly payment; this one runs every '
+               || CASE WHEN r.schedule_interval > 1 THEN r.schedule_interval || ' ' || r.schedule_unit || 's' ELSE r.schedule_unit::text END
+               || ' and keeps the rhythm of its first payment (' || r.first_payment_date || '). Nothing was changed.')
+      FROM finance.recurring_payments r
+     WHERE r.id = p_rp_id AND r.schedule_unit <> 'month'
+       AND p_dom IS DISTINCT FROM COALESCE(r.schedule_day_of_month, extract(day FROM r.first_payment_date)::smallint) AND p_dom IS NOT NULL;
+$$;
+
 DROP FUNCTION IF EXISTS finance.fn_split_recurring_payment(int, date, numeric, smallint, finance.schedule_unit, smallint, text, text, date);
 CREATE OR REPLACE FUNCTION finance.fn_split_recurring_payment(
     p_rp_id     int,
@@ -153,6 +221,7 @@ DECLARE
     v_dom      SMALLINT;
     v_new_id   INT;
     v_shift    RECORD;
+    v_moves    BOOLEAN := false;   -- der neue Tag verlegt mindestens einen Termin
     v_anchor   DATE;      -- Anker der neuen Zeile bei reiner Tag-Verschiebung (fn_recurring_day_shift)
 BEGIN
     SELECT * INTO v_old FROM finance.recurring_payments WHERE id = p_rp_id FOR UPDATE;
@@ -179,6 +248,7 @@ BEGIN
             p_eff_from := v_shift.start_date;
             p_valid_to := COALESCE(p_valid_to, v_shift.valid_to);
             v_anchor   := v_shift.new_anchor;
+            v_moves    := true;
         END IF;
     END IF;
 
@@ -192,6 +262,18 @@ BEGIN
             'reason', 'This payment already ended (last valid day ' || (v_old.valid_to - 1)
                    || ') before the effective date ' || p_eff_from || '; create a new payment instead.',
             'last_valid_day', v_old.valid_to - 1);
+    END IF;
+    IF p_days IS NULL AND p_dom IS NOT NULL AND NOT v_moves AND v_old.valid_to IS NOT NULL
+       AND v_old.schedule_unit = 'month' AND v_old.schedule_days_of_month IS NULL
+       AND COALESCE(p_unit, v_old.schedule_unit) = v_old.schedule_unit AND COALESCE(p_interval, v_old.schedule_interval) = v_old.schedule_interval
+       AND p_dom IS DISTINCT FROM COALESCE(v_old.schedule_day_of_month, extract(day FROM v_old.first_payment_date)::smallint) THEN
+        IF COALESCE(p_valid_to <= v_old.valid_to, true) THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'no_payment_left',
+                'reason', 'No payment is left on or after ' || p_eff_from || ' before this payment ends (last valid day ' || (v_old.valid_to - 1)
+                       || '), so a new debit day would only add a second payment in the same month. Nothing was changed.',
+                'last_valid_day', v_old.valid_to - 1);
+        END IF;
+        p_eff_from := finance.fn_recurring_day_start(p_rp_id, p_eff_from);
     END IF;
 
     SELECT max(d) INTO v_last FROM (
@@ -243,7 +325,8 @@ BEGIN
     -- unveraendert; No-Self-Transfer- und Tage-CHECK sind zeilenweise und durch die geerbten Werte erfuellt).
     UPDATE finance.recurring_payments
     SET target_account_id = v_old.target_account_id, predecessor_id = p_rp_id, schedule_days_of_month = v_days,
-        executed_by = v_old.executed_by   -- Nutzerangabe zum Uebertrag erben (CHECK: nur mit Ziel-Konto, oben mitgesetzt)
+        executed_by = v_old.executed_by,   -- Nutzerangabe zum Uebertrag erben (CHECK: nur mit Ziel-Konto, oben mitgesetzt)
+        paused_since = v_old.paused_since
     WHERE id = v_new_id;
     PERFORM finance.fn_repoint_recurring_owners(p_rp_id, v_new_id);
 

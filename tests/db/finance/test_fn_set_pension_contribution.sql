@@ -263,4 +263,91 @@ BEGIN
   RAISE NOTICE 'PASS set_pension contribution [% Faelle, C1-C17]', v_n;
 END $$;
 
+-- Wieder aktiv nach fn_close_pension (Vorsorge hat kein Vertragsende, deshalb gibt es nur "heute beendet"): der Beitrag laeuft mit
+-- dem Betrag weiter, der beim Schliessen galt. Tage relativ zu heute, m(k) = Monatserster in k Monaten; geplant ist je 20 -> 25 ab m(5).
+CREATE FUNCTION pg_temp.m(p_off int) RETURNS date LANGUAGE sql AS $$
+    SELECT (date_trunc('month', core.fn_today()) + make_interval(months => p_off))::date $$;
+CREATE FUNCTION pg_temp.rp(p_id int) RETURNS int LANGUAGE sql AS $$ SELECT recurring_payment_id FROM finance.pension WHERE id = p_id $$;
+CREATE FUNCTION pg_temp.due(p_id int) RETURNS text LANGUAGE sql AS $$
+    SELECT string_agg(COALESCE((SELECT string_agg(abs(r.amount)::int::text, '+') FROM finance.fn_recurring_due_open(pg_temp.m(k), pg_temp.m(k + 1) - 1) o
+                                 JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
+                                WHERE r.id IN (SELECT finance.fn_recurring_lineage(pg_temp.rp(p_id)))), '-'), ' ' ORDER BY k) FROM generate_series(1, 7) k $$;
+CREATE FUNCTION pg_temp.notes(p_r jsonb) RETURNS text LANGUAGE sql AS $$
+    SELECT COALESCE(string_agg(replace(l->>'value', 'finance.note.', '') || '@' || (l->'params'->'date'->>'value')
+                               || COALESCE('=' || (l->'params'->'amount'->>'value')::numeric::int, ''), ' '), '')
+      FROM jsonb_array_elements(COALESCE(p_r->'card_lines', '[]')) l $$;
+CREATE FUNCTION pg_temp.setpen(p_id int, p_more jsonb) RETURNS jsonb LANGUAGE sql AS $$
+    SELECT finance.fn_set_pension(jsonb_build_object('pension_id', p_id) || p_more) $$;
+-- Vorsorge 20 im Monat mit einem gebuchten Termin (sonst loescht fn_close_pension sie ganz)
+CREATE FUNCTION pg_temp.mkpen(p_name text, p_acc int, p_planned boolean, p_close boolean) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE i int; r jsonb;
+BEGIN
+  i := (finance.fn_create_pension(jsonb_build_object('name', p_name, 'pension_type', 'private', 'contribution_amount', 20, 'schedule_unit', 'month',
+         'first_payment_date', pg_temp.m(-1), 'debit_account_id', p_acc))->>'pension_id')::int;
+  r := finance.fn_book_recurring_occurrence(jsonb_build_object('recurring_payment_id', pg_temp.rp(i), 'due_date', pg_temp.m(-1)));
+  IF p_planned THEN r := pg_temp.setpen(i, jsonb_build_object('contribution_amount', 25, 'effective_from', pg_temp.m(5))); END IF;
+  IF pg_temp.due(i) <> (CASE WHEN p_planned THEN '20 20 20 20 25 25 25' ELSE '20 20 20 20 20 20 20' END) THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [Setup]: % | %', r, pg_temp.due(i); END IF;
+  IF p_close THEN
+    r := finance.fn_close_pension(jsonb_build_object('pension_name', p_name));
+    IF r->>'action' IS DISTINCT FROM 'closed' OR pg_temp.due(i) <> '- - - - - - -' THEN RAISE EXCEPTION 'FAIL pension reactivate [Setup zu]: % | %', r, pg_temp.due(i); END IF;
+  END IF;
+  RETURN i;
+END $$;
+
+DO $$
+DECLARE a int; i int; r jsonb; v_n int;
+BEGIN
+  a := (finance.fn_create_account(jsonb_build_object('name', '__spc_re__', 'account_type', 'cash', 'opening_balance', '5000', 'opening_balance_date', pg_temp.m(-3)))->>'account_id')::int;
+
+  -- R1 geschlossen, wieder aktiv: faellig ab dem naechsten Termin, der steht in der Antwort
+  i := pg_temp.mkpen('__spc_r1__', a, false, true);
+  r := pg_temp.setpen(i, '{"status":"active"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '20 20 20 20 20 20 20' OR (r->>'recurring_payment_id')::int IS DISTINCT FROM pg_temp.rp(i)
+     OR pg_temp.notes(r) <> '' OR (r->>'first_due')::date IS DISTINCT FROM finance.fn_recurring_next_open(pg_temp.rp(i), core.fn_today()) OR r->>'first_due' IS NULL THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R1 geschlossen]: % | %', r, pg_temp.due(i); END IF;
+
+  -- R2 mit geplanter Aenderung: 20 laeuft weiter (nicht sofort 25), die Aenderung entfaellt und steht auf der Karte
+  i := pg_temp.mkpen('__spc_r2__', a, true, true);
+  r := pg_temp.setpen(i, '{"status":"active"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '20 20 20 20 20 20 20'
+     OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_change_dropped@' || pg_temp.m(5) || '=20' THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R2 geplante Aenderung]: % | % | %', r, pg_temp.due(i), pg_temp.notes(r); END IF;
+
+  -- R3 nur pausiert (Beitragsfreistellung): die geplante Aenderung kommt wie geplant und wird genannt
+  i := pg_temp.mkpen('__spc_r3__', a, true, false);
+  r := pg_temp.setpen(i, '{"status":"paused"}');
+  r := pg_temp.setpen(i, '{"status":"active"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '20 20 20 20 25 25 25' OR r->>'later_planned' IS DISTINCT FROM '25.00 from ' || pg_temp.m(5)
+     OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_planned_next@' || pg_temp.m(5) || '=25' THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R3 pausiert]: % | % | %', r, pg_temp.due(i), pg_temp.notes(r); END IF;
+
+  -- R6 mit neuem Beitrag im selben Aufruf: der bisherige ist der laufende, nicht der geplante
+  i := pg_temp.mkpen('__spc_r6__', a, true, true);
+  r := pg_temp.setpen(i, '{"status":"active","contribution_amount":22}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '22 22 22 22 22 22 22' OR (r->>'previous_contribution_amount')::numeric IS DISTINCT FROM 20
+     OR (r->>'contribution_amount')::numeric IS DISTINCT FROM 22 OR (r->>'recurring_payment_id')::int IS DISTINCT FROM pg_temp.rp(i)
+     OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_change_dropped@' || pg_temp.m(5) || '=22' THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R6 neuer Beitrag]: % | % | %', r, pg_temp.due(i), pg_temp.notes(r); END IF;
+
+  -- R7 der Beitrag wird erst nach dem Wieder-Oeffnen abgelehnt (Stichtag vor dem Neustart): nichts bleibt geschrieben
+  i := pg_temp.mkpen('__spc_r7__', a, true, true);
+  SELECT count(*) INTO v_n FROM finance.recurring_payments;
+  r := pg_temp.setpen(i, jsonb_build_object('status', 'active', 'contribution_amount', 22, 'effective_from', pg_temp.m(-1)));
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR (SELECT count(*) FROM finance.recurring_payments) <> v_n OR pg_temp.due(i) <> '- - - - - - -'
+     OR (SELECT status::text FROM finance.pension WHERE id = i) <> 'paused' THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R7 Rollback]: % | % statt % Zeilen', r, (SELECT count(*) FROM finance.recurring_payments), v_n; END IF;
+
+  -- R8 steht auf aktiv, der Beitrag ist aber beendet (Altbestand): derselbe Aufruf setzt ihn fort
+  UPDATE finance.pension SET status = 'active' WHERE id = i;
+  r := pg_temp.setpen(i, '{"status":"active"}');
+  IF pg_temp.due(i) <> '20 20 20 20 20 20 20' THEN RAISE EXCEPTION 'FAIL pension reactivate [R8 Altbestand]: % | %', r, pg_temp.due(i); END IF;
+  -- R9 laeuft schon: nichts aendert sich, keine Hinweise
+  SELECT count(*) INTO v_n FROM finance.recurring_payments;
+  r := pg_temp.setpen(i, '{"status":"active"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR (SELECT count(*) FROM finance.recurring_payments) <> v_n OR pg_temp.due(i) <> '20 20 20 20 20 20 20'
+     OR pg_temp.notes(r) <> '' OR r ? 'first_due' THEN
+    RAISE EXCEPTION 'FAIL pension reactivate [R9 laeuft schon]: % | %', r, pg_temp.due(i); END IF;
+  RAISE NOTICE 'PASS set_pension [wieder aktiv: geschlossen, geplante Aenderung, pausiert, neuer Beitrag, Rollback, Altbestand]';
+END $$;
 ROLLBACK;

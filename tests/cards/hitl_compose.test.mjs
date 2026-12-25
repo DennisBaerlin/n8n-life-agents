@@ -346,3 +346,12 @@ test('Gekuendigte Versicherung wieder aktiv: naechste Zahlung, entfallenes Ende,
   assert.match(text, /Ab 01\.09\.2027 gilt wie geplant 25,00\s€\./);
   assert.ok(!/Beitrag je Abbuchung|Jahresbeitrag/.test(text), text);
 });
+
+test('Beendete Vorsorge wieder aktiv: naechste Zahlung und die entfallene Aenderung', () => {
+  const text = toolCard('tool_set_pension', { pension_name: 'Probe', status: 'active' },
+    { first_due: '2027-02-01', card_lines: [note('recurring_change_dropped', '2027-05-01', 20)] }, { status: 'paused' });
+  assert.match(text, /Pausiert → Aktiv/);
+  assert.match(text, /Nächste Zahlung: 01\.02\.2027/);
+  assert.match(text, /Die geplante Änderung ab 01\.05\.2027 entfällt\. Es gilt 20,00\s€\./);
+  assert.ok(!/Gilt ab|Beitrag je Abbuchung/.test(text), text);
+});

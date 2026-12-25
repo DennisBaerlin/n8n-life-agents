@@ -98,6 +98,7 @@ function Build-SetPension {
         (New-HitlLine 'core.label.status'           "'finance.tpl.change'" -Kind tpl -If "$S.status" -Params @{
             from = (New-HitlValue -Kind enum -Value "$R.status" -Enum 'finance.enum.status')
             to   = (New-HitlValue -Kind enum -Value "$S.status" -Enum 'finance.enum.status') })
+        (New-HitlLine 'finance.label.next_payment'  "$D.first_due" -Kind date -If "($D.first_due && !$D.contribution_amount)")   # Beitrag laeuft wieder, unveraendert
         (New-HitlLine 'core.label.note'             "$S.notes" -If "$S.notes")
     )
 
@@ -130,7 +131,7 @@ function Build-SetPension {
 
     $stickyOv = Build-Sticky 'Doc set_pension' @(2200, -240) `
         'fn_set_pension: partielles UPDATE + Beitrags-Kette + Status-Kaskade' `
-        'Wert/Status/Stammdaten. current_value ohne Datum -> heute. BEITRAG steht nur an der Beitrags-Kette: neuer Beitrag -> fn_change_owned_terms (Korrektur direkt nach der Anlage oder an einer geplanten Änderung in place, sonst neues Glied ab effective_from, Default nächster offener Termin; der alte Beitrag bleibt Historie). Vorsorge ohne Beitrag: der erste Beitrag legt die Kette an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account). Beitrag 0 gibt es nicht (beitragsfrei = status paused). STATUS-KASKADE über alle Glieder: paused/paid_out -> paused; active -> wieder active bzw. Folge-Zeile ab heute, wenn der Beitrag beendet war.' 220 480
+        'Wert/Status/Stammdaten. current_value ohne Datum -> heute. BEITRAG steht nur an der Beitrags-Kette: neuer Beitrag -> fn_change_owned_terms (Korrektur direkt nach der Anlage oder an einer geplanten Änderung in place, sonst neues Glied ab effective_from, Default nächster offener Termin; der alte Beitrag bleibt Historie). Vorsorge ohne Beitrag: der erste Beitrag legt die Kette an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account). Beitrag 0 gibt es nicht (beitragsfrei = status paused). STATUS-KASKADE über alle Glieder: paused/paid_out -> paused; active -> der Beitrag läuft wieder (fn_resume_owned_chain, wie bei der Versicherung), auch wenn er beendet war.' 220 480
 
     $nodes = @($trig, $resPen, $ifPen, $errPen, $readCur, $resPerson, $ifPersonBad, $errPerson, $resAcc, $ifAcc, $errAcc) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $cancelBranch.Nodes[0], $cancelBranch.Nodes[1], $cancelBranch.Nodes[2], $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)

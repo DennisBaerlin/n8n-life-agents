@@ -14,23 +14,24 @@
 --     - Ist schon eine Aenderung geplant, korrigiert ein Beitrag ohne effective_from diese; mehrere oder ein Tag davor -> code
 --       planned_change (fn_recurring_change_target).
 --   Status-Kaskade ueber alle Glieder der Beitrags-Kette: status in ('paused','paid_out') -> 'paused' (Beitrag verlaesst
---   den Cashflow); status='active' -> 'active'; ist der Beitrag beendet (fn_close_pension), entsteht eine Folge-Zeile ab
---   heute (fn_reopen_recurring_payment). status='active' + Beitrag im selben Aufruf: erst reaktivieren, dann der Beitrag.
+--   den Cashflow); status='active' -> der Beitrag laeuft wieder, auch ein beendeter (fn_close_pension; fn_resume_owned_chain).
+--   status='active' + Beitrag im selben Aufruf: erst reaktivieren, dann der Beitrag.
 --   Namen: eine Umbenennung fuehrt 'AV-Beitrag <Name>' an der Beitrags-Kette mit.
 --   Eingabe jsonb: pension_id (im n8n via fn_resolve_pension aufgeloest), name, provider,
 --   contract_number, owner_person_id (Slug; leer=unveraendert), current_value, value_updated_at, guaranteed_monthly_pension,
 --   retirement_start_date, status ('active'|'paused'|'paid_out'), notes, contribution_amount, effective_from,
 --   schedule_interval, schedule_unit, debit_account_id (nur beim ersten Beitrag).
 --   RUECKGABE: {ok:true, pension_id, recurring_payment_id (Kopf der Beitrags-Kette, nach einem Reaktivieren die Folge-Zeile),
---   effective (aufgeloeste relative Daten; mit current_value auch das gespeicherte value_updated_at)}; nur bei geaendertem oder erstem Beitrag zusaetzlich split, previous_id (nur Split),
---   first_due (erster Termin mit dem neuen Beitrag), contribution_amount (je Abbuchung), monthly_contribution (Monatswert),
---   previous_contribution_amount (Beitrag davor am Stichtag; fehlt beim ersten Beitrag), later_planned und card_lines
---   (fn_change_owned_terms).
+--   effective (aufgeloeste relative Daten; mit current_value auch das gespeicherte value_updated_at)}; nur bei geaendertem
+--   oder erstem Beitrag zusaetzlich split, previous_id (nur Split), first_due (erster Termin mit dem neuen Beitrag),
+--   contribution_amount (je Abbuchung), monthly_contribution (Monatswert), previous_contribution_amount (Beitrag davor am
+--   Stichtag; fehlt beim ersten Beitrag), later_planned und card_lines (fn_change_owned_terms). Laeuft der Beitrag wieder:
+--   first_due (naechste Abbuchung), later_planned und card_lines auch ohne Beitragsaenderung (fn_resumed_chain_fold).
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), current_value<0, unbekannter status/Rhythmus,
 --   gesetzliche Rente mit Monatsrente/Wert oder als zweite aktive der Person, Beitrag <= 0, Rhythmus/Stichtag ohne Beitrag,
 --   Konto ausser beim ersten Beitrag, Beitrag an einer nicht aktiven Vorsorge, erster Beitrag ohne effective_from/Konto
 --   oder auf ein nicht buchbares Konto, planned_change/already_booked, Split-Guards) -> {ok:false}.
---   RAISE bei unbekannter pension_id und wenn fn_reopen_recurring_payment den beendeten Beitrag nicht reaktiviert.
+--   RAISE bei unbekannter pension_id. Laesst sich der beendete Beitrag nicht fortsetzen: {ok:false}, nichts geschrieben.
 --   handoff_task_id (optional): Eintrag einer vereinbarten Plan-Aufgabe -> finance.fn_with_handoff (Pruefung, Abschluss
 --   im selben Write, Kartenzeile core.hitl.handoff_note).
 -- ============================================================
@@ -45,7 +46,7 @@ DECLARE
     v_pen      finance.pension%ROWTYPE;
     v_rp       INT;
     v_dates    JSONB;
-    v_reopen   JSONB;
+    v_resume   JSONB;
     v_today    DATE    := core.fn_today();
     v_contrib  NUMERIC := finance.fn_parse_numeric_or_null(p->>'contribution_amount', false);
     v_eff      DATE;
@@ -179,17 +180,16 @@ BEGIN
         -- Status-Kaskade auf die ganze Beitrags-Kette: nach einer geplanten Aenderung laeuft neben dem Kopf noch das
         -- heutige Glied, nur den Kopf zu pausieren liesse den Beitrag weiter faellig werden.
         IF v_status IS NOT NULL AND v_rp IS NOT NULL THEN
-            IF v_status = 'active' AND finance.fn_recurring_chain_ended(v_rp, v_today) THEN
-                -- beendeter Beitrag (fn_close_pension): nur 'active' zu setzen ergaebe "aktiv", aber nie wieder faellig ->
-                -- Folge-Zeile ab heute; der Helfer setzt die Vorsorge auf sie (fn_repoint_recurring_owners).
-                v_reopen := finance.fn_reopen_recurring_payment(v_rp, v_today);
-                IF (v_reopen->>'ok')::boolean IS DISTINCT FROM true THEN
-                    RAISE EXCEPTION 'Pension % contribution could not be reopened: %', v_id, v_reopen->>'reason';
+            IF v_status = 'active' THEN
+                v_resume := finance.fn_resume_owned_chain(v_rp, v_pen.status = 'active');
+                IF (v_resume->>'ok')::boolean IS DISTINCT FROM true THEN
+                    v_chg := v_resume;
+                    RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'contribution could not be resumed';
                 END IF;
-                v_rp := (v_reopen->>'recurring_payment_id')::int;
+                v_rp := (v_resume->>'recurring_payment_id')::int;
             ELSE
                 UPDATE finance.recurring_payments
-                SET status = CASE WHEN v_status = 'active' THEN 'active' ELSE 'paused' END::finance.payment_status
+                SET status = 'paused'
                 WHERE id IN (SELECT finance.fn_recurring_lineage(v_rp))
                   AND (valid_to IS NULL OR valid_to > v_today);
             END IF;
@@ -231,6 +231,9 @@ BEGIN
           INTO v_post FROM finance.recurring_payments r
          WHERE r.id = finance.fn_recurring_current(v_rp, COALESCE((v_chg->>'effective_from')::date, v_today));   -- der Kopf kann eine spaetere Aenderung sein
     END IF;
+
+    -- wieder aufgenommen: Hinweise fuer Karte und Antwort; first_due einer Beitragsaenderung geht vor
+    v_post := v_post || finance.fn_resumed_chain_fold(v_resume, v_chg, false) || jsonb_strip_nulls(jsonb_build_object('first_due', v_post->'first_due'));
 
     RETURN jsonb_build_object('ok', true, 'pension_id', v_id, 'recurring_payment_id', v_rp) || v_post
         || jsonb_build_object('effective', COALESCE(v_dates->'resolved', '{}'::jsonb)

@@ -4,13 +4,14 @@
 --   Plan-Gespraechs (Haushalts-Entwurf einer Domaene mit core.advisors.hints_fn, Paket aktiv, frisch bearbeitet
 --   laut core.fn_advisor_hot_since wie der Interview-Pin; ein pausierter Entwurf bringt in fremden Gespraechen keine Karte) und nur fuer den, der den Plan
 --   schreiben darf (agent.fn_check_write_permission der plan_context-Regel). Je Domaene: Hinweise aus der hints_fn
---   ({key, class, text_key, params {amount?, currency?, date?}, pending_entry?, kind, account}; kind/account nur in
+--   ({key, class, text_key, params {amount?, currency?, date?}, pending_entry?, planned_entry?, kind, account}; kind/account nur in
 --   der payload-summary), Merker "spaeter" (core.notification_state advisor_hint '<domain>:<key>') fuer Hinweise,
 --   die es nicht mehr gibt, werden zurueckgesetzt (core.fn_notify_resolve: der Hinweis hat sich in den Daten erledigt).
 --   Gewaehlt wird der erste Hinweis der Klasse urgent ohne Merker, zu dem es an diesem Entwurf noch keine Zeile gibt (ein
 --   Hinweis kommt in einem Gespraech nur einmal). Karte: Warnzeile text_key mit params (amount -> core.fn_fmt_money,
---   date -> core.fn_ui_date in der Sprache des Chats), Knoepfe now/later; nennt eine offene Vormerkung das Konto (pending_entry)
---   enter/later (das Eintragen behebt die Luecke).
+--   date -> core.fn_ui_date in der Sprache des Chats), Knoepfe now/later; nennt eine eintragbare Vormerkung das Konto (pending_entry)
+--   enter/later (das Eintragen behebt die Luecke). Nennt es nur eine aus dem Entwurf (planned_entry), bleibt es bei now/later: [Jetzt eintragen]
+--   faende nichts, der Auftrag hinter now nennt sie.
 --   Liefert der Hinweis ein Feld picture (Bild-Spezifikation des Pakets), traegt die Karte es; Unterschrift = die Warnzeile.
 --   Rueckgabe die id der neuen Zeile (status queued; der Aufrufer oeffnet sie) oder NULL.
 --   Familie: core.fn_prompt_answer_hint(p {prompt, key, chat_id, lang}) = answer_fn der Art hint, Zeile nach dem Tipp =
@@ -101,7 +102,7 @@ BEGIN
                 CASE WHEN COALESCE((v_h->>'pending_entry')::boolean, false)
                      THEN '[{"key":"enter","label_key":"core.prompt.button.enter_now"},{"key":"later","label_key":"core.prompt.button.later"}]'::jsonb
                      ELSE '[{"key":"now","label_key":"core.prompt.button.clear_now"},{"key":"later","label_key":"core.prompt.button.later"}]'::jsonb END,
-                jsonb_build_object('domain', r.domain, 'key', v_key, 'label', 'hint ' || v_key,
+                jsonb_build_object('domain', r.domain, 'key', v_key, 'label', 'hint ' || v_key, 'planned', COALESCE((v_h->>'planned_entry')::boolean, false),
                     'summary', format('%s on %s (problem date %s, amount %s %s)', v_h->>'kind', v_h->>'account',
                                       v_h->'params'->>'date', v_h->'params'->>'amount', v_h->'params'->>'currency')))
         RETURNING id INTO v_id;
@@ -132,7 +133,11 @@ BEGIN
         RETURN jsonb_build_object('ok', true, 'append', core.fn_ui_text('core.prompt.button.clear_now_done', p->>'lang'), 'then', 'continue',
             'continue', jsonb_build_object('agent', p->'prompt'->>'agent', 'as', 'task',
                 'text', format('The user wants to clear this account hint now (%s): %s. Explain it in at most four short sentences '
-                               || 'and propose what to do; then continue the plan where it stopped.', v_pay->>'key', v_pay->>'summary')));
+                               || 'and %s; then continue the plan where it stopped.', v_pay->>'key', v_pay->>'summary',
+                               CASE WHEN COALESCE((v_pay->>'planned')::boolean, false)
+                                    THEN 'name the agreed entry of the draft that solves it (snapshot open_handoffs, status planned): it can be entered '
+                                         || 'only after publishing, so no second solution, no new topic and no list now'
+                                    ELSE 'propose what to do' END)));
     END IF;
     RETURN jsonb_build_object('ok', false, 'reason', 'unknown_option');
 END;

@@ -8,8 +8,10 @@
 --   Paket-Grenze wie core.fn_advisor_open_handoffs: eine Paket-Rolle liest nur Domaenen ihres Pakets, nur household.
 --   Rueckgabe {draft_open: bool, deferred: [key]}. SECURITY DEFINER, STABLE, search_path gepinnt; EXECUTE an die
 --   Paket-Rollen (core.fn_provision_package_roles).
---   Familie: core.fn_advisor_handoff_mentions(p_domain, p_names) -> text[]: welche der Namen in einer offenen Vormerkung
---     der Domaene vorkommen (als Teil des text oder als ganzer Stringwert im payload, ohne Gross-/Kleinschreibung); payload selbst bleibt
+--   Familie: core.fn_advisor_handoff_mentions(p_domain, p_names, p_enterable = false) -> text[]: welche der Namen in einer offenen
+--     Vormerkung der Domaene vorkommen; planned (im Entwurf neben gueltigem Plan vereinbart) zaehlt mit, bei p_enterable nicht:
+--     eintragbar ist es erst nach dem Veroeffentlichen. Treffer als Teil des text oder als ganzer Stringwert im payload, ohne
+--     Gross-/Kleinschreibung; payload selbst bleibt
 --     verborgen (core.fn_advisor_open_handoffs liefert ihn bewusst nicht). Dieselbe Paket-Grenze.
 --   Familie: core.fn_advisor_defer_hint_key(p_domain, p_key) -> boolean: setzt den Merker (30 Tage, fn_should_notify).
 --   Tests: tests/db/finance/test_fn_advisor_hints.sql, tests/db/cross/test_role_permissions.sql
@@ -42,7 +44,8 @@ END;
 $$;
 REVOKE ALL ON FUNCTION core.fn_advisor_hint_state(text) FROM public;
 
-CREATE OR REPLACE FUNCTION core.fn_advisor_handoff_mentions(p_domain text, p_names text[])
+DROP FUNCTION IF EXISTS core.fn_advisor_handoff_mentions(text, text[]);
+CREATE OR REPLACE FUNCTION core.fn_advisor_handoff_mentions(p_domain text, p_names text[], p_enterable boolean DEFAULT FALSE)
 RETURNS text[]
 LANGUAGE plpgsql STABLE
 SECURITY DEFINER
@@ -63,12 +66,12 @@ BEGIN
         SELECT DISTINCT nm FROM unnest(p_names) AS nm
          WHERE btrim(COALESCE(nm, '')) <> ''
            AND EXISTS (SELECT 1 FROM agent.handoff_tasks h
-                        WHERE h.domain = p_domain AND h.status IN ('planned', 'open', 'working')
+                        WHERE h.domain = p_domain AND (h.status IN ('open', 'working') OR (h.status = 'planned' AND p_enterable IS NOT TRUE))
                           AND (position(lower(nm) IN lower(h.text)) > 0
                                OR EXISTS (SELECT 1 FROM jsonb_each_text(h.payload) v WHERE core.fn_text_same(v.value, nm)))));
 END;
 $$;
-REVOKE ALL ON FUNCTION core.fn_advisor_handoff_mentions(text, text[]) FROM public;
+REVOKE ALL ON FUNCTION core.fn_advisor_handoff_mentions(text, text[], boolean) FROM public;
 
 CREATE OR REPLACE FUNCTION core.fn_advisor_defer_hint_key(p_domain text, p_key text)
 RETURNS boolean

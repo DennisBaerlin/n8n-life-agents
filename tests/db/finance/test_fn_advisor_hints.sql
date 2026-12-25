@@ -160,6 +160,29 @@ BEGIN
   IF (r->>'ok')::boolean IS NOT TRUE OR r->>'then' <> 'continue' OR position('enter' IN r->'continue'->>'text') = 0 THEN
     RAISE EXCEPTION 'FAIL [5 Tipp Jetzt eintragen]: %', r; END IF;
   RAISE NOTICE 'PASS [5 brennt trotz Vormerkung]';
+
+  -- ---------- 5b) die Vormerkung stammt aus dem Entwurf neben gueltigem Plan (planned): kein [Jetzt eintragen], das ins Leere fuehrt ----------
+  DELETE FROM agent.chat_prompts WHERE kind = 'hint';
+  DELETE FROM agent.handoff_tasks WHERE domain = 'finance';
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, payload, text, status)
+  VALUES ('finance', 'finance', 'erika', 'goals_triggers', 'recurring_transfer', '{"account":"__hint_low__"}', 'Dauerauftrag im Entwurf', 'planned'),
+         ('finance', 'finance', 'erika', 'wealth_building', 'savings_plan', '{"account":"__hint_fund__"}', 'Sparplan im Entwurf', 'planned');
+  v := finance.fn_advisor_hints('finance');
+  IF NOT (v @> jsonb_build_array(jsonb_build_object('key', v_klow, 'class', 'urgent', 'pending_entry', false, 'planned_entry', true)))
+     OR NOT (v @> jsonb_build_array(jsonb_build_object('key', v_kfund, 'class', 'entry', 'pending_entry', false, 'planned_entry', true))) THEN
+    RAISE EXCEPTION 'FAIL [5b planned ist nicht eintragbar, erklaert den Hinweis aber]: %', v; END IF;
+  r := core.fn_next_chat_prompt(jsonb_build_object('chat_id','111','replied',true));
+  IF (r->>'send')::boolean IS NOT TRUE OR (r->'buttons'->0->0->>'data' LIKE 'q:%:now') IS NOT TRUE THEN
+    RAISE EXCEPTION 'FAIL [5b Karte mit Jetzt klaeren]: %', r; END IF;
+  r := core.fn_dispatch_callback(jsonb_build_object('data', r->'buttons'->0->0->>'data', 'chat_id','111','chat_type','private'));
+  IF (r->>'then' = 'continue' AND position('only after publishing' IN r->'continue'->>'text') > 0) IS NOT TRUE THEN
+    RAISE EXCEPTION 'FAIL [5b Auftrag nennt den vereinbarten Eintrag]: %', r; END IF;
+  -- ein eintragbarer Eintrag daneben: [Jetzt eintragen] gilt wieder
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, payload, text)
+  VALUES ('finance', 'finance', 'erika', 'goals_triggers', 'recurring_transfer', '{"account":"__hint_low__"}', 'Dauerauftrag im Plan');
+  IF NOT (finance.fn_advisor_hints('finance') @> jsonb_build_array(jsonb_build_object('key', v_klow, 'pending_entry', true, 'planned_entry', false))) THEN
+    RAISE EXCEPTION 'FAIL [5b eintragbar daneben]: %', finance.fn_advisor_hints('finance'); END IF;
+  RAISE NOTICE 'PASS [5b Vormerkung im Entwurf]';
 END $$;
 
 -- ---------- 6) Dringlichkeit und Karten-Datum = erster Tag, an dem Geld fehlt (nicht der tiefste Stand); Betrag = groesste Luecke ----------

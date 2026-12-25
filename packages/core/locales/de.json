@@ -1172,7 +1172,7 @@
   "core.update.cmd.rollback": "Klappt das nicht, kannst du mit diesem Befehl versuchen, zur Version vor dem Update zurückzukehren. Gib ihn {where} ein:\n{cli_tty} rollback\nEr fragt vorher nach. Alles, was seit der Sicherung dazukam, geht dabei verloren.",
   "core.update.todo.terminal_update": "Setze das Update dort fort, wo es stehen geblieben ist.",
   "core.update.todo.rollback": "Klappt das nicht, kannst du versuchen, zur Version vor dem Update zurückzukehren. Alles, was seit der Sicherung dazukam, geht dabei verloren.",
-  "core.update.todo.open_wait": "Installiere {to} oder eine neuere Version, sobald es sie gibt. Für eine neuere Version schicke ich dir eine Karte, außer du hast Update-Hinweise ausgeschaltet. Mit der Installation wird auch das frühere Update fertig.",
+  "core.update.todo.open_wait": "Sobald es {to} wieder gibt oder eine neuere Version erscheint, installiere sie. Für eine neuere Version schicke ich dir eine Karte, außer du hast Update-Hinweise ausgeschaltet. Mit der Installation wird auch das frühere Update fertig.",
   "core.update.todo.open_rollback": "Oder versuche, Programm und Daten auf den Stand vor dem früheren Update zurückzusetzen. Alles, was du seit der Sicherung von damals gespeichert hast, geht dabei verloren.",
   "core.update.todo.help_hint": "Wie die Schritte gehen, zeigt dir der Knopf „Anleitung zum Update“.",
   "core.update.where.docker": "im Terminal (Mac, Linux) oder in der PowerShell (Windows)",

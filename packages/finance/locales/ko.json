@@ -1205,7 +1205,7 @@
   "finance.label.setup_new_balance": "파일 시작 시점 잔액",
   "finance.label.setup_new_balance_date": "기준일",
   "finance.note.setup_merger": "합병 건: 수량과 매입가를 이전 종목에서 가져왔습니다.",
-  "finance.note.setup_split": "주식 분할({ratio})을 반영했습니다. 수량을 은행 앱과 비교해 주세요.",
+  "finance.note.setup_split": "주식 분할({ratio})을 반영했습니다. 보유 수량은 늘었지만 지불한 금액은 그대로입니다. 수량을 은행 앱과 비교해 주세요.",
   "finance.note.setup_buy_without_amount": "파일에 금액이 없는 매수가 있어 수량 × 가격으로 매입가를 계산했습니다.",
   "finance.note.setup_estimated": "매입가는 추정치이며 파일 값이 아닙니다.",
   "finance.note.lots_mismatch": "{name}: 파일의 매수가 이관과 {difference}주 차이가 나요. 여기서는 아무것도 바뀌지 않아요.",

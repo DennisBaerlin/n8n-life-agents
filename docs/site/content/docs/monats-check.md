@@ -29,9 +29,9 @@ Ein Dokument kannst du auch ohne Text schicken. Der Bot liest es zuerst selbst u
 
 ## Woran er die Zahlungen erkennt
 
-Beim ersten Mal am Betrag, am Datum und am Namen des Empfängers. Danach merkt er sich die Kennung der Lastschrift (Gläubiger-ID und Mandatsreferenz) bzw. die IBAN des Empfängers. Ab dann erkennt er die Zahlung sicher, auch wenn sich der Betrag ändert. Wechselst du den Anbieter, ist das eine neue Kennung. Der Bot zeigt die Zahlung dann zuerst als „unbekannt" und fragt nach.
+Beim ersten Mal am Betrag, am Datum und am Namen des Empfängers. Danach merkt er sich die Kennung der Lastschrift (Gläubiger-ID und Mandatsreferenz) bzw. die IBAN des Empfängers. Ab dann erkennt er die Zahlung auch, wenn sich der Betrag ändert, bei Ausgaben bis zur Hälfte mehr oder weniger. Wechselst du den Anbieter, ist das eine neue Kennung. Der Bot zeigt die Zahlung dann zuerst als „unbekannt" und fragt nach.
 
-**Der Betrag hat sich geändert, und den Absender kennt er noch nicht:** Dann erkennt der Bot die Zahlung am Namen im Buchungstext und am Termin, wenn der Betrag höchstens 30 % vom geplanten abweicht. Beispiel: Geplant sind 40 € für den Turnverein am 10., abgebucht werden am 12. „Turnverein Muster“ 47 €. Die Karte sagt dir, woran er die Zahlung erkannt hat. Passen mehrere Zeilen oder mehrere geplante Zahlungen, rät er nicht. Stimmt es nicht, tippe auf „Anpassen“.
+**Der Betrag hat sich geändert, und den Absender kennt er noch nicht:** Dann erkennt der Bot die Zahlung am Namen im Buchungstext und am Termin, wenn der Betrag höchstens 30 % vom geplanten abweicht und der Tag passt (5 Tage vor bis 10 Tage nach dem Termin). Beispiel: Geplant sind 40 € für den Turnverein am 10., abgebucht werden am 12. „Turnverein Muster“ 47 €. Die Karte sagt dir, woran er die Zahlung erkannt hat. Passen mehrere Zeilen oder mehrere geplante Zahlungen, rät er nicht. Stimmt es nicht, tippe auf „Anpassen“.
 
 **Der neue Betrag für die Zukunft:** Kommt eine Einnahme, die sonst immer gleich war, mit einem neuen Betrag, bietet der Bot dir nach dem Buchen an, künftig damit zu planen. Wird eine Ausgabe spürbar teurer, fragt er dich an einem der nächsten Tage. Kommt derselbe neue Betrag zum zweiten Mal, passt der Monats-Check den Plan selbst an, und das steht auf der Karte.
 
@@ -40,7 +40,7 @@ Beim ersten Mal am Betrag, am Datum und am Namen des Empfängers. Danach merkt e
 Manchmal steckt in einer Überweisung mehr als eine geplante Zahlung. Der Bot teilt sie dann auf, und die Karte sagt es dir in einem Satz.
 
 - **Gehalt mit Sonderzahlung:** Erwartest du im selben Monat Weihnachtsgeld, Urlaubsgeld oder einen Bonus, bekommt das Gehalt seinen geplanten Betrag und die Sonderzahlung den ganzen Rest. Sie darf also höher oder niedriger ausfallen als geplant. Beispiel: Geplant sind 2.400 € Gehalt und 1.200 € Weihnachtsgeld, auf dem Konto kommen 4.000 € an. Der Bot bucht 2.400 € Gehalt und 1.600 € Weihnachtsgeld. Ist der Mehrbetrag kleiner als die Hälfte der geplanten Sonderzahlung, zählt alles als Gehalt.
-- **Miete mit Stellplatz:** Zieht derselbe Empfänger zwei geplante Zahlungen zusammen ein, hakt der Bot beide ab, wenn die Summe passt. Eine Mieterhöhung allein hakt den Stellplatz nicht ab.
+- **Miete mit Stellplatz:** Zieht derselbe Empfänger zwei geplante Zahlungen zusammen ein, hakt der Bot beide ab, wenn die Summe passt. Eine Mieterhöhung allein hakt den Stellplatz nicht ab. Steigen beide zusammen, tippe auf „Anpassen“, nenne beide Beträge und lass danach den Plan für beide ändern, sonst musst du es jeden Monat neu sagen.
 - **Der Tag darf abweichen:** Eine Einnahme vom bekannten Absender erkennt er bis zu 10 Tage vor oder nach dem Termin, auch wenn dein Auszug vorher endet.
 - **Absender merken:** Kennt er den Absender der Sonderzahlung noch nicht, steht das auf der Karte. Tippst du auf „Buchen“, merkt er ihn sich. Solange er ihn nicht kennt, teilt er nur auf, wenn der Mehrbetrag höchstens doppelt so hoch ist wie geplant.
 
@@ -65,7 +65,7 @@ Steht als Gegenkonto die IBAN eines deiner eigenen Konten, bucht der Bot einen *
 - **Rechenprobe:** Anfangsstand plus alle Zeilen muss genau den Endstand ergeben. Stimmt das nicht (z. B. eine Seite fehlt), übernimmt der Bot nichts und sagt dir die Differenz.
 - **Nichts doppelt:** Was schon gebucht ist, wird abgehakt statt neu gebucht. Derselbe Monat kann nicht zweimal eingespielt werden. Ist ein Zeitraum schon bestätigt, sagt dir der Bot, ab welchem Datum ein Auszug weiterhilft.
 - **Abweichungen:** Bleibt eine Abweichung übrig und gibt es eine Buchung mit genau diesem Betrag, nennt der Bot sie und schlägt den nächsten Schritt vor. Gebucht wird dabei nichts ohne deine Karte.
-- **Zurücknehmen:** Falsches Konto erwischt? „Nimm den letzten Kontoauszug von Giro zurück" macht den letzten Monats-Check dieses Kontos komplett rückgängig.
+- **Zurücknehmen:** Falsches Konto erwischt? „Nimm den letzten Kontoauszug von Giro zurück" macht den letzten Monats-Check dieses Kontos rückgängig. Nur eine dabei gespeicherte IBAN des Kontos und ein angepasster Planbetrag bleiben stehen. Den Planbetrag ändert der Bot auf Zuruf wieder.
 - **Einzelumsätze werden nicht gespeichert.** Aus dem Auszug bleiben nur Zeitraum, Anfangs- und Endstand und die Summe des Rests.
 
 ## Was der Finanzberater daraus macht

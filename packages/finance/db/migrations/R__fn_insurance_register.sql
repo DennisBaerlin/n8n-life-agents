@@ -2,7 +2,7 @@
 -- fn_insurance_register (READ — Provider-Lesefenster fuers Nachlass-Register)
 --   Publizierte, provider-eigene Lese-fn (docs/package-contract.md "Cross-package reads / provides.reads"):
 --   liefert die laufenden Policen (dieselbe Regel wie finance.active_insurances: aktiv und nicht beendet, oder gekuendigt mit
---   einem Ende, das noch nicht erreicht ist: bis dahin zahlt sie im Todesfall) mit den nachlass-relevanten Feldern, aus denen der estate-
+--   einem Ende, das noch nicht erreicht ist: bis dahin zahlt sie im Todesfall; vor der ersten Abbuchung gekuendigt: nie) mit den nachlass-relevanten Feldern, aus denen der estate-
 --   Renderer/die estate-Gap-Analyse ableitet, welche Policen eine Klasse/Bezugsberechtigten/
 --   Versicherungssumme/AVB-Meldefrist tragen und welche im Todesfall auszahlen. finance besitzt die
 --   Daten (Produkt-Attribute), estate referenziert nur.
@@ -35,5 +35,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
         'status',                 status::text
     ) ORDER BY name), '[]'::jsonb)
     FROM finance.insurances
-    WHERE COALESCE(finance.fn_recurring_last_valid_day(recurring_payment_id), CASE WHEN status = 'active' THEN current_date END) >= current_date;
+    WHERE COALESCE(finance.fn_recurring_last_valid_day(recurring_payment_id), CASE WHEN status = 'active' THEN current_date END) >= current_date
+      AND (status = 'active' OR EXISTS (SELECT 1 FROM finance.recurring_payments r WHERE r.id IN (SELECT finance.fn_recurring_lineage(recurring_payment_id))
+                                           AND r.valid_to > GREATEST(r.valid_from, current_date)));
 $$;

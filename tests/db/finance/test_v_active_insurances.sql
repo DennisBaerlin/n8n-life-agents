@@ -88,6 +88,26 @@ BEGIN
       RAISE EXCEPTION 'FAIL active_insurances [Ende steht dabei]'; END IF;
   END LOOP;
   RAISE NOTICE 'PASS active_insurances [gekuendigt, Schutz laeuft noch]';
+
+  -- gekuendigt, bevor die erste Abbuchung kam: die Kette ist leer [x,x) mit x in der Zukunft, es gab nie einen Schutz -> nirgends;
+  -- auch nicht nach einem zweiten Kuendigen oder mit einer geplanten Aenderung. Ohne Kuendigung bleibt sie sichtbar.
+  FOREACH k IN ARRAY ARRAY['sofort', 'zweimal', 'planung', 'aktiv'] LOOP
+    i := (finance.fn_create_insurance(jsonb_build_object('name', '__vaiz_' || k, 'premium_amount', '20', 'schedule_unit', 'month', 'first_payment_date', T + 40,
+            'debit_account_id', v_a))->>'insurance_id')::int;
+    IF k = 'planung' THEN
+      r := finance.fn_set_insurance(jsonb_build_object('insurance_id', i, 'premium_amount', 30, 'effective_from', T + 200));
+      IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [vor Beginn, Planung]: %', r; END IF;
+    END IF;
+    FOR n IN 1 .. CASE k WHEN 'aktiv' THEN 0 WHEN 'zweimal' THEN 2 ELSE 1 END LOOP
+      r := finance.fn_set_insurance(jsonb_build_object('insurance_id', i, 'status', 'cancelled'));
+      IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [vor Beginn %]: %', k, r; END IF;
+    END LOOP;
+    IF EXISTS (SELECT 1 FROM finance.active_insurances WHERE id = i) IS DISTINCT FROM (k = 'aktiv')
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_insurance_register()) e WHERE (e->>'id')::int = i) IS DISTINCT FROM (k = 'aktiv') THEN
+      RAISE EXCEPTION 'FAIL active_insurances [vor der ersten Abbuchung gekuendigt, %]: Liste %, Register %', k, EXISTS (SELECT 1 FROM finance.active_insurances WHERE id = i),
+        EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_insurance_register()) e WHERE (e->>'id')::int = i); END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS active_insurances [vor der ersten Abbuchung gekuendigt]';
 END $$;
 
 ROLLBACK;

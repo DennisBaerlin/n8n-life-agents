@@ -324,4 +324,43 @@ BEGIN
   RAISE NOTICE 'PASS [p1-p4] Ziel-Geld Tag fuer Tag';
 END $$;
 
+-- [q] Konto schon heute mehr verplant als vorhanden: was fehlt, war altes Ziel-Geld. Es verdeckt nie, was spaetere Raten bringen,
+--     und wird auch nicht selbst zur Luecke, solange ein anderes Ziel seinen alten Anteil noch haelt
+DO $$
+DECLARE
+  m DATE := (date_trunc('month', CURRENT_DATE) + interval '1 month')::date;
+  v_giro INT; v_dep INT; v_acc INT; v_g INT; v_g2 INT; v_rp INT; v JSONB; k TEXT;
+BEGIN
+  UPDATE core.config SET value = default_value WHERE package = 'finance' AND category = 'finance' AND key IN ('funding_horizon_months', 'funding_alert_months');
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__t_fq_giro__', 'cash', 'EUR', 'active') RETURNING id INTO v_giro;
+  INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id) VALUES ('__t_fq_depot__', 'stocks_depot', 'EUR', 'active', v_giro) RETURNING id INTO v_dep;
+  FOREACH k IN ARRAY ARRAY['q1', 'q2'] LOOP
+    INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__t_fq_' || k, 'cash', 'EUR', 'active') RETURNING id INTO v_acc;
+    INSERT INTO finance.savings_goals (name, target_amount, target_date) VALUES ('fq Auto ' || k, 50000, CURRENT_DATE + 3000) RETURNING id INTO v_g;
+    INSERT INTO finance.savings_goals (name, target_amount, target_date) VALUES ('fq Reise ' || k, 50000, CURRENT_DATE + 3000) RETURNING id INTO v_g2;
+    INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from, valid_to)
+      VALUES ('fq Plan ' || k, v_acc, -100, 'month', 3, m, m, CASE k WHEN 'q2' THEN (m + interval '5 months')::date END) RETURNING id INTO v_rp;
+    INSERT INTO finance.savings_plans (name, depot_id, symbol, security_name, recurring_payment_id, savings_goal_id) VALUES ('fq Plan ' || k, v_dep, 'FQ' || k, 'Welt ETF', v_rp, v_g);
+    IF k = 'q1' THEN
+      -- 800 fuer das Auto auf einem leeren Konto. Je Monat: 100 frei am 1., Auto kauft fuer 100 am 3., 100 fuer die Reise am 5., 50 weg am 20.
+      INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, kind) VALUES (v_g, v_acc, 800, 'manual');
+      INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+        VALUES ('fq zu', v_giro, v_acc, -100, 'month', 1, m, m), ('fq ab', v_acc, v_giro, -50, 'month', 20, m, m);
+      INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+        VALUES ('fq Rate', v_giro, v_acc, -100, 'month', 5, m, m) RETURNING id INTO v_rp;
+      UPDATE finance.savings_goals SET recurring_payment_id = v_rp WHERE id = v_g2;
+    ELSE   -- 500 da, 500 fuer das Auto und 300 fuer die Reise; das Auto verbraucht die 500 in fuenf Kaeufen
+      INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_acc, 500, CURRENT_DATE - 40, 'other');
+      INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, kind) VALUES (v_g, v_acc, 500, 'manual'), (v_g2, v_acc, 300, 'manual');
+    END IF;
+    v := finance.fn_account_funding(v_acc);
+    -- q1: nach dem ersten Monat liegen 50 da, 100 gehoeren der Reise
+    IF k = 'q1' AND (v->>'state' IS DISTINCT FROM 'alert' OR (v->>'runs_out_on')::date IS DISTINCT FROM m + 19) THEN
+      RAISE EXCEPTION 'FAIL [q1] die Raten der Reise bleiben Ziel-Geld: %', v; END IF;
+    IF k = 'q2' AND (v->>'state' IS DISTINCT FROM 'ok' OR (v->>'min_free')::numeric IS DISTINCT FROM 0) THEN
+      RAISE EXCEPTION 'FAIL [q2] die Ueber-Zuordnung wird keine Luecke der Zukunft: %', v; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS [q1-q2] schon ueberplantes Konto';
+END $$;
+
 ROLLBACK;

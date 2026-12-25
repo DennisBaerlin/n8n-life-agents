@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import type { KernUnderTest } from '../src/main.ts';
 import type { Db, Json, JsonObject, Queryable } from '../src/types.ts';
 import { REPO, installPackages, lastCard, runSql, sleep, tap, writeFamily } from './helpers.ts';
@@ -268,7 +269,8 @@ export function kernDeps(o: { kern: KernUnderTest; db: Db; admin: Queryable; moc
       const chat = chatOf(spec);
       const end = Date.now() + (spec.timeout_s ?? TIMEOUT_S) * 1000;
       const sentBefore = o.mocks.tgCalls().length;
-      const first = await Promise.race([k.runner.start({ agent, task: spec.task!, chat_id: String(chat), deliver: 'poll' }), sleep(end - Date.now())]);
+      // ref: false, sonst hielte die Zeitgrenze jedes fertigen Falls den Prozess noch bis zu fünf Minuten offen.
+      const first = await Promise.race([k.runner.start({ agent, task: spec.task!, chat_id: String(chat), deliver: 'poll' }), pause(end - Date.now(), undefined, { ref: false })]);
       if (!first) return { status: 'timeout', calls: [], cards: [] };
       if (first.status === 'refused') return { status: 'refused', detail: first.error, calls: [], cards: [] };
       // Jede Karte wird abgelehnt: Geprüft wird der Weg bis zur Karte, geschrieben wird nichts.

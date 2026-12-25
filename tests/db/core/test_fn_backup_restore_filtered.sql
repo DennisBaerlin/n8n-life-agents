@@ -353,12 +353,14 @@ CREATE FUNCTION pg_temp.rt_stand() RETURNS text LANGUAGE sql AS $$
 CREATE FUNCTION pg_temp.rt_live(VARIADIC p_persons jsonb[]) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   DELETE FROM estate.storage_places WHERE name = '__rt Tresor';
+  DELETE FROM career.onboarding_state;
   DELETE FROM core.protected_contexts WHERE context_name LIKE '\_\_rt%' OR context_name = 'finance_profile';
   DELETE FROM agent.core_contexts WHERE managed_by = 'agent' AND name <> 'family';
   UPDATE agent.core_contexts SET content = 'live', metadata = jsonb_build_object('facts', jsonb_build_object('persons', to_jsonb(p_persons)))
    WHERE name = 'family';
   INSERT INTO agent.core_contexts (name, description, content, managed_by, package, metadata) VALUES
-    ('__rt_haushalt', 'live', 'live', 'agent', 'finance', '{"facts":{"persons":[{"person_id":"erika"}]}}'),
+    ('__rt_haushalt', 'live', 'live', 'agent', 'finance',
+     jsonb_build_object('facts', jsonb_build_object('persons', jsonb_build_array(jsonb_build_object('person_id', p_persons[1]->>'person_id'))))),
     ('__rt_profil__erika', 'live', 'live', 'agent', 'career', '{"facts":{}}'),
     ('__rt_plan', 'live', 'live', 'agent', 'finance', '{}'),
     ('__rt_fremd', 'live', 'live', 'agent', 'estate', '{}'),
@@ -431,6 +433,85 @@ BEGIN
     IF pg_temp.rt_stand() IS DISTINCT FROM v_vor THEN RAISE EXCEPTION 'FAIL restore_filtered [Konflikt %: etwas geaendert]', v_fall; END IF;
   END LOOP;
   RAISE NOTICE 'PASS fn_backup_restore_filtered [zwei Inhaber bzw. doppeltes Telegram-Konto: klarer Satz ohne Nummer, nichts geaendert]';
+END $$;
+
+-- TEST 11: Onboarding-Zeilen legt die Einrichtung an, sie halten niemanden im Haushalt. Die des Inhabers sind zugleich der
+--   Abschnitts-Katalog: wechselt der Inhaber, hat der neue danach jeden Abschnitt (career fehlt dieser Sicherung).
+DO $$
+DECLARE v_r jsonb; v_got text; v_fehl text := '';
+  v_p constant jsonb := '{"packages":["core","finance"]}';
+BEGIN
+  -- a) Mitglied nur mit Onboarding-Zeilen geht, die Zeilen des Inhabers bleiben samt Stand.
+  PERFORM pg_temp.rt_live(pg_temp.rt_person('erika', 'owner'), pg_temp.rt_person('mia', 'child'));
+  INSERT INTO career.onboarding_state (section_key, ord, label, status, person_id) VALUES
+    ('__rt a', 1, 'A', 'completed', 'erika'), ('__rt b', 2, 'B', 'unknown', 'erika'), ('__rt a', 1, 'A', 'skipped', 'mia');
+  BEGIN
+    v_r := core.fn_backup_restore_filtered(v_p || jsonb_build_object('agent.core_contexts',
+             jsonb_build_array(pg_temp.rt_family(pg_temp.rt_person('erika', 'owner')))));
+    SELECT string_agg(person_id || ':' || section_key || ':' || status, ',' ORDER BY person_id, section_key) INTO v_got FROM career.onboarding_state;
+    v_got := v_got || ' ' || (v_r->>'kept_persons') || ' ' || (SELECT string_agg(person_id, ',' ORDER BY person_id) FROM agent.persons);
+  EXCEPTION WHEN OTHERS THEN v_got := SQLERRM;
+  END;
+  IF v_got IS DISTINCT FROM 'erika:__rt a:completed,erika:__rt b:unknown [] erika' THEN
+    v_fehl := v_fehl || ' | Mitglied nur mit Onboarding: ' || COALESCE(v_got, 'leer'); END IF;
+
+  -- b) Der bisherige Inhaber heisst anders als der in der Sicherung und hat nur Onboarding-Zeilen.
+  PERFORM pg_temp.rt_live(pg_temp.rt_person('mia', 'owner'));
+  INSERT INTO career.onboarding_state (section_key, ord, label, for_roles, status, person_id) VALUES
+    ('__rt a', 1, 'A', NULL, 'completed', 'mia'), ('__rt b', 2, 'B', ARRAY['owner','partner'], 'unknown', 'mia');
+  BEGIN
+    v_r := core.fn_backup_restore_filtered(v_p || jsonb_build_object('agent.core_contexts',
+             jsonb_build_array(pg_temp.rt_family(pg_temp.rt_person('erika', 'owner')))));
+    SELECT string_agg(concat_ws(':', person_id, section_key, ord, label, for_roles::text, status), ' ' ORDER BY person_id, section_key)
+      INTO v_got FROM career.onboarding_state;
+    v_got := v_got || ' ' || (v_r->>'kept_persons');
+  EXCEPTION WHEN OTHERS THEN v_got := SQLERRM;
+  END;
+  IF v_got IS DISTINCT FROM 'erika:__rt a:1:A:unknown erika:__rt b:2:B:{owner,partner}:unknown []' THEN
+    v_fehl := v_fehl || ' | anderer Inhaber: ' || COALESCE(v_got, 'leer'); END IF;
+
+  -- c) Der neue Inhaber war schon Mitglied mit einem Teil der Abschnitte: sein Stand bleibt, der Rest kommt dazu.
+  PERFORM pg_temp.rt_live(pg_temp.rt_person('mia', 'owner'), pg_temp.rt_person('erika', 'partner'));
+  INSERT INTO career.onboarding_state (section_key, ord, label, status, person_id) VALUES
+    ('__rt a', 1, 'A', 'unknown', 'mia'), ('__rt b', 2, 'B', 'unknown', 'mia'), ('__rt a', 1, 'A', 'completed', 'erika');
+  BEGIN
+    v_r := core.fn_backup_restore_filtered(v_p || jsonb_build_object('agent.core_contexts',
+             jsonb_build_array(pg_temp.rt_family(pg_temp.rt_person('erika', 'owner')))));
+    SELECT string_agg(person_id || ':' || section_key || ':' || status, ',' ORDER BY person_id, section_key) INTO v_got FROM career.onboarding_state;
+  EXCEPTION WHEN OTHERS THEN v_got := SQLERRM;
+  END;
+  IF v_got IS DISTINCT FROM 'erika:__rt a:completed,erika:__rt b:unknown' THEN
+    v_fehl := v_fehl || ' | Mitglied wird Inhaber: ' || COALESCE(v_got, 'leer'); END IF;
+
+  -- d) Rollentausch: der bisherige Inhaber bleibt als Partner samt Stand, der neue Inhaber bekommt die Abschnitte.
+  PERFORM pg_temp.rt_live(pg_temp.rt_person('mia', 'owner'), pg_temp.rt_person('erika', 'partner'));
+  INSERT INTO career.onboarding_state (section_key, ord, label, status, person_id) VALUES ('__rt a', 1, 'A', 'completed', 'mia');
+  BEGIN
+    v_r := core.fn_backup_restore_filtered(v_p || jsonb_build_object('agent.core_contexts',
+             jsonb_build_array(pg_temp.rt_family(pg_temp.rt_person('erika', 'owner'), pg_temp.rt_person('mia', 'partner')))));
+    SELECT string_agg(person_id || ':' || section_key || ':' || status, ',' ORDER BY person_id, section_key) INTO v_got FROM career.onboarding_state;
+  EXCEPTION WHEN OTHERS THEN v_got := SQLERRM;
+  END;
+  IF v_got IS DISTINCT FROM 'erika:__rt a:unknown,mia:__rt a:completed' THEN
+    v_fehl := v_fehl || ' | Rollentausch: ' || COALESCE(v_got, 'leer'); END IF;
+
+  -- e) Mitglied mit Onboarding-Zeilen und echtem Eintrag bleibt samt beidem.
+  PERFORM pg_temp.rt_live(pg_temp.rt_person('erika', 'owner'), pg_temp.rt_person('mia', 'child'));
+  INSERT INTO career.onboarding_state (section_key, ord, label, status, person_id) VALUES
+    ('__rt a', 1, 'A', 'unknown', 'erika'), ('__rt a', 1, 'A', 'skipped', 'mia');
+  INSERT INTO estate.storage_places (owner_person_id, name, kind) VALUES ('mia', '__rt Tresor', 'safe');
+  BEGIN
+    v_r := core.fn_backup_restore_filtered(v_p || jsonb_build_object('agent.core_contexts',
+             jsonb_build_array(pg_temp.rt_family(pg_temp.rt_person('erika', 'owner')))));
+    SELECT string_agg(person_id || ':' || section_key || ':' || status, ',' ORDER BY person_id, section_key) INTO v_got FROM career.onboarding_state;
+    v_got := v_got || ' ' || (v_r->>'kept_persons') || ' ' || (SELECT count(*) FROM estate.storage_places WHERE owner_person_id = 'mia');
+  EXCEPTION WHEN OTHERS THEN v_got := SQLERRM;
+  END;
+  IF v_got IS DISTINCT FROM 'erika:__rt a:unknown,mia:__rt a:skipped ["mia"] 1' THEN
+    v_fehl := v_fehl || ' | Mitglied mit Eintrag: ' || COALESCE(v_got, 'leer'); END IF;
+
+  IF v_fehl <> '' THEN RAISE EXCEPTION 'FAIL restore_filtered [Onboarding-Zeilen]%', v_fehl; END IF;
+  RAISE NOTICE 'PASS fn_backup_restore_filtered [Onboarding-Zeilen halten niemanden, der Katalog geht auf den neuen Inhaber ueber]';
 END $$;
 
 -- TEST 10: ohne den Schluessel "packages" (Aufrufer von frueher) bleibt jeder fremde Kontext; ohne family im Bundle kein stiller Rest.

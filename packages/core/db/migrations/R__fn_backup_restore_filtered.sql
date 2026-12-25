@@ -28,6 +28,8 @@
 --     * Kontext eines anderen Pakets: bleibt, nur sein Plan-Dokument geht (agent.advisor_plans ist im Bulk schon ersetzt).
 --     * Personen, die dem Bundle fehlen, an denen aber noch Behaltenes haengt (sperrender Fremdschluessel auf agent.persons aus dem
 --       Katalog, persons[] oder Endung __<person_id> eines behaltenen Kontexts), bleiben im Haushalt und stehen in kept_persons.
+--       <paket>.onboarding_state zaehlt nicht (die Einrichtung legt die Zeilen selbst an): die Zeilen einer gehenden Person gehen mit.
+--       Sie sind zugleich der Abschnitts-Katalog (core.fn_ensure_onboarding_person): was dem Inhaber danach fehlt, bekommt er offen.
 --       Der Bulk ist beim Aufruf schon eingespielt, ersetzte Tabellen verweisen also nur auf Personen der Sicherung. Ergaebe das
 --       zwei Inhaber oder zweimal dasselbe Telegram-Konto: RAISE ohne die Nummer.
 --   filtered_tables ist strukturell Core-Sache: das Schema agent ist geteilter Host-Raum; Domaenen-Pakete
@@ -87,6 +89,8 @@ DECLARE
     v_q       TEXT;
     v_refs    TEXT[] := '{}';
     v_keep    JSONB := '[]'::jsonb;
+    v_gone    TEXT[];
+    v_onb     JSONB := '{}'::jsonb;
 BEGIN
     -- agent.monitor_triggers: user-Zeilen wipen + Fresh-id-Insert.
     IF jsonb_typeof(v_mt) = 'array' THEN
@@ -151,6 +155,7 @@ BEGIN
 
             FOR v_q IN SELECT format('SELECT $1 || ARRAY(SELECT DISTINCT %1$I::text FROM %2$s WHERE %1$I IS NOT NULL)', a.attname, k.conrelid::regclass)
                          FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+                         JOIN pg_class r ON r.oid = k.conrelid AND r.relname <> 'onboarding_state'
                         WHERE k.contype = 'f' AND k.confrelid = 'agent.persons'::regclass AND k.confdeltype IN ('a', 'r') LOOP
                 EXECUTE v_q INTO v_refs USING v_refs;
             END LOOP;
@@ -174,6 +179,18 @@ BEGIN
             IF v_q IS NOT NULL THEN
                 RAISE EXCEPTION 'restore aborted: two people would have the same Telegram account. "%" is not in the backup, but an area the backup does not know still has entries for this person. Remove those entries first, then restore again', v_q;
             END IF;
+
+            -- Vor dem family-Write: der Fremdschluessel dieser Zeilen hielte die gehende Person sonst fest.
+            v_gone := ARRAY(SELECT x.person_id FROM agent.persons x
+                             WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_fam || v_keep) b WHERE b->>'person_id' = x.person_id));
+            FOR v_q IN SELECT s.pkg FROM core.fn_package_schemas() AS s(pkg)
+                        WHERE EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = to_regclass(format('%I.onboarding_state', s.pkg))
+                                         AND a.attname = 'person_id' AND NOT a.attisdropped) LOOP
+                -- Der SELECT sieht den Stand vor dem DELETE, also alle Zeilen (auch eines bisherigen Inhabers, der Mitglied bleibt).
+                EXECUTE format('WITH d AS (DELETE FROM %1$I.onboarding_state WHERE person_id = ANY ($1))
+                                SELECT $2 || jsonb_build_object($3, COALESCE(jsonb_agg(to_jsonb(o)), ''[]'')) FROM %1$I.onboarding_state o', v_q)
+                   INTO v_onb USING v_gone, v_onb, v_q;
+            END LOOP;
         END IF;
 
         -- Phase 0: die Live-Personen jedes Nicht-family-Kontexts mit persons[] leeren, nur wenn das Bundle
@@ -237,6 +254,15 @@ BEGIN
                 END, v_cols)
             USING v_row;
             v_cc_n := v_cc_n + 1;
+        END LOOP;
+
+        -- Katalog fuer den (neuen) Inhaber: fehlende Abschnitte offen anlegen, nie den Stand einer anderen Person uebernehmen.
+        FOR v_q, v_row IN SELECT o.key, jsonb_agg(e || jsonb_build_object('person_id', agent.fn_owner_person_id(), 'status', 'unknown',
+                                                                          'updated_at', now(), 'status_changed_at', now()))
+                            FROM jsonb_each(v_onb) o, jsonb_array_elements(o.value) e
+                           WHERE agent.fn_owner_person_id() IS NOT NULL GROUP BY o.key LOOP
+            EXECUTE format('INSERT INTO %1$I.onboarding_state SELECT * FROM jsonb_populate_recordset(NULL::%1$I.onboarding_state, $1)
+                            ON CONFLICT DO NOTHING', v_q) USING v_row;
         END LOOP;
     END IF;
 

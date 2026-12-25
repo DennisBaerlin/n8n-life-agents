@@ -477,7 +477,7 @@ pg_su_psql -X -q -d "$N8N_DB_NAME" -c "CREATE TABLE public.bk_leer(x int); CREAT
 hd() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done
          _sys="${2:-}"
          [ -n "$_sys" ] && _bkp_system_tables() { printf '%s\n' "$_sys"; }
-         _bkp_has_data "$1" && echo ja || echo nein ) 2>/dev/null; }
+         if _bkp_has_data "$1"; then echo ja; else echo nein; fi ) 2>/dev/null; }
 ok_if P.eigene-daten '[ "$(hd public.bk_leer)" = nein ] && [ "$(hd public.bk_voll)" = ja ] && [ "$(hd public.bk_voll public.bk_voll)" = nein ]' "$(hd public.bk_leer)/$(hd public.bk_voll)/$(hd public.bk_voll public.bk_voll)"
 pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS public.bk_leer, public.bk_voll" >/dev/null 2>&1
 fi

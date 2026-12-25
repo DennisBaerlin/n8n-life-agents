@@ -67,6 +67,8 @@ Ohne Start-App geht es auch im Terminal: `docker exec -it lifeagents-master life
 
 Nach dem Wiederherstellen gilt der Stand der Sicherung. Ein Profil, ein Plan oder ein Haushaltsmitglied, das erst danach dazukam, ist dann wieder weg. Die Sicherung mit `_vorher` im Namen enthält es noch.
 
+So findest du sie: Im Terminal steht in der Auswahl „vor einer Wiederherstellung“ dahinter. Die Start-App zeigt zu jeder Sicherung nur Datum und Uhrzeit. Nimm dort die Sicherung von dem Zeitpunkt, an dem du wiederhergestellt hast.
+
 Eine Ausnahme sind ganze Bereiche, die es beim Sichern noch nicht gab. Beispiel: Du hast am Sonntag gesichert, am Montag den Bereich Nachlass eingerichtet und holst am Dienstag die Sicherung vom Sonntag zurück.
 
 - **Das bleibt:** was du im Bereich Nachlass eingetragen hast, und die Haushaltsmitglieder, zu denen es dort Einträge gibt.

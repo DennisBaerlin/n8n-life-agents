@@ -47,14 +47,14 @@ _bkp_psql_scalar() {
 }
 
 # _bkp_tx_state <psql-ausgabe> -> committed|aborted|unknown: Ausgang der TX, deren Nummer in der ersten Zeile steht, nachgelesen im
-#   Server (rc von psql genuegt nicht: ein abgerissener Strom endet mit 0, eine nach COMMIT verlorene Verbindung mit 2).
+#   Server, zehn Versuche (er startet evtl. gerade neu); rc von psql genuegt nicht: abgerissener Strom = 0, nach COMMIT verloren = 2.
 #   Schreibende Laeufe tragen darum BEGIN und COMMIT selbst: psql -1 schriebe beim Ende der Eingabe auch einen halben Strom fest.
 _bkp_tx_state() {
-  local x st='' i; x="$(head -n1 "$1" 2>/dev/null)"; [[ $x =~ ^[0-9]+$ ]] || { printf unknown; return 0; }
+  local x st i; x="$(head -n1 "$1" 2>/dev/null)"; [[ $x =~ ^[0-9]+$ ]] || { printf unknown; return 0; }
   for i in 1 2 3 4 5 6 7 8 9 10; do
-    st="$(_bkp_psql_scalar "SELECT pg_xact_status('$x')" 2>/dev/null || true)"; [ "$st" = 'in progress' ] || break; sleep 1
+    st="$(_bkp_psql_scalar "SELECT pg_xact_status('$x')" 2>/dev/null || true)"; case "$st" in committed|aborted) printf '%s' "$st"; return 0 ;; esac; sleep 1
   done
-  case "$st" in committed|aborted) printf '%s' "$st" ;; *) printf unknown ;; esac
+  printf unknown
 }
 # _bkp_pgdump_stderr (stdin: stderr von `pg_dump -a`) -> dieselben Zeilen ohne den Block „circular foreign-key constraints“
 #   (Warnung, detail-Zeilen mit Tabellennamen, die zwei festen hint-Zeilen): pg_dump raet dort genau zu --disable-triggers, mit
@@ -1249,8 +1249,7 @@ _bkp_brought_key() {
 }
 
 # _bkp_classify (stdin: Dateinamen im Rechner-Ordner) -> je Sicherung "name<TAB>id<TAB>own|other|legacy<TAB>zeit<TAB>version"
-#   (zeit = 14 Ziffern UTC aus dem Namen). Die eine Stelle fuer eigen/fremd: Terminal-Auswahl, Fragebogen-Hinweis, App-Liste.
-#   Namen ohne ID (legacy) gehoeren zu keinem bekannten Schluessel und zaehlen ueberall wie fremde.
+#   (zeit = 14 Ziffern UTC). Die eine Stelle fuer eigen/fremd (Auswahl, Fragebogen, App-Liste); ohne ID (legacy) zaehlt wie fremd.
 _bkp_classify() {
   local ids b kid ts ver cls
   ids=$'\n'"$(_bkp_key_ids)"$'\n'
@@ -1274,6 +1273,7 @@ _bkp_pick_lines() {
   _bkp_classify | _bkp_sorted | while IFS=$'\t' read -r b kid cls ts ver; do
     when="$b"
     [ "${#ts}" = 14 ] && when="${ts:0:4}-${ts:4:2}-${ts:6:2} ${ts:8:2}:${ts:10:2} UTC"
+    [[ "$b" != *_vorher*.nla.enc ]] || ver="${ver:-?} · $(backup_text pick.before)"
     case "$cls" in
       own)    lbl="${when} · ${ver:-?} · $(backup_text pick.own)" ;;
       other)  lbl="${when} · ${ver:-?} · $(backup_text pick.other id "$kid")" ;;
@@ -1473,8 +1473,8 @@ _bkp_system_tables() {
     done < <(jq -r '.backup.system_tables[]?' "$mf" 2>/dev/null)
   done
 }
-# _bkp_has_data <bulk> -> 0, wenn eine bulk-Tabelle ausser den System-Tabellen Zeilen hat (frisch eingerichtet = 1). Die
-#   gefilterten Tabellen prueft core.fn_backup_has_own_rows: die Einrichtung legt dort schon das Haushalts-Skelett an.
+# _bkp_has_data <bulk> -> 0, wenn eine bulk-Tabelle ausser den System-Tabellen Zeilen hat (frisch eingerichtet = 1), unlesbar =
+#   Abbruch. Nicht in einer Teilschale aufrufen. Die gefilterten Tabellen (Haushalts-Skelett) prueft core.fn_backup_has_own_rows.
 _bkp_has_data() {
   local sys t q=''
   sys=$'\n'"$(_bkp_system_tables)"$'\n'
@@ -1485,7 +1485,7 @@ _bkp_has_data() {
     q="${q:+$q OR }EXISTS (SELECT 1 FROM ${t})"
   done <<<"$1"
   [ -n "$q" ] || return 1
-  [ "$(_bkp_psql_scalar "SELECT (${q})::int")" = 1 ]
+  case "$(_bkp_psql_scalar "SELECT (${q})::int")" in 1) ;; 0) return 1 ;; *) _bkp_rdie internal "Ob schon eigene Daten da sind, ließ sich nicht lesen. Es wurde NICHTS geaendert." ;; esac
 }
 # _bkp_pkg_needs_setup <pkg> -> 0, wenn das Paket einen Pflicht-Zugang hat (credentials mit required:true): ohne Terminal
 #   bricht die Einrichtung daran ab -> die App installiert es nicht selbst (Code needs_setup).

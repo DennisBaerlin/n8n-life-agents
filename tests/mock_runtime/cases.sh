@@ -740,6 +740,48 @@ eq B.einteilung-version-zeit "20261102033000 v0.43.0" "$( ( _bkp_key_ids() { :; 
 eq B.fremde-ids "k0000000a" "$( ( _bkp_key_ids() { printf '%s\n' "$_id1"; }; rt_host_ls() { printf '%s\n' "$_cls_in"; }; _bkp_foreign_ids /x ) )"
 eq B.auswahl-fremde-zuerst "lifeagents-backup-20261102033000-k0000000a-v0.43.0.nla.enc" \
   "$( ( _bkp_key_ids() { printf '%s\n' "$_id1"; }; printf '%s\n' "$_cls_in" | _bkp_pick_lines | head -n1 | cut -f2 ) )"
+# Die Sicherung vor einer Wiederherstellung ist in der Auswahl benannt, die taegliche nicht.
+pick_case() ( _bkp_key_ids() { printf '%s\n' "$_id1"; }; backup_text() { printf '<%s>' "$1"; }; printf '%s\n' "$1" | _bkp_pick_lines | cut -f1 )
+eq B.auswahl-nennt-vorher "2026-11-30 03:30 UTC · v0.44.0 · <pick.before> · <pick.own>" "$(pick_case "$_vorher")"
+eq B.auswahl-taegliche-ohne-zusatz "2026-11-30 03:30 UTC · v0.44.0 · <pick.own>" "$(pick_case "${_vorher/_vorher/}")"
+for _l in de en ko; do
+  [ -n "$(jq -r '."core.backup.pick.before" // empty' "$ROOT/packages/core/locales/$_l.json")" ] && pass "B.auswahl-text-$_l" || fail "B.auswahl-text-$_l" "Text core.backup.pick.before fehlt"
+done
+# Ausgang einer Transaktion nachlesen: die Datenbank antwortet nach einem Neustart erst nicht. Je Zeile in $W/antwort eine Antwort.
+tx_case() (   # tx_case <nummer> <antwort…> -> "<ausgang> <abfragen>"
+  printf '%s\n' "$1" > "$W/tx"; shift; printf '%s\n' "$@" > "$W/antwort"; : > "$W/fragen"
+  sleep() { :; }
+  _bkp_psql_scalar() { local a; echo x >> "$W/fragen"; a="$(sed -n "$(grep -c x "$W/fragen")p" "$W/antwort")"; [ "$a" != weg ] || return 2; printf '%s\n' "$a"; }
+  printf '%s %s' "$(_bkp_tx_state "$W/tx")" "$(grep -c x "$W/fragen")"
+)
+eq B.ausgang-nach-neustart "committed 4" "$(tx_case 731 weg weg 'in progress' committed)"
+eq B.ausgang-abgebrochen "aborted 2" "$(tx_case 731 weg aborted)"
+eq B.ausgang-nie-erreichbar "unknown 10" "$(tx_case 731 weg weg weg weg weg weg weg weg weg weg committed)"
+eq B.ausgang-ohne-nummer "unknown 0" "$(tx_case '' committed)"
+# „Eigene Daten“: nur 0 und 1 sind eine Antwort, alles andere bricht ab, statt als „keine“ zu gelten.
+data_case() (   # data_case <antwort|weg> -> ja|nein (danach laeuft der Aufrufer weiter) oder der Code des Abbruchs
+  _A="$1"; _BKP_JSON=1; _bkp_system_tables() { :; }
+  _bkp_psql_scalar() { [ "$_A" != weg ] || return 2; printf '%s\n' "$_A"; }
+  if _bkp_has_data finance.accounts; then echo ja; else echo nein; fi
+)
+eq B.eigene-daten-antwort "ja nein" "$(data_case 1) $(data_case 0)"
+eq B.eigene-daten-unlesbar "internal internal" "$(data_case weg 2>/dev/null | jq -r .code 2>/dev/null) $(data_case '' 2>/dev/null | jq -r .code 2>/dev/null)"
+# Derselbe Abbruch durch den ganzen Befehl: weder Vorschau noch Lauf gehen weiter (hand-injected: Entschluesseln, Sperren und
+# Datenbank sind ersetzt; "$W/rs_apply" entsteht, sobald der Lauf die Daten anfassen wuerde).
+mkdir -p "$W/rsb"; printf '{"bundle_format":2,"packages":[{"name":"finance","version":"1.0.0"}]}' > "$W/rsb/manifest.json"; : > "$W/rsb/data.dump"
+tar -czf "$W/rsb.tar.gz" -C "$W/rsb" manifest.json data.dump; : > "$W/rsb.nla.enc"
+restore_case() (   # restore_case <antwort|weg> <option…> -> JSON-Ausgabe des Befehls
+  _A="$1"; shift; rm -f "$W/rs_apply"; BACKUP_STATE_FILE="$W/rs.state"
+  require_cmd() { :; }; _bkp_require_pg() { :; }; _bkp_resolve_db() { :; }; _bkp_restore_running() { return 1; }; update_lock_acquire() { :; }
+  _bkp_tmpdir() { mkdir -p "$W/rs_tmp" && printf '%s' "$W/rs_tmp"; }; gpg_sym_decrypt_any() { cp "$W/rsb.tar.gz" "$2"; }
+  _bkp_schema_check() { :; }; _bkp_deferred_tables() { :; }; _bkp_bulk_tables() { echo finance.accounts; }; _bkp_system_tables() { :; }
+  _bkp_host_dir() { echo /x; }; _bkp_rs_apply() { : > "$W/rs_apply"; exit 0; }; backup_cmd_run() { : > "$W/rs_apply"; exit 0; }
+  _bkp_psql_scalar() { case "$1" in *package_registry*) echo active ;; *has_own_rows*) echo f ;; *'EXISTS (SELECT 1 FROM finance.accounts)'*) [ "$_A" != weg ] || return 2; echo "$_A" ;; esac; }
+  backup_cmd_restore "$W/rsb.nla.enc" --json "$@" 2>/dev/null </dev/null
+)
+eq B.restore-vorschau-eigene-daten "true false" "$(restore_case 1 --plan | jq -r .safety_backup) $(restore_case 0 --plan | jq -r .safety_backup)"
+eq B.restore-vorschau-unlesbar "false internal" "$(restore_case weg --plan | jq -r '"\(.ok) \(.code)"')"
+eq B.restore-lauf-unlesbar "false internal unberuehrt" "$(restore_case weg --yes | jq -r '"\(.ok) \(.code)"' 2>/dev/null) $([ -e "$W/rs_apply" ] && echo angefasst || echo unberuehrt)"
 # Start-App: Sicherung + Blatt ueber stdin (erste Zeile "sheet <base64>", danach die Datei bytegenau, auch mit UTF-8-Blatt).
 printf 'Blatt mit Umlaut äö und 한글\n1:  abcd\n' > "$W/blatt.in"; printf 'BINAER\001\002ende' > "$W/datei.in"
 { printf 'sheet %s\n' "$(base64 -w0 < "$W/blatt.in")"; base64 < "$W/datei.in"; } > "$W/rahmen.in"

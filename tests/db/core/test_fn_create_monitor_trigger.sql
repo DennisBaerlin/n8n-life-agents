@@ -443,3 +443,26 @@ BEGIN
 END $$;
 
 ROLLBACK;
+
+-- Karte einer Erinnerung nennt das eingestellte Fenster statt eines Prüfrhythmus; ein Wächter mit Wert nennt keins
+BEGIN;
+DO $$
+DECLARE v jsonb; v_t text;
+BEGIN
+  UPDATE core.config SET value = CASE key WHEN 'reminders_from' THEN '9' ELSE '18' END WHERE category = 'general' AND key IN ('reminders_from', 'reminders_until');
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('core.tpl.monitor_window', 'de', 'zwischen {from} und {until} Uhr', 'core')
+    ON CONFLICT (key, lang) DO UPDATE SET text = EXCLUDED.text;
+  FOREACH v_t IN ARRAY ARRAY['date', 'recurring_info'] LOOP
+    v := agent.fn_create_monitor_trigger(jsonb_build_object('domain', 'general', 'label', '__t_win ' || v_t, 'trigger_type', v_t, 'acquisition_method', 'none',
+           'due_date', CASE v_t WHEN 'date' THEN 'in 3 weeks' END, 'check_interval', '1 month', 'action_note', 'x'));
+    IF v->'card_lines'->0->>'label' IS DISTINCT FROM 'core.label.reminder_window'
+       OR core.fn_ui_text(v->'card_lines'->0->>'value', 'de', v->'card_lines'->0->'params') IS DISTINCT FROM 'zwischen 9 und 18 Uhr' THEN
+      RAISE EXCEPTION 'FAIL [Fenster % auf der Karte: %]', v_t, v; END IF;
+  END LOOP;
+  v := agent.fn_create_monitor_trigger(jsonb_build_object('domain', 'general', 'label', '__t_win wert', 'trigger_type', 'threshold', 'acquisition_method', 'sql',
+         'acquisition_sql', 'SELECT 1', 'comparator', 'gte', 'threshold_value', 5, 'check_interval', '1 day', 'action_note', 'x'));
+  IF NOT (v->>'ok')::boolean OR COALESCE(v->'card_lines', '[]') @> '[{"label":"core.label.reminder_window"}]' THEN
+    RAISE EXCEPTION 'FAIL [Wert-Wächter ohne Fenster: %]', v; END IF;
+  RAISE NOTICE 'PASS [Uhrzeit-Fenster auf der Erinnerungs-Karte]';
+END $$;
+ROLLBACK;

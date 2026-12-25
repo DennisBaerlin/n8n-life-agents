@@ -190,7 +190,9 @@ const planTarget = (i) => {
   // Unbekannter Abschnitt (Drift readiness_fn <-> sections.json) -> der Bereich selbst (nie ein Knopf, der wie der Plan heisst)
   const sec = SECTIONS.find(s => s.package === i.P.package && s.key === String(i.missing[0].section || '')) || null;
   const area = AREAS.find(a => a.package === i.P.package);
-  return { label: sec ? label(sec) : group(area), cb: sec ? ('onboarding:' + sec.package + ':' + sec.key) : ('onboarding:_area:' + i.P.package), first: true };
+  // Der Knopf nennt das Fehlende (dein regelmäßiges Einkommen), nicht den Abschnitt, in dem es liegt; ohne Beispiele in Klammern.
+  const k = i.P.package + '.plan_ready.' + String(i.missing[0].key || '');
+  return { label: T[k] ? tx(k).replace(/\s*\([^()]*\)$/, '') : (sec ? label(sec) : group(area)), cb: sec ? ('onboarding:' + sec.package + ':' + sec.key) : ('onboarding:_area:' + i.P.package), first: true };
 };
 const planLine = (i) => !i.available ? PT(i.P, 'line_later') : (!i.ready ? PT(i.P, 'line_not_ready') : PT(i.P, 'line_' + planSfx(i), planParams(i)));
 const planHint = (i) => i.ready ? PT(i.P, 'intro')

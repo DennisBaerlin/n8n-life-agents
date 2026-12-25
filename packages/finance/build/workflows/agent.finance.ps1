@@ -344,7 +344,7 @@ $nToolCreateSavingsGoal = New-ToolWorkflowNode 'tool_create_savings_goal' `
     @(
         ,@('handoff_task_id', 'ONLY in handoff mode: the id of the agreed plan entry this booking fulfils (from the entry list of your task); the card then shows where it comes from and the entry is marked done with the booking. Empty otherwise.', 'string', '')
         ,@('goal_name', 'Savings goal display name (e.g. "Urlaub 2027"); may stay empty only for a maintenance reserve (the tool names it)', 'string', '')
-        ,@('goal_type', 'Goal type label (optional, free text e.g. vacation, emergency, car)', 'string', '')
+        ,@('goal_type', 'Goal type in one word of the user language, e.g. Urlaub (optional)', 'string', '')
         ,@('target_amount', 'Target savings amount in EUR (positive); leave 0 for a maintenance reserve', 'number', '0')
         ,@('target_date', ('Target date to reach the goal in (' + (Get-DateParamHint) + '). Give this OR monthly_savings_rate - the tool derives the other. Leave empty if the user stated a monthly amount instead.'), 'string', '')
         ,@('monthly_savings_rate', 'Monthly savings amount in EUR (positive) exactly as the user states it. Give this OR target_date - the tool derives the other. Leave empty if the user stated a target date instead.', 'string', '')

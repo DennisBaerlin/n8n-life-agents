@@ -2355,7 +2355,7 @@
           "value": {
             "handoff_task_id": "={{ $fromAI('handoff_task_id', 'ONLY in handoff mode: the id of the agreed plan entry this booking fulfils (from the entry list of your task); the card then shows where it comes from and the entry is marked done with the booking. Empty otherwise.', 'string', '') }}",
             "goal_name": "={{ $fromAI('goal_name', 'Savings goal display name (e.g. \"Urlaub 2027\"); may stay empty only for a maintenance reserve (the tool names it)', 'string', '') }}",
-            "goal_type": "={{ $fromAI('goal_type', 'Goal type label (optional, free text e.g. vacation, emergency, car)', 'string', '') }}",
+            "goal_type": "={{ $fromAI('goal_type', 'Goal type in one word of the user language, e.g. Urlaub (optional)', 'string', '') }}",
             "target_amount": "={{ $fromAI('target_amount', 'Target savings amount in EUR (positive); leave 0 for a maintenance reserve', 'number', 0) }}",
             "target_date": "={{ $fromAI('target_date', 'Target date to reach the goal in (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself). Give this OR monthly_savings_rate - the tool derives the other. Leave empty if the user stated a monthly amount instead.', 'string', '') }}",
             "monthly_savings_rate": "={{ $fromAI('monthly_savings_rate', 'Monthly savings amount in EUR (positive) exactly as the user states it. Give this OR target_date - the tool derives the other. Leave empty if the user stated a target date instead.', 'string', '') }}",

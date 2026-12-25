@@ -275,6 +275,13 @@ BEGIN
         END IF;
     END IF;
 
+    -- Erinnerungen haben keine Uhrzeit: agent.fn_monitor_evaluate meldet sie nur im Erinnerungs-Fenster, die Karte nennt es.
+    IF v_type IN ('date', 'recurring_info') THEN
+        v_lines := jsonb_build_array(jsonb_build_object('label', 'core.label.reminder_window', 'kind', 'tpl', 'value', 'core.tpl.monitor_window',
+            'params', jsonb_build_object('from', core.fn_config_require('core', 'general', 'reminders_from'),
+                                         'until', core.fn_config_require('core', 'general', 'reminders_until'))));
+    END IF;
+
     -- INSERT (unique_violation = Dubletten-Gesetz; check_violation = Backstop)
     BEGIN
         INSERT INTO agent.monitor_triggers

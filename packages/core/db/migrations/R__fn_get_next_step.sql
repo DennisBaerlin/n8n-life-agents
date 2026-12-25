@@ -162,6 +162,11 @@ BEGIN
                     v_out := v_out || jsonb_build_object('callback', 'onboarding:_area:' || (v_plan->>'package'),
                         'label', core.fn_ui_text((v_plan->>'package') || '.package.name', v_lang));
                 END IF;
+                -- Der Knopf nennt das Fehlende, nicht den Abschnitt, in dem es liegt (Zwilling: planTarget in core.sub_send_onboarding_menu)
+                v_miss := (v_plan->>'package') || '.plan_ready.' || COALESCE(v_plan->'missing'->0->>'key', '');
+                IF core.fn_ui_text(v_miss, v_lang) <> v_miss THEN
+                    v_out := v_out || jsonb_build_object('label', regexp_replace(core.fn_ui_text(v_miss, v_lang), '\s*\([^()]*\)$', ''));
+                END IF;
                 v_out := v_out || jsonb_build_object('data', (v_out->>'callback') || ':next',
                     'button', c_point || core.fn_ui_text('core.onboarding.menu.btn_first', v_lang, jsonb_build_object('label', v_out->>'label')));
             END IF;

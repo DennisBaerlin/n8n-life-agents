@@ -84,6 +84,28 @@ BEGIN
     RAISE EXCEPTION 'FAIL [4c Reichweite = Probezeit deckt]: %', res; END IF;
   RAISE NOTICE 'PASS [4c] Grenzen Einkommen = Ausgaben, Reichweite = Probezeit';
 
+  -- ---------- TEST 4d: Fixkosten bekannt, Alltag nicht: Notfall-Einkommen deckt nur die Fixkosten -> Flag bleibt
+  UPDATE finance.recurring_payments SET amount = -800 WHERE name = '__rw_exp__';
+  res := career.fn_runway('{"transition":{"probation_months":6,"expected_gap_income_eur":1000}}');
+  IF res->>'runway_months' IS NOT NULL OR (res->>'everyday_missing')::boolean IS DISTINCT FROM true
+     OR (res->>'expenses_missing')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL [4d Alltag unbekannt bei unbegrenzt]: %', res; END IF;
+
+  -- ---------- TEST 4e: Konto im Minus -> 0 Monate, nie negativ
+  UPDATE finance.account_balances SET balance = -2000 WHERE account_id = v_cashacct;
+  UPDATE finance.account_balances SET balance = 0 WHERE account_id <> v_cashacct;
+  res := career.fn_runway('{"transition":{"probation_months":6}}');
+  IF (res->>'runway_months')::int IS DISTINCT FROM 0 OR (res->>'covers')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'FAIL [4e Konto im Minus]: %', res; END IF;
+
+  -- ---------- TEST 4f: keine Ausgaben erfasst -> keine Aussage statt "unbegrenzt, gedeckt"
+  UPDATE finance.account_balances SET balance = 20000 WHERE account_id = v_cashacct;
+  DELETE FROM finance.recurring_payments WHERE name = '__rw_exp__';
+  res := career.fn_runway('{"transition":{"probation_months":6}}');
+  IF (res->>'expenses_missing')::boolean IS DISTINCT FROM true OR res->>'runway_months' IS NOT NULL OR res->>'covers' IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [4f Ausgaben fehlen]: %', res; END IF;
+  RAISE NOTICE 'PASS [4d-f] Alltag unbekannt, Konto im Minus, Ausgaben fehlen';
+
   -- ---------- TEST 5 (Guard a): finance inaktiv -> graceful NULL, kein RAISE ----------
   UPDATE core.package_registry SET status='inactive' WHERE package='finance';
   IF career.fn_runway('{}'::jsonb) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [5 inactive]: nicht NULL'; END IF;

@@ -65,13 +65,14 @@
 --   gebuchte Zahlung ausgleicht (hoechstens damalige Vormerkung, Luecke, gebuchte Abgaenge): eigene Kartenzeile, die
 --   Rest-Zeile zeigt lump - pending_settled. Spaete Zeilen (Referenz-Hash im letzten CSV-Zeitraum nicht gesehen) zaehlen mit Datum
 --   Schnitt+1. Sparplan-Treffer mit exakter Stueckzahl (shares_estimated false). Wertpapier-Zeilen ohne Treffer: Stufe 0
---   gegen gebuchte Trades (reward nur am selben Tag), sonst trades[] (apply bucht fn_book_stock_buy/_sell/fn_book_dividend bzw. eine
+--   gegen gebuchte Trades (fn_statement_trades_booked: jede Buchung deckt eine Zeile), sonst trades[] (apply bucht fn_book_stock_buy/_sell/fn_book_dividend bzw. eine
 --   reward-Buchung; kind reward = Staking, amount 0, je Muenze eine Kartenzeile), nicht buchbar ->
---   trades_blocked[] (covered_by_takeover, oversell, security_unknown, not_bookable); unknown-Zeilen des Exports -> export_unknown[].
+--   trades_blocked[] (covered_by_takeover, before_takeover, takeover_day_unclear, oversell, security_unknown, not_bookable); unknown-Zeilen des Exports -> export_unknown[].
 --   Steuer auf Kauf/Verkauf = eigene Buchung (trades[].tax, nie im Rest); Verkaufs-Check zaehlt
 --   Sparplan-Kaeufe und Kaeufe dieses Exports mit; Verkauf/Dividende einer erst im Export gekauften Position wird gebucht;
---   neue Position nur ins eine Depot der passenden Art (Krypto ohne ISIN -> crypto_depot); Stufe 0 auch gegen eine von
---   Hand vor dem Schnitt datierte Buchung (+-5 Tage, nie doppelt); App-Kontostand ueber fn_parse_numeric_or_null.
+--   neue Position nur ins eine Depot der passenden Art (Krypto ohne ISIN -> crypto_depot); App-Kontostand ueber fn_parse_numeric_or_null.
+--   already_booked mit link true + recurring_payment_id, due_date, plan_name = von Hand eingetragener Kauf, den apply einer
+--   Sparplan-Ausfuehrung zuordnet (fn_statement_link_savings; auf der Karte und im fingerprint).
 --   Zusaetzliche codes: export_profile_unknown, export_invalid, closing_balance_required (keine Karte), no_starting_point,
 --   multiple_sub_accounts, export_account_mismatch (+bank, account_name, candidates). Zusaetzliche Rueckgabe: owner_balance, after_period,
 --   trades, trades_blocked, export_unknown, late_count, seen_refs (Hashes fuer finance.statement_seen_refs).
@@ -89,6 +90,9 @@
 --   Rest-Zeile flache "darin"-Zeilen (offene Eingaenge, offene Ausgaenge, noch vorgemerkt, Uebriges), die zusammen genau
 --   den Rest ergeben (ab zwei Teilen); after_period als Zeile unter dem App-Stand. Luecke < 0 ohne offene Abgaenge: Hinweis
 --   statement_export_gap_unexplained (statement_export_starts_late hat Vorrang).
+--   Deckt ein Eintrag bis zum Schnitt und vor dem Dateibeginn eine Zeile, koennte ein Kauf der Datei ein zweiter sein: ein
+--   Hinweis je Position und Art nennt den fruehesten solchen Eintrag und jeden Tag, der gemeint sein kann
+--   (finance.note.statement_trade_before_file, bei mehreren Tagen statement_trades_before_file).
 --   Haushaltsweiter Hinweis: aktive Versicherungen ohne Beitrag (finance.note.statement_insurance_premium_missing mit
 --   den Namen), ausserhalb des fingerprint.
 --   Startbetrag des Gegenkontos (fn_opening_balance_reason): Stufe T/P/L mit Zeile im Startbetrag des Gegenkontos ->
@@ -185,7 +189,7 @@ DECLARE
     v_tx_id    INT;
     v_tx_date  DATE;
     v_tx_amt   NUMERIC;
-    v_used_tx  INT[] := '{}';
+    v_paired   JSONB := '[]'::jsonb;   -- fn_statement_trades_booked
     v_avail    NUMERIC;
     v_tamt     NUMERIC;
     v_ttax     NUMERIC;
@@ -466,7 +470,10 @@ BEGIN
     v_gap   := v_acct.last_reconciled_at IS NOT NULL AND v_acct.last_reconciled_at < v_ps - 1;
 
     -- ---------- 3. Zuordnung + Anreicherung ----------
-    v_match := finance.fn_statement_match_corrected(v_acct.id, v_cut, v_pe, v_lines, p);   -- Eingabe payment_corrections, codes correction_*
+    IF v_file AND NOT v_printed_file THEN   -- Wertpapier-Zeilen, die eine vorhandene Buchung schon deckt (jede Buchung einmal)
+        v_paired := finance.fn_statement_trades_booked(v_acct.id, v_norm->'rows', v_lines, v_cut);
+    END IF;
+    v_match := finance.fn_statement_match_corrected(v_acct.id, v_cut, v_pe, finance.fn_statement_lines_covered(v_lines, v_paired, v_cut), p);   -- Eingabe payment_corrections, codes correction_*
     IF v_match ? 'code' THEN RETURN v_match; END IF;
     -- unmatched_out/in + oneoff_out rechnet ein SELECT am Ende (Abschnitt 3d) aus der finalen unmatched-Liste
 
@@ -856,17 +863,17 @@ BEGIN
     END IF;
 
     -- ---------- 3b. Broker-CSV: Wertpapier-Zeilen ohne Dauerauftrags-Treffer ----------
-    --   Position = Holding eines Depots mit diesem Verrechnungskonto (ISIN, Krypto per Symbol). Stufe 0: gebuchter
-    --   Kauf/Verkauf (gleiche Stueck) bzw. Dividende (gleicher Betrag) derselben Position +-5 Tage -> already_booked.
+    --   Position = Holding eines Depots mit diesem Verrechnungskonto (ISIN, Krypto per Symbol). Stufe 0: die Buchung, die
+    --   fn_statement_trades_booked dieser Zeile zuordnet -> already_booked; ein freier Kauf kann dabei eine offene
+    --   Sparplan-Ausfuehrung erledigen (fn_statement_link_savings).
     --   Sonst bucht apply aus den Export-Werten (Kurs aus dem Kurswert via fn_unit_price_from_total) -> trades.
-    --   Nicht buchbar (trades_blocked): Kauf, der noch in einer Bestandsuebernahme derselben Position steckt
-    --   (covered_by_takeover: erst die Einzelkaeufe uebernehmen), Verkauf ueber den Bestand (oversell), unbekannte
+    --   Nicht buchbar (trades_blocked): bis zum Tag einer Bestandsuebernahme derselben Position
+    --   (fn_holding_takeover_reason), Verkauf ueber den Bestand (oversell), unbekannte
     --   Position bei Verkauf/Dividende bzw. kein eindeutiges Depot beim Kauf (security_unknown), Stueckpreis unter
     --   5e-9 bzw. Betrag unter 1 Cent (not_bookable, fn_trade_amount_reason).
     --   Kauf/Verkauf buchen genau den Export-Betrag (Kurswert +- Gebuehr, centgenau), der Kurs ist daraus abgeleitet.
-    --   Ertrag (reward, Staking): Stueck-Zugang ohne Geld (amount 0), Stufe 0 nur am selben Tag (gleich grosse Ertraege im
-    --   Wochentakt waeren mit +-5 Tagen "schon gebucht"; Doppelungen verhindern Stichtag und statement_seen_refs), neue Position
-    --   wie beim Kauf, steckt er in einer Bestandsuebernahme -> covered_by_takeover. Die Karte zeigt je Muenze eine Summe.
+    --   Ertrag (reward, Staking): Stueck-Zugang ohne Geld (amount 0), neue Position wie beim Kauf; Doppelungen verhindern
+    --   Stichtag und statement_seen_refs. Die Karte zeigt je Muenze eine Summe.
     --   Wertpapier-Geldfluesse (Kauf/Verkauf/Dividende/Steuer/Kapitalmassnahme) zaehlen nie in unmatched_out/in.
     IF v_file THEN
         FOR v_line, v_idx IN SELECT e, (o)::int FROM jsonb_array_elements(v_lines) WITH ORDINALITY AS x(e, o)
@@ -881,29 +888,18 @@ BEGIN
             ORDER BY h.id LIMIT 1;
             v_hcount := COALESCE(v_hold.n, 0);
 
-            v_tx_id := NULL;
-            IF v_hcount = 1 THEN
-                SELECT t.id, t.transaction_date, t.amount INTO v_tx_id, v_tx_date, v_tx_amt
-                FROM finance.transactions t
-                WHERE t.account_id = v_acct.id AND t.holding_id = v_hold.id AND t.category::text = v_line->>'kind'
-                  AND t.transaction_date <= v_pe + 5   -- auch vor dem Schnitt: von Hand gebucht, Export bucht spaeter
-                  -- Ertrag nur am selben Tag: gleich grosse Ertraege im Wochentakt sind verschiedene Zeilen
-                  AND abs(t.transaction_date - (v_line->>'booking_date')::date) <= CASE WHEN v_line->>'kind' = 'reward' THEN 0 ELSE 5 END
-                  AND NOT (t.id = ANY(v_used_tx))
-                  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_booked) b WHERE (b->>'transaction_id')::int = t.id)
-                  AND CASE WHEN v_line->>'kind' = 'dividend' THEN t.amount = (v_line->>'amount')::numeric
-                           ELSE abs(t.shares) = (v_line->>'shares')::numeric END
-                ORDER BY abs(t.transaction_date - (v_line->>'booking_date')::date), t.id LIMIT 1;
-            END IF;
+            SELECT (b->>'transaction_id')::int, (b->>'tx_date')::date, (b->>'amount')::numeric INTO v_tx_id, v_tx_date, v_tx_amt
+            FROM jsonb_array_elements(v_paired) b
+            WHERE (b->>'row_no')::int = (v_line->>'row_no')::int
+              AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_booked) k WHERE k->'transaction_id' = b->'transaction_id');
             IF v_tx_id IS NOT NULL THEN
-                v_used_tx := v_used_tx || v_tx_id;
                 v_booked := v_booked || jsonb_build_object('kind', 'booked', 'trade', true, 'line_idx', v_idx,
                     'transaction_id', v_tx_id, 'tx_date', v_tx_date, 'line_date', v_line->>'date',
-                    'amount', v_tx_amt, 'name', v_hold.name);
+                    'amount', v_tx_amt, 'name', COALESCE(v_hold.name, v_line->>'name'));
                 CONTINUE;
             END IF;
 
-            v_reason := NULL;
+            v_reason := CASE WHEN v_hcount = 1 THEN finance.fn_holding_takeover_reason(v_hold.id, v_line->>'kind', (v_line->>'booking_date')::date) END;
             v_depot := v_hold.depot_id;
             -- frueherer Kauf derselben Position in diesem Export (gebuchter Sparplan-Treffer oder Kauf aus trades[]):
             -- Stueck fuer den Verkaufs-Check; ohne Holding bucht apply Verkauf/Dividende auf die dann angelegte Position
@@ -920,7 +916,8 @@ BEGIN
             INTO v_avail FROM jsonb_array_elements(v_trades) x
             WHERE x->>'isin' = v_line->>'isin'
                OR (v_line->>'isin' IS NULL AND x->>'isin' IS NULL AND upper(x->>'symbol') = upper(v_line->>'symbol'));
-            IF v_hcount > 1 THEN
+            IF v_reason IS NOT NULL THEN NULL;   -- steckt im uebernommenen Bestand
+            ELSIF v_hcount > 1 THEN
                 v_reason := 'security_unknown';
             ELSIF v_line->>'kind' IN ('buy', 'reward') THEN
                 IF v_hcount = 0 THEN
@@ -929,12 +926,6 @@ BEGIN
                     FROM finance.accounts d WHERE d.settlement_account_id = v_acct.id AND d.status = 'active'
                       AND d.account_type::text = CASE WHEN v_line->>'isin' IS NULL THEN 'crypto_depot' ELSE 'stocks_depot' END;
                     IF v_depot IS NULL THEN v_reason := 'security_unknown'; END IF;
-                ELSIF EXISTS (SELECT 1 FROM finance.transactions t
-                              WHERE t.holding_id = v_hold.id AND t.category::text = 'buy'
-                                AND t.transaction_date >= (v_line->>'booking_date')::date
-                                AND EXISTS (SELECT 1 FROM finance.transactions g
-                                            WHERE g.group_id = t.group_id AND g.category::text = 'position_takeover')) THEN
-                    v_reason := 'covered_by_takeover';
                 END IF;
             ELSIF v_hcount = 0 AND v_avail <= 0 THEN
                 v_reason := 'security_unknown';
@@ -981,6 +972,7 @@ BEGIN
                 'tax', v_ttax, 'date', v_line->>'date', 'amount', v_tamt);
             v_book_sum := v_book_sum + v_tamt + v_ttax;
         END LOOP;
+        v_booked := finance.fn_statement_link_savings(v_acct.id, v_booked, v_to_book || v_blocked || v_pending, v_pe);
     END IF;
 
     -- Schon gebuchte Zahlung mit Buchungsdatum nach dem Auszugsende (z. B. am 02.10. bestaetigt, laut Auszug am 30.09.
@@ -1043,7 +1035,7 @@ BEGIN
     FROM finance.fn_reconcile_open_due(v_acct.id, v_pe) o   -- dieselbe Menge, die der Abgleich ueberspringt (eine Adresse)
     JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
     WHERE o.recurring_payment_id IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_to_book || v_blocked || v_pending) b
+      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_to_book || v_blocked || v_pending || v_booked) b
                       WHERE (b->>'recurring_payment_id')::int = o.recurring_payment_id
                         AND (b->>'due_date')::date = o.due_date);
     v_change := finance.fn_statement_plan_change(v_to_book, v_missing, v_acct.currency);
@@ -1196,11 +1188,35 @@ BEGIN
                                   'amount', core.fn_ui_money((m->>'expected')::numeric, v_acct.currency),
                                   'fee', core.fn_ui_money((m->>'fee_add')::numeric, v_acct.currency),
                                   'date', core.fn_ui_date((m->>'line_date')::date)))
+                         WHEN m ? 'link'   -- von Hand eingetragener Kauf, der ab jetzt als Sparplan-Ausfuehrung zaehlt
+                         THEN finance.fn_statement_link_text(m, v_acct.currency)
                          ELSE core.fn_ui_tpl('finance.tpl.statement_matched_row', jsonb_build_object('name', m->>'name',
                         'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                         'date', core.fn_ui_date((m->>'line_date')::date))) END) ORDER BY (m->>'line_date')::date)
                 FROM jsonb_array_elements(v_booked) m);
     END IF;
+    -- Ob die eigene Bankzeile eines Eintrags von vor dem Dateibeginn davor liegt, zeigt diese Datei nicht. Im Zweifel nicht buchen,
+    -- aber sagen, auch wenn dieser Check keine der Zeilen abhakt (Zeilen von heute); darum die Tage aus der ganzen Datei und
+    -- die Ueberschrift, die sonst der Block darueber setzt
+    v_card := v_card || COALESCE((
+        SELECT CASE WHEN jsonb_array_length(v_booked) > 0 THEN '[]'::jsonb
+                    ELSE jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_booked')) END
+            || jsonb_agg(jsonb_build_object('kind', 'note',
+                   'value', CASE WHEN cardinality(n.days) > 1 THEN 'finance.note.statement_trades_before_file'
+                                 ELSE 'finance.note.statement_trade_before_file' END,
+                   'params', jsonb_build_object('name', n.name, 'booked', core.fn_ui_date(n.booked))
+                       || CASE WHEN cardinality(n.days) > 1
+                               THEN jsonb_build_object('dates', jsonb_build_object('kind', 'list', 'value',
+                                        (SELECT jsonb_agg(core.fn_ui_date(x) ORDER BY x) FROM unnest(n.days) x)))
+                               ELSE jsonb_build_object('date', core.fn_ui_date(n.days[1])) END) ORDER BY n.booked, n.name)
+        FROM (SELECT COALESCE(h.name, min(r->>'name')) AS name, min(t.transaction_date) AS booked,
+                     array_agg(DISTINCT (r->>'date')::date) AS days
+              FROM jsonb_array_elements(v_paired) b
+              CROSS JOIN LATERAL jsonb_array_elements(NULLIF(b->'doubt_rows', 'null')) d
+              JOIN jsonb_array_elements(v_norm->'rows') r ON r->'row_no' = d
+              JOIN finance.transactions t ON t.id = (b->>'transaction_id')::int
+              JOIN finance.depot_holdings h ON h.id = t.holding_id
+              GROUP BY h.id, h.name, t.category) n), '[]'::jsonb);
     -- Unterwegs (Karte = Buchung): Beine, die apply in einen anderen Monat legt (moved_legs: dieses Konto ab
     -- period_end+1; partner_date: das Bein beim Gegenkonto ab dem Tag nach dessen Abgleich)
     IF jsonb_array_length(v_moved) > 0 OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_to_book) m WHERE m ? 'partner_date') THEN
@@ -1303,20 +1319,14 @@ BEGIN
                     core.fn_ui_tpl('finance.tpl.statement_trade_blocked_row', jsonb_build_object('name', x->>'name',
                         'amount', core.fn_ui_money((x->>'amount')::numeric, v_acct.currency),
                         'date', core.fn_ui_date((x->>'line_date')::date),
-                        'why', CASE x->>'reason'
-                                   WHEN 'covered_by_takeover' THEN core.fn_ui_tpl('finance.tpl.statement_trade_covered_by_takeover', '{}'::jsonb)
-                                   WHEN 'oversell' THEN core.fn_ui_tpl('finance.tpl.statement_trade_oversell', '{}'::jsonb)
-                                   WHEN 'not_bookable' THEN core.fn_ui_tpl('finance.tpl.statement_trade_not_bookable', '{}'::jsonb)
-                                   ELSE core.fn_ui_tpl('finance.tpl.statement_trade_security_unknown', '{}'::jsonb) END)))
+                        'why', finance.fn_statement_trade_reason_text(x->>'reason'))))
                   ORDER BY (x->>'line_date')::date, (x->>'line_idx')::int)
                 FROM jsonb_array_elements(v_tblocked) x WHERE x->>'kind' <> 'reward'), '[]'::jsonb)
             -- gesperrte Ertraege wie gebuchte: eine Summe je Muenze und Grund, ohne Euro-Betrag (es gibt keinen)
             || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',
                     core.fn_ui_tpl('finance.tpl.statement_trade_reward_blocked_row', jsonb_build_object('name', s.name,
                         'shares', core.fn_ui_num(s.shares, 8), 'count', s.n,
-                        'why', CASE s.reason
-                                   WHEN 'covered_by_takeover' THEN core.fn_ui_tpl('finance.tpl.statement_trade_covered_by_takeover', '{}'::jsonb)
-                                   ELSE core.fn_ui_tpl('finance.tpl.statement_trade_security_unknown', '{}'::jsonb) END))) ORDER BY s.name, s.reason)
+                        'why', finance.fn_statement_trade_reason_text(s.reason)))) ORDER BY s.name, s.reason)
                 FROM (SELECT x->>'name' AS name, x->>'reason' AS reason, sum((x->>'shares')::numeric) AS shares, count(*) AS n
                       FROM jsonb_array_elements(v_tblocked) x WHERE x->>'kind' = 'reward' GROUP BY 1, 2) s), '[]'::jsonb);
     END IF;
@@ -1436,8 +1446,8 @@ BEGIN
                   'q', v_pool_amb,
                   'p', v_adjust, 'k', v_learn, 'n', v_learn_no, 'n2', v_learn_accts, 'n3', v_learn_amb,
                   'm', v_missing, 't', v_trades, 'x', v_tblocked,
-                  'r', (SELECT jsonb_agg(jsonb_build_array(b->>'transaction_id', b->>'line_date')) FROM jsonb_array_elements(v_booked) b
-                        WHERE (b->>'tx_date')::date > v_pe))::text, '"[a-z_]*label": "(\\.|[^"\\])*"', '', 'g'));
+                  'r', (SELECT jsonb_agg(jsonb_build_array(b->>'transaction_id', b->>'line_date', b->'link', b->'recurring_payment_id', b->'due_date'))
+                        FROM jsonb_array_elements(v_booked) b WHERE (b->>'tx_date')::date > v_pe OR b ? 'link'))::text, '"[a-z_]*label": "(\\.|[^"\\])*"', '', 'g'));
 
     RETURN jsonb_build_object('ok', true,
         'account_id', v_acct.id, 'account_name', v_acct.name, 'account_label', v_label, 'currency', v_acct.currency,

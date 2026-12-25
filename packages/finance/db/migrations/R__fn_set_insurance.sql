@@ -13,10 +13,12 @@
 --       Rate -- effective_from = erste Abbuchung und debit_account_id sind dann Pflicht; Tag/Vertragsende ohne Beitrag
 --       -> {ok:false}.
 --     - valid_to kommt als letzter Vertragstag (inklusiv) und wird als exklusives Ende (Folgetag) an der Kette gespeichert
---       (Kopf = Vertragsende; fruehere Glieder werden nur gekuerzt).
+--       (fn_set_recurring_chain_end ueber alle Glieder).
 --     - status in ('cancelled','expired') -> Kette endet zum Kuendigungsdatum (Fallback bisheriges Ende / heute); 'paused'
 --       nur, wenn dieses Datum erreicht ist -- eine Kuendigung zum kuenftigen Vertragsende laesst die Beitraege bis dahin
---       laufen. status='active' -> noch laufende Glieder wieder 'active'.
+--       laufen. status='active' -> der Beitrag laeuft wieder, dann gilt der Rest des Aufrufs: beendet -> neues Glied ab heute
+--       (fn_restart_recurring_chain; Beitraege der Zwischenzeit werden nie faellig, gekuendigte geplante Aenderungen entfallen);
+--       zu einem kuenftigen Tag gekuendigt -> dieses Ende entfaellt, eine geplante Aenderung kommt wie geplant.
 --     - Umbenennung fuehrt 'Versicherung <Name>' an allen Gliedern mit (fn_rename_owned_recurring).
 --   Eingabe jsonb: insurance_id (im n8n via fn_resolve_insurance aufgeloest), name, insurance_company, policy_number,
 --   policyholder_person_id (Slug; leer=unveraendert), premium_amount, annual_premium, schedule_interval, schedule_unit,
@@ -25,6 +27,7 @@
 --   RUECKGABE: {ok:true, insurance_id, recurring_payment_id (Kopf), split/previous_id (nur bei Beitragsaenderung), effective_from (erste
 --   Abbuchung des neuen bzw. nachgetragenen Beitrags), premium_amount + annual_premium (wirksam ab dem Stichtag, nur bei Beitragsaenderung),
 --   previous_premium_amount + previous_annual_premium (bisher, ebenso), later_planned und card_lines (fn_change_owned_terms),
+--   first_due (naechste Abbuchung, nur wenn der Beitrag wieder laeuft),
 --   effective (aufgeloeste relative Daten)}.
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, Konto ausser beim Nachtragen, Beitrag <= 0/unstimmig/unlesbar, Rhythmus ohne Betrag, Tag/Ende an einer Police ohne Beitrag, Beitrag
 --   nachtragen an einer nicht aktiven Police, ohne effective_from oder Konto bzw. auf ein Nicht-EUR- oder nicht buchbares Konto,
@@ -55,6 +58,8 @@ DECLARE
     v_first    DATE;
     v_added    BOOLEAN := false;
     v_tgt      JSONB;
+    v_resume   JSONB   := '{}'::jsonb;
+    v_lifted   DATE;
 BEGIN
     -- relative Datumsangaben ("in 1 month") -> ISO; nicht aufloesbar -> {ok:false, code:'invalid_date'}
     v_dates := core.fn_resolve_input_dates(p, ARRAY['valid_to', 'effective_from']);
@@ -76,6 +81,48 @@ BEGIN
         RAISE EXCEPTION 'Insurance % not found.', v_id;
     END IF;
     v_head := finance.fn_recurring_lineage_head(v_ins.recurring_payment_id);
+
+    -- Wieder aktiv: erst laeuft die Beitrags-Kette wieder, dann gilt der Rest des Aufrufs fuer die aktive Police. Eine Ablehnung
+    -- dort rollt beides zurueck. Nur den Status zu setzen ergaebe "aktiv", aber nie wieder faellig.
+    IF v_status = 'active' AND v_head IS NOT NULL THEN
+        BEGIN
+            IF finance.fn_recurring_chain_ended(v_head, v_today) THEN
+                v_resume := finance.fn_restart_recurring_chain(v_head, v_today);
+                IF (v_resume->>'ok')::boolean IS DISTINCT FROM true THEN
+                    v_chg := v_resume;
+                    RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'premium could not be resumed';
+                END IF;
+            ELSIF v_ins.status <> 'active' THEN
+                v_lifted := finance.fn_recurring_last_valid_day(v_head);
+                PERFORM finance.fn_set_recurring_chain_end(v_head, NULL);
+                v_resume := jsonb_build_object('ok', true);
+            END IF;
+            v_head := finance.fn_recurring_lineage_head(v_head);
+            UPDATE finance.recurring_payments SET status = 'active'
+             WHERE id IN (SELECT finance.fn_recurring_lineage(v_head)) AND (valid_to IS NULL OR valid_to > v_today);
+            UPDATE finance.insurances SET status = 'active' WHERE id = v_id;
+            v_chg := finance.fn_set_insurance(p - 'status');
+            IF (v_chg->>'ok')::boolean IS DISTINCT FROM true THEN
+                RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'change refused';
+            END IF;
+        EXCEPTION WHEN SQLSTATE 'FN001' THEN
+            RETURN v_chg;
+        END;
+        v_chg := v_chg || jsonb_build_object('effective', v_dates->'resolved');
+        IF v_resume <> '{}'::jsonb THEN
+            v_head := (v_chg->>'recurring_payment_id')::int;
+            SELECT * INTO v_cur FROM finance.recurring_payments WHERE id = finance.fn_recurring_current(v_head, v_today);
+            v_tgt := CASE WHEN v_chg ? 'effective_from' THEN v_chg ELSE finance.fn_recurring_later_planned(v_head, v_today) END;
+            v_chg := v_chg || jsonb_strip_nulls(jsonb_build_object(
+                'first_due', finance.fn_recurring_next_open(v_head, v_today), 'later_planned', v_tgt->'later_planned',
+                'card_lines', finance.fn_recurring_resume_note('[]'::jsonb, COALESCE(v_resume->'dropped', '[]'::jsonb), abs(v_cur.amount), 'EUR')
+                    || CASE WHEN v_lifted IS NOT NULL AND v_valid_to IS NULL THEN jsonb_build_array(jsonb_build_object('kind', 'note',
+                                'value', 'finance.note.insurance_end_lifted',
+                                'params', jsonb_build_object('date', jsonb_build_object('kind', 'date', 'value', v_lifted)))) ELSE '[]'::jsonb END
+                    || COALESCE(v_tgt->'card_lines', '[]'::jsonb)));
+        END IF;
+        RETURN v_chg;
+    END IF;
     -- Beitrag/Rhythmus/Tag: verglichen wird mit dem Glied, das gemeint ist (auch eine geplante Aenderung)
     IF v_head IS NOT NULL AND (NULLIF(p->>'premium_amount', '') IS NOT NULL OR NULLIF(p->>'annual_premium', '') IS NOT NULL
                                OR v_interval IS NOT NULL OR v_unit IS NOT NULL OR v_dom IS NOT NULL) THEN
@@ -189,24 +236,18 @@ BEGIN
     IF v_head IS NOT NULL THEN
         PERFORM finance.fn_rename_owned_recurring(v_head, 'Versicherung', v_ins.name, NULLIF(p->>'name', ''));
 
-        -- Vertragsende an der Kette: der Kopf traegt es (auch Verlaengerung), fruehere Glieder werden nur gekuerzt.
+        -- Vertragsende an der ganzen Kette (auch Verlaengerung, dann ohne Luecke vor einer geplanten Aenderung)
         v_end := CASE WHEN v_status IN ('cancelled', 'expired')
-                      THEN COALESCE(v_valid_to, (SELECT valid_to FROM finance.recurring_payments WHERE id = v_head), v_today)
+                      THEN COALESCE(v_valid_to, finance.fn_recurring_last_valid_day(v_head) + 1, v_today)
                       ELSE v_valid_to END;
         -- Deaktivierungs-Kaskade: Kuendigung/Ablauf -> Beitrag verlaesst den Cashflow ab dem Enddatum (paused erst, wenn
         -- es erreicht ist).
         IF v_end IS NOT NULL THEN
-            UPDATE finance.recurring_payments
-               SET valid_to = GREATEST(valid_from, v_end),
-                   status   = CASE WHEN v_status IN ('cancelled', 'expired') AND v_end <= v_today
-                                   THEN 'paused'::finance.payment_status ELSE status END
-             WHERE id IN (SELECT finance.fn_recurring_lineage(v_head))
-               AND (id = v_head OR valid_to IS NULL OR valid_to > v_end);
-        END IF;
-        IF v_status = 'active' THEN
-            UPDATE finance.recurring_payments SET status = 'active'
-             WHERE id IN (SELECT finance.fn_recurring_lineage(v_head))
-               AND (valid_to IS NULL OR valid_to > v_today);
+            IF v_status IN ('cancelled', 'expired') AND v_end <= v_today THEN
+                UPDATE finance.recurring_payments SET status = 'paused'
+                 WHERE id IN (SELECT finance.fn_recurring_lineage(v_head)) AND (id = v_head OR valid_to IS NULL OR valid_to > v_end);
+            END IF;
+            PERFORM finance.fn_set_recurring_chain_end(v_head, v_end);
         END IF;
     END IF;
 

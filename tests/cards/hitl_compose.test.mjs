@@ -336,3 +336,13 @@ test('Fruehere von zwei geplanten Aenderungen: die Karte nennt, was danach kommt
   assert.match(text, /28,00\s€ → 24,00\s€/);
   assert.match(text, /Ab 01\.05\.2027 gilt wie geplant 35,00\s€\./);
 });
+
+test('Gekuendigte Versicherung wieder aktiv: naechste Zahlung, entfallenes Ende, was wie geplant kommt', () => {
+  const text = toolCard('tool_set_insurance', { insurance_name: 'Probe', status: 'active' }, { first_due: '2027-02-01', card_lines: [
+    { kind: 'note', value: 'finance.note.insurance_end_lifted', params: { date: day('2027-05-31') } }, note('recurring_planned_next', '2027-09-01', 25)] }, { status: 'cancelled' });
+  assert.match(text, /Gekündigt → Aktiv/);
+  assert.match(text, /Nächste Zahlung: 01\.02\.2027/);
+  assert.match(text, /Das Vertragsende am 31\.05\.2027 entfällt\. Der Beitrag läuft weiter\./);
+  assert.match(text, /Ab 01\.09\.2027 gilt wie geplant 25,00\s€\./);
+  assert.ok(!/Beitrag je Abbuchung|Jahresbeitrag/.test(text), text);
+});

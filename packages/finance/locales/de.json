@@ -751,6 +751,7 @@
   "finance.label.position": "Position",
   "finance.label.quote_currency": "Kurs-Währung",
   "finance.note.set_insurance_pause": "Der Beitrag endet mit dem Vertragsende (ohne Enddatum: ab heute).",
+  "finance.note.insurance_end_lifted": "Das Vertragsende am {date} entfällt. Der Beitrag läuft weiter.",
   "finance.label.object": "Objekt",
   "finance.label.payment": "Zahlung",
   "finance.label.new_amount": "Neuer Betrag",

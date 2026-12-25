@@ -220,4 +220,108 @@ BEGIN
     RAISE EXCEPTION 'FAIL set_insurance [nachtragen gekuendigt]: ok:false ohne Write erwartet, got %', v_res; END IF;
   RAISE NOTICE 'PASS set_insurance [Beitrag nachtragen: ohne Datum/Konto ok:false, gekuendigt ok:false, sonst Kette angelegt und verknuepft]';
 END $$;
+
+-- Wieder aktiv: die Beitrags-Kette laeuft wieder (nur der Status liesse die Police aus active_insurances fallen, ohne Abbuchung).
+-- Tage relativ zu heute, m(k) = Monatserster in k Monaten; geplant ist je 20 -> 25 ab m(5).
+CREATE FUNCTION pg_temp.m(p_off int) RETURNS date LANGUAGE sql AS $$
+    SELECT (date_trunc('month', core.fn_today()) + make_interval(months => p_off))::date $$;
+CREATE FUNCTION pg_temp.rp(p_id int) RETURNS int LANGUAGE sql AS $$ SELECT recurring_payment_id FROM finance.insurances WHERE id = p_id $$;
+CREATE FUNCTION pg_temp.due(p_id int) RETURNS text LANGUAGE sql AS $$
+    SELECT string_agg(COALESCE((SELECT string_agg(abs(r.amount)::int::text, '+') FROM finance.fn_recurring_due_open(pg_temp.m(k), pg_temp.m(k + 1) - 1) o
+                                 JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
+                                WHERE r.id IN (SELECT finance.fn_recurring_lineage(pg_temp.rp(p_id)))), '-'), ' ' ORDER BY k) FROM generate_series(1, 7) k $$;
+CREATE FUNCTION pg_temp.listed(p_id int) RETURNS boolean LANGUAGE sql AS $$ SELECT EXISTS (SELECT 1 FROM finance.active_insurances WHERE id = p_id) $$;
+CREATE FUNCTION pg_temp.notes(p_r jsonb) RETURNS text LANGUAGE sql AS $$
+    SELECT COALESCE(string_agg(replace(l->>'value', 'finance.note.', '') || '@' || (l->'params'->'date'->>'value')
+                               || COALESCE('=' || (l->'params'->'amount'->>'value')::numeric::int, ''), ' '), '')
+      FROM jsonb_array_elements(COALESCE(p_r->'card_lines', '[]')) l $$;
+CREATE FUNCTION pg_temp.setins(p_id int, p_more jsonb) RETURNS jsonb LANGUAGE sql AS $$
+    SELECT finance.fn_set_insurance(jsonb_build_object('insurance_id', p_id) || p_more) $$;
+CREATE FUNCTION pg_temp.mkins(p_name text, p_acc int, p_planned boolean) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE i int; r jsonb;
+BEGIN
+  i := (finance.fn_create_insurance(jsonb_build_object('name', p_name, 'premium_amount', 20, 'schedule_unit', 'month', 'valid_from', pg_temp.m(-3),
+         'first_payment_date', pg_temp.m(1), 'debit_account_id', p_acc))->>'insurance_id')::int;
+  IF p_planned THEN
+    r := pg_temp.setins(i, jsonb_build_object('premium_amount', 25, 'effective_from', pg_temp.m(5)));
+    IF pg_temp.due(i) <> '20 20 20 20 25 25 25' THEN RAISE EXCEPTION 'FAIL reactivate [Setup]: % | %', r, pg_temp.due(i); END IF;
+  END IF;
+  RETURN i;
+END $$;
+
+DO $$
+DECLARE a int; i int; r jsonb; v_n int;
+BEGIN
+  a := (finance.fn_create_account('{"name":"__test_set_ins_re__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+
+  -- R1 heute gekuendigt, wieder aktiv: in der Liste, faellig ab dem naechsten Termin
+  i := pg_temp.mkins('__test_set_ins_r1__', a, false);
+  r := pg_temp.setins(i, '{"status":"cancelled"}');
+  IF pg_temp.listed(i) OR pg_temp.due(i) <> '- - - - - - -' THEN RAISE EXCEPTION 'FAIL reactivate [R1 Setup]: %', pg_temp.due(i); END IF;
+  r := pg_temp.setins(i, '{"status":"active"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR NOT pg_temp.listed(i) OR pg_temp.due(i) <> '20 20 20 20 20 20 20'
+     OR (r->>'first_due')::date IS DISTINCT FROM pg_temp.m(1) OR (r->>'recurring_payment_id')::int IS DISTINCT FROM pg_temp.rp(i) OR pg_temp.notes(r) <> '' THEN
+    RAISE EXCEPTION 'FAIL reactivate [R1 heute gekuendigt]: % | Liste % | %', r, pg_temp.listed(i), pg_temp.due(i); END IF;
+
+  -- R2 heute gekuendigt mit geplanter Aenderung: 20 laeuft weiter (nicht sofort 25), die Aenderung entfaellt und steht auf der Karte
+  i := pg_temp.mkins('__test_set_ins_r2__', a, true);
+  r := pg_temp.setins(i, '{"status":"cancelled"}');
+  r := pg_temp.setins(i, '{"status":"active"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR NOT pg_temp.listed(i) OR pg_temp.due(i) <> '20 20 20 20 20 20 20'
+     OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_change_dropped@' || pg_temp.m(5) || '=20' THEN
+    RAISE EXCEPTION 'FAIL reactivate [R2 geplante Aenderung]: % | % | %', r, pg_temp.due(i), pg_temp.notes(r); END IF;
+
+  -- R3 zum Ende von m(2) gekuendigt, geplante Aenderung danach: wieder aktiv ohne Luecke, die Aenderung kommt wie geplant
+  i := pg_temp.mkins('__test_set_ins_r3__', a, true);
+  r := pg_temp.setins(i, jsonb_build_object('status', 'cancelled', 'valid_to', pg_temp.m(3) - 1));
+  IF pg_temp.due(i) <> '20 20 - - - - -' THEN RAISE EXCEPTION 'FAIL reactivate [R3 Setup]: %', pg_temp.due(i); END IF;
+  r := pg_temp.setins(i, '{"status":"cancelled"}');   -- nochmal gekuendigt, ohne Datum: das genannte Ende bleibt
+  IF pg_temp.due(i) <> '20 20 - - - - -' THEN RAISE EXCEPTION 'FAIL reactivate [R3 nochmal gekuendigt]: %', pg_temp.due(i); END IF;
+  r := pg_temp.setins(i, '{"status":"active"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR NOT pg_temp.listed(i) OR pg_temp.due(i) <> '20 20 20 20 25 25 25'
+     OR (r->>'first_due')::date IS DISTINCT FROM pg_temp.m(1) OR r->>'later_planned' IS DISTINCT FROM '25.00 from ' || pg_temp.m(5)
+     OR (SELECT last_valid_day FROM finance.active_insurances WHERE id = i) IS NOT NULL
+     OR pg_temp.notes(r) IS DISTINCT FROM 'insurance_end_lifted@' || (pg_temp.m(3) - 1) || ' recurring_planned_next@' || pg_temp.m(5) || '=25' THEN
+    RAISE EXCEPTION 'FAIL reactivate [R3 kuenftig gekuendigt]: % | % | %', r, pg_temp.due(i), pg_temp.notes(r); END IF;
+
+  -- R4 wieder aktiv mit neuem Ende hinter der geplanten Aenderung: beide Betraege bis dahin
+  i := pg_temp.mkins('__test_set_ins_r4__', a, true);
+  r := pg_temp.setins(i, jsonb_build_object('status', 'cancelled', 'valid_to', pg_temp.m(3) - 1));
+  r := pg_temp.setins(i, jsonb_build_object('status', 'active', 'valid_to', pg_temp.m(7) - 1));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '20 20 20 20 25 25 -' OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_planned_next@' || pg_temp.m(5) || '=25'
+     OR (SELECT last_valid_day FROM finance.active_insurances WHERE id = i) IS DISTINCT FROM pg_temp.m(7) - 1 THEN
+    RAISE EXCEPTION 'FAIL reactivate [R4 neues Ende]: % | %', r, pg_temp.due(i); END IF;
+  -- R5 nur das Ende verschieben (Status bleibt gekuendigt): ohne Luecke vor der geplanten Aenderung
+  r := pg_temp.setins(i, jsonb_build_object('status', 'cancelled', 'valid_to', pg_temp.m(2) - 1));
+  r := pg_temp.setins(i, jsonb_build_object('valid_to', pg_temp.m(6) - 1));
+  IF pg_temp.due(i) <> '20 20 20 20 25 - -' THEN RAISE EXCEPTION 'FAIL reactivate [R5 Ende verschoben]: % | %', r, pg_temp.due(i); END IF;
+
+  -- R6 wieder aktiv mit neuem Beitrag: ab dem naechsten Termin, der alte ist genannt
+  i := pg_temp.mkins('__test_set_ins_r6__', a, false);
+  r := pg_temp.setins(i, '{"status":"cancelled"}');
+  r := pg_temp.setins(i, '{"status":"active","premium_amount":22}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '22 22 22 22 22 22 22' OR (r->>'previous_premium_amount')::numeric IS DISTINCT FROM 20
+     OR (r->>'premium_amount')::numeric IS DISTINCT FROM 22 OR (r->>'recurring_payment_id')::int IS DISTINCT FROM pg_temp.rp(i) THEN
+    RAISE EXCEPTION 'FAIL reactivate [R6 neuer Beitrag]: % | %', r, pg_temp.due(i); END IF;
+
+  -- R7 der Rest des Aufrufs wird abgelehnt: auch das Wieder-Oeffnen ist zurueckgerollt
+  i := pg_temp.mkins('__test_set_ins_r7__', a, true);
+  r := pg_temp.setins(i, '{"status":"cancelled"}');
+  SELECT count(*) INTO v_n FROM finance.recurring_payments;
+  r := pg_temp.setins(i, '{"status":"active","premium_amount":-5}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM false OR (SELECT count(*) FROM finance.recurring_payments) <> v_n OR pg_temp.listed(i)
+     OR (SELECT status::text FROM finance.insurances WHERE id = i) <> 'cancelled' THEN
+    RAISE EXCEPTION 'FAIL reactivate [R7 Rollback]: % | % statt % Zeilen', r, (SELECT count(*) FROM finance.recurring_payments), v_n; END IF;
+
+  -- R8 Police steht auf aktiv, ihr Beitrag ist aber beendet (Altbestand): derselbe Aufruf setzt ihn fort
+  UPDATE finance.insurances SET status = 'active' WHERE id = i;
+  r := pg_temp.setins(i, '{"status":"active"}');
+  IF NOT pg_temp.listed(i) OR pg_temp.due(i) <> '20 20 20 20 20 20 20' THEN RAISE EXCEPTION 'FAIL reactivate [R8 Altbestand]: % | %', r, pg_temp.due(i); END IF;
+  -- R9 laeuft schon, mit Vertragsende: status active nimmt das Ende nicht weg
+  r := pg_temp.setins(i, jsonb_build_object('valid_to', pg_temp.m(3) - 1));
+  r := pg_temp.setins(i, '{"status":"active"}');
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(i) <> '20 20 - - - - -' OR pg_temp.notes(r) <> '' OR r ? 'first_due' THEN
+    RAISE EXCEPTION 'FAIL reactivate [R9 laeuft schon]: % | %', r, pg_temp.due(i); END IF;
+  RAISE NOTICE 'PASS set_insurance [wieder aktiv: Beitrag laeuft, geplante Aenderung, neues Ende, neuer Beitrag, Rollback]';
+END $$;
 ROLLBACK;

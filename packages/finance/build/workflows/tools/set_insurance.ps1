@@ -56,7 +56,7 @@ function Build-SetInsurance {
     # Der Probelauf laeuft nach Preview Rate / Fields ok?.
     $wg = New-FnWriteGate -Fn 'finance.fn_set_insurance' -DryPos @(1100, 0) -WritePos @(2420, 0) `
         -WriteName 'Set insurance (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'insurance_id')::int AS insurance_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'later_planned' AS later_planned" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'insurance_id')::int AS insurance_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'first_due' AS first_due, r->>'later_planned' AS later_planned" `
         -Params ([ordered]@{
             insurance_id          = '$(''Resolve Insurance'').item.json.id'
             name                  = '$(''Start'').item.json.new_name'
@@ -110,6 +110,7 @@ function Build-SetInsurance {
         (New-HitlLine 'core.label.status'                 "'finance.tpl.change'" -Kind tpl -If "$S.status" -Params @{
             from = (New-HitlValue -Kind enum -Value "$R.status" -Enum 'finance.enum.insurance_status')
             to   = (New-HitlValue -Kind enum -Value "$S.status" -Enum 'finance.enum.insurance_status') })
+        (New-HitlLine 'finance.label.next_payment'        "$D.first_due" -Kind date -If "$D.first_due")   # nur wenn der Beitrag wieder laeuft
         (New-HitlLine 'finance.label.valid_to'            (Get-DryEffectiveExpr 'valid_to') -Kind date -If "$S.valid_to")
         (New-HitlLine 'core.label.note'                   "$S.notes" -If "$S.notes")
         (New-HitlNote -Key 'finance.note.set_insurance_pause' -If "($S.status == 'cancelled' || $S.status == 'expired')")
@@ -133,6 +134,7 @@ function Build-SetInsurance {
         ,@('insurance_id', "={{ `$('Set insurance (atomic)').item.json.insurance_id }}", 'number')
         ,@('recurring_payment_id', "={{ `$('Set insurance (atomic)').item.json.recurring_payment_id }}", 'number')
         ,@('effective_from', "={{ `$('Set insurance (atomic)').item.json.effective_from }}", 'string')
+        ,@('first_due', "={{ `$('Set insurance (atomic)').item.json.first_due }}", 'string')
         ,@('later_planned', "={{ `$('Set insurance (atomic)').item.json.later_planned }}", 'string')
     )
 
@@ -142,7 +144,7 @@ function Build-SetInsurance {
 
     $stickyGen = Build-Sticky 'DB-Automatik Beitrags-Kette' @(2420, -280) `
         'Eine Quelle: Beitrags-Kette (WP2)' `
-        'Beitrag, Rhythmus, Tag und Vertragsende stehen nur an der Beitrags-Kette. Neuer Beitrag/Rhythmus/Tag -> fn_change_owned_terms: Korrektur direkt nach der Anlage oder an einer geplanten Änderung in place, sonst neues Glied ab effective_from (Default nächster offener Termin), der alte Beitrag bleibt Historie. status=cancelled/expired -> Kette endet zum Vertragsende (paused erst, wenn erreicht). Umbenennung führt Versicherung <Name> an allen Gliedern mit. Police ohne Beitrag: ein Beitrag legt die Kette neu an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account), wie beim Kredit ohne Rate. WS-0b (estate): die optionalen Nachlass-Felder insurance_type (geschlossene Liste, CHECK=Backstop) / beneficiary / coverage_amount / claim_deadline_hours werden partiell mitgesetzt (leer=unverändert) und vom estate-Paket über finance.fn_insurance_register() (Oberfläche A) gelesen.' 220 480
+        'Beitrag, Rhythmus, Tag und Vertragsende stehen nur an der Beitrags-Kette. Neuer Beitrag/Rhythmus/Tag -> fn_change_owned_terms: Korrektur direkt nach der Anlage oder an einer geplanten Änderung in place, sonst neues Glied ab effective_from (Default nächster offener Termin), der alte Beitrag bleibt Historie. status=cancelled/expired -> Kette endet zum Vertragsende (paused erst, wenn erreicht). status=active -> Beendetes läuft ab heute wieder (fn_restart_recurring_chain), ein künftiges Ende entfällt (fn_set_recurring_chain_end). Umbenennung führt Versicherung <Name> an allen Gliedern mit. Police ohne Beitrag: ein Beitrag legt die Kette neu an (effective_from = erste Abbuchung, Konto aus Resolve Debit Account), wie beim Kredit ohne Rate. WS-0b (estate): die optionalen Nachlass-Felder insurance_type (geschlossene Liste, CHECK=Backstop) / beneficiary / coverage_amount / claim_deadline_hours werden partiell mitgesetzt (leer=unverändert) und vom estate-Paket über finance.fn_insurance_register() (Oberfläche A) gelesen.' 220 480
 
     $stickyOk = Build-Sticky 'Write ok? (korrigierbare Ablehnung)' @(2860, -240) `
         'fn-Rückgabe {ok:false, reason}' `

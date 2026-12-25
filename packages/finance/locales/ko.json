@@ -751,6 +751,7 @@
   "finance.label.position": "종목",
   "finance.label.quote_currency": "시세 통화",
   "finance.note.set_insurance_pause": "보험료는 계약 종료일에 끝나요 (종료일이 없으면 오늘부터).",
+  "finance.note.insurance_end_lifted": "계약 종료일({date})은 더 이상 적용되지 않아요. 보험료는 계속 나가요.",
   "finance.label.object": "대상",
   "finance.label.payment": "결제",
   "finance.label.new_amount": "새 금액",

@@ -751,6 +751,7 @@
   "finance.label.position": "Holding",
   "finance.label.quote_currency": "Price currency",
   "finance.note.set_insurance_pause": "The premium ends with the end of the contract (without an end date: from today).",
+  "finance.note.insurance_end_lifted": "The contract end on {date} no longer applies. The premium keeps running.",
   "finance.label.object": "Property",
   "finance.label.payment": "Payment",
   "finance.label.new_amount": "New amount",

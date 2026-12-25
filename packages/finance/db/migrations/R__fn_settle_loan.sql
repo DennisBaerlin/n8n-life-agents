@@ -12,7 +12,7 @@
 --     (Teilzahlung -> book_loan_payment) -> {ok:false, reason, remaining_debt}; Belastungskonto in anderer Waehrung als
 --     das Kreditkonto (fn_loan_debit_currency_reason) oder Depot-/Kreditkonto (fn_bookable_account_reason) ->
 --     {ok:false, reason}; Kredit nicht gefunden / mehrdeutig -> {ok:false, code:'not_found'|'ambiguous', candidates};
---     nicht aufloesbares Datum -> code invalid_date; unlesbarer settlement_amount (fn_resolve_numeric_inputs) -> {ok:false, reason}.
+--     Datum in der Zukunft -> code payoff_in_future; nicht aufloesbares Datum -> code invalid_date; unlesbarer settlement_amount (fn_resolve_numeric_inputs) -> {ok:false, reason}.
 --   Eingabe jsonb: loan_name, debit_account_id (n8n-resolved), settlement_date (optional; leer = heute, auch relativ),
 --     settlement_amount (optional; default = Restschuld).
 --   RUECKGABE: {ok:true, settlement_tx_id, principal_tx_id, remaining_debt, interest, effective}.
@@ -58,6 +58,11 @@ BEGIN
     END IF;
 
     SELECT * INTO v_loan FROM finance.loans WHERE id = v_resolve.loan_id;
+    IF v_date > core.fn_today() THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'payoff_in_future',
+            'reason', 'The payoff date ' || v_date || ' lies in the future. Nothing was booked, the loan keeps running until then. '
+                   || 'Tell the user it is recorded on the day of the payment, and offer a reminder for ' || v_date || '.');
+    END IF;
 
     -- Korrigierbar: die Abloesung zahlt ein Geld-Konto, nie ein Depot oder Kreditkonto.
     v_reason := COALESCE(finance.fn_bookable_account_reason(v_debit),

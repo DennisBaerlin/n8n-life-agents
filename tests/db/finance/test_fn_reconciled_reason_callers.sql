@@ -60,7 +60,7 @@ BEGIN
   -- ---------- [R2] fn_book_loan_payment ----------
   v_res := finance.fn_create_loan(jsonb_build_object('name', '__test_rrc_kredit__', 'lender', 'B', 'original_amount', 50000,
     'current_balance', 50000, 'disbursement_date', (T - 60)::text, 'interest_rate', 2.4, 'monthly_annuity', 500,
-    'first_payment_date', (T - 4)::text, 'debit_account_id', v_a));
+    'first_payment_date', (T - 4)::text, 'debit_account_id', v_b));   -- gezahlt wird unten vom abgeglichenen Konto
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP loan: %', v_res; END IF;
   v_loan := (v_res->>'loan_id')::int;
   v_lacc := (v_res->>'loan_account_id')::int;

@@ -1,6 +1,6 @@
 -- tests/db/finance/test_fn_settle_loan.sql
 -- Testet fn_settle_loan: Abloesung (Restschuld -> 0, status=paid_off, Rate beendet),
--- Abloesung mit Zinsanteil, Guards (Betrag < Restschuld / keine Restschuld), 2-Bein group_id.
+-- Abloesung mit Zinsanteil, Guards (Betrag < Restschuld / keine Restschuld / Datum in der Zukunft), 2-Bein group_id.
 BEGIN;
 
 DO $$
@@ -92,6 +92,22 @@ BEGIN
   IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'reason' NOT LIKE '%not found%' OR NOT (v_res ? 'candidates') THEN
     RAISE EXCEPTION 'FAIL settle_loan [not-found -> ok:false]: %', v_res; END IF;
   RAISE NOTICE 'PASS settle_loan [not-found -> ok:false]';
+  -- TEST: Abloesung in der Zukunft -> nichts gebucht, Kredit laeuft weiter; heute geht
+  SELECT finance.fn_create_loan(jsonb_build_object(
+    'name','__test_sl_future__','lender','TB','original_amount','6000','disbursement_date',CURRENT_DATE::text,'interest_rate','3',
+    'monthly_annuity','500','first_payment_date',(CURRENT_DATE + 5)::text,'debit_account_id',v_debit)) INTO v_res;
+  v_loan := (v_res->>'loan_id')::int; v_loanacc := (v_res->>'loan_account_id')::int;
+  SELECT finance.fn_get_balance(v_debit) INTO v_giro;
+  SELECT finance.fn_settle_loan(jsonb_build_object(
+    'loan_name','__test_sl_future__','debit_account_id',v_debit,'settlement_date',(CURRENT_DATE + 1)::text)) INTO v_res;
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'code' IS DISTINCT FROM 'payoff_in_future'
+     OR finance.fn_get_balance(v_loanacc) IS DISTINCT FROM -6000 OR finance.fn_get_balance(v_debit) IS DISTINCT FROM v_giro
+     OR (SELECT status::text FROM finance.loans WHERE id = v_loan) IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'FAIL settle_loan [Zukunft]: %', v_res; END IF;
+  SELECT finance.fn_settle_loan(jsonb_build_object(
+    'loan_name','__test_sl_future__','debit_account_id',v_debit,'settlement_date',CURRENT_DATE::text)) INTO v_res;
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL settle_loan [heute]: %', v_res; END IF;
+  RAISE NOTICE 'PASS settle_loan [Abloesung in der Zukunft -> payoff_in_future, nichts gebucht]';
 END $$;
 
 -- Belastungskonto in fremder Waehrung -> {ok:false}, nichts gebucht

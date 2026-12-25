@@ -15,6 +15,8 @@
 --  11) ohne Anzahl kein installment-Feld in effective
 --  12) kleinere letzte Rate (Rate laut Vertrag 333,34 bei 1000 / 3): die dritte Buchung zu 333,34 ist eine Ueberzahlung
 --      (fn_book_loan_payment lehnt ab); die kleinere letzte Rate 333,32 bucht und tilgt auf 0
+--  13) erste Rate in der Vergangenheit: ohne Kaufdatum -> danach fragen; mit Datum ok, solange die Raten seitdem noch buchbar sind;
+--      sonst (Kontostand schon bestaetigt oder heute eroeffnet, aelter als das Scheduler-Fenster) -> already_running. Gilt auch ohne Anzahl.
 -- Self-contained (BEGIN..ROLLBACK).
 BEGIN;
 DO $$
@@ -194,5 +196,48 @@ BEGIN
      OR (SELECT balance FROM finance.account_balances WHERE account_id = v_loan.loan_account_id) IS DISTINCT FROM 0.00 THEN
     RAISE EXCEPTION 'FAIL [12d] kleinere letzte Rate: %', v_pay; END IF;
   RAISE NOTICE 'PASS [12] volle dritte Rate = Ueberzahlung, kleinere letzte Rate tilgt auf 0';
+
+  -- (13) erste Rate vor heute
+  v_first := CURRENT_DATE - 20;
+  v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_linst_13a', 'lender', 'Beispielmarkt13',
+    'original_amount', 900, 'interest_rate', 0, 'installment_count', 9, 'first_payment_date', v_first::text));
+  IF v_res->>'code' IS DISTINCT FROM 'installment_inputs_missing' OR v_res->'missing' IS DISTINCT FROM '["debit_account", "disbursement_date"]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [13a] Kaufdatum fehlt: %', v_res; END IF;
+  v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_linst_13b', 'lender', 'Beispielmarkt13',
+    'original_amount', 900, 'interest_rate', 0, 'monthly_annuity', 100, 'first_payment_date', v_first::text, 'debit_account_id', (
+      SELECT (finance.fn_create_account('{"name":"__t_linst_13giro","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int)));
+  IF v_res->>'code' IS DISTINCT FROM 'payout_date_missing' OR EXISTS (SELECT 1 FROM finance.loans WHERE name LIKE '\_\_t\_linst\_13%') THEN
+    RAISE EXCEPTION 'FAIL [13b] ohne Anzahl: %', v_res; END IF;
+  v_giro := (SELECT id FROM finance.accounts WHERE name = '__t_linst_13giro');
+  v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_linst_13c', 'lender', 'Beispielmarkt13',
+    'original_amount', 900, 'interest_rate', 0, 'installment_count', 9, 'disbursement_date', (v_first - 10)::text,
+    'first_payment_date', v_first::text, 'debit_account_id', v_giro));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR NOT EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(CURRENT_DATE) o
+      WHERE o.recurring_payment_id = (v_res->>'recurring_payment_id')::int AND o.due_date = v_first) THEN
+    RAISE EXCEPTION 'FAIL [13c] mit Kaufdatum bleibt die vergangene Rate offen: %', v_res; END IF;
+  -- heute eroeffnetes Konto (Kontostand enthaelt die Raten schon), bestaetigter Stand, aelter als 90 Tage
+  FOR v_n IN 1..3 LOOP
+    v_giro := (finance.fn_create_account(jsonb_build_object('name', '__t_linst_13d' || v_n, 'account_type', 'cash', 'currency', 'EUR')
+                || CASE WHEN v_n = 1 THEN '{"opening_balance":500}'::jsonb ELSE '{}'::jsonb END)->>'account_id')::int;
+    IF v_n = 2 THEN
+      v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_giro, 'confirmed_balance', 500, 'reconciliation_date', (CURRENT_DATE - 3)::text));
+      IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP [13d]: %', v_res; END IF;
+    END IF;
+    v_first := CURRENT_DATE - CASE WHEN v_n = 3 THEN 95 ELSE 20 END;
+    v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_linst_13d' || v_n, 'lender', 'Beispielmarkt13',
+      'original_amount', 900, 'interest_rate', 0, 'installment_count', 9, 'disbursement_date', (v_first - 10)::text,
+      'first_payment_date', v_first::text, 'debit_account_id', v_giro));
+    IF v_res->>'code' IS DISTINCT FROM 'already_running' THEN RAISE EXCEPTION 'FAIL [13d.%] %', v_n, v_res; END IF;
+    -- der genannte Weg fuehrt zum Ziel: heutige Restschuld, naechste Rate, ohne Anzahl
+    v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_linst_13d' || v_n, 'lender', 'Beispielmarkt13',
+      'original_amount', 900, 'current_balance', 800, 'interest_rate', 0, 'monthly_annuity', 100,
+      'first_payment_date', (CURRENT_DATE + 10)::text, 'debit_account_id', v_giro));
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [13e.%] laufend: %', v_n, v_res; END IF;
+  END LOOP;
+  -- erste Rate heute: wie bisher ohne Datum
+  v_res := finance.fn_create_loan(jsonb_build_object('name', '__t_linst_13f', 'lender', 'Beispielmarkt13',
+    'original_amount', 900, 'interest_rate', 0, 'installment_count', 9, 'first_payment_date', CURRENT_DATE::text, 'debit_account_id', v_giro));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [13f] erste Rate heute: %', v_res; END IF;
+  RAISE NOTICE 'PASS [13] erste Rate vor heute: Kaufdatum noetig, sonst als laufender Kredit';
 END $$;
 ROLLBACK;

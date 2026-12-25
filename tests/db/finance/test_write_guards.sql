@@ -71,13 +71,13 @@ BEGIN
   RAISE NOTICE 'PASS [4 Immobilie: unbekannter Status -> ok:false]';
 
   -- [5] Kredit: Rate vom Depot / set_loan unbekannter Status
-  SELECT finance.fn_create_loan(jsonb_build_object('name','__wg loan__','original_amount',1000,'disbursement_date','2026-01-01',
-    'interest_rate',3,'monthly_annuity',50,'first_payment_date','2026-02-01','debit_account_id', v_depot)) INTO v_res;
+  SELECT finance.fn_create_loan(jsonb_build_object('name','__wg loan__','original_amount',1000,'disbursement_date',(CURRENT_DATE - 30)::text,
+    'interest_rate',3,'monthly_annuity',50,'first_payment_date',finance.fn_schedule_first_occurrence(CURRENT_DATE, 1::smallint, 'month', 1::smallint, NULL)::text,'debit_account_id', v_depot)) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR EXISTS (SELECT 1 FROM finance.loans WHERE name = '__wg loan__') THEN
     RAISE EXCEPTION 'FAIL [5 depot] %', v_res;
   END IF;
-  SELECT (finance.fn_create_loan(jsonb_build_object('name','__wg loan ok__','original_amount',1000,'disbursement_date','2026-01-01',
-    'interest_rate',3,'monthly_annuity',50,'first_payment_date','2026-02-01','debit_account_id', v_cash))->>'loan_id')::int
+  SELECT (finance.fn_create_loan(jsonb_build_object('name','__wg loan ok__','original_amount',1000,'disbursement_date',(CURRENT_DATE - 30)::text,
+    'interest_rate',3,'monthly_annuity',50,'first_payment_date',finance.fn_schedule_first_occurrence(CURRENT_DATE, 1::smallint, 'month', 1::smallint, NULL)::text,'debit_account_id', v_cash))->>'loan_id')::int
     INTO v_loan;
   SELECT finance.fn_set_loan(jsonb_build_object('loan_id', v_loan, 'status', 'abbezahlt')) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [5 status] %', v_res; END IF;
@@ -141,7 +141,7 @@ BEGIN
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [10 konto 3.50000 gueltig]: %', v_res; END IF;
   SELECT finance.fn_set_account_interest(jsonb_build_object('account_id', v_cash, 'annual_rate', 150)) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [10 satz 150]: %', v_res; END IF;
-  SELECT finance.fn_create_loan(jsonb_build_object('name','__wg loan r__','original_amount',1000,'disbursement_date','2026-01-01',
+  SELECT finance.fn_create_loan(jsonb_build_object('name','__wg loan r__','original_amount',1000,'disbursement_date',(CURRENT_DATE - 30)::text,
     'interest_rate',3.12345)) INTO v_res;
   IF (v_res->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL [10 kredit]: %', v_res; END IF;
   SELECT finance.fn_set_loan(jsonb_build_object('loan_id', v_loan, 'interest_rate', 2.000001)) INTO v_res;

@@ -49,11 +49,11 @@ BEGIN
 
   -- F4 Kredit
   PERFORM finance.fn_create_loan(jsonb_build_object('name','__nm Autokredit','lender','Kiefer Bank','original_amount',10000,
-    'disbursement_date','2026-01-15','interest_rate','3.0','monthly_annuity',300,'schedule_day_of_month','15',
-    'first_payment_date','2026-02-15','debit_account_id',v_cash));
+    'disbursement_date',(CURRENT_DATE - 30)::text,'interest_rate','3.0','monthly_annuity',300,'schedule_day_of_month','15',
+    'first_payment_date',finance.fn_schedule_first_occurrence(CURRENT_DATE, 1::smallint, 'month', 15::smallint, NULL)::text,'debit_account_id',v_cash));
   v := core.fn_dry_run('finance.fn_create_loan(jsonb)'::regprocedure, jsonb_build_object('name','__nm autokredit ',
-    'lender','Kiefer Bank','original_amount',5000,'disbursement_date','2026-01-15','interest_rate','3.0','monthly_annuity',200,
-    'schedule_day_of_month','15','first_payment_date','2026-02-15','debit_account_id',v_cash));
+    'lender','Kiefer Bank','original_amount',5000,'disbursement_date',(CURRENT_DATE - 30)::text,'interest_rate','3.0','monthly_annuity',200,
+    'schedule_day_of_month','15','first_payment_date',finance.fn_schedule_first_occurrence(CURRENT_DATE, 1::smallint, 'month', 15::smallint, NULL)::text,'debit_account_id',v_cash));
   IF (v->>'ok')::boolean OR v->>'code' IS DISTINCT FROM 'duplicate_name' THEN v_fail := v_fail || ('F4 Kredit-Dublette: ' || v::text); END IF;
 
   -- F5 Immobilie

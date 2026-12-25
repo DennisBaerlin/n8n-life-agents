@@ -239,8 +239,8 @@ BEGIN
   v_debit := (finance.fn_create_account('{"name":"__rl_sl_debit__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
   r := finance.fn_create_loan(jsonb_build_object(
          'name','__rl_sl_loan__','lender','Buchenbank','original_amount',100000,
-         'disbursement_date','2026-01-01','interest_rate',3.0,'monthly_annuity',1200,'schedule_day_of_month',1,
-         'first_payment_date','2026-02-01','debit_account_id',v_debit));
+         'disbursement_date',(date_trunc('month', core.fn_today()) - interval '2 months')::date::text,'interest_rate',3.0,'monthly_annuity',1200,'schedule_day_of_month',1,
+         'first_payment_date',(date_trunc('month', core.fn_today()) - interval '1 month')::date::text,'debit_account_id',v_debit));
   v_loan := (r->>'loan_id')::int; v_rp := (r->>'recurring_payment_id')::int;
 
   SET LOCAL ROLE finance_rw;
@@ -256,7 +256,7 @@ BEGIN
      OR (r->>'recurring_payment_id')::int IS DISTINCT FROM v_rp THEN
     RAISE EXCEPTION 'FAIL [set_loan Zinssatz finance_rw]: %', r; END IF;
 
-  -- Rate 1200 -> 1500: offene Termine seit Februar -> Split ab dem naechsten Termin; altes Glied behaelt 1200 (Historie)
+  -- Rate 1200 -> 1500: offene Termine seit dem Vormonat -> Split ab dem naechsten Termin; altes Glied behaelt 1200 (Historie)
   SET LOCAL ROLE finance_rw;
   r := finance.fn_set_loan(jsonb_build_object('loan_id', v_loan, 'monthly_annuity', 1500));
   RESET ROLE;

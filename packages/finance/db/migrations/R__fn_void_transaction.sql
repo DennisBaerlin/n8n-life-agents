@@ -40,6 +40,7 @@
 --   {ok:false, code:'reconciliation_booking', reconciled_at, latest, undoable, reason}: nie einzeln geloescht; der Grund
 --   nennt den Rueckweg (juengster Abgleich: zuruecknehmen mit tool_void_bank_statement; aelterer: erst die spaeteren;
 --   undoable false = Zeile ohne gemerkten Stand davor: ein neuer Abgleich mit dem echten Kontostand korrigiert).
+--   Eroeffnung eines Kredits (disbursement) -> {ok:false, code:'loan_opening'}, Weg tool_delete_loan.
 --   Der Probelauf reicht nur error/code an den Agenten weiter, darum steht alles im reason.
 --   RAISE nur bei not-found (der Agent uebergibt eine gelesene id).
 -- ============================================================
@@ -76,7 +77,8 @@ BEGIN
     ELSIF v_tx.loan_id IS NOT NULL THEN
         SELECT array_agg(id) INTO v_ids
         FROM finance.transactions
-        WHERE loan_id = v_tx.loan_id AND transaction_date = v_tx.transaction_date;
+        WHERE loan_id = v_tx.loan_id AND transaction_date = v_tx.transaction_date
+          AND (category = 'disbursement') = (v_tx.category = 'disbursement');   -- eine Rate am Tag der Eroeffnung bleibt eine eigene Gruppe
     ELSE
         v_ids := ARRAY[v_id];
     END IF;
@@ -124,6 +126,17 @@ BEGIN
                       END);
     END IF;
     v_partner := NULL;
+
+    -- 1d. Kredit-Eroeffnung: Sie traegt die Restschuld; ohne sie bliebe ein Kredit ohne Schuld bzw. mit Guthaben stehen.
+    IF EXISTS (SELECT 1 FROM finance.transactions WHERE id = ANY(v_ids) AND category = 'disbursement') THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'loan_opening',
+            'reason', 'This booking opened the loan "' || (SELECT name FROM finance.loans WHERE id = v_tx.loan_id) || '" and carries its debt, '
+                   || 'so it is never deleted on its own. If the loan was recorded by mistake, '
+                   || CASE WHEN EXISTS (SELECT 1 FROM finance.transactions
+                                         WHERE loan_id = v_tx.loan_id AND category IN ('loan_payment', 'principal', 'settlement'))
+                           THEN 'void its booked payments first, then delete the whole loan with tool_delete_loan.'
+                           ELSE 'delete the whole loan with tool_delete_loan.' END);
+    END IF;
 
     -- 2. Oversell-Guard: kein betroffenes Depot darf nach dem Void negativ werden.
     FOR v_bad IN

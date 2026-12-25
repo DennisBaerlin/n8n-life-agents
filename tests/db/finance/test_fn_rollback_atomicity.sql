@@ -32,11 +32,11 @@ BEGIN
         'name',                      v_loan_name,
         'lender',                    'TestBank',
         'original_amount',           '100000',
-        'disbursement_date',         '2024-01-01',
+        'disbursement_date',         (CURRENT_DATE - 30)::text,
         'interest_rate',             '3.0',
         'interest_rate_fixed_until', '2034-01-01',
         'monthly_annuity',           '500',
-        'first_payment_date',        '2024-02-01',
+        'first_payment_date',        finance.fn_schedule_first_occurrence(CURRENT_DATE, 1::smallint, 'month', 1::smallint, NULL)::text,
         'schedule_day_of_month',      '1',
         'debit_account_id',          999999   -- nicht existent → FK-Verletzung → Rollback
       )

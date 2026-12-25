@@ -11,8 +11,8 @@ BEGIN
 
   PERFORM finance.fn_create_loan(jsonb_build_object(
     'name','__rl_loan__','lender','TestBank','original_amount','100000',
-    'disbursement_date','2024-01-01','interest_rate','3','interest_rate_fixed_until','2034-01-01','monthly_annuity','500','schedule_day_of_month','1',
-    'first_payment_date','2024-02-01','debit_account_id', v_debit));   -- Rate => erstes Ratendatum Pflicht
+    'disbursement_date',(CURRENT_DATE - 30)::text,'interest_rate','3','interest_rate_fixed_until','2034-01-01','monthly_annuity','500','schedule_day_of_month','1',
+    'first_payment_date',finance.fn_schedule_first_occurrence(CURRENT_DATE, 1::smallint, 'month', 1::smallint, NULL)::text,'debit_account_id', v_debit));   -- Rate => erstes Ratendatum Pflicht
 
   -- 1 Treffer -> loan_id gesetzt
   SELECT loan_id, hit_count INTO v_loan_id, v_hits FROM finance.fn_resolve_loan('__rl_loan__');

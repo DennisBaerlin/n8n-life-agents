@@ -298,8 +298,10 @@ DECLARE v_res JSONB; v_giro INT; v_loan INT; v_lacc INT; v_due DATE := (date_tru
 BEGIN
   SELECT (finance.fn_create_account('{"name":"__test_blp_old_giro__","account_type":"cash"}'::jsonb)->>'account_id')::int INTO v_giro;
   v_res := finance.fn_create_loan(jsonb_build_object('name','__test_blp_old__','lender','B','original_amount',12000,
-    'disbursement_date',(v_due - 30)::text,'interest_rate',6,'monthly_annuity',600,'first_payment_date',v_due::text,'debit_account_id',v_giro));
+    'disbursement_date',(v_due - 30)::text,'interest_rate',6,'monthly_annuity',600,'first_payment_date',core.fn_today()::text,'debit_account_id',v_giro));
   v_loan := (v_res->>'loan_id')::int; v_lacc := (v_res->>'loan_account_id')::int;
+  -- vor fuenf Monaten angelegt: heute nimmt fn_create_loan so alte Raten nicht mehr an
+  UPDATE finance.recurring_payments SET first_payment_date = v_due, valid_from = v_due, schedule_day_of_month = 1 WHERE id = (v_res->>'recurring_payment_id')::int;
   v_res := finance.fn_get_loan_payment_split(jsonb_build_object('loan_id',v_loan,'due_date',v_due::text));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'payment_amount')::numeric IS DISTINCT FROM 600 THEN
     RAISE EXCEPTION 'FAIL loan [ohne Betrag, alter Termin]: got %', v_res; END IF;

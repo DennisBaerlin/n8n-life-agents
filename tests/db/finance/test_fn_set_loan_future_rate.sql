@@ -8,11 +8,17 @@ BEGIN;
 CREATE FUNCTION pg_temp.m(p_off int) RETURNS date LANGUAGE sql AS $$
     SELECT (date_trunc('month', core.fn_today()) + make_interval(months => p_off))::date $$;
 -- laufender Kredit 120.000 EUR, 1,2 %, Rate 700 am Tag p_dom; erster Termin im Monat p_first
-CREATE FUNCTION pg_temp.mk(p_name text, p_acc int, p_dom int, p_first int, p_more jsonb DEFAULT '{}') RETURNS int LANGUAGE sql AS $$
-    SELECT (finance.fn_create_loan(jsonb_build_object('name', p_name, 'lender', 'Buchenbank', 'original_amount', 120000,
+CREATE FUNCTION pg_temp.mk(p_name text, p_acc int, p_dom int, p_first int, p_more jsonb DEFAULT '{}') RETURNS int LANGUAGE plpgsql AS $$
+DECLARE v_first date := pg_temp.m(p_first) + p_dom - 1; v_old boolean := v_first < core.fn_today() - 90; r jsonb;
+BEGIN
+    r := finance.fn_create_loan(jsonb_build_object('name', p_name, 'lender', 'Buchenbank', 'original_amount', 120000,
         'disbursement_date', LEAST(pg_temp.m(p_first) - 1, core.fn_today()), 'interest_rate', 1.2, 'interest_rate_fixed_until', pg_temp.m(24),
-        'monthly_annuity', 700, 'schedule_day_of_month', p_dom, 'first_payment_date', pg_temp.m(p_first) + p_dom - 1,
-        'debit_account_id', p_acc) || p_more)->>'loan_id')::int $$;
+        'monthly_annuity', 700, 'schedule_day_of_month', p_dom, 'first_payment_date', CASE WHEN v_old THEN pg_temp.m(1) + p_dom - 1 ELSE v_first END,
+        'debit_account_id', p_acc) || p_more);
+    -- damals angelegt: heute nimmt fn_create_loan so alte Raten nicht mehr an
+    UPDATE finance.recurring_payments SET first_payment_date = v_first, valid_from = v_first WHERE v_old AND id = (r->>'recurring_payment_id')::int;
+    RETURN (r->>'loan_id')::int;
+END $$;
 CREATE FUNCTION pg_temp.st(p_id int, p_more jsonb) RETURNS jsonb LANGUAGE sql AS $$
     SELECT finance.fn_set_loan(jsonb_build_object('loan_id', p_id) || p_more) $$;
 CREATE FUNCTION pg_temp.chain(p_id int) RETURNS SETOF int LANGUAGE sql AS $$

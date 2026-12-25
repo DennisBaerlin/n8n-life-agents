@@ -49,7 +49,8 @@
 --   Abbuchungs-/Auszahlungskonto nicht buchbar (Depot/Kredit); installment_count ungueltig, bei laufendem Kredit oder ohne
 --   original_amount, abweichendes term_end_date, genannte Rate passt ohne Zins nicht zur Anzahl; fehlen zur Anzahl erstes Ratendatum, Abbuchungskonto oder (nicht ableitbar)
 --   die Rate -> eine gemeinsame Ablehnung {code: rate_needed | installment_inputs_missing, missing: [first_payment_date, debit_account,
---   monthly_annuity]}. Namens-Regel fn_entity_name_report: Dublette derselben Art -> {ok:false, code:'duplicate_name', candidates, existing_names, suggested_name}; ein anderes Haushaltsmitglied hat denselben Eintrag mit Personen-Zusatz -> code name_needs_person + suggested_name.
+--   disbursement_date (erste Rate vor heute), monthly_annuity]}. Frischer Kredit mit erster Rate vor heute: ohne Auszahlungsdatum -> code
+--   payout_date_missing; Raten seitdem nicht mehr buchbar (aelter als das Scheduler-Fenster, bestaetigter Stand, Startbetrag) -> already_running. Namens-Regel fn_entity_name_report: Dublette derselben Art -> {ok:false, code:'duplicate_name', candidates, existing_names, suggested_name}; ein anderes Haushaltsmitglied hat denselben Eintrag mit Personen-Zusatz -> code name_needs_person + suggested_name.
 --   ok:true traegt existing_names, similar_names.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_create_loan(p jsonb)
@@ -152,6 +153,9 @@ BEGIN
         IF v_debit IS NULL THEN
             v_missing := v_missing || 'debit_account'::text; v_labels := v_labels || 'the account the rates are taken from (debit account)'::text;
         END IF;
+        IF v_first < v_today AND v_disb IS NULL THEN
+            v_missing := v_missing || 'disbursement_date'::text; v_labels := v_labels || 'the date of the purchase (disbursement_date)'::text;
+        END IF;
         IF v_annuity IS NULL THEN
             IF v_irate = 0 AND v_amount * 100 = trunc(v_amount * 100) AND mod((v_amount * 100)::bigint, v_count) = 0 THEN
                 v_annuity := round(v_amount / v_count, 2);
@@ -188,6 +192,22 @@ BEGIN
         v_term_end := v_inst_end;
     END IF;
     v_running := NULLIF(p->>'current_balance', '') IS NOT NULL AND (v_amount IS NULL OR v_current < v_amount);
+    -- Frisch, erste Rate aber vor heute: Die Raten seitdem muessen noch buchbar sein, sonst bliebe die Restschuld um sie zu hoch.
+    IF NOT v_running AND v_annuity IS NOT NULL AND v_first < v_today THEN
+        IF v_disb IS NULL THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'payout_date_missing', 'reason',
+                'The first rate date ' || v_first || ' lies in the past. Ask the user when the loan was paid out (disbursement_date). '
+                || 'If rates have been paid already, today''s remaining debt (current_balance) with the next rate date works too.');
+        END IF;
+        -- eine genannte heutige Restschuld (auch in Hoehe der Kreditsumme) stimmt schon
+        IF NULLIF(p->>'current_balance', '') IS NULL AND (v_first < v_today - 90 OR finance.fn_recurring_valid_from(v_debit, v_first) > v_first
+           OR finance.fn_reconciled_reason(v_debit, v_first) IS NOT NULL) THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'already_running', 'reason',
+                'The first rate date ' || v_first || ' lies in the past, and the rates since then are already part of the account balance, '
+                || 'so they cannot be booked any more. Record it as a loan that is already being repaid: ask the user for today''s remaining '
+                || 'debt (current_balance) and give the monthly rate and the next rate date (first_payment_date); leave installment_count empty.');
+        END IF;
+    END IF;
     IF v_disbursement_id IS NOT NULL AND v_running THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'For a loan that is already being repaid, the payout happened in the past and is part of today''s account balance - leave the disbursement account empty.');

@@ -11,9 +11,11 @@ CREATE FUNCTION pg_temp.mk(p_name text, p_acc int, p_dom int, p_status text DEFA
 DECLARE v_id int; v_rp int;
 BEGIN
     v_id := (finance.fn_create_loan(jsonb_build_object('name', p_name, 'lender', 'Buchenbank', 'original_amount', 10000, 'disbursement_date', pg_temp.m(-6),
-        'interest_rate', 1.2, 'monthly_annuity', 500, 'schedule_day_of_month', p_dom, 'first_payment_date', pg_temp.m(-5) + p_dom - 1,
+        'interest_rate', 1.2, 'monthly_annuity', 500, 'schedule_day_of_month', p_dom, 'first_payment_date', pg_temp.m(1) + p_dom - 1,
         'debit_account_id', p_acc))->>'loan_id')::int;
     SELECT recurring_payment_id INTO v_rp FROM finance.loans WHERE id = v_id;
+    -- damals angelegt: heute nimmt fn_create_loan so alte Raten nicht mehr an
+    UPDATE finance.recurring_payments SET first_payment_date = pg_temp.m(-5) + p_dom - 1, valid_from = pg_temp.m(-5) + p_dom - 1 WHERE id = v_rp;
     INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date)
         SELECT v_rp, d FROM finance.fn_recurring_link_dates(v_rp, pg_temp.m(-5)) d WHERE d < pg_temp.m(-2);
     PERFORM finance.fn_set_loan(jsonb_build_object('loan_id', v_id, 'status', p_status));

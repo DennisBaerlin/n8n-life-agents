@@ -73,17 +73,31 @@ BEGIN
   )) INTO v_res;
   v_loan := (v_res->>'loan_id')::int;
   v_loanacc := (v_res->>'loan_account_id')::int;
-  -- Zwei disbursement-Beine (Kreditkonto + Giro), beide loan_id + selbes Datum.
+  -- Eroeffnung: beide Beine tragen die Restschuld -> nie einzeln loeschbar, der Weg ist tool_delete_loan
   SELECT count(*)::int INTO v_remaining FROM finance.transactions WHERE loan_id = v_loan;
   IF v_remaining < 2 THEN RAISE EXCEPTION 'FAIL void [setup loan]: erwartet >=2 Beine, got %', v_remaining; END IF;
-  SELECT id INTO v_loantx FROM finance.transactions WHERE loan_id = v_loan ORDER BY id LIMIT 1;
-
+  FOR v_loantx IN SELECT id FROM finance.transactions WHERE loan_id = v_loan ORDER BY id LOOP
+    v_res := finance.fn_void_transaction(jsonb_build_object('transaction_id', v_loantx));
+    IF v_res->>'code' IS DISTINCT FROM 'loan_opening' OR position('tool_delete_loan' IN v_res->>'reason') = 0
+       OR finance.fn_get_balance(v_loanacc) IS DISTINCT FROM -100000 THEN
+      RAISE EXCEPTION 'FAIL void [Kredit-Eroeffnung]: %', v_res; END IF;
+  END LOOP;
+  -- Rate: beide Beine zusammen geloescht, die Eroeffnung bleibt
+  v_res := finance.fn_book_loan_payment(jsonb_build_object('loan_id', v_loan, 'loan_account_id', v_loanacc, 'debit_account_id', v_giro,
+             'payment_amount', 1200, 'payment_date', CURRENT_DATE::text));
+  v_loantx := (v_res->>'loan_payment_tx_id')::int;
+  IF finance.fn_void_transaction(jsonb_build_object('transaction_id',
+       (SELECT id FROM finance.transactions WHERE loan_id = v_loan AND category = 'disbursement' ORDER BY id LIMIT 1)))->>'reason' NOT LIKE '%void%first%' THEN
+    RAISE EXCEPTION 'FAIL void [Kredit-Eroeffnung mit Rate]: Weg nennt die Raten nicht'; END IF;
+  -- Altbestand ohne group_id, Rate am Tag der Eroeffnung: nur die Rate geht
+  UPDATE finance.transactions SET group_id = NULL WHERE loan_id = v_loan;
   SELECT finance.fn_void_transaction(jsonb_build_object('transaction_id', v_loantx)) INTO v_res;
-  IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL void [loan]: %', v_res; END IF;
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'deleted_count')::int IS DISTINCT FROM 2
+     OR finance.fn_get_balance(v_loanacc) IS DISTINCT FROM -100000 THEN RAISE EXCEPTION 'FAIL void [loan]: %', v_res; END IF;
   SELECT count(*)::int INTO v_remaining FROM finance.transactions WHERE loan_id = v_loan;
-  IF v_remaining IS DISTINCT FROM 0 THEN
-    RAISE EXCEPTION 'FAIL void [loan-paar]: nach Void noch % Kredit-Beine (erwartet 0 -> beide geloescht)', v_remaining; END IF;
-  RAISE NOTICE 'PASS void [Kredit-Event: beide Beine zusammen geloescht]';
+  IF v_remaining IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'FAIL void [loan-paar]: nach Void noch % Kredit-Beine (erwartet 2 -> nur die Eroeffnung)', v_remaining; END IF;
+  RAISE NOTICE 'PASS void [Kredit: Eroeffnung bleibt, Rate mit beiden Beinen geloescht, auch im Altbestand]';
 
   -- ===== TEST 4b: Transfer -> beide Beine via group_id zusammen geloescht =====
   DECLARE

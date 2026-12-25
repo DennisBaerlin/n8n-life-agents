@@ -33,12 +33,12 @@ BEGIN
       'name',                      '__test_kredit__',
       'lender',                    'TestBank',
       'original_amount',           v_amount,
-      'disbursement_date',         '2024-01-15',
+      'disbursement_date',         (CURRENT_DATE - 30)::text,
       'interest_rate',             '3.0',
       'interest_rate_fixed_until', '2034-01-15',
       'monthly_annuity',           v_annuity,
       'schedule_day_of_month',     '15',
-      'first_payment_date',        '2024-02-15',
+      'first_payment_date',        finance.fn_schedule_first_occurrence(CURRENT_DATE, 1::smallint, 'month', 15::smallint, NULL)::text,
       'disbursement_account_id',   v_disbursement_id,
       'debit_account_id',          v_debit_id
     )
@@ -111,8 +111,8 @@ BEGIN
   VALUES ('__test_loan_borrower', 'Test Kreditnehmer', 'partner') ON CONFLICT (person_id) DO NOTHING;
   SELECT finance.fn_create_loan(jsonb_build_object(
     'name','__test_kredit_b__','lender','TestBank','borrower_person_id','__test_loan_borrower',
-    'original_amount',50000,'disbursement_date','2024-01-15','interest_rate','3.0',
-    'monthly_annuity',300,'schedule_day_of_month','15','first_payment_date','2024-02-15','debit_account_id',v_debit_id
+    'original_amount',50000,'disbursement_date',(CURRENT_DATE - 30)::text,'interest_rate','3.0',
+    'monthly_annuity',300,'schedule_day_of_month','15','first_payment_date',finance.fn_schedule_first_occurrence(CURRENT_DATE, 1::smallint, 'month', 15::smallint, NULL)::text,'debit_account_id',v_debit_id
   )) INTO v_result;
   v_loan_id := (v_result->>'loan_id')::int;
   IF NOT EXISTS (SELECT 1 FROM finance.loans WHERE id = v_loan_id AND borrower_person_id = '__test_loan_borrower') THEN

@@ -116,7 +116,10 @@ export function makeRenderer(bundle: TextBundle, languages: Record<string, strin
   }
 
   // label_fallback: lesbarer Ersatz für offene Felder ohne Katalog-Schlüssel.
-  const label = (l: CardLine): string => (has(l.label) ? T[l.label!]! : String(l.label_fallback || l.label));
+  const label = (l: CardLine): string => {
+    const s = has(l.label) ? T[l.label!]! : String(l.label_fallback || l.label);
+    return l.label_params ? fillText(s, l.label_params) : s;
+  };
   const msg = (parts: Json): string => (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map((p) => val(p)).join(' ');
   const lines = (rows: Json): string => (Array.isArray(rows) ? rows : []).map((l) => (l === null || l === undefined ? '' : Array.isArray(l) ? msg(l) : val(l))).join('\n');
   return {
@@ -177,15 +180,15 @@ function readSummary(s: CardSummary, r: Renderer): { head: string; blocks: Block
       continue;
     }
     if (l.kind === 'heading') { blocks.push({ lines: [r.label(l) + (r.isEmpty(l.value) ? ':' : `: ${String(l.value)}`)], body: false }); continue; }
-    push(`• ${r.label(l)}: ${r.val(l)}${l.is_default ? ` ${r.text('core.fmt.default_suffix')}` : ''}`);
+    push(`• ${r.label(l)}: ${r.val(l)}${l.is_default ? ` ${r.text('core.fmt.default_suffix')}` : ''}${r.isEmpty(l.before) ? '' : ` (${r.val(l.before)})`}`);
   }
   return { head: s.title ? r.fill(s.title, s.title_params) : '', blocks, notes };
 }
 
-function textParts(sm: ReturnType<typeof readSummary>, prefix: string, r: Renderer): string[] {
+function textParts(sm: ReturnType<typeof readSummary>, prefix: string, hint: string, r: Renderer): string[] {
   const filled = (xs: string[]): string => xs.filter((x) => x !== '').join('\n\n');
   const head = filled([prefix, sm.head]);
-  const tail = sm.notes.join('\n\n');
+  const tail = filled([hint, ...sm.notes]);
   const whole = filled([head, sm.blocks.map((b) => b.lines.join('\n')).join('\n\n'), tail]);
   if (whole.length <= PART_MAX) return [whole];
   const max = PART_MAX - PART_TAG;
@@ -230,8 +233,9 @@ const NEEDED: Record<ApprovalTier, readonly CardName[]> = {
   owner_info: ['owner', 'member', 'info'], owner_approval: ['owner', 'member_co', 'co'], owner_only: ['owner'], self: ['owner', 'member'],
 };
 
-// null = die Stufe braucht diese Karte nie. Fehlt das Mitglieds-Bündel, stehen die Texte des Owners da.
-export function composeCards(summary: CardSummary, texts: HitlTexts, opts: { tier: ApprovalTier; maxImages: number; emoji: string[] }): Record<CardName, RenderedCard | null> {
+// null = die Stufe braucht diese Karte nie. Fehlt das Mitglieds-Bündel, stehen die Texte des Owners da. unchangedHint sieht nur, wer gefragt
+// hat: Ein Mitentscheider hat nichts angepasst.
+export function composeCards(summary: CardSummary, texts: HitlTexts, opts: { tier: ApprovalTier; maxImages: number; emoji: string[]; unchangedHint?: boolean }): Record<CardName, RenderedCard | null> {
   const kind = summary?.card_kind;
   if (!KINDS.includes(kind)) throw new KernError('definition', 'card_kind_invalid');
   const gone = kind === 'delete' || kind === 'end';
@@ -251,7 +255,9 @@ export function composeCards(summary: CardSummary, texts: HitlTexts, opts: { tie
     const ownLine = captionKey !== own && r.has(captionKey) ? captionKey : '';
     const button = (choice: CardButton['choice'], text: string): CardButton => ({ choice, text });
     const show = button('t', r.text('core.list.show_text'));
-    const adjust = (form === 'own' || form === 'ask') && !gone;
+    const asker = form === 'own' || form === 'ask';
+    const adjust = asker && !gone;
+    const hint = opts.unchangedHint && asker ? r.text('core.hitl.note_unchanged') : '';
     const buttons = form === 'info' ? [[show]]
       : adjust ? [[button('a', yes), button('e', r.text('core.hitl.btn_adjust'))], [button('d', no), show]]
         : [[button('a', yes), button('d', no)], [show]];
@@ -260,11 +266,11 @@ export function composeCards(summary: CardSummary, texts: HitlTexts, opts: { tie
     const line = r.fill(form === 'ask' ? 'core.hitl.caption_member' : ownLine || `core.hitl.caption_${kind}`, { verb: yes.replace(/^[^\p{L}\p{N}]+/u, '') });
     // Der Titel ist teils eine Frage, darum der Punkt nur bei Bedarf.
     const action = /[.?!]$/.test(sm.head) ? sm.head : `${sm.head}.`;
-    const caption = form === 'info' ? r.fill('core.hitl.caption_info', { name, action }) : form === 'co' ? r.fill('core.hitl.caption_request', { name, action, line }) : line;
+    const caption = form === 'info' ? r.fill('core.hitl.caption_info', { name, action }) : form === 'co' ? r.fill('core.hitl.caption_request', { name, action, line }) : (hint ? `${hint} ` : '') + line;
     const pic = objectPicture(summary, r, { theme: 'light', maxImages: opts.maxImages, stamp: texts.today ? r.date(texts.today) : '', requester, emoji: opts.emoji });
     const offered = new Set(buttons.flat().map((x) => x.choice));
     return {
-      lang: b.lang, parts: textParts(sm, prefix, r), buttons, choices: (['a', 'e', 'd', 't'] as (CardChoice | 't')[]).filter((c) => offered.has(c)),
+      lang: b.lang, parts: textParts(sm, prefix, hint, r), buttons, choices: (['a', 'e', 'd', 't'] as (CardChoice | 't')[]).filter((c) => offered.has(c)),
       caption, picture: 'candidates' in pic ? pic.candidates : null,
       outcome: {
         a: form === 'ask' ? r.text('core.hitl.out_member_sent') : r.fill(own ? `${own}_done` : `core.hitl.btn_${kind}_done`, { name }),

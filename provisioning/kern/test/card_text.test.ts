@@ -18,7 +18,7 @@ const shipped = gate.nodes.find((n: { name: string }) => n.name === 'Compose mes
 const script = new vm.Script(`(function ($) {${shipped}\n})`);
 
 const LOCALES: Record<string, string> = { de: 'de-DE', en: 'en-GB', ko: 'ko-KR' };
-const EXTRA = { 'zz.hitl.title': 'Konto {name} anlegen', 'zz.hitl.ask': 'Schon da – abhaken?', 'zz.label.a': 'Betrag', 'zz.note.warn': '⚠️ Achtung: {amount} am {day}', 'zz.enum.kind.a_b': 'Wert AB', 'zz.tpl.x': '{a} von {b}, {fehlt}' };
+const EXTRA = { 'zz.hitl.title': 'Konto {name} anlegen', 'zz.hitl.ask': 'Schon da – abhaken?', 'zz.label.a': 'Betrag', 'zz.note.warn': '⚠️ Achtung: {amount} am {day}', 'zz.enum.kind.a_b': 'Wert AB', 'zz.tpl.x': '{a} von {b}, {fehlt}', 'zz.label.p': 'Rate {amount} ab {day}', 'zz.note.leer': '{fehlt}' };
 const catalog = (lang: string): Record<string, string> => Object.assign({}, ...['core', 'finance', 'estate', 'career']
   .map((p) => JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', p, 'locales', `${lang}.json`), 'utf8'))), EXTRA);
 const catalogs = Object.fromEntries(Object.keys(LOCALES).map((l) => [l, catalog(l)]));
@@ -26,19 +26,19 @@ const bundle = (lang: string): TextBundle => ({ lang, locale: LOCALES[lang]!, t:
 const texts = (owner: string, member: string | null): HitlTexts => ({ owner: bundle(owner), member: member ? { ...bundle(member), name: 'Lena' } : null,
   languages: { de: 'Deutsch', en: 'English', ko: '한국어' }, today: '2026-12-02' });
 
-const shippedCards = (summary: CardSummary, t: HitlTexts): Record<CardName, RenderedCard> => {
-  const nodes: Record<string, unknown> = { Start: { summary }, 'Render texts': { r: t } };
+const shippedCards = (summary: CardSummary, t: HitlTexts, hint = false): Record<CardName, RenderedCard> => {
+  const nodes: Record<string, unknown> = { Start: { summary }, 'Render texts': { r: t }, 'Unchanged check': { r: { hint } } };
   return JSON.parse(JSON.stringify(script.runInThisContext()((name: string) => ({ first: () => ({ json: nodes[name] }) })).json));
 };
 const emoji = drawnEmoji();
-const compose = (summary: CardSummary, t: HitlTexts, tier: ApprovalTier): Record<CardName, RenderedCard | null> =>
-  composeCards(summary, t, { tier, maxImages: 4, emoji });
+const compose = (summary: CardSummary, t: HitlTexts, tier: ApprovalTier, unchangedHint = false): Record<CardName, RenderedCard | null> =>
+  composeCards(summary, t, { tier, maxImages: 4, emoji, unchangedHint });
 
-function same(summary: CardSummary, t: HitlTexts, what: string): Record<CardName, RenderedCard> {
-  const want = shippedCards(summary, t);
+function same(summary: CardSummary, t: HitlTexts, what: string, hint = false): Record<CardName, RenderedCard> {
+  const want = shippedCards(summary, t, hint);
   const seen = new Set<string>();
   for (const tier of ['owner_info', 'owner_approval', 'self', 'owner_only'] as const) {
-    for (const [name, card] of Object.entries(compose(summary, t, tier)) as [CardName, RenderedCard | null][]) {
+    for (const [name, card] of Object.entries(compose(summary, t, tier, hint)) as [CardName, RenderedCard | null][]) {
       if (!card) continue;
       seen.add(name);
       assert.deepEqual(JSON.parse(JSON.stringify(card)), want[name], `${what}: ${name} (${tier})`);
@@ -73,11 +73,14 @@ const everyKind: CardLine[] = [
   { label: 'zz.label.a', kind: 'list', value: ['a', { kind: 'date', value: '2026-02-01' }] },
   { label: 'zz.label.a', kind: 'list', value: [] },
   { label: 'neu', label_fallback: 'Neues Feld', kind: 'text', value: ['x', 'y'] },
+  { label: 'zz.label.p', label_params: { amount: { kind: 'money', value: 480, currency: 'EUR' }, day: { kind: 'date', value: '2027-02-01' } }, kind: 'text', value: 'neu', before: 'alt' },
+  { label: 'zz.label.p', label_params: { amount: 5, day: '{amount}' }, kind: 'heading', value: null },
   { label: 'zz.label.a', kind: 'heading', value: null },
   { label: 'zz.label.a', kind: 'text', value: '' },
   { label: 'zz.label.a', kind: 'heading', value: 'leer' },
   { kind: 'raw', value: 'fertige Zeile' },
   { kind: 'raw', value: { kind: 'tpl', value: 'zz.tpl.x', params: { a: 1, b: 2 } } },
+  { kind: 'note', value: 'zz.note.leer' },
   { kind: 'note', value: 'zz.note.warn', params: { amount: { kind: 'money', value: 9, currency: 'EUR' }, day: { kind: 'date', value: '2026-12-31' } } },
 ];
 const summary = (over: Partial<CardSummary> = {}): CardSummary => ({ title: 'zz.hitl.title', title_params: { name: 'Haus' }, card_kind: 'create', symbol: '🏦', lines: everyKind, ...over });
@@ -88,6 +91,17 @@ test('alle Zeilen-Arten, fünf Karten, drei Sprachen, alle Karten-Arten', () => 
       const want = same(summary({ card_kind }), texts(o, m), `${card_kind} ${o}/${m}`);
       assert.ok(want.owner.picture!.length >= 3, 'mit Bild-Kandidaten');
     }
+  }
+});
+
+test('gleiche Karte nach „Anpassen“: der Hinweis steht bei dem, der gefragt hat, vor den Notizen und in der Unterschrift, nie beim Mitentscheider und nie im Bild', () => {
+  const t = texts('de', 'en');
+  const [off, on] = [same(summary(), t, 'ohne Hinweis'), same(summary(), t, 'mit Hinweis', true)];
+  for (const [name, lang] of [['owner', 'de'], ['member', 'en'], ['member_co', 'en'], ['co', null], ['info', null]] as const) {
+    const note = lang ? catalogs[lang]!['core.hitl.note_unchanged']! : '';
+    assert.equal(on[name].caption, note ? `${note} ${off[name].caption}` : off[name].caption, name);
+    assert.equal(on[name].parts.join('\n').includes(`\n\n${note || catalogs.de!['core.hitl.note_unchanged']}\n\n`), note !== '', name);
+    assert.deepEqual(on[name].picture, off[name].picture, name);
   }
 });
 
@@ -122,7 +136,7 @@ test('250 gewürfelte Karten, auch mit kaputten Werten', () => {
     kind: pick(rnd(12) ? kinds.slice(0, 15) : kinds), value: pick(values), label: pick(['core.label.name', 'finance.label.designation', 'zz.label.a', 'ohne.eintrag']),
     ...(rnd(2) ? { currency: pick(['EUR', 'usd', 'JPY', '', 'nix', 'ZZZ']) } : {}), ...(rnd(3) ? {} : { digits: pick([-1, 0, 2, 9]) }), ...(rnd(4) ? {} : { sign: true }),
     ...(rnd(2) ? { enum: 'zz.enum.kind' } : {}), ...(rnd(4) ? {} : { before: pick(values) }), ...(rnd(5) ? {} : { is_default: true }), ...(rnd(6) ? {} : { object: true }),
-    ...(rnd(8) ? {} : { headline: true }), ...(rnd(6) ? {} : { label_fallback: 'Ersatz-Name' }), ...(rnd(3) ? {} : { params: { a: pick(values), b: pick(values), name: 'N' } }),
+    ...(rnd(8) ? {} : { headline: true }), ...(rnd(6) ? {} : { label_fallback: 'Ersatz-Name' }), ...(rnd(3) ? {} : { params: { a: pick(values), b: pick(values), name: 'N' } }), ...(rnd(4) ? {} : { label: 'zz.label.p', label_params: { amount: pick(values), day: pick(values) } }),
     ...(rnd(9) ? {} : { tone: 'alert' as const }), ...(rnd(6) ? {} : { fallback: 'Ersatz' }),
   });
   let pictures = 0;

@@ -104,13 +104,15 @@ export function makeParking(deps: ParkingDeps): Parking {
   async function compose(p: PendingWrite, chatId: string, name: CardName, maxImages: number): Promise<RenderedCard> {
     const texts = await db.as('core_ro').fn<HitlTexts>('core.fn_hitl_texts', { summary: p.summary as unknown as JsonObject, chat_id: chatId });
     emoji ??= drawnEmoji();
-    const card = composeCards(p.summary, texts, { tier: p.tier, maxImages, emoji })[name];
+    const card = composeCards(p.summary, texts, { tier: p.tier, maxImages, emoji, unchangedHint: p.unchanged_hint })[name];
     if (!card?.parts.some((s) => s.trim())) throw new KernError('card', 'card_no_text');
     return card;
   }
 
+  // summary bei jeder Karte: Nur darüber findet agent.fn_claim_hitl_unchanged später ihre Vorgängerin.
   const cardRow = (p: PendingWrite, stage: CardStage, card: RenderedCard, chatId: string, originChatId: string, resumeUrl: string | null): JsonObject => ({
     execution_id: p.gate_id, stage, approver_uid: chatId, card_chat_id: chatId, origin_chat_id: originChatId, ttl_minutes: CARD_MINUTES, resume_url: resumeUrl,
+    summary: p.summary as unknown as JsonObject,
     choices: card.choices, buttons: card.buttons as unknown as Json, card_parts: card.parts, caption: card.caption, lang: card.lang, picture: card.picture as unknown as Json });
 
   // true = als Bild draußen. Erst sind alle Bilder gemalt, dann geht das erste raus.

@@ -3,9 +3,9 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { firstStep } from './gate.ts';
 import { codeOf } from './log.ts';
-import { cancelledResult, ownerOnlyResult, repeatBlockedResult } from './tool_messages.ts';
+import { cancelledResult, ownerOnlyResult, repeatBlockedResult, unchangedResult } from './tool_messages.ts';
 import { KernError } from './types.ts';
-import type { ActionToolDef, AfterContext, ApprovalTier, CallContext, CardLine, CardSummary, CardValue, Db, Json, JsonObject, LoadedTool, Log, PackageName, PendingWrite, Registry, SendToolDef, ToolKey, ToolOutcome, ToolRefusal, WithCard, WriteCall, WriteToolDef } from './types.ts';
+import type { ActionToolDef, AfterContext, ApprovalTier, CallContext, CardLine, CardSummary, CardValue, Db, FnName, Json, JsonObject, LoadedTool, Log, PackageName, PendingWrite, Registry, SendToolDef, ToolKey, ToolOutcome, ToolRefusal, WithCard, WriteCall, WriteToolDef } from './types.ts';
 
 export interface ToolRunnerDeps { registry: Registry; db: Db; log: Log; alert(where: string, err: unknown, runId?: string): Promise<void>;
   // Zugangsdaten je Paket (secretsFor in secrets.ts).
@@ -197,6 +197,13 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
     } catch (err) { await report(name, err, ctx.runId); }
   }
 
+  async function isHandoff(def: AnyWrite | AnySend, name: string, input: JsonObject, runId: string): Promise<boolean> {
+    try { return def.cancel?.handoff?.(input) === true; } catch (err) {
+      await report(name, err, runId);
+      return false;
+    }
+  }
+
   async function prepare(tool: LoadedTool, def: AnyWrite | AnySend, input: JsonObject, ctx: CallContext, toolUseId: string): Promise<ToolOutcome> {
     const { tier } = tool;
     if (!tier) throw new KernError('definition', 'approval_tier_missing');
@@ -219,12 +226,21 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
   async function ask(o: { tool: LoadedTool; tier: ApprovalTier; def: AnyWrite | AnySend; input: JsonObject; params: JsonObject; card: CardSummary; ctx: CallContext; toolUseId: string }): Promise<ToolOutcome> {
     const { tool, tier, def, input, params, ctx, toolUseId } = o;
     const summary = withoutEmptyLines(o.card);
-    let blocked = false;
-    try { blocked = await db.as('host').fn<boolean>('agent.fn_get_hitl_repeat_blocked', { chat_id: ctx.chatId, summary: summary as unknown as JsonObject }) === true; }
-    catch (err) { log('db_error', { where: 'repeat_blocked', run_id: ctx.runId, code: codeOf(err) }); }
-    if (blocked) {
+    // Komfort: Scheitert eine der beiden Abfragen, kommt die Karte wie immer.
+    const compare = async <T>(where: string, fn: FnName): Promise<T | null> => {
+      try { return await db.as('host').fn<T>(fn, { chat_id: ctx.chatId, summary: summary as unknown as JsonObject }); } catch (err) {
+        log('db_error', { where, run_id: ctx.runId, code: codeOf(err) });
+        return null;
+      }
+    };
+    if (await compare<boolean>('repeat_blocked', 'agent.fn_get_hitl_repeat_blocked') === true) {
       await release(def, tool.key, input, params, 'repeat_blocked', ctx);
-      return { kind: 'result', value: repeatBlockedResult({ action: def.action }) };
+      return { kind: 'result', value: repeatBlockedResult({ action: def.action, handoff: await isHandoff(def, tool.key, input, ctx.runId), adjustAsks: def.cancel?.adjustAsks }) };
+    }
+    const same = await compare<{ unchanged: boolean; hint: boolean }>('claim_unchanged', 'agent.fn_claim_hitl_unchanged');
+    if (same?.unchanged === true) {
+      await release(def, tool.key, input, params, 'unchanged', ctx);
+      return { kind: 'result', value: unchangedResult({ action: def.action, input }) };
     }
     const step = firstStep(tier, ctx.sender);
     if (step.do !== 'card') {
@@ -232,7 +248,8 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
       return { kind: 'result', value: ownerOnlyResult({ action: def.action }) };
     }
     const { seq } = await db.as('host').fn<{ seq: number }>('agent.fn_run_step', { run_id: ctx.runId, kind: 'card', ref: toolUseId, name: tool.key });
-    return { kind: 'park', frames: [], request: { kind: 'write', tool: tool.key, tool_use_id: toolUseId, input, params, summary, tier, stage: step.stage, gate_id: `kern-${ctx.runId}-${seq}` } };
+    return { kind: 'park', frames: [], request: { kind: 'write', tool: tool.key, tool_use_id: toolUseId, input, params, summary, tier, stage: step.stage, gate_id: `kern-${ctx.runId}-${seq}`,
+      ...(same?.hint === true ? { unchanged_hint: true as const } : {}) } };
   }
 
   function pendingTool(key: ToolKey): { tool: LoadedTool; def: AnyWrite | AnySend } | null {
@@ -274,9 +291,7 @@ export function makeToolRunner(deps: ToolRunnerDeps): ToolRunner {
       // Das Werkzeug ist seit der Karte weggefallen (Update): Der Ausgang stimmt trotzdem.
       if (!def) return cancelledResult({ ...common, action: 'this action' });
       await release(def, p.tool, p.input, p.params, outcome, ctx);
-      let handoff = false;
-      try { handoff = def.cancel?.handoff?.(p.input) === true; } catch (err) { await report(p.tool, err, ctx.runId); }
-      return cancelledResult({ ...common, action: def.action, handoff, handoffMore: def.cancel?.handoffMore, adjustAsks: def.cancel?.adjustAsks });
+      return cancelledResult({ ...common, action: def.action, handoff: await isHandoff(def, p.tool, p.input, ctx.runId), handoffMore: def.cancel?.handoffMore, adjustAsks: def.cancel?.adjustAsks });
     },
   };
 }

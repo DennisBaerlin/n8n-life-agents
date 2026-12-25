@@ -4,11 +4,12 @@ import type { CardSummary, JsonObject } from './types.ts';
 
 const STOP = 'Nothing was saved. Do NOT call this tool again in this turn.';
 
-// Zusätze einzelner Werkzeuge: adjustAskMore hängt direkt an der Rückfrage nach „Anpassen“ (beginnt selbst mit einem Leerzeichen), extra =
-// weitere Rückgabe-Felder, bei jedem Ausgang.
+// Zusätze einzelner Werkzeuge: adjustAskMore hängt direkt an der Rückfrage nach „Anpassen“ und an unchangedResult (beginnt selbst mit einem
+// Leerzeichen), extra = weitere Rückgabe-Felder, bei jedem Ausgang.
 interface Extras { adjustAskMore?: string; extra?: JsonObject }
 
 const result = (message: string, outcome = '', proposal = '', extra?: JsonObject): JsonObject => ({ ok: false, cancelled: true, message, outcome, proposal, ...extra });
+const proposalOf = ({ chat_id: _chat, ...values }: JsonObject): string => JSON.stringify(values);
 
 function plain(a: string, outcome: string, summary: CardSummary): string {
   switch (outcome) {
@@ -67,12 +68,19 @@ export function cancelledResult(o: { action: string; outcome: string; summary: C
     const tail = o.handoff ? NOTE_TAIL_HANDOFF : isAdjust && !o.adjustAsks ? NOTE_TAIL_ADJUST : NOTE_TAIL;
     message += NOTE_LEAD + JSON.stringify(o.note) + tail;
   } else if (isAdjust) message += ADJUST_ASK + (o.adjustAskMore ?? '');
-  const { chat_id: _chat, ...values } = o.input;
-  return result(message, o.outcome, isAdjust ? JSON.stringify(values) : '', o.extra);
+  return result(message, o.outcome, isAdjust ? proposalOf(o.input) : '', o.extra);
 }
 
-export function repeatBlockedResult(o: { action: string } & Pick<Extras, 'extra'>): JsonObject {
-  return result(`The same confirmation card for ${o.action} was already not confirmed in this turn, no new card was sent. ${STOP} Answer the user now, based on the earlier result.`, '', '', o.extra);
+const REPEAT_ADJUST = ' If the earlier result says the user tapped the adjust button, their change did not get through: ask them in one short question to write it once more.';
+
+export function repeatBlockedResult(o: { action: string; handoff?: boolean; adjustAsks?: boolean } & Pick<Extras, 'extra'>): JsonObject {
+  return result(`The same confirmation card for ${o.action} was already not confirmed in this turn, no new card was sent. ${STOP} Answer the user now, based on the earlier result.${o.handoff || o.adjustAsks ? '' : REPEAT_ADJUST}`, '', '', o.extra);
+}
+
+// cancelled: false, denn einen Abbruch versuchen die Agenten nicht noch einmal.
+export function unchangedResult(o: { action: string; input: JsonObject } & Extras): JsonObject {
+  const message = `No new card was sent: this call for ${o.action} would save the same as the card where the user tapped the adjust button, so the change they asked for is missing. Nothing was saved. Read their last message again. If it names a change, call this tool again now with that change in the matching field and the other values as before. If they say the card was right after all, call this tool again with the same values, the card is then shown. If it names no change, or you cannot place it, ask one short question what should be different.${o.adjustAskMore ?? ''}`;
+  return { ...result(message, '', proposalOf(o.input), o.extra), cancelled: false };
 }
 
 export function ownerOnlyResult(o: { action: string } & Pick<Extras, 'extra'>): JsonObject {

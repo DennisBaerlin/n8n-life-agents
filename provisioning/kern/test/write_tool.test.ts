@@ -64,6 +64,10 @@ async function parked(r: ReturnType<typeof runner>, tool: LoadedTool, ctx: CallC
   return (o as { request: PendingWrite }).request;
 }
 
+// Die Datenbank antwortet auf genau eine Funktion wie vorgegeben.
+const answering = (fn: string, answer: (p: JsonObject) => Json): Db => ({ ...db, as: (role) => ({ ...db.as(role),
+  fn: (async (name: string, params: JsonObject) => (name === fn ? answer(params) : db.as(role).fn(name as never, params))) as Queryable['fn'] }) });
+
 test('Buchung ohne Datum: Das Datum aus dem Probelauf steht in den Schreib-Werten und auf der Karte; gespeichert wird genau das', async () => {
   const tool = load(book());
   const r = runner(tool);
@@ -138,15 +142,54 @@ test('dieselbe Karte kommt im selben Vorgang nicht noch einmal', async () => {
   const p = await parked(r, tool, ctx);
   await admin.fn('agent.fn_create_hitl_pending', { chat_id: String(OWNER), execution_id: p.gate_id, ttl_minutes: 16, own_card: true });
   await admin.fn('agent.fn_set_hitl_pending_declined', { execution_id: p.gate_id, summary: p.summary as unknown as JsonObject });
-  const o = await r.runTool(tool, { amount: '12.50' }, ctx, 'toolu_2') as { kind: string; value: JsonObject };
+  // Träfen beide Abfragen zu, gewinnt die Sperre: Sonst wäre der einmalige Freiversuch im selben Vorgang verbraucht.
+  let claims = 0;
+  const both = answering('agent.fn_claim_hitl_unchanged', () => { claims++; return { unchanged: true, hint: false }; });
+  const o = await runner(tool, both).runTool(tool, { amount: '12.50' }, ctx, 'toolu_2') as { kind: string; value: JsonObject };
   assert.equal(o.kind, 'result');
   assert.match(String(o.value.message), /^The same confirmation card for the booking was already not confirmed/);
   assert.deepEqual(released, ['repeat_blocked']);
+  assert.equal(claims, 0);
   assert.equal((await r.runTool(tool, { amount: '13' }, ctx, 'toolu_3')).kind, 'park', 'andere Werte, neue Karte');
   // Fällt die Sperre aus, kostet das höchstens eine zweite Karte.
-  const deaf: Db = { ...db, as: (role) => ({ ...db.as(role), fn: async (name, params) => { if (name === 'agent.fn_get_hitl_repeat_blocked') throw new KernError('db', 'db_57014'); return db.as(role).fn(name, params); } }) };
+  const deaf = answering('agent.fn_get_hitl_repeat_blocked', () => { throw new KernError('db', 'db_57014'); });
   assert.equal((await runner(tool, deaf).runTool(tool, { amount: '12.50' }, ctx, 'toolu_4')).kind, 'park');
+  // Der Satz zu „Anpassen“ fällt weg, wo das Modell danach nicht fragen darf oder die Domain eine zweite Karte aufhält.
+  for (const [cancel, asks] of [[undefined, true], [{ adjustAsks: true }, false], [{ handoff: () => true }, false], [{ handoff: () => false }, true]] as [Rules | undefined, boolean][]) {
+    const again = load(book({ cancel }));
+    const { value } = await runner(again).runTool(again, { amount: '12.50' }, ctx, 'toolu_5') as { value: JsonObject };
+    assert.equal(/their change did not get through/.test(String(value.message)), asks, JSON.stringify(Object.keys(cancel ?? {})));
+  }
   await admin.many('DELETE FROM agent.hitl_pending');
+});
+
+test('gleiche Karte nach „Anpassen“: einmal zurück ans Modell ohne Karte, sonst mit Hinweis; scheitert die Abfrage, kommt die Karte ohne', async () => {
+  const released: string[] = [];
+  const tool = load(book({ cancel: { release: (o) => { released.push(o.outcome); return null; } } }), 'owner_only');
+  const cases: [string, number, () => Json][] = [
+    ['unchanged', OWNER, () => ({ unchanged: true, hint: false })],
+    ['unchanged', PARTNER, () => ({ unchanged: true, hint: false })],   // vor der Stufe: Sonst hieße es, nur der Owner dürfe das
+    ['hint', OWNER, () => ({ unchanged: false, hint: true })],
+    ['card', OWNER, () => ({ unchanged: false, hint: false })],
+    ['card', OWNER, () => { throw new KernError('db', 'db_57014'); }],
+  ];
+  for (const [want, chat, answer] of cases) {
+    released.length = 0;
+    let asked: JsonObject | undefined;
+    const r = runner(tool, answering('agent.fn_claim_hitl_unchanged', (p) => { asked = p; return answer(); }));
+    const ctx = await context(chat);
+    const o = await r.runTool(tool, { amount: '12.50' }, ctx, 'toolu_1') as { kind: string; value: JsonObject; request: PendingWrite };
+    if (want === 'unchanged') {
+      assert.match(String(o.value.message), /^No new card was sent: this call for the booking would save the same/);
+      assert.deepEqual([o.value.ok, o.value.cancelled, o.value.outcome, o.value.proposal], [false, false, '', '{"amount":"12.50"}']);
+      assert.deepEqual([released, await steps(ctx.runId)], [['unchanged'], []], 'keine Karte, kein Schritt');
+      continue;
+    }
+    assert.equal(o.kind, 'park', want);
+    assert.equal(o.request.unchanged_hint, want === 'hint' ? true : undefined);
+    assert.deepEqual(asked, { chat_id: String(chat), summary: o.request.summary }, 'verglichen wird, was auch auf der Karte steht');
+    assert.deepEqual([released, alerts], [[], []]);
+  }
 });
 
 test('Ablehnung beim echten Schreiben wird festgehalten und gemeldet', async () => {

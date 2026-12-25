@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cancelledResult, ownerOnlyResult, repeatBlockedResult } from '../src/tool_messages.ts';
+import { cancelledResult, ownerOnlyResult, repeatBlockedResult, unchangedResult } from '../src/tool_messages.ts';
 import type { CardKind, CardSummary, JsonObject } from '../src/types.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
@@ -25,7 +25,7 @@ for (const pkg of ['core', 'finance', 'estate', 'career']) {
       const action = /The same confirmation card for (.+?) was already not confirmed/.exec(message)?.[1];
       if (!action) continue;
       tools.push({ file, action, handoff: message.includes('changed in the plan conversation'), more: message.includes('Nothing was saved for this entry.'),
-        adjustAsks: !message.includes('call this tool again now'),
+        adjustAsks: !message.includes('If it says what to change, do not ask: call this tool again now'),
         askMore: /reply that nothing was saved\.([^']*)'/.exec(message)![1]!, extra: fields.map((f) => f.name).filter((n) => !FIELDS.includes(n)),
         run(gate, start) {
           const $ = (name: string) => { const json = name === 'Start' ? start : name === 'Prepare statement' ? STATEMENT : gate; return { item: { json }, first: () => ({ json }) }; };
@@ -78,8 +78,14 @@ test('jeder Ausgang gleicht jedem gebauten Werkzeug', () => {
         }
       }
     }
-    const blocked = t.run({ approved: false, repeat_blocked: true }, {});
-    assert.deepEqual(repeatBlockedResult({ action: t.action, ...more(blocked) }), blocked, t.file);
+    for (const entry of t.handoff ? ['', '7'] : ['']) {
+      const input: JsonObject = { name: 'Streaming', handoff_task_id: entry, chat_id: '900501' };
+      const blocked = t.run({ approved: false, repeat_blocked: true }, input);
+      assert.deepEqual(repeatBlockedResult({ action: t.action, handoff: always || entry !== '', adjustAsks: t.adjustAsks, ...more(blocked) }), blocked, `${t.file} Eintrag ${entry}`);
+      const unchanged = t.run({ approved: false, unchanged: true }, input);
+      assert.deepEqual(unchangedResult({ action: t.action, input, ...(t.askMore ? { adjustAskMore: t.askMore } : {}), ...more(unchanged) }), unchanged, `${t.file} Eintrag ${entry}`);
+      assert.equal(unchanged.cancelled, false, 'sonst behandeln die Agenten es als Abbruch ohne neuen Versuch');
+    }
     const ownerOnly = t.run({ approved: false, reason: 'owner_only' }, {});
     assert.deepEqual(ownerOnlyResult({ action: t.action, ...more(ownerOnly) }), ownerOnly, t.file);
     // outcome weicht ab: Der gebaute Ablauf lässt es hier leer.

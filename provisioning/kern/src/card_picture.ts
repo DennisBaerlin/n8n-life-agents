@@ -23,7 +23,7 @@ export function objectPicture(summary: CardSummary, r: Renderer, opts: PictureOp
   const lines = (Array.isArray(summary.lines) ? summary.lines : []).filter(Boolean);
   if (lines.some((l) => l.kind === 'body' && !r.isEmpty(l.value))) return { text: 'body' };
   const upper = (s: string): string => { try { return s.toLocaleUpperCase(r.locale); } catch { return s.toUpperCase(); } };
-  const label = (l: CardLine): string => (r.has(l.label) ? r.text(l.label!) : String(l.label_fallback || l.label || ''));
+  const label = (l: CardLine): string => (l.label || l.label_fallback ? r.label(l) : '');
   const value = (l: CardLine): string => r.val(l) + (l.is_default ? ` ${r.text('core.fmt.default_suffix')}` : '');
 
   // Unter einer Überschrift zählt kein Name: Sammel-Karten haben je Block einen, keiner steht für die ganze Karte.

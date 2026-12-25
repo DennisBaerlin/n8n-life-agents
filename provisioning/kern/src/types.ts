@@ -106,6 +106,8 @@ export type CardOutcome = 'approved' | 'adjust' | 'declined' | 'expired';
 export type CardValue = Json | undefined;
 export interface CardLine {
   label?: string;
+  // Platzhalter im Etikett, typisiert wie params; auch bei heading.
+  label_params?: { [name: string]: CardValue };
   kind: 'text' | 'money' | 'date' | 'month' | 'number' | 'enum' | 'bool' | 'language' | 'key' | 'tpl' | 'removed' | 'list' | 'heading' | 'note' | 'raw' | 'body';
   value: CardValue;
   currency?: string;
@@ -114,6 +116,7 @@ export interface CardLine {
   sign?: boolean;
   style?: 'long';
   params?: { [name: string]: CardValue };
+  // Alter Wert, typisiert: im Text in Klammern hinter dem neuen, im Bild als graue Zeile.
   before?: CardValue;
   is_default?: boolean;
   label_fallback?: string;
@@ -133,6 +136,11 @@ export interface CardSummary {
   keep_key?: string;
   // Nur wenn das Modell einen Text je Aufruf neu formuliert (docs/reference/core.md *Wiederhol-Sperre*).
   repeat_key?: string;
+  // Lage aus der Vorschau: Käme sie nach „Anpassen“ noch einmal, geht es einmal ohne Karte zurück ans Modell (agent.fn_claim_hitl_unchanged).
+  // Nur, wo das Modell die Änderung selbst mitgeben kann.
+  adjust_key?: string;
+  // Fingerabdruck von Inhalt, den die Karte nicht zeigt: Ohne ihn gälte sie nach einer Änderung als dieselbe.
+  content_key?: string;
   lines: CardLine[];
 }
 
@@ -266,7 +274,7 @@ export interface CancelRules<F extends Fields = Fields, P extends JsonObject = J
   // Nach „Anpassen“ mit Notiz erst fragen, weil die Domain eine zweite Karte im selben Lauf aufhält.
   adjustAsks?: boolean;
   // Aufräumen nach jeder nicht bestätigten Karte (z. B. Plan-Aufgabe freigeben). Kein Schritt im Protokoll, ein Fehler ändert das
-  // Ergebnis nicht. outcome wie in cancelledResult.
+  // Ergebnis nicht. outcome wie in cancelledResult, dazu repeat_blocked, unchanged und owner_only.
   release?(o: { input: InputOf<F>; params: P; chatId: string; outcome: string }): { call: WriteCall; params: JsonObject } | null;
 }
 
@@ -494,6 +502,8 @@ export interface PendingWrite {
   tier: ApprovalTier;
   stage: CardStage;
   gate_id: string;
+  // Dieselbe Karte wie vor dem Anpassen: Wer gefragt hat, sieht core.hitl.note_unchanged. Gespeichert, weil park.ts die Karte erst später baut.
+  unchanged_hint?: true;
 }
 // Darüber liegende Ebenen warten auf ihren Unter-Agenten.
 export interface PendingAgent { kind: 'agent'; tool_use_id: string; agent: string }

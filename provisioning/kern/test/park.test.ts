@@ -45,8 +45,9 @@ const bookTool = defineWriteTool({
 });
 const count = async (): Promise<number> => Number((await admin.one<{ n: string }>('SELECT count(*) AS n FROM finance.transactions'))!.n);
 
+class NoCard extends Error { value: JsonObject; constructor(value: JsonObject) { super(`keine Karte: ${JSON.stringify(value)}`); this.value = value; } }
 interface Setup { parking: Parking; rows: LogRow[]; alerts: string[]; continued: { frames: RunFrame[]; sender: Sender; deliver: string; value: Json; isError?: boolean; unlinkAlerted?: true }[]; deps: ParkingDeps; tap(chat: number, data: string): Promise<void>;
-  start(chat: number | string, tier: ApprovalTier): Promise<{ frames: RunFrame[]; sender: Sender }>; tg: TelegramOut }
+  start(chat: number | string, tier: ApprovalTier, amount?: string): Promise<{ frames: RunFrame[]; sender: Sender }>; tg: TelegramOut }
 function setup(over: { db?: Db; tg?(real: TelegramOut): Partial<TelegramOut>; http?: HttpClient; tool?: ToolDef } = {}): Setup {
   const { log, rows } = collectLog();
   const alerts: string[] = [];
@@ -75,11 +76,11 @@ function setup(over: { db?: Db; tg?(real: TelegramOut): Partial<TelegramOut>; ht
       await woken;
     },
     // Zwei Ebenen: Verteiler und Fach-Agent, wie es im Betrieb die Regel ist.
-    async start(chat, tier) {
+    async start(chat, tier, amount = '12.50') {
       const root = await admin.fn<{ run_id: string; sender: Sender }>('agent.fn_run_start', { kind: 'agent', name: 'demo_router', chat_id: String(chat), task: 'Bitte buchen', deliver: 'telegram' });
       const leaf = await admin.fn<{ run_id: string }>('agent.fn_run_start', { kind: 'agent', name: 'demo_agent', chat_id: String(chat), task: 'Buche 12,50', parent_run_id: root.run_id });
-      const o = await runner.runTool(tools[tier]!, { amount: '12.50' }, context({ run_id: leaf.run_id, agent: 'demo_agent', depth: 1, task: 'Buche 12,50' }, root.sender), 'toolu_leaf');
-      assert.equal(o.kind, 'park');
+      const o = await runner.runTool(tools[tier]!, { amount }, context({ run_id: leaf.run_id, agent: 'demo_agent', depth: 1, task: 'Buche 12,50' }, root.sender), 'toolu_leaf');
+      if (o.kind !== 'park') throw new NoCard(o.value as JsonObject);
       const frame = (run_id: string, agent: string, depth: number, task: string, pending: RunFrame['pending']): RunFrame => ({ run_id, agent, depth, task, pending, notes: [],
         snapshot: { system: 's', model: 'm', iterations: 1, maxIterations: 5, household: false }, history: [{ role: 'user', content: task }] });
       return { sender: root.sender, frames: [frame(root.run_id, 'demo_router', 0, 'Bitte buchen', { kind: 'agent', tool_use_id: 'toolu_root', agent: 'demo_agent' }),
@@ -90,8 +91,8 @@ const card = (chat: number) => { const c = lastCard(calls(), chat); assert.ok(c,
 const states = async (): Promise<string[]> => (await admin.many<{ state: string }>('SELECT state FROM agent.runs ORDER BY depth')).map((r) => r.state);
 const locked = async (chat: number): Promise<Json> => (await admin.one<{ s: Json }>('SELECT agent.fn_get_hitl_pending_state($1::bigint) AS s', [String(chat)]))!.s;
 const message = (s: Setup): string => String((s.continued.at(-1)!.value as JsonObject).message);
-async function park(s: Setup, chat: number | string, tier: ApprovalTier) {
-  const st = await s.start(chat, tier);
+async function park(s: Setup, chat: number | string, tier: ApprovalTier, amount?: string) {
+  const st = await s.start(chat, tier, amount);
   const o = await s.parking.parkAndSend(st.frames, st.sender);
   assert.ok(o.parked, JSON.stringify(o));
   return { ...st, token: o.token };
@@ -743,4 +744,46 @@ test('Senden scheitert nach dem Ja oder bricht ab: ein Alarm, der nächste Diens
   assert.equal(await next.parking.sweep(), 0);
   await next.parking.wake({ token: q.token });
   assert.deepEqual([await states(), next.continued.length, tries], [['failed', 'failed'], 0, 2]);
+});
+
+// Jeder Schritt läuft in einem neuen Dienst: Was die nächste Karte wissen muss, steht in der Datenbank.
+test('Anpassen, dann dieselbe Karte: mit Hinweis, mit adjust_key vorher einmal zurück ans Modell; geändert, bestätigt oder ohne Abfrage kommt sie ohne', async () => {
+  const keyed = defineWriteTool({ ...bookTool, card: (p, preview) => ({ ...bookTool.card(p, preview, undefined), adjust_key: `lage-${String(p.amount)}` }) });
+  const broken: Db = { ...db, as: (r) => { const q = db.as(r); return { ...q, fn: async (name, params) => { if (name === 'agent.fn_claim_hitl_unchanged') throw new KernError('db', 'db_57014'); return q.fn(name, params); } }; } };
+  const note = text('core.hitl.note_unchanged');
+  type Step = [amount: string, want: 'card' | 'hint' | 'unchanged', choice?: 'e' | 'a', db?: Db];
+  const paths: [ToolDef, Step[]][] = [
+    [bookTool, [['12.50', 'card', 'e'], ['12.50', 'hint', 'a'], ['12.50', 'card', 'e'], ['20', 'card', 'a']]],
+    [keyed, [['12.50', 'card', 'e'], ['12.50', 'unchanged'], ['12.50', 'hint', 'e'], ['20', 'card', 'a']]],
+    [bookTool, [['12.50', 'card', 'e'], ['12.50', 'card', 'a', broken]]],
+  ];
+  for (const [chat, tier] of [[OWNER, 'owner_info'], [PARTNER, 'owner_info'], [PARTNER, 'owner_approval']] as const) {
+    for (const [i, [tool, steps]] of paths.entries()) {
+      await reset();
+      for (const [j, [amount, want, choice, useDb]] of steps.entries()) {
+        const what = `${chat} ${tier}, Weg ${i + 1}, Schritt ${j + 1}`;
+        await admin.many('DELETE FROM agent.hitl_pending');   // wie eine neue Nachricht
+        const [n, sentBefore] = [await count(), calls('sendMessage').length];
+        const s = setup({ tool, ...(useDb ? { db: useDb } : {}) });
+        if (want === 'unchanged') {
+          await assert.rejects(park(s, chat, tier, amount), (err) => err instanceof NoCard && err.value.cancelled === false && err.value.proposal === `{"amount":"${amount}"}`, what);
+          assert.equal(calls('sendMessage').length, sentBefore, what);
+          continue;
+        }
+        const p = await park(s, chat, tier, amount);
+        const asked = await admin.one<{ caption: string }>('SELECT caption FROM agent.hitl_cards WHERE token = $1', [p.token]);
+        assert.deepEqual([card(chat).text.includes(note), asked!.caption.startsWith(`${note} `)], [want === 'hint', want === 'hint'], what);
+        await s.tap(chat, `hitl:${p.token}:${choice}`);
+        if (choice === 'a' && tier === 'owner_approval') {
+          assert.equal(card(OWNER).text.includes(note), false, `${what}: der Mitentscheider hat nichts angepasst`);
+          await s.tap(OWNER, `hitl:${card(OWNER).token}:a`);
+        }
+        assert.equal(await count(), n + (choice === 'a' ? 1 : 0), what);
+        assert.deepEqual(s.alerts, [], what);
+      }
+      const cards = await admin.many<{ stage: string; keys: number }>('SELECT stage, cardinality(summary_keys) AS keys FROM agent.hitl_cards');
+      assert.ok(cards.every((c) => c.keys === (tool === keyed ? 2 : 1)), `jede Karte ist wiederzufinden: ${JSON.stringify(cards)}`);
+      if (chat === PARTNER) assert.ok(cards.some((c) => c.stage === (tier === 'owner_info' ? 'info' : 'co')), 'auch die zweite Karte');
+    }
+  }
 });

@@ -20,7 +20,7 @@ Der Kern des Alltags-Modus ist ein Register, das der Partner im Ernstfall an ein
 - **Fundstellen** — Safe, Bankschließfach, Ordner, digitaler Ablageort (ein Hinweis, nie ein Code).
 - **Sonderfälle** — Fahrzeug, Firmenanteil, Waffe, Haustier: kurze Vermerke, die im Ernstfall eigene Fristen und Schritte auslösen.
 
-Fehlt etwas Wichtiges, weist der Berater von sich aus darauf hin (nur bei Erwachsenen, nie für Kinder) — sobald du mit dem Bereich angefangen hast; vorher lädt dich der Bot nur zum Einrichten ein. Einmal im Jahr erinnert er dich, das Register auf Aktualität durchzusehen. Sind Versicherungen, Konten oder Kredite betroffen, liegen deren Stammdaten beim [Buchhalter](buchhalter.html) — der Berater liest sie nur mit und verwaltet ausschließlich die Nachlass-Seite (Vorgehen, Zugang, Wunsch). Ist das Finanzpaket gar nicht eingerichtet, sagt er das offen, statt dir Zahlen zu diktieren.
+Fehlt etwas Wichtiges, weist der Berater von sich aus darauf hin (nur bei Erwachsenen, nie für Kinder) — sobald du mit dem Bereich angefangen hast; vorher lädt dich der Bot nur zum Einrichten ein. Einmal im Jahr erinnert er dich, das Register auf Aktualität durchzusehen; das beginnt, nachdem du einen Eintrag zum ersten Mal bestätigt hast. Sind Versicherungen, Konten oder Kredite betroffen, liegen deren Stammdaten beim [Buchhalter](buchhalter.html) — der Berater liest sie nur mit und verwaltet ausschließlich die Nachlass-Seite (Vorgehen, Zugang, Wunsch). Ist das Finanzpaket gar nicht eingerichtet, sagt er das offen, statt dir Zahlen zu diktieren.
 
 ## Niemals Passwörter — nur Fundorte
 

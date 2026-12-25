@@ -124,12 +124,12 @@ BEGIN
                 RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'rate could not be resumed';
             END IF;
             v_rp := (v_resume->>'recurring_payment_id')::int;
-            IF v_eff_from < v_today AND (v_resume ? 'from' OR EXISTS (
+            IF v_eff_from < v_today AND (v_new_dom IS NOT NULL OR v_resume ? 'from' OR EXISTS (
                    SELECT 1 FROM finance.recurring_payment_skips s WHERE s.paused AND s.due_date >= v_eff_from
                       AND s.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp)))) THEN
                 v_eff_from := GREATEST(v_today, finance.fn_recurring_last_done(v_rp) + 1);
                 v_res := jsonb_build_object('ok', false, 'code', 'during_pause', 'earliest_from', v_eff_from,
-                    'reason', 'This loan is ' || v_loan.status || ' and the rates of the pause are skipped, so nothing can apply from '
+                    'reason', 'This loan is ' || v_loan.status || ' and runs again only from today, so nothing can apply from '
                            || (p->>'effective_from') || '. Nothing was changed. The earliest day is ' || v_eff_from || ' - tell the user, then call again '
                            || 'without effective_from' || CASE WHEN v_annuity IS NOT NULL AND v_new_dom IS NULL THEN ' or with a later day they name.' ELSE '.' END);
                 RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'effective date during the pause';

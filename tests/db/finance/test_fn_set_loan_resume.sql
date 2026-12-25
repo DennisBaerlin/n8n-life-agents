@@ -162,6 +162,9 @@ BEGIN
         UPDATE finance.recurring_payments SET paused_since = GREATEST(pg_temp.m(0) + 1, LEAST(t, pg_temp.m(0) + 9)) WHERE id IN (SELECT pg_temp.chain(i));
         INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date)
             SELECT l.recurring_payment_id, pg_temp.m(k) FROM finance.loans l, generate_series(-2, 0) k WHERE l.id = i;
+        v_snap := pg_temp.snap(i);   -- ein Tag vor heute wird genannt, nicht still uebergangen, auch wenn in der Pause keine Rate lag
+        r := pg_temp.go(i, '{"schedule_day_of_month":28}' || c || jsonb_build_object('effective_from', t - 1));
+        IF r->>'code' IS DISTINCT FROM 'during_pause' OR pg_temp.snap(i) IS DISTINCT FROM v_snap THEN RAISE EXCEPTION 'FAIL R9 Tag vor heute, %: %', c, r; END IF;
         r := pg_temp.go(i, '{"schedule_day_of_month":28}' || c);
         IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>'next_due')::date IS DISTINCT FROM pg_temp.m(1) + 27 OR r ? 'later_planned' OR r ? 'previous_planned'
            OR EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE(r->'card_lines', '[]')) l WHERE l->>'value' LIKE '%planned%')

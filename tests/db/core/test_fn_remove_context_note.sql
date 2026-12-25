@@ -70,6 +70,22 @@ BEGIN
   IF (r->>'ok')::boolean IS DISTINCT FROM false THEN RAISE EXCEPTION 'FAIL 4 [Nicht-existent nicht abgewiesen]: %', r; END IF;
   RAISE NOTICE 'PASS 4 [nicht existierender Kandidat -> ok:false]';
 
+  -- ===== 5. nur die eigene Zeile: laengere Notizen mit demselben Anfang, eine zweite gleiche und eigene Zeilen bleiben =====
+  UPDATE agent.core_contexts SET content = E'# Plan\n- mag Tee\n\n## Gelernt\n'
+    || E'- mag Tee mit Milch (gelernt am 2024-03-03 aus Chat)\n- Mag  Tee (gelernt am 2024-03-02 aus Chat)\n'
+    || E'- mag Tee (gelernt am 2024-03-02 aus Chat)\n- mag Tee (gelernt am 2024-03-01 aus Chat)\n- Erika mag Tee (gelernt am 2024-02-01 aus Chat)'
+   WHERE name = 'financial_planning';
+  INSERT INTO agent.guide_learn_candidates (agent_name, source_id, target_kind, context_name, proposed_value, kind, slot_key, status, approved_at, expires_at)
+  VALUES ('finance_advisor', 53, 'note', 'financial_planning', 'mag  Tee', 'new', 'financial_planning|s4', 'approved', now(), now() + interval '7 days')
+  RETURNING id INTO v_id;
+  r := core.fn_remove_context_note(jsonb_build_object('candidate_id', v_id, 'chat_id', '111'));
+  SELECT content INTO v_cont FROM agent.core_contexts WHERE name='financial_planning';
+  IF NOT (r->>'removed')::boolean OR v_cont IS DISTINCT FROM E'# Plan\n- mag Tee\n\n## Gelernt\n'
+    || E'- mag Tee mit Milch (gelernt am 2024-03-03 aus Chat)\n- Mag  Tee (gelernt am 2024-03-02 aus Chat)\n'
+    || E'- mag Tee (gelernt am 2024-03-01 aus Chat)\n- Erika mag Tee (gelernt am 2024-02-01 aus Chat)' THEN
+    RAISE EXCEPTION 'FAIL 5 [nur die eigene Zeile]: % / %', r, v_cont; END IF;
+  RAISE NOTICE 'PASS 5 [genau eine Zeile, die neueste]';
+
   RAISE NOTICE 'PASS fn_remove_context_note [all tests passed]';
 END $$;
 

@@ -302,4 +302,32 @@ BEGIN
   RAISE NOTICE 'PASS set [Anker-Tag: Rhythmus-Wechsel setzt ihn neu, Termine nie]';
 END $$;
 
+-- Neues Datum oder neue Vorwarnzeit zieht den naechsten Pruef-Zeitpunkt vor: sonst meldet ein langer Rhythmus zu spaet.
+DO $$
+DECLARE
+  c RECORD; v JSONB; v_id INT; v_next TIMESTAMPTZ; v_want TIMESTAMPTZ; v_fail TEXT[] := '{}'; t DATE := core.fn_today();
+BEGIN
+  -- vorher: Frist in 200 Tagen, Vorwarnung 0, Rhythmus 30 Tage, naechste Pruefung in 25 Tagen; erwartet: Tage ab heute ('now' = sofort)
+  FOR c IN SELECT * FROM (VALUES
+      ('Frist vor der naechsten Pruefung',          jsonb_build_object('due_date', t + 10),                          '10'),
+      ('Frist vorher, Vorwarnung beginnt spaeter',  jsonb_build_object('due_date', t + 10, 'warn_days_before', 3),   '7'),
+      ('Vorwarnung laeuft schon',                   jsonb_build_object('due_date', t + 10, 'warn_days_before', 14),  'now'),
+      ('Vorwarnung beginnt heute',                  jsonb_build_object('due_date', t + 10, 'warn_days_before', 10),  'now'),
+      ('nur Vorwarnung, Beginn vor der Pruefung',   jsonb_build_object('warn_days_before', 180),                     '20'),
+      ('nur Vorwarnung, Beginn danach',             jsonb_build_object('warn_days_before', 5),                       '25'),
+      ('Frist nach der naechsten Pruefung',         jsonb_build_object('due_date', t + 90),                          '25'),
+      ('dasselbe Datum noch einmal',                jsonb_build_object('due_date', t + 200),                         '25'),
+      ('anderes Feld',                              jsonb_build_object('action_note', 'x'),                          '25')
+    ) AS x(name, args, want) LOOP
+    DELETE FROM agent.monitor_triggers WHERE label = 'Frist vorziehen';
+    INSERT INTO agent.monitor_triggers (domain, label, trigger_type, due_date, check_interval, next_check_at)
+    VALUES ('__test__', 'Frist vorziehen', 'date', t + 200, interval '30 days', (t + 25)::timestamptz) RETURNING id INTO v_id;
+    v := agent.fn_set_monitor_trigger(jsonb_build_object('domain', '__test__', 'label', 'Frist vorziehen') || c.args);
+    SELECT next_check_at INTO v_next FROM agent.monitor_triggers WHERE id = v_id;
+    v_want := CASE WHEN c.want = 'now' THEN now() ELSE (t + c.want::int)::timestamptz END;
+    IF NOT (v->>'ok')::boolean OR v_next IS DISTINCT FROM v_want THEN v_fail := v_fail || format('%s: %s statt %s (%s)', c.name, v_next, v_want, v); END IF;
+  END LOOP;
+  IF cardinality(v_fail) > 0 THEN RAISE EXCEPTION 'FAIL set [Pruefung vorziehen]: %', array_to_string(v_fail, ' ||| '); END IF;
+  RAISE NOTICE 'PASS set [neue Frist/Vorwarnung zieht die Pruefung vor]';
+END $$;
 ROLLBACK;

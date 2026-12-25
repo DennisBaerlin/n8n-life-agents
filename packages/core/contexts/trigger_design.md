@@ -37,7 +37,7 @@ Keep it short and unambiguous; one metric per trigger (never two values in one p
 
 ## 5. Cadence proportional to volatility
 
-Daily for market prices and crash watches; weekly for slow rates (Basiszins); monthly for reports; a 2027 deadline needs weekly at most. Web triggers: minimum 12 hours. The heartbeat cron is hourly — finer than that is not supported.
+Daily for market prices and crash watches; weekly for slow rates (Basiszins); monthly for reports; a 2027 deadline needs weekly at most. Web triggers: minimum 12 hours. The heartbeat cron is hourly — finer than that is not supported. A recurring reminder or an advance warning is sent at most once a day, whatever the cadence: if the user wants several a day, say so and offer one daily reminder.
 
 ## 6. Playback, then gate (probe included)
 

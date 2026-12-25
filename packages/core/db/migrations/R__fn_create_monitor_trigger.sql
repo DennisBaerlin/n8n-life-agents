@@ -274,6 +274,11 @@ BEGIN
         END IF;
     END IF;
 
+    -- Erinnerungen und Vorwarnungen belegen einen Platz je Tag (core.fn_proactive_has_room): ein kuerzerer Rhythmus meldet nicht oefter
+    IF v_interval < make_interval(days => 1) AND (v_type = 'recurring_info' OR (v_type = 'date' AND v_warn > 0)) THEN
+        v_lines := v_lines || jsonb_build_array(jsonb_build_object('label', 'core.label.note', 'kind', 'key', 'value', 'core.note.reminder_daily_max'));
+    END IF;
+
     -- INSERT (unique_violation = Dubletten-Gesetz; check_violation = Backstop)
     BEGIN
         INSERT INTO agent.monitor_triggers

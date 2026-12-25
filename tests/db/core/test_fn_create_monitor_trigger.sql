@@ -438,4 +438,25 @@ BEGIN
   RAISE NOTICE 'PASS create [Anker-Tag: gewuenschter Tag, nur reine Monats-Rhythmen, nicht bei Terminen]';
 END $$;
 
+-- Karte: eine Erinnerung oefter als taeglich kommt trotzdem hoechstens einmal am Tag; das sagt die Karte.
+DO $$
+DECLARE
+  c RECORD; v JSONB; v_fail TEXT[] := '{}';
+BEGIN
+  FOR c IN SELECT * FROM (VALUES
+      ('alle 6 Stunden',         '{"trigger_type":"recurring_info","check_interval":"6 hours"}'::jsonb, true),
+      ('taeglich',               '{"trigger_type":"recurring_info","check_interval":"1 day"}',          false),
+      ('24 Stunden',             '{"trigger_type":"recurring_info","check_interval":"24 hours"}',       false),
+      ('Termin mit Vorwarnung',  '{"trigger_type":"date","check_interval":"6 hours","due_date":"+30 days","warn_days_before":3}', true),
+      ('Termin ohne Vorwarnung', '{"trigger_type":"date","check_interval":"6 hours","due_date":"+30 days"}', false),
+      ('Schwelle',               '{"trigger_type":"threshold","check_interval":"6 hours","acquisition_method":"sql","acquisition_sql":"SELECT 1","comparator":"gte","threshold_value":5}', false)
+    ) AS x(name, args, hint) LOOP
+    v := agent.fn_create_monitor_trigger(jsonb_build_object('domain', '__test__', 'label', 'Takt ' || c.name) || c.args);
+    IF NOT COALESCE((v->>'ok')::boolean, false)
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(v->'card_lines') l WHERE l->>'value' = 'core.note.reminder_daily_max') IS DISTINCT FROM c.hint THEN
+      v_fail := v_fail || format('%s: %s', c.name, v); END IF;
+  END LOOP;
+  IF cardinality(v_fail) > 0 THEN RAISE EXCEPTION 'FAIL create [Hinweis hoechstens taeglich]: %', array_to_string(v_fail, ' ||| '); END IF;
+  RAISE NOTICE 'PASS create [Hinweis hoechstens taeglich]';
+END $$;
 ROLLBACK;

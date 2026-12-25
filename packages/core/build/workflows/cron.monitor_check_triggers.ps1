@@ -151,13 +151,14 @@ return [{ json: { message: L.join('\n') } }];
         ([ordered]@{
             trigger_ids = "JSON.parse(`$('Evaluate (atomic)').first().json.fired || '[]').map(f => f.id)"
             problem_ids = "JSON.parse(`$('Evaluate (atomic)').first().json.problems || '[]').map(f => f.id)"
+            info_ids    = "JSON.parse(`$('Evaluate (atomic)').first().json.info || '[]').map(f => f.id)"
         })
     $sendFailed = Build-Err 'Send failed' @(1520, 180) `
         "={{ 'Monitor alert could not be delivered; fired triggers were re-armed.' + (((`$json.r.gave_up || []).length) ? ' Gave up (date too old): ' + `$json.r.gave_up.map(g => g.label).join(', ') : '') }}"
 
     $stickySend = Build-Sticky 'Doc Sendefehler' @(1040, -420) `
         'Sendefehler: Meldung geht nicht verloren' `
-        'Scheitert Send alerts, stellt Reset unsent (agent.fn_monitor_reset_unsent) alle in diesem Lauf ausgelösten Wächter wieder scharf und merkt Problem-Zeilen vor. Termine prüfen sofort wieder, Werte zum nächsten Prüftermin. Ein Termin länger als monitor.unsent_retry_days nach Fälligkeit bleibt ausgelöst (gave_up). Danach endet der Lauf als Fehler (Send failed), damit der Owner-Alarm wie gewohnt kommt. Die Meldung kommt mindestens einmal: Meldet Telegram einen Fehler trotz Zustellung, kann sie doppelt kommen. Außerhalb des Erinnerungs-Fensters geht sie ohne Ton raus (nur Wert-Wächter senden dann).' 320 300
+        'Scheitert Send alerts, stellt Reset unsent (agent.fn_monitor_reset_unsent) alle in diesem Lauf ausgelösten Wächter wieder scharf und merkt Problem-Zeilen vor. Termine prüfen sofort wieder, Werte zum nächsten Prüftermin, Infos und Vorwarnungen kommen am nächsten Tag (ihr Rhythmus bleibt). Ein Termin länger als monitor.unsent_retry_days nach Fälligkeit bleibt ausgelöst (gave_up). Danach endet der Lauf als Fehler (Send failed), damit der Owner-Alarm wie gewohnt kommt. Die Meldung kommt mindestens einmal: Meldet Telegram einen Fehler trotz Zustellung, kann sie doppelt kommen. Außerhalb des Erinnerungs-Fensters geht sie ohne Ton raus (nur Wert-Wächter senden dann).' 320 300
 
     $stickyOverview = Build-Sticky 'Überblick' @(-1140, -420) `
         'Heartbeat des generischen Trigger-Monitorings (deterministisch)' `

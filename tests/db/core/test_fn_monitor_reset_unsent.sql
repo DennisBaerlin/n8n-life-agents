@@ -1,5 +1,6 @@
 -- tests/db/core/test_fn_monitor_reset_unsent.sql
 -- agent.fn_monitor_reset_unsent: Sendefehler im Heartbeat-Cron stellt die ausgeloesten Waechter wieder scharf.
+-- Eine nicht zugestellte Info oder Vorwarnung wird wieder faellig, ihr Wochentag/Rhythmus bleibt.
 -- Termine pruefen sofort wieder, Werte zum naechsten Prueftermin; Ratchet und last_value bleiben; ein Termin ueber
 -- monitor.unsent_retry_days hinaus bleibt fired und steht in gave_up.
 BEGIN;
@@ -81,5 +82,35 @@ BEGIN
   UPDATE core.config SET value = '5' WHERE category = 'monitor' AND key = 'unsent_retry_days';
   v := agent.fn_monitor_reset_unsent(jsonb_build_object('trigger_ids', jsonb_build_array(v_old)));
   IF jsonb_array_length(v->'reset') <> 1 THEN RAISE EXCEPTION 'FAIL: Config nicht beachtet %', v; END IF;
+END $$;
+
+-- Info/Vorwarnung: Slot zurueck, danach derselbe Rhythmus; ein zweiter Aufruf geht nicht noch einen Schritt zurueck
+DO $$
+DECLARE
+  c RECORD; v JSONB; v_id INT; v_next TIMESTAMPTZ; v_fail TEXT[] := '{}'; v_now TIMESTAMPTZ := now();
+BEGIN
+  FOR c IN SELECT * FROM (VALUES
+      ('taeglich',             'recurring_info', '1 day',    v_now - interval '1 hour',  NULL::int, 'armed',    true),
+      ('woechentlich',         'recurring_info', '7 days',   v_now - interval '2 hours', NULL,      'armed',    true),
+      ('monatlich mit Anker',  'recurring_info', '1 month',  v_now - interval '1 hour',  extract(day FROM v_now - interval '1 hour')::int, 'armed', true),
+      ('nach langer Pause',    'recurring_info', '1 day',    v_now - interval '9 days',  NULL,      'armed',    true),
+      ('Vorwarnung',           'date',           '30 days',  v_now - interval '1 hour',  NULL,      'armed',    true),
+      ('inzwischen geparkt',   'recurring_info', '1 day',    v_now - interval '1 hour',  NULL,      'disabled', false)
+    ) AS x(name, typ, iv, slot, anchor, stat, due) LOOP
+    DELETE FROM agent.monitor_triggers WHERE label = 'Info';
+    v_next := agent.fn_next_check(c.slot, c.iv::interval, v_now, c.anchor);
+    INSERT INTO agent.monitor_triggers (domain, label, trigger_type, due_date, warn_days_before, check_interval, next_check_at, anchor_day, status)
+    VALUES ('__test__', 'Info', c.typ, CASE WHEN c.typ = 'date' THEN core.fn_today() + 5 END, CASE WHEN c.typ = 'date' THEN 10 ELSE 0 END,
+            c.iv::interval, v_next, c.anchor, c.stat) RETURNING id INTO v_id;
+    v := agent.fn_monitor_reset_unsent(jsonb_build_object('info_ids', jsonb_build_array(v_id)));
+    v := agent.fn_monitor_reset_unsent(jsonb_build_object('info_ids', jsonb_build_array(v_id)));
+    IF (SELECT next_check_at <= v_now FROM agent.monitor_triggers WHERE id = v_id) IS DISTINCT FROM c.due THEN
+      v_fail := v_fail || format('%s: faellig falsch', c.name); END IF;
+    IF (SELECT CASE WHEN c.due THEN agent.fn_next_check(next_check_at, check_interval, v_now, anchor_day) ELSE next_check_at END
+          FROM agent.monitor_triggers WHERE id = v_id) IS DISTINCT FROM v_next THEN
+      v_fail := v_fail || format('%s: Rhythmus verschoben', c.name); END IF;
+  END LOOP;
+  IF cardinality(v_fail) > 0 THEN RAISE EXCEPTION 'FAIL [Info nachholen]: %', array_to_string(v_fail, ' ||| '); END IF;
+  RAISE NOTICE 'PASS [Info und Vorwarnung nach Sendefehler]';
 END $$;
 ROLLBACK;

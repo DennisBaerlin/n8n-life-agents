@@ -84,8 +84,6 @@
 
     { "path": "packages/finance/db/migrations/R__fn_apply_bank_statement.sql", "lines": 524 },
 
-    { "path": "packages/finance/db/migrations/R__fn_book_stock_buy.sql", "lines": 405 },
-
     { "path": "packages/finance/db/migrations/R__fn_create_savings_goal.sql", "lines": 443 },
 
     { "path": "packages/finance/db/migrations/R__fn_get_recurring_candidates.sql", "lines": 411 },

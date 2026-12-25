@@ -8,8 +8,7 @@
 --   Kauf + einer position_takeover-Gegenbuchung) und im Export Kaeufe bis zum Uebernahme-Datum:
 --     Lots = Export-Kaeufe und Staking-Ertraege (Lot ohne Kosten -> reward-Buchung) minus -Verkaeufe (FIFO) seit dem
 --     letzten Bestand 0, bis einschliesslich Uebernahme-Datum;
---     Export-Zeilen, die schon als eigene Buchung der Position existieren (gleiche Art + Stueck, +-5 Tage; Ertrag nur am
---     selben Tag), zaehlen nicht.
+--     Export-Zeilen, die schon als eigene Buchung der Position existieren (fn_statement_trades_booked), zaehlen nicht.
 --     Summe der Lot-Stueck = Uebernahme-Stueck exakt (8 Stellen) -> ersetzen; sonst mismatched (code lots_mismatch,
 --     difference = Uebernahme - Export), nichts an dieser Position geaendert. Ausnahme Kauf am Uebernahme-Tag: stimmen die
 --     Zeilen VOR dem Tag exakt und gibt es am Tag nur Kaeufe, enthielt die Uebernahme sie noch nicht (Broker zeigt den Kauf
@@ -57,6 +56,7 @@ DECLARE
     v_before   NUMERIC;
     v_h        RECORD;
     v_rows     JSONB;
+    v_pairs    JSONB;   -- schon gebuchte Zeilen der Datei, ohne die Uebernahme selbst
     v_lots     JSONB;
     v_sum      NUMERIC;
     v_r        JSONB;
@@ -100,18 +100,14 @@ BEGIN
         ORDER BY h.id
     LOOP
         -- Export-Zeilen der Position bis zum Uebernahme-Datum, die nicht schon als eigene Buchung existieren. Ertraege
-        -- (Staking) zaehlen mit: sie stecken im uebernommenen Bestand; schon gebucht nur am selben Tag (gleich grosse
-        -- Ertraege im Wochentakt sind verschiedene Zeilen)
+        -- (Staking) zaehlen mit: sie stecken im uebernommenen Bestand
+        v_pairs := finance.fn_statement_trades_booked(v_acct.id, v_norm->'rows', NULL, v_cut, v_h.group_id);
         SELECT COALESCE(jsonb_agg(r ORDER BY (r->>'date')::date, (r->>'kind' = 'sell'), (r->>'kind' = 'reward'), (r->>'row_no')::int), '[]'::jsonb)
         INTO v_rows
         FROM jsonb_array_elements(v_norm->'rows') r
         WHERE r->>'kind' IN ('buy', 'sell', 'reward') AND (r->>'date')::date <= v_h.take_date
           AND (upper(r->>'isin') = v_h.isin OR (r->>'isin' IS NULL AND v_h.isin IS NULL AND upper(r->>'symbol') = upper(v_h.symbol)))
-          AND NOT EXISTS (SELECT 1 FROM finance.transactions t
-                          WHERE t.holding_id = v_h.id AND t.category::text = r->>'kind'
-                            AND (t.group_id IS DISTINCT FROM v_h.group_id)
-                            AND abs(t.shares) = (r->>'shares')::numeric
-                            AND abs(t.transaction_date - (r->>'date')::date) <= CASE WHEN r->>'kind' = 'reward' THEN 0 ELSE 5 END);
+          AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_pairs) b WHERE (b->>'row_no')::int = (r->>'row_no')::int);
         CONTINUE WHEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_rows) r WHERE r->>'kind' = 'buy');
         -- Eine Zeile in anderer Waehrung als das Verrechnungskonto: ihr Kurswert waere still ein falscher Einstand
         -- (der Konto-Waechter nimmt gemischte Dateien an) -> nie ersetzen.

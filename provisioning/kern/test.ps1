@@ -1,8 +1,9 @@
 #Requires -Version 7.6
 # provisioning/kern/test.ps1: Typprüfung und Tests des Kerns (provisioning/kern, packages/*/kern) in einem Wegwerf-Container.
 # Der Container teilt das Netz der Test-Datenbank ($env:DBTEST_CONTAINER, aufgebaut von scripts/bootstrap_test_db.ps1): PostgreSQL liegt
-# darin auf 127.0.0.1:5432, die Attrappen für Claude und Telegram startet der Test selbst. Das Repo ist nur lesbar eingehängt; die Module
-# liegen in /node_modules, Node findet sie von /repo aus durch die Suche nach oben. Kein Aufruf an ein echtes Modell oder an Telegram.
+# darin auf 127.0.0.1:5432, die Attrappen für Claude und Telegram startet der Test selbst. Das Repo ist nur lesbar eingehängt und wird
+# zuerst nach /work kopiert: Aus dem eingehängten Ordner braucht ein Dienst-Start unter Last mehr als die 20 s der Tests. Die Module liegen in
+# /node_modules, Node findet sie von /work aus durch die Suche nach oben. Kein Aufruf an ein echtes Modell oder an Telegram.
 # Usage:
 #   $env:DBTEST_CONTAINER='<name>'; $env:DBTEST_PG_PORT='<port>'; .\scripts\bootstrap_test_db.ps1
 #   .\provisioning\kern\test.ps1                      # Typprüfung, dann alle Tests; ein Typfehler beendet den Lauf
@@ -11,7 +12,7 @@
 #                                                     # je Datei gezählt und halten den Lauf nicht auf
 #   .\provisioning\kern\test.ps1 -Only cases -Name 'falsches Werkzeug'   # davon nur Tests, deren Titel auf den regulären Ausdruck passt
 # Umgebung: DBTEST_PG_DATABASE (Vorlage für die Klone, Standard lifeagents_dbtest).
-# Exit: 0 = alles grün; 2 = kein Test passt auf -Only; 97 = npm ci gescheitert; sonst der Code von tsc bzw. node --test;
+# Exit: 0 = alles grün; 2 = kein Test passt auf -Only; 97 = Kopieren oder npm ci gescheitert; sonst der Code von tsc bzw. node --test;
 #       throw = die Test-Datenbank läuft nicht.
 param([string[]]$Only, [string]$Name, [switch]$Check)
 
@@ -40,9 +41,10 @@ if (-not $Check -and $files.Count -eq 0) {
 $run = [guid]::NewGuid().ToString('n').Substring(0, 8)
 $inner = @'
 set -u
-cp /repo/provisioning/kern/package.json /repo/provisioning/kern/package-lock.json / && cd / || exit 97
+mkdir /work && tar -C /repo --exclude=./.git --exclude=./.claude --exclude=./.local -cf /tmp/repo.tar . && tar -C /work -xf /tmp/repo.tar && rm /tmp/repo.tar || exit 97
+cp /work/provisioning/kern/package.json /work/provisioning/kern/package-lock.json / && cd / || exit 97
 npm ci --ignore-scripts --no-audit --no-fund --loglevel=error || exit 97
-cd /repo/provisioning/kern
+cd /work/provisioning/kern
 /node_modules/.bin/tsc -p . --noEmit --pretty false > /tmp/tsc.txt 2>&1
 rc=$?
 if [ "$rc" -ne 0 ] && [ -n "$KERN_ONLY" ]; then
@@ -59,7 +61,7 @@ exec node --test --test-concurrency=2 --test-timeout=240000 "$@"
 '@ -replace "`r", ''
 
 $dockerArgs = @('run', '--rm', '--name', "kern-test-$run", '--memory', '768m',
-    '-v', "${RepoRoot}:/repo:ro", '-e', 'npm_config_update_notifier=false', '-e', "KERN_TEST_RUN=$run", '-e', "KERN_PG_TEMPLATE=$Template",
+    '-v', "${RepoRoot}:/repo:ro", '-e', 'KERN_REPO=/work', '-e', 'npm_config_update_notifier=false', '-e', "KERN_TEST_RUN=$run", '-e', "KERN_PG_TEMPLATE=$Template",
     '-e', "KERN_ONLY=$($patterns -join ',')", '-e', "KERN_CHECK=$(if ($Check) { '1' })")
 if (-not $Check) { $dockerArgs += @('--network', "container:$Container") }
 $nodeArgs = @(if ($Name) { "--test-name-pattern=$Name" }) + $files

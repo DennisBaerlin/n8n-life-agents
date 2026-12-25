@@ -44,6 +44,16 @@ BEGIN
   r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',v_g,'direction','deposit','from_account_id',v_giro,'amount',20));
   r := finance.fn_void_transaction(jsonb_build_object('transaction_id', (r->>'credit_tx_id')::int));
   IF (r->>'ok')::boolean IS DISTINCT FROM true OR r->'card_lines' @> '[{"value":"finance.note.rate_continues"}]' THEN RAISE EXCEPTION 'FAIL void [Einzahlung ohne Hinweis]: %', r; END IF;
+  -- dazwischen abgebrochen und wieder geoeffnet (die Buchung traegt das Ziel nicht mehr, nur ihre Journal-Zeile): derselbe Hinweis
+  r := finance.fn_book_savings_goal_transfer(jsonb_build_object('savings_goal_id',v_g,'direction','relocate','from_account_id',v_a,'to_account_id',v_b,'amount',50));
+  IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [zweiter Umzug]: %', r; END IF;
+  v_note := finance.fn_close_savings_goal('{"savings_goal_name":"__vgr_ziel__"}'::jsonb);
+  v_note := finance.fn_set_savings_goal(jsonb_build_object('goal_id', v_g, 'status', 'active'));
+  IF (v_note->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP FAIL [oeffnen]: %', v_note; END IF;
+  r := finance.fn_void_transaction(jsonb_build_object('transaction_id', (r->>'debit_tx_id')::int));
+  SELECT l INTO v_note FROM jsonb_array_elements(r->'card_lines') l WHERE l->>'value' = 'finance.note.rate_continues';
+  IF (r->>'ok')::boolean IS DISTINCT FROM true OR v_note->'params'->>'pot' IS DISTINCT FROM finance.fn_account_label_of(v_b) THEN
+    RAISE EXCEPTION 'FAIL void [Umzug nach Abbrechen und Oeffnen]: %', r; END IF;
   RAISE NOTICE 'PASS void [Umzug eines Ziels: Rate fliesst weiter]';
 END $$;
 

@@ -409,10 +409,16 @@ WITH share AS (
     -- Tag-Term + Journal-Term je Ziel aus der einen Quelle savings_goal_account_share (EUR je Zeile, Live-Semantik).
     -- Der Marktwert eines Depots ist nur Deckel/Deckung (depot_reserve_status), nie der Fortschritt -> eine
     -- Kurs-Explosion blaeht current_amount nicht auf.
-    -- manual = Hand-Zuordnungen (Startbestand), aus dem Spartempo herausgerechnet.
-    SELECT goal_id, sum(share_eur) AS saved, sum(manual_eur) AS manual, bool_or(has_fx_gap) AS fx_gap
-    FROM finance.savings_goal_account_share
-    GROUP BY goal_id
+    -- manual = Hand-Zuordnungen (Startbestand), aus dem Spartempo herausgerechnet. Eine manual-Zeile mit source_tx_id ist eine
+    -- echte Buchung, die fn_close_savings_goal beim Abbrechen festhielt: nach dem Wieder-Oeffnen bleibt sie Spartempo. In
+    -- manual_eur steht sie weiter, fn_savings_goal_expected braucht sie dort.
+    SELECT s.goal_id, sum(s.share_eur) AS saved,
+           sum(s.manual_eur) - COALESCE((SELECT sum(finance.fn_to_eur(e.delta_native, e.currency, e.value_date))
+                                           FROM finance.savings_goal_reserve_entries e
+                                          WHERE e.savings_goal_id = s.goal_id AND e.kind = 'manual' AND e.source_tx_id IS NOT NULL), 0) AS manual,
+           bool_or(s.has_fx_gap) AS fx_gap
+    FROM finance.savings_goal_account_share s
+    GROUP BY s.goal_id
 ),
 -- saved = aktueller Reserve-Stand (Tags + Journal). Eine Quelle fuer alle Erkenntnis-Fakten unten (sonst driften
 -- current_amount und progress/pace auseinander).

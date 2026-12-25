@@ -53,7 +53,7 @@ function Build-CronScoreJobs {
   -- WP3: Profil + Praeferenzen GERENDERT (Berufsstart "vor ~N Jahren", Gehalt mit Einheit + Jahreswert): der Scorer
   -- rechnet keine Spannen und keine Monats-/Jahresgehaelter selbst um (das LLM rechnet nicht).
   career.fn_render_career_profile('career_profile__' || p.person_id) AS profile,
-  -- der Header zeigt kompakt nur 8 Skills; der Scorer bekommt ALLE (Roh-Liste Name/Level/seit, ohne Rechnung)
+  -- Skills zusaetzlich als Roh-Liste (Name/Level/seit) fuer den Scorer, ohne Rechnung
   (SELECT metadata->'facts'->'skills' FROM agent.core_contexts WHERE name = 'career_profile__' || p.person_id) AS profile_skills,
   career.fn_render_career_preferences('career_preferences__' || p.person_id) AS preferences,
   core.fn_config_require('career','career','job_score_threshold')::int AS threshold,

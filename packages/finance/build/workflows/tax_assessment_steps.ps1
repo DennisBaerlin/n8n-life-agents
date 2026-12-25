@@ -172,6 +172,7 @@ return [{ json: { ok: true, assessment_date: day(s.assessment_date), recipients:
         'Read tax assessment'            = @{ main = @( ,@( E 'Shape tax assessment' ) ) }
         'Shape tax assessment'           = @{ main = @( ,@( E 'Assessment read?' ) ) }
         'Assessment read?'               = @{ main = @( @( E 'Dry run' ), @( E 'Not readable' ) ) }
+        # clone-lint: ok Knoten-Verdrahtung je Workflow (Probelauf, Karte, Write)
         'Dry run'                        = @{ main = @( ,@( E 'Dry run ok?' ) ) }
         'Dry run ok?'                    = @{ main = @( @( E 'Build Approval Summary' ), @( E 'Dry run rejected' ) ) }
         'Build Approval Summary'         = @{ main = @( ,@( E 'Request Approval' ) ) }

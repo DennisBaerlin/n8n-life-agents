@@ -29,7 +29,7 @@ DECLARE
     v_rows    INT[] := '{}';
     v_plan    JSONB;
     v_acc     INT;  v_cand JSONB;  v_hit INT;  v_label TEXT;
-    v_day     DATE;  v_keep INT;  v_settled BOOLEAN := false;  v_plan_inc BOOLEAN := false;
+    v_day     DATE;  v_keep INT;  v_settled TEXT;  v_bad BOOLEAN;  v_plan_inc BOOLEAN := false;
     v_end_inc INT[] := '{}';
     v_hash    TEXT;
     v_id      INT;  v_pid INT;  v_rp INT;  v_prev INT;  v_pays JSONB := '[]'::jsonb;  v_ended INT[] := '{}';
@@ -64,23 +64,23 @@ BEGIN
     -- Zahlen des Steuerbescheids: Steuer - bezahlt + erstattet = gedrucktes Ergebnis
     IF v_inc IS NOT NULL THEN
         v_year := NULLIF(v_inc->>'tax_year', '')::int;
-        SELECT x.amount, x.mismatch INTO v_tax, v_settled FROM finance.fn_tax_printed_amount(v_inc->'assessed') x;
-        SELECT sum(e::numeric) INTO v_paid FROM jsonb_array_elements_text(
+        SELECT x.amount, x.mismatch INTO v_tax, v_bad FROM finance.fn_tax_printed_amount(v_inc->'assessed') x;
+        -- nichts bezahlt ist moeglich; eine ueberlesene Zeile faengt die Gegenprobe mit dem gedruckten Ergebnis
+        SELECT COALESCE(sum(e::numeric), 0) INTO v_paid FROM jsonb_array_elements_text(
             CASE WHEN jsonb_typeof(v_inc->'paid') = 'array' THEN v_inc->'paid' ELSE '[]'::jsonb END) e;
         v_ref := COALESCE(NULLIF(v_inc->>'refunded', '')::numeric, 0);
         v_print := CASE v_inc->>'result_kind' WHEN 'pay' THEN 1 WHEN 'refund' THEN -1 WHEN 'zero' THEN 0 END * abs(NULLIF(v_inc->>'result_amount', '')::numeric);
-        IF v_year IS NULL OR v_tax IS NULL OR v_paid IS NULL OR v_print IS NULL THEN
+        IF v_year IS NULL OR v_tax IS NULL OR v_print IS NULL THEN
             RETURN jsonb_build_object('ok', false, 'code', 'incomplete',
-                'reason', 'Year, assessed tax, amounts already paid or the result could not be read. Ask the user for a sharper photo or all pages.');
+                'reason', 'Year, assessed tax or the result could not be read. Ask the user for a sharper photo or all pages.');
         END IF;
         v_bal := v_tax - v_paid + v_ref;
-        IF v_settled OR abs(v_bal - v_print) > 0.005 THEN
+        IF v_bad OR abs(v_bal - v_print) > 0.005 THEN
             RETURN jsonb_build_object('ok', false, 'code', 'numbers_mismatch', 'reason', format(
                 'The numbers read from the tax assessment %s do not fit together, nothing was saved. Read: assessed tax %s, already paid %s, already refunded %s, printed result %s. Calculated result: %s (positive = still to pay, negative = refund). Tell the user these numbers and ask them to compare each with the letter, or for a sharper photo. Never suggest a number yourself. If the letter prints exactly these numbers, it cannot be saved: say that the letter itself does not add up and the tax office can explain it, and do not call again.',
                 v_year, to_char(v_tax, 'FM999999990.00'), to_char(v_paid, 'FM999999990.00'), to_char(v_ref, 'FM999999990.00'),
                 to_char(v_print, 'FM999999990.00'), to_char(v_bal, 'FM999999990.00')));
         END IF;
-        v_settled := false;
         v_due := NULLIF(v_inc->>'due_date', '')::date;
         SELECT * INTO v_same FROM finance.tax_assessments a WHERE a.kind = 'income_tax' AND a.tax_year = v_year
             AND a.person_id IS NOT DISTINCT FROM v_person AND a.assessment_date = v_date;
@@ -157,16 +157,28 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'code', 'account_required', 'candidates', COALESCE(v_cand, '[]'::jsonb),
             'reason', 'Ask the user from which account the tax is paid, then call again with account_name.');
     END IF;
+    IF (SELECT a.currency FROM finance.accounts a WHERE a.id = v_acc) <> 'EUR' THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'account_required', 'candidates', '[]'::jsonb,
+            'reason', 'This account is not kept in EUR, but the tax is paid in EUR. Ask the user for a EUR account, then call again with account_name.');
+    END IF;
     SELECT finance.fn_account_label(a.emoji, a.account_type, a.name) INTO v_label FROM finance.accounts a WHERE a.id = v_acc;
 
     -- Nachzahlung / Erstattung: ein Termin
     IF v_inc IS NOT NULL THEN
         v_day := CASE WHEN v_bal > 0 THEN COALESCE(v_due, v_dl) WHEN v_bal < 0 THEN finance.fn_tax_notice_date(v_date) END;
         IF v_bal <> 0 AND v_acc IS NOT NULL THEN
-            v_settled := NOT finance.fn_tax_date_open(v_acc, v_day, v_as_of, CASE WHEN v_bal < 0 THEN 60 ELSE 10 END)
-                OR EXISTS (SELECT 1 FROM finance.transactions t WHERE t.account_id = v_acc AND t.amount = -v_bal
-                           AND t.recurring_payment_id IS NULL AND abs(t.transaction_date - v_day) <= 14);
-            v_plan_inc := NOT v_settled;
+            -- gebucht: von Hand (Betrag, Tag +-14) oder auf die Zahlung aus diesem Bescheid. Bei der Erstattung sagt ein Abgleich
+            -- nichts (das Finanzamt nennt keinen Tag), sie gilt wie in fn_reconcile_open_due erst nach 60 Tagen als erledigt
+            v_settled := CASE WHEN EXISTS (
+                    SELECT 1 FROM finance.transactions t WHERE t.account_id = v_acc AND t.amount = -v_bal
+                       AND t.recurring_payment_id IS NULL AND abs(t.transaction_date - v_day) <= 14)
+                 OR EXISTS (
+                    SELECT 1 FROM finance.tax_assessments a JOIN finance.tax_assessment_payments ap ON ap.tax_assessment_id = a.id
+                    JOIN finance.transactions t ON t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(ap.recurring_payment_id))
+                    WHERE a.kind = 'income_tax' AND a.tax_year = v_year AND a.person_id IS NOT DISTINCT FROM v_person AND t.amount = -v_bal
+                      AND (a.assessment_date = v_date OR t.recurring_due_date = v_day)) THEN 'booked'
+                WHEN v_bal < 0 AND v_day <= v_as_of - 60 OR v_bal > 0 AND NOT finance.fn_tax_date_open(v_acc, v_day, v_as_of) THEN 'assumed' END;
+            v_plan_inc := v_settled IS NULL;
         END IF;
         IF v_plan_inc THEN
             -- schon eingeplant: aus einem Bescheid dieses Jahres (gleicher Tag) oder von Hand (Name, Tag +-14)
@@ -213,7 +225,7 @@ BEGIN
     v_l := v_l || CASE WHEN v_year IS NOT NULL THEN jsonb_build_array(jsonb_build_object('label', 'finance.label.tax_year', 'kind', 'text', 'value', v_year::text)) ELSE '[]'::jsonb END
         || jsonb_build_array(
             CASE WHEN v_person IS NULL THEN core.fn_ui_tpl('finance.tax.joint', jsonb_build_object('names',
-                     (SELECT string_agg(split_part(x, ' ', 1), ', ') FROM unnest(v_names) x)))
+                     COALESCE((SELECT string_agg(split_part(x, ' ', 1), ', ') FROM unnest(v_names) x), '—')))
                  ELSE jsonb_build_object('kind', 'text', 'value', v_names[1]) END || jsonb_build_object('label', 'finance.label.tax_for'),
             core.fn_ui_date(v_date) || jsonb_build_object('label', 'finance.label.tax_assessment_date'));
     IF v_inc IS NOT NULL THEN
@@ -221,7 +233,9 @@ BEGIN
             v_l := v_l || jsonb_build_array(core.fn_ui_date(v_old.assessment_date) || jsonb_build_object('label', 'finance.label.tax_replaces'),
                 core.fn_ui_tpl('finance.tax.assessed_before', jsonb_build_object('amount', core.fn_ui_money(v_tax), 'before', core.fn_ui_money(v_old.assessed_total)))
                     || jsonb_build_object('label', 'finance.label.tax_assessed'));
-            v_n := v_n || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.tax_replaced'));
+            IF cardinality(v_end_inc) > 0 THEN
+                v_n := v_n || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.tax_replaced'));
+            END IF;
         ELSE
             v_l := v_l || jsonb_build_array(jsonb_build_object('label', 'finance.label.tax_assessed') || CASE
                 WHEN (SELECT count(*) > 1 FROM jsonb_array_elements_text(COALESCE(NULLIF(v_inc->'assessed'->'parts', 'null'), '[]')) e WHERE e::numeric <> 0)
@@ -242,13 +256,14 @@ BEGIN
         END IF;
         v_debit := COALESCE(v_inc->>'direct_debit', 'unknown');
         v_n := v_n || jsonb_build_array(jsonb_build_object('kind', 'note', 'params',
-                   jsonb_build_object('amount', core.fn_ui_money(abs(v_bal)), 'date', core.fn_ui_date(v_day)), 'value', CASE
+                   jsonb_build_object('amount', core.fn_ui_money(abs(v_bal)), 'date', core.fn_ui_date(v_day), 'year', v_year::text), 'value', CASE
                    WHEN v_bal = 0 THEN 'finance.note.tax_nothing_due'
-                   WHEN v_settled AND v_bal > 0 THEN 'finance.note.tax_payment_settled'
-                   WHEN v_settled THEN 'finance.note.tax_refund_settled'
+                   WHEN v_settled = 'booked' THEN CASE WHEN v_bal > 0 THEN 'finance.note.tax_payment_settled' ELSE 'finance.note.tax_refund_settled' END
+                   WHEN v_settled = 'assumed' THEN CASE WHEN v_bal > 0 THEN 'finance.note.tax_payment_assumed' ELSE 'finance.note.tax_refund_assumed' END
                    WHEN v_bal < 0 THEN 'finance.note.tax_refund'
+                   WHEN v_day < v_as_of THEN CASE v_debit WHEN 'yes' THEN 'finance.note.tax_pay_debit_past'
+                        WHEN 'no' THEN 'finance.note.tax_pay_overdue' ELSE 'finance.note.tax_pay_overdue_unknown' END
                    WHEN v_debit = 'yes' THEN 'finance.note.tax_pay_debit'
-                   WHEN v_day < v_as_of THEN 'finance.note.tax_pay_overdue'
                    WHEN v_debit = 'no' THEN 'finance.note.tax_pay_transfer'
                    ELSE 'finance.note.tax_pay_unknown' END));
     END IF;
@@ -260,7 +275,9 @@ BEGIN
             v_l := v_l || jsonb_build_array(jsonb_build_object('kind', 'raw', 'value', core.fn_ui_tpl('finance.tax.term_from', jsonb_build_object(
                        'date', core.fn_ui_date((v_plan->'from'->>'date')::date), 'amount', core.fn_ui_money((v_plan->'from'->>'amount')::numeric)))));
         END IF;
-        v_l := v_l || jsonb_build_array(jsonb_build_object('kind', 'text', 'value', v_label, 'label', 'finance.label.tax_planned_account'));
+        IF NOT (v_plan->>'past')::boolean THEN
+            v_l := v_l || jsonb_build_array(jsonb_build_object('kind', 'text', 'value', v_label, 'label', 'finance.label.tax_planned_account'));
+        END IF;
         -- je bisherige Zahlung die erste Zeile, die ab dem Stichtag noch gelaufen waere
         FOR r IN
             SELECT DISTINCT ON (finance.fn_recurring_lineage_head(q.id)) q.name, q.amount, finance.fn_recurring_is_single(q.id) AS single
@@ -274,19 +291,22 @@ BEGIN
                     'date', core.fn_ui_date((v_plan->>'cut')::date), 'name', r.name, 'amount', core.fn_ui_money(abs(r.amount))))));
         END LOOP;
         v_debit := COALESCE(v_pre->>'direct_debit', 'unknown');
-        v_n := v_n || jsonb_build_array(jsonb_build_object('kind', 'note', 'value',
-                   CASE WHEN v_plan->>'cut' IS NULL THEN 'finance.note.tax_prepay_same' ELSE 'finance.note.tax_prepay_until' END))
-            || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', CASE v_debit WHEN 'yes' THEN 'finance.note.tax_prepay_debit'
-                   WHEN 'no' THEN 'finance.note.tax_prepay_transfer' ELSE 'finance.note.tax_prepay_unknown' END));
+        SELECT v_n || COALESCE(jsonb_agg(jsonb_build_object('kind', 'note', 'value', x.k, 'params',
+                   CASE WHEN x.k = 'finance.note.tax_prepay_rest' THEN jsonb_build_object('date', core.fn_ui_date((v_plan->>'rest')::date)) ELSE '{}'::jsonb END) ORDER BY x.ord), '[]'::jsonb)
+        INTO v_n FROM (VALUES
+            (1, CASE WHEN (v_plan->>'past')::boolean THEN 'finance.note.tax_prepay_past' WHEN v_plan->>'cut' IS NULL THEN 'finance.note.tax_prepay_same' WHEN (v_plan->>'extra')::boolean THEN 'finance.note.tax_prepay_extra' END),
+            (2, CASE WHEN v_plan->>'rest' IS NOT NULL THEN 'finance.note.tax_prepay_rest' WHEN v_plan->>'cut' IS NOT NULL AND v_plan->>'from' IS NOT NULL THEN 'finance.note.tax_prepay_until' END),
+            (3, CASE WHEN NOT (v_plan->>'past')::boolean THEN CASE v_debit WHEN 'yes' THEN 'finance.note.tax_prepay_debit' WHEN 'no' THEN 'finance.note.tax_prepay_transfer' ELSE 'finance.note.tax_prepay_unknown' END END)) x(ord, k)
+        WHERE x.k IS NOT NULL;
         IF v_plan->'gap' <> 'null'::jsonb THEN
             v_n := v_n || jsonb_build_array(jsonb_build_object('kind', 'note', 'params', jsonb_build_object('from', core.fn_ui_date((v_plan->'gap'->>'from')::date),
                        'until', core.fn_ui_date((v_plan->'gap'->>'until')::date)), 'value', CASE WHEN v_plan->'gap'->'from' = v_plan->'gap'->'until'
                        THEN 'finance.note.tax_prepay_gap_one' ELSE 'finance.note.tax_prepay_gap' END));
         END IF;
     END IF;
-    v_l := v_l || jsonb_build_array(CASE WHEN v_dl >= v_as_of THEN core.fn_ui_date(v_dl)
-               ELSE core.fn_ui_tpl('finance.tax.objection_over', jsonb_build_object('date', core.fn_ui_date(v_dl))) END
-               || jsonb_build_object('label', 'finance.label.tax_objection')) || v_n;
+    v_l := v_l || jsonb_build_array(CASE WHEN v_dl >= v_as_of THEN core.fn_ui_date(v_dl) || jsonb_build_object('label', 'finance.label.tax_objection')
+               ELSE core.fn_ui_tpl('finance.tax.objection_over', jsonb_build_object('date', core.fn_ui_date(v_dl)))
+                    || jsonb_build_object('label', 'finance.label.tax_objection_over') END) || v_n;
 
     -- Schreiben: Steuerbescheid
     IF v_inc IS NOT NULL THEN
@@ -340,7 +360,7 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true, 'tax_assessment_id', COALESCE(v_id, v_pid), 'prepayment_assessment_id', v_pid, 'balance', v_bal,
         'objection_deadline', v_dl, 'replaces', v_old.assessment_date, 'payments', v_pays, 'ended_payment_ids', to_jsonb(v_ended),
-        'tell_user', finance.fn_tax_assessment_report(v_year, v_old.assessment_date, v_bal, v_day, v_settled, v_inc->>'direct_debit', v_plan, v_pre->>'direct_debit', v_dl, v_as_of),
+        'tell_user', finance.fn_tax_assessment_report(v_year, v_old.assessment_date, cardinality(v_end_inc) > 0, v_bal, v_day, v_settled, v_inc->>'direct_debit', v_plan, v_pre->>'direct_debit', v_dl, v_as_of),
         'effective', jsonb_build_object('as_of', v_as_of, 'plan_hash', v_hash), 'card_lines', v_l);
 END;
 $$;
@@ -348,18 +368,18 @@ $$;
 -- ============================================================
 -- fn_tax_date_open (READ HELPER, STABLE) -- ist eine Steuerzahlung an diesem Tag auf diesem Konto noch zu planen?
 --   Nein, wenn sie schon im Startstand (fn_recurring_valid_from) oder im letzten Abgleich steckt. Sonst ja ab heute; davor
---   hoechstens 90 Tage (Rueckfenster von fn_recurring_due_open), auf einem nie abgeglichenen Konto hoechstens p_days: eine
---   aeltere Zahlung ist dort laengst abgebucht, eine Erstattung kommt oft spaeter (der Aufrufer gibt 60, wie fn_reconcile_open_due).
---   Eingabe: p_account_id, p_date, p_as_of, p_days. Rueckgabe: boolean.
+--   hoechstens 90 Tage (Rueckfenster von fn_recurring_due_open), auf einem nie abgeglichenen Konto hoechstens 10: eine
+--   aeltere Zahlung ist dort laengst abgebucht.
+--   Eingabe: p_account_id, p_date, p_as_of. Rueckgabe: boolean.
 --   Tests: tests/db/finance/test_fn_import_tax_assessment.sql
 -- ============================================================
-CREATE OR REPLACE FUNCTION finance.fn_tax_date_open(p_account_id int, p_date date, p_as_of date, p_days int DEFAULT 10)
+CREATE OR REPLACE FUNCTION finance.fn_tax_date_open(p_account_id int, p_date date, p_as_of date)
 RETURNS boolean LANGUAGE plpgsql STABLE AS $$
 BEGIN
     RETURN finance.fn_recurring_valid_from(p_account_id, p_date) <= p_date
        AND (p_date >= p_as_of
             OR (p_date >= p_as_of - 90
-                AND p_date > COALESCE((SELECT a.last_reconciled_at FROM finance.accounts a WHERE a.id = p_account_id), p_as_of - p_days - 1)));
+                AND p_date > COALESCE((SELECT a.last_reconciled_at FROM finance.accounts a WHERE a.id = p_account_id), p_as_of - 11)));
 END;
 $$;
 

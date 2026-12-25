@@ -52,7 +52,7 @@ Gebucht wird dabei nichts, ein schon geprüfter Monat bleibt, wie er ist. Gespei
 
 **Steuerbescheid.** Schick deinen Einkommensteuerbescheid oder den Bescheid über Vorauszahlungen als PDF oder als Foto aller Seiten. Der Buchhalter rechnet nach, ob die gedruckten Zahlen zusammenpassen, und zeigt sie dir auf einer Karte. Passen sie nicht, fragt er nach und speichert nichts. Nach deinem Tipp plant er so:
 
-- **Nachzahlung:** eine einmalige Zahlung zum gedruckten Termin. Die Karte sagt, ob das Finanzamt abbucht oder ob du selbst überweisen musst.
+- **Nachzahlung:** eine einmalige Zahlung zum gedruckten Termin. Die Karte sagt, ob das Finanzamt abbucht oder ob du selbst überweisen musst. Steht das nicht im Bescheid, bittet sie dich nachzusehen.
 - **Erstattung:** Sie zählt in deiner Kontovorschau erst, wenn das Geld da ist.
 - **Vorauszahlungen:** jeder Termin mit seinem Betrag. Laufen sie schon als Dauerauftrag, wird nichts doppelt angelegt; ändert sich der Betrag, ersetzt der neue Plan den alten ab dem ersten neuen Termin.
 

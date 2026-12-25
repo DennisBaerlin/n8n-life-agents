@@ -125,7 +125,7 @@ Bot: (Bild) Steuerbescheid übernehmen
      • Eingeplant auf deinem Konto: Lindenbank Giro
      • Einspruch möglich bis: 12.04.2027
 
-     Ich plane die Zahlung für dich ein. Bitte überweise 1.242,00 € bis 12.04.2027 selbst.
+     Ich plane die Nachzahlung für dich ein. Bitte überweise 1.242,00 € bis 12.04.2027 selbst.
      [✅ Bescheid übernehmen]  [✏️ Anpassen]
      [❌ Abbrechen]  [Als Text zeigen]
 

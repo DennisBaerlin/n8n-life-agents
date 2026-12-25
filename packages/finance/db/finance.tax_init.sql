@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS finance.tax_assessments (
     id              serial PRIMARY KEY,
     kind            text NOT NULL,                  -- income_tax = Einkommensteuerbescheid | prepayment = Vorauszahlungsbescheid
     tax_year        smallint,                       -- Steuerjahr; NULL bei prepayment (gilt bis zum naechsten Bescheid)
-    person_id       text,                           -- NULL = gemeinsamer Bescheid
+    person_id       text REFERENCES agent.persons(person_id) ON DELETE RESTRICT,  -- NULL = gemeinsamer Bescheid
     assessment_date date NOT NULL,                  -- gedrucktes Bescheiddatum; die Einspruchsfrist leitet fn_tax_objection_deadline ab
     assessed_total  numeric(12,2),                  -- festgesetzte Steuer, alle Spalten (Soli, Kirchensteuer, Zinsen)
     paid_total      numeric(12,2),                  -- schon bezahlt: Lohnabzug, Kapitalertragsteuer, Vorauszahlungen

@@ -1628,6 +1628,7 @@
   "finance.note.tax_replaced": "I remove what was still planned from the old assessment.",
   "finance.note.tax_nothing_due": "For {year} you have nothing to pay and get nothing back.",
   "finance.note.tax_payment_settled": "The back payment of {amount} is already booked. I will not plan it again.",
+  "finance.note.tax_booked_less": "A payment for this assessment is already booked, but less than {amount}. I will not plan anything. Please check whether something is still open.",
   "finance.note.tax_payment_assumed": "The back payment of {amount} was due on {date}. I assume it is already paid and will not plan it. Please check briefly whether that is right. If not, please transfer it soon. If the tax office collects from your account, ask there first.",
   "finance.note.tax_refund_settled": "The refund of {amount} is already booked. I will not plan it again.",
   "finance.note.tax_refund_assumed": "The refund of {amount} should have reached your account long ago, so I will not plan it. Please check briefly whether it has arrived. If not, please ask the tax office.",

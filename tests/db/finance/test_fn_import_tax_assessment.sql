@@ -519,6 +519,17 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'LA002';
   EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
 
+  -- [29d] weniger gebucht, als der berichtigte Bescheid verlangt: nichts geplant, aber Karte und Antwort behaupten nicht, alles sei bezahlt
+  BEGIN
+    v := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 9650, 0, 242, '2027-03-18') || '{"as_of":"2027-03-01"}');
+    INSERT INTO finance.transactions (account_id, transaction_date, amount, category, recurring_payment_id, recurring_due_date, description)
+      VALUES (v_giro, '2027-03-18', -242, 'other', (v->'payments'->0->>'recurring_payment_id')::int, '2027-03-18', '__tx');
+    w := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 8650, 0, 1242, '2027-03-18'));
+    f := f || pg_temp.chk((w->>'ok')::boolean AND w->'payments' = '[]' AND w->>'card_lines' LIKE '%tax_booked_less%' AND w->>'card_lines' NOT LIKE '%payment_settled%'
+      AND w->>'tell_user' LIKE '%less than the back payment of 1242.00 EUR%' AND w->>'tell_user' NOT LIKE '%already booked and not planned again%', '29d weniger gebucht: ' || w::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
   -- [30] Luecke im Bescheid, der alte Plan laeuft dort weiter: tell_user behauptet nicht, dort sei nichts geplant
   BEGIN
     PERFORM finance.fn_add_recurring_payment(v_giro, -330, 'Einkommensteuer Vorauszahlung', 3::smallint, 'month', 10::smallint, '2027-06-10', '2027-06-10', NULL, 'active', NULL);

@@ -1628,6 +1628,7 @@
   "finance.note.tax_replaced": "Was aus dem alten Bescheid noch eingeplant war, nehme ich heraus.",
   "finance.note.tax_nothing_due": "Für {year} musst du nichts zahlen und bekommst nichts zurück.",
   "finance.note.tax_payment_settled": "Die Nachzahlung von {amount} ist schon gebucht. Ich plane sie nicht noch einmal ein.",
+  "finance.note.tax_booked_less": "Zu diesem Bescheid ist schon eine Zahlung gebucht, aber weniger als {amount}. Ich plane nichts ein. Schau bitte nach, ob noch etwas offen ist.",
   "finance.note.tax_payment_assumed": "Die Nachzahlung von {amount} war am {date} fällig. Ich gehe davon aus, dass sie schon bezahlt ist, und plane sie nicht ein. Schau bitte kurz nach, ob das stimmt. Wenn nicht, überweise sie bitte bald. Bucht das Finanzamt bei dir ab, frag erst dort nach.",
   "finance.note.tax_refund_settled": "Die Erstattung von {amount} ist schon gebucht. Ich plane sie nicht noch einmal ein.",
   "finance.note.tax_refund_assumed": "Die Erstattung von {amount} müsste längst auf deinem Konto sein, deshalb plane ich sie nicht ein. Schau bitte kurz nach, ob sie angekommen ist. Wenn nicht, frag beim Finanzamt nach.",

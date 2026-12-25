@@ -169,18 +169,18 @@ BEGIN
         IF v_bal <> 0 AND v_acc IS NOT NULL THEN
             -- gebucht: von Hand (Betrag, Tag +-14) oder auf die Zahlung dieses Bescheids (jeder Betrag: Zuschlag, berichtigte Lesung).
             -- Eine Erstattung gilt wie in fn_reconcile_open_due erst nach 60 Tagen als erledigt: das Finanzamt nennt keinen Tag
-            v_settled := CASE WHEN EXISTS (
+            v_settled := COALESCE(CASE WHEN EXISTS (
                     SELECT 1 FROM finance.transactions t WHERE t.account_id = v_acc AND t.amount = -v_bal
-                       AND t.recurring_payment_id IS NULL AND abs(t.transaction_date - v_day) <= 14)
-                 OR EXISTS (
-                    SELECT 1 FROM finance.tax_assessments a JOIN finance.tax_assessment_payments ap ON ap.tax_assessment_id = a.id
-                    JOIN finance.recurring_payments q ON q.id = ap.recurring_payment_id
+                       AND t.recurring_payment_id IS NULL AND abs(t.transaction_date - v_day) <= 14) THEN 'booked' END,
+                (SELECT CASE WHEN abs(sum(x.amount)) < abs(v_bal) THEN 'booked_less' ELSE 'booked' END FROM (SELECT DISTINCT t.id, t.amount
+                    FROM finance.tax_assessments a JOIN finance.tax_assessment_payments ap ON ap.tax_assessment_id = a.id
+                    JOIN finance.recurring_payments q ON q.id = ap.recurring_payment_id AND sign(q.amount) = sign(-v_bal)
                     JOIN finance.transactions t ON t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(q.id))
-                    WHERE a.kind = 'income_tax' AND a.tax_year = v_year AND a.person_id IS NOT DISTINCT FROM v_person AND sign(q.amount) = sign(-v_bal)
-                      AND (a.assessment_date = v_date OR (t.recurring_due_date = v_day AND -v_bal IN (q.amount, t.amount)))) THEN 'booked'
-                WHEN v_bal < 0 AND v_day <= v_as_of - 60 OR v_bal > 0 AND NOT finance.fn_tax_date_open(v_acc, v_day, v_as_of) THEN 'assumed' END;
+                    WHERE a.kind = 'income_tax' AND a.tax_year = v_year AND a.person_id IS NOT DISTINCT FROM v_person
+                      AND (a.assessment_date = v_date OR (t.recurring_due_date = v_day AND -v_bal IN (q.amount, t.amount)))) x HAVING count(*) > 0),
+                CASE WHEN v_bal < 0 AND v_day <= v_as_of - 60 OR v_bal > 0 AND NOT finance.fn_tax_date_open(v_acc, v_day, v_as_of) THEN 'assumed' END);
         END IF;
-        IF v_bal <> 0 AND v_acc IS NOT NULL AND v_settled IS DISTINCT FROM 'booked' THEN
+        IF v_bal <> 0 AND v_acc IS NOT NULL AND COALESCE(v_settled, 'assumed') = 'assumed' THEN
             -- schon eingeplant: aus einem Bescheid dieses Jahres (gleicher Tag) oder von Hand (Name, Tag +-14)
             SELECT q.id INTO v_keep
             FROM finance.recurring_payments q JOIN finance.fn_recurring_due_open(v_day - 14, v_day + 14) o ON o.recurring_payment_id = q.id
@@ -259,7 +259,7 @@ BEGIN
         v_debit := COALESCE(v_inc->>'direct_debit', 'unknown');
         v_n := v_n || jsonb_build_array(jsonb_build_object('kind', 'note', 'params',
                    jsonb_build_object('amount', core.fn_ui_money(abs(v_bal)), 'date', core.fn_ui_date(v_day), 'year', v_year::text), 'value', CASE
-                   WHEN v_bal = 0 THEN 'finance.note.tax_nothing_due'
+                   WHEN v_bal = 0 THEN 'finance.note.tax_nothing_due' WHEN v_settled = 'booked_less' THEN 'finance.note.tax_booked_less'
                    WHEN v_settled = 'booked' THEN CASE WHEN v_bal > 0 THEN 'finance.note.tax_payment_settled' ELSE 'finance.note.tax_refund_settled' END
                    WHEN v_settled = 'assumed' THEN CASE WHEN v_bal > 0 THEN 'finance.note.tax_payment_assumed' ELSE 'finance.note.tax_refund_assumed' END
                    WHEN v_bal < 0 THEN 'finance.note.tax_refund'

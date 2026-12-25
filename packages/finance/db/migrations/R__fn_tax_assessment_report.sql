@@ -4,7 +4,7 @@
 --   Termine der Vorauszahlungen auch dort, wo sich nichts aendert, Ersatz und Einspruchsfrist. Aus blossen Handles und ersten
 --   Terminen reimte sich das Modell falsche Saetze zusammen (Zahlung entfalle, werde abgebucht, sei eingerechnet).
 --   Eingabe: p_year und p_balance (NULL = nur Vorauszahlungen), p_replaces (Datum des alten Bescheids), p_ended (dessen
---   offene Zahlung endet), p_day (Zahltag), p_settled booked = gebucht | assumed = muesste erledigt sein | NULL, p_debit und p_pre_debit yes|no|unknown, p_plan aus fn_tax_prepayment_plan, p_deadline, p_as_of.
+--   offene Zahlung endet), p_day (Zahltag), p_settled booked = gebucht | booked_less = weniger gebucht | assumed = muesste erledigt sein | NULL, p_debit und p_pre_debit yes|no|unknown, p_plan aus fn_tax_prepayment_plan, p_deadline, p_as_of.
 --   Rueckgabe: text. Tests: tests/db/finance/test_fn_import_tax_assessment.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_tax_assessment_report(p_year int, p_replaces date, p_ended boolean, p_balance numeric, p_day date, p_settled text,
@@ -13,6 +13,7 @@ RETURNS text LANGUAGE sql IMMUTABLE AS $$
     SELECT concat_ws(' ', 'The user approved the card, everything is saved.',
         CASE WHEN p_balance IS NULL THEN NULL
              WHEN p_balance = 0 THEN format('Tax year %s: nothing to pay and nothing back.', p_year)
+             WHEN p_settled = 'booked_less' THEN format('Tax year %s: a payment for this letter is already booked, but less than the %s of %s. Nothing is planned. The user should check whether something is still open.', p_year, x.kind, x.amount)
              WHEN p_settled = 'booked' THEN format('Tax year %s: %s of %s, already booked and not planned again.', p_year, x.kind, x.amount)
              WHEN p_settled = 'assumed' AND p_balance < 0 THEN format('Tax year %s: refund of %s, not planned because it should have arrived long ago. The user should check that it did.', p_year, x.amount)
              WHEN p_settled = 'assumed' THEN format('Tax year %s: back payment of %s was due on %s, not planned because it is assumed to be paid. The user should check that it is.', p_year, x.amount, p_day)

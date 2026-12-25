@@ -69,7 +69,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL savings plan reactivate [P2 geplante Aenderung]: % | % | %', r, pg_temp.due('__ssr_p2__'), pg_temp.notes(r); END IF;
   IF NOT EXISTS (SELECT 1 FROM finance.savings_plans s JOIN finance.recurring_payments x ON x.id = s.recurring_payment_id
                   WHERE s.name = '__ssr_p2__' AND s.savings_goal_id = g AND s.status = 'active' AND x.id = (r->>'recurring_payment_id')::int
-                    AND x.predecessor_id = (r->>'previous_rp_id')::int AND x.valid_from = core.fn_today()) THEN
+                    AND x.predecessor_id = (r->>'previous_rp_id')::int AND x.valid_from = GREATEST(core.fn_today(), pg_temp.m(0) + 1)) THEN   -- am Ersten ist heute schon erledigt
     RAISE EXCEPTION 'FAIL savings plan reactivate [P2 Sparziel und Kette]: %', r; END IF;
 
   -- P3 nur pausiert: die geplante Aenderung kommt wie geplant und wird genannt

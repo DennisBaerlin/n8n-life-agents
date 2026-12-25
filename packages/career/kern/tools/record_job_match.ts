@@ -11,7 +11,7 @@ export default defineWriteTool({
     employer: { type: 'string', description: 'The employer / company name, if stated' },
     location: { type: 'string', description: 'The work location (city), if stated' },
     url: { type: 'string', description: 'The link to the posting, if present' },
-    external_id: { type: 'string', description: 'The reference number of the posting, if stated' },
+    external_id: { type: 'string', description: 'The external reference or ID of the posting if present (e.g. a Bundesagentur refnr), else omit' },
   },
   write: { fn: 'career.fn_record_job_match', role: 'host' },
   params: (i, ctx) => ({

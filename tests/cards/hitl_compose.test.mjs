@@ -352,11 +352,13 @@ test('Zweite, spaetere Aenderung: die Karte sagt, dass die frueher geplante blei
   }
 });
 
-test('Versicherung wieder aktiv mit neuem Beitrag: naechste Zahlung nur, wenn sie vor Gilt ab liegt', () => {
-  const card = (effective_from) => toolCard('tool_set_insurance', { insurance_name: 'Probe', status: 'active', premium_amount: '22' },
-    { previous_premium_amount: 20, premium_amount: 22, effective_from, first_due: '2027-02-01', first_due_amount: 20 }, { status: 'cancelled' });
+test('Versicherung wieder aktiv mit neuem Beitrag: naechste Zahlung nur, wenn sie einen anderen Tag nennt als Gilt ab', () => {
+  const card = (effective_from, first_due_amount = 20) => toolCard('tool_set_insurance', { insurance_name: 'Probe', status: 'active', premium_amount: '22' },
+    { previous_premium_amount: 20, premium_amount: 22, effective_from, first_due: '2027-02-01', first_due_amount }, { status: 'cancelled' });
   assert.match(card('2027-05-01'), /Nächste Zahlung: 20,00\s€ am 01\.02\.2027/);
   assert.ok(!/Nächste Zahlung/.test(card('2027-02-01')));
+  // gilt ab heute, abgebucht wird erst spaeter
+  assert.match(card('2027-01-20', 22), /Nächste Zahlung: 22,00\s€ am 01\.02\.2027/);
 });
 
 test('Gekuendigte Versicherung wieder aktiv: naechste Zahlung, entfallenes Ende, was wie geplant kommt', () => {

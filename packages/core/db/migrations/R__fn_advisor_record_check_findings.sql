@@ -203,8 +203,11 @@ BEGIN
                                                                  || COALESCE(' · ' || (v_f->'ref_b'->>'topic'), ''))),
                        jsonb_build_object('kind', 'quote', 'text', v_f->>'quote_b')) ELSE '[]'::jsonb END
                 || CASE WHEN jsonb_typeof(v_f->'proposal') = 'object'
-                        THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.finding_proposal'),
-                                 jsonb_build_object('kind', 'text', 'text', COALESCE(v_f->'proposal'->>'content', v_f->'proposal'->>'section_content')))
+                        THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.finding_proposal'))
+                             || CASE WHEN lower(btrim(COALESCE(v_f->'proposal'->>'remove', ''))) = 'true'
+                                     THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.topic_remove',
+                                              'params', jsonb_build_object('topic', v_f->'proposal'->>'topic'))) ELSE '[]'::jsonb END
+                             || jsonb_build_array(jsonb_build_object('kind', 'text', 'text', COALESCE(v_f->'proposal'->>'content', v_f->'proposal'->>'section_content')))
                         ELSE jsonb_build_array(jsonb_build_object('kind', 'text', 'text', v_f->>'question')) END;
         ELSIF v_f->>'category' = 'missing_part' THEN
             v_lines := v_lines || jsonb_build_array(jsonb_build_object('kind', 'text', 'key', 'core.prompt.finding_missing_part',

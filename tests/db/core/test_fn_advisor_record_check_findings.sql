@@ -170,6 +170,20 @@ BEGIN
   IF (NOT EXISTS (SELECT 1 FROM agent.chat_prompts WHERE payload->>'role' = 'overview' AND card::text LIKE '%check_step_enter", "kind": "row", "params": {"n": 1}%')) IS NOT FALSE THEN
     RAISE EXCEPTION 'FAIL [danach einzutragen]: %', (SELECT card FROM agent.chat_prompts WHERE payload->>'role' = 'overview' ORDER BY id DESC LIMIT 1); END IF;
   RAISE NOTICE 'PASS [Schlusspruefung fuellt auf]';
+
+  -- ein Vorschlag, der ein Thema streicht, sagt das auf der Karte; ein gewoehnlicher nicht
+  PERFORM pg_temp.sv('goals_triggers','Y','bleibt');
+  r := agent.fn_advisor_record_check_findings(jsonb_build_object('domain','__fc__','chat_id','111','findings', jsonb_build_array(
+         jsonb_build_object('category','missing','ref_a','{"section_key":"goals_triggers","topic":"Z"}'::jsonb,'quote_a','neu',
+           'proposal','{"section_key":"goals_triggers","topic":"Z","content":"Doppelt mit Y.","remove":"true"}'::jsonb),
+         jsonb_build_object('category','missing','ref_a','{"section_key":"goals_triggers","topic":"Y"}'::jsonb,'quote_a','bleibt',
+           'proposal','{"section_key":"goals_triggers","topic":"Y","content":"Bleibt so."}'::jsonb))));
+  IF ((r->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [Streichen]: %', r; END IF;
+  IF ((SELECT jsonb_path_query_array(card, '$.lines[*] ? (@.key == "core.prompt.topic_remove" || @.text == "Doppelt mit Y.")') FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>1)::bigint)
+        IS DISTINCT FROM '[{"kind":"label","key":"core.prompt.topic_remove","params":{"topic":"Z"}},{"kind":"text","text":"Doppelt mit Y."}]'
+      OR (SELECT card::text FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>2)::bigint) LIKE '%topic_remove%') IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [Streichen Karte]: %', (SELECT card FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>1)::bigint); END IF;
+  RAISE NOTICE 'PASS [Vorschlag streicht]';
 END $$;
 
 ROLLBACK;

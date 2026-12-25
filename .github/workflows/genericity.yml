@@ -609,10 +609,10 @@ jobs:
           # b traegt wie ein echter Release-Bau seine eigene Nummer (der Kern vergleicht sie mit VERSION der Daten).
           printf 'FROM ci-ops-master:a\nENV RELEASE_TAG=v9.1.0\nLABEL io.lifeagents.ci=b\n' | docker build -q -t ci-ops-master:b -
           printf 'FROM ci-ops-master:a\nRUN rm /usr/bin/jq\n' | docker build -q -t ci-ops-master:c -
-          printf '%s\n' 'FROM ci-ops-master:b' \
-            "RUN printf '\\nupgrade_finish() { die \"CI: Fehler nach der Sicherung\"; }\\n' >> /opt/lifeagents/provisioning/lib/upgrade_guard.sh" \
+          printf '%s\n' 'FROM ci-ops-master:b' 'ENV RELEASE_TAG=v9.2.0' \
+            "RUN printf '\\napply_schema() { die \"CI: Fehler nach der Sicherung\"; }\\n' >> /opt/lifeagents/provisioning/lib/apply_schema.sh" \
             | docker build -q -t ci-ops-master:d -
-          docker run --rm --entrypoint tail ci-ops-master:d -n 2 /opt/lifeagents/provisioning/lib/upgrade_guard.sh
+          docker run --rm --entrypoint tail ci-ops-master:d -n 2 /opt/lifeagents/provisioning/lib/apply_schema.sh
           # b ist das Ziel des Update-Auftrags: per Digest aus dem Register (so nennt es die compose.yml des Release-Baums).
           docker tag ci-ops-master:b 127.0.0.1:5000/ci/ops-master:b
           docker push -q 127.0.0.1:5000/ci/ops-master:b >/dev/null
@@ -1053,6 +1053,15 @@ jobs:
           docker exec "$LA_PROJECT-master" test -e /var/lib/lifeagents/upgrade.pending   # gescheitert NACH der Sicherung
           test "$(docker exec "$LA_PROJECT-master" lifeagents version)" = v9.1.0
           grep -qxF "FROM_MASTER_IMAGE=$B_REF" <(docker exec "$LA_PROJECT-master" cat /var/lib/lifeagents/upgrade.pending)
+          # Wiederholung im selben master: Sicherung und Rueckweg-Ziel bleiben die vom ersten Versuch.
+          kept() { docker exec "$LA_PROJECT-master" sh -c 'grep -E "^(FROM_|BACKUP=)" /var/lib/lifeagents/upgrade.pending; ls /var/lib/lifeagents/backups'; }
+          before="$(kept)"
+          rc=0; docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/provision.sh > "$RUNNER_TEMP/retry.txt" 2>&1 || rc=$?
+          tail -5 "$RUNNER_TEMP/retry.txt"
+          test "$rc" != 0
+          grep -q 'CI: Fehler nach der Sicherung' "$RUNNER_TEMP/retry.txt"
+          test "$(kept)" = "$before"
+          test "$(docker exec "$LA_PROJECT-master" bash -c '. /opt/lifeagents/provisioning/lib/common.sh; rt_master_image_by_tag v9.1.0')" = "$B_REF"
           docker exec "$LA_PROJECT-master" lifeagents rollback --yes
           done=""
           for _ in $(seq 1 180); do

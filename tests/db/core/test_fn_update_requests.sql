@@ -426,7 +426,7 @@ BEGIN
     IF position('callback_data' IN r->>'keyboard') > 0 OR position('https://example.org/hilfe#unchanged' IN r->>'keyboard') = 0
     THEN RAISE EXCEPTION 'FAIL [15d % Knoepfe]: %', v_txt, r->'keyboard'; END IF;
   END LOOP;
-  -- pg_major aus upgrade_detect kommt nach `result_set changed true` (Schritt base), aber vor jedem Tausch -> trotzdem
+  -- pg_major aus upgrade_detect kann mit changed=true kommen (Merkzettel eines frueheren Laufs), aber vor jedem Tausch -> trotzdem
   -- "nichts geaendert" mit Grund, nie "mittendrin" (dessen Kopf nennt keinen Grund) und kein Rueckweg.
   UPDATE core.update_requests SET changed = true, stage = 'base' WHERE id = v_id;
   r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'cli', 'docker exec -i la-x-master lifeagents'));

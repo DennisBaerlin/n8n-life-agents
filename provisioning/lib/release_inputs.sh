@@ -449,9 +449,9 @@ _hold_update_for_missing_keys() {
   # shellcheck disable=SC2086  # bewusst ungequotet: die Key-Liste (Bezeichner ohne Leerzeichen) je Zeile sortieren
   keyset="$(printf '%s\n' $keys | sort | tr '\n' ' ')"
   prev="$(cat "$marker" 2>/dev/null || true)"
-  cli="$(rt_master_cli_hint tty)"   # reconfigure fragt nach -> im Verbund -it
+  cli="$(rt_master_cli_hint tty)"   # update fragt im Terminal nach -> -it
   # Im Verbund ist der master schon der neue (Tausch vor provision.sh); unveraendert sind Daten und installierte Version.
-  warn "Update wartet: Pflichtangaben fehlen (${labels}). An den Daten wurde nichts geändert, die installierte Version läuft weiter. Nachtragen: ${cli} reconfigure (danach läuft das nächste Update normal)."
+  warn "Update wartet: Pflichtangaben fehlen (${labels}). An den Daten wurde nichts geändert, die installierte Version läuft weiter. Nachtragen und Update fortsetzen: ${cli} update (fragt nach der Angabe)."
   result_set missing_keys "$labels"
   result_set changed false
   result_set status held
@@ -489,8 +489,8 @@ collect_release_inputs() {
   # Nicht interaktiv: Pflichtangaben vorab gesammelt pruefen (Subiquity-/Proxmox-Autoinstall-
   # Muster: alles Fehlende in einer Meldung, vor jedem Installationsschritt). Erstinstallation: Abbruch. Bestandsinstanz:
   # "Update wartet" (_hold_update_for_missing_keys) — nichts einspielen, die installierte Version laeuft weiter, der Owner
-  # bekommt einmal Bescheid; kein Abbruch per `die` (die Abhilfe `lifeagents reconfigure` laeuft ueber die installierte
-  # Version). Gehalten wird nur fuer Keys, die reconfigure auch abfragt (_host_editable_keys) — sonst haelt eine Instanz
+  # bekommt einmal Bescheid; kein Abbruch per `die` (die Abhilfe `lifeagents update` im Terminal fragt nach und spielt
+  # die neue Version ein; `reconfigure` triebe den alten Baum im neuen master). Gehalten wird nur fuer Keys, die reconfigure auch abfragt (_host_editable_keys) — sonst haelt eine Instanz
   # mit Owner-Skelett, deren Name nie in core.env stand, fuer immer an (Name/Geburtsdatum fragt reconfigure dann nicht
   # mehr); solche Luecken bleiben eine Warnung.
   if ! ui_interactive; then

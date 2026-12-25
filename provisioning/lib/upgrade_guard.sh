@@ -10,11 +10,13 @@
 #                      ganze DB per pg_dump -Fc verschluesselt sichern (common.sh gpg_sym_encrypt, core.backup_key).
 #                      Danach tauschen install_postgres/install_n8n die Container bei stehendem n8n; install_n8n_unit
 #                      startet + wartet hart auf /healthz/readiness (UPGRADE_ACTIVE).
-#   upgrade_finish   — sobald der Tausch steht (n8n bereit + Gateway neu gestartet): Merkzettel weg, Sicherungen bis
-#                      auf die letzten UPGRADE_KEEP raeumen. Das Workflow-Deploy danach ist ein normaler, wiederholbarer
-#                      Schritt — ein dort gescheiterter Lauf soll beim naechsten Update nicht erneut stoppen/neu starten.
+#   upgrade_finish   — nach install_cli: Merkzettel weg, Sicherungen bis auf die letzten UPGRADE_KEEP raeumen. Vorher sind
+#                      die Daten halb umgebaut und VERSION nennt noch den alten Stand; ein Lauf ohne Merkzettel sicherte dann die
+#                      halb umgebauten Daten, und der Rueckweg naehme diese Sicherung.
+# VERSION ist der Stand der Daten; das Programm dazu ist das lokale master-Abbild mit dieser Nummer. Welches Abbild gerade
+# laeuft, sagt darueber nichts: Nach einem gescheiterten Update ist das schon das neue.
 # Der Merkzettel (upgrade.pending) haelt den Zustand ueber Abbrueche: existiert er, setzt jeder Wiederholungslauf
-# die Sicherung voraus (fehlt sie, wird sie gezogen, solange noch etwas zu tauschen ist) und startet n8n + Gateway neu.
+# die Sicherung voraus (fehlt sie, wird sie gezogen, solange noch nichts getauscht ist: SWAPPING) und startet n8n + Gateway neu.
 # Rueckweg bewusst manuell (upgrade_rollback_hint -> `lifeagents rollback` mit Rueckfrage): ein automatisches Zurueckspielen
 # auf eine halb migrierte DB waere riskanter als ein Mensch im Loop.
 # Ein normales Update ohne Versionswechsel beruehrt nichts davon (kein Stopp, keine Sicherung).
@@ -87,9 +89,17 @@ _upg_installed_release() {
   return 0
 }
 
-# _upg_db_exists — 0, wenn PG laeuft und die App-DB existiert (sonst: Erstinstallation, nichts zu schuetzen).
+# _upg_db_exists — 0, wenn die App-DB existiert; 1 = Erstinstallation, nichts zu schuetzen. Gibt es schon eine VERSION, ist
+#   eine unerreichbare Datenbank ein Defekt und nie eine Erstinstallation (sonst liefe der Umbau ohne Sicherung).
 _upg_db_exists() {
-  [ "$(pg_su_psql -X -tAc "SELECT 1 FROM pg_database WHERE datname='${N8N_DB_NAME}'" 2>/dev/null)" = 1 ]
+  local out
+  if ! svc_is_active postgresql \
+     || ! out="$(pg_su_psql -X -tAc "SELECT 1 FROM pg_database WHERE datname='${N8N_DB_NAME}'" 2>/dev/null)"; then
+    [ ! -e "$(lifeagents_version_marker)" ] \
+      || die_because db "Die Datenbank ist nicht erreichbar, also ist keine Sicherung möglich — Update abgebrochen, es wurde nichts geändert. Prüfen: lifeagents doctor, dann 'lifeagents update' erneut starten."
+    return 1
+  fi
+  [ "$out" = 1 ]
 }
 
 # _upg_load_backup_key — Sicherungsschluessel nach _UPG_KEY, seine Tabelle nach _UPG_KEY_TABLE (direkt rufen, nicht in
@@ -191,15 +201,13 @@ upgrade_detect() {
   [ -f "$UPGRADE_MARKER" ] && return 0
   UPGRADE_CHANGES="$(_upg_changes)"
   [ -n "$UPGRADE_CHANGES" ] || return 1
-  svc_is_active postgresql || return 1
-  _upg_db_exists || return 1
-  return 0
+  _upg_db_exists
 }
 
 # upgrade_prepare — Merkzettel, Abwarten, Stopp, Sicherung (siehe Kopf). Fehlgeschlagene Sicherung = Abbruch, bevor
 # irgendetwas getauscht wurde; n8n laeuft dann in der alten Version weiter.
 upgrade_prepare() {
-  local from backup line
+  local from backup line swapping
   # shellcheck disable=SC2034  # gelesen von install_n8n.sh + install_llm_gateway.sh (erzwungener Neustart)
   UPGRADE_ACTIVE=1
   # PostgreSQL sicher an (ein frueher Lauf kann mitten im PG-Tausch abgebrochen sein; install_postgres startet es sonst
@@ -216,12 +224,16 @@ upgrade_prepare() {
 
   if [ -f "$UPGRADE_MARKER" ]; then
     backup="$(read_env_value "$UPGRADE_MARKER" BACKUP || true)"
+    swapping="$(read_env_value "$UPGRADE_MARKER" SWAPPING || true)"
+    # Umgebaut und keine Sicherung da: jetzt zu sichern hielte halb umgebaute Daten fuer den Stand von vorher.
+    if [ "$swapping" = 1 ] && [ ! -s "$backup" ]; then backup=''; env_upsert "$UPGRADE_MARKER" BACKUP ''; fi
+    [ -n "$(read_env_value "$UPGRADE_MARKER" FROM_MASTER_IMAGE || true)" ] || _upg_record_master_from
     UPGRADE_CHANGES="$(_upg_changes)"
     warn "Ein früheres Update wurde nicht abgeschlossen — setze es fort (Sicherung: ${backup:-keine})."
     if [ -z "$UPGRADE_CHANGES" ]; then _upg_backup_recorded "$backup"; return 0; fi   # alles schon getauscht -> nur Neustart + Pruefung
     _upg_drain; _upg_stop_n8n
     # Damals ohne Schluessel, inzwischen mit -> jetzt doch sichern (der Merkzettel bekommt den Pfad nachgetragen).
-    if [ -z "$backup" ] && [ -n "$_UPG_KEY" ]; then
+    if [ -z "$backup" ] && [ -n "$_UPG_KEY" ] && [ "$swapping" != 1 ]; then
       backup="$(_upg_new_backup_path)"
       env_upsert "$UPGRADE_MARKER" BACKUP "$backup"
       env_upsert "$UPGRADE_MARKER" KEY_TABLE "$_UPG_KEY_TABLE"
@@ -233,6 +245,7 @@ upgrade_prepare() {
         || die_because backup "Sicherung fehlgeschlagen — Update angehalten, n8n bleibt gestoppt. Platz prüfen (df -h ${UPGRADE_BACKUP_DIR}) und 'lifeagents update' erneut starten."
     fi
     _upg_backup_recorded "$backup"
+    env_upsert "$UPGRADE_MARKER" SWAPPING 1
     return 0
   fi
 
@@ -247,8 +260,7 @@ upgrade_prepare() {
   printf 'FROM_N8N=%s\nFROM_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=%s\nSTARTED=%s\n' \
     "$from" "$(cat "$(lifeagents_version_marker)" 2>/dev/null || true)" "$backup" \
     "$_UPG_KEY_TABLE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | write_file "$UPGRADE_MARKER" 0600
-  # Der Rueckweg wechselt den master auf das vorherige Image zurueck (lib/master_swap.sh). Laeuft dieser Lauf nach einem
-  # master-Wechsel, stehen Image + compose.yml von vorher noch im Wechsel-Ordner; sonst ist es das laufende.
+  result_set changed true
   _upg_record_master_from
 
   _upg_drain
@@ -262,8 +274,10 @@ upgrade_prepare() {
   else
     rm -f "$UPGRADE_MARKER"
     svc_start n8n || true
+    if svc_is_active n8n; then result_set changed false; fi
     die_because backup "Sicherung fehlgeschlagen — Update abgebrochen, es wurde nichts getauscht (n8n läuft weiter in Version ${from}). Platz prüfen: df -h ${UPGRADE_BACKUP_DIR}"
   fi
+  env_upsert "$UPGRADE_MARKER" SWAPPING 1   # ab hier ist eine fehlende Sicherung nicht mehr nachholbar
 }
 
 # _upg_backup_recorded <sicherung> — eine vorhandene Sicherung fuer den Rueckweg + die Chat-Meldung festhalten (frischer
@@ -272,29 +286,57 @@ upgrade_prepare() {
 _upg_backup_recorded() {
   local b="$1"
   [ -n "$b" ] && [ -s "$b" ] || return 0
-  if [ ! -s "${b}.meta" ] && [ -f "$UPGRADE_MARKER" ]; then cp -f "$UPGRADE_MARKER" "${b}.meta" && chmod 0600 "${b}.meta"; fi
+  if [ -f "$UPGRADE_MARKER" ] && ! cmp -s "$UPGRADE_MARKER" "${b}.meta"; then cp -f "$UPGRADE_MARKER" "${b}.meta" && chmod 0600 "${b}.meta"; fi
   result_set backup "$b"
 }
 
-# _upg_record_master_from — Image + compose.yml vor diesem Update in den Merkzettel (FROM_MASTER_IMAGE, FROM_COMPOSE).
-#   Nach einem master-Wechsel (lib/master_swap.sh) stehen sie noch im Wechsel-Ordner, sonst gilt das laufende. Die Datei liegt
-#   neben der Sicherung (<sicherung>.compose.yml), damit der Rueckweg auch nach upgrade_finish weiss, wohin zurueck.
+# _upg_record_master_from — das Programm zu FROM_RELEASE (Abbild + compose.yml) in den Merkzettel (FROM_MASTER_IMAGE,
+#   FROM_COMPOSE). Die Datei liegt neben der Sicherung (<sicherung>.compose.yml), damit der Rueckweg auch nach upgrade_finish
+#   weiss, wohin zurueck. Kein passendes Abbild: beide Felder bleiben leer und der Rueckweg haelt an, statt zu raten.
 _upg_record_master_from() {
-  local img="${LA_MASTER_IMAGE:-}" src="$LA_COMPOSE_FILE" dst backup
-  if master_swap_pending; then img="$(_swap_get FROM)"; src="$SWAP_DIR/compose.old.yml"; fi
+  local want img dst backup
+  want="$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE || true)"
   backup="$(read_env_value "$UPGRADE_MARKER" BACKUP || true)"
   dst="${backup:-$UPGRADE_MARKER}.compose.yml"
   mkdir -p "$(dirname "$dst")"
-  install -m 0600 "$src" "$dst"
+  if ! img="$(_upg_master_of "$want" "$dst")"; then
+    warn "Das Programm-Paket der Version ${want} liegt hier nicht mehr eindeutig vor — zurück auf sie geht es nach diesem Update nicht von selbst."
+    return 0
+  fi
   env_upsert "$UPGRADE_MARKER" FROM_MASTER_IMAGE "$img"
   env_upsert "$UPGRADE_MARKER" FROM_COMPOSE "$dst"
 }
 
-# upgrade_finish — sobald der Tausch steht (n8n bereit, Gateway neu gestartet; vor dem Workflow-Deploy): Merkzettel weg,
-# alte Sicherungen bis auf die letzten UPGRADE_KEEP raeumen (erst jetzt, damit ein gescheiterter Tausch nie die juengste loescht).
+# _upg_master_of <release> <ziel> — master-Abbild dieses Release auf stdout, seine compose.yml nach <ziel>; rc 1 = keins.
+#   Der Ausgang eines offenen master-Wechsels bzw. das laufende zuerst: Dort liegt die compose.yml mit ihren Pins bereit.
+_upg_master_of() {
+  local want="$1" dst="$2" img="${LA_MASTER_IMAGE:-}" src="$LA_COMPOSE_FILE"
+  if master_swap_pending; then img="$(_swap_get FROM)"; src="$SWAP_DIR/compose.old.yml"; fi
+  if _upg_same_release "$(rt_image_release_tag "$img" || true)" "$want"; then
+    install -m 0600 "$src" "$dst" || return 1
+  else
+    img="$(rt_master_image_by_tag "$want")" && rt_image_compose "$img" | write_file "$dst" 0600 && [ -s "$dst" ] || { rm -f "$dst"; return 1; }
+  fi
+  printf '%s' "$img"
+}
+
+# _upg_same_release <a> <b> — 0, wenn beide dieselbe Release-Nummer sind oder eine keine ist (dev-Stand: nicht vergleichbar).
+_upg_same_release() {
+  local t
+  for t in "$1" "$2"; do is_release_tag "$t" || is_prerelease_tag "$t" || return 0; done
+  [ "$1" = "$2" ]
+}
+
+# upgrade_finish — nach install_cli: Merkzettel weg, alte Sicherungen bis auf die letzten UPGRADE_KEEP raeumen. Nur, wenn dieser
+# Lauf das Release des laufenden master einspielte: `reconfigure` faehrt nach einem gescheiterten Update noch den alten Baum
+# im neuen master und beendet das Update nicht.
 upgrade_finish() {
   [ -f "$UPGRADE_MARKER" ] || return 0
   local backup
+  if ! _upg_same_release "$(rt_master_release_tag || true)" "${RELEASE_TAG:-}"; then
+    warn "Das angefangene Update ist noch offen — die Sicherung von vorher bleibt. Fortsetzen: lifeagents update"
+    return 0
+  fi
   backup="$(read_env_value "$UPGRADE_MARKER" BACKUP || true)"
   rm -f "$UPGRADE_MARKER"
   # Korrektur-Ordner der vorigen n8n-Fassung: erst jetzt, der neue Container laeuft mit seinen eigenen (lib/n8n_patches.sh).

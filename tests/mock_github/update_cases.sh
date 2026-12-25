@@ -197,7 +197,7 @@ else fail run_partial "outcome=$o $(show "$(tg_all)")"; fi
 # 8 wartet auf eine Angabe -> held, genau Start + Halt-Meldung mit der fehlenden Angabe
 installed v9.9.8; reset_db; scenario held; tg_clear; id="$(request v9.9.10)"; cli --run-requested
 o="$(outcome "$id")"
-if [ "${o%%|*}" = held ] && [ "$(tg_n)" = 2 ] && tg_has 'ANTHROPIC_API_KEY' && tg_has 'update-hilfe.html#held' && ! tg_has 'lifeagents reconfigure'; then pass run_held
+if [ "${o%%|*}" = held ] && [ "$(tg_n)" = 2 ] && tg_has 'ANTHROPIC_API_KEY' && tg_has 'update-hilfe.html#held' && ! tg_has 'lifeagents update'; then pass run_held
 else fail run_held "outcome=$o sends=$(tg_n) $(show "$(tg_all)")"; fi
 
 # 9 mittendrin abgebrochen -> failed/workflows/changed + Wiederholen, Rueckweg, kein Problem melden, Detail nicht im Knopf

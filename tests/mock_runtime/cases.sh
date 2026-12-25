@@ -14,6 +14,7 @@
 #   I  Sicherungs-Takt (backup_cli.sh): Hilfe ohne crontab, "faellig"-Rechnung, Chat-Hinweis mit Start-App-Text.
 #   D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch, Tunnel (Tailscale).
 #   G  Fingerabdruck des Workflow-Deploys: n8n-Version je Einstieg gleich, Versionswechsel aendert ihn.
+#   RW Rueckweg nach einem wiederholten Update (echtes main von provision.sh); eigene Datei rollback_retry_cases.sh.
 #   SU Linux-Einrichter provisioning/setup.sh (Pruefungen vor jeder Aenderung, Docker-Einrichtung, Kern-Aufruf, Befehl + Systemd-Einheit,
 #      Abbau); eigene Datei setup_cases.sh, hier eingebunden.
 #   SH Fallen der Shell im Lib-Code (Geheimnis im argv, umgeleitetes stderr, offene Sperre, stiller Abbruch unter pipefail);
@@ -2529,6 +2530,8 @@ ik_open() (
 eq IK.offener-wechsel-und-merkzettel 'busybox:1.37@sha256:b1 m:new m:old m:older n8nio/n8n:2.45.7@sha256:n1 postgres:17@sha256:p3 postgres:17@sha256:p4 postgres:17@sha256:p5 ' "$(ik_open)"
 # ---------------------------------------------------------------------------- IP: alte eigene Abbilder aufraeumen
 . "$(dirname "${BASH_SOURCE[0]}")/images_cases.sh"
+# ---------------------------------------------------------------------------- RW: Rueckweg nach einem wiederholten Update
+. "$(dirname "${BASH_SOURCE[0]}")/rollback_retry_cases.sh"
 # ---------------------------------------------------------------------------- CL: Befehl in Meldungen
 # Eine Adresse (rt_master_cli_hint): `docker exec -i <projekt>-master lifeagents`; -it fuer Befehle mit Rueckfrage
 # (rollback/reconfigure brechen mit nur -i ab). Der Runner gibt beide Formen an core.fn_update_report mit.
@@ -2544,7 +2547,7 @@ cl_report() (   # cl_report -> das p, das _ur_report an die DB gibt (cli|cli_tty
 eq CL.runner-verbund 'docker exec -i la-x-master lifeagents|docker exec -it la-x-master lifeagents' "$(cl_report)"
 # ---------------------------------------------------------------------------- HL: Halt-Nachricht, wenn eine Pflichtangabe fehlt
 # Unbeaufsichtigtes Update haelt an: Telegram-Text aus dem Katalog in der Owner-Sprache, ohne Befehl, mit Link auf den
-# Hilfe-Abschnitt; der Befehl aus rt_master_cli_hint (reconfigure fragt nach -> -it) steht nur im Protokoll.
+# Hilfe-Abschnitt; der Befehl aus rt_master_cli_hint (update fragt nach -> -it) steht nur im Protokoll.
 hl_case() (   # hl_case <lang> -> der Telegram-Text
   LA_PROJECT=la-x
   _pkg_dir() { printf '%s' "$ROOT/packages"; }
@@ -2559,7 +2562,7 @@ hl_not() { case "$2" in *"$3"*) fail "$1" "unerwartet '$3' in: $2" ;; *) pass "$
 HLD="$(hl_case de)"; HLE="$(hl_case en)"
 hl_has HL.verbund-daten "$HLD" 'An deinen Daten wurde nichts geändert'
 hl_has HL.verbund-angabe "$HLD" 'Anthropic-Schlüssel'
-hl_has HL.verbund-befehl-im-protokoll "$(cat "$W/hl.log")" 'docker exec -it la-x-master lifeagents reconfigure'
+hl_has HL.verbund-befehl-im-protokoll "$(cat "$W/hl.log")" 'docker exec -it la-x-master lifeagents update'
 hl_not HL.verbund-kein-befehl-im-chat "$HLD" 'lifeagents'
 hl_not HL.verbund-kein-server "$HLD" 'Server'
 hl_not HL.verbund-kein-sudo "$HLD" 'sudo'

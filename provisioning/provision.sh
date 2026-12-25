@@ -292,6 +292,7 @@ main() {
     || die_because locked "Gerade läuft schon ein Update oder eine Einrichtung (Sperre ${LIFEAGENTS_UPDATE_LOCK}) — danach erneut starten."
   result_set status running
   result_set stage preflight
+  if [ -f "$UPGRADE_MARKER" ]; then result_set changed true; else result_set changed false; fi   # Merkzettel = schon halb umgebaut
 
   # Release-Eingaben: erst den Merge-Store laden (override-first, idempotent), dann fehlende
   # interaktiv erfragen (nur Release+TTY). Vor derive_network_config — DOMAIN bestimmt die
@@ -406,7 +407,6 @@ main() {
   preflight
   ui_step_done "$(_preflight_summary)"
   ui_step 'Basis-Pakete installieren' base
-  result_set changed true   # ab hier aendert der Lauf das System (Fehler-Hilfe: nicht mehr "nichts geaendert")
   log "Die Basis-Pakete stecken im master-Image."
   prepare_n8n_env        # mint/preserve secrets + render env (PG needs the DB password)
   ui_step_done
@@ -420,6 +420,7 @@ main() {
     upgrade_prepare
     ui_step_done
   fi
+  result_set changed true   # ab hier aendert der Lauf das System (Fehler-Hilfe: nicht mehr "nichts geaendert")
   ui_step "PostgreSQL ${PG_VERSION} einrichten" postgres
   install_postgres
   ui_step_done
@@ -429,8 +430,6 @@ main() {
   ui_step 'KI-Gateway und Bild-Maler einrichten' gateway
   install_llm_gateway
   install_card_renderer
-  # Versionswechsel steht -> Merkzettel weg, alte Sicherungen raeumen; ein Abbruch vor hier laesst ihn stehen (naechster Lauf setzt fort).
-  upgrade_finish
   ui_step_done
 
   # --- Core-Install (bare; lokales psql, kein API-Key noetig) — Bundle = Metapackage ----
@@ -511,6 +510,7 @@ main() {
 
   ui_step 'Verwaltungsbefehl lifeagents einrichten' cli
   install_cli            # lifeagents-Admin-CLI nach /usr/local/bin + Provisioning-Baum spiegeln
+  upgrade_finish         # erst mit der neuen VERSION: ein Abbruch vorher behaelt Merkzettel + Sicherung fuer den Rueckweg
   install_release_keyring  # einmalig: ab jetzt nur noch unterschriebene Updates (nie ueberschrieben)
   ui_step_done
   # Ein altes GH_TOKEN (aus core.env + Alt-Bootstrap-Env) braucht die neue CLI nicht mehr. Erst nach install_cli:

@@ -1,0 +1,190 @@
+# rollback_retry_cases.sh — RW: Rueckweg nach einem wiederholten Update. Eingebunden von cases.sh (nutzt $W, $ROOT, eq, pass, fail).
+# Faehrt das echte main von provision.sh (ohne seine letzte Zeile, den Aufruf) in einem eigenen bash mit upgrade_guard.sh,
+# runtime.sh und dem echten upgrade_rollback. Ersetzt sind docker (eigene Attrappe mit Abbildern samt Nummer), die Datenbank (eine
+# Textdatei: ihr Inhalt sagt, welches Release sie zuletzt umgebaut hat), gpg und die uebrigen Schritte.
+# Jeder Fall vergleicht "<Programm>|<VERSION>|<Daten>|<Zahl der Sicherungen>".
+# real-path-test: .github/workflows/genericity.yml (Schritt "Version jump, abort 3": echte Abbilder, Wechsel, Sicherung)
+# shellcheck shell=bash disable=SC2016,SC2034,SC2329  # Texte der Kind-Skripte stehen in einfachen Quotes; Variablen liest der Lib-Code
+R0=v9.0.0 R1=v9.1.0 R2=v9.2.0 R3=v9.3.0
+RWT="$W/rwtree"; mkdir -p "$RWT/provisioning" "$W/rwbin"
+for f in lib templates compose keys; do [ -e "$ROOT/provisioning/$f" ] && ln -s "$ROOT/provisioning/$f" "$RWT/provisioning/$f"; done
+ln -s "$ROOT/packages" "$RWT/packages"
+printf 'exit 0\n' > "$RWT/provisioning/doctor.sh"
+eq RW.aufbau-main-ist-letzte-zeile 'main "$@"' "$(tail -n1 "$ROOT/provisioning/provision.sh")"
+sed '$d' "$ROOT/provisioning/provision.sh" > "$RWT/provisioning/provision.main.sh"
+
+cat > "$W/rwbin/docker" <<'STUB'
+#!/usr/bin/env bash
+# Zustand in $RW: imgs ("<ref> <id> <nummer|->"), master (laufende ref), n8n + pg (an|aus).
+row() { awk -v r="$1" -v c="$2" '$1 == r {print $c; exit}' "$RW/imgs"; }
+rel() { local t; t="$(row "$1" 3)"; [ "$t" = - ] && t=''; printf 'PATH=/usr/bin\n%s' "${t:+RELEASE_TAG=$t
+}"; }
+last="${*: -1}"
+case "$1 ${2:-}" in
+  "image inspect")
+    [ -n "$(row "$last" 2)" ] || { echo "Error: No such image: $last" >&2; exit 1; }
+    [ "${3:-}" = -f ] || exit 0
+    case "$4" in *lifeagents.core*) echo 1 ;; *Config.Env*) rel "$last"; echo ;; *) row "$last" 2 ;; esac; exit 0 ;;
+  "inspect -f")
+    case "$3|$last" in
+      *Config.Env*'|'*-master) rel "$(cat "$RW/master")"; echo ;;
+      *State.Running*'|'*-n8n) [ "$(cat "$RW/n8n")" = an ] && echo true || echo false ;;
+      *State.Running*'|'*-postgres) [ "$(cat "$RW/pg")" = an ] && echo true || echo false ;;
+      *) exit 1 ;;
+    esac; exit 0 ;;
+  "run --rm") for a in "$@"; do i="$(row "$a" 2)"; [ -z "$i" ] || { printf 'services: {} # %s\n' "$i"; exit 0; }; done; exit 1 ;;
+  "compose -p")
+    case " $* " in
+      *' stop '*n8n*) echo aus > "$RW/n8n" ;;
+      *' start '*n8n*) [ -n "${RW_N8N_DEAD:-}" ] || echo an > "$RW/n8n" ;;
+    esac; exit 0 ;;
+esac
+echo "rw-docker: unerwartet: $*" >&2; exit 9
+STUB
+chmod +x "$W/rwbin/docker"
+
+cat > "$RWT/stubs.sh" <<'STUB'
+SWAP_DIR="$RW/swap"; SWAP_STATE="$RW/swap/state"; UPGRADE_STATE_DIR="$RW/state"; UPGRADE_MARKER="$RW/state/upgrade.pending"
+UPGRADE_BACKUP_DIR="$RW/bk"; LA_COMPOSE_FILE="$RW/compose.yml"
+lifeagents_version_marker() { printf '%s' "$RW/VERSION"; }
+for f in require_root update_lock_acquire load_install_env schema_baseline_guard reach_prepare _ask_initial_packages \
+         derive_network_config telegram_webhook_preflight _preflight_summary prepare_n8n_env install_postgres install_llm_gateway \
+         install_card_renderer ensure_lifeagents_dir wf_index_build register_package seed_data menus_defer_begin inject_credentials \
+         _wf_live_versions deploy_workflows _packages_to_process activate_inactive_workflows menus_flush install_release_keyring \
+         drop_legacy_repo_token reach_converge owner_connect_guided display_install_recap _recap_backup_kit heartbeat_record \
+         n8n_patches_prune images_prune_own pg_wait_ready _upg_drain _upg_carry_backup_keys rt_image_ensure rt_target_images \
+         lifeagents_db_name notify_owner_telegram; do eval "$f() { :; }"; done
+OWNER_CONNECT_RESULT=connected
+ui_interactive() { return 1; }
+bootstrap_owner() { N8N_API_KEY=test-fake-key; }
+collect_release_inputs() { if [ "$RW_FAIL" = held ]; then LIFEAGENTS_UPDATE_REQUESTED=1 _hold_update_for_missing_keys ANTHROPIC_API_KEY Angabe; fi; }
+preflight() { [ "$RW_FAIL" != vorpruefung ] || die vorpruefung; }
+rt_stack_pull() { [ "$RW_FAIL" != laden ]; }
+install_n8n() { svc_start n8n; [ "$RW_FAIL" != n8n ] || die n8n; }
+apply_schema() { echo "halb $RELEASE_TAG" > "$RW/db"; [ "$RW_FAIL" != spaet ] || die spaet; echo "Daten $RELEASE_TAG" > "$RW/db"; }
+install_cli() { printf '%s\n' "$RELEASE_TAG" > "$RW/VERSION"; }
+pg_su_exec() { case "$*" in cat*) echo 17 ;; pg_dump*) cat "$RW/db" ;; esac; }
+pg_su_psql() {
+  case "$*" in *pg_database*) case "${RW_PG:-}" in fehler) return 2 ;; leer) ;; *) echo 1 ;; esac ;; esac
+}
+pg_su_stdin() { cat > "$RW/db"; }
+_upg_load_backup_key() { _UPG_KEY="${RW_KEY-k}"; _UPG_KEY_TABLE=core.backup_key; }
+_upg_has_user_data() { return 1; }
+_upg_n8n_version() { echo 1.0.0; }
+_upg_new_backup_path() { local n; n="$(cat "$RW/zaehler")"; echo $((n + 1)) > "$RW/zaehler"; printf '%s/pre-upgrade-%s.dump.gpg' "$UPGRADE_BACKUP_DIR" "$n"; }
+backup_key_read() { echo k; }
+gpg_sym_encrypt() { [ "$RW_FAIL" != sicherung ] || return 1; cat > "$2"; }
+gpg_sym_decrypt_any() { _BK_HIT_KEY=k; }
+gpg_sym_decrypt() { cat "$2"; }
+_rb_compose_switch() { printf '%s\n' "$2" > "$RW/master"; cp "$3" "$RW/compose.rueckweg"; }
+STUB
+
+rw_ref() { printf 'reg.example/master@sha256:%s' "$1"; }
+rw_neu() {   # rw_neu <fall> — Installation auf R1; alle Abbilder liegen lokal, R1 steht in der eigenen Merkliste
+  RW="$W/rw_$1"; mkdir -p "$RW"/{state,bk,swap,etc}; export RW
+  printf '%s\n' "$(rw_ref r0) id-r0 $R0" "$(rw_ref r1) id-r1 $R1" "$(rw_ref r2) id-r2 $R2" "$(rw_ref r3) id-r3 $R3" > "$RW/imgs"
+  rw_ref r1 > "$RW/master"; echo an > "$RW/n8n"; echo an > "$RW/pg"; echo 1 > "$RW/zaehler"
+  echo "$R1" > "$RW/VERSION"; echo "Daten $R1" > "$RW/db"; echo 'services: {} # id-r1' > "$RW/compose.yml"
+  rw_ref r1 > "$RW/state/core-own-images"; echo >> "$RW/state/core-own-images"
+}
+rw_alte_sicherung() {   # die Sicherung des vorigen Updates (R0 -> R1)
+  local b="$RW/bk/pre-upgrade-alt.dump.gpg"
+  echo "Daten $R0" > "$b"; echo 'services: {} # id-r0' > "$b.compose.yml"
+  printf 'FROM_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=core.backup_key\nFROM_MASTER_IMAGE=%s\nFROM_COMPOSE=%s\n' "$R0" "$b" "$(rw_ref r0)" "$b.compose.yml" > "$b.meta"
+  touch -d '-1 day' "$b"
+}
+rw_bash() {   # rw_bash <release> <fehlerstelle|-> <befehl>
+  # hand-injected: Release-Nummer und laufendes Abbild setzt im master der Tick bzw. compose.yml; der Fall gibt beides wie dort vor
+  RW_FAIL="$2" RELEASE_TAG="$1" LA_MASTER_IMAGE="$(cat "$RW/master")" LIFEAGENTS_RUNTIME=compose LA_PROJECT=lifeagents \
+    LIFEAGENTS_DIR="$RW/etc" LIFEAGENTS_RESULT_FILE="$RW/ergebnis" INSTALL_PROFILE=release PATH="$W/rwbin:$PATH" \
+    bash -c '. "$1/provisioning/provision.main.sh"; . "$1/stubs.sh"; eval "$2"' _ "$RWT" "$3" >> "$RW/log" 2>&1 < /dev/null
+}
+rw_lauf() { : > "$RW/ergebnis"; rw_bash "$1" "${2:--}" 'main --profile release'; }   # erneuter Lauf im selben master
+rw_update() {   # rw_update <release> <r2|r3> [fehlerstelle] — master-Wechsel, dann der Lauf im neuen master
+  mkdir -p "$RW/swap"; cp "$RW/compose.yml" "$RW/swap/compose.old.yml"
+  printf 'PHASE=applying\nFROM=%s\nTO=%s\n' "$(cat "$RW/master")" "$(rw_ref "$2")" > "$RW/swap/state"
+  rw_ref "$2" > "$RW/master"; echo "services: {} # id-$2" > "$RW/compose.yml"
+  rw_lauf "$1" "${3:--}"
+  rm -f "$RW/swap/state" "$RW/swap/compose.old.yml"
+}
+rw_zurueck() { rw_bash "$(cat "$RW/VERSION")" - 'upgrade_rollback --yes'; }
+rw_erg() { read_env_value "$RW/ergebnis" "$1" 2>/dev/null || true; }
+rw_stand() {
+  printf '%s|%s|%s|%s' "$(awk -v r="$(cat "$RW/master")" '$1 == r {print $3}' "$RW/imgs")" "$(cat "$RW/VERSION")" "$(cat "$RW/db")" \
+    "$(find "$RW/bk" -name '*.dump.gpg' | wc -l | tr -d ' ')"
+}
+rw_merkzettel() { if [ -f "$RW/state/upgrade.pending" ]; then echo ja; else echo nein; fi; }
+
+rw_neu erfolg; rw_update $R2 r2
+eq RW.erfolg "$R2|$R2|Daten $R2|1 ok nein" "$(rw_stand) $(rw_erg status) $(rw_merkzettel)"
+rw_zurueck; eq RW.erfolg-rueckweg "$R1|$R2|Daten $R1|1" "$(rw_stand)"
+rw_neu spaet; rw_update $R2 r2 spaet; rw_zurueck
+eq RW.spaet-einmal "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+rw_neu spaet2; rw_update $R2 r2 spaet; rw_lauf $R2 spaet; rw_zurueck
+eq RW.spaet-zweimal "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+rw_neu spaet3; rw_update $R2 r2 spaet; rw_lauf $R2 spaet; rw_lauf $R2 spaet; rw_zurueck
+eq RW.spaet-dreimal "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+rw_neu n8n; rw_update $R2 r2 n8n; rw_lauf $R2 spaet; rw_zurueck
+eq RW.n8n-startet-nicht-dann-spaet "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+rw_neu held; rw_alte_sicherung; rw_update $R2 r2 held; rw_lauf $R2 spaet; rw_zurueck
+eq RW.held-dann-spaet "$R1|$R1|Daten $R1|2" "$(rw_stand)"
+eq RW.held-dann-spaet-compose 'services: {} # id-r1' "$(cat "$RW/compose.rueckweg" 2>/dev/null)"
+rw_neu sich; rw_update $R2 r2 sicherung; rw_lauf $R2 spaet; rw_zurueck
+eq RW.sicherung-scheitert-dann-spaet "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+rw_neu r3; rw_update $R2 r2 spaet; rw_update $R3 r3 spaet; rw_zurueck
+eq RW.naechstes-release "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+rw_neu r3held; rw_update $R2 r2 held; rw_update $R3 r3 spaet; rw_zurueck
+eq RW.held-dann-naechstes-release "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+rw_neu dannok; rw_update $R2 r2 spaet; rw_lauf $R2
+eq RW.wiederholt-dann-erfolg-raeumt "$R2|$R2|Daten $R2|1 nein" "$(rw_stand) $(rw_merkzettel)"
+rw_zurueck; eq RW.wiederholt-dann-erfolg "$R1|$R2|Daten $R1|1" "$(rw_stand)"
+
+# Abbruch, bevor das Programm im Merkzettel stand: die Wiederholung traegt es nach, auch in der Begleitdatei der Sicherung.
+rw_neu ohneprog; rw_update $R2 r2 spaet
+sed -i '/^FROM_MASTER_IMAGE=/d; /^FROM_COMPOSE=/d' "$RW/state/upgrade.pending" "$RW/bk/pre-upgrade-1.dump.gpg.meta"
+rw_lauf $R2 spaet
+eq RW.meta-nachgetragen "$(rw_ref r1)" "$(read_env_value "$RW/bk/pre-upgrade-1.dump.gpg.meta" FROM_MASTER_IMAGE 2>/dev/null)"
+rw_zurueck; eq RW.merkzettel-ohne-programm "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+# Ohne Sicherung umgebaut: nachtraeglich gesichert waeren es halb umgebaute Daten. Der Rueckweg haelt an.
+rw_neu ohnesich; export RW_KEY=''; rw_update $R2 r2 spaet; unset RW_KEY; rw_lauf $R2 spaet
+eq RW.umgebaut-ohne-sicherung "$R2|$R1|halb $R2|0" "$(rw_stand)"
+if rw_zurueck; then fail RW.umgebaut-ohne-sicherung-haelt-an "Rueckweg lief"; else eq RW.umgebaut-ohne-sicherung-haelt-an "$R2|$R1|halb $R2|0" "$(rw_stand)"; fi
+
+# Ein Abbild unter zwei Namen zaehlt einmal (Digest zuerst); zwei verschiedene mit derselben Nummer = keine Aussage, der Rueckweg haelt an.
+rw_neu namen; printf '%s\n' 'alias/master:r1 id-r1 '"$R1" >> "$RW/imgs"; printf '%s\n' alias/master:r1 "$(rw_ref r1)" > "$RW/state/core-own-images"
+rw_update $R2 r2 held; rw_lauf $R2 spaet
+eq RW.ein-abbild-zwei-namen "$(rw_ref r1)" "$(read_env_value "$RW/state/upgrade.pending" FROM_MASTER_IMAGE 2>/dev/null)"
+rw_neu doppelt; printf '%s\n' 'alias/master:x id-x '"$R1" >> "$RW/imgs"; printf '%s\n' alias/master:x > "$RW/state/core-foreign-images"
+rw_update $R2 r2 held; rw_lauf $R2 spaet
+if rw_zurueck; then fail RW.zwei-abbilder-eine-nummer-haelt-an "Rueckweg lief"; else eq RW.zwei-abbilder-eine-nummer-haelt-an "$R2|$R1|halb $R2|1" "$(rw_stand)"; fi
+
+# `changed` traegt die Aussage im Chat: false = "nichts geaendert, laeuft weiter wie bisher", ohne Rat zum Rueckweg.
+for f in held vorpruefung laden sicherung; do
+  rw_neu "ch_$f"; rw_update $R2 r2 "$f"
+  eq "RW.frueh-changed-false-$f" "false an Daten $R1 nein" "$(rw_erg changed) $(cat "$RW/n8n") $(cat "$RW/db") $(rw_merkzettel)"
+done
+rw_neu ch_aus; export RW_N8N_DEAD=1; rw_update $R2 r2 sicherung; unset RW_N8N_DEAD
+eq RW.sicherung-scheitert-n8n-aus 'true aus' "$(rw_erg changed) $(cat "$RW/n8n")"
+rw_neu ch_spaet; rw_update $R2 r2 spaet; eq RW.spaet-changed-true true "$(rw_erg changed)"
+rw_lauf $R2 vorpruefung; eq RW.mit-merkzettel-changed-true true "$(rw_erg changed)"
+
+rw_db() { eq "$1" "db false $R2|$R1|Daten $R1|0 nein" "$(rw_erg reason_code) $(rw_erg changed) $(rw_stand) $(rw_merkzettel)"; }
+rw_neu pg_aus; echo aus > "$RW/pg"; rw_update $R2 r2; rw_db RW.postgres-aus
+rw_neu pg_err; export RW_PG=fehler; rw_update $R2 r2; rw_db RW.abfrage-scheitert
+rw_neu pg_leer; export RW_PG=leer; rw_update $R2 r2; unset RW_PG
+eq RW.keine-datenbank "ok $R2|$R2|Daten $R2|0" "$(rw_erg status) $(rw_stand)"
+
+# `reconfigure` spielt nach einem gescheiterten Update den alten Baum im neuen master ein: der Merkzettel bleibt.
+rw_neu reconf; rw_update $R2 r2 spaet; rw_lauf $R1
+eq RW.reconfigure-raeumt-nicht "ok ja 1" "$(rw_erg status) $(rw_merkzettel) $(find "$RW/bk" -name '*.dump.gpg' | wc -l | tr -d ' ')"
+rw_neu dev; sed -i "s/ $R2\$/ -/" "$RW/imgs"; rw_update dev-0123abc r2 spaet; rw_lauf dev-0123abc
+eq RW.dev-raeumt "ok nein" "$(rw_erg status) $(rw_merkzettel)"
+
+# Der Wechsel merkt sich seinen Ausgang als eigenes Abbild (einmal), damit eine spaetere Wiederholung ihn findet.
+rw_merken() (
+  UPGRADE_STATE_DIR="$W/rwm"; SWAP_DIR="$W/rwm/swap"; SWAP_STATE="$SWAP_DIR/state"; mkdir -p "$UPGRADE_STATE_DIR"; printf 'services: {}\n' > "$W/rwm/c.yml"
+  LA_COMPOSE_FILE="$W/rwm/c.yml"; LA_MASTER_IMAGE="$(rw_ref r1)"; update_lock_acquire() { :; }
+  for _ in 1 2; do ( master_swap_begin v9.1.0 "$W/rwm/c.yml" "$(rw_ref r2)" ) >/dev/null 2>&1; rm -f "$SWAP_STATE"; done
+  cat "$UPGRADE_STATE_DIR/$LA_OWN_IMAGES_FILE" 2>/dev/null
+)
+eq RW.wechsel-merkt-ausgang "$(rw_ref r1)" "$(rw_merken)"

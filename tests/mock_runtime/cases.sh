@@ -182,7 +182,7 @@ printf '%s\n' "A='x y'" > "$W/a";                       ok_ans A.einfach-quotier
 printf '%s\n' "A='it'\''s'" > "$W/a";                   ok_ans A.apostroph "[ \"\$A\" = \"it's\" ]"
 printf '%s\n' "A=0" "B=foo.bar@x.com" > "$W/a";         ok_ans A.woerter '[ "$A" = 0 ] && [ "$B" = foo.bar@x.com ]'
 printf '%s' 'A="hello world"' > "$W/a";                  ok_ans A.doppelt-ohne-umbruch '[ "$A" = "hello world" ]'
-printf '%s\n' '# k' '' 'A=1 # rest' "  export B='2'" > "$W/a"; ok_ans A.kommentare-export '[ "$A" = 1 ] && [ "$B" = 2 ] && env | grep -q "^B=2$"'
+printf '%s\n' '# k' '' 'A=1 # rest' "  export B='2'" > "$W/a"; ok_ans A.kommentare-export '[ "$A" = 1 ] && [ "$B" = 2 ] && grep -q "^B=2$" <<<"$(env)"'
 cat > "$W/a" <<X
 A='\$(touch $P)'
 X
@@ -404,7 +404,7 @@ for bad in https://api.anthropic.com http://example.org http://127.0.0.1.evil.te
            http://127.0.0.1:99999 http://127.0.0.1:8088/x http://u@127.0.0.1:8088 http://127.0.0.1 http://127.0.0.1:8088/ 'http://[::1]:8088' 'http://127.0.0.1:8088 x'; do
   if gwrun "$bad"; then fail "L.fremdes-ziel-bricht-ab [$bad]" "kein Abbruch"
   elif [ -e "$LW/gw" ]; then fail "L.fremdes-ziel-bricht-ab [$bad]" "es wurde schon geschrieben"
-  elif sed 's|http://127.0.0.1:<port>||g' "$LW/out" | grep -qF -- "$bad"; then fail "L.fremdes-ziel-bricht-ab [$bad]" "die Meldung nennt den Wert"
+  elif grep -qF -- "$bad" <<<"$(sed 's|http://127.0.0.1:<port>||g' "$LW/out")"; then fail "L.fremdes-ziel-bricht-ab [$bad]" "die Meldung nennt den Wert"
   else pass "L.fremdes-ziel-bricht-ab [$bad]"; fi
 done
 # Antwort-Datei: die Weiche setzt nur die Umgebung des Aufrufers, nie eine Antwort (Sperrliste).
@@ -528,7 +528,7 @@ if [ -e "$SWAP_STATE" ] || [ -e "$SWAP_DIR/stack.env" ]; then fail S.helfer-star
 sp_run() { ( rt_app_db_mb() { printf 500; }; df() { printf 'Filesystem 1M-blocks Used Available Use%% Mounted\nx 1000 900 100 90%% /\n'; }
              master_swap_begin "$@" ) 2>&1; }
 sp_out="$(sp_run v9.1.0 "$W/compose.new.src" "$NEW")"; sp_rc=$?
-if [ "$sp_rc" -ne 0 ] && printf '%s' "$sp_out" | grep -q '100 MB frei, 500 MB' && ! grep -q '|pull|\|lifeagents-swap' "$STUB_LOG" && [ ! -e "$SWAP_STATE" ]; then
+if [ "$sp_rc" -ne 0 ] && grep -q '100 MB frei, 500 MB' <<<"$sp_out" && ! grep -q '|pull|\|lifeagents-swap' "$STUB_LOG" && [ ! -e "$SWAP_STATE" ]; then
   pass S.platz-fuer-sicherung-vor-dem-tausch; else fail S.platz-fuer-sicherung-vor-dem-tausch "rc=$sp_rc $(printf '%s' "$sp_out" | tail -n1)"; fi
 if ( rt_app_db_mb() { printf 500; }; df() { printf 'F\nx 1000 900 100 90%% /\n'; }; SWAP_DROP_DB_AFTER=x \
      master_swap_begin v9.0.0 "$W/compose.old.src" "$NEW" rollback ) >/dev/null 2>&1; then pass S.rueckweg-ohne-platzpruefung
@@ -669,7 +669,7 @@ for _l in de en ko; do
   _k="$(kit_case "$_l")"
   eq "B.blatt-nur-schluessel-$_l" "key:$K1 key:$K2" "$(printf '%s\n' "$_k" | backup_key_parse | tr '\n' ' ' | sed 's/ $//')"
   eq "B.blatt-eine-zeile-$_l" "2:0" "$(printf '%s\n' "$_k" | grep -cE '^  labk1_[0-9a-hjkmnp-tv-z]{56}$'):$(printf '%s\n' "$_k" | grep -cE '^ *[1-4]: +[0-9a-f]{4}-')"
-  if printf '%s\n' "$_k" | grep -qE '^[[:space:]]*1:'; then pass "B.blatt-alte-app-$_l"; else fail "B.blatt-alte-app-$_l" "keine Zeile mit 1: (alte Start-App lehnt das Blatt ab)"; fi
+  if grep -qE '^[[:space:]]*1:' <<<"$_k"; then pass "B.blatt-alte-app-$_l"; else fail "B.blatt-alte-app-$_l" "keine Zeile mit 1: (alte Start-App lehnt das Blatt ab)"; fi
 done
 # `backup key --token` (Start-App „Notfallschluessel kopieren“): genau das Token des aktiven Schluessels, eine Zeile;
 # nicht zusammen mit --file.
@@ -972,14 +972,14 @@ if [ -n "$_pw" ] && grep -qF "$_pw" "$STUB_LOG"; then fail SC.passwort-nie-im-ar
 _first_put="$(grep -n '^docker|run|--rm|-i|.*lifeagents_var_la' "$STUB_LOG" | head -n1 | cut -d: -f1)"
 _create="$(grep -n '^docker|volume|create|.*|lifeagents_var_la|' "$STUB_LOG" | head -n1 | cut -d: -f1)"
 [ -n "$_first_put" ] && [ -n "$_create" ] && [ "$_create" -lt "$_first_put" ] && pass SC.volume-vor-werten || fail SC.volume-vor-werten "create=$_create put=$_first_put"
-if put_of /var_la/core-foreign-images | grep -q .; then pass SC.merkliste-erster-lauf; else fail SC.merkliste-erster-lauf "keine Merkliste"; fi
+if grep -q . <<<"$(put_of /var_la/core-foreign-images)"; then pass SC.merkliste-erster-lauf; else fail SC.merkliste-erster-lauf "keine Merkliste"; fi
 grep -qF "|up|-d|--wait|--wait-timeout|180|anchor|postgres|master|edge|" "$STUB_LOG" && pass SC.up-wartet || fail SC.up-wartet "$(grep '|up|' "$STUB_LOG")"
 grep -q "^docker|compose|.*|up|" "$STUB_LOG" && grep -q 'reg.example/master@sha256:aaaa' "${STUB_LOG}.env" && pass SC.master-eigenes-abbild || fail SC.master-eigenes-abbild "$(cat "${STUB_LOG}.env")"
 
 # Gespeicherte Werte bleiben: kein Schreiben, Ports wie gespeichert.
 STUB_VOLS="$SC_ALLVOLS" STUB_CAT__var_la_stack_env="$SC_STORED" STUB_RUNNING=lifeagents-master scr up --json
 eq SC.werte-bleiben '5890|5891|' "$(res .ports.edge)|$(res .ports.wizard)|$(put_of /var_la/stack.env)"
-if put_of /var_la/core-foreign-images | grep -q . || grep -q '^== /var_la/core-foreign-images' "${STUB_LOG}.put"; then fail SC.merkliste-nur-erster-lauf "neu geschrieben"; else pass SC.merkliste-nur-erster-lauf; fi
+if grep -q . <<<"$(put_of /var_la/core-foreign-images)" || grep -q '^== /var_la/core-foreign-images' "${STUB_LOG}.put"; then fail SC.merkliste-nur-erster-lauf "neu geschrieben"; else pass SC.merkliste-nur-erster-lauf; fi
 
 # Bestand der Start-App: keine Werte-Datei, aber ein master -> seine Umgebung wird uebernommen (kein neues Passwort).
 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING="lifeagents-master lifeagents-postgres" STUB_IMG_lifeagents_master="$SC_SELFIMG" STUB_RUNNING=lifeagents-master \
@@ -990,7 +990,7 @@ if grep -qF feedface "$SCO" "$SCE"; then fail SC.bestand-passwort-nie-in-ausgabe
 # Datenbank da (initialisiert), Passwort nirgends -> values_lost, nichts angelegt.
 STUB_VOLS="${_lp}pgdata" STUB_CAT__pgdata_PG_VERSION=17 scr up --json
 eq SC.werte-verloren 'values_lost|1' "$(res .reason)|$SC_RC"
-if grep -v 'lifeagents_probe' "$STUB_LOG" | grep -q '|volume|create|\||up|' || [ -s "${STUB_LOG}.put" ]; then fail SC.werte-verloren-nichts-geaendert "$(grep -E 'create|\|up\|' "$STUB_LOG" | head -1)"; else pass SC.werte-verloren-nichts-geaendert; fi
+if grep -q '|volume|create|\||up|' <<<"$(grep -v 'lifeagents_probe' "$STUB_LOG")" || [ -s "${STUB_LOG}.put" ]; then fail SC.werte-verloren-nichts-geaendert "$(grep -E 'create|\|up\|' "$STUB_LOG" | head -1)"; else pass SC.werte-verloren-nichts-geaendert; fi
 # Abbruch eines ersten Laufs nach dem Anlegen der Volumes: leeres pgdata ist keine Datenbank -> neue Werte, kein Abbruch.
 STUB_VOLS="${_lp}pgdata" STUB_RUNNING=lifeagents-master scr up --json
 eq SC.leeres-pgdata-neu 'true|64' "$(res .ok)|$(put_of /var_la/stack.env | sed -n 's/^LA_PG_SUPERPW=//p' | tr -d '\n' | wc -c | tr -d ' ')"
@@ -1019,8 +1019,8 @@ OTHER=reg.example/master@sha256:bbbb
 STUB_VOLS="$SC_ALLVOLS" STUB_EXISTING=lifeagents-master STUB_IMG_lifeagents_master="$OTHER" STUB_CORE_IMAGES="$OTHER" scr up --json
 _d="$(grep -c '^docker|run|--rm|-i|--name|lifeagents-core-next|' "$STUB_LOG")"
 eq SC.weitergabe-ein-lauf "1|0" "$_d|$SC_RC"
-grep '^docker|run|--rm|-i|--name|lifeagents-core-next|' "$STUB_LOG" | grep -qF "|LA_CORE_DELEGATED=$SC_SELFIMG|" \
-  && grep '^docker|run|--rm|-i|--name|lifeagents-core-next|' "$STUB_LOG" | grep -qF "|$OTHER|stack|up|--json|" \
+grep -qF "|LA_CORE_DELEGATED=$SC_SELFIMG|" <<<"$(grep '^docker|run|--rm|-i|--name|lifeagents-core-next|' "$STUB_LOG")" \
+  && grep -qF "|$OTHER|stack|up|--json|" <<<"$(grep '^docker|run|--rm|-i|--name|lifeagents-core-next|' "$STUB_LOG")" \
   && pass SC.weitergabe-aufruf || fail SC.weitergabe-aufruf "$(grep core-next "$STUB_LOG")"
 if grep -qE '\|volume\|create\||\|up\|-d\|' "$STUB_LOG"; then fail SC.weitergabe-selbst-nichts "$(grep -E 'create|\|up\|' "$STUB_LOG" | head -1)"; else pass SC.weitergabe-selbst-nichts; fi
 if grep -q '"type":"result"' "$SCO"; then fail SC.weitergabe-ein-ergebnis "der aeussere Kern schrieb ein eigenes result"; else pass SC.weitergabe-ein-ergebnis; fi
@@ -1643,7 +1643,7 @@ dd_tick() {   # dd_tick <BACKUP_AUTO_AT des Ticks> <VERSION-Alter-Min>
     lifeagents_version_marker() { printf '%s' "$W/VERSION_TICK"; }; update_tick ) >/dev/null 2>&1
 }
 dd_tick 0000 600; out="$(dd_run _doctor_compose_backup_tick)"
-printf '%s' "$out" | grep -q '^  \[ OK \] Tägliche Sicherung wird angestoßen (letzter Versuch vor [01] min)$' && eq D.sicherung-vom-echten-tick-gruen 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail D.sicherung-vom-echten-tick-gruen "$out"
+grep -q '^  \[ OK \] Tägliche Sicherung wird angestoßen (letzter Versuch vor [01] min)$' <<<"$out" && eq D.sicherung-vom-echten-tick-gruen 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail D.sicherung-vom-echten-tick-gruen "$out"
 env_upsert "$W/dd.state" LAST_BACKUP_TRY "$(( $(date -u +%s) - 3 * 86400 ))"; out="$(dd_run _doctor_compose_backup_tick)"
 eq D.sicherung-alter-versuch-warn '  [WARN] Tägliche Sicherung wurde seit 72 h nicht mehr angestoßen — Verlauf: docker logs t-master
 fail=0' "$out"
@@ -1669,7 +1669,7 @@ fail=0' "$(dd_ts tunnel 0 "$dd_ok")"
 dd_exp="$(date -u -d '+5 days' +%Y-%m-%dT%H:%M:%SZ)"
 dd_soon="${dd_ok/\"Expired\"/\"KeyExpiry\":\"$dd_exp\",\"Expired\"}"
 out="$(dd_ts tunnel 0 "$dd_soon")"
-printf '%s' "$out" | grep -q '^  \[WARN\] Tailscale-Anmeldung läuft in [45] Tag(en) ab' && eq D.tunnel-schluessel-laeuft-ab-zaehlt-nicht 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail D.tunnel-schluessel-laeuft-ab "$out"
+grep -q '^  \[WARN\] Tailscale-Anmeldung läuft in [45] Tag(en) ab' <<<"$out" && eq D.tunnel-schluessel-laeuft-ab-zaehlt-nicht 'fail=0' "$(printf '%s' "$out" | tail -n1)" || fail D.tunnel-schluessel-laeuft-ab "$out"
 # Abgelaufen: nur die rote Zeile, kein Hinweis „läuft in -N Tag(en) ab“ daneben.
 dd_past="${dd_ok/\"Expired\"/\"KeyExpiry\":\"$(date -u -d '-2 days' +%Y-%m-%dT%H:%M:%SZ)\",\"Expired\"}"
 out="$(dd_ts tunnel 0 "$dd_past" "$dd_fun" bot.tail-fantasy.ts.net)"
@@ -1678,7 +1678,7 @@ dd_login='{"BackendState":"NeedsLogin","AuthURL":"https://login.tailscale.com/a/
 # Noch nie eingerichtet (kein Tunnel-Name als DOMAIN in core.env): Einrichtung steht aus = Hinweis. Lief der Tunnel schon
 # (DOMAIN gesetzt) und ist jetzt abgemeldet oder abgelaufen: der Bot ist nicht erreichbar = ROT.
 out="$(dd_ts tunnel 0 "$dd_login" "$dd_fun" bot.tail-fantasy.ts.net)"
-printf "%s" "$out" | grep -qF "  [FAIL] Tunnel: bei Tailscale anmelden" && eq D.tunnel-abgemeldet-nach-betrieb-rot fail=1 "$(printf "%s" "$out" | tail -n1)" || fail D.tunnel-abgemeldet-nach-betrieb-rot "$out"
+grep -qF "  [FAIL] Tunnel: bei Tailscale anmelden" <<<"$out" && eq D.tunnel-abgemeldet-nach-betrieb-rot fail=1 "$(printf "%s" "$out" | tail -n1)" || fail D.tunnel-abgemeldet-nach-betrieb-rot "$out"
 eq D.tunnel-nie-angemeldet-nur-hinweis '  [WARN] Tunnel: Einrichtung steht noch aus — bei Tailscale anmelden: docker exec -i t-master lifeagents reconfigure core → „Unverändert neu anwenden“
 fail=0' "$(dd_ts tunnel 0 "$dd_login")"
 eq D.tunnel-startet-ohne-betrieb-nur-hinweis "  [WARN] Tunnel: Einrichtung steht noch aus — startet …

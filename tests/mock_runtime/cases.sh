@@ -795,8 +795,8 @@ out_case() (   # out_case <ausgang> <psql-fehlertext> -> "<rc> <meldungen>"; Ein
 has_text() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "fehlt: '$3' in: $2" ;; esac; }
 no_text() { case "$2" in *"$3"*) fail "$1" "steht da: '$3' in: $2" ;; *) pass "$1" ;; esac; }
 _o="$(out_case committed 'psql:<stdin>:9: INFO:  kept_persons: Mia Muster, Tom Muster')"
-has_text B.ausgang-fertig "$_o" "Fertig: Deine Daten aus der Sicherung sind zurück."
-has_text B.ausgang-personen "$_o" "Diese Personen bleiben im Haushalt, obwohl sie nicht in der Sicherung stehen: Mia Muster, Tom Muster. Grund: Zu ihnen gibt es Einträge in einem Bereich, den es beim Sichern noch nicht gab."
+has_text B.ausgang-fertig "$_o" "Deine Daten aus der Sicherung sind zurück. Es folgen noch die letzten Schritte, bitte lass das Fenster offen."
+has_text B.ausgang-personen "$_o" "Diese Personen bleiben im Haushalt, obwohl sie nicht in der Sicherung stehen: Mia Muster, Tom Muster. Grund: Zu ihnen gibt es Einträge in einem Bereich, der nicht in der Sicherung steht."
 no_text B.ausgang-ohne-personen "$(out_case committed 'psql:<stdin>:9: INFO:  kept_persons: <NULL>')" "bleiben im Haushalt"
 _o="$(out_case unknown 'ERROR:  canceling statement due to lock timeout')"
 has_text B.ausgang-unklar "$_o" "Es ist unklar, ob deine Daten schon ersetzt sind."
@@ -812,9 +812,19 @@ _o="$(out_case aborted "psql:<stdin>:9: ERROR:  ${_u:-restore aborted}
 CONTEXT:  PL/pgSQL function inline_code_block line 2 at RAISE")"
 eq B.ausgang-altes-update "Das letzte Update ist nicht ganz fertig geworden. Starte 'lifeagents update' und stelle danach noch einmal wieder her. Deine Daten sind unverändert." "$_u"
 no_text B.ausgang-altes-update-allein "$_o" "hat nicht geklappt"
+has_text B.ausgang-unklar-welche-vorher "$(out_case unknown '')" "Beim nächsten Versuch kommt eine weitere dazu; für deine alten Daten zählt die frühere."
+# "Fertig." steht erst da, wenn auch die Schritte nach den Daten durch sind.
+parts_case() (   # parts_case <rc Abgleich> <rc Gespraeche> -> Meldungen von _bkp_restore_parts
+  _C="$1"; _M="$2"; BACKUP_STATE_FILE="$W/rs.state"; _BKP_CHILD=0
+  _bkp_has_part() { [ "$2" = memory ]; }; _bkp_memory_restore() { return "$_M"; }; _bkp_converge() { return "$_C"; }
+  _bkp_restore_parts "$W/rs_out" 2>&1
+)
+has_text B.teile-fertig "$(parts_case 0 0)" "Fertig."
+no_text B.teile-abgleich-offen "$(parts_case 1 0)" "Fertig."
+no_text B.teile-gespraeche-offen "$(parts_case 0 1)" "Fertig."
 # Uebersicht vor dem Bestaetigen: Bereiche mit ihrem Namen, die Vorschau der App behaelt die internen.
 unk_case() ( _pkg_dir() { printf '%s' "$ROOT/packages"; }; _bkp_unknown='estate career zz'; _U=1; restore_case 0 "$@" )
-has_text B.restore-bereiche-namen "$(unk_case --yes)" "Ausnahme: Diese Bereiche gab es beim Sichern noch nicht: Vorsorge & Nachlass, Karriere, zz. Was du dort eingetragen hast, bleibt. Gespräche, Plan und Erinnerungen dieser Bereiche gehen verloren."
+has_text B.restore-bereiche-namen "$(unk_case --yes)" "Ausnahme: Diese Bereiche stehen nicht in der Sicherung: Vorsorge & Nachlass, Karriere, zz. Was du dort eingetragen hast, bleibt. Gespräche, Plan und Erinnerungen dieser Bereiche gehen verloren."
 eq B.restore-vorschau-interne-namen "estate,career,zz" "$(unk_case --plan | jq -r '.unknown_packages | join(",")' 2>/dev/null)"
 # Start-App: Sicherung + Blatt ueber stdin (erste Zeile "sheet <base64>", danach die Datei bytegenau, auch mit UTF-8-Blatt).
 printf 'Blatt mit Umlaut äö und 한글\n1:  abcd\n' > "$W/blatt.in"; printf 'BINAER\001\002ende' > "$W/datei.in"

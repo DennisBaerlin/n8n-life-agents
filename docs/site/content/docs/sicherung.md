@@ -71,7 +71,7 @@ So findest du sie: Im Terminal steht in der Auswahl „vor einer Wiederherstellu
 
 Zurückholen geht nur im Ganzen: Danach gilt wieder der Stand von direkt vor der Wiederherstellung, einzelne Einträge lassen sich nicht herausnehmen.
 
-Eine Ausnahme sind ganze Bereiche, die es beim Sichern noch nicht gab. Beispiel: Du hast am Sonntag gesichert, am Montag den Bereich Nachlass eingerichtet und holst am Dienstag die Sicherung vom Sonntag zurück.
+Nicht alles Neuere geht beim Wiederherstellen verloren: Bereiche, die es beim Sichern noch nicht gab, behalten ihre Einträge. Beispiel: Du hast am Sonntag gesichert, am Montag den Bereich Nachlass eingerichtet und holst am Dienstag die Sicherung vom Sonntag zurück.
 
 - **Das bleibt:** was du im Bereich Nachlass eingetragen hast, und die Haushaltsmitglieder, zu denen es dort Einträge gibt.
 - **Das ist weg:** die Gespräche mit diesem Berater und, falls der Bereich so etwas hat, sein Plan und seine Erinnerungen.

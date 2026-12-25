@@ -1559,8 +1559,8 @@ backup_cmd_list() {
 #   code, converged, parts_failed, release, name, created, foreign, started}; parts_failed = Teile nach den Daten, die nicht
 #   uebernommen wurden (memory|config|access; nachholen: backup restore <datei> --parts); release nur bei fail (Release der Sicherung, fuer die
 #   Versions-Codes); converged nur bei ok (false = Daten eingespielt, Abgleich mit dieser Version brach ab, _bkp_converge);
-#   unfinished = gestartet, ohne Ergebnis und die Restore-Sperre ist frei (Rechner aus, Container neu, Lauf abgebrochen) — die
-#   TX hat dann nichts geaendert.
+#   unfinished = gestartet, ohne Ergebnis und die Restore-Sperre ist frei (Rechner aus, Container neu, Lauf abgebrochen) — ob
+#   die TX geschrieben hat, ist dann offen.
 backup_cmd_restore_status() {
   [ "${1:-}" = --json ] || die "Usage: lifeagents backup restore-status --json"
   local st okt flt rs nm cr fg rl cv pf state=idle v
@@ -1793,7 +1793,7 @@ backup_cmd_restore() {
     log "  Zeilen-gefiltert, ${filt_n} Tabelle(n): ${filt_disp:-(keine)}"
     local areas='' area
     for pkg in $unknown; do area="$(pkg_text core "desktop.backup_restore.area.$pkg")"; areas+="${areas:+, }${area:-$pkg}"; done
-    [ -z "$areas" ] || log "  Ausnahme: Diese Bereiche gab es beim Sichern noch nicht: ${areas}. Was du dort eingetragen hast, bleibt. Gespräche, Plan und Erinnerungen dieser Bereiche gehen verloren."
+    [ -z "$areas" ] || log "  Ausnahme: Diese Bereiche stehen nicht in der Sicherung: ${areas}. Was du dort eingetragen hast, bleibt. Gespräche, Plan und Erinnerungen dieser Bereiche gehen verloren."
     [ "$has_data" = 1 ] && log "  Vorher wird eine Sicherung der jetzigen Daten geschrieben."
     if [ -n "$brought" ]; then
       log "  $(backup_text msg.adopt id "$adopt_id")"
@@ -1992,13 +1992,13 @@ SQL
        | pg_su_psql -v ON_ERROR_STOP=1 -X -q -tA -d "$N8N_DB_NAME" -f - > "$tmp/psql.out" 2> "$tmp/psql.err" || true
   local tx; tx="$(_bkp_tx_state "$tmp/psql.out")"
   if [ "$tx" = committed ]; then
-    ok "Fertig: Deine Daten aus der Sicherung sind zurück."
+    ok "Deine Daten aus der Sicherung sind zurück. Es folgen noch die letzten Schritte, bitte lass das Fenster offen."
     n="$(sed -n 's/^.*INFO: *kept_persons: //p' "$tmp/psql.err")"
-    [ -z "$n" ] || [ "$n" = '<NULL>' ] || log "Diese Personen bleiben im Haushalt, obwohl sie nicht in der Sicherung stehen: ${n}. Grund: Zu ihnen gibt es Einträge in einem Bereich, den es beim Sichern noch nicht gab."
+    [ -z "$n" ] || [ "$n" = '<NULL>' ] || log "Diese Personen bleiben im Haushalt, obwohl sie nicht in der Sicherung stehen: ${n}. Grund: Zu ihnen gibt es Einträge in einem Bereich, der nicht in der Sicherung steht."
   else
     [ ! -s "$tmp/psql.err" ] || { printf 'Für die Fehlersuche: '; cat "$tmp/psql.err"; } >&2
     # shellcheck disable=SC1111  # typografische Anfuehrungszeichen im Nutzertext
-    [ "$tx" = aborted ] || _bkp_rdie unfinished "Die Datenbank hat nicht mehr geantwortet. Es ist unklar, ob deine Daten schon ersetzt sind. Prüfe mit 'lifeagents doctor', ob alles wieder läuft, und stelle dann dieselbe Sicherung noch einmal wieder her. Hattest du schon eigene Daten, liegen sie in der Sicherung mit „_vorher“ im Namen."
+    [ "$tx" = aborted ] || _bkp_rdie unfinished "Die Datenbank hat nicht mehr geantwortet. Es ist unklar, ob deine Daten schon ersetzt sind. Prüfe mit 'lifeagents doctor', ob alles wieder läuft, und stelle dann dieselbe Sicherung noch einmal wieder her. Hattest du schon eigene Daten, liegen sie in der Sicherung mit „_vorher“ im Namen, die bei diesem Versuch entstanden ist. Beim nächsten Versuch kommt eine weitere dazu; für deine alten Daten zählt die frühere."
     ! grep -q 'lock timeout' "$tmp/psql.err" || _bkp_rdie busy "Die Datenbank war gerade beschäftigt. Deine Daten sind unverändert. Versuch es in ein paar Minuten noch einmal."
     n="$(sed -n 's/^.*ERROR: *\(Das letzte Update .*\)$/\1/p' "$tmp/psql.err")"
     _bkp_rdie internal "${n:-Das Wiederherstellen hat nicht geklappt. Deine Daten sind unverändert.}"
@@ -2014,7 +2014,7 @@ SQL
 #   `backup restore <datei> --parts` nachholen. Ein Teil, den die Sicherung nicht traegt (aeltere Sicherung), bleibt auf dem
 #   Ziel unberuehrt.
 _bkp_restore_parts() {
-  local tmp="$1" bad='' rc res pk
+  local tmp="$1" bad='' stale='' rc res pk
   _bkp_state_set LAST_RESTORE_PARTS ''
   if _bkp_has_part "$tmp" memory; then
     rc=0; _bkp_memory_restore "$tmp/memory.dump" "$tmp/memory.counts" || rc=$?
@@ -2027,7 +2027,7 @@ _bkp_restore_parts() {
     log "Diese Sicherung enthält noch keine Gespräche — das Gesprächs-Gedächtnis bleibt, wie es ist."
   fi
   log "Gleiche die eingespielten Daten mit dieser Version ab (Schema-Inits + Seed wie beim Update) ..."
-  if ! _bkp_converge; then
+  if ! _bkp_converge; then stale=1
     warn "Die Daten sind eingespielt, aber der Abgleich mit dieser Version brach ab: Bezeichnungen und Rollen-Zuordnungen können bis dahin aus dem Stand der Sicherung stammen. Abhilfe: lifeagents update"
     # shellcheck disable=SC2031  # _BKP_CHILD=1 setzt die Hintergrund-Unterschale, in der diese Funktion dann laeuft
     [ "$_BKP_CHILD" != 1 ] || _bkp_state_set LAST_RESTORE_CONVERGE fail
@@ -2045,7 +2045,7 @@ _bkp_restore_parts() {
   else
     log "Diese Sicherung enthält noch keine Zugänge — die Zugänge bleiben, wie sie sind."
   fi
-  [ -n "$bad" ] || return 0
+  [ -n "$bad" ] || { [ -n "$stale" ] || ok "Fertig."; return 0; }
   warn "Nicht übernommen:${bad} — die Daten sind eingespielt; 'lifeagents backup restore <datei> --parts' holt es nach."
   _bkp_state_set LAST_RESTORE_PARTS "${bad# }"   # restore-status parts_failed
   return 1

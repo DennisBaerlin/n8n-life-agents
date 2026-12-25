@@ -1004,7 +1004,7 @@ q "UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons
    INSERT INTO estate.storage_places (name, kind, owner_person_id) VALUES ('bk Ordner', 'folder', NULL), ('bk Mappe', 'folder', 'bk_mia')"
 ES="$(mest)"; vplan "$M1"; mu="$(js '.unknown_packages | join(",")')"; vyes "$M1"; rc=$?
 ok_if M.neues-paket '[ "${ES%%:*}" -ge 2 ] && [ "$rc" -eq 0 ] && [ "$(mest)" = "$ES" ]' "rc=$rc $(js .code) / $(mest) statt $ES / $(grep -m1 ERROR "$W/err.$n")"
-ok_if M.neues-paket-genannt '[ "$mu" = estate ] && grep -q "gab es beim Sichern noch nicht: Vorsorge & Nachlass\." "$W/err.$n"' "JSON=$mu / $(tail -n3 "$W/err.$n")"
+ok_if M.neues-paket-genannt '[ "$mu" = estate ] && grep -q "stehen nicht in der Sicherung: Vorsorge & Nachlass\." "$W/err.$n"' "JSON=$mu / $(tail -n3 "$W/err.$n")"
 mp="$(sc "SELECT string_agg(person_id, ',') FROM agent.persons WHERE person_id LIKE 'bk\_%'")"
 ok_if M.neue-person-mit-eintrag-bleibt '[ "$rc" -eq 0 ] && [ "$mp" = bk_mia ] && grep -q "bleiben im Haushalt.*: Mia Test\." "$W/err.$n"' "rc=$rc $(js .code) / Personen=$mp / $(grep "im Haushalt" "$W/err.$n")"
 q "DELETE FROM estate.storage_places WHERE name IN ('bk Ordner', 'bk Mappe');

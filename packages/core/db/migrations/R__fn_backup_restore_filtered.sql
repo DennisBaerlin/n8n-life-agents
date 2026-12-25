@@ -147,7 +147,7 @@ BEGIN
             INSERT INTO core.protected_contexts SELECT * FROM jsonb_populate_recordset(NULL::core.protected_contexts, v_pc);
             -- Uebrig aus bekannten Paketen sind nur Haushalts-Gerueste (die Zeile gehoert zur Einrichtung): leeren.
             UPDATE agent.core_contexts lc
-               SET content  = '(noch keine Daten erfasst - Onboarding ausstehend)',
+               SET content  = core.fn_context_placeholder(lc.name),
                    metadata = jsonb_set(lc.metadata, '{facts}',
                                         CASE WHEN lc.metadata->'facts' ? 'persons' THEN '{"persons": []}'::jsonb ELSE '{}'::jsonb END)
              WHERE lc.managed_by = 'agent' AND lc.name <> 'family' AND lc.package = ANY (v_known)
@@ -291,24 +291,26 @@ $$;
 -- core.fn_backup_has_own_rows() -> boolean: true = in den gefilterten Tabellen stehen eigene Daten (eine Wiederherstellung sichert sie
 --   dann vorher). Leer sind der Haushalt aus der Einrichtung (util_seed_owner_skeleton.sql bzw. core.fn_reset_user_data: nur der
 --   Inhaber mit diesen Feldern, auch schon mit Telegram verbunden) und unberuehrte Fakten-Gerueste (Manifest context_skeletons).
+--   plpgsql: core.fn_context_placeholder steht in der spaeter angewandten R__fn_reset_user_data.sql.
 CREATE OR REPLACE FUNCTION core.fn_backup_has_own_rows()
 RETURNS boolean
-LANGUAGE sql
+LANGUAGE plpgsql
 STABLE
 SET search_path = pg_catalog
 AS $$
-    SELECT EXISTS (SELECT 1 FROM agent.monitor_triggers WHERE origin = 'user')
+BEGIN
+    RETURN EXISTS (SELECT 1 FROM agent.monitor_triggers WHERE origin = 'user')
         OR EXISTS (
             SELECT 1
               FROM (SELECT name, content, COALESCE(metadata->'facts', '{}'::jsonb) - '_meta' AS facts
                       FROM agent.core_contexts WHERE managed_by = 'agent') c
-             WHERE CASE WHEN c.name = 'family'
-                        THEN c.content <> '(Inhaber bei der Installation angelegt; weitere Personen folgen im Onboarding)'
-                             OR c.facts - 'persons' <> '{}'::jsonb OR jsonb_array_length(c.facts->'persons') <> 1
+             WHERE c.content <> core.fn_context_placeholder(c.name)
+                OR CASE WHEN c.name = 'family'
+                        THEN c.facts - 'persons' <> '{}'::jsonb OR jsonb_array_length(c.facts->'persons') <> 1
                              OR (c.facts->'persons'->0) - ARRAY['person_id', 'first_name', 'last_name', 'role', 'birth_date', 'language',
                                                                 'persona', 'as_of', 'telegram_user_id'] <> '{}'::jsonb
-                        ELSE c.content <> '(noch keine Daten erfasst - Onboarding ausstehend)'
-                             OR c.facts NOT IN ('{}'::jsonb, '{"persons": []}'::jsonb) END);
+                        ELSE c.facts NOT IN ('{}'::jsonb, '{"persons": []}'::jsonb) END);
+END;
 $$;
 
 -- Restore-Primitive: nie fuer die Paket-Leserollen (laeuft nur ueber den CLI-Superuser).

@@ -562,4 +562,29 @@ BEGIN
   RAISE NOTICE 'PASS fn_backup_has_own_rows [Einrichtungs-Geruest leer; Profil, Haushalt und eigener Trigger zaehlen]';
 END $$;
 
+-- Werkszustand-Reset und Wiederherstellung schreiben dieselben Platzhalter (core.fn_context_placeholder), und genau die zaehlen nicht
+--   als eigene Daten. Wortlaut fest: er steht so in bestehenden Installationen, im Finanz-Manifest und in util_seed_owner_skeleton.sql.
+DO $$
+DECLARE
+  v_haushalt constant text := '(noch keine Daten erfasst - Onboarding ausstehend)';
+  v_family   constant text := '(Inhaber bei der Installation angelegt; weitere Personen folgen im Onboarding)';
+  v_restore text; v_reset text; v_reset_family text;
+BEGIN
+  PERFORM pg_temp.rt_live(pg_temp.rt_person('erika', 'owner'));
+  PERFORM core.fn_backup_restore_filtered(jsonb_build_object('packages', '["core","career","finance"]'::jsonb,
+            'agent.core_contexts', jsonb_build_array(pg_temp.rt_family(pg_temp.rt_person('erika', 'owner')))));
+  SELECT content INTO v_restore FROM agent.core_contexts WHERE name = '__rt_haushalt';
+  UPDATE agent.core_contexts SET content = 'live' WHERE name IN ('__rt_haushalt', 'family');
+  PERFORM core.fn_reset_user_data('RESET');
+  SELECT content INTO v_reset FROM agent.core_contexts WHERE name = '__rt_haushalt';
+  SELECT content INTO v_reset_family FROM agent.core_contexts WHERE name = 'family';
+  IF v_restore IS DISTINCT FROM v_haushalt OR v_reset IS DISTINCT FROM v_haushalt OR v_reset_family IS DISTINCT FROM v_family THEN
+    RAISE EXCEPTION 'FAIL Platzhalter: Restore "%", Reset "%" / family "%"', v_restore, v_reset, v_reset_family; END IF;
+  IF core.fn_backup_has_own_rows() THEN
+    RAISE EXCEPTION 'FAIL Platzhalter: der Stand nach dem Reset zaehlt als eigene Daten'; END IF;
+  IF core.fn_context_placeholder('family') IS DISTINCT FROM v_family OR core.fn_context_placeholder('__rt_haushalt') IS DISTINCT FROM v_haushalt THEN
+    RAISE EXCEPTION 'FAIL fn_context_placeholder: "%" / "%"', core.fn_context_placeholder('family'), core.fn_context_placeholder('__rt_haushalt'); END IF;
+  RAISE NOTICE 'PASS Platzhalter [Reset und Wiederherstellung schreiben denselben Text]';
+END $$;
+
 ROLLBACK;

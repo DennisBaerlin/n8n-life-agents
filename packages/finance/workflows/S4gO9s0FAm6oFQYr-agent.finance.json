@@ -379,7 +379,7 @@
         "promptType": "define",
         "text": "={{ $json.task }}",
         "options": {
-          "systemMessage": "=<<la-wf:agent.finance>>\n{{ $json.system_prompt }}",
+          "systemMessage": "=<<la-wf:agent.finance>>\n{{ $json.system_prompt }}\n\n## Language of your reply\n\nWrite the whole reply in the language of the user's latest message, even when earlier messages, stored data, tool results or examples above are in another language. A message without a clear language (an OK, a number, an emoji) keeps the language the user last wrote in. When the task names a language with its ISO code, that language applies.",
           "maxIterations": "={{ Math.min(26, 8 + 2 * Math.max(0, (String($json.task || \"\").match(/\\[attachment /g) || []).length - 1)) }}"
         }
       },

@@ -243,7 +243,7 @@
         "promptType": "define",
         "text": "={{ $json.task }}",
         "options": {
-          "systemMessage": "=<<la-wf:agent.guide>>\n{{ $json.system_prompt + '\\n\\n## Hand-over targets\\n\\nNames for the line HANDOVER: <name>, each only while its package is active per installed_packages: finance (package finance), finance_advisor (package finance), monitor, career_advisor (package career), estate_advisor (package estate), paperless_assistant (package paperless). Reminders and watchers: monitor.' }}",
+          "systemMessage": "=<<la-wf:agent.guide>>\n{{ $json.system_prompt + '\\n\\n## Hand-over targets\\n\\nNames for the line HANDOVER: <name>, each only while its package is active per installed_packages: finance (package finance), finance_advisor (package finance), monitor, career_advisor (package career), estate_advisor (package estate), paperless_assistant (package paperless). Reminders and watchers: monitor.' }}\n\n## Language of your reply\n\nWrite the whole reply in the language of the user's latest message, even when earlier messages, stored data, tool results or examples above are in another language. A message without a clear language (an OK, a number, an emoji) keeps the language the user last wrote in. When the task names a language with its ISO code, that language applies.",
           "maxIterations": 12
         }
       },
@@ -261,7 +261,7 @@
         "promptType": "define",
         "text": "={{ $json.task }}",
         "options": {
-          "systemMessage": "=<<la-wf:agent.guide>>\n{{ $json.system_prompt }}",
+          "systemMessage": "=<<la-wf:agent.guide>>\n{{ $json.system_prompt }}\n\n## Language of your reply\n\nWrite the whole reply in the language of the user's latest message, even when earlier messages, stored data, tool results or examples above are in another language. A message without a clear language (an OK, a number, an emoji) keeps the language the user last wrote in. When the task names a language with its ISO code, that language applies.",
           "maxIterations": 6
         }
       },

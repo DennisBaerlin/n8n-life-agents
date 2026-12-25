@@ -719,13 +719,12 @@ Check 'Frei-SQL: jedes postgresTool mit $fromAI-query traegt den Guard gegen feh
 
 # (Kosten-Kennung) Kosten-Report /kosten: jeder Claude-Aufruf traegt seinen Workflow-Namen, sonst landet er unter
 # "Sonstige". Agenten/Ketten an einem lmChatAnthropic: System-Nachricht beginnt mit `<<la-wf:<Workflow-Name>>>` + Umbruch
-# (Add-LlmWorkflowTag in Save-WorkflowFile); HTTP-Knoten auf den Gateway (/v1/messages): Header x-lifeagents-workflow.
-# Der Gateway entfernt beides vor dem Weiterleiten (provisioning/llm_gateway/server.js).
+# (Add-LlmWorkflowTag in Save-WorkflowFile), die eines Agenten endet mit der Sprachregel; HTTP-Knoten auf den Gateway: Header
+# x-lifeagents-workflow. Kennung und Header entfernt der Gateway (provisioning/llm_gateway/server.js).
 $vWfTag = @()
 foreach ($wfFile in (Get-AllWfFiles)) {
     $w = [System.IO.File]::ReadAllText($wfFile.FullName, $Utf8NoBom) | ConvertFrom-Json
-    $tag = "<<la-wf:$($w.name)>>`n"
-    $byName = @{}; foreach ($n in $w.nodes) { $byName[[string]$n.name] = $n }
+    $tag = "<<la-wf:$($w.name)>>`n"; $byName = @{}; foreach ($n in $w.nodes) { $byName[[string]$n.name] = $n }
     $queue = New-Object 'System.Collections.Generic.Queue[string]'; $seenN = @{}; $roots = @{}
     foreach ($n in @($w.nodes | Where-Object { $_.type -eq '@n8n/n8n-nodes-langchain.lmChatAnthropic' })) { $queue.Enqueue([string]$n.name) }
     while ($queue.Count -gt 0) {
@@ -742,6 +741,7 @@ foreach ($wfFile in (Get-AllWfFiles)) {
                    else { [string](@($r.parameters.messages.messageValues | Where-Object { $_.type -eq 'SystemMessagePromptTemplate' }) | Select-Object -First 1).message }
         if ($sysText.StartsWith('=')) { $sysText = $sysText.Substring(1) }
         if (-not $sysText.StartsWith($tag)) { $vWfTag += "$($w.name) :: $($r.name) (System-Nachricht ohne Kennzeile)" }
+        if ($r.type -eq '@n8n/n8n-nodes-langchain.agent' -and $sysText -cnotmatch '\}\}\n\n## Language of your reply\n[^{}#]+$') { $vWfTag += "$($w.name) :: $($r.name) (System-Nachricht endet nicht mit der Sprachregel)" }
     }
     foreach ($n in @($w.nodes | Where-Object { $_.type -eq 'n8n-nodes-base.httpRequest' -and [string]$_.parameters.url -match '127\.0\.0\.1:8090/v1/messages' })) {
         $hdr = @($n.parameters.headerParameters.parameters | Where-Object { $_.name -eq 'x-lifeagents-workflow' })
@@ -749,7 +749,7 @@ foreach ($wfFile in (Get-AllWfFiles)) {
     }
 }
 if ($vWfTag.Count) { $vWfTag | ForEach-Object { Write-Host "    $_" -ForegroundColor DarkGray } }
-Check 'Kosten-Kennung: jede Claude-System-Nachricht beginnt mit <<la-wf:Workflow>>, jeder Gateway-HTTP-Knoten sendet x-lifeagents-workflow' { $vWfTag.Count -eq 0 }
+Check 'Kosten-Kennung: jede Claude-System-Nachricht beginnt mit <<la-wf:Workflow>> (Agenten: endet mit der Sprachregel), jeder Gateway-HTTP-Knoten sendet x-lifeagents-workflow' { $vWfTag.Count -eq 0 }
 
 # --- Ausdrucks-Syntax: jeder {{ … }}-Ausdruck ist gueltiges JavaScript (node lokal oder per Docker) ---
 if ($LintNode) {

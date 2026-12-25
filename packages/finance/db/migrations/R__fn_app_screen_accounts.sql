@@ -18,9 +18,10 @@
 --       „noch keiner“ — dieselbe Stelle bei jedem Konto).
 --     2 Urteil allein aus finance.fn_account_low_state (dieselbe Rechnung wie die Spiegel-Pille am Sparplan):
 --       outlook = „Tiefster Stand“ bis zum Geldeingang, Aufklappen = Erklaerzeilen (fn_app_low_state_explain) + Bruecke
---       (Stand, gebucht seit Abgleich, feste Ab-/Eingaenge, Alltag geschaetzt, Ergebnis-Zeile mit Datum, Puffer, naechster
---       Geldeingang, Umbuchungs-Vorschlag nur Haushalt + alert); Auszug zu alt (verdict stale) -> Wert „–“, Erklaerung und
---       Auszug-Datum statt Bruecke; funding = „Reicht bis“ mit dem Monat, in dem das FREIE Geld aufgebraucht ist
+--       (Stand, gebucht seit Abgleich, feste Ab-/Eingaenge, Alltag, Ergebnis-Zeile mit Datum, Puffer, naechster
+--       Geldeingang, Umbuchungs-Vorschlag nur Haushalt + alert); die Alltag-Zeile steht immer (auch 0) mit Herkunft des
+--       Betrags, Link „Alltagsausgaben aendern“ an ihr, vor dem Start der Schaetzung am Hinweis darunter;
+--       Auszug zu alt (verdict stale) -> Wert „–“, Erklaerung und Auszug-Datum statt Bruecke; funding = „Reicht bis“ mit dem Monat, in dem das FREIE Geld aufgebraucht ist
 --       (ohne Lauf-Ende „ueber <Monat> hinaus“; nie ein negativer Kontostand, Owner-Abnahme 2026-10-31). Pille nur
 --       warn/alert, gebaut allein von finance.fn_app_low_state_pill (Konten-Zeile funding mit p_month_row: „x im Monat
 --       mehr ab als rein“); Kurs fehlt -> gap ohne Pille. Ohne Vorschau (Geld-Konto ohne Auszug, oder Abgaenge bei
@@ -79,6 +80,8 @@ DECLARE
     v_sum      numeric;
     v_banner   jsonb;
     v_sugg     jsonb;
+    v_ask      jsonb;                   -- Chat-Link der Alltag-Zeile
+    v_min_mon  int := core.fn_config_require('finance', 'finance', 'everyday_min_months')::int;
     v_secs     jsonb := '[]'::jsonb;    -- [{rank, name, section}]
     v_banners  jsonb := '[]'::jsonb;
     v_shown    int := 0;
@@ -226,12 +229,31 @@ BEGIN
                             'label', core.fn_ui_tpl('finance.app.accounts.b_in', jsonb_build_object('date', core.fn_ui_date((v_ls->>'low_date')::date))),
                             'value', core.fn_ui_money((v_b->>'in')::numeric, v_cur, true));
                     END IF;
-                    IF (v_b->>'everyday')::numeric <> 0 THEN
-                        v_det := v_det || jsonb_build_object(
-                            'label', core.fn_ui_tpl('finance.app.accounts.b_everyday', jsonb_build_object(
+                    -- den Alltag setzt der Buchhalter im Chat (tool_set_account everyday_amount / everyday_default)
+                    v_ask := jsonb_build_object(
+                        'ask', core.fn_ui_tpl('finance.app.accounts.ask_everyday', jsonb_build_object('account', v_acc.name)),
+                        'ask_label', core.fn_ui_tpl('finance.app.accounts.change_everyday'));
+                    IF v_o->>'everyday_source' IN ('account', 'estimate') THEN
+                        v_det := v_det || (jsonb_build_object(
+                            'label', CASE WHEN v_o->>'everyday_source' = 'account'
+                                THEN core.fn_ui_tpl('finance.app.accounts.b_everyday_account', jsonb_build_object(
+                                         'per_month', core.fn_ui_money(abs((v_o->>'everyday_per_month')::numeric), v_cur),
+                                         'days', core.fn_ui_num((v_b->>'days')::numeric)))
+                                ELSE core.fn_ui_tpl(CASE WHEN (v_o->>'provisional')::boolean THEN 'finance.app.accounts.b_everyday_provisional'
+                                                         ELSE 'finance.app.accounts.b_everyday' END, jsonb_build_object(
                                          'per_day', core.fn_ui_money(abs((v_o->>'everyday_per_day')::numeric), v_cur),
-                                         'days', core.fn_ui_num((v_b->>'days')::numeric))),
-                            'value', core.fn_ui_money((v_b->>'everyday')::numeric, v_cur));
+                                         'days', core.fn_ui_num((v_b->>'days')::numeric))) END,
+                            'value', core.fn_ui_money((v_b->>'everyday')::numeric, v_cur)) || v_ask);
+                    ELSE
+                        v_n := COALESCE((v_o->>'everyday_days')::int, 0) / finance.fn_everyday_month_days();
+                        v_det := v_det || jsonb_build_array(
+                            jsonb_build_object('label', core.fn_ui_tpl('finance.app.accounts.b_everyday_collecting', jsonb_build_object(
+                                                   'min_months', core.fn_ui_num(v_min_mon))),
+                                               'value', core.fn_ui_money((v_b->>'everyday')::numeric, v_cur)),
+                            jsonb_build_object('label', core.fn_ui_tpl(CASE WHEN v_n = 0 THEN 'finance.app.accounts.i_everyday_first'
+                                                                            ELSE 'finance.app.accounts.i_everyday_collecting' END,
+                                                   jsonb_build_object('min_months', core.fn_ui_num(v_min_mon), 'months', core.fn_ui_num(v_n))),
+                                               'value', NULL, 'kind', 'info') || v_ask);
                     END IF;
                     v_det := v_det || jsonb_build_object(
                         'label', core.fn_ui_tpl('finance.app.accounts.low_result', jsonb_build_object('date', core.fn_ui_date((v_ls->>'low_date')::date))),

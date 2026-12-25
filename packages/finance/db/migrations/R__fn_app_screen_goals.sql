@@ -391,9 +391,9 @@ BEGIN
                        || CASE WHEN v_es->>'target_kind' = 'months' THEN jsonb_build_array(
                            jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_emergency_fixed'),
                                               'value', core.fn_ui_money((v_es->'basis'->>'fixed_eur')::numeric, 'EUR')),
-                           jsonb_build_object('label', core.fn_ui_tpl(CASE WHEN (v_es->'basis'->>'everyday_provisional')::boolean
-                                                                           THEN 'finance.app.goals.d_emergency_everyday_provisional'
-                                                                           ELSE 'finance.app.goals.d_emergency_everyday' END),
+                           jsonb_build_object('label', core.fn_ui_tpl(CASE WHEN (v_es->'basis'->>'everyday_accounts')::int = 0 THEN 'finance.app.goals.d_emergency_everyday_missing' WHEN (v_es->'basis'->>'everyday_missing')::boolean THEN 'finance.app.goals.d_emergency_everyday_partial'
+                                               WHEN v_es->'basis'->'everyday_fixed_accounts' = v_es->'basis'->'everyday_accounts' THEN 'finance.app.goals.d_emergency_everyday_fixed' WHEN (v_es->'basis'->>'everyday_fixed_accounts')::int > 0 THEN 'finance.app.goals.d_emergency_everyday_mixed'
+                                               WHEN (v_es->'basis'->>'everyday_provisional')::boolean THEN 'finance.app.goals.d_emergency_everyday_provisional' ELSE 'finance.app.goals.d_emergency_everyday' END),
                                               'value', core.fn_ui_money((v_es->'basis'->>'everyday_eur')::numeric, 'EUR')),
                            jsonb_build_object('label', core.fn_ui_tpl('finance.app.goals.d_emergency_monthly'), 'value', core.fn_ui_money((v_es->'basis'->>'monthly_eur')::numeric, 'EUR')))
                            ELSE '[]'::jsonb END

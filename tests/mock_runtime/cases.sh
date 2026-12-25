@@ -1798,7 +1798,7 @@ eq G.google-vorhanden-bleibt-unangetastet '|' "$(gm_case live9)"
 gk_case() (   # gk_case driver|creds -> Anzahl Dateien, die der Abbruch liegen liess (Treiber: neue /tmp/la_drv.*, Import: Eingabe-Ordner)
   local d="$W/gk" lib="$ROOT/provisioning/lib" before p i stubs
   rm -rf "$d"; mkdir -p "$d/in"; before="$(find /tmp -maxdepth 1 -name 'la_drv.*' | wc -l)"
-  stubs="pg_su_psql() { cat >/dev/null; sleep 30; }; n8n_cli_env() { sleep 30; }; n8n_input_dir() { printf '%s' '$d/in'; }"
+  stubs="pg_su_psql() { cat >/dev/null; : > '$d/bereit'; sleep 60; }; n8n_cli_env() { : > '$d/bereit'; sleep 60; }; n8n_input_dir() { printf '%s' '$d/in'; }"
   # Eigene Prozessgruppe (setsid) und TERM an die ganze Gruppe: so trifft Strg-C bzw. docker stop den Installer samt Kindern.
   if [ "$1" = driver ]; then
     setsid bash -c ". '$lib/common.sh'; . '$lib/runtime.sh'; $stubs; printf 'SELECT 1;\n' | psql_superuser_driver" >/dev/null 2>&1 &
@@ -1806,7 +1806,9 @@ gk_case() (   # gk_case driver|creds -> Anzahl Dateien, die der Abbruch liegen l
     setsid bash -c ". '$lib/common.sh'; . '$lib/runtime.sh'; . '$lib/inject_credentials.sh'; $stubs; N8N_USER=n8n N8N_ENV_FILE=/dev/null
       _CRED_ITEMS='[{\"id\":\"c1\",\"name\":\"x\",\"type\":\"t\",\"data\":{\"k\":\"test-fake-secret\"}}]'; _cred_import_and_test" >/dev/null 2>&1 &
   fi
-  p=$!; sleep 1; kill -TERM -- "-$p" 2>/dev/null
+  p=$!   # erst abbrechen, wenn die Attrappe erreicht ist: vorher gibt es die Datei mit den Geheimnissen noch nicht
+  for i in $(seq 1 300); do [ ! -e "$d/bereit" ] || break; sleep 0.1; done
+  [ -e "$d/bereit" ] || printf 'nie-erreicht '; kill -TERM -- "-$p" 2>/dev/null
   for i in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.1; done
   kill -9 -- "-$p" 2>/dev/null; wait "$p" 2>/dev/null
   if [ "$1" = driver ]; then printf '%s' "$(( $(find /tmp -maxdepth 1 -name 'la_drv.*' | wc -l) - before ))"; else find "$d/in" -mindepth 1 | wc -l | tr -d ' '; fi

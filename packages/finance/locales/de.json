@@ -1635,7 +1635,7 @@
   "finance.dialog.tax_objection_income_tax_person": "• Steuerbescheid {year} für {name} vom {date}",
   "finance.dialog.tax_objection_prepayment": "• Bescheid über Vorauszahlungen vom {date}",
   "finance.dialog.tax_objection_prepayment_person": "• Bescheid über Vorauszahlungen für {name} vom {date}",
-  "finance.dialog.tax_objection_footer": "Den Tag habe ich aus dem Datum des Bescheids berechnet. Stimmt der Bescheid, musst du nichts tun. Wie ein Einspruch geht, steht im Bescheid.",
+  "finance.dialog.tax_objection_footer": "Den Tag habe ich aus dem Datum des Bescheids berechnet. Stimmt der Bescheid, brauchst du keinen Einspruch. Wie ein Einspruch geht, steht im Bescheid.",
   "finance.tax.joint": "{names} (gemeinsam)",
   "finance.tax.assessed_all": "{amount} (mit Soli und Kirchensteuer)",
   "finance.tax.assessed_before": "{amount} (vorher {before})",

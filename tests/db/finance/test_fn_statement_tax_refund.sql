@@ -7,7 +7,8 @@
 --   (R9) die Karte nennt beide Teile; (R10) fremder Eingang mit gleichem oder aehnlichem Betrag nimmt sie nicht weg;
 --   (R11) eine Gehaltserhoehung enthaelt keine Erstattung; (R12) ab 5 Tage vor dem Bescheiddatum; (R13) Wertpapier-Zeilen nie;
 --   (R14) eine Zeile, zwei gleiche Erstattungen: der naehere Termin;
---   (R15) "Steuer" im Namen einer Kanzlei oder in "Steuerklasse" ist kein Finanzamt, auch nicht als Zahlungsname.
+--   (R15) "Steuer" im Namen einer Kanzlei oder in "Steuerklasse" ist kein Finanzamt, auch nicht als Zahlungsname; Kuerzel nur centgenau;
+--   (R16) Steuer an die Gemeinde oder den Zoll (Grund-, Kfz-, Hundesteuer) ist nicht gemeint; (R17) auch Name und Termin (Stufe F) nehmen sie nicht.
 BEGIN;
 CREATE FUNCTION pg_temp.tx(p_d date, p_amt numeric, p_text text DEFAULT 'Finanzamt Musterstadt', p_iban text DEFAULT NULL) RETURNS jsonb LANGUAGE sql AS $$
   SELECT jsonb_strip_nulls(jsonb_build_object('date', p_d, 'amount', p_amt, 'counterparty', p_text, 'counterparty_iban', p_iban, 'purpose', 'Gutschrift')) $$;
@@ -123,6 +124,18 @@ BEGIN
     m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-05', 265, s)));
     IF pg_temp.hit(m, r1) IS DISTINCT FROM 265 THEN RAISE EXCEPTION 'FAIL [R15c %]: %', s, m; END IF;
   END LOOP;
+  FOREACH s IN ARRAY ARRAY['Fa Muster', 'Landeskasse Musterland'] LOOP
+    m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-05', 265, s)));
+    IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [R15e Kuerzel nur centgenau %]: %', s, m; END IF;
+  END LOOP;
+  -- (R16)
+  FOREACH s IN ARRAY ARRAY['Stadt Musterstadt Grundsteuer', 'Kfz-Steuer Hauptzollamt', 'KFZ STEUER', 'Kraftfahrzeugsteuer', 'Hundesteuer', 'Gewerbesteuer'] LOOP
+    m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-05', 252, s)));
+    IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [R16 %]: %', s, m; END IF;
+  END LOOP;
+  -- (R17) 21 % weniger, gleicher Name: die Erstattung eines anderen Jahres
+  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-05', 205, 'Finanzamt Musterstadt Steuererstattung 2014')));
+  IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [R17 Stufe F]: %', m; END IF;
   r3 := finance.fn_add_recurring_payment(a, -90, 'Steuerberater Klug', 1::smallint, 'month'::finance.schedule_unit, 5::smallint,
           DATE '2026-01-05', DATE '2026-01-05', NULL, NULL, NULL);
   IF finance.fn_is_tax_payment(r3) OR NOT finance.fn_is_tax_payment(r1) THEN RAISE EXCEPTION 'FAIL [R15d Zahlungsname]'; END IF;

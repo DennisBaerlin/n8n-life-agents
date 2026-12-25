@@ -9,7 +9,8 @@
 --        bis finance.tax_refund_wait_days nach dem Termin. Mehrere gleiche: naechster Termin, dann der fruehere.
 --     2. V + S = zwei Erstattungen in einer Ueberweisung: gleiche Bedingungen, die Summe passt centgenau und nur ein Paar kommt
 --        in Frage; mehrere Paare bleiben offen, auch fuer 3.
---     3. B = 5 Tage vor bis 10 nach dem Termin: centgenau mit jedem Text, bis 5 % (mind. 2,00) Abweichung nur mit Steuer-Text.
+--     3. B = 5 Tage vor bis 10 nach dem Termin: centgenau mit jedem Text, bis 5 % (mind. 2,00) Abweichung nur, wenn
+--        fn_is_tax_text zutrifft; die Kuerzel (FA, Landeskasse, ESt) reichen dafuer nicht.
 --   Eine Zeile, die Stufe B nur ungefaehr einer anderen Einnahme gab, ist fuer 1 und 2 frei; der Treffer dort entfaellt.
 --   Lernt keinen Absender (einmalige Zahlung).
 --   RUECKGABE: p_matched, neue Treffer mit stage V, B oder S (combined, combined_with wie fn_statement_combined).
@@ -38,12 +39,13 @@ BEGIN
     WHERE r.account_id = p_account_id AND finance.fn_tax_refund_expected(r.id);
     IF v_refs IS NULL THEN RETURN p_matched; END IF;
 
-    SELECT COALESCE(jsonb_agg(jsonb_build_object('idx', o.idx, 'd', o.d, 'day', o.real_d, 'amt', o.amt, 'tax', x.tax, 'open', m.hit IS NULL)), '[]'::jsonb)
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('idx', o.idx, 'd', o.d, 'day', o.real_d, 'amt', o.amt, 'tax', x.tax, 'sure', t.sure, 'open', m.hit IS NULL)), '[]'::jsonb)
     INTO v_lines
     FROM finance.fn_statement_lines(p_cut, p_lines) o
-    CROSS JOIN LATERAL (SELECT concat_ws(' ', o.line->>'counterparty', o.line->>'purpose') AS txt) t
-    CROSS JOIN LATERAL (SELECT finance.fn_is_tax_text(t.txt)
-                            -- nur im Auszug: Kuerzel der Kasse; FA ohne Punkt, "Fa." heisst Firma
+    CROSS JOIN LATERAL (SELECT q.txt, finance.fn_is_tax_text(q.txt) AS sure
+                        FROM (SELECT concat_ws(' ', o.line->>'counterparty', o.line->>'purpose') AS txt) q) t
+    CROSS JOIN LATERAL (SELECT t.sure
+                            -- Kuerzel der Kasse, nur centgenau ("Fa Muster" ist oft eine Firma, die Landeskasse zahlt auch Gehalt)
                             OR t.txt ~* 'landes(ober|haupt)?kasse|\mfa\M(?!\.)|\me-?st\M|\meink\.?\s?st' AS tax) x
     LEFT JOIN LATERAL (SELECT e AS hit FROM jsonb_array_elements(p_matched) e WHERE (e->>'line_idx')::int = o.idx LIMIT 1) m ON true
     WHERE o.amt > 0 AND COALESCE(o.kind, 'cash') = 'cash'
@@ -81,7 +83,7 @@ BEGIN
         JOIN jsonb_array_elements(v_refs) r ON (l->>'d')::date - (r->>'due')::date BETWEEN -5 AND 10
         CROSS JOIN LATERAL (SELECT abs((l->>'amt')::numeric - (r->>'exp')::numeric) AS dev) x
         WHERE (l->>'open')::boolean AND (l->>'idx')::int <> ALL (v_shut)
-          AND (x.dev <= 0.005 OR ((l->>'tax')::boolean AND x.dev <= GREATEST((r->>'exp')::numeric * 0.05, 2)))
+          AND (x.dev <= 0.005 OR ((l->>'sure')::boolean AND x.dev <= GREATEST((r->>'exp')::numeric * 0.05, 2)))
         ORDER BY x.dev, abs((l->>'d')::date - (r->>'due')::date), (l->>'idx')::int, r->>'due', (r->>'rp')::int
     LOOP
         v_new := finance.fn_statement_tax_refund_take(v_new, v_h.idx, v_h.key, 'B', v_h.amt);
@@ -124,8 +126,8 @@ END;
 $$;
 
 -- fn_is_tax_text (READ HELPER, IMMUTABLE): nennt der Text Finanzamt oder Steuer? Kanzlei, Berater, Lohnsteuerhilfe und Steuerklasse zaehlen
---   nicht: deren Geld ist keine Steuerzahlung. Eingabe: p_text. RUECKGABE: boolean.
+--   nicht (keine Steuerzahlung), ebenso Grund-, Gewerbe-, Kfz-, Hunde- und Zweitwohnungssteuer (Gemeinde oder Zoll, eigenes Mandat). Eingabe: p_text. RUECKGABE: boolean.
 CREATE OR REPLACE FUNCTION finance.fn_is_tax_text(p_text text)
 RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
-    SELECT COALESCE(p_text ~* 'finanzamt|finanzkasse|finanzverwaltung|steuer(?!\s?-?\s?(berat|kanzlei|hilfe|b(ü|u|ue)ro|klasse|gehilf|fachan))', false);
+    SELECT COALESCE(p_text ~* 'finanzamt|finanzkasse|finanzverwaltung|(?<!(grund|gewerbe|kfz|fahrzeug|hunde|wohnung|wohnungs)[ -]?)steuer(?!\s?-?\s?(berat|kanzlei|hilfe|b(ü|u|ue)ro|klasse|gehilf|fachan))', false);
 $$;

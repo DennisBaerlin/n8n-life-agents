@@ -992,6 +992,14 @@ BEGIN
   INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source) VALUES (phone, 'sepa_mandate', 'DE98ZZZ09999999999|WERK-1', 'user');
   m := finance.fn_statement_match(a, c, DATE '2026-12-07', jsonb_build_array(pg_temp.tx('2026-12-04', -612.40, 'WERK-1')));
   IF pg_temp.hit(m, phone) IS DISTINCT FROM -612.40 OR pg_temp.hit(m, back) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [X25 fremdes Mandat]: %', m; END IF;
+  -- (X28) Grundsteuer und Kfz-Steuer haben verschiedene Empfaenger: das Mandat zaehlt mehr als ein zufaellig gleicher Betrag
+  t := finance.fn_add_recurring_payment(a, -120, 'Grundsteuer', 3::smallint, 'month'::finance.schedule_unit, 15::smallint,
+         DATE '2026-03-15', DATE '2026-12-01', NULL, NULL, NULL);
+  INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source) VALUES (t, 'sepa_mandate', 'DE98ZZZ09999999999|GRUND-1', 'user');
+  PERFORM finance.fn_add_recurring_payment(a, -132, 'Kfz-Steuer', 1::smallint, 'year'::finance.schedule_unit, 14::smallint,
+         DATE '2025-12-14', DATE '2026-12-01', NULL, NULL, NULL);
+  m := finance.fn_statement_match(a, DATE '2026-12-07', DATE '2026-12-31', jsonb_build_array(pg_temp.tx('2026-12-15', -132, 'GRUND-1')));
+  IF pg_temp.hit(m, t) IS DISTINCT FROM -132 THEN RAISE EXCEPTION 'FAIL [X28 Grundsteuer]: %', m; END IF;
   -- (X26) von Hand gebucht und nie geplant (Bescheid erst nach dem Buchen eingelesen)
   INSERT INTO finance.transactions (account_id, transaction_date, amount, category, description) VALUES (a, '2026-12-04', -612.40, 'other', 'Steuer von Hand');
   DELETE FROM finance.recurring_payments WHERE id IN (back, phone);

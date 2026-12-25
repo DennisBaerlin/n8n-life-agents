@@ -31,13 +31,13 @@
 --        Abgleichsbuchung (DB-Differenz, nicht Summe der Restzeilen: deckt auch Fremdbuchungen ab; Name s. Rest-Label).
 --     6. card_lines = die Kartenzeilen als Struktur (core.fn_ui_tpl/money/date; das Gate rendert je Empfaenger).
 --   unmatched_out/_in = Summe der nicht erkannten Geldzeilen (Alltags-Schaetzung); erkannte, nur nicht buchbare Zeilen
---   (blocked[], savings_plan_pending[]) zaehlen dort nie, stecken aber im Rest. oneoff_out = Teil von
---   unmatched_out aus Einzelzeilen mit |Betrag| >= oneoff_threshold (core.config finance.everyday_oneoff_eur, Wert in
---   manifest.json, in Kontowaehrung zum period_end; ohne Kurs NULL und oneoff_out 0).
+--   (blocked[], savings_plan_pending[]) zaehlen dort nie, stecken aber im Rest. oneoff_out = Teil von unmatched_out aus
+--   Einzelzeilen ab oneoff_threshold (finance.everyday_oneoff_eur in Kontowaehrung; ohne Kurs NULL und oneoff_out 0).
+--   expenses[] (ab expense_threshold, nur Geld-Konten) = diese Einzelzeilen fuer Karte und Speicher (fn_statement_expenses).
 --   RUECKGABE (je Kontoname ein Anzeigename *label, Kandidaten {id, name, label}; Karte/reason nur er, nie im fingerprint): {ok:true, account_id, account_name, account_label, currency, period_start, period_end, opening_balance, closing_balance,
 --   cut, stmt_at_cut, drift, gap, matched[], already_booked[], blocked[], savings_plan_pending[], missing[],
 --   unknown_mandates[], plan_adjustments[], plan_suggestions[] (nicht auf der Karte), learn[], learned_account_number, line_count, matched_count, unmatched_out,
---   unmatched_in, oneoff_out, oneoff_threshold, lump, pending_settled, export_gap, card_lines[], fingerprint}
+--   unmatched_in, oneoff_out, oneoff_threshold, expenses[], expense_threshold, lump, pending_settled, export_gap, card_lines[], fingerprint}
 --   plus moved_legs, learned_accounts, iban_ambiguous, rest_other, rest_unexplained, rest_kind, difference_candidates,
 --   interest_correction, interest_lines, interest_booked, interest_skips, legacy_returns, legacy_return_label,
 --   pool_unassigned (je s. u.), source (file|printed), balance_source (owner|printed)
@@ -85,7 +85,7 @@
 --   Beides steht auf der Karte (Abschnitt "Unterwegs"). Rest-Label = rest_kind (Texte: finance.label.statement_*):
 --   nicht cash other_diff; mit offenen Ein- und Ausgaengen rest_net; Rest > 0 unexplained_in; Rest < 0 ohne Zeile und
 --   gesperrten Posten unexplained_out; Rest < 0 ohne offene Abgaenge, aber mit erklaertem Teil oder Eingang rest_net; offene
---   Abgaenge plus Teil neben der Export-Luecke rest_net; sonst everyday. Steht davor ein Block mit Ueberschrift, beginnt der
+--   Abgaenge plus Teil neben der Export-Luecke rest_net; sonst everyday (mit Sonderausgabe everyday_oneoff). Steht davor ein Block mit Ueberschrift, beginnt der
 --   Schlussteil (Zinskorrektur, Hinweise, Rest) mit der Ueberschrift statement_other_heading, sonst keine. Unter der
 --   Rest-Zeile flache "darin"-Zeilen (offene Eingaenge, offene Ausgaenge, noch vorgemerkt, Uebriges), die zusammen genau
 --   den Rest ergeben (ab zwei Teilen); after_period als Zeile unter dem App-Stand. Luecke < 0 ohne offene Abgaenge: Hinweis
@@ -107,7 +107,7 @@
 --   Auszug eines anderen Kontos gestempelt hat (Zufallstreffer dort: nie ein zweiter Transfer im Folgeauszug).
 --   rest_other = Rest ohne pending_settled - unmatched_in - unmatched_out (blockierte Zeilen, Vormerkungen, Fremdbuchungen).
 --   rest_unexplained = rest_other ohne das, was die Karte erklaert (Vormerkung, nicht gebuchte Zeilen): eine echte Abweichung.
---   rest_kind = die Bezeichnung des Rests auf der Karte (everyday|rest_net|unexplained_in|unexplained_out|other_diff); der Agent liest sie.
+--   rest_kind = die Bezeichnung des Rests auf der Karte (everyday|everyday_oneoff|rest_net|unexplained_in|unexplained_out|other_diff); der Agent liest sie.
 --   difference_candidates = fn_statement_diff_candidates fuer rest_unexplained, drift, Rest, export_gap (ohne die Stufe-0-Treffer
 --   dieses Auszugs, nicht im fingerprint).
 --   Pool-Regel (Profil counterparty_pattern, Bondora, Krypto-Boerse): Geldzeile an/von einem Anbieter-Sammelkonto -> Konto des
@@ -169,6 +169,7 @@ DECLARE
     v_in       NUMERIC;
     v_oneoff   NUMERIC;                -- einmalige Grossausgaben (Teil von v_out), Abschnitt 3d
     v_oo_thr   NUMERIC;                -- deren Grenze in Kontowaehrung (NULL = ohne Kurs)
+    v_exp      JSONB;                  -- groessere Einzelausgaben (fn_statement_expenses), dieselbe Zeilenmenge
     v_s_end    NUMERIC;
     v_book_sum NUMERIC := 0;
     v_redate_sum NUMERIC := 0;
@@ -583,7 +584,7 @@ BEGIN
     --   matched kind transfer, stage L (danach dieselben Pruefungen wie Stufe T; gelernt wird auch, wenn sie blockiert).
     --   Gelernt wird nur im Apply (fn_set_account), der fingerprint deckt die Paare ab.
     --   Der Name waehlt nur den Vorschlag, die IBAN bleibt der Schluessel (Stufe T); kein
-    --   Gegenbuchungs-Beleg (Actual/YNAB), weil Einzelumsaetze nicht gespeichert werden; Bestaetigung = die Karte.
+    --   Gegenbuchungs-Beleg (Actual/YNAB), weil nur groessere Ausgaben einzeln gespeichert werden (statement_expenses); Bestaetigung = die Karte.
     WITH ll AS (
         SELECT (o.ord)::int AS idx, n.iban, o.l->>'counterparty' AS cp, (o.l->>'amount')::numeric AS amt,
                (o.l->>'date')::date AS d,
@@ -1005,20 +1006,21 @@ BEGIN
     --   Zeilen = finale unmatched-Liste (Pool-/Lern-Treffer sind dort schon raus; blocked/pending waren nie drin: erkannt,
     --   nur nicht buchbar -> Rest, aber kein Alltag), ohne Wertpapier-Geldfluesse (Datei) und ohne Zins-/Kleinbetrags-
     --   Zeilen der gedruckten Datei. Je Zeile auf Cent gerundet (wie fn_statement_match) -> oneoff_out >= unmatched_out.
-    --   Grenze: core.config finance.everyday_oneoff_eur in
-    --   Kontowaehrung zum period_end per fn_config_eur_in_currency; ohne Kurs oder 0 keine Grenze -> nichts einmalig.
+    --   Grenze in Kontowaehrung zum period_end; ohne Kurs oder 0 keine Grenze -> nichts einmalig.
     v_oo_thr := finance.fn_config_eur_in_currency('everyday_oneoff_eur', v_acct.currency, v_pe);
     IF v_oo_thr <= 0 THEN v_oo_thr := NULL; END IF;   -- 0 (bzw. auf 0,00 gerundet) waere "alles einmalig" -> keine Regel
     SELECT COALESCE(sum(u.amt) FILTER (WHERE u.amt < 0), 0),
            COALESCE(sum(u.amt) FILTER (WHERE u.amt > 0), 0),
-           COALESCE(sum(u.amt) FILTER (WHERE u.amt < 0 AND v_oo_thr IS NOT NULL AND abs(u.amt) >= v_oo_thr), 0)
-    INTO v_out, v_in, v_oneoff
-    FROM (SELECT round((l->>'amount')::numeric, 2) AS amt
+           COALESCE(sum(u.amt) FILTER (WHERE u.amt < 0 AND v_oo_thr IS NOT NULL AND abs(u.amt) >= v_oo_thr), 0),
+           jsonb_agg(u.l ORDER BY u.o) FILTER (WHERE u.amt < 0)
+    INTO v_out, v_in, v_oneoff, v_exp
+    FROM (SELECT round((l->>'amount')::numeric, 2) AS amt, l, o
           FROM jsonb_array_elements(v_lines) WITH ORDINALITY AS x(l, o)
           WHERE (o)::int IN (SELECT (u)::int FROM jsonb_array_elements_text(v_match->'unmatched') u)
             AND (l->>'date')::date > v_cut
             AND NOT (v_file AND COALESCE(l->>'kind', '') IN ('buy', 'sell', 'dividend', 'reward', 'tax', 'corporate'))
             AND NOT (v_printed_file AND COALESCE(l->>'kind', '') IN ('interest_line', 'legacy_return'))) u;
+    v_exp := finance.fn_statement_expenses(v_exp, CASE WHEN v_acct.account_type::text = 'cash' THEN v_acct.currency END, v_pe);
 
     -- ---------- 4. fehlende Zahlungen, unbekannte Mandate ----------
     SELECT COALESCE(jsonb_agg(jsonb_build_object('recurring_payment_id', o.recurring_payment_id, 'name', r.name,
@@ -1074,8 +1076,7 @@ BEGIN
                          AND (l->>'date')::date > v_cut AND COALESCE(l->>'kind', '') IN ('tax', 'corporate')), 0)
     INTO v_explained;
     v_unexplained := v_rest_other - (v_export_gap - v_settled) - v_explained;
-    -- Bezeichnung des Rests: Alltagsausgaben nur, wenn offene Abgaenge (mit Export-Luecke) ihn erklaeren.
-    -- Toleranz wegen ungerundeter Summen.
+    -- Alltagsausgaben nur, wenn offene Abgaenge (mit Export-Luecke) den Rest erklaeren; Toleranz wegen ungerundeter Summen.
     v_rest_label := CASE
         WHEN v_acct.account_type::text <> 'cash' THEN 'finance.label.statement_other_diff'
         WHEN v_in > 0 AND v_out < 0 THEN 'finance.label.statement_rest_net'
@@ -1083,9 +1084,9 @@ BEGIN
         WHEN v_out = 0 AND v_rest < 0 AND v_in = 0 AND abs(v_explained) < 0.005 THEN 'finance.label.statement_unexplained_out'
         WHEN v_out = 0 AND v_rest < 0 THEN 'finance.label.statement_rest_net'
         WHEN v_out < 0 AND abs(v_rest_other - (v_export_gap - v_settled)) >= 0.005 THEN 'finance.label.statement_rest_net'
+        WHEN v_oneoff < 0 THEN 'finance.label.statement_everyday_oneoff'
         ELSE 'finance.label.statement_everyday' END;
-    -- Buchungen mit gleichem Betrag wie eine Abweichung (Lese-Hilfe fuer den Agenten; nicht im fingerprint, nicht auf der Karte).
-    -- Was dieser Auszug per Stufe 0 als richtig erkannt hat, ist kein Kandidat.
+    -- Buchungen mit gleichem Betrag wie eine Abweichung (Lese-Hilfe des Agenten, nicht auf der Karte), ohne Stufe-0-Treffer.
     v_candidates := finance.fn_statement_diff_candidates(v_acct.id, jsonb_build_array(
         jsonb_build_object('for', 'unexplained', 'amount', v_unexplained),
         jsonb_build_object('for', 'drift', 'amount', v_drift),
@@ -1399,12 +1400,11 @@ BEGIN
     v_card := v_card
         || CASE WHEN v_settled > 0 THEN jsonb_build_array(core.fn_ui_money(v_settled, v_acct.currency)
                || jsonb_build_object('label', 'finance.label.statement_pending_settled')) ELSE '[]'::jsonb END
-        -- Bezeichnung s. v_rest_label (Alltagsausgaben, Ungeklaerter Eingang ...); aus mehreren Teilen folgen
-        -- flache "darin"-Zeilen, die zusammen genau v_rest ergeben (Zeilen statt Hinweis-Absatz)
+        -- Bezeichnung s. v_rest_label; aus mehreren Teilen folgen flache "darin"-Zeilen, die zusammen genau v_rest ergeben
         || CASE WHEN v_settled = 0 OR v_rest <> 0 THEN jsonb_build_array(
                core.fn_ui_money(v_rest, v_acct.currency) || jsonb_build_object('label', v_rest_label)) || v_rest_parts
            ELSE '[]'::jsonb END
-        || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_lump'));
+        || (v_exp->'card_lines') || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_lump'));
     -- die IBAN, die dieser Auszug dem Konto beibringt, steht sichtbar auf der Karte (Kontrolle durch den Nutzer)
     IF v_learn_no IS NOT NULL THEN
         v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.iban_learned',
@@ -1425,8 +1425,7 @@ BEGIN
                                                 'accounts', (SELECT string_agg(c->>'label', ', ' ORDER BY c->>'name') FROM jsonb_array_elements(x->'candidates') c))) END
                          ORDER BY x->>'account_number')
                      FROM jsonb_array_elements(v_learn_amb) x), '[]'::jsonb);
-    -- Versicherungen ohne Beitrag (haushaltsweit, unabhaengig vom Konto): der Auszug zeigt den Beitrag oft. Nur Hinweis,
-    -- bucht nichts -> nicht im fingerprint.
+    -- Versicherungen ohne Beitrag (haushaltsweit): der Auszug zeigt ihn oft. Bucht nichts -> nicht im fingerprint.
     v_card := v_card
         || COALESCE((SELECT jsonb_build_array(jsonb_build_object('kind', 'note',
                          'value', 'finance.note.statement_insurance_premium_missing',
@@ -1443,7 +1442,7 @@ BEGIN
                   'o', v_moved, 'z', jsonb_build_array(v_int_corr, v_legacy, v_int_skips),
                   'f', (SELECT jsonb_agg(COALESCE(m->'fee', m->'fee_add', m->'partner_fee')) FROM jsonb_array_elements(v_to_book || v_booked) m
                         WHERE m ? 'fee' OR m ? 'fee_add' OR m ? 'partner_fee'),
-                  'q', v_pool_amb,
+                  'q', v_pool_amb, 'e', v_exp - 'card_lines', 'e1', v_oo_thr,
                   'p', v_adjust, 'k', v_learn, 'n', v_learn_no, 'n2', v_learn_accts, 'n3', v_learn_amb,
                   'm', v_missing, 't', v_trades, 'x', v_tblocked,
                   'r', (SELECT jsonb_agg(jsonb_build_array(b->>'transaction_id', b->>'line_date', b->'link', b->'recurring_payment_id', b->'due_date'))
@@ -1470,7 +1469,7 @@ BEGIN
         'balance_source', CASE WHEN v_file AND NOT v_printed_file THEN 'owner' ELSE 'printed' END,
         'interest_correction', v_int_corr, 'interest_lines', v_int_lines, 'interest_booked', v_int_booked,
         'interest_skips', v_int_skips, 'legacy_returns', v_legacy, 'legacy_return_label', v_legacy_label,
-        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
+        'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
         || CASE WHEN v_file THEN jsonb_build_object(
                'owner_balance', v_owner, 'after_period', v_after,
                'trades', v_trades, 'trades_blocked', v_tblocked, 'export_unknown', v_file_unk,

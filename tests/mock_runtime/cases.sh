@@ -15,6 +15,7 @@
 #   D  doctor im Docker-Verbund: Alter von Release-Check und Sicherungs-Versuch, Tunnel (Tailscale).
 #   G  Fingerabdruck des Workflow-Deploys: n8n-Version je Einstieg gleich, Versionswechsel aendert ihn.
 #   RW Rueckweg nach einem wiederholten Update (echtes main von provision.sh); eigene Datei rollback_retry_cases.sh.
+#   RA Rueckweg, an jeder Stelle einmal abgebrochen; eigene Datei rollback_abort_cases.sh.
 #   SU Linux-Einrichter provisioning/setup.sh (Pruefungen vor jeder Aenderung, Docker-Einrichtung, Kern-Aufruf, Befehl + Systemd-Einheit,
 #      Abbau); eigene Datei setup_cases.sh, hier eingebunden.
 #   SH Fallen der Shell im Lib-Code (Geheimnis im argv, umgeleitetes stderr, offene Sperre, stiller Abbruch unter pipefail);
@@ -1914,7 +1915,7 @@ eq KZ.knoepfe-haengen-kurze-grenze '1|run check backup|nein' "$(KZ_RUN_S=20 kz_c
 # (Tick) nicht. Der eigene Schritt `--idle` schweigt, solange ein master-Wechsel offen ist oder ein Update die Sperre haelt.
 kz_idle() (   # kz_idle <run|idle> [arg] [swap|lock] -> aufgerufene Teile
   local kzi_mode="${3:-}"
-  require_root() { :; }; lifeagents_db_name() { echo n8n; }; heartbeat_record() { :; }; update_lock_acquire() { return 0; }
+  require_root() { :; }; lifeagents_db_name() { N8N_DB_NAME=n8n; }; heartbeat_record() { :; }; update_lock_acquire() { return 0; }
   master_swap_pending() { [ "$kzi_mode" = swap ]; }; update_lock_free() { [ "$kzi_mode" != lock ]; }
   _ur_swap_continue() { printf 'swap '; }; _ur_installed() { echo v9.0.0; }; _ur_sql() { printf '{"claimed":null}'; }
   _ur_reports_flush() { printf 'flush '; }; _ur_menu_refresh() { printf 'menu '; }; UPGRADE_MARKER="$W/kz-kein-merkzettel"
@@ -2097,7 +2098,7 @@ eq KB.geplant-faellig-ohne-ordner 'nofolder|1' "$(kb_auto 1)"
 rb_case() (   # rb_case <from_release> -> erreicht | abbruch:<meldung>
   local d="$W/rb"; rm -rf "$d"; mkdir -p "$d"
   require_root() { :; }; lifeagents_db_name() { :; }; N8N_DB_NAME=n8n
-  UPGRADE_MARKER="$d/upgrade.pending"; printf 'x' > "$d/b.dump.gpg"; printf 'services: {}\n' > "$d/b.compose.yml"
+  UPGRADE_MARKER="$d/upgrade.pending"; RB_NOTE="$d/rollback.pending"; printf 'x' > "$d/b.dump.gpg"; printf 'services: {}\n' > "$d/b.compose.yml"
   printf 'FROM_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=core.backup_key\nFROM_MASTER_IMAGE=reg.example/master@sha256:dddd\nFROM_COMPOSE=%s\n' \
     "$1" "$d/b.dump.gpg" "$d/b.compose.yml" > "$UPGRADE_MARKER"
   update_lock_acquire() { echo erreicht > "$d/out"; return 1; }
@@ -2126,7 +2127,7 @@ eq RB.programm-paket-nicht-ladbar-text "Die vorherige Version ließ sich nicht h
 # interrupted und startet n8n wieder (der Merkzettel bleibt, das naechste Update setzt fort).
 ku_case() (   # ku_case <merkzettel 0|1> <recovered-json> -> gestartete Dienste
   local d="$W/ku"; rm -rf "$d"; mkdir -p "$d"; UPGRADE_MARKER="$d/upgrade.pending"; [ "$1" = 1 ] && : > "$UPGRADE_MARKER"
-  require_root() { :; }; lifeagents_db_name() { :; }; update_lock_acquire() { return 0; }; master_swap_pending() { return 1; }
+  require_root() { :; }; lifeagents_db_name() { N8N_DB_NAME=n8n; }; update_lock_acquire() { return 0; }; master_swap_pending() { return 1; }
   _ur_installed() { printf v9.0.0; }; _ur_reports_flush() { :; }; _ur_menu_refresh() { :; }; _ur_alert() { :; }
   _ur_sql() { printf '{"recovered":%s,"claimed":null}' "$KU_REC"; }; KU_REC="$2"
   svc_start() { echo "$*" >> "$d/s"; }
@@ -2484,8 +2485,8 @@ vh_rb() (   # vh_rb <FROM_RELEASE> <env-tag des Ziel-Abbilds> [stub-fail] -> "da
     "$1" "$d/b.dump.gpg" "$d/b.compose.yml" > "$UPGRADE_MARKER"
   update_lock_acquire() { return 0; }; backup_key_read() { echo k; }; gpg_sym_decrypt_any() { _BK_HIT_KEY=k; return 0; }
   # shellcheck disable=SC2154  # from_rel ist eine lokale Variable von upgrade_rollback (dynamischer Geltungsbereich)
-  pg_su_exec() { [ -s "$d/out" ] || printf 'daten:%s' "$from_rel" > "$d/out"; exit 0; }
-  pg_su_psql() { pg_su_exec "$@"; }
+  pg_su_exec() { case "$*" in createdb*) [ -s "$d/out" ] || printf 'daten:%s' "$from_rel" > "$d/out"; exit 0 ;; esac; }
+  pg_su_psql() { case "$*" in *"datname = 'n8n'"*) echo 1 ;; esac; }   # nur die App-Datenbank, kein Rest
   die() { [ -s "$d/out" ] || printf 'abbruch:%s' "$*" > "$d/out"; exit 1; }; die_because() { printf '%s|' "$1" > "$d/why"; shift; die "$@"; }
   ( upgrade_rollback --yes ) >/dev/null 2>&1
   printf '%s%s' "$(cat "$d/why" 2>/dev/null)" "$(head -c 40 "$d/out")"
@@ -2561,6 +2562,7 @@ eq IK.offener-wechsel-und-merkzettel 'busybox:1.37@sha256:b1 m:new m:old m:older
 . "$(dirname "${BASH_SOURCE[0]}")/images_cases.sh"
 # ---------------------------------------------------------------------------- RW: Rueckweg nach einem wiederholten Update
 . "$(dirname "${BASH_SOURCE[0]}")/rollback_retry_cases.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/rollback_abort_cases.sh"
 # ---------------------------------------------------------------------------- CL: Befehl in Meldungen
 # Eine Adresse (rt_master_cli_hint): `docker exec -i <projekt>-master lifeagents`; -it fuer Befehle mit Rueckfrage
 # (rollback/reconfigure brechen mit nur -i ab). Der Runner gibt beide Formen an core.fn_update_report mit.

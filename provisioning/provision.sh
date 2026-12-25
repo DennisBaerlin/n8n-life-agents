@@ -298,7 +298,7 @@ main() {
   # interaktiv erfragen (nur Release+TTY). Vor derive_network_config — DOMAIN bestimmt die
   # Ingress-/WEBHOOK_URL-Ableitung (Public-HTTPS vs. dev/:80).
   load_install_env
-  schema_baseline_guard   # Bestand unter dem Datenbank-Grundstand: Abbruch vor jeder Frage und Aenderung (apply_schema.sh)
+  rollback_guard; schema_baseline_guard   # abgebrochener Rueckweg, zu alter Datenbank-Grundstand: vor jeder Frage und Aenderung (rollback.sh, apply_schema.sh)
 
   # `lifeagents update` reicht leere Args durch -> ohne Persistenz liefe jedes Prod-Update als PROFILE=dev
   # und die release-gegateten Schritte (collect_release_inputs = Host-Key-Nachprompt neuer Releases,

@@ -49,6 +49,8 @@ Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen P
 
 Welche Angabe fehlt, steht in der Nachricht im Chat.
 
+Bis das Update fertig ist, kannst du mit `lifeagents reconfigure core` keine Angaben ändern; der Befehl sagt dir das, bevor er etwas fragt. Willst du das Update doch nicht, bringt dich `lifeagents rollback` auf die vorherige Version. Deine Daten bleiben dabei, wie sie sind.
+
 ## Teilweise eingespielt {#partial}
 
 Die neue Version läuft, aber ein Teil davon (zum Beispiel ein Paket wie Finanzen) ließ sich nicht einrichten. Dieser Teil funktioniert eventuell nicht.
@@ -129,11 +131,15 @@ Der Befehl zeigt dir zuerst, auf welche Version er zurückgeht und von wann die 
 
 Ist kein früheres Update offen, und der Befehl nennt trotzdem eine ältere Version als die, die du vor dem Update hattest? Dann brich ab: Die Sicherung gehört zu einem älteren Update, und du würdest zu viel verlieren. Setze das Update stattdessen mit `lifeagents update` fort.
 
-Sagst du Ja, stellt er die Datenbank aus der Sicherung her und spielt den vorherigen Stand ein. Am Ende meldet sich der Bot im Chat.
+Hat das letzte Update an deinen Daten noch gar nichts geändert, weil es auf eine Angabe wartet, geht nur das Programm zurück. Der Befehl sagt dann ausdrücklich: „Deine Daten bleiben, wie sie sind.“
+
+Sagst du Ja, baut er deine Daten zuerst neben den jetzigen auf. Dein Assistent läuft so lange weiter und pausiert erst, wenn getauscht und danach die vorherige Version eingespielt wird. Am Ende meldet sich der Bot im Chat. Vorübergehend braucht der Rechner dafür noch einmal so viel freien Speicher, wie deine Daten belegen, dazu bis zu 1 GB. Reicht er nicht, hält der Befehl vorher an und ändert nichts.
 
 Ist das Programm der vorherigen Version nicht mehr da, hält der Befehl an und ändert nichts. Setze das Update dann mit `lifeagents update` fort.
 
-Bis der Rückweg geklappt hat, bleibt die aktuelle Datenbank beiseitegelegt. Scheitert das Herstellen, kommt sie unverändert zurück. Hat alles geklappt, wird sie gelöscht: Was nach der Sicherung dazukam, ist dann endgültig weg.
+**Wird der Rückweg unterbrochen**, zum Beispiel durch einen Stromausfall, geht nichts verloren. Dein Assistent räumt in den nächsten Minuten selbst auf, startet wieder und schreibt dir, wie weit er kam. Meist genügt es, `lifeagents rollback` noch einmal einzugeben.
+
+Bis der Rückweg geklappt hat, bleiben deine Daten von vorher aufgehoben. Hat alles geklappt, werden sie gelöscht: Was nach der Sicherung dazukam, ist dann endgültig weg.
 
 ## Problem melden {#melden}
 

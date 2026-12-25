@@ -240,6 +240,25 @@ _exec_applier() {
   exec bash "$applier" "$@"
 }
 
+# installed_release_guard — `reconfigure core` spielt den installierten Baum neu ein. Ist ein Update oder Rueckweg offen oder laeuft schon das
+#   Programm einer anderen Version, traefe dieser Baum auf Daten oder Dienste, die nicht zu ihm passen: vorher anhalten und den Befehl nennen,
+#   der weiterhilft. dev-Staende sind nicht vergleichbar und bleiben frei.
+installed_release_guard() {
+  local have run cmd='' what='Ein Update ist noch nicht fertig'
+  # shellcheck source=upgrade_guard.sh
+  declare -F upgrade_open_to >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/upgrade_guard.sh"
+  have="$(_upg_installed_release)"
+  if [ -f "$UPGRADE_MARKER" ]; then cmd=update
+  elif [ -f "$RB_NOTE" ]; then cmd=rollback
+  elif [ -n "$have" ] && run="$(rt_master_release_tag)"; then
+    case "$(release_cmp "$run" "$have" 2>/dev/null || true)" in 1) cmd=update ;; -1) cmd=rollback ;; esac
+  fi
+  [ -n "$cmd" ] || return 0
+  [ "$cmd" = update ] || what='Ein Rückweg auf die vorige Version ist noch nicht fertig'
+  # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
+  die "${what}. Es wurde nichts gespeichert und nichts geändert. Bring das zuerst zu Ende: „$(rt_master_cli_hint tty) ${cmd}“. Danach kannst du deine Angaben ändern."
+}
+
 # run_installed_release [provision-args...] — den installierten Stand erneut anwenden (`lifeagents reconfigure`):
 #   wie fetch_and_run_release, nur ohne Download — der Runtime-Baum wird nach /tmp kopiert (der
 #   laufende Baum tauscht sich in install_cli so nie selbst aus), RELEASE_TAG kommt aus der installierten VERSION
@@ -247,6 +266,7 @@ _exec_applier() {
 #   Kehrt nie zurueck.
 run_installed_release() {
   require_root
+  installed_release_guard   # noch einmal: seit den Fragen kann ein Update aus dem Chat begonnen haben
   local lib work tag
   lib="$(lifeagents_runtime_dir)"
   [ -r "$lib/provisioning/provision.sh" ] || die "Installierter Baum unvollständig ($lib/provisioning/provision.sh fehlt) — 'lifeagents update' stellt ihn wieder her."

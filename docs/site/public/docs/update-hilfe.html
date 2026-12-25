@@ -297,6 +297,7 @@
 <li>Fragt der Befehl nichts, ist inzwischen eine noch neuere Version erschienen. Warte ein paar Minuten und gib ihn noch einmal ein.</li>
 </ol>
 <p>Welche Angabe fehlt, steht in der Nachricht im Chat.</p>
+<p>Bis das Update fertig ist, kannst du mit <code>lifeagents reconfigure core</code> keine Angaben ändern; der Befehl sagt dir das, bevor er etwas fragt. Willst du das Update doch nicht, bringt dich <code>lifeagents rollback</code> auf die vorherige Version. Deine Daten bleiben dabei, wie sie sind.</p>
 <h2 id="partial">Teilweise eingespielt</h2>
 <p>Die neue Version läuft, aber ein Teil davon (zum Beispiel ein Paket wie Finanzen) ließ sich nicht einrichten. Dieser Teil funktioniert eventuell nicht.</p>
 <ol>
@@ -372,9 +373,11 @@
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>lifeagents rollback
 </span></span></code></pre></div><p>Der Befehl zeigt dir zuerst, auf welche Version er zurückgeht und von wann die Sicherung ist, und fragt dann nach. <strong>Alles, was seit dieser Sicherung gespeichert wurde, geht verloren</strong> (meist sind das nur die wenigen Minuten des Updates). Hast du ein gescheitertes Update mehrmals versucht, stammt die Sicherung von <strong>vor dem ersten Versuch</strong>: Auch was du seitdem gespeichert hast, ist dann weg. Dasselbe gilt, wenn <a href="#done-open">ein früheres Update noch offen</a> ist: Dann stammt die Sicherung von vor diesem früheren Update, und eine ältere Version ist hier richtig.</p>
 <p>Ist kein früheres Update offen, und der Befehl nennt trotzdem eine ältere Version als die, die du vor dem Update hattest? Dann brich ab: Die Sicherung gehört zu einem älteren Update, und du würdest zu viel verlieren. Setze das Update stattdessen mit <code>lifeagents update</code> fort.</p>
-<p>Sagst du Ja, stellt er die Datenbank aus der Sicherung her und spielt den vorherigen Stand ein. Am Ende meldet sich der Bot im Chat.</p>
+<p>Hat das letzte Update an deinen Daten noch gar nichts geändert, weil es auf eine Angabe wartet, geht nur das Programm zurück. Der Befehl sagt dann ausdrücklich: „Deine Daten bleiben, wie sie sind.“</p>
+<p>Sagst du Ja, baut er deine Daten zuerst neben den jetzigen auf. Dein Assistent läuft so lange weiter und pausiert erst, wenn getauscht und danach die vorherige Version eingespielt wird. Am Ende meldet sich der Bot im Chat. Vorübergehend braucht der Rechner dafür noch einmal so viel freien Speicher, wie deine Daten belegen, dazu bis zu 1 GB. Reicht er nicht, hält der Befehl vorher an und ändert nichts.</p>
 <p>Ist das Programm der vorherigen Version nicht mehr da, hält der Befehl an und ändert nichts. Setze das Update dann mit <code>lifeagents update</code> fort.</p>
-<p>Bis der Rückweg geklappt hat, bleibt die aktuelle Datenbank beiseitegelegt. Scheitert das Herstellen, kommt sie unverändert zurück. Hat alles geklappt, wird sie gelöscht: Was nach der Sicherung dazukam, ist dann endgültig weg.</p>
+<p><strong>Wird der Rückweg unterbrochen</strong>, zum Beispiel durch einen Stromausfall, geht nichts verloren. Dein Assistent räumt in den nächsten Minuten selbst auf, startet wieder und schreibt dir, wie weit er kam. Meist genügt es, <code>lifeagents rollback</code> noch einmal einzugeben.</p>
+<p>Bis der Rückweg geklappt hat, bleiben deine Daten von vorher aufgehoben. Hat alles geklappt, werden sie gelöscht: Was nach der Sicherung dazukam, ist dann endgültig weg.</p>
 <h2 id="melden">Problem melden</h2>
 <p>Den Knopf <strong>Problem melden</strong> gibt es nur bei der Sicherheitswarnung. Er öffnet auf GitHub das private Meldeformular des Projekts, dafür brauchst du ein GitHub-Konto. Schreib hinein, von welcher auf welche Version du wolltest und was die Nachricht sagt. Willst du das Protokoll anhängen, lies es vorher selbst durch: Es kann deine Internet-Adresse, Namen oder IP-Adressen enthalten.</p>
 

@@ -186,4 +186,97 @@ BEGIN
   RAISE NOTICE 'PASS [Vorschlag streicht]';
 END $$;
 
+-- Nach der Schlusspruefung geaendert: fn_advisor_changed_after_check nennt es, vor dem letzten Durchgang verlangt das Veroeffentlichen
+-- einen weiteren, danach nennt es die Karte. Der uebernommene Vorschlag eines Pruefpunkts ist keine spaete Aenderung.
+CREATE OR REPLACE FUNCTION pg_temp.chk(p_findings jsonb) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT agent.fn_advisor_record_check_findings(jsonb_build_object('domain','__fc__','chat_id','111','findings',p_findings)) $f$;
+-- tippt die Uebersicht und alle Punkte des letzten Durchgangs durch (p_key), Rueckgabe = letzte Antwort; legt ihn danach 5 Minuten zurueck
+CREATE OR REPLACE FUNCTION pg_temp.tap(p_key text) RETURNS jsonb LANGUAGE plpgsql AS $f$
+DECLARE r jsonb; n jsonb; i int;
+BEGIN
+  FOR i IN 1..9 LOOP
+    n := core.fn_next_chat_prompt('{"chat_id":"111","replied":false}');
+    EXIT WHEN (n->>'send')::boolean IS NOT TRUE;
+    r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:%s', n->>'prompt_id',
+           CASE WHEN (SELECT payload->>'role' FROM agent.chat_prompts WHERE id = (n->>'prompt_id')::bigint) = 'overview' THEN 'go' ELSE p_key END),
+           'chat_id','111','chat_type','private'));
+  END LOOP;
+  RETURN r;
+END $f$;
+-- now() steht in der Transaktion: gespeicherte Zeiten und Pruefpunkte um 5 Minuten zuruecklegen, damit die naechste Aenderung spaeter ist
+CREATE OR REPLACE FUNCTION pg_temp.back() RETURNS void LANGUAGE plpgsql AS $f$
+BEGIN
+  UPDATE agent.chat_prompts SET created_at = created_at - interval '5 minutes', decided_at = decided_at - interval '5 minutes' WHERE chat_id = '111';
+  UPDATE agent.advisor_plans ap SET interview_state = (
+    SELECT jsonb_object_agg(s.key, s.value || jsonb_build_object('saved_at', COALESCE((s.value->>'saved_at')::timestamptz, now()) - interval '5 minutes',
+             'topics', (SELECT jsonb_agg(t || jsonb_build_object('saved_at', COALESCE((t->>'saved_at')::timestamptz, now()) - interval '5 minutes') ORDER BY i)
+                          FROM jsonb_array_elements(s.value->'topics') WITH ORDINALITY x(t, i))))
+      FROM jsonb_each(ap.interview_state) s) WHERE ap.domain = '__fc__' AND ap.status = 'draft';
+END $f$;
+-- Offener Pruefpunkt, dann schlaegt der Berater ein Thema vor: die Themen-Karte kommt zuerst, der Pruefpunkt wartet dahinter.
+DO $$
+DECLARE r jsonb; v_find bigint; v_topic bigint;
+BEGIN
+  DELETE FROM agent.chat_prompts;
+  PERFORM pg_temp.sv('goals_triggers','Z','Ziel neu.');
+  r := pg_temp.chk('[{"category":"missing","ref_a":{"section_key":"goals_triggers","topic":"Z"},"quote_a":"Ziel neu.","question":"Bis wann?"}]');
+  r := core.fn_next_chat_prompt('{"chat_id":"111","replied":false}');
+  r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:go', r->>'prompt_id'), 'chat_id','111','chat_type','private'));
+  v_find := (core.fn_next_chat_prompt('{"chat_id":"111","replied":false}')->>'prompt_id')::bigint;
+  IF (SELECT status || kind FROM agent.chat_prompts WHERE id = v_find) IS DISTINCT FROM 'openfinding' THEN RAISE EXCEPTION 'SETUP FAIL [Q]'; END IF;
+  r := agent.fn_advisor_propose_topics('{"domain":"__fc__","chat_id":"111","section_key":"goals_triggers","topics":[{"topic":"Z","content":"Ziel bis 2031."}]}');
+  v_topic := (r->'prompt_ids'->>0)::bigint;
+  r := core.fn_next_chat_prompt('{"chat_id":"111","replied":true}');
+  IF v_topic IS NULL OR (r->>'prompt_id')::bigint IS DISTINCT FROM v_topic OR (r->>'send')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [Q Themen-Karte zuerst]: % (Thema %)', r, v_topic; END IF;
+  r := core.fn_dispatch_callback(jsonb_build_object('data', format('q:%s:accept', v_topic), 'chat_id','111','chat_type','private'));
+  IF r->>'then' IS DISTINCT FROM 'next' OR (core.fn_next_chat_prompt('{"chat_id":"111","replied":false}')->>'prompt_id')::bigint IS DISTINCT FROM v_find THEN
+    RAISE EXCEPTION 'FAIL [Q danach der Pruefpunkt]: %', r; END IF;
+  RAISE NOTICE 'PASS [Q Themen-Karte vor offenem Pruefpunkt]';
+END $$;
+
+DO $$
+DECLARE r jsonb; v_plan int; v_id bigint;
+BEGIN
+  DELETE FROM agent.chat_prompts; DELETE FROM agent.handoff_tasks WHERE domain = '__fc__'; DELETE FROM agent.advisor_plans WHERE domain = '__fc__';
+  PERFORM pg_temp.sv('household_basics','H','Haushalt.'); PERFORM pg_temp.sv('goals_triggers','Z','Ziel.'); PERFORM pg_temp.sv('goals_triggers','Y','Weiteres.');
+  SELECT id INTO v_plan FROM agent.advisor_plans WHERE domain = '__fc__' AND status = 'draft';
+
+  -- [N1] uebernommener Vorschlag: keine spaete Aenderung, der Auftrag "zweiter Durchgang" kommt wie bisher
+  r := pg_temp.chk('[{"category":"missing","ref_a":{"section_key":"goals_triggers","topic":"Z"},"quote_a":"Ziel.","proposal":{"section_key":"goals_triggers","topic":"Z","content":"Ziel mit Datum."}}]');
+  PERFORM pg_temp.back();
+  r := pg_temp.tap('accept');
+  IF agent.fn_advisor_changed_after_check(v_plan) <> '[]' OR r->'continue'->>'text' NOT LIKE '%second and last check pass%' THEN
+    RAISE EXCEPTION 'FAIL [N1]: % / %', agent.fn_advisor_changed_after_check(v_plan), r; END IF;
+
+  -- [N2] neuer erster Durchgang ohne Funde, danach ein Thema geaendert: Stand zurueck auf Pruefen, Veroeffentlichen verlangt den Durchgang
+  DELETE FROM agent.chat_prompts; PERFORM pg_temp.back();
+  PERFORM pg_temp.chk('[]'); PERFORM pg_temp.back(); PERFORM pg_temp.tap('go');
+  IF core.fn_advisor_progress('{"domain":"__fc__","chat_id":"111"}')->>'phase' <> 'publish' THEN RAISE EXCEPTION 'FAIL [N2 vorher]: %', core.fn_advisor_progress('{"domain":"__fc__","chat_id":"111"}'); END IF;
+  PERFORM pg_temp.sv('goals_triggers','Z','Ziel, doch anders.');
+  IF agent.fn_advisor_changed_after_check(v_plan) <> '[{"section_key":"goals_triggers","topic":"Z"}]'
+     OR core.fn_advisor_progress('{"domain":"__fc__","chat_id":"111"}')->>'phase' <> 'check' THEN
+    RAISE EXCEPTION 'FAIL [N2]: % / %', agent.fn_advisor_changed_after_check(v_plan), core.fn_advisor_progress('{"domain":"__fc__","chat_id":"111"}'); END IF;
+  r := pg_temp.pub();
+  IF r->>'code' IS DISTINCT FROM 'final_check_open' OR r->>'reason' NOT LIKE '%tool_record_check_findings%' THEN RAISE EXCEPTION 'FAIL [N2 publish]: %', r; END IF;
+
+  -- [N3] Aenderung waehrend der Punkte: nach dem letzten Punkt folgt der zweite Durchgang, auch wenn alles bleibt wie es ist
+  DELETE FROM agent.chat_prompts; PERFORM pg_temp.back();
+  PERFORM pg_temp.chk('[{"category":"missing","ref_a":{"section_key":"household_basics","topic":"H"},"quote_a":"Haushalt.","question":"Stimmt das?"}]');
+  PERFORM pg_temp.back(); PERFORM pg_temp.sv('household_basics','H','Haushalt zu dritt.');
+  r := pg_temp.tap('keep');
+  IF r->'continue'->>'text' NOT LIKE '%second and last check pass%' THEN RAISE EXCEPTION 'FAIL [N3]: %', r; END IF;
+
+  -- [N4] letzter Durchgang, danach ein Thema gestrichen (nur die Speicherzeit des Abschnitts zeugt davon): kein dritter Durchgang, die Karte nennt es
+  PERFORM pg_temp.back(); PERFORM pg_temp.chk('[]'); PERFORM pg_temp.back(); PERFORM pg_temp.tap('go');
+  r := pg_temp.sv('goals_triggers','Y','Hat sich erledigt.','{"remove":"true"}');
+  IF (r->>'ok')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'SETUP FAIL [N4 streichen]: %', r; END IF;
+  IF agent.fn_advisor_changed_after_check(v_plan) <> '[{"section_key":"goals_triggers"}]'
+     OR core.fn_advisor_progress('{"domain":"__fc__","chat_id":"111"}')->>'phase' <> 'publish' THEN
+    RAISE EXCEPTION 'FAIL [N4]: %', agent.fn_advisor_changed_after_check(v_plan); END IF;
+  r := pg_temp.pub();
+  IF (r->>'ok')::boolean IS NOT TRUE OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r->'card_lines') l WHERE l->>'label' = 'core.label.changed_after_check' AND l->>'value' <> '') THEN
+    RAISE EXCEPTION 'FAIL [N4 Karte]: %', r; END IF;
+  RAISE NOTICE 'PASS [N1-N4 Aenderung nach der Schlusspruefung]';
+END $$;
+
 ROLLBACK;

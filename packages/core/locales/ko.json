@@ -636,6 +636,7 @@
   "core.label.role": "역할",
   "core.label.version": "버전",
   "core.label.sections": "섹션 수",
+  "core.label.changed_after_check": "최종 점검 후 변경됨(재점검 안 함)",
   "core.label.changes": "변경 사항",
   "core.label.context_doc": "문서",
   "core.label.topic": "주제",

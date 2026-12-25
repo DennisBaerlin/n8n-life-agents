@@ -814,14 +814,20 @@ eq B.ausgang-altes-update "Das letzte Update ist nicht ganz fertig geworden. Sta
 no_text B.ausgang-altes-update-allein "$_o" "hat nicht geklappt"
 has_text B.ausgang-unklar-welche-vorher "$(out_case unknown '')" "Beim nächsten Versuch kommt eine weitere dazu; für deine alten Daten zählt die frühere."
 # "Fertig." steht erst da, wenn auch die Schritte nach den Daten durch sind.
-parts_case() (   # parts_case <rc Abgleich> <rc Gespraeche> -> Meldungen von _bkp_restore_parts
+parts_case() (   # parts_case <rc Abgleich> <rc Gespraeche> [<rc beim Schreiben eines Zugangs>] -> Meldungen von _bkp_restore_parts
   _C="$1"; _M="$2"; BACKUP_STATE_FILE="$W/rs.state"; _BKP_CHILD=0
-  _bkp_has_part() { [ "$2" = memory ]; }; _bkp_memory_restore() { return "$_M"; }; _bkp_converge() { return "$_C"; }
+  _Z="${3:-}"; printf '{}' > "$W/rs_out/access.json"; _bkp_has_part() { [ "$2" = memory ] || { [ "$2" = access ] && [ -n "$_Z" ]; }; }
+  _bkp_memory_restore() { return "$_M"; }; _bkp_converge() { return "$_C"; }; _bkp_access_inject() { :; }; read_env_value() { :; }
+  _bkp_access_rows() { printf 'host\0TESTZUGANG\0wert\0'; }; BACKUP_HOST_ACCESS_KEYS=TESTZUGANG; env_upsert() { return "$_Z"; }
   _bkp_restore_parts "$W/rs_out" 2>&1
 )
 has_text B.teile-fertig "$(parts_case 0 0)" "Fertig."
 no_text B.teile-abgleich-offen "$(parts_case 1 0)" "Fertig."
 no_text B.teile-gespraeche-offen "$(parts_case 0 1)" "Fertig."
+has_text B.teile-zugang-geschrieben "$(parts_case 0 0 0)" "Fertig."
+_o="$(parts_case 0 0 1)"
+has_text B.teile-zugang-gemeldet "$_o" "Zugang TESTZUGANG ließ sich nicht schreiben."
+no_text B.teile-zugang-offen "$_o" "Fertig."
 # Uebersicht vor dem Bestaetigen: Bereiche mit ihrem Namen, die Vorschau der App behaelt die internen.
 unk_case() ( _pkg_dir() { printf '%s' "$ROOT/packages"; }; _bkp_unknown='estate career zz'; _U=1; restore_case 0 "$@" )
 has_text B.restore-bereiche-namen "$(unk_case --yes)" "Ausnahme: Diese Bereiche stehen nicht in der Sicherung: Vorsorge & Nachlass, Karriere, zz. Was du dort eingetragen hast, bleibt. Gespräche, Plan und Erinnerungen dieser Bereiche gehen verloren."

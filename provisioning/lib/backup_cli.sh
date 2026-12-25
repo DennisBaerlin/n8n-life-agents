@@ -542,10 +542,10 @@ _bkp_access_covers() {
 # _bkp_access_write_env <arbeitsordner> [<pakete>] — die Werte aus access.json in die env-Dateien dieses Systems schreiben
 #   (mit <pakete> nur deren Schluessel: vor der Paket-Einrichtung; ohne: nach der Daten-TX), nur wo der Schluessel fehlt oder leer ist (die Installation liest sie dann wie eingegebene Werte). Ein vorhandener,
 #   anderer Wert bleibt (eben bei der Installation eingegeben) und wird gemeldet. Nur bekannte Schluessel: Manifest-`credentials`
-#   des Pakets bzw. BACKUP_HOST_ACCESS_KEYS; alles andere im Bundle wird ignoriert. Setzt _BKP_ACCESS_WRITTEN (Anzahl).
+#   des Pakets bzw. BACKUP_HOST_ACCESS_KEYS; alles andere im Bundle wird ignoriert. Setzt _BKP_ACCESS_WRITTEN (Anzahl) und _BKP_ACCESS_FAILED (1 = einer ließ sich nicht schreiben).
 _bkp_access_write_env() {
   local d="$1" only="${2:-}" s k v f cur
-  _BKP_ACCESS_WRITTEN=0
+  _BKP_ACCESS_WRITTEN=0; _BKP_ACCESS_FAILED=0
   _bkp_has_part "$d" access && [ -r "$d/access.json" ] || return 0
   while IFS= read -r -d '' s && IFS= read -r -d '' k && IFS= read -r -d '' v; do
     [ -n "$k" ] && [ -n "$v" ] || continue
@@ -560,7 +560,7 @@ _bkp_access_write_env() {
     fi
     cur="$(read_env_value "$f" "$k" 2>/dev/null || true)"
     if [ -z "$cur" ]; then
-      ( umask 077; env_upsert "$f" "$k" "$v" ) || { warn "Zugang ${k} ließ sich nicht schreiben."; continue; }
+      ( umask 077; env_upsert "$f" "$k" "$v" ) || { warn "Zugang ${k} ließ sich nicht schreiben."; _BKP_ACCESS_FAILED=1; continue; }
       _BKP_ACCESS_WRITTEN=$((_BKP_ACCESS_WRITTEN + 1))
     elif [ "$cur" != "$v" ]; then
       warn "${s}: Zugang ${k} auf diesem System behalten (weicht von der Sicherung ab)."
@@ -2040,7 +2040,7 @@ _bkp_restore_parts() {
     log "Diese Sicherung enthält noch keine Einstellungen — die Einstellungen bleiben, wie sie sind."
   fi
   if _bkp_has_part "$tmp" access; then
-    _bkp_access_write_env "$tmp"
+    _bkp_access_write_env "$tmp"; [ "$_BKP_ACCESS_FAILED" = 0 ] || stale=1
     _bkp_access_inject "$tmp" || { warn "Zugänge nicht übernommen."; bad+=' access'; }
   else
     log "Diese Sicherung enthält noch keine Zugänge — die Zugänge bleiben, wie sie sind."

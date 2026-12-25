@@ -394,6 +394,27 @@
     },
   {
     "kind": "cron_text",
+    "id": "ctf_tax_objection",
+    "name": "Einspruchsfrist endet in hoechstens 7 Tagen, Text an den Owner (ko): erfundener Steuerbescheid 1999 fuer beide, vor zwei Tagen eingelesen -> Titel mit Frist, eine Zeile, Fusszeile, Abschalt-Knopf; nach dem Senden steht der Merker ohne Frist",
+    "workflow": "agent.finance.cron_remind_tax_objection",
+    "schedule_key": "remind_tax_objection",
+    "recipient": "owner",
+    "reset_sql": [
+      "DELETE FROM core.notification_state WHERE source = 'finance:tax_objection';",
+      "DELETE FROM core.proactive_budget WHERE slot = 'tax_objection';",
+      "DELETE FROM finance.tax_assessments WHERE tax_year = 1999;"
+    ],
+    "seed_sql": [
+      "INSERT INTO finance.tax_assessments (kind, tax_year, assessment_date, assessed_total, paid_total, refunded_total, created_at) SELECT 'income_tax', 1999, max(d)::date, 1000, 1000, 0, now() - interval '2 days' FROM generate_series(core.fn_today() - 45, core.fn_today() - 20, interval '1 day') d WHERE finance.fn_tax_objection_deadline(d::date) BETWEEN core.fn_today() AND core.fn_today() + 7;"
+    ],
+    "expect_keys": ["finance.dialog.tax_objection_title", "finance.dialog.tax_objection_income_tax", "finance.dialog.tax_objection_footer"],
+    "expect_buttons": ["core.reminders.btn_off"],
+    "expect_sql": [
+      {"sql": "SELECT state || ' ' || (expires_at IS NULL)::text FROM core.notification_state WHERE source = 'finance:tax_objection' AND key = (SELECT id::text FROM finance.tax_assessments WHERE tax_year = 1999)", "expect": "fired true"}
+    ]
+  },
+  {
+    "kind": "cron_text",
     "id": "ctf_price_up",
     "name": "Preis gestiegen an den Owner (ko) als Bild-Karte: Konsum-Kette 29,90 -> 34,90 per Kontoauszug -> ein geschuetztes Foto (Vorlage progress) mit der Zeile Name, Konto, Mehrbetrag, Frage und den Knoepfen Ja/Nein, Als Text zeigen, Abschalten; kein Text; Merker asked. Der Tipp (q:) ist in tests/db/finance/test_fn_prompt_answer_price_up.sql und tests/db/core/test_chat_prompts.sql geprueft",
     "workflow": "agent.finance.cron_remind_price_up",

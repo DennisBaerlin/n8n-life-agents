@@ -938,3 +938,65 @@ BEGIN
   RAISE NOTICE 'PASS [Stufe T traegt den Anzeigenamen]';
 END $$;
 ROLLBACK;
+
+-- Steuer: Nachzahlung und Vorauszahlung haben dasselbe Mandat. Endet der Auszug dazwischen, gewinnt der centgenaue Betrag vor
+-- dem Mandat (sonst gaelte die Vorauszahlung als bezahlt). Bei anderen Zahlungen bleibt das Mandat der staerkere Beleg.
+BEGIN;
+CREATE FUNCTION pg_temp.tx(p_d text, p_amt numeric, p_mandate text DEFAULT 'STEUER-1') RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('date', p_d, 'amount', p_amt, 'counterparty', 'Finanzamt Musterstadt', 'purpose', 'Lastschrift',
+                            'creditor_id', 'DE98ZZZ09999999999', 'mandate_ref', p_mandate) $$;
+CREATE FUNCTION pg_temp.hit(p_m jsonb, p_rp int) RETURNS numeric LANGUAGE sql AS $$
+  SELECT sum((x->>'amount')::numeric) FROM jsonb_array_elements(p_m->'matched') x WHERE (x->>'recurring_payment_id')::int = p_rp $$;
+DO $$
+DECLARE
+  c CONSTANT date := DATE '2026-11-30';
+  a int; pre int; back int; phone int; t int; m jsonb;
+BEGIN
+  a := (finance.fn_create_account('{"name":"__stx_giro__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  pre := finance.fn_add_recurring_payment(a, -500, 'Steuer-Vorauszahlung', 3::smallint, 'month'::finance.schedule_unit, 10::smallint,
+           DATE '2026-03-10', DATE '2026-12-01', NULL, NULL, NULL);
+  back := finance.fn_add_recurring_payment(a, -612.40, 'Steuernachzahlung 2025', 1::smallint, 'year'::finance.schedule_unit, NULL::smallint,
+           DATE '2026-12-04', DATE '2026-12-04', DATE '2026-12-05', 'active', NULL);
+  INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source) VALUES (pre, 'sepa_mandate', 'DE98ZZZ09999999999|STEUER-1', 'user');
+  INSERT INTO finance.tax_assessments (kind, tax_year, assessment_date, assessed_total, paid_total, refunded_total)
+  VALUES ('income_tax', 2025, '2026-10-28', 1612.40, 1000, 0) RETURNING id INTO t;
+  INSERT INTO finance.tax_assessment_payments VALUES (t, back);
+
+  -- (X20) Auszug bis 07.12.: nur die Nachzahlung ist abgebucht
+  m := finance.fn_statement_match(a, c, DATE '2026-12-07', jsonb_build_array(pg_temp.tx('2026-12-04', -612.40)));
+  IF pg_temp.hit(m, back) IS DISTINCT FROM -612.40 OR pg_temp.hit(m, pre) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [X20 Nachzahlung]: %', m; END IF;
+  -- (X21) naechster Auszug: die Vorauszahlung findet ihren Termin
+  m := finance.fn_statement_match(a, DATE '2026-12-07', DATE '2026-12-31', jsonb_build_array(pg_temp.tx('2026-12-10', -500)));
+  IF pg_temp.hit(m, pre) IS DISTINCT FROM -500 THEN RAISE EXCEPTION 'FAIL [X21 Vorauszahlung]: %', m; END IF;
+  -- (X22) beide im selben Auszug
+  m := finance.fn_statement_match(a, c, DATE '2026-12-31', jsonb_build_array(pg_temp.tx('2026-12-04', -612.40), pg_temp.tx('2026-12-10', -500)));
+  IF pg_temp.hit(m, back) IS DISTINCT FROM -612.40 OR pg_temp.hit(m, pre) IS DISTINCT FROM -500 THEN RAISE EXCEPTION 'FAIL [X22 beide]: %', m; END IF;
+  -- (X23) ohne passende Nachzahlung zaehlt das Mandat weiter, auch bei geaendertem Betrag
+  m := finance.fn_statement_match(a, c, DATE '2026-12-31', jsonb_build_array(pg_temp.tx('2026-12-10', -530)));
+  IF pg_temp.hit(m, pre) IS DISTINCT FROM -530 OR m->'matched'->0->>'stage' IS DISTINCT FROM 'A' THEN RAISE EXCEPTION 'FAIL [X23 Mandat]: %', m; END IF;
+  -- (X24) von Hand gebuchte Nachzahlung: weder doppelt noch als Vorauszahlung
+  INSERT INTO finance.transactions (account_id, transaction_date, amount, category, description) VALUES (a, '2026-12-04', -612.40, 'other', 'Steuer von Hand');
+  m := finance.fn_statement_match(a, c, DATE '2026-12-07', jsonb_build_array(pg_temp.tx('2026-12-04', -612.40)));
+  IF pg_temp.hit(m, pre) IS NOT NULL OR pg_temp.hit(m, back) IS NOT NULL OR m->'matched'->0->>'kind' IS DISTINCT FROM 'booked' THEN
+    RAISE EXCEPTION 'FAIL [X24 Handbuchung]: %', m; END IF;
+  DELETE FROM finance.transactions WHERE account_id = a;
+  -- (X27) die einmalige Nachzahlung lernt kein Mandat, die Vorauszahlung schon
+  DELETE FROM finance.recurring_payment_keys WHERE recurring_payment_id = pre;
+  m := finance.fn_statement_match(a, c, DATE '2026-12-07', jsonb_build_array(pg_temp.tx('2026-12-04', -612.40)));
+  IF pg_temp.hit(m, back) IS DISTINCT FROM -612.40 OR m->'matched'->0->>'learn_mandate' IS NOT NULL THEN RAISE EXCEPTION 'FAIL [X27a]: %', m; END IF;
+  m := finance.fn_statement_match(a, DATE '2026-12-07', DATE '2026-12-31', jsonb_build_array(pg_temp.tx('2026-12-10', -500)));
+  IF m->'matched'->0->>'learn_mandate' IS NULL THEN RAISE EXCEPTION 'FAIL [X27b]: %', m; END IF;
+  -- (X25) ein fremdes Mandat gewinnt gegen einen zufaellig gleichen Steuerbetrag
+  phone := finance.fn_add_recurring_payment(a, -600, 'Werkstattrate', 1::smallint, 'month'::finance.schedule_unit, 5::smallint,
+             DATE '2026-01-05', DATE '2026-12-01', NULL, NULL, NULL);
+  INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source) VALUES (phone, 'sepa_mandate', 'DE98ZZZ09999999999|WERK-1', 'user');
+  m := finance.fn_statement_match(a, c, DATE '2026-12-07', jsonb_build_array(pg_temp.tx('2026-12-04', -612.40, 'WERK-1')));
+  IF pg_temp.hit(m, phone) IS DISTINCT FROM -612.40 OR pg_temp.hit(m, back) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [X25 fremdes Mandat]: %', m; END IF;
+  -- (X26) von Hand gebucht und nie geplant (Bescheid erst nach dem Buchen eingelesen)
+  INSERT INTO finance.transactions (account_id, transaction_date, amount, category, description) VALUES (a, '2026-12-04', -612.40, 'other', 'Steuer von Hand');
+  DELETE FROM finance.recurring_payments WHERE id IN (back, phone);
+  m := finance.fn_statement_match(a, c, DATE '2026-12-07', jsonb_build_array(pg_temp.tx('2026-12-04', -612.40)));
+  IF pg_temp.hit(m, pre) IS NOT NULL OR m->'matched'->0->>'kind' IS DISTINCT FROM 'booked' THEN RAISE EXCEPTION 'FAIL [X26 nur Handbuchung]: %', m; END IF;
+  RAISE NOTICE 'PASS [Steuer: Cent vor Mandat]';
+END $$;
+ROLLBACK;

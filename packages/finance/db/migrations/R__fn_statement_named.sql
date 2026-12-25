@@ -10,7 +10,8 @@
 --     Betrag, sonst gewaenne die Wasser-Rechnung derselben Stadtwerke. Erst danach gilt die Grenze von 30 % um das Soll.
 --   Nie: Uebertrag, Sparplan, Kredit; die Kette kennt einen anderen Absender (Gegen-IBAN, Mandat) oder er gehoert einer anderen
 --     Kette; Gegenpart ist eine Person des Haushalts oder das Sammelkonto eines Anbieters (das klaert fn_statement_prepare als
---     Uebertrag); eine Einnahme, solange daneben eine seltene Einnahme offen ist (steckt evtl. mit drin).
+--     Uebertrag); eine Einnahme, solange daneben eine seltene Einnahme offen ist (steckt evtl. mit drin; nicht die erwartete
+--     Steuererstattung, die kommt vom Finanzamt).
 --   Termin nach dem Auszugsende: nie. Die echte Zahlung steht erst im naechsten Auszug, die Eindeutigkeit ist noch nicht pruefbar.
 --   Lernt keinen Absender: ein falscher Treffer wuerde sonst ueber Stufe A dauerhaft.
 --   RUECKGABE: p_matched, neue Treffer mit stage F.
@@ -46,7 +47,7 @@ BEGIN
           AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m WHERE (m->>'line_idx')::int = o.idx)
     ),
     occ AS MATERIALIZED (
-        SELECT o.rp, o.head, o.due, o.name, o.solo, o.expected, o.expected > 0 AND o.rare AS rare,
+        SELECT o.rp, o.head, o.due, o.name, o.solo, o.expected, o.expected > 0 AND o.rare AND NOT finance.fn_tax_refund_expected(o.rp) AS rare,
                ARRAY(SELECT t FROM unnest(finance.fn_holder_tokens(o.name, 1) || finance.fn_holder_tokens(o.name, 2)) t
                      WHERE length(t) >= 4 AND t <> ALL (c_common) AND t <> ALL (v_house)) AS words
         FROM finance.fn_statement_occurrences(p_account_id, p_cut, p_period_end) o

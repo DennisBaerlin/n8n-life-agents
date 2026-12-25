@@ -53,10 +53,10 @@ Gebucht wird dabei nichts, ein schon geprüfter Monat bleibt, wie er ist. Gespei
 **Steuerbescheid.** Schick deinen Einkommensteuerbescheid oder den Bescheid über Vorauszahlungen als PDF oder als Foto aller Seiten. Der Buchhalter rechnet nach, ob die gedruckten Zahlen zusammenpassen, und zeigt sie dir auf einer Karte. Passen sie nicht, fragt er nach und speichert nichts. Nach deinem Tipp plant er so:
 
 - **Nachzahlung:** eine einmalige Zahlung zum gedruckten Termin. Die Karte sagt, ob das Finanzamt abbucht oder ob du selbst überweisen musst. Steht das nicht im Bescheid, bittet sie dich nachzusehen.
-- **Erstattung:** Sie zählt in deiner Kontovorschau erst, wenn das Geld da ist.
+- **Erstattung:** Sie zählt in deiner Kontovorschau erst, wenn das Geld da ist. Schickst du einen Kontoauszug, hakt der [Monats-Check](monats-check.html) sie ab. Das klappt auch, wenn das Geld bis zu 60 Tage später kommt oder zwei Erstattungen in einer Überweisung stecken, solange der Betrag auf den Cent stimmt und das Finanzamt erkennbar ist.
 - **Vorauszahlungen:** jeder Termin mit seinem Betrag. Laufen sie schon als Dauerauftrag, wird nichts doppelt angelegt; ändert sich der Betrag, ersetzt der neue Plan den alten ab dem ersten neuen Termin.
 
-Ein geänderter Bescheid ersetzt den alten, derselbe Bescheid zählt nur einmal. Die Karte nennt auch den letzten Tag für einen Einspruch. Feiertage, die nur in deinem Bundesland gelten, rechnet der Bot nicht mit; im Zweifel nennt er den früheren Tag. Steuernummer, Steuer-ID und IBAN aus dem Bescheid speichert er nicht. Er füllt keine Steuererklärung aus und berät nicht zu Steuern.
+Ein geänderter Bescheid ersetzt den alten, derselbe Bescheid zählt nur einmal. Die Karte nennt auch den letzten Tag für einen Einspruch. Feiertage, die nur in deinem Bundesland gelten, rechnet der Bot nicht mit; im Zweifel nennt er den früheren Tag. Eine Woche vor diesem Tag erinnert er den Owner einmal daran (abschaltbar unter `/reminders` oder mit dem Knopf an der Nachricht). Steuernummer, Steuer-ID und IBAN aus dem Bescheid speichert er nicht. Er füllt keine Steuererklärung aus und berät nicht zu Steuern.
 
 ## Wie ein Eintrag entsteht: auflösen → bestätigen → buchen
 

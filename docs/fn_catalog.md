@@ -1981,6 +1981,17 @@
 - jsonb-Keys: --
 - Auszugs) zu Haushaltsmitgliedern? (IBAN-Lernen, Inhaber aus dem PDF, Dauerauftrags-Erkennung) Die eine Adresse fuer Bank-Drucke ("ZWEISTEIN, MAXIMILIAN", "Max und Erika Zweistein", "MUELLER"/"MULLER"). Anders als core.fn_resolve_person (ein vom Nutzer genannter Bezug: Vorname/Alias/Selbstbezug, exakt) wird token-weise verglichen: fn_holder_tokens je Variante (1 = ae/oe/ue, 2 = a/o/u; die erste eindeutige gewinnt) gegen core.fn_household_persons().full_name (publiziertes Fenster, Grant an finance_rw/_ro; kein DEFINER noetig). Eingabe: p_name (gedruckter Name). Regeln (konservativ): * eine Person trifft, wenn alle ihre Tokens im Namen stehen; Personen mit weniger als 2 Tokens (nur Vorname) nie; * zwei getroffene Personen, deren Tokens gleich sind oder ineinander stecken ("Ida Quell" in "Greta Ida Quell") -> kein Treffer (mehrdeutig: "Greta Ida Quell" allein und "Greta Ida Quell und Ida Quell" sind token-gleich); * bleibt ein Token des Namens, das zu keiner getroffenen Person gehoert ("GmbH", ein fremder Name) -> kein Treffer. Rueckgabe: {matched, person_ids[] (sortiert), owner_person_id (genau eine Person, sonst NULL), joint (>= 2 Personen)}.
 
+## agent.fn_memory_append
+- `agent.fn_memory_append(p jsonb) -> jsonb`
+- jsonb-Keys: assistant, id, input, memory, result, session, steps, tool, user
+- agent.fn_memory_append(p) — eine Gesprächsrunde ins Gedächtnis eines Agenten schreiben Schreibt agent.<memory>_chat_memory im Format des n8n-Knotens Postgres Chat Memory, damit der Agent jederzeit wieder unter n8n laufen kann. Alle Zeilen in einer Anweisung: die Frage (user), je Werkzeug-Runde (steps) ein Aufruf und sein Ergebnis, die Antwort (assistant, nur wenn nicht leer). Form wie agent.fn_set_router_button_turn. Fehlt die Tabelle, legt sie sie an wie der Knoten; den Schutz gegen Denkblöcke hängt der DDL-Wächter an (agent.chat_memory_guard_init.sql). Eingabe p: {memory (^[a-z][a-z0-9_]{1,40}$), session, user, assistant?, steps?: [{id, tool, input, result, ok}]}. Rückgabe {ok:true}. Fehlende oder ungültige Angaben: RAISE. INVOKER, weil sie einen Tabellennamen aus der Eingabe bildet. Tests: tests/db/core/test_fn_memory.sql
+
+## agent.fn_memory_window
+- `agent.fn_memory_row_text(p_content jsonb) -> text`
+- `agent.fn_memory_window(p jsonb) -> jsonb`
+- jsonb-Keys: args, content, id, memory, name, role, session, text, tool_call_id, tool_calls, turns, type
+- agent.fn_memory_window(p) (READ-ONLY) — die letzten Zeilen eines Agenten-Gedächtnisses als Nachrichten für das Modell Liest die letzten 2 * turns Zeilen einer Sitzung aus agent.<memory>_chat_memory (Format des n8n-Knotens; Werkzeug-Runden zählen mit, wie dort). Eingabe p: {memory (^[a-z][a-z0-9_]{1,40}$), session, turns (> 0)}. Rückgabe {ok:true, messages:[{role, content}]}, content immer eine Liste von Blöcken (text, tool_use, tool_result). Tabelle fehlt: leere Liste. Ungültige Angaben: RAISE. Die Liste erfüllt die Regeln der Schnittstelle: Sie beginnt mit einer user-Nachricht ohne tool_result, gleiche Rollen hintereinander sind eine Nachricht, zu jedem tool_use steht das Ergebnis direkt danach und vorn. Aufrufe ohne Ergebnis (Rand des Fensters), mit doppelter oder ungültiger Kennung fallen samt Ergebnis weg, der Text dazu bleibt; ein Ergebnis ohne Aufruf und leere Texte fallen weg. Tests: tests/db/core/test_fn_memory.sql agent.fn_memory_row_text(p_content) — Text einer Gedächtnis-Zeile: Zeichenkette oder die Text-Blöcke einer Liste
+
 ## core.fn_menu_refresh_claim (READ)
 - `core.fn_menu_refresh_claim() -> jsonb`
 - jsonb-Keys: --
@@ -2999,6 +3010,68 @@
 - jsonb-Keys: --
 - Die eine Adresse fuer jeden Betrag, der in Kontowaehrung gespeichert oder zurueckgegeben wird (EUR 2 Stellen, JPY 0, KWD 3): fn_book_transaction, fn_reconcile_account, fn_reconcile_accounts_preview, fn_import_balance_targets. Kurse, Prozente und EUR-Auswertungen runden weiter selbst. Eingabe: p_amount, p_currency (Code aus finance.currencies). Rueckgabe: numeric; unbekannte oder fehlende Waehrung -> 2 Stellen, p_amount NULL -> NULL. Tests: tests/db/finance/test_fn_round_money.sql
 
+## agent.fn_run_claim_resume
+- `agent.fn_run_claim_resume(p jsonb) -> jsonb`
+- jsonb-Keys: abort, choice, claim_id, kind, messages, outcome, run_id, stage
+- agent.fn_run_claim_resume(p) — eine wartende Kette genau einmal zum Weitermachen übernehmen Eingabe p: {run_id (unterste Ebene), abort? (Karte konnte nicht gesendet werden: nicht auf sie warten), claim_id? (eigene uuid des Aufrufers, für agent.fn_run_recover, falls die Bestätigung verloren geht)}. Rückgabe {ok:true, frames (oberste Ebene zuerst: run_id, agent, depth, task, snapshot, history, notes, pending), card:{outcome, choice, messages, stage}, sender (agent.fn_run_sender), deliver (der Wurzel)} | {ok:false, reason:'not_waiting' (jemand anders war schneller) | 'card_open'}. Setzt die ganze Kette auf running und schließt die Karte (agent.fn_close_hitl_card) in derselben Transaktion: Genau ein Aufruf bekommt die Wahl. abort gibt nie frei, es zählt allein die vermerkte Wahl. Karte nicht mehr vorhanden: outcome expired. RAISE, wenn run_id auf einen Unter-Agenten wartet statt auf eine Karte. Seiteneffekt: UPDATE agent.runs (pending geleert) und agent.hitl_cards; Sperren Eltern vor Kind, dann Karte. Tests: tests/db/core/test_fn_run_park.sql
+
+## agent.fn_run_finish
+- `agent.fn_run_finish(p jsonb) -> jsonb`
+- jsonb-Keys: error_code, output, run_id, state
+- agent.fn_run_finish(p) — Lauf beenden Eingabe p: {run_id, state (done|failed|expired), output?, error_code? (Pflicht bei failed, sonst verboten)}. Rückgabe {ok:true} | {ok:false, reason:'not_running'}. Leert snapshot, history und pending. RAISE bei offenem Unter-Lauf oder unbekanntem Lauf. Bei failed räumt sie in derselben Transaktion auf: Jede Karte des Laufs wird geschlossen (gibt nie etwas frei) und die Karte-offen-Sperre des Chats fällt. Die Karten findet sie über die Schritte card: execution_id = kern-<run_id>-<seq>. Seiteneffekt: UPDATE agent.runs; bei failed auch agent.hitl_cards und agent.hitl_pending. Tests: tests/db/core/test_fn_run_lifecycle.sql
+
+## agent.fn_run_get
+- `agent.fn_run_get(p jsonb) -> jsonb`
+- jsonb-Keys: run_id
+- agent.fn_run_get(p) (READ-ONLY) — Stand eines Laufs für den Aufrufer, der die Antwort abholt Eingabe p: {run_id}. Rückgabe {ok:true, run:{run_id, name, state, output, error_code, started_at, finished_at}, writes:[{ref, name, finished, ok, content (Rückgabe der Schreib-fn)}] (je write_started, in Reihenfolge)} | {ok:false, reason:'not_found'} (auch bei einer Kennung, die keine UUID ist). finished:false heißt nur „noch nicht festgehalten“; endgültig klärt es agent.fn_run_settle_write. Tests: tests/db/core/test_fn_run_write.sql
+
+## agent.fn_run_list_due
+- `agent.fn_run_list_due(p jsonb) -> jsonb`
+- jsonb-Keys: kind, limit, run_id, token
+- agent.fn_run_list_due(p) (READ-ONLY) — wartende Läufe, die weitermachen können Eingabe p: {token? (nur der Lauf dieser Karte), run_id? (nur dieser Lauf), limit?}. Rückgabe {ok:true, runs:[{run_id (unterste Ebene), reason}]}, älteste zuerst. reason decided = Wahl vermerkt; expired = Karte abgelaufen, geschlossen oder nicht mehr vorhanden. Die Wahl selbst liest nur agent.fn_run_claim_resume. Tests: tests/db/core/test_fn_run_park.sql
+
+## agent.fn_run_park
+- `agent.fn_run_park(p jsonb) -> jsonb`
+- jsonb-Keys: frames, history, kind, notes, pending, run_id, snapshot, token
+- agent.fn_run_park(p) — eine Kette von Läufen auf die Antwort einer Karte warten lassen Eingabe p: {token (Karte aus agent.fn_open_hitl_card), frames: [{run_id, snapshot, history, notes?, pending}] (oberste Ebene zuerst)}. Rückgabe {ok:true, run_id} (unterste Ebene). Alle Ebenen gehen in einer Anweisung auf waiting: Ein Absturz lässt nie eine halbe Kette zurück. card_token steht nur an der untersten Ebene. Andere Felder eines Rahmens (agent, depth, task) werden nicht geschrieben. RAISE, wenn die Ebenen nicht genau die Kette Wurzel bis Blatt sind, eine nicht running ist, die unterste nicht pending.kind write und alle anderen nicht agent haben oder die Karte nicht open oder decided ist. Seiteneffekt: UPDATE agent.runs; Sperren Eltern vor Kind. Tests: tests/db/core/test_fn_run_park.sql
+
+## agent.fn_run_prune
+- `agent.fn_run_prune(p jsonb) -> jsonb`
+- jsonb-Keys: --
+- agent.fn_run_prune(p) — Inhalte beendeter Läufe leeren Eingabe p: leer. Rückgabe {ok:true, cleared (Zahl der Läufe)}. Leert task, output, notes und run_steps.content, sobald finished_at länger als runtime.run_content_days her ist. Löscht keine Zeile: Kennungen, Zahlen und Zeitpunkte bleiben dauerhaft. Offene Läufe nie. Seiteneffekt: UPDATE agent.runs (setzt content_cleared_at) und agent.run_steps. Idempotent. Tests: tests/db/core/test_fn_run_recover.sql
+
+## agent.fn_run_recover
+- `agent.fn_run_recover(p jsonb) -> jsonb`
+- jsonb-Keys: claim_id, lang, run_id, saved
+- agent.fn_run_recover(p) — abgebrochene Läufe abschließen und sagen, was gespeichert wurde Eingabe p: {run_id?, claim_id?}. Ohne run_id beim Start des Dienstes: jeder Lauf in running (es gibt nur einen Dienst, also arbeitet keiner mehr daran). Mit run_id: nur die Kette dieses Laufs, wenn die Datenbank beim Beenden weg war. Mit claim_id dazu: nur wenn genau diese Übernahme (agent.fn_run_claim_resume) die Kette hält, sonst failed 0. Eine andere Übernahme arbeitet noch daran. Rückgabe {ok:true, failed (Zahl), messages:[{chat_id, text}]}. Jeder Lauf wird failed mit error_code interrupted (Kinder zuerst, Karten und Sperren räumt agent.fn_run_finish). Wartende Läufe bleiben: Sie machen nach dem Tipp weiter. Eine Meldung je Wurzel mit numerischem Chat, in der Sprache des Empfängers, nach agent.fn_run_saved: core.run.interrupted (nichts gespeichert), core.run.interrupted_saved, core.run.interrupted_partly. Senden muss sie der Aufrufer. Seiteneffekt: UPDATE agent.runs, agent.hitl_cards, agent.hitl_pending. Wiederholt: keine zweite Meldung. Tests: tests/db/core/test_fn_run_recover.sql
+
+## agent.fn_run_saved
+- `agent.fn_run_chain(p_run uuid) -> TABLE (run_id uuid, depth smallint)`
+- `agent.fn_run_saved(p jsonb) -> jsonb`
+- jsonb-Keys: run_id
+- agent.fn_run_saved(p) (READ-ONLY) — was ein Lauf samt Eltern- und Unter-Läufen gespeichert hat Grundlage der Meldung nach einer Unterbrechung oder einem Fehler: Niemand soll eine gespeicherte Eingabe wiederholen. Eingabe p: {run_id (beliebige Ebene)}. Rückgabe {ok:true, saved}. Es zählen nur Schreibvorgänge mit Karte (Schritt card), geordnet nach created_at, seq: none = keiner gespeichert; all = der letzte ist gespeichert; partly = ein früherer ist gespeichert, der letzte nicht. Gespeichert heißt write_finished mit ok = true zum selben ref. Unbekannter Lauf: RAISE. Tests: tests/db/core/test_fn_run_write.sql agent.fn_run_chain(p_run) — alle Läufe der Kette (Wurzel und alle Nachfahren) zu einem Lauf beliebiger Ebene; run_id und depth
+
+## agent.fn_run_settle_write
+- `agent.fn_run_settle_write(p jsonb) -> jsonb`
+- jsonb-Keys: ref, run_id
+- agent.fn_run_settle_write(p) — klärt endgültig, ob ein Schreibvorgang gespeichert ist Für den Fall, dass die Verbindung während der Schreib-Transaktion abriss. Eingabe p: {run_id, ref (tool_use_id)}. Rückgabe {ok:true, finished:true, result_ok, content (Rückgabe der Schreib-fn)} | {ok:true, finished:false}. Sperrt die Lauf-Zeile und wartet damit auf ein noch laufendes COMMIT. Fehlt write_finished, legt sie den Schritt error mit code write_void an: Eine liegen gebliebene Transaktion scheitert danach in core.fn_run_write_finished, es kommt also nichts mehr nach. Wiederholbar mit gleichem Ergebnis. Lauf nicht mehr running: nur lesen. Unbekannter Lauf: RAISE. Seiteneffekt: höchstens ein INSERT agent.run_steps je ref. Tests: tests/db/core/test_fn_run_write.sql
+
+## agent.fn_run_start
+- `agent.fn_run_sender(p_chat text) -> jsonb`
+- `agent.fn_run_start(p jsonb) -> jsonb`
+- jsonb-Keys: chat_id, deliver, kind, lang, name, parent_run_id, person_id, role, task
+- agent.fn_run_start(p) — Lauf des Dienstes provisioning/kern anlegen Eingabe p: {kind (agent|cron), name, chat_id (Pflicht bei agent), task?, parent_run_id?, deliver? (telegram|poll, Standard poll)}. Rückgabe {ok:true, run_id, depth, sender:{chat_id, person_id, role, is_owner, lang}} | {ok:false, reason:'max_call_depth'}. depth = Eltern-Lauf + 1; ab 2 abgelehnt (ein Fach-Agent ruft keinen weiteren Agenten). Der Eltern-Lauf muss running sein und denselben chat_id haben, sonst RAISE (Bau-Fehler). Ein zweiter offener Unter-Lauf scheitert am Index runs_one_open_child. sender kommt aus agent.fn_run_sender, nie aus der Anfrage; bei einem Zeitplan null. Seiteneffekt: INSERT agent.runs, sperrt die Zeile des Eltern-Laufs. Tests: tests/db/core/test_fn_run_lifecycle.sql agent.fn_run_sender(p_chat) — Absender eines Laufs: Person, Rolle, Owner ja/nein, Sprache fester Texte Unbekannter Chat und Test-Sentinel (test_*): person_id und role null, is_owner false, Sprache des Owners. NULL -> NULL.
+
+## agent.fn_run_step
+- `agent.fn_run_step(p jsonb) -> jsonb`
+- jsonb-Keys: cache_read_tokens, cache_write_tokens, code, content, input_tokens, kind, ms, name, ok, output_tokens, ref, run_id
+- agent.fn_run_step(p) — Schritt im Protokoll eines Laufs anlegen Eingabe p: {run_id, kind (model|tool|card|resume|write_started|error), name?, ref? (tool_use_id), ok?, code?, ms?, input_tokens?, cache_write_tokens?, cache_read_tokens?, output_tokens?, content?}. Rückgabe {ok:true, seq}. seq zählt je Lauf unter Zeilensperre, zwei gleichzeitige Schritte bekommen nie dieselbe Zahl. RAISE, wenn der Lauf nicht running ist oder kind write_finished heißt: Diesen Schritt legt nur core.fn_run_write_finished in der Transaktion des Schreibvorgangs an. Ein zweiter Schritt card oder write_started zum selben ref scheitert am Index run_steps_one_write. Seiteneffekt: INSERT agent.run_steps, UPDATE agent.runs.last_seq. Tests: tests/db/core/test_fn_run_lifecycle.sql
+
+## core.fn_run_write_finished
+- `core.fn_run_write_finished(p jsonb) -> jsonb`
+- jsonb-Keys: content, ms, ok, ref, run_id
+- core.fn_run_write_finished(p) — hält fest, dass ein Schreibvorgang ausgeführt wurde; läuft in dessen Transaktion Aufruf direkt nach der Schreib-fn, unter derselben Rolle: Schritt und Änderung werden zusammen gespeichert oder gar nicht. Eingabe p: {run_id, ref (tool_use_id), ok (Ergebnis der Schreib-fn), ms?, content? (ihre Rückgabe)}. Rückgabe {ok:true, seq}. Sperrt zuerst die Lauf-Zeile. RAISE (nimmt damit den Schreibvorgang zurück), wenn der Lauf nicht running ist, write_started zu ref fehlt oder der Vorgang schon aufgegeben wurde (agent.fn_run_settle_write). Ein zweiter Aufruf scheitert am Index run_steps_one_write: ein Ja, ein Schreibvorgang. name übernimmt sie aus write_started. Seiteneffekt: INSERT agent.run_steps, UPDATE agent.runs.last_seq. SECURITY DEFINER in core: Paket-Rollen haben kein USAGE auf agent. EXECUTE für die <pkg>_rw-Rollen vorhandener Pakete (Block am Ende); später installierte brauchen es aus core.fn_provision_package_roles. Tests: tests/db/core/test_fn_run_write.sql, tests/db/cross/test_role_permissions.sql
+
 ## career.fn_runway
 - `career.fn_runway(p_plan_facts jsonb) -> jsonb`
 - jsonb-Keys: cash_eur, expected_gap_income_eur, has_data, has_fx_gap, monthly_expenses_eur, probation_months, transition
@@ -3054,15 +3127,30 @@
 - jsonb-Keys: --
 - Der eine savings_squeeze-Sofort-Hinweis der Sparraten-Write-fns fn_create_savings_goal, fn_set_savings_goal, fn_create_savings_plan und fn_set_savings_plan (Muster fn_cashflow_coverage_fold). Liest den Post-State nach dem Write aus finance.monthly_cashflow_summary: bei monthly_income > 0 und monthly_account_change < 0 uebersteigen die Sparraten (Sparplan + Sparziel-Raten + Vorsorge) das frei Verfuegbare -> das Girokonto schrumpft. Bei schon negativem monthly_free eigener Text (die Raten vertiefen ein bestehendes Pflicht-Defizit). Ueber core.fn_should_notify gelatcht (Singleton-Key, TTL 24h); Erholung (monthly_income > 0 und monthly_account_change >= 0) -> core.fn_notify_resolve (expliziter Re-Arm, Paritaet cashflow_coverage). Ohne Einnahmen weder Hinweis noch Re-Arm (diesen Fall meldet cashflow_coverage). Grenze: ein Sparplan-Split mit kuenftigem valid_from ist im Post-State noch nicht sichtbar (wie cashflow_coverage); der periodische Advisor-Cron bleibt der Backstop. Nicht-blockierend: der Aufrufer faltet das Ergebnis in seinen {ok:true}-Return, der Bookkeeper relayed die note. frei und Kontoveraenderung rechnen den geschaetzten Alltag ein (fn_household_everyday_month). Eingabe: p_chat_id (optional) = Absender; hoerte der Owner die Notiz, merkt core.fn_mark_told das fuer den Waechter. RUECKGABE jsonb: '{}' oder {savings_squeeze: {account_change, note}}.
 
+## core.fn_schedule_claim
+- `core.fn_schedule_claim(p jsonb) -> jsonb`
+- jsonb-Keys: due_at, key
+- core.fn_schedule_claim(p) — einen fälligen Termin beanspruchen, höchstens einmal je Termin Eingabe p: {key (<pkg>.<cron>), due_at}. Rückgabe {ok:true, claimed:true} | {ok:true, claimed:false, reason}: unknown_key (nicht angemeldet), already (dieser oder ein späterer Termin ist schon vergeben), future (noch nicht fällig), stale (Fälligkeit länger als runtime.schedule_valid_s her: verpasste Termine werden nicht nachgeholt). Ohne Angaben RAISE. Seiteneffekt: UPDATE core.schedule_state (last_due_at = due_at, Ergebnis des vorigen Termins geleert). Tests: tests/db/core/test_fn_schedule_state.sql
+
 ## finance.fn_schedule_dom_reason (READ HELPER) -- korrigierbarer Grund fuer einen ungueltigen Buchungstag
 - `finance.fn_schedule_dom_reason(p_dom int) -> text`
 - jsonb-Keys: --
 - Die eine Adresse des Fehlertexts: NULL = gueltig (fn_valid_schedule_dom), sonst der EN-Grund mit den erlaubten Werten 1-28, -1 (Monatsletzter), -2 (vorletzter Tag). Eingabe: p_dom int. Aufrufer: fn_create_{insurance,pension,loan,savings_plan,savings_goal,recurring_transfer,recurring_payment}, fn_set_{loan,insurance,recurring_payment}, fn_interest_terms_reason. plpgsql: fn_create_* und fn_interest_terms_reason liegen alphabetisch davor, fn_set_* dahinter (late-bound); ruft selbst fn_valid_schedule_dom (spaeter, late-bound). Test: tests/db/finance/test_schedule_dom_domain.sql
 
+## core.fn_schedule_finish
+- `core.fn_schedule_finish(p jsonb) -> jsonb`
+- jsonb-Keys: due_at, error_code, key, ok
+- core.fn_schedule_finish(p) — Ergebnis eines beanspruchten Termins festhalten Eingabe p: {key, due_at, ok, error_code? (nur bei ok:false)}. Rückgabe {ok:true, updated}. updated:false, wenn inzwischen ein späterer Termin beansprucht wurde (sein Ergebnis bleibt unberührt) oder der Termin nie beansprucht war. Seiteneffekt: UPDATE core.schedule_state. Tests: tests/db/core/test_fn_schedule_state.sql
+
 ## finance.fn_schedule_first_occurrence (READ, IMMUTABLE) — erster Termin eines Rhythmus
 - `finance.fn_schedule_first_occurrence(p_anchor date, p_interval int, p_unit finance.schedule_unit, p_dom smallint, p_days smallint[]) -> date`
 - jsonb-Keys: --
 - Der erste Faelligkeitstermin >= p_anchor im einen Raster finance.fn_schedule_occurrences (Monat: fester Tag aus p_dom inkl. -1 Monatsletzter / -2 vorletzter Tag, bzw. feste Monatstage p_days; Tag/Woche/Jahr: der Anker selbst). Write-fns verankern damit ein first_payment_date, das nicht zum Monatstag passt ("today" + Zahltag 1 -> naechster 1.), damit Karte, gespeicherter Anker und Erinnerungen dasselbe Datum zeigen. Eingabe: p_anchor date, p_interval int, p_unit finance.schedule_unit, p_dom smallint, p_days smallint[] (Rhythmus-Felder wie fn_schedule_occurrences). RUECKGABE date; p_anchor NULL -> NULL; kein Termin im Fenster (Anker + eine Periode + 31 Tage) -> p_anchor. Mehrmonats-/Jahresrhythmus mit festem Tag (p_dom oder p_days): der naechste Tag ab Anker, auch bei Intervall > 1 und Einheit Jahr. Grenze: das Jahresraster ignoriert den Tag (Anker + k Jahre), ein Tag -1 faellt dort im Folgejahr auf den Ankertag (28.02. -> 28.02.). Tests: tests/db/finance/test_fn_create_recurring_payment_anchor.sql, test_prop_first_due_multi_month.sql
+
+## core.fn_schedule_sync
+- `core.fn_schedule_sync(p jsonb) -> jsonb`
+- jsonb-Keys: keys
+- core.fn_schedule_sync(p) — neue Zeitpläne des Dienstes provisioning/kern anmelden Eingabe p: {keys: [<pkg>.<cron>, …]}. Rückgabe {ok:true, added (Zahl der neuen)}. Ein neuer Zeitplan bekommt last_due_at = now(): Er beginnt jetzt und holt nichts nach. Bekannte bleiben unverändert, keiner wird gelöscht (ein abgeschalteter behält seinen Stand). Seiteneffekt: INSERT core.schedule_state. Tests: tests/db/core/test_fn_schedule_state.sql
 
 ## finance.fn_sell_real_estate (ATOMIC WRITE) -- Verkauf einer Immobilie buchen
 - `finance.fn_sell_real_estate(p jsonb) -> jsonb`

@@ -1908,7 +1908,8 @@ DECLARE
                                  'fn_should_notify', 'fn_notify_resolve', 'fn_notify_told', 'fn_proactive_claim', 'fn_package_installed_at', 'fn_mark_told', 'fn_handoff_done_stamps', 'fn_handoff_done_ids', 'fn_dry_run', 'fn_reminder_allowed', 'fn_notify_forget_before',
                                  'fn_handoff_task_check', 'fn_complete_handoff_task', 'fn_cancel_handoff_task',
                                  'fn_defer_handoff_task', 'fn_handoff_position', 'fn_reopen_handoff_task',
-                                 'fn_proactive_has_room', 'fn_queue_package_prompt', 'fn_chat_prompt_items', 'fn_owner_ui_text'];
+                                 'fn_proactive_has_room', 'fn_queue_package_prompt', 'fn_chat_prompt_items', 'fn_owner_ui_text',
+                                 'fn_run_write_finished'];   -- Grant in R__fn_run_write_finished.sql: läuft in der Transaktion des Schreibvorgangs
   v_n int := 0;
 BEGIN
   FOR v_pkg IN
@@ -2359,6 +2360,43 @@ EXCEPTION WHEN OTHERS THEN
   RESET ROLE;
   IF SQLERRM LIKE 'FAIL %' THEN RAISE; END IF;
   RAISE EXCEPTION 'FAIL [finance_rw -> Saldo-Abgleich mit Herkunft]: %', SQLERRM;
+END $$;
+
+-- Dienst provisioning/kern: core.fn_run_write_finished läuft in der Transaktion des Schreibvorgangs unter der Paket-Rolle. Alles andere
+-- der Lauf- und Zeitplan-Tabellen (Gespräche, Vergabe der Termine) bleibt jeder engen Rolle verschlossen.
+DO $$
+DECLARE
+  v_run uuid; v_res jsonb; v_role text; v_sql text; v_who text;
+BEGIN
+  v_run := (agent.fn_run_start('{"kind":"agent","name":"demo_agent","chat_id":"test_roles"}')->>'run_id')::uuid;
+  FOREACH v_role IN ARRAY ARRAY['career_rw', 'estate_rw', 'finance_rw', 'paperless_rw'] LOOP
+    PERFORM agent.fn_run_step(jsonb_build_object('run_id', v_run, 'kind', 'write_started', 'name', 'demo:write', 'ref', v_role));
+    BEGIN
+      EXECUTE format('SET LOCAL ROLE %I', v_role);
+      v_res := core.fn_run_write_finished(jsonb_build_object('run_id', v_run, 'ref', v_role, 'ok', true));
+      RESET ROLE;
+    EXCEPTION WHEN OTHERS THEN
+      RESET ROLE;
+      RAISE EXCEPTION 'FAIL [% -> core.fn_run_write_finished]: %', v_role, SQLERRM;
+    END;
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [% -> core.fn_run_write_finished]: %', v_role, v_res; END IF;
+  END LOOP;
+  FOREACH v_role IN ARRAY ARRAY['career_rw', 'finance_rw', 'finance_ro', 'core_ro', 'context_ro'] LOOP
+    FOREACH v_sql IN ARRAY ARRAY['SELECT 1 FROM agent.runs', 'SELECT 1 FROM agent.run_steps', 'SELECT 1 FROM core.schedule_state', 'SELECT agent.fn_run_get(''{}'')',
+        'SELECT agent.fn_memory_window(''{}'')', 'SELECT core.fn_schedule_claim(''{}'')']
+        || CASE WHEN v_role LIKE '%\_rw' THEN '{}'::text[] ELSE ARRAY['SELECT core.fn_run_write_finished(''{}'')'] END LOOP
+      v_who := NULL;
+      BEGIN
+        EXECUTE format('SET LOCAL ROLE %I', v_role);
+        EXECUTE v_sql;
+        v_who := v_role;
+      EXCEPTION WHEN insufficient_privilege THEN NULL;
+      END;
+      RESET ROLE;
+      IF v_who IS NOT NULL THEN RAISE EXCEPTION 'FAIL [% NEGATIV]: darf %', v_role, v_sql; END IF;
+    END LOOP;
+  END LOOP;
+  RAISE NOTICE 'PASS [<pkg>_rw -> core.fn_run_write_finished; Läufe, Schritte und Termine für enge Rollen gesperrt]';
 END $$;
 
 ROLLBACK;

@@ -189,6 +189,13 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `sticker_cooldown_hours` | `4` | integer 0..168 | Höchstens ein Sticker je Person in so vielen Stunden (0 = ohne Pause). | packages/core/db/migrations/R__fn_claim_persona_sticker.sql |
 | `stickers_enabled` | `true` | boolean | Gezeichnete Sticker vor manchen Antworten schicken (true/false). | packages/core/db/migrations/R__fn_claim_persona_sticker.sql |
 
+### core / runtime
+
+| Key | Standard | Typ | Bedeutung | Leser |
+|---|---|---|---|---|
+| `run_content_days` | `14` | integer >= 1 | Nach so vielen Tagen werden die Inhalte beendeter Läufe geleert; Zahlen und Zeitpunkte bleiben. | packages/core/db/migrations/R__fn_run_prune.sql |
+| `schedule_valid_s` | `120` | integer >= 1 | So viele Sekunden nach der geplanten Zeit startet eine Aufgabe noch; danach fällt sie aus. | packages/core/db/migrations/R__fn_schedule_claim.sql |
+
 ### core / schedule
 
 | Key | Standard | Typ | Bedeutung | Leser |

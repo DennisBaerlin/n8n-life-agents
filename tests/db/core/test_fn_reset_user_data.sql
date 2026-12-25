@@ -70,12 +70,16 @@ DECLARE
     'core.app_secret', 'core.backup_key',
     -- Systemzustand ohne Nutzer-Inhalt (Waechter, KI-Pause, Verbrauchszaehler, Menue-Auftrag)
     'core.heartbeat_observer', 'core.heartbeats', 'core.llm_incidents', 'core.llm_usage', 'core.menu_refresh',
+    -- Systemzustand ohne Nutzer-Inhalt: letzter vergebener Termin je Zeitplan
+    'core.schedule_state',
     -- fluechtig, Minuten-Frist, raeumt sich selbst (Kopf der jeweiligen Init-Datei)
     'agent.hitl_pending', 'agent.ingress_buffer', 'agent.thinking_lease', 'agent.pairing_state',
     -- Sperrliste: Sicherheits-Entscheidung des Owners, bleibt wie die Knock-Dedup
     'agent.access_blocks',
     -- faellt ueber die Eltern-Zeile (ON DELETE CASCADE der geloeschten user-Trigger)
     'agent.monitor_observations',
+    -- faellt ueber die Eltern-Zeile (ON DELETE CASCADE von agent.runs)
+    'agent.run_steps',
     -- Read-Model der family-Fakten, folgt dem Personen-Abbau per Trigger
     'agent.persons'];
   v_bad  text;

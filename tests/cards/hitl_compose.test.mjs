@@ -400,34 +400,6 @@ test('Pausierter Kredit wieder aktiv: ausgefallene Raten und naechste Rate, auch
   assert.ok(!/Nächste Zahlung/.test(later('2027-01-01', 600)));
 });
 
-test('Kredit, Zins erst spaeter: die Karte zeigt nur die Rate und sagt, dass Zins und Zinsbindung draussen bleiben', () => {
-  const start = { loan_name: 'Probe', monthly_annuity: '900', interest_rate: '3.6', interest_rate_fixed_until: '2037-02-28' };
-  const dry = { previous_amount: 700, effective_from: '2027-03-01' };
-  const card = (note) => toolCard('tool_set_loan', start, Object.assign({ interest_later: 'x', effective: { interest_rate: '', interest_rate_fixed_until: '' },
-    card_lines: [{ kind: 'note', value: note, params: { rate: { kind: 'number', value: 3.6, digits: -1 }, date: day('2027-03-01') } }] }, dry),
-  { monthly_annuity: 700, interest_rate: 1.2 });
-  const text = card('finance.note.loan_interest_later_fixed');
-  assert.match(text, /700,00\s€ → 900,00\s€/);
-  assert.match(text, /Gilt ab: 01\.03\.2027/);
-  assert.match(card('finance.note.loan_interest_later'), /Der neue Zins von 3,6 % ab 01\.03\.2027 wird noch nicht gespeichert\. Für die Raten davor gilt der alte Zins\. Von selbst ändert sich der Zins nicht: Nenne ihn mir später noch einmal\./);
-  assert.match(text, /Der neue Zins von 3,6 % ab 01\.03\.2027 wird noch nicht gespeichert, die neue Zinsbindung auch nicht\. Für die Raten davor gilt der alte Zins\. Von selbst ändert sich beides nicht: Nenne es mir später noch einmal\./);
-  assert.ok(!/1\.2 %|→ 3|2037/.test(text), text);
-  // gilt der Zins sofort, stehen beide Zeilen da
-  const now = toolCard('tool_set_loan', start, dry, { monthly_annuity: 700, interest_rate: 1.2 });
-  assert.match(now, /1\.2 % → 3\.6 %/);
-  assert.match(now, /28\.02\.2037/);
-  assert.ok(!/noch nicht gespeichert/.test(now), now);
-});
-
-test('Kredit, Zins erst spaeter: die Antwort an den Bot liest den Hinweis aus dem Probelauf', () => {
-  const wf = JSON.parse(fs.readFileSync(path.join(FIN, fs.readdirSync(FIN).find((f) => f.endsWith('-agent.finance.tool_set_loan.json'))), 'utf8'));
-  const field = wf.nodes.find((n) => n.name === 'Return').parameters.assignments.assignments.find((x) => x.name === 'interest_later');
-  assert.ok(field);
-  const run = (dry, write) => new Function('$', `return (${field.value.replace(/^=\{\{/, '').replace(/\}\}$/, '')});`)((name) => ({ item: { json: name === 'Dry run' ? { r: dry } : write } }));
-  assert.equal(run({ interest_later: 'remind' }, { interest_later: null }), 'remind');
-  assert.equal(run({}, { interest_later: null }), '');
-});
-
 test('Rhythmus auf der Karte kommt aus dem Probelauf, nicht aus der Eingabe', () => {
   const running = { status: 'active', schedule_interval: 1, schedule_unit: 'month' };
   const cards = (start, dry, current) => [

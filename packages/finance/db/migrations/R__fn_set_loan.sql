@@ -18,25 +18,25 @@
 --   Wieder aktiv (Vorbild fn_set_insurance): erst laeuft die Raten-Kette ab heute wieder (fn_resume_owned_chain, mit neuem Tag
 --   fn_resume_recurring_terms), dann gilt der Rest des Aufrufs. Raten der Pause werden uebersprungen, nicht nachgefordert; Zinsen, die
 --   die Bank fuer die Pause berechnet, stehen nicht in der Restschuld. Eine Ablehnung rollt alles zurueck.
---   Zins mit Stichtag (effective_from): Steht noch eine Rate zum alten Zins im Weg (fn_loan_interest_switch), wird er nicht gespeichert.
---   Aendert der Aufruf auch Rate oder Tag, gilt nur das, Zins und Zinsbindung bleiben draussen (interest_later); sonst code interest_not_yet.
---   Ohne Stichtag, mit unveraendertem Zins oder ohne solche Rate gilt er sofort.
+--   Zins mit Stichtag (effective_from): Steht noch eine Rate zum alten Zins im Weg (fn_loan_interest_switch), wird er abgelehnt (code
+--   interest_not_yet); ohne Stichtag, mit unveraendertem Zins oder ohne solche Rate gilt er sofort. Er kommt immer allein: Zusammen mit
+--   Rate, Tag oder Status verschoebe jede andere Ablehnung oder das Fortsetzen ab heute auch seinen Stichtag (code interest_alone; nur
+--   die erste Rate eines Kredits ohne Rate bringt ihren Zins mit).
 --   Nicht abgebildet: der mehrschrittige Umschuldungs-Flow (neues Konto + Settlement-Buchung + neuer Kredit).
 --   Eingabe jsonb: loan_id (im n8n aufgeloest), name, lender, borrower_person_id (Slug; leer=unveraendert),
 --   interest_rate, interest_rate_fixed_until, term_end_date, monthly_annuity, schedule_day_of_month, effective_from,
---   original_amount, disbursement_date, status, notes; intern interest_from (Stichtag nur des Zinses, vom Fortsetzen mit neuem Tag).
+--   original_amount, disbursement_date, status, notes.
 --   RUECKGABE: {ok:true, loan_id, recurring_payment_id (Kopf), split, previous_id (nur bei Split), effective_from (nur
 --   bei Raten-/Tagesaenderung, ebenso previous_amount = bisherige Rate, previous_planned = true, wenn sie selbst erst geplant war,
 --   later_planned und card_lines aus fn_change_owned_terms; derselbe Abbuchungstag ist keine Aenderung), balance_at_fixed_until, balance_at_term_end (voraussichtliche Restschuld, loan_overview),
---   interest_later (EN-Text, nur wenn der Zins draussen blieb, dazu eine Zeile in card_lines), effective (aufgeloeste relative Daten;
---   mit interest_later sind interest_rate und interest_rate_fixed_until leer, damit der Write nichts anderes speichert);
---   nach dem Fortsetzen next_due + next_due_amount (naechste Rate) und card_lines mit den uebersprungenen Terminen}.
+--   effective (aufgeloeste relative Daten); nach dem Fortsetzen next_due + next_due_amount (naechste Rate) und card_lines mit den
+--   uebersprungenen Terminen}.
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), neg. Zins, Rate<=0, aktiv ohne Rate, Rate ohne ersten Termin, unbekannter status, paid_off mit Restschuld -> code use_settle_tool (tool_settle_loan bucht die Abloese), wirksame Rate unter
 --   dem Monatszins der Restschuld -> {interest, payment}, Ursprungswerte bei frischem Kredit / Datum in der Zukunft /
 --   Betrag unter der Eroeffnungs-Restschuld, Laufzeit-Widerspruch, Split-Guards, planned_change/already_booked (fn_recurring_change_target), interest_rate mit zu vielen
 --   Nachkommastellen oder zu gross (fn_rate_precision_reason), ungueltiger schedule_day_of_month (fn_schedule_dom_reason),
 --   wieder aktiv ohne Restschuld (no_debt_left), mit Stichtag in der Pause (during_pause) oder erst ab einem spaeteren Tag (resumes_today),
---   nur ein Zins, dem noch eine alte Rate im Weg steht -> code interest_not_yet + remind_on,
+--   Zins mit Stichtag neben Rate, Tag oder Status (interest_alone) oder vor einer Rate zum alten Zins (interest_not_yet + remind_on),
 --   kein Wert weicht vom Bestand ab ->
 --   {no_change:true}) -> {ok:false} ohne Write.
 -- ============================================================
@@ -72,12 +72,8 @@ DECLARE
     v_resume      JSONB;
     v_res         JSONB;
     v_new_dom     SMALLINT;
-    v_new_rate    NUMERIC;   -- der genannte Zins, wenn er einen Stichtag hat
-    v_int_from    DATE;
-    v_new_fixed   DATE;      -- eine damit genannte neue Zinsbindung
-    v_moves       BOOLEAN;   -- der Aufruf aendert auch Rate oder Tag
-    v_later       JSONB;     -- gesetzt = der Zins bleibt draussen
-    v_line        JSONB;
+    v_alone       JSONB;     -- gesetzt = neuer Zins mit Stichtag; die Antwort, falls der Aufruf auch Rate, Tag oder Status aendert
+    v_later       JSONB;
 BEGIN
     -- unlesbare Zahl -> {ok:false}; sonst bliebe der alte Wert still stehen (leer = unveraendert)
     v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['interest_rate', 'monthly_annuity', 'original_amount']);
@@ -104,6 +100,13 @@ BEGIN
     END IF;
     SELECT * INTO v_acc FROM finance.accounts WHERE id = v_loan.loan_account_id;
     v_rp := v_loan.recurring_payment_id;
+    IF v_irate <> v_loan.interest_rate AND v_eff_from IS NOT NULL THEN
+        v_alone := jsonb_build_object('ok', false, 'code', 'interest_alone', 'reason',
+            'Nothing was changed. A new interest rate with a day goes in a call of its own. First call again without interest_rate and '
+            || 'interest_rate_fixed_until. When that is settled, call with only the loan, interest_rate ' || trim_scale(v_irate)
+            || COALESCE(', interest_rate_fixed_until ' || NULLIF(p->>'interest_rate_fixed_until', ''), '') || ' and effective_from ' || v_eff_from
+            || ' - the day of the interest stays, whatever day the first call ends up with.');
+    END IF;
 
     -- ohne Restschuld nie wieder aktiv, auch nicht ueber "pausiert" oder mit einer neuen Rate
     IF v_loan.status <> 'active' AND (v_status = 'active' OR (v_status IS NULL AND v_rp IS NULL AND v_annuity IS NOT NULL))
@@ -116,6 +119,7 @@ BEGIN
     IF v_status = 'active' AND v_rp IS NOT NULL AND (v_loan.status <> 'active' OR EXISTS (
            SELECT 1 FROM finance.recurring_payments r WHERE r.id IN (SELECT finance.fn_recurring_lineage(v_rp))
               AND r.status = 'paused' AND (r.valid_to IS NULL OR r.valid_to > v_today))) THEN
+        IF v_alone IS NOT NULL THEN RETURN v_alone; END IF;
         SELECT NULLIF(v_dom, COALESCE(r.schedule_day_of_month, extract(day FROM r.first_payment_date)::smallint)) INTO v_new_dom
           FROM finance.recurring_payments r WHERE r.id = finance.fn_recurring_current(v_rp, v_today);
         -- auch die Rate, die am Stichtag und am Tag davor ohnehin gilt, meint mit "ab 1. Maerz" den Beginn; eine geplante zu bestaetigen nicht
@@ -124,9 +128,7 @@ BEGIN
                 WHERE r.id IN (finance.fn_recurring_current(v_rp, v_eff_from), finance.fn_recurring_current(v_rp, v_eff_from - 1)))) THEN
             RETURN jsonb_build_object('ok', false, 'code', 'resumes_today',
                 'reason', 'Setting the loan active resumes its rate from today, not from ' || v_eff_from || '. Nothing was changed. Ask the user: '
-                       || 'resume it now (call again without effective_from' || CASE WHEN v_irate <> v_loan.interest_rate
-                               THEN ', interest_rate and interest_rate_fixed_until; then the new interest with its day in a call of its own' ELSE '' END
-                       || '), or stay paused and set it active on that day.');
+                       || 'resume it now (call again without effective_from), or stay paused and set it active on that day.');
         END IF;
         BEGIN
             v_resume := CASE WHEN v_new_dom IS NOT NULL THEN finance.fn_resume_recurring_terms(v_rp, v_today, NULL, v_new_dom, NULL) END;
@@ -152,8 +154,7 @@ BEGIN
                 v_resume := v_resume || jsonb_build_object('from', (SELECT r.valid_from FROM finance.recurring_payments r WHERE r.id = v_rp));
             END IF;
             v_res := finance.fn_set_loan(p - CASE WHEN v_new_dom IS NOT NULL   -- den Beginn mit dem neuen Tag hat das Fortsetzen bestimmt
-                         THEN ARRAY['status', 'schedule_day_of_month', 'effective_from'] ELSE ARRAY['status'] END
-                     || jsonb_build_object('interest_from', p->>'effective_from'));
+                         THEN ARRAY['status', 'schedule_day_of_month', 'effective_from'] ELSE ARRAY['status'] END);
             IF (v_res->>'no_change')::boolean THEN   -- sonst aendert sich nichts, er laeuft nur wieder
                 SELECT jsonb_build_object('ok', true, 'loan_id', v_id, 'recurring_payment_id', v_rp,
                                           'balance_at_fixed_until', o.balance_at_fixed_until_projected, 'balance_at_term_end', o.balance_at_term_end_projected)
@@ -172,14 +173,13 @@ BEGIN
         v_eff_from := (v_resume->>'first_due')::date;
         RETURN v_res || jsonb_strip_nulls(jsonb_build_object('next_due', v_eff_from, 'next_due_amount',   -- wie gebucht: die letzte Rate kann kleiner sein
                             abs(finance.fn_recurring_occurrence_amount(finance.fn_recurring_current((v_res->>'recurring_payment_id')::int, v_eff_from), v_eff_from))))
-            || (v_resume - 'first_due' - 'first_due_amount')
-            || jsonb_build_object('effective', (v_dates->'resolved') || COALESCE(v_res->'effective', '{}'));   -- ein draussen gelassener Zins bleibt leer
+            || (v_resume - 'first_due' - 'first_due_amount') || jsonb_build_object('effective', v_dates->'resolved');
     END IF;
 
     -- Rate/Tag: verglichen wird mit dem Glied, das gemeint ist (auch eine geplante Aenderung)
     IF v_rp IS NOT NULL AND (v_annuity IS NOT NULL OR v_dom IS NOT NULL) THEN
         v_tgt := finance.fn_recurring_change_target(v_rp, v_eff_from);
-        IF NOT (v_tgt->>'ok')::boolean THEN RETURN v_tgt; END IF;
+        IF NOT (v_tgt->>'ok')::boolean THEN RETURN COALESCE(v_alone, v_tgt); END IF;
         v_dom := NULLIF(v_dom, (v_tgt->>'dom')::smallint);   -- derselbe Tag ist keine Aenderung
     END IF;
     SELECT abs(amount) INTO v_cur_amount FROM finance.recurring_payments
@@ -213,33 +213,17 @@ BEGIN
             'reason', 'This loan has no rate yet - give the date of the first debit of the new rate (effective_from).');
     END IF;
 
-    -- Zins mit Stichtag, solange eine offene Rate den alten traegt: nicht speichern
-    v_moves    := COALESCE(v_annuity <> v_cur_amount, v_annuity IS NOT NULL) OR v_dom IS NOT NULL;
-    v_int_from := COALESCE(NULLIF(p->>'interest_from', '')::date, v_eff_from);
-    IF v_irate <> v_loan.interest_rate AND v_int_from IS NOT NULL THEN
-        v_new_rate  := v_irate;
-        v_new_fixed := NULLIF(NULLIF(p->>'interest_rate_fixed_until', '')::date, v_loan.interest_rate_fixed_until);
-        v_later     := finance.fn_loan_interest_switch(v_id, v_rp, v_int_from, v_new_rate, v_new_fixed);
-        -- Es zaehlt die Kette nach der Aenderung: Ein neuer Tag kann eine alte Rate heranholen oder beseitigen. Sie wird darum einmal
-        -- ohne den Zins geaendert und zurueckgerollt, vor den Pruefungen, die Zins und Zinsbindung lesen. Die erste Rate eines Kredits
-        -- ohne Rate bringt ihren Zins mit.
-        IF v_moves AND (v_rp IS NOT NULL OR v_later IS NOT NULL) THEN
-            BEGIN
-                v_res := finance.fn_set_loan(jsonb_build_object('loan_id', v_id, 'monthly_annuity', p->'monthly_annuity',
-                             'schedule_day_of_month', p->'schedule_day_of_month', 'effective_from', p->'effective_from'));
-                IF (v_res->>'ok')::boolean THEN
-                    v_later := finance.fn_loan_interest_switch(v_id, (v_res->>'recurring_payment_id')::int, v_int_from, v_new_rate, v_new_fixed);
-                END IF;
-                RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'trial only';
-            EXCEPTION WHEN SQLSTATE 'FN001' THEN NULL;
-            END;
+    -- Zins mit Stichtag: allein, und nicht solange eine offene Rate den alten traegt
+    IF v_alone IS NOT NULL THEN
+        IF (v_rp IS NOT NULL OR v_eff_from > v_today) AND (v_status <> v_loan.status OR v_dom IS NOT NULL
+               OR COALESCE(v_annuity <> v_cur_amount, v_annuity IS NOT NULL)) THEN
+            RETURN v_alone;
         END IF;
-        IF v_later IS NOT NULL AND NOT v_moves THEN
+        v_later := finance.fn_loan_interest_switch(v_id, v_rp, v_eff_from, v_irate,
+                       NULLIF(NULLIF(p->>'interest_rate_fixed_until', '')::date, v_loan.interest_rate_fixed_until));
+        IF v_later IS NOT NULL THEN
             RETURN jsonb_build_object('ok', false, 'code', 'interest_not_yet', 'remind_on', v_later->'remind_on',
                 'reason', 'Nothing was changed; for anything else in this call, call again without interest_rate and interest_rate_fixed_until. ' || (v_later->>'text'));
-        ELSIF v_later IS NOT NULL THEN
-            v_irate := NULL;
-            p       := p - 'interest_rate_fixed_until';
         END IF;
     END IF;
 
@@ -298,7 +282,9 @@ BEGIN
         IF v_eff_annuity < v_interest THEN
             RETURN jsonb_build_object('ok', false,
                 'reason', 'The monthly rate ' || v_eff_annuity || ' does not cover the monthly interest ' || v_interest
-                       || ' on the remaining debt - check the rate and the interest rate.',
+                       || ' on the remaining debt - check the rate and the interest rate.'
+                       || CASE WHEN v_irate IS NULL THEN ' It is measured at the stored ' || trim_scale(v_loan.interest_rate) || '% interest. If a lower one '
+                               || 'starts too, that goes first: once it can be saved, set it and then this rate (name both in a reminder).' ELSE '' END,
                 'interest', v_interest, 'payment', v_eff_annuity);
         END IF;
     END IF;
@@ -337,12 +323,6 @@ BEGIN
             RETURN v_chg;
         END IF;
         v_rp := (v_chg->>'recurring_payment_id')::int;
-    END IF;
-    IF v_later IS NOT NULL THEN
-        v_line := jsonb_build_array(jsonb_build_object('kind', 'note', 'value',
-                      CASE WHEN v_new_fixed IS NULL THEN 'finance.note.loan_interest_later' ELSE 'finance.note.loan_interest_later_fixed' END,
-                      'params', jsonb_build_object('rate', jsonb_build_object('kind', 'number', 'value', v_new_rate, 'digits', -1),
-                                                   'date', jsonb_build_object('kind', 'date', 'value', v_int_from))));
     END IF;
 
     v_name := COALESCE(NULLIF(p->>'name', ''), v_loan.name);
@@ -389,11 +369,9 @@ BEGIN
                'split', v_chg->'split', 'previous_id', v_chg->'previous_id', 'effective_from', v_chg->'effective_from',
                'previous_amount', CASE WHEN v_chg <> '{}'::jsonb THEN v_cur_amount END,
                'previous_planned', CASE WHEN v_chg <> '{}'::jsonb THEN v_tgt->'planned' END,
-               'later_planned', v_chg->'later_planned', 'card_lines', COALESCE(v_chg->'card_lines' || v_line, v_line, v_chg->'card_lines'),
-               'interest_later', v_later->'text'))
+               'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines'))
         || jsonb_build_object('balance_at_fixed_until', v_ov.balance_at_fixed_until_projected,
                               'balance_at_term_end', v_ov.balance_at_term_end_projected,
-                              'effective', (v_dates->'resolved')
-                                  || CASE WHEN v_later IS NULL THEN '{}' ELSE '{"interest_rate":"","interest_rate_fixed_until":""}' END::jsonb);
+                              'effective', v_dates->'resolved');
 END;
 $$;

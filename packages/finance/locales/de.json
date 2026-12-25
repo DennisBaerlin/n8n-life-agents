@@ -134,6 +134,7 @@
   "finance.label.current_balance": "Aktueller Saldo",
   "finance.label.closing_date": "Schließungsdatum",
   "finance.note.close_account_warning": "⚠️ Danach kann auf dieses Konto nichts mehr gebucht werden.",
+  "finance.note.transfer_entered_only": "Ich trage die Umbuchung nur hier ein. Falls noch nicht geschehen, überweise das Geld selbst bei deiner Bank.",
   "finance.enum.account_type.cash": "Girokonto / Tagesgeld",
   "finance.enum.account_type.p2p": "P2P-Kreditplattform",
   "finance.enum.account_type.stocks_depot": "Wertpapierdepot",

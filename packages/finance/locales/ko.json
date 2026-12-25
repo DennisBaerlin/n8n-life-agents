@@ -134,6 +134,7 @@
   "finance.label.current_balance": "현재 잔액",
   "finance.label.closing_date": "종료일",
   "finance.note.close_account_warning": "⚠️ 이후에는 이 계좌에 더 이상 기록할 수 없어요.",
+  "finance.note.transfer_entered_only": "여기에는 이체 기록만 남겨요. 아직 이체하지 않으셨다면 은행에서 직접 이체해 주세요.",
   "finance.enum.account_type.cash": "입출금·예금 계좌",
   "finance.enum.account_type.p2p": "P2P 대출 플랫폼",
   "finance.enum.account_type.stocks_depot": "증권 계좌",

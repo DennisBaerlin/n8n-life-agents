@@ -16,7 +16,7 @@
 --   fn_offset_confirmed_trade), proceeds (gebuchter Netto-Erloes), remaining_shares (Trigger-gepflegt), effective, card_lines?}. ok:false ohne Write und ohne RAISE
 --   ({reason, ...}; das Tool reicht reason an den Agenten): oversell (mit available, requested), nicht-positive
 --   oder unlesbare shares/Kurs, unlesbare (fn_resolve_numeric_inputs) oder negative Gebuehr, > 8 Stueck-Stellen oder Erloes <= 0 Cent via fn_trade_amount_reason, Kurswaehrung
---   (s. o.), total_credited und Kurs widersprechen sich, {code:'invalid_date'}.
+--   (s. o.), total_credited und Kurs widersprechen sich, {code:'invalid_date'}, {code:'corporate_action_after'} (fn_corporate_action_guard).
 --   RAISE nur fuer echte Ausnahmen (Holding-not-found = Tool faengt es vor dem Gate ab).
 --   Umschichten fuer ein Sparziel (Hilfe vor dem Zieldatum): optional savings_goal_name (aktives Ziel,
 --   fn_resolve_savings_goal). Dann haengt die fn zwei Journal-Zeilen kind='derisk'
@@ -112,6 +112,9 @@ BEGIN
     IF v_avail IS NULL THEN
         RAISE EXCEPTION 'Holding % not found.', v_holding;
     END IF;
+
+    v_card := finance.fn_corporate_action_guard(v_holding, v_date);
+    IF v_card IS NOT NULL THEN RETURN v_card; END IF;
 
     -- Kurs in anderer oder unbekannter Waehrung als das Gutschrift-Konto: nie 1:1 gutschreiben, nie schaetzen (Regel wie fn_book_stock_buy).
     IF v_total IS NULL AND NOT v_confirmed THEN

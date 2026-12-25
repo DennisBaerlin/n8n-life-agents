@@ -893,7 +893,7 @@ BEGIN
                                                  'status', s.status) ORDER BY s.holding_id), '[]'::jsonb)
     INTO v_null_price_cnt, v_null_price
     FROM finance.fn_holding_price_status() s
-    WHERE s.status <> 'ok';
+    WHERE s.status NOT IN ('ok', 'pending');
 
     -- Pflicht-Advisory: null_rate — eine in Nutzung befindliche Fremdwaehrung (Konto-, Holding- oder
     -- Quote-Waehrung, via fn_active_currencies) ohne fx_rates-Zeile. fn_to_eur liefert dafuer NULL -> die

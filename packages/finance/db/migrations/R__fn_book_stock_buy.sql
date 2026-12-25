@@ -280,6 +280,8 @@ BEGIN
 
     -- ISIN-Lookup fuer Aktien/ETFs; Symbol-Lookup fuer Krypto (v_isin IS NULL).
     v_holding := finance.fn_depot_holding_id(v_depot, v_isin, v_symbol);
+    v_pair := finance.fn_corporate_action_guard(v_holding, v_date);
+    IF v_pair IS NOT NULL THEN RETURN v_pair; END IF;
 
     -- Bestandsuebernahme auf eine schon gehaltene Position verdoppelt sie (erneuter Depotauszug) -> {ok:false}.
     IF v_existing AND v_holding IS NOT NULL THEN

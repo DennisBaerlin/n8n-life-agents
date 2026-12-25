@@ -153,7 +153,7 @@
 
     { "agent": "agent.estate_advisor / Advisor Agent", "tools": 31, "description_chars": 10585, "longest_description": 1217 },
 
-    { "agent": "agent.finance / Finance Agent", "tools": 69, "description_chars": 125913, "longest_description": 10347, "_reason": "Listen-Werkzeug tool_show_list laut Plan r4-listen, Owner-Freigabe 2026-11-28" },
+    { "agent": "agent.finance / Finance Agent", "tools": 70, "description_chars": 125913, "longest_description": 10347, "_reason": "Listen-Werkzeug tool_show_list laut Plan r4-listen, Owner-Freigabe 2026-11-28; tools 70: Owner-Freigabe 2026-12-25, Aktiensplit" },
 
     { "agent": "agent.finance_advisor / Advisor Agent", "tools": 21, "description_chars": 25597, "longest_description": 10956 },
 

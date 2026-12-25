@@ -417,7 +417,7 @@
     {
       "parameters": {
         "descriptionType": "manual",
-        "toolDescription": "Run read-only SELECT queries against schema `finance` (role finance_ro). Prefer views over raw table joins. Views: those in the column cheat sheet below, among them finance.active_recurring_payments (running today) and finance.upcoming_recurring_payments (recorded, first date still ahead, starts_on; check it too before saying a recurring payment does not exist), and finance.loan_summary, finance.monthly_cashflow_summary, finance.maintenance_reserve_status. STATEMENTS DUE: which bank statement is due or still missing comes only from SELECT finance.fn_statements_due() - the same rule as the reminder; never derive it yourself, also when an earlier message named an account as missing or the user doubts the answer. DEPOT RETURN: for the return or performance of a depot (or all depots, or a depot comparison) read ONLY finance.depot_performance - one row per depot plus one is_total row (household depots without child depots): return_pa_pct = money-weighted return per year (XIRR, only from 365 days on), return_since_start_pct = return since start_date for less than a year (NOT per year - say so), missing_reason instead of a number (no_price, no_fx, no_flows, no_result - say what is missing), price_stale = the figure rests on an outdated price (say so), takeover_start_date = transferred positions count from that date. Never compute or annualise a return yourself. SAVINGS PLANS AND RHYTHMS: read savings plans ONLY from finance.savings_plan_overview (amount_per_execution, rhythm in plain words, monthly_amount, next_execution, starts_on, linked goal, a scheduled change); in recurring payments `amount` is PER EXECUTION and the rhythm is the `rhythm` column of finance.active_recurring_payments - a plan with fixed bank days (e.g. weekly = 4 times a month) costs amount x executions; quote monthly_amount, never work out a monthly amount or a rhythm yourself. finance.account_reserve_status shows per cash account whether its balance still covers the savings reserve tagged on it (breach/shortfall); finance.depot_reserve_status does the same per depot (market value vs reserved); finance.savings_goal_reserve_breakdown shows per goal where its reserve sits (cash accounts + depots). Raw tables (only when views are insufficient): finance.accounts, finance.account_balances, finance.transactions, finance.depot_holdings, finance.loans, finance.insurances, finance.recurring_payments, finance.savings_goals, finance.savings_goal_reserve_entries, finance.real_estate, finance.account_interest_rates. When reporting the worth of a depot position or portfolio, use finance.depot_holdings_overview.market_value_eur (live market value = shares x latest price) and mention the price date (price_as_of); if market_value/price_as_of is NULL there is no live price yet, so fall back to book_value and say so. Always quote ENUMs (account_type, transaction_category etc.) as strings. Views are narrow and curated: if you are unsure of the exact column names, SELECT * from the view instead of guessing column names; you may also query information_schema.columns to inspect a table or view. If a query fails you receive the database error back - read it and retry with a corrected query. COLUMN CHEAT SHEET (exact names; the name columns differ per view (depot_name, goal_name, account_name exist only where listed here); active_recurring_payments carries ids only, join finance.accounts for account names; there is no table finance.pensions, use finance.pension_overview): finance.account_overview(id, name = account name, account_holder = owner as a name, Haushalt for a joint account, account_type, balance = always 0 for a depot, its value is market_value in depot_holdings_overview, currency, status, settlement_account_id, balance_eur, label); finance.depot_holdings_overview(id = holding_id, account_id = the depot id, account_name = the DEPOT name, name = the position (security) name, isin, symbol, shares, book_value, market_value, market_value_eur, price_as_of); finance.savings_goal_progress(id, name = goal name, target_amount, current_amount, progress_percent, status); finance.active_recurring_payments(id, name, account_id, target_account_id, amount, rhythm, monthly_equivalent, last_valid_day, planned_changes = later amounts already saved, name them too); finance.upcoming_recurring_payments(id, name, account_id, amount, rhythm, starts_on, last_valid_day, counted_in_cashflow); finance.monthly_cashflow_overview(id, name, account_id, account_name, monthly_equivalent_eur, annual_equivalent_eur = per year, cashflow_class, starts_on = first date still ahead, name it, last_valid_day); finance.pension_overview(id, name, provider, owner = owner as a name, Haushalt for a joint provision, current_value, monthly_contribution, status); finance.savings_plan_overview(id, name, depot_name, settlement_account_name, savings_goal_name, amount_per_execution, monthly_amount, next_execution, last_execution, last_valid_day); finance.standing_order_overview(name, kind, from_account, to_account, amount_per_execution, rhythm, monthly_amount, starts_on, last_execution, last_valid_day, executed_by = bank|manual|unknown: who makes the transfer (manual = the user transfers it themselves, no standing order at a bank)); finance.account_funding_overview(account_id, account_name, state, min_projected, runs_out_on); finance.account_reserve_status(account_id, account_name, balance, reserved, shortfall, breach); finance.depot_reserve_status(account_id, account_name, market_value, reserved, shortfall, breach, fx_missing); finance.savings_goal_reserve_breakdown(goal_id, source, account_id, account_name, reserved_amount); finance.depot_performance(depot_name, is_total, return_pa_pct, return_since_start_pct, takeover_start_date, price_stale, missing_reason); finance.account_everyday_spending(account_id, account_name, has_history, everyday_per_day, everyday_per_month, everyday_source = account (set by the user) | estimate | collecting or none (not counted yet)); finance.loan_overview(id, name, lender, borrower = owner as a name, Haushalt for a joint loan, current_remaining_debt, monthly_annuity, planned_changes = later rates already saved, status, label); finance.active_insurances(id, name, insurance_company, policyholder = owner as a name, Haushalt for a joint policy, annual_premium = empty when the premium is still missing (say so, never guess it), account_name, last_valid_day); finance.real_estate_overview(id, name, owner = owner as a name, Haushalt for joint property, current_value, associated_debt, net_equity). Columns not listed: SELECT * or information_schema.columns. END DATES: last_valid_day = last day still valid (inclusive), empty = no end, rarely a payment date; last_execution = date of the last payment of a standing order or savings plan (empty next to a last_valid_day = not known, do not work it out); valid_to = first day no longer valid, never quote it as an end date. Account name X has X_label (name: label): reply with that.",
+        "toolDescription": "Run read-only SELECT queries against schema `finance` (role finance_ro). Prefer views over raw table joins. Views: those in the column cheat sheet below, among them finance.active_recurring_payments (running today) and finance.upcoming_recurring_payments (recorded, first date still ahead, starts_on; check it too before saying a recurring payment does not exist), and finance.loan_summary, finance.monthly_cashflow_summary, finance.maintenance_reserve_status. STATEMENTS DUE: which bank statement is due or still missing comes only from SELECT finance.fn_statements_due() - the same rule as the reminder; never derive it yourself, also when an earlier message named an account as missing or the user doubts the answer. DEPOT RETURN: for the return or performance of a depot (or all depots, or a depot comparison) read ONLY finance.depot_performance - one row per depot plus one is_total row (household depots without child depots): return_pa_pct = money-weighted return per year (XIRR, only from 365 days on), return_since_start_pct = return since start_date for less than a year (NOT per year - say so), missing_reason instead of a number (no_price, no_fx, no_flows, no_result - say what is missing), price_stale = the figure rests on an outdated price (say so), takeover_start_date = transferred positions count from that date. Never compute or annualise a return yourself. SAVINGS PLANS AND RHYTHMS: read savings plans ONLY from finance.savings_plan_overview (amount_per_execution, rhythm in plain words, monthly_amount, next_execution, starts_on, linked goal, a scheduled change); in recurring payments `amount` is PER EXECUTION and the rhythm is the `rhythm` column of finance.active_recurring_payments - a plan with fixed bank days (e.g. weekly = 4 times a month) costs amount x executions; quote monthly_amount, never work out a monthly amount or a rhythm yourself. finance.account_reserve_status shows per cash account whether its balance still covers the savings reserve tagged on it (breach/shortfall); finance.depot_reserve_status does the same per depot (market value vs reserved); finance.savings_goal_reserve_breakdown shows per goal where its reserve sits (cash accounts + depots). Raw tables (only when views are insufficient): finance.accounts, finance.account_balances, finance.transactions, finance.depot_holdings, finance.loans, finance.insurances, finance.recurring_payments, finance.savings_goals, finance.savings_goal_reserve_entries, finance.real_estate, finance.account_interest_rates. When reporting the worth of a depot position or portfolio, use finance.depot_holdings_overview.market_value_eur (live market value = shares x latest price) and mention the price date (price_as_of); if market_value/price_as_of is NULL there is no live price yet, so fall back to book_value and say so. Always quote ENUMs (account_type, transaction_category etc.) as strings. Views are narrow and curated: if you are unsure of the exact column names, SELECT * from the view instead of guessing column names; you may also query information_schema.columns to inspect a table or view. If a query fails you receive the database error back - read it and retry with a corrected query. COLUMN CHEAT SHEET (exact names; the name columns differ per view (depot_name, goal_name, account_name exist only where listed here); active_recurring_payments carries ids only, join finance.accounts for account names; there is no table finance.pensions, use finance.pension_overview): finance.account_overview(id, name = account name, account_holder = owner as a name, Haushalt for a joint account, account_type, balance = always 0 for a depot, its value is market_value in depot_holdings_overview, currency, status, settlement_account_id, balance_eur, label); finance.depot_holdings_overview(id = holding_id, account_id = the depot id, account_name = the DEPOT name, name = the position (security) name, isin, symbol, shares, book_value, market_value, market_value_eur, price_as_of, price_status = pending: Kurs folgt (split)); finance.savings_goal_progress(id, name = goal name, target_amount, current_amount, progress_percent, status); finance.active_recurring_payments(id, name, account_id, target_account_id, amount, rhythm, monthly_equivalent, last_valid_day, planned_changes = later amounts already saved, name them too); finance.upcoming_recurring_payments(id, name, account_id, amount, rhythm, starts_on, last_valid_day, counted_in_cashflow); finance.monthly_cashflow_overview(id, name, account_id, account_name, monthly_equivalent_eur, annual_equivalent_eur = per year, cashflow_class, starts_on = first date still ahead, name it, last_valid_day); finance.pension_overview(id, name, provider, owner = owner as a name, Haushalt for a joint provision, current_value, monthly_contribution, status); finance.savings_plan_overview(id, name, depot_name, settlement_account_name, savings_goal_name, amount_per_execution, monthly_amount, next_execution, last_execution, last_valid_day); finance.standing_order_overview(name, kind, from_account, to_account, amount_per_execution, rhythm, monthly_amount, starts_on, last_execution, last_valid_day, executed_by = bank|manual|unknown: who makes the transfer (manual = the user transfers it themselves, no standing order at a bank)); finance.account_funding_overview(account_id, account_name, state, min_projected, runs_out_on); finance.account_reserve_status(account_id, account_name, balance, reserved, shortfall, breach); finance.depot_reserve_status(account_id, account_name, market_value, reserved, shortfall, breach, fx_missing); finance.savings_goal_reserve_breakdown(goal_id, source, account_id, account_name, reserved_amount); finance.depot_performance(depot_name, is_total, return_pa_pct, return_since_start_pct, takeover_start_date, price_stale, missing_reason); finance.account_everyday_spending(account_id, account_name, has_history, everyday_per_day, everyday_per_month, everyday_source = account (set by the user) | estimate | collecting or none (not counted yet)); finance.loan_overview(id, name, lender, borrower = owner as a name, Haushalt for a joint loan, current_remaining_debt, monthly_annuity, planned_changes = later rates already saved, status, label); finance.active_insurances(id, name, insurance_company, policyholder = owner as a name, Haushalt for a joint policy, annual_premium = empty when the premium is still missing (say so, never guess it), account_name, last_valid_day); finance.real_estate_overview(id, name, owner = owner as a name, Haushalt for joint property, current_value, associated_debt, net_equity). Columns not listed: SELECT * or information_schema.columns. END DATES: last_valid_day = last day still valid (inclusive), empty = no end, rarely a payment date; last_execution = date of the last payment of a standing order or savings plan (empty next to a last_valid_day = not known, do not work it out); valid_to = first day no longer valid, never quote it as an end date. Account name X has X_label (name: label): reply with that.",
         "operation": "executeQuery",
         "query": "={{ ($fromAI('query', 'A read-only PostgreSQL SELECT statement', 'string') || '').trim() || \"SELECT false AS ok, 'The query argument is missing - call postgres_select again with one read-only SELECT statement in query.' AS error\" }}",
         "options": {}
@@ -5578,7 +5578,7 @@
     {
       "parameters": {
         "name": "tool_set_holding",
-        "description": "Edit the METADATA of an existing depot position (display name, ticker symbol, ISIN, currency, asset_class, provider_symbol, quote_currency) - e.g. after a ticker change from a corporate action, or to fix a position whose price is not being fetched. It does NOT change shares or average purchase price (those are derived from the transactions; to replace a taken-over position by its individual purchases or to change its units use tool_replace_holding_lots; to fix real bookings correct the underlying transactions, not here). Identify the position by depot_name + position (its CURRENT symbol or ISIN as the user names it) - the tool finds it itself (no own lookup); unknown/ambiguous -> ok:false with candidates, ask the user which one. Only passed fields change. Required: depot_name, position. Optional (the NEW values): new_name, symbol, isin, currency, asset_class, provider_symbol, quote_currency. asset_class is the allocation block key for rebalancing (lowercase letters/digits/underscore, e.g. sp500); to tag positions to the plan (one or several) use tool_set_asset_classes instead. provider_symbol/quote_currency fix the live price feed when a position shows no current price. Returns ok:false if the change would duplicate another holding identity (ISIN/symbol) in the same depot, or if asset_class/quote_currency has an invalid format. On success price_status {status ok|stale|missing, price, price_currency, price_as_of, feed_symbol} tells whether the position now has a current price - say so in one short line (price and date, or that it is still missing).",
+        "description": "Edit the METADATA of an existing depot position (display name, ticker symbol, ISIN, currency, asset_class, provider_symbol, quote_currency) - e.g. to fix a position whose price is not being fetched (stock split, spin-off or a new ISIN given by the company: tool_book_corporate_action). It does NOT change shares or average purchase price (those are derived from the transactions; to replace a taken-over position by its individual purchases or to change its units use tool_replace_holding_lots; to fix real bookings correct the underlying transactions, not here). Identify the position by depot_name + position (its CURRENT symbol or ISIN as the user names it) - the tool finds it itself (no own lookup); unknown/ambiguous -> ok:false with candidates, ask the user which one. Only passed fields change. Required: depot_name, position. Optional (the NEW values): new_name, symbol, isin, currency, asset_class, provider_symbol, quote_currency. asset_class is the allocation block key for rebalancing (lowercase letters/digits/underscore, e.g. sp500); to tag positions to the plan (one or several) use tool_set_asset_classes instead. provider_symbol/quote_currency fix the live price feed when a position shows no current price. Returns ok:false if the change would duplicate another holding identity (ISIN/symbol) in the same depot, or if asset_class/quote_currency has an invalid format. On success price_status {status ok|stale|missing|pending, price, price_currency, price_as_of, feed_symbol} tells whether the position now has a current price - say so in one short line (price and date, or that it is still missing).",
         "workflowId": {
           "__rl": true,
           "value": "CQiBRny35u1uV2J2",
@@ -5770,6 +5770,169 @@
       ],
       "id": "5f5fcfb2-0b4a-50e6-a251-787c400a6381",
       "name": "tool_set_holding"
+    },
+    {
+      "parameters": {
+        "name": "tool_book_corporate_action",
+        "description": "Record what a company did to a depot position without a purchase or sale: stock split or reverse split (kind split), new ISIN or exchange into another security (isin_change), spin-off (spin_off: the depot received units of a new company), removed as worthless (write_off). Use it whenever the user reports one; never void or rebook purchases for it. The database computes units and cost per unit: never compute or guess, ask for what is missing (day, ratio, new units). ok:false = nothing saved, relay the reason; code already_booked: do not retry. Shows ONE approval card. Quote shares_after and avg_after. price_status pending = no new price yet (Kurs folgt): say so, never estimate a value. No tax advice. Undo: tool_void_transaction.",
+        "workflowId": {
+          "__rl": true,
+          "value": "YG7OvzBYTQ7fWxjP",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/YG7OvzBYTQ7fWxjP",
+          "cachedResultName": "agent.finance.tool_book_corporate_action"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "depot_name": "={{ $fromAI('depot_name', 'Depot holding the position', 'string') }}",
+            "position": "={{ $fromAI('position', 'Its symbol or ISIN as stored', 'string') }}",
+            "kind": "={{ $fromAI('kind', 'split, isin_change, spin_off or write_off', 'string') }}",
+            "action_date": "={{ $fromAI('action_date', 'Day it took effect (YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself)', 'string') }}",
+            "ratio_new": "={{ $fromAI('ratio_new', 'Units after, e.g. 10 when 1 share becomes 10; spin_off: new units per ratio_old old ones', 'string', '') }}",
+            "ratio_old": "={{ $fromAI('ratio_old', 'Units before, e.g. 1', 'string', '') }}",
+            "new_isin": "={{ $fromAI('new_isin', 'New ISIN (spin_off: of the new company)', 'string', '') }}",
+            "new_name": "={{ $fromAI('new_name', 'New name (spin_off: of the new company)', 'string', '') }}",
+            "new_symbol": "={{ $fromAI('new_symbol', 'New ticker, only if the user names it', 'string', '') }}",
+            "new_shares": "={{ $fromAI('new_shares', 'spin_off: units received, instead of the ratio', 'string', '') }}",
+            "cash_amount": "={{ $fromAI('cash_amount', 'Amount the bank credited for a leftover fraction of a unit', 'string', '') }}",
+            "chat_id": "={{ $('Start agent.finance').item.json.chat_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "depot_name",
+              "displayName": "depot_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "position",
+              "displayName": "position",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "kind",
+              "displayName": "kind",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "action_date",
+              "displayName": "action_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "ratio_new",
+              "displayName": "ratio_new",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "ratio_old",
+              "displayName": "ratio_old",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "new_isin",
+              "displayName": "new_isin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "new_name",
+              "displayName": "new_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "new_symbol",
+              "displayName": "new_symbol",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "new_shares",
+              "displayName": "new_shares",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "cash_amount",
+              "displayName": "cash_amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        4160,
+        400
+      ],
+      "id": "7d03b807-565d-5247-85c0-7dcd98e2df62",
+      "name": "tool_book_corporate_action"
     },
     {
       "parameters": {
@@ -9333,6 +9496,17 @@
       ]
     },
     "tool_replace_holding_lots": {
+      "ai_tool": [
+        [
+          {
+            "index": 0,
+            "node": "Finance Agent",
+            "type": "ai_tool"
+          }
+        ]
+      ]
+    },
+    "tool_book_corporate_action": {
       "ai_tool": [
         [
           {

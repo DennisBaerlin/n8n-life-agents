@@ -3,7 +3,7 @@
 --   Eingabe jsonb: depot_name (Pflicht), isin (optional), symbol (optional; eins von beiden) oder position (aktuelles
 --   Symbol oder ISIN in einem Feld, ISIN an der Form erkannt; fuer set_holding, wo symbol/isin die neuen Werte sind).
 --   Depot ueber fn_resolve_account (nur Depot-Typen, erst exakt, dann ohne Gross-/Kleinschreibung); Position: ISIN
---   (ohne Gross-/Kleinschreibung), ohne ISIN-Treffer das Symbol ohne Gross-/Kleinschreibung (auch bei Aktien mit ISIN).
+--   (ohne Gross-/Kleinschreibung, auch eine fruehere: fn_current_isin), ohne ISIN-Treffer das Symbol ohne Gross-/Kleinschreibung (auch bei Aktien mit ISIN).
 --   Die eine Positionssuche der Tools.
 --   Rueckgabe:
 --     {ok:true, holding_id, depot_id, depot_name, depot_label (mit Konto-Zeichen), settlement_account_id, currency (Depot), available_shares, symbol, isin,
@@ -49,7 +49,7 @@ BEGIN
                                         'shares', h.shares, 'currency', h.currency) ORDER BY h.id)
     INTO v_hits
     FROM finance.depot_holdings h
-    WHERE h.account_id = v_acct.id AND v_isin IS NOT NULL AND upper(h.isin) = v_isin;
+    WHERE h.account_id = v_acct.id AND v_isin IS NOT NULL AND upper(h.isin) = upper(finance.fn_current_isin(v_acct.id, v_isin));
     -- kein ISIN-Treffer (oder keine ISIN) -> Symbol ohne Gross-/Kleinschreibung
     IF v_hits IS NULL AND v_symbol IS NOT NULL THEN
         SELECT jsonb_agg(jsonb_build_object('holding_id', h.id, 'symbol', h.symbol, 'isin', h.isin, 'name', h.name,

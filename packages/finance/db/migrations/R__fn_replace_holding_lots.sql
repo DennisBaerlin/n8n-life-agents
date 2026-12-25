@@ -21,7 +21,7 @@
 --   settlement_balance, settlement_change, effective:{lots:[{date, shares, price_per_share, order_fee}]}, card_lines}
 --   | {ok:false, code, reason, ...}: holding_not_found|holding_ambiguous|depot_not_found|depot_ambiguous (candidates),
 --   invalid_lots, invalid_date (lot_no), lot_invalid (lot_no), lot_in_future (lot_no), lot_after_takeover (lot_no),
---   no_takeover, not_takeover_only, oversell. Nie ein RAISE bei korrigierbaren Fehlern (ein RAISE = echter Defekt).
+--   no_takeover, not_takeover_only, oversell, corporate_action_after (fn_corporate_action_guard). Nie ein RAISE bei korrigierbaren Fehlern (ein RAISE = echter Defekt).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_replace_holding_lots(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -166,6 +166,11 @@ BEGIN
         v_eff  := v_eff  || jsonb_build_object('date', v_d, 'shares', v_shares, 'price_per_share', v_price, 'order_fee', v_fee);
         v_plan := v_plan || jsonb_build_object('date', v_d, 'shares', v_shares, 'price', v_price, 'fee', v_fee, 'cash', false);
     END LOOP;
+
+    v_find := finance.fn_corporate_action_guard(v_h.id, LEAST(
+                  (SELECT min(t.transaction_date) FROM finance.transactions t WHERE t.group_id = ANY(v_old) AND t.category::text = 'buy'),
+                  (SELECT min((e->>'date')::date) FROM jsonb_array_elements(v_eff) e)));
+    IF v_find IS NOT NULL THEN RETURN v_find; END IF;
 
     -- die spaeteren Verkaeufe haengen an den Stuecken: der Bestand danach darf nicht negativ werden
     IF v_new_sum + v_later < 0 THEN

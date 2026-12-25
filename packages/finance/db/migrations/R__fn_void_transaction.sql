@@ -27,6 +27,8 @@
 --      Rate (ihre Tilgung sinkt, der gezahlte Betrag bleibt; card_lines-Hinweis finance.note.loan_interest_moved). So faellt er in jeder
 --      Reihenfolge einmal an, ohne die Rate stornieren zu muessen: In einem bestaetigten Zeitraum liesse sie sich nicht neu buchen.
 --      Ist die Rate zu klein dafuer (nur die letzte) -> {ok:false, code:'installment_too_small'}: erst die Rate stornieren.
+--   7. Kapitalmassnahme: Eine spaetere rechnet mit dem Bestand von davor -> {ok:false, code:'corporate_action_after', transaction_ids} mit dem
+--      ganzen Rueckweg (fn_corporate_action_guard). Wird sie selbst storniert, kommen ISIN, Name, Kurs-Symbol und Sparplaene zurueck.
 --   Eingabe jsonb: transaction_id.
 --   RUECKGABE: {ok:true, deleted_count, transaction_ids, reverted_loans, reverted_real_estate,
 --   accounts:[{account_id, name, balance, change}], holdings:[{holding_id, symbol, shares, avg_purchase_price}], card_lines}
@@ -187,6 +189,15 @@ BEGIN
                    || 'Tell the user all steps before you start.');
     END IF;
 
+    -- 1g. Kapitalmassnahmen: nichts aendern, worauf eine spaetere aufbaut; alte Kennung noch frei?
+    FOR v_bad IN SELECT t.holding_id, min(t.transaction_date) AS day FROM finance.transactions t
+                 WHERE t.id = ANY(v_ids) AND t.holding_id IS NOT NULL AND t.shares IS NOT NULL GROUP BY t.holding_id LOOP
+        v_res := finance.fn_corporate_action_guard(v_bad.holding_id, v_bad.day, v_ids);
+        IF v_res IS NOT NULL THEN RETURN v_res; END IF;
+    END LOOP;
+    v_res := finance.fn_undo_corporate_actions(v_ids, true);
+    IF v_res IS NOT NULL THEN RETURN v_res; END IF;
+
     -- 2. Oversell-Guard: kein betroffenes Depot darf nach dem Void negativ werden.
     FOR v_bad IN
         SELECT h.id AS holding_id, h.symbol,
@@ -216,7 +227,9 @@ BEGIN
 
     -- 3. Void-Audit: geloeschtes Payload als JSONB festhalten (gleiche Transaktion -> bei Rollback weg).
     INSERT INTO finance.transaction_audit (transaction_id, payload)
-    SELECT id, to_jsonb(t.*) FROM finance.transactions t WHERE id = ANY(v_ids);
+    SELECT t.id, to_jsonb(t.*) || CASE WHEN c.transaction_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('corporate_action', to_jsonb(c.*)) END
+    FROM finance.transactions t LEFT JOIN finance.corporate_actions c ON c.transaction_id = t.id WHERE t.id = ANY(v_ids);
+    PERFORM finance.fn_undo_corporate_actions(v_ids, false);
 
     -- 3b. Status-Ruecknahme Altbestand (Abloesung ohne loans.settled_from): Kredit active (ohne Rate
     --     paused), die von der Abloesung beendete Rate (paused + valid_to = Abloesedatum) wieder aktiv. Kredite MIT

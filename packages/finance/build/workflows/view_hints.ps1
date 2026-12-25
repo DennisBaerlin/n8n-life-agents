@@ -11,7 +11,7 @@
 function Get-FinanceViewHints {
     [ordered]@{
         'account_overview'               = @('id', 'name = account name', 'account_holder = owner as a name, Haushalt for a joint account', 'account_type', 'balance = always 0 for a depot, its value is market_value in depot_holdings_overview', 'currency', 'status', 'settlement_account_id', 'balance_eur', 'label')
-        'depot_holdings_overview'        = @('id = holding_id', 'account_id = the depot id', 'account_name = the DEPOT name', 'name = the position (security) name', 'isin', 'symbol', 'shares', 'book_value', 'market_value', 'market_value_eur', 'price_as_of')
+        'depot_holdings_overview'        = @('id = holding_id', 'account_id = the depot id', 'account_name = the DEPOT name', 'name = the position (security) name', 'isin', 'symbol', 'shares', 'book_value', 'market_value', 'market_value_eur', 'price_as_of', 'price_status = pending: Kurs folgt (split)')
         'savings_goal_progress'          = @('id', 'name = goal name', 'target_amount', 'current_amount', 'progress_percent', 'status')
         'active_recurring_payments'      = @('id', 'name', 'account_id', 'target_account_id', 'amount', 'rhythm', 'monthly_equivalent', 'last_valid_day', 'planned_changes = later amounts already saved, name them too')
         'upcoming_recurring_payments'    = @('id', 'name', 'account_id', 'amount', 'rhythm', 'starts_on', 'last_valid_day', 'counted_in_cashflow')

@@ -3,6 +3,7 @@
 --   Gesucht wird per ISIN, Krypto ohne ISIN per Symbol. Gross-/Kleinschreibung ist egal, sonst legte ein Kauf "btc" neben "BTC" eine
 --   zweite Position an; Gespeichertes bleibt, und wo beide Schreibweisen schon stehen, geht der genaue Treffer vor.
 --   Die eine Adresse fuer Kauf (fn_book_stock_buy), Staking-Ertrag (fn_book_reward) und fn_savings_plan_next_execution.
+--   Eine fruehere ISIN fuehrt zur heutigen Position (fn_current_isin).
 --   p_create (NULL = nur suchen): {name, currency (Default EUR), asset_class?, provider_symbol?, quote_currency?}; nur beim Anlegen
 --   gesetzt, eine bestehende Position behaelt ihre Werte. Rueckgabe: holding_id | NULL (nicht gefunden, p_create NULL).
 --   Tests: tests/db/finance/test_fn_book_stock_buy.sql
@@ -12,6 +13,7 @@ RETURNS int LANGUAGE plpgsql AS $$
 DECLARE
     v_id INT;
 BEGIN
+    p_isin := finance.fn_current_isin(p_depot, p_isin);
     SELECT id INTO v_id FROM finance.depot_holdings
     WHERE account_id = p_depot
       AND ((p_isin IS NOT NULL AND upper(isin) = upper(btrim(p_isin)))

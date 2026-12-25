@@ -78,7 +78,7 @@ BEGIN
     LEFT JOIN finance.depot_holdings h ON h.id = t.holding_id
     LEFT JOIN finance.loans l ON l.id = t.loan_id
     LEFT JOIN finance.real_estate e ON e.sale_tx_id = t.id
-    WHERE t.group_id = ANY(v_groups) AND t.account_id = p_account_id;
+    WHERE t.group_id = ANY(v_groups) AND t.account_id = p_account_id AND t.category::text <> 'corporate_action';
 
     UPDATE finance.transactions t SET group_id = NULL
      WHERE t.group_id = ANY(v_groups) AND NOT EXISTS (SELECT 1 FROM finance.transactions x WHERE x.group_id = t.group_id AND x.id <> t.id);

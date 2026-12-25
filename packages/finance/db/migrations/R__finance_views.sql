@@ -717,7 +717,10 @@ LEFT JOIN finance.recurring_payments rc ON rc.id = finance.fn_recurring_current(
 LEFT JOIN finance.recurring_payments hd ON hd.id = i.recurring_payment_id
 LEFT JOIN finance.accounts a ON a.id = rc.account_id
 LEFT JOIN core.fn_household_persons() ip ON ip.person_id = i.policyholder_person_id
-WHERE COALESCE(finance.fn_recurring_last_valid_day(i.recurring_payment_id), CASE WHEN i.status = 'active' THEN current_date END) >= current_date;
+WHERE COALESCE(finance.fn_recurring_last_valid_day(i.recurring_payment_id), CASE WHEN i.status = 'active' THEN current_date END) >= current_date
+  -- vor der ersten Abbuchung gekuendigt: nur leere Glieder [x,x), ihr letzter Tag x-1 liegt in der Zukunft, Schutz gab es nie
+  AND (i.status = 'active' OR EXISTS (SELECT 1 FROM finance.recurring_payments r WHERE r.id IN (SELECT finance.fn_recurring_lineage(i.recurring_payment_id))
+                                         AND r.valid_to > GREATEST(r.valid_from, current_date)));
 
 -- ============================================================
 -- VIEW: Depot holdings with account name, book value and live market value

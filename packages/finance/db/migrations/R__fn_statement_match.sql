@@ -6,7 +6,8 @@
 --   counterparty_iban, creditor_id, mandate_ref, purpose, optional kind/isin/symbol/sub_kind/transfer_fee).
 --   Kandidaten:
 --     * offene Dauerauftrags-Vorkommen dieses Kontos als Quelle (Soll-Betrag fn_recurring_occurrence_amount) oder als
---       Transfer-Ziel (+|amount|, nur gleiche Waehrung), Faelligkeit in [p_cut-10, p_period_end+5];
+--       Transfer-Ziel (+|amount|, nur gleiche Waehrung), Faelligkeit in [p_cut-10, p_period_end+5]
+--       (Stufen C und E bis +10);
 --     * offene Zins-Vorkommen dieses Kontos (Soll fn_interest_amount_due); Stufe B mit Zeile 5 Tage vor bis 10 Tage nach
 --       value_date: Zinszeile der Bank (kind interest) mit jedem Betrag (die Bank ist die Wahrheit, gebucht wird ihr
 --       Betrag, expected bleibt das Soll), gedruckte Zeile (kind NULL) nur mit "zins" im Text und Betrag Soll +-5 %
@@ -32,16 +33,21 @@
 --         gebuchte Scheduler-Zinsbuchung: die zaehlte sonst doppelt) -> generische Zinseinnahme (kind interest_income,
 --         expected = Betrag; apply bucht category interest ohne interest_period_end). Schon gebuchter gleicher Betrag
 --         (Stufe 0) und Handbuchung gehen vor.
---     C = Einnahme ueber 150 % des Solls mit Schluessel (Gehalt plus Sonderzahlung in einer Ueberweisung): Einnahme-
---         Vorkommen ohne Transfer, Gegen-IBAN als Schluessel, Faelligkeit +-10 Tage und bis period_end, nur fuer die
---         nach Monatswert groesste Einnahme-Kette dieses Kontos mit dieser Gegen-IBAN (je Kette das am Zeilendatum aktive
---         Glied; gleich grosse: keine). Gebucht mit dem Ist-Betrag, keine Plan-Anpassung (fn_statement_prepare);
---         nachrangig nach A/B und Handbuchung, verdraengt keine Handbuchung.
---         Bekannte Grenzen: eine grosse Einzelzahlung desselben Absenders (Erstattung, Abfindung ohne Handbuchung) im
---         Fenster eines offenen Gehalts-Vorkommens wird als dieses Gehalt gebucht; ein im selben Betrag steckendes
---         Vorkommen einer kleineren Einnahme-Kette (Jahres-Sonderzahlung) bleibt fehlend.
+--     C = Einnahme ueber 150 % des Solls mit Schluessel: Einnahme-Vorkommen ohne Transfer, Gegen-IBAN als Schluessel,
+--         Faelligkeit +-10 Tage, nur fuer die nach Monatswert groesste Einnahme-Kette dieses Kontos mit dieser Gegen-IBAN
+--         (je Kette das am Zeilendatum aktive Glied; gleich grosse: keine). Gebucht mit dem Ist-Betrag, keine
+--         Plan-Anpassung (fn_statement_prepare); nachrangig nach A/B und Handbuchung, verdraengt keine Handbuchung.
+--         Bekannte Grenze: eine grosse Einzelzahlung desselben Absenders (Erstattung, Abfindung ohne Handbuchung) im
+--         Fenster eines offenen Gehalts-Vorkommens wird als dieses Gehalt gebucht (die Karte nennt sie, "Anpassen").
+--         Liegt der Termin nach period_end, gilt C nur neben einer offenen Sonderzahlung (fn_statement_combined).
+--     E = wie A fuer eine Einnahme mit Gegen-IBAN als Schluessel, deren Termin mehr als 5 Tage nach period_end liegt
+--         (Gehalt zum Monatsletzten kommt am 23., der Auszug endet am 23.). Nachrangig nach Handbuchung und C.
+--         E und C mit Termin nach period_end zaehlen ab dem echten Buchungstag (booking_date), nicht ab dem Schnitt.
+--     S = Sammelzahlung: nach der Zuordnung teilt fn_statement_combined eine Zeile auf mehrere erwartete Zahlungen
+--         desselben Absenders auf (Gehalt plus Sonderzahlung, Miete plus Stellplatz); eine Zeile hat dann mehrere Treffer.
+--   Korrekturen des Nutzers ("Anpassen") laufen danach: fn_statement_match_corrected.
 --   Zuordnung gierig in fester Ordnung (Stufe -> |Betragsabweichung| -> |Tage| -> Zeile -> Kandidat): jede Zeile und
---   jeder Kandidat hoechstens einmal (Muster YNAB/Actual: gleiche Betraege am selben Tag werden so stabil verteilt).
+--   jeder Kandidat hoechstens einmal, erst danach Stufe F (Name und Termin, fn_statement_named) und Stufe S (Muster YNAB/Actual: gleiche Betraege am selben Tag werden so stabil verteilt).
 --   Bank-Export-Datei: Zeilen mit kind (fn_bank_export_normalize) treffen nur passende Kandidaten: buy nur einen
 --   Sparplan bzw. gebuchten Kauf derselben Position (ISIN, Krypto per Symbol), cash/fee nie einen Sparplan oder Kauf,
 --   interest den Zins ohne Textsuche und Betrags-Toleranz (sonst Stufe I), sell/dividend/reward/tax/corporate/unknown nichts (die Prepare behandelt sie selbst).
@@ -62,7 +68,7 @@
 --   RUECKGABE: {matched:[{line_idx, stage, kind (recurring|interest|interest_income|booked|transfer), recurring_payment_id, due_date,
 --   interest_period_end, transaction_id, group_id ('g:'-Treffer), other_account_id (Stufe T), tx_date, line_date, amount,
 --   expected, name, side, learn_mandate, learn_iban, label (nur Stufe T: Anzeigename des Gegenkontos), interest_deviation
---   (nur kind interest: amount - expected, gebucht wird amount)}],
+--   (nur kind interest: amount - expected, gebucht wird amount), combined/combined_with/guessed (fn_statement_combined)}],
 --   unmatched:[line_idx], unmatched_out, unmatched_in}.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_match(p_account_id int, p_cut date, p_period_end date, p_lines jsonb)
@@ -74,25 +80,15 @@ DECLARE
     v_used_lines INT[]  := '{}';
     v_used_cands TEXT[] := '{}';
     v_matched    JSONB  := '[]'::jsonb;
-    v_unmatched  JSONB;
-    v_out        NUMERIC;
-    v_in         NUMERIC;
 BEGIN
     SELECT currency INTO v_ccy FROM finance.accounts WHERE id = p_account_id;
 
     WITH lines AS (
-        SELECT (o.ord)::int AS idx,
-               (o.l->>'date')::date AS d,
-               round((o.l->>'amount')::numeric, 2) AS amt,
-               finance.fn_normalize_account_number(o.l->>'counterparty_iban') AS iban,
-               CASE WHEN NULLIF(trim(o.l->>'creditor_id'), '') IS NOT NULL AND NULLIF(trim(o.l->>'mandate_ref'), '') IS NOT NULL
-                    THEN upper(regexp_replace(o.l->>'creditor_id', '\s', '', 'g')) || '|'
-                         || upper(regexp_replace(o.l->>'mandate_ref', '\s', '', 'g')) END AS mkey,
-               lower(COALESCE(o.l->>'counterparty', '') || ' ' || COALESCE(o.l->>'purpose', '')) AS txt,
-               NULLIF(o.l->>'kind', '') AS kind, upper(o.l->>'isin') AS isin, upper(o.l->>'symbol') AS symbol,
-               NULLIF(o.l->>'sub_kind', '') AS sub_kind, NULLIF(o.l->>'transfer_fee', '')::numeric AS tfee
-        FROM jsonb_array_elements(COALESCE(p_lines, '[]'::jsonb)) WITH ORDINALITY AS o(l, ord)
-        WHERE (o.l->>'date')::date > p_cut
+        SELECT o.idx, o.d, o.real_d, o.amt, o.iban, o.mkey, o.kind,
+               lower(COALESCE(o.line->>'counterparty', '') || ' ' || COALESCE(o.line->>'purpose', '')) AS txt,
+               upper(o.line->>'isin') AS isin, upper(o.line->>'symbol') AS symbol,
+               NULLIF(o.line->>'sub_kind', '') AS sub_kind, NULLIF(o.line->>'transfer_fee', '')::numeric AS tfee
+        FROM finance.fn_statement_lines(p_cut, p_lines) o
     ),
     occ AS (
         SELECT 'r:' || r.id || ':' || o.due_date AS ckey, r.id AS rp_id, o.due_date AS due, r.name,
@@ -105,7 +101,7 @@ BEGIN
                sp.id IS NOT NULL AS is_plan, upper(sp.isin) AS sp_isin, upper(sp.symbol) AS sp_symbol,
                r.schedule_unit IN ('month', 'year') AND r.schedule_days_of_month IS NULL AS long_cycle,
                r.monthly_equivalent AS mon
-        FROM finance.fn_recurring_due_open(p_cut - 10, p_period_end + 5) o
+        FROM finance.fn_recurring_due_open(p_cut - 10, p_period_end + 10) o
         JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
         LEFT JOIN finance.savings_plans sp ON sp.recurring_payment_id = finance.fn_recurring_lineage_head(r.id)
         WHERE r.account_id = p_account_id
@@ -182,7 +178,29 @@ BEGIN
                                        WHERE k.key_type = 'counterparty_iban' AND k.key_value = l.iban
                                          AND k.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(o.rp_id)))) AS iban) ky
         CROSS JOIN LATERAL (
+            SELECT abs(CASE WHEN o.due > p_period_end THEN l.real_d ELSE l.d END - o.due) <= 10
+                   AND o.expected > 0 AND o.target_account_id IS NULL AND ky.iban
+                   AND l.amt > o.expected * 1.5
+                   -- Gegen-IBAN gilt je Kette (Gehalt und Zuschuss teilen sie): nur die groesste Einnahme-Kette des
+                   -- Kontos nach Monatswert, sonst naehme der Zuschuss ein frueh gezahltes Gehalt bzw. die Jahres-
+                   -- Sonderzahlung das Gehalt des Monats. Der Schluessel bleibt nach einem Split am alten Glied,
+                   -- darum zaehlt das am Zeilendatum aktive Glied seiner Kette.
+                   AND NOT EXISTS (
+                       SELECT 1 FROM finance.recurring_payment_keys k2
+                       CROSS JOIN LATERAL finance.fn_recurring_lineage(k2.recurring_payment_id) AS lid(id)
+                       JOIN finance.recurring_payments r2 ON r2.id = lid.id
+                       WHERE k2.key_type = 'counterparty_iban' AND k2.key_value = l.iban
+                         AND r2.account_id = p_account_id AND r2.target_account_id IS NULL AND r2.amount > 0
+                         AND r2.id NOT IN (SELECT finance.fn_recurring_lineage(o.rp_id))
+                         AND r2.monthly_equivalent >= o.mon
+                         -- Praedikat von active_recurring_payments, aber am Zeilendatum statt heute (Auszug liegt zurueck)
+                         AND r2.status = 'active' AND r2.valid_from <= l.d AND (r2.valid_to IS NULL OR r2.valid_to > l.d))
+                   AS hit) cx
+        CROSS JOIN LATERAL (
             SELECT CASE
+                WHEN o.due > p_period_end + 5
+                THEN CASE WHEN o.expected > 0 AND o.target_account_id IS NULL AND ky.iban AND abs(l.real_d - o.due) <= 10
+                               AND l.amt BETWEEN o.expected * 0.5 AND o.expected * 1.5 THEN 'E' WHEN cx.hit THEN 'C' END
                 WHEN abs(l.d - o.due) <= 10
                      AND abs(l.amt) BETWEEN abs(o.expected) * 0.5 AND abs(o.expected) * 1.5
                      AND ( ky.mand OR ky.iban
@@ -195,24 +213,7 @@ BEGIN
                 THEN 'B'
                 WHEN (l.d - o.due) BETWEEN 11 AND 14 AND o.long_cycle AND abs(l.amt - o.expected) <= 0.005 AND nm.hit
                 THEN 'B'
-                WHEN abs(l.d - o.due) <= 10 AND o.due <= p_period_end
-                     AND o.expected > 0 AND o.target_account_id IS NULL AND ky.iban
-                     AND l.amt > o.expected * 1.5
-                     -- Gegen-IBAN gilt je Kette (Gehalt und Zuschuss teilen sie): nur die groesste Einnahme-Kette des
-                     -- Kontos nach Monatswert, sonst naehme der Zuschuss ein frueh gezahltes Gehalt bzw. die Jahres-
-                     -- Sonderzahlung das Gehalt des Monats. Der Schluessel bleibt nach einem Split am alten Glied,
-                     -- darum zaehlt das am Zeilendatum aktive Glied seiner Kette.
-                     AND NOT EXISTS (
-                         SELECT 1 FROM finance.recurring_payment_keys k2
-                         CROSS JOIN LATERAL finance.fn_recurring_lineage(k2.recurring_payment_id) AS lid(id)
-                         JOIN finance.recurring_payments r2 ON r2.id = lid.id
-                         WHERE k2.key_type = 'counterparty_iban' AND k2.key_value = l.iban
-                           AND r2.account_id = p_account_id AND r2.target_account_id IS NULL AND r2.amount > 0
-                           AND r2.id NOT IN (SELECT finance.fn_recurring_lineage(o.rp_id))
-                           AND r2.monthly_equivalent >= o.mon
-                           -- Praedikat von active_recurring_payments, aber am Zeilendatum statt heute (Auszug liegt zurueck)
-                           AND r2.status = 'active' AND r2.valid_from <= l.d AND (r2.valid_to IS NULL OR r2.valid_to > l.d))
-                THEN 'C'
+                WHEN cx.hit THEN 'C'
             END AS stage
         ) x
         WHERE x.stage IS NOT NULL AND sign(l.amt) = sign(o.expected)
@@ -321,15 +322,39 @@ BEGIN
         v_used_cands := v_used_cands || (v_pair->>'ckey');
         v_matched := v_matched || (v_pair - 'ckey');
     END LOOP;
+    v_matched := finance.fn_statement_named(p_account_id, p_cut, p_period_end, p_lines, v_matched);
+    v_matched := finance.fn_statement_combined(p_account_id, p_cut, p_period_end, p_lines, v_matched);
+    RETURN finance.fn_statement_match_result(p_cut, p_lines, v_matched);
+END;
+$$;
 
-    SELECT COALESCE(jsonb_agg((o.ord)::int ORDER BY o.ord), '[]'::jsonb),
-           COALESCE(sum(round((o.l->>'amount')::numeric, 2)) FILTER (WHERE (o.l->>'amount')::numeric < 0), 0),
-           COALESCE(sum(round((o.l->>'amount')::numeric, 2)) FILTER (WHERE (o.l->>'amount')::numeric > 0), 0)
-    INTO v_unmatched, v_out, v_in
+-- fn_statement_lines (READ, STABLE): Zeilen des Auszugs nach p_cut fuer die Zuordnung (alle fn_statement_match*-Schritte lesen hier).
+--   RUECKGABE je Zeile: idx (Platz in p_lines ab 1), d, real_d (Buchungsdatum der Bank, sonst d), amt, iban (normalisiert),
+--   mkey (Glaeubiger-ID|Mandat), kind (NULL = Geldbewegung), line (die ganze Zeile).
+CREATE OR REPLACE FUNCTION finance.fn_statement_lines(p_cut date, p_lines jsonb)
+RETURNS TABLE (idx int, d date, real_d date, amt numeric, iban text, mkey text, kind text, line jsonb) LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN QUERY
+    SELECT (o.ord)::int, (o.l->>'date')::date, COALESCE((o.l->>'booking_date')::date, (o.l->>'date')::date),
+           round((o.l->>'amount')::numeric, 2), finance.fn_normalize_account_number(o.l->>'counterparty_iban')::text,
+           CASE WHEN NULLIF(trim(o.l->>'creditor_id'), '') IS NOT NULL AND NULLIF(trim(o.l->>'mandate_ref'), '') IS NOT NULL
+                THEN upper(regexp_replace(o.l->>'creditor_id', '\s', '', 'g')) || '|'
+                     || upper(regexp_replace(o.l->>'mandate_ref', '\s', '', 'g')) END,
+           NULLIF(o.l->>'kind', ''), o.l
     FROM jsonb_array_elements(COALESCE(p_lines, '[]'::jsonb)) WITH ORDINALITY AS o(l, ord)
-    WHERE (o.l->>'date')::date > p_cut AND NOT ((o.ord)::int = ANY(v_used_lines));
+    WHERE (o.l->>'date')::date > p_cut;
+END;
+$$;
 
-    RETURN jsonb_build_object('matched', v_matched, 'unmatched', v_unmatched,
-                              'unmatched_out', v_out, 'unmatched_in', v_in);
+-- fn_statement_match_result (READ, STABLE): Rueckgabe von fn_statement_match und fn_statement_match_corrected aus den Treffern: matched,
+--   dazu die Zeilen nach p_cut ohne Treffer (unmatched[]) und ihre Summen je Richtung (unmatched_out, unmatched_in).
+CREATE OR REPLACE FUNCTION finance.fn_statement_match_result(p_cut date, p_lines jsonb, p_matched jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN (SELECT jsonb_build_object('matched', p_matched, 'unmatched', COALESCE(jsonb_agg(o.idx ORDER BY o.idx), '[]'::jsonb),
+                       'unmatched_out', COALESCE(sum(o.amt) FILTER (WHERE o.amt < 0), 0),
+                       'unmatched_in', COALESCE(sum(o.amt) FILTER (WHERE o.amt > 0), 0))
+            FROM finance.fn_statement_lines(p_cut, p_lines) o
+            WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m WHERE (m->>'line_idx')::int = o.idx));
 END;
 $$;

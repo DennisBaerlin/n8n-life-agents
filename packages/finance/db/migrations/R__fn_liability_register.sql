@@ -15,7 +15,7 @@
 --   Liest finance.loan_overview (current_remaining_debt_eur = fn_to_eur der Restschuld -> Multi-Waehrung).
 --
 --   Rueckgabe: jsonb-Array je offenem Kredit, sortiert nach name: { id, name, lender, borrower_person_id,
---   original_amount, current_remaining_debt_eur, currency, status }. current_remaining_debt_eur ist der Betrag der
+--   original_amount, current_remaining_debt_eur, currency, status, status_key (Katalog-Key) }. current_remaining_debt_eur ist der Betrag der
 --   Schuld (positiv; loan_overview bleibt vorzeichenbehaftet, negativer Saldo). NULL = Restschuld in Fremdwaehrung
 --   ohne Kurs (estate laesst die Zahl weg).
 -- ============================================================
@@ -30,7 +30,8 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
         'current_remaining_debt_eur', CASE WHEN current_remaining_debt_eur IS NOT NULL
                                            THEN GREATEST(-current_remaining_debt_eur, 0) END,
         'currency',                   currency,
-        'status',                     status::text
+        'status',                     status::text,
+        'status_key',                 'finance.enum.status' || '.' || status::text
     ) ORDER BY name), '[]'::jsonb)
     FROM finance.loan_overview
     WHERE finance.fn_loan_is_outstanding(status);

@@ -1,5 +1,5 @@
 -- ============================================================
--- test_fn_resolve_provider_contract -- Resolver Anbieter (exakt) + optional Kategorie: 0 / 1 / >1 Treffer
+-- test_fn_resolve_provider_contract -- Resolver Anbieter (erst exakt, dann ohne Gross-/Kleinschreibung) + optional Kategorie: 0 / 1 / >1 Treffer
 --   Gesetz: id nur bei genau einem Treffer (sonst NULL), hit_count immer, candidates nach id sortiert ([] bei 0).
 -- ============================================================
 BEGIN;

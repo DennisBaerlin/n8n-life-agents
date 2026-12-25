@@ -443,11 +443,81 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "76d4d48b-a300-53bd-8189-d499d6b584bd",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        840,
+        0
+      ],
+      "id": "3e246fa2-1f51-533a-b4fa-38a847339b83",
+      "name": "Sent?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT count(core.fn_notify_resolve(x->>'source', x->>'key')) AS n FROM jsonb_array_elements(($1::jsonb)->'latched') x;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ latched: JSON.parse($('Evaluate advisors').first().json.latched || '[]') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1060,
+        140
+      ],
+      "id": "ead32176-780b-5ff4-89b0-fbb8f1c9ba40",
+      "name": "Release latches",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
       }
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Generische Core-Advisor-Engine (Latch entscheidet DB, LLM nur Phrasing)**\n\nQuartalsweiser Voll-Review (schedule.plan_review aus core.config, EMPFOHLEN quartalsweise). Iteriert core.advisors und schickt je Advisor den UNBEDINGTEN Voll-Digest (kein Latch — periodischer Voll-Report; Build message setzt report=true, sobald die digest.lines mindestens eine Zeile ergeben; ein älteres Paket ohne lines liefert noch digest.text). Löst den retired paket-eigenen Plan-Review-Cron ab (seit WS2 generisch). F9-Gate (Cron on?): core.fn_package_active(core) AND core.fn_config_get(core,cron_enable,plan_review)=true (fail-closed; default false = opt-in). Liest über core.fn_advisor_review_read (setzt nie Merker) und rendert die digest.lines-Struktur in Owner-Sprache (geteilter Renderer, Zahlen per Intl). Phrase formuliert in dieser Sprache um (model.advisor_review, jede Zahl wörtlich), onError continue -> deterministischer Fallback. Der Rückblick kommt immer ohne Ton und ohne Tagesbudget. WS-3 Phase A: der Send trägt einen Abschalten-Inline-Button (callback_data cron_off:plan_review) -> der Owner schaltet diesen Wächter-Cron per Tipp ab (Orchestrator-Callback -> core.fn_set_cron_enable, core.config cron_enable); Re-Aktivieren per /reminders (Roter Faden Paket B). Tagesbudget: Die Evaluate-fn belegt den Slot des Owners, bevor sie Merker setzt; ohne Platz bleibt der Lauf still (deferred) und meldet an einem späteren Tag.",
+        "errorMessage": "The advisor message could not be sent. Its hints are released and come again on the next run."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1280,
+        140
+      ],
+      "id": "1bfcb298-4668-5213-af34-ec679145b72b",
+      "name": "Send failed"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Generische Core-Advisor-Engine (Latch entscheidet DB, LLM nur Phrasing)**\n\nQuartalsweiser Voll-Review (schedule.plan_review aus core.config, EMPFOHLEN quartalsweise). Iteriert core.advisors und schickt je Advisor den UNBEDINGTEN Voll-Digest (kein Latch — periodischer Voll-Report; Build message setzt report=true, sobald die digest.lines mindestens eine Zeile ergeben; ein älteres Paket ohne lines liefert noch digest.text). Löst den retired paket-eigenen Plan-Review-Cron ab (seit WS2 generisch). F9-Gate (Cron on?): core.fn_package_active(core) AND core.fn_config_get(core,cron_enable,plan_review)=true (fail-closed; default false = opt-in). Liest über core.fn_advisor_review_read (setzt nie Merker) und rendert die digest.lines-Struktur in Owner-Sprache (geteilter Renderer, Zahlen per Intl). Phrase formuliert in dieser Sprache um (model.advisor_review, jede Zahl wörtlich), onError continue -> deterministischer Fallback. Der Rückblick kommt immer ohne Ton und ohne Tagesbudget. WS-3 Phase A: der Send trägt einen Abschalten-Inline-Button (callback_data cron_off:plan_review) -> der Owner schaltet diesen Wächter-Cron per Tipp ab (Orchestrator-Callback -> core.fn_set_cron_enable, core.config cron_enable); Re-Aktivieren per /reminders (Roter Faden Paket B). Scheitert das Senden, gibt Release latches die Merker dieses Laufs frei, der Hinweis kommt beim nächsten Lauf; der Lauf endet als Fehler. Tagesbudget: Die Evaluate-fn belegt den Slot des Owners, bevor sie Merker setzt; ohne Platz bleibt der Lauf still (deferred) und meldet an einem späteren Tag.",
         "height": 340,
         "width": 760,
         "color": 4
@@ -667,6 +737,40 @@
             "index": 0,
             "node": "Phrase message",
             "type": "ai_languageModel"
+          }
+        ]
+      ]
+    },
+    "Send review": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Sent?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Sent?": {
+      "main": [
+        [],
+        [
+          {
+            "index": 0,
+            "node": "Release latches",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Release latches": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send failed",
+            "type": "main"
           }
         ]
       ]

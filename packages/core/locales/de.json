@@ -698,6 +698,7 @@
   "core.note.monitor_proposal": "Das ist ein Vorschlag, gespeichert ist noch nichts. Passt etwas nicht, tippe auf „Anpassen“.",
   "core.note.unchanged_fields": "Alles andere bleibt, wie es ist.",
   "core.note.monitor_delete_final": "⚠️ Wird endgültig gelöscht. Lieber pausieren? Tippe auf „Behalten“, danach schreib mir „pausieren“.",
+  "core.note.reminder_daily_max": "Kommt höchstens einmal täglich.",
   "core.tpl.plan_version_replaces": "v{draft} (ersetzt v{active})",
   "core.tpl.plan_version_first": "v{draft} (erste Version)",
   "core.tpl.plan_changes_first": "Erster Plan",

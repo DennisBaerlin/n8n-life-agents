@@ -46,6 +46,20 @@ BEGIN
     WHERE template_key = 'minor_children_custody';
   IF v_st <> 'open' THEN RAISE EXCEPTION 'FAIL [minor_children -> open, got %]', v_st; END IF;
 
+  --      das einzige Kind ist selbst betroffen -> n.a. (Tod und Vorsorgefall), mit Geschwister -> open
+  SELECT status INTO v_st FROM estate.fn_case_template_rows('death','kid','{}'::jsonb,'2024-05-10','2024-05-10','bayern')
+    WHERE template_key = 'minor_children_custody';
+  IF v_st <> 'not_applicable' THEN RAISE EXCEPTION 'FAIL [einziges Kind betroffen -> custody n.a., got %]', v_st; END IF;
+  SELECT status INTO v_st FROM estate.fn_case_template_rows('incapacity','kid','{}'::jsonb,'2024-05-10','2024-05-10','bayern')
+    WHERE template_key = 'minor_children_incap';
+  IF v_st <> 'not_applicable' THEN RAISE EXCEPTION 'FAIL [einziges Kind betroffen -> incap n.a., got %]', v_st; END IF;
+  UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', metadata->'facts'->'persons'
+      || jsonb_build_array(jsonb_build_object('person_id','sib','first_name','Nora','last_name','M','role','child','birth_date','2014-04-04')))
+   WHERE name = 'family';
+  SELECT status INTO v_st FROM estate.fn_case_template_rows('death','kid','{}'::jsonb,'2024-05-10','2024-05-10','bayern')
+    WHERE template_key = 'minor_children_custody';
+  IF v_st <> 'open' THEN RAISE EXCEPTION 'FAIL [Geschwister vorhanden -> custody open, got %]', v_st; END IF;
+
   -- ---- adult_subject: Subjekt=Partner -> final_tax_return open; Subjekt=Kind -> n.a. ----
   SELECT status INTO v_st FROM estate.fn_case_template_rows('death','hans','{}'::jsonb,'2024-05-10','2024-05-10','bayern')
     WHERE template_key = 'final_tax_return';

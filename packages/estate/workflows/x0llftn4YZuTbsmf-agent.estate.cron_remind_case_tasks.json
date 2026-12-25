@@ -89,7 +89,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=WITH due AS (\n  SELECT ct.id, ct.title, ct.due_date, ct.hardness, hp.full_name AS subject,\n         -- Titel-Bausteine aus der einen Adresse (estate.fn_case_task_title_parts; der est:-Knopf nennt denselben Titel)\n         tp->>'title_key' AS title_key, tp->>'title_suffix' AS title_suffix\n  -- Auswahl \"faellig\" aus der einen Adresse (estate.fn_case_tasks_due; dieselbe Auswahl pruefen die DB-Tests)\n  FROM estate.fn_case_tasks_due() ct\n  LEFT JOIN LATERAL (SELECT full_name FROM core.fn_household_persons() WHERE person_id = ct.subject_person_id) hp ON true\n  LEFT JOIN LATERAL estate.fn_case_task_title_parts(ct.id) tp ON true\n),\nlatched AS MATERIALIZED (\n  SELECT d.*, core.fn_should_notify('estate', 'case_task:' || d.id, INTERVAL '3 days') AS notify FROM due d\n),\nagg AS (\n  SELECT COALESCE(jsonb_agg(jsonb_build_object(\n           'id', l.id, 'title', l.title, 'title_key', l.title_key, 'title_suffix', l.title_suffix, 'subject', l.subject,\n           'due_date', l.due_date, 'overdue', l.due_date < CURRENT_DATE, 'hardness', l.hardness)\n           ORDER BY (l.hardness = 'critical') DESC, l.due_date) FILTER (WHERE l.notify), '[]'::jsonb) AS tasks\n  FROM latched l\n)\n-- doc: die title_key-Strings der Aufgaben laedt fn_ui_texts_for als Keys mit\nSELECT a.tasks, core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb(ARRAY['estate.dialog.case_tasks_title','estate.dialog.case_task_overdue','estate.dialog.case_task_due','estate.dialog.case_tasks_more','estate.dialog.btn_done','estate.dialog.btn_not_applicable','estate.dialog.subject_fallback','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]), 'doc', a.tasks)) AS ui\nFROM agg a;",
+        "query": "WITH c AS MATERIALIZED (SELECT estate.fn_case_tasks_claim(INTERVAL '30 minutes') AS r) SELECT c.r::text AS r FROM c;",
         "options": {}
       },
       "type": "n8n-nodes-base.postgres",
@@ -98,8 +98,8 @@
         -440,
         0
       ],
-      "id": "5184198c-424b-506b-9113-919a6a19f859",
-      "name": "Collect due tasks",
+      "id": "dc933edb-46b8-5992-b186-3e3eba965029",
+      "name": "Claim due tasks",
       "credentials": {
         "postgres": {
           "id": "__CRED_POSTGRES_ESTATE_RW__",
@@ -109,7 +109,7 @@
     },
     {
       "parameters": {
-        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}const U = uiRender($json.ui || {});\nconst tasks = ($json.tasks) || [];\nif (!tasks.length) { return [{ json: { count: 0, top_id: '', message: '' } }]; }\nconst mark = { critical: '‼️', recommended: '•', optional: '·' };\nconst titleOf = t => (t.title_key && U.has(t.title_key)) ? U.t(t.title_key) + (t.title_suffix ? ' — ' + t.title_suffix : '') : t.title;\nconst lines = tasks.map(t => (mark[t.hardness] || '•') + ' ' + titleOf(t) + ' ('+ (t.subject || U.t('estate.dialog.subject_fallback')) + ') — '\n  + U.fill(U.t(t.overdue ? 'estate.dialog.case_task_overdue' : 'estate.dialog.case_task_due'), { date: { kind: 'date', value: t.due_date } }));\nconst header = U.fill(U.t('estate.dialog.case_tasks_title'), { count: tasks.length });\nconst foot = tasks.length > 1 ? '\\n\\n' + U.t('estate.dialog.case_tasks_more') : '';\nreturn [{ json: { count: tasks.length, top_id: String(tasks[0].id), message: header + '\\n' + lines.join('\\n') + foot,\n  btn_done: U.t('estate.dialog.btn_done'), btn_skip: U.t('estate.dialog.btn_not_applicable') } }];"
+        "jsCode": "let list = [];\ntry { list = JSON.parse($input.first().json.r || '[]'); } catch (e) { list = []; }\nreturn (Array.isArray(list) ? list : []).map(m => ({ json: m }));"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -117,58 +117,51 @@
         -220,
         0
       ],
-      "id": "c701846b-70e7-58b0-8cf4-c01adb83c163",
-      "name": "Build reminder"
+      "id": "192c6f57-af1b-559f-ac0e-baa00367c94d",
+      "name": "Split recipients"
     },
     {
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "typeValidation": "strict",
-            "version": 2
-          },
-          "conditions": [
-            {
-              "id": "49eef59c-ed08-5509-86b5-c6640bb1eefe",
-              "leftValue": "={{ $json.count }}",
-              "rightValue": 1,
-              "operator": {
-                "type": "number",
-                "operation": "gte"
-              }
-            }
-          ],
-          "combinator": "and"
-        },
-        "options": {}
+        "operation": "executeQuery",
+        "query": "=SELECT core.fn_ui_texts_for(jsonb_build_object('chat_id', ($1::jsonb)->'msg'->>'chat_id', 'keys', to_jsonb(ARRAY['estate.dialog.case_tasks_title','estate.dialog.case_task_overdue','estate.dialog.case_task_due','estate.dialog.case_tasks_more','estate.dialog.btn_done','estate.dialog.btn_not_applicable','estate.dialog.subject_fallback','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]), 'doc', ($1::jsonb)->'msg'->'tasks')) AS ui, ($1::jsonb)->'msg' AS msg;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ msg: $json }) }}"
+        }
       },
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.2,
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
       "position": [
         0,
         0
       ],
-      "id": "0814f112-8517-5893-b651-3a92b85c289b",
-      "name": "Anything due?"
+      "id": "9ff0e9f3-1f03-5b0f-ba60-2f61fbaa8518",
+      "name": "Load texts",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_ESTATE_RW__",
+          "name": "Postgres estate_rw (read-write)"
+        }
+      }
     },
     {
-      "parameters": {},
-      "type": "n8n-nodes-base.noOp",
-      "typeVersion": 1,
+      "parameters": {
+        "jsCode": "function uiRender(B, LANGS) {\n  B = B || {};\n  LANGS = LANGS || {};\n  const T = B.t || {};\n  const loc = B.locale || 'en-GB';\n  // fn_ui_texts liefert fuer einen fehlenden Key den Key selbst -> das zaehlt hier als \"nicht vorhanden\".\n  const has = (k) => Object.prototype.hasOwnProperty.call(T, k) && T[k] !== k;\n  const t = (k) => (has(k) ? T[k] : String(k));\n  const empty = has('core.fmt.empty') ? T['core.fmt.empty'] : '—';\n  const isEmpty = (v) => v === null || v === undefined || v === '';\n  // Platzhalter in EINEM Durchlauf: einfache Werte unveraendert (auch '' fuer optionale Zusaetze wie die Einheit),\n  // nur typisierte Werte ({kind: money|date|enum|...}) laufen durch val(); null/undefined -> ''. Ein FEHLENDER\n  // Parameter zaehlt wie undefined: n8n verwirft undefined-Felder beim Speichern des Summary-Objekts, sonst stuende\n  // Rohtext wie \"{isin}\" auf der Karte (Owner 2026-10-22). Vertippte Parameter-Namen faengt der Build\n  // (Assert-HitlTplParams in New-HitlLine/New-HitlNote/New-HitlSummary).\n  function fill(txt, params) {\n    return String(txt).replace(/\\{(\\w+)\\}/g, (m, n) => {\n      if (!params || !Object.prototype.hasOwnProperty.call(params, n)) return '';\n      const p = params[n];\n      if (p === null || p === undefined) return '';\n      return (typeof p === 'object') ? val(p) : String(p);\n    });\n  }\n  // sign = true (core.fn_ui_money p_sign): '+' vor positive Betraege (Gewinn seit Kauf); negative tragen ihr Minus ohnehin.\n  // digits = 0 (core.fn_ui_money p_whole): ganze Einheiten fuer Schaetzwerte; der Wert selbst bleibt genau (gerundet nur hier).\n  function money(v, c, sign, digits) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const plus = (sign === true && n > 0) ? '+' : '';\n    // Ohne gueltigen Waehrungscode KEIN stilles EUR (ein USD-Betrag sahe sonst wie Euro aus): Zahl + Rohcode.\n    const whole = (digits === 0);\n    if (!(typeof c === 'string' && /^[A-Za-z]{3}$/.test(c))) return plus + num(v, whole ? 0 : 2) + (isEmpty(c) ? '' : ' ' + String(c));\n    const cur = c.toUpperCase();\n    try { return plus + (whole ? Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol',minimumFractionDigits:0,maximumFractionDigits:0}) : Number(n).toLocaleString(loc,{style:'currency',currency:(/^[A-Za-z]{3}$/.test(cur)?cur:'EUR'),currencyDisplay:'narrowSymbol'})); } catch (e) { return plus + String(v) + ' ' + cur; }\n  }\n  // B.date_short = {from, to} (nur die Mini-App, core.fn_app_screen): ein ISO-Datum im Fenster [from, to) ohne Jahr\n  // (String-Vergleich, die App rechnet kein Datum); Chat/HITL/Cron setzen es nie -> dort immer mit Jahr.\n  const DS = (B.date_short && typeof B.date_short.from === 'string' && typeof B.date_short.to === 'string') ? B.date_short : null;\n  function date(v) {\n    if (isEmpty(v)) return empty;\n    const m = DS ? /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(v)) : null;\n    if (m && String(v) >= DS.from && String(v) < DS.to) {\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }); }\n      catch (e) { /* weiter mit Jahr */ }\n    }\n    try { return ((m) => m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString(loc, {timeZone:'UTC', year:'numeric', month:'2-digit', day:'2-digit'}) : String(v))(/^(\\d{4})-(\\d{2})-(\\d{2})/.exec(String(v))); } catch (e) { return String(v); }\n  }\n  // {kind:'month', value:'YYYY-MM'} (core.fn_ui_month): 2-stelliger Monat + Jahr im Locale (de „04.2027“), immer mit Jahr.\n  // Aus dem vollen Datum des Locales ohne den Tag gebaut: Intl liefert fuer {month, year} allein in de „04/2027“\n  // (Abnahme 2026-10-31); so folgt der Trenner dem gewohnten Datum (de „04.2027“, en-GB „04/2027“, ko „2027. 04.“).\n  // style 'long' (core.fn_ui_month(d, true)): Monatsname, das Jahr nur ausserhalb des Kurz-Fensters wie bei date()\n  // („Gehen ab im November“ / „… im November 2027“).\n  function month(v, style) {\n    if (isEmpty(v)) return empty;\n    const m = /^(\\d{4})-(\\d{2})$/.exec(String(v));\n    if (!m) return String(v);\n    if (style === 'long') {\n      const short = DS && String(v) >= DS.from.slice(0, 7) && String(v) < DS.to.slice(0, 7);\n      try { return new Date(Date.UTC(+m[1], +m[2] - 1, 1)).toLocaleDateString(loc, short ? { timeZone: 'UTC', month: 'long' } : { timeZone: 'UTC', month: 'long', year: 'numeric' }); }\n      catch (e) { return String(v); }\n    }\n    try {\n      const parts = new Intl.DateTimeFormat(loc, { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' })\n        .formatToParts(new Date(Date.UTC(+m[1], +m[2] - 1, 1)));\n      const d = parts.findIndex((p) => p.type === 'day');\n      if (d < 0) return String(v);\n      if (d === 0) parts.splice(0, 2); else parts.splice(d - 1, 2);\n      return parts.map((p) => p.value).join('');\n    } catch (e) { return String(v); }\n  }\n  // Nachkommastellen, die der Wert selbst traegt (ohne Null-Schwanz der DB, z. B. numeric(18,8) \"10.00000000\" -> 0).\n  function decimals(v) {\n    const s = String(v).trim();\n    const e = s.match(/^-?\\d+(?:\\.(\\d+))?e-(\\d+)$/i);\n    if (e) return Math.min(20, (e[1] || '').length + Number(e[2]));\n    const m = s.match(/\\.(\\d+)$/);\n    return m ? Math.min(20, m[1].replace(/0+$/, '').length) : 0;\n  }\n  // digits < 0 = so viele Stellen wie der Wert hat (Stueckzahlen: Krypto bis 8 Stellen, nie gerundet).\n  function num(v, digits, sign) {\n    if (isEmpty(v)) return empty;\n    const n = Number(v);\n    if (!isFinite(n)) return String(v);\n    const d = (Number(digits) < 0) ? decimals(v) : Math.max(0, Math.min(6, Number(digits) || 0));\n    try { return n.toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d, signDisplay: sign ? 'exceptZero' : 'auto' }); }\n    catch (e) { return String(v); }\n  }\n  function val(x) {\n    if (isEmpty(x)) return empty;\n    if (typeof x !== 'object') return String(x);\n    if (Array.isArray(x)) return x.length ? x.map(val).join(', ') : empty;\n    const v = x.value;\n    switch (x.kind) {\n      case 'money': return money(v, x.currency, x.sign, x.digits);\n      case 'date': return date(v);\n      case 'month': return month(v, x.style);\n      case 'number': return num(v, x.digits, x.sign);\n      case 'enum': {\n        if (isEmpty(v)) return empty;\n        const k = String(x.enum) + '.' + String(v).toLowerCase().replace(/[^a-z0-9_]+/g, '_');\n        return has(k) ? T[k] : String(v);\n      }\n      case 'bool': return (v === true || v === 'true') ? t('core.fmt.yes') : ((v === false || v === 'false') ? t('core.fmt.no') : empty);\n      case 'language': return isEmpty(v) ? empty : (LANGS[v] || String(v));\n      case 'key': return isEmpty(v) ? empty : (has(v) ? T[v] : (x.fallback || String(v)));\n      case 'tpl': return isEmpty(v) ? empty : fill(t(v), x.params);\n      case 'removed': return t('core.fmt.removed');\n      case 'list': return (Array.isArray(v) && v.length) ? v.map(val).join(', ') : empty;\n      case 'account': return isEmpty(x.name) ? empty : (isEmpty(x.symbol) ? String(x.name) : String(x.symbol) + ' ' + String(x.name));\n      default: return isEmpty(v) ? empty : (Array.isArray(v) ? v.join(', ') : String(v));\n    }\n  }\n  function msg(parts) {\n    return (Array.isArray(parts) ? parts : [parts]).filter((p) => !isEmpty(p)).map(val).join(' ');\n  }\n  function lines(ls) {\n    return (Array.isArray(ls) ? ls : []).map((l) => (l === null || l === undefined) ? ''\n      : (Array.isArray(l) ? msg(l) : val(l))).join('\\n');\n  }\n  return { T, loc, has, t, empty, isEmpty, fill, money, date, num, val, msg, lines };\n}return $input.all().map(({ json: row }, i) => {\nconst U = uiRender(row.ui || {});\nconst m = row.msg || {};\nconst tasks = m.tasks || [];\nconst mark = { critical: '‼️', recommended: '•', optional: '·' };\nconst titleOf = t => (t.title_key && U.has(t.title_key)) ? U.t(t.title_key) + (t.title_suffix ? ' — ' + t.title_suffix : '') : t.title;\nconst lines = tasks.map(t => (mark[t.hardness] || '•') + ' ' + titleOf(t) + ' ('+ (t.subject || U.t('estate.dialog.subject_fallback')) + ') — '\n  + U.fill(U.t(t.overdue ? 'estate.dialog.case_task_overdue' : 'estate.dialog.case_task_due'), { date: { kind: 'date', value: t.due_date } }));\nconst header = U.fill(U.t('estate.dialog.case_tasks_title'), { count: tasks.length });\nconst foot = tasks.length > 1 ? '\\n\\n' + U.t('estate.dialog.case_tasks_more') : '';\nreturn { json: { chat_id: String(m.chat_id || ''), ids: m.ids || [], top_id: String(tasks[0].id), message: header + '\\n' + lines.join('\\n') + foot,\n  btn_done: U.t('estate.dialog.btn_done'), btn_skip: U.t('estate.dialog.btn_not_applicable') }, pairedItem: { item: i } };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
-        180,
-        200
+        220,
+        0
       ],
-      "id": "bd611150-a159-555f-903d-b64862d12e9e",
-      "name": "Nothing due"
+      "id": "c701846b-70e7-58b0-8cf4-c01adb83c163",
+      "name": "Build reminder"
     },
     {
       "parameters": {
         "additionalFields": {
           "appendAttribution": false
         },
-        "chatId": "__OWNER_CHAT_ID__",
+        "chatId": "={{ $json.chat_id || '__OWNER_CHAT_ID__' }}",
         "text": "={{ ($json.message).replace(/[_*`[]/g, '\\\\$&') }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
@@ -203,7 +196,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        220,
+        440,
         0
       ],
       "id": "68f39495-c9dd-5f68-b713-edb7b41c4e8f",
@@ -216,11 +209,105 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "09622df4-3f7f-5b32-8fba-051c4d1dd864",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "314e8b64-cceb-5cf3-a0c2-c6791498a2da",
+      "name": "Sent?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT count(core.fn_notify_commit('estate', 'case_task:' || x, INTERVAL '2 days 12 hours')) AS n FROM jsonb_array_elements_text(($1::jsonb)->'ids') x;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ ids: $('Build reminder').item.json.ids }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        -120
+      ],
+      "id": "49f80da0-abca-5688-93da-abef74ba5555",
+      "name": "Commit latch",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
       }
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**agent.estate.cron_remind_case_tasks — täglicher Fristen-Reminder (always-on)**\n\nSchedule (schedule.remind_case_tasks, Default 10:00) -> Cron enabled? (fn_package_active(estate) AND cron_enable.remind_case_tasks; Default true always-on, KEIN Chat-Toggle) -> Collect due tasks (Auswahl aus estate.fn_case_tasks_due: offene fällige/überfällige Tasks offener Fälle, 3-Tage-Vorlauf; je Task Latch core.fn_should_notify Cooldown 3 Tage -> kein tägliches Spam, überfällige werden periodisch neu erinnert) -> Build reminder (EINE aggregierte Karte, dringlichste zuerst; Vorlagen-Aufgaben mit Katalog-Titel estate.task.<key>.title, manuelle und fan_out-Aufgaben ohne Sonderfall-Zeile mit gespeichertem Titel; Texte + Knöpfe in Owner-Sprache aus derselben Collect-Anweisung wie der Latch, core.fn_ui_texts_for; Datum per Intl) -> Anything due? -> Send (est:-Buttons für die OBERSTE Aufgabe: est:done/est:skip -> core.callback_handlers est -> estate.fn_handle_case_task_callback, owner-first). No-op ohne offenen Fall/ohne fällige Tasks. KEINE monitor_triggers-Zeilen (Cron-vs-Trigger-Gesetz). Cred estate_rw.",
+        "operation": "executeQuery",
+        "query": "=SELECT count(core.fn_notify_resolve('estate', 'case_task:' || x)) AS n FROM jsonb_array_elements_text(($1::jsonb)->'ids') x;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ ids: $('Build reminder').item.json.ids }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        880,
+        120
+      ],
+      "id": "a7452f08-586a-5991-9eb6-ed365923f23f",
+      "name": "Reset latch",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "errorMessage": "The case deadline reminder could not be sent. Its tasks are released and come again on the next run."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        120
+      ],
+      "id": "b31e6234-62f7-5c77-bef0-3d2dca39451e",
+      "name": "Send failed"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**agent.estate.cron_remind_case_tasks — täglicher Fristen-Reminder (always-on)**\n\nSchedule (schedule.remind_case_tasks, Default 10:00) -> Cron enabled? (fn_package_active(estate) AND cron_enable.remind_case_tasks; Default true always-on, KEIN Chat-Toggle) -> Claim due tasks (estate.fn_case_tasks_claim: offene fällige/überfällige Tasks offener Fälle, 3-Tage-Vorlauf, je Empfänger eine Nachricht) -> Split recipients -> Load texts (Sprache des Empfängers) -> Build reminder (dringlichste zuerst; Vorlagen-Aufgaben mit Katalog-Titel estate.task.<key>.title, manuelle und fan_out-Aufgaben ohne Sonderfall-Zeile mit gespeichertem Titel; Datum per Intl) -> Send reminder (est:-Buttons für die OBERSTE Aufgabe: est:done/est:skip -> core.callback_handlers est -> estate.fn_handle_case_task_callback) -> Sent?. Ohne fällige Tasks endet der Lauf still. Empfänger (estate.fn_case_recipient): der Inhaber; ist er selbst betroffen, der Ansprechpartner des Falls, sonst der nächste verknüpfte Erwachsene; niemand übrig -> Chat des Inhabers. Nie Kinder, nie mehrere zugleich.",
         "height": 340,
         "width": 720,
         "color": 4
@@ -233,6 +320,22 @@
       ],
       "id": "1c3a4c49-6bbc-5304-b6ae-598a38668ca2",
       "name": "Überblick"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Erst gesendet, dann erledigt**\n\nDer Claim reserviert jede Aufgabe nur für 30 Minuten. Commit latch schreibt nach dem Senden 2 Tage 12 Stunden Ruhe fest (Erinnerung am 5., wieder am 8.). Scheitert das Senden, gibt Reset latch die Aufgaben frei und Send failed beendet den Lauf als Fehler (Alarm an den Owner); stirbt der Lauf dazwischen, läuft die Reservierung aus. In beiden Fällen kommt die Frist am nächsten Tag.",
+        "height": 300,
+        "width": 460,
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        640,
+        -480
+      ],
+      "id": "91a84c89-43d9-5fa2-8833-7e22e0461411",
+      "name": "Merker nach dem Senden"
     },
     {
       "parameters": {
@@ -298,7 +401,7 @@
         [
           {
             "index": 0,
-            "node": "Collect due tasks",
+            "node": "Claim due tasks",
             "type": "main"
           }
         ],
@@ -311,7 +414,29 @@
         ]
       ]
     },
-    "Collect due tasks": {
+    "Claim due tasks": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Split recipients",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Split recipients": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Load texts",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Load texts": {
       "main": [
         [
           {
@@ -327,25 +452,47 @@
         [
           {
             "index": 0,
-            "node": "Anything due?",
+            "node": "Send reminder",
             "type": "main"
           }
         ]
       ]
     },
-    "Anything due?": {
+    "Send reminder": {
       "main": [
         [
           {
             "index": 0,
-            "node": "Send reminder",
+            "node": "Sent?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Sent?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Commit latch",
             "type": "main"
           }
         ],
         [
           {
             "index": 0,
-            "node": "Nothing due",
+            "node": "Reset latch",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Reset latch": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send failed",
             "type": "main"
           }
         ]

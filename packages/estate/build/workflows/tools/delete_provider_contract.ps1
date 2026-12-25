@@ -3,18 +3,20 @@
 
 # --- agent.estate.tool_delete_provider_contract (delete_ = Hard-DELETE) ----------------
 # Loescht einen Vertrag aus dem Register (beendet/Fehlanlage). Resolve (Anbieter + optional
-# Kategorie) -> unique? vor dem Gate (0/>1 -> Rueckfrage, kein RAISE/Owner-Alert). HITL
+# Kategorie + Person) -> unique? vor dem Gate (0/>1 -> Rueckfrage, kein RAISE/Owner-Alert). HITL
 # owner_approval. adults_only-DB-Backstop in der fn. estate_rw.
 function Build-EstateDeleteProviderContract {
     $CRED_POSTGRES = $CRED_ESTATE_RW
-    $trig = Build-Trigger @('provider','category')
+    $trig = Build-Trigger @('provider','category','owner_person')
 
+    # clone-lint: ok set_ und delete_ loesen denselben Eintrag auf, die Regel liegt im Resolver
+    $owner = New-EstateOwnerFilter -ResolveNode 'Resolve Contract'
     $resolve = Build-Pg 'Resolve Contract' @(220, 0) `
-        "=SELECT id, hit_count, candidates FROM estate.fn_resolve_provider_contract((`$1::jsonb)->>'provider', NULLIF((`$1::jsonb)->>'category',''));" `
-        ([ordered]@{ provider = '$(''Start'').item.json.provider'; category = '$(''Start'').item.json.category' })
+        "=SELECT id, hit_count, candidates FROM estate.fn_resolve_provider_contract((`$1::jsonb)->>'provider', NULLIF((`$1::jsonb)->>'category',''), (`$1::jsonb)->>'owner_person_id');" `
+        ([ordered]@{ provider = '$(''Start'').item.json.provider'; category = '$(''Start'').item.json.category'; owner_person_id = $owner.OwnerId })
     $ifBad = Build-If 'Contract unique?' @(440, 0) "={{ `$json.hit_count }}" '1'
     $errBad = Build-ToolError 'Contract ambiguous' @(660, 200) `
-        "=The contract '{{ `$('Start').item.json.provider }}' resolves to {{ `$('Resolve Contract').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Contract').item.json.candidates) }}. Ask which one (add the category), or check the name."
+        "=The contract '{{ `$('Start').item.json.provider }}' resolves to {{ `$('Resolve Contract').item.json.hit_count }} matches. Candidates: {{ JSON.stringify(`$('Resolve Contract').item.json.candidates) }}. Ask which one (add the category or whose it is as owner_person), or check the name."
 
     $S = "`$('Start').item.json"
     # estate.fn_delete_provider_contract laeuft als Probelauf vor der Karte; derselbe Param-Satz geht nach dem Gate in den echten Write.
@@ -25,9 +27,11 @@ function Build-EstateDeleteProviderContract {
             chat_id  = '$(''Start'').item.json.chat_id'
             provider = '$(''Start'').item.json.provider'
             category = '$(''Start'').item.json.category'
+            owner_person_id = $owner.OwnerId
         })
     $summary = New-HitlSummary -Kind delete -Pos @(1320, 0) -Title 'estate.hitl.delete_provider_contract' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'estate.label.provider' "$S.provider")
+        $owner.Lines
         (New-HitlLine 'estate.label.category' "$S.category" -Kind enum -Enum 'estate.enum.contract_category' -If "$S.category")
         (New-HitlNote -Key 'estate.note.entry_deleted')
     )
@@ -47,11 +51,11 @@ function Build-EstateDeleteProviderContract {
         'Dry run = estate.fn_delete_provider_contract mit denselben Werten, immer zurückgerollt (das Löschen bleibt NICHT stehen). ok:false (z. B. Person nicht erwachsen/berechtigt) -> Dry run rejected: KEINE Karte, card_sent:false + reason an den Agenten. ok:true -> Karte. Echte Exception -> Abbruch + errorWorkflow-Alarm. Der echte Write nach dem Tipp prüft erneut (Write ok?).' 300 400
     $stickyFn = Build-Sticky 'delete_ Hard-DELETE + adults_only' @(1980, -240) `
         'estate.fn_delete_provider_contract (Hard-DELETE)' `
-        'Resolve (Anbieter + optional Kategorie) -> Contract unique? VOR dem Gate (0/>1 -> Rückfrage; kein RAISE/Owner-Alert). estate.fn_delete_provider_contract löscht hart (keine FK-Referenzen); re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = RAISE (Backstop hinter dem Tool-Resolve).' 240 500
-    $nodes = @($trig, $resolve, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
+        'Resolve (Anbieter + optional Kategorie + Person) -> Contract unique? VOR dem Gate (0/>1 -> Rückfrage; kein RAISE/Owner-Alert). estate.fn_delete_provider_contract löscht hart (keine FK-Referenzen); re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = RAISE (Backstop hinter dem Tool-Resolve).' 240 500
+    $nodes = @($trig) + $owner.Nodes + @($resolve, $ifBad, $errBad) + $wg.Nodes + @($summary, $reqApproval, $ifApproved,
                $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyFn)
-    $conns = [ordered]@{
-        'Start'                    = @{ main = @( ,@( E 'Resolve Contract' ) ) }
+    # clone-lint: ok nur die Verdrahtung hinter dem gemeinsamen New-EstateOwnerFilter, keine Logik
+    $conns = $owner.Conns + [ordered]@{
         'Resolve Contract'         = @{ main = @( ,@( E 'Contract unique?' ) ) }
         'Contract unique?'         = @{ main = @(
             @( E 'Dry run' ),

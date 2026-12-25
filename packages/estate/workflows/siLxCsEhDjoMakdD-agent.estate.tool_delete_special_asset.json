@@ -13,6 +13,9 @@
               "name": "asset_type"
             },
             {
+              "name": "owner_person"
+            },
+            {
               "name": "chat_id"
             }
           ]
@@ -30,9 +33,93 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT id, hit_count, candidates FROM estate.fn_resolve_special_asset(($1::jsonb)->>'description', NULLIF(($1::jsonb)->>'asset_type',''));",
+        "query": "=SELECT person_id, full_name, hit_count, candidates FROM core.fn_resolve_person(NULLIF(($1::jsonb)->>'owner_person', ''), ($1::jsonb)->>'chat_id');",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ description: $('Start').item.json.description, asset_type: $('Start').item.json.asset_type }) }}"
+          "queryReplacement": "={{ JSON.stringify({ owner_person: $('Start').item.json.owner_person, chat_id: String($('Start').item.json.chat_id || '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        220,
+        360
+      ],
+      "id": "565408b5-aec7-5fb6-9b21-92c921ce7949",
+      "name": "Resolve Person",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_ESTATE_RW__",
+          "name": "Postgres estate_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9ab60883-3d11-5087-bb31-e4739d306478",
+              "leftValue": "={{ !!$('Start').item.json.owner_person && !(String($('Start').item.json.owner_person || '').trim().toLowerCase() === 'household') && $('Resolve Person').item.json.hit_count !== 1 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        360
+      ],
+      "id": "0df9a9af-f8b2-5abb-9548-88f2a2dd372e",
+      "name": "Person invalid?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7c992542-9dd2-5560-9c28-73b9117e0aad",
+              "name": "ok",
+              "value": "false",
+              "type": "boolean"
+            },
+            {
+              "id": "e80d5be9-44da-59ca-a120-72c1a49913e5",
+              "name": "error",
+              "value": "=The person '{{ $('Start').item.json.owner_person }}' could not be uniquely resolved. Ask which household member, or pass 'household' for the shared entry.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        660,
+        420
+      ],
+      "id": "5603f485-56de-57c9-8574-50a2a88d1ccc",
+      "name": "Person unresolved"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT id, hit_count, candidates FROM estate.fn_resolve_special_asset(($1::jsonb)->>'description', NULLIF(($1::jsonb)->>'asset_type',''), ($1::jsonb)->>'owner_person_id');",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ description: $('Start').item.json.description, asset_type: $('Start').item.json.asset_type, owner_person_id: (String($('Start').item.json.owner_person || '').trim().toLowerCase() === 'household' ? 'household' : $('Resolve Person').item.json.person_id) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -95,7 +182,7 @@
             {
               "id": "40321d47-f6d7-5d63-a655-5346c4fd23d8",
               "name": "error",
-              "value": "=The special asset '{{ $('Start').item.json.description }}' resolves to {{ $('Resolve Asset').item.json.hit_count }} matches. Candidates: {{ JSON.stringify($('Resolve Asset').item.json.candidates) }}. Ask which one (add the type), or check the description.",
+              "value": "=The special asset '{{ $('Start').item.json.description }}' resolves to {{ $('Resolve Asset').item.json.hit_count }} matches. Candidates: {{ JSON.stringify($('Resolve Asset').item.json.candidates) }}. Ask which one (add the type or whose it is as owner_person), or check the description.",
               "type": "string"
             }
           ]
@@ -116,7 +203,7 @@
         "operation": "executeQuery",
         "query": "=SELECT core.fn_dry_run('estate.fn_delete_special_asset(jsonb)'::regprocedure, $1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Start').item.json.chat_id, description: $('Start').item.json.description, asset_type: $('Start').item.json.asset_type }) }}"
+          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Start').item.json.chat_id, description: $('Start').item.json.description, asset_type: $('Start').item.json.asset_type, owner_person_id: (String($('Start').item.json.owner_person || '').trim().toLowerCase() === 'household' ? 'household' : $('Resolve Person').item.json.person_id) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -218,7 +305,7 @@
         "operation": "executeQuery",
         "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, r->>'action' AS action, (r->>'special_asset_id')::bigint AS special_asset_id FROM estate.fn_delete_special_asset(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Start').item.json.chat_id, description: $('Start').item.json.description, asset_type: $('Start').item.json.asset_type, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ chat_id: $('Start').item.json.chat_id, description: $('Start').item.json.description, asset_type: $('Start').item.json.asset_type, owner_person_id: (String($('Start').item.json.owner_person || '').trim().toLowerCase() === 'household' ? 'household' : $('Resolve Person').item.json.person_id), _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -243,7 +330,7 @@
             {
               "id": "26a1c441-5245-52e7-b0b0-6ea65b9291ea",
               "name": "summary",
-              "value": "={{ ({ title: 'estate.hitl.delete_special_asset', card_kind: 'delete', lines: [ { label: 'core.label.description', kind: 'text', value: ($('Start').item.json.description) }, (($('Start').item.json.asset_type) ? { label: 'core.label.type', kind: 'enum', value: ($('Start').item.json.asset_type), enum: 'estate.enum.asset_type' } : null), { kind: 'note', value: 'estate.note.special_asset_deleted' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
+              "value": "={{ ({ title: 'estate.hitl.delete_special_asset', card_kind: 'delete', lines: [ { label: 'core.label.description', kind: 'text', value: ($('Start').item.json.description) }, (($('Resolve Person').item.json.full_name) ? { label: 'core.label.person', kind: 'text', value: ($('Resolve Person').item.json.full_name) } : null), ((String($('Start').item.json.owner_person || '').trim().toLowerCase() === 'household') ? { label: 'core.label.person', kind: 'key', value: ('estate.value.household') } : null), (($('Start').item.json.asset_type) ? { label: 'core.label.type', kind: 'enum', value: ($('Start').item.json.asset_type), enum: 'estate.enum.asset_type' } : null), { kind: 'note', value: 'estate.note.special_asset_deleted' } ].concat(($('Dry run').item.json.r.card_lines || [])).filter(Boolean) }) }}",
               "type": "object"
             }
           ]
@@ -485,7 +572,7 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**estate.fn_delete_special_asset (Hard-DELETE)**\n\nResolve (Beschreibung + optional Typ) -> Asset unique? VOR dem Gate (0/>1 -> Rückfrage). estate.fn_delete_special_asset löscht hart (Stubs haben keinen Lifecycle-Status -> ein verkauftes/abgegebenes Objekt MUSS raus, sonst falsche WS-3-Checklisten-Tasks); re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = RAISE.",
+        "content": "## DB-Automatik\n**estate.fn_delete_special_asset (Hard-DELETE)**\n\nResolve (Beschreibung + optional Typ + Person) -> Asset unique? VOR dem Gate (0/>1 -> Rückfrage). estate.fn_delete_special_asset löscht hart (Stubs haben keinen Lifecycle-Status -> ein verkauftes/abgegebenes Objekt MUSS raus, sonst falsche WS-3-Checklisten-Tasks); re-resolvt intern; adults_only-DB-Backstop; not-found/ambig = RAISE.",
         "height": 250,
         "width": 540,
         "color": 4
@@ -503,6 +590,35 @@
   "connections": {
     "Start": {
       "main": [
+        [
+          {
+            "index": 0,
+            "node": "Resolve Person",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Resolve Person": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Person invalid?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Person invalid?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Person unresolved",
+            "type": "main"
+          }
+        ],
         [
           {
             "index": 0,

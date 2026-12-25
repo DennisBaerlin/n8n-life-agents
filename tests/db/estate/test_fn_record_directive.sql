@@ -102,6 +102,25 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'FAIL [storage resolve]: storage_place_id nicht gesetzt'; END IF;
   RAISE NOTICE 'PASS [storage_place_name: not-found -> ok:false, Treffer -> FK gesetzt]';
 
+  -- ---------- Neuer Fundort loest den alten ab (Ablageort <-> Freitext), beides zusammen bleibt beides ----------
+  v_r := estate.fn_record_directive(jsonb_build_object('chat_id','222', 'owner_person_id','lena', 'doc_type','vorsorgevollmacht',
+      'doc_status','exists', 'location_note','Ordner Flur'));
+  IF NOT EXISTS (SELECT 1 FROM estate.directives WHERE owner_person_id = 'lena' AND doc_type = 'vorsorgevollmacht'
+                  AND storage_place_id IS NULL AND location_note = 'Ordner Flur') THEN
+    RAISE EXCEPTION 'FAIL [neuer Freitext-Fundort]: alter Ablageort bleibt'; END IF;
+  v_r := estate.fn_record_directive(jsonb_build_object('chat_id','222', 'owner_person_id','lena', 'doc_type','vorsorgevollmacht',
+      'doc_status','exists', 'storage_place_name','__test__ Tresor'));
+  IF NOT EXISTS (SELECT 1 FROM estate.directives WHERE owner_person_id = 'lena' AND doc_type = 'vorsorgevollmacht'
+                  AND storage_place_id = v_sp AND location_note IS NULL) THEN
+    RAISE EXCEPTION 'FAIL [neuer Ablageort]: alter Freitext bleibt'; END IF;
+  v_r := estate.fn_record_directive(jsonb_build_object('chat_id','222', 'owner_person_id','lena', 'doc_type','vorsorgevollmacht',
+      'doc_status','exists', 'storage_place_name','__test__ Tresor', 'location_note','oberstes Fach'));
+  v_r := estate.fn_record_directive(jsonb_build_object('chat_id','222', 'owner_person_id','lena', 'doc_type','vorsorgevollmacht', 'doc_status','planned'));
+  IF NOT EXISTS (SELECT 1 FROM estate.directives WHERE owner_person_id = 'lena' AND doc_type = 'vorsorgevollmacht'
+                  AND storage_place_id = v_sp AND location_note = 'oberstes Fach') THEN
+    RAISE EXCEPTION 'FAIL [beides gesendet / nichts gesendet]: Fundort nicht bewahrt'; END IF;
+  RAISE NOTICE 'PASS [neuer Fundort loest den alten ab, sonst bewahrt]';
+
   -- ---------- Sentinel-Pass-Through (nicht-numerische chat_id, e2e-Paritaet) ----------
   v_r := estate.fn_record_directive(jsonb_build_object(
       'chat_id','test_e2e_x', 'doc_type','organspendeausweis', 'doc_status','planned'));

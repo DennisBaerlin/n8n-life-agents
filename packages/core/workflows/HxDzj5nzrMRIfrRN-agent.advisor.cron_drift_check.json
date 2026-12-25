@@ -112,7 +112,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=WITH adv AS (\n  SELECT a.domain, a.plan_context, COALESCE(cs.scope, 'household') AS scope\n  FROM core.advisors a\n  LEFT JOIN core.context_scopes cs ON cs.context_name = a.plan_context\n  WHERE NOT a.own_review_cron\n),\npids AS (\n  SELECT a.domain, p.person_id,\n         (SELECT split_part(ap.full_name, ' ', 1) FROM agent.persons ap WHERE ap.person_id = p.person_id) AS person_name\n  FROM adv a\n  CROSS JOIN LATERAL (\n    SELECT person_id FROM agent.fn_context_persons(a.plan_context) WHERE a.scope = 'per_user'\n    UNION ALL\n    SELECT NULL::text WHERE a.scope <> 'per_user'\n  ) p\n),\nev AS MATERIALIZED (\n  SELECT domain, person_name, core.fn_advisor_review_evaluate(domain, person_id, '{}'::jsonb) AS r FROM pids\n),\nagg AS (\n  SELECT COALESCE(jsonb_agg(al || jsonb_build_object('person_name', ev.person_name, 'domain', ev.domain)), '[]'::jsonb) AS alerts,\n         COALESCE(bool_or((ev.r->>'first_run')::boolean), false) AS first_run\n  FROM ev CROSS JOIN LATERAL jsonb_array_elements(ev.r->'alerts') al\n),\nsp AS MATERIALIZED (\n  SELECT core.fn_advisor_alert_prompts(agg.alerts, agg.first_run) AS s, agg.first_run FROM agg\n),\ncap AS MATERIALIZED (\n  SELECT core.fn_advisor_alerts_cap(sp.s->'alerts', sp.first_run) AS c, sp.first_run, sp.s->'prompts' AS prompts FROM sp\n)\nSELECT (cap.c->'alerts')::text AS alerts, cap.first_run, (cap.c->'more_line')::text AS more_line, cap.prompts::text AS prompts,\n       core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb(ARRAY['core.advisor.drift_title','core.advisor.first_run_intro','core.advisor.drift_cta','core.advisor.btn_what_now','core.advisor.footer_off','core.advisor.btn_off','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]), 'doc', cap.c))::text AS ui\nFROM cap;",
+        "query": "=WITH adv AS (\n  SELECT a.domain, a.plan_context, COALESCE(cs.scope, 'household') AS scope\n  FROM core.advisors a\n  LEFT JOIN core.context_scopes cs ON cs.context_name = a.plan_context\n  WHERE NOT a.own_review_cron\n),\npids AS (\n  SELECT a.domain, p.person_id,\n         (SELECT split_part(ap.full_name, ' ', 1) FROM agent.persons ap WHERE ap.person_id = p.person_id) AS person_name\n  FROM adv a\n  CROSS JOIN LATERAL (\n    SELECT person_id FROM agent.fn_context_persons(a.plan_context) WHERE a.scope = 'per_user'\n    UNION ALL\n    SELECT NULL::text WHERE a.scope <> 'per_user'\n  ) p\n),\nev AS MATERIALIZED (\n  SELECT domain, person_name, core.fn_advisor_review_evaluate(domain, person_id, '{}'::jsonb) AS r FROM pids\n),\nagg AS (\n  SELECT COALESCE(jsonb_agg(al || jsonb_build_object('person_name', ev.person_name, 'domain', ev.domain)), '[]'::jsonb) AS alerts,\n         COALESCE(bool_or((ev.r->>'first_run')::boolean), false) AS first_run\n  FROM ev CROSS JOIN LATERAL jsonb_array_elements(ev.r->'alerts') al\n),\nsp AS MATERIALIZED (\n  SELECT core.fn_advisor_alert_prompts(agg.alerts, agg.first_run) AS s, agg.first_run FROM agg\n),\ncap AS MATERIALIZED (\n  SELECT core.fn_advisor_alerts_cap(sp.s->'alerts', sp.first_run) AS c, sp.first_run, sp.s->'prompts' AS prompts FROM sp\n)\nSELECT (cap.c->'alerts')::text AS alerts, cap.first_run, (cap.c->'more_line')::text AS more_line, cap.prompts::text AS prompts, (cap.c->'latched')::text AS latched,\n       core.fn_ui_texts_for(jsonb_build_object('keys', to_jsonb(ARRAY['core.advisor.drift_title','core.advisor.first_run_intro','core.advisor.drift_cta','core.advisor.btn_what_now','core.advisor.footer_off','core.advisor.btn_off','core.fmt.empty','core.fmt.default_suffix','core.fmt.yes','core.fmt.no','core.fmt.removed']::text[]), 'doc', cap.c))::text AS ui\nFROM cap;",
         "options": {}
       },
       "type": "n8n-nodes-base.postgres",
@@ -555,11 +555,81 @@
           "id": "__CRED_TELEGRAM__",
           "name": "Telegram account"
         }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d3251cc4-80b6-522d-9e42-1e8fbd3ebfe3",
+              "leftValue": "={{ !$json.error }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        840,
+        0
+      ],
+      "id": "36ffc613-b206-5487-9d71-da6d6e1aec30",
+      "name": "Sent?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT count(core.fn_notify_resolve(x->>'source', x->>'key')) AS n FROM jsonb_array_elements(($1::jsonb)->'latched') x;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ latched: JSON.parse($('Evaluate advisors').first().json.latched || '[]') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1060,
+        140
+      ],
+      "id": "cd72d12e-abdf-51bc-b014-ce90fd629c0d",
+      "name": "Release latches",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
       }
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Generische Core-Advisor-Engine (Latch entscheidet DB, LLM nur Phrasing)**\n\nTäglicher Drift-Wächter (schedule.drift_check 10:00, aus core.config, änderbar per lifeagents config set). Iteriert core.advisors, rechnet Soll-Ist-Drift + Staleness, LATCHT (geteilte core.notification_state, source=advisor:domain): nur eine NEU gebreachte Metrik schickt -> stiller Lauf = keine Message (kein Tages-Spam), Re-Arm wenn wieder im Band. F9-Gate (Cron on?): core.fn_package_active(core) AND core.fn_config_get(core,cron_enable,drift_check)=true (DB entscheidet, fail-closed; default false = opt-in bis ein Plan publiziert ist). Grenze je Nachricht über core.fn_advisor_alerts_cap: höchstens 5 Punkte, beim ersten Lauf 3 mit eigenem Titel; Gekürztes verliert seinen Merker und kommt an den Folgetagen, das Wichtigste zuerst. Was der Owner beim Eintragen schon gehört hat (told_keys), meldet der Wächter nicht. Build message rendert die paket-gelieferte alert.msg-Struktur in Owner-Sprache (geteilter Renderer, Zahlen per Intl; Texte aus derselben Anweisung wie der Latch); Phrase formuliert in dieser Sprache um (model.advisor_review, jede Zahl wörtlich), onError continue -> deterministischer Fallback. Der Knopf core.advisor.btn_what_now startet den Berater der Domäne des ersten Punkts (plan:drift); Note turn trägt die Meldung ins Gedächtnis ein. Eigene Frage: Evaluate trennt vor der Kappung höchstens einen Punkt ab (core.fn_advisor_alert_prompts, Paket-fn core.advisors.alert_prompt_fn, z. B. Konto knapp als Bild-Frage); Split alert prompts -> Send alert prompt (core.sub_send_chat_prompt) läuft vor der Sammel-Meldung und unabhängig von ihr; Note alert prompt nur, wenn genau diese Frage hinausging. Erstlauf, offene oder wartende Frage im Chat oder Ablehnung: der Punkt bleibt Zeile der Sammel-Meldung. WS-3 Phase A: der Send trägt einen Abschalten-Inline-Button (callback_data cron_off:drift_check) -> der Owner schaltet diesen Wächter-Cron per Tipp ab (Orchestrator-Callback -> core.fn_set_cron_enable, core.config cron_enable); Re-Aktivieren per /reminders (Roter Faden Paket B). Tagesbudget: Die Evaluate-fn belegt den Slot des Owners, bevor sie Merker setzt; ohne Platz bleibt der Lauf still (deferred) und meldet an einem späteren Tag.",
+        "errorMessage": "The advisor message could not be sent. Its hints are released and come again on the next run."
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1280,
+        140
+      ],
+      "id": "43e2bc30-e1a3-53cc-8caa-43f51a243285",
+      "name": "Send failed"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Generische Core-Advisor-Engine (Latch entscheidet DB, LLM nur Phrasing)**\n\nTäglicher Drift-Wächter (schedule.drift_check 10:00, aus core.config, änderbar per lifeagents config set). Iteriert core.advisors, rechnet Soll-Ist-Drift + Staleness, LATCHT (geteilte core.notification_state, source=advisor:domain): nur eine NEU gebreachte Metrik schickt -> stiller Lauf = keine Message (kein Tages-Spam), Re-Arm wenn wieder im Band. F9-Gate (Cron on?): core.fn_package_active(core) AND core.fn_config_get(core,cron_enable,drift_check)=true (DB entscheidet, fail-closed; default false = opt-in bis ein Plan publiziert ist). Grenze je Nachricht über core.fn_advisor_alerts_cap: höchstens 5 Punkte, beim ersten Lauf 3 mit eigenem Titel; Gekürztes verliert seinen Merker und kommt an den Folgetagen, das Wichtigste zuerst. Was der Owner beim Eintragen schon gehört hat (told_keys), meldet der Wächter nicht. Build message rendert die paket-gelieferte alert.msg-Struktur in Owner-Sprache (geteilter Renderer, Zahlen per Intl; Texte aus derselben Anweisung wie der Latch); Phrase formuliert in dieser Sprache um (model.advisor_review, jede Zahl wörtlich), onError continue -> deterministischer Fallback. Der Knopf core.advisor.btn_what_now startet den Berater der Domäne des ersten Punkts (plan:drift); Note turn trägt die Meldung ins Gedächtnis ein. Eigene Frage: Evaluate trennt vor der Kappung höchstens einen Punkt ab (core.fn_advisor_alert_prompts, Paket-fn core.advisors.alert_prompt_fn, z. B. Konto knapp als Bild-Frage); Split alert prompts -> Send alert prompt (core.sub_send_chat_prompt) läuft vor der Sammel-Meldung und unabhängig von ihr; Note alert prompt nur, wenn genau diese Frage hinausging. Erstlauf, offene oder wartende Frage im Chat oder Ablehnung: der Punkt bleibt Zeile der Sammel-Meldung. WS-3 Phase A: der Send trägt einen Abschalten-Inline-Button (callback_data cron_off:drift_check) -> der Owner schaltet diesen Wächter-Cron per Tipp ab (Orchestrator-Callback -> core.fn_set_cron_enable, core.config cron_enable); Re-Aktivieren per /reminders (Roter Faden Paket B). Scheitert das Senden, gibt Release latches die Merker dieses Laufs frei, der Hinweis kommt beim nächsten Lauf; der Lauf endet als Fehler. Tagesbudget: Die Evaluate-fn belegt den Slot des Owners, bevor sie Merker setzt; ohne Platz bleibt der Lauf still (deferred) und meldet an einem späteren Tag.",
         "height": 340,
         "width": 760,
         "color": 4
@@ -600,8 +670,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
-        840,
-        0
+        1060,
+        -100
       ],
       "id": "1c92b5cd-d6e4-5661-88fd-bd0c7e44dd45",
       "name": "Note turn",
@@ -851,7 +921,36 @@
         [
           {
             "index": 0,
+            "node": "Sent?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Sent?": {
+      "main": [
+        [
+          {
+            "index": 0,
             "node": "Note turn",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Release latches",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Release latches": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Send failed",
             "type": "main"
           }
         ]

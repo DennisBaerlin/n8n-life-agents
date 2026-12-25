@@ -698,6 +698,7 @@
   "core.note.monitor_proposal": "This is a suggestion, nothing is saved yet. If something is not right, tap “Adjust”.",
   "core.note.unchanged_fields": "Everything else stays as it is.",
   "core.note.monitor_delete_final": "⚠️ This is deleted permanently. Rather pause it? Tap “Keep”, then write “pause” to me.",
+  "core.note.reminder_daily_max": "Comes at most once a day.",
   "core.tpl.plan_version_replaces": "v{draft} (replaces v{active})",
   "core.tpl.plan_version_first": "v{draft} (first version)",
   "core.tpl.plan_changes_first": "First plan",

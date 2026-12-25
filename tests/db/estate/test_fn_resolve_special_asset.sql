@@ -1,5 +1,5 @@
 -- ============================================================
--- test_fn_resolve_special_asset -- Resolver Beschreibung (exakt) + optional Typ: 0 / 1 / >1 Treffer
+-- test_fn_resolve_special_asset -- Resolver Beschreibung (erst exakt, dann ohne Gross-/Kleinschreibung) + optional Typ: 0 / 1 / >1 Treffer
 --   Gesetz: id nur bei genau einem Treffer (sonst NULL), hit_count immer, candidates nach id sortiert ([] bei 0).
 -- ============================================================
 BEGIN;

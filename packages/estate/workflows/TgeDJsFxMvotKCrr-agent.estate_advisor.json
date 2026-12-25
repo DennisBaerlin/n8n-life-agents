@@ -318,6 +318,30 @@
     },
     {
       "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT estate.fn_note_case_contact($1::jsonb)->>'notice' AS notice;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Start agent.estate_advisor').item.json.chat_id || '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        -1040,
+        -200
+      ],
+      "id": "96549e78-0f05-5ac4-a2e2-5af4c5ab1e0d",
+      "name": "Note case contact",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_ESTATE_RW__",
+          "name": "Postgres estate_rw (read-write)"
+        }
+      }
+    },
+    {
+      "parameters": {
         "assignments": {
           "assignments": [
             {
@@ -329,7 +353,7 @@
             {
               "id": "726b389d-48af-54f9-8393-15fa9c8d592a",
               "name": "system_prompt",
-              "value": "={{ $('Load Agent Context').item.json.system_prompt }}",
+              "value": "={{ $('Load Agent Context').item.json.system_prompt + ($('Note case contact').item.json.notice ? '\\n\\n' + $('Note case contact').item.json.notice : '') }}",
               "type": "string"
             },
             {
@@ -702,7 +726,7 @@
     {
       "parameters": {
         "name": "tool_create_provider_contract",
-        "description": "Add a NEW non-finance provider contract to the register (utilities, telecom, media, subscription, membership, housing, mobility). Insurance, bank-account and loan MASTER DATA live in the finance package - do NOT use this for those. death_action is what should happen to the contract when the holder dies. This records the CONTRACT for the emergency register; its monthly payment (the money flow) is a finance recurring payment, booked by the bookkeeper.",
+        "description": "Add a NEW non-finance provider contract to the register (utilities, telecom, media, subscription, membership, housing, mobility). Insurance, bank-account and loan MASTER DATA live in the finance package - do NOT use this for those. death_action is what should happen to the contract when the holder dies. Its monthly payment is a finance recurring payment, booked by the bookkeeper.",
         "workflowId": {
           "__rl": true,
           "value": "bszBGZdWRj5wQqLn",
@@ -1319,7 +1343,7 @@
     {
       "parameters": {
         "name": "tool_set_provider_contract",
-        "description": "Change an existing provider contract (partial update: only send what changes). Identify it by provider (add category to disambiguate). Rename via new_provider.",
+        "description": "Change an existing provider contract (partial update: only send what changes). Identify it by provider (+ category/owner_person if ambiguous). Rename via new_provider.",
         "workflowId": {
           "__rl": true,
           "value": "cYgM4THcXthooJcP",
@@ -1332,6 +1356,7 @@
           "value": {
             "provider": "={{ $fromAI('provider', 'Current provider name to identify the contract', 'string') }}",
             "category": "={{ $fromAI('category', 'Optional category filter to disambiguate', 'string', '') }}",
+            "owner_person": "={{ $fromAI('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '') }}",
             "new_provider": "={{ $fromAI('new_provider', 'New provider name (rename)', 'string', '') }}",
             "new_category": "={{ $fromAI('new_category', 'New category', 'string', '') }}",
             "customer_no": "={{ $fromAI('customer_no', 'Customer number', 'string', '') }}",
@@ -1356,6 +1381,16 @@
             {
               "id": "category",
               "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "owner_person",
+              "displayName": "owner_person",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -1634,7 +1669,7 @@
     {
       "parameters": {
         "name": "tool_set_contact",
-        "description": "Change an existing key contact (partial update). Identify it by name (add role to disambiguate). Rename via new_name.",
+        "description": "Change an existing key contact (partial update). Identify it by name (+ role/owner_person if ambiguous). Rename via new_name.",
         "workflowId": {
           "__rl": true,
           "value": "YiUoIZDeuhf81UWa",
@@ -1647,6 +1682,7 @@
           "value": {
             "name": "={{ $fromAI('name', 'Current contact name to identify it', 'string') }}",
             "role": "={{ $fromAI('role', 'Optional role filter to disambiguate', 'string', '') }}",
+            "owner_person": "={{ $fromAI('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '') }}",
             "new_name": "={{ $fromAI('new_name', 'New name (rename)', 'string', '') }}",
             "new_role": "={{ $fromAI('new_role', 'New role', 'string', '') }}",
             "organization": "={{ $fromAI('organization', 'Firm/organisation', 'string', '') }}",
@@ -1671,6 +1707,16 @@
             {
               "id": "role",
               "displayName": "role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "owner_person",
+              "displayName": "owner_person",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -2174,7 +2220,7 @@
     {
       "parameters": {
         "name": "tool_delete_provider_contract",
-        "description": "Delete a provider contract from the register (e.g. cancelled/mis-entered). Identify it by provider (add category to disambiguate).",
+        "description": "Delete a provider contract from the register (e.g. cancelled/mis-entered). Identify it by provider (+ category/owner_person if ambiguous).",
         "workflowId": {
           "__rl": true,
           "value": "hLRDvySCAk6IvfRp",
@@ -2187,6 +2233,7 @@
           "value": {
             "provider": "={{ $fromAI('provider', 'Provider name to identify the contract', 'string') }}",
             "category": "={{ $fromAI('category', 'Optional category filter to disambiguate', 'string', '') }}",
+            "owner_person": "={{ $fromAI('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '') }}",
             "chat_id": "={{ $('Start agent.estate_advisor').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -2204,6 +2251,16 @@
             {
               "id": "category",
               "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "owner_person",
+              "displayName": "owner_person",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -2302,7 +2359,7 @@
     {
       "parameters": {
         "name": "tool_delete_contact",
-        "description": "Delete a key contact from the register. Identify it by name (add role to disambiguate).",
+        "description": "Delete a key contact from the register. Identify it by name (+ role/owner_person if ambiguous).",
         "workflowId": {
           "__rl": true,
           "value": "sez6jdGxw5P5zIjQ",
@@ -2315,6 +2372,7 @@
           "value": {
             "name": "={{ $fromAI('name', 'Contact name to identify it', 'string') }}",
             "role": "={{ $fromAI('role', 'Optional role filter to disambiguate', 'string', '') }}",
+            "owner_person": "={{ $fromAI('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '') }}",
             "chat_id": "={{ $('Start agent.estate_advisor').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -2332,6 +2390,16 @@
             {
               "id": "role",
               "displayName": "role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "owner_person",
+              "displayName": "owner_person",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -2366,7 +2434,7 @@
     {
       "parameters": {
         "name": "tool_delete_special_asset",
-        "description": "Delete a special-case stub from the register (e.g. the vehicle was sold). Identify it by description (add asset_type to disambiguate).",
+        "description": "Delete a special-case stub from the register (e.g. the vehicle was sold). Identify it by description (+ asset_type/owner_person if ambiguous).",
         "workflowId": {
           "__rl": true,
           "value": "siLxCsEhDjoMakdD",
@@ -2379,6 +2447,7 @@
           "value": {
             "description": "={{ $fromAI('description', 'Description to identify the asset', 'string') }}",
             "asset_type": "={{ $fromAI('asset_type', 'Optional type filter to disambiguate', 'string', '') }}",
+            "owner_person": "={{ $fromAI('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '') }}",
             "chat_id": "={{ $('Start agent.estate_advisor').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -2396,6 +2465,16 @@
             {
               "id": "asset_type",
               "displayName": "asset_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "owner_person",
+              "displayName": "owner_person",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -3089,7 +3168,7 @@
     {
       "parameters": {
         "name": "tool_export_emergency_binder",
-        "description": "Export the ENTIRE emergency register as ONE forwardable document (sent to the chat as a Telegram file) - the printable Notfallmappe the surviving partner keeps so they have everything even if the system is off. Only an adult household member may request it and the export is confirmed once before sending. By default it is COMPLETE (contains tax ID / pension number); set mask_sensitive=true only if the user wants a redacted copy to share more widely. The tool SENDS the document itself - after it succeeds, confirm briefly and do NOT repeat the register content.",
+        "description": "Export the ENTIRE emergency register as ONE forwardable document (sent to the chat as a Telegram file) - the printable Notfallmappe the surviving partner keeps so they have everything even if the system is off. Only an adult household member may request it and the export is confirmed once before sending. By default it is COMPLETE (all numbers and notes); set mask_sensitive=true only if the user wants a redacted copy to share more widely, and say what stays readable in it. The tool SENDS the document itself - after it succeeds, confirm briefly and do NOT repeat the register content.",
         "workflowId": {
           "__rl": true,
           "value": "M33X2T4hAtlVSB9Q",
@@ -3100,7 +3179,7 @@
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
-            "mask_sensitive": "={{ $fromAI('mask_sensitive', 'true to redact the most sensitive numbers (tax ID, pension number) for a copy shared with third parties; default false = complete binder for the partner', 'string', '') }}",
+            "mask_sensitive": "={{ $fromAI('mask_sensitive', 'true for a copy shared with third parties: tax ID, pension, bank account and health insurance numbers are hidden, notes and addresses left out; customer, contract and policy numbers, usernames and locations stay readable; default false = complete binder for the partner', 'string', '') }}",
             "chat_id": "={{ $('Start agent.estate_advisor').item.json.chat_id }}"
           },
           "matchingColumns": [],
@@ -3688,6 +3767,17 @@
       ]
     },
     "Load Agent Context": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Note case contact",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Note case contact": {
       "main": [
         [
           {

@@ -53,9 +53,15 @@ function Build-AgentEstateAdvisor {
     $nLoadCtx = Build-CallWorkflow 'Load Agent Context' @(-1152, 0) $ID_LOAD_CTX 'agent.tool_load_context' `
         ([ordered]@{ agent_name = $AGENT_NAME; include_manifest = 'true'; audience = 'advisor' })
 
+    # Fragt ein Erwachsener bei offenem Ereignisfall, wird er dessen Ansprechpartner (nur der Empfaenger der Fristen, darum ohne
+    # Karte). Nie blockierend: scheitert der Schritt, antwortet der Berater trotzdem. Der Hinweis steht nur in dieser Antwort-Runde.
+    $nNoteContact = Build-Pg 'Note case contact' @(-1040, -200) `
+        "=SELECT estate.fn_note_case_contact(`$1::jsonb)->>'notice' AS notice;" `
+        ([ordered]@{ chat_id = "String(`$('$START_NODE').item.json.chat_id || '')" }) -Cred $CRED_ESTATE_RW -ContinueOnError
+
     $nBuildInput = Build-Set 'Build Agent Input' @(-928, 0) @(
         ,@('task',          "={{ `$('$START_NODE').item.json.task }}", 'string')
-        ,@('system_prompt', "={{ `$('Load Agent Context').item.json.system_prompt }}", 'string')
+        ,@('system_prompt', "={{ `$('Load Agent Context').item.json.system_prompt + (`$('Note case contact').item.json.notice ? '\n\n' + `$('Note case contact').item.json.notice : '') }}", 'string')
         ,@('chat_id',       "={{ `$('$START_NODE').item.json.chat_id }}", 'string')
     )
 
@@ -173,7 +179,7 @@ function Build-AgentEstateAdvisor {
         ) $null @(-336, 400) -StartNode $START_NODE
 
     $nToolCreateProviderContract = New-AdvisorToolNode 'tool_create_provider_contract' 'agent.estate.tool_create_provider_contract' `
-        'Add a NEW non-finance provider contract to the register (utilities, telecom, media, subscription, membership, housing, mobility). Insurance, bank-account and loan MASTER DATA live in the finance package - do NOT use this for those. death_action is what should happen to the contract when the holder dies. This records the CONTRACT for the emergency register; its monthly payment (the money flow) is a finance recurring payment, booked by the bookkeeper.' `
+        'Add a NEW non-finance provider contract to the register (utilities, telecom, media, subscription, membership, housing, mobility). Insurance, bank-account and loan MASTER DATA live in the finance package - do NOT use this for those. death_action is what should happen to the contract when the holder dies. Its monthly payment is a finance recurring payment, booked by the bookkeeper.' `
         @(
             ,@('provider', 'Provider/company name', 'string')
             ,@('category', 'utilities, telecom, media, subscription, membership, housing, mobility or other', 'string')
@@ -235,10 +241,11 @@ function Build-AgentEstateAdvisor {
         ) $null @(464, 400) -StartNode $START_NODE
 
     $nToolSetProviderContract = New-AdvisorToolNode 'tool_set_provider_contract' 'agent.estate.tool_set_provider_contract' `
-        'Change an existing provider contract (partial update: only send what changes). Identify it by provider (add category to disambiguate). Rename via new_provider.' `
+        'Change an existing provider contract (partial update: only send what changes). Identify it by provider (+ category/owner_person if ambiguous). Rename via new_provider.' `
         @(
             ,@('provider', 'Current provider name to identify the contract', 'string')
             ,@('category', 'Optional category filter to disambiguate', 'string', '')
+            ,@('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '')
             ,@('new_provider', 'New provider name (rename)', 'string', '')
             ,@('new_category', 'New category', 'string', '')
             ,@('customer_no', 'Customer number', 'string', '')
@@ -266,10 +273,11 @@ function Build-AgentEstateAdvisor {
         ) $null @(-176, 560) -StartNode $START_NODE
 
     $nToolSetContact = New-AdvisorToolNode 'tool_set_contact' 'agent.estate.tool_set_contact' `
-        'Change an existing key contact (partial update). Identify it by name (add role to disambiguate). Rename via new_name.' `
+        'Change an existing key contact (partial update). Identify it by name (+ role/owner_person if ambiguous). Rename via new_name.' `
         @(
             ,@('name', 'Current contact name to identify it', 'string')
             ,@('role', 'Optional role filter to disambiguate', 'string', '')
+            ,@('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '')
             ,@('new_name', 'New name (rename)', 'string', '')
             ,@('new_role', 'New role', 'string', '')
             ,@('organization', 'Firm/organisation', 'string', '')
@@ -321,10 +329,11 @@ function Build-AgentEstateAdvisor {
         ) $null @(-16, 720) -StartNode $START_NODE
 
     $nToolDeleteProviderContract = New-AdvisorToolNode 'tool_delete_provider_contract' 'agent.estate.tool_delete_provider_contract' `
-        'Delete a provider contract from the register (e.g. cancelled/mis-entered). Identify it by provider (add category to disambiguate).' `
+        'Delete a provider contract from the register (e.g. cancelled/mis-entered). Identify it by provider (+ category/owner_person if ambiguous).' `
         @(
             ,@('provider', 'Provider name to identify the contract', 'string')
             ,@('category', 'Optional category filter to disambiguate', 'string', '')
+            ,@('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '')
         ) $null @(144, 720) -StartNode $START_NODE
 
     $nToolDeleteDigitalAccount = New-AdvisorToolNode 'tool_delete_digital_account' 'agent.estate.tool_delete_digital_account' `
@@ -335,17 +344,19 @@ function Build-AgentEstateAdvisor {
         ) $null @(304, 720) -StartNode $START_NODE
 
     $nToolDeleteContact = New-AdvisorToolNode 'tool_delete_contact' 'agent.estate.tool_delete_contact' `
-        'Delete a key contact from the register. Identify it by name (add role to disambiguate).' `
+        'Delete a key contact from the register. Identify it by name (+ role/owner_person if ambiguous).' `
         @(
             ,@('name', 'Contact name to identify it', 'string')
             ,@('role', 'Optional role filter to disambiguate', 'string', '')
+            ,@('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '')
         ) $null @(464, 720) -StartNode $START_NODE
 
     $nToolDeleteSpecialAsset = New-AdvisorToolNode 'tool_delete_special_asset' 'agent.estate.tool_delete_special_asset' `
-        'Delete a special-case stub from the register (e.g. the vehicle was sold). Identify it by description (add asset_type to disambiguate).' `
+        'Delete a special-case stub from the register (e.g. the vehicle was sold). Identify it by description (+ asset_type/owner_person if ambiguous).' `
         @(
             ,@('description', 'Description to identify the asset', 'string')
             ,@('asset_type', 'Optional type filter to disambiguate', 'string', '')
+            ,@('owner_person', 'Whose entry it is, if several exist: a member first name, or household for the shared one', 'string', '')
         ) $null @(624, 720) -StartNode $START_NODE
 
     # =====================================================================================
@@ -425,9 +436,9 @@ function Build-AgentEstateAdvisor {
         ) $null @(-336, 1040) -StartNode $START_NODE
 
     $nToolExportBinder = New-AdvisorToolNode 'tool_export_emergency_binder' 'agent.estate.tool_export_emergency_binder' `
-        'Export the ENTIRE emergency register as ONE forwardable document (sent to the chat as a Telegram file) - the printable Notfallmappe the surviving partner keeps so they have everything even if the system is off. Only an adult household member may request it and the export is confirmed once before sending. By default it is COMPLETE (contains tax ID / pension number); set mask_sensitive=true only if the user wants a redacted copy to share more widely. The tool SENDS the document itself - after it succeeds, confirm briefly and do NOT repeat the register content.' `
+        'Export the ENTIRE emergency register as ONE forwardable document (sent to the chat as a Telegram file) - the printable Notfallmappe the surviving partner keeps so they have everything even if the system is off. Only an adult household member may request it and the export is confirmed once before sending. By default it is COMPLETE (all numbers and notes); set mask_sensitive=true only if the user wants a redacted copy to share more widely, and say what stays readable in it. The tool SENDS the document itself - after it succeeds, confirm briefly and do NOT repeat the register content.' `
         @(
-            ,@('mask_sensitive', 'true to redact the most sensitive numbers (tax ID, pension number) for a copy shared with third parties; default false = complete binder for the partner', 'string', '')
+            ,@('mask_sensitive', 'true for a copy shared with third parties: tax ID, pension, bank account and health insurance numbers are hidden, notes and addresses left out; customer, contract and policy numbers, usernames and locations stay readable; default false = complete binder for the partner', 'string', '')
         ) $null @(-176, 1040) -StartNode $START_NODE
 
     # --- Doku-Stickies ---
@@ -448,7 +459,7 @@ function Build-AgentEstateAdvisor {
         'Drei GETEILTE deterministische Gates VOR dem LLM (kein Cost), strukturell identisch über finance/career/jeden Paket-Agenten: (1) Depth gate (call_depth>=2 -> max_call_depth, Anti-Loop); (2) Package active gate (core.fn_package_active(estate) unter estate_ro; ===false -> package_inactive, onError=continue = fail-open); (3) Core onboarding gate (core.fn_onboarding_status(core)->>complete unter estate_ro; ===false -> /onboarding-Redirect) — Core-first bleibt STRUKTURELL begründet: ohne Core-Onboarding gibt es keine agent.persons, also kein Register-/Fall-Subjekt. Danach DIREKT Load Config: anders als finance (feature.onboarding_gate) und career (feature.career_onboarding_gate) folgt hier BEWUSST KEIN viertes paket-lokales Pflicht-Gate (arch-challenge P3, fail-open): der Ereignisfall ist genau der Moment, in dem ein un-onboardeter Nutzer den Agenten am dringendsten braucht — ein Onboarding-Redirect wäre dort ein Produktfehler. Das estate-Onboarding bleibt opt-in über das generische /onboarding-Menü.' 600 420
 
     $nodes = @($nTrigger) + $gate.Nodes + @(
-        $nLoadConfig, $nLoadCtx, $nBuildInput, $nAgent,
+        $nLoadConfig, $nLoadCtx, $nNoteContact, $nBuildInput, $nAgent,
         $nMemory,
         $nToolSelect, $nToolLoad, $nToolWebSearch, $nToolSetOnb,
         # Register-Write-Tool-Nodes (explizit gelistet wie agent.finance/career — greppbar):
@@ -476,7 +487,8 @@ function Build-AgentEstateAdvisor {
     foreach ($k in $gate.Connections.Keys) { $conns[$k] = $gate.Connections[$k] }
 
     $conns['Load Config']        = @{ main = @( ,@( E 'Load Agent Context' ) ) }
-    $conns['Load Agent Context'] = @{ main = @( ,@( E 'Build Agent Input' ) ) }
+    $conns['Load Agent Context'] = @{ main = @( ,@( E 'Note case contact' ) ) }
+    $conns['Note case contact']  = @{ main = @( ,@( E 'Build Agent Input' ) ) }
     $conns['Build Agent Input']  = @{ main = @( ,@( E 'Advisor Agent' ) ) }
 
     $conns['Postgres Chat Memory'] = @{ ai_memory = @( ,@( E 'Advisor Agent' 'ai_memory' ) ) }

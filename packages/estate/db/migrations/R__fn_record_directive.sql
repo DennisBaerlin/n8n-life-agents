@@ -12,7 +12,8 @@
 --   (Kind -> {ok:false} ohne Write). Nur Metadaten, nie Dokument-Inhalte/Geheimnisse
 --   (Inhalt haerten Tool-Description + Prompt).
 --   UPDATE-Semantik: doc_status wird immer uebernommen (Kern-Aussage des Eintrags); alle
---   anderen Felder partiell (COALESCE: nicht gesendet = unveraendert).
+--   anderen Felder partiell (COALESCE: nicht gesendet = unveraendert). Ausnahme Fundort: storage_place_name und
+--   location_note gelten zusammen, ein neuer Wert in einem der beiden ersetzt beide.
 --   Eingabe jsonb: chat_id, owner_person_id (Slug, ''=Haushalt), doc_type (Pflicht, estate.directive_types),
 --     doc_status (Pflicht: exists|does_not_exist|planned), form (privat|notariell|amtlich), registry
 --     (ztr|zvr), storage_place_name (-> in-fn Resolve, 0/>1 -> {ok:false}), location_note,
@@ -90,11 +91,15 @@ BEGIN
         doc_status        = EXCLUDED.doc_status,   -- Kern-Aussage: immer uebernehmen
         form              = COALESCE(EXCLUDED.form, estate.directives.form),
         registry          = COALESCE(EXCLUDED.registry, estate.directives.registry),
-        storage_place_id  = COALESCE(EXCLUDED.storage_place_id, estate.directives.storage_place_id),
-        location_note     = COALESCE(EXCLUDED.location_note, estate.directives.location_note),
+        -- Ein neu genannter Fundort loest den alten ganz ab (Ablageort wie Freitext); ohne Angabe bleiben beide
+        storage_place_id  = CASE WHEN EXCLUDED.location_note IS NOT NULL OR EXCLUDED.storage_place_id IS NOT NULL
+                                 THEN EXCLUDED.storage_place_id ELSE estate.directives.storage_place_id END,
+        location_note     = CASE WHEN EXCLUDED.location_note IS NOT NULL OR EXCLUDED.storage_place_id IS NOT NULL
+                                 THEN EXCLUDED.location_note ELSE estate.directives.location_note END,
         authorized_person = COALESCE(EXCLUDED.authorized_person, estate.directives.authorized_person),
         notes             = COALESCE(EXCLUDED.notes, estate.directives.notes)
     RETURNING id INTO v_id;
+    PERFORM estate.fn_sync_open_cases(v_person);   -- offene Faelle ziehen nach
 
     RETURN jsonb_build_object('ok', true, 'directive_id', v_id,
                               'created', (v_existing IS NULL), 'doc_status', v_status);

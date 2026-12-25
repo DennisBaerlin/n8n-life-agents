@@ -48,16 +48,16 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT hit_count FROM estate.fn_resolve_provider_contract(($1::jsonb)->>'provider', ($1::jsonb)->>'category');",
+        "query": "=SELECT hit_count FROM estate.fn_resolve_provider_contract(($1::jsonb)->>'provider', ($1::jsonb)->>'category',\n            COALESCE(NULLIF(($1::jsonb)->>'owner_person_id', ''), 'household'));",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ provider: $('Start').item.json.provider, category: $('Start').item.json.category }) }}"
+          "queryReplacement": "={{ JSON.stringify({ provider: $('Start').item.json.provider, category: $('Start').item.json.category, owner_person_id: $('Resolve Person').item.json.person_id }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "position": [
         220,
-        -200
+        180
       ],
       "id": "1e8d1078-110d-55bd-9dff-7a29ef19ee50",
       "name": "Check duplicate",
@@ -95,7 +95,7 @@
       "typeVersion": 2.2,
       "position": [
         440,
-        -200
+        180
       ],
       "id": "4a68a639-58c0-5f21-97fd-bdb219c3ba22",
       "name": "Contract exists?"
@@ -113,7 +113,7 @@
             {
               "id": "40ca347a-0dfb-551c-bc92-7c7c4fdf4f22",
               "name": "error",
-              "value": "=A provider contract for '{{ $('Start').item.json.provider }}' in this category already exists. I will NOT create a duplicate. Use the update tool to change it, or a different category.",
+              "value": "=A provider contract for '{{ $('Start').item.json.provider }}' in this category already exists for {{ $('Resolve Person').item.json.full_name || 'the household' }}. I will NOT create a duplicate. Use the update tool to change it. If it belongs to another member, pass that person as owner_person.",
               "type": "string"
             }
           ]
@@ -124,7 +124,7 @@
       "typeVersion": 3.4,
       "position": [
         660,
-        -300
+        320
       ],
       "id": "67997344-caca-54b2-817a-895a5ff7c6dc",
       "name": "Contract exists"
@@ -141,7 +141,7 @@
       "typeVersion": 2.6,
       "position": [
         220,
-        180
+        -200
       ],
       "id": "1a64feb1-fcea-5e7d-bfde-c28a9217f2ac",
       "name": "Resolve Person",
@@ -179,7 +179,7 @@
       "typeVersion": 2.2,
       "position": [
         440,
-        180
+        -200
       ],
       "id": "de166f35-99c0-5b3f-9e60-68b78f064d86",
       "name": "Person invalid?"
@@ -208,7 +208,7 @@
       "typeVersion": 3.4,
       "position": [
         660,
-        320
+        -300
       ],
       "id": "e4bca05a-a7c3-53f9-93c1-beff2b93bd7f",
       "name": "Person unresolved"
@@ -602,7 +602,7 @@
         [
           {
             "index": 0,
-            "node": "Check duplicate",
+            "node": "Resolve Person",
             "type": "main"
           }
         ]
@@ -631,7 +631,7 @@
         [
           {
             "index": 0,
-            "node": "Resolve Person",
+            "node": "Dry run",
             "type": "main"
           }
         ]
@@ -660,7 +660,7 @@
         [
           {
             "index": 0,
-            "node": "Dry run",
+            "node": "Check duplicate",
             "type": "main"
           }
         ]

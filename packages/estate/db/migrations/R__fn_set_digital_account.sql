@@ -12,7 +12,7 @@
 --     twofa_hint, seed_backup_location, notes.
 --   Rueckgabe: {ok:true, digital_account_id} | {ok:false, reason} (korrigierbar); reasons: 'Write rejected (<perm>): …',
 --   'invalid new_category|desired_action|legacy_contact_status|is_key_account …', 'seed_backup_location is only valid
---   for category crypto …'.
+--   for category crypto …', code 'seed_location_stored' (Kategorie-Wechsel weg von crypto bei gespeichertem Seed-Fundort).
 -- ============================================================
 CREATE OR REPLACE FUNCTION estate.fn_set_digital_account(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -63,6 +63,12 @@ BEGIN
     IF v_seed IS NOT NULL AND v_eff_cat <> 'crypto' THEN
         RETURN jsonb_build_object('ok', false, 'reason',
             'seed_backup_location is only valid for category crypto (effective category is ' || v_eff_cat || ').');
+    END IF;
+    -- Ein gespeicherter Seed-Fundort haengt an der Kategorie crypto; leeren laesst er sich nicht (leer = unveraendert)
+    IF v_eff_cat <> 'crypto' AND EXISTS (SELECT 1 FROM estate.digital_accounts a WHERE a.id = v_id AND a.seed_backup_location IS NOT NULL) THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'seed_location_stored', 'reason',
+            'This account has a stored seed backup location, which only category crypto may have, so it cannot become ' || v_eff_cat
+            || '. If it really is no crypto account, delete the entry and create it again with the new category (the stored location is lost then) - ask the user first.');
     END IF;
 
     UPDATE estate.digital_accounts SET

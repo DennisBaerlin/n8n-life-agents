@@ -35,7 +35,7 @@ function Build-SetLoan {
 
     $wg = New-FnWriteGate -Fn 'finance.fn_set_loan' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Set loan (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'loan_id')::int AS loan_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'later_planned' AS later_planned, (r->>'balance_at_fixed_until')::numeric AS balance_at_fixed_until, (r->>'balance_at_term_end')::numeric AS balance_at_term_end" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'loan_id')::int AS loan_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'later_planned' AS later_planned, (r->>'balance_at_fixed_until')::numeric AS balance_at_fixed_until, (r->>'balance_at_term_end')::numeric AS balance_at_term_end, r->>'next_due' AS next_due, (r->>'next_due_amount')::numeric AS next_due_amount" `
         -Params ([ordered]@{
             loan_id                   = '$(''Resolve Loan'').item.json.id'
             name                      = '$(''Start'').item.json.new_name'
@@ -70,6 +70,7 @@ function Build-SetLoan {
         (New-HitlLine 'finance.label.debit_day'       $dom -Kind tpl -Params @{ day = "$S.schedule_day_of_month" } -If "$S.schedule_day_of_month")
         # Stichtag der neuen Rate/des neuen Tags aus dem Probelauf (genannt oder naechster offener Termin)
         (New-HitlLine 'finance.label.effective_from'  "$D.effective_from" -Kind date -If "($S.monthly_annuity || $S.schedule_day_of_month)" -OmitEmpty)
+        (Get-FinanceNextDueLine 'finance.label.next_payment' "$D.next_due" "$D.next_due_amount" -NotOn "$D.effective_from")   # nur wenn die Rate wieder laeuft
         (New-HitlLine 'finance.label.loan_amount_original' "$S.original_amount" -Kind money -EurByModel -If "$S.original_amount")
         (New-HitlLine 'finance.label.disbursement_date' (Get-DryEffectiveExpr 'disbursement_date') -Kind date -If "$S.disbursement_date")
         (New-HitlLine 'finance.label.fixed_until'     (Get-DryEffectiveExpr 'interest_rate_fixed_until') -Kind date -If "$S.interest_rate_fixed_until")
@@ -102,6 +103,8 @@ function Build-SetLoan {
         ,@('later_planned', "={{ `$('Set loan (atomic)').item.json.later_planned }}", 'string')
         ,@('balance_at_fixed_until', "={{ `$('Set loan (atomic)').item.json.balance_at_fixed_until }}", 'number')
         ,@('balance_at_term_end', "={{ `$('Set loan (atomic)').item.json.balance_at_term_end }}", 'number')
+        ,@('next_due', "={{ `$('Set loan (atomic)').item.json.next_due }}", 'string')
+        ,@('next_due_amount', "={{ `$('Set loan (atomic)').item.json.next_due_amount }}", 'number')
     )
 
     $stickyDry = Build-Sticky 'Probelauf vor der Karte' @(880, -220) `
@@ -110,7 +113,7 @@ function Build-SetLoan {
 
     $stickyOv = Build-Sticky 'Doc set_loan' @(2200, -260) `
         'fn_set_loan: Konditionen + Raten-Kette + Status-Kaskade' `
-        'Rate und Abbuchungstag stehen NUR an der Raten-Kette (WP2): Änderung über fn_change_owned_terms (Korrektur direkt nach der Anlage oder an einer geplanten Änderung in place, sonst neues Glied ab effective_from, alte Rate bleibt Historie); Kredit ohne Rate + Rate -> neue Kette ab effective_from. Kreditbetrag/Auszahlungsdatum nur bei zum Stichtag eröffneten Krediten (keine Buchung hängt daran). Umbenennung führt Kreditrate <Name> und das Kreditkonto mit. Status paused/paid_off/refinanced -> laufende Glieder paused. Zins/Tilgung je Rate liefert loan_overview LIVE aus der Restschuld. Umschuldungs-Mehrschritt NICHT hier.' 240 520
+        'Rate und Abbuchungstag stehen NUR an der Raten-Kette (WP2): Änderung über fn_change_owned_terms (Korrektur direkt nach der Anlage oder an einer geplanten Änderung in place, sonst neues Glied ab effective_from, alte Rate bleibt Historie); Kredit ohne Rate + Rate -> neue Kette ab effective_from. Kreditbetrag/Auszahlungsdatum nur bei zum Stichtag eröffneten Krediten (keine Buchung hängt daran). Umbenennung führt Kreditrate <Name> und das Kreditkonto mit. Status paused/paid_off/refinanced -> laufende Glieder paused; wieder active -> die Kette läuft ab heute weiter, Raten der Pause werden übersprungen (Karte nennt sie und die nächste Rate). Zins/Tilgung je Rate liefert loan_overview LIVE aus der Restschuld. Umschuldungs-Mehrschritt NICHT hier.' 240 520
 
     $nodes = @($trig, $resLoan, $ifLoan, $errLoan, $readCur, $resPerson, $ifPersonBad, $errPerson) + $wg.Nodes + @($summary, $reqApproval,
                $ifApproved, $retCancelled, $ifWriteOk, $errWrite, $ret, $stickyDry, $stickyOv)

@@ -14,7 +14,10 @@
 --   Laufzeit: term_end_date (Laufzeitende), interest_rate_fixed_until; Spiegel von CHECK finance_loans_term_end_chk.
 --   Namen: eine Umbenennung fuehrt 'Kreditrate <Name>' (Raten-Kette, fn_rename_owned_recurring) und das Kreditkonto
 --   'Kredit <Name>' mit.
---   Status-Kaskade: paused/paid_off/refinanced -> alle noch laufenden Glieder der Kette 'paused'; active -> 'active'.
+--   Status-Kaskade: paused/paid_off/refinanced -> alle noch laufenden Glieder der Kette 'paused'.
+--   Wieder aktiv (Vorbild fn_set_insurance): erst laeuft die Raten-Kette ab heute wieder (fn_resume_owned_chain, mit neuem Tag
+--   fn_resume_recurring_terms), dann gilt der Rest des Aufrufs. Raten der Pause werden uebersprungen, nicht nachgefordert; Zinsen, die
+--   die Bank fuer die Pause berechnet, stehen nicht in der Restschuld. Eine Ablehnung rollt alles zurueck.
 --   Nicht abgebildet: der mehrschrittige Umschuldungs-Flow (neues Konto + Settlement-Buchung + neuer Kredit).
 --   Eingabe jsonb: loan_id (im n8n aufgeloest), name, lender, borrower_person_id (Slug; leer=unveraendert),
 --   interest_rate, interest_rate_fixed_until, term_end_date, monthly_annuity, schedule_day_of_month, effective_from,
@@ -22,11 +25,13 @@
 --   RUECKGABE: {ok:true, loan_id, recurring_payment_id (Kopf), split, previous_id (nur bei Split), effective_from (nur
 --   bei Raten-/Tagesaenderung, ebenso previous_amount = bisherige Rate, previous_planned = true, wenn sie selbst erst geplant war,
 --   later_planned und card_lines aus fn_change_owned_terms; derselbe Abbuchungstag ist keine Aenderung), balance_at_fixed_until, balance_at_term_end (voraussichtliche Restschuld, loan_overview),
---   effective (aufgeloeste relative Daten)}.
+--   effective (aufgeloeste relative Daten); nach dem Fortsetzen next_due + next_due_amount (naechste Rate) und card_lines mit den
+--   uebersprungenen Terminen}.
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), neg. Zins, Rate<=0, aktiv ohne Rate, Rate ohne ersten Termin, unbekannter status, paid_off mit Restschuld -> code use_settle_tool (tool_settle_loan bucht die Abloese), wirksame Rate unter
 --   dem Monatszins der Restschuld -> {interest, payment}, Ursprungswerte bei frischem Kredit / Datum in der Zukunft /
 --   Betrag unter der Eroeffnungs-Restschuld, Laufzeit-Widerspruch, Split-Guards, planned_change/already_booked (fn_recurring_change_target), interest_rate mit zu vielen
 --   Nachkommastellen oder zu gross (fn_rate_precision_reason), ungueltiger schedule_day_of_month (fn_schedule_dom_reason),
+--   wieder aktiv ohne Restschuld (no_debt_left), mit Stichtag in der Pause (during_pause) oder erst ab einem spaeteren Tag (resumes_today),
 --   kein Wert weicht vom Bestand ab ->
 --   {no_change:true}) -> {ok:false} ohne Write.
 -- ============================================================
@@ -59,6 +64,9 @@ DECLARE
     v_dates       JSONB;
     v_nums        JSONB;
     v_tgt         JSONB;
+    v_resume      JSONB;
+    v_res         JSONB;
+    v_new_dom     SMALLINT;
 BEGIN
     -- unlesbare Zahl -> {ok:false}; sonst bliebe der alte Wert still stehen (leer = unveraendert)
     v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['interest_rate', 'monthly_annuity', 'original_amount']);
@@ -85,6 +93,59 @@ BEGIN
     END IF;
     SELECT * INTO v_acc FROM finance.accounts WHERE id = v_loan.loan_account_id;
     v_rp := v_loan.recurring_payment_id;
+
+    IF v_status = 'active' AND v_rp IS NOT NULL AND (v_loan.status <> 'active' OR EXISTS (
+           SELECT 1 FROM finance.recurring_payments r WHERE r.id IN (SELECT finance.fn_recurring_lineage(v_rp))
+              AND r.status = 'paused' AND (r.valid_to IS NULL OR r.valid_to > v_today))) THEN
+        IF COALESCE((SELECT b.balance FROM finance.account_balances b WHERE b.account_id = v_loan.loan_account_id), 0) >= 0 THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'no_debt_left',
+                'reason', 'This loan has no remaining debt, so there is no rate left to pay and it cannot be active again. Nothing was changed. '
+                       || 'If the payoff was recorded by mistake, undo that booking first.');
+        END IF;
+        SELECT NULLIF(v_dom, COALESCE(r.schedule_day_of_month, extract(day FROM r.first_payment_date)::smallint)) INTO v_new_dom
+          FROM finance.recurring_payments r WHERE r.id = finance.fn_recurring_current(v_rp, v_today);
+        IF v_eff_from > v_today AND (v_annuity IS NULL OR v_new_dom IS NOT NULL) THEN
+            RETURN jsonb_build_object('ok', false, 'code', 'resumes_today',
+                'reason', 'Setting the loan active resumes its rate from today, not from ' || v_eff_from || '. Nothing was changed. Ask the user: '
+                       || 'resume it now (call again without effective_from), or stay paused and set it active on that day.');
+        END IF;
+        BEGIN
+            v_resume := CASE WHEN v_new_dom IS NOT NULL THEN finance.fn_resume_recurring_terms(v_rp, v_today, NULL, v_new_dom, NULL) END;
+            v_resume := CASE WHEN v_resume IS NULL THEN finance.fn_resume_owned_chain(v_rp, false)
+                             ELSE v_resume || '{"resumed":true}'::jsonb END;
+            v_res := v_resume;
+            IF (v_resume->>'ok')::boolean IS DISTINCT FROM true THEN
+                RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'rate could not be resumed';
+            END IF;
+            v_rp := (v_resume->>'recurring_payment_id')::int;
+            IF v_eff_from < v_today AND (v_annuity IS NOT NULL OR v_dom IS NOT NULL) AND (v_resume ? 'from' OR EXISTS (
+                   SELECT 1 FROM finance.recurring_payment_skips s WHERE s.paused AND s.due_date >= v_eff_from
+                      AND s.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp)))) THEN
+                v_eff_from := GREATEST(v_today, finance.fn_recurring_last_done(v_rp) + 1);
+                v_res := jsonb_build_object('ok', false, 'code', 'during_pause', 'earliest_from', v_eff_from,
+                    'reason', 'This loan is ' || v_loan.status || ' and no rate is debited for the time until it runs again, so the new terms cannot '
+                           || 'apply from ' || (p->>'effective_from') || '. Nothing was changed. The earliest day is ' || v_eff_from
+                           || ' - tell the user, then call again without effective_from or with a later day they name.');
+                RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'effective date during the pause';
+            END IF;
+            UPDATE finance.loans SET status = 'active', recurring_payment_id = v_rp WHERE id = v_id;
+            v_res := finance.fn_set_loan(p - 'status' - CASE WHEN v_new_dom IS NOT NULL THEN 'schedule_day_of_month' ELSE '' END);
+            IF (v_res->>'no_change')::boolean THEN   -- sonst aendert sich nichts, er laeuft nur wieder
+                SELECT jsonb_build_object('ok', true, 'loan_id', v_id, 'recurring_payment_id', v_rp,
+                                          'balance_at_fixed_until', o.balance_at_fixed_until_projected, 'balance_at_term_end', o.balance_at_term_end_projected)
+                  INTO v_res FROM finance.loan_overview o WHERE o.id = v_id;
+            END IF;
+            IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN
+                RAISE EXCEPTION USING ERRCODE = 'FN001', MESSAGE = 'change refused';
+            END IF;
+        EXCEPTION WHEN SQLSTATE 'FN001' THEN
+            RETURN v_res;
+        END;
+        v_resume := finance.fn_resumed_chain_fold(v_resume, v_res, false);
+        RETURN v_res || jsonb_strip_nulls(jsonb_build_object('next_due', v_resume->'first_due', 'next_due_amount', v_resume->'first_due_amount'))
+            || (v_resume - 'first_due' - 'first_due_amount') || jsonb_build_object('effective', v_dates->'resolved');
+    END IF;
+
     -- Rate/Tag: verglichen wird mit dem Glied, das gemeint ist (auch eine geplante Aenderung)
     IF v_rp IS NOT NULL AND (v_annuity IS NOT NULL OR v_dom IS NOT NULL) THEN
         v_tgt := finance.fn_recurring_change_target(v_rp, v_eff_from);
@@ -245,7 +306,8 @@ BEGIN
          WHERE id = v_loan.loan_account_id AND bank IS NOT DISTINCT FROM v_loan.lender;
     END IF;
 
-    -- Status-Kaskade auf alle noch laufenden Glieder der Kette (auch eine eben angelegte Kette eines pausierten Kredits)
+    -- Status-Kaskade auf alle noch laufenden Glieder der Kette (auch eine eben angelegte Kette eines pausierten Kredits); eine pausierte
+    -- Kette wieder aufnehmen: oben
     IF v_rp IS NOT NULL AND (v_status IS NOT NULL OR v_loan.recurring_payment_id IS NULL) THEN
         UPDATE finance.recurring_payments
            SET status = CASE WHEN v_eff_status = 'active' THEN 'active' ELSE 'paused' END::finance.payment_status

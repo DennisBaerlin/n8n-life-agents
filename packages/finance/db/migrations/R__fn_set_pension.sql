@@ -190,7 +190,7 @@ BEGIN
                 END IF;
                 v_rp := (v_resume->>'recurring_payment_id')::int;
                 -- Beendet (Neustart ab heute) oder ein Termin der Pause liegt ab dem Stichtag: er traefe eine Abbuchung, die es nicht gibt
-                IF v_contrib IS NOT NULL AND v_eff < v_today AND (v_resume ? 'from'
+                IF v_contrib IS NOT NULL AND v_eff < v_today AND (v_resume->>'resumed')::boolean AND (v_resume ? 'from'
                        OR EXISTS (SELECT 1 FROM finance.recurring_payment_skips s WHERE s.paused AND s.due_date >= v_eff
                                       AND s.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp)))) THEN
                     v_first := GREATEST(v_today, finance.fn_recurring_last_done(v_rp) + 1);

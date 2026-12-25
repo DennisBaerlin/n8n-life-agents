@@ -15,6 +15,10 @@
 --   Positionale Args: p_amount signed (NULL = unveraendert), p_interval/p_unit/p_dom (NULL = unveraendert; ein neuer
 --     Einzeltag ersetzt feste Monatstage).
 --   Neuer Rhythmus: der Anker beginnt in place wie im Split neu am Stichtag; bei gleichem Rhythmus bleibt er.
+--     Ohne neuen Tag bleibt der bisherige Abbuchungstag, auch wenn er nur in first_payment_date steht: Ein Stichtag am Monatsersten
+--     ("ab Maerz") meint den Monat und rueckt auf diesen Tag, ein genannter anderer Tag ist die erste Abbuchung. Tag 31 wird als -1
+--     gespeichert, sonst bliebe er nach einem kurzen Monat am 28.; 29 und 30 liegen im Februar am Monatsletzten. Nicht im Split selbst:
+--     Dort ist der Stichtag eines Sparplans ohne Kalender seine erste Ausfuehrung.
 --   Neuer Abbuchungstag bei gleicher Kadenz: jeder Monat behaelt genau einen Termin (in place fn_recurring_reanchor_day, im Split
 --     fn_recurring_day_shift); effective_from ist der gespeicherte Start der Zeile mit den neuen Bedingungen.
 --   Rueckgabe: {ok:true, recurring_payment_id (Kopf danach), split, previous_id (nur Split), effective_from}
@@ -41,6 +45,8 @@ DECLARE
     v_done  DATE;
     v_next  DATE;
     v_first DATE;   -- neuer Anker, nur bei einem neuen Rhythmus in place
+    v_day   INT;    -- bisheriger Abbuchungstag, nur bei neuem Rhythmus ohne neuen Tag
+    v_month DATE;   -- dieser Tag im Monat des Stichtags, wenn der Stichtag der Monatserste ist
 BEGIN
     SELECT * INTO v_head FROM finance.recurring_payments
      WHERE id = COALESCE((SELECT r.id FROM finance.recurring_payments r
@@ -54,6 +60,17 @@ BEGIN
         v_res := finance.fn_recurring_day_reject(v_head.id, p_dom);
         IF v_res IS NOT NULL THEN
             RETURN v_res;
+        END IF;
+    ELSIF p_dom IS NULL AND v_head.schedule_unit IN ('month', 'year') AND COALESCE(p_unit, v_head.schedule_unit) IN ('month', 'year')
+          AND v_head.schedule_days_of_month IS NULL THEN
+        v_day := COALESCE(v_head.schedule_day_of_month, extract(day FROM v_head.first_payment_date)::int);
+        IF v_day = 31 THEN
+            v_day := -1;
+            p_dom := -1;
+        END IF;
+        IF extract(day FROM p_eff_from) = 1 THEN
+            v_month := CASE WHEN v_day < 0 THEN (p_eff_from + interval '1 month')::date + v_day
+                            ELSE LEAST(p_eff_from + v_day - 1, (p_eff_from + interval '1 month')::date - 1) END;
         END IF;
     END IF;
 
@@ -80,7 +97,9 @@ BEGIN
             -- Anderer Rhythmus: Anker wie im Split am Beginn dieses Glieds, wenn er genannt ist, sonst an seinem ersten Termin. Das Raster
             -- des Vorgaengers legte den ersten Termin Monate zu spaet. Nie vor der ersten Zahlung einer frisch angelegten Zeile.
             v_first := GREATEST(v_head.valid_from, v_head.first_payment_date);
-            IF p_eff_from IS DISTINCT FROM v_head.valid_from THEN
+            IF v_month >= v_first THEN
+                v_first := v_month;
+            ELSIF p_eff_from IS DISTINCT FROM v_head.valid_from THEN
                 v_first := COALESCE((SELECT min(o.d) FROM finance.fn_recurring_link_dates(v_head.id, v_first) o(d)), v_first);
             END IF;
             v_first := finance.fn_schedule_first_occurrence(v_first, COALESCE(p_interval, v_head.schedule_interval),
@@ -100,7 +119,7 @@ BEGIN
                                   'effective_from', (SELECT r.valid_from FROM finance.recurring_payments r WHERE r.id = v_head.id));
     END IF;
 
-    v_eff := COALESCE(p_eff_from, finance.fn_recurring_next_due(v_head.id, v_today));
+    v_eff := COALESCE(v_month, p_eff_from, finance.fn_recurring_next_due(v_head.id, v_today));
     IF v_eff IS NULL THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'No upcoming due date was found for this payment - give the date of the first payment with the new terms (effective_from).');

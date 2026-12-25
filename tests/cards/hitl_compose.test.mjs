@@ -388,6 +388,18 @@ test('Vorsorge wieder aktiv mit neuem Beitrag ab einem spaeteren Tag: naechste Z
   assert.match(text, /Nächste Zahlung: 20,00\s€ am 01\.02\.2027/);
 });
 
+test('Pausierter Kredit wieder aktiv: ausgefallene Raten und naechste Rate, auch bei neuer Rate ab einem spaeteren Tag', () => {
+  const lines = [{ kind: 'note', value: 'finance.note.recurring_skipped', params: { n: -1, dates: { kind: 'list', value: [day('2026-11-01'), day('2026-12-01')] } } }];
+  const text = toolCard('tool_set_loan', { loan_name: 'Probe', status: 'active' }, { next_due: '2027-01-01', next_due_amount: 500, card_lines: lines }, { status: 'paused' });
+  assert.match(text, /Pausiert → Aktiv/);
+  assert.match(text, /Nächste Zahlung: 500,00\s€ am 01\.01\.2027/);
+  assert.match(text, /Diese Zahlungen fallen wegen der Pause aus: 01\.11\.2026/);
+  const later = (effective_from, next_due_amount) => toolCard('tool_set_loan', { loan_name: 'Probe', status: 'active', monthly_annuity: '600' },
+    { previous_amount: 500, effective_from, next_due: '2027-01-01', next_due_amount, card_lines: lines }, { status: 'paused', monthly_annuity: 500 });
+  assert.match(later('2027-04-01', 500), /Nächste Zahlung: 500,00\s€ am 01\.01\.2027/);
+  assert.ok(!/Nächste Zahlung/.test(later('2027-01-01', 600)));
+});
+
 test('Rhythmus auf der Karte kommt aus dem Probelauf, nicht aus der Eingabe', () => {
   const running = { status: 'active', schedule_interval: 1, schedule_unit: 'month' };
   const cards = (start, dry, current) => [

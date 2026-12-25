@@ -188,6 +188,11 @@ installed v9.9.8; reset_db; tg_clear; id="$(request v9.9.9)"; cli --run-requeste
 o="$(outcome "$id")"
 if [ "${o%%|*}" = superseded ] && [ "$(cat "$VER")" = v9.9.8 ]; then pass run_superseded; else fail run_superseded "outcome=$o ver=$(cat "$VER")"; fi
 
+# 6b zurueckgezogen (Auftrag fuer v9.9.11, latest = v9.9.10 ist aelter) -> nie "neuere Version", kein Install
+installed v9.9.8; reset_db; tg_clear; id="$(request v9.9.11)"; cli --run-requested
+o="$(outcome "$id")"
+if [ "$o" = 'failed|download|not_found|false' ] && [ "$(cat "$VER")" = v9.9.8 ] && ! tg_has 'upd:retry:'; then pass run_withdrawn; else fail run_withdrawn "outcome=$o ver=$(cat "$VER")"; fi
+
 # 7 teilweise -> partial + [Erneut versuchen]
 installed v9.9.8; reset_db; scenario partial; tg_clear; id="$(request v9.9.10)"; cli --run-requested
 o="$(outcome "$id")"

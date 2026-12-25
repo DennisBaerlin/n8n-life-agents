@@ -8,6 +8,8 @@
 --   Klassen (aus outcome, reason_code, changed, bot_up):
 --     done | already_current | superseded | held | partial
 --     done_not_ready = installiert, aber der Bot antwortet nicht (kein Wiederholen-Knopf; der Anleitungs-Knopf zeigt den Weg)
+--     done_open  = installiert, aber ein frueheres Update auf eine neuere Version (`to`) hat die Daten schon zum Teil umgebaut; bei
+--                  partial haengt derselbe Hinweis samt Schritten an der Meldung (im Terminal nur der Satz: doctor nennt den Weg selbst)
 --     unchanged  = failed, changed=false (Netz, Limit, Platz, Sperre, ...): System unveraendert; master_image/pg_major
 --                  auch ohne diese Angabe (Abbruch vor jedem Tausch), ohne Wiederholen und ohne "spaeter" (todo.no_retry).
 --                  changed=true dagegen heisst: ein frueheres Update ist noch offen, die Daten sind halb umgebaut -> midway
@@ -28,7 +30,7 @@
 --   Standard-Projektname `lifeagents`. Der Rueckweg-Schritt erscheint nur, wenn `lifeagents rollback` dieses Update
 --   zuruecknehmen kann: irgendeine Versionsangabe als Ausgang und eine Sicherung davon.
 --   p: {request_id, phase:'start'|'result'|'progress_plan', bot_up?(Default true), help_url?, repo_slug?, backup?, log?,
---       missing?, failed?, latest?, cli?, cli_tty?, terminal?} — backup, log, missing, failed, latest sonst aus report_params
+--       missing?, failed?, latest?, to?, cli?, cli_tty?, terminal?} — backup, log, missing, failed, latest, to sonst aus report_params
 --   Rueckgabe: {text, keyboard:[[...]], class} — unbekannter Auftrag -> {text:'', keyboard:[]}. Nie RAISE.
 --     progress_plan: {start:{pct,text,stopped}, stages:{<code>:{pct,text,stopped}}, done:{pct,text}}
 --   INVOKER (root ueber pg_su_psql, Postgres-Container). Tests: tests/db/core/test_fn_update_requests.sql
@@ -64,6 +66,7 @@ DECLARE
     v_cli     text := CASE WHEN COALESCE(p->>'cli', '') ~ v_cli_rx THEN p->>'cli' ELSE 'docker exec -i lifeagents-master lifeagents' END;
     v_cli_tty text;
     v_can_rb  boolean;
+    v_open    boolean;
     -- Die eine Adresse fuer Schritt-Code -> Prozent + Text. Neuer ui_step-Code: hier eintragen und Key anlegen.
     v_stages  jsonb := '[
         {"code":"download",  "pct":3,  "key":"core.update.stage.download"},
@@ -98,6 +101,7 @@ BEGIN
     v_cli_tty := CASE WHEN COALESCE(p->>'cli_tty', '') ~ v_cli_rx
                       THEN p->>'cli_tty' ELSE regexp_replace(v_cli, '^docker exec -i ', 'docker exec -it ') END;
     v_can_rb  := v_r.from_version IS NOT NULL AND COALESCE(p->>'backup', '') <> '';   -- ohne: rollback naehme die Sicherung des vorigen Updates
+    v_open    := COALESCE(p->>'to', '') <> '';
     -- Codes -> ganze Katalog-Keys (locale_lint 8: SQL nennt Keys nur vollstaendig); Unbekanntes -> .unknown
     v_stage_key := COALESCE((SELECT s->>'key' FROM jsonb_array_elements(v_stages) s WHERE s->>'code' = v_r.stage),
                             'core.update.stage.unknown');
@@ -114,6 +118,7 @@ BEGIN
         'tag',     v_r.tag,
         'from',    COALESCE(v_r.from_version, '?'),
         'latest',  COALESCE(p->>'latest', ''),
+        'to',      COALESCE(p->>'to', ''),
         'stage',   core.fn_ui_text(v_stage_key, v_lang),
         'reason',  core.fn_ui_text(v_reason_key, v_lang),
         'backup',  COALESCE(NULLIF(p->>'backup', ''), core.fn_ui_text('core.update.no_backup', v_lang)),
@@ -171,6 +176,7 @@ BEGIN
     END IF;
 
     v_class := CASE
+        WHEN v_r.outcome = 'succeeded' AND v_open THEN 'done_open'
         WHEN v_r.outcome = 'succeeded' AND NOT v_bot_up THEN 'done_not_ready'
         WHEN v_r.outcome = 'succeeded'       THEN 'done'
         WHEN v_r.outcome = 'already_current' THEN 'already_current'
@@ -192,6 +198,7 @@ BEGIN
 
     v_head := CASE v_class
         WHEN 'done'            THEN 'core.update.done'
+        WHEN 'done_open'       THEN 'core.update.done_open'
         WHEN 'done_not_ready'  THEN 'core.update.done_not_ready'
         WHEN 'already_current' THEN 'core.update.already_current'
         WHEN 'superseded'      THEN 'core.update.superseded'
@@ -224,6 +231,10 @@ BEGIN
     IF v_class IN ('midway', 'interrupted', 'bot_down') AND v_can_rb THEN
         v_todo := v_todo || 'core.update.todo.rollback'::text;
     END IF;
+    IF v_open AND v_class IN ('done_open', 'partial') AND NOT v_term THEN
+        v_todo := v_todo || 'core.update.todo.open_wait'::text;
+        IF v_can_rb THEN v_todo := v_todo || 'core.update.todo.open_rollback'::text; END IF;
+    END IF;
     IF v_term THEN
         -- Terminal (doctor): die Schritte mit Befehl; todo.retry/disk/security/no_retry haben keine Befehls-Fassung
         v_todo := ARRAY(SELECT CASE t.k
@@ -239,6 +250,9 @@ BEGIN
     END IF;
 
     v_text := core.fn_ui_text(v_head, v_lang, v_params);
+    IF v_open AND v_class = 'partial' THEN
+        v_text := v_text || ' ' || core.fn_ui_text('core.update.open_note', v_lang, v_params);
+    END IF;
     IF cardinality(v_todo) > 0 THEN
         v_text := v_text || E'\n\n' || core.fn_ui_text('core.update.todo.heading', v_lang) || E'\n'
                   || (SELECT string_agg(o || '. ' || core.fn_ui_text(k, v_lang, v_params), E'\n' ORDER BY o)
@@ -247,10 +261,11 @@ BEGIN
     -- Ein Verweis auf den Knopf je Nachricht statt je Schritt; nur, wenn ein Schritt das "Wie" braucht und der Knopf da ist
     -- (im Terminal heissen die Schritte core.update.cmd.* und treffen die Liste nicht).
     IF v_help IS NOT NULL AND v_todo && ARRAY['core.update.todo.later', 'core.update.todo.held', 'core.update.todo.doctor',
-                                              'core.update.todo.terminal_update', 'core.update.todo.rollback'] THEN
+                                              'core.update.todo.terminal_update', 'core.update.todo.rollback',
+                                              'core.update.todo.open_rollback'] THEN
         v_text := v_text || E'\n' || core.fn_ui_text('core.update.todo.help_hint', v_lang);
     END IF;
-    IF v_class NOT IN ('done', 'done_not_ready', 'already_current', 'superseded') THEN
+    IF v_class NOT IN ('done', 'done_open', 'done_not_ready', 'already_current', 'superseded') THEN
         IF v_r.detail IS NOT NULL THEN
             v_text := v_text || E'\n\n' || core.fn_ui_text('core.update.detail', v_lang, v_params);
         END IF;

@@ -25,6 +25,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/n8n_patches.sh
 . "$SCRIPT_DIR/lib/n8n_patches.sh"   # n8n_patch_status (read-only): sind die n8n-Korrekturen aktiv?
 
+# shellcheck source=lib/upgrade_guard.sh
+. "$SCRIPT_DIR/lib/upgrade_guard.sh"   # upgrade_open_text (read-only): Hinweis zu einem offenen Update
+
 N8N_ENV_FILE="${N8N_ENV_FILE:-/etc/n8n/n8n.env}"
 N8N_PORT="$(read_env_value "$N8N_ENV_FILE" N8N_PORT || true)"
 [ -n "$N8N_PORT" ] || N8N_PORT=5678
@@ -339,10 +342,13 @@ _doctor_compose_pod() {
 }
 
 # _doctor_open_update — ein unvollendetes Update (upgrade_guard.sh-Merkzettel): der naechste 'lifeagents update' setzt es fort; den
-#   Rueckweg nur mit dessen Sicherung nennen, sonst naehme er die des vorigen Updates.
+#   Rueckweg nur mit dessen Sicherung nennen, sonst naehme er die des vorigen Updates. Ist inzwischen eine andere, zu alte Version
+#   fertig, spielte 'update' nur sie noch einmal ein -> upgrade_open_text.
 _doctor_open_update() {
-  local _backup _cli
+  local _backup _cli _have _txt
   _backup="$(upgrade_open_backup)" || return 0
+  _have="$(head -n1 "$(lifeagents_version_marker)" 2>/dev/null | tr -d '[:space:]' || true)"
+  if [ "$_have" != "$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE || true)" ] && _txt="$(upgrade_open_text "$_have")"; then _red "$_txt"; return 0; fi
   _cli="$(rt_master_cli_hint tty)"
   # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) in den Nutzertexten sind gewollt
   _red "Ein Update wurde nicht abgeschlossen. Fortsetzen: „${_cli} update“.${_backup:+ Nur wenn das nicht klappt, zurück auf den Stand davor: „${_cli} rollback“ (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).}"

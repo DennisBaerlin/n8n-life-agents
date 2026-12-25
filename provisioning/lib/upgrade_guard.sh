@@ -208,7 +208,7 @@ upgrade_detect() {
 # upgrade_prepare — Merkzettel, Abwarten, Stopp, Sicherung (siehe Kopf). Fehlgeschlagene Sicherung = Abbruch, bevor
 # irgendetwas getauscht wurde; n8n laeuft dann in der alten Version weiter.
 upgrade_prepare() {
-  local from backup line swapping from_rel
+  local from backup line swapping old=0
   # shellcheck disable=SC2034  # gelesen von install_n8n.sh + install_llm_gateway.sh (erzwungener Neustart)
   UPGRADE_ACTIVE=1
   # PostgreSQL sicher an (ein frueher Lauf kann mitten im PG-Tausch abgebrochen sein; install_postgres startet es sonst
@@ -228,13 +228,14 @@ upgrade_prepare() {
     swapping="$(read_env_value "$UPGRADE_MARKER" SWAPPING || true)"
     # Umgebaut und keine Sicherung da: jetzt zu sichern hielte halb umgebaute Daten fuer den Stand von vorher.
     if [ "$swapping" = 1 ] && [ ! -s "$backup" ]; then backup=''; env_upsert "$UPGRADE_MARKER" BACKUP ''; fi
-    # Das alte Release noch einmal einzuspielen, beendet das angefangene Update nicht (upgrade_finish): TO_RELEASE bleibt dann.
-    from_rel="$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE || true)"
-    [ "${RELEASE_TAG:-}" = "$from_rel" ] || env_upsert "$UPGRADE_MARKER" TO_RELEASE "${RELEASE_TAG:-}"
+    # Ein Merkzettel einer Fassung ohne TO_RELEASE kannte auch SWAPPING nicht: sein Fehlen heisst dort nicht "noch nichts umgebaut".
+    grep -q '^TO_RELEASE=' "$UPGRADE_MARKER" || old=1
     [ -n "$(read_env_value "$UPGRADE_MARKER" FROM_MASTER_IMAGE || true)" ] || _upg_record_master_from
     UPGRADE_CHANGES="$(_upg_changes)"
     warn "Ein früheres Update wurde nicht abgeschlossen — setze es fort (Sicherung: ${backup:-keine})."
-    if [ -z "$UPGRADE_CHANGES" ]; then _upg_backup_recorded "$backup"; return 0; fi   # alles schon getauscht -> nur Neustart + Pruefung
+    if [ -z "$UPGRADE_CHANGES" ] && { [ "$swapping" = 1 ] || [ "$old" = 1 ]; }; then   # alles schon getauscht -> nur Neustart + Pruefung
+      _upg_backup_recorded "$backup"; _upg_mark_swapping "$old"; return 0
+    fi
     _upg_drain; _upg_stop_n8n
     # Damals ohne Schluessel, inzwischen mit -> jetzt doch sichern (der Merkzettel bekommt den Pfad nachgetragen).
     if [ -z "$backup" ] && [ -n "$_UPG_KEY" ] && [ "$swapping" != 1 ]; then
@@ -249,7 +250,7 @@ upgrade_prepare() {
         || die_because backup "Sicherung fehlgeschlagen — Update angehalten, n8n bleibt gestoppt. Platz prüfen (df -h ${UPGRADE_BACKUP_DIR}) und 'lifeagents update' erneut starten."
     fi
     _upg_backup_recorded "$backup"
-    env_upsert "$UPGRADE_MARKER" SWAPPING 1
+    _upg_mark_swapping "$old"
     return 0
   fi
 
@@ -260,9 +261,9 @@ upgrade_prepare() {
   [ -n "$_UPG_KEY" ] && backup="$(_upg_new_backup_path)"
   mkdir -p "$UPGRADE_STATE_DIR"; chmod 0700 "$UPGRADE_STATE_DIR"
   # FROM_RELEASE = das noch installierte Release (install_cli schreibt VERSION erst am Ende dieses Laufs neu) ->
-  # der Rueckweg kann genau dieses wieder installieren. TO_RELEASE = worauf die Daten umgebaut werden. KEY_TABLE: wo der Rueckweg den Schluessel findet.
-  printf 'FROM_N8N=%s\nFROM_RELEASE=%s\nTO_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=%s\nSTARTED=%s\n' \
-    "$from" "$(cat "$(lifeagents_version_marker)" 2>/dev/null || true)" "${RELEASE_TAG:-}" "$backup" \
+  # der Rueckweg kann genau dieses wieder installieren. TO_RELEASE: _upg_mark_swapping. KEY_TABLE: wo der Rueckweg den Schluessel findet.
+  printf 'FROM_N8N=%s\nFROM_RELEASE=%s\nTO_RELEASE=\nBACKUP=%s\nKEY_TABLE=%s\nSTARTED=%s\n' \
+    "$from" "$(cat "$(lifeagents_version_marker)" 2>/dev/null || true)" "$backup" \
     "$_UPG_KEY_TABLE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | write_file "$UPGRADE_MARKER" 0600
   result_set changed true
   _upg_record_master_from
@@ -284,7 +285,24 @@ upgrade_prepare() {
     fi
     die_because backup "Sicherung fehlgeschlagen — Update abgebrochen, an den Daten wurde nichts geändert. n8n ist aber nicht wieder gestartet, dein Assistent antwortet gerade nicht. Platz prüfen: df -h ${UPGRADE_BACKUP_DIR}"
   fi
-  env_upsert "$UPGRADE_MARKER" SWAPPING 1   # ab hier ist eine fehlende Sicherung nicht mehr nachholbar
+  _upg_mark_swapping 0
+}
+
+# _upg_mark_swapping <alter merkzettel 0|1> — ab hier baut der Lauf die Daten um; eine fehlende Sicherung ist nicht mehr nachholbar.
+#   TO_RELEASE = die hoechste Version, die seit der Sicherung an den Daten gearbeitet hat: nie gesenkt, ohne SWAPPING ungueltig. Der
+#   laufende master zaehlt, wenn dabei ein Abbild wechselt (`reconfigure` faehrt den alten Baum mit den Abbildern des neuen master).
+#   Die Reihenfolge der Felder traegt einen Abbruch dazwischen: SWAPPING zuletzt, beim alten Merkzettel zuerst.
+_upg_mark_swapping() {
+  local top='' v
+  [ "$1" = 0 ] || env_upsert "$UPGRADE_MARKER" SWAPPING 1
+  [ "$(read_env_value "$UPGRADE_MARKER" SWAPPING || true)" != 1 ] || top="$(read_env_value "$UPGRADE_MARKER" TO_RELEASE || true)"
+  for v in "${RELEASE_TAG:-}" "$([ -z "$(_upg_changes_compose)" ] || rt_master_release_tag || true)"; do
+    [ -n "$v" ] || continue
+    # Ein dev-Stand ist nicht vergleichbar: er verdraengt nie eine Nummer.
+    if [ "$(release_cmp "$v" "$top" || true)" = 1 ] || ! { is_release_tag "$top" || is_prerelease_tag "$top"; }; then top="$v"; fi
+  done
+  env_upsert "$UPGRADE_MARKER" TO_RELEASE "$top"
+  env_upsert "$UPGRADE_MARKER" SWAPPING 1
 }
 
 # _upg_backup_recorded <sicherung> — eine vorhandene Sicherung fuer den Rueckweg + die Chat-Meldung festhalten (frischer
@@ -340,21 +358,19 @@ _upg_is_release() {
 
 # upgrade_finish — nach install_cli: Merkzettel weg, alte Sicherungen bis auf die letzten UPGRADE_KEEP raeumen. Nur, wenn dieser
 # Lauf das Release des laufenden master einspielte (`reconfigure` faehrt nach einem gescheiterten Update noch den alten Baum im
-# neuen master) und nicht das alte Release ueber Daten, die schon auf ein neueres umgebaut sind.
+# neuen master) und keine neuere Version an den Daten gearbeitet hat (TO_RELEASE).
 upgrade_finish() {
   [ -f "$UPGRADE_MARKER" ] || return 0
-  local backup from to cli next open=0
-  backup="$(read_env_value "$UPGRADE_MARKER" BACKUP || true)"
-  from="$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE || true)"; to="$(read_env_value "$UPGRADE_MARKER" TO_RELEASE || true)"
-  cli="$(rt_master_cli_hint tty)"; next="Fortsetzen: ${cli} update"
-  if ! _upg_is_release "${RELEASE_TAG:-}" rt_master_release_tag; then open=1
-  elif version_is_named "${RELEASE_TAG:-}" && [ "$RELEASE_TAG" = "$from" ] && [ "$RELEASE_TAG" != "$to" ]; then
-    open=1
-    [ ! -s "$backup" ] || next="Die Daten sind schon zum Teil auf ${to:-eine neuere Version} umgebaut, das Programm ist wieder ${from}. Beides zurück auf den Stand vor dem Update: ${cli} rollback"
+  local backup txt
+  if txt="$(upgrade_open_text "${RELEASE_TAG:-}")"; then
+    warn "$txt"
+    result_set open_to "$(read_env_value "$UPGRADE_MARKER" TO_RELEASE || true)"   # auch die Meldung im Chat sagt es (core.fn_update_report)
+    return 0
   fi
-  if [ "$open" = 1 ]; then
-    if [ -s "$backup" ]; then warn "Das angefangene Update ist noch offen, die Sicherung von vorher bleibt. ${next}"
-    else warn "Das angefangene Update ist noch offen. Eine Sicherung von vorher gibt es nicht. ${next}"; fi
+  backup="$(read_env_value "$UPGRADE_MARKER" BACKUP || true)"
+  if ! _upg_is_release "${RELEASE_TAG:-}" rt_master_release_tag; then
+    if [ -s "$backup" ]; then txt='die Sicherung von vorher bleibt.'; else txt='eine Sicherung von vorher gibt es nicht.'; fi
+    warn "Das angefangene Update ist noch offen, ${txt} Fortsetzen: „$(rt_master_cli_hint tty) update“."
     return 0
   fi
   rm -f "$UPGRADE_MARKER"
@@ -374,6 +390,24 @@ upgrade_finish() {
 _upg_compose_can_rollback() {
   [ -n "$(read_env_value "$1" FROM_MASTER_IMAGE 2>/dev/null || true)" ] \
     && [[ "$(read_env_value "$1" FROM_RELEASE 2>/dev/null || true)" =~ ^[A-Za-z0-9._-]{1,64}$ ]]
+}
+
+# upgrade_open_text <installiert> — Hinweis zu einem offenen Update, wenn die installierte Version aelter ist als die, an der die
+#   Daten schon sind (TO_RELEASE); sonst rc 1. Aufrufer: upgrade_finish, doctor. Den Rueckweg nennt er nur, wenn der Befehl laufen kann.
+upgrade_open_text() {
+  local have="$1" to from cli back
+  to="$(read_env_value "$UPGRADE_MARKER" TO_RELEASE 2>/dev/null || true)"
+  [ "$(read_env_value "$UPGRADE_MARKER" SWAPPING 2>/dev/null || true)" = 1 ] && [ "$(release_cmp "$have" "$to" || true)" = -1 ] || return 1
+  from="$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE || true)"; cli="$(rt_master_cli_hint tty)"
+  if [ -z "$(upgrade_open_backup || true)" ] || ! _upg_compose_can_rollback "$UPGRADE_MARKER"; then
+    back='Ein Rückweg ist hier nicht möglich.'
+  else
+    if [ "$have" = "$from" ]; then back='Oder setz Programm und Daten auf den Stand vor dem angefangenen Update zurück'
+    else back="Oder geh zurück auf ${from}, die Version vor dem angefangenen Update"; fi
+    back="${back}: „${cli} rollback“. Dabei geht alles verloren, was seit der Sicherung gespeichert wurde; der Befehl fragt vorher nach."
+  fi
+  printf 'Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt %s, deine Daten sind aber schon zum Teil auf %s umgebaut. Sobald es %s oder eine neuere Version gibt, gib ein: „%s update“. %s' \
+    "$have" "$to" "$to" "$cli" "$back"
 }
 
 # upgrade_rollback_hint — der manuelle Rueckweg (nur wenn n8n nach dem Update nicht bereit wird): der Befehl

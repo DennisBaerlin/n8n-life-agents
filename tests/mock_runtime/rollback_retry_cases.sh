@@ -90,7 +90,8 @@ backup_key_read() { echo k; }
 gpg_sym_encrypt() { [ "$RW_FAIL" != sicherung ] || return 1; cat > "$2"; }
 gpg_sym_decrypt_any() { _BK_HIT_KEY=k; }
 gpg_sym_decrypt() { cat "$2"; }
-_rb_compose_switch() { printf '%s\n' "$2" > "$RW/master"; cp "$3" "$RW/compose.rueckweg"; }
+# Wie master_swap_begin: der Ausgang steht danach in der eigenen Merkliste (RW.wechsel-merkt-ausgang).
+_rb_compose_switch() { cat "$RW/master" >> "$RW/state/core-own-images"; echo >> "$RW/state/core-own-images"; printf '%s\n' "$2" > "$RW/master"; cp "$3" "$RW/compose.rueckweg"; }
 STUB
 
 rw_ref() { printf 'reg.example/master@sha256:%s' "$1"; }
@@ -127,6 +128,9 @@ rw_stand() {
   printf '%s|%s|%s|%s' "$(awk -v r="$(cat "$RW/master")" '$1 == r {print $3}' "$RW/imgs")" "$(cat "$RW/VERSION")" "$(cat "$RW/db")" \
     "$(find "$RW/bk" -name '*.dump.gpg' | wc -l | tr -d ' ')"
 }
+rw_sagt() { if grep -qF -- "$2" "$RW/log"; then pass "$1"; else fail "$1" "fehlt '$2' in: $(tail -n3 "$RW/log")"; fi; }
+# hand-injected: n8n-Pin wie aus compose.yml; das angelegte n8n hat ein anderes Abbild, also gibt es etwas zu tauschen
+rw_n8n_pin() { export LA_N8N_IMAGE=n8n:neu RW_N8N_IMG=n8n:alt; "$@"; unset LA_N8N_IMAGE RW_N8N_IMG; }
 rw_merkzettel() { if [ -f "$RW/state/upgrade.pending" ]; then echo ja; else echo nein; fi; }
 
 rw_neu erfolg; rw_update $R2 r2
@@ -174,19 +178,66 @@ if rw_zurueck; then fail RW.zwei-abbilder-eine-nummer-haelt-an "Rueckweg lief"; 
 
 # Das alte Release noch einmal ueber halb umgebaute Daten (das neue wurde zurueckgezogen): Das Programm passt nicht zu den Daten,
 # also bleibt der Merkzettel, und auch das uebernaechste Update behaelt die Sicherung von vor dem ersten Versuch.
+RWC='docker exec -it lifeagents-master lifeagents'
+RWV=' Dabei geht alles verloren, was seit der Sicherung gespeichert wurde; der Befehl fragt vorher nach.'
+rw_text2() {   # rw_text2 <fall> <installiert> <daten> <satz zum rueckweg> — Text im Protokoll und open_to fuer die Meldung im Chat
+  local t="Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt $2, deine Daten sind aber schon zum Teil auf $3 umgebaut. Sobald es $3 oder eine neuere Version gibt, gib ein: „$RWC update“. $4"
+  if grep -qF -- "$t" "$RW/log" && [ "$(rw_erg open_to)" = "$3" ]; then pass "$1"; else fail "$1" "open_to='$(rw_erg open_to)', Protokoll: $(grep -aE 'noch (offen|nicht fertig)' "$RW/log" | tail -n1)"; fi
+}
 rw_neu alt; rw_alte_sicherung; rw_update $R2 r2 spaet; rw_update $R1 r1
 eq RW.altes-release-erneut-raeumt-nicht "$R1|$R1|halb $R2|2 ja" "$(rw_stand) $(rw_merkzettel)"
-case "$(cat "$RW/log")" in *"zum Teil auf $R2 umgebaut"*'docker exec -it lifeagents-master lifeagents rollback'*) pass RW.altes-release-erneut-sagt-weg ;;
-  *) fail RW.altes-release-erneut-sagt-weg "$(grep -a 'noch offen' "$RW/log" || echo 'keine Meldung')" ;; esac
+rw_text2 RW.altes-release-erneut-sagt-weg $R1 $R2 "Oder setz Programm und Daten auf den Stand vor dem angefangenen Update zurück: „$RWC rollback“.$RWV"
 rw_update $R3 r3 spaet; rw_zurueck; eq RW.altes-release-dann-naechstes-spaet "$R1|$R1|Daten $R1|2" "$(rw_stand)"
 rw_neu altok; rw_update $R2 r2 spaet; rw_update $R1 r1; rw_update $R3 r3
 eq RW.altes-release-dann-naechstes-raeumt "$R3|$R3|Daten $R3|1 nein" "$(rw_stand) $(rw_merkzettel)"
 rw_zurueck; eq RW.altes-release-dann-naechstes-rueckweg "$R1|$R3|Daten $R1|1" "$(rw_stand)"
 rw_neu altweg; rw_update $R2 r2 spaet; rw_update $R1 r1; rw_zurueck
 eq RW.altes-release-dann-rueckweg "$R1|$R1|Daten $R1|1 nein" "$(rw_stand) $(rw_merkzettel)"
-# Merkzettel aus einer Fassung ohne TO_RELEASE: im Zweifel bleibt er.
-rw_neu altzettel; rw_update $R2 r2 spaet; sed -i '/^TO_RELEASE=/d' "$RW/state/upgrade.pending"; rw_update $R1 r1
-eq RW.altes-release-alter-merkzettel ja "$(rw_merkzettel)"
+
+# Der Merkzettel geht erst, wenn eine Version fertig ist, die mindestens so neu ist wie die neueste, die an den Daten gearbeitet hat.
+# "spaet" = nach dem Beginn des Umbaus gescheitert, "frueh" = der Merkzettel liegt, an den Daten ist noch nichts geschehen.
+rw_frueh() { export RW_KILL=ziel; "$@"; unset RW_KILL; }
+rw_ende() { eq "RW.ende-$1" "$2" "$(rw_stand) $(rw_merkzettel)"; }
+for f in zurueckgezogen aelter-erlaubt; do
+  rw_neu "z_$f"; rw_alte_sicherung; rw_update $R3 r3 spaet
+  [ "$f" = zurueckgezogen ] || export LIFEAGENTS_ALLOW_DOWNGRADE=1
+  rw_update $R2 r2; unset LIFEAGENTS_ALLOW_DOWNGRADE; rw_ende "$f-bleibt" "$R2|$R2|halb $R3|2 ja"
+  rw_text2 "RW.ende-$f-text" $R2 $R3 "Oder geh zurück auf $R1, die Version vor dem angefangenen Update: „$RWC rollback“.$RWV"
+  rw_update $R3 r3 spaet; rw_zurueck; eq "RW.ende-$f-sicherung-von-damals" "$R1|$R2|Daten $R1|2" "$(rw_stand)"
+done
+rw_neu z_zwei; rw_update $R2 r2 spaet; rw_update $R3 r3 spaet; rw_update $R2 r2; rw_ende zwei-versuche-dann-der-aeltere "$R2|$R2|halb $R3|1 ja"
+rw_neu z_f1; rw_frueh rw_update $R2 r2; rw_update $R1 r1; rw_ende frueh-altes-release "$R1|$R1|Daten $R1|1 nein"
+rw_neu z_f2; rw_frueh rw_update $R3 r3; rw_update $R2 r2; rw_ende frueh-aeltere-version "$R2|$R2|Daten $R2|1 nein"
+# `reconfigure` faehrt den alten Baum im neuen master: dessen Nummer zaehlt nur, wenn dabei ein Abbild wechselt.
+rw_neu z_r1; rw_update $R2 r2 held; rw_n8n_pin rw_lauf $R1; rw_ende reconfigure-nach-halt "$R2|$R1|Daten $R1|1 ja"
+rw_text2 RW.ende-reconfigure-nach-halt-text $R1 $R2 "Oder setz Programm und Daten auf den Stand vor dem angefangenen Update zurück: „$RWC rollback“.$RWV"
+rw_neu z_r2; rw_frueh rw_update $R2 r2; rw_n8n_pin rw_lauf $R1; rw_ende reconfigure-nach-frueh "$R2|$R1|Daten $R1|1 ja"
+rw_text2 RW.ende-reconfigure-nach-frueh-text $R1 $R2 'Oder setz Programm und Daten'
+rw_neu z_r3; rw_frueh rw_update $R2 r2; rw_lauf $R1; rw_ende reconfigure-gleiche-abbilder "$R2|$R1|Daten $R1|1 ja"
+eq RW.ende-reconfigure-gleiche-abbilder-kein-text2 '' "$(rw_erg open_to)"
+rw_update $R1 r1; rw_ende reconfigure-gleiche-abbilder-dann-altes "$R1|$R1|Daten $R1|1 nein"
+# Der Rueckweg selbst scheitert spaet (Daten wieder R1, VERSION noch R2).
+rw_rueck_spaet() { rw_neu "$1"; rw_update $R2 r2; rw_zurueck; rw_lauf $R1 spaet; }
+rw_rueck_spaet z_w1; rw_update $R2 r2; rw_ende rueckweg-scheitert-dann-neues "$R2|$R2|Daten $R2|2 nein"
+rw_rueck_spaet z_w2; rw_update $R1 r1; rw_ende rueckweg-scheitert-dann-altes "$R1|$R1|Daten $R1|2 nein"
+rw_rueck_spaet z_w3; rw_update $R2 r2 spaet; rw_update $R1 r1; rw_ende rueckweg-scheitert-neues-auch "$R1|$R1|halb $R2|2 ja"
+rw_text2 RW.ende-rueckweg-scheitert-neues-auch-text $R1 $R2 "Oder geh zurück auf $R2, die Version vor dem angefangenen Update"
+rw_rueck_spaet z_w4; rw_lauf $R2; eq RW.ende-rueckweg-scheitert-reconfigure 'ja ' "$(rw_merkzettel) $(rw_erg open_to)"
+rw_sagt RW.ende-rueckweg-scheitert-reconfigure-text "die Sicherung von vorher bleibt. Fortsetzen: „$RWC update“."
+rw_neu z_w5; rw_update $R2 r2; rw_zurueck; rw_frueh rw_lauf $R1; rw_update $R2 r2 spaet
+eq RW.ende-rueckweg-frueh-dann-spaet-gesichert "Daten $R1" "$(cat "$RW/bk/pre-upgrade-2.dump.gpg" 2>/dev/null)"
+rw_update $R3 r3; rw_ende rueckweg-frueh-dann-naechstes "$R3|$R3|Daten $R3|2 nein"
+# Merkzettel einer Fassung ohne TO_RELEASE und SWAPPING: was sie versuchte, ist nicht bekannt; es zaehlt ab diesem Lauf.
+rw_alt_zettel() { sed -i '/^TO_RELEASE=/d; /^SWAPPING=/d' "$RW/state/upgrade.pending"; }
+rw_neu z_a1; rw_update $R2 r2 spaet; rw_alt_zettel; rw_update $R1 r1; eq RW.ende-alter-merkzettel nein "$(rw_merkzettel)"
+rw_neu z_a2; export RW_KEY=''; rw_update $R2 r2 spaet; unset RW_KEY; rw_alt_zettel; rw_update $R1 r1 n8n; rw_lauf $R1 n8n
+rw_ende alter-merkzettel-nie-halb-gesichert "$R1|$R1|halb $R2|0 ja"
+# dev-Staende lassen sich nicht vergleichen: der Merkzettel geht, eine Release-Nummer verdraengt ein dev-Stand aber nie.
+rw_neu z_d1; sed -i "s/ $R3\$/ -/" "$RW/imgs"; rw_update $R2 r2 spaet; rw_update dev-0123abc r3; eq RW.ende-dev nein "$(rw_merkzettel)"
+rw_neu z_d2; sed -i "s/ $R3\$/ -/" "$RW/imgs"; rw_update $R2 r2 spaet; rw_update dev-0123abc r3 n8n; rw_update $R1 r1
+rw_ende dev-dazwischen "$R1|$R1|halb $R2|1 ja"
+rw_neu z_o; export RW_KEY=''; rw_update $R3 r3 spaet; unset RW_KEY; rw_update $R2 r2; rw_ende ohne-sicherung "$R2|$R2|halb $R3|0 ja"
+rw_text2 RW.ende-ohne-sicherung-text $R2 $R3 'Ein Rückweg ist hier nicht möglich.'
 
 # Abbruch mitten im Schreiben: Begleitdatei und Rueckweg-Ziel sind danach ganz oder gar nicht da.
 rw_neu metaab; rw_update $R2 r2 spaet; export RW_KILL=cp; rw_lauf $R2 spaet; unset RW_KILL
@@ -208,7 +259,6 @@ for f in held vorpruefung laden sicherung; do
 done
 rw_neu ch_aus; export RW_N8N_DEAD=1; rw_update $R2 r2 sicherung; unset RW_N8N_DEAD
 eq RW.sicherung-scheitert-n8n-aus 'true aus' "$(rw_erg changed) $(cat "$RW/n8n")"
-rw_sagt() { if grep -qF -- "$2" "$RW/log"; then pass "$1"; else fail "$1" "fehlt '$2' in: $(tail -n3 "$RW/log")"; fi; }
 rw_sagt RW.sicherung-scheitert-n8n-aus-satz 'dein Assistent antwortet gerade nicht'
 rw_neu ch_spaet; rw_update $R2 r2 spaet; eq RW.spaet-changed-true true "$(rw_erg changed)"
 rw_lauf $R2 vorpruefung; eq RW.mit-merkzettel-changed-true true "$(rw_erg changed)"
@@ -220,8 +270,6 @@ rw_neu pg_err; export RW_PG=fehler; rw_update $R2 r2; rw_db RW.abfrage-scheitert
 rw_neu pg_leer; export RW_PG=leer; rw_update $R2 r2; unset RW_PG
 eq RW.keine-datenbank "ok $R2|$R2|Daten $R2|0" "$(rw_erg status) $(rw_stand)"
 
-# hand-injected: n8n-Pin wie aus compose.yml; das angelegte n8n hat ein anderes Abbild, also gibt es etwas zu tauschen
-rw_n8n_pin() { export LA_N8N_IMAGE=n8n:neu RW_N8N_IMG=n8n:alt; "$@"; unset LA_N8N_IMAGE RW_N8N_IMG; }
 # Neuinstallation (keine VERSION): eine unerreichbare Datenbank ist hier normal und haelt nichts auf.
 rw_neu frisch_aus; rm "$RW/VERSION"; echo aus > "$RW/pg"; rw_n8n_pin rw_lauf $R1
 eq RW.neuinstallation-postgres-aus "ok $R1|$R1|Daten $R1|0 nein" "$(rw_erg status) $(rw_stand) $(rw_merkzettel)"
@@ -231,9 +279,9 @@ eq RW.neuinstallation-abfrage-scheitert "ok $R1|$R1|Daten $R1|0 nein" "$(rw_erg 
 # `reconfigure` spielt nach einem gescheiterten Update den alten Baum im neuen master ein: der Merkzettel bleibt.
 rw_neu reconf; rw_update $R2 r2 spaet; rw_lauf $R1
 eq RW.reconfigure-raeumt-nicht "ok ja 1" "$(rw_erg status) $(rw_merkzettel) $(find "$RW/bk" -name '*.dump.gpg' | wc -l | tr -d ' ')"
-rw_sagt RW.reconfigure-befehl 'die Sicherung von vorher bleibt. Fortsetzen: docker exec -it lifeagents-master lifeagents update'
+rw_text2 RW.reconfigure-befehl $R1 $R2 "Oder setz Programm und Daten auf den Stand vor dem angefangenen Update zurück: „$RWC rollback“.$RWV"
 rw_neu reconf0; export RW_KEY=''; rw_update $R2 r2 spaet; rw_lauf $R1; unset RW_KEY
-rw_sagt RW.reconfigure-ohne-sicherung 'Eine Sicherung von vorher gibt es nicht.'
+rw_text2 RW.reconfigure-ohne-sicherung $R1 $R2 'Ein Rückweg ist hier nicht möglich.'
 rw_neu dev; sed -i "s/ $R2\$/ -/" "$RW/imgs"; rw_update dev-0123abc r2 spaet; rw_lauf dev-0123abc
 eq RW.dev-raeumt "ok nein" "$(rw_erg status) $(rw_merkzettel)"
 # dev-Stand ohne master-Wechsel (nur ein neuer n8n-Pin): das laufende Programm ist das Ziel, der Erfolg raeumt.
@@ -265,9 +313,9 @@ eq RW.wechsel-merkt-ausgang "$(rw_ref r1)" "$(rw_merken)"
 # gilt nur ohne offenes frueheres Update, sonst true mit dessen Sicherung.
 rw_runner() (   # rw_runner <fall> <merkzettel> -> "<outcome> <changed>|<backup>", wie es an core.fn_update_request_finish geht
   UPGRADE_MARKER="$2"; rm -f "$W/rwr.p"
-  _ur_sql() { case "$2" in *fn_update_request_finish*) printf '%s' "$1" > "$W/rwr.p" ;; *fn_update_cmp*) case "$1" in *dev*) ;; *) echo 1 ;; esac ;; esac; }
+  _ur_sql() { case "$2" in *fn_update_request_finish*) printf '%s' "$1" > "$W/rwr.p" ;; *fn_update_cmp*) release_cmp "$(jq -r .a <<<"$1")" "$(jq -r .b <<<"$1")" ;; esac; }
   _ur_reports_flush() { :; }; _ur_alert() { :; }; _ur_notice() { :; }; _up_stop() { :; }; _ur_lock_release() { :; }; _ur_bot_up() { :; }
-  _gh_http() { printf '{"tag_name":"v9.2.0"}' > "$3"; printf '%s' "$RWR_HTTP"; }; _ur_free_kb() { echo 1; }; RWR_HTTP=200
+  _gh_http() { printf '{"tag_name":"%s"}' "${RWR_LATEST-v9.2.0}" > "$3"; printf '%s' "$RWR_HTTP"; }; _ur_free_kb() { echo 1; }; RWR_HTTP=200
   master_swap_resolve() { printf '%s' "$RWR_SWAP"; }; master_swap_close() { :; }; svc_start() { :; }
   _swap_get() { case "$1" in REQUEST_ID) echo 7 ;; TAG) echo v9.2.0 ;; MODE) echo update ;; esac; }
   case "$1" in
@@ -277,6 +325,8 @@ rw_runner() (   # rw_runner <fall> <merkzettel> -> "<outcome> <changed>|<backup>
     platz) _ur_run_one 7 v9.2.0 update v9.1.0 ;;
     zurueck) RWR_SWAP=rolled_back; _ur_swap_continue ;;
     unterbrochen) RWR_SWAP=interrupted; _ur_swap_continue ;;
+    abgleich) _ur_run_one 7 v9.3.0 retry v9.1.0 ;;
+    ok|partial) printf 'status=%s\nchanged=true\nopen_to=v9.3.0\nbackup=/b.gpg\n' "$1" > "$W/rwr.erg"; _ur_conclude 7 0 "$W/rwr.erg" "$W/rwr.log" ;;
     held) printf 'status=held\nchanged=false\n' > "$W/rwr.erg"; _ur_conclude 7 0 "$W/rwr.erg" "$W/rwr.log" ;;
   esac >/dev/null 2>&1
   jq -r '"\(.outcome) \(.changed)|\(.report.backup // "")"' "$W/rwr.p"
@@ -289,6 +339,20 @@ done
 eq RW.runner-unterbrochen-nennt-sicherung "failed null|$W/rwl.gpg" "$(rw_runner unterbrochen "$W/rwl.offen")"
 printf 'BACKUP=%s\n' "$W/rwl.gibtsnicht" > "$W/rwl.ohne"
 eq RW.runner-offen-ohne-sicherung 'failed true|' "$(rw_runner netz "$W/rwl.ohne")"
+
+# Die neueste Version ist nicht mehr die beauftragte: "neuere gibt es" stimmt nur, wenn sie wirklich neuer ist.
+rw_abgleich() { RWR_LATEST="$1" rw_runner abgleich "$W/rwl.fehlt" >/dev/null; jq -r '"\(.outcome) \(.stage)|\(.reason_code)|\(.detail)"' "$W/rwr.p"; }
+eq RW.runner-neueste-ist-neuer 'superseded ||' "$(rw_abgleich v9.4.0)"
+eq RW.runner-version-zurueckgezogen 'failed download|not_found|v9.3.0 ist nicht mehr verfügbar, die neueste Version ist jetzt v9.2.0.' "$(rw_abgleich v9.2.0)"
+for l in '' dev; do case "$(rw_abgleich "$l")" in 'failed download|unknown|'*) pass "RW.runner-neueste-unklar-${l:-leer}" ;; *) fail "RW.runner-neueste-unklar-${l:-leer}" "$(rw_abgleich "$l")" ;; esac; done
+# Installiert, aber die Daten gehoeren zu einer neueren Version: die Meldung im Chat erfaehrt, zu welcher.
+for f in ok partial; do rw_runner "$f" "$W/rwl.offen" >/dev/null; eq "RW.runner-$f-offenes-ziel" v9.3.0 "$(jq -r '.report.to // ""' "$W/rwr.p")"; done
+rw_schluss() (   # rw_schluss <klasse> -> Text, auf den die Fortschritts-Nachricht endet
+  UP_STATE="$W/rws.state"; owner_tg_token() { echo t; }; owner_tg_chat_id() { echo 1; }; _up_api() { printf '%s' "${*: -1}"  >&3; }
+  printf '{"id":7,"message_id":5,"stage":"cli","plan":{"done":{"text":"fertig"},"start":{"stopped":"x"},"stages":{"cli":{"stopped":"gestoppt"}}}}' > "$UP_STATE"
+  _up_close 7 "$1" 3>&1
+)
+eq RW.fortschritt-installiert-trotz-offenem 'text=fertig text=gestoppt' "$(rw_schluss done_open) $(rw_schluss midway)"
 
 # Ein unterbrochener Lauf (core.fn_update_request_claim) traegt keine Sicherung in seinem Auftrag: die Meldung nimmt die offene.
 rw_bericht() (   # rw_bericht <merkzettel> [key=value] -> backup in der Meldung
@@ -303,12 +367,20 @@ eq RW.bericht-ohne-offenes-update '' "$(rw_bericht "$W/rwl.fehlt")"
 
 # doctor: offenes Update mit fertigem Befehl; den Rueckweg nennt er nur mit Sicherung und mit der Warnung vor Datenverlust.
 # shellcheck source=/dev/null
-rw_doctor() ( UPGRADE_MARKER="$2"; . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1; _fail=0; LA_PROJECT=la-x; pg_su_psql() { rw_dpsql "$@"; }; "$1"; echo "fail=$_fail" )
+rw_doctor() ( . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1; UPGRADE_MARKER="$2"; _fail=0; LA_PROJECT=la-x
+  lifeagents_version_marker() { printf '%s' "$W/rwl.version"; }; pg_su_psql() { rw_dpsql "$@"; }; "$1"; echo "fail=$_fail" )
 RWDC='docker exec -it la-x-master lifeagents'
 eq RW.doctor-offen "  [FAIL] Ein Update wurde nicht abgeschlossen. Fortsetzen: „$RWDC update“. Nur wenn das nicht klappt, zurück auf den Stand davor: „$RWDC rollback“ (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).
 fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.offen")"
 eq RW.doctor-offen-ohne-sicherung "  [FAIL] Ein Update wurde nicht abgeschlossen. Fortsetzen: „$RWDC update“.
 fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.ohne")"
+# Fertig ist inzwischen eine aeltere Version als die, auf die die Daten umgebaut sind: `update` allein hilft dann nicht.
+printf 'BACKUP=%s\nSWAPPING=1\nTO_RELEASE=v9.3.0\nFROM_RELEASE=v9.1.0\nFROM_MASTER_IMAGE=m:1\n' "$W/rwl.gpg" > "$W/rwl.aelter"
+echo v9.2.0 > "$W/rwl.version"
+eq RW.doctor-aeltere-version "  [FAIL] Achtung, ein früheres Update ist noch nicht fertig: Installiert ist jetzt v9.2.0, deine Daten sind aber schon zum Teil auf v9.3.0 umgebaut. Sobald es v9.3.0 oder eine neuere Version gibt, gib ein: „$RWDC update“. Oder geh zurück auf v9.1.0, die Version vor dem angefangenen Update: „$RWDC rollback“.$RWV
+fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.aelter")"
+echo v9.1.0 > "$W/rwl.version"
+case "$(rw_doctor _doctor_open_update "$W/rwl.aelter")" in *"Ein Update wurde nicht abgeschlossen. Fortsetzen: „$RWDC update“."*) pass RW.doctor-gescheitert-raet-fortsetzen ;; *) fail RW.doctor-gescheitert-raet-fortsetzen "$(rw_doctor _doctor_open_update "$W/rwl.aelter")" ;; esac
 eq RW.doctor-kein-offenes-update 'fail=0' "$(rw_doctor _doctor_open_update "$W/rwl.fehlt")"
 # Das letzte Update im doctor: Sicherung des offenen Updates mitgeben (die Felder aus dem Auftrag nimmt core.fn_update_report selbst).
 # real-path-test: tests/db/core/test_fn_update_requests.sql (Abschnitt 19: dieselbe Abfrage-Datei gegen die Test-DB)

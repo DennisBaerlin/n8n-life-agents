@@ -314,6 +314,12 @@
 <h2 id="done-not-ready">Installiert, aber der Bot antwortet nicht</h2>
 <p>Das Update ist eingespielt, aber der Bot meldet sich danach nicht richtig zurück. Oft braucht n8n nach dem Start noch ein, zwei Minuten. Schreib dem Bot nach kurzer Wartezeit etwas; antwortet er, ist alles gut.</p>
 <p>Antwortet er auch dann nicht, hilft <code>lifeagents doctor</code> (siehe <a href="#befehle">So gibst du einen Befehl ein</a>). Es zeigt, was noch nicht läuft. Bringt das keine Lösung, gehst du wie bei <a href="#bot-down">Der Bot läuft nicht mehr</a> vor und kehrst notfalls <a href="#rollback">zur vorherigen Version zurück</a>.</p>
+<h2 id="done-open">Installiert, aber ein früheres Update ist noch offen</h2>
+<p>Du hast eine Version installiert, die älter ist als eine, deren Update vorher mittendrin abgebrochen ist. Dieses frühere Update hat deine Daten schon zum Teil umgebaut. Programm und Daten passen deshalb nicht ganz zusammen, und dein Assistent läuft vielleicht nicht vollständig. Die Sicherung von vor dem früheren Update bleibt liegen, bis das geklärt ist.</p>
+<ol>
+<li>Sobald es die Version aus der Nachricht oder eine neuere gibt, installiere sie: über die Karte im Chat oder mit <code>lifeagents update</code> (siehe <a href="#befehle">So gibst du einen Befehl ein</a>). Danach passt wieder alles zusammen.</li>
+<li>Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>. Alles, was du seit der Sicherung gespeichert hast, geht dabei verloren, auch was nach der Installation der jetzigen Version dazukam. Nennt sie ihn nicht, gibt es zu dem früheren Update keine Sicherung; geh dann nicht zurück.</li>
+</ol>
 <h2 id="bot-down">Der Bot läuft nicht mehr</h2>
 <p>Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal (siehe <a href="#befehle">So gibst du einen Befehl ein</a>):</p>
 <ol>

@@ -541,6 +541,31 @@ BEGIN
     IF position('1. DISKDOCKER' IN v_txt) = 0 OR position('2. ' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [18h Platz, Bot laeuft: %]: %', i = 0, v_txt; END IF;
   END LOOP;
 
+  -- 18i installiert, aber die Daten gehoeren zu einer neueren Version (to): nie "fertig", auch wenn der Bot (noch) nicht antwortet
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+    ('core.update.done_open', 'de', 'OPEN {tag} {to}', 'core'), ('core.update.open_note', 'de', 'NOTE {to}', 'core'),
+    ('core.update.todo.open_wait', 'de', 'WAIT {to}', 'core'), ('core.update.todo.open_rollback', 'de', 'ORB', 'core'),
+    ('core.update.partial', 'de', 'PART {failed}', 'core'), ('core.update.todo.help_hint', 'de', 'HINT', 'core')
+  ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
+  UPDATE core.update_requests SET outcome = 'succeeded', reason_code = NULL, changed = NULL, report_params = '{"to": "v0.17.0"}' WHERE id = v_id;
+  FOR i IN 0..1 LOOP
+    r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', i = 0, 'backup', '/b.gpg', 'help_url', 'https://h.example/u.html'));
+    IF r->>'class' IS DISTINCT FROM 'done_open' OR position('OPEN v0.16.0 v0.17.0' IN r->>'text') = 0 OR position('1. WAIT v0.17.0' IN r->>'text') = 0
+       OR position('2. ORB' IN r->>'text') = 0 OR position('HINT' IN r->>'text') = 0 OR position('u.html#done-open' IN (r->'keyboard')::text) = 0
+    THEN RAISE EXCEPTION 'FAIL [18i Bot laeuft: %]: %', i = 0, r; END IF;
+  END LOOP;
+  r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', ''));
+  IF position('ORB' IN r->>'text') > 0 THEN RAISE EXCEPTION 'FAIL [18j ohne Sicherung kein Rueckweg]: %', r; END IF;
+  -- 18k teilweise eingespielt und ein frueheres Update offen: beides sagen, im Terminal ohne die zwei Schritte (doctor nennt sie selbst)
+  UPDATE core.update_requests SET outcome = 'partial', reason_code = 'package', changed = true, report_params = '{"to": "v0.17.0", "failed": "Finanzen", "backup": "/b.gpg"}' WHERE id = v_id;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
+  IF position('PART Finanzen NOTE v0.17.0' IN v_txt) = 0 OR v_txt !~ '\d\. TD .*\n\d\. WAIT v0\.17\.0\n\d\. ORB' THEN RAISE EXCEPTION 'FAIL [18k teilweise]: %', v_txt; END IF;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'terminal', true))->>'text';
+  IF position('NOTE v0.17.0' IN v_txt) = 0 OR position('ORB' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18l teilweise, Terminal]: %', v_txt; END IF;
+  UPDATE core.update_requests SET report_params = '{"to": "", "failed": "Finanzen"}' WHERE id = v_id;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
+  IF position('NOTE' IN v_txt) > 0 OR position('WAIT' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18m ohne offenes Update]: %', v_txt; END IF;
+
   RAISE NOTICE 'test_fn_update_requests: alle Faelle gruen';
 END $$;
 

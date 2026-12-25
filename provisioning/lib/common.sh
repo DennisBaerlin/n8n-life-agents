@@ -47,7 +47,7 @@ classic_install_guard() {
 # Der Chat-Runner (lib/update_runner.sh) setzt LIFEAGENTS_RESULT_FILE und liest danach KEY=VALUE-Zeilen statt aus
 # Exit-Code + Marker-Dateien zu raten (ein Halt endet mit exit 0, ein Paket-Fehler auch): status (running|ok|partial|
 # held|failed), stage (Schritt-Code aus ui_step), changed (true ab der ersten Systemaenderung), reason_code,
-# failed_packages, missing_keys, backup. Ohne Variable (Terminal-Lauf) ist alles ein no-op. Immer rc 0.
+# failed_packages, missing_keys, backup, open_to (upgrade_finish). Ohne Variable (Terminal-Lauf) ist alles ein no-op. Immer rc 0.
 result_set() {
   [ -n "${LIFEAGENTS_RESULT_FILE:-}" ] || return 0
   env_upsert "$LIFEAGENTS_RESULT_FILE" "$1" "$(printf '%s' "$2" | tr '\n' ' ')" 2>/dev/null || true

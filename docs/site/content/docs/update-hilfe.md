@@ -73,6 +73,13 @@ Das Update ist eingespielt, aber der Bot meldet sich danach nicht richtig zurüc
 
 Antwortet er auch dann nicht, hilft `lifeagents doctor` (siehe [So gibst du einen Befehl ein](#befehle)). Es zeigt, was noch nicht läuft. Bringt das keine Lösung, gehst du wie bei [Der Bot läuft nicht mehr](#bot-down) vor und kehrst notfalls [zur vorherigen Version zurück](#rollback).
 
+## Installiert, aber ein früheres Update ist noch offen {#done-open}
+
+Du hast eine Version installiert, die älter ist als eine, deren Update vorher mittendrin abgebrochen ist. Dieses frühere Update hat deine Daten schon zum Teil umgebaut. Programm und Daten passen deshalb nicht ganz zusammen, und dein Assistent läuft vielleicht nicht vollständig. Die Sicherung von vor dem früheren Update bleibt liegen, bis das geklärt ist.
+
+1. Sobald es die Version aus der Nachricht oder eine neuere gibt, installiere sie: über die Karte im Chat oder mit `lifeagents update` (siehe [So gibst du einen Befehl ein](#befehle)). Danach passt wieder alles zusammen.
+2. Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe [Zurück zur vorherigen Version](#rollback). Alles, was du seit der Sicherung gespeichert hast, geht dabei verloren, auch was nach der Installation der jetzigen Version dazukam. Nennt sie ihn nicht, gibt es zu dem früheren Update keine Sicherung; geh dann nicht zurück.
+
 ## Der Bot läuft nicht mehr {#bot-down}
 
 Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal (siehe [So gibst du einen Befehl ein](#befehle)):

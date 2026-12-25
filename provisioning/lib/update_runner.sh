@@ -155,7 +155,7 @@ _ur_bot_up() {
 }
 
 # _ur_report <request_id> <phase> [key=value ...] — Meldung zum Auftrag bauen (core.fn_update_report) und senden; erst nach
-#   2xx gilt sie als zugestellt. Zusatz-Felder (bot_up, backup, log, missing, failed, latest) als key=value, leere zaehlen nicht;
+#   2xx gilt sie als zugestellt. Zusatz-Felder (bot_up, backup, log, missing, failed, latest, to) als key=value, leere zaehlen nicht;
 #   ohne backup gilt die Sicherung eines offenen Updates (ein unterbrochener Lauf traegt keine in seinem Auftrag). Texte/Knoepfe
 #   kommen aus der DB, die Befehle darin (cli, cli_tty) aus rt_master_cli_hint. Immer rc 0: unter set -e darf eine Meldung nie den
 #   Runner beenden.
@@ -216,7 +216,7 @@ _ur_reports_flush() {
 }
 
 # _ur_finish <id> <outcome> [stage] [reason_code] [changed:true|false|null] [detail] [key=value ...] — Ergebnis festhalten und
-#   die Meldung als faellig vormerken; key=value sind ihre Zusatz-Felder (backup, log, missing, failed, latest).
+#   die Meldung als faellig vormerken; key=value sind ihre Zusatz-Felder (backup, log, missing, failed, latest, to).
 #   Ist ein frueheres Update noch offen, sind die Daten schon halb umgebaut: aus false wird true, und seine Sicherung gehoert dazu.
 _ur_finish() {
   local p kv open report='{}' id="$1" o="$2" st="${3:-}" rc="${4:-}" ch="${5:-null}" d="${6:-}"
@@ -368,8 +368,12 @@ _ur_run_one() {
   esac
   rm -rf -- "$work"
   if [ "$latest" != "$tag" ]; then
-    _ur_finish "$id" superseded '' '' null '' "latest=${latest}"; _ur_reports_flush
-    update_check   # die Karte fuer die neuere Version gleich hinterher
+    case "$(_ur_semver_cmp "$latest" "$tag")" in
+      1) _ur_finish "$id" superseded '' '' null '' "latest=${latest}"; _ur_reports_flush
+         update_check ;;   # die Karte fuer die neuere Version gleich hinterher
+      -1) _ur_finish "$id" failed download not_found false "${tag} ist nicht mehr verfügbar, die neueste Version ist jetzt ${latest}."; _ur_reports_flush ;;
+      *) _ur_finish "$id" failed download unknown false "Die neueste Version bei GitHub (${latest:-keine Angabe}) lässt sich nicht mit ${tag} vergleichen."; _ur_reports_flush ;;
+    esac
     return 0
   fi
 
@@ -409,19 +413,19 @@ _ur_run_one() {
 # _ur_conclude <id> <exit-code> <ergebnis-datei> <log> — Ergebnis eines Update-Laufs lesen, Auftrag abschliessen, melden
 #   (Chat-Runner und Fortsetzung nach einem master-Wechsel). Loescht die Ergebnis-Datei.
 _ur_conclude() {
-  local id="$1" rc="$2" rf="$3" log="$4" status stage changed reason missing failed backup detail
+  local id="$1" rc="$2" rf="$3" log="$4" status stage changed reason missing failed backup detail open_to
   status="$(_ur_result "$rf" status)"; stage="$(_ur_result "$rf" stage)"; changed="$(_ur_result "$rf" changed)"
   reason="$(_ur_result "$rf" reason_code)"; missing="$(_ur_result "$rf" missing_keys)"
   failed="$(_ur_result "$rf" failed_packages)"; backup="$(_ur_result "$rf" backup)"
-  detail="$(_ur_last_error "$log")"
+  detail="$(_ur_last_error "$log")"; open_to="$(_ur_result "$rf" open_to)"
 
   # Das Ergebnis steht zuerst in der DB, bevor auf Helfer, n8n oder Telegram gewartet wird.
   if [ "$status" = held ]; then
     _ur_finish "$id" held "${stage:-preflight}" '' false '' "missing=${missing}" "log=${log}"
   elif [ "$rc" -eq 0 ] && [ "$status" = ok ]; then
-    _ur_finish "$id" succeeded "${stage:-final}"
+    _ur_finish "$id" succeeded "${stage:-final}" '' null '' "to=${open_to}"
   elif [ "$rc" -eq 0 ] && [ "$status" = partial ]; then
-    _ur_finish "$id" partial "${stage:-final}" "${reason:-package}" true "$detail" "failed=${failed}" "log=${log}" "backup=${backup}"
+    _ur_finish "$id" partial "${stage:-final}" "${reason:-package}" true "$detail" "failed=${failed}" "log=${log}" "backup=${backup}" "to=${open_to}"
   else
     # Kein/unvollstaendiges Ergebnis = abgebrochen. changed unbekannt -> null (die Hilfe behandelt das vorsichtig).
     _ur_finish "$id" failed "${stage:-unknown}" "${reason:-unknown}" "${changed:-null}" "$detail" "log=${log}" "backup=${backup}"

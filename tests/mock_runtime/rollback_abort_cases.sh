@@ -3,7 +3,7 @@
 # Der Durchlauf stirbt der Reihe nach an jeder Aktion nach aussen (RW_ABBRUCH). Danach zaehlt nur: eine ganze App-Datenbank, keine gute Kopie
 # weg, n8n laeuft nach dem naechsten Minuten-Lauf, und ein weiterer Rueckweg kommt an. RA_VOLL=1 faehrt jedes Paar aus Abbruch und Erholung.
 # real-path-test: .github/workflows/genericity.yml (Schritt "Version jump, abort 3": echte Abbilder, Wechsel, Sicherung)
-# shellcheck shell=bash disable=SC1111,SC2016,SC2034,SC2154  # Texte der Kind-Skripte stehen in einfachen Quotes; R0-R3, RW, RWT setzt rollback_retry_cases.sh
+# shellcheck shell=bash disable=SC1111,SC2016,SC2034,SC2153,SC2154  # Texte der Kind-Skripte stehen in einfachen Quotes; R0-R3, RW, RWT setzt rollback_retry_cases.sh
 RA_JOBS="${RA_JOBS:-$(nproc)}"
 mkdir -p "$W/ra_erg"; export RW_WECHSEL=echt UPDATE_BOT_WAIT_TRIES=1   # der Bot antwortet hier nie
 
@@ -65,6 +65,17 @@ ra_reihe strgc "$RA_N" ra_strgc
 # Das alte Release stirbt beim Einspielen: seine Daten duerfen dann halb umgebaut sein, die von vor dem Rueckweg nicht weg.
 ra_einspielen() { ra_neu "m$1"; ra_zurueck; RW_ABBRUCH="$1" ra_minute; ra_minute; ra_heil "halb $R1"; ra_ankommen; }
 ra_reihe einspielen "$RA_M" ra_einspielen
+# Bringt das alte Release ein anderes n8n mit, sichert es davor selbst: Sein Merkzettel nennt eine Sicherung, die es bei einem Abbruch noch nicht gibt.
+ra_pin() { local RA_FERTIG="$R1|$R1|Daten $R1|2 | n8n=Daten $R1 | n8n an | Vermerk nein"; rw_n8n_pin "$@"; }
+ra_rat() ( . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1; UPGRADE_MARKER="$RW/state/upgrade.pending"; RB_NOTE="$RW/state/rollback.pending"; UPGRADE_BACKUP_DIR="$RW/bk"; _fail=0
+  lifeagents_version_marker() { printf '%s' "$RW/VERSION"; }; _doctor_open_update | grep -oE 'lifeagents (update|rollback)' | sort -u | tr '\n' ' ' )   # der Rat von doctor in dieser Lage
+ra_neu nz; ra_zurueck; RW_ABBRUCH=0 ra_pin ra_minute; cp "$RW/punkte" "$W/ra_erg/einspielen-anderes-n8n.punkte"; RA_A="$(ra_punkte)"
+eq RA.anderes-n8n-glatt "$R1|$R1|Daten $R1|2 | n8n=Daten $R1 | n8n an | Vermerk nein" "$(ra_lage)"
+ra_pinlauf() { RW_ABBRUCH="$1" ra_minute; ra_minute; ra_heil "halb $R1"; ra_ankommen; }
+ra_pinreihe() { ra_neu "n$1"; ra_zurueck; ra_pin ra_pinlauf "$1"; }
+ra_reihe einspielen-anderes-n8n "$RA_A" ra_pinreihe
+ra_neu nr; ra_zurueck; RW_ABBRUCH="$(grep -nm1 '^mv .*pre-upgrade-2.dump.gpg$' "$W/ra_erg/einspielen-anderes-n8n.punkte" | cut -d: -f1)" ra_pin ra_minute; ra_minute
+eq RA.sicherung-fehlt-doctor-raet-rueckweg "ja lifeagents rollback " "$(rw_merkzettel) $(ra_rat)"
 
 # Abbruch auch in der Erholung: je Lage, die ein Abbruch hinterlaesst, stirbt der Minuten-Lauf an jeder seiner Aktionen.
 ra_erholung() {   # ra_erholung <n> — Abbruch des Rueckwegs an Punkt n, dann der Minuten-Lauf an jedem Punkt
@@ -96,7 +107,7 @@ ra_reihe wiederholung "$RA_W" ra_wdh
 ra_voll() { ra_neu "v$1"; RW_VOLL="$1" ra_zurueck; [ -f "$RW/swap/state" ] || [ "$(cat "$RW/n8n")" = an ] || printf ' n8n-aus-bei-voller-Platte'; ra_minute; ra_heil; ra_ankommen; }
 ra_reihe platte-voll 8 ra_voll
 ra_neu platz; RW_FREI=50 ra_zurueck; eq RA.zu-wenig-platz "$R2|$R2|Daten $R2|1 | n8n=Daten $R2 | n8n an | Vermerk nein" "$(ra_lage)"
-for f in anlegen herstellen tausch; do ra_neu "f_$f"; ra_zurueck $f; eq "RA.scheitert-$f" "$R2|$R2|Daten $R2|1 | n8n=Daten $R2 | n8n an | Vermerk nein" "$(ra_lage)"; done
+for f in anlegen herstellen gpg tausch; do ra_neu "f_$f"; ra_zurueck $f; eq "RA.scheitert-$f" "$R2|$R2|Daten $R2|1 | n8n=Daten $R2 | n8n an | Vermerk nein" "$(ra_lage)"; done
 rw_sagt RA.scheitert-satz "Es wurde nichts geändert, dein Assistent läuft weiter wie bisher. Noch einmal versuchen: „$RWC rollback“."
 
 # Unterbrochen: eine Meldung mit dem naechsten Schritt, nicht jede Minute eine.
@@ -116,6 +127,33 @@ ra_neu altr1; ra_zurueck; RW_ALTES_R1=1 ra_minute; eq RA.altes-release-ohne-verm
 # Ein neueres Update, das wirklich laeuft, schliesst den offenen Rueckweg mit ab; eins, das scheitert, nicht.
 ra_neu neuer halbweg; echo "Daten $R1" > "$RW/db"; rw_update "$R3" r3 spaet; eq RA.neueres-update-scheitert "ja Daten $R2" "$(ra_vermerk) $(cat "$RW/dbs/n8n_before_rollback/inhalt")"
 rw_lauf "$R3"; eq RA.neueres-update-raeumt "$R3|$R3|Daten $R3|2 | n8n=Daten $R3 | n8n an | Vermerk nein" "$(ra_lage)"
+# Dabei faellt der Strom aus: Ist die neue Version fertig, raet nichts mehr zum Rueckweg (er kostete alles seither), und der Minuten-Lauf raeumt.
+RA_NEU="$R3|$R3|Daten $R3|2 | n8n=Daten $R3 | n8n an | Vermerk nein"
+ra_neu uz halbweg; echo "Daten $R1" > "$RW/db"; RW_ABBRUCH=0 rw_update "$R3" r3; cp "$RW/punkte" "$W/ra_erg/neueres-update-raeumt.punkte"; RA_U="$(ra_punkte)"
+ra_neueres() {
+  ra_neu "u$1" halbweg; echo "Daten $R1" > "$RW/db"; RW_ABBRUCH="$1" rw_update "$R3" r3; : > "$RW/tg"
+  if [ "$(cat "$RW/VERSION") $(rw_merkzettel)" = "$R3 nein" ]; then
+    [ -z "$(ra_rat)" ] || printf ' doctor-raet:%s' "$(ra_rat)"
+    ra_minute; [ ! -s "$RW/tg" ] || printf ' Meldung:%s' "$(cat "$RW/tg")"
+  else ra_minute; [ "$(cat "$RW/dbs/n8n_before_rollback/inhalt")" = "Daten $R2" ] || printf ' Daten-von-vor-dem-Rueckweg-weg'; rw_lauf "$R3"; fi
+  [ "$(ra_lage)" = "$RA_NEU" ] || printf ' Ziel-verfehlt: %s' "$(ra_lage)"
+}
+ra_reihe neueres-update-raeumt "$RA_U" ra_neueres
+
+# Das alte Release laeuft durch, aber ein Paket oder die Workflows fehlen: nicht fertig, die Daten von davor bleiben, eine Meldung nennt den Befehl.
+RA_TEIL="$R1|$R1|Daten $R1|1 | n8n=Daten $R1 n8n_before_rollback=Daten $R2 | n8n an | Vermerk ja"
+ra_tg() { printf '%s %s' "$(wc -l < "$RW/tg" | tr -d ' ')" "$(grep -oE 'lifeagents (update|rollback)' "$RW/tg" | sort -u | tr '\n' ' ')"; }
+for f in paket schluessel; do
+  ra_neu "t_$f"; ra_zurueck; ra_minute $f; ra_minute; eq "RA.unvollstaendig-$f" "$RA_TEIL 1 lifeagents rollback " "$(ra_lage) $(ra_tg)"
+  : > "$RW/tg"; ra_zurueck $f; eq "RA.unvollstaendig-$f-direkt" "$RA_TEIL 0 " "$(ra_lage) $(ra_tg)"
+  ra_zurueck; eq "RA.unvollstaendig-$f-dann-fertig" "$RA_FERTIG" "$(ra_lage)"
+done
+ra_neu t_alt; ra_zurueck; RW_ALTES_R1=1 ra_minute paket; eq RA.unvollstaendig-altes-release "$RA_TEIL 1 lifeagents rollback " "$(ra_lage) $(ra_tg)"
+: > "$RW/tg"; RW_ALTES_R1=1 ra_zurueck paket; eq RA.unvollstaendig-altes-release-direkt "$RA_TEIL 0 " "$(ra_lage) $(ra_tg)"
+# Der Helfer des Wechsels startet nicht: Die Daten sind schon getauscht, also darf nichts "nichts geaendert" sagen.
+ra_neu t_helfer; RW_HELFER=tot ra_zurueck; eq RA.helfer-startet-nicht "$R2|$R1|Daten $R1|1 | n8n=Daten $R1 n8n_before_rollback=Daten $R2 | n8n an | Vermerk ja" "$(ra_lage)"
+rw_sagt RA.helfer-startet-nicht-satz 'Der Helfer für den master-Wechsel ließ sich nicht starten'
+eq RA.helfer-startet-nicht-kein-nichts-geaendert 0 "$(grep -c 'ichts geändert' "$RW/log")"
 
 # Rest einer aelteren Fassung, die ohne Vermerk umbenannte und dann herstellte: die App-Datenbank fehlt oder ist halb.
 ra_rest() {   # ra_rest <fall> <fehlt|halb|ganz>
@@ -144,7 +182,6 @@ ra_update() {   # ra_update <fehlerstelle> [auftrag] — der master ist schon R2
   printf 'PHASE=swapped\nMODE=update\nTAG=%s\nFROM=%s\nTO=%s\nREQUEST_ID=%s\nALLOW_DOWNGRADE=0\n' "$R2" "$(cat "$RW/master")" "$(rw_ref r2)" "${2:-}" > "$RW/swap/state"
   rw_ref r2 > "$RW/master"; echo 'services: {} # id-r2' > "$RW/compose.yml"; : > "$RW/tg"; ra_minute "$1"
 }
-ra_tg() { printf '%s %s' "$(wc -l < "$RW/tg" | tr -d ' ')" "$(grep -oE 'lifeagents (update|rollback)' "$RW/tg" | sort -u | tr '\n' ' ')"; }
 rw_neu t_spaet; ra_update spaet; eq RA.terminal-update-scheitert 'an 1 lifeagents update ' "$(cat "$RW/n8n") $(ra_tg)"
 rw_neu t_held; ra_update held; eq RA.terminal-update-wartet-sagt-es 'an 1' "$(cat "$RW/n8n") $(wc -l < "$RW/tg" | tr -d ' ')"
 rw_neu c_held; ra_update held 7; eq RA.chat-update-wartet-eine-antwort 'an 0' "$(cat "$RW/n8n") $(wc -l < "$RW/tg" | tr -d ' ')"
@@ -157,6 +194,7 @@ ra_neu e_helfer; RW_HELFER=zurueck ra_zurueck; ra_minute; ra_minute; eq RA.rueck
 rw_neu p_held; rw_update "$R2" r2 held; : > "$RW/tg"; ra_zurueck; ra_minute
 eq RA.nur-programm "$R1|$R1|Daten $R1|0 | n8n=Daten $R1 | n8n an | Vermerk nein" "$(ra_lage)"
 eq RA.nur-programm-meldung '1 1' "$(wc -l < "$RW/tg" | tr -d ' ') $(grep -c 'Deine Daten sind geblieben, wie sie waren' "$RW/tg")"
+rw_neu p_teil; rw_update "$R2" r2 held; : > "$RW/tg"; ra_zurueck; ra_minute paket; eq RA.nur-programm-unvollstaendig "$R1|$R1|Daten $R1|0 an 1 lifeagents update " "$(rw_stand) $(cat "$RW/n8n") $(ra_tg)"
 rw_neu p_helfer; rw_update "$R2" r2 held; : > "$RW/tg"; RW_HELFER=zurueck ra_zurueck; ra_minute; eq RA.nur-programm-startet-nicht "$R2|$R1|Daten $R1|0 an 1 lifeagents rollback  nein" "$(rw_stand) $(cat "$RW/n8n") $(ra_tg) $(ra_vermerk)"
 rw_neu p_glatt; rw_update "$R2" r2 held; rm -rf "$W/ra_pbasis"; mv "$RW" "$W/ra_pbasis"; RW="$W/ra_pbasis"; find "$RW" -type f -exec sed -i "s|/rw_p_glatt/|/ra_pbasis/|g" {} +
 ra_neu pz pbasis; RW_ABBRUCH=0 ra_zurueck; cp "$RW/punkte" "$W/ra_erg/nur-programm.punkte"; RA_P="$(ra_punkte)"

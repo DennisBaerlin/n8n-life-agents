@@ -401,11 +401,13 @@ _upg_compose_can_rollback() {
 
 # _upg_rollback_src -> der Merkzettel, aus dem `lifeagents rollback` zurueckgeht: der eines offenen Updates, sonst der Vermerk
 #   eines Rueckwegs, dem nur noch das Programm fehlt, sonst die Begleitdatei .meta der juengsten Sicherung (upgrade_prepare);
-#   leer = keine Sicherung (auch, wenn der Ordner fehlt: nie ein Update).
+#   leer = keine Sicherung (auch, wenn der Ordner fehlt: nie ein Update). Bei offenem Rueckweg gilt ein Merkzettel erst mit seiner
+#   Sicherung: Auch das Einspielen des alten Release schreibt einen (anderes n8n), und bis sie da ist, kennt nur der Vermerk den Weg.
 _upg_rollback_src() {
-  local b
-  if [ -f "$UPGRADE_MARKER" ]; then printf '%s' "$UPGRADE_MARKER"; return 0; fi
-  if [ -n "$(_rb_get KEEP_DB)" ]; then printf '%s' "$RB_NOTE"; return 0; fi
+  local b note=''
+  if [ -n "$(_rb_get KEEP_DB)" ] && ! _rb_stale; then note="$RB_NOTE"; fi
+  if [ -f "$UPGRADE_MARKER" ] && { [ -z "$note" ] || [ -n "$(upgrade_open_backup)" ]; }; then printf '%s' "$UPGRADE_MARKER"; return 0; fi
+  if [ -n "$note" ]; then printf '%s' "$note"; return 0; fi
   b="$(find "$UPGRADE_BACKUP_DIR" -maxdepth 1 -name 'pre-upgrade-*.dump.gpg' -printf '%T@\t%p\n' 2>/dev/null | sort -rn | head -n1 | cut -f2- || true)"
   printf '%s' "${b:+${b}.meta}"
 }

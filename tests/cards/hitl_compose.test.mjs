@@ -507,3 +507,18 @@ test('Gleiche Karte nach Anpassen: Hinweis unter dem Bild und im Text, nur fuer 
     assert.ok(!compose(sum('book'), null, u).owner.caption.includes('Unverändert'));
   }
 });
+
+// Bank-Zettel: gesendet ist nur, was Telegram mit einer message_id angenommen hat; der Knoten rechnet, das Modell bekommt die Zahlen
+test('Bank-Zettel: nicht zugestellte Nachrichten gelten nicht als gesendet', () => {
+  const dir = path.join(ROOT, 'packages', 'finance', 'workflows');
+  const wf = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('-agent.finance.tool_send_bank_todos.json'))), 'utf8'));
+  const js = wf.nodes.find((n) => n.name === 'Return sent').parameters.jsCode;
+  const run = (items) => new Function('$input', js)({ all: () => items.map((json) => ({ json })) });
+  const ok = { ok: true, result: { message_id: 7 } }, bad = { error: 'Bad Request' };
+  const all = run([ok, ok]), some = run([ok, bad, ok]), none = run([bad, bad]);
+  assert.deepEqual([all, some, none].map((r) => r.length), [1, 1, 1]);
+  assert.deepEqual([all, some, none].map((r) => r[0].json.sent), [true, true, false]);
+  assert.match(all[0].json.note, /already sent/);
+  assert.match(some[0].json.note, /2 of 3/);
+  assert.match(none[0].json.note, /could not be delivered/);
+});

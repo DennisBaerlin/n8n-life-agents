@@ -32,15 +32,25 @@ return groups.map((g) => ({ json: bankTodoMessage(U, g, true) }));
         ,@('sent', 'false', 'boolean')
         ,@('note', 'Nothing is open at the bank. Tell the user in one short sentence.', 'string')
     ) -Name 'Return nothing'
-    $retSent = Build-Return @(1100, 120) @(
-        ,@('ok', 'true', 'boolean')
-        ,@('sent', 'true', 'boolean')
-        ,@('note', 'The list per bank was already sent as separate messages with a done button. Do not repeat it; reply with at most one short sentence.', 'string')
-    ) -Name 'Return sent'
+    # sent = Telegram hat die Nachricht angenommen (message_id da), wie in core.sub_send_chat_prompt; ein Fehler kommt hier als Item an.
+    $retSent = [ordered]@{
+        parameters = [ordered]@{ jsCode = @'
+const all = $input.all();
+const n = all.filter((i) => ((i.json || {}).result || {}).message_id).length;
+const note = n === 0
+  ? 'The list could not be delivered to Telegram. Tell the user in one short sentence and offer to try again.'
+  : (n < all.length
+    ? `Only ${n} of ${all.length} messages (one per bank) were delivered. Tell the user that part of the list is missing and offer to send it again.`
+    : 'The list per bank was already sent as separate messages with a done button. Do not repeat it; reply with at most one short sentence.');
+return [{ json: { ok: true, sent: n > 0, delivered: n, total: all.length, note } }];
+'@ }
+        type = 'n8n-nodes-base.code'; typeVersion = 2; position = @(1100, 120)
+        id = (New-Id); name = 'Return sent'
+    }
 
     $sticky = Build-Sticky 'Doc Bank-Zettel' @(120, -360) `
         'Bank-Zettel auf Nachfrage (nur Lesen)' `
-        'Read todos liest finance.fn_bank_todo_groups: Owner alles, erwachsenes Mitglied die eigenen, Kind nichts; Betrag, Rhythmus und Termine kommen aus der Kette, nie vom Modell. Je Bank und Inhaber eine Nachricht mit Knopf btodo:<erste-id>:<max-id>. Nichts offen -> ein Satz vom Modell. Schreibt nichts; erledigt wird erst durch den Knopf (finance.fn_handle_bank_todo_cb).' 300 520
+        'Read todos liest finance.fn_bank_todo_groups: Owner alles, erwachsenes Mitglied die eigenen, Kind nichts; Betrag, Rhythmus und Termine kommen aus der Kette, nie vom Modell. Je Bank und Inhaber eine Nachricht mit Knopf btodo:<erste-id>:<max-id>. Nichts offen -> ein Satz vom Modell. Return sent zählt, was Telegram angenommen hat (message_id); fehlt etwas, sagt es das Modell. Schreibt nichts; erledigt wird erst durch den Knopf (finance.fn_handle_bank_todo_cb).' 300 520
 
     $nodes = @($trig, $read, $build, $ifNothing, $send, $retNone, $retSent, $sticky)
     $conns = [ordered]@{

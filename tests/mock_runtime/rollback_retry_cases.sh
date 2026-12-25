@@ -259,3 +259,64 @@ rw_merken() (
   cat "$UPGRADE_STATE_DIR/$LA_OWN_IMAGES_FILE" 2>/dev/null
 )
 eq RW.wechsel-merkt-ausgang "$(rw_ref r1)" "$(rw_merken)"
+
+# Der Runner bricht vor dem Update ab (kaputtes Tag, dev-Stand, Netz, Platz) oder der Wechsel rollt zurueck: "nichts geaendert"
+# gilt nur ohne offenes frueheres Update, sonst true mit dessen Sicherung.
+rw_runner() (   # rw_runner <fall> <merkzettel> -> "<outcome> <changed>|<backup>", wie es an core.fn_update_request_finish geht
+  UPGRADE_MARKER="$2"; rm -f "$W/rwr.p"
+  _ur_sql() { case "$2" in *fn_update_request_finish*) printf '%s' "$1" > "$W/rwr.p" ;; *fn_update_cmp*) case "$1" in *dev*) ;; *) echo 1 ;; esac ;; esac; }
+  _ur_reports_flush() { :; }; _ur_alert() { :; }; _ur_notice() { :; }; _up_stop() { :; }; _ur_lock_release() { :; }; _ur_bot_up() { :; }
+  _gh_http() { printf '{"tag_name":"v9.2.0"}' > "$3"; printf '%s' "$RWR_HTTP"; }; _ur_free_kb() { echo 1; }; RWR_HTTP=200
+  master_swap_resolve() { printf '%s' "$RWR_SWAP"; }; master_swap_close() { :; }; svc_start() { :; }
+  _swap_get() { case "$1" in REQUEST_ID) echo 7 ;; TAG) echo v9.2.0 ;; MODE) echo update ;; esac; }
+  case "$1" in
+    tag) _ur_run_one 7 kaputt update v9.1.0 ;;
+    dev) _ur_run_one 7 v9.2.0 update dev ;;
+    netz) RWR_HTTP=000; _ur_run_one 7 v9.2.0 update v9.1.0 ;;
+    platz) _ur_run_one 7 v9.2.0 update v9.1.0 ;;
+    zurueck) RWR_SWAP=rolled_back; _ur_swap_continue ;;
+    unterbrochen) RWR_SWAP=interrupted; _ur_swap_continue ;;
+    held) printf 'status=held\nchanged=false\n' > "$W/rwr.erg"; _ur_conclude 7 0 "$W/rwr.erg" "$W/rwr.log" ;;
+  esac >/dev/null 2>&1
+  jq -r '"\(.outcome) \(.changed)|\(.report.backup // "")"' "$W/rwr.p"
+)
+for f in tag dev netz platz zurueck held; do
+  o=failed; [ "$f" != held ] || o=held
+  eq "RW.runner-$f-ohne-offenes-update" "$o false|" "$(rw_runner "$f" "$W/rwl.fehlt")"
+  eq "RW.runner-$f-mit-offenem-update" "$o true|$W/rwl.gpg" "$(rw_runner "$f" "$W/rwl.offen")"
+done
+eq RW.runner-unterbrochen-nennt-sicherung "failed null|$W/rwl.gpg" "$(rw_runner unterbrochen "$W/rwl.offen")"
+printf 'BACKUP=%s\n' "$W/rwl.gibtsnicht" > "$W/rwl.ohne"
+eq RW.runner-offen-ohne-sicherung 'failed true|' "$(rw_runner netz "$W/rwl.ohne")"
+
+# Ein unterbrochener Lauf (core.fn_update_request_claim) traegt keine Sicherung in seinem Auftrag: die Meldung nimmt die offene.
+rw_bericht() (   # rw_bericht <merkzettel> [key=value] -> backup in der Meldung
+  UPGRADE_MARKER="$1"; shift
+  _ur_sql() { case "$2" in *'fn_update_report('*) printf '%s' "$1" > "$W/rwb.p"; printf '{}' ;; esac; }; _ur_send() { return 1; }; _up_close() { :; }
+  _ur_report 7 result bot_up=true "$@" >/dev/null 2>&1; jq -r '.backup // ""' "$W/rwb.p"
+)
+eq RW.bericht-offene-sicherung "$W/rwl.gpg" "$(rw_bericht "$W/rwl.offen")"
+eq RW.bericht-leere-angabe-zaehlt-nicht "$W/rwl.gpg" "$(rw_bericht "$W/rwl.offen" backup=)"
+eq RW.bericht-eigene-angabe-gewinnt /x.gpg "$(rw_bericht "$W/rwl.offen" backup=/x.gpg)"
+eq RW.bericht-ohne-offenes-update '' "$(rw_bericht "$W/rwl.fehlt")"
+
+# doctor: offenes Update mit fertigem Befehl; den Rueckweg nennt er nur mit Sicherung und mit der Warnung vor Datenverlust.
+# shellcheck source=/dev/null
+rw_doctor() ( UPGRADE_MARKER="$2"; . "$ROOT/provisioning/doctor.sh" >/dev/null 2>&1; _fail=0; LA_PROJECT=la-x; pg_su_psql() { rw_dpsql "$@"; }; "$1"; echo "fail=$_fail" )
+RWDC='docker exec -it la-x-master lifeagents'
+eq RW.doctor-offen "  [FAIL] Ein Update wurde nicht abgeschlossen. Fortsetzen: $RWDC update. Nur wenn das nicht klappt, zurück auf den Stand davor: $RWDC rollback (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).
+fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.offen")"
+eq RW.doctor-offen-ohne-sicherung "  [FAIL] Ein Update wurde nicht abgeschlossen. Fortsetzen: $RWDC update.
+fail=1" "$(rw_doctor _doctor_open_update "$W/rwl.ohne")"
+eq RW.doctor-kein-offenes-update 'fail=0' "$(rw_doctor _doctor_open_update "$W/rwl.fehlt")"
+# Das letzte Update im doctor: Sicherung des offenen Updates mitgeben (die Felder aus dem Auftrag nimmt core.fn_update_report selbst).
+# real-path-test: tests/db/core/test_fn_update_requests.sql (Abschnitt 18)
+rw_dpsql() { case "$*" in *fn_update_report*) printf '%s' "$*" > "$W/rwd.sql"; echo Hilfe ;; *) echo 7 ;; esac; }
+rw_doctor _doctor_last_update "$W/rwl.offen" >/dev/null
+if grep -qF "'backup', '$W/rwl.gpg'" "$W/rwd.sql"; then pass RW.doctor-letztes-update-sicherung; else fail RW.doctor-letztes-update-sicherung "$(cat "$W/rwd.sql")"; fi
+
+# Meldungen: "dieser Versuch" statt "nichts geaendert" (ein frueheres Update kann offen sein), Befehle samt docker-Aufruf.
+rw_major() ( LA_PROJECT=la-x; PG_VERSION=17; svc_is_active() { :; }; pg_su_exec() { echo 16; }; die_because() { echo "$2"; exit 1; }; upgrade_detect )
+case "$(rw_major)" in *'Update abgebrochen, dieser Versuch hat nichts geändert.') pass RW.pg-major-satz ;; *) fail RW.pg-major-satz "$(rw_major)" ;; esac
+rw_keinziel() ( LA_PROJECT=la-x; UPGRADE_MARKER="$W/rwl.ziel"; printf 'FROM_RELEASE=v9.1.0\n' > "$UPGRADE_MARKER"; _upg_master_of() { return 1; }; _upg_record_master_from 2>&1 )
+case "$(rw_keinziel)" in *"aber '$RWDC rollback' kann danach nicht auf v9.1.0 zurückgehen."*) pass RW.kein-ziel-befehl ;; *) fail RW.kein-ziel-befehl "$(rw_keinziel)" ;; esac

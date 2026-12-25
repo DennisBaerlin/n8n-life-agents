@@ -25,10 +25,10 @@
 --   (die Seite beschreibt je Klasse den Befehl). `terminal: true` (lifeagents doctor, ein Terminal) nimmt stattdessen die
 --   Befehls-Fassungen core.update.cmd.* mit den Befehlen: cli/cli_tty liefert der Runner (rt_master_cli_hint:
 --   `docker exec -i|-it <projekt>-master lifeagents`; -it fuer Befehle mit Rueckfrage). Nur dieses Muster gilt, sonst der
---   Standard-Projektname `lifeagents`. Der Rueckweg-Schritt erscheint nur, wenn `lifeagents rollback` laufen kann
---   (Vorbedingung von upgrade_rollback: irgendeine Versionsangabe als Ausgang).
+--   Standard-Projektname `lifeagents`. Der Rueckweg-Schritt erscheint nur, wenn `lifeagents rollback` dieses Update
+--   zuruecknehmen kann: irgendeine Versionsangabe als Ausgang und eine Sicherung davon.
 --   p: {request_id, phase:'start'|'result'|'progress_plan', bot_up?(Default true), help_url?, repo_slug?, backup?, log?,
---       missing?, failed?, latest?, cli?, cli_tty?, terminal?}
+--       missing?, failed?, latest?, cli?, cli_tty?, terminal?} — backup, log, missing, failed, latest sonst aus report_params
 --   Rueckgabe: {text, keyboard:[[...]], class} — unbekannter Auftrag -> {text:'', keyboard:[]}. Nie RAISE.
 --     progress_plan: {start:{pct,text,stopped}, stages:{<code>:{pct,text,stopped}}, done:{pct,text}}
 --   INVOKER (root ueber pg_su_psql, Postgres-Container). Tests: tests/db/core/test_fn_update_requests.sql
@@ -91,12 +91,13 @@ BEGIN
     IF NOT FOUND THEN
         RETURN jsonb_build_object('text', '', 'keyboard', '[]'::jsonb, 'class', NULL);
     END IF;
+    p := COALESCE(v_r.report_params, '{}'::jsonb) || p;   -- Felder aus dem Auftrag; eine Angabe im Aufruf gewinnt
 
     v_lang := agent.fn_person_lang(NULL)->>'lang';   -- NULL = Owner
     -- ohne gueltiges cli_tty: aus cli ableiten (-i -> -it), nie den -i-Befehl fuer eine Rueckfrage
     v_cli_tty := CASE WHEN COALESCE(p->>'cli_tty', '') ~ v_cli_rx
                       THEN p->>'cli_tty' ELSE regexp_replace(v_cli, '^docker exec -i ', 'docker exec -it ') END;
-    v_can_rb  := v_r.from_version IS NOT NULL;
+    v_can_rb  := v_r.from_version IS NOT NULL AND COALESCE(p->>'backup', '') <> '';   -- ohne: rollback naehme die Sicherung des vorigen Updates
     -- Codes -> ganze Katalog-Keys (locale_lint 8: SQL nennt Keys nur vollstaendig); Unbekanntes -> .unknown
     v_stage_key := COALESCE((SELECT s->>'key' FROM jsonb_array_elements(v_stages) s WHERE s->>'code' = v_r.stage),
                             'core.update.stage.unknown');
@@ -127,6 +128,9 @@ BEGIN
     v_params := v_params || jsonb_build_object('from_note',
         CASE WHEN core.fn_version_base(v_r.from_version) IS NOT NULL
              THEN core.fn_ui_text('core.update.from_note', v_lang, v_params) ELSE '' END);
+    -- wartet auf eine Angabe: "laeuft weiter wie bisher" nur, wenn kein frueheres Update offen ist (changed=true)
+    v_params := v_params || jsonb_build_object('running', core.fn_ui_text(
+        CASE WHEN v_r.changed IS TRUE THEN 'core.update.held.open' ELSE 'core.update.held.running' END, v_lang, v_params));
 
     IF p->>'phase' = 'progress_plan' THEN
         v_filled := core.fn_ui_text('core.update.bar.filled', v_lang);

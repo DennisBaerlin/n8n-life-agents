@@ -338,6 +338,38 @@ _doctor_compose_pod() {
   done <<<"$(reach_lan_doctor)"
 }
 
+# _doctor_open_update — ein unvollendetes Update (upgrade_guard.sh-Merkzettel): der naechste 'lifeagents update' setzt es fort; den
+#   Rueckweg nur mit dessen Sicherung nennen, sonst naehme er die des vorigen Updates.
+_doctor_open_update() {
+  local _backup _cli
+  _backup="$(upgrade_open_backup)" || return 0
+  _cli="$(rt_master_cli_hint tty)"
+  _red "Ein Update wurde nicht abgeschlossen. Fortsetzen: ${_cli} update.${_backup:+ Nur wenn das nicht klappt, zurück auf den Stand davor: ${_cli} rollback (alles, was seit der Sicherung gespeichert wurde, geht dabei verloren; der Befehl fragt vorher nach).}"
+}
+
+# _doctor_last_update — das letzte Update der letzten 7 Tage ist gescheitert -> dieselbe Hilfe wie im Chat (core.fn_update_report, das
+#   fehlende Angabe, Sicherung und Protokoll selbst aus dem Auftrag liest; die Sicherung eines offenen Updates geht vor).
+_doctor_last_update() {
+  local _lastfail _help _cli _clit _backup
+  _lastfail="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
+    "SELECT id FROM (SELECT id, outcome FROM core.update_requests WHERE finished_at > now() - interval '7 days'
+                      ORDER BY finished_at DESC, id DESC LIMIT 1) l
+      WHERE outcome IN ('partial','held','failed','interrupted')" 2>/dev/null || true)"
+  if [ -n "$_lastfail" ]; then
+    # Befehle wie im Chat (rt_master_cli_hint); sie stehen im SQL-Text, darum nur mit unverdaechtigen Zeichen, sonst Rueckfall der fn.
+    _cli="$(rt_master_cli_hint)"; _clit="$(rt_master_cli_hint tty)"
+    case "${_cli}${_clit}" in *[!A-Za-z0-9\ _.-]*) _cli=''; _clit='' ;; esac
+    _backup="$(upgrade_open_backup || true)"; case "$_backup" in *[!A-Za-z0-9/_.-]*) _backup='' ;; esac
+    _help="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
+      "SELECT core.fn_update_report(jsonb_build_object('request_id', ${_lastfail}::bigint, 'phase', 'result', 'bot_up', true,
+                                                       'cli', '${_cli}', 'cli_tty', '${_clit}', 'terminal', true)
+                                    || CASE WHEN '${_backup}' <> '' THEN jsonb_build_object('backup', '${_backup}') ELSE '{}' END)->>'text'" 2>/dev/null || true)"
+    _warn "Das letzte Update hat nicht vollständig geklappt:"
+    printf '%s\n' "$_help" | sed 's/^/         /'
+  fi
+  return 0
+}
+
 main() {
   printf 'Diagnose — n8n-life-agents Provisioning\n'
   # --- disk ---
@@ -392,10 +424,7 @@ main() {
       esac
     done < <(n8n_patch_ids)
   fi
-  # Ein unvollendetes Update (upgrade_guard.sh-Merkzettel) — der naechste 'lifeagents update' setzt es fort.
-  if [ -f /var/lib/lifeagents/upgrade.pending ]; then
-    _red "Ein Update wurde nicht abgeschlossen — 'lifeagents update' erneut starten (setzt mit der vorhandenen Sicherung fort) oder mit 'lifeagents rollback' zurück auf den Stand davor"
-  fi
+  _doctor_open_update
 
   # --- Update im Chat: Tick-Schleife im master (compose.yml, lib/update_runner.sh update_tick) ---
   _doctor_compose_tick
@@ -404,7 +433,7 @@ main() {
   _doctor_release_version
   _doctor_backup
   if [ "$(id -u)" -eq 0 ] && need_su_tools; then
-    local _stuck _lastfail _help _runner_log="docker logs ${LA_PROJECT}-master"
+    local _stuck _runner_log="docker logs ${LA_PROJECT}-master"
     # Haengender Auftrag: offen seit > 60 min und die Update-Sperre ist frei (sonst laeuft er gerade wirklich).
     _stuck="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
       "SELECT id FROM core.update_requests WHERE finished_at IS NULL AND requested_at < now() - interval '60 minutes' LIMIT 1" 2>/dev/null || true)"
@@ -412,22 +441,7 @@ main() {
     if [ -n "$_stuck" ] && update_lock_free; then
       _red "Update-Auftrag ${_stuck} hängt seit über einer Stunde — der Runner läuft nicht (${_runner_log})"
     fi
-    # Das letzte Update der letzten 7 Tage ist gescheitert -> dieselbe Hilfe wie im Chat (core.fn_update_report).
-    _lastfail="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
-      "SELECT id FROM (SELECT id, outcome FROM core.update_requests WHERE finished_at > now() - interval '7 days'
-                        ORDER BY finished_at DESC, id DESC LIMIT 1) l
-        WHERE outcome IN ('partial','held','failed','interrupted')" 2>/dev/null || true)"
-    if [ -n "$_lastfail" ]; then
-      # Befehle wie im Chat (rt_master_cli_hint); sie stehen im SQL-Text, darum nur mit unverdaechtigen Zeichen, sonst Rueckfall der fn.
-      local _cli _clit
-      _cli="$(rt_master_cli_hint)"; _clit="$(rt_master_cli_hint tty)"
-      case "${_cli}${_clit}" in *[!A-Za-z0-9\ _.-]*) _cli=''; _clit='' ;; esac
-      _help="$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \
-        "SELECT core.fn_update_report(jsonb_build_object('request_id', ${_lastfail}::bigint, 'phase', 'result', 'bot_up', true,
-                                                         'cli', '${_cli}', 'cli_tty', '${_clit}', 'terminal', true))->>'text'" 2>/dev/null || true)"
-      _warn "Das letzte Update hat nicht vollständig geklappt:"
-      printf '%s\n' "$_help" | sed 's/^/         /'
-    fi
+    _doctor_last_update
     # Menue-Auftrag der Uebersicht (core.menu_refresh): derselbe Runner setzt die Knoepfe nach Kopplung/Sprachwechsel;
     # offen seit > 30 min = der Runner laeuft nicht; aufgegeben (3 Fehlschlaege in Folge) = Telegram lehnt einen Chat ab.
     if [ -n "$(pg_su_psql -X -tA -d "$N8N_DB_NAME" -c \

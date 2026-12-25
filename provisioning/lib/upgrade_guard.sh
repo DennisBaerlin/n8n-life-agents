@@ -195,7 +195,7 @@ upgrade_detect() {
     local major
     major="$(pg_su_exec cat /var/lib/postgresql/data/PG_VERSION 2>/dev/null | tr -d '[:space:]' || true)"
     if [ -n "$major" ] && [ "$major" != "$PG_VERSION" ]; then
-      die_because pg_major "Die Datenbank ist PostgreSQL ${major}, dieser Stand erwartet ${PG_VERSION} — ein Wechsel der Hauptversion braucht eine Umwandlung der Daten; Update abgebrochen, es wurde nichts geändert."
+      die_because pg_major "Die Datenbank ist PostgreSQL ${major}, dieser Stand erwartet ${PG_VERSION} — ein Wechsel der Hauptversion braucht eine Umwandlung der Daten; Update abgebrochen, dieser Versuch hat nichts geändert."
     fi
   fi
   [ -f "$UPGRADE_MARKER" ] && return 0
@@ -306,7 +306,7 @@ _upg_record_master_from() {
   dst="${backup:-$UPGRADE_MARKER}.compose.yml"
   mkdir -p "$(dirname "$dst")"
   if ! img="$(_upg_master_of "$want" "$dst")"; then
-    warn "Das Programm der Version ${want:-?} ist auf diesem Rechner nicht mehr eindeutig zu finden. Das Update läuft weiter, aber 'lifeagents rollback' kann danach nicht auf ${want:-diese Version} zurückgehen."
+    warn "Das Programm der Version ${want:-?} ist auf diesem Rechner nicht mehr eindeutig zu finden. Das Update läuft weiter, aber '$(rt_master_cli_hint tty) rollback' kann danach nicht auf ${want:-diese Version} zurückgehen."
     return 0
   fi
   # FROM_MASTER_IMAGE zuletzt: ein Wiederholungslauf traegt das Ziel nach, solange dieses Feld fehlt.

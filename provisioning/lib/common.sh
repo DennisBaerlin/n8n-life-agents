@@ -56,10 +56,16 @@ result_set() {
 # result_untouched — dieser Lauf hat noch nichts geaendert. Mit offenem Merkzettel (upgrade_guard.sh, im update-Arm der CLI nicht
 #   geladen) sind die Daten aber schon halb umgebaut: dann changed=true samt der Sicherung von damals.
 result_untouched() {
+  local b
+  if ! b="$(upgrade_open_backup)"; then result_set changed false; return 0; fi
+  result_set changed true; [ -z "$b" ] || result_set backup "$b"
+}
+# upgrade_open_backup — 0, solange ein frueheres Update offen ist (Merkzettel); stdout = seine Sicherung (leer = keine da).
+upgrade_open_backup() {
   local m="${UPGRADE_MARKER:-/var/lib/lifeagents/upgrade.pending}" b
-  if [ ! -f "$m" ]; then result_set changed false; return 0; fi
+  [ -f "$m" ] || return 1
   b="$(read_env_value "$m" BACKUP || true)"
-  result_set changed true; [ ! -s "$b" ] || result_set backup "$b"
+  [ ! -s "$b" ] || printf '%s' "$b"
 }
 
 # --- Update-Sperre: eine fuer alle Wege, die das System umbauen ----------------------------------------------------

@@ -155,7 +155,8 @@ _ur_bot_up() {
 }
 
 # _ur_report <request_id> <phase> [key=value ...] — Meldung zum Auftrag bauen (core.fn_update_report) und senden; erst nach
-#   2xx gilt sie als zugestellt. Zusatz-Felder (bot_up, backup, log, missing, failed, latest) als key=value; Texte/Knoepfe
+#   2xx gilt sie als zugestellt. Zusatz-Felder (bot_up, backup, log, missing, failed, latest) als key=value, leere zaehlen nicht;
+#   ohne backup gilt die Sicherung eines offenen Updates (ein unterbrochener Lauf traegt keine in seinem Auftrag). Texte/Knoepfe
 #   kommen aus der DB, die Befehle darin (cli, cli_tty) aus rt_master_cli_hint. Immer rc 0: unter set -e darf eine Meldung nie den
 #   Runner beenden.
 _ur_report() {
@@ -163,8 +164,10 @@ _ur_report() {
   local p kv out
   p="$(jq -nc --argjson id "$id" --arg ph "$phase" --arg h "$(lifeagents_help_url)" --arg s "$PROVISION_REPO_SLUG" \
          --arg c "$(rt_master_cli_hint)" --arg ct "$(rt_master_cli_hint tty)" \
-         '{request_id:$id, phase:$ph, help_url:$h, repo_slug:$s, cli:$c, cli_tty:$ct}')"
+         --arg b "$(upgrade_open_backup || true)" \
+         '{request_id:$id, phase:$ph, help_url:$h, repo_slug:$s, cli:$c, cli_tty:$ct} + (if $b == "" then {} else {backup:$b} end)')"
   for kv in "$@"; do
+    [ -n "${kv#*=}" ] || continue
     case "${kv%%=*}" in
       bot_up) p="$(jq -c --argjson v "${kv#*=}" '. + {bot_up:$v}' <<<"$p")" ;;
       *)      p="$(jq -c --arg k "${kv%%=*}" --arg v "${kv#*=}" '. + {($k):$v}' <<<"$p")" ;;
@@ -214,11 +217,16 @@ _ur_reports_flush() {
 
 # _ur_finish <id> <outcome> [stage] [reason_code] [changed:true|false|null] [detail] [key=value ...] — Ergebnis festhalten und
 #   die Meldung als faellig vormerken; key=value sind ihre Zusatz-Felder (backup, log, missing, failed, latest).
+#   Ist ein frueheres Update noch offen, sind die Daten schon halb umgebaut: aus false wird true, und seine Sicherung gehoert dazu.
 _ur_finish() {
-  local p kv report='{}' id="$1" o="$2" st="${3:-}" rc="${4:-}" ch="${5:-null}" d="${6:-}"
+  local p kv open report='{}' id="$1" o="$2" st="${3:-}" rc="${4:-}" ch="${5:-null}" d="${6:-}"
   if [ "$#" -gt 6 ]; then
     shift 6
     for kv in "$@"; do report="$(jq -c --arg k "${kv%%=*}" --arg v "${kv#*=}" '. + {($k):$v}' <<<"$report")"; done
+  fi
+  if [[ "$o" = failed || "$o" = held ]] && open="$(upgrade_open_backup)"; then
+    [ "$ch" != false ] || ch=true
+    report="$(jq -c --arg b "$open" 'if (.backup // "") == "" and $b != "" then . + {backup:$b} else . end' <<<"$report")"
   fi
   p="$(jq -nc --argjson id "$id" --arg o "$o" --arg st "$st" --arg rc "$rc" --arg ch "$ch" --arg d "$d" --argjson rep "$report" \
          '{id:$id, outcome:$o, stage:$st, reason_code:$rc, detail:$d, report:$rep,
@@ -554,7 +562,7 @@ _ur_swap_continue() {
       if [ -n "$id" ]; then
         # Schritt "base": die Basis-Programme stecken im master-Image (core.fn_update_report kennt den Code).
         if [ "$what" = rolled_back ]; then
-          _ur_finish "$id" failed base unknown false "Das neue Programm-Paket startete nicht — der vorherige Stand läuft unverändert weiter."
+          _ur_finish "$id" failed base unknown false "Das neue Programm-Paket startete nicht — es läuft wieder das vorherige."
         else
           _ur_finish "$id" failed base unknown null "Der Wechsel wurde unterbrochen."
         fi

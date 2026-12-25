@@ -87,8 +87,11 @@ BEGIN
     END IF;
     v_lang := agent.fn_person_lang(v_pid)->>'lang';
 
-    -- Normalform je Thema = Eingabe von fn_advisor_save_section (content -> section_content).
-    SELECT jsonb_agg(((t - 'domain' - 'chat_id' - 'section_key' - 'content')
+    -- Normalform je Thema = Eingabe von fn_advisor_save_section (content -> section_content). Ein Streichen traegt nur, was das
+    -- Speichern davon nutzt: die Karte zeigte sonst Eintraege und Punkte, die nie entstehen.
+    SELECT jsonb_agg((CASE WHEN lower(btrim(COALESCE(t->>'remove', ''))) = 'true'
+                           THEN (SELECT jsonb_object_agg(k, v) FROM jsonb_each(t) e(k, v) WHERE k IN ('topic', 'remove', 'resolves'))
+                           ELSE t - 'domain' - 'chat_id' - 'section_key' - 'content' END
                       || jsonb_build_object('section_content', COALESCE(t->>'content', t->>'section_content', ''))) ORDER BY n)
       INTO v_norm FROM jsonb_array_elements(v_topics) WITH ORDINALITY AS x(t, n);
 

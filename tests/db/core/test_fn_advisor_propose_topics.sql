@@ -178,7 +178,7 @@ CREATE OR REPLACE FUNCTION pg_temp.st(p_status text DEFAULT 'draft') RETURNS jso
 
 -- Streichen steht als eigene Zeile auf der Karte, der Probelauf hinterlaesst nichts.
 DO $$
-DECLARE r jsonb; v_lines jsonb;
+DECLARE r jsonb; v_lines jsonb; v_topics jsonb;
 BEGIN
   INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
   VALUES ('family','t',NULL,'lazy','f', jsonb_build_object('facts', jsonb_build_object('persons', jsonb_build_array(
@@ -193,6 +193,13 @@ BEGIN
   SELECT card->'lines' INTO v_lines FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>0)::bigint;
   IF (NOT v_lines @> '[{"key":"core.prompt.topic_remove","params":{"topic":"X"}}]' OR v_lines::text LIKE '%topic_keep%' OR jsonb_array_length(pg_temp.st()->'a'->'topics') <> 2) IS NOT FALSE THEN
     RAISE EXCEPTION 'FAIL [remove Zeile]: %', v_lines; END IF;
+  -- mitgeschicktes, das ein Streichen nicht speichert, steht weder auf der Karte noch im Auftrag des Knopfs; resolves gilt
+  PERFORM pg_temp.sv('a','Z','z','{"open_points":["offen"]}');
+  r := agent.fn_advisor_propose_topics('{"domain":"__pr__","chat_id":"111","section_key":"a","topics":[{"topic":"X","content":"Brauchen wir nicht mehr.","remove":"true",
+         "why":"Hintergrund","open_points":["noch klaeren"],"handoff_tasks":[{"kind":"other","text":"Rate 300"}],"section_data":{"goal":{"x":1}},"replaces_topic":"Y","resolves":[1]}]}');
+  SELECT card->'lines', payload->'topics' INTO v_lines, v_topics FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>0)::bigint;
+  IF ((r->>'ok')::boolean IS NOT TRUE OR v_topics IS DISTINCT FROM '[{"topic":"X","section_content":"Brauchen wir nicht mehr.","remove":"true","resolves":[1]}]'
+     OR v_lines::text ~ 'Hintergrund|noch klaeren|Rate 300' OR v_lines::text NOT LIKE '%Brauchen wir nicht mehr.%') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [remove Beifang]: % % %', r, v_topics, v_lines; END IF;
   RAISE NOTICE 'PASS [remove Karte]';
 END $$;
 

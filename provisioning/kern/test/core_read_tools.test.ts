@@ -92,6 +92,13 @@ async function run(t: LoadedTool, input: JsonObject, ctx: CallContext): Promise<
   return (o as { value: Json }).value;
 }
 const failing = (kind: 'model' | 'db', code: string) => (): never => { throw new KernError(kind, code); };
+// Ein Modell, das erst der Abbruch der Anfrage beendet. Der Weckruf einer Zeitgrenze hält den Prozess nicht wach, das tut die eigene Frist.
+const hang: Answer = (req) => new Promise((_resolve, reject) => {
+  // Unter Last ist die Grenze schon vor dem Aufruf um; dann meldet das Signal nichts mehr.
+  if (req.signal!.aborted) { reject(req.signal!.reason as Error); return; }
+  const awake = setTimeout(() => reject(new Error('Die Anfrage wurde nicht abgebrochen')), 5_000);
+  req.signal!.addEventListener('abort', () => { clearTimeout(awake); reject(req.signal!.reason as Error); });
+});
 // change null: Die Einstellung fehlt. Einen unbekannten Modell-Namen lässt schon die Datenbank nicht zu.
 async function withConfig<T>(key: string, change: string | null, work: () => Promise<T>): Promise<T> {
   const old = await admin.one<{ value: string }>("SELECT value FROM core.config WHERE package = 'core' AND category = 'model' AND key = $1", [key]);
@@ -204,7 +211,7 @@ test('rephrase: Anweisung und fertiger Text in einer Nachricht; leer, abgeschnit
   assert.deepEqual(good.asked.map(({ signal: _s, ...r }) => r), [{ usageName: 'agent.advisor.cron_review', model: 'claude-haiku-5-5', system: '', messages: [{ role: 'user', content: 'Rewrite in de. Text:\n\nStand: 12,50 €' }], maxTokens: 16_000, effort: 'low' }]);
   for (const answer of [() => reply(' '), () => reply('Stand: 12', 'max_tokens'), () => reply('Nein.', 'refusal'), failing('model', 'overloaded')] as Answer[]) assert.equal((await ask(answer)).text, 'Stand: 12,50 €');
   const stop = new AbortController();
-  await assert.rejects(ask(() => { stop.abort(new KernError('run', 'run_timeout')); throw stop.signal.reason; }, stop.signal), { code: 'run_timeout' });
+  await assert.rejects(ask((req) => { setTimeout(() => stop.abort(new KernError('run', 'run_timeout')), 20); return hang(req); }, stop.signal), { code: 'run_timeout' });
 });
 
 // ---- S3: web_search -----------------------------------------------------------------------------------------------
@@ -277,13 +284,6 @@ test('web_search: nach 120 Sekunden „timeout“; ein abgebrochener Lauf ist ke
   const real = AbortSignal.timeout.bind(AbortSignal);
   const limits: number[] = [];
   t.mock.method(AbortSignal, 'timeout', (ms: number) => { limits.push(ms); return real(20); });
-  // Der Weckruf der Zeitgrenze hält den Prozess nicht wach.
-  const hang: Answer = (req) => new Promise((_resolve, reject) => {
-    // Unter Last ist die Grenze schon vor dem Aufruf um; dann meldet das Signal nichts mehr.
-    if (req.signal!.aborted) { reject(req.signal!.reason as Error); return; }
-    const awake = setTimeout(() => {}, 5_000);
-    req.signal!.addEventListener('abort', () => { clearTimeout(awake); reject(req.signal!.reason as Error); });
-  });
   assert.deepEqual((await search(hang)).value, notAvailable('timeout'));
   assert.deepEqual(limits, [120_000]);
   t.mock.restoreAll();

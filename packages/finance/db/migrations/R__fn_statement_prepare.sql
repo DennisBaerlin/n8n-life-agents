@@ -372,10 +372,10 @@ BEGIN
     SELECT COALESCE(sum(round((l->>'amount')::numeric, 2)), 0) INTO v_sum FROM jsonb_array_elements(v_lines) l;
     v_balance_ok := (v_open + v_sum = v_close);
 
-    -- eine IBAN-foermige Kopf-Nummer mit falscher Pruefziffer ist verlesen, kein neues Konto -> unreadable statt account_unknown (nie ein Konto mit falscher IBAN).
-    IF NOT finance.fn_iban_valid(p->>'account_number') THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'unreadable',
-            'reason', 'The account IBAN on the statement could not be read reliably (check digits do not match) - ask the user for the PDF from online banking.');
+    -- eine IBAN-foermige Kopf-Nummer mit falscher Pruefziffer ist verlesen, kein neues Konto -> unreadable statt account_unknown (nie ein Konto mit falscher IBAN); ein genannter Kontoname gilt.
+    IF NOT finance.fn_iban_valid(p->>'account_number') AND NULLIF(trim(p->>'account_name'), '') IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'unreadable', 'candidates', (SELECT r.candidates FROM finance.fn_resolve_account_by_number(p->>'account_number') r),
+            'reason', 'The account IBAN on the statement could not be read reliably (check digits do not match) - ask the user which of the candidates it is (similar = the number is almost the same) and call again with account_name, or ask for the PDF from online banking.');
     END IF;
 
     IF NULLIF(trim(p->>'account_name'), '') IS NOT NULL THEN
@@ -386,7 +386,7 @@ BEGIN
                 'candidates', v_res.candidates);
         END IF;
         SELECT * INTO v_acct FROM finance.accounts WHERE id = v_res.id; v_label := finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name);
-        v_learn_no := finance.fn_normalize_account_number(p->>'account_number');
+        v_learn_no := CASE WHEN finance.fn_iban_valid(p->>'account_number') THEN finance.fn_normalize_account_number(p->>'account_number') END;
         IF v_learn_no IS NOT NULL AND (v_acct.account_number IS NOT NULL OR EXISTS (
                SELECT 1 FROM finance.accounts a WHERE a.account_number = v_learn_no AND a.status = 'active')) THEN
             v_learn_no := NULL;   -- schon bekannt oder bei einem anderen Konto vergeben -> nichts lernen

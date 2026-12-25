@@ -201,6 +201,14 @@ BEGIN
   IF ((r->>'ok')::boolean IS NOT TRUE OR v_topics IS DISTINCT FROM '[{"topic":"X","section_content":"Brauchen wir nicht mehr.","remove":"true","resolves":[1]}]'
      OR v_lines::text ~ 'Hintergrund|noch klaeren|Rate 300' OR v_lines::text NOT LIKE '%Brauchen wir nicht mehr.%') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [remove Beifang]: % % %', r, v_topics, v_lines; END IF;
   RAISE NOTICE 'PASS [remove Karte]';
+
+  -- ohne Thema steht auf der Karte und im Merktext der Abschnitt, wie ihn der Nutzer kennt
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('core.plan_section.ohne', 'de', 'Laufende Kosten', 'core') ON CONFLICT (key, lang) DO UPDATE SET text = EXCLUDED.text;
+  r := agent.fn_advisor_propose_topics('{"domain":"__pr__","chat_id":"111","section_key":"ohne","topics":[{"content":"Alles zusammen."}]}');
+  SELECT card->'lines', payload->'label' INTO v_lines, v_topics FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>0)::bigint;
+  IF ((r->>'ok')::boolean IS NOT TRUE OR NOT v_lines @> '[{"key":"core.prompt.topic_keep","params":{"topic":"Laufende Kosten"}}]' OR v_topics IS DISTINCT FROM '"ohne: Laufende Kosten"') IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [ohne Thema]: % % %', r, v_topics, v_lines; END IF;
+  RAISE NOTICE 'PASS [ohne Thema]';
 END $$;
 
 ROLLBACK;

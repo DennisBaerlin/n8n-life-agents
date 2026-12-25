@@ -373,6 +373,18 @@ BEGIN
   PERFORM pg_temp.sv('a','Auto','Auto 2');
   IF (pg_temp.st()->'a' ? 'gone') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V9 Merkliste im naechsten Entwurf]: %', pg_temp.st(); END IF;
   RAISE NOTICE 'PASS [V9 umbenannt, gestrichen, doch behalten; zweites Streichen; leere Liste]';
+
+  -- V10) ein im Entwurf neues Thema unter einer frueheren Bezeichnung bleibt neu, auch gestrichen und wieder gespeichert
+  DELETE FROM agent.handoff_tasks WHERE domain = '__hv__'; DELETE FROM agent.advisor_plans WHERE domain = '__hv__';
+  PERFORM pg_temp.sv('a','Sparen','300', pg_temp.ht('Rate 300') || '{"section_data":{"goal":{"x":1}}}'); PERFORM pg_temp.sv('a','Auto','Auto'); PERFORM pg_temp.pub();
+  PERFORM pg_temp.sv('a','Vorsorge','300','{"replaces_topic":"Sparen"}'); PERFORM pg_temp.sv('a','Sparen','etwas Neues');
+  PERFORM pg_temp.sv('a','Sparen','weg','{"remove":true}'); PERFORM pg_temp.sv('a','Vorsorge','weg','{"remove":true}');
+  r := pg_temp.sv('a','Sparen','wieder etwas Neues');
+  IF ((r->>'ok')::boolean IS NOT TRUE OR jsonb_path_query_first(pg_temp.st(), '$.a.topics[*] ? (@.topic == "Sparen")') ?| ARRAY['was','data']
+     OR NOT EXISTS (SELECT 1 FROM agent.handoff_tasks WHERE text = 'Rate 300' AND replaced_by_plan_id IS NOT NULL)) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V10 neu bleibt neu]: % %', r, pg_temp.st(); END IF;
+  r := pg_temp.sv('a','Vorsorge','doch');
+  IF (jsonb_path_query_first(pg_temp.st(), '$.a.topics[*] ? (@.topic == "Vorsorge")') @> '{"was":"Sparen","data":{"goal":{"x":1}}}') IS NOT TRUE THEN RAISE EXCEPTION 'FAIL [V10 das alte kommt zurueck]: %', pg_temp.st(); END IF;
+  RAISE NOTICE 'PASS [V10 neues Thema bleibt neu]';
 END $$;
 
 ROLLBACK;

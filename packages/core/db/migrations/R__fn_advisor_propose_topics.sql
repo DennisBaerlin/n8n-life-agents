@@ -52,6 +52,7 @@ DECLARE
     v_parts   jsonb;
     v_k       int;
     v_sect    text;
+    v_label   text;
     v_plan    int;
     v_batch   uuid := gen_random_uuid();
     v_groups  jsonb;
@@ -160,13 +161,14 @@ BEGIN
         END IF;
         FOR i IN SELECT (x #>> '{}')::int FROM jsonb_array_elements(v_g) x LOOP
             v_t := v_norm->i;
+            v_label := COALESCE(NULLIF(btrim(COALESCE(v_t->>'topic', '')), ''), v_sect);   -- ohne Thema gilt der Vorschlag dem Abschnitt
             v_lines := v_lines
                 || CASE WHEN lower(btrim(COALESCE(v_t->>'remove', ''))) = 'true'
                         THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.topic_remove',
-                                 'params', jsonb_build_object('topic', v_t->>'topic')))
-                        WHEN jsonb_array_length(v_g) > 1 THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'text', v_t->>'topic'))
+                                 'params', jsonb_build_object('topic', v_label)))
+                        WHEN jsonb_array_length(v_g) > 1 THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'text', v_label))
                         ELSE jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.topic_keep',
-                                 'params', jsonb_build_object('topic', v_t->>'topic'))) END
+                                 'params', jsonb_build_object('topic', v_label))) END
                 || jsonb_build_array(jsonb_build_object('kind', 'text', 'text', v_t->>'section_content'))
                 || CASE WHEN NULLIF(btrim(COALESCE(v_t->>'why', '')), '') IS NOT NULL
                         THEN jsonb_build_array(jsonb_build_object('kind', 'expand', 'title_key', 'core.prompt.topic_why', 'text', btrim(v_t->>'why')))
@@ -193,7 +195,7 @@ BEGIN
                 '[{"key":"accept","label_key":"core.prompt.button.accept"},{"key":"note","label_key":"core.prompt.button.note"}]'::jsonb,
                 jsonb_build_object('domain', v_domain, 'section_key', v_key, 'more_in_part', v_more,
                     'topics', (SELECT jsonb_agg(v_norm->((x #>> '{}')::int)) FROM jsonb_array_elements(v_g) x),
-                    'label', v_key || ': ' || (SELECT string_agg(v_norm->((x #>> '{}')::int)->>'topic', ', ') FROM jsonb_array_elements(v_g) x)))
+                    'label', v_key || ': ' || (SELECT string_agg(COALESCE(NULLIF(btrim(v_norm->((x #>> '{}')::int)->>'topic'), ''), v_sect), ', ') FROM jsonb_array_elements(v_g) x)))
         RETURNING id INTO v_id;
         v_ids := v_ids || to_jsonb(v_id);
     END LOOP;

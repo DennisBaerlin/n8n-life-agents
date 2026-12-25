@@ -223,8 +223,8 @@ REVOKE ALL ON FUNCTION agent.fn_advisor_fill_draft(int) FROM public;
 -- agent.fn_advisor_restore_topic(p_base, p_state, p_section, p_topic) -> jsonb: ein im Entwurf gestrichenes Thema, das doch wieder
 -- gespeichert wird, ist nicht neu: der Stand mit dem Thema des gueltigen Plans (p_base) in Uebernahme-Form wie beim Auffuellen (was,
 -- Zahlen ohne inzwischen vergebene Bloecke, offene Punkte mit freien Nummern). Gesucht wird unter der letzten Bezeichnung im Entwurf
--- (gone), sonst unter der des gueltigen Plans. NULL = nichts zurueckzuholen (steht noch im Entwurf, heisst dort anders, fehlt im
--- gueltigen Plan). Rechnet nur, ohne Write.
+-- (gone), sonst unter der des gueltigen Plans. NULL = nichts zurueckzuholen (steht noch im Entwurf, heisst dort anders, war dort neu
+-- (gone traegt null), fehlt im gueltigen Plan). Rechnet nur, ohne Write.
 CREATE OR REPLACE FUNCTION agent.fn_advisor_restore_topic(p_base int, p_state jsonb, p_section text, p_topic text)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE
@@ -232,10 +232,11 @@ SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     v_topics jsonb := p_state->p_section->'topics';
-    v_was    text  := COALESCE(p_state->p_section->'gone'->>lower(p_topic), p_topic);
+    v_gone   jsonb := COALESCE(p_state->p_section->'gone', '{}'::jsonb);
+    v_was    text  := CASE WHEN v_gone ? lower(p_topic) THEN v_gone->>lower(p_topic) ELSE p_topic END;
     v_hit    jsonb;
 BEGIN
-    IF p_base IS NULL OR p_topic IS NULL OR jsonb_typeof(v_topics) IS DISTINCT FROM 'array'
+    IF p_base IS NULL OR p_topic IS NULL OR v_was IS NULL OR jsonb_typeof(v_topics) IS DISTINCT FROM 'array'
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_topics) t WHERE lower(btrim(t->>'topic')) = lower(p_topic)) THEN
         RETURN NULL;
     END IF;

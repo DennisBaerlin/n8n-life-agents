@@ -9,9 +9,9 @@ Ergebnis: Die Änderung ist committet, die eigenen Tests sind grün.
 
 ## Plan
 
-Eigener Zweig in eigenem Arbeitsordner. Ein Plan je Wunsch unter `.claude/plans/<zweig>.md`, höchstens eine Seite: „Fertig ist es, wenn …“, was es schon gibt, welche Dateien sich ändern, welcher Test den Fehler fängt, was zuerst wegfällt. Er ist die einzige Notiz, auch für Zwischenstand, Denk-Stufe, jede Komprimierung und Ergebnis jeder Prüfung; Wegwerfbares in den Scratchpad. Er verschwindet mit dem Arbeitsordner. Zweite Komprimierung: Wunsch zu groß, Rest als neuen vorschlagen.
+Eigener Zweig und Arbeitsordner. Ein Plan je Wunsch unter `.claude/plans/<zweig>.md`, höchstens eine Seite: „Fertig ist es, wenn …“, was es schon gibt, das Vorbild, bei neuer Mechanik oder Sonderweg Entscheid je Einwand, welche Dateien, welcher Test den Fehler fängt, was zuerst wegfällt. Er ist die einzige Notiz, auch für Zwischenstand, Denk-Stufe, Komprimierungen und Prüf-Ergebnisse; Wegwerfbares in den Scratchpad. Zweite Komprimierung: Rest als neuen Wunsch vorschlagen.
 
-**Riskant** ist: Rechnen (`fn_*`), Datenbank, Anmeldung und Zugang, Sperren und Prüfungen, neue Mechanik, neuer Agent, neues Werkzeug. Dann liest vorher der Agent `reviewer` den Plan, höchstens zweimal; bleibt ein grundsätzlicher Einwand, mit dem Owner sprechen.
+**Riskant** ist: Rechnen (`fn_*`), Datenbank, Anmeldung und Zugang, Sperren und Prüfungen, neue Mechanik, Sonderweg, neuer Agent, neues Werkzeug. Dann liest vorher der Agent `reviewer` den Plan samt Recherche, höchstens zweimal; bleibt ein grundsätzlicher Einwand, mit dem Owner sprechen.
 
 ## Test zuerst
 
@@ -21,9 +21,9 @@ Eigener Zweig in eigenem Arbeitsordner. Ein Plan je Wunsch unter `.claude/plans/
 
 ## Bauen
 
-- Workflows: nur `packages/<pkg>/build/**` ändern, dann `build.ps1`; danach die Sticky-Notes gegen den neuen Ablauf lesen.
+- Workflows: nur `packages/<pkg>/build/**` ändern, dann `build.ps1`; danach die Sticky-Notes gegen den Ablauf lesen.
 - Eine neue Sperre nennt jeden Weg, den sie weiter durchlassen muss, und testet ihn.
-- Ändert sich etwas für Nutzer, ändert sich auch die Doku-Seite.
+- Ändert sich etwas für Nutzer, dann auch die Doku-Seite.
 - **Früh ausprobieren:** Ändert sich Verhalten, bedient der Agent `tester` die erste laufende Fassung. Doku-Seite und `fn_*` gehen gratis, der Bot nur im Owner-Fenster (`.\scripts\grant_owner_window.ps1`; darum bitten, Kosten nennen). Ohne Fenster bleibt es offen für `/check`; GitHub fährt nur feste Fälle.
 - Commit: `.\scripts\dev\commit_checked.ps1 -MessageFile <datei>`: englisch, Warum, ohne echte Werte.
 

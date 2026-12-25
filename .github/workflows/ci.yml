@@ -3,7 +3,7 @@
 # machine (Windows; our domain linters are PowerShell and run in `pwsh`). main only gets what is green here (required checks of the pull request, config/process.json github_gate).
 # Push-stage hooks (privacy stamp, release pin, LAN soft checks) stay local. Pinned prek + SHA-pinned actions (zizmor).
 # Downloads retry and are cached (scripts/ci_download.ps1, guard scripts/ci_download_lint.ps1).
-# Further jobs: gitleaks (full history), wizard, card-render, comment-lint (new comment lines), docker-checks, site-verify.
+# Further jobs: gitleaks (full history), wizard, card-render, comment-lint (new comment lines, new copies), docker-checks, site-verify.
 name: ci
 
 on:
@@ -312,6 +312,17 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if ($env:BASE_SHA -and $env:BASE_SHA -notmatch '^0+$') { .\scripts\comment_lint.ps1 -Base $env:BASE_SHA } else { .\scripts\comment_lint.ps1 }
+          exit $LASTEXITCODE
+
+      # Kopier-Waechter auf demselben Bereich; ohne Basis (Handstart) gegen main.
+      - name: clone_lint on the new code
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          $base = if ($env:BASE_SHA -and $env:BASE_SHA -notmatch '^0+$') { $env:BASE_SHA } else { 'origin/main' }
+          .\scripts\clone_lint.ps1 -Base $base
           exit $LASTEXITCODE
 
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.

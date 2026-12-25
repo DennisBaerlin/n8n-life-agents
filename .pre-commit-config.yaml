@@ -1669,6 +1669,45 @@ repos:
         pass_filenames: false
         files: ^scripts/(comment_lint|dev/comment_lint_test|lib/git_sandbox)\.ps1$
 
+      # Kopier-Waechter: prueft nur, was der Commit an Kopien hinzufuegt, der Bestand bleibt stumm. Im CI laeuft dieselbe Pruefung
+      # mit -Base im Job comment-lint, weil `prek run --all-files` keinen gestagten Diff hat.
+      - id: clone-lint
+        priority: 10
+        # ls-files-ok: vergleicht den ganzen Index, rot macht nur eine geaenderte Programm-Datei; deren Endungen stehen im Filter.
+        # skip-lib: scripts/lib/ui_tokens.ps1 -- nur das Register der erzeugten Bloecke (Get-UiCopies, Get-UiLocaleBlocks und ihre Muster); die lesenden Funktionen ruft clone_find nicht.
+        # no-full: prueft nur Zuwachs; den PR-/Push-Bereich faengt der CI-Job comment-lint.
+        name: clone_lint (no new copy of existing code - same or consistently renamed tokens; a wanted copy carries clone-lint ok with a reason)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/clone_lint.ps1 -Staged
+        pass_filenames: false
+        files: \.(ps1|psm1|psd1|sql|sh|tpl|js|mjs|cjs|html|rs)$
+
+      - id: clone-lint-test
+        priority: 10
+        stages: [manual]
+        name: clone_lint_test (copies per language, growth-only rule, note with reason, generated and frozen files; throwaway repos; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/clone_lint_test.ps1
+        pass_filenames: false
+        files: ^scripts/(clone_lint|dev/clone_lint_test|lib/(clone_find|clone_tokens|ui_tokens|git_sandbox))\.ps1$
+
+      - id: test-catch-lint
+        priority: 10
+        name: test_catch_lint (a FAIL check in a DB test that lands in its own exception handler can never turn red)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/test_catch_lint.ps1
+        pass_filenames: false
+        files: ^(tests/db/|scripts/test_catch_lint\.ps1$)
+
+      - id: test-catch-lint-test
+        priority: 10
+        stages: [manual]
+        name: test_catch_lint_test (swallowed checks per handler form turn red, marker and narrow handler stay green; no Docker)
+        language: system
+        entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/test_catch_lint_test.ps1
+        pass_filenames: false
+        files: ^scripts/(test_catch_lint|dev/test_catch_lint_test|lib/test_common)\.ps1$
+
       - id: commit-checked-test
         priority: 10
         stages: [manual]

@@ -3,7 +3,7 @@
 --   Die eine Zuordnungs-Adresse fuer Vorschau (fn_statement_prepare) und Buchung (fn_apply_bank_statement ruft
 --   prepare erneut). Deterministisch, kein LLM. Nur Zeilen nach p_cut (Tage bis p_cut stecken im bestaetigten Saldo).
 --   Eingabe: p_account_id, p_cut (bestaetigter Tag), p_period_end, p_lines (jsonb-Array: date, amount, counterparty,
---   counterparty_iban, creditor_id, mandate_ref, purpose, optional kind/isin/symbol/sub_kind/transfer_fee).
+--   counterparty_iban, creditor_id, mandate_ref, purpose, optional kind/isin/symbol/sub_kind/transfer_fee/booked_tx).
 --   Kandidaten:
 --     * offene Dauerauftrags-Vorkommen dieses Kontos als Quelle (Soll-Betrag fn_recurring_occurrence_amount) oder als
 --       Transfer-Ziel (+|amount|, nur gleiche Waehrung), Faelligkeit in [p_cut-10, p_period_end+5]
@@ -87,7 +87,8 @@ BEGIN
         SELECT o.idx, o.d, o.real_d, o.amt, o.iban, o.mkey, o.kind,
                lower(COALESCE(o.line->>'counterparty', '') || ' ' || COALESCE(o.line->>'purpose', '')) AS txt,
                upper(o.line->>'isin') AS isin, upper(o.line->>'symbol') AS symbol,
-               NULLIF(o.line->>'sub_kind', '') AS sub_kind, NULLIF(o.line->>'transfer_fee', '')::numeric AS tfee
+               NULLIF(o.line->>'sub_kind', '') AS sub_kind, NULLIF(o.line->>'transfer_fee', '')::numeric AS tfee,
+               (o.line->>'booked_tx')::int AS btx
         FROM finance.fn_statement_lines(p_cut, p_lines) o
     ),
     occ AS (
@@ -147,6 +148,8 @@ BEGIN
                   OR (l.kind = 'buy' AND t.category::text = 'buy' AND EXISTS (
                           SELECT 1 FROM finance.depot_holdings h WHERE h.id = t.holding_id
                             AND (upper(h.isin) = l.isin OR (l.isin IS NULL AND upper(h.symbol) = l.symbol)))))
+             -- steht die Buchung einer Zeile schon fest (fn_statement_trades_booked), bekommt sie genau diese und keine andere sie
+             AND (l.btx = t.id OR (l.btx IS NULL AND NOT EXISTS (SELECT 1 FROM lines z WHERE z.btx = t.id)))
              AND (t.transaction_date <= p_period_end OR NOT EXISTS (
                      SELECT 1 FROM finance.transactions g
                      WHERE (g.id = t.id OR (t.group_id IS NOT NULL AND g.group_id = t.group_id))

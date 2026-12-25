@@ -20,8 +20,9 @@
 --   Eingabe: p_account (Verrechnungskonto), p_rows (alle Zeilen aus fn_bank_export_load), p_lines (die Zeilen, die der
 --   Monats-Check bucht, samt spaeten; NULL = nur das Datum entscheidet), p_cut (Schnitt; NULL = alle Zeilen neu, keine Buchung
 --   gilt als abgehakt), p_skip_group (Gruppe, die nicht zaehlt: die Uebernahme, die gerade ersetzt wird).
---   Rueckgabe: jsonb-Array {row_no, transaction_id, tx_date, amount, recurring_payment_id|null}, je row_no und je
---   transaction_id hoechstens ein Eintrag.
+--   Rueckgabe: jsonb-Array {row_no, transaction_id, tx_date, amount, recurring_payment_id|null, for_row}, je row_no und je
+--   transaction_id hoechstens ein Eintrag. for_row = row_no der Zeile, die ohne diese Buchung ungedeckt waere (beim Umhaengen
+--   die Zeile, die die Kette ausgeloest hat, sonst die eigene): ist die Buchung zweifelhaft, ist es diese Zeile.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_trades_booked(p_account int, p_rows jsonb, p_lines jsonb, p_cut date,
                                                               p_skip_group uuid DEFAULT NULL)
@@ -30,6 +31,8 @@ DECLARE
     v_c     RECORD;
     v_rows  INT[] := '{}';   -- Paare: v_rows[i] gehoert zu v_tx[i]
     v_tx    INT[] := '{}';
+    v_used  INT[] := '{}';   -- Buchungen in der Reihenfolge ihrer Verwendung; v_for[i] = die Zeile, die v_used[i] neu gedeckt hat
+    v_for   INT[] := '{}';
     v_e_row INT[] := '{}';   -- alle erlaubten Paare in der Reihenfolge der Wahl
     v_e_tx  INT[] := '{}';
     v_open  INT[] := '{}';
@@ -91,6 +94,8 @@ BEGIN
         v_rows := v_rows || v_c.no;
         v_tx   := v_tx || v_c.id;
     END LOOP;
+    v_used := v_tx;
+    v_for  := v_rows;
 
     FOR v_row IN SELECT DISTINCT o FROM unnest(v_open) o WHERE o <> ALL(v_rows) ORDER BY o LOOP
         v_queue := ARRAY[v_row];
@@ -108,6 +113,10 @@ BEGIN
             END LOOP;
             v_i := v_i + 1;
         END LOOP;
+        IF v_new IS NOT NULL THEN
+            v_used := v_used || v_new;
+            v_for  := v_for || v_queue[1];
+        END IF;
         WHILE v_new IS NOT NULL LOOP   -- von der freien Buchung zurueck: jede Zeile gibt ihre bisherige an die davor ab
             v_row := v_from[array_position(v_seen, v_new)];
             v_i   := COALESCE(array_position(v_rows, v_row), cardinality(v_rows) + 1);
@@ -119,28 +128,31 @@ BEGIN
     END LOOP;
 
     RETURN (SELECT COALESCE(jsonb_agg(jsonb_build_object('row_no', p.no, 'transaction_id', t.id, 'tx_date', t.transaction_date,
-                                                         'amount', t.amount, 'recurring_payment_id', t.recurring_payment_id) ORDER BY p.no), '[]'::jsonb)
+                                                         'amount', t.amount, 'recurring_payment_id', t.recurring_payment_id,
+                                                         'for_row', v_for[array_position(v_used, t.id)]) ORDER BY p.no), '[]'::jsonb)
             FROM unnest(v_rows, v_tx) AS p(no, id) JOIN finance.transactions t ON t.id = p.id);
 END;
 $$;
 
 -- ============================================================
--- fn_statement_lines_covered (READ, Hilfs-fn von fn_statement_prepare) -- gedeckte Kaufzeilen vor der Dauerauftrags-Zuordnung kennzeichnen
+-- fn_statement_lines_covered (READ, Hilfs-fn von fn_statement_prepare) -- gedeckte Zeilen vor der Dauerauftrags-Zuordnung kennzeichnen
 --   fn_statement_match kennt nur Dauerauftrags-Buchungen nach dem Schnitt mit gleichem Betrag. Eine Zeile, die eine andere
 --   Buchung schon deckt (frei eingetragen, bis zum Schnitt gebucht, anderer Betrag), traefe dort die offene
 --   Sparplan-Ausfuehrung und wuerde ein zweites Mal gebucht.
+--   Eine Dauerauftrags-Buchung, die fn_statement_match kennt, ordnet dessen Stufe 0 zu (sie liefert Plan und Termin); booked_tx
+--   gibt ihr die Buchung vor, sonst verteilte sie nach dem naechsten Tag neu und eine Zeile bliebe ohne ihre Buchung.
 --   Eingabe: p_lines, p_pairs (fn_statement_trades_booked), p_cut. Rueckgabe: p_lines, gedeckte Zeilen mit kind trade_booked
---   (trifft in fn_statement_match nichts).
+--   (trifft in fn_statement_match nichts) oder mit booked_tx.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_lines_covered(p_lines jsonb, p_pairs jsonb, p_cut date)
 RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
-    SELECT COALESCE(jsonb_agg(CASE WHEN EXISTS (
-               SELECT 1 FROM jsonb_array_elements(p_pairs) b
-               WHERE (b->>'row_no')::int = (x.l->>'row_no')::int
-                 AND (b->>'recurring_payment_id' IS NULL OR (b->>'tx_date')::date <= p_cut
-                      OR (b->>'amount')::numeric <> (x.l->>'amount')::numeric))
-           THEN x.l || '{"kind":"trade_booked"}'::jsonb ELSE x.l END ORDER BY x.o), '[]'::jsonb)
-    FROM jsonb_array_elements(p_lines) WITH ORDINALITY AS x(l, o);
+    SELECT COALESCE(jsonb_agg(x.l || CASE
+               WHEN b.e IS NULL THEN '{}'::jsonb
+               WHEN b.e->>'recurring_payment_id' IS NULL OR (b.e->>'tx_date')::date <= p_cut
+                    OR (b.e->>'amount')::numeric <> (x.l->>'amount')::numeric THEN '{"kind":"trade_booked"}'::jsonb
+               ELSE jsonb_build_object('booked_tx', b.e->'transaction_id') END ORDER BY x.o), '[]'::jsonb)
+    FROM jsonb_array_elements(p_lines) WITH ORDINALITY AS x(l, o)
+    LEFT JOIN jsonb_array_elements(p_pairs) AS b(e) ON (b.e->>'row_no')::int = (x.l->>'row_no')::int;
 $$;
 
 -- ============================================================

@@ -1193,12 +1193,14 @@ BEGIN
                         'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                         'date', core.fn_ui_date((m->>'line_date')::date))) END) ORDER BY (m->>'line_date')::date)
                 FROM jsonb_array_elements(v_booked) m)
-            -- Ein Eintrag von vor dem Dateibeginn: ob seine eigene Bankzeile davor liegt, zeigt diese Datei nicht. Im Zweifel nicht buchen, aber sagen
+            -- Ein Eintrag von vor dem Dateibeginn: ob seine eigene Bankzeile davor liegt, zeigt diese Datei nicht. Im Zweifel nicht
+            -- buchen, aber sagen: genannt wird die Zeile, die ohne ihn gebucht wuerde (for_row, nach dem Umhaengen nicht seine eigene)
             || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_trade_before_file',
                              'params', jsonb_build_object('name', m->>'name', 'date', core.fn_ui_date((m->>'line_date')::date),
-                                                          'booked', core.fn_ui_date((m->>'tx_date')::date))) ORDER BY m->>'line_date', m->>'name')
-                         FROM jsonb_array_elements(v_booked) m
-                         WHERE (m->>'trade')::boolean AND (m->>'tx_date')::date <= v_cut AND (m->>'tx_date')::date < v_export_from), '[]'::jsonb);
+                                                          'booked', core.fn_ui_date((b->>'tx_date')::date))) ORDER BY m->>'line_date', m->>'name')
+                         FROM jsonb_array_elements(v_paired) b
+                         JOIN jsonb_array_elements(v_booked) m ON (v_lines->((m->>'line_idx')::int - 1)->>'row_no')::int = (b->>'for_row')::int
+                         WHERE (b->>'tx_date')::date <= v_cut AND (b->>'tx_date')::date < v_export_from), '[]'::jsonb);
     END IF;
     -- Unterwegs (Karte = Buchung): Beine, die apply in einen anderen Monat legt (moved_legs: dieses Konto ab
     -- period_end+1; partner_date: das Bein beim Gegenkonto ab dem Tag nach dessen Abgleich)

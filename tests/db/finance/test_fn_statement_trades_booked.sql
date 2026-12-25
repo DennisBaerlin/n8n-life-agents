@@ -405,6 +405,24 @@ BEGIN
     RAISE NOTICE 'PASS [3e Ruecknahme samt Reserve]';
 END $$;
 
+-- zwei gebuchte Ausfuehrungen, jede vier Tage vor ihrer Bankzeile: die naechste Buchung (13.11. fuer den 10.11.) waere die falsche
+DO $$
+DECLARE v jsonb; v_rp int; v_ist text;
+BEGIN
+    PERFORM pg_temp.start('c5', '2026-11-01', 1000);
+    v_rp := pg_temp.sparplan('c5', '2026-11-06', '{"schedule_unit":"week","schedule_day_of_month":null,"depot_execution_days":"none"}');
+    PERFORM pg_temp.hand('c5', '2026-11-06', '1', 100, jsonb_build_object('recurring_payment_id', v_rp, 'due_date', '2026-11-06'));
+    PERFORM pg_temp.hand('c5', '2026-11-13', '1', 100, jsonb_build_object('recurring_payment_id', v_rp, 'due_date', '2026-11-13'));
+    PERFORM pg_temp.zeile('c5', '2026-11-10', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('c5', '2026-11-17', 'BUY', '1', '-100');
+    v := pg_temp.monat('c5', '2026-11-19', 800);
+    PERFORM pg_temp.soll('c5', '3f zwei gebuchte Ausfuehrungen, Bank bucht je vier Tage spaeter', v, 2, 0, 2);
+    SELECT string_agg(concat_ws(' ', b->>'line_date', b->>'tx_date', b->>'due_date', b->>'name', (b->>'recurring_payment_id')::int = v_rp), ', ' ORDER BY b->>'line_date')
+    INTO v_ist FROM jsonb_array_elements(v->'already_booked') b;
+    IF v_ist IS DISTINCT FROM '2026-11-10 2026-11-06 2026-11-06 Sparplan __tb_c5_Plan__ t, 2026-11-17 2026-11-13 2026-11-13 Sparplan __tb_c5_Plan__ t' THEN
+        RAISE EXCEPTION 'FAIL [3f Karte nennt weiter den Sparplan]: %', v_ist; END IF;
+END $$;
+
 -- ---------- 4. Eintrag von Hand vor dem Dateibeginn, gleich grosse Zeile kurz danach: nicht buchen, auf der Karte nennen ----------
 DO $$
 DECLARE v jsonb;
@@ -450,6 +468,30 @@ BEGIN
     v := pg_temp.monat('d4', '2026-12-01', 900, p_buchen => false);
     IF jsonb_array_length(v->'already_booked') <> 1 OR pg_temp.hinweis(v, '2026-11-05', '2026-11-04') <> 'nein' THEN
         RAISE EXCEPTION 'FAIL [4d nach dem Schnitt kein Hinweis]: %', v->'card_lines'; END IF;
-    RAISE NOTICE 'PASS [4a-4d Hinweis auf der Karte]';
+
+    -- der Kauf vom 05.11. ist der, den der Bot nicht bucht: ohne ihn haette der Eintrag vom 02.11. seine Bankzeile am selben Tag
+    PERFORM pg_temp.start('d5', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('d5', '2026-10-29', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('d5', '2026-10-31', 900);
+    PERFORM pg_temp.hand('d5', '2026-11-02', '1', 100);
+    PERFORM pg_temp.zeile('d5', '2026-11-02', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('d5', '2026-11-05', 'BUY', '1', '-100');
+    v := pg_temp.monat('d5', '2026-12-01', 800, '2026-11-02');
+    IF pg_temp.hinweis(v, '2026-11-05', '2026-10-29') <> 'ja' THEN RAISE EXCEPTION 'FAIL [4e Hinweis nach dem Umhaengen]: %', pg_temp.hinweis(v, '2026-11-05', '2026-10-29'); END IF;
+    PERFORM pg_temp.soll('d5', '4e umgehaengt, nichts neu', v, 2, 0, 2);
+
+    -- dasselbe, die umgehaengte Zeile vom 29.10. liegt schon im bestaetigten Zeitraum
+    PERFORM pg_temp.start('d6', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('d6', '2026-10-27', '1', 100);
+    PERFORM pg_temp.hand('d6', '2026-10-28', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('d6', '2026-10-31', 800);
+    PERFORM pg_temp.zeile('d6', '2026-10-29', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('d6', '2026-11-02', 'BUY', '1', '-100');
+    v := pg_temp.monat('d6', '2026-12-01', 800, '2026-10-29');
+    IF pg_temp.hinweis(v, '2026-11-02', '2026-10-27') <> 'ja' THEN RAISE EXCEPTION 'FAIL [4f Hinweis, alte Zeile umgehaengt]: %', pg_temp.hinweis(v, '2026-11-02', '2026-10-27'); END IF;
+    PERFORM pg_temp.soll('d6', '4f alte Zeile umgehaengt, nichts neu', v, 2, 0, 1);
+    RAISE NOTICE 'PASS [4a-4f Hinweis auf der Karte]';
 END $$;
 ROLLBACK;

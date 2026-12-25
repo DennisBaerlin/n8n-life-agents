@@ -44,7 +44,7 @@ Manchmal steckt in einer Überweisung mehr als eine geplante Zahlung. Der Bot te
 - **Der Tag darf abweichen:** Eine Einnahme vom bekannten Absender erkennt er bis zu 10 Tage vor oder nach dem Termin, auch wenn dein Auszug vorher endet.
 - **Absender merken:** Kennt er den Absender der Sonderzahlung noch nicht, steht das auf der Karte. Tippst du auf „Buchen“, merkt er ihn sich. Solange er ihn nicht kennt, teilt er nur auf, wenn der Mehrbetrag höchstens doppelt so hoch ist wie geplant.
 
-Stimmt die Aufteilung nicht, tippe auf „Anpassen“ und schreib, was anders ist: „Das ist alles Gehalt“, „Weihnachtsgeld waren nur 1.300“ oder „Das ist eine Erstattung, kein Gehalt“. Du bekommst dann eine neue Karte. Geändert wird nur, was du nennst, alles andere bleibt stehen. Hat der Bot etwas bei der falschen Zahlung abgehakt, sag beides: „Der Turnverein ist nicht die 40 vom 10., sondern die 47 vom 12.“ Passen deine Beträge nicht zur Zahlung, bucht er nichts und sagt dir, warum.
+Stimmt die Aufteilung nicht, tippe auf „Anpassen“ und schreib, was anders ist: „Das ist alles Gehalt“, „Weihnachtsgeld waren nur 1.300“ oder „Das ist eine Erstattung, kein Gehalt“. Du bekommst dann eine neue Karte. Geändert wird nur, was du nennst, alles andere bleibt stehen. Hat der Bot etwas bei der falschen Zahlung abgehakt, sag beides: „Der Turnverein ist nicht die 40 vom 10., sondern die 47 vom 12.“ Das gilt auch bei einer Erstattung: Kam das Gehalt in einer anderen Zahlung, nenne sie gleich mit. Überträge, Sparpläne und Kreditraten lassen sich so nur lösen, nicht umhängen. Passen deine Beträge nicht zur Zahlung, bucht er nichts und sagt dir, warum.
 
 ## Neue regelmäßige Zahlungen übernehmen
 

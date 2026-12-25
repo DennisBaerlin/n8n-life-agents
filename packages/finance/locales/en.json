@@ -84,6 +84,7 @@
   "finance.note.until_free_money_unsure": "I set up nothing at your bank; if you have a standing order there, enter {date} as the last transfer.",
   "finance.label.last_transfer": "Last transfer",
   "finance.label.last_execution": "Last execution",
+  "finance.label.next_execution": "Next execution",
   "finance.label.executed_by": "Who transfers",
   "finance.enum.executed_by.bank": "Standing order at your bank",
   "finance.enum.executed_by.manual": "You transfer it yourself",

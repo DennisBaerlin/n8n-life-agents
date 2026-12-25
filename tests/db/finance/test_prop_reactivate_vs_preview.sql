@@ -117,6 +117,9 @@ BEGIN
         v_head := (SELECT recurring_payment_id FROM finance.savings_plans WHERE name = '__prop_rvp_plan3__');
         SELECT count(*) INTO v_cnt FROM finance.fn_upcoming_payments(v_t, v_t + 100) u WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_head));
         IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR v_cnt < 2
+           -- auch nach dem Stichtag der gekuendigten Aenderung der Betrag, der beim Schliessen galt
+           OR EXISTS (SELECT 1 FROM finance.fn_upcoming_payments(v_t, v_t + 200) u WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_head)) AND u.amount <> -150)
+           OR (SELECT monthly_amount FROM finance.savings_plan_overview WHERE name = '__prop_rvp_plan3__') IS DISTINCT FROM 150
            OR NOT EXISTS (SELECT 1 FROM finance.monthly_cashflow_overview m WHERE m.id IN (SELECT finance.fn_recurring_lineage(v_head)))
            OR (SELECT next_execution FROM finance.savings_plan_overview WHERE name = '__prop_rvp_plan3__') IS DISTINCT FROM
               (SELECT min(u.due_date) FROM finance.fn_upcoming_payments(v_t, v_t + 100) u WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_head))) THEN

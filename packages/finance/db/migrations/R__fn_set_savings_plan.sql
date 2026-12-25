@@ -9,13 +9,10 @@
 --   Erinnerung und Buchen/Ueberspringen anbieten: fn_recurring_due_open(CURRENT_DATE)). Eine kuenftige Ausfuehrung vor
 --   dem Stichtag ist erlaubt: sie bleibt auf der alten rp und wird ueber die Kette weiter
 --   als Sparplan-Ausfuehrung erkannt (Erinnerung, fn_savings_plan_next_execution).
---   Reaktivieren: status=active auf einem Plan, dessen rp beendet ist (Soft-Close,
---   valid_to <= Stichtag) -> Folge-rp ab dem Stichtag (fn_reopen_recurring_payment; Raster geerbt, Luecke nie
---   faellig); sonst bliebe der Plan "aktiv", aber nie faellig.
---   schedule_unit/schedule_interval sind editierbar — ein "50 €/Woche"-
---   Sparplan laesst sich auf "monatlich" umstellen, ohne den Betrag neu nennen zu muessen (nicht-genannte
---   Kadenz-/Betrags-Felder uebernimmt der Split aus der alten Zeile). Eine reine Kadenz-Aenderung loest
---   denselben Split aus; der Betrag bleibt erhalten.
+--   Reaktivieren: status=active auf einem beendeten Plan (Soft-Close, valid_to <= Stichtag) -> Folge-rp ab dem Stichtag
+--   (fn_resume_owned_chain; Raster und Betrag vom Schliessen, Luecke nie faellig, gekuendigte Aenderungen entfallen).
+--   schedule_unit/schedule_interval sind editierbar: eine reine Kadenz-Aenderung loest denselben Split aus, nicht genannte
+--   Kadenz-/Betrags-Felder uebernimmt er aus der alten Zeile.
 --   Status-Kaskade: paused -> RP.status=paused auf allen noch laufenden Gliedern der Vorgaenger-Kette; active ->
 --   fn_resume_plan_chain (Termine aus der Pause uebersprungen, Kartenzeile; keine Ausfuehrung mehr -> code no_payment_left)
 --   (kein Split noetig, da sich weder Betrag noch Kadenz aendern).
@@ -42,7 +39,8 @@
 --   bei split=true zusaetzlich previous_rp_id (= previous_id der uebrigen set_*-fns),
 --   schedule_unit/schedule_interval und schedule_days (= schedule_days_of_month als Text, "2, 9, 16, 23" oder null) der
 --   neuen Zeile (gespeichert, fuer die Karte) sowie monthly_amount (Betrag je Monat, positiv);
---   bei Reaktivierung einer beendeten rp zusaetzlich reopened=true + previous_rp_id; optional savings_squeeze
+--   bei Reaktivierung einer beendeten rp zusaetzlich reopened=true + previous_rp_id; laeuft der Plan wieder (beendet oder
+--   pausiert): first_due (naechste Ausfuehrung), later_planned (fn_resumed_chain_fold); optional savings_squeeze
 --   (fn_savings_squeeze_fold: Sparraten leeren das Girokonto) - nur wenn sich die laufende Rate aendert (Split/
 --   Reaktivierung mit Stichtag <= heute, Status-Wechsel), nie bei reinen Notiz-/Anlageklasse-/Person-Edits.
 --   card_lines: Bank-Hinweis (fn_bank_note_recorded) bei Split und Reaktivierung bank_change, bei echtem Status-Wechsel
@@ -58,7 +56,7 @@
 --   Ausfuehrung (open_due_date), reine Tag-Verlegung bei schon gebuchter/uebersprungener alter Ausfuehrung des Uebergangsmonats
 --   oder im Anlagemonat (code day_shift_booked, first_free_date), depot_execution_days ohne Rhythmus, nicht aufloesbares Datum (code invalid_date),
 --   asset_class-Format, Ablehnungen von fn_resolve_plan_schedule/fn_split_recurring_payment/
---   fn_reopen_recurring_payment, Ende-Codes im Absatz "Kuenftiges Ende") -> {ok:false}.
+--   fn_resume_owned_chain, Ende-Codes im Absatz "Kuenftiges Ende") -> {ok:false}.
 --   handoff_task_id (optional): Eintrag einer vereinbarten Plan-Aufgabe -> finance.fn_with_handoff (Pruefung, Abschluss
 --   im selben Write, Kartenzeile core.hitl.handoff_note).
 --   Kuenftiges Ende: valid_to (opt; letzter gueltiger Tag inklusiv wie der Nutzer ihn sagt, ein Monat YYYY-MM = bis zu dessen
@@ -86,6 +84,7 @@ DECLARE
     v_interval_new SMALLINT       := NULLIF(p->>'schedule_interval', '')::smallint;
     v_status    finance.payment_status;   -- Cast erst nach der Pruefung (unbekannter Status -> ok:false)
     v_resume    JSONB;
+    v_reopened  BOOLEAN           := false;   -- status=active auf einer beendeten Kette
     v_from      DATE;
     v_asset_cls TEXT              := NULLIF(p->>'asset_class', '');   -- Anlageklasse korrigierbar (leer=unveraendert)
     v_plan      finance.savings_plans%ROWTYPE;
@@ -348,6 +347,14 @@ BEGIN
         PERFORM finance.fn_set_depot_plan_calendar(v_plan.depot_id, v_sched);   -- NULL v_sched (kein Kadenzwechsel) = no-op
     END IF;
 
+    -- Wieder aktiv vor den uebrigen UPDATEs: beide Helfer schreiben bei einer Ablehnung nichts, der Rest bleibt so auch ungeschrieben.
+    IF v_status = 'active' THEN
+        v_reopened := finance.fn_recurring_chain_ended(v_rp.id, v_from);
+        v_resume := CASE WHEN v_reopened THEN finance.fn_resume_owned_chain(v_rp.id, false, v_from)
+                         ELSE finance.fn_resume_plan_chain(v_rp.id, v_plan.status <> 'active') END;
+        IF (v_resume->>'ok')::boolean IS DISTINCT FROM true THEN RETURN v_resume; END IF;
+    END IF;
+
     -- beguenstigte Person (Slug, im Tool aufgeloest) — orthogonal zum Betrags-/Status-Pfad,
     -- daher ein eigenes partielles Update (leer=unveraendert; greift fuer split- UND in-place-Zweig).
     IF NULLIF(p->>'beneficiary_person_id', '') IS NOT NULL THEN
@@ -419,11 +426,8 @@ BEGIN
                 jsonb_build_object('card_lines', finance.fn_bank_note_recorded(v_new_rp_id, 'bank_change'))));
     ELSE
         -- Reaktivieren einer beendeten rp (Soft-Close) -> Folge-rp ab dem Stichtag
-        IF v_status = 'active' AND finance.fn_recurring_chain_ended(v_rp.id, v_from) THEN
-            v_split_res := finance.fn_reopen_recurring_payment(v_rp.id, v_from);
-            IF (v_split_res->>'ok')::boolean IS DISTINCT FROM true THEN
-                RETURN v_split_res;
-            END IF;
+        IF v_reopened THEN
+            SELECT * INTO v_rp FROM finance.recurring_payments WHERE id = (v_resume->>'recurring_payment_id')::int;
             UPDATE finance.savings_plans
             SET status = 'active',
                 notes  = COALESCE(NULLIF(p->>'notes', ''), notes)
@@ -432,23 +436,20 @@ BEGIN
                 'ok',                   true,
                 'effective',            (v_dates->'resolved') || jsonb_build_object('valid_from', to_char(v_from, 'YYYY-MM-DD')),
                 'savings_plan_id',      v_plan.id,
-                'recurring_payment_id', (v_split_res->>'recurring_payment_id')::int,
-                'previous_rp_id',       v_rp.id,
+                'recurring_payment_id', v_rp.id,
+                'previous_rp_id',       (v_resume->>'previous_id')::int,
                 'split',                false,
                 'reopened',             true)
                 -- Neustart im Fenster zaehlt sofort in der Monatsrechnung -> Hinweis sofort wie beim Anlegen, spaeter der Cron
                 || CASE WHEN finance.fn_recurring_starts_within_cycle(v_from, v_rp.schedule_interval, v_rp.schedule_unit, CURRENT_DATE)
                         THEN finance.fn_savings_squeeze_fold(p->>'chat_id') ELSE '{}'::jsonb END,
-                finance.fn_merge_fold(finance.fn_savings_funding_fold(ARRAY[v_rp.account_id], true, v_from > CURRENT_DATE),
-                    jsonb_build_object('card_lines',
-                        finance.fn_bank_note_recorded((v_split_res->>'recurring_payment_id')::int, 'bank_change'))));
+                -- was entfaellt, Spar-Deckung, Bank-Hinweis
+                finance.fn_merge_fold(finance.fn_resumed_chain_fold(v_resume, NULL, false),
+                    finance.fn_merge_fold(finance.fn_savings_funding_fold(ARRAY[v_rp.account_id], true, v_from > CURRENT_DATE),
+                        jsonb_build_object('card_lines', finance.fn_bank_note_recorded(v_rp.id, 'bank_change')))));
         END IF;
 
         -- in place: Status und/oder Notizen
-        IF v_status = 'active' THEN
-            v_resume := finance.fn_resume_plan_chain(v_plan.recurring_payment_id, v_plan.status <> 'active');
-            IF NOT (v_resume->>'ok')::boolean THEN RETURN v_resume; END IF;
-        END IF;
         UPDATE finance.savings_plans
         SET status = COALESCE(v_status, status), notes = COALESCE(NULLIF(p->>'notes', ''), notes)
         WHERE id = v_plan.id;
@@ -468,11 +469,15 @@ BEGIN
             -- Spar-Deckung + Bank-Hinweis (letzte Zeile) nur bei einem echten Status-Wechsel (derselbe Status + Notiz ist
             -- ein Notiz-Edit; Notiz/Anlageklasse/Person aendern beim Broker nichts)
             CASE WHEN v_status IS NOT NULL AND (v_status IS DISTINCT FROM v_plan.status OR (v_resume->>'resumed')::int > 0)
-                 THEN finance.fn_merge_fold(finance.fn_savings_funding_fold(ARRAY[v_rp.account_id], v_status = 'active'),
-                          jsonb_build_object('card_lines', CASE WHEN v_status = 'paused'
-                              THEN finance.fn_bank_stop_note_told(v_plan.recurring_payment_id)
-                              ELSE finance.fn_recurring_resume_note(v_resume->'skipped')
-                                   || finance.fn_bank_note_recorded(v_plan.recurring_payment_id, 'bank_change') END))
+                 THEN finance.fn_merge_fold(
+                          -- wieder aktiv: naechste Ausfuehrung und was noch geplant ist
+                          CASE WHEN v_status = 'active' THEN finance.fn_resumed_chain_fold(
+                              jsonb_build_object('resumed', true, 'recurring_payment_id', v_rp.id), NULL, false) END,
+                          finance.fn_merge_fold(finance.fn_savings_funding_fold(ARRAY[v_rp.account_id], v_status = 'active'),
+                              jsonb_build_object('card_lines', CASE WHEN v_status = 'paused'
+                                  THEN finance.fn_bank_stop_note_told(v_plan.recurring_payment_id)
+                                  ELSE finance.fn_recurring_resume_note(v_resume->'skipped')
+                                       || finance.fn_bank_note_recorded(v_plan.recurring_payment_id, 'bank_change') END)))
                  ELSE '{}'::jsonb END);
     END IF;
 END;

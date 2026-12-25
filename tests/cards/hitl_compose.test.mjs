@@ -355,3 +355,15 @@ test('Beendete Vorsorge wieder aktiv: naechste Zahlung und die entfallene Aender
   assert.match(text, /Die geplante Änderung ab 01\.05\.2027 entfällt\. Es gilt 20,00\s€\./);
   assert.ok(!/Gilt ab|Beitrag je Abbuchung/.test(text), text);
 });
+
+test('Beendeter Sparplan wieder aktiv: naechste Ausfuehrung und die entfallene Aenderung', () => {
+  const start = { savings_plan_name: 'Probe', status: 'active' };
+  const current = { symbol: 'IUSQ', currency: 'EUR', current_amount: 200, plan_status: 'paused' };
+  const text = toolCard('tool_set_savings_plan', start,
+    { first_due: '2027-02-01', card_lines: [note('recurring_change_dropped', '2027-05-01', 150)] }, current);
+  assert.match(text, /Pausiert → Aktiv/);
+  assert.match(text, /Nächste Ausführung: 01\.02\.2027/);
+  assert.match(text, /Die geplante Änderung ab 01\.05\.2027 entfällt\. Es gilt 150,00\s€\./);
+  assert.ok(!/200,00/.test(text), text);
+  assert.ok(!/Nächste Ausführung/.test(toolCard('tool_set_savings_plan', { savings_plan_name: 'Probe', notes: 'x' }, {}, current)));
+});

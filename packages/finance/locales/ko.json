@@ -84,6 +84,7 @@
   "finance.note.until_free_money_unsure": "저는 은행에 아무것도 설정하지 않아요. 은행에 자동이체가 있다면, 마지막 이체일로 {date}을(를) 입력해 주세요.",
   "finance.label.last_transfer": "마지막 이체",
   "finance.label.last_execution": "마지막 실행일",
+  "finance.label.next_execution": "다음 실행일",
   "finance.label.executed_by": "이체 주체",
   "finance.enum.executed_by.bank": "은행의 자동이체",
   "finance.enum.executed_by.manual": "직접 이체",

@@ -8,10 +8,16 @@
 --   Klassen (aus outcome, reason_code, changed, bot_up):
 --     done | already_current | superseded | held | partial
 --     done_not_ready = installiert, aber der Bot antwortet nicht (kein Wiederholen-Knopf; der Anleitungs-Knopf zeigt den Weg)
+--     done_open  = installiert, aber ein frueheres Update auf eine neuere Version (`to`) hat die Daten schon zum Teil umgebaut;
+--                  antwortet der Bot nicht, sagt es ein Satz dazu. Bei
+--                  partial haengt derselbe Hinweis samt Schritten an der Meldung (im Terminal nur der Satz: doctor nennt den Weg selbst)
 --     unchanged  = failed, changed=false (Netz, Limit, Platz, Sperre, ...): System unveraendert; master_image/pg_major
---                  immer (Abbruch vor jedem Tausch), ohne Wiederholen und ohne "spaeter" (todo.no_retry)
+--                  auch ohne diese Angabe (Abbruch vor jedem Tausch), ohne Wiederholen und ohne "spaeter" (todo.no_retry, auch bei not_found).
+--                  changed=true dagegen heisst: ein frueheres Update ist noch offen, die Daten sind halb umgebaut -> midway
 --     security   = failed mit signature/checksum: nicht installiert, nie wiederholen, melden
---     midway     = failed, changed=true/unbekannt, Bot laeuft: Wiederholen setzt fort, sonst Rueckweg
+--     midway     = failed, changed=true/unbekannt, Bot laeuft: Wiederholen setzt fort, sonst Rueckweg; ist die Version
+--                  zurueckgezogen (not_found mit `to`, auch bei bot_down): statt Fortsetzen auf eine neuere warten (todo.open_wait),
+--                  im Terminal ohne den Rueckweg: den nennt doctor in seiner Zeile zum offenen Update
 --     interrupted= Runner starb mittendrin (Neustart), Bot laeuft
 --     bot_down   = wie midway/interrupted, aber n8n nicht bereit -> keine Callback-Knoepfe (wuerden ins Leere tippen),
 --                  nur Terminal-Schritte; URL-Knoepfe (Hilfe, Problem melden) gehen auch ohne Bot.
@@ -24,10 +30,10 @@
 --   (die Seite beschreibt je Klasse den Befehl). `terminal: true` (lifeagents doctor, ein Terminal) nimmt stattdessen die
 --   Befehls-Fassungen core.update.cmd.* mit den Befehlen: cli/cli_tty liefert der Runner (rt_master_cli_hint:
 --   `docker exec -i|-it <projekt>-master lifeagents`; -it fuer Befehle mit Rueckfrage). Nur dieses Muster gilt, sonst der
---   Standard-Projektname `lifeagents`. Der Rueckweg-Schritt erscheint nur, wenn `lifeagents rollback` laufen kann
---   (Vorbedingung von upgrade_rollback: irgendeine Versionsangabe als Ausgang).
---   p: {request_id, phase:'start'|'result'|'progress_plan', bot_up?(Default true), help_url?, repo_slug?, backup?, log?,
---       missing?, failed?, latest?, cli?, cli_tty?, terminal?}
+--   Standard-Projektname `lifeagents`. Der Rueckweg-Schritt erscheint nur, wenn `lifeagents rollback` dieses Update
+--   zuruecknehmen kann: irgendeine Versionsangabe als Ausgang, eine Sicherung davon und kein can_rb:false (upgrade_can_rollback).
+--   p: {request_id, phase:'start'|'result'|'progress_plan', bot_up?(Default true), help_url?, repo_slug?, backup?, can_rb?, log?,
+--       missing?, failed?, latest?, to?, cli?, cli_tty?, terminal?} — backup, log, missing, failed, latest, to sonst aus report_params
 --   Rueckgabe: {text, keyboard:[[...]], class} — unbekannter Auftrag -> {text:'', keyboard:[]}. Nie RAISE.
 --     progress_plan: {start:{pct,text,stopped}, stages:{<code>:{pct,text,stopped}}, done:{pct,text}}
 --   INVOKER (root ueber pg_su_psql, Postgres-Container). Tests: tests/db/core/test_fn_update_requests.sql
@@ -63,6 +69,8 @@ DECLARE
     v_cli     text := CASE WHEN COALESCE(p->>'cli', '') ~ v_cli_rx THEN p->>'cli' ELSE 'docker exec -i lifeagents-master lifeagents' END;
     v_cli_tty text;
     v_can_rb  boolean;
+    v_open    boolean;
+    v_gone    boolean;
     -- Die eine Adresse fuer Schritt-Code -> Prozent + Text. Neuer ui_step-Code: hier eintragen und Key anlegen.
     v_stages  jsonb := '[
         {"code":"download",  "pct":3,  "key":"core.update.stage.download"},
@@ -90,12 +98,15 @@ BEGIN
     IF NOT FOUND THEN
         RETURN jsonb_build_object('text', '', 'keyboard', '[]'::jsonb, 'class', NULL);
     END IF;
+    p := COALESCE(v_r.report_params, '{}'::jsonb) || p;   -- Felder aus dem Auftrag; eine Angabe im Aufruf gewinnt
 
     v_lang := agent.fn_person_lang(NULL)->>'lang';   -- NULL = Owner
     -- ohne gueltiges cli_tty: aus cli ableiten (-i -> -it), nie den -i-Befehl fuer eine Rueckfrage
     v_cli_tty := CASE WHEN COALESCE(p->>'cli_tty', '') ~ v_cli_rx
                       THEN p->>'cli_tty' ELSE regexp_replace(v_cli, '^docker exec -i ', 'docker exec -it ') END;
-    v_can_rb  := v_r.from_version IS NOT NULL;
+    v_can_rb  := v_r.from_version IS NOT NULL AND COALESCE(p->>'backup', '') <> '' AND COALESCE(p->'can_rb' <> 'false'::jsonb, true);   -- ohne: rollback naehme die Sicherung des vorigen Updates
+    v_open    := COALESCE(p->>'to', '') <> '';
+    v_gone    := v_open AND v_r.reason_code IS NOT DISTINCT FROM 'not_found';   -- zurueckgezogen: Fortsetzen geht nicht mehr
     -- Codes -> ganze Katalog-Keys (locale_lint 8: SQL nennt Keys nur vollstaendig); Unbekanntes -> .unknown
     v_stage_key := COALESCE((SELECT s->>'key' FROM jsonb_array_elements(v_stages) s WHERE s->>'code' = v_r.stage),
                             'core.update.stage.unknown');
@@ -112,6 +123,7 @@ BEGIN
         'tag',     v_r.tag,
         'from',    COALESCE(v_r.from_version, '?'),
         'latest',  COALESCE(p->>'latest', ''),
+        'to',      COALESCE(p->>'to', ''),
         'stage',   core.fn_ui_text(v_stage_key, v_lang),
         'reason',  core.fn_ui_text(v_reason_key, v_lang),
         'backup',  COALESCE(NULLIF(p->>'backup', ''), core.fn_ui_text('core.update.no_backup', v_lang)),
@@ -126,6 +138,13 @@ BEGIN
     v_params := v_params || jsonb_build_object('from_note',
         CASE WHEN core.fn_version_base(v_r.from_version) IS NOT NULL
              THEN core.fn_ui_text('core.update.from_note', v_lang, v_params) ELSE '' END);
+    -- running (held, security): "laeuft weiter wie bisher" nur, wenn kein frueheres Update offen ist (changed=true)
+    -- backup_note (midway, interrupted, bot_down): wo die Sicherung liegt, oder dass es keine gibt
+    v_params := v_params || jsonb_build_object(
+        'running', core.fn_ui_text(
+            CASE WHEN v_r.changed IS TRUE THEN 'core.update.held.open' ELSE 'core.update.held.running' END, v_lang, v_params),
+        'backup_note', core.fn_ui_text(
+            CASE WHEN COALESCE(p->>'backup', '') <> '' THEN 'core.update.backup_note' ELSE 'core.update.no_backup' END, v_lang, v_params));
 
     IF p->>'phase' = 'progress_plan' THEN
         v_filled := core.fn_ui_text('core.update.bar.filled', v_lang);
@@ -162,6 +181,7 @@ BEGIN
     END IF;
 
     v_class := CASE
+        WHEN v_r.outcome = 'succeeded' AND v_open THEN 'done_open'
         WHEN v_r.outcome = 'succeeded' AND NOT v_bot_up THEN 'done_not_ready'
         WHEN v_r.outcome = 'succeeded'       THEN 'done'
         WHEN v_r.outcome = 'already_current' THEN 'already_current'
@@ -169,8 +189,8 @@ BEGIN
         WHEN v_r.outcome = 'held'            THEN 'held'
         WHEN v_r.outcome = 'partial'         THEN 'partial'
         WHEN v_r.outcome = 'failed' AND COALESCE(v_r.reason_code, '') IN ('signature', 'checksum') THEN 'security'
-        -- beide brechen vor jedem Tausch ab (vor master_swap_begin bzw. upgrade_prepare); pg_major kann nach changed=true kommen
-        WHEN v_r.outcome = 'failed' AND v_r.reason_code IN ('master_image', 'pg_major') THEN 'unchanged'
+        -- beide brechen vor jedem Tausch ab (vor master_swap_begin bzw. upgrade_prepare); true kommt nur von einem offenen frueheren Update
+        WHEN v_r.outcome = 'failed' AND v_r.reason_code IN ('master_image', 'pg_major') AND v_r.changed IS NOT TRUE THEN 'unchanged'
         WHEN v_r.outcome = 'failed' AND v_r.changed IS FALSE THEN 'unchanged'
         WHEN NOT v_bot_up                    THEN 'bot_down'
         WHEN v_r.outcome = 'interrupted'     THEN 'interrupted'
@@ -183,6 +203,7 @@ BEGIN
 
     v_head := CASE v_class
         WHEN 'done'            THEN 'core.update.done'
+        WHEN 'done_open'       THEN 'core.update.done_open'
         WHEN 'done_not_ready'  THEN 'core.update.done_not_ready'
         WHEN 'already_current' THEN 'core.update.already_current'
         WHEN 'superseded'      THEN 'core.update.superseded'
@@ -198,20 +219,27 @@ BEGIN
                AND core.fn_update_retry_allowed(v_r.tag);
 
     v_todo := CASE v_class
-        WHEN 'unchanged'   THEN CASE WHEN v_r.reason_code = 'disk' THEN ARRAY['core.update.todo.disk_docker'] ELSE '{}'::text[] END
-                                || CASE WHEN v_r.reason_code IN ('master_image', 'pg_major') THEN 'core.update.todo.no_retry'
-                                        WHEN v_retry THEN 'core.update.todo.retry' ELSE 'core.update.todo.later' END::text
+        WHEN 'unchanged'   THEN ARRAY[CASE WHEN v_r.reason_code IN ('master_image', 'pg_major', 'not_found') THEN 'core.update.todo.no_retry'
+                                           WHEN v_retry THEN 'core.update.todo.retry' ELSE 'core.update.todo.later' END]
         WHEN 'security'    THEN ARRAY['core.update.todo.security']
         WHEN 'held'        THEN ARRAY['core.update.todo.held']
         WHEN 'partial'     THEN CASE WHEN v_retry THEN ARRAY['core.update.todo.retry'] ELSE '{}'::text[] END
                                 || 'core.update.todo.doctor'::text
-        WHEN 'midway'      THEN ARRAY[CASE WHEN v_retry THEN 'core.update.todo.retry' ELSE 'core.update.todo.terminal_update' END]
+        WHEN 'midway'      THEN ARRAY[CASE WHEN v_gone THEN 'core.update.todo.open_wait'
+                                           WHEN v_retry THEN 'core.update.todo.retry' ELSE 'core.update.todo.terminal_update' END]
         WHEN 'interrupted' THEN ARRAY[CASE WHEN v_retry THEN 'core.update.todo.retry' ELSE 'core.update.todo.terminal_update' END]
-        WHEN 'bot_down'    THEN ARRAY['core.update.todo.terminal_update']
+        WHEN 'bot_down'    THEN ARRAY[CASE WHEN v_gone THEN 'core.update.todo.open_wait' ELSE 'core.update.todo.terminal_update' END]
         ELSE '{}'::text[]
     END;
-    IF v_class IN ('midway', 'interrupted', 'bot_down') AND v_can_rb THEN
-        v_todo := v_todo || 'core.update.todo.rollback'::text;
+    IF v_r.reason_code = 'disk' AND v_class IN ('unchanged', 'midway', 'bot_down') THEN
+        v_todo := 'core.update.todo.disk_docker'::text || v_todo;   -- ohne Platz scheitert jeder weitere Versuch
+    END IF;
+    IF v_class IN ('midway', 'interrupted', 'bot_down') AND v_can_rb AND NOT (v_gone AND v_term) THEN
+        v_todo := v_todo || CASE WHEN v_gone THEN 'core.update.todo.open_rollback' ELSE 'core.update.todo.rollback' END::text;
+    END IF;
+    IF v_open AND v_class IN ('done_open', 'partial') AND NOT v_term THEN
+        v_todo := v_todo || 'core.update.todo.open_wait'::text;
+        IF v_can_rb THEN v_todo := v_todo || 'core.update.todo.open_rollback'::text; END IF;
     END IF;
     IF v_term THEN
         -- Terminal (doctor): die Schritte mit Befehl; todo.retry/disk/security/no_retry haben keine Befehls-Fassung
@@ -228,6 +256,15 @@ BEGIN
     END IF;
 
     v_text := core.fn_ui_text(v_head, v_lang, v_params);
+    IF v_class = 'done_open' AND NOT v_bot_up THEN
+        v_text := v_text || ' ' || core.fn_ui_text('core.update.not_ready_note', v_lang);
+    END IF;
+    IF v_gone AND v_class IN ('midway', 'bot_down') THEN
+        v_text := v_text || ' ' || core.fn_ui_text('core.update.reason.not_found', v_lang);
+    END IF;
+    IF v_open AND v_class = 'partial' THEN
+        v_text := v_text || ' ' || core.fn_ui_text('core.update.open_note', v_lang, v_params);
+    END IF;
     IF cardinality(v_todo) > 0 THEN
         v_text := v_text || E'\n\n' || core.fn_ui_text('core.update.todo.heading', v_lang) || E'\n'
                   || (SELECT string_agg(o || '. ' || core.fn_ui_text(k, v_lang, v_params), E'\n' ORDER BY o)
@@ -236,10 +273,11 @@ BEGIN
     -- Ein Verweis auf den Knopf je Nachricht statt je Schritt; nur, wenn ein Schritt das "Wie" braucht und der Knopf da ist
     -- (im Terminal heissen die Schritte core.update.cmd.* und treffen die Liste nicht).
     IF v_help IS NOT NULL AND v_todo && ARRAY['core.update.todo.later', 'core.update.todo.held', 'core.update.todo.doctor',
-                                              'core.update.todo.terminal_update', 'core.update.todo.rollback'] THEN
+                                              'core.update.todo.terminal_update', 'core.update.todo.rollback',
+                                              'core.update.todo.open_wait', 'core.update.todo.open_rollback'] THEN
         v_text := v_text || E'\n' || core.fn_ui_text('core.update.todo.help_hint', v_lang);
     END IF;
-    IF v_class NOT IN ('done', 'done_not_ready', 'already_current', 'superseded') THEN
+    IF v_class NOT IN ('done', 'done_open', 'done_not_ready', 'already_current', 'superseded') THEN
         IF v_r.detail IS NOT NULL THEN
             v_text := v_text || E'\n\n' || core.fn_ui_text('core.update.detail', v_lang, v_params);
         END IF;

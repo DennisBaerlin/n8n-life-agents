@@ -74,7 +74,7 @@ images_keep() {
 #   volle Platte merkt ein Laie erst, wenn ein Update am Platz scheitert. stdout: "entfernt <ref>" bzw. "wuerde entfernen
 #   <ref>" je Zeile. rc 0 (ein Loeschfehler macht kein Update kaputt), unbekannte Angabe rc 2.
 images_prune_own() {
-  local dry=0 dir own_f foreign_f keep own ref id keep_ids='' next=() said=()
+  local dry=0 dir own_f foreign_f keep own ref id ver keep_ids='' next=() said=()
   case "${1:-}" in --dry-run) dry=1 ;; '') ;; *) images_usage; warn "lifeagents images prune: unbekannte Angabe '${1}' — nichts entfernt."; return 2 ;; esac
   require_root
   dir="${UPGRADE_STATE_DIR:-/var/lib/lifeagents}"
@@ -82,6 +82,9 @@ images_prune_own() {
   if [ ! -f "$foreign_f" ]; then log "Abbilder: keine Merkliste vorhandener Abbilder — nichts entfernt."; return 0; fi
   keep="$(_img_pairs | cut -f1 | LC_ALL=C sort -u)"
   own="$( { cat "$own_f" 2>/dev/null || true; printf '%s\n' "$keep"; } | grep -v '^$' | grep -vxF -f "$foreign_f" | LC_ALL=C sort -u || true)"
+  # Das Programm der installierten Version nennt nach einem frueh gescheiterten Update keine Datei mehr; der Rueckweg sucht es
+  # ueber seine Nummer (rt_master_image_by_tag).
+  ver="$(head -n1 "$(lifeagents_version_marker)" 2>/dev/null | tr -d '[:space:]' || true)"
   while IFS= read -r ref; do
     [ -n "$ref" ] || continue
     id="$(rt_image_id "$ref")" && keep_ids="${keep_ids}${id}"$'\n'
@@ -91,6 +94,7 @@ images_prune_own() {
     if grep -qxF -- "$ref" <<<"$keep"; then next+=("$ref"); continue; fi
     id="$(rt_image_id "$ref")" || continue   # nicht mehr vorhanden: von der Liste
     if grep -qxF -- "$id" <<<"$keep_ids"; then next+=("$ref"); continue; fi
+    if [ -n "$ver" ] && rt_image_has_core "$ref" && [ "$(rt_image_release_tag "$ref")" = "$ver" ]; then next+=("$ref"); continue; fi
     if [ "$dry" = 1 ]; then said+=("wuerde entfernen $ref"); next+=("$ref"); continue; fi
     if rt_image_rm_own "$ref"; then said+=("entfernt $ref")
     else log "Abbilder: ${ref} bleibt (ein Container nutzt es oder Docker lehnte ab) — naechster Versuch beim naechsten Update."; next+=("$ref"); fi

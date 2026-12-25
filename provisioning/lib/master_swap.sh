@@ -64,6 +64,10 @@ master_swap_begin() {
   rt_image_ensure "$cf" "$target" \
     || die_because net "Das Programm-Paket ${target} ließ sich nicht laden — Update abgebrochen, es wurde nichts geändert."
   if [ "$mode" = update ]; then rt_target_precheck "$cf" "$target"; fi   # Rueckweg: der vorherige Stand lief schon hier
+  # Den Ausgang als eigenes Abbild merken: scheitert das Update frueh, findet eine Wiederholung das Programm der installierten
+  # Version nur noch ueber diese Liste (rt_master_image_by_tag).
+  local own="${UPGRADE_STATE_DIR:-/var/lib/lifeagents}/$LA_OWN_IMAGES_FILE"
+  grep -qxF -- "$from" "$own" 2>/dev/null || printf '%s\n' "$from" >> "$own" || warn "Abbilder: eigene Merkliste nicht schreibbar (${own})."
   mkdir -p "$SWAP_DIR"; chmod 0700 "$SWAP_DIR"
   rm -f "$SWAP_DIR"/compose.new.yml "$SWAP_DIR"/stack.env
   # Teilschale mit EXIT-Trap: scheitert ein Schritt vor der Uebergabe, verschwinden stack.env (traegt das Superuser-

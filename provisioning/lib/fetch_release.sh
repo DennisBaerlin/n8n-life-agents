@@ -147,7 +147,7 @@ fetch_and_run_release() {
   update_lock_acquire "${LIFEAGENTS_UPDATE_LOCK_WAIT_S:-30}" \
     || die_because locked "Gerade läuft schon ein Update oder eine Einrichtung (Sperre ${LIFEAGENTS_UPDATE_LOCK}) — danach erneut starten."
   # Ergebnis-Datei (Chat-Runner): bis zum Applier wird nichts am System geaendert.
-  result_set changed false
+  result_untouched
   result_set stage download
   _ensure_release_deps
 

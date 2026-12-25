@@ -183,6 +183,9 @@ ALTER TYPE finance.transaction_category ADD VALUE IF NOT EXISTS 'position_takeov
 -- Staking-Ertrag: Stueck-Zugang ohne Geldfluss (amount 0, Einstand 0), Form-CHECK finance_transactions_reward_shape.
 -- Nie in einem DO-Block oder V__ nutzen (unsafe use of new value): Vergleiche ueber category::text.
 ALTER TYPE finance.transaction_category ADD VALUE IF NOT EXISTS 'reward';
+-- Gegenbuchung zu einem Kauf/Verkauf, der schon im bestaetigten Kontostand steckt (fn_offset_confirmed_trade); Form-CHECK
+-- finance_transactions_balance_offset_shape, Vergleiche wie bei 'reward' nur ueber category::text.
+ALTER TYPE finance.transaction_category ADD VALUE IF NOT EXISTS 'balance_offset';
 
 -- ============================================================
 -- CURRENCIES (ISO-4217 dimension — EUR geseedet; fn_ensure_currency legt genutzte Codes an, fn_upsert_fx_rates
@@ -2519,6 +2522,17 @@ DO $$ BEGIN
         ALTER TABLE finance.transactions ADD CONSTRAINT finance_transactions_reward_shape CHECK (
             category::text <> 'reward'
             OR (amount = 0 AND holding_id IS NOT NULL AND shares > 0)
+        );
+    END IF;
+END $$;
+
+-- Form der Gegenbuchung zu einem Kauf/Verkauf im bestaetigten Stand: nie allein, nie mit Position (sonst zaehlten
+-- Stuecke doppelt). Anlegen wie reward_shape.
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'finance_transactions_balance_offset_shape') THEN
+        ALTER TABLE finance.transactions ADD CONSTRAINT finance_transactions_balance_offset_shape CHECK (
+            category::text <> 'balance_offset'
+            OR (amount <> 0 AND group_id IS NOT NULL AND holding_id IS NULL AND shares IS NULL)
         );
     END IF;
 END $$;

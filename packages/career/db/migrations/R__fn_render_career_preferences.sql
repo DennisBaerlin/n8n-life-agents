@@ -3,6 +3,8 @@
 --   Render des career_preferences-Sidecars, Header-only: autoritativer Fakten-Header der gelernten
 --   Job-Praeferenzen (mag/meidet, Gehaltsuntergrenze, Arbeitsort, Pendelweg). Die generische Engine
 --   core.fn_fetch_context wrappt Banner/Stempel/Prosa.
+--   Listen mit "; " getrennt, weil ein Eintrag selbst ein Komma tragen kann: tool_set_career_preferences ersetzt eine Liste
+--   im Ganzen, der Coach schreibt die hier gelesenen Eintraege zurueck.
 --   Eingabe: p_name (Name des Sidecars). Uniforme Signatur fn(text)->text.
 --   Rueckgabe: Header-Text oder NULL (kein facts-Sidecar -> nur Prosa). Vorbild career.fn_render_career_profile.
 -- ============================================================
@@ -18,16 +20,16 @@ BEGIN
     END IF;
 
     IF jsonb_typeof(v_facts->'preferred_aspects') = 'array' AND jsonb_array_length(v_facts->'preferred_aspects') > 0 THEN
-        v_lines := v_lines || ('Wichtig: ' || (SELECT string_agg(e, ', ') FROM jsonb_array_elements_text(v_facts->'preferred_aspects') AS e));
+        v_lines := v_lines || ('Wichtig: ' || (SELECT string_agg(e, '; ') FROM jsonb_array_elements_text(v_facts->'preferred_aspects') AS e));
     END IF;
     IF jsonb_typeof(v_facts->'disliked_aspects') = 'array' AND jsonb_array_length(v_facts->'disliked_aspects') > 0 THEN
-        v_lines := v_lines || ('Vermeiden: ' || (SELECT string_agg(e, ', ') FROM jsonb_array_elements_text(v_facts->'disliked_aspects') AS e));
+        v_lines := v_lines || ('Vermeiden: ' || (SELECT string_agg(e, '; ') FROM jsonb_array_elements_text(v_facts->'disliked_aspects') AS e));
     END IF;
     IF jsonb_typeof(v_facts->'disliked_industries') = 'array' AND jsonb_array_length(v_facts->'disliked_industries') > 0 THEN
-        v_lines := v_lines || ('Branchen meiden: ' || (SELECT string_agg(e, ', ') FROM jsonb_array_elements_text(v_facts->'disliked_industries') AS e));
+        v_lines := v_lines || ('Branchen meiden: ' || (SELECT string_agg(e, '; ') FROM jsonb_array_elements_text(v_facts->'disliked_industries') AS e));
     END IF;
     IF jsonb_typeof(v_facts->'disliked_employers') = 'array' AND jsonb_array_length(v_facts->'disliked_employers') > 0 THEN
-        v_lines := v_lines || ('Arbeitgeber meiden: ' || (SELECT string_agg(e, ', ') FROM jsonb_array_elements_text(v_facts->'disliked_employers') AS e));
+        v_lines := v_lines || ('Arbeitgeber meiden: ' || (SELECT string_agg(e, '; ') FROM jsonb_array_elements_text(v_facts->'disliked_employers') AS e));
     END IF;
     IF v_facts ? 'salary_floor' AND jsonb_typeof(v_facts->'salary_floor') = 'number' THEN
         -- Einheit roh, Jahreswert render-at-fetch (career.fn_salary_text; fehlende Einheit offen, nie angenommen)

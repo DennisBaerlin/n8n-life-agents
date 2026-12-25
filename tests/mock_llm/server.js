@@ -506,6 +506,12 @@ function logLine(entry) {
   catch (e) { /* Logging-Fehler nie den Response kippen */ }
 }
 
+// Je strengem Werkzeug "Name:Pflichtfelder:geschlossen" (llm_gateway_test (s11)).
+function strictTools(body) {
+  return ((body && body.tools) || []).filter((t) => t && t.strict === true)
+    .map((t) => t.name + ':' + (t.input_schema.required || []).join('+') + ':' + (t.input_schema.additionalProperties === false));
+}
+
 let connSeq = 0;
 const server = http.createServer((req, res) => {
   if (req.url === '/__health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); return; }
@@ -570,6 +576,13 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'mock: cache_control rejected' } }));
       return;
     }
+    // Test-Ausloeser (llm_gateway_test (s11)): Anthropic lehnt ein strenges Werkzeug-Schema ab.
+    if (raw.indexOf('__mock_400_strict__') !== -1 && strictTools(body).length) {
+      logLine({ url: req.url, dialect: 'anthropic', markers, decision: 'forced-400-strict' });
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'Schema is too complex for compilation.' } }));
+      return;
+    }
     // Test-Ausloeser (llm_gateway_test (o)): still tote Keep-Alive-Verbindung. Die erste Anfrage mit Marker auf einer
     // Verbindung wird beantwortet, jede weitere mit Marker auf DERSELBEN Verbindung bekommt nie ein Byte (kein FIN,
     // kein RST) — wie ein Gegenueber, das die Verbindung verworfen hat, ohne es zu melden.
@@ -622,6 +635,7 @@ const server = http.createServer((req, res) => {
       wf_header_seen: req.headers['x-lifeagents-workflow'] !== undefined,
       has_system: !!(body && body.system !== undefined),
       tool_choice: (body && body.tool_choice) || null,      // llm_gateway_test (j): ein Werkzeug je Antwort
+      strict_tools: strictTools(body),                      // llm_gateway_test (s11): strenge Werkzeug-Aufrufe
       max_tokens: body ? body.max_tokens : null });          // llm_gateway_test (k): Keep-Alive = max_tokens 0
     // Streaming (body.stream) -> echtes Anthropic-SSE; sonst JSON. Recherche-verifiziert: der Node ruft
     // non-streaming (JSON) -> der JSON-Pfad ist der Live-Pfad; SSE deckt den Gateway-Test ab.

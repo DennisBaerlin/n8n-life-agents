@@ -112,6 +112,8 @@ BEGIN
   ALTER TABLE agent.core_contexts ENABLE TRIGGER trg_validate_household_facts;
   UPDATE agent.core_contexts SET content = content || E'\n- Notiz' WHERE name = 'financial_planning';
   RAISE NOTICE 'PASS [Prosa-Write an Alt-Plan mit ungueltigen Fakten bleibt moeglich]';
+  -- der Block steht nur in den Fakten (importierter Plan), sonst truege ihn der Entwurf gueltig aus dem Plan weiter
+  UPDATE agent.advisor_plans SET interview_state = '{}' WHERE domain = 'finance' AND status = 'active';
   PERFORM agent.fn_advisor_save_section(jsonb_build_object('domain','finance','section_key','s1','topic','t1',
     'section_content','x','section_data', v_good_goal));
   v_res := agent.fn_advisor_publish_plan(jsonb_build_object('domain','finance','check_findings','[]','check_passes',1,'reminders',jsonb_build_array(),'plan_md','# Plan v3'));

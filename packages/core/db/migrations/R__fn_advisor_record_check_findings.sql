@@ -1,6 +1,6 @@
 -- ============================================================
 -- agent.fn_advisor_record_check_findings(p) — Funde eines Lesedurchgangs der Schlusspruefung ablegen (WRITE: nur
---   agent.chat_prompts; der Plan bleibt unberuehrt)
+--   agent.chat_prompts; am Plan nur das einmalige Auffuellen eines alten Entwurfs, agent.fn_advisor_fill_draft)
 --   Das Modell liest den Entwurf einmal je Durchgang und liefert alle echten Funde (Werkzeug tool_record_check_findings,
 --   ohne Gate: Arbeitsnotiz); die Datenbank fuehrt danach Punkt fuer Punkt als Stapel der Art finding (ohne Modell-Lauf
 --   zwischen den Punkten). Die DB ergaenzt, was sie selbst weiss: ungeschlossene offene Punkte (open_point) und Teile ohne
@@ -90,6 +90,7 @@ BEGIN
     IF NOT FOUND OR v_agent IS NULL OR v_pid IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'no_draft', 'reason', 'there is no plan draft to check');
     END IF;
+    v_plan.interview_state := agent.fn_advisor_fill_draft(v_plan.id);   -- sonst meldete ein alter Entwurf Uebernommenes als fehlend
     v_lang := agent.fn_person_lang(v_pid)->>'lang';
     BEGIN
         v_list := core.fn_jsonb_list(p->'findings');
@@ -174,7 +175,7 @@ BEGIN
             || jsonb_build_array(jsonb_build_object('kind', 'row', 'key', 'core.prompt.check_step_publish'),
                    jsonb_build_object('kind', 'row', 'key', 'core.prompt.check_step_enter',
                        'params', jsonb_build_object('n', (SELECT count(*) FROM agent.handoff_tasks t
-                                                           WHERE t.domain = v_domain AND t.status IN ('open', 'working')
+                                                           WHERE t.domain = v_domain AND t.status IN ('planned', 'open', 'working') AND t.replaced_by_plan_id IS NULL
                                                              AND (v_target IS NULL OR t.person_id = v_target)))),
                    jsonb_build_object('kind', 'text', 'key', 'core.prompt.check_question'));
     INSERT INTO agent.chat_prompts (chat_id, person_id, agent, kind, plan_id, batch_id, ord, status, card, options, payload)
@@ -202,8 +203,11 @@ BEGIN
                                                                  || COALESCE(' · ' || (v_f->'ref_b'->>'topic'), ''))),
                        jsonb_build_object('kind', 'quote', 'text', v_f->>'quote_b')) ELSE '[]'::jsonb END
                 || CASE WHEN jsonb_typeof(v_f->'proposal') = 'object'
-                        THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.finding_proposal'),
-                                 jsonb_build_object('kind', 'text', 'text', COALESCE(v_f->'proposal'->>'content', v_f->'proposal'->>'section_content')))
+                        THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.finding_proposal'))
+                             || CASE WHEN lower(btrim(COALESCE(v_f->'proposal'->>'remove', ''))) = 'true'
+                                     THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.topic_remove',
+                                              'params', jsonb_build_object('topic', v_f->'proposal'->>'topic'))) ELSE '[]'::jsonb END
+                             || jsonb_build_array(jsonb_build_object('kind', 'text', 'text', COALESCE(v_f->'proposal'->>'content', v_f->'proposal'->>'section_content')))
                         ELSE jsonb_build_array(jsonb_build_object('kind', 'text', 'text', v_f->>'question')) END;
         ELSIF v_f->>'category' = 'missing_part' THEN
             v_lines := v_lines || jsonb_build_array(jsonb_build_object('kind', 'text', 'key', 'core.prompt.finding_missing_part',

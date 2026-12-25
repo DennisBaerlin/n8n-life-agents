@@ -442,12 +442,12 @@ main() {
   if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:8090/__health" 2>/dev/null; then   # Port fest (install_llm_gateway.sh)
     _pass "LLM-Gateway Health OK (Prompt-Caching aktiv)"
   else _red "LLM-Gateway antwortet nicht — kein Agent erreicht Claude. Diagnose: $(svc_logs_hint lifeagents-llm-gateway 50)"; fi
-  # fallback = Anthropic lehnte die Cache-Haltepunkte ab, Anfrage lief ohne Caching (teurer, aber funktionsfaehig).
+  # fallback = Anthropic lehnte eine Ergaenzung des Gateways ab (Journal upstream_400_<was>), die Anfrage lief ohne sie.
   if [ "$(id -u)" -eq 0 ]; then
     local _fb
     _fb="$(svc_journal_since lifeagents-llm-gateway '-24h' | grep -c '"fallback":true' || true)"
     if [ "${_fb:-0}" -gt 0 ]; then
-      _warn "LLM-Gateway: ${_fb} Anfrage(n) in 24 h ohne Caching wiederholt (Anthropic lehnte die Haltepunkte ab) — $(svc_logs_hint lifeagents-llm-gateway 50)"
+      _warn "LLM-Gateway: ${_fb} Anfrage(n) in 24 h ohne eine Ergänzung wiederholt (Anthropic lehnte sie ab, Code upstream_400_* im Protokoll) — $(svc_logs_hint lifeagents-llm-gateway 50)"
     fi
   fi
 

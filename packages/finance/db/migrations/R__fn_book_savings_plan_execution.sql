@@ -7,11 +7,12 @@
 --   Vorkommen verschwindet automatisch aus der offenen Liste (kein Write an fn_recurring_due_open).
 --   Ruft fn_book_stock_buy intern auf (Depot, Settlement, Holding/Trigger werden daraus bedient).
 --   Eingabe jsonb: shares, price_per_share (Pflicht, > 0); order_fee (optional, Default 0); entweder
---   savings_plan_name (fruehestes offenes Vorkommen) oder (Kontoauszug-Pfad) recurring_payment_id + due_date (das
---   konkrete Vorkommen, das der Auszug zugeordnet hat) + transaction_date (Ist-Datum, Default due_date); der
+--   savings_plan_name (fruehestes offenes Vorkommen; dazu optional execution_date = vom Nutzer genannter Kauftag, waehlt das
+--   naechstliegende Vorkommen, nie das Buchungsdatum) oder (Kontoauszug-Pfad) recurring_payment_id + due_date (das konkrete Vorkommen, das der Auszug zugeordnet hat) + transaction_date (Ist-Datum, Default due_date); der
 --   Kontoauszug-Pfad vermeidet, dass ein aelteres, noch offenes Vorkommen getroffen wird; Plan ueber den Kettenkopf.
 --   Rueckgabe: ok:true -> {ok:true, holding_id, buy_tx_id, due_date, total_cost, plan_amount, variance (Abweichung in %
---   zum Planbetrag, informativ), effective}. ok:false ohne Write: {reason} bei shares/price <= 0 oder unlesbar, order_fee unlesbar, rp ohne Sparplan,
+--   zum Planbetrag, informativ), settlement_change, settlement_balance, card_lines? (aus fn_book_stock_buy; steckt der Termin
+--   schon im bestaetigten Stand, ist die Aenderung 0), effective (execution_date = der gezeigte Termin)}. ok:false ohne Write: {reason} bei shares/price <= 0 oder unlesbar, order_fee unlesbar, rp ohne Sparplan,
 --   Plan nicht gefunden/mehrdeutig/nicht aktiv, kein offenes Vorkommen (aus fn_savings_plan_next_execution
 --   durchgereicht), oder jede Ablehnung von fn_book_stock_buy (z. B. Depot-Typ-Mismatch); {code:'invalid_date'}.
 --   Die null_tag-Note aus fn_book_stock_buy wird nicht durchgereicht (diese fn baut ihren eigenen Return; der
@@ -35,13 +36,9 @@ DECLARE
     v_rp_in     INT     := NULLIF(p->>'recurring_payment_id', '')::int;
     v_tx_date   DATE;
     v_dates     JSONB;
-    v_nums      JSONB;
 BEGIN
-    v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['order_fee']);
-    IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
-    p := v_nums->'p';
     -- due_date kommt aus dem DB-Lookup (Vorkommen-Identitaet), nie vom LLM -> nicht aufgeloest.
-    v_dates := core.fn_resolve_input_dates(p, ARRAY['transaction_date']);
+    v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'execution_date']), ARRAY['order_fee']);
     IF NOT (v_dates->>'ok')::boolean THEN RETURN v_dates; END IF;
     p := v_dates->'p';
     IF v_shares IS NULL OR v_shares <= 0 THEN
@@ -69,13 +66,16 @@ BEGIN
                     (SELECT account_id FROM finance.recurring_payments WHERE id = v_rp_in),
                     'recurring_payment_id', v_rp_in);
     ELSE
-        v_next := finance.fn_savings_plan_next_execution(jsonb_build_object('savings_plan_name', v_plan_name));
+        v_next := finance.fn_savings_plan_next_execution(jsonb_build_object('savings_plan_name', v_plan_name,
+            'execution_date', p->>'execution_date'));
         IF (v_next->>'ok')::boolean IS DISTINCT FROM true THEN
             RETURN v_next;
         END IF;
         SELECT * INTO v_plan FROM finance.savings_plans WHERE id = (v_next->>'savings_plan_id')::int;
         v_due_date := (v_next->>'due_date')::date;
         v_plan_amt := (v_next->>'plan_amount')::numeric;
+        -- Karte = Buchung: der Write nach dem Tipp bekommt den gezeigten Termin fest (inzwischen gebucht -> {ok:false})
+        v_dates := jsonb_set(v_dates, '{resolved,execution_date}', to_jsonb(v_due_date));
     END IF;
     v_tx_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, v_due_date);
 
@@ -116,7 +116,9 @@ BEGIN
         'total_cost',   v_total,
         'plan_amount',  v_plan_amt,
         'variance',     v_variance,
+        'settlement_change',  v_buy_result->'settlement_change',
+        'settlement_balance', v_buy_result->'settlement_balance',
         'effective',    v_dates->'resolved'
-    );
+    ) || CASE WHEN v_buy_result ? 'card_lines' THEN jsonb_build_object('card_lines', v_buy_result->'card_lines') ELSE '{}'::jsonb END;
 END;
 $$;

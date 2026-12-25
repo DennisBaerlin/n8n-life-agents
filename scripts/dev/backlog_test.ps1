@@ -1,5 +1,5 @@
 #Requires -Version 7.6
-# backlog_test.ps1 -- prueft scripts/dev/backlog_add.ps1 und backlog_show.ps1 mit erfundenen Zeilen in Wegwerf-Ordnern und
+# backlog_test.ps1 -- prueft scripts/dev/backlog_add.ps1 (anhaengen, streichen) und backlog_show.ps1 mit erfundenen Zeilen in Wegwerf-Ordnern und
 # einem Wegwerf-Repo samt Worktree. Kein Netz, kein Docker, kein echtes Backlog, kein echter Windows-Hinweis (Attrappe).
 # gate: manual (noch nicht im Commit-Gate, bis dahin von Hand starten; mit dem Einhaengen entfaellt diese Zeile)
 # Usage: .\scripts\dev\backlog_test.ps1   Exit-Code = Anzahl roter Faelle.
@@ -149,7 +149,72 @@ try {
     $r = Invoke-Script $Add @('-BacklogFile', $f, '-NotifyScript', $notifyBroken, '-Quelle', 'q', '-Text', 'Trotzdem', '-Eilig', 'schaden')
     Check 'Hinweis scheitert: Zeile steht, Exit 0, Grund genannt' ($r.code -eq 0 -and (Read-Text $f).Contains('Trotzdem') -and $r.out -match 'ATTRAPPE-KAPUTT') $r.out
 
+    # --- erledigt: streicht genau einen Eintrag ---
+    $r = Invoke-Script (Join-Path $wt 'scripts/dev/backlog_add.ps1') @('-Erledigt', '-Quelle', 'paket-x', '-Text', 'erfundener Fund')
+    Check 'Worktree erledigt: Zeile im Haupt-Checkout weg, sonst alles gleich' ($r.code -eq 0 -and (Read-Text $main) -ceq $prose) $r.out
+
+    $a = "- [Fund] 2026-01-01 | q | Käse [ist] teuer (1.*)`r`n"
+    $b = "- [Fund, eilig] 2026-01-02 | q | Käse brennt [Bericht: Lauf 7]`r`n"
+    $c = "- [Story] 2026-01-03 | r | Käse als Story Fertig ist es, wenn: es schmeckt"
+    $f = New-Backlog 'weg.md' ($prose + $a + $b + $c)
+    $r = Invoke-Script $Add @('-BacklogFile', $f, '-Erledigt', '-Quelle', 'q', '-Text', '[ist] teuer (1.*)')
+    Check 'erledigt: Zeichen woertlich, Umlaute davor und danach heil' ($r.code -eq 0 -and (Read-Text $f) -ceq ($prose + $b + $c)) ($r.out + (Read-Text $f))
+    Check 'erledigt: nennt die ganze gestrichene Zeile' ($r.out.Contains($a.TrimEnd())) $r.out
+    $r = Invoke-Script $Add @('-BacklogFile', $f, '-Erledigt', '-Quelle', 'r', '-Text', 'Story')
+    Check 'erledigt: letzte Zeile ohne Zeilenende, Story' ($r.code -eq 0 -and (Read-Text $f) -ceq ($prose + $b)) ($r.out + (Read-Text $f))
+    $r = Invoke-Script $Add @('-BacklogFile', $f, '-Erledigt', '-Quelle', 'q', '-Text', 'Lauf 7')
+    Check 'erledigt: Eil-Zeile, Treffer im Verweis' ($r.code -eq 0 -and (Read-Text $f) -ceq $prose) ($r.out + (Read-Text $f))
+
+    $f = New-Backlog 'bom.md' ''
+    [IO.File]::WriteAllText($f, ($prose + $a + $b), [System.Text.UTF8Encoding]::new($true))
+    $r = Invoke-Script $Add @('-BacklogFile', $f, '-Erledigt', '-Quelle', 'q', '-Text', 'teuer')
+    $rest = [byte[]]@([System.Text.UTF8Encoding]::new($true).GetPreamble() + $Utf8.GetBytes($prose + $b))
+    Check 'erledigt: Datei mit Kennung am Anfang bleibt sonst Byte fuer Byte' ($r.code -eq 0 -and [Convert]::ToHexString([IO.File]::ReadAllBytes($f)) -ceq [Convert]::ToHexString($rest)) $r.out
+
+    # Der Zeilenkopf zaehlt nicht als Text: Sonst traefe ein kurzes Stueck den falschen, uebrigen Eintrag.
+    $only = "- [Fund] 2026-01-10 | paket-x | Noch offen`r`n"
+    $f = New-Backlog 'kopf.md' ($prose + $only)
+    foreach ($part in 'paket', 'Fund', '2026-01-10') {
+        $r = Invoke-Script $Add @('-BacklogFile', $f, '-Erledigt', '-Quelle', 'paket-x', '-Text', $part)
+        Check "erledigt abgelehnt: '$part' steht nur im Zeilenkopf" ($r.code -eq 1 -and $r.out -match 'kein Eintrag' -and (Read-Text $f) -ceq ($prose + $only)) $r.out
+    }
+    $r = Invoke-Script $Add @('-BacklogFile', $f, '-Erledigt', '-Quelle', 'paket-x', '-Text', $only.TrimEnd())
+    Check 'erledigt: die ganze Zeile als Text geht' ($r.code -eq 0 -and (Read-Text $f) -ceq $prose) $r.out
+
+    $whole = $prose + $a + $b
+    $f = New-Backlog 'bleibt.md' $whole
+    $refused = [ordered]@{
+        'kein Treffer'            = @(@('-Quelle', 'q', '-Text', 'gibt es nicht'), 'kein Eintrag')
+        'mehrere Treffer'         = @(@('-Quelle', 'q', '-Text', 'Käse'), 'mehrere')
+        'andere Quelle'           = @(@('-Quelle', 'z', '-Text', 'teuer'), 'kein Eintrag')
+        'andere Schreibweise'     = @(@('-Quelle', 'q', '-Text', 'TEUER'), 'kein Eintrag')
+        'nur Prosa trifft'        = @(@('-Quelle', 'q', '-Text', 'erfundener Satz'), 'kein Eintrag')
+        'ohne Text'               = @(@('-Quelle', 'q'), '-Text fehlt')
+        'ohne Quelle'             = @(@('-Text', 'teuer'), '-Quelle fehlt')
+        'zusammen mit -Eilig'     = @(@('-Quelle', 'q', '-Text', 'teuer', '-Eilig', 'schaden'), 'nur -Quelle und -Text')
+        'zusammen mit -Bericht'   = @(@('-Quelle', 'q', '-Text', 'teuer', '-Bericht', 'x'), 'nur -Quelle und -Text')
+    }
+    foreach ($name in $refused.Keys) {
+        $r = Invoke-Script $Add (@('-BacklogFile', $f, '-Erledigt') + $refused[$name][0])
+        Check "erledigt abgelehnt: $name" ($r.code -eq 1 -and $r.out.Contains($refused[$name][1]) -and (Read-Text $f) -ceq $whole) $r.out
+    }
+    $r = Invoke-Script $Add @('-BacklogFile', $f, '-Erledigt', '-Quelle', 'q', '-Text', 'Käse')
+    Check 'erledigt, mehrere Treffer: beide genannt' ($r.out.Contains($a.TrimEnd()) -and $r.out.Contains($b.TrimEnd())) $r.out
+    $lock = [IO.File]::Open($f, 'Open', 'ReadWrite', 'None')
+    try { $r = Invoke-Script $Add @('-BacklogFile', $f, '-Erledigt', '-Quelle', 'q', '-Text', 'teuer') } finally { $lock.Dispose() }
+    Check 'erledigt, gesperrte Datei: Fehler, nichts verloren' ($r.code -eq 1 -and $r.out -match 'nichts gestrichen' -and (Read-Text $f) -ceq $whole) $r.out
+    $r = Invoke-Script $Add @('-BacklogFile', $missing, '-Erledigt', '-Quelle', 'q', '-Text', 'teuer')
+    Check 'erledigt, fehlende Datei: Fehler, keine angelegt' ($r.code -eq 1 -and $r.out -match 'nichts gestrichen' -and -not (Test-Path -LiteralPath $missing)) $r.out
+
     # --- gleichzeitig ---
+    $f = New-Backlog 'gemischt.md' ($prose + ((1..4 | ForEach-Object { "- [Fund] 2026-01-0$_ | alt | Weg $_`r`n" }) -join ''))
+    1..8 | ForEach-Object -ThrottleLimit 8 -Parallel {
+        $what = if ($_ -le 4) { @('-Erledigt', '-Quelle', 'alt', '-Text', "Weg $_") } else { @('-Quelle', 'neu', '-Text', "Nummer $_") }
+        & $using:Pwsh -NoProfile -ExecutionPolicy Bypass -File $using:Add -BacklogFile $using:f @what *> $null
+    }
+    $left = Read-Text $f
+    $got = @(Get-Lines $f | Where-Object { $_ -match '^- \[Fund\] \d{4}-\d{2}-\d{2} \| neu \| Nummer [5-8]$' } | Sort-Object -Unique)
+    Check '4 streichen und 4 anhaengen gleichzeitig: nichts verloren' ($got.Count -eq 4 -and -not $left.Contains('| alt |') -and $left.StartsWith($prose, [StringComparison]::Ordinal)) $left
     $f = New-Backlog 'parallel.md' $prose
     1..8 | ForEach-Object -ThrottleLimit 8 -Parallel {
         & $using:Pwsh -NoProfile -ExecutionPolicy Bypass -File $using:Add -BacklogFile $using:f -Quelle q -Text "Nummer $_" *> $null

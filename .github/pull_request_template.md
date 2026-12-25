@@ -11,7 +11,11 @@
 
 ## Linked context
 
-<!-- Prior PRs or docs this builds on. The issue tracker is switched off, so explain the problem here. -->
+<!--
+  Prior PRs or docs this builds on. The issue tracker is switched off, so explain the problem here.
+  Then the weighing in up to three lines: the file this is modelled on, how other projects solve it (or
+  why looking it up was unnecessary), and the option that was turned down.
+-->
 
 ## Real behavior proof
 

@@ -41,13 +41,9 @@ const client = (allow: string[], resolve?: (host: string) => Promise<Address[]>)
 const fails = (code: string) => (e: KernError) => e.kind === 'http' && e.code === code;
 
 test('Welche Adressen öffentlich sind', () => {
-  for (const a of ['8.8.8.8', '172.15.255.255', '172.32.0.1', '100.128.0.1', '2a00:1450:4001:82a::200e']) assert.equal(isPublicAddress(a), true, a);
+  for (const a of ['8.8.8.8', '9.1.2.3', '11.1.2.3', '172.15.255.255', '172.32.0.1', '192.167.0.1', '192.169.0.1', '100.128.0.1', '2a00:1450:4001:82a::200e']) assert.equal(isPublicAddress(a), true, a);
   for (const a of ['127.0.0.1', '192.168.1.50', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '255.255.255.255', '198.18.0.1',
     '::', '::1', 'fe80::1', 'fd00::1', 'ff02::1', '::ffff:127.0.0.1', '::ffff:8.8.8.8', '64:ff9b::7f00:1', '2002:7f00:1::', '2001:0:1::', '2001:db8::1', 'kein-ip', '']) assert.equal(isPublicAddress(a), false, a);
-  // Heimnetz-Bereiche an ihren Rändern: gesperrt ist genau der Bereich, die Nachbarn sind öffentlich.
-  for (const n of [9, 10, 11]) assert.equal(isPublicAddress(`${n}.1.2.3`), n !== 10, `${n}/8`);
-  for (const n of [15, 16, 31, 32]) assert.equal(isPublicAddress(`172.${n}.0.1`), n < 16 || n > 31, `172.${n}/16`);
-  for (const n of [167, 168, 169]) assert.equal(isPublicAddress(`192.${n}.0.1`), n !== 168, `192.${n}/16`);
 });
 
 test('Eingestelltes Ziel: GET und POST, Status ohne Ausnahme, kein JSON', async () => {

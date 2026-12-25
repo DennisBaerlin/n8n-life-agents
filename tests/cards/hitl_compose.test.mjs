@@ -18,8 +18,8 @@ const delivered = (lang, owner) => {
   return Object.fromEntries(Object.entries(t).map(([k, v]) => [k, !String(v).includes('{owner}') ? v : owner ? v.replaceAll('{owner}', owner) : t[k + '.fallback']]));
 };
 const bundle = (lang, locale, extra, owner = 'Erika') => Object.assign({ lang, locale, t: delivered(lang, owner) }, extra || {});
-const compose = (summary, member) => {
-  const nodes = { Start: { summary }, 'Render texts': { r: { owner: bundle('de', 'de-DE'), member: member || null, languages: { de: 'Deutsch' }, today: '2026-12-02' } } };
+const compose = (summary, member, unchanged) => {
+  const nodes = { Start: { summary }, 'Unchanged check': unchanged, 'Render texts': { r: { owner: bundle('de', 'de-DE'), member: member || null, languages: { de: 'Deutsch' }, today: '2026-12-02' } } };
   return new Function('$', code)((name) => ({ first: () => ({ json: nodes[name] }) })).json;
 };
 const sum = (kind, extra) => Object.assign({ title: 'zz.hitl.title', card_kind: kind, lines: [{ label: 'core.label.name', kind: 'text', value: 'Girokonto Lindenbank' }, { label: 'zz.label.a', kind: 'text', value: 'x' }] }, extra || {});
@@ -414,6 +414,21 @@ test('Rhythmus auf der Karte kommt aus dem Probelauf, nicht aus der Eingabe', ()
   for (const text of cards({}, { schedule_interval: 1, schedule_unit: 'month' }, running)) assert.ok(!/monatlich/i.test(text), text);
 });
 
+// Was gespeichert wird, steht auf der Karte: sonst sieht eine Korrektur nach Anpassen aus wie dieselbe Karte ("Unveraendert").
+test('Versicherung: der Abbuchungstag steht auf der Karte, zwei Tage geben zwei Karten', () => {
+  const card = (schedule_day_of_month) => toolCard('tool_set_insurance', { insurance_name: 'Probe', schedule_day_of_month }, { effective_from: '2027-03-01' }, { status: 'active' });
+  assert.match(card('15'), /Abbuchungstag.*15\./);
+  assert.match(card('20'), /Abbuchungstag.*20\./);
+  assert.match(card('-1'), /Abbuchungstag.*letzter/i);
+  assert.doesNotMatch(card(''), /Abbuchungstag/);
+});
+
+test('Kredit: ein neuer Kreditgeber steht auf der Karte', () => {
+  const card = (lender) => toolCard('tool_set_loan', { loan_name: 'Probe', lender }, {}, { status: 'active' });
+  assert.match(card('Ahornbank'), /Kreditgeber.*Ahornbank/);
+  assert.doesNotMatch(card(''), /Kreditgeber/);
+});
+
 test('Beendeter Sparplan wieder aktiv: naechste Ausfuehrung und die entfallene Aenderung', () => {
   const start = { savings_plan_name: 'Probe', status: 'active' };
   const current = { symbol: 'IUSQ', currency: 'EUR', current_amount: 200, plan_status: 'paused' };
@@ -424,4 +439,20 @@ test('Beendeter Sparplan wieder aktiv: naechste Ausfuehrung und die entfallene A
   assert.match(text, /Die geplante Änderung ab 01\.05\.2027 entfällt\. Es gilt 150,00\s€\./);
   assert.ok(!/200,00/.test(text), text);
   assert.ok(!/Nächste Ausführung/.test(toolCard('tool_set_savings_plan', { savings_plan_name: 'Probe', notes: 'x' }, {}, current)));
+});
+
+test('Gleiche Karte nach Anpassen: Hinweis unter dem Bild und im Text, nur fuer den Fragenden', () => {
+  const hint = 'Unverändert: Es würde dasselbe gespeichert wie vorher. Soll etwas anders sein, tippe auf „Anpassen“ und beschreibe es noch einmal.';
+  const r = compose(sum('book'), bundle('de', 'de-DE', { name: 'Lena' }), { r: { unchanged: false, hint: true } });
+  for (const c of [r.owner, r.member, r.member_co]) {
+    assert.ok(c.caption.startsWith(hint + ' '), c.caption);
+    assert.ok(c.parts.at(-1).includes(hint));
+  }
+  for (const c of [r.co, r.info]) assert.ok(!(c.caption + c.parts.join('')).includes('Unverändert'));
+  assert.ok(compose('HITL probe', null, { r: { hint: true } }).owner.parts[0].includes(hint));
+  // ohne Treffer, bei gescheiterter Abfrage oder ohne Knoten-Ausgabe bleibt die Karte wie immer
+  for (const u of [{ r: { unchanged: false, hint: false } }, { error: 'x' }, undefined]) {
+    assert.deepEqual(compose(sum('book'), null, u).owner, compose(sum('book'), null, { r: {} }).owner);
+    assert.ok(!compose(sum('book'), null, u).owner.caption.includes('Unverändert'));
+  }
 });

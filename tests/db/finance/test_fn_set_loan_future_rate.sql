@@ -233,6 +233,18 @@ BEGIN
     IF (r #>> '{first,interest}')::numeric IS DISTINCT FROM 480 OR r #>> '{first,reason}' NOT LIKE '%4.8%% interest%lower%first%'
        OR r #>> '{then,code}' IS DISTINCT FROM 'interest_not_yet' THEN RAISE EXCEPTION 'FAIL F16 sinkende Rate: %', r; END IF;
 
+    -- F19 die hoehere Rate beginnt nach dem Zins: Gedeckt sein muss er an der naechsten offenen Rate, nicht an der alten vom Stichtag
+    i := pg_temp.mk('__t_sfr_f19__', a, 1, 0, '{"original_amount":240000}');
+    PERFORM pg_temp.book(i, pg_temp.m(0));
+    r := pg_temp.st(i, jsonb_build_object('interest_rate', 3.6, 'effective_from', pg_temp.m(0)));
+    IF (r->>'payment')::numeric IS DISTINCT FROM 700 OR (r->>'interest')::numeric IS DISTINCT FROM 718.62 THEN RAISE EXCEPTION 'FAIL F19 alte Rate: %', r; END IF;
+    r := pg_temp.st(i, jsonb_build_object('monthly_annuity', 1300, 'effective_from', pg_temp.m(1)));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL F19 neue Rate: %', r; END IF;
+    r := pg_temp.st(i, jsonb_build_object('interest_rate', 3.6, 'effective_from', pg_temp.m(0)));
+    IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.rate(i) <> 3.6 THEN RAISE EXCEPTION 'FAIL F19 Zins danach: %', r; END IF;
+    r := pg_temp.st(i, '{"interest_rate":9}');
+    IF (r->>'payment')::numeric IS DISTINCT FROM 1300 THEN RAISE EXCEPTION 'FAIL F19 auch die neue Rate deckt nicht: %', r; END IF;
+
     -- F18 falsch erfasster Zins, richtig seit der Auszahlung bzw. seit vor der Eroeffnung zum Stichtag: davor gab es keinen alten Zins
     v_want := t + 8;
     IF extract(day FROM v_want) > 28 THEN v_want := (date_trunc('month', v_want) + interval '1 month')::date; END IF;

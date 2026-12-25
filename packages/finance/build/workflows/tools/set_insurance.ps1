@@ -86,6 +86,7 @@ function Build-SetInsurance {
     $D = "`$('Dry run').item.json.r"
     $hasPrem = "($S.premium_amount || $S.annual_premium)"
     $P = "`$('Resolve Person').item.json"
+    $dom = Get-FinanceDomTpl "$S.schedule_day_of_month"
     $summary = New-HitlSummary -Kind change -Pos @(1760, 0) -Title 'finance.hitl.set_insurance' -LinesExpr $wg.CardLinesExpr -Lines @(
         (New-HitlLine 'finance.label.insurance'           "$S.insurance_name")
         (New-HitlLine 'finance.label.new_name'            "$S.new_name" -If "$S.new_name")
@@ -98,6 +99,7 @@ function Build-SetInsurance {
         (New-HitlLine 'finance.label.annual_contribution' "($D.previous_planned ? 'finance.tpl.change_planned' : 'finance.tpl.change')" -Kind tpl -If "$D.premium_amount" -Params @{
             from = (New-HitlValue -Kind money -Value "$D.previous_annual_premium" -EurByModel)
             to   = (New-HitlValue -Kind money -Value "$D.annual_premium" -EurByModel) })
+        (New-HitlLine 'finance.label.debit_day'           $dom -Kind tpl -Params @{ day = "$S.schedule_day_of_month" } -If "$S.schedule_day_of_month")
         (New-HitlLine 'finance.label.effective_from'      "$D.effective_from" -Kind date -If "($hasPrem || $S.schedule_day_of_month)" -OmitEmpty)
         (New-HitlLine 'finance.label.debit_account'       "($S.debit_account_name ? `$('Resolve Debit Account').item.json.label : null)" -If "$S.debit_account_name")
         (New-HitlLine 'finance.label.policyholder_person' "($P.full_name || $S.policyholder_person)" -If "$S.policyholder_person")

@@ -20,8 +20,8 @@
 --   die Bank fuer die Pause berechnet, stehen nicht in der Restschuld. Eine Ablehnung rollt alles zurueck.
 --   Zins mit Stichtag (effective_from): Steht noch eine Rate zum alten Zins im Weg (fn_loan_interest_switch), wird er abgelehnt (code
 --   interest_not_yet); ohne Stichtag, mit unveraendertem Zins oder ohne solche Rate gilt er sofort. Er kommt immer allein: Zusammen mit
---   Rate, Tag oder Status verschoebe jede andere Ablehnung oder das Fortsetzen ab heute auch seinen Stichtag (code interest_alone; nur
---   die erste Rate eines Kredits ohne Rate bringt ihren Zins mit).
+--   Rate, Tag oder Status verschoebe jede andere Ablehnung oder das Fortsetzen ab heute auch seinen Stichtag (code interest_alone).
+--   Ausnahme: Ein Kredit ohne Rate braucht effective_from fuer die erste; liegt sie heute oder frueher, gilt der Zins mit ihr.
 --   Nicht abgebildet: der mehrschrittige Umschuldungs-Flow (neues Konto + Settlement-Buchung + neuer Kredit).
 --   Eingabe jsonb: loan_id (im n8n aufgeloest), name, lender, borrower_person_id (Slug; leer=unveraendert),
 --   interest_rate, interest_rate_fixed_until, term_end_date, monthly_annuity, schedule_day_of_month, effective_from,
@@ -102,10 +102,10 @@ BEGIN
     v_rp := v_loan.recurring_payment_id;
     IF v_irate <> v_loan.interest_rate AND v_eff_from IS NOT NULL THEN
         v_alone := jsonb_build_object('ok', false, 'code', 'interest_alone', 'reason',
-            'Nothing was changed. A new interest rate with a day goes in a call of its own. First call again without interest_rate and '
-            || 'interest_rate_fixed_until. When that is settled, call with only the loan, interest_rate ' || trim_scale(v_irate)
+            'Nothing was changed. A new interest rate with a day goes in a call of its own. Do not ask the user, make both calls now: first '
+            || 'again without interest_rate and interest_rate_fixed_until. When that is settled, only the loan, interest_rate ' || trim_scale(v_irate)
             || COALESCE(', interest_rate_fixed_until ' || NULLIF(p->>'interest_rate_fixed_until', ''), '') || ' and effective_from ' || v_eff_from
-            || ' - the day of the interest stays, whatever day the first call ends up with.');
+            || ' - this day stays, whatever day the first call ends up with. If the user named a day only for the rate, leave effective_from out there.');
     END IF;
 
     -- ohne Restschuld nie wieder aktiv, auch nicht ueber "pausiert" oder mit einer neuen Rate
@@ -265,7 +265,11 @@ BEGIN
     END IF;
 
     -- Korrigierbar: aktiver Kredit braucht eine Rate (CHECK finance_loans_active_needs_annuity: aktiv <=> Raten-Kette).
-    v_eff_annuity := COALESCE(v_annuity, v_cur_amount);
+    -- nur ein neuer Zins: gemessen an der naechsten offenen Rate, denn eine hoehere kann nach seinem Stichtag beginnen
+    v_eff_annuity := COALESCE(v_annuity,
+                              CASE WHEN v_irate IS NOT NULL THEN (SELECT abs(r.amount) FROM finance.recurring_payments r
+                                  WHERE r.id = finance.fn_recurring_current(v_rp, finance.fn_recurring_next_open(v_rp, v_today))) END,
+                              v_cur_amount);
     v_eff_status  := COALESCE(v_status,
                               CASE WHEN v_rp IS NULL AND v_annuity IS NOT NULL THEN 'active'::finance.loan_status END,
                               v_loan.status);

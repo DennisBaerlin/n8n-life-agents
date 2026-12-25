@@ -93,6 +93,11 @@ BEGIN
     IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Sparplan %: %', k, v; END IF;
     RETURN (v->>'recurring_payment_id')::int;
 END $$;
+-- Hinweise "gilt als dein Eintrag" der Karte: Tag der Zeile/Tag des Eintrags
+CREATE FUNCTION pg_temp.hinweis(v jsonb, p_zeile date, p_eintrag date) RETURNS text LANGUAGE sql AS $$
+    SELECT COALESCE(string_agg(CASE WHEN c->'params'->'date' = core.fn_ui_date(p_zeile) AND c->'params'->'booked' = core.fn_ui_date(p_eintrag)
+                                         AND c->'params'->>'name' = 'Ulmen ETF' THEN 'ja' ELSE c::text END, ', '), 'nein')
+    FROM jsonb_array_elements(v->'card_lines') c WHERE c->>'value' = 'finance.note.statement_trade_before_file' $$;
 
 -- ---------- 1. Zwei gleich grosse Kaeufe wenige Tage auseinander ----------
 DO $$
@@ -362,5 +367,53 @@ BEGIN
     SELECT current_amount INTO v_stand FROM finance.savings_goal_progress WHERE id = v_ziel;
     IF v_stand IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL [3e Storno nach der Ruecknahme zaehlt die Reserve doppelt]: %', v_stand; END IF;
     RAISE NOTICE 'PASS [3e Ruecknahme samt Reserve]';
+END $$;
+
+-- ---------- 4. Eintrag von Hand vor dem Dateibeginn, gleich grosse Zeile kurz danach: nicht buchen, auf der Karte nennen ----------
+DO $$
+DECLARE v jsonb;
+BEGIN
+    PERFORM pg_temp.start('d1', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('d1', '2026-10-29', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('d1', '2026-10-31', 900);
+    PERFORM pg_temp.zeile('d1', '2026-10-29', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('d1', '2026-11-02', 'BUY', '1', '-100');
+    v := pg_temp.monat('d1', '2026-12-01', 800, '2026-11-01', false);
+    IF jsonb_array_length(v->'trades') <> 0 OR pg_temp.hinweis(v, '2026-11-02', '2026-10-29') <> 'ja' THEN
+        RAISE EXCEPTION 'FAIL [4a Hinweis]: % %', v->'trades', pg_temp.hinweis(v, '2026-11-02', '2026-10-29'); END IF;
+    -- der Weg aus dem Hinweis: nicht bestaetigen, sondern eine Datei schicken, die frueher beginnt
+    v := pg_temp.monat('d1', '2026-12-01', 800);
+    IF pg_temp.hinweis(v, '2026-11-02', '2026-10-29') <> 'nein' THEN RAISE EXCEPTION 'FAIL [4a fruehere Datei ohne Hinweis]: %', v->'card_lines'; END IF;
+    PERFORM pg_temp.soll('d1', '4a fruehere Datei bucht den zweiten Kauf', v, 2, 1, 0);
+
+    -- die erste Datei endete am 27.11., geschickt am 01.12.: sie hat den Handeintrag vom 29.11. nie gesehen
+    PERFORM pg_temp.start('d2', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('d2', '2026-11-29', '1', 100);
+    PERFORM pg_temp.zeile('d2', '2026-11-27', 'BUY', '3', '-300');
+    PERFORM pg_temp.soll('d2', '4b erste Datei', pg_temp.monat('d2', '2026-12-01', 600), 4, 1, 0);
+    PERFORM pg_temp.zeile('d2', '2026-12-02', 'BUY', '1', '-100');
+    v := pg_temp.monat('d2', '2026-12-10', 600, '2026-12-01');
+    IF pg_temp.hinweis(v, '2026-12-02', '2026-11-29') <> 'ja' THEN RAISE EXCEPTION 'FAIL [4b Hinweis]: %', pg_temp.hinweis(v, '2026-12-02', '2026-11-29'); END IF;
+    PERFORM pg_temp.soll('d2', '4b zweite Datei bucht ihn nicht noch einmal', v, 4, 0, 1);
+
+    -- derselbe Kauf, die Bank bucht am Monatsanfang: genau einmal, mit Hinweis; nach dem Abhaken ist er erledigt
+    PERFORM pg_temp.start('d3', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('d3', '2026-10-31', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('d3', '2026-10-31', 900);
+    PERFORM pg_temp.zeile('d3', '2026-11-02', 'BUY', '1', '-100');
+    v := pg_temp.monat('d3', '2026-12-01', 900, '2026-11-01');
+    IF pg_temp.hinweis(v, '2026-11-02', '2026-10-31') <> 'ja' THEN RAISE EXCEPTION 'FAIL [4c Hinweis]: %', pg_temp.hinweis(v, '2026-11-02', '2026-10-31'); END IF;
+    PERFORM pg_temp.soll('d3', '4c Bank bucht im neuen Monat', v, 1, 0, 1);
+
+    -- Eintrag innerhalb der Datei: wie bisher nur abgehakt
+    PERFORM pg_temp.start('d4', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('d4', '2026-11-04', '1', 100);
+    PERFORM pg_temp.zeile('d4', '2026-11-05', 'BUY', '1', '-100');
+    v := pg_temp.monat('d4', '2026-12-01', 900, p_buchen => false);
+    IF jsonb_array_length(v->'already_booked') <> 1 OR pg_temp.hinweis(v, '2026-11-05', '2026-11-04') <> 'nein' THEN
+        RAISE EXCEPTION 'FAIL [4d nach dem Schnitt kein Hinweis]: %', v->'card_lines'; END IF;
+    RAISE NOTICE 'PASS [4a-4d Hinweis auf der Karte]';
 END $$;
 ROLLBACK;

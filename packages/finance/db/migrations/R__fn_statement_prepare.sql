@@ -90,6 +90,8 @@
 --   Rest-Zeile flache "darin"-Zeilen (offene Eingaenge, offene Ausgaenge, noch vorgemerkt, Uebriges), die zusammen genau
 --   den Rest ergeben (ab zwei Teilen); after_period als Zeile unter dem App-Stand. Luecke < 0 ohne offene Abgaenge: Hinweis
 --   statement_export_gap_unexplained (statement_export_starts_late hat Vorrang).
+--   Deckt ein Eintrag bis zum Schnitt und vor dem Dateibeginn eine Zeile, nennt die Karte beide Tage
+--   (finance.note.statement_trade_before_file): es koennte ein zweiter Kauf sein.
 --   Haushaltsweiter Hinweis: aktive Versicherungen ohne Beitrag (finance.note.statement_insurance_premium_missing mit
 --   den Namen), ausserhalb des fingerprint.
 --   Startbetrag des Gegenkontos (fn_opening_balance_reason): Stufe T/P/L mit Zeile im Startbetrag des Gegenkontos ->
@@ -1190,7 +1192,13 @@ BEGIN
                          ELSE core.fn_ui_tpl('finance.tpl.statement_matched_row', jsonb_build_object('name', m->>'name',
                         'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                         'date', core.fn_ui_date((m->>'line_date')::date))) END) ORDER BY (m->>'line_date')::date)
-                FROM jsonb_array_elements(v_booked) m);
+                FROM jsonb_array_elements(v_booked) m)
+            -- Ein Eintrag von vor dem Dateibeginn: ob seine eigene Bankzeile davor liegt, zeigt diese Datei nicht. Im Zweifel nicht buchen, aber sagen
+            || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_trade_before_file',
+                             'params', jsonb_build_object('name', m->>'name', 'date', core.fn_ui_date((m->>'line_date')::date),
+                                                          'booked', core.fn_ui_date((m->>'tx_date')::date))) ORDER BY m->>'line_date', m->>'name')
+                         FROM jsonb_array_elements(v_booked) m
+                         WHERE (m->>'trade')::boolean AND (m->>'tx_date')::date <= v_cut AND (m->>'tx_date')::date < v_export_from), '[]'::jsonb);
     END IF;
     -- Unterwegs (Karte = Buchung): Beine, die apply in einen anderen Monat legt (moved_legs: dieses Konto ab
     -- period_end+1; partner_date: das Bein beim Gegenkonto ab dem Tag nach dessen Abgleich)

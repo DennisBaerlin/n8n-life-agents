@@ -211,6 +211,7 @@
     { "file": "packages/finance/db/migrations/R__fn_schedule_first_occurrence.sql", "literal": "interval 31 days", "count": 1, "reason": "fact: Kalender: Monat hat hoechstens 31 Tage (Suchfenster-Puffer)" },
     { "file": "packages/finance/db/migrations/R__fn_set_asset_classes.sql", "literal": "cmp 50", "count": 1, "reason": "tech: Obergrenze 50 Zuordnungen je Aufruf" },
     { "file": "packages/finance/db/migrations/R__fn_set_savings_plan.sql", "literal": "cmp 4", "count": 2, "reason": "fact: ab 4 feste Monatstage = woechentlich, sonst 2x im Monat (4 Wochen je Monat)" },
+    { "file": "packages/finance/db/migrations/R__fn_setup_effective_rows.sql", "literal": "cmp 0.000001", "count": 1, "reason": "tech: Rundungs-Toleranz Stueckzahl 1e-6 beim Abgleich eines Split-Verhaeltnisses (Dateien mit 6 Nachkommastellen)" },
     { "file": "packages/finance/db/migrations/R__fn_setup_effective_rows.sql", "literal": "cmp 0.00000002", "count": 1, "reason": "tech: Rundungs-Toleranz Stueckzahl 2e-8 (8 Nachkommastellen)" },
     { "file": "packages/finance/db/migrations/R__fn_setup_positions.sql", "literal": "cmp 0.0000001", "count": 2, "reason": "tech: Rundungs-Toleranz Stueckzahl 1e-7 (FIFO-Rest)" },
     { "file": "packages/finance/db/migrations/R__fn_statement_diff_candidates.sql", "literal": "cmp 3", "count": 1, "reason": "tech: Anzeige-Deckel hoechstens 3 Kandidaten je Ziel" },

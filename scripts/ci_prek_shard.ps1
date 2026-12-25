@@ -75,6 +75,7 @@ $Weight = @{
     'container-lock-test' = 15; 'pre-push-check-test' = 30; 'release-images-test' = 15; 'ui-literal-lint' = 16
     'desktop-paths-lint-test' = 17; 'inline-allowlist-lint-test' = 18; 'secret-stdin-lint' = 12
     'release-notes-check-test' = 27; 'ps-glue-lint' = 11; 'ci-suite-paths-lint' = 15
+    'clone-lint-test' = 150; 'test-catch-lint-test' = 25; 'test-catch-lint' = 10; 'clone-lint' = 5
     'comment-lint-test' = 16; 'commit-checked-test' = 11; 'mock-lint' = 7; 'next-step-marker-test' = 9
     'account-label-lint' = 5; 'docker-volume-cleanup-test' = 19; 'gate-wiring-lint-test' = 15
     'release-text-test' = 9; 'run-free-gates-filter-test' = 6

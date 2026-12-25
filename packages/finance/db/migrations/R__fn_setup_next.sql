@@ -134,12 +134,16 @@ BEGIN
         IF jsonb_array_length(v_pos->'open_items') > 0 THEN
             v_head := v_pos->'open_items'->0;
             RETURN v_base || jsonb_build_object('phase', 'open_items', 'open_count', jsonb_array_length(v_pos->'open_items'),
-                'say', CASE WHEN v_head->>'type' IN ('mixed_currency', 'position_incomplete', 'merger_unclear')
-                            THEN 'This position cannot be derived from the file. Tell the user in plain words and that it can be entered by hand later, then call tool_import_setup with this question_key and answer skip. Other positions are already done.'
-                            WHEN v_hist > 0 AND (v_head->>'shares')::numeric > 0
+                'say', CASE WHEN v_head->>'type' = 'shares_unclear'
+                            THEN 'The file holds a booking that changes the number of units and cannot be read safely. Tell the user in plain words what it is (ask.name, ask.row_type, ask.row_date, ask.row_shares; if ask.row_shares is empty, the file gives no number of units), that this position is not taken over from the file and can be entered by hand with the numbers from the bank app, and ask the user to confirm that the setup goes on without this position. If ask.moved_to is present, the exchange into ask.moved_to is already counted in and this question is only about a possible rest of the old security; say it that way and say nothing about what is in the depot. Then wait for the answer; only after a yes call tool_import_setup with this question_key and answer skip. If the user says no, name the two ways: enter this position by hand now with the numbers from the bank app and then continue the setup, or stop the setup (action cancel; confirmed data stays). Never compute the number of units yourself.'
+                            WHEN v_head->>'type' IN ('mixed_currency', 'position_incomplete', 'merger_unclear')
+                            THEN 'This position cannot be derived from the file (ask.name may list several). Tell the user in plain words, with every name, and that it can be entered by hand later, then call tool_import_setup with this question_key and answer skip. Other positions are already done.'
+                            WHEN v_hist > 0 AND v_head ? 'date' AND (v_head->>'shares')::numeric > 0
                             THEN 'Offer ask.suggested_amount as an ESTIMATED cost from the historic price of that day (say it is an estimate). The user accepts (answer accept), names another amount (amount) or leaves the position out (answer skip); then call tool_import_setup with this question_key. Never use 0.'
+                            WHEN v_head ? 'row_date'
+                            THEN 'The file gives no cost for these units. ask.shares is the number of units on ask.row_date, before a later stock split; the bank app shows a different number today. Tell the user both and ask the user for the total cost of all these units on that day (what was paid, or what they were worth when received for free) in one sum, not a price per unit and not a value of today, or to leave them out; then call tool_import_setup with this question_key, amount and answer total, or answer skip. If the user names a price per unit, ask for the total instead and never multiply it yourself. Never use 0.'
                             ELSE 'The file gives no cost for this position. Ask the user for the total cost or to leave it out; then call tool_import_setup with this question_key and amount, or answer skip. Never use 0.' END,
-                'ask', v_head || CASE WHEN v_hist > 0 AND (v_head->>'shares')::numeric > 0
+                'ask', v_head || CASE WHEN v_hist > 0 AND v_head ? 'date' AND (v_head->>'shares')::numeric > 0
                                       THEN jsonb_build_object('suggested_amount', round((v_head->>'shares')::numeric * v_hist, 2), 'estimated', true, 'ref_price', v_hist)
                                       ELSE '{}'::jsonb END);
         END IF;
@@ -151,6 +155,6 @@ BEGIN
             'card', jsonb_build_object('tool', 'tool_import_bank_export', 'params', jsonb_build_object('file_id', v_s.file_id)));
     END IF;
     RETURN v_base || jsonb_build_object('phase', 'done', 'done', true,
-        'say', 'The setup is complete. Summarise it in one or two sentences; name what was left out, if anything.');
+        'say', 'The setup is complete. Summarise it in one or two sentences. Then name every entry of notes with type left_out by its name, with row_type in plain words. If missing is units, say that the file gives no reliable number of units for it; if moved_to is present, say that the exchange into moved_to is counted in and that this is only about a possible rest of the old security, and say nothing about what is in the depot. For all of them say how to add it later, if the bank app still shows units of it: look up the number of units and the purchase price there and send them here together with the name and the ISIN. State the ISIN of each one yourself so the user can copy it (isin; if pos is present, every entry of pos; for a coin the symbol). Never state or estimate the missing number yourself.');
 END;
 $$;

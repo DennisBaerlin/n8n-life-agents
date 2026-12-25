@@ -137,7 +137,8 @@ BEGIN
     -- Anker-Tag eines Rhythmus in reinen Monaten (Termin-Trigger ausgenommen: ihr Slot wird auf Frist/Warnbeginn gekappt): der gewuenschte
     -- Tag, bei "next 31st" die 31 und nicht der geklemmte erste Termin, sonst der Tag des Starts (ohne first_check: heute).
     IF agent.fn_interval_months(v_interval) IS NOT NULL AND v_type <> 'date' THEN
-        v_anchor := COALESCE((regexp_match(lower(COALESCE(p->>'first_check', '')), '^\s*next\s+(\d{1,2})(?:st|nd|rd|th)\s*$'))[1]::int,
+        v_anchor := COALESCE(CASE WHEN lower(p->>'first_check') ~ '^\s*end\s+of\s' THEN 31 END,   -- Monatsende bleibt Monatsende
+                             (regexp_match(lower(COALESCE(p->>'first_check', '')), '^\s*next\s+(\d{1,2})(?:st|nd|rd|th)\s*$'))[1]::int,
                              extract(day FROM COALESCE(v_first, core.fn_today()))::int);
     END IF;
 
@@ -274,6 +275,12 @@ BEGIN
         END IF;
     END IF;
 
+    -- Erinnerungen haben keine Uhrzeit: agent.fn_monitor_evaluate meldet sie nur im Erinnerungs-Fenster, die Karte nennt es.
+    IF v_type IN ('date', 'recurring_info') THEN
+        v_lines := jsonb_build_array(jsonb_build_object('label', 'core.label.reminder_window', 'kind', 'tpl', 'value', 'core.tpl.monitor_window',
+            'params', jsonb_build_object('from', core.fn_config_require('core', 'general', 'reminders_from'),
+                                         'until', core.fn_config_require('core', 'general', 'reminders_until'))));
+    END IF;
     -- Erinnerungen und Vorwarnungen belegen einen Platz je Tag (core.fn_proactive_has_room): ein kuerzerer Rhythmus meldet nicht oefter
     IF v_interval < make_interval(days => 1) AND (v_type = 'recurring_info' OR (v_type = 'date' AND v_warn > 0)) THEN
         v_lines := v_lines || jsonb_build_array(jsonb_build_object('label', 'core.label.note', 'kind', 'key', 'value', 'core.note.reminder_daily_max'));

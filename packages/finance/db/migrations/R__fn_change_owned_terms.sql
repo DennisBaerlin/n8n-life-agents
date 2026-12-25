@@ -6,7 +6,8 @@
 --   * Endet die Zahlung vor einer geplanten Aenderung (leeres Glied am Kopf), faellt diese vorher weg; sonst traefe die Aenderung
 --     das leere Glied und wirkte nie.
 --   Args und Vorzeichen wie fn_change_owned_recurring. Rueckgabe: deren Felder (effective_from = Stichtag, auch wenn das Glied danach
---   entfaellt), dazu first_due (nur wenn es entfiel: erster Termin ab dem Stichtag), later_planned (was nach dem Stichtag kommt) und
+--   entfaellt), dazu first_due (nur wenn es entfiel: erster Termin ab dem Stichtag), earlier_planned und later_planned (was vor bzw. nach dem
+--   Stichtag kommt, als Text fuer die Antwort) und
 --   card_lines (entfallene Aenderungen und jede, die bestehen bleibt, auch vor dem Stichtag,
 --   dort nur mit anderem Betrag als davor) | {ok:false, ...}: nichts geschrieben, auch das Aufraeumen am Kopf ist zurueckgerollt (SQLSTATE FN001).
 --   Gerufen von fn_set_loan, fn_set_insurance, fn_set_pension. Das Sparziel bleibt bei fn_change_owned_recurring: Seine Rate rechnet
@@ -28,6 +29,7 @@ DECLARE
     v_dropped JSONB := '[]'::jsonb;
     v_res     JSONB;
     v_before  JSONB;
+    v_earlier TEXT;
 BEGIN
     LOOP
         SELECT * INTO h FROM finance.recurring_payments WHERE id = v_id;
@@ -75,13 +77,14 @@ BEGIN
     END IF;
 
     v_gone := finance.fn_recurring_later_planned(v_id, (v_res->>'effective_from')::date);
-    SELECT jsonb_agg(l.line ORDER BY l.i) INTO v_before
+    SELECT jsonb_agg(l.line ORDER BY l.i), string_agg((l.line #>> '{params,amount,value}') || ' from ' || (l.line #>> '{params,date,value}'), ', ' ORDER BY l.i)
+      INTO v_before, v_earlier
       FROM jsonb_array_elements(finance.fn_recurring_later_planned(v_id, GREATEST(core.fn_today(), finance.fn_recurring_last_done(v_id)))->'card_lines') WITH ORDINALITY l(line, i)
      WHERE (l.line #>> '{params,date,value}')::date < (v_res->>'effective_from')::date
        AND EXISTS (SELECT 1 FROM finance.recurring_payments r JOIN finance.recurring_payments p ON p.id = r.predecessor_id   -- 20 -> 20 aendert nichts
                     WHERE r.id IN (SELECT finance.fn_recurring_lineage(v_id)) AND r.amount <> p.amount
                       AND r.valid_from = (l.line #>> '{params,date,value}')::date);
-    SELECT v_res || (v_gone - 'card_lines') || jsonb_build_object('card_lines',
+    SELECT v_res || (v_gone - 'card_lines') || jsonb_strip_nulls(jsonb_build_object('earlier_planned', v_earlier)) || jsonb_build_object('card_lines',
                finance.fn_recurring_resume_note('[]'::jsonb, v_dropped, abs(r.amount), a.currency)
                || COALESCE(v_before, '[]'::jsonb) || COALESCE(v_gone->'card_lines', '[]'::jsonb))
       INTO v_res
@@ -169,17 +172,16 @@ $$;
 CREATE OR REPLACE FUNCTION finance.fn_recurring_later_planned(p_rp_id int, p_after date)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    v_list  TEXT;
+    v_after DATE := GREATEST(p_after, core.fn_today());
+    v_list  TEXT := finance.fn_recurring_planned_text(p_rp_id, v_after);
     v_lines JSONB;
 BEGIN
-    SELECT string_agg(abs(r.amount) || ' from ' || r.valid_from, ', ' ORDER BY r.valid_from),
-           jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.recurring_planned_next', 'params', jsonb_build_object(
-               'date', jsonb_build_object('kind', 'date', 'value', r.valid_from),
-               'amount', jsonb_build_object('kind', 'money', 'value', abs(r.amount), 'currency', a.currency))) ORDER BY r.valid_from)
-      INTO v_list, v_lines
-      FROM finance.recurring_payments r JOIN finance.accounts a ON a.id = r.account_id JOIN finance.recurring_payments pr ON pr.id = r.predecessor_id
-     WHERE r.id IN (SELECT finance.fn_recurring_lineage(p_rp_id)) AND r.valid_from <= COALESCE(pr.valid_to, r.valid_from)
-       AND r.valid_from > GREATEST(p_after, core.fn_today()) AND (r.valid_to IS NULL OR r.valid_to > r.valid_from);
+    SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.recurring_planned_next', 'params', jsonb_build_object(
+               'date', jsonb_build_object('kind', 'date', 'value', c.valid_from),
+               'amount', jsonb_build_object('kind', 'money', 'value', c.amount, 'currency', a.currency))) ORDER BY c.valid_from)
+      INTO v_lines
+      FROM finance.fn_recurring_planned_changes(p_rp_id, v_after) c
+      JOIN finance.recurring_payments r ON r.id = p_rp_id JOIN finance.accounts a ON a.id = r.account_id;
     RETURN CASE WHEN v_list IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('later_planned', v_list, 'card_lines', v_lines) END;
 END;
 $$;

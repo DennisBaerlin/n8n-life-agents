@@ -32,6 +32,20 @@ BEGIN
   SELECT loan_id, hit_count INTO v_loan_id, v_hits FROM finance.fn_resolve_loan('__rl_paused__', FALSE);  -- include inactive
   IF v_hits IS DISTINCT FROM 1 OR v_loan_id IS NULL THEN RAISE EXCEPTION 'FAIL resolve_loan [paused all]: hits=%, id=%', v_hits, v_loan_id; END IF;
 
+  -- fn_resolve_open_loan (Rate buchen): pausiert zaehlt, aktiv geht vor, getilgt nie
+  SELECT r.loan_id, r.hit_count INTO v_loan_id, v_hits FROM finance.fn_resolve_open_loan('__rl_paused__') r;
+  IF v_hits IS DISTINCT FROM 1 OR v_loan_id IS NULL THEN RAISE EXCEPTION 'FAIL resolve_open_loan [pausiert]: hits=%, id=%', v_hits, v_loan_id; END IF;
+  UPDATE finance.loans SET name = '__RL_loan__' WHERE name = '__rl_paused__';   -- nur die Schreibweise trennt ihn vom aktiven
+  SELECT r.loan_id, r.hit_count INTO v_loan_id, v_hits FROM finance.fn_resolve_open_loan('__RL_LOAN__') r;
+  IF v_hits IS DISTINCT FROM 1 OR (SELECT l.status::text FROM finance.loans l WHERE l.id = v_loan_id) IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'FAIL resolve_open_loan [aktiv vor pausiert]: hits=%', v_hits; END IF;
+  UPDATE finance.loans SET name = '__rl_paused__' WHERE name = '__RL_loan__';
+  UPDATE finance.loans SET status = 'paid_off' WHERE name = '__rl_paused__';
+  SELECT r.hit_count INTO v_hits FROM finance.fn_resolve_open_loan('__rl_paused__') r;
+  IF v_hits IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL resolve_open_loan [getilgt]: hits=%', v_hits; END IF;
+  SELECT r.loan_id, r.hit_count INTO v_loan_id, v_hits FROM finance.fn_resolve_open_loan('__rl_loan__') r;
+  IF v_hits IS DISTINCT FROM 1 OR v_loan_id IS NULL THEN RAISE EXCEPTION 'FAIL resolve_open_loan [aktiv]: hits=%', v_hits; END IF;
+
   RAISE NOTICE 'PASS fn_resolve_loan: 1-Treffer (loan_id=%) + 0-Treffer + p_active_only-Flag', v_loan_id;
 END $$;
 

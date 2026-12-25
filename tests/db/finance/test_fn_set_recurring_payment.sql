@@ -110,7 +110,8 @@ BEGIN
   SELECT finance.fn_create_recurring_payment(jsonb_build_object('name','__test_srp2_abo__','account_id',v_acct,
     'direction','expense','amount',10,'schedule_unit','month','first_payment_date','2026-01-01')) INTO v_res;
   v_rp := (v_res->>'recurring_payment_id')::int;
-  PERFORM finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_rp,'status','paused','valid_to','2026-12-31'));
+  PERFORM finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_rp,'valid_to','2026-12-31'));
+  PERFORM finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_rp,'status','paused'));
   SELECT finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_rp,'amount',12,'valid_from','2026-06-01')) INTO v_res;
   v_new := (v_res->>'recurring_payment_id')::int;
   SELECT status::text, valid_to INTO v_status, v_to FROM finance.recurring_payments WHERE id = v_new;

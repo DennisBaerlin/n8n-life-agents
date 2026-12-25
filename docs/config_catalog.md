@@ -143,8 +143,8 @@ GENERIERT von `scripts/gen_config_catalog.ps1` aus `packages/*/manifest.json` (`
 | `proactive_age_days` | `3` | integer 1..7 | Nach so vielen Tagen Warten kommt eine zurückgestellte Nachricht auf jeden Fall. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
 | `proactive_daily_max` | `2` | integer 0..20 | So viele normale Nachrichten schickt der Bot höchstens von sich aus am Tag. | packages/core/db/migrations/R__fn_proactive_has_room.sql |
 | `proactive_pause_days` | `14` | integer 1..90 | So viele Tage dauert eine Pause der Erinnerungen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_set_proactive_pause.sql |
-| `reminders_from` | `10` | integer 0..23 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot Erinnerungen, die nicht eilen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_in_reminder_window.sql |
-| `reminders_until` | `20` | integer 1..24 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot keine Erinnerungen mehr, die nicht eilen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_in_reminder_window.sql |
+| `reminders_from` | `10` | integer 0..23 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot Erinnerungen, die nicht eilen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_create_monitor_trigger.sql<br>packages/core/db/migrations/R__fn_in_reminder_window.sql |
+| `reminders_until` | `20` | integer 1..24 | Ab dieser Uhrzeit (volle Stunde) schickt der Bot keine Erinnerungen mehr, die nicht eilen. | core.sub_send_reminders_menu / Read texts<br>packages/core/db/migrations/R__fn_create_monitor_trigger.sql<br>packages/core/db/migrations/R__fn_in_reminder_window.sql |
 
 ### core / learn_context
 

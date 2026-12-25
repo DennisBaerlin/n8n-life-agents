@@ -1,0 +1,45 @@
+-- ============================================================
+-- test_view_planned_changes: geplante Aenderungen und Jahresbetraege in den Lese-Ansichten der Agenten
+--   planned_changes (active_recurring_payments, loan_overview) nennt schon gespeicherte spaetere Betraege, sonst NULL; fn_recurring_later_planned
+--   sagt dasselbe. annual_equivalent_eur rechnet aus dem Betrag je Ausfuehrung, nicht aus dem gerundeten Monatswert.
+-- ============================================================
+BEGIN;
+DO $$
+DECLARE
+  v_acct int; v_id int; v_l int; r jsonb; v_t date := core.fn_today(); v_from date := (date_trunc('month', core.fn_today()) + interval '3 months')::date; v text; n numeric;
+BEGIN
+  INSERT INTO finance.accounts (name, account_type) VALUES ('__t_pc', 'cash') RETURNING id INTO v_acct;
+  v_id := (finance.fn_create_recurring_payment(jsonb_build_object('name', '__t_pc strom', 'account_id', v_acct, 'direction', 'expense', 'amount', 80,
+             'schedule_unit', 'month', 'first_payment_date', 'today'))->>'recurring_payment_id')::int;
+  SELECT planned_changes INTO v FROM finance.active_recurring_payments WHERE id = v_id;
+  IF v IS NOT NULL THEN RAISE EXCEPTION 'FAIL [ohne Plan leer: %]', v; END IF;
+
+  r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_id, 'amount', 95, 'valid_from', v_from));
+  IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'Setup: %', r; END IF;
+  SELECT planned_changes INTO v FROM finance.active_recurring_payments WHERE id = v_id;
+  IF v IS DISTINCT FROM '95.00 from ' || v_from THEN RAISE EXCEPTION 'FAIL [planned_changes: %]', v; END IF;
+  IF finance.fn_recurring_later_planned(v_id, v_t)->>'later_planned' IS DISTINCT FROM v
+     OR jsonb_array_length(finance.fn_recurring_later_planned(v_id, v_t)->'card_lines') <> 1
+     OR finance.fn_recurring_later_planned(v_id, v_from) <> '{}'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [fn_recurring_later_planned gleich: %]', finance.fn_recurring_later_planned(v_id, v_t); END IF;
+  RAISE NOTICE 'PASS [planned_changes Zahlung]';
+
+  v_l := (finance.fn_create_loan(jsonb_build_object('name', '__t_pc kredit', 'lender', 'Testbank', 'original_amount', 10000, 'interest_rate', 3, 'monthly_annuity', 200,
+             'debit_account_id', v_acct, 'first_payment_date', v_t + 5))->>'loan_id')::int;
+  r := finance.fn_set_loan(jsonb_build_object('loan_id', v_l, 'monthly_annuity', 250, 'effective_from', (v_from + 40)::text));
+  IF NOT (r->>'ok')::boolean THEN RAISE EXCEPTION 'Setup Kredit: %', r; END IF;
+  SELECT planned_changes INTO v FROM finance.loan_overview WHERE id = v_l;
+  IF v IS NULL OR v NOT LIKE '250.00 from %' THEN RAISE EXCEPTION 'FAIL [planned_changes Kredit: %]', v; END IF;
+  RAISE NOTICE 'PASS [planned_changes Kredit]';
+
+  v_id := (finance.fn_create_recurring_payment(jsonb_build_object('name', '__t_pc abo', 'account_id', v_acct, 'direction', 'expense', 'amount', 7.35,
+             'schedule_unit', 'week', 'first_payment_date', 'today'))->>'recurring_payment_id')::int;
+  SELECT annual_equivalent_eur INTO n FROM finance.monthly_cashflow_overview WHERE id = v_id;
+  IF n IS DISTINCT FROM finance.fn_annual_equivalent(-7.35, 1, 'week', 1) THEN RAISE EXCEPTION 'FAIL [Jahr woechentlich: %]', n; END IF;
+  v_id := (finance.fn_create_recurring_payment(jsonb_build_object('name', '__t_pc handy', 'account_id', v_acct, 'direction', 'expense', 'amount', 29.99,
+             'schedule_unit', 'month', 'first_payment_date', 'today'))->>'recurring_payment_id')::int;
+  SELECT annual_equivalent_eur INTO n FROM finance.monthly_cashflow_overview WHERE id = v_id;
+  IF n IS DISTINCT FROM -359.88 THEN RAISE EXCEPTION 'FAIL [Jahr monatlich: %]', n; END IF;
+  RAISE NOTICE 'PASS [annual_equivalent_eur]';
+END $$;
+ROLLBACK;

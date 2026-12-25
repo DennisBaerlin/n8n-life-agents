@@ -44,7 +44,7 @@ function Build-SetPension {
 
     $wg = New-FnWriteGate -Fn 'finance.fn_set_pension' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Set pension (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'pension_id')::int AS pension_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, (r->>'contribution_amount')::numeric AS contribution_amount, (r->>'monthly_contribution')::numeric AS monthly_contribution, r->>'first_due' AS first_due, r->>'next_due' AS next_due, (r->>'next_due_amount')::numeric AS next_due_amount, r->>'later_planned' AS later_planned, CASE WHEN jsonb_typeof(r->'handoff_diff') = 'array' AND jsonb_array_length(r->'handoff_diff') > 0 THEN (r->'handoff_diff')::text ELSE '' END AS handoff_diff" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'pension_id')::int AS pension_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, (r->>'contribution_amount')::numeric AS contribution_amount, (r->>'monthly_contribution')::numeric AS monthly_contribution, r->>'first_due' AS first_due, r->>'next_due' AS next_due, (r->>'next_due_amount')::numeric AS next_due_amount, r->>'earlier_planned' AS earlier_planned, r->>'later_planned' AS later_planned, CASE WHEN jsonb_typeof(r->'handoff_diff') = 'array' AND jsonb_array_length(r->'handoff_diff') > 0 THEN (r->'handoff_diff')::text ELSE '' END AS handoff_diff" `
         -Params ([ordered]@{
             handoff_task_id            = '$(''Start'').item.json.handoff_task_id'   # vereinbarte Plan-Aufgabe: finance.fn_with_handoff prueft + schliesst sie im selben Write
             chat_id                    = '$(''Start'').item.json.chat_id'           # Person der Plan-Aufgabe (nie LLM)
@@ -124,6 +124,7 @@ function Build-SetPension {
         ,@('first_due', "={{ `$('Set pension (atomic)').item.json.first_due }}", 'string')
         ,@('next_due', "={{ `$('Set pension (atomic)').item.json.next_due }}", 'string')
         ,@('next_due_amount', "={{ `$('Set pension (atomic)').item.json.next_due_amount }}", 'number')
+        ,@('earlier_planned', "={{ `$('Set pension (atomic)').item.json.earlier_planned }}", 'string')
         ,@('later_planned', "={{ `$('Set pension (atomic)').item.json.later_planned }}", 'string')
     )
 

@@ -8,6 +8,8 @@
 --     {ok:true, p:<p mit ISO-Werten>, resolved:{<key>:'YYYY-MM-DD',…}}
 --     {ok:false, code:'invalid_date', reason:'<key> "<wert>" is not a date the database can read …'}
 --       (erster nicht aufloesbarer Key; kein RAISE)
+--   Vorausschauende Keys (first_payment_date, valid_from, valid_to, effective_from) nehmen zusaetzlich "end of the month" und
+--   "start|end of next <month>" (core.fn_resolve_future_date); jeder andere Key fragt dort zurueck, sonst riete er ein Jahr.
 --   Fehlende Keys, '' und JSON-null bleiben unberuehrt (die fn des Aufrufers setzt ihren Default). Ein Nicht-String
 --   (z. B. eine Zahl) unter einem Datums-Key ist ungueltig.
 --   Aufruf-Muster (erste Anweisung im Body, Datums-Casts erst danach — nie im DECLARE):
@@ -38,7 +40,9 @@ BEGIN
         CONTINUE WHEN v_val IS NULL OR jsonb_typeof(v_val) = 'null'
                    OR (jsonb_typeof(v_val) = 'string' AND btrim(v_val #>> '{}') = '');
         v_d := CASE WHEN jsonb_typeof(v_val) = 'string'
-                    THEN core.fn_resolve_date(v_val #>> '{}', p_today) END;   -- late-bound: plpgsql
+                    THEN CASE WHEN v_key IN ('first_payment_date', 'valid_from', 'valid_to', 'effective_from')
+                              THEN core.fn_resolve_future_date(v_val #>> '{}', p_today)
+                              ELSE core.fn_resolve_date(v_val #>> '{}', p_today) END END;   -- late-bound: plpgsql
         IF v_d IS NULL THEN
             RETURN jsonb_build_object('ok', false, 'code', 'invalid_date', 'reason',
                 v_key || ' "' || (v_val #>> '{}') || '" is not a date the database can read - give YYYY-MM-DD or a '

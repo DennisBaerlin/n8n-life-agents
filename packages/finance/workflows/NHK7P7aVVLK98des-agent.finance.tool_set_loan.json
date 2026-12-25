@@ -359,7 +359,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'loan_id')::int AS loan_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'later_planned' AS later_planned, (r->>'balance_at_fixed_until')::numeric AS balance_at_fixed_until, (r->>'balance_at_term_end')::numeric AS balance_at_term_end, r->>'next_due' AS next_due, (r->>'next_due_amount')::numeric AS next_due_amount FROM finance.fn_set_loan(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
+        "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'loan_id')::int AS loan_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'earlier_planned' AS earlier_planned, r->>'later_planned' AS later_planned, (r->>'balance_at_fixed_until')::numeric AS balance_at_fixed_until, (r->>'balance_at_term_end')::numeric AS balance_at_term_end, r->>'next_due' AS next_due, (r->>'next_due_amount')::numeric AS next_due_amount FROM finance.fn_set_loan(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ loan_id: $('Resolve Loan').item.json.id, name: $('Start').item.json.new_name, lender: $('Start').item.json.lender, borrower_person_id: $('Resolve Person').item.json.person_id, interest_rate: $('Start').item.json.interest_rate, interest_rate_fixed_until: $('Start').item.json.interest_rate_fixed_until, term_end_date: $('Start').item.json.term_end_date, monthly_annuity: $('Start').item.json.monthly_annuity, schedule_day_of_month: $('Start').item.json.schedule_day_of_month, effective_from: $('Start').item.json.effective_from, original_amount: $('Start').item.json.original_amount, disbursement_date: $('Start').item.json.disbursement_date, status: $('Start').item.json.status, notes: $('Start').item.json.notes, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
@@ -605,30 +605,36 @@
             },
             {
               "id": "d86938cb-0961-5655-89d5-b666c9d6a46c",
+              "name": "earlier_planned",
+              "value": "={{ $('Set loan (atomic)').item.json.earlier_planned }}",
+              "type": "string"
+            },
+            {
+              "id": "5ca0df13-eec3-51ca-b0ee-e9511d841a36",
               "name": "later_planned",
               "value": "={{ $('Set loan (atomic)').item.json.later_planned }}",
               "type": "string"
             },
             {
-              "id": "5ca0df13-eec3-51ca-b0ee-e9511d841a36",
+              "id": "516784af-5cac-54e6-a3d3-338b91d6e499",
               "name": "balance_at_fixed_until",
               "value": "={{ $('Set loan (atomic)').item.json.balance_at_fixed_until }}",
               "type": "number"
             },
             {
-              "id": "516784af-5cac-54e6-a3d3-338b91d6e499",
+              "id": "53d8c22a-d039-5dfa-b07c-655d3e6c16e1",
               "name": "balance_at_term_end",
               "value": "={{ $('Set loan (atomic)').item.json.balance_at_term_end }}",
               "type": "number"
             },
             {
-              "id": "53d8c22a-d039-5dfa-b07c-655d3e6c16e1",
+              "id": "c465f2d8-6dde-5921-b287-4bdaf8a78ca6",
               "name": "next_due",
               "value": "={{ $('Set loan (atomic)').item.json.next_due }}",
               "type": "string"
             },
             {
-              "id": "c465f2d8-6dde-5921-b287-4bdaf8a78ca6",
+              "id": "28646a4b-c150-517e-836f-792119d31f38",
               "name": "next_due_amount",
               "value": "={{ $('Set loan (atomic)').item.json.next_due_amount }}",
               "type": "number"

@@ -28,7 +28,7 @@
 --   original_amount, disbursement_date, status, notes.
 --   RUECKGABE: {ok:true, loan_id, recurring_payment_id (Kopf), split, previous_id (nur bei Split), effective_from (nur
 --   bei Raten-/Tagesaenderung, ebenso previous_amount = bisherige Rate, previous_planned = true, wenn sie selbst erst geplant war,
---   later_planned und card_lines aus fn_change_owned_terms; derselbe Abbuchungstag ist keine Aenderung), balance_at_fixed_until, balance_at_term_end (voraussichtliche Restschuld, loan_overview),
+--   earlier_planned, later_planned und card_lines aus fn_change_owned_terms; derselbe Abbuchungstag ist keine Aenderung), balance_at_fixed_until, balance_at_term_end (voraussichtliche Restschuld, loan_overview),
 --   effective (aufgeloeste relative Daten); nach dem Fortsetzen next_due + next_due_amount (naechste Rate) und card_lines mit den
 --   uebersprungenen Terminen}.
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, unlesbare Zahl (fn_resolve_numeric_inputs), neg. Zins, Rate<=0, aktiv ohne Rate, Rate ohne ersten Termin, unbekannter status, paid_off mit Restschuld -> code use_settle_tool (tool_settle_loan bucht die Abloese), neue Rate unter
@@ -392,7 +392,7 @@ BEGIN
                'split', v_chg->'split', 'previous_id', v_chg->'previous_id', 'effective_from', v_chg->'effective_from',
                'previous_amount', CASE WHEN v_chg <> '{}'::jsonb THEN v_cur_amount END,
                'previous_planned', CASE WHEN v_chg <> '{}'::jsonb THEN v_tgt->'planned' END,
-               'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines'))
+               'earlier_planned', v_chg->'earlier_planned', 'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines'))
         || jsonb_build_object('balance_at_fixed_until', v_ov.balance_at_fixed_until_projected,
                               'balance_at_term_end', v_ov.balance_at_term_end_projected,
                               'effective', v_dates->'resolved');

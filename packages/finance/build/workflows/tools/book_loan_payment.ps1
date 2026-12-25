@@ -7,8 +7,9 @@ function Build-BookLoanPayment {
     $CRED_POSTGRES = $CRED_FINANCE_RW
     $trig = Build-Trigger @('loan_name','payment_amount','payment_date','principal_amount')
 
+    # Auch ein pausierter Kredit ist offene Schuld: Eine Zahlung darauf ist buchbar (fn_resolve_open_loan).
     $resLoan = Build-Pg 'Resolve Loan' @(220, 0) `
-        "=SELECT loan_id, loan_account_id, debit_account_id, hit_count, candidates FROM finance.fn_resolve_loan((`$1::jsonb)->>'loan_name');" `
+        "=SELECT loan_id, loan_account_id, debit_account_id, hit_count, candidates FROM finance.fn_resolve_open_loan((`$1::jsonb)->>'loan_name');" `
         ([ordered]@{ loan_name = '$(''Start'').item.json.loan_name' })
 
     $ifLoan = Build-If 'Loan unique?' @(440, 0) "={{ `$json.hit_count }}" '1'

@@ -53,6 +53,7 @@ function Build-BookTransfer {
         (New-HitlLine 'finance.label.target_amount_after' "$S.to_amount" -Kind money -Currency "`$('Resolve To').item.json.currency" -If "$S.to_amount")
         (New-HitlLine 'finance.label.purpose'             "$S.purpose")
         (New-HitlLine 'core.label.date'                   "`$('Dry run').item.json.r.effective.transaction_date" -Kind date)   # DB-Default heute (Probelauf)
+        (New-HitlNote -Key 'finance.note.transfer_entered_only')
     )
 
     $reqApproval = Build-CallWorkflow 'Request Approval' @(1980, 0) $gateId 'agent.tool_human_approval' `

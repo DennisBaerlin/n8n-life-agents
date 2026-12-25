@@ -20,9 +20,10 @@ function Build-BookRecurringOccurrence {
     $errRp = Build-ToolError 'Payment ambiguous' @(660, 220) `
         "=Recurring payment '{{ `$('Start').item.json.recurring_payment_name }}' resolves to {{ `$('Resolve Payment').item.json.hit_count }} active matches. Candidates: {{ JSON.stringify(`$('Resolve Payment').item.json.candidates) }}. Ask the user which exact payment."
 
-    # Offenes Vorkommen + Plan-Felder fuer die Summary (frueheste offene Faelligkeit).
+    # Offenes Vorkommen + Plan-Felder fuer die Summary (frueheste offene Faelligkeit der ganzen Kette: nach einem
+    # Betragswechsel gehoert der offene Termin oft dem alten Glied; dessen id geht in den Write).
     $findOcc = Build-Pg 'Find occurrence' @(660, 0) `
-        "=SELECT o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency FROM finance.fn_recurring_due_open(CURRENT_DATE) o JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id JOIN finance.accounts a ON a.id = rp.account_id WHERE o.recurring_payment_id = ((`$1::jsonb)->>'id')::int ORDER BY o.due_date LIMIT 1;" `
+        "=SELECT o.recurring_payment_id, o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency FROM finance.fn_recurring_open_occurrence(((`$1::jsonb)->>'id')::int, CURRENT_DATE) o JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id JOIN finance.accounts a ON a.id = rp.account_id;" `
         ([ordered]@{ id = '$(''Resolve Payment'').item.json.id' })
 
     $ifOcc = Build-If 'Occurrence open?' @(880, 0) "={{ !!`$json.due_date }}" 'true' 'equals' 'boolean'
@@ -35,7 +36,7 @@ function Build-BookRecurringOccurrence {
         -WriteName 'Book occurrence (atomic)' `
         -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'transaction_id')::int AS transaction_id, (r->>'amount')::numeric AS amount, (r->>'plan_amount')::numeric AS plan_amount" `
         -Params ([ordered]@{
-            recurring_payment_id = '$(''Resolve Payment'').item.json.id'
+            recurring_payment_id = '$(''Find occurrence'').item.json.recurring_payment_id'
             due_date             = '$(''Find occurrence'').item.json.due_date'
             amount               = '$(''Start'').item.json.actual_amount'
         })

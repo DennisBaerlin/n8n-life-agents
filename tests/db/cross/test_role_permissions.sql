@@ -459,6 +459,10 @@ BEGIN
   IF core.fn_resolve_date('yesterday', DATE '2026-10-25') IS DISTINCT FROM DATE '2026-10-24' THEN
     RESET ROLE; RAISE EXCEPTION 'FAIL [finance_ro -> core.fn_resolve_date]'; END IF;
   RESET ROLE;
+  SET LOCAL ROLE finance_ro;
+  IF core.fn_resolve_future_date('end of the month', DATE '2026-10-25') IS DISTINCT FROM DATE '2026-10-31' THEN
+    RESET ROLE; RAISE EXCEPTION 'FAIL [finance_ro -> core.fn_resolve_future_date]'; END IF;
+  RESET ROLE;
   RAISE NOTICE 'PASS [estate_rw/finance_ro -> core.fn_resolve_date]';
   -- Payload-Einstieg der Write-fns (core.fn_resolve_input_dates) unter finance_rw und estate_rw
   SET LOCAL ROLE finance_rw;
@@ -1903,7 +1907,7 @@ DECLARE
   v_published text[] := ARRAY['fn_core_api_version', 'fn_advisor_read_plan', 'fn_onboarding_status', 'fn_package_active',
                               'fn_config_get', 'fn_config_require', 'fn_monitor_trigger_summary', 'fn_list_monitor_triggers',
                               'fn_household_persons', 'fn_resolve_person', 'fn_ui_texts_for', 'fn_today',
-                              'fn_resolve_date', 'fn_resolve_input_dates', 'fn_handoff_tasks_read', 'fn_advisor_open_handoffs',
+                              'fn_resolve_date', 'fn_resolve_future_date', 'fn_resolve_input_dates', 'fn_handoff_tasks_read', 'fn_advisor_open_handoffs',
                               'fn_advisor_open_points', 'fn_advisor_topic_index', 'fn_advisor_hint_state', 'fn_advisor_handoff_mentions',
                               'fn_advisor_handoff_states',
                               'fn_handoff_register'];

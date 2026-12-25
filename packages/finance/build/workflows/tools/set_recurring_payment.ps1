@@ -78,6 +78,8 @@ function Build-SetRecurringPayment {
         (New-HitlLine 'finance.label.debit_day'  $dom -Kind tpl -Params @{ day = "$S.schedule_day_of_month" } -If "$S.schedule_day_of_month")
         (New-HitlLine 'finance.label.effective_from' $firstDue -Kind date -If "$domDue && !$S.amount && !$D.resumed")
         (New-HitlLine 'core.label.note'          "$S.notes" -If "$S.notes")
+        # Pause oder Ende: Ein Zeitraum besteht aus zwei Schritten, der zweite (wieder ab ...) ist hier noch nicht eingetragen
+        (New-HitlNote -Key 'finance.note.no_auto_resume' -If "($S.valid_to || $S.status === 'paused')")
         (New-HitlNote -Key 'finance.note.until_free_money' -If $free -Params @{
             account = "$R.account_label"
             free    = (New-HitlValue -Kind money -Value "`$('Dry run').item.json.r.effective.free_after" -Currency "$R.currency") })   # 0 ist ein Wert: ohne || aus Get-DryEffectiveExpr

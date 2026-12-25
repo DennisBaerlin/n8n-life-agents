@@ -114,7 +114,7 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "=SELECT o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency FROM finance.fn_recurring_due_open(CURRENT_DATE) o JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id JOIN finance.accounts a ON a.id = rp.account_id WHERE o.recurring_payment_id = (($1::jsonb)->>'id')::int ORDER BY o.due_date LIMIT 1;",
+        "query": "=SELECT o.recurring_payment_id, o.due_date::text AS due_date, rp.amount AS plan_amount, rp.name, a.name AS account_name, finance.fn_account_label(a.emoji, a.account_type, a.name) AS account_label, a.currency AS currency FROM finance.fn_recurring_open_occurrence((($1::jsonb)->>'id')::int, CURRENT_DATE) o JOIN finance.recurring_payments rp ON rp.id = o.recurring_payment_id JOIN finance.accounts a ON a.id = rp.account_id;",
         "options": {
           "queryReplacement": "={{ JSON.stringify({ id: $('Resolve Payment').item.json.id }) }}"
         }
@@ -200,7 +200,7 @@
         "operation": "executeQuery",
         "query": "=SELECT core.fn_dry_run('finance.fn_book_recurring_occurrence(jsonb)'::regprocedure, $1::jsonb) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ recurring_payment_id: $('Resolve Payment').item.json.id, due_date: $('Find occurrence').item.json.due_date, amount: $('Start').item.json.actual_amount }) }}"
+          "queryReplacement": "={{ JSON.stringify({ recurring_payment_id: $('Find occurrence').item.json.recurring_payment_id, due_date: $('Find occurrence').item.json.due_date, amount: $('Start').item.json.actual_amount }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",
@@ -302,7 +302,7 @@
         "operation": "executeQuery",
         "query": "=SELECT (r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'transaction_id')::int AS transaction_id, (r->>'amount')::numeric AS amount, (r->>'plan_amount')::numeric AS plan_amount FROM finance.fn_book_recurring_occurrence(($1::jsonb - '_effective') || COALESCE(NULLIF(($1::jsonb)->'_effective', 'null'::jsonb), '{}'::jsonb)) AS r;",
         "options": {
-          "queryReplacement": "={{ JSON.stringify({ recurring_payment_id: $('Resolve Payment').item.json.id, due_date: $('Find occurrence').item.json.due_date, amount: $('Start').item.json.actual_amount, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
+          "queryReplacement": "={{ JSON.stringify({ recurring_payment_id: $('Find occurrence').item.json.recurring_payment_id, due_date: $('Find occurrence').item.json.due_date, amount: $('Start').item.json.actual_amount, _effective: ($('Dry run').item.json.r.effective || null) }) }}"
         }
       },
       "type": "n8n-nodes-base.postgres",

@@ -322,6 +322,10 @@ BEGIN
   SELECT t.hit_count INTO v_hits FROM finance.fn_resolve_loan('__rl_rl_none__') AS t;
   RESET ROLE;
   IF v_hits IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'FAIL [resolve_loan 0 Treffer finance_rw]: hits=%', v_hits; END IF;
+  SET LOCAL ROLE finance_rw;
+  SELECT t.loan_id, t.hit_count INTO v_loan, v_hits FROM finance.fn_resolve_open_loan('__rl_rl_loan__') AS t;
+  RESET ROLE;
+  IF v_hits IS DISTINCT FROM 1 OR v_loan IS DISTINCT FROM (v_res->>'loan_id')::int THEN RAISE EXCEPTION 'FAIL [resolve_open_loan finance_rw]: loan=% hits=%', v_loan, v_hits; END IF;
   RAISE NOTICE 'PASS finance_rw fn_resolve_loan';
 END $$;
 

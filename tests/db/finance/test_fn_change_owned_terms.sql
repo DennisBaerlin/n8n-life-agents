@@ -71,7 +71,8 @@ BEGIN
         -- A5 eine weitere Aenderung danach
         r := pg_temp.setx(k, i, 35, pg_temp.m(5));
         IF (r->>'ok')::boolean IS DISTINCT FROM true OR (r->>v_prev)::numeric IS DISTINCT FROM 28 OR (r->>'previous_planned')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp(k, i)) <> '20 28 28 28 35 35 35'
-           OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_planned_next@' || pg_temp.m(2) || '=28' OR r ? 'later_planned' THEN   -- die fruehere bleibt und steht auf der Karte
+           OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_planned_next@' || pg_temp.m(2) || '=28' OR r ? 'later_planned'   -- die fruehere bleibt und steht auf der Karte
+           OR (r->>'earlier_planned' IS DISTINCT FROM '28.00 from ' || pg_temp.m(2)) THEN
             RAISE EXCEPTION 'FAIL % A5 zweite Aenderung: % | % | %', k, r, pg_temp.due(pg_temp.rp(k, i)), pg_temp.notes(r); END IF;
         -- A6 zwei geplant, kein Datum: fragen, beide genannt
         r := pg_temp.setx(k, i, 20);
@@ -85,7 +86,7 @@ BEGIN
         r := pg_temp.setx(k, i, 24, pg_temp.m(2));
         IF (r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.due(pg_temp.rp(k, i)) <> '20 24 24 24 35 35 35' OR (r->>v_prev)::numeric IS DISTINCT FROM 28
            OR (r->>v_from)::date IS DISTINCT FROM pg_temp.m(2)
-           OR r->>'later_planned' IS DISTINCT FROM '35.00 from ' || pg_temp.m(5) OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_planned_next@' || pg_temp.m(5) || '=35'
+           OR r->>'later_planned' IS DISTINCT FROM '35.00 from ' || pg_temp.m(5) OR r ? 'earlier_planned' OR pg_temp.notes(r) IS DISTINCT FROM 'recurring_planned_next@' || pg_temp.m(5) || '=35'
            OR (r->>'recurring_payment_id')::int IS DISTINCT FROM pg_temp.rp(k, i) THEN
             RAISE EXCEPTION 'FAIL % A8 fruehere von zweien: % | % | %', k, r, pg_temp.due(pg_temp.rp(k, i)), pg_temp.notes(r); END IF;
         -- A9 beide zurueck auf 20, erst die fruehere: am Ende steht ein Glied

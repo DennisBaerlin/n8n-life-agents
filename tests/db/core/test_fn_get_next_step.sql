@@ -125,6 +125,14 @@ BEGIN
      OR v->>'data' <> 'onboarding:finance:accounts:next' OR v->>'button' <> (U&'\+01F449' || ' Zuerst: Konten') THEN
     RAISE EXCEPTION 'FAIL [5 Zuerst]: %', v; END IF;
 
+  -- bekannter Punkt: der Knopf nennt das Fehlende (ohne Klammer-Beispiele), das Ziel bleibt der Abschnitt
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('finance.plan_ready.expenses', 'de', 'deine regelmäßigen Ausgaben (z. B. Miete, Abos)', 'finance')
+    ON CONFLICT (key, lang) DO UPDATE SET text = EXCLUDED.text;
+  PERFORM set_config('t.ready', '{"ready":false,"missing":[{"key":"expenses","section":"accounts"}]}', true);
+  v := core.fn_get_next_step(jsonb_build_object('chat_id', '111', 'order', v_order, 'plan_order', '["finance","career"]'::jsonb));
+  IF v->>'button' <> (U&'\+01F449' || ' Zuerst: deine regelmäßigen Ausgaben') OR v->>'callback' <> 'onboarding:finance:accounts' THEN
+    RAISE EXCEPTION 'FAIL [5 Punkt statt Abschnitt]: %', v; END IF;
+
   -- ---------- (6) Drift: fehlender Abschnitt unbekannt -> Bereich ----------
   PERFORM set_config('t.ready', '{"ready":false,"missing":[{"key":"x","section":"zzz"}]}', true);
   v := core.fn_get_next_step(jsonb_build_object('chat_id', '111', 'order', v_order, 'plan_order', '["finance","career"]'::jsonb));

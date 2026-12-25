@@ -29,7 +29,7 @@
 --   RUECKGABE: {ok:true, insurance_id, recurring_payment_id (Kopf), split/previous_id (nur bei Beitragsaenderung), effective_from (erste
 --   Abbuchung des neuen bzw. nachgetragenen Beitrags), premium_amount + annual_premium (wirksam ab dem Stichtag, nur bei Beitragsaenderung),
 --   previous_premium_amount + previous_annual_premium (bisher, ebenso), previous_planned (true: das Bisherige war selbst erst geplant),
---   schedule_interval + schedule_unit (wirksamer Rhythmus, ebenso), later_planned und card_lines (fn_change_owned_terms),
+--   schedule_interval + schedule_unit (wirksamer Rhythmus, ebenso), earlier_planned, later_planned und card_lines (fn_change_owned_terms),
 --   first_due + first_due_amount (naechste Abbuchung und ihr Betrag, nur wenn der Beitrag wieder laeuft),
 --   effective (aufgeloeste relative Daten)}.
 --   Korrigierbar (nicht aufloesbares Datum -> code invalid_date, Konto ausser beim Nachtragen, Beitrag <= 0/unstimmig/unlesbar, Rhythmus ohne Betrag, Tag/Ende an einer Police ohne Beitrag, Beitrag
@@ -284,7 +284,7 @@ BEGIN
                'previous_annual_premium', CASE WHEN v_per IS NOT NULL AND v_cur.id IS NOT NULL
                    THEN finance.fn_annual_equivalent(abs(v_cur.amount), v_cur.schedule_interval, v_cur.schedule_unit,
                                                      COALESCE(cardinality(v_cur.schedule_days_of_month), 1)) END,
-               'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines'))
+               'earlier_planned', v_chg->'earlier_planned', 'later_planned', v_chg->'later_planned', 'card_lines', v_chg->'card_lines'))
         || jsonb_build_object('effective', v_dates->'resolved');
 END;
 $$;

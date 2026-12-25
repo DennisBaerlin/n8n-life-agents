@@ -35,7 +35,7 @@ function Build-SetLoan {
 
     $wg = New-FnWriteGate -Fn 'finance.fn_set_loan' -DryPos @(880, 0) -WritePos @(2200, 0) `
         -WriteName 'Set loan (atomic)' `
-        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'loan_id')::int AS loan_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'later_planned' AS later_planned, (r->>'balance_at_fixed_until')::numeric AS balance_at_fixed_until, (r->>'balance_at_term_end')::numeric AS balance_at_term_end, r->>'next_due' AS next_due, (r->>'next_due_amount')::numeric AS next_due_amount" `
+        -WriteSelect "(r->>'ok')::boolean AS ok, r->>'reason' AS reason, (r->>'loan_id')::int AS loan_id, (r->>'recurring_payment_id')::int AS recurring_payment_id, r->>'effective_from' AS effective_from, r->>'earlier_planned' AS earlier_planned, r->>'later_planned' AS later_planned, (r->>'balance_at_fixed_until')::numeric AS balance_at_fixed_until, (r->>'balance_at_term_end')::numeric AS balance_at_term_end, r->>'next_due' AS next_due, (r->>'next_due_amount')::numeric AS next_due_amount" `
         -Params ([ordered]@{
             loan_id                   = '$(''Resolve Loan'').item.json.id'
             name                      = '$(''Start'').item.json.new_name'
@@ -101,6 +101,7 @@ function Build-SetLoan {
         ,@('loan_id', "={{ `$('Set loan (atomic)').item.json.loan_id }}", 'number')
         ,@('recurring_payment_id', "={{ `$('Set loan (atomic)').item.json.recurring_payment_id }}", 'number')
         ,@('effective_from', "={{ `$('Set loan (atomic)').item.json.effective_from }}", 'string')
+        ,@('earlier_planned', "={{ `$('Set loan (atomic)').item.json.earlier_planned }}", 'string')
         ,@('later_planned', "={{ `$('Set loan (atomic)').item.json.later_planned }}", 'string')
         ,@('balance_at_fixed_until', "={{ `$('Set loan (atomic)').item.json.balance_at_fixed_until }}", 'number')
         ,@('balance_at_term_end', "={{ `$('Set loan (atomic)').item.json.balance_at_term_end }}", 'number')

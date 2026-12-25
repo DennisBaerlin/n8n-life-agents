@@ -654,6 +654,7 @@ const server = http.createServer((req, res) => {
         res.end(JSON.stringify(out.payload));
       }
     };
+    if (body && body.max_tokens === 0 && raw.indexOf('__mock_keepalive_hang__') !== -1) return;   // llm_gateway_test (k2): nie eine Antwort
     // Keep-Alive des Gateways (max_tokens 0) nie verzoegern.
     if (out.delay > 0 && !(body && body.max_tokens === 0)) setTimeout(send, out.delay); else send();
   });

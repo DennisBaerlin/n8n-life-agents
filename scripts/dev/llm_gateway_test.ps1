@@ -19,7 +19,7 @@
 # -> einmal ohne Einfuegen wiederholt (fallback) · (i) ungueltiges Anfrage-Ziel -> 400 ohne Absturz · (j) Agenten-Anfrage ->
 # tool_choice auto + disable_parallel_tool_use, eigener Wert unveraendert; (j2) Schalter LLM_GATEWAY_SERIAL_TOOLS=0 = nichts
 # eingefuegt · (k) Keep-Alive (eigene Unit, Takt 1,5 s):
-# Agenten-Anfang mit max_tokens 0 angestupst, Einmal-Aufruf nicht gemerkt, KEEPALIVE_HOURS=0 = aus · (l) Workflow-Kennung
+# Agenten-Anfang mit max_tokens 0 angestupst, Einmal-Aufruf nicht gemerkt, KEEPALIVE_HOURS=0 = aus; (k2) Anstupser ohne Antwort -> Zeitlimit · (l) Workflow-Kennung
 # (Kosten-Report): Kennzeile `<<la-wf:NAME>>` (String-/Block-System, Kette nur mit Kennzeile, 400-Wiederholung) und Header
 # x-lifeagents-workflow erreichen upstream nie, wf steht in der usage-Zeile + usage.jsonl, GET /__usage blaettert,
 # Keep-Alive-Schluessel mit/ohne Kennzeile gleich · (h) echter Upstream: POST /v1/messages/count_tokens (kostenlos)
@@ -190,7 +190,7 @@ Start-TestUnit $Units.par @('LLM_GATEWAY_PORT=8094', 'LLM_GATEWAY_UPSTREAM=http:
 # (o) Schalter LLM_GATEWAY_UPSTREAM_IDLE_MS=4000 (Upstream-Verbindungen wiederverwenden, Leerlauf-Limit 4 s), sonst identisch.
 Start-TestUnit $Units.reuse @('LLM_GATEWAY_PORT=8104', 'LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8096', 'LLM_GATEWAY_KEEPALIVE_HOURS=0', 'LLM_GATEWAY_UPSTREAM_IDLE_MS=4000') $GwJs 8104
 # (k) Keep-Alive mit verkuerztem Takt (1,5 s statt 55 Min), sonst identisch.
-Start-TestUnit $Units.ka @('LLM_GATEWAY_PORT=8099', 'LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8096', 'LLM_GATEWAY_KEEPALIVE_HOURS=1', 'LLM_GATEWAY_KEEPALIVE_EVERY_MS=1500') $GwJs 8099
+Start-TestUnit $Units.ka @('LLM_GATEWAY_PORT=8099', 'LLM_GATEWAY_UPSTREAM=http://127.0.0.1:8096', 'LLM_GATEWAY_KEEPALIVE_HOURS=1', 'LLM_GATEWAY_KEEPALIVE_EVERY_MS=1500', 'LLM_GATEWAY_KEEPALIVE_TIMEOUT_MS=1500') $GwJs 8099
 
 try {
     # (a) Agenten-Anfrage
@@ -304,6 +304,14 @@ try {
         Pass "angestupst ($($kaReq.Count)x in 4 s), Haltepunkte gleich, oben keiner, 1 Eintrag, usage keepalive:true; Port 8095 (0 h) aus"
     }
     else { Fail "keepalive-Anfragen=$($kaReq.Count) erste=$($k0 | ConvertTo-Json -Compress -Depth 5) health=$($hKa | ConvertTo-Json -Compress -Depth 4) aus=$($hOff.keepalive | ConvertTo-Json -Compress) usage=$($kaUse.Count)" }
+
+    # (k2) Ein Anstupser ohne Antwort endet am Zeitlimit; sonst bliebe der Eintrag fuer immer beschaeftigt und ohne Auffrischung.
+    $null = Send-Gw 8099 '/v1/messages' (ConvertTo-Body ([ordered]@{ model = 'claude-sonnet-5-5'; max_tokens = 10; system = 'HAENGT __mock_keepalive_hang__'; tools = @($tool1); messages = $msgs }))
+    Start-Sleep -Seconds 5
+    $hKaT = ((Invoke-InC @('curl', '-s', 'http://127.0.0.1:8099/__health')).Output -join '') | ConvertFrom-Json
+    $kaT = @(Get-UnitJournal $Units.ka | Where-Object { $_ -match 'keepalive_timeout' })
+    if ($kaT.Count -ge 1 -and $hKaT.keepalive.entries -eq 1) { Pass '(k2) Anstupser ohne Antwort: Zeitlimit greift, Eintrag weg' }
+    else { Fail "(k2) keepalive_timeout=$($kaT.Count) entries=$($hKaT.keepalive.entries) (erwartet 1)" }
 
     # (l) Workflow-Kennung (Kosten-Report): Kennzeile + Header erreichen upstream nie, wf wird gemessen
     Write-Host '  (l) Workflow-Kennung: Kennzeile/Header nie upstream, wf in usage + usage.jsonl, /__usage, Keep-Alive-Schluessel stabil'

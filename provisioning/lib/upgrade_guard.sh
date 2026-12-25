@@ -96,7 +96,7 @@ _upg_db_exists() {
   if ! svc_is_active postgresql \
      || ! out="$(pg_su_psql -X -tAc "SELECT 1 FROM pg_database WHERE datname='${N8N_DB_NAME}'" 2>/dev/null)"; then
     [ ! -e "$(lifeagents_version_marker)" ] \
-      || die_because db "Die Datenbank ist nicht erreichbar, also ist keine Sicherung möglich — Update abgebrochen, es wurde nichts geändert. Prüfen: lifeagents doctor, dann 'lifeagents update' erneut starten."
+      || die_because db "Die Datenbank ist nicht erreichbar, also ist keine Sicherung möglich — Update abgebrochen, es wurde nichts geändert. Prüfen: $(rt_master_cli_hint tty) doctor. Danach erneut starten: $(rt_master_cli_hint tty) update"
     return 1
   fi
   [ "$out" = 1 ]
@@ -207,7 +207,7 @@ upgrade_detect() {
 # upgrade_prepare — Merkzettel, Abwarten, Stopp, Sicherung (siehe Kopf). Fehlgeschlagene Sicherung = Abbruch, bevor
 # irgendetwas getauscht wurde; n8n laeuft dann in der alten Version weiter.
 upgrade_prepare() {
-  local from backup line swapping
+  local from backup line swapping from_rel
   # shellcheck disable=SC2034  # gelesen von install_n8n.sh + install_llm_gateway.sh (erzwungener Neustart)
   UPGRADE_ACTIVE=1
   # PostgreSQL sicher an (ein frueher Lauf kann mitten im PG-Tausch abgebrochen sein; install_postgres startet es sonst
@@ -227,6 +227,9 @@ upgrade_prepare() {
     swapping="$(read_env_value "$UPGRADE_MARKER" SWAPPING || true)"
     # Umgebaut und keine Sicherung da: jetzt zu sichern hielte halb umgebaute Daten fuer den Stand von vorher.
     if [ "$swapping" = 1 ] && [ ! -s "$backup" ]; then backup=''; env_upsert "$UPGRADE_MARKER" BACKUP ''; fi
+    # Das alte Release noch einmal einzuspielen, beendet das angefangene Update nicht (upgrade_finish): TO_RELEASE bleibt dann.
+    from_rel="$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE || true)"
+    [ "${RELEASE_TAG:-}" = "$from_rel" ] || env_upsert "$UPGRADE_MARKER" TO_RELEASE "${RELEASE_TAG:-}"
     [ -n "$(read_env_value "$UPGRADE_MARKER" FROM_MASTER_IMAGE || true)" ] || _upg_record_master_from
     UPGRADE_CHANGES="$(_upg_changes)"
     warn "Ein früheres Update wurde nicht abgeschlossen — setze es fort (Sicherung: ${backup:-keine})."
@@ -256,9 +259,9 @@ upgrade_prepare() {
   [ -n "$_UPG_KEY" ] && backup="$(_upg_new_backup_path)"
   mkdir -p "$UPGRADE_STATE_DIR"; chmod 0700 "$UPGRADE_STATE_DIR"
   # FROM_RELEASE = das noch installierte Release (install_cli schreibt VERSION erst am Ende dieses Laufs neu) ->
-  # der Rueckweg kann genau dieses wieder installieren. KEY_TABLE: wo der Rueckweg den Schluessel findet.
-  printf 'FROM_N8N=%s\nFROM_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=%s\nSTARTED=%s\n' \
-    "$from" "$(cat "$(lifeagents_version_marker)" 2>/dev/null || true)" "$backup" \
+  # der Rueckweg kann genau dieses wieder installieren. TO_RELEASE = worauf die Daten umgebaut werden. KEY_TABLE: wo der Rueckweg den Schluessel findet.
+  printf 'FROM_N8N=%s\nFROM_RELEASE=%s\nTO_RELEASE=%s\nBACKUP=%s\nKEY_TABLE=%s\nSTARTED=%s\n' \
+    "$from" "$(cat "$(lifeagents_version_marker)" 2>/dev/null || true)" "${RELEASE_TAG:-}" "$backup" \
     "$_UPG_KEY_TABLE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | write_file "$UPGRADE_MARKER" 0600
   result_set changed true
   _upg_record_master_from
@@ -274,8 +277,11 @@ upgrade_prepare() {
   else
     rm -f "$UPGRADE_MARKER"
     svc_start n8n || true
-    if svc_is_active n8n; then result_set changed false; fi
-    die_because backup "Sicherung fehlgeschlagen — Update abgebrochen, es wurde nichts getauscht (n8n läuft weiter in Version ${from}). Platz prüfen: df -h ${UPGRADE_BACKUP_DIR}"
+    if svc_is_active n8n; then
+      result_set changed false
+      die_because backup "Sicherung fehlgeschlagen — Update abgebrochen, es wurde nichts getauscht (n8n läuft weiter in Version ${from}). Platz prüfen: df -h ${UPGRADE_BACKUP_DIR}"
+    fi
+    die_because backup "Sicherung fehlgeschlagen — Update abgebrochen, an den Daten wurde nichts geändert. n8n ist aber nicht wieder gestartet, dein Assistent antwortet gerade nicht. Platz prüfen: df -h ${UPGRADE_BACKUP_DIR}"
   fi
   env_upsert "$UPGRADE_MARKER" SWAPPING 1   # ab hier ist eine fehlende Sicherung nicht mehr nachholbar
 }
@@ -286,7 +292,7 @@ upgrade_prepare() {
 _upg_backup_recorded() {
   local b="$1"
   [ -n "$b" ] && [ -s "$b" ] || return 0
-  if [ -f "$UPGRADE_MARKER" ] && ! cmp -s "$UPGRADE_MARKER" "${b}.meta"; then cp -f "$UPGRADE_MARKER" "${b}.meta" && chmod 0600 "${b}.meta"; fi
+  if [ -f "$UPGRADE_MARKER" ] && ! cmp -s "$UPGRADE_MARKER" "${b}.meta"; then write_file "${b}.meta" 0600 < "$UPGRADE_MARKER"; fi
   result_set backup "$b"
 }
 
@@ -300,11 +306,12 @@ _upg_record_master_from() {
   dst="${backup:-$UPGRADE_MARKER}.compose.yml"
   mkdir -p "$(dirname "$dst")"
   if ! img="$(_upg_master_of "$want" "$dst")"; then
-    warn "Das Programm-Paket der Version ${want} liegt hier nicht mehr eindeutig vor — zurück auf sie geht es nach diesem Update nicht von selbst."
+    warn "Das Programm der Version ${want:-?} ist auf diesem Rechner nicht mehr eindeutig zu finden. Das Update läuft weiter, aber 'lifeagents rollback' kann danach nicht auf ${want:-diese Version} zurückgehen."
     return 0
   fi
-  env_upsert "$UPGRADE_MARKER" FROM_MASTER_IMAGE "$img"
+  # FROM_MASTER_IMAGE zuletzt: ein Wiederholungslauf traegt das Ziel nach, solange dieses Feld fehlt.
   env_upsert "$UPGRADE_MARKER" FROM_COMPOSE "$dst"
+  env_upsert "$UPGRADE_MARKER" FROM_MASTER_IMAGE "$img"
 }
 
 # _upg_master_of <release> <ziel> — master-Abbild dieses Release auf stdout, seine compose.yml nach <ziel>; rc 1 = keins.
@@ -312,7 +319,7 @@ _upg_record_master_from() {
 _upg_master_of() {
   local want="$1" dst="$2" img="${LA_MASTER_IMAGE:-}" src="$LA_COMPOSE_FILE"
   if master_swap_pending; then img="$(_swap_get FROM)"; src="$SWAP_DIR/compose.old.yml"; fi
-  if _upg_same_release "$(rt_image_release_tag "$img" || true)" "$want"; then
+  if _upg_is_release "$want" rt_image_release_tag "$img"; then
     install -m 0600 "$src" "$dst" || return 1
   else
     img="$(rt_master_image_by_tag "$want")" && rt_image_compose "$img" | write_file "$dst" 0600 && [ -s "$dst" ] || { rm -f "$dst"; return 1; }
@@ -320,24 +327,35 @@ _upg_master_of() {
   printf '%s' "$img"
 }
 
-# _upg_same_release <a> <b> — 0, wenn beide dieselbe Release-Nummer sind oder eine keine ist (dev-Stand: nicht vergleichbar).
-_upg_same_release() {
-  local t
-  for t in "$1" "$2"; do is_release_tag "$t" || is_prerelease_tag "$t" || return 0; done
-  [ "$1" = "$2" ]
+# _upg_is_release <release> <abfrage…> — nennt die Abfrage (rt_*_release_tag) dieses Release? Auch 0, wenn eine Seite keine
+#   Nummer hat (dev-Stand: nicht vergleichbar); scheitert die Abfrage selbst (rc 2), ist nichts bekannt: 1.
+_upg_is_release() {
+  local want="$1" t rc=0; shift
+  t="$("$@")" || rc=$?
+  [ "$rc" -ne 2 ] || return 1
+  [ "$rc" -eq 0 ] && { is_release_tag "$want" || is_prerelease_tag "$want"; } || return 0
+  [ "$t" = "$want" ]
 }
 
 # upgrade_finish — nach install_cli: Merkzettel weg, alte Sicherungen bis auf die letzten UPGRADE_KEEP raeumen. Nur, wenn dieser
-# Lauf das Release des laufenden master einspielte: `reconfigure` faehrt nach einem gescheiterten Update noch den alten Baum
-# im neuen master und beendet das Update nicht.
+# Lauf das Release des laufenden master einspielte (`reconfigure` faehrt nach einem gescheiterten Update noch den alten Baum im
+# neuen master) und nicht das alte Release ueber Daten, die schon auf ein neueres umgebaut sind.
 upgrade_finish() {
   [ -f "$UPGRADE_MARKER" ] || return 0
-  local backup
-  if ! _upg_same_release "$(rt_master_release_tag || true)" "${RELEASE_TAG:-}"; then
-    warn "Das angefangene Update ist noch offen — die Sicherung von vorher bleibt. Fortsetzen: lifeagents update"
+  local backup from to cli next open=0
+  backup="$(read_env_value "$UPGRADE_MARKER" BACKUP || true)"
+  from="$(read_env_value "$UPGRADE_MARKER" FROM_RELEASE || true)"; to="$(read_env_value "$UPGRADE_MARKER" TO_RELEASE || true)"
+  cli="$(rt_master_cli_hint tty)"; next="Fortsetzen: ${cli} update"
+  if ! _upg_is_release "${RELEASE_TAG:-}" rt_master_release_tag; then open=1
+  elif version_is_named "${RELEASE_TAG:-}" && [ "$RELEASE_TAG" = "$from" ] && [ "$RELEASE_TAG" != "$to" ]; then
+    open=1
+    [ ! -s "$backup" ] || next="Die Daten sind schon zum Teil auf ${to:-eine neuere Version} umgebaut, das Programm ist wieder ${from}. Beides zurück auf den Stand vor dem Update: ${cli} rollback"
+  fi
+  if [ "$open" = 1 ]; then
+    if [ -s "$backup" ]; then warn "Das angefangene Update ist noch offen, die Sicherung von vorher bleibt. ${next}"
+    else warn "Das angefangene Update ist noch offen. Eine Sicherung von vorher gibt es nicht. ${next}"; fi
     return 0
   fi
-  backup="$(read_env_value "$UPGRADE_MARKER" BACKUP || true)"
   rm -f "$UPGRADE_MARKER"
   # Korrektur-Ordner der vorigen n8n-Fassung: erst jetzt, der neue Container laeuft mit seinen eigenen (lib/n8n_patches.sh).
   if declare -F n8n_patches_prune >/dev/null; then n8n_patches_prune; fi
@@ -383,7 +401,7 @@ upgrade_rollback_hint() {
   elif _upg_compose_can_rollback "$UPGRADE_MARKER"; then
     txt="
   Zurück zur vorigen Version — nur nötig, wenn dein Assistent nach dem Update dauerhaft nicht startet.
-  Gib im Terminal (Mac) oder in der PowerShell (Windows) ein:
+  Gib im Terminal (Mac, Linux) oder in der PowerShell (Windows) ein:
 
     $(rt_master_cli_hint tty) rollback
 

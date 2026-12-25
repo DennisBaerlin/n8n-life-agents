@@ -394,7 +394,7 @@ main() {
   fi
   # Ein unvollendetes Update (upgrade_guard.sh-Merkzettel) — der naechste 'lifeagents update' setzt es fort.
   if [ -f /var/lib/lifeagents/upgrade.pending ]; then
-    _red "Ein Update wurde nicht abgeschlossen — 'lifeagents update' erneut starten (setzt mit der vorhandenen Sicherung fort)"
+    _red "Ein Update wurde nicht abgeschlossen — 'lifeagents update' erneut starten (setzt mit der vorhandenen Sicherung fort) oder mit 'lifeagents rollback' zurück auf den Stand davor"
   fi
 
   # --- Update im Chat: Tick-Schleife im master (compose.yml, lib/update_runner.sh update_tick) ---

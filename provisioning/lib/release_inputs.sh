@@ -451,7 +451,7 @@ _hold_update_for_missing_keys() {
   prev="$(cat "$marker" 2>/dev/null || true)"
   cli="$(rt_master_cli_hint tty)"   # update fragt im Terminal nach -> -it
   # Im Verbund ist der master schon der neue (Tausch vor provision.sh); unveraendert sind Daten und installierte Version.
-  warn "Update wartet: Pflichtangaben fehlen (${labels}). An den Daten wurde nichts geändert, die installierte Version läuft weiter. Nachtragen und Update fortsetzen: ${cli} update (fragt nach der Angabe)."
+  warn "Update wartet: Pflichtangaben fehlen (${labels}). Dieser Versuch hat an deinen Daten nichts geändert, die installierte Version läuft weiter. Nachtragen und Update fortsetzen: ${cli} update (fragt nach der Angabe)."
   result_set missing_keys "$labels"
   result_set changed false
   result_set status held

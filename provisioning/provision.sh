@@ -138,7 +138,7 @@ Usage: provision.sh [--profile dev|release] [--unattended <env-file>] [--domain 
                          mandatory input is missing (OWNER_FIRST_NAME, OWNER_LAST_NAME, OWNER_BIRTH_DATE,
                          TELEGRAM_BOT_TOKEN, ANTHROPIC_API_KEY) and lists all of them; an existing
                          instance holds the update (changes nothing, tells the owner once via
-                         Telegram; 'lifeagents reconfigure' fills them in, the next update proceeds).
+                         Telegram; 'lifeagents update' in a terminal asks for them and installs it).
                          A first install also stops if the Telegram bot is already connected elsewhere
                          (webhook or another poller), unless TELEGRAM_WEBHOOK_TAKEOVER=1 is set.
   --domain <fqdn>       external hostname (n8n WEBHOOK_URL + the emitted reverse-proxy config).
@@ -292,7 +292,7 @@ main() {
     || die_because locked "Gerade läuft schon ein Update oder eine Einrichtung (Sperre ${LIFEAGENTS_UPDATE_LOCK}) — danach erneut starten."
   result_set status running
   result_set stage preflight
-  if [ -f "$UPGRADE_MARKER" ]; then result_set changed true; else result_set changed false; fi   # Merkzettel = schon halb umgebaut
+  result_untouched
 
   # Release-Eingaben: erst den Merge-Store laden (override-first, idempotent), dann fehlende
   # interaktiv erfragen (nur Release+TTY). Vor derive_network_config — DOMAIN bestimmt die

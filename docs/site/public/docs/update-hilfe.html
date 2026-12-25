@@ -290,11 +290,13 @@
 <p>Das Update wurde <strong>nicht</strong> installiert, weil die heruntergeladene Datei keine gültige Unterschrift des Projekts trägt oder nicht zu ihrer Prüfsumme passt. Dein System läuft unverändert weiter.</p>
 <p><strong>Bitte nichts weiter tun</strong> und das Update auch nicht von Hand einspielen. Ein solcher Fall kann heißen, dass jemand eine veränderte Version untergeschoben hat. Melde es über den Knopf <strong>Problem melden</strong> (siehe <a href="#melden">unten</a>). Der Bot bietet hier absichtlich keinen Wiederholen-Knopf an.</p>
 <h2 id="held">Wartet auf eine Angabe</h2>
-<p>Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen Pflicht-Schlüssel. Nichts wurde geändert, dein System läuft weiter. So geht es weiter:</p>
+<p>Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen Pflicht-Schlüssel. Dieser Versuch hat an deinen Daten nichts geändert, dein System läuft weiter. So geht es weiter:</p>
 <ol>
 <li>Gib <code>lifeagents update</code> ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</li>
-<li>Der Befehl fragt dich nach der fehlenden Angabe. Trag sie ein, danach läuft das Update von selbst weiter. Die Nachricht im Chat sagt, welche Angabe fehlt.</li>
+<li>Der Befehl fragt dich nach der fehlenden Angabe. Trag sie ein und wähle in der Übersicht <strong>Stimmt so — Installation starten</strong>. Erst dann wird das Update eingespielt.</li>
+<li>Fragt der Befehl nichts, ist inzwischen eine noch neuere Version erschienen. Warte ein paar Minuten und gib ihn noch einmal ein.</li>
 </ol>
+<p>Welche Angabe fehlt, steht in der Nachricht im Chat.</p>
 <h2 id="partial">Teilweise eingespielt</h2>
 <p>Die neue Version läuft, aber ein Teil davon (zum Beispiel ein Paket wie Finanzen) ließ sich nicht einrichten. Dieser Teil funktioniert eventuell nicht.</p>
 <ol>
@@ -359,7 +361,8 @@
 <p>Gib diesen Befehl ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>):</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>lifeagents rollback
 </span></span></code></pre></div><p>Der Befehl zeigt dir zuerst, auf welche Version er zurückgeht und von wann die Sicherung ist, und fragt dann nach. <strong>Alles, was seit dieser Sicherung gespeichert wurde, geht verloren</strong> (meist sind das nur die wenigen Minuten des Updates). Hast du ein gescheitertes Update mehrmals versucht, stammt die Sicherung von <strong>vor dem ersten Versuch</strong>: Auch was du seitdem gespeichert hast, ist dann weg. Nennt der Befehl eine ältere Version als die, die du vor dem Update hattest, brich ab und setze das Update stattdessen mit <code>lifeagents update</code> fort. Sagst du Ja, stellt er die Datenbank aus der Sicherung her und spielt den vorherigen Stand ein. Am Ende meldet sich der Bot im Chat.</p>
-<p>Zur Sicherheit wird die aktuelle Datenbank dabei nicht gelöscht, sondern erst beiseitegelegt. Scheitert das Herstellen, kommt sie unverändert zurück.</p>
+<p>Ist das Programm der vorherigen Version nicht mehr da, hält der Befehl an und ändert nichts. Setze das Update dann mit <code>lifeagents update</code> fort.</p>
+<p>Bis der Rückweg geklappt hat, bleibt die aktuelle Datenbank beiseitegelegt. Scheitert das Herstellen, kommt sie unverändert zurück. Hat alles geklappt, wird sie gelöscht: Was nach der Sicherung dazukam, ist dann endgültig weg.</p>
 <h2 id="melden">Problem melden</h2>
 <p>Den Knopf <strong>Problem melden</strong> gibt es nur bei der Sicherheitswarnung. Er öffnet auf GitHub das private Meldeformular des Projekts, dafür brauchst du ein GitHub-Konto. Schreib hinein, von welcher auf welche Version du wolltest und was die Nachricht sagt. Willst du das Protokoll anhängen, lies es vorher selbst durch: Es kann deine Internet-Adresse, Namen oder IP-Adressen enthalten.</p>
 

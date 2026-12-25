@@ -9,7 +9,8 @@
 --     done | already_current | superseded | held | partial
 --     done_not_ready = installiert, aber der Bot antwortet nicht (kein Wiederholen-Knopf; der Anleitungs-Knopf zeigt den Weg)
 --     unchanged  = failed, changed=false (Netz, Limit, Platz, Sperre, ...): System unveraendert; master_image/pg_major
---                  immer (Abbruch vor jedem Tausch), ohne Wiederholen und ohne "spaeter" (todo.no_retry)
+--                  auch ohne diese Angabe (Abbruch vor jedem Tausch), ohne Wiederholen und ohne "spaeter" (todo.no_retry).
+--                  changed=true dagegen heisst: ein frueheres Update ist noch offen, die Daten sind halb umgebaut -> midway
 --     security   = failed mit signature/checksum: nicht installiert, nie wiederholen, melden
 --     midway     = failed, changed=true/unbekannt, Bot laeuft: Wiederholen setzt fort, sonst Rueckweg
 --     interrupted= Runner starb mittendrin (Neustart), Bot laeuft
@@ -169,8 +170,8 @@ BEGIN
         WHEN v_r.outcome = 'held'            THEN 'held'
         WHEN v_r.outcome = 'partial'         THEN 'partial'
         WHEN v_r.outcome = 'failed' AND COALESCE(v_r.reason_code, '') IN ('signature', 'checksum') THEN 'security'
-        -- beide brechen vor jedem Tausch ab (vor master_swap_begin bzw. upgrade_prepare); pg_major kann nach changed=true kommen
-        WHEN v_r.outcome = 'failed' AND v_r.reason_code IN ('master_image', 'pg_major') THEN 'unchanged'
+        -- beide brechen vor jedem Tausch ab (vor master_swap_begin bzw. upgrade_prepare); true kommt nur von einem offenen frueheren Update
+        WHEN v_r.outcome = 'failed' AND v_r.reason_code IN ('master_image', 'pg_major') AND v_r.changed IS NOT TRUE THEN 'unchanged'
         WHEN v_r.outcome = 'failed' AND v_r.changed IS FALSE THEN 'unchanged'
         WHEN NOT v_bot_up                    THEN 'bot_down'
         WHEN v_r.outcome = 'interrupted'     THEN 'interrupted'

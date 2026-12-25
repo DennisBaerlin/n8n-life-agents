@@ -15,11 +15,13 @@ sed '$d' "$ROOT/provisioning/provision.sh" > "$RWT/provisioning/provision.main.s
 
 cat > "$W/rwbin/docker" <<'STUB'
 #!/usr/bin/env bash
-# Zustand in $RW: imgs ("<ref> <id> <nummer|->"), master (laufende ref), n8n + pg (an|aus).
+# Zustand in $RW: imgs ("<ref> <id> <nummer|->"), master (laufende ref), n8n + pg (an|aus). RW_BLIND = die Frage nach der
+# Nummer scheitert, RW_N8N_IMG = Abbild des angelegten n8n-Containers.
 row() { awk -v r="$1" -v c="$2" '$1 == r {print $c; exit}' "$RW/imgs"; }
 rel() { local t; t="$(row "$1" 3)"; [ "$t" = - ] && t=''; printf 'PATH=/usr/bin\n%s' "${t:+RELEASE_TAG=$t
 }"; }
 last="${*: -1}"
+if [ -n "${RW_BLIND:-}" ]; then case "$*" in *Config.Env*) echo "Cannot connect to the Docker daemon" >&2; exit 1 ;; esac; fi
 case "$1 ${2:-}" in
   "image inspect")
     [ -n "$(row "$last" 2)" ] || { echo "Error: No such image: $last" >&2; exit 1; }
@@ -28,6 +30,7 @@ case "$1 ${2:-}" in
   "inspect -f")
     case "$3|$last" in
       *Config.Env*'|'*-master) rel "$(cat "$RW/master")"; echo ;;
+      *Config.Image*'|'*-n8n) [ -n "${RW_N8N_IMG:-}" ] || exit 1; echo "$RW_N8N_IMG" ;;
       *State.Running*'|'*-n8n) [ "$(cat "$RW/n8n")" = an ] && echo true || echo false ;;
       *State.Running*'|'*-postgres) [ "$(cat "$RW/pg")" = an ] && echo true || echo false ;;
       *) exit 1 ;;
@@ -61,7 +64,18 @@ collect_release_inputs() { if [ "$RW_FAIL" = held ]; then LIFEAGENTS_UPDATE_REQU
 preflight() { [ "$RW_FAIL" != vorpruefung ] || die vorpruefung; }
 rt_stack_pull() { [ "$RW_FAIL" != laden ]; }
 install_n8n() { svc_start n8n; [ "$RW_FAIL" != n8n ] || die n8n; }
-apply_schema() { echo "halb $RELEASE_TAG" > "$RW/db"; [ "$RW_FAIL" != spaet ] || die spaet; echo "Daten $RELEASE_TAG" > "$RW/db"; }
+# Migrationen laufen nur vorwaerts: ein aelteres Release laesst halb umgebaute Daten eines neueren, wie sie sind.
+apply_schema() {
+  local db; db="$(cat "$RW/db")"
+  case "$db" in halb*) [[ "${db#halb }" > "$RELEASE_TAG" ]] && return 0 ;; esac
+  echo "halb $RELEASE_TAG" > "$RW/db"; [ "$RW_FAIL" != spaet ] || die spaet; echo "Daten $RELEASE_TAG" > "$RW/db"
+}
+# RW_KILL = Abbruch (Stromausfall) mitten in dieser Stelle: beim Kopieren mit cp bzw. nach dem ersten Feld des Rueckweg-Ziels.
+if [ "${RW_KILL:-}" = cp ]; then cp() { : > "${!#}"; exit 1; }; fi
+if [ "${RW_KILL:-}" = ziel ]; then
+  eval "$(declare -f env_upsert | sed '1s/env_upsert/_rw_env_upsert/')"
+  env_upsert() { _rw_env_upsert "$@"; case "$2" in FROM_MASTER_IMAGE|FROM_COMPOSE) exit 1 ;; esac; }
+fi
 install_cli() { printf '%s\n' "$RELEASE_TAG" > "$RW/VERSION"; }
 pg_su_exec() { case "$*" in cat*) echo 17 ;; pg_dump*) cat "$RW/db" ;; esac; }
 pg_su_psql() {
@@ -158,6 +172,35 @@ rw_neu doppelt; printf '%s\n' 'alias/master:x id-x '"$R1" >> "$RW/imgs"; printf 
 rw_update $R2 r2 held; rw_lauf $R2 spaet
 if rw_zurueck; then fail RW.zwei-abbilder-eine-nummer-haelt-an "Rueckweg lief"; else eq RW.zwei-abbilder-eine-nummer-haelt-an "$R2|$R1|halb $R2|1" "$(rw_stand)"; fi
 
+# Das alte Release noch einmal ueber halb umgebaute Daten (das neue wurde zurueckgezogen): Das Programm passt nicht zu den Daten,
+# also bleibt der Merkzettel, und auch das uebernaechste Update behaelt die Sicherung von vor dem ersten Versuch.
+rw_neu alt; rw_alte_sicherung; rw_update $R2 r2 spaet; rw_update $R1 r1
+eq RW.altes-release-erneut-raeumt-nicht "$R1|$R1|halb $R2|2 ja" "$(rw_stand) $(rw_merkzettel)"
+case "$(cat "$RW/log")" in *"zum Teil auf $R2 umgebaut"*'docker exec -it lifeagents-master lifeagents rollback'*) pass RW.altes-release-erneut-sagt-weg ;;
+  *) fail RW.altes-release-erneut-sagt-weg "$(grep -a 'noch offen' "$RW/log" || echo 'keine Meldung')" ;; esac
+rw_update $R3 r3 spaet; rw_zurueck; eq RW.altes-release-dann-naechstes-spaet "$R1|$R1|Daten $R1|2" "$(rw_stand)"
+rw_neu altok; rw_update $R2 r2 spaet; rw_update $R1 r1; rw_update $R3 r3
+eq RW.altes-release-dann-naechstes-raeumt "$R3|$R3|Daten $R3|1 nein" "$(rw_stand) $(rw_merkzettel)"
+rw_zurueck; eq RW.altes-release-dann-naechstes-rueckweg "$R1|$R3|Daten $R1|1" "$(rw_stand)"
+rw_neu altweg; rw_update $R2 r2 spaet; rw_update $R1 r1; rw_zurueck
+eq RW.altes-release-dann-rueckweg "$R1|$R1|Daten $R1|1 nein" "$(rw_stand) $(rw_merkzettel)"
+# Merkzettel aus einer Fassung ohne TO_RELEASE: im Zweifel bleibt er.
+rw_neu altzettel; rw_update $R2 r2 spaet; sed -i '/^TO_RELEASE=/d' "$RW/state/upgrade.pending"; rw_update $R1 r1
+eq RW.altes-release-alter-merkzettel ja "$(rw_merkzettel)"
+
+# Abbruch mitten im Schreiben: Begleitdatei und Rueckweg-Ziel sind danach ganz oder gar nicht da.
+rw_neu metaab; rw_update $R2 r2 spaet; export RW_KILL=cp; rw_lauf $R2 spaet; unset RW_KILL
+eq RW.meta-nie-halb "$R1" "$(read_env_value "$RW/bk/pre-upgrade-1.dump.gpg.meta" FROM_RELEASE 2>/dev/null)"
+rw_neu zielab; export RW_KILL=ziel; rw_update $R2 r2 spaet; unset RW_KILL; rw_lauf $R2 spaet; rw_zurueck
+eq RW.ziel-nie-halb "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+
+# Laesst sich die Nummer nicht abfragen, ist das kein dev-Stand: nichts eintragen, nichts raeumen.
+rw_neu blind; rw_update $R2 r2 held; export RW_BLIND=1; rw_lauf $R2 spaet; unset RW_BLIND
+eq RW.nummer-unlesbar-kein-ziel '' "$(read_env_value "$RW/state/upgrade.pending" FROM_MASTER_IMAGE 2>/dev/null)"
+rw_lauf $R2 spaet; rw_zurueck; eq RW.nummer-unlesbar-spaeter-nachgetragen "$R1|$R1|Daten $R1|1" "$(rw_stand)"
+rw_neu blindend; rw_update $R2 r2 spaet; export RW_BLIND=1; rw_lauf $R2; unset RW_BLIND
+eq RW.nummer-unlesbar-raeumt-nicht ja "$(rw_merkzettel)"
+
 # `changed` traegt die Aussage im Chat: false = "nichts geaendert, laeuft weiter wie bisher", ohne Rat zum Rueckweg.
 for f in held vorpruefung laden sicherung; do
   rw_neu "ch_$f"; rw_update $R2 r2 "$f"
@@ -165,6 +208,8 @@ for f in held vorpruefung laden sicherung; do
 done
 rw_neu ch_aus; export RW_N8N_DEAD=1; rw_update $R2 r2 sicherung; unset RW_N8N_DEAD
 eq RW.sicherung-scheitert-n8n-aus 'true aus' "$(rw_erg changed) $(cat "$RW/n8n")"
+rw_sagt() { if grep -qF -- "$2" "$RW/log"; then pass "$1"; else fail "$1" "fehlt '$2' in: $(tail -n3 "$RW/log")"; fi; }
+rw_sagt RW.sicherung-scheitert-n8n-aus-satz 'dein Assistent antwortet gerade nicht'
 rw_neu ch_spaet; rw_update $R2 r2 spaet; eq RW.spaet-changed-true true "$(rw_erg changed)"
 rw_lauf $R2 vorpruefung; eq RW.mit-merkzettel-changed-true true "$(rw_erg changed)"
 
@@ -174,11 +219,37 @@ rw_neu pg_err; export RW_PG=fehler; rw_update $R2 r2; rw_db RW.abfrage-scheitert
 rw_neu pg_leer; export RW_PG=leer; rw_update $R2 r2; unset RW_PG
 eq RW.keine-datenbank "ok $R2|$R2|Daten $R2|0" "$(rw_erg status) $(rw_stand)"
 
+# hand-injected: n8n-Pin wie aus compose.yml; das angelegte n8n hat ein anderes Abbild, also gibt es etwas zu tauschen
+rw_n8n_pin() { export LA_N8N_IMAGE=n8n:neu RW_N8N_IMG=n8n:alt; "$@"; unset LA_N8N_IMAGE RW_N8N_IMG; }
+# Neuinstallation (keine VERSION): eine unerreichbare Datenbank ist hier normal und haelt nichts auf.
+rw_neu frisch_aus; rm "$RW/VERSION"; echo aus > "$RW/pg"; rw_n8n_pin rw_lauf $R1
+eq RW.neuinstallation-postgres-aus "ok $R1|$R1|Daten $R1|0 nein" "$(rw_erg status) $(rw_stand) $(rw_merkzettel)"
+rw_neu frisch_err; rm "$RW/VERSION"; export RW_PG=fehler; rw_n8n_pin rw_lauf $R1; unset RW_PG
+eq RW.neuinstallation-abfrage-scheitert "ok $R1|$R1|Daten $R1|0 nein" "$(rw_erg status) $(rw_stand) $(rw_merkzettel)"
+
 # `reconfigure` spielt nach einem gescheiterten Update den alten Baum im neuen master ein: der Merkzettel bleibt.
 rw_neu reconf; rw_update $R2 r2 spaet; rw_lauf $R1
 eq RW.reconfigure-raeumt-nicht "ok ja 1" "$(rw_erg status) $(rw_merkzettel) $(find "$RW/bk" -name '*.dump.gpg' | wc -l | tr -d ' ')"
+rw_sagt RW.reconfigure-befehl 'die Sicherung von vorher bleibt. Fortsetzen: docker exec -it lifeagents-master lifeagents update'
+rw_neu reconf0; export RW_KEY=''; rw_update $R2 r2 spaet; rw_lauf $R1; unset RW_KEY
+rw_sagt RW.reconfigure-ohne-sicherung 'Eine Sicherung von vorher gibt es nicht.'
 rw_neu dev; sed -i "s/ $R2\$/ -/" "$RW/imgs"; rw_update dev-0123abc r2 spaet; rw_lauf dev-0123abc
 eq RW.dev-raeumt "ok nein" "$(rw_erg status) $(rw_merkzettel)"
+# dev-Stand ohne master-Wechsel (nur ein neuer n8n-Pin): das laufende Programm ist das Ziel, der Erfolg raeumt.
+rw_neu devbleibt; sed -i "s/ $R1\$/ -/" "$RW/imgs"; echo dev-0123abc > "$RW/VERSION"; rw_n8n_pin rw_lauf dev-0123abc spaet
+eq RW.dev-ohne-wechsel-ziel "$(rw_ref r1) ja" "$(read_env_value "$RW/state/upgrade.pending" FROM_MASTER_IMAGE 2>/dev/null) $(rw_merkzettel)"
+rw_n8n_pin rw_lauf dev-0123abc; eq RW.dev-ohne-wechsel-raeumt "ok nein" "$(rw_erg status) $(rw_merkzettel)"
+
+# Schon beim Laden gescheitert: "nichts geaendert" gilt nur ohne offenes Update. Mit einem nennt die Meldung dessen Sicherung.
+rw_laden() (   # rw_laden <merkzettel> -> "<changed>|<backup>"
+  UPGRADE_MARKER="$1"; export LIFEAGENTS_RESULT_FILE="$W/rwl.ergebnis"; rm -f "$LIFEAGENTS_RESULT_FILE"
+  require_root() { :; }; update_lock_acquire() { :; }; _ensure_release_deps() { exit 1; }
+  ( fetch_and_run_release latest ) >/dev/null 2>&1
+  printf '%s|%s' "$(read_env_value "$LIFEAGENTS_RESULT_FILE" changed)" "$(read_env_value "$LIFEAGENTS_RESULT_FILE" backup)"
+)
+echo x > "$W/rwl.gpg"; printf 'BACKUP=%s\n' "$W/rwl.gpg" > "$W/rwl.offen"
+eq RW.laden-ohne-offenes-update 'false|' "$(rw_laden "$W/rwl.fehlt")"
+eq RW.laden-mit-offenem-update "true|$W/rwl.gpg" "$(rw_laden "$W/rwl.offen")"
 
 # Der Wechsel merkt sich seinen Ausgang als eigenes Abbild (einmal), damit eine spaetere Wiederholung ihn findet.
 rw_merken() (

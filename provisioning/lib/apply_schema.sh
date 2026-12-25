@@ -57,20 +57,21 @@ schema_baseline_missing() {
 # schema_baseline_guard — vor der ersten Aenderung (provision.sh direkt nach load_install_env, vor jeder Frage und jedem
 #   Schreiben nach core.env): eine Installation unter der Baseline bricht ab, statt mit fehlenden Umbauten weiterzulaufen.
 #   Grund master_image + changed=false wie classic_install_guard: auch eine alte DB meldet das als „kein Neuversuch“. Nach
-#   einem master-Wechsel laeuft schon das neue Abbild; die Daten sind trotzdem unveraendert, und VERSION nennt weiter den
-#   alten Stand, darum nimmt `lifeagents update --version <Pflicht-Zwischenstand>` danach den Zwischenschritt an.
+#   einem master-Wechsel laeuft schon das neue Abbild; dieser Lauf hat trotzdem nichts geaendert (ein offenes frueheres Update
+#   schon: result_untouched; antwortet dann die Datenbank nicht, hilft ein neuer Versuch, also Grund db), und VERSION nennt den alten Stand, darum nimmt `lifeagents update --version <Pflicht-Zwischenstand>` danach den Zwischenschritt an.
 #   Test: tests/mock_runtime/cases.sh (BL.*).
 schema_baseline_guard() {
-  local miss
+  local miss why=master_image
   miss="$(schema_baseline_missing)"
   [ -n "$miss" ] || return 0
-  result_set changed false
+  result_untouched
   if [ "$miss" = '?' ]; then
     log "Datenbank-Grundstand nicht lesbar (Baseline ${LA_SCHEMA_BASELINE})."
-    die_because master_image "Das Update wurde angehalten, deine Daten sind unverändert. Der Datenspeicher hat auf die Prüfung nicht geantwortet. Prüfe mit „lifeagents doctor“, was los ist, und starte das Update danach erneut."
+    [ ! -f "${UPGRADE_MARKER:-/var/lib/lifeagents/upgrade.pending}" ] || why=db
+    die_because "$why" "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Der Datenspeicher hat auf die Prüfung nicht geantwortet. Prüfe mit „lifeagents doctor“, was los ist, und starte das Update danach erneut."
   fi
   log "Datenbank-Grundstand fehlt fuer: ${miss} (Baseline ${LA_SCHEMA_BASELINE})."
-  die_because master_image "Das Update wurde angehalten, deine Daten sind unverändert, dein Assistent läuft weiter. Deine Installation ist zu alt für diesen Schritt. Führe erst „lifeagents update --version ${LA_SCHEMA_BASELINE_RELEASE}“ aus, danach starte das Update erneut."
+  die_because master_image "Das Update wurde angehalten, dieser Versuch hat an deinen Daten nichts geändert. Deine Installation ist zu alt für diesen Schritt. Führe erst „lifeagents update --version ${LA_SCHEMA_BASELINE_RELEASE}“ aus, danach starte das Update erneut."
 }
 
 # _schema_psql … — psql als postgres-Superuser gegen die n8n-DB. Peer-Auth am Socket,

@@ -2367,6 +2367,11 @@ eq BL.ohne-postgres-frisch '0|||||' "$(bl_guard 0 'core' 0)"
 eq BL.postgres-aus-bestand-startet-und-prueft '1|failed|master_image|false|satz|ja' "$(bl_guard 0 'core finance' 1)"
 eq BL.abfrage-fehler-bricht-ab '1|failed|master_image|false|unlesbar|' "$(bl_guard 1 FAIL)"
 eq BL.ledger-unbekannt-bricht-ab '1|failed|master_image|false|unlesbar|' "$(bl_guard 1 '?')"
+# Offenes Update (Merkzettel): die Daten sind schon halb umgebaut, "nichts geaendert" waere falsch; antwortet nur die Datenbank
+# nicht, hilft ein neuer Versuch, darum dann der Grund db.
+: > "$W/bl.offen"
+eq BL.offenes-update-abfrage-fehler '1|failed|db|true|unlesbar|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 FAIL)"
+eq BL.offenes-update-zu-alt '1|failed|master_image|true|satz|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 'core finance')"
 
 # TP: Adressen des eigenen Reverse Proxys (lib/trusted_proxies.sh, Weg proxy aus der Antwort-Datei): gueltig wird
 # normalisiert (/32 weg, Netz auf Netzadresse, Enthaltenes und Doppeltes faellt weg, leer = 127.0.0.1), ungueltig = rc 1.
@@ -2560,13 +2565,15 @@ hl_case() (   # hl_case <lang> -> der Telegram-Text
 hl_has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "fehlt '$3' in: $2" ;; esac; }
 hl_not() { case "$2" in *"$3"*) fail "$1" "unerwartet '$3' in: $2" ;; *) pass "$1" ;; esac; }
 HLD="$(hl_case de)"; HLE="$(hl_case en)"
-hl_has HL.verbund-daten "$HLD" 'An deinen Daten wurde nichts geändert'
+hl_has HL.verbund-daten "$HLD" 'Dieser Versuch hat an deinen Daten nichts geändert.'
 hl_has HL.verbund-angabe "$HLD" 'Anthropic-Schlüssel'
 hl_has HL.verbund-befehl-im-protokoll "$(cat "$W/hl.log")" 'docker exec -it la-x-master lifeagents update'
 hl_not HL.verbund-kein-befehl-im-chat "$HLD" 'lifeagents'
 hl_not HL.verbund-kein-server "$HLD" 'Server'
 hl_not HL.verbund-kein-sudo "$HLD" 'sudo'
 hl_has HL.verbund-hilfe-link "$HLD" 'update-hilfe.html#held'
+hl_has HL.verbund-ort "$HLD" 'nicht hier im Chat'
+hl_has HL.verbund-daten-im-protokoll "$(cat "$W/hl.log")" 'Dieser Versuch hat an deinen Daten nichts geändert'
 hl_has HL.verbund-englisch "$HLE" 'How to add the setting'
 hl_not HL.verbund-englisch-kein-deutsch "$HLE" 'wartet'
 

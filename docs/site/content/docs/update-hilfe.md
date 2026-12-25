@@ -41,10 +41,13 @@ Das Update wurde **nicht** installiert, weil die heruntergeladene Datei keine g�
 
 ## Wartet auf eine Angabe {#held}
 
-Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen Pflicht-Schlüssel. Nichts wurde geändert, dein System läuft weiter. So geht es weiter:
+Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen Pflicht-Schlüssel. Dieser Versuch hat an deinen Daten nichts geändert, dein System läuft weiter. So geht es weiter:
 
 1. Gib `lifeagents update` ein (siehe [So gibst du einen Befehl ein](#befehle)).
-2. Der Befehl fragt dich nach der fehlenden Angabe. Trag sie ein, danach läuft das Update von selbst weiter. Die Nachricht im Chat sagt, welche Angabe fehlt.
+2. Der Befehl fragt dich nach der fehlenden Angabe. Trag sie ein und wähle in der Übersicht **Stimmt so — Installation starten**. Erst dann wird das Update eingespielt.
+3. Fragt der Befehl nichts, ist inzwischen eine noch neuere Version erschienen. Warte ein paar Minuten und gib ihn noch einmal ein.
+
+Welche Angabe fehlt, steht in der Nachricht im Chat.
 
 ## Teilweise eingespielt {#partial}
 
@@ -109,7 +112,9 @@ lifeagents rollback
 
 Der Befehl zeigt dir zuerst, auf welche Version er zurückgeht und von wann die Sicherung ist, und fragt dann nach. **Alles, was seit dieser Sicherung gespeichert wurde, geht verloren** (meist sind das nur die wenigen Minuten des Updates). Hast du ein gescheitertes Update mehrmals versucht, stammt die Sicherung von **vor dem ersten Versuch**: Auch was du seitdem gespeichert hast, ist dann weg. Nennt der Befehl eine ältere Version als die, die du vor dem Update hattest, brich ab und setze das Update stattdessen mit `lifeagents update` fort. Sagst du Ja, stellt er die Datenbank aus der Sicherung her und spielt den vorherigen Stand ein. Am Ende meldet sich der Bot im Chat.
 
-Zur Sicherheit wird die aktuelle Datenbank dabei nicht gelöscht, sondern erst beiseitegelegt. Scheitert das Herstellen, kommt sie unverändert zurück.
+Ist das Programm der vorherigen Version nicht mehr da, hält der Befehl an und ändert nichts. Setze das Update dann mit `lifeagents update` fort.
+
+Bis der Rückweg geklappt hat, bleibt die aktuelle Datenbank beiseitegelegt. Scheitert das Herstellen, kommt sie unverändert zurück. Hat alles geklappt, wird sie gelöscht: Was nach der Sicherung dazukam, ist dann endgültig weg.
 
 ## Problem melden {#melden}
 

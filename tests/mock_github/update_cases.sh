@@ -206,7 +206,7 @@ o="$(outcome "$id")"
 if [ "$o" = 'failed|workflows||true' ] || [ "$o" = 'failed|workflows|unknown|true' ]; then
   # Jede verletzte Bedingung einzeln nennen: show kuerzt die Meldung vor den Schritten ab.
   bad=''
-  for t in 'upd:retry:v9.9.10' 'Version vor dem Update zurückkehren' 'update-hilfe.html#midway' 'Workflow-Import fehlgeschlagen'; do
+  for t in 'upd:retry:v9.9.10' 'Version vor dem Update zurückzukehren' 'update-hilfe.html#midway' 'Workflow-Import fehlgeschlagen'; do
     tg_has "$t" || bad="$bad fehlt[$t]"
   done
   for t in 'lifeagents rollback' 'security/advisories'; do

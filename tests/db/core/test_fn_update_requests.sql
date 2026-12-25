@@ -326,20 +326,20 @@ BEGIN
   IF (SELECT finished_at FROM core.update_requests WHERE id = v_id) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [13g Mitglied schliesst nicht]'; END IF;
 
   -- ---------- 14) Befehl je Weg: der Runner gibt cli/cli_tty mit (rt_master_cli_hint), die Hilfe nennt genau diesen Befehl ----------
-  -- `docker exec -i|-it <projekt>-master lifeagents`; -it nur fuer Befehle mit Rueckfrage (rollback, reconfigure).
+  -- `docker exec -i|-it <projekt>-master lifeagents`; -it nur fuer Befehle mit Rueckfrage (rollback, update nach einem Halt).
   -- Unbekanntes/fehlendes cli (alter Runner) -> Standard-Projekt lifeagents.
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES
     ('core.update.where.docker', 'de', 'WD', 'core'),
     ('core.update.todo.later', 'de', 'TL {where}|{cli} update', 'core'),
     ('core.update.todo.terminal_update', 'de', 'TU {where}|{cli} update', 'core'),
     ('core.update.todo.rollback', 'de', 'RB {where}|{cli_tty} rollback', 'core'),
-    ('core.update.todo.held', 'de', 'TH {where}|{cli_tty} reconfigure', 'core'),
+    ('core.update.todo.held', 'de', 'TH {where}|{cli_tty} update', 'core'),
     ('core.update.todo.doctor', 'de', 'TD {where}|{cli} doctor', 'core'),
     ('core.update.done_not_ready', 'de', 'DNR {where}|{cli} doctor', 'core'),
     ('core.update.cmd.later', 'de', 'CL {where}|{cli} update', 'core'),
     ('core.update.cmd.terminal_update', 'de', 'CU {where}|{cli} update', 'core'),
     ('core.update.cmd.rollback', 'de', 'CR {where}|{cli_tty} rollback', 'core'),
-    ('core.update.cmd.held', 'de', 'CH {where}|{cli_tty} reconfigure', 'core'),
+    ('core.update.cmd.held', 'de', 'CH {where}|{cli_tty} update', 'core'),
     ('core.update.cmd.doctor', 'de', 'CD {where}|{cli} doctor', 'core'),
     ('core.update.todo.disk_docker', 'de', 'DISKDOCKER', 'core')
   ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
@@ -378,12 +378,12 @@ BEGIN
     VALUES ('v0.16.0', now(), 'v0.15.0', now(), 'failed', 'preflight', 'disk', false) RETURNING id INTO v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
     IF position('DISKDOCKER' IN v_t) = 0 OR position('TL WD|' || c_dk || ' update' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14e Platz]: %', v_t; END IF;
-    -- 14f wartet (reconfigure mit -it), teilweise + fertig ohne Bot (doctor mit -i)
+    -- 14f wartet (update mit -it), teilweise + fertig ohne Bot (doctor mit -i)
     DELETE FROM core.update_requests;
     INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, changed)
     VALUES ('v0.16.0', now(), 'v0.15.0', now(), 'held', false) RETURNING id INTO v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'missing', 'X', 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
-    IF position('TH WD|' || c_dkt || ' reconfigure' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14f held Docker]: %', v_t; END IF;
+    IF position('TH WD|' || c_dkt || ' update' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14f held Docker]: %', v_t; END IF;
     UPDATE core.update_requests SET outcome = 'partial', changed = true WHERE id = v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'failed', 'Y', 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
     IF position('TD WD|' || c_dk || ' doctor' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14f partial Docker]: %', v_t; END IF;
@@ -397,7 +397,7 @@ BEGIN
     IF position('CH ' IN v_t) > 0 OR position('TH ' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14g Chat ohne Befehl]: %', v_t; END IF;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'missing', 'X', 'cli', c_dk, 'cli_tty', c_dkt,
              'terminal', true))->>'text';
-    IF position('CH WD|' || c_dkt || ' reconfigure' IN v_t) = 0 OR position('TH ' IN v_t) > 0
+    IF position('CH WD|' || c_dkt || ' update' IN v_t) = 0 OR position('TH ' IN v_t) > 0
        THEN RAISE EXCEPTION 'FAIL [14g Terminal mit Befehl]: %', v_t; END IF;
     UPDATE core.update_requests SET outcome = 'partial', changed = true WHERE id = v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'failed', 'Y', 'cli', c_dk, 'cli_tty', c_dkt,
@@ -426,12 +426,15 @@ BEGIN
     IF position('callback_data' IN r->>'keyboard') > 0 OR position('https://example.org/hilfe#unchanged' IN r->>'keyboard') = 0
     THEN RAISE EXCEPTION 'FAIL [15d % Knoepfe]: %', v_txt, r->'keyboard'; END IF;
   END LOOP;
-  -- pg_major aus upgrade_detect kann mit changed=true kommen (Merkzettel eines frueheren Laufs), aber vor jedem Tausch -> trotzdem
-  -- "nichts geaendert" mit Grund, nie "mittendrin" (dessen Kopf nennt keinen Grund) und kein Rueckweg.
-  UPDATE core.update_requests SET changed = true, stage = 'base' WHERE id = v_id;
-  r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'cli', 'docker exec -i la-x-master lifeagents'));
-  IF r->>'class' IS DISTINCT FROM 'unchanged' OR position('core.update.reason.pg_major' IN r->>'text') = 0
-     OR position('RB ' IN r->>'text') > 0 THEN RAISE EXCEPTION 'FAIL [15e pg_major nach changed=true]: %', r; END IF;
+  -- changed=true heisst: ein frueheres Update ist noch offen, die Daten sind halb umgebaut. Dann nie "nichts geaendert" und
+  -- nie "dein Assistent laeuft mit der bisherigen Version weiter", sondern "mittendrin" mit Rueckweg.
+  FOR v_txt IN SELECT unnest(ARRAY['master_image', 'pg_major']) LOOP
+    UPDATE core.update_requests SET changed = true, reason_code = v_txt WHERE id = v_id;
+    r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'cli', 'docker exec -i la-x-master lifeagents'));
+    IF r->>'class' IS DISTINCT FROM 'midway' OR position('core.update.todo.no_retry' IN r->>'text') > 0
+       OR position('RB ' IN r->>'text') = 0 OR position('callback_data' IN r->>'keyboard') > 0
+    THEN RAISE EXCEPTION 'FAIL [15e % bei offenem Update]: %', v_txt, r; END IF;
+  END LOOP;
 
   -- ---------- 16) "Laeuft weiter auf ...": Versionsangabe nur mit Release-Tag, nie "?" oder "dev" ----------
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES

@@ -713,7 +713,7 @@ rt_swap_helper_stop() { docker stop "${LA_PROJECT}-swap" >/dev/null 2>&1; }
 #   eines Rueckwegs) auf stdout; Quelle von lifeagents_version_heal und release_tag_resolve. Zuerst RELEASE_TAG aus der
 #   Umgebung des Abbilds (ENV ab v0.48.0; die Prozess-Umgebung taugt nicht, Aufrufer ueberschreiben RELEASE_TAG mit 'dev'),
 #   sonst das Etikett org.opencontainers.image.version (Release-Bau, .github/workflows/version.yml). Nur vX.Y.Z oder ein Vorab-Tag
-#   vX.Y.Z-<suffix> (common.sh is_prerelease_tag), sonst rc 1.
+#   vX.Y.Z-<suffix> (common.sh is_prerelease_tag), sonst rc 1; rc 2 = Docker hat nicht geantwortet oder kennt es nicht.
 _RT_REL_FMT='{{range .Config.Env}}{{println .}}{{end}}{{index .Config.Labels "org.opencontainers.image.version"}}'
 _rt_release_tag_pick() {   # stdin = Ausgabe von _RT_REL_FMT
   local out env lab
@@ -725,12 +725,12 @@ _rt_release_tag_pick() {   # stdin = Ausgabe von _RT_REL_FMT
 }
 rt_master_release_tag() {
   local out
-  out="$(docker inspect -f "$_RT_REL_FMT" "$(rt_master_container)" 2>/dev/null)" || return 1
+  out="$(docker inspect -f "$_RT_REL_FMT" "$(rt_master_container)" 2>/dev/null)" || return 2
   _rt_release_tag_pick <<<"$out"
 }
 rt_image_release_tag() {
   local out
-  out="$(docker image inspect -f "$_RT_REL_FMT" "$1" 2>/dev/null)" || return 1
+  out="$(docker image inspect -f "$_RT_REL_FMT" "$1" 2>/dev/null)" || return 2
   _rt_release_tag_pick <<<"$out"
 }
 # rt_master_image_by_tag <release> -> das lokale master-Abbild mit dieser Release-Nummer (Name mit Digest zuerst); rc 1 = keins

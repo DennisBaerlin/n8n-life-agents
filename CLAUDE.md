@@ -4,7 +4,7 @@ Multi-Agent-System auf self-hosted n8n: Telegram-Bot → `agent.orchestrator` �
 
 ## Der Weg: ein Wunsch, eine Session, fünf Schritte
 
-1. **Klären** (`/clarify`): Vorhandenes suchen, abwägen, Verhalten in zwei, drei Sätzen beschreiben, „Fertig ist es, wenn …“; Sichtbares mit Vorschau. → Ja des Owners
+1. **Klären** (`/clarify`): Vorhandenes suchen, abwägen, Verhalten in zwei, drei Sätzen, „Fertig ist es, wenn …“; Sichtbares mit Vorschau. → Ja des Owners
 2. **Bauen** (`/build`): kurzer Plan, Test zuerst, Bau; ein Tester probiert die erste Fassung. Bei Riskantem (Rechnen, Datenbank, Anmeldung, Sperren, Neues ohne Vorbild) liest ein frischer Prüfer den Plan vorher.
 3. **Prüfen** (`/check`): Ein frischer Prüfer liest die Änderung, einmal am Ende. Danach nur die korrigierte Stelle.
 4. **Einspielen** (`/merge`): Datenschutz-Prüfung, hochladen, Tests bei GitHub. → Ja des Owners bei GitHub

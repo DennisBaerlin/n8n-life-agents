@@ -93,11 +93,27 @@ BEGIN
     IF (v->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP Sparplan %: %', k, v; END IF;
     RETURN (v->>'recurring_payment_id')::int;
 END $$;
--- Hinweise "gilt als dein Eintrag" der Karte: Tag der Zeile/Tag des Eintrags
-CREATE FUNCTION pg_temp.hinweis(v jsonb, p_zeile date, p_eintrag date) RETURNS text LANGUAGE sql AS $$
-    SELECT COALESCE(string_agg(CASE WHEN c->'params'->'date' = core.fn_ui_date(p_zeile) AND c->'params'->'booked' = core.fn_ui_date(p_eintrag)
-                                         AND c->'params'->>'name' = 'Ulmen ETF' THEN 'ja' ELSE c::text END, ', '), 'nein')
-    FROM jsonb_array_elements(v->'card_lines') c WHERE c->>'value' = 'finance.note.statement_trade_before_file' $$;
+-- Hinweise "gilt als dein Eintrag" der Karte: "Tag des Eintrags: Tage der Zeilen", je Hinweis eines, sonst nein
+CREATE FUNCTION pg_temp.hinweis(v jsonb) RETURNS text LANGUAGE sql AS $$
+    SELECT COALESCE(string_agg(CASE WHEN c->'params'->>'name' = 'Ulmen ETF' THEN '' ELSE c->'params'->>'name' || ' ' END
+               || (c->'params'->'booked'->>'value') || ': '
+               || CASE c->>'value' WHEN 'finance.note.statement_trade_before_file' THEN c->'params'->'date'->>'value'
+                       ELSE (SELECT string_agg(d->>'value', ' ' ORDER BY o) FROM jsonb_array_elements(c->'params'->'dates'->'value') WITH ORDINALITY x(d, o)) END, ' | '), 'nein')
+    FROM jsonb_array_elements(v->'card_lines') c
+    WHERE c->>'value' IN ('finance.note.statement_trade_before_file', 'finance.note.statement_trades_before_file') $$;
+CREATE FUNCTION pg_temp.hinweis_soll(p_was text, v jsonb, p_soll text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    IF pg_temp.hinweis(v) IS DISTINCT FROM p_soll THEN RAISE EXCEPTION 'FAIL [%]: soll %, ist %', p_was, p_soll, pg_temp.hinweis(v); END IF;
+END $$;
+-- Deckt jede dieser Buchungen eine eigene dieser Zeilen (Tage, hoechstens 5 auseinander)? Durchprobieren
+CREATE FUNCTION pg_temp.passt(p_buch int[], p_zeil int[]) RETURNS boolean LANGUAGE plpgsql AS $$
+BEGIN
+    IF cardinality(p_buch) = 0 THEN RETURN true; END IF;
+    FOR i IN 1..cardinality(p_zeil) LOOP
+        IF abs(p_buch[1] - p_zeil[i]) <= 5 AND pg_temp.passt(p_buch[2:], p_zeil[:i-1] || p_zeil[i+1:]) THEN RETURN true; END IF;
+    END LOOP;
+    RETURN false;
+END $$;
 
 -- ---------- 1. Zwei gleich grosse Kaeufe wenige Tage auseinander ----------
 DO $$
@@ -434,11 +450,11 @@ BEGIN
     PERFORM pg_temp.zeile('d1', '2026-10-29', 'BUY', '1', '-100');
     PERFORM pg_temp.zeile('d1', '2026-11-02', 'BUY', '1', '-100');
     v := pg_temp.monat('d1', '2026-12-01', 800, '2026-11-01', false);
-    IF jsonb_array_length(v->'trades') <> 0 OR pg_temp.hinweis(v, '2026-11-02', '2026-10-29') <> 'ja' THEN
-        RAISE EXCEPTION 'FAIL [4a Hinweis]: % %', v->'trades', pg_temp.hinweis(v, '2026-11-02', '2026-10-29'); END IF;
+    IF jsonb_array_length(v->'trades') <> 0 OR pg_temp.hinweis(v) <> '2026-10-29: 2026-11-02' THEN
+        RAISE EXCEPTION 'FAIL [4a Hinweis]: % %', v->'trades', pg_temp.hinweis(v); END IF;
     -- der Weg aus dem Hinweis: nicht bestaetigen, sondern eine Datei schicken, die frueher beginnt
     v := pg_temp.monat('d1', '2026-12-01', 800);
-    IF pg_temp.hinweis(v, '2026-11-02', '2026-10-29') <> 'nein' THEN RAISE EXCEPTION 'FAIL [4a fruehere Datei ohne Hinweis]: %', v->'card_lines'; END IF;
+    IF pg_temp.hinweis(v) <> 'nein' THEN RAISE EXCEPTION 'FAIL [4a fruehere Datei ohne Hinweis]: %', v->'card_lines'; END IF;
     PERFORM pg_temp.soll('d1', '4a fruehere Datei bucht den zweiten Kauf', v, 2, 1, 0);
 
     -- die erste Datei endete am 27.11., geschickt am 01.12.: sie hat den Handeintrag vom 29.11. nie gesehen
@@ -448,7 +464,7 @@ BEGIN
     PERFORM pg_temp.soll('d2', '4b erste Datei', pg_temp.monat('d2', '2026-12-01', 600), 4, 1, 0);
     PERFORM pg_temp.zeile('d2', '2026-12-02', 'BUY', '1', '-100');
     v := pg_temp.monat('d2', '2026-12-10', 600, '2026-12-01');
-    IF pg_temp.hinweis(v, '2026-12-02', '2026-11-29') <> 'ja' THEN RAISE EXCEPTION 'FAIL [4b Hinweis]: %', pg_temp.hinweis(v, '2026-12-02', '2026-11-29'); END IF;
+    IF pg_temp.hinweis(v) <> '2026-11-29: 2026-12-02' THEN RAISE EXCEPTION 'FAIL [4b Hinweis]: %', pg_temp.hinweis(v); END IF;
     PERFORM pg_temp.soll('d2', '4b zweite Datei bucht ihn nicht noch einmal', v, 4, 0, 1);
 
     -- derselbe Kauf, die Bank bucht am Monatsanfang: genau einmal, mit Hinweis; nach dem Abhaken ist er erledigt
@@ -458,7 +474,7 @@ BEGIN
     PERFORM pg_temp.bestaetigt('d3', '2026-10-31', 900);
     PERFORM pg_temp.zeile('d3', '2026-11-02', 'BUY', '1', '-100');
     v := pg_temp.monat('d3', '2026-12-01', 900, '2026-11-01');
-    IF pg_temp.hinweis(v, '2026-11-02', '2026-10-31') <> 'ja' THEN RAISE EXCEPTION 'FAIL [4c Hinweis]: %', pg_temp.hinweis(v, '2026-11-02', '2026-10-31'); END IF;
+    IF pg_temp.hinweis(v) <> '2026-10-31: 2026-11-02' THEN RAISE EXCEPTION 'FAIL [4c Hinweis]: %', pg_temp.hinweis(v); END IF;
     PERFORM pg_temp.soll('d3', '4c Bank bucht im neuen Monat', v, 1, 0, 1);
 
     -- Eintrag innerhalb der Datei: wie bisher nur abgehakt
@@ -466,10 +482,10 @@ BEGIN
     PERFORM pg_temp.hand('d4', '2026-11-04', '1', 100);
     PERFORM pg_temp.zeile('d4', '2026-11-05', 'BUY', '1', '-100');
     v := pg_temp.monat('d4', '2026-12-01', 900, p_buchen => false);
-    IF jsonb_array_length(v->'already_booked') <> 1 OR pg_temp.hinweis(v, '2026-11-05', '2026-11-04') <> 'nein' THEN
+    IF jsonb_array_length(v->'already_booked') <> 1 OR pg_temp.hinweis(v) <> 'nein' THEN
         RAISE EXCEPTION 'FAIL [4d nach dem Schnitt kein Hinweis]: %', v->'card_lines'; END IF;
 
-    -- der Kauf vom 05.11. ist der, den der Bot nicht bucht: ohne ihn haette der Eintrag vom 02.11. seine Bankzeile am selben Tag
+    -- ist der Eintrag vom 29.10. ein anderer Kauf, kann jede der beiden Zeilen der neue sein: die Karte nennt beide
     PERFORM pg_temp.start('d5', '2026-10-01', 1000);
     PERFORM pg_temp.hand('d5', '2026-10-29', '1', 100);
     PERFORM pg_temp.uhr('2026-11-01');
@@ -478,7 +494,7 @@ BEGIN
     PERFORM pg_temp.zeile('d5', '2026-11-02', 'BUY', '1', '-100');
     PERFORM pg_temp.zeile('d5', '2026-11-05', 'BUY', '1', '-100');
     v := pg_temp.monat('d5', '2026-12-01', 800, '2026-11-02');
-    IF pg_temp.hinweis(v, '2026-11-05', '2026-10-29') <> 'ja' THEN RAISE EXCEPTION 'FAIL [4e Hinweis nach dem Umhaengen]: %', pg_temp.hinweis(v, '2026-11-05', '2026-10-29'); END IF;
+    IF pg_temp.hinweis(v) <> '2026-10-29: 2026-11-02 2026-11-05' THEN RAISE EXCEPTION 'FAIL [4e Hinweis nach dem Umhaengen]: %', pg_temp.hinweis(v); END IF;
     PERFORM pg_temp.soll('d5', '4e umgehaengt, nichts neu', v, 2, 0, 2);
 
     -- dasselbe, die umgehaengte Zeile vom 29.10. liegt schon im bestaetigten Zeitraum
@@ -490,8 +506,139 @@ BEGIN
     PERFORM pg_temp.zeile('d6', '2026-10-29', 'BUY', '1', '-100');
     PERFORM pg_temp.zeile('d6', '2026-11-02', 'BUY', '1', '-100');
     v := pg_temp.monat('d6', '2026-12-01', 800, '2026-10-29');
-    IF pg_temp.hinweis(v, '2026-11-02', '2026-10-27') <> 'ja' THEN RAISE EXCEPTION 'FAIL [4f Hinweis, alte Zeile umgehaengt]: %', pg_temp.hinweis(v, '2026-11-02', '2026-10-27'); END IF;
+    IF pg_temp.hinweis(v) <> '2026-10-27: 2026-10-29 2026-11-02' THEN RAISE EXCEPTION 'FAIL [4f Hinweis, alte Zeile umgehaengt]: %', pg_temp.hinweis(v); END IF;
     PERFORM pg_temp.soll('d6', '4f alte Zeile umgehaengt, nichts neu', v, 2, 0, 1);
     RAISE NOTICE 'PASS [4a-4f Hinweis auf der Karte]';
+END $$;
+
+-- ---------- 5. Die Karte nennt jeden Kauf der Datei, der neu sein kann ----------
+DO $$
+DECLARE v jsonb; k text;
+BEGIN
+    -- die Zeile von heute bucht dieser Check noch nicht, sie haengt aber schon um
+    PERFORM pg_temp.start('e2', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('e2', '2026-10-29', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('e2', '2026-10-31', 900);
+    PERFORM pg_temp.hand('e2', '2026-11-02', '1', 100);
+    PERFORM pg_temp.zeile('e2', '2026-11-02', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('e2', '2026-11-06', 'BUY', '1', '-100');
+    v := pg_temp.monat('e2', '2026-11-06', 800, '2026-11-01');
+    PERFORM pg_temp.hinweis_soll('5b Tausch durch die Zeile von heute', v, '2026-10-29: 2026-11-02 2026-11-06');
+    v := pg_temp.monat('e2', '2026-12-01', 800, '2026-11-01');
+    IF jsonb_array_length(v->'trades') <> 0 THEN RAISE EXCEPTION 'FAIL [5b Folgemonat bucht]: %', v->'trades'; END IF;
+    PERFORM pg_temp.hinweis_soll('5b Folgemonat nennt den 06.11. wieder', v, '2026-10-29: 2026-11-02 2026-11-06');
+
+    PERFORM pg_temp.start('e3', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('e3', '2026-10-31', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('e3', '2026-10-31', 900);
+    PERFORM pg_temp.hand('e3', '2026-11-07', '1', 100);
+    PERFORM pg_temp.zeile('e3', '2026-11-01', 'BUY', '1', '-101');
+    PERFORM pg_temp.zeile('e3', '2026-11-03', 'BUY', '1', '-100');
+    v := pg_temp.monat('e3', '2026-12-01', 799, '2026-11-01');
+    PERFORM pg_temp.hinweis_soll('5c nur der 01.11. kann neu sein', v, '2026-10-31: 2026-11-01');
+
+    PERFORM pg_temp.start('e4', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('e4', '2026-10-31', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('e4', '2026-10-31', 900);
+    PERFORM pg_temp.hand('e4', '2026-11-05', '1', 100);
+    PERFORM pg_temp.zeile('e4', '2026-11-02', 'BUY', '1', '-100');
+    v := pg_temp.monat('e4', '2026-11-07', 900, '2026-11-01');
+    PERFORM pg_temp.hinweis_soll('5d ein freier Eintrag beweist nichts', v, '2026-10-31: 2026-11-02');
+
+    PERFORM pg_temp.start('e5', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('e5', '2026-10-30', '1', 100);
+    PERFORM pg_temp.hand('e5', '2026-10-31', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('e5', '2026-10-31', 800);
+    PERFORM pg_temp.hand('e5', '2026-11-06', '1', 100);
+    PERFORM pg_temp.zeile('e5', '2026-11-01', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('e5', '2026-11-02', 'BUY', '1', '-100');
+    v := pg_temp.monat('e5', '2026-12-01', 800, '2026-11-01');
+    PERFORM pg_temp.hinweis_soll('5e zwei alte Eintraege, ein Hinweis', v, '2026-10-30: 2026-11-01 2026-11-02');
+
+    PERFORM pg_temp.start('e6', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('e6', '2026-10-31', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('e6', '2026-10-31', 900);
+    PERFORM pg_temp.hand('e6', '2026-11-04', '1', 100);
+    PERFORM pg_temp.zeile('e6', '2026-11-02', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('e6', '2026-11-06', 'BUY', '1', '-100');
+    v := pg_temp.monat('e6', '2026-11-06', 800, '2026-11-01');
+    PERFORM pg_temp.hinweis_soll('5f auch der Kauf von heute kann der neue sein', v, '2026-10-31: 2026-11-02 2026-11-06');
+
+    -- der 29.10. hatte seine Bankzeile schon in einer Datei, die ihn enthielt: abgehakt (e7) oder daraus gebucht (e9)
+    FOREACH k IN ARRAY ARRAY['e7', 'e9'] LOOP
+        PERFORM pg_temp.start(k, '2026-10-01', 1000);
+        IF k = 'e7' THEN PERFORM pg_temp.hand(k, '2026-10-29', '1', 100); END IF;
+        PERFORM pg_temp.zeile(k, '2026-10-29', 'BUY', '1', '-100');
+        PERFORM pg_temp.soll(k, '5g vollstaendige Datei ' || k, pg_temp.monat(k, '2026-10-30', 900), 1, (k = 'e9')::int, (k = 'e7')::int);
+        PERFORM pg_temp.hand(k, '2026-10-31', '1', 100);
+        PERFORM pg_temp.uhr('2026-11-01');
+        PERFORM pg_temp.bestaetigt(k, '2026-10-31', 800);
+        PERFORM pg_temp.zeile(k, '2026-10-30', 'BUY', '1', '-100');
+        PERFORM pg_temp.zeile(k, '2026-11-02', 'BUY', '1', '-100');
+        PERFORM pg_temp.hinweis_soll('5g Bankzeile schon gesehen ' || k, pg_temp.monat(k, '2026-12-01', 800, '2026-10-30', FALSE), 'nein');
+    END LOOP;
+    -- ein zweiter Haken aus einem spaeter beginnenden Auszug nimmt dem ersten nichts (printed: als Datei-Auszug machte er die
+    -- Zeile vom 30.10. zu einer spaeten, und die Zeilen verteilten sich anders)
+    INSERT INTO finance.bank_statements
+    SELECT (jsonb_populate_record(s, jsonb_build_object('id', nextval('finance.bank_statements_id_seq'),
+                                                        'period_start', '2026-10-30', 'period_end', '2026-10-31', 'balance_source', 'printed', 'export_gap', NULL))).*
+    FROM finance.bank_statements s WHERE s.account_id = pg_temp.konto('e7');
+    IF (SELECT count(*) FROM finance.bank_statements s JOIN finance.transactions t ON t.id = ANY(s.checked_tx_ids)
+        WHERE t.account_id = pg_temp.konto('e7') AND t.transaction_date = '2026-10-29') <> 2 THEN RAISE EXCEPTION 'FAIL [5g Aufbau]: nicht zweimal abgehakt'; END IF;
+    PERFORM pg_temp.hinweis_soll('5g zweimal abgehakt', pg_temp.monat('e7', '2026-12-01', 800, '2026-10-30', FALSE), 'nein');
+
+    PERFORM pg_temp.start('e8', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('e8', '2026-10-30', '1', 100);
+    PERFORM pg_temp.hand('e8', '2026-10-31', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('e8', '2026-10-31', 800);
+    PERFORM pg_temp.zeile('e8', '2026-11-02', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('e8', '2026-11-02', 'BUY', '1', '-100');
+    v := pg_temp.monat('e8', '2026-12-01', 800, '2026-11-01');
+    PERFORM pg_temp.hinweis_soll('5h zwei Kaeufe am selben Tag', v, '2026-10-30: 2026-11-02');
+    RAISE NOTICE 'PASS [5b-5h jeder moegliche Kauf]';
+END $$;
+
+-- Zufall gegen Durchprobieren: genannt ist genau, was frei bleiben kann, wenn der Eintrag wegfaellt und die uebrigen gebuchten
+-- Eintraege weiter je eine der gedeckten Zeilen haben. Ohne Schnitt (Ersetzen einer Uebernahme) ist nichts zweifelhaft.
+DO $$
+DECLARE v jsonb; v_z int[]; v_r jsonb; v_h int; v_b jsonb; v_ist int[]; v_soll int[]; v_pz int[]; v_pb int[]; v_n int := 0; v_mehr int := 0;
+        v_tag DATE := DATE '2026-10-31';
+BEGIN
+    PERFORM setseed(0.25);
+    PERFORM pg_temp.start('z1', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('z1', '2026-10-02', '5', 1);
+    SELECT h.id INTO v_h FROM finance.depot_holdings h WHERE h.account_id = pg_temp.konto('z1', 'Depot');
+    FOR i IN 1..400 LOOP
+        DELETE FROM finance.transactions WHERE holding_id = v_h AND shares = 1;
+        INSERT INTO finance.transactions (account_id, amount, transaction_date, category, holding_id, shares, order_fee)
+        SELECT pg_temp.konto('z1'), -100, v_tag + (random() * 12 - 5)::int, 'buy', v_h, 1, 0 FROM generate_series(1, 1 + (random() * 3)::int);
+        SELECT array_agg(1 + (random() * 9)::int) INTO v_z FROM generate_series(1, 1 + (random() * 3)::int);
+        SELECT jsonb_agg(jsonb_build_object('row_no', o, 'date', v_tag + x, 'kind', 'buy', 'isin', 'IE00TESTULM1', 'shares', 1, 'gross', 100) ORDER BY o)
+        INTO v_r FROM unnest(v_z) WITH ORDINALITY u(x, o);
+        IF EXISTS (SELECT 1 FROM jsonb_array_elements(finance.fn_statement_trades_booked(pg_temp.konto('z1'), v_r, NULL, NULL)) e
+                   WHERE e->>'doubt_rows' IS NOT NULL) THEN RAISE EXCEPTION 'FAIL [5i ohne Schnitt]: %', v_r; END IF;
+        v := finance.fn_statement_trades_booked(pg_temp.konto('z1'), v_r, NULL, v_tag);
+        SELECT array_agg((e->>'row_no')::int), array_agg((e->>'tx_date')::date - v_tag) INTO v_pz, v_pb FROM jsonb_array_elements(v) e;
+        FOR v_b IN SELECT e FROM jsonb_array_elements(v) e LOOP
+            SELECT array_agg(x::int ORDER BY x::int) INTO v_ist FROM jsonb_array_elements_text(NULLIF(v_b->'doubt_rows', 'null')) x;
+            v_soll := NULL;
+            IF (v_b->>'tx_date')::date <= v_tag THEN
+                SELECT array_agg(z ORDER BY z) INTO v_soll FROM unnest(v_pz) z
+                WHERE pg_temp.passt((SELECT COALESCE(array_agg((e->>'tx_date')::date - v_tag), '{}') FROM jsonb_array_elements(v) e WHERE e->'transaction_id' <> v_b->'transaction_id'),
+                                    ARRAY(SELECT v_z[y] FROM unnest(v_pz) y WHERE y <> z));
+                v_n := v_n + 1;
+                v_mehr := v_mehr + (cardinality(v_soll) > 1)::int;
+            END IF;
+            IF v_ist IS DISTINCT FROM v_soll THEN RAISE EXCEPTION 'FAIL [5i Zufall %]: Zeilen % Eintraege % Eintrag %: soll %, ist %', i, v_z, v_pb, v_b, v_soll, v_ist; END IF;
+        END LOOP;
+    END LOOP;
+    IF v_n < 100 OR v_mehr < 40 THEN RAISE EXCEPTION 'FAIL [5i zu wenig Faelle]: %, davon mit mehreren Zeilen %', v_n, v_mehr; END IF;
+    RAISE NOTICE 'PASS [5i Zufall: % zweifelhafte Eintraege, % mit mehreren Zeilen]', v_n, v_mehr;
 END $$;
 ROLLBACK;

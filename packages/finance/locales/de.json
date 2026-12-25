@@ -1149,6 +1149,7 @@
   "finance.note.statement_export_gap_settled": "In der Datei stehen {amount} mehr Ausgaben, als die App zeigt. Das sind meist Kartenzahlungen vom letzten Mal, der Kontostand stimmt trotzdem.",
   "finance.note.statement_export_starts_late": "⚠️ Die Datei reicht vielleicht nicht bis zum {date} zurück, dann stecken bis zu {amount} im Rest. Lieber abbrechen und dieses und letztes Jahr herunterladen.",
   "finance.note.statement_trade_before_file": "„{name}“: Die Buchung vom {date} in der Datei buche ich nicht, denn ich halte sie für deinen Eintrag vom {booked}. Waren es zwei verschiedene, tippe auf „Abbrechen“ und schick mir eine Datei, die ein paar Tage vor dem {booked} beginnt.",
+  "finance.note.statement_trades_before_file": "„{name}“: Die Buchungen vom {dates} in der Datei buche ich nicht, eine davon halte ich für deinen Eintrag vom {booked}. War der ein anderer, tippe auf „Abbrechen“ und schick mir eine Datei, die ein paar Tage vor dem {booked} beginnt.",
   "finance.note.iban_learned_other": "Die IBAN {iban} wird beim Konto „{account}“ gespeichert, Überweisungen dorthin zählen dann als Übertrag. Falls falsch, abbrechen.",
   "finance.note.iban_removed": "Die gespeicherte Kontonummer (IBAN) dieses Kontos wird entfernt.",
   "finance.value.emergency_reserve": "Notreserve",

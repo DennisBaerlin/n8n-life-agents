@@ -90,8 +90,9 @@
 --   Rest-Zeile flache "darin"-Zeilen (offene Eingaenge, offene Ausgaenge, noch vorgemerkt, Uebriges), die zusammen genau
 --   den Rest ergeben (ab zwei Teilen); after_period als Zeile unter dem App-Stand. Luecke < 0 ohne offene Abgaenge: Hinweis
 --   statement_export_gap_unexplained (statement_export_starts_late hat Vorrang).
---   Deckt ein Eintrag bis zum Schnitt und vor dem Dateibeginn eine Zeile, nennt die Karte beide Tage
---   (finance.note.statement_trade_before_file): es koennte ein zweiter Kauf sein.
+--   Deckt ein Eintrag bis zum Schnitt und vor dem Dateibeginn eine Zeile, koennte ein Kauf der Datei ein zweiter sein: ein
+--   Hinweis je Position und Art nennt den fruehesten solchen Eintrag und jeden Tag, der gemeint sein kann
+--   (finance.note.statement_trade_before_file, bei mehreren Tagen statement_trades_before_file).
 --   Haushaltsweiter Hinweis: aktive Versicherungen ohne Beitrag (finance.note.statement_insurance_premium_missing mit
 --   den Namen), ausserhalb des fingerprint.
 --   Startbetrag des Gegenkontos (fn_opening_balance_reason): Stufe T/P/L mit Zeile im Startbetrag des Gegenkontos ->
@@ -1192,16 +1193,27 @@ BEGIN
                          ELSE core.fn_ui_tpl('finance.tpl.statement_matched_row', jsonb_build_object('name', m->>'name',
                         'amount', core.fn_ui_money((m->>'amount')::numeric, v_acct.currency),
                         'date', core.fn_ui_date((m->>'line_date')::date))) END) ORDER BY (m->>'line_date')::date)
-                FROM jsonb_array_elements(v_booked) m)
-            -- Ein Eintrag von vor dem Dateibeginn: ob seine eigene Bankzeile davor liegt, zeigt diese Datei nicht. Im Zweifel nicht
-            -- buchen, aber sagen: genannt wird die Zeile, die ohne ihn gebucht wuerde (for_row, nach dem Umhaengen nicht seine eigene)
-            || COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', 'note', 'value', 'finance.note.statement_trade_before_file',
-                             'params', jsonb_build_object('name', m->>'name', 'date', core.fn_ui_date((m->>'line_date')::date),
-                                                          'booked', core.fn_ui_date((b->>'tx_date')::date))) ORDER BY m->>'line_date', m->>'name')
-                         FROM jsonb_array_elements(v_paired) b
-                         JOIN jsonb_array_elements(v_booked) m ON (v_lines->((m->>'line_idx')::int - 1)->>'row_no')::int = (b->>'for_row')::int
-                         WHERE (b->>'tx_date')::date <= v_cut AND (b->>'tx_date')::date < v_export_from), '[]'::jsonb);
+                FROM jsonb_array_elements(v_booked) m);
     END IF;
+    -- Ob die eigene Bankzeile eines Eintrags von vor dem Dateibeginn davor liegt, zeigt diese Datei nicht. Im Zweifel nicht buchen,
+    -- aber sagen, auch wenn dieser Check keine der Zeilen abhakt (Zeilen von heute); darum die Tage aus der ganzen Datei
+    v_card := v_card || COALESCE((
+        SELECT jsonb_agg(jsonb_build_object('kind', 'note',
+                   'value', CASE WHEN cardinality(n.days) > 1 THEN 'finance.note.statement_trades_before_file'
+                                 ELSE 'finance.note.statement_trade_before_file' END,
+                   'params', jsonb_build_object('name', n.name, 'booked', core.fn_ui_date(n.booked))
+                       || CASE WHEN cardinality(n.days) > 1
+                               THEN jsonb_build_object('dates', jsonb_build_object('kind', 'list', 'value',
+                                        (SELECT jsonb_agg(core.fn_ui_date(x) ORDER BY x) FROM unnest(n.days) x)))
+                               ELSE jsonb_build_object('date', core.fn_ui_date(n.days[1])) END) ORDER BY n.booked, n.name)
+        FROM (SELECT COALESCE(h.name, min(r->>'name')) AS name, min(t.transaction_date) AS booked,
+                     array_agg(DISTINCT (r->>'date')::date) AS days
+              FROM jsonb_array_elements(v_paired) b
+              CROSS JOIN LATERAL jsonb_array_elements(NULLIF(b->'doubt_rows', 'null')) d
+              JOIN jsonb_array_elements(v_norm->'rows') r ON r->'row_no' = d
+              JOIN finance.transactions t ON t.id = (b->>'transaction_id')::int
+              JOIN finance.depot_holdings h ON h.id = t.holding_id
+              GROUP BY h.id, h.name, t.category) n), '[]'::jsonb);
     -- Unterwegs (Karte = Buchung): Beine, die apply in einen anderen Monat legt (moved_legs: dieses Konto ab
     -- period_end+1; partner_date: das Bein beim Gegenkonto ab dem Tag nach dessen Abgleich)
     IF jsonb_array_length(v_moved) > 0 OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_to_book) m WHERE m ? 'partner_date') THEN

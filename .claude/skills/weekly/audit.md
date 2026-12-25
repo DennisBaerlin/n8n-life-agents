@@ -1,6 +1,6 @@
 # Einen Bereich gründlich prüfen
 
-Prüft den Bestand gegen die geschriebenen Gesetze des Repos, nicht eine einzelne Änderung. Nur auf Wunsch des Owners; ändert nichts.
+Prüft den Bestand gegen die geschriebenen Gesetze des Repos, nicht eine einzelne Änderung. Nur auf Wunsch des Owners; ändert nichts (Ausnahme: die Fehler-Probe unter *Testfälle*, nur im Wegwerf-Arbeitsordner).
 
 1. Bereich wählen und dem Owner sagen, wie viele Unteragenten laufen.
 2. Je Bereich ein `Explore` mit der Prüfliste unten: nur lesen, jeder Fund mit Datei:Zeile und verletztem Gesetz, ohne Beleg kein Fund. Dateien bezahlter Suiten nur mit Read, Grep und Glob öffnen, eine Sperre stoppt ihren Namen in Shell-Befehlen.
@@ -40,8 +40,8 @@ Prüft den Bestand gegen die geschriebenen Gesetze des Repos, nicht eine einzeln
 - Veraltete Fälle: Tool oder Regel, die der Fall erwartet, gibt es nicht mehr; je Vorschlag der Beleg und die Begründung.
 - Doppelte Fälle: zwei Fälle prüfen dieselbe Eigenschaft; je Vorschlag, welcher bleibt.
 - Quarantäne ohne Grund oder mit erfülltem Re-Evaluierungs-Trigger.
-- Bemerken die Tests Fehler? Fünf `fn_*` mit Rechnung oder Grenze, zuletzt geänderte zuerst: im eigenen Wegwerf-Arbeitsordner und Test-Container je ein Vorzeichen oder einen Grenzwert verdrehen, nur ihren Test fahren (`db_test.ps1 -Filter`). Bleibt er grün, ist das ein Fund. Nichts davon wird committet.
-- Wackelnde Tests: die letzten 100 roten Läufe (`.\scripts\dev\github_public.ps1 -Path 'actions/runs?status=failure&per_page=100'`) und Neustarts (`run_attempt` über 1). Wurde derselbe Stand ohne Änderung grün, ist das ein Fund; je Test Häufigkeit und Ursache.
+- Bemerken die Tests Fehler? Macht die Session selbst, nicht der `Explore`: Fünf `fn_*` mit Rechnung oder Grenze, zuletzt geänderte zuerst: im eigenen Wegwerf-Arbeitsordner und Test-Container je ein Vorzeichen oder einen Grenzwert verdrehen, nur ihren Test fahren (`db_test.ps1 -Filter`). Bleibt er grün, ist das ein Fund. Nichts davon wird committet.
+- Wackelnde Tests: die letzten 100 roten Läufe (`.\scripts\dev\github_public.ps1 -Path 'actions/runs?status=failure&per_page=100'`) und die grünen Neustarts (`status=success`, `page=1` bis `5`, `run_attempt` über 1; der rote erste Versuch steht unter `actions/runs/<id>/attempts/1/jobs`). Wurde derselbe Stand ohne Änderung grün, ist das ein Fund; je Test Häufigkeit und Ursache.
 
 **Doku-Faktencheck gegen den Code** (`docs/reference/*.md`, Sub-`CLAUDE.md`, `docs/site/content/` = Nutzer-Doku; nur Vorschläge)
 - Jede Behauptung gegen den Code prüfen: Namen von Funktionen, Tabellen, Workflows, Skripten, Schaltern sowie Zahlen. Existiert es, heißt es so, verhält es sich so?

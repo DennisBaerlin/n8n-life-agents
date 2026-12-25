@@ -325,7 +325,9 @@ BEGIN
             v_notes := v_notes || jsonb_build_object('type', 'zero_sum', 'row_type', v_r->>'type', 'isin', v_r->>'isin', 'date', v_r->>'date');
             CONTINUE;
         END IF;
-        IF NOT v_m.quiet AND (v_dec->v_key->>'skip')::boolean IS DISTINCT FROM true THEN
+        -- ohne Papier (weder Kennung noch Name) koennte niemand antworten: nur nennen
+        IF NOT v_m.quiet AND COALESCE(v_r->>'isin', v_r->>'symbol', v_r->>'name') IS NOT NULL
+           AND (v_dec->v_key->>'skip')::boolean IS DISTINCT FROM true THEN
             v_open := v_open || (jsonb_build_object('key', v_key, 'type', 'shares_unclear', 'isin', v_r->>'isin', 'symbol', v_r->>'symbol',
                 'name', v_r->>'name', 'row_type', v_r->>'type', 'row_date', v_r->>'date', 'row_shares', (v_r->>'shares_signed')::numeric)
                 || CASE WHEN v_r ? 'moved_to' THEN jsonb_build_object('moved_to', v_r->'moved_to') ELSE '{}'::jsonb END);

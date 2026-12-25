@@ -780,6 +780,12 @@ BEGIN
     IF m->>'code' IS DISTINCT FROM 'correction_unknown' OR m->>'reason' NOT LIKE '%YYYY-MM-DD%' OR jsonb_array_length(m->'payment_dates') <> 1 THEN
       RAISE EXCEPTION 'FAIL [K20 fragt nach dem Datum, %]: %', txt, m; END IF;
   END LOOP;
+  -- (K20b) keine Zahlung des Auszugs passt: genau das sagen statt nach einem Datum zu fragen
+  FOREACH txt IN ARRAY ARRAY['Bonus Vier = 77', 'Lohn Vier = 5'] LOOP
+    m := finance.fn_statement_match_corrected(a, DATE '2026-10-31', e, jsonb_build_array(pg_temp.tx('2026-11-20', -30, 'Laden Beispiel')), jsonb_build_object('payment_corrections', txt));
+    IF m->>'code' IS DISTINCT FROM 'correction_unknown' OR m->>'reason' NOT LIKE '%not on this statement%' OR m->>'reason' LIKE '%name the date of the payment%'
+       OR m->'payment_dates' IS DISTINCT FROM '[]'::jsonb THEN RAISE EXCEPTION 'FAIL [K20b nicht auf dem Auszug, %]: %', txt, m; END IF;
+  END LOOP;
   RAISE NOTICE 'PASS [K16-K20 nicht raten]';
 END $$;
 DO $$
@@ -1006,5 +1012,31 @@ BEGIN
   m := finance.fn_statement_match(a, c, DATE '2026-12-07', jsonb_build_array(pg_temp.tx('2026-12-04', -612.40)));
   IF pg_temp.hit(m, pre) IS NOT NULL OR m->'matched'->0->>'kind' IS DISTINCT FROM 'booked' THEN RAISE EXCEPTION 'FAIL [X26 nur Handbuchung]: %', m; END IF;
   RAISE NOTICE 'PASS [Steuer: Cent vor Mandat]';
+END $$;
+
+-- Zwei Abos mit gleichem Betrag, die Tage vertauscht: der Name entscheidet vor dem naeheren Tag, sonst lernt jedes den Absender des
+-- anderen. Ohne Namen im Auszug bleibt die Zuordnung geraten: beide sind abgehakt, gelernt wird nichts.
+DO $$
+DECLARE a int; film int; ton int; m jsonb; k text;
+  v_l jsonb := jsonb_build_array(
+    jsonb_build_object('date', '2026-11-10', 'amount', -9.99, 'counterparty', 'Tonwerk GmbH', 'counterparty_iban', 'DE09000000000000000001', 'purpose', 'Abo'),
+    jsonb_build_object('date', '2026-11-12', 'amount', -9.99, 'counterparty', 'Filmkiste AG', 'counterparty_iban', 'DE68000000000000000006', 'purpose', 'Abo'));
+BEGIN
+  a := (finance.fn_create_account('{"name":"__sab_giro__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  film := finance.fn_add_recurring_payment(a, -9.99, 'Filmkiste', 1::smallint, 'month'::finance.schedule_unit, 10::smallint, DATE '2026-11-10', DATE '2026-11-01', NULL, NULL, NULL);
+  ton  := finance.fn_add_recurring_payment(a, -9.99, 'Tonwerk', 1::smallint, 'month'::finance.schedule_unit, 12::smallint, DATE '2026-11-12', DATE '2026-11-01', NULL, NULL, NULL);
+  m := finance.fn_statement_match(a, DATE '2026-10-31', DATE '2026-11-30', v_l);
+  SELECT string_agg((e->>'line_idx') || ':' || CASE (e->>'recurring_payment_id')::int WHEN film THEN 'film' WHEN ton THEN 'ton' END || ':' || right(COALESCE(e->>'learn_iban', '-'), 2), ' ' ORDER BY e->>'line_idx')
+  INTO k FROM jsonb_array_elements(m->'matched') e;
+  IF k IS DISTINCT FROM '1:ton:01 2:film:06' THEN RAISE EXCEPTION 'FAIL [X29 Name vor Tag]: %', m; END IF;
+  m := finance.fn_statement_match(a, DATE '2026-10-31', DATE '2026-11-30',
+         jsonb_set(jsonb_set(v_l, '{0,counterparty}', '"Zahldienst Nord"'), '{1,counterparty}', '"Zahldienst Sued"'));
+  IF jsonb_array_length(m->'matched') <> 2 OR EXISTS (SELECT 1 FROM jsonb_array_elements(m->'matched') e WHERE e->>'learn_iban' IS NOT NULL) THEN
+    RAISE EXCEPTION 'FAIL [X30 geraten, nichts gelernt]: %', m; END IF;
+  -- nur ein Abo kommt in Frage: der Absender wird wie bisher gelernt
+  DELETE FROM finance.recurring_payments WHERE id = ton;
+  m := finance.fn_statement_match(a, DATE '2026-10-31', DATE '2026-11-30', jsonb_build_array(v_l->0));
+  IF m->'matched'->0->>'learn_iban' IS DISTINCT FROM 'DE09000000000000000001' THEN RAISE EXCEPTION 'FAIL [X31 eindeutig]: %', m; END IF;
+  RAISE NOTICE 'PASS [X29-X31 gleiche Betraege]';
 END $$;
 ROLLBACK;

@@ -1668,6 +1668,10 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 -- Abgleich von vor dieser Spalte. Ohne FK: die id einer spaeter stornierten Buchung trifft nichts mehr.
 ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS checked_tx_ids int[] NOT NULL DEFAULT '{}';
 ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS linked_tx_ids int[] NOT NULL DEFAULT '{}';
+-- file_from = erster Tag der Bank-Datei: ab hier hat der Abgleich die Zeilen gesehen. period_start ist der Tag nach dem Schnitt und
+-- liegt davor, wenn die Datei spaeter beginnt (fn_statement_trades_booked). Provenienz-Snapshot wie checked_tx_ids. NULL =
+-- gedruckter Auszug oder Abgleich von vor dieser Spalte.
+ALTER TABLE finance.bank_statements ADD COLUMN IF NOT EXISTS file_from date;
 
 -- Groessere Ausgaben eines Auszugs einzeln: keine erkannte Zahlung, ab expense_threshold (core.config
 -- finance.everyday_list_eur bzw. everyday_oneoff_eur, der kleinere Wert, in Kontowaehrung). is_oneoff = Sonderausgabe, zaehlt

@@ -97,6 +97,12 @@ BEGIN
        IS DISTINCT FROM '7:unknown:not_completed:0,8:unknown:crypto_transfer:0,9:unknown:foreign_currency:0,12:unknown:unsupported_type:0' THEN
         RAISE EXCEPTION 'FAIL [V8 Gruende]: %', v_res->'rows';
     END IF;
+    -- Muenz-Uebertrag traegt seine Stueckzahl mit Vorzeichen (Ersteinrichtung), eine nicht ausgefuehrte Zeile keine
+    IF (SELECT string_agg((r->>'row_no') || ':' || COALESCE(trim_scale((r->>'shares_signed')::numeric)::text, '-'), ',' ORDER BY (r->>'row_no')::int)
+        FROM jsonb_array_elements(v_res->'rows') r WHERE (r->>'row_no')::int IN (3, 5, 7, 8, 10, 11))
+       IS DISTINCT FROM '3:0.001,5:0.00012345,7:-,8:0.005,10:-0.0005,11:-' THEN
+        RAISE EXCEPTION 'FAIL [V8b Stueckzahl mit Vorzeichen]: %', v_res->'rows';
+    END IF;
     IF jsonb_array_length(v_res->'unknown_rows') <> 4 THEN
         RAISE EXCEPTION 'FAIL [V9 unknown_rows]: %', v_res->'unknown_rows';
     END IF;

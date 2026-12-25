@@ -18,9 +18,10 @@
 --   erwarteten Abgang oder mit Alltag bekannt 0 (festgelegt oder in den Auszuegen gemessen: spends = false), auch wenn Sparplaene
 --   oder Dauerauftraege abgehen: der Puffer faengt nur die Alltags-Schaetzung ab, ein Minus bleibt ein Fehlbetrag; mit
 --   Alltag oder unbekanntem Alltag und Abgang core.config finance.coverage_buffer_eur (Default 250) in die Kontowaehrung
---   umgerechnet (buffer_source 'default'). outflow_expected = Abgang in der Reihe bis zum Horizont (planned_out < 0),
+--   umgerechnet (buffer_source 'default'). outflow_expected = Abgang in der Reihe bis zum Horizont (planned_out + booked_out < 0),
 --   Alltagsausgaben (spends, auch waehrend der Sammelphase) oder eine laufende bzw. erfasste kuenftige Abbuchung von diesem
 --   Konto (Dauerauftrag, Sparplan, Uebertrag weg, Kreditrate; active_/upcoming_recurring_payments), auch hinter dem Horizont.
+--   planned_out / planned_in = noch offene Vorkommen, booked_out / booked_in = seit d0 schon Gebuchtes, beide bis zum Horizont.
 --   Bruecke = Teilsummen derselben Reihe von d0 bis min_date: base (Saldo zum Vortag von d0;
 --   weicht er vom bestaetigten Stand ab, steht eine rueckdatierte Buchung dazwischen) + booked + out + in + everyday
 --   = min_projected exakt. confirmed = bestaetigter Stand (NULL ohne Abgleich).
@@ -33,7 +34,7 @@
 --   Konto immer mit Zeichen: account_label / suggestion.from_account_label (finance.fn_account_label) sind die Anzeige-Werte,
 --   account_name / from_account die reinen Namen fuer Maschinen.
 --   Rueckgabe: {ok, account_id, account_name, account_label, currency, confirmed_balance, confirmed_as_of, statement_age_days, estimated_today,
---   next_income_date, next_income_name, next_income_amount, next_income_rp_id, horizon_end, planned_out, planned_in, everyday_per_day,
+--   next_income_date, next_income_name, next_income_amount, next_income_rp_id, horizon_end, planned_out, planned_in, booked_out, booked_in, everyday_per_day,
 --   everyday_per_month, everyday_source (account|estimate|collecting|none), everyday_days (gezaehlte Auszugstage),
 --   everyday_known (false = Alltag fehlt in der Rechnung: kein Auszug oder Schaetzung noch nicht gestartet),
 --   everyday_spends (gehen Alltagsausgaben ab, auch vor dem Start der Schaetzung; NULL = unbekannt), has_history, provisional, min_projected, min_date, short_date, negative_date, buffer, buffer_source (account|none|default),
@@ -63,6 +64,8 @@ DECLARE
     v_est      NUMERIC;
     v_out      NUMERIC;
     v_in       NUMERIC;
+    v_bk_out   NUMERIC;
+    v_bk_in    NUMERIC;
     v_buffer   NUMERIC;
     v_bsrc     TEXT;
     v_outx     BOOLEAN;
@@ -102,11 +105,13 @@ BEGIN
     SELECT (SELECT s.bal FROM s WHERE s.day = GREATEST(v_today, v_d0)),
            (SELECT s.bal FROM s WHERE s.day >= v_today ORDER BY s.bal, s.day LIMIT 1),
            (SELECT s.day FROM s WHERE s.day >= v_today ORDER BY s.bal, s.day LIMIT 1),
-           (SELECT COALESCE(sum(s.outflow), 0) FROM s),
-           (SELECT COALESCE(sum(s.inflow), 0) FROM s),
+           (SELECT COALESCE(sum(s.planned_out), 0) FROM s),
+           (SELECT COALESCE(sum(s.planned_in), 0) FROM s),
+           (SELECT COALESCE(sum(s.outflow - s.planned_out), 0) FROM s),
+           (SELECT COALESCE(sum(s.inflow - s.planned_in), 0) FROM s),
            (SELECT array_agg(s.day ORDER BY s.day) FROM s WHERE s.day >= v_today),
            (SELECT array_agg(round(s.bal, 2) ORDER BY s.day) FROM s WHERE s.day >= v_today)
-    INTO v_est, v_min, v_min_date, v_out, v_in, v_days, v_bals;
+    INTO v_est, v_min, v_min_date, v_out, v_in, v_bk_out, v_bk_in, v_days, v_bals;
 
     -- Bruecke bis zum Tief: dieselbe Reihe, Teilsummen d0..min_date (Alltag = per_day x Tage, wie im Kern); ohne Tief
     -- (leere Reihe) keine Bruecke
@@ -134,7 +139,7 @@ BEGIN
     -- (auch gemessener, dessen Schaetzung noch nicht gestartet ist), oder eine laufende bzw. erfasste kuenftige Abbuchung von diesem Konto. Die Reihe allein reicht nicht:
     -- beim Verrechnungskonto liegt die Sparplan-Abbuchung oft einen Tag nach dem Zubringer (= Horizont) -> der Puffer
     -- spraenge im Monat zwischen 0 und Standard. Views statt Vorkommen-Hochrechnung: dieselbe Frage ohne Zeitfenster.
-    v_outx := COALESCE(v_out, 0) < 0 OR COALESCE(v_ev.spends, false)
+    v_outx := COALESCE(v_out + v_bk_out, 0) < 0 OR COALESCE(v_ev.spends, false)
               OR EXISTS (SELECT 1 FROM finance.active_recurring_payments r WHERE r.account_id = p_account_id AND r.amount < 0)
               OR EXISTS (SELECT 1 FROM finance.upcoming_recurring_payments r WHERE r.account_id = p_account_id AND r.amount < 0);
 
@@ -183,6 +188,7 @@ BEGIN
         'next_income_rp_id', v_inc_rp,
         'horizon_end', v_horizon,
         'planned_out', round(v_out, 2), 'planned_in', round(v_in, 2),
+        'booked_out', round(v_bk_out, 2), 'booked_in', round(v_bk_in, 2),
         'everyday_per_day', v_per_day, 'everyday_per_month', v_ev.per_month, 'everyday_source', v_ev.source,
         'everyday_days', v_ev.days_counted,
         'everyday_known', v_ev.source IN ('account', 'estimate') OR COALESCE(NOT v_ev.spends, false),

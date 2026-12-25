@@ -22,12 +22,12 @@
 --   gilt als abgehakt), p_skip_group (Gruppe, die nicht zaehlt: die Uebernahme, die gerade ersetzt wird).
 --   Rueckgabe: jsonb-Array {row_no, transaction_id, tx_date, amount, recurring_payment_id|null, doubt_rows|null}, je row_no
 --   und je transaction_id hoechstens ein Eintrag.
---   doubt_rows: Eine Buchung bis zum Schnitt und vor dem ersten Tag der Datei kann ihre Bankzeile auch davor haben; dann ist
---   eine der gedeckten Zeilen ein neuer Kauf. Genannt sind alle row_no, die es sein koennen: ihre eigene und jede, die beim
---   Aufruecken der uebrigen gepaarten Buchungen frei wird. Freie Buchungen zaehlen nicht mit, denn deren eigene Zeile kann
---   noch kommen. Kein Zweifel bei einer aus einem Import gebuchten Buchung oder nach dem Abhaken durch einen Auszug, der
---   spaetestens an ihrem Tag beginnt und zwischen Datei und Bank-Stand keine Luecke liess (export_gap); sonst hat er ihre
---   Zeile womoeglich selbst nur vermutet.
+--   doubt_rows: Eine Buchung, deren Bankzeile in den 5 Tagen davor auch an einem Tag liegen kann, den keine Datei zeigte (diese erst ab
+--   ihrer ersten Zeile, ein frueherer Auszug ohne Luecke seinen Zeitraum, sonst ab file_from); dann ist eine der gedeckten Zeilen neu.
+--   Genannt sind alle row_no, die es sein koennen: ihre eigene und jede, die beim Aufruecken der uebrigen gepaarten Buchungen frei
+--   wird. Freie Buchungen zaehlen nicht mit, denn deren eigene Zeile kann noch kommen. Kein Zweifel bei einer aus einem Import
+--   gebuchten Buchung, wenn jeder gleiche Eintrag des Tages dort seine Zeile hat, oder nach dem Abhaken durch einen Auszug, dessen Datei
+--   spaetestens an ihrem Tag beginnt; sonst hat er ihre Zeile womoeglich selbst nur vermutet.
 --   null = kein Zweifel, oder alle diese Zeilen liegen bis zum Schnitt und werden ohnehin nicht gebucht.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_trades_booked(p_account int, p_rows jsonb, p_lines jsonb, p_cut date,
@@ -47,6 +47,7 @@ DECLARE
     v_row   INT;
     v_new   INT;
     v_i     INT;
+    v_first DATE  := (SELECT min((e->>'date')::date) FROM jsonb_array_elements(p_rows) e);
     v_begin DATE  := (SELECT a.opening_balance_date FROM finance.accounts a WHERE a.id = p_account);
 BEGIN
     FOR v_c IN
@@ -69,12 +70,18 @@ BEGIN
                    COALESCE(t.bank_statement_id IS NOT NULL AND t.transaction_date <= p_cut, false)
                        OR p_cut IS NOT NULL AND EXISTS (SELECT 1 FROM finance.bank_statements s
                                                         WHERE s.account_id = p_account AND t.id = ANY(s.checked_tx_ids)) AS done,
-                   -- abgehakt heisst nicht gesehen: begann der Auszug erst nach der Buchung, war schon sein Haken nur eine Vermutung.
-                   -- period_start ist der Tag nach dem Schnitt, nicht der erste der Datei; fehlen ihr Zeilen, zeigt das nur die Luecke
+                   -- abgehakt heisst nicht gesehen: begann die Datei erst nach der Buchung, war schon der Haken nur eine Vermutung.
+                   -- Auszuege ohne file_from: period_start, und dass ihrer Datei Zeilen fehlen, zeigt nur die Luecke
                    t.bank_statement_id IS NOT NULL
                        OR EXISTS (SELECT 1 FROM finance.bank_statements s
                                   WHERE s.account_id = p_account AND t.id = ANY(s.checked_tx_ids)
-                                    AND s.period_start <= t.transaction_date AND COALESCE(s.export_gap, 0) = 0) AS sure,
+                                    AND COALESCE(s.file_from, CASE WHEN COALESCE(s.export_gap, 0) = 0 THEN s.period_start END) <= t.transaction_date)
+                       OR (SELECT count(*) FROM r JOIN h ON h.isin = r.isin OR (r.isin IS NULL AND h.isin IS NULL AND h.sym = r.sym)
+                           WHERE h.id = t.holding_id AND r.kind = t.category::text AND r.d = t.transaction_date AND r.sh = abs(t.shares)
+                             AND round(r.amt - t.amount, 2) = 0)
+                          >= (SELECT count(*) FROM finance.transactions g
+                              WHERE g.holding_id = t.holding_id AND g.category = t.category AND g.transaction_date = t.transaction_date
+                                AND g.shares = t.shares AND g.amount = t.amount) AS sure,
                    t.group_id IS NOT NULL
                        AND (EXISTS (SELECT 1 FROM finance.transactions g
                                     WHERE g.group_id = t.group_id AND g.category::text = 'position_takeover')
@@ -84,7 +91,15 @@ BEGIN
               AND (p_skip_group IS NULL OR t.group_id IS DISTINCT FROM p_skip_group)
         )
         SELECT r.no, t.id, r.open,
-               t.d <= p_cut AND t.d < (SELECT min((e->>'date')::date) FROM jsonb_array_elements(p_rows) e) AND NOT t.sure AS doubt
+               p_cut IS NOT NULL AND NOT t.sure AND EXISTS (
+                   SELECT 1 FROM generate_series(t.d - 5, v_first - 1, interval '1 day') AS g(tag)
+                   WHERE g.tag > COALESCE(v_begin, '-infinity')
+                     AND NOT EXISTS (SELECT 1 FROM finance.bank_statements s
+                                     WHERE s.account_id = p_account AND g.tag <= s.period_end
+                                       -- ohne Luecke zeigte die Datei auch die stillen Tage vor ihrer ersten Zeile; fuer eine Buchung, die sie
+                                       -- vor dieser Zeile abhakte, beweist das nichts: dort kann sich Fehlendes aufheben
+                                       AND g.tag >= CASE WHEN COALESCE(s.export_gap, 0) = 0 AND NOT (t.id = ANY(s.checked_tx_ids) AND COALESCE(s.file_from > t.d, false))
+                                                         THEN s.period_start ELSE s.file_from END)) AS doubt
         FROM r
         JOIN h ON h.isin = r.isin OR (r.isin IS NULL AND h.isin IS NULL AND h.sym = r.sym)
         JOIN t ON t.holding_id = h.id AND t.kind = r.kind
@@ -168,6 +183,22 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
                ELSE jsonb_build_object('booked_tx', b.e->'transaction_id') END ORDER BY x.o), '[]'::jsonb)
     FROM jsonb_array_elements(p_lines) WITH ORDINALITY AS x(l, o)
     LEFT JOIN jsonb_array_elements(p_pairs) AS b(e) ON (b.e->>'row_no')::int = (x.l->>'row_no')::int;
+$$;
+
+-- ============================================================
+-- fn_statement_sell_all (READ, STABLE, Hilfs-fn von fn_statement_prepare) -- Verkauf der ganzen Position trotz Rundung
+--   Die Datei nennt mehr als 8 Nachkommastellen, gebucht wird jeder Kauf einzeln auf 8 gerundet: die verkaufte Summe weicht vom
+--   Bestand um hoechstens eine letzte Stelle je Zugang ab. Dann gilt der Bestand, sonst bliebe ein Rest oder der Verkauf gesperrt.
+--   Eingabe: p_line (Export-Zeile), p_holding (NULL = entsteht erst in diesem Import), p_avail (Bestand samt Zugaengen dieses
+--   Imports), p_new (Buchungen dieses Imports). Rueckgabe: p_line, beim Verkauf der ganzen Position mit shares = p_avail.
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_statement_sell_all(p_line jsonb, p_holding int, p_avail numeric, p_new jsonb)
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT CASE WHEN p_line->>'kind' = 'sell' AND p_avail > 0
+                 AND abs(p_avail - (p_line->>'shares')::numeric) * 10 ^ scale(p_avail::numeric(18,8)) <= (   -- in letzten Stellen der Spalte shares
+                     (SELECT count(*) FROM finance.transactions t WHERE t.holding_id = p_holding AND t.category::text IN ('buy', 'reward'))
+                     + (SELECT count(*) FROM jsonb_array_elements(p_new) x WHERE x->>'kind' IN ('buy', 'reward', 'savings_plan')))
+                THEN p_line || jsonb_build_object('shares', p_avail) ELSE p_line END;
 $$;
 
 -- ============================================================

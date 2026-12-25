@@ -482,13 +482,13 @@ BEGIN
     IF pg_temp.hinweis(v) <> '2026-10-31: 2026-11-02' THEN RAISE EXCEPTION 'FAIL [4c Hinweis]: %', pg_temp.hinweis(v); END IF;
     PERFORM pg_temp.soll('d3', '4c Bank bucht im neuen Monat', v, 1, 0, 1);
 
-    -- Eintrag innerhalb der Datei: wie bisher nur abgehakt
+    -- erster Eintrag der Datei ein Tag nach dem Handeintrag, davor keine Datei: seine Bankzeile kann vor dem 05.11. liegen
     PERFORM pg_temp.start('d4', '2026-10-01', 1000);
     PERFORM pg_temp.hand('d4', '2026-11-04', '1', 100);
     PERFORM pg_temp.zeile('d4', '2026-11-05', 'BUY', '1', '-100');
     v := pg_temp.monat('d4', '2026-12-01', 900, p_buchen => false);
-    IF jsonb_array_length(v->'already_booked') <> 1 OR pg_temp.hinweis(v) <> 'nein' THEN
-        RAISE EXCEPTION 'FAIL [4d nach dem Schnitt kein Hinweis]: %', v->'card_lines'; END IF;
+    IF jsonb_array_length(v->'already_booked') <> 1 OR pg_temp.hinweis(v) <> '2026-11-04: 2026-11-05' THEN
+        RAISE EXCEPTION 'FAIL [4d Hinweis auch nach dem Schnitt]: % %', pg_temp.hinweis(v), v->'already_booked'; END IF;
 
     -- ist der Eintrag vom 29.10. ein anderer Kauf, kann jede der beiden Zeilen der neue sein: die Karte nennt beide
     PERFORM pg_temp.start('d5', '2026-10-01', 1000);
@@ -514,6 +514,50 @@ BEGIN
     IF pg_temp.hinweis(v) <> '2026-10-27: 2026-10-29 2026-11-02' THEN RAISE EXCEPTION 'FAIL [4f Hinweis, alte Zeile umgehaengt]: %', pg_temp.hinweis(v); END IF;
     PERFORM pg_temp.soll('d6', '4f alte Zeile umgehaengt, nichts neu', v, 2, 0, 1);
     RAISE NOTICE 'PASS [4a-4f Hinweis auf der Karte]';
+
+    -- erster Import, der Schnitt ist der Kontobeginn: die Datei faengt erst nach dem Eintrag an
+    PERFORM pg_temp.start('d7', '2026-09-30', 1000);
+    PERFORM pg_temp.hand('d7', '2026-10-29', '1', 100);
+    PERFORM pg_temp.zeile('d7', '2026-11-02', 'BUY', '1', '-100');
+    PERFORM pg_temp.hinweis_soll('4g erster Import', pg_temp.monat('d7', '2026-12-01', 900, p_buchen => false), '2026-10-29: 2026-11-02');
+
+    -- der Eintrag traegt den spaeteren Tag, seine Bankzeile vom 28.10. liegt vor der Datei
+    PERFORM pg_temp.start('d8', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('d8', '2026-10-30', '1', 100);
+    PERFORM pg_temp.uhr('2026-11-01');
+    PERFORM pg_temp.bestaetigt('d8', '2026-10-31', 900);
+    PERFORM pg_temp.zeile('d8', '2026-10-29', 'BUY', '7', '-1');
+    PERFORM pg_temp.zeile('d8', '2026-11-02', 'BUY', '1', '-100');
+    PERFORM pg_temp.hinweis_soll('4h Bankzeile vor der Datei', pg_temp.monat('d8', '2026-12-01', 900, p_buchen => false), '2026-10-30: 2026-11-02');
+
+    -- der erste Auszug begann fuer das Konto am 02.10., seine Datei erst am 01.11.; ein fehlender Kauf und eine fehlende
+    -- Gutschrift heben sich auf, die Luecke ist 0: der Haken beweist trotzdem nichts
+    PERFORM pg_temp.start('d9', '2026-10-01', 1000);
+    PERFORM pg_temp.uhr('2026-10-02');
+    PERFORM pg_temp.bestaetigt('d9', '2026-10-01', 1000);
+    PERFORM pg_temp.hand('d9', '2026-10-29', '1', 100);
+    PERFORM pg_temp.hand('d9', '2026-11-02', '1', 100);
+    PERFORM pg_temp.zeile('d9', '2026-11-02', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('d9', '2026-11-06', 'BUY', '1', '-100');
+    v := pg_temp.monat('d9', '2026-11-06', 800, '2026-11-01');
+    IF v->>'export_gap' IS DISTINCT FROM '0' AND (v->>'export_gap')::numeric <> 0 THEN RAISE EXCEPTION 'FAIL [4i Aufbau]: Luecke %', v->'export_gap'; END IF;
+    PERFORM pg_temp.hinweis_soll('4i abgehakt, Luecke hebt sich auf', pg_temp.monat('d9', '2026-12-01', 800, '2026-11-01', false), '2026-10-29: 2026-11-02 2026-11-06');
+
+    -- ohne Luecke zwischen zwei Dateien ist ein Eintrag am Monatsanfang nicht zweifelhaft, am selben Tag wie seine Zeile nie
+    PERFORM pg_temp.start('d10', '2026-10-01', 1000);
+    PERFORM pg_temp.zeile('d10', '2026-10-05', 'BUY', '3', '-300');
+    PERFORM pg_temp.monat('d10', '2026-11-01', 700);
+    PERFORM pg_temp.hand('d10', '2026-11-01', '1', 100);
+    PERFORM pg_temp.hand('d10', '2026-11-20', '2', 100);
+    PERFORM pg_temp.zeile('d10', '2026-11-01', 'BUY', '9', '-1');
+    PERFORM pg_temp.zeile('d10', '2026-11-03', 'BUY', '1', '-100');
+    PERFORM pg_temp.zeile('d10', '2026-11-20', 'BUY', '2', '-200');
+    PERFORM pg_temp.hinweis_soll('4j Dateien schliessen aneinander an', pg_temp.monat('d10', '2026-12-01', 399, '2026-11-01', false), 'nein');
+    PERFORM pg_temp.start('d11', '2026-11-01', 1000);
+    PERFORM pg_temp.hand('d11', '2026-11-05', '1', 100);
+    PERFORM pg_temp.zeile('d11', '2026-11-05', 'BUY', '1', '-100');
+    PERFORM pg_temp.hinweis_soll('4j Zeile am Tag des Eintrags', pg_temp.monat('d11', '2026-12-01', 900, p_buchen => false), 'nein');
+    RAISE NOTICE 'PASS [4g-4j Zweifel nach dem ersten Tag der Datei]';
 END $$;
 
 -- ---------- 5. Die Karte nennt jeden Kauf der Datei, der neu sein kann ----------
@@ -669,7 +713,10 @@ BEGIN
         FOR v_b IN SELECT e FROM jsonb_array_elements(v) e LOOP
             SELECT array_agg(x::int ORDER BY x::int) INTO v_ist FROM jsonb_array_elements_text(NULLIF(v_b->'doubt_rows', 'null')) x;
             v_soll := NULL;
-            IF (v_b->>'tx_date')::date <= v_tag THEN
+            -- zweifelhaft: die Bankzeile kann vor der ersten Zeile liegen, und nicht jeder gleiche Eintrag des Tages hat dort seine Zeile
+            IF (SELECT min(x) FROM unnest(v_z) x) > (v_b->>'tx_date')::date - v_tag - 5
+               AND (SELECT count(*) FROM unnest(v_z) x WHERE x = (v_b->>'tx_date')::date - v_tag)
+                   < (SELECT count(*) FROM finance.transactions t WHERE t.holding_id = v_h AND t.shares = 1 AND t.transaction_date = (v_b->>'tx_date')::date) THEN
                 SELECT array_agg(z ORDER BY z) INTO v_soll FROM unnest(v_pz) z
                 WHERE pg_temp.passt((SELECT COALESCE(array_agg((e->>'tx_date')::date - v_tag), '{}') FROM jsonb_array_elements(v) e WHERE e->'transaction_id' <> v_b->'transaction_id'),
                                     ARRAY(SELECT v_z[y] FROM unnest(v_pz) y WHERE y <> z));

@@ -104,3 +104,26 @@ BEGIN
     RAISE NOTICE 'PASS [B11 reward im Aktiendepot nur mit ISIN]';
 END $$;
 ROLLBACK;
+
+-- Muenze kommt oder geht ohne Kauf und Verkauf (eigene Wallet): der Bestand der Datei stimmt dann nicht -> Frage statt stiller
+-- Uebernahme. Ganz weg uebertragen = laengst geschlossen, keine Frage. Eine Gebuehr in der Muenze geht zusaetzlich ab.
+BEGIN;
+DO $$
+DECLARE v jsonb; k text; v_hdr jsonb := '["Timezone","Date","Time","Type","Currency","Amount","Quote Currency","Quote Price","Received / Paid Currency","Received / Paid Amount","Fee currency","Fee amount","Status","Transaction ID","Address"]';
+BEGIN
+    v := finance.fn_bank_export_normalize(jsonb_build_object('rows', jsonb_build_array(v_hdr,
+        '["Europe/Amsterdam","2026-08-02","10:00:00","buy","BTC","2","EUR","100.00","EUR","-200.00","EUR","0","Completed","ct-1",""]'::jsonb,
+        '["Europe/Amsterdam","2026-08-03","10:00:00","withdrawal","BTC","-1","","","","","BTC","0","Completed","ct-2",""]'::jsonb,
+        '["Europe/Amsterdam","2026-08-02","11:00:00","buy","ETH","3","EUR","10.00","EUR","-30.00","EUR","0","Completed","ct-3",""]'::jsonb,
+        '["Europe/Amsterdam","2026-08-04","10:00:00","withdrawal","ETH","-2.9","","","","","ETH","0.1","Completed","ct-4",""]'::jsonb,
+        '["Europe/Amsterdam","2026-08-05","10:00:00","deposit","SOLX","5","","","","","SOLX","0","Completed","ct-5",""]'::jsonb,
+        '["Europe/Amsterdam","2026-08-02","12:00:00","buy","ADAX","4","EUR","10.00","EUR","-40.00","EUR","0","Completed","ct-6",""]'::jsonb)));
+    v := finance.fn_setup_effective_rows(v->'rows', '{}', '2026-08-31');
+    SELECT string_agg((o->>'type') || ':' || (o->>'symbol') || ':' || (o->>'row_type') || ':' || trim_scale((o->>'row_shares')::numeric), ' ' ORDER BY o->>'symbol')
+    INTO k FROM jsonb_array_elements(v->'open_items') o;
+    IF k IS DISTINCT FROM 'shares_unclear:BTC:withdrawal:-1 shares_unclear:SOLX:deposit:5' THEN RAISE EXCEPTION 'FAIL [B12 Frage je Muenze]: % / %', k, v; END IF;
+    IF v->'excluded' <> '["sym:ETH", "sym:BTC", "sym:SOLX"]'::jsonb OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v->'notes') n WHERE n->>'type' = 'closed' AND n->>'name' = 'ETH') THEN
+        RAISE EXCEPTION 'FAIL [B13 ganz uebertragen = geschlossen]: %', v; END IF;
+    RAISE NOTICE 'PASS [B12-B13 Muenz-Uebertrag]';
+END $$;
+ROLLBACK;

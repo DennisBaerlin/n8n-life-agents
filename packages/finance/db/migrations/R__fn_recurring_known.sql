@@ -9,10 +9,13 @@
 --   (c) exakter Betrag im gleichen Rhythmus am gleichen Tag (+-tol, Kreis-Kalender) ohne fremden IBAN-Schluessel,
 --   (d) Namens-Wort (>= 4 Zeichen, Trennzeichen wie fn_statement_match Stufe B) im Namen + Betrag im selben Band,
 --   (e) Mandat (Glaeubiger-ID|Mandatsreferenz) als sepa_mandate-Schluessel einer Kette (global eindeutig, jedes Konto).
+--   (f) gebucht: an einem Termin der Reihe (dates) steht auf diesem Konto schon eine Buchung eines laufenden Dauerauftrags mit genau
+--       diesem Betrag. Traegt der Auszug mehrere gleiche Zeilen an dem Tag (lines), muessen so viele Buchungen da sein: sonst ist
+--       offen, welche Zeile gemeint ist, und der Vorschlag bleibt.
 --   Bewusst nicht fn_name_matches: der vergleicht ganze Namen ("NETFLIX INTERNATIONAL B.V." gegen "Netflix").
 --   (a)/(d) auf einem anderen Konto -> elsewhere = dessen Kontoname.
 --   Eingabe p: {account_id*, sign* (1|-1), amount* (positiv), iban, shared (bool), other_account_id, unit, interval, dom,
---   tol (def 3), name, mandate}. Rueckgabe: {known:bool, elsewhere?:text}.
+--   tol (def 3), name, mandate, dates:[{date, amount, lines (def 1)}]}. Rueckgabe: {known:bool, elsewhere?:text}.
 --   unit/interval/dom = schedule_unit/schedule_interval/schedule_day_of_month.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_recurring_known(p jsonb)
@@ -68,6 +71,16 @@ BEGIN
              OR (finance.fn_amount_within_tolerance(v_amt, x.e) AND EXISTS (
                     SELECT 1 FROM regexp_split_to_table(lower(r.name), '[\s,.;:/()_+&-]+') tok
                     WHERE length(tok) >= 4 AND position(tok IN v_txt) > 0)) )) THEN
+        RETURN jsonb_build_object('known', true);
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM jsonb_array_elements(COALESCE(p->'dates', '[]'::jsonb)) d
+        WHERE (SELECT count(*) FROM finance.transactions t
+               JOIN finance.recurring_payments r ON r.id = finance.fn_recurring_lineage_head(t.recurring_payment_id)
+               WHERE t.account_id = v_acct AND t.transaction_date = (d->>'date')::date AND t.amount = v_sign * abs((d->>'amount')::numeric)
+                 AND (r.id IN (SELECT ar.id FROM finance.active_recurring_payments ar)
+                      OR (r.status = 'active' AND r.valid_from > current_date))) >= COALESCE((d->>'lines')::int, 1)) THEN
         RETURN jsonb_build_object('known', true);
     END IF;
 

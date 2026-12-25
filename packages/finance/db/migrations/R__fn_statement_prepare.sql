@@ -372,10 +372,10 @@ BEGIN
     SELECT COALESCE(sum(round((l->>'amount')::numeric, 2)), 0) INTO v_sum FROM jsonb_array_elements(v_lines) l;
     v_balance_ok := (v_open + v_sum = v_close);
 
-    -- eine IBAN-foermige Kopf-Nummer mit falscher Pruefziffer ist verlesen, kein neues Konto -> unreadable statt account_unknown (nie ein Konto mit falscher IBAN).
-    IF NOT finance.fn_iban_valid(p->>'account_number') THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'unreadable',
-            'reason', 'The account IBAN on the statement could not be read reliably (check digits do not match) - ask the user for the PDF from online banking.');
+    -- eine IBAN-foermige Kopf-Nummer mit falscher Pruefziffer ist verlesen, kein neues Konto -> unreadable statt account_unknown (nie ein Konto mit falscher IBAN); ein genannter Kontoname gilt.
+    IF NOT finance.fn_iban_valid(p->>'account_number') AND NULLIF(trim(p->>'account_name'), '') IS NULL THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'unreadable', 'candidates', (SELECT r.candidates FROM finance.fn_resolve_account_by_number(p->>'account_number') r),
+            'reason', 'The account IBAN on the statement could not be read reliably (check digits do not match) - ask the user which of the candidates it is (similar = the number is almost the same) and call again with account_name, or ask for the PDF from online banking.');
     END IF;
 
     IF NULLIF(trim(p->>'account_name'), '') IS NOT NULL THEN
@@ -386,7 +386,7 @@ BEGIN
                 'candidates', v_res.candidates);
         END IF;
         SELECT * INTO v_acct FROM finance.accounts WHERE id = v_res.id; v_label := finance.fn_account_label(v_acct.emoji, v_acct.account_type, v_acct.name);
-        v_learn_no := finance.fn_normalize_account_number(p->>'account_number');
+        v_learn_no := CASE WHEN finance.fn_iban_valid(p->>'account_number') THEN finance.fn_normalize_account_number(p->>'account_number') END;
         IF v_learn_no IS NOT NULL AND (v_acct.account_number IS NOT NULL OR EXISTS (
                SELECT 1 FROM finance.accounts a WHERE a.account_number = v_learn_no AND a.status = 'active')) THEN
             v_learn_no := NULL;   -- schon bekannt oder bei einem anderen Konto vergeben -> nichts lernen
@@ -917,6 +917,7 @@ BEGIN
             INTO v_avail FROM jsonb_array_elements(v_trades) x
             WHERE x->>'isin' = v_line->>'isin'
                OR (v_line->>'isin' IS NULL AND x->>'isin' IS NULL AND upper(x->>'symbol') = upper(v_line->>'symbol'));
+            v_line := finance.fn_statement_sell_all(v_line, v_hold.id, COALESCE(v_hold.shares, 0) + v_avail, v_trades || v_to_book);
             IF v_reason IS NOT NULL THEN NULL;   -- steckt im uebernommenen Bestand
             ELSIF v_hcount > 1 THEN
                 v_reason := 'security_unknown';
@@ -1181,6 +1182,7 @@ BEGIN
                         'date', core.fn_ui_date((a->>'eff_from')::date)))) ORDER BY a->>'name')
                 FROM jsonb_array_elements(v_adjust) a);
     END IF;
+    v_card := v_card || (v_change->'card_lines');
     IF jsonb_array_length(v_booked) > 0 THEN
         v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_booked'))
             || (SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',
@@ -1233,22 +1235,7 @@ BEGIN
                         'date', core.fn_ui_date((m->>'partner_date')::date)))) ORDER BY (m->>'line_idx')::int)
                 FROM jsonb_array_elements(v_to_book) m WHERE m ? 'partner_date'), '[]'::jsonb);
     END IF;
-    IF jsonb_array_length(v_missing) > 0 THEN
-        v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_missing'))
-            || (SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',
-                    core.fn_ui_tpl('finance.tpl.statement_missing_row', jsonb_build_object('name', x->>'name',
-                        'amount', core.fn_ui_money(abs((x->>'amount')::numeric), v_acct.currency),
-                        'date', core.fn_ui_date((x->>'due_date')::date)))) ORDER BY (x->>'due_date')::date)
-                FROM jsonb_array_elements(v_missing) x)
-            -- je nie gesehener Kette eine Frage (mehrere Termine derselben Kette: einmal)
-            || COALESCE((SELECT jsonb_agg(n ORDER BY h.first_due, h.head)
-                         FROM (SELECT finance.fn_recurring_lineage_head((x->>'recurring_payment_id')::int) AS head,
-                                      min((x->>'due_date')::date) AS first_due, min(x->>'name') AS name
-                                 FROM jsonb_array_elements(v_missing) x WHERE (x->>'never_seen')::boolean
-                                GROUP BY 1) h
-                         CROSS JOIN LATERAL jsonb_array_elements(finance.fn_bank_setup_note(h.head,
-                             'statement_never_seen', jsonb_build_object('name', h.name))) n), '[]'::jsonb);
-    END IF;
+    v_card := v_card || finance.fn_statement_missing_card(v_missing, v_ps, v_cut, v_drift, v_acct.currency);
     IF jsonb_array_length(v_blocked || v_pending) > 0 THEN
         v_card := v_card || jsonb_build_array(jsonb_build_object('kind', 'heading', 'label', 'finance.label.statement_not_booked'))
             || (SELECT jsonb_agg(jsonb_build_object('kind', 'raw', 'value',
@@ -1471,7 +1458,7 @@ BEGIN
         'interest_skips', v_int_skips, 'legacy_returns', v_legacy, 'legacy_return_label', v_legacy_label,
         'pool_unassigned', jsonb_array_length(v_pool_amb)) || jsonb_build_object('expenses', v_exp->'expenses', 'expense_threshold', v_exp->'threshold', 'value_origin', CASE WHEN NOT v_file THEN 'statement' WHEN v_printed_file THEN 'file' WHEN p ? 'user_message' THEN 'message' END)
         || CASE WHEN v_file THEN jsonb_build_object(
-               'owner_balance', v_owner, 'after_period', v_after,
+               'owner_balance', v_owner, 'after_period', v_after, 'file_from', v_export_from,
                'trades', v_trades, 'trades_blocked', v_tblocked, 'export_unknown', v_file_unk,
                'late_count', (SELECT count(*) FROM jsonb_array_elements(v_lines) l WHERE (l->>'late')::boolean),
                'seen_refs', (SELECT COALESCE(jsonb_agg(DISTINCT l->>'ext_ref'), '[]'::jsonb)

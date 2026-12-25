@@ -45,7 +45,8 @@
 --   Rueckgabe: ok:true -> {ok:true, holding_id, buy_tx_id, settlement_balance, settlement_change,
 --   total_shares, avg_purchase_price, group_id, effective, card_lines?} (Post-State nach den Triggern; group_id = Handle der
 --   Uebernahme-Gruppe, sonst NULL; settlement_change = DB-Delta: Bestandsuebernahme 0, normaler Kauf -Kaufbetrag, Kauf im
---   bestaetigten Stand oder Startbetrag 0 mit Hinweis in card_lines, auch Sparplan: fn_offset_confirmed_trade).
+--   bestaetigten Stand oder Startbetrag 0 mit Hinweis in card_lines, auch Sparplan: fn_offset_confirmed_trade; card_lines nennt
+--   auch einen gleichen Kauf, der schon eingetragen ist: fn_possible_duplicate_note, nicht bei Sparplan und Uebernahme).
 --   ok:false ohne Write und ohne RAISE ({reason}; das Tool reicht reason an den Agenten): ohne Ticker/ISIN, Depot-Typ-
 --   Mismatch (mit depot_type), nicht-positive oder unlesbare shares/Kurs (unlesbarer Kurs auch neben cost_basis_total),
 --   unlesbare oder negative order_fee, cost_basis_total unlesbar/<= 0/<= order_fee
@@ -125,6 +126,7 @@ DECLARE
     v_pair       JSONB;
     v_total      NUMERIC;          -- cost_basis_total (Gesamt-Einstand einer Uebernahme), geparst
     v_card       JSONB;       -- Hinweis, wenn der Kauf schon im Kontostand steckt
+    v_offset JSONB;
     v_group      UUID;             -- Handle der Uebernahme-Gruppe (Import haengt weitere Tranchen an)
 BEGIN
     v_dates := finance.fn_resolve_inputs(core.fn_resolve_input_dates(p, ARRAY['transaction_date', 'due_date']), ARRAY['order_fee', 'price_per_share']);   -- unlesbarer Kurs -> {ok:false}, nie still abgeleitet
@@ -319,6 +321,9 @@ BEGIN
     END IF;
 
     SELECT balance INTO v_bal_before FROM finance.account_balances WHERE account_id = v_settle;
+    IF NOT v_existing AND v_rp_id IS NULL THEN   -- vor dem Kauf, sonst faende der Hinweis ihn selbst
+        v_card := NULLIF(finance.fn_possible_duplicate_note(v_settle, -round(COALESCE(v_total, v_shares * v_price + v_fee), 2), v_date, v_holding, v_shares), '[]'::jsonb);
+    END IF;
 
     -- Bestandsuebernahme: Kauf + Gegenbuchung (Verrechnungskonto-Saldo unveraendert) ueber den einen Paar-Baustein.
     IF v_existing THEN
@@ -361,7 +366,8 @@ BEGIN
     END IF;
 
     IF NOT v_existing THEN
-        v_card := finance.fn_offset_confirmed_trade(v_buy);
+        v_offset := finance.fn_offset_confirmed_trade(v_buy);
+        v_card := CASE WHEN v_offset IS NULL THEN v_card ELSE COALESCE(v_card, '[]'::jsonb) || v_offset END;
     END IF;
     -- Post-State nach den Triggern: Verrechnungskonto-Saldo + Holding shares/avg + Anlageklasse.
     SELECT balance INTO v_bal

@@ -17,7 +17,7 @@
 --   Nicht getroffen: neue offene Zeile (Name im Stapel eindeutig gemacht). merged_at = jetzt bei jedem Ergaenzen.
 --   Payload einer Zeile = Werte des Anlege-Werkzeugs (fn_create_recurring_payment bzw. _transfer) plus account_id
 --   (Konto des Auszugs), counterparty_iban, creditor_id, mandate_ref, recurring_kind, series, rhythm_hint,
---   origin_kind, occurrences:[{date, amount (mit Vorzeichen), account_id, period_start, period_end}]; die Sicherheit
+--   origin_kind, occurrences:[{date, amount (mit Vorzeichen), account_id, period_start, period_end, lines?}]; die Sicherheit
 --   wird nicht gespeichert (beim Anzeigen aus den Terminen). Im Stapel liegen keine Verwendungszwecke, keine uebrigen Zeilen.
 --   Eingabe p: {chat_id (Pflicht), mode (statement|export, Default statement); statement: account_id (Pflicht),
 --   balance_verified (ohne true: nichts erkannt), period_start, period_end, lines[] (mit recurring_kind, series, rhythm_hint);
@@ -126,7 +126,7 @@ BEGIN
         v_iban   := CASE WHEN v_entity = 'recurring_transfer' THEN (SELECT a.account_number FROM finance.accounts a WHERE a.id = v_other)
                          ELSE NULLIF(v_s->>'counterparty_iban', '') END;
         SELECT COALESCE(jsonb_agg(jsonb_build_object('date', d->>'date', 'amount', (d->>'amount')::numeric, 'account_id', v_acct.id,
-                   'period_start', v_ps, 'period_end', v_pe) ORDER BY d->>'date'), '[]'::jsonb)
+                   'period_start', v_ps, 'period_end', v_pe) || CASE WHEN d ? 'lines' THEN jsonb_build_object('lines', d->'lines') ELSE '{}'::jsonb END ORDER BY d->>'date'), '[]'::jsonb)
         INTO v_new FROM jsonb_array_elements(COALESCE(v_s->'dates', '[]'::jsonb)) d;
         v_pl := jsonb_strip_nulls(jsonb_build_object(
             'name', v_name, 'series', v_series, 'account_id', v_acct.id, 'recurring_kind', v_s->>'recurring_kind',

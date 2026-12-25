@@ -167,7 +167,7 @@ BEGIN
     IF v_inc IS NOT NULL THEN
         v_day := CASE WHEN v_bal > 0 THEN COALESCE(v_due, v_dl) WHEN v_bal < 0 THEN finance.fn_tax_notice_date(v_date) END;
         IF v_bal <> 0 AND v_acc IS NOT NULL THEN
-            -- gebucht: von Hand (Betrag, Tag +-14) oder auf die Zahlung dieses Bescheids (geplanter Betrag, gebucht wird auch mit Zuschlag).
+            -- gebucht: von Hand (Betrag, Tag +-14) oder auf die Zahlung dieses Bescheids (jeder Betrag: Zuschlag, berichtigte Lesung).
             -- Eine Erstattung gilt wie in fn_reconcile_open_due erst nach 60 Tagen als erledigt: das Finanzamt nennt keinen Tag
             v_settled := CASE WHEN EXISTS (
                     SELECT 1 FROM finance.transactions t WHERE t.account_id = v_acc AND t.amount = -v_bal
@@ -176,8 +176,8 @@ BEGIN
                     SELECT 1 FROM finance.tax_assessments a JOIN finance.tax_assessment_payments ap ON ap.tax_assessment_id = a.id
                     JOIN finance.recurring_payments q ON q.id = ap.recurring_payment_id
                     JOIN finance.transactions t ON t.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(q.id))
-                    WHERE a.kind = 'income_tax' AND a.tax_year = v_year AND a.person_id IS NOT DISTINCT FROM v_person
-                      AND q.amount = -v_bal AND (a.assessment_date = v_date OR t.recurring_due_date = v_day)) THEN 'booked'
+                    WHERE a.kind = 'income_tax' AND a.tax_year = v_year AND a.person_id IS NOT DISTINCT FROM v_person AND sign(q.amount) = sign(-v_bal)
+                      AND (a.assessment_date = v_date OR (t.recurring_due_date = v_day AND -v_bal IN (q.amount, t.amount)))) THEN 'booked'
                 WHEN v_bal < 0 AND v_day <= v_as_of - 60 OR v_bal > 0 AND NOT finance.fn_tax_date_open(v_acc, v_day, v_as_of) THEN 'assumed' END;
         END IF;
         IF v_bal <> 0 AND v_acc IS NOT NULL AND v_settled IS DISTINCT FROM 'booked' THEN

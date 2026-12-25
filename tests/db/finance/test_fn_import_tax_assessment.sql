@@ -497,6 +497,28 @@ BEGIN
     RAISE EXCEPTION USING ERRCODE = 'LA002';
   EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
 
+  -- [29b] erst falsch gelesen und eingeplant, dann der richtige Betrag (auch mit Zuschlag) gebucht, dann richtig gelesen: keine zweite
+  FOREACH n IN ARRAY ARRAY[1252, 1262] LOOP
+  BEGIN
+    v := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 8650, 0, 1242, '2027-03-18') || '{"as_of":"2027-03-01"}');
+    INSERT INTO finance.transactions (account_id, transaction_date, amount, category, recurring_payment_id, recurring_due_date, description)
+      VALUES (v_giro, '2027-03-18', -n, 'other', (v->'payments'->0->>'recurring_payment_id')::int, '2027-03-18', '__tx');
+    w := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 8640, 0, 1252, '2027-03-18'));
+    f := f || pg_temp.chk((w->>'ok')::boolean AND w->'payments' = '[]' AND pg_temp.due(v_giro, '2027-01-01', '2029-12-31') = '', '29b berichtigt ' || n || ': ' || w::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+  END LOOP;
+
+  -- [29c] Gegenprobe: ein geaenderter Bescheid verlangt nach der gebuchten Zahlung noch einmal Geld: das wird geplant
+  BEGIN
+    v := pg_temp.imp(pg_temp.inc('2027-02-15', 2025, 9892, 8650, 0, 1242, '2027-03-18') || '{"as_of":"2027-03-01"}');
+    INSERT INTO finance.transactions (account_id, transaction_date, amount, category, recurring_payment_id, recurring_due_date, description)
+      VALUES (v_giro, '2027-03-18', -1242, 'other', (v->'payments'->0->>'recurring_payment_id')::int, '2027-03-18', '__tx');
+    w := pg_temp.imp(pg_temp.inc('2027-03-19', 2025, 11134, 9892, 0, 1242, '2027-04-23'));
+    f := f || pg_temp.chk((w->>'ok')::boolean AND pg_temp.due(v_giro, '2027-01-01', '2029-12-31') = '2027-04-23:1242.00', '29c neue Forderung: ' || w::text);
+    RAISE EXCEPTION USING ERRCODE = 'LA002';
+  EXCEPTION WHEN SQLSTATE 'LA002' THEN NULL; END;
+
   -- [30] Luecke im Bescheid, der alte Plan laeuft dort weiter: tell_user behauptet nicht, dort sei nichts geplant
   BEGIN
     PERFORM finance.fn_add_recurring_payment(v_giro, -330, 'Einkommensteuer Vorauszahlung', 3::smallint, 'month', 10::smallint, '2027-06-10', '2027-06-10', NULL, 'active', NULL);

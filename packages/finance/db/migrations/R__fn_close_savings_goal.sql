@@ -12,7 +12,7 @@
 --   Zaehlt Transaktionen mit recurring_payment_id in der Vorgaenger-Kette der Rate (nach einer
 --   Reaktivierung liegt die Historie auf der alten rp) oder savings_goal_id = goal.id
 --   (getaggte Einmal-/Entnahme-/Umschicht-Tx ohne Rate-rp zaehlen ebenfalls) oder Journal-Zeilen echter
---   Geldbewegungen (sparplan_buy/derisk/void); bei outcome='completed' auch reine Zuordnungen (manual,
+--   Geldbewegungen (sparplan_buy/derisk/void oder source_tx_id, also auch nach Abbrechen und Wieder-Oeffnen); bei outcome='completed' auch reine Zuordnungen (manual,
 --   Erfuellungs-Historie). Ohne jede Tx/Zeile -> Hard-DELETE.
 --   v_tx_count = 0 -> Hard-DELETE: Sparziel + ggf. verknuepfte RP. Das Reserve-Journal geht per ON DELETE
 --     CASCADE (savings_goal_id) automatisch mit; transactions.savings_goal_id + savings_plans.savings_goal_id
@@ -21,9 +21,12 @@
 --   v_tx_count > 0 -> Soft-Close: goal.status=outcome; RP.status='paused' + valid_to=CURRENT_DATE (Sparrate
 --     endet im Cashflow, Historie bleibt). Bei outcome='cancelled' zusaetzlich: die getaggten Cash-Buchungen
 --     werden freigegeben (transactions.savings_goal_id SET NULL = Historie bleibt, Euros reassignbar) und die
---     verknuepften Sparplaene entkoppelt (savings_plans.savings_goal_id SET NULL). Bei outcome='completed'
---     bleiben Tags/Sparplaene als Erfuellungs-Historie ("dahin ging das Geld"). Das append-only Reserve-Journal
---     wird bei Soft-Close nicht mutiert (append-only-Invariante); der status<>'active'-Filter der Deckungs-Views
+--     verknuepften Sparplaene entkoppelt (savings_plans.savings_goal_id SET NULL). Vorher haelt je geloester Buchung eine
+--     Journal-Zeile (kind manual, source_tx_id) ihren Betrag fest: sonst verloere das Ziel beim Wieder-Oeffnen das gebuchte
+--     Geld, und ein Storno der Buchung nimmt ihn wieder heraus (fn_void_goal_reserve). Alle Glieder der Raten-Kette werden
+--     paused, sonst zaehlte fn_savings_goal_expected ein frueheres nach dem Oeffnen weiter. Bei outcome='completed'
+--     bleiben Tags/Sparplaene als Erfuellungs-Historie ("dahin ging das Geld"). Vorhandene Zeilen des append-only
+--     Reserve-Journals aendert der Soft-Close nie; der status<>'active'-Filter der Deckungs-Views
 --     schliesst die Reserve eines geschlossenen Ziels ohnehin aus.
 --     Soft-Close haengt an eine offene Risiko-Entscheidung (letzter Eintrag accept in savings_goal_risk_decisions) einen
 --     revoke an; Hard-DELETE nimmt die Eintraege per CASCADE mit.
@@ -88,7 +91,7 @@ BEGIN
     WHERE recurring_payment_id = ANY(v_chain)
        OR savings_goal_id = v_goal.id;
     v_tx_count := v_tx_count + (SELECT COUNT(*) FROM finance.savings_goal_reserve_entries
-                                WHERE savings_goal_id = v_goal.id AND (kind <> 'manual' OR v_completed));
+                                WHERE savings_goal_id = v_goal.id AND (kind <> 'manual' OR source_tx_id IS NOT NULL OR v_completed));
 
     IF v_tx_count = 0 THEN
         -- Hard-DELETE: erst Goal (Journal CASCADE; tags/plans SET NULL; FK goal->rp), dann alle Ketten-rps
@@ -106,8 +109,14 @@ BEGIN
             PERFORM finance.fn_end_recurring_chain(v_goal.recurring_payment_id, CURRENT_DATE);
         END IF;
 
-        -- Abgebrochen: Zuordnungen freigeben (Regel im Kopf); das append-only Journal bleibt unberuehrt.
+        -- Abgebrochen: Zuordnungen freigeben, ihr Betrag bleibt je Buchung im Journal (Regel im Kopf).
         IF NOT v_completed THEN
+            INSERT INTO finance.savings_goal_reserve_entries (savings_goal_id, account_id, delta_native, currency, value_date, source_tx_id, kind)
+            SELECT v_goal.id, t.account_id, t.amount, a.currency, t.transaction_date, t.id, 'manual'
+            FROM finance.transactions t JOIN finance.accounts a ON a.id = t.account_id
+            WHERE t.savings_goal_id = v_goal.id AND t.amount <> 0
+            ORDER BY t.id;
+            UPDATE finance.recurring_payments SET status = 'paused' WHERE id = ANY(v_chain);
             UPDATE finance.transactions SET savings_goal_id = NULL WHERE savings_goal_id = v_goal.id;
             UPDATE finance.savings_plans SET savings_goal_id = NULL WHERE savings_goal_id = v_goal.id;
         END IF;

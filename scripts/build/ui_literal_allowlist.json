@@ -230,6 +230,12 @@
                       "reason":  "admin:raise-meldung (Test-Cleanup/Config-Seed, nur Betreiber)"
                   },
                   {
+                      "where":  "packages/finance/db/migrations/R__v_tax_assessment_overview.sql",
+                      "literal":  "Haushalt",
+                      "count":  1,
+                      "reason":  "model:view-wert (Personen-Bezeichnung in Views fuer postgres_select)"
+                  },
+                  {
                       "where":  "packages/finance/db/migrations/R__finance_views.sql",
                       "literal":  "Haushalt",
                       "count":  5,

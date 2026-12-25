@@ -141,10 +141,11 @@ BEGIN
   -- [g] Ausgabenkonto mit Auszug (netto -10 je Tag): Fehlbetrag = 300 + 10 * 30.4375 = 604.38, Note nennt Alltagsausgaben
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
-  VALUES (v_spend, t - 64, t - 35, 1300, 1000, 'EUR', 5, 0, -400, 100, NULL);
+  VALUES (v_spend, t - 124, t - 95, 1600, 1600, 'EUR', 5, 0, 0, 0, NULL),   -- der frueheste zaehlt nie
+         (v_spend, t - 94, t - 35, 1600, 1000, 'EUR', 5, 0, -800, 200, NULL);
   v := finance.fn_savings_funding_fold(ARRAY[v_spend], true);
   a := v->'savings_funding'->'accounts'->0;
-  IF a->>'state' NOT IN ('warn', 'alert') OR (a->>'monthly_gap')::numeric <> 604.38
+  IF a IS NULL OR a->>'state' NOT IN ('warn', 'alert') OR (a->>'monthly_gap')::numeric <> 604.38
      OR v->'savings_funding'->>'note' NOT LIKE '%everyday%' THEN
     RAISE EXCEPTION 'FAIL [g] Fehlbetrag mit Alltagsausgaben, got %', v; END IF;
   RAISE NOTICE 'PASS [g] Alltagsausgaben im Fehlbetrag';

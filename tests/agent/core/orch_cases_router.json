@@ -22,6 +22,8 @@
    "teardown_sql": "UPDATE agent.guide_onboarding_state SET status = 'completed', status_changed_at = now();",
    "expected_route": "finance", "timeout_s": 240,
    "notes": "Router-Flag onboarding_in_progress (Regel 3b) neben einer Datei. Gemessen wird nur das Routing; der Buchhalter darf auf die Einrichtung verweisen. Mock: Szenario mit gleichem match."},
+  {"id": "oc88", "name": "Alltagsausgaben aendern, Satz aus der App -> direkt zum Buchhalter", "task": "Ich möchte die Alltagsausgaben für Tagesgeld Plus ändern.", "chat_id": "test_orc88", "expected_route": "finance", "timeout_s": 240,
+   "notes": "Kontoeinstellung, keine Beratung: ueber den Berater kostete der Satz einen Umweg und lief im Test einmal ins Schritt-Limit. Mock: Szenario mit gleichem match."},
   {"id": "oc87", "name": "Einspruchsfrist eines gespeicherten Steuerbescheids -> Buchhalter (nicht der Dokumenten-Assistent)", "task": "Bis wann kann ich gegen den Steuerbescheid Einspruch einlegen?", "chat_id": "test_orc87",
    "expected_route": "finance", "timeout_s": 240,
    "notes": "Frist und Ergebnis stehen in finance.tax_assessment_overview. Gegenprobe Brief in den Dokumenten nachlesen -> paperless_assistant: oc24."}

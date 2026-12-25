@@ -187,15 +187,16 @@ test('Nach dem Abbruch geht keine Nachricht, kein Modell-Aufruf und kein Merker 
 });
 
 // Zugang, bei dem das Anlegen des Laufs dauert.
-const slowStart = (ms: number): Db => ({ ...db, as: (role) => ({ ...db.as(role), fn: async (name, p) => { if (name === 'agent.fn_run_start') await sleep(ms); return db.as(role).fn(name, p); } }) });
+const slowStart = (ms: number, entered = (): void => {}): Db => ({ ...db, as: (role) => ({ ...db.as(role), fn: async (name, p) => { if (name === 'agent.fn_run_start') { entered(); await sleep(ms); } return db.as(role).fn(name, p); } }) });
 
 test('Abbruch, während der Lauf noch angelegt wird: der Zeitplan beginnt nicht mehr', async () => {
   let began = 0;
   const run = async () => { began++; await sleep(3000); return {}; };
   const stopping = await cron('abbruch_frueh', run);
-  const a = scheduler([stopping], { db: slowStart(300) });
+  let creating = false;
+  const a = scheduler([stopping], { db: slowStart(300, () => { creating = true; }) });
   void a.s.tick();
-  await until(async () => (await state(stopping.key))!.claimed, 'Termin beansprucht');
+  await until(() => creating, 'Lauf wird angelegt');
   const started = performance.now();
   await a.s.stop({ waitMs: 0 });
   assert.ok(performance.now() - started < 2000, 'der Stopp wartet nicht auf den Zeitplan');

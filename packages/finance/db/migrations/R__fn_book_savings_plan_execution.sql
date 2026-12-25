@@ -7,12 +7,12 @@
 --   Vorkommen verschwindet automatisch aus der offenen Liste (kein Write an fn_recurring_due_open).
 --   Ruft fn_book_stock_buy intern auf (Depot, Settlement, Holding/Trigger werden daraus bedient).
 --   Eingabe jsonb: shares, price_per_share (Pflicht, > 0); order_fee (optional, Default 0); entweder
---   savings_plan_name (fruehestes offenes Vorkommen; dazu optional execution_date = vom Nutzer genannter Kauftag, waehlt nie
---   das Buchungsdatum) oder (Kontoauszug-Pfad) recurring_payment_id + due_date (das konkrete Vorkommen, das der Auszug zugeordnet hat) + transaction_date (Ist-Datum, Default due_date); der
+--   savings_plan_name (fruehestes offenes Vorkommen; dazu optional execution_date = vom Nutzer genannter Kauftag, waehlt das
+--   naechstliegende Vorkommen, nie das Buchungsdatum) oder (Kontoauszug-Pfad) recurring_payment_id + due_date (das konkrete Vorkommen, das der Auszug zugeordnet hat) + transaction_date (Ist-Datum, Default due_date); der
 --   Kontoauszug-Pfad vermeidet, dass ein aelteres, noch offenes Vorkommen getroffen wird; Plan ueber den Kettenkopf.
 --   Rueckgabe: ok:true -> {ok:true, holding_id, buy_tx_id, due_date, total_cost, plan_amount, variance (Abweichung in %
 --   zum Planbetrag, informativ), settlement_change, settlement_balance, card_lines? (aus fn_book_stock_buy; steckt der Termin
---   schon im bestaetigten Stand, ist die Aenderung 0), effective}. ok:false ohne Write: {reason} bei shares/price <= 0 oder unlesbar, order_fee unlesbar, rp ohne Sparplan,
+--   schon im bestaetigten Stand, ist die Aenderung 0), effective (execution_date = der gezeigte Termin)}. ok:false ohne Write: {reason} bei shares/price <= 0 oder unlesbar, order_fee unlesbar, rp ohne Sparplan,
 --   Plan nicht gefunden/mehrdeutig/nicht aktiv, kein offenes Vorkommen (aus fn_savings_plan_next_execution
 --   durchgereicht), oder jede Ablehnung von fn_book_stock_buy (z. B. Depot-Typ-Mismatch); {code:'invalid_date'}.
 --   Die null_tag-Note aus fn_book_stock_buy wird nicht durchgereicht (diese fn baut ihren eigenen Return; der
@@ -78,6 +78,8 @@ BEGIN
         SELECT * INTO v_plan FROM finance.savings_plans WHERE id = (v_next->>'savings_plan_id')::int;
         v_due_date := (v_next->>'due_date')::date;
         v_plan_amt := (v_next->>'plan_amount')::numeric;
+        -- Karte = Buchung: der Write nach dem Tipp bekommt den gezeigten Termin fest (inzwischen gebucht -> {ok:false})
+        v_dates := jsonb_set(v_dates, '{resolved,execution_date}', to_jsonb(v_due_date));
     END IF;
     v_tx_date := COALESCE(NULLIF(p->>'transaction_date', '')::date, v_due_date);
 

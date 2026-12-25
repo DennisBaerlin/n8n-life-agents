@@ -213,4 +213,100 @@ BEGIN
   RAISE NOTICE 'PASS next_exec [E/F: uebersprungene Termine und Einzelkaeufe genannt (% Faelle)]', v_n;
 END $$;
 
+-- G) genannter Kauftag gegen offene und gebuchte Termine, naechste Faelligkeit, begrenzte Liste. Tage vor heute, Takt in Wochen
+DO $$
+DECLARE
+  T DATE := CURRENT_DATE;
+  v_settle INT; v_rp INT; v_res JSONB; v_in JSONB; v_n INT := 0; v_x INT; r RECORD; v_reason TEXT;
+BEGIN
+  v_settle := (finance.fn_create_account(jsonb_build_object('name','__test_spn_g_k__','account_type','cash','currency','EUR','opening_balance',5000,
+    'opening_balance_date',(T - 200)::text))->>'account_id')::int;
+  PERFORM finance.fn_create_account(jsonb_build_object('name','__test_spn_g_d__','account_type','stocks_depot','currency','EUR','settlement_id', v_settle));
+  -- gebucht/skip = Termine; teilung = Beginn der Folge-rp. soll_ok = genommener offener Termin; soll_code sonst; soll_dup = genannter
+  -- gebuchter Termin; text/nie = muss/darf nicht im reason stehen (Tage als <n>); soll_liste/soll_mehr = booked_due_dates/booked_more
+  FOR r IN SELECT * FROM (VALUES
+      ('zwei offen, heute genannt',                 1,  7, '{}'::int[], '{}'::int[], NULL::int, 'today'::text, 0::int, NULL::text, NULL::int, NULL::text, NULL::text, NULL::int[], NULL::int),
+      ('zwei offen, Tag beim aelteren',             1,  7, '{}', '{}', NULL, '-6 days',  7, NULL, NULL, NULL, NULL, NULL, NULL),
+      ('zwei offen, kein Tag',                      1,  7, '{}', '{}', NULL, NULL,       7, NULL, NULL, NULL, NULL, NULL, NULL),
+      ('zwei offen, gleicher Abstand',              2, 14, '{}', '{}', NULL, '-7 days', 14, NULL, NULL, NULL, NULL, NULL, NULL),
+      ('gebuchter Kauf noch einmal gemeldet',       1,  7, '{7}', '{}', NULL, '-7 days', NULL, 'occurrence_booked', 7, '%due <0> (only if the user means that one, call again without execution_date)%', NULL, NULL, NULL),
+      ('gebucht, Tag naeher am offenen',            1,  7, '{7}', '{}', NULL, '-3 days', 0, NULL, NULL, NULL, NULL, NULL, NULL),
+      ('gebucht und offen, gleicher Abstand',       2, 14, '{14}', '{}', NULL, '-7 days', 0, NULL, NULL, NULL, NULL, NULL, NULL),
+      ('gebucht, danach zwei offen: der frueheste', 1, 14, '{14}', '{}', NULL, '-14 days', NULL, 'occurrence_booked', 14, '%due <7> (only if%', NULL, NULL, NULL),
+      ('gebucht naeher als uebersprungen',          1, 14, '{7}', '{14}', NULL, '-7 days', NULL, 'occurrence_booked', 7, '%due <0> (only if%', NULL, NULL, NULL),
+      ('uebersprungen naeher als gebucht',          1, 14, '{7}', '{14}', NULL, '-13 days', NULL, 'occurrence_skipped', NULL, '%due <0> (only if%', NULL, '{7}', 0),
+      ('nichts offen, Tag beim gebuchten',          1,  9, '{9}', '{2}', NULL, '-9 days', NULL, 'occurrence_booked', 9, '%next one is due <-5>%without execution_date to see the skipped%', NULL, NULL, NULL),
+      ('uebersprungen, naechster noch nicht faellig', 1, 5, '{}', '{5}', NULL, NULL, NULL, 'occurrence_skipped', NULL, '%is open; the next one is due <-2>.%', NULL, '{}', 0),
+      ('alles gebucht: naechster Termin',           1,  5, '{5}', '{}', NULL, NULL, NULL, '-', NULL, '%The next one is due <-2>.%', NULL, NULL, NULL),
+      ('noch nicht faellig: erster Termin',         1, -5, '{}', '{}', NULL, NULL, NULL, '-', NULL, '%The next one is due <-5>.%', NULL, NULL, NULL),
+      ('naechster Termin auf der alten rp',         1,  5, '{5}', '{}', -3, NULL, NULL, '-', NULL, '%The next one is due <-2>.%', NULL, NULL, NULL),
+      ('acht gebucht: die sechs juengsten',         1, 57, '{50,43,36,29,22,15,8,1}', '{57}', NULL, NULL, NULL, 'occurrence_skipped', NULL, '%Already booked%due <1>, %<36> and 2 more.%', '%<43>%', '{1,8,15,22,29,36}', 2),
+      ('acht gebucht: die sechs um den Tag',        1, 57, '{50,43,36,29,22,15,8,1}', '{57}', NULL, '-57 days', NULL, 'occurrence_skipped', NULL, '%Already booked%<50> and 2 more.%', '%<8>%', '{15,22,29,36,43,50}', 2)
+    ) x(fall, wochen, erster, gebucht, skip, teilung, tag, soll_ok, soll_code, soll_dup, text_soll, text_nie, soll_liste, soll_mehr) LOOP
+    v_n := v_n + 1;
+    v_res := finance.fn_create_savings_plan(jsonb_build_object('name','__test_spn_g' || v_n,'depot_name','__test_spn_g_d__',
+      'isin','DE00SPNGST' || lpad(v_n::text, 2, '0'),'symbol','SPG' || v_n,'security_name','Papier ' || v_n,'amount',90,'schedule_interval',r.wochen,
+      'schedule_unit','week','depot_execution_days','none','first_payment_date',(T - r.erster)::text));
+    v_rp := (v_res->>'recurring_payment_id')::int;
+    IF v_rp IS NULL THEN RAISE EXCEPTION 'SETUP %: %', r.fall, v_res; END IF;
+    INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) SELECT v_rp, T - d FROM unnest(r.skip) d;
+    FOREACH v_x IN ARRAY r.gebucht LOOP
+      v_res := finance.fn_book_savings_plan_execution(jsonb_build_object('recurring_payment_id',v_rp,'due_date',(T - v_x)::text,'shares',1,'price_per_share',90));
+      IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP % Buchung: %', r.fall, v_res; END IF;
+    END LOOP;
+    IF r.teilung IS NOT NULL THEN PERFORM finance.fn_split_recurring_payment(v_rp, T - r.teilung, -100, NULL, NULL, NULL, NULL, NULL, NULL); END IF;
+
+    v_in := jsonb_strip_nulls(jsonb_build_object('savings_plan_name','__test_spn_g' || v_n,'shares',1,'price_per_share',90,'execution_date',r.tag));
+    v_res := finance.fn_savings_plan_next_execution(v_in);
+    IF r.soll_ok IS NOT NULL THEN
+      IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'due_date')::date IS DISTINCT FROM T - r.soll_ok THEN
+        RAISE EXCEPTION 'FAIL next_exec [G %]: Termin T-% erwartet, got %', r.fall, r.soll_ok, v_res; END IF;
+      -- die Buchung nimmt den Termin der Karte
+      v_res := finance.fn_book_savings_plan_execution(v_in);
+      IF (v_res->>'due_date')::date IS DISTINCT FROM T - r.soll_ok
+         OR NOT EXISTS (SELECT 1 FROM finance.transactions b WHERE b.recurring_payment_id = v_rp AND b.recurring_due_date = T - r.soll_ok) THEN
+        RAISE EXCEPTION 'FAIL next_exec [G % gebucht]: %', r.fall, v_res; END IF;
+      CONTINUE;
+    END IF;
+    v_reason := v_res->>'reason';
+    IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR COALESCE(v_res->>'code', '-') <> r.soll_code
+       OR (v_res->>'booked_due_date')::date IS DISTINCT FROM T - r.soll_dup
+       OR r.soll_dup IS NOT NULL AND v_reason NOT LIKE '%due ' || (T - r.soll_dup) || ', which is already booked; never enter it again%' THEN
+      RAISE EXCEPTION 'FAIL next_exec [G %]: % erwartet, got %', r.fall, r.soll_code, v_res; END IF;
+    -- <n> -> Datum
+    FOR v_x IN SELECT (m[1])::int FROM regexp_matches(r.text_soll || COALESCE(r.text_nie, ''), '<(-?\d+)>', 'g') m LOOP
+      r.text_soll := replace(r.text_soll, '<' || v_x || '>', (T - v_x)::text);
+      r.text_nie  := replace(r.text_nie,  '<' || v_x || '>', (T - v_x)::text);
+    END LOOP;
+    IF v_reason NOT LIKE r.text_soll OR v_reason LIKE r.text_nie THEN
+      RAISE EXCEPTION 'FAIL next_exec [G % Grund]: % erwartet, got %', r.fall, r.text_soll, v_reason; END IF;
+    IF r.soll_liste IS NOT NULL AND (v_res->'booked_due_dates' IS DISTINCT FROM (SELECT COALESCE(jsonb_agg(T - d ORDER BY o), '[]'::jsonb)
+           FROM unnest(r.soll_liste) WITH ORDINALITY u(d, o)) OR (v_res->>'booked_more')::int IS DISTINCT FROM r.soll_mehr) THEN
+      RAISE EXCEPTION 'FAIL next_exec [G % Liste]: %', r.fall, v_res; END IF;
+    IF finance.fn_book_savings_plan_execution(v_in) IS DISTINCT FROM v_res THEN RAISE EXCEPTION 'FAIL next_exec [G % durchgereicht]', r.fall; END IF;
+    -- keine Schleife: der genannte Ausweg (ohne execution_date) fuehrt zu einer anderen Auskunft
+    IF r.soll_dup IS NOT NULL AND finance.fn_savings_plan_next_execution(v_in - 'execution_date')->>'code' IS NOT DISTINCT FROM 'occurrence_booked' THEN
+      RAISE EXCEPTION 'FAIL next_exec [G % Schleife]', r.fall; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS next_exec [G: genannter Kauftag, naechste Faelligkeit, Liste (% Faelle)]', v_n;
+END $$;
+
+-- H) zwischen Karte und Tipp wird der gezeigte Termin anderswo gebucht -> Ablehnung statt still des naechsten Termins
+DO $$
+DECLARE
+  T DATE := CURRENT_DATE; v_in JSONB; v_dry JSONB; v_res JSONB;
+BEGIN
+  PERFORM finance.fn_create_savings_plan(jsonb_build_object('name','__test_spn_h','depot_name','__test_spn_g_d__','isin','DE00SPNGST99','symbol','SPH',
+    'security_name','Papier H','amount',90,'schedule_interval',1,'schedule_unit','week','depot_execution_days','none','first_payment_date',(T - 7)::text));
+  v_in := '{"savings_plan_name":"__test_spn_h","shares":1,"price_per_share":90}';
+  v_dry := core.fn_dry_run('finance.fn_book_savings_plan_execution(jsonb)'::regprocedure, v_in);
+  IF (v_dry->>'due_date')::date IS DISTINCT FROM T - 7 THEN RAISE EXCEPTION 'FAIL next_exec [H Karte]: %', v_dry; END IF;
+  PERFORM finance.fn_book_savings_plan_execution(v_in);
+  v_res := finance.fn_book_savings_plan_execution(v_in || (v_dry->'effective'));
+  IF v_res->>'code' IS DISTINCT FROM 'occurrence_booked' OR EXISTS (SELECT 1 FROM finance.transactions b
+       JOIN finance.savings_plans s ON s.recurring_payment_id = b.recurring_payment_id WHERE s.name = '__test_spn_h' AND b.recurring_due_date = T) THEN
+    RAISE EXCEPTION 'FAIL next_exec [H Karte = Buchung]: %', v_res; END IF;
+  RAISE NOTICE 'PASS next_exec [H: die Buchung nimmt nur den Termin der Karte]';
+END $$;
+
 ROLLBACK;

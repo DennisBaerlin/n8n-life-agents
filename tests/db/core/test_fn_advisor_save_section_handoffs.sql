@@ -6,7 +6,8 @@
 --     Wahl noetig -> ganzer Save abgelehnt mit task_index und Kandidaten bzw. Optionen; option waehlt; unbekannter Code
 --     aus dem Paket abgelehnt; wirft die Paket-fn -> Eintrag ohne wanted (neutral);
 --   * neuer Save ersetzt open und beim Vereinbaren zurueckgestellte, nicht die beim Eintragen zurueckgestellten.
---   * neben einem gueltigen Plan: neue planned, dessen Vormerkungen nur markiert, Tausch erst beim Veroeffentlichen.
+--   * neben einem gueltigen Plan: neue planned, dessen Vormerkungen nur markiert, Tausch erst beim Veroeffentlichen; ist eine
+--     ersetzte inzwischen eingetragen, lehnt der Publish ab, bis die Nachfolge neu vereinbart ist.
 BEGIN;
 
 CREATE FUNCTION core.fn_t_precheck(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$
@@ -285,6 +286,39 @@ BEGIN
   IF ((r->>'ok')::boolean IS NOT TRUE OR jsonb_path_query_first(pg_temp.st(), '$.a.topics[*] ? (@.content == "doch").was') IS DISTINCT FROM '""'
      OR EXISTS (SELECT 1 FROM agent.handoff_tasks WHERE text = 'ohne Thema' AND replaced_by_plan_id IS NOT NULL)) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V6 Alt-Text]: % %', r, pg_temp.st(); END IF;
   RAISE NOTICE 'PASS [V6 gestrichen und doch behalten]';
+
+  -- V7) ein ersetzter Eintrag wird waehrend des Entwurfs eingetragen: die geplante Nachfolge legte dasselbe ein zweites Mal an
+  DELETE FROM agent.handoff_tasks WHERE domain = '__hv__'; DELETE FROM agent.advisor_plans WHERE domain = '__hv__';
+  PERFORM pg_temp.sv('a','Sparen','300', pg_temp.ht('ETF Welt 300')); PERFORM pg_temp.sv('a','Auto','Auto', pg_temp.ht('Auto 20'));
+  PERFORM pg_temp.sv('a','Urlaub','Reise', pg_temp.ht('Urlaub 50')); PERFORM pg_temp.pub();
+  PERFORM pg_temp.sv('a','Vorsorge','900', pg_temp.ht('Altersvorsorge 900') || '{"replaces_topic":"Sparen"}');
+  PERFORM pg_temp.sv('a','Urlaub','Reise', pg_temp.ht('Urlaub 60')); PERFORM pg_temp.sv('a','Auto','weg','{"remove":true}');
+  UPDATE agent.handoff_tasks SET created_at = now() - interval '1 hour' WHERE domain = '__hv__' AND status = 'planned';
+  UPDATE agent.handoff_tasks SET status = 'working', claimed_at = now() WHERE domain = '__hv__' AND text IN ('ETF Welt 300', 'Auto 20');
+  FOR v_id IN SELECT id FROM agent.handoff_tasks WHERE domain = '__hv__' AND status = 'working' LOOP
+    PERFORM core.fn_complete_handoff_task(jsonb_build_object('handoff_task_id', v_id, 'chat_id', '111', 'entered_refs', '[{"type":"savings_plan","id":5}]'::jsonb));
+  END LOOP;
+  r := pg_temp.pub();
+  IF ((r->>'ok')::boolean IS NOT FALSE OR r->>'code' IS DISTINCT FROM 'replaced_entry_done'
+     OR r->'entries' IS DISTINCT FROM '[{"topic":"Vorsorge","section_key":"a","entered":["ETF Welt 300"],"planned":["Altersvorsorge 900"]}]'
+     OR r->>'reason' NOT LIKE '%"ETF Welt 300" (savings_plan #5)%"Vorsorge"%"Altersvorsorge 900"%' OR pg_temp.st() IS NULL
+     OR pg_temp.hl('planned') <> '["Vorsorge|Altersvorsorge 900|planned","Urlaub|Urlaub 60|planned"]') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V7 Ablehnung]: % %', r, pg_temp.hl(NULL); END IF;
+  -- nur der Text neu: weiter abgelehnt; die Liste danach neu vereinbart gilt (geaendert oder bewusst beides)
+  PERFORM pg_temp.sv('a','Vorsorge','900 im Monat');
+  IF (pg_temp.pub()->>'code' IS DISTINCT FROM 'replaced_entry_done') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V7 nur Text]'; END IF;
+  PERFORM pg_temp.sv('a','Vorsorge','900 im Monat', pg_temp.ht('ETF Welt auf 900'));
+  r := pg_temp.pub();
+  IF ((r->>'ok')::boolean IS NOT TRUE OR pg_temp.hl(NULL) <> '["Sparen|ETF Welt 300|done","Auto|Auto 20|done","Urlaub|Urlaub 60|open","Vorsorge|ETF Welt auf 900|open"]') IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [V7 neu vereinbart]: % %', r, pg_temp.hl(NULL); END IF;
+  -- gestrichenes Thema, Ersatz unter einem neuen: ebenso
+  PERFORM pg_temp.sv('a','Urlaub','weg','{"remove":true}'); PERFORM pg_temp.sv('a','Reisekasse','70', pg_temp.ht('Reisekasse 70'));
+  UPDATE agent.handoff_tasks SET created_at = now() - interval '1 hour' WHERE domain = '__hv__' AND status = 'planned';
+  UPDATE agent.handoff_tasks SET status = 'done', closed_at = now(), close_reason = 'entered' WHERE domain = '__hv__' AND text = 'Urlaub 60';
+  r := pg_temp.pub();
+  IF (r->'entries' IS DISTINCT FROM '[{"topic":"Reisekasse","section_key":"a","entered":["Urlaub 60"],"planned":["Reisekasse 70"]}]') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V7 neues Thema]: %', r; END IF;
+  PERFORM pg_temp.sv('a','Reisekasse','keine', pg_temp.ht(''));
+  IF ((pg_temp.pub()->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V7 leere Liste]'; END IF;
+  RAISE NOTICE 'PASS [V7 inzwischen eingetragen]';
 END $$;
 
 ROLLBACK;

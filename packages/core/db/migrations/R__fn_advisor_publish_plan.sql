@@ -42,7 +42,8 @@
 --     core.label.final_check {n, passes, resolved, open} bzw. core.tpl.final_check_clean {passes} und je nicht geklaertem
 --     Fund (deferred, accepted) eine raw-Zeile mit seinem Text).
 --   Korrigierbar (fehlendes domain, kein Draft, leeres plan_md, Block-Kollision, ungueltige Plan-Fakten laut Core-
---   Form oder Paket-Validator des Basis-Namens, code final_check_missing | final_check_open {index} | final_check_invalid)
+--   Form oder Paket-Validator des Basis-Namens, code final_check_missing | final_check_open {index} | final_check_invalid, Vormerkung
+--   inzwischen eingetragen: code replaced_entry_done {entries}, agent.fn_advisor_replaced_done)
 --   -> {ok:false, reason [, code]} OHNE Write.
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_advisor_publish_plan(p jsonb)
@@ -85,6 +86,7 @@ DECLARE
     v_rows_pass INT;
     v_lang     TEXT := agent.fn_person_lang(agent.fn_owner_person_id())->>'lang';   -- Plan-Writes sind owner_only
     v_changes  JSONB;
+    v_done     JSONB;
 BEGIN
     IF v_domain IS NULL THEN
         RETURN jsonb_build_object('ok', false,
@@ -140,6 +142,11 @@ BEGIN
 
     IF trim(v_plan_md) = '' THEN
         RETURN jsonb_build_object('ok', false, 'reason', 'plan_md must be non-empty');
+    END IF;
+
+    v_done := agent.fn_advisor_replaced_done(v_rows_plan);
+    IF v_done IS NOT NULL THEN
+        RETURN v_done;
     END IF;
 
     -- Prüfpunkt-Zeilen ersetzen ein mitgeschicktes check_findings/check_passes des Modells.

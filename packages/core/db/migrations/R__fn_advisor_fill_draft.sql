@@ -329,3 +329,42 @@ BEGIN
 END;
 $$;
 REVOKE ALL ON FUNCTION agent.fn_advisor_save_tasks(jsonb) FROM public;
+
+-- agent.fn_advisor_replaced_done(p_plan_id) -> NULL oder die Ablehnung des Publish {ok:false, code:'replaced_entry_done', entries:[{section_key,
+-- topic, entered[], planned[]}], reason}. Eine ersetzte Vormerkung bleibt bis zum Publish eintragbar; ist sie inzwischen erledigt, legte die
+-- vorher geplante Nachfolge dasselbe ein zweites Mal an (ihr Soll ist unveraenderlich, der Buchhalter fuehrt es woertlich aus). Abgelehnt wird,
+-- bis die Liste des Themas neu vereinbart ist (dann juenger als der Abschluss). Nachfolge = geplante des Themas mit derselben Herkunft
+-- (was), bei einem gestrichenen Thema die der neuen Themen des Abschnitts. Sperrt die ersetzten Zeilen: bis zum Tausch wird keine mehr erledigt.
+CREATE OR REPLACE FUNCTION agent.fn_advisor_replaced_done(p_plan_id int)
+RETURNS jsonb
+LANGUAGE plpgsql VOLATILE
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    PERFORM 1 FROM agent.handoff_tasks WHERE replaced_by_plan_id = p_plan_id ORDER BY id FOR UPDATE;
+    RETURN (
+        SELECT jsonb_build_object('ok', false, 'code', 'replaced_entry_done',
+                   'entries', jsonb_agg(to_jsonb(g) - 'labels' ORDER BY g.section_key, g.topic),
+                   'reason', 'an entry of the current plan that this draft replaces was entered in the meantime, publishing would set up a second one: '
+                       || string_agg(format('%s is entered, topic "%s" still plans %s', g.labels, COALESCE(g.topic, g.section_key), g.planned), '; ' ORDER BY g.section_key, g.topic)
+                       || '. Tell the user in one sentence and propose that topic again with its full handoff_tasks list: change the existing thing by '
+                       || 'its name instead of creating a new one; plan a second one only when the user wants both')
+          FROM (SELECT n.section_key, n.topic, jsonb_agg(DISTINCT d.text) AS entered, jsonb_agg(DISTINCT n.text) AS planned,
+                       string_agg(DISTINCT format('"%s"', d.text) || COALESCE((SELECT format(' (%s)', string_agg(concat_ws(' #', x->>'type', x->>'id'), ', '))
+                                                                                 FROM jsonb_array_elements(d.entered_refs) x), ''), ', ') AS labels
+                  FROM agent.advisor_plans ap
+                  JOIN agent.handoff_tasks d ON d.replaced_by_plan_id = ap.id AND d.status = 'done'
+                  JOIN agent.handoff_tasks n ON n.domain = d.domain AND n.person_id = d.person_id AND n.section_key = d.section_key
+                                            AND n.status = 'planned' AND n.created_at < d.closed_at
+                 CROSS JOIN LATERAL (SELECT ap.interview_state->n.section_key AS sec) s
+                 WHERE ap.id = p_plan_id
+                   AND (d.topic IS NULL OR n.topic IS NULL OR EXISTS (
+                        SELECT 1 FROM jsonb_path_query(s.sec, '$.topics[*]') t
+                         WHERE lower(t->>'topic') = lower(n.topic)
+                           AND (lower(t->>'was') = lower(d.topic) OR (NOT t ? 'was' AND NOT EXISTS (
+                                SELECT 1 FROM jsonb_path_query(s.sec, '$.topics[*]') o WHERE lower(o->>'was') = lower(d.topic))))))
+                 GROUP BY n.section_key, n.topic) g
+        HAVING count(*) > 0);
+END;
+$$;
+REVOKE ALL ON FUNCTION agent.fn_advisor_replaced_done(int) FROM public;

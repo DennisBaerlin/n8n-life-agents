@@ -295,6 +295,7 @@ DO $$
 DECLARE v_r JSONB;
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = 'finance' AND person_id IS NULL AND status = 'active') THEN
+        DELETE FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'draft' AND EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = 'parked_finance');  -- Rest eines abgebrochenen Laufs, sonst veroeffentlicht der Seed ihn mit
         v_r := agent.fn_advisor_save_section(jsonb_build_object(
             'domain','finance', 'chat_id','test_fixture', 'plan_name','Haushaltsplan (Testfixture)',
             'section_key','wealth_building', 'topic','REIT-Beimischung',

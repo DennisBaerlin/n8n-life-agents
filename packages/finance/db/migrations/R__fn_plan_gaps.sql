@@ -8,8 +8,8 @@
 --   (finance_advisor_instructions.md "Interview catalog") muss dieselben Keys/Pfeil-Bloecke nennen — contract_lint 28
 --   prueft die Gleichheit. Keys ausserhalb des Katalogs (z. B. umbenannte Alt-Keys) werden ignoriert.
 --   Bestaetigt = die Sektion steht im interview_state irgendeiner veroeffentlichten Version (active/superseded) der
---   Haushalts-Domain 'finance' (person_id NULL): ein neuer Draft startet leer, ohne die Union verschwaenden fruehere
---   Bestaetigungen nach dem naechsten Publish. Der E2E-Sentinel '__e2e_finance__' zaehlt nicht. Eine Sektion, die den
+--   Haushalts-Domain 'finance' (person_id NULL): Versionen von vor dem Auffuellen (agent.fn_advisor_fill_draft) trugen nur die
+--   zuletzt besprochenen Abschnitte, ohne die Union verschwaenden deren fruehere Bestaetigungen. Der E2E-Sentinel '__e2e_finance__' zaehlt nicht. Eine Sektion, die den
 --   Haushalt nicht betrifft, bestaetigt der Berater mit einem kurzen "trifft nicht zu"-Save (Prompt).
 --   Verwertbar (Pflicht-Block in p_facts, vom Renderer uebergeben): die Bloecke = Objekt vorhanden. Notreserve ist
 --   kein Plan-Block — sie ist eine Ruecklage (Sparziel kind emergency_reserve, fn_emergency_reserve_status); ist die

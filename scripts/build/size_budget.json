@@ -142,7 +142,7 @@
 
     { "path": "tests/agent/core/real_ingress_cases.json", "lines": 1865, "bytes": 121550, "_reason": "S4r4 selfpin: Faelle ri127/ri128 (eigener Bot / pinned_message), Liste ohne Folgesatz: ri129/ri130" },
 
-    { "path": "tests/agent/finance/advisor_cases.json", "bytes": 215100, "line_chars": 14295, "_reason": "S4r4 ac43/ac44 bewusst so entschieden (Plan v2 r4-advisor-hinweis)" },
+    { "path": "tests/agent/finance/advisor_cases.json", "bytes": 193168, "line_chars": 14295, "_reason": "S4r4 ac43/ac44 bewusst so entschieden (Plan v2 r4-advisor-hinweis)" },
 
     { "path": "tests/agent/finance/e2e_cases.json", "lines": 775, "bytes": 125122 },
 

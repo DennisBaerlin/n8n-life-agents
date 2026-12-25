@@ -14,6 +14,7 @@
 --     beiden Seiten: der Entwurf gilt, ohne eigene data behaelt er die Bloecke des gueltigen Plans. Ein Block, den der Entwurf
 --     schon traegt, wird nicht uebernommen. Hat nur eine Seite eines Abschnitts Themen, wird der Text der anderen ein eigenes Thema
 --     (Name des Abschnitts), sonst stuende er nicht mehr im Plan. Nur uebernommene Punkt-Nummern wandern hinter die des Entwurfs.
+--     Am Abschnitt: gone {letzte Bezeichnung: was} = in diesem Entwurf gestrichene Themen (agent.fn_advisor_restore_topic).
 --   Familie: agent.fn_advisor_text_topic(p_sec, p_label, p_taken) -> jsonb: Abschnitts-Text als Thema (freie Bezeichnung);
 --     agent.fn_advisor_section_data(p_sec) -> jsonb: Abschnitt mit abgeleiteter data (legacy_data || Themen-data).
 --   Tests: tests/db/core/test_fn_advisor_fill_draft.sql, tests/db/core/test_advisor_plan_carry_upgrade.sql
@@ -129,13 +130,13 @@ END;
 $$;
 
 -- agent.fn_advisor_carry(p_obj, p_blocks, p_shift): Thema oder Abschnitt in Uebernahme-Form: carried, ohne die genannten Bloecke,
--- offene Punkte um p_shift verschoben; Marken eines frueheren Entwurfs fallen weg.
+-- offene Punkte um p_shift verschoben; Marken eines frueheren Entwurfs (was, gone) fallen weg.
 CREATE OR REPLACE FUNCTION agent.fn_advisor_carry(p_obj jsonb, p_blocks text[], p_shift int)
 RETURNS jsonb
 LANGUAGE sql IMMUTABLE
 SET search_path = pg_catalog, pg_temp
 AS $$
-    SELECT (p_obj - 'was' - 'data' - 'open_points') || '{"carried": true}'::jsonb
+    SELECT (p_obj - 'was' - 'gone' - 'data' - 'open_points') || '{"carried": true}'::jsonb
         || CASE WHEN jsonb_typeof(p_obj->'data') = 'object' AND (p_obj->'data') - p_blocks <> '{}'::jsonb
                 THEN jsonb_build_object('data', (p_obj->'data') - p_blocks) ELSE '{}'::jsonb END
         || CASE WHEN jsonb_typeof(p_obj->'open_points') = 'array'
@@ -221,8 +222,9 @@ REVOKE ALL ON FUNCTION agent.fn_advisor_fill_draft(int) FROM public;
 
 -- agent.fn_advisor_restore_topic(p_base, p_state, p_section, p_topic) -> jsonb: ein im Entwurf gestrichenes Thema, das doch wieder
 -- gespeichert wird, ist nicht neu: der Stand mit dem Thema des gueltigen Plans (p_base) in Uebernahme-Form wie beim Auffuellen (was,
--- Zahlen ohne inzwischen vergebene Bloecke, offene Punkte mit freien Nummern). NULL = nichts zurueckzuholen (steht noch im Entwurf,
--- heisst dort anders, fehlt im gueltigen Plan). Rechnet nur, ohne Write.
+-- Zahlen ohne inzwischen vergebene Bloecke, offene Punkte mit freien Nummern). Gesucht wird unter der letzten Bezeichnung im Entwurf
+-- (gone), sonst unter der des gueltigen Plans. NULL = nichts zurueckzuholen (steht noch im Entwurf, heisst dort anders, fehlt im
+-- gueltigen Plan). Rechnet nur, ohne Write.
 CREATE OR REPLACE FUNCTION agent.fn_advisor_restore_topic(p_base int, p_state jsonb, p_section text, p_topic text)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE
@@ -230,16 +232,19 @@ SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
     v_topics jsonb := p_state->p_section->'topics';
+    v_was    text  := COALESCE(p_state->p_section->'gone'->>lower(p_topic), p_topic);
     v_hit    jsonb;
 BEGIN
     IF p_base IS NULL OR p_topic IS NULL OR jsonb_typeof(v_topics) IS DISTINCT FROM 'array'
        OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_topics) t WHERE lower(btrim(t->>'topic')) = lower(p_topic)) THEN
         RETURN NULL;
     END IF;
-    SELECT t INTO v_hit
+    -- Bezeichnungen des Entwurfs leer: ein neues Thema unter der alten Bezeichnung verschmilzt sonst mit dem gesuchten
+    SELECT t || jsonb_build_object('topic', p_topic) INTO v_hit
       FROM agent.advisor_plans ap,
-           jsonb_array_elements(agent.fn_advisor_fill_state(ap.interview_state, p_state, ap.domain, ap.person_id)->p_section->'topics') t
-     WHERE ap.id = p_base AND t ? 'was' AND lower(btrim(t->>'topic')) = lower(p_topic)
+           jsonb_array_elements(agent.fn_advisor_fill_state(ap.interview_state, jsonb_set(p_state, ARRAY[p_section, 'topics'],
+               (SELECT jsonb_agg(o || '{"topic": ""}'::jsonb) FROM jsonb_array_elements(v_topics) o)), ap.domain, ap.person_id)->p_section->'topics') t
+     WHERE ap.id = p_base AND t->'carried' = 'true'::jsonb AND lower(t->>'was') = lower(v_was)
        AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_topics) o WHERE lower(o->>'was') = lower(t->>'was'))
      LIMIT 1;
     IF v_hit IS NULL THEN
@@ -264,8 +269,8 @@ $$;
 
 -- agent.fn_advisor_save_tasks(p) -> jsonb (Ids der neuen): vereinbarte Aufgaben eines Saves (WRITE, nur aus
 -- agent.fn_advisor_save_section nach allen Pruefungen). Eingabe: plan_id (Entwurf), base (base_plan_id oder NULL), domain, package,
--- person_id, section_key, topic, was, replaces (alte Bezeichnung), remove, restored (gestrichenes Thema kommt zurueck), given (Liste angegeben), topics (des Abschnitts nach dem
--- Save), tasks, checked (Vorpruefung je Aufgabe), open_points (des Ziels). Ohne base (erster Plan) ersetzt eine angegebene Liste die offenen.
+-- person_id, section_key, topic, was, replaces (alte Bezeichnung), remove, restored (gestrichenes Thema kommt zurueck), given (Liste
+-- angegeben), topics (des Abschnitts nach dem Save), tasks, checked (Vorpruefung je Aufgabe), open_points (des Ziels). Ohne base (erster Plan) ersetzt eine angegebene Liste die offenen.
 -- Mit base zaehlt bis zum Publish nur der gueltige Plan: neue entstehen als planned, geloescht und umbenannt werden nur eigene
 -- planned; die des gueltigen Plans (auch beanspruchte) bekommen replaced_by_plan_id und bleiben bis dahin eintragbar.
 CREATE OR REPLACE FUNCTION agent.fn_advisor_save_tasks(p jsonb)
@@ -334,7 +339,10 @@ REVOKE ALL ON FUNCTION agent.fn_advisor_save_tasks(jsonb) FROM public;
 -- topic, entered[], planned[]}], reason}. Eine ersetzte Vormerkung bleibt bis zum Publish eintragbar; ist sie inzwischen erledigt, legte die
 -- vorher geplante Nachfolge dasselbe ein zweites Mal an (ihr Soll ist unveraenderlich, der Buchhalter fuehrt es woertlich aus). Abgelehnt wird,
 -- bis die Liste des Themas neu vereinbart ist (dann juenger als der Abschluss). Nachfolge = geplante des Themas mit derselben Herkunft
--- (was), bei einem gestrichenen Thema die der neuen Themen des Abschnitts. Sperrt die ersetzten Zeilen: bis zum Tausch wird keine mehr erledigt.
+-- (was), bei einem gestrichenen Thema die der neuen Themen des Abschnitts (ob beides zusammengehoert, weiss nur der Berater). topic NULL =
+-- Abschnitt ohne Themen; eine geplante ohne Thema nennt das Thema, dessen Liste sie abloest (das mit dem Alt-Text, was = '').
+-- Grenze: Bleibt das alte Thema mit geleerter Liste stehen oder liegt der Ersatz in einem anderen Abschnitt, greift die Ablehnung nicht.
+-- Sperrt die ersetzten Zeilen: bis zum Tausch wird keine mehr erledigt.
 CREATE OR REPLACE FUNCTION agent.fn_advisor_replaced_done(p_plan_id int)
 RETURNS jsonb
 LANGUAGE plpgsql VOLATILE
@@ -345,25 +353,28 @@ BEGIN
     RETURN (
         SELECT jsonb_build_object('ok', false, 'code', 'replaced_entry_done',
                    'entries', jsonb_agg(to_jsonb(g) - 'labels' ORDER BY g.section_key, g.topic),
-                   'reason', 'an entry of the current plan that this draft replaces was entered in the meantime, publishing would set up a second one: '
-                       || string_agg(format('%s is entered, topic "%s" still plans %s', g.labels, COALESCE(g.topic, g.section_key), g.planned), '; ' ORDER BY g.section_key, g.topic)
-                       || '. Tell the user in one sentence and propose that topic again with its full handoff_tasks list: change the existing thing by '
-                       || 'its name instead of creating a new one; plan a second one only when the user wants both')
-          FROM (SELECT n.section_key, n.topic, jsonb_agg(DISTINCT d.text) AS entered, jsonb_agg(DISTINCT n.text) AS planned,
-                       string_agg(DISTINCT format('"%s"', d.text) || COALESCE((SELECT format(' (%s)', string_agg(concat_ws(' #', x->>'type', x->>'id'), ', '))
+                   'reason', 'an entry of the current plan that this draft replaces was entered in the meantime, publishing may set up a second one: '
+                       || string_agg(format('%s is entered, %s still plans %s', g.labels, COALESCE('topic "' || g.topic || '"', format('section "%s" without a topic', g.section_key)),
+                                            g.planned), '; ' ORDER BY g.section_key, g.topic)
+                       || '. Tell the user in one sentence and propose exactly what is named here again with its full handoff_tasks list: change the existing thing by '
+                       || 'its name instead of creating a new one; when the two are unrelated or the user wants both, the same list again is enough')
+          FROM (SELECT n.section_key, l.topic, jsonb_agg(DISTINCT d.text) AS entered, jsonb_agg(DISTINCT n.text) AS planned,
+                       string_agg(DISTINCT format('"%s"', d.text) || COALESCE((SELECT ' (' || string_agg(concat_ws(' #', x->>'type', x->>'id'), ', ') || ')'
                                                                                  FROM jsonb_array_elements(d.entered_refs) x), ''), ', ') AS labels
                   FROM agent.advisor_plans ap
                   JOIN agent.handoff_tasks d ON d.replaced_by_plan_id = ap.id AND d.status = 'done'
                   JOIN agent.handoff_tasks n ON n.domain = d.domain AND n.person_id = d.person_id AND n.section_key = d.section_key
                                             AND n.status = 'planned' AND n.created_at < d.closed_at
                  CROSS JOIN LATERAL (SELECT ap.interview_state->n.section_key AS sec) s
+                 CROSS JOIN LATERAL (SELECT COALESCE(n.topic, (SELECT t->>'topic' FROM jsonb_path_query(s.sec, '$.topics[*]') WITH ORDINALITY AS x(t, i)
+                                                                ORDER BY (t->>'was') IS NOT DISTINCT FROM '' DESC, i LIMIT 1)) AS topic) l
                  WHERE ap.id = p_plan_id
                    AND (d.topic IS NULL OR n.topic IS NULL OR EXISTS (
                         SELECT 1 FROM jsonb_path_query(s.sec, '$.topics[*]') t
                          WHERE lower(t->>'topic') = lower(n.topic)
                            AND (lower(t->>'was') = lower(d.topic) OR (NOT t ? 'was' AND NOT EXISTS (
                                 SELECT 1 FROM jsonb_path_query(s.sec, '$.topics[*]') o WHERE lower(o->>'was') = lower(d.topic))))))
-                 GROUP BY n.section_key, n.topic) g
+                 GROUP BY n.section_key, l.topic) g
         HAVING count(*) > 0);
 END;
 $$;

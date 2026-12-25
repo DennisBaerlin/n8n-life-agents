@@ -319,6 +319,60 @@ BEGIN
   PERFORM pg_temp.sv('a','Reisekasse','keine', pg_temp.ht(''));
   IF ((pg_temp.pub()->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V7 leere Liste]'; END IF;
   RAISE NOTICE 'PASS [V7 inzwischen eingetragen]';
+
+  -- V8) geplant ohne Thema: der in der Ablehnung genannte Weg loest die Sperre. Erst ein Abschnitt ohne Themen ...
+  DELETE FROM agent.handoff_tasks WHERE domain = '__hv__'; DELETE FROM agent.advisor_plans WHERE domain = '__hv__';
+  PERFORM pg_temp.sv('a',NULL,'Alt', pg_temp.ht('Rate 300')); PERFORM pg_temp.pub();
+  PERFORM pg_temp.sv('a',NULL,'Alt 900', pg_temp.ht('Rate 900'));
+  UPDATE agent.handoff_tasks SET created_at = now() - interval '1 hour' WHERE domain = '__hv__' AND status = 'planned';
+  UPDATE agent.handoff_tasks SET status = 'done', closed_at = now(), close_reason = 'entered' WHERE domain = '__hv__' AND text = 'Rate 300';
+  r := pg_temp.pub();
+  IF (r->>'code' IS DISTINCT FROM 'replaced_entry_done' OR r->>'reason' NOT LIKE '%section "a" without a topic still plans%' OR r->>'reason' LIKE '%topic "a"%'
+     OR r->>'reason' NOT LIKE '%may set up a second one%the same list again%') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V8 ohne Themen]: %', r; END IF;
+  -- ... dann der Alt-Text als Thema neben einem neuen: genannt ist seine Bezeichnung
+  PERFORM pg_temp.sv('a','Neu','neu');
+  r := pg_temp.pub();
+  IF (r->'entries'->0->>'topic' IS DISTINCT FROM jsonb_path_query_first(pg_temp.st(), '$.a.topics[*] ? (@.was == "")')->>'topic'
+     OR r->>'reason' NOT LIKE '%topic "' || (r->'entries'->0->>'topic') || '" still plans%') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V8 Alt-Text-Thema]: % %', r, pg_temp.st(); END IF;
+  PERFORM pg_temp.sv('a', r->'entries'->0->>'topic', 'Alt 900', pg_temp.ht('Rate auf 900'));
+  r := pg_temp.pub();
+  IF ((r->>'ok')::boolean IS NOT TRUE OR pg_temp.hl(NULL) <> jsonb_build_array('Rate 300|done', (SELECT topic FROM agent.handoff_tasks WHERE text = 'Rate auf 900') || '|Rate auf 900|open')) IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [V8 geloest]: % %', r, pg_temp.hl(NULL); END IF;
+  -- ohne Alt-Text-Thema (Vormerkung eines alten Entwurfs): auch dann ein Thema, dessen Liste sie abloest
+  PERFORM pg_temp.sv('a','Neu','weg','{"remove":true}'); PERFORM pg_temp.sv('a','Zwei','zwei');
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, created_at) VALUES ('__hv__','core','erika','a','other','alt geplant','planned',now() - interval '1 hour');
+  UPDATE agent.handoff_tasks SET replaced_by_plan_id = (SELECT id FROM agent.advisor_plans WHERE domain = '__hv__' AND status = 'draft') WHERE domain = '__hv__' AND text = 'Rate auf 900';
+  UPDATE agent.handoff_tasks SET status = 'done', closed_at = now(), close_reason = 'entered' WHERE domain = '__hv__' AND text = 'Rate auf 900';
+  r := pg_temp.pub();
+  IF (r->>'code' IS DISTINCT FROM 'replaced_entry_done') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V8 alter Entwurf]: %', r; END IF;
+  PERFORM pg_temp.sv('a', r->'entries'->0->>'topic', 'x', pg_temp.ht(''));
+  IF ((pg_temp.pub()->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V8 alter Entwurf geloest]: %', r; END IF;
+  RAISE NOTICE 'PASS [V8 geplant ohne Thema]';
+
+  -- V9) umbenannt, gestrichen, unter der neuen Bezeichnung doch behalten: dasselbe Thema des gueltigen Plans
+  DELETE FROM agent.handoff_tasks WHERE domain = '__hv__'; DELETE FROM agent.advisor_plans WHERE domain = '__hv__';
+  PERFORM pg_temp.sv('a','Sparen','300', pg_temp.ht('Rate 300') || '{"section_data":{"goal":{"x":1}},"open_points":["Depot klaeren"]}'); PERFORM pg_temp.sv('a','Auto','Auto');
+  PERFORM pg_temp.pub();
+  PERFORM pg_temp.sv('a','Vorsorge','300','{"replaces_topic":"Sparen"}');
+  PERFORM pg_temp.sv('a','Sparen','anderes Sparen','{"section_data":{"glidepath":{"x":7}}}');      -- alte Bezeichnung neu vergeben, eigener Block
+  PERFORM pg_temp.sv('a','Vorsorge','weg','{"remove":true}');
+  r := pg_temp.sv('a','vorsorge','doch');
+  IF ((r->>'ok')::boolean IS NOT TRUE OR jsonb_path_query_array(pg_temp.st(), '$.a.topics[*] ? (@.was == "Sparen").topic') IS DISTINCT FROM '["vorsorge"]'
+     OR jsonb_path_query_first(pg_temp.st(), '$.a.topics[*] ? (@.topic == "vorsorge").data') IS DISTINCT FROM jsonb_path_query_first(pg_temp.st('active'), '$.a.topics[*] ? (@.topic == "Sparen").data')
+     OR (SELECT count(*) FROM core.fn_plan_open_points(pg_temp.st())) <> 1 OR EXISTS (SELECT 1 FROM agent.handoff_tasks WHERE text = 'Rate 300' AND replaced_by_plan_id IS NOT NULL)) IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [V9 zurueckgeholt]: % %', r, pg_temp.st(); END IF;
+  -- zweites Streichen nach dem Zurueckholen, wieder zurueck, diesmal mit leerer Liste: Thema und Zahlen bleiben, die Vormerkung entfaellt
+  PERFORM pg_temp.sv('a','vorsorge','doch nicht','{"remove":true}');
+  IF (pg_temp.st()->'a'->'data' ? 'goal' OR NOT EXISTS (SELECT 1 FROM agent.handoff_tasks WHERE text = 'Rate 300' AND replaced_by_plan_id IS NOT NULL AND status = 'open')) IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [V9 zweites Streichen]: %', pg_temp.st(); END IF;
+  r := pg_temp.sv('a','Vorsorge','ohne Rate', pg_temp.ht(''));
+  IF ((r->>'ok')::boolean IS NOT TRUE OR pg_temp.st()->'a'->'data'->'goal'->>'x' IS DISTINCT FROM '1') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V9 leere Liste]: % %', r, pg_temp.st(); END IF;
+  r := pg_temp.pub();
+  IF ((r->>'ok')::boolean IS NOT TRUE OR pg_temp.hl(NULL) <> '[]') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V9 publish]: % %', r, pg_temp.hl(NULL); END IF;
+  -- die Merkliste gilt nur fuer diesen Entwurf
+  PERFORM pg_temp.sv('a','Auto','Auto 2');
+  IF (pg_temp.st()->'a' ? 'gone') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V9 Merkliste im naechsten Entwurf]: %', pg_temp.st(); END IF;
+  RAISE NOTICE 'PASS [V9 umbenannt, gestrichen, doch behalten; zweites Streichen; leere Liste]';
 END $$;
 
 ROLLBACK;

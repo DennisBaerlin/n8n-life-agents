@@ -1131,7 +1131,7 @@
   "core.update.toast.started": "Das Update startet in spätestens einer Minute",
   "core.update.toast.running": "Ein Update läuft schon",
   "core.update.toast.invalid": "Dieser Knopf gilt nicht mehr",
-  "core.update.toast.no_retry": "Erneut versuchen geht hier nicht mehr, siehe „Hilfe zum Update“",
+  "core.update.toast.no_retry": "Erneut versuchen geht hier nicht mehr, siehe „Anleitung zum Update“",
   "core.update.running": "Das Update auf {tag} läuft. Ich bin ein paar Minuten nicht erreichbar und melde mich danach.",
   "core.update.done": "✅ Das Update auf {tag} ist fertig. Du kannst mich wieder ganz normal benutzen.",
   "core.update.done_open": "⚠️ {tag} ist installiert, aber ein früheres Update auf {to} ist noch nicht fertig. Deine Daten sind schon zum Teil darauf umgebaut, darum läuft dein Assistent vielleicht nicht vollständig.",

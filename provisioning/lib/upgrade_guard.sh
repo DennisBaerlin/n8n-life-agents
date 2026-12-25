@@ -274,6 +274,7 @@ upgrade_prepare() {
     # Ohne Schluessel und ohne core-Schema kam die Erstinstallation nie bis zu den Nutzerdaten (oder der Owner hat
     # UPGRADE_ALLOW_NO_BACKUP=1 gesetzt) -> ohne Sicherung weiter.
     warn "Kein Sicherungsschlüssel — Update ohne Sicherung (Erstinstallation nie abgeschlossen bzw. bewusst so gewählt)."
+    _upg_backup_recorded ''
   elif _upg_snapshot "$_UPG_KEY" "$backup"; then
     _upg_backup_recorded "$backup"
   else
@@ -307,10 +308,10 @@ _upg_mark_swapping() {
 
 # _upg_backup_recorded <sicherung> — eine vorhandene Sicherung fuer den Rueckweg + die Chat-Meldung festhalten (frischer
 #   UND fortgesetzter Lauf): Begleitdatei <sicherung>.meta = Kopie des Merkzettels (lifeagents rollback kennt den
-#   Vorgaenger so auch NACH upgrade_finish, wenn der Merkzettel weg ist) + result_set backup. Ohne Sicherung no-op.
+#   Vorgaenger so auch NACH upgrade_finish, wenn der Merkzettel weg ist) + result_set backup (leer = es gibt keine).
 _upg_backup_recorded() {
   local b="$1"
-  [ -n "$b" ] && [ -s "$b" ] || return 0
+  [ -n "$b" ] && [ -s "$b" ] || { result_set backup ''; return 0; }
   if [ -f "$UPGRADE_MARKER" ] && ! cmp -s "$UPGRADE_MARKER" "${b}.meta"; then write_file "${b}.meta" 0600 < "$UPGRADE_MARKER"; fi
   result_set backup "$b"
 }
@@ -402,7 +403,15 @@ _upg_rollback_src() {
 }
 
 # upgrade_can_rollback — kann `lifeagents rollback` jetzt zurueck? Die Meldungen nennen den Weg nur dann.
-upgrade_can_rollback() { _upg_compose_can_rollback "$(_upg_rollback_src)"; }
+upgrade_can_rollback() {
+  local src; src="$(_upg_rollback_src)"
+  _upg_compose_can_rollback "$src" && ! _release_is_gone "$(read_env_value "$src" FROM_RELEASE || true)"
+}
+
+# _upg_rollback_confirm <version> -> yes | no | leer (abgebrochen, kein Terminal). Steht hier, weil contract_lint 12d die Eingabe je Datei freigibt.
+_upg_rollback_confirm() {
+  printf '%s\t%s\n%s\t%s\n' "Ja, zurück auf $1" yes 'Abbrechen' no | ui_choose 'Wirklich zurücksetzen?'
+}
 
 # upgrade_open_to <installiert> -> die Version, an der die Daten schon sind (TO_RELEASE), wenn ein Update offen und <installiert>
 #   aelter ist; sonst rc 1. Die eine Regel fuer Terminal, doctor und Chat.

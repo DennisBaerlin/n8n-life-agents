@@ -1131,7 +1131,7 @@
   "core.update.toast.started": "The update starts within a minute",
   "core.update.toast.running": "An update is already running",
   "core.update.toast.invalid": "This button is no longer valid",
-  "core.update.toast.no_retry": "Retrying is no longer possible here, see “Help with the update”",
+  "core.update.toast.no_retry": "Retrying is no longer possible here, see “Update instructions”",
   "core.update.running": "The update to {tag} is running. I'll be unreachable for a few minutes and will get back to you afterwards.",
   "core.update.done": "✅ The update to {tag} is done. You can use me as usual again.",
   "core.update.done_open": "⚠️ {tag} is installed, but an earlier update to {to} is not finished. Your data is already partly converted to it, so your assistant may not be running completely.",

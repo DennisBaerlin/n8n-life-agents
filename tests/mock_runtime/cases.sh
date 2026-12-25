@@ -2136,6 +2136,11 @@ eq KU.unterbrochen-mit-merkzettel-n8n-an n8n "$(ku_case 1 '[{"id":3,"tag":"v9.1.
 eq KU.ohne-merkzettel-nichts '' "$(ku_case 0 '[{"id":3,"tag":"v9.1.0","kind":"update","outcome":"interrupted"}]')"
 eq KU.nichts-erholt-nichts '' "$(ku_case 1 '[]')"
 
+# Ein Satz, der auf den Knopf zeigt, nennt ihn, wie er heisst.
+for l in de en ko; do for k in toast.no_retry todo.help_hint done_not_ready; do
+  if jq -e --arg k "core.update.$k" '. as $t | .[$k] | contains($t["core.update.button.help"])' "$ROOT/packages/core/locales/$l.json" >/dev/null; then pass "KU.knopf-name-$l-$k"; else fail "KU.knopf-name-$l-$k" "Knopf-Text fehlt"; fi
+done; done
+
 # ---------------------------------------------------------------------------- SH: Frist fuer den Wechsel-Helfer
 # Haengt der Helfer (laeuft, schreibt aber 30 min nichts mehr; Frist wie doctor), haelt er sonst jeden Tick auf "wait" und
 # jeden neuen Auftrag dahinter. Nach der Frist: Helfer anhalten, nach dem eigenen Image entscheiden (wie bei einem
@@ -2371,12 +2376,15 @@ bl_guard() (   # bl_guard <pg-laeuft 0|1> <abfrage-ausgabe|FAIL> [version-da 0|1
     svc_up() { : > "$BL_W/bl.started"; }; rt_wait_healthy() { :; }; pg_wait_ready() { :; }
     pg_su_psql() { case "$*" in *pg_database*) echo 1 ;; *) [ "$BL_OUT" != FAIL ] || return 3; printf "x\nbaseline-missing: %s\n" "$BL_OUT" ;; esac; }
     schema_baseline_guard' _ "$ROOT" 2>&1)" || rc=$?
+  printf '%s' "$err" > "$W/bl.err"
   printf '%s|%s|%s|%s|%s|%s' "$rc" "$(read_env_value "$W/bl.result" status 2>/dev/null)" \
     "$(read_env_value "$W/bl.result" reason_code 2>/dev/null)" "$(read_env_value "$W/bl.result" changed 2>/dev/null)" \
     "$(case "$err" in *'core finance'*'docker exec -it la-x-master lifeagents update --version v0.51.0-rc.8'*) printf satz ;;
        *'nicht geantwortet'*'docker exec -it la-x-master lifeagents doctor'*) printf unlesbar ;; esac)" "$([ -e "$W/bl.started" ] && printf ja)"
 )
 eq BL.zu-alt-bricht-ab '1|failed|master_image|false|satz|' "$(bl_guard 1 'core finance')"
+eq BL.zu-alt-sagt-was-gilt 'Dein Assistent läuft weiter. Für neuere Versionen brauchst du erst einen Zwischenschritt: Gib „docker exec -it la-x-master lifeagents update --version v0.51.0-rc.8“ ein und starte das Update danach erneut.' "$(grep -o 'Dein Assistent.*' "$W/bl.err")"
+if [ "$(grep -o 'Das Update wurde angehalten.*' "$W/bl.err" | wc -m)" -le 300 ]; then pass BL.satz-passt-in-die-meldung; else fail BL.satz-passt-in-die-meldung "$(cat "$W/bl.err")"; fi
 eq BL.aktuell-laeuft-durch '0|||||' "$(bl_guard 1 '')"
 eq BL.ohne-postgres-frisch '0|||||' "$(bl_guard 0 'core' 0)"
 eq BL.postgres-aus-bestand-startet-und-prueft '1|failed|master_image|false|satz|ja' "$(bl_guard 0 'core finance' 1)"
@@ -2386,6 +2394,7 @@ eq BL.ledger-unbekannt-bricht-ab '1|failed|db|false|unlesbar|' "$(bl_guard 1 '?'
 : > "$W/bl.offen"
 eq BL.offenes-update-abfrage-fehler '1|failed|db|true|unlesbar|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 FAIL)"
 eq BL.offenes-update-zu-alt '1|failed|master_image|true|satz|' "$(export UPGRADE_MARKER="$W/bl.offen"; bl_guard 1 'core finance')"
+eq BL.offenes-update-verspricht-nichts 0 "$(grep -c 'läuft weiter' "$W/bl.err")"
 
 # TP: Adressen des eigenen Reverse Proxys (lib/trusted_proxies.sh, Weg proxy aus der Antwort-Datei): gueltig wird
 # normalisiert (/32 weg, Netz auf Netzadresse, Enthaltenes und Doppeltes faellt weg, leer = 127.0.0.1), ungueltig = rc 1.

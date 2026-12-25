@@ -160,17 +160,17 @@ _ur_bot_up() {
 
 # _ur_report <request_id> <phase> [key=value ...] — Meldung zum Auftrag bauen (core.fn_update_report) und senden; erst nach
 #   2xx gilt sie als zugestellt. Zusatz-Felder (bot_up, backup, log, missing, failed, latest, to) als key=value, leere zaehlen nicht;
-#   ohne backup/to gelten Sicherung und Ziel eines offenen Updates (ein unterbrochener Lauf traegt keine in seinem Auftrag),
+#   ohne backup/to gelten Sicherung (leer = keine da) und Ziel eines offenen Updates (ein unterbrochener Lauf traegt keine in seinem Auftrag),
 #   can_rb=false: `lifeagents rollback` kann nicht laufen. Texte/Knoepfe kommen aus der DB, die Befehle darin (cli, cli_tty) aus
 #   rt_master_cli_hint. Immer rc 0: unter set -e darf eine Meldung nie den Runner beenden.
 _ur_report() {
   local id="$1" phase="$2"; shift 2
-  local p kv out
+  local p kv out open
   p="$(jq -nc --argjson id "$id" --arg ph "$phase" --arg h "$(lifeagents_help_url)" --arg s "$PROVISION_REPO_SLUG" \
          --arg c "$(rt_master_cli_hint)" --arg ct "$(rt_master_cli_hint tty)" \
-         --arg b "$(upgrade_open_backup || true)" --arg to "$(upgrade_open_to "$(_ur_installed)" || true)" \
+         --argjson b "$(if open="$(upgrade_open_backup)"; then jq -nc --arg b "$open" '{backup:$b}'; else echo '{}'; fi)" --arg to "$(upgrade_open_to "$(_ur_installed)" || true)" \
          --argjson rb "$(if upgrade_can_rollback; then echo true; else echo false; fi)" \
-         '{request_id:$id, phase:$ph, help_url:$h, repo_slug:$s, cli:$c, cli_tty:$ct} + (if $b == "" then {} else {backup:$b} end)
+         '{request_id:$id, phase:$ph, help_url:$h, repo_slug:$s, cli:$c, cli_tty:$ct} + $b
           + (if $to == "" then {} else {to:$to} end) + (if $rb then {} else {can_rb:false} end)')"
   for kv in "$@"; do
     [ -n "${kv#*=}" ] || continue
@@ -232,7 +232,7 @@ _ur_finish() {
   fi
   if [[ "$o" = failed || "$o" = held ]] && open="$(upgrade_open_backup)"; then
     [ "$ch" != false ] || ch=true
-    report="$(jq -c --arg b "$open" 'if (.backup // "") == "" and $b != "" then . + {backup:$b} else . end' <<<"$report")"
+    report="$(jq -c --arg b "$open" 'if (.backup // "") == "" then . + {backup:$b} else . end' <<<"$report")"
   fi
   p="$(jq -nc --argjson id "$id" --arg o "$o" --arg st "$st" --arg rc "$rc" --arg ch "$ch" --arg d "$d" --argjson rep "$report" \
          '{id:$id, outcome:$o, stage:$st, reason_code:$rc, detail:$d, report:$rep,
@@ -419,10 +419,11 @@ _ur_run_one() {
 # _ur_conclude <id> <exit-code> <ergebnis-datei> <log> — Ergebnis eines Update-Laufs lesen, Auftrag abschliessen, melden
 #   (Chat-Runner und Fortsetzung nach einem master-Wechsel). Loescht die Ergebnis-Datei.
 _ur_conclude() {
-  local id="$1" rc="$2" rf="$3" log="$4" status stage changed reason missing failed backup detail open_to
+  local id="$1" rc="$2" rf="$3" log="$4" status stage changed reason missing failed detail open_to
+  local -a backup=()   # nur, wenn der Lauf etwas zur Sicherung sagt; leer heisst dann: es gibt keine
   status="$(_ur_result "$rf" status)"; stage="$(_ur_result "$rf" stage)"; changed="$(_ur_result "$rf" changed)"
   reason="$(_ur_result "$rf" reason_code)"; missing="$(_ur_result "$rf" missing_keys)"
-  failed="$(_ur_result "$rf" failed_packages)"; backup="$(_ur_result "$rf" backup)"
+  failed="$(_ur_result "$rf" failed_packages)"; ! grep -q '^backup=' "$rf" 2>/dev/null || backup=("backup=$(_ur_result "$rf" backup)")
   detail="$(_ur_last_error "$log")"; open_to="$(_ur_result "$rf" open_to)"
 
   # Das Ergebnis steht zuerst in der DB, bevor auf Helfer, n8n oder Telegram gewartet wird.
@@ -431,10 +432,10 @@ _ur_conclude() {
   elif [ "$rc" -eq 0 ] && [ "$status" = ok ]; then
     _ur_finish "$id" succeeded "${stage:-final}" '' null '' "to=${open_to}"
   elif [ "$rc" -eq 0 ] && [ "$status" = partial ]; then
-    _ur_finish "$id" partial "${stage:-final}" "${reason:-package}" true "$detail" "failed=${failed}" "log=${log}" "backup=${backup}" "to=${open_to}"
+    _ur_finish "$id" partial "${stage:-final}" "${reason:-package}" true "$detail" "failed=${failed}" "log=${log}" "${backup[@]}" "to=${open_to}"
   else
     # Kein/unvollstaendiges Ergebnis = abgebrochen. changed unbekannt -> null (die Hilfe behandelt das vorsichtig).
-    _ur_finish "$id" failed "${stage:-unknown}" "${reason:-unknown}" "${changed:-null}" "$detail" "log=${log}" "backup=${backup}"
+    _ur_finish "$id" failed "${stage:-unknown}" "${reason:-unknown}" "${changed:-null}" "$detail" "log=${log}" "${backup[@]}"
   fi
   # Der Helfer liest die Ergebnis-Datei, also erst nach ihm loeschen.
   _up_stop

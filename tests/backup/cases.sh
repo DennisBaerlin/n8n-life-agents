@@ -112,7 +112,7 @@ sw_clean() { pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS ${SW_ME
 fn_echt() { pg_su_psql -X -q -v ON_ERROR_STOP=1 -d "$N8N_DB_NAME" -f - < "$ROOT/packages/core/db/migrations/R__fn_backup_restore_filtered.sql" >/dev/null 2>&1 && M_FN=''; }
 cleanup() { restore_orig; hd_back; sw_clean; new_backups | while IFS= read -r f; do bkh "rm -f -- '$f'"; done
   pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS public.bk_leer, public.bk_voll" >/dev/null 2>&1; pg_su_psql -X -q -d "$N8N_DB_NAME" -c "ALTER TABLE agent.core_contexts DROP CONSTRAINT IF EXISTS bk_test_fail" >/dev/null 2>&1; pg_su_exec dropdb --if-exists bk_carry >/dev/null 2>&1
-  pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS finance.bk_neu, finance.bk_ziel; ALTER TABLE finance.accounts DROP COLUMN IF EXISTS bk_neu, DROP COLUMN IF EXISTS bk_ziel, DROP COLUMN IF EXISTS bk_pflicht, DROP COLUMN IF EXISTS bk_alt, DROP COLUMN IF EXISTS bk_dev, DROP COLUMN IF EXISTS bk_ber; ALTER TABLE agent.monitor_triggers DROP COLUMN IF EXISTS bk_neu, DROP COLUMN IF EXISTS bk_std; DELETE FROM agent.monitor_triggers WHERE origin = 'user' AND label = 'bk Testfrist'; DELETE FROM finance.accounts WHERE name = 'bk Testkonto'" >/dev/null 2>&1
+  pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS finance.bk_neu, finance.bk_ziel; ALTER TABLE finance.accounts DROP COLUMN IF EXISTS bk_neu, DROP COLUMN IF EXISTS bk_ziel, DROP COLUMN IF EXISTS bk_pflicht, DROP COLUMN IF EXISTS bk_alt, DROP COLUMN IF EXISTS bk_dev, DROP COLUMN IF EXISTS bk_ber; ALTER TABLE agent.monitor_triggers DROP COLUMN IF EXISTS bk_neu, DROP COLUMN IF EXISTS bk_std; DELETE FROM agent.monitor_triggers WHERE origin = 'user' AND label = 'bk Testfrist'; DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name IN ('bk Testkonto', 'bk Eigen')); DELETE FROM finance.accounts WHERE name IN ('bk Testkonto', 'bk Eigen')" >/dev/null 2>&1
   # M ersetzt die Funktion durch eine Attrappe; eine R__-Datei laeuft nur bei geaendertem Inhalt neu -> hier selbst zurueckspielen.
   [ -z "${M_FN:-}" ] || fn_echt
   [ -z "${VER0:-}" ] || printf '%s\n' "$VER0" > "$ROOT/VERSION"
@@ -379,6 +379,8 @@ fi
 # Nur der Notfallschluessel (eine Zeile, wie kopiert) — dabei /proc beobachten (Leck-Probe L). Das alte Blatt fuehrt unten
 # (K.altes-blatt-gueltig, P.hintergrund-*) ebenfalls bis zur Uebernahme.
 : > "$W/proc_hits"
+# Eigene Daten selbst anlegen (eine frische Installation hat keine); die Wiederherstellung ersetzt sie.
+q "INSERT INTO finance.accounts (name, account_type) VALUES ('bk Eigen', 'cash')"
 R_VOR="$(new_backups)"
 ( "$CLI" backup restore "$A" --key-stdin --yes > "$W/out.r4" 2>&1 < "$W/kaT"; echo $? > "$W/rc.r4" ) &
 bg=$!
@@ -415,12 +417,15 @@ if in_part 3; then
 [ "$PART" != 3 ] || prep_ab P.vorbereitet
 # ---------------------------------------------------------------------------- P: Start-App (Probelauf, stdin, Hintergrund)
 set_active "$KB"
+# Eigene Daten selbst anlegen: eine frische Installation hat keine.
+q "INSERT INTO finance.accounts (name, account_type) VALUES ('bk Eigen', 'cash')"
 F0="$(fp)"
 n=$((n + 1)); "$CLI" backup restore "$A" --plan --json > "$W/out.$n" 2>/dev/null < /dev/null; rc=$?
 ok_if P.probe-ohne-blatt '[ "$rc" -ne 0 ] && [ "$(js .code)" = key_needed ] && [ "$(fp)" = "$F0" ]' "rc=$rc $(js .code)"
 frame "$W/ka" "$A"; n=$((n + 1)); "$CLI" backup restore "$(basename "$A")" --in-stdin --plan --json > "$W/out.$n" 2>/dev/null < "$W/frame"; rc=$?
 ok_if P.probe-mit-blatt '[ "$rc" -eq 0 ] && [ "$(js .ok)" = true ] && [ "$(js .adopt_key_id)" = "$kidA" ] && [ "$(js .has_data)" = true ] && [ "$(js ".packages | length")" -gt 0 ] && [ "$(fp)" = "$F0" ]' \
   "rc=$rc $(js .code) / Fingerabdruck $( [ "$(fp)" = "$F0" ] && echo gleich || echo geaendert)"
+q "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name = 'bk Eigen'); DELETE FROM finance.accounts WHERE name = 'bk Eigen'"
 frame "$W/typo" "$A"; n=$((n + 1)); "$CLI" backup restore "$(basename "$A")" --in-stdin --plan --json > "$W/out.$n" 2>/dev/null < "$W/frame"; rc=$?
 ok_if P.probe-tippfehler '[ "$rc" -ne 0 ] && [ "$(js .code)" = key_line ] && [ "$(js .line)" = 3 ]' "$(js .code)/$(js .line)"
 frame "$W/kc" "$A"; n=$((n + 1)); "$CLI" backup restore "$(basename "$A")" --in-stdin --plan --json > "$W/out.$n" 2>/dev/null < "$W/frame"

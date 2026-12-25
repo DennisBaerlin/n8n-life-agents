@@ -1,0 +1,5 @@
+[
+  {"_comment": "tc230 Zahltag ohne Startdatum: today + Tag 1.", "match": "Trag bitte die Miete für die Garage ein: 90 Euro, immer am 1.", "calls": [{"tool": "tool_create_recurring_payment", "args": {"name": "Miete Garage", "account_name": "Lindenbank Giro", "direction": "expense", "amount": 90, "schedule_unit": "month", "first_payment_date": "today", "schedule_day_of_month": "1"}}], "final": "Die Karte für die Garagenmiete ist unterwegs."}
+  ,{"_comment": "tc231 Monatsname als feste Form.", "match": "Ab Februar kommen jeden Monat am 1. noch 45 Euro für den Musikverein dazu", "calls": [{"tool": "tool_create_recurring_payment", "args": {"name": "Musikverein", "account_name": "Lindenbank Giro", "direction": "expense", "amount": 45, "schedule_unit": "month", "first_payment_date": "start of next february", "schedule_day_of_month": "1"}}], "final": "Die Karte für den Musikverein ist unterwegs."}
+  ,{"_comment": "tc232 rueckblickend: Rueckfrage.", "match": "Ende Februar habe ich 60 Euro für Farbe ausgegeben", "calls": [], "final": "An welchem Tag war das genau?"}
+]

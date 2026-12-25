@@ -101,7 +101,7 @@ BEGIN
                 v_want := to_jsonb((v_call->'input'->>v_in)::numeric);
                 CONTINUE WHEN v_cur IS NOT NULL AND jsonb_typeof(v_cur) = 'number' AND (v_cur #>> '{}')::numeric = (v_want #>> '{}')::numeric;
             ELSIF v_fld IN ('valid_to', 'target_date') THEN
-                v_d := core.fn_resolve_date(v_call->'input'->>v_in);
+                v_d := (core.fn_resolve_input_dates(jsonb_build_object(v_fld, v_call->'input'->v_in), ARRAY[v_fld])->'resolved'->>v_fld)::date;
                 CONTINUE WHEN v_d IS NULL;
                 v_want := to_jsonb(v_d);
                 CONTINUE WHEN (v_cur #>> '{}')::date IS NOT DISTINCT FROM v_d;

@@ -53,3 +53,43 @@ BEGIN
   RAISE NOTICE 'PASS [2] explizites valid_from bleibt, nur der Anker wandert';
 END $$;
 ROLLBACK;
+
+-- "ab Ende Februar" und "immer am 1." ohne genanntes Datum: Zahltag und Start gehoeren zusammen, in allen vier Anlege-Werkzeugen
+BEGIN;
+DO $$
+DECLARE
+  v_acct int; v_two int; v_dep int; r jsonb; v_rp int; v_1st date := (date_trunc('month', core.fn_today() - 1) + interval '1 month')::date;
+  v_feb date := core.fn_resolve_future_date('end of next february');
+BEGIN
+  INSERT INTO finance.accounts (name, account_type) VALUES ('__t_anchor_g', 'cash') RETURNING id INTO v_acct;
+  INSERT INTO finance.accounts (name, account_type) VALUES ('__t_anchor_t', 'cash') RETURNING id INTO v_two;
+  INSERT INTO finance.accounts (name, account_type, settlement_account_id) VALUES ('__t_anchor_d', 'crypto_depot', v_acct) RETURNING id INTO v_dep;
+
+  r := finance.fn_create_recurring_payment(jsonb_build_object('name', '__t_anchor feb', 'account_id', v_acct, 'direction', 'expense', 'amount', 50,
+         'schedule_unit', 'month', 'first_payment_date', 'end of next february', 'schedule_day_of_month', '-1'));
+  v_rp := (r->>'recurring_payment_id')::int;
+  IF ARRAY(SELECT o.d FROM finance.recurring_payments x, finance.fn_schedule_occurrences(x.first_payment_date, x.schedule_interval, x.schedule_unit,
+             x.schedule_day_of_month, x.schedule_days_of_month, x.valid_from, v_feb + 62) o(d) WHERE x.id = v_rp ORDER BY 1)
+     IS DISTINCT FROM ARRAY[v_feb, v_feb + 31, v_feb + 61] THEN
+    RAISE EXCEPTION 'FAIL [Ende Februar, dann 31.03. und 30.04.]: %', r; END IF;
+
+  -- nur der Zahltag genannt: today + Tag 1 = der naechste 1.
+  r := finance.fn_create_recurring_payment(jsonb_build_object('name', '__t_anchor p', 'account_id', v_acct, 'direction', 'expense', 'amount', 900,
+         'schedule_unit', 'month', 'first_payment_date', 'today', 'schedule_day_of_month', '1'));
+  IF (r->'effective'->>'first_payment_date')::date IS DISTINCT FROM v_1st THEN RAISE EXCEPTION 'FAIL [Zahlung: %]', r; END IF;
+  r := finance.fn_create_recurring_transfer(jsonb_build_object('name', '__t_anchor u', 'from_account_id', v_acct, 'to_account_id', v_two, 'amount', 100,
+         'schedule_unit', 'month', 'first_payment_date', 'today', 'schedule_day_of_month', '1'));
+  IF (r->'effective'->>'first_payment_date')::date IS DISTINCT FROM v_1st THEN RAISE EXCEPTION 'FAIL [Uebertrag: %]', r; END IF;
+  r := finance.fn_create_savings_plan(jsonb_build_object('name', '__t_anchor s', 'depot_name', '__t_anchor_d', 'symbol', 'TSTC', 'security_name', 'Testcoin', 'amount', 100,
+         'schedule_unit', 'month', 'first_payment_date', 'today', 'schedule_day_of_month', '1'));
+  IF (r->'effective'->>'first_payment_date')::date IS DISTINCT FROM v_1st THEN RAISE EXCEPTION 'FAIL [Sparplan: %]', r; END IF;
+  r := finance.fn_create_loan(jsonb_build_object('name', '__t_anchor k', 'lender', 'Testbank', 'original_amount', 10000, 'interest_rate', 3, 'monthly_annuity', 200,
+         'debit_account_id', v_acct, 'first_payment_date', 'today', 'schedule_day_of_month', '1'));
+  IF (r->'effective'->>'first_payment_date')::date IS DISTINCT FROM v_1st THEN RAISE EXCEPTION 'FAIL [Kredit: %]', r; END IF;
+
+  -- rueckblickend ("Ende Februar gekauft"): nie ein geratenes Jahr buchen
+  r := finance.fn_book_transaction(jsonb_build_object('account_id', v_acct, 'account_name', '__t_anchor_g', 'amount', -500, 'transaction_date', 'end of next february', 'description', 'x'));
+  IF r->>'code' IS DISTINCT FROM 'invalid_date' THEN RAISE EXCEPTION 'FAIL [Buchung darf kein Jahr raten: %]', r; END IF;
+  RAISE NOTICE 'PASS [Zahltag ohne Datum, Monatsende, rueckblickend]';
+END $$;
+ROLLBACK;

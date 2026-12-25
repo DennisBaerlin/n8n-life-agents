@@ -375,8 +375,10 @@ BEGIN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_today(timestamptz) TO %I, %I', v_rw, v_ro);
     END IF;
     -- Relative Zeitangabe -> Datum ("-3 days", "in 3 weeks"): die Paket-Write-fns rechnen sie selbst (LLM rechnet nie).
-    IF to_regprocedure('core.fn_resolve_date(text, date)') IS NOT NULL THEN
+    -- fn_resolve_future_date liegt in derselben Datei, beide gibt es also nur zusammen.
+    IF to_regprocedure('core.fn_resolve_future_date(text, date)') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_resolve_date(text, date) TO %I, %I', v_rw, v_ro);
+        EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_resolve_future_date(text, date) TO %I, %I', v_rw, v_ro);
     END IF;
     -- ... und der Payload-Einstieg darauf (alle Datums-Keys eines Tool-Aufrufs einmal, {ok:false} statt Cast-Fehler).
     IF to_regprocedure('core.fn_resolve_input_dates(jsonb, text[], date)') IS NOT NULL THEN

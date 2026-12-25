@@ -137,7 +137,8 @@ BEGIN
     -- Anker-Tag eines Rhythmus in reinen Monaten (Termin-Trigger ausgenommen: ihr Slot wird auf Frist/Warnbeginn gekappt): der gewuenschte
     -- Tag, bei "next 31st" die 31 und nicht der geklemmte erste Termin, sonst der Tag des Starts (ohne first_check: heute).
     IF agent.fn_interval_months(v_interval) IS NOT NULL AND v_type <> 'date' THEN
-        v_anchor := COALESCE((regexp_match(lower(COALESCE(p->>'first_check', '')), '^\s*next\s+(\d{1,2})(?:st|nd|rd|th)\s*$'))[1]::int,
+        v_anchor := COALESCE(CASE WHEN lower(p->>'first_check') ~ '^\s*end\s+of\s' THEN 31 END,   -- Monatsende bleibt Monatsende
+                             (regexp_match(lower(COALESCE(p->>'first_check', '')), '^\s*next\s+(\d{1,2})(?:st|nd|rd|th)\s*$'))[1]::int,
                              extract(day FROM COALESCE(v_first, core.fn_today()))::int);
     END IF;
 

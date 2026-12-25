@@ -225,12 +225,13 @@ function New-RequiredRowGate {
 }
 
 # Datums-Hinweis fuer $fromAI-Parameter (Modell-Schicht -> englisch): das LLM gibt eine relative Angabe roh weiter,
-#   die Write-fn rechnet sie (core.fn_resolve_input_dates -> core.fn_resolve_date). Nennt die gemeinsamen Formen (Ziffern,
-#   kein "a week"/"next month"); "next 28th" ergaenzt nur das Tool, das es braucht. Was nicht passt, fragt der Agent nach. Die
-#   Ablehnung der fn ({ok:false, code:'invalid_date'}) verweist nur hierher, wiederholt die Grammatik nicht.
-#   Die eine Adresse fuer den Text: Aufrufer setzen ihn per ('<Feld> (' + (Get-DateParamHint) + '), …') zusammen.
-function Get-DateParamHint {
-    'YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday (counts as digits: in 1 week, not in a week) - never compute a date yourself'
+#   die Write-fn rechnet sie (core.fn_resolve_input_dates). "next 28th" ergaenzt nur das Tool, das es braucht; die Ablehnung der
+#   fn verweist nur hierher. -Forward nur an Feldern, die core.fn_resolve_future_date aufloest (Monatsende, benannter Monat);
+#   -Payday = -Forward am ersten Termin eines Rhythmus. Aufrufer: ('<Feld> (' + (Get-DateParamHint) + '), …').
+function Get-DateParamHint([switch]$Forward, [switch]$Payday) {
+    $(if ($Payday) { 'today when the user names only the payday (never ask from when), otherwise the date the user names; a payday always goes into schedule_day_of_month too, a month end as -1; ' }) +
+    'YYYY-MM-DD or relative to today exactly as: today, yesterday, tomorrow, in 2 weeks, -3 days, 2 months ago, next friday, last monday' +
+    $(if ($Forward -or $Payday) { ', end of the month, start of next february, end of next february' }) + ' (counts as digits: in 1 week, not in a week) - never compute a date yourself'
 }
 
 # Ausdruck fuer eine Karten-Zeile mit einem Datum, das die Write-fn aufgeloest hat: r.effective.<Key> aus dem Probelauf

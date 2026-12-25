@@ -404,6 +404,10 @@ BEGIN
   IF (v_next AT TIME ZONE current_setting('TimeZone'))::date IS DISTINCT FROM core.fn_resolve_date('next 31st') THEN
     RAISE EXCEPTION 'FAIL [erster Termin next 31st]: %', v_next; END IF;
 
+  -- "end of next february": erster Termin geklemmt (28./29.02.), danach Monatsende
+  v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_afeb__', 'check_interval', '1 month', 'first_check', 'end of next february'));
+  IF (SELECT anchor_day FROM agent.monitor_triggers WHERE id = (v->>'trigger_id')::int) IS DISTINCT FROM 31 THEN RAISE EXCEPTION 'FAIL [Anker 31 aus Monatsende: %]', v; END IF;
+
   -- "next 28th" -> 28; ein ISO-Datum an einem 30. -> 30
   v := agent.fn_create_monitor_trigger(v_base || jsonb_build_object('label', '__t_mon_a28__', 'check_interval', '1 month', 'first_check', 'next 28th'));
   IF (SELECT anchor_day FROM agent.monitor_triggers WHERE id = (v->>'trigger_id')::int) IS DISTINCT FROM 28 THEN RAISE EXCEPTION 'FAIL [Anker 28]'; END IF;

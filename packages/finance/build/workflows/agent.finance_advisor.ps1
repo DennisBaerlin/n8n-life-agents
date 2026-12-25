@@ -360,7 +360,7 @@ function Build-AgentFinanceAdvisor {
             ,@('direction', 'income (money in) or expense (money out)', 'string')
             ,@('amount', 'Amount per payment in the account currency, always positive; income = net as stated by the user', 'number')
             ,@('schedule_unit', 'day, week, month or year (salary: month)', 'string')
-            ,@('first_payment_date', ('today when the user names only the payday, otherwise the date of the next payment the user names (' + (Get-DateParamHint) + ')'), 'string')
+            ,@('first_payment_date', ('Date of the first payment (' + (Get-DateParamHint -Payday) + ')'), 'string')
             ,@('schedule_interval', 'Every N units, default 1', 'string', '')
             ,@('schedule_day_of_month', 'Payday 1-28, -1 for the last day or -2 for the second-to-last day of the month', 'string', '')
             ,@('valid_to', ('Only if the user names an end: last day still valid, inclusive (' + (Get-DateParamHint) + ')'), 'string', '')

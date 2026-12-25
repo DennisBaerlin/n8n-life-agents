@@ -167,9 +167,7 @@ BEGIN
     FOR v_f IN SELECT k FROM jsonb_object_keys(v_in) k
                 WHERE k IN ('first_payment_date', 'valid_from', 'valid_to', 'target_date', 'effective_from',
                             'retirement_start_date', 'value_updated_at') LOOP
-        IF core.fn_resolve_date(v_in->>v_f) IS NOT NULL THEN
-            v_in := v_in || jsonb_build_object(v_f, core.fn_resolve_date(v_in->>v_f)::text);
-        END IF;
+        v_in := v_in || COALESCE(core.fn_resolve_input_dates(jsonb_build_object(v_f, v_in->v_f), ARRAY[v_f])->'resolved', '{}'::jsonb);
     END LOOP;
 
     -- Plan-Felder, die kein Werkzeug kennt

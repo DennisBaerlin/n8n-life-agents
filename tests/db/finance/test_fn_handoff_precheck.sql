@@ -178,6 +178,11 @@ BEGIN
          'schedule_unit','month','first_payment_date','in 1 month','valid_to','2028-12-31')));
   IF (r->'call'->'input'->>'first_payment_date')::date IS DISTINCT FROM (core.fn_today() + interval '1 month')::date
      OR r->'call'->'input'->>'valid_to' <> '2028-12-31' THEN RAISE EXCEPTION 'FAIL [10 Datum fest]: %', r; END IF;
+  r := finance.fn_handoff_precheck(jsonb_build_object('mode','agree','kind','recurring_transfer','payload', jsonb_build_object(
+         'name','Sparen','from_account_name','__t_hp_giro','to_account_name','__t_hp_tagesgeld','amount',100,
+         'schedule_unit','month','first_payment_date','end of next june')));
+  IF (r->'call'->'input'->>'first_payment_date')::date IS DISTINCT FROM core.fn_resolve_future_date('end of next june') THEN
+    RAISE EXCEPTION 'FAIL [10 Monatsform fest]: %', r; END IF;
   -- 11) zurueckgestelltes Sparziel behaelt seinen Rhythmus im Soll; der recheck laesst es nicht als monatliches durch
   r := finance.fn_handoff_precheck(jsonb_build_object('mode','agree','kind','savings_goal','payload', jsonb_build_object(
          'goal_name','Ruecklage Q','target_amount',9000,'target_date','2030-12-31','reserve_account_name','__t_hp_tagesgeld',

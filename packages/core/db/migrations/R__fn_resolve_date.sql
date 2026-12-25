@@ -15,6 +15,7 @@
 --   (de/en/ko-Zahlwoerter in SQL waeren fragil). Offsets per make_interval (unabhaengig von IntervalStyle);
 --   Monatsende klemmt wie Postgres (31.01. + 1 month = 28.02.).
 --   p_today = Bezugstag (NULL/Default = core.fn_today(), Haushalts-Zeitzone); als Parameter fuer deterministische Tests.
+--   Vorausschauende Formen (Monatsende, benannter Monat) loest nur core.fn_resolve_future_date (unten) auf.
 --   STABLE, INVOKER, ohne Tabellenzugriff. Paket-Rollen: EXECUTE-Grant in core.fn_provision_package_roles.
 --   Tests: tests/db/core/test_fn_resolve_date.sql
 -- ============================================================
@@ -101,5 +102,46 @@ BEGIN
     END IF;
 
     RETURN NULL;
+END;
+$$;
+
+-- ============================================================
+-- fn_resolve_future_date (READ-ONLY) — core.fn_resolve_date plus die Formen, die nur nach vorn eindeutig sind
+--   * end of (the|this) month                = letzter Tag des laufenden Monats
+--   * start|end of next <Monat, englisch>    = erster bzw. letzter Tag des naechsten solchen Monats, fruehestens heute. Der laufende Monat
+--     zaehlt, solange der Tag nicht vorbei ist; ist sein 1. vorbei -> NULL, der Agent fragt nach (kein stilles Jahr weiter).
+--   Eigene fn statt weiterer Formen in fn_resolve_date: In rueckblickenden Feldern (Buchung, Kauf, Ereignis, "seit") ergaebe "Ende Februar"
+--   das falsche Jahr. Aufrufer: core.fn_resolve_input_dates (nur vorausschauende Keys), agent.fn_resolve_monitor_due.
+--   Eingabe und Rueckgabe wie core.fn_resolve_date. STABLE, INVOKER, ohne Tabellenzugriff.
+--   Tests: tests/db/core/test_fn_resolve_future_date.sql
+-- ============================================================
+CREATE OR REPLACE FUNCTION core.fn_resolve_future_date(p_text text, p_today date DEFAULT NULL)
+RETURNS date
+LANGUAGE plpgsql
+STABLE
+AS $$
+DECLARE
+    v       text := lower(btrim(COALESCE(p_text, '')));
+    v_today date := COALESCE(p_today, core.fn_today());
+    v_month date := date_trunc('month', COALESCE(p_today, core.fn_today()))::date;
+    m       text[];
+    v_no    int;
+BEGIN
+    IF v ~ '^end\s+of\s+(the|this)\s+month$' THEN
+        RETURN (v_month + interval '1 month' - interval '1 day')::date;
+    END IF;
+    m := regexp_match(v, '^(start|end)\s+of\s+next\s+([a-z]+)$');
+    IF m IS NULL THEN
+        RETURN core.fn_resolve_date(p_text, v_today);
+    END IF;
+    v_no := array_position(ARRAY['january','february','march','april','may','june','july','august','september','october','november','december'], m[2]);
+    IF v_no IS NULL THEN
+        RETURN NULL;
+    END IF;
+    v_month := (v_month + make_interval(months => (v_no - extract(month FROM v_month)::int + 12) % 12))::date;
+    IF m[1] = 'end' THEN
+        RETURN (v_month + interval '1 month' - interval '1 day')::date;
+    END IF;
+    RETURN CASE WHEN v_month >= v_today THEN v_month END;
 END;
 $$;

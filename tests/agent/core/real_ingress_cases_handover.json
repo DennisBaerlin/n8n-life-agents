@@ -40,5 +40,42 @@
   {"id": "ri192", "name": "Datei-Netz: Dokument, der Router antwortet leer -> die Buchhaltung bekommt die Datei", "kind": "node_ran", "update": "message", "chat_id": 880055071, "from_uid": 880055071, "message_extra": {"caption": "Dateinetz leer: bitte einlesen.", "document": {"file_id": "ri192_doc", "file_unique_id": "ri192_doc_u", "file_name": "testdatei.csv", "mime_type": "text/csv"}}, "expected_node": "Run handover", "pre_sql": "DELETE FROM agent.dispatch_followup WHERE chat_id = '880055071';", "check_sql": "SELECT EXISTS (SELECT 1 FROM agent.dispatch_followup WHERE chat_id = '880055071' AND agent = 'agent.finance');", "post_sql": "DELETE FROM agent.dispatch_followup WHERE chat_id = '880055071';", "diag_nodes": ["Handover check", "Run handover", "Set followup handover", "Relay compose", "Relay final"], "expect_texts": ["Dateinetz: die Buchhaltung liest die Datei ein."], "forbid_texts": ["Dazu habe ich gerade keine Antwort bekommen"], "notes": "Der Router ruft niemanden (Antwort nur ein Leerzeichen, der Leer-Ausloeser der Attrappe leerte auch die Buchhaltung). Vorher kam der feste Leer-Hinweis."},
   {"id": "ri193", "name": "Datei-Netz: der Router greift nach einem Werkzeug, das er nicht hat, bis zur Schrittgrenze -> die Buchhaltung bekommt die Datei, kein Grenz-Hinweis", "kind": "node_ran", "update": "message", "chat_id": 880055071, "from_uid": 880055071, "message_extra": {"caption": "Dateinetz Werkzeug: bitte einlesen.", "document": {"file_id": "ri193_doc", "file_unique_id": "ri193_doc_u", "file_name": "testdatei.csv", "mime_type": "text/csv"}}, "expected_node": "Run handover", "expected_status": "error", "expected_error": {"node": "Agent error alert", "contains": "Max iterations"}, "expected_node_runs": {"Call 'agent.finance'": 0, "Run handover": 1}, "pre_sql": "DELETE FROM agent.dispatch_followup WHERE chat_id = '880055071';", "check_sql": "SELECT EXISTS (SELECT 1 FROM agent.dispatch_followup WHERE chat_id = '880055071' AND agent = 'agent.finance');", "post_sql": "DELETE FROM agent.dispatch_followup WHERE chat_id = '880055071';", "diag_nodes": ["Agent error reply", "Handover check", "Run handover", "Relay compose", "Relay final"], "expect_texts": ["Dateinetz: die Buchhaltung liest die Werkzeug-Datei ein."], "forbid_texts": ["zu viele Schritte"], "notes": "n8n verwirft den Aufruf eines nicht angebundenen Werkzeugs und fragt neu, bis maxIterations greift. Der Owner-Alarm (Agent error alert) bleibt, darum status error."},
   {"id": "ri194", "name": "Datei-Netz greift nicht bei Text: der Router antwortet leer -> fester Leer-Hinweis wie bisher", "kind": "node_ran", "update": "message", "chat_id": 880055071, "from_uid": 880055071, "text": "Dateinetz Text: ganz ohne Datei.", "expected_node": "Send a text message", "expected_not_node": "Run handover", "expect_texts": ["Dazu habe ich gerade keine Antwort bekommen"], "notes": "Gegenstueck zu ri192: ohne Datei-Zweig kein Netz."},
-  {"id": "ri195", "name": "Datei-Netz greift nicht, wenn die Buchhaltung schon lief: Schrittgrenze nach ihren Aufrufen -> Grenz-Hinweis wie bisher", "kind": "node_ran", "update": "message", "chat_id": 880055071, "from_uid": 880055071, "message_extra": {"caption": "Dateinetz Grenze: bitte einlesen.", "document": {"file_id": "ri195_doc", "file_unique_id": "ri195_doc_u", "file_name": "testdatei.csv", "mime_type": "text/csv"}}, "expected_node": "Relay compose", "expected_not_node": "Run handover", "expected_status": "error", "expected_error": {"node": "Agent error alert", "contains": "Max iterations"}, "expected_node_runs": {"Call 'agent.finance'": 1, "Run handover": 0}, "diag_nodes": ["Agent error reply", "Handover check", "Relay compose"], "expect_texts": ["zu viele Schritte"], "notes": "Der Router ruft die Buchhaltung einmal und greift danach bis zur Grenze nach einem fremden Werkzeug: ein Route-Werkzeug lief, das Netz ruft sie kein zweites Mal."}
+  {"id": "ri195", "name": "Datei-Netz greift nicht, wenn die Buchhaltung schon lief: Schrittgrenze nach ihren Aufrufen -> Grenz-Hinweis wie bisher", "kind": "node_ran", "update": "message", "chat_id": 880055071, "from_uid": 880055071, "message_extra": {"caption": "Dateinetz Grenze: bitte einlesen.", "document": {"file_id": "ri195_doc", "file_unique_id": "ri195_doc_u", "file_name": "testdatei.csv", "mime_type": "text/csv"}}, "expected_node": "Relay compose", "expected_not_node": "Run handover", "expected_status": "error", "expected_error": {"node": "Agent error alert", "contains": "Max iterations"}, "expected_node_runs": {"Call 'agent.finance'": 1, "Run handover": 0}, "diag_nodes": ["Agent error reply", "Handover check", "Relay compose"], "expect_texts": ["zu viele Schritte"], "notes": "Der Router ruft die Buchhaltung einmal und greift danach bis zur Grenze nach einem fremden Werkzeug: ein Route-Werkzeug lief, das Netz ruft sie kein zweites Mal."},
+  {
+    "id": "ri199",
+    "name": "Abgabe des Routers: Satz und HANDOVER ohne Aufruf -> das Netz ruft das Ziel",
+    "kind": "node_ran",
+    "update": "message",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "text": "Routerabgabe: Testbetrag eintragen.",
+    "expected_node": "Run handover",
+    "expect_texts": [
+      "Routerabgabe angekommen."
+    ],
+    "forbid_texts": [
+      "Das gebe ich an die Buchhaltung weiter",
+      "HANDOVER"
+    ],
+    "notes": "Ohne Netz stand nur der Satz im Chat und niemand arbeitete."
+  },
+  {
+    "id": "ri200",
+    "name": "Abgabe des Routers an ein unbekanntes Ziel -> fester Text statt Satz",
+    "kind": "node_ran",
+    "update": "message",
+    "chat_id": 880055071,
+    "from_uid": 880055071,
+    "text": "Routerabgabe ohne Ziel: Testbetrag eintragen.",
+    "expected_node": "Relay compose",
+    "expected_not_node": "Run handover",
+    "expect_texts": [
+      "Deine Anfrage hat gerade niemand übernommen"
+    ],
+    "forbid_texts": [
+      "Das gebe ich an die Buchhaltung weiter",
+      "HANDOVER"
+    ],
+    "notes": "Gegenstueck zu ri199."
+  }
 ]

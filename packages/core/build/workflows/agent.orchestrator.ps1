@@ -1335,6 +1335,7 @@ for (const st of steps.concat(netSteps)) {
   choicesBy.set(tool, inList(tool, CHOICE_AGENTS) ? ch.options : []);
   handBy.set(tool, hand);
 }
+if (!steps.length && splitHand(rawFull).cut) openHs.push(splitHand(rawFull));   // Abgabe des Routers selbst
 const answered = quietAdvisor || noReply || Array.from(byTool.keys()).some((t) => !handBy.get(t));
 // Niemand uebernahm: statt des Uebergabe-Satzes der feste Text. Eine letzte Zeile, die nur so aussieht (cut false), behaelt ihren Text.
 const open = !answered && openHs.some((h) => h.cut);
@@ -1378,7 +1379,7 @@ if (open) {
 // 'REACT ...': so lernt der Router, dass reine Wertschaetzung eine Reaktion bekommt).
 const memory_signal = steps.length ? (signal === 'FRAME' ? 'FRAME' : 'NOFRAME') : '';
 // Ohne Werkzeug mit entferntem Marker: ins Gedaechtnis die bereinigte Fassung (sonst haengte der Router ihn kuenftig ueberall an).
-const memory_content = (!steps.length && rawFull !== raw) ? raw : '';
+const memory_content = (!steps.length && rawFull !== raw) ? (open ? body : raw) : '';
 // Knopf nur am letzten Teil einer Quelle mit Marker-Recht bzw. am eigenen Router-Satz; nie am festen Hinweis.
 // Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).
 const choices = (reply_ok && body !== '' && body.length <= 3800 && parts.length && lastTool !== undefined) ? (choicesBy.get(lastTool) || []) : [];

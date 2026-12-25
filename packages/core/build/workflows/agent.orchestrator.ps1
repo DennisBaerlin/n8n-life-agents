@@ -761,15 +761,17 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     $promptConns['Prompt card']   = @{ main = @( ,@( E 'Prompt continues?' ) ) }
     if ($AdvisorList.Count -gt 0) {
         $qY = 2120
-        $qCases = @($AdvisorList | ForEach-Object {
-            @{ Left = "={{ String(($RQ.continue || {}).agent || '') }}"; Type = 'string'; Op = 'equals'; Right = [string]$_.Agent; OutputKey = $_.Domain }
+        $qCases = @($ChoiceAgentList | ForEach-Object {
+            @{ Left = "={{ String(($RQ.continue || {}).agent || '') }}"; Type = 'string'; Op = 'equals'; Right = [string]$_.Agent; OutputKey = $_.Key }
         })
         $nPromptDomain = Build-Switch 'Prompt agent?' @(480, $qY) $qCases
         $promptNodes += $nPromptDomain
         $qOuts = @()
         $qTask = "String(($RQ.continue || {}).text || '') + ((($RQ.continue || {}).as === 'task') ? $replyInJs : '')"
-        foreach ($qd in $AdvisorList) {
-            $qRun = "Run prompt $($qd.Domain)"; $qRel = "Relay prompt $($qd.Domain)"
+        $entryAskJs = @()   # Rueckfrage eines Eintrags-Agenten: eine wartende Berater-Karte darunter zoege die getippte Antwort zum Berater
+        foreach ($qd in $ChoiceAgentList) {
+            $qRun = "Run prompt $($qd.Key)"; $qRel = "Relay prompt $($qd.Key)"
+            if (-not $qd.Advisor) { $entryAskJs += "(`$('$qRel choices').isExecuted && /[?？]\s*`$/.test(String(`$('$qRel choices').first().json.text || '')))" }
             $qInputs = [ordered]@{
                 task       = "={{ $qTask }}"
                 chat_id    = "={{ String(($CQ.message || {}).chat.id) }}"
@@ -777,14 +779,15 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
             }
             foreach ($kv in (Get-DispatchInputs $qd.Package (Resolve-Id $qd.Agent) $qd.Agent -Thinking).GetEnumerator()) { $qInputs[$kv.Key] = $kv.Value }
             $nQRun = Build-CallWorkflow $qRun @(700, $qY) $idDispatch 'agent.sub_dispatch_agent' $qInputs
-            $qChain = New-AdvisorReplyChain $qRel @(920, $qY) $qRun $qd.Agent (Add-FollowupSet "Set followup prompt $($qd.Domain)" @(1360, $qY) $qd.Agent $qRun) -ArmTaskJs $qTask
+            $qChain = New-AdvisorReplyChain $qRel @(920, $qY) $qRun $qd.Agent (Add-FollowupSet "Set followup prompt $($qd.Key)" @(1360, $qY) $qd.Agent $qRun) -ArmTaskJs $qTask
             $promptNodes += @($nQRun) + $qChain.Nodes
             $promptConns[$qRun] = @{ main = @( ,@( E $qChain.Entry ) ) }
             foreach ($ck in $qChain.Conns.Keys) { $promptConns[$ck] = $qChain.Conns[$ck] }
             $qOuts += ,@( E $qRun )
             $qY += 240
         }
-        $qOuts += ,@()   # extra: kein Berater (anderer Agent) -> Ende, der Toast kam schon
+        if ($entryAskJs.Count) { $nSendDue.parameters.workflowInputs.value['send_next'] = "={{ String(!($RF.choice) && !($($entryAskJs -join ' || '))) }}" }
+        $qOuts += ,@()   # extra: Agent ohne Knopf-Recht -> Ende, der Toast kam schon
         $promptConns['Prompt agent?']     = @{ main = $qOuts }
         $promptConns['Prompt continues?'] = @{ main = @( @( E 'Prompt agent?' ), @() ) }
     } else {
@@ -804,7 +807,7 @@ return [{ json: { body: made ? '' : (rc.body || ''), has_text: made ? false : rc
     $promptNodes += Build-Sticky 'Doc Offene Frage' @(-200, 2200) 'Offene Frage: Tipp auf q:<id>:<key>' `
         ('Karten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:<id>:<key>. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner); die getippte Karte markiert Mark tapped (dispatched) wie jeden Knopf (Text samt Formatierung bleibt, Zusatz wie „✓ Übernommen“, Knöpfe weg; beim veralteten Tipp ohne Zusatz). ' +
          'Prompt route? -> Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf, bei then text dieselbe Frage ohne Bild (Als Text zeigen). ' +
-         'Bei then continue danach Prompt agent? -> Run prompt <domain> (Berater aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -> Relay prompt <domain> (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -> Folge-Bindung -> Finish card lock -> Send due prompt. ' +
+         'Bei then continue danach Prompt agent? -> Run prompt <domain> bzw. <domain> entry (Berater oder sein Eintrags-Agent aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -> Relay prompt <domain> (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -> Folge-Bindung -> Finish card lock -> Send due prompt (nach einer Rückfrage des Eintrags-Agenten ohne neue Karte: die getippte Antwort gehört ihm). ' +
          'Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine schon offene Karte kommt nach jeder Antwort erneut, damit die offene Frage unten steht.') 360 500
 
     # === CONFIG-LOAD (nach dem Gate) ===========================================================
@@ -1250,11 +1253,12 @@ const stripMarker = (s) => {
   return { text: ls.filter((l) => !MARK_RE.test(l)).join('\n').trim(), marked: last >= 0 && MARK_RE.test(ls[last]) };
 };
 const markRight = (tool) => { const t = String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); return MARK_AGENTS.some((m) => t.endsWith('agent' + m)); };
-// Antwort-Knoepfe (offene Frage, Art choice): die letzte Zeile 'CHOICES a | b | c' eines Beraters wird hier entfernt (jede
-// CHOICES-Zeile, auch an anderer Stelle); Knoepfe nur, wenn sie die letzte Zeile der letzten Quelle war und die Quelle ein
-// Berater ist. Pruefen (2-3 Optionen, Laenge, Links) und anlegen macht core.fn_create_choice_prompt.
+// Antwort-Knoepfe (offene Frage, Art choice): die letzte Zeile 'CHOICES a | b | c' eines Spezialisten wird hier entfernt (jede
+// CHOICES-Zeile, auch an anderer Stelle); Knoepfe nur, wenn sie die letzte Zeile der letzten Quelle war und die Quelle in
+// CHOICE_AGENTS steht. Pruefen (2-3 Optionen, Laenge, Links) und anlegen macht core.fn_create_choice_prompt.
 const CHOICE_AGENTS = __CHOICE_AGENTS__;
-const choiceRight = (tool) => { const t = String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); return CHOICE_AGENTS.some((m) => t.endsWith('agent' + m)); };
+const ADVISOR_AGENTS = __ADVISOR_AGENTS__;
+const inList = (tool, list) => { const t = String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); return list.some((m) => t.endsWith('agent' + m)); };
 const stripChoices = __STRIP_CHOICES__;
 const agentOf = (tool) => 'agent.' + String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');
 const splitHand = __SPLIT_HAND__;
@@ -1322,13 +1326,13 @@ for (const st of steps.concat(netSteps)) {
   if (!ch.text) {
     // Nur eine leere Antwort ohne Fehler gilt als vorgeschlagene Karte; ein Fehler-Objekt nimmt den Fehlerweg (fester Hinweis, kein
     // Sticker, keine Reaktion).
-    if (!hand && choiceRight(tool) && emptyOk(st && st.observation)) quietAdvisor = true;
+    if (!hand && inList(tool, ADVISOR_AGENTS) && emptyOk(st && st.observation)) quietAdvisor = true;
     continue;
   }
   if (byTool.has(tool)) byTool.delete(tool);
   byTool.set(tool, ch.text);
   markedBy.set(tool, sm.marked && markRight(tool));
-  choicesBy.set(tool, choiceRight(tool) ? ch.options : []);
+  choicesBy.set(tool, inList(tool, CHOICE_AGENTS) ? ch.options : []);
   handBy.set(tool, hand);
 }
 const answered = quietAdvisor || noReply || Array.from(byTool.keys()).some((t) => !handBy.get(t));
@@ -1389,9 +1393,9 @@ return [{ json: { body, memory_signal, memory_content, next_marker, raw_output: 
     # Sonderfall. Abgleich ueber den bereinigten Route-Tool-Namen (Endung agent<name>), siehe markRight im Code.
     $markAgents = @('guide')
     $relayJs = $relayJs.Replace('__MARK_AGENTS__', ('[' + (($markAgents | ForEach-Object { "'" + ($_ -replace '[^a-z0-9]', '') + "'" }) -join ', ') + ']'))
-    # Antwort-Knoepfe (CHOICES) duerfen nur die Berater (advisor_agent jeder Domain, build-time aus den Manifesten).
-    $choiceAgents = @($AdvisorList | ForEach-Object { ([string]$_.Agent -replace '^agent\.', '') -replace '[^a-z0-9]', '' })
-    $relayJs = $relayJs.Replace('__NO_REPLY__', $script:NoReplyMarkerPattern).Replace('__SPLIT_HAND__', $script:HandoverSplitJs).Replace('__OPEN__', $script:HandoverOpenJs).Replace('__TEXT_OF__', $relayTextOfJs).Replace('__EMPTY_OK__', $relayEmptyOkJs.Trim().TrimEnd(';')).Replace('__CHOICE_AGENTS__', ('[' + (($choiceAgents | ForEach-Object { "'$_'" }) -join ', ') + ']')).Replace('__STRIP_CHOICES__', (Get-StripChoicesJs))
+    # Antwort-Knoepfe (CHOICES): Berater und ihre Eintrags-Agenten (Get-ChoiceAgentList); gueltig leer (Karte vorgeschlagen) nur Berater.
+    $agentKeysJs = { param($list) '[' + ((@($list) | ForEach-Object { "'" + (([string]$_.Agent -replace '^agent\.', '') -replace '[^a-z0-9]', '') + "'" }) -join ', ') + ']' }
+    $relayJs = $relayJs.Replace('__NO_REPLY__', $script:NoReplyMarkerPattern).Replace('__SPLIT_HAND__', $script:HandoverSplitJs).Replace('__OPEN__', $script:HandoverOpenJs).Replace('__TEXT_OF__', $relayTextOfJs).Replace('__EMPTY_OK__', $relayEmptyOkJs.Trim().TrimEnd(';')).Replace('__CHOICE_AGENTS__', (& $agentKeysJs $ChoiceAgentList)).Replace('__ADVISOR_AGENTS__', (& $agentKeysJs $AdvisorList)).Replace('__STRIP_CHOICES__', (Get-StripChoicesJs))
     $stNoReply = Build-Sticky 'Doc: NO_REPLY' @(1480, 0) 'Bewusst keine Antwort: NO_REPLY' 'Antwortet ein Spezialist nur mit der Zeile NO_REPLY (agent.tool_show_list hat die Liste samt Lücken-Frage schon gesendet), setzt Relay compose silent: kein Text, kein Leer-Hinweis, kein Sticker, kein Rahmensatz, keine Folge-Nachricht der Geführten Abfolge (silent lesen Has text?, Run plan rollout und Send due prompt). Jede Relay-Kette entfernt die Zeile ebenfalls. Eine wirklich leere Antwort bleibt ein Fehler (Hinweis des Vermittlers bzw. core.orch.relay_empty); beim Router sendet der LLM-Gateway die Anfrage vorher einmal neu (ri190/ri191), aber nicht nach einem Werkzeug-Ergebnis (llm_gateway_test q). Test real_ingress ri129/ri130.' 300 240
     $nRelay = [ordered]@{
         parameters = [ordered]@{ jsCode = $relayJs }

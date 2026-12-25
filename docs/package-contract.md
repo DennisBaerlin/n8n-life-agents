@@ -181,6 +181,8 @@ The host seeds them into the package's own state table via `seed_data.sh` (`_see
   write tools that can fulfil an entry of that kind; `contract_lint` checks that each has `handoff_task_id` in its start
   node, its write payload and the handoff agent's binding, and that its write fn hands it to the package's `fn_with_handoff`.
   An entry may need several writes in the same round: each carries the same `handoff_task_id`.
+  Advisors and their `handoff_agent` may end a reply with answer buttons (last line `CHOICES a | b`, build list
+  `Get-ChoiceAgentList`); the line of any other agent is removed.
   An entry that cannot be entered as agreed yet is `deferred` (`core.fn_defer_handoff_task`, or directly at agreement when the
   entry check says `unsupported`); it never counts as open. `core.fn_handoff_register` lists deferred, deviating and legacy
   entries; the guided sequence offers what can be entered now (step `fix`, button `handoff:<domain>:<max>:fix`): deferred

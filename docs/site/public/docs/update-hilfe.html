@@ -264,8 +264,8 @@
 					<td>Platz schaffen (<code>df -h</code> zeigt, wie voll der Server ist; alte Dateien in <code>/tmp</code> oder Container-Abbilder sind typische Platzfresser), dann <strong>Erneut versuchen</strong>. Das Update braucht mindestens 2 GB frei, bei einer neuen n8n-Version deutlich mehr (rund 5 GB).</td>
 			</tr>
 			<tr>
-					<td>Diese Version gibt es bei GitHub nicht</td>
-					<td>Den Versions-Namen prüfen (er steht in der Release-Liste des Projekts), dann das Update mit der richtigen Version neu anstoßen.</td>
+					<td>Diese Version gibt es bei GitHub nicht (mehr)</td>
+					<td>Kam die Version über die Karte im Chat, wurde sie zurückgezogen. Du musst nichts tun, für die nächste Version kommt eine neue Karte. Hast du sie selbst eingetippt, prüfe den Namen.</td>
 			</tr>
 			<tr>
 					<td>Das wäre eine ältere Version als die installierte</td>
@@ -287,36 +287,48 @@
 </table>
 <p>Nach zwei vergeblichen Wiederholungen bietet der Bot keinen Knopf mehr an. Versuche es dann später im Terminal mit <code>lifeagents update</code> (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</p>
 <h2 id="security">Sicherheitswarnung: nicht installiert</h2>
-<p>Das Update wurde <strong>nicht</strong> installiert, weil die heruntergeladene Datei keine gültige Unterschrift des Projekts trägt oder nicht zu ihrer Prüfsumme passt. Dein System läuft unverändert weiter.</p>
+<p>Das Update wurde <strong>nicht</strong> installiert, weil die heruntergeladene Datei keine gültige Unterschrift des Projekts trägt oder nicht zu ihrer Prüfsumme passt. Dein System läuft unverändert weiter. Steht in der Nachricht, dass ein früheres Update noch nicht fertig ist, läuft dein Assistent bis dahin vielleicht nicht vollständig.</p>
 <p><strong>Bitte nichts weiter tun</strong> und das Update auch nicht von Hand einspielen. Ein solcher Fall kann heißen, dass jemand eine veränderte Version untergeschoben hat. Melde es über den Knopf <strong>Problem melden</strong> (siehe <a href="#melden">unten</a>). Der Bot bietet hier absichtlich keinen Wiederholen-Knopf an.</p>
 <h2 id="held">Wartet auf eine Angabe</h2>
-<p>Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen Pflicht-Schlüssel. Nichts wurde geändert, dein System läuft weiter. So geht es weiter:</p>
+<p>Die neue Version braucht eine Angabe, die noch fehlt, zum Beispiel einen neuen Pflicht-Schlüssel. Dieser Versuch hat an deinen Daten nichts geändert, dein System läuft weiter. Steht in der Nachricht, dass ein früheres Update noch nicht fertig ist, läuft dein Assistent bis dahin vielleicht nicht vollständig. So geht es weiter:</p>
 <ol>
-<li>Gib <code>lifeagents reconfigure core</code> ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>). Wähle <strong>Angaben ändern …</strong>, dann in der Liste die fehlende Angabe, trag sie ein und wähle <strong>Fertig — speichern und anwenden</strong>. Die Nachricht sagt, welche Angabe fehlt.</li>
-<li>Danach auf der Update-Karte im Chat noch einmal <strong>Jetzt aktualisieren</strong> tippen.</li>
+<li>Gib <code>lifeagents update</code> ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</li>
+<li>Der Befehl fragt dich nach der fehlenden Angabe. Trag sie ein und wähle in der Übersicht <strong>Stimmt so — Installation starten</strong>. Erst dann wird das Update eingespielt.</li>
+<li>Fragt der Befehl nichts, ist inzwischen eine noch neuere Version erschienen. Warte ein paar Minuten und gib ihn noch einmal ein.</li>
 </ol>
+<p>Welche Angabe fehlt, steht in der Nachricht im Chat.</p>
 <h2 id="partial">Teilweise eingespielt</h2>
 <p>Die neue Version läuft, aber ein Teil davon (zum Beispiel ein Paket wie Finanzen) ließ sich nicht einrichten. Dieser Teil funktioniert eventuell nicht.</p>
 <ol>
 <li><strong>Erneut versuchen</strong> tippen. Ein zweiter Lauf setzt dort an, wo es gehakt hat, und behebt kurze Netz- oder Zeitprobleme meistens.</li>
 <li>Hilft das nicht: <code>lifeagents doctor</code> zeigt, was noch nicht stimmt (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</li>
 </ol>
+<p>Steht in der Nachricht, dass außerdem ein früheres Update noch nicht fertig ist, lies auch <a href="#done-open">Installiert, aber ein früheres Update ist noch offen</a>.</p>
 <h2 id="midway">Mittendrin abgebrochen</h2>
 <p>Das Update hat schon angefangen, das System umzubauen, und ist dann in einem Schritt abgebrochen (zum Beispiel, weil n8n nach dem Update nicht wieder gestartet ist). Die Nachricht nennt den Schritt. Dein System läuft, aber vielleicht nicht vollständig.</p>
+<p>Steht in der Nachricht, dass es die Version nicht mehr gibt, lässt sich dieses Update nicht fortsetzen. Schritt 1 gilt dann nicht: Warte auf eine neuere Version und installiere sie mit <code>lifeagents update</code>. Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>.</p>
 <ol>
-<li><strong>Erneut versuchen</strong> tippen. Das Update macht dort weiter, wo es stehen geblieben ist, und nutzt dieselbe Sicherung.</li>
-<li>Klappt das nicht, kannst du zur vorherigen Version zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>.</li>
+<li><strong>Erneut versuchen</strong> tippen. Das Update macht dort weiter, wo es stehen geblieben ist, und nutzt dieselbe Sicherung. Gibt es den Knopf nicht mehr, gib <code>lifeagents update</code> ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</li>
+<li>Klappt das nicht und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>. Nennt sie ihn nicht, gibt es hier keinen sicheren Weg zurück. Gib <code>lifeagents rollback</code> dann nicht ein, sonst könntest du viel ältere Daten bekommen. Gib stattdessen <code>lifeagents doctor</code> ein: Es zeigt, was noch nicht läuft.</li>
 </ol>
 <h2 id="interrupted">Unterbrochen</h2>
 <p>Das Update wurde mittendrin unterbrochen, zum Beispiel weil der Server neu gestartet ist. Der Bot merkt das beim nächsten Start und meldet sich. Weiter geht es wie bei <a href="#midway">Mittendrin abgebrochen</a>.</p>
 <h2 id="done-not-ready">Installiert, aber der Bot antwortet nicht</h2>
 <p>Das Update ist eingespielt, aber der Bot meldet sich danach nicht richtig zurück. Oft braucht n8n nach dem Start noch ein, zwei Minuten. Schreib dem Bot nach kurzer Wartezeit etwas; antwortet er, ist alles gut.</p>
 <p>Antwortet er auch dann nicht, hilft <code>lifeagents doctor</code> (siehe <a href="#befehle">So gibst du einen Befehl ein</a>). Es zeigt, was noch nicht läuft. Bringt das keine Lösung, gehst du wie bei <a href="#bot-down">Der Bot läuft nicht mehr</a> vor und kehrst notfalls <a href="#rollback">zur vorherigen Version zurück</a>.</p>
+<h2 id="done-open">Installiert, aber ein früheres Update ist noch offen</h2>
+<p>Ein früheres Update ist mittendrin abgebrochen. Danach hast du eine andere, ältere Version installiert. Deine Daten sind aber schon zum Teil für die neuere Version umgebaut. Programm und Daten passen deshalb nicht ganz zusammen, und dein Assistent läuft vielleicht nicht vollständig. Die Sicherung von vor dem früheren Update bleibt liegen, bis das geklärt ist.</p>
+<p>Steht in der Nachricht, dass der Bot noch nicht richtig antwortet, lies zuerst <a href="#done-not-ready">Installiert, aber der Bot antwortet nicht</a>.</p>
+<ol>
+<li>Installiere die neuere der beiden Versionen aus der Nachricht oder eine noch neuere, sobald es sie gibt. Für eine noch neuere kommt eine Karte im Chat, außer du hast Update-Hinweise ausgeschaltet. Du kannst auch <code>lifeagents update</code> eingeben (siehe <a href="#befehle">So gibst du einen Befehl ein</a>). Achtung, der Befehl fragt nicht erst: Er installiert sofort die neueste Version, die es gibt. Ist das noch die jetzige, spielt er sie nur noch einmal ein. Mit der neueren Version passt wieder alles zusammen.</li>
+<li>Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>. Alles, was du seit der Sicherung gespeichert hast, geht dabei verloren, auch was nach der Installation der jetzigen Version dazukam. Nennt sie ihn nicht, gibt es hier keinen sicheren Weg zurück. Warte dann auf die neuere Version aus Schritt 1.</li>
+</ol>
 <h2 id="bot-down">Der Bot läuft nicht mehr</h2>
-<p>Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb nur im Terminal (siehe <a href="#befehle">So gibst du einen Befehl ein</a>):</p>
+<p>Das Update ist abgebrochen, und der Bot selbst läuft gerade nicht richtig. Die Nachricht kommt trotzdem an, weil der Server sie direkt an Telegram schickt. Knöpfe im Chat würden aber niemanden erreichen. Deshalb geht es nur im Terminal weiter (siehe <a href="#befehle">So gibst du einen Befehl ein</a>).</p>
+<p>Steht in der Nachricht, dass es die Version nicht mehr gibt, lässt sich dieses Update nicht fortsetzen. Schritt 1 gilt dann nicht: Warte auf eine neuere Version und installiere sie mit <code>lifeagents update</code>. Willst du nicht warten und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>.</p>
 <ol>
 <li><code>lifeagents update</code> ausführen. Das setzt das Update dort fort, wo es stehen geblieben ist.</li>
-<li>Klappt das nicht: <a href="#rollback">Zurück zur vorherigen Version</a>.</li>
+<li>Klappt das nicht und nennt die Nachricht den Weg zurück, siehe <a href="#rollback">Zurück zur vorherigen Version</a>. Nennt sie ihn nicht, gibt es hier keinen sicheren Weg zurück. Gib <code>lifeagents rollback</code> dann nicht ein, sonst könntest du viel ältere Daten bekommen. Gib stattdessen <code>lifeagents doctor</code> ein: Es zeigt, was noch nicht läuft.</li>
 </ol>
 <h2 id="hintergrund-steht">Der Bot meldet: Hintergrund steht</h2>
 <p>Diese Meldung kommt nicht nach einem Update, sondern von selbst. Der Bot hat einen <strong>Hintergrund-Teil</strong>: Er nimmt Updates aus dem Chat entgegen, schaut nach neuen Versionen und macht die tägliche Sicherung. Dabei beobachtet er sich selbst und meldet sich, wenn einer dieser Teile zu lange nichts von sich hören lässt. Schreiben kannst du ihm in dieser Zeit meist trotzdem; es fehlen nur Updates aus dem Chat, Update-Hinweise und die frische Sicherung. Deine Daten sind nicht weg, aber die letzte Kopie wird älter.</p>
@@ -358,8 +370,11 @@
 <h2 id="rollback">Zurück zur vorherigen Version</h2>
 <p>Gib diesen Befehl ein (siehe <a href="#befehle">So gibst du einen Befehl ein</a>):</p>
 <div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;-webkit-text-size-adjust:none;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>lifeagents rollback
-</span></span></code></pre></div><p>Der Befehl zeigt dir zuerst, auf welche Version er zurückgeht und von wann die Sicherung ist, und fragt dann nach. <strong>Alles, was seit dieser Sicherung gespeichert wurde, geht verloren</strong> (meist sind das nur die wenigen Minuten des Updates). Danach stellt er die Datenbank aus der Sicherung her und spielt den vorherigen Stand ein. Am Ende meldet sich der Bot im Chat.</p>
-<p>Zur Sicherheit wird die aktuelle Datenbank dabei nicht gelöscht, sondern erst beiseitegelegt. Scheitert das Herstellen, kommt sie unverändert zurück.</p>
+</span></span></code></pre></div><p>Der Befehl zeigt dir zuerst, auf welche Version er zurückgeht und von wann die Sicherung ist, und fragt dann nach. <strong>Alles, was seit dieser Sicherung gespeichert wurde, geht verloren</strong> (meist sind das nur die wenigen Minuten des Updates). Hast du ein gescheitertes Update mehrmals versucht, stammt die Sicherung von <strong>vor dem ersten Versuch</strong>: Auch was du seitdem gespeichert hast, ist dann weg. Dasselbe gilt, wenn <a href="#done-open">ein früheres Update noch offen</a> ist: Dann stammt die Sicherung von vor diesem früheren Update, und eine ältere Version ist hier richtig.</p>
+<p>Ist kein früheres Update offen, und der Befehl nennt trotzdem eine ältere Version als die, die du vor dem Update hattest? Dann brich ab: Die Sicherung gehört zu einem älteren Update, und du würdest zu viel verlieren. Setze das Update stattdessen mit <code>lifeagents update</code> fort.</p>
+<p>Sagst du Ja, stellt er die Datenbank aus der Sicherung her und spielt den vorherigen Stand ein. Am Ende meldet sich der Bot im Chat.</p>
+<p>Ist das Programm der vorherigen Version nicht mehr da, hält der Befehl an und ändert nichts. Setze das Update dann mit <code>lifeagents update</code> fort.</p>
+<p>Bis der Rückweg geklappt hat, bleibt die aktuelle Datenbank beiseitegelegt. Scheitert das Herstellen, kommt sie unverändert zurück. Hat alles geklappt, wird sie gelöscht: Was nach der Sicherung dazukam, ist dann endgültig weg.</p>
 <h2 id="melden">Problem melden</h2>
 <p>Den Knopf <strong>Problem melden</strong> gibt es nur bei der Sicherheitswarnung. Er öffnet auf GitHub das private Meldeformular des Projekts, dafür brauchst du ein GitHub-Konto. Schreib hinein, von welcher auf welche Version du wolltest und was die Nachricht sagt. Willst du das Protokoll anhängen, lies es vorher selbst durch: Es kann deine Internet-Adresse, Namen oder IP-Adressen enthalten.</p>
 

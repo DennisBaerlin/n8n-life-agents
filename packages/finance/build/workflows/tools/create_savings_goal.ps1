@@ -151,7 +151,7 @@ function Build-CreateSavingsGoal {
 
     $stickyEmerg = Build-Sticky 'Notreserve (kind emergency_reserve)' @(1760, -800) `
         'fn_create_savings_goal -> fn_emergency_reserve_status' `
-        'Mit kind=emergency_reserve wird das Ziel die Notreserve des Haushalts (2026-10-30): höchstens eine aktive (reserve_exists; Partial-UNIQUE als Backstop), Ziel GENAU EINES von target_amount / target_months (Monatsausgaben = feste Zahlungen + Kreditraten + geschätzter Alltag, abgeleitet, nie gespeichert), kein Datum, kein Sparplan, keine Immobilie, Topf nur ein Geld-Konto (fn_emergency_reserve_account_types; P2P/Festgeld/Depot -> Dry run rejected). Rate nur, wenn genannt. Name leer -> Notreserve. Die Karte zeigt Art + Ziel; die fn hängt Ziel-Herleitung und bisher gedeckt an (fn_emergency_reserve_card_lines). Weitere Konten ordnet tool_book_savings_reservation zu.' 260 560
+        'Mit kind=emergency_reserve wird das Ziel die Notreserve des Haushalts (2026-10-30): höchstens eine aktive (reserve_exists; Partial-UNIQUE als Backstop), Ziel GENAU EINES von target_amount / target_months (Monatsausgaben = feste Zahlungen + Kreditraten + Alltag, abgeleitet, nie gespeichert), kein Datum, kein Sparplan, keine Immobilie, Topf nur ein Geld-Konto (fn_emergency_reserve_account_types; P2P/Festgeld/Depot -> Dry run rejected). Rate nur, wenn genannt. Name leer -> Notreserve. Die Karte zeigt Art + Ziel; die fn hängt Ziel-Herleitung und bisher gedeckt an (fn_emergency_reserve_card_lines). Weitere Konten ordnet tool_book_savings_reservation zu.' 260 560
 
     $stickyOk = Build-Sticky 'Write ok? (korrigierbare Ablehnung)' @(2860, -240) `
         'fn-Rückgabe {ok:false, reason}' `

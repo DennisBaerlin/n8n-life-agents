@@ -28,7 +28,7 @@ DECLARE v_acc INT; v_r JSONB; v_m1 DATE := (date_trunc('month', current_date) + 
 BEGIN
   -- Alltag: Stichtag des Saldos vor dem Auszug (sonst zaehlt der Auszug 0 Tage, fn_account_everyday_basis)
   v_r := finance.fn_create_account(jsonb_build_object('name', '__prop_tfe_src_' || p_tag || '__', 'account_type', p_type,
-           'opening_balance', p_balance) || CASE WHEN p_alltag THEN jsonb_build_object('opening_balance_date', current_date - 70) ELSE '{}'::jsonb END);
+           'opening_balance', p_balance) || CASE WHEN p_alltag THEN jsonb_build_object('opening_balance_date', current_date - 130) ELSE '{}'::jsonb END);
   IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL setup Konto %: %', p_tag, v_r; END IF;
   v_acc := (v_r->>'account_id')::int;
   IF p_goal > 0 THEN
@@ -46,11 +46,12 @@ BEGIN
     v_r := finance.fn_create_recurring_payment(jsonb_build_object('name', '__prop_tfe Miete ' || p_tag, 'account_id', v_acc,
              'direction', 'expense', 'amount', 500, 'schedule_unit', 'month', 'schedule_day_of_month', 3, 'first_payment_date', v_m1));
     IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL setup Miete %: %', p_tag, v_r; END IF;
-    -- Alltag nur aus Auszuegen schaetzbar: ein Auszug als Aggregat (-300 raus auf 30 Tage = -10 je Tag), wie in
+    -- Alltag nur aus Auszuegen schaetzbar: Auszuege als Aggregat (nach dem fruehesten -600 raus auf 60 Tage = -10 je Tag), wie in
     -- test_fn_account_funding [k]; der echte Weg (fn_apply_bank_statement) braeuchte einen ganzen Monats-Check.
     INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                          line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
-    VALUES (v_acc, current_date - 64, current_date - 35, p_balance + 300, p_balance, 'EUR', 5, 0, -300, 0, NULL);
+    VALUES (v_acc, current_date - 124, current_date - 95, p_balance, p_balance, 'EUR', 5, 0, 0, 0, NULL),
+           (v_acc, current_date - 94, current_date - 35, p_balance + 600, p_balance, 'EUR', 5, 0, -600, 0, NULL);
   END IF;
   RETURN v_acc;
 END;

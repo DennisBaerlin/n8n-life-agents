@@ -170,7 +170,7 @@ BEGIN
   IF position('github.com/owner/repo' IN v_kb) > 0 THEN RAISE EXCEPTION 'FAIL [8d Problem melden nur bei security]: %', v_kb; END IF;
   IF (length(v_txt) - length(replace(v_txt, 'core.update.todo.help_hint', ''))) <> length('core.update.todo.help_hint')
      THEN RAISE EXCEPTION 'FAIL [8d genau ein Verweis]: %', v_txt; END IF;
-  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true))->>'text';
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'backup', '/x.gpg'))->>'text';
   IF position('core.update.todo.help_hint' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [8d ohne Knopf kein Verweis]: %', v_txt; END IF;
   -- 8e gleicher Fall, Bot aus -> keine Callback-Knoepfe, Terminal-Schritte
   r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false,
@@ -326,20 +326,20 @@ BEGIN
   IF (SELECT finished_at FROM core.update_requests WHERE id = v_id) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [13g Mitglied schliesst nicht]'; END IF;
 
   -- ---------- 14) Befehl je Weg: der Runner gibt cli/cli_tty mit (rt_master_cli_hint), die Hilfe nennt genau diesen Befehl ----------
-  -- `docker exec -i|-it <projekt>-master lifeagents`; -it nur fuer Befehle mit Rueckfrage (rollback, reconfigure).
+  -- `docker exec -i|-it <projekt>-master lifeagents`; -it nur fuer Befehle mit Rueckfrage (rollback, update nach einem Halt).
   -- Unbekanntes/fehlendes cli (alter Runner) -> Standard-Projekt lifeagents.
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES
     ('core.update.where.docker', 'de', 'WD', 'core'),
     ('core.update.todo.later', 'de', 'TL {where}|{cli} update', 'core'),
     ('core.update.todo.terminal_update', 'de', 'TU {where}|{cli} update', 'core'),
     ('core.update.todo.rollback', 'de', 'RB {where}|{cli_tty} rollback', 'core'),
-    ('core.update.todo.held', 'de', 'TH {where}|{cli_tty} reconfigure', 'core'),
+    ('core.update.todo.held', 'de', 'TH {where}|{cli_tty} update', 'core'),
     ('core.update.todo.doctor', 'de', 'TD {where}|{cli} doctor', 'core'),
     ('core.update.done_not_ready', 'de', 'DNR {where}|{cli} doctor', 'core'),
     ('core.update.cmd.later', 'de', 'CL {where}|{cli} update', 'core'),
     ('core.update.cmd.terminal_update', 'de', 'CU {where}|{cli} update', 'core'),
     ('core.update.cmd.rollback', 'de', 'CR {where}|{cli_tty} rollback', 'core'),
-    ('core.update.cmd.held', 'de', 'CH {where}|{cli_tty} reconfigure', 'core'),
+    ('core.update.cmd.held', 'de', 'CH {where}|{cli_tty} update', 'core'),
     ('core.update.cmd.doctor', 'de', 'CD {where}|{cli} doctor', 'core'),
     ('core.update.todo.disk_docker', 'de', 'DISKDOCKER', 'core')
   ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
@@ -353,24 +353,24 @@ BEGIN
     DELETE FROM core.update_requests;
     INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, stage, reason_code, changed)
     VALUES ('v0.15.0', now(), 'v0.14.0', now(), 'failed', 'workflows', 'unknown', true) RETURNING id INTO v_id;
-    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false,
+    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'backup', '/x.gpg',
              'cli', c_dk, 'cli_tty', c_dkt))->>'text';
     IF position('TU WD|' || c_dk || ' update' IN v_t) = 0 OR position('RB WD|' || c_dkt || ' rollback' IN v_t) = 0
        THEN RAISE EXCEPTION 'FAIL [14a bot_down]: %', v_t; END IF;
     -- 14c ohne cli (alter Runner) -> Standard-Projekt; fremdes cli (kein erlaubtes Muster) -> Standard, nie der fremde Text
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false))->>'text';
     IF position('TU WD|docker exec -i lifeagents-master lifeagents update' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14c ohne cli]: %', v_t; END IF;
-    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false,
+    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'backup', '/x.gpg',
              'cli', 'sudo lifeagents', 'cli_tty', 'docker exec -it a b; lifeagents'))->>'text';
     IF position('sudo' IN v_t) > 0 OR position('a b;' IN v_t) > 0
        OR position('TU WD|docker exec -i lifeagents-master lifeagents update' IN v_t) = 0
        OR position('RB WD|docker exec -it lifeagents-master lifeagents rollback' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14c fremdes cli]: %', v_t; END IF;
     -- 14d Rueckweg nur, wenn `lifeagents rollback` laufen kann (upgrade_rollback): mit irgendeiner Versionsangabe (dev), ohne nie
     UPDATE core.update_requests SET from_version = 'dev' WHERE id = v_id;
-    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
+    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'backup', '/x.gpg', 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
     IF position('RB WD|' || c_dkt IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14d dev mit Rueckweg]: %', v_t; END IF;
     UPDATE core.update_requests SET from_version = NULL WHERE id = v_id;
-    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
+    v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'backup', '/x.gpg', 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
     IF position('RB ' IN v_t) > 0 THEN RAISE EXCEPTION 'FAIL [14d ohne Version ohne Rueckweg]: %', v_t; END IF;
     -- 14e nichts geaendert: spaeter (cli -i), Speicherplatz ohne df-Befehl; Bot aus -> kein Wiederholen-Knopf, also "spaeter"
     DELETE FROM core.update_requests;
@@ -378,12 +378,12 @@ BEGIN
     VALUES ('v0.16.0', now(), 'v0.15.0', now(), 'failed', 'preflight', 'disk', false) RETURNING id INTO v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', false, 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
     IF position('DISKDOCKER' IN v_t) = 0 OR position('TL WD|' || c_dk || ' update' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14e Platz]: %', v_t; END IF;
-    -- 14f wartet (reconfigure mit -it), teilweise + fertig ohne Bot (doctor mit -i)
+    -- 14f wartet (update mit -it), teilweise + fertig ohne Bot (doctor mit -i)
     DELETE FROM core.update_requests;
     INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, changed)
     VALUES ('v0.16.0', now(), 'v0.15.0', now(), 'held', false) RETURNING id INTO v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'missing', 'X', 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
-    IF position('TH WD|' || c_dkt || ' reconfigure' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14f held Docker]: %', v_t; END IF;
+    IF position('TH WD|' || c_dkt || ' update' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14f held Docker]: %', v_t; END IF;
     UPDATE core.update_requests SET outcome = 'partial', changed = true WHERE id = v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'failed', 'Y', 'cli', c_dk, 'cli_tty', c_dkt))->>'text';
     IF position('TD WD|' || c_dk || ' doctor' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14f partial Docker]: %', v_t; END IF;
@@ -397,7 +397,7 @@ BEGIN
     IF position('CH ' IN v_t) > 0 OR position('TH ' IN v_t) = 0 THEN RAISE EXCEPTION 'FAIL [14g Chat ohne Befehl]: %', v_t; END IF;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'missing', 'X', 'cli', c_dk, 'cli_tty', c_dkt,
              'terminal', true))->>'text';
-    IF position('CH WD|' || c_dkt || ' reconfigure' IN v_t) = 0 OR position('TH ' IN v_t) > 0
+    IF position('CH WD|' || c_dkt || ' update' IN v_t) = 0 OR position('TH ' IN v_t) > 0
        THEN RAISE EXCEPTION 'FAIL [14g Terminal mit Befehl]: %', v_t; END IF;
     UPDATE core.update_requests SET outcome = 'partial', changed = true WHERE id = v_id;
     v_t := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'failed', 'Y', 'cli', c_dk, 'cli_tty', c_dkt,
@@ -411,8 +411,9 @@ BEGIN
   END;
 
   -- ---------- 15) Abbruch-Gruende ohne Sinn fuer eine Wiederholung: eigener Satz, kein Knopf, kein "spaeter" ----------
-  -- master_image (Release ohne master-Image) und pg_major (Daten in anderer PostgreSQL-Hauptversion) kaemen beim selben Tag wieder.
-  FOR v_txt IN SELECT unnest(ARRAY['master_image', 'pg_major']) LOOP
+  -- master_image (Release ohne master-Image), pg_major (Daten in anderer PostgreSQL-Hauptversion) und not_found (zurueckgezogen)
+  -- kaemen beim selben Tag wieder.
+  FOR v_txt IN SELECT unnest(ARRAY['master_image', 'pg_major', 'not_found']) LOOP
     DELETE FROM core.update_requests;
     INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, stage, reason_code, changed)
     VALUES ('v0.16.0', now(), 'v0.15.0', now(), 'failed', 'preflight', v_txt, false) RETURNING id INTO v_id;
@@ -426,19 +427,42 @@ BEGIN
     IF position('callback_data' IN r->>'keyboard') > 0 OR position('https://example.org/hilfe#unchanged' IN r->>'keyboard') = 0
     THEN RAISE EXCEPTION 'FAIL [15d % Knoepfe]: %', v_txt, r->'keyboard'; END IF;
   END LOOP;
-  -- pg_major aus upgrade_detect kommt nach `result_set changed true` (Schritt base), aber vor jedem Tausch -> trotzdem
-  -- "nichts geaendert" mit Grund, nie "mittendrin" (dessen Kopf nennt keinen Grund) und kein Rueckweg.
-  UPDATE core.update_requests SET changed = true, stage = 'base' WHERE id = v_id;
-  r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'cli', 'docker exec -i la-x-master lifeagents'));
-  IF r->>'class' IS DISTINCT FROM 'unchanged' OR position('core.update.reason.pg_major' IN r->>'text') = 0
-     OR position('RB ' IN r->>'text') > 0 THEN RAISE EXCEPTION 'FAIL [15e pg_major nach changed=true]: %', r; END IF;
+  -- changed=true heisst: ein frueheres Update ist noch offen, die Daten sind halb umgebaut. Dann nie "nichts geaendert" und
+  -- nie "dein Assistent laeuft mit der bisherigen Version weiter", sondern "mittendrin" mit Rueckweg.
+  FOR v_txt IN SELECT unnest(ARRAY['master_image', 'pg_major']) LOOP
+    UPDATE core.update_requests SET changed = true, reason_code = v_txt WHERE id = v_id;
+    r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true, 'backup', '/x.gpg', 'cli', 'docker exec -i la-x-master lifeagents'));
+    IF r->>'class' IS DISTINCT FROM 'midway' OR position('core.update.todo.no_retry' IN r->>'text') > 0
+       OR position('RB ' IN r->>'text') = 0 OR position('callback_data' IN r->>'keyboard') > 0
+    THEN RAISE EXCEPTION 'FAIL [15e % bei offenem Update]: %', v_txt, r; END IF;
+    -- 15f ohne Angabe (Runner ohne changed): beide brechen vor jedem Tausch ab, also "nichts geaendert" ohne Rueckweg
+    UPDATE core.update_requests SET changed = NULL WHERE id = v_id;
+    r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', true));
+    IF r->>'class' IS DISTINCT FROM 'unchanged' OR position('core.update.todo.no_retry' IN r->>'text') = 0
+       OR position('RB ' IN r->>'text') > 0 OR position('callback_data' IN r->>'keyboard') > 0
+    THEN RAISE EXCEPTION 'FAIL [15f % ohne Angabe]: %', v_txt, r; END IF;
+  END LOOP;
+  -- 15g zurueckgezogen, waehrend ein frueheres Update offen ist: Fortsetzen geht nicht mehr, also auf eine neuere Version warten;
+  -- der Kopf nennt den Grund, den Rueckweg nur der Chat (im Terminal steht er schon in der Zeile von doctor zum offenen Update)
+  UPDATE core.update_requests SET changed = true, reason_code = 'not_found' WHERE id = v_id;
+  FOR i IN 0..3 LOOP
+    r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', i % 2 = 0, 'terminal', i > 1, 'backup', '/x.gpg', 'to', 'v0.16.0'));
+    IF r->>'class' IS DISTINCT FROM (CASE WHEN i % 2 = 0 THEN 'midway' ELSE 'bot_down' END)
+       OR position('1. ' || core.fn_ui_text('core.update.todo.open_wait', 'de', '{"to": "v0.16.0"}') IN r->>'text') = 0
+       OR (r->>'text') !~ 'core\.update\.reason\.not_found\n\ncore\.update\.todo\.heading'
+       OR (position(E'\n2. ' || core.fn_ui_text('core.update.todo.open_rollback', 'de') IN r->>'text') > 0) IS DISTINCT FROM (i < 2)
+       OR (r->>'text') ~ '\n3\. |RB |CR ' OR (i > 1 AND (r->>'text') ~ '\n2\. ')
+    THEN RAISE EXCEPTION 'FAIL [15g zurueckgezogen bei offenem Update, Fall %]: %', i, r; END IF;
+  END LOOP;
 
   -- ---------- 16) "Laeuft weiter auf ...": Versionsangabe nur mit Release-Tag, nie "?" oder "dev" ----------
   INSERT INTO core.ui_texts (key, lang, text, package) VALUES
     ('core.update.from_note', 'de', ' (V {from})', 'core'),
-    ('core.update.held', 'de', 'HELD{from_note}.', 'core'),
+    ('core.update.held', 'de', 'HELD{running}', 'core'),
+    ('core.update.held.running', 'de', '{from_note}.', 'core'),
+    ('core.update.held.open', 'de', ' OFFEN', 'core'),
     ('core.update.fail.unchanged', 'de', 'UNCH{from_note}.', 'core'),
-    ('core.update.fail.security', 'de', 'SEC{from_note}.', 'core')
+    ('core.update.fail.security', 'de', 'SEC{running}', 'core')
   ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
   DECLARE
     v_t text; v_case text[];
@@ -485,7 +509,163 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
 
+  -- ---------- 18) Sicherung und Angaben aus dem Auftrag (report_params); Rueckweg nur mit bekannter Sicherung ----------
+  -- Ohne eigene Sicherung naehme `lifeagents rollback` die des vorigen Updates.
+  FOR v_txt IN SELECT unnest(ARRAY['failed', 'interrupted']) LOOP
+    DELETE FROM core.update_requests;
+    INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, stage, changed, report_params)
+    VALUES ('v0.16.0', now(), 'v0.15.0', now(), v_txt, 'workflows', NULL, '{"backup": "", "log": "/l.log"}') RETURNING id INTO v_id;
+    FOR i IN 0..1 LOOP
+      r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', i = 0));
+      IF position('RB ' IN r->>'text') > 0 THEN RAISE EXCEPTION 'FAIL [18a % ohne Sicherung kein Rueckweg]: %', v_txt, r; END IF;
+      r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', i = 0, 'backup', '/b.gpg'));
+      IF position('RB ' IN r->>'text') = 0 THEN RAISE EXCEPTION 'FAIL [18b % mit Sicherung]: %', v_txt, r; END IF;
+    END LOOP;
+  END LOOP;
+  -- doctor gibt nur den Auftrag an: Sicherung, Angabe und Protokoll stehen in report_params; eine Angabe im Aufruf gewinnt
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+    ('core.update.fail.interrupted', 'de', 'INT {backup_note}', 'core'), ('core.update.log', 'de', 'LOG {log}', 'core'),
+    ('core.update.backup_note', 'de', 'unter {backup}', 'core'), ('core.update.no_backup', 'de', 'OHNE', 'core')
+  ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
+  UPDATE core.update_requests SET report_params = '{"backup": "/alt.gpg", "log": "/l.log"}' WHERE id = v_id;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'terminal', true))->>'text';
+  IF position('INT unter /alt.gpg' IN v_txt) = 0 OR position('LOG /l.log' IN v_txt) = 0 OR position('CR ' IN v_txt) = 0
+  THEN RAISE EXCEPTION 'FAIL [18c Felder aus dem Auftrag]: %', v_txt; END IF;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', '/neu.gpg'))->>'text';
+  IF position('INT unter /neu.gpg' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [18d Aufruf gewinnt]: %', v_txt; END IF;
+  -- 18e wartet auf eine Angabe, waehrend ein frueheres Update offen ist: nie "laeuft weiter wie bisher"
+  UPDATE core.ui_texts SET text = 'HELD {missing}{running}' WHERE key = 'core.update.held' AND lang = 'de';
+  UPDATE core.update_requests SET outcome = 'held', changed = true, report_params = '{"missing": "Schluessel"}' WHERE id = v_id;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'terminal', true))->>'text';
+  IF position('HELD Schluessel OFFEN' IN v_txt) = 0 OR position('(V ' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18e wartet bei offenem Update]: %', v_txt; END IF;
+
+  -- 18f ohne Sicherung ein eigener Satz, nie ein Pfad
+  UPDATE core.update_requests SET outcome = 'interrupted', changed = NULL, report_params = NULL WHERE id = v_id;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
+  IF position('INT OHNE' IN v_txt) = 0 OR position('unter' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18f ohne Sicherung]: %', v_txt; END IF;
+  -- Sicherung da, aber `rollback` kann nicht laufen (can_rb): kein Rueckweg-Schritt, und nie "keine Sicherung"
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', '/b.gpg', 'can_rb', FALSE))->>'text';
+  IF position('INT unter /b.gpg' IN v_txt) = 0 OR position('RB ' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18f Rueckweg geht nicht]: %', v_txt; END IF;
+  -- 18g Unterschrift ungueltig, waehrend ein frueheres Update offen ist: nie "laeuft weiter wie bisher"
+  UPDATE core.update_requests SET outcome = 'failed', reason_code = 'signature', changed = true WHERE id = v_id;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
+  IF position('SEC OFFEN' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [18g Sicherheit bei offenem Update]: %', v_txt; END IF;
+  -- 18h kein Platz: zuerst Platz schaffen, auch mittendrin (Bot laeuft / laeuft nicht)
+  FOR i IN 0..1 LOOP
+    UPDATE core.update_requests SET reason_code = 'disk' WHERE id = v_id;
+    v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', i = 0))->>'text';
+    IF position('1. DISKDOCKER' IN v_txt) = 0 OR position('2. ' IN v_txt) = 0 THEN RAISE EXCEPTION 'FAIL [18h Platz, Bot laeuft: %]: %', i = 0, v_txt; END IF;
+  END LOOP;
+
+  -- 18i installiert, aber die Daten gehoeren zu einer neueren Version (to): nie "fertig", auch wenn der Bot (noch) nicht antwortet
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES
+    ('core.update.done_open', 'de', 'OPEN {tag} {to}', 'core'), ('core.update.open_note', 'de', 'NOTE {to}', 'core'),
+    ('core.update.todo.open_wait', 'de', 'WAIT {to}', 'core'), ('core.update.todo.open_rollback', 'de', 'ORB', 'core'),
+    ('core.update.partial', 'de', 'PART {failed}', 'core'), ('core.update.todo.help_hint', 'de', 'HINT', 'core'),
+    ('core.update.not_ready_note', 'de', 'STUMM', 'core')
+  ON CONFLICT (key, lang) DO UPDATE SET text = excluded.text;
+  UPDATE core.update_requests SET outcome = 'succeeded', reason_code = NULL, changed = NULL, report_params = '{"to": "v0.17.0"}' WHERE id = v_id;
+  FOR i IN 0..1 LOOP
+    r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'bot_up', i = 0, 'backup', '/b.gpg', 'help_url', 'https://h.example/u.html'));
+    IF r->>'class' IS DISTINCT FROM 'done_open' OR position('OPEN v0.16.0 v0.17.0' IN r->>'text') = 0 OR position('1. WAIT v0.17.0' IN r->>'text') = 0
+       OR position('2. ORB' IN r->>'text') = 0 OR position('HINT' IN r->>'text') = 0 OR position('u.html#done-open' IN (r->'keyboard')::text) = 0
+       OR (position('OPEN v0.16.0 v0.17.0 STUMM' IN r->>'text') > 0) IS DISTINCT FROM (i = 1)
+    THEN RAISE EXCEPTION 'FAIL [18i Bot laeuft: %]: %', i = 0, r; END IF;
+  END LOOP;
+  r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', '/b.gpg', 'can_rb', FALSE));
+  IF position('ORB' IN r->>'text') > 0 OR position('WAIT' IN r->>'text') = 0 THEN RAISE EXCEPTION 'FAIL [18i Rueckweg geht nicht]: %', r; END IF;
+  r := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'backup', '', 'help_url', 'https://h.example/u.html'));
+  IF position('ORB' IN r->>'text') > 0 OR position('HINT' IN r->>'text') = 0 THEN RAISE EXCEPTION 'FAIL [18j ohne Sicherung kein Rueckweg, aber der Verweis auf die Anleitung]: %', r; END IF;
+  -- 18k teilweise eingespielt und ein frueheres Update offen: beides sagen, im Terminal ohne die zwei Schritte (doctor nennt sie selbst)
+  UPDATE core.update_requests SET outcome = 'partial', reason_code = 'package', changed = true, report_params = '{"to": "v0.17.0", "failed": "Finanzen", "backup": "/b.gpg"}' WHERE id = v_id;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
+  IF position('PART Finanzen NOTE v0.17.0' IN v_txt) = 0 OR v_txt !~ '\d\. TD .*\n\d\. WAIT v0\.17\.0\n\d\. ORB' THEN RAISE EXCEPTION 'FAIL [18k teilweise]: %', v_txt; END IF;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result', 'terminal', true))->>'text';
+  IF position('NOTE v0.17.0' IN v_txt) = 0 OR position('ORB' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18l teilweise, Terminal]: %', v_txt; END IF;
+  UPDATE core.update_requests SET report_params = '{"to": "", "failed": "Finanzen"}' WHERE id = v_id;
+  v_txt := core.fn_update_report(jsonb_build_object('request_id', v_id, 'phase', 'result'))->>'text';
+  IF position('NOTE' IN v_txt) > 0 OR position('WAIT' IN v_txt) > 0 THEN RAISE EXCEPTION 'FAIL [18m ohne offenes Update]: %', v_txt; END IF;
+
   RAISE NOTICE 'test_fn_update_requests: alle Faelle gruen';
+END $$;
+
+-- ---------- 19) Hilfe zum letzten Update in `lifeagents doctor`: dieselbe Abfrage-Datei wie dort (_doctor_last_update) ----------
+\set cli 'docker exec -i la-x-master lifeagents'
+\set cli_tty 'docker exec -it la-x-master lifeagents'
+\set backup ''
+\set can_rb ''
+\set to ''
+\set stand ''
+DELETE FROM core.update_requests;
+INSERT INTO core.update_requests (tag, claimed_at, from_version, finished_at, outcome, stage, changed, report_params) VALUES
+    ('v0.15.0', now(), 'v0.14.0', now() - interval '1 day', 'succeeded', NULL, NULL, NULL),
+    ('v0.16.0', now(), 'v0.15.0', now(), 'interrupted', NULL, NULL, '{"backup": "/alt.gpg"}');
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_auftrag', :'upd_help', TRUE);
+\set backup '/offen''s.gpg'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_offen', :'upd_help', TRUE);
+\set can_rb 'false'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_kein_weg', :'upd_help', TRUE);
+\set can_rb ''
+-- 19e ohne offenes Update sagt die installierte Version (stand), ob das Update inzwischen gelungen ist
+\set stand 'v0.15.0'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_noch_alt', :'upd_help', TRUE);
+\set stand 'v0.16.0'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_gelungen', :'upd_help', TRUE);
+\set stand 'v0.17.0-rc.1'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_neuer', :'upd_help', TRUE);
+-- 19f teilweise eingespielt: VERSION ist schon das Ziel, die Hilfe bleibt bis zu einer neueren Version
+UPDATE core.update_requests SET outcome = 'partial' WHERE tag = 'v0.16.0';
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_teil_neuer', :'upd_help', TRUE);
+\set stand 'v0.16.0'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_teil', :'upd_help', TRUE);
+-- 19h die Wiederholung nach partial scheitert: VERSION war schon vorher das Ziel, sagt also auch hier nichts
+UPDATE core.update_requests SET outcome = 'failed', from_version = tag WHERE tag = 'v0.16.0';
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_wdh', :'upd_help', TRUE);
+\set stand 'v0.17.0'
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_wdh_neuer', :'upd_help', TRUE);
+UPDATE core.update_requests SET from_version = 'v0.15.0' WHERE tag = 'v0.16.0';
+\set stand ''
+-- 19g zurueckgezogen bei offenem Update: das Ziel kommt vom Aufrufer
+\set to 'v0.16.0'
+UPDATE core.update_requests SET outcome = 'failed', reason_code = 'not_found', changed = TRUE WHERE tag = 'v0.16.0';
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_ziel', :'upd_help', TRUE);
+\set to ''
+UPDATE core.update_requests SET finished_at = now() - interval '2 days' WHERE tag = 'v0.16.0';
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_danach_gut', :'upd_help', TRUE);
+UPDATE core.update_requests SET finished_at = now() - interval '8 days';
+\ir ../../../provisioning/lib/update_last_failed.sql
+SELECT set_config('test.h_alt', :'upd_help', TRUE);
+DO $$ BEGIN
+  IF position('INT unter /alt.gpg' IN current_setting('test.h_auftrag')) = 0
+     OR position('CR WD|docker exec -it la-x-master lifeagents rollback' IN current_setting('test.h_auftrag')) = 0
+  THEN RAISE EXCEPTION 'FAIL [19a Hilfe aus dem Auftrag]: %', current_setting('test.h_auftrag'); END IF;
+  IF position('INT unter /offen''s.gpg' IN current_setting('test.h_offen')) = 0
+  THEN RAISE EXCEPTION 'FAIL [19b Sicherung des offenen Updates geht vor]: %', current_setting('test.h_offen'); END IF;
+  IF position('CR ' IN current_setting('test.h_offen')) = 0 OR position('CR ' IN current_setting('test.h_kein_weg')) > 0
+     OR position('INT unter /offen''s.gpg' IN current_setting('test.h_kein_weg')) = 0
+  THEN RAISE EXCEPTION 'FAIL [19d Rueckweg geht nicht]: %', current_setting('test.h_kein_weg'); END IF;
+  IF position('INT ' IN current_setting('test.h_noch_alt')) = 0 OR current_setting('test.h_gelungen') || current_setting('test.h_neuer') <> ''
+  THEN RAISE EXCEPTION 'FAIL [19e inzwischen gelungen -> nichts]: % / % / %', current_setting('test.h_noch_alt'), current_setting('test.h_gelungen'), current_setting('test.h_neuer'); END IF;
+  IF position('PART ' IN current_setting('test.h_teil')) = 0 OR current_setting('test.h_teil_neuer') <> ''
+  THEN RAISE EXCEPTION 'FAIL [19f teilweise]: % / %', current_setting('test.h_teil'), current_setting('test.h_teil_neuer'); END IF;
+  IF current_setting('test.h_wdh') = '' OR current_setting('test.h_wdh_neuer') <> ''
+  THEN RAISE EXCEPTION 'FAIL [19h Wiederholung nach partial gescheitert]: % / %', current_setting('test.h_wdh'), current_setting('test.h_wdh_neuer'); END IF;
+  IF position('WAIT v0.16.0' IN current_setting('test.h_ziel')) = 0 OR position('CR ' IN current_setting('test.h_ziel')) > 0
+  THEN RAISE EXCEPTION 'FAIL [19g Ziel des offenen Updates]: %', current_setting('test.h_ziel'); END IF;
+  IF current_setting('test.h_danach_gut') || current_setting('test.h_alt') <> ''
+  THEN RAISE EXCEPTION 'FAIL [19c danach gelungen oder zu alt -> nichts]: % / %', current_setting('test.h_danach_gut'), current_setting('test.h_alt'); END IF;
 END $$;
 
 ROLLBACK;

@@ -578,6 +578,7 @@
     "text": "Zeig mir die Kredit-Liste.",
     "expected_node": "Has text?",
     "expected_not_node": "Send a text message split",
+    "forbid_texts": ["keine Antwort bekommen"],
     "expect_tg_method": "sendMessage"
   },
   {

@@ -32,7 +32,8 @@ function Build-PublishPlan {
   FROM s
 )
 SELECT p.scope AS scope, d.version AS draft_version,
-       (SELECT count(*)::int FROM jsonb_object_keys(d.interview_state)) AS section_count, a.version AS active_version
+       (SELECT count(*)::int FROM jsonb_object_keys(d.interview_state)) AS section_count, a.version AS active_version,
+       md5(d.interview_state::text) AS draft_key
 FROM p
 LEFT JOIN agent.advisor_plans d ON d.domain = p.dom AND d.person_id IS NOT DISTINCT FROM p.pid AND d.status = 'draft'
 LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTINCT FROM p.pid AND a.status = 'active';
@@ -70,7 +71,7 @@ LEFT JOIN agent.advisor_plans a ON a.domain = p.dom AND a.person_id IS NOT DISTI
     $R = "`$('Read plan state').item.json"
     # -RepeatKey: gleich bleibt der Plan der Domain (nach Abbrechen keine zweite Karte im selben Lauf).
     $summary = New-HitlSummary -Kind change -ApproveKeyExpr "'core.hitl.btn_publish'" -Pos @(1100, 0) -Title 'core.hitl.publish_plan' -LinesExpr $wg.CardLinesExpr `
-        -RepeatKey "String(`$('Start').item.json.domain || '')" -Lines @(
+        -RepeatKey "String(`$('Start').item.json.domain || '')" -ContentKey "$R.draft_key" -Lines @(
         (New-HitlLine 'core.label.version' "($R.active_version != null ? 'core.tpl.plan_version_replaces' : 'core.tpl.plan_version_first')" `
             -Kind tpl -Params @{ draft = "$R.draft_version"; active = "$R.active_version" })
         (New-HitlLine 'core.label.sections' "$R.section_count")

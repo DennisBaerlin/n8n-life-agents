@@ -35,6 +35,9 @@ BEGIN
   IF (res->>'covers')::boolean IS DISTINCT FROM (v_expected >= 6) THEN RAISE EXCEPTION 'FAIL [1 covers]: %', res; END IF;
   RAISE NOTICE 'PASS [1] Default probation 6 / gap 0 -> runway floor(cash/exp) + covers';
 
+  -- ohne Kontoauszug fehlt der Alltag -> Flag, sonst wirkte die Runway zu lang
+  IF (res->>'everyday_missing')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [1b everyday_missing]: %', res; END IF;
+
   -- ---------- TEST 2: Notfall-Einkommen reduziert den Burn ----------
   v_plan := jsonb_build_object('transition', jsonb_build_object('probation_months', 6, 'expected_gap_income_eur', 1000));
   res := career.fn_runway(v_plan);

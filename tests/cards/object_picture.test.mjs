@@ -53,6 +53,15 @@ test('Ueberschrift = Band, bisheriger Wert formatiert, Standard-Zusatz, Antrag',
   assert.equal(d.requester, 'Antrag von Mira');
 });
 
+test('label_params fuellt das Etikett von Ueberschrift und grosser Zahl', () => {
+  const eur = (v, digits) => Object.assign({ kind: 'money', value: v, currency: 'EUR' }, digits === 0 ? { digits } : {});
+  const d = first(sum([line('zz.label.a', 'Werkstatt', { object: true }),
+    Object.assign(eur(180), { label: 'finance.label.expense_on', headline: true, label_params: { date: { kind: 'date', value: '2026-10-12' }, account: 'Girokonto' } }),
+    { label: 'finance.label.statement_expenses', kind: 'heading', label_params: { amount: eur(100, 0) } }, line('zz.label.b', 'x')]));
+  assert.equal(d.headline_note, '12.10.2026, Girokonto');
+  assert.match(d.sections[0].label, /^DARIN AB 100\s€$/);
+});
+
 test('Hinweise: Warnzeichen wird Ton (Loeschen/Beenden rot, sonst gelb), ohne Zeichen ruhig', () => {
   const notes = (kind) => first(sum([line('zz.label.a', 'x'), { kind: 'note', value: 'zz.note.gone' }, { kind: 'note', value: 'zz.note.tip' }], { card_kind: kind })).notes;
   assert.deepEqual(notes('delete'), [{ text: 'Wird endgültig gelöscht.', tone: 'alert' }, { text: 'Anderes Zeichen? Sag es mir.', tone: 'info' }]);

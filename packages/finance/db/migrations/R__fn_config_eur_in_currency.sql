@@ -6,8 +6,8 @@
 --   einer Einheit zum Stichtag p_as_of (fn_to_eur_unrounded: juengster Kurs <= Stichtag, sonst juengster ueberhaupt),
 --   ungerundet geteilt (1 CLP = 0.00069 EUR wurde mit Cent-Rundung 0.00 -> Betrag still wirkungslos), Ergebnis auf Cent.
 --   Ohne Kurs NULL, nie der rohe EUR-Wert; der Konsument entscheidet die Rueckfallebene.
---   Konsumenten: fn_account_outlook (coverage_buffer_eur, ohne Kurs EUR-Wert), fn_statement_prepare (everyday_oneoff_eur,
---   ohne Kurs keine Grenze).
+--   Konsumenten: fn_account_outlook (coverage_buffer_eur, ohne Kurs EUR-Wert), fn_statement_prepare und
+--   fn_statement_expenses (everyday_oneoff_eur, everyday_list_eur; ohne Kurs keine Grenze).
 --   Tests: tests/db/finance/test_fn_config_eur_in_currency.sql
 -- ============================================================
 -- Die Fassung mit Standard-Argument (p_default) bliebe sonst als Ueberladung stehen.

@@ -96,7 +96,10 @@ BEGIN
     (v_giro, 5000, t - 40, 'other'), (v_pot, 1000, t - 40, 'other');
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
-    VALUES (v_giro, t - 34, t - 5, 5300, 5000, 'EUR', 5, 0, -300, 0, NULL);
+    VALUES (v_giro, t - 94, t - 65, 5600, 5600, 'EUR', 5, 0, 0, 0, NULL),
+           (v_giro, t - 64, t - 5, 5600, 5000, 'EUR', 5, 0, -600, 0, NULL);
+  INSERT INTO finance.statement_expenses (statement_id, expense_date, payee, amount, is_oneoff)
+    SELECT id, t - 20, 'Moebelhaus', -300, true FROM finance.bank_statements WHERE account_id = v_giro AND period_end = t - 5;
 
   INSERT INTO finance.recurring_payments (name, account_id, target_account_id, amount, schedule_unit, first_payment_date, valid_from)
     VALUES ('Kanarien-Zubringer', v_giro, v_pot, -150, 'month', t + 1, t + 1) RETURNING id INTO v_rp;

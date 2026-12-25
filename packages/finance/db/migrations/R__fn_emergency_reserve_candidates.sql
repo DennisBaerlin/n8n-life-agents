@@ -9,7 +9,9 @@
 --         (Saldo - freier Saldo) — Sparplan-/Dauerauftrags-Abgaenge bis zum naechsten Geldeingang sind kein Notgroschen;
 --   nie unter 0, in EUR (fn_to_eur, heute); ohne Kurs NULL. low_date = Tag des tiefsten Stands, nur wenn (b) begrenzt.
 --   Eigene fn (nicht in fn_emergency_reserve_status): die Vorschau je Konto braucht nur der Buchhalter.
---   Rueckgabe jsonb: [{name, label (mit Konto-Zeichen), free_eur, low_date}]
+--   everyday_known = false: die Alltagsausgaben dieses Kontos fehlen in der Vorschau (kein Auszug oder zu wenige), der
+--   freie Betrag ist dann eher zu hoch.
+--   Rueckgabe jsonb: [{name, label (mit Konto-Zeichen), free_eur, low_date, everyday_known}]
 --   Tests: tests/db/finance/test_fn_emergency_reserve_status.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_emergency_reserve_candidates()
@@ -37,7 +39,7 @@ BEGIN
         END IF;
         v_out := v_out || jsonb_build_object('name', r.name, 'label', r.label,
             'free_eur', finance.fn_to_eur(GREATEST(LEAST(COALESCE(v_free, 0), COALESCE(v_low, v_free, 0)), 0), r.currency),
-            'low_date', v_date);
+            'low_date', v_date, 'everyday_known', COALESCE((v_o->>'everyday_known')::boolean, false));
     END LOOP;
     RETURN v_out;
 END;

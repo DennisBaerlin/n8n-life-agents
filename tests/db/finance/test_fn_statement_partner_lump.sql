@@ -296,14 +296,28 @@ BEGIN
     na := '__t_a_s6'; nb := '__t_b_s6'; ia := 'TESTA' || a;
     PERFORM pg_temp.apply(pg_temp.stmt(na, ps, pe, 1000, jsonb_build_array(pg_temp.line(ps + 3, -250))));
     IF (SELECT oneoff_out FROM finance.bank_statements WHERE account_id = a) <> -250 THEN RAISE EXCEPTION 'FAIL [S6a Vorbedingung oneoff]'; END IF;
+    IF (SELECT count(*) FROM finance.statement_expenses e JOIN finance.bank_statements s ON s.id = e.statement_id WHERE s.account_id = a) <> 1 THEN
+        RAISE EXCEPTION 'FAIL [S6a Einzelausgabe]'; END IF;
     v_app := pg_temp.apply(pg_temp.stmt(nb, ps, pe, 1000, jsonb_build_array(pg_temp.line(ps + 3, 250, ia))));
     IF (v_app->>'ok')::boolean IS DISTINCT FROM true
        OR (SELECT unmatched_out FROM finance.bank_statements WHERE account_id = a) <> 0
        OR (SELECT oneoff_out FROM finance.bank_statements WHERE account_id = a) <> 0
+       OR EXISTS (SELECT 1 FROM finance.statement_expenses e JOIN finance.bank_statements s ON s.id = e.statement_id WHERE s.account_id = a)
        OR pg_temp.bal(a) <> 750 OR pg_temp.bal(b) <> 1250 THEN
         RAISE EXCEPTION 'FAIL [S6b oneoff mitgezogen]: %', v_app;
     END IF;
     RAISE NOTICE 'PASS [S6 oneoff]';
+
+    -- ---------- S6c: zwei Einzelausgaben, das Bein ist ihre Summe: beide waren die Umbuchung, keine bleibt stehen ----------
+    SELECT x.a, x.b INTO a, b FROM pg_temp.mk_pair('s6c', ps) x;
+    na := '__t_a_s6c'; nb := '__t_b_s6c'; ia := 'TESTA' || a;
+    PERFORM pg_temp.apply(pg_temp.stmt(na, ps, pe, 1000, jsonb_build_array(pg_temp.line(ps + 3, -180), pg_temp.line(ps + 3, -120))));
+    v_app := pg_temp.apply(pg_temp.stmt(nb, ps, pe, 1000, jsonb_build_array(pg_temp.line(ps + 3, 300, ia))));
+    IF jsonb_array_length(v_app->'lump_offsets') IS DISTINCT FROM 1
+       OR EXISTS (SELECT 1 FROM finance.statement_expenses e JOIN finance.bank_statements s ON s.id = e.statement_id WHERE s.account_id = a) THEN
+        RAISE EXCEPTION 'FAIL [S6c Einzelausgaben mitgezogen]: %', v_app;
+    END IF;
+    RAISE NOTICE 'PASS [S6c]';
 
     -- ---------- S7: frueherer Chat-Abgleich vor dem Zeitraum: der bestaetigte Stand dort bleibt unberuehrt ----------
     SELECT x.a, x.b INTO a, b FROM pg_temp.mk_pair('s7', ps) x;

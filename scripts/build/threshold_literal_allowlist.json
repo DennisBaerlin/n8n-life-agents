@@ -134,7 +134,6 @@
     { "file": "packages/finance/db/migrations/R__fn_bank_initials.sql", "literal": "cmp 2", "count": 1, "reason": "tech: Kuerzel aus den ersten zwei Woertern (Format-Regel der Konto-Kachel, keine Entscheidung)" },
     { "file": "packages/finance/db/migrations/R__fn_bank_initials.sql", "literal": "cmp 3", "count": 1, "reason": "tech: Kuerzel hoechstens drei Zeichen (Platz im Abzeichen der Konto-Kachel)" },
     { "file": "packages/finance/db/migrations/R__fn_account_emoji_page.sql", "literal": "cmp 3", "count": 1, "reason": "tech: Emoji-Seiten 0-3 (Seitengroesse 4 x 6 Emojis)" },
-    { "file": "packages/finance/db/migrations/R__fn_account_everyday_basis.sql", "literal": "cmp 3", "count": 2, "reason": "debt: Alltagsbasis nutzt die juengsten 3 Auszuege; Fenster pruefen, kein Manifest-Key" },
     { "file": "packages/finance/db/migrations/R__fn_advisor_review.sql", "literal": "cmp 2", "count": 1, "reason": "debt: gekuendigt-Erkennung nach 2 uebersprungenen Ausfuehrungen in Folge; pruefen, kein Key" },
     { "file": "packages/finance/db/migrations/R__fn_advisor_review.sql", "literal": "cmp 5", "count": 4, "reason": "tech: Anzeige-Deckel: hoechstens 5 Namen im Datenqualitaets-Hinweis, Rest als und n weitere" },
     { "file": "packages/finance/db/migrations/R__fn_app_holding_transactions.sql", "literal": "cmp 5", "count": 2, "reason": "tech: Anzeige-Deckel Transaktionsliste (bis 5 voll, sonst 4 + Sammelzeile)" },

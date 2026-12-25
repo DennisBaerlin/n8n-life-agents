@@ -444,16 +444,16 @@ _update_held_marker() { printf '%s/.update_held' "$LIFEAGENTS_DIR"; }
 #   Dedup per Merk-Datei in /etc/lifeagents (core.notification_state ginge erst nach apply_schema); collect_release_inputs
 #   loescht sie, sobald nichts mehr fehlt. Alles fail-open: ein gescheiterter Versand aendert nichts am Halt.
 _hold_update_for_missing_keys() {
-  local keys="$1" labels="$2" marker keyset prev='' lang msg cli
+  local keys="$1" labels="$2" marker keyset prev='' lang msg cli run=update.held.running
   marker="$(_update_held_marker)"
   # shellcheck disable=SC2086  # bewusst ungequotet: die Key-Liste (Bezeichner ohne Leerzeichen) je Zeile sortieren
   keyset="$(printf '%s\n' $keys | sort | tr '\n' ' ')"
   prev="$(cat "$marker" 2>/dev/null || true)"
-  cli="$(rt_master_cli_hint tty)"   # reconfigure fragt nach -> im Verbund -it
-  # Im Verbund ist der master schon der neue (Tausch vor provision.sh); unveraendert sind Daten und installierte Version.
-  warn "Update wartet: Pflichtangaben fehlen (${labels}). An den Daten wurde nichts geändert, die installierte Version läuft weiter. Nachtragen: ${cli} reconfigure (danach läuft das nächste Update normal)."
+  cli="$(rt_master_cli_hint tty)"   # update fragt im Terminal nach -> -it
+  # Im Verbund ist der master schon der neue (Tausch vor provision.sh): "nichts geaendert" gilt nur fuer die Daten.
+  warn "Update wartet: Pflichtangaben fehlen (${labels}). Dieser Versuch hat an deinen Daten nichts geändert. Nachtragen und Update fortsetzen: ${cli} update (fragt nach der Angabe)."
   result_set missing_keys "$labels"
-  result_set changed false
+  result_untouched
   result_set status held
   # Vom Chat-Runner gestartet (LIFEAGENTS_UPDATE_REQUESTED): der Owner hat getippt und bekommt genau eine Antwort —
   # die des Runners (core.fn_update_report, mit Hilfe-Schritten), auch beim Wiederholungs-Halt mit gleichem Key-Satz.
@@ -461,7 +461,8 @@ _hold_update_for_missing_keys() {
   if [ "$keyset" != "$prev" ]; then
     # Katalog-Text in der Owner-Sprache; Ersatzwerte in Quotes (bash 5.2 setzt sonst fuer '&' den Treffer ein).
     lang="$(backup_kit_lang)"
-    msg="$(pkg_text core update.held_notice "$lang")"
+    if upgrade_open_backup >/dev/null; then run=update.held.open; fi
+    msg="$(pkg_text core update.held_notice "$lang")"; msg="${msg//"{running}"/"$(pkg_text core "$run" "$lang")"}"; msg="${msg//"{from_note}"/}"
     msg="${msg//"{labels}"/"$labels"}"; msg="${msg//"{help_url}"/"$(lifeagents_help_url)#held"}"
     if [ -n "$msg" ] && notify_owner_telegram "$msg"; then
       { printf '%s' "$keyset" > "$marker"; chmod 600 "$marker"; } 2>/dev/null || true
@@ -489,8 +490,8 @@ collect_release_inputs() {
   # Nicht interaktiv: Pflichtangaben vorab gesammelt pruefen (Subiquity-/Proxmox-Autoinstall-
   # Muster: alles Fehlende in einer Meldung, vor jedem Installationsschritt). Erstinstallation: Abbruch. Bestandsinstanz:
   # "Update wartet" (_hold_update_for_missing_keys) — nichts einspielen, die installierte Version laeuft weiter, der Owner
-  # bekommt einmal Bescheid; kein Abbruch per `die` (die Abhilfe `lifeagents reconfigure` laeuft ueber die installierte
-  # Version). Gehalten wird nur fuer Keys, die reconfigure auch abfragt (_host_editable_keys) — sonst haelt eine Instanz
+  # bekommt einmal Bescheid; kein Abbruch per `die` (die Abhilfe `lifeagents update` im Terminal fragt nach und spielt
+  # die neue Version ein; `reconfigure` triebe den alten Baum im neuen master). Gehalten wird nur fuer Keys, die reconfigure auch abfragt (_host_editable_keys) — sonst haelt eine Instanz
   # mit Owner-Skelett, deren Name nie in core.env stand, fuer immer an (Name/Geburtsdatum fragt reconfigure dann nicht
   # mehr); solche Luecken bleiben eine Warnung.
   if ! ui_interactive; then

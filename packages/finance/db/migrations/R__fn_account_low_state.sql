@@ -9,7 +9,7 @@
 --              sonst ok; kein gelbes „knapp“ ueber dem Puffer). Ist das Konto zugleich Deckungs-Konto
 --              (finance.fn_funding_accounts), rechnet zusaetzlich finance.fn_account_funding (Ziel-Geld, 24 Monate) und
 --              das schlechtere Urteil gilt (verdict sagt welches: 'buffer' oder 'goals').
---     funding  sonst Deckungs-Konto mit bekannten Alltagsausgaben (everyday <> 'unknown': Sparkonto, Broker-Cash,
+--     funding  sonst Deckungs-Konto mit bekannten Alltagsausgaben oder schon ohne sie knapp (everyday <> 'unknown': Sparkonto, Broker-Cash,
 --              Taschengeldkonto, P2P mit Lastschrift): finance.fn_account_funding, Wert = tiefster freier Stand.
 --     none     alles andere (Alltagskonto ohne Auszug, Topf/Festgeld ohne Abfluesse): kein Urteil (state neutral).
 --   has_outflow = im Horizont geht etwas ab (Zahlung oder geschaetzter Alltag); sonst zeigt die App keine Zeile
@@ -67,7 +67,7 @@ BEGIN
         v_low    := (v_o->>'min_date')::date;
         v_on     := v_low;
         v_buffer := (v_o->>'buffer')::numeric;
-        v_out    := COALESCE((v_o->>'planned_out')::numeric, 0) < 0 OR COALESCE((v_o->>'everyday_per_day')::numeric, 0) < 0;
+        v_out    := COALESCE((v_o->>'planned_out')::numeric, 0) < 0 OR COALESCE((v_o->>'everyday_spends')::boolean, false);
         v_state  := CASE WHEN v_gap THEN 'neutral'
                          WHEN (v_o->>'shortfall')::numeric > 0 THEN 'alert'
                          ELSE 'ok' END;
@@ -82,7 +82,7 @@ BEGIN
         END IF;
     ELSIF EXISTS (SELECT 1 FROM finance.fn_funding_accounts() fa WHERE fa.account_id = p_account_id) THEN
         v_f := finance.fn_account_funding(p_account_id, p_alert_only);
-        IF (v_f->>'ok') = 'true' AND v_f->>'everyday' <> 'unknown' THEN
+        IF (v_f->>'ok') = 'true' AND (v_f->>'everyday' <> 'unknown' OR v_f->>'state' <> 'neutral') THEN
             v_src     := 'funding';
             v_verdict := 'goals';
             v_gap     := COALESCE((v_f->>'fx_gap')::boolean, false);

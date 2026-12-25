@@ -7,7 +7,7 @@
 --   Gelatcht ueber core.fn_should_notify (Singleton-Key, TTL 48h = Backstop fuer den valid_to-Ablauf-Erholungspfad
 --   ohne Schreib-Edge); frei >= 0 -> core.fn_notify_resolve (expliziter Re-Arm).
 --   Nicht-blockierend: der Aufrufer faltet das Ergebnis in seinen {ok:true}-Return, der Bookkeeper relayed die note.
---   „frei“ rechnet den geschaetzten Alltag ein (finance.fn_household_everyday_month, dieselbe Adresse wie
+--   „frei“ rechnet den Alltag ein (finance.fn_household_everyday_month, dieselbe Adresse wie
 --   fn_advisor_review); die note nennt die Basis.
 --   p_chat_id (optional) = Absender; hoerte der Owner die Notiz, merkt core.fn_mark_told das fuer den Waechter.
 --   Rueckgabe jsonb: '{}' oder {cashflow_coverage: {monthly_free, note}}.
@@ -32,8 +32,15 @@ BEGIN
             RETURN jsonb_build_object('cashflow_coverage', jsonb_build_object(
                 'monthly_free', round(v_free, 2),
                 'note', 'Warning: the regular obligations (spending and loan instalments, savings rates not included) '
-                        || CASE WHEN v_ev.accounts > 0 THEN 'plus everyday spending estimated from bank statements (about '
-                                     || round(abs(v_ev.monthly_everyday), 2) || ' EUR/month) '
+                        || CASE WHEN v_ev.accounts > 0 THEN 'plus everyday spending '
+                                     || CASE WHEN v_ev.fixed_accounts = 0 THEN 'estimated from bank statements'
+                                             WHEN v_ev.fixed_accounts = v_ev.accounts THEN 'as set by the user'
+                                             ELSE 'partly set by the user, partly estimated from bank statements' END
+                                     || ' (about ' || round(abs(v_ev.monthly_everyday), 2) || ' EUR/month) '
+                                     || CASE WHEN v_ev.collecting_accounts > 0
+                                             THEN '(not included yet for every account - too few bank statements) ' ELSE '' END
+                                WHEN v_ev.collecting_accounts > 0
+                                THEN '(everyday spending not included yet - too few bank statements; the user can set an amount per account) '
                                 ELSE '(everyday spending not included yet - no bank statement) ' END
                         || 'exceed income by about ' || round(abs(v_free), 2)
                         || ' EUR/month. Levers: cut expenses, raise income, or refinance a loan.'));

@@ -5103,7 +5103,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Agent-Fehler: der Fehler-Ausgang setzt 'Agent error reply' (step_limit = Meldung 'Max iterations'); die Agent-Daten sind dann unbrauchbar.\nlet limitHit = false;\ntry { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $('Orchestrator agent').first(0).json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst rs = $('Resolve sender').first().json || {};\nconst T = rs.t || {};\n// Vorschlags-Marker (core.fn_get_next_step): eine Zeile NEXT_STEP wird VOR jedem Parsen entfernt; ein Knopf darf nur\n// kommen, wenn sie die letzte Zeile einer Quelle mit Marker-Recht war (Router ohne Werkzeug, Agenten aus MARK_AGENTS).\nconst MARK_RE = /^\\s*NEXT_STEP\\s*$/i;\nconst MARK_AGENTS = ['guide'];\nconst stripMarker = (s) => {\n  const ls = String(s || '').split('\\n');\n  let last = ls.length - 1;\n  while (last >= 0 && !ls[last].trim()) last--;\n  return { text: ls.filter((l) => !MARK_RE.test(l)).join('\\n').trim(), marked: last >= 0 && MARK_RE.test(ls[last]) };\n};\nconst markRight = (tool) => { const t = String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); return MARK_AGENTS.some((m) => t.endsWith('agent' + m)); };\n// Antwort-Knoepfe (offene Frage, Art choice): die letzte Zeile 'CHOICES a | b | c' eines Beraters wird hier entfernt (jede\n// CHOICES-Zeile, auch an anderer Stelle); Knoepfe nur, wenn sie die letzte Zeile der letzten Quelle war und die Quelle ein\n// Berater ist. Pruefen (2-3 Optionen, Laenge, Links) und anlegen macht core.fn_create_choice_prompt.\nconst CHOICE_AGENTS = ['careeradvisor', 'estateadvisor', 'financeadvisor'];\nconst choiceRight = (tool) => { const t = String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); return CHOICE_AGENTS.some((m) => t.endsWith('agent' + m)); };\nconst stripChoices = ((s) => { const RE = /^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/; const ls = String(s || '').split('\\n').map((l) => l.replace(/\\r$/, '')); let last = ls.length - 1; while (last >= 0 && !ls[last].trim()) last--; const m = last >= 0 ? RE.exec(ls[last]) : null; const o = m ? m[1].split('|').map((x) => x.trim()).filter(Boolean) : []; const ok = o.length >= 2 && o.length <= 3 && o.every((x) => x.length <= 24 && !/https?:|:\\/\\/|t\\.me\\//i.test(x)); return { text: ls.filter((l) => !RE.test(l)).join('\\n').trim(), options: ok ? o : [] }; });\nconst agentOf = (tool) => 'agent.' + String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');\nconst splitHand = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; });\nconst rawFull = String(a.output || '').trim();\nconst rawM = stripMarker(splitHand(rawFull).text);   // HANDOVER gilt nur Spezialisten: als letzte Zeile oder eindeutige Marke weg\nconst raw = stripChoices(rawM.text).text;\nconst nl = raw.indexOf('\\n');\nconst firstLine = (nl < 0 ? raw : raw.slice(0, nl)).trim();\nconst afterFirst = (nl < 0 ? '' : raw.slice(nl + 1)).trim();\n// Signal = fuehrendes Wort (auch \"FRAME - und dann Prosa\" zaehlt; Review 2026-10-26).\nconst sm = raw.match(/^\\W*(NOFRAME|FRAME)\\b/i);\nconst signal = sm ? sm[1].toUpperCase() : '';\n// Reine Signal-Zeile: das Signal, hoechstens gefolgt von einer Stimmung, sonst nur Satzzeichen/Markdown.\nconst MOOD_RE = /^(LOVE|CHEER|RELIEF|FUN)$/i;\nconst words = firstLine.replace(/[^A-Za-z]+/g, ' ').trim().split(' ').filter(Boolean);\nconst signalLine = signal !== '' && words.length >= 1 && words[0].toUpperCase() === signal &&\n  (words.length === 1 || (words.length === 2 && MOOD_RE.test(words[1])));\nconst isSignal = signalLine && afterFirst === '';\nconst isReact = !steps.length && /^\\W*REACT\\b/i.test(firstLine);\n// Stimmung nur aus der ersten Zeile und nur aus einer Signal-/REACT-Zeile; NOFRAME verwirft sie.\nconst mm = firstLine.match(/\\b(LOVE|CHEER|RELIEF|FUN)\\b/i);\nconst mood = (mm && (isReact || (signalLine && signal === 'FRAME'))) ? mm[1].toUpperCase() : '';\nconst textOf = (obs) => {\n  if (obs === null || obs === undefined) return '';\n  let v = obs;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s) return '';\n    try { v = JSON.parse(s); } catch (e) { return ''; }\n  }\n  // Ein Werkzeug liefert immer JSON ('[{\"output\":\"...\"}]'); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -> verworfen.\n  if (typeof v === 'string') return '';\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === 'string') { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x && typeof x === 'object') {\n      const o = (x.output !== undefined && x.output !== null) ? x.output : x.text;\n      if (typeof o === 'string' && o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join('\\n\\n');\n};\nconst emptyOk = (obs) => {\n  let o = obs;\n  if (typeof o === 'string') { try { o = JSON.parse(o.trim() || 'null'); } catch (e) { o = null; } }\n  const items = (o !== null && typeof o === 'object') ? (Array.isArray(o) ? o : [o]) : [];\n  return items.length > 0 && items.every((x) => x && typeof x === 'object' && typeof x.output === 'string' && !x.error && x.ok !== false);\n};\nconst byTool = new Map();\nconst markedBy = new Map();\nconst choicesBy = new Map();\n// Abgabe: schreibt ein Spezialist die Zeile HANDOVER (gehoert zu einem anderen; was zaehlt: splitHand), faellt sein Teil weg, sobald ein\n// anderer Spezialist in diesem Lauf geantwortet hat (auch gueltig leer oder NO_REPLY); sonst kommt der feste Text (open).\nconst handBy = new Map();\n// Abgabe-Netz (orchestrator/handover_net.ps1): die Antwort des Ziels zaehlt wie ein weiterer Router-Aufruf; gab es selbst ab, zaehlt sie\n// nicht; scheiterte der Vermittler, ersetzt der feste Hinweis den Abgabe-Satz. Sie kommt als Eingabe-Item (Handover result/failed), nicht\n// ueber $('Run handover'): Grund in handover_net.ps1.\nlet ni = {};\ntry { ni = $input.first().json || {}; } catch (e) { ni = {}; }\nconst netSteps = [];\nlet netHand = null;\nconst openHs = [];   // Abgaben dieses Laufs, fuer den festen Text, wenn niemand uebernimmt\nif (ni.net_run === true) {\n  let hc = {};\n  try { hc = $('Handover check').first(0).json || {}; } catch (e) { hc = {}; }\n  const given = String(ni.net_output || '');\n  const out = (ni.net_error === true && !given) ? (T['core.orch.agent_unavailable'] || 'core.orch.agent_unavailable') : given;\n  const no = splitHand(out);\n  if (!no.cut && (out.trim() || hc.empty_ok === 'true')) netSteps.push({ action: { tool: String(hc.net_tool || '') }, observation: JSON.stringify([{ output: no.hand ? no.text : out }]) });\n  if (no.cut) netHand = no;\n}\n// Ein Berater, der eine Karte vorgeschlagen hat (tool_propose_plan_topics), schreibt nichts: leere Ausgabe als gueltiges JSON.\n// Dann kein Ersatztext hier; die Karte sendet core.sub_send_chat_prompt am Laufende (fehlt sie dort, kommt der Hinweis).\nlet quietAdvisor = false;\n// NO_REPLY: der Spezialist hat bewusst nichts zu sagen (agent.tool_show_list sendete die Liste schon) -> kein Teil, kein Leer-Hinweis.\nconst NOREPLY_RE = /^\\s*NO_REPLY\\s*$/;\nlet noReply = false;\nfor (const st of steps.concat(netSteps)) {\n  const tool = String((st && st.action && st.action.tool) || '');\n  const rawLines = textOf(st && st.observation).split('\\n');\n  const rawText = rawLines.filter((l) => !NOREPLY_RE.test(l)).join('\\n');\n  const sp = splitHand(rawText);\n  const hand = sp.hand;\n  if (hand) openHs.push(sp);\n  if (sp.cut && byTool.has(tool) && !handBy.get(tool)) continue;   // eine Abgabe ueberschreibt keine Antwort desselben Spezialisten\n  if (!hand && rawLines.some((l) => NOREPLY_RE.test(l))) noReply = true;   // neben einer Abgabe ist NO_REPLY keine Antwort\n  const sm = stripMarker(hand ? sp.sentence : sp.text);\n  const ch = stripChoices(sm.text);\n  if (!ch.text) {\n    // Nur eine leere Antwort ohne Fehler gilt als vorgeschlagene Karte; ein Fehler-Objekt nimmt den Fehlerweg (fester Hinweis, kein\n    // Sticker, keine Reaktion).\n    if (!hand && choiceRight(tool) && emptyOk(st && st.observation)) quietAdvisor = true;\n    continue;\n  }\n  if (byTool.has(tool)) byTool.delete(tool);\n  byTool.set(tool, ch.text);\n  markedBy.set(tool, sm.marked && markRight(tool));\n  choicesBy.set(tool, choiceRight(tool) ? ch.options : []);\n  handBy.set(tool, hand);\n}\nconst answered = quietAdvisor || noReply || Array.from(byTool.keys()).some((t) => !handBy.get(t));\n// Niemand uebernahm: statt des Uebergabe-Satzes der feste Text. Eine letzte Zeile, die nur so aussieht (cut false), behaelt ihren Text.\nconst open = !answered && openHs.some((h) => h.cut);\nif (netHand) openHs.push(netHand);\nif (open) byTool.clear();\nlet kept = answered;\nfor (const t of Array.from(byTool.keys())) { if (handBy.get(t)) { if (kept) { byTool.delete(t); markedBy.delete(t); choicesBy.delete(t); } kept = true; } }\nconst parts = Array.from(byTool.values());\nconst lastTool = Array.from(byTool.keys()).pop();\nlet body;\nlet reply_ok;\nlet await_prompt = false;\nif (open) {\n  body = (((hs, T) => { const r = hs.map((h) => h.rest).filter(Boolean); const k = r.length ? 'core.orch.handover_part' : 'core.orch.handover_open'; return [((T || {})[k] || k)].concat(r.length ? [r.join('\\n\\n')] : []).join('\\n'); }))(openHs.map((h) => h.cut ? h : { rest: h.sentence }), T);\n  reply_ok = false;\n} else if (parts.length) {\n  body = parts.join('\\n\\n');\n  reply_ok = true;\n} else if (quietAdvisor) {\n  body = '';\n  reply_ok = true;\n  await_prompt = true;\n} else if (noReply) {\n  body = '';\n  reply_ok = true;\n} else if (isReact) {\n  // 'REACT <MOOD>' allein -> leerer Body (die Reaktion ist die Antwort); mit Text -> nur der Text.\n  body = afterFirst;\n  reply_ok = body !== '' || mood !== '';\n} else if (!steps.length && raw && !isSignal) {\n  body = raw;\n  reply_ok = true;\n} else {\n  // Werkzeug lief, lieferte aber nichts Brauchbares (Fehler/leer) -> nie Router-Text (der koennte Daten erfinden);\n  // ohne Werkzeug nur ein Signal -> ebenfalls der feste Hinweis.\n  body = limitHit ? (T['core.orch.step_limit'] || 'core.orch.step_limit') : (T['core.orch.relay_empty'] || 'core.orch.relay_empty');\n  reply_ok = false;\n}\n// Router memory signal: lief ein Werkzeug, gehoert ins Router-Gedaechtnis nur das Signal (nie eine eigene Fassung, die\n// der Nutzer nicht sah -- auch nicht beim festen Leer-Hinweis); ohne Werkzeug bleibt die Router-Antwort stehen (auch\n// 'REACT ...': so lernt der Router, dass reine Wertschaetzung eine Reaktion bekommt).\nconst memory_signal = steps.length ? (signal === 'FRAME' ? 'FRAME' : 'NOFRAME') : '';\n// Ohne Werkzeug mit entferntem Marker: ins Gedaechtnis die bereinigte Fassung (sonst haengte der Router ihn kuenftig ueberall an).\nconst memory_content = (!steps.length && rawFull !== raw) ? raw : '';\n// Knopf nur am letzten Teil einer Quelle mit Marker-Recht bzw. am eigenen Router-Satz; nie am festen Hinweis.\n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).\nconst choices = (reply_ok && body !== '' && body.length <= 3800 && parts.length && lastTool !== undefined) ? (choicesBy.get(lastTool) || []) : [];\nconst choice_agent = choices.length ? agentOf(lastTool) : '';\nconst next_marker = !choices.length && reply_ok && body !== '' && (parts.length ? markedBy.get(lastTool) === true : (!steps.length && rawM.marked));\n// Eingaben fuer Claim expression: reply_ok=false = fester Leer-/Fehler-Hinweis -> nie Sticker/Reaktion davor.\nconst silent = noReply && !parts.length && !quietAdvisor;\nreturn [{ json: { body, memory_signal, memory_content, next_marker, raw_output: String(a.output ?? ''), signal: silent ? 'NOFRAME' : signal, mood, tool_called: steps.length > 0, silent,\n  reply_ok, react_only: isReact && body === '' && mood !== '', open, has_text: body !== '', has_parts: parts.length > 0, await_prompt, choices, choice_agent, net_parts: netSteps.length, answer_agent: lastTool !== undefined ? agentOf(lastTool) : '' } }];"
+        "jsCode": "// Agent-Fehler: der Fehler-Ausgang setzt 'Agent error reply' (step_limit = Meldung 'Max iterations'); die Agent-Daten sind dann unbrauchbar.\nlet limitHit = false;\ntry { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $('Orchestrator agent').first(0).json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst rs = $('Resolve sender').first().json || {};\nconst T = rs.t || {};\n// Vorschlags-Marker (core.fn_get_next_step): eine Zeile NEXT_STEP wird VOR jedem Parsen entfernt; ein Knopf darf nur\n// kommen, wenn sie die letzte Zeile einer Quelle mit Marker-Recht war (Router ohne Werkzeug, Agenten aus MARK_AGENTS).\nconst MARK_RE = /^\\s*NEXT_STEP\\s*$/i;\nconst MARK_AGENTS = ['guide'];\nconst stripMarker = (s) => {\n  const ls = String(s || '').split('\\n');\n  let last = ls.length - 1;\n  while (last >= 0 && !ls[last].trim()) last--;\n  return { text: ls.filter((l) => !MARK_RE.test(l)).join('\\n').trim(), marked: last >= 0 && MARK_RE.test(ls[last]) };\n};\nconst markRight = (tool) => { const t = String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); return MARK_AGENTS.some((m) => t.endsWith('agent' + m)); };\n// Antwort-Knoepfe (offene Frage, Art choice): die letzte Zeile 'CHOICES a | b | c' eines Spezialisten wird hier entfernt (jede\n// CHOICES-Zeile, auch an anderer Stelle); Knoepfe nur, wenn sie die letzte Zeile der letzten Quelle war und die Quelle in\n// CHOICE_AGENTS steht. Pruefen (2-3 Optionen, Laenge, Links) und anlegen macht core.fn_create_choice_prompt.\nconst CHOICE_AGENTS = ['careeradvisor', 'estateadvisor', 'financeadvisor', 'finance'];\nconst ADVISOR_AGENTS = ['careeradvisor', 'estateadvisor', 'financeadvisor'];\nconst inList = (tool, list) => { const t = String(tool || '').replace(/[^a-z0-9]/gi, '').toLowerCase(); return list.some((m) => t.endsWith('agent' + m)); };\nconst stripChoices = ((s) => { const RE = /^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/; const ls = String(s || '').split('\\n').map((l) => l.replace(/\\r$/, '')); let last = ls.length - 1; while (last >= 0 && !ls[last].trim()) last--; const m = last >= 0 ? RE.exec(ls[last]) : null; const o = m ? m[1].split('|').map((x) => x.trim()).filter(Boolean) : []; const ok = o.length >= 2 && o.length <= 3 && o.every((x) => x.length <= 24 && !/https?:|:\\/\\/|t\\.me\\//i.test(x)); return { text: ls.filter((l) => !RE.test(l)).join('\\n').trim(), options: ok ? o : [] }; });\nconst agentOf = (tool) => 'agent.' + String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');\nconst splitHand = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; });\nconst rawFull = String(a.output || '').trim();\nconst rawM = stripMarker(splitHand(rawFull).text);   // HANDOVER gilt nur Spezialisten: als letzte Zeile oder eindeutige Marke weg\nconst raw = stripChoices(rawM.text).text;\nconst nl = raw.indexOf('\\n');\nconst firstLine = (nl < 0 ? raw : raw.slice(0, nl)).trim();\nconst afterFirst = (nl < 0 ? '' : raw.slice(nl + 1)).trim();\n// Signal = fuehrendes Wort (auch \"FRAME - und dann Prosa\" zaehlt; Review 2026-10-26).\nconst sm = raw.match(/^\\W*(NOFRAME|FRAME)\\b/i);\nconst signal = sm ? sm[1].toUpperCase() : '';\n// Reine Signal-Zeile: das Signal, hoechstens gefolgt von einer Stimmung, sonst nur Satzzeichen/Markdown.\nconst MOOD_RE = /^(LOVE|CHEER|RELIEF|FUN)$/i;\nconst words = firstLine.replace(/[^A-Za-z]+/g, ' ').trim().split(' ').filter(Boolean);\nconst signalLine = signal !== '' && words.length >= 1 && words[0].toUpperCase() === signal &&\n  (words.length === 1 || (words.length === 2 && MOOD_RE.test(words[1])));\nconst isSignal = signalLine && afterFirst === '';\nconst isReact = !steps.length && /^\\W*REACT\\b/i.test(firstLine);\n// Stimmung nur aus der ersten Zeile und nur aus einer Signal-/REACT-Zeile; NOFRAME verwirft sie.\nconst mm = firstLine.match(/\\b(LOVE|CHEER|RELIEF|FUN)\\b/i);\nconst mood = (mm && (isReact || (signalLine && signal === 'FRAME'))) ? mm[1].toUpperCase() : '';\nconst textOf = (obs) => {\n  if (obs === null || obs === undefined) return '';\n  let v = obs;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s) return '';\n    try { v = JSON.parse(s); } catch (e) { return ''; }\n  }\n  // Ein Werkzeug liefert immer JSON ('[{\"output\":\"...\"}]'); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -> verworfen.\n  if (typeof v === 'string') return '';\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === 'string') { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x && typeof x === 'object') {\n      const o = (x.output !== undefined && x.output !== null) ? x.output : x.text;\n      if (typeof o === 'string' && o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join('\\n\\n');\n};\nconst emptyOk = (obs) => {\n  let o = obs;\n  if (typeof o === 'string') { try { o = JSON.parse(o.trim() || 'null'); } catch (e) { o = null; } }\n  const items = (o !== null && typeof o === 'object') ? (Array.isArray(o) ? o : [o]) : [];\n  return items.length > 0 && items.every((x) => x && typeof x === 'object' && typeof x.output === 'string' && !x.error && x.ok !== false);\n};\nconst byTool = new Map();\nconst markedBy = new Map();\nconst choicesBy = new Map();\n// Abgabe: schreibt ein Spezialist die Zeile HANDOVER (gehoert zu einem anderen; was zaehlt: splitHand), faellt sein Teil weg, sobald ein\n// anderer Spezialist in diesem Lauf geantwortet hat (auch gueltig leer oder NO_REPLY); sonst kommt der feste Text (open).\nconst handBy = new Map();\n// Abgabe-Netz (orchestrator/handover_net.ps1): die Antwort des Ziels zaehlt wie ein weiterer Router-Aufruf; gab es selbst ab, zaehlt sie\n// nicht; scheiterte der Vermittler, ersetzt der feste Hinweis den Abgabe-Satz. Sie kommt als Eingabe-Item (Handover result/failed), nicht\n// ueber $('Run handover'): Grund in handover_net.ps1.\nlet ni = {};\ntry { ni = $input.first().json || {}; } catch (e) { ni = {}; }\nconst netSteps = [];\nlet netHand = null;\nconst openHs = [];   // Abgaben dieses Laufs, fuer den festen Text, wenn niemand uebernimmt\nif (ni.net_run === true) {\n  let hc = {};\n  try { hc = $('Handover check').first(0).json || {}; } catch (e) { hc = {}; }\n  const given = String(ni.net_output || '');\n  const out = (ni.net_error === true && !given) ? (T['core.orch.agent_unavailable'] || 'core.orch.agent_unavailable') : given;\n  const no = splitHand(out);\n  if (!no.cut && (out.trim() || hc.empty_ok === 'true')) netSteps.push({ action: { tool: String(hc.net_tool || '') }, observation: JSON.stringify([{ output: no.hand ? no.text : out }]) });\n  if (no.cut) netHand = no;\n}\n// Ein Berater, der eine Karte vorgeschlagen hat (tool_propose_plan_topics), schreibt nichts: leere Ausgabe als gueltiges JSON.\n// Dann kein Ersatztext hier; die Karte sendet core.sub_send_chat_prompt am Laufende (fehlt sie dort, kommt der Hinweis).\nlet quietAdvisor = false;\n// NO_REPLY: der Spezialist hat bewusst nichts zu sagen (agent.tool_show_list sendete die Liste schon) -> kein Teil, kein Leer-Hinweis.\nconst NOREPLY_RE = /^\\s*NO_REPLY\\s*$/;\nlet noReply = false;\nfor (const st of steps.concat(netSteps)) {\n  const tool = String((st && st.action && st.action.tool) || '');\n  const rawLines = textOf(st && st.observation).split('\\n');\n  const rawText = rawLines.filter((l) => !NOREPLY_RE.test(l)).join('\\n');\n  const sp = splitHand(rawText);\n  const hand = sp.hand;\n  if (hand) openHs.push(sp);\n  if (sp.cut && byTool.has(tool) && !handBy.get(tool)) continue;   // eine Abgabe ueberschreibt keine Antwort desselben Spezialisten\n  if (!hand && rawLines.some((l) => NOREPLY_RE.test(l))) noReply = true;   // neben einer Abgabe ist NO_REPLY keine Antwort\n  const sm = stripMarker(hand ? sp.sentence : sp.text);\n  const ch = stripChoices(sm.text);\n  if (!ch.text) {\n    // Nur eine leere Antwort ohne Fehler gilt als vorgeschlagene Karte; ein Fehler-Objekt nimmt den Fehlerweg (fester Hinweis, kein\n    // Sticker, keine Reaktion).\n    if (!hand && inList(tool, ADVISOR_AGENTS) && emptyOk(st && st.observation)) quietAdvisor = true;\n    continue;\n  }\n  if (byTool.has(tool)) byTool.delete(tool);\n  byTool.set(tool, ch.text);\n  markedBy.set(tool, sm.marked && markRight(tool));\n  choicesBy.set(tool, inList(tool, CHOICE_AGENTS) ? ch.options : []);\n  handBy.set(tool, hand);\n}\nconst answered = quietAdvisor || noReply || Array.from(byTool.keys()).some((t) => !handBy.get(t));\n// Niemand uebernahm: statt des Uebergabe-Satzes der feste Text. Eine letzte Zeile, die nur so aussieht (cut false), behaelt ihren Text.\nconst open = !answered && openHs.some((h) => h.cut);\nif (netHand) openHs.push(netHand);\nif (open) byTool.clear();\nlet kept = answered;\nfor (const t of Array.from(byTool.keys())) { if (handBy.get(t)) { if (kept) { byTool.delete(t); markedBy.delete(t); choicesBy.delete(t); } kept = true; } }\nconst parts = Array.from(byTool.values());\nconst lastTool = Array.from(byTool.keys()).pop();\nlet body;\nlet reply_ok;\nlet await_prompt = false;\nif (open) {\n  body = (((hs, T) => { const r = hs.map((h) => h.rest).filter(Boolean); const k = r.length ? 'core.orch.handover_part' : 'core.orch.handover_open'; return [((T || {})[k] || k)].concat(r.length ? [r.join('\\n\\n')] : []).join('\\n'); }))(openHs.map((h) => h.cut ? h : { rest: h.sentence }), T);\n  reply_ok = false;\n} else if (parts.length) {\n  body = parts.join('\\n\\n');\n  reply_ok = true;\n} else if (quietAdvisor) {\n  body = '';\n  reply_ok = true;\n  await_prompt = true;\n} else if (noReply) {\n  body = '';\n  reply_ok = true;\n} else if (isReact) {\n  // 'REACT <MOOD>' allein -> leerer Body (die Reaktion ist die Antwort); mit Text -> nur der Text.\n  body = afterFirst;\n  reply_ok = body !== '' || mood !== '';\n} else if (!steps.length && raw && !isSignal) {\n  body = raw;\n  reply_ok = true;\n} else {\n  // Werkzeug lief, lieferte aber nichts Brauchbares (Fehler/leer) -> nie Router-Text (der koennte Daten erfinden);\n  // ohne Werkzeug nur ein Signal -> ebenfalls der feste Hinweis.\n  body = limitHit ? (T['core.orch.step_limit'] || 'core.orch.step_limit') : (T['core.orch.relay_empty'] || 'core.orch.relay_empty');\n  reply_ok = false;\n}\n// Router memory signal: lief ein Werkzeug, gehoert ins Router-Gedaechtnis nur das Signal (nie eine eigene Fassung, die\n// der Nutzer nicht sah -- auch nicht beim festen Leer-Hinweis); ohne Werkzeug bleibt die Router-Antwort stehen (auch\n// 'REACT ...': so lernt der Router, dass reine Wertschaetzung eine Reaktion bekommt).\nconst memory_signal = steps.length ? (signal === 'FRAME' ? 'FRAME' : 'NOFRAME') : '';\n// Ohne Werkzeug mit entferntem Marker: ins Gedaechtnis die bereinigte Fassung (sonst haengte der Router ihn kuenftig ueberall an).\nconst memory_content = (!steps.length && rawFull !== raw) ? raw : '';\n// Knopf nur am letzten Teil einer Quelle mit Marker-Recht bzw. am eigenen Router-Satz; nie am festen Hinweis.\n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).\nconst choices = (reply_ok && body !== '' && body.length <= 3800 && parts.length && lastTool !== undefined) ? (choicesBy.get(lastTool) || []) : [];\nconst choice_agent = choices.length ? agentOf(lastTool) : '';\nconst next_marker = !choices.length && reply_ok && body !== '' && (parts.length ? markedBy.get(lastTool) === true : (!steps.length && rawM.marked));\n// Eingaben fuer Claim expression: reply_ok=false = fester Leer-/Fehler-Hinweis -> nie Sticker/Reaktion davor.\nconst silent = noReply && !parts.length && !quietAdvisor;\nreturn [{ json: { body, memory_signal, memory_content, next_marker, raw_output: String(a.output ?? ''), signal: silent ? 'NOFRAME' : signal, mood, tool_called: steps.length > 0, silent,\n  reply_ok, react_only: isReact && body === '' && mood !== '', open, has_text: body !== '', has_parts: parts.length > 0, await_prompt, choices, choice_agent, net_parts: netSteps.length, answer_agent: lastTool !== undefined ? agentOf(lastTool) : '' } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -5906,7 +5906,7 @@
     },
     {
       "parameters": {
-        "description": "Bookkeeper - records and reports: concrete bookings and master data (create/close accounts, transactions, transfers, stock/ETF buys and sells, dividends, loans, insurances and pensions as records, savings goals/plans, reconciliation), looking up the current public conditions (interest rate, cap, crediting rhythm) of an account or product the user holds in order to record them (\"mein Tagesgeld ist verzinst, such die Konditionen\"), property/real-estate values and bookings (Wert der Wohnung/Immobilie eintragen), and factual data questions (balances, net worth, lists, Einspruchsfrist or result of a Steuerbescheid, \"how much ...\", \"wie hoch ist ...\"), and the progress of the finance onboarding areas (accounts, investments, liabilities, protection, goals: \"das waren alle Konten\", \"Bereich Konten ist fertig\", \"Depots überspringe ich\"). A concrete booking instruction goes here even in the middle of an advice conversation, and so does a plain statement of money received or spent without a question (\"ich habe 5000 Euro Bonus bekommen\"). Also the answer to a savings-goal reminder that only records a decision about the goal (\"das bleibt so\", \"erinnere mich wieder\") goes here. Attachments: a financial document as photo or PDF (Kontoauszug, Depotauszug, Versicherungspolice, Renteninformation/Standmitteilung, Steuerbescheid, Rechnung, Gehaltsabrechnung) or a bank's CSV transaction export (Trade Republic) - the bookkeeper reads it. NOT for opinions, recommendations, what-if questions or planning -> agent.finance_advisor. Default recipient for an attachment marker whose document type stays unclear from caption and conversation.",
+        "description": "Bookkeeper - records and reports: concrete bookings and master data (create/close accounts, account buffer/Alltagsausgaben, transactions, transfers, stock/ETF buys and sells, dividends, loans, insurances and pensions as records, savings goals/plans, reconciliation), looking up the current public conditions (interest rate, cap, crediting rhythm) of an account or product the user holds in order to record them (\"mein Tagesgeld ist verzinst, such die Konditionen\"), property/real-estate values and bookings (Wert der Wohnung/Immobilie eintragen), and factual data questions (balances, net worth, lists, Einspruchsfrist or result of a Steuerbescheid, \"how much ...\", \"wie hoch ist ...\"), and the progress of the finance onboarding areas (accounts, investments, liabilities, protection, goals: \"das waren alle Konten\", \"Bereich Konten ist fertig\", \"Depots überspringe ich\"). A concrete booking instruction goes here even in the middle of an advice conversation, and so does a plain statement of money received or spent without a question (\"ich habe 5000 Euro Bonus bekommen\"). Also the answer to a savings-goal reminder that only records a decision about the goal (\"das bleibt so\", \"erinnere mich wieder\") goes here. Attachments: a financial document as photo or PDF (Kontoauszug, Depotauszug, Versicherungspolice, Renteninformation/Standmitteilung, Steuerbescheid, Rechnung, Gehaltsabrechnung) or a bank's CSV transaction export (Trade Republic). NOT for opinions, recommendations, what-if questions or planning -> agent.finance_advisor. Default recipient for an attachment marker whose document type stays unclear from caption and conversation.",
         "workflowId": {
           "__rl": true,
           "value": "vouYE8U4Nd3ivmtQ",
@@ -7162,7 +7162,7 @@
             "chat_id": "={{ String((($('Trigger normalize').first().json.message || ($('Trigger normalize').first().json.callback_query || {}).message || {}).chat || {}).id || '') }}",
             "replied": "={{ String(!$('Relay final').isExecuted || $('Relay final').first().json.has_text === true || $('Relay final').first().json.silent === true) }}",
             "run_started_at": "={{ String(($('Resolve sender').isExecuted ? $('Resolve sender').first().json.run_at : ($('Resolve callback sender').isExecuted ? $('Resolve callback sender').first().json.run_at : '')) || '') }}",
-            "send_next": "={{ String(!(($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice)) }}",
+            "send_next": "={{ String(!(($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice) && !(($('Relay prompt finance entry choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance entry choices').first().json.text || ''))))) }}",
             "note_text": "",
             "choice_json": "={{ ($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice ? JSON.stringify(($('Relay final').isExecuted ? $('Relay final').first().json : {}).choice) : '' }}",
             "agent": "={{ (() => { if ($('Button handover reply').isExecuted) return String($('Button handover reply').first().json.agent || ''); const R = $('Dispatch callback').isExecuted ? ($('Dispatch callback').first().json.result || {}) : {}; if ($('Relay compose').isExecuted) return String($('Relay compose').first().json.answer_agent || ''); if (R.then === 'continue') return String((R.continue || {}).agent || ''); return R.route === 'plan' ? String(({\"finance\":\"agent.finance_advisor\",\"career\":\"agent.career_advisor\"})[String(R.domain || '')] || '') : ''; })() }}"
@@ -7296,7 +7296,7 @@
           "value": {
             "chat_id": "={{ String((($('Trigger normalize').first().json.message || ($('Trigger normalize').first().json.callback_query || {}).message || {}).chat || {}).id || '') }}",
             "footer_key": "",
-            "skip": "={{ String(($('Relay command notfall split').isExecuted && $('Relay command notfall split').first().json.open === true) || ($('Relay plan general split').isExecuted && $('Relay plan general split').first().json.open === true) || ($('Relay onboarding career split').isExecuted && $('Relay onboarding career split').first().json.open === true) || ($('Relay onboarding estate split').isExecuted && $('Relay onboarding estate split').first().json.open === true) || ($('Relay onboarding finance split').isExecuted && $('Relay onboarding finance split').first().json.open === true) || ($('Relay onboarding cb split').isExecuted && $('Relay onboarding cb split').first().json.open === true) || ($('Button handover reply').isExecuted && $('Button handover reply').first().json.open === true) || (($('Relay prompt handover send choice').isExecuted && (($('Relay prompt handover send choice').first().json) || {}).sent === true) || ($('Relay plan finance send choice').isExecuted && (($('Relay plan finance send choice').first().json) || {}).sent === true) || ($('Relay plan career send choice').isExecuted && (($('Relay plan career send choice').first().json) || {}).sent === true) || ($('Relay prompt career send choice').isExecuted && (($('Relay prompt career send choice').first().json) || {}).sent === true) || ($('Relay prompt estate send choice').isExecuted && (($('Relay prompt estate send choice').first().json) || {}).sent === true) || ($('Relay prompt finance send choice').isExecuted && (($('Relay prompt finance send choice').first().json) || {}).sent === true) || ($('Relay prompt handover choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt handover choices').first().json.text || ''))) || ($('Relay plan finance choices').isExecuted && /[?？]\\s*$/.test(String($('Relay plan finance choices').first().json.text || ''))) || ($('Relay plan career choices').isExecuted && /[?？]\\s*$/.test(String($('Relay plan career choices').first().json.text || ''))) || ($('Relay prompt career choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt career choices').first().json.text || ''))) || ($('Relay prompt estate choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt estate choices').first().json.text || ''))) || ($('Relay prompt finance choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance choices').first().json.text || '')))) || ($('Relay compose').isExecuted && ($('Relay compose').first().json.react_only === true || $('Relay compose').first().json.silent === true || $('Relay compose').first().json.open === true || /[?？]\\s*$/.test(String($('Relay final').first().json.body || '')))) || (($('Send due prompt').first().json || {}).sent === true)) }}"
+            "skip": "={{ String(($('Relay command notfall split').isExecuted && $('Relay command notfall split').first().json.open === true) || ($('Relay plan general split').isExecuted && $('Relay plan general split').first().json.open === true) || ($('Relay onboarding career split').isExecuted && $('Relay onboarding career split').first().json.open === true) || ($('Relay onboarding estate split').isExecuted && $('Relay onboarding estate split').first().json.open === true) || ($('Relay onboarding finance split').isExecuted && $('Relay onboarding finance split').first().json.open === true) || ($('Relay onboarding cb split').isExecuted && $('Relay onboarding cb split').first().json.open === true) || ($('Button handover reply').isExecuted && $('Button handover reply').first().json.open === true) || (($('Relay prompt handover send choice').isExecuted && (($('Relay prompt handover send choice').first().json) || {}).sent === true) || ($('Relay plan finance send choice').isExecuted && (($('Relay plan finance send choice').first().json) || {}).sent === true) || ($('Relay plan career send choice').isExecuted && (($('Relay plan career send choice').first().json) || {}).sent === true) || ($('Relay prompt career send choice').isExecuted && (($('Relay prompt career send choice').first().json) || {}).sent === true) || ($('Relay prompt estate send choice').isExecuted && (($('Relay prompt estate send choice').first().json) || {}).sent === true) || ($('Relay prompt finance send choice').isExecuted && (($('Relay prompt finance send choice').first().json) || {}).sent === true) || ($('Relay prompt finance entry send choice').isExecuted && (($('Relay prompt finance entry send choice').first().json) || {}).sent === true) || ($('Relay prompt handover choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt handover choices').first().json.text || ''))) || ($('Relay plan finance choices').isExecuted && /[?？]\\s*$/.test(String($('Relay plan finance choices').first().json.text || ''))) || ($('Relay plan career choices').isExecuted && /[?？]\\s*$/.test(String($('Relay plan career choices').first().json.text || ''))) || ($('Relay prompt career choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt career choices').first().json.text || ''))) || ($('Relay prompt estate choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt estate choices').first().json.text || ''))) || ($('Relay prompt finance choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance choices').first().json.text || ''))) || ($('Relay prompt finance entry choices').isExecuted && /[?？]\\s*$/.test(String($('Relay prompt finance entry choices').first().json.text || '')))) || ($('Relay compose').isExecuted && ($('Relay compose').first().json.react_only === true || $('Relay compose').first().json.silent === true || $('Relay compose').first().json.open === true || /[?？]\\s*$/.test(String($('Relay final').first().json.body || '')))) || (($('Send due prompt').first().json || {}).sent === true)) }}"
           },
           "matchingColumns": [],
           "schema": [],
@@ -8663,6 +8663,30 @@
               },
               "outputKey": "finance",
               "renameOutput": true
+            },
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "a1b22d9c-4c0a-54b4-9be7-499740d0b733",
+                    "leftValue": "={{ String(((($('Dispatch callback').item.json.result || {})).continue || {}).agent || '') }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "agent.finance"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                }
+              },
+              "outputKey": "finance entry",
+              "renameOutput": true
             }
           ]
         }
@@ -9716,7 +9740,353 @@
     },
     {
       "parameters": {
-        "content": "## DB-Automatik\n**Offene Frage: Tipp auf q:<id>:<key>**\n\nKarten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:<id>:<key>. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner); die getippte Karte markiert Mark tapped (dispatched) wie jeden Knopf (Text samt Formatierung bleibt, Zusatz wie „✓ Übernommen“, Knöpfe weg; beim veralteten Tipp ohne Zusatz). Prompt route? -> Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf, bei then text dieselbe Frage ohne Bild (Als Text zeigen). Bei then continue danach Prompt agent? -> Run prompt <domain> (Berater aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -> Relay prompt <domain> (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -> Folge-Bindung -> Finish card lock -> Send due prompt. Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine schon offene Karte kommt nach jeder Antwort erneut, damit die offene Frage unten steht.",
+        "workflowId": {
+          "__rl": true,
+          "value": "vouYE8U4Nd3ivmtQ",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/vouYE8U4Nd3ivmtQ",
+          "cachedResultName": "agent.sub_dispatch_agent"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "task": "={{ String(((($('Dispatch callback').item.json.result || {})).continue || {}).text || '') + ((((($('Dispatch callback').item.json.result || {})).continue || {}).as === 'task') ? ' Reply in the language with ISO code ' + String($('Resolve callback sender').item.json.lang || 'en') + '.' : '') }}",
+            "chat_id": "={{ String((($('Trigger normalize').item.json.callback_query || {}).message || {}).chat.id) }}",
+            "call_depth": "1",
+            "workflow_id": "S4gO9s0FAm6oFQYr",
+            "package": "finance",
+            "thinking": "loop",
+            "audience": "adults",
+            "empty_ok": "false"
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        700,
+        2840
+      ],
+      "id": "38195461-c7aa-52cc-821a-10a9166682aa",
+      "name": "Run prompt finance entry"
+    },
+    {
+      "parameters": {
+        "jsCode": "const h = (((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; }))($('Run prompt finance entry').first().json.output);\nconst r = (((s) => { const RE = /^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/; const ls = String(s || '').split('\\n').map((l) => l.replace(/\\r$/, '')); let last = ls.length - 1; while (last >= 0 && !ls[last].trim()) last--; const m = last >= 0 ? RE.exec(ls[last]) : null; const o = m ? m[1].split('|').map((x) => x.trim()).filter(Boolean) : []; const ok = o.length >= 2 && o.length <= 3 && o.every((x) => x.length <= 24 && !/https?:|:\\/\\/|t\\.me\\//i.test(x)); return { text: ls.filter((l) => !RE.test(l)).join('\\n').trim(), options: ok ? o : [] }; }))(h.hand ? h.sentence : h.text);\n// Knoepfe nur an einer Antwort, die in eine Telegram-Nachricht passt (laengere gehen ohne Knoepfe in Teilen raus).\nreturn [{ json: { text: r.text, hand: h.hand, target: h.target, cut: h.cut, rest: h.rest, options: (r.text && r.text.length <= 3800) ? r.options : [] } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        2840
+      ],
+      "id": "38311f2b-53ea-5c07-9035-585586ed028f",
+      "name": "Relay prompt finance entry choices"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT CASE WHEN jsonb_array_length(COALESCE(($1::jsonb)->'options', '[]'::jsonb)) > 0 THEN core.fn_create_choice_prompt($1::jsonb) END AS r;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String($('Trigger normalize').first().json.callback_query.message.chat.id), agent: 'agent.finance', options: ($('Relay prompt finance entry choices').first().json.options || []) }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1030,
+        2760
+      ],
+      "id": "4d84354b-a795-5491-853e-f89d120d9ca8",
+      "name": "Relay prompt finance entry choice prompt",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "95b8e6e3-403a-50ff-85c7-06dac72de729",
+              "leftValue": "={{ (($('Relay prompt finance entry choice prompt').first().json.r) || {}).ok === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1140,
+        2760
+      ],
+      "id": "0023b6d8-8011-51d2-8f03-9d807ccf9dbf",
+      "name": "Relay prompt finance entry choice made?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "valhVZaTzkBASO2J",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/valhVZaTzkBASO2J",
+          "cachedResultName": "core.sub_send_chat_prompt"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat_id": "={{ String($('Trigger normalize').first().json.callback_query.message.chat.id) }}",
+            "replied": "false",
+            "run_started_at": "",
+            "send_next": "false",
+            "note_text": "",
+            "choice_json": "={{ JSON.stringify({ prompt_id: (($('Relay prompt finance entry choice prompt').first().json.r) || {}).prompt_id, buttons: (($('Relay prompt finance entry choice prompt').first().json.r) || {}).buttons, text: $('Relay prompt finance entry choices').first().json.text }) }}",
+            "agent": ""
+          },
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1250,
+        2680
+      ],
+      "id": "a983c2ad-2dab-5dc2-846e-cc6d2f981158",
+      "name": "Relay prompt finance entry send choice",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d4a6e49b-af99-5aac-ba2c-167d4a503cbe",
+              "leftValue": "={{ (($('Relay prompt finance entry send choice').first().json) || {}).sent === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1360,
+        2680
+      ],
+      "id": "4599ecc4-d11f-5f2d-93bf-05a521690605",
+      "name": "Relay prompt finance entry choice sent?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ((s) => { const h = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; })(s); return h.hand ? h.sentence : h.text; })(($('Relay prompt finance entry choices').first().json.text) || ('') || '').split('\\n').filter((l) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$/.test(l) && !/^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(l) && !/^\\s*NO_REPLY\\s*$/.test(l)).join('\\n').trim();\nconst LIMIT = 3500;\nconst chunks = [];\nlet cur = '';\nconst push = (s) => { if (s.trim()) chunks.push(s); };\nfor (const para of body.split('\\n\\n')) {\n  const add = cur ? cur + '\\n\\n' + para : para;\n  if (add.length <= LIMIT) { cur = add; continue; }\n  push(cur); cur = '';\n  let rest = para;\n  while (rest.length > LIMIT) {\n    let cut = rest.lastIndexOf('\\n', LIMIT);\n    if (cut < LIMIT / 2) cut = rest.lastIndexOf(' ', LIMIT);\n    if (cut < LIMIT / 2) cut = LIMIT;\n    push(rest.slice(0, cut)); rest = rest.slice(cut).replace(/^\\s+/, '');\n  }\n  cur = rest;\n}\npush(cur);\nconst esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n// Leer (z. B. nur NO_REPLY): ein Leer-Item, damit '<Name> any?' den Folge-Schritt (-DoneTo) trotzdem erreicht.\nif (!chunks.length) return [{ json: { empty: true } }];\nreturn chunks.map((c, i) => ({ json: { text: esc(c), part: i + 1, parts: chunks.length } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        2840
+      ],
+      "id": "f3a4541d-e704-5959-b15d-62ee407501d1",
+      "name": "Relay prompt finance entry split"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "30ae659b-f8ae-54e3-ad83-738c9747c5e2",
+              "leftValue": "={{ $json.empty !== true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1350,
+        2720
+      ],
+      "id": "0f2e70de-e157-5285-93c7-085f321e4dfc",
+      "name": "Relay prompt finance entry any?"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1450,
+        2840
+      ],
+      "id": "1377f894-c01c-5a0c-8b07-8c4b78112d08",
+      "name": "Relay prompt finance entry loop"
+    },
+    {
+      "parameters": {
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        },
+        "chatId": "={{ String($('Trigger normalize').first().json.callback_query.message.chat.id) }}",
+        "text": "={{ $json.text }}"
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1650,
+        2960
+      ],
+      "id": "a19a8766-3d19-5bf8-a9b9-c023c81a0207",
+      "name": "Relay prompt finance entry",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "telegramApi": {
+          "id": "__CRED_TELEGRAM__",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "bdb94d7c-0bda-5cbd-9666-2b078c085a76",
+              "leftValue": "={{ $('Relay prompt finance entry choices').first().json.hand === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        975,
+        2960
+      ],
+      "id": "bb1e817b-74a4-57f7-b19d-356a868ec183",
+      "name": "Relay prompt finance entry handover?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4bf9cd2f-32b7-519f-baf7-a78ff7b5e23e",
+              "name": "from_agent",
+              "value": "agent.finance",
+              "type": "string"
+            },
+            {
+              "id": "c0d2ec3f-73ce-598d-8ed4-00dd1361526a",
+              "name": "target",
+              "value": "={{ String($('Relay prompt finance entry choices').first().json.target || '') }}",
+              "type": "string"
+            },
+            {
+              "id": "46fb4220-a764-5ec4-bdbc-4609aeec957d",
+              "name": "sentence",
+              "value": "={{ String($('Relay prompt finance entry choices').first().json.text || '') }}",
+              "type": "string"
+            },
+            {
+              "id": "a2127815-fd6e-529a-b30f-7d7846a2bb4e",
+              "name": "cut",
+              "value": "={{ $('Relay prompt finance entry choices').first().json.cut === true }}",
+              "type": "boolean"
+            },
+            {
+              "id": "754f051d-9c9b-5b38-bd7b-d1e6803548a4",
+              "name": "rest",
+              "value": "={{ String($('Relay prompt finance entry choices').first().json.rest || '') }}",
+              "type": "string"
+            },
+            {
+              "id": "02aa33b5-1abe-50b0-80e2-348de86d1b14",
+              "name": "arm_task",
+              "value": "={{ String(String(((($('Dispatch callback').first().json.result || {})).continue || {}).text || '') + ((((($('Dispatch callback').first().json.result || {})).continue || {}).as === 'task') ? ' Reply in the language with ISO code ' + String($('Resolve callback sender').first().json.lang || 'en') + '.' : '') || '') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1085,
+        2960
+      ],
+      "id": "f5294ec4-aa03-5be7-8c5e-f50febded839",
+      "name": "Relay prompt finance entry handover item"
+    },
+    {
+      "parameters": {
+        "content": "## DB-Automatik\n**Offene Frage: Tipp auf q:<id>:<key>**\n\nKarten der offenen Frage (agent.chat_prompts) tragen Knöpfe q:<id>:<key>. Der Tipp läuft wie jeder Registry-Knopf über Dispatch callback (core.fn_answer_chat_prompt: Absender, Sperre einer offenen Bestätigungskarte, veraltet, speichern über die answer_fn der Art) und Answer dispatched cb (Toast; ohne Toast der DB keiner); die getippte Karte markiert Mark tapped (dispatched) wie jeden Knopf (Text samt Formatierung bleibt, Zusatz wie „✓ Übernommen“, Knöpfe weg; beim veralteten Tipp ohne Zusatz). Prompt route? -> Prompt card (core.sub_send_chat_prompt): bei force_reply die Rückfrage „Was soll anders sein?“ mit Eingabefeld, bei then next die nächste Karte des Stapels ohne Modell-Lauf, bei then text dieselbe Frage ohne Bild (Als Text zeigen). Bei then continue danach Prompt agent? -> Run prompt <domain> bzw. <domain> entry (Berater oder sein Eintrags-Agent aus continue.agent über agent.sub_dispatch_agent; Text der Option wie eine Nutzer-Nachricht bzw. fester Auftrag) -> Relay prompt <domain> (CHOICES wie im Hauptweg; lehnt Telegram den Send mit Knöpfen ab, geht der Text ohne Knöpfe über die Relay-Kette) -> Folge-Bindung -> Finish card lock -> Send due prompt (nach einer Rückfrage des Eintrags-Agenten ohne neue Karte: die getippte Antwort gehört ihm). Text statt Tipp: der Router schickt ihn an open_prompt_agent (Router-Flag aus core.fn_advisor_pins), der Agent behandelt ihn als Antwort oder Änderung. Kein Ablauf, keine Sperre: eine liegende Karte ist „später“. Eine schon offene Karte kommt nach jeder Antwort erneut, damit die offene Frage unten steht.",
         "height": 360,
         "width": 500,
         "color": 4
@@ -10252,7 +10622,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Abgabe-Netz: nur wenn jede Spezialisten-Antwort dieses Laufs abgibt. Eine gueltige leere Antwort (Karte) oder NO_REPLY ohne Abgabe ist eine\n// Antwort ohne Abgabe. ran = jeder gerufene Spezialist, auch mit leerer Antwort (kein zweiter Lauf im selben Zug).\nlet limitHit = false;\ntry { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $('Orchestrator agent').first(0).json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst split = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; });\nconst pick = ((from, target, ran) => { const T = {\"finance\":{\"workflow_id\":\"S4gO9s0FAm6oFQYr\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"false\"},\"finance_advisor\":{\"workflow_id\":\"8YCe205qQg7vzTEh\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"true\"},\"monitor\":{\"workflow_id\":\"QUUjeLfcepLQwpPS\",\"package\":\"core\",\"audience\":\"adults\",\"empty_ok\":\"false\"},\"guide\":{\"workflow_id\":\"XoSQPFWjY70o6llv\",\"package\":\"core\",\"audience\":\"all\",\"empty_ok\":\"false\"},\"career_advisor\":{\"workflow_id\":\"PlIL7Ut6tQDSBzyw\",\"package\":\"career\",\"audience\":\"adults\",\"empty_ok\":\"true\"},\"estate_advisor\":{\"workflow_id\":\"TgeDJsFxMvotKCrr\",\"package\":\"estate\",\"audience\":\"adults\",\"empty_ok\":\"true\"},\"paperless_assistant\":{\"workflow_id\":\"2qHMZcgET92ljlzG\",\"package\":\"paperless\",\"audience\":\"adults\",\"empty_ok\":\"false\"}}; const F = {\"finance_advisor\":\"finance\"}; const t = target || F[from] || ''; if (!Object.prototype.hasOwnProperty.call(T, t) || t === from || ran.includes(t)) return null; return Object.assign({ name: t }, T[t]); });\nconst textOf = (obs) => {\n  if (obs === null || obs === undefined) return '';\n  let v = obs;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s) return '';\n    try { v = JSON.parse(s); } catch (e) { return ''; }\n  }\n  // Ein Werkzeug liefert immer JSON ('[{\"output\":\"...\"}]'); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -> verworfen.\n  if (typeof v === 'string') return '';\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === 'string') { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x && typeof x === 'object') {\n      const o = (x.output !== undefined && x.output !== null) ? x.output : x.text;\n      if (typeof o === 'string' && o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join('\\n\\n');\n};\nconst emptyOk = (obs) => {\n  let o = obs;\n  if (typeof o === 'string') { try { o = JSON.parse(o.trim() || 'null'); } catch (e) { o = null; } }\n  const items = (o !== null && typeof o === 'object') ? (Array.isArray(o) ? o : [o]) : [];\n  return items.length > 0 && items.every((x) => x && typeof x === 'object' && typeof x.output === 'string' && !x.error && x.ok !== false);\n};\nconst NOREPLY_RE = /^\\s*NO_REPLY\\s*$/;\nconst bare = (tool) => String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');\nconst ran = [];\nlet answered = false;\nlet last = null;\nfor (const st of steps) {\n  const from = bare(st && st.action && st.action.tool);\n  ran.push(from);\n  const t = textOf(st && st.observation);\n  const s = split(t.split('\\n').filter((l) => !NOREPLY_RE.test(l)).join('\\n'));\n  if (s.hand) s.text = s.sentence;   // nur der erste Satz geht weiter\n  if (!s.hand && t.split('\\n').some((l) => NOREPLY_RE.test(l))) { answered = true; continue; }\n  if (!t.trim()) { if (emptyOk(st && st.observation)) answered = true; continue; }\n  if (s.hand) last = { from, target: s.target, text: s.text, raw: t }; else answered = true;\n}\nconst handGo = (last && !answered) ? pick(last.from, last.target, ran) : null;\n// Datei-Netz: der Workflow selbst hat eine Datei markiert (Foto-/Dokument-Zweig lief) und kein Route-Werkzeug lief, auch nicht vor\n// einer Schrittgrenze (isExecuted statt intermediateSteps: die fehlen an der Grenze). Kein Inhalt wird geprueft.\nconst executed = (n) => { try { return $(n).isExecuted === true; } catch (e) { return false; } };\nconst fileGo = (!handGo && \"finance\" && [\"Chat message normalization photo\",\"Chat message normalization document\"].some(executed) && ![\"Call \\u0027agent.finance\\u0027\",\"Call \\u0027agent.finance_advisor\\u0027\",\"Call \\u0027agent.monitor\\u0027\",\"Call \\u0027agent.guide\\u0027\",\"Call \\u0027agent.career_advisor\\u0027\",\"Call \\u0027agent.estate_advisor\\u0027\",\"Call \\u0027agent.paperless_assistant\\u0027\"].some(executed)) ? pick('', \"finance\", []) : null;\nconst go = handGo || fileGo;\nreturn [{ json: Object.assign({ net: !!go, file_net: !!fileGo, from_agent: handGo ? 'agent.' + last.from : '', sentence: handGo ? last.text : '', from_output: handGo ? last.raw : '', self_key: go ? ('callagent' + go.name).replace(/[^a-z0-9]/g, '') : '', net_tool: go ? 'Call_agent_' + go.name + '_' : '', agent: go ? 'agent.' + go.name : '' }, go || {}) }];"
+        "jsCode": "// Abgabe-Netz: nur wenn jede Spezialisten-Antwort dieses Laufs abgibt. Eine gueltige leere Antwort (Karte) oder NO_REPLY ohne Abgabe ist eine\n// Antwort ohne Abgabe. ran = jeder gerufene Spezialist, auch mit leerer Antwort (kein zweiter Lauf im selben Zug).\nlet limitHit = false;\ntry { limitHit = $('Agent error reply').first().json.step_limit === true; } catch (e) { limitHit = false; }\nlet a = {};\nif (!limitHit) { try { a = $('Orchestrator agent').first(0).json || {}; } catch (e) { a = {}; } }\nconst steps = Array.isArray(a.intermediateSteps) ? a.intermediateSteps : [];\nconst split = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; });\nconst pick = ((from, target, ran) => { const T = {\"finance\":{\"workflow_id\":\"S4gO9s0FAm6oFQYr\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":true},\"finance_advisor\":{\"workflow_id\":\"8YCe205qQg7vzTEh\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"monitor\":{\"workflow_id\":\"QUUjeLfcepLQwpPS\",\"package\":\"core\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":false},\"guide\":{\"workflow_id\":\"XoSQPFWjY70o6llv\",\"package\":\"core\",\"audience\":\"all\",\"empty_ok\":\"false\",\"choices\":false},\"career_advisor\":{\"workflow_id\":\"PlIL7Ut6tQDSBzyw\",\"package\":\"career\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"estate_advisor\":{\"workflow_id\":\"TgeDJsFxMvotKCrr\",\"package\":\"estate\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"paperless_assistant\":{\"workflow_id\":\"2qHMZcgET92ljlzG\",\"package\":\"paperless\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":false}}; const F = {\"finance_advisor\":\"finance\"}; const t = target || F[from] || ''; if (!Object.prototype.hasOwnProperty.call(T, t) || t === from || ran.includes(t)) return null; return Object.assign({ name: t }, T[t]); });\nconst textOf = (obs) => {\n  if (obs === null || obs === undefined) return '';\n  let v = obs;\n  if (typeof v === 'string') {\n    const s = v.trim();\n    if (!s) return '';\n    try { v = JSON.parse(s); } catch (e) { return ''; }\n  }\n  // Ein Werkzeug liefert immer JSON ('[{\"output\":\"...\"}]'); ein Nicht-JSON-String ist eine n8n-/Tool-Fehlermeldung\n  // (Stacktrace, Node-Namen) und gehoert nie in den Chat -> verworfen.\n  if (typeof v === 'string') return '';\n  const arr = Array.isArray(v) ? v : [v];\n  const outs = [];\n  for (const x of arr) {\n    if (typeof x === 'string') { if (x.trim()) outs.push(x.trim()); continue; }\n    if (x && typeof x === 'object') {\n      const o = (x.output !== undefined && x.output !== null) ? x.output : x.text;\n      if (typeof o === 'string' && o.trim()) outs.push(o.trim());\n    }\n  }\n  return outs.join('\\n\\n');\n};\nconst emptyOk = (obs) => {\n  let o = obs;\n  if (typeof o === 'string') { try { o = JSON.parse(o.trim() || 'null'); } catch (e) { o = null; } }\n  const items = (o !== null && typeof o === 'object') ? (Array.isArray(o) ? o : [o]) : [];\n  return items.length > 0 && items.every((x) => x && typeof x === 'object' && typeof x.output === 'string' && !x.error && x.ok !== false);\n};\nconst NOREPLY_RE = /^\\s*NO_REPLY\\s*$/;\nconst bare = (tool) => String(tool || '').replace(/^Call_+agent_/, '').replace(/_+$/, '');\nconst ran = [];\nlet answered = false;\nlet last = null;\nfor (const st of steps) {\n  const from = bare(st && st.action && st.action.tool);\n  ran.push(from);\n  const t = textOf(st && st.observation);\n  const s = split(t.split('\\n').filter((l) => !NOREPLY_RE.test(l)).join('\\n'));\n  if (s.hand) s.text = s.sentence;   // nur der erste Satz geht weiter\n  if (!s.hand && t.split('\\n').some((l) => NOREPLY_RE.test(l))) { answered = true; continue; }\n  if (!t.trim()) { if (emptyOk(st && st.observation)) answered = true; continue; }\n  if (s.hand) last = { from, target: s.target, text: s.text, raw: t }; else answered = true;\n}\nconst handGo = (last && !answered) ? pick(last.from, last.target, ran) : null;\n// Datei-Netz: der Workflow selbst hat eine Datei markiert (Foto-/Dokument-Zweig lief) und kein Route-Werkzeug lief, auch nicht vor\n// einer Schrittgrenze (isExecuted statt intermediateSteps: die fehlen an der Grenze). Kein Inhalt wird geprueft.\nconst executed = (n) => { try { return $(n).isExecuted === true; } catch (e) { return false; } };\nconst fileGo = (!handGo && \"finance\" && [\"Chat message normalization photo\",\"Chat message normalization document\"].some(executed) && ![\"Call \\u0027agent.finance\\u0027\",\"Call \\u0027agent.finance_advisor\\u0027\",\"Call \\u0027agent.monitor\\u0027\",\"Call \\u0027agent.guide\\u0027\",\"Call \\u0027agent.career_advisor\\u0027\",\"Call \\u0027agent.estate_advisor\\u0027\",\"Call \\u0027agent.paperless_assistant\\u0027\"].some(executed)) ? pick('', \"finance\", []) : null;\nconst go = handGo || fileGo;\nreturn [{ json: Object.assign({ net: !!go, file_net: !!fileGo, from_agent: handGo ? 'agent.' + last.from : '', sentence: handGo ? last.text : '', from_output: handGo ? last.raw : '', self_key: go ? ('callagent' + go.name).replace(/[^a-z0-9]/g, '') : '', net_tool: go ? 'Call_agent_' + go.name + '_' : '', agent: go ? 'agent.' + go.name : '' }, go || {}) }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -10437,7 +10807,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const i = $input.first().json || {};\nconst from = String(i.from_agent || '').replace(/^agent\\./, '');\nconst go = (((from, target, ran) => { const T = {\"finance\":{\"workflow_id\":\"S4gO9s0FAm6oFQYr\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"false\"},\"finance_advisor\":{\"workflow_id\":\"8YCe205qQg7vzTEh\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"true\"},\"monitor\":{\"workflow_id\":\"QUUjeLfcepLQwpPS\",\"package\":\"core\",\"audience\":\"adults\",\"empty_ok\":\"false\"},\"guide\":{\"workflow_id\":\"XoSQPFWjY70o6llv\",\"package\":\"core\",\"audience\":\"all\",\"empty_ok\":\"false\"},\"career_advisor\":{\"workflow_id\":\"PlIL7Ut6tQDSBzyw\",\"package\":\"career\",\"audience\":\"adults\",\"empty_ok\":\"true\"},\"estate_advisor\":{\"workflow_id\":\"TgeDJsFxMvotKCrr\",\"package\":\"estate\",\"audience\":\"adults\",\"empty_ok\":\"true\"},\"paperless_assistant\":{\"workflow_id\":\"2qHMZcgET92ljlzG\",\"package\":\"paperless\",\"audience\":\"adults\",\"empty_ok\":\"false\"}}; const F = {\"finance_advisor\":\"finance\"}; const t = target || F[from] || ''; if (!Object.prototype.hasOwnProperty.call(T, t) || t === from || ran.includes(t)) return null; return Object.assign({ name: t }, T[t]); }))(from, String(i.target || ''), [from]);\nreturn [{ json: Object.assign({ net: !!go, from_agent: String(i.from_agent || ''), sentence: String(i.sentence || ''), cut: i.cut === true, rest: String(i.rest || ''), arm_task: String(i.arm_task || ''), agent: go ? 'agent.' + go.name : '' }, go || {}) }];"
+        "jsCode": "const i = $input.first().json || {};\nconst from = String(i.from_agent || '').replace(/^agent\\./, '');\nconst go = (((from, target, ran) => { const T = {\"finance\":{\"workflow_id\":\"S4gO9s0FAm6oFQYr\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":true},\"finance_advisor\":{\"workflow_id\":\"8YCe205qQg7vzTEh\",\"package\":\"finance\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"monitor\":{\"workflow_id\":\"QUUjeLfcepLQwpPS\",\"package\":\"core\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":false},\"guide\":{\"workflow_id\":\"XoSQPFWjY70o6llv\",\"package\":\"core\",\"audience\":\"all\",\"empty_ok\":\"false\",\"choices\":false},\"career_advisor\":{\"workflow_id\":\"PlIL7Ut6tQDSBzyw\",\"package\":\"career\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"estate_advisor\":{\"workflow_id\":\"TgeDJsFxMvotKCrr\",\"package\":\"estate\",\"audience\":\"adults\",\"empty_ok\":\"true\",\"choices\":true},\"paperless_assistant\":{\"workflow_id\":\"2qHMZcgET92ljlzG\",\"package\":\"paperless\",\"audience\":\"adults\",\"empty_ok\":\"false\",\"choices\":false}}; const F = {\"finance_advisor\":\"finance\"}; const t = target || F[from] || ''; if (!Object.prototype.hasOwnProperty.call(T, t) || t === from || ran.includes(t)) return null; return Object.assign({ name: t }, T[t]); }))(from, String(i.target || ''), [from]);\nreturn [{ json: Object.assign({ net: !!go, from_agent: String(i.from_agent || ''), sentence: String(i.sentence || ''), cut: i.cut === true, rest: String(i.rest || ''), arm_task: String(i.arm_task || ''), agent: go ? 'agent.' + go.name : '' }, go || {}) }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -10590,7 +10960,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Antwort des Ziels, sonst der feste Text (niemand uebernahm), ohne Bindung an den Abgebenden. Antwort-Knoepfe (CHOICES) nur von Beratern; leer gilt nur mit empty_ok (Karte vorgeschlagen).\nconst i = $input.first().json || {};\nconst c = $('Button handover check').first(0).json || {};\nconst t = ($('Resolve callback sender').first().json || {}).t || {};\nconst s = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; })(i.net_output);\nlet open = c.cut === true;\nlet output = open ? (((hs, T) => { const r = hs.map((h) => h.rest).filter(Boolean); const k = r.length ? 'core.orch.handover_part' : 'core.orch.handover_open'; return [((T || {})[k] || k)].concat(r.length ? [r.join('\\n\\n')] : []).join('\\n'); }))([{ rest: c.rest }].concat(i.net_run === true && s.cut ? [s] : []), t) : c.sentence;\nlet agent = open ? '' : c.from_agent;\nif (i.net_run === true) {\n  if (i.net_error === true && !s.text) { output = t['core.orch.agent_unavailable'] || 'core.orch.agent_unavailable'; agent = ''; open = false; }\n  else if (!s.cut && (s.text || c.empty_ok === 'true')) {\n    output = c.empty_ok === 'true' ? s.text : (((s) => { const RE = /^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/; const ls = String(s || '').split('\\n').map((l) => l.replace(/\\r$/, '')); let last = ls.length - 1; while (last >= 0 && !ls[last].trim()) last--; const m = last >= 0 ? RE.exec(ls[last]) : null; const o = m ? m[1].split('|').map((x) => x.trim()).filter(Boolean) : []; const ok = o.length >= 2 && o.length <= 3 && o.every((x) => x.length <= 24 && !/https?:|:\\/\\/|t\\.me\\//i.test(x)); return { text: ls.filter((l) => !RE.test(l)).join('\\n').trim(), options: ok ? o : [] }; }))(s.text).text;\n    agent = i.net_error === true ? '' : c.agent;\n    open = false;\n  }\n}\nreturn [{ json: { output, agent, open } }];"
+        "jsCode": "// Antwort des Ziels, sonst der feste Text (niemand uebernahm), ohne Bindung an den Abgebenden. Antwort-Knoepfe (CHOICES) nur mit choices; leer gilt nur mit empty_ok (Karte vorgeschlagen).\nconst i = $input.first().json || {};\nconst c = $('Button handover check').first(0).json || {};\nconst t = ($('Resolve callback sender').first().json || {}).t || {};\nconst s = ((s) => { const ls = String(s || '').split('\\n'); let e = ls.length - 1; while (e >= 0 && (!ls[e].trim() || /^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(ls[e]))) e--; const sure = ls.map((l) => l.match(/^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/)); const end = e >= 0 ? ls[e].match(/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/i) : null; const m = sure.filter(Boolean).pop() || end; const kept = ls.filter((l, i) => !sure[i] && !(end && i === e)); const text = kept.join('\\n').trim(); const clean = kept.filter((x) => !/^\\s*[Nn][Ee][Xx][Tt]_[Ss][Tt][Ee][Pp]\\s*$|^\\s*NO_REPLY\\s*$|^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/.test(x) && !/^\\s*[*_\\x60]*HANDOVER(?:[\\s:][*_\\x60\\s:]*(?:agent\\.)?([a-z0-9_]*?))?[*_\\x60.!:]*\\s*$/.test(x)).join('\\n').trim(); const cut = !!m && (sure.some(Boolean) || /HANDOVER/.test(ls[e]) || /^\\s*[*_\\x60]*HANDOVER[\\s:][*_\\x60\\s:]*(?:[Aa][Gg][Ee][Nn][Tt]\\.)?([Ff][Ii][Nn][Aa][Nn][Cc][Ee]|[Ff][Ii][Nn][Aa][Nn][Cc][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Mm][Oo][Nn][Ii][Tt][Oo][Rr]|[Gg][Uu][Ii][Dd][Ee]|[Cc][Aa][Rr][Ee][Ee][Rr]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Ee][Ss][Tt][Aa][Tt][Ee]_[Aa][Dd][Vv][Ii][Ss][Oo][Rr]|[Pp][Aa][Pp][Ee][Rr][Ll][Ee][Ss][Ss]_[Aa][Ss][Ss][Ii][Ss][Tt][Aa][Nn][Tt])[*_\\x60.!:]*\\s*$/i.test(ls[e])); const sentence = !m ? '' : cut ? (clean.match(/^(?:[^\\n]|\\n){12,}?(?:[!?]+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?<![0-9])(?<!(?:^|[^A-Za-zÄÖÜäöüß])(?:[A-Za-zÄÖÜäöüß]|[Bb]zw|[Cc]a|[Nn]r|[Nn]o|[Ii]nkl|[Ee]xkl|[Zz]zgl|[Aa]bzgl|[Ee]inschl|[Uu]sw|[Ee]tc|[Dd]r|[Pp]rof|[Hh]r|[Ff]r|[Aa]bs|[Aa]rt|[Ee]vtl|[Gg]gf|[Gg]em|[Ll]t|[Mm]ax|[Mm]in|[Mm]tl|[Mm]onatl|[Jj]ährl|[Ss]td|[Cc]o|[Ss]t|[Ss]tr|[Tt]el|[Vv]gl|[Mm]io|[Mm]rd|[Tt]sd|[Mm]wSt|[Ii]nc|[Ll]td|[Mm]rs?|[Aa]pprox|[Jj]an|[Ff]eb|[Mm]rz|[Mm]är|[Mm]ar|[Aa]pr|[Jj]un|[Jj]ul|[Aa]ug|[Ss]ept?|[Oo][kc]t|[Nn]ov|[Dd]e[zc]))\\.+[\\x22\\u201C\\u201D\\u00BB)]*(?=\\s+[^a-zäöüß\\s]|\\s*$)|(?=\\n\\s*\\n))/) || [clean])[0].trim() : text; return { hand: !!m, target: m ? String(m[1] || '').toLowerCase() : '', text, sentence, cut, rest: cut && (/\\n/.test(clean) || /[?？]\\s*$/.test(clean) || /[.!?][\\x22\\u201C\\u201D\\u00BB)]*\\s+[^a-zäöüß\\s]/.test(clean)) ? clean : '' }; })(i.net_output);\nlet open = c.cut === true;\nlet output = open ? (((hs, T) => { const r = hs.map((h) => h.rest).filter(Boolean); const k = r.length ? 'core.orch.handover_part' : 'core.orch.handover_open'; return [((T || {})[k] || k)].concat(r.length ? [r.join('\\n\\n')] : []).join('\\n'); }))([{ rest: c.rest }].concat(i.net_run === true && s.cut ? [s] : []), t) : c.sentence;\nlet agent = open ? '' : c.from_agent;\nif (i.net_run === true) {\n  if (i.net_error === true && !s.text) { output = t['core.orch.agent_unavailable'] || 'core.orch.agent_unavailable'; agent = ''; open = false; }\n  else if (!s.cut && (s.text || c.empty_ok === 'true')) {\n    output = c.choices === true ? s.text : (((s) => { const RE = /^\\s*[*_]*\\s*(?:CHOICES|(?:Choices|choices)(?=[^|]*\\|))(?:[*_]*\\s*:[*_]*\\s*|[*_]+(?=\\s|$)\\s*|\\s+)(.*?)[*_]*\\s*$/; const ls = String(s || '').split('\\n').map((l) => l.replace(/\\r$/, '')); let last = ls.length - 1; while (last >= 0 && !ls[last].trim()) last--; const m = last >= 0 ? RE.exec(ls[last]) : null; const o = m ? m[1].split('|').map((x) => x.trim()).filter(Boolean) : []; const ok = o.length >= 2 && o.length <= 3 && o.every((x) => x.length <= 24 && !/https?:|:\\/\\/|t\\.me\\//i.test(x)); return { text: ls.filter((l) => !RE.test(l)).join('\\n').trim(), options: ok ? o : [] }; }))(s.text).text;\n    agent = i.net_error === true ? '' : c.agent;\n    open = false;\n  }\n}\nreturn [{ json: { output, agent, open } }];"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -11308,6 +11678,31 @@
       ],
       "id": "c3f46aab-8763-5aff-85a9-1493f21b6ef4",
       "name": "Set followup prompt finance",
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "postgres": {
+          "id": "__CRED_POSTGRES_WRITE__",
+          "name": "Postgres account"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT agent.fn_set_dispatch_followup($1::jsonb) AS r, agent.fn_set_router_button_turn($1::jsonb) AS m;",
+        "options": {
+          "queryReplacement": "={{ JSON.stringify({ chat_id: String(($('Trigger normalize').first().json.callback_query.message || {}).chat?.id || ''), agent: (($('Run prompt finance entry').first().json.error === 'household_only') ? '' : 'agent.finance'), output: String($('Run prompt finance entry').first().json.output || '') }) }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1360,
+        2840
+      ],
+      "id": "bbf52ece-8516-544d-a7ff-a807681ea390",
+      "name": "Set followup prompt finance entry",
       "onError": "continueRegularOutput",
       "credentials": {
         "postgres": {
@@ -15709,6 +16104,173 @@
         ]
       ]
     },
+    "Run prompt finance entry": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry choices",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Relay prompt finance entry choices": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry handover?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Relay prompt finance entry choice prompt": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry choice made?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Relay prompt finance entry choice made?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry send choice",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry split",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Relay prompt finance entry send choice": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry choice sent?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Relay prompt finance entry choice sent?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Set followup prompt finance entry",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry split",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Relay prompt finance entry split": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry any?",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Relay prompt finance entry any?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry loop",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Set followup prompt finance entry",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Relay prompt finance entry loop": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Set followup prompt finance entry",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Relay prompt finance entry": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry loop",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Relay prompt finance entry handover?": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry handover item",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Relay prompt finance entry choice prompt",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Relay prompt finance entry handover item": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Button handover check",
+            "type": "main"
+          }
+        ]
+      ]
+    },
     "Prompt agent?": {
       "main": [
         [
@@ -15729,6 +16291,13 @@
           {
             "index": 0,
             "node": "Run prompt finance",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "Run prompt finance entry",
             "type": "main"
           }
         ],
@@ -15931,6 +16500,17 @@
       ]
     },
     "Set followup prompt finance": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "Finish card lock",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Set followup prompt finance entry": {
       "main": [
         [
           {

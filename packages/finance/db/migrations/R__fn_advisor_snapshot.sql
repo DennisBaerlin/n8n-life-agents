@@ -19,7 +19,7 @@
 --   Erfasstes ist nie unsichtbar: recurring traegt auch Zahlungen, deren erster Termin innerhalb eines
 --   Rhythmus aussteht (starts_on, sie zaehlen), planned_recurring die, die spaeter starten (zaehlen noch nicht).
 --   Rueckgabe jsonb, Listen (leer = []): persons, recurring, planned_recurring, accounts (+ has_history, everyday_per_day, everyday_per_month,
---   everyday_provisional nur an Geld-Konten), networth, savings_plans, standing_orders, loans, insurances, pensions,
+--   everyday_provisional, everyday_source nur an Geld-Konten), networth, savings_plans, standing_orders, loans, insurances, pensions,
 --   pension_outlook, real_estate, goals (+ goal_status), depot_risk (fn_savings_goal_derisk_status je Ziel im Fenster:
 --   Rat, Entscheidung accepted/acceptance_expired, letzter Check), depot_holdings, depot_performance, warnings (Eintraege von
 --   finance.fn_advisor_hints mit key + class, ohne Kartenfelder text_key/params/picture; ohne monthly_check und ohne die mit Merker
@@ -59,7 +59,8 @@ BEGIN
                                         'has_history', e.has_history,
                                         'everyday_per_day', e.everyday_per_day,
                                         'everyday_per_month', e.everyday_per_month,
-                                        'everyday_provisional', e.provisional) ELSE '{}'::jsonb END
+                                        'everyday_provisional', e.provisional,
+                                        'everyday_source', e.everyday_source) ELSE '{}'::jsonb END
                                 ORDER BY v.id), '[]'::jsonb)
                        FROM finance.account_overview v
                        LEFT JOIN finance.account_everyday_spending e ON e.account_id = v.id

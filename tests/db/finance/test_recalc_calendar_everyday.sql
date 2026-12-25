@@ -64,10 +64,10 @@ BEGIN
          (v_a, t - 65,  t - 36,  3600, 3290, 'EUR', 9, 0, -310,  0, 0, 250),
          (v_a, t - 35,  t - 5,   3290, 2780, 'EUR', 9, 0, -510,  0, 0, 250);
   SELECT * INTO r FROM finance.fn_account_everyday_per_day(v_a);
-  IF r.per_day IS DISTINCT FROM -10.00 OR r.provisional THEN RAISE EXCEPTION 'FAIL [4a] je Tag: %', r; END IF;
+  IF r.per_day IS DISTINCT FROM -10.00 OR NOT r.provisional THEN RAISE EXCEPTION 'FAIL [4a] je Tag: %', r; END IF;
   SELECT * INTO r FROM finance.fn_household_everyday_month();
   IF r.monthly_everyday IS DISTINCT FROM -304.38 OR r.accounts <> 1 THEN RAISE EXCEPTION 'FAIL [4b] je Monat: %', r; END IF;
-  RAISE NOTICE 'PASS [4] Alltagswert: 3 juengste Auszuege, frueheste ausgenommen, Einmal-Ausgabe ausgenommen';
+  RAISE NOTICE 'PASS [4] Alltagswert: Auszuege im Fenster, frueheste ausgenommen, Einmal-Ausgabe ausgenommen';
 END $$;
 
 ROLLBACK;

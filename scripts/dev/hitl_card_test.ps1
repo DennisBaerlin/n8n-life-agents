@@ -44,7 +44,7 @@ function New-Summary([string]$Id, [string]$Kind = 'create', [string]$Note = '') 
 function Start-Card([string]$Id, [string]$Chat = $Owner, [string]$Tier = '', $Summary = $null) {
     if ($null -eq $Summary) { $Summary = New-Summary $Id }
     Clear-MockTelegramRequests -Container $Container
-    Clear-HitlPending -Container $Container
+    Clear-HitlPending -Container $Container -KeepPrompts   # wie eine neue Nachricht; die Karten davor bleiben (hk22, hk25-hk27)
     $script:base = Get-MaxExecId -WfId $gateWfId -BridgeUrl $N8nUrl -ApiKey $ApiKey
     Send-HarnessRequest -Uri "$N8nUrl/webhook/gate-test" -Headers @{ 'X-Test-Auth' = $TEST_HARNESS_SECRET } -Body @{ chat_id = $Chat; summary = $Summary; approval_tier = $Tier } -TimeoutSec 4
 }
@@ -329,6 +329,36 @@ $suite['hk22'] = @('Erfundenes, veraendertes und fremdes Token: ein Token entsch
     & $tap $mB (Get-Token $mA); Get-ToastProblem 'core.hitl.tap_done'
     if (-not (Test-Waiting $idB)) { return 'verbrauchtes Token der Karte A hat Karte B entschieden' }
     Invoke-Tap $mB 'd'; Get-ReturnProblem $idB 'declined' $false
+})
+
+# Gleiche Karte nach Anpassen, eine Nachricht spaeter (Start-Card leert die Wiederhol-Sperre): nie still.
+$same = Get-LocaleText 'core' 'de' 'core.hitl.note_unchanged'
+function Get-HintProblem([string]$Id, $Summary, [bool]$Hint, [string]$Choice = 'e') {
+    Start-Card $Id -Summary $Summary; $m = Wait-Card; if (-not $m) { return "keine Karte ($Id)" }
+    if (([string]$m.body.caption).Contains($same) -ne $Hint) { "Hinweis am Bild ${Id}: $(-not $Hint), erwartet $Hint" }
+    $gate = Get-GateId; Invoke-Tap $m $Choice; Get-ReturnProblem $gate $(if ($Choice -eq 'e') { 'adjust' } else { 'approved' }) ($Choice -eq 'a')
+}
+$suite['hk25'] = @('Anpassen, gleiche Karte -> mit Hinweis; geaenderte Karte und Karte nach dem Bestaetigen -> ohne', {
+    Get-HintProblem 'hk25' (New-Summary 'hk25') $false
+    Get-HintProblem 'hk25' (New-Summary 'hk25') $true 'a'
+    Get-HintProblem 'hk25' (New-Summary 'hk25') $false
+    Get-HintProblem 'hk25' (New-Summary 'hk25' 'create' 'anders') $false 'a'
+})
+$suite['hk26'] = @('adjust_key: gleiche Lage geht einmal ohne Karte zurueck ans Modell, dann Karte mit Hinweis; andere Lage frei', {
+    $keyed = { param($Note, $Key) $s = New-Summary 'hk26' 'book' $Note; $s['adjust_key'] = $Key; $s }
+    Get-HintProblem 'hk26' (& $keyed 'eins' 'lage-1') $false
+    Start-Card 'hk26' -Summary (& $keyed 'anders gelesen' 'lage-1')
+    $e = Wait-Until { (Invoke-N8nGet "executions?workflowId=$gateWfId&limit=5").data | Where-Object { [long]$_.id -gt $script:base -and $_.status -in 'success', 'error', 'waiting' } | Select-Object -First 1 }
+    $r = if ($e) { Get-Return (Get-ExecDetail $e.id) }
+    if ($r.unchanged -ne $true -or $r.approved -ne $false) { "Rueckgabe unchanged='$($r.unchanged)' approved='$($r.approved)' (Status '$($e.status)')" }
+    if (@(Get-Sent 'sendPhoto').Count + @(Get-Sent 'sendMessage').Count) { 'Karte trotz gleicher Lage' }
+    Get-HintProblem 'hk26' (& $keyed 'eins' 'lage-1') $true
+    Get-HintProblem 'hk26' (& $keyed 'zwei' 'lage-2') $false 'a'
+})
+$suite['hk27'] = @('Vergleich scheitert -> die Karte kommt wie immer, ohne Hinweis', {
+    Get-HintProblem 'hk27' (New-Summary 'hk27') $false
+    Invoke-Sql 'ALTER FUNCTION agent.fn_claim_hitl_unchanged(jsonb) RENAME TO fn_claim_hitl_unchanged_off;' | Out-Null
+    try { Get-HintProblem 'hk27' (New-Summary 'hk27') $false 'a' } finally { Invoke-Sql 'ALTER FUNCTION agent.fn_claim_hitl_unchanged_off(jsonb) RENAME TO fn_claim_hitl_unchanged;' | Out-Null }
 })
 
 Write-Host ''

@@ -50,16 +50,16 @@ Der Berater rechnet deinen Monat in klar getrennten Teilen:
 
 Ein ETF-Sparplan ist damit keine Ausgabe mehr.
 
-Die Monatsübersicht selbst kennt nur deine regelmäßigen Zahlungen. Für „was frei bleibt“ rechnet der Berater deshalb die Alltagsausgaben (Einkauf, Karte, Bargeld) dazu, die aus deinen Kontoauszügen geschätzt werden, und sagt bei jeder Warnung, womit er gerechnet hat. Ohne Kontoauszug sagt er, dass diese Zahl noch fehlt und in Wirklichkeit weniger frei bleibt.
+Die Monatsübersicht selbst kennt nur deine regelmäßigen Zahlungen. Für „was frei bleibt“ rechnet der Berater deshalb die Alltagsausgaben (Einkauf, Karte, Bargeld) dazu und sagt bei jeder Warnung, womit er gerechnet hat: mit dem Betrag, den du für ein Konto festgelegt hast, sonst mit der [Schätzung aus deinen Kontoauszügen](monats-check.html). Gibt es noch keinen oder zu wenige Kontoauszüge, sagt er, dass diese Zahl noch fehlt und in Wirklichkeit weniger frei bleibt.
 
 Er meldet sich auf zwei Arten:
-- **Warnung vor einem Defizit:** wenn feste Zahlungen, Kreditraten und geschätzter Alltag deine Einnahmen übersteigen.
+- **Warnung vor einem Defizit:** wenn feste Zahlungen, Kreditraten und Alltag deine Einnahmen übersteigen.
 - **Eigener Hinweis:** wenn deine Sparraten höher sind als das, was danach frei bleibt. Dann leert sich dein Girokonto wirklich.
 
 ## Notreserve
 
 Deine Notreserve ist eine eigene Rücklage, keine Zahl im Finanzplan:
-- **Ziel:** ein fester Betrag oder eine Zahl von Monatsausgaben, etwa „3 Monatsausgaben“. Die Monatsausgaben sind feste Zahlungen und Kreditraten (ohne Sparraten) plus der geschätzte Alltag; das Ziel passt sich an, wenn sich deine Ausgaben ändern.
+- **Ziel:** ein fester Betrag oder eine Zahl von Monatsausgaben, etwa „3 Monatsausgaben“. Die Monatsausgaben sind feste Zahlungen und Kreditraten (ohne Sparraten) plus der Alltag (festgelegt oder geschätzt); das Ziel passt sich an, wenn sich deine Ausgaben ändern.
 - **Wo das Geld liegt:** Du ordnest Beträge auf einem oder mehreren Giro- oder Tagesgeldkonten zu, ohne Geld zu bewegen. P2P, Festgeld und Depots zählen nicht, weil das Geld dort nicht sofort und nicht einlagengesichert verfügbar ist.
 - **Anlegen:** beim Onboarding im Schritt „Notreserve“ oder jederzeit im Chat („Leg meine Notreserve an: drei Monatsausgaben, 6.000 € liegen auf dem Tagesgeld“). Hast du schon ein Sparziel für den Notgroschen, wird es umgewidmet statt doppelt angelegt.
 - **Prüfung:** Der Berater meldet sich, wenn weniger zugeordnet ist als das Ziel. Notreserve-Geld schlägt er nie für Umbuchungen vor.
@@ -68,7 +68,7 @@ Drei Begriffe, die oft verwechselt werden: Der **Puffer** ist, was auf einem Zah
 
 ## Reicht das Geld für deine Sparpläne?
 
-Fragst du, ob du einen Sparplan erhöhen kannst oder ob das Geld auf einem Konto reicht, liest der Berater dieselbe Vorausschau, die auch die [Übersicht](uebersicht-app.html) im Tab Konten zeigt. Für jedes Konto, von dem ein Sparplan oder ein Dauerauftrag abgeht, rechnet die Datenbank voraus; Geld, das dort für Sparziele zurückliegt, zählt nicht als frei (standardmäßig zwei Jahre): gedeckt, reicht bis zu einem bestimmten Tag, oder wird in den nächsten Monaten knapp. Der Berater rechnet das nie selbst nach. Wo die Datenbank es nicht weiß (etwa ohne Kontoauszug), sagt er, was fehlt. Ob ein Sparziel hinter Plan liegt, entscheidet ebenfalls dieselbe Regel wie in der Übersicht, damit Bot und App nie Verschiedenes sagen.
+Fragst du, ob du einen Sparplan erhöhen kannst oder ob das Geld auf einem Konto reicht, liest der Berater dieselbe Vorausschau, die auch die [Übersicht](uebersicht-app.html) im Tab Konten zeigt. Für jedes Konto, von dem ein Sparplan oder ein Dauerauftrag abgeht, rechnet die Datenbank voraus; Geld, das dort für Sparziele zurückliegt, zählt nicht als frei (standardmäßig zwei Jahre): gedeckt, reicht bis zu einem bestimmten Tag, oder wird in den nächsten Monaten knapp. Der Berater rechnet das nie selbst nach. Wo die Datenbank es nicht weiß (etwa ohne oder mit zu wenigen Kontoauszügen), sagt er, was fehlt. Ob ein Sparziel hinter Plan liegt, entscheidet ebenfalls dieselbe Regel wie in der Übersicht, damit Bot und App nie Verschiedenes sagen.
 
 ## Abweichung vom Zielmix
 

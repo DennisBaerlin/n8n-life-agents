@@ -9,7 +9,7 @@
 --   Termine nach dem letzten erledigten als Pause.
 --   Eingabe: p_rp_id (beliebiges Glied), p_from. Rueckgabe: {resumed (Zahl der fortgesetzten Glieder), skipped [ISO-Daten]};
 --   resumed 0 = es war nichts pausiert, nichts geschrieben.
---   Gerufen von fn_set_recurring_payment und fn_resume_plan_chain.
+--   Gerufen von fn_set_recurring_payment, fn_resume_plan_chain und fn_resume_owned_chain.
 --   Tests: tests/db/finance/test_fn_resume_recurring_chain.sql
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_resume_recurring_chain(p_rp_id int, p_from date)

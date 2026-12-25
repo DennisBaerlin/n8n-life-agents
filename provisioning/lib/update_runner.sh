@@ -21,6 +21,10 @@
 
 # shellcheck source=update_progress.sh
 . "$(dirname "${BASH_SOURCE[0]}")/update_progress.sh"
+# Stand eines offenen frueheren Updates. Laedt der Runner selbst, nicht die CLI: Stirbt ein Lauf zwischen Baum- und CLI-Tausch, ruft
+# die alte CLI diesen Runner, und ohne die Datei braeche er bei jedem Tick ab (set -u).
+# shellcheck source=upgrade_guard.sh
+declare -F upgrade_open_to >/dev/null || . "$(dirname "${BASH_SOURCE[0]}")/upgrade_guard.sh"
 
 # Auf dem Volume var_la (das Protokoll eines Updates muss den master-Wechsel ueberleben).
 UPDATE_LOG_DIR="${UPDATE_LOG_DIR:-/var/lib/lifeagents/log}"
@@ -155,23 +159,28 @@ _ur_bot_up() {
 }
 
 # _ur_report <request_id> <phase> [key=value ...] — Meldung zum Auftrag bauen (core.fn_update_report) und senden; erst nach
-#   2xx gilt sie als zugestellt. Zusatz-Felder (bot_up, backup, log, missing, failed, latest) als key=value; Texte/Knoepfe
-#   kommen aus der DB, die Befehle darin (cli, cli_tty) aus rt_master_cli_hint. Immer rc 0: unter set -e darf eine Meldung nie den
-#   Runner beenden.
+#   2xx gilt sie als zugestellt. Zusatz-Felder (bot_up, backup, log, missing, failed, latest, to) als key=value, leere zaehlen nicht;
+#   ohne backup/to gelten Sicherung und Ziel eines offenen Updates (ein unterbrochener Lauf traegt keine in seinem Auftrag),
+#   can_rb=false: `lifeagents rollback` kann nicht laufen. Texte/Knoepfe kommen aus der DB, die Befehle darin (cli, cli_tty) aus
+#   rt_master_cli_hint. Immer rc 0: unter set -e darf eine Meldung nie den Runner beenden.
 _ur_report() {
   local id="$1" phase="$2"; shift 2
   local p kv out
   p="$(jq -nc --argjson id "$id" --arg ph "$phase" --arg h "$(lifeagents_help_url)" --arg s "$PROVISION_REPO_SLUG" \
          --arg c "$(rt_master_cli_hint)" --arg ct "$(rt_master_cli_hint tty)" \
-         '{request_id:$id, phase:$ph, help_url:$h, repo_slug:$s, cli:$c, cli_tty:$ct}')"
+         --arg b "$(upgrade_open_backup || true)" --arg to "$(upgrade_open_to "$(_ur_installed)" || true)" \
+         --argjson rb "$(if upgrade_can_rollback; then echo true; else echo false; fi)" \
+         '{request_id:$id, phase:$ph, help_url:$h, repo_slug:$s, cli:$c, cli_tty:$ct} + (if $b == "" then {} else {backup:$b} end)
+          + (if $to == "" then {} else {to:$to} end) + (if $rb then {} else {can_rb:false} end)')"
   for kv in "$@"; do
+    [ -n "${kv#*=}" ] || continue
     case "${kv%%=*}" in
       bot_up) p="$(jq -c --argjson v "${kv#*=}" '. + {bot_up:$v}' <<<"$p")" ;;
       *)      p="$(jq -c --arg k "${kv%%=*}" --arg v "${kv#*=}" '. + {($k):$v}' <<<"$p")" ;;
     esac
   done
   out="$(_ur_sql "$p" "SELECT core.fn_update_report(:'p'::jsonb);" 2>/dev/null)" || { log "Update-Meldung nicht baubar (DB)."; return 0; }
-  if [ "$phase" = result ]; then _up_close "$id" "$(jq -r '.class // empty' <<<"$out")"; fi
+  if [ "$phase" = result ]; then _up_close "$id" "$(jq -r '.class // empty' <<<"$out")" "$(jq -r '.bot_up' <<<"$p")"; fi
   if _ur_send "$(jq -r '.text // empty' <<<"$out")" "$(jq -c '.keyboard // []' <<<"$out")"; then
     _ur_sql "$(jq -nc --argjson i "$id" '{id:$i}')" "SELECT core.fn_update_report_sent(:'p'::jsonb);" >/dev/null 2>&1 || true
     _up_forget "$id"
@@ -213,12 +222,17 @@ _ur_reports_flush() {
 }
 
 # _ur_finish <id> <outcome> [stage] [reason_code] [changed:true|false|null] [detail] [key=value ...] — Ergebnis festhalten und
-#   die Meldung als faellig vormerken; key=value sind ihre Zusatz-Felder (backup, log, missing, failed, latest).
+#   die Meldung als faellig vormerken; key=value sind ihre Zusatz-Felder (backup, log, missing, failed, latest, to).
+#   Ist ein frueheres Update noch offen, sind die Daten schon halb umgebaut: aus false wird true, und seine Sicherung gehoert dazu.
 _ur_finish() {
-  local p kv report='{}' id="$1" o="$2" st="${3:-}" rc="${4:-}" ch="${5:-null}" d="${6:-}"
+  local p kv open report='{}' id="$1" o="$2" st="${3:-}" rc="${4:-}" ch="${5:-null}" d="${6:-}"
   if [ "$#" -gt 6 ]; then
     shift 6
     for kv in "$@"; do report="$(jq -c --arg k "${kv%%=*}" --arg v "${kv#*=}" '. + {($k):$v}' <<<"$report")"; done
+  fi
+  if [[ "$o" = failed || "$o" = held ]] && open="$(upgrade_open_backup)"; then
+    [ "$ch" != false ] || ch=true
+    report="$(jq -c --arg b "$open" 'if (.backup // "") == "" and $b != "" then . + {backup:$b} else . end' <<<"$report")"
   fi
   p="$(jq -nc --argjson id "$id" --arg o "$o" --arg st "$st" --arg rc "$rc" --arg ch "$ch" --arg d "$d" --argjson rep "$report" \
          '{id:$id, outcome:$o, stage:$st, reason_code:$rc, detail:$d, report:$rep,
@@ -360,8 +374,12 @@ _ur_run_one() {
   esac
   rm -rf -- "$work"
   if [ "$latest" != "$tag" ]; then
-    _ur_finish "$id" superseded '' '' null '' "latest=${latest}"; _ur_reports_flush
-    update_check   # die Karte fuer die neuere Version gleich hinterher
+    case "$(_ur_semver_cmp "$latest" "$tag")" in
+      1) _ur_finish "$id" superseded '' '' null '' "latest=${latest}"; _ur_reports_flush
+         update_check ;;   # die Karte fuer die neuere Version gleich hinterher
+      -1) _ur_finish "$id" failed download not_found false "${tag} ist nicht mehr verfügbar, die neueste Version ist jetzt ${latest}."; _ur_reports_flush ;;
+      *) _ur_finish "$id" failed download unknown false "Die neueste Version bei GitHub (${latest:-keine Angabe}) lässt sich nicht mit ${tag} vergleichen."; _ur_reports_flush ;;
+    esac
     return 0
   fi
 
@@ -401,19 +419,19 @@ _ur_run_one() {
 # _ur_conclude <id> <exit-code> <ergebnis-datei> <log> — Ergebnis eines Update-Laufs lesen, Auftrag abschliessen, melden
 #   (Chat-Runner und Fortsetzung nach einem master-Wechsel). Loescht die Ergebnis-Datei.
 _ur_conclude() {
-  local id="$1" rc="$2" rf="$3" log="$4" status stage changed reason missing failed backup detail
+  local id="$1" rc="$2" rf="$3" log="$4" status stage changed reason missing failed backup detail open_to
   status="$(_ur_result "$rf" status)"; stage="$(_ur_result "$rf" stage)"; changed="$(_ur_result "$rf" changed)"
   reason="$(_ur_result "$rf" reason_code)"; missing="$(_ur_result "$rf" missing_keys)"
   failed="$(_ur_result "$rf" failed_packages)"; backup="$(_ur_result "$rf" backup)"
-  detail="$(_ur_last_error "$log")"
+  detail="$(_ur_last_error "$log")"; open_to="$(_ur_result "$rf" open_to)"
 
   # Das Ergebnis steht zuerst in der DB, bevor auf Helfer, n8n oder Telegram gewartet wird.
   if [ "$status" = held ]; then
     _ur_finish "$id" held "${stage:-preflight}" '' false '' "missing=${missing}" "log=${log}"
   elif [ "$rc" -eq 0 ] && [ "$status" = ok ]; then
-    _ur_finish "$id" succeeded "${stage:-final}"
+    _ur_finish "$id" succeeded "${stage:-final}" '' null '' "to=${open_to}"
   elif [ "$rc" -eq 0 ] && [ "$status" = partial ]; then
-    _ur_finish "$id" partial "${stage:-final}" "${reason:-package}" true "$detail" "failed=${failed}" "log=${log}" "backup=${backup}"
+    _ur_finish "$id" partial "${stage:-final}" "${reason:-package}" true "$detail" "failed=${failed}" "log=${log}" "backup=${backup}" "to=${open_to}"
   else
     # Kein/unvollstaendiges Ergebnis = abgebrochen. changed unbekannt -> null (die Hilfe behandelt das vorsichtig).
     _ur_finish "$id" failed "${stage:-unknown}" "${reason:-unknown}" "${changed:-null}" "$detail" "log=${log}" "backup=${backup}"
@@ -448,9 +466,8 @@ update_run_requested() {
   claim="$(_ur_sql "$(jq -nc --arg i "$installed" '{installed:$i, report:true}')" "SELECT core.fn_update_request_claim(:'p'::jsonb);")" \
     || { _ur_alert "Update-Runner: DB nicht erreichbar."; return 0; }
   # Ein erholter, unterbrochener Lauf (Zeitgrenze, Neustart) kann nach upgrade_prepare gestorben sein: n8n steht dann, bis das
-  # naechste Update den Merkzettel fortsetzt -> wieder an (der Merkzettel bleibt). Pfad wie upgrade_guard.sh UPGRADE_MARKER,
-  # das die CLI im update-Arm nicht laedt.
-  if [ -f "${UPGRADE_MARKER:-/var/lib/lifeagents/upgrade.pending}" ] \
+  # naechste Update den Merkzettel fortsetzt -> wieder an (der Merkzettel bleibt).
+  if [ -f "$UPGRADE_MARKER" ] \
      && [ "$(jq -r '[.recovered[]? | select(.outcome == "interrupted")] | length' <<<"$claim" 2>/dev/null || echo 0)" -gt 0 ]; then
     _ur_alert "Update-Runner: ein Update wurde unterbrochen — n8n wird wieder gestartet; 'lifeagents update' setzt es fort."
     svc_start n8n 2>/dev/null || true
@@ -554,7 +571,7 @@ _ur_swap_continue() {
       if [ -n "$id" ]; then
         # Schritt "base": die Basis-Programme stecken im master-Image (core.fn_update_report kennt den Code).
         if [ "$what" = rolled_back ]; then
-          _ur_finish "$id" failed base unknown false "Das neue Programm-Paket startete nicht — der vorherige Stand läuft unverändert weiter."
+          _ur_finish "$id" failed base unknown false "Das neue Programm-Paket startete nicht — es läuft wieder das vorherige."
         else
           _ur_finish "$id" failed base unknown null "Der Wechsel wurde unterbrochen."
         fi

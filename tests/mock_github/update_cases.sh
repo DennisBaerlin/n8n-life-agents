@@ -60,7 +60,9 @@ case "$sc" in
   partial) printf '%s\n' "$RELEASE_TAG" > /usr/local/lib/lifeagents/VERSION; result_set changed true
            result_set failed_packages Finanzen; result_set reason_code package; result_set status partial ;;
   held)    result_set missing_keys 'Anthropic (ANTHROPIC_API_KEY)'; result_set changed false; result_set status held ;;
-  fail)    result_set changed true; result_set stage workflows; die "Workflow-Import fehlgeschlagen (Test)" ;;
+  fail|fail_ohne) if [ "$sc" = fail ]; then result_set backup /tmp/upd_test/vorher.gpg   # wie echt: der Merkzettel bleibt offen (Fall 9 raeumt ihn)
+             printf 'FROM_RELEASE=v9.9.8\nFROM_MASTER_IMAGE=%s\n' "$LA_MASTER_IMAGE" > /var/lib/lifeagents/upgrade.pending; fi
+           result_set changed true; result_set stage workflows; die "Workflow-Import fehlgeschlagen (Test)" ;;
 esac
 STUB
   # Das Release nennt sein master-Abbild in compose/compose.yml (fetch_release.sh). Dasselbe wie das laufende: der Applier (Stub)
@@ -188,6 +190,11 @@ installed v9.9.8; reset_db; tg_clear; id="$(request v9.9.9)"; cli --run-requeste
 o="$(outcome "$id")"
 if [ "${o%%|*}" = superseded ] && [ "$(cat "$VER")" = v9.9.8 ]; then pass run_superseded; else fail run_superseded "outcome=$o ver=$(cat "$VER")"; fi
 
+# 6b zurueckgezogen (Auftrag fuer v9.9.11, latest = v9.9.10 ist aelter) -> nie "neuere Version", kein Install
+installed v9.9.8; reset_db; tg_clear; id="$(request v9.9.11)"; cli --run-requested
+o="$(outcome "$id")"
+if [ "$o" = 'failed|download|not_found|false' ] && [ "$(cat "$VER")" = v9.9.8 ] && ! tg_has 'upd:retry:'; then pass run_withdrawn; else fail run_withdrawn "outcome=$o ver=$(cat "$VER")"; fi
+
 # 7 teilweise -> partial + [Erneut versuchen]
 installed v9.9.8; reset_db; scenario partial; tg_clear; id="$(request v9.9.10)"; cli --run-requested
 o="$(outcome "$id")"
@@ -197,16 +204,16 @@ else fail run_partial "outcome=$o $(show "$(tg_all)")"; fi
 # 8 wartet auf eine Angabe -> held, genau Start + Halt-Meldung mit der fehlenden Angabe
 installed v9.9.8; reset_db; scenario held; tg_clear; id="$(request v9.9.10)"; cli --run-requested
 o="$(outcome "$id")"
-if [ "${o%%|*}" = held ] && [ "$(tg_n)" = 2 ] && tg_has 'ANTHROPIC_API_KEY' && tg_has 'update-hilfe.html#held' && ! tg_has 'lifeagents reconfigure'; then pass run_held
+if [ "${o%%|*}" = held ] && [ "$(tg_n)" = 2 ] && tg_has 'ANTHROPIC_API_KEY' && tg_has 'update-hilfe.html#held' && ! tg_has 'lifeagents update'; then pass run_held
 else fail run_held "outcome=$o sends=$(tg_n) $(show "$(tg_all)")"; fi
 
 # 9 mittendrin abgebrochen -> failed/workflows/changed + Wiederholen, Rueckweg, kein Problem melden, Detail nicht im Knopf
-installed v9.9.8; reset_db; scenario fail; tg_clear; id="$(request v9.9.10)"; cli --run-requested
+installed v9.9.8; reset_db; scenario fail; tg_clear; id="$(request v9.9.10)"; cli --run-requested; rm -f /var/lib/lifeagents/upgrade.pending
 o="$(outcome "$id")"
 if [ "$o" = 'failed|workflows||true' ] || [ "$o" = 'failed|workflows|unknown|true' ]; then
   # Jede verletzte Bedingung einzeln nennen: show kuerzt die Meldung vor den Schritten ab.
   bad=''
-  for t in 'upd:retry:v9.9.10' 'Version vor dem Update zurückkehren' 'update-hilfe.html#midway' 'Workflow-Import fehlgeschlagen'; do
+  for t in 'upd:retry:v9.9.10' 'Version vor dem Update zurückzukehren' 'update-hilfe.html#midway' 'Workflow-Import fehlgeschlagen'; do
     tg_has "$t" || bad="$bad fehlt[$t]"
   done
   for t in 'lifeagents rollback' 'security/advisories'; do
@@ -220,6 +227,10 @@ else fail run_failed_midway "outcome=$o $(show "$OUT")"; fi
 scenario ok; tg_clear; id2="$(request v9.9.10 retry)"; cli --run-requested
 o="$(outcome "$id2")"
 if [ "${o%%|*}" = succeeded ] && [ "$(cat "$VER")" = v9.9.10 ]; then pass run_retry_ok; else fail run_retry_ok "outcome=$o"; fi
+# 9c dasselbe ohne Sicherung -> kein Rueckweg-Schritt, die Meldung sagt es
+installed v9.9.8; reset_db; scenario fail_ohne; tg_clear; id="$(request v9.9.10)"; cli --run-requested
+if [ "$(outcome "$id" | cut -d'|' -f1,2)" = 'failed|workflows' ] && tg_has 'Zu diesem Update gibt es keine Sicherung.' && ! tg_has 'Version vor dem Update zurückzukehren'; then pass run_failed_no_backup
+else fail run_failed_no_backup "outcome=$(outcome "$id") $(show "$(tg_all)")"; fi
 
 # 10 Sperre belegt (anderes Update laeuft) -> Auftrag bleibt unangetastet
 installed v9.9.8; reset_db; tg_clear; hb_reset; id="$(request v9.9.10)"

@@ -27,7 +27,7 @@
 --     Konsum + Kreditrate uebersteigen die Einnahmen) + sanfter Puffer advisor.cashflow_buffer_pct/_nudge;
 --     savings_squeeze = monthly_free>=0 aber Sparen>0 und monthly_account_change<0 (Sparraten leeren das Girokonto;
 --     advisor.savings_squeeze_nudge). Guard monthly_income>0. has_fx_gap -> Zusatzsatz "unvollstaendig".
---     „frei“ und Kontoveraenderung rechnen den geschaetzten Alltag ein (fn_household_everyday_month), Basis-Satz je Meldung.
+--     „frei“ und Kontoveraenderung rechnen den Alltag ein (fn_household_everyday_month), Basis-Satz je Meldung.
 --   Notreserve-Alert emergency_reserve aus finance.fn_emergency_reserve_status; finance.fn_liquidity_snapshot liefert nur
 --     earmarked_eur (Sparziel-Ruecklagen, von der Cash-Klasse abgezogen). Zielmix-Drift normiert die Soll-Anteile der
 --     handelbaren Bloecke auf deren Summe; der Ist-Nenner sind nur handelbare Klassen mit Plan-Block (Cash als
@@ -139,10 +139,12 @@ DECLARE
     v_reserve_bd   jsonb;
     v_snap         jsonb;     -- finance.fn_liquidity_snapshot(): freies Cash + Pflicht-Basis (eine Adresse)
     v_cf           record;    -- finance.monthly_cashflow_summary (Konsum/Tilgung/Sparen getrennt)
-    v_ev           record;    -- finance.fn_household_everyday_month(): geschaetzter Alltag je Monat
+    v_ev           record;    -- finance.fn_household_everyday_month(): Alltag je Monat
     v_free         numeric;   -- frei nach Alltag = monthly_free + Alltag
     v_chg          numeric;   -- Kontoveraenderung nach Alltag = monthly_account_change + Alltag
-    v_basis_tpl    jsonb;     -- Satz, womit gerechnet wurde (fest + Alltag aus n Konten / ohne Alltag)
+    v_basis_tpl    jsonb;     -- Satz, womit gerechnet wurde (fest + Alltag), NULL ohne Alltag
+    v_basis_more   jsonb;     -- Satz, dass der Alltag ganz oder fuer einen Teil der Konten fehlt
+    v_months       int := core.fn_config_require('finance', 'finance', 'everyday_window_months')::int;  -- volles Fenster der Schaetzung in Monaten
     v_cls          jsonb := '{}'::jsonb;   -- handelbare Klasse -> Wert (ohne Kind; cash = freies Cash)
     v_tgt_trade_sum numeric;  -- Summe der Soll-Anteile handelbarer Bloecke (Normierungs-Basis)
     v_btgt_raw     numeric;
@@ -167,17 +169,20 @@ BEGIN
     -- eine Lese-Adresse fuer freies Cash/Pflicht-Basis und fuer den Monats-Cashflow
     v_snap := finance.fn_liquidity_snapshot();
     SELECT * INTO v_cf FROM finance.monthly_cashflow_summary;
-    -- „frei“ und Kontoveraenderung rechnen den geschaetzten Alltag ein (die
+    -- „frei“ und Kontoveraenderung rechnen den Alltag ein (die
     -- regelmaessigen Zahlungen kennen Einkauf/Karte nicht); der Basis-Satz nennt, womit gerechnet wurde.
     SELECT * INTO v_ev FROM finance.fn_household_everyday_month();
     v_free := v_cf.monthly_free + v_ev.monthly_everyday;
     v_chg  := v_cf.monthly_account_change + v_ev.monthly_everyday;
     v_basis_tpl := CASE WHEN v_ev.accounts > 0
-        THEN core.fn_ui_tpl(CASE WHEN v_ev.provisional THEN 'finance.advisor.cashflow_basis_everyday_provisional'
+        THEN core.fn_ui_tpl(CASE WHEN v_ev.fixed_accounts = v_ev.accounts THEN 'finance.advisor.cashflow_basis_everyday_fixed'
+                                 WHEN v_ev.fixed_accounts > 0 THEN 'finance.advisor.cashflow_basis_everyday_mixed'
+                                 WHEN v_ev.provisional THEN 'finance.advisor.cashflow_basis_everyday_provisional'
                                  ELSE 'finance.advisor.cashflow_basis_everyday' END, jsonb_build_object(
                  'fixed', core.fn_ui_money(abs(v_cf.monthly_obligations)), 'everyday', core.fn_ui_money(abs(v_ev.monthly_everyday)),
-                 'accounts', core.fn_ui_num(v_ev.accounts)))
-        ELSE core.fn_ui_tpl('finance.advisor.cashflow_basis_no_everyday') END;
+                 'months', core.fn_ui_num(v_months))) END;
+    v_basis_more := CASE WHEN v_ev.collecting_accounts > 0 THEN core.fn_ui_tpl(CASE WHEN v_ev.accounts > 0 THEN 'finance.advisor.cashflow_basis_collecting_part' ELSE 'finance.advisor.cashflow_basis_collecting' END)
+                         WHEN v_ev.accounts = 0 THEN core.fn_ui_tpl('finance.advisor.cashflow_basis_no_everyday') END;
 
     -- ---------- (1) Sparziel-Pace-Drift (buchwert-immun; Fakten aus der View) ----------
     -- expected/pace/projected/catchup rechnet finance.savings_goal_progress (ein Fakt, eine Adresse);
@@ -280,7 +285,7 @@ BEGIN
 
     -- ---------- (2) Notreserve (Ruecklage kind emergency_reserve) ----------
     -- Ziel, Basis und Deckung rechnet allein finance.fn_emergency_reserve_status (Ziel = fester Betrag oder Monate x
-    -- Monatsausgaben inkl. geschaetztem Alltag; Deckung = zugeordnetes Geld auf Geld-Konten, nach den anderen Zielen).
+    -- Monatsausgaben inkl. Alltag; Deckung = zugeordnetes Geld auf Geld-Konten, nach den anderen Zielen).
     -- Keine Notreserve angelegt -> kein Alert (die Plan-Luecke meldet fn_plan_gaps).
     v_es := finance.fn_emergency_reserve_status();
     IF (v_es->>'exists')::boolean AND v_es->>'state' = 'warn' THEN
@@ -297,7 +302,8 @@ BEGIN
                               'gap', core.fn_ui_money((v_es->>'gap_eur')::numeric))),
                           CASE WHEN v_es->>'target_kind' = 'months' THEN core.fn_ui_tpl('finance.advisor.emergency_reserve_basis',
                               jsonb_build_object('months', core.fn_ui_num((v_es->>'months')::numeric, 1),
-                                                 'monthly', core.fn_ui_money((v_es->'basis'->>'monthly_eur')::numeric))) END));
+                                                 'monthly', core.fn_ui_money((v_es->'basis'->>'monthly_eur')::numeric))) END,
+                          CASE WHEN v_es->>'target_kind' = 'months' AND (v_es->'basis'->>'everyday_missing')::boolean THEN core.fn_ui_tpl('finance.note.emergency_everyday_missing') END));
     END IF;
 
     -- ---------- Reserve-Coverage (Engpass-Beratung) ----------
@@ -479,9 +485,12 @@ BEGIN
                                   'date',    core.fn_ui_date((r.o->>'min_date')::date),
                                   'short_date', core.fn_ui_date(COALESCE((r.o->>'short_date')::date, (r.o->>'min_date')::date)),
                                   'buffer',  core.fn_ui_money((r.o->>'buffer')::numeric, r.o->>'currency'),
-                                  'per_day', core.fn_ui_money(abs((r.o->>'everyday_per_day')::numeric), r.o->>'currency'))),
+                                  'everyday', CASE WHEN NOT (r.o->>'everyday_known')::boolean THEN core.fn_ui_tpl('finance.advisor.coverage_everyday_collecting')
+                                                   ELSE core.fn_ui_tpl(CASE WHEN r.o->>'everyday_source' = 'account' THEN 'finance.advisor.coverage_everyday_account'
+                                                                            ELSE 'finance.advisor.coverage_everyday_estimate' END,
+                                                        jsonb_build_object('per_day', core.fn_ui_money(abs((r.o->>'everyday_per_day')::numeric), r.o->>'currency'))) END)),
                               CASE WHEN (r.o->>'provisional')::boolean
-                                   THEN core.fn_ui_tpl('finance.advisor.account_coverage_provisional') END,
+                                   THEN core.fn_ui_tpl('finance.advisor.account_coverage_provisional', jsonb_build_object('months', core.fn_ui_num(v_months))) END,
                               CASE WHEN r.o->>'buffer_source' = 'default'
                                    THEN core.fn_ui_tpl('finance.advisor.account_coverage_default_buffer') END,
                               CASE WHEN jsonb_typeof(r.o->'suggestion') = 'object' THEN
@@ -622,7 +631,8 @@ BEGIN
                OR EXISTS (SELECT 1 FROM finance.savings_goal_account_share s
                            WHERE s.account_id = h.target_account_id AND s.goal_status = 'active' AND s.share_eur > 0))
     LOOP
-        v_free_after := (finance.fn_account_funding(r.src)->>'min_free')::numeric;
+        -- neutral = Alltag oder Kurs unbekannt: dann waere das freie Geld zu hoch
+        SELECT CASE WHEN f->>'state' <> 'neutral' AND f->>'everyday' <> 'unknown' THEN (f->>'min_free')::numeric END INTO v_free_after FROM finance.fn_account_funding(r.src) f;
         v_alerts := v_alerts || jsonb_build_object(
             'metric_key', 'standing_order_ending:' || r.head,
             'kind',       'standing_order_ending',
@@ -723,7 +733,7 @@ BEGIN
                                'deficit', core.fn_ui_money(abs(v_free)),
                                'income', core.fn_ui_money(v_cf.monthly_income),
                                'obligations', core.fn_ui_money(abs(v_cf.monthly_obligations) + abs(v_ev.monthly_everyday)))),
-                           v_basis_tpl, v_fx_tpl));
+                           v_basis_tpl, v_basis_more, v_fx_tpl));
             ELSIF v_cf_nudge = 'true' AND v_free < v_cf_buf * v_cf.monthly_income THEN
                 v_alerts := v_alerts || jsonb_build_object(
                     'metric_key', 'cashflow_coverage', 'kind', 'cashflow_coverage', 'label', 'cashflow_coverage',
@@ -733,7 +743,7 @@ BEGIN
                     'msg', jsonb_build_array(core.fn_ui_tpl('finance.advisor.cashflow_buffer', jsonb_build_object(
                                'free', core.fn_ui_money(v_free),
                                'pct', core.fn_ui_num(trunc(v_free / v_cf.monthly_income * 100, 1), 1),   -- abgerundet: unter dem Ziel nie >= Ziel anzeigen
-                               'target', core.fn_ui_num(v_cf_buf * 100, CASE WHEN v_cf_buf * 100 = trunc(v_cf_buf * 100) THEN 0 ELSE 1 END))), v_basis_tpl, v_fx_tpl));
+                               'target', core.fn_ui_num(v_cf_buf * 100, CASE WHEN v_cf_buf * 100 = trunc(v_cf_buf * 100) THEN 0 ELSE 1 END))), v_basis_tpl, v_basis_more, v_fx_tpl));
             END IF;
         END IF;
     END;
@@ -757,7 +767,7 @@ BEGIN
                            'gap', core.fn_ui_money(abs(v_chg)),
                            'saving', core.fn_ui_money(abs(v_cf.monthly_saving)),
                            'free', core.fn_ui_money(v_free))),
-                       v_basis_tpl,
+                       v_basis_tpl, v_basis_more,
                        CASE WHEN v_cf.has_fx_gap THEN core.fn_ui_tpl('finance.advisor.cashflow_fx_gap') END));
         END IF;
     END;
@@ -1060,11 +1070,10 @@ BEGIN
                core.fn_ui_tpl('finance.advisor.digest_cashflow', jsonb_build_object(
                    'income', core.fn_ui_money((v_digest->>'income')::numeric),
                    'consumption', core.fn_ui_money((v_digest->>'consumption')::numeric),
-                   'principal', core.fn_ui_money((v_digest->>'principal')::numeric),
-                   'everyday', core.fn_ui_money((v_digest->>'everyday')::numeric),
-                   'free', core.fn_ui_money((v_digest->>'free')::numeric),
-                   'saving', core.fn_ui_money((v_digest->>'saving')::numeric),
-                   'account_change', core.fn_ui_money((v_digest->>'account_change')::numeric))),
+                   'principal', core.fn_ui_money((v_digest->>'principal')::numeric), 'everyday', core.fn_ui_money((v_digest->>'everyday')::numeric),
+                   'free', core.fn_ui_money((v_digest->>'free')::numeric), 'saving', core.fn_ui_money((v_digest->>'saving')::numeric),
+                   'account_change', core.fn_ui_money((v_digest->>'account_change')::numeric))))
+        || CASE WHEN v_basis_more IS NULL THEN '[]'::jsonb ELSE jsonb_build_array(v_basis_more) END || jsonb_build_array(
                core.fn_ui_tpl('finance.advisor.digest_cash', jsonb_build_object('value', core.fn_ui_money((v_digest->>'cash_total')::numeric))),
                core.fn_ui_tpl('finance.advisor.digest_depot', jsonb_build_object('value', core.fn_ui_money((v_digest->>'depot_book_value')::numeric))),
                core.fn_ui_tpl('finance.advisor.digest_debt', jsonb_build_object('value', core.fn_ui_money((v_digest->>'debt_total')::numeric))),

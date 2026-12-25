@@ -1,8 +1,8 @@
 -- ============================================================
 -- fn_emergency_reserve_card_lines (READ, STABLE) -- Karten-Hinweise zur Notreserve aus fn_emergency_reserve_status
 --   Fuer die HITL-Karten von tool_create_savings_goal / tool_set_savings_goal (card_lines, typisierte Notes; die Karte
---   rendert sie in der Sprache des Empfaengers): Ziel (bei Monaten mit Monatsbasis: feste Zahlungen + geschaetzter
---   Alltag, als Schaetzwert in ganzen Einheiten angezeigt, Wert cent-genau) und bisher gedeckt.
+--   rendert sie in der Sprache des Empfaengers): Ziel (bei Monaten mit Monatsbasis: feste Zahlungen + Alltag,
+--   als Richtwert in ganzen Einheiten angezeigt, Wert cent-genau), Hinweis bei fehlendem Alltag und bisher gedeckt.
 --   Eingabe: p_status (jsonb von fn_emergency_reserve_status). Nur Darstellung, keine eigene Rechnung.
 --   Rueckgabe: jsonb-Array von {kind:'note', value:<key>, params}; ohne Notreserve (exists nicht true) leer.
 --   Tests: tests/db/finance/test_fn_emergency_reserve_status.sql
@@ -25,5 +25,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
                  ELSE jsonb_build_object('kind', 'note', 'value', 'finance.note.emergency_target_amount',
                           'params', jsonb_build_object('target', core.fn_ui_money((p_status->>'target_eur')::numeric))) END,
             jsonb_build_object('kind', 'note', 'value', 'finance.note.emergency_covered',
-                'params', jsonb_build_object('covered', core.fn_ui_money((p_status->>'covered_eur')::numeric)))) END;
+                'params', jsonb_build_object('covered', core.fn_ui_money((p_status->>'covered_eur')::numeric))))
+            || CASE WHEN p_status->>'target_kind' = 'months' AND (p_status->'basis'->>'everyday_missing')::boolean
+                    THEN jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.emergency_everyday_missing')) ELSE '[]'::jsonb END END;
 $$;

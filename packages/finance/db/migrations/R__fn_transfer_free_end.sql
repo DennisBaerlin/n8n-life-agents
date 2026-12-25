@@ -53,7 +53,7 @@ BEGIN
     UPDATE finance.recurring_payments SET status = v_head.status, valid_to = NULL WHERE id = v_head.id;
 
     v_f := finance.fn_account_funding(v_head.account_id, false, 120);
-    IF v_f->>'state' = 'neutral' THEN
+    IF v_f->>'state' = 'neutral' OR v_f->>'everyday' = 'unknown' THEN
         RETURN jsonb_build_object('ok', false, 'code', 'funding_unknown',
             'reason', 'The free money on "' || v_name || '" cannot be projected (unknown everyday spending or a missing exchange rate) - ask the user for an end date instead.');
     END IF;

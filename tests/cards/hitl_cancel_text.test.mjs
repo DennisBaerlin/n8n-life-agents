@@ -69,3 +69,61 @@ test('Ablauf, Owner, Zustellfehler, Wiederholung bleiben unterscheidbar; kein Vo
   assert.match(run(plain, { repeat_blocked: true }).message, /no new card was sent/);
   assert.equal(run(plain, { outcome: 'expired' }).proposal, '');
 });
+
+test('Gleiche Karte nach Anpassen: zweiter Versuch mit der Aenderung, sonst eine Frage', () => {
+  const r = run(plain, { approved: false, unchanged: true });
+  assert.match(r.message, /no new card was sent/i);
+  assert.match(r.message, /change .* is missing/);
+  assert.match(r.message, /call this tool again now with that change/);
+  assert.match(r.message, /one short question/);
+  assert.match(r.message, /right after all.*same values/);   // "passt doch so": derselbe Aufruf bringt die Karte
+  assert.ok(!/in this turn|cancel/.test(r.message));
+  // kein Abbruch: die Regel "cancelled = plain abort, not a retry" der Agenten hielte den zweiten Versuch auf
+  assert.equal(r.cancelled, false);
+  assert.equal(JSON.parse(r.proposal).amount, '15.99');
+  assert.equal(run(plain, { outcome: 'declined' }).cancelled, true);
+});
+
+test('Wiederhol-Sperre nach Anpassen: Aenderung kam nicht an, aber nie nach Abbrechen, beim Plan oder im Eintrage-Modus', () => {
+  const m = run(plain, { repeat_blocked: true }).message;
+  assert.match(m, /If the earlier result says the user tapped the adjust button.*did not get through/s);
+  for (const other of [run(plan, { repeat_blocked: true }), run(handoff, { repeat_blocked: true }, { handoff_task_id: '7' })]) {
+    assert.ok(!/did not get through|\?/.test(other.message));
+  }
+});
+
+test('Monats-Check: erkannte Zahlungen und Kontostand auch beim zweiten Versuch', () => {
+  for (const name of ['agent.finance.tool_reconcile_bank_statement', 'agent.finance.tool_import_bank_export']) {
+    const fields = load('finance', name);
+    const P = { r: { matched: [{ kind: 'recurring', name: 'Fitness', amount: -80, line_date: '2026-11-03' }] } };
+    const ev = (field, gate) => {
+      const $ = (n) => ({ item: { json: n === 'Start' ? {} : P }, first: () => ({ json: {} }) });
+      return new Function('$', '$json', 'return (' + fields[field].replace(/^=\{\{/, '').replace(/\}\}\s*$/, '') + ');')($, gate);
+    };
+    assert.equal(ev('recognised_payments', { outcome: 'adjust' }).length, 1);
+    assert.equal(ev('recognised_payments', { unchanged: true }).length, 1);
+    assert.equal(ev('recognised_payments', { outcome: 'declined' }).length, 0);
+    if (name.endsWith('export')) assert.match(ev('message', { unchanged: true }), /current balance/);
+  }
+});
+
+test('Monats-Check: adjust_key haengt nur an der Lage, nicht am neu gelesenen Text', () => {
+  const dir = path.join(ROOT, 'packages', 'finance', 'workflows');
+  for (const name of ['agent.finance.tool_reconcile_bank_statement', 'agent.finance.tool_import_bank_export']) {
+    const wf = JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir).find((f) => f.endsWith('-' + name + '.json'))), 'utf8'));
+    const v = wf.nodes.find((n) => n.name === 'Build Approval Summary').parameters.assignments.assignments[0].value;
+    const key = (r) => new Function('$', 'return (' + v.replace(/^=\{\{/, '').replace(/\}\}\s*$/, '') + ');')(() => ({ item: { json: { r } } })).adjust_key;
+    const m = (amount, extra) => Object.assign({ kind: 'recurring', recurring_payment_id: 4, due_date: '2026-11-03', amount }, extra);
+    const P = (matched, extra) => Object.assign({ account_id: 1, cut: '2026-11-30', period_end: '2026-11-30', drift: 0, closing_balance: 3510, matched, fingerprint: 'a', card_lines: [] }, extra);
+    const base = key(P([m(-40)]));
+    assert.ok(base);
+    assert.equal(key(P([m(-40, { name: 'anders gelesen', line_idx: 7 })], { fingerprint: 'b', learn: [{ mandate: 'x' }] })), base);
+    for (const other of [P([m(-80)]), P([]), P([m(-40), m(-80, { recurring_payment_id: 5 })]), P([m(-40)], { closing_balance: 3500 }), P([m(-40, { other_account_id: 3 })]),
+      P([m(-40, { line_date: '2026-11-05' })])]) assert.notEqual(key(other), base);   // gleicher Betrag, andere Zahlung des Auszugs
+    // erkannt, aber nicht gebucht (Rate nicht aufteilbar, Kurs fehlt): Der Nutzer kann auch das aendern
+    for (const list of ['blocked', 'savings_plan_pending']) {
+      assert.notEqual(key(P([], { [list]: [m(-40)] })), key(P([])), list);
+      assert.notEqual(key(P([], { [list]: [m(-40)] })), base, list);
+    }
+  }
+});

@@ -13,7 +13,7 @@ Ergebnis: Die Version läuft beim Owner, `doctor` meldet kein Rot. Mehrere klein
 4. **Text der Version:** `docs/releases/<tag>.md`, englisch, für Nutzer verständlich. `.\scripts\release_notes_check.ps1 -File docs/releases/<tag>.md`; die Datei `<tag>.paid.json` kommt mit. Beides geht über `/merge`.
 5. **Version anlegen:** `.\scripts\dev\workflow_run.ps1 -Workflow version -Field version=<tag>,prerelease=<true|false>`. Ist die Übersicht des Laufs grün, gibt der Owner sie dort frei („Review deployments“ → „Approve and deploy“); ihm den Link geben. GitHub baut, unterschreibt und veröffentlicht. Scheitert ein Bau an GitHub selbst: `-RerunFailed <id>`.
 6. **Auf sein System:** `.\scripts\live_update.ps1 -Tag <tag>` im Hintergrund; vor dem Wechsel sichert das Update selbst. Exit 0 läuft, 1 nicht gestartet, 2 `doctor` rot, 3 Frist um (dann `-WaitOnly`, kein zweiter Start).
-7. **Bescheid sagen:** was neu ist und was er ausprobieren kann.
+7. **Bescheid sagen:** was neu ist, ohne Testschritte für ihn.
 
 ## Zurück auf die vorige Version
 

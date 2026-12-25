@@ -13,9 +13,10 @@
 --   Familie: finance.fn_account_short_values(p_o) — picture_values aus einem fn_account_outlook-Ergebnis (Aufrufer fn_advisor_review).
 --   Familie: finance.fn_account_short_picture(p_kind, p_v) — Bild-Spezifikation {template progress, data, caption} mit
 --     typisierten Werten (gerendert beim Senden in core.fn_render_prompt): p_kind account_coverage (p_v = picture_values:
---     account_label, currency, min, min_date, short_date, single, buffer, has_history?, suggestion?) oder savings_funding
+--     account_label, currency, min, min_date, short_date, single, buffer, has_history?, everyday_known?, suggestion?) oder savings_funding
 --     (account_label, currency, min, min_date, runs_out_on). Marke „ins Minus“ (alert, Tiefstand < 0) bzw. „unter dem
---     Puffer“ (warn); Umbuchen-Zeile nur mit suggestion; ohne Kontoauszug (has_history = false) ohne Puffer-Zeile.
+--     Puffer“ (warn); Umbuchen-Zeile nur mit suggestion; ohne Kontoauszug und eigenen Betrag (has_history und
+--     everyday_known = false) ohne Puffer-Zeile; in der Sammelphase sagt eine Zeile, dass der Alltag fehlt.
 --   STABLE, INVOKER, search_path gepinnt. plpgsql (late-bound).
 --   Tests: tests/db/finance/test_fn_advisor_alert_prompt.sql
 -- ============================================================
@@ -37,6 +38,7 @@ BEGIN
         'single', COALESCE(p_o->>'short_date', p_o->>'min_date') IS NOT DISTINCT FROM p_o->>'min_date',
         'buffer', (p_o->>'buffer')::numeric, 'shortfall', (p_o->>'shortfall')::numeric,
         'has_history', COALESCE((p_o->>'has_history')::boolean, true),
+        'everyday_known', COALESCE((p_o->>'everyday_known')::boolean, true),
         'default_buffer', p_o->>'buffer_source' = 'default', 'provisional', COALESCE((p_o->>'provisional')::boolean, false),
         'suggestion', CASE WHEN jsonb_typeof(p_o->'suggestion') = 'object' THEN jsonb_build_object(
             'amount', (p_o->'suggestion'->>'amount')::numeric, 'by_date', (p_o->'suggestion'->>'by_date')::date,
@@ -75,7 +77,7 @@ BEGIN
             'flag', CASE WHEN v_min < 0 THEN v_flag END));
         v_cap := jsonb_build_object('key', 'finance.hint.funding_runs_out',
                      'params', jsonb_build_object('account', v_acct, 'date', core.fn_ui_date((p_v->>'runs_out_on')::date)));
-    ELSIF COALESCE((p_v->>'has_history')::boolean, true) IS FALSE THEN
+    ELSIF COALESCE((p_v->>'has_history')::boolean, true) IS FALSE AND COALESCE((p_v->>'everyday_known')::boolean, false) IS FALSE THEN
         v_title := core.fn_ui_tpl('finance.account_short.pic_title', jsonb_build_object('account', v_acct));
         v_rows := jsonb_build_array(jsonb_build_object('symbol', '🏦',
             'name', core.fn_ui_tpl('finance.account_short.row_no_statement', '{}'::jsonb),
@@ -93,6 +95,10 @@ BEGIN
                                           ELSE 'finance.account_short.row_buffer_gone_from' END,
                                      jsonb_build_object('date', core.fn_ui_date((p_v->>'short_date')::date))),
             'flag', v_flag))
+            || CASE WHEN COALESCE((p_v->>'everyday_known')::boolean, true) THEN '[]'::jsonb
+                    ELSE jsonb_build_array(jsonb_build_object('symbol', '🛒',
+                        'name', core.fn_ui_tpl('finance.account_short.row_no_everyday', '{}'::jsonb),
+                        'detail', core.fn_ui_tpl('finance.account_short.row_no_everyday_detail', '{}'::jsonb))) END
             -- Symbol der Umbuchen-Zeile = Zeichen des Quell-Kontos
             || CASE WHEN v_s IS NOT NULL THEN jsonb_build_array(jsonb_build_object('symbol', finance.fn_account_label_symbol(v_s->>'from_account_label', '💸'),
                    'name', core.fn_ui_tpl('finance.account_short.row_move', jsonb_build_object('date', core.fn_ui_date((v_s->>'by_date')::date))),

@@ -28,6 +28,7 @@ DECLARE
     'account_reserve_status',          -- Deckungs-Alarm-Detail je Konto
     'depot_reserve_status',            -- Deckungs-Alarm-Detail je Depot
     'maintenance_reserve_status',      -- Instandhaltungs-Detail
+    'large_expenses',                  -- Einzelausgaben hinter account_everyday_spending: Detail
     'tax_assessment_overview'];        -- Steuerbescheide sind Rueckblick; die Zahlungen stehen in den Dauerauftraegen des Bildes
   v_lists text[] := ARRAY['persons', 'recurring', 'planned_recurring', 'accounts', 'networth', 'savings_plans', 'standing_orders', 'loans', 'insurances',
     'pensions', 'pension_outlook', 'real_estate', 'goals', 'depot_risk', 'depot_holdings', 'depot_performance', 'warnings', 'open_handoffs'];
@@ -79,11 +80,12 @@ BEGIN
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__snap_closed__', 'cash', 'EUR', 'closed') RETURNING id INTO v_closed;
   INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id)
     VALUES ('__snap_depot__', 'stocks_depot', 'EUR', 'active', v_giro) RETURNING id INTO v_depot;
-  -- Alltag aus einem Auszug: -300 in 30 Tagen (Eroeffnung davor, sonst zaehlt kein Tag des Auszugs)
-  UPDATE finance.accounts SET opening_balance_date = t - 60 WHERE id = v_giro;
+  -- Alltag aus Auszuegen: -600 in 60 Tagen nach dem fruehesten (Eroeffnung davor, sonst zaehlt kein Tag des Auszugs)
+  UPDATE finance.accounts SET opening_balance_date = t - 100 WHERE id = v_giro;
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
-  VALUES (v_giro, t - 34, t - 5, 5300, 5000, 'EUR', 5, 0, -300, 0, NULL);
+  VALUES (v_giro, t - 94, t - 65, 5000, 5000, 'EUR', 5, 0, 0, 0, NULL),
+         (v_giro, t - 64, t - 5, 5600, 5000, 'EUR', 5, 0, -600, 0, NULL);
   PERFORM finance.fn_add_recurring_payment(v_giro, 3000, '__snap_gehalt__', 1::smallint, 'month'::finance.schedule_unit, 1::smallint, t - 60, t - 60, NULL, NULL, NULL);
   PERFORM finance.fn_add_recurring_payment(v_giro, -1000, '__snap_miete__', 1::smallint, 'month'::finance.schedule_unit, 1::smallint, t - 60, t - 60, NULL, NULL, NULL);
   -- Dauerauftrag eigenes Konto -> eigenes Konto
@@ -171,7 +173,7 @@ BEGIN
   IF (v_row->>'everyday_per_month')::numeric IS DISTINCT FROM (SELECT everyday_per_month FROM finance.account_everyday_spending WHERE account_id = v_giro)
      OR (v_row->>'everyday_per_month') IS NULL OR (v_row->>'everyday_per_month')::numeric >= 0
      OR (v_row->>'has_history')::boolean IS DISTINCT FROM true
-     OR (v_row->>'everyday_provisional')::boolean IS DISTINCT FROM true THEN
+     OR (v_row->>'everyday_provisional')::boolean IS DISTINCT FROM true OR v_row->>'everyday_source' IS DISTINCT FROM 'estimate' THEN
     RAISE EXCEPTION 'FAIL [2h] Alltag am Konto: %', v_row; END IF;
   SELECT e INTO v_row FROM jsonb_array_elements(v->'accounts') e WHERE e->>'name' = '__snap_depot__';
   IF v_row ? 'everyday_per_month' OR v_row ? 'has_history' THEN

@@ -310,6 +310,8 @@ BEGIN
   DELETE FROM finance.fx_rates WHERE quote_currency = 'CHF';
   v_eur := (finance.fn_create_account(jsonb_build_object('name', '__t_bs_oo_eur__', 'account_type', 'cash', 'currency', 'EUR',
               'opening_balance', '2000', 'opening_balance_date', to_char(ps - 1, 'YYYY-MM-DD')))->>'account_id')::int;
+  PERFORM finance.fn_create_account(jsonb_build_object('name', '__t_bs_oo_eur2__', 'account_type', 'cash', 'currency', 'EUR',
+              'opening_balance', '2000', 'opening_balance_date', to_char(ps - 1, 'YYYY-MM-DD')));
   v_usd := (finance.fn_create_account(jsonb_build_object('name', '__t_bs_oo_usd__', 'account_type', 'cash', 'currency', 'USD',
               'opening_balance', '2000', 'opening_balance_date', to_char(ps - 1, 'YYYY-MM-DD')))->>'account_id')::int;
   v_chf := (finance.fn_create_account(jsonb_build_object('name', '__t_bs_oo_chf__', 'account_type', 'cash', 'currency', 'CHF',
@@ -333,6 +335,26 @@ BEGIN
   SELECT * INTO r FROM finance.bank_statements WHERE account_id = v_eur;
   IF r.oneoff_out IS DISTINCT FROM -918.00::numeric OR r.oneoff_threshold IS DISTINCT FROM 250.00::numeric THEN
     RAISE EXCEPTION 'FAIL [O1 gespeichert]: %', to_jsonb(r); END IF;
+  -- Einzelausgaben: Karte, Bezeichnung des Rests und gespeicherte Zeilen; der Eingang fehlt
+  v_res := finance.fn_statement_prepare(v_stmt || jsonb_build_object('account_name', '__t_bs_oo_eur2__'));
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_res->'card_lines') l WHERE l->>'label' = 'finance.label.statement_expenses')
+     OR (SELECT count(*) FROM jsonb_array_elements(v_res->'card_lines') l WHERE l->>'label' = 'finance.label.expense_oneoff') <> 2
+     OR (SELECT count(*) FROM jsonb_array_elements(v_res->'card_lines') l WHERE l->>'label' = 'finance.label.expense_everyday') <> 1 THEN
+    RAISE EXCEPTION 'FAIL [O1 Karte]: %', v_res; END IF;
+  IF r.expense_threshold IS DISTINCT FROM 100.00::numeric
+     OR (SELECT jsonb_agg(jsonb_build_array(expense_date, payee, amount, is_oneoff) ORDER BY amount) FROM finance.statement_expenses WHERE statement_id = r.id)
+        IS DISTINCT FROM jsonb_build_array(jsonb_build_array(ps + 3, 'Versandhaus', -668.00, true), jsonb_build_array(ps + 4, 'Werkstatt', -250.00, true),
+                                           jsonb_build_array(ps + 5, 'Moebel', -249.99, false)) THEN
+    RAISE EXCEPTION 'FAIL [O1 Einzelausgaben gespeichert]: %', (SELECT jsonb_agg(to_jsonb(e)) FROM finance.statement_expenses e WHERE statement_id = r.id); END IF;
+  -- andere Grenze zwischen Karte und Tipp -> neue Karte (Karte = Buchung)
+  UPDATE core.config SET value = '200' WHERE category = 'finance' AND key = 'everyday_oneoff_eur';
+  v_res := finance.fn_apply_bank_statement(v_stmt || jsonb_build_object('account_name', '__t_bs_oo_eur2__', 'fingerprint', v_res->>'fingerprint'));
+  IF v_res->>'code' IS DISTINCT FROM 'stale_preview' THEN RAISE EXCEPTION 'FAIL [O1 fingerprint]: %', v_res; END IF;
+  UPDATE core.config SET value = default_value WHERE category = 'finance' AND key = 'everyday_oneoff_eur';
+  -- Zuruecknehmen loescht die Einzelausgaben
+  v_res := finance.fn_void_bank_statement(jsonb_build_object('account_id', v_eur));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR EXISTS (SELECT 1 FROM finance.statement_expenses WHERE statement_id = r.id) THEN
+    RAISE EXCEPTION 'FAIL [O1 zurueckgenommen]: %', v_res; END IF;
 
   -- USD: Grenze 250 EUR / 0.8 = 312.50 USD -> -320 einmalig, -300 nicht
   v_res := finance.fn_statement_prepare(jsonb_build_object('account_name', '__t_bs_oo_usd__', 'currency', 'USD',

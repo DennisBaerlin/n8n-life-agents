@@ -1,0 +1,30 @@
+{
+  "recorded": "25.12.2026",
+  "runs": {
+    "n8n_test": {
+      "at": "25.12.2026",
+      "note": "advisor_cases",
+      "aborted": false
+    },
+    "orch_test": {
+      "at": "02.12.2026",
+      "note": "",
+      "aborted": false
+    },
+    "e2e_test": {
+      "at": "08.12.2026",
+      "note": "",
+      "aborted": false
+    },
+    "judge_eval": {
+      "at": "25.12.2026",
+      "note": "",
+      "aborted": false
+    },
+    "conversation_test": {
+      "at": "25.12.2026",
+      "note": "",
+      "aborted": false
+    }
+  }
+}

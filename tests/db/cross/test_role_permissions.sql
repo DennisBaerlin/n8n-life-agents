@@ -964,6 +964,7 @@ BEGIN
     PERFORM agent.fn_get_hitl_card_choice(jsonb_build_object('token', v_out));
     PERFORM agent.fn_get_hitl_card_message(jsonb_build_object('token', v_out));
     v_out := agent.fn_close_hitl_card(jsonb_build_object('token', v_out))->>'outcome';
+    PERFORM agent.fn_claim_hitl_unchanged('{"chat_id":"900199","summary":{"title":"x"}}'::jsonb);
     RESET ROLE;
   EXCEPTION WHEN OTHERS THEN
     RESET ROLE;
@@ -973,7 +974,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL [Gate-Rolle -> Karten]: erwartet approved, got %', COALESCE(v_out,'<null>'); END IF;
   IF has_table_privilege('core_ro', 'agent.hitl_cards', 'SELECT') OR has_column_privilege('core_ro', 'agent.hitl_cards', 'resume_url', 'SELECT') THEN
     RAISE EXCEPTION 'FAIL [core_ro NEGATIV]: agent.hitl_cards lesbar'; END IF;
-  IF has_function_privilege('core_ro', 'agent.fn_tap_hitl_card(jsonb)', 'EXECUTE') OR has_function_privilege('core_ro', 'agent.fn_open_hitl_card(jsonb)', 'EXECUTE')
+  IF has_function_privilege('core_ro', 'agent.fn_claim_hitl_unchanged(jsonb)', 'EXECUTE') OR has_function_privilege('core_ro', 'agent.fn_tap_hitl_card(jsonb)', 'EXECUTE') OR has_function_privilege('core_ro', 'agent.fn_open_hitl_card(jsonb)', 'EXECUTE')
      OR has_function_privilege('core_ro', 'agent.fn_close_hitl_card(jsonb)', 'EXECUTE') OR has_function_privilege('core_ro', 'agent.fn_set_hitl_card_message(jsonb)', 'EXECUTE')
      OR has_function_privilege('core_ro', 'agent.fn_get_hitl_card_choice(jsonb)', 'EXECUTE') OR has_function_privilege('core_ro', 'agent.fn_get_hitl_card_message(jsonb)', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAIL [core_ro NEGATIV]: Karten-fn ausfuehrbar'; END IF;

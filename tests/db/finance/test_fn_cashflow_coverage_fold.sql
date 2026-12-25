@@ -63,7 +63,8 @@ BEGIN
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__ccf5_giro__','cash','EUR','active') RETURNING id INTO v_acct;
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
-  VALUES (v_acct, t - 34, t - 5, 1300, 1000, 'EUR', 5, 0, -300, 0, NULL);
+  VALUES (v_acct, t - 94, t - 65, 1000, 1000, 'EUR', 5, 0, 0, 0, NULL),
+         (v_acct, t - 64, t - 5, 1600, 1000, 'EUR', 5, 0, -600, 0, NULL);
   SELECT monthly_everyday INTO v_ev FROM finance.fn_household_everyday_month();
   IF finance.fn_cashflow_coverage_fold() <> '{}'::jsonb THEN
     RAISE EXCEPTION 'FAIL [5a]: ohne laufende Zahlung neutral, auch mit Alltag, got %', finance.fn_cashflow_coverage_fold(); END IF;

@@ -18,11 +18,12 @@ BEGIN
   INSERT INTO finance.transactions (account_id, amount, transaction_date, category) VALUES (v_giro, 1000, t - 40, 'other'),
                                                                                          (v_tg, 5000, t - 40, 'other');
   v_res := finance.fn_reconcile_account(jsonb_build_object('account_id', v_giro, 'confirmed_balance', 1000, 'reconciliation_date', (t - 5)::text));
-  -- zwei Auszuege je 30 Tage: 300 Alltagsausgaben -> 10 je Tag. Der juengere ueberlappt 10 bestaetigte Tage
+  -- fruehester Auszug (zaehlt nie), dann 40 und 20 Tage mit 10 Alltag je Tag. Der juengste ueberlappt 10 bestaetigte Tage
   -- (prev_last_reconciled_at = t-25): nur 20 neue Tage, 200 Alltag -> ebenfalls 10 je Tag (Nenner = neue Tage).
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
-  VALUES (v_giro, t - 64, t - 35, 1600, 1300, 'EUR', 5, 0, -300, 0, NULL),
+  VALUES (v_giro, t - 104, t - 75, 1700, 1700, 'EUR', 5, 0, -900, 0, NULL),
+         (v_giro, t - 74, t - 35, 1700, 1300, 'EUR', 5, 0, -400, 0, NULL),
          (v_giro, t - 34, t - 5, 1300, 1000, 'EUR', 5, 0, -200, 0, t - 25);
   v_rp := finance.fn_add_recurring_payment(v_giro, -800, 'Miete', 30::smallint, 'day'::finance.schedule_unit, NULL, t + 3, t + 3, NULL, NULL, NULL);
   v_rp := finance.fn_add_recurring_payment(v_giro, 2000, 'Gehalt', 30::smallint, 'day'::finance.schedule_unit, NULL, t + 10, t + 10, NULL, NULL, NULL);
@@ -68,7 +69,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL advisor account_coverage nennt den ersten Tag unter dem Puffer: %', v_alerts; END IF;
   -- die Warnung nennt die Alltags-Schaetzung je Tag und dass der Puffer der Standard ist
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_alerts) a WHERE a->>'metric_key' = 'account_coverage:' || v_giro
-                   AND a->'msg'->0->'params'->'per_day' = core.fn_ui_money(10, 'EUR')
+                   AND a->'msg'->0->'params'->'everyday'->'params'->'per_day' = core.fn_ui_money(10, 'EUR')
                    AND a->'msg' @> jsonb_build_array(core.fn_ui_tpl('finance.advisor.account_coverage_default_buffer'))) THEN
     RAISE EXCEPTION 'FAIL advisor account_coverage nennt Alltag je Tag + Standard-Puffer: %', v_alerts; END IF;
   -- Bild-Werte am Punkt: typisiert und aus demselben Outlook-Lauf wie der Satz (gleiche Tage, gleicher Tiefstand)
@@ -245,8 +246,8 @@ BEGIN
                                                                                          (v_a, -50, t - 2, 'other');
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
-  VALUES (v_a, t - 64, t - 35, 1600, 1300, 'EUR', 5, 0, -900, 0, NULL),
-         (v_a, t - 34, t - 5, 1300, 1000, 'EUR', 5, 0, -300, 0, t - 35);
+  VALUES (v_a, t - 94, t - 65, 1600, 1600, 'EUR', 5, 0, -900, 0, NULL),
+         (v_a, t - 64, t - 5, 1600, 1000, 'EUR', 5, 0, -600, 0, t - 65);
   PERFORM finance.fn_add_recurring_payment(v_a, -800, 'Miete', 30::smallint, 'day'::finance.schedule_unit, NULL, t + 3, t + 3, NULL, NULL, NULL);
   PERFORM finance.fn_add_recurring_payment(v_a, 2000, 'Gehalt', 30::smallint, 'day'::finance.schedule_unit, NULL, t + 10, t + 10, NULL, NULL, NULL);
 
@@ -262,9 +263,9 @@ BEGIN
   IF (v_b->>'base')::numeric + (v_b->>'booked')::numeric + (v_b->>'out')::numeric + (v_b->>'in')::numeric
      + (v_b->>'everyday')::numeric <> (v_res->>'min_projected')::numeric THEN
     RAISE EXCEPTION 'FAIL [B2] Bruecke summiert nicht exakt auf das Tief: %', v_res; END IF;
-  IF v_res->>'buffer_source' IS DISTINCT FROM 'default' OR (v_res->>'provisional')::boolean IS DISTINCT FROM false
+  IF v_res->>'buffer_source' IS DISTINCT FROM 'default' OR (v_res->>'provisional')::boolean IS DISTINCT FROM true
      OR (v_res->>'next_income_amount')::numeric IS DISTINCT FROM 2000 THEN
-    RAISE EXCEPTION 'FAIL [B3] buffer_source default / provisional false / Geldeingang 2000: %', v_res; END IF;
+    RAISE EXCEPTION 'FAIL [B3] buffer_source default / provisional (60 von 168 Tagen) / Geldeingang 2000: %', v_res; END IF;
 
   -- eigener Puffer fuer dieses Konto: 30 statt 250 -> kein Fehlbetrag mehr
   UPDATE finance.accounts SET min_balance = 30 WHERE id = v_a;
@@ -288,11 +289,13 @@ BEGIN
                                                                                          (v_new, 100, t - 120, 'other');
   PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', v_old, 'confirmed_balance', 500, 'reconciliation_date', (t - 60)::text));
   PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', v_new, 'confirmed_balance', 100, 'reconciliation_date', (t - 5)::text));
-  -- je ein Auszug mit 10 Alltag je Tag: beide Konten unterschreiten den Puffer (alt: 500 - 60 x 10 - ..., frisch: 100)
+  -- je 60 Tage mit 10 Alltag je Tag nach dem fruehesten Auszug: beide Konten unterschreiten den Puffer (alt: 500 - 60 x 10 - ..., frisch: 100)
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
-  VALUES (v_old, t - 89, t - 60, 800, 500, 'EUR', 5, 0, -300, 0, NULL),
-         (v_new, t - 34, t - 5, 400, 100, 'EUR', 5, 0, -300, 0, NULL);
+  VALUES (v_old, t - 149, t - 120, 1100, 1100, 'EUR', 5, 0, 0, 0, NULL),
+         (v_old, t - 119, t - 60, 1100, 500, 'EUR', 5, 0, -600, 0, NULL),
+         (v_new, t - 94, t - 65, 700, 700, 'EUR', 5, 0, 0, 0, NULL),
+         (v_new, t - 64, t - 5, 700, 100, 'EUR', 5, 0, -600, 0, NULL);
 
   v_res := finance.fn_account_outlook(v_old);
   IF (v_res->>'statement_age_days')::int IS DISTINCT FROM 60 OR (v_res->>'shortfall')::numeric <= 0 THEN
@@ -371,13 +374,14 @@ BEGIN
   IF finance.fn_account_outlook(v_src)->>'buffer_source' IS DISTINCT FROM 'default' THEN
     RAISE EXCEPTION 'FAIL [N6] Uebertrag weg zaehlt als Abgang: %', finance.fn_account_outlook(v_src); END IF;
 
-  -- nur Alltag aus einem Auszug, kein Dauerauftrag
+  -- nur Alltag aus einem Auszug, kein Dauerauftrag: die Schaetzung startet noch nicht (0), gemessene Ausgaben sind trotzdem
+  -- ein Abgang -> der Standard-Puffer bleibt
   PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', v_alltag, 'confirmed_balance', 1000, 'reconciliation_date', (t - 5)::text));
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
   VALUES (v_alltag, t - 34, t - 5, 1300, 1000, 'EUR', 5, 0, -300, 0, NULL);
   v_res := finance.fn_account_outlook(v_alltag);
-  IF (v_res->>'everyday_per_day')::numeric >= 0 OR v_res->>'buffer_source' IS DISTINCT FROM 'default'
+  IF (v_res->>'everyday_per_day')::numeric <> 0 OR v_res->>'everyday_source' IS DISTINCT FROM 'collecting' OR v_res->>'buffer_source' IS DISTINCT FROM 'default'
      OR (v_res->>'outflow_expected')::boolean IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'FAIL [N7] Alltag aus dem Auszug zaehlt als Abgang: %', v_res; END IF;
   RAISE NOTICE 'PASS outlook Puffer nur mit Abgang: 0 ohne (Minus meldet, eigener Puffer gilt), Sparplan vor/nach Horizont, Alltag';

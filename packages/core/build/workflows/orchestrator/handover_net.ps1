@@ -13,7 +13,7 @@ $netTargets = [ordered]@{}
 foreach ($ra in $AgentRoutingList) {
     $wfName = "agent.$($ra.Name)"
     $d = Get-DispatchInputs $ra.Package (Resolve-Id $wfName) $wfName
-    $netTargets[[string]$ra.Name] = [ordered]@{ workflow_id = [string]$d['workflow_id']; package = [string]$d['package']; audience = [string]$d['audience']; empty_ok = [string]$d['empty_ok'] }
+    $netTargets[[string]$ra.Name] = [ordered]@{ workflow_id = [string]$d['workflow_id']; package = [string]$d['package']; audience = [string]$d['audience']; empty_ok = [string]$d['empty_ok']; choices = [bool]@($ChoiceAgentList | Where-Object { $_.Agent -eq $wfName }).Count }
 }
 $netFallback = [ordered]@{}   # Berater -> Eintrags-Agent, nur wenn die Abgabe-Zeile kein Ziel nennt
 foreach ($na in @($AdvisorList | Where-Object { $_.HandoffAgent })) { $netFallback[([string]$na.Agent -replace '^agent\.', '')] = ([string]$na.HandoffAgent -replace '^agent\.', '') }
@@ -184,7 +184,7 @@ function New-ButtonHandoverBranch([int[]]$Pos) {
     $run = New-HandoverRunNode 'Button handover run' @(($Pos[0] + 220), $Pos[1]) 'Button handover check' $taskJs $chatJs
     $res = @(New-HandoverResultNodes 'Button handover run' 'Button handover result' 'Button handover failed' @(($Pos[0] + 330), $Pos[1]))
     $replyJs = @'
-// Antwort des Ziels, sonst der feste Text (niemand uebernahm), ohne Bindung an den Abgebenden. Antwort-Knoepfe (CHOICES) nur von Beratern; leer gilt nur mit empty_ok (Karte vorgeschlagen).
+// Antwort des Ziels, sonst der feste Text (niemand uebernahm), ohne Bindung an den Abgebenden. Antwort-Knoepfe (CHOICES) nur mit choices; leer gilt nur mit empty_ok (Karte vorgeschlagen).
 const i = $input.first().json || {};
 const c = $('Button handover check').first(0).json || {};
 const t = ($('Resolve callback sender').first().json || {}).t || {};
@@ -195,7 +195,7 @@ let agent = open ? '' : c.from_agent;
 if (i.net_run === true) {
   if (i.net_error === true && !s.text) { output = t['core.orch.agent_unavailable'] || 'core.orch.agent_unavailable'; agent = ''; open = false; }
   else if (!s.cut && (s.text || c.empty_ok === 'true')) {
-    output = c.empty_ok === 'true' ? s.text : (__STRIP_CHOICES__)(s.text).text;
+    output = c.choices === true ? s.text : (__STRIP_CHOICES__)(s.text).text;
     agent = i.net_error === true ? '' : c.agent;
     open = false;
   }

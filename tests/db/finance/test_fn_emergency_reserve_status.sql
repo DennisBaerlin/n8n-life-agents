@@ -85,6 +85,8 @@ BEGIN
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'recurring_payment_id') IS NOT NULL
      OR v_res->'emergency_reserve'->>'name' <> 'Notreserve'
      OR NOT v_res->'card_lines' @? '$[*] ? (@.value == "finance.note.emergency_target_months")'
+     OR (v_res->'card_lines' @? '$[*] ? (@.value == "finance.note.emergency_everyday_missing")')
+        IS DISTINCT FROM (finance.fn_emergency_reserve_status()->'basis'->>'everyday_missing')::boolean
      OR NOT v_res->'card_lines' @? '$[*] ? (@.value == "finance.note.emergency_covered")'
      OR v_res->'emergency_reserve' ? 'month_options' THEN
     RAISE EXCEPTION 'FAIL [2c] Notreserve angelegt (Name Default, keine Rate, Karte): %', v_res; END IF;

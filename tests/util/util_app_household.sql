@@ -100,12 +100,12 @@ BEGIN
     (v_bcash, 12000, t - 40, 'other'), (v_lea, 400, t - 40, 'other'), (v_tom, 150, t - 40, 'other'),
     (v_mira, 8000, t - 40, 'other');
 
-  -- Auszuege: Giro Jonas zwei (Alltag geschaetzt aus dem juengeren), Tagesgeld Mira zwei ohne offene Zeilen
+  -- Auszuege: Giro Jonas zwei (Alltag geschaetzt aus dem juengeren ueber 60 Tage, vorlaeufig), Tagesgeld Mira zwei ohne offene Zeilen
   UPDATE finance.accounts SET last_reconciled_at = t - 5 WHERE id IN (v_giro, v_mira);
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
       line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at, oneoff_out, oneoff_threshold)
-  VALUES (v_giro, t - 64, t - 35, 3100, 2900, 'EUR', 30, 8, -900, 0, NULL, 0, NULL),
-         (v_giro, t - 34, t - 5, 2900, 2800, 'EUR', 34, 8, -1300, 0, t - 35, -400, 250),
+  VALUES (v_giro, t - 94, t - 65, 3100, 2900, 'EUR', 30, 8, -900, 0, NULL, 0, NULL),
+         (v_giro, t - 64, t - 5, 2900, 2800, 'EUR', 68, 16, -2200, 0, t - 65, -400, 250),
          (v_mira, t - 64, t - 35, 8000, 8000, 'EUR', 0, 0, 0, 0, NULL, 0, NULL),
          (v_mira, t - 34, t - 5, 8000, 8000, 'EUR', 0, 0, 0, 0, t - 35, 0, NULL);
 

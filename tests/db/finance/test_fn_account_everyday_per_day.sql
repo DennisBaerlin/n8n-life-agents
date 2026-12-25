@@ -1,5 +1,6 @@
 -- tests/db/finance/test_fn_account_everyday_per_day.sql
--- finance.fn_account_everyday_per_day(acct) — Alltagsausgaben je Tag aus den letzten 3 Auszuegen (Rundung 2):
+-- finance.fn_account_everyday_per_day(acct) — Alltagsausgaben je Tag aus den gezaehlten Auszuegen (Rundung 2; Start und
+--   Fenster der Schaetzung: test_fn_account_everyday_source.sql):
 --   per_day = nur Abgaenge (Kontovorschau), per_day_net = Abgaenge + nicht zugeordnete Eingaenge, hoechstens 0
 --   (Spar-Deckung), has_history. Nenner = neu abgeglichene Tage. Werte erfunden.
 BEGIN;
@@ -12,25 +13,26 @@ BEGIN
   SELECT * INTO r FROM finance.fn_account_everyday_per_day(v_a);
   IF r.per_day IS DISTINCT FROM 0 OR r.per_day_net IS DISTINCT FROM 0 OR r.has_history THEN RAISE EXCEPTION 'FAIL [1] ohne Auszug 0/0/false, got %', r; END IF;
 
-  -- 30 neue Tage: -300 raus, +60 rein -> per_day -10, netto -8
+  -- fruehester Auszug (zaehlt nie), dann 60 neue Tage: -600 raus, +120 rein -> per_day -10, netto -8
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at)
-  VALUES (v_a, t - 34, t - 5, 1300, 1060, 'EUR', 5, 0, -300, 60, NULL);
+  VALUES (v_a, t - 94, t - 65, 1300, 1300, 'EUR', 5, 0, -3000, 0, NULL),
+         (v_a, t - 64, t - 5, 1300, 1060, 'EUR', 5, 0, -600, 120, NULL);
   SELECT * INTO r FROM finance.fn_account_everyday_per_day(v_a);
   IF r.per_day IS DISTINCT FROM -10.00::numeric OR r.per_day_net IS DISTINCT FROM -8.00::numeric OR NOT r.has_history THEN
     RAISE EXCEPTION 'FAIL [2] -10 / netto -8, got %', r; END IF;
 
   -- mehr nicht zugeordnete Eingaenge als Abgaenge -> netto 0 (blaeht die Deckung nie auf)
-  UPDATE finance.bank_statements SET unmatched_in = 900 WHERE account_id = v_a;
+  UPDATE finance.bank_statements SET unmatched_in = 900 WHERE account_id = v_a AND period_end = t - 5;
   SELECT * INTO r FROM finance.fn_account_everyday_per_day(v_a);
   IF r.per_day_net <> 0 THEN RAISE EXCEPTION 'FAIL [3] netto hoechstens 0, got %', r; END IF;
-  IF NOT r.provisional THEN RAISE EXCEPTION 'FAIL [3b] nur ein (der frueheste) Auszug -> provisional, got %', r; END IF;
+  IF NOT r.provisional THEN RAISE EXCEPTION 'FAIL [3b] 60 von 168 Tagen -> provisional, got %', r; END IF;
   RAISE NOTICE 'PASS fn_account_everyday_per_day: ohne Auszug 0, per_day / per_day_net, netto gedeckelt';
 END $$;
 
 -- Transparenz: der frueheste Auszug eines Kontos entsteht meist vor den Dauerauftraegen
--- ("Import zuerst") -> Gehalt/Uebertraege landen ungematcht im Alltag. Er zaehlt nicht mehr, sobald ein spaeterer da ist
--- (Rang nach period_end, auch wenn ein Chat-Abgleich davor prev_last_reconciled_at gesetzt hat); Fenster = 3 gezaehlte.
+-- ("Import zuerst") -> Gehalt/Uebertraege landen ungematcht im Alltag. Er zaehlt nie
+-- (Rang nach period_end, auch wenn ein Chat-Abgleich davor prev_last_reconciled_at gesetzt hat).
 DO $$
 DECLARE
   t DATE := CURRENT_DATE;
@@ -45,16 +47,16 @@ BEGIN
          (v_a, t - 64,  t - 35, 1700, 1100, 'EUR', 5, 3, -600, 0, t - 65),
          (v_a, t - 34,  t - 5,  1100,  800, 'EUR', 5, 3, -300, 0, t - 35);
   SELECT * INTO r FROM finance.fn_account_everyday_per_day(v_a);
-  -- gezaehlt: die 3 juengsten (der frueheste faellt ohnehin raus) -> -1200 / 90 = -13.33
-  IF r.per_day IS DISTINCT FROM -13.33::numeric OR r.provisional THEN
-    RAISE EXCEPTION 'FAIL [4a] 3 juengste gezaehlt, fruehester raus: -13.33, got %', r; END IF;
-  -- bei 3 spaeteren Auszuegen zeigt die Detail-Liste den fruehesten nicht mehr
+  -- gezaehlt: alle ausser dem fruehesten -> -1200 / 90 = -13.33
+  IF r.per_day IS DISTINCT FROM -13.33::numeric OR NOT r.provisional THEN
+    RAISE EXCEPTION 'FAIL [4a] alle ausser dem fruehesten: -13.33, vorlaeufig, got %', r; END IF;
+  -- solange das Fenster nicht voll ist, zeigt die Detail-Liste auch den fruehesten
   SELECT count(*) INTO v_n FROM finance.fn_account_everyday_basis(v_a);
-  IF v_n <> 3 THEN RAISE EXCEPTION 'FAIL [4a2] 3 Detail-Zeilen ohne den fruehesten, got %', v_n; END IF;
+  IF v_n <> 4 THEN RAISE EXCEPTION 'FAIL [4a2] 4 Detail-Zeilen mit dem fruehesten, got %', v_n; END IF;
   DELETE FROM finance.bank_statements WHERE account_id = v_a AND period_end IN (t - 65, t - 35);
   SELECT * INTO r FROM finance.fn_account_everyday_per_day(v_a);
-  IF r.per_day IS DISTINCT FROM -10.00::numeric OR r.provisional THEN
-    RAISE EXCEPTION 'FAIL [4b] fruehester + juengster: nur der juengste zaehlt (-10), got %', r; END IF;
+  IF r.source IS DISTINCT FROM 'collecting' OR r.days_counted <> 30 OR r.per_day <> 0 THEN
+    RAISE EXCEPTION 'FAIL [4b] fruehester + juengster: nur 30 Tage gezaehlt, Schaetzung startet noch nicht, got %', r; END IF;
 
   -- Details je Auszug (fn_account_everyday_basis): juengster zuerst, fruehester mit reason earliest
   SELECT count(*) INTO v_n FROM finance.fn_account_everyday_basis(v_a);
@@ -68,7 +70,7 @@ BEGIN
   -- die View traegt das Flag mit (abhaengige View ueberlebt den Signatur-Wechsel)
   IF (SELECT provisional FROM finance.account_everyday_spending WHERE account_id = v_a) IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'FAIL [4f] View account_everyday_spending.provisional'; END IF;
-  RAISE NOTICE 'PASS fn_account_everyday_per_day: fruehester Auszug zaehlt nicht, Fenster 3, Details je Auszug';
+  RAISE NOTICE 'PASS fn_account_everyday_per_day: fruehester Auszug zaehlt nicht, Details je Auszug';
 END $$;
 
 -- Einmalige Grossausgaben: oneoff_out (Summe der ungematchten Abgaenge ab der Grenze,
@@ -79,22 +81,29 @@ DECLARE
   v_a INT; r record;
 BEGIN
   INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__t_ed_c__', 'cash', 'EUR', 'active') RETURNING id INTO v_a;
-  -- 30 Tage: -1000 raus, davon -700 einmalig (Grenze 250), +60 rein -> per_day -10, netto (-1000+60)/30 = -31.33
+  -- 60 Tage: -1300 raus, davon -700 einmalig (Grenze 250), +60 rein -> per_day -10, netto (-1300+60)/60 = -20.67
   INSERT INTO finance.bank_statements (account_id, period_start, period_end, opening_balance, closing_balance, currency,
                                        line_count, matched_count, unmatched_out, unmatched_in, prev_last_reconciled_at,
                                        oneoff_out, oneoff_threshold)
-  VALUES (v_a, t - 34, t - 5, 2000, 1060, 'EUR', 5, 0, -1000, 60, NULL, -700, 250);
+  VALUES (v_a, t - 94, t - 65, 2000, 2000, 'EUR', 5, 0, 0, 0, NULL, 0, 250),
+         (v_a, t - 64, t - 5, 2000, 1060, 'EUR', 5, 0, -1300, 60, NULL, -700, 250);
   SELECT * INTO r FROM finance.fn_account_everyday_per_day(v_a);
-  IF r.per_day IS DISTINCT FROM -10.00::numeric OR r.per_day_net IS DISTINCT FROM -31.33::numeric THEN
-    RAISE EXCEPTION 'FAIL [5a] per_day ohne Einmaliges -10, netto -31.33, got %', r; END IF;
-  SELECT * INTO r FROM finance.fn_account_everyday_basis(v_a);
+  IF r.per_day IS DISTINCT FROM -10.00::numeric OR r.per_day_net IS DISTINCT FROM -20.67::numeric THEN
+    RAISE EXCEPTION 'FAIL [5a] per_day ohne Einmaliges -10, netto -20.67, got %', r; END IF;
+  SELECT * INTO r FROM finance.fn_account_everyday_basis(v_a) b WHERE b.counted;
   IF r.per_day IS DISTINCT FROM -10.00::numeric OR r.oneoff_out IS DISTINCT FROM -700.00::numeric
      OR r.oneoff_threshold IS DISTINCT FROM 250.00::numeric THEN
     RAISE EXCEPTION 'FAIL [5b] basis: per_day -10, oneoff_out -700, Grenze 250, got %', r; END IF;
 
+  -- Auszug mit Einzelausgaben-Regel: es zaehlen die Zeilen, nicht der Snapshot; ohne Zeilen zaehlt alles als Alltag
+  UPDATE finance.bank_statements SET expense_threshold = 100 WHERE account_id = v_a;
+  IF (SELECT per_day FROM finance.fn_account_everyday_per_day(v_a)) IS DISTINCT FROM -21.67::numeric THEN
+    RAISE EXCEPTION 'FAIL [5b2] Grenze ohne Zeilen: per_day -21.67, got %', (SELECT per_day FROM finance.fn_account_everyday_per_day(v_a)); END IF;
+  UPDATE finance.bank_statements SET expense_threshold = NULL WHERE account_id = v_a;
+
   -- Backstops: Einmaliges nie mehr als der ungematchte Abgang; ohne Grenze (alter Auszug) kein Einmaliges
   BEGIN
-    UPDATE finance.bank_statements SET oneoff_out = -1000.01 WHERE account_id = v_a;
+    UPDATE finance.bank_statements SET oneoff_out = -1300.01 WHERE account_id = v_a;
     RAISE EXCEPTION 'FAIL [5c] oneoff_out < unmatched_out angenommen';
   EXCEPTION WHEN check_violation THEN NULL; END;
   BEGIN

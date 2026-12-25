@@ -6,7 +6,7 @@
   "max_files_claude": 33,
   "max_files_config": 20,
   "max_files_github": 17,
-  "max_files_docs": 10,
+  "max_files_docs": 9,
   "max_files_root": 13,
   "rules": [
     { "id": "rule-text", "include": "^((.+/)?CLAUDE\\.md|\\.claude/rules/.+\\.md|\\.claude/skills/.+/SKILL\\.md|\\.claude/agents/.+\\.md)$", "bytes": 1, "_hint": "Regeltext: was dazukommt, in derselben Datei kuerzen; eine neue Regel-Datei oder hoehere Decke nur mit dem Ja des Owners bei GitHub (Eintrag in files, erscheint in rule-changes)" },

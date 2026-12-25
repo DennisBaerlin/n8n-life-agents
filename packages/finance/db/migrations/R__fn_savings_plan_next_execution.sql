@@ -9,6 +9,8 @@
 --   Nutzer sagt, welche Ausfuehrung er meint, und nur fuer einen dieser Termine bietet der Agent einen Einzelkauf an
 --   (tool_book_stock_buy). Auch bei pausiertem Plan. Schon eingetragene Einzelkaeufe des Papiers (kein recurring_payment_id)
 --   ab wenigen Tagen vor dem aeltesten genannten Termin stehen dabei, sonst entstuende derselbe Kauf ein zweites Mal.
+--   Ein wegen einer Pause ausgefallener Termin (skips.paused) zaehlt nur mit execution_date: hoechstens c_lead Tage davor oder danach
+--   (Feiertag, Wochenende) und naeher daran als jeder offene, gebuchte und beim Abgleich uebersprungene. Genannt wird nur der naechste.
 --   Eingabe jsonb: savings_plan_name; execution_date (optional, ISO oder relativ: vom Nutzer genannter Kauftag). Mit ihm gilt der
 --   naechstliegende offene statt des fruehesten Termins; liegt er naeher an einem uebersprungenen oder gebuchten (Kauf ein
 --   zweites Mal gemeldet), wird kein offener still genommen. Bei gleichem Abstand gewinnt der offene.
@@ -24,7 +26,7 @@ CREATE OR REPLACE FUNCTION finance.fn_savings_plan_next_execution(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     c_show    CONSTANT INT := 6;    -- genannte Termine je Liste
-    c_lead    CONSTANT INT := 5;    -- Tage Vorlauf: ein Kauf kurz vor dem Termin gehoert schon zu ihm
+    c_lead    CONSTANT INT := 5;    -- so viele Tage neben dem Termin gehoert ein Kauf noch zu ihm
     v_name    TEXT := p->>'savings_plan_name';
     v_dates   JSONB;
     v_day     DATE;
@@ -33,6 +35,7 @@ DECLARE
     v_chain   INT[];
     v_occ     RECORD;
     v_skipped DATE[];
+    v_paused  DATE;     -- Pausen-Termin, zu dem v_day gehoert
     v_show    DATE[];
     v_booked  DATE[];
     v_booked_all INT;
@@ -72,11 +75,26 @@ BEGIN
     ORDER BY abs(o.due_date - v_day), o.due_date, o.recurring_payment_id
     LIMIT 1;
 
-    SELECT array_agg(DISTINCT s.due_date) INTO v_skipped
-    FROM finance.recurring_payment_skips s
-    WHERE s.recurring_payment_id = ANY(v_chain) AND s.due_date <= CURRENT_DATE
-      AND NOT EXISTS (SELECT 1 FROM finance.transactions t
-                      WHERE t.recurring_payment_id = ANY(v_chain) AND t.recurring_due_date = s.due_date);
+    SELECT t.recurring_due_date INTO v_dup
+    FROM finance.transactions t
+    WHERE t.recurring_payment_id = ANY(v_chain) AND t.recurring_due_date IS NOT NULL
+    ORDER BY abs(t.recurring_due_date - v_day), t.recurring_due_date DESC
+    LIMIT 1;
+
+    -- LEAST uebergeht NULL; bei gleichem Abstand zaehlt die Pause nicht
+    WITH skips AS (
+        SELECT s.due_date AS d, s.paused FROM finance.recurring_payment_skips s
+        WHERE s.recurring_payment_id = ANY(v_chain) AND s.due_date <= CURRENT_DATE
+          AND NOT EXISTS (SELECT 1 FROM finance.transactions t
+                          WHERE t.recurring_payment_id = ANY(v_chain) AND t.recurring_due_date = s.due_date))
+    SELECT array_agg(DISTINCT k.d) FILTER (WHERE NOT k.paused),
+           (SELECT z.d FROM skips z
+             WHERE z.paused AND abs(z.d - v_day) < LEAST(c_lead + 1, abs(v_occ.due_date - v_day), abs(v_dup - v_day),
+                                                         min(abs(k.d - v_day)) FILTER (WHERE NOT k.paused))
+             ORDER BY abs(z.d - v_day), z.d LIMIT 1)
+    INTO v_skipped, v_paused
+    FROM skips k;
+    IF v_paused IS NOT NULL THEN v_skipped := v_skipped || v_paused; END IF;
 
     IF v_occ.due_date IS NULL AND v_plan.status = 'active' THEN
         -- bis zum naechsten Termin des Kopfs, damit ein noch ausstehender Termin eines Vorgaengers zaehlt
@@ -91,12 +109,7 @@ BEGIN
                     ELSE 'No execution of savings plan "' || v_plan.name || '" is open'
                          || COALESCE('; the next one is due ' || v_next, '') || '.' END;
 
-    -- genannter Tag am naechsten an einem gebuchten Termin: derselbe Kauf noch einmal (LEAST uebergeht NULL)
-    SELECT t.recurring_due_date INTO v_dup
-    FROM finance.transactions t
-    WHERE t.recurring_payment_id = ANY(v_chain) AND t.recurring_due_date IS NOT NULL
-    ORDER BY abs(t.recurring_due_date - v_day), t.recurring_due_date DESC
-    LIMIT 1;
+    -- genannter Tag am naechsten an einem gebuchten Termin: derselbe Kauf noch einmal
     IF abs(v_dup - v_day) < LEAST(abs(v_occ.due_date - v_day), (SELECT min(abs(d - v_day)) FROM unnest(v_skipped) d)) THEN
         RETURN jsonb_build_object('ok', false, 'code', 'occurrence_booked', 'booked_due_date', v_dup,
             'reason', 'The purchase day ' || v_day || ' belongs to the execution due ' || v_dup || ', which is already booked; '
@@ -131,10 +144,15 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'code', 'occurrence_skipped',
             'skipped_due_dates', to_jsonb(v_show), 'skipped_more', cardinality(v_skipped) - cardinality(v_show),
             'booked_due_dates', to_jsonb(v_booked), 'booked_more', v_booked_all - cardinality(v_booked), 'single_purchases', v_buys,
-            'reason', v_state || ' Skipped when the account balance was confirmed, not booked: due ' || array_to_string(v_show, ', ')
-                || CASE WHEN cardinality(v_skipped) > cardinality(v_show)
-                        THEN ' and ' || (cardinality(v_skipped) - cardinality(v_show)) || ' more' ELSE '' END
-                || '. Ask the user which of these executions is meant; only for one of them offer tool_book_stock_buy with the real '
+            'reason', v_state
+                || CASE WHEN v_paused IS NOT NULL THEN ' Not executed because the plan was paused: due ' || v_paused || ' (ask whether the broker bought anyway).' ELSE '' END
+                || CASE WHEN v_paused IS NULL OR cardinality(v_show) > 1
+                        THEN ' Skipped when the account balance was confirmed, not booked: due '
+                             || array_to_string(array_remove(v_show, v_paused), ', ')
+                             || CASE WHEN cardinality(v_skipped) > cardinality(v_show)
+                                     THEN ' and ' || (cardinality(v_skipped) - cardinality(v_show)) || ' more' ELSE '' END || '.'
+                        ELSE '' END
+                || ' Ask the user which of these executions is meant; only for one of them offer tool_book_stock_buy with the real '
                 || 'purchase date (a linked savings goal gets no credit from it).'
                 || CASE WHEN jsonb_array_length(v_buys) > 0
                         THEN ' Purchases of this security already entered without the plan: '

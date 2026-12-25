@@ -13,6 +13,8 @@
 --   P5 "startet am" (upcoming_recurring_payments.starts_on) = erster Termin der Vorschau, auch bei abweichendem Geltungsbeginn
 --   P6 reine Verschiebung des Buchungstags: Zahl der Termine bleibt, jeder Monat behaelt genau einen, Antwort = Vorschau
 --   P7 Betrag und Buchungstag in einem Aufruf: jeder Monat behaelt genau einen Termin
+--   P8 geplante Aenderung (Betrag, auch mit neuem Tag) wieder loeschen (fn_delete_planned_change): Vorschau wie vor der Aenderung
+--   P9 Ende an jedem Tag um den Stichtag (fn_set_recurring_chain_end): genau die Termine bis dahin; Ende spaeter -> wieder alle
 -- Jeder Fall laeuft in einem eigenen Savepoint (SQLSTATE RS000 rollt ihn zurueck), damit die Konten je Fall leer sind.
 -- Feste Daten im Jahr 2031: Raster, Split und Vorschau-Fenster haengen dort nicht von "heute" ab.
 BEGIN;
@@ -47,7 +49,7 @@ DECLARE
   v_doms INT[] := ARRAY[NULL,1,15,28,-1,-2];
   v_dom INT; v_eff DATE; v_eff2 DATE; v_bounded BOOLEAN; v_k INT;
   v_before TEXT; v_after TEXT; v_dates0 DATE[]; v_dates1 DATE[]; v_sig TEXT; v_end0 NUMERIC; v_end1 NUMERIC;
-  v_n_split INT := 0; v_n_read INT := 0; v_n_book INT := 0; v_n_pause INT := 0; v_n_start INT := 0; v_n_shift INT := 0;
+  v_n_split INT := 0; v_n_read INT := 0; v_n_book INT := 0; v_n_pause INT := 0; v_n_start INT := 0; v_n_shift INT := 0; v_n_undo INT := 0; v_n_end INT := 0;
   r RECORD; o RECORD; v_tx INT; v_cnt INT;
 BEGIN
   SELECT (finance.fn_create_account('{"name":"__prop_cvp_giro__","account_type":"cash"}'::jsonb)->>'account_id')::int INTO v_giro;
@@ -203,7 +205,7 @@ BEGIN
         IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL P4: Pausieren abgelehnt %', v_res; END IF;
         IF pg_temp.sig_flows(v_giro, c_from, c_until) <> '' THEN
           RAISE EXCEPTION 'FAIL P4 [dom=% kette=%]: pausierte Zahlung steht noch in der Vorschau: %', v_dom, v_bounded, pg_temp.sig_flows(v_giro, c_from, c_until); END IF;
-        v_res := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_rp,'status','active'));
+        v_res := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_new,'status','active'));
         IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL P4: Fortsetzen abgelehnt %', v_res; END IF;
         v_after := pg_temp.sig_flows(v_giro, c_from, c_until);
         IF v_after <> v_before THEN
@@ -314,8 +316,62 @@ BEGIN
     END LOOP;
   END LOOP;
 
-  RAISE NOTICE 'PASS prop recurring change vs preview [P1 Split: % Faelle (je 2 Wechsel), P2 Sichten: %, P3 Buchen/Storno/Skip: %, P4 Pause/Fortsetzen: %, P5 startet am: %, P6/P7 Tag verschieben: %]',
-    v_n_split, v_n_read, v_n_book, v_n_pause, v_n_start, v_n_shift;
+  -- P8: loeschen = nie geaendert, je Stichtag x neuem Tag (NULL = nur Betrag) x befristet
+  FOREACH v_dom IN ARRAY ARRAY[NULL, 1, 5, 25, -1] LOOP
+    FOREACH v_bounded IN ARRAY ARRAY[false, true] LOOP
+      FOR v_k IN 0..45 BY 5 LOOP
+        BEGIN
+          v_eff := DATE '2031-05-02' + v_k;
+          v_res := finance.fn_create_recurring_payment(jsonb_build_object('name','__prop_cvp_p8__','account_id',v_giro,
+            'direction','expense','amount',100,'schedule_unit','month','schedule_day_of_month',15,'first_payment_date','2031-01-15')
+            || CASE WHEN v_bounded THEN jsonb_build_object('valid_to', DATE '2031-09-01' + v_k) ELSE '{}'::jsonb END);
+          v_rp := (v_res->>'recurring_payment_id')::int;
+          v_before := pg_temp.sig_flows(v_giro, c_from, c_until);
+          v_res := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_rp,'amount',120,'valid_from',v_eff)
+            || CASE WHEN v_dom IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('schedule_day_of_month', v_dom) END);
+          IF (v_res->>'split')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL P8 setup: %', v_res; END IF;
+          -- ueber das Werkzeug und direkt ueber den Helfer
+          IF v_bounded THEN v_res := finance.fn_delete_planned_change((v_res->>'recurring_payment_id')::int);
+          ELSE v_res := finance.fn_delete_recurring_payment('{"recurring_payment_name":"__prop_cvp_p8__"}'::jsonb); END IF;
+          v_after := pg_temp.sig_flows(v_giro, c_from, c_until);
+          IF (v_res->>'recurring_payment_id')::int IS DISTINCT FROM v_rp OR v_after <> v_before THEN
+            RAISE EXCEPTION 'FAIL P8 [stichtag=% tag->% befristet=%]: % statt % (%)', v_eff, v_dom, v_bounded, v_after, v_before, v_res; END IF;
+          v_n_undo := v_n_undo + 1;
+          RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback';
+        EXCEPTION WHEN SQLSTATE 'RS000' THEN NULL;
+        END;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+
+  -- P9: Kette aus drei Gliedern (120 ab 2031-05-10, 140 ab 2031-07-20), Ende je sechsten Tag und an den Grenztagen (Vortag und Stichtag)
+  FOR v_k IN SELECT g FROM generate_series(0, 200, 6) g UNION SELECT d - DATE '2031-03-01'
+      FROM unnest(ARRAY[DATE '2031-05-09', '2031-05-10', '2031-07-19', '2031-07-20']) d ORDER BY 1 LOOP
+    BEGIN
+      v_eff := DATE '2031-03-01' + v_k;
+      v_rp := (finance.fn_create_recurring_payment(jsonb_build_object('name','__prop_cvp_p9__','account_id',v_giro,
+        'direction','expense','amount',100,'schedule_unit','month','schedule_day_of_month',15,'first_payment_date','2031-01-15'))->>'recurring_payment_id')::int;
+      v_new := (finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_rp,'amount',120,'valid_from','2031-05-10'))->>'recurring_payment_id')::int;
+      v_new2 := (finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_new,'amount',140,'valid_from','2031-07-20'))->>'recurring_payment_id')::int;
+      v_before := pg_temp.sig_flows(v_giro, c_from, c_until);
+      v_res := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_new2,'valid_to',v_eff));
+      IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL P9 setup: %', v_res; END IF;
+      v_sig := (SELECT string_agg(x, ',' ORDER BY n) FROM unnest(string_to_array(v_before, ',')) WITH ORDINALITY u(x, n) WHERE split_part(x, '=', 1)::date <= v_eff);
+      v_after := pg_temp.sig_flows(v_giro, c_from, c_until);
+      IF v_after IS DISTINCT FROM v_sig OR finance.fn_recurring_last_due(v_new2) IS DISTINCT FROM
+           (SELECT max(u.due_date) FROM finance.fn_upcoming_payments(c_from, c_until) u WHERE u.recurring_payment_id IN (v_rp, v_new, v_new2)) THEN
+        RAISE EXCEPTION 'FAIL P9 [ende=%]: % statt %', v_eff, v_after, v_sig; END IF;
+      PERFORM finance.fn_set_recurring_chain_end(v_new2, c_until + 1);
+      IF pg_temp.sig_flows(v_giro, c_from, c_until) <> v_before THEN
+        RAISE EXCEPTION 'FAIL P9 [ende=% wieder verschoben]: % statt %', v_eff, pg_temp.sig_flows(v_giro, c_from, c_until), v_before; END IF;
+      v_n_end := v_n_end + 1;
+      RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback';
+    EXCEPTION WHEN SQLSTATE 'RS000' THEN NULL;
+    END;
+  END LOOP;
+
+  RAISE NOTICE 'PASS prop recurring change vs preview [P1 Split: % Faelle (je 2 Wechsel), P2 Sichten: %, P3 Buchen/Storno/Skip: %, P4 Pause/Fortsetzen: %, P5 startet am: %, P6/P7 Tag verschieben: %, P8 Aenderung loeschen: %, P9 Ende: %]',
+    v_n_split, v_n_read, v_n_book, v_n_pause, v_n_start, v_n_shift, v_n_undo, v_n_end;
 END $$;
 
 ROLLBACK;

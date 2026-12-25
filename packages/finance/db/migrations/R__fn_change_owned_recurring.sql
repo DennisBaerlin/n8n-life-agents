@@ -15,7 +15,8 @@
 --   Neuer Abbuchungstag bei gleicher Kadenz: jeder Monat behaelt genau einen Termin (in place fn_recurring_reanchor_day, im Split
 --     fn_recurring_day_shift); effective_from ist der gespeicherte Start der Zeile mit den neuen Bedingungen.
 --   Rueckgabe: {ok:true, recurring_payment_id (Kopf danach), split, previous_id (nur Split), effective_from}
---   | {ok:false, reason, ...} aus den Split-Guards bzw. ohne kommenden Termin. RAISE bei unbekannter rp-id.
+--   | {ok:false, reason, ...} aus den Split-Guards, ohne kommenden Termin oder bei neuem Tag ohne Monats-Rhythmus (code
+--   day_not_monthly; mit neuem Rhythmus geht er durch). RAISE bei unbekannter rp-id.
 --   Familie: fn_adjust_recurring_amount(p_rp_id, p_eff_from, p_amount) = neuer Betrag ab Stichtag fuer jede Kette (Konsumenten
 --   fn_apply_bank_statement Plan-Anpassung, fn_prompt_answer_price_up): Kette einer Versicherung/Vorsorge -> fn_change_owned_recurring,
 --   sonst fn_split_recurring_payment; p_amount signed; Rueckgabe der gerufenen fn.
@@ -40,6 +41,12 @@ BEGIN
      WHERE id = finance.fn_recurring_lineage_head(p_rp_id) FOR UPDATE;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Recurring payment % not found.', p_rp_id;
+    END IF;
+    IF COALESCE(p_unit, v_head.schedule_unit) = v_head.schedule_unit AND COALESCE(p_interval, v_head.schedule_interval) = v_head.schedule_interval THEN
+        v_res := finance.fn_recurring_day_reject(v_head.id, p_dom);
+        IF v_res IS NOT NULL THEN
+            RETURN v_res;
+        END IF;
     END IF;
 
     v_done := finance.fn_recurring_last_done(v_head.id);

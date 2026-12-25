@@ -333,4 +333,59 @@ BEGIN
   RAISE NOTICE 'PASS day_shift [gleicher Tag: kein first_due; Betrag+Tag am Glied mit Nachfolger abgelehnt]';
 END $$;
 
+-- TEST 21: neuer Tag bei Jahr und Woche -> day_not_monthly, unveraendert; derselbe Tag geht durch
+DO $$
+DECLARE v_acc int; v_rp int; v_r jsonb; v_unit text;
+BEGIN
+  v_acc := (finance.fn_create_account('{"name":"__test_dsh_konto2__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOREACH v_unit IN ARRAY ARRAY['year', 'week'] LOOP
+    v_r := finance.fn_create_recurring_payment(jsonb_build_object('name', '__test_dsh_' || v_unit || '__', 'account_id', v_acc, 'direction', 'expense',
+             'amount', 50, 'schedule_unit', v_unit, 'first_payment_date', '2031-03-10'));
+    v_rp := (v_r->>'recurring_payment_id')::int;
+    v_r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_rp, 'schedule_day_of_month', 20, 'notes', 'x'));
+    IF v_r->>'code' IS DISTINCT FROM 'day_not_monthly' OR EXISTS (SELECT 1 FROM finance.recurring_payments
+         WHERE id = v_rp AND (schedule_day_of_month IS NOT NULL OR notes IS NOT NULL)) THEN RAISE EXCEPTION 'FAIL day_shift [Tag bei %]: %', v_unit, v_r; END IF;
+    v_r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_rp, 'schedule_day_of_month', 10, 'notes', 'x'));
+    IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL day_shift [derselbe Tag bei %]: %', v_unit, v_r; END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS day_shift [neuer Tag ohne Monats-Rhythmus abgelehnt]';
+END $$;
+
+-- TEST 22: neuer Tag nach der letzten Rate -> no_payment_left statt einer zweiten Rate im selben Monat, auch mit Betrag
+DO $$
+DECLARE v_acc int; v_rp int; v_r jsonb; v_m date := (date_trunc('month', core.fn_today()) + interval '1 month')::date;
+BEGIN
+  v_acc := (finance.fn_create_account('{"name":"__test_dsh_konto3__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  v_r := finance.fn_create_recurring_payment(jsonb_build_object('name', '__test_dsh_last__', 'account_id', v_acc, 'direction', 'expense', 'amount', 50,
+           'schedule_unit', 'month', 'schedule_day_of_month', 5, 'first_payment_date', v_m + 4, 'valid_to', v_m + 26));
+  v_rp := (v_r->>'recurring_payment_id')::int;
+  INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp, v_m + 4);
+  v_r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_rp, 'schedule_day_of_month', 20));
+  IF v_r->>'code' IS DISTINCT FROM 'no_payment_left' OR (v_r->>'last_valid_day')::date IS DISTINCT FROM v_m + 26
+     OR pg_temp.cnt('__test_dsh_last__', v_m, v_m + 27) <> 1 THEN RAISE EXCEPTION 'FAIL day_shift [nach der letzten Rate]: %', v_r; END IF;
+  v_r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', v_rp, 'schedule_day_of_month', 20, 'amount', 60, 'valid_from', v_m + 6));
+  IF v_r->>'code' IS DISTINCT FROM 'no_payment_left' OR pg_temp.cnt('__test_dsh_last__', v_m, v_m + 27) <> 1 THEN
+    RAISE EXCEPTION 'FAIL day_shift [nach der letzten Rate, mit Betrag]: %', v_r; END IF;
+  RAISE NOTICE 'PASS day_shift [neuer Tag nach der letzten Rate abgelehnt]';
+END $$;
+
+-- TEST 23: neuer Tag nach der letzten Rate zusammen mit einem spaeteren Ende -> erste neue Rate erst im Folgemonat, auch mit Betrag
+DO $$
+DECLARE v_acc int; v_rp int; v_r jsonb; v_m date := (date_trunc('month', core.fn_today()) + interval '1 month')::date; v_b int;
+BEGIN
+  v_acc := (finance.fn_create_account('{"name":"__test_dsh_konto4__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOREACH v_b IN ARRAY ARRAY[NULL, 60] LOOP
+    v_r := finance.fn_create_recurring_payment(jsonb_build_object('name', '__test_dsh_ext' || COALESCE(v_b, 0) || '__', 'account_id', v_acc, 'direction', 'expense', 'amount', 50,
+             'schedule_unit', 'month', 'schedule_day_of_month', 5, 'first_payment_date', v_m + 4, 'valid_to', v_m + 26));
+    v_rp := (v_r->>'recurring_payment_id')::int;
+    INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date) VALUES (v_rp, v_m + 4);
+    v_r := finance.fn_set_recurring_payment(jsonb_strip_nulls(jsonb_build_object('recurring_payment_id', v_rp, 'schedule_day_of_month', 20, 'amount', v_b,
+             'valid_from', CASE WHEN v_b IS NOT NULL THEN v_m + 6 END, 'valid_to', v_m + 88)));
+    IF pg_temp.occ('__test_dsh_ext' || COALESCE(v_b, 0) || '__', v_m, v_m + 120) <> concat_ws(',', v_m + 4, (v_m + interval '1 month')::date + 19, (v_m + interval '2 months')::date + 19)
+       OR (v_r->>'first_due')::date IS DISTINCT FROM (v_m + interval '1 month')::date + 19 THEN
+      RAISE EXCEPTION 'FAIL day_shift [neuer Tag und spaeteres Ende, Betrag %]: % %', v_b, v_r, pg_temp.occ('__test_dsh_ext' || COALESCE(v_b, 0) || '__', v_m, v_m + 120); END IF;
+  END LOOP;
+  RAISE NOTICE 'PASS day_shift [neuer Tag und spaeteres Ende: keine zweite Rate im Monat]';
+END $$;
+
 ROLLBACK;

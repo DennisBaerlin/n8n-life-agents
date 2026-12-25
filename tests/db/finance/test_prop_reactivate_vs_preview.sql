@@ -3,6 +3,10 @@
 --   A1 nach dem Beenden/Pausieren zeigt die Vorschau keinen Termin und die Monatsrechnung keine Zeile mehr
 --   A2 nach dem Reaktivieren zeigt die Vorschau wieder Termine, die Monatsrechnung den Beitrag, und die Vertrags-Sicht
 --      nennt denselben Betrag; ein schon gebuchter Termin wird nicht erneut faellig
+--   A4 freistehende Zahlung mit geplanter Aenderung, pausiert oder beendet, laeuft ab einem Tag wieder: ab dort zeigt die Vorschau
+--      genau das Raster mit dem je Termin geltenden Betrag, vor dem Start ist nichts nachzufordern
+--   A5 dasselbe mit neuem Tag: Vorschau = Faelligkeit = Karte, je Monat hoechstens eine Rate, aus der Pause nichts offen; die Karte
+--      nennt die uebersprungenen Termine, auch ohne gespeicherten Pausenbeginn (dann zaehlt alles nach dem letzten erledigten Termin)
 -- Vertragsarten: Vorsorge (schliessen mit Historie -> aktiv; pausieren -> aktiv), Sparplan (schliessen mit Historie -> aktiv).
 BEGIN;
 
@@ -128,6 +132,108 @@ BEGIN
   END;
 
   RAISE NOTICE 'PASS prop reactivate vs preview [% Faelle, A1-A3]', v_n;
+END $$;
+
+DO $$
+DECLARE
+  v_m DATE := date_trunc('month', core.fn_today())::date; v_chg DATE; v_first DATE; v_start DATE; v_until DATE; v_end DATE := core.fn_today() - 1;
+  v_acc INT; v_a INT; v_b INT; v_dom SMALLINT; v_how TEXT; v_r JSONB; v_is TEXT; v_soll TEXT; v_n INT := 0;
+BEGIN
+  v_chg := (v_m + interval '3 months')::date; v_until := (v_m + interval '7 months')::date;
+  v_acc := (finance.fn_create_account('{"name":"__prop_rvp_frei__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOREACH v_dom IN ARRAY ARRAY[1, 5, 28, -1]::smallint[] LOOP
+    FOREACH v_how IN ARRAY ARRAY['paused', 'ended'] LOOP
+      FOREACH v_start IN ARRAY ARRAY[core.fn_today(), v_m + 40, v_chg - 1, v_chg, v_chg + 10] LOOP
+        BEGIN
+          v_first := finance.fn_schedule_first_from((v_m - interval '4 months')::date, 1, 'month', v_dom, NULL, (v_m - interval '3 months')::date);
+          v_a := finance.fn_add_recurring_payment(v_acc, -50, '__prop_rvp_frei__', 1::smallint, 'month', v_dom, v_first, v_first, NULL, NULL, NULL);
+          v_b := (finance.fn_split_recurring_payment(v_a, v_chg, -55, NULL, NULL, NULL, NULL, NULL, NULL)->>'recurring_payment_id')::int;
+          IF v_how = 'paused' THEN
+            UPDATE finance.recurring_payments SET status = 'paused' WHERE id IN (v_a, v_b);
+            UPDATE finance.recurring_payments SET paused_since = v_first WHERE id IN (v_a, v_b);
+            v_r := CASE WHEN v_start = core.fn_today() THEN finance.fn_resume_recurring_chain(v_b, v_start) || '{"ok":true}'
+                        ELSE finance.fn_resume_recurring_from(v_b, v_start) END;
+          ELSE
+            PERFORM finance.fn_set_recurring_chain_end(v_b, v_end);
+            v_r := finance.fn_restart_recurring_chain(v_b, v_start);
+          END IF;
+          IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL A4 [% Tag % ab %]: %', v_how, v_dom, v_start, v_r; END IF;
+          SELECT string_agg(u.due_date || '=' || abs(u.amount)::int, ' ' ORDER BY u.due_date) INTO v_is FROM finance.fn_upcoming_payments(core.fn_today(), v_until) u
+           WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_a));
+          -- beendet vor der Aenderung: liegt ihr Stichtag nach dem Start, entfaellt sie; sonst gilt ihr Betrag
+          SELECT string_agg(d || '=' || CASE WHEN v_how = 'paused' THEN CASE WHEN d < v_chg THEN 50 ELSE 55 END
+                                             WHEN v_chg > v_start THEN 50 ELSE 55 END, ' ' ORDER BY d) INTO v_soll
+            FROM finance.fn_schedule_occurrences(v_first, 1, 'month', v_dom, NULL, v_start, v_until) d;
+          IF v_is IS DISTINCT FROM v_soll THEN RAISE EXCEPTION 'FAIL A4 [% Tag % ab %]: Vorschau % statt %', v_how, v_dom, v_start, v_is, v_soll; END IF;
+          IF EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(CASE v_how WHEN 'paused' THEN v_first ELSE v_end END, v_start - 1) o
+                      WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_a))) THEN
+            RAISE EXCEPTION 'FAIL A4 [% Tag % ab %]: Termin vor dem Start offen', v_how, v_dom, v_start; END IF;
+          v_n := v_n + 1;
+          RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback';
+        EXCEPTION WHEN SQLSTATE 'RS000' THEN NULL;
+        END;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+  RAISE NOTICE 'PASS prop reactivate vs preview [A4: % Faelle]', v_n;
+END $$;
+
+DO $$
+DECLARE
+  v_m DATE := date_trunc('month', core.fn_today())::date; v_until DATE; v_since DATE; v_start DATE; v_pause DATE; v_ab DATE; v_counted DATE;
+  v_acc INT; v_rp INT; v_alt SMALLINT; v_neu SMALLINT; v_b INT; v_r JSONB; v_skip JSONB; v_note JSONB; v_is TEXT; v_soll TEXT; v_n INT := 0; v_what TEXT;
+BEGIN
+  v_until := (v_m + interval '6 months')::date - 1; v_since := (v_m - interval '4 months')::date;
+  v_acc := (finance.fn_create_account('{"name":"__prop_rvp_tag__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  FOR v_alt, v_neu, v_start, v_pause, v_b IN
+      SELECT a, n, s, p, b FROM unnest(ARRAY[1, 5, 12, 20, 28, -1]::smallint[]) a, unnest(ARRAY[1, 5, 12, 20, 28, -1]::smallint[]) n,
+             unnest(ARRAY[core.fn_today(), v_m + 40, v_m + 75]) s, unnest(ARRAY[(v_m - interval '2 months')::date, core.fn_today(), NULL]) p, unnest(ARRAY[NULL, 60, 70]) b
+       WHERE a <> n LOOP
+    BEGIN
+      v_what := format('Tag %s -> %s ab %s, pausiert seit %s, Betrag %s', v_alt, v_neu, v_start, v_pause, v_b);
+      v_ab := COALESCE(v_pause, (v_m - interval '2 months')::date);
+      v_rp := finance.fn_add_recurring_payment(v_acc, -50, '__prop_rvp_tag__', 1::smallint, 'month', v_alt, v_since, v_since, NULL, NULL, NULL);
+      UPDATE finance.recurring_payments SET status = 'paused' WHERE id = v_rp;
+      UPDATE finance.recurring_payments SET paused_since = v_pause WHERE id = v_rp;
+      IF v_pause IS NULL THEN
+        INSERT INTO finance.recurring_payment_skips (recurring_payment_id, due_date)
+          SELECT v_rp, d FROM finance.fn_schedule_occurrences(v_since, 1, 'month', v_alt, NULL, v_since, v_ab - 1) d;
+      END IF;
+      IF v_b = 70 THEN   -- der Helfer allein
+        v_r := finance.fn_resume_recurring_terms(v_rp, v_start, -v_b, v_neu, NULL);
+        v_r := v_r || jsonb_build_object('first_due', finance.fn_recurring_next_open((v_r->>'recurring_payment_id')::int, v_start));
+      ELSE
+        v_r := finance.fn_set_recurring_payment(jsonb_strip_nulls(jsonb_build_object('recurring_payment_id', v_rp, 'status', 'active', 'valid_from', v_start,
+                 'schedule_day_of_month', v_neu, 'amount', v_b)));
+      END IF;
+      IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL A5 [%]: %', v_what, v_r; END IF;
+      -- Soll: alle neuen Tage ab dem Start, ausser im Monat eines alten Termins, der schon vor der Pause faellig war
+      SELECT max(d) INTO v_counted FROM finance.fn_schedule_occurrences(v_since, 1, 'month', v_alt, NULL, v_since, v_ab - 1) d;
+      SELECT string_agg(d || '=' || COALESCE(v_b, 50), ' ' ORDER BY d) INTO v_soll FROM finance.fn_schedule_occurrences(v_since, 1, 'month', v_neu, NULL, v_start, v_until) d
+       WHERE date_trunc('month', d) > date_trunc('month', v_counted);
+      SELECT string_agg(u.due_date || '=' || abs(u.amount)::int, ' ' ORDER BY u.due_date) INTO v_is FROM finance.fn_upcoming_payments(core.fn_today(), v_until) u
+       WHERE u.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp));
+      IF v_is IS DISTINCT FROM v_soll THEN RAISE EXCEPTION 'FAIL A5 [%]: Vorschau % statt %', v_what, v_is, v_soll; END IF;
+      IF (v_r->>'first_due')::date IS DISTINCT FROM split_part(v_soll, '=', 1)::date THEN RAISE EXCEPTION 'FAIL A5 [%]: Karte % statt %', v_what, v_r->>'first_due', v_soll; END IF;
+      -- offen vor dem Start: hoechstens, was schon vor der Pause offen war
+      IF EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(v_ab, v_start - 1) o WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp))) THEN
+        RAISE EXCEPTION 'FAIL A5 [%]: Termin aus der Pause offen', v_what; END IF;
+      -- Karte: beim Fortsetzen ab heute genau die alten Termine der Pause
+      SELECT COALESCE(jsonb_agg(d ORDER BY d), '[]') INTO v_skip FROM finance.fn_schedule_occurrences(v_since, 1, 'month', v_alt, NULL, v_ab, core.fn_today() - 1) d
+       WHERE v_start = core.fn_today();
+      IF v_b = 70 THEN v_note := COALESCE(v_r->'skipped', '[]');
+      ELSE SELECT COALESCE(jsonb_agg(x->'value' ORDER BY i), '[]') INTO v_note FROM jsonb_array_elements(v_r->'card_lines') c,
+                  jsonb_array_elements(c->'params'->'dates'->'value') WITH ORDINALITY y(x, i) WHERE c->>'value' = 'finance.note.recurring_skipped';
+      END IF;
+      IF v_note <> v_skip THEN RAISE EXCEPTION 'FAIL A5 [%]: uebersprungen % statt %', v_what, v_note, v_skip; END IF;
+      IF EXISTS (SELECT 1 FROM finance.fn_recurring_due_open(v_since, v_until) o WHERE o.recurring_payment_id IN (SELECT finance.fn_recurring_lineage(v_rp))
+                  GROUP BY date_trunc('month', o.due_date) HAVING count(*) > 1) THEN RAISE EXCEPTION 'FAIL A5 [%]: zwei Raten in einem Monat', v_what; END IF;
+      v_n := v_n + 1;
+      RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback';
+    EXCEPTION WHEN SQLSTATE 'RS000' THEN NULL;
+    END;
+  END LOOP;
+  RAISE NOTICE 'PASS prop reactivate vs preview [A5: % Faelle]', v_n;
 END $$;
 
 ROLLBACK;

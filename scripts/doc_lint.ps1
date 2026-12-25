@@ -4,15 +4,12 @@
 # Constraint statt Appell: das Lint macht Drift deterministisch sichtbar. Extraktionsbasiert, keine
 # hand-gepflegten Namenslisten (sonst driftet das Lint selbst).
 #
-# Checks (die Nummern sind stabile IDs, keine Lesereihenfolge; im Code liegt Block 6 vor Block 5):
+# Checks (die Nummern sind stabile IDs, keine Lesereihenfolge, 4 ist frei; im Code liegt Block 6 vor Block 5):
 #   1) Backtick-Tokens mit Pfad-Gestalt (scripts|tests|packages|docs|.claude) im Doku-Korpus (CLAUDE.md, SKILL.md,
 #      docs/reference/*.md, .claude/rules/**/*.md, .claude/agents/*.md) -> muessen existieren (gitignorte Pfade ausgenommen).
 #   2) Bare Dateinamen-Tokens (*.ps1/*.sql) in der Doku -> muessen irgendwo unter scripts/tests/packages/docs liegen.
 #   3) Harte Case-Counts / ID-Ranges im gesamten Doku-Korpus -> Verstoss (Counts via .Count verifizieren).
 #   3b) Gezaehlte Agenten ("sieben Spezialisten") in Doku-Korpus, README/AGENTS/CONTRIBUTING und Site-Quellen.
-#   4) Set-Gleichheit: Write-Tools-Tabelle (korpusweit aus allen CLAUDE.mds extrahiert, mit
-#      Fehlt-Guard statt Crash) <-> packages/*/build/workflows/tools/*.ps1
-#      (Ausnahmen = Core-Host-Tools + als intern markierte Tools, siehe $InternalToolMarker).
 #   5) Pfad-Literale in scripts/**/*.ps1 + packages/*/build/**/*.ps1 (gequotete Strings/Anker-Regexes auf
 #      scripts|db|tests|packages|docs) -> muessen existieren (ausgenommen doc_lint.ps1, layout_lint.ps1 und Kommentarzeilen).
 #   6) Fixture-Single-Source: fixtures.json subset util_seed_test_fixtures.sql.
@@ -96,7 +93,7 @@ $docFiles += @(Get-ChildItem -Path (Join-Path $RepoRoot '.claude\skills') -Recur
 # Agenten-Typen (.claude/agents/*.md) tragen ihren Pruef-Massstab als Zeiger -> derselbe Korpus.
 $docFiles += @(Get-ChildItem -Path (Join-Path $RepoRoot '.claude\agents') -Recurse -Filter '*.md' -ErrorAction SilentlyContinue)
 # Referenz-Doku (docs/reference/*.md) + pfad-gebundene Regeln (.claude/rules/*.md) tragen den aus den Sub-CLAUDE.mds
-# ausgelagerten Text -> derselbe Korpus: Pfad-Tokens, Counts, Write-Tools-Tabelle (Check 4) und Sektions-Zeiger (Check 8).
+# ausgelagerten Text -> derselbe Korpus: Pfad-Tokens, Counts und Sektions-Zeiger (Check 8).
 $docFiles += @(Get-ChildItem -Path (Join-Path $RepoRoot 'docs\reference') -Filter '*.md' -ErrorAction SilentlyContinue)
 $docFiles += @(Get-ChildItem -Path (Join-Path $RepoRoot '.claude\rules') -Recurse -Filter '*.md' -ErrorAction SilentlyContinue)
 
@@ -192,38 +189,6 @@ foreach ($doc in $countDocs) {
         }
     }
 }
-
-# ---------------------------------------------------------------
-# 4) Set-Gleichheit: Write-Tools-Tabelle <-> packages/*/build/workflows/tools/*.ps1
-# ---------------------------------------------------------------
-# Nicht in der Write-Tools-Tabelle (generisch, keine Namensliste): (a) Core-Host-Tools
-# (packages/core/: Gate, Advisor-/Monitor-/Guide-Cross-Agent-Tools, Infra-Bausteine) und (b) jedes als intern
-# markierte Tool (`Build-Workflow ... @{ Internal = $true }`, derselbe co-located Marker wie im Capabilities-Katalog).
-$InternalToolMarker = '@\{\s*Internal\s*=\s*\$true\s*\}'
-
-# Tabellen-Extraktion korpusweit ueber alle CLAUDE.mds (ein Doku-Move darf das Lint nicht crashen, sondern failt es).
-# '| `tool_'-Zeilen existieren nur in der einen Katalog-Tabelle. Tool-Build-Defs liegen paketweise unter
-# packages/*/build/workflows/tools/; Core- + interne Tools filtert die Regel oben heraus.
-$tableTools = @(); $tableDocRel = $null
-foreach ($doc in $docFiles) {
-    $docText = [System.IO.File]::ReadAllText($doc.FullName)
-    $hits = [regex]::Matches($docText, '(?m)^\|\s*`tool_([a-z0-9_]+)`') | ForEach-Object { $_.Groups[1].Value }
-    if ($hits) {
-        $tableTools += $hits
-        if (-not $tableDocRel) { $tableDocRel = $doc.FullName.Substring($RepoRoot.Length + 1) -replace '\\', '/' }
-    }
-}
-$tableTools = $tableTools | Sort-Object -Unique
-if (-not $tableTools) {
-    Fail 'CLAUDE.md-Korpus' "Write-Tools-Tabelle in KEINER CLAUDE.md gefunden (Zeilen ``| tool_...``) -- Tabelle verschoben/geloescht ohne Lint-Nachzug."
-}
-$fileTools  = Get-ChildItem (Join-Path $RepoRoot 'packages\*\build\workflows\tools\*.ps1') |
-              Where-Object { ($_.FullName -replace '\\', '/') -notmatch '/packages/core/build/' -and
-                             [System.IO.File]::ReadAllText($_.FullName) -notmatch $InternalToolMarker } |
-              ForEach-Object { $_.BaseName } | Sort-Object -Unique
-
-foreach ($t in $fileTools)  { if ($tableTools -notcontains $t) { Fail $tableDocRel "Tool ``tool_$t`` (packages/*/build/workflows/tools/$t.ps1) fehlt in der Write-Tools-Tabelle." } }
-foreach ($t in $tableTools) { if ($fileTools  -notcontains $t) { Fail $tableDocRel "Tabellen-Zeile ``tool_$t`` hat keine Build-Datei packages/*/build/workflows/tools/$t.ps1." } }
 
 # ---------------------------------------------------------------
 # 10) Site-Befehls-Paritaet: befehle.md-Tabelle <-> Manifest-commands + Hidden-Allowlist

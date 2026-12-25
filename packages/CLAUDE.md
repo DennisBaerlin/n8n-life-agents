@@ -1,13 +1,13 @@
 # Pakete — paket-übergreifende Konventionen (lädt beim Arbeiten in `packages/`)
 
-Geteilte Gesetze für alle Pakete; Domänen-Deltas → `packages/<pkg>/CLAUDE.md`. Vertrag `docs/package-contract.md`, fn-Kontrakte `docs/fn_catalog.md`, Mechanik und Begründungen → `docs/reference/packages.md`.
+Geteilte Gesetze für alle Pakete; Domänen-Deltas → `packages/<pkg>/CLAUDE.md`. Vertrag `docs/package-contract.md`, fn-Kontrakte `docs/fn_catalog.md`, Gründe und Fallen → `docs/reference/packages.md`.
 
 - **Schema-SoT** = die idempotenten `packages/<pkg>/db/*.sql` + `R__fn_*.sql` (ein Thema je Datei, Hilfs-fns dürfen mit); Init und R__ synchron halten, per-fn-Verhalten steht im Katalog. DB-Gesetze → `.claude/rules/sql.md`.
 - **Struktur-Invariante** (`layout_lint.ps1`): Allow-Sets nur per begründetem Edit der In-Skript-Arrays bzw. `scripts/build/retired_paths_allowlist.json`; das rote Gate ist der Kontrollpunkt, kein Fehler.
 
 ## Workflow-Bau
 
-Autoren-Regeln für jeden Workflow/Def; Engine-Mechanik → `scripts/build/CLAUDE.md`, Lifecycle-Mechanik → `docs/reference/packages.md`.
+Autoren-Regeln für jeden Workflow/Def; Engine-Mechanik → `scripts/build/CLAUDE.md`, Lifecycle → `scripts/build/lib/workflow_lifecycle.ps1`.
 
 - **IDs:** der Autor vergibt die 16-Zeichen-nanoid im Dateinamen `packages/<pkg>/workflows/<id>-<name>.json`; `import:workflow` ist id-erhaltend. Keine hardcodierten Workflow-IDs: jede Cross-Referenz per `Get-RequiredWorkflowId` (name-aufgelöst). Flow: `build.ps1` → Substrat `bootstrap_test_stack.ps1` (spielt nur Geänderte ein; frisch: `-Reset`).
 - **Core-Dienste nie über den physischen Namen:** Paket-Defs nutzen `core:<alias>` (`Resolve-CoreServiceAlias`, SSOT `packages/core/manifest.json` `provides.services`); Fremd-Paket-Werkzeuge nie literal binden, immer über `agent.sub_dispatch_tool` + `Add-ServiceTools` (Vertrag `docs/package-contract.md` §5.1; `contract_lint` 6).

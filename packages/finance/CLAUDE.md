@@ -1,6 +1,6 @@
 # Finance-Paket — Domänen-Regeln (lädt beim Arbeiten in `packages/finance/`)
 
-Buchhalter (`agent.finance`, CQRS) + Berater (`agent.finance_advisor`, bucht nie; Daten-Ausnahmen im Def-Kopf). Core-Maschinen → `packages/core/CLAUDE.md`, Mechanik und View-Semantik → `docs/reference/finance.md`.
+Buchhalter (`agent.finance`, CQRS) + Berater (`agent.finance_advisor`, bucht nie; Daten-Ausnahmen im Def-Kopf). Core-Maschinen → `packages/core/CLAUDE.md`, Gründe und Fallen → `docs/reference/finance.md`.
 
 ## Advisor (finance-Delta zu `agent.advisor_plans`)
 

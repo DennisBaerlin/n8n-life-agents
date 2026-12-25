@@ -4,7 +4,7 @@
 # `update --run-requested` und alle 2 h `update --check`) — zusammen mit common.sh, deploy_workflows.sh (Owner-chat_id aus
 # der DB) und fetch_release.sh (_gh_http). Laeuft als root; n8n bleibt ohne Rechte.
 #
-# Ablauf (Mechanik + Begruendung -> docs/reference/provisioning.md *Update im Chat*):
+# Ablauf (Begruendung -> docs/reference/provisioning.md *Update im Chat*):
 #   Check:  GET /releases (anonym, 1 Abfrage) -> jq-Auszug -> core.fn_release_card (faellig? Text/Knoepfe in Owner-
 #           Sprache) -> Karte per Bot-API -> erst nach 2xx core.fn_release_card_sent (Latch). Fehler = nur Log.
 #   Runner: Update-Sperre (flock -n, sonst auslassen) -> core.fn_update_request_claim (haengende schliessen + offenen

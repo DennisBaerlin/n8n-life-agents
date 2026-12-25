@@ -2044,7 +2044,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS finance_depot_holdings_symbol_uq
 -- Konten, je via fn_to_eur konvertiert) + Depot-Anteil (signed SUM(fn_to_eur(delta_native, currency, value_date))
 -- je Ziel — ein append-only Reserve-Journal). Nicht der Raten-Zaehler. Der Marktwert eines Depots ist Deckel/Deckung (depot_
 -- reserve_status), nie die gespeicherte Reserve (Kurs-Explosion blaeht den Fortschritt nicht auf).
--- Details docs/reference/finance.md "Sparziel-Reserve".
+-- Regeln: Kopf von savings_goal_reserve_entries (unten); Gruende: docs/reference/finance.md "Sparziel-Reserve".
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS finance.savings_goals (
@@ -3314,7 +3314,7 @@ $$;
 --     core.advisor.price_stale_days, Default 7, Vergleich '>') | 'ok'. EINE Regel fuer depot_holdings_overview,
 --     fn_holding_price_status, fn_advisor_review. as_of ist das ABRUF-Datum (fn_upsert_market_prices) -> ein
 --     Wochenende macht nie stale; ein eingefrorener Kurs eines vom Handel genommenen Papiers bleibt 'ok' (bekannte
---     Grenze, docs/reference/finance.md).
+--     Grenze).
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_feed_symbol(p_isin text, p_symbol text, p_provider_symbol text)
 RETURNS text LANGUAGE sql IMMUTABLE AS $$

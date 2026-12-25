@@ -11,8 +11,9 @@
 --   Kontowaehrung: Kontoauszug/Broker-Datei), savings_goal_name (siehe Umschichten).
 --   Kurswaehrung (genannt, sonst gespeicherte Notierung der Position) != Verrechnungskonto ohne Gutschrift ->
 --   {ok:false, code:'price_currency_mismatch', price_currency, settlement_currency}; keine bekannt -> {ok:false, code:'price_currency_missing'}.
---   Rueckgabe: ok:true -> {ok:true, sell_tx_id, settlement_balance (neuer Saldo des Verrechnungskontos), proceeds
---   (gebuchter Netto-Erloes), remaining_shares (Trigger-gepflegt), effective}. ok:false ohne Write und ohne RAISE
+--   Rueckgabe: ok:true -> {ok:true, sell_tx_id, settlement_balance (neuer Saldo des Verrechnungskontos), settlement_change
+--   (DB-Delta; 0 mit Hinweis in card_lines, wenn der Verkauf schon im bestaetigten Stand oder Startbetrag steckt:
+--   fn_offset_confirmed_trade), proceeds (gebuchter Netto-Erloes), remaining_shares (Trigger-gepflegt), effective, card_lines?}. ok:false ohne Write und ohne RAISE
 --   ({reason, ...}; das Tool reicht reason an den Agenten): oversell (mit available, requested), nicht-positive
 --   oder unlesbare shares/Kurs, unlesbare (fn_resolve_numeric_inputs) oder negative Gebuehr, > 8 Stueck-Stellen oder Erloes <= 0 Cent via fn_trade_amount_reason, Kurswaehrung
 --   (s. o.), total_credited und Kurs widersprechen sich, {code:'invalid_date'}.
@@ -58,6 +59,8 @@ DECLARE
     v_m       NUMERIC;   -- umgeschichteter Betrag (Depot-/Settlement-Waehrung)
     v_cur     NUMERIC;
     v_nums    JSONB;
+    v_bal_before NUMERIC;
+    v_card    JSONB;     -- Hinweis, wenn der Verkauf schon im Kontostand steckt
 BEGIN
     v_nums := finance.fn_resolve_numeric_inputs(p, ARRAY['order_fee']);
     IF NOT (v_nums->>'ok')::boolean THEN RETURN v_nums; END IF;
@@ -104,6 +107,9 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'reason', v_reason);
     END IF;
 
+    -- Konto vor Position sperren (Grund: fn_book_stock_buy)
+    PERFORM 1 FROM finance.account_balances WHERE account_id = v_settle FOR UPDATE;
+    SELECT balance INTO v_bal_before FROM finance.account_balances WHERE account_id = v_settle;
     -- Holding-not-found bleibt RAISE-Backstop (Tool faengt es vor dem Gate ab).
     -- FOR UPDATE: Holding-Zeile sperren (Cron und Chat) -> kein TOCTOU zwischen Oversell-Pruefung und Insert.
     SELECT shares INTO v_avail FROM finance.depot_holdings WHERE id = v_holding FOR UPDATE;
@@ -195,6 +201,7 @@ BEGIN
         SELECT current_amount INTO v_cur FROM finance.savings_goal_progress WHERE id = v_goal;
     END IF;
 
+    v_card := finance.fn_offset_confirmed_trade(v_sell);
     -- Post-State nach den Triggern: Verrechnungskonto-Saldo + Rest-Stuecke.
     SELECT balance INTO v_bal
     FROM finance.account_balances WHERE account_id = v_settle;
@@ -203,10 +210,12 @@ BEGIN
 
     RETURN jsonb_build_object('ok', true, 'sell_tx_id', v_sell,
         'settlement_balance', v_bal,
+        'settlement_change', v_bal - COALESCE(v_bal_before, 0),
         'proceeds', v_proceeds,
         'remaining_shares', v_remain,
         'effective', (v_dates->'resolved') || jsonb_build_object('transaction_date', v_date, 'order_fee', v_fee)
                       || CASE WHEN v_total IS NOT NULL THEN jsonb_build_object('price_per_share', v_price) ELSE '{}'::jsonb END)
+        || CASE WHEN v_card IS NOT NULL THEN jsonb_build_object('card_lines', v_card) ELSE '{}'::jsonb END
         || CASE WHEN v_goal IS NOT NULL
                 THEN jsonb_build_object('derisk_amount', v_m, 'current_amount', round(COALESCE(v_cur, 0), 2))
                 ELSE '{}'::jsonb END;

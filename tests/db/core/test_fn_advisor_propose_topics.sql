@@ -169,4 +169,46 @@ BEGIN
   RAISE NOTICE 'PASS [6 deferred_entries]';
 END $$;
 
+CREATE OR REPLACE FUNCTION pg_temp.sv(p_sec text, p_topic text, p_text text, p_more jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT agent.fn_advisor_save_section(jsonb_strip_nulls(jsonb_build_object('domain','__pr__','chat_id','111','section_key',p_sec,'topic',p_topic,'section_content',p_text)) || p_more) $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pub() RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT agent.fn_advisor_publish_plan('{"domain":"__pr__","chat_id":"111","check_findings":"[]","check_passes":1,"reminders":"[]"}') $f$;
+CREATE OR REPLACE FUNCTION pg_temp.st(p_status text DEFAULT 'draft') RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT interview_state FROM agent.advisor_plans WHERE domain='__pr__' AND status=p_status $f$;
+
+-- Streichen steht als eigene Zeile auf der Karte, der Probelauf hinterlaesst nichts.
+DO $$
+DECLARE r jsonb; v_lines jsonb; v_topics jsonb;
+BEGIN
+  INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
+  VALUES ('family','t',NULL,'lazy','f', jsonb_build_object('facts', jsonb_build_object('persons', jsonb_build_array(
+    jsonb_build_object('person_id','erika','first_name','Erika','last_name','M','role','owner','birth_date','1980-05-20','telegram_user_id',111,'language','de')))))
+  ON CONFLICT (name) DO UPDATE SET metadata = EXCLUDED.metadata;
+
+  INSERT INTO core.advisors (domain, plan_context, review_fn, advisor_agent, package, plan_step)
+  VALUES ('__pr__','__pr___planning','finance.fn_advisor_review','agent.finance_advisor','core',true);
+  PERFORM pg_temp.sv('a','X','x'); PERFORM pg_temp.sv('a','Y','y');
+  r := agent.fn_advisor_propose_topics('{"domain":"__pr__","chat_id":"111","section_key":"a","topics":[{"topic":"X","content":"Brauchen wir nicht mehr.","remove":true}]}');
+  IF ((r->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [remove Karte]: %', r; END IF;
+  SELECT card->'lines' INTO v_lines FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>0)::bigint;
+  IF (NOT v_lines @> '[{"key":"core.prompt.topic_remove","params":{"topic":"X"}}]' OR v_lines::text LIKE '%topic_keep%' OR jsonb_array_length(pg_temp.st()->'a'->'topics') <> 2) IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [remove Zeile]: %', v_lines; END IF;
+  -- mitgeschicktes, das ein Streichen nicht speichert, steht weder auf der Karte noch im Auftrag des Knopfs; resolves gilt
+  PERFORM pg_temp.sv('a','Z','z','{"open_points":["offen"]}');
+  r := agent.fn_advisor_propose_topics('{"domain":"__pr__","chat_id":"111","section_key":"a","topics":[{"topic":"X","content":"Brauchen wir nicht mehr.","remove":"true",
+         "why":"Hintergrund","open_points":["noch klaeren"],"handoff_tasks":[{"kind":"other","text":"Rate 300"}],"section_data":{"goal":{"x":1}},"replaces_topic":"Y","resolves":[1]}]}');
+  SELECT card->'lines', payload->'topics' INTO v_lines, v_topics FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>0)::bigint;
+  IF ((r->>'ok')::boolean IS NOT TRUE OR v_topics IS DISTINCT FROM '[{"topic":"X","section_content":"Brauchen wir nicht mehr.","remove":"true","resolves":[1]}]'
+     OR v_lines::text ~ 'Hintergrund|noch klaeren|Rate 300' OR v_lines::text NOT LIKE '%Brauchen wir nicht mehr.%') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [remove Beifang]: % % %', r, v_topics, v_lines; END IF;
+  RAISE NOTICE 'PASS [remove Karte]';
+
+  -- ohne Thema steht auf der Karte und im Merktext der Abschnitt, wie ihn der Nutzer kennt
+  INSERT INTO core.ui_texts (key, lang, text, package) VALUES ('core.plan_section.ohne', 'de', 'Laufende Kosten', 'core') ON CONFLICT (key, lang) DO UPDATE SET text = EXCLUDED.text;
+  r := agent.fn_advisor_propose_topics('{"domain":"__pr__","chat_id":"111","section_key":"ohne","topics":[{"content":"Alles zusammen."}]}');
+  SELECT card->'lines', payload->'label' INTO v_lines, v_topics FROM agent.chat_prompts WHERE id = (r->'prompt_ids'->>0)::bigint;
+  IF ((r->>'ok')::boolean IS NOT TRUE OR NOT v_lines @> '[{"key":"core.prompt.topic_keep","params":{"topic":"Laufende Kosten"}}]' OR v_topics IS DISTINCT FROM '"ohne: Laufende Kosten"') IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [ohne Thema]: % % %', r, v_topics, v_lines; END IF;
+  RAISE NOTICE 'PASS [ohne Thema]';
+END $$;
+
 ROLLBACK;

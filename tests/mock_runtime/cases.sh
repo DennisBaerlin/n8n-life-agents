@@ -721,6 +721,14 @@ eq B.dateiname-dev "lifeagents-backup-20261112033000-${_id1}-vdev.nla.enc" "$(_b
 eq B.kennung-aus-name "$_id1" "$(_bkp_file_key_id "/x/lifeagents-backup-20261112033000-${_id1}-v0.44.0.nla.enc")"
 eq B.kennung-umbenannte-kopie "$_id1" "$(_bkp_file_key_id "Kopie von lifeagents-backup-20261112033000-${_id1}-v0.44.0 (1).nla.enc")"
 eq B.aufraeumen-nie-umbenannte '' "$(printf 'Kopie von lifeagents-backup-20261112033000-%s-v0.44.0.nla.enc\n' "$_id1" | _bkp_rotate_victims 0 "$_id1")"
+# Sicherungen vor einer Wiederherstellung (…_vorher): eigener Name, eigene Auswahl; keine der beiden Arten verdraengt die andere.
+_vorher="lifeagents-backup-20261130033000-${_id1}-v0.44.0_vorher.nla.enc"
+eq B.dateiname-vorher "$_vorher" "$(_bkp_file_name 20261130033000 "$_id1" v0.44.0 _vorher)"
+eq B.kennung-vorher "$_id1" "$(_bkp_file_key_id "$_vorher")"
+_beide="$(printf '%s\n' "$_names"; for i in $(seq 10 25); do printf 'lifeagents-backup-202612%02d033000-%s-v0.44.0_vorher.nla.enc\n' "$i" "$_id1"; done)"
+eq B.aufraeumen-ohne-vorher "$(printf '%s\n' "$_names" | _bkp_rotate_victims 14 "$_id1")" "$(printf '%s\n' "$_beide" | _bkp_rotate_victims 14 "$_id1")"
+eq B.aufraeumen-nur-vorher "lifeagents-backup-20261211033000-${_id1}-v0.44.0_vorher.nla.enc lifeagents-backup-20261210033000-${_id1}-v0.44.0_vorher.nla.enc" \
+  "$(printf '%s\n' "$_beide" | _bkp_rotate_victims 14 "$_id1" _vorher | tr '\n' ' ' | sed 's/ $//')"
 # Eigen/fremd an einer Stelle (_bkp_classify): Terminal-Auswahl, Fragebogen-Hinweis und App-Liste. Fremde und alte zuerst,
 # darin neueste zuerst; fremde Dateien ohne .nla.enc fallen weg.
 _cls_in="$(printf '%s\n' "lifeagents-backup-20261110033000-${_id1}-v0.44.0.nla.enc" "lifeagents-backup-20261112033000-${_id1}-v0.44.0.nla.enc" \
@@ -732,6 +740,98 @@ eq B.einteilung-version-zeit "20261102033000 v0.43.0" "$( ( _bkp_key_ids() { :; 
 eq B.fremde-ids "k0000000a" "$( ( _bkp_key_ids() { printf '%s\n' "$_id1"; }; rt_host_ls() { printf '%s\n' "$_cls_in"; }; _bkp_foreign_ids /x ) )"
 eq B.auswahl-fremde-zuerst "lifeagents-backup-20261102033000-k0000000a-v0.43.0.nla.enc" \
   "$( ( _bkp_key_ids() { printf '%s\n' "$_id1"; }; printf '%s\n' "$_cls_in" | _bkp_pick_lines | head -n1 | cut -f2 ) )"
+# Die Sicherung vor einer Wiederherstellung ist in der Auswahl benannt, die taegliche nicht.
+pick_case() ( _bkp_key_ids() { printf '%s\n' "$_id1"; }; backup_text() { printf '<%s>' "$1"; }; printf '%s\n' "$1" | _bkp_pick_lines | cut -f1 )
+eq B.auswahl-nennt-vorher "2026-11-30 03:30 UTC · v0.44.0 · <pick.before> · <pick.own>" "$(pick_case "$_vorher")"
+eq B.auswahl-taegliche-ohne-zusatz "2026-11-30 03:30 UTC · v0.44.0 · <pick.own>" "$(pick_case "${_vorher/_vorher/}")"
+for _l in de en ko; do
+  [ -n "$(jq -r '."core.backup.pick.before" // empty' "$ROOT/packages/core/locales/$_l.json")" ] && pass "B.auswahl-text-$_l" || fail "B.auswahl-text-$_l" "Text core.backup.pick.before fehlt"
+done
+# Ausgang einer Transaktion nachlesen: die Datenbank antwortet nach einem Neustart erst nicht. Je Zeile in $W/antwort eine Antwort.
+tx_case() (   # tx_case <nummer> <antwort…> -> "<ausgang> <abfragen>"
+  printf '%s\n' "$1" > "$W/tx"; shift; printf '%s\n' "$@" > "$W/antwort"; : > "$W/fragen"
+  sleep() { :; }
+  _bkp_psql_scalar() { local a; echo x >> "$W/fragen"; a="$(sed -n "$(grep -c x "$W/fragen")p" "$W/antwort")"; [ "$a" != weg ] || return 2; printf '%s\n' "$a"; }
+  printf '%s %s' "$(_bkp_tx_state "$W/tx")" "$(grep -c x "$W/fragen")"
+)
+eq B.ausgang-nach-neustart "committed 4" "$(tx_case 731 weg weg 'in progress' committed)"
+eq B.ausgang-abgebrochen "aborted 2" "$(tx_case 731 weg aborted)"
+eq B.ausgang-nie-erreichbar "unknown 10" "$(tx_case 731 weg weg weg weg weg weg weg weg weg weg committed)"
+eq B.ausgang-ohne-nummer "unknown 0" "$(tx_case '' committed)"
+# „Eigene Daten“: nur 0 und 1 sind eine Antwort, alles andere bricht ab, statt als „keine“ zu gelten.
+data_case() (   # data_case <antwort|weg> -> ja|nein (danach laeuft der Aufrufer weiter) oder der Code des Abbruchs
+  _A="$1"; _BKP_JSON=1; _bkp_system_tables() { :; }
+  _bkp_psql_scalar() { [ "$_A" != weg ] || return 2; printf '%s\n' "$_A"; }
+  if _bkp_has_data finance.accounts; then echo ja; else echo nein; fi
+)
+eq B.eigene-daten-antwort "ja nein" "$(data_case 1) $(data_case 0)"
+eq B.eigene-daten-unlesbar "internal internal" "$(data_case weg 2>/dev/null | jq -r .code 2>/dev/null) $(data_case '' 2>/dev/null | jq -r .code 2>/dev/null)"
+# Derselbe Abbruch durch den ganzen Befehl: weder Vorschau noch Lauf gehen weiter (hand-injected: Entschluesseln, Sperren und
+# Datenbank sind ersetzt; "$W/rs_apply" entsteht, sobald der Lauf die Daten anfassen wuerde).
+mkdir -p "$W/rsb"; printf '{"bundle_format":2,"packages":[{"name":"finance","version":"1.0.0"}]}' > "$W/rsb/manifest.json"; : > "$W/rsb/data.dump"
+tar -czf "$W/rsb.tar.gz" -C "$W/rsb" manifest.json data.dump; : > "$W/rsb.nla.enc"
+restore_case() (   # restore_case <antwort|weg> <option…> -> JSON-Ausgabe des Befehls
+  _A="$1"; shift; rm -f "$W/rs_apply"; BACKUP_STATE_FILE="$W/rs.state"
+  require_cmd() { :; }; _bkp_require_pg() { :; }; _bkp_resolve_db() { :; }; _bkp_restore_running() { return 1; }; update_lock_acquire() { :; }
+  _bkp_tmpdir() { mkdir -p "$W/rs_tmp" && printf '%s' "$W/rs_tmp"; }; gpg_sym_decrypt_any() { cp "$W/rsb.tar.gz" "$2"; }
+  _bkp_schema_check() { :; }; _bkp_deferred_tables() { :; }; _bkp_bulk_tables() { echo finance.accounts; }; _bkp_system_tables() { :; }
+  _bkp_host_dir() { echo /x; }; _bkp_rs_apply() { : > "$W/rs_apply"; exit 0; }; backup_cmd_run() { : > "$W/rs_apply"; exit 0; }
+  _bkp_psql_scalar() { case "$1" in *fn_package_schemas*) echo "${_bkp_unknown:-}" ;; *package_registry*) echo active ;; *has_own_rows*) echo f ;; *'EXISTS (SELECT 1 FROM finance.accounts)'*) [ "$_A" != weg ] || return 2; echo "$_A" ;; esac; }
+  if [ "${_U:-}" = 1 ] && [ "$1" = --yes ]; then backup_cmd_restore "$W/rsb.nla.enc" "$@" 2>&1 </dev/null
+  else backup_cmd_restore "$W/rsb.nla.enc" --json "$@" 2>/dev/null </dev/null; fi
+)
+eq B.restore-vorschau-eigene-daten "true false" "$(restore_case 1 --plan | jq -r .safety_backup) $(restore_case 0 --plan | jq -r .safety_backup)"
+eq B.restore-vorschau-unlesbar "false internal" "$(restore_case weg --plan | jq -r '"\(.ok) \(.code)"')"
+eq B.restore-lauf-unlesbar "false internal unberuehrt" "$(restore_case weg --yes | jq -r '"\(.ok) \(.code)"' 2>/dev/null) $([ -e "$W/rs_apply" ] && echo angefasst || echo unberuehrt)"
+# Was nach der Transaktion dasteht, je Ausgang (hand-injected: Ausgang und Fehlertext der Datenbank; das Skript landet in $W/rs.sql).
+out_case() (   # out_case <ausgang> <psql-fehlertext> -> "<rc> <meldungen>"; Einspielen von _bkp_rs_apply mit ersetzter Datenbank
+  _T="$1"; _E="$2"; mkdir -p "$W/rs_out"; cp "$W/rsb/manifest.json" "$W/rs_out/"; : > "$W/rs_out/data.dump"; : > "$W/rs_out/sc.bundle"
+  printf '{"agent.core_contexts":[]}' > "$W/rs_out/shared.json"; BACKUP_STATE_FILE="$W/rs.state"; N8N_DB_NAME=x; _BKP_JSON=0
+  _pkg_menus_defer() { :; }; _pkg_menus_flush() { :; }; _bkp_bulk_tables() { echo finance.accounts; }; _bkp_skip_tables() { :; }; _bkp_col_changes() { :; }
+  _bkp_keep_sequences() { :; }; pg_su_stdin() { cat >/dev/null; }; _bkp_rewrite_copies() { :; }; _bkp_filtered() { :; }; _bkp_restore_parts() { :; }
+  _bkp_psql_scalar() { echo active; }; pg_su_psql() { cat > "$W/rs.sql"; printf '%s' "$_E" >&2; }; _bkp_tx_state() { printf '%s' "$_T"; }
+  o="$( ( _bkp_rs_apply "$W/rs_out" '' '' 0 '' '' '' 0 ) 2>&1 </dev/null )"; printf '%s %s' "$?" "$o"
+)
+has_text() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1" "fehlt: '$3' in: $2" ;; esac; }
+no_text() { case "$2" in *"$3"*) fail "$1" "steht da: '$3' in: $2" ;; *) pass "$1" ;; esac; }
+_o="$(out_case committed 'psql:<stdin>:9: INFO:  kept_persons: Mia Muster, Tom Muster')"
+has_text B.ausgang-fertig "$_o" "Deine Daten aus der Sicherung sind zurück. Es folgen noch die letzten Schritte, bitte lass das Fenster offen."
+has_text B.ausgang-personen "$_o" "Diese Personen bleiben im Haushalt, obwohl sie nicht in der Sicherung stehen: Mia Muster, Tom Muster. Grund: Zu ihnen gibt es Einträge in einem Bereich, der nicht in der Sicherung steht."
+no_text B.ausgang-ohne-personen "$(out_case committed 'psql:<stdin>:9: INFO:  kept_persons: <NULL>')" "bleiben im Haushalt"
+_o="$(out_case unknown 'ERROR:  canceling statement due to lock timeout')"
+has_text B.ausgang-unklar "$_o" "Es ist unklar, ob deine Daten schon ersetzt sind."
+no_text B.ausgang-unklar-verspricht-nichts "$_o" "unverändert"
+has_text B.ausgang-beschaeftigt "$(out_case aborted 'ERROR:  canceling statement due to lock timeout')" "Die Datenbank war gerade beschäftigt. Deine Daten sind unverändert."
+_o="$(out_case aborted 'psql:<stdin>:9: ERROR:  verify failed: finance.accounts count 1 (expected 2)')"
+has_text B.ausgang-gescheitert "$_o" "Das Wiederherstellen hat nicht geklappt. Deine Daten sind unverändert."
+has_text B.ausgang-fehlersuche "$_o" "Für die Fehlersuche: psql:<stdin>:9: ERROR:  verify failed: finance.accounts"
+no_text B.ausgang-ohne-fehlertext "$(out_case aborted '')" "Für die Fehlersuche"
+# Der Satz fuer die alte Datenbank-Funktion kommt aus dem Skript selbst: so, wie die Datenbank ihn meldet, steht er am Ende.
+_u="$(sed -n "s/.*RAISE EXCEPTION '\(Das letzte Update .*\)'; END IF;/\1/p" "$W/rs.sql" | sed "s/''/'/g")"
+_o="$(out_case aborted "psql:<stdin>:9: ERROR:  ${_u:-restore aborted}
+CONTEXT:  PL/pgSQL function inline_code_block line 2 at RAISE")"
+eq B.ausgang-altes-update "Das letzte Update ist nicht ganz fertig geworden. Starte 'lifeagents update' und stelle danach noch einmal wieder her. Deine Daten sind unverändert." "$_u"
+no_text B.ausgang-altes-update-allein "$_o" "hat nicht geklappt"
+has_text B.ausgang-unklar-welche-vorher "$(out_case unknown '')" "Beim nächsten Versuch kommt eine weitere dazu; für deine alten Daten zählt die frühere."
+# "Fertig." steht erst da, wenn auch die Schritte nach den Daten durch sind.
+parts_case() (   # parts_case <rc Abgleich> <rc Gespraeche> [<rc beim Schreiben eines Zugangs>] -> Meldungen von _bkp_restore_parts
+  _C="$1"; _M="$2"; BACKUP_STATE_FILE="$W/rs.state"; _BKP_CHILD=0
+  _Z="${3:-}"; printf '{}' > "$W/rs_out/access.json"; _bkp_has_part() { [ "$2" = memory ] || { [ "$2" = access ] && [ -n "$_Z" ]; }; }
+  _bkp_memory_restore() { return "$_M"; }; _bkp_converge() { return "$_C"; }; _bkp_access_inject() { :; }; read_env_value() { :; }
+  _bkp_access_rows() { printf 'host\0TESTZUGANG\0wert\0'; }; BACKUP_HOST_ACCESS_KEYS=TESTZUGANG; env_upsert() { return "$_Z"; }
+  _bkp_restore_parts "$W/rs_out" 2>&1
+)
+has_text B.teile-fertig "$(parts_case 0 0)" "Fertig."
+no_text B.teile-abgleich-offen "$(parts_case 1 0)" "Fertig."
+no_text B.teile-gespraeche-offen "$(parts_case 0 1)" "Fertig."
+has_text B.teile-zugang-geschrieben "$(parts_case 0 0 0)" "Fertig."
+_o="$(parts_case 0 0 1)"
+has_text B.teile-zugang-gemeldet "$_o" "Zugang TESTZUGANG ließ sich nicht schreiben."
+no_text B.teile-zugang-offen "$_o" "Fertig."
+# Uebersicht vor dem Bestaetigen: Bereiche mit ihrem Namen, die Vorschau der App behaelt die internen.
+unk_case() ( _pkg_dir() { printf '%s' "$ROOT/packages"; }; _bkp_unknown='estate career zz'; _U=1; restore_case 0 "$@" )
+has_text B.restore-bereiche-namen "$(unk_case --yes)" "Ausnahme: Diese Bereiche stehen nicht in der Sicherung: Vorsorge & Nachlass, Karriere, zz. Was du dort eingetragen hast, bleibt. Gespräche, Plan und Erinnerungen dieser Bereiche gehen verloren."
+eq B.restore-vorschau-interne-namen "estate,career,zz" "$(unk_case --plan | jq -r '.unknown_packages | join(",")' 2>/dev/null)"
 # Start-App: Sicherung + Blatt ueber stdin (erste Zeile "sheet <base64>", danach die Datei bytegenau, auch mit UTF-8-Blatt).
 printf 'Blatt mit Umlaut äö und 한글\n1:  abcd\n' > "$W/blatt.in"; printf 'BINAER\001\002ende' > "$W/datei.in"
 { printf 'sheet %s\n' "$(base64 -w0 < "$W/blatt.in")"; base64 < "$W/datei.in"; } > "$W/rahmen.in"

@@ -10,6 +10,7 @@
 --   Chat-Abgleich (kind chat, auch Sammel-Abgleich): Stand davor exakt aus der Zeile (auch NULL), genau ihre Skips weg,
 --   Zeile weg, dann die Korrekturbuchung ueber fn_void_transaction (Reihenfolge wegen FK RESTRICT).
 --   Rueckfall ohne Zeilen (Sicherung von vor der Abgleich-Liste): der juengste Auszug wie oben.
+--   Kaeufe/Verkaeufe, die nur wegen dieses Standes gegengebucht waren, zaehlen danach wieder (fn_release_trade_offsets).
 --   Skips beider Arten gibt fn_reconciliation_release_skips frei (Dauerauftrag zwischen zwei Konten: Uebergabe an
 --   den Abgleich des anderen Kontos, Grenze Karenz dort); beim Auszug auch die an seine Zeilen uebergebenen.
 --   Ruecknahmen laufen nacheinander (Transaktions-Sperre auf festem Schluessel, vor der Konto-Sperre): unter den Wegen
@@ -28,7 +29,8 @@
 --   die Karte zeigte genau diese Zeile bzw. diesen Auszug).
 --   RUECKGABE: {ok:true, kind statement|chat, voided_tx_count, confirmed_at (zurueckgenommener Stichtag),
 --   restored_last_reconciled_at, confirmed_until_after (fn_account_confirmed_until danach; Datum der Karte),
---   period_start/period_end (nur statement), card_lines (nur chat: Saldo am Stichtag, Wirkung je Konto, Hinweise),
+--   period_start/period_end (nur statement), card_lines (Wirkung der ganzen Ruecknahme je Konto, wieder zaehlende Kaeufe/
+--   Verkaeufe; beim Chat dazu Saldo am Stichtag und Hinweise),
 --   effective {reconciliation_id | bank_statement_id}}
 --   | {ok:false, code?, account?, account_label?, reason}: nichts zurueckzunehmen; Saldo danach erneut bestaetigt
 --   (last_reconciled_at <> Stichtag); code partner_reconciled; code stale_card (reconciliation_id nicht mehr die
@@ -56,6 +58,8 @@ DECLARE
     v_card  JSONB := '[]'::jsonb;
     v_open  INT;
     v_rows_skipped JSONB;
+    v_before JSONB;             -- Salden der betroffenen Konten vor dem ersten Loeschen
+    v_trades JSONB;
 BEGIN
     -- Ruecknahmen nacheinander, Grund im Kopf
     PERFORM pg_advisory_xact_lock(hashtext('finance.reconciliation_takeback'));
@@ -79,6 +83,7 @@ BEGIN
                 'reason', 'The confirmed balance of this account no longer matches its latest reconciliation (on '
                        || v_rec.reconciled_at || '); it cannot be taken back on its own.');
         END IF;
+        v_before := jsonb_build_object(v_acct, COALESCE(finance.fn_get_balance(v_acct), 0));
         BEGIN
             v_open := finance.fn_reconciliation_release_skips(v_acct, v_rec.skipped);
             UPDATE finance.accounts
@@ -93,6 +98,7 @@ BEGIN
                 END IF;
                 v_n := COALESCE((v_r->>'deleted_count')::int, 1);
             END IF;
+            v_trades := finance.fn_release_trade_offsets(v_acct);
         EXCEPTION WHEN SQLSTATE 'FN001' THEN
             RETURN jsonb_build_object('ok', false, 'reason', SQLERRM);
         END;
@@ -101,7 +107,7 @@ BEGIN
                       'value', 'finance.tpl.balance_on_date',
                       'params', jsonb_build_object('balance', core.fn_ui_money(v_rec.confirmed_balance, v_cur),
                                                    'date', core.fn_ui_date(v_rec.reconciled_at))))
-               || COALESCE(v_r->'card_lines', '[]'::jsonb)
+               || finance.fn_takeback_effect_lines(v_before, v_acct) || v_trades
                || CASE WHEN v_until IS NULL
                        THEN jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.reconciliation_void_none'))
                        ELSE jsonb_build_array(jsonb_build_object('kind', 'note', 'value', 'finance.note.reconciliation_void',
@@ -149,6 +155,12 @@ BEGIN
                    || 'take back the latest statement of "' || v_partner_label || '" first.');
     END IF;
 
+    -- eigenes Konto und jedes, auf dem eine Gruppe des Auszugs ein Bein hat (Umbuchung, Kreditrate)
+    SELECT jsonb_object_agg(x.id, COALESCE(finance.fn_get_balance(x.id), 0)) INTO v_before
+    FROM (SELECT v_acct AS id
+          UNION SELECT t.account_id FROM finance.transactions t
+          WHERE t.bank_statement_id = v_s.id
+             OR t.group_id IN (SELECT g.group_id FROM finance.transactions g WHERE g.bank_statement_id = v_s.id)) x;
     BEGIN
         -- erst die Zeilen (sie schuetzen die Korrekturbuchungen per FK RESTRICT), dann die Buchungen; ihre Skips enthalten
         -- auch die vom anderen Konto uebergebenen
@@ -173,6 +185,7 @@ BEGIN
             last_reconciled_at      = v_s.prev_last_reconciled_at
         WHERE id = v_acct;
         DELETE FROM finance.bank_statements WHERE id = v_s.id;
+        v_trades := finance.fn_release_trade_offsets(v_acct);
     EXCEPTION WHEN SQLSTATE 'FN001' THEN
         RETURN jsonb_build_object('ok', false, 'reason', SQLERRM);
     END;
@@ -181,9 +194,30 @@ BEGIN
         'period_start', v_s.period_start, 'period_end', v_s.period_end, 'confirmed_at', v_s.period_end,
         'restored_last_reconciled_at', v_s.prev_last_reconciled_at,
         'confirmed_until_after', finance.fn_account_confirmed_until(v_acct),
+        'card_lines', finance.fn_takeback_effect_lines(v_before, v_acct) || v_trades,
         'effective', CASE WHEN v_rec.id IS NOT NULL THEN jsonb_build_object('reconciliation_id', v_rec.id)
                           ELSE jsonb_build_object('bank_statement_id', v_s.id) END);
 END;
+$$;
+
+-- ============================================================
+-- fn_takeback_effect_lines (READ, Hilfs-fn von fn_void_bank_statement) -- Karten-Zeilen: Wirkung einer Ruecknahme je Konto
+--   Eingabe: p_before {account_id: Saldo vorher}, p_own (eigenes Konto).
+--   Rueckgabe: je Konto eine Zeile (Aenderung = Saldo jetzt - vorher, neuer Saldo), das eigene zuerst; andere nur, wenn sie
+--   sich geaendert haben.
+-- ============================================================
+CREATE OR REPLACE FUNCTION finance.fn_takeback_effect_lines(p_before jsonb, p_own int)
+RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('label', 'finance.label.void_balance_effect', 'kind', 'tpl',
+               'value', 'finance.tpl.void_balance_effect',
+               'params', jsonb_build_object('account', finance.fn_account_label(a.emoji, a.account_type, a.name),
+                   'change', core.fn_ui_money(x.now - x.old, a.currency, true),
+                   'balance', core.fn_ui_money(x.now, a.currency)))
+               ORDER BY a.id = p_own DESC, a.id), '[]'::jsonb)
+    FROM (SELECT b.key::int AS id, b.value::numeric AS old, COALESCE(finance.fn_get_balance(b.key::int), 0) AS now
+          FROM jsonb_each_text(p_before) b) x
+    JOIN finance.accounts a ON a.id = x.id
+    WHERE a.id = p_own OR x.now <> x.old;
 $$;
 
 -- ============================================================

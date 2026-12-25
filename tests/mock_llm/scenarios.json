@@ -727,7 +727,7 @@
   {
     "match": "Broker hat meinen VWCE Bestandsplan heute ausgeführt",
     "calls": [
-      { "tool": "tool_book_savings_plan_execution", "args": { "savings_plan_name": "VWCE Bestandsplan", "shares": 0.44, "price_per_share": 113.5, "order_fee": "0" } }
+      { "tool": "tool_book_savings_plan_execution", "args": { "savings_plan_name": "VWCE Bestandsplan", "shares": 0.44, "price_per_share": 113.5, "order_fee": "0", "execution_date": "today" } }
     ],
     "final": "Sparplan-Ausfuehrung gebucht."
   },
@@ -2377,8 +2377,9 @@
   ,{"_comment": "tc192 Abhebung mit Bargeld-Konto.", "match": "100 Euro vom Lindenbank Giro abgehoben", "calls": [{"tool": "tool_book_transfer", "args": {"from_account_name": "Lindenbank Giro", "to_account_name": "Bargeld", "amount": 100}}], "final": "Der Uebertrag wurde nicht bestaetigt."}
   ,{"_comment": "tc193 Onboarding Konten ohne Bargeld-Vorschlag.", "match": "Lass uns mit den Konten weitermachen", "calls": [], "final": "Schick mir am einfachsten den letzten Kontoauszug als PDF von jedem Bankkonto."}
   ,{"_comment": "tc200 Konto mit Gebuehr: Abbuchungstag erfragen.", "match": "Kontofuehrung kostet 3,90 Euro im Monat", "calls": [], "final": "An welchem Tag im Monat wird die Kontofuehrung von 3,90 Euro abgebucht?"}
-  ,{"_comment": "tc201 Depot mit Gebuehr vom Verrechnungskonto.", "match": "Depotgebuehr ist 2 Euro im Monat", "calls": [{"tool": "tool_create_account", "args": {"name": "Kiefernbank Depot", "account_type": "stocks_depot", "bank": "Kiefernbank", "settlement_account_name": "Lindenbank Giro", "fee_amount": "2", "fee_unit": "month", "fee_day_of_month": "1"}}], "final": "Das Depot wurde nicht angelegt."}
+  ,{"_comment": "tc201 Depotgebuehr.", "match": "Depotgebuehr ist 2 Euro im Monat", "calls": [{"tool": "tool_create_account", "args": {"name": "Kiefernbank Depot", "account_type": "stocks_depot", "bank": "Kiefernbank", "settlement_account_name": "Lindenbank Giro", "fee_amount": "2", "fee_unit": "month", "fee_day_of_month": "1"}}], "final": "Das Depot wurde nicht angelegt."}
   ,{"_comment": "tc202 Wechselkurs von Hand.", "match": "1 Euro sind heute 3,95 XTS", "calls": [{"tool": "tool_set_account", "args": {"account_name": "__E2E__ Testkasse", "fx_rate": "3,95", "fx_rate_unit": "units_per_eur"}}], "final": "Der Wechselkurs wurde nicht gespeichert."}
   ,{"_comment": "tc203 Fonds-Kurs von Hand.", "match": "steht heute bei 137,80 Euro", "calls": [{"tool": "tool_set_holding", "args": {"depot_name": "__E2E__ Kometendepot", "position": "KOMETFONDS", "price": "137,80"}}], "final": "Der Kurs wurde nicht gespeichert."},
-  {"_comment": "ADVISOR ac43 Bewusst so: Grund-Satz -> tool_sync_plan mit accepted.", "match": "bekommt bewusst keine Instandhaltungsruecklage", "calls": [{"tool": "tool_sync_plan", "args": {"reminders": "[]", "accepted": "[{\"metric_key\":\"maintenance_reserve_missing:0\",\"note\":\"dort hat ein anderer das Nutzungsrecht\"}]"}}], "final": "Erledigt."}
+  {"_comment": "ADVISOR ac43", "match": "bekommt bewusst keine Instandhaltungsruecklage", "calls": [{"tool": "tool_sync_plan", "args": {"reminders": "[]", "accepted": "[{\"metric_key\":\"maintenance_reserve_missing:0\",\"note\":\"dort hat ein anderer das Nutzungsrecht\"}]"}}], "final": "Erledigt."},
+  {"match":"Streich das Thema Konto im Ausland","calls":[{"tool":"tool_propose_plan_topics","args":{"section_key":"crossborder","one_card":false,"more_in_part":false,"topics":"[{\"topic\":\"Konto im Ausland\",\"content\":\"Aufgeloest.\",\"remove\":true}]"}}],"final":"Karte."}
 ]

@@ -3,14 +3,15 @@
 -- Buchungsdatum bis accounts.last_reconciled_at eines Bein-Kontos -> {ok:false}, keine neue Buchung.
 --   [R1] fn_book_transfer: Quelle oder Ziel abgeglichen -> ok:false ohne Write
 --   [R2] fn_book_loan_payment: Belastungskonto abgeglichen -> code reconciled ohne Write
---   [R3] fn_book_stock_buy Sparplan-Pfad: Verrechnungskonto abgeglichen -> code reconciled ohne Write, ohne Position
+--   [R3] fn_book_stock_buy Sparplan-Pfad: Verrechnungskonto abgeglichen -> Stuecke gebucht, Kontostand unveraendert
 --   [R4] fn_book_recurring_transfer: Quelle bzw. Ziel abgeglichen -> code reconciled ohne Write
 --   [R5] fn_void_transaction / fn_void_bank_statement: Bein im bestaetigten Stand eines anderen Kontos
 --        -> code partner_reconciled, nichts geloescht, Abgleichsstand unveraendert
 --   [R6] fn_book_transfer traegt code reconciled wie alle anderen Aufrufer (Kopf fn_reconciled_reason,
 --        packages/finance/CLAUDE.md).
--- Der normale Kauf (fn_book_stock_buy ohne recurring_payment_id) prueft die Sperre laut Kopf nicht und ist hier
--- bewusst nicht festgeschrieben. fn_statement_match filtert nur (keine eigene Ablehnung).
+--   [R7] fn_book_stock_buy / fn_book_stock_sell vor dem Abgleich und am Stichtag: Stuecke gebucht, Kontostand
+--        unveraendert; am Tag danach bucht der Kauf normal (Einzelheiten: test_fn_offset_confirmed_trade).
+-- fn_statement_match filtert nur (keine eigene Ablehnung).
 -- Werte erfunden. BEGIN..ROLLBACK -> kein Residual-State.
 BEGIN;
 
@@ -26,7 +27,7 @@ DECLARE
   v_rp     INT;
   v_res    JSONB;
   v_cnt    INT;
-  v_hold   INT;
+  v_bal    NUMERIC;
 BEGIN
   v_a := (finance.fn_create_account('{"name":"__test_rrc_a__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
   v_b := (finance.fn_create_account('{"name":"__test_rrc_b__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
@@ -86,23 +87,28 @@ BEGIN
     'schedule_unit', 'month', 'first_payment_date', (T - 4)::text));
   IF (v_res->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'SETUP savings plan: %', v_res; END IF;
   SELECT recurring_payment_id INTO v_rp FROM finance.savings_plans WHERE name = '__test_rrc_plan__';
-  SELECT count(*) INTO v_cnt FROM finance.transactions;
-  SELECT count(*) INTO v_hold FROM finance.depot_holdings WHERE account_id = v_depot AND shares > 0;
+  v_bal := finance.fn_get_balance(v_a);
   v_res := finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_depot, 'settlement_id', v_a,
     'isin', 'IE00B3RBWM25', 'symbol', 'VWCE', 'shares', 1, 'price_per_share', 100, 'order_fee', 0,
     'recurring_payment_id', v_rp, 'due_date', (T - 4)::text, 'transaction_date', (T - 4)::text));
-  IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'code' IS DISTINCT FROM 'reconciled' THEN
-    RAISE EXCEPTION 'FAIL [R3 Verrechnungskonto abgeglichen]: erwartet ok=false code=reconciled, got %', v_res; END IF;
-  IF (SELECT count(*) FROM finance.transactions) <> v_cnt
-     OR (SELECT count(*) FROM finance.depot_holdings WHERE account_id = v_depot AND shares > 0) <> v_hold THEN
-    RAISE EXCEPTION 'FAIL [R3]: trotz ok:false gebucht'; END IF;
-  -- dieselbe Faelligkeit, abgebucht nach dem Stichtag -> buchbar
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'settlement_change')::numeric IS DISTINCT FROM 0
+     OR finance.fn_get_balance(v_a) <> v_bal OR (v_res->>'total_shares')::numeric IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'FAIL [R3 Verrechnungskonto abgeglichen]: erwartet Stueck 1, Kontostand unveraendert, got %', v_res; END IF;
+  IF NOT EXISTS (SELECT 1 FROM finance.transactions WHERE id = (v_res->>'buy_tx_id')::int AND recurring_payment_id = v_rp
+                   AND recurring_due_date = T - 4 AND transaction_date = T - 4 AND amount = -100) THEN
+    RAISE EXCEPTION 'FAIL [R3]: Kauf erledigt die Faelligkeit nicht'; END IF;
+  -- dieselbe Faelligkeit ein zweites Mal
   v_res := finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_depot, 'settlement_id', v_a,
     'isin', 'IE00B3RBWM25', 'symbol', 'VWCE', 'shares', 1, 'price_per_share', 100, 'order_fee', 0,
     'recurring_payment_id', v_rp, 'due_date', (T - 4)::text, 'transaction_date', (T - 2)::text));
-  IF (v_res->>'ok')::boolean IS DISTINCT FROM true OR (v_res->>'total_shares')::numeric IS DISTINCT FROM 1 THEN
+  IF v_res->>'code' IS DISTINCT FROM 'already_booked' THEN RAISE EXCEPTION 'FAIL [R3 doppelt]: %', v_res; END IF;
+  -- abgebucht nach dem Stichtag -> normaler Geldfluss
+  v_res := finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_depot, 'settlement_id', v_a,
+    'isin', 'IE00B3RBWM25', 'symbol', 'VWCE', 'shares', 1, 'price_per_share', 100, 'order_fee', 0,
+    'recurring_payment_id', v_rp, 'due_date', (T - 3)::text, 'transaction_date', (T - 2)::text));
+  IF (v_res->>'settlement_change')::numeric IS DISTINCT FROM -100 OR v_res ? 'card_lines' THEN
     RAISE EXCEPTION 'FAIL [R3 nach dem Abgleich]: %', v_res; END IF;
-  RAISE NOTICE 'PASS [R3 fn_book_stock_buy Sparplan: Verrechnungskonto abgeglichen -> code reconciled ohne Write]';
+  RAISE NOTICE 'PASS [R3 fn_book_stock_buy Sparplan: Verrechnungskonto abgeglichen -> Kontostand unveraendert]';
 
   -- ---------- [R4] fn_book_recurring_transfer ----------
   v_rp := finance.fn_add_recurring_payment(v_a, -100, '__test_rrc_spar_a__', 1::smallint, 'month'::finance.schedule_unit, NULL,
@@ -197,6 +203,40 @@ BEGIN
   IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR v_res->>'code' IS DISTINCT FROM 'reconciled' THEN
     RAISE EXCEPTION 'FAIL [R6 fn_book_transfer code]: erwartet ok=false code=reconciled wie die anderen Aufrufer, got %', v_res; END IF;
   RAISE NOTICE 'PASS [R6 fn_book_transfer: code reconciled]';
+END $$;
+
+-- ---------- [R7] Kauf und Verkauf im bestaetigten Stand ----------
+DO $$
+DECLARE
+  T       DATE := core.fn_today();
+  v_k     INT;
+  v_depot INT;
+  v_res   JSONB;
+  v_day   INT;
+BEGIN
+  v_k := (finance.fn_create_account('{"name":"__test_rrc_tk__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  v_depot := (finance.fn_create_account(jsonb_build_object('name', '__test_rrc_td__', 'account_type', 'stocks_depot',
+    'currency', 'EUR', 'settlement_id', v_k))->>'account_id')::int;
+  PERFORM finance.fn_book_transaction(jsonb_build_object('account_id', v_k, 'amount', '3000', 'direction', 'inflow',
+    'transaction_date', (T - 10)::text));
+  PERFORM finance.fn_reconcile_account(jsonb_build_object('account_id', v_k, 'confirmed_balance', 3000,
+    'reconciliation_date', (T - 3)::text));
+  FOREACH v_day IN ARRAY ARRAY[5, 3] LOOP
+    v_res := finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_depot, 'settlement_id', v_k, 'isin', 'IE00B3RBWM25',
+      'symbol', 'VWCE', 'shares', 4, 'price_per_share', 90, 'order_fee', '2,50', 'quote_currency', 'EUR', 'transaction_date', (T - v_day)::text));
+    IF (v_res->>'settlement_balance')::numeric IS DISTINCT FROM 3000 OR (v_res->>'settlement_change')::numeric IS DISTINCT FROM 0 THEN
+      RAISE EXCEPTION 'FAIL [R7 Kauf T-%]: erwartet 3000, got %', v_day, v_res; END IF;
+    v_res := finance.fn_book_stock_sell(jsonb_build_object('settlement_id', v_k, 'holding_id', v_res->>'holding_id', 'shares', 1,
+      'price_per_share', 95, 'order_fee', 1, 'quote_currency', 'EUR', 'transaction_date', (T - v_day)::text));
+    IF (v_res->>'settlement_balance')::numeric IS DISTINCT FROM 3000 OR (v_res->>'settlement_change')::numeric IS DISTINCT FROM 0 THEN
+      RAISE EXCEPTION 'FAIL [R7 Verkauf T-%]: erwartet 3000, got %', v_day, v_res; END IF;
+  END LOOP;
+  IF (v_res->>'remaining_shares')::numeric IS DISTINCT FROM 6 THEN RAISE EXCEPTION 'FAIL [R7 Stuecke]: %', v_res; END IF;
+  v_res := finance.fn_book_stock_buy(jsonb_build_object('depot_id', v_depot, 'settlement_id', v_k, 'isin', 'IE00B3RBWM25',
+    'symbol', 'VWCE', 'shares', 4, 'price_per_share', 90, 'order_fee', '2,50', 'quote_currency', 'EUR', 'transaction_date', (T - 2)::text));
+  IF (v_res->>'settlement_balance')::numeric IS DISTINCT FROM 2637.50 OR (v_res->>'settlement_change')::numeric IS DISTINCT FROM -362.50 THEN
+    RAISE EXCEPTION 'FAIL [R7 Tag danach]: %', v_res; END IF;
+  RAISE NOTICE 'PASS [R7 Kauf/Verkauf im bestaetigten Stand: Kontostand unveraendert, danach normal]';
 END $$;
 
 ROLLBACK;

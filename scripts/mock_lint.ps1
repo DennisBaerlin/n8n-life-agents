@@ -36,7 +36,8 @@
 #   C11 (Plan mit Kontext): kein setup_sql legt einen aktiven Plan per INSERT INTO agent.advisor_plans an (sonst liest das Modell ein anderes
 #      Plan-Dokument als die DB), ausser als Rueckfall WHERE NOT EXISTS (nur ohne aktiven Plan); Plaene entstehen ueber pg_temp.publish_plan
 #      (scripts/dev/test_n8n_state.ps1). Ausserhalb tests/agent/cross (dort leert der Treiber die Plaene) raeumt teardown_sql mit
-#      pg_temp.restore_plan auf, damit der vorherige Plan samt Kontext zurueckkommt.
+#      pg_temp.restore_plan auf, damit der vorherige Plan samt Kontext zurueckkommt. Ebenso gehoert zu pg_temp.park_plan
+#      ein pg_temp.unpark_plan, sonst fehlt der Fixture-Plan allen spaeteren Faellen.
 #   C12 (eindeutiges Szenario): jeder match kommt ueber alle Szenario-Dateien nur einmal vor (die Attrappe laedt sonst keines).
 #
 # Usage:  .\scripts\mock_lint.ps1 [-Verbose]
@@ -398,6 +399,10 @@ foreach ($f in (Get-AgentCaseFile $RepoRoot)) {
         }
         if ($setup -match 'pg_temp\.publish_plan' -and $f.Rel -notlike 'tests/agent/cross/*' -and $tear -notmatch 'pg_temp\.restore_plan') {
             Write-Host "  [FAIL] C11 $($f.Rel)|$($c.id): setup_sql veroeffentlicht einen Plan, teardown_sql stellt ihn nicht mit pg_temp.restore_plan zurueck." -ForegroundColor Red
+            $failed++
+        }
+        if ($setup -match 'pg_temp\.park_plan' -and $tear -notmatch 'pg_temp\.unpark_plan') {
+            Write-Host "  [FAIL] C11 $($f.Rel)|$($c.id): setup_sql legt den Plan mit pg_temp.park_plan zur Seite, teardown_sql holt ihn nicht mit pg_temp.unpark_plan zurueck." -ForegroundColor Red
             $failed++
         }
     }

@@ -201,6 +201,9 @@ BEGIN
     IF to_regprocedure('core.fn_advisor_handoff_mentions(text, text[])') IS NOT NULL THEN
         EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_advisor_handoff_mentions(text, text[]) TO %I, %I', v_rw, v_ro);
     END IF;
+    IF to_regprocedure('core.fn_advisor_handoff_states(text, text[])') IS NOT NULL THEN
+        EXECUTE format('GRANT EXECUTE ON FUNCTION core.fn_advisor_handoff_states(text, text[]) TO %I, %I', v_rw, v_ro);
+    END IF;
     -- Uebergabe Berater -> Buchhalter: der Paket-Agent liest die Aufgaben seines Auftrags (beide Rollen); die Write-fns
     -- des Pakets pruefen und schliessen sie in derselben Transaktion ab (nur _rw, finance.fn_with_handoff).
     IF to_regprocedure('core.fn_handoff_tasks_read(integer[])') IS NOT NULL THEN

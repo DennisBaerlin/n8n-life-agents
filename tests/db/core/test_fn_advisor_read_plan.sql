@@ -136,4 +136,16 @@ BEGIN
   RAISE NOTICE 'PASS [7e/7f] finance_ro: eigener Plan da, fremder zu';
 END $$;
 RESET SESSION AUTHORIZATION;
+
+-- TEST 8: die interne Merkliste gestrichener Themen (gone) sieht der Berater nicht, weder mit noch ohne Themen; Nicht-Objekte bleiben.
+DO $$
+DECLARE v jsonb;
+BEGIN
+  INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, interview_state)
+  VALUES ('__rp_gone__', NULL, 'G', 'active', 1, '{"a":{"topics":[{"topic":"X","content":"x"}],"gone":{"y":"Y"}},"b":{"content":"b","gone":{"z":null}},"c":"nur Text"}');
+  SELECT interview_state INTO v FROM core.fn_advisor_read_plan('__rp_gone__');
+  IF v IS DISTINCT FROM '{"a":{"topics":[{"topic":"X","content":"x"}],"content":"X: x"},"b":{"content":"b"},"c":"nur Text"}'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [8] Merkliste sichtbar oder Inhalt veraendert: %', v; END IF;
+  RAISE NOTICE 'PASS [8] ohne Merkliste';
+END $$;
 ROLLBACK;

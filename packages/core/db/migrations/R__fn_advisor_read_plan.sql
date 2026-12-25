@@ -26,7 +26,7 @@
 --   Rueckgabe: Tabelle (domain, plan_name, status, version, interview_state, plan_md, updated_at) mit den operativ
 --   relevanten Zeilen (draft + active), keine superseded-Historie. interview_state kommt gerendert: ein Abschnitt
 --   mit Themen traegt content = seine Themen als "<Thema>: <Text>" in Reihenfolge (gespeichert ist dort kein
---   content), dazu topics und legacy_content (Alt-Gesamttext, nur Quelle).
+--   content), dazu topics und legacy_content (Alt-Gesamttext, nur Quelle); ohne die interne Merkliste gone (agent.fn_advisor_fill_draft).
 --
 --   SECURITY DEFINER + gepinnter search_path + REVOKE ALL FROM PUBLIC + EXECUTE nur an die Paket-Rollen
 --   (erteilt in core.fn_provision_package_roles) = das Muster von core.fn_core_api_version. Read-only.
@@ -83,9 +83,10 @@ BEGIN
            CASE WHEN jsonb_typeof(ap.interview_state) = 'object' THEN
                COALESCE((SELECT jsonb_object_agg(s.key, CASE
                            WHEN jsonb_typeof(s.value->'topics') = 'array' AND jsonb_array_length(s.value->'topics') > 0
-                           THEN s.value || jsonb_build_object('content',
+                           THEN (s.value - 'gone') || jsonb_build_object('content',
                                   (SELECT string_agg((t->>'topic') || ': ' || (t->>'content'), E'\n\n' ORDER BY i)
                                      FROM jsonb_array_elements(s.value->'topics') WITH ORDINALITY AS x(t, i)))
+                           WHEN jsonb_typeof(s.value) = 'object' THEN s.value - 'gone'
                            ELSE s.value END)
                          FROM jsonb_each(ap.interview_state) AS s), '{}'::jsonb)
            ELSE ap.interview_state END,

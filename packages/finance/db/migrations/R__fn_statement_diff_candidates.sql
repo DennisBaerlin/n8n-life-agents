@@ -4,7 +4,7 @@
 --   liefert die fn die Kandidaten als Daten; ein Storno o. Ae. laeuft weiter ueber das jeweilige Tool mit Karte.
 --   Eingabe: p_account, p_targets = [{for, amount}] (Ziele mit Betrag 0 entfallen, gleicher Betrag nur beim ersten Ziel),
 --   p_from/p_to = Zeitraum des Auszugs, p_exclude = Buchungen, die der Auszug schon belegt. Gleiches Konto: |amount| = |Ziel|,
---   Datum bis p_to+5. Andere eigene Konten: umgekehrtes Vorzeichen, Datum im Zeitraum +-5 Tage. Je Ziel hoechstens 3, gleiches
+--   Datum bis p_to+5. Buchungen mit balance_offset-Gegenbuchung nie (ihr Loeschen aendert den Kontostand nicht). Andere eigene Konten: umgekehrtes Vorzeichen, Datum im Zeitraum +-5 Tage. Je Ziel hoechstens 3, gleiches
 --   Konto zuerst, juengste zuerst.
 --   RUECKGABE: [{for, transaction_id, date, amount, category, description, account_name, account_label (Anzeigename),
 --   same_account}] (nie NULL).
@@ -34,6 +34,7 @@ BEGIN
         JOIN finance.transactions t ON abs(t.amount) = abs(tg.amt)
         JOIN finance.accounts a ON a.id = t.account_id
         WHERE NOT (t.id = ANY(p_exclude))
+          AND NOT EXISTS (SELECT 1 FROM finance.transactions o WHERE o.group_id = t.group_id AND o.category::text = 'balance_offset')
           AND ((t.account_id = p_account AND t.transaction_date <= p_to + 5)
                OR (t.account_id <> p_account AND sign(t.amount) = -sign(tg.amt)
                    AND t.transaction_date BETWEEN p_from - 5 AND p_to + 5))

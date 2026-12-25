@@ -28,6 +28,7 @@ DECLARE
     'account_reserve_status',          -- Deckungs-Alarm-Detail je Konto
     'depot_reserve_status',            -- Deckungs-Alarm-Detail je Depot
     'maintenance_reserve_status',      -- Instandhaltungs-Detail
+    'large_expenses',                  -- Einzelausgaben hinter account_everyday_spending: Detail
     'tax_assessment_overview'];        -- Steuerbescheide sind Rueckblick; die Zahlungen stehen in den Dauerauftraegen des Bildes
   v_lists text[] := ARRAY['persons', 'recurring', 'planned_recurring', 'accounts', 'networth', 'savings_plans', 'standing_orders', 'loans', 'insurances',
     'pensions', 'pension_outlook', 'real_estate', 'goals', 'depot_risk', 'depot_holdings', 'depot_performance', 'warnings', 'open_handoffs'];

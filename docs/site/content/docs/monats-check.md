@@ -29,7 +29,7 @@ Ein Dokument kannst du auch ohne Text schicken. Der Bot liest es zuerst selbst u
 
 ## Woran er die Zahlungen erkennt
 
-Beim ersten Mal am Betrag, am Datum und am Namen des Empfängers. Danach merkt er sich die Kennung der Lastschrift (Gläubiger-ID und Mandatsreferenz) bzw. die IBAN des Empfängers. Ab dann erkennt er die Zahlung auch, wenn sich der Betrag ändert, bei Ausgaben bis zur Hälfte mehr oder weniger. Wechselst du den Anbieter, ist das eine neue Kennung. Der Bot zeigt die Zahlung dann zuerst als „unbekannt" und fragt nach.
+Beim ersten Mal am Betrag, am Datum und am Namen des Empfängers. Danach merkt er sich die Kennung der Lastschrift (Gläubiger-ID und Mandatsreferenz) bzw. die IBAN des Empfängers. Ab dann erkennt er die Zahlung auch, wenn sich der Betrag ändert: höchstens die Hälfte weniger, bei Ausgaben auch höchstens die Hälfte mehr. Wechselst du den Anbieter, ist das eine neue Kennung. Der Bot zeigt die Zahlung dann zuerst als „unbekannt" und fragt nach.
 
 **Der Betrag hat sich geändert, und den Absender kennt er noch nicht:** Dann erkennt der Bot die Zahlung am Namen im Buchungstext und am Termin, wenn der Betrag höchstens 30 % vom geplanten abweicht und der Tag passt (5 Tage vor bis 10 Tage nach dem Termin). Beispiel: Geplant sind 40 € für den Turnverein am 10., abgebucht werden am 12. „Turnverein Muster“ 47 €. Die Karte sagt dir, woran er die Zahlung erkannt hat. Passen mehrere Zeilen oder mehrere geplante Zahlungen, rät er nicht. Stimmt es nicht, tippe auf „Anpassen“.
 
@@ -44,7 +44,7 @@ Manchmal steckt in einer Überweisung mehr als eine geplante Zahlung. Der Bot te
 - **Der Tag darf abweichen:** Eine Einnahme vom bekannten Absender erkennt er bis zu 10 Tage vor oder nach dem Termin, auch wenn dein Auszug vorher endet.
 - **Absender merken:** Kennt er den Absender der Sonderzahlung noch nicht, steht das auf der Karte. Tippst du auf „Buchen“, merkt er ihn sich. Solange er ihn nicht kennt, teilt er nur auf, wenn der Mehrbetrag höchstens doppelt so hoch ist wie geplant.
 
-Stimmt die Aufteilung nicht, tippe auf „Anpassen“ und schreib, was anders ist: „Das ist alles Gehalt“, „Weihnachtsgeld waren nur 1.300“ oder „Das ist eine Erstattung, kein Gehalt“. Du bekommst dann eine neue Karte.
+Stimmt die Aufteilung nicht, tippe auf „Anpassen“ und schreib, was anders ist: „Das ist alles Gehalt“, „Weihnachtsgeld waren nur 1.300“ oder „Das ist eine Erstattung, kein Gehalt“. Du bekommst dann eine neue Karte. Geändert wird nur, was du nennst, alles andere bleibt stehen. Hat der Bot etwas bei der falschen Zahlung abgehakt, sag beides: „Der Turnverein ist nicht die 40 vom 10., sondern die 47 vom 12.“ Passen deine Beträge nicht zur Zahlung, bucht er nichts und sagt dir, warum.
 
 ## Neue regelmäßige Zahlungen übernehmen
 

@@ -464,23 +464,23 @@ BEGIN
   DELETE FROM finance.recurring_payment_keys WHERE recurring_payment_id = xm;
 
   -- (S9) Korrekturen des Nutzers: 0 = nicht enthalten, Betrag am Partner, Betrag am Gehalt, kein Gehalt, unmoegliche Summe
-  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.ln('2026-11-27', 4000)), jsonb_build_array(jsonb_build_object('line_idx', 1, 'head', xm, 'amount', 0)));
+  m := finance.fn_statement_match_corrected(a, c, e, jsonb_build_array(pg_temp.ln('2026-11-27', 4000)), jsonb_build_object('payment_corrections', (SELECT name FROM finance.recurring_payments WHERE id = xm) || ' = 0'));
   IF pg_temp.hit(m, sal) IS DISTINCT FROM 4000 OR pg_temp.hit(m, xm) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [S9 alles Gehalt]: %', m; END IF;
-  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.ln('2026-11-27', 4000)), jsonb_build_array(jsonb_build_object('line_idx', 1, 'head', xm, 'amount', 1300)));
+  m := finance.fn_statement_match_corrected(a, c, e, jsonb_build_array(pg_temp.ln('2026-11-27', 4000)), jsonb_build_object('payment_corrections', (SELECT name FROM finance.recurring_payments WHERE id = xm) || ' = 1300'));
   IF pg_temp.hit(m, sal) IS DISTINCT FROM 2700 OR pg_temp.hit(m, xm) IS DISTINCT FROM 1300 THEN RAISE EXCEPTION 'FAIL [S9b Betrag am Partner]: %', m; END IF;
   -- auch unter der Haelfte, wo von selbst nichts aufgeteilt wird
-  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.ln('2026-11-27', 2700)), jsonb_build_array(jsonb_build_object('line_idx', 1, 'head', xm, 'amount', 250)));
+  m := finance.fn_statement_match_corrected(a, c, e, jsonb_build_array(pg_temp.ln('2026-11-27', 2700)), jsonb_build_object('payment_corrections', (SELECT name FROM finance.recurring_payments WHERE id = sal) || ' = 2450; ' || (SELECT name FROM finance.recurring_payments WHERE id = xm) || ' = 250'));
   IF pg_temp.hit(m, sal) IS DISTINCT FROM 2450 OR pg_temp.hit(m, xm) IS DISTINCT FROM 250 THEN RAISE EXCEPTION 'FAIL [S9c unter der Haelfte]: %', m; END IF;
-  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.ln('2026-11-27', 4000)), jsonb_build_array(jsonb_build_object('line_idx', 1, 'head', sal, 'amount', 2500)));
+  m := finance.fn_statement_match_corrected(a, c, e, jsonb_build_array(pg_temp.ln('2026-11-27', 4000)), jsonb_build_object('payment_corrections', (SELECT name FROM finance.recurring_payments WHERE id = sal) || ' = 2500'));
   IF pg_temp.hit(m, sal) IS DISTINCT FROM 2500 OR pg_temp.hit(m, xm) IS DISTINCT FROM 1500 THEN RAISE EXCEPTION 'FAIL [S9d Betrag am Gehalt]: %', m; END IF;
-  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.ln('2026-11-27', 4000)), jsonb_build_array(jsonb_build_object('line_idx', 1, 'head', sal, 'amount', 0)));
+  m := finance.fn_statement_match_corrected(a, c, e, jsonb_build_array(pg_temp.ln('2026-11-27', 4000)), jsonb_build_object('payment_corrections', (SELECT name FROM finance.recurring_payments WHERE id = sal) || ' = 0'));
   IF jsonb_array_length(m->'matched') <> 0 OR (m->>'unmatched_in')::numeric <> 4000 THEN RAISE EXCEPTION 'FAIL [S9e kein Gehalt]: %', m; END IF;
-  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.ln('2026-11-27', 4000)), jsonb_build_array(jsonb_build_object('line_idx', 1, 'head', xm, 'amount', 4000)));
+  m := finance.fn_statement_match_corrected(a, c, e, jsonb_build_array(pg_temp.ln('2026-11-27', 4000)), jsonb_build_object('payment_corrections', (SELECT name FROM finance.recurring_payments WHERE id = xm) || ' = 4000'));
   IF pg_temp.hit(m, xm) IS DISTINCT FROM 4000 OR pg_temp.hit(m, sal) IS NOT NULL OR (m->>'unmatched_in')::numeric <> 0 THEN
     RAISE EXCEPTION 'FAIL [S9f nur die Sonderzahlung]: %', m; END IF;
   -- die Korrektur gilt nur fuer ihre Zeile: das Gehalt des anderen Monats bleibt erkannt
-  m := finance.fn_statement_match(a, DATE '2026-10-16', e, jsonb_build_array(pg_temp.ln('2026-11-27', 4000), pg_temp.ln('2026-10-30', 2400)),
-         jsonb_build_array(jsonb_build_object('line_idx', 1, 'head', sal, 'amount', 0)));
+  m := finance.fn_statement_match_corrected(a, DATE '2026-10-16', e, jsonb_build_array(pg_temp.ln('2026-11-27', 4000), pg_temp.ln('2026-10-30', 2400)),
+         jsonb_build_object('payment_corrections', (SELECT name FROM finance.recurring_payments WHERE id = sal) || ' | 2026-11-27 = 0'));
   IF pg_temp.hit(m, sal) IS DISTINCT FROM 2400 OR m->'unmatched' <> '[1]'::jsonb THEN RAISE EXCEPTION 'FAIL [S9g nur diese Zeile]: %', m; END IF;
   RAISE NOTICE 'PASS [Sammelzahlung: Gehalt plus Sonderzahlung]';
 
@@ -606,33 +606,41 @@ BEGIN
   bonus := finance.fn_add_recurring_payment(a, 1200, 'Weihnachtsgeld Zwei', 1::smallint, 'year'::finance.schedule_unit, 28::smallint,
              DATE '2026-11-28', DATE '2026-11-28', NULL, NULL, NULL);
   INSERT INTO finance.recurring_payment_keys (recurring_payment_id, key_type, key_value, source) VALUES (bonus, 'counterparty_iban', 'DE02000000000000000030', 'user');
-  -- (K6) Erstattung 1500: nach "kein Weihnachtsgeld" rueckt das Gehalt nach; beide abgelehnt -> die Zeile bleibt offen
+  -- (K6) Erstattung 1500: abgelehnt bleibt die Zeile offen, das Gehalt rueckt nicht nach
   l := jsonb_build_array(pg_temp.tx('2026-11-27', 1500, 'Beispiel AG', 'DE02000000000000000030'));
   IF pg_temp.hit(finance.fn_statement_match(a, c, DATE '2026-11-27', l), bonus) IS DISTINCT FROM 1500 THEN RAISE EXCEPTION 'SETUP K6'; END IF;
-  FOREACH txt IN ARRAY ARRAY['Weihnachtsgeld Zwei = 0; Lohn Zwei = 0', 'Lohn Zwei = 0; Weihnachtsgeld Zwei = 0',
+  FOREACH txt IN ARRAY ARRAY['Weihnachtsgeld Zwei = 0', 'Weihnachtsgeld Zwei = 0; Lohn Zwei = 0', 'Lohn Zwei = 0; Weihnachtsgeld Zwei = 0',
                              'Lohn Zwei | 2026-11-27 = 0; Weihnachtsgeld Zwei | 2026-11-27 = 0'] LOOP
     m := finance.fn_statement_match_corrected(a, c, DATE '2026-11-27', l, jsonb_build_object('payment_corrections', txt));
-    IF m ? 'code' OR jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [K6 beide abgelehnt, %]: %', txt, m; END IF;
+    IF m ? 'code' OR jsonb_array_length(m->'matched') <> 0 OR (m->>'unmatched_in')::numeric <> 1500 THEN RAISE EXCEPTION 'FAIL [K6 abgelehnt, %]: %', txt, m; END IF;
   END LOOP;
-  -- (K7) dazu das echte Oktober-Gehalt im selben Auszug: es bleibt, sonst wird nach dem Datum gefragt
+  -- (K6b) doch das Gehalt: beides genannt, dieselbe Zeile
+  m := finance.fn_statement_match_corrected(a, c, DATE '2026-11-27', l, '{"payment_corrections":"Weihnachtsgeld Zwei = 0; Lohn Zwei = 1500"}');
+  IF pg_temp.hit(m, lohn) IS DISTINCT FROM 1500 OR pg_temp.hit(m, bonus) IS NOT NULL THEN RAISE EXCEPTION 'FAIL [K6b andere Zahlung]: %', m; END IF;
+  -- (K7) dazu das echte Oktober-Gehalt im selben Auszug: eine Korrektur laesst alles nicht Genannte stehen
   l := l || jsonb_build_array(pg_temp.tx('2026-10-28', 2400, 'Beispiel AG', 'DE02000000000000000030'));
-  FOREACH txt IN ARRAY ARRAY['Weihnachtsgeld Zwei = 0; Lohn Zwei = 0', 'Weihnachtsgeld Zwei = 0; Lohn Zwei | 2026-11-27 = 0'] LOOP
+  FOREACH txt IN ARRAY ARRAY['Weihnachtsgeld Zwei = 0', 'Weihnachtsgeld Zwei = 0; Lohn Zwei | 2026-11-27 = 0'] LOOP
     m := finance.fn_statement_match_corrected(a, DATE '2026-09-30', DATE '2026-11-27', l, jsonb_build_object('payment_corrections', txt));
     IF pg_temp.hit(m, lohn) IS DISTINCT FROM 2400 OR jsonb_array_length(m->'matched') <> 1 THEN RAISE EXCEPTION 'FAIL [K7 echtes Gehalt bleibt, %]: %', txt, m; END IF;
   END LOOP;
-  m := finance.fn_statement_match_corrected(a, DATE '2026-09-30', DATE '2026-11-27', l, '{"payment_corrections":"Lohn Zwei = 0; Weihnachtsgeld Zwei = 0"}');
-  IF m->>'code' IS DISTINCT FROM 'correction_unknown' OR m->'payment_dates' IS DISTINCT FROM '["2026-10-28", "2026-11-27"]'::jsonb THEN
-    RAISE EXCEPTION 'FAIL [K7b nach dem Datum fragen]: %', m; END IF;
-  -- (K7c) an diesem Tag ist nichts erkannt: melden, nicht still uebergehen
-  m := finance.fn_statement_match_corrected(a, DATE '2026-09-30', DATE '2026-11-27', l, '{"payment_corrections":"Lohn Zwei | 2026-11-05 = 0"}');
-  IF m->>'code' IS DISTINCT FROM 'correction_unknown' THEN RAISE EXCEPTION 'FAIL [K7c falsches Datum]: %', m; END IF;
-  -- (K8) die Zahlung gehoert zu einer anderen Zeile, mit und ohne Datum
+  -- (K7c) an diesem Tag bzw. gar nicht erkannt: melden, nicht still uebergehen
+  FOREACH txt IN ARRAY ARRAY['Lohn Zwei | 2026-11-05 = 0', 'Lohn Zwei | 2026-11-27 = 0'] LOOP
+    m := finance.fn_statement_match_corrected(a, DATE '2026-09-30', DATE '2026-11-27', l, jsonb_build_object('payment_corrections', txt));
+    IF m->>'code' IS DISTINCT FROM 'correction_unknown' THEN RAISE EXCEPTION 'FAIL [K7c nicht erkannt, %]: %', txt, m; END IF;
+  END LOOP;
+  -- (K8) die Zahlung gehoert zu einer anderen Zeile: beides nennen; sonst nichts buchen und sagen, wo sie noch haengt
   turn := pg_temp.rp(a, -40, 'Turnverein', 10);
   l := jsonb_build_array(pg_temp.tx('2026-11-10', -40, 'Kiosk'), pg_temp.tx('2026-11-12', -47, 'Turnverein'));
   IF pg_temp.hit(finance.fn_statement_match(a, c, DATE '2026-11-27', l), turn) IS DISTINCT FROM -40 THEN RAISE EXCEPTION 'SETUP K8'; END IF;
-  FOREACH txt IN ARRAY ARRAY['Turnverein | 2026-11-12 = 47', 'Turnverein = 47'] LOOP
+  FOREACH txt IN ARRAY ARRAY['Turnverein | 2026-11-10 = 0; Turnverein | 2026-11-12 = 47', 'Turnverein = 0; Turnverein | 2026-11-12 = 47',
+                             'Turnverein = 47; Turnverein = 0'] LOOP
     m := finance.fn_statement_match_corrected(a, c, DATE '2026-11-27', l, jsonb_build_object('payment_corrections', txt));
     IF pg_temp.hit(m, turn) IS DISTINCT FROM -47 OR m->'unmatched' IS DISTINCT FROM '[1]'::jsonb THEN RAISE EXCEPTION 'FAIL [K8 andere Zeile, %]: %', txt, m; END IF;
+  END LOOP;
+  FOREACH txt IN ARRAY ARRAY['Turnverein | 2026-11-12 = 47', 'Turnverein = 47'] LOOP
+    m := finance.fn_statement_match_corrected(a, c, DATE '2026-11-27', l, jsonb_build_object('payment_corrections', txt));
+    IF m->>'code' IS DISTINCT FROM 'correction_not_possible' OR m->>'reason' NOT LIKE (CASE WHEN txt LIKE '%|%' THEN '%Turnverein | 2026-11-10 = 0%' ELSE '%40.00 on 2026-11-10%with 0 for this date%' END) THEN
+      RAISE EXCEPTION 'FAIL [K8b sagt, wo sie haengt, %]: %', txt, m; END IF;
   END LOOP;
   -- (K9) nur der Anteil des Gehalts genannt: der Rest geht nie ueber das Doppelte an eine Zahlung ohne bekannten Absender
   PERFORM finance.fn_add_recurring_payment(a, 300, 'Steuererstattung', 1::smallint, 'year'::finance.schedule_unit, 25::smallint,
@@ -661,6 +669,48 @@ BEGIN
   IF pg_temp.hit(m, lohn) IS DISTINCT FROM 2400 OR pg_temp.hit(m, bonus) IS DISTINCT FROM 1600 OR m->'unmatched' IS DISTINCT FROM '[2]'::jsonb THEN
     RAISE EXCEPTION 'FAIL [K11b in einer Zeile]: %', m; END IF;
   RAISE NOTICE 'PASS [K6-K11 mehrfach anpassen]';
+END $$;
+DO $$
+DECLARE
+  c CONSTANT date := DATE '2026-10-31';
+  e CONSTANT date := DATE '2026-11-28';
+  a int; rent int; park int; power int; x int; y int; m jsonb; l jsonb; l0 jsonb; txt text;
+BEGIN
+  a := (finance.fn_create_account('{"name":"__smk_drei__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int;
+  rent  := pg_temp.rp(a, -900, 'Miete', 1, 'DE02000000000000000040');
+  park  := pg_temp.rp(a, -60, 'Stellplatz', 1);
+  power := pg_temp.rp(a, -85, 'Strom', 1, 'DE02000000000000000041');
+  l := jsonb_build_array(pg_temp.tx('2026-11-01', -950, 'Vermieter', 'DE02000000000000000040'), pg_temp.tx('2026-11-01', -85, 'Stadtwerk', 'DE02000000000000000041'));
+  -- (K12) Betrag groesser als die eigene Zeile bzw. Summe passt nicht: nie in eine fremde Zahlung, keine Rueckfrage nach dem Datum
+  FOREACH txt IN ARRAY ARRAY['Strom = 95', 'Strom | 2026-11-01 = 95', 'Miete = 920; Stellplatz = 50', 'Miete = 920; Stellplatz | 2026-11-01 = 50',
+                             'Miete = 920', 'Stellplatz = 50', 'Strom = 80'] LOOP
+    m := finance.fn_statement_match_corrected(a, c, e, l, jsonb_build_object('payment_corrections', txt));
+    IF m->>'code' IS DISTINCT FROM 'correction_not_possible' THEN RAISE EXCEPTION 'FAIL [K12 passt nicht, %]: %', txt, m; END IF;
+  END LOOP;
+  -- (K13) zwei Termine im Fenster: nur die genannte Zeile aendert sich, die richtige bleibt
+  x := pg_temp.rp(a, -50, 'Taschengeld', 2);
+  y := pg_temp.rp(a, -50, 'Taschengeld', 15);
+  l := jsonb_build_array(pg_temp.tx('2026-11-02', -50, 'Kind'), pg_temp.tx('2026-11-09', -55, 'Kind'), pg_temp.tx('2026-11-15', -50, 'Baeckerei'));
+  m := finance.fn_statement_match_corrected(a, c, e, l, '{"payment_corrections":"Taschengeld | 2026-11-15 = 0; Taschengeld | 2026-11-09 = 55"}');
+  IF pg_temp.hit(m, x) IS DISTINCT FROM -50 OR pg_temp.hit(m, y) IS DISTINCT FROM -55 OR m->'unmatched' IS DISTINCT FROM '[3]'::jsonb THEN
+    RAISE EXCEPTION 'FAIL [K13 nur die genannte Zeile]: %', m; END IF;
+  -- (K14) Nicht-Genanntes bleibt wortgleich stehen, auch wenn eine Zahlung frei wird, die jetzt besser passte
+  PERFORM pg_temp.rp(a, -40, 'Turnverein', 10);
+  PERFORM pg_temp.rp(a, -40, 'Buecherbus', 10);
+  l := jsonb_build_array(pg_temp.tx('2026-11-10', -40, 'Kiosk'), pg_temp.tx('2026-11-01', -85, 'Stadtwerk', 'DE02000000000000000041'));
+  l0 := finance.fn_statement_match(a, c, e, l);
+  txt := (SELECT h->>'name' FROM jsonb_array_elements(l0->'matched') h WHERE (h->>'line_idx')::int = 1);
+  m := finance.fn_statement_match_corrected(a, c, e, l, jsonb_build_object('payment_corrections', txt || ' = 0'));
+  IF m->'unmatched' IS DISTINCT FROM '[1]'::jsonb
+     OR m->'matched' IS DISTINCT FROM (SELECT jsonb_agg(h) FROM jsonb_array_elements(l0->'matched') h WHERE (h->>'line_idx')::int = 2) THEN
+    RAISE EXCEPTION 'FAIL [K14 nichts rueckt nach]: % / %', l0, m; END IF;
+  -- (K15) falsch erkannter Uebertrag: keine zweite Zahlung hineinrechnen
+  x := pg_temp.rp(a, -70, 'Sparrate Topf', 8);
+  UPDATE finance.recurring_payments SET target_account_id = (finance.fn_create_account('{"name":"__smk_topf3__","account_type":"cash","currency":"EUR"}'::jsonb)->>'account_id')::int WHERE id = x;
+  l := jsonb_build_array(pg_temp.tx('2026-11-08', -70, 'Baumarkt'));
+  m := finance.fn_statement_match_corrected(a, c, e, l, '{"payment_corrections":"Sparrate Topf = 10; Stellplatz = 60"}');
+  IF m->>'code' IS DISTINCT FROM 'correction_not_possible' THEN RAISE EXCEPTION 'FAIL [K15 Uebertrag teilen]: %', m; END IF;
+  RAISE NOTICE 'PASS [K12-K15 nur das Genannte]';
 END $$;
 ROLLBACK;
 
@@ -698,8 +748,7 @@ BEGIN
   m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-10', -40, 'Turnverein'), pg_temp.tx('2026-11-12', -35, 'Turnverein Fest')));
   IF pg_temp.hit(m, g) IS DISTINCT FROM -40 THEN RAISE EXCEPTION 'FAIL [N3b Planbetrag geht vor]: %', m; END IF;
   -- (N4) Korrektur: gehoert nicht dazu
-  m := finance.fn_statement_match(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-10', -47, 'Turnverein')),
-         jsonb_build_array(jsonb_build_object('line_idx', 1, 'head', g, 'amount', 0)));
+  m := finance.fn_statement_match_corrected(a, c, e, jsonb_build_array(pg_temp.tx('2026-11-10', -47, 'Turnverein')), '{"payment_corrections":"Beitrag Turnverein = 0"}');
   IF jsonb_array_length(m->'matched') <> 0 THEN RAISE EXCEPTION 'FAIL [N4 Korrektur 0]: %', m; END IF;
   -- (N5) zwei Monate in einem Auszug: je Zeile der naechste Termin
   m := finance.fn_statement_match(a, DATE '2026-09-30', e, jsonb_build_array(pg_temp.tx('2026-10-12', -47, 'Turnverein'), pg_temp.tx('2026-11-11', -47, 'Turnverein')));

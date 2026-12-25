@@ -45,8 +45,7 @@
 --         E und C mit Termin nach period_end zaehlen ab dem echten Buchungstag (booking_date), nicht ab dem Schnitt.
 --     S = Sammelzahlung: nach der Zuordnung teilt fn_statement_combined eine Zeile auf mehrere erwartete Zahlungen
 --         desselben Absenders auf (Gehalt plus Sonderzahlung, Miete plus Stellplatz); eine Zeile hat dann mehrere Treffer.
---   p_corrections: Korrekturen des Nutzers je Zeile [{line_idx, head (Ketten-Kopf), amount}], aufgeloest von
---   fn_statement_match_corrected; amount 0 = diese Kette ist nicht in dieser Zeile, > 0 = ihr Anteil an der Zeile.
+--   Korrekturen des Nutzers ("Anpassen") laufen danach: fn_statement_match_corrected.
 --   Zuordnung gierig in fester Ordnung (Stufe -> |Betragsabweichung| -> |Tage| -> Zeile -> Kandidat): jede Zeile und
 --   jeder Kandidat hoechstens einmal, erst danach Stufe F (Name und Termin, fn_statement_named) und Stufe S (Muster YNAB/Actual: gleiche Betraege am selben Tag werden so stabil verteilt).
 --   Bank-Export-Datei: Zeilen mit kind (fn_bank_export_normalize) treffen nur passende Kandidaten: buy nur einen
@@ -72,10 +71,7 @@
 --   (nur kind interest: amount - expected, gebucht wird amount), combined/combined_with/guessed (fn_statement_combined)}],
 --   unmatched:[line_idx], unmatched_out, unmatched_in}.
 -- ============================================================
--- vier Parameter: sonst bliebe die alte Form daneben stehen und Aufrufe waeren mehrdeutig
-DROP FUNCTION IF EXISTS finance.fn_statement_match(int, date, date, jsonb);
-CREATE OR REPLACE FUNCTION finance.fn_statement_match(p_account_id int, p_cut date, p_period_end date, p_lines jsonb,
-                                                      p_corrections jsonb DEFAULT '[]'::jsonb)
+CREATE OR REPLACE FUNCTION finance.fn_statement_match(p_account_id int, p_cut date, p_period_end date, p_lines jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     v_ccy        CHAR(3);
@@ -84,9 +80,6 @@ DECLARE
     v_used_lines INT[]  := '{}';
     v_used_cands TEXT[] := '{}';
     v_matched    JSONB  := '[]'::jsonb;
-    v_unmatched  JSONB;
-    v_out        NUMERIC;
-    v_in         NUMERIC;
 BEGIN
     SELECT currency INTO v_ccy FROM finance.accounts WHERE id = p_account_id;
 
@@ -231,9 +224,6 @@ BEGIN
             END AS stage
         ) x
         WHERE x.stage IS NOT NULL AND sign(l.amt) = sign(o.expected)
-          AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_corrections) c
-                          WHERE (c->>'line_idx')::int = l.idx AND (c->>'amount')::numeric = 0
-                            AND (c->>'head')::int = finance.fn_recurring_lineage_head(o.rp_id))
           -- Broker-CSV: Kauf-Zeile nur gegen einen Sparplan derselben Position, Geldzeile nie gegen einen Sparplan,
           -- Verkauf/Dividende/Steuer/unbekannt nie gegen einen Dauerauftrag (gedruckter Auszug: kind NULL, kein Filter)
           AND (l.kind IS NULL
@@ -339,18 +329,22 @@ BEGIN
         v_used_cands := v_used_cands || (v_pair->>'ckey');
         v_matched := v_matched || (v_pair - 'ckey');
     END LOOP;
-    v_matched := finance.fn_statement_named(p_account_id, p_cut, p_period_end, p_lines, v_matched, p_corrections);
-    v_matched := finance.fn_statement_combined(p_account_id, p_cut, p_period_end, p_lines, v_matched, p_corrections);
-    v_used_lines := ARRAY(SELECT DISTINCT (m->>'line_idx')::int FROM jsonb_array_elements(v_matched) m);
+    v_matched := finance.fn_statement_named(p_account_id, p_cut, p_period_end, p_lines, v_matched);
+    v_matched := finance.fn_statement_combined(p_account_id, p_cut, p_period_end, p_lines, v_matched);
+    RETURN finance.fn_statement_match_result(p_cut, p_lines, v_matched);
+END;
+$$;
 
-    SELECT COALESCE(jsonb_agg((o.ord)::int ORDER BY o.ord), '[]'::jsonb),
-           COALESCE(sum(round((o.l->>'amount')::numeric, 2)) FILTER (WHERE (o.l->>'amount')::numeric < 0), 0),
-           COALESCE(sum(round((o.l->>'amount')::numeric, 2)) FILTER (WHERE (o.l->>'amount')::numeric > 0), 0)
-    INTO v_unmatched, v_out, v_in
-    FROM jsonb_array_elements(COALESCE(p_lines, '[]'::jsonb)) WITH ORDINALITY AS o(l, ord)
-    WHERE (o.l->>'date')::date > p_cut AND NOT ((o.ord)::int = ANY(v_used_lines));
-
-    RETURN jsonb_build_object('matched', v_matched, 'unmatched', v_unmatched,
-                              'unmatched_out', v_out, 'unmatched_in', v_in);
+-- fn_statement_match_result (READ, STABLE): Rueckgabe von fn_statement_match und fn_statement_match_corrected aus den Treffern: matched,
+--   dazu die Zeilen nach p_cut ohne Treffer (unmatched[]) und ihre Summen je Richtung (unmatched_out, unmatched_in).
+CREATE OR REPLACE FUNCTION finance.fn_statement_match_result(p_cut date, p_lines jsonb, p_matched jsonb)
+RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN (SELECT jsonb_build_object('matched', p_matched, 'unmatched', COALESCE(jsonb_agg((o.ord)::int ORDER BY o.ord), '[]'::jsonb),
+                       'unmatched_out', COALESCE(sum(round((o.l->>'amount')::numeric, 2)) FILTER (WHERE (o.l->>'amount')::numeric < 0), 0),
+                       'unmatched_in', COALESCE(sum(round((o.l->>'amount')::numeric, 2)) FILTER (WHERE (o.l->>'amount')::numeric > 0), 0))
+            FROM jsonb_array_elements(COALESCE(p_lines, '[]'::jsonb)) WITH ORDINALITY AS o(l, ord)
+            WHERE (o.l->>'date')::date > p_cut
+              AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_matched) m WHERE (m->>'line_idx')::int = o.ord));
 END;
 $$;

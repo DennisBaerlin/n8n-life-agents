@@ -3,21 +3,21 @@
 --   Schritt von fn_statement_match nach der gierigen Zuordnung und vor fn_statement_combined: uebrige Geldzeilen gegen uebrige offene
 --   Vorkommen dieses Kontos. Stufe B verlangt fast den Planbetrag, Stufe A einen gelernten Absender; dazwischen fehlt die
 --   Zahlung, die teurer wurde und deren Auszug keinen Absender druckt.
---   Eingabe: p_account_id, p_cut, p_period_end, p_lines, p_matched (Treffer der Zuordnung), p_corrections [{line_idx, head, amount}].
+--   Eingabe: p_account_id, p_cut, p_period_end, p_lines, p_matched (Treffer der Zuordnung).
 --   Paar = gleiches Vorzeichen, echtes Buchungsdatum 5 Tage vor bis 10 nach dem Termin, ein Wort des Zeilentextes beginnt mit einem Wort
 --     des Namens (mindestens 4 Zeichen, fn_holder_tokens; ohne Allerweltswoerter und Namen aus dem Haushalt).
 --   Treffer nur, wenn die Zeile genau ein Vorkommen und das Vorkommen genau eine Zeile hat. Gezaehlt wird ohne Blick auf den
 --     Betrag, sonst gewaenne die Wasser-Rechnung derselben Stadtwerke. Erst danach gilt die Grenze von 30 % um das Soll.
 --   Nie: Uebertrag, Sparplan, Kredit; die Kette kennt einen anderen Absender (Gegen-IBAN, Mandat) oder er gehoert einer anderen
 --     Kette; Gegenpart ist eine Person des Haushalts oder das Sammelkonto eines Anbieters (das klaert fn_statement_prepare als
---     Uebertrag); eine Einnahme, solange daneben eine seltene Einnahme offen ist (steckt evtl. mit drin); Korrektur 0.
+--     Uebertrag); eine Einnahme, solange daneben eine seltene Einnahme offen ist (steckt evtl. mit drin).
 --   Termin nach dem Auszugsende: nie. Die echte Zahlung steht erst im naechsten Auszug, die Eindeutigkeit ist noch nicht pruefbar.
 --   Lernt keinen Absender: ein falscher Treffer wuerde sonst ueber Stufe A dauerhaft.
 --   RUECKGABE: p_matched, neue Treffer mit stage F.
 --   Tests: tests/db/finance/test_fn_statement_match.sql (N1-N12)
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_statement_named(p_account_id int, p_cut date, p_period_end date, p_lines jsonb,
-                                                      p_matched jsonb, p_corrections jsonb DEFAULT '[]'::jsonb)
+                                                      p_matched jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE AS $$
 DECLARE
     -- Woerter, die in jedem Buchungstext stehen koennen und deshalb keine Zahlung erkennen (Schreibweise von fn_holder_tokens)
@@ -95,9 +95,7 @@ BEGIN
                       WHERE pr ? 'counterparty_pattern' AND COALESCE(p.cp, '') ~* (pr->>'counterparty_pattern'))
       AND NOT EXISTS (SELECT 1 FROM occ s
                       WHERE p.amt > 0 AND s.rare AND s.head <> p.head
-                        AND (abs(p.real_d - s.due) <= 10 OR date_trunc('month', s.due) = date_trunc('month', p.due)))
-      AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_corrections) c
-                      WHERE (c->>'line_idx')::int = p.idx AND (c->>'head')::int = p.head AND (c->>'amount')::numeric = 0);
+                        AND (abs(p.real_d - s.due) <= 10 OR date_trunc('month', s.due) = date_trunc('month', p.due)));
     RETURN p_matched || COALESCE(v_new, '[]'::jsonb);
 END;
 $$;

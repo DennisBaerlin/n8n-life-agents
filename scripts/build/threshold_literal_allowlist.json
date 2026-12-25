@@ -220,7 +220,7 @@
     { "file": "packages/finance/db/migrations/R__fn_statement_match.sql", "literal": "cmp 14", "count": 2, "reason": "tech: Monats-Check-Zuordnungsfenster: verspaetete Abbuchung bis Tag 14 bzw. Zeilen-Fenster 14 Tage" },
     { "file": "packages/finance/db/migrations/R__fn_statement_match.sql", "literal": "cmp 4", "count": 1, "reason": "tech: Token-Mindestlaenge 4 Zeichen beim Namensabgleich" },
     { "file": "packages/finance/db/migrations/R__fn_statement_match.sql", "literal": "cmp 5", "count": 3, "reason": "tech: Monats-Check-Zuordnungsfenster +-5 Tage um Buchungsdatum (Heuristik, im Kopf)" },
-    { "file": "packages/finance/db/migrations/R__fn_statement_match_corrected.sql", "literal": "cmp 10", "count": 2, "reason": "tech: Monats-Check-Zuordnungsfenster: +-10 Tage um Faelligkeit (wie fn_statement_match Stufe A/B)" },
+    { "file": "packages/finance/db/migrations/R__fn_statement_match_corrected.sql", "literal": "cmp 10", "count": 1, "reason": "tech: Monats-Check-Zuordnungsfenster: +-10 Tage um Faelligkeit (wie fn_statement_match Stufe A/B)" },
     { "file": "packages/finance/db/migrations/R__fn_statement_named.sql", "literal": "cmp -5", "count": 1, "reason": "tech: Monats-Check-Zuordnungsfenster: 5 Tage vor Faelligkeit (wie fn_statement_match Stufe B)" },
     { "file": "packages/finance/db/migrations/R__fn_statement_named.sql", "literal": "cmp 10", "count": 2, "reason": "tech: Monats-Check-Zuordnungsfenster: bis 10 Tage um Faelligkeit (wie fn_statement_match Stufe B)" },
     { "file": "packages/finance/db/migrations/R__fn_statement_named.sql", "literal": "cmp 4", "count": 1, "reason": "tech: Token-Mindestlaenge 4 Zeichen beim Namensabgleich (wie fn_statement_match)" },

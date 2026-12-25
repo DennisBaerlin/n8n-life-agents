@@ -1176,7 +1176,7 @@ _bkp_ask_key_tty() {
     tries=$((tries + 1))
     line="$(ui_input "$(backup_text ask.paste)" 1)"
     if p="$(printf '%s\n' "$line" | _backup_token_scan)"; then
-      if ! printf '%s\n' "$p" | grep -q '^key:' && printf '%s\n' "$p" | grep -qx 'err:short'; then
+      if ! grep -q '^key:' <<<"$p" && grep -qx 'err:short' <<<"$p"; then
         line="${line} $(ui_input "$(backup_text ask.rest)" 1)"
         p="$(printf '%s\n' "$line" | _backup_token_scan)"
       fi
@@ -1367,7 +1367,7 @@ _bkp_schema_check() {
   while IFS= read -r tt; do
     [ -n "$tt" ] || continue
     _bkp_qual_ok "$tt" || _bkp_rdie format "Ungueltiger Tabellenname in der Sicherung: $tt"
-    if printf '%s\n' "$deferred" | grep -qxF -e "$tt" -e "${tt%%.*}."; then continue; fi
+    if grep -qxF -e "$tt" -e "${tt%%.*}." <<<"$deferred"; then continue; fi
     [[ "$skip" == *$'\n'"$tt"$'\n'* ]] && continue
     if [[ "$target" != *$'\n'"$tt"$'\n'* ]]; then diff_new+="Tabelle ${tt}; "; continue; fi
     q_in+="${q_in:+,}'${tt}'"
@@ -1402,14 +1402,14 @@ _bkp_schema_check() {
         [ "$kind" = "$tt" ] || continue
         # Im Ziel berechnet, im Abzug noch gespeichert (pg_dump laesst berechnete Spalten im COPY weg): COPY scheitert in der TX.
         if [ "$tgen" = 1 ]; then
-          [ "$has_b" = 1 ] && printf '%s\n' "$bcols" | grep -qxF -- "$c" && diff_old+="Spalte ${tt}.${c} (jetzt berechnet); "
+          [ "$has_b" = 1 ] && grep -qxF -- "$c" <<<"$bcols" && diff_old+="Spalte ${tt}.${c} (jetzt berechnet); "
           continue
         fi
         if [ "$has_b" = 1 ]; then
-          printf '%s\n' "$bcols" | grep -qxF -- "$c" && continue
+          grep -qxF -- "$c" <<<"$bcols" && continue
           [ "$tnn" = 1 ] && [ "$tdef" = 0 ] && [ "$tid" = 0 ] && diff_old+="Spalte ${tt}.${c} (Pflicht); "
         else
-          printf '%s\n' "$fcols" | grep -qxF -- "$c" && continue
+          grep -qxF -- "$c" <<<"$fcols" && continue
           if [ "$filt_mode" = alle ] || [[ " description agent_name load_strategy content " == *" $c "* ]]; then
             { [ "$tnn" = 1 ] || [ "$tdef" = 1 ]; } && diff_old+="Spalte ${tt}.${c} (Pflicht oder Standard); "
           else

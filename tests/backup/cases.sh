@@ -928,6 +928,12 @@ MP="$(sc "SELECT agent.fn_owner_person_id()")"; M0="$(vexp vor-m)"
 cli package deactivate estate; M1="$(vexp ohne-estate)"; cli package activate estate
 C1="$(mctx)"
 ok_if M.vorbereitet '[ -n "$MP" ] && [ -s "$M0" ] && [ -s "$M1" ] && [ "$(sc "SELECT status FROM core.package_registry WHERE package = '"'estate'"'")" = active ] && ! mhas "career_profile__$MP" && ! mhas financial_planning' "Person=$MP"
+# Unter Last hoert grep -q auf, bevor printf fertig geschrieben hat: unter pipefail galt eine vorhandene Spalte dann als fehlend und die
+# Sicherung als "aelter". Hier schreibt printf im Abgleich absichtlich langsam (nur in eine Pipe, nur mehrzeilig).
+# shellcheck disable=SC2059  # reicht jeden anderen Aufruf unveraendert durch
+printf() { if [ "${FUNCNAME[1]:-}" = _bkp_schema_check ] && [ "$#" = 2 ] && [ -p /dev/stdout ] && [[ "$2" == *$'\n'* ]]; then builtin printf '%s\n' "${2%%$'\n'*}"; sleep 0.02; builtin printf '%s\n' "${2#*$'\n'}"; else builtin printf "$@"; fi; }
+export -f printf; vplan "$M1"; unset -f printf
+ok_if M.abgleich-ohne-wettlauf '[ "$(js .ok)" = true ]' "$(js .code)"
 # Unvollstaendige Sicherung: ein Kontext fehlt in shared.json, verify_counts nennt ihn noch. Genau ein Ueberzaehliger eines fremden
 # Pakets gleicht die Gesamtzahl aus; er darf den fehlenden nicht verdecken.
 # hand-injected: kein Export schreibt eine Sicherung, deren Zaehlung nicht zum Inhalt passt.

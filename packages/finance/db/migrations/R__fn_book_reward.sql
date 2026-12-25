@@ -5,7 +5,7 @@
 --   Position des Depots per ISIN bzw. Symbol (fn_depot_holding_id), fehlt sie, wird sie in Depot-Waehrung angelegt.
 --   Buchung auf dem Verrechnungskonto (Depots tragen keine Buchung): category reward, amount 0, Einstand 0
 --   (fn_holding_avg_cost); Form-CHECK finance_transactions_reward_shape ist der Backstop.
---   plpgsql (late-bound): fn_depot_holding_id liegt alphabetisch spaeter (R__fn_book_stock_buy.sql).
+--   plpgsql (late-bound): fn_depot_holding_id liegt alphabetisch spaeter.
 --   Eingabe: p_depot, p_settle, p_isin (NULL bei Krypto), p_symbol, p_name, p_shares (> 0), p_date, p_group (opt: Gruppe
 --   der Lots-Ersetzung fn_replace_takeover_apply, ein Write = eine group_id = ein Void).
 --   Rueckgabe: {ok:true, transaction_id, holding_id, shares (Bestand danach)}.

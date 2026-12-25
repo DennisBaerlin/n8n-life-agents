@@ -803,4 +803,37 @@ BEGIN
   RAISE NOTICE 'PASS takeover [12 Text-Eingaben geparst, unlesbarer Gesamtbetrag -> ok:false]';
 END $$;
 
+-- Kennung ohne Gross-/Kleinschreibung: ein Nachkauf trifft die gehaltene Position; Gespeichertes bleibt, der genaue Treffer geht vor
+DO $$
+DECLARE
+  v_settle INT; v_stocks INT; v_crypto INT; v_btc INT; v_low INT; v_res JSONB;
+BEGIN
+  v_settle := (finance.fn_create_account('{"name":"__case_giro__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  v_stocks := (finance.fn_create_account(jsonb_build_object('name','__case_stocks__','account_type','stocks_depot','settlement_id',v_settle))->>'account_id')::int;
+  v_crypto := (finance.fn_create_account(jsonb_build_object('name','__case_crypto__','account_type','crypto_depot','settlement_id',v_settle))->>'account_id')::int;
+  v_btc := (finance.fn_book_stock_buy(jsonb_build_object('depot_id',v_crypto,'settlement_id',v_settle,'symbol','BTC','shares',0.5,
+             'price_per_share',50000,'quote_currency','EUR'))->>'holding_id')::int;
+  v_res := finance.fn_book_stock_buy(jsonb_build_object('depot_id',v_crypto,'settlement_id',v_settle,'symbol',' btc','shares',0.1,
+             'price_per_share',50000,'quote_currency','EUR'));
+  IF (v_res->>'holding_id')::int IS DISTINCT FROM v_btc OR (v_res->>'total_shares')::numeric IS DISTINCT FROM 0.6
+     OR (SELECT symbol FROM finance.depot_holdings WHERE id = v_btc) IS DISTINCT FROM 'BTC' THEN
+    RAISE EXCEPTION 'FAIL buy [Kennung btc]: erwartet eine Position mit 0,6, got %', v_res; END IF;
+  v_res := finance.fn_book_reward(v_crypto, v_settle, NULL, 'Btc', 'Bitcoin', 0.01, core.fn_today());
+  IF (v_res->>'holding_id')::int IS DISTINCT FROM v_btc THEN RAISE EXCEPTION 'FAIL reward [Kennung Btc]: %', v_res; END IF;
+  v_res := finance.fn_book_stock_buy(jsonb_build_object('depot_id',v_crypto,'settlement_id',v_settle,'symbol','btc','shares',0.1,
+             'price_per_share',50000,'quote_currency','EUR','existing_position',true));
+  IF (v_res->>'ok')::boolean IS DISTINCT FROM false OR NOT (v_res ? 'held_shares') THEN
+    RAISE EXCEPTION 'FAIL takeover [Kennung btc]: erwartet Ablehnung als schon gehalten, got %', v_res; END IF;
+  PERFORM finance.fn_book_stock_buy(jsonb_build_object('depot_id',v_stocks,'settlement_id',v_settle,'isin','US0378331005','symbol','AAPL',
+             'shares',2,'price_per_share',100,'quote_currency','EUR'));
+  v_res := finance.fn_book_stock_buy(jsonb_build_object('depot_id',v_stocks,'settlement_id',v_settle,'isin','us0378331005','symbol','aapl',
+             'shares',1,'price_per_share',100,'quote_currency','EUR'));
+  IF (v_res->>'total_shares')::numeric IS DISTINCT FROM 3 THEN RAISE EXCEPTION 'FAIL buy [ISIN klein]: %', v_res; END IF;
+  -- Altbestand mit zwei Schreibweisen: jede Kennung trifft ihre eigene Position
+  INSERT INTO finance.depot_holdings (account_id, symbol, name, shares, currency) VALUES (v_crypto, 'btc', 'alt', 0, 'EUR') RETURNING id INTO v_low;
+  IF finance.fn_depot_holding_id(v_crypto, NULL, 'btc') IS DISTINCT FROM v_low OR finance.fn_depot_holding_id(v_crypto, NULL, 'BTC') IS DISTINCT FROM v_btc THEN
+    RAISE EXCEPTION 'FAIL [genauer Treffer zuerst]'; END IF;
+  RAISE NOTICE 'PASS buy [Kennung ohne Gross-/Kleinschreibung]';
+END $$;
+
 ROLLBACK;

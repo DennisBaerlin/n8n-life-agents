@@ -1598,6 +1598,7 @@
   "core.prompt.topic_head": "{m}개 중 {k}번째 · {section}",
   "core.prompt.topic_keep": "정해 둘 내용 – {topic}:",
   "core.prompt.topic_keep_many": "정해 둘 내용:",
+  "core.prompt.topic_remove": "계획에서 뺄 내용: {topic}",
   "core.prompt.topic_why": "왜 그런가요?",
   "core.prompt.topic_enter_later": "마지막에 등록할 것: {text}",
   "core.prompt.topic_enter_deferred": "메모해 두었어요. 아직 입력할 수 없어요: {text}",

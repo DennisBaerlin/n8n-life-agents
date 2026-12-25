@@ -7,11 +7,11 @@
 --   offene Punkte, Schriftzeichen, Aufgaben, Rechte) und wird danach vollstaendig zurueckgerollt (auch ein neu angelegter
 --   Entwurf). Die erste Ablehnung kommt unveraendert mit topic_index (1-basiert) zurueck, es entsteht keine Zeile.
 --   Eingabe p: {domain, chat_id (Identitaet, nie LLM), section_key, topics (Array oder JSON-String, 1..8 Objekte je {topic,
---     content|section_content, why?, open_points?, resolves?, replaces_topic?, handoff_tasks?, section_data?} — die Felder von
+--     content|section_content, why?, open_points?, resolves?, replaces_topic?, remove?, handoff_tasks?, section_data?} — die Felder von
 --     fn_advisor_save_section), one_card (bool: alle Themen in einer Karte, z. B. Bestandsplan "Stimmt so"), more_in_part (bool:
 --     im selben Teil folgen weitere Themen; der Auftrag nach dem letzten Tipp lautet dann "weitere Themen dieses Teils")}.
 --   Karten: ohne one_card je Thema eine Zeile (ein Stapel, ord), sonst eine; Spezifikation Kopf core.prompt.topic_head {k, m,
---     section} (Teil k von m aus core.fn_advisor_parts), auf der ersten Karte "Stand heute" (facts), Text, aufklappbar Warum,
+--     section} (Teil k von m aus core.fn_advisor_parts), ein gestrichenes Thema mit core.prompt.topic_remove, auf der ersten Karte "Stand heute" (facts), Text, aufklappbar Warum,
 --     je Aufgabe core.prompt.topic_enter_later (im Probelauf zurueckgestellt: core.prompt.topic_enter_deferred), je neuem
 --     offenen Punkt core.prompt.topic_open_point, Hinweis
 --     core.prompt.topic_hint; Knoepfe accept/note. Eine Karte ueber 3500 Zeichen Inhalt -> code too_long (Telegram 4096).
@@ -158,7 +158,10 @@ BEGIN
         FOR i IN SELECT (x #>> '{}')::int FROM jsonb_array_elements(v_g) x LOOP
             v_t := v_norm->i;
             v_lines := v_lines
-                || CASE WHEN jsonb_array_length(v_g) > 1 THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'text', v_t->>'topic'))
+                || CASE WHEN lower(btrim(COALESCE(v_t->>'remove', ''))) = 'true'
+                        THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.topic_remove',
+                                 'params', jsonb_build_object('topic', v_t->>'topic')))
+                        WHEN jsonb_array_length(v_g) > 1 THEN jsonb_build_array(jsonb_build_object('kind', 'label', 'text', v_t->>'topic'))
                         ELSE jsonb_build_array(jsonb_build_object('kind', 'label', 'key', 'core.prompt.topic_keep',
                                  'params', jsonb_build_object('topic', v_t->>'topic'))) END
                 || jsonb_build_array(jsonb_build_object('kind', 'text', 'text', v_t->>'section_content'))

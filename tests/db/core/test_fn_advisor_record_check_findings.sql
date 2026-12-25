@@ -143,4 +143,33 @@ BEGIN
   RAISE NOTICE 'PASS [5 letzter Durchgang + Publish]';
 END $$;
 
+CREATE OR REPLACE FUNCTION pg_temp.sv(p_sec text, p_topic text, p_text text, p_more jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT agent.fn_advisor_save_section(jsonb_strip_nulls(jsonb_build_object('domain','__fc__','chat_id','111','section_key',p_sec,'topic',p_topic,'section_content',p_text)) || p_more) $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pub() RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT agent.fn_advisor_publish_plan('{"domain":"__fc__","chat_id":"111","check_findings":"[]","check_passes":1,"reminders":"[]"}') $f$;
+CREATE OR REPLACE FUNCTION pg_temp.st(p_status text DEFAULT 'draft') RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT interview_state FROM agent.advisor_plans WHERE domain='__fc__' AND status=p_status $f$;
+
+-- Ein aelterer, noch nicht aufgefuellter Entwurf wird vor dem Lesen aufgefuellt: keine falschen "fehlenden Teile", Zitate aus uebernommenen Themen gelten.
+DO $$
+DECLARE r jsonb; v_plan int;
+BEGIN
+  INSERT INTO agent.core_contexts (name, description, agent_name, load_strategy, content, metadata)
+  VALUES ('family','t',NULL,'lazy','f', jsonb_build_object('facts', jsonb_build_object('persons', jsonb_build_array(
+    jsonb_build_object('person_id','erika','first_name','Erika','last_name','M','role','owner','birth_date','1980-05-20','telegram_user_id',111,'language','de')))))
+  ON CONFLICT (name) DO UPDATE SET metadata = EXCLUDED.metadata;
+
+  INSERT INTO core.advisors (domain, plan_context, review_fn, advisor_agent, package, plan_step, stages)
+  VALUES ('__fc__','__fc___planning','finance.fn_advisor_review','agent.finance_advisor','finance',true,'[{"key":"x","sections":["household_basics","goals_triggers"]}]');
+  INSERT INTO agent.advisor_plans (domain, plan_name, status, version, interview_state, created_at) VALUES
+    ('__fc__','p','active',1,'{"household_basics":{"topics":[{"topic":"H","content":"Haushalt bleibt."}]},"goals_triggers":{"topics":[{"topic":"Z","content":"alt"}]}}', now() - interval '9 days'),
+    ('__fc__','p','draft',2,'{"goals_triggers":{"topics":[{"topic":"Z","content":"neu"}]}}', now() - interval '1 day');
+  INSERT INTO agent.handoff_tasks (domain,package,person_id,section_key,topic,kind,text) VALUES ('__fc__','finance','erika','goals_triggers','Z','other','t');
+  r := agent.fn_advisor_record_check_findings('{"domain":"__fc__","chat_id":"111","findings":[{"category":"missing","ref_a":{"section_key":"household_basics","topic":"H"},"quote_a":"Haushalt bleibt.","question":"Stimmt das?"}]}');
+  IF ((r->>'ok')::boolean IS NOT TRUE OR (r->'counts'->>'missing_part')::int <> 0) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [aufgefuellt]: %', r; END IF;
+  IF (NOT EXISTS (SELECT 1 FROM agent.chat_prompts WHERE payload->>'role' = 'overview' AND card::text LIKE '%check_step_enter", "kind": "row", "params": {"n": 1}%')) IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [danach einzutragen]: %', (SELECT card FROM agent.chat_prompts WHERE payload->>'role' = 'overview' ORDER BY id DESC LIMIT 1); END IF;
+  RAISE NOTICE 'PASS [Schlusspruefung fuellt auf]';
+END $$;
+
 ROLLBACK;

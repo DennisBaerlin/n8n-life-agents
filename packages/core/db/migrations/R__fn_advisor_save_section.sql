@@ -1,69 +1,67 @@
 -- ============================================================
 -- fn_advisor_save_section (ATOMIC WRITE — Interview-Sektion in den Draft-Plan)
---   Upsertet eine Interview-Sektion in interview_state des Draft-Plans der Domain;
---   existiert kein Draft, wird er angelegt (version = MAX(version)+1 der Domain —
---   die DB zaehlt, nicht das LLM). Aufgerufen vom HITL-gegateten Tool
---   agent.tool_save_plan_section (domain ist dort fixer Binding-Input, nie $fromAI).
---   Person-Scope (Paritaet fn_set_context_facts): Plan-Schluessel = (domain, person_id). household-Domains
---   (finance/financial_planning) -> person_id NULL (ein Haushalts-Plan); per_user (career/career_planning,
---   core.context_scopes) -> person_id = der Sender selbst (own_user_only), aus der chat_id via fn_resolve_sender
---   (nie LLM); unaufgeloester Sender bei per_user -> {ok:false}. Permission via fn_check_write_permission
---   (owner_only delegiert an fn_sender_is_member).
+--   Upsertet eine Interview-Sektion in interview_state des Draft-Plans der Domain; existiert kein Draft, wird er angelegt (version = MAX(version)+1
+--     der Domain — die DB zaehlt, nicht das LLM), nach allen Pruefungen und mit dem ganzen Inhalt des gueltigen Plans: was die Ueberarbeitung nicht
+--     anspricht, gilt weiter (Auffuellen und Marken carried/was: agent.fn_advisor_fill_draft). Aufgerufen vom HITL-gegateten Tool
+--     agent.tool_save_plan_section (domain ist dort fixer Binding-Input, nie $fromAI).
+--   Person-Scope (Paritaet fn_set_context_facts): Plan-Schluessel = (domain, person_id). household-Domains (finance/financial_planning) -> person_id
+--     NULL (ein Haushalts-Plan); per_user (career/career_planning, core.context_scopes) -> person_id = der Sender selbst (own_user_only), aus der
+--     chat_id via fn_resolve_sender (nie LLM); unaufgeloester Sender bei per_user -> {ok:false}. Permission via fn_check_write_permission (owner_only
+--     delegiert an fn_sender_is_member).
 --   Eingabe jsonb: domain (Pflicht, kein Default; ein leeres domain landete sonst still im Finanzplan), chat_id (Identitaet),
 --     section_key (Pflicht; gegen den Textkatalog des Pakets geprueft, s. u.),
 --     section_content (Pflicht, Klartext der Sektion bzw. des Themas in der Sprache der Antwort des Beraters; die Karte zeigt ihn ganz),
---     topic (optional, 1..60 Zeichen nach btrim): Thema innerhalb des Abschnitts. Gesetzt -> Upsert in
---       interview_state[key].topics[] als {topic, content, data, saved_at} (Reihenfolge der ersten Speicherung; gleiche
---       Bezeichnung ohne Gross-/Kleinschreibung ersetzt das Thema mitsamt data). Abschnitts-data = legacy_data || Themen-data
---       (derselbe Top-Block in zwei Themen -> code block_in_two_topics). Ein Alt-content des Abschnitts wandert beim ersten
---       Themen-Save nach legacy_content (Alt-data nach legacy_data) und die Karte bekommt die Notiz core.hitl.plan_legacy_replaced.
---       Ohne topic: content/data/saved_at des Abschnitts werden gesetzt, topics und legacy_* bleiben.
---     Laengen-Gesetz: core.config <paket>.advisor.topic_max_chars (Paket der Domain aus core.advisors, E2E-Domain -> echte
---       Domain). Gesetzt -> ohne topic code topic_required, Text laenger -> code topic_too_long {max, length}; ohne Wert keine Regel.
+--     topic (optional, 1..60 Zeichen nach btrim): Thema innerhalb des Abschnitts. Gesetzt -> Upsert in interview_state[key].topics[] als {topic,
+--       content, data, saved_at} (Reihenfolge der ersten Speicherung; gleiche Bezeichnung ohne Gross-/Kleinschreibung ersetzt das Thema mitsamt
+--       data). Abschnitts-data = legacy_data || Themen-data (derselbe Top-Block in zwei Themen -> code block_in_two_topics; aus einem nur
+--       uebernommenen Thema zieht er um). Uebernommener Alt-content eines Abschnitts wird beim ersten Themen-Save ein eigenes Thema; ohne gueltigen
+--       Plan wandert er dabei nach legacy_content (Alt-data nach legacy_data), Kartennotiz core.hitl.plan_legacy_replaced.
+--       Ohne topic gilt der Save dem Abschnitt; hat er Themen -> code topic_required {topics} (der Text stuende sonst nirgends im Plan).
+--     remove (optional, true oder 'true'; nur mit topic): streicht das Thema samt Bloecken und vereinbarten Eintraegen, section_content ist der Grund
+--       fuer die Karte (nicht gespeichert). Unbekannt -> unknown_topic, das einzige Thema des Abschnitts -> last_topic.
+--     Laengen-Gesetz: core.config <paket>.advisor.topic_max_chars (Paket der Domain aus core.advisors, E2E-Domain -> echte Domain). Gesetzt -> ohne
+--       topic code topic_required, Text laenger -> code topic_too_long {max, length}; ohne Wert keine Regel.
 --     section_data (optional, leerer String = nicht angegeben; jsonb-Objekt ODER JSON-String — String wird geparst; relative Zeitangaben in
---       *_date/since loest core.fn_resolve_fact_dates auf, jedes Top-Level-Objekt bekommt as_of = heute von der fn),
+--       *_date/since loest core.fn_resolve_fact_dates auf, jedes Top-Level-Objekt bekommt as_of = heute von der fn). Nicht angegeben -> die Bloecke
+--       des Themas (Abschnitts) bleiben; angegeben ersetzt es sie, bei einem Thema aus dem gueltigen Plan nur die gesendeten (ein nicht genannter
+--       faellt dort nie still weg); {} nimmt alle heraus, {"<block>": null} einen),
 --     plan_name (optional, nur bei Draft-Neuanlage),
 --     why (optional, <= 400 Zeichen): Hintergrund mit Quelle, am Thema (ohne topic am Abschnitt) gespeichert; jeder Save setzt ihn neu.
---     open_points (optional, Array ODER JSON-String, je Text oder {text}, 1..200 Zeichen): was das Thema bewusst offen laesst;
---       die DB vergibt Ids (hoechste Id des Entwurfs + 1) und haengt sie an die offenen Punkte des Themas an (ein erneuter Save
---       ohne open_points behaelt sie). resolves (optional, [id]): schliesst offene Punkte beliebiger Themen des Entwurfs
---       (resolved_at, resolved_by '<abschnitt>/<thema>').
---     replaces_topic (optional, nur mit topic): Bezeichnung des Themas dieses Abschnitts, das unter topic ersetzt wird (seine
---       Stelle, seine offenen Punkte; offene/beanspruchte Aufgaben ziehen auf die neue Bezeichnung um).
---     Schriftzeichen-Gesetz: ein Wort aus lateinischen und anderen Buchstaben (core.fn_mixed_script_word) in content, why,
---       open_points oder einem Aufgaben-Text -> code mixed_script {word}.
---     handoff_tasks (optional, Array ODER JSON-String, leerer String = keine): im Abschnitt vereinbarte Eintraege fuer den
---       Buchhalter, je {kind: savings_goal|savings_plan|recurring_payment|recurring_transfer|other, payload (Objekt, rohe
---       Nutzerwerte, optional), text (Alltags-Satz, 1..300 Zeichen), why (optional, 1..160: warum vereinbart, Kartenzeile beim
---       Eintragen), rest (optional, 1..120: was beim Eintragen bewusst offen bleibt -> offener Punkt des Themas, open_point_id;
---       derselbe Text wie ein offener Punkt des Themas = dieser Punkt), option (optional: Schluessel der vom Nutzer gewaehlten
---       Option der Vorpruefung)}. Vorpruefung: hat die Domain core.advisors.handoff_check_fn, laeuft sie je Eintrag (mode agree,
---       Vertrag docs/package-contract.md) vor jedem Write: Aufruf (call|calls) -> wanted; unsupported + blocked_code (Code aus
---       core.fn_handoff_blocked_codes) -> die Aufgabe entsteht als deferred (ein mitgelieferter Aufruf wird trotzdem wanted); ok:false (handoff_ref_ambiguous,
---       handoff_not_enterable, handoff_choice_needed ...) -> ganzer Save abgelehnt, die Ablehnung kommt mit task_index (1-basiert)
---       zurueck, Kandidaten bzw. Optionen auch als Satz im reason (core.fn_handoff_check_hint); wirft die Paket-fn, gilt der Eintrag als ungeprueft (ohne wanted). Angegeben (auch '[]') ersetzt es die OFFENEN
---       Aufgaben und die beim Vereinbaren zurueckgestellten (deferred ohne claimed_at): mit topic die des Themas plus die
---       themenlosen des Abschnitts, ohne topic alle des Abschnitts; weggelassen bleiben sie unveraendert; beanspruchte, beim
---       Eintragen zurueckgestellte, abgeschlossene und Korrektur-Aufgaben (follows_task_id) bleiben immer.
---       Person = Sender (core.fn_handoff_person), package = Paket der
---       Plan-Domain (core.advisors, E2E-Domain -> echte Domain).
---   Rueckgabe-Vertrag: Erfolg -> {ok:true, plan_id, version, status:'draft',
---     draft_created, sections, section_count, topics, topic_replaced, open_points [{id, text}] (ungeschlossene des gespeicherten
---     Themas), handoff_task_count, handoff_task_ids, handoffs_deferred, deferred [{text, blocked_code}] (zurueckgestellte
---     Eintraege in Eingabe-Reihenfolge), card_lines} (Post-State: welche
---     Sektionen der Draft JETZT hat; topics = Themen-Bezeichnungen des Abschnitts in Reihenfolge; topic_replaced und
---     draft_created = DB-entschieden; card_lines = Notiz core.hitl.plan_legacy_replaced beim Abloesen eines Alt-Texts und je
---     Aufgabe eine Kartenzeile core.hitl.handoff_planned {text}, bei zurueckgestellten core.hitl.handoff_planned_deferred {text}).
---     section_key gegen den Textkatalog: fuehrt das Paket der Domain Abschnitts-Keys (core.ui_texts <paket>.plan_section.<key>),
---       ist nur einer davon erlaubt, sonst code unknown_section_key + valid_keys (Tippfehler legte sonst einen Phantom-Abschnitt
---       an). Fuehrt der Katalog keine (Test-DB ohne Seed, Paket ohne Plan), bleibt der Key frei. Keys mit Praefix annex_ (Anbauten,
---       ^annex_[a-z0-9_]{1,40}$) sind immer erlaubt.
---   Korrigierbar (fehlendes domain, leerer section_key/-content, unknown_section_key, topic ueber 60 Zeichen (code topic_label_too_long), topic_required, topic_too_long,
---     block_in_two_topics, why_too_long, open_point_too_long, handoff_why_too_long, handoff_rest_too_long, unknown_blocked_code,
---     Ablehnungen der Vorpruefung, unknown_open_point {open}, unknown_topic {topics}, topic_exists,
---     mixed_script {word}, invalides section_data-JSON, ungueltige handoff_tasks, Person nicht aufloesbar, kein Schreibrecht
---     (reason aus agent.fn_check_write_permission)) -> {ok:false, reason
---     [, code]} OHNE Write (kein RAISE -> kein Owner-Alert).
+--     open_points (optional, Array ODER JSON-String, je Text oder {text}, 1..200 Zeichen): was das Thema bewusst offen laesst; die DB vergibt Ids
+--       (hoechste Id des Entwurfs + 1) und haengt sie an die offenen Punkte des Themas an (ein erneuter Save ohne open_points behaelt sie). resolves
+--       (optional, [id]): schliesst offene Punkte beliebiger Themen des Entwurfs (resolved_at, resolved_by '<abschnitt>/<thema>').
+--     replaces_topic (optional, nur mit topic): Bezeichnung des Themas dieses Abschnitts, das unter topic ersetzt wird (seine Stelle, seine offenen
+--       Punkte; seine Aufgaben ziehen auf die neue Bezeichnung um, die des gueltigen Plans erst beim Publish).
+--     Schriftzeichen-Gesetz: ein Wort aus lateinischen und anderen Buchstaben (core.fn_mixed_script_word) in content, why, open_points oder einem
+--       Aufgaben-Text -> code mixed_script {word}.
+--     handoff_tasks (optional, Array ODER JSON-String, leerer String = keine): im Abschnitt vereinbarte Eintraege fuer den Buchhalter, je {kind:
+--       savings_goal|savings_plan|recurring_payment|recurring_transfer|other, payload (Objekt, rohe Nutzerwerte, optional), text (Alltags-Satz,
+--       1..300 Zeichen), why (optional, 1..160: warum vereinbart, Kartenzeile beim Eintragen), rest (optional, 1..120: was beim Eintragen bewusst
+--       offen bleibt -> offener Punkt des Themas, open_point_id; derselbe Text wie ein offener Punkt des Themas = dieser Punkt), option (optional:
+--       Schluessel der vom Nutzer gewaehlten Option der Vorpruefung)}. Vorpruefung: hat die Domain core.advisors.handoff_check_fn, laeuft sie je
+--       Eintrag (mode agree, Vertrag docs/package-contract.md) vor jedem Write: Aufruf (call|calls) -> wanted; unsupported + blocked_code (Code aus
+--       core.fn_handoff_blocked_codes) -> die Aufgabe entsteht als deferred (ein mitgelieferter Aufruf wird trotzdem wanted); ok:false
+--       (handoff_ref_ambiguous, handoff_not_enterable, handoff_choice_needed ...) -> ganzer Save abgelehnt, die Ablehnung kommt mit task_index
+--       (1-basiert) zurueck, Kandidaten bzw. Optionen auch als Satz im reason (core.fn_handoff_check_hint); wirft die Paket-fn, gilt der Eintrag als
+--       ungeprueft (ohne wanted). Angegeben (auch '[]') ersetzt es die OFFENEN Aufgaben und die beim Vereinbaren zurueckgestellten (deferred ohne
+--       claimed_at): mit topic die des Themas plus die themenlosen des Abschnitts, ohne topic alle des Abschnitts; weggelassen bleiben sie
+--       unveraendert; beanspruchte, beim Eintragen zurueckgestellte, abgeschlossene und Korrektur-Aufgaben (follows_task_id) bleiben immer.
+--       Neben einem gueltigen Plan entstehen sie als planned (agent.fn_advisor_save_tasks). Person = Sender (core.fn_handoff_person), package = Paket
+--         der Plan-Domain (core.advisors, E2E-Domain -> echte Domain).
+--   Rueckgabe-Vertrag: Erfolg -> {ok:true, plan_id, version, status:'draft', draft_created, sections, section_count, topics, topic_replaced,
+--     open_points [{id, text}] (ungeschlossene des gespeicherten Themas), handoff_task_count, handoff_task_ids, handoffs_deferred, deferred [{text,
+--     blocked_code}] (zurueckgestellte Eintraege in Eingabe-Reihenfolge), card_lines} (Post-State: welche Sektionen der Draft JETZT hat; topics =
+--     Themen-Bezeichnungen des Abschnitts in Reihenfolge; topic_replaced und draft_created = DB-entschieden; card_lines = Notiz
+--     core.hitl.plan_legacy_replaced beim Abloesen eines Alt-Texts und je Aufgabe eine Kartenzeile core.hitl.handoff_planned {text}, bei
+--     zurueckgestellten core.hitl.handoff_planned_deferred {text}).
+--     section_key gegen den Textkatalog: fuehrt das Paket der Domain Abschnitts-Keys (core.ui_texts <paket>.plan_section.<key>), ist nur einer davon
+--       erlaubt, sonst code unknown_section_key + valid_keys (Tippfehler legte sonst einen Phantom-Abschnitt an). Fuehrt der Katalog keine (Test-DB
+--       ohne Seed, Paket ohne Plan), bleibt der Key frei. Keys mit Praefix annex_ (Anbauten, ^annex_[a-z0-9_]{1,40}$) sind immer erlaubt.
+--   Korrigierbar (fehlendes domain, leerer section_key/-content, unknown_section_key, topic ueber 60 Zeichen (code topic_label_too_long),
+--     topic_required, topic_too_long, block_in_two_topics, why_too_long, open_point_too_long, handoff_why_too_long, handoff_rest_too_long,
+--     unknown_blocked_code, Ablehnungen der Vorpruefung, unknown_open_point {open}, unknown_topic {topics}, topic_exists, last_topic, mixed_script
+--     {word}, invalides section_data-JSON, ungueltige handoff_tasks, Person nicht aufloesbar, kein Schreibrecht (reason aus
+--     agent.fn_check_write_permission)) -> {ok:false, reason [, code]} ohne Write (kein RAISE -> kein Owner-Alert).
 -- ============================================================
 CREATE OR REPLACE FUNCTION agent.fn_advisor_save_section(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql AS $$
@@ -110,7 +108,16 @@ DECLARE
     v_checked JSONB := '[]'::jsonb;   -- je Aufgabe {wanted, blocked_code} aus der Vorpruefung, in Reihenfolge
     v_ids     JSONB := '[]'::jsonb;
     v_ti      INT;
+    v_remove  BOOLEAN := lower(btrim(COALESCE(p->>'remove', ''))) = 'true';
+    v_base    INT;                    -- gueltiger Plan, auf dem der Entwurf beruht; NULL = erster Plan
+    v_exists  BOOLEAN;
+    v_was     TEXT;                   -- Bezeichnung des Ziel-Themas im gueltigen Plan ('' = dessen Alt-Text), NULL = neu
 BEGIN
+    -- Streichen traegt nur Thema und Grund: alles Uebrige einer solchen Eingabe zaehlt nicht.
+    IF v_remove THEN
+        p := (p - 'section_data' - 'open_points') || '{"handoff_tasks": []}'::jsonb;
+        v_why := NULL; v_replace := NULL;
+    END IF;
     IF v_domain IS NULL THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'domain is required (the advisor tool binding passes it as a fixed input)');
@@ -265,9 +272,10 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'code', 'mixed_script', 'word', v_word,
             'reason', format('the word "%s" mixes Latin letters with another script: write it in one script', v_word));
     END IF;
-    IF v_replace IS NOT NULL AND v_topic IS NULL THEN
+    IF (v_replace IS NOT NULL OR v_remove) AND v_topic IS NULL THEN
         RETURN jsonb_build_object('ok', false, 'code', 'unknown_topic', 'topics', '[]'::jsonb,
-            'reason', 'replaces_topic needs a topic: the new label of the replaced topic');
+            'reason', CASE WHEN v_remove THEN 'remove needs a topic: the label of the topic to drop'
+                           ELSE 'replaces_topic needs a topic: the new label of the replaced topic' END);
     END IF;
 
     v_hpid := core.fn_handoff_person(p->>'chat_id');
@@ -325,29 +333,18 @@ BEGIN
     -- person_id IS NOT DISTINCT FROM v_pid: household (v_pid NULL) trifft die NULL-Zeilen, per_user die Person.
     -- ohne Draft sperrt FOR UPDATE nichts: die Sperre reiht zwei gleichzeitige Erst-Speicherungen ein (sonst wirft die UNIQUE)
     PERFORM pg_advisory_xact_lock(hashtext('advisor_draft:' || v_domain || ':' || COALESCE(v_pid, '')));
-    SELECT id, version, interview_state INTO v_plan_id, v_version, v_state
-    FROM agent.advisor_plans
-    WHERE domain = v_domain AND person_id IS NOT DISTINCT FROM v_pid AND status = 'draft'
-    FOR UPDATE;
-
-    IF NOT FOUND AND jsonb_array_length(v_res) > 0 THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'unknown_open_point', 'open', '[]'::jsonb,
-            'reason', 'resolves names open points that do not exist in this draft');
+    SELECT id, version INTO v_plan_id, v_version FROM agent.advisor_plans
+    WHERE domain = v_domain AND person_id IS NOT DISTINCT FROM v_pid AND status = 'draft' FOR UPDATE;
+    v_exists := FOUND;
+    IF v_exists THEN
+        v_state := agent.fn_advisor_fill_draft(v_plan_id);
+        SELECT base_plan_id INTO v_base FROM agent.advisor_plans WHERE id = v_plan_id;
+    ELSE
+        SELECT ap.id, agent.fn_advisor_fill_state(ap.interview_state, '{}'::jsonb, v_domain, v_pid) INTO v_base, v_state
+          FROM agent.advisor_plans ap
+         WHERE ap.domain = v_domain AND ap.person_id IS NOT DISTINCT FROM v_pid AND ap.status = 'active';
     END IF;
-    IF NOT FOUND AND v_replace IS NOT NULL THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'unknown_topic', 'topics', '[]'::jsonb,
-            'reason', format('replaces_topic "%s" is not a topic of this section', v_replace));
-    END IF;
-    IF NOT FOUND THEN
-        SELECT COALESCE(MAX(version), 0) + 1 INTO v_version
-        FROM agent.advisor_plans WHERE domain = v_domain AND person_id IS NOT DISTINCT FROM v_pid;
-
-        INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version)
-        VALUES (v_domain, v_pid, COALESCE(NULLIF(trim(p->>'plan_name'), ''), initcap(v_domain) || ' Plan v' || v_version),
-                'draft', v_version)
-        RETURNING id, interview_state INTO v_plan_id, v_state;
-        v_created := true;
-    END IF;
+    v_state := COALESCE(v_state, '{}'::jsonb);
 
     -- resolves schliesst offene Punkte jedes Themas des Entwurfs (ein spaeteres Thema klaert, was ein frueheres offen liess).
     IF jsonb_array_length(v_res) > 0 THEN
@@ -374,15 +371,31 @@ BEGIN
     SELECT COALESCE(jsonb_agg(jsonb_build_object('id', v_next + i::int - 1, 'text', t) ORDER BY i), '[]'::jsonb)
       INTO v_ops FROM jsonb_array_elements_text(v_ops) WITH ORDINALITY AS x(t, i);
 
+    IF jsonb_typeof(v_data) = 'object' THEN
+        v_state := agent.fn_advisor_take_blocks(v_state, ARRAY(SELECT jsonb_object_keys(jsonb_strip_nulls(v_data))), v_key, COALESCE(v_replace, v_topic));
+    END IF;
     v_sec := CASE WHEN jsonb_typeof(v_state->v_key) = 'object' THEN v_state->v_key ELSE '{}'::jsonb END;
+    v_topics := CASE WHEN jsonb_typeof(v_sec->'topics') = 'array' THEN v_sec->'topics' ELSE '[]'::jsonb END;
+    IF v_topic IS NULL AND jsonb_array_length(v_topics) > 0 THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'topic_required',
+            'topics', (SELECT jsonb_agg(t->'topic' ORDER BY i) FROM jsonb_array_elements(v_topics) WITH ORDINALITY AS x(t, i)),
+            'reason', 'this section already has topics: save under one of their labels or a new topic label');
+    END IF;
     IF v_topic IS NULL THEN
         -- Abschnitt als Ganzes (Key ueberschreiben = bewusste Korrektur des Interviews); Themen und Alt-Text bleiben.
         v_ops := core.fn_plan_merge_points(v_sec->'open_points', v_ops);
-        v_sec := (v_sec - 'content' - 'data' - 'saved_at' - 'why' - 'open_points')
+        v_data := agent.fn_advisor_merge_blocks(v_sec->'data', v_data, v_sec ? 'was');
+        v_sec := (v_sec - 'content' - 'data' - 'saved_at' - 'why' - 'open_points' - 'carried')
               || jsonb_strip_nulls(jsonb_build_object('content', v_content, 'why', v_why, 'data', v_data, 'saved_at', now(),
                      'open_points', CASE WHEN v_ops <> '[]'::jsonb THEN v_ops END));
     ELSE
-        v_topics := CASE WHEN jsonb_typeof(v_sec->'topics') = 'array' THEN v_sec->'topics' ELSE '[]'::jsonb END;
+        -- Uebernommener Text eines Abschnitts ohne Themen: eigenes Thema, sonst druckte der Plan ihn neben Themen nicht mehr.
+        IF v_topics = '[]'::jsonb AND v_sec ? 'was' THEN
+            v_topics := jsonb_build_array(agent.fn_advisor_text_topic(v_sec,
+                            core.fn_ui_text(v_pkg || '.plan_section.' || v_key, agent.fn_person_lang(COALESCE(v_pid, agent.fn_owner_person_id()))->>'lang'),
+                            CASE WHEN v_replace IS NULL AND NOT v_remove THEN ARRAY[lower(v_topic)] ELSE '{}'::text[] END) || '{"was": ""}'::jsonb);
+            v_sec := v_sec - 'content' - 'legacy_content' - 'why' - 'data' - 'open_points' - 'carried' - 'was';
+        END IF;
         SELECT (i - 1)::int INTO v_idx FROM jsonb_array_elements(v_topics) WITH ORDINALITY AS x(t, i)
          WHERE lower(btrim(t->>'topic')) = lower(v_topic) LIMIT 1;
         -- replaces_topic: neue Bezeichnung an der Stelle des alten Themas statt eines zweiten Themas.
@@ -401,11 +414,18 @@ BEGIN
             v_replace := v_topics->v_rep_idx->>'topic';
             v_idx := v_rep_idx;
         END IF;
+        v_was := v_topics->v_idx->>'was';
+        IF v_remove AND (v_idx IS NULL OR jsonb_array_length(v_topics) = 1) THEN
+            RETURN jsonb_build_object('ok', false, 'code', CASE WHEN v_idx IS NULL THEN 'unknown_topic' ELSE 'last_topic' END,
+                'topics', COALESCE((SELECT jsonb_agg(t->'topic' ORDER BY i) FROM jsonb_array_elements(v_topics) WITH ORDINALITY AS x(t, i)), '[]'::jsonb),
+                'reason', CASE WHEN v_idx IS NULL THEN format('remove: "%s" is not a topic of this section: use one of the listed labels', v_topic)
+                               ELSE format('"%s" is the only topic of this section: keep it with a one-line "does not apply" as content, section_data {} (takes its figures out) and handoff_tasks []', v_topic) END);
+        END IF;
         v_ops := core.fn_plan_merge_points(v_topics->v_idx->'open_points', v_ops);
         -- Ein Top-Block gehoert genau einem Thema (der Merge zur Abschnitts-data verloere sonst still eine Haelfte).
         IF jsonb_typeof(v_data) = 'object' THEN
             SELECT string_agg(DISTINCT k, ', ') INTO v_bad
-              FROM jsonb_array_elements(v_topics) WITH ORDINALITY AS x(t, i), jsonb_object_keys(v_data) AS k
+              FROM jsonb_array_elements(v_topics) WITH ORDINALITY AS x(t, i), jsonb_object_keys(jsonb_strip_nulls(v_data)) AS k
              WHERE (i - 1) IS DISTINCT FROM v_idx AND jsonb_typeof(t->'data') = 'object' AND t->'data' ? k;
             IF v_bad IS NOT NULL THEN
                 RETURN jsonb_build_object('ok', false, 'code', 'block_in_two_topics',
@@ -426,57 +446,38 @@ BEGIN
             v_sec := v_sec || jsonb_build_object('legacy_data',
                 (v_sec->'legacy_data') - ARRAY(SELECT jsonb_object_keys(v_data)));
         END IF;
-        v_old := jsonb_strip_nulls(jsonb_build_object('topic', v_topic, 'content', v_content, 'why', v_why, 'data', v_data,
-                     'saved_at', now(), 'open_points', CASE WHEN v_ops <> '[]'::jsonb THEN v_ops END));
-        IF v_idx IS NULL THEN
+        v_old := jsonb_strip_nulls(jsonb_build_object('topic', v_topic, 'content', v_content, 'why', v_why,
+                     'data', agent.fn_advisor_merge_blocks(v_topics->v_idx->'data', v_data, v_was IS NOT NULL),
+                     'was', v_was, 'saved_at', now(), 'open_points', CASE WHEN v_ops <> '[]'::jsonb THEN v_ops END));
+        IF v_remove THEN
+            v_topics := v_topics - v_idx;
+            v_ops := '[]'::jsonb;
+        ELSIF v_idx IS NULL THEN
             v_topics := v_topics || jsonb_build_array(v_old);
         ELSE
             v_topics := jsonb_set(v_topics, ARRAY[v_idx::text], v_old);
         END IF;
         -- Abschnitts-data abgeleitet (Publish, Plan-Luecken und Review lesen <key>.data): Alt-Bloecke, die ein Thema
         -- ueberschreibt, weichen dem Thema; data schreibt nur diese fn.
-        v_data := COALESCE(v_sec->'legacy_data', '{}'::jsonb)
-               || COALESCE((SELECT jsonb_object_agg(e.key, e.value)
-                              FROM jsonb_array_elements(v_topics) AS x(t), jsonb_each(t->'data') AS e
-                             WHERE jsonb_typeof(t->'data') = 'object'), '{}'::jsonb);
-        v_sec := (v_sec - 'data' - 'topics')
-              || jsonb_build_object('topics', v_topics, 'saved_at', now())
-              || CASE WHEN v_data = '{}'::jsonb THEN '{}'::jsonb ELSE jsonb_build_object('data', v_data) END;
+        v_sec := agent.fn_advisor_section_data(v_sec || jsonb_build_object('topics', v_topics, 'saved_at', now()));
     END IF;
     v_state := jsonb_set(v_state, ARRAY[v_key], v_sec, true);
 
-    UPDATE agent.advisor_plans SET interview_state = v_state WHERE id = v_plan_id;
-
-    -- Ersetztes Thema: vereinbarte, noch nicht erledigte Aufgaben ziehen mit (Endzustaende sind unveraenderlich).
-    IF v_replace IS NOT NULL AND lower(v_replace) <> lower(v_topic) THEN
-        UPDATE agent.handoff_tasks SET topic = v_topic
-         WHERE domain = v_domain AND section_key = v_key AND status IN ('open', 'working', 'deferred')
-           AND person_id IS NOT DISTINCT FROM v_hpid AND lower(topic) = lower(v_replace);
+    IF v_exists THEN
+        UPDATE agent.advisor_plans SET interview_state = v_state WHERE id = v_plan_id;
+    ELSE
+        SELECT COALESCE(MAX(version), 0) + 1 INTO v_version
+        FROM agent.advisor_plans WHERE domain = v_domain AND person_id IS NOT DISTINCT FROM v_pid;
+        INSERT INTO agent.advisor_plans (domain, person_id, plan_name, status, version, interview_state, base_plan_id)
+        VALUES (v_domain, v_pid, COALESCE(NULLIF(trim(p->>'plan_name'), ''), initcap(v_domain) || ' Plan v' || v_version),
+                'draft', v_version, v_state, v_base)
+        RETURNING id INTO v_plan_id;
+        v_created := true;
     END IF;
 
-    -- Vereinbarte Aufgaben: nur wenn angegeben die offenen ersetzen (beanspruchte und geschlossene bleiben). Mit Thema die
-    -- des Themas plus die themenlosen des Abschnitts (vor den Themen vereinbart; das Thema traegt jetzt die volle Liste).
-    -- Weggelassen = unveraendert: eine Prosa-Korrektur ohne den optionalen Parameter darf nichts Vereinbartes loeschen.
-    IF v_given THEN
-        DELETE FROM agent.handoff_tasks
-         WHERE domain = v_domain AND section_key = v_key AND person_id IS NOT DISTINCT FROM v_hpid
-           AND (status = 'open' OR (status = 'deferred' AND claimed_at IS NULL)) AND follows_task_id IS NULL
-           AND (v_topic IS NULL OR topic IS NULL OR lower(topic) = lower(v_topic));
-    END IF;
-    WITH ins AS (
-        INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, topic, kind, payload, text, why, wanted,
-                                         status, blocked_code, open_point_id)
-        SELECT v_domain, v_pkg, v_hpid, v_key, v_topic, t->>'kind', COALESCE(NULLIF(t->'payload', 'null'::jsonb), '{}'::jsonb),
-               btrim(t->>'text'), NULLIF(btrim(COALESCE(t->>'why', '')), ''),
-               NULLIF(v_checked->(i::int - 1)->'wanted', 'null'::jsonb),
-               CASE WHEN v_checked->(i::int - 1)->>'blocked_code' IS NOT NULL THEN 'deferred' ELSE 'open' END,
-               v_checked->(i::int - 1)->>'blocked_code',
-               (SELECT (o->>'id')::int FROM jsonb_array_elements(v_ops) o
-                 WHERE NOT o ? 'resolved_at' AND core.fn_text_same(o->>'text', t->>'rest') LIMIT 1)
-        FROM jsonb_array_elements(v_tasks) WITH ORDINALITY AS x(t, i) ORDER BY i
-        RETURNING id
-    )
-    SELECT COALESCE(jsonb_agg(id ORDER BY id), '[]'::jsonb) INTO v_ids FROM ins;
+    v_ids := agent.fn_advisor_save_tasks(jsonb_build_object('plan_id', v_plan_id, 'base', v_base, 'domain', v_domain, 'package', v_pkg,
+                 'person_id', v_hpid, 'section_key', v_key, 'topic', v_topic, 'was', v_was, 'replaces', v_replace, 'remove', v_remove,
+                 'given', v_given, 'topics', COALESCE(v_sec->'topics', '[]'::jsonb), 'tasks', v_tasks, 'checked', v_checked, 'open_points', v_ops));
 
     SELECT COALESCE(jsonb_agg(k ORDER BY k), '[]'::jsonb) INTO v_keys
     FROM jsonb_object_keys(v_state) AS k;

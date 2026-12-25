@@ -126,4 +126,30 @@ BEGIN
   RAISE NOTICE 'PASS [5 follows_task_id ON DELETE SET NULL, auch an Endzustand]';
 END $$;
 
+-- planned (vereinbart in einem Entwurf neben gueltigem Plan) -> open|deferred|cancelled, nie working/done; blocked_code erlaubt.
+DO $$
+DECLARE v_id int; v_ok boolean; v_p int;
+BEGIN
+  INSERT INTO agent.advisor_plans (domain, plan_name, status, version) VALUES ('__st__','p','draft',1) RETURNING id INTO v_p;
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, blocked_code)
+  VALUES ('__st__','finance','erika','a','other','p','planned','end_date_future') RETURNING id INTO v_id;
+  v_ok := false; BEGIN UPDATE agent.handoff_tasks SET status = 'working', claimed_at = now(), blocked_code = NULL WHERE id = v_id; EXCEPTION WHEN raise_exception THEN v_ok := true; END;
+  IF (NOT v_ok) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [planned -> working]'; END IF;
+  v_ok := false; BEGIN UPDATE agent.handoff_tasks SET status = 'done', closed_at = now(), blocked_code = NULL WHERE id = v_id; EXCEPTION WHEN raise_exception THEN v_ok := true; END;
+  IF (NOT v_ok) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [planned -> done]'; END IF;
+  v_ok := false; BEGIN UPDATE agent.handoff_tasks SET status = 'open' WHERE id = v_id; EXCEPTION WHEN check_violation THEN v_ok := true; END;
+  IF (NOT v_ok) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [open mit blocked_code]'; END IF;
+  UPDATE agent.handoff_tasks SET status = 'deferred' WHERE id = v_id;
+  UPDATE agent.handoff_tasks SET status = 'planned' WHERE id = v_id;
+  UPDATE agent.handoff_tasks SET status = 'open', blocked_code = NULL, replaced_by_plan_id = v_p WHERE id = v_id;
+  IF ((core.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', v_id, 'chat_id', '111', 'reason', 'dropped'))->>'ok')::boolean IS NOT TRUE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [cancel]'; END IF;
+  DELETE FROM agent.advisor_plans WHERE id = v_p;
+  IF ((SELECT replaced_by_plan_id FROM agent.handoff_tasks WHERE id = v_id) IS NOT NULL) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [SET NULL im Endzustand]'; END IF;
+  -- streichen geht aus planned, "schon erledigt" erst nach dem Veroeffentlichen
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status) VALUES ('__st__','finance','erika','a','other','q','planned') RETURNING id INTO v_id;
+  IF (core.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', v_id, 'chat_id', '111', 'reason', 'done_elsewhere'))->>'code' IS DISTINCT FROM 'handoff_task_planned') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [planned done_elsewhere]'; END IF;
+  IF (core.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', v_id, 'chat_id', '111', 'reason', 'dropped'))->>'status' IS DISTINCT FROM 'cancelled') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [planned dropped]'; END IF;
+  RAISE NOTICE 'PASS [planned]';
+END $$;
+
 ROLLBACK;

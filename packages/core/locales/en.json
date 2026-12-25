@@ -1598,6 +1598,7 @@
   "core.prompt.topic_head": "Part {k} of {m} · {section}",
   "core.prompt.topic_keep": "What we agree – {topic}:",
   "core.prompt.topic_keep_many": "What we agree:",
+  "core.prompt.topic_remove": "Dropped from the plan: {topic}",
   "core.prompt.topic_why": "Why?",
   "core.prompt.topic_enter_later": "We will enter this at the end: {text}",
   "core.prompt.topic_enter_deferred": "Noted – I cannot enter this yet: {text}",

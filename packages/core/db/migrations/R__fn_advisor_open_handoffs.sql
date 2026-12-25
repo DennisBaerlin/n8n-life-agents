@@ -5,7 +5,8 @@
 --   ist. Eingabe p_domain (Plan-Domain). Rueckgabe jsonb-Array [{kind, text, topic, section_key, status, open_since}] in
 --   Anlage-Reihenfolge, hoechstens 50; status open = wartet auf [Jetzt eintragen], working = per [Jetzt eintragen] gerade beansprucht
 --   (ein abgelaufener Claim zaehlt als open, core.fn_handoff_status_now); deferred = zurueckgestellt, weil es technisch noch nicht
---   eintragbar ist (der Berater schlaegt es nicht neu vor); open_since = Anlagetag (core.fn_today). Kein payload,
+--   eintragbar ist (der Berater schlaegt es nicht neu vor); planned = im Entwurf neben dem gueltigen Plan vereinbart, eintragbar erst nach
+--   dem Veroeffentlichen; was der Entwurf ersetzt, fehlt; open_since = Anlagetag (core.fn_today). Kein payload,
 --   keine Person, keine id: der Berater braucht nur den Inhalt; das Eintragen laeuft ueber tool_send_handoff_overview.
 --   Leer ([]) bei per_user-Plan-Kontext (der Snapshot kennt keinen Absender, fail-closed wie core.fn_advisor_read_plan in
 --   einer Frei-SQL-Sitzung) und wenn die Login-Rolle eine Paket-Rolle eines anderen Pakets ist als das der Domain
@@ -36,7 +37,7 @@ BEGIN
                                                          'status', core.fn_handoff_status_now(t.status, t.claimed_at),
                                                          'open_since', core.fn_today(t.created_at)) ORDER BY t.id), '[]'::jsonb)
               FROM (SELECT * FROM agent.handoff_tasks h
-                     WHERE h.domain = p_domain AND h.status IN ('open', 'working', 'deferred')
+                     WHERE h.domain = p_domain AND h.status IN ('planned', 'open', 'working', 'deferred') AND h.replaced_by_plan_id IS NULL
                      ORDER BY h.id LIMIT 50) t);
 END;
 $$;

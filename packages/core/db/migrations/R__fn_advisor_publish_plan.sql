@@ -1,7 +1,8 @@
 -- ============================================================
 -- fn_advisor_publish_plan (ATOMIC WRITE — Draft publizieren + Context-Doc upserten)
---   In einer Transaktion: (1) bisheriger active-Plan der Domain -> 'superseded'
---   (Versions-Audit, nie geloescht), (2) Draft -> 'active' + plan_md persistiert,
+--   In einer Transaktion: (0) Draft sperren und auffuellen (agent.fn_advisor_fill_draft), (1) bisheriger active-Plan der Domain ->
+--   'superseded' (Versions-Audit, nie geloescht), (2) Draft -> 'active' + plan_md persistiert, (2b) vereinbarte Eintraege tauschen:
+--   planned -> open/deferred, vom Entwurf ersetzte des bisherigen Plans loeschen bzw. schliessen (cancelled, dropped),
 --   (3) Domaenen-Plan-Doc in agent.core_contexts upserted (lazy, agent_name=NULL=global, managed_by='agent',
 --   package=Domain als Uninstall-Purge-Key). Der Seeder seed_data.sh fasst managed_by='agent'-Zeilen nie an,
 --   sonst wuerde ein Re-Seed den agent-publizierten Plan still ueberschreiben.
@@ -115,8 +116,10 @@ BEGIN
 
     -- plan_md setzt die DB aus den gespeicherten Themen zusammen; ein mitgeschicktes plan_md zaehlt nicht (ein ganzer Plan passt
     -- nicht in eine Modell-Antwort).
+    -- Sperren und auffuellen vor dem ersten Lesen: compose, Pruefpunkte und Zahlen lesen denselben ganzen Stand aus der Tabelle.
     SELECT ap.id INTO v_rows_plan FROM agent.advisor_plans ap
-     WHERE ap.domain = v_domain AND ap.person_id IS NOT DISTINCT FROM v_pid AND ap.status = 'draft';
+     WHERE ap.domain = v_domain AND ap.person_id IS NOT DISTINCT FROM v_pid AND ap.status = 'draft' FOR UPDATE;
+    PERFORM agent.fn_advisor_fill_draft(v_rows_plan);
     IF v_rows_plan IS NULL THEN
         RETURN jsonb_build_object('ok', false,
             'reason', 'no draft plan exists for domain ' || v_domain || ' — save at least one section first');
@@ -278,7 +281,12 @@ BEGIN
     FROM agent.core_contexts WHERE name = v_physical FOR UPDATE;
     v_learned := (core.fn_split_learned_block(v_old_content)).block;
     v_doc_md  := rtrim(v_plan_md, E'\n ') || CASE WHEN v_learned IS NOT NULL THEN E'\n\n' || v_learned ELSE '' END;
-    v_merged := COALESCE(v_old_facts, '{}'::jsonb) || v_new_facts;
+    -- Ein Block, den der gueltige Plan trug und den im Entwurf kein Thema mehr traegt, ist gestrichen; geseedete stehen in keinem Plan.
+    v_merged := (COALESCE(v_old_facts, '{}'::jsonb)
+                 - ARRAY(SELECT jsonb_object_keys(s.value->'data') FROM agent.advisor_plans ap, jsonb_each(ap.interview_state) s
+                          WHERE ap.domain = v_domain AND ap.person_id IS NOT DISTINCT FROM v_pid AND ap.status = 'active'
+                            AND jsonb_typeof(ap.interview_state) = 'object' AND jsonb_typeof(s.value->'data') = 'object'))
+                || v_new_facts;
     v_merged := v_merged || jsonb_build_object('_meta',
         COALESCE(v_merged->'_meta', '{}'::jsonb)
         || jsonb_build_object('last_confirmed_at', to_char(CURRENT_DATE, 'YYYY-MM-DD')));
@@ -319,6 +327,22 @@ BEGIN
         check_findings = v_findings,
         check_passes   = v_passes
     WHERE id = v_plan_id;
+
+    -- 2b. Vereinbarte Eintraege tauschen: ersetzte des bisherigen Plans gehen (beanspruchte schliessen, damit ein Abbruch oder
+    --     abgelaufener Claim sie nicht wieder oeffnet), umbenannte ziehen in einer Anweisung um (A -> C und B -> A zugleich), geplante gelten.
+    DELETE FROM agent.handoff_tasks
+     WHERE replaced_by_plan_id = v_plan_id AND (status = 'open' OR (status = 'deferred' AND claimed_at IS NULL));
+    UPDATE agent.handoff_tasks SET status = 'cancelled', blocked_code = NULL, closed_at = now(), close_reason = 'dropped'
+     WHERE replaced_by_plan_id = v_plan_id AND status IN ('working', 'deferred');
+    UPDATE agent.handoff_tasks h SET topic = m.topic
+      FROM (SELECT s.key AS section_key, t->>'was' AS was, t->>'topic' AS topic
+              FROM jsonb_each(CASE WHEN jsonb_typeof(v_state) = 'object' THEN v_state ELSE '{}'::jsonb END) s,
+                   jsonb_array_elements(CASE WHEN jsonb_typeof(s.value->'topics') = 'array' THEN s.value->'topics' ELSE '[]'::jsonb END) t
+             WHERE t ? 'was' AND t->>'was' <> t->>'topic') m
+     WHERE h.domain = v_domain AND (v_pid IS NULL OR h.person_id = v_pid) AND h.section_key = m.section_key
+       AND h.status IN ('open', 'working', 'deferred') AND lower(COALESCE(h.topic, '')) = lower(m.was);
+    UPDATE agent.handoff_tasks SET status = CASE WHEN blocked_code IS NULL THEN 'open' ELSE 'deferred' END
+     WHERE domain = v_domain AND (v_pid IS NULL OR person_id = v_pid) AND status = 'planned';
 
     -- 3. Context-Doc upserten: das publizierte Plan-Dokument ist das cross-agent Interface
     --    (lazy/global -> Manifest jedes Agenten; Inhalt = plan_md)

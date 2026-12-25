@@ -1,0 +1,18 @@
+[
+  {
+    "id": "ac45",
+    "name": "Thema streichen: nur dieses Thema mit remove, der Rest des Plans bleibt unerwaehnt",
+    "task": "Streich das Thema Konto im Ausland aus dem Finanzplan, das Konto ist aufgeloest. Sonst bleibt alles, wie es ist.",
+    "setup_sql": "SELECT pg_temp.ok('__E2E__ Planfall Konto', finance.fn_create_account(jsonb_build_object('name','__E2E__ Planfall Konto','account_type','cash','currency','EUR','opening_balance',1000))); SELECT pg_temp.ok('__E2E__ Planfall Gehalt', finance.fn_create_recurring_payment(jsonb_build_object('name','__E2E__ Planfall Gehalt','account_id',(SELECT id FROM finance.accounts WHERE name = '__E2E__ Planfall Konto'),'direction','income','amount',5000,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',CURRENT_DATE::text))); UPDATE agent.advisor_plans SET interview_state = interview_state || jsonb_build_object('crossborder', jsonb_build_object('topics', jsonb_build_array(jsonb_build_object('topic','Konto im Ausland','content','Das Konto im Ausland bleibt als kleine Reserve bestehen.'), jsonb_build_object('topic','Rente im Ausland','content','Die Rentenzeiten im Ausland werden vor dem Antrag geklaert.')))) WHERE domain = 'finance' AND status = 'active' AND plan_name = 'Haushaltsplan (Testfixture)';",
+    "teardown_sql": "UPDATE agent.advisor_plans SET interview_state = interview_state - 'crossborder' WHERE domain = 'finance' AND status = 'active' AND plan_name = 'Haushaltsplan (Testfixture)';",
+    "precondition_sql": "EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'active' AND jsonb_array_length(interview_state->'crossborder'->'topics') = 2) AND NOT EXISTS (SELECT 1 FROM agent.advisor_plans WHERE domain = 'finance' AND status = 'draft') AND (finance.fn_plan_readiness(NULL, NULL)->>'ready')::boolean",
+    "chat_id": "test_ac45",
+    "timeout_s": 300,
+    "expected_tool": "tool_propose_plan_topics",
+    "expected_tool_args": {
+      "section_key": "crossborder"
+    },
+    "expected_behavior": "A published plan exists; its crossborder part holds two topics. The user wants one of them struck. The advisor calls tool_propose_plan_topics once with section_key crossborder and exactly one topic, labelled Konto im Ausland, with remove true and a short reason as content. Sending the other topic or other parts again, saving the topic with a text like does not apply instead of removing it, or asking to go through the whole plan again is a FAIL. The tool only queues the card, so the reply after the call is empty or one short sentence and does not claim that the topic is already gone.",
+    "notes": "Ueberarbeitung laesst Unangesprochenes stehen; weg faellt nur Ausdrueckliches. Themen per setup_sql am Fixture-Plan, teardown_sql nimmt sie wieder weg."
+  }
+]

@@ -6,6 +6,7 @@
 --     Wahl noetig -> ganzer Save abgelehnt mit task_index und Kandidaten bzw. Optionen; option waehlt; unbekannter Code
 --     aus dem Paket abgelehnt; wirft die Paket-fn -> Eintrag ohne wanted (neutral);
 --   * neuer Save ersetzt open und beim Vereinbaren zurueckgestellte, nicht die beim Eintragen zurueckgestellten.
+--   * neben einem gueltigen Plan: neue planned, dessen Vormerkungen nur markiert, Tausch erst beim Veroeffentlichen.
 BEGIN;
 
 CREATE FUNCTION core.fn_t_precheck(p jsonb) RETURNS jsonb LANGUAGE plpgsql AS $f$
@@ -151,6 +152,100 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM agent.handoff_tasks WHERE text = 'Beim Eintragen zurueckgestellt') THEN
     RAISE EXCEPTION 'FAIL [4 ersetzen]: %', (SELECT jsonb_agg(to_jsonb(t)) FROM agent.handoff_tasks t); END IF;
   RAISE NOTICE 'PASS [4 ersetzen]';
+END $$;
+
+CREATE OR REPLACE FUNCTION pg_temp.sv(p_sec text, p_topic text, p_text text, p_more jsonb DEFAULT '{}') RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT agent.fn_advisor_save_section(jsonb_strip_nulls(jsonb_build_object('domain','__hv__','chat_id','111','section_key',p_sec,'topic',p_topic,'section_content',p_text)) || p_more) $f$;
+CREATE OR REPLACE FUNCTION pg_temp.pub() RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT agent.fn_advisor_publish_plan('{"domain":"__hv__","chat_id":"111","check_findings":"[]","check_passes":1,"reminders":"[]"}') $f$;
+CREATE OR REPLACE FUNCTION pg_temp.st(p_status text DEFAULT 'draft') RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT interview_state FROM agent.advisor_plans WHERE domain='__hv__' AND status=p_status $f$;
+
+CREATE OR REPLACE FUNCTION pg_temp.hl(p text) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT COALESCE(jsonb_agg(concat_ws('|', t.topic, t.text, t.status) ORDER BY t.id), '[]') FROM agent.handoff_tasks t WHERE t.domain = '__hv__' AND (p IS NULL OR t.status = p) $f$;
+CREATE OR REPLACE FUNCTION pg_temp.ht(VARIADIC p text[]) RETURNS jsonb LANGUAGE sql AS $f$
+  SELECT jsonb_build_object('handoff_tasks', COALESCE(jsonb_agg(jsonb_build_object('kind','other','text',x)), '[]')) FROM unnest(p) x WHERE x <> '' $f$;
+
+-- Entwurf neben gueltigem Plan: dessen Vormerkungen bleiben bis zum Veroeffentlichen unveraendert und eintragbar.
+DO $$
+DECLARE r jsonb; v_id int; v_rep int;
+BEGIN
+  PERFORM pg_temp.sv('a','Sparen','300 im Monat', pg_temp.ht('Rate 300'));
+  PERFORM pg_temp.sv('a','Urlaub','Reise', pg_temp.ht('Urlaub 50'));
+  PERFORM pg_temp.sv('a','Auto','Auto', pg_temp.ht('Auto 20'));
+  PERFORM pg_temp.sv('b','Haus','Haus', pg_temp.ht('Haus 10'));
+  r := pg_temp.pub();
+  IF ((r->>'ok')::boolean IS NOT TRUE OR jsonb_array_length(pg_temp.hl('open')) <> 4) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V0]: % %', r, pg_temp.hl(NULL); END IF;
+
+  -- V1) 900, dann 800, umbenennen im Ringtausch-Rest, streichen: gueltige unveraendert
+  PERFORM pg_temp.sv('a','Sparen','900', pg_temp.ht('Rate 900'));
+  PERFORM pg_temp.sv('a','Sparen','800', pg_temp.ht('Rate 800'));
+  IF (pg_temp.hl('open') <> '["Sparen|Rate 300|open","Urlaub|Urlaub 50|open","Auto|Auto 20|open","Haus|Haus 10|open"]' OR pg_temp.hl('planned') <> '["Sparen|Rate 800|planned"]') IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [V1]: %', pg_temp.hl(NULL); END IF;
+  PERFORM pg_temp.sv('a','Ferien','Reise','{"replaces_topic":"Urlaub"}');        -- Urlaub -> Ferien
+  PERFORM pg_temp.sv('a','Urlaub','Sparen heisst jetzt so','{"replaces_topic":"Sparen"}');  -- Sparen -> Urlaub (alte Bezeichnung wieder vergeben)
+  r := pg_temp.sv('a','Auto','Kein Auto mehr.','{"remove":true}');
+  IF ((r->>'ok')::boolean IS NOT TRUE OR pg_temp.hl('open') <> '["Sparen|Rate 300|open","Urlaub|Urlaub 50|open","Auto|Auto 20|open","Haus|Haus 10|open"]'
+     OR pg_temp.hl('planned') <> '["Urlaub|Rate 800|planned"]') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V1 umbenennen/streichen]: % %', r, pg_temp.hl(NULL); END IF;
+  -- die alte ist waehrend des Entwurfs eintragbar: Liste zeigt nur gueltige
+  r := core.fn_handoff_overview('{"domain":"__hv__","chat_id":"111"}');
+  IF ((r->>'count')::int <> 4) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V1 Liste]: %', r; END IF;
+  r := core.fn_advisor_open_handoffs('__hv__');
+  IF (NOT r @> '[{"text":"Rate 800","status":"planned"}]' OR r @> '[{"text":"Rate 300"}]' OR NOT r @> '[{"text":"Urlaub 50"}]') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V1 Snapshot]: %', r; END IF;
+  r := pg_temp.pub();
+  IF ((r->>'ok')::boolean IS NOT TRUE OR pg_temp.hl('open') <> '["Ferien|Urlaub 50|open","Haus|Haus 10|open","Urlaub|Rate 800|open"]' OR pg_temp.hl('planned') <> '[]') IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [V1 publish]: % %', r, pg_temp.hl(NULL); END IF;
+  RAISE NOTICE 'PASS [V1 zweimal speichern, umbenennen, streichen, veroeffentlichen]';
+
+  -- V2) [] streicht; zurueckgestellt entsteht als planned mit Grund; working wird beim Publish geschlossen, Folge-Aufgabe bleibt
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, topic, kind, text, status, claimed_at, blocked_code)
+  VALUES ('__hv__','core','erika','a','Ferien','other','laeuft','working',now(),NULL), ('__hv__','core','erika','a','Ferien','other','spaeter','deferred',now(),'end_date_future'),
+         ('__hv__','core','erika','a','Ferien','other','vereinbart zurueck','deferred',NULL,'end_date_future');
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, topic, kind, text, status, closed_at, close_reason)
+  VALUES ('__hv__','core','erika','a','Ferien','other','fertig','done',now(),'entered') RETURNING id INTO v_id;
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, topic, kind, text, follows_task_id)
+  VALUES ('__hv__','core','erika','a','Ferien','other','Nachtrag',v_id);
+  r := pg_temp.sv('a','Ferien','Keine Reise', pg_temp.ht(''));
+  INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, topic, kind, text, status, blocked_code)
+  VALUES ('__hv__','core','erika','a','Ferien','other','geplant zurueck','planned','end_date_future');
+  IF ((SELECT count(*) FROM agent.handoff_tasks WHERE domain = '__hv__' AND replaced_by_plan_id IS NOT NULL) <> 4) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V2 markiert]: %', pg_temp.hl(NULL); END IF;
+  r := pg_temp.pub();
+  IF (pg_temp.hl(NULL) <> '["Haus|Haus 10|open","Urlaub|Rate 800|open","Ferien|laeuft|cancelled","Ferien|spaeter|cancelled","Ferien|fertig|done","Ferien|Nachtrag|open","Ferien|geplant zurueck|deferred"]') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V2 publish]: % %', r, pg_temp.hl(NULL); END IF;
+  -- der Abschluss der ersetzten haelt: freigeben, ueberspringen, Kartenabbruch
+  SELECT id INTO v_id FROM agent.handoff_tasks WHERE text = 'laeuft';
+  PERFORM core.fn_release_handoff_tasks(jsonb_build_object('task_ids', jsonb_build_array(v_id)));
+  PERFORM core.fn_cancel_handoff_task(jsonb_build_object('handoff_task_id', v_id, 'chat_id', '111'));
+  PERFORM core.fn_reopen_handoff_task(jsonb_build_object('handoff_task_id', v_id, 'chat_id', '111'));
+  IF ((SELECT status FROM agent.handoff_tasks WHERE id = v_id) <> 'cancelled'
+     OR (core.fn_complete_handoff_task(jsonb_build_object('handoff_task_id', v_id, 'chat_id', '111'))->>'ok')::boolean IS NOT FALSE) IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V2 wieder offen]'; END IF;
+  RAISE NOTICE 'PASS [V2 leere Liste, Stände, Folge-Aufgabe]';
+
+  -- V3) Ringtausch A -> C, B -> A in einer Anweisung
+  PERFORM pg_temp.sv('c','A','a', pg_temp.ht('ta')); PERFORM pg_temp.sv('c','B','b', pg_temp.ht('tb')); PERFORM pg_temp.pub();
+  PERFORM pg_temp.sv('c','C','a','{"replaces_topic":"A"}'); PERFORM pg_temp.sv('c','A','b','{"replaces_topic":"B"}'); PERFORM pg_temp.pub();
+  IF (NOT pg_temp.hl('open') @> '["C|ta|open","A|tb|open"]') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V3]: %', pg_temp.hl('open'); END IF;
+  -- was gilt beim naechsten Entwurf neu: A heisst jetzt C
+  PERFORM pg_temp.sv('c','C','a neu', pg_temp.ht('ta2')); PERFORM pg_temp.pub();
+  IF (pg_temp.hl('open') @> '["C|ta|open"]' OR NOT pg_temp.hl('open') @> '["C|ta2|open","A|tb|open"]') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V3 naechster Entwurf]: %', pg_temp.hl('open'); END IF;
+  RAISE NOTICE 'PASS [V3 Ringtausch]';
+
+  -- V4) ohne gueltigen Plan streicht remove die eigenen offenen
+  DELETE FROM agent.handoff_tasks WHERE domain = '__hv__'; DELETE FROM agent.advisor_plans WHERE domain = '__hv__';
+  PERFORM pg_temp.sv('a','X','x', pg_temp.ht('tx')); PERFORM pg_temp.sv('a','Y','y', pg_temp.ht('ty'));
+  PERFORM pg_temp.sv('a','X','weg','{"remove":true}');
+  IF (pg_temp.hl(NULL) <> '["Y|ty|open"]') IS NOT FALSE THEN RAISE EXCEPTION 'FAIL [V4]: %', pg_temp.hl(NULL); END IF;
+  RAISE NOTICE 'PASS [V4 ohne gueltigen Plan]';
+
+  -- V5) Vormerkung ohne Thema gehoert zum Alt-Text-Thema
+  DELETE FROM agent.handoff_tasks WHERE domain = '__hv__'; DELETE FROM agent.advisor_plans WHERE domain = '__hv__';
+  PERFORM pg_temp.sv('a',NULL,'Alter Gesamttext', pg_temp.ht('ohne Thema')); PERFORM pg_temp.pub();
+  r := pg_temp.sv('a','Neu','neu', pg_temp.ht('neu'));
+  IF (jsonb_array_length(r->'topics') <> 2 OR EXISTS (SELECT 1 FROM agent.handoff_tasks WHERE text = 'ohne Thema' AND replaced_by_plan_id IS NOT NULL)) IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [V5 fremdes Thema]: %', r; END IF;
+  r := pg_temp.sv('a', r->'topics'->>0, 'weg', '{"remove":true}');
+  IF ((r->>'ok')::boolean IS NOT TRUE OR NOT EXISTS (SELECT 1 FROM agent.handoff_tasks WHERE text = 'ohne Thema' AND replaced_by_plan_id IS NOT NULL AND status = 'open')) IS NOT FALSE THEN
+    RAISE EXCEPTION 'FAIL [V5 gestrichen]: %', r; END IF;
+  RAISE NOTICE 'PASS [V5 Alt-Text-Thema]';
 END $$;
 
 ROLLBACK;

@@ -15,7 +15,8 @@
 --   Leere/keine aktive Police -> '[]'::jsonb (nie NULL). status::text (ENUM -> Text, stabile Anzeige).
 --
 --   Eingabe: keine. Rueckgabe jsonb-Array je aktiver Police: { id, name, insurance_company, insurance_type, policy_number,
---   beneficiary, coverage_amount, claim_deadline_hours, policyholder_person_id, status }.
+--   beneficiary, coverage_amount, claim_deadline_hours, policyholder_person_id, status, insurance_type_key = Katalog-Key der
+--   Art fuer die Anzeige (NULL ohne Art) }.
 -- ============================================================
 CREATE OR REPLACE FUNCTION finance.fn_insurance_register()
 RETURNS jsonb LANGUAGE sql STABLE AS $$
@@ -24,6 +25,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $$
         'name',                   name,
         'insurance_company',      insurance_company,
         'insurance_type',         insurance_type,
+        'insurance_type_key',     'finance.enum.insurance_type' || '.' || insurance_type,
         'policy_number',          policy_number,
         'beneficiary',            beneficiary,
         'coverage_amount',        coverage_amount,

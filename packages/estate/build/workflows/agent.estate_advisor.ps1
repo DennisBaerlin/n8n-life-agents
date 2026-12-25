@@ -173,7 +173,7 @@ function Build-AgentEstateAdvisor {
         ) $null @(-336, 400) -StartNode $START_NODE
 
     $nToolCreateProviderContract = New-AdvisorToolNode 'tool_create_provider_contract' 'agent.estate.tool_create_provider_contract' `
-        'Add a NEW non-finance provider contract to the register (utilities, telecom, media, subscription, membership, housing, mobility). Insurance, bank-account and loan MASTER DATA live in the finance package - do NOT use this for those. death_action is what should happen to the contract when the holder dies. This records the CONTRACT for the emergency register; its monthly payment (the money flow) is a finance recurring payment, booked by the bookkeeper.' `
+        'Add a NEW non-finance provider contract to the register (utilities, telecom, media, subscription, membership, housing, mobility). Insurance, bank-account and loan MASTER DATA live in the finance package - do NOT use this for those. death_action is what should happen to the contract when the holder dies. Its monthly payment is a finance recurring payment, booked by the bookkeeper.' `
         @(
             ,@('provider', 'Provider/company name', 'string')
             ,@('category', 'utilities, telecom, media, subscription, membership, housing, mobility or other', 'string')
@@ -425,9 +425,9 @@ function Build-AgentEstateAdvisor {
         ) $null @(-336, 1040) -StartNode $START_NODE
 
     $nToolExportBinder = New-AdvisorToolNode 'tool_export_emergency_binder' 'agent.estate.tool_export_emergency_binder' `
-        'Export the ENTIRE emergency register as ONE forwardable document (sent to the chat as a Telegram file) - the printable Notfallmappe the surviving partner keeps so they have everything even if the system is off. Only an adult household member may request it and the export is confirmed once before sending. By default it is COMPLETE (contains tax ID / pension number); set mask_sensitive=true only if the user wants a redacted copy to share more widely. The tool SENDS the document itself - after it succeeds, confirm briefly and do NOT repeat the register content.' `
+        'Export the ENTIRE emergency register as ONE forwardable document (sent to the chat as a Telegram file) - the printable Notfallmappe the surviving partner keeps so they have everything even if the system is off. Only an adult household member may request it and the export is confirmed once before sending. By default it is COMPLETE (all numbers and notes); set mask_sensitive=true only if the user wants a redacted copy to share more widely, and say what stays readable in it. The tool SENDS the document itself - after it succeeds, confirm briefly and do NOT repeat the register content.' `
         @(
-            ,@('mask_sensitive', 'true to redact the most sensitive numbers (tax ID, pension number) for a copy shared with third parties; default false = complete binder for the partner', 'string', '')
+            ,@('mask_sensitive', 'true for a copy shared with third parties: tax ID, pension, bank account and health insurance numbers are hidden, notes and addresses left out; customer, contract and policy numbers, usernames and locations stay readable; default false = complete binder for the partner', 'string', '')
         ) $null @(-176, 1040) -StartNode $START_NODE
 
     # --- Doku-Stickies ---

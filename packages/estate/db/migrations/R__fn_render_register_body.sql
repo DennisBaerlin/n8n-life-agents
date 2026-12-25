@@ -3,28 +3,24 @@
 --   Baut render-at-fetch den vollstaendigen Haushalts-Notfall-Register-Ueberblick aus den estate-
 --   Register-Tabellen (Vorsorge-Dokumente, Vertraege, digitaler Nachlass ohne Passwoerter, Kontakte,
 --   Stammdaten, Bestattungswuensche, Fundstellen, Sonderfall-Stubs, System-Steckbrief, Luecken aus estate.fn_gap_report)
---   und konsumiert
---   die finance-Lese-fns (fn_insurance/account/liability_register) doppel-guardet
---   (core.fn_package_active('finance') + to_regprocedure je Call-Site, docs/package-contract.md §4.2
---   Oberflaeche A) -> finance absent/fn fehlt = ehrliche Absenz-Zeile statt stiller Auslassung, nie
---   ein Crash.
---   Dies ist die eine Register-Rendering-Logik. Zwei Konsumenten rufen sie, statt sie zu duplizieren ->
---   strukturell drift-frei:
+--   und konsumiert die finance-Lese-fns (fn_insurance/account/liability_register) doppel-guardet
+--   (core.fn_package_active('finance') + to_regprocedure je Call-Site, docs/package-contract.md §4.2 Oberflaeche A)
+--   -> finance absent/fn fehlt = ehrliche Absenz-Zeile, nie ein Crash.
+--   Die eine Register-Rendering-Logik, zwei Konsumenten:
 --     * estate.fn_render_estate_overview(text) = duenner Wrapper -> fn_render_register_body(false, 'de').
 --     * estate.fn_render_emergency_binder(jsonb) = Druck-Header + fn_render_register_body(mask, <Sprache>).
---   Eingabe p_mask: TRUE maskiert die sensibelsten Kennnummern (Steuer-ID + RV-Nr.) als
---     '••••••' — fuer eine weitergabe-taugliche Notfallmappe an Dritte; Default-Konsum (Overview,
---     vollstaendige Binder) = false (der Partner braucht die Nummern fuer die Aemter).
---   Eingabe p_lang: Sprache der Ueberschriften/Bezeichnungen (Katalog estate.register.*,
---     estate.gap.*; Fallback lang -> en -> Key). Gespeicherte Eintraege (Namen, Fundorte, Rechtsbegriffe der
---     directive_types) bleiben in Originalsprache. Der Binder rendert in der Sprache des Anfragenden, die
---     Overview (Modell-Kontext) fest 'de'.
---   SECURITY INVOKER + STABLE: laeuft in beiden Aufrufern im DEFINER-Superuser-Kontext (Overview via
---     core.fn_fetch_context-DEFINER; Binder ist selbst DEFINER) -> sieht finance + core.ui_texts. Kein eigenes
---     SET search_path -> erbt den Aufrufer-Pfad; alle Referenzen schema-qualifiziert (der Overview-DEFINER-Pin
---     hat kein estate/finance im Pfad -> Schema-Qualifikation ist Pflicht).
---   RAISE-frei; leeres Register -> ehrlicher Leer-Hinweis (nie NULL). Gap-Marker: NULL rendert als Katalogtext
---   estate.register.open.
+--   Eingabe p_mask: TRUE = Fassung fuer Dritte. Steuer-ID, RV-Nr., Konto- und Kassennummer erscheinen als '••••••';
+--     es fehlen freie Notizen (notes), Anschriften und die Person an Konto und Police, beim Fundort steht nur ein Wert
+--     (Ablageort vor Freitext). Offen bleiben Kunden-, Vertrags- und Policennummern und Benutzernamen (die Doku sagt es).
+--     Default-Konsum (Overview, vollstaendige Binder) = false (der Partner braucht alles fuer die Aemter).
+--   Status does_not_exist: Form, Register, Fundort und Bevollmaechtigter eines frueheren Stands bleiben gespeichert,
+--     erscheinen aber nicht. Codes (Rolle, Art, Aktion ...) immer als Katalog-Text, nie als Rohwert.
+--   Eingabe p_lang: Sprache der Ueberschriften/Bezeichnungen (Fallback lang -> en -> Key). Gespeicherte Eintraege (Namen,
+--     Fundorte, Rechtsbegriffe der directive_types) bleiben in Originalsprache. Binder: Sprache des Anfragenden, Overview fest 'de'.
+--   SECURITY INVOKER + STABLE: laeuft in beiden Aufrufern im DEFINER-Superuser-Kontext (core.fn_fetch_context, Binder) ->
+--     sieht finance + core.ui_texts. Kein eigenes SET search_path: der Overview-Pin hat kein estate/finance im Pfad ->
+--     alle Referenzen schema-qualifiziert.
+--   RAISE-frei; leeres Register -> ehrlicher Leer-Hinweis. Offene Angabe (NULL) -> Katalogtext estate.register.open.
 --   Rueckgabe: mehrzeiliger Register-Text (nie NULL).
 -- ============================================================
 CREATE OR REPLACE FUNCTION estate.fn_render_register_body(p_mask boolean, p_lang text)
@@ -63,11 +59,13 @@ DECLARE
         'estate.register.sys_backup', 'estate.register.sys_restore', 'estate.register.sys_notes',
         'estate.register.gaps', 'estate.register.gaps_none', 'estate.register.essential',
         'estate.register.fin_gap_insurance', 'estate.register.fin_gap_account', 'estate.register.fin_gap_fields',
-        'estate.register.fin_gap_hint',
+        'estate.register.fin_gap_hint', 'estate.register.insurance_type', 'estate.label.notes',
         'estate.gap.death_action_open', 'estate.gap.digital_action_open', 'estate.gap.key_account_no_access',
         'estate.gap.person_record_missing', 'estate.gap.funeral_missing']);
     v_hh       TEXT;
+    v_note     TEXT;   -- ' · Notizen: ', geschwaerzt NULL: haengt je Zeile nur in der vollen Fassung eine Notiz an
 BEGIN
+    v_note := CASE WHEN NOT p_mask THEN ' · ' || (t->>'estate.label.notes') || ': ' END;
     v_hh := t->>'estate.register.household';
     -- ---------- Register-Stand (Summe ueber alle estate-Register) ----------
     SELECT (SELECT count(*) FROM estate.directives)
@@ -88,7 +86,7 @@ BEGIN
     v_lines := '{}';
     FOR r IN
         SELECT COALESCE(p.full_name, d.owner_person_id, v_hh) AS who,
-               dt.label, d.doc_status, d.form, d.registry, d.location_note, d.authorized_person,
+               dt.label, d.doc_status, d.form, d.registry, d.location_note, d.authorized_person, d.notes,
                sp.name AS storage_name
         FROM estate.directives d
         JOIN estate.directive_types dt ON dt.doc_type = d.doc_type
@@ -100,13 +98,12 @@ BEGIN
             || CASE r.doc_status WHEN 'exists' THEN t->>'estate.register.status_exists'
                                  WHEN 'planned' THEN t->>'estate.register.status_planned'
                                  ELSE t->>'estate.register.status_not_existing' END
-            || CASE WHEN r.form IS NOT NULL THEN ' (' || r.form
-                 || CASE WHEN r.registry IS NOT NULL THEN ', ' || upper(r.registry) ELSE '' END || ')'
-                    WHEN r.registry IS NOT NULL THEN ' (' || upper(r.registry) || ')' ELSE '' END
-            || CASE WHEN COALESCE(r.storage_name, r.location_note) IS NOT NULL
-                    THEN ' · ' || (t->>'estate.register.location') || ': ' || COALESCE(r.storage_name, r.location_note) ELSE '' END
-            || CASE WHEN r.authorized_person IS NOT NULL
-                    THEN ' · ' || (t->>'estate.register.authorized') || ': ' || r.authorized_person ELSE '' END);
+            || CASE WHEN r.doc_status = 'does_not_exist' THEN '' ELSE
+                 COALESCE(' (' || NULLIF(concat_ws(', ', core.fn_ui_text('estate.enum.doc_form' || '.' || r.form, p_lang), upper(r.registry)), '') || ')', '')
+                 || COALESCE(' · ' || (t->>'estate.register.location') || ': ' || CASE WHEN p_mask THEN COALESCE(r.storage_name, r.location_note)
+                             ELSE NULLIF(concat_ws(', ', r.storage_name, r.location_note), '') END, '')
+                 || COALESCE(' · ' || (t->>'estate.register.authorized') || ': ' || r.authorized_person, '') END
+            || COALESCE(v_note || r.notes, ''));   -- clone-lint: ok je Register eigene Felder, nur die Huelle der Schleife ist gleich
     END LOOP;
     IF array_length(v_lines, 1) IS NOT NULL THEN
         v_blocks := v_blocks || ((t->>'estate.register.directives') || ':' || E'\n- ' || array_to_string(v_lines, E'\n- '));
@@ -116,17 +113,19 @@ BEGIN
     v_lines := '{}';
     FOR r IN
         SELECT COALESCE(p.full_name, c.owner_person_id) AS who,
-               c.category, c.provider, c.customer_no, c.contract_no, c.contact_info, c.death_action
+               c.category, c.provider, c.customer_no, c.contract_no, c.contact_info, c.death_action, c.notes
         FROM estate.provider_contracts c
         LEFT JOIN agent.persons p ON p.person_id = c.owner_person_id
         ORDER BY c.category, c.provider
     LOOP
-        v_lines := v_lines || (r.provider || ' (' || r.category
+        v_lines := v_lines || (r.provider || ' (' || core.fn_ui_text('estate.enum.contract_category' || '.' || r.category, p_lang)
             || CASE WHEN r.who IS NOT NULL THEN ', ' || r.who ELSE '' END || ')'
             || CASE WHEN r.customer_no IS NOT NULL THEN ' · ' || (t->>'estate.register.customer_no') || ' ' || r.customer_no ELSE '' END
             || CASE WHEN r.contract_no IS NOT NULL THEN ' · ' || (t->>'estate.register.contract_no') || ' ' || r.contract_no ELSE '' END
-            || ' · ' || (t->>'estate.register.death_action') || ': ' || COALESCE(r.death_action, t->>'estate.register.open')
-            || CASE WHEN r.contact_info IS NOT NULL THEN ' · ' || (t->>'estate.register.contact') || ': ' || r.contact_info ELSE '' END);
+            || ' · ' || (t->>'estate.register.death_action') || ': '
+            || CASE WHEN r.death_action IS NULL THEN t->>'estate.register.open' ELSE core.fn_ui_text('estate.enum.contract_action' || '.' || r.death_action, p_lang) END
+            || CASE WHEN r.contact_info IS NOT NULL THEN ' · ' || (t->>'estate.register.contact') || ': ' || r.contact_info ELSE '' END
+            || COALESCE(v_note || r.notes, ''));   -- clone-lint: ok je Register eigene Felder, nur die Huelle der Schleife ist gleich
     END LOOP;
     IF array_length(v_lines, 1) IS NOT NULL THEN
         v_blocks := v_blocks || ((t->>'estate.register.contracts') || ':' || E'\n- ' || array_to_string(v_lines, E'\n- '));
@@ -137,22 +136,24 @@ BEGIN
     FOR r IN
         SELECT COALESCE(p.full_name, a.owner_person_id) AS who,
                a.category, a.provider, a.username, a.is_key_account, a.desired_action,
-               a.access_path, a.legacy_contact_status, a.twofa_hint, a.seed_backup_location
+               a.access_path, a.legacy_contact_status, a.twofa_hint, a.seed_backup_location, a.notes
         FROM estate.digital_accounts a
         LEFT JOIN agent.persons p ON p.person_id = a.owner_person_id
         ORDER BY a.is_key_account DESC, a.category, a.provider
     LOOP
-        v_lines := v_lines || (r.provider || ' (' || r.category
+        v_lines := v_lines || (r.provider || ' (' || core.fn_ui_text('estate.enum.digital_category' || '.' || r.category, p_lang)
             || CASE WHEN r.username IS NOT NULL THEN ', ' || r.username ELSE '' END
             || CASE WHEN r.who IS NOT NULL THEN ', ' || r.who ELSE '' END || ')'
             || CASE WHEN r.is_key_account THEN ' · ' || (t->>'estate.register.key_account') ELSE '' END
-            || ' · ' || (t->>'estate.register.death_action') || ': ' || COALESCE(r.desired_action, t->>'estate.register.open')
+            || ' · ' || (t->>'estate.register.death_action') || ': '
+            || CASE WHEN r.desired_action IS NULL THEN t->>'estate.register.open' ELSE core.fn_ui_text('estate.enum.digital_action' || '.' || r.desired_action, p_lang) END
             || CASE WHEN r.legacy_contact_status IS NOT NULL
-                    THEN ' · ' || (t->>'estate.register.legacy_contact') || ': ' || r.legacy_contact_status ELSE '' END
+                    THEN ' · ' || (t->>'estate.register.legacy_contact') || ': ' || core.fn_ui_text('estate.enum.legacy_status' || '.' || r.legacy_contact_status, p_lang) ELSE '' END
             || CASE WHEN r.access_path IS NOT NULL THEN ' · ' || (t->>'estate.register.access_location') || ': ' || r.access_path ELSE '' END
             || CASE WHEN r.twofa_hint IS NOT NULL THEN ' · ' || (t->>'estate.register.twofa_location') || ': ' || r.twofa_hint ELSE '' END
             || CASE WHEN r.seed_backup_location IS NOT NULL
-                    THEN ' · ' || (t->>'estate.register.seed_location') || ': ' || r.seed_backup_location ELSE '' END);
+                    THEN ' · ' || (t->>'estate.register.seed_location') || ': ' || r.seed_backup_location ELSE '' END
+            || COALESCE(v_note || r.notes, ''));   -- clone-lint: ok je Register eigene Felder, nur die Huelle der Schleife ist gleich
     END LOOP;
     IF array_length(v_lines, 1) IS NOT NULL THEN
         v_blocks := v_blocks || ((t->>'estate.register.digital') || ':' || E'\n- ' || array_to_string(v_lines, E'\n- '));
@@ -161,28 +162,30 @@ BEGIN
     -- ---------- Schluessel-Kontakte ----------
     v_lines := '{}';
     FOR r IN
-        SELECT c.role, c.name, c.organization, c.phone, c.email,
+        SELECT c.role, c.name, c.organization, c.phone, c.email, c.address, c.notes,
                COALESCE(p.full_name, c.owner_person_id) AS who
         FROM estate.contacts c
         LEFT JOIN agent.persons p ON p.person_id = c.owner_person_id
         ORDER BY c.role, c.name
     LOOP
-        v_lines := v_lines || (r.role || ': ' || r.name
+        v_lines := v_lines || (core.fn_ui_text('estate.enum.contact_role' || '.' || r.role, p_lang) || ': ' || r.name
             || CASE WHEN r.organization IS NOT NULL THEN ' (' || r.organization || ')' ELSE '' END
             || CASE WHEN r.who IS NOT NULL THEN ' · ' || (t->>'estate.register.for_person') || ': ' || r.who ELSE '' END
             || CASE WHEN r.phone IS NOT NULL THEN ' · ' || r.phone ELSE '' END
-            || CASE WHEN r.email IS NOT NULL THEN ' · ' || r.email ELSE '' END);
+            || CASE WHEN r.email IS NOT NULL THEN ' · ' || r.email ELSE '' END
+            || CASE WHEN r.address IS NOT NULL AND NOT p_mask THEN ' · ' || r.address ELSE '' END
+            || COALESCE(v_note || r.notes, ''));   -- clone-lint: ok je Register eigene Felder, nur die Huelle der Schleife ist gleich
     END LOOP;
     IF array_length(v_lines, 1) IS NOT NULL THEN
         v_blocks := v_blocks || ((t->>'estate.register.contacts') || ':' || E'\n- ' || array_to_string(v_lines, E'\n- '));
     END IF;
 
-    -- ---------- Amtliche Stammdaten je Person (Steuer-ID + RV-Nr. bei p_mask maskiert) ----------
+    -- ---------- Amtliche Stammdaten je Person (Kennnummern bei p_mask maskiert) ----------
     v_lines := '{}';
     FOR r IN
         SELECT COALESCE(p.full_name, pr.person_id) AS who,
                pr.tax_id, pr.pension_insurance_no, pr.health_insurance_type,
-               pr.health_insurance_name, pr.health_insurance_no, pr.employer, pr.certificates_location
+               pr.health_insurance_name, pr.health_insurance_no, pr.employer, pr.certificates_location, pr.notes
         FROM estate.person_records pr
         LEFT JOIN agent.persons p ON p.person_id = pr.person_id
         ORDER BY 1
@@ -192,14 +195,12 @@ BEGIN
                     THEN ' ' || (t->>'estate.register.tax_id') || ' ' || CASE WHEN p_mask THEN '••••••' ELSE r.tax_id END ELSE '' END
             || CASE WHEN r.pension_insurance_no IS NOT NULL
                     THEN ' · ' || (t->>'estate.register.pension_no') || ' ' || CASE WHEN p_mask THEN '••••••' ELSE r.pension_insurance_no END ELSE '' END
-            || CASE WHEN r.health_insurance_type IS NOT NULL
-                    THEN ' · ' || upper(r.health_insurance_type)
-                      || CASE WHEN r.health_insurance_name IS NOT NULL THEN ' (' || r.health_insurance_name
-                           || CASE WHEN r.health_insurance_no IS NOT NULL THEN ', ' || (t->>'estate.register.number') || ' ' || r.health_insurance_no ELSE '' END || ')'
-                              ELSE '' END
-                    ELSE '' END
+            || COALESCE(' · ' || NULLIF(concat_ws(', ', core.fn_ui_text('estate.enum.health_insurance_type' || '.' || r.health_insurance_type, p_lang),
+                    r.health_insurance_name, (t->>'estate.register.number') || ' ' || CASE WHEN p_mask AND r.health_insurance_no IS NOT NULL
+                    THEN '••••••' ELSE r.health_insurance_no END), ''), '')
             || CASE WHEN r.employer IS NOT NULL THEN ' · ' || (t->>'estate.register.employer') || ': ' || r.employer ELSE '' END
-            || CASE WHEN r.certificates_location IS NOT NULL THEN ' · ' || (t->>'estate.register.certificates') || ': ' || r.certificates_location ELSE '' END);
+            || CASE WHEN r.certificates_location IS NOT NULL THEN ' · ' || (t->>'estate.register.certificates') || ': ' || r.certificates_location ELSE '' END
+            || COALESCE(v_note || r.notes, ''));   -- clone-lint: ok je Register eigene Felder, nur die Huelle der Schleife ist gleich
     END LOOP;
     IF array_length(v_lines, 1) IS NOT NULL THEN
         v_blocks := v_blocks || ((t->>'estate.register.person_records') || ':' || E'\n- ' || array_to_string(v_lines, E'\n- '));
@@ -215,7 +216,7 @@ BEGIN
         ORDER BY 1
     LOOP
         v_lines := v_lines || (r.who || ': '
-            || COALESCE(initcap(r.burial_type), t->>'estate.register.burial_open')
+            || CASE WHEN r.burial_type IS NULL THEN t->>'estate.register.burial_open' ELSE core.fn_ui_text('estate.enum.burial_type' || '.' || r.burial_type, p_lang) END
             || ' · ' || (t->>'estate.register.prepaid') || ': '
             || CASE WHEN r.has_prepaid_contract IS TRUE
                     THEN (t->>'estate.register.yes') || CASE WHEN r.prepaid_contract_provider IS NOT NULL
@@ -231,16 +232,17 @@ BEGIN
     -- ---------- Fundstellen ----------
     v_lines := '{}';
     FOR r IN
-        SELECT s.name, s.kind, s.location, s.access_hint,
+        SELECT s.name, s.kind, s.location, s.access_hint, s.notes,
                COALESCE(p.full_name, s.owner_person_id) AS who
         FROM estate.storage_places s
         LEFT JOIN agent.persons p ON p.person_id = s.owner_person_id
         ORDER BY s.name
     LOOP
-        v_lines := v_lines || (r.name || ' (' || r.kind
+        v_lines := v_lines || (r.name || ' (' || core.fn_ui_text('estate.enum.storage_kind' || '.' || r.kind, p_lang)
             || CASE WHEN r.location IS NOT NULL THEN ', ' || r.location ELSE '' END
             || CASE WHEN r.who IS NOT NULL THEN ', ' || r.who ELSE '' END || ')'
-            || CASE WHEN r.access_hint IS NOT NULL THEN ' · ' || (t->>'estate.register.access') || ': ' || r.access_hint ELSE '' END);
+            || CASE WHEN r.access_hint IS NOT NULL THEN ' · ' || (t->>'estate.register.access') || ': ' || r.access_hint ELSE '' END
+            || COALESCE(v_note || r.notes, ''));   -- clone-lint: ok je Register eigene Felder, nur die Huelle der Schleife ist gleich
     END LOOP;
     IF array_length(v_lines, 1) IS NOT NULL THEN
         v_blocks := v_blocks || ((t->>'estate.register.storage') || ':' || E'\n- ' || array_to_string(v_lines, E'\n- '));
@@ -249,7 +251,7 @@ BEGIN
     -- ---------- Sonderfaelle (Stubs — erkennen + ehrlich verweisen) ----------
     v_lines := '{}';
     FOR r IN
-        SELECT COALESCE(p.full_name, s.owner_person_id) AS who, s.asset_type, s.description
+        SELECT COALESCE(p.full_name, s.owner_person_id) AS who, s.asset_type, s.description, s.notes
         FROM estate.special_assets s
         LEFT JOIN agent.persons p ON p.person_id = s.owner_person_id
         ORDER BY s.asset_type, s.description
@@ -259,7 +261,8 @@ BEGIN
                                                  WHEN 'firearm' THEN t->>'estate.register.asset_firearm'
                                                  ELSE t->>'estate.register.asset_pet' END
             || ': ' || r.description
-            || CASE WHEN r.who IS NOT NULL THEN ' (' || r.who || ')' ELSE '' END);
+            || CASE WHEN r.who IS NOT NULL THEN ' (' || r.who || ')' ELSE '' END
+            || COALESCE(v_note || r.notes, ''));   -- clone-lint: ok je Register eigene Felder, nur die Huelle der Schleife ist gleich
     END LOOP;
     IF array_length(v_lines, 1) IS NOT NULL THEN
         v_blocks := v_blocks || ((t->>'estate.register.special') || ':' || E'\n- ' || array_to_string(v_lines, E'\n- '));
@@ -276,8 +279,9 @@ BEGIN
             v_lines := '{}';
             FOR v_e IN SELECT * FROM jsonb_array_elements(COALESCE(v_j, '[]'::jsonb)) LOOP
                 v_lines := v_lines || ((v_e->>'name')
-                    || ' (' || COALESCE(v_e->>'insurance_type', t->>'estate.register.type_open')
-                    || CASE WHEN v_e->>'insurance_company' IS NOT NULL THEN ', ' || (v_e->>'insurance_company') ELSE '' END || ')'
+                    || ' (' || COALESCE(core.fn_ui_text(v_e->>'insurance_type_key', p_lang), v_e->>'insurance_type', t->>'estate.register.type_open')
+                    || CASE WHEN v_e->>'insurance_company' IS NOT NULL THEN ', ' || (v_e->>'insurance_company') ELSE '' END
+                    || CASE WHEN NOT p_mask THEN COALESCE(', ' || (SELECT full_name FROM agent.persons WHERE person_id = v_e->>'policyholder_person_id'), '') ELSE '' END || ')'
                     || CASE WHEN v_e->>'policy_number' IS NOT NULL THEN ' · ' || (t->>'estate.register.policy') || ' ' || (v_e->>'policy_number') ELSE '' END
                     || ' · ' || (t->>'estate.register.beneficiary') || ': ' || COALESCE(v_e->>'beneficiary', t->>'estate.register.open')
                     || CASE WHEN v_e->>'coverage_amount' IS NOT NULL THEN ' · ' || (t->>'estate.register.coverage') || ' ' || (v_e->>'coverage_amount') ELSE '' END
@@ -296,9 +300,10 @@ BEGIN
                 v_lines := v_lines || (COALESCE(v_e->>'label', v_e->>'name')
                     -- Kontoart als Katalog-Text der Sprache (Key liefert finance), nie der Rohwert; alter finance-Stand: Rohwert
                     || ' (' || COALESCE(core.fn_ui_text(v_e->>'account_type_key', p_lang), v_e->>'account_type', '?')
-                    || CASE WHEN v_e->>'bank' IS NOT NULL THEN ', ' || (v_e->>'bank') ELSE '' END || ')'
-                    || CASE WHEN v_e->>'account_number' IS NOT NULL THEN ' · ' || (t->>'estate.register.number') || ' ' || (v_e->>'account_number') ELSE '' END
-                    || ' · ' || (t->>'estate.register.ownership') || ': ' || COALESCE(v_e->>'ownership', t->>'estate.register.open')
+                    || CASE WHEN v_e->>'bank' IS NOT NULL THEN ', ' || (v_e->>'bank') ELSE '' END
+                    || CASE WHEN NOT p_mask THEN COALESCE(', ' || (SELECT full_name FROM agent.persons WHERE person_id = v_e->>'owner_person_id'), '') ELSE '' END || ')'
+                    || CASE WHEN v_e->>'account_number' IS NOT NULL THEN ' · ' || (t->>'estate.register.number') || ' ' || CASE WHEN p_mask THEN '••••••' ELSE v_e->>'account_number' END ELSE '' END
+                    || ' · ' || (t->>'estate.register.ownership') || ': ' || COALESCE(core.fn_ui_text(v_e->>'ownership_key', p_lang), v_e->>'ownership', t->>'estate.register.open')
                     || ' · ' || (t->>'estate.register.transmortal_poa') || ': '
                     || CASE WHEN (v_e->>'has_transmortal_poa')::boolean IS TRUE THEN t->>'estate.register.yes'
                             WHEN (v_e->>'has_transmortal_poa')::boolean IS FALSE THEN t->>'estate.register.no'
@@ -316,7 +321,7 @@ BEGIN
                     || CASE WHEN v_e->>'lender' IS NOT NULL THEN ' (' || (v_e->>'lender') || ')' ELSE '' END
                     || CASE WHEN v_e->>'current_remaining_debt_eur' IS NOT NULL
                             THEN ' · ' || (t->>'estate.register.remaining_debt') || ' ~' || (v_e->>'current_remaining_debt_eur') || ' EUR' ELSE '' END
-                    || ' · ' || (t->>'estate.register.status') || ': ' || COALESCE(v_e->>'status', '?'));
+                    || ' · ' || (t->>'estate.register.status') || ': ' || COALESCE(core.fn_ui_text(v_e->>'status_key', p_lang), v_e->>'status', '?'));
             END LOOP;
             v_fin := v_fin || ((t->>'estate.register.fin_loans') || ':' ||
                 CASE WHEN array_length(v_lines, 1) IS NULL THEN ' ' || (t->>'estate.register.none')
@@ -343,16 +348,15 @@ BEGIN
         IF r.admin_access        IS NOT NULL THEN v_lines := v_lines || ((t->>'estate.register.sys_admin') || ': ' || r.admin_access); END IF;
         IF r.backup_key_location IS NOT NULL THEN v_lines := v_lines || ((t->>'estate.register.sys_backup') || ': ' || r.backup_key_location); END IF;
         IF r.restore_hint        IS NOT NULL THEN v_lines := v_lines || ((t->>'estate.register.sys_restore') || ': ' || r.restore_hint); END IF;
-        IF r.notes               IS NOT NULL THEN v_lines := v_lines || ((t->>'estate.register.sys_notes') || ': ' || r.notes); END IF;
+        IF r.notes IS NOT NULL AND NOT p_mask THEN v_lines := v_lines || ((t->>'estate.register.sys_notes') || ': ' || r.notes); END IF;
     END LOOP;
     IF array_length(v_lines, 1) IS NOT NULL THEN
         v_blocks := v_blocks || ((t->>'estate.register.system') || ':' || E'\n- ' || array_to_string(v_lines, E'\n- '));
     END IF;
 
     -- ---------- Luecken (Gap-Report, eine Quelle: estate.fn_gap_report) ----------
-    -- Erwartungsmenge = essential+recommended je Erwachsenem (Haushalts-Urkunde deckt beide);
-    -- + offene Feld-/Zeilen-Luecken + konkrete finance-Feld-Gaps (doppel-guardet in der fn).
-    -- Im DEFINER-Kontext ist finance lesbar -> hier erscheint der volle Gap-Blick.
+    -- Erwartungsmenge = essential+recommended je Erwachsenem (Haushalts-Urkunde deckt beide), offene Feld-/Zeilen-Luecken,
+    -- finance-Feld-Gaps (im DEFINER-Kontext lesbar -> voller Gap-Blick).
     v_j := estate.fn_gap_report();
     v_lines := '{}';
     FOR v_e IN SELECT * FROM jsonb_array_elements(v_j->'directive_gaps') LOOP
@@ -375,7 +379,14 @@ BEGIN
         v_lines := v_lines || ((v_e->>'item') || ' (finance-' ||
             CASE v_e->>'area' WHEN 'insurance' THEN t->>'estate.register.fin_gap_insurance' ELSE t->>'estate.register.fin_gap_account' END
             || '): ' || (t->>'estate.register.fin_gap_fields') || ' — '
-            || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(v_e->'missing_fields') AS mf(x))
+            || (SELECT string_agg(COALESCE(CASE mf.x
+                   WHEN 'policy_number'        THEN t->>'estate.register.policy'
+                   WHEN 'insurance_type'       THEN t->>'estate.register.insurance_type'
+                   WHEN 'beneficiary'          THEN t->>'estate.register.beneficiary'
+                   WHEN 'claim_deadline_hours' THEN t->>'estate.register.claim_deadline'
+                   WHEN 'ownership'            THEN t->>'estate.register.ownership'
+                   WHEN 'has_transmortal_poa'  THEN t->>'estate.register.transmortal_poa' END, mf.x), ', ')
+                FROM jsonb_array_elements_text(v_e->'missing_fields') AS mf(x))
             || ' ' || (t->>'estate.register.fin_gap_hint'));
     END LOOP;
     IF array_length(v_lines, 1) IS NOT NULL THEN

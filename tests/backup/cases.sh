@@ -9,6 +9,8 @@
 #   K  `backup key`: nur Terminal/--file/--file -, Datei 0600, nie ueberschreiben; die Datei selbst taugt als --key-stdin.
 #   U  Rueckweg nach Update: _upg_carry_backup_keys behaelt den uebernommenen Schluessel.
 #   F  `backup auto` (Rechner-Ordner per Helfer-Container): 14 behalten (Fremdes bleibt), --scheduled nur einmal am Tag, doctor ROT/gruen.
+#   M  Mehr als die Sicherung kennt (Teil 10): Profil, Plan, Paket und Person von spaeter; unvollstaendige Sicherung; Datenbank-Funktion
+#      von frueher; „eigene Daten“ in den gefilterten Tabellen; abgerissener Datenstrom (docker-Attrappe).
 #   L  Leck-Probe: kein Schluessel in Ausgaben, /proc/*/cmdline|environ waehrend eines Restores, Resten im tmpfs.
 #   P  Start-App: Probelauf, Blatt ueber stdin, Hintergrund-Lauf, Sperre, Abbruch.
 #   V  Aufbau der Sicherung gegen diese Version (Versions-Sperre): neuer/aelter/vertraeglich, Release im Kopf.
@@ -20,7 +22,7 @@
 #
 # Usage: bash cases.sh <root> [1|2|3|4] Ausgabe je Fall "PASS <fall>" / "FAIL <fall>: <grund>"; Exit = Anzahl FAIL.
 #        Ohne Teil laufen alle Abschnitte; die Teile (Abschnitt "Teile" unten) zusammen fahren jeden Fall, L je Teil ueber dessen Ausgaben.
-# shellcheck disable=SC2016,SC2034,SC2012,SC2329  # Pruef-Ausdruecke in einfachen Quotes (eval in ok_if); nur eigene Dateinamen; cleanup laeuft per trap
+# shellcheck disable=SC2016,SC2034,SC2012,SC2329,SC2030,SC2031  # Pruef-Ausdruecke in einfachen Quotes (eval in ok_if); nur eigene Dateinamen; cleanup laeuft per trap; Zuweisungen in ( … ) gelten absichtlich nur dort
 set -uo pipefail
 ROOT="$1"
 export LANG=C.UTF-8 LC_ALL=C.UTF-8 GUM_DISABLE=1
@@ -107,9 +109,12 @@ hd_back() { HD_SRC="$(hd_form "$HD0")"; hd_set "$HD0"; bkh 'rm -rf -- bk-faelle'
 # Zeilen des Falls E.schreiber-* (Gedaechtnis-Tabelle wie der Chat-Memory-Knoten sie anlegt, erfundene Konto- und Merker-Zeilen).
 SW_MEM=agent.bkzz_chat_memory
 sw_clean() { pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS ${SW_MEM}; DELETE FROM finance.accounts WHERE name = 'bk Schreiber'; DELETE FROM core.notification_state WHERE source = 'plan_news' AND key LIKE 'bk-sw-%'" >/dev/null 2>&1; }
+fn_echt() { pg_su_psql -X -q -v ON_ERROR_STOP=1 -d "$N8N_DB_NAME" -f - < "$ROOT/packages/core/db/migrations/R__fn_backup_restore_filtered.sql" >/dev/null 2>&1 && M_FN=''; }
 cleanup() { restore_orig; hd_back; sw_clean; new_backups | while IFS= read -r f; do bkh "rm -f -- '$f'"; done
   pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS public.bk_leer, public.bk_voll" >/dev/null 2>&1; pg_su_psql -X -q -d "$N8N_DB_NAME" -c "ALTER TABLE agent.core_contexts DROP CONSTRAINT IF EXISTS bk_test_fail" >/dev/null 2>&1; pg_su_exec dropdb --if-exists bk_carry >/dev/null 2>&1
-  pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS finance.bk_neu, finance.bk_ziel; ALTER TABLE finance.accounts DROP COLUMN IF EXISTS bk_neu, DROP COLUMN IF EXISTS bk_ziel, DROP COLUMN IF EXISTS bk_pflicht, DROP COLUMN IF EXISTS bk_alt, DROP COLUMN IF EXISTS bk_dev, DROP COLUMN IF EXISTS bk_ber; ALTER TABLE agent.monitor_triggers DROP COLUMN IF EXISTS bk_neu, DROP COLUMN IF EXISTS bk_std; DELETE FROM agent.monitor_triggers WHERE origin = 'user' AND label = 'bk Testfrist'; DELETE FROM finance.accounts WHERE name = 'bk Testkonto'" >/dev/null 2>&1
+  pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS finance.bk_neu, finance.bk_ziel; ALTER TABLE finance.accounts DROP COLUMN IF EXISTS bk_neu, DROP COLUMN IF EXISTS bk_ziel, DROP COLUMN IF EXISTS bk_pflicht, DROP COLUMN IF EXISTS bk_alt, DROP COLUMN IF EXISTS bk_dev, DROP COLUMN IF EXISTS bk_ber; ALTER TABLE agent.monitor_triggers DROP COLUMN IF EXISTS bk_neu, DROP COLUMN IF EXISTS bk_std; DELETE FROM agent.monitor_triggers WHERE origin = 'user' AND label = 'bk Testfrist'; DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name IN ('bk Testkonto', 'bk Eigen')); DELETE FROM finance.accounts WHERE name IN ('bk Testkonto', 'bk Eigen')" >/dev/null 2>&1
+  # M ersetzt die Funktion durch eine Attrappe; eine R__-Datei laeuft nur bei geaendertem Inhalt neu -> hier selbst zurueckspielen.
+  [ -z "${M_FN:-}" ] || fn_echt
   [ -z "${VER0:-}" ] || printf '%s\n' "$VER0" > "$ROOT/VERSION"
   [ ! -s "$W/career.manifest" ] || cp "$W/career.manifest" "$ROOT/packages/career/manifest.json"
   [ ! -s "$W/estate.manifest" ] || cp "$W/estate.manifest" "$ROOT/packages/estate/manifest.json"
@@ -191,13 +196,13 @@ paper "$KA" > "$W/ka"
 token "$KA" > "$W/kaT"
 
 # Teile (je ein eigenes Substrat in der CI, free-gates.yml): 1 = E, 2 = R, 3 = P, 4 = V (erste Haelfte), 9 = V (zweite Haelfte),
-# 5 = S B, 6 = N, 7 = K U, 8 = F; ohne Teil laeuft 9 direkt nach 4. L laeuft in
+# 5 = S B, 6 = N, 7 = K U, 8 = F M; ohne Teil laeuft 9 direkt nach 4. L laeuft in
 # jedem Teil ueber dessen Ausgaben (L.blatt-ohne-rohschluessel nur in Teil 7, das Blatt entsteht in K), ohne Teil laeuft alles in
 # dieser Reihenfolge. Die Grenzen folgen den Abhaengigkeiten: R, P und K brauchen die Sicherungen A/B aus E und KB aktiv (die Teile
 # 2, 3 und 7 erzeugen sie vorab mit prep_ab, ohne Faelle); V/S/B/N bauen eigene Sicherungen (vexp); S und N erwarten die Release
 # v0.2.0, die V hinterlaesst (Teile 5 und 6 setzen sie selbst); P, U und F setzen ihren Schluessel-Stand selbst.
 PART="${2:-}"
-case "$PART" in ''|1|2|3|4|5|6|7|8|9) ;; *) fail setup "unbekannter Teil '$PART' (1 bis 9 oder leer = alle)"; exit "$fails" ;; esac
+case "$PART" in ''|1|2|3|4|5|6|7|8|9|10) ;; *) fail setup "unbekannter Teil '$PART' (1 bis 10 oder leer = alle)"; exit "$fails" ;; esac
 in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }
 # prep_ab <fall>: Sicherung A (aktiver Schluessel KA, Standard-Name) und B (KB) wie in E; danach ist KB aktiv wie nach E.
 prep_ab() {
@@ -374,6 +379,8 @@ fi
 # Nur der Notfallschluessel (eine Zeile, wie kopiert) — dabei /proc beobachten (Leck-Probe L). Das alte Blatt fuehrt unten
 # (K.altes-blatt-gueltig, P.hintergrund-*) ebenfalls bis zur Uebernahme.
 : > "$W/proc_hits"
+# Eigene Daten selbst anlegen (eine frische Installation hat keine); die Wiederherstellung ersetzt sie.
+q "INSERT INTO finance.accounts (name, account_type) VALUES ('bk Eigen', 'cash')"
 R_VOR="$(new_backups)"
 ( "$CLI" backup restore "$A" --key-stdin --yes > "$W/out.r4" 2>&1 < "$W/kaT"; echo $? > "$W/rc.r4" ) &
 bg=$!
@@ -410,12 +417,15 @@ if in_part 3; then
 [ "$PART" != 3 ] || prep_ab P.vorbereitet
 # ---------------------------------------------------------------------------- P: Start-App (Probelauf, stdin, Hintergrund)
 set_active "$KB"
+# Eigene Daten selbst anlegen: eine frische Installation hat keine.
+q "INSERT INTO finance.accounts (name, account_type) VALUES ('bk Eigen', 'cash')"
 F0="$(fp)"
 n=$((n + 1)); "$CLI" backup restore "$A" --plan --json > "$W/out.$n" 2>/dev/null < /dev/null; rc=$?
 ok_if P.probe-ohne-blatt '[ "$rc" -ne 0 ] && [ "$(js .code)" = key_needed ] && [ "$(fp)" = "$F0" ]' "rc=$rc $(js .code)"
 frame "$W/ka" "$A"; n=$((n + 1)); "$CLI" backup restore "$(basename "$A")" --in-stdin --plan --json > "$W/out.$n" 2>/dev/null < "$W/frame"; rc=$?
 ok_if P.probe-mit-blatt '[ "$rc" -eq 0 ] && [ "$(js .ok)" = true ] && [ "$(js .adopt_key_id)" = "$kidA" ] && [ "$(js .has_data)" = true ] && [ "$(js ".packages | length")" -gt 0 ] && [ "$(fp)" = "$F0" ]' \
   "rc=$rc $(js .code) / Fingerabdruck $( [ "$(fp)" = "$F0" ] && echo gleich || echo geaendert)"
+q "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name = 'bk Eigen'); DELETE FROM finance.accounts WHERE name = 'bk Eigen'"
 frame "$W/typo" "$A"; n=$((n + 1)); "$CLI" backup restore "$(basename "$A")" --in-stdin --plan --json > "$W/out.$n" 2>/dev/null < "$W/frame"; rc=$?
 ok_if P.probe-tippfehler '[ "$rc" -ne 0 ] && [ "$(js .code)" = key_line ] && [ "$(js .line)" = 3 ]' "$(js .code)/$(js .line)"
 frame "$W/kc" "$A"; n=$((n + 1)); "$CLI" backup restore "$(basename "$A")" --in-stdin --plan --json > "$W/out.$n" 2>/dev/null < "$W/frame"
@@ -467,7 +477,7 @@ pg_su_psql -X -q -d "$N8N_DB_NAME" -c "CREATE TABLE public.bk_leer(x int); CREAT
 hd() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done
          _sys="${2:-}"
          [ -n "$_sys" ] && _bkp_system_tables() { printf '%s\n' "$_sys"; }
-         _bkp_has_data "$1" && echo ja || echo nein ) 2>/dev/null; }
+         if _bkp_has_data "$1"; then echo ja; else echo nein; fi ) 2>/dev/null; }
 ok_if P.eigene-daten '[ "$(hd public.bk_leer)" = nein ] && [ "$(hd public.bk_voll)" = ja ] && [ "$(hd public.bk_voll public.bk_voll)" = nein ]' "$(hd public.bk_leer)/$(hd public.bk_voll)/$(hd public.bk_voll public.bk_voll)"
 pg_su_psql -X -q -d "$N8N_DB_NAME" -c "DROP TABLE IF EXISTS public.bk_leer, public.bk_voll" >/dev/null 2>&1
 fi
@@ -880,8 +890,126 @@ out="$(dr_backup $((3 * 86400)) write 30)"; ok_if F.doctor-volles-ziel-rot 'grep
 out="$(dr_backup - - 0)"; ok_if F.doctor-frische-installation-gruen 'grep -q "^  \[ OK \] Letzte Sicherung: noch keine erfasst" <<<"$out" && [ "$(printf "%s" "$out" | tail -n1)" = fail=0 ]' "$out"
 out="$(DR_SIZE=$((45 * 1024 * 1024)) dr_backup 3600 - 30)"; ok_if F.doctor-grosse-sicherung-gelb 'grep -q "Sicherung ist 45 MB groß" <<<"$out" && [ "$(printf "%s" "$out" | tail -n1)" = fail=0 ]' "$out"
 out="$(dr_backup - - 5)"; ok_if F.doctor-nie-gesichert-nach-frist-rot 'grep -q "^  \[FAIL\] Letzte Sicherung: noch keine" <<<"$out" && [ "$(printf "%s" "$out" | tail -n1)" = fail=1 ]' "$out"
+# Die gewaehlte Sicherung ist die aelteste von 14: weder Fehlversuche noch ein Erfolg raeumen sie oder eine andere weg. Die Sicherung
+# davor heisst …_vorher, ersetzt die taegliche nicht (LAST_OK) und verdraengt keine.
+q "INSERT INTO finance.accounts (name, account_type) VALUES ('bk Testkonto', 'cash')"
+in_f 'rm -f ./*.nla.enc'; cli backup auto
+FALT="lifeagents-backup-20260101000000-${kidA}-v0.0.1.nla.enc"
+in_f "mv lifeagents-backup-*.nla.enc $FALT; for i in \$(seq -w 1 13); do : > lifeagents-backup-2026010200\${i}00-${kidA}-v0.0.1.nla.enc; done"
+f14() { in_f 'ls -1' | grep -c -- '-v0\.0\.1\.nla\.enc$'; }
+vor_n() { in_f 'ls -1' | grep -cE "^lifeagents-backup-[0-9]{14}-${kidA}-v[0-9A-Za-z.-]+_vorher\.nla\.enc\$"; }
+q "ALTER TABLE agent.core_contexts ADD CONSTRAINT bk_test_fail CHECK (false) NOT VALID"
+frc=''; for i in 1 2 3; do sleep 1; vyes "$FALT"; frc="$frc$? "; fcode="${fcode:-}$(tail -n1 "$W/err.$n" | cut -c1-60) / "; done
+q "ALTER TABLE agent.core_contexts DROP CONSTRAINT IF EXISTS bk_test_fail"
+ok_if F.fehlversuche-verbrauchen-nichts '[ "$frc" = "1 1 1 " ] && has "$FALT" && [ "$(f14)" = 14 ] && [ "$(vor_n)" = 3 ]' \
+  "rc=$frc ($fcode) gewaehlte Datei $(has "$FALT" && echo da || echo WEG), $(f14) von 14 da, $(vor_n) Sicherungen davor / $(tail -n1 "$W/err.$n")"
+[ "$(f14)" = 14 ] || in_f "for i in \$(seq -w 1 13); do : > lifeagents-backup-2026010200\${i}00-${kidA}-v0.0.1.nla.enc; done"
+has "$FALT" || FALT="$(in_f 'ls -1S lifeagents-backup-*.nla.enc' | head -n1)"   # nur bei Rot: der Erfolgsfall braucht eine gueltige Datei
+falt3=$(( $(date +%s) - 3 * 86400 )); env_upsert "$BACKUP_STATE_FILE" LAST_OK "$falt3"
+sleep 1; vyes "$FALT"; rc=$?
+ok_if F.erfolg-raeumt-nichts-weg '[ "$rc" -eq 0 ] && has "$FALT" && [ "$(f14)" = 14 ] && [ "$(vor_n)" = 4 ]' "rc=$rc $(js .code) / $(f14) von 14 da, $(vor_n) Sicherungen davor"
+ok_if F.davor-zaehlt-nicht-als-taegliche '[ "$(read_env_value "$BACKUP_STATE_FILE" LAST_OK)" = "$falt3" ]' "LAST_OK=$(read_env_value "$BACKUP_STATE_FILE" LAST_OK) statt $falt3"
+sleep 1; cli backup auto --scheduled; rc=$?
+ok_if F.taegliche-danach-raeumt-nur-die-eine '[ "$rc" -eq 0 ] && ! has "$FALT" && [ "$(f14)" = 13 ] && [ "$(own_n)" = 14 ] && [ "$(vor_n)" = 4 ]' "rc=$rc alte $(f14), eigene $(own_n), davor $(vor_n)"
+q "DELETE FROM finance.account_balances WHERE account_id IN (SELECT id FROM finance.accounts WHERE name = 'bk Testkonto'); DELETE FROM finance.accounts WHERE name = 'bk Testkonto'"
 export PATH="$PATH_VOR_F"
 hd_back
+fi
+
+if in_part 10; then
+# ---------------------------------------------------------------------------- M: mehr, als die Sicherung kennt
+# Die Sicherung M1 entsteht, solange estate aus ist: sie kennt diesen Bereich nicht. Personen und Eintraege sind erfunden.
+set_active "$KA"
+sc() { pg_su_psql -X -tA -d "$N8N_DB_NAME" -c "$1"; }
+mctx() { sc "SELECT md5(string_agg(name || content || metadata::text, '|' ORDER BY name)) FROM agent.core_contexts WHERE managed_by = 'agent'"; }
+mhas() { [ "$(sc "SELECT count(*) FROM agent.core_contexts WHERE name = '$1'")" = 1 ]; }
+mest() { sc "SELECT count(*) || ':' || md5(COALESCE(string_agg(t::text, '|' ORDER BY id), '')) FROM estate.storage_places t"; }
+MP="$(sc "SELECT agent.fn_owner_person_id()")"; M0="$(vexp vor-m)"
+cli package deactivate estate; M1="$(vexp ohne-estate)"; cli package activate estate
+C1="$(mctx)"
+ok_if M.vorbereitet '[ -n "$MP" ] && [ -s "$M0" ] && [ -s "$M1" ] && [ "$(sc "SELECT status FROM core.package_registry WHERE package = '"'estate'"'")" = active ] && ! mhas "career_profile__$MP" && ! mhas financial_planning' "Person=$MP"
+# Unter Last hoert grep -q auf, bevor printf fertig geschrieben hat: unter pipefail galt eine vorhandene Spalte dann als fehlend und die
+# Sicherung als "aelter". Hier schreibt printf im Abgleich absichtlich langsam (nur in eine Pipe, nur mehrzeilig).
+# shellcheck disable=SC2059  # reicht jeden anderen Aufruf unveraendert durch
+printf() { if [ "${FUNCNAME[1]:-}" = _bkp_schema_check ] && [ "$#" = 2 ] && [ -p /dev/stdout ] && [[ "$2" == *$'\n'* ]]; then builtin printf '%s\n' "${2%%$'\n'*}"; sleep 0.02; builtin printf '%s\n' "${2#*$'\n'}"; else builtin printf "$@"; fi; }
+export -f printf; vplan "$M1"; unset -f printf
+ok_if M.abgleich-ohne-wettlauf '[ "$(js .ok)" = true ]' "$(js .code)"
+# Unvollstaendige Sicherung: ein Kontext fehlt in shared.json, verify_counts nennt ihn noch. Genau ein Ueberzaehliger eines fremden
+# Pakets gleicht die Gesamtzahl aus; er darf den fehlenden nicht verdecken.
+# hand-injected: kein Export schreibt eine Sicherung, deren Zaehlung nicht zum Inhalt passt.
+q "INSERT INTO agent.core_contexts (name, description, content, managed_by, package) VALUES ('bk_fehlt', 'bk', 'bk', 'agent', 'finance')"
+M2="$(vexp unvollstaendig)"; mkdir -p "$W/v/mh"; gpg_sym_decrypt "$KA" "$M2" > "$W/v/mh/b.tgz" < /dev/null; tar -xzf "$W/v/mh/b.tgz" -C "$W/v/mh"
+jq '."agent.core_contexts" |= map(select(.name != "bk_fehlt"))' "$W/v/mh/shared.json" > "$W/v/mh/s2"; mv "$W/v/mh/s2" "$W/v/mh/shared.json"
+mapfile -t mt < <(tar -tzf "$W/v/mh/b.tgz"); tar -czf "$W/v/mh/n.tgz" -C "$W/v/mh" "${mt[@]}"
+M3="$W/v/mh/${M2##*/}"; gpg_sym_encrypt "$KA" "$M3" "$W/v/mh/n.tgz"
+q "DELETE FROM agent.core_contexts WHERE name = 'bk_fehlt'; INSERT INTO agent.core_contexts (name, description, content, managed_by, package) VALUES ('bk_fremd', 'bk', 'bk', 'agent', 'bk_paket')"
+C3="$(mctx)|$(fin)"; vyes "$M3"; rc=$?
+ok_if M.unvollstaendig-abgelehnt '[ "$rc" -ne 0 ] && grep -q "verify failed: agent.core_contexts" "$W/err.$n" && [ "$(mctx)|$(fin)" = "$C3" ]' "rc=$rc $(js .code) / $(grep -m1 ERROR "$W/err.$n")"
+q "DELETE FROM agent.core_contexts WHERE name = 'bk_fremd'"
+# Abgerissener Strom: die docker-Attrappe laesst psql nur den Anfang des Skripts sehen (bis nach dem Leeren der Tabellen), dann endet
+# die Eingabe ohne Fehler, wie bei einer verlorenen Verbindung zum Container. Nichts darf festgeschrieben sein, die Meldung stimmt.
+mkdir -p "$W/shim3"; cat > "$W/shim3/docker" <<SHIM
+#!/bin/bash
+case " \$* " in *" psql "*" -f - "*) ;; *) exec "$(command -v docker)" "\$@" ;; esac
+f="\$(mktemp)"; trap 'rm -f "\$f"' EXIT; cat > "\$f"
+ln="\$(grep -nE '^(TRUNCATE |DROP TABLE IF EXISTS agent\.)' "\$f" | tail -n1 | cut -d: -f1)"
+if [ -n "\$ln" ]; then echo x >> "$W/abgerissen"; head -n "\$ln" "\$f" | "$(command -v docker)" "\$@"; else "$(command -v docker)" "\$@" < "\$f"; fi
+SHIM
+chmod +x "$W/shim3/docker"; : > "$W/abgerissen"
+q "INSERT INTO finance.accounts (name, account_type) VALUES ('bk Strom', 'cash')"; C5="$(mctx)|$(fin)"
+n=$((n + 1)); PATH="$W/shim3:$PATH" "$CLI" backup restore "$M1" --yes --json > "$W/out.$n" 2>"$W/err.$n" < /dev/null; rc=$?
+ok_if M.strom-abgerissen-daten '[ "$(grep -c x "$W/abgerissen")" -ge 1 ] && [ "$rc" -ne 0 ] && [ "$(mctx)|$(fin)" = "$C5" ] && grep -q "Das Wiederherstellen hat nicht geklappt. Deine Daten sind unverändert." "$W/err.$n"' "rc=$rc Schnitte=$(grep -c x "$W/abgerissen") Daten $( [ "$(mctx)|$(fin)" = "$C5" ] && echo unveraendert || echo WEG) / $(tail -n1 "$W/err.$n")"
+# libs <befehl…> -> eine Funktion der CLI direkt (Teilschale).
+# shellcheck source=/dev/null
+libs() { ( for f in release_inputs.sh apply_schema.sh seed_data.sh inject_credentials.sh deploy_workflows.sh pkg_teardown.sh pkg_lifecycle.sh backup_cli.sh; do . "$ROOT/provisioning/lib/$f"; done; "$@" ) 2>/dev/null; }
+q "DROP TABLE IF EXISTS ${SW_MEM}; CREATE TABLE ${SW_MEM} (id SERIAL PRIMARY KEY, session_id VARCHAR(255) NOT NULL, message JSONB NOT NULL); INSERT INTO ${SW_MEM} (session_id, message) VALUES ('bk-sw', '{}')"
+: > "$W/abgerissen"; : > "$W/leer.counts"; PATH="$W/shim3:$PATH" libs _bkp_memory_restore - "$W/leer.counts" >/dev/null; rc=$?
+mn="$(sc "SELECT count(*) FROM ${SW_MEM}" 2>/dev/null)"
+ok_if M.strom-abgerissen-gespraeche '[ "$(grep -c x "$W/abgerissen")" -ge 1 ] && [ "$rc" -ne 0 ] && [ "$mn" = 1 ]' "rc=$rc Gespraechs-Zeilen=${mn:-Tabelle weg}"
+xc="$(sc "SELECT pg_current_xact_id()")"; xa="$(sc "BEGIN; SELECT pg_current_xact_id(); ROLLBACK" | grep -E '^[0-9]+$')"
+printf '%s\n' "$xc" > "$W/xc"; printf '%s\n' "$xa" > "$W/xa"; : > "$W/xu"
+xs="$(libs _bkp_tx_state "$W/xc") $(libs _bkp_tx_state "$W/xa") $(libs _bkp_tx_state "$W/xu")"
+ok_if M.ausgang-nachgelesen '[ "$xs" = "committed aborted unknown" ]' "$xs"
+q "DROP TABLE IF EXISTS ${SW_MEM}"
+# Halbes Update: die Datenbank hat noch die Funktion von frueher, die "packages" uebergeht.
+M_FN=attrappe
+q "CREATE OR REPLACE FUNCTION core.fn_backup_restore_filtered(p jsonb) RETURNS jsonb LANGUAGE sql AS 'SELECT ''{\"ok\": true}''::jsonb'"
+C4="$(mctx)|$(fin)"; vyes "$M1"; rc=$?; fn_echt; frc=$?
+ok_if M.funktion-von-frueher '[ "$rc" -ne 0 ] && [ "$frc" = 0 ] && grep -q "Das letzte Update ist nicht ganz fertig geworden" "$W/err.$n" && [ "$(mctx)|$(fin)" = "$C4" ]' "rc=$rc zurueckgespielt=$frc $(grep -m1 ERROR "$W/err.$n")"
+# Eigene Daten: leere Tabellen und das echte Geruest der Einrichtung (mit Persona, schon mit Telegram verbunden) zaehlen nicht.
+q "SELECT core.fn_reset_user_data('RESET'); DELETE FROM core.protected_contexts WHERE context_name = 'family'; UPDATE agent.core_contexts SET name = 'bk_family' WHERE name = 'family'"
+{ psql_setvar owner_person_id "$MP"; psql_setvar owner_first Erika; psql_setvar owner_last Mustermann; psql_setvar owner_birth 1980-05-20
+  psql_setvar owner_language de; psql_setvar owner_persona butler; cat "$ROOT/packages/core/db/util/util_seed_owner_skeleton.sql"; } | psql_superuser_driver -q >/dev/null 2>>"$W/q.err"
+q "DELETE FROM agent.core_contexts WHERE name = 'bk_family'; INSERT INTO core.protected_contexts (context_name, package) VALUES ('family', 'core'); SELECT agent.fn_merge_member_identity('$MP', 900000001, 'owner')"
+mg="$(sc "SELECT (p ? 'persona') AND (p ? 'telegram_user_id') FROM agent.core_contexts c, jsonb_array_elements(c.metadata->'facts'->'persons') p WHERE c.name = 'family'")"
+hd_set ''; vplan "$M1"; m1="$(js .ok)/$(js .has_data)"
+ok_if M.frisch-ohne-ordner '[ "$mg" = t ] && [ "$m1" = true/false ]' "Geruest mit Persona und Telegram=$mg ok/has_data=$m1 $(js .code) / $(tail -n2 "$W/q.err" 2>/dev/null)"
+q "UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', '[{\"person_id\": \"$MP\", \"steuerklasse\": 1}]') WHERE name = 'finance_profile'"
+vplan "$M1"; m1="$(js .code)"; hd_set "$HD0"; vplan "$M1"
+ok_if M.nur-profil-zaehlt '[ "$m1" = nofolder ] && [ "$(js .has_data)" = true ] && [ "$(js .safety_backup)" = true ]' "ohne Ordner=$m1 has_data=$(js .has_data)"
+q "UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', '[]') WHERE name = 'finance_profile'"
+vplan "$M1"; m1="$(js .has_data)"
+q "SELECT agent.fn_create_monitor_trigger('{\"label\": \"bk Testfrist\", \"trigger_type\": \"date\", \"due_date\": \"2030-01-01\", \"action_note\": \"Testfrist\", \"check_interval\": \"1 day\"}'::jsonb)"
+vplan "$M1"; ok_if M.nur-trigger-zaehlt '[ "$m1" = false ] && [ "$(js .has_data)" = true ]' "vorher=$m1 has_data=$(js .has_data)"
+# Neues Profil und neuer Plan (Eintrag + Dokument) nach der Sicherung; der eine Lauf holt zugleich den Stand vor dem Leeren zurueck
+# (ein gelungener Lauf dauert Minuten: der Abgleich danach).
+q "INSERT INTO agent.core_contexts (name, description, content, managed_by, package) VALUES ('career_profile__$MP', 'bk', 'bk Profil', 'agent', 'career'), ('financial_planning', 'bk', 'bk Plan', 'agent', 'finance');
+   INSERT INTO agent.advisor_plans (domain, plan_name, status, plan_md) VALUES ('finance', 'bk Plan', 'active', 'bk')"
+mhas "career_profile__$MP" && mhas financial_planning; da=$?; vyes "$M0"; rc=$?
+ok_if M.neues-profil '[ "$da" = 0 ] && [ "$rc" -eq 0 ] && ! mhas "career_profile__$MP" && [ "$(mctx)" = "$C1" ]' "rc=$rc $(js .code) / $(grep -m1 ERROR "$W/err.$n")"
+ok_if M.neuer-plan '[ "$da" = 0 ] && [ "$rc" -eq 0 ] && ! mhas financial_planning && [ "$(sc "SELECT count(*) FROM agent.advisor_plans WHERE plan_name = '"'bk Plan'"'")" = 0 ]' "rc=$rc $(js .code) / $(grep -m1 ERROR "$W/err.$n")"
+# Neuer Bereich und zwei neue Personen: seine Eintraege bleiben, dazu nur die Person, die dort steht; Vorschau (JSON) und Protokoll
+# nennen beides.
+q "UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', metadata->'facts'->'persons' || '[{\"person_id\": \"bk_mia\", \"first_name\": \"Mia\", \"last_name\": \"Test\", \"role\": \"child\", \"birth_date\": \"2015-01-01\"}, {\"person_id\": \"bk_tom\", \"first_name\": \"Tom\", \"last_name\": \"Test\", \"role\": \"child\", \"birth_date\": \"2016-01-01\"}]') WHERE name = 'family';
+   INSERT INTO estate.storage_places (name, kind, owner_person_id) VALUES ('bk Ordner', 'folder', NULL), ('bk Mappe', 'folder', 'bk_mia')"
+ES="$(mest)"; vplan "$M1"; mu="$(js '.unknown_packages | join(",")')"; vyes "$M1"; rc=$?
+ok_if M.neues-paket '[ "${ES%%:*}" -ge 2 ] && [ "$rc" -eq 0 ] && [ "$(mest)" = "$ES" ]' "rc=$rc $(js .code) / $(mest) statt $ES / $(grep -m1 ERROR "$W/err.$n")"
+ok_if M.neues-paket-genannt '[ "$mu" = estate ] && grep -q "stehen nicht in der Sicherung: Vorsorge & Nachlass\." "$W/err.$n"' "JSON=$mu / $(tail -n3 "$W/err.$n")"
+mp="$(sc "SELECT string_agg(person_id, ',') FROM agent.persons WHERE person_id LIKE 'bk\_%'")"
+ok_if M.neue-person-mit-eintrag-bleibt '[ "$rc" -eq 0 ] && [ "$mp" = bk_mia ] && grep -q "bleiben im Haushalt.*: Mia Test\." "$W/err.$n"' "rc=$rc $(js .code) / Personen=$mp / $(grep "im Haushalt" "$W/err.$n")"
+q "DELETE FROM estate.storage_places WHERE name IN ('bk Ordner', 'bk Mappe');
+   UPDATE agent.core_contexts SET metadata = jsonb_set(metadata, '{facts,persons}', (SELECT jsonb_agg(p) FROM jsonb_array_elements(metadata->'facts'->'persons') p WHERE p->>'person_id' NOT LIKE 'bk\_%')) WHERE name = 'family'"
+ok_if M.stand-der-sicherung '[ "$(mctx)" = "$C1" ]' "Kontexte: $(sc "SELECT string_agg(name, ' ' ORDER BY name) FROM agent.core_contexts WHERE managed_by = 'agent'")"
 fi
 
 # ---------------------------------------------------------------------------- L: Leck-Probe Ausgaben + tmpfs

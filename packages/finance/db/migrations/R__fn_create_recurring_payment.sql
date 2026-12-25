@@ -23,7 +23,8 @@
 --   Korrigierbar (direction, amount <= 0 oder unlesbar, schedule_unit unbekannt, Konto nicht buchbar [Depot/Kredit: die Faelligkeit bliebe
 --   sonst ewig offen], Buchungstag (fn_schedule_dom_reason)) -> {ok:false, reason} ohne Write; laufende/startende
 --   freistehende Zahlung gleichen Namens -> {ok:false, code:'duplicate_name', candidates} (fn_recurring_name_check);
---   unaufloesbares Datum -> {ok:false, code:'invalid_date'}.
+--   unaufloesbares Datum -> {ok:false, code:'invalid_date'}; Ende vor dem ersten Termin -> code end_before_first_payment mit
+--   first_payment (fn_recurring_end_reject).
 --   handoff_task_id (optional): Eintrag einer vereinbarten Plan-Aufgabe -> finance.fn_with_handoff (Pruefung, Abschluss
 --   im selben Write, Kartenzeile core.hitl.handoff_note).
 -- ============================================================
@@ -48,6 +49,7 @@ DECLARE
     v_cf       JSONB := '{}'::jsonb;   -- gefaltete cashflow_coverage-Note (nur bei Latch-Flanke)
     v_nc       JSONB;
     v_dates    JSONB;
+    v_end      JSONB;
     v_fold     JSONB;
     v_iban     TEXT     := finance.fn_normalize_account_number(p->>'counterparty_iban');
     -- Glaeubiger-ID|Mandatsreferenz wie fn_statement_match (Grossschrift, ohne Leerraum)
@@ -102,6 +104,10 @@ BEGIN
         v_from := v_first;
     END IF;
     v_from := finance.fn_recurring_valid_from(v_account, v_from);
+    v_end := finance.fn_recurring_end_reject(finance.fn_schedule_first_from(v_first, v_interval, v_unit, v_dom, NULL, v_from), v_to);
+    IF v_end IS NOT NULL THEN
+        RETURN v_end;
+    END IF;
 
     v_rp_id := finance.fn_add_recurring_payment(
         v_account, v_signed, p->>'name',

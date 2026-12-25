@@ -31,7 +31,8 @@
 --   Korrigierbar (amount<=0 oder unlesbar / Quelle==Ziel / Depot- oder Kreditkonto als Bein (fn_bookable_account_reason) /
 --   until_free_money mit valid_to / ungueltiger executed_by / Buchungstag (fn_schedule_dom_reason) / Ablehnung von
 --   fn_transfer_free_end) -> {ok:false, reason} ohne Write; laufende/startende freistehende Zahlung gleichen Namens
---   -> {ok:false, code:'duplicate_name', candidates} (fn_recurring_name_check); unaufloesbares Datum -> code invalid_date.
+--   -> {ok:false, code:'duplicate_name', candidates} (fn_recurring_name_check); unaufloesbares Datum -> code invalid_date;
+--   Ende vor dem ersten Termin -> code end_before_first_payment mit first_payment (fn_recurring_end_reject).
 --   handoff_task_id (optional): Eintrag einer vereinbarten Plan-Aufgabe -> finance.fn_with_handoff (Pruefung, Abschluss
 --   im selben Write, Kartenzeile core.hitl.handoff_note).
 -- ============================================================
@@ -106,6 +107,11 @@ BEGIN
     IF NULLIF(p->>'valid_from', '') IS NULL THEN
         v_from_dt := v_first;
     END IF;
+    v_from_dt := GREATEST(finance.fn_recurring_valid_from(v_from, v_from_dt), finance.fn_recurring_valid_from(v_to, v_from_dt));
+    v_end := finance.fn_recurring_end_reject(finance.fn_schedule_first_from(v_first, v_interval, v_unit, v_dom, NULL, v_from_dt), v_to_dt);
+    IF v_end IS NOT NULL THEN
+        RETURN v_end;
+    END IF;
 
     -- INSERT via gemeinsamen Helper (single source), amount Quell-seitig negativ; target via Folge-UPDATE.
     -- until_free_money: das Ende braucht die Zeile schon (Projektion mit ihr) -> Savepoint, Ablehnung rollt zurueck.
@@ -113,8 +119,7 @@ BEGIN
         v_rp_id := finance.fn_add_recurring_payment(
             v_from, -v_amount, p->>'name',
             v_interval, v_unit, v_dom, v_first,
-            GREATEST(finance.fn_recurring_valid_from(v_from, v_from_dt), finance.fn_recurring_valid_from(v_to, v_from_dt)),
-            v_to_dt, NULL, NULLIF(p->>'notes',''));
+            v_from_dt, v_to_dt, NULL, NULLIF(p->>'notes',''));
 
         UPDATE finance.recurring_payments SET target_account_id = v_to, executed_by = v_exec WHERE id = v_rp_id;
         IF v_free THEN

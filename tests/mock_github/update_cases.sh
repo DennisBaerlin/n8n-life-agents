@@ -91,7 +91,7 @@ for t in v9.9.8 v9.9.9 v9.9.10; do sign "$t" 'update-test project'; done
 
 # --- Mock starten -------------------------------------------------------------------------------------------
 for d in /proc/[0-9]*; do
-  if tr '\0' ' ' < "$d/cmdline" 2>/dev/null | grep -q "^node .*mock_github/server\.js"; then kill "${d#/proc/}" 2>/dev/null || true; fi
+  if grep -q "^node .*mock_github/server\.js" <<<"$(tr '\0' ' ' < "$d/cmdline" 2>/dev/null)"; then kill "${d#/proc/}" 2>/dev/null || true; fi
 done
 sleep 0.2
 MOCK_GH_PORT="$PORT" MOCK_GH_SLUG="$SLUG" MOCK_GH_RELEASE_DIR="$REL" MOCK_GH_BODY_DIR="$BODIES" MOCK_GH_LATEST=v9.9.10 \
@@ -338,7 +338,7 @@ sign v9.9.10 'update-test project'
 runner_alive() {
   local c
   for c in /proc/[0-9]*/cmdline; do
-    { tr '\0' ' ' < "$c"; } 2>/dev/null | grep -qE '^[^ ]*bash [^ ]*lifeagents update --run-requested' && return 0
+    grep -qE '^[^ ]*bash [^ ]*lifeagents update --run-requested' <<<"$({ tr '\0' ' ' < "$c"; } 2>/dev/null)" && return 0
   done
   return 1
 }
@@ -356,7 +356,7 @@ fresh steps; EXTRA_ENV="$FAST"; id="$(request v9.9.10)"
 TOK_SEEN="$W/token_seen"; rm -f "$TOK_SEEN"
 ( for _ in $(seq 1 60); do
     for c in /proc/[0-9]*/cmdline; do
-      if { tr '\0' ' ' < "$c"; } 2>/dev/null | grep -q '^curl.*mock-token'; then echo "$c" >> "$TOK_SEEN"; fi
+      if grep -q '^curl.*mock-token' <<<"$({ tr '\0' ' ' < "$c"; } 2>/dev/null)"; then echo "$c" >> "$TOK_SEEN"; fi
     done; sleep 0.2
   done ) &
 SAMPLER=$!

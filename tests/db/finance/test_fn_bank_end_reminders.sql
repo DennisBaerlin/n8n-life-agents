@@ -263,4 +263,71 @@ BEGIN
     RAISE EXCEPTION 'FAIL [10 Reset]'; END IF;
   RAISE NOTICE 'PASS [10] Reset';
 END $$;
+
+-- ---------- Uebertrag mit geplanter Aenderung (50, spaeter 55): Betrag und letzter Termin kommen vom Glied, das den letzten Termin traegt ----------
+DO $$
+DECLARE
+  t date := core.fn_today();
+  v_giro int; v_settle int; v_old int; v_h int; v_r jsonb; v_item jsonb; v_al jsonb; v_case int; v_last date; v_to date; v_eff date; c_first date := t + 5;
+BEGIN
+  FOR v_case IN 1..2 LOOP
+    BEGIN
+      INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__bp_giro__','cash','EUR','active','Musterbank') RETURNING id INTO v_giro;
+      INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__bp_settle__','cash','EUR','active') RETURNING id INTO v_settle;
+      INSERT INTO finance.accounts (name, account_type, currency, status, settlement_account_id) VALUES ('__bp_depot__','stocks_depot','EUR','active', v_settle);
+      PERFORM finance.fn_create_savings_plan(jsonb_build_object('name','__bp_plan__','depot_name','__bp_depot__','isin','IE00B4L5Y983','symbol','IUSQ',
+        'security_name','Beispiel World','amount',10,'schedule_unit','month','first_payment_date', c_first));
+      -- woechentlich: Termine c_first, +7, +14, ...; Aenderung ab +23
+      v_r := finance.fn_create_recurring_transfer(jsonb_build_object('name','__bp_t__','from_account_id',v_giro,'to_account_id',v_settle,'amount',50,
+        'schedule_unit','week','schedule_interval',1,'first_payment_date',c_first,'executed_by','bank'));
+      v_old := (v_r->>'recurring_payment_id')::int;
+      v_eff := c_first + 23;
+      v_h := (finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_old,'amount',55,'valid_from',v_eff))->>'recurring_payment_id')::int;
+      -- Fall 1: Ende vor dem Stichtag; Fall 2: Ende danach, aber vor dem ersten neuen Termin (+28)
+      v_to   := CASE v_case WHEN 1 THEN c_first + 16 ELSE c_first + 25 END;
+      v_last := CASE v_case WHEN 1 THEN c_first + 14 ELSE c_first + 21 END;
+      v_r := finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_h,'valid_to',v_to));
+      IF v_r->'card_lines'->0->>'value' IS DISTINCT FROM 'finance.note.bank_stop_standing_order_until'
+         OR v_r->'card_lines'->0->'params'->'date'->>'value' IS DISTINCT FROM v_last::text THEN
+        RAISE EXCEPTION 'FAIL [Aenderung % Karte]: %', v_case, v_r; END IF;
+      v_item := pg_temp.due_row(v_h, v_last + 5);
+      IF (v_item->>'amount')::numeric IS DISTINCT FROM 50 OR (v_item->>'last_due')::date IS DISTINCT FROM v_last THEN
+        RAISE EXCEPTION 'FAIL [Aenderung % Erinnerung]: %', v_case, v_item; END IF;
+      SELECT finance.fn_bank_todo_item(b.id) INTO v_item FROM finance.bank_todos b WHERE b.head_id = v_h AND b.status = 'open';
+      IF (v_item->'line'->0->'params'->'amount'->>'value')::numeric IS DISTINCT FROM 50 THEN
+        RAISE EXCEPTION 'FAIL [Aenderung % Bank-Punkt]: %', v_case, v_item; END IF;
+      IF (SELECT last_execution FROM finance.standing_order_overview WHERE name = '__bp_t__') IS DISTINCT FROM v_last THEN
+        RAISE EXCEPTION 'FAIL [Aenderung % Uebersicht]', v_case; END IF;
+      SELECT x INTO v_al FROM jsonb_array_elements(finance.fn_advisor_review('finance')->'alerts') x WHERE x->>'metric_key' = 'standing_order_ending:' || v_h;
+      IF (v_al->'msg'->0->'params'->'amount'->>'value')::numeric IS DISTINCT FROM 50 THEN
+        RAISE EXCEPTION 'FAIL [Aenderung % Berater]: %', v_case, v_al; END IF;
+      RAISE EXCEPTION USING ERRCODE = 'RS000', MESSAGE = 'rollback';
+    EXCEPTION WHEN SQLSTATE 'RS000' THEN NULL;
+    END;
+  END LOOP;
+  RAISE NOTICE 'PASS [Uebertrag mit geplanter Aenderung und Ende: Karte, Erinnerung, Bank-Punkt, Uebersicht, Berater]';
+END $$;
+
+-- ---------- pausiert, erst ab der geplanten Aenderung wieder aktiv, dann beendet: das pausierte Glied hatte nie eine Ausfuehrung ----------
+DO $$
+DECLARE t date := core.fn_today(); v_a int; v_b int; v_old int; v_h int; c_first date := core.fn_today() + 5;
+BEGIN
+  INSERT INTO finance.accounts (name, account_type, currency, status, bank) VALUES ('__bq_a__','cash','EUR','active','Musterbank') RETURNING id INTO v_a;
+  INSERT INTO finance.accounts (name, account_type, currency, status) VALUES ('__bq_b__','cash','EUR','active') RETURNING id INTO v_b;
+  v_old := (finance.fn_create_recurring_transfer(jsonb_build_object('name','__bq_t__','from_account_id',v_a,'to_account_id',v_b,'amount',50,
+        'schedule_unit','week','schedule_interval',1,'first_payment_date',c_first,'executed_by','bank'))->>'recurring_payment_id')::int;
+  v_h := (finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id',v_old,'amount',55,'valid_from',c_first + 23))->>'recurring_payment_id')::int;
+  UPDATE finance.recurring_payments SET status = 'paused' WHERE id = v_old;
+  PERFORM finance.fn_set_recurring_chain_end(v_h, c_first + 26);   -- nach dem Stichtag, vor dem ersten neuen Termin (+28)
+  IF finance.fn_recurring_last_due(v_h) IS NOT NULL OR pg_temp.due_row(v_h, c_first + 26) IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL [pausierter Vorgaenger]: % %', finance.fn_recurring_last_due(v_h), pg_temp.due_row(v_h, c_first + 26); END IF;
+  PERFORM finance.fn_set_recurring_chain_end(v_h, c_first + 29);
+  IF finance.fn_recurring_last_due(v_old) IS DISTINCT FROM c_first + 28 THEN RAISE EXCEPTION 'FAIL [aktives Glied zaehlt]'; END IF;
+  -- ganz pausiert: alle Glieder zaehlen (Karte beim Beenden einer pausierten Zahlung)
+  UPDATE finance.recurring_payments SET status = 'paused' WHERE id = v_h;
+  PERFORM finance.fn_set_recurring_chain_end(v_h, c_first + 26);
+  IF finance.fn_recurring_last_due(v_h) IS DISTINCT FROM c_first + 21 THEN RAISE EXCEPTION 'FAIL [ganz pausiert]: %', finance.fn_recurring_last_due(v_h); END IF;
+  RAISE NOTICE 'PASS [letzter Termin: pausierte Glieder zaehlen nicht, wenn der Kopf laeuft]';
+END $$;
+
 ROLLBACK;

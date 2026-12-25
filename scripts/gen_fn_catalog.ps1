@@ -11,8 +11,8 @@
 #   .\scripts\gen_fn_catalog.ps1 -Verify    # kein Write; Exit 1 wenn getrackt != frisch generiert
 #                                           #   (hartes Gate: prek-Hook `fn-catalog`)
 # Exit-Code: 0 = ok/geschrieben, 1 = Drift (-Verify) oder DEFINER-Hygiene-Verstoss; unerwartete Fehler brechen mit Exception ab.
-# Hygiene-Gate vor jedem Schreiben/Vergleichen: jede SECURITY-DEFINER-fn pinnt search_path (pg_temp zuletzt) und hat
-# REVOKE ... FROM PUBLIC, sonst Exit 1 ohne Katalog-Write.
+# Hygiene-Gate vor jedem Schreiben/Vergleichen, ueber alle SQL-Dateien der Pakete: jede SECURITY-DEFINER-fn pinnt search_path
+# (pg_temp zuletzt) und hat ein eigenes REVOKE ... FROM PUBLIC, sonst Exit 1 ohne Katalog-Write. Test: scripts/dev/workflow_drift_test.ps1.
 param([switch]$Verify)
 
 $ErrorActionPreference = 'Stop'
@@ -73,29 +73,66 @@ $files = @(Get-ChildItem $FnGlobs -File -ErrorAction SilentlyContinue)
 if ($files.Count -eq 0) { throw "Keine R__fn_*.sql unter packages/*/db/migrations gefunden." }
 
 # --- DEFINER-Hygiene-Gate: jede SECURITY-DEFINER-fn pinnt search_path (CVE-2018-1058) und hat
-#     REVOKE ... FROM PUBLIC (Least-Privilege); mehr prueft das Gate nicht (Standard: Splinter 0011 + CVE-2018-1058).
-#     Geprueft wird je Funktionskopf (CREATE ... FUNCTION bis AS $), nach Entfernen der Zeilen-Kommentare:
-#     nur ein Kopf mit SECURITY DEFINER zaehlt, und nur sein search_path (eine INVOKER-fn derselben
-#     Datei bleibt unberuehrt).
+#     ein eigenes REVOKE ... FROM PUBLIC in ihrer Datei (Least-Privilege); mehr prueft das Gate nicht (Standard: Splinter 0011 + CVE-2018-1058).
+#     Gelesen wird jede SQL-Datei der Pakete, je Anweisung: Kommentare fallen weg, Texte und $$-Ruempfe werden leer, sonst
+#     beendete ein ';' darin die Anweisung zu frueh. Ist eine von mehreren gleichnamigen Funktionen DEFINER, braucht jede ihr REVOKE
+#     (gezaehlt je Signatur, die Typen gleicht das Gate nicht ab). Was so nicht lesbar ist (DEFINER in einem Rumpf oder Text,
+#     ALTER FUNCTION, Name in Anfuehrungszeichen), ist rot statt still gruen.
 #     (1b) der gepinnte search_path endet auf pg_temp, sonst durchsucht PostgreSQL das temporaere Schema der
 #     Sitzung bei Tabellen zuerst (PG-Doku CREATE FUNCTION, "Writing SECURITY DEFINER Functions Safely").
-$hygiene = @()
-foreach ($f in $files) {
-    $t = [System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom)
-    $code = [regex]::Replace($t, '--[^\r\n]*', '')
-    $miss = @(); $hasDefiner = $false
-    foreach ($hdr in [regex]::Matches($code, '(?is)\bCREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\b.*?\bAS\s+\$')) {
-        if ($hdr.Value -notmatch '(?i)\bSECURITY\s+DEFINER\b') { continue }
-        $hasDefiner = $true
-        $pin = [regex]::Match($hdr.Value, '(?i)\bSET\s+search_path\s*=\s*([a-z_]+(?:\s*,\s*[a-z_]+)*)')
-        if (-not $pin.Success) { $miss += 'SET search_path (CVE-2018-1058)' }
-        elseif (($pin.Groups[1].Value -split '\s*,\s*')[-1] -ne 'pg_temp') { $miss += "pg_temp als letztes search_path-Element ($($pin.Groups[1].Value))" }
-    }
-    if ($hasDefiner -and $code -notmatch '(?im)\bREVOKE\b.*\bFROM\s+PUBLIC\b') { $miss += 'REVOKE ... FROM PUBLIC' }
-    if ($miss.Count -gt 0) { $hygiene += ('  {0}: fehlt {1}' -f $f.Name, ($miss -join ' + ')) }
+$rxDefiner = '(?i)\bSECURITY\s+DEFINER\b'
+$rxDynamic = '(?is)\b(?:CREATE(?:\s+OR\s+REPLACE)?|ALTER)\s+(?:FUNCTION|PROCEDURE|ROUTINE)\b.*\bSECURITY\s+DEFINER\b'
+$rxComment = '--[^\r\n]*|/\*(?>/\*(?<d>)|\*/(?<-d>)|(?!/\*|\*/).)*(?(d)(?!))\*/'   # PostgreSQL schachtelt Block-Kommentare
+$rxQuiet   = [regex]::new($rxComment + '|(?<text>\b[eE]''(?:[^''\\]|\\.|'''')*''|''(?:[^'']|'''')*'')|\$(?<tag>[A-Za-z_]\w*|)\$(?<body>.*?)\$\k<tag>\$', 'Singleline')
+$rxCreate  = [regex]'(?is)\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+([a-z0-9_]+\.[a-z0-9_]+)\s*(\(.*?)(?=\b(?:RETURNS|LANGUAGE|SECURITY|AS)\b)'
+$rxRevoke  = [regex]'(?is)\bREVOKE\s+(?:ALL|EXECUTE)(?:\s+PRIVILEGES)?\s+ON\s+(?:FUNCTION|PROCEDURE|ROUTINE)\s+(.+?)\s+FROM\s+(.*\bPUBLIC\b)'
+$rxTarget  = [regex]'(?i)([a-z0-9_]+\.[a-z0-9_]+)\s*(\((?:[^()]|\([^()]*\))*\))?'
+function Add-Signature([hashtable]$Map, [string]$Name, [string]$Sig) {
+    if (-not $Map.ContainsKey($Name)) { $Map[$Name] = @{} }
+    $Sig = $Sig -replace '\b(integer|int4)\b', 'int' -replace '\bboolean\b', 'bool' -replace '\bcharacter\s+varying\b', 'varchar' -replace '\btimestamp\s+with\s+time\s+zone\b', 'timestamptz'
+    $Map[$Name][($Sig -replace '\s+', '')] = $true
 }
+$hygiene = @()
+# Get-Item loest das Muster auf: Get-ChildItem 'packages\*\db' -Recurse -Filter liefert unter pwsh 7.6 still nichts.
+$definerCount = 0
+foreach ($f in (Get-Item (Join-Path $RepoRoot 'packages\*\db') | Get-ChildItem -Recurse -File -Filter '*.sql')) {
+    $t = [System.IO.File]::ReadAllText($f.FullName, $Utf8NoBom)
+    if ($t -notmatch $rxDefiner) { continue }
+    $rel = [System.IO.Path]::GetRelativePath($RepoRoot, $f.FullName).Replace('\', '/')
+    $unread = @($rxQuiet.Matches($t) | Where-Object { [regex]::Replace($_.Groups['body'].Value, $rxComment, ' ', 'Singleline') -match $rxDefiner -or $_.Groups['text'].Value -match $rxDynamic }).Count
+    $code = $rxQuiet.Replace($t, [System.Text.RegularExpressions.MatchEvaluator] {
+            param($m)
+            if ($m.Groups['body'].Success) { return '$$' }
+            if ($m.Groups['text'].Success) { return "''" }
+            return ' '
+        })
+    $created = @{}; $revoked = @{}; $miss = [ordered]@{}
+    foreach ($stmt in $code.Split(';')) {
+        $rv = $rxRevoke.Match($stmt)
+        if ($rv.Success) { foreach ($m in $rxTarget.Matches($rv.Groups[1].Value)) { Add-Signature $revoked $m.Groups[1].Value $m.Groups[2].Value } }
+        $fn = $rxCreate.Match($stmt)
+        $name = $fn.Groups[1].Value
+        if ($fn.Success) { Add-Signature $created $name $fn.Groups[2].Value }
+        if ($stmt -notmatch $rxDefiner) { continue }
+        if (-not $fn.Success) { $unread++; continue }
+        $definerCount++
+        if (-not $miss.Contains($name)) { $miss[$name] = @() }
+        $pin = [regex]::Match($stmt, '(?i)\bSET\s+search_path\s*=\s*([a-z_]+(?:\s*,\s*[a-z_]+)*)')
+        if (-not $pin.Success) { $miss[$name] += 'SET search_path (CVE-2018-1058)' }
+        elseif (($pin.Groups[1].Value -split '\s*,\s*')[-1] -ne 'pg_temp') { $miss[$name] += "pg_temp als letztes search_path-Element ($($pin.Groups[1].Value))" }
+    }
+    foreach ($name in $miss.Keys) {
+        $have = if ($revoked.ContainsKey($name)) { $revoked[$name].Count } else { 0 }
+        $need = $created[$name].Count
+        $what = @($miss[$name])
+        if ($have -lt $need) { $what += "REVOKE ... FROM PUBLIC$(if ($need -gt 1) { " ($have von $need Signaturen)" })" }
+        if ($what.Count) { $hygiene += ('  {0}: {1}: fehlt {2}' -f $rel, $name, ($what -join ' + ')) }
+    }
+    if ($unread) { $hygiene += "  ${rel}: SECURITY DEFINER nicht pruefbar ($unread Stelle(n)): als eigene Anweisung CREATE FUNCTION <schema>.<name>(...) schreiben" }
+}
+if ($definerCount -eq 0) { throw 'DEFINER-Hygiene: keine SECURITY-DEFINER-fn unter packages/*/db gelesen -- Suche kaputt?' }
 if ($hygiene.Count -gt 0) {
-    Write-Host 'DEFINER-Hygiene-Verstoss (jede SECURITY DEFINER-fn braucht search_path-Pin mit pg_temp zuletzt + REVOKE FROM PUBLIC):' -ForegroundColor Red
+    Write-Host 'DEFINER-Hygiene-Verstoss (jede SECURITY DEFINER-fn braucht search_path-Pin mit pg_temp zuletzt + eigenes REVOKE FROM PUBLIC):' -ForegroundColor Red
     $hygiene | ForEach-Object { Write-Host $_ -ForegroundColor Yellow }
     Write-Host '  Fix: SET search_path = pg_catalog[,...], pg_temp in der fn + REVOKE ALL ON FUNCTION <fn> FROM PUBLIC; danach Grant an die Rolle.' -ForegroundColor Yellow
     exit 1

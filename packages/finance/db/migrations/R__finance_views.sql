@@ -14,6 +14,8 @@
 -- Inter-View-Deps: loan_summary->loan_overview; monthly_/parent_cashflow_summary->cashflow_summary_by_scope->
 -- monthly_/parent_cashflow_overview; monthly_cashflow_overview und parent_cashflow_overview haengen an
 -- recurring_cashflow_classified (eine Klassifikation); weitere Deps an den Drop-Zeilen unten.
+-- SELECT * legt die Spalten beim Anlegen fest: Bekommt finance.recurring_payments eine neue Spalte, muss sich auch diese
+-- Datei aendern, sonst fehlt sie nach einem Update in den Views (Waechter: schema_upgrade_test). Zuletzt: paused_since.
 -- ============================================================
 
 -- --- Drops (umgekehrte Dependency-Reihenfolge; CASCADE faengt evtl. Hand-Abhaengige) ---

@@ -193,15 +193,15 @@ BEGIN
               'schedule_day_of_month',1,'first_payment_date',(core.fn_today() + 40)::text,'valid_to',(core.fn_today() + 160)::text));
   v_rest := jsonb_build_object('tool','create_recurring_transfer','input', jsonb_build_object('name','__t_ro_rest',
               'from_account_name','__t_ro_giro','to_account_name','__t_ro_tages','amount',200,'schedule_unit','month',
-              'schedule_day_of_month',1,'first_payment_date',(core.fn_today() + 190)::text,'valid_to',(core.fn_today() + 190)::text));
+              'schedule_day_of_month',1,'first_payment_date',(date_trunc('month', core.fn_today() + 190)::date)::text,'valid_to',(date_trunc('month', core.fn_today() + 190)::date)::text));
   INSERT INTO agent.handoff_tasks (domain, package, person_id, section_key, kind, text, status, claimed_at, wanted)
   VALUES ('finance','finance','erika','s','recurring_transfer','Raten und danach der Rest','working', now() - interval '7 minutes',
           jsonb_build_array(v_main, v_rest)) RETURNING id INTO v_t;
   -- Karte des ersten Aufrufs nicht bestaetigt, der zweite wird im selben Zug eingetragen
   PERFORM finance.fn_reopen_handoff_task(jsonb_build_object('handoff_task_id', v_t, 'chat_id', '111'));
   r := finance.fn_create_recurring_transfer(jsonb_build_object('name','__t_ro_rest','from_account_id',v_a,'to_account_id',v_b,'amount',200,
-         'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',(core.fn_today() + 190)::text,
-         'valid_to',(core.fn_today() + 190)::text,'chat_id','111','handoff_task_id',v_t::text));
+         'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',(date_trunc('month', core.fn_today() + 190)::date)::text,
+         'valid_to',(date_trunc('month', core.fn_today() + 190)::date)::text,'chat_id','111','handoff_task_id',v_t::text));
   IF (r->>'ok')::boolean IS NOT TRUE OR (SELECT status FROM agent.handoff_tasks WHERE id = v_t) <> 'done' THEN RAISE EXCEPTION 'FAIL [5 Rest zuerst]: %', r; END IF;
   IF (SELECT (entered_refs->0->>'call')::int FROM agent.handoff_tasks WHERE id = v_t) IS DISTINCT FROM 1 THEN
     RAISE EXCEPTION 'FAIL [5 Sache traegt ihren Aufruf]: %', (SELECT entered_refs FROM agent.handoff_tasks WHERE id = v_t); END IF;

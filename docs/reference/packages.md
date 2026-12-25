@@ -224,7 +224,7 @@ Eine Zeile je Write-Tool; Mechanik je Tool lebt in Tool-Description + fn-Vertrag
 | `tool_reconcile_bank_statement` | Monats-Check: Kontoauszug lesen, Konto per IBAN, Saldo-Probe, erwartete Zahlungen abhaken, Rest als eine Abgleichsbuchung (eine Karte) |
 | `tool_void_bank_statement` | Letzten Kontoauszug eines Kontos samt Buchungen, Skips und Abgleichsstand zurücknehmen |
 | `tool_import_bank_export` | Monats-Check aus der Umsatz-Exportdatei (CSV/Excel) einer Bank mit Export-Profil (fester Leser, kein LLM): App-Kontostand Pflicht, wo die Datei keinen Endstand druckt (Bondora: gedruckter Auszug, Zinskorrektur, Ein-/Auszahlungen über das Verrechnungskonto), Sparpläne mit exakten Stück, fehlende Trades buchen; vorher optional Bestandsübernahme durch die Einzelkäufe ersetzen (zwei Karten) |
-| `tool_extract_finance_document` | Vision: Telegram-Foto/PDF → Rohwerte ins Staging (Download via Core-Baustein `agent.tool_fetch_telegram_file`) |
+| `tool_extract_finance_document` | Vision: Telegram-Foto/PDF → Rohwerte ins Staging (Download via Core-Baustein `agent.tool_fetch_telegram_file`); ein Steuer-/Vorauszahlungsbescheid bekommt eine eigene Karte (Zahlen gegenprüfen, Nachzahlung, erwartete Erstattung, Vorauszahlungen; `tax_assessment_steps.ps1`) |
 | `tool_record_job_match` | (career) Weitergeleitete Stelle vormerken (UPSERT auf `(source, external_id, person_id)`, `source=forwarded`; `record_`-Verb, HITL owner_info) |
 
 **estate:**

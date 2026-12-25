@@ -447,6 +447,7 @@
   "core.backup.restore.column_removed": "이전 백업: 이 버전에는 “{table}”의 “{column}” 항목이 더 이상 없어요. 그 내용은 가져오지 않아요.",
   "core.backup.restore.column_renamed": "이전 백업: “{table}”의 “{column}” 항목은 이제 “{new}”(이)라고 해요. 그 내용은 가져와요.",
   "core.backup.pick.own": "바로 열려요",
+  "core.backup.pick.before": "복원하기 전에 만든 백업",
   "core.backup.pick.other": "다른 컴퓨터의 비상 시트가 필요해요 ({id})",
   "core.backup.pick.legacy": "표시가 없는 이전 백업",
   "core.backup.folder_name": "Life Agents 백업",

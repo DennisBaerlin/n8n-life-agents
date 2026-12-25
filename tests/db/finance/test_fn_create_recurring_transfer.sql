@@ -121,4 +121,18 @@ BEGIN
   RAISE NOTICE 'PASS create_recurring_transfer [Depot als Ziel abgelehnt]';
 END $$;
 
+-- Ende vor dem ersten Termin: abgelehnt mit dem ersten Termin, kein Insert
+DO $$
+DECLARE r jsonb; a int; b int;
+BEGIN
+  a := (finance.fn_create_account('{"name":"__t_crt_ende_a__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  b := (finance.fn_create_account('{"name":"__t_crt_ende_b__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  r := finance.fn_create_recurring_transfer(jsonb_build_object('name', '__t_crt_ende__', 'from_account_id', a, 'to_account_id', b, 'amount', 50,
+         'schedule_unit', 'month', 'schedule_day_of_month', 5, 'first_payment_date', '2031-01-10', 'valid_to', '2031-02-04'));
+  IF r->>'code' IS DISTINCT FROM 'end_before_first_payment' OR r->>'first_payment' IS DISTINCT FROM '2031-02-05'
+     OR EXISTS (SELECT 1 FROM finance.recurring_payments WHERE name = '__t_crt_ende__') THEN
+    RAISE EXCEPTION 'FAIL create_recurring_transfer [Ende vor dem ersten Termin]: %', r; END IF;
+  RAISE NOTICE 'PASS create_recurring_transfer [Ende vor dem ersten Termin abgelehnt]';
+END $$;
+
 ROLLBACK;

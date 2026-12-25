@@ -150,6 +150,22 @@ Write-TextPdf 'mock_photo_063.pdf' @(
     @(50, 540,  9, 'Testdokument fuer automatisierte Tests. Keine Einstandskurse aufgefuehrt.')
 )
 
+# tc204: Einkommensteuerbescheid mit Erstattung (alle Werte erfunden; 8.720,00 - 9.140,00 = -420,00)
+Write-TextPdf 'mock_photo_204.pdf' @(
+    @(50, 790, 18, 'Finanzamt Musterstadt (Testdokument)'),
+    @(50, 765, 13, 'Bescheid fuer 2025 ueber Einkommensteuer, Solidaritaetszuschlag und Kirchensteuer'),
+    @(50, 742, 11, 'Bescheid vom 15.09.2026'),
+    @(50, 724, 11, 'Frau Erika Mustermann'),
+    @(50, 690, 11, 'Festsetzung und Abrechnung in EUR'),
+    @(50, 668, 10, '                                     Einkommensteuer    Solidaritaetszuschlag    Kirchensteuer    Insgesamt'),
+    @(50, 650, 10, 'Festgesetzt werden              8.400,00               0,00                             320,00             8.720,00'),
+    @(50, 632, 10, 'ab Steuerabzug vom Lohn     8.800,00               0,00                             340,00             9.140,00'),
+    @(50, 614, 10, 'verbleibende Betraege           -400,00                0,00                              -20,00             -420,00'),
+    @(50, 590, 11, 'Demnach zu viel entrichtet: 420,00 EUR'),
+    @(50, 568, 11, 'Das Guthaben wird auf Ihr Konto erstattet.'),
+    @(50, 540,  9, 'Testdokument fuer automatisierte Tests. Alle Werte erfunden.')
+)
+
 Write-TextPdf 'mock_photo_070.pdf' @(
     @(50, 790, 18, 'Deutsche Rentenversicherung (Testdokument)'),
     @(50, 765, 13, 'Ihre Renteninformation  -  01. Juli 2026'),

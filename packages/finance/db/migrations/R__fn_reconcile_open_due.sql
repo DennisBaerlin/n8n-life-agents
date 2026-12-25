@@ -4,6 +4,7 @@
 --   <= Stichtag - 10 Tage und Zins-Vorkommen mit value_date <= Stichtag - 10. Die eine Adresse fuer fn_reconcile_account
 --   (Skip-Write) und die Karte von tool_reconcile_account (Hinweis "n offene Vorkommen werden als erledigt
 --   markiert" — ein Depot-Verrechnungskonto mit offener Sparplan-Ausfuehrung verlore sonst still die Kauf-Erinnerung).
+--   Eine erwartete Steuererstattung bleibt 60 Tage offen: das Finanzamt nennt keinen Tag.
 --   Eingabe: p_account_id, p_date (Stichtag).
 --   Rueckgabe: TABLE(recurring_payment_id, due_date, interest_period_end) — je Zeile genau eine Art gesetzt.
 -- ============================================================
@@ -15,7 +16,8 @@ BEGIN
     SELECT o.recurring_payment_id, o.due_date, NULL::date
     FROM finance.fn_recurring_due_open(DATE '1900-01-01', p_date - 10) o
     JOIN finance.recurring_payments r ON r.id = o.recurring_payment_id
-    WHERE r.account_id = p_account_id OR r.target_account_id = p_account_id
+    WHERE (r.account_id = p_account_id OR r.target_account_id = p_account_id)
+      AND (o.due_date <= p_date - 60 OR NOT finance.fn_tax_refund_expected(r.id))
     UNION ALL
     SELECT NULL::int, NULL::date, i.period_end
     FROM finance.fn_interest_due_open(p_date - 10) i

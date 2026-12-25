@@ -75,8 +75,8 @@ BEGIN
 
   -- 5) zwei Aufrufe derselben Art: je Aufruf seine Sache (Reihenfolge); der zweite mit anderem Betrag
   r := finance.fn_create_recurring_transfer(jsonb_build_object('name','__t_hd_rest','from_account_id',v_a,'to_account_id',v_b,
-         'amount',150,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',(CURRENT_DATE + 230)::text,
-         'valid_to',(CURRENT_DATE + 230)::text));
+         'amount',150,'schedule_unit','month','schedule_day_of_month',1,'first_payment_date',(date_trunc('month', CURRENT_DATE + 230)::date)::text,
+         'valid_to',(date_trunc('month', CURRENT_DATE + 230)::date)::text));
   v_rp2 := (r->>'recurring_payment_id')::int;
   w := jsonb_build_array(
          jsonb_build_object('tool','create_recurring_transfer','input', jsonb_build_object('amount',500,'schedule_day_of_month',1)),

@@ -16,8 +16,8 @@
 --   Sparplan laesst sich auf "monatlich" umstellen, ohne den Betrag neu nennen zu muessen (nicht-genannte
 --   Kadenz-/Betrags-Felder uebernimmt der Split aus der alten Zeile). Eine reine Kadenz-Aenderung loest
 --   denselben Split aus; der Betrag bleibt erhalten.
---   Status-Kaskade: paused -> RP.status=paused; active -> RP.status=active in place, auf allen noch laufenden
---   Gliedern der Vorgaenger-Kette
+--   Status-Kaskade: paused -> RP.status=paused auf allen noch laufenden Gliedern der Vorgaenger-Kette; active ->
+--   fn_resume_plan_chain (Termine aus der Pause uebersprungen, Kartenzeile; keine Ausfuehrung mehr -> code no_payment_left)
 --   (kein Split noetig, da sich weder Betrag noch Kadenz aendern).
 --   Feste Monatstage: ein genannter Rhythmus (schedule_unit/_interval) wird wie beim Anlegen ueber den Depot-Kalender
 --   abgeleitet (fn_resolve_plan_schedule, Stichtag = erste Ausfuehrung zu den neuen Bedingungen, muss bei festem
@@ -85,6 +85,7 @@ DECLARE
     v_unit_new  finance.schedule_unit := NULLIF(p->>'schedule_unit', '')::finance.schedule_unit;
     v_interval_new SMALLINT       := NULLIF(p->>'schedule_interval', '')::smallint;
     v_status    finance.payment_status;   -- Cast erst nach der Pruefung (unbekannter Status -> ok:false)
+    v_resume    JSONB;
     v_from      DATE;
     v_asset_cls TEXT              := NULLIF(p->>'asset_class', '');   -- Anlageklasse korrigierbar (leer=unveraendert)
     v_plan      finance.savings_plans%ROWTYPE;
@@ -444,24 +445,17 @@ BEGIN
         END IF;
 
         -- in place: Status und/oder Notizen
-        IF v_status IS NOT NULL THEN
-            UPDATE finance.savings_plans
-            SET status = v_status::finance.payment_status,
-                notes  = COALESCE(NULLIF(p->>'notes', ''), notes)
-            WHERE id = v_plan.id;
-
-            -- Kaskade auf alle noch laufenden Glieder der Kette (eine alte rp mit noch anstehender
-            -- Ausfuehrung pausiert/laeuft mit dem Plan; beendete Glieder bleiben unberuehrt)
-            UPDATE finance.recurring_payments
-            SET status = v_status
-            WHERE id IN (SELECT finance.fn_recurring_lineage(v_plan.recurring_payment_id))
-              AND (valid_to IS NULL OR valid_to > CURRENT_DATE);
-        ELSE
-            -- Nur Notiz
-            UPDATE finance.savings_plans
-            SET notes = COALESCE(NULLIF(p->>'notes', ''), notes)
-            WHERE id = v_plan.id;
+        IF v_status = 'active' THEN
+            v_resume := finance.fn_resume_plan_chain(v_plan.recurring_payment_id, v_plan.status <> 'active');
+            IF NOT (v_resume->>'ok')::boolean THEN RETURN v_resume; END IF;
         END IF;
+        UPDATE finance.savings_plans
+        SET status = COALESCE(v_status, status), notes = COALESCE(NULLIF(p->>'notes', ''), notes)
+        WHERE id = v_plan.id;
+        -- Pause auf alle noch laufenden Glieder der Kette (auch eine alte rp mit noch anstehender Ausfuehrung)
+        UPDATE finance.recurring_payments SET status = v_status
+        WHERE id IN (SELECT finance.fn_recurring_lineage(v_plan.recurring_payment_id))
+          AND v_status = 'paused' AND (valid_to IS NULL OR valid_to > CURRENT_DATE);
 
         RETURN finance.fn_merge_fold(jsonb_build_object(
             'ok',                   true,
@@ -473,11 +467,12 @@ BEGIN
             || CASE WHEN v_status IS NOT NULL THEN finance.fn_savings_squeeze_fold(p->>'chat_id') ELSE '{}'::jsonb END,
             -- Spar-Deckung + Bank-Hinweis (letzte Zeile) nur bei einem echten Status-Wechsel (derselbe Status + Notiz ist
             -- ein Notiz-Edit; Notiz/Anlageklasse/Person aendern beim Broker nichts)
-            CASE WHEN v_status IS DISTINCT FROM v_plan.status AND v_status IS NOT NULL
+            CASE WHEN v_status IS NOT NULL AND (v_status IS DISTINCT FROM v_plan.status OR (v_resume->>'resumed')::int > 0)
                  THEN finance.fn_merge_fold(finance.fn_savings_funding_fold(ARRAY[v_rp.account_id], v_status = 'active'),
                           jsonb_build_object('card_lines', CASE WHEN v_status = 'paused'
                               THEN finance.fn_bank_stop_note_told(v_plan.recurring_payment_id)
-                              ELSE finance.fn_bank_note_recorded(v_plan.recurring_payment_id, 'bank_change') END))
+                              ELSE finance.fn_recurring_resume_note(v_resume->'skipped')
+                                   || finance.fn_bank_note_recorded(v_plan.recurring_payment_id, 'bank_change') END))
                  ELSE '{}'::jsonb END);
     END IF;
 END;

@@ -131,7 +131,8 @@
   "backup": {
     "_comment": "Paket-Backup-Oberfläche (Phase 4b, docs/package-contract.md): schema_dump=true sichert das GANZE Paket-Schema career (heute career.onboarding_state) via pg_dump. Die PII-Contexts career_profile/career_planning leben in der GETEILTEN Host-Tabelle agent.core_contexts (managed_by='agent') und werden vom CORE-Backup-Filter (agent.core_contexts WHERE managed_by='agent') miterfasst (M1) — NICHT hier.",
     "schema_dump": true,
-    "exclude_tables": []
+    "exclude_tables": [],
+    "system_tables": ["onboarding_state"]
   },
   "catalog": {
     "_comment": "Per-Fragment-Katalog (WS-B7, docs/package-contract.md §3.5): dieses Paket besitzt die STRUKTUR seiner /help-Kategorien + Tail-Sektionen; die Texte stehen im Textkatalog (career.help.<id>.*, §3.11). build.ps1 (-CatalogOnly/voll) rendert je Sprache das Fragment (seed/capabilities_catalog/<lang>.fragment.md, GENERATED) und composet es nach `ord` (200 = nach finance[100], vor dem Core-Host-Chrome[900]). job_search rendert, weil tool_record_job_match sie als `Category` trägt; die Tail-Sektion trägt die Berater-Capability (agent-derived, kein Tool). categories[].id MUSS dem `Category` der Tool-_manifeste entsprechen (sonst harter -VerifyCatalog-FAIL).",

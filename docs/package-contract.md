@@ -510,7 +510,8 @@ unlike `core.services`/`core.context_validators`, which exist for runtime SQL wi
   -Fc` (materialized tables 1:1, no trigger recompute). Domain packages use this — they own their schema fully.
 - **`system_tables[]`** (bare name = own schema, or qualified) → dumped tables the system fills itself (code seed,
   fetched rates/prices, derived balances, onboarding rows of the setup). They do not count as "own data" when a
-  restore decides whether to write a safety backup first and how strongly to ask (`_bkp_has_data`).
+  restore decides whether to write a safety backup first and how strongly to ask (`_bkp_has_data`; the row-filtered tables are
+  checked by `core.fn_backup_has_own_rows`, so a `context_skeletons` entry keeps the standard placeholder content).
 - **`full_tables[]`** (qualified) → wiped + restored whole. **`filtered_tables{qual→WHERE}`** → row-filtered:
   `pg_dump` cannot filter rows, so the CLI exports them as jsonb and `core.fn_backup_restore_filtered` replays
   them rule-aware (protected contexts UPDATE-only, `family` before `finance_profile`, monitor de-dup). This is
@@ -521,7 +522,11 @@ unlike `core.services`/`core.context_validators`, which exist for runtime SQL wi
   carry their value into the new column (bare table = own schema). Anything else that differs aborts before any change.
   `scripts/backup_migration_lint.ps1` makes every drop or rename on a backed-up table declare one of these; moving data rule →
   `.claude/rules/sql.md` *Schema-Änderungs-Regeln*.
-- **Restore is atomic** (`psql -1`): `pg_restore -f -` emits SQL text (no own DB connect) → TRUNCATE + restore
+- **Data newer than the backup:** contexts (`managed_by='agent'`) of a package the backup contains but whose row it lacks are deleted,
+  a household skeleton is emptied. A package the backup does not contain keeps its tables and contexts, only its plan document goes
+  (`agent.advisor_plans` is replaced); persons still referenced there (blocking foreign key on `agent.persons`, `persons[]`, name
+  suffix) stay in the household. A package therefore needs no list of its person references.
+- **Restore is atomic** (one transaction, `COMMIT` is the last line of the script, so a cut-off stream rolls back): `pg_restore -f -` emits SQL text (no own DB connect) → TRUNCATE + restore
   SQL + the filtered fn + a count-verify (vs. `manifest.verify_counts`) run in one transaction. `--disable-
   triggers` (superuser) also disables the RI/FK triggers → no topo-sort needed. Mechanik → `provisioning/CLAUDE.md`.
 - **Further bundle parts** (not tables of a block, written by `backup_cli.sh`, listed in the header field `parts[]`; a part this

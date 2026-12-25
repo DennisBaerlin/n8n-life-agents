@@ -27,7 +27,8 @@ DECLARE
     'savings_goal_reserve_breakdown',  -- wo liegt das Geld eines Ziels: Detail
     'account_reserve_status',          -- Deckungs-Alarm-Detail je Konto
     'depot_reserve_status',            -- Deckungs-Alarm-Detail je Depot
-    'maintenance_reserve_status'];     -- Instandhaltungs-Detail
+    'maintenance_reserve_status',      -- Instandhaltungs-Detail
+    'tax_assessment_overview'];        -- Steuerbescheide sind Rueckblick; die Zahlungen stehen in den Dauerauftraegen des Bildes
   v_lists text[] := ARRAY['persons', 'recurring', 'planned_recurring', 'accounts', 'networth', 'savings_plans', 'standing_orders', 'loans', 'insurances',
     'pensions', 'pension_outlook', 'real_estate', 'goals', 'depot_risk', 'depot_holdings', 'depot_performance', 'warnings', 'open_handoffs'];
   v_objects text[] := ARRAY['cashflow_summary', 'parent_cashflow_summary', 'loan_summary', 'emergency_reserve'];

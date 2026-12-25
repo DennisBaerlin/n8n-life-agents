@@ -447,6 +447,7 @@
   "core.backup.restore.column_removed": "Older backup: the field “{column}” in “{table}” no longer exists in this version. Its content is not taken over.",
   "core.backup.restore.column_renamed": "Older backup: the field “{column}” in “{table}” is now called “{new}”. Its content is taken over.",
   "core.backup.pick.own": "opens directly",
+  "core.backup.pick.before": "from before a restore",
   "core.backup.pick.other": "needs the emergency sheet of another computer ({id})",
   "core.backup.pick.legacy": "older backup without key mark",
   "core.backup.folder_name": "Life Agents Backups",

@@ -320,4 +320,231 @@ BEGIN
     RAISE EXCEPTION 'FAIL [Betrag 0]: %', v_res; END IF;
   RAISE NOTICE 'PASS set_recurring_payment [Betrag 0 -> ok:false ohne Split]';
 END $$;
+
+-- ---------- Zahlung mit geplanter Aenderung: 50 am 5., ab dem 1. des vierten Folgemonats 55 (Monate relativ zu heute) ----------
+CREATE FUNCTION pg_temp.m(p_off int) RETURNS date LANGUAGE sql AS $$
+    SELECT (date_trunc('month', core.fn_today()) + make_interval(months => p_off))::date $$;
+-- alle kommenden Termine der Folgemonate 1 bis 6 als „<Monat>/<Tag>=<Betrag>“
+CREATE FUNCTION pg_temp.dues(p_name text) RETURNS text LANGUAGE sql AS $$
+    SELECT COALESCE(string_agg((date_part('year', age(date_trunc('month', u.due_date), pg_temp.m(0))) * 12
+                                + date_part('month', age(date_trunc('month', u.due_date), pg_temp.m(0))))::int
+                               || '/' || extract(day FROM u.due_date)::int || '=' || abs(u.amount)::int, ' ' ORDER BY u.due_date), '')
+      FROM finance.fn_upcoming_payments(pg_temp.m(1), pg_temp.m(7) - 1) u
+      JOIN finance.recurring_payments r ON r.id = u.recurring_payment_id WHERE r.name = p_name $$;
+CREATE FUNCTION pg_temp.head(p_name text) RETURNS int LANGUAGE sql AS $$
+    SELECT id FROM finance.recurring_payments r WHERE name = p_name
+       AND NOT EXISTS (SELECT 1 FROM finance.recurring_payments s WHERE s.predecessor_id = r.id) $$;
+CREATE FUNCTION pg_temp.setrp(p_name text, p_args jsonb) RETURNS jsonb LANGUAGE sql AS $$
+    SELECT finance.fn_set_recurring_payment(jsonb_build_object('recurring_payment_id', pg_temp.head(p_name)) || p_args) $$;
+CREATE FUNCTION pg_temp.planned(p_name text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_acc int; v_r jsonb;
+BEGIN
+    v_acc := (finance.fn_create_account(jsonb_build_object('name', p_name || 'konto', 'account_type', 'cash'))->>'account_id')::int;
+    v_r := finance.fn_create_recurring_payment(jsonb_build_object('name', p_name, 'account_id', v_acc, 'direction', 'expense', 'amount', 50,
+             'schedule_unit', 'month', 'schedule_day_of_month', 5, 'first_payment_date', pg_temp.m(1) + 4));
+    v_r := pg_temp.setrp(p_name, jsonb_build_object('amount', 55, 'valid_from', pg_temp.m(4)));
+    IF (v_r->>'split')::boolean IS DISTINCT FROM true OR pg_temp.dues(p_name) <> '1/5=50 2/5=50 3/5=50 4/5=55 5/5=55 6/5=55' THEN
+        RAISE EXCEPTION 'FAIL [Aufbau %]: % %', p_name, v_r, pg_temp.dues(p_name); END IF;
+END $$;
+
+SAVEPOINT planned_change;
+-- [E1] Beenden vor dem Stichtag gilt fuer die ganze Zahlung; ein spaeteres Ende holt die geplante Aenderung zurueck
+DO $$
+DECLARE v_r jsonb;
+BEGIN
+  PERFORM pg_temp.planned('__pc_end__');
+  v_r := pg_temp.setrp('__pc_end__', jsonb_build_object('valid_to', pg_temp.m(3) - 1));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR pg_temp.dues('__pc_end__') <> '1/5=50 2/5=50'
+     OR finance.fn_recurring_last_due(pg_temp.head('__pc_end__')) IS DISTINCT FROM pg_temp.m(2) + 4 THEN
+    RAISE EXCEPTION 'FAIL [E1 vor dem Stichtag]: % letzter %', pg_temp.dues('__pc_end__'), finance.fn_recurring_last_due(pg_temp.head('__pc_end__')); END IF;
+  v_r := pg_temp.setrp('__pc_end__', jsonb_build_object('valid_to', pg_temp.m(6) - 1));
+  IF pg_temp.dues('__pc_end__') <> '1/5=50 2/5=50 3/5=50 4/5=55 5/5=55'
+     OR finance.fn_recurring_last_due(pg_temp.head('__pc_end__')) IS DISTINCT FROM pg_temp.m(5) + 4 THEN
+    RAISE EXCEPTION 'FAIL [E1 verschoben]: %', pg_temp.dues('__pc_end__'); END IF;
+  -- drei Glieder: 60 ab dem fuenften Folgemonat, Ende im zweiten, dann wieder im sechsten
+  v_r := pg_temp.setrp('__pc_end__', jsonb_build_object('amount', 60, 'valid_from', pg_temp.m(5)));
+  v_r := pg_temp.setrp('__pc_end__', jsonb_build_object('valid_to', pg_temp.m(3) - 1));
+  IF pg_temp.dues('__pc_end__') <> '1/5=50 2/5=50' THEN RAISE EXCEPTION 'FAIL [E1 drei Glieder]: %', pg_temp.dues('__pc_end__'); END IF;
+  v_r := pg_temp.setrp('__pc_end__', jsonb_build_object('valid_to', pg_temp.m(7) - 1));
+  IF pg_temp.dues('__pc_end__') <> '1/5=50 2/5=50 3/5=50 4/5=55 5/5=60 6/5=60' THEN
+    RAISE EXCEPTION 'FAIL [E1 drei Glieder verschoben]: %', pg_temp.dues('__pc_end__'); END IF;
+  RAISE NOTICE 'PASS [E1: Ende vor dem Stichtag, verschoben, drei Glieder]';
+END $$;
+ROLLBACK TO SAVEPOINT planned_change;
+
+-- [E2] Schutz: Ende nach dem Stichtag kuerzt nur das neue Glied
+DO $$
+BEGIN
+  PERFORM pg_temp.planned('__pc_late__');
+  PERFORM pg_temp.setrp('__pc_late__', jsonb_build_object('valid_to', pg_temp.m(5) - 1));
+  IF pg_temp.dues('__pc_late__') <> '1/5=50 2/5=50 3/5=50 4/5=55' THEN RAISE EXCEPTION 'FAIL [E2]: %', pg_temp.dues('__pc_late__'); END IF;
+  RAISE NOTICE 'PASS [E2: Ende nach dem Stichtag]';
+END $$;
+ROLLBACK TO SAVEPOINT planned_change;
+
+-- [E3] fn_set_recurring_chain_end: sind alle Glieder leer, zaehlt ab dem ersten
+DO $$
+DECLARE v_h int;
+BEGIN
+  PERFORM pg_temp.planned('__pc_empty__');
+  v_h := pg_temp.head('__pc_empty__');
+  UPDATE finance.recurring_payments SET valid_to = valid_from WHERE name = '__pc_empty__';
+  PERFORM finance.fn_set_recurring_chain_end(v_h, pg_temp.m(5));
+  IF pg_temp.dues('__pc_empty__') <> '1/5=50 2/5=50 3/5=50 4/5=55' THEN RAISE EXCEPTION 'FAIL [E3]: %', pg_temp.dues('__pc_empty__'); END IF;
+  RAISE NOTICE 'PASS [E3: alle Glieder leer]';
+END $$;
+ROLLBACK TO SAVEPOINT planned_change;
+
+-- [R1] Pausieren und Fortsetzen ueber den Namen (Kopf) stellt beide Glieder wieder her
+DO $$
+BEGIN
+  PERFORM pg_temp.planned('__pc_pause__');
+  PERFORM pg_temp.setrp('__pc_pause__', '{"status":"paused"}');
+  IF pg_temp.dues('__pc_pause__') <> '' THEN RAISE EXCEPTION 'FAIL [R1 Pause]: %', pg_temp.dues('__pc_pause__'); END IF;
+  PERFORM pg_temp.setrp('__pc_pause__', '{"status":"active"}');
+  IF pg_temp.dues('__pc_pause__') <> '1/5=50 2/5=50 3/5=50 4/5=55 5/5=55 6/5=55' THEN
+    RAISE EXCEPTION 'FAIL [R1 Fortsetzen]: %', pg_temp.dues('__pc_pause__'); END IF;
+  -- Schutz: „laeuft wieder ab dem Stichtag mit 54“ laesst das alte Glied pausiert
+  PERFORM pg_temp.setrp('__pc_pause__', '{"status":"paused"}');
+  PERFORM pg_temp.setrp('__pc_pause__', jsonb_build_object('status', 'active', 'amount', 54, 'valid_from', pg_temp.m(4)));
+  IF pg_temp.dues('__pc_pause__') <> '4/5=54 5/5=54 6/5=54' THEN RAISE EXCEPTION 'FAIL [R1 ab Stichtag]: %', pg_temp.dues('__pc_pause__'); END IF;
+  RAISE NOTICE 'PASS [R1: Fortsetzen gilt fuer die Zahlung]';
+END $$;
+ROLLBACK TO SAVEPOINT planned_change;
+
+-- [K1] Korrektur der geplanten Aenderung am selben Stichtag: Betrag, Ende, Name und Notiz in place, kein drittes Glied
+DO $$
+DECLARE v_r jsonb; v_h int; v_row record;
+BEGIN
+  PERFORM pg_temp.planned('__pc_fix__');
+  v_h := pg_temp.head('__pc_fix__');
+  v_r := pg_temp.setrp('__pc_fix__', jsonb_build_object('amount', 54, 'valid_from', pg_temp.m(4), 'valid_to', pg_temp.m(4) - 1));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM false OR pg_temp.dues('__pc_fix__') NOT LIKE '%4/5=55%' THEN
+    RAISE EXCEPTION 'FAIL [K1 Ende vor dem Stichtag]: %', v_r; END IF;
+  v_r := pg_temp.setrp('__pc_fix__', jsonb_build_object('amount', 54, 'valid_from', pg_temp.m(4), 'valid_to', pg_temp.m(6) - 1, 'notes', 'neuer Tarif'));
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'split')::boolean IS DISTINCT FROM false OR v_r ? 'previous_id'
+     OR (v_r->>'recurring_payment_id')::int IS DISTINCT FROM v_h OR (v_r->>'first_due')::date IS DISTINCT FROM pg_temp.m(4) + 4 THEN
+    RAISE EXCEPTION 'FAIL [K1 Rueckgabe]: %', v_r; END IF;
+  IF pg_temp.dues('__pc_fix__') <> '1/5=50 2/5=50 3/5=50 4/5=54 5/5=54' THEN RAISE EXCEPTION 'FAIL [K1 Termine]: %', pg_temp.dues('__pc_fix__'); END IF;
+  SELECT count(*) AS n, max(notes) AS notes INTO v_row FROM finance.recurring_payments WHERE id IN (SELECT finance.fn_recurring_lineage(v_h));
+  IF v_row.n <> 2 OR v_row.notes IS DISTINCT FROM 'neuer Tarif' THEN RAISE EXCEPTION 'FAIL [K1 Glieder/Notiz]: %', v_row; END IF;
+  v_r := pg_temp.setrp('__pc_fix__', jsonb_build_object('amount', 53, 'valid_from', pg_temp.m(4), 'name', '__pc_fix_neu__'));
+  IF NOT EXISTS (SELECT 1 FROM finance.recurring_payments WHERE id = v_h AND name = '__pc_fix_neu__' AND amount = -53) THEN
+    RAISE EXCEPTION 'FAIL [K1 Name]: %', v_r; END IF;
+  RAISE NOTICE 'PASS [K1: Korrektur mit Ende, Notiz und Name]';
+END $$;
+ROLLBACK TO SAVEPOINT planned_change;
+
+-- [K2] Korrektur mit neuem Tag: zwei Glieder, jeder Monat genau ein Termin (frueherer und spaeterer Tag)
+DO $$
+DECLARE v_r jsonb;
+BEGIN
+  PERFORM pg_temp.planned('__pc_day__');
+  v_r := pg_temp.setrp('__pc_day__', jsonb_build_object('amount', 54, 'valid_from', pg_temp.m(4), 'schedule_day_of_month', 12));
+  IF pg_temp.dues('__pc_day__') <> '1/5=50 2/5=50 3/5=50 4/12=54 5/12=54 6/12=54'
+     OR (SELECT count(*) FROM finance.recurring_payments WHERE name = '__pc_day__') <> 2 THEN
+    RAISE EXCEPTION 'FAIL [K2 spaeter]: % %', v_r, pg_temp.dues('__pc_day__'); END IF;
+  v_r := pg_temp.setrp('__pc_day__', jsonb_build_object('amount', 56, 'valid_from', pg_temp.m(4), 'schedule_day_of_month', 2));
+  IF pg_temp.dues('__pc_day__') <> '1/5=50 2/5=50 3/5=50 4/2=56 5/2=56 6/2=56' THEN
+    RAISE EXCEPTION 'FAIL [K2 frueher]: % %', v_r, pg_temp.dues('__pc_day__'); END IF;
+  RAISE NOTICE 'PASS [K2: Korrektur mit neuem Tag]';
+END $$;
+ROLLBACK TO SAVEPOINT planned_change;
+
+-- [K3] frueheres oder kein Datum neben einer spaeteren Aenderung, schon gekuendigt: planned_change mit Stichtag und Betrag
+DO $$
+DECLARE v_r jsonb; v_before text;
+BEGIN
+  PERFORM pg_temp.planned('__pc_early__');
+  v_before := pg_temp.dues('__pc_early__');
+  v_r := pg_temp.setrp('__pc_early__', jsonb_build_object('amount', 52, 'valid_from', pg_temp.m(2)));
+  IF v_r->>'code' IS DISTINCT FROM 'planned_change' OR (v_r->>'planned_from')::date IS DISTINCT FROM pg_temp.m(4)
+     OR (v_r->>'planned_amount')::numeric IS DISTINCT FROM 55 OR pg_temp.dues('__pc_early__') <> v_before THEN
+    RAISE EXCEPTION 'FAIL [K3 frueher]: %', v_r; END IF;
+  v_r := pg_temp.setrp('__pc_early__', '{"amount":52}');
+  IF v_r->>'code' IS DISTINCT FROM 'planned_change' THEN RAISE EXCEPTION 'FAIL [K3 ohne Datum]: %', v_r; END IF;
+  PERFORM pg_temp.setrp('__pc_early__', jsonb_build_object('valid_to', pg_temp.m(3) - 1));
+  v_r := pg_temp.setrp('__pc_early__', jsonb_build_object('amount', 52, 'valid_from', pg_temp.m(4)));
+  IF v_r->>'code' IS DISTINCT FROM 'planned_change' OR pg_temp.dues('__pc_early__') <> '1/5=50 2/5=50' THEN
+    RAISE EXCEPTION 'FAIL [K3 gekuendigt]: % %', v_r, pg_temp.dues('__pc_early__'); END IF;
+  -- Schutz: spaeteres Datum bleibt ein eigener Schritt
+  PERFORM pg_temp.setrp('__pc_early__', jsonb_build_object('valid_to', pg_temp.m(7) - 1));
+  v_r := pg_temp.setrp('__pc_early__', jsonb_build_object('amount', 60, 'valid_from', pg_temp.m(6)));
+  IF (v_r->>'split')::boolean IS DISTINCT FROM true OR pg_temp.dues('__pc_early__') <> '1/5=50 2/5=50 3/5=50 4/5=55 5/5=55 6/5=60' THEN
+    RAISE EXCEPTION 'FAIL [K3 spaeter]: % %', v_r, pg_temp.dues('__pc_early__'); END IF;
+  RAISE NOTICE 'PASS [K3: planned_change]';
+END $$;
+ROLLBACK TO SAVEPOINT planned_change;
+
+-- [K4] Aenderung ab heute, Korrektur ohne Datum
+DO $$
+DECLARE v_acc int; v_r jsonb;
+BEGIN
+  v_acc := (finance.fn_create_account('{"name":"__pc_today_konto__","account_type":"cash"}'::jsonb)->>'account_id')::int;
+  INSERT INTO finance.recurring_payments (name, account_id, amount, schedule_unit, schedule_day_of_month, first_payment_date, valid_from)
+    VALUES ('__pc_today__', v_acc, -50, 'month', 5, pg_temp.m(-2) + 4, pg_temp.m(-2) + 4);
+  PERFORM pg_temp.setrp('__pc_today__', '{"amount":55}');
+  v_r := pg_temp.setrp('__pc_today__', '{"amount":54}');
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true OR (v_r->>'split')::boolean IS DISTINCT FROM false
+     OR (SELECT string_agg(amount::int::text, ',' ORDER BY id) FROM finance.recurring_payments WHERE name = '__pc_today__') IS DISTINCT FROM '-50,-54' THEN
+    RAISE EXCEPTION 'FAIL [K4]: %', v_r; END IF;
+  RAISE NOTICE 'PASS [K4: Aenderung ab heute, Korrektur ohne Datum]';
+END $$;
+
+ROLLBACK TO SAVEPOINT planned_change;
+
+-- [K5] vor dem Stichtag gekuendigt, dann neuer Tag: wirkte nicht, darum planned_change wie beim Betrag; derselbe Tag geht durch
+DO $$
+DECLARE v_r jsonb;
+BEGIN
+  PERFORM pg_temp.planned('__pc_dayend__');
+  PERFORM pg_temp.setrp('__pc_dayend__', jsonb_build_object('valid_to', pg_temp.m(3) - 1));
+  v_r := pg_temp.setrp('__pc_dayend__', '{"schedule_day_of_month":12}');
+  IF v_r->>'code' IS DISTINCT FROM 'planned_change' OR (v_r->>'planned_from')::date IS DISTINCT FROM pg_temp.m(4)
+     OR EXISTS (SELECT 1 FROM finance.recurring_payments WHERE name = '__pc_dayend__' AND schedule_day_of_month <> 5) THEN
+    RAISE EXCEPTION 'FAIL [K5]: %', v_r; END IF;
+  v_r := pg_temp.setrp('__pc_dayend__', '{"schedule_day_of_month":5}');
+  IF (v_r->>'ok')::boolean IS DISTINCT FROM true THEN RAISE EXCEPTION 'FAIL [K5 derselbe Tag]: %', v_r; END IF;
+  RAISE NOTICE 'PASS [K5: neuer Tag nach der Kuendigung]';
+END $$;
+ROLLBACK TO SAVEPOINT planned_change;
+
+-- [N1] Name und Notiz gelten fuer die Zahlung: alle nicht beendeten Glieder, auch wenn der Kopf leer ist; beendete behalten ihre
+DO $$
+DECLARE v_h int; v_first int;
+BEGIN
+  PERFORM pg_temp.planned('__pc_name__');
+  v_h := pg_temp.head('__pc_name__');
+  SELECT predecessor_id INTO v_first FROM finance.recurring_payments WHERE id = v_h;
+  PERFORM pg_temp.setrp('__pc_name__', '{"name":"__pc_name2__","notes":"Vertrag 1"}');
+  IF (SELECT count(*) FROM finance.recurring_payments WHERE name = '__pc_name2__' AND notes = 'Vertrag 1') <> 2 THEN
+    RAISE EXCEPTION 'FAIL [N1 alle Glieder]'; END IF;
+  PERFORM pg_temp.setrp('__pc_name2__', jsonb_build_object('valid_to', pg_temp.m(3) - 1));
+  PERFORM pg_temp.setrp('__pc_name2__', '{"name":"__pc_name3__","notes":"Vertrag 2"}');
+  IF (SELECT count(*) FROM finance.recurring_payments WHERE id IN (v_h, v_first) AND name = '__pc_name3__' AND notes = 'Vertrag 2') <> 2 THEN
+    RAISE EXCEPTION 'FAIL [N1 leerer Kopf]'; END IF;
+  UPDATE finance.recurring_payments SET valid_from = core.fn_today() - 40, valid_to = core.fn_today() - 1 WHERE id = v_first;
+  UPDATE finance.recurring_payments SET valid_from = core.fn_today() - 1, valid_to = NULL WHERE id = v_h;
+  PERFORM pg_temp.setrp('__pc_name3__', '{"name":"__pc_name4__","notes":"Vertrag 3"}');
+  IF (SELECT name || notes FROM finance.recurring_payments WHERE id = v_first) IS DISTINCT FROM '__pc_name3__Vertrag 2' THEN
+    RAISE EXCEPTION 'FAIL [N1 beendetes Glied bleibt]'; END IF;
+  RAISE NOTICE 'PASS [N1: Name und Notiz fuer alle laufenden Glieder]';
+END $$;
+
+ROLLBACK TO SAVEPOINT planned_change;
+
+-- [A7] Ende vor dem allerersten Termin: abgelehnt mit dem ersten Termin, unveraendert; Ende am ersten Termin geht
+DO $$
+DECLARE v_r jsonb; v_before text;
+BEGIN
+  PERFORM pg_temp.planned('__pc_never__');
+  v_before := pg_temp.dues('__pc_never__');
+  v_r := pg_temp.setrp('__pc_never__', jsonb_build_object('valid_to', pg_temp.m(1) + 3));
+  IF v_r->>'code' IS DISTINCT FROM 'end_before_first_payment' OR (v_r->>'first_payment')::date IS DISTINCT FROM pg_temp.m(1) + 4
+     OR pg_temp.dues('__pc_never__') <> v_before THEN RAISE EXCEPTION 'FAIL [A7]: % %', v_r, pg_temp.dues('__pc_never__'); END IF;
+  v_r := pg_temp.setrp('__pc_never__', jsonb_build_object('valid_to', pg_temp.m(1) + 4));
+  IF pg_temp.dues('__pc_never__') <> '1/5=50' THEN RAISE EXCEPTION 'FAIL [A7 Ende am ersten Termin]: %', v_r; END IF;
+  RAISE NOTICE 'PASS [A7: Ende vor dem ersten Termin]';
+END $$;
+
 ROLLBACK;

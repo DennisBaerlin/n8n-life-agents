@@ -2,7 +2,8 @@
 # Test von build.ps1 -VerifyWorkflows: in einem Wegwerf-Repo (Kopie der Bau-Eingaben) laeuft der Vergleich erst auf dem unveraenderten
 # Stand (gruen), dann nach vier Eingriffen (rot, jeder mit Dateiname): Hand-Aenderung, unsichtbares Null-Breite-Zeichen, geloeschtes
 # JSON, JSON ohne Bau-Quelle. Dazu build.ps1 -VerifyCatalog und gen_fn_catalog.ps1 -Verify (Katalog rot auch bei Gross-/Klein-
-# schreibung, beide bei weichem Trennstrich). Der Vergleich darf nichts schreiben. Und Save-WorkflowFile: Owner-Kennung allein im Feld, mitten
+# schreibung, beide bei weichem Trennstrich). Der Vergleich darf nichts schreiben. Das Rechte-Gate in gen_fn_catalog.ps1: jede
+# SECURITY-DEFINER-Funktion einzeln, in jeder SQL-Datei der Pakete. Und Save-WorkflowFile: Owner-Kennung allein im Feld, mitten
 # im Text, Platzhalter-Wert 0.
 # Aufruf: .\scripts\dev\workflow_drift_test.ps1     Exit-Code = Anzahl roter Faelle. Kein Docker, kein Netz; die echte .env bleibt
 # ungelesen (das Wegwerf-Repo bekommt eine mit erfundenem OWNER_CHAT_ID).
@@ -58,6 +59,58 @@ try {
     [System.IO.File]::WriteAllText($fnMd, $fnText.Insert($fnText.IndexOf('fn_', [System.StringComparison]::Ordinal) + 1, [string][char]0x00AD), $u8)
     $r = Invoke-Script $fnGen @('-Verify')
     Assert-Case ($r.code -ne 0 -and $r.out -match 'DRIFT') 'fn-Katalog: unsichtbares Zeichen ist Drift' "(Exit $($r.code))"
+    [System.IO.File]::WriteAllText($fnMd, $fnText, $u8)
+
+    # Rechte-Gate: Die Proben liegen in Init-Dateien (der Katalog liest sie nicht, ein roter Lauf kommt also nie von Drift).
+    $probeDir = Join-Path $sandbox 'packages\core\db'
+    $pin = 'SET search_path = pg_catalog, pg_temp'
+    function New-Definer([string]$Sig, [string]$Attr = "SECURITY DEFINER $pin", [string]$Kind = 'FUNCTION') {
+        $ret = if ($Kind -eq 'FUNCTION') { ' RETURNS int' } else { '' }
+        return "CREATE OR REPLACE $Kind $Sig$ret LANGUAGE plpgsql $Attr AS `$`$ BEGIN RETURN 1; END; `$`$;`n"
+    }
+    function New-Revoke([string]$Target, [string]$From = 'PUBLIC') { return "REVOKE ALL ON FUNCTION $Target FROM $From;`n" }
+    function Invoke-Probe([hashtable]$Files) {
+        foreach ($n in $Files.Keys) { [System.IO.File]::WriteAllText((Join-Path $probeDir $n), $Files[$n], $u8) }
+        try { return (Invoke-Script $fnGen @('-Verify')) } finally { foreach ($n in $Files.Keys) { Remove-Item -LiteralPath (Join-Path $probeDir $n) } }
+    }
+    $green = @(
+        (New-Definer 'x.fn_ok_two_a()'), (New-Revoke 'x.fn_ok_two_a()')
+        (New-Definer 'x.fn_ok_two_b()'), "REVOKE EXECUTE ON FUNCTION x.fn_ok_two_b()`n  FROM context_ro, public;`n"
+        (New-Definer 'x.fn_ok_invoker()' ''), (New-Definer 'x.fn_ok_comment()' "/* SECURITY DEFINER */ -- SECURITY DEFINER`n")
+        (New-Definer "x.fn_ok_default(p text DEFAULT ';')"), "REVOKE ALL PRIVILEGES ON FUNCTION x.fn_ok_default(text) FROM PUBLIC;`n"
+        (New-Definer 'x.fn_ok_over(a int)'), (New-Definer 'x.fn_ok_over(a text)'), (New-Revoke 'x.fn_ok_over(int), x.fn_ok_over(text)')
+        (New-Definer 'x.pr_ok()' -Kind 'PROCEDURE'), "REVOKE ALL ON PROCEDURE x.pr_ok() FROM PUBLIC;`n"
+        # `/*` im Zeilenkommentar oeffnet keinen Block bis zum naechsten `*/`.
+        "-- packages/*/db`nCREATE FUNCTION x.fn_ok_tail() RETURNS int AS `$b`$ SELECT 1 `$b`$ LANGUAGE sql SECURITY DEFINER $pin;`nREVOKE ALL ON ROUTINE x.fn_ok_tail() FROM PUBLIC; /* Ende */`n"
+    ) -join ''
+    $r = Invoke-Probe @{ 'zz_green_init.sql' = $green }
+    Assert-Case ($r.code -eq 0 -and $r.out -match 'fn-Katalog OK') 'Rechte-Gate: jede richtige Schreibweise ist gruen' "(Exit $($r.code)): $($r.out)"
+    $noRevoke = 'REVOKE .* FROM PUBLIC'
+    $red = [ordered]@{
+        'x.fn_bad_second'  = @('zweite Funktion einer Datei ohne eigenes REVOKE', $noRevoke, (New-Definer 'x.fn_bad_second()'))
+        'x.fn_bad_role'    = @('REVOKE nur fuer eine andere Rolle', $noRevoke, ((New-Definer 'x.fn_bad_role()') + (New-Revoke 'x.fn_bad_role()' 'context_ro')))
+        'x.fn_bad_tail'    = @('SECURITY DEFINER hinter dem Rumpf', $noRevoke, "CREATE FUNCTION x.fn_bad_tail() RETURNS int AS `$b`$ SELECT 1 `$b`$ LANGUAGE sql SECURITY DEFINER $pin;`n")
+        'x.fn_bad_default' = @('Semikolon im Vorgabewert', $noRevoke, (New-Definer "x.fn_bad_default(p text DEFAULT ';')"))
+        'x.fn_bad_body'    = @('REVOKE nur im Rumpf einer anderen Funktion', $noRevoke, ((New-Definer 'x.fn_bad_body()') + "CREATE FUNCTION x.fn_other() RETURNS void LANGUAGE sql AS `$`$ ; $(New-Revoke 'x.fn_bad_body()') `$`$;`n"))
+        'x.fn_bad_over'    = @('zwei gleichnamige Funktionen, ein REVOKE', $noRevoke, ((New-Definer 'x.fn_bad_over(a int)') + (New-Definer 'x.fn_bad_over(a text)') + (New-Revoke 'x.fn_bad_over(int)')))
+        'x.fn_bad_nopin'   = @('search_path fehlt', 'SET search_path', ((New-Definer 'x.fn_bad_nopin()' 'SECURITY DEFINER') + (New-Revoke 'x.fn_bad_nopin()')))
+        'x.fn_bad_order'   = @('pg_temp nicht zuletzt', 'pg_temp als letztes', ((New-Definer 'x.fn_bad_order()' 'SECURITY DEFINER SET search_path = pg_temp, pg_catalog') + (New-Revoke 'x.fn_bad_order()')))
+    }
+    $unreadable = [ordered]@{
+        'zz_do_init.sql'     = @('DEFINER in einem DO-Block', "DO `$do`$ BEGIN EXECUTE 'CREATE FUNCTION x.f() RETURNS int LANGUAGE sql SECURITY DEFINER AS ''SELECT 1'''; END `$do`$;`n")
+        'zz_alter_init.sql'  = @('ALTER FUNCTION macht zum DEFINER', "ALTER FUNCTION x.f() SECURITY DEFINER;`n")
+        'zz_quoted_init.sql' = @('Name in Anfuehrungszeichen', (New-Definer '"X".f()'))
+    }
+    $probes = @{ 'zz_red_init.sql' = $green + (@($red.Values | ForEach-Object { $_[2] }) -join '') }
+    foreach ($n in $unreadable.Keys) { $probes[$n] = $unreadable[$n][1] }
+    $r = Invoke-Probe $probes
+    $lines = @($r.out -split "`r?`n")
+    foreach ($fn in $red.Keys) {
+        $hit = @($lines | Where-Object { $_ -match "zz_red_init\.sql.*$([regex]::Escape($fn))\b.*$($red[$fn][1])" })
+        Assert-Case ($r.code -ne 0 -and $hit.Count -eq 1) "Rechte-Gate rot: $($red[$fn][0])"
+    }
+    foreach ($n in $unreadable.Keys) { Assert-Case (@($lines | Where-Object { $_ -match "$([regex]::Escape($n)).*nicht pruefbar" }).Count -eq 1) "Rechte-Gate rot: $($unreadable[$n][0])" }
+    Assert-Case ($r.out -notmatch '_ok') 'Rechte-Gate: richtige Funktionen derselben Datei bleiben ungenannt' $r.out
 
     # Owner-Kennung: allein im Feld wird sie zum Platzhalter, mitten in einem Text bricht der Bau ab (Workflow und Knoten genannt, der
     # Wert nie). Ein Platzhalter-Wert wie 0 aus einem .env-Stummel steht in jedem JSON und darf nichts ausloesen.

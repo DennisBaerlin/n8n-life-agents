@@ -1426,7 +1426,7 @@ repos:
       - id: workflow-drift-test
         priority: 10
         stages: [manual]
-        name: workflow_drift_test (a hand-edited, orphaned, missing or id-less workflow JSON turns -VerifyWorkflows red; throwaway repo, no Docker)
+        name: workflow_drift_test (a hand-edited, orphaned, missing or id-less workflow JSON turns -VerifyWorkflows red, a SECURITY DEFINER function without its own REVOKE turns gen_fn_catalog red; throwaway repo, no Docker)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev/workflow_drift_test.ps1
         pass_filenames: false
@@ -1443,11 +1443,11 @@ repos:
 
       - id: fn-catalog
         priority: 10
-        name: gen_fn_catalog -Verify (fn catalog drift)
+        name: gen_fn_catalog -Verify (fn catalog drift; every SECURITY DEFINER function in packages/*/db pins search_path and has its own REVOKE FROM PUBLIC)
         language: system
         entry: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/gen_fn_catalog.ps1 -Verify
         pass_filenames: false
-        files: ^(packages/[^/]+/db/migrations/R__fn_[^/]+\.sql|docs/fn_catalog\.md|scripts/(gen_fn_catalog|lib/ordinal)\.ps1)$
+        files: ^(packages/[^/]+/db/.+\.sql|docs/fn_catalog\.md|scripts/(gen_fn_catalog|lib/ordinal)\.ps1)$
 
       - id: config-catalog
         priority: 10

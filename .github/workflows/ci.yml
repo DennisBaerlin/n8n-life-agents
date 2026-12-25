@@ -31,7 +31,6 @@ jobs:
   # Modell die Warngrenze des Job-Waechters ueberschreitet (Grund und Zahlen im Kopf von ci_prek_shard.ps1). Der
   # Sammel-Job prek traegt den Namen des Pflicht-Checks im Ruleset und ist nur gruen, wenn jeder Teil gruen ist.
   prek-part:
-    if: github.event_name == 'never'   # nur auf dem Messstand
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -136,8 +135,8 @@ jobs:
         run: ./scripts/ci_prek_shard.ps1 -Shard $env:SHARD
 
   prek:
-    if: github.event_name == 'never'   # nur auf dem Messstand
     needs: prek-part
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -150,7 +149,6 @@ jobs:
   # (fetch-depth: 0), not just the tree, so a secret added-then-removed within a PR is still caught.
   # Pinned prebuilt binary (no third-party action to trust); ubuntu is fine + fast for a pure scan.
   gitleaks:
-    if: github.event_name == 'never'   # nur auf dem Messstand
     runs-on: ubuntu-latest
     steps:
       - name: Checkout (full history for the secret scan)
@@ -185,7 +183,6 @@ jobs:
   # Attrappen, Bruecke zur CLI-Quelle. Nur Node-Core + bash/jq/curl des Runners, kein Netz-Dienst, kein Substrat.
   # Lokal dasselbe im Container: scripts/dev/wizard_test.ps1.
   wizard:
-    if: github.event_name == 'never'   # nur auf dem Messstand
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -199,7 +196,6 @@ jobs:
   # Gratis-Tests des Bild-Malers (provisioning/card_renderer, Vorlagen packages/core/build/cards): Pruefsummen der Fremd-Dateien,
   # Maler, Huelle, Zuordnung Liste -> Bild. Wegwerf-Container node:24-alpine ohne Netz; uiRender aus der Bau-Engine (pwsh).
   card-render:
-    if: github.event_name == 'never'   # nur auf dem Messstand
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -234,7 +230,6 @@ jobs:
   # schema-upgrade = Schema nach Update gleich Neuinstallation (braucht den letzten stabilen Tag), apt-repo = echte apt-Quelle im
   # debian:12-Container. Der Windows-Runner hat kein Linux-Docker, darum hier.
   docker-checks:
-    if: github.event_name == 'never'   # nur auf dem Messstand
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -271,7 +266,6 @@ jobs:
   # Showcase-Site: Regenerat-Diff (Stufe manual, lokal nur auf Content-Maschinen mit Hugo). Windows wie lokal, damit der Build
   # dieselben Bytes schreibt; die Hugo-Version kommt aus build_site.ps1 ($PinnedHugoVersion, eine Adresse).
   site-verify:
-    if: github.event_name == 'never'   # nur auf dem Messstand
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -304,7 +298,6 @@ jobs:
   # Kommentar-Waechter auf den neuen Zeilen des PR bzw. Pushes (der prek-Hook prueft lokal den gestagten Diff, im prek-Job
   # oben ist nichts gestagt). Volle Historie, damit die Basis erreichbar ist; ohne Basis (Handstart) gilt merge-base mit main.
   comment-lint:
-    if: github.event_name == 'never'   # nur auf dem Messstand
     runs-on: windows-latest
     steps:
       - name: Checkout (full history for the diff base)
@@ -334,8 +327,8 @@ jobs:
 
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:
-    if: github.event_name == 'never'   # nur auf dem Messstand
     needs: [prek-part, prek, gitleaks, wizard, card-render, comment-lint, docker-checks, site-verify]
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -352,38 +345,3 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/ci_job_budget.ps1 -Self job-budget
-
-  # Messung auf dem Arbeits-Zweig: auf wie vielen Runner-VMs haelt ein Prozess des Rechners Port 443 (Port-Probe der compose-Laeufe)?
-  port-survey:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      max-parallel: 4   # andere Laeufe behalten ihre Plaetze
-      matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Docker Hub mirror (ghcr.io)
-        uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
-        with:
-          images: 'busybox:1.37'
-      - name: Who holds 80 and 443
-        run: |
-          set -uo pipefail
-          . scripts/ci/net_retry.sh
-          ci_net_retry "Mess-Abbild holen" docker pull -q busybox:1.37
-          docker tag busybox:1.37 port-probe-img
-          hold="$(sudo ss -Hltnp '( sport = :443 or sport = :80 )' | tr -s ' ')"
-          echo "SURVEY image=${ImageVersion:-?} uptime=$(cut -d. -f1 /proc/uptime)s holder=${hold:-none}"
-          pid="$(printf '%s' "$hold" | grep -o 'pid=[0-9]*' | head -n1 | cut -d= -f2 || true)"
-          if [ -n "$pid" ]; then echo "SURVEY unit=$(ps -o unit= -p "$pid") start=$(ps -o etimes= -p "$pid")s ago desc=$(systemctl show -p Description --value "$(ps -o unit= -p "$pid" | tr -d ' ')")"; fi
-          for p in 80 443 127.0.0.1:443; do
-            out="$(docker run --rm --name "pp-${p##*:}" -p "$p:9" port-probe-img true 2>&1)" && echo "SURVEY probe $p free" || echo "SURVEY probe $p refused: $(printf '%s' "$out" | tr '\n' ' ' | tail -c 160)"
-          done
-      - name: Docker Hub mirror state on failure
-        if: failure()
-        run: bash scripts/ci/hub_mirror.sh status || true

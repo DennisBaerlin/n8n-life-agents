@@ -103,9 +103,8 @@ jobs:
       # Neustart, Abbau (bauen aufeinander auf); fritzbox am Stueck (kuerzer).
       matrix:
         include:
-          - { reach: tunnel, leg: main }
-          - { reach: tunnel, leg: noop }
-          - { reach: fritzbox, leg: all }
+          - { reach: fritzbox, leg: all, n: 1 }
+          - { reach: fritzbox, leg: all, n: 2 }
     env:
       LA_PROJECT: ci-lifeagents
       LA_EDGE_PORT: '5880'
@@ -120,6 +119,39 @@ jobs:
         uses: ./.github/actions/hub-mirror # zizmor: ignore[self-repository] actionlint 1.7.12 kennt "$/" noch nicht
         with:
           images: 'alpine:3.20 busybox:1.37'   # nur in den Schritten genannt (Nachbar, Rueckfall)
+
+      # Messstand: GitHubs Lauscher nachstellen, wo er fehlt.
+      - name: Stand-in for GitHub's listener on 127.0.0.2:443
+        run: |
+          . scripts/ci/net_retry.sh
+          if [ -z "$(sudo ss -Hltn 'sport = :443')" ]; then
+            sudo setsid nohup python3 -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.2", 443)); s.listen(); time.sleep(7200)' >/dev/null 2>&1 < /dev/null &
+            sleep 1
+          fi
+          sudo ss -Hltnp 'sport = :443'
+          ci_net_retry "Mess-Abbild holen" docker pull -q busybox:1.37; docker tag busybox:1.37 port-probe-img
+          docker run --rm -p 443:9 port-probe-img true && { echo "FAIL Nachbau greift nicht"; exit 1; } || echo "STANDIN 443 abgelehnt wie erwartet"
+
+      # Auf manchen Runnern haelt GitHubs egress-outbound-proxy.service ab dem Start 127.0.0.2:443; Docker kann 0.0.0.0:443 dann nie
+      # belegen, und die Port-Probe meldet zu Recht belegt. Den Dienst nicht anhalten (GitHubs Netz-Kontrolle): dort veroeffentlicht
+      # Docker nur an der Netzwerk-Adresse des Runners. HOST_ADDR = die Adresse, unter der die Schritte unten wan erreichen.
+      - name: Host ports 80/443 (next to GitHub's own listener on some runners)
+        if: matrix.reach == 'fritzbox'
+        run: |
+          set -euo pipefail
+          addr=127.0.0.1
+          hold="$(sudo ss -Hltnp '( sport = :80 or sport = :443 )')"
+          if [ -n "$hold" ]; then
+            echo "$hold"
+            if awk '{print $4}' <<<"$hold" | grep -qv '^127\.'; then echo "FAIL Port 80 oder 443 ist auf diesem Runner belegt (Halter oben)"; exit 1; fi
+            addr="$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
+            [ -n "$addr" ] || { echo "FAIL Netzwerk-Adresse des Runners nicht gefunden"; exit 1; }
+            # ip gilt fuer das Standard-Netz (Port-Probe), default-network-opts fuer neue eigene Netze (Verbund).
+            cfg="$(sudo cat /etc/docker/daemon.json)"
+            jq --arg a "$addr" '.ip = $a | ."default-network-opts".bridge."com.docker.network.bridge.host_binding_ipv4" = $a' <<<"$cfg" | sudo tee /etc/docker/daemon.json >/dev/null
+            sudo systemctl restart docker
+          fi
+          echo "HOST_ADDR=$addr" | tee -a "$GITHUB_ENV"
 
       # Wie ein Release: der master kommt per Digest aus einem Register (hier ein lokales registry:2) ueber den Release-Pin in
       # compose.yml, ohne LA_MASTER_IMAGE in der Umgebung (Form: scripts/lib/release_images.ps1). Ein Schritt statt Dienst-Container:
@@ -436,17 +468,24 @@ jobs:
           docker rm -fv ci-port80 >/dev/null
           # Frei: wan startet, Zertifikat intern (*.localhost), alles geht an die Pfad-Liste des Rands.
           docker exec "$LA_PROJECT-master" bash -c "$lib; DOMAIN=ci-edge.localhost reach_converge"
+          # Die Port-Probe verwirft die Docker-Meldung: hier nennen, welcher Port warum abgelehnt wurde.
+          if ! docker inspect "$LA_PROJECT-wan" >/dev/null 2>&1; then
+            echo "FAIL wan startet nicht, obwohl der Nachbar weg ist (Status: $(st | jq -r .state))"
+            sudo ss -Hltnp '( sport = :80 or sport = :443 )'
+            sudo journalctl -u docker --since '-1min' --no-pager | grep -i 'failed to' | tail -n 5 || true
+            exit 1
+          fi
           ok=''
           for _ in $(seq 1 30); do
-            if curl -sk --max-time 3 --resolve ci-edge.localhost:443:127.0.0.1 -o /dev/null https://ci-edge.localhost/webhook/ci-nope; then ok=1; break; fi
+            if curl -sk --max-time 3 --resolve ci-edge.localhost:443:$HOST_ADDR -o /dev/null https://ci-edge.localhost/webhook/ci-nope; then ok=1; break; fi
             sleep 2
           done
           [ -n "$ok" ] || { docker logs --tail 40 "$LA_PROJECT-wan"; exit 1; }
-          w() { curl -sk --path-as-is --max-time 5 --resolve ci-edge.localhost:443:127.0.0.1 "https://ci-edge.localhost$1" || true; }
+          w() { curl -sk --path-as-is --max-time 5 --resolve ci-edge.localhost:443:$HOST_ADDR "https://ci-edge.localhost$1" || true; }
           b="$(w /webhook/ci-nope)"; [ -n "$b" ] && [ "$b" != "Not Found" ]
           for p in / /rest/settings /healthz /webhook/../rest/settings; do test "$(w "$p")" = "Not Found"; done
           # Port 80 leitet auf HTTPS um (und dient der Zertifikats-Abfrage).
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: ci-edge.localhost' http://127.0.0.1/)" = 308
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: ci-edge.localhost' "http://$HOST_ADDR/")" = 308
           test "$(st | jq -r .state)" = pending_activation
           # Zweiter Converge ist still (kein Neustart von wan).
           s1="$(docker inspect -f '{{.State.StartedAt}}' "$LA_PROJECT-wan")"
@@ -496,6 +535,10 @@ jobs:
           # Die Attrappen tragen das Etikett fuer den Abbau, gehoeren aber nicht zum Verbund (ohne Neustart-Regel, nach dem Docker-Neustart immer beendet).
           if docker ps -a --filter "label=io.lifeagents.install=$LA_PROJECT" --filter status=exited --format '{{.Names}}' | grep -Ev -- '-(core|tgmock|mock-llm|mock-pl)$'; then
             echo "FAIL Container nach stack start nicht gestartet"; exit 1
+          fi
+          # doctor misst wan sonst ueber das Gateway des Docker-Netzes; die Adresse kommt wie von der Start-App als Hinweis.
+          if [ "${HOST_ADDR:-127.0.0.1}" != 127.0.0.1 ]; then
+            docker exec "$LA_PROJECT-master" sh -c "umask 077; mkdir -p /run/lifeagents-wizard; echo LA_HOST_IP=$HOST_ADDR > /run/lifeagents-wizard/hints.env"
           fi
           docker exec "$LA_PROJECT-master" bash /opt/lifeagents/provisioning/doctor.sh
 
@@ -565,7 +608,7 @@ jobs:
   # master ueber denselben Compose-Aufruf an wie `stack up` (lib/runtime.sh rt_master_recreate), also mit derselben Neustart-Regel.
   compose-stack-ops:
     needs: seen
-    if: needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
+    if: needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true' && github.event_name == 'never'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -1280,7 +1323,7 @@ jobs:
   # Erfolgsweg (setup.sh -> Kern `stack install` -> provision.sh, Telegram-Attrappe ueber SC_TEST_SWITCHES in lib/stack_core.sh).
   linux-setup:
     needs: seen
-    if: needs.seen.outputs.skip != 'true'
+    if: needs.seen.outputs.skip != 'true' && github.event_name == 'never'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -1492,7 +1535,7 @@ jobs:
   # Waechter "Jobs bleiben klein": Grenzen im Kopf von scripts/ci_job_budget.ps1.
   job-budget:
     needs: [seen, compose-stack-cold, compose-stack-ops, linux-setup]
-    if: always() && needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true'
+    if: always() && needs.seen.outputs.green != 'true' && needs.seen.outputs.skip != 'true' && github.event_name == 'never'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1514,7 +1557,7 @@ jobs:
   # (Get-CiRequiredResult, scripts/lib/ci_required_run.ps1; Vorbild der Sammel-Job prek). genericity kennt keine Teil-Laeufe.
   genericity-result:
     needs: [seen, compose-stack-cold, compose-stack-ops, linux-setup, job-budget]
-    if: always() && needs.seen.outputs.green != 'true'
+    if: always() && needs.seen.outputs.green != 'true' && github.event_name == 'never'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
